@@ -143,10 +143,7 @@ PURITY_SPEC_TOP_END_RE = re.compile(
 
 # Exact per-file `[P-Spec]` grandfather ceilings (`0` new files permitted; shrink-only).
 _PURITY_SPEC_GF_SPEC = """\
-Examples/Arisca/Spec: Driver=19 Header=14 Module=12 Parse=9 Poly=20 Sem=2
-Examples/Arisca/Spec/Lib: WasmGuest
-Examples/Arisca/Spec/Module: Base arisca_full_solve_and_check_aig
-  arisca_full_solve_and_check_bytes
+Examples/Arisca/Spec/Module: arisca_full_solve_and_check_aig
 Examples/Cec/Witness/Spec: Core
 Examples/Kissat/Spec: Analyze=13 Arena=6 ArrSet=41 Compact=25 Config=36 Congruence=3 Deduce=10
   Dense=25 Dimacs=20 DimacsDoc=50 Eliminate=17 Extend=13 Float64=5 Forward=19 HdrFrame=5 Heap=10
@@ -243,8 +240,6 @@ Examples/Kissat/Spec/Vivify: Base=23 kissat_recompute_and_promote kissat_vivify
   kissat_vivify_sort_schedule kissat_vivify_sort_sift kissat_vivify_subsumes_binary
   kissat_vivify_subsumes_clause kissat_vivify_tier kissat_vivify_tier_match kissat_vivify_unreason
 Examples/Kissat/Spec/Watch: Base=3
-Examples/Vibesat/Spec: XorGaussWasm=3
-Examples/Vibesat/Spec/Lib: Wasm
 LeanLCNF/Runtime/Spec: BigNum=117 Containers=70 Ffi=60 Rt=22 Strings=71
 LeanLCNF/Runtime/Spec/Lib: AllocCompat=2 NatAllocCompat=2
 """

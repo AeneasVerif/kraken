@@ -60,8 +60,4 @@ Preserves arbitrary host frame `R`, advances `memLen ≤ memLen'`, and bounds `r
       WasmVmFrame vmCtx memBase memLen memCap R m ∧
       ∀ ys m', WasmPost true vmCtx memBase memLen memCap fuel [.i32] R ys m' → Q ys m'
 
-theorem vibesatWasmExternSpec_xfree : vibesatWasmExternSpec.XFree := by
-  unfold vibesatWasmExternSpec
-  xfree
-
 end LeanQbe.T.Examples.Vibesat.Spec

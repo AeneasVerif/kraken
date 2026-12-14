@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Examples.Arisca.Spec.Sem
+public import LeanQbe.T.Examples.Arisca.Spec.Core
 
 /-!
 # Shared WasmFull Host Descriptor Predicates (`Arisca.Spec.Module.Base`)

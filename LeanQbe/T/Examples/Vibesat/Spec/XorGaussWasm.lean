@@ -624,33 +624,4 @@ binary clauses, and 3/4-var XOR clauses into the host solver and runs `kissat_se
   , ⟨"vibesat_xorgauss_wasm",      [i64, i64],                [i64],
       vibesatXorgaussWasmSpec,     true⟩ ]
 
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
-
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
-
-theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
-  intro e he
-  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    dsimp only
-  · unfold vgRd32Spec; xfree
-  · unfold vgWr32Spec; xfree
-  · unfold vgRd16Spec; xfree
-  · unfold vgWr16Spec; xfree
-  · unfold vgRd8Spec; xfree
-  · unfold vgWr8Spec; xfree
-  · unfold vgPopcnt32Spec; xfree
-  · unfold vgExpectedMaskSpec; xfree
-  · unfold vgClearMarksSpec; xfree
-  · unfold vibesatExportVin1Spec; xfree
-  · unfold vgCheckBaseRecsSpec; xfree
-  · unfold vgCheckClauseEvsSpec; xfree
-  · unfold vgCheckBinEvsSpec; xfree
-  · unfold vgCheckDerivStepsSpec; xfree
-  · unfold vibesatVerifyVxg1Spec; xfree
-  · unfold vibesatCommitVxg1Spec; xfree
-  · unfold vibesatXorgaussWasmFuelSpec; xfree
-  · unfold vibesatXorgaussWasmSpec; xfree
-
 end LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm

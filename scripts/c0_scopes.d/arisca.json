@@ -26,6 +26,7 @@
   "legacy_import_re": "(?:^|\\.)Arisca\\.(?:Proof|WasmFull\\.Proof[A-Za-z]*)(?:\\.|$)",
   "legacy_label": "Arisca.Proof.*",
   "exempt_spec_top": [
+    "Core",
     "Ctx",
     "Driver",
     "HdrFrame",

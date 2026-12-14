@@ -48,6 +48,11 @@ open LeanQbe.T.Examples.Arisca
 public theorem specs_sigs :
     Spec.Driver.specs.map SpecEntry.sig = Src.Driver.fns.map Fn.sig := rfl
 
+private theorem has_at {Γ : T.Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {e : SpecEntry} (he : ts[i]? = some e) (hx : e.spec.XFree := by xfree) :
+    Γ.Has e.name e.spec :=
+  T.Env.Sat.has h (List.mem_of_getElem? he) hx
+
 /-- Canonical segment certificate for `Arisca.Src.Driver` (`14` functions,
 `deps = Spec.Header.specs ++ Spec.Parse.specs ++ Spec.Poly.specs`). -/
 public theorem cert :
@@ -56,35 +61,35 @@ public theorem cert :
   have hHdr : Γ.Sat Spec.Header.specs := hDeps.left.left
   have hPrs : Γ.Sat Spec.Parse.specs := hDeps.left.right
   have hPly : Γ.Sat Spec.Poly.specs := hDeps.right
-  have hNW := Spec.Header.has_ar_next_word hHdr
-  have hAlloc := Spec.Header.has_ar_aalloc hHdr
-  have hCadd := Spec.Header.has_ar_cadd hHdr
-  have hCneg := Spec.Header.has_ar_cneg hHdr
-  have hCfrom := Spec.Header.has_ar_cfrom_small hHdr
-  have hParseAig := Spec.Parse.has_ar_parse_aig hPrs
-  have hParseArt := Spec.Parse.has_ar_parse_art_header_and_tables hPrs
-  have hMcmpComb := Spec.Poly.has_ar_mcmp hPly
+  have hNW := has_at hHdr 1 rfl
+  have hAlloc := has_at hHdr 2 rfl
+  have hCadd := has_at hHdr 5 rfl
+  have hCneg := has_at hHdr 7 rfl
+  have hCfrom := has_at hHdr 8 rfl
+  have hParseAig := has_at hPrs 3 rfl
+  have hParseArt := has_at hPrs 4 rfl
+  have hMcmpComb := has_at hPly 0 rfl
   have hMcmpSlice : Γ.Has "ar_mcmp" arMcmpSliceSpec :=
     fun ⟨_, _, ⟨⟩⟩ _ _ _ h => hMcmpComb _ _ _ _ (Or.inr h)
-  have hMvanish := Spec.Poly.has_ar_mvanish hPly
-  have hApply := Spec.Poly.has_ar_apply hPly
-  have hBuildSp0 := Spec.Poly.has_ar_build_sp0 hPly
-  have hLoad := Spec.Poly.has_ar_load_rule hPly
-  have hStore := Spec.Poly.has_ar_store_rule hPly
-  have hBuildR := Spec.Poly.has_ar_build_R hPly
-  have hTtsim := Spec.Driver.has_ar_ttsim hSat
-  have hDzero := Spec.Driver.has_ar_dzero hSat
-  have hDlit := Spec.Driver.has_ar_dlit hSat
-  have hDmul := Spec.Driver.has_ar_dmul hSat
-  have hDaxpy := Spec.Driver.has_ar_daxpy hSat
-  have hDcanon := Spec.Driver.has_ar_dcanon hSat
-  have hInstall := Spec.Driver.has_ar_install_rule hSat
-  have hMask6 := Spec.Driver.has_ar_mask6 hSat
-  have hGate := Spec.Driver.has_ar_do_gate hSat
-  have hCone := Spec.Driver.has_ar_do_cone hSat
-  have hSetupDyn := Spec.Driver.has_ar_setup_dynamic hSat
-  have hCheckAig := Spec.Driver.has_arisca_check_aig hSat
-  have hMain := Spec.Driver.has_ar_check_main hSat
+  have hMvanish := has_at hPly 4 rfl
+  have hApply := has_at hPly 10 rfl
+  have hBuildSp0 := has_at hPly 12 rfl
+  have hLoad := has_at hPly 13 rfl
+  have hStore := has_at hPly 14 rfl
+  have hBuildR := has_at hPly 15 rfl
+  have hTtsim := has_at hSat 0 rfl
+  have hDzero := has_at hSat 1 rfl
+  have hDlit := has_at hSat 2 rfl
+  have hDmul := has_at hSat 3 rfl
+  have hDaxpy := has_at hSat 4 rfl
+  have hDcanon := has_at hSat 5 rfl
+  have hInstall := has_at hSat 6 rfl
+  have hMask6 := has_at hSat 7 rfl
+  have hGate := has_at hSat 8 rfl
+  have hCone := has_at hSat 9 rfl
+  have hSetupDyn := has_at hSat 10 rfl
+  have hCheckAig := has_at hSat 11 rfl
+  have hMain := has_at hSat 12 rfl
   simp only [TableImpl, Src.Driver.fns, Src.Driver.arisca_driver_fns, Spec.Driver.specs]
   exact
     ⟨ SpecEntry.Impl.of (ar_ttsim_wp Γ)

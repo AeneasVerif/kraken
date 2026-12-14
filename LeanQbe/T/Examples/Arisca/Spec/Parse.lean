@@ -4,15 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Sem
+public import LeanQbe.T.Examples.Arisca.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
 # Canonical Specification Module for `Parse` (`Arisca.Spec.Parse`)
 
 Static AIG/ART/scratch slab geometry (`tablesEndTop`, `TablesGeom`), all `5` `Parse` function
-contracts, and the canonical `specs` table (`specs_nodup`, `specs_noExit`, `specs_xfree`, `has_*`).
-Zero `Src.*` imports, zero `Proof.*` imports.
+contracts, and the canonical `specs` table (`0` theorems, `0` `Src.*` imports, `0` `Proof.*`
+imports, `P-Spec = 0`).
 -/
 
 set_option autoImplicit false
@@ -227,7 +227,7 @@ structure TablesGeom (s : ArCtxState) (aigLen O nNets nIn nOut top0 : Nat) : Pro
               bytes art artBytes ⋆ R) m')) →
         Q (ok, ⟨⟩) m')
 
-/-! ## 3. Canonical `SpecEntry` Table & `Env.Has` Projections -/
+/-! ## 3. Canonical `SpecEntry` Table -/
 
 /-- Canonical `5`-row `SpecEntry` table matching `Parse` functions 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
@@ -237,35 +237,6 @@ structure TablesGeom (s : ArCtxState) (aigLen O nNets nIn nOut top0 : Nat) : Pro
   , ⟨"ar_parse_aig", [i64, i64, i64], [.bool], arParseAigSpec, true⟩
   , ⟨"ar_parse_art_header_and_tables", [i64, i64, i64], [.bool],
       arParseArtHeaderAndTablesSpec, true⟩ ]
-
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
-
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
-
-theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
-  intro e he
-  repeat (cases he <;> first | xfree | rename_i he)
-
-theorem has_ar_pnum {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_pnum" arPnumSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 0) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_pch {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_pch" arPchSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 1) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_pvarint {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_pvarint" arPvarintSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 2) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_parse_aig {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_parse_aig" arParseAigSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 3) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_parse_art_header_and_tables {Γ : T.Env} (h : Γ.Sat specs) :
-    Γ.Has "ar_parse_art_header_and_tables" arParseArtHeaderAndTablesSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 4) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
 
 end LeanQbe.T.Examples.Arisca.Spec.Parse
 

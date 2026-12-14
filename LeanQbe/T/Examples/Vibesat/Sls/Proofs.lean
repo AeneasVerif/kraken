@@ -353,18 +353,14 @@ public theorem specs_sigs :
     Spec.specs.map SpecEntry.sig = Src.fns.map Fn.sig := by
   decide
 
-private theorem xg_xfree (i : Nat) {e : SpecEntry}
-    (he : Spec.XorGaussWasm.specs[i]? = some e) : Spec.XFree e.spec :=
-  Spec.XorGaussWasm.specs_xfree e (List.mem_of_getElem? he)
-
 public theorem cert (Γ : Env) (hDeps : Γ.Sat deps) (hSelf : Γ.Sat Spec.specs) :
     TableImpl Γ Src.fns Spec.specs := by
   have hArenaNext := Env.Sat.has hDeps (List.mem_of_getElem? (i := 0) rfl) arenaNextSpec_xfree
-  have hRd8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 1) rfl) (xg_xfree 4 rfl)
-  have hRd32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 2) rfl) (xg_xfree 0 rfl)
-  have hWr8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 3) rfl) (xg_xfree 5 rfl)
-  have hWr16 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 4) rfl) (xg_xfree 3 rfl)
-  have hWr32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 5) rfl) (xg_xfree 1 rfl)
+  have hRd8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 1) rfl) (by unfold vgRd8Spec; xfree)
+  have hRd32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 2) rfl) (by unfold vgRd32Spec; xfree)
+  have hWr8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 3) rfl) (by unfold vgWr8Spec; xfree)
+  have hWr16 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 4) rfl) (by unfold vgWr16Spec; xfree)
+  have hWr32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 5) rfl) (by unfold vgWr32Spec; xfree)
   have hWasm := Env.Sat.has hDeps (List.mem_of_getElem? (i := 6) rfl) vibesatSlsExternSpec_xfree
   have hExp := Env.Sat.has hSelf (List.mem_of_getElem? (i := 0) rfl) slsExportVsl1Spec_xfree
   have hApp := Env.Sat.has hSelf (List.mem_of_getElem? (i := 1) rfl) slsApplyVso1Spec_xfree

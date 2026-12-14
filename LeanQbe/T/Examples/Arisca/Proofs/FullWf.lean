@@ -152,18 +152,8 @@ private theorem ariscaWfSpecTable_nodup : (ariscaWfSpecTable.map SpecEntry.name)
   have h : ariscaWfSpecTable.map SpecEntry.name = ariscaSpecTable.map SpecEntry.name := rfl
   rw [h]; exact ariscaSpecTable_nodup
 
-private theorem ariscaWfSpecTable_noExit : ∀ e ∈ ariscaWfSpecTable, e.noExit = true := by
-  intro e he
-  simp only [ariscaWfSpecTable, ariscaDriverWfSpecs, List.mem_append, List.mem_cons,
-    List.not_mem_nil, or_false] at he
-  rcases he with (((h | h) | h) | (h | rfl | rfl | rfl))
-  · exact List.all_eq_true.mp Spec.Header.specs_noExit e h
-  · exact List.all_eq_true.mp Spec.Parse.specs_noExit e h
-  · exact List.all_eq_true.mp Spec.Poly.specs_noExit e h
-  · exact List.all_eq_true.mp Spec.Driver.specs_noExit e (List.mem_of_mem_take h)
-  · rfl
-  · rfl
-  · rfl
+private theorem ariscaWfSpecTable_noExit : ∀ e ∈ ariscaWfSpecTable, e.noExit = true :=
+  List.all_eq_true.mp (rfl : ariscaWfSpecTable.all SpecEntry.noExit = true)
 
 /-- Every function in `ariscaModule` ignores exit continuations in `ariscaWfEnv`. -/
 private theorem ariscaWfEnv_inlNoExit : ∀ g ∈ ariscaModule.fns, InlNoExit ariscaWfEnv g :=
@@ -205,6 +195,11 @@ private theorem ariscaWfEnv_sat_driver_weak : ariscaWfEnv.Sat Spec.Driver.specs 
         ⟨aigBytes, artBytes, R, h1, h2, h3, fun ret m' h20 hm' =>
           hQ ret m' (fun h => let ⟨g, hp, hwf⟩ := h20 h; ⟨g, hp, hwf.1⟩) hm'⟩
 
+private theorem has_at {Γ : T.Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {e : SpecEntry} (he : ts[i]? = some e) (hx : e.spec.XFree := by xfree) :
+    Γ.Has e.name e.spec :=
+  T.Env.Sat.has h (List.mem_of_getElem? he) hx
+
 /-- Closed `ModuleOk` for `ariscaModule` against the strengthened `ariscaWfEnv`. -/
 private theorem ariscaWfEnv_moduleOk : ModuleOk ariscaWfEnv ariscaModule := by
   have h012 := Env.Sat.left ariscaWfEnv_sat_self
@@ -217,16 +212,16 @@ private theorem ariscaWfEnv_moduleOk : ModuleOk ariscaWfEnv ariscaModule := by
   have hP := Proofs.Parse.cert ariscaWfEnv hHdr hPrs
   have hPo := Proofs.Poly.cert ariscaWfEnv hHdr hPly
   have hDWeak := Proofs.Driver.cert ariscaWfEnv h012 ariscaWfEnv_sat_driver_weak
-  have hParseAig := Spec.Parse.has_ar_parse_aig hPrs
-  have hParseArt := Spec.Parse.has_ar_parse_art_header_and_tables hPrs
-  have hNW := Spec.Header.has_ar_next_word hHdr
-  have hCneg := Spec.Header.has_ar_cneg hHdr
-  have hBuildSp0 := Spec.Poly.has_ar_build_sp0 hPly
-  have hBuildR := Spec.Poly.has_ar_build_R hPly
-  have hApply := Spec.Poly.has_ar_apply hPly
-  have hSetupDyn := Spec.Driver.has_ar_setup_dynamic ariscaWfEnv_sat_driver_weak
-  have hGate := Spec.Driver.has_ar_do_gate ariscaWfEnv_sat_driver_weak
-  have hCone := Spec.Driver.has_ar_do_cone ariscaWfEnv_sat_driver_weak
+  have hParseAig := has_at hPrs 3 rfl
+  have hParseArt := has_at hPrs 4 rfl
+  have hNW := has_at hHdr 1 rfl
+  have hCneg := has_at hHdr 7 rfl
+  have hBuildSp0 := has_at hPly 12 rfl
+  have hBuildR := has_at hPly 15 rfl
+  have hApply := has_at hPly 10 rfl
+  have hSetupDyn := has_at ariscaWfEnv_sat_driver_weak 10 rfl
+  have hGate := has_at ariscaWfEnv_sat_driver_weak 8 rfl
+  have hCone := has_at ariscaWfEnv_sat_driver_weak 9 rfl
   have hCheckAigWf : ariscaWfEnv.Has "arisca_check_aig" ariscaCheckAigWfSpec :=
     fun xs m Q X h => hDrvWf ⟨"arisca_check_aig", [i64, i64, i64], [.bool],
       ariscaCheckAigWfSpec, true⟩ (by simp [ariscaDriverWfSpecs]) xs m Q X h

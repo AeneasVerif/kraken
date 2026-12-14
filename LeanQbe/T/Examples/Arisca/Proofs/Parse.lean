@@ -33,16 +33,21 @@ open LeanQbe.T.Examples.Arisca
 public theorem specs_sigs :
     Spec.Parse.specs.map SpecEntry.sig = Src.Parse.fns.map Fn.sig := rfl
 
+private theorem has_at {Γ : T.Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {e : SpecEntry} (he : ts[i]? = some e) (hx : e.spec.XFree := by xfree) :
+    Γ.Has e.name e.spec :=
+  T.Env.Sat.has h (List.mem_of_getElem? he) hx
+
 /-- Canonical segment certificate for `Arisca.Src.Parse` (`5` functions,
 `deps = Spec.Header.specs`). -/
 public theorem cert :
     SegCert Spec.Header.specs Src.Parse.fns Spec.Parse.specs := by
   intro Γ hHdr hSat
-  have hNW := Spec.Header.has_ar_next_word hHdr
-  have hAlloc := Spec.Header.has_ar_aalloc hHdr
-  have hPnum := Spec.Parse.has_ar_pnum hSat
-  have hPch := Spec.Parse.has_ar_pch hSat
-  have hPvar := Spec.Parse.has_ar_pvarint hSat
+  have hNW := has_at hHdr 1 rfl
+  have hAlloc := has_at hHdr 2 rfl
+  have hPnum := has_at hSat 0 rfl
+  have hPch := has_at hSat 1 rfl
+  have hPvar := has_at hSat 2 rfl
   simp only [TableImpl, Src.Parse.fns, Src.Parse.arisca_parse_fns, Spec.Parse.specs]
   exact
     ⟨ SpecEntry.Impl.of (ar_pnum_wp Γ)

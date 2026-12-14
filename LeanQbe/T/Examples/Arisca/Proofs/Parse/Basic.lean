@@ -205,7 +205,7 @@ public theorem region_merge_offset (w : BitVec 64) {a b c : Nat}
 private theorem arrayPad_i32_eq (a : BitVec 64) (xs : List (BitVec 32)) :
     arrayPad i32 a xs = (array (t := i32) a xs ⋆
       region (a + BitVec.ofNat 64 (4 * xs.length)) (align8 (4 * xs.length) - 4 * xs.length)) := by
-  simp [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size]
+  simp [arrayPad, Ty.bytes, Ty.size]
 
 @[local framecalc ←] private theorem reg32_of_region (a : BitVec 64) (n : Nat)
     (hfit : FC.Later (4 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (4 * n) m) :

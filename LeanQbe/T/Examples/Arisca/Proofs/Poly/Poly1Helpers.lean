@@ -39,7 +39,7 @@ open LeanQbe.T.Examples.Arisca.Proofs.Lib
 
 public theorem arrayPad_u32_unfold (p : BitVec 64) (xs : List (BitVec 32)) :
     arrayPad i32 p xs = (array (t := i32) p xs ⋆ u32PadTail p xs.length) := by
-  simp only [arrayPad, u32PadTail, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size]
+  simp only [arrayPad, u32PadTail, Ty.bytes, Ty.size]
 
 public theorem bv32_lt2_cases {x : BitVec 32} (hx : x.toNat < 2) : x = 0#32 ∨ x = 1#32 := by
   have hx' : x.toNat = 0 ∨ x.toNat = 1 := by omega
@@ -260,7 +260,7 @@ public theorem u8PadTail_unfold (p : BitVec 64) (xs : List (BitVec 8)) :
     arrayPad i8 p xs =
       (array (t := i8) p xs ⋆
        region (p + BitVec.ofNat 64 xs.length) (align8 xs.length - xs.length)) := by
-  simp only [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size]
+  simp only [arrayPad, Ty.bytes, Ty.size]
   rw [show (8 + 7) / 8 = 1 from rfl, Nat.one_mul]
 
 public theorem sep_pingpong {α : Type} (F : Nat → α → Mem 64 → Prop)
