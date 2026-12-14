@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.Search.Base
+public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.Lib.Wasm
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base

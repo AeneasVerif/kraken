@@ -17,6 +17,8 @@
   "legacy_import_re": "(?:^|\\.)Vibesat\\.Proof(?:\\.|$)",
   "legacy_label": "Vibesat.Proof.*",
   "exempt_spec_top": [
+    "Cardinality",
+    "Search",
     "XorGaussWasm"
   ]
 }

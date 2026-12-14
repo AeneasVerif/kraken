@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
-public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_refute
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
@@ -63,14 +63,24 @@ public theorem specs_sigs :
     Spec.Search.specs.map SpecEntry.sig = Vibesat.Src.Search.fns.map Fn.sig := by
   decide
 
-public theorem specs_nodup : (Spec.Search.specs.map SpecEntry.name).Nodup :=
-  Spec.Search.specs_nodup
+public theorem specs_nodup : (Spec.Search.specs.map SpecEntry.name).Nodup := by
+  decide
 
-public theorem specs_noExit : Spec.Search.specs.all SpecEntry.noExit = true :=
-  Spec.Search.specs_noExit
+public theorem specs_noExit : Spec.Search.specs.all SpecEntry.noExit = true := rfl
 
-public theorem specs_xfree : ∀ e ∈ Spec.Search.specs, Spec.XFree e.spec :=
-  Spec.Search.specs_xfree
+public theorem specs_xfree : ∀ e ∈ Spec.Search.specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [Spec.Search.specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl
+  · unfold vibesatPreprocessSpec; xfree
+  · exact Kissat.Spec.Search.simplifySpec_xfree
+  · exact Kissat.Spec.Search.searchSpec_xfree
+  · unfold vibesatSolveBytesWasmSpec; xfree
+  · unfold Solver.solveBytesDualSpec Kissat.Spec.Lib.FnContract.toSpec; xfree
+
+private theorem own_has {Γ : Env} (hOwn : Γ.Sat Spec.Search.specs) (i : Nat)
+    {e : SpecEntry} (he : Spec.Search.specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
 
 private def renameEnv (Γ : Env) (oldSym newSym : Sym) : Env :=
   fun f as rs xs m Q X => Γ (if symEq f oldSym then newSym else f) as rs xs m Q X
@@ -189,11 +199,11 @@ public theorem cert : SegCert deps Vibesat.Src.Search.fns Spec.Search.specs := b
   have hFixed := SpecTable.has_at hTail 0 rfl kissatFixedBytesSpec_xfree
   have hXg := SpecTable.has_at hTail 1 rfl
     (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 17) rfl))
-  have hCard := SpecTable.has_at hTail 2 rfl vibesatCardRefuteSpec_xfree
-  have hPrep := has_vibesat_preprocess_m6 hOwn
-  have hSimp := has_vibesat_simplify_m6 hOwn
-  have hSearch := has_vibesat_search_m6 hOwn
-  have hWasm := has_vibesat_solve_bytes_wasm hOwn
+  have hCard := SpecTable.has_at hTail 2 rfl (by unfold vibesatCardRefuteSpec; xfree)
+  have hPrep := own_has hOwn 0 rfl
+  have hSimp := own_has hOwn 1 rfl
+  have hSearch := own_has hOwn 2 rfl
+  have hWasm := own_has hOwn 3 rfl
   simp only [Vibesat.Src.Search.fns, Vibesat.Src.Search.search_fns, Spec.Search.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,

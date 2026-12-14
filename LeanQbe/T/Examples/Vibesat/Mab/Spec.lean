@@ -111,6 +111,7 @@ invalidate solver soundness). -/
         h.CfgEq h' →
         h'.cur_vars = h.cur_vars →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         h'.wlen = h.wlen →
         h'.trail_end = h.trail_end →
         h'.propagated = h.propagated →

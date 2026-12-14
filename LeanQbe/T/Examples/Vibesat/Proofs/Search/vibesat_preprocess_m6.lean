@@ -4,9 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.Search.vibesat_preprocess_m6
+public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
-public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_refute
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
