@@ -190,6 +190,8 @@ static_assert(offsetof(LkIndTcOps, ensure_type_fn) == 32ULL, \"LkIndTcOps.ensure
 static_assert(offsetof(LkIndTcOps, is_def_eq_fn) == 40ULL, \"LkIndTcOps.is_def_eq_fn\");
 static_assert(offsetof(LkIndTcOps, tc_ctx) == 48ULL, \"LkIndTcOps.tc_ctx\");
 
+#ifndef LK_OBJ_VEC_POD_DEFINED
+#define LK_OBJ_VEC_POD_DEFINED
 /* Heap-backed owned-object dynamic vector (24 bytes, zero inline arrays -> 0 stackalloc). */
 struct LkIndObjVec {
   u64 *data;
@@ -198,6 +200,7 @@ struct LkIndObjVec {
 };
 
 static_assert(sizeof(LkIndObjVec) == 24ULL, \"LkIndObjVec must be 24 bytes\");
+#endif
 
 /* Per-inductive recursor info (`add_inductive_fn::rec_info`, 64 bytes). */
 struct LkIndRecInfo {
@@ -425,6 +428,8 @@ extern \"C\" {
 
 namespace lean {
 
+#ifndef LK_C0PP1_PRELUDE_HPP
+#define LK_SCOPED_OBJ_VEC_DEFINED
 /* Zero-stackalloc RAII handle for heap-allocated `LkIndObjVec` (`sizeof == 16`, .sroa). */
 class ScopedObjVec {
 private:
@@ -451,6 +456,7 @@ public:
 };
 
 static_assert(sizeof(ScopedObjVec) == 16ULL, \"ScopedObjVec must be 16 bytes\");
+#endif
 
 } // namespace lean
 
