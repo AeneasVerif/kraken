@@ -369,6 +369,27 @@ instance : ToString PrefetchOp where
     | .pstl2keep => "pstl2keep" | .pstl2strm => "pstl2strm"
     | .pstl3keep => "pstl3keep" | .pstl3strm => "pstl3strm"
 
+/-- The option of `DMB` and `DSB`: a shareability domain (full system, inner, non- or outer
+shareable) and the accesses ordered (all, stores, loads). -/
+inductive BarrierOp
+  | sy | st | ld | ish | ishst | ishld | nsh | nshst | nshld | osh | oshst | oshld
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+instance : ToString BarrierOp where
+  toString
+    | .sy => "sy"
+    | .st => "st"
+    | .ld => "ld"
+    | .ish => "ish"
+    | .ishst => "ishst"
+    | .ishld => "ishld"
+    | .nsh => "nsh"
+    | .nshst => "nshst"
+    | .nshld => "nshld"
+    | .osh => "osh"
+    | .oshst => "oshst"
+    | .oshld => "oshld"
+
 inductive Operation : RegWidth → Type
   -- Loads and Stores.
   | LDR {w} (dst : RegOrZr w) (src : AddrOrLit) : Operation w
@@ -491,6 +512,10 @@ inductive Operation : RegWidth → Type
   -- Misc.
   | NOP {w} : Operation w
   | PRFM (prfop : PrefetchOp) (addr : AddrExpr) : Operation .W64
+  -- Barriers: no-ops on a single thread
+  | DMB (op : BarrierOp) : Operation .W64
+  | DSB (op : BarrierOp) : Operation .W64
+  | ISB : Operation .W64
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 structure Instr where

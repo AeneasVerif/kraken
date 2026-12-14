@@ -2148,6 +2148,29 @@ info: ⸨prog|
 
 end antiquotations
 
+section barriers
+
+theorem test_barriers :
+  ⸨prog|
+    dmb sy
+    dmb st
+    dmb ld
+    dmb ish
+    dmb ishst
+    dmb ishld
+    dmb nsh
+    dmb nshst
+    dmb nshld
+    dmb osh
+    dmb oshst
+    dmb oshld
+    dsb ish
+    isb
+  ⸩ = ([.sy, .st, .ld, .ish, .ishst, .ishld, .nsh, .nshst, .nshld, .osh, .oshst, .oshld].map (fun op => Directive.instr ⟨.W64, .DMB op⟩)) ++
+    [Directive.instr ⟨.W64, .DSB .ish⟩, Directive.instr ⟨.W64, .ISB⟩] := rfl
+
+end barriers
+
 section prefetch_instructions
 
 theorem test_prfm_all_hints :

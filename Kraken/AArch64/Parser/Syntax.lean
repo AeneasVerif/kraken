@@ -175,6 +175,25 @@ declare_syntax_cat aarch64_prfop (behavior := both)
 syntax_affixed (suffixes := prf_type, prf_level, prf_policy) : aarch64_prfop
 syntax "❰" term "❱" : aarch64_prfop
 
+declare_affixes barrier_op
+  | "sy"
+  | "st"
+  | "ld"
+  | "ish"
+  | "ishst"
+  | "ishld"
+  | "nsh"
+  | "nshst"
+  | "nshld"
+  | "osh"
+  | "oshst"
+  | "oshld"
+
+/-- The option of `dmb` and `dsb`. -/
+declare_syntax_cat aarch64_barrier (behavior := both)
+syntax_affixed (suffixes := barrier_op) : aarch64_barrier
+syntax "❰" term "❱" : aarch64_barrier
+
 -- ============================================================================
 -- Instruction Suffix Sets & Mnemonic Categories
 -- ============================================================================
@@ -475,6 +494,9 @@ syntax withPosition(aarch64_tbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch6
 syntax withPosition(aarch64_bcond_op ppSpace lineEq aarch64_const) : aarch64_instr
 syntax &"nop" : aarch64_instr
 syntax withPosition(&"prfm" ppSpace lineEq aarch64_prfop ", " lineEq aarch64_mem) : aarch64_instr
+syntax withPosition(&"dmb" ppSpace lineEq aarch64_barrier) : aarch64_instr
+syntax withPosition(&"dsb" ppSpace lineEq aarch64_barrier) : aarch64_instr
+syntax &"isb" : aarch64_instr
 
 /-- AArch64 directive (label declaration, instruction, or Lean term antiquotation). -/
 declare_syntax_cat aarch64_directive (behavior := both)

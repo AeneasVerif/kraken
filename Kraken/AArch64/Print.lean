@@ -201,6 +201,9 @@ def operation {w} (op : Operation w) : String :=
   | .TBNZ r b t => three "tbnz" (regOrZr r) s!"#{b}" (const t)
   | .NOP => "nop"
   | .PRFM op a => two "prfm" (toString op) (addr a)
+  | .DMB op => s!"dmb {op}"
+  | .DSB op => s!"dsb {op}"
+  | .ISB => "isb"
 
 def instr (i : Instr) : String := operation i.operation
 
