@@ -582,9 +582,24 @@ def sha256HexStdCells51Lean : String :=
   "4f045c0b248b0d25a97ffb84368dc636d9ff6020e1e67cc30670e644b733c163"
 
 /-- **Cryptographic & Cell-Library Artifact Root (`SiliconArtifactRoot`):**
-Pins the live SHA-256 digests of `vex-redacted-clean.v`, `tsmc_seq_wrappers.v`, and
-`StdCells51.lean`, parameterized by `tcbProp` (instantiated in `WholeAttest` with
-`CellLibAuditBundle ∧ WrapperAudit.CompositeWrappersRawReactiveVerified`). -/
+Bundles existential SHA-256 preimage witnesses for `vex-redacted-clean.v`, `tsmc_seq_wrappers.v`,
+and `StdCells51.lean`, together with `tcbProp` (instantiated in `WholeAttest` with
+`WholeAttest.Baochip1xTcbRoot`: `CellLibAuditBundle`, `canonicalAssumptions_and_caveats_valid`,
+the `52`-shard plan, and `WrapperAudit.CompositeWrappersRawReactiveVerified`) and the `4`-caveat
+count.
+
+**Scope note on existential preimage fields:** Inside `SiliconArtifactRoot` (and standalone
+`Baochip1xSiliconCorrectness`), the three `∃ bs` fields assert SHA-256 preimage existence only
+and do not by themselves tie `bs` to `siliconStep` or the compiled `StdCells51` module:
+- Concrete `vex-redacted-clean.v` (`nlBs`) binding directly to `siliconStepOfElabWire` and
+  `ByteSpanNetlistSat nlBs w v` is enforced by `ZeroGapCore.Baochip1xZeroGapCert` (and
+  `LiveWholeChip.Live.baochip1x_silicon_verified`).
+- Concrete `tsmc_seq_wrappers.v` (`canonicalWrappersSrc`) binding directly to the `12` parsed
+  composite wrappers and their `RawNetlistReactiveRound` proofs is enforced inside
+  `WholeAttest.Baochip1xTcbRoot` via `WrapperAudit.CompositeWrappersRawReactiveVerified`.
+- Correspondence between on-disk `Netlist/StdCells51.lean` (attested by
+  `Sha256Attest.stdCells51_sha256_verified`) and the imported Lean module `StdCells51` is part of
+  the build/repository TCB. -/
 structure SiliconArtifactRoot (tcbProp : Prop) : Prop where
   vexNetlist_sha256 :
     ∃ bs : List UInt8, sha256Digest bs = hexToBytes32Spec sha256HexVexRedactedClean
@@ -605,7 +620,9 @@ structure Baochip1xSiliconCorrectness
                    BitVec Baochip1xState.size × BitVec 2319)
     (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
     (invBit : Fin Baochip1xState.size → Bool) : Prop where
-  /-- **Use Case 3 (Artifact & TCB Root):** SHA-256-pinned netlist, wrappers & cell library. -/
+  /-- **Use Case 3 (Artifact & TCB Root):** Existential SHA-256 preimage root, `tcbProp`, and
+      caveat count (concrete `nlBs` binding to `siliconStep` lives in
+      `ZeroGapCore.Baochip1xZeroGapCert`). -/
   artifacts : SiliconArtifactRoot tcbProp
   /-- **Exact Bijective `11,548`-FF State Partition (`hasNoPadding = true`, arbitrary `.undef`):**
       `4,625 VexCore + 1,120 CacheSramWrappers + 5,803 CramAxiSoc = 11,548` FFs. -/
