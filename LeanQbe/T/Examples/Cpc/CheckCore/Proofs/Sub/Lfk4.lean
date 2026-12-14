@@ -23,12 +23,6 @@ import LeanQbe.T.Native.Std3Guard
 import Init.GrindInstances.Ring.Int
 import Init.Grind.Ordered.Int
 import Init.Omega
-meta import Lean
-meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
-meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Shared Linear Arithmetic (`LFK1` / `ORD1`) Sub-Checker WP Proofs, Part 4 (`Sub.Lfk4`)
@@ -710,13 +704,8 @@ private theorem wp_sub_ord_edges_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPos
     rfl, rfl,
     by rw [hnvsLo]; exact hscrGeOrd,
     hm, fun rOE mOE hrOE01 hmOE hrOEOk => ?_⟩
-  c0_hstraight
-  refine wp_jnz_split'
-    (fun _ => by
-      c0_hfast_nobound
-      exact hQ 0#64 mOE (Or.inl rfl) hmOE (fun hc => absurd hc (by decide)))
-    (fun hrOENe0 => ?_)
-  have hEdgesJust := hrOEOk (hrOE01.resolve_left (of_decide_eq_false hrOENe0))
+  fguard_ok (hQ 0#64 mOE (Or.inl rfl) hmOE (fun hc => absurd hc (by decide))) => hrOENe0
+  have hEdgesJust := hrOEOk (hrOE01.resolve_left hrOENe0)
   dsimp only at hEdgesJust; rw [hnvsLo, hnvsHi, hordGet1, hneBvN] at hEdgesJust
   rcases sub_ord_mem_pack hlpEnd hcertFit hscrFit hswLeScr hmOE
     with ⟨wb, Ford, hpbL, hwbL, hmOrd, hUnfOrd⟩
@@ -729,7 +718,7 @@ private theorem wp_sub_ord_edges_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPos
   refine wp_join_grp_mem (ts := [i64])
     (fun (retV, ()) => (retV = 0#64 ∨ retV = 1#64) ∧ (retV = 1#64 → orR = 1#64))
     (fun ⟨retV, ⟨⟩⟩ ⟨hr01, hrImp⟩ => by
-      c0_hfast_nogrp_nobound
+      fsteps_straight
       refine hQ retV mlO hr01 hmO' fun hr1 => ?_
       rcases horOk (hrImp hr1) with ⟨pws, hboPws, hwitOrd⟩
       have hpwsEq : pws = ordWs := bytes64_inj_eq (hboPws.trans hordBo.symm)
@@ -745,12 +734,8 @@ private theorem wp_sub_ord_edges_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPos
           by rw [hordGet1, hneBvN],
           by rw [hvmapL]; exact hEdgesJust⟩⟩)
     (fun _ hJRet => by
-      c0_hstraight
-      refine wp_jnz_split' (fun hor1B => ?_) (fun _ => ?_)
-      · c0_hfast_nogrp_nobound
-        exact hJRet (1#64, ()) ⟨Or.inr rfl, fun _ => of_decide_eq_true hor1B⟩
-      · c0_hfast_nogrp_nobound
-        exact hJRet (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
+      fguard_split hor1 => exact hJRet (1#64, ()) ⟨Or.inr rfl, fun _ => hor1⟩
+      fsteps_straight; exact hJRet (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
 
 private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hAux64 : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
@@ -962,20 +947,18 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
               (auxVmapTids (cert.drop (auxOff + vmapOffBv.toNat)) 1 (nVarsBv.toNat - 1)) h))
     (fun (_, hi, ()) _ => nHypsBv.toNat - hi.toNat)
     (fun _ hJh => by
-      c0_hfast_nogrp_nobound
+      fsteps_straight
       exact hJh (2#64, 0#64, ()) m
         ⟨Nat.zero_le _, by rw [hplenWN]; change 2 ≤ _; omega, hm,
          [], rfl, rfl, rfl, fun _ h => by simp at h, fun _ _ _ h => by cases h⟩)
     (fun _ ⟨posW, hi, ⟨⟩⟩ ml ⟨hhiLe, _hposLe, hmL, hs, hhsLen, hhsStart, hhsEnd,
       hhsChain, hhsAll⟩ ihH => ?_)
-  try dsimp only [Blocks.get]; c0_hstraight
-  refine wp_jnz_split' (fun hhiLtB => ?_) (fun hhiGeB => ?_)
-  · have hhiLt : hi.toNat < nHypsBv.toNat := by
-      have h1 := cpc_bv_ult_true hhiLtB; rwa [haNh] at h1
+  try dsimp only [Blocks.get]
+  fguard_split hhiLtB hhiGeB
+  · have hhiLt : hi.toNat < nHypsBv.toNat := by rwa [haNh] at hhiLtB
     have herr0L : Q (0#64, ()) ml := herr0 ml hmL
-    guard_ret0 herr0L hposLtB
-    have hposLt : posW.toNat < lpLenBv.toNat / 8 := by
-      have h1 := cpc_bv_ule_false hposLtB; rwa [haPlenW, hplenWN] at h1
+    fguard_ok herr0L => hposLtB
+    have hposLt : posW.toNat < lpLenBv.toNat / 8 := by rwa [haPlenW, hplenWN] at hposLtB
     have hmCertL : (bytes pC cert ⋆
         (bytes p0 in0 ⋆ bytes pW ws.state.toBytes ⋆
           array (t := i32) (pW + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
@@ -988,29 +971,27 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
     have hp8 : (posW <<< (3 : Nat)).toNat = 8 * posW.toNat := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
         Nat.mod_eq_of_lt (by omega)]; omega
-    c0_hstraight
+    fsteps_straight
     refine wp_call_aux_rd64_off hAux64 haLp hp8 hcertFit hposBnd hmCertL ?_
     generalize hhhDef : auxRd64 cert (auxOff + lpOffBv.toNat + 8 * posW.toNat) = hhdrBv
-    guard_ret0 herr0L hkindB; guard_ret0 herr0L hnt24B
-    guard_ret0 herr0L _hntPlenB; guard_ret0 herr0L hfitPlenB
-    rcases cpc_gen_bv64_of_ule_false hnt24B with ⟨ntBv, hntDef, hntLt24⟩
-    change ntBv.toNat < 0x1000000 at hntLt24; rw [hntDef] at hfitPlenB ⊢
+    fguard_ok herr0L => hkindB; fguard_ok herr0L => hnt24B
+    fguard_ok herr0L; fguard_ok herr0L => hfitPlenB
+    let ntBv : BitVec 64 := hhdrBv >>> (8 : Nat)
+    have hntLt24 : ntBv.toNat < 0x1000000 := hnt24B
     have hntEq : ntBv.toNat =
         (auxRd64 cert (auxOff + lpOffBv.toNat + 8 * posW.toNat)).toNat / 256 := by
-      have h1 : ntBv = hhdrBv >>> (8 : Nat) := hntDef.symm
-      rw [h1, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hhhDef]
+      dsimp only [ntBv]; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hhhDef]
     have hkindLe : (auxRd64 cert (auxOff + lpOffBv.toNat + 8 * posW.toNat)).toNat % 256 ≤ 2 := by
-      have h1 := cpc_bv_ult_false hkindB
-      rw [BitVec.toNat_and, show (0xFF : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
-        Nat.and_two_pow_sub_one_eq_mod, ← hhhDef] at h1; exact h1
+      rw [BitVec.toNat_and, show (0xFF#64 : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
+        Nat.and_two_pow_sub_one_eq_mod, ← hhhDef] at hkindB; exact hkindB
     have hposNext : ((posW + 1#64) + (ntBv <<< (1 : Nat))).toNat =
         posW.toNat + 1 + 2 * ntBv.toNat := by
       simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
         show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
     have hfitPlen : posW.toNat + 1 + 2 * ntBv.toNat ≤ lpLenBv.toNat / 8 := by
-      have h1 := cpc_bv_ult_false hfitPlenB; rw [haPlenW] at h1
-      change ((posW + 1#64) + (ntBv <<< (1 : Nat))).toNat ≤ plenWBv.toNat at h1
-      rwa [hposNext, hplenWN] at h1
+      rw [haPlenW] at hfitPlenB
+      change ((posW + 1#64) + (ntBv <<< (1 : Nat))).toNat ≤ plenWBv.toNat at hfitPlenB
+      rwa [hposNext, hplenWN] at hfitPlenB
     have hhypPtrEq : aLp.val + (posW <<< (3 : Nat)) =
         pC + BitVec.ofNat 64 (auxOff + (lpOffBv.toNat + 8 * posW.toNat)) := by
       rw [haLp, show (posW <<< (3 : Nat)) = BitVec.ofNat 64 (8 * posW.toNat) by
@@ -1019,7 +1000,8 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
       rw [ptr_add_ofNat_assoc]; congr 1; congr 1; omega
     rcases bv64_pack_nv_as_fm_hint (nv := nVarsBv) (asBv := asBv) (fmBv := fmBv) (hintBv := hi)
       (Nat.lt_of_le_of_lt hnvMax (by decide)) hasLe1 hfmLe with ⟨hnvsLo, hnvsHi, hnvsFm⟩
-    srefine wp_sub_just_call hJust hstepPtr hact hscrOffLe hscrBaseNat
+    fsteps_straight
+    refine wp_sub_just_call hJust hstepPtr hact hscrOffLe hscrBaseNat
       haW haStp haVm hhypPtrEq haScr
       (by change (((((aNv.val ||| (aAs.val <<< 32)) ||| (aFm.val <<< 33)) |||
             (hi <<< 34)) &&& 0xFFFFFFFF#64).toNat) = _
@@ -1034,9 +1016,8 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
       hnvPos hnvMax hasLe1 hvmapEnd hscrGe hposFitCert hkindLe hntEq hfitPlen
       hmL fun rJ mlJ hyp hrJ01 hmJ hhypDec hrJOk => ?_
     have herr0J : Q (0#64, ()) mlJ := herr0 mlJ hmJ
-    guard_ret0 herr0J hrJNe0
-    c0_hfast_nogrp_nobound
-    have hj := hrJOk (hrJ01.resolve_left (of_decide_eq_false hrJNe0))
+    fguard_ok herr0J => hrJNe0; fsteps_straight
+    have hj := hrJOk (hrJ01.resolve_left hrJNe0)
     have hhi1 : (hi + 1#64).toNat = hi.toNat + 1 := by
       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
         Nat.mod_eq_of_lt (by omega)]
@@ -1064,23 +1045,23 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
         List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hget
       rcases hget with ⟨rfl, rfl⟩
       exact ⟨hposLt, hntLt24, hntEq, hkindLe, hfitPlen, hyp, hhypDec, hj⟩
-  · have hhiEq : hi.toNat = nHypsBv.toNat := by
-      have h1 := cpc_bv_ult_false hhiGeB; rw [haNh] at h1; omega
+  · have hhiEq : hi.toNat = nHypsBv.toNat := by rw [haNh] at hhiGeB; omega
     have herr0L : Q (0#64, ()) ml := herr0 ml hmL
-    guard_ret0 herr0L hposEqB
+    fguard_ok herr0L => hposEqB
     have hposEq : posW.toNat = lpLenBv.toNat / 8 := by
-      have h1 := bne_eq_false_iff_eq.mp hposEqB; rw [haPlenW] at h1; rw [h1, hplenWN]
+      rw [haPlenW] at hposEqB; rw [hposEqB, hplenWN]
     have hlcPtrEq : aAuxB.val + aLcO.val = pC + BitVec.ofNat 64 (auxOff + lcOffBv.toNat) := by
       rw [haAuxB, haLcO]; conv => lhs; rw [cpc_bv64_eq_ofNat_toNat lcOffBv]
       exact ptr_add_ofNat_assoc pC auxOff lcOffBv.toNat
-    srefine wp_sub_lfk_bytes_call hLfk hlpEnd hlcEnd hdisj hcertFit hscrFit hswLeScr
+    fsteps_straight
+    refine wp_sub_lfk_bytes_call hLfk hlpEnd hlcEnd hdisj hcertFit hscrFit hswLeScr
       hlp60 hlc60
       (Nat.lt_of_le_of_lt hswCap (by decide)) haLp (by rw [haLpL]) hlcPtrEq (by rw [haLcL])
       haScr (by rw [haSw]) (hUnc ml hmL) fun lr mlF hmF' hlrOk => ?_
     refine wp_join_grp_mem (ts := [i64])
       (fun (retV, ()) => (retV = 0#64 ∨ retV = 1#64) ∧ (retV = 1#64 → lr = 1#64))
       (fun ⟨retV, ⟨⟩⟩ ⟨hr01, hrImp⟩ => by
-        c0_hfast_nogrp_nobound
+        fsteps_straight
         refine hQ retV mlF hr01 hmF' fun hr1 => ?_
         rcases hlrOk (hrImp hr1) with ⟨pws, hbo, hwit⟩
         exact sub_lfk_flag0_close hsArgs4 hflags0 harg0Eq harg1Eq hasLe1 hasRealOk
@@ -1088,12 +1069,8 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
           (by rw [hhsLen, hhiEq, hnhHdrEq]) hvmapOk (by rwa [← hposEq])
           (by rw [hhsLen, hhiEq]; omega) hhsChain hhsAll)
       (fun _ hJRet => by
-        c0_hstraight
-        refine wp_jnz_split' (fun hlr1B => ?_) (fun _ => ?_)
-        · c0_hfast_nogrp_nobound
-          exact hJRet (1#64, ()) ⟨Or.inr rfl, fun _ => of_decide_eq_true hlr1B⟩
-        · c0_hfast_nogrp_nobound
-          exact hJRet (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
+        fguard_split hlr1 => exact hJRet (1#64, ()) ⟨Or.inr rfl, fun _ => hlr1⟩
+        fsteps_straight; exact hJRet (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
 
 private theorem wp_sub_lfk_flag0_run {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
@@ -1387,7 +1364,7 @@ private theorem wp_sub_lfk_flag0_run {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
     (by rw [hscrBaseNat]; dsimp only [scrLen, wl]; omega)
     hworkFit hmInitCarve
     fun fmBv ScrPred mInit hfm01 hfm0 hfm1 hUncarve hmInit => ?_
-  c0_hstraight
+  fsteps_straight
   exact wp_sub_lfk_hyps_and_bytes (fmBv := fmBv) (ScrPred := ScrPred)
     hAux64 hJust hLfk hstepPtr hact hcertFit
     hscrOffLe hscrBaseNat hscrFit hsArgs4 hflags0 harg0Eq harg1Eq
@@ -1398,6 +1375,14 @@ private theorem wp_sub_lfk_flag0_run {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
     haLcO haLcL haVm
     haNh haNv haAs rfl haScr haSw hfm01 hfm0 hfm1 hUncarve
     (by fperm [SubWorkMemScr] hmInit) hQ
+
+local fc_recipe! lfk_ok_ (e) := "
+  fsteps_straight
+  refine wp_jnz_split' (fun _ => by fsteps_straight; exact $e) (fun _ => ?_)"
+
+local fc_recipe! lfk_ok (e h) := "
+  fsteps_straight
+  refine wp_jnz_split' (fun _ => by fsteps_straight; exact $e) (fun $h => ?_)"
 
 public theorem cpc_check_sub_lfk_wp (Γ : Env)
     (hAgree : AgreesSharedSubs Γ)
@@ -1480,46 +1465,39 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
     have : ch.toWire.auxBytes.toNat = ch.aux_bytes.toNat := rfl
     rw [bv32_setWidth64_toNat, ← this, ← hinv.2.2.2.1]
   unfold Func.wp cpc_check_sub_lfk_body
-  c0_hstraight
+  fsteps_straight
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide) ws.state.slice_cert_ptr ?_
-  rw [hstCert]
-  sapply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCertAuxOff
-  refine ⟨cert, _, hcf, hcertFit, hmCert0, ?_⟩; rw [← hinv.2.2.2.1]; c0_hstraight
+  rw [hstCert]; fsteps_straight; c0_hcall hCertAuxOff
+  refine ⟨cert, _, hcf, hcertFit, hmCert0, ?_⟩; rw [← hinv.2.2.2.1]; fsteps_straight
   refine wp_load_hdr64_u32 44 hmCh (congrArg (_ + ·) rfl) ch.toBytes_length (by decide)
     ch.slice_aux_bytes ?_
-  c0_hstraight
+  fsteps_straight
   refine wp_load_bytes_zero rfl (by decide) hmSh hstepPtr
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
-  c0_hstraight
+  fsteps_straight
   refine wp_load_bytes_zero rfl (by decide) hmSh hstepPtr
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
-  c0_hstraight
+  fsteps_straight
   refine wp_load_bytes_off 8 rfl (by decide) hmSh (congrArg (· + 8#64) hstepPtr)
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_n_prem ?_
-  c0_hstraight
+  fsteps_straight
   refine wp_load_bytes_off 12 rfl (by decide) hmSh (congrArg (· + 12#64) hstepPtr)
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_n_arg ?_
-  guard_ret0 herr0M _hopcB; guard_ret0 herr0M hflLe1B; guard_ret0 herr0M hna4B
-  have hflagsLe1 : s.header.flags.toNat ≤ 1 := by
-    rw [hflagsNat]; exact cpc_bv_ult_false hflLe1B
+  frecipe lfk_ok_ herr0M; fguard_ok herr0M => hflLe1B; fguard_ok herr0M => hna4B
+  have hflagsLe1 : s.header.flags.toNat ≤ 1 := by rwa [hflagsNat]
   have hsArgs4 : s.args.size = 4 := by
-    have h1 : sh.n_arg = 4#32 := bne_eq_false_iff_eq.mp hna4B
-    rw [hsArgSz, hnArgW, UInt32.toNat_ofBitVec, h1]; rfl
+    rw [hsArgSz, hnArgW, UInt32.toNat_ofBitVec, hna4B]; rfl
   have hnPremEq : sh.n_prem.toNat = s.header.nPrem.toNat := by rw [hnPremW]; rfl
   refine wp_join_grp_mem
     (fun _ => s.header.flags = 1 → modeAllowSubExt modeFlags = true)
     (fun _ hSubExtOk => ?_)
     (fun _ hJext => by
-      c0_hstraight; refine wp_jnz_split' (fun hfl1B => ?_) (fun hflNe1B => ?_)
-      · guard_ret0 herr0M hmodeExtB; c0_hfast_nogrp_nobound
-        exact hJext () fun _ => bne_iff_ne.mpr (of_decide_eq_false hmodeExtB)
-      · c0_hfast_nogrp_nobound; refine hJext () fun hf1 => ?_
-        have hne : (sh.opc_flags >>> 16) ≠ 1#32 := of_decide_eq_false hflNe1B
-        apply absurd _ hne
-        have h2 : (sh.opc_flags >>> 16).toNat = 1 := by
-          rw [← hflagsNat, hf1]; rfl
-        exact BitVec.eq_of_toNat_eq h2)
-  c0_hstraight
+      fsteps_straight; refine wp_jnz_split' (fun _ => ?_) (fun hflNe1 => ?_)
+      · fguard_ok herr0M => hmodeExt; fsteps_straight
+        exact hJext () fun _ => bne_iff_ne.mpr hmodeExt
+      · fsteps_straight; refine hJext () fun hf1 => absurd ?_ (of_decide_eq_false hflNe1)
+        exact BitVec.eq_of_toNat_eq (by rw [← hflagsNat, hf1]; rfl))
+  fsteps_straight
   have haidxN : ((4 : Val i64) + BitVec.setWidth 64 sh.n_prem).toNat =
       4 + s.header.nPrem.toNat := by
     have := sh.n_prem.isLt
@@ -1533,11 +1511,14 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   have hstepSub : stepPtr = certPtr + BitVec.ofNat 64 (4 * (stepOff / 4 + pos)) := by
     rw [hstepPtr]; congr 1; congr 1; omega
-  srefine wp_call_rd_u32_off hRd32 hstepSub haidxN hcertFit (by omega) hmCert0 ?_
-  srefine wp_call_rd_u32_off hRd32 hstepSub (haidxK 1 (by decide)) hcertFit (by omega) hmCert0 ?_
-  srefine wp_call_rd_u32_off hRd32 hstepSub (haidxK 2 (by decide)) hcertFit (by omega) hmCert0 ?_
-  srefine wp_call_rd_u32_off hRd32 hstepSub (haidxK 3 (by decide)) hcertFit (by omega) hmCert0 ?_
-  c0_hstraight
+  fsteps_straight; refine wp_call_rd_u32_off hRd32 hstepSub haidxN hcertFit (by omega) hmCert0 ?_
+  fsteps_straight
+  refine wp_call_rd_u32_off hRd32 hstepSub (haidxK 1 (by decide)) hcertFit (by omega) hmCert0 ?_
+  fsteps_straight
+  refine wp_call_rd_u32_off hRd32 hstepSub (haidxK 2 (by decide)) hcertFit (by omega) hmCert0 ?_
+  fsteps_straight
+  refine wp_call_rd_u32_off hRd32 hstepSub (haidxK 3 (by decide)) hcertFit (by omega) hmCert0 ?_
+  fsteps_straight
   generalize hlpODef :
     BitVec.setWidth 64 (BitVec.ofNat 32
       (u32AtBytes cert (stepOff / 4 + pos + (4 + s.header.nPrem.toNat)))) = lpOffBv
@@ -1567,26 +1548,23 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       UInt32.toNat_ofNat', show stepOff / 4 + pos + (4 + s.header.nPrem.toNat + 3) =
         stepOff / 4 + pos + 4 + s.header.nPrem.toNat + 3 by omega]
   clear hlpODef hlpLDef hlcODef hlcLDef
-  guard_ret0 herr0M _hlpO8; guard_ret0 herr0M hlpOLeB; guard_ret0 herr0M hlpLLeB
-  guard_ret0 herr0M hlpL8B; guard_ret0 herr0M hlpGe16B
-  have hlpOLe : lpOffBv.toNat ≤ auxBytes := by
-    have h1 := cpc_bv_ult_false hlpOLeB; rwa [hauxBytesBvN] at h1
+  frecipe lfk_ok_ herr0M; fguard_ok herr0M => hlpOLeB; fguard_ok herr0M => hlpLLeB
+  fguard_ok herr0M => hlpL8B; fguard_ok herr0M => hlpGe16
+  have hlpOLe : lpOffBv.toNat ≤ auxBytes := by rwa [hauxBytesBvN] at hlpOLeB
   have hlpLLe : lpLenBv.toNat ≤ auxBytes - lpOffBv.toNat := by
-    have h1 := cpc_bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hlpOLe) hlpLLeB
-    rwa [hauxBytesBvN] at h1
-  have hlpMod8 : lpLenBv.toNat % 8 = 0 := bv64_mod8_zero_of_and7 (bne_eq_false_iff_eq.mp hlpL8B)
-  have hlpGe16 : 16 ≤ lpLenBv.toNat := cpc_bv_ult_false hlpGe16B
+    rw [bv64_sub_toNat hlpOLeB, hauxBytesBvN] at hlpLLeB; exact hlpLLeB
+  have hlpMod8 : lpLenBv.toNat % 8 = 0 := bv64_mod8_zero_of_and7 hlpL8B
   have hlpPtrEq : certPtr + BitVec.ofNat 64 c.header.layout.auxOff + lpOffBv =
       certPtr + BitVec.ofNat 64 (auxOff + lpOffBv.toNat) := by
     conv => lhs; rw [cpc_bv64_eq_ofNat_toNat lpOffBv]
     exact ptr_add_ofNat_assoc certPtr auxOff lpOffBv.toNat
-  c0_hstraight
+  fsteps_straight
   refine wp_load_state_u64 72 hmSt0 (congrArg (_ + ·) rfl) (by decide) ws.state.slice_scratch_off ?_
-  c0_hstraight
+  fsteps_straight
   refine wp_load_state_u64 40 hmSt0 (congrArg (_ + ·) rfl) (by decide) ws.state.slice_work_len ?_
-  c0_hstraight
+  fsteps_straight
   refine wp_load_state_u64 72 hmSt0 (congrArg (_ + ·) rfl) (by decide) ws.state.slice_scratch_off ?_
-  c0_hstraight; rw [hstScrOff, hstWorkLen]
+  fsteps_straight; rw [hstScrOff, hstWorkLen]
   have hrawSubWlenLe :
       (((workLen - BitVec.ofNat 64 wl.scratchOff) >>> (3 : Nat)) <<< (3 : Nat)).toNat ≤ scrLen := by
     have hsubN : (workLen - BitVec.ofNat 64 wl.scratchOff).toNat = scrLen := by
@@ -1600,26 +1578,22 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
     (fun (swBv, ()) => swBv.toNat ≤ scrLen ∧ swBv.toNat ≤ 0x40000000)
     (fun ⟨swBv, ⟨⟩⟩ ⟨hswLeScr, hswCap⟩ => ?_)
     (fun _ hJsw => by
-      refine wp_jnz_split' (fun hgtB => ?_) (fun hleB => ?_)
-      · c0_hfast_nogrp_nobound; apply hJsw
+      fsteps_straight; refine wp_jnz_split' (fun hgtB => ?_) (fun hleB => ?_)
+      · fsteps_straight
         have hgt := cpc_bv_ult_true hgtB
         change 0x40000000 <
           (((workLen - BitVec.ofNat 64 wl.scratchOff) >>> (3 : Nat)) <<< (3 : Nat)).toNat at hgt
-        exact ⟨by change 0x40000000 ≤ scrLen; omega, Nat.le_refl _⟩
-      · c0_hfast_nogrp_nobound; exact hJsw _ ⟨hrawSubWlenLe, cpc_bv_ult_false hleB⟩)
-  c0_hstraight
-  refine wp_jnz_split' (fun hfl0B => ?_) (fun hflNe0B => ?_)
+        exact hJsw _ ⟨by change 0x40000000 ≤ scrLen; omega, Nat.le_refl _⟩
+      · fsteps_straight; exact hJsw _ ⟨hrawSubWlenLe, cpc_bv_ult_false hleB⟩)
+  fsteps_straight; refine wp_jnz_split' (fun hfl0B => ?_) (fun hflNe0B => ?_)
   · have hflags0 : s.header.flags = 0 := by
-      have h1 : (sh.opc_flags >>> 16).toNat = 0 :=
-        congrArg BitVec.toNat (of_decide_eq_true hfl0B)
+      have h1 : (sh.opc_flags >>> 16).toNat = 0 := congrArg BitVec.toNat (of_decide_eq_true hfl0B)
       apply UInt16.toNat_inj.mp; rw [hflagsNat]; exact h1
-    guard_ret0 herr0M _hlcO8; guard_ret0 herr0M hlcOLeB; guard_ret0 herr0M hlcLLeB
-    guard_ret0 herr0M _hlcL8; guard_ret0 herr0M _hlcGe16
-    have hlcOLe : lcOffBv.toNat ≤ auxBytes := by
-      have h1 := cpc_bv_ult_false hlcOLeB; rwa [hauxBytesBvN] at h1
+    frecipe lfk_ok_ herr0M; fguard_ok herr0M => hlcOLeB; fguard_ok herr0M => hlcLLeB
+    frecipe lfk_ok_ herr0M; frecipe lfk_ok_ herr0M
+    have hlcOLe : lcOffBv.toNat ≤ auxBytes := by rwa [hauxBytesBvN] at hlcOLeB
     have hlcLLe : lcLenBv.toNat ≤ auxBytes - lcOffBv.toNat := by
-      have h1 := cpc_bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hlcOLe) hlcLLeB
-      rwa [hauxBytesBvN] at h1
+      rw [bv64_sub_toNat hlcOLeB, hauxBytesBvN] at hlcLLeB; exact hlcLLeB
     have hlpAddN : (lpOffBv + lpLenBv).toNat = lpOffBv.toNat + lpLenBv.toNat := by
       rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
     have hlcAddN : (lcOffBv + lcLenBv).toNat = lcOffBv.toNat + lcLenBv.toNat := by
@@ -1629,49 +1603,46 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
         lcOffBv.toNat + lcLenBv.toNat ≤ lpOffBv.toNat)
       (fun _ hdisj => ?_)
       (fun _ hJDisj => by
-        c0_hstraight; refine wp_jnz_split' (fun h1B => ?_) (fun _ => ?_)
-        · c0_hfast_nogrp_nobound; apply hJDisj; left
-          have h1 : (lpOffBv + lpLenBv).ule lcOffBv = true := h1B
-          simp only [BitVec.ule, decide_eq_true_eq, hlpAddN] at h1; exact h1
-        · c0_hstraight
-          refine wp_jnz_split' (fun h2B => ?_) (fun _ => by c0_hfast_nogrp_nobound; exact herr0M)
-          c0_hfast_nogrp_nobound; apply hJDisj; right
-          have h2 : (lcOffBv + lcLenBv).ule lpOffBv = true := h2B
-          simp only [BitVec.ule, decide_eq_true_eq, hlcAddN] at h2; exact h2)
+        fsteps_straight; refine wp_jnz_split' (fun h1 => ?_) (fun _ => ?_)
+        · fsteps_straight; exact hJDisj () (Or.inl (by
+            have h := cpc_bv_ule_true h1; rwa [hlpAddN] at h))
+        · fsteps_straight
+          refine wp_jnz_split' (fun h2 => ?_) (fun _ => by fsteps_straight; exact herr0M)
+          fsteps_straight; exact hJDisj () (Or.inr (by
+            have h := cpc_bv_ule_true h2; rwa [hlcAddN] at h)))
     have hlcPtrEq : certPtr + BitVec.ofNat 64 c.header.layout.auxOff + lcOffBv =
         certPtr + BitVec.ofNat 64 (auxOff + lcOffBv.toNat) := by
       conv => lhs; rw [cpc_bv64_eq_ofNat_toNat lcOffBv]
       exact ptr_add_ofNat_assoc certPtr auxOff lcOffBv.toNat
-    srefine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
-    srefine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 8) rfl hcertFit (by omega) hmCert0 ?_
+    fsteps_straight
+    refine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
+    fsteps_straight
+    refine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 8) rfl hcertFit (by omega) hmCert0 ?_
     rw [Nat.add_zero]
     generalize hh0Def : auxRd64 cert (auxOff + lpOffBv.toNat) = h0Bv
     generalize hh1Def : auxRd64 cert (auxOff + lpOffBv.toNat + 8) = h1Bv
-    guard_ret0 herr0M _hmagicB; guard_ret0 herr0M hnvNzB
-    guard_ret0 herr0M hnvMaxB; guard_ret0 herr0M hnhNzB
-    rcases cpc_gen_bv64_of_ult_false hnvMaxB with ⟨nVarsBv, hnvDef, hnvMax⟩
-    change nVarsBv.toNat ≤ 0x04000000 at hnvMax; rw [hnvDef] at hnvNzB ⊢
+    frecipe lfk_ok_ herr0M; fguard_ok herr0M => hnvNzB
+    fguard_ok herr0M => hnvMaxB; fguard_ok herr0M => hnhNzB
+    generalize hnvDef : h0Bv >>> (32 : Nat) = nVarsBv at hnvNzB hnvMaxB ⊢
+    have hnvMax : nVarsBv.toNat ≤ 0x04000000 := hnvMaxB
     generalize hnhDef : h1Bv &&& 0xFFFFFFFF#64 = nHypsBv at hnhNzB ⊢
     have hnvPos : 1 ≤ nVarsBv.toNat := by
-      have hne : nVarsBv ≠ 0#64 := of_decide_eq_false hnvNzB
-      have : nVarsBv.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz); omega
+      have : nVarsBv.toNat ≠ 0 := fun hz => hnvNzB (BitVec.eq_of_toNat_eq hz); omega
     have hnhPos : 1 ≤ nHypsBv.toNat := by
-      have hne : nHypsBv ≠ 0#64 := of_decide_eq_false hnhNzB
-      have : nHypsBv.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz); omega
+      have : nHypsBv.toNat ≠ 0 := fun hz => hnhNzB (BitVec.eq_of_toNat_eq hz); omega
     have hnh32 : nHypsBv.toNat < 2 ^ 32 := by
-      rw [← hnhDef, BitVec.toNat_and,
-        show (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 from rfl,
+      rw [← hnhDef, BitVec.toNat_and, show (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 from rfl,
         Nat.and_two_pow_sub_one_eq_mod]
       exact Nat.mod_lt _ (by decide)
-    c0_hstraight
+    fsteps_straight
     refine wp_join_grp_mem (ts := [i64])
       (fun (endAb, ()) => endAb.toNat ≤ auxBytes)
       (fun ⟨endAb, ⟨⟩⟩ hendLe => ?_)
       (fun _ hJEnd => by
-        refine wp_jnz_split' (fun _ => ?_) (fun _ => ?_)
-        · c0_hfast_nogrp_nobound; apply hJEnd; dsimp only; rw [hlpAddN]; omega
-        · c0_hfast_nogrp_nobound; apply hJEnd; dsimp only; rw [hlcAddN]; omega)
-    c0_hstraight
+        fsteps_straight; refine wp_jnz_split' (fun _ => ?_) (fun _ => ?_)
+        · fsteps_straight; exact hJEnd _ (by dsimp only; rw [hlpAddN]; omega)
+        · fsteps_straight; exact hJEnd _ (by dsimp only; rw [hlcAddN]; omega))
+    fsteps_straight
     have hvmapAlign : ((endAb + (7 : BitVec 64)) &&& ~~~(7 : BitVec 64)) =
         BitVec.ofNat 64 (Wire.align8 endAb.toNat) := by
       have hnot7 : (~~~(7 : BitVec 64)) = 0xFFFFFFFFFFFFFFF8#64 := by decide
@@ -1679,90 +1650,86 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
     generalize ((endAb + (7 : BitVec 64)) &&& ~~~(7 : BitVec 64)) = vmapOffBv at hvmapAlign ⊢
     have hvmapOffN : vmapOffBv.toNat = Wire.align8 endAb.toNat := by
       rw [hvmapAlign, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Wire.align8; omega)]
-    guard_ret0 herr0M hvmapOLeB; guard_ret0 herr0M hvmapLLeB
-    have hvmapOLe : vmapOffBv.toNat ≤ auxBytes := by
-      have h1 := cpc_bv_ult_false hvmapOLeB; rwa [hauxBytesBvN] at h1
+    fguard_ok herr0M => hvmapOLeB; fguard_ok herr0M => hvmapLLeB
+    have hvmapOLe : vmapOffBv.toNat ≤ auxBytes := by rwa [hauxBytesBvN] at hvmapOLeB
     have hvmapLLe : 4 * (1 + nVarsBv.toNat) ≤ auxBytes - vmapOffBv.toNat := by
-      have h1 := cpc_bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hvmapOLe) hvmapLLeB
+      rw [bv64_sub_toNat hvmapOLeB, hauxBytesBvN] at hvmapLLeB
       have hsh : ((nVarsBv + 1#64) <<< (2 : Nat)).toNat = 4 * (1 + nVarsBv.toNat) := by
         simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add, Nat.shiftLeft_eq,
           show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
-      change ((nVarsBv + 1#64) <<< (2 : Nat)).toNat ≤ _ at h1; rw [hsh, hauxBytesBvN] at h1
-      exact h1
+      change ((nVarsBv + 1#64) <<< (2 : Nat)).toNat ≤ _ at hvmapLLeB; rwa [hsh] at hvmapLLeB
     have hvmapPtrEq : certPtr + BitVec.ofNat 64 c.header.layout.auxOff + vmapOffBv =
         certPtr + BitVec.ofNat 64 (auxOff + vmapOffBv.toNat) := by
       conv => lhs; rw [cpc_bv64_eq_ofNat_toNat vmapOffBv]
       exact ptr_add_ofNat_assoc certPtr auxOff vmapOffBv.toNat
-    srefine wp_call_aux_rd32_off hAux32 hvmapPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
+    fsteps_straight
+    refine wp_call_aux_rd32_off hAux32 hvmapPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
     generalize auxRd32 cert (auxOff + vmapOffBv.toNat + 0) = asBv
-    guard_ret0 herr0M hasLe1B
-    have hasLe1 : asBv.toNat ≤ 1 := cpc_bv_ult_false hasLe1B
+    fguard_ok herr0M => hasLe1
     refine wp_join_grp_mem
       (fun _ => asBv.toNat = 1 → modeAllowReal modeFlags = true)
       (fun _ hasRealOk => ?_)
       (fun _ hJreal => by
-        c0_hstraight; refine wp_jnz_split' (fun has1B => ?_) (fun hasNe1B => ?_)
-        · guard_ret0 herr0M hmodeRealB; c0_hfast_nogrp_nobound
-          exact hJreal () fun _ => bne_iff_ne.mpr (of_decide_eq_false hmodeRealB)
-        · c0_hfast_nogrp_nobound
-          exact hJreal () fun h1 => absurd (BitVec.eq_of_toNat_eq h1) (of_decide_eq_false hasNe1B))
-    srefine wp_sub_vmap_call hVmap hctx hstEq rfl rfl hvmapPtrEq hnvPos
+        fsteps_straight; refine wp_jnz_split' (fun _ => ?_) (fun hasNe1 => ?_)
+        · fguard_ok herr0M => hmodeReal; fsteps_straight
+          exact hJreal () fun _ => bne_iff_ne.mpr hmodeReal
+        · fsteps_straight
+          exact hJreal () fun h1 => absurd (BitVec.eq_of_toNat_eq h1) (of_decide_eq_false hasNe1))
+    fsteps_straight
+    refine wp_sub_vmap_call hVmap hctx hstEq rfl rfl hvmapPtrEq hnvPos
       (Nat.le_trans hnvMax (by decide)) hasLe1
-      (by dsimp only [Arg.val, auxOff, auxBytes] at *; omega) hm fun rVm hrVm01 hrVmOk => ?_
-    guard_ret0 herr0M hrVmNe0
-    have hvmapOk := hrVmOk (hrVm01.resolve_left (of_decide_eq_false hrVmNe0))
+      (by dsimp only [Arg.val]; dsimp only [auxOff, auxBytes] at hauxFit hvmapOLe hvmapLLe; omega)
+      hm fun rVm hrVm01 hrVmOk => ?_
+    fguard_ok herr0M => hrVmNe0
+    have hvmapOk := hrVmOk (hrVm01.resolve_left hrVmNe0)
     dsimp only [Arg.val] at hvmapOk
-    guard_ret0 herr0M hswMinB
+    fguard_ok herr0M => hswMinB
     have hscrGe : 8 * nVarsBv.toNat + 64 ≤ scrLen := by
-      have h1 := cpc_bv_ult_false hswMinB
       have hsh : ((nVarsBv <<< (3 : Nat)) + 64#64).toNat = 8 * nVarsBv.toNat + 64 := by
         simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
           show (64#64 : BitVec 64).toNat = 64 from rfl]; omega
-      change ((nVarsBv <<< (3 : Nat)) + 64#64).toNat ≤ _ at h1; rw [hsh] at h1; omega
-    c0_hstraight
+      change ((nVarsBv <<< (3 : Nat)) + 64#64).toNat ≤ _ at hswMinB; rw [hsh] at hswMinB; omega
+    fsteps_straight
     have hnvHdrEq : (auxRd64 cert (auxOff + lpOffBv.toNat) >>> 32).toNat = nVarsBv.toNat :=
-      congrArg BitVec.toNat (by rw [hh0Def, ← hnvDef])
+      congrArg BitVec.toNat (by rw [hh0Def, hnvDef])
     rw [hvmapPtrEq]
     refine wp_sub_lfk_flag0_run hAux32 hAux64 hJust hLfk hstepPtr hactCopy hcertFit hworkFit
       hscrOffLe hscrBaseNat hscrFit hsArgs4 hflags0 harg0Eq harg1Eq
-      (by dsimp only [auxOff, auxBytes] at *; omega)
-      (by dsimp only [auxOff, auxBytes] at *; omega)
-      (by dsimp only [auxOff, auxBytes] at *; omega)
+      (by dsimp only [auxOff, auxBytes] at hauxFit hlpOLe hlpLLe ⊢; omega)
+      (by dsimp only [auxOff, auxBytes] at hauxFit hlcOLe hlcLLe ⊢; omega)
+      (by dsimp only [auxOff, auxBytes] at hauxFit hvmapOLe hvmapLLe ⊢; omega)
       hdisj hlpGe16 (by omega) (by omega) hnvPos hnvMax hnhPos hnh32 hasLe1 hasRealOk hnvHdrEq
       (by rw [hh1Def, hnhDef]) hvmapOk hscrGe hswLeScr hswCap
       rfl rfl rfl (by dsimp only [Arg.val]; exact hlpPtrEq) rfl rfl rfl
       rfl rfl rfl rfl rfl rfl hm hQ
   · have hflags1 : s.header.flags = 1 := by
-      have hne0 : s.header.flags.toNat ≠ 0 := by
-        intro hz
-        apply (of_decide_eq_false hflNe0B)
-        rw [hflagsNat] at hz
-        exact BitVec.eq_of_toNat_eq hz
+      have hne0 : s.header.flags.toNat ≠ 0 := fun hz =>
+        (of_decide_eq_false hflNe0B) (BitVec.eq_of_toNat_eq (by rw [hflagsNat] at hz; exact hz))
       apply UInt16.toNat_inj.mp; change s.header.flags.toNat = 1; omega
-    guard_ret0 herr0M hlc0B
+    frecipe lfk_ok herr0M hlc0B
     have hlc0 : (s.args[3]'(by omega)) = 0 := by
       have h1 : lcLenBv.toNat = 0 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hlc0B)
-      apply UInt32.toNat_inj.mp; change (s.args[3]'(by omega)).toNat = 0; omega
-    srefine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
-    srefine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 8) rfl hcertFit (by omega) hmCert0 ?_
+      exact UInt32.toNat_inj.mp (harg3Eq.symm.trans h1)
+    fsteps_straight
+    refine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
+    fsteps_straight
+    refine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 8) rfl hcertFit (by omega) hmCert0 ?_
     rw [Nat.add_zero]
     generalize hoh0Def : auxRd64 cert (auxOff + lpOffBv.toNat) = oh0Bv
     generalize hneDef : auxRd64 cert (auxOff + lpOffBv.toNat + 8) = nEdgesBv
-    guard_ret0 herr0M _hordMagicB; guard_ret0 herr0M hnvNzB
-    guard_ret0 herr0M hnvMaxB; guard_ret0 herr0M hneMaxB; guard_ret0 herr0M hlpLenEqB
-    rcases cpc_gen_bv64_of_ult_false hnvMaxB with ⟨nVarsBv, hnvDef, hnvMax⟩
-    change nVarsBv.toNat ≤ 0x04000000 at hnvMax; rw [hnvDef] at hnvNzB ⊢
-    have hneMax : nEdgesBv.toNat ≤ 0x04000000 := cpc_bv_ult_false hneMaxB
+    frecipe lfk_ok_ herr0M; fguard_ok herr0M => hnvNzB
+    fguard_ok herr0M => hnvMaxB; fguard_ok herr0M => hneMax; fguard_ok herr0M => hlpLenEqB
+    generalize hnvDef : oh0Bv >>> (32 : Nat) = nVarsBv at hnvNzB hnvMaxB ⊢
+    have hnvMax : nVarsBv.toNat ≤ 0x04000000 := hnvMaxB
     have hnvPos : 1 ≤ nVarsBv.toNat := by
-      have hne : nVarsBv ≠ 0#64 := of_decide_eq_false hnvNzB
-      have : nVarsBv.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz); omega
+      have : nVarsBv.toNat ≠ 0 := fun hz => hnvNzB (BitVec.eq_of_toNat_eq hz); omega
     have hlpLenEq : lpLenBv.toNat = 8 * (2 + 2 * nEdgesBv.toNat) := by
-      have h1 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hlpLenEqB)
+      have h1 := congrArg BitVec.toNat hlpLenEqB
       change lpLenBv.toNat = ((2#64 + (nEdgesBv <<< (1 : Nat))) <<< (3 : Nat)).toNat at h1
       rw [BitVec.toNat_shiftLeft, BitVec.toNat_add, BitVec.toNat_shiftLeft,
         Nat.shiftLeft_eq, Nat.shiftLeft_eq, show (2#64 : BitVec 64).toNat = 2 from rfl] at h1
       omega
-    c0_hstraight
+    fsteps_straight
     have hlpAddN : (lpOffBv + lpLenBv).toNat = lpOffBv.toNat + lpLenBv.toNat := by
       rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
     have hvmapAlign : (((lpOffBv + lpLenBv) + (7 : BitVec 64)) &&& ~~~(7 : BitVec 64)) =
@@ -1772,7 +1739,7 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       rw [hnot7, bv64_align8_eq (by omega)]
     generalize (((lpOffBv + lpLenBv) + (7 : BitVec 64)) &&& ~~~(7 : BitVec 64)) = vmapOffBv
       at hvmapAlign ⊢
-    guard_ret0 herr0M hvmapOLeB; guard_ret0 herr0M hvmapLLeB
+    frecipe lfk_ok herr0M hvmapOLeB; frecipe lfk_ok herr0M hvmapLLeB
     have hvmapOLe : vmapOffBv.toNat ≤ auxBytes := by
       have h1 := cpc_bv_ult_false hvmapOLeB; rwa [hauxBytesBvN] at h1
     have hvmapLLe : 4 * (nVarsBv.toNat + 2) ≤ auxBytes - vmapOffBv.toNat := by
@@ -1786,36 +1753,39 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
         certPtr + BitVec.ofNat 64 (auxOff + vmapOffBv.toNat) := by
       conv => lhs; rw [cpc_bv64_eq_ofNat_toNat vmapOffBv]
       exact ptr_add_ofNat_assoc certPtr auxOff vmapOffBv.toNat
-    srefine wp_call_aux_rd32_off hAux32 hvmapPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
+    fsteps_straight
+    refine wp_call_aux_rd32_off hAux32 hvmapPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
     generalize auxRd32 cert (auxOff + vmapOffBv.toNat + 0) = asBv
-    guard_ret0 herr0M hasLe1B
+    frecipe lfk_ok herr0M hasLe1B
     have hasLe1 : asBv.toNat ≤ 1 := cpc_bv_ult_false hasLe1B
     refine wp_join_grp_mem
       (fun _ => asBv.toNat = 1 → modeAllowReal modeFlags = true)
       (fun _ hasRealOk => ?_)
       (fun _ hJreal => by
-        c0_hstraight; refine wp_jnz_split' (fun has1B => ?_) (fun hasNe1B => ?_)
-        · guard_ret0 herr0M hmodeRealB; c0_hfast_nogrp_nobound
-          exact hJreal () fun _ => bne_iff_ne.mpr (of_decide_eq_false hmodeRealB)
-        · c0_hfast_nogrp_nobound
-          exact hJreal () fun h1 => absurd (BitVec.eq_of_toNat_eq h1) (of_decide_eq_false hasNe1B))
+        fsteps_straight; refine wp_jnz_split' (fun _ => ?_) (fun hasNe1 => ?_)
+        · fguard_ok herr0M => hmodeReal; fsteps_straight
+          exact hJreal () fun _ => bne_iff_ne.mpr hmodeReal
+        · fsteps_straight
+          exact hJreal () fun h1 => absurd (BitVec.eq_of_toNat_eq h1) (of_decide_eq_false hasNe1))
     have hnv1N : (nVarsBv + (1 : Val i64)).toNat = nVarsBv.toNat + 1 := by
       change (nVarsBv + 1#64).toNat = _
       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
         Nat.mod_eq_of_lt (by omega)]
-    srefine wp_sub_vmap_call hVmap hctx hstEq rfl rfl hvmapPtrEq
+    fsteps_straight
+    refine wp_sub_vmap_call hVmap hctx hstEq rfl rfl hvmapPtrEq
       (by dsimp only [Arg.val]; rw [hnv1N]; omega)
       (by dsimp only [Arg.val]; rw [hnv1N]; omega)
-      hasLe1 (by dsimp only [Arg.val]; rw [hnv1N]; dsimp only [auxOff, auxBytes] at *; omega)
+      hasLe1 (by dsimp only [Arg.val]; rw [hnv1N]
+                 dsimp only [auxOff, auxBytes] at hauxFit hvmapOLe hvmapLLe; omega)
       hm fun rVm hrVm01 hrVmOk => ?_
-    guard_ret0 herr0M hrVmNe0
+    frecipe lfk_ok herr0M hrVmNe0
     have hvmapOk : ∀ vt ∈ auxVmapTids (cert.drop (auxOff + vmapOffBv.toNat)) 1 nVarsBv.toNat,
         vt.toNat < d.nNodes ∧
         (if asBv.toNat = 0 then d.nodeSortExt vt.toNat = .int
          else d.nodeSortExt vt.toNat = .int ∨ d.nodeSortExt vt.toNat = .real) := by
       have h1 := hrVmOk (hrVm01.resolve_left (of_decide_eq_false hrVmNe0))
       dsimp only [Arg.val] at h1; rw [hnv1N, Nat.add_sub_cancel] at h1; exact h1
-    guard_ret0 herr0M hswMinB
+    frecipe lfk_ok herr0M hswMinB
     have hscrGeOrd : 8 * (nVarsBv.toNat + 1) + 128 ≤ scrLen := by
       have h1 := cpc_bv_ult_false hswMinB
       have hsh : (((nVarsBv + (1 : Val i64)) <<< (3 : Nat)) + 128#64).toNat =
@@ -1826,13 +1796,13 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       rw [hsh] at h1; exact Nat.le_trans h1 hswLeScr
     rcases bv64_pack32_lo_hi (a := nVarsBv) (b := asBv)
       (Nat.lt_of_le_of_lt hnvMax (by decide)) hasLe1 with ⟨hnvsLo, hnvsHi⟩
-    c0_hstraight
+    fsteps_straight
     refine wp_sub_ord_edges_and_bytes hOrdE hOrdB hstepPtr hactCopy hcertFit hscrFit
       hsArgs4 hflags1 hlc0 (hSubExtOk hflags1) hasLe1 hasRealOk hvmapOk
-      hnvPos hnvMax hneMax hoh0Def (by rw [← hnvDef]) hneDef rfl hlpLenEq
-      (by dsimp only [auxOff, auxBytes] at *; omega)
-      (by dsimp only [auxOff, auxBytes] at *; omega)
-      hscrGeOrd hswLeScr (by omega)
+      hnvPos hnvMax hneMax hoh0Def (congrArg BitVec.toNat hnvDef) hneDef rfl hlpLenEq
+      (by dsimp only [auxOff, auxBytes] at hauxFit hlpOLe hlpLLe ⊢; omega)
+      (by dsimp only [auxOff, auxBytes] at hauxFit hvmapOLe hvmapLLe ⊢; omega)
+      hscrGeOrd hswLeScr (Nat.lt_of_le_of_lt hswCap (by decide))
       rfl rfl (by dsimp only [Arg.val]; exact hlpPtrEq)
       (by dsimp only [Arg.val]; exact hvmapPtrEq) rfl rfl rfl
       (by dsimp only [Arg.val]; exact hnvsLo)

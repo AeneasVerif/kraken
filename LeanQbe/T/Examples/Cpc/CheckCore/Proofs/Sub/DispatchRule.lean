@@ -14,10 +14,8 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Native.Std3Guard
-meta import Lean
-meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
-meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
 /-!
@@ -45,6 +43,32 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.RulesArray
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 open scoped LeanQbe.T.FC CpcWpKit
+
+private theorem wp_ld_sh0 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {sh : CpcStepHdr} {R : Mem 64 → Prop} {a : Arg Val i64}
+    {k : Val i32 → Expr Val Cont rs} (hm : (bytes p sh.toBytes ⋆ R) m) (ha : a.val = p)
+    (hk : wp Γ Q X (k sh.opc_flags) m) : wp Γ Q X (.load i32 a k) m :=
+  wp_load_bytes_zero rfl (by decide) hm ha (by rw [sh.toBytes_length]; decide)
+    (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags hk
+
+private theorem wp_ld_sh_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (off : Nat) {p : BitVec 64} {sh : CpcStepHdr} {v : BitVec 32} {R : Mem 64 → Prop}
+    {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes p sh.toBytes ⋆ R) m)
+    (ha : a.val = p + BitVec.ofNat 64 off) (ho : off + 4 ≤ 16)
+    (hsl : (sh.toBytes.drop off).take 4 = Int.toBytes 4 v.toInt)
+    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i32 a k) m :=
+  wp_load_bytes_off off rfl (by decide) hm ha (by rw [sh.toBytes_length]; exact ho)
+    (by rw [sh.toBytes_length]; decide) hsl hk
+
+local fc_recipe! disp_guard_or (hJ h) := "
+  fguard => $h _
+  rotate_left
+  · fsteps_straight; exact $hJ trivial"
+
+local fc_recipe! disp_guard_or_ (hJ) := "
+  fguard => _ _
+  rotate_left
+  · fsteps_straight; exact $hJ trivial"
 
 public theorem cpc_dispatch_rule_wp (Γ : Env)
     (hNodeSp : Γ.Has "cpc_node_spack" cpcNodeSpackSpec)
@@ -100,21 +124,16 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
   have hstFact : ws.state.fact_off = BitVec.ofNat 64 wl.factOff := by rw [hstEq]; rfl
   have hstTotN : ws.state.total_nodes.toNat = p.header.nNodes.toNat + c.header.nNodesX.toNat := by
     rw [hstEq]; dsimp only [mkExpectedCpcState]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotN32]
-  unfold Func.wp cpc_dispatch_rule_body; c0_hstraight
-  refine wp_load_bytes_zero rfl (by decide) hmSh hshAddr
-    (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
-  c0_hstraight
-  refine wp_load_bytes_zero rfl (by decide) hmSh hshAddr
-    (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
-  c0_hstraight
-  refine wp_load_bytes_off 4 rfl (by decide) hmSh (congrArg (· + 4#64) hshAddr)
-    (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_concl ?_
-  c0_hstraight
+  unfold Func.wp cpc_dispatch_rule_body; fsteps_straight
+  refine wp_ld_sh0 hmSh hshAddr ?_; fsteps_straight
+  refine wp_ld_sh0 hmSh hshAddr ?_; fsteps_straight
+  refine wp_ld_sh_off 4 hmSh (congrArg (· + 4#64) hshAddr) (by decide) sh.slice_concl ?_
+  fsteps_straight
   refine wp_load_state_u32 108 hmSt (congrArg (_ + ·) rfl) (by decide)
-    ws.state.slice_total_nodes ?_; c0_hstraight
-  refine cpc_wp_jnz_err herr0 fun hconclB => ?_
+    ws.state.slice_total_nodes ?_
+  fguard_ok herr0 => hconclB
   have hconclLt : sh.concl.toNat < p.header.nNodes.toNat + c.header.nNodesX.toNat := by
-    rw [← hstTotN]; dsimp only [Arg.val] at hconclB; simpa [BitVec.ule] using hconclB
+    rwa [← hstTotN]
   have hconclRaw : sh.concl.toNat < rawNodeBound true in0 cert := by
     unfold rawNodeBound; simp only [↓reduceIte, ← hinv.2.2.1, ← hinv.2.2.2.1]; exact hconclLt
   have hconclAll : sh.concl.toNat < allNodes.size := by
@@ -123,22 +142,20 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
   have hconclSid : (rawNodeRec in0 cert sh.concl.toNat).sort_id.toNat <
       rawSortBound true in0 cert :=
     (hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 sh.concl.toNat hconclAll).1
-  refine wp_load_state_0 hmSt rfl ?_; c0_hstraight
+  refine wp_load_state_0 hmSt rfl ?_; fsteps_straight
   refine wp_load_state_u64 16 hmSt (congrArg (_ + ·) rfl) (by decide) ws.state.slice_cert_ptr ?_
-  c0_hstraight
-  refine wp_load_bytes_off 4 rfl (by decide) hmSh (congrArg (· + 4#64) hshAddr)
-    (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_concl ?_
-  rw [hstIn0, hstCert]; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
+  fsteps_straight
+  refine wp_ld_sh_off 4 hmSh (congrArg (· + 4#64) hshAddr) (by decide) sh.slice_concl ?_
+  rw [hstIn0, hstCert]; c0_hcall hNodeSp
   have hmBufs : (cpcBufs true in0Ptr in0 certPtr cert ⋆
       (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m := by
     unfold cpcBufs; simp only [↓reduceIte]; fperm hm
   refine ⟨true, in0, cert, _, hdag, hconclRaw, hconclSid, hmBufs, ?_⟩
-  c0_hstraight; refine cpc_wp_jnz_err herr0 fun _ => ?_
-  refine wp_load_bytes_off 8 rfl (by decide) hmSh (congrArg (· + 8#64) hshAddr)
-    (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_n_prem ?_
-  c0_hstraight
+  fguard_ok herr0
+  refine wp_ld_sh_off 8 hmSh (congrArg (· + 8#64) hshAddr) (by decide) sh.slice_n_prem ?_
+  fsteps_straight
   refine wp_load_state_u64 48 hmSt (congrArg (_ + ·) rfl) (by decide) ws.state.slice_fact_off ?_
-  c0_hstraight; rw [hstFact]
+  fsteps_straight; rw [hstFact]
   have hfactBaseFit : (workPtr + BitVec.ofNat 64 wl.factOff).toNat + 4 * ws.fact.length < 2 ^ 64 :=
     by
       dsimp only [wl] at hwp hwlLe hfactLen ⊢
@@ -149,7 +166,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
     rw [hfactLen]; exact Nat.le_trans (Nat.le_of_lt hstepLt) hwp.2.2.2.2.1
   have hnPremMax : sh.n_prem.toNat < noneId.toNat := by
     simpa [noneId] using show sh.n_prem.toNat < 4294967295 by omega
-  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPrems
+  c0_hcall hPrems
   have hmPrems : (bytes certPtr cert ⋆ array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff)
       ws.fact ⋆ (bytes in0Ptr in0 ⋆ bytes workPtr ws.state.toBytes ⋆
         array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
@@ -162,11 +179,8 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
     hcertFit, hfactBaseFit, hnPremMax, hstepLeFact,
     by rw [hnPremEq]; change 4 * (stepOff / 4 + pos.toNat + 4 + s.header.nPrem.toNat) ≤ _; omega,
     hmPrems, fun rPrem hrPrem01 hrPremOk => ?_⟩
-  c0_hstraight; refine cpc_wp_jnz_err herr0 fun hrPrem1 => ?_
-  have hpremsRaw := hrPremOk (by
-    rcases hrPrem01 with rfl | rfl
-    · dsimp only [Arg.val] at hrPrem1; simp at hrPrem1
-    · rfl)
+  fguard_ok herr0 => hrPremNe
+  have hpremsRaw := hrPremOk (hrPrem01.resolve_left hrPremNe)
   rcases rawResolvePrems?_of_premsOkB (premsOkB_of_raw hsPremSz hnPremW hpremAt hpremsRaw) with
     ⟨premTerms₀, hres₀⟩
   have hact : RawStepRuleActiveCtx (ModeWf modeFlags) in0Ptr in0Len certPtr certLen workPtr workLen
@@ -184,48 +198,36 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
       · dsimp only [Blocks.get_here]
         -- 4. `CPC_MODE_ALLOW_SUB_EXT` Theory of Arrays (`0x00B0..0x00B3`)
         refine wp_join0_same True
-          (fun _ _ => by dsimp only [Blocks.get_here]; c0_hfast_nogrp_nobound; exact herr0)
+          (fun _ _ => by dsimp only [Blocks.get_here]; fsteps_straight; exact herr0)
           (fun _ hJno => ?_)
-        c0_hstraight
-        refine wp_jnz_split' (fun hsubModeB => ?_)
-          (fun _ => by c0_hfast_nogrp_nobound; exact hJno trivial)
-        have hsubMode : modeAllowSubExt modeFlags = true := by
-          dsimp only [Arg.val] at hsubModeB; exact hsubModeB
-        c0_hstraight
-        refine wp_jnz_split' (fun _ => ?_)
-          (fun _ => by c0_hfast_nogrp_nobound; exact hJno trivial)
-        c0_hstraight
-        refine wp_jnz_split' (fun _ => ?_)
-          (fun _ => by c0_hfast_nogrp_nobound; exact hJno trivial)
-        c0_hstraight; refine cpc_wp_jnz_err herr0 fun hfl0B => ?_
-        have hfl0 : s.header.flags = stepFlagNone :=
-          hflagsIff.mp (bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfl0B; exact hfl0B))
-        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hArray
+        frecipe disp_guard_or hJno hsubModeB
+        have hsubMode : modeAllowSubExt modeFlags = true := bne_iff_ne.mpr hsubModeB
+        frecipe disp_guard_or_ hJno
+        frecipe disp_guard_or_ hJno
+        fguard_ok herr0 => hfl0Eq
+        have hfl0 : s.header.flags = stepFlagNone := hflagsIff.mp hfl0Eq
+        c0_hcall hArray
         exact ⟨ModeWf modeFlags, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
           allSorts, allSyms, allNodes, stepIdx.toNat, ws, s, premTerms₀, F,
           hstepBase, hact, hm, fun r hr01 hok => by
-            c0_hfast_nogrp_nobound
+            fsteps_straight
             refine hQ r m hr01 (fun _ => hm) fun h1 => ⟨hm, fun _ premTerms _ _ _ _ _ hres => ?_⟩
             rw [hres₀] at hres; cases Option.some.inj hres
             exact Or.inr (Or.inr (Or.inr ⟨hsubMode, hfl0, hok h1⟩))⟩
-      · c0_hstraight
-        refine wp_jnz_split' (fun hdtModeB => ?_)
-          (fun _ => by c0_hfast_nogrp_nobound; exact hJafterDt trivial)
-        have hdtMode : modeAllowDtQuant modeFlags = true := by
-          dsimp only [Arg.val] at hdtModeB; exact hdtModeB
+      · frecipe disp_guard_or hJafterDt hdtModeB
+        have hdtMode : modeAllowDtQuant modeFlags = true := bne_iff_ne.mpr hdtModeB
         have hmodeEq : ModeWf modeFlags = .fullDtQuant := by
           unfold ModeWf; unfold modeAllowDtQuant at hdtMode; simp [hdtMode]
         refine wp_join0_same True
           (fun _ _ => by
-            dsimp only [Blocks.get_here]; c0_hstraight
-            refine cpc_wp_jnz_err herr0 fun hfl0B => ?_
-            have hfl0 : s.header.flags = stepFlagNone :=
-              hflagsIff.mp (bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfl0B; exact hfl0B))
-            apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hDtQuant
+            dsimp only [Blocks.get_here]
+            fguard_ok herr0 => hfl0Eq
+            have hfl0 : s.header.flags = stepFlagNone := hflagsIff.mp hfl0Eq
+            c0_hcall hDtQuant
             refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
               allSorts, allSyms, allNodes, stepIdx.toNat, ws, s, premTerms₀, F,
               hstepBase, hmodeEq ▸ hact, hm, fun r m' hr01 hm' hok => by
-                c0_hfast_nogrp_nobound
+                fsteps_straight
                 refine hQ r m' hr01 (fun _ => hm') fun h1 =>
                   ⟨hm', fun _ premTerms _ _ _ _ _ hres => ?_⟩
                 rw [hres₀] at hres; cases Option.some.inj hres
@@ -233,49 +235,34 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
           (fun _ hJdt => ?_)
         refine wp_join0_same True
           (fun _ _ => by
-            dsimp only [Blocks.get_here]; c0_hstraight
-            refine wp_jnz_split' (fun _ => ?_)
-              (fun _ => by c0_hfast_nogrp_nobound; exact hJafterDt trivial)
-            c0_hstraight
-            refine wp_jnz_split' (fun _ => ?_)
-              (fun _ => by c0_hfast_nogrp_nobound; exact hJafterDt trivial)
-            c0_hstraight
-            refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hJdt trivial)
-              (fun _ => by c0_hfast_nogrp_nobound; exact hJafterDt trivial))
+            dsimp only [Blocks.get_here]
+            frecipe disp_guard_or_ hJafterDt
+            frecipe disp_guard_or_ hJafterDt
+            fguard_split _ => exact hJdt trivial
+            fsteps_straight; exact hJafterDt trivial)
           (fun _ hJ208 => ?_)
-        c0_hstraight
-        refine wp_jnz_split' (fun _ => ?_) (fun _ => by c0_hfast_nogrp_nobound; exact hJ208 trivial)
-        c0_hstraight
-        refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hJdt trivial)
-          (fun _ => by c0_hfast_nogrp_nobound; exact hJ208 trivial)
-    · c0_hstraight
-      refine wp_jnz_split' (fun _ => ?_)
-        (fun _ => by c0_hfast_nogrp_nobound; exact hJafterSub trivial)
-      c0_hstraight
-      refine wp_jnz_split' (fun _ => ?_)
-        (fun _ => by c0_hfast_nogrp_nobound; exact hJafterSub trivial)
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSubDisp
+        frecipe disp_guard_or_ hJ208
+        fguard_split _ => exact hJdt trivial
+        fsteps_straight; exact hJ208 trivial
+    · frecipe disp_guard_or_ hJafterSub
+      frecipe disp_guard_or_ hJafterSub
+      c0_hcall hSubDisp
       exact ⟨ModeWf modeFlags, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
         allSorts, allSyms, allNodes, stepIdx.toNat, ws, s, premTerms₀, F,
         hstepBase, hact, hm, fun r m' hr01 hm' hok => by
-          c0_hfast_nogrp_nobound
+          fsteps_straight
           refine hQ r m' hr01 (fun _ => hm') fun h1 => ⟨hm', fun _ premTerms _ _ _ _ _ hres => ?_⟩
           rw [hres₀] at hres; cases Option.some.inj hres
           exact Or.inr (Or.inl (hok h1))⟩
-  · c0_hstraight
-    refine wp_jnz_split' (fun _ => ?_)
-      (fun _ => by c0_hfast_nogrp_nobound; exact hJafterTs trivial)
-    c0_hstraight
-    refine wp_jnz_split' (fun _ => ?_)
-      (fun _ => by c0_hfast_nogrp_nobound; exact hJafterTs trivial)
-    c0_hstraight; refine cpc_wp_jnz_err herr0 fun hfl0B => ?_
-    have hfl0 : s.header.flags = stepFlagNone :=
-      hflagsIff.mp (bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfl0B; exact hfl0B))
-    apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hTseitin
+  · frecipe disp_guard_or_ hJafterTs
+    frecipe disp_guard_or_ hJafterTs
+    fguard_ok herr0 => hfl0Eq
+    have hfl0 : s.header.flags = stepFlagNone := hflagsIff.mp hfl0Eq
+    c0_hcall hTseitin
     exact ⟨ModeWf modeFlags, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
       allSorts, allSyms, allNodes, stepIdx.toNat, ws, s, premTerms₀, F,
       hstepBase, hact, hm, fun r hr01 hok => by
-        c0_hfast_nogrp_nobound
+        fsteps_straight
         refine hQ r m hr01 (fun _ => hm) fun h1 => ⟨hm, fun _ premTerms _ _ _ _ _ hres => ?_⟩
         rw [hres₀] at hres; cases Option.some.inj hres
         exact Or.inl ⟨hfl0, hok h1⟩⟩
