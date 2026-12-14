@@ -2323,7 +2323,7 @@ structure LkIndWpCert : Prop where
   checkPosWp       : ∀ (Γ : Env) S_w (_ : SpecMono S_w) S_o (_ : SpecMono S_o)
     S_m (_ : SpecMono S_m) S_i (_ : SpecMono S_i) S_v (_ : SpecMono S_v),
     Γ.Has "lk_inc" lkIncSpec → Γ.Has "lk_dec" lkDecCoreSpec → Γ.Has "lk_obj_tag" lkObjTagSpec →
-    Γ.Has "lk_ctor_get" lkCtorGetSpec → Γ.Has "lk_ind_tc_whnf" S_w →
+    Γ.Has "lk_ctor_get" lkCtorGetSpec → Γ.Has "lean__add_inductive_fn__whnf" S_w →
     Γ.Has "lk_ind_has_ind_occ" S_o → Γ.Has "lk_ind_mk_local_decl_for" S_m →
     Γ.Has "lk_expr_instantiate1" S_i → Γ.Has "lk_ind_is_valid_ind_app" S_v →
     ∀ xs m Q X, lkIndCheckPositivitySpec S_w S_o S_m S_i S_v xs m Q X →

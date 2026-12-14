@@ -8,6 +8,7 @@ import Lean
 import LeanQbe.T.Flat
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Module
+import LeanQbe.T.Scc
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.RB64
@@ -34,11 +35,13 @@ import LeanQbe.T.Examples.LeanKernel.Core.ForEach
 import LeanQbe.T.Examples.LeanKernel.Env.Decl
 import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 import LeanQbe.T.Examples.LeanKernel.Env.Environment
+import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 import LeanQbe.T.Examples.LeanKernel.Env.Inductive
 import LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
 import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 meta import Lean
 meta import LeanQbe.T.FlatLemmas
+meta import LeanQbe.T.Scc
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
@@ -64,6 +67,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.ForEach
 meta import LeanQbe.T.Examples.LeanKernel.Env.Decl
 meta import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
+meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 meta import LeanQbe.T.Examples.LeanKernel.Env.Inductive
 meta import LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
@@ -74,7 +78,7 @@ meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 Arch-isolated (`0` ISA / `Accel/` imports, `Init`+`Std`+`Lean` only, `<= std3`) test suite:
 1. **Structural Guards**: `noStackAlloc`, `<= 6` args, `checkAcyclicTrie`, `PrintC` emission.
 2. **4-Way C0 Parity (`FlatInterp`, unfused & fused `FastInterp.RB64`, `PrintC` ASan+UBSan)**:
-   - `lk3b_test_helpers`: `lk_ind_name_replace_prefix`, `lk_ind_check_dup_lparams`,
+   - `lk3b_test_helpers`: `lk_name_replace_prefix`, `lk_ind_check_dup_lparams`,
      `lk_ind_check_no_nested_aux` (`Const` & `Proj`), `lk_ind_check_uniform_ind_occs`,
      and `rt->live_objs == 0ULL`.
    - Pure C99 ASan+UBSan (`-fsanitize=address,undefined -fno-sanitize-recover=all`) execution of
@@ -113,6 +117,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ForEach
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
 open LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 open LeanQbe.T.Examples.LeanKernel.Env.Inductive
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
@@ -134,6 +139,8 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 #guard lkIndFullMod.fns.all Fn.noStackAlloc
 #guard lkInd_fns.all (fun f => f.as.length <= 6)
 #guard lkIndNested_fns.all (fun f => f.as.length <= 6)
+#guard lkInd_fns.all (fun f => f.checkCallsOk f.callees [])
+#guard lkIndNested_fns.all (fun f => f.checkCallsOk f.callees [])
 #guard lkIndMod.checkAcyclicTrie == true
 #guard lkIndFullMod.checkAcyclicTrie == true
 #guard (PrintC.ppTModule lkIndFullMod).isOk
@@ -177,7 +184,9 @@ private def resolveCc : IO String := do
 
 /-! ## 2. Closed 4-Way Parity Driver (Pre-Checks & Helpers) -/
 
-lk_cpp0! lk3bDrvSrc "
+lk_c0pp1! lk3bDrvSrc "
+#include \"lk_local_ctx.hpp\"
+#include \"lk_c0pp1_prelude.hpp\"
 #include \"lk_inductive_nested.hpp\"
 
 extern \"C\" {
@@ -208,6 +217,7 @@ static u64 mk_nm2(LkRuntime *rt, u64 pre, u32 ch) {
 
 extern \"C\" u64 lk3b_test_helpers(u64 arena, u64 arena_len) {
   LkRuntime *rt = (LkRuntime *)arena;
+  LkRuntime *__lk_rt = rt;
   BiPool *pool = (BiPool *)0ULL;
   lk_rt_init(rt);
   if (lk_rt_add_region(rt, arena + 4096ULL, arena_len - 4096ULL) == 0ULL) {
@@ -218,10 +228,10 @@ extern \"C\" u64 lk3b_test_helpers(u64 arena, u64 arena_len) {
   u64 nAB = mk_nm2(rt, nA, 0x42u);
   u64 nX = mk_nm1(rt, 0x58u);
   u64 nXB = mk_nm2(rt, nX, 0x42u);
-  /* 1. `lk_ind_name_replace_prefix`: A.B[A -> X] = X.B, A.B[A -> anon] = B */
-  u64 r1 = lk_ind_name_replace_prefix(rt, pool, nAB, nA, nX);
-  u64 r2 = lk_ind_name_replace_prefix(rt, pool, nAB, nA, lk_name_anon());
-  u64 r3 = lk_ind_name_replace_prefix(rt, pool, nAB, nB, nX);
+  /* 1. `lk_name_replace_prefix`: A.B[A -> X] = X.B, A.B[A -> anon] = B */
+  u64 r1 = lk_name_replace_prefix(rt, pool, nAB, nA, nX);
+  u64 r2 = lk_name_replace_prefix(rt, pool, nAB, nA, lk_name_anon());
+  u64 r3 = lk_name_replace_prefix(rt, pool, nAB, nB, nX);
   if (lk_name_eq(pool, r1, nXB) != 1u || lk_name_eq(pool, r2, nB) != 1u ||
       lk_name_eq(pool, r3, nAB) != 1u) {
     return 2ULL;
@@ -447,6 +457,50 @@ private def lk3bAsanDriver : String :=
   "    fprintf(stderr, \"leak at end: %llu\\n\", (unsigned long long)rt_live(rt)); return 6;\n" ++
   "  }\n" ++
   "  lk_rt_destroy(rt);\n" ++
+  "  /* P1-14 / P1-15: partial-OOM sweep verifying LK_IND_ERR_OOM + 0 live leaks under ASan */\n" ++
+  "  for (uint64_t fill = 0ULL; fill <= 420ULL; fill += 15ULL) {\n" ++
+  "    memset(arena_words, 0, sizeof(arena_words));\n" ++
+  "    g_rt = rt;\n" ++
+  "    lk_rt_init(rt);\n" ++
+  "    if (lk_rt_add_region(rt, base + 4096ULL, 40960ULL) == 0ULL) return 7;\n" ++
+  "    lk_env_init(env, 0u);\n" ++
+  "    *(uint64_t *)(uintptr_t)(ops + 0ULL)  = (uint64_t)(uintptr_t)&mock_whnf;\n" ++
+  "    *(uint64_t *)(uintptr_t)(ops + 8ULL)  = (uint64_t)(uintptr_t)&mock_infer;\n" ++
+  "    *(uint64_t *)(uintptr_t)(ops + 16ULL) = (uint64_t)(uintptr_t)&mock_check;\n" ++
+  "    *(uint64_t *)(uintptr_t)(ops + 24ULL) = (uint64_t)(uintptr_t)&mock_ensure_sort;\n" ++
+  "    *(uint64_t *)(uintptr_t)(ops + 32ULL) = (uint64_t)(uintptr_t)&mock_ensure_type;\n" ++
+  "    *(uint64_t *)(uintptr_t)(ops + 40ULL) = (uint64_t)(uintptr_t)&mock_defeq;\n" ++
+  "    *(uint64_t *)(uintptr_t)(ops + 48ULL) = 0ULL;\n" ++
+  "    uint64_t nE = mk_n1(rt, \"OomEmpty\");\n" ++
+  "    uint64_t sE = lk_expr_mk_sort(rt, lk_level_zero());\n" ++
+  "    uint64_t dE = lk_decl_mk_induct(rt, lk_list_nil(), lk_box(0ULL),\n" ++
+  "      lk_list_cons(rt, lk_indtype_mk_flags(rt, nE, sE, lk_list_nil(), 0x10u),\n" ++
+  "        lk_list_nil()), 0u);\n" ++
+  "    uint64_t junk[420];\n" ++
+  "    uint64_t nj = 0ULL;\n" ++
+  "    while (nj < fill) {\n" ++
+  "      uint64_t j = lk_alloc_string(rt, 16ULL, 16ULL, 15ULL);\n" ++
+  "      if (j == 0ULL) break;\n" ++
+  "      junk[nj++] = j;\n" ++
+  "    }\n" ++
+  "    uint32_t orc = lk_env_add_inductive(rt, 0ULL, env, dE, ops);\n" ++
+  "    if (orc != 0u && orc != 1u) {\n" ++
+  "      fprintf(stderr, \"OOM sweep bad rc=%u fill=%llu\\n\", orc,\n" ++
+  "        (unsigned long long)fill); return 8;\n" ++
+  "    }\n" ++
+  "    if (orc == 1u && lk_env_len(env) != 0ULL) {\n" ++
+  "      fprintf(stderr, \"OOM sweep dirty env fill=%llu\\n\", (unsigned long long)fill);\n" ++
+  "      return 9;\n" ++
+  "    }\n" ++
+  "    while (nj > 0ULL) { lk_dec(rt, junk[--nj]); }\n" ++
+  "    lk_dec(rt, dE);\n" ++
+  "    lk_env_destroy(rt, env);\n" ++
+  "    if (rt_live(rt) != 0ULL) {\n" ++
+  "      fprintf(stderr, \"OOM sweep leak=%llu fill=%llu\\n\",\n" ++
+  "        (unsigned long long)rt_live(rt), (unsigned long long)fill); return 10;\n" ++
+  "    }\n" ++
+  "    lk_rt_destroy(rt);\n" ++
+  "  }\n" ++
   "  printf(\"LK3B_C0_ASAN_UBSAN_OK\\n\");\n" ++
   "  return 0;\n" ++
   "}\n"
