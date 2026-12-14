@@ -453,12 +453,6 @@ elab "c0_hcall" h:term : tactic => do
   unless ← stepCallHead do
     throwError "c0_hcall: goal is not a `wp … (.call …)` call site"
   evalTactic (← `(tactic| apply $h))
-syntax "c0_hstraight" : tactic
-syntax "c0_hstraight!" : tactic
-elab_rules : tactic
-  | `(tactic| c0_hstraight) => headSteps { unrollGroup := false, splitJnz := false } 10000
-  | `(tactic| c0_hstraight!) =>
-      headSteps { unrollGroup := false, splitJnz := false, strictMem := true } 10000
 
 /-- `O(1)` head-only straight-line `wp` stepper stopping cleanly before `jnz`, `group`, `load`,
 `store`, and calls with zero `Meta.Grind` spinup (never invokes legacy `headMemSolverRef`). -/
