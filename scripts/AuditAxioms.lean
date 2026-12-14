@@ -39,15 +39,52 @@ open LeanQbe.T.Native.Std3Guard (
 private def parseName (s : String) : Name :=
   (s.splitOn ".").foldl (fun acc part => Name.str acc part) Name.anonymous
 
-/-- Read-only `MonadEnv` wrapper over an imported `Environment` for `Lean.collectAxioms`. -/
-private abbrev AuditReadM := ReaderT Environment Id
+private def isOrigStub : Option ConstantKind → Bool
+  | some .defn | some .thm | some .opaque | some .induct | some .ctor | some .recursor | some .quot
+  | none => true
+  | some _ => false
 
-private instance : MonadEnv AuditReadM where
-  getEnv := read
-  modifyEnv _ := pure ()
+private partial def collectAxiomsGo (qEnv : Environment) (kEnv : Kernel.Environment)
+    (axClean : Std.HashSet Name) (stk : Array Name) (seen : Std.HashSet Name)
+    (nonStd3 unresolved : Array Name) : Std.HashSet Name × Array Name × Array Name :=
+  match stk.back? with
+  | none => (seen, nonStd3, unresolved)
+  | some c =>
+    let stk := stk.pop
+    if axClean.contains c || seen.contains c then
+      collectAxiomsGo qEnv kEnv axClean stk seen nonStd3 unresolved
+    else
+      let seen := seen.insert c
+      let pushE (s : Array Name) (e : Expr) : Array Name :=
+        e.foldConsts s fun d acc =>
+          if axClean.contains d || seen.contains d then acc else acc.push d
+      match kEnv.find? c with
+      | some ci =>
+        let (nonStd3, unresolved) :=
+          if ci.isAxiom then
+            if (qEnv.getModuleIdxFor? c).isSome && isOrigStub (Lean.getOriginalConstKind? qEnv c)
+            then (nonStd3, unresolved.push c)
+            else if allowedStd3Axioms.contains c then (nonStd3, unresolved)
+            else (nonStd3.push c, unresolved)
+          else (nonStd3, unresolved)
+        let stk := match ci with
+          | .quotInfo _ => stk
+          | .inductInfo v =>
+            v.ctors.foldl (init := pushE stk v.type) fun s d =>
+              if axClean.contains d || seen.contains d then s else s.push d
+          | _ =>
+            let s1 := pushE stk ci.type
+            match ci.value? (allowOpaque := true) with | some v => pushE s1 v | none => s1
+        collectAxiomsGo qEnv kEnv axClean stk seen nonStd3 unresolved
+      | none => collectAxiomsGo qEnv kEnv axClean stk seen nonStd3 unresolved
 
-@[noinline] private def collectAxiomsEnv (env : Environment) (c : Name) : Lean.CollectedAxioms :=
-  (Lean.collectAxiomsCore c : AuditReadM Lean.CollectedAxioms).run env
+@[noinline] private def collectAxiomsCached (env : Environment) (axClean : Std.HashSet Name)
+    (c : Name) : Std.HashSet Name × Array Name × Array Name :=
+  let qEnv := env.setExporting false
+  let (seen, ns, unr) := collectAxiomsGo qEnv qEnv.checked.get axClean #[c] {} #[] #[]
+  let (ns, unr) := (ns.qsort Name.lt, unr.qsort Name.lt)
+  let axC' := if ns.isEmpty && unr.isEmpty then seen.fold (·.insert ·) axClean else axClean
+  (axC', ns, unr)
 
 private def hexChar (n : Nat) : Char :=
   if n < 10 then Char.ofNat ('0'.toNat + n) else Char.ofNat ('a'.toNat + (n - 10))
@@ -86,17 +123,20 @@ private def getModuleName? (env : Environment) (c : Name) : Option Name :=
   (env.getModuleIdxFor? c).bind (env.header.moduleNames[·.toNat]?)
 
 private initialize sysLibRef : IO.Ref (Option (System.FilePath × String)) ← IO.mkRef none
-private initialize checkedKEnvRef : IO.Ref (Option (Array Name × Kernel.Environment)) ←
+private initialize checkedKEnvRef : IO.Ref (Option (Std.HashSet Name × Kernel.Environment)) ←
   IO.mkRef none
+private initialize sealedKEnvRef : IO.Ref (Std.HashSet Name) ← IO.mkRef {}
+private initialize replayedDeclsRef : IO.Ref (Std.HashMap Name ConstantInfo) ← IO.mkRef {}
+private initialize modPubCacheRef : IO.Ref (Std.HashMap Name (Std.HashMap Name ConstantInfo)) ←
+  IO.mkRef {}
 private initialize kernelVerifiedRef : IO.Ref (Std.HashSet Name) ← IO.mkRef {}
 private initialize irVerifiedRef : IO.Ref (Std.HashSet Name) ← IO.mkRef {}
 
 private initialize cleanCompileEnvRef : IO.Ref (Option (Array Name × Environment)) ← IO.mkRef none
 
 private def clearGlobalAuditCaches : IO Unit := do
-  checkedKEnvRef.set none
-  kernelVerifiedRef.set {}
-  irVerifiedRef.set {}
+  checkedKEnvRef.set none; sealedKEnvRef.set {}; replayedDeclsRef.set {}
+  modPubCacheRef.set {}; kernelVerifiedRef.set {}; irVerifiedRef.set {}
   cleanCompileEnvRef.set none
 
 private def isStrModName : Name → Bool
@@ -177,7 +217,7 @@ private partial def checkStdClosureMod (cand : Std.HashSet Name) (idxMap : Std.H
   return cand.fold (init := ({} : Std.HashSet Name)) fun acc m =>
     if memo[m]? == some true then acc.insert m else acc
 
-private partial def collectInitModsGo (idxMap : Std.HashMap Name Nat)
+private partial def collectModClosure (idxMap : Std.HashMap Name Nat)
     (modData : Array ModuleData) (trustedStd : Std.HashSet Name) (stk : Array Name)
     (mods : Std.HashSet Name) : Std.HashSet Name :=
   match stk.back? with
@@ -185,25 +225,24 @@ private partial def collectInitModsGo (idxMap : Std.HashMap Name Nat)
   | some m =>
     let stk := stk.pop
     if mods.contains m || !trustedStd.contains m then
-      collectInitModsGo idxMap modData trustedStd stk mods
+      collectModClosure idxMap modData trustedStd stk mods
     else
       let mods := mods.insert m
       let stk := match idxMap[m]? with
         | some i =>
           if h : i < modData.size then
-            modData[i].imports.foldl (init := stk) fun acc d =>
-              if mods.contains d.module || !trustedStd.contains d.module then acc
-              else acc.push d.module
+            modData[i].imports.foldl (init := stk) fun a d =>
+              if mods.contains d.module || !trustedStd.contains d.module then a
+              else a.push d.module
           else stk
         | none => stk
-      collectInitModsGo idxMap modData trustedStd stk mods
+      collectModClosure idxMap modData trustedStd stk mods
 
 private def collectInitModules (env : Environment) (trustedStd : Std.HashSet Name) :
     Std.HashSet Name :=
   if !trustedStd.contains `Init then {}
-  else
-    let idxMap := buildModIdxMap env.header.moduleNames
-    collectInitModsGo idxMap env.header.moduleData trustedStd #[`Init] {}
+  else collectModClosure (buildModIdxMap env.header.moduleNames) env.header.moduleData
+    trustedStd #[`Init] {}
 
 private def isInitModule (initMods : Std.HashSet Name) (env : Environment) (c : Name) : Bool :=
   (getModuleName? env c).any initMods.contains
@@ -348,15 +387,6 @@ private def collectAllCSimp (env : Environment) : AuditCSimpMap :=
   (Lean.Compiler.CSimp.ext.getState env).map.toList.foldl (init := out) fun acc (_, e) =>
     pushCSimpEntry acc e
 
-private def pushUnvisitedArrGo (vis : Std.HashSet Name) (src : Array Name)
-    (skipPanic : Bool) (i : Nat) (stk : Array Name) : Array Name :=
-  if h : i < src.size then
-    let d := src[i]
-    let stk' := if (skipPanic && isPanicLeaf d) || vis.contains d then stk else stk.push d
-    pushUnvisitedArrGo vis src skipPanic (i + 1) stk'
-  else stk
-termination_by src.size - i
-
 private def pushUnvisitedList (vis : Std.HashSet Name) (stk : Array Name) : List Name → Array Name
   | [] => stk
   | d :: ds =>
@@ -365,7 +395,8 @@ private def pushUnvisitedList (vis : Std.HashSet Name) (stk : Array Name) : List
 
 private def pushUsedConsts (vis : Std.HashSet Name) (stk : Array Name) (e : Expr)
     (skipPanic : Bool := false) : Array Name :=
-  pushUnvisitedArrGo vis e.getUsedConstants skipPanic 0 stk
+  e.foldConsts stk fun d s =>
+    if (skipPanic && isPanicLeaf d) || vis.contains d then s else s.push d
 
 private def isTrustedStdlibMod (trustedStd : Std.HashSet Name) (env : Environment) (c : Name) :
     Bool :=
@@ -378,6 +409,7 @@ private structure PurityStepAcc where
   allowedImp : Std.HashSet Name
   nonStdDecls : Std.HashMap Name ConstantInfo
   irRoots : Array Name
+  axClean : Std.HashSet Name := {}
   hasCsimpErr : Bool := false
 
 private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashSet Name)
@@ -458,9 +490,9 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
       if Lean.isExtern env c && !isTrustedInitDef initMods env c ci then
         errs.push s!"@[extern] decl {c} (from {root})"
       else errs
-    let (stk, errs, hasCsimpErr) :=
-      (csimpMap[c]?.getD #[]).foldl (init := (acc.stk, errs, acc.hasCsimpErr))
-        fun (s, es, csErr) ent =>
+    let (stk, errs, hasCsimpErr, axClean) :=
+      (csimpMap[c]?.getD #[]).foldl (init := (acc.stk, errs, acc.hasCsimpErr, acc.axClean))
+        fun (s, es, csErr, axC) ent =>
           let csimpOk := isInitModule initMods env c &&
             isInitModule initMods env ent.thmName &&
             isInitModule initMods env ent.toDeclName &&
@@ -469,18 +501,16 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
             if !csimpOk then
               (es.push s!"@[csimp] {c} -> {ent.toDeclName} via {ent.thmName} (from {root})", true)
             else (es, csErr)
-          let csRes := collectAxiomsEnv env ent.thmName
+          let (axC, csNonStd, csUnr) := collectAxiomsCached env axC ent.thmName
           let (es, csErr) :=
-            csRes.axioms.foldl (init := (es, csErr)) fun (es2, ce2) ax =>
-              if !allowedStd3Axioms.contains ax then
-                (es2.push s!"disallowed @[csimp] axiom {ax} via {ent.thmName} (from {root})", true)
-              else (es2, ce2)
+            csNonStd.foldl (init := (es, csErr)) fun (es2, _) ax =>
+              (es2.push s!"disallowed @[csimp] axiom {ax} via {ent.thmName} (from {root})", true)
           let (es, csErr) :=
-            csRes.unresolved.foldl (init := (es, csErr)) fun (es2, _) u =>
+            csUnr.foldl (init := (es, csErr)) fun (es2, _) u =>
               (es2.push s!"unresolved @[csimp] constant {u} via {ent.thmName} (from {root})", true)
           let s := if vis.contains ent.thmName then s else s.push ent.thmName
           let s := if vis.contains ent.toDeclName then s else s.push ent.toDeclName
-          (s, es, csErr)
+          (s, es, csErr, axC)
     let stk := pushUsedConsts vis stk ci.type
     let skipPanic := isPartialPanicSite initMods env c
     let stk :=
@@ -496,7 +526,7 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
         | .ctorInfo v => if vis.contains v.induct then stk else stk.push v.induct
         | .recInfo v => pushUnvisitedList vis stk v.all
         | _ => stk
-    { stk, errs, needsPriv, allowedImp, nonStdDecls, irRoots, hasCsimpErr }
+    { stk, errs, needsPriv, allowedImp, nonStdDecls, irRoots, axClean, hasCsimpErr }
 
 private def isIndFamilyInfo : ConstantInfo → Bool
   | .inductInfo _ | .ctorInfo _ | .recInfo _ => true
@@ -512,17 +542,17 @@ private def declGroupRep (decls : Std.HashMap Name ConstantInfo) (n : Name) : Na
   | some (.recInfo v) => v.all.headD n
   | _ => n
 
-private def addGroupEdge (decls : Std.HashMap Name ConstantInfo) (g : Name) (isIndFam : Bool)
-    (d : Name) (acc : Option Name × Std.HashMap Name (Array Name)) :
-    Option Name × Std.HashMap Name (Array Name) :=
-  if acc.1.isSome || !decls.contains d then acc
-  else
-    let gd := declGroupRep decls d
-    if gd == g then
-      if isIndFam then acc else (some g, acc.2)
+private def addNodeEdges (decls : Std.HashMap Name ConstantInfo) (g : Name) (isIndFam : Bool)
+    (e : Expr) (st : Option Name × Std.HashSet Name × Array Name) :
+    Option Name × Std.HashSet Name × Array Name :=
+  e.foldConsts st fun d (cyc?, seen, edges) =>
+    if cyc?.isSome || !decls.contains d then (cyc?, seen, edges)
     else
-      let cur := acc.2[g]?.getD #[]
-      if cur.contains gd then acc else (none, acc.2.insert g (cur.push gd))
+      let gd := declGroupRep decls d
+      if gd == g then
+        if isIndFam then (cyc?, seen, edges) else (some g, seen, edges)
+      else if seen.contains gd then (cyc?, seen, edges)
+      else (none, seen.insert gd, edges.push gd)
 
 private partial def cycleDfsGo (adj : Std.HashMap Name (Array Name))
     (stk : Array (Name × Bool)) (col : Std.HashMap Name UInt8) :
@@ -546,15 +576,18 @@ private partial def cycleDfsGo (adj : Std.HashMap Name (Array Name))
 
 private def hasDeclCycle (decls : Std.HashMap Name ConstantInfo) : Option Name :=
   let (selfCyc, adj) := decls.fold (init := (none, ({} : Std.HashMap Name (Array Name))))
-    fun acc n ci =>
-      if acc.1.isSome then acc
+    fun (cyc?, adj) n ci =>
+      if cyc?.isSome then (cyc?, adj)
       else
         let g := declGroupRep decls n
         let isInd := isIndFamilyInfo ci
-        let acc := ci.type.foldConsts acc fun d a => addGroupEdge decls g isInd d a
-        match ci.value? (allowOpaque := true) with
-        | some v => v.foldConsts acc fun d a => addGroupEdge decls g isInd d a
-        | none => acc
+        let cur := adj[g]?.getD #[]
+        let seen0 := cur.foldl (init := ({} : Std.HashSet Name)) fun s x => s.insert x
+        let st1 := addNodeEdges decls g isInd ci.type (none, seen0, cur)
+        let st2 := match ci.value? (allowOpaque := true) with
+          | some v => addNodeEdges decls g isInd v st1
+          | none => st1
+        (st2.1, adj.insert g st2.2.2)
   match selfCyc with
   | some c => some c
   | none =>
@@ -619,24 +652,246 @@ private def collectStdRoots (env : Environment) (trustedStd : Std.HashSet Name) 
     if importedByStd.contains m then acc else acc.push m
   roots.qsort Name.quickLt
 
-private def getOrInitCheckedKEnv (env : Environment) (trustedStd : Std.HashSet Name) :
-    IO (Array Name × Kernel.Environment) := do
-  let stdRoots := collectStdRoots env trustedStd
-  if let some (cachedRoots, kEnv) ← checkedKEnvRef.get then
-    if cachedRoots == stdRoots then
-      return (stdRoots, kEnv)
-  let imps := stdRoots.map fun m => ({ module := m, importAll := true } : Import)
+private def collectUsedStdMods (env : Environment) (trustedStd : Std.HashSet Name)
+    (decls : Std.HashMap Name ConstantInfo) : Std.HashSet Name := Id.run do
+  let mut used : Std.HashSet Name := {}
+  if trustedStd.contains `Init.Prelude then used := used.insert `Init.Prelude
+  for sp in #[``String.ofList, ``Char.ofNat] do
+    if let some m := getModuleName? env sp then
+      if trustedStd.contains m then used := used.insert m
+  let addE (acc : Std.HashSet Name) (e : Expr) := e.foldConsts acc fun d s =>
+    match getModuleName? env d with
+    | some m => if trustedStd.contains m && !s.contains m then s.insert m else s
+    | none => s
+  for (_, ci) in decls do
+    used := addE used ci.type
+    if let some v := ci.value? (allowOpaque := true) then used := addE used v
+  return used
+
+private def getOrInitCheckedKEnv (env : Environment) (trustedStd : Std.HashSet Name)
+    (decls : Std.HashMap Name ConstantInfo) :
+    IO (Std.HashSet Name × Kernel.Environment × Bool) := do
+  let usedStd := collectUsedStdMods env trustedStd decls
+  let cached? ← checkedKEnvRef.get
+  if let some (loadedStd, kEnv) := cached? then
+    if usedStd.all loadedStd.contains then return (loadedStd, kEnv, false)
+  let seeds : Std.HashSet Name := match cached? with
+    | some (loadedStd, _) => loadedStd.fold (init := usedStd) fun s m => s.insert m
+    | none => usedStd
+  let closure := collectModClosure (buildModIdxMap env.header.moduleNames) env.header.moduleData
+    trustedStd seeds.toArray {}
+  let imps := (collectStdRoots env closure).map fun m =>
+    ({ module := m, importAll := true } : Import)
   let baseEnv ← importModules imps {} (trustLevel := 0) (loadExts := false) (level := .private)
-  let kEnv := baseEnv.checked.get
-  checkedKEnvRef.set (some (stdRoots, kEnv))
-  kernelVerifiedRef.set {}
-  return (stdRoots, kEnv)
+  return (closure, baseEnv.checked.get, cached?.isSome)
+
+private def collectImportAllInfo (env : Environment) (trustedStd : Std.HashSet Name) :
+    Std.HashSet Nat × Std.HashSet Nat × Nat := Id.run do
+  let (modNames, modData) := (env.header.moduleNames, env.header.moduleData)
+  let idxMap := buildModIdxMap modNames
+  let mut (cons, tgts, stk, maxC) : Std.HashSet Nat × Std.HashSet Nat × Array Nat × Nat :=
+    ({}, {}, #[], 0)
+  for h : i in [:modNames.size] do
+    if trustedStd.contains modNames[i] then continue
+    if h2 : i < modData.size then
+      let md := modData[i]
+      for d in md.imports do
+        if (!md.isModule || d.importAll) && !trustedStd.contains d.module then
+          cons := cons.insert i; maxC := max maxC i
+          if let some ti := idxMap[d.module]? then
+            if !md.isModule then stk := stk.push ti else tgts := tgts.insert ti
+  while !stk.isEmpty do
+    let ti := stk.back!; stk := stk.pop
+    if tgts.contains ti then continue
+    tgts := tgts.insert ti
+    if h : ti < modData.size then
+      for d in modData[ti].imports do
+        if !trustedStd.contains d.module then
+          if let some tj := idxMap[d.module]? then
+            if !tgts.contains tj then stk := stk.push tj
+  return (cons, tgts, maxC)
+
+private def getModulePubMap (modName : Name) : IO (Std.HashMap Name ConstantInfo) := do
+  if let some m := (← modPubCacheRef.get)[modName]? then return m
+  let m ← try
+    let (md, _) ← Lean.readModuleData (← Lean.findOLean modName)
+    pure <| md.constants.foldl (init := ({} : Std.HashMap Name ConstantInfo)) fun a ci =>
+      a.insert ci.name ci
+  catch _ => pure {}
+  modPubCacheRef.modify (·.insert modName m); return m
+
+private partial def buildPubDeclsGo (modDecls pubMap : Std.HashMap Name ConstantInfo)
+    (stk : Array Name) (seen : Std.HashSet Name)
+    (pubDecls : Std.HashMap Name ConstantInfo) (sealed : Std.HashSet Name) :
+    Std.HashMap Name ConstantInfo × Std.HashSet Name :=
+  match stk.back? with
+  | none => (pubDecls, sealed)
+  | some c =>
+    let stk := stk.pop
+    if seen.contains c then buildPubDeclsGo modDecls pubMap stk seen pubDecls sealed
+    else
+      let seen := seen.insert c
+      let addN (s : Array Name) (d : Name) :=
+        if modDecls.contains d && !seen.contains d then s.push d else s
+      match modDecls[c]? with
+      | none => buildPubDeclsGo modDecls pubMap stk seen pubDecls sealed
+      | some ci =>
+        let stk := ci.type.foldConsts stk fun d s => addN s d
+        let pubStub? : Option ConstantInfo :=
+          if ci matches .thmInfo _ | .opaqueInfo _ | .defnInfo _ then
+            match pubMap[c]? with
+            | some pci =>
+              if pci.isAxiom && !pci.isUnsafe && pci.name == ci.name &&
+                  pci.levelParams == ci.levelParams && pci.type == ci.type then some pci
+              else none
+            | none => none
+          else none
+        match pubStub? with
+        | some pci =>
+          buildPubDeclsGo modDecls pubMap stk seen (pubDecls.insert c pci) (sealed.insert c)
+        | none =>
+          let stk := (ci.value? (allowOpaque := true)).elim stk fun v =>
+            v.foldConsts stk fun d s => addN s d
+          let stk := match ci with
+            | .defnInfo v => v.all.foldl addN stk
+            | .inductInfo v => (v.all ++ v.ctors).foldl addN stk
+            | .ctorInfo v => addN stk v.induct
+            | .recInfo v => v.all.foldl addN stk
+            | _ => stk
+          buildPubDeclsGo modDecls pubMap stk seen (pubDecls.insert c ci) sealed
+
+private partial def computeGroupEffGo (gBase : Std.HashMap Name Nat)
+    (gAdj : Std.HashMap Name (Array Name)) (stk : Array (Name × Bool))
+    (eff : Std.HashMap Name Nat) : Std.HashMap Name Nat :=
+  match stk.back? with
+  | none => eff
+  | some (g, done) =>
+    let stk := stk.pop
+    if done then
+      let m := (gAdj[g]?.getD #[]).foldl (init := gBase[g]?.getD 0) fun a d =>
+        max a (eff[d]?.getD 0)
+      computeGroupEffGo gBase gAdj stk (eff.insert g m)
+    else if eff.contains g then computeGroupEffGo gBase gAdj stk eff
+    else
+      let eff := eff.insert g (gBase[g]?.getD 0)
+      let stk := (gAdj[g]?.getD #[]).foldl (init := stk.push (g, true)) fun s d =>
+        if eff.contains d then s else s.push (d, false)
+      computeGroupEffGo gBase gAdj stk eff
+
+private def verifyModJobsIO (jobs : Array (Kernel.Environment × Std.HashMap Name ConstantInfo)) :
+    IO Unit := do
+  if jobs.isEmpty then return
+  let sorted := jobs.qsort fun a b => a.2.size > b.2.size
+  let runW (w numW : Nat) : IO (Option String) := do
+    for h : j in [:sorted.size] do
+      if j % numW != w then continue
+      let (kSnap, modDecls) := sorted[j]
+      try let _ ← Kernel.Environment.replay modDecls kSnap
+      catch e => return some (toString e)
+    return none
+  let numW := min 4 sorted.size
+  if numW <= 1 then
+    if let some err ← runW 0 1 then throw <| .userError err
+    return
+  let mut tasks : Array (Task (Except IO.Error (Option String))) := #[]
+  for w in [:numW] do tasks := tasks.push (← IO.asTask (runW w numW))
+  let mut firstErr? : Option String := none
+  for tk in tasks do
+    if let some e ← IO.ofExcept tk.get then if firstErr?.isNone then firstErr? := some e
+  if let some err := firstErr? then throw <| .userError err
+
+private def replayByModuleIO (env : Environment) (trustedStd : Std.HashSet Name)
+    (toReplay : Std.HashMap Name ConstantInfo) (kEnv : Kernel.Environment)
+    (sealUnexposed : Bool) : IO (Kernel.Environment × Std.HashSet Name) := do
+  if !sealUnexposed then return (← Kernel.Environment.replay toReplay kEnv, {})
+  let (modNames, modData) := (env.header.moduleNames, env.header.moduleData)
+  let numMods := modNames.size
+  let rawModOf (c : Name) : Nat := (env.getModuleIdxFor? c).map (·.toNat) |>.getD numMods
+  let mut (gBase, gAdj) : Std.HashMap Name Nat × Std.HashMap Name (Array Name) := ({}, {})
+  for (c, ci) in toReplay do
+    let g := declGroupRep toReplay c
+    gBase := gBase.insert g (max (gBase[g]?.getD 0) (rawModOf c))
+    let cur := gAdj[g]?.getD #[]
+    let seen0 := cur.foldl (init := ({} : Std.HashSet Name)) (·.insert ·)
+    let addE (st : Std.HashSet Name × Array Name) (e : Expr) := e.foldConsts st fun d (sn, ar) =>
+      if !toReplay.contains d then (sn, ar)
+      else let gd := declGroupRep toReplay d
+        if gd == g || sn.contains gd then (sn, ar) else (sn.insert gd, ar.push gd)
+    let st1 := addE (seen0, cur) ci.type
+    gAdj := gAdj.insert g ((ci.value? (allowOpaque := true)).elim st1 (addE st1)).2
+  let mut gEff : Std.HashMap Name Nat := {}
+  for (g, _) in gBase do
+    if !gEff.contains g then gEff := computeGroupEffGo gBase gAdj #[(g, false)] gEff
+  let modOf (c : Name) : Nat := gEff[declGroupRep toReplay c]?.getD (rawModOf c)
+  let mut (bumpedMods, usedOutside) : Std.HashSet Nat × Std.HashSet Name := ({}, {})
+  let mut byMod : Std.HashMap Nat (Std.HashMap Name ConstantInfo) := {}
+  let addOut (mN : Nat) (acc : Std.HashSet Name) (e : Expr) := e.foldConsts acc fun d s =>
+    if toReplay.contains d && modOf d != mN && !s.contains d then s.insert d else s
+  for (c, ci) in toReplay do
+    let (mRaw, mC) := (rawModOf c, modOf c)
+    if mC != mRaw then bumpedMods := bumpedMods.insert mRaw
+    byMod := byMod.insert mC ((byMod[mC]?.getD {}).insert c ci)
+    usedOutside := addOut mC usedOutside ci.type
+    if let some v := ci.value? (allowOpaque := true) then usedOutside := addOut mC usedOutside v
+  let modOrder := (byMod.fold (init := (#[] : Array Nat)) fun a m _ => a.push m).qsort (· < ·)
+  let (impAllCons, impAllTgts, maxImpCons) := collectImportAllInfo env trustedStd
+  let trackImpAll := !impAllTgts.isEmpty && modOrder.any (impAllCons.contains ·)
+  let mut (kPub, kImpAll, newSealed) := (kEnv, kEnv, ({} : Std.HashSet Name))
+  let mut modJobs : Array (Kernel.Environment × Std.HashMap Name ConstantInfo) := #[]
+  for idx in [:modOrder.size] do
+    let mIdx := modOrder[idx]!
+    let modDecls := byMod[mIdx]!
+    let isCons := trackImpAll && impAllCons.contains mIdx
+    let baseK := if isCons then kImpAll else kPub
+    let canSeal := mIdx < numMods && !bumpedMods.contains mIdx &&
+      (modData[mIdx]?.any (·.isModule))
+    let mut pubRes? : Option (Kernel.Environment × Std.HashMap Name ConstantInfo ×
+        Std.HashSet Name) := none
+    if canSeal then
+      let pubMap ← getModulePubMap modNames[mIdx]!
+      let seeds := modDecls.fold (init := (#[] : Array Name)) fun a c _ =>
+        if !Lean.isPrivateName c || usedOutside.contains c then a.push c else a
+      let (pubDecls, sealed) := buildPubDeclsGo modDecls pubMap seeds {} {} {}
+      if !sealed.isEmpty then
+        pubRes? ← try
+          let k1 ← Kernel.Environment.replay pubDecls kPub
+          pure (some (k1, pubDecls, sealed))
+        catch _ => pure none
+    match pubRes? with
+    | some (kPub1, pubDecls, sealed) =>
+      modJobs := modJobs.push (baseK, modDecls)
+      kPub := kPub1; newSealed := sealed.fold (·.insert ·) newSealed
+      if trackImpAll && mIdx < maxImpCons then
+        kImpAll ← if impAllTgts.contains mIdx then Kernel.Environment.replay modDecls kImpAll
+          else try Kernel.Environment.replay pubDecls kImpAll
+               catch _ => Kernel.Environment.replay modDecls kImpAll
+    | none =>
+      let kMod ← Kernel.Environment.replay modDecls baseK
+      let hasLater : Bool := idx + 1 < modOrder.size
+      let neededLater := hasLater &&
+        modDecls.fold (init := false) fun b c _ => b || usedOutside.contains c
+      if !isCons then kPub := kMod
+      else if neededLater || !hasLater then
+        kPub ← try Kernel.Environment.replay modDecls kPub catch _ => pure kMod
+      if trackImpAll && mIdx < maxImpCons then
+        kImpAll ← if isCons then pure kMod else Kernel.Environment.replay modDecls kImpAll
+  verifyModJobsIO modJobs
+  return (kPub, newSealed)
+
+private abbrev KReplayCommit :=
+  Std.HashSet Name × Kernel.Environment × Array Name × Std.HashSet Name ×
+    Std.HashMap Name ConstantInfo × Bool
 
 private def replayNonStdDeclsIO (env : Environment) (trustedStd : Std.HashSet Name)
-    (nonStdDecls : Std.HashMap Name ConstantInfo) (root : Name) :
-    IO (Except (Array String) (Array Name × Kernel.Environment × Array Name)) := do
-  let (stdRoots, kEnv) ← getOrInitCheckedKEnv env trustedStd
-  let (toReplay, preErrs, added) := nonStdDecls.fold
+    (nonStdDecls : Std.HashMap Name ConstantInfo) (root : Name)
+    (sealUnexposed : Bool := false) : IO (Except (Array String) KReplayCommit) := do
+  let (loadedStd, kEnv, expanded) ← getOrInitCheckedKEnv env trustedStd nonStdDecls
+  let sealedK ← if expanded then pure {} else sealedKEnvRef.get
+  let workDecls ← if expanded then do
+      let prev ← replayedDeclsRef.get
+      pure (prev.fold (init := nonStdDecls) fun m k v => if m.contains k then m else m.insert k v)
+    else pure nonStdDecls
+  let (toReplay, preErrs, added) := workDecls.fold
     (init := (({} : Std.HashMap Name ConstantInfo), (#[] : Array String), (#[] : Array Name)))
     fun (rep, es, ns) c ci =>
       match kEnv.find? c with
@@ -649,8 +904,9 @@ private def replayNonStdDeclsIO (env : Environment) (trustedStd : Std.HashSet Na
           if info == info' then (rep, es, ns.push c)
           else (rep, es.push s!"invalid recursor {c} (from {root})", ns)
         | _, _ =>
-          if ci.levelParams == ci'.levelParams && ci.type == ci'.type &&
-              ci.value? (allowOpaque := true) == ci'.value? (allowOpaque := true) then
+          let valEq := ci.value? (allowOpaque := true) == ci'.value? (allowOpaque := true) ||
+            (sealedK.contains c && ci'.isAxiom)
+          if ci.levelParams == ci'.levelParams && ci.type == ci'.type && valEq then
             (rep, es, ns.push c)
           else
             (rep, es.push s!"constant mismatch for {c} (from {root})", ns)
@@ -659,13 +915,11 @@ private def replayNonStdDeclsIO (env : Environment) (trustedStd : Std.HashSet Na
     match checkPreReplayDecl env toReplay c ci with
     | some err => es.push s!"{err} (from {root})"
     | none => es
-  if !preErrs.isEmpty then
-    return .error preErrs
-  if toReplay.isEmpty then
-    return .ok (stdRoots, kEnv, added)
+  if !preErrs.isEmpty then return .error preErrs
+  if toReplay.isEmpty then return .ok (loadedStd, kEnv, added, {}, workDecls, expanded)
   try
-    let kEnv' ← Kernel.Environment.replay toReplay kEnv
-    return .ok (stdRoots, kEnv', added)
+    let (kEnv', newSealed) ← replayByModuleIO env trustedStd toReplay kEnv sealUnexposed
+    return .ok (loadedStd, kEnv', added, newSealed, workDecls, expanded)
   catch e =>
     let msg := toString e
     let suffix :=
@@ -977,10 +1231,10 @@ private def runLcnfPasses (inP outP : Lean.Compiler.LCNF.Purity)
     st := ⟨_, ds'⟩
   return st.1.withAssertPurity outP fun h => h ▸ st.2
 
-private def compileToIRDirect (declNames : Array Name) : CoreM (Array IR.Decl) :=
+private def compileToIRDirect (declNames : Array Name) : CoreM (Array Name × Array IR.Decl) :=
   Lean.Compiler.LCNF.CompilerM.run <| withAtLeastMaxRecDepth 8192 do
     let declNames ← declNames.filterM (Lean.Compiler.LCNF.shouldGenerateCode ·)
-    if declNames.isEmpty then return #[]
+    if declNames.isEmpty then return (#[], #[])
     let decls ← declNames.mapM Lean.Compiler.LCNF.toDecl
     let decls := Lean.Compiler.LCNF.markRecDecls decls
     let mgr := Lean.Compiler.LCNF.builtinPassManager
@@ -994,11 +1248,16 @@ private def compileToIRDirect (declNames : Array Name) : CoreM (Array IR.Decl) :
         let scc ← runLcnfPasses .impure .impure mgr.impurePasses scc
         IR.toIR scc
       out := out ++ irDs
-    return out
+    return (declNames, out)
 
 private def isCompilerAuxSuffix (s : String) : Bool :=
   s == "_redArg" || s == "_boxed" || s.startsWith "_lam_" || s.startsWith "_closed_" ||
   s.startsWith "_spec_" || s.startsWith "_elam_" || s.startsWith "_boxed_const_"
+
+private def nameHasAtOrDot : Name → Bool
+  | .str p s => s == "_at_" || s.contains '.' || nameHasAtOrDot p
+  | .num p _ => nameHasAtOrDot p
+  | .anonymous => false
 
 private def isCompilerAuxOf (a n : Name) : Bool :=
   if n == a then true
@@ -1008,8 +1267,10 @@ private def isCompilerAuxOf (a n : Name) : Bool :=
       | .num p _ => firstAfter p
       | .anonymous => none
     (firstAfter n).any isCompilerAuxSuffix
-  else
+  else if nameHasAtOrDot n then
     (n.toString.splitOn s!"._at_.{a}.").length > 1
+  else
+    false
 
 private def isOwnAuxName (roots : List Name) (n : Name) : Bool :=
   roots.any (isCompilerAuxOf · n)
@@ -1026,39 +1287,41 @@ private def stripExtModAux {α β σ : Type} [Inhabited σ]
       { s with importedEntries := s.importedEntries.set i filtered }
   else e
 
+private def normAllDecls (c : Name) (dv : DefinitionVal) : List Name :=
+  if dv.all.contains c then dv.all else c :: dv.all
+
 private def compileAndCheckOne (env cleanEnv : Environment) (trustedStd : Std.HashSet Name)
     (dv : DefinitionVal) (c : Name) : IO (Except String Bool) := do
+  let allDecls := normAllDecls c dv
   let workEnv := match env.getModuleIdxFor? c with
     | some mIdx =>
-      let e1 := stripExtModAux Lean.Compiler.LCNF.impureSigExt (·.name) cleanEnv mIdx dv.all
-      let e2 := stripExtModAux Lean.Compiler.LCNF.monoExt (·.name) e1 mIdx dv.all
-      stripExtModAux Lean.Compiler.LCNF.baseExt (·.name) e2 mIdx dv.all
+      let e1 := stripExtModAux Lean.Compiler.LCNF.impureSigExt (·.name) cleanEnv mIdx allDecls
+      let e2 := stripExtModAux Lean.Compiler.LCNF.monoExt (·.name) e1 mIdx allDecls
+      stripExtModAux Lean.Compiler.LCNF.baseExt (·.name) e2 mIdx allDecls
     | none => cleanEnv
-  let runIn (e : Environment) (opts : Options) : IO (Option (Std.HashMap Name IR.Decl)) := do
+  let runIn (e : Environment) (opts : Options) :
+      IO (Option (Array Name × Std.HashMap Name IR.Decl)) := do
     let ctx : Core.Context := { fileName := "<audit-ir>", fileMap := default, options := opts }
     let st : Core.State := { env := e }
     let (res?, _) ← (Core.CoreM.toIO (ctx := ctx) (s := st)) do
-      if !(← Lean.Compiler.LCNF.shouldGenerateCode c) then return none
-      let ds ← compileToIRDirect dv.all.toArray
-      return some ds
-    match res? with
-    | none => return none
-    | some ds =>
-      let m := ds.foldl (init := ({} : Std.HashMap Name IR.Decl))
-        fun acc d => acc.insert d.name d
-      return some m
-  let checkMap (newMap : Std.HashMap Name IR.Decl) : Bool :=
-    dv.all.all fun a =>
-      if (isRecompilableDef env trustedStd a).isSome then irDeclTopEq env newMap a else true
+      if !(← Lean.Compiler.LCNF.shouldGenerateCode c) then
+        let irrel ← (Meta.isProp dv.type <||> Meta.isTypeFormerType dv.type).run'
+        return if irrel then some (#[c], #[]) else none
+      return some (← compileToIRDirect allDecls.toArray)
+    return res?.map fun (gen, ds) =>
+      (gen, ds.foldl (init := ({} : Std.HashMap Name IR.Decl)) fun acc d => acc.insert d.name d)
+  let checkMap (gen : Array Name) (newMap : Std.HashMap Name IR.Decl) : Bool :=
+    newMap.contains c && gen.all fun a =>
+      if (isRecompilableDef env trustedStd a).isSome then
+        newMap.contains a && irDeclTopEq env newMap a
+      else true
   try
     match ← runIn workEnv {} with
     | none => return .ok true
-    | some m1 =>
-      if checkMap m1 then return .ok true
-      match ← runIn workEnv (Lean.Compiler.LCNF.compiler.small.set {} 0) with
-      | some m2 =>
-        if checkMap m2 then return .ok true
-      | none => pure ()
+    | some (g1, m1) =>
+      if checkMap g1 m1 then return .ok true
+      if let some (g2, m2) ← runIn workEnv (Lean.Compiler.LCNF.compiler.small.set {} 0) then
+        if checkMap g2 m2 then return .ok true
       return .ok false
   catch e =>
     return .error (toString e)
@@ -1066,22 +1329,32 @@ private def compileAndCheckOne (env cleanEnv : Environment) (trustedStd : Std.Ha
 @[noinline] private def verifyIRRecompileIO (env : Environment)
     (trustedStd initMods : Std.HashSet Name) (irRoots : Array Name) (root : Name)
     (irVerified : Std.HashSet Name) : IO (Array String × Array Name) := do
-  let mut errs : Array String := #[]
-  let mut localOk : Std.HashSet Name := {}
-  let mut added : Array Name := #[]
-  let cleanEnv ← getOrMkCleanCompileEnv env initMods
+  let mut (seen, todo) : Std.HashSet Name × Array (Name × DefinitionVal) := (irVerified, #[])
   for c in irRoots do
-    if irVerified.contains c || localOk.contains c then continue
+    if seen.contains c then continue
     let some dv := isRecompilableDef env trustedStd c | continue
-    match ← compileAndCheckOne env cleanEnv trustedStd dv c with
-    | .ok true =>
-      for a in dv.all do
-        localOk := localOk.insert a
-        added := added.push a
-    | .ok false =>
-      errs := errs.push s!"@[csimp] baked IR mismatch for {c} (from {root})"
-    | .error msg =>
-      errs := errs.push s!"@[csimp] baked IR recompilation failed for {c}: {msg} (from {root})"
+    seen := seen.insert c; todo := todo.push (c, dv)
+  if todo.isEmpty then return (#[], #[])
+  let cleanEnv ← getOrMkCleanCompileEnv env initMods
+  let runSlice (worker numW : Nat) : IO (Array String × Array Name) := do
+    let mut (errs, added) : Array String × Array Name := (#[], #[])
+    for j in [:todo.size] do
+      if j % numW != worker then continue
+      let (c, dv) := todo[j]!
+      match ← compileAndCheckOne env cleanEnv trustedStd dv c with
+      | .ok true => added := added.push c
+      | .ok false => errs := errs.push s!"@[csimp] baked IR mismatch for {c} (from {root})"
+      | .error msg =>
+        errs := errs.push s!"@[csimp] baked IR recompilation failed for {c}: {msg} (from {root})"
+    return (errs, added)
+  let numW := min 4 todo.size
+  if numW <= 1 then return ← runSlice 0 1
+  let mut tasks : Array (Task (Except IO.Error (Array String × Array Name))) := #[]
+  for w in [:numW] do tasks := tasks.push (← IO.asTask (runSlice w numW))
+  let mut (errs, added) : Array String × Array Name := (#[], #[])
+  for tk in tasks do
+    let (es, ad) ← IO.ofExcept tk.get
+    errs := errs ++ es; added := added ++ ad
   return (errs, added)
 
 private partial def purityDfsGo (env : Environment) (trustedStd initMods : Std.HashSet Name)
@@ -1139,52 +1412,61 @@ private partial def scanIRFastGo (env : Environment) (initMods : Std.HashSet Nam
         | none => (stk, errs)
       scanIRFastGo env initMods isPriv root origC vis allowedImp stk irVis errs
 
+private def commitKReplay (kCommit? : Option KReplayCommit) : IO Unit := do
+  if let some (loadedStd, kEnv', kAdded, newSealed, workDecls, expanded) := kCommit? then
+    checkedKEnvRef.set (some (loadedStd, kEnv'))
+    if expanded then sealedKEnvRef.set newSealed
+    else if !newSealed.isEmpty then sealedKEnvRef.modify (newSealed.fold (·.insert ·) ·)
+    if expanded then kernelVerifiedRef.set (kAdded.foldl (·.insert ·) {})
+    else kernelVerifiedRef.modify fun s => kAdded.foldl (·.insert ·) s
+    replayedDeclsRef.modify fun m =>
+      workDecls.fold (init := m) fun acc k v => if acc.contains k then acc else acc.insert k v
+
+private def runReplayAndIRIO (env : Environment) (trustedStd initMods : Std.HashSet Name)
+    (nonStdDecls : Std.HashMap Name ConstantInfo) (irRoots : Array Name)
+    (root : Name) (sealUnexposed allowCommit : Bool) (errs0 : Array String) (errsBefore : Nat) :
+    IO (Array String) := do
+  let mut errs := errs0
+  let mut kCommit? := none
+  if let some cyc := hasDeclCycle nonStdDecls then
+    errs := errs.push s!"cyclic declaration {cyc} (from {root})"
+  else if errs.size == errsBefore && !nonStdDecls.isEmpty then
+    match ← replayNonStdDeclsIO env trustedStd nonStdDecls root sealUnexposed with
+    | .ok kc => kCommit? := some kc
+    | .error kErrs => errs := errs ++ kErrs
+  if allowCommit && errs.size == errsBefore then commitKReplay kCommit?
+  if errs.size == errsBefore && !irRoots.isEmpty then
+    let (irErrs, added) ← verifyIRRecompileIO env trustedStd initMods irRoots root
+      (← irVerifiedRef.get)
+    errs := errs ++ irErrs
+    if allowCommit && !added.isEmpty then
+      irVerifiedRef.modify fun s => added.foldl (·.insert ·) s
+  return errs
+
 /-- Iterative O(V + E) purity, kernel-replay, and IR-recompilation audit across reachable
     constants: checks `isUnsafe`, `isMarkedMeta`, `partial`/opaque, `@[extern]`,
     `@[implemented_by]`, `@[csimp]`, full kernel replay (including inductives, ctors, recursors,
     and cycles), fast IR call scan, and isolated IR recompilation with subgraph comparison. -/
 @[noinline] private def checkPurityIO (env : Environment) (trustedStd initMods : Std.HashSet Name)
     (csimpMap : AuditCSimpMap) (isPriv allowDeferPriv : Bool) (root : Name)
-    (visited : Std.HashSet Name) (errors : Array String) :
-    IO (Std.HashSet Name × Array String × Bool) := do
-  let kVerified ← kernelVerifiedRef.get
+    (visited axClean : Std.HashSet Name) (errors : Array String)
+    (sealUnexposed : Bool := false) :
+    IO (Std.HashSet Name × Std.HashSet Name × Array String × Bool) := do
   let errsBefore := errors.size
   let initAcc : PurityStepAcc := {
     stk := #[root], errs := errors, needsPriv := false,
-    allowedImp := {}, nonStdDecls := {}, irRoots := #[]
-  }
-  let (vis', acc) := purityDfsGo env trustedStd initMods kVerified csimpMap isPriv root visited
-    initAcc
-  if allowDeferPriv && acc.needsPriv then
-    return (visited, errors, true)
-  let mut errs := acc.errs
-  let mut kCommit? : Option (Array Name × Kernel.Environment × Array Name) := none
-  if let some cyc := hasDeclCycle acc.nonStdDecls then
-    errs := errs.push s!"cyclic declaration {cyc} (from {root})"
-  else if errs.size == errsBefore && !acc.nonStdDecls.isEmpty then
-    match ← replayNonStdDeclsIO env trustedStd acc.nonStdDecls root with
-    | .ok kc => kCommit? := some kc
-    | .error kErrs => errs := errs ++ kErrs
-  let (_, errsFast) := acc.irRoots.foldl (init := (({} : Std.HashSet Name), errs))
+    allowedImp := {}, nonStdDecls := {}, irRoots := #[], axClean := axClean }
+  let (vis', acc) := purityDfsGo env trustedStd initMods (← kernelVerifiedRef.get) csimpMap
+    isPriv root visited initAcc
+  if allowDeferPriv && acc.needsPriv then return (visited, acc.axClean, errors, true)
+  let (_, errsFast) := acc.irRoots.foldl (init := (({} : Std.HashSet Name), acc.errs))
     fun (iv, es) origC =>
       scanIRFastGo env initMods isPriv root origC vis' acc.allowedImp #[origC] iv es
-  errs := errsFast
-  let mut irAdded : Array Name := #[]
-  if errs.size == errsBefore && !acc.irRoots.isEmpty then
-    let irVerified ← irVerifiedRef.get
-    let (irErrs, added) ← verifyIRRecompileIO env trustedStd initMods acc.irRoots root irVerified
-    errs := errs ++ irErrs
-    irAdded := added
-  if !acc.needsPriv && !acc.hasCsimpErr then
-    if let some (stdRoots, kEnv', kAdded) := kCommit? then
-      checkedKEnvRef.set (some (stdRoots, kEnv'))
-      kernelVerifiedRef.modify fun s => kAdded.foldl (init := s) fun acc n => acc.insert n
-    if !irAdded.isEmpty then
-      irVerifiedRef.modify fun s => irAdded.foldl (init := s) fun acc n => acc.insert n
+  let errs ← runReplayAndIRIO env trustedStd initMods acc.nonStdDecls acc.irRoots root
+    sealUnexposed (!acc.needsPriv && !acc.hasCsimpErr) errsFast errsBefore
   if errs.size == errsBefore && !acc.needsPriv && !acc.hasCsimpErr then
-    return (vis', errs, false)
-  else
-    return (visited, errs, acc.needsPriv)
+    return (vis', acc.axClean, errs, false)
+  else return (visited, acc.axClean, errs, acc.needsPriv)
 
 private def resolveAuditName (env : Environment) (modNm constNm : Name) : Option Name :=
   let qualNm := modNm ++ constNm
@@ -1336,6 +1618,11 @@ private def isKernelStringLit (qEnv : Environment) (fnE : Expr) : Bool :=
 
 private structure ObsVerifyState where
   vis : Std.HashSet Name := {}
+  verifiedVis : Std.HashSet Name := {}
+  axClean : Std.HashSet Name := {}
+  pendingRoots : Array Name := #[]
+  pendingNonStd : Std.HashMap Name ConstantInfo := {}
+  pendingIrRoots : Array Name := #[]
   errs : Array String := #[]
   needsPriv : Bool := false
   extraMods : Array Name := #[]
@@ -1437,18 +1724,20 @@ private def verifyAttestObsAxiomType (qEnv : Environment) (trustedStd initMods :
     (st0 st : ObsVerifyState) : IO ObsVerifyState := do
   let errsBefore := st.errs.size
   let stAfter ← typeRoots.foldlM (init := st) fun acc c => do
-    let axRes := collectAxiomsEnv qEnv c
-    let errs1 := axRes.axioms.foldl (init := acc.errs) fun es cax =>
-      if allowedStd3Axioms.contains cax then es
-      else es.push (s!"observation axiom {ax} type depends on non-std3 axiom " ++
+    let (axC1, nonStd3, unresolved) := collectAxiomsCached qEnv acc.axClean c
+    let errs1 := nonStd3.foldl (init := acc.errs) fun es cax =>
+      es.push (s!"observation axiom {ax} type depends on non-std3 axiom " ++
         s!"{cax} via {c} (from {thmLabel})")
-    let errs1 := axRes.unresolved.foldl (init := errs1) fun es u =>
+    let errs1 := unresolved.foldl (init := errs1) fun es u =>
       es.push (s!"observation axiom {ax} type depends on unresolved constant " ++
         s!"{u} via {c} (from {thmLabel})")
-    let (vis', errs', np) ← checkPurityIO qEnv trustedStd initMods csimpMap
-      isPriv allowDeferPriv c acc.vis errs1
+    let (vVis', axC2, errs', np) ← checkPurityIO qEnv trustedStd initMods csimpMap
+      isPriv allowDeferPriv c acc.verifiedVis axC1 errs1 false
+    let vis' := vVis'.fold (init := acc.vis) fun s n => s.insert n
     let tagged := tagObsErrs ax thmLabel errs' errs1.size errs1
-    pure { acc with vis := vis', errs := tagged, needsPriv := acc.needsPriv || np }
+    pure { acc with
+      vis := vis', verifiedVis := vVis', axClean := axC2,
+      errs := tagged, needsPriv := acc.needsPriv || np }
   if allowDeferPriv && (stAfter.needsPriv || hasNewMod) && !isPriv then
     return { stAfter with errs := st0.errs, needsPriv := true }
   else if stAfter.errs.size == errsBefore && !stAfter.needsPriv then
@@ -1540,19 +1829,63 @@ private structure AuditPassResult where
 private def auditResolvedConst (qEnv : Environment) (trustedStd initMods : Std.HashSet Name)
     (csimpMap : AuditCSimpMap) (isPriv allowDeferPriv : Bool) (tier : AuditTier)
     (thmLabel : String) (resolvedNm : Name) (st0 : ObsVerifyState) : IO ObsVerifyState := do
-  let axRes := collectAxiomsEnv qEnv resolvedNm
-  let st1 ← axRes.axioms.foldlM (init := st0) fun st ax => do
-    if allowedStd3Axioms.contains ax then pure st
-    else
-      match tier with
-      | .std3 => pure { st with errs := st.errs.push s!"disallowed axiom {ax} (from {thmLabel})" }
-      | .attestObs =>
-        verifyAttestObsAxiom qEnv trustedStd initMods csimpMap isPriv allowDeferPriv thmLabel ax st
-  let st1 := axRes.unresolved.foldl (init := st1) fun st u =>
+  let (axC1, nonStd3, unresolved) := collectAxiomsCached qEnv st0.axClean resolvedNm
+  let st1 ← nonStd3.foldlM (init := { st0 with axClean := axC1 }) fun st ax => do
+    match tier with
+    | .std3 => pure { st with errs := st.errs.push s!"disallowed axiom {ax} (from {thmLabel})" }
+    | .attestObs =>
+      verifyAttestObsAxiom qEnv trustedStd initMods csimpMap isPriv allowDeferPriv thmLabel ax st
+  let st1 := unresolved.foldl (init := st1) fun st u =>
     { st with errs := st.errs.push s!"unresolved constant {u} in axiom closure (from {thmLabel})" }
-  let (vis', errs', np) ← checkPurityIO qEnv trustedStd initMods csimpMap
-    isPriv allowDeferPriv resolvedNm st1.vis st1.errs
-  return { st1 with vis := vis', errs := errs', needsPriv := st1.needsPriv || np }
+  let kVerified ← kernelVerifiedRef.get
+  let errsBefore := st1.errs.size
+  let initAcc : PurityStepAcc := {
+    stk := #[resolvedNm], errs := st1.errs, needsPriv := false,
+    allowedImp := {}, nonStdDecls := {}, irRoots := #[], axClean := st1.axClean
+  }
+  let (vis', acc) := purityDfsGo qEnv trustedStd initMods kVerified csimpMap isPriv resolvedNm
+    st1.vis initAcc
+  if allowDeferPriv && acc.needsPriv then
+    return { st1 with axClean := acc.axClean, needsPriv := true }
+  let (_, errsFast) := acc.irRoots.foldl (init := (({} : Std.HashSet Name), acc.errs))
+    fun (iv, es) origC =>
+      scanIRFastGo qEnv initMods isPriv resolvedNm origC vis' acc.allowedImp #[origC] iv es
+  if errsFast.size == errsBefore && !acc.needsPriv && !acc.hasCsimpErr then
+    let pendingNonStd := acc.nonStdDecls.fold (init := st1.pendingNonStd) fun m k v =>
+      if m.contains k then m else m.insert k v
+    return { st1 with
+      vis := vis', axClean := acc.axClean, errs := errsFast,
+      pendingRoots := st1.pendingRoots.push resolvedNm,
+      pendingNonStd := pendingNonStd,
+      pendingIrRoots := st1.pendingIrRoots ++ acc.irRoots }
+  else
+    return { st1 with
+      axClean := acc.axClean, errs := errsFast,
+      needsPriv := st1.needsPriv || acc.needsPriv }
+
+private def flushPendingReplayAndIR (qEnv : Environment) (trustedStd initMods : Std.HashSet Name)
+    (csimpMap : AuditCSimpMap) (isPriv allowDeferPriv : Bool) (st : ObsVerifyState) :
+    IO ObsVerifyState := do
+  if st.pendingRoots.isEmpty || (allowDeferPriv && st.needsPriv) then return st
+  let batchErrs ← runReplayAndIRIO qEnv trustedStd initMods st.pendingNonStd st.pendingIrRoots
+    st.pendingRoots[0]! true true #[] 0
+  if batchErrs.isEmpty then
+    return { st with
+      verifiedVis := st.vis, pendingRoots := #[], pendingNonStd := {}, pendingIrRoots := #[] }
+  if st.pendingRoots.size == 1 then
+    return { st with
+      vis := st.verifiedVis, errs := st.errs ++ batchErrs,
+      pendingRoots := #[], pendingNonStd := {}, pendingIrRoots := #[] }
+  let errsBeforeFb := st.errs.size
+  let mut (vCur, axCur, errsCur, npCur) := (st.verifiedVis, st.axClean, st.errs, st.needsPriv)
+  for r in st.pendingRoots do
+    let (v', ax', es', np) ← checkPurityIO qEnv trustedStd initMods csimpMap
+      isPriv allowDeferPriv r vCur axCur errsCur false
+    vCur := v'; axCur := ax'; errsCur := es'; npCur := npCur || np
+  if errsCur.size == errsBeforeFb then errsCur := errsCur ++ batchErrs
+  return { st with
+    vis := vCur, verifiedVis := vCur, axClean := axCur, errs := errsCur, needsPriv := npCur,
+    pendingRoots := #[], pendingNonStd := {}, pendingIrRoots := #[] }
 
 @[noinline] private def runAuditEntries (env : Environment) (isPriv allowDeferPriv : Bool)
     (grp : String) (tier : AuditTier) (entries : Array (Name × Name)) (printFp : Bool)
@@ -1586,6 +1919,7 @@ private def auditResolvedConst (qEnv : Environment) (trustedStd initMods : Std.H
         st ← auditResolvedConst qEnv trustedStd initMods csimpMap isPriv allowDeferPriv
           tier nm.toString resolvedNm st
       checked := checked + 1
+  st ← flushPendingReplayAndIR qEnv trustedStd initMods csimpMap isPriv allowDeferPriv st
   return {
     checked := checked
     errs := st.errs
@@ -1618,8 +1952,10 @@ private partial def runWithPrivRetryGo (mods : Array Name)
     let res ← step env allowDefer isFirst loadedExtra
     if res.needsPriv && round < 2 then
       if res.extraMods.any (!loadedExtra.contains ·) then
+        clearGlobalAuditCaches
         pure (res, some res.extraMods)
       else
+        clearGlobalAuditCaches
         let resFinal ← step env false false loadedExtra
         pure (resFinal, none)
     else
@@ -1634,8 +1970,7 @@ private def runWithPrivRetry (mods : Array Name) (useImportAllInit : Bool)
 
 private def checkTier0NamespaceGuard (grp : String) (tier : AuditTier)
     (entries : Array (Name × Name)) : IO Bool := do
-  if tier != .attestObs then
-    return false
+  if tier != .attestObs then return false
   let mut bad := false
   for (modNm, nm) in entries do
     if isTier0Module modNm then
@@ -1654,66 +1989,49 @@ private def auditEnv (grp : String) (tier : AuditTier) (mods : Array Name)
     runAuditEntries env true allowDefer grp tier entries (printFp && isFirst) extra
   clearGlobalAuditCaches
   let mut failed := res.missing
-  for e in res.errs do
-    IO.eprintln s!"FAIL [{grp}] {e}"
-    failed := true
+  for e in res.errs do IO.eprintln s!"FAIL [{grp}] {e}"; failed := true
   let msg := s!"audit_axioms [{grp}]: {res.checked} theorems checked"
   match tier with
-  | .std3 =>
-    IO.println s!"{msg} (visited={res.visSize}, bad={res.errs.size})"
+  | .std3 => IO.println s!"{msg} (visited={res.visSize}, bad={res.errs.size})"
   | .attestObs =>
-    let stats :=
-      s!"obs_native={res.obsNativeCount}, obs_interp={res.obsInterpCount}, " ++
-        s!"visited={res.visSize}, bad={res.errs.size}"
-    IO.println s!"{msg} ({stats})"
+    IO.println (s!"{msg} (obs_native={res.obsNativeCount}, obs_interp={res.obsInterpCount}, " ++
+      s!"visited={res.visSize}, bad={res.errs.size})")
   return (res.checked, failed)
 
 private def parseTotalFromOutput (out : String) : Nat :=
   let prefix_ := "audit_axioms: TOTAL "
   (out.splitOn "\n").foldl (init := 0) fun acc ln =>
     if ln.startsWith prefix_ then
-      let rest := (ln.drop prefix_.length).toString
-      match (rest.splitOn " ").head? >>= String.toNat? with
-      | some n => n
-      | none => acc
-    else
-      acc
+      (((ln.drop prefix_.length).toString.splitOn " ").head? >>= String.toNat?).getD acc
+    else acc
 
 private def retryPerModuleSubproc (grp : String) (mods : Array Name)
     (mkArgs : Name → Array String) (err : IO.Error) : IO (Nat × Bool) := do
   if mods.size <= 1 then
-    IO.eprintln s!"FAIL [{grp}] importModules failed: {err}"
-    return (0, true)
+    IO.eprintln s!"FAIL [{grp}] importModules failed: {err}"; return (0, true)
   IO.println s!"NOTE [{grp}]: batch import failed ({err}); retrying per-module"
   let exe ← IO.appPath
-  let mut total := 0
-  let mut anyFail := false
+  let mut (total, anyFail) := (0, false)
   for m in mods do
     let res ← IO.Process.output { cmd := exe.toString, args := mkArgs m }
     if !res.stdout.isEmpty then IO.print res.stdout
     if !res.stderr.isEmpty then IO.eprint res.stderr
     total := total + parseTotalFromOutput res.stdout
-    if res.exitCode != 0 then
-      anyFail := true
+    if res.exitCode != 0 then anyFail := true
   return (total, anyFail)
 
 private def auditGroup (manifestPath : String) (allowAttestObs : Bool) (grp : String)
     (tier : AuditTier) (entries : Array (Name × Name)) (printFp : Bool := false) :
     IO (Nat × Bool) := do
-  if entries.isEmpty then
-    return (0, false)
+  if entries.isEmpty then return (0, false)
   if ← checkTier0NamespaceGuard grp tier entries then
     IO.println
       s!"audit_axioms [{grp}]: 0 theorems checked (obs_native=0, obs_interp=0, visited=0, bad=1)"
     return (0, true)
-  let mut modSeen : Std.HashSet Name := {}
-  let mut mods : Array Name := #[]
+  let mut (modSeen, mods) : Std.HashSet Name × Array Name := ({}, #[])
   for (m, _) in entries do
-    if !modSeen.contains m then
-      modSeen := modSeen.insert m
-      mods := mods.push m
-  try
-    auditEnv grp tier mods entries printFp
+    if !modSeen.contains m then modSeen := modSeen.insert m; mods := mods.push m
+  try auditEnv grp tier mods entries printFp
   catch e =>
     let modFlag := if printFp then "--module-fp" else "--module"
     let pfxArgs : Array String := if allowAttestObs then #["--allow-attest-obs"] else #[]
@@ -1728,17 +2046,13 @@ private structure ManifestGroup where
 private def parseGroupHeaderTier (lineNo : Nat) (grp : String) (tag? : Option String)
     (allowAttestObs : Bool) : Except String AuditTier :=
   match tag? with
-  | none =>
-    .ok (if allowAttestObs then .attestObs else .std3)
-  | some "STD3" | some "TIER0_STD3" =>
-    .ok .std3
+  | none => .ok (if allowAttestObs then .attestObs else .std3)
+  | some "STD3" | some "TIER0_STD3" => .ok .std3
   | some "TIER1_ATTEST_OBS" =>
-    if allowAttestObs then
-      .ok .attestObs
-    else
-      .error s!"line {lineNo}: GROUP '{grp}' requests TIER1_ATTEST_OBS without --allow-attest-obs"
-  | some other =>
-    .error s!"line {lineNo}: GROUP '{grp}' has unknown tier tag '{other}'"
+    if allowAttestObs then .ok .attestObs
+    else .error
+      s!"line {lineNo}: GROUP '{grp}' requests TIER1_ATTEST_OBS without --allow-attest-obs"
+  | some other => .error s!"line {lineNo}: GROUP '{grp}' has unknown tier tag '{other}'"
 
 private def parseManifest (content : String) (allowAttestObs : Bool) :
     Except String (Array ManifestGroup) := Id.run do
@@ -1750,32 +2064,20 @@ private def parseManifest (content : String) (allowAttestObs : Bool) :
   for raw in content.splitOn "\n" do
     lineNo := lineNo + 1
     let line := raw.trimAscii.toString
-    if line.isEmpty || line.startsWith "#" then
-      continue
+    if line.isEmpty || line.startsWith "#" then continue
     let parts := (line.splitOn " ").filter (!·.isEmpty)
     if parts[0]? == some "GROUP" then
       if let some g := curName then
         groups := groups.push { name := g, tier := curTier, entries := curEntries }
-      if parts.length < 2 then
-        return .error s!"line {lineNo}: GROUP missing name"
-      if parts.length > 3 then
-        return .error s!"line {lineNo}: malformed GROUP header `{line}`"
-      let g := parts[1]!
-      match parseGroupHeaderTier lineNo g parts[2]? allowAttestObs with
-      | .ok tier =>
-        curName := some g
-        curTier := tier
-        curEntries := #[]
-      | .error e =>
-        return .error e
+      if parts.length < 2 then return .error s!"line {lineNo}: GROUP missing name"
+      if parts.length > 3 then return .error s!"line {lineNo}: malformed GROUP header `{line}`"
+      match parseGroupHeaderTier lineNo parts[1]! parts[2]? allowAttestObs with
+      | .ok tier => curName := some parts[1]!; curTier := tier; curEntries := #[]
+      | .error e => return .error e
     else
-      if parts.length != 2 then
-        return .error s!"line {lineNo}: malformed entry `{line}`"
-      match curName with
-      | some _ =>
-        curEntries := curEntries.push (parseName parts[0]!, parseName parts[1]!)
-      | none =>
-        return .error s!"line {lineNo}: entry before GROUP header"
+      if parts.length != 2 then return .error s!"line {lineNo}: malformed entry `{line}`"
+      if curName.isNone then return .error s!"line {lineNo}: entry before GROUP header"
+      curEntries := curEntries.push (parseName parts[0]!, parseName parts[1]!)
   if let some g := curName then
     groups := groups.push { name := g, tier := curTier, entries := curEntries }
   return .ok groups
@@ -1786,21 +2088,13 @@ private def childStdio : IO.Process.StdioConfig :=
 private def runArgBatchesParallel (argBatches : Array (Array String)) (maxJobs : Nat) :
     IO (Nat × Bool) := do
   let exe ← IO.appPath
-  let mut total := 0
-  let mut failed := false
-  let mut idx := 0
+  let mut (total, failed, idx) := (0, false, 0)
   while idx < argBatches.size do
     let endIdx := min argBatches.size (idx + maxJobs)
     let mut children : Array (IO.Process.Child childStdio) := #[]
-    let mut j := idx
-    while j < endIdx do
-      let child ← IO.Process.spawn {
-        toStdioConfig := childStdio
-        cmd := exe.toString
-        args := argBatches[j]!
-      }
-      children := children.push child
-      j := j + 1
+    for j in [idx:endIdx] do
+      children := children.push (← IO.Process.spawn {
+        toStdioConfig := childStdio, cmd := exe.toString, args := argBatches[j]! })
     for child in children do
       let errTask ← IO.asTask child.stderr.readToEnd
       let stdout ← child.stdout.readToEnd
@@ -1808,13 +2102,10 @@ private def runArgBatchesParallel (argBatches : Array (Array String)) (maxJobs :
       let rc ← child.wait
       if !stdout.isEmpty then
         for ln in stdout.splitOn "\n" do
-          if !ln.isEmpty && !ln.startsWith "audit_axioms: TOTAL " then
-            IO.println ln
-      if !stderr.isEmpty then
-        IO.eprint stderr
+          if !ln.isEmpty && !ln.startsWith "audit_axioms: TOTAL " then IO.println ln
+      if !stderr.isEmpty then IO.eprint stderr
       total := total + parseTotalFromOutput stdout
-      if rc != 0 then
-        failed := true
+      if rc != 0 then failed := true
     idx := endIdx
   return (total, failed)
 
@@ -1839,28 +2130,13 @@ private structure ClaimSpec where
   genericCompiler : Bool
 
 private def inferClaimArch (modStr : String) : String :=
-  if (modStr.splitOn "Arm64").length > 1 || (modStr.splitOn "AArch64").length > 1 then
-    "arm64"
+  if (modStr.splitOn "Arm64").length > 1 || (modStr.splitOn "AArch64").length > 1 then "arm64"
   else if (modStr.splitOn "X64").length > 1 || (modStr.splitOn "Amd64").length > 1 ||
-      (modStr.splitOn "Bootstrap0").length > 1 then
-    "x64"
-  else
-    "generic"
+      (modStr.splitOn "Bootstrap0").length > 1 then "x64"
+  else "generic"
 
-private def getOptStr (j : Json) (k : String) (dflt : String) : String :=
-  match j.getObjValAs? String k with
-  | .ok s => s
-  | .error _ => dflt
-
-private def getOptBool (j : Json) (k : String) (dflt : Bool) : Bool :=
-  match j.getObjValAs? Bool k with
-  | .ok b => b
-  | .error _ => dflt
-
-private def getOptStrArr (j : Json) (k : String) (dflt : Array String := #[]) : Array String :=
-  match j.getObjValAs? (Array String) k with
-  | .ok xs => xs
-  | .error _ => dflt
+private def getOptJson {α : Type} [FromJson α] (j : Json) (k : String) (dflt : α) : α :=
+  match j.getObjValAs? α k with | .ok v => v | .error _ => dflt
 
 private def normalizeRelPath (raw : String) : Option String :=
   let s := (raw.trimAscii.toString.splitOn "\\").foldl
@@ -1925,44 +2201,25 @@ private def getOptTrimStrField (item : Json) (id field dflt : String) : Except S
   | .ok v => .error s!"claim '{id}': '{field}' must be a string, got {v.compress}"
 
 private def parseClaimSpec (item : Json) : Except String ClaimSpec := do
-  let id := getOptStr item "id" "<unknown>"
-  let status := getOptStr item "status" ""
+  let id := getOptJson item "id" "<unknown>"
+  let status := getOptJson item "status" ""
   let fileStr ← getOptTrimStrField item id "file" ""
   let rawModStr ← getOptTrimStrField item id "module" ""
-  let derivedFileModStr :=
-    match normalizeRelPath fileStr with
-    | some norm => deriveModuleFromFile norm
-    | none => deriveModuleFromFile fileStr
+  let derivedFileModStr := deriveModuleFromFile ((normalizeRelPath fileStr).getD fileStr)
   let modStr := if rawModStr.isEmpty then derivedFileModStr else rawModStr
-  let archRaw := getOptStr item "arch" ""
-  let arch := if archRaw == "x64" || archRaw == "arm64" || archRaw == "generic" then
-      archRaw
-    else if archRaw == "core" then
-      "generic"
-    else
-      inferClaimArch modStr
-  let thmStrs := getOptStrArr item "theorems"
-  let forbidHyps := getOptStrArr item "forbid_hypotheses" #["ModuleOk"]
+  let archRaw := getOptJson item "arch" ""
+  let arch := if archRaw == "x64" || archRaw == "arm64" || archRaw == "generic" then archRaw
+    else if archRaw == "core" then "generic" else inferClaimArch modStr
   let axiomsKind ← getOptTrimStrField item id "axioms" "std3"
-  let genericCompiler := getOptBool item "generic_compiler_theorem" false
   return {
-    id := id
-    status := status
-    arch := arch
-    fileStr := fileStr
-    fileMod := parseName derivedFileModStr
-    mod := parseName modStr
-    theorems := thmStrs.map parseName
-    forbidHyps := forbidHyps
-    axiomsKind := axiomsKind
-    genericCompiler := genericCompiler
-  }
+    id, status, arch, fileStr, fileMod := parseName derivedFileModStr, mod := parseName modStr,
+    theorems := (getOptJson item "theorems" (#[] : Array String)).map parseName,
+    forbidHyps := getOptJson item "forbid_hypotheses" #["ModuleOk"],
+    axiomsKind, genericCompiler := getOptJson item "generic_compiler_theorem" false }
 
 private def parseClaimsJson (content : String) : Except String (Array ClaimSpec) := do
   let j ← Json.parse content
-  let arr ← match j.getObjVal? "claims" with
-    | .ok c => c.getArr?
-    | .error e => throw e
+  let arr ← (j.getObjVal? "claims") >>= Json.getArr?
   arr.mapM parseClaimSpec
 
 private def constMatchesPattern (c : Name) (pat : String) : Bool :=
@@ -2083,6 +2340,7 @@ private def bindersSummaryLabel (claims : Array ClaimSpec) : String :=
         for be in bErrs do
           st := { st with errs := st.errs.push be }
         checked := checked + 1
+  st ← flushPendingReplayAndIR qEnv trustedStd initMods csimpMap isPriv allowDefer st
   return {
     checked := checked
     errs := st.errs
@@ -2096,32 +2354,23 @@ private def bindersSummaryLabel (claims : Array ClaimSpec) : String :=
 
 private def auditClaimsGroup (jsonPath grp : String) (claims : Array ClaimSpec) :
     IO (Nat × Bool) := do
-  let groupClaims := claims.filter (fun c => c.arch == grp)
-  if groupClaims.isEmpty then
-    return (0, false)
+  let groupClaims := claims.filter (·.arch == grp)
+  if groupClaims.isEmpty then return (0, false)
   let mut preErrs : Array String := #[]
-  for c in groupClaims do
-    for ve in validateClaimSpec c do
-      preErrs := preErrs.push ve
+  for c in groupClaims do preErrs := preErrs ++ validateClaimSpec c
   if !preErrs.isEmpty then
-    for e in preErrs do
-      IO.eprintln s!"FAIL [{grp}] {e}"
-    IO.println
-      s!"audit_axioms --check-binders [{grp}]: 0 theorems checked (bad={preErrs.size})"
+    for e in preErrs do IO.eprintln s!"FAIL [{grp}] {e}"
+    IO.println s!"audit_axioms --check-binders [{grp}]: 0 theorems checked (bad={preErrs.size})"
     return (0, true)
   let hasAttestObs := groupClaims.any (·.axiomsKind == "attest_obs")
-  let mut modSeen : Std.HashSet Name := {}
-  let mut mods : Array Name := #[]
+  let mut (modSeen, mods) : Std.HashSet Name × Array Name := ({}, #[])
   for c in groupClaims do
-    if !modSeen.contains c.mod then
-      modSeen := modSeen.insert c.mod
-      mods := mods.push c.mod
+    if !modSeen.contains c.mod then modSeen := modSeen.insert c.mod; mods := mods.push c.mod
   try
     let res ← runWithPrivRetry mods hasAttestObs fun env allowDefer isFirst extra =>
       runClaimsPass groupClaims env true allowDefer isFirst extra
     clearGlobalAuditCaches
-    for e in res.errs do
-      IO.eprintln s!"FAIL [{grp}] {e}"
+    for e in res.errs do IO.eprintln s!"FAIL [{grp}] {e}"
     IO.println
       s!"audit_axioms --check-binders [{grp}]: {res.checked} theorems checked (bad={res.errs.size})"
     return (res.checked, !res.errs.isEmpty)
@@ -2130,30 +2379,21 @@ private def auditClaimsGroup (jsonPath grp : String) (claims : Array ClaimSpec) 
       (fun m => #["--check-binders-module", grp, m.toString, jsonPath]) e
 
 private def runCheckBindersAll (jsonPath : String) : IO UInt32 := do
-  let content ← IO.FS.readFile jsonPath
-  match parseClaimsJson content with
-  | .error err =>
-    IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"
-    return 2
+  match parseClaimsJson (← IO.FS.readFile jsonPath) with
+  | .error err => IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"; return 2
   | .ok claims =>
     let mut schemaErrs : Array String := #[]
-    for c in claims do
-      for ve in validateClaimSpec c do
-        schemaErrs := schemaErrs.push ve
+    for c in claims do schemaErrs := schemaErrs ++ validateClaimSpec c
     if !schemaErrs.isEmpty then
-      for e in schemaErrs do
-        IO.eprintln s!"FAIL: {e}"
+      for e in schemaErrs do IO.eprintln s!"FAIL: {e}"
       IO.eprintln s!"audit_axioms --check-binders: FAILED ({schemaErrs.size} schema/tier error(s))"
       return 1
-    let mut activeGrps : Array String := #[]
-    for g in #["generic", "x64", "arm64"] do
-      if claims.any (fun c => c.arch == g && c.mod != Name.anonymous) then
-        activeGrps := activeGrps.push g
-    let argBatches := activeGrps.map fun g => #["--check-binders-group", g, jsonPath]
-    let (total, failed) ← runArgBatchesParallel argBatches activeGrps.size
+    let activeGrps := #["generic", "x64", "arm64"].filter fun g =>
+      claims.any fun c => c.arch == g && c.mod != Name.anonymous
+    let (total, failed) ← runArgBatchesParallel
+      (activeGrps.map fun g => #["--check-binders-group", g, jsonPath]) activeGrps.size
     if failed then
-      IO.eprintln s!"audit_axioms --check-binders: FAILED (checked {total} theorems)"
-      return 1
+      IO.eprintln s!"audit_axioms --check-binders: FAILED (checked {total} theorems)"; return 1
     IO.println s!"audit_axioms: TOTAL {total} theorems verified ({bindersSummaryLabel claims})"
     return 0
 
@@ -2162,11 +2402,8 @@ private def manifestSummaryLabel (allowAttestObs : Bool) : String :=
 
 private def runManifestMode (manifestPath : String) (allowAttestObs printFp : Bool) :
     IO UInt32 := do
-  let content ← IO.FS.readFile manifestPath
-  match parseManifest content allowAttestObs with
-  | .error err =>
-    IO.eprintln s!"FAIL: invalid manifest {manifestPath}: {err}"
-    return 2
+  match parseManifest (← IO.FS.readFile manifestPath) allowAttestObs with
+  | .error err => IO.eprintln s!"FAIL: invalid manifest {manifestPath}: {err}"; return 2
   | .ok groups =>
     let (total, failed) ←
       if groups.size <= 1 then
@@ -2174,51 +2411,27 @@ private def runManifestMode (manifestPath : String) (allowAttestObs printFp : Bo
         match groups[0]? with
         | none => pure (0, false)
         | some g => auditGroup manifestPath allowAttestObs g.name g.tier g.entries printFp
-      else
-        runGroupsParallel manifestPath allowAttestObs groups printFp
-    if failed then
-      IO.eprintln s!"audit_axioms: FAILED (checked {total} theorems)"
-      return 1
+      else runGroupsParallel manifestPath allowAttestObs groups printFp
+    if failed then IO.eprintln s!"audit_axioms: FAILED (checked {total} theorems)"; return 1
     IO.println
       s!"audit_axioms: TOTAL {total} theorems verified ({manifestSummaryLabel allowAttestObs})"
     return 0
 
-private def runManifestGroup (targetGrp manifestPath : String) (allowAttestObs printFp : Bool) :
-    IO UInt32 := do
+private def runManifestTarget (targetGrp : String) (targetMod? : Option String)
+    (manifestPath : String) (allowAttestObs printFp : Bool) : IO UInt32 := do
   initSearchPath (← findSysroot)
-  let content ← IO.FS.readFile manifestPath
-  match parseManifest content allowAttestObs with
-  | .error err =>
-    IO.eprintln s!"FAIL: invalid manifest {manifestPath}: {err}"
-    return 2
+  match parseManifest (← IO.FS.readFile manifestPath) allowAttestObs with
+  | .error err => IO.eprintln s!"FAIL: invalid manifest {manifestPath}: {err}"; return 2
   | .ok groups =>
-    let some g := groups.find? (fun p => p.name == targetGrp)
-      | IO.eprintln s!"FAIL: group not found in manifest: {targetGrp}"
-        return 2
-    let (cnt, failed) ← auditGroup manifestPath allowAttestObs targetGrp g.tier g.entries printFp
-    if failed then
-      return 1
-    IO.println
-      s!"audit_axioms: TOTAL {cnt} theorems verified ({manifestSummaryLabel allowAttestObs})"
-    return 0
-
-private def runManifestModule (targetGrp targetMod manifestPath : String)
-    (allowAttestObs printFp : Bool) : IO UInt32 := do
-  initSearchPath (← findSysroot)
-  let content ← IO.FS.readFile manifestPath
-  match parseManifest content allowAttestObs with
-  | .error err =>
-    IO.eprintln s!"FAIL: invalid manifest {manifestPath}: {err}"
-    return 2
-  | .ok groups =>
-    let some g := groups.find? (fun p => p.name == targetGrp)
-      | IO.eprintln s!"FAIL: group not found in manifest: {targetGrp}"
-        return 2
-    let modName := parseName targetMod
-    let modEntries := g.entries.filter (fun p => p.1 == modName)
-    let (cnt, failed) ← auditEnv s!"{targetGrp}:{targetMod}" g.tier #[modName] modEntries printFp
-    if failed then
-      return 1
+    let some g := groups.find? (·.name == targetGrp)
+      | IO.eprintln s!"FAIL: group not found in manifest: {targetGrp}"; return 2
+    let (cnt, failed) ← match targetMod? with
+      | none => auditGroup manifestPath allowAttestObs targetGrp g.tier g.entries printFp
+      | some targetMod =>
+        let modName := parseName targetMod
+        auditEnv s!"{targetGrp}:{targetMod}" g.tier #[modName]
+          (g.entries.filter (·.1 == modName)) printFp
+    if failed then return 1
     IO.println
       s!"audit_axioms: TOTAL {cnt} theorems verified ({manifestSummaryLabel allowAttestObs})"
     return 0
@@ -2232,65 +2445,46 @@ private def stripTierFlags :
   | "--strict-std3" :: rest, _, allowObs, fp =>
     if allowObs then
       .error "conflicting flags: --strict-std3 and --allow-attest-obs cannot be combined"
-    else
-      stripTierFlags rest true false fp
+    else stripTierFlags rest true false fp
   | "--allow-attest-obs" :: rest, strict, _, fp =>
     if strict then
       .error "conflicting flags: --strict-std3 and --allow-attest-obs cannot be combined"
-    else
-      stripTierFlags rest false true fp
-  | "--fingerprints" :: rest, strict, allowObs, _ =>
-    stripTierFlags rest strict allowObs true
-  | args, _, allowObs, fp =>
-    .ok (allowObs, fp, args)
+    else stripTierFlags rest false true fp
+  | "--fingerprints" :: rest, strict, allowObs, _ => stripTierFlags rest strict allowObs true
+  | args, _, allowObs, fp => .ok (allowObs, fp, args)
 
 private def runCheckBindersSubset (jsonPath targetGrp : String)
     (modFilter? : Option Name) : IO UInt32 := do
   initSearchPath (← findSysroot)
-  let content ← IO.FS.readFile jsonPath
-  match parseClaimsJson content with
-  | .error err =>
-    IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"
-    return 2
+  match parseClaimsJson (← IO.FS.readFile jsonPath) with
+  | .error err => IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"; return 2
   | .ok claims =>
     let subClaims := claims.filter fun c =>
-      c.arch == targetGrp && (match modFilter? with | some m => c.mod == m | none => true)
+      c.arch == targetGrp && (modFilter?.elim true (c.mod == ·))
     let (cnt, failed) ← auditClaimsGroup jsonPath targetGrp subClaims
-    if failed then
-      return 1
-    IO.println
-      s!"audit_axioms: TOTAL {cnt} theorems verified ({bindersSummaryLabel subClaims})"
+    if failed then return 1
+    IO.println s!"audit_axioms: TOTAL {cnt} theorems verified ({bindersSummaryLabel subClaims})"
     return 0
 
 public def main (args : List String) : IO UInt32 := do
   match stripTierFlags args false false false with
-  | .error msg =>
-    IO.eprintln s!"FAIL: {msg}\n{usageMsg}"
-    return 2
+  | .error msg => IO.eprintln s!"FAIL: {msg}\n{usageMsg}"; return 2
   | .ok (allowObs, fp, rest) =>
     match rest with
-    | ["--group", targetGrp, manifestPath] =>
-      runManifestGroup targetGrp manifestPath allowObs fp
-    | ["--group-fp", targetGrp, manifestPath] =>
-      runManifestGroup targetGrp manifestPath allowObs true
-    | ["--module", targetGrp, targetMod, manifestPath] =>
-      runManifestModule targetGrp targetMod manifestPath allowObs fp
-    | ["--module-fp", targetGrp, targetMod, manifestPath] =>
-      runManifestModule targetGrp targetMod manifestPath allowObs true
-    | ["--check-binders", jsonPath] =>
+    | ["--group", grp, p] => runManifestTarget grp none p allowObs fp
+    | ["--group-fp", grp, p] => runManifestTarget grp none p allowObs true
+    | ["--module", grp, m, p] => runManifestTarget grp (some m) p allowObs fp
+    | ["--module-fp", grp, m, p] => runManifestTarget grp (some m) p allowObs true
+    | ["--check-binders", p] =>
       if allowObs || fp then IO.eprintln usageMsg; return 2
-      runCheckBindersAll jsonPath
-    | ["--check-binders-group", targetGrp, jsonPath] =>
+      runCheckBindersAll p
+    | ["--check-binders-group", grp, p] =>
       if allowObs || fp then IO.eprintln usageMsg; return 2
-      runCheckBindersSubset jsonPath targetGrp none
-    | ["--check-binders-module", targetGrp, targetMod, jsonPath] =>
+      runCheckBindersSubset p grp none
+    | ["--check-binders-module", grp, m, p] =>
       if allowObs || fp then IO.eprintln usageMsg; return 2
-      runCheckBindersSubset jsonPath targetGrp (some (parseName targetMod))
-    | [manifestPath] =>
-      if manifestPath.startsWith "-" then
-        IO.eprintln usageMsg
-        return 2
-      runManifestMode manifestPath allowObs fp
-    | _ =>
-      IO.eprintln usageMsg
-      return 2
+      runCheckBindersSubset p grp (some (parseName m))
+    | [p] =>
+      if p.startsWith "-" then IO.eprintln usageMsg; return 2
+      runManifestMode p allowObs fp
+    | _ => IO.eprintln usageMsg; return 2
