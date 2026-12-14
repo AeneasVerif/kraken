@@ -136,6 +136,11 @@ public:
             const SolidModelVerified &src, uint32_t count, double dx, double dy, double dz, BrepCtx &ctx,
             uint64_t flags = BREP_ARRAY_AUTO_UNION);
 
+    static std::shared_ptr<SolidModelVerified> create_polar_array(
+            const SolidModelVerified &src, double px, double py, double pz, double ax, double ay, double az,
+            uint32_t count, int32_t offset_num, int32_t step_num, uint32_t angle_den, BrepCtx &ctx,
+            uint64_t flags = BREP_ARRAY_AUTO_UNION);
+
     static std::shared_ptr<SolidModelVerified> create_mirror_plane(
             const SolidModelVerified &src, double px, double py, double pz, double nx, double ny, double nz,
             bool include_original, BrepCtx &ctx, uint64_t flags = BREP_ARRAY_AUTO_UNION);

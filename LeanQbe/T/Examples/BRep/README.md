@@ -101,13 +101,15 @@ geometric producer/driver**:
   coplanar sub-face merging, triangulation, STEP AP214 export, and witness producer) that compiles
   cleanly under `-std=c11 -Wall -Wextra -Werror` and is stress-tested by `Query/test/test_nf_primitive.c`
   (`147/147` PASS under both `-O3` and `-O2 -fsanitize=address,undefined` with `detect_leaks=1`).
-- `runtime/brep_profiles.{h,c}` (`brep_profiles_{extrude,revolve,xform}.inc`) is an **unverified** clean-room
+- `runtime/brep_profiles.{h,c}` (`brep_profiles_{extrude,revolve,xform,polar}.inc`) is an **unverified** clean-room
   C11 profile & transform producer adding mixed line + `EntityArc2D` multi-loop planar extrusion, general
   polygon/arc `GroupLathe` ($360^\circ$) and partial-angle `GroupRevolve` (covering planes, cylinders, cones,
-  spheres, and tori), native `GroupLinearArray`, arbitrary-plane Householder `GroupMirror` (`det = -1` with
-  right-handed frame and half-edge/loop orientation restoration across all 6 surface kinds), and complete
-  ISO 10303-214 AP214 STEP root export (`brep_export_step_ap214`). Every produced shell and Boolean passes
-  live verified x86-64 checks (`brep_check_sheet_topo`, `brep_check_mesh_watertight`, `brep_cert_check`).
+  spheres, and tori), native `GroupLinearArray`, arbitrary-$n$ exact cyclotomic `GroupPolarArray` over
+  `BREP_NF_PRIMITIVE` ($\mathbb{Q}(\tan(\pi/q))$ up to degree `16`, e.g. $n = 3, 4, 5, 6, 7, 8, 9, 10, 12, \dots$),
+  arbitrary-plane Householder `GroupMirror` (`det = -1` with right-handed frame and half-edge/loop orientation
+  restoration across all 6 surface kinds), and complete ISO 10303-214 AP214 STEP root export
+  (`brep_export_step_ap214`). Every produced shell and Boolean passes live verified x86-64 checks
+  (`brep_check_sheet_topo`, `brep_check_mesh_watertight`, `brep_cert_check`).
 - `runtime/brep_minkowski.{h,c}` (`brep_minkowski_{poly,round,ops,step}.inc`) is an **unverified** clean-room
   C11 exact algebraic Minkowski engine implementing convex/non-convex polyhedral Minkowski sums ($A \oplus B$),
   exact sphere rounding / dilation ($A \oplus B_r$: rounded boxes, capsules in $\mathbb{Q}/\mathbb{Q}(\sqrt{d})/\mathbb{Q}(\sqrt{d_1}+\sqrt{d_2})$,
@@ -144,7 +146,7 @@ geometric producer/driver**:
 - `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`97/97` fns across `14` modules: `78` core + `19` Phase-2 Superpowers certifiers).
 - `Build/`, `Amd64/`, `Arm64/`: Strategy-A co-located dual-arch `Realization byteSem` targets & lifted soundness (`NativeBRep{PureGprFull,ExactRat,MinkowskiCert,ProfilesCert,BezierCert}`).
 - `Hub.lean`: Subsystem hub (auto-synced by `scripts/sync_hubs.py`).
-- `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform}.inc`), exact Minkowski rounding/filleting/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`), and `Makefile`.
+- `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`), and `Makefile`.
 - `adapters/solvespace/`: SolveSpace GTK3 GUI + `solvespace-cli` + localhost WebGL `.slvs` Studio integration (`cag_bridge.{h,cpp}`, `cag_sketch_*`, `studio/`, `solvespace_verified_brep.patch`, `build_solvespace.sh`, `Makefile`).
 - `adapters/dune3d/`: Dune 3D GTK4 + OCCT 7.9.2 `SolidModelVerified` integration (`solid_model_verified.{hpp,cpp}`, `verified_brep/`, `dune3d_verified_brep.patch`, `build_dune3d.sh`, `Makefile`).
 - `adapters/freecad/`: FreeCAD 1.1.3 Workbench + OCCT 7.9.2 head-to-head A/B suite (`freecad_verified_brep.{hpp,cpp}`, `fc_c_api.{hpp,cpp}`, `Mod/VerifiedBRep/`, `occt_ab_visual_bench.cpp`, `render_occt_visual_report.py`, `build_freecad.sh`, `Makefile`).
@@ -291,6 +293,6 @@ Z-buffered Phong visual-inspection PNGs, contact sheets, and `index.html` across
 | CAD System / Suite | Pass Rate | Speed & Highlights (Live Verified x86-64) |
 | :--- | :--- | :--- |
 | **SolveSpace** (Torture A/B, `R05–R08`/`R03`, & Live GUI/CLI/Studio) | **`51 / 51`** vs upstream `33 / 51`; **`27 / 27`** unified `R05–R08` (`59/59` `R06–R08`); **`9 / 9`** FreeCAD STEP `BRepCheck=OK`; **`12 / 12`** upstream + **`5 / 5`** regression `.slvs` PASS | `7/12` upstream + `4/4` algebraic regression `.slvs` (`SS-738`, `SS-1091`, `SS-472`, `SS-550`) execute `VERIFIED (CERT OK)` (`3.3x–45.8x` faster); `R03` transcendental helix fails closed (`[X]` badge); live drag median `18.84 ms`; `6/6` `T22` adversarial certs rejected. |
-| **Dune 3D** (`SolidModelVerified` + `.d3ddoc`) | **`18 / 18`** standalone (`D01–D18`) + **`13 / 13`** real `.d3ddoc` & OCCT interop PASS | **`3.0x–3.7x` faster** than OCCT 7.9.2 on 2-body Union/Diff/Inter; native `EntityArc2D`, `GroupLathe`/`GroupRevolve`, `GroupLinearArray`, `det = -1` `GroupMirrorHV`, shared face-workplane frames, AP214 STEP root export, and `TopoName`-stabilized `m_edges` (`R02` edge TNP); **`38/43` distinct (`46,209` calls)** live verified x86-64 in bench + **`26,251` calls** in `.d3ddoc`. |
+| **Dune 3D** (`SolidModelVerified` + `.d3ddoc`) | **`20 / 20`** standalone (`D01–D20`) + **`14 / 14`** real `.d3ddoc` & OCCT interop PASS | **`3.0x–3.7x` faster** than OCCT 7.9.2 on 2-body Union/Diff/Inter; native `EntityArc2D`, `GroupLathe`/`GroupRevolve`, `GroupLinearArray`, arbitrary-$n$ `GroupPolarArray` (`BREP_NF_PRIMITIVE` $n=5,7,9$), `det = -1` `GroupMirrorHV`, shared face-workplane frames, AP214 STEP root export, and `TopoName`-stabilized `m_edges` (`R02` edge TNP); **`38/43` distinct (`50,293` calls)** live verified x86-64 in bench + **`37,364` calls** in `.d3ddoc`. |
 | **FreeCAD 1.1.3 & OCCT 7.9.2** (`libTKBO` A/B) | **`10 / 10`** adapter + live `freecadcmd`/GUI/TNP/`.FCStd` PASS; **`16 / 16`** vs OCCT `7.9.2` **`13 / 16`** | **`2.00x` faster overall** (`858 ms` vs `1,718 ms`; up to `57.9x` on `T33a`, `17.3x` on `T43`); catches real OCCT 7.9.2 topological failures on `T12+`, `T13`, and `T40b`; live x86-64 `toponame_bsearch` survives upstream Boss edit (`1312 -> 1328` raw faces). |
-| **Verified Silicon & Geometry** (`T25`, `SuperpowersCerts`, `brep_profiles`, `brep_minkowski`) | **`12 / 12`** `PureGprFull` + **`6 / 6`** `ExactRat` + **`45 / 45`** `SuperpowersCerts` (`19/19` symbols) + **`8`-thread `T25`** + **`41 / 41`** `brep_profiles` + **`31 / 31`** `brep_minkowski` (**`21 / 21`** FreeCAD STEP `BRepCheck=OK`) | `41/43` `NativeBRepPureGprFull` + `NativeBRepExactRat` + **`19/19`** `NativeBRep{Minkowski,Profiles,Bezier}Cert` symbols exercised live (`31/43`, `3,315` calls in `brep_profiles_test`; `29/43`, `12,858` calls in `brep_minkowski_test`); `0` ASan/UBSan/TSan/LSan findings. |
+| **Verified Silicon & Geometry** (`T25`, `SuperpowersCerts`, `brep_profiles`, `brep_minkowski`) | **`12 / 12`** `PureGprFull` + **`6 / 6`** `ExactRat` + **`45 / 45`** `SuperpowersCerts` (`19/19` symbols) + **`8`-thread `T25`** + **`47 / 47`** `brep_profiles` + **`31 / 31`** `brep_minkowski` (**`21 / 21`** FreeCAD STEP `BRepCheck=OK`) | `41/43` `NativeBRepPureGprFull` + `NativeBRepExactRat` + **`19/19`** `NativeBRep{Minkowski,Profiles,Bezier}Cert` symbols exercised live (`35/43`, `7,705` calls in `brep_profiles_test`; `29/43`, `12,858` calls in `brep_minkowski_test`); `0` ASan/UBSan/TSan/LSan findings. |

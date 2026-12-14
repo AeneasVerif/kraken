@@ -1558,6 +1558,205 @@ static void test_fail_closed_regressions(BrepCtx *ctx) {
     }
 }
 
+/* ============================================================================
+ * Group 7: Arbitrary-n Exact GroupPolarArray (BREP_NF_PRIMITIVE deg <= 16)
+ * ============================================================================ */
+
+static void test_polar_array(BrepCtx *ctx, const char *out_dir) {
+    /* T7.1: Cyclotomic minimal polys & (c+i*s)^q === 1 across q <= 60 (deg 1..16) */
+    {
+        static const struct { u32 q, deg; BrepNfKind kind; } cs[] = {
+            {  2u,  1u, BREP_NF_Q },         {  3u,  2u, BREP_NF_SQRT3 },
+            {  4u,  1u, BREP_NF_Q },         {  5u,  4u, BREP_NF_PRIMITIVE },
+            {  6u,  2u, BREP_NF_SQRT3 },     {  7u,  6u, BREP_NF_PRIMITIVE },
+            {  8u,  2u, BREP_NF_SQRT2 },     {  9u,  6u, BREP_NF_PRIMITIVE },
+            { 10u,  4u, BREP_NF_PRIMITIVE }, { 11u, 10u, BREP_NF_PRIMITIVE },
+            { 12u,  2u, BREP_NF_SQRT3 },     { 13u, 12u, BREP_NF_PRIMITIVE },
+            { 14u,  6u, BREP_NF_PRIMITIVE }, { 15u,  8u, BREP_NF_PRIMITIVE },
+            { 16u,  4u, BREP_NF_PRIMITIVE }, { 17u, 16u, BREP_NF_PRIMITIVE },
+            { 18u,  6u, BREP_NF_PRIMITIVE }, { 20u,  4u, BREP_NF_PRIMITIVE },
+            { 24u,  4u, BREP_NF_SQRT2_SQRT3},{ 32u,  8u, BREP_NF_PRIMITIVE },
+            { 40u,  8u, BREP_NF_PRIMITIVE }, { 60u,  8u, BREP_NF_PRIMITIVE },
+        };
+        const u32 nc = (u32)(sizeof(cs) / sizeof(cs[0]));
+        u32 ok_cnt = 0u;
+        for (u32 i = 0u; i < nc; i++) {
+            BrepNumField nf;
+            BrepNfElem c1, s1, cq, sq, one, diff;
+            memset(&c1, 0, sizeof(c1)); memset(&s1, 0, sizeof(s1));
+            u64 rc = brep_init_cyclotomic_field(&nf, cs[i].q, &c1, &s1);
+            bool cok = (rc == BREP_OK && nf.deg == cs[i].deg && nf.kind == cs[i].kind);
+            if (cok) {
+                nfe_init(&cq, nf.deg); nfe_init(&sq, nf.deg);
+                nfe_init(&one, nf.deg); nfe_init(&diff, nf.deg);
+                nfe_set_i64(&one, nf.deg, 1, 1);
+                brep_cyclotomic_trig_pow(&nf, &c1, &s1, (i32)cs[i].q, &cq, &sq);
+                nfe_sub(&diff, &nf, &cq, &one);
+                double ang = 2.0 * 3.14159265358979323846 / (double)cs[i].q;
+                if (!nfe_is_zero(&diff) || !nfe_is_zero(&sq) ||
+                    fabs(nfe_to_double(&nf, &c1) - cos(ang)) > 1e-9 ||
+                    fabs(nfe_to_double(&nf, &s1) - sin(ang)) > 1e-9) {
+                    cok = false;
+                }
+                nfe_clear(&cq); nfe_clear(&sq); nfe_clear(&one); nfe_clear(&diff);
+            }
+            if (rc == BREP_OK) { nfe_clear(&c1); nfe_clear(&s1); nf_clear_field(&nf); }
+            if (cok) ok_cnt++;
+        }
+        char det[128];
+        snprintf(det, sizeof(det), "%u/%u cyclotomic fields exact (deg 1..16)", ok_cnt, nc);
+        record_result("T7.1 Cyclotomic Fields q=2..60 (BREP_NF_PRIMITIVE deg<=16)", ok_cnt == nc, det);
+    }
+
+    BrepBigRat ax_o[3], ax_z[3];
+    for (int c = 0; c < 3; c++) {
+        br_init(&ax_o[c]); br_init(&ax_z[c]);
+        br_set_i64(&ax_o[c], 0, 1);
+        br_set_i64(&ax_z[c], (c == 2) ? 1 : 0, 1);
+    }
+
+    /* T7.2: Disjoint Bolt-Circle Polar Arrays n = 3, 4, 5, 6, 7, 8, 9, 10, 12 + AP214 STEP */
+    {
+        BrepShell lug;
+        brep_make_box_i64(&lug, 8, -1, 0, 10, 1, 3);
+        static const u32 ns[9] = { 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 12u };
+        u32 ok_cnt = 0u;
+        for (u32 i = 0u; i < 9u; i++) {
+            u32 n = ns[i];
+            BrepShell pa;
+            u64 rc = brep_make_polar_array_n_rat(ctx, &pa, &lug, ax_o, ax_z, n, BREP_ARRAY_AUTO_UNION);
+            char det[256];
+            bool ok = (rc == BREP_OK) &&
+                      verify_shell_full(ctx, &pa, n, 12.0 * (double)n, 1e-6, det, sizeof(det));
+            if (ok && (n == 5u || n == 7u || n == 9u || n == 10u) && pa.nf.kind != BREP_NF_PRIMITIVE) ok = false;
+            if (ok && n == 5u) {
+                char sp[512];
+                snprintf(sp, sizeof(sp), "%s/polar_n5_disjoint.step", out_dir);
+                if (brep_export_step_ap214(&pa, sp, "PolarArray_N5") != BREP_OK ||
+                    !verify_ap214_step_file(sp, 5u, det, sizeof(det))) ok = false;
+            }
+            if (ok) ok_cnt++;
+            brep_shell_free(&pa);
+        }
+        char det[128];
+        snprintf(det, sizeof(det), "%u/9 disjoint bolt circles PASS + n=5 AP214 STEP OK", ok_cnt);
+        record_result("T7.2 PolarArray Disjoint Bolt Circles n=3,4,5,6,7,8,9,10,12", ok_cnt == 9u, det);
+        brep_shell_free(&lug);
+    }
+
+    /* T7.3: Overlapping Pentagonal 5-Lobe Star (n=5, deg=4) Certified UNION + AP214 STEP */
+    {
+        BrepShell arm, star5;
+        brep_make_box_i64(&arm, -2, -2, 0, 8, 2, 4);
+        u64 rc = brep_make_polar_array_n_rat(ctx, &star5, &arm, ax_o, ax_z, 5u, BREP_ARRAY_AUTO_UNION);
+        double exp_v = 4.0 * (160.0 - 20.0 / tan(36.0 * 3.14159265358979323846 / 180.0));
+        char det[256];
+        bool ok = (rc == BREP_OK && star5.nf.kind == BREP_NF_PRIMITIVE && star5.nf.deg == 4u) &&
+                  verify_shell_full(ctx, &star5, 1u, exp_v, 1e-4, det, sizeof(det));
+        if (ok) {
+            char sp[512], sdet[256];
+            snprintf(sp, sizeof(sp), "%s/polar_n5_star.step", out_dir);
+            if (brep_export_step_ap214(&star5, sp, "PolarStar_N5") != BREP_OK ||
+                !verify_ap214_step_file(sp, 1u, sdet, sizeof(sdet))) ok = false;
+        }
+        record_result("T7.3 PolarArray n=5 Pentagonal Star UNION (deg=4, AP214)", ok, det);
+        brep_shell_free(&star5); brep_shell_free(&arm);
+    }
+
+    /* T7.4: Overlapping Heptagonal 7-Lobe Star (n=7, deg=6) Certified UNION + AP214 STEP */
+    {
+        BrepShell arm, star7;
+        brep_make_box_i64(&arm, -2, -1, 0, 7, 1, 3);
+        u64 rc = brep_make_polar_array_n_rat(ctx, &star7, &arm, ax_o, ax_z, 7u, BREP_ARRAY_AUTO_UNION);
+        double exp_v = 3.0 * 7.0 * (14.0 - 1.0 / tan(3.14159265358979323846 / 7.0));
+        char det[256];
+        bool ok = (rc == BREP_OK && star7.nf.kind == BREP_NF_PRIMITIVE && star7.nf.deg == 6u) &&
+                  verify_shell_full(ctx, &star7, 1u, exp_v, 1e-4, det, sizeof(det));
+        if (ok) {
+            char sp[512], sdet[256];
+            snprintf(sp, sizeof(sp), "%s/polar_n7_star.step", out_dir);
+            if (brep_export_step_ap214(&star7, sp, "PolarStar_N7") != BREP_OK ||
+                !verify_ap214_step_file(sp, 1u, sdet, sizeof(sdet))) ok = false;
+        }
+        record_result("T7.4 PolarArray n=7 Heptagonal Star UNION (deg=6, AP214)", ok, det);
+        brep_shell_free(&star7); brep_shell_free(&arm);
+    }
+
+    /* T7.5: Partial Offset Polar Array (3 copies, off=1/10, step=2/10) + polar_array_nf */
+    {
+        BrepShell pin, pa, pa_nf;
+        brep_make_box_i64(&pin, 0, 5, 2, 2, 7, 4);
+        BrepBigRat ax_p[3], ax_x[3];
+        for (int c = 0; c < 3; c++) { br_init(&ax_p[c]); br_init(&ax_x[c]); }
+        br_set_i64(&ax_p[0], 1, 1); br_set_i64(&ax_p[1], 2, 1); br_set_i64(&ax_p[2], 3, 1);
+        br_set_i64(&ax_x[0], 1, 1); br_set_i64(&ax_x[1], 0, 1); br_set_i64(&ax_x[2], 0, 1);
+
+        u64 rc = brep_make_polar_array_rat(ctx, &pa, &pin, ax_p, ax_x, 3u, 1, 2, 10u, BREP_ARRAY_AUTO_UNION);
+        char det[256], det2[256];
+        bool ok = (rc == BREP_OK && pa.nf.kind == BREP_NF_PRIMITIVE && pa.nf.deg == 4u) &&
+                  verify_shell_full(ctx, &pa, 3u, 24.0, 1e-6, det, sizeof(det));
+
+        BrepVec3Nf o_nf, u_nf;
+        nfe_init(&o_nf.x, 1u); nfe_init(&o_nf.y, 1u); nfe_init(&o_nf.z, 1u);
+        nfe_init(&u_nf.x, 1u); nfe_init(&u_nf.y, 1u); nfe_init(&u_nf.z, 1u);
+        nfe_set_i64(&u_nf.z, 1u, 1, 1);
+        u64 rc2 = brep_make_polar_array_nf(ctx, &pa_nf, &pin, &o_nf, &u_nf, 5u, 0, 1, 5u, BREP_ARRAY_AUTO_UNION);
+        if (ok) ok = (rc2 == BREP_OK && verify_shell_full(ctx, &pa_nf, 5u, 40.0, 1e-6, det2, sizeof(det2)));
+
+        record_result("T7.5 PolarArray Offset+Shifted Axis & polar_array_nf", ok, det);
+        brep_shell_free(&pa); brep_shell_free(&pa_nf); brep_shell_free(&pin);
+        nfe_clear(&o_nf.x); nfe_clear(&o_nf.y); nfe_clear(&o_nf.z);
+        nfe_clear(&u_nf.x); nfe_clear(&u_nf.y); nfe_clear(&u_nf.z);
+        for (int c = 0; c < 3; c++) { br_clear(&ax_p[c]); br_clear(&ax_x[c]); }
+    }
+
+    /* T7.6: Fail-Closed Negative Polar Tests (n=19 deg=18>16, incompat NF, zero axis/step, LSan) */
+    {
+        BrepShell box_q, box_s2;
+        brep_make_box_i64(&box_q, 4, -1, 0, 6, 1, 2);
+        BrepNfElem c0, c1, c2, c3, c4, c5;
+        BrepNumField nf2;
+        nf_init_field(&nf2, BREP_NF_SQRT2);
+        nfe_init(&c0, 2u); nfe_init(&c1, 2u); nfe_init(&c2, 2u);
+        nfe_init(&c3, 2u); nfe_init(&c4, 2u); nfe_init(&c5, 2u);
+        nfe_set_i64(&c0, 2u, 4, 1); nfe_set_i64(&c1, 2u, -1, 1); nfe_set_i64(&c2, 2u, 0, 1);
+        nfe_set_i64(&c3, 2u, 6, 1); nfe_set_i64(&c4, 2u,  1, 1); nfe_set_i64(&c5, 2u, 2, 1);
+        brep_make_box_nf(&box_s2, &nf2, &c0, &c1, &c2, &c3, &c4, &c5);
+
+        BrepBigRat z3[3];
+        for (int c = 0; c < 3; c++) { br_init(&z3[c]); br_set_i64(&z3[c], 0, 1); }
+
+        BrepShell s19, s_inc, s_zax, s_zst;
+        memset(&s19, 0xA5, sizeof(s19)); memset(&s_inc, 0xA5, sizeof(s_inc));
+        memset(&s_zax, 0xA5, sizeof(s_zax)); memset(&s_zst, 0xA5, sizeof(s_zst));
+
+        u64 rc19  = brep_make_polar_array_n_rat(ctx, &s19,   &box_q,  ax_o, ax_z, 19u, BREP_ARRAY_AUTO_UNION);
+        u64 rcinc = brep_make_polar_array_n_rat(ctx, &s_inc, &box_s2, ax_o, ax_z,  5u, BREP_ARRAY_AUTO_UNION);
+        u64 rczax = brep_make_polar_array_n_rat(ctx, &s_zax, &box_q,  ax_o, z3,    5u, BREP_ARRAY_AUTO_UNION);
+        u64 rczst = brep_make_polar_array_rat(ctx, &s_zst, &box_q, ax_o, ax_z, 3u, 0, 0, 5u, BREP_ARRAY_AUTO_UNION);
+
+        bool ok = (rc19 == BREP_ERR_UNSUPPORTED && s19.surfs == NULL &&
+                   rcinc == BREP_ERR_UNSUPPORTED && s_inc.surfs == NULL &&
+                   rczax == BREP_ERR_DEGENERATE && s_zax.surfs == NULL &&
+                   rczst == BREP_ERR_DEGENERATE && s_zst.surfs == NULL);
+        char det[128];
+        snprintf(det, sizeof(det), "n19=%llu inc=%llu zax=%llu zst=%llu (zeroed, LSan-clean)",
+                 (unsigned long long)rc19, (unsigned long long)rcinc,
+                 (unsigned long long)rczax, (unsigned long long)rczst);
+        record_result("T7.6 PolarArray Fail-Closed (n=19, incompat NF, zero axis/step)", ok, det);
+
+        brep_shell_free(&s19); brep_shell_free(&s_inc);
+        brep_shell_free(&s_zax); brep_shell_free(&s_zst);
+        brep_shell_free(&box_q); brep_shell_free(&box_s2);
+        nfe_clear(&c0); nfe_clear(&c1); nfe_clear(&c2);
+        nfe_clear(&c3); nfe_clear(&c4); nfe_clear(&c5);
+        nf_clear_field(&nf2);
+        for (int c = 0; c < 3; c++) br_clear(&z3[c]);
+    }
+
+    for (int c = 0; c < 3; c++) { br_clear(&ax_o[c]); br_clear(&ax_z[c]); }
+}
+
 int main(int argc, char **argv) {
     const char *out_dir = (argc > 1 && argv[1][0] != '\0') ? argv[1] : "/tmp";
     BrepCtx ctx;
@@ -1576,6 +1775,7 @@ int main(int argc, char **argv) {
     test_mirror_plane(&ctx, out_dir);
     test_ap214_step_exports(out_dir);
     test_fail_closed_regressions(&ctx);
+    test_polar_array(&ctx, out_dir);
 
     char x64buf[256];
     brep_x64_stats_snprint(&ctx.x64_stats, x64buf, sizeof(x64buf));

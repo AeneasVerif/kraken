@@ -562,7 +562,7 @@ index ef5dba2..c732a41 100644
      void finish(const Document &doc, const Group &group);
 
 diff --git a/src/document/solid_model/solid_model_replicate.cpp b/src/document/solid_model/solid_model_replicate.cpp
-index 6e798b9..91c76af 100644
+index 6e798b9..812b8d7 100644
 --- a/src/document/solid_model/solid_model_replicate.cpp
 +++ b/src/document/solid_model/solid_model_replicate.cpp
 @@ -1,10 +1,12 @@
@@ -658,7 +658,46 @@ index 6e798b9..91c76af 100644
  }
 
  std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupPolarArray &group)
-@@ -129,6 +156,24 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupM
+@@ -107,6 +134,24 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupP
+         return nullptr;
+     }
+
++    std::string fallback_reason;
++    if (SolidModel::verified_brep_enabled()) {
++        try {
++            if (auto verified = SolidModelVerified::try_create_polar_array(doc, group, fallback_reason)) {
++                return verified;
++            }
++        }
++        catch (const std::exception &e) {
++            fallback_reason = std::string{"exception: "} + e.what();
++        }
++        catch (...) {
++            fallback_reason = "unknown exception";
++        }
++        if (!fallback_reason.empty()) {
++            Logger::log_info(group.m_name + ": OCC_FALLBACK (" + fallback_reason + ")", Logger::Domain::DOCUMENT);
++        }
++    }
++
+     auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_active_wrkpl);
+     auto norm = wrkpl.get_normal_vector();
+     auto center = wrkpl.transform(group.m_center);
+@@ -118,7 +163,12 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupP
+         return trsf;
+     };
+
+-    return create_replicate(doc, group, make_trsf);
++    auto res = create_replicate(doc, group, make_trsf);
++    if (res && !fallback_reason.empty()) {
++        if (auto occ = std::const_pointer_cast<SolidModelOcc>(std::dynamic_pointer_cast<const SolidModelOcc>(res)))
++            occ->m_status_string = "OCC_FALLBACK (" + fallback_reason + ")";
++    }
++    return res;
+ }
+
+ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupMirrorHV &group)
+@@ -129,6 +179,24 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupM
          return nullptr;
      }
 
@@ -683,7 +722,7 @@ index 6e798b9..91c76af 100644
      auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_active_wrkpl);
      glm::dvec3 vn = glm::rotate(wrkpl.m_normal, group.get_n_vector());
 
-@@ -144,7 +189,12 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupM
+@@ -144,7 +212,12 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupM
          return trsf;
      };
 

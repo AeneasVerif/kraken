@@ -27,6 +27,8 @@
  *   9. General Polygon+Arc `GroupLathe` (360° grooved pulley) & `GroupRevolve` (90° SINGLE + ±60° OFFSET_SYMMETRIC)
  *  10. Native `GroupLinearArray` (disjoint + overlapping certified UNION directly on `SolidModelVerified`, A/B vs OCCT!)
  *  11. Native `GroupMirrorVertical`/`Horizontal` (`det = -1`, `m_include_source = false` & flush `true`, A/B vs OCCT!)
+ *  12. Native Arbitrary-n `GroupPolarArray` (`BREP_NF_PRIMITIVE` deg=4/6: n=5 pentagonal bolt circle,
+ *      n=7 overlapping 7-spoke hub certified UNION, n=9 nonagonal array — A/B vs OCCT + AP214 STEP!)
  */
 #include "document/document.hpp"
 #include "document/entity/entity_arc2d.hpp"
@@ -39,6 +41,7 @@
 #include "document/group/group_lathe.hpp"
 #include "document/group/group_linear_array.hpp"
 #include "document/group/group_mirror_hv.hpp"
+#include "document/group/group_polar_array.hpp"
 #include "document/group/group_reference.hpp"
 #include "document/group/group_revolve.hpp"
 #include "document/group/group_sketch.hpp"
@@ -1373,6 +1376,134 @@ int main(int argc, char **argv)
                 u64 s_rc = brep_verify_step_watertight(step_m.c_str(), &sv->m_shell_acc, &srep);
                 check(s_rc == BREP_OK && srep.ok, std::string(name) + " AP214 STEP watertight OK");
                 verify_step_occt_roundtrip(step_m, exp_v, name);
+            }
+        }
+    }
+
+    /* =====================================================================
+     * TEST 12: Native Arbitrary-n GroupPolarArray (`BREP_NF_PRIMITIVE` deg=4/6)
+     *          n=5 Pentagonal Bolt Circle, n=7 Overlapping 7-Spoke Hub, n=9 Nonagonal
+     * ===================================================================== */
+    std::cout << "\n=== TEST 12: Native Arbitrary-n GroupPolarArray (n=5, n=7 Hub, n=9) (.d3ddoc) ===\n";
+    const fs::path doc12_path = out_dir / "test12_polar_array.d3ddoc";
+    const double exp_hub7 = 3.0 * 7.0 * (14.0 - 1.0 / std::tan(M_PI / 7.0));
+    {
+        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
+        Document doc;
+        auto &ref = doc.get_reference_group();
+        UUID xy = ref.get_workplane_xy_uuid();
+
+        /* Seed 1: Bolt lug at x in [8, 10], y in [-1, 1], z in [0, 3] (vol = 12) */
+        UUID sk_lug = doc.get_groups_sorted().back()->m_uuid;
+        doc.get_group(sk_lug).m_name = "Sketch Bolt Lug";
+        add_rect_lines(doc, sk_lug, xy, 8, -1, 10, 1);
+
+        auto &ex_lug = doc.insert_group<GroupExtrude>(UUID::random(), sk_lug);
+        ex_lug.m_name = "Bolt Lug";
+        ex_lug.m_wrkpl = xy;
+        ex_lug.m_source_group = sk_lug;
+        ex_lug.m_dvec = {0, 0, 3};
+
+        /* 12a: n = 5 Pentagonal Bolt Circle (72 deg, BREP_NF_PRIMITIVE deg=4) */
+        auto &pa5 = doc.insert_group<GroupPolarArray>(UUID::random(), ex_lug.m_uuid);
+        pa5.m_name = "Polar N5 Bolt Circle";
+        pa5.m_body.emplace();
+        pa5.m_body->m_name = "Body Polar N5";
+        pa5.m_active_wrkpl = xy;
+        pa5.m_center = {0, 0};
+        pa5.m_sources = GroupReplicate::Sources::BODY;
+        pa5.m_source_group = ex_lug.m_uuid;
+        pa5.m_count = 5;
+        pa5.m_delta_angle = 72.0;
+
+        /* 12c: n = 9 Nonagonal Bolt Circle (40 deg, BREP_NF_PRIMITIVE deg=6) */
+        auto &pa9 = doc.insert_group<GroupPolarArray>(UUID::random(), pa5.m_uuid);
+        pa9.m_name = "Polar N9 Nonagonal";
+        pa9.m_body.emplace();
+        pa9.m_body->m_name = "Body Polar N9";
+        pa9.m_active_wrkpl = xy;
+        pa9.m_center = {0, 0};
+        pa9.m_sources = GroupReplicate::Sources::BODY;
+        pa9.m_source_group = ex_lug.m_uuid;
+        pa9.m_count = 9;
+        pa9.m_delta_angle = 40.0;
+
+        /* Seed 2: Hub spoke arm [-2, 7] x [-1, 1] x [0, 3] for overlapping 7-spoke hub */
+        auto &sk_arm = doc.insert_group<GroupSketch>(UUID::random(), pa9.m_uuid);
+        sk_arm.m_name = "Sketch Hub Spoke";
+        sk_arm.m_body.emplace();
+        sk_arm.m_body->m_name = "Body Hub Seed";
+        sk_arm.m_active_wrkpl = xy;
+        add_rect_lines(doc, sk_arm.m_uuid, xy, -2, -1, 7, 1);
+
+        auto &ex_arm = doc.insert_group<GroupExtrude>(UUID::random(), sk_arm.m_uuid);
+        ex_arm.m_name = "Hub Spoke";
+        ex_arm.m_wrkpl = xy;
+        ex_arm.m_source_group = sk_arm.m_uuid;
+        ex_arm.m_dvec = {0, 0, 3};
+
+        /* 12b: n = 7 Overlapping 7-Spoke Hub (360/7 deg, BREP_NF_PRIMITIVE deg=6, certified UNION!) */
+        auto &pa7 = doc.insert_group<GroupPolarArray>(UUID::random(), ex_arm.m_uuid);
+        pa7.m_name = "Polar N7 Spoke Hub";
+        pa7.m_body.emplace();
+        pa7.m_body->m_name = "Body Polar N7 Hub";
+        pa7.m_active_wrkpl = xy;
+        pa7.m_center = {0, 0};
+        pa7.m_sources = GroupReplicate::Sources::BODY;
+        pa7.m_source_group = ex_arm.m_uuid;
+        pa7.m_count = 7;
+        pa7.m_delta_angle = 360.0 / 7.0;
+
+        doc.set_group_generate_pending(ref.m_uuid);
+        doc.update_pending();
+        save_doc(doc, doc12_path);
+    }
+    {
+        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
+        Document dv = Document::new_from_file(doc12_path);
+        setenv("DUNE3D_VERIFIED_BREP", "0", 1);
+        Document do_ = Document::new_from_file(doc12_path);
+
+        struct PolarCase {
+            const char *name;
+            double exp_vol;
+            u32 exp_deg;
+            u32 exp_sheets;
+            const char *step_file;
+        } pcases[] = {
+                {"Polar N5 Bolt Circle", 60.0, 4u, 5u, "test12_polar_n5.step"},
+                {"Polar N7 Spoke Hub", exp_hub7, 6u, 1u, "test12_polar_n7_hub.step"},
+                {"Polar N9 Nonagonal", 108.0, 6u, 9u, nullptr},
+        };
+        for (const auto &pc : pcases) {
+            const auto *gv = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(dv, pc.name));
+            const auto *sv = dynamic_cast<const SolidModelVerified *>(gv ? gv->get_solid_model() : nullptr);
+            const auto *go = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(do_, pc.name));
+            const double occ_v =
+                    (go && go->get_solid_model()) ? compute_occ_volume(go->get_solid_model()->get_occ_shape_acc()) : 0.0;
+            check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.x64_watertight_ok
+                          && sv->m_stats.naked_edges == 0 && sv->m_shell_acc.nf.kind == BREP_NF_PRIMITIVE
+                          && sv->m_shell_acc.nf.deg == pc.exp_deg && sv->m_shell_acc.n_sheets == pc.exp_sheets,
+                  std::string(pc.name) + ": native SolidModelVerified BREP_NF_PRIMITIVE deg="
+                          + std::to_string(pc.exp_deg) + " CERT OK (sheets="
+                          + std::to_string(sv ? sv->m_shell_acc.n_sheets : 0u) + ")");
+            if (sv) {
+                check(std::abs(sv->m_stats.exact_volume - pc.exp_vol) < 1e-3
+                              && std::abs(sv->m_stats.exact_volume - occ_v) < 1e-2,
+                      std::string(pc.name) + " exact vol matches analytic & OCCT ("
+                              + std::to_string(sv->m_stats.exact_volume) + " vs " + std::to_string(occ_v) + ")");
+                const TopoDS_Shape &bridged = sv->get_occ_shape_acc();
+                BRepCheck_Analyzer an(bridged);
+                check(!bridged.IsNull() && an.IsValid() && std::abs(compute_occ_volume(bridged) - pc.exp_vol) < 0.05,
+                      std::string(pc.name) + " OCCT interop bridge valid (BRepCheck OK)");
+                if (pc.step_file) {
+                    const fs::path sp = out_dir / pc.step_file;
+                    sv->export_step(sp);
+                    BrepStepVerifyReport srep{};
+                    u64 s_rc = brep_verify_step_watertight(sp.c_str(), &sv->m_shell_acc, &srep);
+                    check(s_rc == BREP_OK && srep.ok, std::string(pc.name) + " AP214 STEP watertight OK");
+                    verify_step_occt_roundtrip(sp, pc.exp_vol, pc.name);
+                }
             }
         }
     }
