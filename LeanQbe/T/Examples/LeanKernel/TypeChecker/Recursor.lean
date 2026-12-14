@@ -8,41 +8,48 @@ public import LeanQbe.T.Flat
 public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.WP
+public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.FlatInterp
+import LeanQbe.T.Scc
 import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
-import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
+meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.Scc
 meta import LeanQbe.T.Logic.CanonicalEnv
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Quotient & Inductive Recursor Reduction (`TypeChecker/Recursor`)
+# Quotient & Inductive Recursor Reduction (`TypeChecker/Recursor`, `c0++1`)
 
-100% architecture-free (`0` ISA imports, `<= std3`) faithful C++0 port of Lean `4.38.0`
-`src/kernel/quot.h:39-70`, `src/kernel/inductive.h:14-120`, `src/kernel/inductive.cpp:65-110`,
-and `type_checker::reduce_recursor` (`type_checker.cpp:376-398`):
-- **`lk_tc_quot_reduce_rec`**: `Quot.lift` (`mk_pos = 5, arg_pos = 3`) & `Quot.ind`
-  (`mk_pos = 4, arg_pos = 3`), gated on `lk_env_is_quot_init`, full `whnf` on major premise,
-  and trailing over-applied argument forwarding.
-- **`lk_tc_mk_nullary_cnstr` & `lk_tc_to_cnstr_when_k`**: K-axiom reduction (`Eq.rec`, `Acc.rec`,
-  etc.) constructing the nullary constructor at the major type's parameters and verifying
-  `is_def_eq(app_type, infer(new_cnstr_app))`.
-- **`lk_tc_expand_eta_struct` & `lk_tc_to_cnstr_when_structure`**: structure-$\eta$ expansion
-  `C.mk ps e.0 ... e.(n-1)` gated directly by `induct_val.has_eta` and `!is_constructor_app`.
-- **`lk_tc_inductive_reduce_rec` & `lk_tc_reduce_recursor`**: early `is_nil(rules)` and
-  `!induct_val.has_large_elim` exits before normalizing `major`, `!is_prop(infer(major))` guard,
-  `Nat`/`String` literal-to-constructor conversion, nested-inductive `nparams = major_args.size -
-  rule.nfields`, and trailing over-applied argument forwarding.
+100% architecture-free (`0` ISA imports, `0` `Accel/` imports, `<= std3`) 1:1 `c0++1` port of
+Lean `4.38.0` (`6cb9bf8b09`) `src/kernel/quot.h:39-70`, `src/kernel/inductive.h:27-116`,
+`src/kernel/inductive.cpp:74-97`, and `type_checker::{inductive_reduce_recursor, reduce_recursor}`
+(`src/kernel/type_checker.cpp:377-397`):
+- **`tc_quot_reduce_rec` / `lk_tc_quot_reduce_rec`**: `Quot.lift` (`mk_pos = 5, arg_pos = 3`) &
+  `Quot.ind` (`mk_pos = 4, arg_pos = 3`), full `whnf` on major premise, and trailing over-applied
+  argument forwarding.
+- **`tc_mk_nullary_cnstr` & `tc_to_cnstr_when_K`** (P1-6): takes `binduct_val` directly (zero
+  removed 4.37 `has_expr_mvar` loop), constructs the nullary constructor at the major type's
+  parameters, and checks `is_def_eq(app_type, infer(new_cnstr_app))`.
+- **`tc_expand_eta_struct` & `tc_to_cnstr_when_structure`** (P0-B5, P1-6): structure-$\eta$
+  expansion `C.mk ps e.0 ... e.(n-1)` gated directly by `induct_val.has_eta()` and
+  `!is_constructor_app`.
+- **`tc_inductive_reduce_rec` & `tc_reduce_recursor`** (P0-B4, P1-6): early `!rules.is_cons()` and
+  `!induct_val.has_large_elim()` exits before normalizing `major`, inlined major normalization
+  (K-reduction, `!is_prop(infer(major))`, `Nat`/`String` literal conversion, structure-$\eta$),
+  nested-inductive `nparams = major_args.size - rule.nfields`, and trailing argument forwarding.
 -/
 
 set_option autoImplicit false
@@ -52,451 +59,470 @@ namespace LeanQbe.T.Examples.LeanKernel.TypeChecker.Recursor
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Frontend.C0.Cpp
-open LeanQbe.T.Examples.LeanKernel.Runtime
+open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 
--- Architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
+-- Architecture & Accel isolation guard: 0 ISA / 0 Accel imports!
 #eval show Lean.CoreM Unit from do
   let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
+  let bad := mods.filter fun m =>
     let s := m.toString
     s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
-      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "TypeChecker.Recursor leaked arch imports: {arch.toList}"
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64" ||
+      s.startsWith "LeanQbe.T.Examples.LeanKernel.Accel"
+  if !bad.isEmpty then
+    throwError "TypeChecker.Recursor leaked forbidden imports: {bad.toList}"
 
 public section
 
-lk_cpp0! lkTcRecursorSrc "
-#include \"lk_tc_engine.hpp\"
+lk_c0pp1_cyclic! lkTcRecursorSrc "
+#include \"lk_tc_c0pp1.hpp\"
 
-/* Upstream `quot_reduce_rec` (`src/kernel/quot.h:39-70`). */
-extern \"C\" u64 lk_tc_quot_reduce_rec(LkTypeChecker *tc, u64 e) {
-  u64 fn = lk_expr_get_app_fn(e);
-  if (lk_obj_tag(fn) != LK_EXPR_CONST) {
-    return 0ULL;
+namespace lean {
+
+static constexpr u32 TC_CHEAP_REC  = 1u;
+static constexpr u32 TC_CHEAP_PROJ = 2u;
+
+static inline u32 tc_pack_cheap(bool cheap_rec, bool cheap_proj) {
+  return (cheap_rec ? TC_CHEAP_REC : 0u) | (cheap_proj ? TC_CHEAP_PROJ : 0u);
+}
+
+static inline expected<expr, KernelErr> tc_whnf_ext(LkTypeChecker *tc, bexpr e) {
+  return adopt_tc_res(tc, lk_tc_whnf(tc, e.raw()));
+}
+
+static inline expected<expr, KernelErr> tc_whnf_major_ext(
+    LkTypeChecker *tc, bexpr e, u32 cheap_flags) {
+  u32 cr = ((cheap_flags & TC_CHEAP_REC) != 0u) ? 1u : 0u;
+  u32 cp = ((cheap_flags & TC_CHEAP_PROJ) != 0u) ? 1u : 0u;
+  u64 raw = (cr != 0u)
+    ? lk_tc_whnf_core(tc, e.raw(), cr, cp)
+    : lk_tc_whnf(tc, e.raw());
+  return adopt_tc_res(tc, raw);
+}
+
+static inline expected<expr, KernelErr> tc_infer_ext(LkTypeChecker *tc, bexpr e) {
+  return adopt_tc_res(tc, lk_tc_infer(tc, e.raw()));
+}
+
+static inline expected<bool, KernelErr> tc_is_def_eq_ext(
+    LkTypeChecker *tc, bexpr t, bexpr s) {
+  u32 r = lk_tc_is_def_eq(tc, t.raw(), s.raw());
+  if (r == LK_TC_ERR) {
+    KernelErr code = (tc->diag.err != LK_ERR_OK)
+      ? tc->diag.err : tc_fail_code(tc, LK_ERR_OTHER);
+    return expected<bool, KernelErr>::err(code);
   }
-  u32 qk = lk_tc_is_quot_name(lk_ctor_get(fn, 0u));
+  return expected<bool, KernelErr>::ok(r != LK_TC_FALSE);
+}
+
+static inline expected<bool, KernelErr> tc_is_prop_ext(LkTypeChecker *tc, bexpr e) {
+  u32 r = lk_tc_is_prop(tc, e.raw());
+  if (r == LK_TC_ERR) {
+    KernelErr code = (tc->diag.err != LK_ERR_OK)
+      ? tc->diag.err : tc_fail_code(tc, LK_ERR_OTHER);
+    return expected<bool, KernelErr>::err(code);
+  }
+  return expected<bool, KernelErr>::ok(r != LK_TC_FALSE);
+}
+
+/* Upstream: src/kernel/quot.h:39-70 @ 6cb9bf8b09 (quot_reduce_rec) [DIV-EXN, DIV-NOGLOB] */
+expected<optional<expr>, KernelErr> tc_quot_reduce_rec(LkTypeChecker *tc, bexpr e) {
+  bexpr fn = e.get_app_fn();
+  if (!fn.is_const()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  u32 qk = lk_tc_is_quot_name(fn.const_name().raw());
   u64 mk_pos = 0ULL;
+  u64 arg_pos = 3ULL;
   if (qk == 2u) {
     mk_pos = 5ULL;
   } else if (qk == 3u) {
     mk_pos = 4ULL;
   } else {
-    return 0ULL;
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
   }
-  LkRuntime *rt = tc->st->rt;
-  lean::ScopedU64Vec args(&rt->mh);
-  if (args.collect_app_args(e) == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
+  ScopedU64Vec args;
+  u64 head = args.collect_app_args(e.raw());
+  if (head == 0ULL) {
+    return expected<optional<expr>, KernelErr>::err(tc_fail_oom(tc));
   }
   if (args.size() <= mk_pos) {
-    return 0ULL;
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
   }
-  /* Upstream `type_checker.cpp:384`: ALWAYS invokes full `whnf` on Quot major premise! */
-  u64 mk = lk_tc_whnf(tc, args.get(mk_pos));
-  if (mk == 0ULL) {
-    return 0ULL;
+  /* Upstream `type_checker.cpp:389`: ALWAYS invokes full `whnf` on Quot major premise! */
+  TRY(expr mk, tc_whnf_ext(tc, args.get_expr(mk_pos)));
+  bexpr mk_fn = mk.get_app_fn();
+  if (!mk_fn.is_const() ||
+      lk_tc_is_quot_name(mk_fn.const_name().raw()) != 1u ||
+      mk.get_app_num_args() != 3ULL) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
   }
-  lean::scoped_obj_ref own_mk(rt, mk);
-  u64 mk_fn = lk_expr_get_app_fn(own_mk.raw());
-  if (lk_obj_tag(mk_fn) != LK_EXPR_CONST ||
-      lk_tc_is_quot_name(lk_ctor_get(mk_fn, 0u)) != 1u ||
-      lk_expr_get_app_num_args(own_mk.raw()) != 3ULL) {
-    return 0ULL;
-  }
-  u64 f = args.get(3ULL);
-  u64 a = lk_ctor_get(own_mk.raw(), 1u);
-  lk_inc(f);
-  lk_inc(a);
-  u64 r = lk_expr_mk_app(rt, f, a);
-  if (r == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
-  }
+  bexpr f = args.get_expr(arg_pos);
+  bexpr a = mk.app_arg();
+  TRY(expr r, adopt_tc_expr(tc, lk_expr_mk_app(__lk_rt, f.inc_raw(), a.inc_raw())));
   u64 elim_arity = mk_pos + 1ULL;
   if (args.size() > elim_arity) {
-    r = lk_tc_mk_app_slice(rt, r, args.data(), elim_arity, args.size() - elim_arity);
-    if (r == 0ULL) {
-      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-      return 0ULL;
+    u64 r2 = lk_tc_mk_app_slice(
+      __lk_rt, r.steal(), args.data(), elim_arity, args.size() - elim_arity);
+    if (r2 == 0ULL) {
+      return expected<optional<expr>, KernelErr>::err(tc_fail_oom(tc));
     }
+    r.reset_adopt(r2);
   }
-  return r;
+  return expected<optional<expr>, KernelErr>::ok(optional<expr>(std::move(r)));
 }
 
-/* Upstream `mk_nullary_cnstr` (`src/kernel/inductive.cpp:74-83`). */
-extern \"C\" u64 lk_tc_mk_nullary_cnstr(
-    LkTypeChecker *tc, u64 induct_val, u64 type, u64 num_params) {
-  LkRuntime *rt = tc->st->rt;
-  lean::ScopedU64Vec args(&rt->mh);
-  u64 d = args.collect_app_args(type);
-  if (d == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
+/* Upstream: src/kernel/inductive.cpp:74-82 @ 6cb9bf8b09 (mk_nullary_cnstr) [DIV-EXN] */
+expected<optional<expr>, KernelErr> tc_mk_nullary_cnstr(
+    LkTypeChecker *tc, binduct_val induct_val, bexpr type, u64 num_params) {
+  ScopedU64Vec args;
+  u64 d_raw = args.collect_app_args(type.raw());
+  if (d_raw == 0ULL) {
+    return expected<optional<expr>, KernelErr>::err(tc_fail_oom(tc));
   }
-  if (lk_obj_tag(d) != LK_EXPR_CONST) {
-    return 0ULL;
+  bexpr d(d_raw);
+  if (!d.is_const()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
   }
-  u64 ctors = lk_induct_val_ctors(induct_val);
-  if ((ctors & LK_SCALAR_MASK) != 0ULL) {
-    return 0ULL;
+  blist ctors = induct_val.ctors();
+  if (!ctors.is_cons()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
   }
-  u64 cnstr_name = lk_list_head(ctors);
-  u64 lvls = lk_ctor_get(d, 1u);
-  lk_inc(cnstr_name);
-  lk_inc(lvls);
-  u64 c = lk_expr_mk_const(rt, cnstr_name, lvls);
-  if (c == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
-  }
-  u64 cnt = (num_params < args.size()) ? num_params : args.size();
-  u64 r = lk_tc_mk_app_slice(rt, c, args.data(), 0ULL, cnt);
+  bname cnstr_name(ctors.head_raw());
+  blist lvls = d.const_levels();
+  TRY(expr c, adopt_tc_expr(
+    tc, lk_expr_mk_const(__lk_rt, cnstr_name.inc_raw(), lvls.inc_raw())));
+  args.shrink(num_params);
+  u64 r = lk_tc_mk_app_slice(__lk_rt, c.steal(), args.data(), 0ULL, args.size());
   if (r == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
+    return expected<optional<expr>, KernelErr>::err(tc_fail_oom(tc));
   }
-  return r;
+  return expected<optional<expr>, KernelErr>::ok(optional<expr>(expr::adopt(r)));
 }
 
-/* Upstream `to_cnstr_when_K` (`src/kernel/inductive.h:28-44`). Returns owned expr or `0ULL` err. */
-extern \"C\" u64 lk_tc_to_cnstr_when_k(
-    LkTypeChecker *tc, u64 induct_val, u64 num_params, u64 e, u32 cheap_rec, u32 cheap_proj) {
-  LkTcState *st = tc->st;
-  LkRuntime *rt = st->rt;
-  BiPool *pool = st->pool;
-  u64 e_ty = lk_tc_infer(tc, e);
-  if (e_ty == 0ULL) {
-    return 0ULL;
+/* Upstream: src/kernel/inductive.h:31-43 @ 6cb9bf8b09 (to_cnstr_when_K) [DIV-EXN] */
+expected<expr, KernelErr> tc_to_cnstr_when_K(
+    LkTypeChecker *tc, binduct_val induct_val, u64 num_params, bexpr e, u32 cheap_flags) {
+  TRY(expr e_ty, tc_infer_ext(tc, e));
+  TRY(expr app_type, tc_whnf_major_ext(tc, e_ty.ref(), cheap_flags));
+  bexpr app_type_i = app_type.get_app_fn();
+  if (!app_type_i.is_const() ||
+      !app_type_i.const_name().eq(tc->st->pool, induct_val.name())) {
+    return expected<expr, KernelErr>::ok(e.to_owned());
   }
-  lean::scoped_obj_ref own_e_ty(rt, e_ty);
-  u64 app_type = (cheap_rec != 0u)
-    ? lk_tc_whnf_core(tc, own_e_ty.raw(), cheap_rec, cheap_proj)
-    : lk_tc_whnf(tc, own_e_ty.raw());
-  if (app_type == 0ULL) {
-    return 0ULL;
+  TRY(optional<expr> new_cnstr_opt,
+      tc_mk_nullary_cnstr(tc, induct_val, app_type.ref(), num_params));
+  if (!new_cnstr_opt.has_value()) {
+    return expected<expr, KernelErr>::ok(e.to_owned());
   }
-  lean::scoped_obj_ref own_app_type(rt, app_type);
-  u64 app_type_i = lk_expr_get_app_fn(own_app_type.raw());
-  u64 major_ind = lk_ctor_get(lk_ctor_get(induct_val, 0u), 0u);
-  if (lk_obj_tag(app_type_i) != LK_EXPR_CONST ||
-      lk_name_eq(pool, lk_ctor_get(app_type_i, 0u), major_ind) == 0u) {
-    lk_inc(e);
-    return e;
+  expr new_cnstr_app = std::move(new_cnstr_opt).value_unchecked();
+  TRY(expr new_type, tc_infer_ext(tc, new_cnstr_app.ref()));
+  TRY(bool deq, tc_is_def_eq_ext(tc, app_type.ref(), new_type.ref()));
+  if (!deq) {
+    return expected<expr, KernelErr>::ok(e.to_owned());
   }
-  u64 new_cnstr = lk_tc_mk_nullary_cnstr(tc, induct_val, own_app_type.raw(), num_params);
-  if (tc->diag.err != LK_ERR_OK) {
-    if (new_cnstr != 0ULL) { lk_dec(rt, new_cnstr); }
-    return 0ULL;
-  }
-  if (new_cnstr == 0ULL) {
-    lk_inc(e);
-    return e;
-  }
-  lean::scoped_obj_ref own_new_c(rt, new_cnstr);
-  u64 new_type = lk_tc_infer(tc, own_new_c.raw());
-  if (new_type == 0ULL) {
-    return 0ULL;
-  }
-  lean::scoped_obj_ref own_new_ty(rt, new_type);
-  u32 deq = lk_tc_is_def_eq(tc, own_app_type.raw(), own_new_ty.raw());
-  if (deq == LK_TC_ERR) {
-    return 0ULL;
-  }
-  if (deq == LK_TC_FALSE) {
-    lk_inc(e);
-    return e;
-  }
-  return own_new_c.steal();
+  return expected<expr, KernelErr>::ok(std::move(new_cnstr_app));
 }
 
-/* Upstream `expand_eta_struct` (`src/kernel/inductive.cpp:85-98`). */
-extern \"C\" u64 lk_tc_expand_eta_struct(
-    LkTypeChecker *tc, u64 induct_val, u64 e_type, u64 e) {
-  LkTcState *st = tc->st;
-  LkRuntime *rt = st->rt;
-  lean::ScopedU64Vec args(&rt->mh);
-  u64 ind = args.collect_app_args(e_type);
-  if (ind == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
+/* Upstream: src/kernel/inductive.cpp:84-97 @ 6cb9bf8b09 (expand_eta_struct) [DIV-EXN] */
+expected<expr, KernelErr> tc_expand_eta_struct(
+    LkTypeChecker *tc, binduct_val induct_val, bexpr e_type, bexpr e) {
+  ScopedU64Vec args;
+  u64 ind_raw = args.collect_app_args(e_type.raw());
+  if (ind_raw == 0ULL) {
+    return expected<expr, KernelErr>::err(tc_fail_oom(tc));
   }
-  if (lk_obj_tag(ind) != LK_EXPR_CONST) {
-    lk_inc(e);
-    return e;
+  bexpr ind(ind_raw);
+  if (!ind.is_const()) {
+    return expected<expr, KernelErr>::ok(e.to_owned());
   }
-  u64 i_name = lk_ctor_get(ind, 0u);
-  u64 ctors = lk_induct_val_ctors(induct_val);
-  if ((ctors & LK_SCALAR_MASK) != 0ULL) {
-    lk_inc(e);
-    return e;
+  blist ctors = induct_val.ctors();
+  if (!ctors.is_cons()) {
+    return expected<expr, KernelErr>::ok(e.to_owned());
   }
-  u64 ctor_name = lk_list_head(ctors);
-  u64 ctor_ci = lk_env_find(st->pool, st->env, ctor_name);
-  if (ctor_ci == 0ULL || lk_cinfo_is_ctor(ctor_ci) == 0u) {
-    lk_inc(e);
-    return e;
+  bname ctor_name(ctors.head_raw());
+  TRY(bcinfo ctor_ci, tc_get_cinfo(tc, ctor_name));
+  if (!ctor_ci.is_ctor()) {
+    return expected<expr, KernelErr>::ok(e.to_owned());
   }
-  u64 ctor_val = lk_cinfo_val(ctor_ci);
-  u64 nparams = lk_nat_to_u64_sat(lk_ctor_val_nparams(ctor_val));
-  u64 nfields = lk_nat_to_u64_sat(lk_ctor_val_nfields(ctor_val));
-  u64 lvls = lk_ctor_get(ind, 1u);
-  lk_inc(ctor_name);
-  lk_inc(lvls);
-  u64 c = lk_expr_mk_const(rt, ctor_name, lvls);
-  if (c == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
-  }
-  u64 cnt = (nparams < args.size()) ? nparams : args.size();
-  u64 res0 = lk_tc_mk_app_slice(rt, c, args.data(), 0ULL, cnt);
-  if (res0 == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
-  }
-  lean::scoped_obj_ref own_res(rt, res0);
+  bctor_val ctor_val = ctor_ci.to_ctor_val();
+  u64 nparams = ctor_val.nparams_u64();
+  u64 nfields = ctor_val.nfields_u64();
+  bname i_name = ind.const_name();
+  blist lvls = ind.const_levels();
+  TRY(expr c, adopt_tc_expr(
+    tc, lk_expr_mk_const(__lk_rt, ctor_name.inc_raw(), lvls.inc_raw())));
+  args.shrink(nparams);
+  TRY(expr result, adopt_tc_expr(
+    tc, lk_tc_mk_app_slice(__lk_rt, c.steal(), args.data(), 0ULL, args.size())));
   u64 i = 0ULL;
   while (i < nfields) {
-    lk_inc(i_name);
-    lk_inc(e);
-    u64 pr = lk_expr_mk_proj(rt, i_name, lk_box(i), e);
-    if (pr == 0ULL) {
-      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-      return 0ULL;
-    }
-    u64 nxt = lk_expr_mk_app(rt, own_res.steal(), pr);
+    TRY(expr pr, adopt_tc_expr(
+      tc, lk_expr_mk_proj(__lk_rt, i_name.inc_raw(), lk_box(i), e.inc_raw())));
+    u64 nxt = lk_expr_mk_app(__lk_rt, result.steal(), pr.steal());
     if (nxt == 0ULL) {
-      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-      return 0ULL;
+      return expected<expr, KernelErr>::err(tc_fail_oom(tc));
     }
-    own_res.reset(nxt);
+    result.reset_adopt(nxt);
     i = i + 1ULL;
   }
-  return own_res.steal();
+  return expected<expr, KernelErr>::ok(std::move(result));
 }
 
-/* Upstream `to_cnstr_when_structure` (`src/kernel/inductive.h:59-68`). */
-extern \"C\" u64 lk_tc_to_cnstr_when_structure(
-    LkTypeChecker *tc, u64 induct_val, u64 e, u32 cheap_rec, u32 cheap_proj) {
-  LkTcState *st = tc->st;
-  LkRuntime *rt = st->rt;
-  BiPool *pool = st->pool;
-  if (lk_induct_val_has_eta(induct_val) == 0u ||
-      lk_tc_is_constructor_app(tc, e) != 0u) {
-    lk_inc(e);
-    return e;
+/* Upstream: src/kernel/inductive.h:55-64 @ 6cb9bf8b09 (to_cnstr_when_structure) [DIV-EXN] */
+expected<expr, KernelErr> tc_to_cnstr_when_structure(
+    LkTypeChecker *tc, binduct_val induct_val, bexpr e, u32 cheap_flags) {
+  if (!induct_val.has_eta() || lk_tc_is_constructor_app(tc, e.raw()) != 0u) {
+    return expected<expr, KernelErr>::ok(e.to_owned());
   }
-  u64 e_ty0 = lk_tc_infer(tc, e);
-  if (e_ty0 == 0ULL) {
-    return 0ULL;
+  TRY(expr e_ty0, tc_infer_ext(tc, e));
+  TRY(expr e_type, tc_whnf_major_ext(tc, e_ty0.ref(), cheap_flags));
+  bexpr fn = e_type.get_app_fn();
+  if (!fn.is_const() || !fn.const_name().eq(tc->st->pool, induct_val.name())) {
+    return expected<expr, KernelErr>::ok(e.to_owned());
   }
-  lean::scoped_obj_ref own_ty0(rt, e_ty0);
-  u64 e_type = (cheap_rec != 0u)
-    ? lk_tc_whnf_core(tc, own_ty0.raw(), cheap_rec, cheap_proj)
-    : lk_tc_whnf(tc, own_ty0.raw());
-  if (e_type == 0ULL) {
-    return 0ULL;
-  }
-  lean::scoped_obj_ref own_ty(rt, e_type);
-  u64 fn = lk_expr_get_app_fn(own_ty.raw());
-  u64 induct_name = lk_ctor_get(lk_ctor_get(induct_val, 0u), 0u);
-  if (lk_obj_tag(fn) != LK_EXPR_CONST ||
-      lk_name_eq(pool, lk_ctor_get(fn, 0u), induct_name) == 0u) {
-    lk_inc(e);
-    return e;
-  }
-  return lk_tc_expand_eta_struct(tc, induct_val, own_ty.raw(), e);
+  return tc_expand_eta_struct(tc, induct_val, e_type.ref(), e);
 }
 
-/* Helper: normalize recursor major premise (K-red, whnf if !Prop, lit->ctor, struct-eta). */
-extern \"C\" u64 lk_tc_induct_norm_major(
-    LkTypeChecker *tc, u64 rec_val, u64 induct_val, u64 major0,
-    u32 cheap_rec, u32 cheap_proj) {
-  LkTcState *st = tc->st;
-  LkRuntime *rt = st->rt;
-  BiPool *pool = st->pool;
-  lk_inc(major0);
-  lean::scoped_obj_ref major(rt, major0);
-  if (lk_rec_val_k(rec_val) != 0u) {
-    u64 nparams = lk_nat_to_u64_sat(lk_rec_val_nparams(rec_val));
-    u64 mk = lk_tc_to_cnstr_when_k(
-      tc, induct_val, nparams, major.raw(), cheap_rec, cheap_proj);
-    if (mk == 0ULL) {
-      return 0ULL;
+/* Upstream: src/kernel/inductive.h:66-116, src/kernel/type_checker.cpp:377-383 @ 6cb9bf8b09
+   (inductive_reduce_rec / type_checker::inductive_reduce_recursor) [DIV-EXN] */
+expected<optional<expr>, KernelErr> tc_inductive_reduce_rec(
+    LkTypeChecker *tc, bexpr e, bool cheap_rec, bool cheap_proj) {
+  bexpr rec_fn = e.get_app_fn();
+  if (!rec_fn.is_const()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  bcinfo rec_info = tc_find_cinfo(tc, rec_fn.const_name());
+  if (rec_info.is_null() || !rec_info.is_rec()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  brec_val rec_val = rec_info.to_rec_val();
+  if (!rec_val.rules().is_cons()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  bcinfo induct_ci = tc_find_cinfo(tc, rec_val.major_induct());
+  if (induct_ci.is_null() || !induct_ci.is_induct()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  binduct_val induct_val = induct_ci.to_induct_val();
+  if (!induct_val.has_large_elim()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  ScopedU64Vec rec_args;
+  u64 rec_hd = rec_args.collect_app_args(e.raw());
+  if (rec_hd == 0ULL) {
+    return expected<optional<expr>, KernelErr>::err(tc_fail_oom(tc));
+  }
+  u64 major_idx = rec_val.major_idx();
+  if (major_idx >= rec_args.size()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  u32 cheap_flags = tc_pack_cheap(cheap_rec, cheap_proj);
+  expr major = rec_args.get_expr(major_idx).to_owned();
+  if (rec_val.is_k()) {
+    u64 nparams = lk_nat_to_u64_sat(rec_val.nparams());
+    TRY(expr mk, tc_to_cnstr_when_K(tc, induct_val, nparams, major.ref(), cheap_flags));
+    major.reset_adopt(mk.steal());
+  }
+  {
+    TRY(expr mty, tc_infer_ext(tc, major.ref()));
+    TRY(bool is_p, tc_is_prop_ext(tc, mty.ref()));
+    if (!is_p) {
+      TRY(expr wm, tc_whnf_major_ext(tc, major.ref(), cheap_flags));
+      major.reset_adopt(wm.steal());
     }
-    major.reset(mk);
   }
-  u64 mty = lk_tc_infer(tc, major.raw());
-  if (mty == 0ULL) {
-    return 0ULL;
-  }
-  lean::scoped_obj_ref own_mty(rt, mty);
-  u32 is_p = lk_tc_is_prop(tc, own_mty.raw());
-  if (is_p == LK_TC_ERR) {
-    return 0ULL;
-  }
-  if (is_p == LK_TC_FALSE) {
-    u64 wm = (cheap_rec != 0u)
-      ? lk_tc_whnf_core(tc, major.raw(), cheap_rec, cheap_proj)
-      : lk_tc_whnf(tc, major.raw());
-    if (wm == 0ULL) {
-      return 0ULL;
-    }
-    major.reset(wm);
-  }
-  if (lk_obj_tag(major.raw()) == LK_EXPR_LIT) {
-    u64 lit = lk_ctor_get(major.raw(), 0u);
-    if (lk_obj_tag(lit) == LK_LIT_NAT) {
-      u64 nc = lk_nat_lit_to_ctor(rt, pool, major.raw());
-      if (nc == 0ULL) {
-        lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-        return 0ULL;
-      }
-      major.reset(nc);
+  if (major.is_lit()) {
+    if (major.ref().lit_val().tag() == LK_LIT_NAT) {
+      TRY(expr nc, adopt_tc_expr(
+        tc, lk_nat_lit_to_ctor(__lk_rt, tc->st->pool, major.raw())));
+      major.reset_adopt(nc.steal());
     } else {
-      u64 sc = lk_str_lit_to_ctor(rt, major.raw());
-      if (sc == 0ULL) {
-        lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-        return 0ULL;
-      }
-      lean::scoped_obj_ref own_sc(rt, sc);
-      u64 wsc = (cheap_rec != 0u)
-        ? lk_tc_whnf_core(tc, own_sc.raw(), cheap_rec, cheap_proj)
-        : lk_tc_whnf(tc, own_sc.raw());
-      if (wsc == 0ULL) {
-        return 0ULL;
-      }
-      major.reset(wsc);
+      TRY(expr sc, adopt_tc_expr(tc, lk_str_lit_to_ctor(__lk_rt, major.raw())));
+      TRY(expr wsc, tc_whnf_major_ext(tc, sc.ref(), cheap_flags));
+      major.reset_adopt(wsc.steal());
     }
   } else {
-    u64 sm = lk_tc_to_cnstr_when_structure(
-      tc, induct_val, major.raw(), cheap_rec, cheap_proj);
-    if (sm == 0ULL) {
-      return 0ULL;
-    }
-    major.reset(sm);
+    TRY(expr sm, tc_to_cnstr_when_structure(tc, induct_val, major.ref(), cheap_flags));
+    major.reset_adopt(sm.steal());
   }
-  return major.steal();
-}
-
-/* Upstream `inductive_reduce_rec` (`src/kernel/inductive.h:71-120`). */
-extern \"C\" u64 lk_tc_inductive_reduce_rec(
-    LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj) {
-  u64 rec_fn = lk_expr_get_app_fn(e);
-  if (lk_obj_tag(rec_fn) != LK_EXPR_CONST) {
-    return 0ULL;
+  brec_rule rule(lk_tc_get_rec_rule_for(tc, rec_val.raw(), major.raw()));
+  if (rule.is_null()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
   }
-  LkTcState *st = tc->st;
-  LkEnv *env = st->env;
-  if ((u64)env == 0ULL) {
-    return 0ULL;
+  ScopedU64Vec major_args;
+  u64 major_hd = major_args.collect_app_args(major.raw());
+  if (major_hd == 0ULL) {
+    return expected<optional<expr>, KernelErr>::err(tc_fail_oom(tc));
   }
-  LkRuntime *rt = st->rt;
-  BiPool *pool = st->pool;
-  u64 rec_info = lk_env_find(pool, env, lk_ctor_get(rec_fn, 0u));
-  if (rec_info == 0ULL || lk_cinfo_is_rec(rec_info) == 0u) {
-    return 0ULL;
-  }
-  u64 rec_val = lk_cinfo_val(rec_info);
-  if ((lk_rec_val_rules(rec_val) & LK_SCALAR_MASK) != 0ULL) {
-    return 0ULL;
-  }
-  u64 induct_name = lk_rec_val_get_major_induct(rec_val);
-  u64 induct_ci = lk_env_find(pool, env, induct_name);
-  if (induct_ci == 0ULL || lk_cinfo_is_induct(induct_ci) == 0u) {
-    return 0ULL;
-  }
-  u64 induct_val = lk_cinfo_val(induct_ci);
-  if (lk_induct_val_has_large_elim(induct_val) == 0u) {
-    return 0ULL;
-  }
-  lean::ScopedU64Vec rec_args(&rt->mh);
-  if (rec_args.collect_app_args(e) == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
-  }
-  u64 major_idx = lk_rec_val_get_major_idx(rec_val);
-  if (major_idx >= rec_args.size()) {
-    return 0ULL;
-  }
-  u64 major_raw = lk_tc_induct_norm_major(
-    tc, rec_val, induct_val, rec_args.get(major_idx), cheap_rec, cheap_proj);
-  if (major_raw == 0ULL) {
-    return 0ULL;
-  }
-  lean::scoped_obj_ref major(rt, major_raw);
-  u64 rule = lk_tc_get_rec_rule_for(tc, rec_val, major.raw());
-  if (rule == 0ULL) {
-    return 0ULL;
-  }
-  lean::ScopedU64Vec major_args(&rt->mh);
-  if (major_args.collect_app_args(major.raw()) == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
-  }
-  u64 rule_nfields = lk_nat_to_u64_sat(lk_rec_rule_nfields(rule));
+  u64 rule_nfields = rule.nfields_u64();
   if (rule_nfields > major_args.size()) {
-    return 0ULL;
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
   }
-  u64 rec_us = lk_ctor_get(rec_fn, 1u);
-  u64 rec_lps = lk_cinfo_lparams(rec_info);
-  if (lk_list_length(rec_us) != lk_list_length(rec_lps)) {
-    return 0ULL;
+  blist rec_us = rec_fn.const_levels();
+  blist rec_lps = rec_info.lparams();
+  if (rec_us.length() != rec_lps.length()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
   }
-  u64 rhs = lk_expr_instantiate_lparams(rt, pool, lk_rec_rule_rhs(rule), rec_lps, rec_us);
-  if (rhs == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
+  TRY(expr rhs, adopt_tc_expr(tc, lk_expr_instantiate_lparams(
+    __lk_rt, tc->st->pool, rule.rhs().raw(), rec_lps.raw(), rec_us.raw())));
+  u64 n_pmm = lk_nat_to_u64_sat(rec_val.nparams()) +
+              lk_nat_to_u64_sat(rec_val.nmotives()) +
+              lk_nat_to_u64_sat(rec_val.nminors());
+  u64 r1 = lk_tc_mk_app_slice(__lk_rt, rhs.steal(), rec_args.data(), 0ULL, n_pmm);
+  if (r1 == 0ULL) {
+    return expected<optional<expr>, KernelErr>::err(tc_fail_oom(tc));
   }
-  u64 n_pmm = lk_nat_to_u64_sat(lk_rec_val_nparams(rec_val)) +
-              lk_nat_to_u64_sat(lk_rec_val_nmotives(rec_val)) +
-              lk_nat_to_u64_sat(lk_rec_val_nminors(rec_val));
-  rhs = lk_tc_mk_app_slice(rt, rhs, rec_args.data(), 0ULL, n_pmm);
-  if (rhs == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
-  }
+  rhs.reset_adopt(r1);
   u64 nparams_ctor = major_args.size() - rule_nfields;
-  rhs = lk_tc_mk_app_slice(rt, rhs, major_args.data(), nparams_ctor, rule_nfields);
-  if (rhs == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
+  u64 r2 = lk_tc_mk_app_slice(
+    __lk_rt, rhs.steal(), major_args.data(), nparams_ctor, rule_nfields);
+  if (r2 == 0ULL) {
+    return expected<optional<expr>, KernelErr>::err(tc_fail_oom(tc));
   }
+  rhs.reset_adopt(r2);
   if (rec_args.size() > major_idx + 1ULL) {
     u64 nextra = rec_args.size() - major_idx - 1ULL;
-    rhs = lk_tc_mk_app_slice(rt, rhs, rec_args.data(), major_idx + 1ULL, nextra);
-    if (rhs == 0ULL) {
-      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-      return 0ULL;
+    u64 r3 = lk_tc_mk_app_slice(
+      __lk_rt, rhs.steal(), rec_args.data(), major_idx + 1ULL, nextra);
+    if (r3 == 0ULL) {
+      return expected<optional<expr>, KernelErr>::err(tc_fail_oom(tc));
     }
+    rhs.reset_adopt(r3);
   }
-  return rhs;
+  return expected<optional<expr>, KernelErr>::ok(optional<expr>(std::move(rhs)));
 }
 
-/* Upstream `type_checker::reduce_recursor` (`type_checker.cpp:382-396`). */
-extern \"C\" u64 lk_tc_reduce_recursor(
-    LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj) {
+/* Upstream: src/kernel/type_checker.cpp:387-397 @ 6cb9bf8b09 (type_checker::reduce_recursor)
+   [DIV-EXN] */
+expected<optional<expr>, KernelErr> tc_reduce_recursor(
+    LkTypeChecker *tc, bexpr e, bool cheap_rec, bool cheap_proj) {
   LkEnv *env = tc->st->env;
-  if ((u64)env != 0ULL && lk_env_is_quot_init(env) != 0u) {
-    u64 qr = lk_tc_quot_reduce_rec(tc, e);
-    if (qr != 0ULL || tc->diag.err != LK_ERR_OK) {
-      return qr;
+  if (env != nullptr && lk_env_is_quot_init(env) != 0u) {
+    TRY(optional<expr> qr, tc_quot_reduce_rec(tc, e));
+    if (qr.has_value()) {
+      return expected<optional<expr>, KernelErr>::ok(std::move(qr));
     }
   }
-  return lk_tc_inductive_reduce_rec(tc, e, cheap_rec, cheap_proj);
+  return tc_inductive_reduce_rec(tc, e, cheap_rec, cheap_proj);
+}
+
+} // namespace lean
+
+/* ---- Pinned `extern \"C\"` C ABI Entrypoints (<= 15 lines each) ---- */
+
+extern \"C\" u64 lk_tc_quot_reduce_rec(LkTypeChecker *tc, u64 e) {
+  LkRuntime *__lk_rt = tc->st->rt;
+  expected<optional<lean::expr>, lean::KernelErr> res =
+    lean::tc_quot_reduce_rec(tc, lean::bexpr(e));
+  if (!res.has_value()) {
+    lean::tc_ensure_err(tc, res.error_unchecked());
+    return 0ULL;
+  }
+  optional<lean::expr> opt = std::move(res).value_unchecked();
+  if (!opt.has_value()) { return 0ULL; }
+  lean::expr out = std::move(opt).value_unchecked();
+  return out.steal();
+}
+
+extern \"C\" u64 lk_tc_mk_nullary_cnstr(
+    LkTypeChecker *tc, u64 induct_val, u64 type, u64 num_params) {
+  LkRuntime *__lk_rt = tc->st->rt;
+  expected<optional<lean::expr>, lean::KernelErr> res =
+    lean::tc_mk_nullary_cnstr(tc, lean::binduct_val(induct_val), lean::bexpr(type), num_params);
+  if (!res.has_value()) {
+    lean::tc_ensure_err(tc, res.error_unchecked());
+    return 0ULL;
+  }
+  optional<lean::expr> opt = std::move(res).value_unchecked();
+  if (!opt.has_value()) { return 0ULL; }
+  lean::expr out = std::move(opt).value_unchecked();
+  return out.steal();
+}
+
+extern \"C\" u64 lk_tc_to_cnstr_when_k(
+    LkTypeChecker *tc, u64 induct_val, u64 num_params, u64 e, u32 cheap_rec, u32 cheap_proj) {
+  LkRuntime *__lk_rt = tc->st->rt;
+  u32 flags = lean::tc_pack_cheap(cheap_rec != 0u, cheap_proj != 0u);
+  expected<lean::expr, lean::KernelErr> res = lean::tc_to_cnstr_when_K(
+    tc, lean::binduct_val(induct_val), num_params, lean::bexpr(e), flags);
+  if (!res.has_value()) {
+    lean::tc_ensure_err(tc, res.error_unchecked());
+    return 0ULL;
+  }
+  lean::expr out = std::move(res).value_unchecked();
+  return out.steal();
+}
+
+extern \"C\" u64 lk_tc_expand_eta_struct(
+    LkTypeChecker *tc, u64 induct_val, u64 e_type, u64 e) {
+  LkRuntime *__lk_rt = tc->st->rt;
+  expected<lean::expr, lean::KernelErr> res = lean::tc_expand_eta_struct(
+    tc, lean::binduct_val(induct_val), lean::bexpr(e_type), lean::bexpr(e));
+  if (!res.has_value()) {
+    lean::tc_ensure_err(tc, res.error_unchecked());
+    return 0ULL;
+  }
+  lean::expr out = std::move(res).value_unchecked();
+  return out.steal();
+}
+
+extern \"C\" u64 lk_tc_to_cnstr_when_structure(
+    LkTypeChecker *tc, u64 induct_val, u64 e, u32 cheap_rec, u32 cheap_proj) {
+  LkRuntime *__lk_rt = tc->st->rt;
+  u32 flags = lean::tc_pack_cheap(cheap_rec != 0u, cheap_proj != 0u);
+  expected<lean::expr, lean::KernelErr> res = lean::tc_to_cnstr_when_structure(
+    tc, lean::binduct_val(induct_val), lean::bexpr(e), flags);
+  if (!res.has_value()) {
+    lean::tc_ensure_err(tc, res.error_unchecked());
+    return 0ULL;
+  }
+  lean::expr out = std::move(res).value_unchecked();
+  return out.steal();
+}
+
+extern \"C\" u64 lk_tc_inductive_reduce_rec(
+    LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj) {
+  LkRuntime *__lk_rt = tc->st->rt;
+  expected<optional<lean::expr>, lean::KernelErr> res =
+    lean::tc_inductive_reduce_rec(tc, lean::bexpr(e), cheap_rec != 0u, cheap_proj != 0u);
+  if (!res.has_value()) {
+    lean::tc_ensure_err(tc, res.error_unchecked());
+    return 0ULL;
+  }
+  optional<lean::expr> opt = std::move(res).value_unchecked();
+  if (!opt.has_value()) { return 0ULL; }
+  lean::expr out = std::move(opt).value_unchecked();
+  return out.steal();
+}
+
+extern \"C\" u64 lk_tc_reduce_recursor(
+    LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj) {
+  LkRuntime *__lk_rt = tc->st->rt;
+  expected<optional<lean::expr>, lean::KernelErr> res =
+    lean::tc_reduce_recursor(tc, lean::bexpr(e), cheap_rec != 0u, cheap_proj != 0u);
+  if (!res.has_value()) {
+    lean::tc_ensure_err(tc, res.error_unchecked());
+    return 0ULL;
+  }
+  optional<lean::expr> opt = std::move(res).value_unchecked();
+  if (!opt.has_value()) { return 0ULL; }
+  lean::expr out = std::move(opt).value_unchecked();
+  return out.steal();
 }
 "
 
-/-- All `8` C++0 recursor reduction functions (`Quot` + `Inductive` iota/K/struct-η). -/
+/-- All `14` `c0++1` recursor reduction functions (`7` `namespace lean` + `7` `extern "C"`). -/
 @[expose] def lkTcRecursor_fns : List Fn :=
   lkTcRecursorSrc_fns
 
 end
 
-#guard lkTcRecursor_fns.length == 8
+#guard lkTcRecursor_fns.length == 14
+#guard lkTcRecursor_fns.all Fn.noStackAlloc
 #guard lkTcRecursor_fns.all (fun f => f.as.length <= 6)
+#guard lkTcRecursor_fns.all (fun f => f.checkCallsOk f.callees [])
 
 public section
 
