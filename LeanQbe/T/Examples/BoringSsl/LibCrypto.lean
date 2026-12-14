@@ -694,6 +694,16 @@ extern \"C\" i32 bssl_bio_mem_bread(void *b, u8 *d, i32 l) {
   return static_cast<i32>(n);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_write (L108-L134)
+extern \"C\" i32 bssl_bio_mem_bwrite_ex(void *b, const u8 *in, size_t inl, size_t *written) {
+  if (written != nullptr) *written = 0ULL;
+  if (inl > 2147483647ULL) return 0;
+  i32 rc = bssl_bio_mem_bwrite(b, in, static_cast<i32>(inl));
+  if (rc < 0) return 0;
+  if (written != nullptr) *written = static_cast<size_t>(rc);
+  return 1;
+}
+
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_puts (L150-L162)
 extern \"C\" i32 bssl_bio_mem_bputs(void *b, const char *s) {
   if (b == nullptr || s == nullptr) return -1;
@@ -705,10 +715,10 @@ extern \"C\" i32 bssl_bio_mem_bputs(void *b, const char *s) {
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_gets (L135-L149)
-extern \"C\" i32 bssl_bio_mem_bgets(void *b, char *s, i32 l) {
+extern \"C\" i32 bssl_bio_mem_bgets(void *b, u8 *s, i32 l) {
   if (b == nullptr || s == nullptr || l <= 0) return -1;
   if (l == 1) {
-    s[0] = 0;
+    s[0] = 0u;
     return 0;
   }
   BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(b);
@@ -722,11 +732,11 @@ extern \"C\" i32 bssl_bio_mem_bgets(void *b, char *s, i32 l) {
   size_t n = 0ULL;
   while (n < max_take) {
     u8 ch = bio->buf[bio->rd + n];
-    s[n] = static_cast<char>(ch);
+    s[n] = ch;
     n = n + 1ULL;
     if (ch == 10u) break;
   }
-  s[n] = 0;
+  s[n] = 0u;
   bio->rd = bio->rd + n;
   if (bio->rd == bio->wr) {
     bio->rd = 0ULL;
@@ -761,10 +771,18 @@ extern \"C\" i64 bssl_bio_mem_ctrl(void *b, i32 cmd, i64 larg, void *parg) {
   return 0;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_ctrl (L163-L220)
+extern \"C\" i64 bssl_bio_mem_callback_ctrl(void *b, i32 cmd, void *fp) {
+  (void)b;
+  (void)cmd;
+  (void)fp;
+  return 0;
+}
+
 static const BIO_METHOD k_bio_mem_method = {
-  1025, \"memory buffer\",
-  &bssl_bio_mem_bwrite, &bssl_bio_mem_bread, &bssl_bio_mem_bputs, &bssl_bio_mem_bgets,
-  &bssl_bio_mem_ctrl, &bssl_bio_mem_create, &bssl_bio_mem_destroy
+  1025,
+  &bssl_bio_mem_bwrite, &bssl_bio_mem_bwrite_ex, &bssl_bio_mem_bread, &bssl_bio_mem_bgets,
+  &bssl_bio_mem_ctrl, &bssl_bio_mem_create, &bssl_bio_mem_destroy, &bssl_bio_mem_callback_ctrl
 };
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:BIO_s_mem (L231-L235)
