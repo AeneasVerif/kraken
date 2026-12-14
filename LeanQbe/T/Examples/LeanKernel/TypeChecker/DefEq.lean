@@ -28,12 +28,12 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # Cyclic C++0 Definitional Equality (`TypeChecker/DefEq`)
 
-100% architecture-free (`0` ISA imports, `<= std3`) faithful C++0 port of Lean `4.37.0`
-`type_checker::{is_def_eq_binding, quick_is_def_eq, is_def_eq_args, try_eta_expansion_core,
-try_eta_struct_core, is_def_eq_app, is_def_eq_proof_irrel, try_unfold_proj_app,
-lazy_delta_reduction_step, is_def_eq_offset, lazy_delta_reduction, lazy_delta_proj_reduction,
-try_string_lit_expansion_core, is_unit_like, is_def_eq_unit_like, is_def_eq_core, is_def_eq}`
-(`src/kernel/type_checker.cpp:741-1261`):
+100% architecture-free (`0` ISA imports, `<= std3`) faithful C++0 port of Lean `4.38.0`
+`type_checker::{is_def_eq_binding, quick_is_def_eq, is_def_eq_args,
+eta_expand_iota_reduce_recursor, try_eta_expansion_core, try_eta_struct_core, is_def_eq_app,
+is_def_eq_proof_irrel, try_unfold_proj_app, lazy_delta_reduction_step, is_def_eq_offset,
+lazy_delta_reduction, lazy_delta_proj_reduction, try_string_lit_expansion_core, is_unit_like,
+is_def_eq_unit_like, is_def_eq_core, is_def_eq}` (`src/kernel/type_checker.cpp:741-1295`):
 - `quick_is_def_eq`: structural `lk_expr_eqv`, symmetric `defeq_success` cache, `Sort`, `Lit`,
   `MData`, and `is_def_eq_binding` (with `ScopedLctx` & `dontcare` unused-binder optimization).
 - `Bool.true` reflection (`!has_fvar || eager_reduce`) and pre-`whnf_core` general
@@ -301,49 +301,155 @@ extern \"C\" u32 lk_tc_is_def_eq_args(LkTypeChecker *tc, u64 t0, u64 s0) {
     ? LK_TC_TRUE : LK_TC_FALSE;
 }
 
-/* Upstream `try_eta_expansion_core` (`type_checker.cpp:830-842`). */
-extern \"C\" u32 lk_tc_try_eta_expansion_core(LkTypeChecker *tc, u64 t, u64 s) {
-  if (lk_obj_tag(t) != LK_EXPR_LAM || lk_obj_tag(s) == LK_EXPR_LAM) {
-    return LK_TC_FALSE;
-  }
-  LkRuntime *rt = tc->st->rt;
-  u64 st0 = lk_tc_infer(tc, s);
-  if (st0 == 0ULL) {
-    return LK_TC_ERR;
-  }
-  lean::scoped_obj_ref own_st0(rt, st0);
-  u64 s_type = lk_tc_whnf(tc, own_st0.raw());
-  if (s_type == 0ULL) {
-    return LK_TC_ERR;
-  }
-  lean::scoped_obj_ref own_st(rt, s_type);
-  if (lk_obj_tag(own_st.raw()) != LK_EXPR_FORALLE) {
-    return LK_TC_FALSE;
-  }
-  u64 b0 = lk_expr_mk_bvar(rt, lk_box(0ULL));
-  if (b0 == 0ULL) {
+/* Upstream `eta_expand_iota_reduce_recursor` (`type_checker.cpp:842-868`). */
+extern \"C\" u64 lk_tc_eta_expand_iota_reduce_recursor(LkTypeChecker *tc, u64 s) {
+  LkTcState *st = tc->st;
+  LkRuntime *rt = st->rt;
+  BiPool *pool = st->pool;
+  lean::ScopedU64Vec s_args(&rt->mh);
+  u64 s_fn = s_args.collect_app_args(s);
+  if (s_fn == 0ULL) {
     lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return LK_TC_ERR;
+    return 0ULL;
+  }
+  if (lk_obj_tag(s_fn) != LK_EXPR_CONST) {
+    return 0ULL;
+  }
+  u64 s_fn_name = lk_ctor_get(s_fn, 0u);
+  u64 s_info = ((u64)st->env != 0ULL) ? lk_env_find(pool, st->env, s_fn_name) : 0ULL;
+  if (s_info == 0ULL) {
+    lk_tc_set_err(tc, LK_ERR_UNKNOWN_CONSTANT, s, 0ULL, s_fn_name);
+    return 0ULL;
+  }
+  if (lk_cinfo_is_rec(s_info) == 0u) {
+    return 0ULL;
+  }
+  u64 rec_val = lk_cinfo_val(s_info);
+  u64 major_idx = lk_rec_val_get_major_idx(rec_val);
+  if (s_args.size() > major_idx || major_idx == 0xFFFFFFFFFFFFFFFFULL) {
+    return 0ULL;
+  }
+  if (lk_rec_val_k(rec_val) == 0u &&
+      lk_tc_has_eta(tc, lk_rec_val_get_major_induct(rec_val)) == 0u) {
+    return 0ULL;
+  }
+  u64 n_exps = (major_idx - s_args.size()) + 1ULL;
+  u64 s_ty0 = lk_tc_infer(tc, s);
+  if (s_ty0 == 0ULL) {
+    return 0ULL;
+  }
+  lean::scoped_obj_ref own_sty0(rt, s_ty0);
+  u64 s_ty1 = lk_tc_whnf(tc, own_sty0.raw());
+  if (s_ty1 == 0ULL) {
+    return 0ULL;
+  }
+  lean::scoped_obj_ref s_type(rt, s_ty1);
+  lean::ScopedLctx save_lctx(rt, &tc->lctx);
+  lean::ScopedObjVec fvars(rt);
+  u64 i = 0ULL;
+  while (i < n_exps) {
+    if (lk_obj_tag(s_type.raw()) != LK_EXPR_FORALLE) {
+      return 0ULL;
+    }
+    u64 fv = lk_lctx_mk_cdecl_fresh(
+      rt, &tc->lctx, &st->ngen, lk_ctor_get(s_type.raw(), 0u),
+      lk_ctor_get(s_type.raw(), 1u), lk_expr_binder_info(s_type.raw()));
+    if (fv == 0ULL) {
+      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+      return 0ULL;
+    }
+    if (fvars.push_owned(fv) == 0u) {
+      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+      return 0ULL;
+    }
+    u64 inst = lk_expr_instantiate1(
+      rt, lk_ctor_get(s_type.raw(), 2u), fvars.get(fvars.size() - 1ULL));
+    if (inst == 0ULL) {
+      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+      return 0ULL;
+    }
+    lean::scoped_obj_ref own_inst(rt, inst);
+    u64 nxt = lk_tc_whnf(tc, own_inst.raw());
+    if (nxt == 0ULL) {
+      return 0ULL;
+    }
+    s_type.reset(nxt);
+    i = i + 1ULL;
   }
   lk_inc(s);
-  u64 app_sb = lk_expr_mk_app(rt, s, b0);
-  if (app_sb == 0ULL) {
+  u64 app_s = lk_tc_mk_app_slice(rt, s, fvars.data(), 0ULL, fvars.size());
+  if (app_s == 0ULL) {
     lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return LK_TC_ERR;
+    return 0ULL;
   }
-  u64 bnm = lk_ctor_get(own_st.raw(), 0u);
-  u64 bdom = lk_ctor_get(own_st.raw(), 1u);
-  lk_inc(bnm);
-  lk_inc(bdom);
-  u64 new_s = lk_expr_mk_lam(rt, bnm, bdom, app_sb, lk_expr_binder_info(own_st.raw()));
+  lean::scoped_obj_ref own_app_s(rt, app_s);
+  u64 r = lk_tc_inductive_reduce_rec(tc, own_app_s.raw(), 0u, 0u);
+  if (tc->diag.err != LK_ERR_OK) {
+    if (r != 0ULL) { lk_dec(rt, r); }
+    return 0ULL;
+  }
+  if (r != 0ULL) {
+    lean::scoped_obj_ref own_r(rt, r);
+    u64 lam = lk_lctx_mk_lambda(rt, &tc->lctx, fvars.size(), fvars.data(), own_r.raw(), 0u);
+    if (lam == 0ULL) {
+      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+      return 0ULL;
+    }
+    return lam;
+  }
+  return 0ULL;
+}
+
+/* Upstream `try_eta_expansion_core` (`type_checker.cpp:871-881`). */
+extern \"C\" u32 lk_tc_try_eta_expansion_core(LkTypeChecker *tc, u64 t, u64 s) {
+  LkRuntime *rt = tc->st->rt;
+  if (lk_obj_tag(t) == LK_EXPR_LAM && lk_obj_tag(s) != LK_EXPR_LAM) {
+    u64 st0 = lk_tc_infer(tc, s);
+    if (st0 == 0ULL) {
+      return LK_TC_ERR;
+    }
+    lean::scoped_obj_ref own_st0(rt, st0);
+    u64 s_type = lk_tc_whnf(tc, own_st0.raw());
+    if (s_type == 0ULL) {
+      return LK_TC_ERR;
+    }
+    lean::scoped_obj_ref own_st(rt, s_type);
+    if (lk_obj_tag(own_st.raw()) != LK_EXPR_FORALLE) {
+      return LK_TC_FALSE;
+    }
+    u64 b0 = lk_expr_mk_bvar(rt, lk_box(0ULL));
+    if (b0 == 0ULL) {
+      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+      return LK_TC_ERR;
+    }
+    lk_inc(s);
+    u64 app_sb = lk_expr_mk_app(rt, s, b0);
+    if (app_sb == 0ULL) {
+      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+      return LK_TC_ERR;
+    }
+    u64 bnm = lk_ctor_get(own_st.raw(), 0u);
+    u64 bdom = lk_ctor_get(own_st.raw(), 1u);
+    lk_inc(bnm);
+    lk_inc(bdom);
+    u64 new_s = lk_expr_mk_lam(rt, bnm, bdom, app_sb, lk_expr_binder_info(own_st.raw()));
+    if (new_s == 0ULL) {
+      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+      return LK_TC_ERR;
+    }
+    lean::scoped_obj_ref own_ns(rt, new_s);
+    return lk_tc_is_def_eq(tc, t, own_ns.raw());
+  }
+  u64 new_s = lk_tc_eta_expand_iota_reduce_recursor(tc, s);
   if (new_s == 0ULL) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return LK_TC_ERR;
+    return (tc->diag.err != LK_ERR_OK) ? LK_TC_ERR : LK_TC_FALSE;
   }
   lean::scoped_obj_ref own_ns(rt, new_s);
   return lk_tc_is_def_eq(tc, t, own_ns.raw());
 }
+"
 
+private meta def lkTcDefEqCppSrc2 : String := "
 /* Helper: compare projected fields of `own_t` against constructor arguments of `own_s`. */
 extern \"C\" u32 lk_tc_eta_struct_cmp_fields(
     LkTypeChecker *tc, u64 induct_nm, u64 nparams, u64 own_t, u64 own_s) {
@@ -372,7 +478,7 @@ extern \"C\" u32 lk_tc_eta_struct_cmp_fields(
   return LK_TC_TRUE;
 }
 
-/* Upstream `try_eta_struct_core` (`type_checker.cpp:845-880`), incl. partial ctor apps. */
+/* Upstream `try_eta_struct_core` (`type_checker.cpp:884-919`), incl. partial ctor apps. */
 extern \"C\" u32 lk_tc_try_eta_struct_core(LkTypeChecker *tc, u64 t0, u64 s0) {
   u64 sf = lk_expr_get_app_fn(s0);
   if (lk_obj_tag(sf) != LK_EXPR_CONST) {
@@ -392,7 +498,7 @@ extern \"C\" u32 lk_tc_try_eta_struct_core(LkTypeChecker *tc, u64 t0, u64 s0) {
   }
   u64 sf_val = lk_cinfo_val(sf_info);
   u64 induct_nm = lk_ctor_val_induct(sf_val);
-  if (lk_tc_is_non_rec_structure(tc, induct_nm) == 0u) {
+  if (lk_tc_has_eta(tc, induct_nm) == 0u) {
     return LK_TC_FALSE;
   }
   u64 t_ty = lk_tc_infer(tc, t0);
@@ -455,9 +561,7 @@ extern \"C\" u32 lk_tc_try_eta_struct_core(LkTypeChecker *tc, u64 t0, u64 s0) {
   }
   return lk_tc_eta_struct_cmp_fields(tc, induct_nm, nparams, own_t.raw(), own_s.raw());
 }
-"
 
-private meta def lkTcDefEqCppSrc2 : String := "
 /* Upstream `is_def_eq_app` (`type_checker.cpp:886-903`). */
 extern \"C\" u32 lk_tc_is_def_eq_app(LkTypeChecker *tc, u64 t, u64 s) {
   if (lk_obj_tag(t) != LK_EXPR_APP || lk_obj_tag(s) != LK_EXPR_APP) {
@@ -774,7 +878,9 @@ extern \"C\" u32 lk_tc_lazy_delta_reduction(LkTypeChecker *tc, u64 *pair) {
   }
   return LK_LBOOL_UNDEF;
 }
+"
 
+private meta def lkTcDefEqCppSrc3 : String := "
 /* Upstream `lazy_delta_proj_reduction` (`type_checker.cpp:1092-1109`). */
 extern \"C\" u32 lk_tc_lazy_delta_proj_reduction(
     LkTypeChecker *tc, u64 t_c0, u64 s_c0, u64 sname, u64 idx_nat) {
@@ -825,9 +931,7 @@ extern \"C\" u32 lk_tc_lazy_delta_proj_reduction(
   }
   return LK_TC_FALSE;
 }
-"
 
-private meta def lkTcDefEqCppSrc3 : String := "
 /* Upstream `try_string_lit_expansion_core` (`type_checker.cpp:1114-1119`). */
 extern \"C\" u32 lk_tc_try_string_lit_expansion_core(LkTypeChecker *tc, u64 t, u64 s) {
   if (lk_obj_tag(t) != LK_EXPR_LIT || lk_obj_tag(lk_ctor_get(t, 0u)) != LK_LIT_STR) {
@@ -952,7 +1056,7 @@ extern \"C\" u32 lk_tc_is_unit_like(LkTypeChecker *tc, u64 t) {
     return LK_TC_FALSE;
   }
   u64 i_name = lk_ctor_get(head_i, 0u);
-  if (lk_tc_is_non_rec_structure(tc, i_name) == 0u) {
+  if (lk_tc_has_eta(tc, i_name) == 0u) {
     return LK_TC_FALSE;
   }
   u64 ctor_name = lk_tc_get_first_cnstr(tc, i_name);
@@ -1164,13 +1268,13 @@ run_cmd
     (lkTcDefEqCppSrc1 ++ lkTcDefEqCppSrc2 ++ lkTcDefEqCppSrc3) (forceExpose := true)
     (emitWf := true) (pruneInline := true) (cyclic := true)
 
-/-- All `26` C++0 definitional-equality functions. -/
+/-- All `27` C++0 definitional-equality functions. -/
 @[expose] def lkTcDefEq_fns : List Fn :=
   lkTcDefEqSrc_fns
 
 end
 
-#guard lkTcDefEq_fns.length == 26
+#guard lkTcDefEq_fns.length == 27
 #guard lkTcDefEq_fns.all (fun f => f.as.length <= 6)
 
 public section

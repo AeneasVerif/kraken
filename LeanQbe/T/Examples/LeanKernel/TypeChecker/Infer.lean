@@ -28,7 +28,7 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # Cyclic C++0 Type Inference & Checking (`TypeChecker/Infer`)
 
-100% architecture-free (`0` ISA imports, `<= std3`) faithful C++0 port of Lean `4.37.0`
+100% architecture-free (`0` ISA imports, `<= std3`) faithful C++0 port of Lean `4.38.0`
 `type_checker::{infer_fvar, infer_lit, infer_constant, infer_lambda, infer_pi, infer_app,
 infer_let, infer_proj, infer_type_core, infer, check}` (`src/kernel/type_checker.cpp:93-365`):
 - All 12 `Expr` constructors with exact upstream checks, `st->infer_type_{chk,inf}` dual
@@ -40,8 +40,8 @@ infer_let, infer_proj, infer_type_core, infer, check}` (`src/kernel/type_checker
   for `let`), extending `lctx` strictly AFTER domain/value checking.
 - `infer_app`: `eagerReduce` scope (`ScopedEagerReduce`) in check mode; batched `infer_only`
   spine with lazy `instantiate_rev`.
-- `infer_proj`: exact `is_prop` Prop-elimination checks on BOTH dependent intermediate fields
-  AND the target field (`type_checker.cpp:267-284`).
+- `infer_proj`: gated directly by `I_val.has_projections()` and `args.size() == nparams`
+  (`type_checker.cpp:253-283`).
 -/
 
 set_option autoImplicit false
@@ -473,9 +473,9 @@ extern \"C\" u64 lk_tc_infer_let(LkTypeChecker *tc, u64 e0, u32 infer_only) {
   return res;
 }
 
-/* Helper: step through `idx` structure fields & enforce exact Prop-elimination guards. */
+/* Helper: step through `idx` structure fields (`type_checker.cpp:269-283`). */
 extern \"C\" u64 lk_tc_infer_proj_fields(
-    LkTypeChecker *tc, u64 e, u64 r_init, u64 idx, u32 is_prop_type) {
+    LkTypeChecker *tc, u64 e, u64 r_init, u64 idx) {
   LkRuntime *rt = tc->st->rt;
   u64 sname = lk_ctor_get(e, 0u);
   u64 pe = lk_ctor_get(e, 2u);
@@ -494,16 +494,6 @@ extern \"C\" u64 lk_tc_infer_proj_fields(
     }
     u64 body = lk_ctor_get(r.raw(), 2u);
     if (lk_expr_has_loose_bvars(body) != 0u) {
-      if (is_prop_type == LK_TC_TRUE) {
-        u32 dp = lk_tc_is_prop(tc, lk_ctor_get(r.raw(), 1u));
-        if (dp == LK_TC_ERR) {
-          return 0ULL;
-        }
-        if (dp == LK_TC_FALSE) {
-          lk_tc_set_err(tc, LK_ERR_INVALID_PROJ, e, 0ULL, sname);
-          return 0ULL;
-        }
-      }
       lk_inc(sname);
       lk_inc(pe);
       u64 pr = lk_expr_mk_proj(rt, sname, lk_box(i), pe);
@@ -535,21 +525,10 @@ extern \"C\" u64 lk_tc_infer_proj_fields(
   }
   u64 dom = lk_ctor_get(r.raw(), 1u);
   lk_inc(dom);
-  r.reset(dom);
-  if (is_prop_type == LK_TC_TRUE) {
-    u32 fp = lk_tc_is_prop(tc, r.raw());
-    if (fp == LK_TC_ERR) {
-      return 0ULL;
-    }
-    if (fp == LK_TC_FALSE) {
-      lk_tc_set_err(tc, LK_ERR_INVALID_PROJ, e, 0ULL, sname);
-      return 0ULL;
-    }
-  }
-  return r.steal();
+  return dom;
 }
 
-/* Upstream `infer_proj` (`type_checker.cpp:240-285`): exact Prop-elim guards! */
+/* Upstream `infer_proj` (`type_checker.cpp:240-283`): `has_projections` + `nparams` check. */
 extern \"C\" u64 lk_tc_infer_proj(LkTypeChecker *tc, u64 e, u32 infer_only) {
   LkTcState *st = tc->st;
   LkRuntime *rt = st->rt;
@@ -598,20 +577,26 @@ extern \"C\" u64 lk_tc_infer_proj(LkTypeChecker *tc, u64 e, u32 infer_only) {
     return 0ULL;
   }
   u64 i_val = lk_cinfo_val(i_info);
+  if (lk_induct_val_has_projections(i_val) == 0u) {
+    lk_tc_set_err(tc, LK_ERR_INVALID_PROJ, e, 0ULL, sname);
+    return 0ULL;
+  }
   u64 np_raw = lk_induct_val_nparams(i_val);
-  u64 ni_raw = lk_induct_val_nindices(i_val);
-  if (lk_induct_val_num_ctors(i_val) != 1ULL ||
-      (np_raw & LK_SCALAR_MASK) == 0ULL || (ni_raw & LK_SCALAR_MASK) == 0ULL) {
+  if ((np_raw & LK_SCALAR_MASK) == 0ULL) {
     lk_tc_set_err(tc, LK_ERR_INVALID_PROJ, e, 0ULL, sname);
     return 0ULL;
   }
   u64 nparams = np_raw >> 1ULL;
-  u64 nindices = ni_raw >> 1ULL;
-  if (args.size() != nparams + nindices) {
+  if (args.size() != nparams) {
     lk_tc_set_err(tc, LK_ERR_INVALID_PROJ, e, 0ULL, sname);
     return 0ULL;
   }
-  u64 ctor_nm = lk_list_head(lk_induct_val_ctors(i_val));
+  u64 ctors = lk_induct_val_ctors(i_val);
+  if ((ctors & LK_SCALAR_MASK) != 0ULL) {
+    lk_tc_set_err(tc, LK_ERR_INVALID_PROJ, e, 0ULL, sname);
+    return 0ULL;
+  }
+  u64 ctor_nm = lk_list_head(ctors);
   u64 c_info = lk_env_find(pool, env, ctor_nm);
   if (c_info == 0ULL) {
     lk_tc_set_err(tc, LK_ERR_UNKNOWN_CONSTANT, e, 0ULL, ctor_nm);
@@ -643,11 +628,7 @@ extern \"C\" u64 lk_tc_infer_proj(LkTypeChecker *tc, u64 e, u32 infer_only) {
     r.reset(nxt);
     i = i + 1ULL;
   }
-  u32 is_prop_type = lk_tc_is_prop(tc, own_type.raw());
-  if (is_prop_type == LK_TC_ERR) {
-    return 0ULL;
-  }
-  return lk_tc_infer_proj_fields(tc, e, r.raw(), idx, is_prop_type);
+  return lk_tc_infer_proj_fields(tc, e, r.raw(), idx);
 }
 
 /* Helper: tag dispatch of `infer_type_core` across all 12 `Expr` constructors. */

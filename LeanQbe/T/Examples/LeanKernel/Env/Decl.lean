@@ -120,10 +120,10 @@ c0_header! "lk_decl.h" "
 #define LK_QUOT_LIFT               2u
 #define LK_QUOT_IND                3u
 
-/* Lean ABI version toggle: 0 = Lean 4.37.0 (default on main, [J1-d]-safe),
- * 1 = Lean 4.38.0 (SCALE-1: 7 InductiveVal scalars + 5 InductiveType scalars). */
+/* Lean ABI version toggle: 0 = Lean 4.37.0,
+ * 1 = Lean 4.38.0 (default: 7 InductiveVal scalars + 5 InductiveType scalars). */
 #ifndef LK_LEAN_ABI_4_38
-#define LK_LEAN_ABI_4_38           0
+#define LK_LEAN_ABI_4_38           1
 #endif
 
 /* Exact LP64 scalar offsets from m_objs (actual byte offset = o + 8 + off) */
@@ -137,21 +137,25 @@ c0_header! "lk_decl.h" "
 #define LK_INDDECL_IS_UNSAFE_OFF   24u
 
 #if LK_LEAN_ABI_4_38
-#define LK_INDVAL_SCALAR_SZ          7u
-#define LK_INDVAL_IS_REC_OFF         48u
-#define LK_INDVAL_IS_UNSAFE_OFF      49u
-#define LK_INDVAL_IS_IMPRED_OFF      50u
-#define LK_INDVAL_IS_K_OFF           51u
-#define LK_INDVAL_HAS_PROJS_OFF      52u
-#define LK_INDVAL_HAS_ETA_OFF        53u
-#define LK_INDVAL_HAS_LARGE_ELIM_OFF 54u
-#define LK_INDVAL_IS_REFL_OFF        50u
-#define LK_INDTYPE_SCALAR_SZ         5u
-#define LK_INDTYPE_SCALAR0_OFF       24u
-#define LK_INDTYPE_SCALAR1_OFF       25u
-#define LK_INDTYPE_SCALAR2_OFF       26u
-#define LK_INDTYPE_SCALAR3_OFF       27u
-#define LK_INDTYPE_SCALAR4_OFF       28u
+#define LK_INDVAL_SCALAR_SZ           7u
+#define LK_INDVAL_IS_REC_OFF          48u
+#define LK_INDVAL_IS_UNSAFE_OFF       49u
+#define LK_INDVAL_IS_IMPRED_OFF       50u
+#define LK_INDVAL_IS_K_OFF            51u
+#define LK_INDVAL_HAS_PROJS_OFF       52u
+#define LK_INDVAL_HAS_ETA_OFF         53u
+#define LK_INDVAL_HAS_LARGE_ELIM_OFF  54u
+#define LK_INDTYPE_SCALAR_SZ          5u
+#define LK_INDTYPE_IS_IMPRED_OFF      24u
+#define LK_INDTYPE_IS_K_OFF           25u
+#define LK_INDTYPE_HAS_PROJS_OFF      26u
+#define LK_INDTYPE_HAS_ETA_OFF        27u
+#define LK_INDTYPE_HAS_LARGE_ELIM_OFF 28u
+#define LK_INDTYPE_SCALAR0_OFF        24u
+#define LK_INDTYPE_SCALAR1_OFF        25u
+#define LK_INDTYPE_SCALAR2_OFF        26u
+#define LK_INDTYPE_SCALAR3_OFF        27u
+#define LK_INDTYPE_SCALAR4_OFF        28u
 #else
 #define LK_INDVAL_SCALAR_SZ          3u
 #define LK_INDVAL_IS_REC_OFF         48u
@@ -476,8 +480,24 @@ u32 lk_induct_val_is_unsafe(u64 v) {
   return lk_ctor_get_uint8(v, LK_INDVAL_IS_UNSAFE_OFF);
 }
 
-u32 lk_induct_val_is_reflexive(u64 v) {
-  return lk_ctor_get_uint8(v, LK_INDVAL_IS_REFL_OFF);
+u32 lk_induct_val_is_impredicative(u64 v) {
+  return lk_ctor_get_uint8(v, LK_INDVAL_IS_IMPRED_OFF);
+}
+
+u32 lk_induct_val_is_k(u64 v) {
+  return lk_ctor_get_uint8(v, LK_INDVAL_IS_K_OFF);
+}
+
+u32 lk_induct_val_has_projections(u64 v) {
+  return lk_ctor_get_uint8(v, LK_INDVAL_HAS_PROJS_OFF);
+}
+
+u32 lk_induct_val_has_eta(u64 v) {
+  return lk_ctor_get_uint8(v, LK_INDVAL_HAS_ETA_OFF);
+}
+
+u32 lk_induct_val_has_large_elim(u64 v) {
+  return lk_ctor_get_uint8(v, LK_INDVAL_HAS_LARGE_ELIM_OFF);
 }
 
 u64 lk_ctor_val_mk(LkRuntime *rt, u64 cval, u64 induct, u64 cidx, u64 nparams, u64 nfields) {
@@ -786,14 +806,14 @@ u64 lk_cinfo_num_lparams(u64 ci) {
   return lk_list_length(lk_cinfo_lparams(ci));
 }
 
-/* Upstream kernel `src/kernel/declaration.h:447-449`:
- * `is_theorem() || is_definition() || (allow_opaque && is_opaque())`. */
+/* Upstream Lean 4.38.0 kernel `src/kernel/declaration.h:474-476`:
+ * `is_definition() || (allow_opaque && (is_theorem() || is_opaque()))`. */
 u32 lk_cinfo_has_value(u64 ci, u32 allow_opaque) {
   u32 k = lk_obj_tag(ci);
-  if (k == LK_CINFO_DEFN || k == LK_CINFO_THM) {
+  if (k == LK_CINFO_DEFN) {
     return 1u;
   }
-  if (k == LK_CINFO_OPAQUE) {
+  if (k == LK_CINFO_THM || k == LK_CINFO_OPAQUE) {
     return (allow_opaque != 0u) ? 1u : 0u;
   }
   return 0u;
@@ -804,7 +824,7 @@ u64 lk_cinfo_value_or_null(u64 ci, u32 allow_opaque) {
   if (k == LK_CINFO_DEFN) {
     return lk_defn_val_value(lk_ctor_get(ci, 0u));
   }
-  if (k == LK_CINFO_THM) {
+  if (k == LK_CINFO_THM && allow_opaque != 0u) {
     return lk_thm_val_value(lk_ctor_get(ci, 0u));
   }
   if (k == LK_CINFO_OPAQUE && allow_opaque != 0u) {
@@ -915,6 +935,27 @@ u64 lk_indtype_mk(LkRuntime *rt, u64 name, u64 ty, u64 ctors) {
   return o;
 }
 
+u64 lk_indtype_mk_flags(LkRuntime *rt, u64 name, u64 ty, u64 ctors, u32 flags) {
+  u64 o = lk_alloc_ctor(rt, 0u, 3u, LK_INDTYPE_SCALAR_SZ);
+  if (o == 0ULL) {
+    (void)lk_dec(rt, name);
+    (void)lk_dec(rt, ty);
+    (void)lk_dec(rt, ctors);
+    return 0ULL;
+  }
+  lk_ctor_set(o, 0u, name);
+  lk_ctor_set(o, 1u, ty);
+  lk_ctor_set(o, 2u, ctors);
+#if LK_LEAN_ABI_4_38
+  lk_ctor_set_uint8(o, LK_INDTYPE_IS_IMPRED_OFF, flags & 1u);
+  lk_ctor_set_uint8(o, LK_INDTYPE_IS_K_OFF, (flags >> 1u) & 1u);
+  lk_ctor_set_uint8(o, LK_INDTYPE_HAS_PROJS_OFF, (flags >> 2u) & 1u);
+  lk_ctor_set_uint8(o, LK_INDTYPE_HAS_ETA_OFF, (flags >> 3u) & 1u);
+  lk_ctor_set_uint8(o, LK_INDTYPE_HAS_LARGE_ELIM_OFF, (flags >> 4u) & 1u);
+#endif
+  return o;
+}
+
 u64 lk_decl_mk_wrap(LkRuntime *rt, u32 tag, u64 payload) {
   if (tag > LK_DECL_MUTUAL_DEFN || tag == LK_DECL_QUOT_TAG) {
     (void)lk_dec(rt, payload);
@@ -1006,6 +1047,26 @@ u64 lk_indtype_type(u64 it) {
 
 u64 lk_indtype_ctors(u64 it) {
   return lk_ctor_get(it, 2u);
+}
+
+u32 lk_indtype_is_impredicative(u64 it) {
+  return lk_ctor_get_uint8(it, LK_INDTYPE_IS_IMPRED_OFF);
+}
+
+u32 lk_indtype_is_k(u64 it) {
+  return lk_ctor_get_uint8(it, LK_INDTYPE_IS_K_OFF);
+}
+
+u32 lk_indtype_has_projections(u64 it) {
+  return lk_ctor_get_uint8(it, LK_INDTYPE_HAS_PROJS_OFF);
+}
+
+u32 lk_indtype_has_eta(u64 it) {
+  return lk_ctor_get_uint8(it, LK_INDTYPE_HAS_ETA_OFF);
+}
+
+u32 lk_indtype_has_large_elim(u64 it) {
+  return lk_ctor_get_uint8(it, LK_INDTYPE_HAS_LARGE_ELIM_OFF);
 }
 
 u64 lk_ctor_decl_name(u64 cd) {
@@ -1199,9 +1260,9 @@ extern \"C\" u64 lk_cpp_decl_upcast_check(u64 raw_ci, u64 raw_rh, u64 raw_decl) 
 end
 
 #guard lkDeclHints_fns.length == 9
-#guard lkDeclVals_fns.length == 55
-#guard lkDeclCInfo_fns.length == 55
-#guard lkDecl_fns.length == 119
+#guard lkDeclVals_fns.length == 59
+#guard lkDeclCInfo_fns.length == 61
+#guard lkDecl_fns.length == 129
 #guard (lkDeclMod.fns.map Fn.name).eraseDups.length == lkDeclMod.fns.length
 #guard lkDeclMod.checkAcyclicTrie == true
 #guard lkDecl_fns.all (fun f => f.as.length <= 6)
@@ -1232,7 +1293,7 @@ theorem lkDeclVals_fns_wf : ∀ f ∈ lkDeclVals_fns, f.Wf := by
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_cval_mk_wf
   · exact lk_cval_name_wf
   · exact lk_cval_lparams_wf
@@ -1262,7 +1323,11 @@ theorem lkDeclVals_fns_wf : ∀ f ∈ lkDeclVals_fns, f.Wf := by
   · exact lk_induct_val_nnested_wf
   · exact lk_induct_val_is_rec_wf
   · exact lk_induct_val_is_unsafe_wf
-  · exact lk_induct_val_is_reflexive_wf
+  · exact lk_induct_val_is_impredicative_wf
+  · exact lk_induct_val_is_k_wf
+  · exact lk_induct_val_has_projections_wf
+  · exact lk_induct_val_has_eta_wf
+  · exact lk_induct_val_has_large_elim_wf
   · exact lk_ctor_val_mk_wf
   · exact lk_ctor_val_set_unsafe_wf
   · exact lk_ctor_val_induct_wf
@@ -1297,7 +1362,7 @@ theorem lkDeclCInfo_fns_wf : ∀ f ∈ lkDeclCInfo_fns, f.Wf := by
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_cinfo_mk_tag_wf
   · exact lk_cinfo_mk_ax_wf
   · exact lk_cinfo_mk_defn_wf
@@ -1330,6 +1395,7 @@ theorem lkDeclCInfo_fns_wf : ∀ f ∈ lkDeclCInfo_fns, f.Wf := by
   · exact lk_cinfo_is_quot_wf
   · exact lk_ctor_decl_mk_wf
   · exact lk_indtype_mk_wf
+  · exact lk_indtype_mk_flags_wf
   · exact lk_decl_mk_wrap_wf
   · exact lk_decl_mk_ax_wf
   · exact lk_decl_mk_defn_wf
@@ -1347,6 +1413,11 @@ theorem lkDeclCInfo_fns_wf : ∀ f ∈ lkDeclCInfo_fns, f.Wf := by
   · exact lk_indtype_name_wf
   · exact lk_indtype_type_wf
   · exact lk_indtype_ctors_wf
+  · exact lk_indtype_is_impredicative_wf
+  · exact lk_indtype_is_k_wf
+  · exact lk_indtype_has_projections_wf
+  · exact lk_indtype_has_eta_wf
+  · exact lk_indtype_has_large_elim_wf
   · exact lk_ctor_decl_name_wf
   · exact lk_ctor_decl_type_wf
   · exact lk_decl_is_unsafe_wf

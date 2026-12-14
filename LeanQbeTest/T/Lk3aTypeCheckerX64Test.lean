@@ -22,17 +22,17 @@ meta import LeanQbeTest.T.Lk3aTypeCheckerX64Plan
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# SysV x86-64 Automated Tarjan SCC Linking for Lean 4.37.0 `TypeChecker` (`Lk3aTypeCheckerX64Test`)
+# SysV x86-64 Automated Tarjan SCC Linking for Lean 4.38.0 `TypeChecker` (`Lk3aTypeCheckerX64Test`)
 
 Strictly x86-64 isolated leaf test (`0` `public import`, `0` Arm64/`Kraken.AArch64` imports,
 `<= std3`, `0` `sorry`, `0` `maxHeartbeats`):
 1. Runs compile-time arch-isolation guard (`checkEnvNoArm`).
-2. Assembles all `99` kernel-verified C++0 `TypeChecker` functions (`45` acyclic singletons + `1`
-   `54`-function mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) from parallel shards
+2. Assembles all `101` kernel-verified C++0 `TypeChecker` functions (`45` acyclic singletons + `1`
+   `56`-function mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) from parallel shards
    `Lk3aTypeCheckerX64S0..S7` and `Lk3aTypeCheckerX64Plan` into the closed `LinkedCertSccTables`
    (`lkTcX64SccCert`).
 3. Proves end-to-end SysV x86-64 host linking (`x64Target.Defined` + `x64Target.FnSpec` with
-   verified stack bound `≤ 131072`, `65536` for the cyclic SCC) for ALL `99` `TypeChecker`
+   verified stack bound `≤ 131072`, `65536` for the cyclic SCC) for ALL `101` `TypeChecker`
    functions via `LinkedCertSccTables.fnSpec_linked`, plus strict `<= std3` axiom audit!
 -/
 
@@ -242,9 +242,9 @@ run_cmd do
         Lean.mkConst fnsEqNm, Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm]
     addCertDef (ns ++ `lkTcX64SccCert) certTy certVal false
 
-/-! ## 2. Verified SysV x86-64 Host Linking Theorems (`ALL 99` Functions, `<= std3`) -/
+/-! ## 2. Verified SysV x86-64 Host Linking Theorems (`ALL 101` Functions, `<= std3`) -/
 
-theorem lkTcX64BudgetMod_len : lkTcX64BudgetMod.fns.length = 99 := rfl
+theorem lkTcX64BudgetMod_len : lkTcX64BudgetMod.fns.length = 101 := rfl
 
 private theorem lkTcX64BudgetMod_wf : ∀ f ∈ lkTcX64BudgetMod.toModule.fns, f.Wf := by
   intro f hf
@@ -275,15 +275,15 @@ private theorem lkTcX64_disj_ext :
   rw [h2] at h1
   cases h1
 
-/-- Verified SysV x86-64 `TypeChecker` chunk partition: all `99` functions (`45` acyclic
-singletons + `54`-fn mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) with every
+/-- Verified SysV x86-64 `TypeChecker` chunk partition: all `101` functions (`45` acyclic
+singletons + `56`-fn mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) with every
 stack bound `≤ 131072`. -/
 theorem lk3a_tc_x64_budget_bound (nm : Sym) :
     lkTcX64SccCert.bound nm ≤ 131072 :=
   lkTcX64SccCert.bound_le_max nm
 
 /-- End-to-end verified SysV x86-64 host linking (`x64Target.Defined` + `x64Target.FnSpec`) for
-ALL `99` Lean 4.37.0 `TypeChecker` functions (`lk_tc_whnf_core`, `lk_tc_whnf`,
+ALL `101` Lean 4.38.0 `TypeChecker` functions (`lk_tc_whnf_core`, `lk_tc_whnf`,
 `lk_tc_reduce_recursor`, `lk_tc_infer_type_core`, `lk_tc_infer`, `lk_tc_check`,
 `lk_tc_is_def_eq_core`, `lk_tc_is_def_eq`, etc.)! -/
 theorem lk3a_tc_x64_all_fnSpec (Γ₀ : Env)

@@ -477,7 +477,11 @@ extern u64 lk_induct_val_nindices(u64 v);
 extern u64 lk_induct_val_nnested(u64 v);
 extern u32 lk_induct_val_is_rec(u64 v);
 extern u32 lk_induct_val_is_unsafe(u64 v);
-extern u32 lk_induct_val_is_reflexive(u64 v);
+extern u32 lk_induct_val_is_impredicative(u64 v);
+extern u32 lk_induct_val_is_k(u64 v);
+extern u32 lk_induct_val_has_projections(u64 v);
+extern u32 lk_induct_val_has_eta(u64 v);
+extern u32 lk_induct_val_has_large_elim(u64 v);
 extern u64 lk_ctor_val_mk(LkRuntime *rt, u64 cval, u64 induct, u64 cidx, u64 nparams, u64 nfields);
 extern u64 lk_ctor_val_set_unsafe(u64 o, u32 is_unsafe);
 extern u64 lk_ctor_val_cidx(u64 v);
@@ -515,6 +519,12 @@ extern u32 lk_cinfo_is_ax(u64 ci);
 extern u32 lk_cinfo_is_rec(u64 ci);
 extern u64 lk_ctor_decl_mk(LkRuntime *rt, u64 name, u64 ty);
 extern u64 lk_indtype_mk(LkRuntime *rt, u64 name, u64 ty, u64 ctors);
+extern u64 lk_indtype_mk_flags(LkRuntime *rt, u64 name, u64 ty, u64 ctors, u32 flags);
+extern u32 lk_indtype_is_impredicative(u64 it);
+extern u32 lk_indtype_is_k(u64 it);
+extern u32 lk_indtype_has_projections(u64 it);
+extern u32 lk_indtype_has_eta(u64 it);
+extern u32 lk_indtype_has_large_elim(u64 it);
 extern u64 lk_decl_mk_ax(LkRuntime *rt, u64 v);
 extern u64 lk_decl_mk_defn(LkRuntime *rt, u64 v);
 extern u64 lk_decl_mk_thm(LkRuntime *rt, u64 v);
@@ -581,7 +591,7 @@ u64 lk2c_test_decl_all8(u64 arena, u64 arena_len) {
   lk_inc(cv);
   u64 vInd = lk_induct_val_finish(rt,
     lk_induct_val_mk(rt, cv, lk_box(2ULL), lk_box(1ULL), lk_list_nil(), lk_list_nil()),
-    lk_box(3ULL), 5u);
+    lk_box(3ULL), 0x55u);
   lk_inc(cv); lk_inc(nm);
   u64 vCtr = lk_ctor_val_set_unsafe(
     lk_ctor_val_mk(rt, cv, nm, lk_box(1ULL), lk_box(2ULL), lk_box(4ULL)), 1u);
@@ -596,7 +606,9 @@ u64 lk2c_test_decl_all8(u64 arena, u64 arena_len) {
       lk_defn_val_hints(vDef) != rh7 || lk_opaque_val_is_unsafe(vOpq) != 1u ||
       lk_quot_val_kind(vQt) != LK_QUOT_LIFT || lk_unbox(lk_induct_val_nnested(vInd)) != 3ULL ||
       lk_induct_val_is_rec(vInd) != 1u || lk_induct_val_is_unsafe(vInd) != 0u ||
-      lk_induct_val_is_reflexive(vInd) != 1u || lk_unbox(lk_ctor_val_nfields(vCtr)) != 4ULL ||
+      lk_induct_val_is_impredicative(vInd) != 1u || lk_induct_val_is_k(vInd) != 0u ||
+      lk_induct_val_has_projections(vInd) != 1u || lk_induct_val_has_eta(vInd) != 0u ||
+      lk_induct_val_has_large_elim(vInd) != 1u || lk_unbox(lk_ctor_val_nfields(vCtr)) != 4ULL ||
       lk_ctor_val_is_unsafe(vCtr) != 1u || lk_unbox(lk_rec_val_nminors(vRec)) != 2ULL ||
       lk_rec_val_k(vRec) != 1u || lk_rec_val_is_unsafe(vRec) != 1u) {
     return 104ULL;
@@ -616,10 +628,11 @@ u64 lk2c_test_decl_all8(u64 arena, u64 arena_len) {
       lk_cinfo_is_ax(c0) != 1u || lk_cinfo_is_defn(c1) != 1u || lk_cinfo_is_thm(c2) != 1u ||
       lk_cinfo_is_induct(c5) != 1u || lk_cinfo_is_ctor(c6) != 1u || lk_cinfo_is_rec(c7) != 1u ||
       lk_cinfo_name(c1) != nm || lk_cinfo_num_lparams(c1) != 1ULL ||
-      lk_cinfo_has_value(c1, 0u) != 1u || lk_cinfo_has_value(c2, 0u) != 1u ||
+      lk_cinfo_has_value(c1, 0u) != 1u || lk_cinfo_has_value(c2, 0u) != 0u ||
       lk_cinfo_has_value(c2, 1u) != 1u || lk_cinfo_has_value(c3, 0u) != 0u ||
       lk_cinfo_has_value(c3, 1u) != 1u ||
       lk_cinfo_has_value(c0, 1u) != 0u || lk_cinfo_value_or_null(c1, 0u) != b0 ||
+      lk_cinfo_value_or_null(c2, 0u) != 0ULL || lk_cinfo_value_or_null(c2, 1u) != b0 ||
       lk_cinfo_hints(c1) != rh7 || lk_cinfo_hints(c2) != LK_RH_OPAQUE ||
       lk_cinfo_is_partial(c1) != 1u || lk_cinfo_is_partial(c2) != 0u ||
       lk_cinfo_is_unsafe(c0) != 1u || lk_cinfo_is_unsafe(c1) != 0u ||
@@ -631,7 +644,12 @@ u64 lk2c_test_decl_all8(u64 arena, u64 arena_len) {
   lk_inc(nm); lk_inc(s0);
   u64 cd = lk_ctor_decl_mk(rt, nm, s0);
   lk_inc(nm); lk_inc(s0);
-  u64 it = lk_indtype_mk(rt, nm, s0, lk_list_cons(rt, cd, lk_list_nil()));
+  u64 it = lk_indtype_mk_flags(rt, nm, s0, lk_list_cons(rt, cd, lk_list_nil()), 0x15u);
+  if (lk_indtype_is_impredicative(it) != 1u || lk_indtype_is_k(it) != 0u ||
+      lk_indtype_has_projections(it) != 1u || lk_indtype_has_eta(it) != 0u ||
+      lk_indtype_has_large_elim(it) != 1u) {
+    return 106ULL;
+  }
   u64 d0 = lk_decl_mk_ax(rt, vAx);
   lk_inc(vDef);
   u64 d1 = lk_decl_mk_defn(rt, vDef);
@@ -1860,7 +1878,18 @@ private def lk2cLiveLeanOracleDriver : String :=
   "extern uint8_t lean_opaque_val_is_unsafe(lean_object *v);\n" ++
   "extern uint8_t lean_inductive_val_is_rec(lean_object *v);\n" ++
   "extern uint8_t lean_inductive_val_is_unsafe(lean_object *v);\n" ++
-  "extern uint8_t lean_inductive_val_is_reflexive(lean_object *v);\n" ++
+  "extern uint8_t lean_inductive_val_is_impredicative(lean_object *v);\n" ++
+  "extern uint8_t lean_inductive_val_is_k(lean_object *v);\n" ++
+  "extern uint8_t lean_inductive_val_has_projections(lean_object *v);\n" ++
+  "extern uint8_t lean_inductive_val_has_eta(lean_object *v);\n" ++
+  "extern uint8_t lean_inductive_val_has_large_elim(lean_object *v);\n" ++
+  "extern lean_object *lean_mk_inductive_type(lean_object *nm, lean_object *ty,\n" ++
+  "  lean_object *cs, uint8_t imp, uint8_t ik, uint8_t hp, uint8_t he, uint8_t hle);\n" ++
+  "extern uint8_t lean_inductive_type_is_impredicative(lean_object *v);\n" ++
+  "extern uint8_t lean_inductive_type_is_k(lean_object *v);\n" ++
+  "extern uint8_t lean_inductive_type_has_projections(lean_object *v);\n" ++
+  "extern uint8_t lean_inductive_type_has_eta(lean_object *v);\n" ++
+  "extern uint8_t lean_inductive_type_has_large_elim(lean_object *v);\n" ++
   "extern uint8_t lean_constructor_val_is_unsafe(lean_object *v);\n" ++
   "extern uint8_t lean_recursor_k(lean_object *v);\n" ++
   "extern uint8_t lean_recursor_is_unsafe(lean_object *v);\n" ++
@@ -1869,7 +1898,8 @@ private def lk2cLiveLeanOracleDriver : String :=
   "  lean_object *ty, lean_object *val, lean_object *hints, uint8_t safety, lean_object *all);\n" ++
   "extern lean_object *lean_mk_inductive_val(lean_object *n, lean_object *lps,\n" ++
   "  lean_object *ty, lean_object *np, lean_object *ni, lean_object *all,\n" ++
-  "  lean_object *ctors, lean_object *nn, uint8_t ir, uint8_t iu, uint8_t irefl);\n" ++
+  "  lean_object *ctors, lean_object *nn, uint8_t ir, uint8_t iu, uint8_t imp,\n" ++
+  "  uint8_t ik, uint8_t hp, uint8_t he, uint8_t hle);\n" ++
   "extern lean_object *lean_mk_constructor_val(lean_object *n, lean_object *lps,\n" ++
   "  lean_object *ty, lean_object *ind, lean_object *cidx, lean_object *np,\n" ++
   "  lean_object *nf, uint8_t iu);\n" ++
@@ -1946,24 +1976,45 @@ private def lk2cLiveLeanOracleDriver : String :=
   "  lean_mark_persistent(b0); lean_mark_persistent(lps);\n" ++
   "  lean_object *dv = lean_mk_definition_val(nm, lps, s0, b0, u2p(rh7), 2, lean_box(0));\n" ++
   "  lean_object *iv = lean_mk_inductive_val(nm, lps, s0, lean_box(2), lean_box(1),\n" ++
-  "    lean_box(0), lean_box(0), lean_box(3), 1, 0, 1);\n" ++
+  "    lean_box(0), lean_box(0), lean_box(3), 1, 0, 1, 0, 1, 0, 1);\n" ++
+  "  lean_object *it438 = lean_mk_inductive_type(nm, s0, lean_box(0), 1, 0, 1, 0, 1);\n" ++
   "  lean_object *cv2 = lean_mk_constructor_val(nm, lps, s0, nm, lean_box(1),\n" ++
   "    lean_box(2), lean_box(4), 1);\n" ++
   "  lean_object *rv = lean_mk_recursor_val(nm, lps, s0, lean_box(0), lean_box(2),\n" ++
   "    lean_box(1), lean_box(1), lean_box(2), lean_box(0), 1, 1);\n" ++
   "  lean_object *qv = lean_mk_quot_val(nm, lps, s0, 2);\n" ++
-  "  lean_mark_persistent(dv); lean_mark_persistent(iv); lean_mark_persistent(cv2);\n" ++
-  "  lean_mark_persistent(rv); lean_mark_persistent(qv);\n" ++
+  "  lean_mark_persistent(dv); lean_mark_persistent(iv); lean_mark_persistent(it438);\n" ++
+  "  lean_mark_persistent(cv2); lean_mark_persistent(rv); lean_mark_persistent(qv);\n" ++
   "  if (lk_defn_val_safety(p2u(dv)) != lean_definition_val_get_safety(dv) ||\n" ++
   "      lk_defn_val_hints(p2u(dv)) != rh7 || lk_defn_val_value(p2u(dv)) != p2u(b0) ||\n" ++
   "      lk_induct_val_is_rec(p2u(iv)) != lean_inductive_val_is_rec(iv) ||\n" ++
   "      lk_induct_val_is_unsafe(p2u(iv)) != lean_inductive_val_is_unsafe(iv) ||\n" ++
-  "      lk_induct_val_is_reflexive(p2u(iv)) != lean_inductive_val_is_reflexive(iv) ||\n" ++
+  "      lk_induct_val_is_impredicative(p2u(iv)) != lean_inductive_val_is_impredicative(iv) ||\n" ++
+  "      lk_induct_val_is_k(p2u(iv)) != lean_inductive_val_is_k(iv) ||\n" ++
+  "      lk_induct_val_has_projections(p2u(iv)) != lean_inductive_val_has_projections(iv) ||\n" ++
+  "      lk_induct_val_has_eta(p2u(iv)) != lean_inductive_val_has_eta(iv) ||\n" ++
+  "      lk_induct_val_has_large_elim(p2u(iv)) != lean_inductive_val_has_large_elim(iv) ||\n" ++
+  "      lk_indtype_is_impredicative(p2u(it438)) !=\n" ++
+  "        lean_inductive_type_is_impredicative(it438) ||\n" ++
+  "      lk_indtype_is_k(p2u(it438)) != lean_inductive_type_is_k(it438) ||\n" ++
+  "      lk_indtype_has_projections(p2u(it438)) !=\n" ++
+  "        lean_inductive_type_has_projections(it438) ||\n" ++
+  "      lk_indtype_has_eta(p2u(it438)) != lean_inductive_type_has_eta(it438) ||\n" ++
+  "      lk_indtype_has_large_elim(p2u(it438)) != lean_inductive_type_has_large_elim(it438) ||\n" ++
   "      lk_ctor_val_is_unsafe(p2u(cv2)) != lean_constructor_val_is_unsafe(cv2) ||\n" ++
   "      lk_rec_val_k(p2u(rv)) != lean_recursor_k(rv) ||\n" ++
   "      lk_rec_val_is_unsafe(p2u(rv)) != lean_recursor_is_unsafe(rv) ||\n" ++
   "      lk_quot_val_kind(p2u(qv)) != 2u) {\n" ++
   "    fprintf(stderr, \"DIFF *Val live libleanshared\\n\"); return 20;\n" ++
+  "  }\n" ++
+  "  uint64_t lkIt438 = lk_indtype_mk_flags(rt, p2u(nm), p2u(s0), 1ULL, 0x15u);\n" ++
+  "  lean_mark_persistent(u2p(lkIt438));\n" ++
+  "  if (lean_inductive_type_is_impredicative(u2p(lkIt438)) != 1 ||\n" ++
+  "      lean_inductive_type_is_k(u2p(lkIt438)) != 0 ||\n" ++
+  "      lean_inductive_type_has_projections(u2p(lkIt438)) != 1 ||\n" ++
+  "      lean_inductive_type_has_eta(u2p(lkIt438)) != 0 ||\n" ++
+  "      lean_inductive_type_has_large_elim(u2p(lkIt438)) != 1) {\n" ++
+  "    fprintf(stderr, \"DIFF lk_indtype_mk_flags live libleanshared\\n\"); return 21;\n" ++
   "  }\n" ++
   "  /* 3. Our lk_cinfo_mk_* -> read by live libleanshared.so l_Lean_ConstantInfo_* */\n" ++
   "  uint64_t ciDef = lk_cinfo_mk_defn(rt, p2u(dv));\n" ++
@@ -1986,9 +2037,8 @@ private def lk2cLiveLeanOracleDriver : String :=
   "    if (lean_obj_tag(o) != (unsigned)i || lk_cinfo_kind(cis[i]) != (uint32_t)i) return 30;\n" ++
   "    if (l_Lean_ConstantInfo_isUnsafe(o) != lk_cinfo_is_unsafe(cis[i])) return 31;\n" ++
   "    if (l_Lean_ConstantInfo_isPartial(o) != lk_cinfo_is_partial(cis[i])) return 32;\n" ++
-  "    /* Kernel `declaration.h:447`: `thmInfo` (tag 2) has value even when `allow_opaque == 0`. */
-    uint32_t exp_hv0 = (i == 2) ? 1u : (uint32_t)l_Lean_ConstantInfo_hasValue(o, 0);
-    if (exp_hv0 != lk_cinfo_has_value(cis[i], 0u)) return 33;\n" ++
+  "    /* Lean 4.38.0 declaration.h:474: has_value(0) is true ONLY for defnInfo. */\n" ++
+  "    if (l_Lean_ConstantInfo_hasValue(o, 0) != lk_cinfo_has_value(cis[i], 0u)) return 33;\n" ++
   "    if (l_Lean_ConstantInfo_hasValue(o, 1) != lk_cinfo_has_value(cis[i], 1u)) return 34;\n" ++
   "    if (p2u(l_Lean_ConstantInfo_hints(o)) != lk_cinfo_hints(cis[i])) return 35;\n" ++
   "    if (l_Lean_ConstantInfo_isDefinition(o) != lk_cinfo_is_defn(cis[i])) return 36;\n" ++

@@ -173,12 +173,12 @@ typedef struct {
 #define LK_DEF_SAFETY_PARTIAL     2u
 #define LK_H_RHINTS_REGULAR       2u
 
-/* Lean ABI version selector: 0 = 4.37.0 (default on main), 1 = 4.38.0+ (SCALE-1).
+/* Lean ABI version selector: 0 = 4.37.0, 1 = 4.38.0+ (default).
  * 4.37.0 InductiveVal has 3 scalar bools (+48..+50): isRec, isUnsafe, isReflexive.
  * 4.38.0 InductiveVal has 7 scalar bools (+48..+54): isRec, isUnsafe, isImpredicative,
  * isK, hasProjections, hasEta, hasLargeElim. */
 #ifndef LK_LEAN_ABI_4_38
-#define LK_LEAN_ABI_4_38          0
+#define LK_LEAN_ABI_4_38          1
 #endif
 
 #define LK_AXIOM_IS_UNSAFE_OFF    8u

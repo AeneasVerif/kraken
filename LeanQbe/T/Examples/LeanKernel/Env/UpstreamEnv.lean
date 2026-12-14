@@ -98,7 +98,12 @@ c0_header! "lk_upstream_env.h" "
 #define LK_UP_PHM_ENTRY_NULL       2u
 #define LK_UP_PHM_SHIFT            5ULL
 #define LK_UP_PHM_MASK             31ULL
-#define LK_UP_PHM_MAX_DEPTH        13u
+#define LK_UP_PHM_MAX_DEPTH        14u
+
+/* Distinct fail-closed sentinel returned by `lk_up_itree_find*` / `lk_up_env_find` when
+ * encountering an unforced `ImportedTree.lazy` thunk (`m_value == 0ULL`). Invalid as a
+ * tagged scalar (bit 0 = 0) and invalid as an 8-byte aligned Lean object pointer. */
+#define LK_UP_FIND_UNFORCED        2ULL
 
 /* ImportedTree / ConstTrie / Option tags */
 #define LK_UP_ITREE_MOD            0u
@@ -359,12 +364,12 @@ u64 lk_up_itree_find(u64 tree, u64 *path, u64 idx) {
       u64 cs = lk_ctor_get(tree, 2u);
       if (tag == LK_UP_ITREE_LAZY) {
         if (lk_up_is_ptr(cs) == 0u || lk_obj_tag(cs) != LK_TAG_THUNK) {
-          return 0ULL;
+          return LK_UP_FIND_UNFORCED;
         }
         LkThunk *th = (LkThunk *)cs;
         u64 forced = th->m_value;
         if (forced == 0ULL) {
-          return 0ULL;
+          return LK_UP_FIND_UNFORCED;
         }
         cs = forced;
       }
@@ -459,12 +464,12 @@ u64 lk_up_itree_find_noalloc(u64 tree, u64 name, u64 idx) {
       u64 cs = lk_ctor_get(tree, 2u);
       if (tag == LK_UP_ITREE_LAZY) {
         if (lk_up_is_ptr(cs) == 0u || lk_obj_tag(cs) != LK_TAG_THUNK) {
-          return 0ULL;
+          return LK_UP_FIND_UNFORCED;
         }
         LkThunk *th = (LkThunk *)cs;
         u64 forced = th->m_value;
         if (forced == 0ULL) {
-          return 0ULL;
+          return LK_UP_FIND_UNFORCED;
         }
         cs = forced;
       }
@@ -634,13 +639,11 @@ u64 lk_up_import_alloc_shell(LkRuntime *rt, u64 src) {
     u64 cs_sz = (hdr >> 32ULL) & 0xFFFFULL;
     u32 num_objs = (u32)((hdr >> 48ULL) & 255ULL);
     u64 base_sz = 8ULL + (((u64)num_objs) << 3ULL);
-    if (cs_sz < base_sz || cs_sz - base_sz > 1024ULL) {
+    if (cs_sz < base_sz || cs_sz - base_sz > (u64)LK_MAX_CTOR_SCALARS_SIZE) {
       return 0ULL;
     }
     u64 raw_sc = cs_sz - base_sz;
-    u32 sc_arg = (raw_sc > (u64)LK_MAX_CTOR_SCALARS_SIZE)
-      ? LK_MAX_CTOR_SCALARS_SIZE : (u32)raw_sc;
-    u64 dst = lk_alloc_ctor(rt, tag, num_objs, sc_arg);
+    u64 dst = lk_alloc_ctor(rt, tag, num_objs, (u32)raw_sc);
     if (dst == 0ULL) {
       return 0ULL;
     }

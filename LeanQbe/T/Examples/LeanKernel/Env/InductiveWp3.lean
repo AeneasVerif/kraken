@@ -53,22 +53,25 @@ meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 
 /-!
-# Closed `197`-Fn `ModuleOk`, Live Bridges, Witnesses & Cert (`Env/InductiveWp3.lean`)
+# Closed `199`-Fn `ModuleOk`, Live Bridges, Witnesses & Cert (`Env/InductiveWp3.lean`)
 
 Architecture-isolated (`0` ISA imports, `0` `Accel/` imports, `XPost := False`, `<= std3`, `0`
 `sorry`) top-level hub for the `Env/Inductive` FrameCalc WP verification suite:
 1. **`lk_ind_init_k_target_wp`** + **`lk_ind_init_k_target_wp_sound`** (`→ VInductDecl.IsKTarget`,
-   preserving the read-only `mR` heap across `lk_level_normalizes_to_zero`),
-2. **`lk_ind_state_destroy_wp`** (non-vacuous suffix-framed `lkIndRecInfosDestroyChain` supporting
-   arbitrary non-zero `idxData`/`minData`) + **`lk_ind_state_destroy_rollback_sound`** (threading
-   live C0 `LkEnv` hash-table slot erasure through `lk_env_erase` to `lkEnvRollbackPure_restores`),
-3. **Closed `197`-Function `ModuleOk` Certificate** (`lkIndWpCertMod_moduleOk`, `lkIndWpCertUnit`),
+   validating Lean 4.38.0 explicit `is_k` flags while preserving `mR` across
+   `lk_level_normalizes_to_zero`),
+2. **`lk_ind_state_destroy_wp`** (non-vacuous suffix-framed `lkIndRecInfosDestroyChain` plus
+   4.38.0 `m_has_eta`/`m_has_projs`/`nindices` frees) + **`lk_ind_state_destroy_rollback_sound`**
+   (threading live C0 `LkEnv` hash-table slot erasure through `lk_env_erase` to
+   `lkEnvRollbackPure_restores`),
+3. **Closed `199`-Function `ModuleOk` Certificate** (`lkIndWpCertMod_moduleOk`, `lkIndWpCertUnit`,
+   including `lk_indtype_is_k` and `lk_ind_check_large_elim`),
 4. **Concrete Finite `Mem 64` Closed-Env Non-Vacuity Witnesses**:
    - `nv_lk_ind_wp_objvec_destroy`,
    - `nv_lk_ind_init_k_target_sound` (concrete `k = 1#32` & `VInductDecl.IsKTarget`),
    - `nv_lk_ind_state_destroy_nonzero_infos` (concrete non-zero `recPtr`/`idxData`/`minData`),
    - `nv_lk_ind_state_destroy_rollback` (concrete live `LkEnv` rollback restoring `LkEnv.empty`),
-5. **Unified `LkIndWpCert`** (packaging the `197`-fn `ModuleOk`, all `7` `InductiveWp2` WP
+5. **Unified `LkIndWpCert`** (packaging the `199`-fn `ModuleOk`, all `7` `InductiveWp2` WP
    theorems, all `6` honest `Func.wp` soundness bridges, and witnesses) + `#assert_std3`.
 -/
 
@@ -129,40 +132,46 @@ public section
       hdr.tag = 7#8 ∧ (LeanObjHdr.bytesRep.atPtr e hdr ⋆ cell64 (e + 24#64) body ⋆ R) m ∧
       lkPiArityAt m n body
 
-/-- Exact WP contract for `lk_ind_init_k_target` (`inductive.cpp:582-604`). -/
+/-- Exact WP contract for `lk_ind_init_k_target` (`inductive.cpp:552-578`, Lean 4.38.0). -/
 @[expose] def lkIndInitKTargetSpec : Spec [i64] [i32] :=
   fun (st, ()) m Q _ =>
-    ∃ (rt nparams resLvl indData indSz : BitVec 64) (oldK : BitVec 32) (R : Mem 64 → Prop),
+    ∃ (rt nparams resLvl indData indSz it0 : BitVec 64) (oldK : BitVec 32) (k0 : BitVec 8)
+      (R Rk0 : Mem 64 → Prop),
       (cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆ cell64 (st + 112#64) resLvl ⋆
        cell (t := i32) (st + 124#64) oldK ⋆ cell64 (st + 168#64) indData ⋆
        cell64 (st + 176#64) indSz ⋆ R) m ∧
+      (cell64 indData it0 ⋆ cell (t := i8) (it0 + 33#64) k0 ⋆ Rk0) m ∧
+      let kVal : BitVec 32 := if k0 ≠ 0#8 then 1#32 else 0#32
       ∀ m1,
         (cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆ cell64 (st + 112#64) resLvl ⋆
-         cell (t := i32) (st + 124#64) 0#32 ⋆ cell64 (st + 168#64) indData ⋆
+         cell (t := i32) (st + 124#64) kVal ⋆ cell64 (st + 168#64) indData ⋆
          cell64 (st + 176#64) indSz ⋆ R) m1 →
-        if indSz ≠ 1#64 then Q (0#32, ()) m1
+        if k0 = 0#8 then
+          ∃ (its : List (BitVec 64)) (ks : List (BitVec 8)) (Rarr : Mem 64 → Prop),
+            its.length = indSz.toNat ∧ ks.length = indSz.toNat ∧
+            1 ≤ indSz.toNat ∧ indSz.toNat * 8 < 2 ^ 64 ∧
+            (lkU64Array indData its ⋆ Rarr) m1 ∧
+            (∀ i, i < indSz.toNat →
+              ∃ Ri, (cell (t := i8) (its.getD i 0#64 + 33#64) (ks.getD i 0#8) ⋆ Ri) m1) ∧
+            Q (if (ks.drop 1).any (· != 0#8) then 18#32 else 0#32, ()) m1
+        else if indSz ≠ 1#64 then Q (18#32, ()) m1
         else
           lkCps lkLevelNormalizesToZeroSpec (rt, resLvl, ()) (fun (nz, ()) m2 =>
             if nz = 2#32 then Q (1#32, ()) m2
-            else if nz = 0#32 then Q (0#32, ()) m2
+            else if nz = 0#32 then Q (18#32, ()) m2
             else
-              ∃ (it0 : BitVec 64) (R2 : Mem 64 → Prop),
-                (cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆
-                 cell (t := i32) (st + 124#64) 0#32 ⋆
-                 cell64 (st + 168#64) indData ⋆ cell64 indData it0 ⋆ R2) m2 ∧
-                lkCps (lkFieldGetSpec 2) (it0, ()) (fun (ctors, ()) m3 =>
+              ∃ (it0' : BitVec 64) (R2 : Mem 64 → Prop),
+                (cell64 (st + 168#64) indData ⋆ cell64 indData it0' ⋆ R2) m2 ∧
+                lkCps (lkFieldGetSpec 2) (it0', ()) (fun (ctors, ()) m3 =>
                   lkCps lkListLenSpec (ctors, ()) (fun (nCt, ()) m4 =>
-                    if nCt ≠ 1#64 then Q (0#32, ()) m4
+                    if nCt ≠ 1#64 then Q (18#32, ()) m4
                     else
                       lkCps lkCtorGetSpec (ctors, 0#32, ()) (fun (c0, ()) =>
                         lkCps (lkFieldGetSpec 1) (c0, ()) (fun (ct0, ()) m5 =>
                           ∃ (arity : Nat), lkPiArityAt m5 arity ct0 ∧
-                            (∃ R5, (cell64 (st + 80#64) nparams ⋆
-                              cell (t := i32) (st + 124#64) 0#32 ⋆ R5) m5 ∧
-                            if nparams.toNat < arity then Q (0#32, ()) m5
-                            else ∀ m6, (cell64 (st + 80#64) nparams ⋆
-                              cell (t := i32) (st + 124#64) 1#32 ⋆ R5) m6 →
-                              Q (0#32, ()) m6))) m4) m3) m2) m1
+                            (∃ R5, (cell64 (st + 80#64) nparams ⋆ R5) m5) ∧
+                            Q (if nparams.toNat < arity then 18#32 else 0#32, ()) m5)) m4)
+                    m3) m2) m1
 
 /-- Clean reverse-order CPS chain of `lk_env_erase(rt, pool, env, nm)` for rollback. -/
 @[expose] def lkIndRollbackEraseChain (rt pool env : BitVec 64) (Keep : Mem 64 → Prop) :
@@ -210,20 +219,29 @@ public section
             lkCps lkNgenDestroySpec (rt, st + 32#64, ()) (fun () =>
               lkCps c0MheapFreeSpec (rt, st, ()) Q))) m6) m5) m4)))) m3
 
+/-- Optional pointer free (`if (st->fld != 0) c0_mheap_free(rt, st->fld)`). -/
+@[expose] def lkIndFreeOptPtr (rt addr : BitVec 64) (K : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  ∃ (p : BitVec 64) (R : Mem 64 → Prop), (cell64 addr p ⋆ R) m ∧
+    if p = 0#64 then K m
+    else lkCps c0MheapFreeSpec (rt, p, ()) (fun () m' => K m') m
+
+/-- Post-`rec_infos` optional frees (`m_has_eta`, `m_has_projs`, `nindices`) + tail teardown. -/
+@[expose] def lkIndStateAfterRecInfos (rt st : BitVec 64) (Q : Post []) (m : Mem 64) : Prop :=
+  lkIndFreeOptPtr rt (st + 280#64)
+    (lkIndFreeOptPtr rt (st + 272#64)
+      (lkIndFreeOptPtr rt (st + 144#64) (lkIndStateAfterNind rt st Q))) m
+
 /-- Post-rollback teardown chain of `lk_ind_state_destroy`. -/
 @[expose] def lkIndStateAfterRollback (rt st : BitVec 64) (Q : Post []) (m1 : Mem 64) : Prop :=
-  let afterRecInfos (m2 : Mem 64) : Prop :=
-    ∃ (nind : BitVec 64) (R2 : Mem 64 → Prop), (cell64 (st + 144#64) nind ⋆ R2) m2 ∧
-    if nind = 0#64 then lkIndStateAfterNind rt st Q m2
-    else lkCps c0MheapFreeSpec (rt, nind, ()) (fun () m3 => lkIndStateAfterNind rt st Q m3) m2
   ∃ (recPtr recLen : BitVec 64) (R1 : Mem 64 → Prop),
     (cell64 (st + 152#64) recPtr ⋆ cell64 (st + 160#64) recLen ⋆ R1) m1 ∧
-  if recPtr = 0#64 then afterRecInfos m1
+  if recPtr = 0#64 then lkIndStateAfterRecInfos rt st Q m1
   else
     ∃ (infos : List LkIndRecInfoVal),
       infos.length = recLen.toNat ∧ recLen.toNat * 64 < 2 ^ 64 ∧
       lkIndRecInfosDestroyChain rt st recPtr recLen 0 infos m1 fun m2 =>
-        lkCps c0MheapFreeSpec (rt, recPtr, ()) (fun () m3 => afterRecInfos m3) m2
+        lkCps c0MheapFreeSpec (rt, recPtr, ())
+          (fun () m3 => lkIndStateAfterRecInfos rt st Q m3) m2
 
 /-- Full non-vacuous CPS contract for `lk_ind_state_destroy(st, do_rollback)`
 (`inductive.cpp:941-977`), supporting arbitrary non-zero `rec_infos` (`idxData`/`minData`). -/
@@ -307,6 +325,7 @@ private theorem lkPiArityAt_lift_m {F : Mem 64 → Prop} {mR m' : Mem 64}
 public section
 
 theorem lk_ind_init_k_target_wp (Γ : Env)
+    (hIsK : Γ.Has "lk_indtype_is_k" (lkScalarU8GetSpec 25))
     (hNormZ : Γ.Has "lk_level_normalizes_to_zero" lkLevelNormalizesToZeroSpec)
     (hCtors : Γ.Has "lk_indtype_ctors" (lkFieldGetSpec 2))
     (hLen : Γ.Has "lk_list_len" lkListLenSpec)
@@ -315,93 +334,177 @@ theorem lk_ind_init_k_target_wp (Γ : Env)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec) :
     ∀ xs m Q X, lkIndInitKTargetSpec xs m Q X → Func.wp Γ lk_ind_init_k_target.body xs m Q X := by
   dsimp [lk_ind_init_k_target]
-  rintro ⟨st, ⟨⟩⟩ m Q X ⟨rt, nparams, resLvl, indData, indSz, oldK, R, hm, hAfter0⟩
+  rintro ⟨st, ⟨⟩⟩ m Q X ⟨rt, nparams, resLvl, indData, indSz, it0, oldK, k0, R, Rk0,
+    hm, hmk0, hAfter0⟩
   unfold Func.wp lk_ind_init_k_target_body
-  by_cases hsz : indSz ≠ 1#64
-  · sym => fsteps; tactic =>
-      rename_i m1 hm1
-      have h1 := hAfter0 m1 (by framecalc using hm1)
-      rw [ite_eq_left hsz] at h1; exact h1
-  · have hsz1 : indSz = 1#64 := Decidable.of_not_not hsz; subst hsz1
-    sym => fsteps_nogrp; ftactic =>
-      rename_i m1 hm1
-      have h1 := hAfter0 m1 (by framecalc using hm1)
-      rw [ite_eq_right hsz] at h1
-      refine wp_call_m hNormZ lkLevelNormalizesToZeroSpec_mono2 h1 ?_
-      rintro ⟨nz, ⟨⟩⟩ m2 h2; dsimp only at h2
-      by_cases hnz2 : nz = 2#32
-      · rw [ite_eq_left hnz2] at h2; subst hnz2; sym => fsteps
-      · rw [ite_eq_right hnz2] at h2
-        by_cases hnz0 : nz = 0#32
-        · rw [ite_eq_left hnz0] at h2; subst hnz0; sym => fsteps
-        · rw [ite_eq_right hnz0] at h2
-          rcases h2 with ⟨it0, R2, hm2, hCtS⟩
-          sym => fsteps_nogrp; ftactic =>
-            refine wp_call_m hCtors (lkFieldGetSpec_mono 2) hCtS ?_
-            rintro ⟨ctors, ⟨⟩⟩ m3 h3; dsimp only at h3
-            refine wp_call_m hLen lkListLenSpec_mono h3 ?_
-            rintro ⟨nCt, ⟨⟩⟩ m4 h4; dsimp only at h4
-            by_cases hnc : nCt ≠ 1#64
-            · rw [ite_eq_left hnc] at h4; sym => fsteps
-            · rw [ite_eq_right hnc] at h4
-              have hnc1 : nCt = 1#64 := Decidable.of_not_not hnc; subst hnc1
+  let kVal : BitVec 32 := if k0 ≠ 0#8 then 1#32 else 0#32
+  refine wp_join_state1 (α := Unit) (t := i32) (fun _ => kVal) (fun _ m' => m' = m)
+    (fun _J _ m' hm' => ?_) (fun J hJ => ?_)
+  · subst hm'; clear hmk0; dsimp only [Blocks.get]
+    by_cases hk0 : k0 = 0#8
+    · subst hk0
+      have hkv : kVal = 0#32 := by simp [kVal]
+      rw [hkv]
+      sym => fsteps_nogrp; ftactic =>
+        rename_i m1 hm1
+        have h1 := hAfter0 m1 (by
+          rw [show (if (0#8 : BitVec 8) ≠ 0#8 then 1#32 else 0#32) = 0#32 by decide]
+          framecalc using hm1)
+        rw [ite_eq_left rfl] at h1
+        rcases h1 with ⟨its, ks, Rarr, hli, hlk, hszPos, hfit, hmArr, hIsKs, hQ0⟩
+        refine wp_while_record (ts := [i64]) (α := BitVec 64)
+          (fun k => (k, ())) (fun k => indSz.toNat - k.toNat)
+          (fun k => 1 ≤ k.toNat ∧ k.toNat ≤ indSz.toNat ∧
+            (ks.drop k.toNat).any (· != 0#8) = (ks.drop 1).any (· != 0#8))
+          (fun _ => Eq m1) emp
+          (fun _L hL => hL 1#64 m1 ⟨Nat.le_refl _, hszPos, rfl⟩ (by rw [sep_emp]))
+          fun _L k m2 ⟨hk1, hkle, hany⟩ hm2 ih => ?_
+        rw [sep_emp] at hm2; subst hm2; dsimp only [Blocks.get] at hk1 hkle hany ⊢
+        by_cases hklt : k.toNat < indSz.toNat
+        · have hult : k.ult indSz = true := by simp [BitVec.ult, hklt]
+          have hk1' : (k + 1#64).toNat = k.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+          have hm8 : k * 8#64 = BitVec.ofNat 64 (k.toNat * 8) := bv64_mul8_ofNat k (by omega)
+          have hsp := lkU64Array_split indData its k.toNat (by omega)
+          have hmEl : (cell64 (indData + k * 8#64) (its[k.toNat]'(by omega)) ⋆
+              (lkU64Array indData (its.take k.toNat) ⋆
+               lkU64Array (indData + BitVec.ofNat 64 ((k.toNat + 1) * 8))
+                 (its.drop (k.toNat + 1)) ⋆ Rarr)) m1 := by
+            rw [hm8]; rw [hsp] at hmArr; framecalc using hmArr
+          clear hmArr
+          sym => fsteps; ftactic =>
+            apply wp_call_of_spec; apply hIsK; dsimp only [vals, Arg.val, lkScalarU8GetSpec]
+            obtain ⟨Ri, hmKi⟩ := hIsKs k.toNat hklt
+            simp only [List.getD_eq_getElem?_getD,
+              List.getElem?_eq_getElem (by omega : k.toNat < its.length),
+              List.getElem?_eq_getElem (by omega : k.toNat < ks.length),
+              Option.getD_some] at hmKi
+            refine ⟨ks[k.toNat]'(by omega), Ri, hmKi, ?_⟩
+            have hdp : ks.drop k.toNat = (ks[k.toNat]'(by omega)) :: ks.drop (k.toNat + 1) :=
+              List.drop_eq_getElem_cons (by omega)
+            by_cases hknz : ks[k.toNat]'(by omega) ≠ 0#8
+            · have hne32 : (ks[k.toNat]'(by omega)).setWidth 32 ≠ 0#32 :=
+                fun h => hknz ((bv8_sw32_eq_iff _ 0#8).mp h)
+              have htr : (ks.drop 1).any (· != 0#8) = true := by
+                rw [← hany, hdp, List.any_cons, bne_iff_ne.mpr hknz]; rfl
+              simp only [htr, ↓reduceIte] at hQ0; clear ih; sym => fsteps
+            · have hkz : ks[k.toNat]'(by omega) = 0#8 := Decidable.of_not_not hknz
+              have hnext : (ks.drop (k.toNat + 1)).any (· != 0#8) =
+                  (ks.drop 1).any (· != 0#8) := by
+                rw [← hany, hdp, List.any_cons, hkz]; simp
+              rw [hkz]
+              have hgo := ih (k + 1#64) m1 (by rw [hk1']; omega)
+                ⟨by rw [hk1']; omega, by rw [hk1']; omega, by rw [hk1']; exact hnext⟩
+                (by rw [sep_emp])
+              clear ih; sym => fsteps
+        · have hult : k.ult indSz = false := by simp [BitVec.ult, hklt]
+          have hdnil : ks.drop k.toNat = [] := List.drop_eq_nil_of_le (by omega)
+          rw [hdnil, List.any_nil] at hany
+          have hfl : (ks.drop 1).any (· != 0#8) = false := hany.symm
+          simp only [hfl, Bool.false_eq_true, ↓reduceIte] at hQ0; clear ih; sym => fsteps
+    · have hkv : kVal = 1#32 := ite_eq_left hk0
+      rw [hkv]
+      by_cases hsz : indSz ≠ 1#64
+      · sym => fsteps; tactic =>
+          rename_i m1 hm1 _
+          have h1 := hAfter0 m1 (by rw [ite_eq_left hk0]; framecalc using hm1)
+          rw [ite_eq_right hk0, ite_eq_left hsz] at h1; exact h1
+      · have hsz1 : indSz = 1#64 := Decidable.of_not_not hsz; subst hsz1
+        sym => fsteps_nogrp; ftactic =>
+          rename_i m1 hm1 _
+          have h1 := hAfter0 m1 (by rw [ite_eq_left hk0]; framecalc using hm1)
+          rw [ite_eq_right hk0, ite_eq_right hsz] at h1
+          refine wp_call_m hNormZ lkLevelNormalizesToZeroSpec_mono2 h1 ?_
+          rintro ⟨nz, ⟨⟩⟩ m2 h2; dsimp only at h2
+          by_cases hnz2 : nz = 2#32
+          · rw [ite_eq_left hnz2] at h2; subst hnz2; sym => fsteps
+          · rw [ite_eq_right hnz2] at h2
+            by_cases hnz0 : nz = 0#32
+            · rw [ite_eq_left hnz0] at h2; subst hnz0; sym => fsteps
+            · rw [ite_eq_right hnz0] at h2
+              rcases h2 with ⟨it0', R2, hm2, hCtS⟩
               sym => fsteps_nogrp; ftactic =>
-                refine wp_call_m hGet lkCtorGetSpec_mono h4 ?_
-                rintro ⟨c0, ⟨⟩⟩ _ h5; dsimp only at h5
-                refine wp_call_m hCtorTy (lkFieldGetSpec_mono 1) h5 ?_
-                rintro ⟨ct0, ⟨⟩⟩ m5 ⟨arity0, hPi0, R5, hm5, hRes5⟩
-                refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × Nat)
-                  (fun s => (s.1, s.2.1, ())) (fun s => s.2.2)
-                  (fun s => lkPiArityAt m5 s.2.2 s.1 ∧ s.2.1.toNat + s.2.2 = arity0 ∧
-                    s.2.1.toNat ≤ nparams.toNat)
-                  (fun _ => Eq m5) emp
-                  (fun _L hL => hL (ct0, 0#64, arity0) m5 ⟨hPi0, by simp, Nat.zero_le _⟩
-                    (by rw [sep_emp]))
-                  fun _L ⟨cur, i, rem⟩ m6 ⟨hPi, hSum, hiLe⟩ hm6 ih => ?_
-                rw [sep_emp] at hm6; subst hm6; dsimp only [Blocks.get] at hPi hSum hiLe ⊢
-                cases rem with
-                | zero =>
-                  rcases hPi with ⟨t, hne7, hTagS⟩
-                  have hNotLt : ¬ nparams.toNat < arity0 := by omega
-                  rw [ite_eq_right hNotLt] at hRes5; clear ih
-                  refine wp_call_m hTag lkObjTagSpec_mono hTagS ?_
-                  rintro ⟨t', ⟨⟩⟩ m' ⟨rfl, rfl⟩
-                  sym => fsteps; tactic => rename_i hm7; framecalc using hm7
-                | succ r =>
-                  rcases hPi with ⟨hns, hdr, body, Rp, htag7, hmP, hPiNext⟩
-                  apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]
-                  rw [ite_eq_right (by rw [hns]; decide)]
-                  refine ⟨hdr, cell64 (cur + 24#64) body ⋆ Rp, by framecalc using hmP, ?_⟩
-                  rw [htag7]
-                  by_cases hilt : i.toNat < nparams.toNat
-                  · have hult : i.ult nparams = true := by simp [BitVec.ult, hilt]
-                    have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    sym => fsteps_nogrp; ftactic =>
-                      apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
-                      refine ⟨body, LeanObjHdr.bytesRep.atPtr cur hdr ⋆ Rp,
-                        by rw [bv64_add_off2_w]; framecalc using hmP, ?_⟩
-                      have hgo := ih (body, i + 1#64, r) m5 (by dsimp only; omega)
-                        ⟨hPiNext, by dsimp only at hSum ⊢; rw [hi1]; omega,
-                         by dsimp only; rw [hi1]; omega⟩ (by rw [sep_emp])
-                      clear ih; sym => fsteps
-                  · have hult : i.ult nparams = false := by simp [BitVec.ult, hilt]
-                    have hLt : nparams.toNat < arity0 := by omega
-                    rw [ite_eq_left hLt] at hRes5; clear ih; sym => fsteps
+                refine wp_call_m hCtors (lkFieldGetSpec_mono 2) hCtS ?_
+                rintro ⟨ctors, ⟨⟩⟩ m3 h3; dsimp only at h3
+                refine wp_call_m hLen lkListLenSpec_mono h3 ?_
+                rintro ⟨nCt, ⟨⟩⟩ m4 h4; dsimp only at h4
+                by_cases hnc : nCt ≠ 1#64
+                · rw [ite_eq_left hnc] at h4; sym => fsteps
+                · rw [ite_eq_right hnc] at h4
+                  have hnc1 : nCt = 1#64 := Decidable.of_not_not hnc; subst hnc1
+                  sym => fsteps_nogrp; ftactic =>
+                    refine wp_call_m hGet lkCtorGetSpec_mono h4 ?_
+                    rintro ⟨c0, ⟨⟩⟩ _ h5; dsimp only at h5
+                    refine wp_call_m hCtorTy (lkFieldGetSpec_mono 1) h5 ?_
+                    rintro ⟨ct0, ⟨⟩⟩ m5 ⟨arity0, hPi0, ⟨R5, hm5⟩, hQ5⟩
+                    refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × Nat)
+                      (fun s => (s.1, s.2.1, ())) (fun s => s.2.2)
+                      (fun s => lkPiArityAt m5 s.2.2 s.1 ∧ s.2.1.toNat + s.2.2 = arity0 ∧
+                        s.2.1.toNat ≤ nparams.toNat)
+                      (fun _ => Eq m5) emp
+                      (fun _L hL => hL (ct0, 0#64, arity0) m5 ⟨hPi0, by simp, Nat.zero_le _⟩
+                        (by rw [sep_emp]))
+                      fun _L ⟨cur, i, rem⟩ m6 ⟨hPi, hSum, hiLe⟩ hm6 ih => ?_
+                    rw [sep_emp] at hm6; subst hm6; dsimp only [Blocks.get] at hPi hSum hiLe ⊢
+                    cases rem with
+                    | zero =>
+                      rcases hPi with ⟨t, hne7, hTagS⟩
+                      have hNotLt : ¬ nparams.toNat < arity0 := by omega
+                      rw [ite_eq_right hNotLt] at hQ5; clear ih
+                      refine wp_call_m hTag lkObjTagSpec_mono hTagS ?_
+                      rintro ⟨t', ⟨⟩⟩ m' ⟨rfl, rfl⟩; sym => fsteps
+                    | succ r =>
+                      rcases hPi with ⟨hns, hdr, body, Rp, htag7, hmP, hPiNext⟩
+                      apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]
+                      rw [ite_eq_right (by rw [hns]; decide)]
+                      refine ⟨hdr, cell64 (cur + 24#64) body ⋆ Rp, by framecalc using hmP, ?_⟩
+                      rw [htag7]
+                      by_cases hilt : i.toNat < nparams.toNat
+                      · have hult : i.ult nparams = true := by simp [BitVec.ult, hilt]
+                        have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
+                          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                            Nat.mod_eq_of_lt (by omega)]
+                        sym => fsteps_nogrp; ftactic =>
+                          apply wp_call_of_spec; apply hGet
+                          dsimp only [vals, Arg.val, lkCtorGetSpec]
+                          refine ⟨body, LeanObjHdr.bytesRep.atPtr cur hdr ⋆ Rp,
+                            by rw [bv64_add_off2_w]; framecalc using hmP, ?_⟩
+                          have hgo := ih (body, i + 1#64, r) m5 (by dsimp only; omega)
+                            ⟨hPiNext, by dsimp only at hSum ⊢; rw [hi1]; omega,
+                             by dsimp only; rw [hi1]; omega⟩ (by rw [sep_emp])
+                          clear ih; sym => fsteps
+                      · have hult : i.ult nparams = false := by simp [BitVec.ult, hilt]
+                        have hLt : nparams.toNat < arity0 := by omega
+                        rw [ite_eq_left hLt] at hQ5; clear ih; sym => fsteps
+  · sym => fsteps_nogrp; ftactic =>
+      clear hm
+      sym => fsteps_nogrp; ftactic =>
+        apply wp_call_of_spec; apply hIsK; dsimp only [vals, Arg.val, lkScalarU8GetSpec]
+        refine ⟨k0, cell64 indData it0 ⋆ Rk0, by framecalc using hmk0, ?_⟩
+        by_cases hk0 : k0 = 0#8
+        · have hkv : kVal = 0#32 := by simp [kVal, hk0]
+          have hJ' : J (0#32, ()) m := hkv ▸ hJ () m rfl
+          subst hk0; clear hJ; sym => fsteps
+        · have hkv : kVal = 1#32 := ite_eq_left hk0
+          have hne32 : k0.setWidth 32 ≠ 0#32 := fun h => hk0 ((bv8_sw32_eq_iff k0 0#8).mp h)
+          have hJ' : J (1#32, ()) m := hkv ▸ hJ () m rfl
+          clear hJ; sym => fsteps
 
 /-- **Non-Vacuous Soundness Bridge (`lk_ind_init_k_target` → `VInductDecl.IsKTarget`)**:
 All read-only inductive/constructor structures reside in the fixed `mR` heap preserved across
-`lk_level_normalizes_to_zero`. Whenever `lk_ind_init_k_target` succeeds (`rc = 0`), it writes
-`k = 1#32` to `st + 124#64` iff `lkIndInitKTargetPure decl = true`, and `k = 1#32 → IsKTarget`! -/
+`lk_level_normalizes_to_zero`. Whenever `lk_ind_init_k_target` succeeds (`rc = 0#32`), it writes
+`k = 1#32` iff `k0 ≠ 0#8`, and `k = 1#32 → lkIndInitKTargetPure decl = true ∧ decl.IsKTarget`! -/
 theorem lk_ind_init_k_target_wp_sound (Γ : Env)
+    (hIsK : Γ.Has "lk_indtype_is_k" (lkScalarU8GetSpec 25))
     (hNormZ : Γ.Has "lk_level_normalizes_to_zero" lkLevelNormalizesToZeroSpec)
     (hCtors : Γ.Has "lk_indtype_ctors" (lkFieldGetSpec 2))
     (hLen : Γ.Has "lk_list_len" lkListLenSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
     (hCtorTy : Γ.Has "lk_ctor_decl_type" (lkFieldGetSpec 1))
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
-    {decl : VInductDecl} {st rt nparams resLvl indData indSz : BitVec 64} {oldK : BitVec 32}
+    {decl : VInductDecl} {st rt nparams resLvl indData indSz it0 : BitVec 64}
+    {oldK : BitVec 32} {k0 : BitVec 8}
     {NatAt : BitVec 64 → Nat → Prop} {lu : LkLevel}
     {regs : List RegionEntry} {live : AllocMap} {m mR : Mem 64}
     (hSz : indSz.toNat = decl.types.length)
@@ -410,26 +513,65 @@ theorem lk_ind_init_k_target_wp_sound (Γ : Env)
       cell (t := i32) (st + 124#64) oldK ⋆ cell64 (st + 168#64) indData ⋆
       cell64 (st + 176#64) indSz ⋆ MultiHeapInv rt regs live ⋆ Eq mR) m)
     (hLvlMem : lkLevelMemAt NatAt mR lu resLvl)
+    (hIt0 : ∃ Rk0, (cell64 indData it0 ⋆ cell (t := i8) (it0 + 33#64) k0 ⋆ Rk0) mR)
+    (hIsKArr : k0 = 0#8 →
+      ∃ (its : List (BitVec 64)) (ks : List (BitVec 8)) (Rarr : Mem 64 → Prop),
+        its.length = indSz.toNat ∧ ks.length = indSz.toNat ∧
+        1 ≤ indSz.toNat ∧ indSz.toNat * 8 < 2 ^ 64 ∧ (lkU64Array indData its ⋆ Rarr) mR ∧
+        (∀ i, i < indSz.toNat →
+          ∃ Ri, (cell (t := i8) (its.getD i 0#64 + 33#64) (ks.getD i 0#8) ⋆ Ri) mR))
     (hCtorInfo : ∀ it, decl.types = [it] →
-      ∃ (it0 ctors : BitVec 64) (R2 R3 : Mem 64 → Prop)
+      ∃ (it0' ctors : BitVec 64) (R2 R3 : Mem 64 → Prop)
         (α : Type) (Elem : BitVec 64 → α → Prop) (xs : List α),
         xs.length = it.ctors.length ∧ xs.length < 2 ^ 64 ∧
-        (cell64 indData it0 ⋆ R2) mR ∧
-        (cell64 (it0 + 24#64) ctors ⋆ R3) mR ∧ lkListMemAt Elem mR xs ctors ∧
+        (cell64 indData it0' ⋆ R2) mR ∧
+        (cell64 (it0' + 24#64) ctors ⋆ R3) mR ∧ lkListMemAt Elem mR xs ctors ∧
         (∀ c, it.ctors = [c] → ∃ c0 ct0 R4 R5,
           (cell64 (ctors + 8#64) c0 ⋆ R4) mR ∧ (cell64 (c0 + 16#64) ct0 ⋆ R5) mR ∧
           lkPiArityAt mR (nparams.toNat + c.fields.length) ct0)) :
     Func.wp Γ lk_ind_init_k_target.body (st, ()) m
       (fun (rc, ()) m' =>
         rc = 1#32 ∨
+        (rc = 18#32 ∧ (k0 = 0#8 ∨ lkIndInitKTargetPure decl = false)) ∨
         (rc = 0#32 ∧ ∃ (k : BitVec 32) (Rk : Mem 64 → Prop),
           (cell (t := i32) (st + 124#64) k ⋆ Rk) m' ∧
-          (k = 1#32 ↔ lkIndInitKTargetPure decl = true) ∧
-          (k = 1#32 → decl.IsKTarget)))
+          (k = 1#32 ↔ k0 ≠ 0#8) ∧
+          (k = 1#32 → lkIndInitKTargetPure decl = true ∧ decl.IsKTarget)))
       (fun _ _ _ _ => False) := by
-  apply lk_ind_init_k_target_wp Γ hNormZ hCtors hLen hGet hCtorTy hTag
-  refine ⟨rt, nparams, resLvl, indData, indSz, oldK, MultiHeapInv rt regs live ⋆ Eq mR,
-    by framecalc using hState, fun m1 hm1 => ?_⟩
+  apply lk_ind_init_k_target_wp Γ hIsK hNormZ hCtors hLen hGet hCtorTy hTag
+  have hmR : ((cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆ cell64 (st + 112#64) resLvl ⋆
+      cell (t := i32) (st + 124#64) oldK ⋆ cell64 (st + 168#64) indData ⋆
+      cell64 (st + 176#64) indSz ⋆ MultiHeapInv rt regs live) ⋆ Eq mR) m := by
+    framecalc using hState
+  obtain ⟨Rk0, hRk0⟩ := hIt0
+  have hmIt0 : (cell64 indData it0 ⋆ cell (t := i8) (it0 + 33#64) k0 ⋆
+      (Rk0 ⋆ cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆ cell64 (st + 112#64) resLvl ⋆
+       cell (t := i32) (st + 124#64) oldK ⋆ cell64 (st + 168#64) indData ⋆
+       cell64 (st + 176#64) indSz ⋆ MultiHeapInv rt regs live)) m := by
+    have h := sep_eq_lift1 hRk0 hmR; framecalc using h
+  refine ⟨rt, nparams, resLvl, indData, indSz, it0, oldK, k0, MultiHeapInv rt regs live ⋆ Eq mR, _,
+    by framecalc using hState, hmIt0, fun m1 hm1 => ?_⟩
+  by_cases hk0 : k0 = 0#8
+  · rw [ite_eq_left hk0]; subst hk0
+    have hm1mR : ((cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆ cell64 (st + 112#64) resLvl ⋆
+        cell (t := i32) (st + 124#64) 0#32 ⋆ cell64 (st + 168#64) indData ⋆
+        cell64 (st + 176#64) indSz ⋆ MultiHeapInv rt regs live) ⋆ Eq mR) m1 := by
+      rw [show (if (0#8 : BitVec 8) ≠ 0#8 then 1#32 else 0#32) = 0#32 by decide] at hm1
+      framecalc using hm1
+    obtain ⟨its, ks, Rarr, hli, hlk, hszPos, hfit, hmArrR, hIsKsR⟩ := hIsKArr rfl
+    refine ⟨its, ks, _, hli, hlk, hszPos, hfit,
+      by have h := sep_eq_lift1 hmArrR hm1mR; framecalc using h,
+      fun i hi => by
+        obtain ⟨Ri, hRi⟩ := hIsKsR i hi
+        have h := sep_eq_lift1 hRi hm1mR
+        exact ⟨_, by framecalc using h⟩, ?_⟩
+    by_cases hany : (ks.drop 1).any (· != 0#8) = true
+    · rw [ite_eq_left hany]; exact Or.inr (Or.inl ⟨rfl, Or.inl rfl⟩)
+    · rw [ite_eq_right hany]
+      exact Or.inr (Or.inr ⟨rfl, 0#32, _, by framecalc using hm1mR,
+        ⟨fun h => absurd h (by decide), fun h => absurd rfl h⟩,
+        fun h => absurd h (by decide)⟩)
+  rw [ite_eq_right hk0]; rw [ite_eq_left hk0] at hm1
   by_cases hsz : indSz ≠ 1#64
   · rw [ite_eq_left hsz]
     have hPureF : lkIndInitKTargetPure decl = false := by
@@ -444,9 +586,7 @@ theorem lk_ind_init_k_target_wp_sound (Γ : Env)
           | nil =>
             rw [hts] at hSz; simp at hSz; exact absurd (BitVec.eq_of_toNat_eq hSz) hsz
           | cons _ _ => rfl
-    exact Or.inr ⟨rfl, 0#32, _, by framecalc using hm1,
-      ⟨fun h => absurd h (by decide), fun h => by rw [hPureF] at h; cases h⟩,
-      fun h => absurd h (by decide)⟩
+    exact Or.inr (Or.inl ⟨rfl, Or.inr hPureF⟩)
   rw [ite_eq_right hsz]; have hsz1 : indSz = 1#64 := Decidable.of_not_not hsz; subst hsz1
   have hTypes1 : ∃ it, decl.types = [it] := by
     cases hts : decl.types with
@@ -455,7 +595,7 @@ theorem lk_ind_init_k_target_wp_sound (Γ : Env)
       cases rest with | nil => exact ⟨it, rfl⟩ | cons _ _ => rw [hts] at hSz; simp at hSz
   rcases hTypes1 with ⟨it, hTypesEq⟩
   have hsp1 : (MultiHeapInv rt regs live ⋆
-      ((cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆ cell (t := i32) (st + 124#64) 0#32 ⋆
+      ((cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆ cell (t := i32) (st + 124#64) 1#32 ⋆
         cell64 (st + 168#64) indData ⋆ cell64 (st + 112#64) resLvl ⋆
         cell64 (st + 176#64) 1#64) ⋆ Eq mR)) m1 := by framecalc using hm1
   obtain ⟨mR1, hmR1, hm1Split⟩ := sep_extract_eq hsp1
@@ -468,7 +608,7 @@ theorem lk_ind_init_k_target_wp_sound (Γ : Env)
   rw [ite_eq_right hnz2]
   have hm2St := sep_eq_lift3 hmR1 hm2
   have hm2mR : ((MultiHeapInv rt regs' live ⋆ cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆
-      cell (t := i32) (st + 124#64) 0#32 ⋆ cell64 (st + 168#64) indData ⋆
+      cell (t := i32) (st + 124#64) 1#32 ⋆ cell64 (st + 168#64) indData ⋆
       cell64 (st + 112#64) resLvl ⋆ cell64 (st + 176#64) 1#64) ⋆ Eq mR) m2 := by
     framecalc using hm2St
   by_cases hnz0 : nz = 0#32
@@ -480,27 +620,25 @@ theorem lk_ind_init_k_target_wp_sound (Γ : Env)
       · exact absurd h2 hnz2
     have hPureF : lkIndInitKTargetPure decl = false := by
       unfold lkIndInitKTargetPure; rw [hLvlEq, hLuF]; rfl
-    exact Or.inr ⟨rfl, 0#32, _, by framecalc using hm2St,
-      ⟨fun h => absurd h (by decide), fun h => by rw [hPureF] at h; cases h⟩,
-      fun h => absurd h (by decide)⟩
+    exact Or.inr (Or.inl ⟨rfl, Or.inr hPureF⟩)
   rw [ite_eq_right hnz0]
   have hLuZ : lu.isAlwaysZero = true := by
     rcases hnz with h1 | h2
     · cases hz : lu.isAlwaysZero with | true => rfl | false => rw [hz] at h1; exact absurd h1 hnz0
     · exact absurd h2 hnz2
-  obtain ⟨it0, ctors, R2, R3, α, Elem, xs, hxsLen, hxsFit, hmIt0R, hmCtR, hLstR, hCtor0⟩ :=
+  obtain ⟨it0', ctors, R2, R3, α, Elem, xs, hxsLen, hxsFit, hmIt0R, hmCtR, hLstR, hCtor0⟩ :=
     hCtorInfo it hTypesEq
-  have hmIt0 : (cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆
-      cell (t := i32) (st + 124#64) 0#32 ⋆ cell64 (st + 168#64) indData ⋆
-      cell64 indData it0 ⋆ (R2 ⋆ MultiHeapInv rt regs' live ⋆ cell64 (st + 112#64) resLvl ⋆
-        cell64 (st + 176#64) 1#64)) m2 := by
+  have hmIt0' : (cell64 (st + 168#64) indData ⋆ cell64 indData it0' ⋆
+      (R2 ⋆ MultiHeapInv rt regs' live ⋆ cell64 st rt ⋆ cell64 (st + 80#64) nparams ⋆
+       cell (t := i32) (st + 124#64) 1#32 ⋆ cell64 (st + 112#64) resLvl ⋆
+       cell64 (st + 176#64) 1#64)) m2 := by
     have h := sep_eq_lift1 hmIt0R hm2mR; framecalc using h
-  have hmCt : (cell64 (it0 + 24#64) ctors ⋆ (R3 ⋆ MultiHeapInv rt regs' live ⋆ cell64 st rt ⋆
-      cell64 (st + 80#64) nparams ⋆ cell (t := i32) (st + 124#64) 0#32 ⋆
+  have hmCt : (cell64 (it0' + 24#64) ctors ⋆ (R3 ⋆ MultiHeapInv rt regs' live ⋆ cell64 st rt ⋆
+      cell64 (st + 80#64) nparams ⋆ cell (t := i32) (st + 124#64) 1#32 ⋆
       cell64 (st + 168#64) indData ⋆ cell64 (st + 112#64) resLvl ⋆
       cell64 (st + 176#64) 1#64)) m2 := by
     have h := sep_eq_lift1 hmCtR hm2mR; framecalc using h
-  refine ⟨it0, _, hmIt0, ctors, _, hmCt, α, Elem, xs, hxsFit, lkListMemAt_lift_m hm2mR hLstR, ?_⟩
+  refine ⟨it0', _, hmIt0', ctors, _, hmCt, α, Elem, xs, hxsFit, lkListMemAt_lift_m hm2mR hLstR, ?_⟩
   dsimp only
   by_cases hnc : BitVec.ofNat 64 xs.length ≠ 1#64
   · rw [ite_eq_left hnc]
@@ -512,9 +650,7 @@ theorem lk_ind_init_k_target_wp_sound (Γ : Env)
         cases rest with
         | nil => rw [hcs] at hxsLen; simp at hxsLen; rw [hxsLen] at hnc; exact absurd rfl hnc
         | cons _ _ => rfl
-    exact Or.inr ⟨rfl, 0#32, _, by framecalc using hmIt0,
-      ⟨fun h => absurd h (by decide), fun h => by rw [hPureF] at h; cases h⟩,
-      fun h => absurd h (by decide)⟩
+    exact Or.inr (Or.inl ⟨rfl, Or.inr hPureF⟩)
   rw [ite_eq_right hnc]
   have hxs1 : xs.length = 1 := by
     have h1 := congrArg BitVec.toNat (Decidable.of_not_not hnc)
@@ -529,37 +665,34 @@ theorem lk_ind_init_k_target_wp_sound (Γ : Env)
   rcases hCtors1 with ⟨c, hCtorsEq⟩
   obtain ⟨c0, ct0, R4, R5, hC0R, hCt0R, hPi0R⟩ := hCtor0 c hCtorsEq
   have hC0 : (cell64 (ctors + 8#64) c0 ⋆ (R4 ⋆ MultiHeapInv rt regs' live ⋆ cell64 st rt ⋆
-      cell64 (st + 80#64) nparams ⋆ cell (t := i32) (st + 124#64) 0#32 ⋆
+      cell64 (st + 80#64) nparams ⋆ cell (t := i32) (st + 124#64) 1#32 ⋆
       cell64 (st + 168#64) indData ⋆ cell64 (st + 112#64) resLvl ⋆
       cell64 (st + 176#64) 1#64)) m2 := by
     have h := sep_eq_lift1 hC0R hm2mR; framecalc using h
   have hCt0 : (cell64 (c0 + 16#64) ct0 ⋆ (R5 ⋆ MultiHeapInv rt regs' live ⋆ cell64 st rt ⋆
-      cell64 (st + 80#64) nparams ⋆ cell (t := i32) (st + 124#64) 0#32 ⋆
+      cell64 (st + 80#64) nparams ⋆ cell (t := i32) (st + 124#64) 1#32 ⋆
       cell64 (st + 168#64) indData ⋆ cell64 (st + 112#64) resLvl ⋆
       cell64 (st + 176#64) 1#64)) m2 := by
     have h := sep_eq_lift1 hCt0R hm2mR; framecalc using h
   refine ⟨c0, _, by rw [show ctors + 8#64 + (0#32 : BitVec 32).setWidth 64 <<< 3 = ctors + 8#64
     from bv64_add_off0_w ctors]; exact hC0, ct0, _, hCt0,
     nparams.toNat + c.fields.length, lkPiArityAt_lift_m hm2mR hPi0R,
-    _, by framecalc using hmIt0, ?_⟩
+    ⟨_, by framecalc using hm2St⟩, ?_⟩
   by_cases hfld : nparams.toNat < nparams.toNat + c.fields.length
   · rw [ite_eq_left hfld]
     have hPureF : lkIndInitKTargetPure decl = false := by
       unfold lkIndInitKTargetPure; rw [hLvlEq, hLuZ, hTypesEq]; dsimp only
       rw [hCtorsEq]; dsimp only
       cases hf : c.fields with | nil => simp [hf] at hfld | cons _ _ => rfl
-    exact Or.inr ⟨rfl, 0#32, _, by framecalc using hmIt0,
-      ⟨fun h => absurd h (by decide), fun h => by rw [hPureF] at h; cases h⟩,
-      fun h => absurd h (by decide)⟩
+    exact Or.inr (Or.inl ⟨rfl, Or.inr hPureF⟩)
   · rw [ite_eq_right hfld]
     have hEmpty : c.fields.isEmpty = true := by
       cases hf : c.fields with | nil => rfl | cons _ _ => simp [hf] at hfld
     have hPure : lkIndInitKTargetPure decl = true := by
       unfold lkIndInitKTargetPure
       rw [hLvlEq, hLuZ, hTypesEq]; dsimp only; rw [hCtorsEq]; dsimp only; rw [hEmpty]; rfl
-    intro m6 hm6
-    exact Or.inr ⟨rfl, 1#32, _, by framecalc using hm6,
-      ⟨fun _ => hPure, fun _ => rfl⟩, fun _ => lkIndInitKTargetPure_sound hPure⟩
+    exact Or.inr (Or.inr ⟨rfl, 1#32, _, by framecalc using hm2St,
+      ⟨fun _ => hk0, fun _ => rfl⟩, fun _ => ⟨hPure, lkIndInitKTargetPure_sound hPure⟩⟩)
 
 /-! ## 2. `lk_ind_state_destroy` + Live-Hash-Table Transactional Rollback Bridge -/
 
@@ -578,45 +711,64 @@ theorem lk_ind_state_destroy_wp (Γ : Env)
   rw [ite_eq_right hst0] at hspec
   rcases hspec with ⟨rt, pool, env, ⟨R0, hm0⟩, hBody⟩
   sym => fsteps_nogrp; ftactic =>
-    let afterRec (m2 : Mem 64) : Prop :=
-      ∃ nind R2, (cell64 (st + 144#64) nind ⋆ R2) m2 ∧
-      if nind = 0#64 then lkIndStateAfterNind rt st Q m2
-      else lkCps c0MheapFreeSpec (rt, nind, ()) (fun () m3 => lkIndStateAfterNind rt st Q m3) m2
     refine wp_join_state0 (α := Unit) (fun _ m1 => lkIndStateAfterRollback rt st Q m1)
       (fun _J1 _ m1 h1 => ?_) (fun J1 hJ1 => ?_)
-    · refine wp_join_state0 (α := Unit) (fun _ m2 => afterRec m2) (fun _J2 _ m2 h2 => ?_)
-        (fun J2 hJ2 => ?_)
-      · refine wp_join_state0 (α := Unit) (fun _ m3 => lkIndStateAfterNind rt st Q m3)
-          (fun _J3 _ m3 h3 => ?_) (fun J3 hJ3 => ?_)
-        · sym => fsteps_nogrp; ftactic =>
-            refine wp_call_m hOvDest lkIndObjVecDestroySpec_mono3 h3 fun () _ h => ?_
-            sym => fsteps_nogrp; ftactic =>
-              refine wp_call_m hOvDest lkIndObjVecDestroySpec_mono3 h fun () _ h => ?_
-              sym => fsteps_nogrp; ftactic =>
-                refine wp_call_m hOvDest lkIndObjVecDestroySpec_mono3 h fun () _ h => ?_
+    · refine wp_join_state0 (α := Unit) (fun _ m2 => lkIndStateAfterRecInfos rt st Q m2)
+        (fun _J2 _ m2 h2 => ?_) (fun J2 hJ2 => ?_)
+      · refine wp_join_state0 (α := Unit)
+          (fun _ m2a => lkIndFreeOptPtr rt (st + 272#64)
+            (lkIndFreeOptPtr rt (st + 144#64) (lkIndStateAfterNind rt st Q)) m2a)
+          (fun _J2a _ m2a h2a => ?_) (fun J2a hJ2a => ?_)
+        · refine wp_join_state0 (α := Unit)
+            (fun _ m2b => lkIndFreeOptPtr rt (st + 144#64) (lkIndStateAfterNind rt st Q) m2b)
+            (fun _J2b _ m2b h2b => ?_) (fun J2b hJ2b => ?_)
+          · refine wp_join_state0 (α := Unit) (fun _ m3 => lkIndStateAfterNind rt st Q m3)
+              (fun _J3 _ m3 h3 => ?_) (fun J3 hJ3 => ?_)
+            · sym => fsteps_nogrp; ftactic =>
+                refine wp_call_m hOvDest lkIndObjVecDestroySpec_mono3 h3 fun () _ h => ?_
                 sym => fsteps_nogrp; ftactic =>
-                  refine wp_call_m hOvDest lkIndObjVecDestroySpec_mono3 h
-                    fun () _ ⟨mLvls, R4, hm4, h4⟩ => ?_
+                  refine wp_call_m hOvDest lkIndObjVecDestroySpec_mono3 h fun () _ h => ?_
                   sym => fsteps_nogrp; ftactic =>
-                    refine wp_call_m hDec lkDecCoreSpec_mono h4
-                      fun _ _ ⟨mRes, R5, hm5, h5⟩ => ?_
+                    refine wp_call_m hOvDest lkIndObjVecDestroySpec_mono3 h fun () _ h => ?_
                     sym => fsteps_nogrp; ftactic =>
-                      refine wp_call_m hDec lkDecCoreSpec_mono h5
-                        fun _ _ ⟨mElim, R6, hm6, h6⟩ => ?_
+                      refine wp_call_m hOvDest lkIndObjVecDestroySpec_mono3 h
+                        fun () _ ⟨mLvls, R4, hm4, h4⟩ => ?_
                       sym => fsteps_nogrp; ftactic =>
-                        refine wp_call_m hDec lkDecCoreSpec_mono h6 fun _ _ h7 => ?_
+                        refine wp_call_m hDec lkDecCoreSpec_mono h4
+                          fun _ _ ⟨mRes, R5, hm5, h5⟩ => ?_
                         sym => fsteps_nogrp; ftactic =>
-                          refine wp_call_m hLctxDest lkLctxDestroySpec_mono3 h7 fun () _ h8 => ?_
+                          refine wp_call_m hDec lkDecCoreSpec_mono h5
+                            fun _ _ ⟨mElim, R6, hm6, h6⟩ => ?_
                           sym => fsteps_nogrp; ftactic =>
-                            refine wp_call_m hNgenDest lkNgenDestroySpec_mono3 h8 fun () _ h9 => ?_
-                            apply wp_call_of_spec; apply hFree; exact h9
-        · rcases h2 with ⟨nind, R2, hm2, hbr2⟩
-          by_cases hn0 : nind = 0#64
-          · rw [ite_eq_left hn0] at hbr2; subst hn0
-            have hJ3' : J3 () m2 := hJ3 () m2 hbr2; clear hJ3; sym => fsteps
-          · rw [ite_eq_right hn0] at hbr2
+                            refine wp_call_m hDec lkDecCoreSpec_mono h6 fun _ _ h7 => ?_
+                            sym => fsteps_nogrp; ftactic =>
+                              refine wp_call_m hLctxDest lkLctxDestroySpec_mono3 h7
+                                fun () _ h8 => ?_
+                              sym => fsteps_nogrp; ftactic =>
+                                refine wp_call_m hNgenDest lkNgenDestroySpec_mono3 h8
+                                  fun () _ h9 => ?_
+                                apply wp_call_of_spec; apply hFree; exact h9
+            · rcases h2b with ⟨nind, R2, hm2, hbr2⟩
+              by_cases hn0 : nind = 0#64
+              · rw [ite_eq_left hn0] at hbr2; subst hn0
+                have hJ3' : J3 () m2b := hJ3 () m2b hbr2; clear hJ3; sym => fsteps
+              · rw [ite_eq_right hn0] at hbr2
+                sym => fsteps_nogrp; ftactic =>
+                  exact wp_call_m hFree c0MheapFreeSpec_mono hbr2 fun () m3 h3 => hJ3 () m3 h3
+          · rcases h2a with ⟨projs, R2, hm2, hbr2⟩
+            by_cases hp0 : projs = 0#64
+            · rw [ite_eq_left hp0] at hbr2; subst hp0
+              have hJ2b' : J2b () m2a := hJ2b () m2a hbr2; clear hJ2b; sym => fsteps
+            · rw [ite_eq_right hp0] at hbr2
+              sym => fsteps_nogrp; ftactic =>
+                exact wp_call_m hFree c0MheapFreeSpec_mono hbr2 fun () m2b h2b => hJ2b () m2b h2b
+        · rcases h2 with ⟨eta, R2, hm2, hbr2⟩
+          by_cases he0 : eta = 0#64
+          · rw [ite_eq_left he0] at hbr2; subst he0
+            have hJ2a' : J2a () m2 := hJ2a () m2 hbr2; clear hJ2a; sym => fsteps
+          · rw [ite_eq_right he0] at hbr2
             sym => fsteps_nogrp; ftactic =>
-              exact wp_call_m hFree c0MheapFreeSpec_mono hbr2 fun () m3 h3 => hJ3 () m3 h3
+              exact wp_call_m hFree c0MheapFreeSpec_mono hbr2 fun () m2a h2a => hJ2a () m2a h2a
       · rcases h1 with ⟨recPtr, recLen, R1, hm1, hbr1⟩
         by_cases hr0 : recPtr = 0#64
         · rw [ite_eq_left hr0] at hbr1; subst hr0
@@ -629,7 +781,8 @@ theorem lk_ind_state_destroy_wp (Γ : Env)
               (fun i => i.toNat ≤ recLen.toNat)
               (fun i m2 => lkIndRecInfosDestroyChain rt st recPtr recLen i.toNat
                 (infos.drop i.toNat) m2 fun m3 =>
-                  lkCps c0MheapFreeSpec (rt, recPtr, ()) (fun () m4 => afterRec m4) m3)
+                  lkCps c0MheapFreeSpec (rt, recPtr, ())
+                    (fun () m4 => lkIndStateAfterRecInfos rt st Q m4) m3)
               emp (fun _L hL => hL 0#64 m1 (Nat.zero_le _) (by rw [sep_emp]; exact hRecCh))
               fun _L i m2 hile hInv ih => ?_
             rw [sep_emp] at hInv; dsimp only [Blocks.get] at hile hInv ⊢
@@ -724,171 +877,6 @@ theorem lk_ind_state_destroy_wp (Γ : Env)
             rw [hk0, List.take_zero, List.reverse_nil] at hInv
             unfold lkIndRollbackEraseChain at hInv
             have hJ1' : J1 () m1 := hJ1 () m1 hInv.2; clear ih hJ1; sym => fsteps
-
-/-- Pure lookup view of an open-addressed C0 `LkEnv` slot array `(slots, kns, cinfoAt)`. -/
-@[expose] def lkEnvSlotsLookup (slots : List LkEnvSlot) (kns : Nat → Option LkName)
-    (cinfoAt : Nat → Option LkConstInfo) (cap : BitVec 64) (nm : LkName) : Option LkConstInfo :=
-  match lkEnvFindSlot slots kns nm.hash nm (cap - 1#64) (nm.hash &&& (cap - 1#64)) cap.toNat with
-  | none => none
-  | some j => cinfoAt j
-
-/-- Live hash-table refinement linking C0 `LkEnv` slots in memory to a pure `LkEnv`. -/
-@[expose] def LkEnvSlotsRefines (slots : List LkEnvSlot) (kns : Nat → Option LkName)
-    (cinfoAt : Nat → Option LkConstInfo) (cap : BitVec 64) (env : LkEnv) : Prop :=
-  (∀ i j (hi : i < slots.length) (hj : j < slots.length),
-    slots[i].state = 1#64 → slots[j].state = 1#64 → kns i = kns j → i = j) ∧
-  (∀ nm : LkName, lkEnvSlotsLookup slots kns cinfoAt cap nm = env.find? nm)
-
-end
-
-private theorem lkEnvFindSlot_some_props {slots : List LkEnvSlot} {kns : Nat → Option LkName}
-    {h : BitVec 64} {qnm : LkName} {mask : BitVec 64} :
-    ∀ {idx : BitVec 64} {fuel j : Nat},
-      lkEnvFindSlot slots kns h qnm mask idx fuel = some j →
-      ∃ hj : j < slots.length, slots[j].state = 1#64 ∧ kns j = some qnm := by
-  intro idx fuel; induction fuel generalizing idx with
-  | zero => intro _ hf; simp [lkEnvFindSlot] at hf
-  | succ f ih =>
-    intro j hf; unfold lkEnvFindSlot at hf
-    cases hg : slots[idx.toNat]? with
-    | none => rw [hg] at hf; cases hf
-    | some s =>
-      rw [hg] at hf; dsimp only at hf
-      by_cases hs0 : s.state = 0#64
-      · rw [ite_eq_left hs0] at hf; cases hf
-      rw [ite_eq_right hs0] at hf
-      by_cases hm : s.state = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some qnm
-      · rw [ite_eq_left hm] at hf; cases hf
-        have hlt : idx.toNat < slots.length := by
-          cases Nat.lt_or_ge idx.toNat slots.length with
-          | inl hlt => exact hlt
-          | inr hge => rw [List.getElem?_eq_none hge] at hg; cases hg
-        rw [List.getElem?_eq_getElem hlt] at hg; cases hg
-        exact ⟨hlt, hm.1, hm.2.2⟩
-      · rw [ite_eq_right hm] at hf; exact ih hf
-
-private theorem lkEnvFindSlot_set_tomb_ne {slots : List LkEnvSlot} {kns : Nat → Option LkName}
-    {j : Nat} (hj : j < slots.length) (hst : slots[j].state = 1#64) {qnm nm : LkName}
-    (hkj : kns j = some qnm) (hne : nm ≠ qnm) {h mask : BitVec 64} :
-    ∀ (idx : BitVec 64) (fuel : Nat),
-      lkEnvFindSlot (slots.set j LkEnvSlot.tomb) kns h nm mask idx fuel =
-        lkEnvFindSlot slots kns h nm mask idx fuel := by
-  intro idx fuel; induction fuel generalizing idx with
-  | zero => rfl
-  | succ f ih =>
-    unfold lkEnvFindSlot
-    by_cases heq : idx.toNat = j
-    · subst heq
-      rw [List.getElem?_eq_getElem (by simp; exact hj), List.getElem_set_self,
-        List.getElem?_eq_getElem hj]; dsimp only
-      have ht0 : LkEnvSlot.tomb.state ≠ 0#64 := by decide
-      have ht1 : LkEnvSlot.tomb.state ≠ 1#64 := by decide
-      have hs0 : slots[idx.toNat].state ≠ 0#64 := by rw [hst]; decide
-      have hkne : kns idx.toNat ≠ some nm := by
-        rw [hkj]; intro he; exact hne (Option.some.inj he).symm
-      rw [ite_eq_right ht0, ite_eq_right (fun h => ht1 h.1),
-        ite_eq_right hs0, ite_eq_right (fun h => hkne h.2.2)]
-      exact ih _
-    · rw [List.getElem?_set_ne (Ne.symm heq)]
-      cases slots[idx.toNat]? with
-      | none => rfl
-      | some s =>
-        dsimp only
-        by_cases hs0 : s.state = 0#64; · rw [ite_eq_left hs0, ite_eq_left hs0]
-        rw [ite_eq_right hs0, ite_eq_right hs0]
-        by_cases hm : s.state = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some nm
-        · rw [ite_eq_left hm, ite_eq_left hm]
-        · rw [ite_eq_right hm, ite_eq_right hm]; exact ih _
-
-private theorem lkEnvFindSlot_set_tomb_eq {slots : List LkEnvSlot} {kns : Nat → Option LkName}
-    {j : Nat} (hj : j < slots.length) (hst : slots[j].state = 1#64) {qnm : LkName}
-    (hkj : kns j = some qnm)
-    (hUniq : ∀ a b (ha : a < slots.length) (hb : b < slots.length),
-      slots[a].state = 1#64 → slots[b].state = 1#64 → kns a = kns b → a = b)
-    {h mask : BitVec 64} :
-    ∀ (idx : BitVec 64) (fuel : Nat),
-      lkEnvFindSlot (slots.set j LkEnvSlot.tomb) kns h qnm mask idx fuel = none := by
-  intro idx fuel; induction fuel generalizing idx with
-  | zero => rfl
-  | succ f ih =>
-    unfold lkEnvFindSlot
-    by_cases heq : idx.toNat = j
-    · subst heq
-      rw [List.getElem?_eq_getElem (by simp; exact hj), List.getElem_set_self]; dsimp only
-      have ht0 : LkEnvSlot.tomb.state ≠ 0#64 := by decide
-      have ht1 : LkEnvSlot.tomb.state ≠ 1#64 := by decide
-      rw [ite_eq_right ht0, ite_eq_right (fun h => ht1 h.1)]; exact ih _
-    · rw [List.getElem?_set_ne (Ne.symm heq)]
-      cases hg : slots[idx.toNat]? with
-      | none => rfl
-      | some s =>
-        dsimp only
-        by_cases hs0 : s.state = 0#64; · rw [ite_eq_left hs0]
-        rw [ite_eq_right hs0]
-        have hno : ¬ (s.state = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some qnm) := by
-          rintro ⟨hs1, _, hk⟩
-          have hlt : idx.toNat < slots.length := by
-            cases Nat.lt_or_ge idx.toNat slots.length with
-            | inl hlt => exact hlt
-            | inr hge => rw [List.getElem?_eq_none hge] at hg; cases hg
-          rw [List.getElem?_eq_getElem hlt] at hg; cases hg
-          exact heq (hUniq idx.toNat j hlt hj hs1 hst (hk.trans hkj.symm))
-        rw [ite_eq_right hno]; exact ih _
-
-private theorem lkEnv_find?_erase3 (env : LkEnv) (k nm : LkName) :
-    (env.erase k).find? nm = if nm == k then none else env.find? nm := by
-  cases env with
-  | mk cs qi tl =>
-    unfold LkEnv.erase LkEnv.find?; dsimp only
-    induction cs with
-    | nil => by_cases h : (nm == k) = true <;> simp [h]
-    | cons p ps ih =>
-      by_cases hpk : p.1 = k
-      · have hflt : (p.1 != k) = false := by rw [hpk]; simp
-        simp only [List.filter_cons, hflt, Bool.false_eq_true, ↓reduceIte, List.find?_cons]
-        by_cases hnk : nm = k
-        · subst hnk; rw [ih]; simp
-        · have h1 : (nm == k) = false := beq_false_of_ne hnk
-          have h2 : (p.1 == nm) = false := by rw [hpk]; exact beq_false_of_ne (Ne.symm hnk)
-          rw [h2, ih, h1]
-      · have hflt : (p.1 != k) = true := by simp [hpk]
-        simp only [List.filter_cons, hflt, ↓reduceIte, List.find?_cons]
-        by_cases hpn : p.1 = nm
-        · subst hpn
-          have h1 : (p.1 == k) = false := beq_false_of_ne hpk
-          simp [h1]
-        · have h2 : (p.1 == nm) = false := beq_false_of_ne hpn
-          rw [h2]; exact ih
-
-public section
-
-/-- Tombstone erasure preserves live hash-table refinement (`slots.set j tomb ↔ env.erase qnm`). -/
-theorem lkEnvSlotsRefines_erase_some {slots : List LkEnvSlot}
-    {kns : Nat → Option LkName} {cinfoAt : Nat → Option LkConstInfo}
-    {cap : BitVec 64} {env : LkEnv} {qnm : LkName} {j : Nat}
-    (hRef : LkEnvSlotsRefines slots kns cinfoAt cap env)
-    (hFind : lkEnvFindSlot slots kns qnm.hash qnm (cap - 1#64)
-      (qnm.hash &&& (cap - 1#64)) cap.toNat = some j) :
-    LkEnvSlotsRefines (slots.set j LkEnvSlot.tomb) kns cinfoAt cap (env.erase qnm) := by
-  obtain ⟨hj, hst, hkj⟩ := lkEnvFindSlot_some_props hFind
-  refine ⟨?_, ?_⟩
-  · intro a b ha hb hsa hsb hkab
-    have ha' : a < slots.length := by simpa using ha
-    have hb' : b < slots.length := by simpa using hb
-    have han : a ≠ j := by
-      intro h; subst h; rw [List.getElem_set_self] at hsa; exact absurd hsa (by decide)
-    have hbn : b ≠ j := by
-      intro h; subst h; rw [List.getElem_set_self] at hsb; exact absurd hsb (by decide)
-    rw [List.getElem_set_ne (Ne.symm han)] at hsa
-    rw [List.getElem_set_ne (Ne.symm hbn)] at hsb
-    exact hRef.1 a b ha' hb' hsa hsb hkab
-  · intro nm; unfold lkEnvSlotsLookup; rw [lkEnv_find?_erase3]
-    by_cases hne : nm = qnm
-    · subst hne; simp only [beq_self_eq_true, ↓reduceIte]
-      rw [lkEnvFindSlot_set_tomb_eq hj hst hkj hRef.1]
-    · have hf : (nm == qnm) = false := beq_false_of_ne hne
-      simp only [hf, Bool.false_eq_true, ↓reduceIte]
-      rw [lkEnvFindSlot_set_tomb_ne hj hst hkj hne]; exact hRef.2 nm
 
 /-- Live-env rollback CPS chain: threads an actual C0 `LkEnv` hash table (`es, slots`) refining
 `curEnv : LkEnv` step-by-step through `lk_env_erase` on every provisionally added name in
@@ -1022,23 +1010,27 @@ theorem lk_ind_state_destroy_rollback_sound (Γ : Env)
           ⟨h4, lkCps_mono lkIndObjVecDestroySpec_mono3 h5 fun () _ ⟨h6, h7⟩ =>
             ⟨h6, lkCps_mono lkIndObjVecDestroySpec_mono3 h7 fun () m4 h8 =>
               ih (idx + 1) m4 _ _ h8 hi⟩⟩⟩⟩
+  have hFreeOptM : ∀ (addr : BitVec 64) (A B : Mem 64 → Prop) m0,
+      (∀ m', A m' → B m') → lkIndFreeOptPtr rt addr A m0 → lkIndFreeOptPtr rt addr B m0 := by
+    intro addr A B m0 hi ⟨p, Rp, hmp, hbp⟩; refine ⟨p, Rp, hmp, ?_⟩
+    by_cases hp0 : p = 0#64
+    · rw [ite_eq_left hp0] at hbp ⊢; exact hi m0 hbp
+    · rw [ite_eq_right hp0] at hbp ⊢
+      exact lkCps_mono c0MheapFreeSpec_mono hbp fun () m' => hi m'
+  have hAfterRecM : ∀ (Qa Qb : Post []) m2, (∀ m', Qa () m' → Qb () m') →
+      lkIndStateAfterRecInfos rt st Qa m2 → lkIndStateAfterRecInfos rt st Qb m2 :=
+    fun Qa Qb m2 hi =>
+      hFreeOptM (st + 280#64) _ _ m2 fun m3 =>
+      hFreeOptM (st + 272#64) _ _ m3 fun m4 =>
+      hFreeOptM (st + 144#64) _ _ m4 fun m5 => hNindM Qa Qb m5 hi
   have hAfterM : ∀ (Qa Qb : Post []) m1, (∀ m', Qa () m' → Qb () m') →
       lkIndStateAfterRollback rt st Qa m1 → lkIndStateAfterRollback rt st Qb m1 := by
     intro Qa Qb m1 himp ⟨rp, rl, R1, hm1, hb1⟩; refine ⟨rp, rl, R1, hm1, ?_⟩
     by_cases hr0 : rp = 0#64
-    · rw [ite_eq_left hr0] at hb1 ⊢; rcases hb1 with ⟨nind, R2, hm2, hb2⟩
-      refine ⟨nind, R2, hm2, ?_⟩
-      by_cases hn0 : nind = 0#64
-      · rw [ite_eq_left hn0] at hb2 ⊢; exact hNindM Qa Qb m1 himp hb2
-      · rw [ite_eq_right hn0] at hb2 ⊢
-        exact lkCps_mono c0MheapFreeSpec_mono hb2 fun () m3 => hNindM Qa Qb m3 himp
+    · rw [ite_eq_left hr0] at hb1 ⊢; exact hAfterRecM Qa Qb m1 himp hb1
     · rw [ite_eq_right hr0] at hb1 ⊢; rcases hb1 with ⟨infos, h1, h2, hch⟩
       refine ⟨infos, h1, h2, hRecM rp rl 0 infos m1 _ _ hch fun m2 hf =>
-        lkCps_mono c0MheapFreeSpec_mono hf fun () m3 ⟨nind, R2, hm2, hb2⟩ => ⟨nind, R2, hm2, ?_⟩⟩
-      by_cases hn0 : nind = 0#64
-      · rw [ite_eq_left hn0] at hb2 ⊢; exact hNindM Qa Qb m3 himp hb2
-      · rw [ite_eq_right hn0] at hb2 ⊢
-        exact lkCps_mono c0MheapFreeSpec_mono hb2 fun () m4 => hNindM Qa Qb m4 himp
+        lkCps_mono c0MheapFreeSpec_mono hf fun () m3 => hAfterRecM Qa Qb m3 himp⟩
   apply lk_ind_state_destroy_wp Γ hErase hDec hOvDest hLctxDest hNgenDest hFree
   dsimp only [lkIndStateDestroySpec]; rw [ite_eq_right hst0]
   refine ⟨rt, pool, env, hRt, ?_⟩
@@ -1052,15 +1044,16 @@ theorem lk_ind_state_destroy_rollback_sound (Γ : Env)
     ⟨hRefF.1, fun nm => (hRefF.2 nm).trans (lkEnvRollbackPure_restores env0 addedCIs hfresh nm)⟩
   exact hAfterM _ _ m1 (fun mEnd hq => ⟨slotsF, hq, hRef0, hRef0.2⟩) hAR
 
-/-! ## 3. Closed `197`-Function `ModuleOk` Certificate (`lkIndWpCertMod_moduleOk`) -/
+/-! ## 3. Closed `199`-Function `ModuleOk` Certificate (`lkIndWpCertMod_moduleOk`) -/
 
 @[expose] def lkIndWpDeps_fns : List Fn :=
-  [ lk_indtype_name, lk_indtype_ctors, lk_ctor_decl_type
+  [ lk_indtype_name, lk_indtype_ctors, lk_indtype_is_k, lk_ctor_decl_type
   , lk_env_erase, lk_lctx_destroy, lk_ngen_destroy ]
 
 @[expose] def lkIndWpDepsSpecs : List SpecEntry :=
   [ ⟨"lk_indtype_name", [i64], [i64], lkFieldGetSpec 0, false⟩
   , ⟨"lk_indtype_ctors", [i64], [i64], lkFieldGetSpec 2, false⟩
+  , ⟨"lk_indtype_is_k", [i64], [i32], lkScalarU8GetSpec 25, false⟩
   , ⟨"lk_ctor_decl_type", [i64], [i64], lkFieldGetSpec 1, false⟩
   , ⟨"lk_env_erase", [i64, i64, i64, i64], [i32], lkEnvEraseCoreSpec, false⟩
   , ⟨"lk_lctx_destroy", [i64, i64], [], lkLctxDestroySpec, false⟩
@@ -1075,7 +1068,7 @@ theorem lk_ind_state_destroy_rollback_sound (Γ : Env)
   , ind_name_in_vec, lk_ind_is_ind_occ
   , lk_ind_get_rec_levels, lk_ind_get_rec_lparams
   , lk_ind_collect_cs_minors, lk_ind_all_names_list
-  , lk_ind_init_k_target, lk_ind_state_destroy ]
+  , lk_ind_init_k_target, lk_ind_check_large_elim, lk_ind_state_destroy ]
 
 @[expose] def lkIndWpOwnSpecs : List SpecEntry :=
   [ ⟨"lk_ind_objvec_destroy", [i64, i64], [], lkIndObjVecDestroySpec, false⟩
@@ -1099,12 +1092,13 @@ theorem lk_ind_state_destroy_rollback_sound (Γ : Env)
   , ⟨"lk_ind_collect_cs_minors", [i64, i64, i64], [i32], lkIndCollectCsMinorsSpec, false⟩
   , ⟨"lk_ind_all_names_list", [i64], [i64], lkIndAllNamesListSpec, false⟩
   , ⟨"lk_ind_init_k_target", [i64], [i32], lkIndInitKTargetSpec, false⟩
+  , ⟨"lk_ind_check_large_elim", [i64], [i32], lkIndCheckLargeElimSpec, false⟩
   , ⟨"lk_ind_state_destroy", [i64, i32], [], lkIndStateDestroySpec, false⟩ ]
 
 @[expose] def lkIndWpCertSpecs : List SpecEntry :=
   lkIndCoreCertSpecs ++ lkIndWpDepsSpecs ++ lkIndWpOwnSpecs
 
-/-- Closed acyclic `197`-fn module (`169` `lkIndCoreCertMod` + `6` deps + `22` `Inductive`). -/
+/-- Closed acyclic `199`-fn module (`169` `lkIndCoreCertMod` + `7` deps + `23` `Inductive`). -/
 @[expose] def lkIndWpCertMod : LeanQbe.T.Module :=
   { fns := lkIndCoreCertMod.fns ++ lkIndWpDeps_fns ++ lkIndWpOwn_fns
     externs := []
@@ -1189,6 +1183,7 @@ theorem lkIndWpSegCert : SegCert [] lkIndWpCertMod.fns lkIndWpCertSpecs := by
   have hInc : Γ.Has "lk_inc" lkIncSpec := hObj (by imem lkCoreLeanObjSpecs)
   have hDec : Γ.Has "lk_dec" lkDecCoreSpec := hObj (by imem lkCoreLeanObjSpecs)
   have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec := hObj (by imem lkCoreLeanObjSpecs)
+  have hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec := hObj (by imem lkCoreLeanObjSpecs)
   have hAllocS : Γ.Has "lk_alloc_string" lkAllocStringSpec := hObj (by imem lkCoreLeanObjSpecs)
   have hAnon : Γ.Has "lk_name_anon" lkNameAnonSpec := hNL (by imem lkCoreNameLevelSpecs)
   have hNH : Γ.Has "lk_name_hash" lkNameHashSpec := hNL (by imem lkCoreNameLevelSpecs)
@@ -1208,6 +1203,7 @@ theorem lkIndWpSegCert : SegCert [] lkIndWpCertMod.fns lkIndWpCertSpecs := by
     simp only [TableImpl, lkIndWpDeps_fns, lkIndWpDepsSpecs]
     exact ⟨⟨⟨rfl, rfl, rfl⟩, lk_indtype_name_wp Γ hGet⟩,
       ⟨⟨rfl, rfl, rfl⟩, lk_indtype_ctors_wp Γ hGet⟩,
+      ⟨⟨rfl, rfl, rfl⟩, lk_indtype_is_k_wp Γ hGetU8⟩,
       ⟨⟨rfl, rfl, rfl⟩, lk_ctor_decl_type_wp Γ hGet⟩,
       ⟨⟨rfl, rfl, rfl⟩, lk_env_erase_core_wp Γ hNH hNEq hDec⟩,
       ⟨⟨rfl, rfl, rfl⟩, lk_lctx_destroy_wp Γ hDec⟩,
@@ -1239,9 +1235,12 @@ theorem lkIndWpSegCert : SegCert [] lkIndWpCertMod.fns lkIndWpCertSpecs := by
         (hOwnH (by imem lkIndWpOwnSpecs))⟩,
       ⟨⟨rfl, rfl, rfl⟩, lk_ind_all_names_list_wp Γ hNil
         (hDep (by imem lkIndWpDepsSpecs)) hInc hCons⟩,
-      ⟨⟨rfl, rfl, rfl⟩, lk_ind_init_k_target_wp Γ hNormZ
+      ⟨⟨rfl, rfl, rfl⟩, lk_ind_init_k_target_wp Γ
+        (hDep (by imem lkIndWpDepsSpecs)) hNormZ
         (hDep (by imem lkIndWpDepsSpecs)) hLLen hGet
         (hDep (by imem lkIndWpDepsSpecs)) hTag⟩,
+      ⟨⟨rfl, rfl, rfl⟩, lk_ind_check_large_elim_wp Γ
+        (hDep (by imem lkIndWpDepsSpecs)) hLLen⟩,
       ⟨⟨rfl, rfl, rfl⟩, lk_ind_state_destroy_wp Γ
         (hDep (by imem lkIndWpDepsSpecs)) hDec
         (hOwnH (by imem lkIndWpOwnSpecs))
@@ -1256,7 +1255,7 @@ theorem lkIndWpSegCert : SegCert [] lkIndWpCertMod.fns lkIndWpCertSpecs := by
 theorem lkIndWpCertMod_allFns_wf : AllFns Fn.Wf lkIndWpCertMod.fns := by
   have hDepWf : AllFns Fn.Wf lkIndWpDeps_fns := by
     simp only [AllFns, lkIndWpDeps_fns]
-    exact ⟨lk_indtype_name_wf, lk_indtype_ctors_wf, lk_ctor_decl_type_wf,
+    exact ⟨lk_indtype_name_wf, lk_indtype_ctors_wf, lk_indtype_is_k_wf, lk_ctor_decl_type_wf,
       lk_env_erase_wf, lk_lctx_destroy_wf, lk_ngen_destroy_wf, trivial⟩
   have hOwnWf : AllFns Fn.Wf lkIndWpOwn_fns := by
     simp only [AllFns, lkIndWpOwn_fns]
@@ -1267,21 +1266,21 @@ theorem lkIndWpCertMod_allFns_wf : AllFns Fn.Wf lkIndWpCertMod.fns := by
       lk_ind_mk_app_n_wf, lk_ind_mk_app_borrowed_wf, ind_name_in_vec_wf,
       lk_ind_is_ind_occ_wf, lk_ind_get_rec_levels_wf, lk_ind_get_rec_lparams_wf,
       lk_ind_collect_cs_minors_wf, lk_ind_all_names_list_wf,
-      lk_ind_init_k_target_wf, lk_ind_state_destroy_wf, trivial⟩
+      lk_ind_init_k_target_wf, lk_ind_check_large_elim_wf, lk_ind_state_destroy_wf, trivial⟩
   exact allFns_app_w (allFns_app_w lkIndCoreCertMod_allFns_wf hDepWf) hOwnWf
 
-/-- **Closed `197`-function whole-module `ModuleOk` proof for `lkIndWpCertMod` (`<= std3`)!** -/
+/-- **Closed `199`-function whole-module `ModuleOk` proof for `lkIndWpCertMod` (`<= std3`)!** -/
 theorem lkIndWpCertMod_moduleOk : ModuleOk lkIndWpCertEnv lkIndWpCertMod :=
   ModuleOk.ofCanonicalTrie lkIndWpCertMod_checkAcyclicTrie lkIndWpCertMod_allFns_wf
     (by have h := congrArg (List.map Prod.fst) lkIndWpCertSpecs_sigs
         simpa only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using h)
     (fun Γ hOwn => lkIndWpSegCert Γ (Env.Sat.nil Γ) hOwn)
 
-/-- Closed `QbeUnit` for `lkIndWpCertMod` (`197` acyclic functions, `27` `Env/Inductive` fns). -/
+/-- Closed `QbeUnit` for `lkIndWpCertMod` (`199` acyclic functions, `28` `Env/Inductive` fns). -/
 @[expose] def lkIndWpCertUnit : QbeUnit :=
   ⟨lkIndWpCertMod, lkIndWpCertEnv, lkIndWpCertMod_moduleOk⟩
 
-theorem lkIndWpCertMod_fns_length : lkIndWpCertMod.fns.length = 197 := by
+theorem lkIndWpCertMod_fns_length : lkIndWpCertMod.fns.length = 199 := by
   simp only [lkIndWpCertMod, lkIndWpDeps_fns, lkIndWpOwn_fns, List.length_append,
     lkIndCoreCertMod_fns_length, List.length_cons, List.length_nil]
 
@@ -1499,6 +1498,19 @@ private theorem cell64_zero_split_i32 (p : BitVec 64) {f : Mem 64} (hf : cell64 
   rw [hb, eq_append_At p _ _ (by decide), Int.toBytes_length] at h0
   exact h0
 
+private theorem cell64_0x0100_byte1 (p : BitVec 64) {f : Mem 64} (hf : cell64 p 0x0100#64 f) :
+    (cell (t := i8) (p + 1#64) 1#8 ⋆
+     Eq (([0] : List UInt8).At p) ⋆ Eq (([0, 0, 0, 0, 0, 0] : List UInt8).At (p + 2#64))) f := by
+  have hb : Int.toBytes 8 (0x0100#64 : BitVec 64).toInt =
+      [0] ++ (Int.toBytes 1 (1#8 : BitVec 8).toInt ++ [0, 0, 0, 0, 0, 0]) := by decide
+  have h0 : Eq ((Int.toBytes 8 (0x0100#64 : BitVec 64).toInt).At p) f := hf
+  rw [hb, eq_append_At p _ _ (by decide), List.length_singleton,
+    eq_append_At (p + 1#64) _ _ (by decide), Int.toBytes_length,
+    show p + 1#64 + BitVec.ofNat 64 1 = p + 2#64 by rw [BitVec.add_assoc]; rfl] at h0
+  have h1 : (Eq (([0] : List UInt8).At p) ⋆ (cell (t := i8) (p + 1#64) 1#8 ⋆
+      Eq (([0, 0, 0, 0, 0, 0] : List UInt8).At (p + 2#64)))) f := h0
+  fperm h1
+
 private theorem region_merge_tail (p : BitVec 64) (a n : Nat) (ha : a ≤ n) (hn : n ≤ 2 ^ 64)
     {F : Mem 64 → Prop} {m : Mem 64}
     (h : (region p a ⋆ region (p + BitVec.ofNat 64 a) (n - a) ⋆ F) m) :
@@ -1520,12 +1532,13 @@ private theorem lkU64Array_merge_region (p : BitVec 64) (ws : List (BitVec 64)) 
       framecalc using h)
   exact region_merge_tail p (ws.length * 8) n hws hn (by fperm h1)
 
-private theorem lkU64Array_33_unfold (st rt pool env ngP ngI lcH lcN lcP nparams resLvl
+private theorem lkU64Array_36_unfold (st rt pool env ngP ngI lcH lcN lcP nparams resLvl
     recPtr recLen indD indSz addD addSz addCap : BitVec 64) :
     lkU64Array st
       [rt, pool, env, 0#64, ngP, ngI, lcH, lcN, lcP, 1#64, nparams, 0#64, 0#64,
        1#64, resLvl, 0#64, 1#64, 0#64, 0#64, recPtr, recLen,
-       indD, indSz, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, addD, addSz, addCap] =
+       indD, indSz, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, addD, addSz, addCap,
+       0#64, 0#64, 0#64] =
     (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) env ⋆
      cell64 (st + 24#64) 0#64 ⋆
      cell64 (st + 32#64) ngP ⋆ cell64 (st + 40#64) ngI ⋆
@@ -1539,7 +1552,8 @@ private theorem lkU64Array_33_unfold (st rt pool env ngP ngI lcH lcN lcP nparams
      lkIndObjVecMem (st + 168#64) indD indSz 0#64 ⋆
      lkIndObjVecMem (st + 192#64) 0#64 0#64 0#64 ⋆
      lkIndObjVecMem (st + 216#64) 0#64 0#64 0#64 ⋆
-     lkIndObjVecMem (st + 240#64) addD addSz addCap) := by
+     lkIndObjVecMem (st + 240#64) addD addSz addCap ⋆
+     cell64 (st + 264#64) 0#64 ⋆ cell64 (st + 272#64) 0#64 ⋆ cell64 (st + 280#64) 0#64) := by
   simp [lkU64Array, lkIndObjVecMem, sep_emp, BitVec.add_assoc]; ac_rfl
 
 private theorem lkU64Array_8_rec (p a b c d e f g h : BitVec 64) :
@@ -1590,23 +1604,25 @@ private theorem nv_mheap_init_wp {rt : BitVec 64} {R : Mem 64 → Prop} {m : Mem
 
 private theorem nv_destroy_after_nind_scalars {rt st envV recPtr recLen d0 s0 c0 : BitVec 64}
     {cSt cAdd : Nat} {regs : List RegionEntry} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post []}
-    (hstNe : st ≠ 0#64) (hcSt : 264 ≤ cSt) (hcFit : st.toNat + cSt < 2 ^ 64)
+    (hstNe : st ≠ 0#64) (hcSt : 288 ≤ cSt) (hcFit : st.toNat + cSt < 2 ^ 64)
     (hAddCase :
       (d0 = 0#64 ∧
         (MultiHeapInv rt regs (AllocMap.empty.insert st cSt) ⋆
          lkU64Array st
            [rt, 0#64, envV, 0#64, 1#64, 0#64, 1#64, 0#64, 0#64, 1#64, 0#64, 0#64, 0#64,
             1#64, 1#64, 0#64, 1#64, 0#64, 0#64, recPtr, recLen,
-            0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, s0, c0] ⋆
-         region (st + 264#64) (cSt - 264) ⋆ R) m) ∨
+            0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, s0, c0,
+            0#64, 0#64, 0#64] ⋆
+         region (st + 288#64) (cSt - 288) ⋆ R) m) ∨
       (d0 ≠ 0#64 ∧ d0 ≠ st ∧ s0 = 1#64 ∧ 8 ≤ cAdd ∧ cAdd ≤ 2 ^ 64 ∧
         (MultiHeapInv rt regs ((AllocMap.empty.insert st cSt).insert d0 cAdd) ⋆
          lkU64Array d0 [1#64] ⋆ region (d0 + 8#64) (cAdd - 8) ⋆
          lkU64Array st
            [rt, 0#64, envV, 0#64, 1#64, 0#64, 1#64, 0#64, 0#64, 1#64, 0#64, 0#64, 0#64,
             1#64, 1#64, 0#64, 1#64, 0#64, 0#64, recPtr, recLen,
-            0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, d0, 1#64, c0] ⋆
-         region (st + 264#64) (cSt - 264) ⋆ R) m))
+            0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, d0, 1#64, c0,
+            0#64, 0#64, 0#64] ⋆
+         region (st + 288#64) (cSt - 288) ⋆ R) m))
     (hQ : ∀ regs' mEnd, SameRegionsGeom regs regs' →
       (MultiHeapInv rt regs' AllocMap.empty ⋆ R) mEnd → Q () mEnd) :
     lkIndStateAfterNind rt st Q m := by
@@ -1615,8 +1631,9 @@ private theorem nv_destroy_after_nind_scalars {rt st envV recPtr recLen d0 s0 c0
        lkU64Array st
          [rt, 0#64, envV, 0#64, 1#64, 0#64, 1#64, 0#64, 0#64, 1#64, 0#64, 0#64, 0#64,
           1#64, 1#64, 0#64, 1#64, 0#64, 0#64, recPtr, recLen,
-          0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64] ⋆
-       region (st + 264#64) (cSt - 264) ⋆ R) m1 →
+          0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
+          0#64, 0#64, 0#64] ⋆
+       region (st + 288#64) (cSt - 288) ⋆ R) m1 →
       lkCps lkIndObjVecDestroySpec (rt, st + 216#64, ()) (fun () =>
       lkCps lkIndObjVecDestroySpec (rt, st + 192#64, ()) (fun () =>
       lkCps lkIndObjVecDestroySpec (rt, st + 168#64, ()) (fun () m4 =>
@@ -1630,7 +1647,7 @@ private theorem nv_destroy_after_nind_scalars {rt st envV recPtr recLen d0 s0 c0
                 lkCps lkNgenDestroySpec (rt, st + 32#64, ()) (fun () =>
                   lkCps c0MheapFreeSpec (rt, st, ()) Q))) m6) m5) m4))) m1 := by
     intro regs1 m1 hg1 hm1
-    rw [lkU64Array_33_unfold] at hm1
+    rw [lkU64Array_36_unfold] at hm1
     have hV0 : ∀ (off : BitVec 64) (F : Mem 64 → Prop) (m' : Mem 64) (Q' : Post []),
         (lkIndObjVecMem (st + off) 0#64 0#64 0#64 ⋆ F) m' →
         (∀ m'', (lkIndObjVecMem (st + off) 0#64 0#64 0#64 ⋆ F) m'' → Q' () m'') →
@@ -1664,10 +1681,11 @@ private theorem nv_destroy_after_nind_scalars {rt st envV recPtr recLen d0 s0 c0
     · let wsSt : List (BitVec 64) :=
           [rt, 0#64, envV, 0#64, 1#64, 0#64, 1#64, 0#64, 0#64, 1#64, 0#64, 0#64, 0#64,
            1#64, 1#64, 0#64, 1#64, 0#64, 0#64, recPtr, recLen,
-           0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64]
-      have hU : (lkU64Array st wsSt ⋆ region (st + 264#64) (cSt - 264) ⋆
+           0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
+           0#64, 0#64, 0#64]
+      have hU : (lkU64Array st wsSt ⋆ region (st + 288#64) (cSt - 288) ⋆
           (MultiHeapInv rt regs1 (AllocMap.empty.insert st cSt) ⋆ R)) m6 := by
-        dsimp only [wsSt]; rw [lkU64Array_33_unfold]; framecalc using hm6
+        dsimp only [wsSt]; rw [lkU64Array_36_unfold]; framecalc using hm6
       have hReg := lkU64Array_merge_region st wsSt cSt hcSt (by omega) hU
       framecalc using hReg
     · rw [allocMap_erase_insert_self _ _ _ rfl] at hm7
@@ -1677,11 +1695,11 @@ private theorem nv_destroy_after_nind_scalars {rt st envV recPtr recLen d0 s0 c0
   dsimp only [lkCps, lkIndObjVecDestroySpec]; rw [ite_eq_right h240Ne]
   rcases hAddCase with ⟨rfl, hm⟩ | ⟨hd0Ne, hd0NeSt, rfl, hcAddL, hcAddF, hm⟩
   · refine ⟨0#64, s0, c0, ?_⟩; rw [ite_eq_left rfl]
-    rw [lkU64Array_33_unfold] at hm
+    rw [lkU64Array_36_unfold] at hm
     refine ⟨_, by framecalc using hm, fun m1 hm1 => hTail regs m1 (SameRegionsGeom.refl _) ?_⟩
-    rw [lkU64Array_33_unfold]; framecalc using hm1
+    rw [lkU64Array_36_unfold]; framecalc using hm1
   · refine ⟨d0, 1#64, c0, ?_⟩; rw [ite_eq_right hd0Ne]
-    rw [lkU64Array_33_unfold] at hm
+    rw [lkU64Array_36_unfold] at hm
     refine ⟨[1#64], cAdd, rfl, by simp; omega, hcAddF,
       ⟨_, by framecalc using hm⟩, dec_scalar_one3 rt m _ _ ⟨⟨_, by framecalc using hm⟩,
       regs, (AllocMap.empty.insert st cSt).insert d0 cAdd, _, by simp [AllocMap.insert],
@@ -1689,22 +1707,24 @@ private theorem nv_destroy_after_nind_scalars {rt st envV recPtr recLen d0 s0 c0
     rw [allocMap_erase_insert_self _ _ _
       (by simp [AllocMap.insert, AllocMap.empty, hd0NeSt])] at hm1
     refine hTail regs1 m1 hg1 ?_
-    rw [lkU64Array_33_unfold]; framecalc using hm1
+    rw [lkU64Array_36_unfold]; framecalc using hm1
 
 public section
+
+abbrev NvObjVecDestroyProp : Prop :=
+  let pV : BitVec 64 := 0x4000#64
+  let m0 : Mem 64 :=
+    (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     Int.toBytes 8 (3#64 : BitVec 64).toInt ++
+     Int.toBytes 8 (8#64 : BitVec 64).toInt).At pV
+  Func.wp lkIndWpCertEnv lk_ind_objvec_destroy.body (0#64, pV, ()) m0
+    (fun () m1 => lkIndObjVecMem pV 0#64 0#64 0#64 m1) (fun _ _ _ _ => False)
 
 /-- Concrete `Mem 64` non-vacuity witness (`XPost := False`, `<= std3`):
 Under closed `lkIndWpCertEnv`, executes `lk_ind_objvec_destroy(0, pVec)` on a concrete `24`-byte
 empty `LkIndObjVec` (`data = 0`, `size = 3`, `cap = 8`) and verifies all 3 words are zeroed! -/
-theorem nv_lk_ind_wp_objvec_destroy :
-    let pV : BitVec 64 := 0x4000#64
-    let m0 : Mem 64 :=
-      (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
-       Int.toBytes 8 (3#64 : BitVec 64).toInt ++
-       Int.toBytes 8 (8#64 : BitVec 64).toInt).At pV
-    Func.wp lkIndWpCertEnv lk_ind_objvec_destroy.body (0#64, pV, ()) m0
-      (fun () m1 => lkIndObjVecMem pV 0#64 0#64 0#64 m1) (fun _ _ _ _ => False) := by
-  dsimp only
+theorem nv_lk_ind_wp_objvec_destroy : NvObjVecDestroyProp := by
+  dsimp only [NvObjVecDestroyProp]
   let pV : BitVec 64 := 0x4000#64
   let b0 := Int.toBytes 8 (0#64 : BitVec 64).toInt
   let b1 := Int.toBytes 8 (3#64 : BitVec 64).toInt
@@ -1740,22 +1760,24 @@ theorem nv_lk_ind_wp_objvec_destroy :
   { uvars := 0, params := [], level := .zero, largeElim := true, isK := true
   , types := [vTrueKType] }
 
+abbrev NvKTargetSoundProp : Prop :=
+  ∃ m0 : Mem 64,
+    Func.wp lkIndWpCertEnv c0_mheap_init.body (0x0800#64, ()) m0
+      (fun () m1 =>
+        Func.wp lkIndWpCertEnv lk_ind_init_k_target.body (0x3000#64, ()) m1
+          (fun (rc, ()) m2 =>
+            rc = 1#32 ∨
+            (rc = 0#32 ∧ ∃ (k : BitVec 32) (Rk : Mem 64 → Prop),
+              (cell (t := i32) (0x3000#64 + 124#64) k ⋆ Rk) m2 ∧
+              k = 1#32 ∧ lkIndInitKTargetPure vTrueKDecl = true ∧ vTrueKDecl.IsKTarget))
+          (fun _ _ _ _ => False))
+      (fun _ _ _ _ => False)
+
 /-- **Mandatory Concrete Finite `Mem 64` Witness for P0 #4 (`lk_ind_init_k_target_wp_sound`)**:
 On a concrete finite `Mem 64`, initializes `c0_mheap_init(0x0800)` and executes
 `lk_ind_init_k_target_wp_sound` under CLOSED `lkIndWpCertEnv` on `vTrueKDecl`, deriving
 `k = 1#32` (`st->m_K_target = 1`) AND `vTrueKDecl.IsKTarget`! -/
-theorem nv_lk_ind_init_k_target_sound :
-    ∃ m0 : Mem 64,
-      Func.wp lkIndWpCertEnv c0_mheap_init.body (0x0800#64, ()) m0
-        (fun () m1 =>
-          Func.wp lkIndWpCertEnv lk_ind_init_k_target.body (0x3000#64, ()) m1
-            (fun (rc, ()) m2 =>
-              rc = 1#32 ∨
-              (rc = 0#32 ∧ ∃ (k : BitVec 32) (Rk : Mem 64 → Prop),
-                (cell (t := i32) (0x3000#64 + 124#64) k ⋆ Rk) m2 ∧
-                k = 1#32 ∧ lkIndInitKTargetPure vTrueKDecl = true ∧ vTrueKDecl.IsKTarget))
-            (fun _ _ _ _ => False))
-        (fun _ _ _ _ => False) := by
+theorem nv_lk_ind_init_k_target_sound : NvKTargetSoundProp := by
   let st : BitVec 64 := 0x3000#64
   let indD : BitVec 64 := 0x4000#64
   let it0 : BitVec 64 := 0x4100#64
@@ -1764,33 +1786,34 @@ theorem nv_lk_ind_init_k_target_sound :
   let hdr := lkMkCtorHdr 1 2 0
   have hBase : region 0#64 0x5000 ((List.replicate 0x5000 0).At 0#64) :=
     ⟨List.replicate 0x5000 0, List.length_replicate, rfl⟩
-  rw [show (0x5000 : Nat) = 0x0800 + (1552 + (0x21F0 + (264 + (0x0EF8 +
-      (8 + (0x00F8 + (32 + (0x00E0 + (24 + (0x00E8 + (24 + 0x0CE8))))))))))) from rfl] at hBase
+  rw [show (0x5000 : Nat) = 0x0800 + (1552 + (0x21F0 + (288 + (0x0EE0 +
+      (8 + (0x00F8 + (40 + (0x00D8 + (24 + (0x00E8 + (24 + 0x0CE8))))))))))) from rfl] at hBase
   repeat rw [region_split (by decide)] at hBase
   have ha0 : (0#64 : BitVec 64) + BitVec.ofNat 64 0x0800 = 0x0800#64 := by decide
   have ha1 : 0x0800#64 + BitVec.ofNat 64 1552 + BitVec.ofNat 64 0x21F0 = st := by decide
-  have ha2 : st + BitVec.ofNat 64 264 + BitVec.ofNat 64 0x0EF8 = indD := by decide
+  have ha2 : st + BitVec.ofNat 64 288 + BitVec.ofNat 64 0x0EE0 = indD := by decide
   have ha3 : indD + BitVec.ofNat 64 8 + BitVec.ofNat 64 0x00F8 = it0 := by decide
-  have ha4 : it0 + BitVec.ofNat 64 32 + BitVec.ofNat 64 0x00E0 = ctors := by decide
+  have ha4 : it0 + BitVec.ofNat 64 40 + BitVec.ofNat 64 0x00D8 = ctors := by decide
   have ha5 : ctors + BitVec.ofNat 64 24 + BitVec.ofNat 64 0x00E8 = c0 := by decide
   rw [ha0, ha1, ha2, ha3, ha4, ha5] at hBase
   obtain ⟨mA, hmA⟩ := sep_replace_u64_exact
-    (show (region st 264 ⋆ _) ((List.replicate 0x5000 0).At 0#64) by framecalc using hBase)
+    (show (region st 288 ⋆ _) ((List.replicate 0x5000 0).At 0#64) by framecalc using hBase)
     [0x0800#64, 0#64, 0#64, 0#64, 1#64, 0#64, 1#64, 0#64, 0#64, 1#64, 0#64, 0#64, 0#64,
      1#64, 1#64, 0#64, 1#64, 0#64, 0#64, 0#64, 0#64,
-     indD, 1#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64]
+     indD, 1#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
+     0#64, 0#64, 0#64]
     (by decide) (by decide)
   obtain ⟨mB, hmB⟩ := sep_replace_u64_exact
     (show (region indD 8 ⋆ _) mA by framecalc using hmA) [it0] (by decide) (by decide)
   obtain ⟨mC, hmC⟩ := sep_replace_u64_exact
-    (show (region it0 32 ⋆ _) mB by framecalc using hmB) [0#64, 0#64, 0#64, ctors]
-    (by decide) (by decide)
+    (show (region it0 40 ⋆ _) mB by framecalc using hmB)
+    [0#64, 0#64, 0#64, ctors, 0x0100#64] (by decide) (by decide)
   obtain ⟨mD, hmD⟩ := sep_replace_u64_exact
     (show (region ctors 24 ⋆ _) mC by framecalc using hmC) [hdr.toWord, c0, 1#64]
     (by decide) (by decide)
   obtain ⟨m0, hm0⟩ := sep_replace_u64_exact
     (show (region c0 24 ⋆ _) mD by framecalc using hmD) [0#64, 0#64, 1#64] (by decide) (by decide)
-  rw [lkU64Array_33_unfold] at hm0
+  rw [lkU64Array_36_unfold] at hm0
   simp [lkIndObjVecMem, lkU64Array, sep_emp, BitVec.add_assoc] at hm0
   have hHdrEq : cell64 ctors hdr.toWord = LeanObjHdr.bytesRep.atPtr ctors hdr := by
     have hb : Int.toBytes 8 hdr.toWord.toInt = hdr.toBytes := by decide
@@ -1803,12 +1826,20 @@ theorem nv_lk_ind_init_k_target_sound :
       have hx' := cell64_zero_split_i32 (st + 120#64) hx
       rwa [show st + 120#64 + 4#64 = st + 124#64 by rw [BitVec.add_assoc]; rfl] at hx')
     (show (cell64 (st + 120#64) 0#64 ⋆ _) m0 by framecalc using hm0)
-  refine ⟨m0, nv_mheap_init_wp (show (region 0x0800#64 1552 ⋆ _) m0 by framecalc using hm0')
+  have hm0'' := sep_mono (P := cell64 (it0 + 32#64) 0x0100#64)
+    (P' := cell (t := i8) (it0 + 33#64) 1#8 ⋆ Eq (([0] : List UInt8).At (it0 + 32#64)) ⋆
+      Eq (([0, 0, 0, 0, 0, 0] : List UInt8).At (it0 + 34#64)))
+    (fun _ hx => by
+      have hx' := cell64_0x0100_byte1 (it0 + 32#64) hx
+      rwa [show it0 + 32#64 + 1#64 = it0 + 33#64 by rw [BitVec.add_assoc]; rfl,
+        show it0 + 32#64 + 2#64 = it0 + 34#64 by rw [BitVec.add_assoc]; rfl] at hx')
+    (show (cell64 (it0 + 32#64) 0x0100#64 ⋆ _) m0 by framecalc using hm0')
+  refine ⟨m0, nv_mheap_init_wp (show (region 0x0800#64 1552 ⋆ _) m0 by framecalc using hm0'')
     fun m1 hm1 => ?_⟩
   have hSplit : ((cell64 st 0x0800#64 ⋆ cell64 (st + 80#64) 0#64 ⋆ cell64 (st + 112#64) 1#64 ⋆
       cell (t := i32) (st + 124#64) 0#32 ⋆ cell64 (st + 168#64) indD ⋆ cell64 (st + 176#64) 1#64 ⋆
       MultiHeapInv 0x0800#64 [] AllocMap.empty) ⋆
-      (cell64 indD it0 ⋆ cell64 (it0 + 24#64) ctors ⋆
+      (cell64 indD it0 ⋆ cell (t := i8) (it0 + 33#64) 1#8 ⋆ cell64 (it0 + 24#64) ctors ⋆
        LeanObjHdr.bytesRep.atPtr ctors hdr ⋆ cell64 (ctors + 8#64) c0 ⋆
        cell64 (ctors + 16#64) 1#64 ⋆ cell64 (c0 + 16#64) 1#64 ⋆
        (cell64 (st + 8#64) 0#64 ⋆ cell64 (st + 16#64) 0#64 ⋆ cell64 (st + 24#64) 0#64 ⋆
@@ -1821,15 +1852,19 @@ theorem nv_lk_ind_init_k_target_sound :
         cell64 (st + 192#64) 0#64 ⋆ cell64 (st + 200#64) 0#64 ⋆ cell64 (st + 208#64) 0#64 ⋆
         cell64 (st + 216#64) 0#64 ⋆ cell64 (st + 224#64) 0#64 ⋆ cell64 (st + 232#64) 0#64 ⋆
         cell64 (st + 240#64) 0#64 ⋆ cell64 (st + 248#64) 0#64 ⋆ cell64 (st + 256#64) 0#64 ⋆
+        cell64 (st + 264#64) 0#64 ⋆ cell64 (st + 272#64) 0#64 ⋆ cell64 (st + 280#64) 0#64 ⋆
         cell64 it0 0#64 ⋆ cell64 (it0 + 8#64) 0#64 ⋆ cell64 (it0 + 16#64) 0#64 ⋆
+        Eq (([0] : List UInt8).At (it0 + 32#64)) ⋆
+        Eq (([0, 0, 0, 0, 0, 0] : List UInt8).At (it0 + 34#64)) ⋆
         cell64 c0 0#64 ⋆ cell64 (c0 + 8#64) 0#64 ⋆
         region 0#64 0x0800 ⋆ region (0x0800#64 + BitVec.ofNat 64 1552) 0x21F0 ⋆
-        region (st + BitVec.ofNat 64 264) 0x0EF8 ⋆ region (indD + BitVec.ofNat 64 8) 0x00F8 ⋆
-        region (it0 + BitVec.ofNat 64 32) 0x00E0 ⋆ region (ctors + BitVec.ofNat 64 24) 0x00E8 ⋆
+        region (st + BitVec.ofNat 64 288) 0x0EE0 ⋆ region (indD + BitVec.ofNat 64 8) 0x00F8 ⋆
+        region (it0 + BitVec.ofNat 64 40) 0x00D8 ⋆ region (ctors + BitVec.ofNat 64 24) 0x00E8 ⋆
         region (c0 + BitVec.ofNat 64 24) 0x0CE8))) m1 := by
     framecalc using hm1
   obtain ⟨mR, hmR, hm1Eq⟩ := sep_extract_eq hSplit
   have hWP := lk_ind_init_k_target_wp_sound lkIndWpCertEnv
+    (lkIndWpCertEnv_has_dep (by imem lkIndWpDepsSpecs))
     (lkIndWpCertEnv_has_su (by imem lkCoreStrUpdatersSpecs))
     (lkIndWpCertEnv_has_dep (by imem lkIndWpDepsSpecs))
     (lkIndWpCertEnv_has_su (by imem lkCoreStrUpdatersSpecs))
@@ -1837,10 +1872,11 @@ theorem nv_lk_ind_init_k_target_sound :
     (lkIndWpCertEnv_has_dep (by imem lkIndWpDepsSpecs))
     (lkIndWpCertEnv_has_obj (by imem lkCoreLeanObjSpecs))
     (decl := vTrueKDecl) (st := st) (rt := 0x0800#64) (nparams := 0#64) (resLvl := 1#64)
-    (indData := indD) (indSz := 1#64) (oldK := 0#32)
+    (indData := indD) (indSz := 1#64) (it0 := it0) (oldK := 0#32) (k0 := 1#8)
     (NatAt := fun _ _ => False) (lu := .zero) (regs := []) (live := AllocMap.empty)
     (m := m1) (mR := mR)
-    rfl rfl (by framecalc using hm1Eq) rfl (fun it hit => by
+    rfl rfl (by framecalc using hm1Eq) rfl ⟨_, by framecalc using hmR⟩
+    (fun h => absurd h (by decide)) (fun it hit => by
       have hitEq : it = vTrueKType := (by simpa [vTrueKDecl] using hit : vTrueKType = it).symm
       subst hitEq
       refine ⟨it0, ctors, _, _, Unit, fun _ _ => True, [()], rfl, by decide,
@@ -1850,56 +1886,62 @@ theorem nv_lk_ind_init_k_target_sound :
         subst hcEq
         refine ⟨c0, 1#64, _, _, by framecalc using hmR, by framecalc using hmR, 0#32, by decide, ?_⟩
         dsimp only [lkObjTagSpec]; rw [ite_eq_left (by decide)]; exact ⟨rfl, rfl⟩)
-  exact fwp_mono hWP fun ⟨rc, ⟨⟩⟩ m2 h => h.imp id fun ⟨rfl, k, Rk, hmk, hiff, hkt⟩ =>
-    let hk1 : k = 1#32 := hiff.mpr rfl
-    ⟨rfl, k, Rk, hmk, hk1, rfl, hkt hk1⟩
+  exact fwp_mono hWP fun ⟨rc, ⟨⟩⟩ m2 h => by
+    rcases h with h1 | ⟨_, h18⟩ | ⟨rfl, k, Rk, hmk, hiff, hkt⟩
+    · exact Or.inl h1
+    · rcases h18 with h18a | h18b
+      · exact absurd h18a (by decide)
+      · exact absurd h18b (by decide)
+    · have hk1 : k = 1#32 := hiff.mpr (by decide)
+      exact Or.inr ⟨rfl, k, Rk, hmk, hk1, hkt hk1⟩
+
+abbrev NvNonZeroInfosProp : Prop :=
+  ∃ m0 : Mem 64,
+    Func.wp lkIndWpCertEnv c0_mheap_init.body (0x0800#64, ()) m0
+      (fun () m1 =>
+        Func.wp lkIndWpCertEnv c0_mheap_add_region.body (0x0800#64, 0x10000#64, 33500#64, ()) m1
+          (fun (ok1, ()) m2 => ok1 = 1#64 ∧
+            Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 288#64, ()) m2
+              (fun (st, ()) m3 => st ≠ 0#64 ∧
+                Func.wp lkIndWpCertEnv c0_mheap_add_region.body
+                  (0x0800#64, 0x20000#64, 33500#64, ()) m3
+                  (fun (ok2, ()) m4 => ok2 = 1#64 ∧
+                    Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 64#64, ()) m4
+                      (fun (recPtr, ()) m5 => recPtr ≠ 0#64 ∧
+                        Func.wp lkIndWpCertEnv c0_mheap_add_region.body
+                          (0x0800#64, 0x30000#64, 33500#64, ()) m5
+                          (fun (ok3, ()) m6 => ok3 = 1#64 ∧
+                            Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 8#64, ()) m6
+                              (fun (idxData, ()) m7 => idxData ≠ 0#64 ∧
+                                Func.wp lkIndWpCertEnv c0_mheap_add_region.body
+                                  (0x0800#64, 0x40000#64, 33500#64, ()) m7
+                                  (fun (ok4, ()) m8 => ok4 = 1#64 ∧
+                                    Func.wp lkIndWpCertEnv c0_mheap_malloc.body
+                                      (0x0800#64, 8#64, ()) m8
+                                      (fun (minData, ()) _ => minData ≠ 0#64 ∧
+                                        ∃ mInit : Mem 64,
+                                          Func.wp lkIndWpCertEnv lk_ind_state_destroy.body
+                                            (st, 0#32, ()) mInit
+                                            (fun () mEnd => ∃ regsF R',
+                                              (MultiHeapInv 0x0800#64 regsF AllocMap.empty ⋆
+                                               R') mEnd)
+                                            (fun _ _ _ _ => False))
+                                      (fun _ _ _ _ => False))
+                                  (fun _ _ _ _ => False))
+                              (fun _ _ _ _ => False))
+                          (fun _ _ _ _ => False))
+                      (fun _ _ _ _ => False))
+                  (fun _ _ _ _ => False))
+              (fun _ _ _ _ => False))
+          (fun _ _ _ _ => False))
+      (fun _ _ _ _ => False)
 
 /-- **Mandatory Concrete Finite `Mem 64` Witness for P0 #3 (`lk_ind_state_destroy_wp`)**:
 Initializes a real `C0MultiHeap` on concrete finite `Mem 64`, allocates 4 non-zero live blocks
 (`st`, `recPtr`, `idxData`, `minData`), constructs a concrete `rec_infos = [r]` with non-zero
 `r.idxData ≠ 0` and `r.minData ≠ 0`, and executes `lk_ind_state_destroy(st, 0)` under CLOSED
 `lkIndWpCertEnv` cleanly back to `AllocMap.empty`! -/
-theorem nv_lk_ind_state_destroy_nonzero_infos :
-    ∃ m0 : Mem 64,
-      Func.wp lkIndWpCertEnv c0_mheap_init.body (0x0800#64, ()) m0
-        (fun () m1 =>
-          Func.wp lkIndWpCertEnv c0_mheap_add_region.body (0x0800#64, 0x10000#64, 33500#64, ()) m1
-            (fun (ok1, ()) m2 => ok1 = 1#64 ∧
-              Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 264#64, ()) m2
-                (fun (st, ()) m3 => st ≠ 0#64 ∧
-                  Func.wp lkIndWpCertEnv c0_mheap_add_region.body
-                    (0x0800#64, 0x20000#64, 33500#64, ()) m3
-                    (fun (ok2, ()) m4 => ok2 = 1#64 ∧
-                      Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 64#64, ()) m4
-                        (fun (recPtr, ()) m5 => recPtr ≠ 0#64 ∧
-                          Func.wp lkIndWpCertEnv c0_mheap_add_region.body
-                            (0x0800#64, 0x30000#64, 33500#64, ()) m5
-                            (fun (ok3, ()) m6 => ok3 = 1#64 ∧
-                              Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 8#64, ()) m6
-                                (fun (idxData, ()) m7 => idxData ≠ 0#64 ∧
-                                  Func.wp lkIndWpCertEnv c0_mheap_add_region.body
-                                    (0x0800#64, 0x40000#64, 33500#64, ()) m7
-                                    (fun (ok4, ()) m8 => ok4 = 1#64 ∧
-                                      Func.wp lkIndWpCertEnv c0_mheap_malloc.body
-                                        (0x0800#64, 8#64, ()) m8
-                                        (fun (minData, ()) _ =>
-                                          minData ≠ 0#64 ∧
-                                          ∃ mInit : Mem 64,
-                                            Func.wp lkIndWpCertEnv lk_ind_state_destroy.body
-                                              (st, 0#32, ()) mInit
-                                              (fun () mEnd => ∃ regsF R',
-                                                (MultiHeapInv 0x0800#64 regsF AllocMap.empty ⋆
-                                                 R') mEnd)
-                                              (fun _ _ _ _ => False))
-                                        (fun _ _ _ _ => False))
-                                    (fun _ _ _ _ => False))
-                                (fun _ _ _ _ => False))
-                            (fun _ _ _ _ => False))
-                        (fun _ _ _ _ => False))
-                    (fun _ _ _ _ => False))
-                (fun _ _ _ _ => False))
-            (fun _ _ _ _ => False))
-        (fun _ _ _ _ => False) := by
+theorem nv_lk_ind_state_destroy_nonzero_infos : NvNonZeroInfosProp := by
   have hBase : region 0#64 0x50000 ((List.replicate 0x50000 0).At 0#64) :=
     ⟨List.replicate 0x50000 0, List.length_replicate, rfl⟩
   rw [show (0x50000 : Nat) = 0x0800 + (1552 + (61936 + (33500 + (32036 +
@@ -1915,7 +1957,7 @@ theorem nv_lk_ind_state_destroy_nonzero_infos :
     fun m1 hm1 => ?_⟩
   have hD1 : ∀ r ∈ ([] : List RegionEntry), DisjointInterval 0x10000#64 33500 r.base r.cap :=
     fun _ h => by cases h
-  refine nv_mheap_step (sz := 264) (by decide) (by decide) (by decide) hD1
+  refine nv_mheap_step (sz := 288) (by decide) (by decide) (by decide) hD1
       (by decide) (by decide)
       (show (MultiHeapInv 0x0800#64 [] AllocMap.empty ⋆ region 0x10000#64 33500 ⋆ _) m1 by
         framecalc using hm1) (fun _ h => ⟨rfl, h⟩)
@@ -1981,7 +2023,8 @@ theorem nv_lk_ind_state_destroy_nonzero_infos :
   obtain ⟨mA, hmA⟩ := sep_replace_u64_region (show (region st cSt ⋆ _) m9 by framecalc using hm9)
     [0x0800#64, 0#64, 0#64, 0#64, 1#64, 0#64, 1#64, 0#64, 0#64, 1#64, 0#64, 0#64, 0#64,
      1#64, 1#64, 0#64, 1#64, 0#64, 0#64, recPtr, 1#64,
-     0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64] 264
+     0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
+     0#64, 0#64, 0#64] 288
     (by simp only [List.length_cons, List.length_nil]) hcStL (by omega)
   obtain ⟨mB, hmB⟩ := sep_replace_u64_region
     (show (region recPtr cRec ⋆ _) mA by framecalc using hmA)
@@ -2001,7 +2044,7 @@ theorem nv_lk_ind_state_destroy_nonzero_infos :
     (lkIndWpCertEnv_has_dep (by imem lkIndWpDepsSpecs))
     (lkIndWpCertEnv_has_dep (by imem lkIndWpDepsSpecs))
     (lkIndWpCertEnv_has_mheap (by imem mheapSpecs))
-  rw [lkU64Array_33_unfold, lkU64Array_8_rec] at hmInit
+  rw [lkU64Array_36_unfold, lkU64Array_8_rec] at hmInit
   dsimp only [lkIndStateDestroySpec]; rw [ite_eq_right hstNe]
   refine ⟨0x0800#64, 0#64, 0#64, ⟨_, by framecalc using hmInit⟩, ?_⟩
   rw [ite_eq_left rfl]; refine ⟨recPtr, 1#64, _, by framecalc using hmInit, ?_⟩
@@ -2053,9 +2096,11 @@ theorem nv_lk_ind_state_destroy_nonzero_infos :
     refine ⟨cRec, by simp [AllocMap.insert], hRecFree, fun regs7 mA3 _ hmA3 => ?_⟩
     rw [allocMap_erase_insert_self _ _ _ hrecFr] at hmA3
     refine ⟨0#64, _, by framecalc using hmA3, ?_⟩; rw [ite_eq_left rfl]
+    refine ⟨0#64, _, by framecalc using hmA3, ?_⟩; rw [ite_eq_left rfl]
+    refine ⟨0#64, _, by framecalc using hmA3, ?_⟩; rw [ite_eq_left rfl]
     refine nv_destroy_after_nind_scalars (envV := 0#64) (recPtr := recPtr) (recLen := 1#64)
       (d0 := 0#64) (s0 := 0#64) (c0 := 0#64) (cAdd := 0) hstNe hcStL hcStF
-      (Or.inl ⟨rfl, by rw [lkU64Array_33_unfold]; framecalc using hmA3⟩)
+      (Or.inl ⟨rfl, by rw [lkU64Array_36_unfold]; framecalc using hmA3⟩)
       fun regsF mEnd _ hmEnd => ⟨regsF, _, hmEnd⟩⟩
 
 /-- Concrete empty `LkEnv` and axiom constant (`LkName.anonymous`) for rollback testing. -/
@@ -2065,42 +2110,42 @@ theorem nv_lk_ind_state_destroy_nonzero_infos :
   .axInfo { toConstantVal := { name := .anonymous, levelParams := [], type := .sort .zero }
           , isUnsafe := false }
 
+abbrev NvRollbackSoundProp : Prop :=
+  ∃ m0 : Mem 64,
+    Func.wp lkIndWpCertEnv c0_mheap_init.body (0x0800#64, ()) m0
+      (fun () m1 =>
+        Func.wp lkIndWpCertEnv c0_mheap_add_region.body (0x0800#64, 0x10000#64, 33500#64, ()) m1
+          (fun (ok1, ()) m2 => ok1 = 1#64 ∧
+            Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 288#64, ()) m2
+              (fun (st, ()) m3 => st ≠ 0#64 ∧
+                Func.wp lkIndWpCertEnv c0_mheap_add_region.body
+                  (0x0800#64, 0x20000#64, 33500#64, ()) m3
+                  (fun (ok2, ()) m4 => ok2 = 1#64 ∧
+                    Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 8#64, ()) m4
+                      (fun (addData, ()) _ => addData ≠ 0#64 ∧
+                        ∃ (mInit : Mem 64) (kns : Nat → Option LkName)
+                          (cinfoAt : Nat → Option LkConstInfo),
+                          Func.wp lkIndWpCertEnv lk_ind_state_destroy.body (st, 1#32, ()) mInit
+                            (fun () mEnd => ∃ slotsF regsF R',
+                              (MultiHeapInv 0x0800#64 regsF AllocMap.empty ⋆
+                               lkEnvSlots 0x4100#64 slotsF ⋆ R') mEnd ∧
+                              LkEnvSlotsRefines slotsF kns cinfoAt 2#64 lkEmptyEnv ∧
+                              ∀ nm : LkName,
+                                lkEnvSlotsLookup slotsF kns cinfoAt 2#64 nm = lkEmptyEnv.find? nm)
+                            (fun _ _ _ _ => False))
+                      (fun _ _ _ _ => False))
+                  (fun _ _ _ _ => False))
+              (fun _ _ _ _ => False))
+          (fun _ _ _ _ => False))
+      (fun _ _ _ _ => False)
+
 /-- **Mandatory Concrete Finite `Mem 64` Witness for P0 #5 (`rollback_sound`)**:
 On concrete finite `Mem 64`, allocates `st` & `addData` (`[1#64]`) and constructs a live 2-slot
 `LkEnv` hash table refining `lkEnvAddAll lkEmptyEnv [lkCiAnonW]`; executes
 `lk_ind_state_destroy_rollback_sound` under CLOSED `lkIndWpCertEnv` (`do_rollback = 1#32`),
 erasing the live slot to `LkEnvSlot.tomb` and proving the live C0 hash table restores
 `lkEmptyEnv.find? nm = none` for every `nm : LkName`! -/
-theorem nv_lk_ind_state_destroy_rollback :
-    ∃ m0 : Mem 64,
-      Func.wp lkIndWpCertEnv c0_mheap_init.body (0x0800#64, ()) m0
-        (fun () m1 =>
-          Func.wp lkIndWpCertEnv c0_mheap_add_region.body (0x0800#64, 0x10000#64, 33500#64, ()) m1
-            (fun (ok1, ()) m2 => ok1 = 1#64 ∧
-              Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 264#64, ()) m2
-                (fun (st, ()) m3 => st ≠ 0#64 ∧
-                  Func.wp lkIndWpCertEnv c0_mheap_add_region.body
-                    (0x0800#64, 0x20000#64, 33500#64, ()) m3
-                    (fun (ok2, ()) m4 => ok2 = 1#64 ∧
-                      Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 8#64, ()) m4
-                        (fun (addData, ()) _ =>
-                          addData ≠ 0#64 ∧
-                          ∃ (mInit : Mem 64) (kns : Nat → Option LkName)
-                            (cinfoAt : Nat → Option LkConstInfo),
-                            Func.wp lkIndWpCertEnv lk_ind_state_destroy.body (st, 1#32, ()) mInit
-                              (fun () mEnd => ∃ slotsF regsF R',
-                                (MultiHeapInv 0x0800#64 regsF AllocMap.empty ⋆
-                                 lkEnvSlots 0x4100#64 slotsF ⋆ R') mEnd ∧
-                                LkEnvSlotsRefines slotsF kns cinfoAt 2#64 lkEmptyEnv ∧
-                                ∀ nm : LkName,
-                                  lkEnvSlotsLookup slotsF kns cinfoAt 2#64 nm =
-                                    lkEmptyEnv.find? nm)
-                              (fun _ _ _ _ => False))
-                        (fun _ _ _ _ => False))
-                    (fun _ _ _ _ => False))
-                (fun _ _ _ _ => False))
-            (fun _ _ _ _ => False))
-        (fun _ _ _ _ => False) := by
+theorem nv_lk_ind_state_destroy_rollback : NvRollbackSoundProp := by
   have hBase : region 0#64 0x30000 ((List.replicate 0x30000 0).At 0#64) :=
     ⟨List.replicate 0x30000 0, List.length_replicate, rfl⟩
   rw [show (0x30000 : Nat) = 0x0800 + (1552 + (0x31F0 + (64 + (0x00C0 + (64 + (0xBEC0 +
@@ -2116,7 +2161,7 @@ theorem nv_lk_ind_state_destroy_rollback :
     fun m1 hm1 => ?_⟩
   have hD1 : ∀ r ∈ ([] : List RegionEntry), DisjointInterval 0x10000#64 33500 r.base r.cap :=
     fun _ h => by cases h
-  refine nv_mheap_step (sz := 264) (by decide) (by decide) (by decide) hD1
+  refine nv_mheap_step (sz := 288) (by decide) (by decide) (by decide) hD1
       (by decide) (by decide)
       (show (MultiHeapInv 0x0800#64 [] AllocMap.empty ⋆ region 0x10000#64 33500 ⋆ _) m1 by
         framecalc using hm1) (fun _ h => ⟨rfl, h⟩)
@@ -2135,7 +2180,8 @@ theorem nv_lk_ind_state_destroy_rollback :
   obtain ⟨mA, hmA⟩ := sep_replace_u64_region (show (region st cSt ⋆ _) m5 by framecalc using hm5)
     [0x0800#64, 0#64, 0x4000#64, 0#64, 1#64, 0#64, 1#64, 0#64, 0#64, 1#64, 0#64, 0#64, 0#64,
      1#64, 1#64, 0#64, 1#64, 0#64, 0#64, 0#64, 0#64,
-     0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, addData, 1#64, 1#64] 264
+     0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, addData, 1#64, 1#64,
+     0#64, 0#64, 0#64] 288
     (by simp only [List.length_cons, List.length_nil]) hcStL (by omega)
   obtain ⟨mB, hmB⟩ := sep_replace_u64_region
     (show (region addData cAdd ⋆ _) mA by framecalc using hmA) [1#64] 8
@@ -2195,7 +2241,7 @@ theorem nv_lk_ind_state_destroy_rollback :
               show (1#64 : BitVec 64).toNat = 1 from rfl]; decide
           unfold lkEnvFindSlot; rw [hnxt]; simp
   have hmEnvUnf := hmEnv
-  rw [lkU64Array_33_unfold] at hmEnvUnf
+  rw [lkU64Array_36_unfold] at hmEnvUnf
   have hStRt : ∃ R, (cell64 st 0x0800#64 ⋆ R) mInit := ⟨_, by framecalc using hmEnvUnf⟩
   refine ⟨mInit, kns, cinfoAt, ?_⟩
   have hWP := lk_ind_state_destroy_rollback_sound lkIndWpCertEnv
@@ -2229,11 +2275,15 @@ theorem nv_lk_ind_state_destroy_rollback :
       subst hi1; exact ⟨.anonymous, rfl, by simp [slots0], rfl⟩
     · rw [hFind1]; intro m1 hm1
       refine dec_scalar_one3 0x0800#64 m1 _ _ (dec_scalar_one3 0x0800#64 m1 _ _ ?_)
-      refine ⟨⟨_, by rw [lkU64Array_33_unfold] at hm1; framecalc using hm1⟩,
+      refine ⟨⟨_, by rw [lkU64Array_36_unfold] at hm1; framecalc using hm1⟩,
         lkEnvSlotsRefines_erase_some hRef0 hFind1, ?_⟩
-      refine ⟨0#64, 0#64, _, by rw [lkU64Array_33_unfold] at hm1; framecalc using hm1, ?_⟩
+      refine ⟨0#64, 0#64, _, by rw [lkU64Array_36_unfold] at hm1; framecalc using hm1, ?_⟩
       rw [ite_eq_left rfl]
-      refine ⟨0#64, _, by rw [lkU64Array_33_unfold] at hm1; framecalc using hm1, ?_⟩
+      refine ⟨0#64, _, by rw [lkU64Array_36_unfold] at hm1; framecalc using hm1, ?_⟩
+      rw [ite_eq_left rfl]
+      refine ⟨0#64, _, by rw [lkU64Array_36_unfold] at hm1; framecalc using hm1, ?_⟩
+      rw [ite_eq_left rfl]
+      refine ⟨0#64, _, by rw [lkU64Array_36_unfold] at hm1; framecalc using hm1, ?_⟩
       rw [ite_eq_left rfl]
       exact nv_destroy_after_nind_scalars (envV := 0x4000#64) (recPtr := 0#64) (recLen := 0#64)
         (d0 := addData) (s0 := 1#64) (c0 := 1#64) (cAdd := cAdd) hstNe hcStL hcStF
@@ -2243,13 +2293,13 @@ theorem nv_lk_ind_state_destroy_rollback :
 
 /-! ## 5. Unified Certificate `LkIndWpCert` & `#assert_std3` -/
 
-/-- Unified soundness certificate for `Env/InductiveWp*`: packages the closed `197`-function
-`ModuleOk` certificate (`27` `Env/Inductive` functions = `5` core + `22` new), ALL `7`
+/-- Unified soundness certificate for `Env/InductiveWp*`: packages the closed `199`-function
+`ModuleOk` certificate (`28` `Env/Inductive` functions = `5` core + `23` new), ALL `7`
 polymorphic-`Γ` high-level validator WP theorems (`29` new / `34` total `Env/Inductive` WPs), and
 ALL `4` closed-env concrete finite `Mem 64` non-vacuity witnesses! -/
 structure LkIndWpCert : Prop where
   acyclic          : lkIndWpCertMod.checkAcyclicTrie = true
-  fnCount          : lkIndWpCertMod.fns.length = 197
+  fnCount          : lkIndWpCertMod.fns.length = 199
   moduleOk         : ModuleOk lkIndWpCertEnv lkIndWpCertMod
   mkLocalDeclWp    : ∀ (Γ : Env) S_c (_ : SpecMono S_c) S_f (_ : SpecMono S_f),
     Γ.Has "lk_expr_consume_type_annotations" S_c → Γ.Has "lk_lctx_mk_cdecl_fresh" S_f →
@@ -2263,13 +2313,12 @@ structure LkIndWpCert : Prop where
     Γ.Has "lk_ind_is_valid_ind_app_i" S_v →
     ∀ xs m Q X, lkIndIsValidIndAppSpec S_v xs m Q X →
       Func.wp Γ lk_ind_is_valid_ind_app.body xs m Q X
-  initElimLevelWp  : ∀ (Γ : Env) S_e (_ : SpecMono S_e) S_u (_ : SpecMono S_u)
-    S_a (_ : SpecMono S_a),
-    Γ.Has "lk_ind_elim_only_at_zero" S_e → Γ.Has "lk_dec" lkDecCoreSpec →
-    Γ.Has "lk_level_zero" lkLevelZeroSpec → Γ.Has "lk_ind_mk_u_name" S_u →
-    Γ.Has "lk_inc" lkIncSpec → Γ.Has "lk_ind_name_in_list" lkIndNameInListSpec →
+  initElimLevelWp  : ∀ (Γ : Env) S_u (_ : SpecMono S_u) S_a (_ : SpecMono S_a),
+    Γ.Has "lk_dec" lkDecCoreSpec → Γ.Has "lk_level_zero" lkLevelZeroSpec →
+    Γ.Has "lk_ind_mk_u_name" S_u → Γ.Has "lk_inc" lkIncSpec →
+    Γ.Has "lk_ind_name_in_list" lkIndNameInListSpec →
     Γ.Has "lk_name_append_index_after" S_a → Γ.Has "lk_level_mk_param" lkLevelMkParamSpec →
-    ∀ xs m Q X, lkIndInitElimLevelSpec S_e S_u S_a xs m Q X →
+    ∀ xs m Q X, lkIndInitElimLevelSpec S_u S_a xs m Q X →
       Func.wp Γ lk_ind_init_elim_level.body xs m Q X
   checkPosWp       : ∀ (Γ : Env) S_w (_ : SpecMono S_w) S_o (_ : SpecMono S_o)
     S_m (_ : SpecMono S_m) S_i (_ : SpecMono S_i) S_v (_ : SpecMono S_v),
@@ -2279,18 +2328,10 @@ structure LkIndWpCert : Prop where
     Γ.Has "lk_expr_instantiate1" S_i → Γ.Has "lk_ind_is_valid_ind_app" S_v →
     ∀ xs m Q X, lkIndCheckPositivitySpec S_w S_o S_m S_i S_v xs m Q X →
       Func.wp Γ lk_ind_check_positivity.body xs m Q X
-  elimOnlyAtZeroWp : ∀ (Γ : Env) S_m (_ : SpecMono S_m) S_e (_ : SpecMono S_e)
-    S_p (_ : SpecMono S_p) S_i (_ : SpecMono S_i) S_g (_ : SpecMono S_g) S_q (_ : SpecMono S_q),
+  checkLargeElimWp : ∀ (Γ : Env),
     Γ.Has "lk_indtype_ctors" (lkFieldGetSpec 2) → Γ.Has "lk_list_len" lkListLenSpec →
-    Γ.Has "lk_inc" lkIncSpec → Γ.Has "lk_dec" lkDecCoreSpec → Γ.Has "lk_ctor_get" lkCtorGetSpec →
-    Γ.Has "lk_ctor_decl_type" (lkFieldGetSpec 1) → Γ.Has "lk_ind_objvec_new" lkIndObjVecNewSpec →
-    Γ.Has "lk_obj_tag" lkObjTagSpec → Γ.Has "c0_mheap_free" c0MheapFreeSpec →
-    Γ.Has "lk_level_normalizes_to_zero" lkLevelNormalizesToZeroSpec →
-    Γ.Has "lk_ind_mk_local_decl_for" S_m → Γ.Has "lk_ind_tc_ensure_type" S_e →
-    Γ.Has "lk_ind_objvec_push_borrowed" S_p → Γ.Has "lk_expr_instantiate1" S_i →
-    Γ.Has "lk_ind_get_app_args" S_g → Γ.Has "lk_expr_eqv" S_q →
-    ∀ xs m Q X, lkIndElimOnlyAtZeroSpec S_m S_e S_p S_i S_g S_q xs m Q X →
-      Func.wp Γ lk_ind_elim_only_at_zero.body xs m Q X
+    ∀ xs m Q X, lkIndCheckLargeElimSpec xs m Q X →
+      Func.wp Γ lk_ind_check_large_elim.body xs m Q X
   checkNoNestedWp  : ∀ (Γ : Env) S_n (_ : SpecMono S_n) S_i (_ : SpecMono S_i)
     S_s (_ : SpecMono S_s) S_d (_ : SpecMono S_d),
     Γ.Has "lk_ind_mk_nested_name" S_n → Γ.Has "c0_mheap_malloc" c0MheapMallocSpec →
@@ -2301,90 +2342,15 @@ structure LkIndWpCert : Prop where
     Γ.Has "lk_name_is_prefix_of" lkNameIsPrefixOfSpec →
     ∀ xs m Q X, lkIndCheckNoNestedAuxSpec S_n S_i S_s S_d xs m Q X →
       Func.wp Γ lk_ind_check_no_nested_aux.body xs m Q X
-  nvObjVecDestroy  :
-    let pV : BitVec 64 := 0x4000#64
-    let m0 : Mem 64 :=
-      (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (3#64 : BitVec 64).toInt ++
-       Int.toBytes 8 (8#64 : BitVec 64).toInt).At pV
-    Func.wp lkIndWpCertEnv lk_ind_objvec_destroy.body (0#64, pV, ()) m0
-      (fun () m1 => lkIndObjVecMem pV 0#64 0#64 0#64 m1) (fun _ _ _ _ => False)
-  nvKTargetSound   : ∃ m0 : Mem 64,
-    Func.wp lkIndWpCertEnv c0_mheap_init.body (0x0800#64, ()) m0
-      (fun () m1 => Func.wp lkIndWpCertEnv lk_ind_init_k_target.body (0x3000#64, ()) m1
-        (fun (rc, ()) m2 => rc = 1#32 ∨ (rc = 0#32 ∧ ∃ (k : BitVec 32) (Rk : Mem 64 → Prop),
-          (cell (t := i32) (0x3000#64 + 124#64) k ⋆ Rk) m2 ∧
-          k = 1#32 ∧ lkIndInitKTargetPure vTrueKDecl = true ∧ vTrueKDecl.IsKTarget))
-        (fun _ _ _ _ => False)) (fun _ _ _ _ => False)
-  nvNonZeroInfos   : ∃ m0 : Mem 64,
-    Func.wp lkIndWpCertEnv c0_mheap_init.body (0x0800#64, ()) m0
-      (fun () m1 =>
-        Func.wp lkIndWpCertEnv c0_mheap_add_region.body (0x0800#64, 0x10000#64, 33500#64, ()) m1
-          (fun (ok1, ()) m2 => ok1 = 1#64 ∧
-            Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 264#64, ()) m2
-              (fun (st, ()) m3 => st ≠ 0#64 ∧
-                Func.wp lkIndWpCertEnv c0_mheap_add_region.body
-                  (0x0800#64, 0x20000#64, 33500#64, ()) m3
-                  (fun (ok2, ()) m4 => ok2 = 1#64 ∧
-                    Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 64#64, ()) m4
-                      (fun (recPtr, ()) m5 => recPtr ≠ 0#64 ∧
-                        Func.wp lkIndWpCertEnv c0_mheap_add_region.body
-                          (0x0800#64, 0x30000#64, 33500#64, ()) m5
-                          (fun (ok3, ()) m6 => ok3 = 1#64 ∧
-                            Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 8#64, ()) m6
-                              (fun (idxData, ()) m7 => idxData ≠ 0#64 ∧
-                                Func.wp lkIndWpCertEnv c0_mheap_add_region.body
-                                  (0x0800#64, 0x40000#64, 33500#64, ()) m7
-                                  (fun (ok4, ()) m8 => ok4 = 1#64 ∧
-                                    Func.wp lkIndWpCertEnv c0_mheap_malloc.body
-                                      (0x0800#64, 8#64, ()) m8
-                                      (fun (minData, ()) _ => minData ≠ 0#64 ∧
-                                        ∃ mInit : Mem 64,
-                                          Func.wp lkIndWpCertEnv lk_ind_state_destroy.body
-                                            (st, 0#32, ()) mInit
-                                            (fun () mEnd => ∃ regsF R',
-                                              (MultiHeapInv 0x0800#64 regsF AllocMap.empty ⋆ R')
-                                                mEnd) (fun _ _ _ _ => False))
-                                      (fun _ _ _ _ => False))
-                                  (fun _ _ _ _ => False))
-                              (fun _ _ _ _ => False))
-                          (fun _ _ _ _ => False))
-                      (fun _ _ _ _ => False))
-                  (fun _ _ _ _ => False))
-              (fun _ _ _ _ => False))
-          (fun _ _ _ _ => False))
-      (fun _ _ _ _ => False)
-  nvRollbackSound  : ∃ m0 : Mem 64,
-    Func.wp lkIndWpCertEnv c0_mheap_init.body (0x0800#64, ()) m0
-      (fun () m1 =>
-        Func.wp lkIndWpCertEnv c0_mheap_add_region.body (0x0800#64, 0x10000#64, 33500#64, ()) m1
-          (fun (ok1, ()) m2 => ok1 = 1#64 ∧
-            Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 264#64, ()) m2
-              (fun (st, ()) m3 => st ≠ 0#64 ∧
-                Func.wp lkIndWpCertEnv c0_mheap_add_region.body
-                  (0x0800#64, 0x20000#64, 33500#64, ()) m3
-                  (fun (ok2, ()) m4 => ok2 = 1#64 ∧
-                    Func.wp lkIndWpCertEnv c0_mheap_malloc.body (0x0800#64, 8#64, ()) m4
-                      (fun (addData, ()) _ => addData ≠ 0#64 ∧
-                        ∃ (mInit : Mem 64) (kns : Nat → Option LkName)
-                          (cinfoAt : Nat → Option LkConstInfo),
-                          Func.wp lkIndWpCertEnv lk_ind_state_destroy.body (st, 1#32, ()) mInit
-                            (fun () mEnd => ∃ slotsF regsF R',
-                              (MultiHeapInv 0x0800#64 regsF AllocMap.empty ⋆
-                               lkEnvSlots 0x4100#64 slotsF ⋆ R') mEnd ∧
-                              LkEnvSlotsRefines slotsF kns cinfoAt 2#64 lkEmptyEnv ∧
-                              ∀ nm : LkName,
-                                lkEnvSlotsLookup slotsF kns cinfoAt 2#64 nm = lkEmptyEnv.find? nm)
-                            (fun _ _ _ _ => False))
-                      (fun _ _ _ _ => False))
-                  (fun _ _ _ _ => False))
-              (fun _ _ _ _ => False))
-          (fun _ _ _ _ => False))
-      (fun _ _ _ _ => False)
+  nvObjVecDestroy  : NvObjVecDestroyProp
+  nvKTargetSound   : NvKTargetSoundProp
+  nvNonZeroInfos   : NvNonZeroInfosProp
+  nvRollbackSound  : NvRollbackSoundProp
 
 theorem lkIndWpCert : LkIndWpCert :=
   ⟨lkIndWpCertMod_checkAcyclicTrie, lkIndWpCertMod_fns_length, lkIndWpCertMod_moduleOk,
    lk_ind_mk_local_decl_wp, lk_ind_mk_local_decl_for_wp, lk_ind_is_valid_ind_app_wp,
-   lk_ind_init_elim_level_wp, lk_ind_check_positivity_wp, lk_ind_elim_only_at_zero_wp,
+   lk_ind_init_elim_level_wp, lk_ind_check_positivity_wp, lk_ind_check_large_elim_wp,
    lk_ind_check_no_nested_aux_wp, nv_lk_ind_wp_objvec_destroy, nv_lk_ind_init_k_target_sound,
    nv_lk_ind_state_destroy_nonzero_infos, nv_lk_ind_state_destroy_rollback⟩
 
@@ -2400,13 +2366,13 @@ private theorem lkIndWp3_std3_bundle : True := by
   let _ := @lk_ind_state_destroy_rollback_sound
   let _ := @lk_ind_init_elim_level_wp_sound
   let _ := @lk_ind_check_positivity_wp_sound
-  let _ := @lk_ind_elim_only_at_zero_wp_sound
+  let _ := @lk_ind_check_large_elim_wp_sound
   let _ := @lk_ind_check_no_nested_aux_wp_sound
   let _ := @nv_lk_ind_wp_objvec_destroy
   let _ := @nv_lk_ind_init_k_target_sound
   let _ := @nv_lk_ind_state_destroy_nonzero_infos
   let _ := @nv_lk_ind_state_destroy_rollback
-  let _ := @nv_lk_ind_elim_only_at_zero_sound
+  let _ := @nv_lk_ind_check_large_elim_sound
   trivial
 
 #assert_std3 lkIndWp3_std3_bundle

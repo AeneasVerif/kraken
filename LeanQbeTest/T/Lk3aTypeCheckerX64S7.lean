@@ -102,10 +102,11 @@ theorem lkTcX64_f87_cm :
     rfl (by t_kernel_rfl)
 
 theorem lkTcX64_f95_cm :
-    compileModuleTablesAux x64Isa x64LegalTarget 8 lkTcX64_c42_ext [] 0 []
-      lkTcX64_f95_fns lkTcX64_f95_hints =
-    .ok (lkTcX64_f95_code, lkTcX64_f95_bnds) :=
-  compileModuleTablesAux_of_flat_eq (ffs := lkTcX64_f95_flat) rfl
-    (by t_kernel_rfl)
+    compileModuleBudgetRecTablesAuxSupp x64Isa x64LegalTarget 8
+      lkTcX64_c41_recSigs lkTcX64_c41_ext [] 0 []
+      lkTcX64_f95_fns lkTcX64_f95_hints = .ok lkTcX64_f95_code :=
+  compileModuleBudgetRecTablesAuxSupp_of_flat_eq
+    (fbfs := [⟨lkTcX64Mat.flat.f95, lkTcX64_f95_mf, lkTcX64_f95_me⟩])
+    rfl (by t_kernel_rfl)
 
 end LeanQbeTest.T.Lk3aTypeCheckerX64S7

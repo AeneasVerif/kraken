@@ -616,14 +616,15 @@ u32 lk_env_add_mutual(LkRuntime *rt, void *pool, LkEnv *env, u64 decl, u32 check
   return LK_ERR_OK;
 }
 
-/* Upstream `src/kernel/environment.cpp:270-300` + `LEAN_BELIEVER_TRUST_LEVEL` (1024). */
+/* Upstream `src/kernel/environment.cpp:275-307`: ALWAYS obeys `check` unconditionally
+ * (never consults `LEAN_BELIEVER_TRUST_LEVEL` inside `environment::add`). */
 u32 lk_env_add_decl(LkRuntime *rt, void *pool, LkEnv *env, u64 decl, u32 check,
                     LkAddDeclTcOps *ops) {
   if ((u64)rt == 0ULL || (u64)env == 0ULL || decl == 0ULL) {
     return LK_ERR_OTHER;
   }
   u32 do_check = 0u;
-  if (check != 0u && lk_env_trust_level(env) <= LK_BELIEVER_TRUST_LEVEL) {
+  if (check != 0u) {
     do_check = 1u;
   }
   u32 k = lk_decl_kind(decl);

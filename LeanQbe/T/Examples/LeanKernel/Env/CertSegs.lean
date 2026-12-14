@@ -262,7 +262,11 @@ theorem lkEnvRuntimeSegCert :
   , ⟨"lk_induct_val_nnested", [i64], [i64], lkFieldGetSpec 5, false⟩
   , ⟨"lk_induct_val_is_rec", [i64], [i32], lkScalarU8GetSpec 48, false⟩
   , ⟨"lk_induct_val_is_unsafe", [i64], [i32], lkScalarU8GetSpec 49, false⟩
-  , ⟨"lk_induct_val_is_reflexive", [i64], [i32], lkScalarU8GetSpec 50, false⟩
+  , ⟨"lk_induct_val_is_impredicative", [i64], [i32], lkScalarU8GetSpec 50, false⟩
+  , ⟨"lk_induct_val_is_k", [i64], [i32], lkScalarU8GetSpec 51, false⟩
+  , ⟨"lk_induct_val_has_projections", [i64], [i32], lkScalarU8GetSpec 52, false⟩
+  , ⟨"lk_induct_val_has_eta", [i64], [i32], lkScalarU8GetSpec 53, false⟩
+  , ⟨"lk_induct_val_has_large_elim", [i64], [i32], lkScalarU8GetSpec 54, false⟩
   , ⟨"lk_ctor_val_mk", [i64, i64, i64, i64, i64, i64], [i64], lkCtorValMkSpec, false⟩
   , ⟨"lk_ctor_val_set_unsafe", [i64, i32], [i64], lkCtorValSetUnsafeSpec, false⟩
   , ⟨"lk_ctor_val_induct", [i64], [i64], lkFieldGetSpec 1, false⟩
@@ -320,6 +324,7 @@ theorem lkEnvRuntimeSegCert :
   , ⟨"lk_cinfo_is_quot", [i64], [i32], lkCinfoIsKindSpec 4#32, false⟩
   , ⟨"lk_ctor_decl_mk", [i64, i64, i64], [i64], lkCtorDeclMkSpec, false⟩
   , ⟨"lk_indtype_mk", [i64, i64, i64, i64], [i64], lkIndtypeMkSpec, false⟩
+  , ⟨"lk_indtype_mk_flags", [i64, i64, i64, i64, i32], [i64], lkIndtypeMkFlagsSpec, false⟩
   , ⟨"lk_decl_mk_wrap", [i64, i32, i64], [i64], lkDeclMkWrapSpec, false⟩
   , ⟨"lk_decl_mk_ax", [i64, i64], [i64], lkWrap1Spec 0, false⟩
   , ⟨"lk_decl_mk_defn", [i64, i64], [i64], lkWrap1Spec 1, false⟩
@@ -337,6 +342,11 @@ theorem lkEnvRuntimeSegCert :
   , ⟨"lk_indtype_name", [i64], [i64], lkFieldGetSpec 0, false⟩
   , ⟨"lk_indtype_type", [i64], [i64], lkFieldGetSpec 1, false⟩
   , ⟨"lk_indtype_ctors", [i64], [i64], lkFieldGetSpec 2, false⟩
+  , ⟨"lk_indtype_is_impredicative", [i64], [i32], lkScalarU8GetSpec 24, false⟩
+  , ⟨"lk_indtype_is_k", [i64], [i32], lkScalarU8GetSpec 25, false⟩
+  , ⟨"lk_indtype_has_projections", [i64], [i32], lkScalarU8GetSpec 26, false⟩
+  , ⟨"lk_indtype_has_eta", [i64], [i32], lkScalarU8GetSpec 27, false⟩
+  , ⟨"lk_indtype_has_large_elim", [i64], [i32], lkScalarU8GetSpec 28, false⟩
   , ⟨"lk_ctor_decl_name", [i64], [i64], lkFieldGetSpec 0, false⟩
   , ⟨"lk_ctor_decl_type", [i64], [i64], lkFieldGetSpec 1, false⟩
   , ⟨"lk_decl_is_unsafe", [i64], [i32], lkDeclIsUnsafeSpec, false⟩
@@ -448,7 +458,11 @@ theorem lkEnvDeclFullSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_induct_val_nnested_wp Γ hGet⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_induct_val_is_rec_wp Γ hGetU8⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_induct_val_is_unsafe_wp Γ hGetU8⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_induct_val_is_reflexive_wp Γ hGetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_induct_val_is_impredicative_wp Γ hGetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_induct_val_is_k_wp Γ hGetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_induct_val_has_projections_wp Γ hGetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_induct_val_has_eta_wp Γ hGetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_induct_val_has_large_elim_wp Γ hGetU8⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_val_mk_wp Γ hDec hAlloc hSet hSetU8⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_val_set_unsafe_wp Γ hSetU8⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_val_induct_wp Γ hGet⟩,
@@ -505,7 +519,8 @@ theorem lkEnvDeclFullSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_cinfo_is_opaque_wp Γ hTag⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_cinfo_is_quot_wp Γ hTag⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_decl_mk_wp Γ hDec hAlloc hSet⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_indtype_mk_wp Γ hDec hAlloc hSet⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_indtype_mk_wp Γ hDec hAlloc hSet hSetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_indtype_mk_flags_wp Γ hDec hAlloc hSet hSetU8⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_decl_mk_wrap_wp Γ hDec hAlloc hSet⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_decl_mk_ax_wp Γ hDeclW⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_decl_mk_defn_wp Γ hDeclW⟩,
@@ -523,6 +538,11 @@ theorem lkEnvDeclFullSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_indtype_name_wp Γ hGet⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_indtype_type_wp Γ hGet⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_indtype_ctors_wp Γ hGet⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_indtype_is_impredicative_wp Γ hGetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_indtype_is_k_wp Γ hGetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_indtype_has_projections_wp Γ hGetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_indtype_has_eta_wp Γ hGetU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_indtype_has_large_elim_wp Γ hGetU8⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_decl_name_wp Γ hGet⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_decl_type_wp Γ hGet⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_decl_is_unsafe_wp Γ hTag hGet hGetU8 hAxU hSaf hOpqU⟩,
@@ -630,6 +650,7 @@ theorem lkEnvUpstreamSegCert :
   , ⟨"lk_env_trust_level", [i64], [i32], lkEnvTrustLevelSpec, false⟩
   , ⟨"lk_env_destroy", [i64, i64], [], lkEnvDestroySpec, false⟩
   , ⟨"lk_env_rehash", [i64, i64, i64], [i64], lkEnvRehashSpec, false⟩
+  , ⟨"lk_env_find_raw", [i64, i64, i64], [i64], lkEnvFindRawSpec, false⟩
   , ⟨"lk_env_find", [i64, i64, i64], [i64], lkEnvFindSpec, false⟩
   , ⟨"lk_env_contains", [i64, i64, i64], [i32], lkEnvContainsSpec, false⟩
   , ⟨"lk_env_find_kind", [i64, i64, i64, i32], [i64], lkEnvFindKindSpec, false⟩
@@ -685,6 +706,7 @@ theorem lkEnvTableFullSegCert :
   have hUpTL := hasU "lk_up_env_trust_level" lkUpEnvTrustLevelSpec
     (by mem_spec lkEnvUpstreamCertSpecs)
   have hRehash := hasE "lk_env_rehash" lkEnvRehashSpec (by mem_spec lkEnvTableFullSpecs)
+  have hFindRaw := hasE "lk_env_find_raw" lkEnvFindRawSpec (by mem_spec lkEnvTableFullSpecs)
   have hFind := hasE "lk_env_find" lkEnvFindSpec (by mem_spec lkEnvTableFullSpecs)
   have hFK := hasE "lk_env_find_kind" lkEnvFindKindSpec (by mem_spec lkEnvTableFullSpecs)
   have hSlot := hasE "lk_env_insert_slot" lkEnvInsertSlotSpec (by mem_spec lkEnvTableFullSpecs)
@@ -699,8 +721,9 @@ theorem lkEnvTableFullSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_env_trust_level_wp Γ hUpTL⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_env_destroy_wp Γ hDec hFree⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_env_rehash_wp Γ hMalloc hFree⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_env_find_wp Γ hNH hNEq hUpFind⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_env_contains_wp Γ hFind⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_env_find_raw_wp Γ hNH hNEq hUpFind⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_env_find_wp Γ hFindRaw⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_env_contains_wp Γ hFindRaw⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_env_find_kind_wp Γ hFind hKind⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_env_find_defn_wp Γ hFK⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_env_find_delta_wp Γ hFind hKind⟩,

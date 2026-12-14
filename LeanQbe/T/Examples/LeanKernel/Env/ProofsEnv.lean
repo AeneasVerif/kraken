@@ -375,7 +375,7 @@ theorem lkDecCoreSpec_mono_env {rt o : BitVec 64} {m : Mem 64} {Q1 Q2 : Post [i3
 
 /-! ## 2. Lookup Family (`lk_env_find`, `contains`, `find_kind`, `find_{defn..rec}`) -/
 
-@[expose] def lkEnvFindSpec : Spec [i64, i64, i64] [i64] :=
+@[expose] def lkEnvFindRawSpec : Spec [i64, i64, i64] [i64] :=
   fun (_pool, env, name, ()) m Q _ =>
     if env = 0#64 ∨ name = 0#64 then Q (0#64, ()) m
     else
@@ -398,13 +398,13 @@ theorem lkDecCoreSpec_mono_env {rt o : BitVec 64} {m : Mem 64} {Q1 Q2 : Post [i3
           if upEnv = 0#64 then Q (0#64, ()) m
           else lkUpEnvFindSpec (0#64, upEnv, name, ()) m Q (fun _ _ _ _ => False)
 
-theorem lk_env_find_wp (Γ : Env)
+theorem lk_env_find_raw_wp (Γ : Env)
     (hHash : Γ.Has "lk_name_hash" lkNameHashSpec)
     (hEq : Γ.Has "lk_name_eq" lkNameEqSpec)
     (hUp : Γ.Has "lk_up_env_find" lkUpEnvFindSpec) :
-    ∀ xs m Q X, lkEnvFindSpec xs m Q X → Func.wp Γ lk_env_find.body xs m Q X := by
-  dsimp [lk_env_find]; rintro ⟨pool, env, name, ⟨⟩⟩ m Q X hspec
-  unfold Func.wp lk_env_find_body; dsimp only [lkEnvFindSpec] at hspec
+    ∀ xs m Q X, lkEnvFindRawSpec xs m Q X → Func.wp Γ lk_env_find_raw.body xs m Q X := by
+  dsimp [lk_env_find_raw]; rintro ⟨pool, env, name, ⟨⟩⟩ m Q X hspec
+  unfold Func.wp lk_env_find_raw_body; dsimp only [lkEnvFindRawSpec] at hspec
   by_cases hbad : env = 0#64 ∨ name = 0#64
   · rw [ite_eq_left hbad] at hspec
     rcases hbad with rfl | rfl
@@ -549,12 +549,12 @@ theorem lk_env_find_wp (Γ : Env)
         · have hes0 : es = 0#64 := Classical.byContradiction fun hne => hloc ⟨hc0, hne⟩
           subst hes0; sym => fsteps
 
-private theorem lkEnvFindSpec_mono {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
+theorem lkEnvFindRawSpec_mono {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
     {Q1 Q2 : Post [i64]} {X1 X2 : XPost}
-    (h : lkEnvFindSpec xs m Q1 X1) (himp : ∀ r m', Q1 r m' → Q2 r m') :
-    lkEnvFindSpec xs m Q2 X2 := by
+    (h : lkEnvFindRawSpec xs m Q1 X1) (himp : ∀ r m', Q1 r m' → Q2 r m') :
+    lkEnvFindRawSpec xs m Q2 X2 := by
   rcases xs with ⟨pool, env, name, ⟨⟩⟩
-  dsimp only [lkEnvFindSpec] at h ⊢
+  dsimp only [lkEnvFindRawSpec] at h ⊢
   by_cases hbad : env = 0#64 ∨ name = 0#64
   · rw [ite_eq_left hbad] at h ⊢; exact himp _ _ h
   · rw [ite_eq_right hbad] at h ⊢
@@ -589,19 +589,43 @@ private theorem lkEnvFindSpec_mono {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
           rcases hbr with ⟨uenv, nm, hUe, hNm, hdl, hMode, hq⟩
           exact ⟨uenv, nm, hUe, hNm, hdl, hMode, himp _ _ hq⟩
 
+@[expose] def lkEnvFindSpec : Spec [i64, i64, i64] [i64] :=
+  fun (pool, env, name, ()) m Q _ =>
+    lkEnvFindRawSpec (pool, env, name, ()) m
+      (fun (r, ()) m' => Q (if r = 2#64 then 0#64 else r, ()) m')
+      (fun _ _ _ _ => False)
+
+theorem lk_env_find_wp (Γ : Env) (hRaw : Γ.Has "lk_env_find_raw" lkEnvFindRawSpec) :
+    ∀ xs m Q X, lkEnvFindSpec xs m Q X → Func.wp Γ lk_env_find.body xs m Q X := by
+  dsimp [lk_env_find]; rintro ⟨pool, env, name, ⟨⟩⟩ m Q X hspec
+  unfold Func.wp lk_env_find_body; dsimp only [lkEnvFindSpec] at hspec
+  sym => fsteps; ftactic =>
+    apply wp_call_of_spec; apply hRaw; dsimp only [vals, Arg.val]
+    refine lkEnvFindRawSpec_mono hspec fun ⟨r, ⟨⟩⟩ m' hQ => ?_
+    by_cases h2 : r = 2#64
+    · subst h2; simp only [↓reduceIte] at hQ; sym => fsteps
+    · rw [ite_eq_right h2] at hQ; sym => fsteps
+
+private theorem lkEnvFindSpec_mono {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
+    {Q1 Q2 : Post [i64]} {X1 X2 : XPost}
+    (h : lkEnvFindSpec xs m Q1 X1) (himp : ∀ r m', Q1 r m' → Q2 r m') :
+    lkEnvFindSpec xs m Q2 X2 :=
+  lkEnvFindRawSpec_mono (X1 := fun _ _ _ _ => False) (X2 := fun _ _ _ _ => False) h
+    fun _ _ hq => himp _ _ hq
+
 @[expose] def lkEnvContainsSpec : Spec [i64, i64, i64] [i32] :=
   fun (pool, env, name, ()) m Q _ =>
-    lkEnvFindSpec (pool, env, name, ()) m
+    lkEnvFindRawSpec (pool, env, name, ()) m
       (fun (ci, ()) m' => Q (if ci ≠ 0#64 then 1#32 else 0#32, ()) m')
       (fun _ _ _ _ => False)
 
-theorem lk_env_contains_wp (Γ : Env) (hFind : Γ.Has "lk_env_find" lkEnvFindSpec) :
+theorem lk_env_contains_wp (Γ : Env) (hRaw : Γ.Has "lk_env_find_raw" lkEnvFindRawSpec) :
     ∀ xs m Q X, lkEnvContainsSpec xs m Q X → Func.wp Γ lk_env_contains.body xs m Q X := by
   dsimp [lk_env_contains]; rintro ⟨pool, env, name, ⟨⟩⟩ m Q X hspec
   unfold Func.wp lk_env_contains_body; dsimp only [lkEnvContainsSpec] at hspec
   sym => fsteps; ftactic =>
-    apply wp_call_of_spec; apply hFind; dsimp only [vals, Arg.val]
-    refine lkEnvFindSpec_mono hspec fun ⟨ci, ⟨⟩⟩ m' hQ => ?_
+    apply wp_call_of_spec; apply hRaw; dsimp only [vals, Arg.val]
+    refine lkEnvFindRawSpec_mono hspec fun ⟨ci, ⟨⟩⟩ m' hQ => ?_
     by_cases h0 : ci = 0#64
     · subst h0; simp only [not_true_eq_false, ↓reduceIte] at hQ; sym => fsteps
     · rw [ite_eq_left h0] at hQ; sym => fsteps
@@ -669,7 +693,7 @@ theorem lk_env_find_rec_wp (Γ : Env) (hFK : Γ.Has "lk_env_find_kind" lkEnvFind
         if ci = 0#64 then Q (0#64, ()) m'
         else
           lkCinfoKindSpec (ci, ()) m'
-            (fun (k, ()) m'' => Q (if k = 1#32 ∨ k = 2#32 then ci else 0#64, ()) m'')
+            (fun (k, ()) m'' => Q (if k = 1#32 then ci else 0#64, ()) m'')
             (fun _ _ _ _ => False))
       (fun _ _ _ _ => False)
 
@@ -688,11 +712,8 @@ theorem lk_env_find_delta_wp (Γ : Env)
       apply wp_call_of_spec; apply hKind; dsimp only [vals, Arg.val]
       refine lkCinfoKindSpec_mono hbr fun ⟨k, ⟨⟩⟩ m'' hQ => ?_
       by_cases h1 : k = 1#32
-      · subst h1; simp only [true_or, ↓reduceIte] at hQ; sym => fsteps
-      · by_cases h2 : k = 2#32
-        · subst h2; simp only [or_true, ↓reduceIte] at hQ; sym => fsteps
-        · have hne : ¬ (k = 1#32 ∨ k = 2#32) := fun h => h.elim h1 h2
-          rw [ite_eq_right hne] at hQ; sym => fsteps
+      · subst h1; simp only [↓reduceIte] at hQ; sym => fsteps
+      · rw [ite_eq_right h1] at hQ; sym => fsteps
 
 /-! ## 3. Destruction & Erasure (`lk_env_destroy`, `lk_env_erase`) -/
 

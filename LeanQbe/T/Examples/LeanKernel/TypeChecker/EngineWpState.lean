@@ -63,7 +63,7 @@ import Kraken.Separation
 Architecture-free (`0` ISA imports, `XPost := False`, `<= std3`, `0` `sorry`, `0` `maxHeartbeats`)
 FrameCalc WP proofs for **100% of all remaining 26 functions** in `TypeChecker/State.lean` (total
 `35/35` zero-`callInd` functions with `EngineProofs.lean`) plus `13` lower-layer helpers
-(`Core/ExprMap`, `LocalCtx.lk_ngen_init_kernel_fresh`, `Env/WhnfLit`), closing a `322`-function
+(`Core/ExprMap`, `LocalCtx.lk_ngen_init_kernel_fresh`, `Env/WhnfLit`), closing a `333`-function
 acyclic `ModuleOk` certificate (`lkTcStateFullCertMod_moduleOk`, `lkTcStateFullCertUnit`).
 -/
 
@@ -329,27 +329,8 @@ theorem lkUpEnvFindSpec_mono : SpecMono lkUpEnvFindSpec := by
 
 theorem lkEnvFindSpec_mono : SpecMono lkEnvFindSpec := by
   rintro ⟨pool, env, name, ⟨⟩⟩ m Q1 Q2 _ _ h himp; dsimp only [lkEnvFindSpec] at h ⊢
-  by_cases hb : env = 0#64 ∨ name = 0#64
-  · rw [ite_eq_left hb] at h ⊢; exact himp _ _ h
-  · rw [ite_eq_right hb] at h ⊢
-    rcases h with ⟨es, cap, upEnv, R1, hm1, hbr⟩
-    refine ⟨es, cap, upEnv, R1, hm1, ?_⟩
-    by_cases hl : cap ≠ 0#64 ∧ es ≠ 0#64
-    · rw [ite_eq_left hl] at hbr ⊢
-      rcases hbr with ⟨slots, kns, qnm, Rs, hp, hcl, hsl, hms, hqn, hmt, hres⟩
-      refine ⟨slots, kns, qnm, Rs, hp, hcl, hsl, hms, hqn, hmt, ?_⟩
-      cases hfs : lkEnvFindSlot slots kns qnm.hash qnm (cap - 1#64)
-          (qnm.hash &&& (cap - 1#64)) cap.toNat with
-      | some j => rw [hfs] at hres; exact himp _ _ hres
-      | none =>
-        rw [hfs] at hres; dsimp only at hres ⊢
-        by_cases hu : upEnv = 0#64
-        · rw [ite_eq_left hu] at hres ⊢; exact himp _ _ hres
-        · rw [ite_eq_right hu] at hres ⊢; exact lkUpEnvFindSpec_mono _ _ _ _ _ _ hres himp
-    · rw [ite_eq_right hl] at hbr ⊢
-      by_cases hu : upEnv = 0#64
-      · rw [ite_eq_left hu] at hbr ⊢; exact himp _ _ hbr
-      · rw [ite_eq_right hu] at hbr ⊢; exact lkUpEnvFindSpec_mono _ _ _ _ _ _ hbr himp
+  exact lkEnvFindRawSpec_mono (X1 := fun _ _ _ _ => False) (X2 := fun _ _ _ _ => False) h
+    fun _ _ => himp _ _
 
 theorem lkCinfoHasValueSpec_mono : SpecMono lkCinfoHasValueSpec := by
   rintro ⟨ci, ao, ⟨⟩⟩ m Q1 Q2 _ _ h himp; dsimp only [lkCinfoHasValueSpec] at h ⊢
@@ -366,7 +347,7 @@ theorem lkCinfoIsKindSpec_mono (k : BitVec 32) : SpecMono (lkCinfoIsKindSpec k) 
 theorem lkCinfoValueOrNullSpec_mono : SpecMono lkCinfoValueOrNullSpec := by
   rintro ⟨ci, ao, ⟨⟩⟩ m Q1 Q2 _ _ ⟨hns, hdr, R, hm, hbr⟩ himp
   refine ⟨hns, hdr, R, hm, ?_⟩
-  by_cases hc : hdr.tag = 1#8 ∨ hdr.tag = 2#8 ∨ (ao ≠ 0#32 ∧ hdr.tag = 3#8)
+  by_cases hc : hdr.tag = 1#8 ∨ (ao ≠ 0#32 ∧ (hdr.tag = 2#8 ∨ hdr.tag = 3#8))
   · rw [ite_eq_left hc] at hbr ⊢
     rcases hbr with ⟨vp, val, R1, R2, h1, h2, hq⟩; exact ⟨vp, val, R1, R2, h1, h2, himp _ _ hq⟩
   · rw [ite_eq_right hc] at hbr ⊢; exact himp _ _ hbr
@@ -1601,6 +1582,15 @@ private theorem lkTcStateClearCachesSpec_mono : SpecMono lkTcStateClearCachesSpe
     lkCps_mono lkExprPsetClearSpec_mono h himp⟩
 
 public section
+
+theorem lkTcSyncEnvSpec_mono : SpecMono lkTcSyncEnvSpec := by
+  rintro ⟨tc, ⟨⟩⟩ m Q1 Q2 _ _ ⟨st, env, curVer, oldVer, R, hm, hbr⟩ himp
+  refine ⟨st, env, curVer, oldVer, R, hm, ?_⟩
+  by_cases hveq : curVer = oldVer
+  · rw [ite_eq_left hveq] at hbr ⊢; exact himp _ _ hbr
+  · rw [ite_eq_right hveq] at hbr ⊢
+    exact lkCps_mono lkTcStateClearCachesSpec_mono hbr fun () m1 ⟨v1, R1, hm1, hk1⟩ =>
+      ⟨v1, R1, hm1, fun m2 hm2 => himp _ _ (hk1 m2 hm2)⟩
 
 theorem lk_tc_state_init_wp (Γ : Env)
     (hMapI : Γ.Has "lk_expr_map_init" lkExprMapInitSpec)

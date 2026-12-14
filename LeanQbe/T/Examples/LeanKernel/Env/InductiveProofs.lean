@@ -1226,7 +1226,7 @@ theorem nv_eq_can_large_elim_and_k :
 @[expose] def lkNmUW : LkName := .str .anonymous [0x75]
 
 @[expose] def lkFalseTypeW : LkInductiveType :=
-  { name := lkNmFalseW, type := .sort .zero, ctors := [] }
+  { name := lkNmFalseW, type := .sort .zero, ctors := [], hasLargeElim := true }
 
 @[expose] def lkFalseRecExprW : LkExpr :=
   .forallE (.str .anonymous [109])
@@ -1237,7 +1237,8 @@ theorem nv_eq_can_large_elim_and_k :
 @[expose] def lkFalseIndValW : LkInductiveVal :=
   { toConstantVal := { name := lkNmFalseW, levelParams := [], type := .sort .zero }
   , numParams := 0, numIndices := 0, all := [lkNmFalseW], ctors := []
-  , numNested := 0, isRec := false, isUnsafe := false, isReflexive := false }
+  , numNested := 0, isRec := false, isUnsafe := false, hasLargeElim := true
+  , isReflexive := false }
 
 @[expose] def lkFalseRecValW : LkRecursorVal :=
   { toConstantVal := { name := lkNmFalseRecW, levelParams := [lkNmUW], type := lkFalseRecExprW }

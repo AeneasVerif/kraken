@@ -250,6 +250,7 @@ extern void lk_env_detach_upstream(LkEnv *env);
 extern u32 lk_env_is_quot_init(LkEnv *env);
 extern u32 lk_env_trust_level(LkEnv *env);
 extern u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name);
+extern u32 lk_env_contains(BiPool *pool, LkEnv *env, u64 name);
 extern u64 lk_env_find_delta(BiPool *pool, LkEnv *env, u64 name);
 extern u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
 extern u32 lk_env_set_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
@@ -493,7 +494,7 @@ u64 lk3a_test_up_env_lookup(u64 arena, u64 arena_len) {
   }
   if (lk_up_env_find(rt, kenv, nA) != ciA || lk_up_env_find(rt, kenv, nC) != ciC ||
       lk_up_env_find(rt, kenv, nLazy) != ciLazyVal ||
-      lk_up_env_find(rt, kenv, nLazySub) != 0ULL) {
+      lk_up_env_find(rt, kenv, nLazySub) != LK_UP_FIND_UNFORCED) {
     return 103ULL;
   }
   /* Local map2 shadows imported map1.tree for nShad (when hash bucket distinct from nA) */
@@ -517,7 +518,9 @@ u64 lk3a_test_up_env_lookup(u64 arena, u64 arena_len) {
   lk_env_attach_upstream(env, kenv, 42ULL);
   if (env->version != v0 + 1ULL || lk_env_is_quot_init(env) != 1u ||
       lk_env_trust_level(env) != 7u || lk_env_find(pool, env, nDeep) != ciDeep ||
-      lk_env_find_delta(pool, env, nA) != ciA || lk_env_find_delta(pool, env, nC) != 0ULL) {
+      lk_env_find(pool, env, nLazySub) != 0ULL || lk_env_contains(pool, env, nLazySub) != 1u ||
+      lk_env_find_delta(pool, env, nA) != 0ULL || lk_env_find_delta(pool, env, nC) != 0ULL ||
+      ((hS & 31ULL) != (hA & 31ULL) && lk_env_find_delta(pool, env, nShad) != ciShadLoc)) {
     return 108ULL;
   }
   /* `add_const` rejects constant already present in attached upstream; `set_const` overlays it */
@@ -645,6 +648,12 @@ u64 lk3a_test_up_import_obj(u64 arena, u64 arena_len) {
   lk_ctor_set(fbad, 1u, fclos);
   if (lk_up_import_obj(rt, fbad) != 0ULL || rt->live_objs != 0ULL) {
     return 208ULL;
+  }
+  /* 5. P0-A2: fail-closed when foreign ctor scalar_sz > LK_MAX_CTOR_SCALARS_SIZE (1023u) */
+  u64 fovf = lk3a_bump_alloc(fcur, 1040ULL);
+  *(u64 *)fovf = 1ULL | (1032ULL << 32ULL) | (0ULL << 48ULL) | (0ULL << 56ULL);
+  if (lk_up_import_obj(rt, fovf) != 0ULL || rt->live_objs != 0ULL) {
+    return 209ULL;
   }
   lk_rt_destroy(rt);
   return 0ULL;
@@ -886,7 +895,9 @@ u64 lk3a_test_p0_whnf_fidelity(u64 arena, u64 arena_len) {
   lk_inc(nThm2);
   u64 ciT2 = lk_cinfo_mk_thm(rt, lk_thm_val_mk(rt, lk_cval_mk(rt, nThm2, lk_list_nil(), eP),
     p0_lit(rt, 99ULL), lk_list_nil()));
-  if (lk_cinfo_has_value(ciT1, 0u) != 1u || lk_cinfo_can_unfold(ciT1, lk_list_nil()) != 1u) {
+  /* Lean 4.38.0 declaration.h:474: theorems are opaque (has_value(0) == 0, can_unfold == 0). */
+  if (lk_cinfo_has_value(ciT1, 0u) != 0u || lk_cinfo_has_value(ciT1, 1u) != 1u ||
+      lk_cinfo_can_unfold(ciT1, lk_list_nil()) != 0u) {
     return 306ULL;
   }
   if (lk_env_add_const(rt, pool, env, ciP) != LK_ENV_OK ||
@@ -902,14 +913,15 @@ u64 lk3a_test_p0_whnf_fidelity(u64 arena, u64 arena_len) {
 
   lk_whnf_ctx_init(ctx, env, LK_WHNF_DEFAULT_FUEL);
 
-  /* P0-6: `lk_whnf` unfolds `thmInfo` `t1` to `42`; `is_def_eq` still does proof irrel first */
+  /* Lean 4.38.0 theorem opacity: `lk_whnf` does NOT unfold `thmInfo` `t1`, while proof irrel
+   * still equates `t1 =?= t2` (both have type `P : Prop`). */
   lk_inc(nThm); lk_inc(nThm2);
   u64 eT1 = lk_expr_mk_const(rt, nThm, lk_list_nil());
   u64 eT2 = lk_expr_mk_const(rt, nThm2, lk_list_nil());
   u64 l42 = p0_lit(rt, 42ULL);
   u64 wT1 = lk_whnf(rt, pool, ctx, eT1);
-  if (wT1 == 0ULL || lk_expr_eqv(rt, pool, wT1, l42) != 1u ||
-      lk_is_def_eq_core(rt, pool, ctx, eT1, l42) != LK_DEFEQ_TRUE ||
+  if (wT1 == 0ULL || lk_expr_eqv(rt, pool, wT1, eT1) != 1u ||
+      lk_is_def_eq_core(rt, pool, ctx, eT1, l42) != LK_DEFEQ_FALSE ||
       lk_is_def_eq_core(rt, pool, ctx, eT1, eT2) != LK_DEFEQ_TRUE) {
     return 308ULL;
   }
