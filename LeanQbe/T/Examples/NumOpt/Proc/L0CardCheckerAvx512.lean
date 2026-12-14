@@ -180,7 +180,7 @@ public theorem l0_card_checker_avx512_rashomon_sound (workLen outLen : Nat)
       cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
       cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-      (flagsBit &&& 0xFFFFFFFF000000F8#64) = 0#64 ∧
+      (flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64 ∧
       poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
       maxD = l0c1MaxDepth flagsBit ∧ 1 ≤ maxD ∧ maxD ≤ P.p + 2 ∧ kBit.toNat ≤ P.p ∧
       (if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧ 0 < f64ValRat dminBit
@@ -219,7 +219,7 @@ public theorem l0_card_checker_avx512_rashomon_sound (workLen outLen : Nat)
     hret.2 _ (bwenL0CardCheckerAvx512_callSpec workLen outLen hout)
   obtain ⟨pws', cws', ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
     poolLen, poolM', maxD, hpB', hcB', hows', hcLen, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW,
-    hNeW, hTolF, hTolNN, hFMask, hM', hM1, hMM, hD', hD1, hDmOk, howL, how0, how1, how2, how3,
+    hNeW, hTolF, hTolNN, ⟨hFMask, _⟩, hM', hM1, hMM, hD', hD1, hDmOk, howL, how0, how1, how2, how3,
     how4, how5, how6, how7, hpl1, hplM, hForP⟩ := hW hrc hi
   have hpwsEq : pws' = pws := bytes64_inj_l0c1_v8 (hpB'.trans hpBytes.symm)
   have hcwsEq : cws' = cws := bytes64_inj_l0c1_v8 (hcB'.trans hcBytes.symm)

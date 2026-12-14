@@ -113,7 +113,7 @@ public theorem bwenL0CardCheckerAvx512X64_rashomon_sound (workLen outLen : Nat)
       cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
       cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-      (flagsBit &&& 0xFFFFFFFF000000F8#64) = 0#64 ∧
+      (flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64 ∧
       poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
       maxD = l0c1MaxDepth flagsBit ∧ 1 ≤ maxD ∧ maxD ≤ P.p + 2 ∧ kBit.toNat ≤ P.p ∧
       (if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧ 0 < f64ValRat dminBit

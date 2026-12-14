@@ -1511,7 +1511,7 @@ private theorem scr_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · dsimp only; rw [wp_jnz]; refine ⟨(fun h => nomatch h), fun _ => ?_⟩; rw [wp_ret]
     exact hQ false st2 sb2 m2 hPt20 hpl20 hsp20 htc20 hlc20 hmd20 hPhi20 hBeta20 hWf20 hm2
       (fun h => nomatch h)
-  have hEval2' := hPost2 rfl
+  have hEval2' := (hPost2 rfl).2
   have hEval2 : EvalCjTopPost P lam0 st0.flags st0.nComps.toNat st0.cardK.toNat
       st0.poolM.toNat compId
       (decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))

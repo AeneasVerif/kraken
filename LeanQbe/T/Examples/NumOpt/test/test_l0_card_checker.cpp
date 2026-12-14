@@ -107,8 +107,9 @@ static E2EResult run_stage1_to_stage2(const std::vector<u8> &pbuf,
   u64 flags2 = rd_u64(res.cert.data(), 24);
   u64 m2 = (flags2 >> 8ULL) & 255ULL;
   u64 md2 = (flags2 >> 16ULL) & 65535ULL;
-  u64 w2_need = l0c1_work_bytes(n, p, m2, md2);
-  std::vector<u8> work2(w2_need + 64ULL, 0);
+  u64 w2_need = l0c1_work_bytes(n, p, m2, md2) +
+                (((flags2 & L0C1_FLAG_OBBT) != 0ULL) ? p * 8ULL : 0ULL);
+  std::vector<u8> work2(w2_need + 64ULL, 0x55);
   auto t2 = std::chrono::steady_clock::now();
   u64 rc2 = bwen_l0_card_check_bytes(pbuf.data(), pbuf.size(), res.cert.data(), res.cert.size(),
                                      work2.data(), w2_need);
@@ -560,14 +561,244 @@ static bool test_hostile_tampering(void) {
       w[o] = L0C1_OP_DUAL_PRUNE;
       if (!rej6("same_screen_mp_comp_then_mp_dom0", w)) return false;
     }
+    /* H22..H32: Hostile tag 15 (OP_OBBT_TIGHTEN) & self-certifying unseen-X attacks */
+    auto rej_obbt = [&](const char *nm, const std::vector<u8> &pb, const std::vector<u64> &w,
+                        bool dirty_work, bool omit_extra_bytes) -> bool {
+      std::vector<u8> c(w.size() * 8);
+      std::memcpy(c.data(), w.data(), c.size());
+      u64 wn = l0c1_work_bytes(n8, p6, M1, omit_extra_bytes ? 4ULL : (p6 + 2ULL)) +
+               (omit_extra_bytes ? 0ULL : p6 * 8ULL);
+      std::vector<u8> wk(wn + 64ULL, dirty_work ? 0x55 : 0);
+      u64 rc = bwen_l0_card_check_bytes(pb.data(), pb.size(), c.data(), c.size(), wk.data(), wn);
+      if (rc != 0ULL || rd_u64(wk.data(), 0) != 0ULL) {
+        std::printf("FAIL hostile '%s': ACCEPTED!\n", nm);
+        return false;
+      }
+      return true;
+    };
+    auto ihdr_obbt = [&](std::vector<u64> &w, bool set_flag, u64 nev) -> size_t {
+      w[0] = L0C1_MAGIC; w[1] = L0C1_VERSION;
+      f64 tol = 100.0; std::memcpy(&w[2], &tol, 8);
+      w[3] = (set_flag ? L0C1_FLAG_OBBT : 0ULL) | (1ULL << 8ULL) | (4ULL << 16ULL);
+      w[4] = K2; w[5] = 0ULL; w[6] = 0ULL; w[7] = nev;
+      size_t o = 8 + p6;
+      w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL;
+      w[o + 2] = 0ULL; f64 v = 2.0; std::memcpy(&w[o + 3], &v, 8);
+      return o + 4;
+    };
+    /* H22: OP_OBBT_TIGHTEN without L0C1_FLAG_OBBT header bit */
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, false, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; w[o + 2] = 0ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_missing_flag", pbuf6, w, true, false)) return false;
+    }
+    /* H23: L0C1_FLAG_OBBT on signed X (X[0] < 0) */
+    {
+      f64 Xs[48]; std::memcpy(Xs, X6, sizeof(X6)); Xs[7] = -1e-6;
+      auto pbs = make_prob_buf(n8, p6, Xs, y6, lo6, hi6, lp6, ln6, rho6);
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; w[o + 2] = 0ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_signed_X", pbs, w, true, false)) return false;
+    }
+    /* H24: L0C1_FLAG_OBBT on signed lo (lo[0] < 0) */
+    {
+      f64 los[6] = {-1.0, 0, 0, 0, 0, 0};
+      auto pbs = make_prob_buf(n8, p6, X6, y6, los, hi6, lp6, ln6, rho6);
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; w[o + 2] = 0ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_signed_lo", pbs, w, true, false)) return false;
+    }
+    /* H25: L0C1_FLAG_OBBT with NaN in X (R3 P0-1 / R1 P0-5) */
+    {
+      f64 Xn[48]; std::memcpy(Xn, X6, sizeof(X6)); Xn[47] = std::nan("");
+      auto pbn = make_prob_buf(n8, p6, Xn, y6, lo6, hi6, lp6, ln6, rho6);
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; w[o + 2] = 0ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_nan_in_X", pbn, w, true, false)) return false;
+    }
+    /* H26: L0C1_FLAG_OBBT with +Inf in X (R1 P0-5) */
+    {
+      f64 Xi[48]; std::memcpy(Xi, X6, sizeof(X6)); Xi[47] = iv_pinf();
+      auto pbi = make_prob_buf(n8, p6, Xi, y6, lo6, hi6, lp6, ln6, rho6);
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; w[o + 2] = 0ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_inf_in_X", pbi, w, true, false)) return false;
+    }
+    /* H27: OP_SCREEN before OP_OBBT_TIGHTEN on 0x55 dirty work buffer (R1 P0-2 / P1-6) */
+    {
+      std::vector<u64> w(8 + p6 + 4 + 4 + n8 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 4ULL);
+      w[o] = L0C1_OP_SCREEN; w[o + 1] = 0ULL; w[o + 2] = 1ULL; w[o + 3] = 5ULL; o += 4 + n8;
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; w[o + 2] = 0ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_after_screen_dirty_work", pbuf6, w, true, false)) return false;
+    }
+    /* H28: Invalid OBBT mode >= 2 (dropped signed/tau modes) */
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = 2ULL; w[o + 2] = 0ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_invalid_mode_2", pbuf6, w, true, false)) return false;
+    }
+    /* H29: L0C1_FLAG_OBBT with legacy work buffer missing + p * 8 bytes */
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; w[o + 2] = 0ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_short_work_buf", pbuf6, w, true, true)) return false;
+    }
+    /* H30: Self-certifying unseen-X NaN attack (R2 P1-6) on legacy v1 cert without OBBT */
+    {
+      f64 Xn[48]; std::memcpy(Xn, X6, sizeof(X6)); Xn[5 * n8 + 7] = std::nan("");
+      auto pbn = make_prob_buf(n8, p6, Xn, y6, lo6, hi6, lp6, ln6, rho6);
+      /* Branch on col 5: FIXED0 skips col 5 in dual check; FIXED1 branch gets pruned via
+       * OP_BRANCH + OP_INFEAS (K+1 fixed1s) without ever touching col 5 -> unseen_x catches! */
+      std::vector<u64> w(8 + p6 + 4 + 2 + 2 + n8 + 2 + 2 + n8 + 2 + 2 + n8 + 1, 0);
+      size_t o = ihdr_obbt(w, false, 8ULL);
+      w[o] = L0C1_OP_BRANCH; w[o + 1] = 5ULL; o += 2;          /* push c0(5=0), c1(5=1) -> top=c1 */
+      w[o] = L0C1_OP_BRANCH; w[o + 1] = 0ULL; o += 2;          /* top: 5=1,0=1 */
+      w[o] = L0C1_OP_BRANCH; w[o + 1] = 1ULL; o += 2;          /* top: 5=1,0=1,1=1 -> k1=3>K=2 */
+      w[o] = L0C1_OP_INFEAS; o += 1;                           /* pop 5=1,0=1,1=1 */
+      w[o] = L0C1_OP_DUAL_PRUNE; o += 2 + n8;                  /* would touch col 5 if reached */
+      w[o] = L0C1_OP_DUAL_PRUNE; o += 2 + n8;
+      w[o] = L0C1_OP_DUAL_PRUNE; o += 2 + n8;
+      if (!rej_obbt("unseen_x_nan_self_cert", pbn, w, true, true)) return false;
+    }
+    /* H31: Non-root OP_OBBT_TIGHTEN after OP_BRANCH (sp == 2) */
+    {
+      std::vector<u64> w(8 + p6 + 4 + 2 + 3 + 2 + n8 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 5ULL);
+      w[o] = L0C1_OP_BRANCH; w[o + 1] = 0ULL; o += 2;
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; w[o + 2] = 0ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE; o += 2 + n8;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_non_root_after_branch", pbuf6, w, true, false)) return false;
+    }
+    /* H32: OP_OBBT_TIGHTEN with negative mu / NaN mu */
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      f64 bad_mu = -0.5;
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ;
+      std::memcpy(&w[o + 2], &bad_mu, 8); o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_neg_mu", pbuf6, w, true, false)) return false;
+    }
   }
 
-  std::printf("PASS hostile_tampering (21/21 attacks rejected rc=0)\n");
+  std::printf("PASS hostile_tampering (32/32 attacks rejected rc=0)\n");
+  return true;
+}
+
+static bool test_obbt_e2e_and_neg_xt_theta(void) {
+  /* 1. Nonneg Pure-BSS rho=0 (hi=20) & unbounded hi=+Inf spectral OBBT E2E */
+  std::mt19937_64 rng(40415ULL);
+  std::uniform_real_distribution<f64> ud(0.0, 1.0);
+  {
+    u64 n = 32, p = 24, K = 3, M = 1;
+    std::vector<f64> X(n * p), y(n, 0.0), lo(p, 0.0), hi(p, 20.0),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 0.0), lam0(p, 0.0);
+    for (u64 i = 0; i < n * p; ++i) X[i] = ud(rng);
+    for (u64 i = 0; i < n; ++i) y[i] = 1.5 * X[0 * n + i] + 0.9 * X[5 * n + i] + 0.05 * ud(rng);
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_EMIT_L0C1;
+    auto cfg = make_fast_cfg(1e-7, 20000, fl, K, M, lam0.data(), nullptr, p);
+    auto r = run_stage1_to_stage2(pbuf, cfg, n, p, K, M);
+    u64 fl2 = r.cert.size() >= 32 ? rd_u64(r.cert.data(), 24) : 0ULL;
+    if (!r.s1_ok || !r.s2_ok || (fl2 & L0C1_FLAG_OBBT) == 0ULL) {
+      std::printf("FAIL e2e_obbt_pure_bss: s1=%d s2=%d fl2=0x%llx err=%llu\n",
+                  (int)r.s1_ok, (int)r.s2_ok, (unsigned long long)fl2,
+                  (unsigned long long)r.s2_err);
+      return false;
+    }
+    std::printf("PASS e2e_obbt_pure_bss        nodes=%llu leaves=%llu s1=%.2fms s2=%.2fms\n",
+                (unsigned long long)r.s1_nodes, (unsigned long long)r.s2_leaves, r.s1_ms, r.s2_ms);
+  }
+  {
+    u64 n = 32, p = 24, K = 3, M = 5;
+    std::vector<f64> X(n * p), y(n, 0.0), lo(p, 0.0), hi(p, iv_pinf()),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
+    std::vector<u32> cid(p);
+    for (u64 j = 0; j < p; ++j) cid[j] = (u32)(j / 3ULL);
+    for (u64 i = 0; i < n * p; ++i) X[i] = ud(rng);
+    for (u64 i = 0; i < n; ++i) y[i] = 1.8 * X[0 * n + i] + 1.1 * X[6 * n + i] + 0.05 * ud(rng);
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM |
+             L0_CARD_FAST_FLAG_COMP_DISTINCT | L0_CARD_FAST_FLAG_EMIT_L0C1;
+    auto cfg = make_fast_cfg(1e-7, 20000, fl, K, M, lam0.data(), cid.data(), p);
+    auto r = run_stage1_to_stage2(pbuf, cfg, n, p, K, M);
+    u64 fl2 = r.cert.size() >= 32 ? rd_u64(r.cert.data(), 24) : 0ULL;
+    if (!r.s1_ok || !r.s2_ok || r.s2_pool_len != M || (fl2 & L0C1_FLAG_OBBT) == 0ULL) {
+      std::printf("FAIL e2e_obbt_unb_hi_inf: s1=%d s2=%d fl2=0x%llx err=%llu\n",
+                  (int)r.s1_ok, (int)r.s2_ok, (unsigned long long)fl2,
+                  (unsigned long long)r.s2_err);
+      return false;
+    }
+    std::printf("PASS e2e_obbt_unb_hi_inf      nodes=%llu leaves=%llu pool=%llu s2=%.2fms\n",
+                (unsigned long long)r.s1_nodes, (unsigned long long)r.s2_leaves,
+                (unsigned long long)r.s2_pool_len, r.s2_ms);
+  }
+  /* 2. R2 P0-2 regression: Dual-sphere OBBT with <X_j, theta> < 0 must NOT clobber dot_lo!
+   * True optimum on X = I_2, y = [1.0, 2.0], K = 1, rho = 0, hi = 10 is beta = [0, 2] (obj = 0.5).
+   * Craft an adversarial certificate trying to certify beta = [1, 0] (obj = 2.0) by feeding
+   * OP_OBBT_TIGHTEN (mode 0) with theta = [0, -10.0] (<X_1, theta> = -10 < 0!):
+   *   - True bound for col 1: base = 2 - (-10) = 12, eff_hi[1] stays 10.0 -> CANNOT prune!
+   *   - Under the old tmp_beta clobber bug, dot_lo[1] became 0 -> base = 2 -> unsoundly tight! */
+  {
+    u64 n = 2, p = 2, K = 1, M = 1;
+    f64 X[4] = {1.0, 0.0, 0.0, 1.0};
+    f64 y[2] = {1.0, 2.0};
+    f64 lo[2] = {0.0, 0.0}, hi[2] = {10.0, 10.0};
+    f64 lp[2] = {0.0, 0.0}, ln[2] = {0.0, 0.0}, rho[2] = {0.0, 0.0};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    std::vector<u64> w(8 + p + 4 + (3 + n) + (2 + n), 0);
+    w[0] = L0C1_MAGIC; w[1] = L0C1_VERSION;
+    f64 tol = 0.01; std::memcpy(&w[2], &tol, 8);
+    w[3] = L0C1_FLAG_OBBT | (1ULL << 8ULL) | (4ULL << 16ULL);
+    w[4] = K; w[5] = 0ULL; w[6] = 0ULL; w[7] = 3ULL;
+    size_t o = 8 + p;
+    /* Suboptimal incumbent beta = [1, 0] (obj = 2.0 > true opt 0.5) */
+    w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+    f64 b0 = 1.0; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+    /* Dual-sphere OBBT with negative <X_1, theta> = -10.0 */
+    w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_DUAL_XJ; w[o + 2] = 0ULL;
+    f64 t0 = 0.0, t1 = -10.0;
+    std::memcpy(&w[o + 3], &t0, 8); std::memcpy(&w[o + 4], &t1, 8); o += 5;
+    /* Follow-up dual prune with theta = [0, 0.2] MUST fail (obj=2.0 vs opt=0.5) */
+    w[o] = L0C1_OP_DUAL_PRUNE; w[o + 1] = 0ULL;
+    f64 d0 = 0.0, d1 = 0.2;
+    std::memcpy(&w[o + 2], &d0, 8); std::memcpy(&w[o + 3], &d1, 8);
+    std::vector<u8> c(w.size() * 8);
+    std::memcpy(c.data(), w.data(), c.size());
+    u64 wn = l0c1_work_bytes(n, p, M, 4ULL) + p * 8ULL;
+    std::vector<u8> wk(wn + 64ULL, 0x55);
+    u64 rc = bwen_l0_card_check_bytes(pbuf.data(), pbuf.size(), c.data(), c.size(), wk.data(), wn);
+    if (rc != 0ULL) {
+      std::printf("FAIL obbt_neg_xt_theta regression: suboptimal beta=[1,0] ACCEPTED!\n");
+      return false;
+    }
+    std::printf("PASS obbt_neg_xt_theta_r2_p0_2 (negative <X_j,theta> safe, suboptimal rejected)\n");
+  }
   return true;
 }
 
 int main(void) {
   if (!test_e2e_synthetic()) return 1;
+  if (!test_obbt_e2e_and_neg_xt_theta()) return 1;
   if (!test_hostile_tampering()) return 1;
   std::printf("\nALL L0C1 CHECKER TESTS: PASSED\n");
   return 0;

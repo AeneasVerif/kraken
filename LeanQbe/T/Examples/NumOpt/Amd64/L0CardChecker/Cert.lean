@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S1
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S2
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S3
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S4
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S5
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -39,7 +40,7 @@ open LeanQbe.T.Examples.NumOpt.Src
 
 @[expose] public noncomputable def gL0c1_2 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [certL0c1_8, certL0c1_9, certL0c1_10, certL0c1_11]
+  [certL0c1_8, certL0c1_9, certL0c1_10, certL0c1_11, certL0c1_12, certL0c1_13]
 
 @[expose] public noncomputable def l0c1Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=

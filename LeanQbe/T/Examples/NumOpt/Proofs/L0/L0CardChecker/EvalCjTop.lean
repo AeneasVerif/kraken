@@ -702,6 +702,7 @@ private abbrev EvalOkWork (P : UnifiedProb) (lam0Ws compWs : List (BitVec 64))
     mcnt.length = l0c1TileB * 64 → tmpB.length = P.p →
     evalWorkMem stPtr topPtr st0 sb0 topInit dLoBit st0.cert.err_code tf
       clg mmax mcnt tmpB Rstatic R m' →
+    (∀ k, P.p ≤ k → clg.getD k 0#64 = sb0.tileClGWs.getD k 0#64) →
     EvalCjTopPost P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags st0.nComps.toNat
       st0.cardK.toNat st0.poolM.toNat
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
@@ -746,6 +747,7 @@ private theorem eval_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hM1 : 1 ≤ st0.poolM.toNat)
     (hclgSL : clgS.length = l0c1TileB * P.p) (hmmaxSL : mmaxS.length = l0c1TileB * 64)
     (hmcntSL : mcntS.length = l0c1TileB * 64) (htbSL : tmpBetaS.length = P.p)
+    (hClgKeep : ∀ k, P.p ≤ k → clgS.getD k 0#64 = sb0.tileClGWs.getD k 0#64)
     (hk1LeK : k1.toNat ≤ st0.cardK.toNat)
     (hScanS : EvalScanInv P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags
       st0.nComps.toNat
@@ -861,7 +863,7 @@ private theorem eval_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 rw [list_set_getD_eq _ _ _ _ _ (by simp [htfL])]
                 simp only [↓reduceIte]
               refine hOkWork dLo tf2 clgS mmaxS mcntS tmpBetaS _ htf2L hclgSL hmmaxSL hmcntSL htbSL
-                (eval_tail_unpack (by dsimp only [tf2]; framecalc)) ?_
+                (eval_tail_unpack (by dsimp only [tf2]; framecalc)) hClgKeep ?_
               refine ⟨hdLoF, by rw [htf2_1]; exact hGap1F, by rw [htf2_1]; exact hGap1NN,
                 by rw [htf2_1]; exact hGap1Ge, htf2_0, htf2_2,
                 by rw [← hk1Eq]; exact hk1LeK,
@@ -1009,6 +1011,7 @@ private theorem eval_fin_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hmuF : f64IsFinite muB = true) (hCompDEq : compDB = l0c1HasCompDist st0.flags)
     (hclgSL : clgS.length = l0c1TileB * P.p) (hmmaxSL : mmaxS.length = l0c1TileB * 64)
     (hmcntSL : mcntS.length = l0c1TileB * 64) (htbSL : tmpBetaS.length = P.p)
+    (hClgKeep : ∀ k, P.p ≤ k → clgS.getD k 0#64 = sb0.tileClGWs.getD k 0#64)
     (hk1LeK : k1.toNat ≤ st0.cardK.toNat)
     (hScanS : EvalScanInv P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags
       st0.nComps.toNat
@@ -1205,8 +1208,9 @@ private theorem eval_fin_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 rw [hz]; change f64ValRat 0#64 ≤ 0; rw [f64ValRat_zero]; exact Rat.le_refl,
               fun hF => by rw [hz]; split <;> (rw [Rat.add_zero]; exact hConj2 hF)⟩)
     (fun _ (conj3, bonus3, ()) ⟨hMpFinal, hBn3, hCh3⟩ => ?_)
-  exact eval_fin_tail_wp hAddLo hSubLo hSubHi hsbWf hM1 hclgSL hmmaxSL hmcntSL htbSL hk1LeK
-    ⟨hk1Full, hCFull, hDFull, hFlFull, hModeFull, hMpFull⟩ hMpFinal hBn3 hCh3 hmS hErrWork hOkWork
+  exact eval_fin_tail_wp hAddLo hSubLo hSubHi hsbWf hM1 hclgSL hmmaxSL hmcntSL htbSL hClgKeep
+    hk1LeK ⟨hk1Full, hCFull, hDFull, hFlFull, hModeFull, hMpFull⟩ hMpFinal hBn3 hCh3 hmS
+    hErrWork hOkWork
 
 private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
@@ -1229,6 +1233,7 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0))
     (hclgSL : clgS.length = l0c1TileB * P.p) (hmmaxSL : mmaxS.length = l0c1TileB * 64)
     (hmcntSL : mcntS.length = l0c1TileB * 64) (htbSL : tmpBetaS.length = P.p)
+    (hClgKeep : ∀ k, P.p ≤ k → clgS.getD k 0#64 = sb0.tileClGWs.getD k 0#64)
     (hScanS : EvalScanInv P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags
       st0.nComps.toNat
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
@@ -1391,7 +1396,7 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     simp only [hcdF, Bool.false_eq_true, ↓reduceIte] at h ⊢; exact h)
             (fun _ (conj2, ()) hConj2 => ?_)
           exact eval_fin_mp_wp hAddLo hAddHi hSubLo hSubHiPos hsbWf hM1 hmuF hCompDEq
-            hclgSL hmmaxSL hmcntSL htbSL hk1LeK
+            hclgSL hmmaxSL hmcntSL htbSL hClgKeep hk1LeK
             ⟨hk1Full, hCFull, hDFull, hFlFull, hModeFull, hMpFull⟩ hConj2 hmS hErrWork hOkWork
 
 /-! ## 4. Column-Scan WP Lemmas (`evalColAstMp`, `evalColAstUndec`, `evalColAst`, `evalColLoop`) -/
@@ -1442,7 +1447,7 @@ private abbrev EvalErrAst (P : UnifiedProb) (stPtr : BitVec 64)
       array64 st0.pTileClG clg ⋆ array64 st0.pTileMpMax mmax ⋆ array64 st0.pTileMpCnt mcnt ⋆
       array64 st0.pTmpBeta tmpB ⋆ Rast ⋆ R) m' → Q (false, ()) m'
 
-private abbrev EvalAstPost (P : UnifiedProb) (lam0Ws compWs cjWs : List (BitVec 64))
+private abbrev EvalAstPost (P : UnifiedProb) (lam0Ws compWs cjWs clgS : List (BitVec 64))
     (stPtr muB k1 fixLam0 ch' jBV : BitVec 64) (st0 : BwenL0C1StateStruct) (ndTop : L0C1Node P.p)
     (Rast R : Mem 64 → Prop) (mN : Mem 64) : Prop :=
   ∃ clgN mmaxN mcntN tmpBN : List (BitVec 64),
@@ -1453,18 +1458,19 @@ private abbrev EvalAstPost (P : UnifiedProb) (lam0Ws compWs cjWs : List (BitVec 
       array64 st0.pTmpBeta tmpBN ⋆ Rast ⋆ R) mN ∧
     clgN.length = l0c1TileB * P.p ∧ mmaxN.length = l0c1TileB * 64 ∧
     mcntN.length = l0c1TileB * 64 ∧ tmpBN.length = P.p ∧
+    (∀ k, P.p ≤ k → clgN.getD k 0#64 = clgS.getD k 0#64) ∧
     EvalScanInv P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags st0.nComps.toNat
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       ndTop (f64ValRat muB) (jBV.toNat + 1) k1 fixLam0 ch' clgN mmaxN mcntN cjWs tmpBN
 
-private abbrev EvalJbAst (P : UnifiedProb) (lam0Ws compWs cjWs : List (BitVec 64))
+private abbrev EvalJbAst (P : UnifiedProb) (lam0Ws compWs cjWs clgS : List (BitVec 64))
     (stPtr muB k1 fixLam0 jBV : BitVec 64) (st0 : BwenL0C1StateStruct) (ndTop : L0C1Node P.p)
     (Rast R : Mem 64 → Prop) (Jb : Cont [f64]) : Prop :=
   ∀ (ch' : BitVec 64) (mN : Mem 64),
-    EvalAstPost P lam0Ws compWs cjWs stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN →
+    EvalAstPost P lam0Ws compWs cjWs clgS stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN →
     Jb (ch', ()) mN
 
-private abbrev EvalJStepAst (P : UnifiedProb) (lam0Ws compWs cjWs : List (BitVec 64))
+private abbrev EvalJStepAst (P : UnifiedProb) (lam0Ws compWs cjWs clgS : List (BitVec 64))
     (stPtr muB jBV : BitVec 64) (st0 : BwenL0C1StateStruct) (ndTop : L0C1Node P.p)
     (Rast R : Mem 64 → Prop) (J : Cont [i64, f64, f64]) : Prop :=
   (∀ (k1' fl' ch' : BitVec 64) (clgN mmaxN mcntN tmpBN : List (BitVec 64)) (mN : Mem 64),
@@ -1475,6 +1481,7 @@ private abbrev EvalJStepAst (P : UnifiedProb) (lam0Ws compWs cjWs : List (BitVec
       array64 st0.pTmpBeta tmpBN ⋆ Rast ⋆ R) mN →
     clgN.length = l0c1TileB * P.p → mmaxN.length = l0c1TileB * 64 →
     mcntN.length = l0c1TileB * 64 → tmpBN.length = P.p →
+    (∀ k, P.p ≤ k → clgN.getD k 0#64 = clgS.getD k 0#64) →
     EvalScanInv P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags st0.nComps.toNat
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       ndTop (f64ValRat muB) (jBV.toNat + 1) k1' fl' ch' clgN mmaxN mcntN cjWs tmpBN →
@@ -1512,7 +1519,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       array64 st0.pTileClG clgS ⋆ array64 st0.pTileMpMax mmaxS ⋆ array64 st0.pTileMpCnt mcntS ⋆
       array64 st0.pTmpBeta tmpBetaS ⋆ Rast ⋆ R) mA)
     (hErrA : EvalErrAst P stPtr st0 Rast R Q)
-    (hJb : EvalJbAst P lam0Ws compWs cjWs stPtr muB k1 fixLam0 jBV st0 ndTop Rast R Jb) :
+    (hJb : EvalJbAst P lam0Ws compWs cjWs clgS stPtr muB k1 fixLam0 jBV st0 ndTop Rast R Jb) :
     wp Γ Q X (evalColAstMpSub lam0Ptr muB stPtr compDB conjHi jBV cj (Jb, ()) gBV gjHi) mA := by
   unfold evalColAstMpSub
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
@@ -1614,7 +1621,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     fsteps_nogrp; ftactic =>
       refine eval_join_group (ts := [f64])
         (fun (ch', ()) mN =>
-          EvalAstPost P lam0Ws compWs cjWs stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN)
+          EvalAstPost P lam0Ws compWs cjWs clgS stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN)
         (fun Jc hJc => ?_)
         (fun _ (ch', ()) mN h => hJb ch' mN h)
       sym =>
@@ -1624,7 +1631,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have hcdT : l0c1HasCompDist st0.flags = true := by rw [← hCompDEq]; assumption
             have hMode := hScanS.2.2.2.2.1; rw [ite_eq_left hcdT] at hMode
             refine ⟨clgS, mmaxM, mcntM, tmpBetaS, by rw [hmcntMEq]; framecalc,
-              hclgSL, hmmaxML, hmcntML, htbSL, ?_⟩
+              hclgSL, hmmaxML, hmcntML, htbSL, fun _ _ => rfl, ?_⟩
             refine evalScanInv_step_active hjLt (hcjEq ▸ hcjF) (fun _ _ => rfl)
               (fun h0 => absurd h0 hNe0) hScanS (by simp [hNe2])
               (fun hF => by simp [hNe2]; exact ⟨hF, by rw [Rat.add_zero]; exact Rat.le_refl⟩)
@@ -1658,7 +1665,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   rw [getElem_eq_getD lam0Ws 0#64 (by omega) rfl] at hlmLe
                   rw [hcjEq] at hdhGe
                   refine ⟨clgS, mmaxM, mcntM, tmpBetaS, by rw [hmcntMEq]; framecalc,
-                    hclgSL, hmmaxML, hmcntML, htbSL, ?_⟩
+                    hclgSL, hmmaxML, hmcntML, htbSL, fun _ _ => rfl, ?_⟩
                   refine evalScanInv_step_active hjLt (hcjEq ▸ hcjF) (fun _ _ => rfl)
                     (fun h0 => absurd h0 hNe0) hScanS (by simp [hNe2])
                     (fun hF => by simp [hNe2]; exact ⟨hF, by rw [Rat.add_zero]; exact Rat.le_refl⟩)
@@ -1679,7 +1686,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hdhLe0 := eval_gt0_false_le hdhF (by
                     first | assumption | (change fcmpLeaf .gt .d dh 0 = false; assumption))
                   refine ⟨clgS, mmaxM, mcntM, tmpBetaS, by rw [hmcntMEq]; framecalc,
-                    hclgSL, hmmaxML, hmcntML, htbSL, ?_⟩
+                    hclgSL, hmmaxML, hmcntML, htbSL, fun _ _ => rfl, ?_⟩
                   refine evalScanInv_step_active hjLt (hcjEq ▸ hcjF) (fun _ _ => rfl)
                     (fun h0 => absurd h0 hNe0) hScanS (by simp [hNe2])
                     (fun hF => by simp [hNe2]; exact ⟨hF, by rw [Rat.add_zero]; exact Rat.le_refl⟩)
@@ -1723,7 +1730,7 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       cell64 (stPtr + 176#64) st0.pTmpBeta ⋆
       array64 st0.pTileClG clgS ⋆ array64 st0.pTileMpMax mmaxS ⋆ array64 st0.pTileMpCnt mcntS ⋆
       array64 st0.pTmpBeta tmpBetaS ⋆ Rast ⋆ R) mA)
-    (hJb : EvalJbAst P lam0Ws compWs cjWs stPtr muB k1 fixLam0 jBV st0 ndTop Rast R Jb) :
+    (hJb : EvalJbAst P lam0Ws compWs cjWs clgS stPtr muB k1 fixLam0 jBV st0 ndTop Rast R Jb) :
     wp Γ Q X (evalColAstUndecSub compPtr stPtr compDB conjHi jBV (Jb, ()) dh) mA := by
   unfold evalColAstUndecSub
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
@@ -1786,7 +1793,7 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       clear hmA
       refine eval_join_group (ts := [f64])
         (fun (ch', ()) mN =>
-          EvalAstPost P lam0Ws compWs cjWs stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN)
+          EvalAstPost P lam0Ws compWs cjWs clgS stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN)
         (fun Jd hJd => ?_)
         (fun _ (ch', ()) mN h => by sym => fsteps_nogrp; tactic => exact h)
       sym =>
@@ -1818,7 +1825,12 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     refine ⟨clgN, mmaxS, mcntS, tmpBetaN, by
                       dsimp only [clgN, tmpBetaN]
                       rw [← hcidEq, ← getElem_eq_getD compWs 0#64 (by omega) rfl]; framecalc,
-                      by simp [clgN, hclgSL], hmmaxSL, hmcntSL, htbNL, ?_⟩
+                      by simp [clgN, hclgSL], hmmaxSL, hmcntSL, htbNL,
+                      fun k hk => by
+                        dsimp only [clgN]
+                        rw [list_set_getD_eq _ _ _ _ _ (by unfold l0c1TileB at *; omega)]
+                        have hncLe : st0.nComps.toNat ≤ P.p := hVcd.2.1
+                        simp [show k ≠ compId jF by omega], ?_⟩
                     refine evalScanInv_step_active hjLt hcjF htbKeep htbCur hScanS (by simp [hAst0])
                       hFlKeep
                       (by
@@ -1845,7 +1857,7 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       rw [← hcidEq, ← getElem_eq_getD compWs 0#64 (by omega) rfl,
                         ← getElem_eq_getD clgS 0#64 hcidLen rfl]; assumption)
                     refine ⟨clgS, mmaxS, mcntS, tmpBetaN, by dsimp only [tmpBetaN]; framecalc,
-                      hclgSL, hmmaxSL, hmcntSL, htbNL, ?_⟩
+                      hclgSL, hmmaxSL, hmcntSL, htbNL, fun _ _ => rfl, ?_⟩
                     refine evalScanInv_step_active hjLt hcjF htbKeep htbCur hScanS (by simp [hAst0])
                       hFlKeep
                       (by
@@ -1858,7 +1870,7 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 fsteps
                 fcall hAddHi; rename_i chN hChN; fsteps; tactic =>
                   refine ⟨clgS, mmaxS, mcntS, tmpBetaN, by dsimp only [tmpBetaN]; framecalc,
-                    hclgSL, hmmaxSL, hmcntSL, htbNL, ?_⟩
+                    hclgSL, hmmaxSL, hmcntSL, htbNL, fun _ _ => rfl, ?_⟩
                   refine evalScanInv_step_active hjLt hcjF htbKeep htbCur hScanS (by simp [hAst0])
                     hFlKeep
                     (by
@@ -1871,7 +1883,7 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               Rat.le_antisymm (eval_gt0_false_le hdhpF (by
                 first | assumption | (change fcmpLeaf .gt .d dhp 0 = false; assumption))) hdhpNN
             refine ⟨clgS, mmaxS, mcntS, tmpBetaN, by dsimp only [tmpBetaN]; framecalc,
-              hclgSL, hmmaxSL, hmcntSL, htbNL, ?_⟩
+              hclgSL, hmmaxSL, hmcntSL, htbNL, fun _ _ => rfl, ?_⟩
             refine evalScanInv_step_active hjLt hcjF htbKeep htbCur hScanS (by simp [hAst0])
               hFlKeep
               (by
@@ -1919,7 +1931,7 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       array64 st0.pTileClG clgS ⋆ array64 st0.pTileMpMax mmaxS ⋆ array64 st0.pTileMpCnt mcntS ⋆
       array64 st0.pTmpBeta tmpBetaS ⋆ Rast ⋆ R) mA)
     (hErrA : EvalErrAst P stPtr st0 Rast R Q)
-    (hJStep : EvalJStepAst P lam0Ws compWs cjWs stPtr muB jBV st0 ndTop Rast R J) :
+    (hJStep : EvalJStepAst P lam0Ws compWs cjWs clgS stPtr muB jBV st0 ndTop Rast R J) :
     wp Γ Q X (evalColAstSub lam0Ptr compPtr muB stPtr compDB k1 fixLam0 conjHi jBV astB
       (J, ()) cj) mA := by
   unfold evalColAstSub
@@ -1940,10 +1952,10 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   obtain ⟨⟨RlD, hRlD⟩, _⟩ := hRoA
   refine eval_join_group (ts := [i64, f64, f64])
     (fun (k1', fl', ch', ()) mN =>
-      EvalAstPost P lam0Ws compWs cjWs stPtr muB k1' fl' ch' jBV st0 ndTop Rast R mN)
+      EvalAstPost P lam0Ws compWs cjWs clgS stPtr muB k1' fl' ch' jBV st0 ndTop Rast R mN)
     (fun Ja hJa => ?_)
-    (fun _ (k1', fl', ch', ()) mN ⟨clgN, mmaxN, mcntN, tmpBN, hmN, h1, h2, h3, h4, hSc⟩ =>
-      hJStep.1 k1' fl' ch' clgN mmaxN mcntN tmpBN mN hmN h1 h2 h3 h4 hSc)
+    (fun _ (k1', fl', ch', ()) mN ⟨clgN, mmaxN, mcntN, tmpBN, hmN, h1, h2, h3, h4, hck, hSc⟩ =>
+      hJStep.1 k1' fl' ch' clgN mmaxN mcntN tmpBN mN hmN h1 h2 h3 h4 hck hSc)
   sym =>
     fsteps_nogrp
     · -- `ast == 2` (`FIXED1`)
@@ -1953,7 +1965,8 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       fsteps_nogrp; tactic =>
         have hf1 : ndTop.raw ⟨jBV.toNat, hjLt⟩ = 2#8 := by
           rw [← hAstEq]; exact eval_bv8_eq_of_w32 (b := 2#8) (by assumption)
-        refine ⟨clgS, mmaxS, mcntS, tmpBetaS, hmA, hclgSL, hmmaxSL, hmcntSL, htbSL, ?_⟩
+        refine ⟨clgS, mmaxS, mcntS, tmpBetaS, hmA, hclgSL, hmmaxSL, hmcntSL, htbSL,
+          fun _ _ => rfl, ?_⟩
         refine evalScanInv_step_active hjLt (hcjEq ▸ hcjF) (fun _ _ => rfl)
           (fun h0 => absurd (hf1.symm.trans h0) (by decide)) hScanS
           (by simp [hf1, hk1Inc])
@@ -1977,7 +1990,7 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       ftactic =>
         refine eval_join_group (ts := [f64])
           (fun (ch', ()) mN =>
-            EvalAstPost P lam0Ws compWs cjWs stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN)
+            EvalAstPost P lam0Ws compWs cjWs clgS stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN)
           (fun Jb hJb => ?_)
           (fun _ (ch', ()) mN h => by sym => fsteps_nogrp; tactic => exact h)
         sym =>
@@ -2086,6 +2099,7 @@ private theorem eval_col_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hclg3L : clg3.length = l0c1TileB * P.p) (hmmax4L : mmax4.length = l0c1TileB * 64)
     (hmcnt4L : mcnt4.length = l0c1TileB * 64)
     (hcl3Ok : l0c1HasCompDist st0.flags = true → ∀ c < st0.nComps.toNat, clg3.getD c 0#64 = 0#64)
+    (hcl3Keep : ∀ k, P.p ≤ k → clg3.getD k 0#64 = sb0.tileClGWs.getD k 0#64)
     (hmp4Ok : (decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
       (st0.sp.toNat - 1)).mm ≠ 0#64 → ∀ g : Fin 64, (mcnt4.getD g.val 0#64).toNat = 0)
     (hTopEq : ∀ k : Fin P.p, topInit.getD k.val 0#8 =
@@ -2123,27 +2137,29 @@ private theorem eval_col_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           evalColSh stPtr st0 sb0 Rstatic ⋆ R) mS ∧
         clgS.length = l0c1TileB * P.p ∧ mmaxS.length = l0c1TileB * 64 ∧
         mcntS.length = l0c1TileB * 64 ∧ tmpBetaS.length = P.p ∧ jBV.toNat ≤ P.p ∧
+        (∀ k, P.p ≤ k → clgS.getD k 0#64 = sb0.tileClGWs.getD k 0#64) ∧
         EvalScanInv P lam0 st0.flags st0.nComps.toNat compId ndTop (f64ValRat muB)
           jBV.toNat k1 fixLam0 conjHi clgS mmaxS mcntS sb0.cjWs tmpBetaS)
     (fun (_, _, _, jBV, ()) _ => P.p - jBV.toNat)
     (fun Jl hJl => by
       sym => fsteps; tactic =>
         refine ⟨clg3, mmax4, mcnt4, sb0.tmpBetaWs, hm4Col, hclg3L, hmmax4L, hmcnt4L, hTbL,
-          by omega, ?_⟩
+          by omega, hcl3Keep, ?_⟩
         rw [h0BV]
         exact evalScanInv_init
           (fun hcd c hc => by rw [hcl3Ok hcd c hc]; exact ⟨f64IsFinite_zero, f64ValRat_zero⟩)
           hmp4Ok)
     (fun Jl (k1, fixLam0, conjHi, jBV, ()) mS
-      ⟨clgS, mmaxS, mcntS, tmpBetaS, hmS, hclgSL, hmmaxSL, hmcntSL, htbSL, hjLe, hScanS⟩ ihl => ?_)
+      ⟨clgS, mmaxS, mcntS, tmpBetaS, hmS, hclgSL, hmmaxSL, hmcntSL, htbSL, hjLe, hClgKeep,
+        hScanS⟩ ihl => ?_)
   by_cases hjDone : P.p ≤ jBV.toNat
   · have hjEq : jBV.toNat = P.p := by omega
     rw [hjEq] at hScanS
     sym =>
       fstep; fstep; ftactic =>
         fsplit_wp (eval_fin_wp hAddLo hAddHi hSubLo hSubHiPos hMulHi hpM hsbWf hKLe hM1
-          hmuF hmuNN hCompDEq hValid hclgSL hmmaxSL hmcntSL htbSL hScanS (eval_col_unpack hmS)
-          hErrWork hOkWork)
+          hmuF hmuNN hCompDEq hValid hclgSL hmmaxSL hmcntSL htbSL hClgKeep hScanS
+          (eval_col_unpack hmS) hErrWork hOkWork)
   · have hjLt : jBV.toNat < P.p := by omega
     have hj1 := bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
     have hAstEq : topInit[jBV.toNat]'(by omega) = ndTop.raw ⟨jBV.toNat, hjLt⟩ := by
@@ -2161,17 +2177,19 @@ private theorem eval_col_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               evalColSh stPtr st0 sb0 Rstatic ⋆ R) mN →
             clgN.length = l0c1TileB * P.p → mmaxN.length = l0c1TileB * 64 →
             mcntN.length = l0c1TileB * 64 → tmpBN.length = P.p →
+            (∀ k, P.p ≤ k → clgN.getD k 0#64 = clgS.getD k 0#64) →
             EvalScanInv P lam0 st0.flags st0.nComps.toNat compId ndTop (f64ValRat muB)
               (jBV.toNat + 1) k1' fl' ch' clgN mmaxN mcntN sb0.cjWs tmpBN →
             J (k1', fl', ch', ()) mN) ∧ True := ⟨by
-          intro k1' fl' ch' clgN mmaxN mcntN tmpBN mN hmN h1 h2 h3 h4 hScN
+          intro k1' fl' ch' clgN mmaxN mcntN tmpBN mN hmN h1 h2 h3 h4 hck hScN
           apply hJ (k1', fl', ch', ()) mN
           sym =>
             fsteps_nogrp
             · tactic => rw [hj1]; omega
             · tactic =>
                 refine ⟨clgN, mmaxN, mcntN, tmpBN, hmN, h1, h2, h3, h4,
-                  by rw [hj1]; omega, by rw [hj1]; exact hScN⟩, trivial⟩
+                  by rw [hj1]; omega, fun k hk => (hck k hk).trans (hClgKeep k hk),
+                  by rw [hj1]; exact hScN⟩, trivial⟩
         clear hJ
         sym =>
           fsteps_nogrp
@@ -2197,12 +2215,12 @@ private theorem eval_col_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 dsimp only [Rast] at hm'; unfold Shield at hm'
                 exact hErrWork errC clg mmax mcnt tmpB m' h1 h2 h3 h4
                   (eval_col_unpack (by framecalc using hm'))
-              have hJStepA : EvalJStepAst P lam0Ws compWs sb0.cjWs stPtr muB jBV st0 ndTop
+              have hJStepA : EvalJStepAst P lam0Ws compWs sb0.cjWs clgS stPtr muB jBV st0 ndTop
                   Rast R J :=
-                ⟨fun k1' fl' ch' clgN mmaxN mcntN tmpBN mN hmN h1 h2 h3 h4 hSc => by
+                ⟨fun k1' fl' ch' clgN mmaxN mcntN tmpBN mN hmN h1 h2 h3 h4 hck hSc => by
                   dsimp only [Rast] at hmN; unfold Shield at hmN
                   exact hJStep.1 k1' fl' ch' clgN mmaxN mcntN tmpBN mN (by framecalc using hmN)
-                    h1 h2 h3 h4 hSc, trivial⟩
+                    h1 h2 h3 h4 hck hSc, trivial⟩
               exact eval_col_ast_wp hAddLo hAddHi hSubHi hRo hpM hlam0L hcompL hjLt hCompDEq
                 hAstEq hNotF0 hValid hwfTop hclgSL hmmaxSL hmcntSL htbSL hcjEq hcjF hScanS
                 hmA hErrA hJStepA
@@ -2215,7 +2233,8 @@ private theorem eval_col_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               have hF0 : ndTop.raw ⟨jBV.toNat, hjLt⟩ = 1#8 := by
                 rw [← hAstEq]; exact eval_bv8_eq_of_w32 (b := 1#8) (by assumption)
               exact hJStep.1 k1 fixLam0 conjHi clgS mmaxS mcntS tmpBetaS mS hmS
-                hclgSL hmmaxSL hmcntSL htbSL (evalScanInv_skip_fixed0 hjLt hF0 hScanS)
+                hclgSL hmmaxSL hmcntSL htbSL (fun _ _ => rfl)
+                (evalScanInv_skip_fixed0 hjLt hF0 hScanS)
 
 /-! ## 5. Entry Point & `l0c1_eval_cj_top_wp` (`<= std3`) -/
 
@@ -2327,13 +2346,13 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
       (hMkWf _ _ _ _ _ hsbWf.2.2.2.2.2.2.2.2.2.1 h2 h3 h4 h5)
       (hPackBack st0.cert.D_lo errC sb0.tileF64Ws clg mmax mcnt tmpB m' hm') (fun h => nomatch h)
   have hOkWork : EvalOkWork P lam0Ws compWs stPtr topPtr muB st0 sb0 topInit Rstatic R Q :=
-    fun dLoBit tf clg mmax mcnt tmpB m' h1 h2 h3 h4 h5 hm' hpost =>
+    fun dLoBit tf clg mmax mcnt tmpB m' h1 h2 h3 h4 h5 hm' hck hpost =>
     hQ true { st0 with cert := { st0.cert with D_lo := dLoBit } }
       { sb0 with tileF64Ws := tf, tileClGWs := clg, tileMpMaxWs := mmax,
                  tileMpCntWs := mcnt, tmpBetaWs := tmpB }
       m' hPtSelf rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
       (hMkWf tf clg mmax mcnt tmpB h1 h2 h3 h4 h5)
-      (hPackBack dLoBit st0.cert.err_code tf clg mmax mcnt tmpB m' hm') (fun _ => hpost)
+      (hPackBack dLoBit st0.cert.err_code tf clg mmax mcnt tmpB m' hm') (fun _ => ⟨hck, hpost⟩)
   have hmWork0 : evalWorkMem stPtr topPtr st0 sb0 topInit st0.cert.D_lo st0.cert.err_code
       sb0.tileF64Ws sb0.tileClGWs sb0.tileMpMaxWs sb0.tileMpCntWs sb0.tmpBetaWs Rstatic R mem := by
     unfold L0C1StateMem at hm; rw [l0c1StMem_split_eval, ← hTopEqSep] at hm
@@ -2351,7 +2370,8 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
           evalWorkMem stPtr topPtr st0 sb0 topInit st0.cert.D_lo st0.cert.err_code sb0.tileF64Ws
             clg3 sb0.tileMpMaxWs sb0.tileMpCntWs sb0.tmpBetaWs Rstatic R m3 ∧
           clg3.length = l0c1TileB * P.p ∧
-          (l0c1HasCompDist st0.flags = true → ∀ c < st0.nComps.toNat, clg3.getD c 0#64 = 0#64))
+          (l0c1HasCompDist st0.flags = true → ∀ c < st0.nComps.toNat, clg3.getD c 0#64 = 0#64) ∧
+          (∀ k, P.p ≤ k → clg3.getD k 0#64 = sb0.tileClGWs.getD k 0#64))
       (fun Jc hJc => by
         sym =>
           fsteps_nogrp
@@ -2371,14 +2391,17 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
                       evalFinClgSh stPtr topPtr st0 sb0 topInit sb0.tileMpMaxWs sb0.tileMpCntWs
                         sb0.tmpBetaWs Rstatic R) mC ∧
                     clgC.length = l0c1TileB * P.p ∧ cBV.toNat ≤ st0.nComps.toNat ∧
-                    ∀ c < cBV.toNat, clgC.getD c 0#64 = 0#64)
+                    (∀ c < cBV.toNat, clgC.getD c 0#64 = 0#64) ∧
+                    (∀ k, P.p ≤ k → clgC.getD k 0#64 = sb0.tileClGWs.getD k 0#64))
                 (fun (cBV, ()) _ => st0.nComps.toNat - cBV.toNat)
                 (fun Jcl hJcl => by sym => fsteps; tactic =>
-                  exact ⟨sb0.tileClGWs, hm0Clg, hClgL, by omega, fun _ h => by omega⟩)
-                (fun Jcl (cBV, ()) mC ⟨clgC, hmC, hclgCL, hcLe, hclSo⟩ ihcl => ?_)
+                  exact ⟨sb0.tileClGWs, hm0Clg, hClgL, by omega, fun _ h => by omega,
+                    fun _ _ => rfl⟩)
+                (fun Jcl (cBV, ()) mC ⟨clgC, hmC, hclgCL, hcLe, hclSo, hclKeep⟩ ihcl => ?_)
               by_cases hcDone : st0.nComps.toNat ≤ cBV.toNat
               · sym => fsteps; tactic =>
-                  exact ⟨clgC, eval_fin_clg_unpack hmC, hclgCL, fun _ c hc => hclSo c (by omega)⟩
+                  exact ⟨clgC, eval_fin_clg_unpack hmC, hclgCL, fun _ c hc => hclSo c (by omega),
+                    hclKeep⟩
               · have hcLt : cBV.toNat < st0.nComps.toNat := by omega
                 have hcLen : cBV.toNat < clgC.length := by rw [hclgCL]; unfold l0c1TileB; omega
                 have hc1 := bv64_add1_toNat cBV (by unfold l0c1MaxP at hpM; omega)
@@ -2387,18 +2410,21 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
                   · tactic => rw [hc1]; omega
                   · tactic =>
                       refine ⟨clgC.set cBV.toNat 0#64, by framecalc, by simp [hclgCL],
-                        by rw [hc1]; omega, fun c hc => ?_⟩
-                      rw [hc1] at hc
-                      rw [list_set_getD_eq _ _ _ _ _ (by unfold l0c1TileB at *; omega)]
-                      by_cases hcc : c = cBV.toNat
-                      · simp [hcc]
-                      · simp [hcc]; exact hclSo c (by omega)
+                        by rw [hc1]; omega, fun c hc => ?_, fun k hk => ?_⟩
+                      · rw [hc1] at hc
+                        rw [list_set_getD_eq _ _ _ _ _ (by unfold l0c1TileB at *; omega)]
+                        by_cases hcc : c = cBV.toNat
+                        · simp [hcc]
+                        · simp [hcc]; exact hclSo c (by omega)
+                      · rw [list_set_getD_eq _ _ _ _ _ (by unfold l0c1TileB at *; omega)]
+                        simp [show k ≠ cBV.toNat by omega]; exact hclKeep k hk
           · tactic =>
               have hcdF : l0c1HasCompDist st0.flags = false := by
                 have hz : st0.flags &&& 2#64 = 0#64 := by assumption
                 simp [l0c1HasCompDist, l0c1FlagCompDist, hz]
-              exact ⟨sb0.tileClGWs, hmWork0, hClgL, fun h => by rw [hcdF] at h; cases h⟩)
-      (fun _ () m3 ⟨clg3, hm3, hclg3L, hcl3Ok⟩ => ?_)
+              exact ⟨sb0.tileClGWs, hmWork0, hClgL, (fun h => by rw [hcdF] at h; cases h),
+                fun _ _ => rfl⟩)
+      (fun _ () m3 ⟨clg3, hm3, hclg3L, hcl3Ok, hcl3Keep⟩ => ?_)
     -- Init loop 2: `if (mm != 0) { while (g < 64) { tile_mp_max[g] = -inf; tile_mp_cnt[g] = 0; } }`
     sym => fsteps_nogrp; ftactic =>
       refine eval_join_group (ts := [])
@@ -2460,7 +2486,7 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
           rw [hMmEq]
           fsplit_wp (eval_col_loop_wp hAddLo hAddHi hSubLo hSubHiPos hMulHi hRo hPp hpM hlam0L
             hcompL hsbWf hKLe hM1 hmuF hmuNN hCompDEq hValid hwfTop htopL hclg3L hmmax4L
-            hmcnt4L hcl3Ok hmp4Ok hTopEq hm4 hErrWork hOkWork)
+            hmcnt4L hcl3Ok hcl3Keep hmp4Ok hTopEq hm4 hErrWork hOkWork)
 
 end
 
