@@ -326,19 +326,19 @@ private theorem lkRepEntry_to_region24 {p : BitVec 64} {e : LkRepEntryVal} {F : 
   rw [hsp]
   have hm0 : (cell (t := i64) p e.key ⋆
       (cell (t := i32) (p + 8#64) e.offset ⋆ cell (t := i32) (p + 12#64) e.pad ⋆
-       cell (t := i64) (p + 16#64) e.val ⋆ F)) m := by sep_ac hm
+       cell (t := i64) (p + 16#64) e.val ⋆ F)) m := by fperm hm
   have hm1 := sep_mono (P' := region p 8) (fun _ hx => cell_to_region hx) hm0
   have hm2 := sep_mono (P' := region (p + 8#64) 4) (fun _ hx => cell_to_region hx)
-    (sep_cast hm1 (by ac_rfl) : (cell (t := i32) (p + 8#64) e.offset ⋆
+    (by fperm hm1 : (cell (t := i32) (p + 8#64) e.offset ⋆
       (region p 8 ⋆ cell (t := i32) (p + 12#64) e.pad ⋆
        cell (t := i64) (p + 16#64) e.val ⋆ F)) m)
   have hm3 := sep_mono (P' := region (p + 12#64) 4) (fun _ hx => cell_to_region hx)
-    (sep_cast hm2 (by ac_rfl) : (cell (t := i32) (p + 12#64) e.pad ⋆
+    (by fperm hm2 : (cell (t := i32) (p + 12#64) e.pad ⋆
       (region p 8 ⋆ region (p + 8#64) 4 ⋆ cell (t := i64) (p + 16#64) e.val ⋆ F)) m)
   have hm4 := sep_mono (P' := region (p + 16#64) 8) (fun _ hx => cell_to_region hx)
-    (sep_cast hm3 (by ac_rfl) : (cell (t := i64) (p + 16#64) e.val ⋆
+    (by fperm hm3 : (cell (t := i64) (p + 16#64) e.val ⋆
       (region p 8 ⋆ region (p + 8#64) 4 ⋆ region (p + 12#64) 4 ⋆ F)) m)
-  sep_ac hm4
+  fperm hm4
 
 private theorem region24_to_entry_local {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (region p 24 ⋆ F) m) :
@@ -356,22 +356,22 @@ private theorem region24_to_entry_local {p : BitVec 64} {F : Mem 64 → Prop} {m
     ac_rfl
   rw [hsp] at hm
   obtain ⟨k, hm1⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx)
-    (sep_cast hm (by ac_rfl) : (region p 8 ⋆
+    (by fperm hm : (region p 8 ⋆
       (region (p + 8#64) 4 ⋆ region (p + 12#64) 4 ⋆ region (p + 16#64) 8 ⋆ F)) m))
   change (cell64 p k ⋆ _) m at hm1
   obtain ⟨o, hm2⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 4) hx)
-    (sep_cast hm1 (by ac_rfl) : (region (p + 8#64) 4 ⋆
+    (by fperm hm1 : (region (p + 8#64) 4 ⋆
       (cell64 p k ⋆ region (p + 12#64) 4 ⋆ region (p + 16#64) 8 ⋆ F)) m))
   change (cell (t := i32) (p + 8#64) o ⋆ _) m at hm2
   obtain ⟨pd, hm3⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 4) hx)
-    (sep_cast hm2 (by ac_rfl) : (region (p + 12#64) 4 ⋆
+    (by fperm hm2 : (region (p + 12#64) 4 ⋆
       (cell64 p k ⋆ cell (t := i32) (p + 8#64) o ⋆ region (p + 16#64) 8 ⋆ F)) m))
   change (cell (t := i32) (p + 12#64) pd ⋆ _) m at hm3
   obtain ⟨v, hm4⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx)
-    (sep_cast hm3 (by ac_rfl) : (region (p + 16#64) 8 ⋆
+    (by fperm hm3 : (region (p + 16#64) 8 ⋆
       (cell64 p k ⋆ cell (t := i32) (p + 8#64) o ⋆ cell (t := i32) (p + 12#64) pd ⋆ F)) m))
   change (cell64 (p + 16#64) v ⋆ _) m at hm4
-  exact ⟨⟨k, o, pd, v⟩, by unfold LkRepEntryVal.atPtr; sep_ac hm4⟩
+  exact ⟨⟨k, o, pd, v⟩, by unfold LkRepEntryVal.atPtr; fperm hm4⟩
 
 private theorem lkRepEntriesMem_append_local (base : BitVec 64) (xs ys : List LkRepEntryVal) :
     lkRepEntriesMem base (xs ++ ys) =
@@ -471,13 +471,13 @@ theorem lk_rep_cache_destroy_wp (Γ : Env)
   · rw [ite_eq_left hes0] at hbr; rcases hbr with ⟨hm, hQ⟩
     subst hes0
     have hm' : (cell64 (c + 384#64) 0#64 ⋆ cell64 (c + 392#64) mask ⋆
-        cell64 (c + 400#64) len ⋆ R) m := by sep_ac hm
+        cell64 (c + 400#64) len ⋆ R) m := by fperm hm
     clear hm
     sym =>
       fsteps
       tactic =>
         rename_i hm_end
-        sep_ac hm_end
+        fperm hm_end
   · rw [ite_eq_right hes0] at hbr
     rcases hbr with ⟨slots, hcap, hmul_lt, hm, hloop⟩
     have hcapBv : (mask + 1#64).toNat = slots.length := by
@@ -489,7 +489,7 @@ theorem lk_rep_cache_destroy_wp (Γ : Env)
       dsimp only [Fc]; simpa using hm
     have hm_hdr : (cell64 (c + 384#64) es ⋆ cell64 (c + 392#64) mask ⋆
         cell64 (c + 400#64) len ⋆ (lkRepEntriesMem es slots ⋆ R)) m := by
-      sep_ac hm
+      fperm hm
     clear hm
     sym =>
       fsteps_nogrp
@@ -508,7 +508,7 @@ theorem lk_rep_cache_destroy_wp (Γ : Env)
             fsteps
             tactic =>
               rename_i hm_end
-              sep_ac hm_end
+              fperm hm_end
         · intro J hJ
           let Qfin : Mem 64 → Prop := fun m1 =>
             if es = c then
@@ -574,7 +574,7 @@ theorem lk_rep_cache_destroy_wp (Γ : Env)
                       Fc ⋆ Fi)) m1 := by
                   rw [lkRepEntriesMem_append_local, hpref_len, lkRepEntriesMem, addr_off_add,
                     show i.toNat * 24 + 24 = (i.toNat + 1) * 24 by omega, ← hmul] at hm1
-                  sep_ac hm1
+                  fperm hm1
                 unfold LkRepEntryVal.atPtr at hm_split
                 by_cases hk0 : ent.key = 0#64
                 · have hclr : lkRepClearEntry ent = ent := by simp [lkRepClearEntry, hk0]
@@ -623,7 +623,7 @@ theorem lk_rep_cache_destroy_wp (Γ : Env)
                             rw [lkRepEntriesMem_append_local, hpref_len, lkRepEntriesMem,
                               addr_off_add, show i.toNat * 24 + 24 = (i.toNat + 1) * 24 by omega,
                               ← hmul] at hm2
-                            sep_ac hm2
+                            fperm hm2
                           unfold LkRepEntryVal.atPtr at hm2_split
                           have hnext_fn : ∀ m3,
                               (cell64 (es + i * 24#64) 0#64 ⋆
@@ -641,7 +641,7 @@ theorem lk_rep_cache_destroy_wp (Γ : Env)
                               rw [lkRepEntriesMem_append_local, hpref_len, lkRepEntriesMem,
                                 addr_off_add, show i.toNat * 24 + 24 = (i.toNat + 1) * 24 by omega,
                                 ← hmul]
-                              unfold LkRepEntryVal.atPtr; sep_ac hm3
+                              unfold LkRepEntryVal.atPtr; fperm hm3
                             have hds3 := hcont m3 hm3'
                             apply ih (i + 1#64) m3 (by rw [hi1]; omega) (by rw [hi1]; omega)
                             rw [sep_emp, hi1, htake1, hclr]
@@ -654,7 +654,7 @@ theorem lk_rep_cache_destroy_wp (Γ : Env)
                             fsteps
                             tactic =>
                               rename_i hm3
-                              exact hJ2 () _ (hnext_fn _ (by sep_ac hm3))
+                              exact hJ2 () _ (hnext_fn _ (by fperm hm3))
               · have hult : i.ult (mask + 1#64) = false := by
                   unfold BitVec.ult; rw [hcapBv]; simp [hilt]
                 have hi_eq : i.toNat = slots.length := by omega
@@ -864,7 +864,7 @@ on cap limit or OOM without mutating `c`! -/
             neSlots.length = newCap →
             (∀ ent ∈ neSlots, ent.key ≠ 0#64 →
               ∃ e' ∈ oeSlots, e'.key = ent.key ∧ e'.offset = ent.offset ∧ e'.val = ent.val) →
-            ne ≠ 0#64 → newCap * 24 ≤ ncap →
+            ne ≠ 0#64 → newCap * 24 ≤ ncap → SameRegionsGeom regs regs' →
             (if oe = c then
                live' = AllocMap.insert live ne ncap ∧
                (cell64 (c + 384#64) ne ⋆ cell64 (c + 392#64) (BitVec.ofNat 64 (newCap - 1)) ⋆
@@ -887,16 +887,23 @@ private theorem lkRepEntriesMem_to_region {base : BitVec 64} {xs : List LkRepEnt
     simp only [lkRepEntriesMem, List.length_nil, Nat.zero_mul, region_zero] at hm ⊢; exact hm
   | cons x xs ih =>
     simp only [lkRepEntriesMem, List.length_cons] at hm hfit ⊢
-    have h1 := lkRepEntry_to_region24 (sep_cast hm (by ac_rfl) :
+    have h1 := lkRepEntry_to_region24 (by fperm hm :
       (x.atPtr base ⋆ (lkRepEntriesMem (base + 24#64) xs ⋆ F)) m)
     have h2 := ih (base := base + 24#64) (F := region base 24 ⋆ F) (by omega)
-      (sep_cast h1 (by ac_rfl))
+      (by fperm h1)
     have hsp : region base ((xs.length + 1) * 24) =
         (region base 24 ⋆ region (base + 24#64) (xs.length * 24)) := by
       rw [region_split_at (a := 24) (by omega) (by omega)]
       have hsub : (xs.length + 1) * 24 - 24 = xs.length * 24 := by omega
       rw [hsub]
-    rw [hsp]; sep_ac h2
+    rw [hsp]; fperm h2
+
+private theorem sameRegionsGeom_trans_local {r1 r2 r3 : List RegionEntry}
+    (h12 : SameRegionsGeom r1 r2) (h23 : SameRegionsGeom r2 r3) : SameRegionsGeom r1 r3 :=
+  ⟨h23.1.trans h12.1, fun i hi1 hi3 =>
+    let hi2 : i < r2.length := h12.1.symm ▸ hi1
+    let a := h23.2 i hi2 hi3; let b := h12.2 i hi1 hi2
+    ⟨a.1.trans b.1, a.2.1.trans b.2.1, a.2.2.trans b.2.2⟩⟩
 
 private theorem lkRepGrowOldReg {oe : BitVec 64} {oeSlots : List LkRepEntryVal}
     {ocap : Nat} {Rest : Mem 64 → Prop} {m : Mem 64}
@@ -906,11 +913,11 @@ private theorem lkRepGrowOldReg {oe : BitVec 64} {oeSlots : List LkRepEntryVal}
       Rest) m) : (region oe ocap ⋆ Rest) m := by
   have hreg : (region oe (oeSlots.length * 24) ⋆
       (region (oe + BitVec.ofNat 64 (oeSlots.length * 24)) (ocap - oeSlots.length * 24) ⋆
-        Rest)) m := lkRepEntriesMem_to_region (by omega) (by sep_ac hm)
+        Rest)) m := lkRepEntriesMem_to_region (by omega) (by fperm hm)
   have hsp : region oe ocap = (region oe (oeSlots.length * 24) ⋆
       region (oe + BitVec.ofNat 64 (oeSlots.length * 24)) (ocap - oeSlots.length * 24)) :=
     region_split_at (a := oeSlots.length * 24) (by omega) (by omega)
-  rw [hsp]; sep_ac hreg
+  rw [hsp]; fperm hreg
 
 theorem lk_rep_cache_grow_wp (Γ : Env)
     (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
@@ -962,12 +969,12 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
         apply wp_call_of_spec; apply hMalloc; dsimp only [vals, Arg.val, c0MheapMallocSpec]
         refine ⟨regs, live,
           cell64 (c + 384#64) oe ⋆ cell64 (c + 392#64) mask ⋆ lkRepEntriesMem oe oeSlots ⋆ R,
-          by sep_ac hm, fun ne m1 hres => ?_⟩
+          by fperm hm, fun ne m1 hres => ?_⟩
         rcases hres with ⟨rfl, hoom, hm1⟩ |
           ⟨regs1, ncap, hgeom, hne_ne, _, hnc_le, hnc_ac, _, _, hfit_nc, hnone, hm1⟩
         · have hoom' : MultiMayOom regs (oeSlots.length * 2 * 24) :=
             (congrArg (MultiMayOom regs) hbytes).mp hoom
-          sym => fsteps; tactic => exact hOom m1 hoom' (by sep_ac hm1)
+          sym => fsteps; tactic => exact hOom m1 hoom' (by fperm hm1)
         · have hnc_le' : oeSlots.length * 2 * 24 ≤ ncap :=
             (congrArg (· ≤ ncap) hbytes).mp hnc_le
           have hnc_ac' : ncap = allocCap (oeSlots.length * 2 * 24) :=
@@ -991,7 +998,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                 region (ne + BitVec.ofNat 64 (0 * 24)) ((newCap - 0) * 24)) ⋆ FOuter) m1 := by
             simp only [lkRepEntriesMem, Nat.zero_mul, Nat.sub_zero]
             rw [sep_comm emp, sep_emp, BitVec.add_zero]
-            dsimp only [FOuter]; sep_ac hm1
+            dsimp only [FOuter]; fperm hm1
           clear hm1 hm
           sym =>
             fsteps_nogrp
@@ -1025,7 +1032,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                     show (newCap - i.toNat) * 24 - 24 = (newCap - (i.toNat + 1)) * 24 by omega]
                 rw [hrem] at hm2
                 obtain ⟨e0, hm_ent⟩ := region24_to_entry_local
-                  (sep_cast hm2 (by ac_rfl) :
+                  (by fperm hm2 :
                     (region (ne + BitVec.ofNat 64 (i.toNat * 24)) 24 ⋆
                      (lkRepEntriesMem ne (List.replicate i.toNat emptyEnt) ⋆
                       region (ne + BitVec.ofNat 64 ((i.toNat + 1) * 24))
@@ -1049,7 +1056,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                     rw [hi1, hrep, lkRepEntriesMem_append_local, List.length_replicate,
                       lkRepEntriesMem, lkRepEntriesMem, sep_emp, ← hmul]
                     unfold LkRepEntryVal.atPtr emptyEnt; dsimp only
-                    sep_ac hm_post
+                    fperm hm_post
               · have hult : i.ult newCapBv = false := by
                   simp only [BitVec.ult, newCapBv, hnewBv, decide_eq_false_iff_not]; exact hilt
                 have hi_eq : i.toNat = newCap := by omega
@@ -1086,7 +1093,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                      region (ne + BitVec.ofNat 64 (newCap * 24)) (ncap - newCap * 24) ⋆
                      cell64 (c + 392#64) mask ⋆ lkRepEntriesMem oe oeSlots ⋆
                      MultiHeapInv mh regs1 (AllocMap.insert live ne ncap) ⋆ R)) m2 := by
-                  dsimp only [FOuter] at hm2; sep_ac hm2
+                  dsimp only [FOuter] at hm2; fperm hm2
                 have hm2_keep := hm2
                 clear hm2
                 sym =>
@@ -1130,7 +1137,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                       have hoe_sp : (curEnt.atPtr (oe + j * 24#64) ⋆ FOeRest) m3 := by
                         dsimp only [FOuter, FOeRest] at hm3 ⊢
                         rw [lkRepEntriesMem_split_at oe oeSlots j.toNat hjlt, ← hmulj] at hm3
-                        sep_ac hm3
+                        fperm hm3
                       unfold LkRepEntryVal.atPtr at hoe_sp
                       by_cases hck0 : curEnt.key = 0#64
                       · have hnext := ih2 (j + 1#64, neSlots) m3 (by dsimp only; rw [hj1]; omega)
@@ -1205,7 +1212,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                       have htmp := hm3_keep
                                       rw [lkRepEntriesMem_split_at ne neSlots idx.toNat hidx_len,
                                         ← hmul_idx] at htmp
-                                      dsimp only [FNeRest]; sep_ac htmp
+                                      dsimp only [FNeRest]; fperm htmp
                                     unfold LkRepEntryVal.atPtr at hne_sp
                                     clear hm3_keep
                                     by_cases hsl0 : neSlots[idx.toNat].key = 0#64
@@ -1246,7 +1253,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                             addr_off_add, show idx.toNat * 24 + 24 =
                                               (idx.toNat + 1) * 24 by omega, ← hmul_idx]
                                           unfold LkRepEntryVal.atPtr newEnt
-                                          dsimp only [FNeRest] at hm5; sep_ac hm5
+                                          dsimp only [FNeRest] at hm5; fperm hm5
                                         exact ih2 (j + 1#64, neSlots') m5
                                           (by dsimp only; rw [hj1]; omega)
                                           ⟨by dsimp only; rw [hj1]; omega, hlen', hused', hsub'⟩
@@ -1256,7 +1263,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                         fsteps
                                         tactic =>
                                           rename_i hm5
-                                          exact hJ2 () _ (hnext_fn _ (by sep_ac hm5))
+                                          exact hJ2 () _ (hnext_fn _ (by fperm hm5))
                                     · have hnxt_toNat :
                                           ((idx + 1#64) &&& (newCapBv - 1#64)).toNat =
                                             (idx.toNat + 1) &&& (newCap - 1) := by
@@ -1298,7 +1305,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                               fsteps
                               tactic =>
                                 rename_i hm_end
-                                exact hQ4 _ (by sep_ac hm_end)
+                                exact hQ4 _ (by fperm hm_end)
                           · intro J2 hJ2
                             by_cases hoec : oe = c
                             · have hJ1 : J2 () m3 := hJ2 () m3 ⟨regs1, AllocMap.insert live ne ncap,
@@ -1306,15 +1313,15 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                 region (ne + BitVec.ofNat 64 (newCap * 24)) (ncap - newCap * 24) ⋆
                                 lkRepEntriesMem oe oeSlots ⋆
                                 MultiHeapInv mh regs1 (AllocMap.insert live ne ncap) ⋆ R,
-                                by dsimp only [FOuter] at hm3; sep_ac hm3, fun m5 hm5 => by
+                                by dsimp only [FOuter] at hm3; fperm hm3, fun m5 hm5 => by
                                   have hOk' := hOk ne neSlots regs1 (AllocMap.insert live ne ncap)
-                                    ncap m5 hlen_ne hsub hne_ne hnc_le
+                                    ncap m5 hlen_ne hsub hne_ne hnc_le hgeom
                                   rw [ite_eq_left hoec] at hOk'
                                   apply hOk'
                                   refine ⟨rfl, ?_⟩
                                   rw [← hnmaskEq]
                                   dsimp only [newCap] at hm5 ⊢
-                                  sep_ac hm5⟩
+                                  fperm hm5⟩
                               clear hm3; subst hoec
                               sym => fsteps; tactic => exact hJ1
                             · rcases hfree_pre with
@@ -1328,7 +1335,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                     (MultiHeapInv mh regs1 (AllocMap.insert live ne ncap) ⋆
                                       FRest)) m3 :=
                                   lkRepGrowOldReg hole hocap_lt (by
-                                    dsimp only [FOuter, FRest] at hm3 ⊢; sep_ac hm3)
+                                    dsimp only [FOuter, FRest] at hm3 ⊢; fperm hm3)
                                 have hlive_oe' : (AllocMap.insert live ne ncap) oe = some ocap := by
                                   have hne_oe : oe ≠ ne := fun heq => by
                                     rw [heq, hnone] at hlive_oe; cases hlive_oe
@@ -1341,8 +1348,8 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                     dsimp only [vals, Arg.val, c0MheapFreeSpec]
                                     refine ⟨regs1, AllocMap.insert live ne ncap, FRest, ?_⟩
                                     rw [ite_eq_right hoe_ne0]
-                                    refine ⟨ocap, hlive_oe', by sep_ac hfree_arg, ?_⟩
-                                    intro regs2 m4 _ hm4
+                                    refine ⟨ocap, hlive_oe', by fperm hfree_arg, ?_⟩
+                                    intro regs2 m4 hgeom2 hm4
                                     exact hJ2 () m4 ⟨regs2,
                                       AllocMap.erase (AllocMap.insert live ne ncap) oe,
                                       lkRepEntriesMem ne neSlots ⋆
@@ -1350,13 +1357,14 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                         (ncap - newCap * 24) ⋆
                                       MultiHeapInv mh regs2
                                         (AllocMap.erase (AllocMap.insert live ne ncap) oe) ⋆ tail,
-                                      by dsimp only [FRest] at hm4; sep_ac hm4, fun m5 hm5 => by
+                                      by dsimp only [FRest] at hm4; fperm hm4, fun m5 hm5 => by
                                         have hOk' := hOk ne neSlots regs2
                                           (AllocMap.erase (AllocMap.insert live ne ncap) oe)
                                           ncap m5 hlen_ne hsub hne_ne hnc_le
+                                          (sameRegionsGeom_trans_local hgeom hgeom2)
                                         rw [ite_eq_right hoec] at hOk'
                                         apply hOk'; refine ⟨tail, ?_⟩; rw [← hnmaskEq]
-                                        dsimp only [newCap] at hm5 ⊢; sep_ac hm5⟩
+                                        dsimp only [newCap] at hm5 ⊢; fperm hm5⟩
 
 /-- Pure linear-probe outcome for `lk_rep_cache_insert` (`none` = table full, `some (idx, none)`
 = empty slot at `idx`, `some (idx, some oldVal)` = overwrite existing slot at `idx`). -/
@@ -1440,7 +1448,8 @@ private theorem lkRepCacheGrowSpec_mono {mh c : BitVec 64} {m : Mem 64}
   · rw [ite_eq_right hbig] at hbr ⊢
     rcases hbr with ⟨hfr, hOom, hOk⟩
     exact ⟨hfr, fun m1 ho hm1 => himp _ _ (hOom m1 ho hm1),
-      fun ne ns r' l' nc m' a1 a2 a3 a4 a5 => himp _ _ (hOk ne ns r' l' nc m' a1 a2 a3 a4 a5)⟩
+      fun ne ns r' l' nc m' a1 a2 a3 a4 a5 a6 =>
+        himp _ _ (hOk ne ns r' l' nc m' a1 a2 a3 a4 a5 a6)⟩
 
 theorem lk_rep_cache_insert_wp (Γ : Env)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
@@ -1509,7 +1518,7 @@ theorem lk_rep_cache_insert_wp (Γ : Env)
                          cell64 (c + 400#64) len ⋆ R)) m1 := by
                       have ht := hm1
                       rw [lkRepEntriesMem_split_at es slots idx.toNat hidx_lt, ← hmul] at ht
-                      sep_ac ht
+                      fperm ht
                     unfold LkRepEntryVal.atPtr at hsp
                     have hrem_eq : slots.length - step.toNat =
                         (slots.length - (step.toNat + 1)) + 1 := by omega
@@ -1536,7 +1545,7 @@ theorem lk_rep_cache_insert_wp (Γ : Env)
                                cell64 (c + 400#64) len ⋆ R1)) m3 := by
                             have ht := hm3
                             rw [lkRepEntriesMem_split_at es slots idx.toNat hidx_lt, ← hmul] at ht
-                            sep_ac ht
+                            fperm ht
                           unfold LkRepEntryVal.atPtr at hsp3
                           clear hm3 hsp
                           sym =>
@@ -1552,7 +1561,7 @@ theorem lk_rep_cache_insert_wp (Γ : Env)
                                 addr_off_add, show idx.toNat * 24 + 24 =
                                   (idx.toNat + 1) * 24 by omega, ← hmul]
                               unfold LkRepEntryVal.atPtr; dsimp only
-                              sep_ac hm4
+                              fperm hm4
                     · rw [ite_eq_right hek0] at hprobe_eq
                       by_cases hmatch : ent.key = key ∧ ent.offset = off
                       · rw [ite_eq_left hmatch] at hprobe_eq
@@ -1579,7 +1588,7 @@ theorem lk_rep_cache_insert_wp (Γ : Env)
                                   have ht := hm3
                                   rw [lkRepEntriesMem_split_at es slots idx.toNat hidx_lt,
                                     ← hmul] at ht
-                                  sep_ac ht
+                                  fperm ht
                                 unfold LkRepEntryVal.atPtr at hsp3
                                 clear hm3 hsp
                                 sym =>
@@ -1606,7 +1615,7 @@ theorem lk_rep_cache_insert_wp (Γ : Env)
                                           (idx.toNat + 1) * 24 by omega, ← hmul]
                                       unfold LkRepEntryVal.atPtr; dsimp only
                                       rw [← hekeq, ← heoeq]
-                                      sep_ac hm4
+                                      fperm hm4
                                     apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
                                     refine lkDecCoreSpec_mono (hcont m4 hm4') (fun _ m5 hQ5 => ?_)
                                     sym => fsteps
@@ -1720,13 +1729,13 @@ theorem lk_lit_eq_wp (Γ : Env)
       ftactic =>
         apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]
         rw [ite_eq_right (by simp [hnsa])]
-        refine ⟨hdrA, cell64 (a + 8#64) pa ⋆ Fa, by sep_ac hma, ?_⟩
+        refine ⟨hdrA, cell64 (a + 8#64) pa ⋆ Fa, by fperm hma, ?_⟩
         sym =>
           fsteps_nogrp
           ftactic =>
             apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]
             rw [ite_eq_right (by simp [hnsb])]
-            refine ⟨hdrB, cell64 (b + 8#64) pb ⋆ Fb, by sep_ac hmb, ?_⟩
+            refine ⟨hdrB, cell64 (b + 8#64) pb ⋆ Fb, by fperm hmb, ?_⟩
             by_cases hteq : hdrA.tag = hdrB.tag
             · have h32eq : hdrA.tag.setWidth 32 = hdrB.tag.setWidth 32 := by rw [hteq]
               rw [ite_eq_right (fun hn => hn hteq)] at hbr
@@ -1740,10 +1749,10 @@ theorem lk_lit_eq_wp (Γ : Env)
                       (fun v m' => Q (v, ()) m') (fun _J v m' hv => hv) (fun J hJ => ?_)
                     apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
                     refine ⟨pa, LeanObjHdr.bytesRep.atPtr a hdrA ⋆ Fa,
-                      by rw [bv64_add_off0]; sep_ac hma, ?_⟩
+                      by rw [bv64_add_off0]; fperm hma, ?_⟩
                     apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
                     refine ⟨pb, LeanObjHdr.bytesRep.atPtr b hdrB ⋆ Fb,
-                      by rw [bv64_add_off0]; sep_ac hmb, ?_⟩
+                      by rw [bv64_add_off0]; fperm hmb, ?_⟩
                     apply wp_call_of_spec; apply hNatBeq; dsimp only [vals, Arg.val]
                     refine lkNatBeqSpec_mono hbr (fun (r, ()) m' hQ' => ?_)
                     by_cases hr0 : r = 0#64
@@ -1761,10 +1770,10 @@ theorem lk_lit_eq_wp (Γ : Env)
                   ftactic =>
                     apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
                     refine ⟨pa, LeanObjHdr.bytesRep.atPtr a hdrA ⋆ Fa,
-                      by rw [bv64_add_off0]; sep_ac hma, ?_⟩
+                      by rw [bv64_add_off0]; fperm hma, ?_⟩
                     apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
                     refine ⟨pb, LeanObjHdr.bytesRep.atPtr b hdrB ⋆ Fb,
-                      by rw [bv64_add_off0]; sep_ac hmb, ?_⟩
+                      by rw [bv64_add_off0]; fperm hmb, ?_⟩
                     apply wp_call_of_spec; apply hStrEq; dsimp only [vals, Arg.val]; exact hbr
             · have h32ne : hdrA.tag.setWidth 32 ≠ hdrB.tag.setWidth 32 := fun he =>
                 hteq ((u8_setWidth32_eq_iff_local hdrA.tag hdrB.tag).mp he)
@@ -1849,14 +1858,14 @@ theorem lk_expr_get_app_fn_wp (Γ : Env)
     rcases hcur with ⟨hns, hdr, fn, R, h5, hm, hnext⟩
     apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]
     rw [ite_eq_right (by simp [hns])]
-    refine ⟨hdr, cell64 (cur + 8#64) fn ⋆ R, by sep_ac hm, ?_⟩
+    refine ⟨hdr, cell64 (cur + 8#64) fn ⋆ R, by fperm hm, ?_⟩
     have h32eq : hdr.tag.setWidth 32 = 5#32 := by rw [h5]; rfl
     sym =>
       fsteps_nogrp
       ftactic =>
         apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
         refine ⟨fn, LeanObjHdr.bytesRep.atPtr cur hdr ⋆ R,
-          by rw [bv64_add_off0]; sep_ac hm, ?_⟩
+          by rw [bv64_add_off0]; fperm hm, ?_⟩
         exact ih (fn, rem') m (Nat.lt_succ_self rem') hnext (by rw [sep_emp])
 
 @[expose] def lkExprGetAppNumArgsSpec : Spec [i64] [i64] :=
@@ -1898,7 +1907,7 @@ theorem lk_expr_get_app_num_args_wp (Γ : Env)
         rcases hcur with ⟨hns, hdr, fn, R, h5, hm, hnext⟩
         apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]
         rw [ite_eq_right (by simp [hns])]
-        refine ⟨hdr, cell64 (cur + 8#64) fn ⋆ R, by sep_ac hm, ?_⟩
+        refine ⟨hdr, cell64 (cur + 8#64) fn ⋆ R, by fperm hm, ?_⟩
         have h32eq : hdr.tag.setWidth 32 = 5#32 := by rw [h5]; rfl
         have hsum' : (n + 1#64) + BitVec.ofNat 64 rem' = BitVec.ofNat 64 k := by
           rw [BitVec.add_assoc, show 1#64 + BitVec.ofNat 64 rem' = BitVec.ofNat 64 (rem' + 1) by
@@ -1909,7 +1918,7 @@ theorem lk_expr_get_app_num_args_wp (Γ : Env)
           ftactic =>
             apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
             refine ⟨fn, LeanObjHdr.bytesRep.atPtr cur hdr ⋆ R,
-              by rw [bv64_add_off0]; sep_ac hm, ?_⟩
+              by rw [bv64_add_off0]; fperm hm, ?_⟩
             have hih := ih (fn, n + 1#64, rem') m (Nat.lt_succ_self rem') ⟨hnext, hsum'⟩
               (by rw [sep_emp])
             clear ih
