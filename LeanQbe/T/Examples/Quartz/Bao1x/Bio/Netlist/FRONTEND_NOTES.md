@@ -6,7 +6,11 @@ from running the pure-Lean Tier-1 front-end (`Bao1xBioNetlist.BioElab`, `bio_cen
 `9,992,158` bytes, SHA-256 `1e56326254cdbbb3218a21307ce172ca7f48705a3fd8f6a84440d6435004c7ef`)
 and its SHA-256-pinned companion cell libraries (`stdcells_rtl.v`, `mbdff.v`,
 `oss_replacements.v`). Contains names, counts, and architectural decisions only (no netlist or
-companion excerpts).
+companion excerpts). Note on TCB: `VSP1` (`VerilogSpanNative.ByteSpanNetlistSat`) checks contiguous
+byte-span partitioning and `ELAG` structural consistency rather than parsing Verilog cell semantics,
+so the Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`, `BioElab`, `D-MB-CDN` async-clear
+override, `tieUndrivenBioModOutputs`, CTS clock aliasing, `emitElabAigWitness`) and `BioCells`
+remain in the front-end TCB.
 
 ---
 
@@ -147,7 +151,7 @@ Derived directly from the `579` top-level ports of `bio_bdma_*`:
 | `Internal_scan_in` | `1` | `1` | Tie `0` | DFTMAX internal-scan mux select (paired with `ScanCompression_mode_in`) |
 | `cmatpg` | `1` | `1` | Tie `0` | ATPG bypass: drives `.SE`/`.TE` of `4` `mach_*__icg` + `4` `imem/icg`, gates `rb_clk` (`AN2D U36`), muxes `rbspmux` outputs to `undft_q`, and masks `do_fifo_clr_aclk`/`clkdiv_restart` reset pulses (`U129`, `U2271`, `U4407/4427/4440/4453`) |
 | `cmbist` | `1` | `1` | Tie `0` | RAM BIST mux select in all `4` `mach_{0..3}__imem/rbmux` (`CKMUX2D` + addr/data/cen/wen/gwen) |
-| `sramtrm[2:0]` | `1` | `3` | Tie `0` | Unused dummy port (`0` internal connections in `bio_bdma`) |
+| `sramtrm[2:0]` | `1` | `3` | Tie `0` in harness (unconstrained in `BioFunctionalPins`) | Unused dummy port (`0` internal connections in both RTL and silicon) |
 | `rbif_bioram1kx32_{0..3}__{ramclk,ramcen,ramaddr,ramwen,ramgwen,ramwdata}` | `22` | `306` | Tie `0` | RAM BIST command/clock/data inputs (note: instances `2` and `3` have no top `ramclk` port; CTS shared `rbif_bioram1kx32_0__ramclk` to `mach_{0,2,3}` and `_1__ramclk` to `mach_1`). Muxed out completely when `cmbist = 0`. |
 | `rbif_bioram1kx32_{0..3}__ramtrm[15:0]` | `4` | `64` | Pass through (or tie `0` if RAM trims fixed) | Bits `[15:13, 9:8, 7, 6, 4:3, 2, 1:0]` pass directly to `bioram1kx32` trim pins even when `cmbist = 0` |
 | `clock_opt_cts_func1_ZCTSNET_7`, `clock_opt_cts_func1_ctosc_gls_5` | `2` | `2` | Alias to `hclk` | Post-CTS `hclk` branches (`259` + `40` = `299` `hclk` flops + `peri_axi2ahb.CLK`) |
@@ -179,7 +183,7 @@ with `allowBlackboxOracle = false`:
 Across all **`896`** top-level output bits (`243` output ports = `67` `test_so*` + `176` non-scan):
 
 - **Excluded scan outputs (`test_so*`):** `67` ports / `67` bits.
-- **Dynamic functional outputs (`667` bits across `100` ports, constant-aware COI under functional ties):**
+- **Dynamic functional outputs (`667` bits across `95` ports, constant-aware COI under functional ties):**
 
 | Output Group | Ports | Dynamic Bits | Driving Domain(s) / Source(s) |
 | :--- | ---: | ---: | :--- |

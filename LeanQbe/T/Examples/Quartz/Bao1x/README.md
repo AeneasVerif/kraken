@@ -9,8 +9,11 @@ Baochip-1x RISC-V SoC:
    verification, and Tier-0/Tier-1 gate-level netlist equivalence against `vex-redacted-clean.v`.
 2. **BIO Coprocessor (`bio_bdma`, `11,849` physical flip-flops):** Quartz RTL model of the four-core
    PicoRV32-derived I/O and DMA subsystem, `BioMachine` ISA specification on `Kraken.RISCV`,
-   single-core ISA refinement, compositional datasheet/security theorems, symbolic firmware proofs,
-   and Tier-0/Tier-1 gate-level netlist front-end and per-module CEC infrastructure (in progress).
+   single-core ISA refinement (with streaming bus waits and `CoreSliceBridge`), subsystem and
+   top-level `qBioBdma` datasheet/security theorems, symbolic firmware proofs (including
+   single-core `qPicoRv32` bridges), and Tier-0/Tier-1 gate-level netlist front-end, Batch 1 +
+   Batch 2 per-module CEC, standalone multiplier closure, and opt-in whole-block equivalence
+   (four-core `qBioBdma ⊑ BioSystem` refinement is not proved).
 
 ---
 
@@ -20,12 +23,12 @@ Baochip-1x RISC-V SoC:
 | :--- | :--- | :--- |
 | [`Arch/`](Arch/) | Tier-0 (`<= std3`) | Main-chip Quartz RTL (`36` `.lean` files, `14,221` LOC): top-level [`Baochip1x.lean`](Arch/Baochip1x.lean) (`qBaochip1x`, `qBaochip1xSiliconWrap`, `11,548` FF), [`VexRiscv/`](Arch/VexRiscv/README.md) (`18` files, `4,625` FF), and `Soc/` (`15` files, `5,803` FF + `1,120` FF cache SRAM wrappers). |
 | [`Verify/Specs/`](Verify/Specs/) & [`Verify/Invariants/`](Verify/Invariants/) | Tier-0 (`<= std3`) | Main-chip unit specs (`14` files), core/chip invariants (`12` files), top-level correctness certificate [`Baochip1xCorrectnessSpec.lean`](Verify/Baochip1xCorrectnessSpec.lean), `11` silicon datasheet/security corollaries in [`SiliconDatasheetTheorems.lean`](Verify/SiliconDatasheetTheorems.lean), and [`AuditCaveats.lean`](Verify/AuditCaveats.lean). |
-| [`Verify/KrakenRefines/`](Verify/KrakenRefines/README.md) & [`Verify/EndToEnd/`](Verify/EndToEnd/) | Tier-0 (`<= std3`) | `Kraken.RISCV` refinement (`26` direct modules + `7` `MMode/` modules), constant-time lockstep refinement (`CT-2`), and TCB-free compiled RV32IM / constant-time end-to-end execution (`33` `EndToEnd/` modules). |
-| [`Verify/Boot0/`](Verify/Boot0/README.md) | Tier-0 (`<= std3`) | Verification of `v0.10.0` `bao1x-boot0.img` (`89` `Boot0/` modules + `7` `KrakenRefines/MMode/` modules): SHA-512 partition/code certificates, early init, CFG non-escape, boot policy, `COMBOHASH` drivers, and RFC 8032 Ed25519 / Ed25519ph machine-code proofs. |
-| [`Netlist/`](Netlist/README.md) | Tier-0 (`<= std3`) | Main-chip standard-cell library (`114` `tsmcLib` entries + `12` composite wrappers in `Cells/`), `CellLibAudit`, `62`-module `QuartzWordCerts`, `WholeChipAlign`, and miter/bridge cores (`14` `.lean` files). |
-| [`Bio/`](Bio/README.md) | Tier-0 (`<= std3`) | BIO (`bio_bdma`) verification (`93` `.lean` files, `81,700` LOC): `Bio/Arch/` (`50` files, `11,849` FF `qBioBdma`), [`Bio/Netlist/`](Bio/Netlist/README.md) (`4` `.lean` files + one-line netlist placeholder), and `Bio/Verify/` (`39` files across `BioIsa/`, `CoreRefines/`, `Datasheet/`, `Programs/`). |
-| [`tier1/Bao1xNetlist/`](../../../../../tier1/Bao1xNetlist/README.md) | Tier-1 (`<= std3` + `_native_obs`) | Main-chip Tier-1 drivers (`9` `.lean` files): SHA-256 attestation, in-kernel `12`-wrapper audit, `WholeAttest`, synthetic CEC, and opt-in live whole-chip equivalence (`LiveWholeChip`). |
-| [`tier1/Bao1xBioNetlist/`](../../../../../tier1/Bao1xBioNetlist/README.md) | Tier-1 (`IO` / QBE-IR interp) | BIO Tier-1 drivers (`10` `.lean` files): fail-closed netlist loader, front-end elaborator, census, Level-(a) companion cell auditor, and per-module leaf CEC harness. |
+| [`Verify/KrakenRefines/`](Verify/KrakenRefines/README.md) & [`Verify/EndToEnd/`](Verify/EndToEnd/) | Tier-0 (`<= std3`) | `Kraken.RISCV` refinement (`26` direct modules + `7` `MMode/` modules, `54,437` LOC), constant-time lockstep refinement (`CT-2`), and compiled RV32IM / constant-time end-to-end execution theorems depending only on Lean's standard three axioms (`<= std3`) and the hardware/SRAM model (`33` `EndToEnd/` modules, `30,061` LOC; `Kraken.RISCV` and the RV32 compiler are eliminated from exported statements). |
+| [`Verify/Boot0/`](Verify/Boot0/README.md) | Tier-0 (`<= std3`) | Verification of `v0.10.0` `bao1x-boot0.img` (`89` `Boot0/` modules, `124,739` LOC + `7` `KrakenRefines/MMode/` modules): SHA-512 partition/code certificates, early init, CFG non-escape, boot policy, `COMBOHASH` drivers, and RFC 8032 Ed25519 / Ed25519ph machine-code proofs. |
+| [`Netlist/`](Netlist/README.md) | Tier-0 (`<= std3`) | Main-chip standard-cell library (`114` `tsmcLib` entries + `12` composite wrappers in `Cells/`), `CellLibAudit`, `62`-module `QuartzWordCerts`, `WholeChipAlign`, and miter/bridge cores (`14` `.lean` files, `7,442` LOC). |
+| [`Bio/`](Bio/README.md) | Tier-0 (`<= std3`) | BIO (`bio_bdma`) verification (`118` `.lean` files, `116,628` LOC): `Bio/Arch/` (`52` files, `48,097` LOC, `11,849`-FF `qBioBdma`), [`Bio/Netlist/`](Bio/Netlist/README.md) (`9` `.lean` files, `9,121` LOC + one-line netlist placeholder), and `Bio/Verify/` (`57` files, `59,410` LOC across `BioIsa/`, `CoreRefines/`, `Datasheet/`, `Programs/`, `Top/`). |
+| [`tier1/Bao1xNetlist/`](../../../../../tier1/Bao1xNetlist/README.md) | Tier-1 (`<= std3` + `_native_obs`) | Main-chip Tier-1 drivers (`9` `.lean` files, `5,674` LOC): SHA-256 attestation, in-kernel `12`-wrapper audit, `WholeAttest`, synthetic CEC, and opt-in live whole-chip equivalence (`LiveWholeChip`). |
+| [`tier1/Bao1xBioNetlist/`](../../../../../tier1/Bao1xBioNetlist/README.md) | Tier-1 (`<= std3` + `_native_obs` / QBE-IR interp / `IO`) | BIO Tier-1 drivers (`16` `.lean` files, `10,651` LOC): fail-closed netlist loader, front-end elaborator, census, Level-(a) companion cell auditor, Batch 1 + Batch 2 leaf CEC (`150` modules = `9,439` FF via QBE-IR), `BioMulArisca{Test,Live}`, `BioWholeBlockProbe`, `BioLiveWholeBlockCec` (`47/47`, `20.8 s`), and opt-in `47/47`-shard `BioLiveWholeBlock` (`<= std3` + `111` pinned `_native_obs` across `8` x86-64 images). |
 
 Additional reference documents in this directory:
 - [`BAOCHIP_VERIFICATION_ARCHITECTURE.md`](BAOCHIP_VERIFICATION_ARCHITECTURE.md): technical overview
@@ -48,7 +51,7 @@ execution-observation axioms (`_native_obs`) via `audit_axioms --allow-attest-ob
 | [`scripts/headlines.d/bao1x_boot0.txt`](../../../../../scripts/headlines.d/bao1x_boot0.txt) | Tier-0 | `175` | `v0.10.0` `bao1x-boot0.img` verification (`Verify/Boot0/*`). |
 | [`scripts/headlines.d/bao1x_mmode.txt`](../../../../../scripts/headlines.d/bao1x_mmode.txt) | Tier-0 | `50` | M-mode and `boot0` hardware/silicon refinement (`Verify/KrakenRefines/MMode/*`). |
 | [`scripts/headlines.d/riscv.txt`](../../../../../scripts/headlines.d/riscv.txt) | Tier-0 | `62` | Shared RISC-V stack: `19` `Verify/KrakenRefines/*` + `14` `Kraken.*` + `29` `LeanQbe.T.Rv32.*`. |
-| `scripts/headlines.d/bio_*.txt` (`15` files) | Tier-0 | `791` | BIO subsystem (`bio_s0` `8`, `bio_netlist_frontend` `25`, `bio_arch_*` `552` across `8` manifests, `bio_isa_spec` `56`, `bio_module_cec` `11`, `bio_verify_core_refines` `68`, `bio_verify_datasheet` `44`, `bio_verify_programs` `27`). |
+| `scripts/headlines.d/bio_*.txt` (`21` files) | Tier-0 | `1,010` | BIO subsystem (`bio_s0` `8`, `bio_netlist_frontend` `25`, `bio_module_cec` `11`, `bio_module_cec_batch2` `13`, `bio_whole_block_align` `18`, `bio_zero_gap_core` `27`, `bio_arch_*` `565` across `8` manifests, `bio_isa_spec` `67`, `bio_verify_core_refines` `113`, `bio_verify_datasheet` `48`, `bio_verify_programs` `27`, `bio_verify_top` `39`, plus shared chip-agnostic `bio_mul_arisca` `29` and `bio_zerogap_generic` `20`). |
 | [`scripts/headlines.d/tier1/bao1x.txt`](../../../../../scripts/headlines.d/tier1/bao1x.txt) | Tier-1 | `20` | CI-safe main-chip Tier-1 theorems (`Sha256Attest`, `WrapperAudit`, `WholeAttest`, `Layer4ComposeTest`). |
 | [`scripts/headlines.d/tier1/bao1x_oracle_x64.txt`](../../../../../scripts/headlines.d/tier1/bao1x_oracle_x64.txt) | Tier-1 | `9` | Opt-in x86-64 `SyntheticCec` theorems (`--with-oracle`). |
 
@@ -65,9 +68,20 @@ rule `[J1]`; see [`docs/two_tier_policy.md`](../../../../../docs/two_tier_policy
 - **Tier-1 (`tier1/Bao1xNetlist/`, `tier1/Bao1xBioNetlist/`):** Separate Lake workspace
   (`tier1/lakefile.toml`). Main-chip live equivalence runs `8` QBE-compiled, machine-checked x86-64
   images in-process via `LeanQbe.Attest.runExec` / `runExecBatch`, introducing narrow `_native_obs`
-  axioms tied to pinned image digests. BIO Tier-1 executables currently use pure `IO` and LeanQbe's
-  verified QBE-IR `FlatModule` interpreter (`cecInterpRealization`) rather than native x86-64
-  `CecX64` images.
+  axioms tied to pinned image digests. In `tier1/Bao1xBioNetlist/`, Batch 1 and Batch 2 leaf-module
+  runners (`bio_live_leaf_cec`, `bio_live_batch2_cec`) execute LeanQbe's verified QBE-IR
+  `FlatModule` interpreter in `IO`, while `BioMulArisca{Test,Live}`, `BioLivePioDividerThm` (for
+  SHA-256), `bio_live_whole_block_cec`, and opt-in `BioLiveWholeBlock` invoke verified x86-64
+  images (introducing pinned `_native_obs` axioms in theorem modules).
+- **Netlist elaborator and `VSP1` TCB:** For both main-chip and BIO whole-block certificates,
+  `VSP1` (`VerilogSpanNative.ByteSpanNetlistSat`) verifies contiguous byte-span partitioning of
+  the SHA-256-pinned netlist bytes and `ELAG` structural consistency; it does **not** parse
+  Verilog cell semantics or prove that the extracted `ElabNetlist` matches the Verilog gate
+  semantics of the raw bytes. The Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`, `Elab`,
+  `D-MB-CDN` async-clear override on `MB{2,4}SRLSDFCNQD`, `tieUndrivenModOutputs`, CTS clock
+  aliasing, `emitElabAigWitness`) therefore remains in the TCB alongside Lean's kernel, the narrow
+  `_native_obs` runtime execution axiom for the `8` verified x86-64 images, the `tsmcLib` /
+  `BioCells` primitive definitions, and the explicit behavioral cuts and pin ties.
 
 ---
 
@@ -103,13 +117,19 @@ rule `[J1]`; see [`docs/two_tier_policy.md`](../../../../../docs/two_tier_policy
   and [`Verify/Boot0/README.md`](Verify/Boot0/README.md) for exact hypotheses.
 
 ### BIO Subsystem (`bio_bdma`)
-- **Work in progress:** Quartz RTL (`11,849` FF `qBioBdma`), `BioMachine` ISA spec, single-core
-  refinement (`qPicoRv32 ⊑ stepCore`), subsystem datasheet theorems, symbolic firmware proofs, and
-  Batch 1 leaf-module CEC (`17` leaf modules = `3,613` FFs via QBE-IR `cecInterpRealization`) are
-  merged. Remaining leaf CEC modules, whole-block `11,849`-FF CEC, multiplier gate-level closure
-  for BIO, four-core `qBioBdma ⊑ BioSystem` refinement, and the live L6 ground theorem are not yet
-  completed. See [`Bio/README.md`](Bio/README.md) and [`Bio/Verify/BioIsa/ERRATA.md`](Bio/Verify/BioIsa/ERRATA.md)
-  for the full gap list and confirmed RTL/silicon errata.
+- **Current scope and open boundaries:** Quartz RTL (`11,849`-FF `qBioBdma`), `BioMachine` ISA
+  spec, single-core refinement (`qPicoRv32 ⊑ stepCore` with streaming bus waits and
+  `CoreSliceBridge`), subsystem and top-level `qBioBdma` datasheet/security theorems
+  (`Verify/Datasheet/` and `Verify/Top/`), symbolic firmware proofs (`Verify/Programs/` and
+  single-core `qPicoRv32` bridges), Batch 1 + Batch 2 per-module CEC (`150` modules = `9,439` FFs
+  via QBE-IR), standalone 4× `33×33→64` multiplier closure (`BioMulAriscaLive`), and opt-in
+  `47/47`-shard whole-block `BioLiveWholeBlock` (`11,849` FF + `1,297` PO = `13,146` outputs,
+  `<= std3` + `111` pinned `_native_obs` across `8` x86-64 images, `0` `hMulCut`, `sramtrm[2:0]`
+  unconstrained) are implemented and tested. **Four-core `qBioBdma ⊑ BioSystem` refinement is not proved**, `CM7AAB_DW_640`
+  is an unmodeled redacted blackbox cut, `4 × bioram1kx32` are behavioral SRAM cuts, and analog
+  timing, setup/hold, metastability, power, and fault injection are out of scope. See
+  [`Bio/README.md`](Bio/README.md) and [`Bio/Verify/BioIsa/ERRATA.md`](Bio/Verify/BioIsa/ERRATA.md)
+  for exact hypotheses, TCB boundaries, and confirmed RTL/silicon errata.
 
 ---
 
@@ -125,5 +145,5 @@ lake env .lake/build/bin/audit_axioms scripts/headlines.d/bio_*.txt
 
 # Build CI-safe Tier-1 targets (main-chip and BIO, no external netlists required)
 bash scripts/tier1_check.sh --suite bao1x
-(cd tier1 && lake build --wfail Bao1xBioNetlist bio_netlist_locate_test bio_elab_test bio_module_cec_test)
+(cd tier1 && lake build --wfail Bao1xBioNetlist bio_netlist_locate_test bio_elab_test bio_module_cec_test bio_mul_arisca_test)
 ```

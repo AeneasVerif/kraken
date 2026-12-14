@@ -1,6 +1,6 @@
 # `tier1/Bao1xNetlist`: Main-Chip Baochip-1x Tier-1 Drivers and Live Silicon Equivalence
 
-This directory (`9` `.lean` files, `5,623` LOC, built via [`../lakefile.toml`](../lakefile.toml))
+This directory (`9` `.lean` files, `5,674` LOC, built via [`../lakefile.toml`](../lakefile.toml))
 holds the Tier-1 `MetaM` builders, tactics, and JIT-attested theorem modules for the Baochip-1x
 main SoC (`cram_axi` + `VexRiscvAxi4`, `11,548` physical flip-flops, `2,319` connected functional
 POs). Pure Tier-0 definitions and theorem cores live in
@@ -20,7 +20,7 @@ POs). Pure Tier-0 definitions and theorem cores live in
 | [`ZeroGapBridge.lean`](ZeroGapBridge.lean) | `797` | `Bao1xNetlist` | Yes (x64) | `MetaM` builder | `LiveZeroGapBundle` and `declareLiveWholeChipCertZeroGap` wiring Tier-0 `ZeroGapCore` and `Baochip1xTcbRoot` into `LiveWholeChip`. |
 | [`Layer4ComposeTest.lean`](Layer4ComposeTest.lean) | `660` | `Bao1xNetlist` | Yes (x64) | `<= std3` + `_native_obs` | Netlist-free live x86-64 composition test (`NativeShardCover` + `NativeMulCut` → `layer4_e2e_miter_equiv`) and non-vacuity checks (`physicalRawStep_not_singleStepEquiv`, `nonvacuity_siliconCert`, `nonvacuity_transfer_hyperproperty`, `nonvacuity_e2e_siliconCert`). |
 | [`SyntheticCec.lean`](SyntheticCec.lean) | `758` | `Bao1xSyntheticCec` | Opt-in (`--with-oracle`) | `<= std3` + `_native_obs` (`Tier1.Host.CecFdX64`) | Netlist-free `cecFdProc` tests: 3-shard `qDualPipe` `TraceEquiv`, `qFdreCosim` + mutant (`rc = 10`), `AddrMap`, and `Lsu` cones. |
-| [`LiveWholeChip.lean`](LiveWholeChip.lean) | `994` | `Bao1xLiveWholeChip` | Opt-in (needs `vex-redacted-clean.v`) | `<= std3` + `_native_obs` (`8` x86-64 images) | Executes all `8` verified x86-64 JIT images on `vex-redacted-clean.v` and declares `Live.baochip1x_silicon_verified`, `Live.silicon_correctness`, `Live.atpg_two_trace_noninterference`, `Live.silicon_runs_addMul32`, `Live.silicon_runs_sumArray32`, `Live.bijective_rmap_11548` (`<= std3`), and `6` mutant theorems (`rc = 10`). |
+| [`LiveWholeChip.lean`](LiveWholeChip.lean) | `1,045` | `Bao1xLiveWholeChip` | Opt-in (needs `vex-redacted-clean.v`) | `<= std3` + `_native_obs` (`8` x86-64 images) | Executes all `8` verified x86-64 JIT images on `vex-redacted-clean.v` and declares `Live.baochip1x_silicon_verified`, `Live.silicon_correctness`, `Live.atpg_two_trace_noninterference`, `Live.silicon_runs_addMul32`, `Live.silicon_runs_sumArray32`, `Live.bijective_rmap_11548` (`<= std3`), and `6` mutant theorems (`rc = 10`). |
 
 ---
 
@@ -44,9 +44,17 @@ POs). Pure Tier-0 definitions and theorem cores live in
     `shippedAriscaProc`), with `0` unpinned or custom axioms.
   - Each of the `6` negative-control mutants (`Live.mut1_*`..`Live.mut6_*`) uses `1` `_native_obs`
     confirming `rc = 10` (SAT).
-- **Untrusted `MetaM` witness generators:** `WholeChipAlign`, `ModEmit`, `SiliconEmit`,
-  `ElabAigNative/Emit`, and `NativeWitnessEmit` are untrusted; every emitted artifact is checked by
-  Lean's kernel or one of the `8` verified x86-64 images.
+- **Netlist elaborator and `VSP1` TCB:** `VSP1` (`VerilogSpanNative.ByteSpanNetlistSat`) verifies
+  contiguous byte-span partitioning of `vex-redacted-clean.v` and `ELAG` structural/dead-net
+  self-consistency; it does **not** parse Verilog cell semantics or prove that the extracted
+  `ElabNetlist` matches the Verilog gate semantics of the raw bytes. Therefore, the Lean netlist
+  elaborator (`Parser`, `Hier`, `ClockTrace`, `Elab`, `D-MB-CDN` async-clear override on
+  `MB{2,4}SRLSDFCNQD`, `tieUndrivenModOutputs`, CTS clock aliasing, and `emitElabAigWitness` in
+  `ElabAigNative/Emit`) remains in the TCB for `nlBs → w : ElabAigWire`.
+- **Untrusted `MetaM` alignment and witness generators:** `WholeChipAlign`, `ModEmit`,
+  `SiliconEmit`, and `NativeWitnessEmit` are untrusted; their emitted alignment/miter artifacts are
+  checked by Lean's kernel (`Live.bijective_rmap_11548`, `BoundaryAlign`) or one of the `8` verified
+  x86-64 images.
 
 ---
 
@@ -87,10 +95,12 @@ BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist bash scripts/tier1_check.sh --suite bao1x
 - **Headline manifest coverage:** `Bao1xLiveWholeChip` is not included in CI manifests because
   `vex-redacted-clean.v` is external; its compile-time `auditStd3PlusNativeObs` block runs whenever
   `Bao1xLiveWholeChip` is built.
-- **Inherited hardware assumptions:** All `LiveWholeChip` theorems inherit the `114`-entry
-  `tsmcLib` cell definitions (`StdCells51.lean`, `StdCellsSeq.lean`), `18` behavioral cut SRAMs
-  (`ChipRams18`), `5` independent clock ticks (`ClockTicks5`), `SiliconFunctionalPins` ties, and
-  the `4` silicon caveats in `Verify/AuditCaveats.lean`.
+- **Inherited hardware and elaborator assumptions:** All `LiveWholeChip` theorems inherit the Lean
+  netlist elaborator TCB (`nlBs → w`, since `VSP1` checks byte-span partitioning and `ELAG`
+  consistency rather than Verilog cell semantics), the `114`-entry `tsmcLib` cell definitions
+  (`StdCells51.lean`, `StdCellsSeq.lean`), `18` behavioral cut SRAMs (`ChipRams18`), `5`
+  independent clock ticks (`ClockTicks5`), `SiliconFunctionalPins` ties, and the `4` silicon caveats
+  in `Verify/AuditCaveats.lean`.
 
 See [`LeanQbe/T/Examples/Quartz/Bao1x/Netlist/README.md`](../../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/README.md)
 and [`LeanQbe/T/Examples/Quartz/Bao1x/BAOCHIP_QUARTZ_AUDIT.md`](../../LeanQbe/T/Examples/Quartz/Bao1x/BAOCHIP_QUARTZ_AUDIT.md).
