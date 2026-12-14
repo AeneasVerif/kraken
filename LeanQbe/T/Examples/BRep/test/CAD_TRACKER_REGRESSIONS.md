@@ -184,3 +184,76 @@ gcc -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
 ASAN_OPTIONS=detect_leaks=1 /tmp/cad_tracker_x64/cad_tracker_regressions_asan \
   --step-dir /tmp/cad_tracker_step_asan
 ```
+
+---
+
+## 6. OCCT HLR Periodic-Sliver Regressions (`T60–T62`: `ElCLib::AdjustPeriodic` `< 1e-7` Wraparound)
+
+Dedicated additive files:
+- `LeanQbe/T/Examples/BRep/test/occt_hlr_regressions_test.c` — builds 7 exact rational $\mathbb{Q}$ solids
+  (`T60a/b`, `T61a/b`, `T62a/b/c`), certifies them live via verified LeanQbe x86-64 checkers
+  (`brep_cert_check`, `brep_x64_verify_mesh_out_watertight`), and exports exact analytic AP214 STEP
+  (`CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `CIRCLE` rims) via
+  `brep_minkowski_export_step_ap214` + `manifest.json`.
+- `LeanQbe/T/Examples/BRep/test/occt_hlr_verify.cpp` — portable C++17 OCCT 7.9.2 / 8.1.0+ HLR verifier
+  testing **both** the LeanQbe analytic AP214 STEP solids (`STEPControl_Reader` + `BRepCheck_Analyzer`)
+  and canonical single-seam OCCT primitives (`BRepPrimAPI_Make*`) through
+  `HLRBRep_Algo -> HLRBRep_HLRToShape`, checking:
+  1. Zero periodic 2D edges (`Geom2d_Circle` / `Geom2d_Ellipse` / periodic `Geom2d_BSplineCurve`) with
+     `span > 2*pi + Precision::PConfusion()` and zero `BRepCheck_Analyzer`-invalid edges across
+     `VCompound`, `OutLineVCompound`, `HCompound`, and `OutLineHCompound`.
+  2. Downstream 2D planar face building (`BOPAlgo_Splitter` at `fuzzy = 1e-5` across all `14/14` cases,
+     plus direct `ConnectEdgesToWires(Precision::Confusion())` + `BRepBuilderAPI_MakeFace` on single-loop
+     top-viewed canonical hemispheres `T62a/T62c`), asserting every split face is `BRepCheck_Analyzer`-valid
+     and the summed interior silhouette area matches the exact analytical 2D projection area (`rel < 1e-4`).
+
+| ID | Geometry (`Q` exact, +Z axis, seam `+X`) | Exact Rational View Dir `HLRAlgo_Projector` | Stock OCCT 7.9.2 Bug (`ElCLib::AdjustPeriodic`) | Patched OCCT 8.1.0 (`--mode=strict`) |
+| :--- | :--- | :--- | :--- | :--- |
+| `T60a` | Cylinder `R=250, H=500` | `(-5, 1e8, 1e8)` | `VCompound`: `4` (STEP) / `2` (Prim) full ellipses (`2*pi + 5e-8`, invalid) | `0` wrapped, `0` invalid, `area = 315616.79` (`rel <= 1e-15`) |
+| `T60b` | Cylinder `R=1000, H=2000` | `(5, 1e8, 1e8)` | `VCompound`: `4` (STEP) / `2` (Prim) full ellipses (`2*pi + 5e-8`, `50%` Prim area loss) | `0` wrapped, `0` invalid, `area = 5049868.59` (`rel <= 1e-15`) |
+| `T61a` | Cone `R1=12, R2=0, H=20` (`3-4-5` slope) | `(-59999996, 80000003, 1e8)` | `VCompound`: `1` (STEP) / `1` (Prim) full ellipse (`2*pi + 5e-8`) | `0` wrapped, `0` invalid, `area = 361.2317` (`rel <= 1.4e-9`) |
+| `T61b` | Frustum `R1=12, R2=6, H=10` (`3-4-5` slope) | `(-59999996, 80000003, 1e8)` | `VCompound`: `2` (STEP) / `2` (Prim) full ellipses (`2*pi + 5e-8`) | `0` wrapped, `0` invalid, `area = 350.8957` (`rel <= 1.1e-9`) |
+| `T62a` | Upper Hemisphere `R=10` (`Sphere ^ Box`) | `(-5, 1e8, 1e8)` | `VCompound`: `2`/`1` full ellipses + `OutLineV`: `2`/`2` full circles (`+3.5e-8`) | `0` wrapped, `0` invalid, `area = 268.1517` (`rel <= 1e-15`) |
+| `T62b` | Upper Hemisphere `R=10` (underside view) | `(5, 1e8, -1e8)` | `VCompound`: `2`/`1` full ellipses + `OutLineV`: `2`/`2` full circles | `0` wrapped, `0` invalid, `area = 268.1517` (`rel <= 1e-15`) |
+| `T62c` | Upper Hemisphere `R=100` (`Sphere ^ Box`) | `(-5, 1e8, 1e8)` | `VCompound`: `2`/`1` full ellipses + `OutLineV`: `2`/`2` full circles | `0` wrapped, `0` invalid, `area = 26815.17` (`rel <= 1e-15`) |
+
+### Building & Running `T60–T62` (Stock OCCT 7.9.2 vs. Custom Patched OCCT 8.1.0+)
+
+```bash
+mkdir -p /tmp/occt_hlr_bin /tmp/occt_hlr_step
+
+# 1. Build & export all 7 LeanQbe exact B-Rep analytic AP214 STEP models (with live verified x86-64)
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -ILeanQbe/T/Examples/BRep/runtime \
+  -c LeanQbe/T/Examples/BRep/runtime/brep_exact_core.c -o /tmp/occt_hlr_bin/brep_exact_core.o
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -ILeanQbe/T/Examples/BRep/runtime \
+  -c LeanQbe/T/Examples/BRep/runtime/brep_minkowski.c -o /tmp/occt_hlr_bin/brep_minkowski.o
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -ILeanQbe/T/Examples/BRep/runtime \
+  LeanQbe/T/Examples/BRep/test/occt_hlr_regressions_test.c \
+  /tmp/occt_hlr_bin/brep_exact_core.o /tmp/occt_hlr_bin/brep_minkowski.o \
+  /tmp/cad_tracker_x64/verified_brep_pure_gpr_full_x64.o -lm \
+  -o /tmp/occt_hlr_bin/occt_hlr_regressions_test
+/tmp/occt_hlr_bin/occt_hlr_regressions_test --step-dir /tmp/occt_hlr_step
+
+# 2. Verify stock OCCT 7.9.2 reproduces the exact AdjustPeriodic +2*pi wrap bug (14/14 detected)
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I/usr/include/opencascade \
+  LeanQbe/T/Examples/BRep/test/occt_hlr_verify.cpp \
+  -L/usr/lib/x86_64-linux-gnu -lTKHLR -lTKDESTEP -lTKBO -lTKTopAlgo -lTKPrim -lTKShHealing \
+  -lTKBRep -lTKG3d -lTKG2d -lTKGeomBase -lTKGeomAlgo -lTKMath -lTKernel -lTKXSBase \
+  -o /tmp/occt_hlr_bin/occt_hlr_verify_stock
+/tmp/occt_hlr_bin/occt_hlr_verify_stock --manifest /tmp/occt_hlr_step/manifest.json --mode=detect-stock-bug
+
+# 3. Verify patched OCCT build (set OCCT_INC / OCCT_LIB) passes strict mode (14/14 PASS)
+OCCT_INC=/tmp/occt_build/include/opencascade
+OCCT_LIB=/tmp/occt_build/lin64/gcc/libi
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$OCCT_INC" \
+  LeanQbe/T/Examples/BRep/test/occt_hlr_verify.cpp \
+  -L"$OCCT_LIB" -Wl,-rpath,"$OCCT_LIB" -lTKHLR -lTKDESTEP -lTKBO -lTKTopAlgo -lTKPrim \
+  -lTKShHealing -lTKBRep -lTKG3d -lTKG2d -lTKGeomBase -lTKGeomAlgo -lTKMath -lTKernel -lTKXSBase \
+  -o /tmp/occt_hlr_bin/occt_hlr_verify_patched
+/tmp/occt_hlr_bin/occt_hlr_verify_patched --manifest /tmp/occt_hlr_step/manifest.json --mode=strict
+```
+
+*Trust Boundary Note:* The LeanQbe 3D topology & mesh watertightness checks in `occt_hlr_regressions_test.c`
+run live kernel-verified LeanQbe x86-64 machine code (`brep_cert_check`, `brep_x64_verify_mesh_out_watertight`),
+whereas `brep_minkowski_export_step_ap214`, `occt_hlr_verify.cpp`, and OCCT's `HLRBRep_Algo` / `BOPAlgo_Splitter`
+are unverified C11/C++ oracle/test code.
