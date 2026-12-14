@@ -1375,6 +1375,10 @@ public import LeanQbe.T.Examples.LeanKernel.Env.Environment
 public import LeanQbe.T.Examples.LeanKernel.Env.Inductive
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2Sound
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp3
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDeclCtors
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDeclExtra
@@ -1413,6 +1417,7 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+public import LeanQbe.T.Examples.LeanKernel.SoundnessCert
 public import LeanQbe.T.Examples.LeanKernel.Spec.Cert
 public import LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 public import LeanQbe.T.Examples.LeanKernel.Spec.Inductive
@@ -1453,6 +1458,10 @@ public import LeanQbe.T.Examples.LeanKernel.TypeChecker.DefEq
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineCert
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore2
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Infer
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
