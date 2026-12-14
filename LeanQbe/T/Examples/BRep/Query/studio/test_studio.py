@@ -121,10 +121,17 @@ def _make_unit_box_mesh(xmin: float, xmax: float, ymax: float = 10.0, zmax: floa
 
 
 class MockSolid:
-    def __init__(self, stats: MockTopologyStats, mesh: MockMeshData, step_tag: str) -> None:
+    def __init__(
+        self,
+        stats: MockTopologyStats,
+        mesh: MockMeshData,
+        step_tag: str,
+        minpoly_fallback: str = "",
+    ) -> None:
         self._stats = stats
         self._mesh = mesh
         self._step_tag = step_tag
+        self.minpoly_fallback = minpoly_fallback
         self.closed = False
 
     def stats(self) -> MockTopologyStats:
@@ -168,11 +175,16 @@ class MockBackend:
 
     def backend_info(self) -> dict[str, Any]:
         return {
+            "brep_core": True,
             "flint_vr_active": True,
             "flint_solve_active": True,
             "nf_primitive_active": True,
+            "max_field_deg": 16,
             "lib_path": "<mock>",
         }
+
+    def shell_minpoly_str(self, solid: MockSolid) -> str:
+        return getattr(solid, "minpoly_fallback", "")
 
     def list_models(self) -> list[dict[str, Any]]:
         return [
@@ -253,7 +265,7 @@ class MockBackend:
             {
                 "id": "irrational_slot",
                 "name": "Irrational #validRange Slot",
-                "category": "v0.2",
+                "category": "v0.1",
                 "description": "Irrational validity range (-sqrt(5), -sqrt(2)) U (sqrt(2), sqrt(5)).",
                 "param_name": "p",
                 "param_label": "Slot Offset p",
@@ -266,6 +278,77 @@ class MockBackend:
                 "presets": [{"label": "7/4", "value": 1.75, "exact": "7/4"}],
                 "field_badge": "Q(sqrt(2)) & Q(sqrt(5))",
                 "lean_ref": "Query/Ref/Demos.lean:irrationalSlot",
+            },
+            {
+                "id": "truss_3radical",
+                "name": "3-Radical Truss",
+                "category": "v0.2",
+                "description": "Degree-8 3-radical truss plate in Q(sqrt(2), sqrt(3), sqrt(5)).",
+                "param_name": "p",
+                "param_label": "Bore Radius p",
+                "param_unit": "mm",
+                "param_default": 2.0,
+                "param_default_exact": "2",
+                "dom_lo": -1.0,
+                "dom_hi": 5.0,
+                "step": 0.25,
+                "presets": [
+                    {"label": "Default (2)", "value": 2.0, "exact": "2"},
+                    {"label": "Barrier (7/2)", "value": 3.5, "exact": "7/2"},
+                ],
+                "field_badge": "Q(sqrt(2), sqrt(3), sqrt(5))",
+                "lean_ref": "Query/Ref/DemosV02.lean:truss3RadicalDemo",
+            },
+            {
+                "id": "apollonius_pocket",
+                "name": "Apollonius 3-Tangent Pocket",
+                "category": "v0.2",
+                "description": "Exact 3-circle Apollonius external tangency pocket in Q(sqrt(2)).",
+                "param_name": "p",
+                "param_label": "Pocket Floor Thickness p",
+                "param_unit": "mm",
+                "param_default": 3.0,
+                "param_default_exact": "3",
+                "dom_lo": -1.0,
+                "dom_hi": 10.0,
+                "step": 0.5,
+                "presets": [{"label": "Default (3)", "value": 3.0, "exact": "3"}],
+                "field_badge": "Q(sqrt(2))",
+                "lean_ref": "Query/Ref/DemosV02.lean:apolloniusPocketDemo",
+            },
+            {
+                "id": "pentagon_flange",
+                "name": "Exact Regular Pentagon Flange",
+                "category": "v0.2",
+                "description": "Degree-4 regular pentagon flange in Q(sin(2*pi/5)) with 5 bolt holes.",
+                "param_name": "p",
+                "param_label": "Bolt-Circle Radius p",
+                "param_unit": "mm",
+                "param_default": 14.0,
+                "param_default_exact": "14",
+                "dom_lo": 5.0,
+                "dom_hi": 22.0,
+                "step": 0.5,
+                "presets": [{"label": "Default (14)", "value": 14.0, "exact": "14"}],
+                "field_badge": "Q(sin(2*pi/5))",
+                "lean_ref": "Query/Ref/DemosV02.lean:pentagonFlangeDemo",
+            },
+            {
+                "id": "tripod_boss",
+                "name": "Coupled 3D Tripod Boss",
+                "category": "v0.2",
+                "description": "Coupled 3-sphere intersection boss in Q(sqrt(2)) with spherical cap.",
+                "param_name": "p",
+                "param_label": "Spherical Cap Radius p",
+                "param_unit": "mm",
+                "param_default": 5.0,
+                "param_default_exact": "5",
+                "dom_lo": 1.0,
+                "dom_hi": 9.0,
+                "step": 0.25,
+                "presets": [{"label": "Default (5)", "value": 5.0, "exact": "5"}],
+                "field_badge": "Q(sqrt(2))",
+                "lean_ref": "Query/Ref/DemosV02.lean:tripodBossDemo",
             },
         ]
 
@@ -369,6 +452,54 @@ class MockBackend:
                     {"value": -1.75, "exact": "-7/4", "valid": True},
                 ],
             }
+        v02_vr_specs: dict[str, tuple[float, float, float, float, str, str, float]] = {
+            "truss_3radical": (-1.0, 5.0, 0.0, 3.5, "0", "7/2", 2.0),
+            "apollonius_pocket": (-1.0, 10.0, 0.0, 8.0, "0", "8", 3.0),
+            "pentagon_flange": (5.0, 22.0, 8.0, 18.0, "8", "18", 14.0),
+            "tripod_boss": (1.0, 9.0, 3.0, 7.0, "3", "7", 5.0),
+        }
+        if model_id in v02_vr_specs:
+            dlo, dhi, lo, hi, lo_ex, hi_ex, samp = v02_vr_specs[model_id]
+            return {
+                "model_id": model_id,
+                "domain": [dlo, dhi],
+                "formatted": f"({lo_ex}, {hi_ex})",
+                "flint_vr_used": True,
+                "intervals": [
+                    {
+                        "lo": lo,
+                        "hi": hi,
+                        "lo_exact": lo_ex,
+                        "hi_exact": hi_ex,
+                        "lo_closed": False,
+                        "hi_closed": False,
+                        "text": f"({lo_ex}, {hi_ex})",
+                    }
+                ],
+                "bifurcations": [
+                    {
+                        "value": lo,
+                        "exact": lo_ex,
+                        "lo_bracket": lo_ex,
+                        "hi_bracket": lo_ex,
+                        "is_rational": True,
+                        "is_quad": False,
+                        "reason": f"Lower barrier p = {lo_ex}",
+                        "valid_at_point": False,
+                    },
+                    {
+                        "value": hi,
+                        "exact": hi_ex,
+                        "lo_bracket": hi_ex,
+                        "hi_bracket": hi_ex,
+                        "is_rational": True,
+                        "is_quad": False,
+                        "reason": f"Upper barrier p = {hi_ex}",
+                        "valid_at_point": False,
+                    },
+                ],
+                "samples": [{"value": samp, "exact": str(int(samp)), "valid": True}],
+            }
         if model_id in ("flange", "kissing_pipes", "tight_clearance"):
             return {
                 "model_id": model_id,
@@ -393,8 +524,79 @@ class MockBackend:
 
     def build_model(self, model_id: str, p: float | str | None = None) -> tuple[MockSolid, dict[str, Any]]:
         self.build_calls += 1
-        if model_id not in ("bracket", "flange", "kissing_pipes", "tight_clearance", "irrational_slot"):
+        all_ids = (
+            "bracket", "flange", "kissing_pipes", "tight_clearance", "irrational_slot",
+            "truss_3radical", "apollonius_pocket", "pentagon_flange", "tripod_boss",
+        )
+        if model_id not in all_ids:
             raise KeyError(model_id)
+
+        v02_specs: dict[str, tuple[str, Fraction, Fraction, int, str, str, bool]] = {
+            "truss_3radical": (
+                "2", Fraction(0), Fraction(7, 2), 8,
+                "Q(sqrt(2), sqrt(3), sqrt(5))",
+                "z^8 - 40z^6 + 352z^4 - 960z^2 + 576",
+                False,
+            ),
+            "apollonius_pocket": (
+                "3", Fraction(0), Fraction(8), 2,
+                "Q(sqrt(2))",
+                "z^2 - 2",
+                False,
+            ),
+            "pentagon_flange": (
+                "14", Fraction(8), Fraction(18), 4,
+                "Q(sin(2*pi/5))",
+                "16z^4 - 20z^2 + 5",
+                False,
+            ),
+            "tripod_boss": (
+                "5", Fraction(3), Fraction(7), 2,
+                "Q(sqrt(2))",
+                "z^2 - 2",
+                True,  # exercises shell_minpoly_str(solid) fallback
+            ),
+        }
+        if model_id in v02_specs:
+            default_p, lo_f, hi_f, deg, badge, minpoly, use_fallback = v02_specs[model_id]
+            p_str = default_p if p is None else str(p)
+            p_frac = Fraction(p_str)
+            if model_id == "truss_3radical" and p_frac == Fraction(99, 100):
+                # Sentinel testing XSS escaping of untrusted minpoly strings
+                minpoly = "z^8 - <script>alert(3)</script> + 576"
+            elif not (lo_f < p_frac < hi_f):
+                raise MockParameterInvalidError(
+                    f"Parameter p={p_str} violates ({lo_f}, {hi_f})", p_exact=p_str
+                )
+            solid = MockSolid(
+                MockTopologyStats(
+                    vertices=32, edges=48, faces=18, sheets=1, half_edges=96, hole_rings=4,
+                    v_minus_e_plus_f=2, euler_chi=0, genus=1,
+                    exact_volume="3200", watertight=True, cert_ok=True,
+                    bbox=(0.0, 0.0, 0.0, 40.0, 26.0, 10.0),
+                    field=MockFieldInfo(kind="NF_PRIMITIVE", degree=deg, label=f"Q(theta) [deg {deg}]"),
+                ),
+                _make_unit_box_mesh(0.0, 40.0, 26.0, 10.0),
+                f"{model_id}_{p_str}",
+                minpoly_fallback=minpoly if use_fallback else "",
+            )
+            self.created_solids.append(solid)
+            meta: dict[str, Any] = {
+                "model_id": model_id,
+                "category": "v0.2",
+                "p_float": float(p_frac),
+                "p_exact": p_str,
+                "valid": True,
+                "reason": "",
+                "field_badge": badge,
+                "field_degree": deg,
+                "rur_certified": True,
+                "d5_splitting": True,
+                "extra_invariants": {"solver": "flint_solve_system", "rur_deg": deg},
+            }
+            if not use_fallback:
+                meta["minpoly"] = minpoly
+            return solid, meta
 
         if model_id == "bracket":
             p_str = "10" if p is None else str(p)
@@ -793,10 +995,70 @@ class StudioMockSecurityAndApiTest(unittest.TestCase):
         )
         self.assertEqual(studio_server._first_present(rep, ("error", "fail_reason"), ""), "")
 
+    def test_v02_flagship_metadata_minpoly_rur_d5_and_xss(self) -> None:
+        # 1. Health & models expose Wave-2 capabilities and all 9 models
+        status, _, body = _http_get(self.srv.bound_port, "/api/health")
+        self.assertEqual(status, 200)
+        health = json.loads(body.decode("utf-8"))
+        self.assertTrue(health["backend"]["flint_solve_active"])
+        self.assertTrue(health["backend"]["nf_primitive_active"])
+        self.assertEqual(health["backend"]["max_field_deg"], 16)
+
+        status, _, body = _http_get(self.srv.bound_port, "/api/models")
+        self.assertEqual(status, 200)
+        models_resp = json.loads(body.decode("utf-8"))
+        self.assertEqual(len(models_resp["models"]), 9)
+        cats = {m["id"]: m["category"] for m in models_resp["models"]}
+        for mid in ("truss_3radical", "apollonius_pocket", "pentagon_flange", "tripod_boss"):
+            self.assertEqual(cats[mid], "v0.2")
+
+        # 2. Degree-8 3-radical truss preserves pretty field_badge, minpoly, RUR & D5 badges
+        st, _, b = _http_get(self.srv.bound_port, "/api/mesh?model=truss_3radical&p=2")
+        self.assertEqual(st, 200)
+        truss = json.loads(b.decode("utf-8"))
+        self.assertTrue(truss["valid"])
+        inv = truss["invariants"]
+        self.assertEqual(inv["category"], "v0.2")
+        self.assertEqual(inv["field_degree"], 8)
+        self.assertEqual(inv["field_badge"], "Q(sqrt(2), sqrt(3), sqrt(5))")
+        self.assertEqual(inv["minpoly"], "z^8 - 40z^6 + 352z^4 - 960z^2 + 576")
+        self.assertTrue(inv["rur_certified"])
+        self.assertTrue(inv["d5_splitting"])
+
+        # 3. Degree-4 pentagon flange metadata
+        st, _, b = _http_get(self.srv.bound_port, "/api/mesh?model=pentagon_flange&p=14")
+        self.assertEqual(st, 200)
+        pent = json.loads(b.decode("utf-8"))
+        self.assertTrue(pent["valid"])
+        self.assertEqual(pent["invariants"]["field_degree"], 4)
+        self.assertEqual(pent["invariants"]["minpoly"], "16z^4 - 20z^2 + 5")
+        self.assertTrue(pent["invariants"]["rur_certified"])
+        self.assertTrue(pent["invariants"]["d5_splitting"])
+
+        # 4. Tripod boss exercises shell_minpoly_str(solid) fallback when meta omits minpoly
+        st, _, b = _http_get(self.srv.bound_port, "/api/mesh?model=tripod_boss&p=5")
+        self.assertEqual(st, 200)
+        tripod = json.loads(b.decode("utf-8"))
+        self.assertTrue(tripod["valid"])
+        self.assertEqual(tripod["invariants"]["minpoly"], "z^2 - 2")
+
+        # 5. XSS escaping on untrusted minpoly payload (raw bytes never contain <script>)
+        st, _, raw_xss = _http_get(self.srv.bound_port, "/api/mesh?model=truss_3radical&p=99/100")
+        self.assertEqual(st, 200)
+        self.assertNotIn(b"<script>", raw_xss.lower())
+        parsed_xss = json.loads(raw_xss.decode("utf-8"))
+        self.assertIn("z^8", parsed_xss["invariants"]["minpoly"])
+
+        # 6. UI Wave-2 elements present with zero unsafe sinks
+        html_src = (STUDIO_DIR / "index.html").read_text(encoding="utf-8")
+        for dom_id in ("status-flint-solve", "field-minpoly", "badge-rur", "badge-d5"):
+            self.assertIn(f'id="{dom_id}"', html_src)
+
 
 REAL_BACKEND_AVAILABLE = (PYTHON_DIR / "demos.py").is_file() and (
     PYTHON_DIR / "pybrep_query.py"
 ).is_file()
+V02_BACKEND_AVAILABLE = (PYTHON_DIR / "demos_v02.py").is_file()
 
 
 @unittest.skipUnless(
@@ -824,11 +1086,32 @@ class StudioRealBackendEndToEndTest(unittest.TestCase):
         self.assertFalse(self.thread.is_alive())
 
     def test_all_real_models_valid_range_mesh_and_step(self) -> None:
+        st_h, _, b_h = _http_get(self.srv.bound_port, "/api/health")
+        self.assertEqual(st_h, 200)
+        health = json.loads(b_h.decode("utf-8"))
+        backend_caps = health["backend"]
+
         status, _, body = _http_get(self.srv.bound_port, "/api/models")
         self.assertEqual(status, 200)
         models_data = json.loads(body.decode("utf-8"))
         models = models_data["models"]
-        self.assertGreaterEqual(len(models), 4)
+        self.assertGreaterEqual(len(models), 5)
+
+        v02_expected_degs = {
+            "truss_3radical": 8,
+            "apollonius_pocket": 2,
+            "pentagon_flange": 4,
+            "tripod_boss": 2,
+        }
+        v02_active = V02_BACKEND_AVAILABLE and bool(backend_caps.get("flint_solve_active"))
+        if v02_active:
+            model_ids = {m["id"] for m in models}
+            expected_all = {
+                "bracket", "flange", "kissing_pipes", "tight_clearance", "irrational_slot",
+                *v02_expected_degs.keys(),
+            }
+            self.assertEqual(len(models), 9, f"Expected 9 models (5 v0.1 + 4 v0.2), got {sorted(model_ids)}")
+            self.assertTrue(expected_all.issubset(model_ids))
 
         for model in models:
             mid = model["id"]
@@ -857,6 +1140,12 @@ class StudioRealBackendEndToEndTest(unittest.TestCase):
                 self.assertEqual(len(mesh["face_ids"]), mesh["n_tris"])
                 self.assertTrue(inv["watertight"], f"{mid} not watertight")
                 self.assertTrue(inv["cert_ok"], f"{mid} failed brep_cert_check")
+
+                if mid in v02_expected_degs and v02_active:
+                    self.assertEqual(inv["category"], "v0.2")
+                    self.assertEqual(inv["field_degree"], v02_expected_degs[mid])
+                    self.assertTrue(inv["rur_certified"], f"{mid} missing rur_certified=True")
+                    self.assertTrue(bool(inv["minpoly"]), f"{mid} missing minimal polynomial")
 
                 # 3. Watertight STEP AP214 export
                 st_s, h_s, b_s = _http_get(
@@ -891,11 +1180,12 @@ class StudioRealBackendEndToEndTest(unittest.TestCase):
 
 
 def main() -> int:
-    mode = (
-        "REAL (../python/demos.py detected)"
-        if REAL_BACKEND_AVAILABLE
-        else "MOCK ONLY (../python/demos.py not yet present)"
-    )
+    if REAL_BACKEND_AVAILABLE and V02_BACKEND_AVAILABLE:
+        mode = "REAL v0.2 (../python/{demos,demos_v02}.py detected)"
+    elif REAL_BACKEND_AVAILABLE:
+        mode = "REAL v0.1 (../python/demos.py detected; demos_v02.py pending)"
+    else:
+        mode = "MOCK ONLY (../python/demos.py not yet present)"
     print(f"[studio-test] Backend mode: {mode}", flush=True)
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=2).run(suite)

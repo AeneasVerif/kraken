@@ -64,38 +64,40 @@ private theorem preset_post_ok {ext ext1 ext2 : List (BitVec 64)}
   · intro _
     exact cfgWordOfExt_after_encode hInit2 hSelf hOk
 
-local macro "cfg_preset_wp" body:ident hWmGet:ident hWmSet:ident
-    preset:ident presetOk:ident : tactic =>
-  `(tactic| (
-    rintro ⟨h, ⟨⟩⟩ m Q X ⟨init, ext, sw, R, hExt, hInitOf, hm, hQ⟩
-    unfold Func.wp $body
-    sym =>
-      fsteps
-      fcall $hWmGet
-      fsteps
-      fcall $hWmSet
-      · fsteps
-        tactic =>
-          rename_i r1 ext1 m1 hInit1 hEq1 hZero1 hr1 _ ext2 m2 hInit2 hEq2 _ hm2
-          have hPost := preset_post_ok hExt $presetOk hInit1 hEq1 hZero1 hr1
-            (val := cfgEncodeWm4 r1 $preset) rfl hInit2
-            (fun hi => (hEq2 hi).trans (congrArg (ext1.set _) (by
-              simp only [cfgEncodeWm4, m6WmCfgLoMask, m6WmCfgBitsMask, m6WmCfgShift,
-                cfgFlagInit, cfgBitInit, $preset:ident, cfgDefault, cfgPlain, cfgBasic,
-                cfgSat, cfgUnsat, cfgPlainDisableMask, cfgBasicExtraMask, cfgFlagStableOnly,
-                cfgFlagTargetSat, cfgFlagRestartintSat, cfgFlagFocusedOnly, cfgBitStableOnly,
-                cfgBitTargetSat, cfgBitRestartintSat, cfgBitFocusedOnly]
-              try bv_omega)))
-          rcases hPost with ⟨hp1, hp2, hp3, hp4⟩
-          exact hQ ext2 m2 hInit2 hp1 hp2 hp3 hp4 hm2
-      · tactic => exact (by assumption : M6ExtInitOk _).1))
+local fc_simp_set! cfgPresetEncodeSimp := [
+  cfgEncodeWm4, m6WmCfgLoMask, m6WmCfgBitsMask, m6WmCfgShift, cfgFlagInit, cfgBitInit,
+  cfgDefault, cfgPlain, cfgBasic, cfgSat, cfgUnsat, cfgPlainDisableMask, cfgBasicExtraMask,
+  cfgFlagStableOnly, cfgFlagTargetSat, cfgFlagRestartintSat, cfgFlagFocusedOnly,
+  cfgBitStableOnly, cfgBitTargetSat, cfgBitRestartintSat, cfgBitFocusedOnly
+]
+
+local fc_recipe! cfg_preset_wp (body hWmGet hWmSet preset presetOk) := "
+  rintro ⟨h, ⟨⟩⟩ m Q X ⟨init, ext, sw, R, hExt, hInitOf, hm, hQ⟩
+  unfold Func.wp $body
+  sym =>
+    fsteps
+    fcall $hWmGet
+    fsteps
+    fcall $hWmSet
+    · fsteps
+      tactic =>
+        have hZero1 : ¬ M6ExtInitOk ext → ∀ j, 26 ≤ j → j < 32 → _[j]? = some 0#64 := ‹_›
+        have hr1 : _ = _[m6WWmBase + (4#64).toNat]?.getD 0#64 := ‹_›
+        have hEq2 : M6ExtInitOk _ → _ = List.set _ (m6WWmBase + (4#64).toNat) _ := ‹_›
+        obtain ⟨hp1, hp2, hp3, hp4⟩ := preset_post_ok hExt $presetOk ‹_› ‹_› hZero1 hr1
+          (val := cfgEncodeWm4 _ $preset) rfl ‹_›
+          (fun hi => (hEq2 hi).trans (congrArg (List.set _ _)
+            (by fsimp [cfgPresetEncodeSimp]; try bv_omega)))
+        exact hQ _ _ ‹_› hp1 hp2 hp3 hp4 ‹_›
+    · tactic => exact (by assumption : M6ExtInitOk _).1
+"
 
 public theorem kissat_config_default_wp (Γ : Env)
     (hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgDefault a m Q X →
       Func.wp Γ Src.Config.kissat_config_default_body a m Q X := by
-  cfg_preset_wp Src.Config.kissat_config_default_body hWmGet hWmSet
+  frecipe cfg_preset_wp Src.Config.kissat_config_default_body hWmGet hWmSet
     cfgDefault cfgPresetOk_default
 
 public theorem kissat_config_plain_wp (Γ : Env)
@@ -103,7 +105,7 @@ public theorem kissat_config_plain_wp (Γ : Env)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgPlain a m Q X →
       Func.wp Γ Src.Config.kissat_config_plain_body a m Q X := by
-  cfg_preset_wp Src.Config.kissat_config_plain_body hWmGet hWmSet
+  frecipe cfg_preset_wp Src.Config.kissat_config_plain_body hWmGet hWmSet
     cfgPlain cfgPresetOk_plain
 
 public theorem kissat_config_basic_wp (Γ : Env)
@@ -111,7 +113,7 @@ public theorem kissat_config_basic_wp (Γ : Env)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgBasic a m Q X →
       Func.wp Γ Src.Config.kissat_config_basic_body a m Q X := by
-  cfg_preset_wp Src.Config.kissat_config_basic_body hWmGet hWmSet
+  frecipe cfg_preset_wp Src.Config.kissat_config_basic_body hWmGet hWmSet
     cfgBasic cfgPresetOk_basic
 
 public theorem kissat_config_sat_wp (Γ : Env)
@@ -119,7 +121,7 @@ public theorem kissat_config_sat_wp (Γ : Env)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgSat a m Q X →
       Func.wp Γ Src.Config.kissat_config_sat_body a m Q X := by
-  cfg_preset_wp Src.Config.kissat_config_sat_body hWmGet hWmSet
+  frecipe cfg_preset_wp Src.Config.kissat_config_sat_body hWmGet hWmSet
     cfgSat cfgPresetOk_sat
 
 public theorem kissat_config_unsat_wp (Γ : Env)
@@ -127,7 +129,7 @@ public theorem kissat_config_unsat_wp (Γ : Env)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgUnsat a m Q X →
       Func.wp Γ Src.Config.kissat_config_unsat_body a m Q X := by
-  cfg_preset_wp Src.Config.kissat_config_unsat_body hWmGet hWmSet
+  frecipe cfg_preset_wp Src.Config.kissat_config_unsat_body hWmGet hWmSet
     cfgUnsat cfgPresetOk_unsat
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

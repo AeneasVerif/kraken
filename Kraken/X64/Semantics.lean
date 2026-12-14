@@ -1020,14 +1020,14 @@ def AvxOperation.interp [Labels] [address_size : AddressSize]
       (vbroadcastsd := fun dst src =>
         src.interp64 s p fun a s => next (s.setAvxReg dst (BitVec.ofLanes w.bits 64 fun _ => a)))
       (vcvtps2pd := fun dst src =>
-        match (generalizing := false) w, dst with
-        | .W128, dst =>
+        match (generalizing := false) w, dst, src with
+        | .W128, dst, src =>
           src.interp64 s p fun v s =>
             next (s.setAvxReg dst (BitVec.ofLanes 128 64 fun i => sseCvtPs2PdLane (v.lane 32 i)))
-        | .W256, dst =>
+        | .W256, dst, src =>
           src.interp s p fun v s =>
             next (s.setAvxReg dst (BitVec.ofLanes 256 64 fun i => sseCvtPs2PdLane (v.lane 32 i)))
-        | .W512, dst =>
+        | .W512, dst, src =>
           src.interp s p fun v s =>
             next (s.setAvxReg dst (BitVec.ofLanes 512 64 fun i => sseCvtPs2PdLane (v.lane 32 i))))
       (vunpcklpd := unpckPd 0)

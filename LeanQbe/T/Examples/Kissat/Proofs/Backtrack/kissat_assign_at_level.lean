@@ -62,6 +62,22 @@ private theorem hdr_assign_repack (h : FullHdr) (unass' unfl' te' : BitVec 64) :
       ((h.set_trail_end te').set_unassigned unass').set_unflushed unfl' := by
   cases h; rfl
 
+private theorem assignMem_cfg_eq {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
+    (vals ph : List (BitVec 8)) (fl lvl rsns trl tpos : List (BitVec 32)) :
+    AssignMem p h1 vals ph fl lvl rsns trl tpos =
+      (Eq (h1.At p) ⋆ array (t := i8) h2.values vals ⋆ array (t := i8) h2.phases ph ⋆
+        array (t := i32) h2.flags fl ⋆ array (t := i32) h2.level lvl ⋆
+        array (t := i32) h2.reason rsns ⋆ array (t := i32) h2.trail trl ⋆
+        array (t := i32) h2.trail_pos tpos) := by
+  unfold AssignMem
+  rw [show h1.values = h2.values from congrArg (·.values) hcfg,
+    show h1.phases = h2.phases from congrArg (·.phases) hcfg,
+    show h1.flags = h2.flags from congrArg (·.flags) hcfg,
+    show h1.level = h2.level from congrArg (·.level) hcfg,
+    show h1.reason = h2.reason from congrArg (·.reason) hcfg,
+    show h1.trail = h2.trail from congrArg (·.trail) hcfg,
+    show h1.trail_pos = h2.trail_pos from congrArg (·.trail_pos) hcfg]
+
 private theorem assignMem_split {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals ph : List (BitVec 8)} {fl lvl rsns trl tpos : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -70,18 +86,7 @@ private theorem assignMem_split {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg
       (array (t := i8) h2.phases ph ⋆ (array (t := i32) h2.flags fl ⋆
       (array (t := i32) h2.level lvl ⋆ (array (t := i32) h2.reason rsns ⋆
       (array (t := i32) h2.trail trl ⋆ (array (t := i32) h2.trail_pos tpos ⋆ R)))))))) m := by
-  have hv := congrArg FullHdrCfg.values hcfg
-  have hph := congrArg FullHdrCfg.phases hcfg
-  have hfl := congrArg FullHdrCfg.flags hcfg
-  have hlv := congrArg FullHdrCfg.level hcfg
-  have hrs := congrArg FullHdrCfg.reason hcfg
-  have htr := congrArg FullHdrCfg.trail hcfg
-  have htp := congrArg FullHdrCfg.trail_pos hcfg
-  dsimp only [FullHdr.cfg] at hv hph hfl hlv hrs htr htp
-  unfold AssignMem at hm
-  dsimp only [FullHdr.At] at hm
-  rw [hv, hph, hfl, hlv, hrs, htr, htp] at hm
-  exact sep_ac hm
+  rw [assignMem_cfg_eq hcfg] at hm; fperm hm
 
 private theorem assignMem_repack_deact {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals ph : List (BitVec 8)} {fl lvl rsns trl tpos qp qn qs hp ps : List (BitVec 32)}
@@ -95,18 +100,7 @@ private theorem assignMem_repack_deact {p : BitVec 64} {h1 h2 : FullHdr} (hcfg :
       (array (t := i32) h2.pos ps ⋆ (array64 h2.score sc ⋆ R)))))))))))))) m) :
     (AssignMem p h1 vals ph fl lvl rsns trl tpos ⋆
       (AssignDeactExtraMem h2 qp qn qs hp ps sc ⋆ R)) m := by
-  have hv := congrArg FullHdrCfg.values hcfg
-  have hph := congrArg FullHdrCfg.phases hcfg
-  have hfl := congrArg FullHdrCfg.flags hcfg
-  have hlv := congrArg FullHdrCfg.level hcfg
-  have hrs := congrArg FullHdrCfg.reason hcfg
-  have htr := congrArg FullHdrCfg.trail hcfg
-  have htp := congrArg FullHdrCfg.trail_pos hcfg
-  dsimp only [FullHdr.cfg] at hv hph hfl hlv hrs htr htp
-  unfold AssignMem AssignDeactExtraMem
-  dsimp only [FullHdr.At]
-  rw [hv, hph, hfl, hlv, hrs, htr, htp]
-  exact sep_ac hm
+  rw [assignMem_cfg_eq hcfg]; fperm [AssignDeactExtraMem] hm
 
 private theorem assignMem_repack {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals ph : List (BitVec 8)} {fl lvl rsns trl tpos : List (BitVec 32)}
@@ -116,18 +110,7 @@ private theorem assignMem_repack {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cf
       (array (t := i32) h2.level lvl ⋆ (array (t := i32) h2.reason rsns ⋆
       (array (t := i32) h2.trail trl ⋆ (array (t := i32) h2.trail_pos tpos ⋆ R)))))))) m) :
     (AssignMem p h1 vals ph fl lvl rsns trl tpos ⋆ R) m := by
-  have hv := congrArg FullHdrCfg.values hcfg
-  have hph := congrArg FullHdrCfg.phases hcfg
-  have hfl := congrArg FullHdrCfg.flags hcfg
-  have hlv := congrArg FullHdrCfg.level hcfg
-  have hrs := congrArg FullHdrCfg.reason hcfg
-  have htr := congrArg FullHdrCfg.trail hcfg
-  have htp := congrArg FullHdrCfg.trail_pos hcfg
-  dsimp only [FullHdr.cfg] at hv hph hfl hlv hrs htr htp
-  unfold AssignMem
-  dsimp only [FullHdr.At]
-  rw [hv, hph, hfl, hlv, hrs, htr, htp]
-  exact sep_ac hm
+  rw [assignMem_cfg_eq hcfg]; fperm hm
 
 private def assignTailExpr (p : BitVec 64) (h : FullHdr) (lit : BitVec 32) :
     Expr Val Cont [] :=
@@ -239,7 +222,7 @@ private theorem kissat_assign_at_level_lvl0_wp (Γ : Env)
   have hxor : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by grind
   have hxor_div : (lit.toNat ^^^ 1) / 2 = lit.toNat / 2 := nat_xor1_div2 lit.toNat
   have hm0 : (AssignMem p h vals ph fl lvl rsns trl tpos ⋆
-      (AssignDeactExtraMem h qp qn qs hp ps sc ⋆ R)) m := sep_ac hm
+      (AssignDeactExtraMem h qp qn qs hp ps sc ⋆ R)) m := by fperm hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -334,16 +317,13 @@ private theorem kissat_assign_at_level_lvl0_wp (Γ : Env)
                               array (t := i32) h_u.reason rsns' ⋆ array (t := i32) h_u.trail trl ⋆
                               array (t := i32) h_u.trail_pos tpos ⋆ R)) m_x := by
                           intro m_x hm_x
-                          have hqp := congrArg FullHdrCfg.q_prev hcfg_u
-                          have hqn := congrArg FullHdrCfg.q_next hcfg_u
-                          have hqs := congrArg FullHdrCfg.q_stamp hcfg_u
-                          have hhp := congrArg FullHdrCfg.heap hcfg_u
-                          have hps := congrArg FullHdrCfg.pos hcfg_u
-                          have hsc := congrArg FullHdrCfg.score hcfg_u
-                          dsimp only [FullHdr.cfg] at hqp hqn hqs hhp hps hsc
-                          rw [← hqp, ← hqn, ← hqs, ← hhp, ← hps, ← hsc] at hm_x
-                          dsimp only [deactivateMem, FullHdr.At]
-                          exact sep_ac hm_x
+                          rw [show h.q_prev = h_u.q_prev from congrArg (·.q_prev) hcfg_u.symm,
+                            show h.q_next = h_u.q_next from congrArg (·.q_next) hcfg_u.symm,
+                            show h.q_stamp = h_u.q_stamp from congrArg (·.q_stamp) hcfg_u.symm,
+                            show h.heap = h_u.heap from congrArg (·.heap) hcfg_u.symm,
+                            show h.pos = h_u.pos from congrArg (·.pos) hcfg_u.symm,
+                            show h.score = h_u.score from congrArg (·.score) hcfg_u.symm] at hm_x
+                          fperm [deactivateMem] hm_x
                         rw [← hh_u] at hm_g3
                         try rw [hdiv_nat] at hm_g3
                         clear hm0 hm_u' hm_p'
@@ -396,7 +376,7 @@ private theorem kissat_assign_at_level_lvl0_wp (Γ : Env)
                             unfold assignPostLvl0Mem
                             rw [hph_g] at hm_f
                             rw [assignDeactExtra_congr_cfg hcfg_f]
-                            exact sep_ac hm_f
+                            fperm hm_f
                           exact hPost unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m_f
                             hfl' hqp' hqn' hhp' hps' hm_f'
                         · intro Js hJs
@@ -442,30 +422,16 @@ private theorem kissat_assign_at_level_lvl0_wp (Γ : Env)
                                 (array (t := i32) h.trail_pos tpos ⋆
                                 (AssignDeactExtraMem h_d qp' qn' qs hp' ps' sc ⋆
                                   R))))))))) m_d := by
-                              dsimp only [deactivateMem, AssignDeactExtraMem, FullHdr.At] at hm_d ⊢
-                              have h1 : array (t := i8) h_d.values vals' =
-                                  array (t := i8) h.values vals' :=
-                                congrArg (fun c => array (t := i8) c.values vals') hcfg_d
-                              have h2 : array (t := i8) h_u.phases ph_g =
-                                  array (t := i8) h.phases ph_g :=
-                                congrArg (fun c => array (t := i8) c.phases ph_g) hcfg_u
-                              have h3 : array (t := i32) h_d.flags fl' =
-                                  array (t := i32) h.flags fl' :=
-                                congrArg (fun c => array (t := i32) c.flags fl') hcfg_d
-                              have h4 : array (t := i32) h_u.level lvl' =
-                                  array (t := i32) h.level lvl' :=
-                                congrArg (fun c => array (t := i32) c.level lvl') hcfg_u
-                              have h5 : array (t := i32) h_u.reason rsns' =
-                                  array (t := i32) h.reason rsns' :=
-                                congrArg (fun c => array (t := i32) c.reason rsns') hcfg_u
-                              have h6 : array (t := i32) h_u.trail trl =
-                                  array (t := i32) h.trail trl :=
-                                congrArg (fun c => array (t := i32) c.trail trl) hcfg_u
-                              have h7 : array (t := i32) h_u.trail_pos tpos =
-                                  array (t := i32) h.trail_pos tpos :=
-                                congrArg (fun c => array (t := i32) c.trail_pos tpos) hcfg_u
-                              rw [h1, h2, h3, h4, h5, h6, h7] at hm_d
-                              exact sep_ac hm_d
+                              unfold deactivateMem at hm_d
+                              rw [show h_d.values = h.values from congrArg (·.values) hcfg_d,
+                                show h_u.phases = h.phases from congrArg (·.phases) hcfg_u,
+                                show h_d.flags = h.flags from congrArg (·.flags) hcfg_d,
+                                show h_u.level = h.level from congrArg (·.level) hcfg_u,
+                                show h_u.reason = h.reason from congrArg (·.reason) hcfg_u,
+                                show h_u.trail = h.trail from congrArg (·.trail) hcfg_u,
+                                show h_u.trail_pos = h.trail_pos from congrArg (·.trail_pos) hcfg_u]
+                                at hm_d
+                              fperm [AssignDeactExtraMem] hm_d
                             sym =>
                               fsteps_nogrp
                               ftactic =>
@@ -475,18 +441,12 @@ private theorem kissat_assign_at_level_lvl0_wp (Γ : Env)
                                     h_a.cfg = h_u.cfg).trans hcfg_u
                                 rename_i hm_a
                                 rw [h_d_unf] at hm_a
-                                refine ⟨unass', qsi', qss', qf', ql', hl', fl',
-                                  qp', qn', hp', ps', hfl', hqp', hqn', hhp', hps', ?_⟩
-                                have hv := congrArg FullHdrCfg.values hcfg_a
-                                have hph := congrArg FullHdrCfg.phases hcfg_a
-                                have hfl := congrArg FullHdrCfg.flags hcfg_a
-                                have hlv := congrArg FullHdrCfg.level hcfg_a
-                                have hrs := congrArg FullHdrCfg.reason hcfg_a
-                                have htr := congrArg FullHdrCfg.trail hcfg_a
-                                have htp := congrArg FullHdrCfg.trail_pos hcfg_a
-                                dsimp only [FullHdr.cfg, h_a, h_d] at hv hph hfl hlv hrs htr htp
-                                rw [hv, hph, hfl, hlv, hrs, htr, htp]
-                                exact sep_ac hm_a
+                                exact ⟨unass', qsi', qss', qf', ql', hl', fl',
+                                  qp', qn', hp', ps', hfl', hqp', hqn', hhp', hps', by
+                                    change (AssignMem p h_a vals' ph_g fl' lvl' rsns' trl tpos ⋆
+                                      (AssignDeactExtraMem h_d qp' qn' qs hp' ps' sc ⋆ R)) _
+                                    rw [assignMem_cfg_eq hcfg_a]
+                                    fperm [AssignDeactExtraMem] hm_a⟩
                 · intro J2 hJ2
                   sym =>
                     fsteps_nogrp

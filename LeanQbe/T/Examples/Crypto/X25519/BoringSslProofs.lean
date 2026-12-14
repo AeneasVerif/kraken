@@ -708,18 +708,14 @@ private theorem bsslCallCswap4K_ct {rs : List Ty} {Q : PostG LeakTrace rs} {X : 
 
 attribute [local irreducible] callCswap4Leak feBinCallLeak feMulA24BodyLeak
 
-local macro "bssl_step_sqr_ct" : tactic => `(tactic|
-  refine callPure4_ct "fe_sqr" feSqrBodyLeak x25519BsslFieldCtEnv.sqr
-    _ _ _ _ _ fun _ _ _ _ => ?_)
-local macro "bssl_step_mul_ct" : tactic => `(tactic|
-  refine callFeBinPtK_ct "fe_mul_pt" feMulPtBodyLeak x25519BsslFieldCtEnv.mulPt
-    rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ hm => ?_)
-local macro "bssl_step_add_ct" : tactic => `(tactic|
-  refine callFeBinPtK_ct "fe_add_pt" load4Leak x25519BsslFieldCtEnv.addPt
-    rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ hm => ?_)
-local macro "bssl_step_sub_ct" : tactic => `(tactic|
-  refine callFeBinPtK_ct "fe_sub_pt" load4Leak x25519BsslFieldCtEnv.subPt
-    rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ hm => ?_)
+local fc_recipe! sqr := "refine callPure4_ct \"fe_sqr\" feSqrBodyLeak \
+  x25519BsslFieldCtEnv.sqr _ _ _ _ _ fun _ _ _ _ => ?_"
+local fc_recipe! mul := "refine callFeBinPtK_ct \"fe_mul_pt\" feMulPtBodyLeak \
+  x25519BsslFieldCtEnv.mulPt rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ _ => ?_"
+local fc_recipe! add := "refine callFeBinPtK_ct \"fe_add_pt\" load4Leak \
+  x25519BsslFieldCtEnv.addPt rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ _ => ?_"
+local fc_recipe! sub := "refine callFeBinPtK_ct \"fe_sub_pt\" load4Leak \
+  x25519BsslFieldCtEnv.subPt rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ _ => ?_"
 
 private theorem bsslLadderArithK_ct {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
     {m : Mem 64} {tr : LeakTrace}
@@ -745,13 +741,12 @@ private theorem bsslLadderArithK_ct {rs : List Ty} {Q : PostG LeakTrace rs} {X :
   unfold ladderArithK callFeAddK callFeSubK callFeMulK
   refine callFeBinPtK_ct "fe_add_pt" load4Leak x25519BsslFieldCtEnv.addPt
     htmp0 hm0 _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ _ => ?_
-  bssl_step_sqr_ct; bssl_step_sub_ct; bssl_step_sqr_ct; bssl_step_sub_ct
-  bssl_step_add_ct; bssl_step_sub_ct; bssl_step_mul_ct; bssl_step_mul_ct
-  bssl_step_add_ct; bssl_step_sqr_ct; bssl_step_sub_ct; bssl_step_sqr_ct
-  bssl_step_mul_ct; bssl_step_mul_ct
+  frecipe sqr; frecipe sub; frecipe sqr; frecipe sub; frecipe add; frecipe sub
+  frecipe mul; frecipe mul; frecipe add; frecipe sqr; frecipe sub; frecipe sqr
+  frecipe mul; frecipe mul
   refine callPure4_ct "fe_mul_a24" feMulA24BodyLeak (fun _ _ _ _ _ h => h) _ _ _ _ _
     fun _ _ _ _ => ?_
-  bssl_step_add_ct; bssl_step_mul_ct
+  frecipe add; frecipe mul
   rename_i hmF
   have hk' := fun a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3 d0 d1 d2 d3 =>
     hk a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3 d0 d1 d2 d3 _ _ rfl hmF

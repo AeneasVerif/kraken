@@ -24,7 +24,7 @@ meta import LeanQbe.T.Native.Std3Guard
 Pure Tier-0, ISA-free, solver-free, strictly `<= std3` (`0` `sorry`, `0` warnings, `#assert_std3`
 on every public theorem) auditor-facing specification and post-P&R silicon trace bridge for the
 **`TV0Bio-Harvard`** (`tt_um_tv0bio_harvard`) `4×2` Tiny Tapeout flagship (`50`-bit inputs = `18`
-TT pads + `32` SRAM `A_DOUT`, `1,172` Pure-FFs = `155` AON + `1,017` clock-gated behind 1-level
+TT pads + `32` SRAM `A_DOUT`, `1,264` Pure-FFs = `171` AON + `1,093` clock-gated behind 1-level
 `sg13g2_lgcp_1` ICGs, `104`-bit boundary outputs = `24` TT pads + `80` foundry
 `RM_IHPSG13_1P_256x32` pins):
 1. **Multi-Cycle `104`-Bit Boundary Trace Equivalence (`tv0BioHarvard_silicon_traceEquiv`).**
@@ -64,10 +64,10 @@ open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard
 
 @[expose] public section
 
-/-! ## 1. Multi-Cycle Silicon Evaluators (`1,172` Pure-FFs, `104`-Bit Boundary) -/
+/-! ## 1. Multi-Cycle Silicon Evaluators (`1,264` Pure-FFs, `104`-Bit Boundary) -/
 
 /-- Physical post-P&R silicon transition function type for `TV0Bio-Harvard`
-(`1,172` FFs, `50`-bit TT+SRAM input, `104`-bit TT+SRAM boundary output). -/
+(`1,264` FFs, `50`-bit TT+SRAM input, `104`-bit TT+SRAM boundary output). -/
 abbrev Tv0HarvardSiliconStep : Type :=
   BitVec tv0HarvardSocStateTy.size → Tv0HarvardSocIn.qtype.interp →
     BitVec tv0HarvardSocStateTy.size × BitVec Tv0HarvardBoundaryOut.qtype.size
@@ -103,7 +103,7 @@ def tv0HarvardSiliconOutAt (siliconStep : Tv0HarvardSiliconStep)
 
 /-! ## 2. Multi-Cycle Trace Equivalence & Closed-Loop Foundry SRAM Transfer (`<= std3`) -/
 
-/-- Fixed-initial-state multi-cycle bisimulation across all `1,172` FFs and `104` boundary pins. -/
+/-- Fixed-initial-state multi-cycle bisimulation across all `1,264` FFs and `104` boundary pins. -/
 theorem tv0BioHarvard_silicon_traceEquiv_of_related
     {siliconStep : Tv0HarvardSiliconStep}
     {rmap : Fin tv0HarvardSocStateTy.size → Fin tv0HarvardSocStateTy.size}
@@ -139,7 +139,7 @@ theorem tv0BioHarvard_silicon_traceEquiv_of_related
   rw [← hOutBits, decodeTv0HarvardOut_boundaryPack]
 
 /-- **Multi-Cycle Post-P&R Trace Equivalence (`tv0BioHarvard_silicon_traceEquiv`, `<= std3`):**
-For EVERY arbitrary power-on bitvector `a0 : BitVec 1172`, there exists a matching Quartz state
+For EVERY arbitrary power-on bitvector `a0 : BitVec 1264`, there exists a matching Quartz state
 `q0` such that across EVERY infinite input stream and EVERY cycle `t : Nat`, Quartz and post-P&R
 silicon stay `RMap`-related and all `104` TT+SRAM boundary pins match bit-for-bit. -/
 theorem tv0BioHarvard_silicon_traceEquiv
@@ -355,7 +355,7 @@ theorem canonicalTv0BioHarvardAssumptions_valid :
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Master auditor-facing post-P&R silicon correctness & safety certificate for **`TV0Bio-Harvard`**
-(`1,172` Pure-FFs = `155` AON + `1,017` gated behind 1-level `sg13g2_lgcp_1` ICGs, `1` cut-blackbox
+(`1,264` Pure-FFs = `171` AON + `1,093` gated behind 1-level `sg13g2_lgcp_1` ICGs, `1` cut-blackbox
 `RM_IHPSG13_1P_256x32` SRAM macro, `104` physical + SRAM boundary output pins). -/
 structure Tv0BioHarvardSiliconCert
     (pdkAudit : Prop)
@@ -369,7 +369,7 @@ structure Tv0BioHarvardSiliconCert
   assumptionsOk : PropOf canonicalTv0BioHarvardAssumptions_valid
   nlSha256 : sha256Digest nlBs = expectedSha256
   layoutAndBijection :
-    tv0HarvardSocStateTy.size = 1172 ∧
+    tv0HarvardSocStateTy.size = 1264 ∧
     tv0HarvardSocStateTy.hasNoPadding = true ∧
     Tv0HarvardSocIn.qtype.size = 50 ∧
     Tv0HarvardBoundaryOut.qtype.size = 104 ∧

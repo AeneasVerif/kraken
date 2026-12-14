@@ -35,18 +35,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.Src.Internal
 
-private theorem sep_ws_split {A B1 B2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B1 ⋆ B2) ⋆ R) m) : (A ⋆ B2 ⋆ (B1 ⋆ R)) m := sep_ac h
-
-private theorem sep_ws_merge {A B1 B2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B2 ⋆ (B1 ⋆ R)) m) : (A ⋆ (B1 ⋆ B2) ⋆ R) m := sep_ac h
-
-private theorem sep_ws_for_hdr {A H E C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ H ⋆ E ⋆ C ⋆ R) m) : (H ⋆ E ⋆ (A ⋆ C ⋆ R)) m := sep_ac h
-
-private theorem sep_ws_from_hdr {H E A C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ E ⋆ (A ⋆ C ⋆ R)) m) : (A ⋆ E ⋆ H ⋆ C ⋆ R) m := sep_ac h
-
 private theorem initWorkspaceHdrOk_of_state {h : FullHdr} {hp : BitVec 64} {availHdr : Nat}
     {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {j : Nat} {rest : List UInt8}
     {fuel : BitVec 64}
@@ -107,28 +95,16 @@ private theorem initWorkspaceHdrOk_of_state {h : FullHdr} {hp : BitVec 64} {avai
     , incons_eq := hinc
     , probing_eq := hprb }
 
-private theorem sep_ws_mono3 {A B P P' R : Mem 64 → Prop}
-    (h : ∀ m, P m → P' m) {m : Mem 64}
-    (hm : (A ⋆ B ⋆ P ⋆ R) m) : (A ⋆ B ⋆ P' ⋆ R) m := by
-  have hm1 : (P ⋆ (A ⋆ B ⋆ R)) m := sep_ac hm
-  exact sep_ac (sep_mono h hm1)
-
-private theorem sep_ws_mono4 {A B C P P' R : Mem 64 → Prop}
-    (h : ∀ m, P m → P' m) {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C ⋆ (P ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ (P' ⋆ R)) m := by
-  have hm1 : (P ⋆ (A ⋆ B ⋆ C ⋆ R)) m := sep_ac hm
-  exact sep_ac (sep_mono h hm1)
-
 private theorem sep_ws_ext_pull {A B C R : Mem 64 → Prop} {P : List (BitVec 64) → Mem 64 → Prop}
     {m : Mem 64}
     (hm : (A ⋆ B ⋆ C ⋆ ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ P ext m) ⋆ R)) m) :
     ∃ ext : List (BitVec 64), ext.length = 288 ∧ (A ⋆ B ⋆ P ext ⋆ C ⋆ R) m := by
   have hm1 : ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ P ext m) ⋆
-      (A ⋆ B ⋆ C ⋆ R)) m := sep_ac hm
+      (A ⋆ B ⋆ C ⋆ R)) m := by fperm hm
   rw [sep_ex_l] at hm1
   obtain ⟨ext, hm2⟩ := hm1
   rw [sep_pure_l] at hm2
-  exact ⟨ext, hm2.1, sep_ac hm2.2⟩
+  exact ⟨ext, hm2.1, by fperm hm2.2⟩
 
 private theorem init_ws_repack_ext {work_base cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {avail j : Nat} {rest : List UInt8} {fuel : BitVec 64} {hd : FullHdr} {R : Mem 64 → Prop}
@@ -145,13 +121,12 @@ private theorem init_ws_repack_ext {work_base cnf_ptr : BitVec 64} {cnfBytes : L
   let hp := work_base + 2304#64
   have hm_reg : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆
       region (hp + 1152#64) (avail - 3456) ⋆ (region work_base (8 * 288) ⋆ R)) m := by
-    rw [show (8 * 288 : Nat) = 2304 from rfl]
-    have hm1 := sep_ws_mono3
-      (fun _ => Proofs.Internal.initStateArrsMem_to_region (initGeom_of_hdrOk hsOk) a) hm
-    rwa [show avail - 2304 - 1152 = avail - 3456 by omega] at hm1
+    rw [show (8 * 288 : Nat) = 2304 from rfl, show avail - 3456 = avail - 2304 - 1152 by omega]
+    sep_frame hm
+    exact fun _ => Proofs.Internal.initStateArrsMem_to_region (initGeom_of_hdrOk hsOk) a
   have hm1 : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆ region (hp + 1152#64) (avail - 3456) ⋆
-      ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ array64 work_base ext m) ⋆ R)) m :=
-    sep_ws_mono4 (fun _ hr => region_to_array64 288 (by decide) hr) hm_reg
+      ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ array64 work_base ext m) ⋆ R)) m := by
+    sep_frame hm_reg; exact fun _ => region_to_array64 288 (by decide)
   exact sep_ws_ext_pull hm1
 
 private theorem init_ws_tiers_ok {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init" tiersInitSpec)
@@ -190,7 +165,7 @@ private theorem init_ws_tiers_ok {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init"
   have hwm : (wmMem false hp hd.switched ext ⋆ rf) m' := by
     have heq := congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp ext
       (bytes cnf_ptr cnfBytes ⋆ region (hp + 1152#64) (avail - 3456) ⋆ R)) m'
-    exact heq.mp (sep_ws_for_hdr hm'_wm)
+    exact heq.mp (by fperm hm'_wm)
   refine ⟨hd.switched, ext, rf, hext_len, hwm, ?_⟩
   intro m'' hm''
   have hm''_hdr : (bytes cnf_ptr cnfBytes ⋆ array64 work_base (m6InitExt hd.switched) ⋆
@@ -198,8 +173,7 @@ private theorem init_ws_tiers_ok {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init"
     have heq := congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp (m6InitExt hd.switched)
       (bytes cnf_ptr cnfBytes ⋆ region (hp + 1152#64) (avail - 3456) ⋆ R)) m''
     have hm2 := heq.mpr hm''
-    rw [heq_base] at hm2
-    exact sep_ws_from_hdr hm2
+    rw [heq_base] at hm2; fperm hm2
   have hext'_len : (m6InitExt hd.switched).length = 288 := by
     simpa [m6ExtWords] using Proofs.Tiers.m6InitExt_len hd.switched
   exact hOk hd (m6InitExt hd.switched) j rest m'' hav3456 hext'_len
@@ -235,7 +209,9 @@ private theorem init_ws_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers_ini
   have hm_ext : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆
       initStateArrsMem hd (avail - 2304) a ⋆
       ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ array64 work_base ext m) ⋆ R)) m' :=
-    sep_ws_mono4 (fun _ hr => region_to_array64 288 (by decide) hr) hm'
+    by
+      rw [show (2304 : Nat) = 8 * 288 from rfl] at hm'
+      sep_frame hm'; exact fun _ => region_to_array64 288 (by decide)
   obtain ⟨ext, hext_len, hm'_ext⟩ := sep_ws_ext_pull hm_ext
   have heq_base : hp - 2304#64 = work_base := BitVec.add_sub_cancel work_base 2304#64
   have hm'_wm : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
@@ -248,7 +224,7 @@ private theorem init_ws_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers_ini
   have hwm : (wmMem false hp hd.switched ext ⋆ rf) m' := by
     have heq := congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp ext
       (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R)) m'
-    exact heq.mp (sep_ws_for_hdr hm'_wm)
+    exact heq.mp (by fperm hm'_wm)
   refine ⟨hd.switched, ext, rf, hext_len, hwm, ?_⟩
   intro m'' hm''
   have hm''_hdr : (bytes cnf_ptr cnfBytes ⋆ array64 work_base (m6InitExt hd.switched) ⋆
@@ -256,8 +232,7 @@ private theorem init_ws_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers_ini
     have heq := congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp (m6InitExt hd.switched)
       (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R)) m''
     have hm2 := heq.mpr hm''
-    rw [heq_base] at hm2
-    exact sep_ws_from_hdr hm2
+    rw [heq_base] at hm2; fperm hm2
   have hext'_len : (m6InitExt hd.switched).length = 288 := by
     simpa [m6ExtWords] using Proofs.Tiers.m6InitExt_len hd.switched
   exact hOk hd (m6InitExt hd.switched) a j rest m'' hav3456 hext'_len hsOk hm''_hdr
@@ -309,8 +284,7 @@ public theorem kissat_init_workspace_wp_gen (Γ : Env)
       exact region_split (by grind)
     have hsp : (bytes cnf_ptr cnfBytes ⋆ region hp (avail - 2304).toNat ⋆
         (region work_base 2304 ⋆ R)) m := by
-      rw [hreg] at hm
-      exact sep_ws_split hm
+      rw [hreg] at hm; fperm hm
     exact hTail hav3456 hhp_to hrem_to hreg hsp
 
 /-- WP soundness proof for `kissat_init_workspace`. -/
@@ -329,8 +303,7 @@ public theorem kissat_init_workspace_wp (Γ : Env)
   · intro m' hm' hNoHdr
     refine wp_jnz_of (fun h => Bool.noConfusion h) (fun _ => ?_)
     have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
-      rw [hreg]
-      exact sep_ws_merge hm'
+      rw [hreg]; fperm hm'
     exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
       have hlt := hNoHdr mv nc rest hp_
       rw [hrem_to] at hlt
@@ -357,8 +330,7 @@ public theorem kissat_init_workspace_full_wp (Γ : Env)
   · intro m' hm' hNoHdr
     refine wp_jnz_of (fun h => Bool.noConfusion h) (fun _ => ?_)
     have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
-      rw [hreg]
-      exact sep_ws_merge hm'
+      rw [hreg]; fperm hm'
     exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
       have hlt := hNoHdr mv nc rest hp_
       rw [hrem_to] at hlt

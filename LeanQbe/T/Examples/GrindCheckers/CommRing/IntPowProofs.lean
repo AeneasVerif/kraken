@@ -4,14 +4,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntPowStepProofs
+public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntMulLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
-# `GrindCheckers.CommRing.IntPowProofs`: Profile B Exponentiation WP Proof
+# `GrindCheckers.CommRing.IntPowProofs`: Profile B Exponentiation WP Proofs
 
-Proves `crp_int_op_pow_wp` (`<= std3`, `0` sorry), delegating the post-initialization
-`exp == 0` and `while (e > 0)` binary-exponentiation loop/exit to `intRpnKit` (`RpnEvalStepKit`).
+Proves `crp_int_pow_step_wp` and `crp_int_op_pow_wp` (`<= std3`, `0` sorry), specializing
+`CrpRpnKit.pow_step_wp` and delegating the post-initialization `exp == 0` / `while (e > 0)`
+exponentiation paths to `intRpnKit` (`RpnProofKit`, `RpnEvalStepKit`).
 -/
 
 set_option autoImplicit false
@@ -19,9 +21,42 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.Examples.GrindCheckers.Common
 
-open LeanQbe.T.Examples.GrindCheckers.Common
+local fc_recipe! pow_load_slot (off hlt hsep) := "
+  refine wp_add_sub_mul_add (wp_load_array64
+    (addr_pow_slot work $off _ (by decide) (by decide) hsp1' hspLe) $hlt $hsep ?_)
+"
+
+local fc_recipe! pow_store_slot (off hlt hmem m hm) := "
+  refine wp_add_sub_mul_add (wp_store_array64
+    (addr_pow_slot work $off _ (by decide) (by decide) hsp1' hspLe) $hlt $hmem fun $m $hm => ?_)
+"
+
+local fc_recipe! pow_store_imm (idx hlt hmem m hm) := "
+  refine wp_mul_add (wp_store_array64 (addr_mul8_imm work $idx) $hlt $hmem fun $m $hm => ?_)
+"
+
+/-- `crp_int_pow_step` satisfies `intPowStepSpec`. -/
+public theorem crp_int_pow_step_wp (Γ : Env)
+    (hMul : Γ.Has "crp_int_mul_slices" intMulSlicesSpec) :
+    ∀ xs m Q X, intPowStepSpec xs m Q X → Func.wp Γ crp_int_pow_step_body xs m Q X := by
+  rintro ⟨work, unit, e, ⟨⟩⟩ mem Q X hspec
+  rcases hspec with ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut,
+    R, hs⟩
+  rcases hs with ⟨hm, hwf, hideal, hePos, hrBnd, hcBnd, hQ⟩
+  refine func_wp_of_renameCalls bv64ToIntSym Γ crp_bv64_pow_step_body crp_int_pow_step_body
+    (work, unit, e, ()) mem Q X rfl ?_
+  refine intRpnKit.pow_step_wp (fun s => Γ (bv64ToIntSym s)) (int_has_mulSlices hMul)
+    (work, unit, e, ()) mem Q X
+    ⟨hdr, ⟨pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut⟩, R, hm, hwf,
+      (intRpnKit_ideal_iff _ _).mpr hideal, hePos, hrBnd, hcBnd,
+      fun r hdr' st' m' hm' hpost => hQ r hdr' st'.pool st'.tmon st'.tcoef st'.tmpMon st'.tmpCoef
+        st'.ix st'.ix2 st'.bnPool st'.bnA st'.bnB st'.bnOut m' hm' fun hr => ?_⟩
+  obtain ⟨hwf', hideal', hext', h2, h4, hstk, hr', hc', hden⟩ := hpost hr
+  exact ⟨hwf', (intRpnKit_ideal_iff _ _).mp hideal', hext', h2, h4, hstk, hr', hc',
+    fun {α : Type} [inst : CommRing α] ctx => hden ⟨α, inst⟩ ctx⟩
+
 private theorem addr_pow_slot (p : BitVec 64) (c : Nat) (sp : BitVec 64)
     (hc1 : 1 ≤ c) (hc : c ≤ 256) (h1 : 1 ≤ sp.toNat) (h64 : sp.toNat ≤ 64) :
     p + (BitVec.ofNat 64 c + sp - 1) * 8 = p + BitVec.ofNat 64 (8 * (c + (sp.toNat - 1))) := by
@@ -36,6 +71,7 @@ private theorem addr_pow_slot (p : BitVec 64) (c : Nat) (sp : BitVec 64)
     have _ := hc1; omega
   exact Common.addr_mul8 p _ _ hsub
 
+/-- `crp_int_op_pow` satisfies `intOpPowSpec`. -/
 public theorem crp_int_op_pow_wp (Γ : Env)
     (hPowStep : Γ.Has "crp_int_pow_step" intPowStepSpec) :
     ∀ xs m Q X, intOpPowSpec xs m Q X → Func.wp Γ crp_int_op_pow_body xs m Q X := by
@@ -72,12 +108,9 @@ public theorem crp_int_op_pow_wp (Γ : Env)
     hhL ▸ Nat.lt_trans (Nat.add_lt_add_left hspMlt 128) (by decide)
   have hhI : 192 + ((hdr[2]'hh2).toNat - 1) < hdr.length :=
     hhL ▸ Nat.lt_trans (Nat.add_lt_add_left hspMlt 192) (by decide)
-  refine wp_add_sub_mul_add (wp_load_array64
-    (addr_pow_slot work 64 _ (by decide) (by decide) hsp1' hspLe) hhB (sep3_1 hsep) ?_)
-  refine wp_add_sub_mul_add (wp_load_array64
-    (addr_pow_slot work 128 _ (by decide) (by decide) hsp1' hspLe) hhLv (sep3_1 hsep) ?_)
-  refine wp_add_sub_mul_add (wp_load_array64
-    (addr_pow_slot work 192 _ (by decide) (by decide) hsp1' hspLe) hhI (sep3_1 hsep) ?_)
+  frecipe pow_load_slot 64 hhB (sep3_1 hsep)
+  frecipe pow_load_slot 128 hhLv (sep3_1 hsep)
+  frecipe pow_load_slot 192 hhI (sep3_1 hsep)
   refine wp_mul_add (wp_load_array64 (i := 1) (addr_mul8_imm work 1) hh1 (sep3_1 hsep) ?_)
   refine wp_jnz_uge (fun _ => hfail) fun httLt' => ?_
   have httLt : (hdr.getD 1 0#64).toNat < unit.toNat := httEq ▸ httLt'
@@ -99,15 +132,9 @@ public theorem crp_int_op_pow_wp (Γ : Env)
     int_op_pow_init_one hhL hpL htmL htcL hbpL hwf hideal rfl httLt hu58 hpkM hpkC hpkH1
   refine wp_jnz_eq (fun hcExp0 => ?_) fun hcExpNe => ?_
   · -- exp == 0
-    refine wp_add_sub_mul_add (wp_store_array64
-      (addr_pow_slot work 64 _ (by decide) (by decide) hsp1' hspLe) (set_lt hhB)
-      hm3 fun m4 hm4 => ?_)
-    refine wp_add_sub_mul_add (wp_store_array64
-      (addr_pow_slot work 128 _ (by decide) (by decide) hsp1' hspLe) (set_lt (set_lt hhLv))
-      hm4 fun m5 hm5 => ?_)
-    refine wp_add_sub_mul_add (wp_store_array64
-      (addr_pow_slot work 192 _ (by decide) (by decide) hsp1' hspLe)
-      (set_lt (set_lt (set_lt hhI))) hm5 fun mF hmF => ?_)
+    frecipe pow_store_slot 64 (set_lt hhB) hm3 m4 hm4
+    frecipe pow_store_slot 128 (set_lt (set_lt hhLv)) hm4 m5 hm5
+    frecipe pow_store_slot 192 (set_lt (set_lt (set_lt hhI))) hm5 mF hmF
     dsimp only [Arg.val] at hcExp0 hmF
     have hpkH4 : ((((hdr.set 1 (hdr[1]'hh1 + 1)).set (64 + ((hdr[2]'hh2).toNat - 1))
         (hdr[1]'hh1)).set (128 + ((hdr[2]'hh2).toNat - 1)) 1).set
@@ -138,14 +165,10 @@ public theorem crp_int_op_pow_wp (Γ : Env)
     have hh11 : 11 < hdr.length := hhL ▸ by decide
     have hh12 : 12 < hdr.length := hhL ▸ by decide
     have hh13 : 13 < hdr.length := hhL ▸ by decide
-    refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 10) (set_lt hh10)
-      hm3 fun m4 hm4 => ?_)
-    refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 11) (set_lt (set_lt hh11))
-      hm4 fun m5 hm5 => ?_)
-    refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 12)
-      (set_lt (set_lt (set_lt hh12))) hm5 fun m6 hm6 => ?_)
-    refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 13)
-      (set_lt (set_lt (set_lt (set_lt hh13)))) hm6 fun mF hmF => ?_)
+    frecipe pow_store_imm 10 (set_lt hh10) hm3 m4 hm4
+    frecipe pow_store_imm 11 (set_lt (set_lt hh11)) hm4 m5 hm5
+    frecipe pow_store_imm 12 (set_lt (set_lt (set_lt hh12))) hm5 m6 hm6
+    frecipe pow_store_imm 13 (set_lt (set_lt (set_lt (set_lt hh13)))) hm6 mF hmF
     dsimp only [Arg.val] at hmF
     have hwmF := hre _ _ _ mF
       (len_set (len_set (len_set (len_set (len_set hhL)))))

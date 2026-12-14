@@ -47,9 +47,9 @@ private theorem bv64WorkMem_split_hptc4 {work unit : BitVec 64}
     array64 (bv64PtrIx work unit) ix ⋆
     array64 (bv64PtrIx2 work unit) ix2 ⋆ R
   refine ⟨h1, h2, h3, h4, h10, tailP, ?_, fun _ _ _ _ _ hh' hp' htm' htc' hm' => ?_⟩
-  · simp only [tailP, sep_assoc] at hsep ⊢; exact hsep
+  · dsimp only [tailP]; fperm hsep
   · refine bv64WorkMem_of_sep hh' hp' htm' htc' h5 h6 h7 h8 h9 h10 ?_
-    simp only [tailP, sep_assoc] at hm' ⊢; exact hm'
+    dsimp only [tailP] at hm'; fperm hm'
 
 private theorem bv64StkList_ext {unit : Nat}
     {hdr pool tmon tcoef hdr' pool' tmon' tcoef' : List (BitVec 64)}

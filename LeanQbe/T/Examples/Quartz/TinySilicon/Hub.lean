@@ -26,6 +26,7 @@ public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.FastMulDivSlim
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.ICacheHarvard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.KrakenHarvardRefinement
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.KrakenHarvardSpecBridge
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.MixedSigHarvard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.PeriphsHarvard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.QspiHarvard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.RvcZcbDecomp

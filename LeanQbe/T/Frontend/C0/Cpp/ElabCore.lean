@@ -36,6 +36,14 @@ namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
+/-- Optional implicit context parameter threaded at parameter slot 0 of every non-`extern "C"`,
+non-C-ABI-`fnPtr` function, method, constructor, destructor, lambda, and synthesized helper in a
+C++0 translation unit (e.g., `contextParam := ("__lk_rt", "LkRuntime *")`). -/
+public structure ContextParamCfg : Type where
+  name : String
+  tyStr : String
+  deriving Repr, BEq, Inhabited
+
 /-- Parsed options shared by `cpp0_core_decl!` and `cpp0_decl!` commands. -/
 public structure Cpp0DeclOptsCfg : Type where
   emitWf : Bool := false
@@ -46,6 +54,7 @@ public structure Cpp0DeclOptsCfg : Type where
   forceCompact : Bool := false
   forceExpose : Bool := false
   realFnPtr : Bool := true
+  contextParam : Option ContextParamCfg := none
   deriving Repr, BEq, Inhabited
 
 /-- Compile C++0 source with `compile` and pretty-print the desugared `C0.TranslationUnit`. -/

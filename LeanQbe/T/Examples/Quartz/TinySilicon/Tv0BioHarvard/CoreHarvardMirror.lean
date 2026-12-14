@@ -63,10 +63,10 @@ def coreHarvardOutToEffects (out : Tv0CoreHarvardOut) : HarvardStepEffects where
 
 /-- Pure Lean functional mirror of `qTv0CoreHarvard.interp` when `rstN = 1`, `en = 1`,
 `halted = 0`, `instrValid = 1`, `irqTake = 0`, `dbgEn = 0`, and `instr ≠ 0x30200073#32` (`MRET`). -/
-noncomputable def coreHarvardExecMirror (st : tv0CoreStateTy.interp) (instr : BitVec 32)
+noncomputable def coreHarvardExecMirror (st : tv0CoreHarvardStateTy.interp) (instr : BitVec 32)
     (isComp : BitVec 1) (rdata mulDivResult : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) :
-    tv0CoreStateTy.interp × Tv0CoreHarvardOut :=
+    (bioIn : BitVec 24) (cyc : BitVec 32) :
+    tv0CoreHarvardStateTy.interp × Tv0CoreHarvardOut :=
   let (regs, pcHi, _halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, _) := st
   let pc : BitVec 32 := pcHi ++ 0#1
   let opc   := instrOpcode instr
@@ -76,8 +76,8 @@ noncomputable def coreHarvardExecMirror (st : tv0CoreStateTy.interp) (instr : Bi
   let rs2   := instrRs2 instr
   let f7    := instrFunct7 instr
   let imm12 := instr.extractLsb' 20 12
-  let v1 := Spec.readRegBio (coreStateToArch st) bioIn cyc rs1
-  let v2 := Spec.readRegBio (coreStateToArch st) bioIn cyc rs2
+  let v1 := readRegBio24 st bioIn cyc rs1
+  let v2 := readRegBio24 st bioIn cyc rs2
   let rdOk  := Spec.isLegalReg rd
   let rs1Ok := Spec.isLegalReg rs1
   let rs2Ok := Spec.isLegalReg rs2
@@ -240,16 +240,21 @@ noncomputable def coreHarvardExecMirror (st : tv0CoreStateTy.interp) (instr : Bi
   let rdIdx4 := (rd.extractLsb' 0 4 - 1#4).toNat
   let regsUpd := if wrGpr then regs.modify rdIdx4 (fun _ => wbVal) else regs
   let wb8 := wbVal.extractLsb' 0 8
-  let bioOutUpd :=
-    if doWb && rd == 21#5 then (bioOut &&& ~~~bioMask) ||| (wb8 &&& bioMask)
-    else if doWb && rd == 22#5 then bioOut ||| (wb8 &&& bioMask)
-    else if doWb && rd == 23#5 then bioOut &&& (wb8 ||| ~~~bioMask)
+  let bioOutLo8 := bioOut.extractLsb' 0 8
+  let bioOutHi3 := bioOut.extractLsb' 8 3
+  let bioOutUpd : BitVec 11 :=
+    if doWb && rd == 21#5 then
+      wbVal.extractLsb' 8 3 ++ ((bioOutLo8 &&& ~~~bioMask) ||| (wb8 &&& bioMask))
+    else if doWb && rd == 22#5 then
+      (bioOutHi3 ||| wbVal.extractLsb' 8 3) ++ (bioOutLo8 ||| (wb8 &&& bioMask))
+    else if doWb && rd == 23#5 then
+      (bioOutHi3 &&& wbVal.extractLsb' 8 3) ++ (bioOutLo8 &&& (wb8 ||| ~~~bioMask))
     else bioOut
   let bioDirUpd  := if doWb && rd == 24#5 then wb8 else bioDir
   let bioMaskUpd := if doWb && rd == 25#5 then wb8 else bioMask
   let qwReqUpd   := BitVec.ofBool (doWb && rd == 20#5)
   let qwMskUpd   := if doWb && rd == 20#5 then wbVal.extractLsb' 0 4 else qwaitMsk
-  let stNext : tv0CoreStateTy.interp :=
+  let stNext : tv0CoreHarvardStateTy.interp :=
     if !instrOk then
       (regs, pcHi, 1#1, bioOut, bioDir, bioMask, 0#1, qwaitMsk, ())
     else
@@ -340,28 +345,39 @@ private theorem gprModify_proj_eq (regs : QVec (BitVec 32) 15) (j : Nat)
     · simp only [beq_false_of_ne h0, beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte]
       exact QVec.getD_modify_ne 0#32 regs (fun _ => wbVal) (by omega)
 
+private theorem bv11_cat_lo8 (b : BitVec 3) (lo : BitVec 8) :
+    ((b ++ lo : BitVec 11)).extractLsb' 0 8 = lo := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
+  simp [hi]
+
 private theorem writeRegBio_mirror_eq
     (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (nextPc : BitVec 32) (hEven : nextPc.getLsbD 0 = false)
     (rd : BitVec 5) (wbVal : BitVec 32) :
     let wrGpr := rd.toNat < 16 && rd != 0#5
     let rdIdx4 := (rd.extractLsb' 0 4 - 1#4).toNat
     let regsUpd := if wrGpr then regs.modify rdIdx4 (fun _ => wbVal) else regs
     let wb8 := wbVal.extractLsb' 0 8
-    let bioOutUpd :=
-      if rd == 21#5 then (bioOut &&& ~~~bioMask) ||| (wb8 &&& bioMask)
-      else if rd == 22#5 then bioOut ||| (wb8 &&& bioMask)
-      else if rd == 23#5 then bioOut &&& (wb8 ||| ~~~bioMask)
+    let bioOutLo8 := bioOut.extractLsb' 0 8
+    let bioOutHi3 := bioOut.extractLsb' 8 3
+    let bioOutUpd : BitVec 11 :=
+      if rd == 21#5 then
+        wbVal.extractLsb' 8 3 ++ ((bioOutLo8 &&& ~~~bioMask) ||| (wb8 &&& bioMask))
+      else if rd == 22#5 then
+        (bioOutHi3 ||| wbVal.extractLsb' 8 3) ++ (bioOutLo8 ||| (wb8 &&& bioMask))
+      else if rd == 23#5 then
+        (bioOutHi3 &&& wbVal.extractLsb' 8 3) ++ (bioOutLo8 &&& (wb8 ||| ~~~bioMask))
       else bioOut
     let bioDirUpd  := if rd == 24#5 then wb8 else bioDir
     let bioMaskUpd := if rd == 25#5 then wb8 else bioMask
     let qwReqUpd   := BitVec.ofBool (rd == 20#5)
     let qwMskUpd   := if rd == 20#5 then wbVal.extractLsb' 0 4 else qwaitMsk
-    let st : tv0CoreStateTy.interp :=
+    let st : tv0CoreHarvardStateTy.interp :=
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
-    let s0 : Tv0ArchState := { coreStateToArch st with qwaitReq := false }
-    coreStateToArch
+    let s0 : Tv0ArchState := { coreHarvardStateToArch st with qwaitReq := false }
+    coreHarvardStateToArch
       (regsUpd, nextPc.extractLsb' 1 31, 0#1, bioOutUpd, bioDirUpd, bioMaskUpd,
         qwReqUpd, qwMskUpd, ()) =
       { Spec.writeRegBio s0 rd wbVal with pc := nextPc } := by
@@ -377,25 +393,26 @@ private theorem writeRegBio_mirror_eq
                  rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
                  rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals
-    dsimp only [coreStateToArch, Spec.writeRegBio, regBioQWait, regBioGpVal, regBioGpSet,
+    dsimp only [coreHarvardStateToArch, Spec.writeRegBio, regBioQWait, regBioGpVal, regBioGpSet,
       regBioGpClr, regBioGpDir, regBioGpMsk]
     simp only [hPc]
     try rfl
+    try (congr 1; exact bv11_cat_lo8 _ _)
   all_goals
     congr 1
     exact gprModify_proj_eq regs _ (by decide) wbVal
 
 private theorem noWb_mirror_eq
     (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (nextPc : BitVec 32) (hEven : nextPc.getLsbD 0 = false) :
-    let st : tv0CoreStateTy.interp :=
+    let st : tv0CoreHarvardStateTy.interp :=
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
-    coreStateToArch
+    coreHarvardStateToArch
       (regs, nextPc.extractLsb' 1 31, 0#1, bioOut, bioDir, bioMask, 0#1, qwaitMsk, ()) =
-      { coreStateToArch st with pc := nextPc, qwaitReq := false } := by
+      { coreHarvardStateToArch st with pc := nextPc, qwaitReq := false } := by
   have hPc := bv32_reconstruct_even nextPc hEven
-  dsimp only [coreStateToArch]
+  dsimp only [coreHarvardStateToArch]
   simp only [hPc]
   rfl
 
@@ -598,14 +615,15 @@ private theorem opc_disjoint_cases (opc : BitVec 7) :
 /-! ## 3. Per-Opcode `coreHarvardExecMirror` Refinement Lemmas (`<= std3`) -/
 
 private theorem refines_lui (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = opcLui) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcLui) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
   rw [h]
   simp only [show (opcLui == opcLui) = true from rfl,
@@ -622,14 +640,15 @@ private theorem refines_lui (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
       (pcSeq_even pcHi isComp) (instrRd instr) (immU instr), rfl, rfl⟩
 
 private theorem refines_auipc (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = opcAuipc) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcAuipc) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
   rw [h]
   simp only [show (opcAuipc == opcLui) = false from rfl,
@@ -647,17 +666,18 @@ private theorem refines_auipc (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
       (pcSeq_even pcHi isComp) (instrRd instr) _, rfl, rfl⟩
 
 private theorem refines_jal (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = opcJal) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcJal) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
   rw [h]
-  have hPcEq : (coreStateToArch
+  have hPcEq : (coreHarvardStateToArch
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())).pc = pcHi ++ 0#1 := rfl
   simp only [hPcEq, show (opcJal == opcLui) = false from rfl,
     show (opcJal == opcAuipc) = false from rfl, show (opcJal == opcJal) = true from rfl,
@@ -677,19 +697,26 @@ private theorem refines_jal (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   · exact ⟨rfl, rfl, rfl⟩
 
 private theorem refines_jalr (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = opcJalr) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcJalr)
+    (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+             bioIn cyc (instrRs1 instr) =
+           Spec.readRegBio (coreHarvardStateToArch
+             (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+             (bioIn.extractLsb' 0 8) cyc (instrRs1 instr)) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
-  rw [h]
-  have hTgtEv : ((Spec.readRegBio (coreStateToArch
+  rw [h, hV1]
+  have hTgtEv : ((Spec.readRegBio (coreHarvardStateToArch
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
-      bioIn cyc (instrRs1 instr) + immI instr) &&& 0xFFFFFFFE#32).getLsbD 0 = false := by
+      (bioIn.extractLsb' 0 8) cyc (instrRs1 instr) + immI instr) &&& 0xFFFFFFFE#32).getLsbD 0 =
+      false := by
     simp
   simp only [show (opcJalr == opcLui) = false from rfl,
     show (opcJalr == opcAuipc) = false from rfl, show (opcJalr == opcJal) = false from rfl,
@@ -708,17 +735,28 @@ private theorem refines_jalr (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
     hTgtEv (instrRd instr) _, rfl, rfl⟩
 
 private theorem refines_branch (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = opcBranch) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcBranch)
+    (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+             bioIn cyc (instrRs1 instr) =
+           Spec.readRegBio (coreHarvardStateToArch
+             (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+             (bioIn.extractLsb' 0 8) cyc (instrRs1 instr))
+    (hV2 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+             bioIn cyc (instrRs2 instr) =
+           Spec.readRegBio (coreHarvardStateToArch
+             (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+             (bioIn.extractLsb' 0 8) cyc (instrRs2 instr)) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
-  rw [h]
-  have hPcEq : (coreStateToArch
+  rw [h, hV1, hV2]
+  have hPcEq : (coreHarvardStateToArch
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())).pc = pcHi ++ 0#1 := rfl
   simp only [hPcEq, show (opcBranch == opcLui) = false from rfl,
     show (opcBranch == opcAuipc) = false from rfl, show (opcBranch == opcJal) = false from rfl,
@@ -734,12 +772,12 @@ private theorem refines_branch (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
     cases Spec.isLegalReg (instrRs2 instr)
   all_goals try exact ⟨rfl, rfl, rfl⟩
   cases (BranchOp.ofBv (instrFunct3 instr)).eval
-      (Spec.readRegBio (coreStateToArch
+      (Spec.readRegBio (coreHarvardStateToArch
         (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
-        bioIn cyc (instrRs1 instr))
-      (Spec.readRegBio (coreStateToArch
+        (bioIn.extractLsb' 0 8) cyc (instrRs1 instr))
+      (Spec.readRegBio (coreHarvardStateToArch
         (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
-        bioIn cyc (instrRs2 instr)) <;>
+        (bioIn.extractLsb' 0 8) cyc (instrRs2 instr)) <;>
     cases h0 : ((pcHi ++ 0#1 : BitVec 32) + immB instr).getLsbD 0
   · simp only [Bool.true_and, Bool.false_and, Bool.not_false, Bool.not_true, Bool.true_or,
       Bool.false_eq_true, ↓reduceIte]
@@ -755,16 +793,22 @@ private theorem refines_branch (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   · exact ⟨rfl, rfl, rfl⟩
 
 private theorem refines_load (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = Spec.opcLoad) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = Spec.opcLoad)
+    (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+             bioIn cyc (instrRs1 instr) =
+           Spec.readRegBio (coreHarvardStateToArch
+             (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+             (bioIn.extractLsb' 0 8) cyc (instrRs1 instr)) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
-  rw [h]
+  rw [h, hV1]
   simp only [show (Spec.opcLoad == opcLui) = false from rfl,
     show (Spec.opcLoad == opcAuipc) = false from rfl,
     show (Spec.opcLoad == opcJal) = false from rfl,
@@ -779,25 +823,36 @@ private theorem refines_load (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   cases isValidLoadF3 (instrFunct3 instr) <;>
     cases Spec.isLegalReg (instrRs1 instr) <;>
     cases Spec.isLegalReg (instrRd instr) <;>
-    cases memAligned (Spec.readRegBio (coreStateToArch
+    cases memAligned (Spec.readRegBio (coreHarvardStateToArch
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
-      bioIn cyc (instrRs1 instr) + immI instr) (instrFunct3 instr)
+      (bioIn.extractLsb' 0 8) cyc (instrRs1 instr) + immI instr) (instrFunct3 instr)
   all_goals try exact ⟨rfl, rfl, rfl⟩
   simp only [Bool.true_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   exact ⟨writeRegBio_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
     (pcSeq_even pcHi isComp) (instrRd instr) _, rfl, rfl⟩
 
 private theorem refines_store (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = Spec.opcStore) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = Spec.opcStore)
+    (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+             bioIn cyc (instrRs1 instr) =
+           Spec.readRegBio (coreHarvardStateToArch
+             (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+             (bioIn.extractLsb' 0 8) cyc (instrRs1 instr))
+    (hV2 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+             bioIn cyc (instrRs2 instr) =
+           Spec.readRegBio (coreHarvardStateToArch
+             (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+             (bioIn.extractLsb' 0 8) cyc (instrRs2 instr)) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
-  rw [h]
+  rw [h, hV1, hV2]
   simp only [show (Spec.opcStore == opcLui) = false from rfl,
     show (Spec.opcStore == opcAuipc) = false from rfl,
     show (Spec.opcStore == opcJal) = false from rfl,
@@ -813,25 +868,31 @@ private theorem refines_store (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
   cases isValidStoreF3 (instrFunct3 instr) <;>
     cases Spec.isLegalReg (instrRs1 instr) <;>
     cases Spec.isLegalReg (instrRs2 instr) <;>
-    cases memAligned (Spec.readRegBio (coreStateToArch
+    cases memAligned (Spec.readRegBio (coreHarvardStateToArch
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
-      bioIn cyc (instrRs1 instr) + immS instr) (instrFunct3 instr)
+      (bioIn.extractLsb' 0 8) cyc (instrRs1 instr) + immS instr) (instrFunct3 instr)
   all_goals try exact ⟨rfl, rfl, rfl⟩
   simp only [Bool.true_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   exact ⟨noWb_mirror_eq regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk _
     (pcSeq_even pcHi isComp), rfl, rfl⟩
 
 private theorem refines_opImm (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = opcOpImm) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcOpImm)
+    (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+             bioIn cyc (instrRs1 instr) =
+           Spec.readRegBio (coreHarvardStateToArch
+             (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+             (bioIn.extractLsb' 0 8) cyc (instrRs1 instr)) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
-  rw [h, instr_imm12_eq, isHarvardZbbImm_mirror_eq]
+  rw [h, hV1, instr_imm12_eq, isHarvardZbbImm_mirror_eq]
   have hCode : (if instrFunct3 instr == 5#3 then (instrFunct7 instr).extractLsb' 5 1 else 0#1) =
       (if instrFunct3 instr == 5#3 && (instrFunct7 instr).getLsbD 5 then 1#1 else 0#1) := by
     cases (instrFunct3 instr == 5#3)
@@ -872,16 +933,27 @@ private theorem refines_opImm (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
       (pcSeq_even pcHi isComp) (instrRd instr) _, rfl, rfl⟩
 
 private theorem refines_op (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = opcOp) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = opcOp)
+    (hV1 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+             bioIn cyc (instrRs1 instr) =
+           Spec.readRegBio (coreHarvardStateToArch
+             (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+             (bioIn.extractLsb' 0 8) cyc (instrRs1 instr))
+    (hV2 : readRegBio24 (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+             bioIn cyc (instrRs2 instr) =
+           Spec.readRegBio (coreHarvardStateToArch
+             (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ()))
+             (bioIn.extractLsb' 0 8) cyc (instrRs2 instr)) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
-  rw [h, isHarvardZbbReg_mirror_eq]
+  rw [h, hV1, hV2, isHarvardZbbReg_mirror_eq]
   have hMulEq : (instrFunct7 instr == 1#7) = isHarvardMulDiv (instrFunct7 instr) := rfl
   have hClmEq : (instrFunct7 instr == 0x05#7 &&
       (instrFunct3 instr == 1#3 || instrFunct3 instr == 3#3)) =
@@ -954,14 +1026,15 @@ private theorem refines_op (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
     simp only [hClmBit]; rfl
 
 private theorem refines_fence (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) (h : instrOpcode instr = Spec.opcMiscM) :
+    (bioIn : BitVec 24) (cyc : BitVec 32) (h : instrOpcode instr = Spec.opcMiscM) :
     let st := (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
   dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
   rw [h]
   simp only [show (Spec.opcMiscM == opcLui) = false from rfl,
@@ -989,17 +1062,51 @@ private theorem refines_fence (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
 /-- Master functional mirror refinement (`coreHarvardExecMirror_refines_spec`, `<= std3`). -/
 theorem coreHarvardExecMirror_refines_spec
     (regs : QVec (BitVec 32) 15) (pcHi : BitVec 31)
-    (bioOut bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
+    (bioOut : BitVec 11) (bioDir bioMask : BitVec 8) (qwaitReq : BitVec 1) (qwaitMsk : BitVec 4)
     (instr : BitVec 32) (isComp : BitVec 1) (rdata mdRes : BitVec 32)
-    (bioIn : BitVec 8) (cyc : BitVec 32) :
-    let st : tv0CoreStateTy.interp :=
+    (bioIn : BitVec 24) (cyc : BitVec 32)
+    (hBio : coreBioCompat (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+              bioIn instr) :
+    let st : tv0CoreHarvardStateTy.interp :=
       (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
     let m := coreHarvardExecMirror st instr isComp rdata mdRes bioIn cyc
-    let sp := tv0HarvardStepWithMulDiv (coreStateToArch st) instr true (isComp == 1#1)
-                rdata bioIn cyc mdRes
-    coreStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧ m.2.nextPcFull = sp.1.pc := by
+    let sp := tv0HarvardStepWithMulDiv (coreHarvardStateToArch st) instr true (isComp == 1#1)
+                rdata (bioIn.extractLsb' 0 8) cyc mdRes
+    coreHarvardStateToArch m.1 = sp.1 ∧ coreHarvardOutToEffects m.2 = sp.2 ∧
+    m.2.nextPcFull = sp.1.pc := by
+  let st : tv0CoreHarvardStateTy.interp :=
+    (regs, pcHi, 0#1, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ())
+  have h1 : (instrOpcode instr = opcJalr ∨ instrOpcode instr = Spec.opcLoad ∨
+      instrOpcode instr = opcOpImm) →
+      readRegBio24 st bioIn cyc (instrRs1 instr) =
+        Spec.readRegBio (coreHarvardStateToArch st) (bioIn.extractLsb' 0 8) cyc
+          (instrRs1 instr) := by
+    intro hOpc
+    rcases hBio with ⟨hI, hO⟩ | hNo | ⟨_, hr1⟩ | ⟨hr1, _⟩
+    · exact readRegBio24_eq_spec_of_zeroHi st bioIn cyc _ hI hO
+    · exfalso; rcases hOpc with h | h | h <;>
+        (rcases hNo with h' | h' | h' | h' <;> (rw [h] at h'; cases h'))
+    · exact readRegBio24_eq_spec_of_gpr st bioIn cyc _ hr1
+    · exact readRegBio24_eq_spec_of_gpr st bioIn cyc _ hr1
+  have h2 : (instrOpcode instr = opcBranch ∨ instrOpcode instr = Spec.opcStore ∨
+      instrOpcode instr = opcOp) →
+      readRegBio24 st bioIn cyc (instrRs1 instr) =
+        Spec.readRegBio (coreHarvardStateToArch st) (bioIn.extractLsb' 0 8) cyc (instrRs1 instr) ∧
+      readRegBio24 st bioIn cyc (instrRs2 instr) =
+        Spec.readRegBio (coreHarvardStateToArch st) (bioIn.extractLsb' 0 8) cyc
+          (instrRs2 instr) := by
+    intro hOpc
+    rcases hBio with ⟨hI, hO⟩ | hNo | ⟨h1o, _⟩ | ⟨hr1, hr2⟩
+    · exact ⟨readRegBio24_eq_spec_of_zeroHi st bioIn cyc _ hI hO,
+             readRegBio24_eq_spec_of_zeroHi st bioIn cyc _ hI hO⟩
+    · exfalso; rcases hOpc with h | h | h <;>
+        (rcases hNo with h' | h' | h' | h' <;> (rw [h] at h'; cases h'))
+    · exfalso; rcases hOpc with h | h | h <;>
+        (rcases h1o with h' | h' | h' <;> (rw [h] at h'; cases h'))
+    · exact ⟨readRegBio24_eq_spec_of_gpr st bioIn cyc _ hr1,
+             readRegBio24_eq_spec_of_gpr st bioIn cyc _ hr2⟩
   rcases opc_disjoint_cases (instrOpcode instr) with
-    h | h | h | h | h | h | h | h | h | h | ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+    h | h | h | h | h | h | h | h | h | h | ⟨h1', h2', h3', h4', h5', h6', h7', h8', h9', h10'⟩
   · exact refines_lui regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
       mdRes bioIn cyc h
   · exact refines_auipc regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
@@ -1007,23 +1114,23 @@ theorem coreHarvardExecMirror_refines_spec
   · exact refines_jal regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
       mdRes bioIn cyc h
   · exact refines_jalr regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc h (h1 (Or.inl h))
   · exact refines_branch regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc h (h2 (Or.inl h)).1 (h2 (Or.inl h)).2
   · exact refines_load regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc h (h1 (Or.inr (Or.inl h)))
   · exact refines_store regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc h (h2 (Or.inr (Or.inl h))).1 (h2 (Or.inr (Or.inl h))).2
   · exact refines_opImm regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc h (h1 (Or.inr (Or.inr h)))
   · exact refines_op regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
-      mdRes bioIn cyc h
+      mdRes bioIn cyc h (h2 (Or.inr (Or.inr h))).1 (h2 (Or.inr (Or.inr h))).2
   · exact refines_fence regs pcHi bioOut bioDir bioMask qwaitReq qwaitMsk instr isComp rdata
       mdRes bioIn cyc h
   · dsimp only [coreHarvardExecMirror, tv0HarvardStepWithMulDiv, coreHarvardOutToEffects]
-    simp only [beq_false_of_ne h1, beq_false_of_ne h2, beq_false_of_ne h3,
-      beq_false_of_ne h4, beq_false_of_ne h5, beq_false_of_ne h6, beq_false_of_ne h7,
-      beq_false_of_ne h8, beq_false_of_ne h9, beq_false_of_ne h10,
+    simp only [beq_false_of_ne h1', beq_false_of_ne h2', beq_false_of_ne h3',
+      beq_false_of_ne h4', beq_false_of_ne h5', beq_false_of_ne h6', beq_false_of_ne h7',
+      beq_false_of_ne h8', beq_false_of_ne h9', beq_false_of_ne h10',
       Bool.false_and, Bool.or_false, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
     exact ⟨rfl, rfl, rfl⟩
 

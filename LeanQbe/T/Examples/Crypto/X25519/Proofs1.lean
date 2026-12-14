@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
 import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
 import LeanQbe.T.Logic.FrameCalc.HeadOpRules
 import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
@@ -180,12 +181,12 @@ end
 
 public section
 
-local macro "step_limbs" : tactic => `(tactic| (
+local fc_recipe! step_limbs := "
   repeat (first
     | refine wp_umulw_mk _ _ _ fun _ _ _ => ?_
     | refine wp_addc_mk _ _ _ _ fun _ _ _ => ?_
     | refine wp_subb_mk _ _ _ _ fun _ _ _ => ?_)
-  simp only [Arg.val, Bool.toNat_false, Nat.add_zero] at *))
+  simp only [Arg.val, Bool.toNat_false, Nat.add_zero] at *"
 
 theorem list4_bv_eq {xs : List (BitVec 64)} (h : xs.length = 4) :
     ∃ x0 x1 x2 x3, xs = [x0, x1, x2, x3] :=
@@ -219,7 +220,7 @@ private theorem condSubPK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       wp Γ Q X (k r0 r1 r2 r3) m) :
     wp Γ Q X (condSubPK x0 x1 x2 x3 k) m := by
   unfold condSubPK
-  step_limbs
+  frecipe step_limbs
   rename_i d0 w0 h0 d1 w1 h1 d2 w2 h2 d3 w3 h3
   have hsub := SatLimbMath.sub4_alg (B := 2 ^ 64) (by simpa using h0) h1 h2 h3
   have hp : p0.toNat + 2 ^ 64 * (p1.toNat + 2 ^ 64 * (p2.toNat + 2 ^ 64 * p3.toNat)) = p25519 := by
@@ -461,7 +462,7 @@ private theorem sqr4x4RegK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       wp Γ Q X (k r0 r1 r2 r3 r4 r5 r6 r7) m) :
     wp Γ Q X (sqr4x4RegK a0 a1 a2 a3 k) m := by
   unfold sqr4x4RegK
-  step_limbs
+  frecipe step_limbs
   rename_i o1 h01 hm1 l02 h02 hm2 t2 c01 ha01 l03 h03 hm3 t3 c02 ha02 t4 c03 ha03
     l12 h12 hm12 u3 cx0 hcx0 l13 h13 hm13 v4 ox0 hox0 u4 cx1 hcx1 v5 ox1 hox1 u5 cx2 hcx2
     l23 h23 hm23 w5 c23 hc23 w6 c24 hc24

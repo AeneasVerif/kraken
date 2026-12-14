@@ -788,9 +788,6 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
         ty := QualType.plain .bool
       })
     | "at", [idx] =>
-      if idx.fromConstPtrInt then
-        throw ("cannot index span::at with integer derived from 'const' pointer " ++
-          "(breaks immutable safety)")
       let it := unwrapUnscopedEnumTy ctx.sym idx.ty.stripRef.ty
       if !isIntOnlyTy it then
         throw s!"span::at index must be an integer type, got '{ppQualType idx.ty}'"
@@ -799,9 +796,6 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
         ty := elem, isLVal := true, isMemBacked := true
       })
     | "subspan", [off] =>
-      if off.fromConstPtrInt then
-        throw ("cannot pass integer derived from 'const' pointer to span::subspan " ++
-          "(breaks immutable safety)")
       let ot := unwrapUnscopedEnumTy ctx.sym off.ty.stripRef.ty
       if !isIntOnlyTy ot then
         throw s!"span::subspan offset must be an integer type, got '{ppQualType off.ty}'"
@@ -811,9 +805,6 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
         ty := QualType.plain (.span elem)
       })
     | "subspan", [off, cnt] =>
-      if off.fromConstPtrInt || cnt.fromConstPtrInt then
-        throw ("cannot pass integer derived from 'const' pointer to span::subspan " ++
-          "(breaks immutable safety)")
       let ot := unwrapUnscopedEnumTy ctx.sym off.ty.stripRef.ty
       let ct := unwrapUnscopedEnumTy ctx.sym cnt.ty.stripRef.ty
       if !isIntOnlyTy ot || !isIntOnlyTy ct then
@@ -1172,9 +1163,6 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
   | .assign (.index arr idx) op? rhs =>
     let ta ← chk ctx arr
     let ti ← chk ctx idx
-    if ta.fromConstPtrInt || ti.fromConstPtrInt then
-      throw ("cannot index pointer/array/span with integer derived from 'const' pointer " ++
-        "(breaks immutable safety)")
     -- `sp[i] = rhs` / `sp[i] += rhs` on mutable `span<T>`
     if let .span elem := ta.ty.stripRef.ty then
       if elem.isConst then
@@ -1204,9 +1192,6 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
   | .incDec (.index arr idx) isInc =>
     let ta ← chk ctx arr
     let ti ← chk ctx idx
-    if ta.fromConstPtrInt || ti.fromConstPtrInt then
-      throw ("cannot index pointer/array/span with integer derived from 'const' pointer " ++
-        "(breaks immutable safety)")
     if let .span elem := ta.ty.stripRef.ty then
       if elem.isConst then
         throw s!"cannot modify element of read-only 'span<{ppQualType elem}>'"
@@ -1609,9 +1594,6 @@ public partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks :
     resolveUserOperator? ctx ovOp opStr [ts]
 
   resolveIndex := fun ctx ta ti => do
-    if ta.fromConstPtrInt || ti.fromConstPtrInt then
-      throw ("cannot index pointer/array/span with integer derived from 'const' pointer " ++
-        "(breaks immutable safety)")
     match ta.ty.stripRef.ty with
     | .span elem =>
       let it := unwrapUnscopedEnumTy ctx.sym ti.ty.stripRef.ty

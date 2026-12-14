@@ -1,0 +1,22 @@
+# Build artifacts & simulation outputs
+build/
+results/logs/
+*.vvp
+*.vcd
+*.fst
+*.o
+*.elf
+*.bin
+*.hex
+*.dis
+obj_dir/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Editor / OS
+.DS_Store
+*.swp
+*~

@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Bitblast.DetReloc.Overlay
 import LeanQbe.T.Examples.Kissat.Proofs.Full
 import LeanQbe.T.Examples.Bitblast.Proofs.Full
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
-import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.FlatLemmas
 import Kraken.Mem
 
@@ -103,7 +102,6 @@ private theorem bvSolveBytes_lt128_eq {progPtr workPtr fuel : BitVec 64}
     detOutcome kbLinkedMod bvSolveBytesFn
       (progPtr, BitVec.ofNat 64 progBytes.length, workPtr, BitVec.ofNat 64 workInit.length,
         fuel, ()) m = ((0#64, ()), m) := by
-  have hwfit := hbuf.work_fit
   have halign : 64 ∣ workPtr.toNat := Nat.dvd_of_mod_eq_zero hbuf.work_align
   have hgen : ∀ (nm : Sym) (as rs : List Ty) (bd : Func as rs)
       (has : as = [i64, i64, i64, i64, i64]) (hrs : rs = [i64]),
@@ -116,36 +114,9 @@ private theorem bvSolveBytes_lt128_eq {progPtr workPtr fuel : BitVec 64}
         hrs ▸ (((0#64, ()), m) : Tup Val [i64] × Mem 64) := by
     rintro _ _ _ bd rfl rfl heq hf0_mem
     cases heq
-    have hwp : Func.wp (Env.ofModule kbLinkedMod (bitblastLinkedEnvOfPkg kissatUnsatPkg))
-        Driver.bv_solve_bytes_body
-        (progPtr, BitVec.ofNat 64 progBytes.length, workPtr, BitVec.ofNat 64 workInit.length,
-          fuel, ()) m
-        (fun r m' => r = (0#64, ()) ∧ m' = m) (fun _ _ _ _ => False) := by
-      unfold Func.wp Driver.bv_solve_bytes_body
-      c0_hstraight
-      c0_hsplit
-      · c0_hstraight; exact ⟨rfl, rfl⟩
-      · clear hc; c0_hstraight
-        c0_hsplit
-        · exact absurd hc hbuf.in_ne
-        · clear hc; c0_hstraight
-          c0_hsplit
-          · exact absurd hc hbuf.work_ne
-          · clear hc; c0_hstraight
-            refine FC.Head.head_wp_jnz rfl
-              (fun hc => False.elim
-                (bv64_sub_max_contra workPtr (BitVec.ofNat 64 workInit.length) hc
-                  (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hwfit)))
-              (fun hc => ?_)
-            clear hc; c0_hstraight
-            rw [bv64_pad_zero_of_dvd halign]
-            have h128_lt : (BitVec.ofNat 64 workInit.length).ult (0#64 + 128#64) = true := by
-              simp only [BitVec.zero_add, BitVec.ult, BitVec.toNat_ofNat,
-                show (128#64 : BitVec 64).toNat = 128 from rfl,
-                Nat.mod_eq_of_lt (by omega : workInit.length < 2 ^ 64), decide_eq_true_eq]
-              omega
-            exact FC.Head.head_wp_jnz h128_lt (fun _ => by c0_hstraight; exact ⟨rfl, rfl⟩)
-              (fun hc => by cases hc)
+    have hwp := bv_solve_bytes_lt128_wp
+      (Γ := Env.ofModule kbLinkedMod (bitblastLinkedEnvOfPkg kissatUnsatPkg))
+      (progPtr := progPtr) (progLen := progBytes.length) (fuel := fuel) (m := m) halign hlt
     have ⟨fuel', res, m', hrun, hr, hm'⟩ :=
       interpFn_terminates_of_wp kbLinkedMod_moduleOk rfl hf0_mem hwp
     rw [detOutcome_eq_of_interpFn hrun, hr, hm']

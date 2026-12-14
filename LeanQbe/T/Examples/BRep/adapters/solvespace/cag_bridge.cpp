@@ -1,5 +1,13 @@
+// Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may obtain a copy of the License at
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Clean-room SolveSpace <-> LeanQbe Verified Exact B-Rep Bridge Implementation.
+
 #include "cag_bridge.h"
 #include "cag_sketch_builders.h"
+#include "cag_sketch_gear_twist.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -172,11 +180,82 @@ static std::shared_ptr<CagShell> default_step_repeat_hook(
     return out;
 }
 
+static std::shared_ptr<CagShell> default_helix_check_hook(
+    const SBezierLoopSetSet &sblss, Vector pt, Vector axis,
+    double angles, double anglef, double dists, double distf, Group *g,
+    bool snap_rational, Sketch *sketch, std::string *reason)
+{
+    if (sblss.l.n <= 0) {
+        if (reason) *reason = "helix_empty_sketch";
+        return nullptr;
+    }
+
+    Vector ax = (axis.Magnitude() > 1e-12) ? axis.WithMagnitude(1.0) : Vector::From(0, 0, 1);
+    double max_r = 0.0;
+    for (int isl = 0; isl < sblss.l.n; isl++) {
+        const SBezierLoopSet &sbls = sblss.l[isl];
+        for (int li = 0; li < sbls.l.n; li++) {
+            const SBezierLoop &lp = sbls.l[li];
+            for (int ci = 0; ci < lp.l.n; ci++) {
+                const SBezier &sb = lp.l[ci];
+                for (int k = 0; k <= sb.deg; k++) {
+                    Vector d = sb.ctrl[k].Minus(pt);
+                    Vector rad = d.Minus(ax.ScaledBy(d.Dot(ax)));
+                    double r = rad.Magnitude();
+                    if (r > max_r) max_r = r;
+                }
+            }
+        }
+    }
+
+    CagRat::HelixSpec hspec;
+    hspec.sweep_rad         = std::fabs(anglef - angles);
+    hspec.axial_pitch       = std::fabs(distf - dists);
+    hspec.max_profile_r     = max_r;
+    hspec.is_constant_pitch = true;
+
+    CagRat::CagDiagnostic diag;
+    if (CagRat::CagRejectTranscendentalHelix(hspec, &diag)) {
+        if (reason) *reason = diag.code.empty() ? "FAIL_CLOSED_TRANSCENDENTAL_HELIX" : diag.code;
+        return nullptr;
+    }
+
+    // Degenerate zero-pitch helix is a pure algebraic REVOLVE/LATHE across ALL islands!
+    if (hspec.axial_pitch <= 1e-12 && hspec.sweep_rad > 1e-12 && hspec.max_profile_r > 1e-12) {
+        std::shared_ptr<CagShell> acc;
+        for (int isl = 0; isl < sblss.l.n; isl++) {
+            std::string isl_reason;
+            auto part = default_lathe_revolve_hook(
+                sblss.l[isl], pt, axis, angles, anglef, g, snap_rational, sketch, &isl_reason);
+            if (!part || !part->initialized) {
+                if (reason) *reason = isl_reason.empty() ? "helix_zero_pitch_revolve_failed" : isl_reason;
+                return nullptr;
+            }
+            if (!acc) {
+                acc = std::move(part);
+            } else {
+                auto combined = std::make_shared<CagShell>();
+                if (brep_shell_assemble(&combined->sh, &acc->sh, &part->sh) != BREP_OK) {
+                    if (reason) *reason = "helix_multi_island_assemble_failed";
+                    return nullptr;
+                }
+                combined->initialized = true;
+                acc = std::move(combined);
+            }
+        }
+        return acc;
+    }
+
+    if (reason) *reason = "helix_degenerate";
+    return nullptr;
+}
+
 CagExtensionHooks &CagGetExtensionHooks() {
     static CagExtensionHooks hooks = {
         &default_extrude_arc_hook,
         &default_lathe_revolve_hook,
-        &default_step_repeat_hook
+        &default_step_repeat_hook,
+        &default_helix_check_hook
     };
     return hooks;
 }

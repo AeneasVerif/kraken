@@ -62,9 +62,9 @@ public theorem kitten_add_ticks_wp (Γ : Env) :
             rw [kittenMem_eq_hdr_tail, htail_eq, ← hhd]; fperm hm'
       · intro J hJ
         rw [h11]
-        t_wp_unfold
         unfold kittenAddTicksVal at hJ
-        simp only [LeanQbe.T.vals, LeanQbe.T.Arg.val] at *
-        grind [BitVec.ule]
+        sym =>
+          fsteps_nogrp
+          all_goals ftactic => grind [BitVec.ule]
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

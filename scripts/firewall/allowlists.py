@@ -67,6 +67,7 @@ def _arch_prefixes(arch: str, jits: tuple[str, ...], krk: str) -> tuple[str, ...
         f"LeanQbe.T.Examples.NumOpt.{arch}.",
         f"LeanQbe.T.Examples.Flint.{arch}.",
         f"LeanQbe.T.Examples.BRep.{arch}.",
+        f"LeanQbe.T.Examples.BRep.Query.{arch}.",
         f"Kraken.{krk}",
     )
 
@@ -98,7 +99,7 @@ PURITY_FORBIDDEN_DECL_RE = re.compile(
 PURITY_REF_FORBIDDEN_IMP_RE = re.compile(
     r"(?:^|\.)(?:Kraken|Frontend\.C0|T\.Logic|Src|Spec|Proof)(?:\.|$)"
 )
-# Pre-existing `theorem` declarations in `Bitblast/Ref/*` (3 files, shrink-only).
+# Pre-existing `theorem` declarations in `Bitblast/Ref/*` (1 file, shrink-only).
 PURITY_REF_GF_THEOREMS: dict[str, frozenset[str]] = {
     f"LeanQbe/T/Examples/Bitblast/Ref/{mod}.lean": frozenset(names.split())
     for mod, names in (
@@ -111,21 +112,6 @@ PURITY_REF_GF_THEOREMS: dict[str, frozenset[str]] = {
             "take_succ_toList evalNode_gate evalLit_zero evalLit_one u32_xor1_lsr1 "
             "u32_xor1_and1 evalLit_xor_one pushNode_extends pushNode_wf pushNode_evalLit "
             "SliceDenotes.extend",
-        ),
-        (
-            "BVProg",
-            "allU32_of_isU32_and parseVars_allU32 parseCwords_allU32 parseNodes_allU32 "
-            "parseWords_allU32 u32OfBytesLE_word bytesToWordsLE_wordsToBytesLE "
-            "parse_wordsToBytesLE parse_of_words unsat_of_bv_solve_words",
-        ),
-        (
-            "Tseitin",
-            "litToDimacs_eval litToDimacs_neg_eval clause_sat_of_mem_eval andClauses_sat "
-            "iteClauses_sat foldl_cnf_sat tseitin_sound_of_clauses u32_xor1_shr1_toNat "
-            "u32_and_and1_ne_zero detectIte_bounds detectIte_evalNode gateClauses_sat "
-            "tseitin_sound foldl_cnf_clauses_toList litToDimacs_bounds "
-            "tseitinClauses_length_le tseitinClauses_lit_bounds validDimacs_tseitin "
-            "parseDimacs_encodeDimacs_tseitin",
         ),
     )
 }

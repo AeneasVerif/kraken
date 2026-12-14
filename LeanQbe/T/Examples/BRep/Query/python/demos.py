@@ -30,8 +30,10 @@ from fractions import Fraction
 from typing import Any, Callable
 
 try:
+    from . import demos_v02
     from . import pybrep_query as pq
 except ImportError:
+    import demos_v02  # type: ignore[no-redef]
     import pybrep_query as pq  # type: ignore[no-redef]
 
 
@@ -596,6 +598,10 @@ _BUILDERS: dict[str, Callable[[Fraction], tuple[pq.Solid, dict[str, Any]]]] = {
     "irrational_slot": _build_irrational_slot,
 }
 
+MODELS.update(demos_v02.MODELS_V02)
+_VALID_RANGE_SPECS.update(demos_v02.VALID_RANGE_SPECS_V02)
+_BUILDERS.update(demos_v02.BUILDERS_V02)
+
 
 def build_model(
     model_id: str,
@@ -626,14 +632,23 @@ def build_model(
         raise pq.ParameterInvalidError(str(exc), p_exact=p_exact) from exc
 
     st = solid.stats()
-    meta = {
+    category = str(spec.get("category", "v0.1"))
+    minpoly_s = pq.shell_minpoly_str(solid)
+    is_v02 = category == "v0.2"
+    field_badge = str(spec["field_badge"]) if is_v02 else st.field.name
+    meta: dict[str, Any] = {
         "model_id": model_id,
+        "category": category,
         "p_float": float(pr),
         "p_exact": p_exact,
         "valid": True,
         "reason": "OK",
-        "field_badge": st.field.name,
+        "field_badge": field_badge,
         "field_degree": st.field.degree,
+        "minpoly": minpoly_s,
         "extra_invariants": extra,
     }
+    if is_v02:
+        meta["rur_certified"] = bool(extra.get("rur_certified", False))
+        meta["d5_splitting"] = True
     return solid, meta

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may obtain a copy of the License at
+//     http://www.apache.org/licenses/LICENSE-2.0
 //-----------------------------------------------------------------------------
 // Headless persistent JSON-lines SolveSpace + Verified B-Rep studio worker.
 // Protocol (stdin -> stdout, one line per request/response):
@@ -135,6 +139,8 @@ static void emit_json_state(FILE *out, const std::string &current_file, double e
     if(status.empty()) {
         status = SS.useVerifiedBrep ? "FALLBACK (no_solid)" : "UPSTREAM (disabled)";
     }
+    bool is_verified    = (status.rfind("VERIFIED", 0) == 0);
+    bool is_fail_closed = (status.rfind("FAIL_CLOSED", 0) == 0);
 
     std::ostringstream js;
     js.precision(6);
@@ -144,7 +150,8 @@ static void emit_json_state(FILE *out, const std::string &current_file, double e
     js << ",\"verified_enabled\":" << (SS.useVerifiedBrep ? "true" : "false");
     js << ",\"eval_ms\":" << eval_ms;
     js << ",\"status\":\"" << json_escape(status) << "\"";
-    js << ",\"is_verified\":" << ((status.rfind("VERIFIED", 0) == 0) ? "true" : "false");
+    js << ",\"is_verified\":" << (is_verified ? "true" : "false");
+    js << ",\"is_fail_closed\":" << (is_fail_closed ? "true" : "false");
     js << ",\"volume\":" << vol;
     js << ",\"n_tris\":" << m->l.n;
     js << ",\"n_surfaces\":" << act->runningShell.surface.n;
@@ -167,6 +174,7 @@ static void emit_json_state(FILE *out, const std::string &current_file, double e
            << ",\"type\":\"" << group_type_name(g->type) << "\""
            << ",\"combine\":\"" << combine_name(g->meshCombine) << "\""
            << ",\"status\":\"" << json_escape(g->verifiedStatus) << "\""
+           << ",\"is_fail_closed\":" << ((g->verifiedStatus.rfind("FAIL_CLOSED", 0) == 0) ? "true" : "false")
            << ",\"boolean_failed\":" << (g->booleanFailed ? "true" : "false")
            << "}";
     }

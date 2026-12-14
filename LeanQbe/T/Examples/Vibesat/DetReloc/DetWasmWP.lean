@@ -288,11 +288,11 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
       region work_ptr (alignPad work_ptr) ⋆
       wasmOptFrame vmCtx memBase memLen memCap R) m' := by
     dsimp only [SearchPrepMem] at hm_pb
-    exact sep_cast hm_pb (by ac_rfl)
+    fperm hm_pb
   rw [ArrSet.carve Spec.Parse.parseArrs hsub hprepnd hpnd] at hm_pb0
   have hm_pb_in : (bytes cnf_ptr cnfBytes ⋆ Spec.Parse.ParseM6Mem hp h0 ext0 vs0 ⋆ R_pb) m' := by
     dsimp only [Spec.Parse.ParseM6Mem, R_pb]
-    exact sep_cast hm_pb0 (by ac_rfl)
+    fperm hm_pb0
   have hpb : Spec.Parse.ParseHdrBounds h0 :=
     { dense := hb0.dense, mv_lt := hb0.mv_lt, mv_le_max := by have := hb0.bva_sum; omega
       nc_lt := hb0.nc_lt, delayed_cap_lt := hb0.delayed_cap_lt
@@ -512,11 +512,11 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
     exact hret0 (fun ⟨_, _, _, _, hw, _⟩ => hw hw0)
   intro _; c0_hstraight
   refine wp_jnz_false ?_ ?_
-  · exact bv64_ugt_sub_allOnes_false cnf_ptr (BitVec.ofNat 64 cnfBytes.length)
+  · exact Proofs.Search.bv64_ugt_sub_allOnes_false cnf_ptr (BitVec.ofNat 64 cnfBytes.length)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]; exact hfit_cnf)
   c0_hstraight
   refine wp_jnz_false ?_ ?_
-  · exact bv64_ugt_sub_allOnes_false work_ptr (BitVec.ofNat 64 wlen)
+  · exact Proofs.Search.bv64_ugt_sub_allOnes_false work_ptr (BitVec.ofNat 64 wlen)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]; exact hfit_w)
   c0_hstraight
   refine wp_jnz_iff (wlen < alignPad work_ptr + 3456) ?_ ?_ ?_

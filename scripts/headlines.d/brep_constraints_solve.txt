@@ -1,0 +1,19 @@
+# One per line: <module to import> <fully qualified constant>.
+# Verified C0 Exact 2D Constraint Solver & Sturm Root-Isolation Core (49 pure-GPR fns:
+# 40 Std.BigNum + 9 bq_* algebraic/Sturm kernels, closed ModuleOk + QbeUnit, CReal/Pred2D/IVT
+# mathematical soundness, and dual-arch Amd64 + Arm64 byteSem realizations; all <= std3, 0 sorry).
+
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath LeanQbe.T.Examples.BRep.Query.Proofs.quadSgnRat_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath LeanQbe.T.Examples.BRep.Query.Proofs.lineLineSolRat_sound_unique
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath LeanQbe.T.Examples.BRep.Query.Proofs.lineCircleSolRat_sound_complete
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath LeanQbe.T.Examples.BRep.Query.Proofs.circleCircleSolRat_sound_complete
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath LeanQbe.T.Examples.BRep.Query.Proofs.evalLineSgnQuadRat_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath LeanQbe.T.Examples.BRep.Query.Proofs.qPolyNegRem_sturm_identity
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath LeanQbe.T.Examples.BRep.Query.Proofs.qSturmVarList_eq_sturmVarList_ofZPoly
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath LeanQbe.T.Examples.BRep.Query.Proofs.evalQPolyCReal_ivt
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath LeanQbe.T.Examples.BRep.Query.Proofs.isoBisectStepRat_unique_root_stays_in
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveWp LeanQbe.T.Examples.BRep.Query.Proofs.bqConstraintsSolveSegCert
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveUnit LeanQbe.T.Examples.BRep.Query.Proofs.bqConstraintsSolveMod_ok
+LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveUnit LeanQbe.T.Examples.BRep.Query.Proofs.bqConstraintsSolveUnit
+LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.bqSolveReal
+LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.bqSolveReal

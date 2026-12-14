@@ -144,9 +144,11 @@ public meta def elabCpp0Module (modPrefix? : Option Name) (src : String)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := true) : CommandElabM Unit := do
+    (realFnPtr : Bool := true)
+    (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
-  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrMap (realFnPtr := realFnPtr) with
+  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrMap (realFnPtr := realFnPtr)
+      (contextParam? := contextParam?) with
     | .ok r => pure r
     | .error err => throwError err
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
@@ -161,10 +163,12 @@ meta def elabCpp0File (modPrefix? : Option Name) (pathStr : String)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := true) : CommandElabM Unit := do
+    (realFnPtr : Bool := true)
+    (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
   let (src, hdrs) ← loadCpp0FileUnit baseHdrs pathStr
-  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs (realFnPtr := realFnPtr) with
+  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs (realFnPtr := realFnPtr)
+      (contextParam? := contextParam?) with
     | .ok r => pure r
     | .error err => throwError "cpp0_file! ({pathStr}): {err}"
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
@@ -179,10 +183,12 @@ public meta def elabCpp0Files (modPrefix? : Option Name) (paths : List String)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := true) : CommandElabM Unit := do
+    (realFnPtr : Bool := true)
+    (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
   let units ← paths.mapM fun p => liftIO (loadCpp0FileUnit baseHdrs p)
-  let (tu, fnAttrs) ← match compileCpp0MultiToC0WithAttrs units (realFnPtr := realFnPtr) with
+  let (tu, fnAttrs) ← match compileCpp0MultiToC0WithAttrs units (realFnPtr := realFnPtr)
+      (contextParam? := contextParam?) with
     | .ok r => pure r
     | .error err => throwError "cpp0_file! (multi-file): {err}"
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
@@ -191,9 +197,11 @@ public meta def elabCpp0Files (modPrefix? : Option Name) (paths : List String)
 
 /-- Generate `c0_record_bytes!` views & `@[fc_bytes]` lemmas from C++0 source. -/
 meta def elabCpp0RecordBytes (filter? : Option (List String)) (src : String)
-    (realFnPtr : Bool := true) :
+    (realFnPtr : Bool := true) (contextParam? : Option ContextParamCfg := none) :
     CommandElabM Unit :=
-  elabCpp0RecordBytesWith (fun s h => compileCpp0ToC0 s h (realFnPtr := realFnPtr)) filter? src
+  elabCpp0RecordBytesWith
+    (fun s h => compileCpp0ToC0 s h (realFnPtr := realFnPtr) (contextParam? := contextParam?))
+    filter? src
 
 /-- Compile C++0 source once and elaborate BOTH `c0_record_bytes!` views and functions/module. -/
 public meta def elabCpp0DeclAndRecordBytes (modPrefix? : Option Name)
@@ -203,9 +211,11 @@ public meta def elabCpp0DeclAndRecordBytes (modPrefix? : Option Name)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := true) : CommandElabM Unit := do
+    (realFnPtr : Bool := true)
+    (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
-  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrMap (realFnPtr := realFnPtr) with
+  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrMap (realFnPtr := realFnPtr)
+      (contextParam? := contextParam?) with
     | .ok r => pure r
     | .error err => throwError err
   let structsSrc := emitC0StructsOnly tu
@@ -223,10 +233,12 @@ meta def elabCpp0FileAndRecordBytes (modPrefix? : Option Name)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := true) : CommandElabM Unit := do
+    (realFnPtr : Bool := true)
+    (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
   let (src, hdrs) ← loadCpp0FileUnit baseHdrs pathStr
-  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs (realFnPtr := realFnPtr) with
+  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs (realFnPtr := realFnPtr)
+      (contextParam? := contextParam?) with
     | .ok r => pure r
     | .error err => throwError "cpp0_file_and_record_bytes! ({pathStr}): {err}"
   let structsSrc := emitC0StructsOnly tu
@@ -243,10 +255,12 @@ meta def elabProjectCpp0 (pfx : Name) (src : String) (postlude : Bool := false)
     (tag : String := "cpp0_src_postlude!")
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
     (balancedSwitch : Bool := true) (cyclic : Bool := false)
-    (realFnPtr : Bool := true) : CommandElabM Unit := do
+    (realFnPtr : Bool := true)
+    (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   elabCpp0Module (some pfx) src (forceExpose := true) (emitModule := false)
     (pruneInline := pruneInline) (flattenElseIf := flattenElseIf)
     (balancedSwitch := balancedSwitch) (cyclic := cyclic) (realFnPtr := realFnPtr)
+    (contextParam? := contextParam?)
   if postlude then
     elabProjectSrcPostlude pfx tag
 
@@ -256,10 +270,12 @@ meta def elabProjectCpp0Files (pfx : Name) (paths : List String) (postlude : Boo
     (tag : String := "cpp0_src_postlude!")
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
     (balancedSwitch : Bool := true) (cyclic : Bool := false)
-    (realFnPtr : Bool := true) : CommandElabM Unit := do
+    (realFnPtr : Bool := true)
+    (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   elabCpp0Files (some pfx) paths (forceExpose := true) (emitModule := false)
     (pruneInline := pruneInline) (flattenElseIf := flattenElseIf)
     (balancedSwitch := balancedSwitch) (cyclic := cyclic) (realFnPtr := realFnPtr)
+    (contextParam? := contextParam?)
   if postlude then
     elabProjectSrcPostlude pfx tag
 
@@ -267,12 +283,50 @@ meta def elabProjectCpp0Files (pfx : Name) (paths : List String) (postlude : Boo
 
 public section
 
-syntax cpp0DeclOpt := ident " := " ident
+declare_syntax_cat cpp0DeclOpt
+syntax ident " := " ident : cpp0DeclOpt
+syntax ident " := " "(" str "," str ")" : cpp0DeclOpt
 syntax cpp0DeclOpts := "(" sepBy1(cpp0DeclOpt, ",") ")"
 
 meta def parseFullCpp0DeclOpts (opts? : Option (TSyntax ``cpp0DeclOpts)) :
-    CommandElabM Cpp0DeclOptsCfg :=
-  parseCpp0OptsCfg (opts?.map (·.raw))
+    CommandElabM Cpp0DeclOptsCfg := do
+  let some opts := opts? | return {}
+  let items := (opts.raw.getArg 1).getSepArgs
+  if items.isEmpty then
+    throwErrorAt opts "invalid cpp0 options"
+  let mut cfg : Cpp0DeclOptsCfg := {}
+  for item in items do
+    match (⟨item⟩ : TSyntax `cpp0DeclOpt) with
+    | `(cpp0DeclOpt| $k:ident := ($nm:str, $ty:str)) =>
+      match k.getId with
+      | `contextParam =>
+        let nmStr := nm.getString
+        let tyStr := ty.getString
+        if nmStr.isEmpty || tyStr.isEmpty then
+          throwErrorAt k "cpp0 option 'contextParam' requires non-empty (name, type) strings"
+        cfg := { cfg with contextParam := some { name := nmStr, tyStr } }
+      | _ => throwErrorAt k s!"unknown cpp0 pair option '{k.getId}'"
+    | `(cpp0DeclOpt| $k:ident := $v:ident) =>
+      let b ← match v.getId with
+        | `true => pure true
+        | `false => pure false
+        | _ => throwErrorAt v s!"expected 'true' or 'false', got '{v.getId}'"
+      cfg ← match k.getId with
+        | `wf => pure { cfg with emitWf := b }
+        | `prune_inline => pure { cfg with pruneInline := b }
+        | `flattenElseIf => pure { cfg with flattenElseIf := b }
+        | `balancedSwitch => pure { cfg with balancedSwitch := b }
+        | `cyclic => pure { cfg with cyclic := b }
+        | `compact => pure { cfg with forceCompact := b }
+        | `expose => pure { cfg with forceExpose := b }
+        | `real_fnptr =>
+          if !b then
+            throwErrorAt k ("cpp0 option 'real_fnptr := false' is retired in Phase FN-4; " ++
+              "real 8-byte function pointers are always enabled")
+          else pure { cfg with realFnPtr := true }
+        | _ => throwErrorAt k s!"unknown cpp0 option '{k.getId}'"
+    | _ => throwErrorAt item "invalid cpp0 option"
+  pure cfg
 
 syntax "cpp0_header! " ident str : command
 syntax "cpp0_header! " str str : command
@@ -303,14 +357,14 @@ elab_rules : command
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
       (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
-      (realFnPtr := cfg.realFnPtr)
+      (realFnPtr := cfg.realFnPtr) (contextParam? := cfg.contextParam)
   | `(cpp0_file! $[$opts:cpp0DeclOpts]? $[$pfx:ident]? $path:str) => do
     let cfg ← parseFullCpp0DeclOpts opts
     elabCpp0File (pfx.map (·.getId)) path.getString
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
       (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
-      (realFnPtr := cfg.realFnPtr)
+      (realFnPtr := cfg.realFnPtr) (contextParam? := cfg.contextParam)
   | `(cpp0_file! $[$opts:cpp0DeclOpts]? $[$pfx:ident]? [ $paths:str,* ]) => do
     let cfg ← parseFullCpp0DeclOpts opts
     let pathList := paths.getElems.toList.map (·.getString)
@@ -318,12 +372,12 @@ elab_rules : command
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
       (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
-      (realFnPtr := cfg.realFnPtr)
+      (realFnPtr := cfg.realFnPtr) (contextParam? := cfg.contextParam)
   | `(cpp0_record_bytes! $[$opts:cpp0DeclOpts]? $[ [ $ss:ident,* ] ]? $src:str) => do
     let cfg ← parseFullCpp0DeclOpts opts
     elabCpp0RecordBytes
       (ss.map fun xs => xs.getElems.toList.map (·.getId.toString)) src.getString
-      (realFnPtr := cfg.realFnPtr)
+      (realFnPtr := cfg.realFnPtr) (contextParam? := cfg.contextParam)
   | `(cpp0_decl_and_record_bytes! $[$opts:cpp0DeclOpts]? $[$pfx:ident]?
         $[ [ $ss:ident,* ] ]? $src:str) => do
     let cfg ← parseFullCpp0DeclOpts opts
@@ -332,7 +386,7 @@ elab_rules : command
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
       (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
-      (realFnPtr := cfg.realFnPtr)
+      (realFnPtr := cfg.realFnPtr) (contextParam? := cfg.contextParam)
   | `(cpp0_file_and_record_bytes! $[$opts:cpp0DeclOpts]? $[$pfx:ident]?
         $[ [ $ss:ident,* ] ]? $path:str) => do
     let cfg ← parseFullCpp0DeclOpts opts
@@ -341,10 +395,12 @@ elab_rules : command
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
       (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
-      (realFnPtr := cfg.realFnPtr)
+      (realFnPtr := cfg.realFnPtr) (contextParam? := cfg.contextParam)
   | `(#cpp0_desugar $[$opts:cpp0DeclOpts]? $src:str) => do
     let cfg ← parseFullCpp0DeclOpts opts
-    elabCpp0DesugarWith (fun s h => compileCpp0ToC0 s h (realFnPtr := cfg.realFnPtr))
+    elabCpp0DesugarWith
+      (fun s h => compileCpp0ToC0 s h (realFnPtr := cfg.realFnPtr)
+        (contextParam? := cfg.contextParam))
       src.getString
   | `(#cpp0_shape $id:ident) => do
     let (byLean, byC) := c0ShapeExt.getState (← getEnv)

@@ -133,7 +133,7 @@ private theorem filter_inDom012B_union_canon_drop {inPtr workPtr : BitVec 64}
     rw [← hw_sep]; exact sep_iff.mpr ⟨_, _, rfl, hdj_cw, rfl, rfl⟩
   have hm_re : ((bytes inPtr cnfBytes ⋆ bytes workPtr wPre) ⋆
       bytes (workPtr + BitVec.ofNat 64 ka) (wInit.drop ka))
-      ((cnfBytes.At inPtr).union ((wPre ++ wInit.drop ka).At workPtr)) := sep_cast hm_w (by ac_rfl)
+      ((cnfBytes.At inPtr).union ((wPre ++ wInit.drop ka).At workPtr)) := by fperm hm_w
   rcases sep_iff.mp hm_re with ⟨ma, _, hu, _, hma, rfl⟩
   rcases sep_iff.mp hma with ⟨_, _, hu_a, _, rfl, rfl⟩
   have hu_eq : (cnfBytes.At inPtr).union ((wPre ++ wInit.drop ka).At workPtr) = rf.union m34 := by

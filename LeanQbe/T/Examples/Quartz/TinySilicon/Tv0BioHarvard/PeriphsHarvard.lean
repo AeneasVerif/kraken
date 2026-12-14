@@ -59,7 +59,7 @@ quartz_struct! UartFifo12In where
   clrOverrun : BitVec 1
   loopback   : BitVec 1
 
--- 12-bit baud 8N1 UART + 1x8 buffered RX state (`63` Pure-FFs, zero padding; R8).
+-- 12-bit baud 8N1 UART + 1x8 buffered RX state (`64` Pure-FFs, zero padding; R5 `rxPrev`).
 quartz_struct! UartFifo12State where
   txBusy    : BitVec 1
   txDiv     : BitVec 12
@@ -67,6 +67,7 @@ quartz_struct! UartFifo12State where
   txShift   : BitVec 9
   rxSync1   : BitVec 1
   rxSync2   : BitVec 1
+  rxPrev    : BitVec 1
   rxBusy    : BitVec 1
   rxDiv     : BitVec 12
   rxBit     : BitVec 4
@@ -179,7 +180,8 @@ quartz_struct! IrqSdtrigOut where
   wdtFired         : BitVec 1
   safeguardTripped : BitVec 1
 
--- Unified IO_CFG flexible pinmux input bundle (`89` bits, zero padding; R2 no DAC/PWM).
+-- Unified IO_CFG flexible pinmux input bundle (`96` bits, zero padding; R2 `rawStrap`;
+-- Pass 5D `C`: 11-bit `bioOut` for `BIO-9..11`).
 quartz_struct! PinmuxIn where
   rstN       : BitVec 1
   ena        : BitVec 1
@@ -187,24 +189,37 @@ quartz_struct! PinmuxIn where
   cfgWe      : BitVec 1
   cfgWdata   : BitVec 32
   uiIn       : BitVec 8
+  rawStrap   : BitVec 2
   uioIn      : BitVec 8
   qspiUioOut : BitVec 8
   qspiUioOe  : BitVec 8
-  bioOut     : BitVec 8
+  bioOut     : BitVec 11
   bioOe      : BitVec 8
   uartTx     : BitVec 1
   statusBits : BitVec 4
+  adcFbOut   : BitVec 1
+  dacPwmOut  : BitVec 1
 
--- Unified IO_CFG flexible pinmux state (`21` Pure-FFs, zero padding).
+-- Unified IO_CFG flexible pinmux state (`29` Pure-FFs, zero pad; `+1` glitch-free `bootReady`!).
+-- `IO_CFG[27:21]`: `bioHiEn`, `edgeSrcUio`, `uioWakeEn`, `uioIrqEn`, `bio9En`, `dacPwmEn`,
+-- `adcFbEn`.
 quartz_struct! PinmuxState where
   bootPort    : BitVec 2
   bootSampled : BitVec 1
+  bootReady   : BitVec 1
   uoFunc      : BitVec 2
   uartRxSel   : BitVec 3
   faultInSel  : BitVec 3
   uioBioEn    : BitVec 8
   bioInSrc    : BitVec 1
   ioLock      : BitVec 1
+  adcFbEn     : BitVec 1
+  dacPwmEn    : BitVec 1
+  bio9En      : BitVec 1
+  uioIrqEn    : BitVec 1
+  uioWakeEn   : BitVec 1
+  edgeSrcUio  : BitVec 1
+  bioHiEn     : BitVec 1
 
 -- Unified IO_CFG flexible pinmux output bundle (`84` bits, zero padding).
 quartz_struct! PinmuxOut where
@@ -237,65 +252,80 @@ def qUartFifo12 {var fn} :
       let effDivM1 := effDiv - 1#12
       let halfDiv := 0#1 ++ effDiv[11:1]
       -- TX FSM (9-bit shift reg: data[7:0] ++ start=0; stop=1 shifted in at MSB)
+      -- R5 HIGH-5 / R10 CRIT-2b: falling-edge RX start (`rxStart = !rxSync2 && rxPrev`) prevents
+      -- a held-LOW `ui_in[4]=0` DIP switch from re-triggering `rxBusy` or clocking `uartDivEn`!
       let txTick := st.txDiv == 0#12
       let txLast := st.txBit == 0#4
       let txFrame := inp.txData ++ 0#1
+      let rxStart := (!st.rxSync2) && st.rxPrev
+      let uartDivEn := (!inp.rstN) || inp.txValid || st.txBusy || rxStart || st.rxBusy
       let txBusyN :=
         if !inp.rstN then 0#1
         else if !st.txBusy then inp.txValid
         else if txTick && txLast then 0#1
         else 1#1
       let txDivN :=
-        if !inp.rstN then 0#12
-        else if !st.txBusy then (if inp.txValid then effDivM1 else 0#12)
-        else if txTick then (if txLast then 0#12 else effDivM1)
-        else st.txDiv - 1#12
+        if uartDivEn then
+          if !inp.rstN then 0#12
+          else if !st.txBusy then (if inp.txValid then effDivM1 else 0#12)
+          else if txTick then (if txLast then 0#12 else effDivM1)
+          else st.txDiv - 1#12
+        else st.txDiv
       let txBitN :=
-        if !inp.rstN then 0#4
-        else if !st.txBusy then (if inp.txValid then 9#4 else 0#4)
-        else if txTick then (if txLast then 0#4 else st.txBit - 1#4)
+        if uartDivEn then
+          if !inp.rstN then 0#4
+          else if !st.txBusy then (if inp.txValid then 9#4 else 0#4)
+          else if txTick then (if txLast then 0#4 else st.txBit - 1#4)
+          else st.txBit
         else st.txBit
       let txShiftN :=
-        if !inp.rstN then 0x1FF#9
-        else if !st.txBusy then (if inp.txValid then txFrame else 0x1FF#9)
-        else if txTick then (if txLast then 0x1FF#9 else (1#1 ++ st.txShift[8:1]))
+        if uartDivEn then
+          if !inp.rstN then 0x1FF#9
+          else if !st.txBusy then (if inp.txValid then txFrame else 0x1FF#9)
+          else if txTick then (if txLast then 0x1FF#9 else (1#1 ++ st.txShift[8:1]))
+          else st.txShift
         else st.txShift
       -- TX output & optional zero-wire internal TX->RX loopback
       let txPin := if (!inp.rstN) || (!st.txBusy) then 1#1 else st.txShift[0]
       let rxIn  := if inp.loopback then txPin else inp.rxPin
-      -- RX 2-FF synchronizer + mid-bit 8N1 sampler
+      -- RX 2-FF synchronizer + `rxPrev` falling-edge detector + mid-bit 8N1 sampler
       let rxSync1N := if !inp.rstN then 1#1 else rxIn
       let rxSync2N := if !inp.rstN then 1#1 else st.rxSync1
+      let rxPrevN  := if !inp.rstN then 1#1 else st.rxSync2
       let rxTick := st.rxDiv == 0#12
       let rxIsStart := st.rxBit == 9#4
       let rxIsStop := st.rxBit == 0#4
       let rxBusyN :=
         if !inp.rstN then 0#1
-        else if !st.rxBusy then (!st.rxSync2)
+        else if !st.rxBusy then rxStart
         else if rxTick then
           if rxIsStart then (!st.rxSync2)
           else if rxIsStop then 0#1
           else 1#1
         else 1#1
       let rxDivN :=
-        if !inp.rstN then 0#12
-        else if !st.rxBusy then (if !st.rxSync2 then halfDiv else 0#12)
-        else if rxTick then
-          if rxIsStart then (if !st.rxSync2 then effDivM1 else 0#12)
-          else if rxIsStop then 0#12
-          else effDivM1
-        else st.rxDiv - 1#12
+        if uartDivEn then
+          if !inp.rstN then 0#12
+          else if !st.rxBusy then (if rxStart then halfDiv else 0#12)
+          else if rxTick then
+            if rxIsStart then (if !st.rxSync2 then effDivM1 else 0#12)
+            else if rxIsStop then 0#12
+            else effDivM1
+          else st.rxDiv - 1#12
+        else st.rxDiv
       let rxBitN :=
-        if !inp.rstN then 0#4
-        else if !st.rxBusy then (if !st.rxSync2 then 9#4 else 0#4)
-        else if rxTick then
-          if rxIsStart then (if !st.rxSync2 then 8#4 else 0#4)
-          else if rxIsStop then 0#4
-          else st.rxBit - 1#4
+        if uartDivEn then
+          if !inp.rstN then 0#4
+          else if !st.rxBusy then (if rxStart then 9#4 else 0#4)
+          else if rxTick then
+            if rxIsStart then (if !st.rxSync2 then 8#4 else 0#4)
+            else if rxIsStop then 0#4
+            else st.rxBit - 1#4
+          else st.rxBit
         else st.rxBit
       let rxShiftN :=
         if !inp.rstN then 0#8
-        else if (!st.rxBusy) && (!st.rxSync2) then 0#8
+        else if (!st.rxBusy) && rxStart then 0#8
         else if st.rxBusy && rxTick && (!rxIsStart) && (!rxIsStop) then
           (st.rxSync2 ++ st.rxShift[7:1])
         else st.rxShift
@@ -321,8 +351,8 @@ def qUartFifo12 {var fn} :
         else st.rxOverrun
       let nxt : UartFifo12State.qtype :=
         { txBusy := txBusyN, txDiv := txDivN, txBit := txBitN, txShift := txShiftN
-        , rxSync1 := rxSync1N, rxSync2 := rxSync2N, rxBusy := rxBusyN, rxDiv := rxDivN
-        , rxBit := rxBitN, rxShift := rxShiftN, fifo0 := fifo0N, cnt := cntN
+        , rxSync1 := rxSync1N, rxSync2 := rxSync2N, rxPrev := rxPrevN, rxBusy := rxBusyN
+        , rxDiv := rxDivN, rxBit := rxBitN, rxShift := rxShiftN, fifo0 := fifo0N, cnt := cntN
         , rxOverrun := rxOverrunN }
       let out : UartFifo12Out.qtype :=
         { txPin := txPin
@@ -404,10 +434,13 @@ def qTimerWdtOnly {var fn} :
         else if st.wdtLock then st.wdtEn
         else if inp.wdtCfgWe then (inp.wdtEnIn || inp.wdtLockIn)
         else st.wdtEn
+      -- R5 HIGH-4: clamp `winLo <= winHi` on WDT config write (prevents irreversible boot-loops!)
+      let clampedWinLo :=
+        if inp.wdtWinLoIn <= inp.wdtWinHiIn then inp.wdtWinLoIn else inp.wdtWinHiIn
       let wdtWinLoN :=
         if !inp.rstN then 0#8
         else if st.wdtLock then st.wdtWinLo
-        else if inp.wdtCfgWe then inp.wdtWinLoIn
+        else if inp.wdtCfgWe then clampedWinLo
         else st.wdtWinLo
       let wdtWinHiN :=
         if !inp.rstN then 0xFF#8
@@ -594,39 +627,61 @@ def irqSdtrigStep (st : IrqSdtrigState) (inp : IrqSdtrigIn) :
 
 /-! ## 5. Block 4: Unified `IO_CFG` Flexible Pinmux (`qPinmuxIoCfg`) -/
 
-/-- Synthesizable lean unified `IO_CFG` flexible pinmux with reset-edge-sampled `bootPort` and
-unconditional **T2**, **T4**, **T5**, and `wdtLock`/`ioLock` hardware safety masks (`22` FFs). -/
+/-- Synthesizable lean unified `IO_CFG` flexible pinmux with reset-edge-sampled `bootPort`,
+`uo_out[7:5]` mixed-signal + `BIO-9..11` muxing (`dacPwmEn`/`adcFbEn`/`bioHiEn`/`bio9En`),
+Pass-5D `uio[7:6]` BIO unlock on `bootPort == 00` when `CS1#/CS2#` idle, `IO_CFG[26]` `edgeSrcUio`,
+and unconditional **T2**, **T4**, **T5**, and `wdtLock`/`ioLock` hardware safety masks (`29` FFs).
+-/
 def qPinmuxIoCfg {var fn} :
     QFns var fn (.pair PinmuxState.qtype PinmuxIn.qtype)
       (.pair PinmuxState.qtype PinmuxOut.qtype) :=
   (quartz|
     fn pinmux_io_cfg_step (arg) :=
       let (st, inp) := arg
-      -- T4 Hardware safety mask: Stock-QSPI (`00`) & Safe-Boot SRAM-Free (`11`) both lock `uio`!
+      -- T4 Hardware safety mask: Safe-Boot (`11`) locks all `uio[7:0]`; Stock-QSPI (`00`) locks
+      -- `uio[5:0]` (Flash `CS0#`, `SD[3:0]`, `SCK`) unconditionally and unlocks `uio[7:6]` for
+      -- BIO-Light ONLY when `uioBioEn[b] = 1` AND QSPI `CS1#/CS2#` (`qspiUioOut[b]`) is idle HIGH!
       let isStockPin := (st.bootPort == 0#2) || (st.bootPort == 3#2)
+      let stockEn6 := (st.bootPort == 0#2) && st.uioBioEn[6] && inp.qspiUioOut[6]
+      let stockEn7 := (st.bootPort == 0#2) && st.uioBioEn[7] && inp.qspiUioOut[7]
+      let stockBioMask := (stockEn7 ++ stockEn6) ++ 0#6
       let effUioBioEn :=
-        if isStockPin then 0#8
+        if st.bootPort == 3#2 then 0#8
+        else if st.bootPort == 0#2 then stockBioMask
         else if st.bootPort == 1#2 then (st.uioBioEn &&& 0xF0#8)
         else st.uioBioEn
+      let bioOut8 := inp.bioOut[7:0]
       -- uio[7:0] output & OE routing by bootPort
       let splitSdOut :=
         (((inp.qspiUioOut[5] ++ inp.qspiUioOut[4]) ++ inp.qspiUioOut[2]) ++ inp.qspiUioOut[1])
       let splitSdOe :=
         (((inp.qspiUioOe[5] ++ inp.qspiUioOe[4]) ++ inp.qspiUioOe[2]) ++ inp.qspiUioOe[1])
-      let splitBioOut := inp.bioOut[7:4] &&& effUioBioEn[7:4]
+      let splitBioOut := bioOut8[7:4] &&& effUioBioEn[7:4]
       let splitBioOe := inp.bioOe[7:4] &&& effUioBioEn[7:4]
+      let stockOut7 := if stockEn7 then bioOut8[7] else inp.qspiUioOut[7]
+      let stockOut6 := if stockEn6 then bioOut8[6] else inp.qspiUioOut[6]
+      let stockOe7  := if stockEn7 then inp.bioOe[7] else inp.qspiUioOe[7]
+      let stockOe6  := if stockEn6 then inp.bioOe[6] else inp.qspiUioOe[6]
+      let stockUioOut := (stockOut7 ++ stockOut6) ++ inp.qspiUioOut[5:0]
+      let stockUioOe  := (stockOe7  ++ stockOe6)  ++ inp.qspiUioOe[5:0]
       let rawUioOut :=
-        if isStockPin then inp.qspiUioOut
+        if st.bootPort == 3#2 then inp.qspiUioOut
+        else if st.bootPort == 0#2 then stockUioOut
         else if st.bootPort == 1#2 then (splitBioOut ++ splitSdOut)
-        else (inp.bioOut &&& effUioBioEn)
+        else (bioOut8 &&& effUioBioEn)
       let rawUioOe :=
-        if isStockPin then inp.qspiUioOe
+        if st.bootPort == 3#2 then inp.qspiUioOe
+        else if st.bootPort == 0#2 then stockUioOe
         else if st.bootPort == 1#2 then (splitBioOe ++ splitSdOe)
         else (inp.bioOe &&& effUioBioEn)
-      -- T2 Hardware safety mask: (!rstN) || (!ena) unconditionally tri-states uio[7:0]
-      let padsOff := (!inp.rstN) || (!inp.ena)
-      let uioOutFinal := if padsOff then 0#8 else rawUioOut
-      let uioOeFinal := if padsOff then 0#8 else rawUioOe
+      -- T2 Hardware safety mask + R2 CRIT-3a + R20 `bootReady` 1-cycle settle guard:
+      -- `bootReady` lags `bootSampled` by 1 cycle so `bootPort` (`00 -> 11` Hamming-distance-2!)
+      -- is 100% static BEFORE `uioOe` ever enables — eliminating `STRAP 11` CS# runt glitches!
+      let padsOff  := (!inp.rstN) || (!inp.ena)
+      let preStrap := (!st.bootSampled) || (!st.bootReady)
+      let uioOeOff := padsOff || preStrap
+      let uioOutFinal := if padsOff then 0#8 else if preStrap then 0xC1#8 else rawUioOut
+      let uioOeFinal  := if uioOeOff then 0#8 else rawUioOe
       -- Return-path QSPI uioIn remapping
       let qspiInMode1 :=
         ((((((0#2 ++ inp.uioIn[3]) ++ inp.uioIn[2]) ++ 0#1) ++ inp.uioIn[1]) ++
@@ -637,28 +692,43 @@ def qPinmuxIoCfg {var fn} :
         else if st.bootPort == 1#2 then qspiInMode1
         else qspiInMode2
       -- uo_out[7:0] routing: uoFunc (0=BIO, 1=BIO+UART_TX, 2=Status+BIO, 3=UART_TX+Status)
-      let baseUo :=
-        if st.uoFunc == 1#2 then ((inp.bioOut[7:5] ++ inp.uartTx) ++ inp.bioOut[3:0])
-        else if st.uoFunc == 2#2 then (inp.statusBits ++ inp.bioOut[3:0])
-        else if st.uoFunc == 3#2 then (((inp.bioOut[7:5] ++ inp.uartTx) ++ inp.statusBits))
-        else inp.bioOut
-      let portUo :=
-        if isStockPin then baseUo
+      let baseUoHi3 := if st.uoFunc == 2#2 then inp.statusBits[3:1] else bioOut8[7:5]
+      let baseUo4   :=
+        if st.uoFunc[0] then inp.uartTx
+        else if st.uoFunc[1] then inp.statusBits[0]
+        else bioOut8[4]
+      let baseUoLo4 := if st.uoFunc == 3#2 then inp.statusBits else bioOut8[3:0]
+      let portUoLo5 :=
+        if isStockPin then (baseUo4 ++ baseUoLo4)
         else if st.bootPort == 1#2 then
-          (((baseUo[7:3] ++ inp.qspiUioOut[6]) ++ inp.qspiUioOut[3]) ++ inp.qspiUioOut[0])
-        else
-          ((((baseUo[7:4] ++ inp.qspiUioOut[1]) ++ inp.qspiUioOut[6]) ++ inp.qspiUioOut[3]) ++
+          ((((baseUo4 ++ baseUoLo4[3]) ++ inp.qspiUioOut[6]) ++ inp.qspiUioOut[3]) ++
             inp.qspiUioOut[0])
-      let uoOutFinal := portUo
-      -- Input pin muxes & IO_CFG readback (bit positions preserved: uoFunc[1:0], 0b0 at [2])
+        else
+          ((((baseUo4 ++ inp.qspiUioOut[1]) ++ inp.qspiUioOut[6]) ++ inp.qspiUioOut[3]) ++
+            inp.qspiUioOut[0])
+      -- Pass 5B/5C/5D disjoint `uo_out[7:5]` muxing + R2 CRIT-3b split/1-bit reset CS# protection
+      let uo7Final :=
+        if st.dacPwmEn then inp.dacPwmOut else if st.bioHiEn then inp.bioOut[10] else baseUoHi3[2]
+      let uo6Final :=
+        if st.adcFbEn then inp.adcFbOut else if st.bioHiEn then inp.bioOut[9] else baseUoHi3[1]
+      let uo5Final := if st.bio9En then inp.bioOut[8] else baseUoHi3[0]
+      let rawIsSplitOr1b := (inp.rawStrap == 1#2) || (inp.rawStrap == 2#2)
+      let uoLo5Final :=
+        if ((!inp.rstN) || preStrap) && rawIsSplitOr1b then (portUoLo5[4:3] ++ 5#3)
+        else portUoLo5
+      let uoOutFinal := (((uo7Final ++ uo6Final) ++ uo5Final) ++ uoLo5Final)
+      -- Input pin muxes & IO_CFG readback
+      -- (`[27:21]={bioHiEn,edgeSrcUio,uioWakeEn,uioIrqEn,bio9En,dacPwmEn,adcFbEn}`)
       let bioIn := if st.bioInSrc then inp.uioIn else inp.uiIn
       let uartRxPin := (inp.uiIn >>> (0#5 ++ st.uartRxSel))[0]
       let faultInPin := (inp.uiIn >>> (0#5 ++ st.faultInSel))[0]
       let cfgRdata :=
-        ((((((((0#11 ++ st.bootPort) ++ st.ioLock) ++ st.bioInSrc) ++ st.uioBioEn) ++
-          st.faultInSel) ++ st.uartRxSel) ++ 0#1) ++ st.uoFunc)
-      -- Next-state updates: reset-edge bootPort latch & COMPLETE sticky wdtLock/ioLock freeze
+        (((((((((((((((0#4 ++ st.bioHiEn) ++ st.edgeSrcUio) ++ st.uioWakeEn) ++ st.uioIrqEn) ++
+          st.bio9En) ++ st.dacPwmEn) ++ st.adcFbEn) ++ st.bootPort) ++ st.ioLock) ++
+          st.bioInSrc) ++ st.uioBioEn) ++ st.faultInSel) ++ st.uartRxSel) ++ 0#1) ++ st.uoFunc)
+      -- Next-state updates: reset-edge bootPort latch + 1-cycle `bootReady` settle + lock freeze
       let bootSampledN := if !inp.rstN then 0#1 else 1#1
+      let bootReadyN   := if !inp.rstN then 0#1 else st.bootSampled
       let bootPortN :=
         if !inp.rstN then 0#2 else if !st.bootSampled then inp.uiIn[7:6] else st.bootPort
       let locked := inp.wdtLock || st.ioLock
@@ -680,10 +750,34 @@ def qPinmuxIoCfg {var fn} :
       let ioLockN :=
         if !inp.rstN then 0#1
         else if (!locked) && inp.cfgWe then inp.cfgWdata[18] else st.ioLock
+      let adcFbEnN :=
+        if !inp.rstN then 0#1
+        else if (!locked) && inp.cfgWe then inp.cfgWdata[21] else st.adcFbEn
+      let dacPwmEnN :=
+        if !inp.rstN then 0#1
+        else if (!locked) && inp.cfgWe then inp.cfgWdata[22] else st.dacPwmEn
+      let bio9EnN :=
+        if !inp.rstN then 0#1
+        else if (!locked) && inp.cfgWe then inp.cfgWdata[23] else st.bio9En
+      let uioIrqEnN :=
+        if !inp.rstN then 0#1
+        else if (!locked) && inp.cfgWe then inp.cfgWdata[24] else st.uioIrqEn
+      let uioWakeEnN :=
+        if !inp.rstN then 0#1
+        else if (!locked) && inp.cfgWe then inp.cfgWdata[25] else st.uioWakeEn
+      let edgeSrcUioN :=
+        if !inp.rstN then 0#1
+        else if (!locked) && inp.cfgWe then inp.cfgWdata[26] else st.edgeSrcUio
+      let bioHiEnN :=
+        if !inp.rstN then 0#1
+        else if (!locked) && inp.cfgWe then inp.cfgWdata[27] else st.bioHiEn
       let nxt : PinmuxState.qtype :=
-        { bootPort := bootPortN, bootSampled := bootSampledN, uoFunc := uoFuncN
+        { bootPort := bootPortN, bootSampled := bootSampledN, bootReady := bootReadyN
+        , uoFunc := uoFuncN
         , uartRxSel := uartRxSelN, faultInSel := faultInSelN, uioBioEn := uioBioEnN
-        , bioInSrc := bioInSrcN, ioLock := ioLockN }
+        , bioInSrc := bioInSrcN, ioLock := ioLockN, adcFbEn := adcFbEnN, dacPwmEn := dacPwmEnN
+        , bio9En := bio9EnN, uioIrqEn := uioIrqEnN, uioWakeEn := uioWakeEnN
+        , edgeSrcUio := edgeSrcUioN, bioHiEn := bioHiEnN }
       let out : PinmuxOut.qtype :=
         { uoOut := uoOutFinal, uioOut := uioOutFinal, uioOe := uioOeFinal
         , qspiUioIn := qspiUioIn, bioIn := bioIn, uartRxPin := uartRxPin
@@ -701,7 +795,7 @@ def pinmuxStep (st : PinmuxState) (inp : PinmuxIn) :
 
 theorem uartFifo12_sizes :
     UartFifo12In.qtype.size = 26 ∧ UartFifo12In.qtype.hasNoPadding = true ∧
-    UartFifo12State.qtype.size = 63 ∧ UartFifo12State.qtype.hasNoPadding = true ∧
+    UartFifo12State.qtype.size = 64 ∧ UartFifo12State.qtype.hasNoPadding = true ∧
     UartFifo12Out.qtype.size = 25 ∧ UartFifo12Out.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -740,8 +834,8 @@ theorem qIrqSdtrigCtrl_wf :
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 theorem pinmux_sizes :
-    PinmuxIn.qtype.size = 89 ∧ PinmuxIn.qtype.hasNoPadding = true ∧
-    PinmuxState.qtype.size = 21 ∧ PinmuxState.qtype.hasNoPadding = true ∧
+    PinmuxIn.qtype.size = 96 ∧ PinmuxIn.qtype.hasNoPadding = true ∧
+    PinmuxState.qtype.size = 29 ∧ PinmuxState.qtype.hasNoPadding = true ∧
     PinmuxOut.qtype.size = 84 ∧ PinmuxOut.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -838,6 +932,19 @@ private theorem bv8_pads_on_ite (x : BitVec 8) :
             BitVec.ofBool ((1#1 : BitVec 1) == 0#1)) = 0#1 := by decide
   rw [h]; rfl
 
+private theorem bv8_oe_on_ite (x : BitVec 8) :
+    (if (((BitVec.ofBool ((1#1 : BitVec 1) == 0#1) |||
+           BitVec.ofBool ((1#1 : BitVec 1) == 0#1)) |||
+          BitVec.ofBool ((1#1 : BitVec 1) == 0#1)) != 0#1) = true
+     then 0#8 else x) = x := by
+  have h : ((BitVec.ofBool ((1#1 : BitVec 1) == 0#1) |||
+             BitVec.ofBool ((1#1 : BitVec 1) == 0#1)) |||
+            BitVec.ofBool ((1#1 : BitVec 1) == 0#1)) = 0#1 := by decide
+  rw [h]; rfl
+
+private theorem bv1_or_one (x : BitVec 1) : (x ||| 1#1) = 1#1 := by revert x; decide
+private theorem bv1_one_or (x : BitVec 1) : (1#1 ||| x) = 1#1 := by revert x; decide
+
 private theorem bv32_aligned_target (base : BitVec 15) (vecIdx : BitVec 3) :
     let t : BitVec 32 :=
       ((((0#11 ++ base).cast (Nat.add_comm 11 15)) ++
@@ -847,11 +954,6 @@ private theorem bv32_aligned_target (base : BitVec 15) (vecIdx : BitVec 3) :
   dsimp only
   constructor <;>
     (simp [BitVec.getLsbD, Nat.testBit, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]; omega)
-
-private theorem bv8_pwm_top_bits (pLo pHi : BitVec 1) (lo6 : BitVec 6) :
-    let w : BitVec 8 := (((pLo ++ pHi).cast (Nat.add_comm 1 1)) ++ lo6).cast (Nat.add_comm 2 6)
-    w.extractLsb' 6 1 = pHi ∧ w.extractLsb' 7 1 = pLo := by
-  revert pLo pHi lo6; decide
 
 private theorem bv1_pads_off_or (rn en : BitVec 1) (h : rn = 0#1 ∨ en = 0#1) :
     (BitVec.ofBool (rn == 0#1) ||| BitVec.ofBool (en == 0#1)) = 1#1 := by
@@ -865,6 +967,28 @@ private theorem bv1_locked_or (wl il : BitVec 1) (h : wl = 1#1 ∨ il = 1#1) :
   · revert il; decide
   · revert wl; decide
 
+private theorem bv8_top3_bits (b7 b6 b5 : BitVec 1) (lo5 : BitVec 5) :
+    let u : BitVec 8 :=
+      ((((b7 ++ b6).cast (Nat.add_comm 1 1) ++ b5).cast (Nat.add_comm 2 1)) ++ lo5).cast
+        (Nat.add_comm 3 5)
+    u.extractLsb' 7 1 = b7 ∧ u.extractLsb' 6 1 = b6 ∧ u.extractLsb' 5 1 = b5 ∧
+    u.extractLsb' 6 2 = (b7 ++ b6).cast (Nat.add_comm 1 1) ∧ u.extractLsb' 0 5 = lo5 := by
+  revert b7 b6 b5 lo5; decide
+
+private theorem bv8_top3_eq (b7 b6 b5a b5b : BitVec 1) (lo5 : BitVec 5) :
+    let u1 : BitVec 8 :=
+      ((((b7 ++ b6).cast (Nat.add_comm 1 1) ++ b5a).cast (Nat.add_comm 2 1)) ++ lo5).cast
+        (Nat.add_comm 3 5)
+    let u0 : BitVec 8 :=
+      ((((b7 ++ b6).cast (Nat.add_comm 1 1) ++ b5b).cast (Nat.add_comm 2 1)) ++ lo5).cast
+        (Nat.add_comm 3 5)
+    u1.extractLsb' 5 1 = b5a ∧
+    u1.extractLsb' 6 2 = u0.extractLsb' 6 2 ∧
+    u1.extractLsb' 0 5 = u0.extractLsb' 0 5 :=
+  ⟨(bv8_top3_bits b7 b6 b5a lo5).2.2.1,
+    (bv8_top3_bits b7 b6 b5a lo5).2.2.2.1.trans (bv8_top3_bits b7 b6 b5b lo5).2.2.2.1.symm,
+    (bv8_top3_bits b7 b6 b5a lo5).2.2.2.2.trans (bv8_top3_bits b7 b6 b5b lo5).2.2.2.2.symm⟩
+
 /-! ### Block 1 Proofs (`qUartFifo12`) -/
 
 /-- Active-low reset holds `qUartFifo12` TX idle high (`txPin = 1`), suppresses all strobes/valid
@@ -874,13 +998,13 @@ theorem qUartFifo12_rst_idle (st : UartFifo12State) (inp : UartFifo12In) (hRst :
     out.txPin = 1#1 ∧ out.txBusy = 0#1 ∧ out.txReady = 0#1 ∧ out.rxValid = 0#1 ∧
     out.rxCount = 0#3 ∧ out.rxOverrun = 0#1 ∧ out.rxPushPulse = 0#1 ∧
     nxt.txBusy = 0#1 ∧ nxt.rxBusy = 0#1 ∧ nxt.cnt = 0#1 ∧
-    nxt.rxOverrun = 0#1 ∧ nxt.rxSync1 = 1#1 ∧ nxt.rxSync2 = 1#1 := by
-  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rb, rd, rbi, rsh, f0, c, ov⟩
+    nxt.rxOverrun = 0#1 ∧ nxt.rxSync1 = 1#1 ∧ nxt.rxSync2 = 1#1 ∧ nxt.rxPrev = 1#1 := by
+  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rp, rb, rd, rbi, rsh, f0, c, ov⟩
   rcases inp with ⟨rn, bd, tv, tda, rpin, rr, co, lb⟩
   dsimp only at hRst ⊢; subst hRst
   exact ⟨bv1_rst_txPin tb (ts.extractLsb' 0 1), bv1_zero_and tb,
     bv1_zero_and (BitVec.ofBool (tb == 0#1)), bv1_zero_and c,
-    rfl, bv1_zero_and ov, bv1_zero_and _, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, bv1_zero_and ov, bv1_zero_and _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Inductive RX buffer occupancy invariant (`cnt.toNat ≤ 1`). -/
 theorem qUartFifo12_cnt_le_1 (st : UartFifo12State) (inp : UartFifo12In) :
@@ -895,7 +1019,7 @@ theorem qUartFifo12_pop_when_empty_safe (st : UartFifo12State) (inp : UartFifo12
     (hRst : inp.rstN = 1#1) (hEmpty : st.cnt = 0#1) (hRead : inp.rxRead = 1#1) :
     let (nxt, out) := uartFifo12Step st inp
     out.rxValid = 0#1 ∧ (nxt.cnt = 0#1 ∨ nxt.cnt = 1#1) := by
-  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rb, rd, rbi, rsh, f0, c, ov⟩
+  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rp, rb, rd, rbi, rsh, f0, c, ov⟩
   rcases inp with ⟨rn, bd, tv, tda, rpin, rr, co, lb⟩
   dsimp only at hRst hEmpty hRead ⊢
   exact bv1_fifo_empty_pop_safe rn _ rr c hRst hEmpty hRead
@@ -906,10 +1030,27 @@ theorem qUartFifo12_loopback_routes_tx (st : UartFifo12State) (inp : UartFifo12I
     (hRst : inp.rstN = 1#1) (hLb : inp.loopback = 1#1) :
     let (nxt, out) := uartFifo12Step st inp
     nxt.rxSync1 = out.txPin := by
-  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rb, rd, rbi, rsh, f0, c, ov⟩
+  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rp, rb, rd, rbi, rsh, f0, c, ov⟩
   rcases inp with ⟨rn, bd, tv, tda, rpin, rr, co, lb⟩
   dsimp only at hRst hLb ⊢; subst hRst; subst hLb
   rfl
+
+/-- **R5 HIGH-5 / R10 CRIT-2b Held-LOW RX Noise Immunity (`<= std3`):** When `rxBusy = 0#1` and a
+pin is held continuously LOW (`rxSync2 = 0#1, rxPrev = 0#1`), `qUartFifo12` NEVER re-triggers
+`nxt.rxBusy = 1#1` (preventing stuck-LOW DIP switches from stalling `WFI`!). -/
+theorem qUartFifo12_held_low_no_retrigger (st : UartFifo12State) (inp : UartFifo12In)
+    (hIdle : st.rxBusy = 0#1) (hS2 : st.rxSync2 = 0#1) (hPrev : st.rxPrev = 0#1) :
+    (uartFifo12Step st inp).1.rxBusy = 0#1 := by
+  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rp, rb, rd, rbi, rsh, f0, c, ov⟩
+  rcases inp with ⟨rn, bd, tv, tda, rpin, rr, co, lb⟩
+  dsimp only at hIdle hS2 hPrev ⊢; subst hIdle; subst hS2; subst hPrev
+  rcases (show rn = 0#1 ∨ rn = 1#1 by revert rn; decide) with rfl | rfl
+  · rfl
+  · dsimp only [uartFifo12Step, qUartFifo12, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, UartFifo12State.toQ, UartFifo12In.toQ, UartFifo12State.ofQ,
+      UartFifo12State.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
+      QType.structGetAt, QType.structUpdAt]
+    simp (config := { ground := true }) only [↓reduceIte]
 
 /-! ### Block 2 Proofs (`qSigmaDeltaDac10`) -/
 
@@ -1211,73 +1352,111 @@ theorem pinmux_rst_or_dis_releases_uio (st : PinmuxState) (inp : PinmuxIn)
     (hOff : inp.rstN = 0#1 ∨ inp.ena = 0#1) :
     let (_, out) := pinmuxStep st inp
     out.uioOe = 0#8 ∧ out.uioOut = 0#8 := by
-  rcases st with ⟨bp, bs, uf, urs, fis, ube, bis, il⟩
-  rcases inp with ⟨rn, en, wl, cw, cwd, ui, uio, qo, qoe, bo, boe, utx, sb⟩
+  rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+  rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
   dsimp only at hOff ⊢
   have hP := bv1_pads_off_or rn en hOff
-  change (if ((BitVec.ofBool (rn == 0#1) ||| BitVec.ofBool (en == 0#1)) != 0#1) = true
+  change (if (((BitVec.ofBool (rn == 0#1) ||| BitVec.ofBool (en == 0#1)) |||
+               (BitVec.ofBool (bs == 0#1) ||| BitVec.ofBool (br == 0#1))) != 0#1) = true
           then 0#8 else _) = 0#8 ∧
          (if ((BitVec.ofBool (rn == 0#1) ||| BitVec.ofBool (en == 0#1)) != 0#1) = true
           then 0#8 else _) = 0#8
-  rw [hP]; exact ⟨rfl, rfl⟩
+  rw [hP, bv1_one_or]; exact ⟨rfl, rfl⟩
 
-/-- **T4 QSPI Pin Protection:** In Mode `00` (Stock TT QSPI PMOD) or Mode `11` (Safe-Boot
-SRAM-Free Stock QSPI), `effUioBioEn = 0#8` so firmware BIO can NEVER hijack any `uio` pin; when
-`rstN = 1, ena = 1`, `uioOut` and `uioOe` come exclusively from QSPI. -/
+/-- **Red-Team Fix #1 — Startup Strap Contention Safety (`<= std3`):** While `bootSampled = 0#1`
+(across reset release before `bootPort` latches `uiSync2[7:6]`), `uioOe = 0#8` unconditionally so
+`strap 01` / `strap 10` never glitch-drive `uio[7:0]` onto open-drain peers! -/
+theorem pinmux_unsampled_boot_tristates_uio (st : PinmuxState) (inp : PinmuxIn)
+    (hUnsamp : st.bootSampled = 0#1) :
+    (pinmuxStep st inp).2.uioOe = 0#8 := by
+  rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+  rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
+  dsimp only at hUnsamp ⊢; subst hUnsamp
+  change (if (((BitVec.ofBool (rn == 0#1) ||| BitVec.ofBool (en == 0#1)) |||
+               (BitVec.ofBool ((0#1 : BitVec 1) == 0#1) ||| BitVec.ofBool (br == 0#1))) != 0#1)
+            = true
+          then 0#8 else _) = 0#8
+  have h1 : BitVec.ofBool ((0#1 : BitVec 1) == 0#1) = 1#1 := rfl
+  rw [h1, bv1_one_or, bv1_or_one]; rfl
+
+/-- **T4 QSPI Pin Protection (`<= std3`):** In Mode `00` (Stock TT QSPI PMOD) or Mode `11`
+(Safe-Boot SRAM-Free Stock QSPI), `effUioBioEn[5:0] = 0#6` unconditionally (and all 8 bits `0#8` on
+Mode `11`) so firmware BIO can NEVER hijack Flash `CS0#`/`SD[3:0]`/`SCK`; when `rstN = 1, ena = 1`,
+`uioOut`/`uioOe` are Hi-Z (`0x00`/`0xC1`) pre-strap (`bootSampled = 0` or `bootReady = 0`) and
+`uio[5:0]` (all 8 bits on Mode `11`) come exclusively from QSPI once `bootSampled = bootReady = 1`.
+-/
 theorem pinmux_qspi_mode0_blocks_bio_uio (st : PinmuxState) (inp : PinmuxIn)
     (hMode0 : st.bootPort = 0#2 ∨ st.bootPort = 3#2) :
     let (_, out) := pinmuxStep st inp
-    out.effUioBioEn = 0#8 ∧
+    out.effUioBioEn.extractLsb' 0 6 = 0#6 ∧
+    (st.bootPort = 3#2 → out.effUioBioEn = 0#8) ∧
     (inp.rstN = 1#1 → inp.ena = 1#1 →
-      out.uioOut = inp.qspiUioOut ∧ out.uioOe = inp.qspiUioOe) := by
-  rcases st with ⟨bp, bs, uf, urs, fis, ube, bis, il⟩
-  rcases inp with ⟨rn, en, wl, cw, cwd, ui, uio, qo, qoe, bo, boe, utx, sb⟩
+      ((st.bootSampled = 0#1 ∨ st.bootReady = 0#1) → out.uioOe = 0#8 ∧ out.uioOut = 0xC1#8) ∧
+      (st.bootSampled = 1#1 → st.bootReady = 1#1 →
+        out.uioOut.extractLsb' 0 6 = inp.qspiUioOut.extractLsb' 0 6 ∧
+        out.uioOe.extractLsb' 0 6 = inp.qspiUioOe.extractLsb' 0 6 ∧
+        (st.bootPort = 3#2 → out.uioOut = inp.qspiUioOut ∧ out.uioOe = inp.qspiUioOe))) := by
+  rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+  rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
   dsimp only at hMode0 ⊢
+  have hCatLo6 : ∀ (b7 b6 : BitVec 1) (lo6 : BitVec 6),
+      (((b7 ++ b6).cast (Nat.add_comm 1 1) ++ lo6).cast (Nat.add_comm 2 6)).extractLsb' 0 6 = lo6 :=
+    by decide
   rcases hMode0 with rfl | rfl
-  · have hStock0 : (BitVec.ofBool ((0#2 : BitVec 2) == 0#2) |||
-                    BitVec.ofBool ((0#2 : BitVec 2) == 3#2)) = 1#1 := by decide
-    dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
+  · dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
       QBinop.interp, QUnop.interp, PinmuxState.toQ, PinmuxIn.toQ, PinmuxOut.ofQ,
       PinmuxState.qtype, PinmuxOut.qtype, QType.default, QType.defaultStruct,
       QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
-    simp only [hStock0, show ((1#1 : BitVec 1) != 0#1) = true from rfl, ↓reduceIte]
-    refine ⟨trivial, fun hR hE => ?_⟩
-    subst hR; subst hE
-    exact ⟨bv8_pads_on_ite qo, bv8_pads_on_ite qoe⟩
-  · have hStock3 : (BitVec.ofBool ((3#2 : BitVec 2) == 0#2) |||
-                    BitVec.ofBool ((3#2 : BitVec 2) == 3#2)) = 1#1 := by decide
-    dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
+    simp (config := { ground := true }) only [↓reduceIte]
+    refine ⟨hCatLo6 _ _ 0#6, fun h => absurd h (by decide),
+      fun hR hE => ⟨fun hPre => ?_, fun hB1 hBr1 => ?_⟩⟩
+    · subst hR; subst hE
+      rcases hPre with rfl | rfl <;>
+        simp (config := { ground := true }) only [bv1_one_or, bv1_or_one, ↓reduceIte, and_self]
+    · subst hR; subst hE; subst hB1; subst hBr1
+      simp (config := { ground := true }) only [↓reduceIte]
+      exact ⟨hCatLo6 _ _ _, hCatLo6 _ _ _, fun h => absurd h (by decide)⟩
+  · dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
       QBinop.interp, QUnop.interp, PinmuxState.toQ, PinmuxIn.toQ, PinmuxOut.ofQ,
       PinmuxState.qtype, PinmuxOut.qtype, QType.default, QType.defaultStruct,
       QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
-    simp only [hStock3, show ((1#1 : BitVec 1) != 0#1) = true from rfl, ↓reduceIte]
-    refine ⟨trivial, fun hR hE => ?_⟩
-    subst hR; subst hE
-    exact ⟨bv8_pads_on_ite qo, bv8_pads_on_ite qoe⟩
+    simp (config := { ground := true }) only [↓reduceIte]
+    refine ⟨trivial, fun _ => trivial, fun hR hE => ⟨fun hPre => ?_, fun hB1 hBr1 => ?_⟩⟩
+    · subst hR; subst hE
+      rcases hPre with rfl | rfl <;>
+        simp (config := { ground := true }) only [bv1_one_or, bv1_or_one, ↓reduceIte, and_self]
+    · subst hR; subst hE; subst hB1; subst hBr1
+      simp (config := { ground := true }) only [↓reduceIte, and_self, imp_self]
 
 /-- **Boot-Strap Reachability Cover Lemma (`<= std3`):** on the first active cycle after reset
 (`bootSampled = 0#1, rstN = 1#1`), `bootPort` latches `inp.uiIn[7:6]` verbatim for ALL 4 strap
-values (`00/01/10/11`) and locks `bootSampled = 1#1`. -/
+values (`00/01/10/11`), locks `bootSampled = 1#1`, and keeps `nxt.bootReady = 0#1` for 1 settle
+cycle so `bootPort` is 100% static before `uioOe` enables! -/
 theorem pinmux_bootPort_latches_strap (st : PinmuxState) (inp : PinmuxIn)
     (hRst : inp.rstN = 1#1) (hUnsamp : st.bootSampled = 0#1) :
     let (nxt, _) := pinmuxStep st inp
-    nxt.bootPort = inp.uiIn.extractLsb' 6 2 ∧ nxt.bootSampled = 1#1 := by
-  rcases st with ⟨bp, bs, uf, urs, fis, ube, bis, il⟩
-  rcases inp with ⟨rn, en, wl, cw, cwd, ui, uio, qo, qoe, bo, boe, utx, sb⟩
+    nxt.bootPort = inp.uiIn.extractLsb' 6 2 ∧ nxt.bootSampled = 1#1 ∧ nxt.bootReady = 0#1 := by
+  rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+  rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
   dsimp only at hRst hUnsamp ⊢; subst hRst; subst hUnsamp
-  exact ⟨rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl⟩
 
 /-- **Complete WDT / `ioLock` Safety Freeze (`<= std3`):** Whenever `inp.wdtLock = 1#1` or
-`st.ioLock = 1#1` (outside reset), ALL 6 `IO_CFG` fields (`uoFunc`, `uartRxSel`, `faultInSel`,
-`uioBioEn`, `bioInSrc`, `ioLock`) are immutable under all software `cfgWe` writes! -/
+`st.ioLock = 1#1` (outside reset), ALL 13 `IO_CFG` fields (`uoFunc`, `uartRxSel`, `faultInSel`,
+`uioBioEn`, `bioInSrc`, `ioLock`, `adcFbEn`, `dacPwmEn`, `bio9En`, `uioIrqEn`, `uioWakeEn`,
+`edgeSrcUio`, `bioHiEn`) are immutable under all software `cfgWe` writes! -/
 theorem pinmux_wdtLock_freezes_faultSel (st : PinmuxState) (inp : PinmuxIn)
     (hRst : inp.rstN = 1#1) (hLock : inp.wdtLock = 1#1 ∨ st.ioLock = 1#1) :
     let (nxt, _) := pinmuxStep st inp
     nxt.uoFunc = st.uoFunc ∧ nxt.uartRxSel = st.uartRxSel ∧
     nxt.faultInSel = st.faultInSel ∧ nxt.uioBioEn = st.uioBioEn ∧
-    nxt.bioInSrc = st.bioInSrc ∧ nxt.ioLock = st.ioLock := by
-  rcases st with ⟨bp, bs, uf, urs, fis, ube, bis, il⟩
-  rcases inp with ⟨rn, en, wl, cw, cwd, ui, uio, qo, qoe, bo, boe, utx, sb⟩
+    nxt.bioInSrc = st.bioInSrc ∧ nxt.ioLock = st.ioLock ∧
+    nxt.adcFbEn = st.adcFbEn ∧ nxt.dacPwmEn = st.dacPwmEn ∧
+    nxt.bio9En = st.bio9En ∧ nxt.uioIrqEn = st.uioIrqEn ∧
+    nxt.uioWakeEn = st.uioWakeEn ∧ nxt.edgeSrcUio = st.edgeSrcUio ∧
+    nxt.bioHiEn = st.bioHiEn := by
+  rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+  rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
   dsimp only at hRst hLock ⊢; subst hRst
   have hL := bv1_locked_or wl il hLock
   have hZ : (BitVec.ofBool ((1#1 : BitVec 1) == 0#1) &&& cw) = 0#1 := bv1_zero_and cw
@@ -1286,7 +1465,379 @@ theorem pinmux_wdtLock_freezes_faultSel (st : PinmuxState) (inp : PinmuxIn)
     PinmuxState.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt]
   simp only [hL, hZ]
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- **R2 CRIT-3 Split/1-Bit Strap Reset Safety (`<= std3`):** During cold reset (`rstN = 0#1`) or
+pre-strap release (`bootSampled = 0#1 ∨ bootReady = 0#1`), `uioOe = 0#8` (Hi-Z) unconditionally,
+and whenever `rawStrap ∈ {1#2, 2#2}`, `uo_out[2:0] = 5#3` (`CS1#=1, SCK=0, CS0#=1`)! -/
+theorem pinmux_split_strap_reset_cs_high (st : PinmuxState) (inp : PinmuxIn)
+    (hPre : inp.rstN = 0#1 ∨ st.bootSampled = 0#1 ∨ st.bootReady = 0#1) :
+    let (_, out) := pinmuxStep st inp
+    out.uioOe = 0#8 ∧
+    ((inp.rawStrap = 1#2 ∨ inp.rawStrap = 2#2) → out.uoOut.extractLsb' 0 3 = 5#3) := by
+  rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+  rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
+  have hLo3 : ∀ (hi3 : BitVec 3) (hi2 : BitVec 2),
+      ((hi3 ++ ((hi2 ++ (5#3 : BitVec 3)).cast (Nat.add_comm 2 3))).cast
+        (Nat.add_comm 3 5)).extractLsb' 0 3 = 5#3 := by decide
+  rcases hPre with hP | hP | hP
+  all_goals
+    dsimp only at hP ⊢; subst hP
+    refine ⟨?_, fun hS => ?_⟩
+    · dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, PinmuxState.toQ, PinmuxIn.toQ, PinmuxOut.ofQ,
+        PinmuxState.qtype, PinmuxOut.qtype, QType.default, QType.defaultStruct,
+        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+      simp (config := { ground := true }) only [bv1_one_or, bv1_or_one, ↓reduceIte]
+    · rcases hS with rfl | rfl
+      all_goals
+        dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
+          QBinop.interp, QUnop.interp, PinmuxState.toQ, PinmuxIn.toQ, PinmuxOut.ofQ,
+          PinmuxState.qtype, PinmuxOut.qtype, QType.default, QType.defaultStruct,
+          QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+        simp (config := { ground := true }) only [bv1_one_or, bv1_or_one, ↓reduceIte]
+        exact hLo3 _ _
+
+private noncomputable def pinmuxUoOutSpec (bp uf : BitVec 2) (bs br : BitVec 1)
+    (afe dpe b9 bhe : BitVec 1) (rn : BitVec 1) (rs : BitVec 2)
+    (qo bo8 : BitVec 8) (bo8Bit bo9Bit bo10Bit utx : BitVec 1) (sb : BitVec 4)
+    (afo dpo : BitVec 1) : BitVec 8 :=
+  let isStockPin := BitVec.ofBool (bp == 0#2) ||| BitVec.ofBool (bp == 3#2)
+  let baseUoHi3 :=
+    if (BitVec.ofBool (uf == 2#2) != 0#1) = true then sb.extractLsb' 1 3 else bo8.extractLsb' 5 3
+  let baseUo4 :=
+    if (uf.extractLsb' 0 1 != 0#1) = true then utx
+    else if (uf.extractLsb' 1 1 != 0#1) = true then sb.extractLsb' 0 1
+    else bo8.extractLsb' 4 1
+  let baseUoLo4 := if (BitVec.ofBool (uf == 3#2) != 0#1) = true then sb else bo8.extractLsb' 0 4
+  let portUoLo5 : BitVec 5 :=
+    if (isStockPin != 0#1) = true then (baseUo4 ++ baseUoLo4).cast (Nat.add_comm 1 4)
+    else if (BitVec.ofBool (bp == 1#2) != 0#1) = true then
+      (((((baseUo4 ++ baseUoLo4.extractLsb' 3 1).cast (Nat.add_comm 1 1) ++
+        qo.extractLsb' 6 1).cast (Nat.add_comm 2 1) ++ qo.extractLsb' 3 1).cast
+        (Nat.add_comm 3 1)) ++ qo.extractLsb' 0 1).cast (Nat.add_comm 4 1)
+    else
+      (((((baseUo4 ++ qo.extractLsb' 1 1).cast (Nat.add_comm 1 1) ++
+        qo.extractLsb' 6 1).cast (Nat.add_comm 2 1) ++ qo.extractLsb' 3 1).cast
+        (Nat.add_comm 3 1)) ++ qo.extractLsb' 0 1).cast (Nat.add_comm 4 1)
+  let uo7 :=
+    if (dpe != 0#1) = true then dpo
+    else if (bhe != 0#1) = true then bo10Bit else baseUoHi3.extractLsb' 2 1
+  let uo6 :=
+    if (afe != 0#1) = true then afo
+    else if (bhe != 0#1) = true then bo9Bit else baseUoHi3.extractLsb' 1 1
+  let uo5 := if (b9 != 0#1) = true then bo8Bit else baseUoHi3.extractLsb' 0 1
+  let preStrap := BitVec.ofBool (bs == 0#1) ||| BitVec.ofBool (br == 0#1)
+  let rawIsSplitOr1b := BitVec.ofBool (rs == 1#2) ||| BitVec.ofBool (rs == 2#2)
+  let uoLo5Final : BitVec 5 :=
+    if (((BitVec.ofBool (rn == 0#1) ||| preStrap) &&& rawIsSplitOr1b) != 0#1) = true then
+      (portUoLo5.extractLsb' 3 2 ++ 5#3).cast (Nat.add_comm 2 3)
+    else portUoLo5
+  ((((uo7 ++ uo6).cast (Nat.add_comm 1 1) ++ uo5).cast (Nat.add_comm 2 1)) ++ uoLo5Final).cast
+    (Nat.add_comm 3 5)
+
+private theorem pinmuxStep_uoOut (st : PinmuxState) (inp : PinmuxIn) :
+    (pinmuxStep st inp).2.uoOut =
+      pinmuxUoOutSpec st.bootPort st.uoFunc st.bootSampled st.bootReady st.adcFbEn st.dacPwmEn
+        st.bio9En st.bioHiEn inp.rstN inp.rawStrap inp.qspiUioOut (inp.bioOut.extractLsb' 0 8)
+        (inp.bioOut.extractLsb' 8 1) (inp.bioOut.extractLsb' 9 1) (inp.bioOut.extractLsb' 10 1)
+        inp.uartTx inp.statusBits inp.adcFbOut inp.dacPwmOut := by
+  rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+  rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
+  rfl
+
+private noncomputable def pinmuxUioOutSpec (bp : BitVec 2) (bs br : BitVec 1) (ube : BitVec 8)
+    (rn en : BitVec 1) (qo bo8 : BitVec 8) : BitVec 8 :=
+  let stockEn6 := BitVec.ofBool (bp == 0#2) &&& (ube.extractLsb' 6 1 &&& qo.extractLsb' 6 1)
+  let stockEn7 := BitVec.ofBool (bp == 0#2) &&& (ube.extractLsb' 7 1 &&& qo.extractLsb' 7 1)
+  let stockBioMask : BitVec 8 :=
+    ((stockEn7 ++ stockEn6).cast (Nat.add_comm 1 1) ++ 0#6).cast (Nat.add_comm 2 6)
+  let effUioBioEn :=
+    if (BitVec.ofBool (bp == 3#2) != 0#1) = true then 0#8
+    else if (BitVec.ofBool (bp == 0#2) != 0#1) = true then stockBioMask
+    else if (BitVec.ofBool (bp == 1#2) != 0#1) = true then (ube &&& 0xF0#8)
+    else ube
+  let splitSdOut : BitVec 4 :=
+    ((((qo.extractLsb' 5 1 ++ qo.extractLsb' 4 1).cast (Nat.add_comm 1 1) ++
+      qo.extractLsb' 2 1).cast (Nat.add_comm 2 1)) ++ qo.extractLsb' 1 1).cast (Nat.add_comm 3 1)
+  let splitBioOut := bo8.extractLsb' 4 4 &&& effUioBioEn.extractLsb' 4 4
+  let stockOut7 := if (stockEn7 != 0#1) = true then bo8.extractLsb' 7 1 else qo.extractLsb' 7 1
+  let stockOut6 := if (stockEn6 != 0#1) = true then bo8.extractLsb' 6 1 else qo.extractLsb' 6 1
+  let stockUioOut : BitVec 8 :=
+    ((stockOut7 ++ stockOut6).cast (Nat.add_comm 1 1) ++ qo.extractLsb' 0 6).cast (Nat.add_comm 2 6)
+  let rawUioOut :=
+    if (BitVec.ofBool (bp == 3#2) != 0#1) = true then qo
+    else if (BitVec.ofBool (bp == 0#2) != 0#1) = true then stockUioOut
+    else if (BitVec.ofBool (bp == 1#2) != 0#1) = true then
+      (splitBioOut ++ splitSdOut).cast (Nat.add_comm 4 4)
+    else (bo8 &&& effUioBioEn)
+  let padsOff := BitVec.ofBool (rn == 0#1) ||| BitVec.ofBool (en == 0#1)
+  let preStrap := BitVec.ofBool (bs == 0#1) ||| BitVec.ofBool (br == 0#1)
+  if (padsOff != 0#1) = true then 0#8
+  else if (preStrap != 0#1) = true then 0xC1#8
+  else rawUioOut
+
+private theorem pinmuxStep_uioOut (st : PinmuxState) (inp : PinmuxIn) :
+    (pinmuxStep st inp).2.uioOut =
+      pinmuxUioOutSpec st.bootPort st.bootSampled st.bootReady st.uioBioEn inp.rstN inp.ena
+        inp.qspiUioOut (inp.bioOut.extractLsb' 0 8) := by
+  rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+  rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
+  rfl
+
+private noncomputable def pinmuxUioOeSpec (bp : BitVec 2) (bs br : BitVec 1) (ube : BitVec 8)
+    (rn en : BitVec 1) (qo qoe boe : BitVec 8) : BitVec 8 :=
+  let stockEn6 := BitVec.ofBool (bp == 0#2) &&& (ube.extractLsb' 6 1 &&& qo.extractLsb' 6 1)
+  let stockEn7 := BitVec.ofBool (bp == 0#2) &&& (ube.extractLsb' 7 1 &&& qo.extractLsb' 7 1)
+  let stockBioMask : BitVec 8 :=
+    ((stockEn7 ++ stockEn6).cast (Nat.add_comm 1 1) ++ 0#6).cast (Nat.add_comm 2 6)
+  let effUioBioEn :=
+    if (BitVec.ofBool (bp == 3#2) != 0#1) = true then 0#8
+    else if (BitVec.ofBool (bp == 0#2) != 0#1) = true then stockBioMask
+    else if (BitVec.ofBool (bp == 1#2) != 0#1) = true then (ube &&& 0xF0#8)
+    else ube
+  let splitSdOe : BitVec 4 :=
+    ((((qoe.extractLsb' 5 1 ++ qoe.extractLsb' 4 1).cast (Nat.add_comm 1 1) ++
+      qoe.extractLsb' 2 1).cast (Nat.add_comm 2 1)) ++ qoe.extractLsb' 1 1).cast (Nat.add_comm 3 1)
+  let splitBioOe := boe.extractLsb' 4 4 &&& effUioBioEn.extractLsb' 4 4
+  let stockOe7 := if (stockEn7 != 0#1) = true then boe.extractLsb' 7 1 else qoe.extractLsb' 7 1
+  let stockOe6 := if (stockEn6 != 0#1) = true then boe.extractLsb' 6 1 else qoe.extractLsb' 6 1
+  let stockUioOe : BitVec 8 :=
+    ((stockOe7 ++ stockOe6).cast (Nat.add_comm 1 1) ++ qoe.extractLsb' 0 6).cast (Nat.add_comm 2 6)
+  let rawUioOe :=
+    if (BitVec.ofBool (bp == 3#2) != 0#1) = true then qoe
+    else if (BitVec.ofBool (bp == 0#2) != 0#1) = true then stockUioOe
+    else if (BitVec.ofBool (bp == 1#2) != 0#1) = true then
+      (splitBioOe ++ splitSdOe).cast (Nat.add_comm 4 4)
+    else (boe &&& effUioBioEn)
+  let uioOeOff :=
+    (BitVec.ofBool (rn == 0#1) ||| BitVec.ofBool (en == 0#1)) |||
+    (BitVec.ofBool (bs == 0#1) ||| BitVec.ofBool (br == 0#1))
+  if (uioOeOff != 0#1) = true then 0#8 else rawUioOe
+
+private theorem pinmuxStep_uioOe (st : PinmuxState) (inp : PinmuxIn) :
+    (pinmuxStep st inp).2.uioOe =
+      pinmuxUioOeSpec st.bootPort st.bootSampled st.bootReady st.uioBioEn inp.rstN inp.ena
+        inp.qspiUioOut inp.qspiUioOe inp.bioOe := by
+  rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+  rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
+  rfl
+
+/-- **Pass 5C `BIO-9` Backward Compatibility & `uo_out[5]` Routing (`<= std3`):**
+1. When `st.bio9En = 1#1`, `out.uoOut[5]` equals `inp.bioOut[8]` while all other 7 bits
+   (`uoOut[7:6]` and `uoOut[4:0]`) remain bit-identical to `bio9En = 0#1`.
+2. When `st.bio9En = 0#1` and `st.bioHiEn = 0#1` (reset default), `out.uoOut`/`uioOut`/`uioOe` are
+   strictly independent of `inp.bioOut[10:8]` (changing bits `[10:8]` produces identical pins). -/
+theorem pinmux_bio9_compat_and_route (st : PinmuxState) (inp : PinmuxIn) :
+    (st.bio9En = 1#1 →
+      let out1 := (pinmuxStep st inp).2
+      let out0 := (pinmuxStep { st with bio9En := 0#1 } inp).2
+      out1.uoOut.extractLsb' 5 1 = inp.bioOut.extractLsb' 8 1 ∧
+      out1.uoOut.extractLsb' 6 2 = out0.uoOut.extractLsb' 6 2 ∧
+      out1.uoOut.extractLsb' 0 5 = out0.uoOut.extractLsb' 0 5) ∧
+    (st.bio9En = 0#1 → st.bioHiEn = 0#1 →
+      ∀ bo' : BitVec 11, bo'.extractLsb' 0 8 = inp.bioOut.extractLsb' 0 8 →
+      let outA := (pinmuxStep st inp).2
+      let outB := (pinmuxStep st { inp with bioOut := bo' }).2
+      outA.uoOut = outB.uoOut ∧ outA.uioOut = outB.uioOut ∧ outA.uioOe = outB.uioOe) := by
+  constructor
+  · intro h1
+    dsimp only
+    rw [pinmuxStep_uoOut, pinmuxStep_uoOut, h1]
+    dsimp only [pinmuxUoOutSpec]
+    simp only [show ((1#1 : BitVec 1) != 0#1) = true from rfl,
+      show ((0#1 : BitVec 1) != 0#1) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+    exact bv8_top3_eq _ _ _ _ _
+  · intro h0 hHi0 bo' hlo
+    dsimp only
+    refine ⟨?_, ?_, ?_⟩
+    · rw [pinmuxStep_uoOut, pinmuxStep_uoOut, h0, hHi0]
+      dsimp only [pinmuxUoOutSpec]
+      rw [hlo]
+      simp only [show ((0#1 : BitVec 1) != 0#1) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+    · rw [pinmuxStep_uioOut, pinmuxStep_uioOut]
+      dsimp only
+      rw [hlo]
+    · rw [pinmuxStep_uioOe, pinmuxStep_uioOe]
+
+/-- **Pass 5D (`C`) `BIO-10`/`BIO-11` (`IO_CFG[27] = bioHiEn`) Compatibility & Priority
+(`<= std3`):**
+1. When `st.bioHiEn = 0#1` (even when `st.bio9En = 1#1`!), `out.uoOut`/`uioOut`/`uioOe` are
+   strictly independent of `inp.bioOut[10:9]` (100% Pass-5C backward-compatible!).
+2. When `st.bioHiEn = 1#1`:
+   - `dacPwmEn = 0#1 → out.uoOut[7] = inp.bioOut[10]` (`BIO-11`), while `dacPwmEn = 1#1` keeps
+     priority (`out.uoOut[7] = inp.dacPwmOut`).
+   - `adcFbEn = 0#1 → out.uoOut[6] = inp.bioOut[9]` (`BIO-10`), while `adcFbEn = 1#1` keeps
+     priority (`out.uoOut[6] = inp.adcFbOut`).
+   - `out.uoOut[5:0]` is strictly untouched vs `bioHiEn = 0#1`. -/
+theorem pinmux_bioHi_compat_and_priority (st : PinmuxState) (inp : PinmuxIn) :
+    (st.bioHiEn = 0#1 →
+      ∀ bo' : BitVec 11, bo'.extractLsb' 0 9 = inp.bioOut.extractLsb' 0 9 →
+      let outA := (pinmuxStep st inp).2
+      let outB := (pinmuxStep st { inp with bioOut := bo' }).2
+      outA.uoOut = outB.uoOut ∧ outA.uioOut = outB.uioOut ∧ outA.uioOe = outB.uioOe) ∧
+    (st.bioHiEn = 1#1 →
+      let out1 := (pinmuxStep st inp).2
+      let out0 := (pinmuxStep { st with bioHiEn := 0#1 } inp).2
+      (st.dacPwmEn = 0#1 → out1.uoOut.extractLsb' 7 1 = inp.bioOut.extractLsb' 10 1) ∧
+      (st.dacPwmEn = 1#1 → out1.uoOut.extractLsb' 7 1 = inp.dacPwmOut) ∧
+      (st.adcFbEn = 0#1 → out1.uoOut.extractLsb' 6 1 = inp.bioOut.extractLsb' 9 1) ∧
+      (st.adcFbEn = 1#1 → out1.uoOut.extractLsb' 6 1 = inp.adcFbOut) ∧
+      out1.uoOut.extractLsb' 0 6 = out0.uoOut.extractLsb' 0 6) := by
+  have hLo8 : ∀ a b : BitVec 11, a.extractLsb' 0 9 = b.extractLsb' 0 9 →
+      a.extractLsb' 0 8 = b.extractLsb' 0 8 ∧ a.extractLsb' 8 1 = b.extractLsb' 8 1 := by
+    intro a b h
+    constructor <;> (apply BitVec.eq_of_getLsbD_eq; intro i hi)
+    · have hb := congrArg (fun v : BitVec 9 => v.getLsbD i) h
+      simpa [BitVec.getLsbD_extractLsb', hi, show i < 9 by omega] using hb
+    · have hi0 : i = 0 := by omega
+      subst hi0
+      have hb := congrArg (fun v : BitVec 9 => v.getLsbD 8) h
+      simpa [BitVec.getLsbD_extractLsb'] using hb
+  have hLo6Eq : ∀ (b7a b6a b7b b6b b5 : BitVec 1) (lo5 : BitVec 5),
+      ((((b7a ++ b6a).cast (Nat.add_comm 1 1) ++ b5).cast (Nat.add_comm 2 1) ++ lo5).cast
+        (Nat.add_comm 3 5)).extractLsb' 0 6 =
+      ((((b7b ++ b6b).cast (Nat.add_comm 1 1) ++ b5).cast (Nat.add_comm 2 1) ++ lo5).cast
+        (Nat.add_comm 3 5)).extractLsb' 0 6 := by decide
+  constructor
+  · intro hHi0 bo' hEq9
+    obtain ⟨hEq8, hEqB8⟩ := hLo8 bo' inp.bioOut hEq9
+    dsimp only
+    refine ⟨?_, ?_, ?_⟩
+    · rw [pinmuxStep_uoOut, pinmuxStep_uoOut, hHi0]
+      dsimp only [pinmuxUoOutSpec]
+      rw [hEq8, hEqB8]
+      simp only [show ((0#1 : BitVec 1) != 0#1) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+    · rw [pinmuxStep_uioOut, pinmuxStep_uioOut]
+      dsimp only
+      rw [hEq8]
+    · rw [pinmuxStep_uioOe, pinmuxStep_uioOe]
+  · intro hHi1
+    dsimp only
+    rw [pinmuxStep_uoOut, pinmuxStep_uoOut, hHi1]
+    dsimp only [pinmuxUoOutSpec]
+    simp only [show ((1#1 : BitVec 1) != 0#1) = true from rfl,
+      show ((0#1 : BitVec 1) != 0#1) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨fun hD0 => ?_, fun hD1 => ?_, fun hA0 => ?_, fun hA1 => ?_, hLo6Eq _ _ _ _ _ _⟩
+    · rw [hD0]; simp only [show ((0#1 : BitVec 1) != 0#1) = false from rfl, Bool.false_eq_true,
+        ↓reduceIte]; exact (bv8_top3_bits _ _ _ _).1
+    · rw [hD1]; simp only [show ((1#1 : BitVec 1) != 0#1) = true from rfl, ↓reduceIte]
+      exact (bv8_top3_bits _ _ _ _).1
+    · rw [hA0]; simp only [show ((0#1 : BitVec 1) != 0#1) = false from rfl, Bool.false_eq_true,
+        ↓reduceIte]; exact (bv8_top3_bits _ _ _ _).2.1
+    · rw [hA1]; simp only [show ((1#1 : BitVec 1) != 0#1) = true from rfl, ↓reduceIte]
+      exact (bv8_top3_bits _ _ _ _).2.1
+
+/-- **Pass 5D (`B`) Stock-QSPI `bootPort = 00` `uio[7:6]` BIO Unlock & Safe-Boot `11` Full Lock
+(`<= std3`):**
+When `rstN = ena = bootSampled = bootReady = 1`:
+1. On `bootPort = 00` (`Stock QSPI`):
+   - `uio[5:0]` ALWAYS stays locked to QSPI (**T4** Flash `CS0#`/`SD[3:0]`/`SCK` protection).
+   - `uio[6]` (`CS1#`): BIO-Light drives `uioOut[6]`/`uioOe[6]` iff `uioBioEn[6] = 1` AND
+     `qspiUioOut[6] = 1` (`CS1#` idle HIGH); active `qspiUioOut[6] = 0` unconditionally reclaims
+     `uio[6]` for QSPI!
+   - `uio[7]` (`CS2#`): BIO-Light drives `uioOut[7]`/`uioOe[7]` iff `uioBioEn[7] = 1` AND
+     `qspiUioOut[7] = 1` (`CS2#` idle HIGH); active `qspiUioOut[7] = 0` unconditionally reclaims
+     `uio[7]` for QSPI!
+2. On `bootPort = 11` (`Safe-Boot`): all 8 bits stay 100% QSPI-locked (`effUioBioEn = 0#8`). -/
+theorem pinmux_stock_uio76_bio_unlock (st : PinmuxState) (inp : PinmuxIn)
+    (hR : inp.rstN = 1#1) (hE : inp.ena = 1#1)
+    (hS : st.bootSampled = 1#1) (hBr : st.bootReady = 1#1) :
+    let (_, out) := pinmuxStep st inp
+    (st.bootPort = 0#2 →
+      out.effUioBioEn.extractLsb' 0 6 = 0#6 ∧
+      out.uioOut.extractLsb' 0 6 = inp.qspiUioOut.extractLsb' 0 6 ∧
+      out.uioOe.extractLsb' 0 6 = inp.qspiUioOe.extractLsb' 0 6 ∧
+      (st.uioBioEn.extractLsb' 6 1 = 1#1 → inp.qspiUioOut.extractLsb' 6 1 = 1#1 →
+        out.effUioBioEn.extractLsb' 6 1 = 1#1 ∧
+        out.uioOut.extractLsb' 6 1 = inp.bioOut.extractLsb' 6 1 ∧
+        out.uioOe.extractLsb' 6 1 = inp.bioOe.extractLsb' 6 1) ∧
+      (inp.qspiUioOut.extractLsb' 6 1 = 0#1 →
+        out.effUioBioEn.extractLsb' 6 1 = 0#1 ∧
+        out.uioOut.extractLsb' 6 1 = 0#1 ∧
+        out.uioOe.extractLsb' 6 1 = inp.qspiUioOe.extractLsb' 6 1) ∧
+      (st.uioBioEn.extractLsb' 7 1 = 1#1 → inp.qspiUioOut.extractLsb' 7 1 = 1#1 →
+        out.effUioBioEn.extractLsb' 7 1 = 1#1 ∧
+        out.uioOut.extractLsb' 7 1 = inp.bioOut.extractLsb' 7 1 ∧
+        out.uioOe.extractLsb' 7 1 = inp.bioOe.extractLsb' 7 1) ∧
+      (inp.qspiUioOut.extractLsb' 7 1 = 0#1 →
+        out.effUioBioEn.extractLsb' 7 1 = 0#1 ∧
+        out.uioOut.extractLsb' 7 1 = 0#1 ∧
+        out.uioOe.extractLsb' 7 1 = inp.qspiUioOe.extractLsb' 7 1)) ∧
+    (st.bootPort = 3#2 →
+      out.effUioBioEn = 0#8 ∧ out.uioOut = inp.qspiUioOut ∧ out.uioOe = inp.qspiUioOe) := by
+  have hMode := pinmux_qspi_mode0_blocks_bio_uio st inp
+  have hCatBits : ∀ (b7 b6 : BitVec 1) (lo6 : BitVec 6),
+      let v : BitVec 8 := ((b7 ++ b6).cast (Nat.add_comm 1 1) ++ lo6).cast (Nat.add_comm 2 6)
+      v.extractLsb' 7 1 = b7 ∧ v.extractLsb' 6 1 = b6 := by decide
+  have hBo6 : (inp.bioOut.extractLsb' 0 8).extractLsb' 6 1 = inp.bioOut.extractLsb' 6 1 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    have hi0 : i = 0 := by omega
+    subst hi0; simp
+  have hBo7 : (inp.bioOut.extractLsb' 0 8).extractLsb' 7 1 = inp.bioOut.extractLsb' 7 1 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    have hi0 : i = 0 := by omega
+    subst hi0; simp
+  constructor
+  · intro hBp0
+    have hm := hMode (Or.inl hBp0)
+    have hre := (hm.2.2 hR hE).2 hS hBr
+    refine ⟨hm.1, hre.1, hre.2.1, ?_, ?_, ?_, ?_⟩
+    all_goals
+      rcases st with ⟨bp, bs, br, uf, urs, fis, ube, bis, il, afe, dpe, b9, uie, uwe, esu, bhe⟩
+      rcases inp with ⟨rn, en, wl, cw, cwd, ui, rs, uio, qo, qoe, bo, boe, utx, sb, afo, dpo⟩
+      dsimp only at hR hE hS hBr hBp0 hBo6 hBo7 ⊢
+      subst hR; subst hE; subst hS; subst hBr; subst hBp0
+    · intro hU6 hQ6
+      dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, PinmuxState.toQ, PinmuxIn.toQ, PinmuxOut.ofQ,
+        PinmuxState.qtype, PinmuxOut.qtype, QType.default, QType.defaultStruct,
+        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+      simp (config := { ground := true }) only [hU6, hQ6, ↓reduceIte]
+      exact ⟨(hCatBits _ _ _).2, (hCatBits _ _ _).2.trans hBo6, (hCatBits _ _ _).2⟩
+    · intro hQ6
+      dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, PinmuxState.toQ, PinmuxIn.toQ, PinmuxOut.ofQ,
+        PinmuxState.qtype, PinmuxOut.qtype, QType.default, QType.defaultStruct,
+        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+      have hand0 : ∀ x : BitVec 1, (x &&& 0#1) = 0#1 := by decide
+      simp (config := { ground := true }) only [hQ6, hand0, ↓reduceIte]
+      exact ⟨(hCatBits _ _ _).2, (hCatBits _ _ _).2, (hCatBits _ _ _).2⟩
+    · intro hU7 hQ7
+      dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, PinmuxState.toQ, PinmuxIn.toQ, PinmuxOut.ofQ,
+        PinmuxState.qtype, PinmuxOut.qtype, QType.default, QType.defaultStruct,
+        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+      simp (config := { ground := true }) only [hU7, hQ7, ↓reduceIte]
+      exact ⟨(hCatBits _ _ _).1, (hCatBits _ _ _).1.trans hBo7, (hCatBits _ _ _).1⟩
+    · intro hQ7
+      dsimp only [pinmuxStep, qPinmuxIoCfg, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, PinmuxState.toQ, PinmuxIn.toQ, PinmuxOut.ofQ,
+        PinmuxState.qtype, PinmuxOut.qtype, QType.default, QType.defaultStruct,
+        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+      have hand0 : ∀ x : BitVec 1, (x &&& 0#1) = 0#1 := by decide
+      simp (config := { ground := true }) only [hQ7, hand0, ↓reduceIte]
+      exact ⟨(hCatBits _ _ _).1, (hCatBits _ _ _).1, (hCatBits _ _ _).1⟩
+  · intro hBp3
+    have hm := hMode (Or.inr hBp3)
+    have hre := ((hm.2.2 hR hE).2 hS hBr).2.2 hBp3
+    exact ⟨hm.2.1 hBp3, hre.1, hre.2⟩
+
+/-- **Pass 5B `uo_out[7:6]` Mixed-Signal Gating (`<= std3`):** `IO_CFG[22]` (`dacPwmEn`) routes
+`inp.dacPwmOut` onto `uo_out[7]` and `IO_CFG[21]` (`adcFbEn`) routes `inp.adcFbOut` onto
+`uo_out[6]` without disturbing `uo_out[5:0]` (reserved for BIO/UART/QSPI/Pass-5C `BIO-9`). -/
+theorem pinmux_mixedSig_uo_gating (st : PinmuxState) (inp : PinmuxIn) :
+    let (_, out) := pinmuxStep st inp
+    (st.dacPwmEn = 1#1 → out.uoOut.extractLsb' 7 1 = inp.dacPwmOut) ∧
+    (st.adcFbEn = 1#1 → out.uoOut.extractLsb' 6 1 = inp.adcFbOut) := by
+  dsimp only
+  rw [pinmuxStep_uoOut]
+  dsimp only [pinmuxUoOutSpec]
+  refine ⟨fun hD => ?_, fun hA => ?_⟩
+  · rw [hD]; simp only [show ((1#1 : BitVec 1) != 0#1) = true from rfl, ↓reduceIte]
+    exact (bv8_top3_bits _ _ _ _).1
+  · rw [hA]; simp only [show ((1#1 : BitVec 1) != 0#1) = true from rfl, ↓reduceIte]
+    exact (bv8_top3_bits _ _ _ _).2.1
 
 #assert_std3 uartFifo12_sizes
 #assert_std3 qUartFifo12_wf
@@ -1294,6 +1845,7 @@ theorem pinmux_wdtLock_freezes_faultSel (st : PinmuxState) (inp : PinmuxIn)
 #assert_std3 qUartFifo12_cnt_le_1
 #assert_std3 qUartFifo12_pop_when_empty_safe
 #assert_std3 qUartFifo12_loopback_routes_tx
+#assert_std3 qUartFifo12_held_low_no_retrigger
 #assert_std3 sigmaDeltaDac10_sizes
 #assert_std3 qSigmaDeltaDac10_wf
 #assert_std3 sigmaDeltaDac10_rst_zero
@@ -1316,9 +1868,15 @@ theorem pinmux_wdtLock_freezes_faultSel (st : PinmuxState) (inp : PinmuxIn)
 #assert_std3 pinmux_sizes
 #assert_std3 qPinmuxIoCfg_wf
 #assert_std3 pinmux_rst_or_dis_releases_uio
+#assert_std3 pinmux_unsampled_boot_tristates_uio
 #assert_std3 pinmux_qspi_mode0_blocks_bio_uio
 #assert_std3 pinmux_bootPort_latches_strap
 #assert_std3 pinmux_wdtLock_freezes_faultSel
+#assert_std3 pinmux_split_strap_reset_cs_high
+#assert_std3 pinmux_bio9_compat_and_route
+#assert_std3 pinmux_bioHi_compat_and_priority
+#assert_std3 pinmux_stock_uio76_bio_unlock
+#assert_std3 pinmux_mixedSig_uo_gating
 
 end
 

@@ -21,6 +21,8 @@
       .replace(/\bQ\(/g, "\u211a(")
       .replace(/^Q$/g, "\u211a")
       .replace(/sqrt\(([^)]+)\)/g, "\u221a$1")
+      .replace(/2\*pi\/5/g, "2\u03c0/5")
+      .replace(/\bpi\b/g, "\u03c0")
       .replace(/\s+U\s+/g, " \u222a ");
   }
 
@@ -108,9 +110,11 @@
   function collectDom() {
     const ids = [
       "model-select", "model-pills",
-      "status-brep", "status-flint", "status-step", "btn-export-step",
+      "status-brep", "status-flint", "status-flint-solve", "status-flint-solve-text",
+      "status-step", "btn-export-step",
       "model-title", "model-category", "model-desc", "model-lean-ref", "preset-list",
       "field-badge", "field-degree", "field-meta",
+      "field-minpoly-wrap", "field-minpoly", "field-certs", "badge-rur", "badge-d5",
       "inv-v", "inv-e", "inv-f", "inv-s", "inv-vef", "inv-chi", "inv-genus", "inv-tris",
       "inv-volume", "inv-bbox", "badge-watertight", "badge-cert",
       "extra-invariants-section", "extra-invariants-list",
@@ -154,11 +158,26 @@
 
   function updateBackendBadges(info) {
     state.backendInfo = info || {};
-    const flintActive = Boolean(info && (info.flint_vr_active || info.flint_solve_active));
-    dom["status-flint"].classList.toggle("status-on", flintActive);
-    dom["status-flint"].title = flintActive
+    const brepOn = info ? info.brep_core !== false : true;
+    dom["status-brep"].classList.toggle("status-on", brepOn);
+
+    const flintVrActive = Boolean(info && info.flint_vr_active);
+    dom["status-flint"].classList.toggle("status-on", flintVrActive);
+    dom["status-flint"].title = flintVrActive
       ? "Verified FLINT CAS #validRange active"
       : "Using built-in exact C11 #validRange solver";
+
+    const flintSolveActive = Boolean(info && info.flint_solve_active);
+    const maxDeg =
+      info && Number.isFinite(Number(info.max_field_deg)) && Number(info.max_field_deg) > 0
+        ? Number(info.max_field_deg)
+        : 16;
+    dom["status-flint-solve"].classList.toggle("status-on", flintSolveActive);
+    dom["status-flint-solve-text"].textContent =
+      "FLINT Solve (deg \u2264 " + maxDeg + ")";
+    dom["status-flint-solve"].title = flintSolveActive
+      ? "General 0-D Groebner/RUR solver active with D5 primitive fields up to degree " + maxDeg
+      : "General 0-D FLINT solver inactive (v0.1 quadratic solver only)";
   }
 
   function renderModelControls() {
@@ -175,9 +194,22 @@
       byCat.get(cat).push(m);
     }
 
-    byCat.forEach(function (list, cat) {
+    const catOrder = ["v0.2", "v0.1"];
+    byCat.forEach(function (_list, cat) {
+      if (catOrder.indexOf(cat) === -1) catOrder.push(cat);
+    });
+
+    for (let cIdx = 0; cIdx < catOrder.length; cIdx += 1) {
+      const cat = catOrder[cIdx];
+      const list = byCat.get(cat);
+      if (!list || list.length === 0) continue;
       const group = document.createElement("optgroup");
-      group.label = cat === "v0.2" ? "v0.2 Algebraic Queries" : "v0.1 Canonical Demos";
+      group.label =
+        cat === "v0.2"
+          ? "v0.2 General 0-D Solver (deg 2-8)"
+          : cat === "v0.1"
+            ? "v0.1 Quadratic / Contact Demos"
+            : cat;
       for (let i = 0; i < list.length; i += 1) {
         const m = list[i];
         const opt = document.createElement("option");
@@ -186,16 +218,25 @@
         group.appendChild(opt);
       }
       select.appendChild(group);
-    });
+    }
 
     for (let i = 0; i < state.models.length; i += 1) {
       const m = state.models[i];
+      const isV02 = m.category === "v0.2";
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "model-pill";
+      btn.className = "model-pill" + (isV02 ? " model-pill-v02" : "");
       btn.dataset.modelId = m.id;
       btn.setAttribute("role", "tab");
-      btn.textContent = m.name || m.id;
+      if (isV02) {
+        const tag = document.createElement("span");
+        tag.className = "pill-v02-tag";
+        tag.textContent = "v0.2";
+        btn.appendChild(tag);
+      }
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = m.name || m.id;
+      btn.appendChild(labelSpan);
       btn.addEventListener("click", function () {
         selectModel(m.id);
       });
@@ -251,13 +292,19 @@
     }
   }
 
-  function updateFieldCard(badge, degree, kind, quadD, quadD2) {
+  function updateFieldCard(badge, degree, kind, quadD, quadD2, minpoly, rurCert, d5Active) {
     const degNum = Number.isFinite(Number(degree)) ? Number(degree) : 1;
     dom["field-badge"].textContent = prettifyMathText(badge || "Q");
     dom["field-degree"].textContent = "deg " + degNum;
-    dom["field-degree"].className =
-      "degree-pill " +
-      (degNum <= 1 ? "degree-1" : degNum === 2 ? "degree-2" : "degree-high");
+    const degClass =
+      degNum <= 1
+        ? "degree-1"
+        : degNum === 2
+          ? "degree-2"
+          : degNum <= 4
+            ? "degree-4"
+            : "degree-8";
+    dom["field-degree"].className = "degree-pill " + degClass;
 
     const parts = [];
     if (kind) parts.push("Kind: " + kind);
@@ -271,6 +318,40 @@
       );
     }
     dom["field-meta"].textContent = parts.join(" \u00b7 ");
+
+    const mpStr = minpoly != null ? String(minpoly).trim() : "";
+    if (mpStr) {
+      dom["field-minpoly-wrap"].classList.remove("hidden");
+      dom["field-minpoly"].textContent = mpStr;
+      dom["field-minpoly"].title = mpStr;
+    } else {
+      dom["field-minpoly-wrap"].classList.add("hidden");
+      dom["field-minpoly"].textContent = "-";
+      dom["field-minpoly"].title = "";
+    }
+
+    const showRur = rurCert === true || rurCert === false;
+    const showD5 = d5Active === true;
+    if (showRur || showD5) {
+      dom["field-certs"].classList.remove("hidden");
+    } else {
+      dom["field-certs"].classList.add("hidden");
+    }
+
+    if (showRur) {
+      dom["badge-rur"].classList.remove("hidden");
+      dom["badge-rur"].textContent = rurCert ? "RUR Cert: PASS" : "RUR Cert: FAIL";
+      dom["badge-rur"].className = "cert-inline " + (rurCert ? "cert-pass" : "cert-fail");
+    } else {
+      dom["badge-rur"].classList.add("hidden");
+    }
+
+    if (showD5) {
+      dom["badge-d5"].classList.remove("hidden");
+      dom["badge-d5"].textContent = "D5 Splitting: Active";
+    } else {
+      dom["badge-d5"].classList.add("hidden");
+    }
   }
 
   function formatExtraValue(val) {
@@ -318,7 +399,10 @@
       invariants.field_degree,
       invariants.field_kind,
       invariants.quad_d,
-      invariants.quad_d2
+      invariants.quad_d2,
+      invariants.minpoly,
+      invariants.rur_certified,
+      invariants.d5_splitting
     );
 
     const extra = invariants.extra_invariants;
@@ -366,6 +450,8 @@
     dom["badge-watertight"].className = "cert-pill cert-fail";
     dom["badge-cert"].textContent = "FAIL-CLOSED";
     dom["badge-cert"].className = "cert-inline cert-fail";
+    dom["field-minpoly-wrap"].classList.add("hidden");
+    dom["field-certs"].classList.add("hidden");
     dom["extra-invariants-section"].classList.add("hidden");
   }
 
@@ -884,12 +970,14 @@
     highlightActiveModel(model.id);
 
     dom["model-title"].textContent = model.name || model.id;
-    dom["model-category"].textContent = model.category || "v0.1";
+    const cat = model.category || "v0.1";
+    dom["model-category"].textContent = cat;
+    dom["model-category"].className = "tag-pill" + (cat === "v0.2" ? " tag-v02" : "");
     dom["model-desc"].textContent = model.description || "";
     dom["model-lean-ref"].textContent = model.lean_ref || "-";
     dom["model-lean-ref"].title = model.lean_ref || "";
     renderPresets(model);
-    updateFieldCard(model.field_badge || "Q", 1, "", null, null);
+    updateFieldCard(model.field_badge || "Q", 1, "", null, null, "", null, null);
 
     const pLabel = model.param_label || model.param_name || "Parameter p";
     const unitSuffix = model.param_unit ? " (" + model.param_unit + ")" : "";

@@ -413,7 +413,7 @@ def fig6_dig_sta_leakage_area():
     bank4 = load_json("m3_4x_rcpex_bank_signoff.json")
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.7), constrained_layout=True)
 
-    # Panel A: dig_backend v14_rev3 3-Corner +-5% OCV STA Setup & Hold Slack (0 slew/cap viols!)
+    # Panel A: dig_backend v15_rev4 3-Corner +-5% OCV STA Setup & Hold Slack (0 slew/cap viols!)
     ax = axes[0]
     ckeys = ["nom_slow_1p08V_125C", "nom_typ_1p20V_25C", "nom_fast_1p32V_m40C"]
     corners = ["SS 1.08V\n125°C", "TT 1.20V\n25°C", "FF 1.32V\n-40°C"]

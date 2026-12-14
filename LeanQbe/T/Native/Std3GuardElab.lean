@@ -155,13 +155,13 @@ private def isOp (e : Env) c (ci : CInfo) :=
 private def isPureIS (s : NS) (e : Env) (cfg : Std3Config) c := cfg.allowInitRuntime &&
   !isImpureInitDecl% c && (modOf? e c).any fun m => s.contains m && isPureInitStubModule% m
 
-private def resolveN (cfg : Std3Config) (e : Env) (iI : NS) (ps : Array (Nat × Env × PCS)) eI c :=
+private def resolveN (e : Env) (iI : NS) (ps : Array (Nat × Env × PCS)) eI c :=
   let fP i (p : Env × PCS) := (p.1.checked.get.find? c).map ((i, p.1, p.1.checked.get, p.2, ·))
   if eI > 0 then pure (ps, ps.findSome? fun (g, p) => if g == eI then fP eI p else none) else do
   let addP i p := if ps.any (·.1 == i) then ps else ps.push (i, p)
   let ce := e.checked.get; if let some ci := ce.find? c then
-    if ((isStub .defn e c ci && !isPureIS iI e cfg c) || isStub .thm e c ci) && !isInitM iI e c
-      then if let some m := modOf? e c then if let some (i, p) ← loadPriv e m then
+    if !isInitM iI e c && (isStub .defn e c ci || isStub .thm e c ci || isStub .opaque e c ci) then
+      if let some m := modOf? e c then if let some (i, p) ← loadPriv e m then
         return (addP i p, some ((fP i p).getD (0, e, ce, {}, ci)))
     return (ps, some (0, e, ce, {}, ci))
   ((privMod? c).filter e.header.moduleNames.contains).elim (pure (ps, none)) fun m =>
@@ -272,8 +272,7 @@ private def chkDeclsK (pe : Env) (ds : Array (Name × CInfo)) (chkC : Bool) := s
       | .ok _ => return some s!"{c} type is not a Sort"
       if let some v := u.value? true then
         if badE u.levelParams v then return some s!"non-closed value in {c}"
-        if let (_, some e) ← chkKVO o pe v (some u.type) s!"{c}: " s!"{c} type mismatch" then
-          return some e
+        if let (_, some e) ← chkKVO o pe v u.type s!"{c}: " s!"{c} type mismatch" then return some e
     return none : BaseIO _)
   for tk in tks do if let some err := tk.get then return some err
   if chkC then for (c, u) in todo do
@@ -393,17 +392,15 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {})
     fr.state.map.map₂.foldl (init := m) fun a _ e => addCS a (.global e)
   let mut vis : Vis := roots.foldl (init := vI) fun s r =>
     if isMarkedMeta pe r || (privatePrefix? r).isSome then s.erase (0, r) else s
-  let mut (axs, nI, locs, stk, irs) : NS × Array (Nat × Name) × Array (Name × CInfo) ×
-    Array (Nat × Name) × Array (Nat × Env × KEnv × Name) := ({}, #[], #[], roots.map (0, ·), #[])
-  let mut (mis, met, uns, opq, ext, ib, cs) : Array Name × Array Name × Array Name × Array Name ×
-    Array Name × Array (Name × Name) × Array (Name × Name × Name) := (#[],#[],#[],#[],#[],#[],#[])
+  let mut (axs, nI, locs, stk, irs) := (({} : NS), #[], #[], roots.map (0, ·), #[])
+  let mut (mis, met, uns, opq, ext, ib, cs) := (#[], #[], #[], #[], #[], #[], #[])
   let recI (a : Array (Nat × Name)) i n :=
     if (i > 0 || (pe.getModuleIdxFor? n).isSome) && !vI.contains (i, n) then a.push (i, n) else a
   while !stk.isEmpty do
     let (eI, c) := stk.back!; stk := stk.pop; if vis.contains (eI, c) then continue
     Core.checkSystem "assert_std3"; if vis.size > 4000000 then throwError "std3: >4M nodes"
     vis := vis.insert (eI, c); nI := recI nI eI c
-    let (ps', res?) ← resolveN cfg pe iI ps eI c; ps := ps'; match res? with
+    let (ps', res?) ← resolveN pe iI ps eI c; ps := ps'; match res? with
     | none => mis := pU mis c; if isMarkedMeta pe c ||
         (ps.any fun (g, p) => g == eI && isMarkedMeta p.1 c) then met := pU met c
     | some (cI, cE, cC, cCS, ci) =>
@@ -411,19 +408,22 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {})
       if cI != eI then vis := vis.insert (cI, c); nI := recI nI cI c
       if cI == 0 && (pe.getModuleIdxFor? c).isNone then locs := locs.push (c, ci)
       if !isInitM iI cE c && (IR.findEnvDecl cE c).isSome then irs := irs.push (cI, cE, cC, c)
-      let (op, dS, tS) := (isOp cE c ci, isStub .defn cE c ci, isStub .thm cE c ci)
-      if roots.contains c || op || dS || tS then let r := ((collectAxiomsCore c : ReaderT _ Id _)
-        |>.run (if (pe.find? c).isSome then pe else cE)).run; axs := r.axioms.foldl (·.insert ·) axs
+      let (iM, op, st) := (isInitM iI cE c, isOp cE c ci, (isStub · cE c ci))
+      let (dS, tS) := (st .defn, st .thm); let s := ci.isAxiom && (op || dS || tS)
+      if roots.contains c || op || dS || tS then
+        let s? ← if cI == 0 && s && iM then ((modOf? cE c).mapM (loadPriv pe) : IO _) else pure none
+        let r := ((collectAxiomsCore c : ReaderT _ Id _).run (s?.bind id |>.elim cE (·.2.1))).run
+        axs := r.1.foldl (·.insert ·) axs; if cI > 0 || s then opq := r.2.foldl pU opq
       if isMarkedMeta cE c && !isTrustedMetaName% (modOf? cE) (roots.contains c) ci.isUnsafe
           (ci.type == .const ``Lean.Syntax []) c then met := pU met c
       let gIB := getImplementedBy? cE c; if ci.isUnsafe then uns := pU uns c
       if ci.isAxiom && !op && !dS && !tS then axs := axs.insert c
-      if isPart ci || (op && !(al && isTrOp iI cE true c ci)) || (dS && !isPureIS iI cE cfg c) ||
-          (tS && (isImpureInitDecl% c || !isInitM iI cE c)) || (!op && !dS && !tS &&
-          isImpureInitDecl% c && !isExtern cE c && gIB.isNone) then opq := pU opq c
+      if isPart ci || (op && ((ci.isAxiom && !iM) || !(al && isTrOp iI cE true c ci))) ||
+          (dS && !isPureIS iI cE cfg c) || (tS && (isImpureInitDecl% c || !iM)) || (!op && !dS &&
+          !tS && isImpureInitDecl% c && !isExtern cE c && gIB.isNone) then opq := pU opq c
       if let some imp := gIB then if !(isTrInitIB iI cE cC cfg c imp ci ||
           isExtraImpl iI cE cC cfg c imp ci) then ib := pU ib (c, imp)
-      if isExtern cE c && !(al && !ci.isUnsafe && !isImpureInitDecl% c && isInitM iI cE c &&
+      if isExtern cE c && !(al && !ci.isUnsafe && !isImpureInitDecl% c && iM &&
           (!op || isTrOp iI cE false c ci)) then ext := pU ext c
       let csH := #[modC, cCS, locC].foldl (init := (csM.find? c).elim #[] (#[·])) fun h m =>
         (m[c]?.getD #[]).foldl (fun a p => if a.any (·.thmName == p.thmName) then a else a.push p) h
@@ -431,7 +431,7 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {})
       let idx n := if cI > 0 && (cC.find? n).isNone then 0 else cI
       for e in csH do
         let (tI, dI) := (idx e.thmName, idx e.toDeclName)
-        if !(al && isInitM iI cE c && !isImpureInitDecl% e.toDeclName && isInitM iI (if tI == 0
+        if !(al && iM && !isImpureInitDecl% e.toDeclName && isInitM iI (if tI == 0
           then pe else cE) e.thmName && isInitM iI (if dI == 0 then pe else cE) e.toDeclName) then
             cs := pU cs (c, e.toDeclName, e.thmName)
         stk := pK (pK stk tI e.thmName) dI e.toDeclName
@@ -487,8 +487,8 @@ def ensureStd3ClosedOfType (h e : Expr) (c : Std3Config := {}) : MetaM Unit := d
   chkRep "typed expression" (← auditExprStd3 h (some e) c)
 
 private initialize impCache : Mutex (Option (ImportStamp × Std3Config × Vis)) ← Mutex.new none
-private def updImp (k? : Option ImportStamp) (c : Std3Config)
-    (a : Array (Nat × Name) := #[]) : IO Vis := k?.elim (pure {}) fun k => impCache.atomically do
+private def updImp (k? : Option ImportStamp) (c : Std3Config) (a : Array (Nat × Name) := #[]) :
+    IO Vis := k?.elim (pure {}) fun k => impCache.atomically do
     let b := match ← get with | some (k0, c0, v) => if k0 == k && c0 == c then v else {} | _ => {}
     if a.isEmpty then return b else let m := a.foldl (·.insert ·) b; set (some (k, c, m)); return m
 

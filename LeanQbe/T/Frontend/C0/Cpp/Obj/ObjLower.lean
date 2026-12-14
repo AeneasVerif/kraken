@@ -129,7 +129,6 @@ public def objHooks : ResolveHooks := {
           s!"source class '{srcCls}'")
       let outConst := srcInner.isConst || subTy.isConst
       let outPtrTy := QualType.plain (.ptr { ty := .structTag [subCls] false, isConst := outConst })
-      checkNoMutableConstTableCast ctx outPtrTy tp
       pure (some {
         expr := .call [mkDynCastTag srcCls subCls outConst] true [tp.expr]
         ty := outPtrTy

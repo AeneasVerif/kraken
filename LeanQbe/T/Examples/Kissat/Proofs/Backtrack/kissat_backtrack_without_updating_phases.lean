@@ -194,6 +194,28 @@ private theorem btRaw_post_wp (Γ : Env) (Q : Post []) (X : XPost)
                 rw [hself]
                 exact hm_te
 
+private theorem btRawMem_cfg_eq {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
+    (vals : List (BitVec 8)) (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32))
+    (sc : List (BitVec 64)) :
+    BacktrackRawMem p0 h1 vals fl lvl rsns trl tpos qs ftrl hp ps sc =
+      (Eq (h1.At p0) ⋆ array (t := i8) h2.values vals ⋆ array (t := i32) h2.flags fl ⋆
+        array (t := i32) h2.level lvl ⋆ array (t := i32) h2.reason rsns ⋆
+        array (t := i32) h2.trail trl ⋆ array (t := i32) h2.trail_pos tpos ⋆
+        array (t := i32) h2.q_stamp qs ⋆ array (t := i32) h2.frame_trail ftrl ⋆
+        array (t := i32) h2.heap hp ⋆ array (t := i32) h2.pos ps ⋆ array64 h2.score sc) := by
+  unfold BacktrackRawMem
+  rw [show h1.values = h2.values from congrArg (·.values) hcfg,
+    show h1.flags = h2.flags from congrArg (·.flags) hcfg,
+    show h1.level = h2.level from congrArg (·.level) hcfg,
+    show h1.reason = h2.reason from congrArg (·.reason) hcfg,
+    show h1.trail = h2.trail from congrArg (·.trail) hcfg,
+    show h1.trail_pos = h2.trail_pos from congrArg (·.trail_pos) hcfg,
+    show h1.q_stamp = h2.q_stamp from congrArg (·.q_stamp) hcfg,
+    show h1.frame_trail = h2.frame_trail from congrArg (·.frame_trail) hcfg,
+    show h1.heap = h2.heap from congrArg (·.heap) hcfg,
+    show h1.pos = h2.pos from congrArg (·.pos) hcfg,
+    show h1.score = h2.score from congrArg (·.score) hcfg]
+
 private theorem btRawMem_split {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals : List (BitVec 8)} {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)}
     {sc : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -204,22 +226,7 @@ private theorem btRawMem_split {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg
       (array (t := i32) h2.q_stamp qs ⋆ (array (t := i32) h2.frame_trail ftrl ⋆
       (array (t := i32) h2.heap hp ⋆ (array (t := i32) h2.pos ps ⋆
       (array64 h2.score sc ⋆ R)))))))))))) m := by
-  have hv := congrArg FullHdrCfg.values hcfg
-  have hfl := congrArg FullHdrCfg.flags hcfg
-  have hlv := congrArg FullHdrCfg.level hcfg
-  have hrs := congrArg FullHdrCfg.reason hcfg
-  have htr := congrArg FullHdrCfg.trail hcfg
-  have htp := congrArg FullHdrCfg.trail_pos hcfg
-  have hqs := congrArg FullHdrCfg.q_stamp hcfg
-  have hft := congrArg FullHdrCfg.frame_trail hcfg
-  have hhp := congrArg FullHdrCfg.heap hcfg
-  have hps := congrArg FullHdrCfg.pos hcfg
-  have hsc := congrArg FullHdrCfg.score hcfg
-  dsimp only [FullHdr.cfg] at hv hfl hlv hrs htr htp hqs hft hhp hps hsc
-  unfold BacktrackRawMem at hm
-  dsimp only [FullHdr.At] at hm
-  rw [hv, hfl, hlv, hrs, htr, htp, hqs, hft, hhp, hps, hsc] at hm
-  exact sep_ac hm
+  rw [btRawMem_cfg_eq hcfg] at hm; fperm hm
 
 private theorem btRawMem_repack {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals : List (BitVec 8)} {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)}
@@ -231,22 +238,7 @@ private theorem btRawMem_repack {p0 : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cf
       (array (t := i32) h2.frame_trail ftrl ⋆ (array (t := i32) h2.heap hp ⋆
       (array (t := i32) h2.pos ps ⋆ (array64 h2.score sc ⋆ R)))))))))))) m) :
     (BacktrackRawMem p0 h1 vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) m := by
-  have hv := congrArg FullHdrCfg.values hcfg
-  have hfl := congrArg FullHdrCfg.flags hcfg
-  have hlv := congrArg FullHdrCfg.level hcfg
-  have hrs := congrArg FullHdrCfg.reason hcfg
-  have htr := congrArg FullHdrCfg.trail hcfg
-  have htp := congrArg FullHdrCfg.trail_pos hcfg
-  have hqs := congrArg FullHdrCfg.q_stamp hcfg
-  have hft := congrArg FullHdrCfg.frame_trail hcfg
-  have hhp := congrArg FullHdrCfg.heap hcfg
-  have hps := congrArg FullHdrCfg.pos hcfg
-  have hsc := congrArg FullHdrCfg.score hcfg
-  dsimp only [FullHdr.cfg] at hv hfl hlv hrs htr htp hqs hft hhp hps hsc
-  unfold BacktrackRawMem
-  dsimp only [FullHdr.At]
-  rw [hv, hfl, hlv, hrs, htr, htp, hqs, hft, hhp, hps, hsc]
-  exact sep_ac hm
+  rw [btRawMem_cfg_eq hcfg]; fperm hm
 
 private def btRawStableLoopExpr
     (p0 target_lvl tend q0 pVals pLvl pRsns pTrl pTpos pFl cv : BitVec 64)

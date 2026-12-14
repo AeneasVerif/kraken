@@ -43,6 +43,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
           <span id="status-flint" class="status-chip">
             <span class="status-dot"></span>FLINT #validRange
           </span>
+          <span id="status-flint-solve" class="status-chip">
+            <span class="status-dot"></span><span id="status-flint-solve-text">FLINT Solve (deg &le; 16)</span>
+          </span>
           <span id="status-step" class="status-chip status-on">
             <span class="status-dot"></span>Watertight AP214
           </span>
@@ -82,6 +85,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
           <div class="field-display">
             <div id="field-badge" class="field-formula">Q</div>
             <div id="field-meta" class="field-meta">Exact rational coordinates (zero float tolerances)</div>
+          </div>
+          <div id="field-minpoly-wrap" class="minpoly-box hidden">
+            <div class="sub-label">Minimal Polynomial M(z) = 0</div>
+            <code id="field-minpoly" class="minpoly-code">-</code>
+          </div>
+          <div id="field-certs" class="field-certs hidden">
+            <span id="badge-rur" class="cert-inline cert-pass hidden">RUR Cert: PASS</span>
+            <span id="badge-d5" class="cert-inline cert-d5 hidden">D5 Splitting: Active</span>
           </div>
         </section>
 

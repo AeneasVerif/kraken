@@ -186,44 +186,44 @@ private theorem ifv_sep_pack
     (H ⋆ V ⋆ M ⋆ Ph ⋆ Pt ⋆ Pb ⋆ Wb ⋆ Fl ⋆ Lv ⋆ Rs ⋆ Wv ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Gu ⋆ Sc ⋆ R) =
       ((H ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Gu ⋆ Sc) ⋆
         ((V ⋆ M ⋆ Ph ⋆ Pt ⋆ Pb ⋆ Wb ⋆ Fl ⋆ Lv ⋆ Rs ⋆ Wv) ⋆ R)) := by
-  funext m; apply propext; constructor <;> (intro hm; exact sep_ac hm)
+  sep_perm
 
 private theorem ifv_sep_mark
     {H V M Ph Pt Pb Wb Fl Lv Rs Wv Qp Qn Qs Hp Ps Gu Sc R : Mem 64 → Prop} :
     (H ⋆ V ⋆ M ⋆ Ph ⋆ Pt ⋆ Pb ⋆ Wb ⋆ Fl ⋆ Lv ⋆ Rs ⋆ Wv ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Gu ⋆ Sc ⋆ R) =
       (H ⋆ Fl ⋆ Gu ⋆ Qp ⋆
         ((V ⋆ M ⋆ Ph ⋆ Pt ⋆ Pb ⋆ Wb ⋆ Lv ⋆ Rs ⋆ Wv ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Sc) ⋆ R)) := by
-  funext m; apply propext; constructor <;> (intro hm; exact sep_ac hm)
+  sep_perm
 
 private theorem ifv_sep_to_chunkA
     {H V M Ph Pt Pb Wb Fl Lv Rs Wv Qp Qn Qs Hp Ps Gu Sc R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ V ⋆ M ⋆ Ph ⋆ Pt ⋆ Pb ⋆ Wb ⋆ Fl ⋆ Lv ⋆ Rs ⋆ Wv ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Gu ⋆
       Sc ⋆ R) m) :
     (V ⋆ M ⋆ Wv ⋆
-      (H ⋆ (Ph ⋆ Pt ⋆ Pb ⋆ Wb ⋆ Lv ⋆ Rs ⋆ Ps) ⋆ (Fl ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Gu ⋆ Sc) ⋆ R)) m :=
-  sep_ac hm
+      (H ⋆ (Ph ⋆ Pt ⋆ Pb ⋆ Wb ⋆ Lv ⋆ Rs ⋆ Ps) ⋆ (Fl ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Gu ⋆ Sc) ⋆ R)) m := by
+  fperm hm
 
 private theorem ifv_sep_from_chunks
     {H V M Ph Pt Pb Wb Fl Lv Rs Wv Qp Qn Qs Hp Ps Gu Sc R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((Ph ⋆ Pt ⋆ Pb ⋆ Wb ⋆ Lv ⋆ Rs ⋆ Ps) ⋆
       (H ⋆ (V ⋆ M ⋆ Wv) ⋆ (Fl ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Gu ⋆ Sc) ⋆ R)) m) :
     (H ⋆ V ⋆ M ⋆ Ph ⋆ Pt ⋆ Pb ⋆ Wb ⋆ Fl ⋆ Lv ⋆ Rs ⋆ Wv ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Gu ⋆ Sc ⋆ R) m :=
-  sep_ac hm
+  by fperm hm
 
 private theorem ifv_sep_to_heap {H Qp Qn Qs Hp Ps Gu Sc F10 R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((H ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Gu ⋆ Sc) ⋆ (F10 ⋆ R)) m) :
-    ((H ⋆ Hp ⋆ Ps ⋆ Sc) ⋆ (Qp ⋆ Qn ⋆ Qs ⋆ Gu ⋆ F10 ⋆ R)) m :=
-  sep_ac hm
+    ((H ⋆ Hp ⋆ Ps ⋆ Sc) ⋆ (Qp ⋆ Qn ⋆ Qs ⋆ Gu ⋆ F10 ⋆ R)) m := by
+  fperm hm
 
 private theorem ifv_sep_from_heap {H Qp Qn Qs Hp Ps Gu Sc F10 R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((H ⋆ Hp ⋆ Ps ⋆ Sc) ⋆ (Qp ⋆ Qn ⋆ Qs ⋆ Gu ⋆ F10 ⋆ R)) m) :
-    ((H ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Gu ⋆ Sc) ⋆ (F10 ⋆ R)) m :=
-  sep_ac hm
+    ((H ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Gu ⋆ Sc) ⋆ (F10 ⋆ R)) m := by
+  fperm hm
 
 private theorem ifv_sep_to_k {H Qp Qn Qs Hp Ps Gu Sc F10 R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((H ⋆ Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Gu ⋆ Sc) ⋆ (F10 ⋆ R)) m) :
-    (H ⋆ Gu ⋆ (Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Sc ⋆ F10 ⋆ R)) m :=
-  sep_ac hm
+    (H ⋆ Gu ⋆ (Qp ⋆ Qn ⋆ Qs ⋆ Hp ⋆ Ps ⋆ Sc ⋆ F10 ⋆ R)) m := by
+  fperm hm
 
 private theorem ifvMem_eq_pack (p : BitVec 64) (h : FullHdr) (a : IfvArrs) (R : Mem 64 → Prop) :
     (ifvMem p h a ⋆ R) =
@@ -1110,8 +1110,8 @@ private theorem kissat_init_fresh_variable_wp_gen (Γ : Env)
   clear hm1
   have hm1_b : (ifvChunkB7 h ph ptgt pbst wbst lvl rsns ps ⋆
       (Eq (h.At p) ⋆ ifvChunkA3 h vals1 mrk1 wvec1 ⋆
-        ifvUntouched7 h fl qp qn qs hp gu sc ⋆ R)) m1 :=
-    sep_ac hm1_a
+        ifvUntouched7 h fl qp qn qs hp gu sc ⋆ R)) m1 := by
+    fperm hm1_a
   clear hm1_a
   refine wp_congr_expr
     (e₂ := ifvRestA p fv h.flags h.level h.reason h.pos h.q_prev h.q_next h.q_stamp
