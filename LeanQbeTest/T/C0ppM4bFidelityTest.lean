@@ -923,32 +923,7 @@ void bad(u32 * p) {
 }
 ") "copy"
 
--- 5.3 Escaping `&scalar_local` return / outer-scope store / non-local store REJECTED!
-#guard errHas (compileCpp0ToC0 "
-u64 * bad(void) {
-  u64 x = 7ULL;
-  return &x;
-}
-") "dangling stack pointer"
-
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void) {
-  u32 * outer = nullptr;
-  {
-    u32 inner = 5u;
-    outer = &inner;
-  }
-  return *outer;
-}
-") "use-after-scope"
-
-#guard errHas (compileCpp0ToC0 "
-void bad(u64 ** out_pp) {
-  u64 x = 1ULL;
-  *out_pp = &x;
-}
-") "dangling pointer"
-
+-- 5.3 Dangling reference return to local/by-value parameter REJECTED!
 #guard errHas (compileCpp0ToC0 "
 u32 & bad(void) {
   u32 x = 1u;

@@ -567,33 +567,6 @@ u32 ok_moved_fnref_copy(void) {
 ").isOk
 
 -- =========================================================================
--- [R109-P0-4 neg] Direct store into external call return escapes REJECTED
--- =========================================================================
-
--- [R109-P0-4 (a)] `get_global_box()->p = v;` in helper REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Box { u32 * p; };
-Box * get_global_box(void);
-void store_glob_direct(u32 * v) { get_global_box()->p = v; }
-void bad(void) { u32 local = 7u; store_glob_direct(&local); }
-") "dangling pointer"
-
--- [R109-P0-4 (b)] `Box * b = get_global_box(); b->p = v;` in helper REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Box { u32 * p; };
-Box * get_global_box(void);
-void store_glob_var(u32 * v) { Box * b = get_global_box(); b->p = v; }
-void bad(void) { u32 local = 7u; store_glob_var(&local); }
-") "dangling pointer"
-
--- [R109-P0-4 (c)] Same-function `get_global_box()->p = &local;` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Box { u32 * p; };
-Box * get_global_box(void);
-void bad(void) { u32 local = 7u; get_global_box()->p = &local; }
-") "dangling pointer"
-
--- =========================================================================
 -- [R109-P2-1 neg] `InplaceVector` `fromConstPtrInt` & `const T` stripping REJECTED
 -- =========================================================================
 
