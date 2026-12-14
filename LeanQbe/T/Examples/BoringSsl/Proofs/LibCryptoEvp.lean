@@ -790,28 +790,34 @@ public theorem bssl_md_sha384_init_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
     Func.wpRoInd ro Γ Ψ bssl_md_sha384_init_body (rawCtx, ()) m Q X := by
   dsimp only [Func.wpRoInd, bssl_md_sha384_init_body]
   refine wpRoInd_call_m hInit ⟨R, hm, fun m1 hm1 => by sym => fsteps_nogrp; tactic => exact hm1⟩
-local macro "sha384_finish_stack" hZero:term "," kptr:term "," wptr:term "," hm5:term : tactic =>
-`(tactic| (
+private theorem sha384_zero2_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {hint1 hint2 : InlineHint}
+    (hZero : Γ.Has "bssl_memzero_u8" bsslMemzeroSpec) {kptr wptr : BitVec 64}
+    {P : Mem 64 → Prop} {m5 : Mem 64} {k : Tup Val [] → Expr Val Cont rs}
+    (hm5 : (array64 kptr Sha384.k512Words ⋆ region wptr 128 ⋆ P) m5)
+    (hk : ∀ m7 m8 m9, (Eq m8 ⋆ region wptr 128) m7 → (Eq m9 ⋆ region kptr 640) m8 → P m9 →
+      wpRoInd ro Γ Ψ Q X (k ()) m7) :
+    wpRoInd ro Γ Ψ Q X
+      (.call (as := [i64, i64]) (bs := []) "bssl_memzero_u8" (hint := hint1)
+        (Arg.var kptr, Arg.imm 640#64, ()) fun _ =>
+       .call (as := [i64, i64]) (bs := []) "bssl_memzero_u8" (hint := hint2)
+        (Arg.var wptr, Arg.imm 128#64, ()) k) m5 := by
   obtain ⟨kbs', hkL', hm5k⟩ := sep_array64_to_eq_At
-    (by rw [Sha384.k512Words_length]; decide) (by fperm $hm5)
+    (by rw [Sha384.k512Words_length]; decide) (by fperm hm5)
   rw [Sha384.k512Words_length] at hkL'
-  refine wpRoInd_call_m $hZero ⟨kbs', _, hkL', by decide, hm5k, fun m6 hm6 => ?_⟩
+  refine wpRoInd_call_m hZero ⟨kbs', _, hkL', by decide, hm5k, fun m6 hm6 => ?_⟩
   dsimp only [Arg.val] at hm6
-  obtain ⟨wbs', hwL', hm6w⟩ := region_to_eq_At (p := $wptr) (n := 128) (by fperm hm6)
-  refine wpRoInd_call_m $hZero ⟨wbs', _, hwL', by decide, hm6w, fun m7 hm7 => ?_⟩
+  obtain ⟨wbs', hwL', hm6w⟩ := region_to_eq_At (p := wptr) (n := 128) (by fperm hm6)
+  refine wpRoInd_call_m hZero ⟨wbs', _, hwL', by decide, hm6w, fun m7 hm7 => ?_⟩
   dsimp only [Arg.val] at hm7
-  rw [show BitVec.toNat (128 : BitVec 64) = 128 from rfl,
-    show BitVec.toNat (640 : BitVec 64) = 640 from rfl] at hm7
-  have hrW := eq_At_to_region_sep (p := $wptr) (bs := List.replicate 128 0) (n := 128)
-    (List.length_replicate ..) (by fperm hm7)
-  have hrK := eq_At_to_region_sep (p := $kptr) (bs := List.replicate 640 0) (n := 640)
-    (List.length_replicate ..) (by fperm hrW)
-  sym => fsteps_nogrp; tactic =>
-    obtain ⟨m8, hm8s, hm8p⟩ := sep_region_reclaim_l (p := $wptr) (sz := 128) (by fperm hrK)
-    refine ⟨m8, hm8s, ?_⟩
-    sym => fsteps_nogrp; tactic =>
-      obtain ⟨m9, hm9s, hm9p⟩ := sep_region_reclaim_l (p := $kptr) (sz := 640) (by fperm hm8p)
-      refine ⟨m9, hm9s, by sym => fsteps_nogrp; tactic => fperm hm9p⟩))
+  rw [show (128#64 : BitVec 64).toNat = 128 from rfl,
+    show (640#64 : BitVec 64).toNat = 640 from rfl] at hm7
+  have hrK := eq_At_to_region_sep (p := kptr) (bs := List.replicate 640 0) (n := 640)
+    (List.length_replicate ..) (by fperm (eq_At_to_region_sep (p := wptr)
+      (bs := List.replicate 128 0) (n := 128) (List.length_replicate ..) (by fperm hm7)))
+  obtain ⟨m8, hm8s, hm8p⟩ := sep_region_reclaim_l (p := wptr) (sz := 128) (by fperm hrK)
+  obtain ⟨m9, hm9s, hm9p⟩ := sep_region_reclaim_l (p := kptr) (sz := 640) (by fperm hm8p)
+  exact hk m7 m8 m9 hm8s hm9s hm9p
 public theorem bssl_md_sha384_update_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hInitK : Γ.Has "sha512_init_k" Sha384.sha512InitKSpec)
     (hUpd : Γ.Has "bssl_sha384_update" Sha384.bsslSha384UpdateSpec)
@@ -858,7 +864,10 @@ public theorem bssl_md_sha384_update_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpec
           refine ⟨dataBs, Nat.le_refl _, by omega, by rw [bytes_eq_eq_At]; fperm hm4,
             fun m5 hm5 => ?_⟩
           rw [bytes_eq_eq_At, List.take_length] at hm5
-          sha384_finish_stack hZero, kptr, wptr, hm5
+          refine sha384_zero2_wp hZero (by fperm hm5) fun _ m8 m9 hm8s hm9s hm9p => by
+            sym => fsteps_nogrp; tactic =>
+              refine ⟨m8, hm8s, by sym => fsteps_nogrp; tactic =>
+                exact ⟨m9, hm9s, by sym => fsteps_nogrp; tactic => fperm hm9p⟩⟩
 public theorem bssl_md_sha384_final_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hInitK : Γ.Has "sha512_init_k" Sha384.sha512InitKSpec)
     (hFin : Γ.Has "bssl_sha384_final" Sha384.bsslSha384FinalSpec)
@@ -894,7 +903,10 @@ public theorem bssl_md_sha384_final_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecE
         dsimp only [Arg.val] at hm4
         refine wpRoInd_call_m hFin ⟨acc, R, h96, by fperm hm4, fun m5 hm5 => ?_⟩
         rw [bytes_eq_eq_At, bytes_eq_eq_At] at hm5
-        sha384_finish_stack hZero, kptr, wptr, hm5
+        refine sha384_zero2_wp hZero (by fperm hm5) fun _ m8 m9 hm8s hm9s hm9p => by
+          sym => fsteps_nogrp; tactic =>
+            refine ⟨m8, hm8s, by sym => fsteps_nogrp; tactic =>
+              exact ⟨m9, hm9s, by sym => fsteps_nogrp; tactic => fperm hm9p⟩⟩
 public theorem bssl_aead_cleanup_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hZero : Γ.Has "bssl_memzero_u8" bsslMemzeroSpec)
     (rawCtx : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
@@ -1197,123 +1209,177 @@ public theorem fill_cfg_words_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
            Eq ((match op with | some pt => pt | none => List.replicate ctLen 0).At outPtr) ⋆
            Eq (aadBs.At aadPtr) ⋆ Eq (ctTag.At ctPtr) ⋆ R) m' →
           Q (if op.isSome then 1#32 else 0#32, ()) m'
-local macro "aead_gcm_sealv_pf" hFill:term "," hSeal:term "," hZero:term "," numIovs:term
-    "," numAd:term "," hspec:term "," cfgN:term "," kB:term "," kDisj:term "," kBeq:term : tactic =>
-`(tactic| (
-  have hs := $hspec
-  by_cases hbad : $numIovs ≠ 1#64 ∨ $numAd ≠ 1#64
-  · rw [ite_eq_left hbad] at hs; rcases hbad with h1 | h2
+private theorem aead_counts_ok {a b : BitVec 64} (h : ¬ (a ≠ 1#64 ∨ b ≠ 1#64)) :
+    a = 1#64 ∧ b = 1#64 :=
+  ⟨Classical.byContradiction fun h1 => h (Or.inl h1),
+   Classical.byContradiction fun h2 => h (Or.inr h2)⟩
+local macro "aead_counts_step" a:ident b:ident h:ident : tactic => `(tactic| (
+  by_cases hbad : $a ≠ 1#64 ∨ $b ≠ 1#64
+  · rw [ite_eq_left hbad] at $h:ident; rcases hbad with h1 | h2
     · sym => fsteps
-    · by_cases h1 : $numIovs = 1#64
-      · subst h1; sym => fsteps
-      · sym => fsteps
-  · rw [ite_eq_right hbad] at hs
-    have hni : $numIovs = 1#64 := Classical.byContradiction fun h => hbad (Or.inl h)
-    have hna : $numAd = 1#64 := Classical.byContradiction fun h => hbad (Or.inr h)
-    subst hni hna
-    rcases hs with ⟨outPtr, ptPtr, aadPtr, key, nonce, oldOut, aadBs, ptBs, R,
-      hkl, hnl, hol, haadM, hptM, halias, hm, hQ⟩
-    have hptLt : ptBs.length + 16 < 2 ^ 64 := by unfold AesGcm.gcmMaxPtBytes at hptM; omega
-    dsimp only [IovecMem, IvecMem] at hm hQ
-    sym => fsteps; tactic =>
-      rename_i m2 pk _ _ hm2; have hpkL : pk.length = $cfgN := by omega
-      have hm2' := sep_eq_m_elim hm hm2; clear hm2
-      sym => fsteps; tactic =>
-        have hcfgR := eq_At_to_region_sep (n := $cfgN) hpkL (by fperm hm2')
-        refine wpRoInd_call_m $hFill ⟨key, nonce, _, by dsimp only [Arg.val]; simpa using hkl,
-          hnl, Or.inl ⟨by decide, $kDisj, by rw [hkl]; fperm hcfgR, fun m3 hm3 => ?_⟩⟩
-        dsimp only [Arg.val] at hm3
-        simp only [show (($kB : BitVec 64) == 16#64) = $kBeq by decide, Bool.false_eq_true,
-          ↓reduceIte, show BitVec.ofNat 64 ptBs.length + 16 = BitVec.ofNat 64 (ptBs.length + 16)
-            from bv64_add_ofNat hptLt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hptLt] at hm3
-        sym => fsteps; tactic =>
-          refine wpRoInd_call_m $hSeal ⟨key, nonce, 12, 16, ptBs.length + 16, _, hkl, hnl,
-            by decide, by decide, hptLt, by fperm hm3,
-            Or.inr (Or.inr (Or.inl ⟨by simpa [vals, Arg.val] using halias, rfl, by decide,
-              by decide, oldOut, aadBs, ptBs, _, hol, Nat.le_refl _, haadM, hptM, rfl, rfl,
-              by fperm hm3, fun m4 hm4 => ?_⟩))⟩
-          rw [show oldOut.drop (ptBs.length + 16) = [] by simp [hol], List.append_nil] at hm4
-          have hcl : (if $kBeq then AesGcm.aes128GcmBsslCfg key nonce 12 16 (ptBs.length + 16)
-            else AesGcm.aes256GcmBsslCfg key nonce 12 16 (ptBs.length + 16)).length = $cfgN := by
-            simp [AesGcm.aes128GcmBsslCfg, AesGcm.aes256GcmBsslCfg, hkl, hnl,
-              AesGcm.u64ToLEBytes_length]
-          simp only [Bool.false_eq_true, ↓reduceIte] at hcl
-          refine wpRoInd_call_m $hZero ⟨_, _, (by dsimp only [Arg.val]; exact hcl), by decide,
-            by fperm hm4, fun m5 hm5 => ?_⟩
-          dsimp only [Arg.val] at hm5
-          rw [show BitVec.toNat ($cfgN : BitVec 64) = $cfgN from rfl] at hm5
-          have hr5 := eq_At_to_region_sep (bs := List.replicate $cfgN 0) (n := $cfgN)
-            (List.length_replicate ..) (by fperm hm5)
-          sym => fsteps; tactic =>
-            obtain ⟨m6, hm6s, hm6p⟩ := sep_region_reclaim_l hr5
-            refine ⟨m6, hm6s, by sym => fsteps; tactic => fperm hm6p⟩))
-local macro "aead_gcm_openv_pf" hFill:term "," hOpen:term "," hZero:term "," numIovs:term
-    "," numAd:term "," hspec:term "," cfgN:term "," kB:term "," kDisj:term "," kBeq:term
-    "," is256:term : tactic => `(tactic| (
-  have hs := $hspec
-  by_cases hbad : $numIovs ≠ 1#64 ∨ $numAd ≠ 1#64
-  · rw [ite_eq_left hbad] at hs; rcases hbad with h1 | h2
-    · sym => fsteps
-    · by_cases h1 : $numIovs = 1#64
-      · subst h1; sym => fsteps
-      · sym => fsteps
-  · rw [ite_eq_right hbad] at hs
-    have hni : $numIovs = 1#64 := Classical.byContradiction fun h => hbad (Or.inl h)
-    have hna : $numAd = 1#64 := Classical.byContradiction fun h => hbad (Or.inr h)
-    subst hni hna
-    rcases hs with ⟨outPtr, ctPtr, iovLen, aadPtr, R0, hm0, hrest⟩
-    dsimp only [IovecMem] at hm0
-    by_cases hsh : iovLen.toNat < 16
-    · rw [ite_eq_left hsh] at hrest; sym => fsteps
-    · rw [ite_eq_right hsh] at hrest
-      rcases hrest with ⟨key, nonce, oldOut, aadBs, ctTag, ctLen, R,
-        hkl, hnl, hctl, hol, hiov, haadM, hctM, halias, hm, hQ⟩
-      subst hiov; have hctLt : ctLen + 16 < 2 ^ 64 := by unfold AesGcm.gcmMaxPtBytes at hctM; omega
-      dsimp only [IovecMem, IvecMem] at hm hQ
-      sym => fsteps; tactic =>
-        clear hm0
-        sym => fsteps; tactic =>
-          rename_i m2 pk _ _ hm2; have hpkL : pk.length = $cfgN := by omega
-          have hm2' := sep_eq_m_elim hm hm2; clear hm2
-          sym => fsteps; tactic =>
-            have hcfgR := eq_At_to_region_sep (n := $cfgN) hpkL (by fperm hm2')
-            refine wpRoInd_call_m $hFill ⟨key, nonce, _,
-              by dsimp only [Arg.val]; simpa using hkl, hnl,
-              Or.inl ⟨by decide, $kDisj, by rw [hkl]; fperm hcfgR, fun m3 hm3 => ?_⟩⟩
-            dsimp only [Arg.val] at hm3
-            simp only [show (($kB : BitVec 64) == 16#64) = $kBeq by decide, Bool.false_eq_true,
-              ↓reduceIte, show BitVec.ofNat 64 (ctLen + 16) - 16 = BitVec.ofNat 64 ctLen from by
-                simpa using bv64_sub_ofNat (a := ctLen + 16) (b := 16) (by omega) hctLt,
-              BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : ctLen < 2 ^ 64)] at hm3
-            sym => fsteps; tactic =>
-              refine wpRoInd_call_m $hOpen ⟨key, nonce, 12, 16, ctLen, _, hkl, hnl,
-                by decide, by decide, by omega, by fperm hm3,
-                Or.inr (Or.inr (Or.inl ⟨by simpa [vals, Arg.val] using halias, rfl,
-                  by decide, by decide, oldOut, aadBs, ctTag, ctLen, _, hctl, hol,
-                  Nat.le_refl _, haadM, hctM, rfl, rfl, by fperm hm3, fun m4 hm4 => ?_⟩))⟩
-              have hcl : (if $kBeq then AesGcm.aes128GcmBsslCfg key nonce 12 16 ctLen
-                else AesGcm.aes256GcmBsslCfg key nonce 12 16 ctLen).length = $cfgN := by
-                simp [AesGcm.aes128GcmBsslCfg, AesGcm.aes256GcmBsslCfg, hkl, hnl,
-                  AesGcm.u64ToLEBytes_length]
-              simp only [Bool.false_eq_true, ↓reduceIte] at hcl
-              refine wpRoInd_call_m $hZero ⟨_, _, (by dsimp only [Arg.val]; exact hcl),
-                by decide, by fperm hm4, fun m5 hm5 => ?_⟩
-              dsimp only [Arg.val] at hm5
-              rw [show BitVec.toNat ($cfgN : BitVec 64) = $cfgN from rfl] at hm5
-              have hr5 := eq_At_to_region_sep (bs := List.replicate $cfgN 0) (n := $cfgN)
-                (List.length_replicate ..) (by fperm hm5)
-              sym => fsteps; tactic =>
-                obtain ⟨m6, hm6s, hm6p⟩ := sep_region_reclaim_l hr5
-                refine ⟨m6, hm6s, ?_⟩; dsimp only [wpRoInd, vals, Arg.val]
-                cases hop : AesGcm.aesGcmOpenVarTag $is256 key nonce aadBs
-                    (ctTag.take ctLen) (ctTag.drop ctLen) 16 with
-                | none =>
-                  simp only [hop, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-                    at hm6p hQ ⊢; exact hQ m6 (by fperm hm6p)
-                | some pt =>
-                  simp only [hop, Option.isSome_some, ↓reduceIte,
-                    show oldOut.drop ctLen = [] by simp [hol], List.append_nil]
-                    at hm6p hQ ⊢; exact hQ m6 (by fperm hm6p)))
+    · by_cases h1 : $a = 1#64 <;> ((try subst h1); sym => fsteps)
+  rw [ite_eq_right hbad] at $h:ident; obtain ⟨rfl, rfl⟩ := aead_counts_ok hbad))
+private theorem aead_zero_reclaim_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {hint : InlineHint} (hZero : Γ.Has "bssl_memzero_u8" bsslMemzeroSpec)
+    {cfgPtr : BitVec 64} {cfgBs : List UInt8} {cfgN : Nat} {P : Mem 64 → Prop} {m4 : Mem 64}
+    {k : Tup Val [] → Expr Val Cont rs} (hcl : cfgBs.length = cfgN) (hfit : cfgN < 2 ^ 64)
+    (hm4 : (Eq (cfgBs.At cfgPtr) ⋆ P) m4)
+    (hk : ∀ m5 m6, (Eq m6 ⋆ region cfgPtr cfgN) m5 → P m6 → wpRoInd ro Γ Ψ Q X (k ()) m5) :
+    wpRoInd ro Γ Ψ Q X (.call (as := [i64, i64]) (bs := []) "bssl_memzero_u8" (hint := hint)
+      (Arg.var cfgPtr, Arg.imm (BitVec.ofNat 64 cfgN), ()) k) m4 := by
+  refine wpRoInd_call_m hZero ⟨cfgBs, P, by
+    dsimp only [Arg.val]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hfit]; exact hcl,
+    by dsimp only [Arg.val]; exact BitVec.isLt _, hm4, fun m5 hm5 => ?_⟩
+  dsimp only [Arg.val] at hm5; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hfit] at hm5
+  obtain ⟨m6, hm6s, hm6p⟩ := sep_region_reclaim_l (eq_At_to_region_sep (bs := List.replicate cfgN 0)
+    (n := cfgN) (List.length_replicate ..) (by fperm hm5))
+  exact hk m5 m6 hm6s hm6p
+private theorem aead_gcm_fill_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {hint : InlineHint} (is256 : Bool)
+    (hFill : Γ.Has "fill_cfg_words" fillCfgWordsSpec)
+    {cfgPtr rawCtx noncePtr outPtr aadPtr inPtr maxOutBv : BitVec 64}
+    {key nonce pk oldOut aadBs inBs : List UInt8} {maxOut : Nat} {A B R : Mem 64 → Prop}
+    {m2 : Mem 64} {k : Tup Val [] → Expr Val Cont rs} (hkl : key.length = if is256 then 32 else 16)
+    (hnl : nonce.length = 12) (hpkL : pk.length = if is256 then 68 else 52)
+    (hmaxEq : maxOutBv = BitVec.ofNat 64 maxOut) (hmaxLt : maxOut < 2 ^ 64)
+    (hm2 : (Eq (key.At rawCtx) ⋆ A ⋆ Eq (nonce.At noncePtr) ⋆ B ⋆ Eq (oldOut.At outPtr) ⋆
+      Eq (aadBs.At aadPtr) ⋆ Eq (inBs.At inPtr) ⋆ R ⋆ Eq (pk.At cfgPtr)) m2)
+    (hk : ∀ m3, (Eq ((if is256 then AesGcm.aes256GcmBsslCfg key nonce 12 16 maxOut
+        else AesGcm.aes128GcmBsslCfg key nonce 12 16 maxOut).At cfgPtr) ⋆
+      Eq (key.At rawCtx) ⋆ A ⋆ Eq (nonce.At noncePtr) ⋆ B ⋆ Eq (oldOut.At outPtr) ⋆
+      Eq (aadBs.At aadPtr) ⋆ Eq (inBs.At inPtr) ⋆ R) m3 → wpRoInd ro Γ Ψ Q X (k ()) m3) :
+    wpRoInd ro Γ Ψ Q X (.call (as := [i64, i64, i64, i64, i64, i32]) (bs := []) "fill_cfg_words"
+      (hint := hint) (Arg.var cfgPtr, Arg.var rawCtx, Arg.imm (if is256 then 32#64 else 16#64),
+        Arg.var noncePtr, Arg.var maxOutBv, Arg.imm 1#32, ()) k) m2 := by
+  let F := A ⋆ B ⋆ Eq (oldOut.At outPtr) ⋆ Eq (aadBs.At aadPtr) ⋆ Eq (inBs.At inPtr) ⋆ R
+  have hcfgR := eq_At_to_region_sep (n := if is256 then 68 else 52) hpkL (by fperm hm2)
+  refine wpRoInd_call_m hFill ⟨key, nonce, F,
+    by dsimp only [Arg.val]; cases is256 <;> simpa using hkl, hnl,
+    Or.inl ⟨by decide, by cases is256 <;> simp, by cases is256 <;> (rw [hkl]; fperm [F] hcfgR),
+      fun m3 hm3 => ?_⟩⟩
+  dsimp only [Arg.val] at hm3; rw [hmaxEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmaxLt] at hm3
+  cases is256 <;> (simp only [Bool.false_eq_true, ↓reduceIte,
+    show ((16#64 : BitVec 64) == 16#64) = true by decide,
+    show ((32#64 : BitVec 64) == 16#64) = false by decide] at hm3 ⊢; exact hk m3 (by fperm [F] hm3))
+private theorem aead_gcm_seal_zero_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {hint1 hint2 : InlineHint} (is256 : Bool) {sealFn : Sym}
+    (hSeal : Γ.Has sealFn (AesGcm.aesGcmBsslSealSpec is256))
+    (hZero : Γ.Has "bssl_memzero_u8" bsslMemzeroSpec)
+    {outPtr cfgPtr aadPtr ptPtr rawCtx noncePtr : BitVec 64}
+    {key nonce oldOut aadBs ptBs : List UInt8} {A B R : Mem 64 → Prop} {m3 : Mem 64}
+    {k : Tup Val [i64] → Tup Val [] → Expr Val Cont rs}
+    (hkl : key.length = if is256 then 32 else 16) (hnl : nonce.length = 12)
+    (hol : oldOut.length = ptBs.length + 16) (haadM : aadBs.length ≤ AesGcm.gcmMaxAadBytes)
+    (hptM : ptBs.length ≤ AesGcm.gcmMaxPtBytes)
+    (halias : AesGcm.gcmCheckAliasB ptPtr (BitVec.ofNat 64 ptBs.length) outPtr
+      (BitVec.ofNat 64 (ptBs.length + 16)) = true) (hptLt : ptBs.length + 16 < 2 ^ 64)
+    (hm3 : (Eq ((if is256 then AesGcm.aes256GcmBsslCfg key nonce 12 16 (ptBs.length + 16)
+        else AesGcm.aes128GcmBsslCfg key nonce 12 16 (ptBs.length + 16)).At cfgPtr) ⋆
+      Eq (key.At rawCtx) ⋆ A ⋆ Eq (nonce.At noncePtr) ⋆ B ⋆ Eq (oldOut.At outPtr) ⋆
+      Eq (aadBs.At aadPtr) ⋆ Eq (ptBs.At ptPtr) ⋆ R) m3)
+    (hk : ∀ m5 m6, (Eq m6 ⋆ region cfgPtr (if is256 then 68 else 52)) m5 →
+      (Eq (key.At rawCtx) ⋆ A ⋆ Eq (nonce.At noncePtr) ⋆ B ⋆
+       Eq ((AesGcm.aesGcmSealVarTag is256 key nonce aadBs ptBs 16).At outPtr) ⋆
+       Eq (aadBs.At aadPtr) ⋆ Eq (ptBs.At ptPtr) ⋆ R) m6 →
+      wpRoInd ro Γ Ψ Q X (k (1#64, ()) ()) m5) :
+    wpRoInd ro Γ Ψ Q X
+      (.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) sealFn (hint := hint1)
+        (Arg.var outPtr, Arg.var cfgPtr, Arg.var aadPtr, Arg.var (BitVec.ofNat 64 aadBs.length),
+         Arg.var ptPtr, Arg.var (BitVec.ofNat 64 ptBs.length), ()) fun rc =>
+       .call (as := [i64, i64]) (bs := []) "bssl_memzero_u8" (hint := hint2)
+         (Arg.var cfgPtr, Arg.imm (BitVec.ofNat 64 (if is256 then 68 else 52)), ()) (k rc)) m3 := by
+  let F := Eq (key.At rawCtx) ⋆ A ⋆ Eq (nonce.At noncePtr) ⋆ B ⋆ R
+  refine wpRoInd_call_m hSeal ⟨key, nonce, 12, 16, ptBs.length + 16,
+    Eq (oldOut.At outPtr) ⋆ Eq (aadBs.At aadPtr) ⋆ Eq (ptBs.At ptPtr) ⋆ F, hkl, hnl,
+    by decide, by decide, hptLt, by cases is256 <;> fperm [F] hm3,
+    Or.inr (Or.inr (Or.inl ⟨by simpa [vals, Arg.val] using halias, rfl, by decide, by decide,
+      oldOut, aadBs, ptBs, F, hol, Nat.le_refl _, haadM, hptM, rfl, rfl,
+      by cases is256 <;> fperm [F] hm3, fun m4 hm4 => ?_⟩))⟩
+  dsimp only [Arg.val] at hm4
+  rw [show oldOut.drop (ptBs.length + 16) = [] by simp [hol], List.append_nil] at hm4
+  refine aead_zero_reclaim_wp hZero
+    (cfgBs := if is256 then AesGcm.aes256GcmBsslCfg key nonce 12 16 (ptBs.length + 16)
+      else AesGcm.aes128GcmBsslCfg key nonce 12 16 (ptBs.length + 16))
+    (cfgN := if is256 then 68 else 52)
+    (P := Eq ((AesGcm.aesGcmSealVarTag is256 key nonce aadBs ptBs 16).At outPtr) ⋆
+      Eq (aadBs.At aadPtr) ⋆ Eq (ptBs.At ptPtr) ⋆ F)
+    (by cases is256 <;> simp [AesGcm.aes128GcmBsslCfg, AesGcm.aes256GcmBsslCfg, hkl, hnl,
+      AesGcm.u64ToLEBytes_length]) (by cases is256 <;> decide)
+    (by cases is256 <;> fperm hm4) fun m5 m6 hm6s hm6p => hk m5 m6 hm6s (by fperm [F] hm6p)
+private theorem aead_gcm_open_zero_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {hint1 hint2 : InlineHint} (is256 : Bool) {openFn : Sym}
+    (hOpen : Γ.Has openFn (AesGcm.aesGcmBsslOpenSpec is256))
+    (hZero : Γ.Has "bssl_memzero_u8" bsslMemzeroSpec)
+    {outPtr cfgPtr aadPtr ctPtr rawCtx noncePtr : BitVec 64}
+    {key nonce oldOut aadBs ctTag : List UInt8} {ctLen : Nat} {A B R : Mem 64 → Prop} {m3 : Mem 64}
+    {k : Tup Val [i64] → Tup Val [] → Expr Val Cont rs}
+    (hkl : key.length = if is256 then 32 else 16) (hnl : nonce.length = 12)
+    (hctl : ctTag.length = ctLen + 16) (hol : oldOut.length = ctLen)
+    (haadM : aadBs.length ≤ AesGcm.gcmMaxAadBytes) (hctM : ctLen ≤ AesGcm.gcmMaxPtBytes)
+    (halias : AesGcm.gcmCheckAliasB ctPtr (BitVec.ofNat 64 (ctLen + 16)) outPtr
+      (BitVec.ofNat 64 ctLen) = true) (hctLt : ctLen + 16 < 2 ^ 64)
+    (hm3 : (Eq ((if is256 then AesGcm.aes256GcmBsslCfg key nonce 12 16 ctLen
+        else AesGcm.aes128GcmBsslCfg key nonce 12 16 ctLen).At cfgPtr) ⋆
+      Eq (key.At rawCtx) ⋆ A ⋆ Eq (nonce.At noncePtr) ⋆ B ⋆ Eq (oldOut.At outPtr) ⋆
+      Eq (aadBs.At aadPtr) ⋆ Eq (ctTag.At ctPtr) ⋆ R) m3)
+    (hk : ∀ m5 m6, let op :=
+        AesGcm.aesGcmOpenVarTag is256 key nonce aadBs (ctTag.take ctLen) (ctTag.drop ctLen) 16
+      (Eq m6 ⋆ region cfgPtr (if is256 then 68 else 52)) m5 →
+      (Eq (key.At rawCtx) ⋆ A ⋆ Eq (nonce.At noncePtr) ⋆ B ⋆
+       Eq ((match op with | some pt => pt | none => List.replicate ctLen 0).At outPtr) ⋆
+       Eq (aadBs.At aadPtr) ⋆ Eq (ctTag.At ctPtr) ⋆ R) m6 →
+      wpRoInd ro Γ Ψ Q X (k (if op.isSome then 1#64 else 0#64, ()) ()) m5) :
+    wpRoInd ro Γ Ψ Q X
+      (.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) openFn (hint := hint1)
+        (Arg.var outPtr, Arg.var cfgPtr, Arg.var aadPtr, Arg.var (BitVec.ofNat 64 aadBs.length),
+         Arg.var ctPtr, Arg.var (BitVec.ofNat 64 (ctLen + 16)), ()) fun rc =>
+       .call (as := [i64, i64]) (bs := []) "bssl_memzero_u8" (hint := hint2)
+         (Arg.var cfgPtr, Arg.imm (BitVec.ofNat 64 (if is256 then 68 else 52)), ()) (k rc)) m3 := by
+  let F := Eq (key.At rawCtx) ⋆ A ⋆ Eq (nonce.At noncePtr) ⋆ B ⋆ R
+  refine wpRoInd_call_m hOpen ⟨key, nonce, 12, 16, ctLen,
+    Eq (oldOut.At outPtr) ⋆ Eq (aadBs.At aadPtr) ⋆ Eq (ctTag.At ctPtr) ⋆ F, hkl, hnl, by decide,
+    by decide, by omega, by cases is256 <;> fperm [F] hm3,
+    Or.inr (Or.inr (Or.inl ⟨by simpa [vals, Arg.val] using halias, rfl, by decide, by decide,
+      oldOut, aadBs, ctTag, ctLen, F, hctl, hol, Nat.le_refl _, haadM, hctM, rfl, rfl,
+      by cases is256 <;> fperm [F] hm3, fun m4 hm4 => ?_⟩))⟩
+  dsimp only [Arg.val] at hm4
+  refine aead_zero_reclaim_wp hZero
+    (cfgBs := if is256 then AesGcm.aes256GcmBsslCfg key nonce 12 16 ctLen
+      else AesGcm.aes128GcmBsslCfg key nonce 12 16 ctLen) (cfgN := if is256 then 68 else 52)
+    (P := Eq ((match AesGcm.aesGcmOpenVarTag is256 key nonce aadBs (ctTag.take ctLen)
+        (ctTag.drop ctLen) 16 with
+      | some pt => pt ++ oldOut.drop ctLen | none => List.replicate ctLen 0).At outPtr) ⋆
+      Eq (aadBs.At aadPtr) ⋆ Eq (ctTag.At ctPtr) ⋆ F)
+    (by cases is256 <;> simp [AesGcm.aes128GcmBsslCfg, AesGcm.aes256GcmBsslCfg, hkl, hnl,
+      AesGcm.u64ToLEBytes_length]) (by cases is256 <;> decide)
+    (by cases is256 <;> fperm hm4) fun m5 m6 hm6s hm6p => ?_
+  have hfin := hk m5 m6 hm6s
+  cases hop : AesGcm.aesGcmOpenVarTag is256 key nonce aadBs (ctTag.take ctLen)
+      (ctTag.drop ctLen) 16 with
+  | none => simp only [hop, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hm6p hfin ⊢
+            exact hfin (by fperm [F] hm6p)
+  | some pt => simp only [hop, Option.isSome_some, ↓reduceIte,
+                 show oldOut.drop ctLen = [] by simp [hol], List.append_nil] at hm6p hfin ⊢
+               exact hfin (by fperm [F] hm6p)
+private theorem bv64_sub16 {n : Nat} (hlt : n + 16 < 2 ^ 64) :
+    BitVec.ofNat 64 (n + 16) - 16#64 = BitVec.ofNat 64 n := by
+  simpa using bv64_sub_ofNat (a := n + 16) (b := 16) (by omega) hlt
+private theorem aead_open_ret {α : Type} {op : Option α} {Q : Post [i32]} {m : Mem 64} {P : Prop}
+    (hQ : P → Q (if op.isSome then 1#32 else 0#32, ()) m) (hp : P) :
+    Q (BitVec.setWidth 32 (if op.isSome then 1#64 else 0#64), ()) m := by cases op <;> exact hQ hp
+local macro "gcm_seal_go" b:term "," hm:ident : tactic => `(tactic| (sym => fsteps; tactic =>
+  rename_i _ pk _ _ hm2; have hm2' := sep_eq_m_elim $hm hm2; clear hm2; sym => fsteps; tactic =>
+    refine aead_gcm_fill_wp $b ‹_› ‹_› ‹_› (by dsimp; omega) (bv64_add_ofNat ‹_›) ‹_› hm2'
+      fun _ hm3 => by sym => fsteps; tactic =>
+        refine aead_gcm_seal_zero_wp $b ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› hm3 fun _ m6 s p => by
+          sym => fsteps; tactic => exact ⟨m6, s, by sym => fsteps; tactic => exact p⟩))
+local macro "gcm_open_go" b:term "," hm:ident "," hQ:ident : tactic => `(tactic| (
+  sym => fsteps; tactic =>
+    rename_i _ pk _ _ hm2; have hm2' := sep_eq_m_elim $hm hm2; clear hm2; sym => fsteps; tactic =>
+      refine aead_gcm_fill_wp $b ‹_› ‹_› ‹_› (by dsimp; omega) (bv64_sub16 ‹_›) (by omega) hm2'
+        fun _ hm3 => by sym => fsteps; tactic =>
+          refine aead_gcm_open_zero_wp $b ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› hm3
+            fun _ m6 s p => by sym => fsteps; tactic => exact ⟨m6, s, aead_open_ret ($hQ m6) p⟩))
 public theorem bssl_aead_aes128_sealv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hFill : Γ.Has "fill_cfg_words" fillCfgWordsSpec)
     (hSeal : Γ.Has "aes128_gcm_bssl_seal" (AesGcm.aesGcmBsslSealSpec false))
@@ -1322,7 +1388,11 @@ public theorem bssl_aead_aes128_sealv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpe
       Func.wpRoInd ro Γ Ψ bssl_aead_aes128_sealv_body xs m Q X := by
   rintro ⟨rawCtx, iovs, numIovs, noncePtr, ad, numAd, ⟨⟩⟩ m Q X hspec
   dsimp only [Func.wpRoInd, bssl_aead_aes128_sealv_body, aeadGcmSealvSpec] at hspec ⊢
-  aead_gcm_sealv_pf hFill, hSeal, hZero, numIovs, numAd, hspec, 52, 16, Or.inl rfl, true
+  aead_counts_step numIovs numAd hspec
+  rcases hspec with ⟨outPtr, ptPtr, aadPtr, key, nonce, oldOut, aadBs, ptBs, R,
+    hkl, hnl, hol, haadM, hptM, halias, hm, hQ⟩
+  have hptLt : ptBs.length + 16 < 2 ^ 64 := by unfold AesGcm.gcmMaxPtBytes at hptM; omega
+  dsimp only [IovecMem, IvecMem] at hm hQ; gcm_seal_go false, hm
 public theorem bssl_aead_aes128_openv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hFill : Γ.Has "fill_cfg_words" fillCfgWordsSpec)
     (hOpen : Γ.Has "aes128_gcm_bssl_open" (AesGcm.aesGcmBsslOpenSpec false))
@@ -1331,7 +1401,16 @@ public theorem bssl_aead_aes128_openv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpe
       Func.wpRoInd ro Γ Ψ bssl_aead_aes128_openv_body xs m Q X := by
   rintro ⟨rawCtx, iovs, numIovs, noncePtr, ad, numAd, ⟨⟩⟩ m Q X hspec
   dsimp only [Func.wpRoInd, bssl_aead_aes128_openv_body, aeadGcmOpenvSpec] at hspec ⊢
-  aead_gcm_openv_pf hFill, hOpen, hZero, numIovs, numAd, hspec, 52, 16, Or.inl rfl, true, false
+  aead_counts_step numIovs numAd hspec
+  rcases hspec with ⟨outPtr, ctPtr, iovLen, aadPtr, R0, hm0, hrest⟩; dsimp only [IovecMem] at hm0
+  by_cases hsh : iovLen.toNat < 16
+  · rw [ite_eq_left hsh] at hrest; sym => fsteps
+  · rw [ite_eq_right hsh] at hrest
+    rcases hrest with ⟨key, nonce, oldOut, aadBs, ctTag, ctLen, R, hkl, hnl, hctl, hol, hiov,
+      haadM, hctM, halias, hm, hQ⟩
+    subst hiov; have hctLt : ctLen + 16 < 2 ^ 64 := by unfold AesGcm.gcmMaxPtBytes at hctM; omega
+    dsimp only [IovecMem, IvecMem] at hm hQ
+    sym => fsteps; tactic => clear hm0; gcm_open_go false, hm, hQ
 public theorem bssl_aead_aes256_sealv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hFill : Γ.Has "fill_cfg_words" fillCfgWordsSpec)
     (hSeal : Γ.Has "aes256_gcm_bssl_seal" (AesGcm.aesGcmBsslSealSpec true))
@@ -1340,7 +1419,11 @@ public theorem bssl_aead_aes256_sealv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpe
       Func.wpRoInd ro Γ Ψ bssl_aead_aes256_sealv_body xs m Q X := by
   rintro ⟨rawCtx, iovs, numIovs, noncePtr, ad, numAd, ⟨⟩⟩ m Q X hspec
   dsimp only [Func.wpRoInd, bssl_aead_aes256_sealv_body, aeadGcmSealvSpec] at hspec ⊢
-  aead_gcm_sealv_pf hFill, hSeal, hZero, numIovs, numAd, hspec, 68, 32, Or.inr rfl, false
+  aead_counts_step numIovs numAd hspec
+  rcases hspec with ⟨outPtr, ptPtr, aadPtr, key, nonce, oldOut, aadBs, ptBs, R,
+    hkl, hnl, hol, haadM, hptM, halias, hm, hQ⟩
+  have hptLt : ptBs.length + 16 < 2 ^ 64 := by unfold AesGcm.gcmMaxPtBytes at hptM; omega
+  dsimp only [IovecMem, IvecMem] at hm hQ; gcm_seal_go true, hm
 public theorem bssl_aead_aes256_openv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hFill : Γ.Has "fill_cfg_words" fillCfgWordsSpec)
     (hOpen : Γ.Has "aes256_gcm_bssl_open" (AesGcm.aesGcmBsslOpenSpec true))
@@ -1349,7 +1432,16 @@ public theorem bssl_aead_aes256_openv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpe
       Func.wpRoInd ro Γ Ψ bssl_aead_aes256_openv_body xs m Q X := by
   rintro ⟨rawCtx, iovs, numIovs, noncePtr, ad, numAd, ⟨⟩⟩ m Q X hspec
   dsimp only [Func.wpRoInd, bssl_aead_aes256_openv_body, aeadGcmOpenvSpec] at hspec ⊢
-  aead_gcm_openv_pf hFill, hOpen, hZero, numIovs, numAd, hspec, 68, 32, Or.inr rfl, false, true
+  aead_counts_step numIovs numAd hspec
+  rcases hspec with ⟨outPtr, ctPtr, iovLen, aadPtr, R0, hm0, hrest⟩; dsimp only [IovecMem] at hm0
+  by_cases hsh : iovLen.toNat < 16
+  · rw [ite_eq_left hsh] at hrest; sym => fsteps
+  · rw [ite_eq_right hsh] at hrest
+    rcases hrest with ⟨key, nonce, oldOut, aadBs, ctTag, ctLen, R, hkl, hnl, hctl, hol, hiov,
+      haadM, hctM, halias, hm, hQ⟩
+    subst hiov; have hctLt : ctLen + 16 < 2 ^ 64 := by unfold AesGcm.gcmMaxPtBytes at hctM; omega
+    dsimp only [IovecMem, IvecMem] at hm hQ
+    sym => fsteps; tactic => clear hm0; gcm_open_go true, hm, hQ
 public theorem bssl_aead_chacha_sealv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hFill : Γ.Has "fill_cfg_words" fillCfgWordsSpec)
     (hSeal : Γ.Has "aead_chacha20_poly1305_bssl_seal" ChaChaPoly.aeadChaChaBsslSealSpec_wp)
@@ -1358,46 +1450,32 @@ public theorem bssl_aead_chacha_sealv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpe
       Func.wpRoInd ro Γ Ψ bssl_aead_chacha_sealv_body xs m Q X := by
   rintro ⟨rawCtx, iovs, numIovs, noncePtr, ad, numAd, ⟨⟩⟩ m Q X hspec
   dsimp only [Func.wpRoInd, bssl_aead_chacha_sealv_body, aeadChachaSealvSpec] at hspec ⊢
-  by_cases hbad : numIovs ≠ 1#64 ∨ numAd ≠ 1#64
-  · rw [ite_eq_left hbad] at hspec; rcases hbad with h1 | h2
-    · sym => fsteps
-    · by_cases h1 : numIovs = 1#64
-      · subst h1; sym => fsteps
-      · sym => fsteps
-  · rw [ite_eq_right hbad] at hspec
-    have hni : numIovs = 1#64 := Classical.byContradiction fun h => hbad (Or.inl h)
-    have hna : numAd = 1#64 := Classical.byContradiction fun h => hbad (Or.inr h)
-    subst hni hna
-    rcases hspec with ⟨outPtr, ptPtr, aadPtr, key, nonce, oldOut, aadBs, ptBs, R,
-      hkl, hnl, hol, haadM, hptM, halias, hm, hQ⟩
-    have hptLt : ptBs.length + 16 < 2 ^ 64 := by unfold ChaChaPoly.aeadMaxPtLen at hptM; omega
-    dsimp only [IovecMem, IvecMem] at hm hQ
+  aead_counts_step numIovs numAd hspec
+  rcases hspec with ⟨outPtr, ptPtr, aadPtr, key, nonce, oldOut, aadBs, ptBs, R,
+    hkl, hnl, hol, haadM, hptM, halias, hm, hQ⟩
+  have hptLt : ptBs.length + 16 < 2 ^ 64 := by unfold ChaChaPoly.aeadMaxPtLen at hptM; omega
+  dsimp only [IovecMem, IvecMem] at hm hQ
+  sym => fsteps; tactic =>
+    rename_i m2 pk _ _ hm2; have hpkL : pk.length = 60 := by omega
+    have hm2' := sep_eq_m_elim hm hm2; clear hm2
     sym => fsteps; tactic =>
-      rename_i m2 pk _ _ hm2; have hpkL : pk.length = 60 := by omega
-      have hm2' := sep_eq_m_elim hm hm2; clear hm2
+      have hcfgR := eq_At_to_region_sep (n := 60) hpkL (by fperm hm2')
+      refine wpRoInd_call_m hFill ⟨key, nonce, _, by dsimp only [Arg.val]; simpa using hkl,
+        hnl, Or.inr ⟨rfl, rfl, by fperm hcfgR, fun m3 hm3 => ?_⟩⟩
+      dsimp only [Arg.val] at hm3
+      simp only [show (16 : BitVec 64) = 16#64 from rfl, bv64_add_ofNat hptLt,
+        BitVec.toNat_ofNat, Nat.mod_eq_of_lt hptLt] at hm3
       sym => fsteps; tactic =>
-        have hcfgR := eq_At_to_region_sep (n := 60) hpkL (by fperm hm2')
-        refine wpRoInd_call_m hFill ⟨key, nonce, _, by dsimp only [Arg.val]; simpa using hkl,
-          hnl, Or.inr ⟨rfl, rfl, by fperm hcfgR, fun m3 hm3 => ?_⟩⟩
-        dsimp only [Arg.val] at hm3
-        simp only [show (16 : BitVec 64) = 16#64 from rfl, bv64_add_ofNat hptLt,
-          BitVec.toNat_ofNat, Nat.mod_eq_of_lt hptLt] at hm3
-        sym => fsteps; tactic =>
-          refine wpRoInd_call_m hSeal ⟨key, nonce, 12, ptBs.length + 16, _, hkl, hnl,
-            by decide, hptLt, by fperm hm3,
-            Or.inr (Or.inr (Or.inl ⟨by simpa [vals, Arg.val] using halias, rfl,
-              oldOut, aadBs, ptBs, _, hol, Nat.le_refl _, haadM, hptM, rfl, rfl,
-              by fperm hm3, fun m4 hm4 => ?_⟩))⟩
-          rw [show oldOut.drop (ptBs.length + 16) = [] by simp [hol], List.append_nil] at hm4
-          have hcl := ChaChaPoly.chachaBsslCfg_length hkl hnl 12 (ptBs.length + 16)
-          refine wpRoInd_call_m hZero ⟨_, _, (by dsimp only [Arg.val]; exact hcl),
-            by decide, by fperm hm4, fun m5 hm5 => ?_⟩
-          dsimp only [Arg.val] at hm5; rw [show BitVec.toNat (60 : BitVec 64) = 60 from rfl] at hm5
-          have hr5 := eq_At_to_region_sep (bs := List.replicate 60 0) (n := 60)
-            (List.length_replicate ..) (by fperm hm5)
-          sym => fsteps; tactic =>
-            obtain ⟨m6, hm6s, hm6p⟩ := sep_region_reclaim_l hr5
-            refine ⟨m6, hm6s, by sym => fsteps; tactic => fperm hm6p⟩
+        refine wpRoInd_call_m hSeal ⟨key, nonce, 12, ptBs.length + 16, _, hkl, hnl,
+          by decide, hptLt, by fperm hm3,
+          Or.inr (Or.inr (Or.inl ⟨by simpa [vals, Arg.val] using halias, rfl,
+            oldOut, aadBs, ptBs, _, hol, Nat.le_refl _, haadM, hptM, rfl, rfl,
+            by fperm hm3, fun m4 hm4 => ?_⟩))⟩
+        rw [show oldOut.drop (ptBs.length + 16) = [] by simp [hol], List.append_nil] at hm4
+        refine aead_zero_reclaim_wp hZero (cfgN := 60)
+          (ChaChaPoly.chachaBsslCfg_length hkl hnl 12 (ptBs.length + 16)) (by decide)
+          (by fperm hm4) fun _ m6 hm6s hm6p => by
+            sym => fsteps; tactic => exact ⟨m6, hm6s, by sym => fsteps; tactic => fperm hm6p⟩
 public theorem bssl_aead_chacha_openv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hFill : Γ.Has "fill_cfg_words" fillCfgWordsSpec)
     (hOpen : Γ.Has "aead_chacha20_poly1305_bssl_open" ChaChaPoly.aeadChaChaBsslOpenSpec_wp)
@@ -1406,66 +1484,49 @@ public theorem bssl_aead_chacha_openv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpe
       Func.wpRoInd ro Γ Ψ bssl_aead_chacha_openv_body xs m Q X := by
   rintro ⟨rawCtx, iovs, numIovs, noncePtr, ad, numAd, ⟨⟩⟩ m Q X hspec
   dsimp only [Func.wpRoInd, bssl_aead_chacha_openv_body, aeadChachaOpenvSpec] at hspec ⊢
-  by_cases hbad : numIovs ≠ 1#64 ∨ numAd ≠ 1#64
-  · rw [ite_eq_left hbad] at hspec; rcases hbad with h1 | h2
-    · sym => fsteps
-    · by_cases h1 : numIovs = 1#64
-      · subst h1; sym => fsteps
-      · sym => fsteps
-  · rw [ite_eq_right hbad] at hspec
-    have hni : numIovs = 1#64 := Classical.byContradiction fun h => hbad (Or.inl h)
-    have hna : numAd = 1#64 := Classical.byContradiction fun h => hbad (Or.inr h)
-    subst hni hna
-    rcases hspec with ⟨outPtr, ctPtr, iovLen, aadPtr, R0, hm0, hrest⟩
-    dsimp only [IovecMem] at hm0
-    by_cases hsh : iovLen.toNat < 16
-    · rw [ite_eq_left hsh] at hrest; sym => fsteps
-    · rw [ite_eq_right hsh] at hrest
-      rcases hrest with ⟨key, nonce, oldOut, aadBs, ctTag, ctLen, R,
-        hkl, hnl, hctl, hol, hiov, haadM, hctM, halias, hm, hQ⟩
-      subst hiov
-      have hctLt : ctLen + 16 < 2 ^ 64 := by unfold ChaChaPoly.aeadMaxPtLen at hctM; omega
-      dsimp only [IovecMem, IvecMem] at hm hQ
-      sym => fsteps; tactic =>
-        clear hm0
+  aead_counts_step numIovs numAd hspec
+  rcases hspec with ⟨outPtr, ctPtr, iovLen, aadPtr, R0, hm0, hrest⟩
+  dsimp only [IovecMem] at hm0
+  by_cases hsh : iovLen.toNat < 16
+  · rw [ite_eq_left hsh] at hrest; sym => fsteps
+  · rw [ite_eq_right hsh] at hrest
+    rcases hrest with ⟨key, nonce, oldOut, aadBs, ctTag, ctLen, R,
+      hkl, hnl, hctl, hol, hiov, haadM, hctM, halias, hm, hQ⟩
+    subst hiov
+    have hctLt : ctLen + 16 < 2 ^ 64 := by unfold ChaChaPoly.aeadMaxPtLen at hctM; omega
+    dsimp only [IovecMem, IvecMem] at hm hQ
+    sym => fsteps; tactic =>
+      clear hm0; sym => fsteps; tactic =>
+        rename_i m2 pk _ _ hm2; have hpkL : pk.length = 60 := by omega
+        have hm2' := sep_eq_m_elim hm hm2; clear hm2
         sym => fsteps; tactic =>
-          rename_i m2 pk _ _ hm2; have hpkL : pk.length = 60 := by omega
-          have hm2' := sep_eq_m_elim hm hm2; clear hm2
+          have hcfgR := eq_At_to_region_sep (n := 60) hpkL (by fperm hm2')
+          refine wpRoInd_call_m hFill ⟨key, nonce, _,
+            by dsimp only [Arg.val]; simpa using hkl, hnl,
+            Or.inr ⟨rfl, rfl, by fperm hcfgR, fun m3 hm3 => ?_⟩⟩
+          dsimp only [Arg.val] at hm3
+          simp only [show (16 : BitVec 64) = 16#64 from rfl, bv64_sub16 hctLt,
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : ctLen < 2 ^ 64)] at hm3
           sym => fsteps; tactic =>
-            have hcfgR := eq_At_to_region_sep (n := 60) hpkL (by fperm hm2')
-            refine wpRoInd_call_m hFill ⟨key, nonce, _,
-              by dsimp only [Arg.val]; simpa using hkl, hnl,
-              Or.inr ⟨rfl, rfl, by fperm hcfgR, fun m3 hm3 => ?_⟩⟩
-            dsimp only [Arg.val] at hm3
-            simp only [show (16 : BitVec 64) = 16#64 from rfl,
-              show BitVec.ofNat 64 (ctLen + 16) - 16#64 = BitVec.ofNat 64 ctLen from by
-                simpa using bv64_sub_ofNat (a := ctLen + 16) (b := 16) (by omega) hctLt,
-              BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : ctLen < 2 ^ 64)] at hm3
-            sym => fsteps; tactic =>
-              refine wpRoInd_call_m hOpen ⟨key, nonce, 12, ctLen, _, hkl, hnl,
-                by decide, by omega, by fperm hm3,
-                Or.inr (Or.inr (Or.inl ⟨by simpa [vals, Arg.val] using halias, rfl,
-                  oldOut, aadBs, ctTag, ctLen, _, hctl, hol, Nat.le_refl _, haadM, hctM,
-                  rfl, rfl, by fperm hm3, fun m4 hm4 => ?_⟩))⟩
-              have hcl := ChaChaPoly.chachaBsslCfg_length hkl hnl 12 ctLen
-              refine wpRoInd_call_m hZero ⟨_, _, (by dsimp only [Arg.val]; exact hcl),
-                by decide, by fperm hm4, fun m5 hm5 => ?_⟩
-              dsimp only [Arg.val] at hm5
-              rw [show BitVec.toNat (60 : BitVec 64) = 60 from rfl] at hm5
-              have hr5 := eq_At_to_region_sep (bs := List.replicate 60 0) (n := 60)
-                (List.length_replicate ..) (by fperm hm5)
-              sym => fsteps; tactic =>
-                obtain ⟨m6, hm6s, hm6p⟩ := sep_region_reclaim_l hr5
-                refine ⟨m6, hm6s, ?_⟩; dsimp only [wpRoInd, vals, Arg.val]
-                cases hop : ChaChaPoly.aead_chacha20_poly1305_open key nonce aadBs
-                    (ctTag.take ctLen) (ctTag.drop ctLen) with
-                | none =>
-                  simp only [hop, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-                    at hm6p hQ ⊢; exact hQ m6 (by fperm hm6p)
-                | some pt =>
-                  simp only [hop, Option.isSome_some, ↓reduceIte,
-                    show oldOut.drop ctLen = [] by simp [hol], List.append_nil]
-                    at hm6p hQ ⊢; exact hQ m6 (by fperm hm6p)
+            refine wpRoInd_call_m hOpen ⟨key, nonce, 12, ctLen, _, hkl, hnl,
+              by decide, by omega, by fperm hm3,
+              Or.inr (Or.inr (Or.inl ⟨by simpa [vals, Arg.val] using halias, rfl,
+                oldOut, aadBs, ctTag, ctLen, _, hctl, hol, Nat.le_refl _, haadM, hctM,
+                rfl, rfl, by fperm hm3, fun m4 hm4 => ?_⟩))⟩
+            refine aead_zero_reclaim_wp hZero (cfgN := 60)
+              (ChaChaPoly.chachaBsslCfg_length hkl hnl 12 ctLen) (by decide) (by fperm hm4)
+              fun _ m6 hm6s hm6p => by
+                sym => fsteps; tactic =>
+                  refine ⟨m6, hm6s, ?_⟩; dsimp only [wpRoInd, vals, Arg.val]
+                  cases hop : ChaChaPoly.aead_chacha20_poly1305_open key nonce aadBs
+                      (ctTag.take ctLen) (ctTag.drop ctLen) with
+                  | none =>
+                    simp only [hop, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+                      at hm6p hQ ⊢; exact hQ m6 (by fperm hm6p)
+                  | some pt =>
+                    simp only [hop, Option.isSome_some, ↓reduceIte,
+                      show oldOut.drop ctLen = [] by simp [hol], List.append_nil]
+                      at hm6p hQ ⊢; exact hQ m6 (by fperm hm6p)
 
 /-! ## 3. `BSSL_BIO_MEM` (`crypto/bio/bio_mem.cc`, 72 B `BIO_METHOD` Exact ABI) -/
 
@@ -1596,155 +1657,120 @@ private theorem sep_bwrite_prep (bufPtr dstPtr : BitVec 64) (buf src : List UInt
   have h2 := sep_bytes_split (p := dstPtr) (xs := src.take n) (ys := src.drop n)
     (by simp; omega) (by rw [List.take_append_drop]; fperm h1)
   rw [List.length_take_of_le hnSrc] at h2; fperm h2
-local macro "bio_bwrite_tail_pf" hCopy:term "," bio:term "," buf:term "," d:term
-    "," l:term "," src:term "," hbufNe:term "," hcap:term "," hbufLt:term
-    "," hsext:term "," rd0:term "," wr0:term
-    "," hwr0:term "," hQr:term : tactic => `(tactic| (
-  have hQr0 := $hQr
-  by_cases hfull : ($buf).length ≤ $wr0
-  · rw [ite_eq_left hfull] at hQr0
-    sym => fsteps; tactic =>
-      dsimp only [BioMemState]; rw [bioMem_At_eq_cells, ($hcap)]; fperm
-  · rw [ite_eq_right hfull] at hQr0
-    let n := min ($l).toNat (($buf).length - $wr0)
-    have hnPos : 0 < n := by omega
-    have hnLeSrc : n ≤ ($src).length := by omega
-    have hnLeRem : $wr0 + n ≤ ($buf).length := by omega
-    have hsubC : BitVec.ofNat 64 ($buf).length - BitVec.ofNat 64 $wr0 =
-        BitVec.ofNat 64 (($buf).length - $wr0) := bv64_sub_ofNat $hwr0 $hbufLt
-    have hsextN : (BitVec.signExtend 64 $l).toNat = ($l).toNat := by
-      rw [($hsext), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hrc : BitVec.setWidth 32 (BitVec.ofNat 64 n) = BitVec.ofNat 32 n := by
-      apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt (by omega : n < 2 ^ 32)]
-    sym => fsteps <;> tactic =>
-      try rw [show BitVec.signExtend 64 $l = BitVec.ofNat 64 n by rw [($hsext)]; congr 1; omega]
-      try rw [show BitVec.ofNat 64 ($buf).length - BitVec.ofNat 64 $wr0 = BitVec.ofNat 64 n by
-        rw [hsubC]; congr 1; omega]
-      apply wpRoInd_call_memcpy $hCopy
-      refine ⟨(($buf).drop $wr0).take n, ($src).take n, _,
-        (by dsimp only [Arg.val]; rw [List.length_take_of_le (by simp; omega), BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]),
-        (by dsimp only [Arg.val]; rw [List.length_take_of_le hnLeSrc, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]),
-        (by dsimp only [Arg.val]; omega),
-        (by dsimp only [Arg.val]
-            exact sep_bwrite_prep ($bio).buf $d $buf $src $wr0 n _ _ hnLeRem hnLeSrc $hbufLt
-              (by omega) (by fperm)),
-        fun m1 hm1 => ?_⟩
-      dsimp only [Arg.val] at hm1
-      have hsrcM := sep_bytes_merge (p := $d) (xs := ($src).take n) (ys := ($src).drop n)
-        (by simp; omega) (by rw [List.length_take_of_le hnLeSrc]; fperm hm1)
-      rw [List.take_append_drop] at hsrcM
-      have hbm1 := sep_bytes_merge (p := ($bio).buf) (xs := ($buf).take $wr0) (ys := ($src).take n)
-        (by simp [List.length_take_of_le hnLeSrc]; omega)
-        (by rw [List.length_take_of_le $hwr0]; fperm hsrcM)
-      have hbm2 := sep_bytes_merge (p := ($bio).buf) (xs := ($buf).take $wr0 ++ ($src).take n)
-        (ys := ($buf).drop ($wr0 + n))
-        (by simp [List.length_take_of_le hnLeSrc]; omega)
-        (by rw [show ($bio).buf + BitVec.ofNat 64 (($buf).take $wr0 ++ ($src).take n).length =
-              ($bio).buf + BitVec.ofNat 64 $wr0 + BitVec.ofNat 64 n from by
-              simp only [List.length_append, List.length_take_of_le $hwr0,
-                List.length_take_of_le hnLeSrc]
-              rw [← bv64_add_ofNat (by omega : $wr0 + n < 2 ^ 64), BitVec.add_assoc]]; fperm hbm1)
-      clear hm1 hsrcM hbm1
-      have hlen' : (($buf).take $wr0 ++ ($src).take n ++ ($buf).drop ($wr0 + n)).length =
-          ($buf).length := by simp [List.length_take_of_le hnLeSrc]; omega
-      have hwf' : BioMemWf
-          { $bio with rd := BitVec.ofNat 64 $rd0, wr := BitVec.ofNat 64 ($wr0 + n) }
-          (($buf).take $wr0 ++ ($src).take n ++ ($buf).drop ($wr0 + n)) :=
-        ⟨$hbufNe, (by rw [hlen']; exact $hcap), (by
-          simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : $rd0 < 2 ^ 64),
-            Nat.mod_eq_of_lt (by omega : $wr0 + n < 2 ^ 64)]; omega),
-          (by rw [hlen']; simp only [BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by omega : $wr0 + n < 2 ^ 64)]; omega), (by omega)⟩
-      generalize hbuf' :
-        (($buf).take $wr0 ++ ($src).take n ++ ($buf).drop ($wr0 + n)) = buf' at hbm2
-      sym => fsteps; tactic =>
-        rw [hrc]; refine hQr0 _ hwf' ?_
-        dsimp only [BioMemState]
-        rw [bioMem_At_eq_cells, ($hcap), hbuf', ← bv64_add_ofNat (by omega : $wr0 + n < 2 ^ 64)]
-        fperm))
-private theorem bssl_bio_mem_bwrite_eq {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
-    (hCopy : Γ.Has "bssl_memcpy_u8" bsslMemcpySpec) {b d : BitVec 64} {l : BitVec 32} {m : Mem 64}
-    {Q : Post [i32]} {X : XPost} {bio : BSSL_BIO_MEM} {buf src : List UInt8} {R : Mem 64 → Prop}
-    (hb : b ≠ 0#64) (hd : d ≠ 0#64) (hnn : l.slt 0#32 = false) (hl0 : l ≠ 0#32)
-    (hbufNe : bio.buf ≠ 0#64) (hcap : bio.cap = BitVec.ofNat 64 buf.length)
-    (hbufLt : buf.length < 2 ^ 64) (hsrcL : src.length = l.toNat) (hlLt : l.toNat < 2 ^ 31)
-    (heq : bio.rd = bio.wr) (hm : (BioMemState b bio buf ⋆ Eq (src.At d) ⋆ R) m)
-    (hrest : if buf.length ≤ 0 then
-        ∀ m', (BioMemState b { bio with rd := 0#64, wr := 0#64 } buf ⋆ Eq (src.At d) ⋆ R) m' →
-          Q (-1#32, ()) m'
-      else let n := min l.toNat (buf.length - 0)
-        let buf' := buf.take 0 ++ src.take n ++ buf.drop (0 + n)
-        let bio' := { bio with rd := 0#64, wr := BitVec.ofNat 64 (0 + n) }
-        ∀ m', BioMemWf bio' buf' → (BioMemState b bio' buf' ⋆ Eq (src.At d) ⋆ R) m' →
-          Q (BitVec.ofNat 32 n, ()) m') :
-    Func.wpRoInd ro Γ Ψ bssl_bio_mem_bwrite_body (b, d, l, ()) m Q X := by
-  dsimp only [Func.wpRoInd, bssl_bio_mem_bwrite_body]
-  have hlPos : 0 < l.toNat := by have : l.toNat ≠ 0 := fun h => hl0 (BitVec.eq_of_toNat_eq h); omega
-  have hsext := bv32_sext64_pos hlLt
-  dsimp only [BioMemState] at hm; rw [bioMem_At_eq_cells, hcap] at hm
-  bio_bwrite_tail_pf hCopy, bio, buf, d, l, src, hbufNe, hcap, hbufLt, hsext,
-    0, 0, (Nat.zero_le _), hrest
-private theorem bssl_bio_mem_bwrite_ne {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
-    (hCopy : Γ.Has "bssl_memcpy_u8" bsslMemcpySpec) {b d : BitVec 64} {l : BitVec 32} {m : Mem 64}
-    {Q : Post [i32]} {X : XPost} {bio : BSSL_BIO_MEM} {buf src : List UInt8} {R : Mem 64 → Prop}
-    (hb : b ≠ 0#64) (hd : d ≠ 0#64) (hnn : l.slt 0#32 = false) (hl0 : l ≠ 0#32)
-    (hbufNe : bio.buf ≠ 0#64) (hcap : bio.cap = BitVec.ofNat 64 buf.length)
-    (hrdLe : bio.rd.toNat ≤ bio.wr.toNat) (hwrLe : bio.wr.toNat ≤ buf.length)
-    (hbufLt : buf.length < 2 ^ 64) (hsrcL : src.length = l.toNat) (hlLt : l.toNat < 2 ^ 31)
-    (hne : bio.rd ≠ bio.wr) (hm : (BioMemState b bio buf ⋆ Eq (src.At d) ⋆ R) m)
-    (hrest : if buf.length ≤ bio.wr.toNat then
-        let bio0 := { bio with rd := BitVec.ofNat 64 bio.rd.toNat,
-                               wr := BitVec.ofNat 64 bio.wr.toNat }
-        ∀ m', (BioMemState b bio0 buf ⋆ Eq (src.At d) ⋆ R) m' → Q (-1#32, ()) m'
-      else let n := min l.toNat (buf.length - bio.wr.toNat)
-        let buf' := buf.take bio.wr.toNat ++ src.take n ++ buf.drop (bio.wr.toNat + n)
-        let bio' := { bio with rd := BitVec.ofNat 64 bio.rd.toNat,
-                               wr := BitVec.ofNat 64 (bio.wr.toNat + n) }
-        ∀ m', BioMemWf bio' buf' → (BioMemState b bio' buf' ⋆ Eq (src.At d) ⋆ R) m' →
-          Q (BitVec.ofNat 32 n, ()) m') :
-    Func.wpRoInd ro Γ Ψ bssl_bio_mem_bwrite_body (b, d, l, ()) m Q X := by
-  dsimp only [Func.wpRoInd, bssl_bio_mem_bwrite_body]
-  have hlPos : 0 < l.toNat := by have : l.toNat ≠ 0 := fun h => hl0 (BitVec.eq_of_toNat_eq h); omega
-  have hsext := bv32_sext64_pos hlLt
-  dsimp only [BioMemState] at hm; rw [bioMem_At_eq_cells, hcap] at hm
-  have hrdEq : bio.rd = BitVec.ofNat 64 bio.rd.toNat := by simp
-  have hwrEq : bio.wr = BitVec.ofNat 64 bio.wr.toNat := by simp
-  rw [hrdEq, hwrEq] at hm
-  bio_bwrite_tail_pf hCopy, bio, buf, d, l, src, hbufNe, hcap, hbufLt, hsext,
-    bio.rd.toNat, bio.wr.toNat, hwrLe, hrest
+private theorem bio_bwrite_copy_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {hint : InlineHint} {Q : Post rs} {X : XPost} (hCopy : Γ.Has "bssl_memcpy_u8" bsslMemcpySpec)
+    {bio : BSSL_BIO_MEM} {buf src : List UInt8} {d : BitVec 64} {rd0 wr0 n : Nat}
+    {R_bio : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [] → Expr Val Cont rs}
+    (hbufNe : bio.buf ≠ 0#64) (hcap : bio.cap = BitVec.ofNat 64 buf.length) (hrdLe : rd0 ≤ wr0)
+    (hwr0 : wr0 ≤ buf.length) (hnLeRem : wr0 + n ≤ buf.length) (hnLeSrc : n ≤ src.length)
+    (hbufLt : buf.length < 2 ^ 64) (hsrcLt : src.length < 2 ^ 64)
+    (hm : (Eq (buf.At bio.buf) ⋆ Eq (src.At d) ⋆ R_bio) m)
+    (hk : ∀ m1, let buf' := buf.take wr0 ++ src.take n ++ buf.drop (wr0 + n)
+      BioMemWf { bio with rd := BitVec.ofNat 64 rd0, wr := BitVec.ofNat 64 (wr0 + n) } buf' →
+      (Eq (buf'.At bio.buf) ⋆ Eq (src.At d) ⋆ R_bio) m1 → wpRoInd ro Γ Ψ Q X (k ()) m1) :
+    wpRoInd ro Γ Ψ Q X (.call (as := [i64, i64, i64]) (bs := []) "bssl_memcpy_u8" (hint := hint)
+      (Arg.var (bio.buf + BitVec.ofNat 64 wr0), Arg.var d, Arg.var (BitVec.ofNat 64 n), ()) k)
+      m := by
+  apply wpRoInd_call_memcpy hCopy
+  refine ⟨(buf.drop wr0).take n, src.take n, _,
+    by dsimp only [Arg.val]; rw [List.length_take_of_le (by simp; omega), BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)],
+    by dsimp only [Arg.val]; rw [List.length_take_of_le hnLeSrc, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)],
+    by dsimp only [Arg.val]; omega,
+    by dsimp only [Arg.val]; exact sep_bwrite_prep bio.buf d buf src wr0 n _ _ hnLeRem hnLeSrc
+         hbufLt hsrcLt (by fperm hm), fun m1 hm1 => ?_⟩
+  dsimp only [Arg.val] at hm1
+  have hsrcM := sep_bytes_merge (p := d) (xs := src.take n) (ys := src.drop n)
+    (by simp; omega) (by rw [List.length_take_of_le hnLeSrc]; fperm hm1)
+  rw [List.take_append_drop] at hsrcM
+  have hbm1 := sep_bytes_merge (p := bio.buf) (xs := buf.take wr0) (ys := src.take n)
+    (by simp [List.length_take_of_le hnLeSrc]; omega)
+    (by rw [List.length_take_of_le hwr0]; fperm hsrcM)
+  have hbm2 := sep_bytes_merge (p := bio.buf) (xs := buf.take wr0 ++ src.take n)
+    (ys := buf.drop (wr0 + n)) (by simp [List.length_take_of_le hnLeSrc]; omega)
+    (by rw [show bio.buf + BitVec.ofNat 64 (buf.take wr0 ++ src.take n).length =
+          bio.buf + BitVec.ofNat 64 wr0 + BitVec.ofNat 64 n from by
+          simp only [List.length_append, List.length_take_of_le hwr0,
+            List.length_take_of_le hnLeSrc]
+          rw [← bv64_add_ofNat (by omega : wr0 + n < 2 ^ 64), BitVec.add_assoc]]; fperm hbm1)
+  have hlen' : (buf.take wr0 ++ src.take n ++ buf.drop (wr0 + n)).length = buf.length := by
+    simp [List.length_take_of_le hnLeSrc]; omega
+  have hmod : (BitVec.ofNat 64 (wr0 + n)).toNat = wr0 + n := by
+    simp [Nat.mod_eq_of_lt (by omega : wr0 + n < 2 ^ 64)]
+  exact hk m1 ⟨hbufNe, (by rw [hlen']; exact hcap),
+    (by simp [hmod, Nat.mod_eq_of_lt (by omega : rd0 < 2 ^ 64)]; omega),
+    (by rw [hlen', hmod]; omega), (by rw [hlen']; exact hbufLt)⟩ (by fperm hbm2)
+private theorem bv64_trunc32_ofNat {n : Nat} (h : n < 2 ^ 32) :
+    BitVec.setWidth 32 (BitVec.ofNat 64 n) = BitVec.ofNat 32 n :=
+  BitVec.eq_of_toNat_eq (by simp [Nat.mod_eq_of_lt h])
+private theorem bio_bwrite_sext_eq {l : BitVec 32} {n : Nat} (hl : l.toNat < 2 ^ 31)
+    (h : l.toNat = n) : BitVec.signExtend 64 l = BitVec.ofNat 64 n := by rw [bv32_sext64_pos hl, h]
+private theorem bio_bwrite_sub_eq {a b n : Nat} (hle : b ≤ a) (hlt : a < 2 ^ 64) (h : a - b = n) :
+    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 n := by rw [bv64_sub_ofNat hle hlt, h]
 public theorem bssl_bio_mem_bwrite_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hCopy : Γ.Has "bssl_memcpy_u8" bsslMemcpySpec) :
     ∀ xs m Q X, bsslBioMemBwriteSpec xs m Q X →
       Func.wpRoInd ro Γ Ψ bssl_bio_mem_bwrite_body xs m Q X := by
   rintro ⟨b, d, l, ⟨⟩⟩ m Q X hspec
-  dsimp only [bsslBioMemBwriteSpec] at hspec
+  dsimp only [Func.wpRoInd, bssl_bio_mem_bwrite_body, bsslBioMemBwriteSpec] at hspec ⊢
   by_cases hbad : b = 0#64 ∨ d = 0#64 ∨ l.slt 0#32
-  · dsimp only [Func.wpRoInd, bssl_bio_mem_bwrite_body]
-    rw [ite_eq_left hbad] at hspec; rcases hbad with rfl | rfl | hneg
+  · rw [ite_eq_left hbad] at hspec; rcases hbad with rfl | rfl | hneg
     · sym => fsteps
     · by_cases hb : b = 0#64 <;> ((try subst hb); sym => fsteps)
     · by_cases hb : b = 0#64
       · subst hb; sym => fsteps
       · by_cases hd : d = 0#64 <;> ((try subst hd); sym => fsteps)
   · rw [ite_eq_right hbad] at hspec
-    have hb : b ≠ 0#64 := fun h => hbad (Or.inl h)
-    have hd : d ≠ 0#64 := fun h => hbad (Or.inr (Or.inl h))
+    have hb : b ≠ 0#64 := (hbad <| .inl ·); have hd : d ≠ 0#64 := (hbad <| .inr <| .inl ·)
     have hnn : l.slt 0#32 = false := by
       cases h : l.slt 0#32; rfl; exact absurd h (fun hc => hbad (Or.inr (Or.inr hc)))
     by_cases hl0 : l = 0#32
-    · dsimp only [Func.wpRoInd, bssl_bio_mem_bwrite_body]
-      subst hl0; rw [ite_eq_left rfl] at hspec; sym => fsteps
+    · subst hl0; rw [ite_eq_left rfl] at hspec; sym => fsteps
     · rw [ite_eq_right hl0] at hspec
       rcases hspec with ⟨bio, buf, src, R, ⟨hbufNe, hcap, hrdLe, hwrLe, hbufLt⟩, hsrcL, hlLt, hm,
         hrest⟩
+      have hlPos : 0 < l.toNat := Nat.pos_of_ne_zero fun h => hl0 (BitVec.eq_of_toNat_eq h)
+      have hsextN : (BitVec.signExtend 64 l).toNat = l.toNat := by
+        rw [bv32_sext64_pos hlLt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      dsimp only [BioMemState] at hm; rw [bioMem_At_eq_cells, hcap] at hm
       by_cases heq : bio.rd = bio.wr
+      · simp only [heq, ↓reduceIte] at hrest; by_cases hfull : buf.length ≤ 0
+        · rw [ite_eq_left hfull] at hrest
+          sym => fsteps; tactic => dsimp only [BioMemState]; rw [bioMem_At_eq_cells, hcap]; fperm
+        · rw [ite_eq_right hfull] at hrest
+          let n := min l.toNat (buf.length - 0); have hnPos : 0 < n := by omega
+          have hrc := bv64_trunc32_ofNat (by omega : n < 2 ^ 32)
+          sym => fsteps <;> tactic =>
+            (try rw [bio_bwrite_sext_eq hlLt (by omega : l.toNat = n)])
+            (try rw [bio_bwrite_sub_eq (Nat.zero_le _) hbufLt (by omega : buf.length - 0 = n)])
+            refine bio_bwrite_copy_wp (src := src) hCopy hbufNe hcap (Nat.le_refl 0)
+              (Nat.zero_le _) (by omega) (by omega) hbufLt (by omega) (by fperm) fun _ hwf' m1 => ?_
+            generalize hbuf' : (buf.take 0 ++ src.take n ++ buf.drop (0 + n)) = buf' at m1
+            sym => fsteps; tactic =>
+              rw [hrc]; refine hrest _ hwf' ?_; dsimp only [BioMemState]
+              rw [bioMem_At_eq_cells, hcap, hbuf', ← bv64_add_ofNat (by omega : 0 + n < 2 ^ 64)]
+              fperm
       · simp only [heq, ↓reduceIte] at hrest
-        exact bssl_bio_mem_bwrite_eq hCopy hb hd hnn hl0 hbufNe hcap hbufLt hsrcL hlLt heq hm hrest
-      · simp only [heq, ↓reduceIte] at hrest
-        exact bssl_bio_mem_bwrite_ne hCopy hb hd hnn hl0 hbufNe hcap hrdLe hwrLe hbufLt hsrcL hlLt
-          heq hm hrest
+        rw [show bio.rd = BitVec.ofNat 64 bio.rd.toNat by simp,
+          show bio.wr = BitVec.ofNat 64 bio.wr.toNat by simp] at hm
+        by_cases hfull : buf.length ≤ bio.wr.toNat
+        · rw [ite_eq_left hfull] at hrest
+          sym => fsteps; tactic => dsimp only [BioMemState]; rw [bioMem_At_eq_cells, hcap]; fperm
+        · rw [ite_eq_right hfull] at hrest
+          let n := min l.toNat (buf.length - bio.wr.toNat); have hnPos : 0 < n := by omega
+          have hrc := bv64_trunc32_ofNat (by omega : n < 2 ^ 32)
+          sym => fsteps <;> tactic =>
+            (try rw [bio_bwrite_sext_eq hlLt (by omega : l.toNat = n)])
+            (try rw [bio_bwrite_sub_eq hwrLe hbufLt (by omega : buf.length - bio.wr.toNat = n)])
+            refine bio_bwrite_copy_wp (src := src) hCopy hbufNe hcap hrdLe hwrLe (by omega)
+              (by omega) hbufLt (by omega) (by fperm) fun _ hwf' m1 => ?_
+            generalize hbuf' : (buf.take bio.wr.toNat ++ src.take n ++
+              buf.drop (bio.wr.toNat + n)) = buf' at m1
+            sym => fsteps; tactic =>
+              rw [hrc]; refine hrest _ hwf' ?_; dsimp only [BioMemState]
+              rw [bioMem_At_eq_cells, hcap, hbuf',
+                ← bv64_add_ofNat (by omega : bio.wr.toNat + n < 2 ^ 64)]; fperm
 public theorem bssl_bio_mem_bwrite_ex_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hBwrite : Γ.Has "bssl_bio_mem_bwrite" bsslBioMemBwriteSpec)
     (b inPtr inl wrPtr : BitVec 64) (m : Mem 64) (Q : Post [i32]) (X : XPost)

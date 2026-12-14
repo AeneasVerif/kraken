@@ -988,13 +988,22 @@ public theorem bssl_spec_all_std3 : True := by
   have _ := @verifyEd25519CertChain_empty_none; have _ := @verifyEd25519CertChain_too_long_none
   have _ := @verifyEd25519CertChain_pub_length; trivial
 
+public theorem bv64_signExtend_two : BitVec.signExtend 64 (2 : BitVec 32) = 2#64 := by decide
+public theorem bv_ult_true_lt {i n : BitVec 64} (h : BitVec.ult i n = true) :
+    i.toNat < n.toNat := by simp only [BitVec.ult, decide_eq_true_eq] at h; exact h
+public theorem bv_ult_false_le {i n : BitVec 64} (h : BitVec.ult i n = false) :
+    n.toNat ≤ i.toNat := by simp only [BitVec.ult, decide_eq_false_iff_not] at h; omega
+
 #assert_std3 bv8_zext32_eq_zero
 #assert_std3 bv8_zext32_ne_zero
 #assert_std3 bv_zext_toNat
 #assert_std3 bv64_ofInt_eq_ofNat
 #assert_std3 bv64_signExtend_zero
 #assert_std3 bv64_signExtend_one
+#assert_std3 bv64_signExtend_two
 #assert_std3 bv64_signExtend_eight
+#assert_std3 bv_ult_true_lt
+#assert_std3 bv_ult_false_le
 #assert_std3 bv64_ct_nz_indicator
 #assert_std3 toBytes_1_bv8
 #assert_std3 byte_At_eq_cell_i8

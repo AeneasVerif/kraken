@@ -323,40 +323,90 @@ private theorem hs_derive_step {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs 
 
 /-- Wipe stack `thash[48]` and pop `(hlen[8], thash[48])` for `derive_{handshake,app,resumption}`.
 -/
-local macro "bssl_wipe_thash_pop2" hMemzero:ident hpth:ident p_hl:ident hphl:ident
-    hreg:term "," post:term : tactic => `(tactic| (
-  refine FC.Head.head_wpRoInd_call rfl ($hMemzero _ _ _ _ ?_)
+private theorem bssl_wipe_thash_pop2_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
+    {Q : Post [i32]} {X : XPost} {a1 p_th p_th' p_hl p_hl' : BitVec 64} {P : Mem 64 → Prop}
+    {m : Mem 64} {k : Tup Val [] → Expr Val Cont [i32]}
+    (hMemzero : Γ.Has "bssl_memzero_u8" bsslMemzeroU8Spec)
+    (ha1 : a1 = p_th) (hpth : p_th = p_th') (hphl : p_hl = p_hl')
+    (hreg : (region p_th 48 ⋆ (region p_hl 8 ⋆ P)) m)
+    (hk : ∀ mf1 mf2 mw, (Eq mf1 ⋆ region p_hl' 8) mw → (Eq mf2 ⋆ region p_th' 48) mf1 → P mf2 →
+      wpRoInd ro Γ Ψ Q X (k ()) mw) :
+    wpRoInd ro Γ Ψ Q X
+      (.call (as := [i64, i64]) (bs := []) "bssl_memzero_u8" (Arg.var a1, Arg.imm 48#64, ()) k)
+      m := by
+  refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
   dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
-  refine ⟨_, by (try rw [add_sext0]); (try rw [← $hpth]); exact $hreg, fun mw hmw => ?_⟩
-  (try rw [add_sext0] at hmw); (try rw [← $hpth] at hmw)
+  refine ⟨_, by rw [ha1]; exact hreg, fun mw hmw => ?_⟩; rw [ha1] at hmw
   have hwt := bytes_At_to_region (n := 48) List.length_replicate hmw
-  obtain ⟨mf1, hmf1, hR1⟩ := pop_stack_1 (by fperm hwt : (region $p_hl 8 ⋆ _) mw)
+  obtain ⟨mf1, hmf1, hR1⟩ := pop_stack_1 (by fperm hwt : (region p_hl 8 ⋆ _) mw)
   obtain ⟨mf2, hmf2, hR2⟩ := pop_stack_1 hR1
-  sym => fsteps; ftactic =>
-    refine ⟨mf1, $hphl ▸ hmf1, ?_⟩
-    sym => fsteps; tactic =>
-      refine ⟨mf2, $hpth ▸ hmf2, ?_⟩
-      dsimp only [wpRoInd, vals, Arg.val]
-      have hfin := ($post) mf2 hR2; exact hfin))
-
+  exact hk mf1 mf2 mw (hphl ▸ hmf1) (hpth ▸ hmf2) hR2
+local macro "wipe_th_pop2" hZ:ident hp:ident hl:ident hr:term "," p:term : tactic => `(tactic| (
+  refine bssl_wipe_thash_pop2_wp $hZ (by (try rw [add_sext0]); try rw [← $hp]) $hp $hl $hr
+    fun mf1 mf2 _ h1 h2 hR2 => by
+      sym => fsteps; ftactic => refine ⟨mf1, h1, ?_⟩; sym => fsteps; tactic =>
+        refine ⟨mf2, h2, ?_⟩; dsimp only [wpRoInd, vals, Arg.val]
+        have hfin := ($p) mf2 hR2; exact hfin))
+private theorem derive_stack2_setup {ro : RoState} {hs : SSL_HANDSHAKE} {hsPtr : BitVec 64}
+    (p_th p_hl : BitVec 64) {m m_rest m_z m_zt : Mem 64}
+    (hm0 : (0#64 : BitVec 64) ∈ m) (hm_hs : (Eq (hs.At hsPtr) ⋆ Eq m_rest) m)
+    (hdisj_z : m_z.inter ro.mem = ∅)
+    (hcell : (cell (t := i64) p_hl 0#64 ⋆ Eq m_zt) m_z) (hreg_th : (region p_th 48 ⋆ Eq m) m_zt) :
+    (region p_th 48 ⋆ region p_hl 8 ⋆ Eq m) m_z ∧ p_th ≠ 0#64 ∧
+      (∀ ma, (region p_th 48 ⋆ region p_hl 8) ma → ma.inter ro.mem = ∅) ∧
+      (Eq (hs.transcript.toBytes.At (hsPtr + 48#64)) ⋆
+        hsFieldFrame hs hsPtr 48 248 (Eq m_rest ⋆ region p_th 48 ⋆
+          cell (t := i64) p_hl 0#64)) m_z := by
+  have hreg_both : (region p_th 48 ⋆ region p_hl 8 ⋆ Eq m) m_z := by
+    have := sep_mono_r (fun _ heq => heq ▸ hreg_th) (cell64_to_region_8 hcell); fperm this
+  have h1 : (cell (t := i64) p_hl 0#64 ⋆ region p_th 48 ⋆ Eq m) m_z := by
+    have := sep_mono_r (fun _ heq => heq ▸ hreg_th) hcell; fperm this
+  have hm_z_tr : (Eq (hs.At hsPtr) ⋆ Eq m_rest ⋆ region p_th 48 ⋆ cell (t := i64) p_hl 0#64) m_z :=
+    by have := sep_mono (fun _ heq => heq ▸ hm_hs)
+         (by fperm h1 : (Eq m ⋆ (region p_th 48 ⋆ cell (t := i64) p_hl 0#64)) m_z); fperm this
+  exact ⟨hreg_both, reg2_ne_null_left (n1 := 48) hm0 (by decide) (by fperm hreg_both),
+    reg2_inter_ro
+      (region_inter_ro_of_mem_disj hdisj_z (by fperm hreg_both : (region p_th 48 ⋆ _) m_z))
+      (region_inter_ro_of_mem_disj hdisj_z (by fperm hreg_both : (region p_hl 8 ⋆ _) m_z)),
+    hs_focus_field (off := 48) (n := 248) (by decide) (SSL_HANDSHAKE.slice_transcript hs)
+      (by fperm hm_z_tr)⟩
 private theorem pack_stack2_after_gethash {hs : SSL_HANDSHAKE} {hsPtr p_th p_hl : BitVec 64}
-    {th pad : List UInt8} {m_rest m1 : Mem 64}
-    (hth_pad : (th ++ pad).length = 48)
+    {th pad : List UInt8} {m_rest m1 : Mem 64} (hth_pad : (th ++ pad).length = 48)
     (hm1 : (Eq (hs.At hsPtr) ⋆ Eq m_rest ⋆ Eq ((th ++ pad).At p_th) ⋆
       cell (t := i64) p_hl (BitVec.ofNat 64 th.length)) m1) :
-    ∃ m_r1, (Eq (hs.At hsPtr) ⋆ Eq m_r1) m1 ∧
-      (Eq ((th ++ pad).At p_th) ⋆ (fun _ => True)) m_r1 ∧
+    ∃ m_r1, (Eq (hs.At hsPtr) ⋆ Eq m_r1) m1 ∧ (Eq ((th ++ pad).At p_th) ⋆ (fun _ => True)) m_r1 ∧
       (region p_th 48 ⋆ region p_hl 8 ⋆ Eq m_rest) m_r1 := by
   obtain ⟨m_r1, hm_split, hm_r1⟩ := sep_eq_rem_intro
     (by fperm hm1 : (Eq (hs.At hsPtr) ⋆ (Eq ((th ++ pad).At p_th) ⋆
       cell (t := i64) p_hl (BitVec.ofNat 64 th.length) ⋆ Eq m_rest)) m1)
-  have hth_true : (Eq ((th ++ pad).At p_th) ⋆ (fun _ => True)) m_r1 :=
-    sep_mono_r (fun _ _ => trivial) (by fperm hm_r1)
-  have hreg_r1 : (region p_th 48 ⋆ region p_hl 8 ⋆ Eq m_rest) m_r1 := by
-    have h1 := bytes_At_to_region (n := 48) hth_pad (by fperm hm_r1)
-    have h2 := cell64_to_region_8 (by fperm h1 : (cell (t := i64) p_hl _ ⋆ _) m_r1)
-    fperm h2
-  exact ⟨m_r1, hm_split, hth_true, hreg_r1⟩
+  have h1 := bytes_At_to_region (n := 48) hth_pad (by fperm hm_r1)
+  have h2 := cell64_to_region_8 (by fperm h1 : (cell (t := i64) p_hl _ ⋆ _) m_r1)
+  exact ⟨m_r1, hm_split, sep_mono_r (fun _ _ => trivial) (by fperm hm_r1), by fperm h2⟩
+private theorem derive_after_gethash {ro : RoState} {hs : SSL_HANDSHAKE}
+    {hsPtr p_th p_hl : BitVec 64} {th pad : List UInt8} {m m_rest m1 : Mem 64}
+    (hdisj : m.inter ro.mem = ∅) (hm_hs : (Eq (hs.At hsPtr) ⋆ Eq m_rest) m)
+    (hthhl_ro : ∀ ma, (region p_th 48 ⋆ region p_hl 8) ma → ma.inter ro.mem = ∅)
+    (hth_ok : th.length = 32 ∨ th.length = 48) (hpadL : pad.length = 48 - th.length)
+    (hm1 : (Eq (hs.transcript.toBytes.At (hsPtr + 48#64)) ⋆
+      Eq ((th ++ pad).At p_th) ⋆ cell (t := i64) p_hl (BitVec.ofNat 64 th.length) ⋆
+      hsFieldFrame hs hsPtr 48 248 (Eq m_rest)) m1) :
+    (th ++ pad).length = 48 ∧
+      (Eq (hs.At hsPtr) ⋆ (Eq ((th ++ pad).At p_th) ⋆
+        cell (t := i64) p_hl (BitVec.ofNat 64 th.length) ⋆ Eq m_rest)) m1 ∧
+      (region p_th 48 ⋆ (region p_hl 8 ⋆ Eq m)) m1 ∧ m1.inter ro.mem = ∅ ∧
+      loadVal (roLoadMem ro.mem m1) i16 (hsPtr + 8#64) = some hs.cipher_id := by
+  have hrep1 := hs_repack_field (hs' := hs) (SSL_TRANSCRIPT.toBytes_length hs.transcript)
+    (by decide) (hs_set_tr_self hs) (by fperm [hsFieldFrame] hm1)
+  have hth_pad : (th ++ pad).length = 48 := by rw [List.length_append, hpadL]; omega
+  obtain ⟨_, hm1_hs, _, hreg_r1⟩ := pack_stack2_after_gethash hth_pad (by fperm hrep1)
+  have hreg1_m : (region p_th 48 ⋆ (region p_hl 8 ⋆ Eq m)) m1 := by
+    have h1 : ((region p_th 48 ⋆ region p_hl 8) ⋆ (Eq (hs.At hsPtr) ⋆ Eq m_rest)) m1 := by
+      have := sep_eq_rem_elim hm1_hs hreg_r1; fperm this
+    have := sep_mono_r (fun _ h => sep_eq_eq_unique hm_hs h) h1; fperm this
+  exact ⟨hth_pad, by fperm hrep1, hreg1_m, mem_inter_ro_of_reg hdisj hthhl_ro (by fperm hreg1_m),
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2752 8 16 hs.cipher_id _ m1
+      (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
+      (SSL_HANDSHAKE.slice_cipher_id hs) (by fperm hrep1)⟩
 
 private theorem reg_of_hs_split {hs' : SSL_HANDSHAKE} {hsPtr p_th p_hl : BitVec 64}
     {m_rest m_r1 m' : Mem 64} {R : Mem 64 → Prop}
@@ -423,29 +473,11 @@ public theorem bssl_tls13_derive_handshake_secrets_wp (ro : RoState) (Γ : Env) 
     fsteps; ftactic =>
       refine focus_stack2 (rs := [i32]) (Q := Q) (X := X)
         fun p_th p_hl m_z hpth hphl hm_eq => ?_
-      obtain ⟨m_zt, hcell_hl0, hreg_th0⟩ :
-          ∃ m_zt, (cell (t := i64) p_hl 0#64 ⋆ Eq m_zt) m_z ∧ (region p_th 48 ⋆ Eq m) m_zt :=
-        ⟨_, by rw [hphl, hm_eq]; framecalc, by rw [hpth]; framecalc⟩
-      have hreg_hl0 : (region p_hl 8 ⋆ Eq m_zt) m_z := cell64_to_region_8 hcell_hl0
-      have hreg_both : (region p_th 48 ⋆ region p_hl 8 ⋆ Eq m) m_z := by
-        have := sep_mono_r (fun _ heq => heq ▸ hreg_th0) hreg_hl0; fperm this
       have hdisj_z : m_z.inter ro.mem = ∅ := by rw [hm_eq]; assumption
-      have hpth_nz : p_th ≠ 0#64 :=
-        reg2_ne_null_left (n1 := 48) hm0 (by decide) (by fperm hreg_both)
-      have hth_ro := region_inter_ro_of_mem_disj hdisj_z
-        (by fperm hreg_both : (region p_th 48 ⋆ _) m_z)
-      have hhl_ro := region_inter_ro_of_mem_disj hdisj_z
-        (by fperm hreg_both : (region p_hl 8 ⋆ _) m_z)
-      have hthhl_ro := reg2_inter_ro hth_ro hhl_ro
-      have hm_z_tr : (Eq (hs.At hsPtr) ⋆ Eq m_rest ⋆ region p_th 48 ⋆
-          cell (t := i64) p_hl 0#64) m_z := by
-        have h1 : (cell (t := i64) p_hl 0#64 ⋆ region p_th 48 ⋆ Eq m) m_z := by
-          have := sep_mono_r (fun _ heq => heq ▸ hreg_th0) hcell_hl0; fperm this
-        have h2 := sep_mono (fun _ heq => heq ▸ hm_hs)
-          (by fperm h1 : (Eq m ⋆ (region p_th 48 ⋆ cell (t := i64) p_hl 0#64)) m_z)
-        fperm h2
-      have hfoc_tr := hs_focus_field (off := 48) (n := 248) (by decide)
-        (SSL_HANDSHAKE.slice_transcript hs) (by fperm hm_z_tr)
+      have ⟨_, hc0, hr0⟩ : ∃ z, (cell (t := i64) p_hl 0#64 ⋆ Eq z) m_z ∧
+          (region p_th 48 ⋆ Eq m) z := ⟨_, by rw [hphl, hm_eq]; framecalc, by rw [hpth]; framecalc⟩
+      obtain ⟨hreg_both, hpth_nz, hthhl_ro, hfoc_tr⟩ :=
+        derive_stack2_setup p_th p_hl hm0 hm_hs hdisj_z hc0 hr0
       refine FC.Head.head_wpRoInd_call rfl (hGetHash _ _ _ _ ?_)
       dsimp only [bsslTranscriptGetHashSpec, vals, Arg.val]
       refine ⟨hs.transcript, th?, 0#64, _,
@@ -454,7 +486,7 @@ public theorem bssl_tls13_derive_handshake_secrets_wp (ro : RoState) (Γ : Env) 
       | none =>
         dsimp only at hmatch ⊢
         sym => fsteps; ftactic =>
-          bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl
+          wipe_th_pop2 hMemzero hpth hphl
             (by fperm hreg_both : (region p_th 48 ⋆ (region p_hl 8 ⋆ Eq m)) m_z),
             (fun mf2 (hR2 : Eq m mf2) => hR2 ▸ hmatch)
       | some th =>
@@ -462,20 +494,8 @@ public theorem bssl_tls13_derive_handshake_secrets_wp (ro : RoState) (Γ : Env) 
         refine ⟨hth_ok, fun m1 pad hpadL hm1 => ?_⟩
         rw [add_sext0, ← hpth, ← hphl] at hm1
         dsimp only [SSL_TRANSCRIPT.At] at hm1; rw [show (48 : BitVec 64) = 48#64 from rfl] at hm1
-        have hrep1 := hs_repack_field (hs' := hs) (SSL_TRANSCRIPT.toBytes_length hs.transcript)
-          (by decide) (hs_set_tr_self hs) (by fperm [hsFieldFrame] hm1)
-        have hth_pad : (th ++ pad).length = 48 := by rw [List.length_append, hpadL]; omega
-        have hreg1_m : (region p_th 48 ⋆ (region p_hl 8 ⋆ Eq m)) m1 := by
-          obtain ⟨m_r1, hm1_hs, _, hreg_r1⟩ := pack_stack2_after_gethash hth_pad (by fperm hrep1)
-          have h1 : ((region p_th 48 ⋆ region p_hl 8) ⋆ (Eq (hs.At hsPtr) ⋆ Eq m_rest)) m1 := by
-            have := sep_eq_rem_elim hm1_hs hreg_r1; fperm this
-          have h2 := sep_mono_r (fun _ h => sep_eq_eq_unique hm_hs h) h1; fperm h2
-        have hdisj1 : m1.inter ro.mem = ∅ :=
-          mem_inter_ro_of_reg hdisj hthhl_ro (by fperm hreg1_m)
-        have hld_cid : loadVal (roLoadMem ro.mem m1) i16 (hsPtr + 8#64) = some hs.cipher_id :=
-          loadVal_bits_mem_off ro hsPtr hs.toBytes 2752 8 16 hs.cipher_id _ m1
-            (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
-            (SSL_HANDSHAKE.slice_cipher_id hs) (by fperm hrep1)
+        obtain ⟨hth_pad, hrep1, hreg1_m, hdisj1, hld_cid⟩ :=
+          derive_after_gethash hdisj hm_hs hthhl_ro hth_ok hpadL (by fperm [hsFieldFrame] hm1)
         sym =>
           fsteps; ftactic =>
             refine ⟨hs.cipher_id, hld_cid, ?_⟩
@@ -487,7 +507,7 @@ public theorem bssl_tls13_derive_handshake_secrets_wp (ro : RoState) (Γ : Env) 
                   refine FC.Head.head_wpRoInd_call rfl (hDerive _ _ _ _ ?_)
                   dsimp only [bsslHsDeriveSecretSpec, vals, Arg.val]; rw [hcid]; dsimp only
                   sym => fsteps; ftactic =>
-                    bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl hreg1_m,
+                    wipe_th_pop2 hMemzero hpth hphl hreg1_m,
                       (fun mf2 (hR2 : Eq m mf2) => hR2 ▸ hcid_m)
                 | some c =>
                   rw [hcid] at hcid_m; dsimp only at hcid_m; rcases hcid_m with ⟨hthL, hQ1⟩
@@ -515,7 +535,7 @@ public theorem bssl_tls13_derive_handshake_secrets_wp (ro : RoState) (Γ : Env) 
                         fun m3 _ hm3_hs => ?_
                       have hreg3 := reg_of_hs_split hm3_hs hreg_r1 hm_rest
                       sym => fsteps; ftactic =>
-                        bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl hreg3,
+                        wipe_th_pop2 hMemzero hpth hphl hreg3,
                           (fun mf2 hR2 => hQ1 mf2 (by fperm hR2))
 
 /-- Spec for `bssl_tls13_derive_application_secrets(hs)`: hashes transcript into stack `thash[48]`,
@@ -573,29 +593,11 @@ public theorem bssl_tls13_derive_application_secrets_wp (ro : RoState) (Γ : Env
     fsteps; ftactic =>
       refine focus_stack2 (rs := [i32]) (Q := Q) (X := X)
         fun p_th p_hl m_z hpth hphl hm_eq => ?_
-      obtain ⟨m_zt, hcell_hl0, hreg_th0⟩ :
-          ∃ m_zt, (cell (t := i64) p_hl 0#64 ⋆ Eq m_zt) m_z ∧ (region p_th 48 ⋆ Eq m) m_zt :=
-        ⟨_, by rw [hphl, hm_eq]; framecalc, by rw [hpth]; framecalc⟩
-      have hreg_hl0 : (region p_hl 8 ⋆ Eq m_zt) m_z := cell64_to_region_8 hcell_hl0
-      have hreg_both : (region p_th 48 ⋆ region p_hl 8 ⋆ Eq m) m_z := by
-        have := sep_mono_r (fun _ heq => heq ▸ hreg_th0) hreg_hl0; fperm this
       have hdisj_z : m_z.inter ro.mem = ∅ := by rw [hm_eq]; assumption
-      have hpth_nz : p_th ≠ 0#64 :=
-        reg2_ne_null_left (n1 := 48) hm0 (by decide) (by fperm hreg_both)
-      have hth_ro := region_inter_ro_of_mem_disj hdisj_z
-        (by fperm hreg_both : (region p_th 48 ⋆ _) m_z)
-      have hhl_ro := region_inter_ro_of_mem_disj hdisj_z
-        (by fperm hreg_both : (region p_hl 8 ⋆ _) m_z)
-      have hthhl_ro := reg2_inter_ro hth_ro hhl_ro
-      have hm_z_tr : (Eq (hs.At hsPtr) ⋆ Eq m_rest ⋆ region p_th 48 ⋆
-          cell (t := i64) p_hl 0#64) m_z := by
-        have h1 : (cell (t := i64) p_hl 0#64 ⋆ region p_th 48 ⋆ Eq m) m_z := by
-          have := sep_mono_r (fun _ heq => heq ▸ hreg_th0) hcell_hl0; fperm this
-        have h2 := sep_mono (fun _ heq => heq ▸ hm_hs)
-          (by fperm h1 : (Eq m ⋆ (region p_th 48 ⋆ cell (t := i64) p_hl 0#64)) m_z)
-        fperm h2
-      have hfoc_tr := hs_focus_field (off := 48) (n := 248) (by decide)
-        (SSL_HANDSHAKE.slice_transcript hs) (by fperm hm_z_tr)
+      have ⟨_, hc0, hr0⟩ : ∃ z, (cell (t := i64) p_hl 0#64 ⋆ Eq z) m_z ∧
+          (region p_th 48 ⋆ Eq m) z := ⟨_, by rw [hphl, hm_eq]; framecalc, by rw [hpth]; framecalc⟩
+      obtain ⟨hreg_both, hpth_nz, hthhl_ro, hfoc_tr⟩ :=
+        derive_stack2_setup p_th p_hl hm0 hm_hs hdisj_z hc0 hr0
       refine FC.Head.head_wpRoInd_call rfl (hGetHash _ _ _ _ ?_)
       dsimp only [bsslTranscriptGetHashSpec, vals, Arg.val]
       refine ⟨hs.transcript, th?, 0#64, _,
@@ -604,7 +606,7 @@ public theorem bssl_tls13_derive_application_secrets_wp (ro : RoState) (Γ : Env
       | none =>
         dsimp only at hmatch ⊢
         sym => fsteps; ftactic =>
-          bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl
+          wipe_th_pop2 hMemzero hpth hphl
             (by fperm hreg_both : (region p_th 48 ⋆ (region p_hl 8 ⋆ Eq m)) m_z),
             (fun mf2 (hR2 : Eq m mf2) => hR2 ▸ hmatch)
       | some th =>
@@ -612,20 +614,8 @@ public theorem bssl_tls13_derive_application_secrets_wp (ro : RoState) (Γ : Env
         refine ⟨hth_ok, fun m1 pad hpadL hm1 => ?_⟩
         rw [add_sext0, ← hpth, ← hphl] at hm1
         dsimp only [SSL_TRANSCRIPT.At] at hm1; rw [show (48 : BitVec 64) = 48#64 from rfl] at hm1
-        have hrep1 := hs_repack_field (hs' := hs) (SSL_TRANSCRIPT.toBytes_length hs.transcript)
-          (by decide) (hs_set_tr_self hs) (by fperm [hsFieldFrame] hm1)
-        have hth_pad : (th ++ pad).length = 48 := by rw [List.length_append, hpadL]; omega
-        have hreg1_m : (region p_th 48 ⋆ (region p_hl 8 ⋆ Eq m)) m1 := by
-          obtain ⟨m_r1, hm1_hs, _, hreg_r1⟩ := pack_stack2_after_gethash hth_pad (by fperm hrep1)
-          have h1 : ((region p_th 48 ⋆ region p_hl 8) ⋆ (Eq (hs.At hsPtr) ⋆ Eq m_rest)) m1 := by
-            have := sep_eq_rem_elim hm1_hs hreg_r1; fperm this
-          have h2 := sep_mono_r (fun _ h => sep_eq_eq_unique hm_hs h) h1; fperm h2
-        have hdisj1 : m1.inter ro.mem = ∅ :=
-          mem_inter_ro_of_reg hdisj hthhl_ro (by fperm hreg1_m)
-        have hld_cid : loadVal (roLoadMem ro.mem m1) i16 (hsPtr + 8#64) = some hs.cipher_id :=
-          loadVal_bits_mem_off ro hsPtr hs.toBytes 2752 8 16 hs.cipher_id _ m1
-            (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
-            (SSL_HANDSHAKE.slice_cipher_id hs) (by fperm hrep1)
+        obtain ⟨hth_pad, hrep1, hreg1_m, hdisj1, hld_cid⟩ :=
+          derive_after_gethash hdisj hm_hs hthhl_ro hth_ok hpadL (by fperm [hsFieldFrame] hm1)
         sym =>
           fsteps; ftactic =>
             refine ⟨hs.cipher_id, hld_cid, ?_⟩
@@ -637,7 +627,7 @@ public theorem bssl_tls13_derive_application_secrets_wp (ro : RoState) (Γ : Env
                   refine FC.Head.head_wpRoInd_call rfl (hDerive _ _ _ _ ?_)
                   dsimp only [bsslHsDeriveSecretSpec, vals, Arg.val]; rw [hcid]; dsimp only
                   sym => fsteps; ftactic =>
-                    bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl hreg1_m,
+                    wipe_th_pop2 hMemzero hpth hphl hreg1_m,
                       (fun mf2 (hR2 : Eq m mf2) => hR2 ▸ hcid_m)
                 | some c =>
                   rw [hcid] at hcid_m; dsimp only at hcid_m; rcases hcid_m with ⟨hthL, hQ1⟩
@@ -677,7 +667,7 @@ public theorem bssl_tls13_derive_application_secrets_wp (ro : RoState) (Γ : Env
                             hth_true fun m4 _ hm4_hs => ?_
                           have hreg4 := reg_of_hs_split hm4_hs hreg_r1 hm_rest
                           sym => fsteps; ftactic =>
-                            bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl hreg4,
+                            wipe_th_pop2 hMemzero hpth hphl hreg4,
                               (fun mf2 hR2 => hQ1 mf2 (by fperm hR2))
 
 /-- Spec for `bssl_tls13_derive_resumption_secret(hs)`: hashes transcript into stack `thash[48]`,
@@ -725,29 +715,11 @@ public theorem bssl_tls13_derive_resumption_secret_wp (ro : RoState) (Γ : Env) 
     fsteps; ftactic =>
       refine focus_stack2 (rs := [i32]) (Q := Q) (X := X)
         fun p_th p_hl m_z hpth hphl hm_eq => ?_
-      obtain ⟨m_zt, hcell_hl0, hreg_th0⟩ :
-          ∃ m_zt, (cell (t := i64) p_hl 0#64 ⋆ Eq m_zt) m_z ∧ (region p_th 48 ⋆ Eq m) m_zt :=
-        ⟨_, by rw [hphl, hm_eq]; framecalc, by rw [hpth]; framecalc⟩
-      have hreg_hl0 : (region p_hl 8 ⋆ Eq m_zt) m_z := cell64_to_region_8 hcell_hl0
-      have hreg_both : (region p_th 48 ⋆ region p_hl 8 ⋆ Eq m) m_z := by
-        have := sep_mono_r (fun _ heq => heq ▸ hreg_th0) hreg_hl0; fperm this
       have hdisj_z : m_z.inter ro.mem = ∅ := by rw [hm_eq]; assumption
-      have hpth_nz : p_th ≠ 0#64 :=
-        reg2_ne_null_left (n1 := 48) hm0 (by decide) (by fperm hreg_both)
-      have hth_ro := region_inter_ro_of_mem_disj hdisj_z
-        (by fperm hreg_both : (region p_th 48 ⋆ _) m_z)
-      have hhl_ro := region_inter_ro_of_mem_disj hdisj_z
-        (by fperm hreg_both : (region p_hl 8 ⋆ _) m_z)
-      have hthhl_ro := reg2_inter_ro hth_ro hhl_ro
-      have hm_z_tr : (Eq (hs.At hsPtr) ⋆ Eq m_rest ⋆ region p_th 48 ⋆
-          cell (t := i64) p_hl 0#64) m_z := by
-        have h1 : (cell (t := i64) p_hl 0#64 ⋆ region p_th 48 ⋆ Eq m) m_z := by
-          have := sep_mono_r (fun _ heq => heq ▸ hreg_th0) hcell_hl0; fperm this
-        have h2 := sep_mono (fun _ heq => heq ▸ hm_hs)
-          (by fperm h1 : (Eq m ⋆ (region p_th 48 ⋆ cell (t := i64) p_hl 0#64)) m_z)
-        fperm h2
-      have hfoc_tr := hs_focus_field (off := 48) (n := 248) (by decide)
-        (SSL_HANDSHAKE.slice_transcript hs) (by fperm hm_z_tr)
+      have ⟨_, hc0, hr0⟩ : ∃ z, (cell (t := i64) p_hl 0#64 ⋆ Eq z) m_z ∧
+          (region p_th 48 ⋆ Eq m) z := ⟨_, by rw [hphl, hm_eq]; framecalc, by rw [hpth]; framecalc⟩
+      obtain ⟨hreg_both, hpth_nz, hthhl_ro, hfoc_tr⟩ :=
+        derive_stack2_setup p_th p_hl hm0 hm_hs hdisj_z hc0 hr0
       refine FC.Head.head_wpRoInd_call rfl (hGetHash _ _ _ _ ?_)
       dsimp only [bsslTranscriptGetHashSpec, vals, Arg.val]
       refine ⟨hs.transcript, th?, 0#64, _,
@@ -756,7 +728,7 @@ public theorem bssl_tls13_derive_resumption_secret_wp (ro : RoState) (Γ : Env) 
       | none =>
         dsimp only at hmatch ⊢
         sym => fsteps; ftactic =>
-          bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl
+          wipe_th_pop2 hMemzero hpth hphl
             (by fperm hreg_both : (region p_th 48 ⋆ (region p_hl 8 ⋆ Eq m)) m_z),
             (fun mf2 (hR2 : Eq m mf2) => hR2 ▸ hmatch)
       | some th =>
@@ -764,16 +736,8 @@ public theorem bssl_tls13_derive_resumption_secret_wp (ro : RoState) (Γ : Env) 
         refine ⟨hth_ok, fun m1 pad hpadL hm1 => ?_⟩
         rw [add_sext0, ← hpth, ← hphl] at hm1
         dsimp only [SSL_TRANSCRIPT.At] at hm1; rw [show (48 : BitVec 64) = 48#64 from rfl] at hm1
-        have hrep1 := hs_repack_field (hs' := hs) (SSL_TRANSCRIPT.toBytes_length hs.transcript)
-          (by decide) (hs_set_tr_self hs) (by fperm [hsFieldFrame] hm1)
-        have hth_pad : (th ++ pad).length = 48 := by rw [List.length_append, hpadL]; omega
-        have hreg1_m : (region p_th 48 ⋆ (region p_hl 8 ⋆ Eq m)) m1 := by
-          obtain ⟨m_r1, hm1_hs, _, hreg_r1⟩ := pack_stack2_after_gethash hth_pad (by fperm hrep1)
-          have h1 : ((region p_th 48 ⋆ region p_hl 8) ⋆ (Eq (hs.At hsPtr) ⋆ Eq m_rest)) m1 := by
-            have := sep_eq_rem_elim hm1_hs hreg_r1; fperm this
-          have h2 := sep_mono_r (fun _ h => sep_eq_eq_unique hm_hs h) h1; fperm h2
-        have hdisj1 : m1.inter ro.mem = ∅ :=
-          mem_inter_ro_of_reg hdisj hthhl_ro (by fperm hreg1_m)
+        obtain ⟨hth_pad, hrep1, hreg1_m, hdisj1, hld_cid⟩ :=
+          derive_after_gethash hdisj hm_hs hthhl_ro hth_ok hpadL (by fperm [hsFieldFrame] hm1)
         have hld_hl1 : loadVal (roLoadMem ro.mem m1) i8 (hsPtr + 14#64) = some hs.hash_len :=
           loadVal_bits_mem_off ro hsPtr hs.toBytes 2752 14 8 hs.hash_len _ m1
             (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
@@ -786,15 +750,11 @@ public theorem bssl_tls13_derive_resumption_secret_wp (ro : RoState) (Γ : Env) 
             fsteps; ftactic =>
               refine ⟨hs.hash_len, hld_hl1, ?_⟩
               sym => fsteps; ftactic =>
-                bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl hreg1_m,
+                wipe_th_pop2 hMemzero hpth hphl hreg1_m,
                   (fun mf2 (hR2 : Eq m mf2) => hR2 ▸ hgt_ite)
         · rw [ite_eq_right hgt] at hgt_ite
           have hle64 : ¬ (48#64 < BitVec.setWidth 64 hs.hash_len) := by
             rw [BitVec.lt_def, bv_zext_toNat (by decide)]; exact hgt
-          have hld_cid : loadVal (roLoadMem ro.mem m1) i16 (hsPtr + 8#64) = some hs.cipher_id :=
-            loadVal_bits_mem_off ro hsPtr hs.toBytes 2752 8 16 hs.cipher_id _ m1
-              (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
-              (SSL_HANDSHAKE.slice_cipher_id hs) (by fperm hrep1)
           sym =>
             fsteps; ftactic =>
               refine ⟨hs.hash_len, hld_hl1, ?_⟩
@@ -809,7 +769,7 @@ public theorem bssl_tls13_derive_resumption_secret_wp (ro : RoState) (Γ : Env) 
                         refine FC.Head.head_wpRoInd_call rfl (hDerive _ _ _ _ ?_)
                         dsimp only [bsslHsDeriveSecretSpec, vals, Arg.val]; rw [hcid]; dsimp only
                         sym => fsteps; ftactic =>
-                          bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl hreg1_m,
+                          wipe_th_pop2 hMemzero hpth hphl hreg1_m,
                             (fun mf2 (hR2 : Eq m mf2) => hR2 ▸ hgt_ite)
                       | some c =>
                         rw [hcid] at hgt_ite; dsimp only at hgt_ite; rcases hgt_ite with ⟨hthL, hQ1⟩
@@ -826,7 +786,7 @@ public theorem bssl_tls13_derive_resumption_secret_wp (ro : RoState) (Γ : Env) 
                           fun m2 _ hm2_hs => ?_
                         have hreg2 := reg_of_hs_split hm2_hs hreg_r1 hm_rest
                         sym => fsteps; ftactic =>
-                          bssl_wipe_thash_pop2 hMemzero hpth p_hl hphl hreg2,
+                          wipe_th_pop2 hMemzero hpth hphl hreg2,
                             (fun mf2 hR2 => hQ1 mf2 (by fperm hR2))
 
 /-! ## 2. Traffic Key Rotation (`bssl_tls13_rotate_traffic_key`, `.callInd`) -/
@@ -943,59 +903,169 @@ private theorem rot_ns_merge {c : Tls13Cipher} {p_ns : BitVec 64} {bs : List UIn
     (n2 := 48 - c.hash.digestLen) (by omega)
   rw [← h48] at hsp0; rw [hsp0]; fperm h1
 
-local macro "bssl_rot_ecw" c:ident hs:ident hsPtr:ident m:ident m_rest:ident p_ns:ident
-    hExpand:ident hMemcpy:ident hMemzero:ident hcid:ident
-    hhl_to:ident hhl_le:ident hslice:ident hset:ident hs0:ident oldSec:ident nextSec:ident
-    hnextL:ident hp:ident hoff_nz:ident hdisj:ident hdisj_z:ident hm_hs:ident
-    hm_rest:ident hreg_ns:ident hns_nz:ident hnz_lbl:ident hro_lbl:ident hns_ro:ident
-    m3:ident hdisj3:ident hm3_cb:ident "=>" k:tacticSeq : tactic => `(tactic| (
+private theorem bssl_rot_expand_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {c : Tls13Cipher} {hs : SSL_HANDSHAKE}
+    {hsPtr p_ns p_lbl a_ns a_sec hlenBv : BitVec 64} {off : Nat} {arr : C0Arr (BitVec 8) 48}
+    {m m_rest m_z : Mem 64} {k : Tup Val [i32] → Expr Val Cont rs}
+    (hExpand : Γ.Has "bssl_hs_expand_empty" (bsslHsExpandEmptySpec ro))
+    (hcid : cipherIdToCipher? hs.cipher_id = some c)
+    (hhl_to : hlenBv.toNat = c.hash.digestLen) (hhl_le : c.hash.digestLen ≤ 48)
+    (hfit : off + 48 ≤ 2752) (hslice : (hs.toBytes.drop off).take 48 = c0ArrBytes arr)
+    (ha_ns : a_ns = p_ns) (ha_sec : a_sec = hsPtr + BitVec.ofNat 64 off)
+    (hoff_nz : hsPtr + BitVec.ofNat 64 off ≠ 0#64) (hns_nz : p_ns ≠ 0#64) (hnz_lbl : p_lbl ≠ 0#64)
+    (hdisj : m.inter ro.mem = ∅) (hdisj_z : m_z.inter ro.mem = ∅)
+    (hm_hs : (Eq (hs.At hsPtr) ⋆ Eq m_rest) m) (hreg_ns : (region p_ns 48 ⋆ Eq m) m_z)
+    (hro_lbl : (Eq (Spec.labelTrafficUpd.At p_lbl) ⋆ (fun _ => True)) ro.mem)
+    (hns_ro : ∀ ma, region p_ns 48 ma → ma.inter ro.mem = ∅) {nextSec : List UInt8}
+    (hnext_eq : nextSec = Spec.rotateTrafficSecret c.hash ((c0ArrBytes arr).take c.hash.digestLen))
+    (hk : ∀ m1, (Eq (hs.At hsPtr) ⋆ (Eq m_rest ⋆ Eq (nextSec.At p_ns) ⋆
+      region (p_ns + BitVec.ofNat 64 c.hash.digestLen) (48 - c.hash.digestLen))) m1 →
+      wpRoInd ro Γ Ψ Q X (k (1#32, ())) m1) :
+    wpRoInd ro Γ Ψ Q X (.call (as := [i16, i64, i64, i64, i64, i64]) (bs := [i32])
+      "bssl_hs_expand_empty" (Arg.var hs.cipher_id, Arg.var a_ns, Arg.var hlenBv, Arg.var a_sec,
+        Arg.var p_lbl, Arg.imm 11#64, ()) k) m_z := by
   have hrOld := roReadable_sep_extend
-    (hs_roReadable_prefix48 (k := ($c).hash.digestLen) $hdisj (by decide) ($hslice $hs) $hm_hs)
-    (by fperm $hreg_ns) $hns_ro
-  have hrLbl := roReadable_of_ro $hdisj_z $hro_lbl
-  refine FC.Head.head_wpRoInd_call rfl ($hExpand _ _ _ _ ?_)
-  dsimp only [bsslHsExpandEmptySpec, vals, Arg.val]; rw [($hcid)]; dsimp only
-  refine ⟨$oldSec, Spec.labelTrafficUpd, _,
-    List.length_take_of_le (by rw [c0ArrBytes_length]; exact $hhl_le), by decide,
-    by rw [add_sext0, ← $hp, ($hhl_to)]; exact rot_ns_split $hreg_ns,
-    by rw [add_sext0]; exact hrOld, hrLbl, ?_⟩
-  rw [ite_eq_left ⟨by rw [($hhl_to)]; cases ($c).hash <;> decide, by decide,
-    Or.inr (by rw [add_sext0, ← $hp]; exact $hns_nz),
-    by rw [add_sext0]; exact $hoff_nz, Or.inr $hnz_lbl⟩]
-  intro m1 hm1; rw [add_sext0, ← $hp, ($hhl_to)] at hm1
-  change (Eq (List.At ($nextSec) $p_ns) ⋆ _) m1 at hm1
-  have hm1_hs : (Eq (($hs).At $hsPtr) ⋆ (Eq $m_rest ⋆ Eq (($nextSec).At $p_ns) ⋆
-      region ($p_ns + BitVec.ofNat 64 ($c).hash.digestLen) (48 - ($c).hash.digestLen))) m1 := by
-    have := sep_mono (fun _ heq => heq ▸ $hm_hs)
-      (by fperm hm1 : (Eq $m ⋆ (Eq (($nextSec).At $p_ns) ⋆
-        region ($p_ns + BitVec.ofNat 64 ($c).hash.digestLen) (48 - ($c).hash.digestLen))) m1)
-    fperm this
-  sym =>
-    fsteps; ftactic =>
-      have hfoc := hs_focus_prefix48 (k := ($c).hash.digestLen) $hhl_le (by decide)
-        ($hslice _) hm1_hs
-      refine FC.Head.head_wpRoInd_call rfl ($hMemcpy _ _ _ _ ?_)
-      dsimp only [bsslMemcpyU8FlexSpec, bsslMemcpyU8Spec, vals, Arg.val]; left
-      refine ⟨$nextSec, _, by rw [($hnextL), ($hhl_to)],
-        by rw [add_sext0, add_sext0, ← $hp, ($hhl_to)]; fperm [hsFieldFrame] hfoc,
-        fun m2 hm2 => ?_⟩
-      rw [add_sext0, add_sext0, ← $hp] at hm2
-      (try rw [show (1896 : BitVec 64) = 1896#64 from rfl] at hm2)
-      (try rw [show (1944 : BitVec 64) = 1944#64 from rfl] at hm2)
-      have hrep2 := hs_repack_prefix48 (hs' := $hs0)
-        (R := Eq $m_rest ⋆ Eq (($nextSec).At $p_ns) ⋆
-          region ($p_ns + BitVec.ofNat 64 ($c).hash.digestLen) (48 - ($c).hash.digestLen))
-        $hnextL $hhl_le (by decide) ($hset _ _) (by fperm [hsFieldFrame] hm2)
-      have hreg2_ns := rot_ns_merge $hnextL (by fperm hrep2)
-      sym =>
-        fsteps; ftactic =>
-          refine FC.Head.head_wpRoInd_call rfl ($hMemzero _ _ _ _ ?_)
-          dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
-          refine ⟨_, by rw [add_sext0, ← $hp]; exact hreg2_ns, fun $m3 hm3 => ?_⟩
-          rw [add_sext0, ← $hp] at hm3
-          obtain ⟨$hdisj3, $hm3_cb⟩ := rot_after_expand_disj $hdisj $hm_hs $hm_rest $hns_ro
-            (bytes_At_to_region (n := 48) List.length_replicate hm3)
-          ($k)))
+    (hs_roReadable_prefix48 (k := c.hash.digestLen) hdisj hfit hslice hm_hs) (by fperm hreg_ns)
+    hns_ro
+  refine FC.Head.head_wpRoInd_call rfl (hExpand _ _ _ _ ?_)
+  dsimp only [bsslHsExpandEmptySpec, vals, Arg.val]; rw [hcid]; dsimp only
+  refine ⟨(c0ArrBytes arr).take c.hash.digestLen, Spec.labelTrafficUpd, _,
+    List.length_take_of_le (by rw [c0ArrBytes_length]; exact hhl_le), by decide,
+    by rw [ha_ns, hhl_to]; exact rot_ns_split hreg_ns, by rw [ha_sec]; exact hrOld,
+    roReadable_of_ro hdisj_z hro_lbl, ?_⟩
+  rw [ite_eq_left ⟨by rw [hhl_to]; cases c.hash <;> decide, by decide,
+    Or.inr (by rw [ha_ns]; exact hns_nz), by rw [ha_sec]; exact hoff_nz, Or.inr hnz_lbl⟩]
+  intro m1 hm1; rw [ha_ns, hhl_to] at hm1
+  change (Eq ((Spec.rotateTrafficSecret c.hash
+    ((c0ArrBytes arr).take c.hash.digestLen)).At p_ns) ⋆ _) m1 at hm1
+  rw [← hnext_eq] at hm1
+  have hm1_hs := sep_mono (fun _ heq => heq ▸ hm_hs) (by fperm hm1 : (Eq m ⋆
+    (Eq (nextSec.At p_ns) ⋆ region (p_ns + BitVec.ofNat 64 c.hash.digestLen)
+      (48 - c.hash.digestLen))) m1)
+  exact hk m1 (by fperm hm1_hs)
+private theorem bssl_rot_copy_wipe_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {c : Tls13Cipher} {hs hs0 : SSL_HANDSHAKE}
+    {hsPtr p_ns p_ns' a_dst a_src hlenBv : BitVec 64} {off : Nat} {arr : C0Arr (BitVec 8) 48}
+    {nextSec : List UInt8} {R : Mem 64 → Prop} {m m_rest m1 : Mem 64}
+    {k : Tup Val [] → Expr Val Cont rs}
+    (hMemcpy : Γ.Has "bssl_memcpy_u8" bsslMemcpyU8FlexSpec)
+    (hMemzero : Γ.Has "bssl_memzero_u8" bsslMemzeroU8Spec)
+    (hhl_to : hlenBv.toNat = c.hash.digestLen) (hhl_le : c.hash.digestLen ≤ 48)
+    (hnextL : nextSec.length = c.hash.digestLen) (hfit : off + 48 ≤ 2752)
+    (hslice : (hs.toBytes.drop off).take 48 = c0ArrBytes arr)
+    (hset : hs.toBytes.take off ++ c0ArrBytes (c0ArrSetPrefix arr nextSec) ++
+      hs.toBytes.drop (off + 48) = hs0.toBytes)
+    (ha_dst : a_dst = hsPtr + BitVec.ofNat 64 off) (ha_src : a_src = p_ns) (hp : p_ns = p_ns')
+    (hdisj : m.inter ro.mem = ∅) (hm_hs : (Eq (hs.At hsPtr) ⋆ Eq m_rest) m)
+    (hm_rest : (region 0#64 1 ⋆ R) m_rest)
+    (hns_ro : ∀ ma, region p_ns 48 ma → ma.inter ro.mem = ∅)
+    (hm1_hs : (Eq (hs.At hsPtr) ⋆ (Eq m_rest ⋆ Eq (nextSec.At p_ns) ⋆
+      region (p_ns + BitVec.ofNat 64 c.hash.digestLen) (48 - c.hash.digestLen))) m1)
+    (hk : ∀ m3, m3.inter ro.mem = ∅ →
+      (Eq (hs0.At hsPtr) ⋆ region 0#64 1 ⋆ (R ⋆ region p_ns 48)) m3 →
+      wpRoInd ro Γ Ψ Q X (k ()) m3) :
+    wpRoInd ro Γ Ψ Q X
+      (.call (as := [i64, i64, i64]) (bs := []) "bssl_memcpy_u8"
+        (Arg.var a_dst, Arg.var a_src, Arg.var hlenBv, ()) fun _ =>
+        .let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 0#32, ()) } fun s =>
+        .let_ { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var p_ns', Arg.var s.fst, ()) } fun a =>
+        .call (as := [i64, i64]) (bs := []) "bssl_memzero_u8"
+          (Arg.var a.fst, Arg.imm 48#64, ()) k) m1 := by
+  have hfoc := hs_focus_prefix48 (k := c.hash.digestLen) hhl_le hfit hslice hm1_hs
+  refine FC.Head.head_wpRoInd_call rfl (hMemcpy _ _ _ _ ?_)
+  dsimp only [bsslMemcpyU8FlexSpec, bsslMemcpyU8Spec, vals, Arg.val]; left
+  refine ⟨nextSec, _, by rw [hnextL, hhl_to],
+    by rw [ha_dst, ha_src, hhl_to]; fperm [hsFieldFrame] hfoc, fun m2 hm2 => ?_⟩
+  rw [ha_dst, ha_src] at hm2
+  have hrep2 := hs_repack_prefix48 (hs' := hs0)
+    (R := Eq m_rest ⋆ Eq (nextSec.At p_ns) ⋆
+      region (p_ns + BitVec.ofNat 64 c.hash.digestLen) (48 - c.hash.digestLen))
+    hnextL hhl_le hfit hset (by fperm [hsFieldFrame] hm2)
+  refine FC.Head.head_wpRoInd_let ?_
+  dsimp only [Op.wp, OpCode.wp, op1, vals, Arg.val, lift1, i32, i64]
+  refine FC.Head.head_wpRoInd_let ?_; dsimp only [Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, i64]
+  refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
+  dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
+  refine ⟨_, by rw [bv64_signExtend_zero, BitVec.add_zero, ← hp]
+                exact rot_ns_merge hnextL (by fperm hrep2), fun m3 hm3 => ?_⟩
+  rw [bv64_signExtend_zero, BitVec.add_zero, ← hp] at hm3
+  obtain ⟨hdisj3, hm3_cb⟩ := rot_after_expand_disj hdisj hm_hs hm_rest hns_ro
+    (bytes_At_to_region (n := 48) List.length_replicate hm3)
+  exact hk m3 hdisj3 hm3_cb
+private theorem rot_stack1_setup {ro : RoState} {hs : SSL_HANDSHAKE} {hsPtr p_ns : BitVec 64}
+    {m m_rest m_z : Mem 64} (hm0 : (0#64 : BitVec 64) ∈ m)
+    (hm_hs : (Eq (hs.At hsPtr) ⋆ Eq m_rest) m) (hreg_ns : (region p_ns 48 ⋆ Eq m) m_z)
+    (hdisj_z : m_z.inter ro.mem = ∅) :
+    p_ns ≠ 0#64 ∧ (∀ ma, region p_ns 48 ma → ma.inter ro.mem = ∅) ∧
+      (Eq (hs.At hsPtr) ⋆ Eq m_rest ⋆ region p_ns 48) m_z :=
+  ⟨region_ne_null_of_mem0 hm0 (by decide) hreg_ns, region_inter_ro_of_mem_disj hdisj_z hreg_ns,
+   by have := sep_mono (fun _ heq => heq ▸ hm_hs) (by fperm hreg_ns : (Eq m ⋆ region p_ns 48) m_z)
+      fperm this⟩
+private theorem rot_fail_wipe_sec_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {hs1 hs2 : SSL_HANDSHAKE} {hsPtr p_ns a1 : BitVec 64} {off : Nat}
+    {arr : C0Arr (BitVec 8) 48} {R : Mem 64 → Prop} {m4 : Mem 64}
+    {k : Tup Val [] → Expr Val Cont rs}
+    (hMemzero : Γ.Has "bssl_memzero_u8" bsslMemzeroU8Spec) (hfit : off + 48 ≤ 2752)
+    (hslice : (hs1.toBytes.drop off).take 48 = c0ArrBytes arr)
+    (hset : hs1.toBytes.take off ++ c0ArrBytes (c0ArrZero 48) ++
+      hs1.toBytes.drop (off + 48) = hs2.toBytes)
+    (ha1 : a1 = hsPtr + BitVec.ofNat 64 off)
+    (hm4 : (Eq (hs1.At hsPtr) ⋆ region 0#64 1 ⋆ (R ⋆ region p_ns 48)) m4)
+    (hk : ∀ mf m5, (Eq mf ⋆ region p_ns 48) m5 → (Eq (hs2.At hsPtr) ⋆ region 0#64 1 ⋆ R) mf →
+      wpRoInd ro Γ Ψ Q X (k ()) m5) :
+    wpRoInd ro Γ Ψ Q X
+      (.call (as := [i64, i64]) (bs := []) "bssl_memzero_u8" (Arg.var a1, Arg.imm 48#64, ()) k)
+      m4 := by
+  have hfoc := hs_focus_field (off := off) (n := 48) hfit hslice (by fperm hm4)
+  refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
+  dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
+  refine ⟨_, by rw [ha1]; exact bytes_At_to_region (n := 48) (c0ArrBytes_length _) hfoc,
+    fun m5 hm5 => ?_⟩
+  rw [ha1, show (48#64 : BitVec 64).toNat = 48 from rfl, ← c0ArrBytes_zero 48] at hm5
+  have hrep5 := hs_repack_field (hs' := hs2) (c0ArrBytes_length _) hfit hset hm5
+  obtain ⟨mf, hmf, hRes⟩ := pop_stack_1 (by fperm hrep5 : (region p_ns 48 ⋆ _) m5)
+  exact hk mf m5 hmf (by fperm hRes)
+private theorem rot_none_wipe_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {p_ns a1 : BitVec 64} {m m_z : Mem 64}
+    {k : Tup Val [] → Expr Val Cont rs}
+    (hMemzero : Γ.Has "bssl_memzero_u8" bsslMemzeroU8Spec) (ha1 : a1 = p_ns)
+    (hreg_ns : (region p_ns 48 ⋆ Eq m) m_z)
+    (hk : ∀ mf mw, (Eq mf ⋆ region p_ns 48) mw → mf = m → wpRoInd ro Γ Ψ Q X (k ()) mw) :
+    wpRoInd ro Γ Ψ Q X
+      (.call (as := [i64, i64]) (bs := []) "bssl_memzero_u8" (Arg.var a1, Arg.imm 48#64, ()) k)
+      m_z := by
+  refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
+  dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
+  refine ⟨Eq m, by rw [ha1]; exact hreg_ns, fun mw hmw => ?_⟩; rw [ha1] at hmw
+  obtain ⟨mf, hmf, hRes⟩ := pop_stack_1 (bytes_At_to_region (n := 48) List.length_replicate hmw)
+  exact hk mf mw hmf hRes.symm
+private theorem rot_load_method_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {hs0 : SSL_HANDSHAKE} {meth : SSL_PROTOCOL_METHOD}
+    {hsPtr mp fnPtr : BitVec 64} {off : Nat} {R_ro R_m : Mem 64 → Prop} {m3 : Mem 64}
+    {k : Val i64 → Expr Val Cont rs}
+    (hm_eq : hs0.method = mp) (hdisj3 : m3.inter ro.mem = ∅) (hfit : off + 8 ≤ 40)
+    (hslice : (meth.toBytes.drop off).take 8 = Int.toBytes 8 fnPtr.toInt)
+    (hm3 : (Eq (hs0.At hsPtr) ⋆ region 0#64 1 ⋆ R_m) m3)
+    (hmeth_ro : (Eq (meth.At mp) ⋆ R_ro) ro.mem) (hk : wpRoInd ro Γ Ψ Q X (k fnPtr) m3) :
+    wpRoInd ro Γ Ψ Q X
+      (.let_ { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var hsPtr, Arg.imm 32#64, ()) } fun p1 =>
+       .load i64 (Arg.var p1.fst) fun mpv =>
+       .let_ { sig := [i64, i64], code := OpCode.add i64,
+               args := (Arg.var mpv, Arg.imm (BitVec.ofNat 64 off), ()) } fun p2 =>
+       .load i64 (Arg.var p2.fst) k) m3 := by
+  have hld_m : loadVal (roLoadMem ro.mem m3) i64 (hsPtr + 32#64) = some mp :=
+    hm_eq ▸ loadVal_bits_mem_off ro hsPtr hs0.toBytes 2752 32 64 hs0.method _ m3
+      (SSL_HANDSHAKE.toBytes_length hs0) (by decide) (by decide)
+      (SSL_HANDSHAKE.slice_method hs0) (by fperm hm3)
+  have hld_fn := roMethodField_load ro mp fnPtr meth.toBytes 40 off R_ro m3 hdisj3
+    (SSL_PROTOCOL_METHOD.toBytes_length meth) hfit (by decide) hslice hmeth_ro
+  rw [bv64_ofInt_eq_ofNat (by omega)] at hld_fn
+  refine FC.Head.head_wpRoInd_let ?_; dsimp only [Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, i64]
+  refine FC.Head.head_wpRoInd_load rfl hld_m (FC.Head.head_wpRoInd_let ?_)
+  dsimp only [Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, i64]
+  exact FC.Head.head_wpRoInd_load rfl hld_fn hk
 
 set_option maxHeartbeats 400000 in
 /-- `bssl_tls13_rotate_traffic_key` enforces `key_update_count < 32` and increments ONLY for
@@ -1083,12 +1153,7 @@ public theorem bssl_tls13_rotate_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : 
                 refine focus_stack1 (rs := [i32]) (Q := Q) (X := X) fun p_ns m_z hp hm_eq => ?_
                 have hreg_ns : (region p_ns 48 ⋆ Eq m) m_z := by rw [hp, hm_eq]; framecalc
                 have hdisj_z : m_z.inter ro.mem = ∅ := by rw [hm_eq]; assumption
-                have hns_nz : p_ns ≠ 0#64 := region_ne_null_of_mem0 hm0 (by decide) hreg_ns
-                have hns_ro := region_inter_ro_of_mem_disj hdisj_z hreg_ns
-                have hm_z_hs : (Eq (hs.At hsPtr) ⋆ Eq m_rest ⋆ region p_ns 48) m_z := by
-                  have := sep_mono (fun _ heq => heq ▸ hm_hs)
-                    (by fperm hreg_ns : (Eq m ⋆ region p_ns 48) m_z)
-                  fperm this
+                obtain ⟨hns_nz, hns_ro, hm_z_hs⟩ := rot_stack1_setup hm0 hm_hs hreg_ns hdisj_z
                 sym =>
                   fsteps; ftactic =>
                     cases hcid : cipherIdToCipher? hs.cipher_id with
@@ -1096,16 +1161,10 @@ public theorem bssl_tls13_rotate_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : 
                       rw [hcid] at hmeth_ite; dsimp only at hmeth_ite
                       refine FC.Head.head_wpRoInd_call rfl (hExpand _ _ _ _ ?_)
                       dsimp only [bsslHsExpandEmptySpec, vals, Arg.val]; rw [hcid]; dsimp only
-                      sym =>
-                        fsteps; ftactic =>
-                          refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
-                          dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
-                          refine ⟨Eq m, by rw [add_sext0, ← hp]; exact hreg_ns,
-                            fun mw hmw => ?_⟩
-                          rw [add_sext0, ← hp] at hmw
-                          obtain ⟨mf, hmf, hRes⟩ :=
-                            pop_stack_1 (bytes_At_to_region (n := 48) List.length_replicate hmw)
-                          sym => fsteps; tactic => exact ⟨mf, hp ▸ hmf, hRes ▸ hmeth_ite⟩
+                      sym => fsteps; ftactic =>
+                        refine rot_none_wipe_wp hMemzero (by rw [add_sext0, ← hp]) hreg_ns
+                          fun mf _ hmf hRes => by
+                            sym => fsteps; tactic => exact ⟨mf, hp ▸ hmf, hRes ▸ hmeth_ite⟩
                     | some c =>
                       rw [hcid] at hmeth_ite; dsimp only at hmeth_ite
                       rcases hmeth_ite with ⟨hhl_c, hkl_c, meth, R_ro, hmeth_ro, hQ_post⟩
@@ -1120,25 +1179,18 @@ public theorem bssl_tls13_rotate_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : 
                         Spec.rotateTrafficSecret_length _ _
                       let hs0 := hs.set_read_traffic_secret
                         (c0ArrSetPrefix hs.read_traffic_secret nextSec)
-                      bssl_rot_ecw c hs hsPtr m m_rest p_ns hExpand hMemcpy hMemzero hcid hhl_to
-                        hhl_le SSL_HANDSHAKE.slice_read_traffic_secret
-                        SSL_HANDSHAKE.set_read_traffic_secret_toBytes
-                        hs0 oldSec nextSec hnextL hp hrd_nz hdisj hdisj_z hm_hs hm_rest
-                        hreg_ns hns_nz hnz_lbl hro_lbl hns_ro m3 hdisj3 hm3_cb =>
-                        have hld_m : loadVal (roLoadMem ro.mem m3) i64 (hsPtr + 32#64) =
-                            some hs.method :=
-                          loadVal_bits_mem_off ro hsPtr hs0.toBytes 2752 32 64 hs0.method _ m3
-                            (SSL_HANDSHAKE.toBytes_length hs0) (by decide) (by decide)
-                            (SSL_HANDSHAKE.slice_method hs0) (by fperm hm3_cb)
-                        have hld_fn : loadVal (roLoadMem ro.mem m3) i64
-                            (hs.method + 16#64) = some meth.set_read_state :=
-                          roMethodField_load ro hs.method meth.set_read_state meth.toBytes 40 16
-                            R_ro m3 hdisj3 (SSL_PROTOCOL_METHOD.toBytes_length meth) (by decide)
-                            (by decide) (SSL_PROTOCOL_METHOD.slice_set_read_state meth) hmeth_ro
-                        refine FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_load
-                          (by dsimp only [lift2, Arg.val]; rfl) hld_m
-                          (FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_load
-                            (by dsimp only [lift2, Arg.val]; rfl) hld_fn ?_)))
+                      refine bssl_rot_expand_wp hExpand hcid hhl_to hhl_le (by decide)
+                        (SSL_HANDSHAKE.slice_read_traffic_secret hs) (by rw [add_sext0, ← hp])
+                        (by rw [add_sext0]; rfl) hrd_nz hns_nz hnz_lbl hdisj hdisj_z hm_hs hreg_ns
+                        hro_lbl hns_ro (nextSec := nextSec) rfl fun m1 hm1_hs => ?_
+                      sym => fsteps; ftactic =>
+                        refine bssl_rot_copy_wipe_wp (hs0 := hs0) hMemcpy hMemzero hhl_to hhl_le
+                          hnextL (by decide) (SSL_HANDSHAKE.slice_read_traffic_secret hs)
+                          (SSL_HANDSHAKE.set_read_traffic_secret_toBytes hs _)
+                          (by rw [add_sext0]; rfl) (by rw [add_sext0, ← hp]) hp hdisj hm_hs
+                          hm_rest hns_ro hm1_hs fun m3 hdisj3 hm3_cb => ?_
+                        refine rot_load_method_wp (hs0 := hs0) rfl hdisj3 (by decide)
+                          (SSL_PROTOCOL_METHOD.slice_set_read_state meth) hm3_cb hmeth_ro ?_
                         sym =>
                           fsteps; ftactic =>
                                 refine FC.Head.head_wpRoInd_callInd rfl rfl
@@ -1176,30 +1228,17 @@ public theorem bssl_tls13_rotate_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : 
                                 by_cases hok0 : ok = 0#32
                                 · subst hok0; simp only [↓reduceIte] at hm4
                                   let hs1 := hs0.set_read_aead actx'
-                                  sym =>
-                                    fsteps; ftactic =>
-                                      have hfoc_z := hs_focus_field (off := 1896) (n := 48)
-                                        (by decide) (SSL_HANDSHAKE.slice_read_traffic_secret hs1)
-                                        (by fperm hm4)
-                                      refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
-                                      dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
-                                      refine ⟨_,
-                                        by rw [add_sext0]
-                                           exact bytes_At_to_region (n := 48)
-                                             (c0ArrBytes_length _) hfoc_z,
-                                        fun m5 hm5 => ?_⟩
-                                      rw [add_sext0, show (48 : BitVec 64).toNat = 48 from rfl,
-                                        ← c0ArrBytes_zero 48] at hm5
-                                      have hrep5 := hs_repack_field
-                                        (hs' := hs1.set_read_traffic_secret (c0ArrZero 48))
-                                        (c0ArrBytes_length _) (by decide)
-                                        (SSL_HANDSHAKE.set_read_traffic_secret_toBytes _ _) hm5
-                                      obtain ⟨mf, hmf, hRes⟩ := pop_stack_1
-                                        (by fperm hrep5 : (region p_ns 48 ⋆ _) m5)
-                                      sym => fsteps; tactic =>
-                                        refine ⟨mf, hp ▸ hmf, ?_⟩
-                                        have hq := hQ_post 0#32 actx' mf hok_p
-                                        simp only [↓reduceIte] at hq; exact hq (by fperm hRes)
+                                  sym => fsteps; ftactic =>
+                                    refine rot_fail_wipe_sec_wp
+                                      (hs2 := hs1.set_read_traffic_secret (c0ArrZero 48))
+                                      hMemzero (by decide)
+                                      (SSL_HANDSHAKE.slice_read_traffic_secret hs1)
+                                      (SSL_HANDSHAKE.set_read_traffic_secret_toBytes _ _)
+                                      (by rw [add_sext0]) hm4 fun mf _ hmf hRes => by
+                                        sym => fsteps; tactic =>
+                                          refine ⟨mf, hp ▸ hmf, ?_⟩
+                                          have hq := hQ_post 0#32 actx' mf hok_p
+                                          simp only [↓reduceIte] at hq; exact hq (by fperm hRes)
                                 · simp only [hok0, ↓reduceIte] at hm4
                                   have hidem : (hs0.set_read_aead actx').set_read_traffic_secret
                                       (c0ArrSetPrefix
@@ -1231,12 +1270,7 @@ public theorem bssl_tls13_rotate_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : 
                 refine focus_stack1 (rs := [i32]) (Q := Q) (X := X) fun p_ns m_z hp hm_eq => ?_
                 have hreg_ns : (region p_ns 48 ⋆ Eq m) m_z := by rw [hp, hm_eq]; framecalc
                 have hdisj_z : m_z.inter ro.mem = ∅ := by rw [hm_eq]; assumption
-                have hns_nz : p_ns ≠ 0#64 := region_ne_null_of_mem0 hm0 (by decide) hreg_ns
-                have hns_ro := region_inter_ro_of_mem_disj hdisj_z hreg_ns
-                have hm_z_hs : (Eq (hs.At hsPtr) ⋆ Eq m_rest ⋆ region p_ns 48) m_z := by
-                  have := sep_mono (fun _ heq => heq ▸ hm_hs)
-                    (by fperm hreg_ns : (Eq m ⋆ region p_ns 48) m_z)
-                  fperm this
+                obtain ⟨hns_nz, hns_ro, hm_z_hs⟩ := rot_stack1_setup hm0 hm_hs hreg_ns hdisj_z
                 sym =>
                   fsteps; ftactic =>
                     cases hcid : cipherIdToCipher? hs.cipher_id with
@@ -1244,16 +1278,10 @@ public theorem bssl_tls13_rotate_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : 
                       rw [hcid] at hmeth_ite; dsimp only at hmeth_ite
                       refine FC.Head.head_wpRoInd_call rfl (hExpand _ _ _ _ ?_)
                       dsimp only [bsslHsExpandEmptySpec, vals, Arg.val]; rw [hcid]; dsimp only
-                      sym =>
-                        fsteps; ftactic =>
-                          refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
-                          dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
-                          refine ⟨Eq m, by rw [add_sext0, ← hp]; exact hreg_ns,
-                            fun mw hmw => ?_⟩
-                          rw [add_sext0, ← hp] at hmw
-                          obtain ⟨mf, hmf, hRes⟩ :=
-                            pop_stack_1 (bytes_At_to_region (n := 48) List.length_replicate hmw)
-                          sym => fsteps; tactic => exact ⟨mf, hp ▸ hmf, hRes ▸ hmeth_ite⟩
+                      sym => fsteps; ftactic =>
+                        refine rot_none_wipe_wp hMemzero (by rw [add_sext0, ← hp]) hreg_ns
+                          fun mf _ hmf hRes => by
+                            sym => fsteps; tactic => exact ⟨mf, hp ▸ hmf, hRes ▸ hmeth_ite⟩
                     | some c =>
                       rw [hcid] at hmeth_ite; dsimp only at hmeth_ite
                       rcases hmeth_ite with ⟨hhl_c, hkl_c, meth, R_ro, hmeth_ro, hQ_post⟩
@@ -1268,25 +1296,18 @@ public theorem bssl_tls13_rotate_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : 
                         Spec.rotateTrafficSecret_length _ _
                       let hs0 := hs.set_write_traffic_secret
                         (c0ArrSetPrefix hs.write_traffic_secret nextSec)
-                      bssl_rot_ecw c hs hsPtr m m_rest p_ns hExpand hMemcpy hMemzero hcid hhl_to
-                        hhl_le SSL_HANDSHAKE.slice_write_traffic_secret
-                        SSL_HANDSHAKE.set_write_traffic_secret_toBytes
-                        hs0 oldSec nextSec hnextL hp hwr_nz hdisj hdisj_z hm_hs hm_rest
-                        hreg_ns hns_nz hnz_lbl hro_lbl hns_ro m3 hdisj3 hm3_cb =>
-                        have hld_m : loadVal (roLoadMem ro.mem m3) i64 (hsPtr + 32#64) =
-                            some hs.method :=
-                          loadVal_bits_mem_off ro hsPtr hs0.toBytes 2752 32 64 hs0.method _ m3
-                            (SSL_HANDSHAKE.toBytes_length hs0) (by decide) (by decide)
-                            (SSL_HANDSHAKE.slice_method hs0) (by fperm hm3_cb)
-                        have hld_fn : loadVal (roLoadMem ro.mem m3) i64
-                            (hs.method + 24#64) = some meth.set_write_state :=
-                          roMethodField_load ro hs.method meth.set_write_state meth.toBytes 40 24
-                            R_ro m3 hdisj3 (SSL_PROTOCOL_METHOD.toBytes_length meth) (by decide)
-                            (by decide) (SSL_PROTOCOL_METHOD.slice_set_write_state meth) hmeth_ro
-                        refine FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_load
-                          (by dsimp only [lift2, Arg.val]; rfl) hld_m
-                          (FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_load
-                            (by dsimp only [lift2, Arg.val]; rfl) hld_fn ?_)))
+                      refine bssl_rot_expand_wp hExpand hcid hhl_to hhl_le (by decide)
+                        (SSL_HANDSHAKE.slice_write_traffic_secret hs) (by rw [add_sext0, ← hp])
+                        (by rw [add_sext0]; rfl) hwr_nz hns_nz hnz_lbl hdisj hdisj_z hm_hs hreg_ns
+                        hro_lbl hns_ro (nextSec := nextSec) rfl fun m1 hm1_hs => ?_
+                      sym => fsteps; ftactic =>
+                        refine bssl_rot_copy_wipe_wp (hs0 := hs0) hMemcpy hMemzero hhl_to hhl_le
+                          hnextL (by decide) (SSL_HANDSHAKE.slice_write_traffic_secret hs)
+                          (SSL_HANDSHAKE.set_write_traffic_secret_toBytes hs _)
+                          (by rw [add_sext0]; rfl) (by rw [add_sext0, ← hp]) hp hdisj hm_hs
+                          hm_rest hns_ro hm1_hs fun m3 hdisj3 hm3_cb => ?_
+                        refine rot_load_method_wp (hs0 := hs0) rfl hdisj3 (by decide)
+                          (SSL_PROTOCOL_METHOD.slice_set_write_state meth) hm3_cb hmeth_ro ?_
                         sym =>
                           fsteps; ftactic =>
                                 refine FC.Head.head_wpRoInd_callInd rfl rfl
@@ -1323,30 +1344,17 @@ public theorem bssl_tls13_rotate_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : 
                                 by_cases hok0 : ok = 0#32
                                 · subst hok0; simp only [↓reduceIte] at hm4
                                   let hs1 := hs0.set_write_aead actx'
-                                  sym =>
-                                    fsteps; ftactic =>
-                                      have hfoc_z := hs_focus_field (off := 1944) (n := 48)
-                                        (by decide) (SSL_HANDSHAKE.slice_write_traffic_secret hs1)
-                                        (by fperm hm4)
-                                      refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
-                                      dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
-                                      refine ⟨_,
-                                        by rw [add_sext0]
-                                           exact bytes_At_to_region (n := 48)
-                                             (c0ArrBytes_length _) hfoc_z,
-                                        fun m5 hm5 => ?_⟩
-                                      rw [add_sext0, show (48 : BitVec 64).toNat = 48 from rfl,
-                                        ← c0ArrBytes_zero 48] at hm5
-                                      have hrep5 := hs_repack_field
-                                        (hs' := hs1.set_write_traffic_secret (c0ArrZero 48))
-                                        (c0ArrBytes_length _) (by decide)
-                                        (SSL_HANDSHAKE.set_write_traffic_secret_toBytes _ _) hm5
-                                      obtain ⟨mf, hmf, hRes⟩ := pop_stack_1
-                                        (by fperm hrep5 : (region p_ns 48 ⋆ _) m5)
-                                      sym => fsteps; tactic =>
-                                        refine ⟨mf, hp ▸ hmf, ?_⟩
-                                        have hq := hQ_post 0#32 actx' mf hok_p
-                                        simp only [↓reduceIte] at hq; exact hq (by fperm hRes)
+                                  sym => fsteps; ftactic =>
+                                    refine rot_fail_wipe_sec_wp
+                                      (hs2 := hs1.set_write_traffic_secret (c0ArrZero 48))
+                                      hMemzero (by decide)
+                                      (SSL_HANDSHAKE.slice_write_traffic_secret hs1)
+                                      (SSL_HANDSHAKE.set_write_traffic_secret_toBytes _ _)
+                                      (by rw [add_sext0]) hm4 fun mf _ hmf hRes => by
+                                        sym => fsteps; tactic =>
+                                          refine ⟨mf, hp ▸ hmf, ?_⟩
+                                          have hq := hQ_post 0#32 actx' mf hok_p
+                                          simp only [↓reduceIte] at hq; exact hq (by fperm hRes)
                                 · simp only [hok0, ↓reduceIte] at hm4
                                   have hidem :
                                       (hs0.set_write_aead actx').set_write_traffic_secret

@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.Crypto.CbsCbb.Spec
 public import LeanQbe.T.Examples.BoringSsl.Spec
 public import LeanQbe.T.Examples.BoringSsl.Types
 public import LeanQbe.T.Examples.BoringSsl.LibCrypto
+import LeanQbe.T.Examples.BoringSsl.Proofs.Base
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.BytesUnaligned
@@ -129,9 +130,6 @@ private theorem bv_byte_shr_and {w : Nat} (v : BitVec w) (s : Nat) (hw : 8 ≤ w
 private theorem bv_low_byte {w : Nat} (v : BitVec w) (hw : 8 ≤ w) :
     ((v &&& BitVec.ofNat w 0xff).setWidth 8).toNat = v.toNat % 256 := by
   simpa [BitVec.ushiftRight_zero, Nat.pow_zero, Nat.div_one] using bv_byte_shr_and v 0 hw
-
-private theorem bv_sext0 : BitVec.signExtend 64 (0 : BitVec 32) = 0#64 := by decide
-private theorem bv_sext1 : BitVec.signExtend 64 (1 : BitVec 32) = 1#64 := by decide
 
 private theorem bv16_shr8_and_ff (v : BitVec 16) :
     (((v.setWidth 32).sshiftRight 8 &&& 255#32).setWidth 8).toNat = (v.toNat / 256) % 256 := by
@@ -387,10 +385,6 @@ private theorem diff_byte_zero_iff (a b : UInt8) :
 private theorem bv8_and_ff_eq :
     ∀ b8 : BitVec 8, (BitVec.setWidth 32 b8 &&& BitVec.setWidth 32 0xff#8).setWidth 8 = b8 := by
   decide
-private theorem bv_ult_toNat_true {i n : BitVec 64} (h : BitVec.ult i n = true) :
-    i.toNat < n.toNat := by simp only [BitVec.ult, decide_eq_true_eq] at h; exact h
-private theorem bv_ult_toNat_false {i n : BitVec 64} (h : BitVec.ult i n = false) :
-    n.toNat ≤ i.toNat := by simp only [BitVec.ult, decide_eq_false_iff_not] at h; omega
 
 public section
 
@@ -419,14 +413,18 @@ public theorem bssl_memcpy_u8_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
       refine wpRoInd_loop_inv Inv (fun (i, ()) _ => n.toNat - i.toNat)
         (fun J hJ => ?_) (fun J (i, ()) m' hInv ih => ?_)
     · fsteps; tactic =>
-        simp only [bv_sext0]; refine ⟨Nat.zero_le _, by simp [hdstL], ?_⟩
+        simp only [show (0 : BitVec 32) = 0#32 from rfl, Base.bv64_signExtend_zero]
+        refine ⟨Nat.zero_le _, by simp [hdstL], ?_⟩
         rw [show (0#64 : BitVec 64).toNat = 0 from rfl, List.take_zero, List.drop_zero,
           List.nil_append]; framecalc
     · ftactic => rename_i hile hcurL hm'
       fsteps
-      · tactic => simp only [bv_sext1]; exact (bv_step_lt ‹i < n›).2.2.2
       · tactic =>
-          obtain ⟨hiLt, hi1Eq, hi1Le, _⟩ := bv_step_lt ‹i < n›; simp only [bv_sext1]
+          simp only [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one]
+          exact (bv_step_lt ‹i < n›).2.2.2
+      · tactic =>
+          obtain ⟨hiLt, hi1Eq, hi1Le, _⟩ := bv_step_lt ‹i < n›
+          simp only [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one]
           refine ⟨hi1Le, by
             rw [List.length_append, List.length_take_of_le (by omega), List.length_drop,
               hdstL, hi1Eq]; omega, ?_⟩
@@ -462,14 +460,18 @@ public theorem bssl_memzero_u8_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
       refine wpRoInd_loop_inv Inv (fun (i, ()) _ => n.toNat - i.toNat)
         (fun J hJ => ?_) (fun J (i, ()) m' hInv ih => ?_)
     · fsteps; tactic =>
-        simp only [bv_sext0]; refine ⟨Nat.zero_le _, by simp [hdstL], ?_⟩
+        simp only [show (0 : BitVec 32) = 0#32 from rfl, Base.bv64_signExtend_zero]
+        refine ⟨Nat.zero_le _, by simp [hdstL], ?_⟩
         rw [show (0#64 : BitVec 64).toNat = 0 from rfl, List.replicate_zero, List.drop_zero,
           List.nil_append]; framecalc
     · ftactic => rename_i hile hcurL hm'
       fsteps
-      · tactic => simp only [bv_sext1]; exact (bv_step_lt ‹i < n›).2.2.2
       · tactic =>
-          obtain ⟨hiLt, hi1Eq, hi1Le, _⟩ := bv_step_lt ‹i < n›; simp only [bv_sext1]
+          simp only [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one]
+          exact (bv_step_lt ‹i < n›).2.2.2
+      · tactic =>
+          obtain ⟨hiLt, hi1Eq, hi1Le, _⟩ := bv_step_lt ‹i < n›
+          simp only [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one]
           refine ⟨hi1Le, by
             rw [List.length_append, List.length_replicate, List.length_drop, hdstL, hi1Eq]; omega,
             ?_⟩
@@ -508,7 +510,7 @@ public theorem bssl_memzero_u8_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64, Ty.hasFloat]
       simp only [Bool.not_false, true_and]; constructor
       · intro hlt
-        have hi_lt : i.toNat < buf.length := by have := bv_ult_toNat_true hlt; omega
+        have hi_lt : i.toNat < buf.length := by have := Base.bv_ult_true_lt hlt; omega
         have hcurL : ((buf.take i.toNat).map zeroF ++ buf.drop i.toNat).length = buf.length := by
           simp [List.length_map, List.length_drop]; omega
         obtain ⟨hs, hm_st⟩ := store_byte_off 0
@@ -519,12 +521,14 @@ public theorem bssl_memzero_u8_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         rw [hof] at hs hm_st; refine ⟨hs, ?_⟩
         rw [list_prefix_map_step zeroF buf hi_lt] at hm_st
         have hi1 : (i + BitVec.signExtend 64 (1 : BitVec 32)).toNat = i.toNat + 1 := by
-          rw [bv_sext1, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          rw [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one, BitVec.toNat_add,
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         refine ih (buf.length - (i.toNat + 1)) (by omega) _ _ _ ⟨by omega, by rw [hi1], ?_, ?_⟩
         · rw [hi1, List.range_succ, List.flatMap_append, List.flatMap_singleton]
           simp only [stepEv, hof, hlt, i8, List.append_assoc, List.cons_append, List.nil_append]
         · rw [hi1]; simpa [htrunc] using hm_st
-      · intro hge; have hieq : i.toNat = n.toNat := by have := bv_ult_toNat_false hge; omega
+      · intro hge
+        have hieq : i.toNat = n.toNat := by have := Base.bv_ult_false_le hge; omega
         rw [hge]; simp [hieq, List.append_assoc, stepEv]
   dsimp only [vals, Arg.val]
   exact hJ buf.length (BitVec.signExtend 64 (0 : BitVec 32), ()) m tr₀
@@ -549,12 +553,17 @@ public theorem bssl_ct_memeq_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     fsteps_nogrp; ftactic =>
       refine wpRoInd_loop_inv Inv (fun (_, i, ()) _ => n.toNat - i.toNat)
         (fun J hJ => ?_) (fun J (diff, i, ()) m' hInv ih => ?_)
-    · fsteps; tactic => simp only [bv_sext0]; exact ⟨rfl, Nat.zero_le _, by simp⟩
+    · fsteps; tactic =>
+        simp only [show (0 : BitVec 32) = 0#32 from rfl, Base.bv64_signExtend_zero]
+        exact ⟨rfl, Nat.zero_le _, by simp⟩
     · ftactic => rename_i hmEq hile hiff; subst hmEq
       fsteps
-      · tactic => simp only [bv_sext1]; exact (bv_step_lt ‹i < n›).2.2.2
       · tactic =>
-          obtain ⟨hiLt, hi1Eq, hi1Le, _⟩ := bv_step_lt ‹i < n›; simp only [bv_sext1]
+          simp only [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one]
+          exact (bv_step_lt ‹i < n›).2.2.2
+      · tactic =>
+          obtain ⟨hiLt, hi1Eq, hi1Le, _⟩ := bv_step_lt ‹i < n›
+          simp only [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one]
           have hiX : i.toNat < xs.length := by omega
           have hiY : i.toNat < ys.length := by omega
           have hdX := drop_take_1_getElem xs i.toNat hiX
@@ -613,7 +622,7 @@ public theorem bssl_ct_memeq_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64, Ty.hasFloat]
       simp only [Bool.not_false, true_and]; constructor
       · intro hlt
-        have hi_lt : i.toNat < n.toNat := bv_ult_toNat_true hlt
+        have hi_lt : i.toNat < n.toNat := Base.bv_ult_true_lt hlt
         have hld1 := load_byte_off_ro ro (by omega : i.toNat < xs.length) (by omega) hm1
         have hld2 := load_byte_off_ro ro (by omega : i.toNat < ys.length) (by omega) hm2
         have hof : BitVec.ofNat 64 i.toNat = i := by simp
@@ -621,11 +630,13 @@ public theorem bssl_ct_memeq_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         refine ⟨(xs[i.toNat]'(by omega)).toBitVec, hld1,
           (ys[i.toNat]'(by omega)).toBitVec, hld2, ?_⟩
         have hi1 : (i + BitVec.signExtend 64 (1 : BitVec 32)).toNat = i.toNat + 1 := by
-          rw [bv_sext1, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          rw [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one, BitVec.toNat_add,
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         refine ih (n.toNat - (i.toNat + 1)) (by omega) _ _ _ ⟨rfl, by omega, by rw [hi1], ?_⟩
         rw [hi1, List.range_succ, List.flatMap_append, List.flatMap_singleton]
         simp only [stepEv, hof, hlt, i8, List.append_assoc, List.cons_append, List.nil_append]
-      · intro hge; have hieq : i.toNat = n.toNat := by have := bv_ult_toNat_false hge; omega
+      · intro hge
+        have hieq : i.toNat = n.toNat := by have := Base.bv_ult_false_le hge; omega
         rw [hge]; simp [hieq, List.append_assoc, stepEv]
   dsimp only [vals, Arg.val]
   exact hJ n.toNat (0#64, BitVec.signExtend 64 (0 : BitVec 32), ()) m tr₀
@@ -661,14 +672,18 @@ public theorem bssl_ct_zero_mask_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
       refine wpRoInd_loop_inv Inv (fun (i, ()) _ => n.toNat - i.toNat)
         (fun J hJ => ?_) (fun J (i, ()) m' hInv ih => ?_)
     · fsteps; tactic =>
-        simp only [bv_sext0]; refine ⟨Nat.zero_le _, by simp [hlen], ?_⟩
+        simp only [show (0 : BitVec 32) = 0#32 from rfl, Base.bv64_signExtend_zero]
+        refine ⟨Nat.zero_le _, by simp [hlen], ?_⟩
         rw [show (0#64 : BitVec 64).toNat = 0 from rfl, List.take_zero, List.map_nil,
           List.drop_zero, List.nil_append]; framecalc
     · ftactic => rename_i hile hcurL hm'
       fsteps
-      · tactic => simp only [bv_sext1]; exact (bv_step_lt ‹i < n›).2.2.2
       · tactic =>
-          obtain ⟨hiLt, hi1Eq, hi1Le, _⟩ := bv_step_lt ‹i < n›; simp only [bv_sext1]
+          simp only [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one]
+          exact (bv_step_lt ‹i < n›).2.2.2
+      · tactic =>
+          obtain ⟨hiLt, hi1Eq, hi1Le, _⟩ := bv_step_lt ‹i < n›
+          simp only [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one]
           have hiB : i.toNat < buf.length := by omega
           refine ⟨hi1Le, by
             rw [List.length_append, List.length_map, List.length_take_of_le (by omega),
@@ -732,7 +747,7 @@ public theorem bssl_ct_zero_mask_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64, Ty.hasFloat]
       simp only [Bool.not_false, true_and]; constructor
       · intro hlt
-        have hi_lt : i.toNat < buf.length := by have := bv_ult_toNat_true hlt; omega
+        have hi_lt : i.toNat < buf.length := by have := Base.bv_ult_true_lt hlt; omega
         have hcurL : ((buf.take i.toNat).map maskF ++ buf.drop i.toNat).length = buf.length := by
           simp [List.length_map, List.length_drop]; omega
         have hcurG : ((buf.take i.toNat).map maskF ++ buf.drop i.toNat)[i.toNat]'(hcurL ▸ hi_lt) =
@@ -752,12 +767,14 @@ public theorem bssl_ct_zero_mask_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
             BitVec.setWidth 8 (BitVec.setWidth 32 (buf[i.toNat]'hi_lt).toBitVec &&&
               BitVec.setWidth 32 mask8) := by simp [maskF]
         have hi1 : (i + BitVec.signExtend 64 (1 : BitVec 32)).toNat = i.toNat + 1 := by
-          rw [bv_sext1, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          rw [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one, BitVec.toNat_add,
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         refine ih (buf.length - (i.toNat + 1)) (by omega) _ _ _ ⟨by omega, by rw [hi1], ?_, ?_⟩
         · rw [hi1, List.range_succ, List.flatMap_append, List.flatMap_singleton]
           simp only [stepEv, hof, hlt, i8, List.append_assoc, List.cons_append, List.nil_append]
         · rw [hi1]; exact Eq.mp (congrArg _ (congrArg (storeMem m' i8 (bufPtr + i)) hvalEq)) hm_st
-      · intro hge; have hieq : i.toNat = n.toNat := by have := bv_ult_toNat_false hge; omega
+      · intro hge
+        have hieq : i.toNat = n.toNat := by have := Base.bv_ult_false_le hge; omega
         rw [hge]; simp [hieq, List.append_assoc, stepEv]
   dsimp only [vals, Arg.val]
   exact hJ buf.length (BitVec.signExtend 64 (0 : BitVec 32), ()) m tr₀

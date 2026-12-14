@@ -17,6 +17,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.BoringSsl.Types
 public import LeanQbe.T.Examples.BoringSsl.Spec
 public import LeanQbe.T.Examples.BoringSsl.Record
+import LeanQbe.T.Examples.BoringSsl.Proofs.Base
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.BytesUnaligned
@@ -1504,7 +1505,6 @@ private theorem ssl_aead_ctx_split_state (actx : SSL_AEAD_CTX) (p : BitVec 64) :
   rw [ht24, ← h2] at h1
   simpa [bytes, SSL_AEAD_CTX.At, List.take_append_drop] using h1.symm
 
-private theorem sext0_eq : BitVec.signExtend 64 (0 : BitVec 32) = 0#64 := rfl
 private theorem sext3_toNat : (BitVec.signExtend 64 (3 : BitVec 32)).toNat = 3 := rfl
 private theorem sext5_eq : BitVec.signExtend 64 (5 : BitVec 32) = 5#64 := rfl
 
@@ -2237,7 +2237,9 @@ private theorem bssl_tls_seal_record_valid_wp (ro : RoState) (Γ : Env) (Ψ : Co
                                       refine FC.Head.head_wpRoInd_call
                                         (vs := (innerBuf, BitVec.ofNat 64 innerLen, ()))
                                         (by
-                                          simp only [vals, Arg.val, sext0_eq, BitVec.add_zero,
+                                          simp only [vals, Arg.val,
+                                            show (0 : BitVec 32) = 0#32 from rfl,
+                                            Base.bv64_signExtend_zero, BitVec.add_zero,
                                             sext64_8_mod64]
                                           exact Prod.ext rfl (Prod.ext (BitVec.eq_of_toNat_eq (by
                                             dsimp only [innerLen, padZeros]; wnf; omega)) rfl))

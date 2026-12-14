@@ -2055,28 +2055,38 @@ private theorem keys_iv_to_regions {c : Tls13Cipher} {keys : Tls13TrafficKeys}
     rwa [← h32] at h0
   rw [hsp]; fperm h2
 
-local macro "bssl_wipe_kiv_pop2" hMemzero:ident hpk:ident hpiv:ident hreg:ident post:term :
-    tactic => `(tactic| (
-  refine FC.Head.head_wpRoInd_call rfl ($hMemzero _ _ _ _ ?_)
+private theorem bssl_wipe_kiv_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
+    {Q : Post [i32]} {X : XPost} {a1 p_k p_iv p_iv' : BitVec 64} {P : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [] → Expr Val Cont [i32]}
+    (hMemzero : Γ.Has "bssl_memzero_u8" bsslMemzeroU8Spec)
+    (ha1 : a1 = p_k) (hpiv : p_iv = p_iv')
+    (hreg : (region p_k 32 ⋆ (region p_iv 12 ⋆ P)) m)
+    (hk : ∀ mf1 mf2 mw2, (Eq mf1 ⋆ region p_iv' 12) mw2 → (Eq mf2 ⋆ region p_k 32) mf1 → P mf2 →
+      wpRoInd ro Γ Ψ Q X (k ()) mw2) :
+    wpRoInd ro Γ Ψ Q X
+      (.call (as := [i64, i64]) (bs := []) "bssl_memzero_u8" (Arg.var a1, Arg.imm 32#64, ())
+        fun _ =>
+        .let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 0#32, ()) } fun s =>
+        .let_ { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var p_iv', Arg.var s.fst, ()) } fun a =>
+        .call (as := [i64, i64]) (bs := []) "bssl_memzero_u8"
+          (Arg.var a.fst, Arg.imm 12#64, ()) k) m := by
+  refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
   dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
-  refine ⟨_, by rw [add_sext0, ← $hpk]; exact $hreg, fun mw1 hmw1 => ?_⟩
-  rw [add_sext0, ← $hpk] at hmw1
+  refine ⟨_, by rw [ha1]; exact hreg, fun mw1 hmw1 => ?_⟩
+  rw [ha1] at hmw1
   have hwk := bytes_At_to_region (n := 32) List.length_replicate hmw1
-  sym =>
-    fsteps; ftactic =>
-      refine FC.Head.head_wpRoInd_call rfl ($hMemzero _ _ _ _ ?_)
-      dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
-      refine ⟨_, by rw [add_sext0, ← $hpiv]; fperm hwk, fun mw2 hmw2 => ?_⟩
-      rw [add_sext0, ← $hpiv] at hmw2
-      obtain ⟨mf1, hmf1, hR1⟩ :=
-        pop_stack_1 (bytes_At_to_region (n := 12) List.length_replicate hmw2)
-      obtain ⟨mf2, hmf2, hR2⟩ := pop_stack_1 hR1
-      sym => fsteps; ftactic =>
-        refine ⟨mf1, $hpiv ▸ hmf1, ?_⟩
-        sym => fsteps; tactic =>
-          refine ⟨mf2, $hpk ▸ hmf2, ?_⟩
-          dsimp only [wpRoInd, vals, Arg.val]
-          have hfin := ($post) mf2 hR2; exact hfin))
+  refine FC.Head.head_wpRoInd_let ?_
+  dsimp only [Op.wp, OpCode.wp, op1, vals, Arg.val, lift1, i32, i64]
+  refine FC.Head.head_wpRoInd_let ?_
+  dsimp only [Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, i64]
+  refine FC.Head.head_wpRoInd_call rfl (hMemzero _ _ _ _ ?_)
+  dsimp only [bsslMemzeroU8Spec, vals, Arg.val]
+  refine ⟨_, by rw [bv64_signExtend_zero, BitVec.add_zero, ← hpiv]; fperm hwk, fun mw2 hmw2 => ?_⟩
+  rw [bv64_signExtend_zero, BitVec.add_zero, ← hpiv] at hmw2
+  obtain ⟨mf1, hmf1, hR1⟩ := pop_stack_1 (bytes_At_to_region (n := 12) List.length_replicate hmw2)
+  obtain ⟨mf2, hmf2, hR2⟩ := pop_stack_1 hR1
+  exact hk mf1 mf2 mw2 (hpiv ▸ hmf1) hmf2 hR2
 
 /-- `bssl_tls13_set_traffic_key` rejects null / invalid `key_len` with `0#32`, derives `(key, iv)`
 refining `Tls13.deriveTrafficKeys`, initializes `read_aead`/`write_aead` via `bssl_aead_ctx_init`,
@@ -2175,8 +2185,12 @@ public theorem bssl_tls13_set_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : Cod
                   refine FC.Head.head_wpRoInd_call rfl (hExpand _ _ _ _ ?_)
                   dsimp only [bsslHsExpandEmptySpec, vals, Arg.val]; rw [hcid]; dsimp only
                   sym => fsteps; ftactic =>
-                    bssl_wipe_kiv_pop2 hMemzero hpk hpiv hreg_k
-                      (fun mf2 (hR2 : Eq m mf2) => hR2 ▸ hkl_ite)
+                    refine bssl_wipe_kiv_wp hMemzero (by rw [add_sext0, ← hpk]) hpiv hreg_k
+                      fun mf1 mf2 _ hmf1 hmf2 (hR2 : Eq m mf2) => by
+                        sym => fsteps; ftactic =>
+                          refine ⟨mf1, hmf1, ?_⟩; sym => fsteps; tactic =>
+                            refine ⟨mf2, hpk ▸ hmf2, ?_⟩
+                            dsimp only [wpRoInd, vals, Arg.val]; exact hR2 ▸ hkl_ite
                 | some c =>
                   rw [hcid] at hkl_ite; dsimp only at hkl_ite
                   rcases hkl_ite with ⟨hkl_c, hsecl_c, secBs, hsecBsL, hloc, hQ_post⟩
@@ -2267,9 +2281,14 @@ public theorem bssl_tls13_set_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : Cod
                             · subst hok0
                               have hreg3 := keys_iv_to_regions hkeyL hivL hklen_le32 (by fperm hrep)
                               sym => fsteps; ftactic =>
-                                bssl_wipe_kiv_pop2 hMemzero hpk hpiv hreg3 (fun mf2 hR2 => by
-                                  have hq := hQ_post 0#32 actx' mf2 hok_p'
-                                  simp only [hrd, ↓reduceIte] at hq; exact hq (by fperm hR2))
+                                refine bssl_wipe_kiv_wp hMemzero (by rw [add_sext0, ← hpk]) hpiv
+                                  hreg3 fun mf1 mf2 _ hmf1 hmf2 hR2 => by
+                                    sym => fsteps; ftactic =>
+                                      refine ⟨mf1, hmf1, ?_⟩; sym => fsteps; tactic =>
+                                        refine ⟨mf2, hpk ▸ hmf2, ?_⟩
+                                        dsimp only [wpRoInd, vals, Arg.val]
+                                        have hq := hQ_post 0#32 actx' mf2 hok_p'
+                                        simp only [hrd, ↓reduceIte] at hq; exact hq (by fperm hR2)
                             · sym =>
                                 fsteps; ftactic =>
                                   have hloc1 := setTrafficKeySec_set_aead (actx' := actx') true hloc
@@ -2282,10 +2301,16 @@ public theorem bssl_tls13_set_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : Cod
                                   have hreg4 :=
                                     keys_iv_to_regions hkeyL hivL hklen_le32 (by fperm hm4)
                                   sym => fsteps; ftactic =>
-                                    bssl_wipe_kiv_pop2 hMemzero hpk hpiv hreg4 (fun mf2 hR2 => by
-                                      have hq := hQ_post ok actx' mf2 hok_p'
-                                      simp only [hrd, not_false_eq_true, hok0, ↓reduceIte] at hq
-                                      exact hq (by fperm hR2))
+                                    refine bssl_wipe_kiv_wp hMemzero (by rw [add_sext0, ← hpk]) hpiv
+                                      hreg4 fun mf1 mf2 _ hmf1 hmf2 hR2 => by
+                                        sym => fsteps; ftactic =>
+                                          refine ⟨mf1, hmf1, ?_⟩; sym => fsteps; tactic =>
+                                            refine ⟨mf2, hpk ▸ hmf2, ?_⟩
+                                            dsimp only [wpRoInd, vals, Arg.val]
+                                            have hq := hQ_post ok actx' mf2 hok_p'
+                                            simp only [hrd, not_false_eq_true, hok0, ↓reduceIte]
+                                              at hq
+                                            exact hq (by fperm hR2)
                       · have hwr : isRead = 0#32 := Classical.byContradiction fun h => hrd h
                         subst hwr; simp only [not_true_eq_false, ↓reduceIte] at hloc
                         sym =>
@@ -2311,10 +2336,15 @@ public theorem bssl_tls13_set_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : Cod
                             · subst hok0
                               have hreg3 := keys_iv_to_regions hkeyL hivL hklen_le32 (by fperm hrep)
                               sym => fsteps; ftactic =>
-                                bssl_wipe_kiv_pop2 hMemzero hpk hpiv hreg3 (fun mf2 hR2 => by
-                                  have hq := hQ_post 0#32 actx' mf2 hok_p'
-                                  simp only [not_true_eq_false, ↓reduceIte] at hq
-                                  exact hq (by fperm hR2))
+                                refine bssl_wipe_kiv_wp hMemzero (by rw [add_sext0, ← hpk]) hpiv
+                                  hreg3 fun mf1 mf2 _ hmf1 hmf2 hR2 => by
+                                    sym => fsteps; ftactic =>
+                                      refine ⟨mf1, hmf1, ?_⟩; sym => fsteps; tactic =>
+                                        refine ⟨mf2, hpk ▸ hmf2, ?_⟩
+                                        dsimp only [wpRoInd, vals, Arg.val]
+                                        have hq := hQ_post 0#32 actx' mf2 hok_p'
+                                        simp only [not_true_eq_false, ↓reduceIte] at hq
+                                        exact hq (by fperm hR2)
                             · sym =>
                                 fsteps; ftactic =>
                                   have hloc1 :=
@@ -2328,10 +2358,15 @@ public theorem bssl_tls13_set_traffic_key_wp (ro : RoState) (Γ : Env) (Ψ : Cod
                                   have hreg4 :=
                                     keys_iv_to_regions hkeyL hivL hklen_le32 (by fperm hm4)
                                   sym => fsteps; ftactic =>
-                                    bssl_wipe_kiv_pop2 hMemzero hpk hpiv hreg4 (fun mf2 hR2 => by
-                                      have hq := hQ_post ok actx' mf2 hok_p'
-                                      simp only [hok0, not_true_eq_false, ↓reduceIte] at hq
-                                      exact hq (by fperm hR2))
+                                    refine bssl_wipe_kiv_wp hMemzero (by rw [add_sext0, ← hpk]) hpiv
+                                      hreg4 fun mf1 mf2 _ hmf1 hmf2 hR2 => by
+                                        sym => fsteps; ftactic =>
+                                          refine ⟨mf1, hmf1, ?_⟩; sym => fsteps; tactic =>
+                                            refine ⟨mf2, hpk ▸ hmf2, ?_⟩
+                                            dsimp only [wpRoInd, vals, Arg.val]
+                                            have hq := hQ_post ok actx' mf2 hok_p'
+                                            simp only [hok0, not_true_eq_false, ↓reduceIte] at hq
+                                            exact hq (by fperm hR2)
       dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2, liftCmp, CmpOp.evalBits]
       rcases hkl_ok with hkl_v | hkl_v
       · rw [hkl_v]; exact ⟨fun h => absurd h (by decide), fun _ => hJ⟩
