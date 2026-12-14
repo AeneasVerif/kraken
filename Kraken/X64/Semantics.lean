@@ -288,6 +288,10 @@ def MachineData.store (s : MachineData) (addr : BitVec 64) {w : Width} (v : w.ty
         ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
     | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
 
+def MachineData.rmw (s : MachineData) (addr : BitVec 64) (w : Width) (op : w.type → Option w.type)
+    (ret : w.type → MachineData → Effects) : Effects :=
+  Kraken.Effects.rmw s.dmem addr w.bits w.bytes op (fun v dmem => ret v { s with dmem })
+
 def MachineData.storeAvx (s : MachineData) (addr : BitVec 64) {w : AvxWidth} (v : w.type) (ret: MachineData → Effects) (checkAlign : Bool := false) : Effects :=
   if checkAlign && !(isAligned w.bytes addr) then
     .gp_unaligned addr w.bytes
@@ -792,10 +796,15 @@ set_option maxHeartbeats 1000000
       dst.interp s p (fun a s =>
         toggle a (b.toNat % w.bits) (fun v ret => s.set dst v p ret)))
   | .xchg dst src =>
-    dst.interp s p (fun a s =>
-    let b := s.regs.get src
-    s.set dst b p (fun s =>
-    next (s.setReg src a)))
+    match dst with
+    | .reg r =>
+      let a := s.regs.get r
+      let b := s.regs.get src
+      next ((s.setReg r b).setReg src a)
+    -- with a memory operand `xchg` is atomic (it locks the bus without a `lock` prefix)
+    | .mem m =>
+      s.rmw ((m.interp s.regs p).zeroExtend _) w (fun _ => some (s.regs.get src))
+        (fun old s => next (s.setReg src old))
   | .rorx dst src imm =>
     src.interp s p (fun a s =>
     let count := ((imm.interp! p).toBitVec.take 8).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
