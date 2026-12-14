@@ -125,6 +125,6 @@ alongside `15` `Kraken.RISCV` and `19` `Bao1x/Verify/KrakenRefines` entries).
   ([`Bao1xCtEndToEnd.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xCtEndToEnd.lean), `6`
   exported `<= std3` theorems with `TCB_FIREWALL_OK`, plus `19` live two-secret equal-cycle witness
   shards in [`Bao1xCtConcreteWitness.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xCtConcreteWitness.lean),
-  out of `339` entries in `scripts/headlines.d/bao1x.txt`).
+  out of `333` entries in `scripts/headlines.d/bao1x.txt`).
 - [`../Examples/Quartz/Bao1x/Netlist/README.md`](../Examples/Quartz/Bao1x/Netlist/README.md): Bao1x
   silicon TCB.
