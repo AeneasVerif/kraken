@@ -60,6 +60,8 @@ public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveSturmWp
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveUnit
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveWp
 public import LeanQbe.T.Examples.BRep.Query.Proofs.DecomposeSound
+public import LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound
+public import LeanQbe.T.Examples.BRep.Query.Proofs.EvalSoundWitness
 public import LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples
 public import LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertBridge
