@@ -114,7 +114,10 @@ struct EVP_MD {
   void (*squeeze)(void *, u8 *, size_t);
   u32 block_size; u32 ctx_size;
 };
-struct EVP_MD_CTX { const struct EVP_MD *digest; void *md_data; void *pctx; u64 flags; };
+union evp_md_data_u { u8 md_data[240]; u64 alignment; };
+struct EVP_MD_CTX {
+  union evp_md_data_u u; const struct EVP_MD *digest; void *pctx; void *pctx_ops;
+};
 struct CRYPTO_IOVEC { u8 *out; const u8 *in; size_t len; };
 struct CRYPTO_IVEC { const u8 *in; size_t len; };
 struct EVP_AEAD {
@@ -179,6 +182,13 @@ struct SSL_HANDSHAKE {
   u16 hrr_group; u8 consec_ccs_count; u8 ch1_sent;
   u8 peer_alert_received; u8 hrr_had_cookie;
   u16 hrr_cookie_len; u8 hrr_cookie[126];
+  u8 is_server; u8 key_update_pending; u8 empty_record_count; u8 warning_alert_count;
+  u8 ccs_sent; u8 hs_has_unprocessed; u8 sni_len; u8 alpn_len;
+  u16 selected_group; u16 negotiated_sig_alg; u16 ch_exts_sent_mask; u16 _pad_flags;
+  u8 ecdhe_public_p256[65]; u8 peer_ecdhe_p256[65]; u8 _pad_p256[6];
+  u8 sni[64]; u8 alpn[32];
+  u8 *hs_buf; size_t hs_buf_len; size_t hs_buf_cap;
+  u8 *read_buf; size_t read_buf_len; size_t read_buf_cap; size_t hs_read_off;
 };
 struct BSSL_BIO_MEM {
   u8 *buf; size_t cap; size_t rd; size_t wr; u32 flags; u32 eof;
@@ -199,16 +209,17 @@ struct SSL_SERVER_CTX {
 SA(sizeof(struct CBS) == 16, \"CBS\");
 SA(sizeof(struct CBB) == 48, \"CBB\");
 SA(sizeof(struct EVP_MD) == 56, \"EVP_MD\");
+SA(sizeof(struct EVP_MD_CTX) == 264, \"EVP_MD_CTX\");
 SA(sizeof(struct EVP_AEAD) == 72, \"EVP_AEAD\");
 SA(sizeof(struct EVP_AEAD_CTX) == 576, \"EVP_AEAD_CTX\");
 SA(sizeof(struct SSL_TRANSCRIPT) == 248, \"SSL_TRANSCRIPT\");
 SA(sizeof(struct SSL_AEAD_CTX) == 608, \"SSL_AEAD_CTX\");
 SA(sizeof(struct SSL_PROTOCOL_METHOD) == 40, \"SSL_PROTOCOL_METHOD\");
 SA(sizeof(struct SSL_X509_METHOD) == 40, \"SSL_X509_METHOD\");
-SA(sizeof(struct SSL_HANDSHAKE) == 2448, \"SSL_HANDSHAKE\");
+SA(sizeof(struct SSL_HANDSHAKE) == 2752, \"SSL_HANDSHAKE\");
 SA(sizeof(struct BSSL_BIO_MEM) == 40, \"BSSL_BIO_MEM\");
 SA(sizeof(struct BSSL_SERVER_CRED) == 80, \"BSSL_SERVER_CRED\");
-SA(sizeof(struct SSL_SERVER_CTX) == 2576, \"SSL_SERVER_CTX\");
+SA(sizeof(struct SSL_SERVER_CTX) == 2880, \"SSL_SERVER_CTX\");
 SA(offsetof(struct SHA512_CTX, num) == 64, \"SHA512_CTX.num\");
 SA(offsetof(struct SHA512_CTX, bytes_so_far_low) == 72, \"SHA512_CTX.low\");
 SA(offsetof(struct SHA512_CTX, p) == 80, \"SHA512_CTX.p\");
@@ -221,12 +232,12 @@ SA(offsetof(struct SSL_HANDSHAKE, transcript) == 48, \"transcript\");
 SA(offsetof(struct SSL_HANDSHAKE, read_aead) == 296, \"read_aead\");
 SA(offsetof(struct SSL_HANDSHAKE, write_aead) == 904, \"write_aead\");
 SA(offsetof(struct SSL_HANDSHAKE, work_cap) == 2240, \"work_cap\");
-SA(offsetof(struct SSL_SERVER_CTX, rbio) == 2528, \"SSL_SERVER_CTX.rbio\");
-SA(offsetof(struct SSL_SERVER_CTX, srv_state) == 2544, \"SSL_SERVER_CTX.srv_state\");
+SA(offsetof(struct SSL_SERVER_CTX, rbio) == 2832, \"SSL_SERVER_CTX.rbio\");
+SA(offsetof(struct SSL_SERVER_CTX, srv_state) == 2848, \"SSL_SERVER_CTX.srv_state\");
 int main(void) { return 0; }
 "
 
-theorem bssl_handshake_struct_sizeof_2448 : SSL_HANDSHAKE.sizeof = 2448 := rfl
+theorem bssl_handshake_struct_sizeof_2752 : SSL_HANDSHAKE.sizeof = 2752 := rfl
 
 /-! ## 3. Closed C++0 End-to-End Integration Driver Module -/
 
@@ -339,7 +350,7 @@ extern \"C\" u64 bssl_drv_crypto_kdf_impl(u8 *ws, CBB *cbb, CBS *cbs, SSL_TRANSC
   ivs[1].in = reinterpret_cast<const u8 *>(\"key\"); ivs[1].len = 3ULL;
   ivs[2].in = buf; ivs[2].len = 0ULL;
   if (!bssl_tls13_hkdf_expand_label(okm, 16ULL, md256, &ivs[0], &ivs[1], &ivs[2])) return 110ULL;
-  if (bssl_tls13_hkdf_expand_label(okm, 300ULL, md256, &ivs[0], &ivs[1], &ivs[2]) != 0) {
+  if (bssl_tls13_hkdf_expand_label(okm, 8161ULL, md256, &ivs[0], &ivs[1], &ivs[2]) != 0) {
     return 111ULL;
   }
 
@@ -550,7 +561,7 @@ extern \"C\" u64 bssl_drv_handshake_fsm_impl(u8 *ws, SSL_HANDSHAKE *hs, size_t *
     if (hs->state != BSSL_STATE_DONE || hs->finished_verified != 1u || *lp != 36ULL) {
       return 312ULL;
     }
-    bssl_memzero_u8(hs_scr, 2448ULL);
+    bssl_memzero_u8(hs_scr, 2752ULL);
     out_buf[0] = 0u; out_buf[1] = 14u;
     if (bssl_native_hs_probe(out_buf, hs_scr, lp) != 1) return 313ULL;
     out_buf[0] = 1u; out_buf[1] = 0u;
@@ -559,17 +570,21 @@ extern \"C\" u64 bssl_drv_handshake_fsm_impl(u8 *ws, SSL_HANDSHAKE *hs, size_t *
   }
   if (!bssl_ssl_handshake_init(hs, 0x1301u, tr_buf, 1024ULL, ch1, 16ULL)) return 315ULL;
   bssl_memzero_u8(pub, 32ULL); pub[0] = 9u;
-  for (size_t i = 0; i < 24ULL; i++) rand32[i] = 1u;
-  rand32[24] = 0x44u; rand32[25] = 0x4fu; rand32[26] = 0x57u; rand32[27] = 0x4eu;
-  rand32[28] = 0x47u; rand32[29] = 0x52u; rand32[30] = 0x44u; rand32[31] = 0x01u;
+  for (size_t i = 0; i < 32ULL; i++) rand32[i] = 1u;
   fill_sh_msg(sh, rand32, pub, 1u);
+  sh[41] = 1u;
   *lp = 0ULL;
-  if (bssl_ssl_run_handshake(hs, sh, 90ULL, out_buf, lp) != -47) return 316ULL;
+  if (bssl_ssl_run_handshake(hs, sh, 90ULL, out_buf, lp) != -50) return 316ULL;
   if (!bssl_ssl_handshake_init(hs, 0x1301u, tr_buf, 1024ULL, ch1, 16ULL)) return 317ULL;
-  rand32[31] = 0x00u;
   fill_sh_msg(sh, rand32, pub, 1u);
-  if (bssl_ssl_run_handshake(hs, sh, 90ULL, out_buf, lp) != -47) return 317ULL;
+  sh[49] = 0x03u;
+  if (bssl_ssl_run_handshake(hs, sh, 90ULL, out_buf, lp) != -70) return 317ULL;
   if (!bssl_ssl_handshake_init(hs, 0x1301u, tr_buf, 1024ULL, ch1, 16ULL)) return 317ULL;
+  fill_sh_msg(sh, rand32, pub, 1u);
+  sh[50] = 0u; sh[51] = 0x10u;
+  if (bssl_ssl_run_handshake(hs, sh, 90ULL, out_buf, lp) != -110) return 317ULL;
+  if (!bssl_ssl_handshake_init(hs, 0x1301u, tr_buf, 1024ULL, ch1, 16ULL)) return 317ULL;
+  hs->selected_group = 0x0017u;
   fill_sh_msg(sh, &k_drv_hrr_r[0], pub, 0u);
   if (bssl_ssl_run_handshake(hs, sh, 56ULL, out_buf, lp) != 1) return 318ULL;
   if (hs->state != BSSL_STATE_READ_SERVER_HELLO_AFTER_HRR || hs->hrr_received != 1u) return 319ULL;
@@ -750,8 +765,17 @@ extern \"C\" u64 bssl_drv_wire_loopback_impl(u8 *ws, SSL_HANDSHAKE *cli, SSL_SER
   i32 lrc = wb_loop(cli, srv, srv_wire, *lp, cfin_rec, lp);
   if (lrc != 1) return static_cast<u64>(lrc);
   if (cli->state != BSSL_STATE_DONE || srv->in_len == 0ULL) return 510ULL;
-  *lp = 0ULL;
-  if (bssl_tls13_server_step(srv, cfin_rec, srv->in_len, pt_buf, lp) != 1) return 511ULL;
+  size_t cpos = 0ULL;
+  while (cpos < srv->in_len) {
+    if (cpos + 5ULL > srv->in_len) return 511ULL;
+    size_t clen = 5ULL + (static_cast<size_t>(cfin_rec[cpos + 3]) << 8 |
+                          static_cast<size_t>(cfin_rec[cpos + 4]));
+    if (cpos + clen > srv->in_len) return 511ULL;
+    *lp = 0ULL;
+    i32 src = bssl_tls13_server_step(srv, cfin_rec + cpos, clen, pt_buf, lp);
+    if (src < 0) return 511ULL;
+    cpos = cpos + clen;
+  }
   if (srv->hs.state != BSSL_STATE_DONE) return 512ULL;
   i32 arc = wb_app_and_key_update(cli, srv, cfin_rec, pt_buf, lp);
   if (arc != 1) return static_cast<u64>(arc);
@@ -787,7 +811,7 @@ private def bsslDrvKdfFn : Fn :=
 private def bsslDrvRecordKsFn : Fn :=
   let body : Func [i64] [i64] := fun _ _ (mode, ()) =>
     .stackalloc 4096 16 (ts := [i64]) (fun ws done =>
-      .stackalloc 2448 16 (ts := [i64]) (fun hs done1 =>
+      .stackalloc 2752 16 (ts := [i64]) (fun hs done1 =>
         .stackalloc 8 16 (ts := [i64]) (fun lp done2 =>
           .stackalloc 8 16 (ts := [i64]) (fun u8p done3 =>
             .call "bssl_drv_record_and_ks_impl" (as := [i64, i64, i64, i64, i64]) (bs := [i64])
@@ -801,8 +825,8 @@ private def bsslDrvRecordKsFn : Fn :=
 
 private def bsslDrvHandshakeFsmFn : Fn :=
   let body : Func [i64] [i64] := fun _ _ (mode, ()) =>
-    .stackalloc 4352 16 (ts := [i64]) (fun ws done =>
-      .stackalloc 2448 16 (ts := [i64]) (fun hs done1 =>
+    .stackalloc 4608 16 (ts := [i64]) (fun ws done =>
+      .stackalloc 2752 16 (ts := [i64]) (fun hs done1 =>
         .stackalloc 8 16 (ts := [i64]) (fun lp done2 =>
           .call "bssl_drv_handshake_fsm_impl" (as := [i64, i64, i64, i64]) (bs := [i64])
             (.var ws, .var hs, .var lp, .var mode, ()) fun (r, ()) =>
@@ -815,8 +839,8 @@ private def bsslDrvHandshakeFsmFn : Fn :=
 private def bsslDrvWireLoopbackFn : Fn :=
   let body : Func [i64] [i64] := fun _ _ (_mode, ()) =>
     .stackalloc 20480 16 (ts := [i64]) (fun ws done =>
-      .stackalloc 2448 16 (ts := [i64]) (fun cli done1 =>
-        .stackalloc 2576 16 (ts := [i64]) (fun srv done2 =>
+      .stackalloc 2752 16 (ts := [i64]) (fun cli done1 =>
+        .stackalloc 2880 16 (ts := [i64]) (fun srv done2 =>
           .stackalloc 80 16 (ts := [i64]) (fun cred done3 =>
             .stackalloc 8 16 (ts := [i64]) (fun lp done4 =>
               .call "bssl_drv_wire_loopback_impl" (as := [i64, i64, i64, i64, i64]) (bs := [i64])
@@ -987,7 +1011,7 @@ private def runCmdChecked (label : String) (cmd : String) (args : Array String) 
 
 /-! ## 5. Kernel `#assert_std3` Audits -/
 
-#assert_std3 bssl_handshake_struct_sizeof_2448
+#assert_std3 bssl_handshake_struct_sizeof_2752
 #assert_std3 bsslTls13FullMod_ok
 #assert_std3 bsslTls13FullMod_no_callTables
 #assert_std3 bsslTls13FullMod_uses_callInd
