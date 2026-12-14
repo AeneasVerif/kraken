@@ -1,0 +1,17 @@
+# One per line: <module to import> <fully qualified constant>.
+# NumOpt/Slvs verified Krawczyk, Neumann-series invertibility, exact DOF, Banach contraction,
+# and High-m Parametric GD&T #certifyBox sheet-persistence theory (CReal, <= std3, 0 Mathlib, 0 sorry).
+
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CRealMat LeanQbe.T.Examples.NumOpt.Slvs.Spec.neumann_invertible
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CRealMat LeanQbe.T.Examples.NumOpt.Slvs.Spec.neumann_factor_invertible
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CRealMat LeanQbe.T.Examples.NumOpt.Slvs.Spec.full_row_rank_and_dof
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CRealMat LeanQbe.T.Examples.NumOpt.Slvs.Spec.banach_contraction_box
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.KrawczykMath LeanQbe.T.Examples.NumOpt.Slvs.Spec.dag_slope_identity
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.KrawczykMath LeanQbe.T.Examples.NumOpt.Slvs.Spec.dag_iv_eval_sound
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.KrawczykMath LeanQbe.T.Examples.NumOpt.Slvs.Spec.dag_iv_slope_sound
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.KrawczykMath LeanQbe.T.Examples.NumOpt.Slvs.Spec.krawczyk_core
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.KrawczykMath LeanQbe.T.Examples.NumOpt.Slvs.Spec.krawczyk_existence_uniqueness_dof
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Spec.certifyBox_parametric_krawczyk
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Spec.certifyBox_root_lipschitz
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Spec.param_sensitivity_of_dag_slopes
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Spec.certifyBox_root_sheet
