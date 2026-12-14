@@ -1782,6 +1782,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xFetchLockstep
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xSumArrayDatapath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.AmbaBus
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioCoreProofs
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioHardwareBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioImemLoadHw
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioIsaProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Handoff
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreSpec
