@@ -227,7 +227,6 @@ static void cbb_on_error(CBB *cbb) {
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_flush (L194-L286)
-// -- intentional deviation [BSSL-DEV-010]: encoders migrating to child CBB
 extern \"C\" i32 bssl_cbb_flush(CBB *cbb) {
   if (cbb == nullptr) return 0;
   cbb_buffer_st *base = cbb_get_base(cbb);

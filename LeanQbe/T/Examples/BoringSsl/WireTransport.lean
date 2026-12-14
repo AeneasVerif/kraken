@@ -691,7 +691,6 @@ extern \"C\" i32 bssl_tls13_app_recv_record(
   if (hs->dead != 0u || hs->state != BSSL_STATE_DONE) {
     return -static_cast<i32>(BSSL_AD_INTERNAL_ERROR);
   }
-  // -- frontend-blocked [C0PP-GAP-004]: u8[1] array avoids scalar &local
   u8 ctype[1];
   ctype[0] = 0u;
   i64 orc = bssl_tls_open_record(&hs->read_aead, rec, rec_len, out_pt, out_len, &ctype[0]);

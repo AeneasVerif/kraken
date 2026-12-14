@@ -19,6 +19,8 @@ public import LeanQbe.T.Examples.Crypto.Sha512.CtxProofs
 public import LeanQbe.T.Examples.Crypto.Sha512.CtxProofsCt
 public import LeanQbe.T.Examples.Crypto.Ed25519.Proofs
 public import LeanQbe.T.Examples.Crypto.Ed25519.ProofsCT
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.BoringSslProofs
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.BoringSslCtProofs
 public import LeanQbe.T.Examples.BoringSsl.Spec
 public import LeanQbe.T.Examples.BoringSsl.Types
 public import LeanQbe.T.Examples.BoringSsl.FullMod
@@ -50,6 +52,7 @@ namespace LeanQbe.T.Examples.BoringSsl.Proofs.Base
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.SemExt LeanQbe.T.Examples.Crypto
+open LeanQbe.T.Examples.FiatCrypto
 open LeanQbe.T.Examples.BoringSsl.Spec LeanQbe.T.Examples.BoringSsl.Types
 open LeanQbe.T.Examples.BoringSsl.FullMod
 open scoped LeanQbe.T.FC
@@ -447,19 +450,23 @@ public theorem roMethodField_load (ro : RoState) (tblPtr fnPtr : BitVec 64) (bs 
 @[expose] public def bsslSha512ExtraNames : List Sym := bsslSha512ExtraFns.map Fn.name
 @[expose] public def bsslEd25519ExtraNames : List Sym := bsslEd25519ExtraFns.map Fn.name
 
-@[expose] public def bsslDispatch7 {α : Type _} (f : Sym) (e1 e2 e3 e4 e5 e6 e7 : α) : α :=
+@[expose] public def bsslP256Names : List Sym := P256Ecc.p256BsslFns.map Fn.name
+
+@[expose] public def bsslDispatch8 {α : Type _} (f : Sym) (e1 e2 e3 e4 e5 e6 e7 e8 : α) : α :=
   if f ∈ bsslHmacNames then e1 else if f ∈ bsslSha384Names then e2
   else if f ∈ bsslAesNames then e3 else if f ∈ bsslChachaNames then e4
-  else if f ∈ bsslX25519Names then e5 else if f ∈ bsslSha512ExtraNames then e6 else e7
+  else if f ∈ bsslX25519Names then e5 else if f ∈ bsslSha512ExtraNames then e6
+  else if f ∈ bsslEd25519ExtraNames then e7 else e8
 
 @[expose] public def bsslCryptoBaseEnv : Env := fun f as bs =>
-  bsslDispatch7 f (HmacHkdf.bsslHmacHkdfEnv f as bs) (Sha384.boringSha384Env f as bs)
+  bsslDispatch8 f (HmacHkdf.bsslHmacHkdfEnv f as bs) (Sha384.boringSha384Env f as bs)
     (AesGcm.aesGcmBsslEnv f as bs) (ChaChaPoly.chaChaPolyBsslEnv f as bs)
     (X25519.x25519BsslEnv f as bs) (Sha512.Ctx.sha512CtxEnv f as bs) (Ed25519.ed25519Env f as bs)
+    (P256Ecc.p256BsslEnv f as bs)
 
 @[expose] public noncomputable def bsslCryptoBaseCtEnv : WpEnvG LeakTrace where
   call f as bs xs m tr Q X :=
-    bsslDispatch7 f (HmacHkdf.bsslHmacHkdfCtEnv.call f as bs xs m tr Q X)
+    bsslDispatch8 f (HmacHkdf.bsslHmacHkdfCtEnv.call f as bs xs m tr Q X)
       (Sha384.boringSha384CtEnv.call f as bs xs m tr Q X)
       (AesGcm.aesGcmBsslCtEnv.call f as bs xs m tr Q X)
       (ChaChaPoly.chaChaPolyBsslCtEnv.call f as bs xs m tr Q X)
@@ -467,10 +474,14 @@ public theorem roMethodField_load (ro : RoState) (tblPtr fnPtr : BitVec 64) (bs 
        Ed25519.ed25519CtEnv.call f as bs xs m tr Q X)
       (Sha512.Ctx.sha512CtxCtEnv.call f as bs xs m tr Q X)
       (Ed25519.ed25519CtEnv.call f as bs xs m tr Q X)
+      (P256Ecc.p256BsslCtEnv.call f as bs xs m tr Q X)
 
+private theorem nd7 : (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames ++
+    bsslX25519Names ++ bsslSha512ExtraNames ++ bsslEd25519ExtraNames ++ bsslP256Names).Nodup :=
+  listNodup_nodup (by t_kernel_rfl)
 private theorem nd6 : (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames ++
     bsslX25519Names ++ bsslSha512ExtraNames ++ bsslEd25519ExtraNames).Nodup :=
-  listNodup_nodup (by t_kernel_rfl)
+  (List.nodup_append.mp nd7).1
 private theorem nd5 : (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames ++
     bsslX25519Names ++ bsslSha512ExtraNames).Nodup := (List.nodup_append.mp nd6).1
 private theorem nd4 : (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames ++
@@ -482,30 +493,35 @@ private theorem nd2 : (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames).Nodup :
 private theorem nd1 : (bsslHmacNames ++ bsslSha384Names).Nodup := (List.nodup_append.mp nd2).1
 private theorem nmR {α} {xs ys : List α} {a : α} (h : (xs ++ ys).Nodup) (ha : a ∈ ys) : a ∉ xs :=
   fun hx => (List.nodup_append.mp h).2.2 a hx a ha rfl
-private theorem disp1 {α} {f} (h : f ∈ bsslHmacNames) (a b c d e g k : α) :
-    bsslDispatch7 f a b c d e g k = a := ite_eq_left h
-private theorem disp2 {α} {f} (h : f ∈ bsslSha384Names) (a b c d e g k : α) :
-    bsslDispatch7 f a b c d e g k = b := by simp [bsslDispatch7, nmR nd1 h, h]
-private theorem disp3 {α} {f} (h : f ∈ bsslAesNames) (a b c d e g k : α) :
-    bsslDispatch7 f a b c d e g k = c := by
+private theorem disp1 {α} {f} (h : f ∈ bsslHmacNames) (a b c d e g k p : α) :
+    bsslDispatch8 f a b c d e g k p = a := ite_eq_left h
+private theorem disp2 {α} {f} (h : f ∈ bsslSha384Names) (a b c d e g k p : α) :
+    bsslDispatch8 f a b c d e g k p = b := by simp [bsslDispatch8, nmR nd1 h, h]
+private theorem disp3 {α} {f} (h : f ∈ bsslAesNames) (a b c d e g k p : α) :
+    bsslDispatch8 f a b c d e g k p = c := by
   have h1 := nmR nd2 h; simp only [List.mem_append, not_or] at h1
-  simp [bsslDispatch7, h1.1, h1.2, h]
-private theorem disp4 {α} {f} (h : f ∈ bsslChachaNames) (a b c d e g k : α) :
-    bsslDispatch7 f a b c d e g k = d := by
+  simp [bsslDispatch8, h1.1, h1.2, h]
+private theorem disp4 {α} {f} (h : f ∈ bsslChachaNames) (a b c d e g k p : α) :
+    bsslDispatch8 f a b c d e g k p = d := by
   have h1 := nmR nd3 h; simp only [List.mem_append, not_or] at h1
-  simp [bsslDispatch7, h1.1.1, h1.1.2, h1.2, h]
-private theorem disp5 {α} {f} (h : f ∈ bsslX25519Names) (a b c d e g k : α) :
-    bsslDispatch7 f a b c d e g k = e := by
+  simp [bsslDispatch8, h1.1.1, h1.1.2, h1.2, h]
+private theorem disp5 {α} {f} (h : f ∈ bsslX25519Names) (a b c d e g k p : α) :
+    bsslDispatch8 f a b c d e g k p = e := by
   have h1 := nmR nd4 h; simp only [List.mem_append, not_or] at h1
-  simp [bsslDispatch7, h1.1.1.1, h1.1.1.2, h1.1.2, h1.2, h]
-private theorem disp6 {α} {f} (h : f ∈ bsslSha512ExtraNames) (a b c d e g k : α) :
-    bsslDispatch7 f a b c d e g k = g := by
+  simp [bsslDispatch8, h1.1.1.1, h1.1.1.2, h1.1.2, h1.2, h]
+private theorem disp6 {α} {f} (h : f ∈ bsslSha512ExtraNames) (a b c d e g k p : α) :
+    bsslDispatch8 f a b c d e g k p = g := by
   have h1 := nmR nd5 h; simp only [List.mem_append, not_or] at h1
-  simp [bsslDispatch7, h1.1.1.1.1, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2, h]
-private theorem disp7 {α} {f} (h : f ∈ bsslEd25519ExtraNames) (a b c d e g k : α) :
-    bsslDispatch7 f a b c d e g k = k := by
+  simp [bsslDispatch8, h1.1.1.1.1, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2, h]
+private theorem disp7 {α} {f} (h : f ∈ bsslEd25519ExtraNames) (a b c d e g k p : α) :
+    bsslDispatch8 f a b c d e g k p = k := by
   have h1 := nmR nd6 h; simp only [List.mem_append, not_or] at h1
-  simp [bsslDispatch7, h1.1.1.1.1.1, h1.1.1.1.1.2, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2]
+  simp [bsslDispatch8, h1.1.1.1.1.1, h1.1.1.1.1.2, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2, h]
+private theorem disp8 {α} {f} (h : f ∈ bsslP256Names) (a b c d e g k p : α) :
+    bsslDispatch8 f a b c d e g k p = p := by
+  have h1 := nmR nd7 h; simp only [List.mem_append, not_or] at h1
+  simp [bsslDispatch8, h1.1.1.1.1.1.1, h1.1.1.1.1.1.2, h1.1.1.1.1.2, h1.1.1.1.2,
+    h1.1.1.2, h1.1.2, h1.2]
 
 private theorem sha512Ext_cOk :
     Module.checkFnsCallsOk [] [] (Sha384.boringSha384Fns.map Fn.sig) bsslSha512ExtraFns = true := by
@@ -557,34 +573,39 @@ public theorem bsslTls13FullMod_calls_ro_wf_ok :
   rw [bsslTls13FullMod, bsslTls13FullFns] at hsplit
   rcases split_app hsplit with ⟨_, hBase⟩ | ⟨preC, hC, rfl⟩
   · rw [bsslCryptoBaseFns] at hBase
-    rcases split_app hBase with ⟨_, h16⟩ | ⟨pre7, h7, rfl⟩
-    · rcases split_app h16 with ⟨_, h15⟩ | ⟨pre6, h6, rfl⟩
-      · rcases split_app h15 with ⟨_, h14⟩ | ⟨pre5, h5, rfl⟩
-        · rcases split_app h14 with ⟨_, h13⟩ | ⟨pre4, h4, rfl⟩
-          · rcases split_app h13 with ⟨_, h12⟩ | ⟨pre3, h3, rfl⟩
-            · rcases split_app h12 with ⟨_, h1⟩ | ⟨pre2, h2, rfl⟩
-              · exact submod_wf (pfx := []) HmacHkdf.bsslHmacHkdfMod_ok rfl rfl h1 hro
-              · exact submod_wf (pfx := HmacHkdf.bsslHmacHkdfFns)
-                  Sha384.boringSha384Mod_ok rfl rfl h2 hro
-            · exact submod_wf (pfx := HmacHkdf.bsslHmacHkdfFns ++ Sha384.boringSha384Fns)
-                AesGcm.aesGcmBsslMod_ok rfl rfl h3 hro
+    rcases split_app hBase with ⟨_, h17⟩ | ⟨pre8, h8, rfl⟩
+    · rcases split_app h17 with ⟨_, h16⟩ | ⟨pre7, h7, rfl⟩
+      · rcases split_app h16 with ⟨_, h15⟩ | ⟨pre6, h6, rfl⟩
+        · rcases split_app h15 with ⟨_, h14⟩ | ⟨pre5, h5, rfl⟩
+          · rcases split_app h14 with ⟨_, h13⟩ | ⟨pre4, h4, rfl⟩
+            · rcases split_app h13 with ⟨_, h12⟩ | ⟨pre3, h3, rfl⟩
+              · rcases split_app h12 with ⟨_, h1⟩ | ⟨pre2, h2, rfl⟩
+                · exact submod_wf (pfx := []) HmacHkdf.bsslHmacHkdfMod_ok rfl rfl h1 hro
+                · exact submod_wf (pfx := HmacHkdf.bsslHmacHkdfFns)
+                    Sha384.boringSha384Mod_ok rfl rfl h2 hro
+              · exact submod_wf (pfx := HmacHkdf.bsslHmacHkdfFns ++ Sha384.boringSha384Fns)
+                  AesGcm.aesGcmBsslMod_ok rfl rfl h3 hro
+            · exact submod_wf (pfx := HmacHkdf.bsslHmacHkdfFns ++ Sha384.boringSha384Fns ++
+                AesGcm.aesGcmBsslFns) ChaChaPoly.chaChaPolyBsslMod_ok rfl rfl h4 hro
           · exact submod_wf (pfx := HmacHkdf.bsslHmacHkdfFns ++ Sha384.boringSha384Fns ++
-              AesGcm.aesGcmBsslFns) ChaChaPoly.chaChaPolyBsslMod_ok rfl rfl h4 hro
-        · exact submod_wf (pfx := HmacHkdf.bsslHmacHkdfFns ++ Sha384.boringSha384Fns ++
-            AesGcm.aesGcmBsslFns ++ ChaChaPoly.chaChaPolyBsslFns)
-            X25519.x25519BsslMod_ok rfl rfl h5 hro
-      · have hc := Module.checkFnsCallsOk_ok [] [] (HmacHkdf.bsslHmacHkdfFns ++
+              AesGcm.aesGcmBsslFns ++ ChaChaPoly.chaChaPolyBsslFns)
+              X25519.x25519BsslMod_ok rfl rfl h5 hro
+        · have hc := Module.checkFnsCallsOk_ok [] [] (HmacHkdf.bsslHmacHkdfFns ++
+            Sha384.boringSha384Fns ++ AesGcm.aesGcmBsslFns ++ ChaChaPoly.chaChaPolyBsslFns ++
+            X25519.x25519BsslFns) bsslSha512ExtraFns pre6 fn _ sha512Ext_fcOk h6
+          exact ⟨Sha512.Ctx.sha512CtxMod_allWf fn (sha512Extra_mem_ctx (h6 ▸ by simp)),
+            by simpa [List.map_append] using hc, hro⟩
+      · have hm : fn ∈ bsslEd25519ExtraFns := h7 ▸ by simp
+        obtain ⟨epre, epost, hesp⟩ := List.append_of_mem (List.mem_of_mem_drop hm)
+        have hc := Module.checkFnsCallsOk_ok [] [] (HmacHkdf.bsslHmacHkdfFns ++
           Sha384.boringSha384Fns ++ AesGcm.aesGcmBsslFns ++ ChaChaPoly.chaChaPolyBsslFns ++
-          X25519.x25519BsslFns) bsslSha512ExtraFns pre6 fn _ sha512Ext_fcOk h6
-        exact ⟨Sha512.Ctx.sha512CtxMod_allWf fn (sha512Extra_mem_ctx (h6 ▸ by simp)),
+          X25519.x25519BsslFns ++ bsslSha512ExtraFns) bsslEd25519ExtraFns pre7 fn _
+          ed25519Ext_fcOk h7
+        exact ⟨(Ed25519.ed25519Mod_ok.fnsOk epre fn epost hesp).1,
           by simpa [List.map_append] using hc, hro⟩
-    · have hm : fn ∈ bsslEd25519ExtraFns := h7 ▸ by simp
-      obtain ⟨epre, epost, hesp⟩ := List.append_of_mem (List.mem_of_mem_drop hm)
-      have hc := Module.checkFnsCallsOk_ok [] [] (HmacHkdf.bsslHmacHkdfFns ++
-        Sha384.boringSha384Fns ++ AesGcm.aesGcmBsslFns ++ ChaChaPoly.chaChaPolyBsslFns ++
-        X25519.x25519BsslFns ++ bsslSha512ExtraFns) bsslEd25519ExtraFns pre7 fn _ ed25519Ext_fcOk h7
-      exact ⟨(Ed25519.ed25519Mod_ok.fnsOk epre fn epost hesp).1,
-        by simpa [List.map_append] using hc, hro⟩
+    · exact submod_wf (pfx := HmacHkdf.bsslHmacHkdfFns ++ Sha384.boringSha384Fns ++
+        AesGcm.aesGcmBsslFns ++ ChaChaPoly.chaChaPolyBsslFns ++ X25519.x25519BsslFns ++
+        bsslSha512ExtraFns ++ bsslEd25519ExtraFns) P256Ecc.p256BsslMod_ok rfl rfl h8 hro
   · have hc := Module.checkFnsCallsOk_ok [] [] bsslCryptoBaseFns bsslC0ppFns preC fn post
       c0pp_callsOk hC
     exact ⟨c0pp_wf fn (hC ▸ by simp), by simpa [List.map_append] using hc, hro⟩
@@ -695,6 +716,8 @@ private theorem mem_b4 {f} (h : f ∈ ChaChaPoly.chaChaPolyBsslMod.fns) : f ∈ 
   change f ∈ ChaChaPoly.chaChaPolyBsslFns at h; simp [bsslCryptoBaseFns, h]
 private theorem mem_b5 {f} (h : f ∈ X25519.x25519BsslMod.fns) : f ∈ bsslCryptoBaseFns := by
   change f ∈ X25519.x25519BsslFns at h; simp [bsslCryptoBaseFns, h]
+private theorem mem_b8 {f} (h : f ∈ P256Ecc.p256BsslMod.fns) : f ∈ bsslCryptoBaseFns := by
+  change f ∈ P256Ecc.p256BsslFns at h; simp [bsslCryptoBaseFns, h]
 
 public theorem bsslCryptoBase_wpRoInd (ro : RoState) (Ψ : CodeSpecEnv)
     {Γ : Env} (hsub : ∀ g as bs xs m P E,
@@ -707,54 +730,58 @@ public theorem bsslCryptoBase_wpRoInd (ro : RoState) (Ψ : CodeSpecEnv)
       bsslCryptoBaseEnv g.name g.as g.rs ys m' P E → Γ g.name g.as g.rs ys m' P E :=
     fun g hg ys m' P E h => hsub _ _ _ ys m' P E ⟨g, hg, rfl, rfl, rfl⟩ h
   rw [bsslCryptoBaseFns] at hfn
-  rcases List.mem_append.mp hfn with h16 | h7
-  · rcases List.mem_append.mp h16 with h15 | h6
-    · rcases List.mem_append.mp h15 with h14 | h5
-      · rcases List.mem_append.mp h14 with h13 | h4
-        · rcases List.mem_append.mp h13 with h12 | h3
-          · rcases List.mem_append.mp h12 with h1 | h2
-            · exact lift_wp_mod HmacHkdf.bsslHmacHkdfMod_ok rfl rfl ro Ψ h1 hspec hs'
-                (fun _ => mem_b1) (fun _ hf => disp1 (List.mem_map_of_mem hf) _ _ _ _ _ _ _)
-            · exact lift_wp_mod Sha384.boringSha384Mod_ok rfl rfl ro Ψ h2 hspec hs'
-                (fun _ => mem_b2) (fun _ hf => disp2 (List.mem_map_of_mem hf) _ _ _ _ _ _ _)
-          · exact lift_wp_mod AesGcm.aesGcmBsslMod_ok rfl rfl ro Ψ h3 hspec hs'
-              (fun _ => mem_b3) (fun _ hf => disp3 (List.mem_map_of_mem hf) _ _ _ _ _ _ _)
-        · exact lift_wp_mod ChaChaPoly.chaChaPolyBsslMod_ok rfl rfl ro Ψ h4 hspec hs'
-            (fun _ => mem_b4) (fun _ hf => disp4 (List.mem_map_of_mem hf) _ _ _ _ _ _ _)
-      · exact lift_wp_mod X25519.x25519BsslMod_ok rfl rfl ro Ψ h5 hspec hs'
-          (fun _ => mem_b5) (fun _ hf => disp5 (List.mem_map_of_mem hf) _ _ _ _ _ _ _)
-    · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h6
-      obtain ⟨sp, st, hctx⟩ := List.append_of_mem (sha512Extra_mem_ctx h6)
-      rw [bsslCryptoBaseEnv, disp6 (List.mem_map_of_mem h6)] at hspec
-      have hok := Sha512.Ctx.sha512CtxMod_ok.fnsOk sp fn st hctx
-      have hc := Module.checkFnsCallsOk_ok [] [] Sha384.boringSha384Fns bsslSha512ExtraFns pre fn
-        post sha512Ext_cOk hsp
-      exact lift_wp_core (fs := Sha384.boringSha384Fns ++ pre) hok.1 (by simpa using hc)
-        (by simpa [Sha512.Ctx.sha512CtxMod] using Sha512.Ctx.sha512CtxMod_ok.wp_restrict hctx hspec)
+  rcases List.mem_append.mp hfn with h17 | h8
+  · rcases List.mem_append.mp h17 with h16 | h7
+    · rcases List.mem_append.mp h16 with h15 | h6
+      · rcases List.mem_append.mp h15 with h14 | h5
+        · rcases List.mem_append.mp h14 with h13 | h4
+          · rcases List.mem_append.mp h13 with h12 | h3
+            · rcases List.mem_append.mp h12 with h1 | h2
+              · exact lift_wp_mod HmacHkdf.bsslHmacHkdfMod_ok rfl rfl ro Ψ h1 hspec hs'
+                  (fun _ => mem_b1) (fun _ hf => disp1 (List.mem_map_of_mem hf) _ _ _ _ _ _ _ _)
+              · exact lift_wp_mod Sha384.boringSha384Mod_ok rfl rfl ro Ψ h2 hspec hs'
+                  (fun _ => mem_b2) (fun _ hf => disp2 (List.mem_map_of_mem hf) _ _ _ _ _ _ _ _)
+            · exact lift_wp_mod AesGcm.aesGcmBsslMod_ok rfl rfl ro Ψ h3 hspec hs'
+                (fun _ => mem_b3) (fun _ hf => disp3 (List.mem_map_of_mem hf) _ _ _ _ _ _ _ _)
+          · exact lift_wp_mod ChaChaPoly.chaChaPolyBsslMod_ok rfl rfl ro Ψ h4 hspec hs'
+              (fun _ => mem_b4) (fun _ hf => disp4 (List.mem_map_of_mem hf) _ _ _ _ _ _ _ _)
+        · exact lift_wp_mod X25519.x25519BsslMod_ok rfl rfl ro Ψ h5 hspec hs'
+            (fun _ => mem_b5) (fun _ hf => disp5 (List.mem_map_of_mem hf) _ _ _ _ _ _ _ _)
+      · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h6
+        obtain ⟨sp, st, hctx⟩ := List.append_of_mem (sha512Extra_mem_ctx h6)
+        rw [bsslCryptoBaseEnv, disp6 (List.mem_map_of_mem h6)] at hspec
+        have hok := Sha512.Ctx.sha512CtxMod_ok.fnsOk sp fn st hctx
+        have hc := Module.checkFnsCallsOk_ok [] [] Sha384.boringSha384Fns bsslSha512ExtraFns pre fn
+          post sha512Ext_cOk hsp
+        exact lift_wp_core (fs := Sha384.boringSha384Fns ++ pre) hok.1 (by simpa using hc)
+          (by simpa [Sha512.Ctx.sha512CtxMod] using
+            Sha512.Ctx.sha512CtxMod_ok.wp_restrict hctx hspec)
+          fun g hg _ _ _ _ hG => by
+            rcases List.mem_append.mp hg with h384 | hp
+            · exact hs' g (by simp [bsslCryptoBaseFns, h384]) (by
+                rw [bsslCryptoBaseEnv, disp2 (List.mem_map_of_mem h384)]
+                exact sha512CtxEnv_imp_384 h384 hG)
+            · have he : g ∈ bsslSha512ExtraFns := hsp ▸ List.mem_append_left _ hp
+              exact hs' g (by simp [bsslCryptoBaseFns, he])
+                (by rw [bsslCryptoBaseEnv, disp6 (List.mem_map_of_mem he)]; exact hG)
+    · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h7
+      obtain ⟨ep, et, hed⟩ := List.append_of_mem (List.mem_of_mem_drop h7)
+      rw [bsslCryptoBaseEnv, disp7 (List.mem_map_of_mem h7)] at hspec
+      have hok := Ed25519.ed25519Mod_ok.fnsOk ep fn et hed
+      have hc := Module.checkFnsCallsOk_ok [] [] X25519.x25519BsslFns bsslEd25519ExtraFns pre fn
+        post ed25519Ext_cOk hsp
+      exact lift_wp_core (fs := X25519.x25519BsslFns ++ pre) hok.1 (by simpa using hc)
+        (by simpa [Ed25519.ed25519Mod] using Ed25519.ed25519Mod_ok.wp_restrict hed hspec)
         fun g hg _ _ _ _ hG => by
-          rcases List.mem_append.mp hg with h384 | hp
-          · exact hs' g (by simp [bsslCryptoBaseFns, h384]) (by
-              rw [bsslCryptoBaseEnv, disp2 (List.mem_map_of_mem h384)]
-              exact sha512CtxEnv_imp_384 h384 hG)
-          · have he : g ∈ bsslSha512ExtraFns := hsp ▸ List.mem_append_left _ hp
+          rcases List.mem_append.mp hg with hx | hp
+          · exact hs' g (by simp [bsslCryptoBaseFns, hx]) (by
+              rw [bsslCryptoBaseEnv, disp5 (List.mem_map_of_mem hx)]
+              exact ed25519Env_imp_x25519 hx hG)
+          · have he : g ∈ bsslEd25519ExtraFns := hsp ▸ List.mem_append_left _ hp
             exact hs' g (by simp [bsslCryptoBaseFns, he])
-              (by rw [bsslCryptoBaseEnv, disp6 (List.mem_map_of_mem he)]; exact hG)
-  · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h7
-    obtain ⟨ep, et, hed⟩ := List.append_of_mem (List.mem_of_mem_drop h7)
-    rw [bsslCryptoBaseEnv, disp7 (List.mem_map_of_mem h7)] at hspec
-    have hok := Ed25519.ed25519Mod_ok.fnsOk ep fn et hed
-    have hc := Module.checkFnsCallsOk_ok [] [] X25519.x25519BsslFns bsslEd25519ExtraFns pre fn
-      post ed25519Ext_cOk hsp
-    exact lift_wp_core (fs := X25519.x25519BsslFns ++ pre) hok.1 (by simpa using hc)
-      (by simpa [Ed25519.ed25519Mod] using Ed25519.ed25519Mod_ok.wp_restrict hed hspec)
-      fun g hg _ _ _ _ hG => by
-        rcases List.mem_append.mp hg with hx | hp
-        · exact hs' g (by simp [bsslCryptoBaseFns, hx]) (by
-            rw [bsslCryptoBaseEnv, disp5 (List.mem_map_of_mem hx)]
-            exact ed25519Env_imp_x25519 hx hG)
-        · have he : g ∈ bsslEd25519ExtraFns := hsp ▸ List.mem_append_left _ hp
-          exact hs' g (by simp [bsslCryptoBaseFns, he])
-            (by rw [bsslCryptoBaseEnv, disp7 (List.mem_map_of_mem he)]; exact hG)
+              (by rw [bsslCryptoBaseEnv, disp7 (List.mem_map_of_mem he)]; exact hG)
+  · exact lift_wp_mod P256Ecc.p256BsslMod_ok rfl rfl ro Ψ h8 hspec hs'
+      (fun _ => mem_b8) (fun _ hf => disp8 (List.mem_map_of_mem hf) _ _ _ _ _ _ _ _)
 
 private theorem lift_ct_mod {M : Module} {Γ_fn : Env} {Γ₀ Γ : WpEnvG LeakTrace}
     (hM : ModuleOk Γ_fn M) (hExt : M.externs = []) (hEx : M.exits = [])
@@ -789,90 +816,98 @@ public theorem bsslCryptoBase_ct_wpGenRo (ro : RoState) (Ψ : CodeSpecEnvG LeakT
       Γ.call g.name g.as g.rs ys m' tr' P E :=
     fun g hg ys m' tr' P E h => hsub _ _ _ ys m' tr' P E ⟨g, hg, rfl, rfl, rfl⟩ h
   rw [bsslCryptoBaseFns] at hfn
-  rcases List.mem_append.mp hfn with h16 | h7
-  · rcases List.mem_append.mp h16 with h15 | h6
-    · rcases List.mem_append.mp h15 with h14 | h5
-      · rcases List.mem_append.mp h14 with h13 | h4
-        · rcases List.mem_append.mp h13 with h12 | h3
-          · rcases List.mem_append.mp h12 with h1 | h2
-            · exact lift_ct_mod HmacHkdf.bsslHmacHkdfMod_ok rfl rfl
+  rcases List.mem_append.mp hfn with h17 | h8
+  · rcases List.mem_append.mp h17 with h16 | h7
+    · rcases List.mem_append.mp h16 with h15 | h6
+      · rcases List.mem_append.mp h15 with h14 | h5
+        · rcases List.mem_append.mp h14 with h13 | h4
+          · rcases List.mem_append.mp h13 with h12 | h3
+            · rcases List.mem_append.mp h12 with h1 | h2
+              · exact lift_ct_mod HmacHkdf.bsslHmacHkdfMod_ok rfl rfl
+                  (fun f hf => let ⟨p, q, h⟩ := List.append_of_mem hf
+                    (HmacHkdf.bsslHmacHkdfMod_ct_ok.fnsOk p f q h).2.2) ro Ψ h1
+                  (by dsimp only [bsslCryptoBaseCtEnv] at hspec
+                      rwa [disp1 (List.mem_map_of_mem h1)] at hspec) hs' (fun _ => mem_b1)
+                  (fun _ hf _ _ _ _ _ h => by
+                    change bsslDispatch8 _ _ _ _ _ _ _ _ _; rwa [disp1 (List.mem_map_of_mem hf)])
+              · exact lift_ct_mod Sha384.boringSha384Mod_ok rfl rfl
+                  (fun f hf => let ⟨p, q, h⟩ := List.append_of_mem hf
+                    (Sha384.boringSha384Mod_ct_ok.fnsOk p f q h).2.2) ro Ψ h2
+                  (by dsimp only [bsslCryptoBaseCtEnv] at hspec
+                      rwa [disp2 (List.mem_map_of_mem h2)] at hspec) hs' (fun _ => mem_b2)
+                  (fun _ hf _ _ _ _ _ h => by
+                    change bsslDispatch8 _ _ _ _ _ _ _ _ _; rwa [disp2 (List.mem_map_of_mem hf)])
+            · exact lift_ct_mod AesGcm.aesGcmBsslMod_ok rfl rfl
                 (fun f hf => let ⟨p, q, h⟩ := List.append_of_mem hf
-                  (HmacHkdf.bsslHmacHkdfMod_ct_ok.fnsOk p f q h).2.2) ro Ψ h1
+                  (AesGcm.aesGcmBsslMod_ct_ok.fnsOk p f q h).2.2) ro Ψ h3
                 (by dsimp only [bsslCryptoBaseCtEnv] at hspec
-                    rwa [disp1 (List.mem_map_of_mem h1)] at hspec) hs' (fun _ => mem_b1)
+                    rwa [disp3 (List.mem_map_of_mem h3)] at hspec) hs' (fun _ => mem_b3)
                 (fun _ hf _ _ _ _ _ h => by
-                  change bsslDispatch7 _ _ _ _ _ _ _ _; rwa [disp1 (List.mem_map_of_mem hf)])
-            · exact lift_ct_mod Sha384.boringSha384Mod_ok rfl rfl
-                (fun f hf => let ⟨p, q, h⟩ := List.append_of_mem hf
-                  (Sha384.boringSha384Mod_ct_ok.fnsOk p f q h).2.2) ro Ψ h2
-                (by dsimp only [bsslCryptoBaseCtEnv] at hspec
-                    rwa [disp2 (List.mem_map_of_mem h2)] at hspec) hs' (fun _ => mem_b2)
-                (fun _ hf _ _ _ _ _ h => by
-                  change bsslDispatch7 _ _ _ _ _ _ _ _; rwa [disp2 (List.mem_map_of_mem hf)])
-          · exact lift_ct_mod AesGcm.aesGcmBsslMod_ok rfl rfl
+                  change bsslDispatch8 _ _ _ _ _ _ _ _ _; rwa [disp3 (List.mem_map_of_mem hf)])
+          · exact lift_ct_mod ChaChaPoly.chaChaPolyBsslMod_ok rfl rfl
               (fun f hf => let ⟨p, q, h⟩ := List.append_of_mem hf
-                (AesGcm.aesGcmBsslMod_ct_ok.fnsOk p f q h).2.2) ro Ψ h3
+                (ChaChaPoly.chaChaPolyBsslMod_ct_ok.fnsOk p f q h).2.2) ro Ψ h4
               (by dsimp only [bsslCryptoBaseCtEnv] at hspec
-                  rwa [disp3 (List.mem_map_of_mem h3)] at hspec) hs' (fun _ => mem_b3)
+                  rwa [disp4 (List.mem_map_of_mem h4)] at hspec) hs' (fun _ => mem_b4)
               (fun _ hf _ _ _ _ _ h => by
-                change bsslDispatch7 _ _ _ _ _ _ _ _; rwa [disp3 (List.mem_map_of_mem hf)])
-        · exact lift_ct_mod ChaChaPoly.chaChaPolyBsslMod_ok rfl rfl
-            (fun f hf => let ⟨p, q, h⟩ := List.append_of_mem hf
-              (ChaChaPoly.chaChaPolyBsslMod_ct_ok.fnsOk p f q h).2.2) ro Ψ h4
-            (by dsimp only [bsslCryptoBaseCtEnv] at hspec
-                rwa [disp4 (List.mem_map_of_mem h4)] at hspec) hs' (fun _ => mem_b4)
-            (fun _ hf _ _ _ _ _ h => by
-              change bsslDispatch7 _ _ _ _ _ _ _ _; rwa [disp4 (List.mem_map_of_mem hf)])
-      · dsimp only [bsslCryptoBaseCtEnv] at hspec; rw [disp5 (List.mem_map_of_mem h5)] at hspec
-        rcases hspec with hX | hEd
-        · exact lift_ct_mod X25519.x25519BsslMod_ok rfl rfl X25519.x25519BsslMod_ct_ok
-            ro Ψ h5 hX hs' (fun _ => mem_b5)
-            (fun _ hf _ _ _ _ _ h => by
-              change bsslDispatch7 _ _ _ _ _ _ _ _; rw [disp5 (List.mem_map_of_mem hf)]
-              exact Or.inl h)
-        · obtain ⟨ep, et, ht7⟩ := List.append_of_mem (mem_ed_t7_of_x25519_sig h5
-            (Ed25519.ed25519CtEnv_only_mod_sigs fn.name fn.as fn.rs xs m tr Q X hEd))
-          have hed : Ed25519.ed25519Mod.fns = ep ++ fn :: (et ++ bsslEd25519ExtraFns) := by
-            have := (List.take_append_drop 7 Ed25519.ed25519Mod.fns).symm
-            rw [ht7] at this; simpa [bsslEd25519ExtraFns, List.append_assoc] using this
-          have hok := Ed25519.ed25519Mod_ct_ok.fnsOk ep fn (et ++ bsslEd25519ExtraFns) hed
-          exact lift_ct_core hok.1 hok.2.1 (hok.2.2 xs m tr Q X hEd) fun g hg _ _ _ _ _ hG => by
-            have hgx := mem_x25519_of_ed_t7 (ht7 ▸ List.mem_append_left _ hg)
-            exact hs' g (by simp [bsslCryptoBaseFns, hgx]) (by
-              change bsslDispatch7 _ _ _ _ _ _ _ _; rw [disp5 (List.mem_map_of_mem hgx)]
-              exact Or.inr hG)
-    · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h6
-      obtain ⟨sp, st, hctx⟩ := List.append_of_mem (sha512Extra_mem_ctx h6)
-      have hok := Sha512.Ctx.sha512CtxMod_ct_ok.fnsOk sp fn st hctx
-      have hc := Module.checkFnsCallsOk_ok [] [] Sha384.boringSha384Fns bsslSha512ExtraFns pre fn
-        post sha512Ext_cOk hsp
-      exact lift_ct_core (fs := Sha384.boringSha384Fns ++ pre) hok.1 (by simpa using hc)
+                change bsslDispatch8 _ _ _ _ _ _ _ _ _; rwa [disp4 (List.mem_map_of_mem hf)])
+        · dsimp only [bsslCryptoBaseCtEnv] at hspec; rw [disp5 (List.mem_map_of_mem h5)] at hspec
+          rcases hspec with hX | hEd
+          · exact lift_ct_mod X25519.x25519BsslMod_ok rfl rfl X25519.x25519BsslMod_ct_ok
+              ro Ψ h5 hX hs' (fun _ => mem_b5)
+              (fun _ hf _ _ _ _ _ h => by
+                change bsslDispatch8 _ _ _ _ _ _ _ _ _; rw [disp5 (List.mem_map_of_mem hf)]
+                exact Or.inl h)
+          · obtain ⟨ep, et, ht7⟩ := List.append_of_mem (mem_ed_t7_of_x25519_sig h5
+              (Ed25519.ed25519CtEnv_only_mod_sigs fn.name fn.as fn.rs xs m tr Q X hEd))
+            have hed : Ed25519.ed25519Mod.fns = ep ++ fn :: (et ++ bsslEd25519ExtraFns) := by
+              have := (List.take_append_drop 7 Ed25519.ed25519Mod.fns).symm
+              rw [ht7] at this; simpa [bsslEd25519ExtraFns, List.append_assoc] using this
+            have hok := Ed25519.ed25519Mod_ct_ok.fnsOk ep fn (et ++ bsslEd25519ExtraFns) hed
+            exact lift_ct_core hok.1 hok.2.1 (hok.2.2 xs m tr Q X hEd) fun g hg _ _ _ _ _ hG => by
+              have hgx := mem_x25519_of_ed_t7 (ht7 ▸ List.mem_append_left _ hg)
+              exact hs' g (by simp [bsslCryptoBaseFns, hgx]) (by
+                change bsslDispatch8 _ _ _ _ _ _ _ _ _; rw [disp5 (List.mem_map_of_mem hgx)]
+                exact Or.inr hG)
+      · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h6
+        obtain ⟨sp, st, hctx⟩ := List.append_of_mem (sha512Extra_mem_ctx h6)
+        have hok := Sha512.Ctx.sha512CtxMod_ct_ok.fnsOk sp fn st hctx
+        have hc := Module.checkFnsCallsOk_ok [] [] Sha384.boringSha384Fns bsslSha512ExtraFns pre fn
+          post sha512Ext_cOk hsp
+        exact lift_ct_core (fs := Sha384.boringSha384Fns ++ pre) hok.1 (by simpa using hc)
+          (hok.2.2 xs m tr Q X (by dsimp only [bsslCryptoBaseCtEnv] at hspec
+                                   rwa [disp6 (List.mem_map_of_mem h6)] at hspec))
+          fun g hg _ _ _ _ _ hG => by
+            rcases List.mem_append.mp hg with h384 | hp
+            · exact hs' g (by simp [bsslCryptoBaseFns, h384]) (by
+                change bsslDispatch8 _ _ _ _ _ _ _ _ _; rw [disp2 (List.mem_map_of_mem h384)]
+                exact sha512CtxCtEnv_imp_384 h384 hG)
+            · have he : g ∈ bsslSha512ExtraFns := hsp ▸ List.mem_append_left _ hp
+              exact hs' g (by simp [bsslCryptoBaseFns, he])
+                (by change bsslDispatch8 _ _ _ _ _ _ _ _ _; rwa [disp6 (List.mem_map_of_mem he)])
+    · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h7
+      obtain ⟨ep, et, hed⟩ := List.append_of_mem (List.mem_of_mem_drop h7)
+      have hok := Ed25519.ed25519Mod_ct_ok.fnsOk ep fn et hed
+      have hc := Module.checkFnsCallsOk_ok [] [] X25519.x25519BsslFns bsslEd25519ExtraFns pre fn
+        post ed25519Ext_cOk hsp
+      exact lift_ct_core (fs := X25519.x25519BsslFns ++ pre) hok.1 (by simpa using hc)
         (hok.2.2 xs m tr Q X (by dsimp only [bsslCryptoBaseCtEnv] at hspec
-                                 rwa [disp6 (List.mem_map_of_mem h6)] at hspec))
+                                 rwa [disp7 (List.mem_map_of_mem h7)] at hspec))
         fun g hg _ _ _ _ _ hG => by
-          rcases List.mem_append.mp hg with h384 | hp
-          · exact hs' g (by simp [bsslCryptoBaseFns, h384]) (by
-              change bsslDispatch7 _ _ _ _ _ _ _ _; rw [disp2 (List.mem_map_of_mem h384)]
-              exact sha512CtxCtEnv_imp_384 h384 hG)
-          · have he : g ∈ bsslSha512ExtraFns := hsp ▸ List.mem_append_left _ hp
+          rcases List.mem_append.mp hg with hx | hp
+          · exact hs' g (by simp [bsslCryptoBaseFns, hx]) (by
+              change bsslDispatch8 _ _ _ _ _ _ _ _ _; rw [disp5 (List.mem_map_of_mem hx)]
+              exact Or.inr hG)
+          · have he : g ∈ bsslEd25519ExtraFns := hsp ▸ List.mem_append_left _ hp
             exact hs' g (by simp [bsslCryptoBaseFns, he])
-              (by change bsslDispatch7 _ _ _ _ _ _ _ _; rwa [disp6 (List.mem_map_of_mem he)])
-  · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h7
-    obtain ⟨ep, et, hed⟩ := List.append_of_mem (List.mem_of_mem_drop h7)
-    have hok := Ed25519.ed25519Mod_ct_ok.fnsOk ep fn et hed
-    have hc := Module.checkFnsCallsOk_ok [] [] X25519.x25519BsslFns bsslEd25519ExtraFns pre fn
-      post ed25519Ext_cOk hsp
-    exact lift_ct_core (fs := X25519.x25519BsslFns ++ pre) hok.1 (by simpa using hc)
-      (hok.2.2 xs m tr Q X (by dsimp only [bsslCryptoBaseCtEnv] at hspec
-                               rwa [disp7 (List.mem_map_of_mem h7)] at hspec))
-      fun g hg _ _ _ _ _ hG => by
-        rcases List.mem_append.mp hg with hx | hp
-        · exact hs' g (by simp [bsslCryptoBaseFns, hx]) (by
-            change bsslDispatch7 _ _ _ _ _ _ _ _; rw [disp5 (List.mem_map_of_mem hx)]
-            exact Or.inr hG)
-        · have he : g ∈ bsslEd25519ExtraFns := hsp ▸ List.mem_append_left _ hp
-          exact hs' g (by simp [bsslCryptoBaseFns, he])
-            (by change bsslDispatch7 _ _ _ _ _ _ _ _; rwa [disp7 (List.mem_map_of_mem he)])
+              (by change bsslDispatch8 _ _ _ _ _ _ _ _ _; rwa [disp7 (List.mem_map_of_mem he)])
+  · exact lift_ct_mod P256Ecc.p256BsslMod_ok rfl rfl
+      (fun f hf => let ⟨p, q, h⟩ := List.append_of_mem hf
+        (P256Ecc.p256BsslMod_ct_ok.fnsOk p f q h).2.2) ro Ψ h8
+      (by dsimp only [bsslCryptoBaseCtEnv] at hspec
+          rwa [disp8 (List.mem_map_of_mem h8)] at hspec) hs' (fun _ => mem_b8)
+      (fun _ hf _ _ _ _ _ h => by
+        change bsslDispatch8 _ _ _ _ _ _ _ _ _; rwa [disp8 (List.mem_map_of_mem hf)])
 
 /-! ## 5. FrameCalc Memory Refinement Predicates & `fc_unfold` Registrations -/
 
