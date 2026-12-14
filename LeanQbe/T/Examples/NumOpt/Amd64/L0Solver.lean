@@ -15,7 +15,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Closed Host-Free x86-64 `byteSem` Realization of `bwenL0VerifiedSolverUnit` (`55` fns)
+# Closed Host-Free x86-64 `byteSem` Realization & Omnisemantic `Wp` of `bwenL0VerifiedSolverUnit`
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`:
 - `bwenL0VerifiedSolverReal : Realization byteSem bwenL0VerifiedSolverUnit`
@@ -24,12 +24,18 @@ Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`:
 - `bwenL0VerifiedSolverX64_spec` / `bwenL0VerifiedSolverX64_arena_spec`.
 - `bwenL0VerifiedSolverX64_global_opt_sound` / `bwenL0VerifiedSolverX64_global_opt_complete` /
   `bwenL0VerifiedSolverX64_global_opt_complete_arena` (**zero `hRun`!**).
-- **`bwenL0VerifiedSolverX64_total_global_opt`** (`Realization.exists_returns`, **zero `hRun`**):
-  guarantees **halting AND `obs.rc = 1#64` global exact `ℓ₀`-optimality** under closed x86-64
-  `byteSem`!
-- **`bwenL0VerifiedSolverX64_archimedean_global_opt`** &
-  **`bwenL0VerifiedSolverX64_total_archimedean_global_opt`**: direct x86-64 `byteSem` →
-  `[ArchimedeanField R]` (`ℝ`, `CReal`, `ℚ`) global exact `ℓ₀`-optimality over ALL `R^p`!
+- **`bwenL0VerifiedSolverX64_total_global_opt`** (`Realization.exists_returns`, **zero `hRun`**) &
+  **`bwenL0VerifiedSolverX64_total_archimedean_global_opt`**.
+- **Universal Omnisemantic Total `Wp` (`img.Spec byteSem` across ALL 4 regimes!)**:
+  - `bwenL0VerifiedSolverX64_spec_global_opt_archimedean` (unified across `ρ > 0`, `ρ = 0`
+    finite-box `O(1/K)`, and `ρ = 0` Pure BSS RSC `O(log(1/tol))`),
+  - `bwenL0VerifiedSolverX64_spec_{rho_pos,rho0_box,rsc,coercive_unbounded}_archimedean`.
+- **Unfolded Machine-Level `Eventually (byteStep1 bwenL0VerifiedSolverImg baseAddr)` Total `Wp`**:
+  - `bwenL0VerifiedSolverX64_wp_global_opt_archimedean`
+  - `bwenL0VerifiedSolverX64_wp_{rho0_box,rsc,coercive_unbounded}_archimedean`
+  proving that **every** x86-64 execution from **every** SysV-conforming initial state halts at
+  `pc = ra`, restores callee-saved registers & `rsp`, returns `rax = 1#64`, and outputs a globally
+  `tol`-optimal `ℓ₀` solution over ANY `[ArchimedeanField R]` (`ℝ^p`)!
 -/
 
 set_option autoImplicit false
@@ -40,7 +46,7 @@ namespace LeanQbe.T.Examples.NumOpt.Amd64.L0Solver
 
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
-open LeanQbe.T.Amd64.Native
+open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Amd64.Native
 open LeanQbe.T.Examples.NumOpt.Amd64.L0
 open LeanQbe.T.Examples.NumOpt
 open LeanQbe.T.Examples.NumOpt.Spec
@@ -354,6 +360,394 @@ public theorem bwenL0VerifiedSolverX64_total_archimedean_global_opt
   exact ⟨obs, hret, hrc, bwenL0VerifiedSolverX64_archimedean_global_opt (R := R) workLen outLen hout
     hi hpBytes hdecP hlo hhi hcurv houtFit hdom hret hrc⟩
 
+/-! ## Universal Omnisemantic Total `Wp` (`img.Spec byteSem` + Unfolded `Eventually byteStep1`) -/
+
+/-- **Compact Universal Omnisemantic Total `Wp` (`img.Spec byteSem`) for ALL 3 Relaxed Finite-Box
+Regimes (`ρ > 0`, `ρ = 0` Finite-Box `O(1/K)`, `ρ = 0` Pure BSS RSC `O(log(1/tol))`) (`<= std3`):**
+Proves inside `bwenL0VerifiedSolverImg.Spec byteSem` that **every** execution on **every**
+domain-valid input satisfying `BwenL0VsolvRelaxedCompletePre` halts with `obs.rc = 1#64` AND
+global exact `ℓ₀`-optimality over EVERY `[ArchimedeanField R]` (`ℝ^p`)! -/
+public theorem bwenL0VerifiedSolverX64_spec_global_opt_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) :
+    bwenL0VerifiedSolverImg.Spec byteSem (bwenL0VerifiedSolverDom workLen outLen)
+      "bwen_l0_verified_solve_arena" (bwenL0VerifiedSolverAbi workLen outLen)
+      (fun ins obs =>
+        ∀ (hi : 1 < ins.size) (pws : List (BitVec 64)) (P : UnifiedProb)
+          (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j),
+          bytes64 pws = ins[0] → decodeProbWords pws = some P →
+          bwenOutHdrBytes + 8 * P.p ≤ outLen →
+          BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen →
+          obs.rc = 1#64 ∧
+          ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+            (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+            obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
+            bytes64 ows = outBs.take bwenOutHdrBytes ∧
+            bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            betaWs.length = P.p ∧
+            (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+            ∀ {R : Type u} [ArchimedeanField R],
+              let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+              let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+              L.toBwenProblem.BoxFeasR βR ∧
+              L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+              ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
+                L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit)) :=
+  CodeImage.Spec.mono
+    (fun _ _ _ hpost hi _ _ _ _ hlo hhi hcurv hpBytes hdecP houtFit hPre =>
+      l0_vsolv_global_opt_archimedean_of_arena_post.{u} workLen outLen hi hpBytes hdecP
+        hlo hhi hcurv houtFit hpost hPre)
+    (bwenL0VerifiedSolverX64_arena_spec workLen outLen hout)
+
+/-- **Universal Total `Wp` (`img.Spec byteSem`) — Regime 0: `ρ > 0` (`<= std3`).** -/
+public theorem bwenL0VerifiedSolverX64_spec_rho_pos_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) :
+    bwenL0VerifiedSolverImg.Spec byteSem (bwenL0VerifiedSolverDom workLen outLen)
+      "bwen_l0_verified_solve_arena" (bwenL0VerifiedSolverAbi workLen outLen)
+      (fun ins obs =>
+        ∀ (hi : 1 < ins.size) (pws : List (BitVec 64)) (P : UnifiedProb)
+          (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j),
+          bytes64 pws = ins[0] → decodeProbWords pws = some P →
+          bwenOutHdrBytes + 8 * P.p ≤ outLen →
+          BwenL0VsolvCompletePre ins[0] ins[1] workLen →
+          obs.rc = 1#64 ∧
+          ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+            (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+            obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
+            bytes64 ows = outBs.take bwenOutHdrBytes ∧
+            bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            betaWs.length = P.p ∧
+            (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+            ∀ {R : Type u} [ArchimedeanField R],
+              let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+              let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+              L.toBwenProblem.BoxFeasR βR ∧ L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+              ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
+                L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit)) :=
+  CodeImage.Spec.mono
+    (fun _ _ _ h hi pws P loVal hiVal hlo hhi hcurv hpBytes hdecP houtFit hPre =>
+      h hi pws P loVal hiVal hlo hhi hcurv hpBytes hdecP houtFit (Or.inl hPre))
+    (bwenL0VerifiedSolverX64_spec_global_opt_archimedean.{u} workLen outLen hout)
+
+/-- **Universal Total `Wp` (`img.Spec byteSem`) — Regime (a): `ρ = 0` Finite-Box `O(1/K)`
+(`<= std3`).** -/
+public theorem bwenL0VerifiedSolverX64_spec_rho0_box_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) :
+    bwenL0VerifiedSolverImg.Spec byteSem (bwenL0VerifiedSolverDom workLen outLen)
+      "bwen_l0_verified_solve_arena" (bwenL0VerifiedSolverAbi workLen outLen)
+      (fun ins obs =>
+        ∀ (hi : 1 < ins.size) (pws : List (BitVec 64)) (P : UnifiedProb)
+          (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j),
+          bytes64 pws = ins[0] → decodeProbWords pws = some P →
+          bwenOutHdrBytes + 8 * P.p ≤ outLen →
+          BwenL0VsolvRho0BoxCompletePre ins[0] ins[1] workLen →
+          obs.rc = 1#64 ∧
+          ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+            (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+            obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
+            bytes64 ows = outBs.take bwenOutHdrBytes ∧
+            bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            betaWs.length = P.p ∧
+            (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+            ∀ {R : Type u} [ArchimedeanField R],
+              let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+              let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+              L.toBwenProblem.BoxFeasR βR ∧ L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+              ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
+                L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit)) :=
+  CodeImage.Spec.mono
+    (fun _ _ _ h hi pws P loVal hiVal hlo hhi hcurv hpBytes hdecP houtFit hPre =>
+      h hi pws P loVal hiVal hlo hhi hcurv hpBytes hdecP houtFit (Or.inr (Or.inl hPre)))
+    (bwenL0VerifiedSolverX64_spec_global_opt_archimedean.{u} workLen outLen hout)
+
+/-- **Universal Total `Wp` (`img.Spec byteSem`) — Regime (b): `ρ = 0` Pure BSS RSC `O(log(1/tol))`
+(`<= std3`).** -/
+public theorem bwenL0VerifiedSolverX64_spec_rsc_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) :
+    bwenL0VerifiedSolverImg.Spec byteSem (bwenL0VerifiedSolverDom workLen outLen)
+      "bwen_l0_verified_solve_arena" (bwenL0VerifiedSolverAbi workLen outLen)
+      (fun ins obs =>
+        ∀ (hi : 1 < ins.size) (pws : List (BitVec 64)) (P : UnifiedProb)
+          (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j),
+          bytes64 pws = ins[0] → decodeProbWords pws = some P →
+          bwenOutHdrBytes + 8 * P.p ≤ outLen →
+          BwenL0VsolvRscCompletePre ins[0] ins[1] workLen →
+          obs.rc = 1#64 ∧
+          ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+            (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+            obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
+            bytes64 ows = outBs.take bwenOutHdrBytes ∧
+            bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            betaWs.length = P.p ∧
+            (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+            ∀ {R : Type u} [ArchimedeanField R],
+              let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+              let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+              L.toBwenProblem.BoxFeasR βR ∧ L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+              ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
+                L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit)) :=
+  CodeImage.Spec.mono
+    (fun _ _ _ h hi pws P loVal hiVal hlo hhi hcurv hpBytes hdecP houtFit hPre =>
+      h hi pws P loVal hiVal hlo hhi hcurv hpBytes hdecP houtFit (Or.inr (Or.inr hPre)))
+    (bwenL0VerifiedSolverX64_spec_global_opt_archimedean.{u} workLen outLen hout)
+
+/-- **Universal Total `Wp` (`img.Spec byteSem`) — Regime (c): Coercive Unbounded-Box (`[-∞, +∞]^p`)
+Global Exact `ℓ₀`-Optimality over ANY `[ArchimedeanField R]` (`<= std3`):**
+Zero box constraint on `β' : Fin P.p → R`! -/
+public theorem bwenL0VerifiedSolverX64_spec_coercive_unbounded_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) :
+    bwenL0VerifiedSolverImg.Spec byteSem (bwenL0VerifiedSolverDom workLen outLen)
+      "bwen_l0_verified_solve_arena" (bwenL0VerifiedSolverAbi workLen outLen)
+      (fun ins obs =>
+        ∀ (hi : 1 < ins.size) (pws : List (BitVec 64)) (P : UnifiedProb)
+          (loVal hiVal : RVec P.p) (B : Rat)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j),
+          bytes64 pws = ins[0] → decodeProbWords pws = some P →
+          bwenOutHdrBytes + 8 * P.p ≤ outLen →
+          BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen →
+          (∀ (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0),
+            L0CoerciveBox (toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv) B) →
+          obs.rc = 1#64 ∧
+          ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+            (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+            obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
+            bytes64 ows = outBs.take bwenOutHdrBytes ∧
+            bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            betaWs.length = P.p ∧
+            (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+            ∀ {R : Type u} [ArchimedeanField R],
+              let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+              let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+              L.toBwenProblem.BoxFeasR βR ∧ L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+              ∀ β' : Fin P.p → R, L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit)) :=
+  CodeImage.Spec.mono
+    (fun _ _ _ hpost hi _ _ _ _ _ hlo hhi hcurv hpBytes hdecP houtFit hPre hCoerc =>
+      l0_vsolv_global_opt_coercive_unbounded_of_arena_post.{u} workLen outLen hi hpBytes hdecP
+        hlo hhi hcurv houtFit hpost hPre hCoerc)
+    (bwenL0VerifiedSolverX64_arena_spec workLen outLen hout)
+
+/-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually (byteStep1 ...)`):**
+For EVERY SysV-conforming initial x86-64 machine state `s` and EVERY execution trace of the linked
+x86-64 code bytes `bwenL0VerifiedSolverImg` at `"bwen_l0_verified_solve_arena"` under ANY of the 3
+relaxed finite-box completeness regimes (`ρ > 0`, `ρ = 0` finite-box `O(1/K)`, or `ρ = 0` Pure BSS
+RSC `O(log(1/tol))`), execution halts cleanly at `st.pc = ra`, restores callee-saved registers and
+`rsp`, returns `rax = 1#64`, and writes a globally `tol`-optimal `ℓ₀` solution over EVERY
+`[ArchimedeanField R]` (`ℝ^p`)! (`<= std3`, zero `Host`, zero `hRun`, zero `sorry`) -/
+public theorem bwenL0VerifiedSolverX64_wp_global_opt_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega)
+    {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hdom : bwenL0VerifiedSolverDom workLen outLen ins = true)
+    (hPre : BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen)
+    (baseAddr : Int64)
+    (hfit : baseAddr.toUInt64.toNat + bwenL0VerifiedSolverImg.text.size < 2 ^ 64)
+    (off : Nat)
+    (hent : bwenL0VerifiedSolverImg.entry? "bwen_l0_verified_solve_arena" = some off)
+    (hoff : off < bwenL0VerifiedSolverImg.text.size)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : MachineData) (ra : Int64) (Rframe : Mem 64 → Prop)
+    (hconf : X64ConformingCall bwenL0VerifiedSolverImg baseAddr
+      (bwenL0VerifiedSolverAbi workLen outLen) ins inBufs scrBufs s ra maxNativeStack Rframe) :
+    Eventually (byteStep1 bwenL0VerifiedSolverImg baseAddr)
+      (fun st =>
+        st.pc = ra ∧
+        x64Machine.abi.calleeSavedOk s st.data ∧
+        x64Machine.abi.spRestored s st.data ∧
+        st.data.regs.get64 .rax = 1#64 ∧
+        ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+          (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+          ArenaReadsOuts st.data.dmem scrBufs
+            (bwenL0VerifiedSolverAbi workLen outLen).outs #[outBs] ∧
+          bytes64 cws = ins[1] ∧
+          bytes64 ows = outBs.take bwenOutHdrBytes ∧
+          bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+          cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+          betaWs.length = P.p ∧
+          (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+          ∀ {R : Type u} [ArchimedeanField R],
+            let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+            let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+            L.toBwenProblem.BoxFeasR βR ∧
+            L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+            ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
+              L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit))
+      ⟨s, baseAddr + Int64.ofNat off⟩ := by
+  have hspec := bwenL0VerifiedSolverX64_spec_global_opt_archimedean.{u} workLen outLen hout
+  rcases hspec.2.2 with ⟨_, bound, hle, hM, _, hcall⟩
+  obtain ⟨R', hconfB⟩ := hconf.shrink_bound hle hM
+  have hev := hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB
+  exact eventually_weaken _ _ _ _
+    (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hq⟩, _⟩ => by
+      obtain ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
+        hO, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩ :=
+        hq hi pws P loVal hiVal hlo hhi hcurv hpBytes hdecP houtFit hPre
+      dsimp only at hO; rw [hO] at houts
+      exact ⟨hpc, hcal, hsp, hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
+        houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩)
+    hev
+
+/-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually byteStep1`) — Regime (a):
+`ρ = 0` Finite-Box `O(1/K)` (`<= std3`).** -/
+public theorem bwenL0VerifiedSolverX64_wp_rho0_box_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega)
+    {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hdom : bwenL0VerifiedSolverDom workLen outLen ins = true)
+    (hPre : BwenL0VsolvRho0BoxCompletePre ins[0] ins[1] workLen)
+    (baseAddr : Int64)
+    (hfit : baseAddr.toUInt64.toNat + bwenL0VerifiedSolverImg.text.size < 2 ^ 64)
+    (off : Nat)
+    (hent : bwenL0VerifiedSolverImg.entry? "bwen_l0_verified_solve_arena" = some off)
+    (hoff : off < bwenL0VerifiedSolverImg.text.size)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : MachineData) (ra : Int64) (Rframe : Mem 64 → Prop)
+    (hconf : X64ConformingCall bwenL0VerifiedSolverImg baseAddr
+      (bwenL0VerifiedSolverAbi workLen outLen) ins inBufs scrBufs s ra maxNativeStack Rframe) :
+    Eventually (byteStep1 bwenL0VerifiedSolverImg baseAddr)
+      (fun st =>
+        st.pc = ra ∧ x64Machine.abi.calleeSavedOk s st.data ∧ x64Machine.abi.spRestored s st.data ∧
+        st.data.regs.get64 .rax = 1#64 ∧
+        ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+          (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+          ArenaReadsOuts st.data.dmem scrBufs
+            (bwenL0VerifiedSolverAbi workLen outLen).outs #[outBs] ∧
+          bytes64 cws = ins[1] ∧ bytes64 ows = outBs.take bwenOutHdrBytes ∧
+          bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+          cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+          betaWs.length = P.p ∧ (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+          ∀ {R : Type u} [ArchimedeanField R],
+            let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+            let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+            L.toBwenProblem.BoxFeasR βR ∧ L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+            ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
+              L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit))
+      ⟨s, baseAddr + Int64.ofNat off⟩ :=
+  bwenL0VerifiedSolverX64_wp_global_opt_archimedean.{u} workLen outLen hout hi hpBytes hdecP
+    hlo hhi hcurv houtFit hdom (Or.inr (Or.inl hPre)) baseAddr hfit off hent hoff inBufs scrBufs
+    s ra Rframe hconf
+
+/-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually byteStep1`) — Regime (b):
+`ρ = 0` Pure BSS RSC `O(log(1/tol))` (`<= std3`).** -/
+public theorem bwenL0VerifiedSolverX64_wp_rsc_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega)
+    {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hdom : bwenL0VerifiedSolverDom workLen outLen ins = true)
+    (hPre : BwenL0VsolvRscCompletePre ins[0] ins[1] workLen)
+    (baseAddr : Int64)
+    (hfit : baseAddr.toUInt64.toNat + bwenL0VerifiedSolverImg.text.size < 2 ^ 64)
+    (off : Nat)
+    (hent : bwenL0VerifiedSolverImg.entry? "bwen_l0_verified_solve_arena" = some off)
+    (hoff : off < bwenL0VerifiedSolverImg.text.size)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : MachineData) (ra : Int64) (Rframe : Mem 64 → Prop)
+    (hconf : X64ConformingCall bwenL0VerifiedSolverImg baseAddr
+      (bwenL0VerifiedSolverAbi workLen outLen) ins inBufs scrBufs s ra maxNativeStack Rframe) :
+    Eventually (byteStep1 bwenL0VerifiedSolverImg baseAddr)
+      (fun st =>
+        st.pc = ra ∧ x64Machine.abi.calleeSavedOk s st.data ∧ x64Machine.abi.spRestored s st.data ∧
+        st.data.regs.get64 .rax = 1#64 ∧
+        ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+          (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+          ArenaReadsOuts st.data.dmem scrBufs
+            (bwenL0VerifiedSolverAbi workLen outLen).outs #[outBs] ∧
+          bytes64 cws = ins[1] ∧ bytes64 ows = outBs.take bwenOutHdrBytes ∧
+          bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+          cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+          betaWs.length = P.p ∧ (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+          ∀ {R : Type u} [ArchimedeanField R],
+            let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+            let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+            L.toBwenProblem.BoxFeasR βR ∧ L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+            ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
+              L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit))
+      ⟨s, baseAddr + Int64.ofNat off⟩ :=
+  bwenL0VerifiedSolverX64_wp_global_opt_archimedean.{u} workLen outLen hout hi hpBytes hdecP
+    hlo hhi hcurv houtFit hdom (Or.inr (Or.inr hPre)) baseAddr hfit off hent hoff inBufs scrBufs
+    s ra Rframe hconf
+
+/-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually byteStep1`) — Regime (c):
+Coercive Unbounded-Box (`[-∞, +∞]^p`) Global Exact `ℓ₀`-Optimality over ANY `[ArchimedeanField R]`
+(`<= std3`, ZERO box constraint on `β'`, ZERO `Host`, ZERO `hRun`!):** -/
+public theorem bwenL0VerifiedSolverX64_wp_coercive_unbounded_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega)
+    {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p} {B : Rat}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hdom : bwenL0VerifiedSolverDom workLen outLen ins = true)
+    (hPre : BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen)
+    (hCoerc : ∀ (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0),
+      L0CoerciveBox (toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv) B)
+    (baseAddr : Int64)
+    (hfit : baseAddr.toUInt64.toNat + bwenL0VerifiedSolverImg.text.size < 2 ^ 64)
+    (off : Nat)
+    (hent : bwenL0VerifiedSolverImg.entry? "bwen_l0_verified_solve_arena" = some off)
+    (hoff : off < bwenL0VerifiedSolverImg.text.size)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : MachineData) (ra : Int64) (Rframe : Mem 64 → Prop)
+    (hconf : X64ConformingCall bwenL0VerifiedSolverImg baseAddr
+      (bwenL0VerifiedSolverAbi workLen outLen) ins inBufs scrBufs s ra maxNativeStack Rframe) :
+    Eventually (byteStep1 bwenL0VerifiedSolverImg baseAddr)
+      (fun st =>
+        st.pc = ra ∧ x64Machine.abi.calleeSavedOk s st.data ∧ x64Machine.abi.spRestored s st.data ∧
+        st.data.regs.get64 .rax = 1#64 ∧
+        ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+          (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+          ArenaReadsOuts st.data.dmem scrBufs
+            (bwenL0VerifiedSolverAbi workLen outLen).outs #[outBs] ∧
+          bytes64 cws = ins[1] ∧ bytes64 ows = outBs.take bwenOutHdrBytes ∧
+          bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+          cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+          betaWs.length = P.p ∧ (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+          ∀ {R : Type u} [ArchimedeanField R],
+            let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+            let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+            L.toBwenProblem.BoxFeasR βR ∧ L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+            ∀ β' : Fin P.p → R, L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit))
+      ⟨s, baseAddr + Int64.ofNat off⟩ := by
+  have hspec :=
+    bwenL0VerifiedSolverX64_spec_coercive_unbounded_archimedean.{u} workLen outLen hout
+  rcases hspec.2.2 with ⟨_, bound, hle, hM, _, hcall⟩
+  obtain ⟨R', hconfB⟩ := hconf.shrink_bound hle hM
+  have hev := hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB
+  exact eventually_weaken _ _ _ _
+    (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hq⟩, _⟩ => by
+      obtain ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
+        hO, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩ :=
+        hq hi pws P loVal hiVal B hlo hhi hcurv hpBytes hdecP houtFit hPre hCoerc
+      dsimp only at hO; rw [hO] at houts
+      exact ⟨hpc, hcal, hsp, hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
+        houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩)
+    hev
+
 #assert_std3 bwenL0VerifiedSolverReal
 #assert_std3 bwenL0VerifiedSolverX64_spec
 #assert_std3 bwenL0VerifiedSolverX64_arena_spec
@@ -363,5 +757,14 @@ public theorem bwenL0VerifiedSolverX64_total_archimedean_global_opt
 #assert_std3 bwenL0VerifiedSolverX64_total_global_opt
 #assert_std3 bwenL0VerifiedSolverX64_archimedean_global_opt
 #assert_std3 bwenL0VerifiedSolverX64_total_archimedean_global_opt
+#assert_std3 bwenL0VerifiedSolverX64_spec_global_opt_archimedean
+#assert_std3 bwenL0VerifiedSolverX64_spec_rho_pos_archimedean
+#assert_std3 bwenL0VerifiedSolverX64_spec_rho0_box_archimedean
+#assert_std3 bwenL0VerifiedSolverX64_spec_rsc_archimedean
+#assert_std3 bwenL0VerifiedSolverX64_spec_coercive_unbounded_archimedean
+#assert_std3 bwenL0VerifiedSolverX64_wp_global_opt_archimedean
+#assert_std3 bwenL0VerifiedSolverX64_wp_rho0_box_archimedean
+#assert_std3 bwenL0VerifiedSolverX64_wp_rsc_archimedean
+#assert_std3 bwenL0VerifiedSolverX64_wp_coercive_unbounded_archimedean
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0Solver

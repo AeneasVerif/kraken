@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.MathHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafPrimalBound
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafCcdMath
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.RelaxedComplete
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
@@ -51,6 +52,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalBound
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCcdMath
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.RelaxedComplete
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
@@ -352,7 +354,7 @@ private def LccdCoordInv (P : UnifiedProb) (lam0 : RVec P.p) (assignBs : List (B
     (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
     (hcurv : ∀ q : Fin P.p, 0 < finSum (fun i => ratSq (P.X i q)) + P.rho q)
     (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+    L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
     (∀ q : Fin P.p, decodeAssign P.p assignBs q ≠ .undec) →
     let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
     let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
@@ -366,7 +368,9 @@ private def LccdCoordInv (P : UnifiedProb) (lam0 : RVec P.p) (assignBs : List (B
       (∀ st ∈ steps, st.accepted = true) ∧
       (∀ st ∈ steps, B_a.lo st.coord ≤ st.value ∧ st.value ≤ B_a.hi st.coord) ∧
       (∀ pre st suf, steps = pre ++ st :: suf →
-        (st.value - B_a.coordTarget (approxCycle pre β0) st.coord).abs ≤ l0LeafEpsCoord Rg) ∧
+        (st.value - B_a.coordTarget (approxCycle pre β0) st.coord).abs ≤ l0LeafEpsCoordCMin Rg ∧
+        (0 < Rg.ρMin → Rg.cMin = Rg.ρMin →
+          (st.value - B_a.coordTarget (approxCycle pre β0) st.coord).abs ≤ l0LeafEpsCoord Rg)) ∧
       (fun q : Fin P.p => f64ValRat (betaCur.getD q.val 0#64)) = approxCycle steps β0 ∧
       ∀ i : Fin P.n,
         (f64ValRat (rCur.getD i.val 0#64) - B_a.res (approxCycle steps β0) i).abs ≤
@@ -380,7 +384,7 @@ private theorem lccd_coordInv_snoc {P : UnifiedProb} {lam0 : RVec P.p}
       (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
       (hcurv : ∀ q : Fin P.p, 0 < finSum (fun i => ratSq (P.X i q)) + P.rho q)
       (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-      L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
       (∀ q : Fin P.p, decodeAssign P.p assignBs q ≠ .undec) →
       let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
       let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
@@ -396,7 +400,9 @@ private theorem lccd_coordInv_snoc {P : UnifiedProb} {lam0 : RVec P.p}
       ∃ bnewW : BitVec 64,
         f64IsFinite bnewW = true ∧
         B_a.lo ⟨j, hjLt⟩ ≤ f64ValRat bnewW ∧ f64ValRat bnewW ≤ B_a.hi ⟨j, hjLt⟩ ∧
-        (f64ValRat bnewW - B_a.coordTarget β ⟨j, hjLt⟩).abs ≤ l0LeafEpsCoord Rg ∧
+        ((f64ValRat bnewW - B_a.coordTarget β ⟨j, hjLt⟩).abs ≤ l0LeafEpsCoordCMin Rg ∧
+         (0 < Rg.ρMin → Rg.cMin = Rg.ρMin →
+           (f64ValRat bnewW - B_a.coordTarget β ⟨j, hjLt⟩).abs ≤ l0LeafEpsCoord Rg)) ∧
         (∀ q : Fin P.p, f64IsFinite (betaCur'.getD q.val 0#64) = true) ∧
         (fun q : Fin P.p => f64ValRat (betaCur'.getD q.val 0#64)) =
           setCoord β ⟨j, hjLt⟩ (f64ValRat bnewW) ∧
@@ -536,7 +542,7 @@ private def LccdDotEnd (P : UnifiedProb) (lam0 : RVec P.p) (assignBs : List (Bit
     (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
     (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
     (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+    L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
     (∀ q : Fin P.p, decodeAssign P.p assignBs q ≠ .undec) →
     let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
     let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
@@ -566,7 +572,7 @@ private theorem lccd_prox_curv_g {ps : BwenProbStruct} {pb : ProbBufs} {P : Unif
     (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
     (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
     (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat)
-    (hReg : L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
+    (hReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
     (hLeaf : ∀ q : Fin P.p, decodeAssign P.p assignBs q ≠ .undec)
     (hβ0F : ∀ q : Fin P.p, f64IsFinite (beta0Ws.getD q.val 0#64) = true)
     (hβ0B : (leafBwenProb (toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv)
@@ -582,7 +588,7 @@ private theorem lccd_prox_curv_g {ps : BwenProbStruct} {pb : ProbBufs} {P : Unif
     let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
     let β : RVec P.p := fun q => f64ValRat (betaCur.getD q.val 0#64)
     let jFin : Fin P.p := ⟨j.toNat, hjLt⟩
-    (f64IsFinite curvW = true ∧ Rg.ρMin / 2 ≤ f64ValRat curvW ∧
+    (f64IsFinite curvW = true ∧ Rg.cMin / 4 ≤ f64ValRat curvW ∧
       0 < f64ValRat curvW ∧ (f64ValRat curvW - B_a.curv jFin).abs ≤ Rg.δ_a) ∧
     (f64IsFinite x2bW = true ∧ f64IsFinite gW = true ∧
       (f64ValRat gW - (B_a.colSq jFin * β jFin + B_a.corr β jFin)).abs ≤ l0LeafDeltaC Rg) ∧
@@ -597,7 +603,9 @@ private theorem lccd_prox_curv_g {ps : BwenProbStruct} {pb : ProbBufs} {P : Unif
         (unpackFloat .d (betaCur[j.toNat]'(by omega)))) diffW →
       f64IsFinite xuncW = true ∧ f64IsFinite bnewW = true ∧
       B_a.lo jFin ≤ f64ValRat bnewW ∧ f64ValRat bnewW ≤ B_a.hi jFin ∧
-      (f64ValRat bnewW - B_a.coordTarget β jFin).abs ≤ l0LeafEpsCoord Rg ∧
+      (f64ValRat bnewW - B_a.coordTarget β jFin).abs ≤ l0LeafEpsCoordCMin Rg ∧
+      (0 < Rg.ρMin → Rg.cMin = Rg.ρMin →
+        (f64ValRat bnewW - B_a.coordTarget β jFin).abs ≤ l0LeafEpsCoord Rg) ∧
       f64IsFinite diffW = true ∧
       (f64ValRat diffW = 0 ↔ f64ValRat bnewW = β jFin)) := by
   have hpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
@@ -628,7 +636,7 @@ private theorem lccd_prox_curv_g {ps : BwenProbStruct} {pb : ProbBufs} {P : Unif
   have hBaHi : B_a.hi jFin = hiVal jFin := by
     dsimp only [B_a, leafBwenProb, Pl0, toL0BwenProb, UnifiedProb.toBwenProblem]; simp [hne0]
   have hBase := leaf_ccd_coord_curv_g_prox (leafRegimeOf Pl0 Rg (decodeAssign P.p assignBs))
-    hpMax hReg.1 hReg.2.1 jFin hβBoxA (by intro i; dsimp only [β]; rw [hCyc]; exact hrDr i)
+    hpMax jFin hβBoxA (by intro i; dsimp only [β]; rw [hCyc]; exact hrDr i)
     hx2F hx2NN (rn_dot_finish P.hn.2 hx2E) hxrF (rn_dot_finish P.hn.2 hxrE)
     (hCoordVal jFin).2.2.2.2.1 (hCoordVal jFin).2.2.2.2.2.1
     (by rw [hboldE]; exact hβF jFin) (by rw [hboldE])
@@ -769,7 +777,7 @@ private theorem lccd_prox_update_wp {Γ : Env} {Q : Post []} {X : XPost}
                                         (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi
                                           hcurv))
                                         (M_lam0 : Rat),
-                                        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg
+                                        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg
                                           M_lam0 →
                                         (∀ q : Fin P.p, decodeAssign P.p assignBs q ≠ .undec) →
                                         let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
@@ -868,7 +876,7 @@ private theorem lccd_prox_update_wp {Γ : Env} {Q : Post []} {X : XPost}
                                                   (by rw [hboldE]; exact hβF jFin)
                                                   (by rw [hboldE]) hProx.2.1
                                                   ⟨hProx.2.2.1, hProx.2.2.2.1⟩ hdiffRel
-                                                  hProx.2.2.2.2.2.1
+                                                  hProx.2.2.2.2.2.2.1
                                                   (by dsimp only [xCurW]; rw [hxE]
                                                       exact (hxVal irFin jFin).1)
                                                   (by dsimp only [xCurW]; rw [hxE]
@@ -906,7 +914,7 @@ private theorem lccd_prox_update_wp {Γ : Env} {Q : Post []} {X : XPost}
                                           have hDone := (hrUpd hl0 loVal hiVal hlo hhi hcurv Rg
                                             M_lam0 hReg hLeaf hβ0F hβ0B).1
                                           refine ⟨bnewW, hProx.2.1, hProx.2.2.1, hProx.2.2.2.1,
-                                            hProx.2.2.2.2.1, fun q => ?_,
+                                            ⟨hProx.2.2.2.2.1, hProx.2.2.2.2.2.1⟩, fun q => ?_,
                                             leaf_setCoord_of_getD_update betaCur jFin bnewW hbLen,
                                             fun k => hDone k (by omega)⟩
                                           by_cases hqj : q.val = j.toNat
@@ -929,12 +937,12 @@ private theorem lccd_prox_update_wp {Γ : Env} {Q : Post []} {X : XPost}
                                     hdiffRel
                                   first
                                   | exact False.elim (((f64IsFinite_iff_expMask _).mp
-                                      hProx.2.2.2.2.2.1) (by assumption))
+                                      hProx.2.2.2.2.2.2.1) (by assumption))
                                   | (have hd0 : f64ValRat diffW = 0 :=
-                                       lccd_val_zero_of_not_ne hProx.2.2.2.2.2.1 (by assumption)
+                                       lccd_val_zero_of_not_ne hProx.2.2.2.2.2.2.1 (by assumption)
                                      have hEqB : f64ValRat bnewW =
                                          f64ValRat (betaCur.getD j.toNat 0#64) :=
-                                       hProx.2.2.2.2.2.2.mp hd0
+                                       hProx.2.2.2.2.2.2.2.mp hd0
                                      have hSetEq : setCoord
                                          (fun q : Fin P.p => f64ValRat (betaCur.getD q.val 0#64))
                                          jFin (f64ValRat bnewW) =
@@ -945,7 +953,8 @@ private theorem lccd_prox_update_wp {Γ : Env} {Q : Post []} {X : XPost}
                                        · subst hq; simp; exact hEqB
                                        · simp [hq]
                                      refine ⟨bnewW, hProx.2.1, hProx.2.2.1, hProx.2.2.2.1,
-                                       hProx.2.2.2.2.1, hβF, hSetEq.symm, fun k => ⟨hrF k, ?_⟩⟩
+                                       ⟨hProx.2.2.2.2.1, hProx.2.2.2.2.2.1⟩, hβF, hSetEq.symm,
+                                       fun k => ⟨hrF k, ?_⟩⟩
                                      rw [hSetEq]
                                      exact Rat.le_trans (hrDr k)
                                        (l0LeafDriftBound_mono Rg (Nat.le_succ _)))
@@ -1086,7 +1095,7 @@ private theorem lccd_fixed1_step_wp {Γ : Env} {Q : Post []} {X : XPost}
         (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
         (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
         (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
         (∀ q : Fin P.p, decodeAssign P.p assignBs q ≠ .undec) →
         let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
         let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
@@ -1170,17 +1179,36 @@ private def LccdSweepInv (P : UnifiedProb) (lam0 : RVec P.p) (assignBs : List (B
     (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
     (hcurv : ∀ q : Fin P.p, 0 < finSum (fun i => ratSq (P.X i q)) + P.rho q)
     (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+    L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
     (∀ q : Fin P.p, decodeAssign P.p assignBs q ≠ .undec) →
     let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
     let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
     let β : RVec P.p := fun q => f64ValRat (betaCur.getD q.val 0#64)
     (∀ q : Fin P.p, f64IsFinite (betaCur.getD q.val 0#64) = true) ∧
     B_a.BoxFeas β ∧
-    (∀ γ : RVec P.p, B_a.BoxFeas γ →
-      B_a.obj β - B_a.obj γ ≤
-        ratPow (bwenCycleFactorQ P.p Rg.ρMin Rg.L) sw * l0LeafH0 Rg +
-          l0LeafECyc Rg / (1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L))
+    (0 < Rg.ρMin → Rg.cMin = Rg.ρMin →
+      ∀ γ : RVec P.p, B_a.BoxFeas γ →
+        B_a.obj β - B_a.obj γ ≤
+          ratPow (bwenCycleFactorQ P.p Rg.ρMin Rg.L) sw * l0LeafH0 Rg +
+            l0LeafECyc Rg / (1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L)) ∧
+    (∀ (βstar : RVec P.p) (H0 eps : Rat),
+      B_a.BoxFeas βstar → (∀ γ, B_a.BoxFeas γ → B_a.obj βstar ≤ B_a.obj γ) →
+      0 < Rg.D_box2 → 0 < Rg.L → 0 < H0 → 0 < eps →
+      l0LeafH0 Rg ≤ H0 →
+      4 * l0LeafEwCMin Rg ≤ eps →
+      4 * l0LeafEFloorRho0 Rg ≤ Rg.a_ccd * ratSq eps →
+      let b_eff := if 1 / H0 ≤ (5 / 32) * Rg.a_ccd then 1 / H0 else (5 / 32) * Rg.a_ccd
+      let h := B_a.obj β - B_a.obj βstar
+      h ≤ eps ∨ (eps < h ∧ h ≤ H0 ∧ 1 / H0 + b_eff * (sw : Rat) ≤ 1 / h)) ∧
+    (∀ (K : Nat) (μK L_max : Rat) (βstar : RVec P.p),
+      1 ≤ K → nodeFixed1Count (decodeAssign P.p assignBs) ≤ K →
+      RestrictedStrongConvex Pl0 K μK →
+      0 ≤ L_max →
+      (∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed1 → Pl0.colSq j ≤ L_max) →
+      B_a.BoxFeas βstar → (∀ γ, B_a.BoxFeas γ → B_a.obj βstar ≤ B_a.obj γ) →
+      B_a.obj β - B_a.obj βstar ≤
+        ratPow (rscCycleFactorQ K μK L_max) sw * l0LeafH0 Rg +
+          l0LeafECycRsc Rg K μK L_max / (1 - rscCycleFactorQ K μK L_max))
 
 set_option maxHeartbeats 500000 in
 private theorem lccd_sweep_body_wp {Γ : Env} {Q : Post []} {X : XPost}
@@ -1306,29 +1334,55 @@ private theorem lccd_sweep_body_wp {Γ : Env} {Q : Post []} {X : XPost}
                 refine ⟨0#64, f64IsFinite_zero,
                   (by dsimp only [B_a, leafBwenProb]; simp [ha0, f64ValRat_zero]),
                   (by dsimp only [B_a, leafBwenProb]; simp [ha0, f64ValRat_zero]),
-                  (by rw [f64ValRat_zero, ht0, show (0 : Rat) - 0 = 0 by grind,
+                  ⟨(by rw [f64ValRat_zero, ht0, show (0 : Rat) - 0 = 0 by grind,
                         show (0 : Rat).abs = 0 by decide]
-                      exact l0LeafEpsCoord_nonneg Rg hReg.1),
+                       exact l0LeafEpsCoordCMin_nonneg Rg),
+                   (fun hρPos _ => by
+                      rw [f64ValRat_zero, ht0, show (0 : Rat) - 0 = 0 by grind,
+                        show (0 : Rat).abs = 0 by decide]
+                      exact l0LeafEpsCoord_nonneg Rg hρPos)⟩,
                   hβF, (by rw [f64ValRat_zero, hSetEq]), fun i => ⟨hrF i, ?_⟩⟩
                 rw [f64ValRat_zero, hSetEq]
                 exact Rat.le_trans (hrDr i) (l0LeafDriftBound_mono Rg (Nat.le_succ _))
-      · -- Exit coordinate loop (`j = p`): apply cycle contraction + geom step!
+      · -- Exit coordinate loop (`j = p`): apply cycle contraction + rho0 + RSC steps!
         tactic =>
           have hjEq : j.toNat = P.p := by omega
           apply hJsw j betaCur rCur mL hbCurL hrCurL ((hMemEq betaCur thetaWs rCur mL).mpr hmLSaved)
           intro hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf
-          have ⟨hβ0F, hβ0B, hPrevSub⟩ :=
+          have ⟨hβ0F, hβ0B, hPrevRho, hPrevBox, hPrevRsc⟩ :=
             hSwInv hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf
           obtain ⟨hβF, _, steps, hMap, hAcc, hBox, hErr, hCyc, _⟩ :=
             hCInv hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf hβ0F hβ0B
           rw [hjEq, List.take_of_length_le (by simp)] at hMap
           let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+          let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
           let R_a := leafRegimeOf Pl0 Rg (decodeAssign P.p assignBs)
-          have ⟨hBoxN, hCon⟩ := leaf_ccd_cycle_contraction R_a hReg.1 hReg.2.1 hMap hAcc hβ0B hBox
-            hErr
-          rw [← hCyc] at hBoxN hCon
-          exact ⟨hβF, hBoxN, fun γ hγ =>
-            leaf_ccd_geom_step hReg.1 (hPrevSub γ hγ) (hCon γ hγ)⟩
+          have hBoxN : B_a.BoxFeas (fun q => f64ValRat (betaCur.getD q.val 0#64)) := by
+            rw [hCyc]; exact leaf_approxCycle_boxFeas steps hβ0B (fun s hs _ => hBox s hs)
+          refine ⟨hβF, hBoxN, ?_, ?_, ?_⟩
+          · intro hρPos hcMinEq γ hγ
+            have ⟨_, hCon⟩ := leaf_ccd_cycle_contraction R_a hρPos hcMinEq hMap hAcc hβ0B hBox
+              (fun pre st suf hsp => (hErr pre st suf hsp).2 hρPos hcMinEq)
+            rw [← hCyc] at hCon
+            exact leaf_ccd_geom_step hρPos (hPrevRho hρPos hcMinEq γ hγ) (hCon γ hγ)
+          · intro βstar H0 eps hstar hmin hDbox hL hH0p hepsP hH0Le hEw hEfl
+            have haPos : 0 < Rg.a_ccd := Rg.a_ccd_pos hDbox hL
+            have hbH0 : (if 1 / H0 ≤ (5 / 32) * Rg.a_ccd then 1 / H0 else (5 / 32) * Rg.a_ccd) ≤
+                1 / H0 := by split; exact Rat.le_refl; grind
+            have hba : (if 1 / H0 ≤ (5 / 32) * Rg.a_ccd then 1 / H0 else (5 / 32) * Rg.a_ccd) ≤
+                (5 / 32) * Rg.a_ccd := by split; assumption; exact Rat.le_refl
+            have hStep := (leaf_ccd_cycle_rho0_step Pl0 Rg (decodeAssign P.p assignBs) hMap hAcc
+              hβ0B hstar hBox (fun pre st suf hsp => (hErr pre st suf hsp).1) hDbox hL).2
+            rw [← hCyc] at hStep
+            exact reciprocal_trapping_step haPos hepsP hbH0 hba hEw hEfl hStep
+              (hPrevBox βstar H0 eps hstar hmin hDbox hL hH0p hepsP hH0Le hEw hEfl)
+          · intro K μK L_max βstar hK1 hcard hrsc hLnn hL hstar hmin
+            have hStep := (leaf_ccd_cycle_rsc_step Pl0 Rg (decodeAssign P.p assignBs) hLeaf hK1
+              hcard hrsc hLnn hL hMap hAcc hβ0B hstar hBox
+              (fun pre st suf hsp => (hErr pre st suf hsp).1)).2
+            rw [← hCyc] at hStep
+            exact leaf_ccd_rsc_geom_step hrsc.1
+              (hPrevRsc K μK L_max βstar hK1 hcard hrsc hLnn hL hstar hmin) hStep
 
 set_option maxHeartbeats 500000 in
 public theorem bwen_l0_vsolv_leaf_ccd_wp (Γ : Env)
@@ -1398,26 +1452,46 @@ public theorem bwen_l0_vsolv_leaf_ccd_wp (Γ : Env)
                   dsimp only [B_a, leafBwenProb, Pl0, toL0BwenProb, UnifiedProb.toBwenProblem]
                   split <;> grind
                 refine ⟨fun q => by rw [hZero q (by omega)]; exact f64IsFinite_zero,
-                  hVec0 ▸ hBox0, fun γ hγ => ?_⟩
-                rw [hVec0, ratPow_zero]
-                have h0Le := l0Leaf_init_subopt_le Pl0 Rg (decodeAssign P.p assignBs) hγ
-                have hENN := l0LeafECyc_nonneg Rg hReg.1
-                have h1qPos : 0 < 1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L := by
-                  unfold bwenCycleFactorQ bwenCycleRatioC
-                  have hcNN : 0 ≤ 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin :=
-                    rat_div_nonneg (Rat.mul_nonneg
-                      (by have := Rat.natCast_nonneg (a := P.p); grind) (ratSq_nonneg Rg.L))
-                      (rat_mul_pos hReg.1 hReg.1)
-                  have h1c : 0 < 1 + 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin := by grind
-                  have hne : 1 + 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin ≠ 0 := by grind
-                  have heq : 1 - (4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin) /
-                      (1 + 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin) =
-                      1 / (1 + 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin) := by grind
-                  rw [heq]; exact rat_div_pos (by decide) h1c
-                have hdivNN := rat_div_nonneg hENN h1qPos
-                have hadd : ∀ a b : Rat, 0 ≤ b → a ≤ a + b := fun _ _ _ => by grind
-                rw [Rat.one_mul]
-                exact Rat.le_trans h0Le (hadd _ _ hdivNN)
+                  hVec0 ▸ hBox0, ?_, ?_, ?_⟩
+                · intro hρPos _ γ hγ
+                  rw [hVec0, ratPow_zero]
+                  have h0Le := l0Leaf_init_subopt_le Pl0 Rg (decodeAssign P.p assignBs) hγ
+                  have hENN := l0LeafECyc_nonneg Rg hρPos
+                  have h1qPos : 0 < 1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L := by
+                    unfold bwenCycleFactorQ bwenCycleRatioC
+                    have hcNN : 0 ≤ 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin :=
+                      rat_div_nonneg (Rat.mul_nonneg
+                        (by have := Rat.natCast_nonneg (a := P.p); grind) (ratSq_nonneg Rg.L))
+                        (rat_mul_pos hρPos hρPos)
+                    have h1c : 0 < 1 + 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin := by grind
+                    have hne : 1 + 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin ≠ 0 := by grind
+                    have heq : 1 - (4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin) /
+                        (1 + 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin) =
+                        1 / (1 + 4 * (P.p : Rat) * ratSq Rg.L / ratSq Rg.ρMin) := by grind
+                    rw [heq]; exact rat_div_pos (by decide) h1c
+                  have hdivNN := rat_div_nonneg hENN h1qPos
+                  rw [Rat.one_mul]
+                  exact Rat.le_trans h0Le (by grind : l0LeafH0 Rg ≤ l0LeafH0 Rg + _)
+                · intro βstar H0 eps hstar _ _ _ _ hepsP hH0Le _ _
+                  rw [hVec0]
+                  have hh0 : B_a.obj (fun _ => 0) - B_a.obj βstar ≤ H0 :=
+                    Rat.le_trans (l0Leaf_init_subopt_le Pl0 Rg (decodeAssign P.p assignBs) hstar)
+                      hH0Le
+                  by_cases hle : B_a.obj (fun _ => 0) - B_a.obj βstar ≤ eps
+                  · exact Or.inl hle
+                  · right
+                    have hgt : eps < B_a.obj (fun _ => 0) - B_a.obj βstar := by grind
+                    have hinv := rat_one_div_le_one_div (by grind) hh0
+                    refine ⟨hgt, hh0, ?_⟩
+                    change 1 / H0 + _ * (0 : Rat) ≤ _; grind
+                · intro K μK L_max βstar _ _ hrsc _ _ hstar _
+                  rw [hVec0, ratPow_zero, Rat.one_mul]
+                  have h0Le := l0Leaf_init_subopt_le Pl0 Rg (decodeAssign P.p assignBs) hstar
+                  have hq1 := (rscCycleFactorQ_bounds (K := K) (μK := μK) (L_max := L_max) hrsc.1).2
+                  have h1qPos : 0 < 1 - rscCycleFactorQ K μK L_max := by grind
+                  have hdivNN := rat_div_nonneg
+                    (l0LeafECycRsc_nonneg Rg (K := K) (μK := μK) (L_max := L_max) hrsc.1) h1qPos
+                  exact Rat.le_trans h0Le (by grind : l0LeafH0 Rg ≤ l0LeafH0 Rg + _)
               -- Outer sweep loop `while (sw < max_iters)`
               refine wp_loop_inv (ts := [i64, i64])
                 (fun (_, sw, ()) mS => ∃ betaS rS : List (BitVec 64),
@@ -1458,7 +1532,7 @@ public theorem bwen_l0_vsolv_leaf_ccd_wp (Γ : Env)
                         tactic =>
                           apply hQ betaS thetaF rS mF hbSL htFL hrSL (sep_cast hmF (by ac_rfl))
                           intro hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf
-                          have ⟨hβF, hβB, hSub⟩ :=
+                          have ⟨hβF, hβB, hSubRho, hSubBox, hSubRsc⟩ :=
                             hSwInv hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf
                           have hβBoxP : (P.toBwenProblem loVal hiVal hlo hhi hcurv).BoxFeas
                               (fun q => f64ValRat (betaS.getD q.val 0#64)) := fun q => by
@@ -1472,8 +1546,19 @@ public theorem bwen_l0_vsolv_leaf_ccd_wp (Γ : Env)
                             by_cases h0 : decodeAssign P.p assignBs q = .fixed0
                             · simp only [h0, ↓reduceIte] at hq; grind
                             · simp only [h0, ↓reduceIte] at hq; exact hq
-                          rw [hswEq] at hSub
-                          exact ⟨hβF, hβB, hSub, hThetaOk loVal hiVal hlo hhi hcurv Rg hβF hβBoxP⟩
+                          rw [hswEq] at hSubRho hSubBox hSubRsc
+                          refine ⟨hβF, hβB, hSubRho, ?_, hSubRsc,
+                            hThetaOk loVal hiVal hlo hhi hcurv Rg hβF hβBoxP⟩
+                          intro βstar H0 eps hstar hmin hDbox hL hH0p hepsP hH0Le hEw hEfl hK
+                          have haPos : 0 < Rg.a_ccd := Rg.a_ccd_pos hDbox hL
+                          have hbPos : 0 < (if 1 / H0 ≤ (5 / 32) * Rg.a_ccd then 1 / H0
+                              else (5 / 32) * Rg.a_ccd) := by
+                            split
+                            · exact rat_div_pos (by decide) hH0p
+                            · exact rat_mul_pos (by grind) haPos
+                          exact reciprocal_trapping_exit_le hepsP hbPos
+                            (hSubBox βstar H0 eps hstar hmin hDbox hL hH0p hepsP hH0Le hEw hEfl)
+                            (bwenCodeIterBoundRho0_fuel Rg hK)
 
 #assert_std3 bwen_l0_vsolv_leaf_ccd_wp
 

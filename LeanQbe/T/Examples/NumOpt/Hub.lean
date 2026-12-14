@@ -209,7 +209,9 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafPrimalBound
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafPrimalWp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.MathHelpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.NodeDualCompWp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.NodePropose
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.RelaxedComplete
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.SolveEntry
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolverSpecs

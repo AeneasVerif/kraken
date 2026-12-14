@@ -521,7 +521,7 @@ public theorem leaf_primal_fit_row_step {P : UnifiedProb} {lam0 : RVec P.p}
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
     {R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     (hL0 : L0ValidProb P lam0)
-    (_hReg : L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
+    (_hReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
     {β : RVec P.p} (hβ : P.BoxFeas β) (i : Fin P.n)
     {fitHi rLo rHi rR2 rFit : BitVec 64}
     (hfitF : f64IsFinite fitHi = true)
@@ -942,7 +942,7 @@ public theorem leaf_primal_pen_coord_step {P : UnifiedProb} {lam0 : RVec P.p}
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
     {R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     (hL0 : L0ValidProb P lam0)
-    (hReg : L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
+    (hReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
     {β : RVec P.p} (hβ : P.BoxFeas β) (j : Fin P.p)
     {penHi bjW lamW rhoW lam0W rL1 rPen1 rB2 rRb2 rQ rPen2 rPen3 : BitVec 64}
     (hpenF : f64IsFinite penHi = true)
@@ -987,8 +987,8 @@ public theorem leaf_primal_pen_coord_step {P : UnifiedProb} {lam0 : RVec P.p}
   have hMβb := R.hNoOverflow.2.2.1
   have hMlamB := R.hNoOverflow.2.2.2.1
   have hMρb := R.hNoOverflow.2.2.2.2.1
-  have hMlam0B := hReg.2.2.2.1
-  have hMlam0NN := hReg.2.2.1
+  have hMlam0B := hReg.2.1
+  have hMlam0NN := hReg.1
   have hpLe4096 : (P.p : Rat) ≤ pow2Z 12 := by
     rw [pow2Z_12_eq]; exact Rat.natCast_le_natCast.mpr hL0.2.2.1
   have hβabs : ∀ q : Fin P.p, (β q).abs ≤ R.M_β := fun q => by
@@ -1027,7 +1027,7 @@ public theorem leaf_primal_pen_coord_step {P : UnifiedProb} {lam0 : RVec P.p}
         exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (hβabs q) (hβabs q)
       have h1 := rat_mul_le_mul (P.hrho q) (ratSq_nonneg (β q)) hrhoHiq hsq
       grind
-    have hl0q := hReg.2.2.2.2 q
+    have hl0q := hReg.2.2 q
     have hl0NN : 0 ≤ lam0 q := (hL0.2.2.2 q).2.2
     unfold UnifiedProb.penCoord
     dsimp only [M_pen1, l0LeafCoordPenMax]
@@ -1334,7 +1334,7 @@ public theorem leaf_primal_final_step {P : UnifiedProb} {lam0 : RVec P.p}
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
     {R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     (hL0 : L0ValidProb P lam0)
-    (hReg : L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
+    (hReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
     {β : RVec P.p} (hβ : P.BoxFeas β)
     {fitHi penHi rHalf rTot : BitVec 64}
     (hfitF : f64IsFinite fitHi = true) (hpenF : f64IsFinite penHi = true)
@@ -1513,8 +1513,8 @@ public theorem leaf_primal_final_step {P : UnifiedProb} {lam0 : RVec P.p}
         rw [show ratSq (β q) = ratSq (β q).abs by unfold ratSq; rw [rat_abs_eq]; split <;> grind]
         exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) hqa hqa
       have hqLe := rat_mul_le_mul (P.hrho q) (ratSq_nonneg (β q)) hrhoHiq hsq
-      have hl0q := hReg.2.2.2.2 q
-      have hMlam0NN := hReg.2.2.1
+      have hl0q := hReg.2.2 q
+      have hMlam0NN := hReg.1
       unfold UnifiedProb.penCoord; dsimp only [M_pen1, l0LeafCoordPenMax]; split <;> grind
     rw [finSum_const] at h1; exact h1
   have hPenNN : 0 ≤ f64ValRat penHi := by
@@ -1559,13 +1559,13 @@ public theorem leaf_primal_final_step {P : UnifiedProb} {lam0 : RVec P.p}
         (c := 600) (by omega)
       have h2 : (1 / 2) * R.M_ρ * ratSq R.M_β ≤ pow2Z 600 := by have := pow2Z_pos 600; grind
       have h12 := pow2Z_sum_le h1 h2 (k := 600) (c := 601) (by omega) (by omega) (by omega)
-      exact pow2Z_sum_le h12 hReg.2.2.2.1 (k := 601) (c := 602)
+      exact pow2Z_sum_le h12 hReg.2.1 (k := 601) (c := 602)
         (by omega) (by omega) (by omega)
     have hMpen1NN : 0 ≤ M_pen1 := by
       dsimp only [M_pen1, l0LeafCoordPenMax]
       have := Rat.mul_nonneg R.hMlam R.hMβ
       have := Rat.mul_nonneg R.hMρ (ratSq_nonneg R.M_β)
-      have := hReg.2.2.1; grind
+      have := hReg.1; grind
     have hpM614 : (P.p : Rat) * M_pen1 ≤ pow2Z 614 :=
       pow2Z_mul_le Rat.natCast_nonneg hMpen1NN hpLe4096 hMpen1Bd (c := 614) (by omega)
     have hhh851 : halfFitErr ≤ pow2Z 851 := by

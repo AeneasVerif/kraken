@@ -769,6 +769,188 @@ bool test_r101_p1_3_root_primal_overflow() {
 
   return all_ok;
 }
+
+bool test_cr2_relaxed_completeness() {
+  std::printf("\n=== Test 4: CR-2 Relaxed Completeness (leaf_iters > 4096, rho=0, Coercive) ===\n");
+  bool all_ok = true;
+
+  auto run_arena = [](const OwnedProb &op, f64 tol, u64 max_nodes, u64 flags,
+                      f64 *best_p_out, f64 *max_gap_out, u64 *err_out,
+                      std::vector<f64> *beta_out) -> u64 {
+    std::vector<u8> pbuf = op.pack_bwn1();
+    std::vector<u8> cbuf(L0_VSOLV_CFG_HDR + op.p * 8ULL, 0u);
+    bwen_wr_f64(cbuf.data(), 0ULL, tol);
+    bwen_wr_u64(cbuf.data(), 8ULL, max_nodes);
+    bwen_wr_u64(cbuf.data(), 16ULL, flags);
+    for (u64 j = 0ULL; j < op.p; ++j) {
+      bwen_wr_f64(cbuf.data(), L0_VSOLV_CFG_HDR + j * 8ULL, op.lam0[j]);
+    }
+    u64 wlen = bwen_l0_vsolv_work_bytes(op.n, op.p);
+    std::vector<u8> work(wlen, 0u);
+    u64 rc = bwen_l0_verified_solve_arena(pbuf.data(), (u64)pbuf.size(),
+                                          cbuf.data(), (u64)cbuf.size(),
+                                          work.data(), wlen);
+    if (best_p_out) { *best_p_out = bwen_rd_f64(work.data(), 16ULL); }
+    if (max_gap_out) { *max_gap_out = bwen_rd_f64(work.data(), 24ULL); }
+    if (err_out) { *err_out = bwen_rd_u64(work.data(), 32ULL); }
+    if (beta_out) {
+      beta_out->resize(op.p);
+      for (u64 j = 0ULL; j < op.p; ++j) {
+        (*beta_out)[j] = bwen_rd_f64(work.data(), BWEN_OUT_HDR_BYTES + j * 8ULL);
+      }
+    }
+    return rc;
+  };
+
+  /* 1. Verify raised L0_VSOLV_MAX_LEAF_ITERS = 2^32 and > 4096 sweeps close ill-cond rho=0. */
+  {
+    bool cap_ok = (L0_VSOLV_MAX_LEAF_ITERS == 4294967296ULL);
+    OwnedProb op;
+    op.n = 2ULL;
+    op.p = 2ULL;
+    /* Highly correlated 2-col Pure BSS (rho=0, mu_2 ~ 1e-4): needs > 4096 CCD sweeps! */
+    op.X = {1.0, 0.0,  0.9995, 0.0316};
+    op.y = {1.0, 0.05};
+    op.lam0 = {0.0001, 0.0001};
+    op.lam_pos = {0.0, 0.0};
+    op.lam_neg = {0.0, 0.0};
+    op.rho = {0.0, 0.0};
+    op.lo = {-5.0, -5.0};
+    op.hi = {5.0, 5.0};
+    f64 p_hi = 0.0, gap = 0.0;
+    u64 err = 0ULL;
+    u64 rc_4k = run_arena(op, 1e-9, 1024ULL, (4096ULL << 16ULL) | 1ULL,
+                          &p_hi, &gap, &err, nullptr);
+    u64 rc_big = run_arena(op, 1e-9, 1024ULL, (30000ULL << 16ULL) | 1ULL,
+                           &p_hi, &gap, &err, nullptr);
+    /* Exact analytic optimum on {0,1}: X*beta = y exactly, so P* = lam0[0] + lam0[1] = 2e-4. */
+    f64 exact_opt = op.lam0[0] + op.lam0[1];
+    bool ok = cap_ok && (rc_4k == 0ULL) && (rc_big == 1ULL) &&
+              (err == BWEN_OK) && (gap <= 1e-9) && (std::fabs(p_hi - exact_opt) <= 1e-9);
+    std::printf("  %-44s cap=%llu rc4k=%llu rc30k=%llu gap=%.2e P=%.8f -> %s\n",
+                "Raised leaf_iters (>4096) ill-cond rho=0",
+                (unsigned long long)L0_VSOLV_MAX_LEAF_ITERS,
+                (unsigned long long)rc_4k, (unsigned long long)rc_big, gap, p_hi,
+                ok ? "PASS" : "FAIL");
+    all_ok = ok && all_ok;
+  }
+
+  /* 2. rho=0 Finite-Box O(1/K) rank-deficient (n < p) + RSC full-rank (n > p) parity. */
+  {
+    OwnedProb op = make_synth(4, 6, 202601, 0.5, 2ULL);
+    op.lam0.assign(6, 0.08);
+    op.lam_pos.assign(6, 0.0);
+    op.lam_neg.assign(6, 0.0);
+    op.rho.assign(6, 0.0);
+    op.lo.assign(6, -3.0);
+    op.hi.assign(6, 3.0);
+    f64 p_hi = 0.0, gap = 0.0;
+    u64 err = 0ULL;
+    u64 rc = run_arena(op, 1e-5, 65536ULL, (8192ULL << 16ULL) | 1ULL,
+                       &p_hi, &gap, &err, nullptr);
+    f64 bf = brute_force_l0(op, nullptr);
+    bool ok = (rc == 1ULL) && (err == BWEN_OK) && (gap <= 1e-5) &&
+              (p_hi <= bf + 2e-5) && (bf <= p_hi + 2e-5);
+    std::printf("  %-44s rc=%llu gap=%.2e P=%.6f BF=%.6f -> %s\n",
+                "rho=0 Finite-Box O(1/K) rank-def (4x6)",
+                (unsigned long long)rc, gap, p_hi, bf, ok ? "PASS" : "FAIL");
+    all_ok = ok && all_ok;
+  }
+  {
+    OwnedProb op = make_synth(12, 5, 202602, 0.35, 2ULL);
+    op.lam0.assign(5, 0.05);
+    op.lam_pos.assign(5, 0.0);
+    op.lam_neg.assign(5, 0.0);
+    op.rho.assign(5, 0.0);
+    op.lo.assign(5, -4.0);
+    op.hi.assign(5, 4.0);
+    f64 p_hi = 0.0, gap = 0.0;
+    u64 err = 0ULL;
+    u64 rc = run_arena(op, 1e-7, 65536ULL, (1024ULL << 16ULL) | 1ULL,
+                       &p_hi, &gap, &err, nullptr);
+    f64 bf = brute_force_l0(op, nullptr);
+    bool ok = (rc == 1ULL) && (err == BWEN_OK) && (gap <= 1e-7) &&
+              (std::fabs(p_hi - bf) <= 1e-6);
+    std::printf("  %-44s rc=%llu gap=%.2e P=%.6f BF=%.6f -> %s\n",
+                "rho=0 Pure BSS RSC (12x5) geom O(log)",
+                (unsigned long long)rc, gap, p_hi, bf, ok ? "PASS" : "FAIL");
+    all_ok = ok && all_ok;
+  }
+
+  /* 3. Coercive Unbounded-Box (L2, L1@rho=0, RSC@rho=0) + literal [-inf,+inf]. */
+  {
+    OwnedProb op = make_synth(10, 4, 202603, 0.25, 2ULL);
+    op.lam0.assign(4, 0.04);
+    op.lam_pos.assign(4, 0.05);
+    op.lam_neg.assign(4, 0.05);
+    op.rho.assign(4, 0.0);
+    f64 y2 = l0bnb::fast_dot(op.y.data(), op.y.data(), op.n);
+    f64 B_l1 = y2 / (2.0 * 0.05) + 1.0;
+    op.lo.assign(4, -B_l1);
+    op.hi.assign(4, B_l1);
+    f64 p_hi = 0.0, gap = 0.0;
+    u64 err = 0ULL;
+    u64 rc = run_arena(op, 1e-6, 65536ULL, (8192ULL << 16ULL) | 1ULL,
+                       &p_hi, &gap, &err, nullptr);
+    OwnedProb op_unb = op;
+    op_unb.lo.assign(4, iv_ninf());
+    op_unb.hi.assign(4, iv_pinf());
+    f64 bf_unb = brute_force_l0(op_unb, nullptr);
+    bool ok = (rc == 1ULL) && (err == BWEN_OK) && (gap <= 1e-6) &&
+              (std::fabs(p_hi - bf_unb) <= 1e-5);
+    std::printf("  %-44s rc=%llu B=%.2f P=%.6f BF_unb=%.6f -> %s\n",
+                "Coercive L1@rho=0 sublevel-box -> [-inf,+inf]",
+                (unsigned long long)rc, B_l1, p_hi, bf_unb, ok ? "PASS" : "FAIL");
+    all_ok = ok && all_ok;
+  }
+  {
+    OwnedProb op = make_synth(10, 4, 202604, 0.2, 2ULL);
+    op.lam0.assign(4, 0.05);
+    op.lam_pos.assign(4, 0.0);
+    op.lam_neg.assign(4, 0.0);
+    op.rho.assign(4, 0.1);
+    op.lo.assign(4, iv_ninf());
+    op.hi.assign(4, iv_pinf());
+    f64 p_hi = 0.0, gap = 0.0;
+    u64 err = 0ULL;
+    u64 rc = run_arena(op, 1e-6, 65536ULL, (1024ULL << 16ULL) | 1ULL,
+                       &p_hi, &gap, &err, nullptr);
+    f64 bf_unb = brute_force_l0(op, nullptr);
+    bool ok = (rc == 1ULL) && (err == BWEN_OK) && (gap <= 1e-6) &&
+              (std::fabs(p_hi - bf_unb) <= 1e-5);
+    std::printf("  %-44s rc=%llu gap=%.2e P=%.6f BF=%.6f -> %s\n",
+                "Literal [-inf,+inf] L2 node_dual fallback",
+                (unsigned long long)rc, gap, p_hi, bf_unb, ok ? "PASS" : "FAIL");
+    all_ok = ok && all_ok;
+  }
+
+  /* 4. Boundary boxes: 0 at boundary [0, hi]/[lo, 0] passes; 0 not in [lo, hi] rejected cleanly. */
+  {
+    OwnedProb op = make_synth(8, 3, 202605, 0.2, 1ULL);
+    op.lam0.assign(3, 0.02);
+    op.rho.assign(3, 0.2);
+    op.lo = {0.0, -2.0, -2.0};
+    op.hi = {2.0, 0.0, 2.0};
+    f64 p_hi = 0.0, gap = 0.0;
+    u64 err = 0ULL;
+    u64 rc_bdy = run_arena(op, 1e-6, 10000ULL, 1ULL, &p_hi, &gap, &err, nullptr);
+    f64 bf_bdy = brute_force_l0(op, nullptr);
+    OwnedProb bad = op;
+    bad.lo[0] = 0.5;
+    bad.hi[0] = 2.0;
+    u64 err_bad = 0ULL;
+    u64 rc_bad = run_arena(bad, 1e-6, 10000ULL, 1ULL, nullptr, nullptr, &err_bad, nullptr);
+    bool ok = (rc_bdy == 1ULL) && (err == BWEN_OK) && (std::fabs(p_hi - bf_bdy) <= 1e-5) &&
+              (rc_bad == 0ULL) && (err_bad == BWEN_ERR_BAD_PROB);
+    std::printf("  %-44s bdy_rc=%llu bad_rc=%llu bad_err=%llu -> %s\n",
+                "Box boundary 0 in [lo,hi] & 0 not in [lo,hi]",
+                (unsigned long long)rc_bdy, (unsigned long long)rc_bad,
+                (unsigned long long)err_bad, ok ? "PASS" : "FAIL");
+    all_ok = ok && all_ok;
+  }
+
+  return all_ok;
+}
 #endif
 
 /* ========================================================================= */
@@ -944,6 +1126,10 @@ int main(int argc, char **argv) {
 #ifdef HAVE_BWEN_L0_VERIFIED_SOLVER
   if (!test_r101_p1_3_root_primal_overflow()) {
     std::printf("\nFAILED: R101 P1-3 root primal overflow tests!\n");
+    return 1;
+  }
+  if (!test_cr2_relaxed_completeness()) {
+    std::printf("\nFAILED: CR-2 relaxed completeness tests!\n");
     return 1;
   }
 #endif

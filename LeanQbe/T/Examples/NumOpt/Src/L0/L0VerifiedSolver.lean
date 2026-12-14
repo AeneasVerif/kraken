@@ -18,7 +18,7 @@ total, including `bwen_l0_parse_prob_arena` and `bwen_l0_verified_solve_arena`) 
 into kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module
 `bwenL0VerifiedSolverMod` (`<= std3`, zero `*Lemmas*` imports).
 Header digest: `iv64.h@4a867aa4ae84`, `bwen_checker.h@f8fd47e4c7d2`,
-`bwen_l0_verified_solver.h@d6a6b01bb9ef`.
+`bwen_l0_verified_solver.h@9dc58ae4796c`.
 -/
 
 set_option autoImplicit false

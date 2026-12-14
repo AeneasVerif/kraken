@@ -700,7 +700,7 @@ theorem leaf_dual_fit_final_step {P : UnifiedProb} {lam0 : RVec P.p}
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
     {R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     (hL0 : L0ValidProb P lam0)
-    (_hReg : L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
+    (_hReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
     {θ : RVec P.n} (hθ : ∀ i : Fin P.n, (θ i).abs ≤ l0LeafMrHat R)
     {ytLo ttHi rHalf rDf : BitVec 64}
     (hytF : f64IsFinite ytLo = true) (httF : f64IsFinite ttHi = true)
