@@ -53,6 +53,7 @@ struct VerifiedBuildStats {
     bool used_shared_face_frame = false;
     bool isolated_from_occ = false;
     bool reingested_from_occ = false;
+    bool deferred_replay_ok = true;
     uint32_t commuted_occ_count = 0;
     uint64_t verified_x64_calls = 0;
     BrepX64CallStats x64_stats{};
@@ -82,7 +83,7 @@ public:
 
     bool has_valid_solid() const override
     {
-        return m_has_acc && m_shell_acc.n_faces > 0;
+        return m_has_acc && m_shell_acc.n_faces > 0 && (m_deferred_occ_ops.empty() || m_stats.deferred_replay_ok);
     }
     bool is_verified_brep() const override
     {
@@ -146,9 +147,10 @@ public:
     static TopoDS_Shape brep_shell_to_occ(const BrepShell &sh);
 
     /* Non-cascading fallback isolation helpers (Fix #3):
-     *   1. Exact 3D AABB disjointness check between a certified BrepShell and an OCCT TopoDS_Shape
-     *   2. Exact analytical TopoDS_Shape -> certified BrepShell re-ingestion (planes/cylinders/cones) */
+     *   1. Conservative analytical 3D AABB disjointness checks (BrepShell vs TopoDS_Shape & Shape vs Shape)
+     *   2. Exact analytical TopoDS_Shape -> certified BrepShell re-ingestion (convex polyhedra / right cylinders) */
     static bool shell_occ_bbox_disjoint(const BrepShell &sh, const TopoDS_Shape &occ_shape, double margin = 1e-4);
+    static bool occ_shapes_bbox_disjoint(const TopoDS_Shape &a, const TopoDS_Shape &b, double margin = 1e-4);
     static bool try_reingest_occ_shape(const TopoDS_Shape &shape, BrepCtx &ctx, BrepShell &out_shell,
                                        std::string &reason);
 

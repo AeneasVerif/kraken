@@ -455,12 +455,12 @@ inline u64 export_step_ap214(const BrepShell *sh, const char *path, const char *
          + std::to_string(id_ang_u) + ",#" + std::to_string(id_sol_u)
          + "))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'));");
 
-    std::ostringstream absr;
-    absr << "#" << id_absr << "=ADVANCED_BREP_SHAPE_REPRESENTATION('" << pname << "',(#" << id_ax2;
+    std::string absr = "#" + std::to_string(id_absr) + "=ADVANCED_BREP_SHAPE_REPRESENTATION('" + pname + "',(#"
+                       + std::to_string(id_ax2);
     for (u32 mid : msb_ids)
-        absr << ",#" << mid;
-    absr << "),#" << id_ctx << ");";
-    emit(absr.str());
+        absr += ",#" + std::to_string(mid);
+    absr += "),#" + std::to_string(id_ctx) + ");";
+    emit(absr);
 
     emit("#" + std::to_string(id_sdr) + "=SHAPE_DEFINITION_REPRESENTATION(#" + std::to_string(id_pds) + ",#"
          + std::to_string(id_absr) + ");");

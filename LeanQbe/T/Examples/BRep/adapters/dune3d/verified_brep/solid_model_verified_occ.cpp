@@ -16,7 +16,6 @@ extern "C" {
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
-#include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
@@ -29,9 +28,11 @@ extern "C" {
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRepGProp.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
+#include <GCPnts_TangentialDeflection.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GProp_GProps.hxx>
 #include <GeomAPI_PointsToBSpline.hxx>
@@ -44,10 +45,14 @@ extern "C" {
 #include <Geom_SphericalSurface.hxx>
 #include <Geom_ToroidalSurface.hxx>
 #include <Geom_TrimmedCurve.hxx>
+#include <Poly.hxx>
+#include <Poly_Triangulation.hxx>
+#include <Precision.hxx>
 #include <ShapeFix_Face.hxx>
 #include <ShapeFix_Solid.hxx>
 #include <TColgp_Array1OfPnt.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
@@ -62,9 +67,14 @@ extern "C" {
 #include <gp_Dir.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
+#include <list>
 #include <vector>
 
 namespace dune3d {
@@ -88,7 +98,212 @@ bool pts_are_collinear(const gp_Pnt &a, const gp_Pnt &b, const double *pts_xyz, 
     return true;
 }
 
+inline double key_to_f64_safe(u64 k)
+{
+    u64 bits = brep_key_to_f64_bits(k);
+    double d = 0.0;
+    std::memcpy(&d, &bits, sizeof(double));
+    return d;
+}
+
+inline bool ivbox3_is_valid(const BrepIvBox3 &b)
+{
+    return b.xmin_k <= b.xmax_k && b.ymin_k <= b.ymax_k && b.zmin_k <= b.zmax_k;
+}
+
+inline bool expand_aabb_pt(bool &have, double &x0, double &y0, double &z0, double &x1, double &y1, double &z1, double x,
+                           double y, double z)
+{
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+        return false;
+    if (!have) {
+        x0 = x1 = x;
+        y0 = y1 = y;
+        z0 = z1 = z;
+        have = true;
+    }
+    else {
+        x0 = std::min(x0, x);
+        x1 = std::max(x1, x);
+        y0 = std::min(y0, y);
+        y1 = std::max(y1, y);
+        z0 = std::min(z0, z);
+        z1 = std::max(z1, z);
+    }
+    return true;
+}
+
+inline bool expand_aabb_ivbox(bool &have, double &x0, double &y0, double &z0, double &x1, double &y1, double &z1,
+                              const BrepIvBox3 &b)
+{
+    if (!ivbox3_is_valid(b))
+        return false;
+    double bx0 = key_to_f64_safe(b.xmin_k), bx1 = key_to_f64_safe(b.xmax_k);
+    double by0 = key_to_f64_safe(b.ymin_k), by1 = key_to_f64_safe(b.ymax_k);
+    double bz0 = key_to_f64_safe(b.zmin_k), bz1 = key_to_f64_safe(b.zmax_k);
+    return expand_aabb_pt(have, x0, y0, z0, x1, y1, z1, bx0, by0, bz0)
+           && expand_aabb_pt(have, x0, y0, z0, x1, y1, z1, bx1, by1, bz1);
+}
+
+/* Compute conservative analytical 3D AABB of a BrepShell enclosing ALL curved surfaces
+ * (Cayley arcs, tilted cylinders, cones, spheres, tori, hyperboloids via rational Bezier
+ * control-net `s.bbox` / `f.bbox` / BVH root `sh.bbox`, plus all vertices & sampled curves). */
+bool compute_shell_conservative_aabb(const BrepShell &sh, double &sx0, double &sy0, double &sz0, double &sx1,
+                                     double &sy1, double &sz1)
+{
+    if (sh.n_faces == 0 || sh.n_surfs == 0)
+        return false;
+    bool have = false;
+    if (ivbox3_is_valid(sh.bbox)) {
+        if (!expand_aabb_ivbox(have, sx0, sy0, sz0, sx1, sy1, sz1, sh.bbox))
+            return false;
+    }
+    if (sh.n_bvh_nodes > 0 && sh.bvh_nodes && ivbox3_is_valid(sh.bvh_nodes[0].bbox)) {
+        if (!expand_aabb_ivbox(have, sx0, sy0, sz0, sx1, sy1, sz1, sh.bvh_nodes[0].bbox))
+            return false;
+    }
+    for (u32 fi = 0; fi < sh.n_faces; fi++) {
+        const BrepFace &f = sh.faces[fi];
+        if (f.surf_id >= sh.n_surfs)
+            return false;
+        const BrepSurf &s = sh.surfs[f.surf_id];
+        if (ivbox3_is_valid(f.bbox)) {
+            if (!expand_aabb_ivbox(have, sx0, sy0, sz0, sx1, sy1, sz1, f.bbox))
+                return false;
+        }
+        if (s.kind != BREP_SURF_PLANE) {
+            /* Curved surface MUST carry a valid conservative control-net AABB (fail closed otherwise!) */
+            if (!ivbox3_is_valid(s.bbox))
+                return false;
+            if (!expand_aabb_ivbox(have, sx0, sy0, sz0, sx1, sy1, sz1, s.bbox))
+                return false;
+        }
+        else if (!ivbox3_is_valid(f.bbox) && ivbox3_is_valid(s.bbox)) {
+            if (!expand_aabb_ivbox(have, sx0, sy0, sz0, sx1, sy1, sz1, s.bbox))
+                return false;
+        }
+    }
+    for (u32 i = 0; i < sh.n_gverts; i++) {
+        if (!expand_aabb_pt(have, sx0, sy0, sz0, sx1, sy1, sz1, sh.gverts[i].dx, sh.gverts[i].dy, sh.gverts[i].dz))
+            return false;
+    }
+    for (u32 i = 0; i < sh.n_gcurves; i++) {
+        const BrepGeomCurve &gc = sh.gcurves[i];
+        if (!gc.pts_xyz)
+            continue;
+        for (u32 k = 0; k < gc.n_pts; k++) {
+            if (!expand_aabb_pt(have, sx0, sy0, sz0, sx1, sy1, sz1, gc.pts_xyz[3 * k], gc.pts_xyz[3 * k + 1],
+                                gc.pts_xyz[3 * k + 2]))
+                return false;
+        }
+    }
+    return have && sx0 <= sx1 && sy0 <= sy1 && sz0 <= sz1;
+}
+
 } // namespace
+
+namespace verified_detail {
+
+bool populate_faces_and_edges_from_occ(const TopoDS_Shape &shape, const Color &color, face::Faces &out_faces,
+                                       std::map<unsigned int, std::vector<glm::dvec3>> &out_edges, double &out_volume)
+{
+    out_faces.clear();
+    out_edges.clear();
+    out_volume = 0.0;
+    if (shape.IsNull())
+        return false;
+
+    try {
+        GProp_GProps gprops;
+        BRepGProp::VolumeProperties(shape, gprops);
+        out_volume = gprops.Mass();
+        if (!std::isfinite(out_volume) || out_volume <= 1e-12)
+            return false;
+
+        BRepMesh_IncrementalMesh mesher(shape, 0.14, false, 0.52359878);
+        const face::Color fc(color.r, color.g, color.b);
+
+        for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+            const TopoDS_Face &face = TopoDS::Face(ex.Current());
+            TopLoc_Location loc;
+            Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
+            if (tri.IsNull() || tri->NbNodes() == 0 || tri->NbTriangles() == 0)
+                continue;
+            Poly::ComputeNormals(tri);
+            const gp_Trsf trsf = loc.Transformation();
+            const bool rev = (face.Orientation() == TopAbs_REVERSED);
+
+            out_faces.emplace_back();
+            auto &df = out_faces.back();
+            df.color = fc;
+            df.vertices.reserve((size_t)tri->NbNodes());
+            df.normals.reserve((size_t)tri->NbNodes());
+            df.triangle_indices.reserve((size_t)tri->NbTriangles());
+
+            for (int i = 1; i <= tri->NbNodes(); i++) {
+                gp_Pnt p = tri->Node(i).Transformed(trsf);
+                df.vertices.emplace_back((float)p.X(), (float)p.Y(), (float)p.Z());
+                const auto n = tri->Normal(i);
+                gp_Vec nv(n.X(), n.Y(), n.Z());
+                nv.Transform(trsf);
+                if (rev)
+                    nv.Reverse();
+                double mag = nv.Magnitude();
+                if (mag > 1e-12)
+                    nv /= mag;
+                else
+                    nv = gp_Vec(0.0, 0.0, 1.0);
+                df.normals.emplace_back((float)nv.X(), (float)nv.Y(), (float)nv.Z());
+            }
+            for (int i = 1; i <= tri->NbTriangles(); i++) {
+                int a = 0, b = 0, c = 0;
+                tri->Triangle(i).Get(a, b, c);
+                if (rev)
+                    df.triangle_indices.emplace_back((size_t)(a - 1), (size_t)(c - 1), (size_t)(b - 1));
+                else
+                    df.triangle_indices.emplace_back((size_t)(a - 1), (size_t)(b - 1), (size_t)(c - 1));
+            }
+        }
+
+        if (out_faces.empty())
+            return false;
+
+        std::list<TopoDS_Shape> seen_edges;
+        unsigned int edge_idx = 0;
+        for (TopExp_Explorer ex(shape, TopAbs_EDGE); ex.More(); ex.Next(), edge_idx++) {
+            TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+            bool dup = false;
+            for (const auto &prev : seen_edges) {
+                if (prev.IsSame(edge)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup)
+                continue;
+            seen_edges.push_back(edge);
+            BRepAdaptor_Curve curve(edge);
+            GCPnts_TangentialDeflection disc(curve, M_PI / 16.0, 1e3);
+            if (disc.NbPoints() > 0) {
+                auto &poly = out_edges[edge_idx];
+                poly.reserve((size_t)disc.NbPoints());
+                for (int i = 1; i <= disc.NbPoints(); i++) {
+                    const gp_Pnt p = disc.Value(i);
+                    poly.emplace_back(p.X(), p.Y(), p.Z());
+                }
+            }
+        }
+        return true;
+    }
+    catch (...) {
+        out_faces.clear();
+        out_edges.clear();
+        out_volume = 0.0;
+        return false;
+    }
+}
+
+} // namespace verified_detail
 
 const TopoDS_Shape &SolidModelVerified::get_occ_shape() const
 {
@@ -107,29 +322,40 @@ const TopoDS_Shape &SolidModelVerified::get_occ_shape_acc() const
     if (!m_occ_shape_acc_built) {
         if (m_has_acc && m_shell_acc.n_faces > 0) {
             TopoDS_Shape acc = brep_shell_to_occ(m_shell_acc);
-            /* Replay any deferred localized OCCT deltas carried past commuted disjoint verified features */
-            for (const auto &dop : m_deferred_occ_ops) {
-                if (acc.IsNull() || dop.shape.IsNull())
-                    continue;
-                try {
-                    if (dop.op == IGroupSolidModel::Operation::UNION) {
-                        BRepAlgoAPI_Fuse op(acc, dop.shape);
-                        if (op.IsDone() && !op.Shape().IsNull())
-                            acc = op.Shape();
+            if (!m_deferred_occ_ops.empty()) {
+                /* Fail-closed replay of deferred localized {UNION, DIFFERENCE} OCCT deltas:
+                 * NEVER silently drop a deferred op or allow non-commutable INTERSECTION! */
+                bool replay_ok = !acc.IsNull();
+                for (const auto &dop : m_deferred_occ_ops) {
+                    if (!replay_ok || dop.shape.IsNull() || !verified_detail::is_commutable_op(dop.op)) {
+                        replay_ok = false;
+                        break;
                     }
-                    else if (dop.op == IGroupSolidModel::Operation::DIFFERENCE) {
-                        BRepAlgoAPI_Cut op(acc, dop.shape);
-                        if (op.IsDone() && !op.Shape().IsNull())
+                    try {
+                        if (dop.op == IGroupSolidModel::Operation::UNION) {
+                            BRepAlgoAPI_Fuse op(acc, dop.shape);
+                            if (!op.IsDone() || op.Shape().IsNull()) {
+                                replay_ok = false;
+                                break;
+                            }
                             acc = op.Shape();
+                        }
+                        else {
+                            BRepAlgoAPI_Cut op(acc, dop.shape);
+                            if (!op.IsDone() || op.Shape().IsNull()) {
+                                replay_ok = false;
+                                break;
+                            }
+                            acc = op.Shape();
+                        }
                     }
-                    else if (dop.op == IGroupSolidModel::Operation::INTERSECTION) {
-                        BRepAlgoAPI_Common op(acc, dop.shape);
-                        if (op.IsDone() && !op.Shape().IsNull())
-                            acc = op.Shape();
+                    catch (...) {
+                        replay_ok = false;
+                        break;
                     }
                 }
-                catch (...) {
-                }
+                if (!replay_ok || acc.IsNull() || !BRepCheck_Analyzer(acc).IsValid())
+                    acc = TopoDS_Shape();
             }
             m_occ_shape_acc = acc;
         }
@@ -140,28 +366,50 @@ const TopoDS_Shape &SolidModelVerified::get_occ_shape_acc() const
 
 bool SolidModelVerified::shell_occ_bbox_disjoint(const BrepShell &sh, const TopoDS_Shape &occ_shape, double margin)
 {
-    if (sh.n_faces == 0 || sh.n_gverts == 0 || occ_shape.IsNull())
+    if (occ_shape.IsNull())
         return false;
+    double sx0 = 0, sy0 = 0, sz0 = 0, sx1 = 0, sy1 = 0, sz1 = 0;
+    if (!compute_shell_conservative_aabb(sh, sx0, sy0, sz0, sx1, sy1, sz1))
+        return false;
+
     Bnd_Box occ_box;
     BRepBndLib::AddOptimal(occ_shape, occ_box, false, false);
-    if (occ_box.IsVoid())
+    if (occ_box.IsVoid() || occ_box.IsOpen())
         return false;
     double ox0 = 0, oy0 = 0, oz0 = 0, ox1 = 0, oy1 = 0, oz1 = 0;
     occ_box.Get(ox0, oy0, oz0, ox1, oy1, oz1);
+    if (!std::isfinite(ox0) || !std::isfinite(oy0) || !std::isfinite(oz0) || !std::isfinite(ox1)
+        || !std::isfinite(oy1) || !std::isfinite(oz1))
+        return false;
 
-    double sx0 = sh.gverts[0].dx, sx1 = sx0;
-    double sy0 = sh.gverts[0].dy, sy1 = sy0;
-    double sz0 = sh.gverts[0].dz, sz1 = sz0;
-    for (u32 i = 1; i < sh.n_gverts; i++) {
-        sx0 = std::min(sx0, sh.gverts[i].dx);
-        sx1 = std::max(sx1, sh.gverts[i].dx);
-        sy0 = std::min(sy0, sh.gverts[i].dy);
-        sy1 = std::max(sy1, sh.gverts[i].dy);
-        sz0 = std::min(sz0, sh.gverts[i].dz);
-        sz1 = std::max(sz1, sh.gverts[i].dz);
-    }
-    return (sx1 + margin < ox0 || ox1 + margin < sx0 || sy1 + margin < oy0 || oy1 + margin < sy0
-            || sz1 + margin < oz0 || oz1 + margin < sz0);
+    const double diag = std::hypot(sx1 - sx0, std::hypot(sy1 - sy0, sz1 - sz0));
+    const double eff_margin = std::max(0.0, margin) + 1e-6 * std::max(1.0, diag);
+    return (sx1 + eff_margin < ox0 || ox1 + eff_margin < sx0 || sy1 + eff_margin < oy0 || oy1 + eff_margin < sy0
+            || sz1 + eff_margin < oz0 || oz1 + eff_margin < sz0);
+}
+
+bool SolidModelVerified::occ_shapes_bbox_disjoint(const TopoDS_Shape &a, const TopoDS_Shape &b, double margin)
+{
+    if (a.IsNull() || b.IsNull())
+        return false;
+    Bnd_Box ba, bb;
+    BRepBndLib::AddOptimal(a, ba, false, false);
+    BRepBndLib::AddOptimal(b, bb, false, false);
+    if (ba.IsVoid() || ba.IsOpen() || bb.IsVoid() || bb.IsOpen())
+        return false;
+    double ax0 = 0, ay0 = 0, az0 = 0, ax1 = 0, ay1 = 0, az1 = 0;
+    double bx0 = 0, by0 = 0, bz0 = 0, bx1 = 0, by1 = 0, bz1 = 0;
+    ba.Get(ax0, ay0, az0, ax1, ay1, az1);
+    bb.Get(bx0, by0, bz0, bx1, by1, bz1);
+    if (!std::isfinite(ax0) || !std::isfinite(ay0) || !std::isfinite(az0) || !std::isfinite(ax1)
+        || !std::isfinite(ay1) || !std::isfinite(az1) || !std::isfinite(bx0) || !std::isfinite(by0)
+        || !std::isfinite(bz0) || !std::isfinite(bx1) || !std::isfinite(by1) || !std::isfinite(bz1))
+        return false;
+    const double diag = std::max(std::hypot(ax1 - ax0, std::hypot(ay1 - ay0, az1 - az0)),
+                                 std::hypot(bx1 - bx0, std::hypot(by1 - by0, bz1 - bz0)));
+    const double eff_margin = std::max(0.0, margin) + 1e-6 * std::max(1.0, diag);
+    return (ax1 + eff_margin < bx0 || bx1 + eff_margin < ax0 || ay1 + eff_margin < by0 || by1 + eff_margin < ay0
+            || az1 + eff_margin < bz0 || bz1 + eff_margin < az0);
 }
 
 bool SolidModelVerified::try_reingest_occ_shape(const TopoDS_Shape &shape, BrepCtx &ctx, BrepShell &out_shell,
@@ -173,9 +421,38 @@ bool SolidModelVerified::try_reingest_occ_shape(const TopoDS_Shape &shape, BrepC
         return false;
     }
 
+    /* 0. Require a single valid TopAbs_SOLID with a single outer shell (fail closed on compounds/invalid shapes) */
+    int n_solids = 0, n_shells = 0;
+    for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next())
+        n_solids++;
+    for (TopExp_Explorer ex(shape, TopAbs_SHELL); ex.More(); ex.Next())
+        n_shells++;
+    if (n_solids != 1 || n_shells != 1) {
+        reason = "TopoDS_Shape must contain exactly one TopAbs_SOLID and one TopAbs_SHELL";
+        return false;
+    }
+    if (!BRepCheck_Analyzer(shape).IsValid()) {
+        reason = "TopoDS_Shape failed OCCT BRepCheck_Analyzer";
+        return false;
+    }
+
+    GProp_GProps gprops;
+    BRepGProp::VolumeProperties(shape, gprops);
+    const double occ_vol = gprops.Mass();
+    if (!std::isfinite(occ_vol) || occ_vol <= 1e-12) {
+        reason = "zero or negative-volume TopoDS_Shape";
+        return false;
+    }
+
     /* 1. Audit ALL faces in TopoDS_Shape: reject any non-analytical (BSpline/Bezier/Offset/Other) face fail-closed! */
+    struct PlaneInfo {
+        gp_Pnt loc;
+        gp_Dir out_n;
+    };
     int n_plane = 0, n_cyl = 0, n_cone = 0, n_other = 0;
+    std::vector<PlaneInfo> planes;
     gp_Cylinder cyl_desc{};
+    double cyl_u_span = 0.0;
     bool have_cyl = false;
     double cyl_zmin = 1e300, cyl_zmax = -1e300;
     std::vector<gp_Pnt> unique_verts;
@@ -186,11 +463,17 @@ bool SolidModelVerified::try_reingest_occ_shape(const TopoDS_Shape &shape, BrepC
         const GeomAbs_SurfaceType st = surf.GetType();
         if (st == GeomAbs_Plane) {
             n_plane++;
+            const gp_Pln pln = surf.Plane();
+            gp_Dir pn = pln.Axis().Direction();
+            if (face.Orientation() == TopAbs_REVERSED)
+                pn.Reverse();
+            planes.push_back({pln.Location(), pn});
         }
         else if (st == GeomAbs_Cylinder) {
             n_cyl++;
             if (!have_cyl) {
                 cyl_desc = surf.Cylinder();
+                cyl_u_span = std::abs(surf.LastUParameter() - surf.FirstUParameter());
                 have_cyl = true;
             }
         }
@@ -203,14 +486,6 @@ bool SolidModelVerified::try_reingest_occ_shape(const TopoDS_Shape &shape, BrepC
     }
     if (n_other > 0 || (n_plane + n_cyl + n_cone) == 0) {
         reason = "TopoDS_Shape contains non-analytical BSpline/blend faces";
-        return false;
-    }
-
-    GProp_GProps gprops;
-    BRepGProp::VolumeProperties(shape, gprops);
-    const double occ_vol = std::abs(gprops.Mass());
-    if (occ_vol <= 1e-12) {
-        reason = "zero-volume TopoDS_Shape";
         return false;
     }
 
@@ -230,8 +505,41 @@ bool SolidModelVerified::try_reingest_occ_shape(const TopoDS_Shape &shape, BrepC
     bool built = false;
     /* 2a. Pure analytical convex polyhedron (all planar faces, e.g. chamfered box/prism/wedge!) */
     if (n_plane >= 4 && n_cyl == 0 && n_cone == 0 && unique_verts.size() >= 4) {
+        /* Explicit supporting-hyperplane convexity audit: for EVERY planar face, ALL vertices must
+         * lie on ONE side of its plane (independent of OCCT face/shell normal sign convention!).
+         * Blocks small non-convex notches (even < 1e-6 vol) from ever being silently convex-hulled. */
+        double scale = 1.0;
+        for (const auto &p : unique_verts) {
+            scale = std::max({scale, std::abs(p.X()), std::abs(p.Y()), std::abs(p.Z())});
+        }
+        const double plane_eps = 1e-6 * scale;
+        bool is_convex = true;
+        for (const auto &pl : planes) {
+            bool has_pos = false;
+            bool has_neg = false;
+            for (const auto &v : unique_verts) {
+                const double sd = gp_Vec(pl.loc, v).Dot(gp_Vec(pl.out_n));
+                if (sd > plane_eps)
+                    has_pos = true;
+                else if (sd < -plane_eps)
+                    has_neg = true;
+                if (has_pos && has_neg) {
+                    is_convex = false;
+                    break;
+                }
+            }
+            if (!is_convex)
+                break;
+        }
+        if (!is_convex) {
+            reason = "planar TopoDS_Shape is non-convex (reflex face/notch rejected fail-closed)";
+            return false;
+        }
+
         const u32 nv = (u32)unique_verts.size();
-        std::vector<BrepBigRat[3]> rpts(nv);
+        static_assert(sizeof(std::array<BrepBigRat, 3>) == sizeof(BrepBigRat[3]),
+                      "std::array<BrepBigRat, 3> must match BrepBigRat[3] layout");
+        std::vector<std::array<BrepBigRat, 3>> rpts(nv);
         for (u32 i = 0; i < nv; i++) {
             for (int c = 0; c < 3; c++)
                 br_init(&rpts[i][c]);
@@ -239,24 +547,36 @@ bool SolidModelVerified::try_reingest_occ_shape(const TopoDS_Shape &shape, BrepC
             br_snap_from_double(&rpts[i][1], unique_verts[i].Y(), 100000LL, 1e-8);
             br_snap_from_double(&rpts[i][2], unique_verts[i].Z(), 100000LL, 1e-8);
         }
-        u64 rc = brep_minkowski_make_convex_hull_rat(&out_shell, (const BrepBigRat (*)[3])rpts.data(), nv);
+        u64 rc = brep_minkowski_make_convex_hull_rat(&out_shell, reinterpret_cast<const BrepBigRat (*)[3]>(rpts.data()),
+                                                     nv);
         for (u32 i = 0; i < nv; i++)
             for (int c = 0; c < 3; c++)
                 br_clear(&rpts[i][c]);
-        built = (rc == BREP_OK && out_shell.n_faces > 0);
+        /* Require exact face-count bijection (out_shell.n_faces == n_plane) in addition to half-space convexity! */
+        if (rc == BREP_OK && out_shell.n_faces == (u32)n_plane) {
+            built = true;
+        }
+        else {
+            brep_shell_free(&out_shell);
+            reason = "convex hull face count did not match planar TopoDS_Shape face count";
+            return false;
+        }
     }
-    /* 2b. Single analytical right circular cylinder (2 planar caps + 1 cylindrical wall) */
-    else if (n_plane == 2 && n_cyl == 1 && n_cone == 0 && have_cyl) {
+    /* 2b. Single analytical right circular cylinder (2 perpendicular planar caps + 1 full cylindrical wall) */
+    else if (n_plane == 2 && n_cyl == 1 && n_cone == 0 && have_cyl && planes.size() == 2) {
         const gp_Ax1 ax = cyl_desc.Axis();
         const gp_Pnt loc = ax.Location();
         const gp_Dir dir = ax.Direction();
         const double R = cyl_desc.Radius();
+        const bool caps_perp_axis = (std::abs(planes[0].out_n.Dot(dir)) > 1.0 - 1e-7)
+                                    && (std::abs(planes[1].out_n.Dot(dir)) > 1.0 - 1e-7);
+        const bool full_360 = (std::abs(cyl_u_span - 2.0 * M_PI) < 1e-5);
         for (const auto &p : unique_verts) {
             double z = gp_Vec(loc, p).Dot(gp_Vec(dir));
             cyl_zmin = std::min(cyl_zmin, z);
             cyl_zmax = std::max(cyl_zmax, z);
         }
-        if (cyl_zmax > cyl_zmin + 1e-6 && R > 1e-6 && std::abs(dir.Z()) > 1.0 - 1e-7) {
+        if (caps_perp_axis && full_360 && cyl_zmax > cyl_zmin + 1e-6 && R > 1e-6 && std::abs(dir.Z()) > 1.0 - 1e-7) {
             BrepNumField qnf{};
             nf_init_field(&qnf, BREP_NF_Q);
             BrepNfElem ncx{}, ncy{}, nz0{}, nz1{}, nr{};

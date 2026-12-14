@@ -13,7 +13,7 @@ index b4c16e5..68580bc 100644
    'src/document/group/group.cpp',
    'src/document/group/igroup_solid_model.cpp',
    'src/document/group/group_sketch.cpp',
-@@ -397,7 +401,23 @@ resources = gnome.compile_resources(
+@@ -397,7 +401,24 @@ resources = gnome.compile_resources(
    source_dir: 'src'
  )
 
@@ -30,6 +30,7 @@ index b4c16e5..68580bc 100644
 +  [
 +    'src/document/solid_model/verified_brep/brep_exact_core.c',
 +    'src/document/solid_model/verified_brep/brep_profiles.c',
++    'src/document/solid_model/verified_brep/brep_minkowski.c',
 +  ],
 +  c_args: ['-std=c11', '-O3', '-DBREP_LINK_VERIFIED_X64'],
 +  include_directories: include_directories('src/document/solid_model/verified_brep'),
@@ -38,7 +39,7 @@ index b4c16e5..68580bc 100644
 
  if spnav.found()
      cpp_args += '-DHAVE_SPNAV'
-@@ -435,6 +455,7 @@ build_dependencies_py = build_dependencies + [libpython, pybind11]
+@@ -435,6 +456,7 @@ build_dependencies_py = build_dependencies + [libpython, pybind11]
 
  include_directories = [
    include_directories('src'),
@@ -46,7 +47,7 @@ index b4c16e5..68580bc 100644
    include_directories('3rd_party'),
    include_directories('3rd_party/Clipper2Lib/include'),
    include_directories('3rd_party/wayland-proxy'),
-@@ -481,17 +502,28 @@ install_data('src/icons/scalable/apps/dune3d.svg', install_dir: icondir /  'scal
+@@ -481,17 +503,28 @@ install_data('src/icons/scalable/apps/dune3d.svg', install_dir: icondir /  'scal
  dune3d = executable('dune3d',
      [src_common, src_gui, resources,icon_texture, color_presets, rc_compiled],
      dependencies: [build_dependencies],

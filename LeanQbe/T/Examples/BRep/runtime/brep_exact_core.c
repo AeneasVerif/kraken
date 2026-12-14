@@ -12840,6 +12840,30 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
                                 p2_norm(&lin);
                                 if (lin.deg_u >= 0) uvseg_set_curve_g(e1, d, &lin);
                                 nfe_clear(&t1); nfe_clear(&t2); p2_clear(&lin);
+                            } else if ((!e1->u0.is_nf || !e1->v0.is_nf || !e2->u1.is_nf || !e2->v1.is_nf) &&
+                                       ra_cmp(nf, &e1->u0, &e1->u1) == 0 && ra_cmp(nf, &e2->u0, &e2->u1) == 0) {
+                                const BrepRealAlg *u_nf = e1->u1.is_nf ? &e1->u1
+                                    : (e1->u0.is_nf ? &e1->u0 : (e2->u1.is_nf ? &e2->u1 : NULL));
+                                if (u_nf) {
+                                    BrepPoly2 lin; p2_init(&lin, d); p2_ensure(&lin, 1, 0, d);
+                                    nfe_set_i64(&lin.c[1][0], d, 1, 1);
+                                    nfe_neg(&lin.c[0][0], &u_nf->val);
+                                    p2_norm(&lin);
+                                    if (lin.deg_u >= 0) uvseg_set_curve_g(e1, d, &lin);
+                                    p2_clear(&lin);
+                                }
+                            } else if ((!e1->u0.is_nf || !e1->v0.is_nf || !e2->u1.is_nf || !e2->v1.is_nf) &&
+                                       ra_cmp(nf, &e1->v0, &e1->v1) == 0 && ra_cmp(nf, &e2->v0, &e2->v1) == 0) {
+                                const BrepRealAlg *v_nf = e1->v1.is_nf ? &e1->v1
+                                    : (e1->v0.is_nf ? &e1->v0 : (e2->v1.is_nf ? &e2->v1 : NULL));
+                                if (v_nf) {
+                                    BrepPoly2 lin; p2_init(&lin, d); p2_ensure(&lin, 0, 1, d);
+                                    nfe_set_i64(&lin.c[0][1], d, 1, 1);
+                                    nfe_neg(&lin.c[0][0], &v_nf->val);
+                                    p2_norm(&lin);
+                                    if (lin.deg_u >= 0) uvseg_set_curve_g(e1, d, &lin);
+                                    p2_clear(&lin);
+                                }
                             }
                         }
                         ra_copy(&e1->u1, &e2->u1);
@@ -18212,7 +18236,71 @@ u64 brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,
             }
         }
 
-        /* 5. Emit 3D triangles with 100% CONSISTENT face-level outward winding + LIVE x86-64 UV Jacobian cert! */
+        /* 5. Resolve any 3D-collinear distinct-vertex sliver triangle BEFORE live UV Jacobian certification
+         *    by flipping its longest interior diagonal with exact CCW winding & strict quad convexity guard
+         *    (preserves exact 2-manifold watertightness without dropping triangles or creating naked edges!). */
+        for (int cpass = 0; cpass < 4; cpass++) {
+            bool flipped_any = false;
+            for (u32 ti = 0; ti < n_tris; ti++) {
+                u32 tv[3] = { tris[ti].a, tris[ti].b, tris[ti].c };
+                const MeshPt *pa = &verts[tv[0]], *pb = &verts[tv[1]], *pc = &verts[tv[2]];
+                double ab[3] = { pb->x - pa->x, pb->y - pa->y, pb->z - pa->z };
+                double ac[3] = { pc->x - pa->x, pc->y - pa->y, pc->z - pa->z };
+                double bc[3] = { pc->x - pb->x, pc->y - pb->y, pc->z - pb->z };
+                double d_ab = ab[0]*ab[0]+ab[1]*ab[1]+ab[2]*ab[2];
+                double d_ac = ac[0]*ac[0]+ac[1]*ac[1]+ac[2]*ac[2];
+                double d_bc = bc[0]*bc[0]+bc[1]*bc[1]+bc[2]*bc[2];
+                if (d_ab == 0.0 || d_ac == 0.0 || d_bc == 0.0) continue;
+                double cr[3] = { ab[1]*ac[2]-ab[2]*ac[1], ab[2]*ac[0]-ab[0]*ac[2], ab[0]*ac[1]-ab[1]*ac[0] };
+                double cl = sqrt(cr[0]*cr[0]+cr[1]*cr[1]+cr[2]*cr[2]);
+                if (cl >= 1e-24) continue;
+                int le = 0;
+                if (d_bc > d_ab && d_bc >= d_ac) le = 1;
+                else if (d_ac > d_ab && d_ac > d_bc) le = 2;
+                u32 u_v = tv[le], v_v = tv[(le + 1) % 3], m_v = tv[(le + 2) % 3];
+                if (is_locked_boundary_edge(verts, u_v, v_v, orig_flat, orig_offs, f->n_loops)) continue;
+                bool flipped_ti = false;
+                for (u32 tj = 0; tj < n_tris && !flipped_ti; tj++) {
+                    if (tj == ti) continue;
+                    u32 jv[3] = { tris[tj].a, tris[tj].b, tris[tj].c };
+                    for (int je = 0; je < 3; je++) {
+                        if (jv[je] == v_v && jv[(je + 1) % 3] == u_v) {
+                            u32 w_v = jv[(je + 2) % 3];
+                            if (w_v != m_v) {
+                                /* Strict quad convexity & non-collinearity guard (both UV & 3D!) */
+                                double c1 = cross2d(verts[m_v].u, verts[m_v].v, verts[u_v].u, verts[u_v].v,
+                                                    verts[w_v].u, verts[w_v].v);
+                                double c2 = cross2d(verts[w_v].u, verts[w_v].v, verts[v_v].u, verts[v_v].v,
+                                                    verts[m_v].u, verts[m_v].v);
+                                if (c1 > 1e-12 && c2 > 1e-12) {
+                                    const MeshPt *pm = &verts[m_v], *pu = &verts[u_v];
+                                    const MeshPt *pv = &verts[v_v], *pw = &verts[w_v];
+                                    double mu[3] = { pu->x - pm->x, pu->y - pm->y, pu->z - pm->z };
+                                    double mw[3] = { pw->x - pm->x, pw->y - pm->y, pw->z - pm->z };
+                                    double wv[3] = { pv->x - pw->x, pv->y - pw->y, pv->z - pw->z };
+                                    double wm[3] = { pm->x - pw->x, pm->y - pw->y, pm->z - pw->z };
+                                    double cr1[3] = { mu[1]*mw[2]-mu[2]*mw[1], mu[2]*mw[0]-mu[0]*mw[2], mu[0]*mw[1]-mu[1]*mw[0] };
+                                    double cr2[3] = { wv[1]*wm[2]-wv[2]*wm[1], wv[2]*wm[0]-wv[0]*wm[2], wv[0]*wm[1]-wv[1]*wm[0] };
+                                    double cl1 = sqrt(cr1[0]*cr1[0]+cr1[1]*cr1[1]+cr1[2]*cr1[2]);
+                                    double cl2 = sqrt(cr2[0]*cr2[0]+cr2[1]*cr2[1]+cr2[2]*cr2[2]);
+                                    if (cl1 >= 1e-24 && cl2 >= 1e-24) {
+                                        /* Exact CCW winding matching Lawson edge flip (L18147-18148) */
+                                        tris[ti] = (TriIdx){ m_v, u_v, w_v };
+                                        tris[tj] = (TriIdx){ w_v, v_v, m_v };
+                                        flipped_ti = true;
+                                        flipped_any = true;
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!flipped_any) break;
+        }
+
+        /* 6. Emit 3D triangles with 100% CONSISTENT face-level outward winding + LIVE x86-64 UV Jacobian cert! */
 #ifdef BREP_LINK_VERIFIED_X64
         if (n_tris > 0u) {
             BrepX64UvTri *uv_tris = (BrepX64UvTri *)xcalloc(n_tris, sizeof(BrepX64UvTri));
@@ -18248,48 +18336,6 @@ u64 brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,
             face_jac = ((c[0]*ax[0] + c[1]*ax[1] + c[2]*ax[2]) >= 0.0) ? 1 : -1;
         }
         bool flip_face_tris = (face_jac * s->orient * f->orient < 0);
-
-        /* Resolve any 3D-collinear distinct-vertex sliver triangle by flipping its longest interior diagonal
-         * (preserves exact 2-manifold watertightness without dropping triangles or creating naked edges!). */
-        for (int cpass = 0; cpass < 4; cpass++) {
-            bool flipped_any = false;
-            for (u32 ti = 0; ti < n_tris; ti++) {
-                u32 tv[3] = { tris[ti].a, tris[ti].b, tris[ti].c };
-                const MeshPt *pa = &verts[tv[0]], *pb = &verts[tv[1]], *pc = &verts[tv[2]];
-                double ab[3] = { pb->x - pa->x, pb->y - pa->y, pb->z - pa->z };
-                double ac[3] = { pc->x - pa->x, pc->y - pa->y, pc->z - pa->z };
-                double bc[3] = { pc->x - pb->x, pc->y - pb->y, pc->z - pb->z };
-                double d_ab = ab[0]*ab[0]+ab[1]*ab[1]+ab[2]*ab[2];
-                double d_ac = ac[0]*ac[0]+ac[1]*ac[1]+ac[2]*ac[2];
-                double d_bc = bc[0]*bc[0]+bc[1]*bc[1]+bc[2]*bc[2];
-                if (d_ab == 0.0 || d_ac == 0.0 || d_bc == 0.0) continue;
-                double cr[3] = { ab[1]*ac[2]-ab[2]*ac[1], ab[2]*ac[0]-ab[0]*ac[2], ab[0]*ac[1]-ab[1]*ac[0] };
-                double cl = sqrt(cr[0]*cr[0]+cr[1]*cr[1]+cr[2]*cr[2]);
-                if (cl >= 1e-24) continue;
-                int le = 0;
-                if (d_bc > d_ab && d_bc >= d_ac) le = 1;
-                else if (d_ac > d_ab && d_ac > d_bc) le = 2;
-                u32 u_v = tv[le], v_v = tv[(le + 1) % 3], m_v = tv[(le + 2) % 3];
-                if (is_locked_boundary_edge(verts, u_v, v_v, orig_flat, orig_offs, f->n_loops)) continue;
-                for (u32 tj = 0; tj < n_tris; tj++) {
-                    if (tj == ti) continue;
-                    u32 jv[3] = { tris[tj].a, tris[tj].b, tris[tj].c };
-                    for (int je = 0; je < 3; je++) {
-                        if (jv[je] == v_v && jv[(je + 1) % 3] == u_v) {
-                            u32 w_v = jv[(je + 2) % 3];
-                            if (w_v != m_v) {
-                                tris[ti] = (TriIdx){ u_v, m_v, w_v };
-                                tris[tj] = (TriIdx){ m_v, v_v, w_v };
-                                flipped_any = true;
-                            }
-                            break;
-                        }
-                    }
-                    if (flipped_any) break;
-                }
-            }
-            if (!flipped_any) break;
-        }
 
         for (u32 ti = 0; ti < n_tris; ti++) {
             const MeshPt *pa = &verts[tris[ti].a];

@@ -2,34 +2,37 @@
  * Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
  * Released under Apache 2.0 license as described in the file LICENSE.
  *
- * Track 11 Complete 4-Part 3D-Printed Assembly Benchmark:
- *   Part 1 — Shower holder: cone, back block, bore, tube hole, slot, extension,
- *            extension trim, straight + non-90° Cayley bent tie-channel runs with
- *            overhang-free peaked/gable roof + 60° arc relief, legs, Minkowski rounded boss & chamfers
- *   Part 2 — BasePlate: 17°-tilted disc, plug, level-bottom cut on 17° tilted plane,
- *            coplanar annular rubber recess (+ tangent R=25 check), screw hole + countersink,
+ * Complete 4-Part 3D-Printed Assembly Benchmark (`brep_4part_assembly_test.c`):
+ *   Part 1 — Shower holder (15 steps): cone, back block, bore, tube hole, slot, extension,
+ *            30° Cayley extension trim, straight + 62° Cayley bent tie-channel runs with
+ *            overhang-free peaked/gable roof, 37° Cayley arc tie relief, left/right legs,
+ *            rounded-corner extruded rear boss (R=2), & 45° back-block chamfers
+ *   Part 2 — BasePlate (8 steps): 17°-tilted disc, coaxial plug, level-bottom cut on z=0,
+ *            coplanar annular rubber recess, screw hole + countersink,
  *            bed chamfer, ledge support, print raft
- *   Part 3 — Collet: cylinder, 8-fold pyramid bore, 4-fold top slits, 45° bottom slits,
+ *   Part 3 — Collet (9 steps): cylinder, 8-fold pyramid bore, 4-fold top slits, 45° bottom slits,
  *            coaxial bottom cone (r_cone == r_cyl), outer & inner chamfers,
  *            37° non-90° Cayley arc flex zones, print raft
- *   Part 4 — Wedge: tapered diamond pyramid, exact Q(sqrt(2)) generator-tangent inscribed cone
- *            (+ shared apex UNION/INTER/DIFF & corner-blend cone), 45° non-90° Cayley arc
- *            flex-zone relief cuts, 3-lobe 60° Cayley arc crush-rib bore
+ *   Part 4 — Wedge (8 steps): tapered diamond pyramid, exact Q(sqrt(2)) generator-tangent
+ *            inscribed cone (shared apex INTER + UNION), top truncation, corner-rounding cone,
+ *            twin 48° non-90° Cayley arc flex-zone relief cuts, 3-lobe 60° Cayley arc crush-rib bore
  *
- * Verifies EVERY feature step with live LeanQbe x86-64 machine code:
+ * Verifies EVERY feature step (40/40) with live LeanQbe x86-64 machine code:
  *   - brep_cert_check (5-part Boolean certification)
  *   - leanqbe_brep_check_sheet_topo (2-manifold + Euler-Poincare chi)
  *   - brep_x64_verify_mesh_out_watertight (bit-exact watertight triangulation)
- * Exports exact AP214 STEP solids + manifest.json for FreeCAD 1.1.3 / OCCT 7.9.2 BRepCheck!
+ * Optionally exports exact AP214 STEP solids + manifest.json when `--step-dir DIR` is passed!
  */
 #define _POSIX_C_SOURCE 200809L
 #include "brep_profiles.h"
 #include "brep_minkowski.h"
 
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #define PI_C 3.14159265358979323846
@@ -269,10 +272,16 @@ static u64 xform_cayley_q(BrepShell *out, const BrepShell *in, int ax, double de
         nfe_copy(&rot[0][0], &ca); nfe_neg(&rot[0][1], &sa);
         nfe_copy(&rot[1][0], &sa); nfe_copy(&rot[1][1], &ca);
     }
+    BrepBigRat rtx, rty, rtz;
+    br_init(&rtx); br_init(&rty); br_init(&rtz);
+    br_snap_from_double(&rtx, tx, 10000LL, 1e-8);
+    br_snap_from_double(&rty, ty, 10000LL, 1e-8);
+    br_snap_from_double(&rtz, tz, 10000LL, 1e-8);
     BrepVec3Nf tr; nfe_init(&tr.x, 1); nfe_init(&tr.y, 1); nfe_init(&tr.z, 1);
-    br_snap_from_double(&tr.x.c[0], tx, 10000LL, 1e-8);
-    br_snap_from_double(&tr.y.c[0], ty, 10000LL, 1e-8);
-    br_snap_from_double(&tr.z.c[0], tz, 10000LL, 1e-8);
+    nfe_set_rat(&tr.x, 1, &rtx);
+    nfe_set_rat(&tr.y, 1, &rty);
+    nfe_set_rat(&tr.z, 1, &rtz);
+    br_clear(&rtx); br_clear(&rty); br_clear(&rtz);
     u64 rc = brep_shell_transform_field(out, in, &qnf, rot, &tr);
     for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) nfe_clear(&rot[r][c]);
     nfe_clear(&tr.x); nfe_clear(&tr.y); nfe_clear(&tr.z);
@@ -311,10 +320,10 @@ static u64 make_cayley_arc_slot_z(BrepShell *out, double cx, double cy,
 }
 
 /* ============================================================================
- * PART 1 — SHOWER HOLDER (10 Complete Features, All Pure Q + Peaked Gable Bend!)
+ * PART 1 — SHOWER HOLDER (15 Verified Steps, All Pure Q + Peaked Gable Bend!)
  * ============================================================================ */
 static bool build_part1_shower_holder(BrepCtx *ctx, BrepShell *out_sh, const char *step_dir) {
-    printf("\n=== PART 1: SHOWER HOLDER (10 Features — Pure Q + Peaked-Roof Non-90 Tie-Channel) ===\n");
+    printf("\n=== PART 1: SHOWER HOLDER (15 Steps — Pure Q + Peaked-Roof Non-90 Tie-Channel) ===\n");
     BrepShell acc; memset(&acc, 0, sizeof(acc));
     bool ok = true;
 
@@ -389,11 +398,10 @@ static bool build_part1_shower_holder(BrepCtx *ctx, BrepShell *out_sh, const cha
         for (int k = 0; k < 5; k++) brep_prof_seg_clear(&segs[k]);
         for (int c = 0; c < 3; c++) { br_clear(&o[c]); br_clear(&u[c]); br_clear(&v[c]); br_clear(&n[c]); br_clear(&tb[c]); br_clear(&tt[c]); }
     }
-    /* 8b. Non-90 deg bent tie-channel run (37-deg Cayley sweep!) with overhang-free peaked/gable roof! */
+    /* 8b. Non-90 deg bent tie-channel run (62-deg Cayley sweep!) with overhang-free peaked/gable roof! */
     {
         /* Sweep the exact same 4x(3+2) peaked-roof gable pentagon around axis (0, -25, 0), r in [8, 12],
-         * starting along +Y (at (0, -15, z)) and sweeping 53 deg CCW toward -X -> Wait: sweeping CW toward +X!
-         * Use axis = -Z so CCW around -Z sweeps from +Y toward +X smoothly out the +X side of the back block! */
+         * starting along +Y and sweeping 62 deg CCW around -Z toward +X smoothly out the +X side of the back block! */
         BrepBigRat ao[3], rv[3], tv[3], av[3];
         for (int c = 0; c < 3; c++) { br_init(&ao[c]); br_init(&rv[c]); br_init(&tv[c]); br_init(&av[c]); }
         br_set_i64(&ao[0], 0, 1); br_set_i64(&ao[1], -25, 1); br_set_i64(&ao[2], 0, 1);
@@ -524,10 +532,7 @@ static bool build_part2_baseplate(BrepCtx *ctx, BrepShell *out_sh, const char *s
     /* 5. Screw hole (through-hole + countersink cone on z=0) */
     {
         BrepShell sh;
-        double rz_scr[5][2] = {{0.0, -2.0}, {6.0, -2.0}, {6.0, 0.5}, {3.25, 3.25}, {3.25, 32.0}};
-        /* close on axis */
         double rz_scr6[6][2] = {{0.0, -2.0}, {6.0, -2.0}, {6.0, 0.5}, {3.25, 3.25}, {3.25, 32.0}, {0.0, 32.0}};
-        (void)rz_scr;
         make_lathe_poly_360(&sh, rz_scr6, 6);
         ok &= apply_bool_step(ctx, "BasePlate", "5. screw hole + countersink (DIFF)", &acc, &sh, BREP_OP_DIFFERENCE);
         brep_shell_free(&sh);
@@ -564,10 +569,10 @@ static bool build_part2_baseplate(BrepCtx *ctx, BrepShell *out_sh, const char *s
 }
 
 /* ============================================================================
- * PART 3 — COLLET (8 Complete Features — 8-Fold Bore, Slits, Cone, Chamfers, 37° Flex!)
+ * PART 3 — COLLET (9 Verified Steps — 8-Fold Bore, Slits, Cone, Chamfers, 37° Flex!)
  * ============================================================================ */
 static bool build_part3_collet(BrepCtx *ctx, BrepShell *out_sh, const char *step_dir) {
-    printf("\n=== PART 3: COLLET (8 Features — 8-Fold Bore, Slits, Bottom Cone, Chamfers, 37deg Flex) ===\n");
+    printf("\n=== PART 3: COLLET (9 Steps — 8-Fold Bore, Slits, Bottom Cone, Chamfers, 37deg Flex) ===\n");
     BrepShell acc; memset(&acc, 0, sizeof(acc));
     bool ok = true;
 
@@ -668,10 +673,10 @@ static bool build_part3_collet(BrepCtx *ctx, BrepShell *out_sh, const char *step
 }
 
 /* ============================================================================
- * PART 4 — WEDGE (4 Complete Features — Pyramid, Inscribed Cone, Non-90 Flex, Crush-Rib Hole!)
+ * PART 4 — WEDGE (8 Verified Steps — Pyramid, Inscribed Cone, 48° Flex, Crush-Rib Hole!)
  * ============================================================================ */
 static bool build_part4_wedge(BrepCtx *ctx, BrepShell *out_sh, const char *step_dir) {
-    printf("\n=== PART 4: WEDGE (4 Features — Pyramid, Tangent Inscribed Cone, 45deg Flex, Crush-Rib Bore) ===\n");
+    printf("\n=== PART 4: WEDGE (8 Steps — Pyramid, Tangent Inscribed Cone, 48deg Flex, Crush-Rib Bore) ===\n");
     BrepShell acc; memset(&acc, 0, sizeof(acc));
     bool ok = true;
 
@@ -793,12 +798,32 @@ static bool build_part4_wedge(BrepCtx *ctx, BrepShell *out_sh, const char *step_
     return ok;
 }
 
+static bool ensure_dir_exists(const char *path) {
+    if (!path || path[0] == '\0') return false;
+    char buf[512];
+    size_t len = strlen(path);
+    if (len >= sizeof(buf)) return false;
+    memcpy(buf, path, len + 1u);
+    for (size_t i = 1; i < len; i++) {
+        if (buf[i] == '/') {
+            buf[i] = '\0';
+            if (mkdir(buf, 0755) != 0 && errno != EEXIST) return false;
+            buf[i] = '/';
+        }
+    }
+    return (mkdir(buf, 0755) == 0 || errno == EEXIST);
+}
+
 int main(int argc, char **argv) {
-    const char *step_dir = "/tmp/proto_t11/step";
+    const char *step_dir = NULL;
     int only_part = 0; /* 0 = all 4 parts, 1..4 = single part */
     for (int i = 1; i + 1 < argc; i++) {
-        if (strcmp(argv[i], "--step-dir") == 0) step_dir = argv[i + 1];
-        else if (strcmp(argv[i], "--part") == 0) only_part = atoi(argv[i + 1]);
+        if (strcmp(argv[i], "--step-dir") == 0) { step_dir = argv[++i]; }
+        else if (strcmp(argv[i], "--part") == 0) { only_part = atoi(argv[++i]); }
+    }
+    if (step_dir && !ensure_dir_exists(step_dir)) {
+        fprintf(stderr, "Failed to create --step-dir '%s'\n", step_dir);
+        return 2;
     }
 
     BrepCtx ctx;

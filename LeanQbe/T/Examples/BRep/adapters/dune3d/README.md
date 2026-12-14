@@ -7,10 +7,13 @@ into **Dune 3D** (GTK4 + OpenCASCADE 7.9.2), plus a lightweight standalone headl
 benchmark adapter requiring no GTK4 or OpenCASCADE dependencies.
 
 > **Trust Boundary:** Only the Lean-verified `NativeBRepPureGprFull` (43 fns) and
-> `NativeBRepExactRat` (47 fns) machine-code entrypoints and lifted `NativeBRepSoundness`
-> theorems are inside the formal soundness claim; `runtime/brep_exact_core.{h,c}`,
-> `runtime/brep_profiles.{h,c}`, and `solid_model_verified.{hpp,cpp}` are unverified
-> C/C++ geometric producers/bridges checked fail-closed by the verified checkers.
+> `NativeBRepExactRat` (47 fns) machine-code entrypoints, lifted `NativeBRepSoundness`
+> theorems, and pure mathematical soundness proofs (`Proofs/CayleyArcSnapMath.lean`, 22
+> `#assert_std3` theorems) are inside the formal soundness claim; `runtime/brep_exact_core.{h,c}`,
+> `runtime/brep_profiles.{h,c}`, `runtime/brep_minkowski.{h,c}`, `solid_model_verified.{hpp,cpp}`,
+> and the Tier 2/3 OCCT fallback-isolation bridge (conservative AABB disjointness, deferred OCCT
+> replay, and analytical `TopoDS_Shape` re-ingestion) are unverified C/C++ geometric
+> producers/bridges checked fail-closed by the verified checkers and OCCT `BRepCheck_Analyzer`.
 > See [`../../README.md`](../../README.md) §1.
 
 ---
@@ -78,6 +81,7 @@ JOBS=8 \
 under `$BUILD_DIR/dune3d_src`, applies `dune3d_verified_brep.patch`, copies
 `runtime/brep_exact_core.{h,c}`, `runtime/brep_tier0_proto.h`,
 `runtime/brep_profiles.{h,c}` + `runtime/brep_profiles_*.inc`,
+`runtime/brep_minkowski.{h,c}` + `runtime/brep_minkowski_*.inc`,
 `verified_brep/*`, and the two verified SysV x86-64 object files
 (`verified_brep_pure_gpr_full_x64.o` and `verified_brep_exact_rat_x64.o`), and
 compiles both `dune3d` and `dune3d_verified_doc_test` via Meson + Ninja.
@@ -136,6 +140,22 @@ and verifies real `.d3ddoc` documents across:
    pentagonal bolt circle, $n=7$ overlapping 7-spoke hub certified UNION, $n=9$
    nonagonal array via `BREP_NF_PRIMITIVE` deg 4–6), all verified against OCCT
    7.9.2 and AP214 STEP round-trip.
+10. **Test 13 (3-Tier Non-Cascading Fallback Isolation & Hardening):** exercises live
+    `SolidModelVerified` across:
+    - **Tier 1:** Always builds & x86-64-certifies the current feature's `m_shell`
+      individually even when an upstream feature fell back to `SolidModelOcc`.
+    - **Tier 2 (Disjoint-Boolean Commutation):** Strictly restricted to `{UNION, DIFFERENCE}`
+      for both every deferred/intervening OCCT delta and the current feature (blocking
+      `INTERSECTION` fail-closed), checking conservative analytical curved-surface AABBs
+      (`sh.bbox`/`bvh_nodes[0]`/`s.bbox`) against all deferred OCCT shapes, preserving
+      `ISOLATED` status and viewport/mesh/volume/STEP fidelity via fail-closed combined
+      OCCT replay, and propagating/auditing deferred ops across `try_create_boolean` and
+      `extract_replicate_source_shell`.
+    - **Tier 3 (Hardened Analytical Re-Ingestion):** Re-ingests valid single-solid
+      OCCT shapes (`BRepCheck_Analyzer::IsValid()`) for convex planar polyhedra (with
+      explicit half-space convexity & exact face-count bijection rejecting even `< 1e-6`
+      vol non-convex notches) and right circular cylinders (verifying both cap normals
+      parallel to cylinder axis), plus wrap-around `[ARC0, LINE1, ARC2]` Cayley arc loops.
 
 ---
 

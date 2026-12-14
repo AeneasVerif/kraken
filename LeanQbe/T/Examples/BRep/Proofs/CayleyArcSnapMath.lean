@@ -13,8 +13,8 @@ import Init.Data.Rat.Lemmas
 import Init.Grind.Ordered.Rat
 
 /-!
-# Track 11 Proof Spike: Exact Cayley / Stereographic Rational Arc Snapping
-  (`LeanQbe/T/Examples/BRep/Proofs/CayleyArcSnapSpike.lean`)
+# Exact Cayley / Stereographic Rational Arc Snapping
+  (`LeanQbe/T/Examples/BRep/Proofs/CayleyArcSnapMath.lean`)
 
 100% `<= std3`, `0 sorry`, zero Mathlib pure mathematical soundness proofs backing
 `brep_prof_snap_arc_cayley_f64`, `brep_prof_snap_arc_anchored_start_f64`, and
@@ -26,7 +26,8 @@ import Init.Grind.Ordered.Rat
      `(x(t) - cx)^2 + (y(t) - cy)^2 = R^2` for ALL `cx cy R t : Rat` and both half-planes,
      guaranteeing squarefree part `sf_d = 1` in pure `Q` (`deg = 1`, zero quadratic field blowup!).
    * `cayleyArc_anchored_start_on_circle`: exact anchor-preserving arc-to-arc sewing
-     (`C = P0 + R*e(t0)`, `P1 = C + R*e(t1)` keeps `P0` bit-identical with `|P0-C|^2 = |P1-C|^2 = R^2`).
+     (`C = P0 + R*e(t0)`, `P1 = C + R*e(t1)` keeps `P0` bit-identical with
+     `|P0-C|^2 = |P1-C|^2 = R^2`).
 
 2. **Exact `Arc2DCertOk` Compatibility (`ProfilesCertMath.lean`):**
    * `cayley_pythagorean_triple`: exact cleared-denominator integer circle identity.
@@ -65,8 +66,8 @@ def cayleyCos (t : Rat) : Rat := (1 - t * t) / cayleyDen t
 /-- Rational Cayley sine `(2 * t) / (1 + t^2)`. -/
 def cayleySin (t : Rat) : Rat := (2 * t) / cayleyDen t
 
-/-- Pole-free half-plane Cayley unit vector (`flip = false` for `dx >= 0`, `flip = true` for `dx < 0`,
-matching `prof_cayley_unit_vec_f64` with `|t| <= 1` always!). -/
+/-- Pole-free half-plane Cayley unit vector (`flip = false` for `dx >= 0`, `flip = true` for
+`dx < 0`, matching `prof_cayley_unit_vec_f64` with `|t| <= 1` always!). -/
 def cayleyUnitHalf (t : Rat) (flip : Bool) : Rat × Rat :=
   if flip then (-cayleyCos t, -cayleySin t) else (cayleyCos t, cayleySin t)
 
@@ -221,29 +222,37 @@ public theorem cayley_unit_circle (t : Rat) :
     cayleyCos t * cayleyCos t + cayleySin t * cayleySin t = 1 := by
   unfold cayleyCos cayleySin
   have hd : cayleyDen t ≠ 0 := cayleyDen_ne_zero t
-  have hmul : (cayleyCos t * cayleyCos t + cayleySin t * cayleySin t) * (cayleyDen t * cayleyDen t) =
+  have hmul :
+      (cayleyCos t * cayleyCos t + cayleySin t * cayleySin t) * (cayleyDen t * cayleyDen t) =
       cayleyDen t * cayleyDen t := by
     unfold cayleyCos cayleySin
     have hc : ((1 - t * t) / cayleyDen t) * cayleyDen t = 1 - t * t := by
       rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hd, Rat.mul_one]
     have hs : ((2 * t) / cayleyDen t) * cayleyDen t = 2 * t := by
       rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hd, Rat.mul_one]
-    have h1 : ((1 - t * t) / cayleyDen t) * ((1 - t * t) / cayleyDen t) * (cayleyDen t * cayleyDen t) =
+    have h1 :
+        ((1 - t * t) / cayleyDen t) * ((1 - t * t) / cayleyDen t) *
+          (cayleyDen t * cayleyDen t) =
         (1 - t * t) * (1 - t * t) := by
-      calc ((1 - t * t) / cayleyDen t) * ((1 - t * t) / cayleyDen t) * (cayleyDen t * cayleyDen t)
-          = (((1 - t * t) / cayleyDen t) * cayleyDen t) * (((1 - t * t) / cayleyDen t) * cayleyDen t) := by grind
+      calc ((1 - t * t) / cayleyDen t) * ((1 - t * t) / cayleyDen t) *
+            (cayleyDen t * cayleyDen t)
+          = (((1 - t * t) / cayleyDen t) * cayleyDen t) *
+              (((1 - t * t) / cayleyDen t) * cayleyDen t) := by grind
         _ = (1 - t * t) * (1 - t * t) := by rw [hc]
     have h2 : ((2 * t) / cayleyDen t) * ((2 * t) / cayleyDen t) * (cayleyDen t * cayleyDen t) =
         (2 * t) * (2 * t) := by
       calc ((2 * t) / cayleyDen t) * ((2 * t) / cayleyDen t) * (cayleyDen t * cayleyDen t)
-          = (((2 * t) / cayleyDen t) * cayleyDen t) * (((2 * t) / cayleyDen t) * cayleyDen t) := by grind
+          = (((2 * t) / cayleyDen t) * cayleyDen t) *
+              (((2 * t) / cayleyDen t) * cayleyDen t) := by grind
         _ = (2 * t) * (2 * t) := by rw [hs]
     have hpoly : (1 - t * t) * (1 - t * t) + (2 * t) * (2 * t) = cayleyDen t * cayleyDen t := by
       unfold cayleyDen; grind
     grind
   have hd2 : cayleyDen t * cayleyDen t ≠ 0 := by
     intro h0; rcases Rat.mul_eq_zero.mp h0 with h | h <;> exact hd h
-  have hsub : (cayleyCos t * cayleyCos t + cayleySin t * cayleySin t - 1) * (cayleyDen t * cayleyDen t) = 0 := by
+  have hsub :
+      (cayleyCos t * cayleyCos t + cayleySin t * cayleySin t - 1) *
+        (cayleyDen t * cayleyDen t) = 0 := by
     unfold cayleyCos cayleySin at hmul ⊢; grind
   rcases Rat.mul_eq_zero.mp hsub with h | h
   · unfold cayleyCos cayleySin at h; grind
@@ -258,7 +267,8 @@ public theorem cayleyUnitHalf_on_unit_circle (t : Rat) (flip : Bool) :
 
 /-- **Exact Circle Incidence (`cayleyArcPt_on_circle`):**
 For ALL `cx cy R t : Rat`, the Cayley-snapped arc point `P(t)` satisfies
-`(P(t).1 - cx)^2 + (P(t).2 - cy)^2 = R^2` — an exact rational square (`sf_d = 1`, pure `Q`, `deg = 1`)! -/
+`(P(t).1 - cx)^2 + (P(t).2 - cy)^2 = R^2` — an exact rational square
+(`sf_d = 1`, pure `Q`, `deg = 1`)! -/
 public theorem cayleyArcPt_on_circle (cx cy R t : Rat) :
     ratSqDist (cayleyArcPt cx cy R t) (cx, cy) = R * R := by
   unfold ratSqDist cayleyArcPt
@@ -306,8 +316,11 @@ public theorem cayleyArc_anchored_start_on_circle (p0x p0y R t0 t1 : Rat) (f0 f1
   have hu1 := cayleyUnitHalf_on_unit_circle t1 f1
   dsimp only [ratSqDist] at hu0 hu1 ⊢
   constructor
-  · have h1 : (p0x - (p0x + R * (cayleyUnitHalf t0 f0).1)) * (p0x - (p0x + R * (cayleyUnitHalf t0 f0).1)) +
-        (p0y - (p0y + R * (cayleyUnitHalf t0 f0).2)) * (p0y - (p0y + R * (cayleyUnitHalf t0 f0).2)) =
+  · have h1 :
+        (p0x - (p0x + R * (cayleyUnitHalf t0 f0).1)) *
+          (p0x - (p0x + R * (cayleyUnitHalf t0 f0).1)) +
+        (p0y - (p0y + R * (cayleyUnitHalf t0 f0).2)) *
+          (p0y - (p0y + R * (cayleyUnitHalf t0 f0).2)) =
         (R * R) * ((cayleyUnitHalf t0 f0).1 * (cayleyUnitHalf t0 f0).1 +
                    (cayleyUnitHalf t0 f0).2 * (cayleyUnitHalf t0 f0).2) := by grind
     rw [h1, hu0, Rat.mul_one]
@@ -495,7 +508,8 @@ public theorem cayley_chord_sq (t0 t1 : Rat) :
   have hdx : (((1 - t1 * t1) / cayleyDen t1) - ((1 - t0 * t0) / cayleyDen t0)) *
       (cayleyDen t0 * cayleyDen t1) =
       (1 - t1 * t1) * cayleyDen t0 - (1 - t0 * t0) * cayleyDen t1 := by
-    calc (((1 - t1 * t1) / cayleyDen t1) - ((1 - t0 * t0) / cayleyDen t0)) * (cayleyDen t0 * cayleyDen t1)
+    calc (((1 - t1 * t1) / cayleyDen t1) - ((1 - t0 * t0) / cayleyDen t0)) *
+          (cayleyDen t0 * cayleyDen t1)
         = (((1 - t1 * t1) / cayleyDen t1) * cayleyDen t1) * cayleyDen t0 -
           (((1 - t0 * t0) / cayleyDen t0) * cayleyDen t0) * cayleyDen t1 := by grind
       _ = (1 - t1 * t1) * cayleyDen t0 - (1 - t0 * t0) * cayleyDen t1 := by rw [hc1, hc0]
@@ -580,10 +594,12 @@ public theorem cayleyArcPt_deviation_sq (cx cy R t_q t_ex : Rat) :
     Rat.mul_nonneg hR2 (by grind)
   grind
 
-/-- **Combined `(cx, cy, R, t)` Componentwise Deviation Bound (`cayleyArcPt_snap_component_bound`):**
+/-- **Combined `(cx, cy, R, t)` Componentwise Deviation Bound
+(`cayleyArcPt_snap_component_bound`):**
 If `|cx_q - cx| <= ec`, `|cy_q - cy| <= ec`, `|R_q - R| <= er`, and `|t_q - t_ex| <= et`
 (with `0 <= R`, `0 <= ec, er, et`), then BOTH coordinates of the snapped arc point satisfy:
-`|P_snap.x - P_exact.x| <= ec + er + 2 * R * et` and `|P_snap.y - P_exact.y| <= ec + er + 2 * R * et`! -/
+`|P_snap.x - P_exact.x| <= ec + er + 2 * R * et` and
+`|P_snap.y - P_exact.y| <= ec + er + 2 * R * et`! -/
 public theorem cayleyArcPt_snap_component_bound
     {cx cy R t_ex cx_q cy_q R_q t_q ec er et : Rat}
     (hR : (0 : Rat) ≤ R) (her : (0 : Rat) ≤ er) (het : (0 : Rat) ≤ et)
@@ -685,9 +701,12 @@ public theorem cayley_cross_identity (t0 t1 : Rat) :
                ((2 * t0) / cayleyDen t0) * ((1 - t1 * t1) / cayleyDen t1)) * D =
       2 * (t1 - t0) * (1 + t0 * t1) := by
     calc (((1 - t0 * t0) / cayleyDen t0) * ((2 * t1) / cayleyDen t1) -
-          ((2 * t0) / cayleyDen t0) * ((1 - t1 * t1) / cayleyDen t1)) * (cayleyDen t0 * cayleyDen t1)
-        = (((1 - t0 * t0) / cayleyDen t0) * cayleyDen t0) * (((2 * t1) / cayleyDen t1) * cayleyDen t1) -
-          (((2 * t0) / cayleyDen t0) * cayleyDen t0) * (((1 - t1 * t1) / cayleyDen t1) * cayleyDen t1) := by grind
+          ((2 * t0) / cayleyDen t0) * ((1 - t1 * t1) / cayleyDen t1)) *
+            (cayleyDen t0 * cayleyDen t1)
+        = (((1 - t0 * t0) / cayleyDen t0) * cayleyDen t0) *
+            (((2 * t1) / cayleyDen t1) * cayleyDen t1) -
+          (((2 * t0) / cayleyDen t0) * cayleyDen t0) *
+            (((1 - t1 * t1) / cayleyDen t1) * cayleyDen t1) := by grind
       _ = (1 - t0 * t0) * (2 * t1) - (2 * t0) * (1 - t1 * t1) := by rw [hc0, hs1, hs0, hc1]
       _ = 2 * (t1 - t0) * (1 + t0 * t1) := by grind
   have hrhs : ((2 * (t1 - t0) * (1 + t0 * t1)) / D) * D = 2 * (t1 - t0) * (1 + t0 * t1) := by
