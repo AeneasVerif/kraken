@@ -105,6 +105,7 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm LeanQbe.T.AsmV2.Elf64Sound
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.Native LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Native.Std3Guard
+open LeanQbe.T.Examples.BoringSsl.DirectCtx
 open LeanQbe.T.Examples.BoringSsl.LibCrypto
 open LeanQbe.T.Examples.BoringSsl.FullMod
 open LeanQbe.T.Examples.BoringSsl.Cert
@@ -122,7 +123,7 @@ end
 
 /-! ## 2. Closed `DirectCertGen` Compilation & x86-64 `RoCodeImage` Assembly -/
 
-private noncomputable def x64Chunks : List (CompiledChunkGen x64Target bsslNativeCtx [] 0) :=
+private noncomputable def x64Chunks : List (CompiledChunkGen x64Target bsslDirectCtx [] 0) :=
   [ X64S0.chunk, X64S1.chunk, X64S2.chunk, X64S3.chunk, X64S4.chunk
   , X64S5.chunk, X64S6.chunk, X64S7.chunk, X64S8.chunk, X64S8b.chunk
   , X64S8c.chunk, X64S9.chunk, X64S10.chunk, X64S11.chunk, X64S12.chunk
@@ -138,7 +139,7 @@ private theorem x64Bssl_maxBnd :
   decide
 
 private noncomputable def x64BsslCert :
-    DirectCertGen x64Target bsslNativeCtx bsslTls13NativeMod [] [] 0 32768 :=
+    DirectCertGen x64Target bsslDirectCtx bsslTls13NativeMod [] [] 0 32768 :=
   DirectCertGen.mk x64Chunks x64Bssl_linkOk natMod_fns_split x64Bssl_maxBnd
 
 private def x64BsslCode : List _root_.Directive :=
@@ -319,11 +320,12 @@ theorem x64_bssl_relro_props :
 private noncomputable def x64BsslRealization {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
     RealizationRoAt Amd64.Native.byteSemRoRel bsslTls13NativeMod
       (bsslStratEnv bsslTls13NativeMod bsslIndBudget x64BsslCert.bounds)
-      (stratifiedCodeSpec bsslTls13NativeMod
+      (stratifiedCodeSpecTargets bsslTls13NativeMod
         (bsslStratEnv bsslTls13NativeMod bsslIndBudget x64BsslCert.bounds)
-        bsslIndBudget x64BsslCert.bounds) :=
-  Amd64.Native.realizeGenStratified bsslTls13NativeMod
+        (addrTakenSyms bsslTls13NativeMod) bsslIndBudget x64BsslCert.bounds) :=
+  Amd64.Native.realizeGenStratifiedTargets bsslTls13NativeMod
     (bsslStratEnv bsslTls13NativeMod bsslIndBudget x64BsslCert.bounds)
+    (addrTakenSyms bsslTls13NativeMod)
     x64BsslCert
     (by unfold maxNativeStack; decide)
     (by decide)
