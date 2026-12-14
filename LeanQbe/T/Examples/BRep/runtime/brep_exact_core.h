@@ -59,8 +59,10 @@ typedef struct {
  *      BREP_NF_QUAD_D      : d = 2, M(z) = z^2 - d,           theta = sqrt(d)
  *      BREP_NF_BIQUAD      : d = 4, M(z) = z^4 - 2(d1+d2)z^2 + (d1-d2)^2,
  *                            theta = sqrt(d1) + sqrt(d2) (1 < d1 < d2 square-free)
+ *      BREP_NF_PRIMITIVE   : arbitrary real Q[z]/(M(z)), deg in 1..BREP_NF_MAX_DEG (16)
  * ============================================================================ */
-#define BREP_NF_MAX_DEG 4
+#define BREP_NF_INLINE_DEG 4
+#define BREP_NF_MAX_DEG    16
 
 typedef enum {
     BREP_NF_Q           = 0,
@@ -68,24 +70,36 @@ typedef enum {
     BREP_NF_SQRT3       = 2,
     BREP_NF_SQRT2_SQRT3 = 3,
     BREP_NF_QUAD_D      = 4, /* dynamic Q(sqrt(d)), d > 1 square-free */
-    BREP_NF_BIQUAD      = 5  /* dynamic Q(sqrt(d1) + sqrt(d2)), 1 < d1 < d2 square-free */
+    BREP_NF_BIQUAD      = 5, /* dynamic Q(sqrt(d1) + sqrt(d2)), 1 < d1 < d2 square-free */
+    BREP_NF_PRIMITIVE   = 6  /* arbitrary real Q[z]/(M(z)), deg in 1..BREP_NF_MAX_DEG (16) */
 } BrepNfKind;
 
 typedef struct {
     BrepNfKind kind;
-    u32        deg;                        /* 1, 2, or 4 */
-    u64        quad_d;                     /* 0 for Q; d for deg 2; d1 for deg 4 */
-    u64        quad_d2;                    /* 0 for deg <= 2; d2 (> d1) for deg 4 */
-    i64        minpoly[BREP_NF_MAX_DEG+1]; /* monic integer minimal poly M(z) */
-    BrepBigRat theta_lo;                   /* exact certified lower bound for theta */
-    BrepBigRat theta_hi;                   /* exact certified upper bound for theta */
-    double     theta_approx;               /* fast preview only */
+    u32        deg;                                 /* 1..BREP_NF_MAX_DEG */
+    u64        quad_d;                              /* 0 for Q; d for deg 2; d1 for deg 4 */
+    u64        quad_d2;                             /* 0 for deg <= 2; d2 (> d1) for deg 4 */
+    i64        minpoly[BREP_NF_INLINE_DEG + 1];     /* legacy i64 minimal poly when deg <= 4 & fits i64 */
+    BrepBigRat theta_lo;                            /* exact certified lower bound for theta */
+    BrepBigRat theta_hi;                            /* exact certified upper bound for theta */
+    double     theta_approx;                        /* fast preview only */
+    BrepBigInt minpoly_bi[BREP_NF_MAX_DEG + 1];     /* exact integer primitive M(z), lc > 0 */
+    bool       has_minpoly_bi;                      /* true when minpoly_bi initialized */
 } BrepNumField;
 
 typedef struct {
-    u32        deg;                        /* field degree (1..4) */
-    BrepBigRat c[BREP_NF_MAX_DEG];         /* sum_{i=0}^{deg-1} c[i] * theta^i */
+    u32         deg;                                /* field degree (1..BREP_NF_MAX_DEG) */
+    BrepBigRat  c[BREP_NF_INLINE_DEG];              /* inline storage for i < 4 (100% source-compat!) */
+    BrepBigRat *c_ext;                              /* heap array of (deg - 4) elements iff deg > 4, else NULL */
 } BrepNfElem;
+
+static inline BrepBigRat *nfe_at(BrepNfElem *e, u32 i) {
+    return (i < BREP_NF_INLINE_DEG) ? &e->c[i] : &e->c_ext[i - BREP_NF_INLINE_DEG];
+}
+
+static inline const BrepBigRat *nfe_at_c(const BrepNfElem *e, u32 i) {
+    return (i < BREP_NF_INLINE_DEG) ? &e->c[i] : &e->c_ext[i - BREP_NF_INLINE_DEG];
+}
 
 typedef struct {
     BrepNfElem x, y, z;
@@ -926,6 +940,14 @@ double brep_mesh_signed_volume(const BrepMeshOut *m);
 double brep_shell_exact_volume(const BrepShell *sh);
 
 /* Exact Arithmetic Helpers (also exposed for bridge & unit tests) */
+void       brep_bi_init(BrepBigInt *a);
+void       brep_bi_clear(BrepBigInt *a);
+void       brep_bi_set_i64(BrepBigInt *a, i64 v);
+void       brep_bi_set_u64(BrepBigInt *a, u64 v);
+bool       brep_bi_set_dec_str(BrepBigInt *a, const char *s);
+void       brep_bi_copy(BrepBigInt *dst, const BrepBigInt *src);
+i32        brep_bi_cmp(const BrepBigInt *a, const BrepBigInt *b);
+
 void       br_init(BrepBigRat *r);
 void       br_clear(BrepBigRat *r);
 void       br_set_i64(BrepBigRat *r, i64 num, i64 den);
@@ -945,8 +967,12 @@ u64        brep_squarefree_part(u64 n, u64 *sq_root_out);
 void       nf_init_field(BrepNumField *nf, BrepNfKind kind);
 void       nf_init_quad_d(BrepNumField *nf, u64 d);
 void       nf_init_biquad(BrepNumField *nf, u64 d1, u64 d2);
+void       nf_init_primitive(BrepNumField *nf, u32 deg, const BrepBigInt *minpoly_coeffs,
+                             const BrepBigRat *theta_lo, const BrepBigRat *theta_hi);
 void       nf_copy_field(BrepNumField *dst, const BrepNumField *src);
 void       nf_clear_field(BrepNumField *nf);
+void       nf_clear(BrepNumField *nf);
+int        nf_d5_reduce_factor(BrepNumField *nf, const BrepBigRat *factor, u32 fdeg);
 bool       nf_fields_equal(const BrepNumField *a, const BrepNumField *b);
 bool       nf_join_fields(BrepNumField *dst, const BrepNumField *a, const BrepNumField *b);
 BrepNfKind nf_join_kind(BrepNfKind a, BrepNfKind b);
@@ -964,13 +990,14 @@ bool       nfe_embed_field(BrepNfElem *dst, const BrepNumField *dst_nf,
                            const BrepNfElem *src, const BrepNumField *src_nf);
 bool       nfe_is_zero(const BrepNfElem *e);
 i32        nfe_sgn(const BrepNumField *nf, const BrepNfElem *e);
+i32        nfe_cmp(const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
 double     nfe_to_double(const BrepNumField *nf, const BrepNfElem *e);
 void       nfe_add(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
 void       nfe_sub(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
 void       nfe_neg(BrepNfElem *out, const BrepNfElem *a);
 void       nfe_mul(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
-void       nfe_inv(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a);
-void       nfe_div(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
+bool       nfe_inv(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a);
+bool       nfe_div(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
 
 /* Helper: exact angle (cos, sin) in canonical Q(theta) for k*pi/4, k*pi/6, or exact Cayley rational! */
 void       brep_exact_angle_trig(BrepNfKind nf_kind, i32 deg_mul_15,

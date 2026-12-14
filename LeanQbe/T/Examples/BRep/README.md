@@ -64,8 +64,11 @@ geometric producer/driver**:
 
 ### B. Unverified C11 Geometric Producer & Driver (`runtime/brep_exact_core.{h,c}`)
 - `runtime/brep_exact_core.c` is an **unverified** GMP-free C11 solid-modeling engine (exact $\mathbb{Q}(\theta)$
-  SSI, UV arrangement, coplanar sub-face merging, triangulation, STEP AP214 export, and witness producer)
-  that compiles cleanly under `-std=c11 -Wall -Wextra -Werror`.
+  up to degree `16` via `BREP_NF_PRIMITIVE = 6` with inline `c[4]` + heap `c_ext`, arbitrary-precision
+  `minpoly_bi`, and D5 dynamic splitting in `nfe_inv`/`nfe_div`/`nfe_sgn`, plus SSI, UV arrangement,
+  coplanar sub-face merging, triangulation, STEP AP214 export, and witness producer) that compiles
+  cleanly under `-std=c11 -Wall -Wextra -Werror` and is stress-tested by `Query/test/test_nf_primitive.c`
+  (`147/147` PASS under both `-O3` and `-O2 -fsanitize=address,undefined` with `detect_leaks=1`).
 - When linked with `-DBREP_LINK_VERIFIED_X64` against the kernel-verified `.S`/`.o` emitted on demand by
   `scripts/EmitBRepAsm.lean`, `runtime/brep_exact_core.c` and the CAD adapters invoke the **kernel-verified
   LeanQbe x86-64 machine code live** for Tier-0 filters, Mode B 2-ULP guards, Cond 1–5 proof-carrying

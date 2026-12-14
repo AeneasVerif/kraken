@@ -1104,6 +1104,64 @@ static inline double bi_to_double(const BrepBigInt *a) {
     return (a->sign < 0) ? -val : val;
 }
 
+static bool bi_fits_i64(const BrepBigInt *a, i64 *out) {
+    u64 mag = 0ULL;
+    if (!bi_fits_u64(a, &mag)) return false;
+    if (a->sign == 0) { *out = 0; return true; }
+    if (a->sign > 0) {
+        if (mag > (u64)INT64_MAX) return false;
+        *out = (i64)mag;
+        return true;
+    }
+    if (mag > ((u64)INT64_MAX + 1ULL)) return false;
+    if (mag == ((u64)INT64_MAX + 1ULL)) { *out = INT64_MIN; return true; }
+    *out = -(i64)mag;
+    return true;
+}
+
+void brep_bi_init(BrepBigInt *a) { bi_init(a); }
+void brep_bi_clear(BrepBigInt *a) { bi_clear(a); }
+void brep_bi_set_i64(BrepBigInt *a, i64 v) { bi_set_i64(a, v); }
+void brep_bi_set_u64(BrepBigInt *a, u64 v) { bi_set_u64(a, v); }
+void brep_bi_copy(BrepBigInt *dst, const BrepBigInt *src) { bi_copy(dst, src); }
+i32  brep_bi_cmp(const BrepBigInt *a, const BrepBigInt *b) { return bi_cmp(a, b); }
+
+bool brep_bi_set_dec_str(BrepBigInt *a, const char *s) {
+    if (!a || !s) return false;
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+    i32 neg = 1;
+    if (*s == '-') { neg = -1; s++; }
+    else if (*s == '+') { s++; }
+    if (*s < '0' || *s > '9') return false;
+    bi_set_u64(a, 0ULL);
+    BrepBigInt mul_bi, add_bi;
+    bi_init(&mul_bi); bi_init(&add_bi);
+    while (*s >= '0' && *s <= '9') {
+        u64 chunk = 0ULL;
+        u64 base = 1ULL;
+        for (int k = 0; k < 9 && *s >= '0' && *s <= '9'; k++, s++) {
+            chunk = chunk * 10ULL + (u64)(*s - '0');
+            base *= 10ULL;
+        }
+        if (a->sign != 0) {
+            bi_set_u64(&mul_bi, base);
+            bi_mul(a, a, &mul_bi);
+        }
+        if (chunk != 0ULL) {
+            bi_set_u64(&add_bi, chunk);
+            bi_add(a, a, &add_bi);
+        }
+    }
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+    bi_clear(&mul_bi); bi_clear(&add_bi);
+    if (*s != '\0') {
+        bi_set_u64(a, 0ULL);
+        return false;
+    }
+    if (a->len > 0u) a->sign = neg;
+    return true;
+}
+
 /* ---------- BrepBigRat ---------- */
 void br_init(BrepBigRat *r) {
     bi_init(&r->num);
@@ -1462,6 +1520,36 @@ static void br_mid(BrepBigRat *out, const BrepBigRat *a, const BrepBigRat *b) {
     br_clear(&half);
 }
 
+/* Exact rational interval product [a_lo, a_hi] * [b_lo, b_hi] -> [out_lo, out_hi] (aliasing-safe) */
+static void br_iv_mul(BrepBigRat *out_lo, BrepBigRat *out_hi,
+                      const BrepBigRat *a_lo, const BrepBigRat *a_hi,
+                      const BrepBigRat *b_lo, const BrepBigRat *b_hi) {
+    if (a_lo->num.sign >= 0 && b_lo->num.sign >= 0) {
+        BrepBigRat lo, hi;
+        br_init(&lo); br_init(&hi);
+        br_mul(&lo, a_lo, b_lo);
+        br_mul(&hi, a_hi, b_hi);
+        br_copy(out_lo, &lo);
+        br_copy(out_hi, &hi);
+        br_clear(&lo); br_clear(&hi);
+        return;
+    }
+    BrepBigRat p[4];
+    for (int i = 0; i < 4; i++) br_init(&p[i]);
+    br_mul(&p[0], a_lo, b_lo);
+    br_mul(&p[1], a_lo, b_hi);
+    br_mul(&p[2], a_hi, b_lo);
+    br_mul(&p[3], a_hi, b_hi);
+    int imin = 0, imax = 0;
+    for (int i = 1; i < 4; i++) {
+        if (br_cmp(&p[i], &p[imin]) < 0) imin = i;
+        if (br_cmp(&p[i], &p[imax]) > 0) imax = i;
+    }
+    br_copy(out_lo, &p[imin]);
+    br_copy(out_hi, &p[imax]);
+    for (int i = 0; i < 4; i++) br_clear(&p[i]);
+}
+
 /* ---------- BrepNumField Q(theta) ---------- */
 static u64 isqrt_u64(u64 x) {
     if (x == 0ULL) return 0ULL;
@@ -1685,6 +1773,594 @@ void nf_init_biquad(BrepNumField *nf, u64 d1, u64 d2) {
     nf_set_certified_biquad_bounds(nf, s1, s2);
 }
 
+/* ---------- Polynomial & D5 Dynamic Splitting Helpers over Z[z] / Q[z] ---------- */
+static i32 qpoly_deg(const BrepBigRat *p, u32 maxlen) {
+    for (i32 i = (i32)maxlen - 1; i >= 0; i--) {
+        if (!br_is_zero(&p[i])) return i;
+    }
+    return -1;
+}
+
+static void qpoly_divmod(BrepBigRat *q_out, BrepBigRat *r_out,
+                         const BrepBigRat *a, const BrepBigRat *b, u32 N) {
+    BrepBigRat q[BREP_NF_MAX_DEG + 1], rem[BREP_NF_MAX_DEG + 1], c, tmp;
+    for (u32 i = 0; i < N; i++) {
+        br_init(&q[i]);
+        br_init(&rem[i]);
+        br_copy(&rem[i], &a[i]);
+    }
+    br_init(&c); br_init(&tmp);
+    i32 da = qpoly_deg(rem, N);
+    i32 db = qpoly_deg(b, N);
+    if (db >= 0 && da >= db) {
+        for (i32 k = da; k >= db; k--) {
+            if (br_is_zero(&rem[k])) continue;
+            br_div(&c, &rem[k], &b[db]);
+            br_copy(&q[k - db], &c);
+            for (i32 j = 0; j <= db; j++) {
+                if (br_is_zero(&b[j])) continue;
+                br_mul(&tmp, &c, &b[j]);
+                br_sub(&rem[k - db + j], &rem[k - db + j], &tmp);
+            }
+        }
+    }
+    if (q_out) {
+        for (u32 i = 0; i < N; i++) br_copy(&q_out[i], &q[i]);
+    }
+    if (r_out) {
+        for (u32 i = 0; i < N; i++) br_copy(&r_out[i], &rem[i]);
+    }
+    br_clear(&c); br_clear(&tmp);
+    for (u32 i = 0; i < N; i++) {
+        br_clear(&q[i]);
+        br_clear(&rem[i]);
+    }
+}
+
+/* Extended Euclidean algorithm in Q[z]: computes monic g = gcd(a_in, b_in) and t with u*a_in + t*b_in = g.
+ * Requires deg(a_in) < N and deg(b_in) < N (for Bezout t degree bound, caller reduces b_in mod a_in first). */
+static void qpoly_xgcd(BrepBigRat *g_out, BrepBigRat *t_out,
+                       const BrepBigRat *a_in, const BrepBigRat *b_in, u32 N) {
+    BrepBigRat r0[BREP_NF_MAX_DEG + 1], r1[BREP_NF_MAX_DEG + 1];
+    BrepBigRat t0[BREP_NF_MAX_DEG + 1], t1[BREP_NF_MAX_DEG + 1];
+    BrepBigRat q[BREP_NF_MAX_DEG + 1], rem[BREP_NF_MAX_DEG + 1], nt[BREP_NF_MAX_DEG + 1];
+    BrepBigRat tmp, lc;
+    for (u32 i = 0; i < N; i++) {
+        br_init(&r0[i]); br_init(&r1[i]);
+        br_init(&t0[i]); br_init(&t1[i]);
+        br_init(&q[i]);  br_init(&rem[i]); br_init(&nt[i]);
+        br_copy(&r0[i], &a_in[i]);
+        br_copy(&r1[i], &b_in[i]);
+    }
+    br_init(&tmp); br_init(&lc);
+    br_set_i64(&t1[0], 1, 1);
+
+    while (qpoly_deg(r1, N) >= 0) {
+        qpoly_divmod(q, rem, r0, r1, N);
+        for (u32 i = 0; i < N; i++) br_copy(&nt[i], &t0[i]);
+        i32 dq = qpoly_deg(q, N);
+        i32 dt1 = qpoly_deg(t1, N);
+        for (i32 i = 0; i <= dq; i++) {
+            if (br_is_zero(&q[i])) continue;
+            for (i32 j = 0; j <= dt1; j++) {
+                if ((u32)(i + j) < N && !br_is_zero(&t1[j])) {
+                    br_mul(&tmp, &q[i], &t1[j]);
+                    br_sub(&nt[i + j], &nt[i + j], &tmp);
+                }
+            }
+        }
+        i32 drem = qpoly_deg(rem, N);
+        if (drem >= 0) {
+            br_copy(&lc, &rem[drem]);
+            for (i32 i = 0; i <= drem; i++) {
+                if (!br_is_zero(&rem[i])) br_div(&rem[i], &rem[i], &lc);
+            }
+            for (u32 i = 0; i < N; i++) {
+                if (!br_is_zero(&nt[i])) br_div(&nt[i], &nt[i], &lc);
+            }
+        }
+        for (u32 i = 0; i < N; i++) {
+            br_copy(&r0[i], &r1[i]);
+            br_copy(&r1[i], &rem[i]);
+            br_copy(&t0[i], &t1[i]);
+            br_copy(&t1[i], &nt[i]);
+        }
+    }
+
+    i32 dg = qpoly_deg(r0, N);
+    if (dg >= 0) {
+        br_copy(&lc, &r0[dg]);
+        if (!(lc.num.sign == 1 && lc.num.len == 1u && bi_cdata(&lc.num)[0] == 1u &&
+              lc.den.len == 1u && bi_cdata(&lc.den)[0] == 1u)) {
+            for (i32 i = 0; i <= dg; i++) {
+                if (!br_is_zero(&r0[i])) br_div(&r0[i], &r0[i], &lc);
+            }
+            for (u32 i = 0; i < N; i++) {
+                if (!br_is_zero(&t0[i])) br_div(&t0[i], &t0[i], &lc);
+            }
+        }
+    }
+    if (g_out) {
+        for (u32 i = 0; i < N; i++) br_copy(&g_out[i], &r0[i]);
+    }
+    if (t_out) {
+        for (u32 i = 0; i < N; i++) br_copy(&t_out[i], &t0[i]);
+    }
+    br_clear(&tmp); br_clear(&lc);
+    for (u32 i = 0; i < N; i++) {
+        br_clear(&r0[i]); br_clear(&r1[i]);
+        br_clear(&t0[i]); br_clear(&t1[i]);
+        br_clear(&q[i]);  br_clear(&rem[i]); br_clear(&nt[i]);
+    }
+}
+
+/* Normalize z[0..deg] in Z[z] to primitive integer polynomial with z[deg] > 0 */
+static void zpoly_normalize_primitive(BrepBigInt *z, u32 deg) {
+    if (z[deg].sign < 0) {
+        for (u32 i = 0; i <= deg; i++) z[i].sign = -z[i].sign;
+    }
+    BrepBigInt g;
+    bi_init(&g);
+    bool have_g = false;
+    for (u32 i = 0; i <= deg; i++) {
+        if (z[i].sign == 0) continue;
+        if (!have_g) {
+            bi_copy(&g, &z[i]);
+            g.sign = 1;
+            have_g = true;
+        } else {
+            bi_gcd(&g, &g, &z[i]);
+        }
+        if (g.len == 1u && bi_cdata(&g)[0] == 1u) break;
+    }
+    if (have_g && !(g.len == 1u && bi_cdata(&g)[0] == 1u)) {
+        for (u32 i = 0; i <= deg; i++) {
+            if (z[i].sign == 0) continue;
+            i32 s = z[i].sign;
+            bi_divmod_abs(&z[i], NULL, &z[i], &g);
+            if (z[i].len > 0u) z[i].sign = s;
+        }
+    }
+    bi_clear(&g);
+}
+
+/* Convert rational polynomial p[0..maxlen-1] to primitive Z[z] with lc > 0.
+ * Returns false iff p == 0; sets *deg_out and optional *lc_sgn_out = sgn(lc(p)). */
+static bool qpoly_to_zpoly_primitive(BrepBigInt *zout, u32 *deg_out, i32 *lc_sgn_out,
+                                     const BrepBigRat *p, u32 maxlen) {
+    i32 d = qpoly_deg(p, maxlen);
+    if (d < 0) return false;
+    u32 du = (u32)d;
+    if (lc_sgn_out) *lc_sgn_out = p[du].num.sign;
+
+    BrepBigInt lcm, g, q;
+    bi_init(&lcm); bi_init(&g); bi_init(&q);
+    bi_set_u64(&lcm, 1ULL);
+    for (u32 i = 0; i <= du; i++) {
+        if (p[i].num.sign == 0) continue;
+        if (p[i].den.len == 1u && bi_cdata(&p[i].den)[0] == 1u) continue;
+        bi_gcd(&g, &lcm, &p[i].den);
+        bi_divmod_abs(&q, NULL, &lcm, &g);
+        if (q.len > 0u) q.sign = 1;
+        bi_mul(&lcm, &q, &p[i].den);
+        if (lcm.len > 0u) lcm.sign = 1;
+    }
+    for (u32 i = 0; i <= du; i++) {
+        if (p[i].num.sign == 0) {
+            bi_set_u64(&zout[i], 0ULL);
+        } else if (lcm.len == 1u && bi_cdata(&lcm)[0] == 1u) {
+            bi_copy(&zout[i], &p[i].num);
+        } else {
+            bi_divmod_abs(&q, NULL, &lcm, &p[i].den);
+            if (q.len > 0u) q.sign = 1;
+            bi_mul(&zout[i], &p[i].num, &q);
+        }
+    }
+    bi_clear(&lcm); bi_clear(&g); bi_clear(&q);
+    zpoly_normalize_primitive(zout, du);
+    *deg_out = du;
+    return true;
+}
+
+/* Exact homogeneous integer sign sgn(P(a/b)) for P in Z[z] (ZERO bi_gcd calls!) */
+static i32 zpoly_eval_rat_sgn(const BrepBigInt *p, u32 deg, const BrepBigRat *q) {
+    if (deg == 0u || q->num.sign == 0) return p[0].sign;
+    BrepBigInt acc, bpow, term;
+    bi_init(&acc); bi_init(&bpow); bi_init(&term);
+    bi_copy(&acc, &p[deg]);
+    bool den_is_1 = (q->den.len == 1u && bi_cdata(&q->den)[0] == 1u);
+    bi_set_u64(&bpow, 1ULL);
+    for (i32 i = (i32)deg - 1; i >= 0; i--) {
+        if (acc.sign != 0) bi_mul(&acc, &acc, &q->num);
+        if (!den_is_1) bi_mul(&bpow, &bpow, &q->den);
+        if (p[i].sign != 0) {
+            if (den_is_1) {
+                bi_add(&acc, &acc, &p[i]);
+            } else {
+                bi_mul(&term, &p[i], &bpow);
+                bi_add(&acc, &acc, &term);
+            }
+        }
+    }
+    i32 s = acc.sign;
+    bi_clear(&acc); bi_clear(&bpow); bi_clear(&term);
+    return s;
+}
+
+/* Sound exact rational Horner interval evaluation of P([lo, hi]) for P in Z[z] */
+static void zpoly_eval_rat_iv(const BrepBigInt *p, u32 deg,
+                              const BrepBigRat *lo, const BrepBigRat *hi,
+                              BrepBigRat *out_lo, BrepBigRat *out_hi) {
+    BrepBigRat alo, ahi, ci;
+    br_init(&alo); br_init(&ahi); br_init(&ci);
+    bi_copy(&alo.num, &p[deg]); bi_set_u64(&alo.den, 1ULL);
+    br_copy(&ahi, &alo);
+    for (i32 i = (i32)deg - 1; i >= 0; i--) {
+        br_iv_mul(&alo, &ahi, &alo, &ahi, lo, hi);
+        if (p[i].sign != 0) {
+            bi_copy(&ci.num, &p[i]); bi_set_u64(&ci.den, 1ULL);
+            br_add(&alo, &alo, &ci);
+            br_add(&ahi, &ahi, &ci);
+        }
+    }
+    br_copy(out_lo, &alo);
+    br_copy(out_hi, &ahi);
+    br_clear(&alo); br_clear(&ahi); br_clear(&ci);
+}
+
+static void nf_get_minpoly_bi(const BrepNumField *nf, BrepBigInt *out_coeffs) {
+    u32 d = nf->deg;
+    if (nf->has_minpoly_bi) {
+        for (u32 i = 0; i <= d; i++) bi_copy(&out_coeffs[i], &nf->minpoly_bi[i]);
+    } else {
+        for (u32 i = 0; i <= d && i <= BREP_NF_INLINE_DEG; i++) {
+            bi_set_i64(&out_coeffs[i], nf->minpoly[i]);
+        }
+    }
+}
+
+static void nf_get_minpoly_q(const BrepNumField *nf, BrepBigRat *out_coeffs) {
+    u32 d = nf->deg;
+    if (nf->has_minpoly_bi) {
+        for (u32 i = 0; i <= d; i++) {
+            bi_copy(&out_coeffs[i].num, &nf->minpoly_bi[i]);
+            bi_set_u64(&out_coeffs[i].den, 1ULL);
+        }
+    } else {
+        for (u32 i = 0; i <= d && i <= BREP_NF_INLINE_DEG; i++) {
+            br_set_i64(&out_coeffs[i], nf->minpoly[i], 1);
+        }
+    }
+}
+
+static void nf_populate_legacy_minpoly(BrepNumField *nf) {
+    for (u32 i = 0; i <= BREP_NF_INLINE_DEG; i++) nf->minpoly[i] = 0;
+    if (!nf->has_minpoly_bi || nf->deg > BREP_NF_INLINE_DEG) return;
+    i64 tmp[BREP_NF_INLINE_DEG + 1];
+    for (u32 i = 0; i <= nf->deg; i++) {
+        if (!bi_fits_i64(&nf->minpoly_bi[i], &tmp[i])) return;
+    }
+    for (u32 i = 0; i <= nf->deg; i++) nf->minpoly[i] = tmp[i];
+}
+
+/* Exact rational evaluation sign of minimal poly M(q) */
+static i32 nf_eval_minpoly_sgn(const BrepNumField *nf, const BrepBigRat *q) {
+    if (nf->has_minpoly_bi) {
+        return zpoly_eval_rat_sgn(nf->minpoly_bi, nf->deg, q);
+    }
+    BrepBigInt mbi[BREP_NF_INLINE_DEG + 1];
+    u32 d = (nf->deg <= BREP_NF_INLINE_DEG) ? nf->deg : BREP_NF_INLINE_DEG;
+    for (u32 i = 0; i <= d; i++) {
+        bi_init(&mbi[i]);
+        bi_set_i64(&mbi[i], nf->minpoly[i]);
+    }
+    i32 s = zpoly_eval_rat_sgn(mbi, d, q);
+    for (u32 i = 0; i <= d; i++) bi_clear(&mbi[i]);
+    return s;
+}
+
+/* Certified 52-bit IEEE-754 double root approximation for M(theta) == 0 in [theta_lo, theta_hi].
+ * Returns NAN if a certified normal-range double approximation cannot be proven (fail-closed!). */
+static double nf_compute_theta_approx(const BrepNumField *nf) {
+    u32 d = nf->deg;
+    if (d == 0u || d > BREP_NF_MAX_DEG) return (double)NAN;
+    if (br_cmp(&nf->theta_lo, &nf->theta_hi) == 0) {
+        if (br_is_zero(&nf->theta_lo)) return 0.0;
+        double v = br_to_double(&nf->theta_lo);
+        return (isfinite(v) && fabs(v) >= 1e-290) ? v : (double)NAN;
+    }
+    BrepBigInt Mz[BREP_NF_MAX_DEG + 1];
+    for (u32 i = 0; i <= d; i++) bi_init(&Mz[i]);
+    nf_get_minpoly_bi(nf, Mz);
+
+    if (d == 1u) {
+        double out_d = (double)NAN;
+        if (Mz[1].sign != 0) {
+            BrepBigRat r; br_init(&r);
+            bi_copy(&r.num, &Mz[0]); r.num.sign = -r.num.sign;
+            bi_copy(&r.den, &Mz[1]);
+            br_reduce(&r);
+            if (br_is_zero(&r)) {
+                out_d = 0.0;
+            } else {
+                double v = br_to_double(&r);
+                if (isfinite(v) && fabs(v) >= 1e-290) out_d = v;
+            }
+            br_clear(&r);
+        }
+        for (u32 i = 0; i <= d; i++) bi_clear(&Mz[i]);
+        return out_d;
+    }
+
+    i32 slo = zpoly_eval_rat_sgn(Mz, d, &nf->theta_lo);
+    if (slo == 0) {
+        double v = br_is_zero(&nf->theta_lo) ? 0.0 : br_to_double(&nf->theta_lo);
+        bool ok = br_is_zero(&nf->theta_lo) || (isfinite(v) && fabs(v) >= 1e-290);
+        for (u32 i = 0; i <= d; i++) bi_clear(&Mz[i]);
+        return ok ? v : (double)NAN;
+    }
+    i32 shi = zpoly_eval_rat_sgn(Mz, d, &nf->theta_hi);
+    if (shi == 0) {
+        double v = br_is_zero(&nf->theta_hi) ? 0.0 : br_to_double(&nf->theta_hi);
+        bool ok = br_is_zero(&nf->theta_hi) || (isfinite(v) && fabs(v) >= 1e-290);
+        for (u32 i = 0; i <= d; i++) bi_clear(&Mz[i]);
+        return ok ? v : (double)NAN;
+    }
+    /* Exact 0 root check when bracket strictly straddles 0 */
+    if (nf->theta_lo.num.sign < 0 && nf->theta_hi.num.sign > 0 && Mz[0].sign == 0) {
+        for (u32 i = 0; i <= d; i++) bi_clear(&Mz[i]);
+        return 0.0;
+    }
+
+    /* Fast scaled long-double bisection + exact 4-ULP certified jump (same-sign, normal-range only) */
+    double lo_d = br_to_double(&nf->theta_lo);
+    double hi_d = br_to_double(&nf->theta_hi);
+    if (isfinite(lo_d) && isfinite(hi_d) && hi_d > lo_d && slo * shi < 0) {
+        u32 max_limbs = 0u;
+        for (u32 i = 0; i <= d; i++) {
+            if (Mz[i].len > max_limbs) max_limbs = Mz[i].len;
+        }
+        i32 shift_limbs = (max_limbs > 3u) ? (i32)(max_limbs - 3u) : 0;
+        long double mc[BREP_NF_MAX_DEG + 1];
+        for (u32 i = 0; i <= d; i++) {
+            if (Mz[i].sign == 0) {
+                mc[i] = 0.0L;
+            } else {
+                const u32 *md = bi_cdata(&Mz[i]);
+                i32 lo_lim = (Mz[i].len > 3u) ? (i32)(Mz[i].len - 3u) : 0;
+                long double v = 0.0L;
+                for (i32 j = (i32)Mz[i].len - 1; j >= lo_lim; j--) {
+                    v = v * 4294967296.0L + (long double)md[j];
+                }
+                v = ldexpl(v, (lo_lim - shift_limbs) * 32);
+                mc[i] = (Mz[i].sign < 0) ? -v : v;
+            }
+        }
+        long double a = (long double)lo_d, b = (long double)hi_d;
+        for (int it = 0; it < 72; it++) {
+            long double m = 0.5L * (a + b);
+            if (m == a || m == b) break;
+            long double fm = mc[d];
+            for (i32 i = (i32)d - 1; i >= 0; i--) fm = fm * m + mc[i];
+            if (!isfinite(fm)) break;
+            if (fm == 0.0L) { a = m; b = m; break; }
+            if ((fm > 0.0L && slo > 0) || (fm < 0.0L && slo < 0)) a = m;
+            else b = m;
+        }
+        double est = (double)(0.5L * (a + b));
+        if (isfinite(est) && fabs(est) >= 1e-290) {
+            double ql_d = est, qh_d = est;
+            for (int k = 0; k < 4; k++) {
+                ql_d = nextafter(ql_d, -INFINITY);
+                qh_d = nextafter(qh_d, INFINITY);
+            }
+            if (isfinite(ql_d) && isfinite(qh_d) && ql_d < qh_d &&
+                fabs(ql_d) >= 1e-290 && fabs(qh_d) >= 1e-290 &&
+                ((ql_d > 0.0 && qh_d > 0.0) || (ql_d < 0.0 && qh_d < 0.0))) {
+                BrepBigRat qlo, qhi;
+                br_init(&qlo); br_init(&qhi);
+                br_set_double_exact(&qlo, ql_d);
+                br_set_double_exact(&qhi, qh_d);
+                bool inside = (br_cmp(&nf->theta_lo, &qlo) <= 0 && br_cmp(&qhi, &nf->theta_hi) <= 0);
+                if (inside) {
+                    i32 sql = zpoly_eval_rat_sgn(Mz, d, &qlo);
+                    i32 sqh = zpoly_eval_rat_sgn(Mz, d, &qhi);
+                    if (sql == 0) {
+                        br_clear(&qlo); br_clear(&qhi);
+                        for (u32 i = 0; i <= d; i++) bi_clear(&Mz[i]);
+                        return ql_d;
+                    }
+                    if (sqh == 0) {
+                        br_clear(&qlo); br_clear(&qhi);
+                        for (u32 i = 0; i <= d; i++) bi_clear(&Mz[i]);
+                        return qh_d;
+                    }
+                    if (sql == slo && sqh == shi) {
+                        br_clear(&qlo); br_clear(&qhi);
+                        for (u32 i = 0; i <= d; i++) bi_clear(&Mz[i]);
+                        return est;
+                    }
+                }
+                br_clear(&qlo); br_clear(&qhi);
+            }
+        }
+    }
+
+    /* Exact rational bisection fallback: certify strictly or return NAN! */
+    BrepBigRat rlo, rhi, rmid, diff, amag;
+    br_init(&rlo); br_init(&rhi); br_init(&rmid);
+    br_init(&diff); br_init(&amag);
+    br_copy(&rlo, &nf->theta_lo);
+    br_copy(&rhi, &nf->theta_hi);
+    bool certified = false;
+    double out_d = (double)NAN;
+    for (int it = 0; it <= 160 && slo * shi < 0; it++) {
+        if (rlo.num.sign == rhi.num.sign && rlo.num.sign != 0) {
+            br_sub(&diff, &rhi, &rlo);
+            if (rlo.num.sign > 0) br_copy(&amag, &rlo);
+            else br_neg(&amag, &rhi);
+            bi_shl_bits(&amag.den, &amag.den, 54u);
+            if (br_cmp(&diff, &amag) <= 0) {
+                double lv = br_to_double(&rlo);
+                double hv = br_to_double(&rhi);
+                if (isfinite(lv) && isfinite(hv) &&
+                    fabs(lv) >= 1e-290 && fabs(hv) >= 1e-290 &&
+                    ((lv > 0.0 && hv > 0.0) || (lv < 0.0 && hv < 0.0))) {
+                    double mv = 0.5 * (lv + hv);
+                    if (isfinite(mv) && fabs(mv) >= 1e-290) {
+                        out_d = mv;
+                        certified = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (it == 160) break;
+        br_mid(&rmid, &rlo, &rhi);
+        i32 sm = zpoly_eval_rat_sgn(Mz, d, &rmid);
+        if (sm == 0) {
+            if (br_is_zero(&rmid)) {
+                out_d = 0.0;
+                certified = true;
+            } else {
+                double m_d = br_to_double(&rmid);
+                if (isfinite(m_d) && fabs(m_d) >= 1e-290) {
+                    out_d = m_d;
+                    certified = true;
+                }
+            }
+            break;
+        }
+        if (sm == slo) br_copy(&rlo, &rmid);
+        else br_copy(&rhi, &rmid);
+    }
+    br_clear(&rlo); br_clear(&rhi); br_clear(&rmid);
+    br_clear(&diff); br_clear(&amag);
+    for (u32 i = 0; i <= d; i++) bi_clear(&Mz[i]);
+    return certified ? out_d : (double)NAN;
+}
+
+/* D5 root-branch oracle for squarefree primitive M = c * g * h (c > 0, gcd(g,h) == 1) on isolating [lo, hi].
+ * Returns 1 if g(theta) == 0, 0 if h(theta) == 0, < 0 on invalid/non-isolating bracket. */
+static int nf_d5_decide_factor(const BrepBigInt *M, u32 dM,
+                               const BrepBigInt *g, u32 dg,
+                               const BrepBigInt *h, u32 dh,
+                               BrepBigRat *lo, BrepBigRat *hi) {
+    i32 sm_lo = zpoly_eval_rat_sgn(M, dM, lo);
+    if (sm_lo == 0) {
+        i32 sg = zpoly_eval_rat_sgn(g, dg, lo);
+        i32 sh = zpoly_eval_rat_sgn(h, dh, lo);
+        if (sg == 0 && sh != 0) { br_copy(hi, lo); return 1; }
+        if (sh == 0 && sg != 0) { br_copy(hi, lo); return 0; }
+        return -1;
+    }
+    i32 sm_hi = zpoly_eval_rat_sgn(M, dM, hi);
+    if (sm_hi == 0) {
+        i32 sg = zpoly_eval_rat_sgn(g, dg, hi);
+        i32 sh = zpoly_eval_rat_sgn(h, dh, hi);
+        if (sg == 0 && sh != 0) { br_copy(lo, hi); return 1; }
+        if (sh == 0 && sg != 0) { br_copy(lo, hi); return 0; }
+        return -1;
+    }
+    if (br_cmp(lo, hi) >= 0 || sm_lo * sm_hi > 0) return -1;
+
+    /* For squarefree M = c*g*h (c > 0) with unique simple root theta in (lo, hi),
+     * exactly one of g or h changes sign across [lo, hi] and the other has 0 roots in [lo, hi]. */
+    i32 sg_lo = zpoly_eval_rat_sgn(g, dg, lo);
+    i32 sg_hi = zpoly_eval_rat_sgn(g, dg, hi);
+    i32 sh_lo = zpoly_eval_rat_sgn(h, dh, lo);
+    i32 sh_hi = zpoly_eval_rat_sgn(h, dh, hi);
+    if (sg_lo * sg_hi < 0 && sh_lo * sh_hi > 0) return 1;
+    if (sh_lo * sh_hi < 0 && sg_lo * sg_hi > 0) return 0;
+
+    /* Defensive bisection fallback (e.g. if bracket somehow enclosed extra roots) */
+    BrepBigRat mid;
+    br_init(&mid);
+    int res = -1;
+    for (int it = 0; it < 256; it++) {
+        br_mid(&mid, lo, hi);
+        i32 sm = zpoly_eval_rat_sgn(M, dM, &mid);
+        if (sm == 0) {
+            i32 sg = zpoly_eval_rat_sgn(g, dg, &mid);
+            i32 sh = zpoly_eval_rat_sgn(h, dh, &mid);
+            br_copy(lo, &mid); br_copy(hi, &mid);
+            if (sg == 0 && sh != 0) res = 1;
+            else if (sh == 0 && sg != 0) res = 0;
+            break;
+        }
+        if (sm == sm_lo) {
+            br_copy(lo, &mid);
+        } else {
+            br_copy(hi, &mid);
+        }
+        sg_lo = zpoly_eval_rat_sgn(g, dg, lo);
+        sg_hi = zpoly_eval_rat_sgn(g, dg, hi);
+        sh_lo = zpoly_eval_rat_sgn(h, dh, lo);
+        sh_hi = zpoly_eval_rat_sgn(h, dh, hi);
+        if (sg_lo * sg_hi < 0 && sh_lo * sh_hi > 0) { res = 1; break; }
+        if (sh_lo * sh_hi < 0 && sg_lo * sg_hi > 0) { res = 0; break; }
+    }
+    br_clear(&mid);
+    return res;
+}
+
+void nf_init_primitive(BrepNumField *nf, u32 deg, const BrepBigInt *minpoly_coeffs,
+                       const BrepBigRat *theta_lo, const BrepBigRat *theta_hi) {
+    if (!nf) return;
+    memset(nf, 0, sizeof(*nf));
+    nf->kind = BREP_NF_PRIMITIVE;
+    br_init(&nf->theta_lo);
+    br_init(&nf->theta_hi);
+    for (u32 i = 0; i <= BREP_NF_MAX_DEG; i++) bi_init(&nf->minpoly_bi[i]);
+    nf->has_minpoly_bi = true;
+
+    if (!minpoly_coeffs || deg == 0u || deg > BREP_NF_MAX_DEG) {
+        nf->deg = 1u;
+        bi_set_i64(&nf->minpoly_bi[0], 0);
+        bi_set_i64(&nf->minpoly_bi[1], 1);
+        nf_populate_legacy_minpoly(nf);
+        br_set_i64(&nf->theta_lo, 0, 1);
+        br_set_i64(&nf->theta_hi, 0, 1);
+        nf->theta_approx = 0.0;
+        return;
+    }
+
+    u32 eff_deg = deg;
+    while (eff_deg > 0u && minpoly_coeffs[eff_deg].sign == 0) eff_deg--;
+    if (eff_deg == 0u) {
+        nf->deg = 1u;
+        bi_set_i64(&nf->minpoly_bi[0], 0);
+        bi_set_i64(&nf->minpoly_bi[1], 1);
+        nf_populate_legacy_minpoly(nf);
+        br_set_i64(&nf->theta_lo, 0, 1);
+        br_set_i64(&nf->theta_hi, 0, 1);
+        nf->theta_approx = 0.0;
+        return;
+    }
+
+    nf->deg = eff_deg;
+    for (u32 i = 0; i <= eff_deg; i++) bi_copy(&nf->minpoly_bi[i], &minpoly_coeffs[i]);
+    zpoly_normalize_primitive(nf->minpoly_bi, eff_deg);
+    nf_populate_legacy_minpoly(nf);
+
+    if (theta_lo && theta_hi) {
+        if (br_cmp(theta_lo, theta_hi) <= 0) {
+            br_copy(&nf->theta_lo, theta_lo);
+            br_copy(&nf->theta_hi, theta_hi);
+        } else {
+            br_copy(&nf->theta_lo, theta_hi);
+            br_copy(&nf->theta_hi, theta_lo);
+        }
+    } else if (eff_deg == 1u) {
+        bi_copy(&nf->theta_lo.num, &nf->minpoly_bi[0]);
+        nf->theta_lo.num.sign = -nf->theta_lo.num.sign;
+        bi_copy(&nf->theta_lo.den, &nf->minpoly_bi[1]);
+        br_reduce(&nf->theta_lo);
+        br_copy(&nf->theta_hi, &nf->theta_lo);
+    }
+    nf->theta_approx = nf_compute_theta_approx(nf);
+}
+
 void nf_copy_field(BrepNumField *dst, const BrepNumField *src) {
     if (dst == src) return;
     memset(dst, 0, sizeof(*dst));
@@ -1692,21 +2368,129 @@ void nf_copy_field(BrepNumField *dst, const BrepNumField *src) {
     dst->deg = src->deg;
     dst->quad_d = src->quad_d;
     dst->quad_d2 = src->quad_d2;
-    for (int i = 0; i <= BREP_NF_MAX_DEG; i++) dst->minpoly[i] = src->minpoly[i];
+    for (u32 i = 0; i <= BREP_NF_INLINE_DEG; i++) dst->minpoly[i] = src->minpoly[i];
     br_init(&dst->theta_lo);
     br_init(&dst->theta_hi);
     br_copy(&dst->theta_lo, &src->theta_lo);
     br_copy(&dst->theta_hi, &src->theta_hi);
     dst->theta_approx = src->theta_approx;
+    if (src->has_minpoly_bi) {
+        dst->has_minpoly_bi = true;
+        for (u32 i = 0; i <= BREP_NF_MAX_DEG; i++) bi_init(&dst->minpoly_bi[i]);
+        for (u32 i = 0; i <= src->deg && i <= BREP_NF_MAX_DEG; i++) {
+            bi_copy(&dst->minpoly_bi[i], &src->minpoly_bi[i]);
+        }
+    }
 }
 
 void nf_clear_field(BrepNumField *nf) {
+    if (!nf) return;
     br_clear(&nf->theta_lo);
     br_clear(&nf->theta_hi);
+    if (nf->has_minpoly_bi) {
+        for (u32 i = 0; i <= BREP_NF_MAX_DEG; i++) bi_clear(&nf->minpoly_bi[i]);
+        nf->has_minpoly_bi = false;
+    }
+}
+
+void nf_clear(BrepNumField *nf) {
+    nf_clear_field(nf);
+}
+
+int nf_d5_reduce_factor(BrepNumField *nf, const BrepBigRat *factor, u32 fdeg) {
+    if (!nf || !factor || nf->deg < 2u || nf->deg > BREP_NF_MAX_DEG || fdeg == 0u || fdeg >= nf->deg) {
+        return -1;
+    }
+    const u32 N = BREP_NF_MAX_DEG + 1u;
+    BrepBigRat M_q[BREP_NF_MAX_DEG + 1], f_q[BREP_NF_MAX_DEG + 1];
+    BrepBigRat h_q[BREP_NF_MAX_DEG + 1], rem_q[BREP_NF_MAX_DEG + 1], g_chk[BREP_NF_MAX_DEG + 1];
+    BrepBigInt Mz[BREP_NF_MAX_DEG + 1], fz[BREP_NF_MAX_DEG + 1], hz[BREP_NF_MAX_DEG + 1];
+    for (u32 i = 0; i < N; i++) {
+        br_init(&M_q[i]); br_init(&f_q[i]);
+        br_init(&h_q[i]); br_init(&rem_q[i]); br_init(&g_chk[i]);
+        bi_init(&Mz[i]);  bi_init(&fz[i]);  bi_init(&hz[i]);
+    }
+    BrepBigRat lo, hi;
+    br_init(&lo); br_init(&hi);
+    br_copy(&lo, &nf->theta_lo);
+    br_copy(&hi, &nf->theta_hi);
+
+    int ret = -1;
+    nf_get_minpoly_q(nf, M_q);
+    for (u32 i = 0; i <= fdeg; i++) br_copy(&f_q[i], &factor[i]);
+    i32 actual_fdeg = qpoly_deg(f_q, N);
+    if (actual_fdeg <= 0 || (u32)actual_fdeg >= nf->deg) {
+        ret = -1;
+        goto cleanup;
+    }
+
+    qpoly_divmod(h_q, rem_q, M_q, f_q, N);
+    if (qpoly_deg(rem_q, N) >= 0) {
+        ret = -2; /* factor does not divide M(z) */
+        goto cleanup;
+    }
+    /* Verify squarefree split: gcd(f, M/f) == 1 */
+    qpoly_xgcd(g_chk, NULL, f_q, h_q, N);
+    if (qpoly_deg(g_chk, N) > 0) {
+        ret = -3; /* shared factor -> M not squarefree */
+        goto cleanup;
+    }
+
+    u32 dM = 0u, df = 0u, dh = 0u;
+    if (!qpoly_to_zpoly_primitive(Mz, &dM, NULL, M_q, N) ||
+        !qpoly_to_zpoly_primitive(fz, &df, NULL, f_q, N) ||
+        !qpoly_to_zpoly_primitive(hz, &dh, NULL, h_q, N)) {
+        ret = -1;
+        goto cleanup;
+    }
+
+    int branch = nf_d5_decide_factor(Mz, dM, fz, df, hz, dh, &lo, &hi);
+    if (branch < 0) {
+        ret = branch;
+        goto cleanup;
+    }
+
+    /* Shrink nf to the winning primitive integer factor (lc > 0) */
+    const BrepBigInt *win = (branch == 1) ? fz : hz;
+    u32 win_d = (branch == 1) ? df : dh;
+    if (!nf->has_minpoly_bi) {
+        for (u32 i = 0; i <= BREP_NF_MAX_DEG; i++) bi_init(&nf->minpoly_bi[i]);
+        nf->has_minpoly_bi = true;
+    }
+    for (u32 i = 0; i <= win_d; i++) bi_copy(&nf->minpoly_bi[i], &win[i]);
+    for (u32 i = win_d + 1u; i <= BREP_NF_MAX_DEG; i++) bi_set_u64(&nf->minpoly_bi[i], 0ULL);
+    nf->kind = BREP_NF_PRIMITIVE;
+    nf->deg = win_d;
+    nf->quad_d = 0ULL;
+    nf->quad_d2 = 0ULL;
+    nf_populate_legacy_minpoly(nf);
+    if (win_d == 1u) {
+        bi_copy(&nf->theta_lo.num, &nf->minpoly_bi[0]);
+        nf->theta_lo.num.sign = -nf->theta_lo.num.sign;
+        bi_copy(&nf->theta_lo.den, &nf->minpoly_bi[1]);
+        br_reduce(&nf->theta_lo);
+        br_copy(&nf->theta_hi, &nf->theta_lo);
+    } else {
+        br_copy(&nf->theta_lo, &lo);
+        br_copy(&nf->theta_hi, &hi);
+    }
+    nf->theta_approx = nf_compute_theta_approx(nf);
+    ret = branch;
+
+cleanup:
+    br_clear(&lo); br_clear(&hi);
+    for (u32 i = 0; i < N; i++) {
+        br_clear(&M_q[i]); br_clear(&f_q[i]);
+        br_clear(&h_q[i]); br_clear(&rem_q[i]); br_clear(&g_chk[i]);
+        bi_clear(&Mz[i]);  bi_clear(&fz[i]);  bi_clear(&hz[i]);
+    }
+    return ret;
 }
 
 static void nf_extract_canon(const BrepNumField *nf, u32 *deg_out, u64 *d1_out, u64 *d2_out) {
-    if (nf->kind == BREP_NF_Q || nf->deg == 1u) {
+    if (nf->kind == BREP_NF_PRIMITIVE) {
+        *deg_out = nf->deg; *d1_out = 0ULL; *d2_out = 0ULL;
+    } else if (nf->kind == BREP_NF_Q || nf->deg == 1u) {
         *deg_out = 1u; *d1_out = 0ULL; *d2_out = 0ULL;
     } else if (nf->kind == BREP_NF_SQRT2) {
         *deg_out = 2u; *d1_out = 2ULL; *d2_out = 0ULL;
@@ -1734,6 +2518,29 @@ static bool nf_biquad_third_d(u64 d1, u64 d2, u64 *d3_out, u64 *g_out) {
 
 bool nf_fields_equal(const BrepNumField *a, const BrepNumField *b) {
     if (!a || !b) return false;
+    if (a->kind == BREP_NF_PRIMITIVE || b->kind == BREP_NF_PRIMITIVE) {
+        if (a->kind != BREP_NF_PRIMITIVE || b->kind != BREP_NF_PRIMITIVE) return false;
+        if (a->deg != b->deg || a->deg == 0u || a->deg > BREP_NF_MAX_DEG) return false;
+        BrepBigInt ma[BREP_NF_MAX_DEG + 1], mb[BREP_NF_MAX_DEG + 1];
+        for (u32 i = 0; i <= a->deg; i++) { bi_init(&ma[i]); bi_init(&mb[i]); }
+        nf_get_minpoly_bi(a, ma);
+        nf_get_minpoly_bi(b, mb);
+        bool same_poly = true;
+        for (u32 i = 0; i <= a->deg; i++) {
+            if (bi_cmp(&ma[i], &mb[i]) != 0) { same_poly = false; break; }
+        }
+        for (u32 i = 0; i <= a->deg; i++) { bi_clear(&ma[i]); bi_clear(&mb[i]); }
+        if (!same_poly) return false;
+        /* Check that isolating brackets [a->theta_lo, a->theta_hi] and [b->theta_lo, b->theta_hi] enclose the same root */
+        const BrepBigRat *lo = (br_cmp(&a->theta_lo, &b->theta_lo) >= 0) ? &a->theta_lo : &b->theta_lo;
+        const BrepBigRat *hi = (br_cmp(&a->theta_hi, &b->theta_hi) <= 0) ? &a->theta_hi : &b->theta_hi;
+        i32 c = br_cmp(lo, hi);
+        if (c > 0) return false;
+        if (c == 0) return (nf_eval_minpoly_sgn(a, lo) == 0);
+        i32 slo = nf_eval_minpoly_sgn(a, lo);
+        i32 shi = nf_eval_minpoly_sgn(a, hi);
+        return (slo == 0 || shi == 0 || (slo * shi < 0));
+    }
     u32 da = 0, db = 0; u64 a1 = 0, a2 = 0, b1 = 0, b2 = 0;
     nf_extract_canon(a, &da, &a1, &a2);
     nf_extract_canon(b, &db, &b1, &b2);
@@ -1742,6 +2549,24 @@ bool nf_fields_equal(const BrepNumField *a, const BrepNumField *b) {
 
 bool nf_join_fields(BrepNumField *dst, const BrepNumField *a, const BrepNumField *b) {
     if (!dst || !a || !b) return false;
+    if (a->kind == BREP_NF_PRIMITIVE || b->kind == BREP_NF_PRIMITIVE) {
+        const BrepNumField *pick = NULL;
+        if (nf_fields_equal(a, b)) pick = a;
+        else if (a->kind == BREP_NF_Q || a->deg == 1u) pick = b;
+        else if (b->kind == BREP_NF_Q || b->deg == 1u) pick = a;
+        if (!pick) {
+            if (dst == a || dst == b) nf_clear_field(dst);
+            memset(dst, 0, sizeof(*dst));
+            return false;
+        }
+        if (dst == pick) return true;
+        BrepNumField tmp;
+        nf_copy_field(&tmp, pick);
+        if (dst == a || dst == b) nf_clear_field(dst);
+        nf_copy_field(dst, &tmp);
+        nf_clear_field(&tmp);
+        return true;
+    }
     u32 da = 0, db = 0;
     u64 a1 = 0, a2 = 0, b1 = 0, b2 = 0;
     nf_extract_canon(a, &da, &a1, &a2);
@@ -1827,40 +2652,119 @@ static u32 nf_deg_of_kind(BrepNfKind k) {
     return 4;
 }
 
+/* Resize an already initialized (or zero-initialized) BrepNfElem cleanly (0 allocs when deg <= 4!) */
+static void nfe_resize(BrepNfElem *e, u32 new_deg) {
+    if (new_deg > BREP_NF_MAX_DEG) new_deg = BREP_NF_MAX_DEG;
+    if (e->deg == new_deg) return;
+    u32 old_deg = (e->deg <= BREP_NF_MAX_DEG) ? e->deg : BREP_NF_MAX_DEG;
+    u32 old_in = (old_deg < BREP_NF_INLINE_DEG) ? old_deg : BREP_NF_INLINE_DEG;
+    u32 new_in = (new_deg < BREP_NF_INLINE_DEG) ? new_deg : BREP_NF_INLINE_DEG;
+    for (u32 i = new_in; i < old_in; i++) br_clear(&e->c[i]);
+    for (u32 i = old_in; i < new_in; i++) br_init(&e->c[i]);
+
+    u32 old_ext = (old_deg > BREP_NF_INLINE_DEG && e->c_ext != NULL)
+                ? (old_deg - BREP_NF_INLINE_DEG) : 0u;
+    u32 new_ext = (new_deg > BREP_NF_INLINE_DEG) ? (new_deg - BREP_NF_INLINE_DEG) : 0u;
+    if (new_ext == 0u) {
+        if (e->c_ext != NULL) {
+            for (u32 i = 0; i < old_ext; i++) br_clear(&e->c_ext[i]);
+            free(e->c_ext);
+            e->c_ext = NULL;
+        }
+    } else if (new_ext < old_ext) {
+        for (u32 i = new_ext; i < old_ext; i++) br_clear(&e->c_ext[i]);
+        e->c_ext = (BrepBigRat *)xrealloc(e->c_ext, (size_t)new_ext * sizeof(BrepBigRat));
+    } else if (new_ext > old_ext) {
+        BrepBigRat *ne = (BrepBigRat *)xrealloc(e->c_ext, (size_t)new_ext * sizeof(BrepBigRat));
+        for (u32 i = old_ext; i < new_ext; i++) br_init(&ne[i]);
+        e->c_ext = ne;
+    }
+    e->deg = new_deg;
+}
+
 void nfe_init(BrepNfElem *e, u32 deg) {
+    if (deg > BREP_NF_MAX_DEG) deg = BREP_NF_MAX_DEG;
     memset(e, 0, sizeof(*e));
     e->deg = deg;
-    for (u32 i = 0; i < deg; i++) br_init(&e->c[i]);
+    u32 n_in = (deg < BREP_NF_INLINE_DEG) ? deg : BREP_NF_INLINE_DEG;
+    for (u32 i = 0; i < n_in; i++) br_init(&e->c[i]);
+    if (deg > BREP_NF_INLINE_DEG) {
+        u32 n_ext = deg - BREP_NF_INLINE_DEG;
+        e->c_ext = (BrepBigRat *)xcalloc(n_ext, sizeof(BrepBigRat));
+        for (u32 i = 0; i < n_ext; i++) br_init(&e->c_ext[i]);
+    }
 }
 
 void nfe_clear(BrepNfElem *e) {
-    for (u32 i = 0; i < e->deg && i < BREP_NF_MAX_DEG; i++) br_clear(&e->c[i]);
+    if (!e) return;
+    u32 old_deg = (e->deg <= BREP_NF_MAX_DEG) ? e->deg : BREP_NF_MAX_DEG;
+    u32 n_in = (old_deg < BREP_NF_INLINE_DEG) ? old_deg : BREP_NF_INLINE_DEG;
+    for (u32 i = 0; i < n_in; i++) br_clear(&e->c[i]);
+    if (e->c_ext != NULL) {
+        u32 n_ext = (old_deg > BREP_NF_INLINE_DEG) ? (old_deg - BREP_NF_INLINE_DEG) : 0u;
+        for (u32 i = 0; i < n_ext; i++) br_clear(&e->c_ext[i]);
+        free(e->c_ext);
+        e->c_ext = NULL;
+    }
     e->deg = 0;
 }
 
 void nfe_copy(BrepNfElem *dst, const BrepNfElem *src) {
     if (dst == src) return;
-    /* Clear extra limbs if shrinking degree */
-    for (u32 i = src->deg; i < dst->deg && i < BREP_NF_MAX_DEG; i++) br_clear(&dst->c[i]);
-    for (u32 i = dst->deg; i < src->deg && i < BREP_NF_MAX_DEG; i++) br_init(&dst->c[i]);
-    dst->deg = src->deg;
-    for (u32 i = 0; i < src->deg; i++) br_copy(&dst->c[i], &src->c[i]);
+    u32 sd = (src->deg <= BREP_NF_MAX_DEG) ? src->deg : BREP_NF_MAX_DEG;
+    nfe_resize(dst, sd);
+    for (u32 i = 0; i < sd; i++) br_copy(nfe_at(dst, i), nfe_at_c(src, i));
 }
 
 void nfe_set_i64(BrepNfElem *e, u32 deg, i64 num, i64 den) {
-    for (u32 i = deg; i < e->deg && i < BREP_NF_MAX_DEG; i++) br_clear(&e->c[i]);
-    for (u32 i = e->deg; i < deg && i < BREP_NF_MAX_DEG; i++) br_init(&e->c[i]);
-    e->deg = deg;
-    br_set_i64(&e->c[0], num, den);
-    for (u32 i = 1; i < deg; i++) br_set_i64(&e->c[i], 0, 1);
+    if (deg > BREP_NF_MAX_DEG) deg = BREP_NF_MAX_DEG;
+    nfe_resize(e, deg);
+    if (deg > 0u) br_set_i64(nfe_at(e, 0), num, den);
+    for (u32 i = 1; i < deg; i++) br_set_i64(nfe_at(e, i), 0, 1);
 }
 
 void nfe_set_rat(BrepNfElem *e, u32 deg, const BrepBigRat *r) {
-    for (u32 i = deg; i < e->deg && i < BREP_NF_MAX_DEG; i++) br_clear(&e->c[i]);
-    for (u32 i = e->deg; i < deg && i < BREP_NF_MAX_DEG; i++) br_init(&e->c[i]);
-    e->deg = deg;
-    br_copy(&e->c[0], r);
-    for (u32 i = 1; i < deg; i++) br_set_i64(&e->c[i], 0, 1);
+    if (deg > BREP_NF_MAX_DEG) deg = BREP_NF_MAX_DEG;
+    if (e->deg != deg) {
+        BrepBigRat tmp;
+        br_init(&tmp);
+        br_copy(&tmp, r);
+        nfe_resize(e, deg);
+        if (deg > 0u) br_copy(nfe_at(e, 0), &tmp);
+        br_clear(&tmp);
+    } else if (deg > 0u) {
+        br_copy(nfe_at(e, 0), r);
+    }
+    for (u32 i = 1; i < deg; i++) br_set_i64(nfe_at(e, i), 0, 1);
+}
+
+/* Reduce arbitrary-degree element a (0..a->deg-1) modulo current nf->minpoly into out (deg = nf->deg) */
+static void nfe_reduce_mod_nf(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a) {
+    u32 d = nf->deg;
+    if (a->deg == d) {
+        nfe_copy(out, a);
+        return;
+    }
+    if (a->deg < d) {
+        BrepNfElem tmp;
+        nfe_init(&tmp, d);
+        for (u32 i = 0; i < a->deg; i++) br_copy(nfe_at(&tmp, i), nfe_at_c(a, i));
+        nfe_copy(out, &tmp);
+        nfe_clear(&tmp);
+        return;
+    }
+    const u32 N = BREP_NF_MAX_DEG + 1u;
+    BrepBigRat M_q[BREP_NF_MAX_DEG + 1], a_q[BREP_NF_MAX_DEG + 1], rem_q[BREP_NF_MAX_DEG + 1];
+    for (u32 i = 0; i < N; i++) { br_init(&M_q[i]); br_init(&a_q[i]); br_init(&rem_q[i]); }
+    nf_get_minpoly_q(nf, M_q);
+    for (u32 i = 0; i < a->deg && i < N; i++) br_copy(&a_q[i], nfe_at_c(a, i));
+    qpoly_divmod(NULL, rem_q, a_q, M_q, N);
+    BrepNfElem res;
+    nfe_init(&res, d);
+    for (u32 i = 0; i < d; i++) br_copy(nfe_at(&res, i), &rem_q[i]);
+    nfe_copy(out, &res);
+    nfe_clear(&res);
+    for (u32 i = 0; i < N; i++) { br_clear(&M_q[i]); br_clear(&a_q[i]); br_clear(&rem_q[i]); }
 }
 
 void nfe_set_sqrt2(BrepNfElem *e, BrepNfKind kind) {
@@ -1906,6 +2810,7 @@ static bool nfe_try_set_sqrt_d(BrepNfElem *e, const BrepNumField *nf, u64 d) {
         bi_set_u64(&e->c[0].den, 1ULL);
         return true;
     }
+    if (nf->kind == BREP_NF_PRIMITIVE) return false;
     u32 ndeg = 0; u64 d1 = 0, d2 = 0;
     nf_extract_canon(nf, &ndeg, &d1, &d2);
     if (ndeg == 2u) {
@@ -1962,6 +2867,9 @@ bool nfe_embed_field(BrepNfElem *dst, const BrepNumField *dst_nf,
     if (src_nf->deg == 1u) {
         nfe_set_rat(dst, dd, &src->c[0]);
         return true;
+    }
+    if (dst_nf->kind == BREP_NF_PRIMITIVE || src_nf->kind == BREP_NF_PRIMITIVE) {
+        return false;
     }
     u32 sdeg = 0; u64 sd1 = 0, sd2 = 0;
     nf_extract_canon(src_nf, &sdeg, &sd1, &sd2);
@@ -2040,52 +2948,37 @@ void nfe_embed(BrepNfElem *dst, BrepNfKind dst_kind, const BrepNfElem *src, Brep
 
 bool nfe_is_zero(const BrepNfElem *e) {
     for (u32 i = 0; i < e->deg; i++) {
-        if (!br_is_zero(&e->c[i])) return false;
+        if (!br_is_zero(nfe_at_c(e, i))) return false;
     }
     return true;
 }
 
-/* Exact rational evaluation of minimal poly M(q) */
-static i32 nf_eval_minpoly_sgn(const BrepNumField *nf, const BrepBigRat *q) {
-    BrepBigRat acc, tmp;
-    br_init(&acc); br_init(&tmp);
-    br_set_i64(&acc, nf->minpoly[nf->deg], 1);
-    for (i32 i = (i32)nf->deg - 1; i >= 0; i--) {
-        br_mul(&acc, &acc, q);
-        br_set_i64(&tmp, nf->minpoly[i], 1);
-        br_add(&acc, &acc, &tmp);
-    }
-    i32 s = acc.num.sign;
-    br_clear(&acc); br_clear(&tmp);
-    return s;
-}
-
-/* Exact rational interval evaluation of e([lo, hi]) -> [out_lo, out_hi] */
+/* Sound exact rational Horner interval evaluation of e([lo, hi]) -> [out_lo, out_hi]
+ * Works for arbitrary real intervals [lo, hi] (positive, negative, or straddling 0) and deg 1..16. */
 static void nfe_eval_rat_iv(const BrepNfElem *e, const BrepBigRat *lo, const BrepBigRat *hi,
                             BrepBigRat *out_lo, BrepBigRat *out_hi) {
-    /* Since theta > 0 for all our fields (0 <= lo <= hi), powers theta^k are monotone increasing! */
-    BrepBigRat plo, phi, t1, t2;
-    br_init(&plo); br_init(&phi); br_init(&t1); br_init(&t2);
-    br_set_i64(&plo, 1, 1);
-    br_set_i64(&phi, 1, 1);
-    br_copy(out_lo, &e->c[0]);
-    br_copy(out_hi, &e->c[0]);
-    for (u32 i = 1; i < e->deg; i++) {
-        br_mul(&plo, &plo, lo);
-        br_mul(&phi, &phi, hi);
-        if (!br_is_zero(&e->c[i])) {
-            if (e->c[i].num.sign > 0) {
-                br_mul(&t1, &e->c[i], &plo);
-                br_mul(&t2, &e->c[i], &phi);
-            } else {
-                br_mul(&t1, &e->c[i], &phi);
-                br_mul(&t2, &e->c[i], &plo);
-            }
-            br_add(out_lo, out_lo, &t1);
-            br_add(out_hi, out_hi, &t2);
+    if (e->deg == 0u) {
+        br_set_i64(out_lo, 0, 1);
+        br_set_i64(out_hi, 0, 1);
+        return;
+    }
+    i32 top = (i32)e->deg - 1;
+    while (top > 0 && br_is_zero(nfe_at_c(e, (u32)top))) top--;
+    BrepBigRat alo, ahi;
+    br_init(&alo); br_init(&ahi);
+    br_copy(&alo, nfe_at_c(e, (u32)top));
+    br_copy(&ahi, nfe_at_c(e, (u32)top));
+    for (i32 i = top - 1; i >= 0; i--) {
+        br_iv_mul(&alo, &ahi, &alo, &ahi, lo, hi);
+        const BrepBigRat *ci = nfe_at_c(e, (u32)i);
+        if (!br_is_zero(ci)) {
+            br_add(&alo, &alo, ci);
+            br_add(&ahi, &ahi, ci);
         }
     }
-    br_clear(&plo); br_clear(&phi); br_clear(&t1); br_clear(&t2);
+    br_copy(out_lo, &alo);
+    br_copy(out_hi, &ahi);
+    br_clear(&alo); br_clear(&ahi);
 }
 
 /* Exact integer sign of A + B*sqrt(D) for square-free D > 1 (0 bisection, 0 GCD!) */
@@ -2123,7 +3016,7 @@ static void bi_add_scaled_u64(BrepBigInt *dst, const BrepBigInt *a, const BrepBi
     bi_clear(&kbi); bi_clear(&kb);
 }
 
-/* Exact closed-form sign of e in Q, Q(sqrt(2)), Q(sqrt(3)), or Q(sqrt(2)+sqrt(3)) (ZERO bisection!) */
+/* Exact closed-form sign of e in Q, Q(sqrt(2)), Q(sqrt(3)), QUAD_D, SQRT2_SQRT3, BIQUAD (ZERO bisection!) */
 static i32 nfe_sgn_exact_closed(const BrepNumField *nf, const BrepNfElem *e) {
     u32 d = nf->deg;
     if (d == 1u) return e->c[0].num.sign;
@@ -2139,7 +3032,7 @@ static i32 nfe_sgn_exact_closed(const BrepNumField *nf, const BrepNfElem *e) {
         }
     }
 
-    BrepBigInt iv[BREP_NF_MAX_DEG];
+    BrepBigInt iv[BREP_NF_INLINE_DEG];
     for (u32 i = 0; i < d; i++) bi_init(&iv[i]);
 
     if (all_den1) {
@@ -2227,159 +3120,757 @@ static i32 nfe_sgn_exact_closed(const BrepNumField *nf, const BrepNfElem *e) {
     return res;
 }
 
+/* Exact sign of e(theta) for arbitrary primitive real field Q[z]/(M(z)) (deg 1..16)
+ * with full D5 dynamic splitting when M(z) is squarefree but reducible! */
+static i32 nfe_sgn_general(const BrepNumField *nf, const BrepNfElem *e) {
+    const u32 N = BREP_NF_MAX_DEG + 1u;
+    BrepBigRat M_q[BREP_NF_MAX_DEG + 1], r_q[BREP_NF_MAX_DEG + 1];
+    BrepBigRat g_q[BREP_NF_MAX_DEG + 1], h_q[BREP_NF_MAX_DEG + 1];
+    BrepBigInt Mz[BREP_NF_MAX_DEG + 1], gz[BREP_NF_MAX_DEG + 1], hz[BREP_NF_MAX_DEG + 1];
+    BrepBigInt rz[BREP_NF_MAX_DEG + 1];
+    for (u32 i = 0; i < N; i++) {
+        br_init(&M_q[i]); br_init(&r_q[i]); br_init(&g_q[i]); br_init(&h_q[i]);
+        bi_init(&Mz[i]);  bi_init(&gz[i]);  bi_init(&hz[i]);  bi_init(&rz[i]);
+    }
+    BrepBigRat lo, hi, mid, vlo, vhi;
+    br_init(&lo); br_init(&hi); br_init(&mid); br_init(&vlo); br_init(&vhi);
+    br_copy(&lo, &nf->theta_lo);
+    br_copy(&hi, &nf->theta_hi);
+
+    i32 res = 0;
+    nf_get_minpoly_q(nf, M_q);
+    for (u32 i = 0; i < e->deg && i < N; i++) br_copy(&r_q[i], nfe_at_c(e, i));
+    qpoly_divmod(NULL, r_q, r_q, M_q, N);
+
+    i32 dr = qpoly_deg(r_q, N);
+    if (dr < 0) { res = 0; goto cleanup; }
+    if (dr == 0) { res = r_q[0].num.sign; goto cleanup; }
+
+    u32 dM = 0u;
+    if (!qpoly_to_zpoly_primitive(Mz, &dM, NULL, M_q, N)) { res = 0; goto cleanup; }
+
+    /* D5 dynamic splitting check: gcd(M, r) */
+    qpoly_xgcd(g_q, NULL, M_q, r_q, N);
+    i32 dg = qpoly_deg(g_q, N);
+    if (dg > 0 && (u32)dg < dM) {
+        qpoly_divmod(h_q, NULL, M_q, g_q, N);
+        u32 dgz = 0u, dhz = 0u;
+        if (qpoly_to_zpoly_primitive(gz, &dgz, NULL, g_q, N) &&
+            qpoly_to_zpoly_primitive(hz, &dhz, NULL, h_q, N)) {
+            int branch = nf_d5_decide_factor(Mz, dM, gz, dgz, hz, dhz, &lo, &hi);
+            if (branch == 1) {
+                /* g(theta) == 0 and g | r => e(theta) == 0! */
+                res = 0;
+                goto cleanup;
+            }
+            if (branch == 0) {
+                /* h(theta) == 0 => shrink working M to h (coprime to r!) and reduce r mod h */
+                for (u32 i = 0; i < N; i++) br_copy(&M_q[i], &h_q[i]);
+                for (u32 i = 0; i <= dhz; i++) bi_copy(&Mz[i], &hz[i]);
+                dM = dhz;
+                qpoly_divmod(NULL, r_q, r_q, M_q, N);
+                dr = qpoly_deg(r_q, N);
+                if (dr < 0) { res = 0; goto cleanup; }
+                if (dr == 0) { res = r_q[0].num.sign; goto cleanup; }
+            }
+        }
+    }
+
+    /* Now gcd(M_cur, r) == 1 => r(theta) != 0 strictly! Convert r to primitive integer rz with lc > 0. */
+    u32 drz = 0u;
+    i32 r_sgn = 1;
+    if (!qpoly_to_zpoly_primitive(rz, &drz, &r_sgn, r_q, N)) { res = 0; goto cleanup; }
+    if (drz == 0u) { res = r_sgn; goto cleanup; }
+
+    /* Exact rational endpoint check */
+    if (br_cmp(&lo, &hi) == 0) {
+        res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &lo);
+        goto cleanup;
+    }
+    i32 sm_lo = zpoly_eval_rat_sgn(Mz, dM, &lo);
+    if (sm_lo == 0) {
+        res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &lo);
+        goto cleanup;
+    }
+    i32 sm_hi = zpoly_eval_rat_sgn(Mz, dM, &hi);
+    if (sm_hi == 0) {
+        res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &hi);
+        goto cleanup;
+    }
+
+    /* Fast certified jump to 50-bit dyadic bracket around nf->theta_approx (2 exact evals!) */
+    if (isfinite(nf->theta_approx) && sm_lo * sm_hi < 0) {
+        double dl = nf->theta_approx, dh = nf->theta_approx;
+        for (int k = 0; k < 4; k++) {
+            dl = nextafter(dl, -INFINITY);
+            dh = nextafter(dh, INFINITY);
+        }
+        if (isfinite(dl) && isfinite(dh) && dl < dh) {
+            BrepBigRat qlo, qhi;
+            br_init(&qlo); br_init(&qhi);
+            br_set_double_exact(&qlo, dl);
+            br_set_double_exact(&qhi, dh);
+            if (br_cmp(&lo, &qlo) <= 0 && br_cmp(&qhi, &hi) <= 0) {
+                i32 sql = zpoly_eval_rat_sgn(Mz, dM, &qlo);
+                if (sql == 0) {
+                    res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &qlo);
+                    br_clear(&qlo); br_clear(&qhi);
+                    goto cleanup;
+                }
+                i32 sqh = zpoly_eval_rat_sgn(Mz, dM, &qhi);
+                if (sqh == 0) {
+                    res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &qhi);
+                    br_clear(&qlo); br_clear(&qhi);
+                    goto cleanup;
+                }
+                if (sql == sm_lo && sqh == sm_hi) {
+                    br_copy(&lo, &qlo);
+                    br_copy(&hi, &qhi);
+                }
+            }
+            br_clear(&qlo); br_clear(&qhi);
+        }
+    }
+
+    /* Certified Horner interval refinement: terminates in finite steps since r(theta) != 0 */
+    for (int it = 0; it < 4096; it++) {
+        zpoly_eval_rat_iv(rz, drz, &lo, &hi, &vlo, &vhi);
+        if (vlo.num.sign > 0) { res = r_sgn; goto cleanup; }
+        if (vhi.num.sign < 0) { res = -r_sgn; goto cleanup; }
+        br_mid(&mid, &lo, &hi);
+        i32 sm = zpoly_eval_rat_sgn(Mz, dM, &mid);
+        if (sm == 0) {
+            res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &mid);
+            goto cleanup;
+        }
+        if (sm == sm_lo) br_copy(&lo, &mid);
+        else br_copy(&hi, &mid);
+    }
+
+cleanup:
+    br_clear(&lo); br_clear(&hi); br_clear(&mid); br_clear(&vlo); br_clear(&vhi);
+    for (u32 i = 0; i < N; i++) {
+        br_clear(&M_q[i]); br_clear(&r_q[i]); br_clear(&g_q[i]); br_clear(&h_q[i]);
+        bi_clear(&Mz[i]);  bi_clear(&gz[i]);  bi_clear(&hz[i]);  bi_clear(&rz[i]);
+    }
+    return res;
+}
+
 i32 nfe_sgn(const BrepNumField *nf, const BrepNfElem *e) {
     if (nfe_is_zero(e)) return 0;
-    if (nf->deg == 1) return e->c[0].num.sign;
-    /* Fast double conservative interval check */
+    if (nf->deg == 1u && e->deg == 1u) return e->c[0].num.sign;
+    /* Fast certified double interval filter (sound for positive, negative, subnormal-free, & reducible M(z)!) */
     double th = nf->theta_approx;
-    double val = 0.0, mag = 0.0, p = 1.0;
-    bool ok = true;
-    for (u32 i = 0; i < nf->deg; i++) {
-        double ci = br_to_double(&e->c[i]);
-        if (!isfinite(ci)) { ok = false; break; }
-        val += ci * p;
-        mag += fabs(ci) * p;
-        p *= th;
+    bool th_ok = isfinite(th) &&
+                 ((th == 0.0)
+                  ? (br_cmp(&nf->theta_lo, &nf->theta_hi) == 0 && br_is_zero(&nf->theta_lo))
+                  : (fabs(th) >= 1e-290 && fabs(th) < 1e15));
+    if (th_ok) {
+        double val = 0.0, mag = 0.0, p = 1.0;
+        bool ok = true;
+        u32 lim = e->deg;
+        for (u32 i = 0; i < lim; i++) {
+            const BrepBigRat *cr = nfe_at_c(e, i);
+            if (!br_is_zero(cr)) {
+                double ci = br_to_double(cr);
+                if (!isfinite(ci) || fabs(ci) < 1e-290) { ok = false; break; }
+                double term = ci * p;
+                if (!isfinite(term) || (p != 0.0 && fabs(term) < 1e-290)) { ok = false; break; }
+                val += term;
+                mag += fabs(term);
+            }
+            if (i + 1u < lim) {
+                p *= th;
+                if (!isfinite(p) || (th != 0.0 && fabs(p) < 1e-290)) { ok = false; break; }
+            }
+        }
+        double thresh = (nf->kind == BREP_NF_PRIMITIVE) ? (1e-9 * mag) : (1e-11 * mag);
+        if (ok && isfinite(val) && isfinite(mag) && mag > 1e-250 && fabs(val) > thresh) {
+            return (val > 0.0) ? 1 : -1;
+        }
     }
-    if (ok && isfinite(val) && isfinite(mag) && fabs(val) > 1e-11 * mag) {
-        return (val > 0.0) ? 1 : -1;
+    if (nf->kind != BREP_NF_PRIMITIVE && e->deg == nf->deg) {
+        /* Exact closed-form sign over Q(sqrt(2)), Q(sqrt(3)), QUAD_D, SQRT2_SQRT3, BIQUAD — ZERO bisection! */
+        return nfe_sgn_exact_closed(nf, e);
     }
-    /* Exact closed-form sign over Q(sqrt(2)), Q(sqrt(3)), Q(sqrt(2)+sqrt(3)) — ZERO bisection! */
-    return nfe_sgn_exact_closed(nf, e);
+    return nfe_sgn_general(nf, e);
+}
+
+static long double br_to_long_double(const BrepBigRat *r) {
+    if (r->num.sign == 0) return 0.0L;
+    i32 nshift = (r->num.len > 3u) ? (i32)(r->num.len - 3u) : 0;
+    i32 dshift = (r->den.len > 3u) ? (i32)(r->den.len - 3u) : 0;
+    const u32 *nd = bi_cdata(&r->num);
+    const u32 *dd = bi_cdata(&r->den);
+    long double nv = 0.0L;
+    for (i32 i = (i32)r->num.len - 1; i >= nshift; i--) nv = nv * 4294967296.0L + (long double)nd[i];
+    long double dv = 0.0L;
+    for (i32 i = (i32)r->den.len - 1; i >= dshift; i--) dv = dv * 4294967296.0L + (long double)dd[i];
+    long double q = ldexpl(nv / dv, (nshift - dshift) * 32);
+    return (r->num.sign < 0) ? -q : q;
+}
+
+static double bi_scaled_ratio_to_double(const BrepBigInt *num, const BrepBigInt *den, i32 pow2_exp) {
+    if (num->sign == 0) return 0.0;
+    i32 nshift = (num->len > 3u) ? (i32)(num->len - 3u) : 0;
+    i32 dshift = (den->len > 3u) ? (i32)(den->len - 3u) : 0;
+    const u32 *nd = bi_cdata(num);
+    const u32 *dd = bi_cdata(den);
+    double nv = 0.0;
+    for (i32 i = (i32)num->len - 1; i >= nshift; i--) nv = nv * 4294967296.0 + (double)nd[i];
+    double dv = 0.0;
+    for (i32 i = (i32)den->len - 1; i >= dshift; i--) dv = dv * 4294967296.0 + (double)dd[i];
+    double q = ldexp(nv / dv, (nshift - dshift) * 32 + pow2_exp);
+    return (num->sign < 0) ? -q : q;
+}
+
+/* Pure-integer sign of P(m / 2^s) for P in Z[z] (ZERO bi_gcd, ZERO bi_divmod!) */
+static i32 zpoly_eval_dyadic_sgn(const BrepBigInt *p, u32 deg, const BrepBigInt *m, u32 s) {
+    if (deg == 0u || m->sign == 0) return p[0].sign;
+    BrepBigInt acc, term;
+    bi_init(&acc); bi_init(&term);
+    bi_copy(&acc, &p[deg]);
+    for (i32 i = (i32)deg - 1; i >= 0; i--) {
+        if (acc.sign != 0) bi_mul(&acc, &acc, m);
+        if (p[i].sign != 0) {
+            bi_shl_bits(&term, &p[i], s * (deg - (u32)i));
+            bi_add(&acc, &acc, &term);
+        }
+    }
+    i32 sg = acc.sign;
+    bi_clear(&acc); bi_clear(&term);
+    return sg;
+}
+
+/* Pure-integer exact interval product [a_lo, a_hi] * [b_lo, b_hi] */
+static void bi_iv_mul(BrepBigInt *out_lo, BrepBigInt *out_hi,
+                      const BrepBigInt *a_lo, const BrepBigInt *a_hi,
+                      const BrepBigInt *b_lo, const BrepBigInt *b_hi) {
+    if (a_lo->sign >= 0 && b_lo->sign >= 0) {
+        BrepBigInt lo, hi;
+        bi_init(&lo); bi_init(&hi);
+        bi_mul(&lo, a_lo, b_lo);
+        bi_mul(&hi, a_hi, b_hi);
+        bi_move(out_lo, &lo);
+        bi_move(out_hi, &hi);
+        bi_clear(&lo); bi_clear(&hi);
+        return;
+    }
+    BrepBigInt p[4];
+    for (int i = 0; i < 4; i++) bi_init(&p[i]);
+    bi_mul(&p[0], a_lo, b_lo);
+    bi_mul(&p[1], a_lo, b_hi);
+    bi_mul(&p[2], a_hi, b_lo);
+    bi_mul(&p[3], a_hi, b_hi);
+    int imin = 0, imax = 0;
+    for (int i = 1; i < 4; i++) {
+        if (bi_cmp(&p[i], &p[imin]) < 0) imin = i;
+        if (bi_cmp(&p[i], &p[imax]) > 0) imax = i;
+    }
+    bi_copy(out_lo, &p[imin]);
+    bi_copy(out_hi, &p[imax]);
+    for (int i = 0; i < 4; i++) bi_clear(&p[i]);
+}
+
+/* Pure-integer Horner interval enclosure of 2^(s*deg) * P([a/2^s, b/2^s]) (ZERO bi_gcd!) */
+static void zpoly_eval_dyadic_iv(const BrepBigInt *p, u32 deg,
+                                 const BrepBigInt *a, const BrepBigInt *b, u32 s,
+                                 BrepBigInt *out_lo, BrepBigInt *out_hi) {
+    BrepBigInt ilo, ihi, term;
+    bi_init(&ilo); bi_init(&ihi); bi_init(&term);
+    bi_copy(&ilo, &p[deg]);
+    bi_copy(&ihi, &p[deg]);
+    for (i32 i = (i32)deg - 1; i >= 0; i--) {
+        bi_iv_mul(&ilo, &ihi, &ilo, &ihi, a, b);
+        if (p[i].sign != 0) {
+            bi_shl_bits(&term, &p[i], s * (deg - (u32)i));
+            bi_add(&ilo, &ilo, &term);
+            bi_add(&ihi, &ihi, &term);
+        }
+    }
+    bi_move(out_lo, &ilo);
+    bi_move(out_hi, &ihi);
+    bi_clear(&ilo); bi_clear(&ihi); bi_clear(&term);
+}
+
+/* Convert a finite double x into exact dyadic num * 2^exp_out (with exp_out <= 0 or > 0) */
+static void double_to_exact_dyadic(double x, BrepBigInt *num_out, i32 *exp_out) {
+    if (x == 0.0) {
+        bi_set_u64(num_out, 0ULL);
+        *exp_out = 0;
+        return;
+    }
+    u64 bits = 0ULL;
+    memcpy(&bits, &x, 8);
+    i32 neg = (bits >> 63) ? -1 : 1;
+    i32 bexp = (i32)((bits >> 52) & 0x7FFULL);
+    u64 frac = bits & 0xFFFFFFFFFFFFFULL;
+    u64 mant;
+    i32 e;
+    if (bexp == 0) { mant = frac; e = -1074; }
+    else { mant = (1ULL << 52) | frac; e = bexp - 1075; }
+    u32 tz = (u32)__builtin_ctzll(mant);
+    mant >>= tz;
+    e += (i32)tz;
+    bi_set_u64(num_out, mant);
+    num_out->sign = neg;
+    *exp_out = e;
+}
+
+static inline bool f64_same_sign_within_2_ulp(double a, double b) {
+    if (!isfinite(a) || !isfinite(b)) return false;
+    if (a == b) return true;
+    if ((a > 0.0) != (b > 0.0)) return false;
+    u64 ba = 0ULL, bb = 0ULL;
+    memcpy(&ba, &a, 8);
+    memcpy(&bb, &b, 8);
+    u64 ka = brep_f64_bits_to_key(ba);
+    u64 kb = brep_f64_bits_to_key(bb);
+    u64 diff = (ka >= kb) ? (ka - kb) : (kb - ka);
+    return diff <= 2ULL;
 }
 
 double nfe_to_double(const BrepNumField *nf, const BrepNfElem *e) {
-    if (nf->deg == 1) return br_to_double(&e->c[0]);
-    double val = 0.0, p = 1.0;
-    for (u32 i = 0; i < nf->deg; i++) {
-        val += br_to_double(&e->c[i]) * p;
-        p *= nf->theta_approx;
+    if (e->deg == 0u) return 0.0;
+    if (e->deg == 1u) return br_to_double(&e->c[0]);
+    double th = nf->theta_approx;
+    double fast_val = 0.0;
+    bool have_fast = false;
+    bool th_ok = isfinite(th) &&
+                 ((th == 0.0)
+                  ? (br_cmp(&nf->theta_lo, &nf->theta_hi) == 0 && br_is_zero(&nf->theta_lo))
+                  : (fabs(th) >= 1e-290 && fabs(th) < 1e15));
+    /* Tier 1 (~5 ns): fast IEEE-754 double evaluation when well-conditioned (< 1e4 cancellation) */
+    if (th_ok) {
+        double val = 0.0, mag = 0.0, p = 1.0;
+        bool ok = true;
+        u32 lim = e->deg;
+        for (u32 i = 0; i < lim; i++) {
+            const BrepBigRat *cr = nfe_at_c(e, i);
+            if (!br_is_zero(cr)) {
+                double ci = br_to_double(cr);
+                if (!isfinite(ci) || fabs(ci) < 1e-290) { ok = false; break; }
+                double term = ci * p;
+                if (!isfinite(term) || (p != 0.0 && fabs(term) < 1e-290)) { ok = false; break; }
+                val += term;
+                mag += fabs(term);
+            }
+            if (i + 1u < lim) {
+                p *= th;
+                if (!isfinite(p) || (th != 0.0 && fabs(p) < 1e-290)) { ok = false; break; }
+            }
+        }
+        if (ok && mag == 0.0) return 0.0;
+        if (ok && isfinite(val) && isfinite(mag)) {
+            fast_val = val;
+            have_fast = true;
+            if (fabs(val) > 1e-4 * mag && fabs(val) >= 1e-290) return val;
+        }
     }
-    return val;
+
+    /* Tier 2 (~40 ns): 64-bit long double with 2 Newton polish steps on M(z) (handles up to 1e6 cancellation!) */
+    u32 dM = nf->deg;
+    BrepBigInt Mz[BREP_NF_MAX_DEG + 1];
+    for (u32 i = 0; i <= dM; i++) bi_init(&Mz[i]);
+    nf_get_minpoly_bi(nf, Mz);
+
+    if (th_ok && th != 0.0 && dM >= 2u && dM <= BREP_NF_MAX_DEG) {
+        u32 max_limbs = 0u;
+        for (u32 i = 0; i <= dM; i++) if (Mz[i].len > max_limbs) max_limbs = Mz[i].len;
+        i32 shift_limbs = (max_limbs > 3u) ? (i32)(max_limbs - 3u) : 0;
+        long double mc[BREP_NF_MAX_DEG + 1];
+        for (u32 i = 0; i <= dM; i++) {
+            if (Mz[i].sign == 0) {
+                mc[i] = 0.0L;
+            } else {
+                const u32 *md = bi_cdata(&Mz[i]);
+                i32 lo_lim = (Mz[i].len > 3u) ? (i32)(Mz[i].len - 3u) : 0;
+                long double v = 0.0L;
+                for (i32 j = (i32)Mz[i].len - 1; j >= lo_lim; j--) {
+                    v = v * 4294967296.0L + (long double)md[j];
+                }
+                v = ldexpl(v, (lo_lim - shift_limbs) * 32);
+                mc[i] = (Mz[i].sign < 0) ? -v : v;
+            }
+        }
+        long double th_ld = (long double)th;
+        for (int nr = 0; nr < 2; nr++) {
+            long double fv = mc[dM], dfv = 0.0L;
+            for (i32 i = (i32)dM - 1; i >= 0; i--) {
+                dfv = dfv * th_ld + fv;
+                fv = fv * th_ld + mc[i];
+            }
+            if (isfinite(fv) && isfinite(dfv) && fabsl(dfv) > 1e-300L) {
+                long double step = fv / dfv;
+                if (isfinite(step) && fabsl(step) <= 1e-12L * fabsl(th_ld)) {
+                    th_ld -= step;
+                }
+            }
+        }
+        long double val_ld = 0.0L, mag_ld = 0.0L, p_ld = 1.0L;
+        bool ok_ld = isfinite(th_ld) && fabsl(th_ld) >= 1e-290L && fabsl(th_ld) <= 1e290L;
+        u32 lim = e->deg;
+        for (u32 i = 0; i < lim && ok_ld; i++) {
+            const BrepBigRat *cr = nfe_at_c(e, i);
+            if (!br_is_zero(cr)) {
+                long double ci = br_to_long_double(cr);
+                if (!isfinite(ci) || fabsl(ci) < 1e-290L || fabsl(ci) > 1e290L) { ok_ld = false; break; }
+                long double term = ci * p_ld;
+                if (!isfinite(term) || fabsl(term) < 1e-290L || fabsl(term) > 1e290L) { ok_ld = false; break; }
+                val_ld += term;
+                mag_ld += fabsl(term);
+            }
+            if (i + 1u < lim) {
+                p_ld *= th_ld;
+                if (!isfinite(p_ld) || fabsl(p_ld) < 1e-290L || fabsl(p_ld) > 1e290L) { ok_ld = false; break; }
+            }
+        }
+        if (ok_ld && isfinite(val_ld) && isfinite(mag_ld) &&
+            fabsl(val_ld) > 1e-6L * mag_ld && fabsl(val_ld) >= 1e-290L && fabsl(val_ld) <= 1e290L) {
+            double vd = (double)val_ld;
+            if (isfinite(vd) && fabs(vd) >= 1e-290) {
+                for (u32 i = 0; i <= dM; i++) bi_clear(&Mz[i]);
+                return vd;
+            }
+        }
+    }
+
+    /* Tier 3 (rare: >1e6 cancellation, underflow, uncertified th, endpoint root, or D5 zero) */
+    if (nfe_sgn(nf, e) == 0) {
+        for (u32 i = 0; i <= dM; i++) bi_clear(&Mz[i]);
+        return 0.0;
+    }
+
+    /* Exact endpoint root or degenerate [theta_lo == theta_hi] bracket: evaluate directly in BrepBigRat! */
+    i32 cmp_lohi = br_cmp(&nf->theta_lo, &nf->theta_hi);
+    if (cmp_lohi == 0) {
+        BrepBigRat vlo, vhi; br_init(&vlo); br_init(&vhi);
+        nfe_eval_rat_iv(e, &nf->theta_lo, &nf->theta_lo, &vlo, &vhi);
+        double out_d = br_to_double(&vlo);
+        br_clear(&vlo); br_clear(&vhi);
+        for (u32 i = 0; i <= dM; i++) bi_clear(&Mz[i]);
+        return out_d;
+    }
+    i32 m_slo = zpoly_eval_rat_sgn(Mz, dM, &nf->theta_lo);
+    if (m_slo == 0) {
+        BrepBigRat vlo, vhi; br_init(&vlo); br_init(&vhi);
+        nfe_eval_rat_iv(e, &nf->theta_lo, &nf->theta_lo, &vlo, &vhi);
+        double out_d = br_to_double(&vlo);
+        br_clear(&vlo); br_clear(&vhi);
+        for (u32 i = 0; i <= dM; i++) bi_clear(&Mz[i]);
+        return out_d;
+    }
+    i32 m_shi = zpoly_eval_rat_sgn(Mz, dM, &nf->theta_hi);
+    if (m_shi == 0) {
+        BrepBigRat vlo, vhi; br_init(&vlo); br_init(&vhi);
+        nfe_eval_rat_iv(e, &nf->theta_hi, &nf->theta_hi, &vlo, &vhi);
+        double out_d = br_to_double(&vlo);
+        br_clear(&vlo); br_clear(&vhi);
+        for (u32 i = 0; i <= dM; i++) bi_clear(&Mz[i]);
+        return out_d;
+    }
+
+    /* Clear denominators of e ONCE -> e(z) = (sum ez[i] z^i) / den_L */
+    BrepBigInt ez[BREP_NF_MAX_DEG], den_L, g, q;
+    for (u32 i = 0; i < e->deg; i++) bi_init(&ez[i]);
+    bi_init(&den_L); bi_init(&g); bi_init(&q);
+    bi_set_u64(&den_L, 1ULL);
+    for (u32 i = 0; i < e->deg; i++) {
+        const BrepBigRat *cr = nfe_at_c(e, i);
+        if (cr->num.sign == 0) continue;
+        if (cr->den.len == 1u && bi_cdata(&cr->den)[0] == 1u) continue;
+        bi_gcd(&g, &den_L, &cr->den);
+        bi_divmod_abs(&q, NULL, &den_L, &g);
+        if (q.len > 0u) q.sign = 1;
+        bi_mul(&den_L, &q, &cr->den);
+        if (den_L.len > 0u) den_L.sign = 1;
+    }
+    i32 dez = -1;
+    for (u32 i = 0; i < e->deg; i++) {
+        const BrepBigRat *cr = nfe_at_c(e, i);
+        if (cr->num.sign == 0) continue;
+        if (den_L.len == 1u && bi_cdata(&den_L)[0] == 1u) {
+            bi_copy(&ez[i], &cr->num);
+        } else {
+            bi_divmod_abs(&q, NULL, &den_L, &cr->den);
+            if (q.len > 0u) q.sign = 1;
+            bi_mul(&ez[i], &cr->num, &q);
+        }
+        dez = (i32)i;
+    }
+    bi_clear(&g); bi_clear(&q);
+
+    if (dez <= 0) {
+        double out_d = (dez == 0) ? bi_scaled_ratio_to_double(&ez[0], &den_L, 0) : 0.0;
+        for (u32 i = 0; i < e->deg; i++) bi_clear(&ez[i]);
+        bi_clear(&den_L);
+        for (u32 i = 0; i <= dM; i++) bi_clear(&Mz[i]);
+        return out_d;
+    }
+
+    /* Try fast certified exact dyadic bracket [a / 2^s, b / 2^s] inside [theta_lo, theta_hi] */
+    BrepBigInt a, b, mid, ilo, ihi;
+    bi_init(&a); bi_init(&b); bi_init(&mid); bi_init(&ilo); bi_init(&ihi);
+    u32 s = 0u;
+    i32 slo = 0, shi = 0;
+    bool have_dyadic = false;
+    bool have_exact_dyadic_root = false;
+    double out_d = have_fast ? fast_val : 0.0;
+
+    if (cmp_lohi < 0 && m_slo * m_shi < 0 && isfinite(th) && fabs(th) >= 1e-290) {
+        double dl = th, dh = th;
+        for (int k = 0; k < 4; k++) {
+            dl = nextafter(dl, -INFINITY);
+            dh = nextafter(dh, INFINITY);
+        }
+        if (isfinite(dl) && isfinite(dh) && dl < dh) {
+            BrepBigRat qlo, qhi;
+            br_init(&qlo); br_init(&qhi);
+            br_set_double_exact(&qlo, dl);
+            br_set_double_exact(&qhi, dh);
+            if (br_cmp(&nf->theta_lo, &qlo) <= 0 && br_cmp(&qhi, &nf->theta_hi) <= 0) {
+                i32 ea = 0, eb = 0;
+                double_to_exact_dyadic(dl, &a, &ea);
+                double_to_exact_dyadic(dh, &b, &eb);
+                i32 emin = (ea < eb) ? ea : eb;
+                if (emin < 0) {
+                    s = (u32)(-emin);
+                    if (ea > emin) bi_shl_bits(&a, &a, (u32)(ea - emin));
+                    if (eb > emin) bi_shl_bits(&b, &b, (u32)(eb - emin));
+                } else {
+                    s = 0u;
+                    if (ea > 0) bi_shl_bits(&a, &a, (u32)ea);
+                    if (eb > 0) bi_shl_bits(&b, &b, (u32)eb);
+                }
+                slo = zpoly_eval_dyadic_sgn(Mz, dM, &a, s);
+                shi = zpoly_eval_dyadic_sgn(Mz, dM, &b, s);
+                if (slo == 0) {
+                    zpoly_eval_dyadic_iv(ez, (u32)dez, &a, &a, s, &ilo, &ihi);
+                    out_d = bi_scaled_ratio_to_double(&ilo, &den_L, -(i32)(s * (u32)dez));
+                    have_exact_dyadic_root = true;
+                } else if (shi == 0) {
+                    zpoly_eval_dyadic_iv(ez, (u32)dez, &b, &b, s, &ilo, &ihi);
+                    out_d = bi_scaled_ratio_to_double(&ilo, &den_L, -(i32)(s * (u32)dez));
+                    have_exact_dyadic_root = true;
+                } else if (slo == m_slo && shi == m_shi) {
+                    have_dyadic = true;
+                }
+            }
+            br_clear(&qlo); br_clear(&qhi);
+        }
+    }
+
+    if (have_exact_dyadic_root) {
+        /* out_d already exact */
+    } else if (have_dyadic) {
+        for (int it = 0; it < 200; it++) {
+            zpoly_eval_dyadic_iv(ez, (u32)dez, &a, &b, s, &ilo, &ihi);
+            i32 pow2 = -(i32)(s * (u32)dez);
+            double lo_d = bi_scaled_ratio_to_double(&ilo, &den_L, pow2);
+            double hi_d = bi_scaled_ratio_to_double(&ihi, &den_L, pow2);
+            out_d = 0.5 * (lo_d + hi_d);
+            if (ilo.sign != 0 && ilo.sign == ihi.sign && isfinite(lo_d) && isfinite(hi_d)) {
+                if (f64_same_sign_within_2_ulp(lo_d, hi_d)) break;
+            }
+            if (lo_d == 0.0 && hi_d == 0.0) { out_d = 0.0; break; }
+            /* Pure-integer dyadic bisection: midpoint of [a/2^s, b/2^s] is (a + b) / 2^(s+1)! */
+            bi_add(&mid, &a, &b);
+            bi_shl_bits(&a, &a, 1u);
+            bi_shl_bits(&b, &b, 1u);
+            s++;
+            i32 sm = zpoly_eval_dyadic_sgn(Mz, dM, &mid, s);
+            if (sm == 0) {
+                zpoly_eval_dyadic_iv(ez, (u32)dez, &mid, &mid, s, &ilo, &ihi);
+                out_d = bi_scaled_ratio_to_double(&ilo, &den_L, -(i32)(s * (u32)dez));
+                break;
+            }
+            if (sm == slo) bi_copy(&a, &mid);
+            else bi_copy(&b, &mid);
+        }
+    } else if (cmp_lohi < 0 && m_slo * m_shi < 0) {
+        /* Exact BrepBigRat Horner-interval bisection fallback (handles <8 ULP brackets & th==NAN!) */
+        BrepBigRat rlo, rhi, rmid, vlo, vhi;
+        br_init(&rlo); br_init(&rhi); br_init(&rmid); br_init(&vlo); br_init(&vhi);
+        br_copy(&rlo, &nf->theta_lo);
+        br_copy(&rhi, &nf->theta_hi);
+        for (int it = 0; it < 2048; it++) {
+            nfe_eval_rat_iv(e, &rlo, &rhi, &vlo, &vhi);
+            double lo_d = br_to_double(&vlo);
+            double hi_d = br_to_double(&vhi);
+            out_d = 0.5 * (lo_d + hi_d);
+            if (vlo.num.sign != 0 && vlo.num.sign == vhi.num.sign && isfinite(lo_d) && isfinite(hi_d)) {
+                if (f64_same_sign_within_2_ulp(lo_d, hi_d)) break;
+            }
+            if (lo_d == 0.0 && hi_d == 0.0) { out_d = 0.0; break; }
+            br_mid(&rmid, &rlo, &rhi);
+            i32 sm = zpoly_eval_rat_sgn(Mz, dM, &rmid);
+            if (sm == 0) {
+                nfe_eval_rat_iv(e, &rmid, &rmid, &vlo, &vhi);
+                out_d = br_to_double(&vlo);
+                break;
+            }
+            if (sm == m_slo) br_copy(&rlo, &rmid);
+            else br_copy(&rhi, &rmid);
+        }
+        br_clear(&rlo); br_clear(&rhi); br_clear(&rmid); br_clear(&vlo); br_clear(&vhi);
+    }
+
+    bi_clear(&a); bi_clear(&b); bi_clear(&mid); bi_clear(&ilo); bi_clear(&ihi);
+    for (u32 i = 0; i < e->deg; i++) bi_clear(&ez[i]);
+    bi_clear(&den_L);
+    for (u32 i = 0; i <= dM; i++) bi_clear(&Mz[i]);
+    return out_d;
 }
 
 void nfe_add(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b) {
     u32 d = nf->deg;
-    for (u32 i = d; i < out->deg && i < BREP_NF_MAX_DEG; i++) br_clear(&out->c[i]);
-    for (u32 i = out->deg; i < d && i < BREP_NF_MAX_DEG; i++) br_init(&out->c[i]);
-    out->deg = d;
-    for (u32 i = 0; i < d; i++) br_add(&out->c[i], &a->c[i], &b->c[i]);
+    if (a->deg == d && b->deg == d) {
+        if (out != a && out != b) nfe_resize(out, d);
+        for (u32 i = 0; i < d; i++) br_add(nfe_at(out, i), nfe_at_c(a, i), nfe_at_c(b, i));
+        return;
+    }
+    BrepNfElem ra, rb, res;
+    nfe_init(&ra, d); nfe_init(&rb, d); nfe_init(&res, d);
+    nfe_reduce_mod_nf(&ra, nf, a);
+    nfe_reduce_mod_nf(&rb, nf, b);
+    for (u32 i = 0; i < d; i++) br_add(nfe_at(&res, i), nfe_at_c(&ra, i), nfe_at_c(&rb, i));
+    nfe_copy(out, &res);
+    nfe_clear(&ra); nfe_clear(&rb); nfe_clear(&res);
 }
 
 void nfe_sub(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b) {
     u32 d = nf->deg;
-    for (u32 i = d; i < out->deg && i < BREP_NF_MAX_DEG; i++) br_clear(&out->c[i]);
-    for (u32 i = out->deg; i < d && i < BREP_NF_MAX_DEG; i++) br_init(&out->c[i]);
-    out->deg = d;
-    for (u32 i = 0; i < d; i++) br_sub(&out->c[i], &a->c[i], &b->c[i]);
+    if (a->deg == d && b->deg == d) {
+        if (out != a && out != b) nfe_resize(out, d);
+        for (u32 i = 0; i < d; i++) br_sub(nfe_at(out, i), nfe_at_c(a, i), nfe_at_c(b, i));
+        return;
+    }
+    BrepNfElem ra, rb, res;
+    nfe_init(&ra, d); nfe_init(&rb, d); nfe_init(&res, d);
+    nfe_reduce_mod_nf(&ra, nf, a);
+    nfe_reduce_mod_nf(&rb, nf, b);
+    for (u32 i = 0; i < d; i++) br_sub(nfe_at(&res, i), nfe_at_c(&ra, i), nfe_at_c(&rb, i));
+    nfe_copy(out, &res);
+    nfe_clear(&ra); nfe_clear(&rb); nfe_clear(&res);
 }
 
 void nfe_neg(BrepNfElem *out, const BrepNfElem *a) {
     nfe_copy(out, a);
-    for (u32 i = 0; i < out->deg; i++) out->c[i].num.sign = -out->c[i].num.sign;
+    for (u32 i = 0; i < out->deg; i++) nfe_at(out, i)->num.sign = -nfe_at(out, i)->num.sign;
 }
 
 void nfe_mul(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b) {
     u32 d = nf->deg;
-    if (d == 1) {
-        for (u32 i = 1; i < out->deg && i < BREP_NF_MAX_DEG; i++) br_clear(&out->c[i]);
-        if (out->deg == 0) br_init(&out->c[0]);
-        out->deg = 1;
-        br_mul(&out->c[0], &a->c[0], &b->c[0]);
-        return;
-    }
-    if (d == 2) {
-        /* (a0 + a1*t)(b0 + b1*t) = (a0*b0 + D*a1*b1) + (a0*b1 + a1*b0)*t */
-        BrepBigRat r0, r1, t1, t2, D;
-        br_init(&r0); br_init(&r1); br_init(&t1); br_init(&t2); br_init(&D);
-        br_mul(&t1, &a->c[0], &b->c[0]);
-        br_mul(&t2, &a->c[1], &b->c[1]);
-        if (!br_is_zero(&t2)) {
-            br_set_i64(&D, -nf->minpoly[0], 1);
-            br_mul(&t2, &t2, &D);
-            br_add(&r0, &t1, &t2);
-        } else {
-            br_copy(&r0, &t1);
+    if (nf->kind != BREP_NF_PRIMITIVE && a->deg == d && b->deg == d) {
+        if (d == 1u) {
+            if (out != a && out != b) nfe_resize(out, 1u);
+            br_mul(&out->c[0], &a->c[0], &b->c[0]);
+            return;
         }
-        br_mul(&t1, &a->c[0], &b->c[1]);
-        br_mul(&t2, &a->c[1], &b->c[0]);
-        br_add(&r1, &t1, &t2);
-        for (u32 i = 2; i < out->deg && i < BREP_NF_MAX_DEG; i++) br_clear(&out->c[i]);
-        for (u32 i = out->deg; i < 2; i++) br_init(&out->c[i]);
-        out->deg = 2;
-        bi_move(&out->c[0].num, &r0.num); bi_move(&out->c[0].den, &r0.den);
-        bi_move(&out->c[1].num, &r1.num); bi_move(&out->c[1].den, &r1.den);
-        br_clear(&r0); br_clear(&r1); br_clear(&t1); br_clear(&t2); br_clear(&D);
-        return;
+        if (d == 2u) {
+            /* (a0 + a1*t)(b0 + b1*t) = (a0*b0 + D*a1*b1) + (a0*b1 + a1*b0)*t */
+            BrepBigRat r0, r1, t1, t2, D;
+            br_init(&r0); br_init(&r1); br_init(&t1); br_init(&t2); br_init(&D);
+            br_mul(&t1, &a->c[0], &b->c[0]);
+            br_mul(&t2, &a->c[1], &b->c[1]);
+            if (!br_is_zero(&t2)) {
+                br_set_i64(&D, -nf->minpoly[0], 1);
+                br_mul(&t2, &t2, &D);
+                br_add(&r0, &t1, &t2);
+            } else {
+                br_copy(&r0, &t1);
+            }
+            br_mul(&t1, &a->c[0], &b->c[1]);
+            br_mul(&t2, &a->c[1], &b->c[0]);
+            br_add(&r1, &t1, &t2);
+            nfe_resize(out, 2u);
+            bi_move(&out->c[0].num, &r0.num); bi_move(&out->c[0].den, &r0.den);
+            bi_move(&out->c[1].num, &r1.num); bi_move(&out->c[1].den, &r1.den);
+            br_clear(&r0); br_clear(&r1); br_clear(&t1); br_clear(&t2); br_clear(&D);
+            return;
+        }
+        if (d == 4u && (nf->kind == BREP_NF_SQRT2_SQRT3 || nf->kind == BREP_NF_BIQUAD)) {
+            /* Direct reduction mod z^4 - S*z^2 + P = 0:
+             * z^4 = S*z^2 - P, z^5 = S*z^3 - P*z, z^6 = (S^2 - P)*z^2 - S*P */
+            BrepBigRat prod[7], t, cS, cP, cS2mP, cSP;
+            for (u32 i = 0; i < 7; i++) br_init(&prod[i]);
+            br_init(&t); br_init(&cS); br_init(&cP); br_init(&cS2mP); br_init(&cSP);
+            for (u32 i = 0; i < 4; i++) {
+                if (br_is_zero(&a->c[i])) continue;
+                for (u32 j = 0; j < 4; j++) {
+                    if (br_is_zero(&b->c[j])) continue;
+                    br_mul(&t, &a->c[i], &b->c[j]);
+                    br_add(&prod[i + j], &prod[i + j], &t);
+                }
+            }
+            br_set_i64(&cS, -nf->minpoly[2], 1);
+            br_set_i64(&cP, nf->minpoly[0], 1);
+            if (!br_is_zero(&prod[4])) {
+                br_mul(&t, &prod[4], &cP);
+                br_sub(&prod[0], &prod[0], &t);
+                br_mul(&t, &prod[4], &cS);
+                br_add(&prod[2], &prod[2], &t);
+            }
+            if (!br_is_zero(&prod[5])) {
+                br_mul(&t, &prod[5], &cP);
+                br_sub(&prod[1], &prod[1], &t);
+                br_mul(&t, &prod[5], &cS);
+                br_add(&prod[3], &prod[3], &t);
+            }
+            if (!br_is_zero(&prod[6])) {
+                br_mul(&cSP, &cS, &cP);
+                br_mul(&t, &prod[6], &cSP);
+                br_sub(&prod[0], &prod[0], &t);
+                br_mul(&t, &cS, &cS);
+                br_sub(&cS2mP, &t, &cP);
+                br_mul(&t, &prod[6], &cS2mP);
+                br_add(&prod[2], &prod[2], &t);
+            }
+            nfe_resize(out, 4u);
+            for (u32 i = 0; i < 4; i++) {
+                bi_move(&out->c[i].num, &prod[i].num);
+                bi_move(&out->c[i].den, &prod[i].den);
+            }
+            br_clear(&t); br_clear(&cS); br_clear(&cP); br_clear(&cS2mP); br_clear(&cSP);
+            for (u32 i = 0; i < 7; i++) br_clear(&prod[i]);
+            return;
+        }
     }
-    if (d == 4 && (nf->kind == BREP_NF_SQRT2_SQRT3 || nf->kind == BREP_NF_BIQUAD)) {
-        /* Direct reduction mod z^4 - S*z^2 + P = 0:
-         * z^4 = S*z^2 - P, z^5 = S*z^3 - P*z, z^6 = (S^2 - P)*z^2 - S*P */
-        BrepBigRat prod[7], t, cS, cP, cS2mP, cSP;
-        for (u32 i = 0; i < 7; i++) br_init(&prod[i]);
-        br_init(&t); br_init(&cS); br_init(&cP); br_init(&cS2mP); br_init(&cSP);
-        for (u32 i = 0; i < 4; i++) {
-            if (br_is_zero(&a->c[i])) continue;
-            for (u32 j = 0; j < 4; j++) {
-                if (br_is_zero(&b->c[j])) continue;
-                br_mul(&t, &a->c[i], &b->c[j]);
+
+    /* General exact multiplication mod primitive (possibly non-monic!) M(z) for deg 1..16 */
+    u32 da = a->deg, db = b->deg;
+    u32 plen = (da + db > 0u) ? (da + db) : 1u;
+    if (plen < d) plen = d;
+    if (plen > 2u * BREP_NF_MAX_DEG) plen = 2u * BREP_NF_MAX_DEG;
+    BrepBigRat prod[2 * BREP_NF_MAX_DEG];
+    for (u32 i = 0; i < plen; i++) br_init(&prod[i]);
+    BrepBigRat t;
+    br_init(&t);
+    for (u32 i = 0; i < da; i++) {
+        const BrepBigRat *ai = nfe_at_c(a, i);
+        if (br_is_zero(ai)) continue;
+        for (u32 j = 0; j < db; j++) {
+            const BrepBigRat *bj = nfe_at_c(b, j);
+            if (br_is_zero(bj)) continue;
+            if (i + j < plen) {
+                br_mul(&t, ai, bj);
                 br_add(&prod[i + j], &prod[i + j], &t);
             }
         }
-        br_set_i64(&cS, -nf->minpoly[2], 1);
-        br_set_i64(&cP, nf->minpoly[0], 1);
-        if (!br_is_zero(&prod[4])) {
-            br_mul(&t, &prod[4], &cP);
-            br_sub(&prod[0], &prod[0], &t);
-            br_mul(&t, &prod[4], &cS);
-            br_add(&prod[2], &prod[2], &t);
-        }
-        if (!br_is_zero(&prod[5])) {
-            br_mul(&t, &prod[5], &cP);
-            br_sub(&prod[1], &prod[1], &t);
-            br_mul(&t, &prod[5], &cS);
-            br_add(&prod[3], &prod[3], &t);
-        }
-        if (!br_is_zero(&prod[6])) {
-            br_mul(&cSP, &cS, &cP);
-            br_mul(&t, &prod[6], &cSP);
-            br_sub(&prod[0], &prod[0], &t);
-            br_mul(&t, &cS, &cS);
-            br_sub(&cS2mP, &t, &cP);
-            br_mul(&t, &prod[6], &cS2mP);
-            br_add(&prod[2], &prod[2], &t);
-        }
-        for (u32 i = out->deg; i < 4; i++) br_init(&out->c[i]);
-        out->deg = 4;
-        for (u32 i = 0; i < 4; i++) {
-            bi_move(&out->c[i].num, &prod[i].num);
-            bi_move(&out->c[i].den, &prod[i].den);
-        }
-        br_clear(&t); br_clear(&cS); br_clear(&cP); br_clear(&cS2mP); br_clear(&cSP);
-        for (u32 i = 0; i < 7; i++) br_clear(&prod[i]);
-        return;
     }
-    BrepBigRat prod[2 * BREP_NF_MAX_DEG];
-    for (u32 i = 0; i < 2 * d; i++) br_init(&prod[i]);
-    BrepBigRat t;
-    br_init(&t);
-    for (u32 i = 0; i < d; i++) {
-        if (br_is_zero(&a->c[i])) continue;
-        for (u32 j = 0; j < d; j++) {
-            if (br_is_zero(&b->c[j])) continue;
-            br_mul(&t, &a->c[i], &b->c[j]);
-            br_add(&prod[i + j], &prod[i + j], &t);
-        }
+    /* Reduce mod M(z) = sum_{j=0}^d M[j] z^j with M[d] > 0 (precompute monic m_monic[j] = M[j] / M[d]) */
+    BrepBigRat M_q[BREP_NF_MAX_DEG + 1], m_monic[BREP_NF_MAX_DEG];
+    for (u32 i = 0; i <= d; i++) br_init(&M_q[i]);
+    for (u32 i = 0; i < d; i++) br_init(&m_monic[i]);
+    nf_get_minpoly_q(nf, M_q);
+    for (u32 j = 0; j < d; j++) {
+        if (!br_is_zero(&M_q[j])) br_div(&m_monic[j], &M_q[j], &M_q[d]);
     }
-    /* Reduce mod monic M(z) */
-    BrepBigRat mc;
-    br_init(&mc);
-    for (i32 k = (i32)(2 * d - 2); k >= (i32)d; k--) {
+    for (i32 k = (i32)plen - 1; k >= (i32)d; k--) {
         if (br_is_zero(&prod[k])) continue;
         for (u32 j = 0; j < d; j++) {
-            if (nf->minpoly[j] != 0) {
-                br_set_i64(&mc, nf->minpoly[j], 1);
-                br_mul(&t, &prod[k], &mc);
+            if (!br_is_zero(&m_monic[j])) {
+                br_mul(&t, &prod[k], &m_monic[j]);
                 br_sub(&prod[(u32)k - d + j], &prod[(u32)k - d + j], &t);
             }
         }
@@ -2387,150 +3878,196 @@ void nfe_mul(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const
     }
     BrepNfElem res;
     nfe_init(&res, d);
-    for (u32 i = 0; i < d; i++) br_copy(&res.c[i], &prod[i]);
+    for (u32 i = 0; i < d; i++) br_copy(nfe_at(&res, i), &prod[i]);
     nfe_copy(out, &res);
     nfe_clear(&res);
-    br_clear(&mc); br_clear(&t);
-    for (u32 i = 0; i < 2 * d; i++) br_clear(&prod[i]);
+    for (u32 i = 0; i <= d; i++) br_clear(&M_q[i]);
+    for (u32 i = 0; i < d; i++) br_clear(&m_monic[i]);
+    br_clear(&t);
+    for (u32 i = 0; i < plen; i++) br_clear(&prod[i]);
 }
 
-/* Extended Euclidean algorithm in Q[z] to compute a(z)^(-1) mod M(z) */
-static i32 qpoly_deg(const BrepBigRat *p, u32 maxlen) {
-    for (i32 i = (i32)maxlen - 1; i >= 0; i--) {
-        if (!br_is_zero(&p[i])) return i;
-    }
-    return -1;
-}
-
-void nfe_inv(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a) {
+bool nfe_inv(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a) {
     u32 d = nf->deg;
-    if (d == 1) {
-        BrepNfElem tmp;
-        nfe_init(&tmp, 1);
-        BrepBigRat one;
-        br_init(&one); br_set_i64(&one, 1, 1);
-        br_div(&tmp.c[0], &one, &a->c[0]);
-        nfe_copy(out, &tmp);
-        nfe_clear(&tmp); br_clear(&one);
-        return;
+    if (nfe_is_zero(a)) {
+        nfe_set_i64(out, d, 0, 1);
+        return false;
     }
-    /* Fast formula for deg 2 (z^2 - D): (a + b*theta)^(-1) = (a - b*theta) / (a^2 - D*b^2) */
-    if (d == 2) {
-        BrepBigRat D, a2, b2, den, t;
-        br_init(&D); br_init(&a2); br_init(&b2); br_init(&den); br_init(&t);
-        br_set_i64(&D, -nf->minpoly[0], 1);
-        br_mul(&a2, &a->c[0], &a->c[0]);
-        br_mul(&b2, &a->c[1], &a->c[1]);
-        br_mul(&t, &D, &b2);
-        br_sub(&den, &a2, &t);
-        BrepNfElem res;
-        nfe_init(&res, 2);
-        br_div(&res.c[0], &a->c[0], &den);
-        br_neg(&t, &a->c[1]);
-        br_div(&res.c[1], &t, &den);
-        nfe_copy(out, &res);
-        nfe_clear(&res);
-        br_clear(&D); br_clear(&a2); br_clear(&b2); br_clear(&den); br_clear(&t);
-        return;
+    if (nf->kind != BREP_NF_PRIMITIVE && a->deg == d) {
+        if (d == 1u) {
+            BrepNfElem tmp;
+            nfe_init(&tmp, 1u);
+            BrepBigRat one;
+            br_init(&one); br_set_i64(&one, 1, 1);
+            br_div(&tmp.c[0], &one, &a->c[0]);
+            nfe_copy(out, &tmp);
+            nfe_clear(&tmp); br_clear(&one);
+            return true;
+        }
+        /* Fast formula for deg 2 (z^2 - D): (a + b*theta)^(-1) = (a - b*theta) / (a^2 - D*b^2) */
+        if (d == 2u) {
+            BrepBigRat D, a2, b2, den, t;
+            br_init(&D); br_init(&a2); br_init(&b2); br_init(&den); br_init(&t);
+            br_set_i64(&D, -nf->minpoly[0], 1);
+            br_mul(&a2, &a->c[0], &a->c[0]);
+            br_mul(&b2, &a->c[1], &a->c[1]);
+            br_mul(&t, &D, &b2);
+            br_sub(&den, &a2, &t);
+            if (br_is_zero(&den)) {
+                nfe_set_i64(out, 2u, 0, 1);
+                br_clear(&D); br_clear(&a2); br_clear(&b2); br_clear(&den); br_clear(&t);
+                return false;
+            }
+            BrepNfElem res;
+            nfe_init(&res, 2u);
+            br_div(&res.c[0], &a->c[0], &den);
+            br_neg(&t, &a->c[1]);
+            br_div(&res.c[1], &t, &den);
+            nfe_copy(out, &res);
+            nfe_clear(&res);
+            br_clear(&D); br_clear(&a2); br_clear(&b2); br_clear(&den); br_clear(&t);
+            return true;
+        }
+        /* Fast exact closed-form formula for deg 4 even biquadratic (z^4 - S*z^2 + P = 0):
+         * Let f(z) = E(z) + O(z), g(z) = E(z) - O(z) => f*g = p0 + p2*z^2 mod (z^4 - S*z^2 + P).
+         * Then (p0 + p2*z^2)^(-1) = ((p0 + S*p2) - p2*z^2) / (p0*(p0 + S*p2) + P*p2^2)!
+         * 100% exact in 13 rational multiplies (50x faster than general EEA!) */
+        if (d == 4u && (nf->kind == BREP_NF_SQRT2_SQRT3 || nf->kind == BREP_NF_BIQUAD)) {
+            BrepNfElem g, fg, inv_fg;
+            nfe_init(&g, 4u); nfe_init(&fg, 4u); nfe_init(&inv_fg, 4u);
+            br_copy(&g.c[0], &a->c[0]); br_neg(&g.c[1], &a->c[1]);
+            br_copy(&g.c[2], &a->c[2]); br_neg(&g.c[3], &a->c[3]);
+            nfe_mul(&fg, nf, a, &g); /* fg = p0 + p2*z^2 (c[1]==c[3]==0!) */
+            BrepBigRat p0, p2, cS, cP, t1, t2, num0, den;
+            br_init(&p0); br_init(&p2); br_init(&cS); br_init(&cP);
+            br_init(&t1); br_init(&t2); br_init(&num0); br_init(&den);
+            br_copy(&p0, &fg.c[0]); br_copy(&p2, &fg.c[2]);
+            br_set_i64(&cS, -nf->minpoly[2], 1);
+            br_set_i64(&cP, nf->minpoly[0], 1);
+            /* num0 = p0 + S*p2 */
+            br_mul(&t1, &cS, &p2); br_add(&num0, &p0, &t1);
+            /* den = p0*(p0 + S*p2) + P*p2^2 */
+            br_mul(&t1, &p0, &num0);
+            br_mul(&t2, &p2, &p2); br_mul(&t2, &t2, &cP);
+            br_add(&den, &t1, &t2);
+            bool ok = !br_is_zero(&den);
+            if (ok) {
+                br_div(&inv_fg.c[0], &num0, &den);
+                br_neg(&t1, &p2); br_div(&inv_fg.c[2], &t1, &den);
+                nfe_mul(out, nf, &g, &inv_fg);
+            } else {
+                nfe_set_i64(out, 4u, 0, 1);
+            }
+            br_clear(&p0); br_clear(&p2); br_clear(&cS); br_clear(&cP);
+            br_clear(&t1); br_clear(&t2); br_clear(&num0); br_clear(&den);
+            nfe_clear(&g); nfe_clear(&fg); nfe_clear(&inv_fg);
+            return ok;
+        }
     }
-    /* Fast exact closed-form formula for deg 4 even biquadratic (z^4 - S*z^2 + P = 0):
-     * Let f(z) = E(z) + O(z), g(z) = E(z) - O(z) => f*g = p0 + p2*z^2 mod (z^4 - S*z^2 + P).
-     * Then (p0 + p2*z^2)^(-1) = ((p0 + S*p2) - p2*z^2) / (p0*(p0 + S*p2) + P*p2^2)!
-     * 100% exact in 13 rational multiplies (50x faster than general EEA!) */
-    if (d == 4 && (nf->kind == BREP_NF_SQRT2_SQRT3 || nf->kind == BREP_NF_BIQUAD)) {
-        BrepNfElem g, fg, inv_fg;
-        nfe_init(&g, 4); nfe_init(&fg, 4); nfe_init(&inv_fg, 4);
-        br_copy(&g.c[0], &a->c[0]); br_neg(&g.c[1], &a->c[1]);
-        br_copy(&g.c[2], &a->c[2]); br_neg(&g.c[3], &a->c[3]);
-        nfe_mul(&fg, nf, a, &g); /* fg = p0 + p2*z^2 (c[1]==c[3]==0!) */
-        BrepBigRat p0, p2, cS, cP, t1, t2, num0, den;
-        br_init(&p0); br_init(&p2); br_init(&cS); br_init(&cP);
-        br_init(&t1); br_init(&t2); br_init(&num0); br_init(&den);
-        br_copy(&p0, &fg.c[0]); br_copy(&p2, &fg.c[2]);
-        br_set_i64(&cS, -nf->minpoly[2], 1);
-        br_set_i64(&cP, nf->minpoly[0], 1);
-        /* num0 = p0 + S*p2 */
-        br_mul(&t1, &cS, &p2); br_add(&num0, &p0, &t1);
-        /* den = p0*(p0 + S*p2) + P*p2^2 */
-        br_mul(&t1, &p0, &num0);
-        br_mul(&t2, &p2, &p2); br_mul(&t2, &t2, &cP);
-        br_add(&den, &t1, &t2);
-        br_div(&inv_fg.c[0], &num0, &den);
-        br_neg(&t1, &p2); br_div(&inv_fg.c[2], &t1, &den);
-        nfe_mul(out, nf, &g, &inv_fg);
-        br_clear(&p0); br_clear(&p2); br_clear(&cS); br_clear(&cP);
-        br_clear(&t1); br_clear(&t2); br_clear(&num0); br_clear(&den);
-        nfe_clear(&g); nfe_clear(&fg); nfe_clear(&inv_fg);
-        return;
-    }
-    /* General EEA in Q[z] mod M(z) for d <= 8 */
-    const u32 N = BREP_NF_MAX_DEG + 1;
-    BrepBigRat r0[BREP_NF_MAX_DEG + 1], r1[BREP_NF_MAX_DEG + 1];
-    BrepBigRat t0[BREP_NF_MAX_DEG + 1], t1[BREP_NF_MAX_DEG + 1];
-    BrepBigRat q[BREP_NF_MAX_DEG + 1], rem[BREP_NF_MAX_DEG + 1], nt[BREP_NF_MAX_DEG + 1];
-    BrepBigRat tmp, c;
-    for (u32 i = 0; i < N; i++) {
-        br_init(&r0[i]); br_init(&r1[i]);
-        br_init(&t0[i]); br_init(&t1[i]);
-        br_init(&q[i]);  br_init(&rem[i]); br_init(&nt[i]);
-    }
-    br_init(&tmp); br_init(&c);
-    for (u32 i = 0; i <= d; i++) br_set_i64(&r0[i], nf->minpoly[i], 1);
-    for (u32 i = 0; i < d; i++) br_copy(&r1[i], &a->c[i]);
-    br_set_i64(&t1[0], 1, 1);
 
-    while (qpoly_deg(r1, N) >= 0) {
-        i32 d0 = qpoly_deg(r0, N);
-        i32 d1 = qpoly_deg(r1, N);
-        for (u32 i = 0; i < N; i++) { br_set_i64(&q[i], 0, 1); br_copy(&rem[i], &r0[i]); }
-        for (i32 k = d0; k >= d1; k--) {
-            if (br_is_zero(&rem[k])) continue;
-            br_div(&c, &rem[k], &r1[d1]);
-            br_copy(&q[k - d1], &c);
-            for (i32 j = 0; j <= d1; j++) {
-                br_mul(&tmp, &c, &r1[j]);
-                br_sub(&rem[k - d1 + j], &rem[k - d1 + j], &tmp);
-            }
-        }
-        /* nt = t0 - q * t1 */
-        for (u32 i = 0; i < N; i++) br_copy(&nt[i], &t0[i]);
-        i32 dq = qpoly_deg(q, N);
-        i32 dt1 = qpoly_deg(t1, N);
-        for (i32 i = 0; i <= dq; i++) {
-            for (i32 j = 0; j <= dt1; j++) {
-                if ((u32)(i + j) < N) {
-                    br_mul(&tmp, &q[i], &t1[j]);
-                    br_sub(&nt[i + j], &nt[i + j], &tmp);
-                }
-            }
-        }
-        for (u32 i = 0; i < N; i++) {
-            br_copy(&r0[i], &r1[i]);
-            br_copy(&r1[i], &rem[i]);
-            br_copy(&t0[i], &t1[i]);
-            br_copy(&t1[i], &nt[i]);
-        }
-    }
-    /* r0 is a non-zero constant r0[0]; divide t0 by r0[0] */
-    BrepNfElem res;
-    nfe_init(&res, d);
-    for (u32 i = 0; i < d; i++) br_div(&res.c[i], &t0[i], &r0[0]);
-    nfe_copy(out, &res);
-    nfe_clear(&res);
-    br_clear(&tmp); br_clear(&c);
+    /* General EEA in Q[z] mod M(z) for deg 1..16 with full D5 dynamic splitting! */
+    const u32 N = BREP_NF_MAX_DEG + 1u;
+    BrepBigRat M_q[BREP_NF_MAX_DEG + 1], a_rem[BREP_NF_MAX_DEG + 1];
+    BrepBigRat g_q[BREP_NF_MAX_DEG + 1], t_q[BREP_NF_MAX_DEG + 1], h_q[BREP_NF_MAX_DEG + 1];
+    BrepBigInt Mz[BREP_NF_MAX_DEG + 1], gz[BREP_NF_MAX_DEG + 1], hz[BREP_NF_MAX_DEG + 1];
     for (u32 i = 0; i < N; i++) {
-        br_clear(&r0[i]); br_clear(&r1[i]);
-        br_clear(&t0[i]); br_clear(&t1[i]);
-        br_clear(&q[i]);  br_clear(&rem[i]); br_clear(&nt[i]);
+        br_init(&M_q[i]); br_init(&a_rem[i]);
+        br_init(&g_q[i]); br_init(&t_q[i]); br_init(&h_q[i]);
+        bi_init(&Mz[i]);  bi_init(&gz[i]);  bi_init(&hz[i]);
     }
+    BrepBigRat lo, hi, one, inv_c;
+    br_init(&lo); br_init(&hi); br_init(&one); br_init(&inv_c);
+    br_copy(&lo, &nf->theta_lo);
+    br_copy(&hi, &nf->theta_hi);
+    br_set_i64(&one, 1, 1);
+
+    bool ok = false;
+    nf_get_minpoly_q(nf, M_q);
+    for (u32 i = 0; i < a->deg && i < N; i++) br_copy(&a_rem[i], nfe_at_c(a, i));
+    qpoly_divmod(NULL, a_rem, a_rem, M_q, N);
+
+    u32 cur_d = d;
+    for (u32 step = 0; step <= d; step++) {
+        i32 da = qpoly_deg(a_rem, N);
+        if (da < 0) {
+            nfe_set_i64(out, d, 0, 1);
+            ok = false;
+            break;
+        }
+        if (da == 0) {
+            br_div(&inv_c, &one, &a_rem[0]);
+            nfe_set_rat(out, d, &inv_c);
+            ok = true;
+            break;
+        }
+        qpoly_xgcd(g_q, t_q, M_q, a_rem, N);
+        i32 dg = qpoly_deg(g_q, N);
+        if (dg == 0) {
+            /* Coprime: g_q == 1, so t_q * a_rem == 1 (mod M_q) */
+            qpoly_divmod(NULL, t_q, t_q, M_q, N);
+            BrepNfElem res;
+            nfe_init(&res, d);
+            for (u32 i = 0; i < cur_d && i < d; i++) br_copy(nfe_at(&res, i), &t_q[i]);
+            nfe_copy(out, &res);
+            nfe_clear(&res);
+            ok = true;
+            break;
+        }
+        if (dg <= 0 || (u32)dg >= cur_d) {
+            nfe_set_i64(out, d, 0, 1);
+            ok = false;
+            break;
+        }
+        /* D5 dynamic splitting: 0 < deg(g) < cur_d */
+        qpoly_divmod(h_q, NULL, M_q, g_q, N);
+        u32 dMz = 0u, dgz = 0u, dhz = 0u;
+        if (!qpoly_to_zpoly_primitive(Mz, &dMz, NULL, M_q, N) ||
+            !qpoly_to_zpoly_primitive(gz, &dgz, NULL, g_q, N) ||
+            !qpoly_to_zpoly_primitive(hz, &dhz, NULL, h_q, N)) {
+            nfe_set_i64(out, d, 0, 1);
+            ok = false;
+            break;
+        }
+        int branch = nf_d5_decide_factor(Mz, dMz, gz, dgz, hz, dhz, &lo, &hi);
+        if (branch == 1) {
+            /* g(theta) == 0 and g | a => a(theta) == 0: division by zero! */
+            nfe_set_i64(out, d, 0, 1);
+            ok = false;
+            break;
+        }
+        if (branch == 0) {
+            /* (M/g)(theta) == 0 => invert modulo strictly smaller coprime factor h = M/g! */
+            for (u32 i = 0; i < N; i++) br_copy(&M_q[i], &h_q[i]);
+            cur_d = dhz;
+            qpoly_divmod(NULL, a_rem, a_rem, M_q, N);
+            continue;
+        }
+        nfe_set_i64(out, d, 0, 1);
+        ok = false;
+        break;
+    }
+
+    br_clear(&lo); br_clear(&hi); br_clear(&one); br_clear(&inv_c);
+    for (u32 i = 0; i < N; i++) {
+        br_clear(&M_q[i]); br_clear(&a_rem[i]);
+        br_clear(&g_q[i]); br_clear(&t_q[i]); br_clear(&h_q[i]);
+        bi_clear(&Mz[i]);  bi_clear(&gz[i]);  bi_clear(&hz[i]);
+    }
+    return ok;
 }
 
-void nfe_div(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b) {
+bool nfe_div(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b) {
     BrepNfElem inv;
     nfe_init(&inv, nf->deg);
-    nfe_inv(&inv, nf, b);
+    bool ok = nfe_inv(&inv, nf, b);
+    if (!ok) {
+        nfe_set_i64(out, nf->deg, 0, 1);
+        nfe_clear(&inv);
+        return false;
+    }
     nfe_mul(out, nf, a, &inv);
     nfe_clear(&inv);
+    return true;
 }
 
 /* Exact cos/sin for multiples of 30 deg or 45 deg (deg_mul_15 = angle / 15 deg: 0,2,3,4,6,8,9,10,12,...) */
@@ -2862,8 +4399,9 @@ static void p1_scale_positive_int(BrepPoly1 *p, u32 nf_deg) {
     bi_set_u64(&lcm, 1);
     bool all_den1 = true;
     for (i32 i = 0; i <= p->deg; i++) {
-        for (u32 k = 0; k < nf_deg; k++) {
-            const BrepBigInt *den = &p->c[i].c[k].den;
+        u32 lim = (p->c[i].deg < nf_deg) ? p->c[i].deg : nf_deg;
+        for (u32 k = 0; k < lim; k++) {
+            const BrepBigInt *den = &nfe_at_c(&p->c[i], k)->den;
             if (den->len > 1u || (den->len == 1u && bi_cdata(den)[0] != 1u)) {
                 all_den1 = false;
                 bi_gcd(&g, &lcm, den);
@@ -2876,8 +4414,9 @@ static void p1_scale_positive_int(BrepPoly1 *p, u32 nf_deg) {
     }
     if (!all_den1) {
         for (i32 i = 0; i <= p->deg; i++) {
-            for (u32 k = 0; k < nf_deg; k++) {
-                BrepBigRat *r = &p->c[i].c[k];
+            u32 lim = (p->c[i].deg < nf_deg) ? p->c[i].deg : nf_deg;
+            for (u32 k = 0; k < lim; k++) {
+                BrepBigRat *r = nfe_at(&p->c[i], k);
                 if (r->num.sign == 0) continue;
                 i32 s = r->num.sign;
                 bi_divmod_abs(&q, NULL, &lcm, &r->den);
@@ -2891,8 +4430,9 @@ static void p1_scale_positive_int(BrepPoly1 *p, u32 nf_deg) {
     /* Now divide by positive gcd of all non-zero numerators */
     bool have_g = false;
     for (i32 i = 0; i <= p->deg; i++) {
-        for (u32 k = 0; k < nf_deg; k++) {
-            const BrepBigInt *num = &p->c[i].c[k].num;
+        u32 lim = (p->c[i].deg < nf_deg) ? p->c[i].deg : nf_deg;
+        for (u32 k = 0; k < lim; k++) {
+            const BrepBigInt *num = &nfe_at_c(&p->c[i], k)->num;
             if (num->sign == 0) continue;
             if (!have_g) {
                 bi_copy(&g, num);
@@ -2907,8 +4447,9 @@ static void p1_scale_positive_int(BrepPoly1 *p, u32 nf_deg) {
 done_gcd:
     if (have_g && !(g.len == 1u && bi_cdata(&g)[0] == 1u)) {
         for (i32 i = 0; i <= p->deg; i++) {
-            for (u32 k = 0; k < nf_deg; k++) {
-                BrepBigRat *r = &p->c[i].c[k];
+            u32 lim = (p->c[i].deg < nf_deg) ? p->c[i].deg : nf_deg;
+            for (u32 k = 0; k < lim; k++) {
+                BrepBigRat *r = nfe_at(&p->c[i], k);
                 if (r->num.sign == 0) continue;
                 i32 s = r->num.sign;
                 bi_divmod_abs(&r->num, NULL, &r->num, &g);
@@ -2938,11 +4479,16 @@ static void p1_eval_rat(BrepNfElem *out, const BrepNumField *nf, const BrepPoly1
     if (p->deg < 0) { nfe_set_i64(out, d, 0, 1); return; }
     BrepNfElem acc;
     nfe_init(&acc, d);
-    nfe_copy(&acc, &p->c[p->deg]);
+    nfe_reduce_mod_nf(&acc, nf, &p->c[p->deg]);
     for (i32 i = p->deg - 1; i >= 0; i--) {
+        u32 ci_lim = (p->c[i].deg < d) ? p->c[i].deg : d;
         for (u32 k = 0; k < d; k++) {
-            if (!br_is_zero(&acc.c[k])) br_mul(&acc.c[k], &acc.c[k], x);
-            if (!br_is_zero(&p->c[i].c[k])) br_add(&acc.c[k], &acc.c[k], &p->c[i].c[k]);
+            BrepBigRat *ak = nfe_at(&acc, k);
+            if (!br_is_zero(ak)) br_mul(ak, ak, x);
+            if (k < ci_lim) {
+                const BrepBigRat *pk = nfe_at_c(&p->c[i], k);
+                if (!br_is_zero(pk)) br_add(ak, ak, pk);
+            }
         }
     }
     nfe_copy(out, &acc);
@@ -2956,8 +4502,10 @@ static i32 p1_eval_rat_sgn(const BrepNumField *nf, const BrepPoly1 *p, const Bre
     /* Check if all denominators in p are 1 (true for all p1_scale_positive_int polys!) */
     bool is_int = true;
     for (i32 i = 0; i <= p->deg && is_int; i++) {
+        if (p->c[i].deg != d) { is_int = false; break; }
         for (u32 k = 0; k < d; k++) {
-            if (p->c[i].c[k].den.len != 1u || bi_cdata(&p->c[i].c[k].den)[0] != 1u) {
+            const BrepBigRat *pk = nfe_at_c(&p->c[i], k);
+            if (pk->den.len != 1u || bi_cdata(&pk->den)[0] != 1u) {
                 is_int = false;
                 break;
             }
@@ -2977,8 +4525,9 @@ static i32 p1_eval_rat_sgn(const BrepNumField *nf, const BrepPoly1 *p, const Bre
      * Evaluate via homogeneous Horner: acc = c[deg]; bpow = 1; for i = deg-1..0: bpow *= b; acc = acc*a + c[i]*bpow! */
     BrepNfElem acc; nfe_init(&acc, d);
     for (u32 k = 0; k < d; k++) {
-        bi_copy(&acc.c[k].num, &p->c[p->deg].c[k].num);
-        bi_set_u64(&acc.c[k].den, 1);
+        BrepBigRat *ak = nfe_at(&acc, k);
+        bi_copy(&ak->num, &nfe_at_c(&p->c[p->deg], k)->num);
+        bi_set_u64(&ak->den, 1);
     }
     bool den_is_1 = (x->den.len == 1u && bi_cdata(&x->den)[0] == 1u);
     BrepBigInt bpow, term;
@@ -2987,13 +4536,15 @@ static i32 p1_eval_rat_sgn(const BrepNumField *nf, const BrepPoly1 *p, const Bre
     for (i32 i = p->deg - 1; i >= 0; i--) {
         if (!den_is_1) bi_mul(&bpow, &bpow, &x->den);
         for (u32 k = 0; k < d; k++) {
-            if (acc.c[k].num.sign != 0) bi_mul(&acc.c[k].num, &acc.c[k].num, &x->num);
-            if (p->c[i].c[k].num.sign != 0) {
+            BrepBigRat *ak = nfe_at(&acc, k);
+            const BrepBigInt *pnum = &nfe_at_c(&p->c[i], k)->num;
+            if (ak->num.sign != 0) bi_mul(&ak->num, &ak->num, &x->num);
+            if (pnum->sign != 0) {
                 if (den_is_1) {
-                    bi_add(&acc.c[k].num, &acc.c[k].num, &p->c[i].c[k].num);
+                    bi_add(&ak->num, &ak->num, pnum);
                 } else {
-                    bi_mul(&term, &p->c[i].c[k].num, &bpow);
-                    bi_add(&acc.c[k].num, &acc.c[k].num, &term);
+                    bi_mul(&term, pnum, &bpow);
+                    bi_add(&ak->num, &ak->num, &term);
                 }
             }
         }
@@ -3868,10 +5419,11 @@ static void ra_rational_between(BrepBigRat *out, const BrepNumField *nf,
         }
         if (!a.is_nf) ra_bisect_once(nf, &a);
         if (!b.is_nf) ra_bisect_once(nf, &b);
-        if (nf->deg > 1 && (a.is_nf || b.is_nf)) {
+        if (nf->deg > 1 && (a.is_nf || b.is_nf) && br_cmp(&th_lo, &th_hi) < 0) {
             br_mid(&th_mid, &th_lo, &th_hi);
             i32 sm = nf_eval_minpoly_sgn(nf, &th_mid);
-            if (sm == slo) br_copy(&th_lo, &th_mid);
+            if (sm == 0) { br_copy(&th_lo, &th_mid); br_copy(&th_hi, &th_mid); }
+            else if (sm == slo) br_copy(&th_lo, &th_mid);
             else br_copy(&th_hi, &th_mid);
         }
     }
@@ -4710,16 +6262,57 @@ static void dop14_expand_box3(BrepDop14 *d, const BrepIvBox3 *b) {
 
 /* Sound BrepFb64 enclosure of an exact BrepNfElem (widened by 8 ULPs if irrational/non-dyadic) */
 static BrepFb64 fb64_from_nfe(const BrepNumField *nf, const BrepNfElem *e) {
-    double d = nfe_to_double(nf, e);
-    if (!isfinite(d)) return fb64_indet();
     /* Exact integer fast path */
-    if (nf->deg == 1 && e->c[0].den.len == 1 && bi_cdata(&e->c[0].den)[0] == 1u) {
+    if (nf->deg == 1u && e->deg == 1u && e->c[0].den.len == 1u && bi_cdata(&e->c[0].den)[0] == 1u) {
         u64 mag = 0;
         if (bi_fits_u64(&e->c[0].num, &mag) && mag < (1ULL << 59)) {
             i64 sv = (e->c[0].num.sign < 0) ? -(i64)mag : (i64)mag;
             return fb64_from_i64(sv);
         }
     }
+    if (nf->kind == BREP_NF_PRIMITIVE && e->deg > 1u) {
+        double th = nf->theta_approx;
+        bool th_ok = isfinite(th) &&
+                     ((th == 0.0)
+                      ? (br_cmp(&nf->theta_lo, &nf->theta_hi) == 0 && br_is_zero(&nf->theta_lo))
+                      : (fabs(th) >= 1e-290 && fabs(th) < 1e15));
+        if (!th_ok) return fb64_indet();
+        double mag = 0.0, p = 1.0;
+        bool mag_ok = true;
+        u32 lim = e->deg;
+        for (u32 i = 0; i < lim && mag_ok; i++) {
+            const BrepBigRat *cr = nfe_at_c(e, i);
+            if (!br_is_zero(cr)) {
+                double ci = br_to_double(cr);
+                if (!isfinite(ci) || fabs(ci) < 1e-290) { mag_ok = false; break; }
+                double term = ci * p;
+                if (!isfinite(term) || (p != 0.0 && fabs(term) < 1e-290)) { mag_ok = false; break; }
+                mag += fabs(term);
+            }
+            if (i + 1u < lim) {
+                p *= th;
+                if (!isfinite(p) || (th != 0.0 && fabs(p) < 1e-290)) { mag_ok = false; break; }
+            }
+        }
+        if (!mag_ok || !isfinite(mag)) return fb64_indet();
+        double d = nfe_to_double(nf, e);
+        if (!isfinite(d)) return fb64_indet();
+        double rad = 1e-12 * mag;
+        double lo = d, hi = d;
+        if (rad > 0.0) {
+            lo = d - rad;
+            hi = d + rad;
+        }
+        if (!isfinite(lo) || !isfinite(hi)) return fb64_indet();
+        for (int i = 0; i < 8; i++) {
+            lo = nextafter(lo, -INFINITY);
+            hi = nextafter(hi, INFINITY);
+        }
+        return fb64_from_key_interval(brep_f64_bits_to_key(f64_to_u64_bits(lo)),
+                                      brep_f64_bits_to_key(f64_to_u64_bits(hi)));
+    }
+    double d = nfe_to_double(nf, e);
+    if (!isfinite(d)) return fb64_indet();
     double lo = d, hi = d;
     for (int i = 0; i < 8; i++) {
         lo = nextafter(lo, -INFINITY);
@@ -7015,7 +8608,7 @@ u64 brep_make_extruded_poly_z_i64(BrepShell *sh, const i64 *xs, const i64 *ys,
     return rc;
 }
 
-static i32 nfe_cmp(const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b) {
+i32 nfe_cmp(const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b) {
     BrepNfElem diff; nfe_init(&diff, nf->deg);
     nfe_sub(&diff, nf, a, b);
     i32 s = nfe_sgn(nf, &diff);
@@ -8900,8 +10493,8 @@ static i32 uv_point_in_face_nf_ctx(BrepCtx *ctx, const BrepNumField *nf, const B
     bool is_rat = (nf->deg == 1);
     if (!is_rat) {
         is_rat = true;
-        for (u32 k = 1; k < nf->deg; k++) {
-            if (!br_is_zero(&u_nf->c[k])) { is_rat = false; break; }
+        for (u32 k = 1; k < nf->deg && k < u_nf->deg; k++) {
+            if (!br_is_zero(nfe_at_c(u_nf, k))) { is_rat = false; break; }
         }
     }
     return uv_point_in_face_nf_core_ctx(ctx, nf, f, u_nf, v_nf, is_rat ? &u_nf->c[0] : NULL);
@@ -9390,7 +10983,7 @@ static bool nfe_exact_sqrt(BrepNfElem *s_out, const BrepNumField *nf, const Brep
     if (nfe_sgn(nf, x) < 0) return false;
     /* Check if x is pure rational p/q = (sn/(sd*sf_d))^2 * (sf_n*sf_d) whose radical lives in nf! */
     bool is_pure_q = true;
-    for (u32 i = 1; i < d; i++) if (!br_is_zero(&x->c[i])) is_pure_q = false;
+    for (u32 i = 1; i < d && i < x->deg; i++) if (!br_is_zero(nfe_at_c(x, i))) is_pure_q = false;
     if (is_pure_q) {
         u64 nu, du;
         if (bi_fits_u64(&x->c[0].num, &nu) && bi_fits_u64(&x->c[0].den, &du) && du > 0ULL) {
@@ -10630,10 +12223,15 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
                                     BrepBigRat tlo, thi, tmp_hi;
                                     br_init(&tlo); br_init(&thi); br_init(&tmp_hi);
                                     bool used_hi48 = false;
-                                    if (nf->theta_approx > 0.0 && nf->theta_approx < 1e4) {
+                                    if (nf->theta_approx > -1e4 && nf->theta_approx < 1e4 &&
+                                        br_cmp(&nf->theta_lo, &nf->theta_hi) < 0) {
                                         i64 n0 = (i64)floor(nf->theta_approx * (double)(1ULL << 48)) - 1;
                                         br_set_i64(&tlo, n0, 1LL << 48); br_set_i64(&thi, n0 + 3, 1LL << 48);
-                                        if (nf_eval_minpoly_sgn(nf, &tlo) < 0 && nf_eval_minpoly_sgn(nf, &thi) > 0) used_hi48 = true;
+                                        if (br_cmp(&nf->theta_lo, &tlo) <= 0 && br_cmp(&thi, &nf->theta_hi) <= 0) {
+                                            i32 sl = nf_eval_minpoly_sgn(nf, &tlo);
+                                            i32 sh_s = nf_eval_minpoly_sgn(nf, &thi);
+                                            if (sl != 0 && sh_s != 0 && sl * sh_s < 0) used_hi48 = true;
+                                        }
                                     }
                                     if (!used_hi48) { br_copy(&tlo, &nf->theta_lo); br_copy(&thi, &nf->theta_hi); }
                                     nfe_eval_rat_iv(&crit_us[fk].val, &tlo, &thi, &wlo, &tmp_hi);
@@ -10650,10 +12248,15 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
                                     BrepBigRat tlo, thi, tmp_lo;
                                     br_init(&tlo); br_init(&thi); br_init(&tmp_lo);
                                     bool used_hi48 = false;
-                                    if (nf->theta_approx > 0.0 && nf->theta_approx < 1e4) {
+                                    if (nf->theta_approx > -1e4 && nf->theta_approx < 1e4 &&
+                                        br_cmp(&nf->theta_lo, &nf->theta_hi) < 0) {
                                         i64 n0 = (i64)floor(nf->theta_approx * (double)(1ULL << 48)) - 1;
                                         br_set_i64(&tlo, n0, 1LL << 48); br_set_i64(&thi, n0 + 3, 1LL << 48);
-                                        if (nf_eval_minpoly_sgn(nf, &tlo) < 0 && nf_eval_minpoly_sgn(nf, &thi) > 0) used_hi48 = true;
+                                        if (br_cmp(&nf->theta_lo, &tlo) <= 0 && br_cmp(&thi, &nf->theta_hi) <= 0) {
+                                            i32 sl = nf_eval_minpoly_sgn(nf, &tlo);
+                                            i32 sh_s = nf_eval_minpoly_sgn(nf, &thi);
+                                            if (sl != 0 && sh_s != 0 && sl * sh_s < 0) used_hi48 = true;
+                                        }
                                     }
                                     if (!used_hi48) { br_copy(&tlo, &nf->theta_lo); br_copy(&thi, &nf->theta_hi); }
                                     nfe_eval_rat_iv(&crit_us[fk].val, &tlo, &thi, &tmp_lo, &whi);
