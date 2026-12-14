@@ -188,16 +188,237 @@ def qZcbSubFn {var fn} : QFns var fn (.bits 16) RvcOut.qtype :=
         (quartz| uimmB) (quartz| uimmH))
       { valid := zcb.1, instr32 := zcb.2 : RvcOut.qtype })
 
+/-- Unified field-wise `RV32EC + Zcb` combinational decoder body: computes shared small control and
+operand fields (`valid`, `fmt`, `opc`, `f7`, `rd`, `rs1`, `rs2`, `fn3`, `imm12`) once and assembles
+the 32-bit instruction once (`0` FFs, `~-440 µm²` vs dual-decoder mux!). -/
+def qRvcZcbBody {var fn}
+    (q : QExpr var fn (.bits 2)) (f3 : QExpr var fn (.bits 3))
+    (b12 : QExpr var fn .bool) (subOp op2 : QExpr var fn (.bits 2))
+    (b6 : QExpr var fn .bool) (rs2p3 : QExpr var fn (.bits 3))
+    (rd5 rs2_5 rs1p rdp : QExpr var fn (.bits 5))
+    (immAddi4spn immLwSw : QExpr var fn (.bits 12))
+    (imm6 : QExpr var fn (.bits 6)) (imm12S : QExpr var fn (.bits 12))
+    (nz10 : QExpr var fn (.bits 10))
+    (immLwsp immSwsp uimmB uimmH : QExpr var fn (.bits 12))
+    (jOff21 : QExpr var fn (.bits 21)) (bOff13 : QExpr var fn (.bits 13)) :
+    QEExpr var fn (.pair .bool (.bits 32)) :=
+  (quartz|
+    let valid :=
+      if $q == 0#2 then
+        if $f3 == 0#3 then $immAddi4spn != 0#12
+        else if $f3 == 2#3 then 1#1
+        else if $f3 == 4#3 then
+          if $b12 == 0#1 then
+            if $subOp == 3#2 then (if $b6 == 0#1 then 1#1 else 0#1) else 1#1
+          else 0#1
+        else if $f3 == 6#3 then 1#1
+        else 0#1
+      else if $q == 1#2 then
+        if $f3 == 3#3 then (if $rd5 == 2#5 then $nz10 != 0#10 else $imm6 != 0#6)
+        else if $f3 == 4#3 then
+          if $subOp == 0#2 then (if $b12 == 0#1 then 1#1 else 0#1)
+          else if $subOp == 1#2 then (if $b12 == 0#1 then 1#1 else 0#1)
+          else if $subOp == 2#2 then 1#1
+          else if $b12 == 0#1 then 1#1
+          else if $op2 == 2#2 then 1#1
+          else if $op2 == 3#2 then
+            if $rs2p3 == 0#3 then 1#1
+            else if $rs2p3 == 1#3 then 1#1
+            else if $rs2p3 == 2#3 then 1#1
+            else if $rs2p3 == 3#3 then 1#1
+            else if $rs2p3 == 5#3 then 1#1
+            else 0#1
+          else 0#1
+        else 1#1
+      else if $q == 2#2 then
+        if $f3 == 0#3 then (if $b12 == 0#1 then 1#1 else 0#1)
+        else if $f3 == 2#3 then $rd5 != 0#5
+        else if $f3 == 4#3 then
+          if $b12 == 1#1 then 1#1
+          else if $rs2_5 != 0#5 then 1#1
+          else $rd5 != 0#5
+        else if $f3 == 6#3 then 1#1
+        else 0#1
+      else 0#1
+    let fmt :=
+      if $q == 0#2 then
+        if $f3 == 6#3 then 1#3
+        else if $f3 == 4#3 then
+          if $subOp == 2#2 then 1#3 else if $subOp == 3#2 then 1#3 else 0#3
+        else 0#3
+      else if $q == 1#2 then
+        if $f3 == 1#3 then 4#3
+        else if $f3 == 5#3 then 4#3
+        else if $f3 == 3#3 then (if $rd5 == 2#5 then 0#3 else 5#3)
+        else if $f3 == 6#3 then 3#3
+        else if $f3 == 7#3 then 3#3
+        else if $f3 == 4#3 then
+          if $subOp == 3#2 then
+            if $b12 == 0#1 then 2#3
+            else if $op2 == 2#2 then 2#3
+            else if $op2 == 3#2 then (if $rs2p3 == 2#3 then 2#3 else 0#3)
+            else 0#3
+          else 0#3
+        else 0#3
+      else
+        if $f3 == 6#3 then 1#3
+        else if $f3 == 4#3 then
+          if $rs2_5 != 0#5 then 2#3
+          else if $b12 == 1#1 then (if $rd5 == 0#5 then 6#3 else 0#3)
+          else 0#3
+        else 0#3
+    let opc :=
+      if fmt == 1#3 then 0x23#7
+      else if fmt == 2#3 then 0x33#7
+      else if $q == 0#2 then
+        if $f3 == 2#3 then 0x03#7 else if $f3 == 4#3 then 0x03#7 else 0x13#7
+      else if $q == 2#2 then
+        if $f3 == 2#3 then 0x03#7 else if $f3 == 4#3 then 0x67#7 else 0x13#7
+      else 0x13#7
+    let f7 :=
+      if $q == 1#2 then
+        if $b12 == 0#1 then (if $op2 == 0#2 then 0x20#7 else 0x00#7)
+        else if $op2 == 2#2 then 0x01#7
+        else 0x04#7
+      else 0x00#7
+    let rd :=
+      if $q == 0#2 then $rdp
+      else if $q == 1#2 then
+        if $f3 == 1#3 then 1#5
+        else if $f3 == 5#3 then 0#5
+        else if $f3 == 4#3 then $rs1p
+        else $rd5
+      else
+        if $f3 == 4#3 then
+          if $rs2_5 == 0#5 then (if $b12 == 1#1 then 1#5 else 0#5) else $rd5
+        else $rd5
+    let rs1 :=
+      if $q == 0#2 then (if $f3 == 0#3 then 2#5 else $rs1p)
+      else if $q == 1#2 then
+        if $f3 == 0#3 then $rd5
+        else if $f3 == 2#3 then 0#5
+        else if $f3 == 3#3 then 2#5
+        else $rs1p
+      else
+        if $f3 == 2#3 then 2#5
+        else if $f3 == 6#3 then 2#5
+        else if $f3 == 4#3 then
+          if $b12 == 0#1 then (if $rs2_5 != 0#5 then 0#5 else $rd5) else $rd5
+        else $rd5
+    let rs2 :=
+      if $q == 0#2 then $rdp
+      else if $q == 1#2 then
+        if $b12 == 1#1 then (if $op2 == 3#2 then 0#5 else $rdp) else $rdp
+      else $rs2_5
+    let fn3 :=
+      if $q == 0#2 then
+        if $f3 == 0#3 then 0#3
+        else if $f3 == 4#3 then
+          if $subOp == 0#2 then 4#3
+          else if $subOp == 1#2 then (if $b6 == 0#1 then 5#3 else 1#3)
+          else if $subOp == 2#2 then 0#3
+          else 1#3
+        else 2#3
+      else if $q == 1#2 then
+        if $f3 == 7#3 then 1#3
+        else if $f3 == 4#3 then
+          if $subOp == 0#2 then 5#3
+          else if $subOp == 1#2 then 5#3
+          else if $subOp == 2#2 then 7#3
+          else if $b12 == 0#1 then
+            if $op2 == 0#2 then 0#3
+            else if $op2 == 1#2 then 4#3
+            else if $op2 == 2#2 then 6#3
+            else 7#3
+          else if $op2 == 2#2 then 0#3
+          else if $rs2p3 == 0#3 then 7#3
+          else if $rs2p3 == 1#3 then 1#3
+          else if $rs2p3 == 3#3 then 1#3
+          else 4#3
+        else 0#3
+      else
+        if $f3 == 0#3 then 1#3
+        else if $f3 == 4#3 then 0#3
+        else 2#3
+    let imm12 :=
+      if $q == 0#2 then
+        if $f3 == 0#3 then $immAddi4spn
+        else if $f3 == 4#3 then
+          if $subOp == 0#2 then $uimmB
+          else if $subOp == 2#2 then $uimmB
+          else $uimmH
+        else $immLwSw
+      else if $q == 1#2 then
+        if $f3 == 3#3 then sext(12, $nz10)
+        else if $f3 == 4#3 then
+          if $subOp == 0#2 then (0#7 ++ $rs2_5)
+          else if $subOp == 1#2 then (0x20#7 ++ $rs2_5)
+          else if $subOp == 2#2 then $imm12S
+          else if $rs2p3 == 0#3 then 0x0FF#12
+          else if $rs2p3 == 1#3 then 0x604#12
+          else if $rs2p3 == 3#3 then 0x605#12
+          else 0xFFF#12
+        else $imm12S
+      else
+        if $f3 == 0#3 then (0#7 ++ $rs2_5)
+        else if $f3 == 2#3 then $immLwsp
+        else if $f3 == 6#3 then $immSwsp
+        else 0#12
+    let raw32 :=
+      if fmt == 0#3 then
+        $(qEncI (quartz| imm12) (quartz| rs1) (quartz| fn3) (quartz| rd) (quartz| opc))
+      else if fmt == 1#3 then
+        $(qEncS (quartz| imm12) (quartz| rs2) (quartz| rs1) (quartz| fn3) (quartz| opc))
+      else if fmt == 2#3 then
+        $(qEncR (quartz| f7) (quartz| rs2) (quartz| rs1) (quartz| fn3) (quartz| rd) (quartz| opc))
+      else if fmt == 3#3 then
+        $(qEncB bOff13 (quartz| 0#5) (quartz| rs1) (quartz| fn3))
+      else if fmt == 4#3 then
+        $(qEncJ jOff21 (quartz| rd))
+      else if fmt == 5#3 then
+        $(qEncU (quartz| sext(20, $imm6)) (quartz| rd) (quartz| 0x37#7))
+      else 0x00100073#32
+    if valid then (1#1, raw32) else (0#1, 0#32))
+
 /-- Synthesizable combinational Quartz `RV32EC + Zcb` `16 → 32` decompressor (`QFns`).
-Composes `qRvcDecomp` with `qZcbSubFn` via `bindQFns` (zero duplication, `0` FFs). -/
+Unified single-pass field-wise decoder sharing all operand/opcode/immediate wires (`0` FFs). -/
 def qRvcZcbDecomp {var fn} : QFns var fn (.bits 16) RvcOut.qtype :=
-  bindQFns (qRvcDecomp (var := var) (fn := fn)) fun rvcFn =>
-  bindQFns (qZcbSubFn (var := var) (fn := fn)) fun zcbFn =>
   (quartz|
     fn rvc_zcb_decomp (h) :=
-      let base := $rvcFn(h)
-      let zcb := $zcbFn(h)
-      if base.valid then base else zcb)
+      let q := slice(h, 0, 2)
+      let f3 := slice(h, 13, 3)
+      let b12 := slice(h, 12, 1)
+      let subOp := slice(h, 10, 2)
+      let op2 := slice(h, 5, 2)
+      let b6 := slice(h, 6, 1)
+      let b5 := slice(h, 5, 1)
+      let rs2p3 := slice(h, 2, 3)
+      let rd5 := slice(h, 7, 5)
+      let rs2_5 := slice(h, 2, 5)
+      let rs1p := 1#2 ++ slice(h, 7, 3)
+      let rdp := 1#2 ++ slice(h, 2, 3)
+      let immAddi4spn :=
+        ((((0#2 ++ slice(h, 7, 4)) ++ slice(h, 11, 2)) ++ b5) ++ b6) ++ 0#2
+      let immLwSw := (((0#5 ++ b5) ++ slice(h, 10, 3)) ++ b6) ++ 0#2
+      let imm6 := b12 ++ rs2_5
+      let imm12S := sext(12, imm6)
+      let nz10 := ((((b12 ++ slice(h, 3, 2)) ++ b5) ++ slice(h, 2, 1)) ++ b6) ++ 0#4
+      let immLwsp := (((0#4 ++ slice(h, 2, 2)) ++ b12) ++ slice(h, 4, 3)) ++ 0#2
+      let immSwsp := ((0#4 ++ slice(h, 7, 2)) ++ slice(h, 9, 4)) ++ 0#2
+      let uimmB := (0#10 ++ b5) ++ b6
+      let uimmH := (0#10 ++ b5) ++ 0#1
+      let jOff12 :=
+        (((((((b12 ++ slice(h, 8, 1)) ++ slice(h, 9, 2)) ++ b6) ++
+          slice(h, 7, 1)) ++ slice(h, 2, 1)) ++ slice(h, 11, 1)) ++ slice(h, 3, 3)) ++ 0#1
+      let jOff21 := sext(21, jOff12)
+      let bOff9 := ((((b12 ++ op2) ++ slice(h, 2, 1)) ++ subOp) ++ slice(h, 3, 2)) ++ 0#1
+      let bOff13 := sext(13, bOff9)
+      let res := $(qRvcZcbBody (quartz| q) (quartz| f3) (quartz| b12) (quartz| subOp)
+        (quartz| op2) (quartz| b6) (quartz| rs2p3) (quartz| rd5) (quartz| rs2_5)
+        (quartz| rs1p) (quartz| rdp) (quartz| immAddi4spn) (quartz| immLwSw)
+        (quartz| imm6) (quartz| imm12S) (quartz| nz10) (quartz| immLwsp) (quartz| immSwsp)
+        (quartz| uimmB) (quartz| uimmH) (quartz| jOff21) (quartz| bOff13))
+      { valid := res.1, instr32 := res.2 : RvcOut.qtype })
 
 /-! ## 3. Machine-Checked Proofs & Exhaustive `Zcb` Vector Audits (`<= std3`) -/
 
@@ -263,6 +484,262 @@ private theorem qZcbSubFn_eq_spec (h : BitVec 16) :
   · exact ⟨rfl, rfl⟩
   · exact ⟨rfl, rfl⟩
 
+private theorem qRvcZcbBody_q0
+    (f3 : BitVec 3) (b12 : BitVec 1) (subOp op2 : BitVec 2)
+    (b6 : BitVec 1) (rs2p3 : BitVec 3) (rd5 rs2_5 rs1p rdp : BitVec 5)
+    (immAddi4spn immLwSw : BitVec 12) (imm6 : BitVec 6) (imm12S : BitVec 12)
+    (nz10 : BitVec 10) (immLwsp immSwsp uimmB uimmH : BitVec 12)
+    (jOff21 : BitVec 21) (bOff13 : BitVec 13) :
+    let out := (qRvcZcbBody (var := QType.interp) (fn := QType.interpFn)
+      (.var 0#2) (.var f3) (.var b12) (.var subOp) (.var op2) (.var b6) (.var rs2p3)
+      (.var rd5) (.var rs2_5) (.var rs1p) (.var rdp) (.var immAddi4spn) (.var immLwSw)
+      (.var imm6) (.var imm12S) (.var nz10) (.var immLwsp) (.var immSwsp)
+      (.var uimmB) (.var uimmH) (.var jOff21) (.var bOff13)).interp
+    let rvcSpec : Option (BitVec 32) :=
+      if f3 == 0#3 then
+        if immAddi4spn == 0#12 then none
+        else some (Spec.encI immAddi4spn 2#5 0#3 rdp Rv32iSpec.opcOpImm)
+      else if f3 == 2#3 then some (Spec.encI immLwSw rs1p 2#3 rdp Spec.opcLoad)
+      else if f3 == 6#3 then some (Spec.encS immLwSw rdp rs1p 2#3 Spec.opcStore)
+      else none
+    let zcbSpec : Option (BitVec 32) :=
+      if f3 == 4#3 then
+        if b12 == 0#1 then
+          if subOp == 0#2 then some (Spec.encI uimmB rs1p 4#3 rdp Spec.opcLoad)
+          else if subOp == 1#2 then
+            if b6 == 0#1 then some (Spec.encI uimmH rs1p 5#3 rdp Spec.opcLoad)
+            else some (Spec.encI uimmH rs1p 1#3 rdp Spec.opcLoad)
+          else if subOp == 2#2 then some (Spec.encS uimmB rdp rs1p 0#3 Spec.opcStore)
+          else if b6 == 0#1 then some (Spec.encS uimmH rdp rs1p 1#3 Spec.opcStore)
+          else none
+        else none
+      else none
+    match (match rvcSpec with | some w => some w | none => zcbSpec) with
+    | some i32 => out.1 = 1#1 ∧ out.2 = i32
+    | none     => out.1 = 0#1 ∧ out.2 = 0#32 := by
+  rcases bv3_cases f3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · cases hA : (immAddi4spn == 0#12) <;>
+      (dsimp only [qRvcZcbBody, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp];
+       simp only [bne, hA]; exact ⟨rfl, rfl⟩)
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · rcases bv1_cases b12 with rfl | rfl
+    · rcases bv2_cases subOp with rfl | rfl | rfl | rfl
+      · exact ⟨rfl, rfl⟩
+      · rcases bv1_cases b6 with rfl | rfl <;> exact ⟨rfl, rfl⟩
+      · exact ⟨rfl, rfl⟩
+      · rcases bv1_cases b6 with rfl | rfl <;> exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+
+private theorem qRvcZcbBody_q1_f3_3
+    (b12 : BitVec 1) (subOp op2 : BitVec 2)
+    (b6 : BitVec 1) (rs2p3 : BitVec 3) (rd5 rs2_5 rs1p rdp : BitVec 5)
+    (immAddi4spn immLwSw : BitVec 12) (imm6 : BitVec 6) (imm12S : BitVec 12)
+    (nz10 : BitVec 10) (immLwsp immSwsp uimmB uimmH : BitVec 12)
+    (jOff21 : BitVec 21) (bOff13 : BitVec 13) :
+    let out := (qRvcZcbBody (var := QType.interp) (fn := QType.interpFn)
+      (.var 1#2) (.var 3#3) (.var b12) (.var subOp) (.var op2) (.var b6) (.var rs2p3)
+      (.var rd5) (.var rs2_5) (.var rs1p) (.var rdp) (.var immAddi4spn) (.var immLwSw)
+      (.var imm6) (.var imm12S) (.var nz10) (.var immLwsp) (.var immSwsp)
+      (.var uimmB) (.var uimmH) (.var jOff21) (.var bOff13)).interp
+    let rvcSpec : Option (BitVec 32) :=
+      if rd5 == 2#5 then
+        if nz10 == 0#10 then none
+        else some (Spec.encI (nz10.signExtend 12) 2#5 0#3 2#5 Rv32iSpec.opcOpImm)
+      else
+        if imm6 == 0#6 then none
+        else some (Spec.encU (imm6.signExtend 20) rd5 Rv32iSpec.opcLui)
+    match (match rvcSpec with | some w => some w | none => (none : Option (BitVec 32))) with
+    | some i32 => out.1 = 1#1 ∧ out.2 = i32
+    | none     => out.1 = 0#1 ∧ out.2 = 0#32 := by
+  by_cases hRd2 : rd5 = 2#5
+  · subst hRd2
+    cases hNz : (nz10 == 0#10) <;>
+      (dsimp only [qRvcZcbBody, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp];
+       simp only [bne, hNz]; exact ⟨rfl, rfl⟩)
+  · have hBeq : (rd5 == 2#5) = false := beq_false_of_ne hRd2
+    cases hI6 : (imm6 == 0#6) <;>
+      (dsimp only [qRvcZcbBody, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp];
+       simp only [bne, hBeq, hI6]; exact ⟨rfl, rfl⟩)
+
+private theorem qRvcZcbBody_q1
+    (f3 : BitVec 3) (b12 : BitVec 1) (subOp op2 : BitVec 2)
+    (b6 : BitVec 1) (rs2p3 : BitVec 3) (rd5 rs2_5 rs1p rdp : BitVec 5)
+    (immAddi4spn immLwSw : BitVec 12) (imm6 : BitVec 6) (imm12S : BitVec 12)
+    (nz10 : BitVec 10) (immLwsp immSwsp uimmB uimmH : BitVec 12)
+    (jOff21 : BitVec 21) (bOff13 : BitVec 13) :
+    let out := (qRvcZcbBody (var := QType.interp) (fn := QType.interpFn)
+      (.var 1#2) (.var f3) (.var b12) (.var subOp) (.var op2) (.var b6) (.var rs2p3)
+      (.var rd5) (.var rs2_5) (.var rs1p) (.var rdp) (.var immAddi4spn) (.var immLwSw)
+      (.var imm6) (.var imm12S) (.var nz10) (.var immLwsp) (.var immSwsp)
+      (.var uimmB) (.var uimmH) (.var jOff21) (.var bOff13)).interp
+    let rvcSpec : Option (BitVec 32) :=
+      if f3 == 0#3 then some (Spec.encI imm12S rd5 0#3 rd5 Rv32iSpec.opcOpImm)
+      else if f3 == 1#3 then some (Spec.encJ jOff21 1#5)
+      else if f3 == 2#3 then some (Spec.encI imm12S 0#5 0#3 rd5 Rv32iSpec.opcOpImm)
+      else if f3 == 3#3 then
+        if rd5 == 2#5 then
+          if nz10 == 0#10 then none
+          else some (Spec.encI (nz10.signExtend 12) 2#5 0#3 2#5 Rv32iSpec.opcOpImm)
+        else
+          if imm6 == 0#6 then none
+          else some (Spec.encU (imm6.signExtend 20) rd5 Rv32iSpec.opcLui)
+      else if f3 == 4#3 then
+        if subOp == 0#2 then
+          if b12 != 0#1 then none
+          else some (Spec.encI (0#7 ++ rs2_5) rs1p 5#3 rs1p Rv32iSpec.opcOpImm)
+        else if subOp == 1#2 then
+          if b12 != 0#1 then none
+          else some (Spec.encI (0x20#7 ++ rs2_5) rs1p 5#3 rs1p Rv32iSpec.opcOpImm)
+        else if subOp == 2#2 then some (Spec.encI imm12S rs1p 7#3 rs1p Rv32iSpec.opcOpImm)
+        else
+          if b12 != 0#1 then none
+          else if op2 == 0#2 then some (Spec.encR 0x20#7 rdp rs1p 0#3 rs1p Rv32iSpec.opcOp)
+          else if op2 == 1#2 then some (Spec.encR 0x00#7 rdp rs1p 4#3 rs1p Rv32iSpec.opcOp)
+          else if op2 == 2#2 then some (Spec.encR 0x00#7 rdp rs1p 6#3 rs1p Rv32iSpec.opcOp)
+          else some (Spec.encR 0x00#7 rdp rs1p 7#3 rs1p Rv32iSpec.opcOp)
+      else if f3 == 5#3 then some (Spec.encJ jOff21 0#5)
+      else if f3 == 6#3 then some (Spec.encB bOff13 0#5 rs1p 0#3)
+      else some (Spec.encB bOff13 0#5 rs1p 1#3)
+    let zcbSpec : Option (BitVec 32) :=
+      if f3 == 4#3 then
+        if b12 == 1#1 then
+          if subOp == 3#2 then
+            if op2 == 2#2 then some (Spec.encR 0x01#7 rdp rs1p 0#3 rs1p Rv32iSpec.opcOp)
+            else if op2 == 3#2 then
+              if rs2p3 == 0#3 then some (Spec.encI 0x0FF#12 rs1p 7#3 rs1p Rv32iSpec.opcOpImm)
+              else if rs2p3 == 1#3 then some (Spec.encI 0x604#12 rs1p 1#3 rs1p Rv32iSpec.opcOpImm)
+              else if rs2p3 == 2#3 then some (Spec.encR 0x04#7 0#5 rs1p 4#3 rs1p Rv32iSpec.opcOp)
+              else if rs2p3 == 3#3 then some (Spec.encI 0x605#12 rs1p 1#3 rs1p Rv32iSpec.opcOpImm)
+              else if rs2p3 == 5#3 then some (Spec.encI 0xFFF#12 rs1p 4#3 rs1p Rv32iSpec.opcOpImm)
+              else none
+            else none
+          else none
+        else none
+      else none
+    match (match rvcSpec with | some w => some w | none => zcbSpec) with
+    | some i32 => out.1 = 1#1 ∧ out.2 = i32
+    | none     => out.1 = 0#1 ∧ out.2 = 0#32 := by
+  rcases bv3_cases f3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · exact qRvcZcbBody_q1_f3_3 b12 subOp op2 b6 rs2p3 rd5 rs2_5 rs1p rdp
+      immAddi4spn immLwSw imm6 imm12S nz10 immLwsp immSwsp uimmB uimmH jOff21 bOff13
+  · rcases bv2_cases subOp with rfl | rfl | rfl | rfl
+    · rcases bv1_cases b12 with rfl | rfl <;> exact ⟨rfl, rfl⟩
+    · rcases bv1_cases b12 with rfl | rfl <;> exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+    · rcases bv1_cases b12 with rfl | rfl
+      · rcases bv2_cases op2 with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
+      · rcases bv2_cases op2 with rfl | rfl | rfl | rfl
+        · exact ⟨rfl, rfl⟩
+        · exact ⟨rfl, rfl⟩
+        · exact ⟨rfl, rfl⟩
+        · rcases bv3_cases rs2p3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+            exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+
+private theorem qRvcZcbBody_q2_f3_4
+    (b12 : BitVec 1) (subOp op2 : BitVec 2)
+    (b6 : BitVec 1) (rs2p3 : BitVec 3) (rd5 rs2_5 rs1p rdp : BitVec 5)
+    (immAddi4spn immLwSw : BitVec 12) (imm6 : BitVec 6) (imm12S : BitVec 12)
+    (nz10 : BitVec 10) (immLwsp immSwsp uimmB uimmH : BitVec 12)
+    (jOff21 : BitVec 21) (bOff13 : BitVec 13) :
+    let out := (qRvcZcbBody (var := QType.interp) (fn := QType.interpFn)
+      (.var 2#2) (.var 4#3) (.var b12) (.var subOp) (.var op2) (.var b6) (.var rs2p3)
+      (.var rd5) (.var rs2_5) (.var rs1p) (.var rdp) (.var immAddi4spn) (.var immLwSw)
+      (.var imm6) (.var imm12S) (.var nz10) (.var immLwsp) (.var immSwsp)
+      (.var uimmB) (.var uimmH) (.var jOff21) (.var bOff13)).interp
+    let rvcSpec : Option (BitVec 32) :=
+      if b12 == 0#1 then
+        if rs2_5 == 0#5 then
+          if rd5 == 0#5 then none
+          else some (Spec.encI 0#12 rd5 0#3 0#5 Rv32iSpec.opcJalr)
+        else some (Spec.encR 0#7 rs2_5 0#5 0#3 rd5 Rv32iSpec.opcOp)
+      else
+        if rs2_5 == 0#5 then
+          if rd5 == 0#5 then some 0x00100073#32
+          else some (Spec.encI 0#12 rd5 0#3 1#5 Rv32iSpec.opcJalr)
+        else some (Spec.encR 0#7 rs2_5 rd5 0#3 rd5 Rv32iSpec.opcOp)
+    match (match rvcSpec with | some w => some w | none => (none : Option (BitVec 32))) with
+    | some i32 => out.1 = 1#1 ∧ out.2 = i32
+    | none     => out.1 = 0#1 ∧ out.2 = 0#32 := by
+  rcases bv1_cases b12 with rfl | rfl
+  · by_cases hRs : rs2_5 = 0#5
+    · subst hRs
+      by_cases hRd : rd5 = 0#5
+      · subst hRd; exact ⟨rfl, rfl⟩
+      · have hBeq : (rd5 == 0#5) = false := beq_false_of_ne hRd
+        dsimp only [qRvcZcbBody, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp]
+        simp only [bne, hBeq]; exact ⟨rfl, rfl⟩
+    · have hBeq : (rs2_5 == 0#5) = false := beq_false_of_ne hRs
+      dsimp only [qRvcZcbBody, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp]
+      simp only [bne, hBeq]; exact ⟨rfl, rfl⟩
+  · by_cases hRs : rs2_5 = 0#5
+    · subst hRs
+      by_cases hRd : rd5 = 0#5
+      · subst hRd; exact ⟨rfl, rfl⟩
+      · have hBeq : (rd5 == 0#5) = false := beq_false_of_ne hRd
+        dsimp only [qRvcZcbBody, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp]
+        simp only [hBeq]; exact ⟨rfl, rfl⟩
+    · have hBeq : (rs2_5 == 0#5) = false := beq_false_of_ne hRs
+      dsimp only [qRvcZcbBody, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp]
+      simp only [bne, hBeq]; exact ⟨rfl, rfl⟩
+
+private theorem qRvcZcbBody_q2
+    (f3 : BitVec 3) (b12 : BitVec 1) (subOp op2 : BitVec 2)
+    (b6 : BitVec 1) (rs2p3 : BitVec 3) (rd5 rs2_5 rs1p rdp : BitVec 5)
+    (immAddi4spn immLwSw : BitVec 12) (imm6 : BitVec 6) (imm12S : BitVec 12)
+    (nz10 : BitVec 10) (immLwsp immSwsp uimmB uimmH : BitVec 12)
+    (jOff21 : BitVec 21) (bOff13 : BitVec 13) :
+    let out := (qRvcZcbBody (var := QType.interp) (fn := QType.interpFn)
+      (.var 2#2) (.var f3) (.var b12) (.var subOp) (.var op2) (.var b6) (.var rs2p3)
+      (.var rd5) (.var rs2_5) (.var rs1p) (.var rdp) (.var immAddi4spn) (.var immLwSw)
+      (.var imm6) (.var imm12S) (.var nz10) (.var immLwsp) (.var immSwsp)
+      (.var uimmB) (.var uimmH) (.var jOff21) (.var bOff13)).interp
+    let rvcSpec : Option (BitVec 32) :=
+      if f3 == 0#3 then
+        if b12 != 0#1 then none
+        else some (Spec.encI (0#7 ++ rs2_5) rd5 1#3 rd5 Rv32iSpec.opcOpImm)
+      else if f3 == 2#3 then
+        if rd5 == 0#5 then none
+        else some (Spec.encI immLwsp 2#5 2#3 rd5 Spec.opcLoad)
+      else if f3 == 4#3 then
+        if b12 == 0#1 then
+          if rs2_5 == 0#5 then
+            if rd5 == 0#5 then none
+            else some (Spec.encI 0#12 rd5 0#3 0#5 Rv32iSpec.opcJalr)
+          else some (Spec.encR 0#7 rs2_5 0#5 0#3 rd5 Rv32iSpec.opcOp)
+        else
+          if rs2_5 == 0#5 then
+            if rd5 == 0#5 then some 0x00100073#32
+            else some (Spec.encI 0#12 rd5 0#3 1#5 Rv32iSpec.opcJalr)
+          else some (Spec.encR 0#7 rs2_5 rd5 0#3 rd5 Rv32iSpec.opcOp)
+      else if f3 == 6#3 then some (Spec.encS immSwsp rs2_5 2#5 2#3 Spec.opcStore)
+      else none
+    match (match rvcSpec with | some w => some w | none => (none : Option (BitVec 32))) with
+    | some i32 => out.1 = 1#1 ∧ out.2 = i32
+    | none     => out.1 = 0#1 ∧ out.2 = 0#32 := by
+  rcases bv3_cases f3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · rcases bv1_cases b12 with rfl | rfl <;> exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · cases hRd : (rd5 == 0#5) <;>
+      (dsimp only [qRvcZcbBody, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp];
+       simp only [bne, hRd]; exact ⟨rfl, rfl⟩)
+  · exact ⟨rfl, rfl⟩
+  · exact qRvcZcbBody_q2_f3_4 b12 subOp op2 b6 rs2p3 rd5 rs2_5 rs1p rdp
+      immAddi4spn immLwSw imm6 imm12S nz10 immLwsp immSwsp uimmB uimmH jOff21 bOff13
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+
 /-- **Bit-Exact `RV32EC + Zcb` Decompressor Equivalence (`qRvcZcbDecomp_eq_spec`, `<= std3`):**
 For EVERY `h : BitVec 16`, `qRvcZcbDecomp.interp h` agrees bit-for-bit with `rvcZcbExpand h`! -/
 theorem qRvcZcbDecomp_eq_spec (h : BitVec 16) :
@@ -270,33 +747,73 @@ theorem qRvcZcbDecomp_eq_spec (h : BitVec 16) :
     match rvcZcbExpand h with
     | some i32 => out.valid = 1#1 ∧ out.instr32 = i32
     | none     => out.valid = 0#1 ∧ out.instr32 = 0#32 := by
-  have hBase := qRvcDecomp_eq_spec h
-  have hZcb := qZcbSubFn_eq_spec h
-  have hStep : (qRvcZcbDecomp (var := QType.interp) (fn := QType.interpFn)).interp h =
-      (let base := (qRvcDecomp (var := QType.interp) (fn := QType.interpFn)).interp h
-       let zcb := (qZcbSubFn (var := QType.interp) (fn := QType.interpFn)).interp h
-       if (base.1 != 0#1) = true then base else zcb) := by
-    unfold qRvcZcbDecomp
-    rw [bindQFns_interp, bindQFns_interp]
-    rfl
-  dsimp only [rvcZcbExpand]
-  rw [hStep]
-  dsimp only at hBase hZcb ⊢
-  generalize (qRvcDecomp (var := QType.interp) (fn := QType.interpFn)).interp h = base at hBase ⊢
-  generalize (qZcbSubFn (var := QType.interp) (fn := QType.interpFn)).interp h = zcb at hZcb ⊢
-  rcases base with ⟨bv, bi, ⟨⟩⟩
-  rcases zcb with ⟨zv, zi, ⟨⟩⟩
-  dsimp only [RvcOut.ofQ, RvcOut.qtype, QType.default, QType.defaultStruct] at hBase hZcb ⊢
-  cases hExp : Spec.rvcExpand h with
-  | some w =>
-    rw [hExp] at hBase
-    rcases hBase with ⟨hv, hi⟩
-    subst hv; subst hi
+  dsimp only [qRvcZcbDecomp, rvcZcbExpand, Spec.rvcExpand, zcbExpand, Spec.rvcRegPrime,
+    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+    QPath.get, QPath.upd, QType.structUpdAt, RvcOut.qtype, RvcOut.ofQ,
+    QType.default, QType.defaultStruct]
+  rcases bv2_cases (h.extractLsb' 0 2) with hq | hq | hq | hq
+  · simp only [hq]
+    exact qRvcZcbBody_q0 (h.extractLsb' 13 3) (h.extractLsb' 12 1) (h.extractLsb' 10 2)
+      (h.extractLsb' 5 2) (h.extractLsb' 6 1) (h.extractLsb' 2 3) (h.extractLsb' 7 5)
+      (h.extractLsb' 2 5) (1#2 ++ h.extractLsb' 7 3) (1#2 ++ h.extractLsb' 2 3)
+      (0#2 ++ h.extractLsb' 7 4 ++ h.extractLsb' 11 2 ++ h.extractLsb' 5 1 ++
+        h.extractLsb' 6 1 ++ 0#2)
+      (0#5 ++ h.extractLsb' 5 1 ++ h.extractLsb' 10 3 ++ h.extractLsb' 6 1 ++ 0#2)
+      (h.extractLsb' 12 1 ++ h.extractLsb' 2 5)
+      ((h.extractLsb' 12 1 ++ h.extractLsb' 2 5).signExtend 12)
+      (h.extractLsb' 12 1 ++ h.extractLsb' 3 2 ++ h.extractLsb' 5 1 ++
+        h.extractLsb' 2 1 ++ h.extractLsb' 6 1 ++ 0#4)
+      (0#4 ++ h.extractLsb' 2 2 ++ h.extractLsb' 12 1 ++ h.extractLsb' 4 3 ++ 0#2)
+      (0#4 ++ h.extractLsb' 7 2 ++ h.extractLsb' 9 4 ++ 0#2)
+      ((0#10 ++ h.extractLsb' 5 1) ++ h.extractLsb' 6 1)
+      ((0#10 ++ h.extractLsb' 5 1) ++ 0#1)
+      ((h.extractLsb' 12 1 ++ h.extractLsb' 8 1 ++ h.extractLsb' 9 2 ++
+        h.extractLsb' 6 1 ++ h.extractLsb' 7 1 ++ h.extractLsb' 2 1 ++
+        h.extractLsb' 11 1 ++ h.extractLsb' 3 3 ++ 0#1).signExtend 21)
+      ((h.extractLsb' 12 1 ++ h.extractLsb' 5 2 ++ h.extractLsb' 2 1 ++
+        h.extractLsb' 10 2 ++ h.extractLsb' 3 2 ++ 0#1).signExtend 13)
+  · simp only [hq]
+    exact qRvcZcbBody_q1 (h.extractLsb' 13 3) (h.extractLsb' 12 1) (h.extractLsb' 10 2)
+      (h.extractLsb' 5 2) (h.extractLsb' 6 1) (h.extractLsb' 2 3) (h.extractLsb' 7 5)
+      (h.extractLsb' 2 5) (1#2 ++ h.extractLsb' 7 3) (1#2 ++ h.extractLsb' 2 3)
+      (0#2 ++ h.extractLsb' 7 4 ++ h.extractLsb' 11 2 ++ h.extractLsb' 5 1 ++
+        h.extractLsb' 6 1 ++ 0#2)
+      (0#5 ++ h.extractLsb' 5 1 ++ h.extractLsb' 10 3 ++ h.extractLsb' 6 1 ++ 0#2)
+      (h.extractLsb' 12 1 ++ h.extractLsb' 2 5)
+      ((h.extractLsb' 12 1 ++ h.extractLsb' 2 5).signExtend 12)
+      (h.extractLsb' 12 1 ++ h.extractLsb' 3 2 ++ h.extractLsb' 5 1 ++
+        h.extractLsb' 2 1 ++ h.extractLsb' 6 1 ++ 0#4)
+      (0#4 ++ h.extractLsb' 2 2 ++ h.extractLsb' 12 1 ++ h.extractLsb' 4 3 ++ 0#2)
+      (0#4 ++ h.extractLsb' 7 2 ++ h.extractLsb' 9 4 ++ 0#2)
+      ((0#10 ++ h.extractLsb' 5 1) ++ h.extractLsb' 6 1)
+      ((0#10 ++ h.extractLsb' 5 1) ++ 0#1)
+      ((h.extractLsb' 12 1 ++ h.extractLsb' 8 1 ++ h.extractLsb' 9 2 ++
+        h.extractLsb' 6 1 ++ h.extractLsb' 7 1 ++ h.extractLsb' 2 1 ++
+        h.extractLsb' 11 1 ++ h.extractLsb' 3 3 ++ 0#1).signExtend 21)
+      ((h.extractLsb' 12 1 ++ h.extractLsb' 5 2 ++ h.extractLsb' 2 1 ++
+        h.extractLsb' 10 2 ++ h.extractLsb' 3 2 ++ 0#1).signExtend 13)
+  · simp only [hq]
+    exact qRvcZcbBody_q2 (h.extractLsb' 13 3) (h.extractLsb' 12 1) (h.extractLsb' 10 2)
+      (h.extractLsb' 5 2) (h.extractLsb' 6 1) (h.extractLsb' 2 3) (h.extractLsb' 7 5)
+      (h.extractLsb' 2 5) (1#2 ++ h.extractLsb' 7 3) (1#2 ++ h.extractLsb' 2 3)
+      (0#2 ++ h.extractLsb' 7 4 ++ h.extractLsb' 11 2 ++ h.extractLsb' 5 1 ++
+        h.extractLsb' 6 1 ++ 0#2)
+      (0#5 ++ h.extractLsb' 5 1 ++ h.extractLsb' 10 3 ++ h.extractLsb' 6 1 ++ 0#2)
+      (h.extractLsb' 12 1 ++ h.extractLsb' 2 5)
+      ((h.extractLsb' 12 1 ++ h.extractLsb' 2 5).signExtend 12)
+      (h.extractLsb' 12 1 ++ h.extractLsb' 3 2 ++ h.extractLsb' 5 1 ++
+        h.extractLsb' 2 1 ++ h.extractLsb' 6 1 ++ 0#4)
+      (0#4 ++ h.extractLsb' 2 2 ++ h.extractLsb' 12 1 ++ h.extractLsb' 4 3 ++ 0#2)
+      (0#4 ++ h.extractLsb' 7 2 ++ h.extractLsb' 9 4 ++ 0#2)
+      ((0#10 ++ h.extractLsb' 5 1) ++ h.extractLsb' 6 1)
+      ((0#10 ++ h.extractLsb' 5 1) ++ 0#1)
+      ((h.extractLsb' 12 1 ++ h.extractLsb' 8 1 ++ h.extractLsb' 9 2 ++
+        h.extractLsb' 6 1 ++ h.extractLsb' 7 1 ++ h.extractLsb' 2 1 ++
+        h.extractLsb' 11 1 ++ h.extractLsb' 3 3 ++ 0#1).signExtend 21)
+      ((h.extractLsb' 12 1 ++ h.extractLsb' 5 2 ++ h.extractLsb' 2 1 ++
+        h.extractLsb' 10 2 ++ h.extractLsb' 3 2 ++ 0#1).signExtend 13)
+  · simp only [hq]
     exact ⟨rfl, rfl⟩
-  | none =>
-    rw [hExp] at hBase
-    subst hBase
-    simpa only [show (0#1 != 0#1) = false from rfl, Bool.false_eq_true, ↓reduceIte] using hZcb
 
 /-- Invalid and Quadrant-11 halfwords always output `{ valid := 0#1, instr32 := 0#32 }`
 (`<= std3`). -/

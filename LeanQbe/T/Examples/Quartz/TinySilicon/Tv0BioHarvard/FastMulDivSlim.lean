@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Quartz.DbWf
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.FastMulDiv
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.FastMulDivProofs
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath
 public import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -58,6 +59,32 @@ open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.FastMulDiv
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.FastMulDivProofs
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath
+
+public section
+
+-- Registered `M8Slim` shared-adder request bundle (`74` bits) emitted BEFORE `CoreHarvard`
+-- so `M8Slim` can fold its 36-bit CPA/DIV adder onto `CoreHarvard`'s `qHcAdder36Cin` without any
+-- combinational loop.
+quartz_struct! MulAddReqBundle where
+  mulAddReq : BitVec 1
+  mulAddA   : BitVec 36
+  mulAddB   : BitVec 36
+  mulAddCin : BitVec 1
+
+-- Extended `MulDiv` input (`138` bits) receiving the 36-bit sum `extSum` from `CoreHarvard`'s
+-- shared `qHcAdder36Cin` and 32-bit `extNegB` (`0 - v2`) from `CoreHarvard`'s shared `effAddr`.
+quartz_struct! MulDivSharedIn where
+  rstN    : BitVec 1
+  start   : BitVec 1
+  isClmul : BitVec 1
+  f3      : BitVec 3
+  opA     : BitVec 32
+  opB     : BitVec 32
+  extSum  : BitVec 36
+  extNegB : BitVec 32
+
+end
 
 @[expose] public section
 
@@ -123,8 +150,7 @@ def qFastMulDiv8Slim {var fn} :
         else if st.isDiv then (0#3 ++ (1#1 ++ ~~~st.aMag))
         else c3
       let addCin := if !st.busy then 1#1 else st.isDiv
-      let sum37  := (addA ++ addCin) + (addB ++ addCin)
-      let addSum := sum37[36:1]
+      let addSum := $(qHcAdder36Cin (quartz| addA) (quartz| addB) (quartz| addCin))
       -- Commuted start-cycle setup (`aMag := bAbs`, `accLo := aAbs` for ALL 10 ops!)
       let aAbs      := if aNeg then addSum[31:0] else inp.opA
       let initAccHi := if divZ then inp.opA else 0#32
@@ -174,6 +200,100 @@ def qFastMulDiv8Slim {var fn} :
         { busy   := inp.rstN && st.busy
         , done   := inp.rstN && st.busy && cntZero
         , result := resVal }
+      (stNext, out))
+
+/-! ## 1b. Core-Shared `HC36_cin` Acyclic Split (`qFastMulDiv8SlimPre` + `qFastMulDiv8SlimPost`) -/
+
+/-- Purely registered pre-stage of `qFastMulDiv8Slim` (`32×4` carry-gated DPCSA + `DIV` trial
+operand mux) emitting `MulAddReqBundle` (`mulAddReq = st.busy`, `mulAddA`, `mulAddB`, `mulAddCin`)
+into `CoreHarvard`'s shared `qHcAdder36Cin`. -/
+def qFastMulDiv8SlimPre {var fn} :
+    QFns var fn MulDiv8State.qtype MulAddReqBundle.qtype :=
+  (quartz|
+    fn fast_muldiv8_slim_pre (st) :=
+      let n4 := st.accLo[3:0]
+      let cp0 := if n4[0] then (0#3 ++ st.aMag) else 0#35
+      let cp1 := if n4[1] then ((0#2 ++ st.aMag) ++ 0#1) else 0#35
+      let cp2 := if n4[2] then ((0#1 ++ st.aMag) ++ 0#2) else 0#35
+      let cp3 := if n4[3] then (st.aMag ++ 0#3) else 0#35
+      let carryEn := !st.isClmul; let a0 := 0#4 ++ st.accHi
+      let p0 := 0#1 ++ cp0; let p1 := 0#1 ++ cp1; let p2 := 0#1 ++ cp2; let p3 := 0#1 ++ cp3
+      let x01 := a0 ^^^ p0; let s1 := x01 ^^^ p1
+      let c1 := if carryEn then ((((a0 &&& p0) ||| (x01 &&& p1))[34:0]) ++ 0#1) else 0#36
+      let x12 := s1 ^^^ c1; let s2 := x12 ^^^ p2
+      let c2 := if carryEn then ((((s1 &&& c1) ||| (x12 &&& p2))[34:0]) ++ 0#1) else 0#36
+      let x23 := s2 ^^^ c2; let s3 := x23 ^^^ p3
+      let c3 := if carryEn then ((((s2 &&& c2) ||| (x23 &&& p3))[34:0]) ++ 0#1) else 0#36
+      let trial33 := st.accHi ++ st.accLo[31]
+      -- Done-cycle (`cnt == 0`) sign restoration folded onto Core's shared `qHcAdder36Cin`!
+      let cntZero := st.cnt == 0#6
+      let wantHi := if st.isClmul || st.isDiv then st.f3Lo[1] else (st.f3Lo != 0#2)
+      let rawWord := if wantHi then st.accHi else st.accLo
+      let doNeg := (!st.isClmul) &&
+        (if st.isDiv then (if st.f3Lo[1] then st.remNeg else st.negOut) else st.negOut)
+      let negCin := if (!st.isDiv) && wantHi then (st.accLo == 0#32) else 1#1
+      let divZ := st.isDiv && st.divByZero
+      let doInv := (!divZ) && doNeg; let forceOnes := divZ && (!st.f3Lo[1])
+      let finA := if forceOnes then 0xFFFFFFFF#32 else if doInv then (~~~rawWord) else rawWord
+      let finCin := doInv && negCin
+      let addA := if cntZero then (0#4 ++ finA) else if st.isDiv then (0#3 ++ trial33) else s3
+      let rawB := if st.isDiv then (0#3 ++ (1#1 ++ ~~~st.aMag)) else c3
+      let addB := if cntZero then 0#36 else rawB
+      let addCin := if cntZero then finCin else st.isDiv
+      { mulAddReq := st.busy, mulAddA := addA, mulAddB := addB, mulAddCin := addCin
+        : MulAddReqBundle.qtype })
+
+/-- Adder-free post-stage of `qFastMulDiv8Slim` consuming the 36-bit sum `inp.extSum` from
+`CoreHarvard`'s shared `qHcAdder36Cin` across `aAbs`, `MUL*`/`CLMUL*`, and `DIV*`/`REM*`. -/
+def qFastMulDiv8SlimPost {var fn} :
+    QFns var fn (.pair MulDiv8State.qtype MulDivSharedIn.qtype)
+      (.pair MulDiv8State.qtype MulDivOut.qtype) :=
+  (quartz|
+    fn fast_muldiv8_slim_post (arg) :=
+      let (st, inp) := arg
+      let stIsClm := inp.isClmul; let stIsDiv := (!stIsClm) && inp.f3[2]
+      let f3LoIn := inp.f3[1:0]; let stMulSgnA := (f3LoIn == 1#2) || (f3LoIn == 2#2)
+      let stMulSgnB := f3LoIn == 1#2; let stDivSgn := !inp.f3[0]
+      let aNeg := (!stIsClm) && (if stIsDiv then stDivSgn else stMulSgnA) && inp.opA[31]
+      let bNeg := (!stIsClm) && (if stIsDiv then stDivSgn else stMulSgnB) && inp.opB[31]
+      let bAbs := if bNeg then inp.extNegB else inp.opB
+      let divZ := stIsDiv && (inp.opB == 0#32); let stCnt := if stIsDiv then 32#6 else 8#6
+      let addSum := inp.extSum; let aAbs := if aNeg then addSum[31:0] else inp.opA
+      let initAccHi := if divZ then inp.opA else 0#32; let initNeg := aNeg ^^^ bNeg
+      let trial33 := st.accHi ++ st.accLo[31]
+      let mulClmHi' := addSum[35:4]; let mulClmLo' := addSum[3:0] ++ st.accLo[31:4]
+      let sub33 := addSum[32:0]; let geDiv := !sub33[32]
+      let divHiStep := if geDiv then sub33[31:0] else trial33[31:0]
+      let divLoStep := st.accLo[30:0] ++ geDiv
+      let cntZero := st.cnt == 0#6; let cntStep := st.cnt - 1#6
+      let holdHi := cntZero || (st.isDiv && st.divByZero)
+      let stepHi := if st.isDiv then divHiStep else mulClmHi'
+      let stepLo := if st.isDiv then divLoStep else mulClmLo'
+      let busyHi := if holdHi then st.accHi else stepHi
+      let busyLo := if cntZero then st.accLo else stepLo
+      let stNext : MulDiv8State.qtype :=
+        if !inp.rstN then const(mulDiv8StateReset.toQ)
+        else if st.busy then
+          { st with busy := !cntZero, cnt := if cntZero then st.cnt else cntStep
+          , accHi := busyHi, accLo := busyLo }
+        else if inp.start then
+          { busy := 1#1, cnt := stCnt, f3Lo := f3LoIn, negOut := initNeg
+          , remNeg := aNeg, divByZero := divZ, isDiv := stIsDiv, isClmul := stIsClm
+          , aMag := bAbs, accHi := initAccHi, accLo := aAbs : MulDiv8State.qtype }
+        else st
+      let wantHi := if st.isClmul || st.isDiv then st.f3Lo[1] else (st.f3Lo != 0#2)
+      let rawWord := if wantHi then st.accHi else st.accLo
+      let doNeg := (!st.isClmul) &&
+        (if st.isDiv then (if st.f3Lo[1] then st.remNeg else st.negOut) else st.negOut)
+      let negCin := if (!st.isDiv) && wantHi then (st.accLo == 0#32) else 1#1
+      let negWord := (~~~rawWord) + (0#31 ++ negCin)
+      let signedWord := if doNeg then negWord else rawWord
+      let resVal :=
+        if st.isDiv && (!st.f3Lo[1]) && st.divByZero then 0xFFFFFFFF#32
+        else if st.isDiv && st.f3Lo[1] && st.divByZero then st.accHi
+        else signedWord
+      let out : MulDivOut.qtype :=
+        { busy := inp.rstN && st.busy, done := inp.rstN && st.busy && cntZero, result := resVal }
       (stNext, out))
 
 /-! ## 2. Synthesizable `qFastMulDiv32Slim` (Single Shared 33-Bit Adder + Commuted Init) -/
@@ -310,6 +430,20 @@ def runMulDiv32Slim (isClmul : BitVec 1) (f3 : BitVec 3)
 theorem qFastMulDiv8Slim_wf :
     QFns.Wf (fun var fn => qFastMulDiv8Slim (var := var) (fn := fn)) :=
   QFns.wf_of_roundtrip (fun var fn => qFastMulDiv8Slim (var := var) (fn := fn)) (fun _ _ => rfl)
+
+theorem qFastMulDiv8SlimPre_wf :
+    QFns.Wf (fun var fn => qFastMulDiv8SlimPre (var := var) (fn := fn)) :=
+  QFns.wf_of_roundtrip (fun var fn => qFastMulDiv8SlimPre (var := var) (fn := fn)) (fun _ _ => rfl)
+
+theorem qFastMulDiv8SlimPost_wf :
+    QFns.Wf (fun var fn => qFastMulDiv8SlimPost (var := var) (fn := fn)) :=
+  QFns.wf_of_roundtrip (fun var fn => qFastMulDiv8SlimPost (var := var) (fn := fn))
+    (fun _ _ => rfl)
+
+theorem mulDiv8Shared_sizes :
+    MulAddReqBundle.qtype.size = 74 ∧ MulAddReqBundle.qtype.hasNoPadding = true ∧
+    MulDivSharedIn.qtype.size = 138 ∧ MulDivSharedIn.qtype.hasNoPadding = true :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 theorem qFastMulDiv32Slim_wf :
     QFns.Wf (fun var fn => qFastMulDiv32Slim (var := var) (fn := fn)) :=
@@ -1229,10 +1363,13 @@ private theorem mulDiv8SlimStep_active_mul (cnt : BitVec 6) (f3Lo : BitVec 2)
     MulDiv8State.toQ, MulDiv8State.ofQ, MulDivIn.toQ, MulDiv8State.qtype,
     QType.default, QType.defaultStruct, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt]
+  rw [qHcAdder36Cin_eq_spec]
+  dsimp only [QExpr.interp, QBinop.interp, QUnop.interp]
   simp only [hcz, show (1#1 == 0#1) = false from rfl, show (0#1 == 0#1) = true from rfl,
     show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
     show (0#1 ||| 0#1) = 0#1 from rfl, bv1_zero_and, bv1_ofBool_true_eq, bv1_ofBool_false_eq,
-    Bool.false_eq_true, ↓reduceIte, BitVec.cast_eq, bv_add_cin0,
+    Bool.false_eq_true, ↓reduceIte, BitVec.cast_eq,
+    show (0#1 : BitVec 1).zeroExtend 36 = 0#36 from rfl, BitVec.add_zero,
     bv4_extract_bit _ 0 (by decide), bv4_extract_bit _ 1 (by decide),
     bv4_extract_bit _ 2 (by decide), bv4_extract_bit _ 3 (by decide)]
 
@@ -1251,10 +1388,13 @@ private theorem mulDiv8SlimStep_active_clmul (cnt : BitVec 6) (f3Lo : BitVec 2)
     MulDiv8State.toQ, MulDiv8State.ofQ, MulDivIn.toQ, MulDiv8State.qtype,
     QType.default, QType.defaultStruct, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt]
+  rw [qHcAdder36Cin_eq_spec]
+  dsimp only [QExpr.interp, QBinop.interp, QUnop.interp]
   simp only [hcz, show (1#1 == 0#1) = false from rfl, show (0#1 == 0#1) = true from rfl,
     show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
     show (0#1 ||| 0#1) = 0#1 from rfl, bv1_zero_and, bv1_ofBool_true_eq, bv1_ofBool_false_eq,
-    Bool.false_eq_true, ↓reduceIte, BitVec.cast_eq, bv_add_cin0, BitVec.add_zero,
+    Bool.false_eq_true, ↓reduceIte, BitVec.cast_eq,
+    show (0#1 : BitVec 1).zeroExtend 36 = 0#36 from rfl, BitVec.add_zero,
     bv4_extract_bit _ 0 (by decide), bv4_extract_bit _ 1 (by decide),
     bv4_extract_bit _ 2 (by decide), bv4_extract_bit _ 3 (by decide)]
   rw [clmul8_dpcsa_sum36_eq]
@@ -1274,11 +1414,14 @@ private theorem mulDiv8SlimStep_active_div0 (cnt : BitVec 6) (f3Lo : BitVec 2)
     MulDiv8State.toQ, MulDiv8State.ofQ, MulDivIn.toQ, MulDiv8State.qtype,
     QType.default, QType.defaultStruct, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt]
+  rw [qHcAdder36Cin_eq_spec]
+  dsimp only [QExpr.interp, QBinop.interp, QUnop.interp]
   simp only [hcz, show (1#1 == 0#1) = false from rfl, show (0#1 == 0#1) = true from rfl,
     show (1#1 != 0#1) = true from rfl, show (0#1 != 0#1) = false from rfl,
     show (1#1 &&& 0#1) = 0#1 from rfl, show (0#1 ||| 0#1) = 0#1 from rfl,
     bv1_ofBool_true_eq, bv1_ofBool_false_eq, Bool.false_eq_true, ↓reduceIte,
-    BitVec.cast_eq, bv_add_cin1, bv33_bit32_eq_zero_iff, bv1_ofBool_bne0]
+    BitVec.cast_eq, show (1#1 : BitVec 1).zeroExtend 36 = BitVec.ofNat 36 1 from rfl,
+    bv33_bit32_eq_zero_iff, bv1_ofBool_bne0]
   rw [bv36_div_add_one (accHi ++ BitVec.extractLsb' 31 1 accLo) aMag]
 
 private theorem mulDiv8SlimStep_active_divZ (cnt : BitVec 6) (f3Lo : BitVec 2)
@@ -1487,12 +1630,15 @@ private theorem mulDiv8Slim_start_raw (c0 : BitVec 6) (f0 : BitVec 2)
   dsimp only [qFastMulDiv8Slim, QFns.interp, QEExpr.interp, QExpr.interp, QBinop.interp,
     QUnop.interp, MulDiv8State.toQ, MulDivIn.toQ, MulDiv8State.qtype, QType.default,
     QType.defaultStruct, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+  rw [qHcAdder36Cin_eq_spec]
+  dsimp only [QExpr.interp, QBinop.interp, QUnop.interp]
   rw [ha, hb]
   clear ha hb
   simp only [show (1#1 == 0#1) = false from rfl, show (0#1 == 0#1) = true from rfl,
     show (0#1 != 0#1) = false from rfl, show (1#1 != 0#1) = true from rfl,
     bv1_ofBool_true_eq, bv1_ofBool_false_eq, Bool.false_eq_true, ↓reduceIte,
-    BitVec.cast_eq, bv_add_cin1, BitVec.add_zero, bv36_not_add_one]
+    BitVec.cast_eq, show (1#1 : BitVec 1).zeroExtend 36 = BitVec.ofNat 36 1 from rfl,
+    BitVec.add_zero, bv36_not_add_one]
   generalize opA.msb = ma
   generalize opB.msb = mb
   generalize (opB == 0#32) = bz
@@ -2199,7 +2345,64 @@ theorem runMulDiv32Slim_exact (isClmul : BitVec 1) (f3 : BitVec 3) (a b : BitVec
   rw [h.2.2.1, h.2.1]
   rfl
 
-/-! ## 10. Kernel-Checked Corner-Case Verification & `#assert_std3` Guards -/
+/-! ## 10. Core-Shared `HC36_cin` Exact Equivalence (`qFastMulDiv8SlimShared_eq_slim8`) -/
+
+/-- Exact bit-for-bit equivalence between the adder-free Core-shared split
+(`qFastMulDiv8SlimPre` → `CoreHarvard`'s `qHcAdder36Cin` → `qFastMulDiv8SlimPost`) and standalone
+`qFastMulDiv8Slim`: whenever `extSum` equals `pre.mulAddA + pre.mulAddB + zext(36, pre.mulAddCin)`
+while `st.busy = 1` and `(0#4 ++ ~~~inp.opA) + 1#36` (on low 32 bits) while `st.busy = 0`, the
+next state and outputs match `qFastMulDiv8Slim` identically! -/
+theorem qFastMulDiv8SlimShared_eq_slim8 (st : MulDiv8State) (inp : MulDivIn)
+    (extSum : BitVec 36) (extNegB : BitVec 32)
+    (hExt :
+      let pre := MulAddReqBundle.ofQ
+        ((qFastMulDiv8SlimPre (var := QType.interp) (fn := QType.interpFn)).interp st.toQ)
+      (st.busy = 1#1 → extSum = pre.mulAddA + pre.mulAddB + pre.mulAddCin.zeroExtend 36) ∧
+      (st.busy = 0#1 → extSum.extractLsb' 0 32 = 0#32 - inp.opA ∧ extNegB = 0#32 - inp.opB)) :
+    let shIn : MulDivSharedIn :=
+      { rstN := inp.rstN, start := inp.start, isClmul := inp.isClmul
+      , f3 := inp.f3, opA := inp.opA, opB := inp.opB, extSum := extSum, extNegB := extNegB }
+    (qFastMulDiv8SlimPost (var := QType.interp) (fn := QType.interpFn)).interp (st.toQ, shIn.toQ) =
+      (qFastMulDiv8Slim (var := QType.interp) (fn := QType.interpFn)).interp (st.toQ, inp.toQ) := by
+  rcases st with ⟨busy, cnt, f3Lo, negOut, remNeg, divByZero, isDiv, isClmul, aMag, accHi, accLo⟩
+  rcases inp with ⟨rstN, start, inClm, inf3, opA, opB⟩
+  rcases hExt with ⟨hBusy, hIdle⟩
+  rcases bv1_cases busy with rfl | rfl
+  · obtain ⟨hLow, hNegB⟩ := hIdle rfl
+    dsimp only at hLow hNegB
+    dsimp only [qFastMulDiv8SlimPost, qFastMulDiv8Slim, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, MulDiv8State.toQ, MulDivIn.toQ, MulDivSharedIn.toQ,
+      MulDiv8State.qtype, MulDivOut.qtype, QType.default, QType.defaultStruct,
+      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+    rw [qHcAdder36Cin_eq_spec]
+    dsimp only [QExpr.interp, QBinop.interp, QUnop.interp]
+    simp only [show (0#1 == 0#1) = true from rfl, show (1#1 != 0#1) = true from rfl,
+      show (0#1 != 0#1) = false from rfl, bv1_ofBool_true_eq, Bool.false_eq_true, ↓reduceIte,
+      BitVec.cast_eq, show (1#1 : BitVec 1).zeroExtend 36 = BitVec.ofNat 36 1 from rfl,
+      BitVec.add_zero, bv36_not_add_one, hLow, hNegB]
+    rfl
+  · have hEq := hBusy rfl
+    dsimp only [qFastMulDiv8SlimPre, MulAddReqBundle.ofQ, MulAddReqBundle.qtype,
+      QFns.interp, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp,
+      MulDiv8State.toQ, MulDiv8State.qtype, QType.default, QType.defaultStruct,
+      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt] at hEq
+    dsimp only [qFastMulDiv8SlimPost, qFastMulDiv8Slim, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, MulDiv8State.toQ, MulDivIn.toQ, MulDivSharedIn.toQ,
+      MulDiv8State.qtype, MulDivOut.qtype, QType.default, QType.defaultStruct,
+      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+    rw [qHcAdder36Cin_eq_spec]
+    dsimp only [QExpr.interp, QBinop.interp, QUnop.interp]
+    simp only [show (1#1 == 0#1) = false from rfl, show (1#1 != 0#1) = true from rfl,
+      show (0#1 != 0#1) = false from rfl, bv1_ofBool_false_eq, Bool.false_eq_true, ↓reduceIte,
+      BitVec.cast_eq] at hEq ⊢
+    cases hcz : (cnt == 0#6)
+    · simp only [hcz, bv1_ofBool_false_eq, show (0#1 != 0#1) = false from rfl, Bool.false_eq_true,
+        ↓reduceIte] at hEq ⊢
+      rw [← hEq]; rfl
+    · simp only [bv1_ofBool_true_eq, show (1#1 != 0#1) = true from rfl,
+        show ∀ x : BitVec 1, (1#1 ||| x) = 1#1 from by decide, ↓reduceIte]
+
+/-! ## 11. Kernel-Checked Corner-Case Verification & `#assert_std3` Guards -/
 
 theorem fastMulDivSlim_corner_cases :
     runMulDiv8Slim 8 0#1 0#3 0x12345678#32 0x9abcdef1#32 =
@@ -2259,6 +2462,10 @@ theorem fastMulDivSlim_corner_cases :
     (runMulDiv32Slim_exact 1#1 3#3 _ _).trans rfl⟩
 
 #assert_std3 qFastMulDiv8Slim_wf
+#assert_std3 qFastMulDiv8SlimPre_wf
+#assert_std3 qFastMulDiv8SlimPost_wf
+#assert_std3 mulDiv8Shared_sizes
+#assert_std3 qFastMulDiv8SlimShared_eq_slim8
 #assert_std3 qFastMulDiv32Slim_wf
 #assert_std3 bv_add_cin0
 #assert_std3 bv_add_cin1
