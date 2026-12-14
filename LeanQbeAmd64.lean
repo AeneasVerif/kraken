@@ -1142,6 +1142,7 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Sk1
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Sort0
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Sort1
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness
+public import LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.Art
