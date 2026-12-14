@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Crypto.Sha256.CtxProofs
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
@@ -103,8 +104,8 @@ public theorem sha256Bssl_callSpec :
       have hm0 : (Eq ((List.replicate 32 0).At pOut) ⋆
           (Eq ((List.replicate sha256BsslWorkBytes 0).At pWk) ⋆
           (Eq (b0.At p0) ⋆ arenaMem inRest))) m := by
-        dsimp only [arenaMem] at hm; rw [sep_emp, hOut, hWk] at hm; exact sep_ac hm
-      have hr2 := ctx_sep_rep_to_reg (sep_ac (ctx_sep_rep_to_reg hm0) :
+        dsimp only [arenaMem] at hm; rw [sep_emp, hOut, hWk] at hm; fperm hm
+      have hr2 := ctx_sep_rep_to_reg (by fperm (ctx_sep_rep_to_reg hm0) :
         (Eq ((List.replicate sha256BsslWorkBytes 0).At pWk) ⋆
         (region pOut 32 ⋆ Eq (b0.At p0) ⋆ arenaMem inRest)) m)
       refine sha256Bssl_wp sha256CtxUnit.env (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
@@ -112,11 +113,11 @@ public theorem sha256Bssl_callSpec :
       dsimp only [sha256BsslAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
         List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, sha256BsslSpec]
       rw [ite_eq_left hok0]
-      refine ⟨b0, arenaMem inRest, hbv0, sep_ac hr2, fun m' hmOut => ?_⟩
+      refine ⟨b0, arenaMem inRest, hbv0, by fperm hr2, fun m' hmOut => ?_⟩
       have hlenD : (sha256Digest b0).length = 32 := sha256Digest_length b0
       have hmLoad : (Eq ((sha256Digest b0).At pOut) ⋆
           (Eq (b0.At p0) ⋆ Eq ((List.replicate sha256BsslWorkBytes 0).At pWk) ⋆
-            arenaMem inRest)) m' := sep_ac hmOut
+            arenaMem inRest)) m' := by fperm hmOut
       have hro : ArenaReadsOuts m' [(pOut, bOut), (pWk, bWk)] #[(0, 32)] #[sha256Digest b0] :=
         ArenaReadsOuts.singleton (by
           simpa [List.getD, hlenD] using loadBytes_sep_At (by rw [hlenD]; decide) hmLoad)

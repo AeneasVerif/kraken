@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.FiatCrypto.Sat.SatKSpec
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256ADXProg
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Arith
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Functional Correctness, Aliasing, `ModuleOk`, & DOIT CT for `P256ADX`
@@ -948,11 +949,11 @@ public theorem p256_mul_alias_inputs (Γ : Env) (out pa : BitVec 64)
     Func.spec Γ p256Mul (out, pa, pa, ()) m Q X := by
   obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
   dsimp only [Func.spec, Func.wp, p256Mul]
-  refine load4K_spec a0 a1 a2 a3 (R := array64 out out0 ⋆ R) (sep_ac hm) ?_
-  refine load4K_spec a0 a1 a2 a3 (R := array64 out out0 ⋆ R) (sep_ac hm) ?_
+  refine load4K_spec a0 a1 a2 a3 (by fperm hm) ?_
+  refine load4K_spec a0 a1 a2 a3 (by fperm hm) ?_
   refine p256MulCoreK_spec (.var a0) (.var a1) (.var a2) (.var a3)
     (.var a0) (.var a1) (.var a2) (.var a3) hAlt _ fun z0 z1 z2 z3 hcong hmont_if => ?_
-  refine store4K_spec hout0 (R := array64 pa [a0, a1, a2, a3] ⋆ R) (sep_ac hm) fun m' hm' => ?_
+  refine store4K_spec hout0 (R := array64 pa [a0, a1, a2, a3] ⋆ R) (by fperm hm) fun m' hm' => ?_
   obtain ⟨hlt, hmont⟩ := hmont_if hAlt
   have hpure_limbs := (P256ADX.eval_mul (bvVals [a0, a1, a2, a3]) (bvVals [a0, a1, a2, a3])
     (limbs64_bvVals rfl) (limbs64_bvVals rfl)
@@ -966,7 +967,7 @@ public theorem p256_mul_alias_inputs (Γ : Env) (out pa : BitVec 64)
   exact hQ [z0, z1, z2, z3] m' rfl
     ⟨hcong, fun _ => ⟨hlt, hmont,
       bvVals_eq_of_eval_eq rfl hpure_limbs (hmont.trans hpure_mont.symm)⟩⟩
-    (sep_ac hm')
+    (by fperm hm')
 
 public theorem p256Mul_wf : Func.Wf p256Mul := by t_wf_reify
 public theorem p256Sqr_wf : Func.Wf p256Sqr := by t_wf_reify
@@ -1076,10 +1077,10 @@ public theorem p256Mul_isCT (Γ : WpEnvG LeakTrace) :
   obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
   obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
   dsimp only [Func.wpGen, p256Mul]
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm) ?_
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm) ?_
+  refine load4K_ct (by fperm hm) ?_
+  refine load4K_ct (by fperm hm) ?_
   refine p256MulCoreK_ct _ _ _ _ _ _ _ _ _ fun z0 z1 z2 z3 => ?_
-  refine store4K_ct hout (R := array64 pa _ ⋆ array64 pb _ ⋆ R) (sep_ac hm) fun m' _ => ?_
+  refine store4K_ct hout (by fperm hm) fun m' _ => ?_
   dsimp only [wpGen, p256MulLeak]
   simp only [List.append_assoc]
 
@@ -1098,9 +1099,9 @@ public theorem p256Sqr_isCT (Γ : WpEnvG LeakTrace) :
   dsimp only at has hout hm
   obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
   dsimp only [Func.wpGen, p256Sqr]
-  refine load4K_ct (R := array64 out out0 ⋆ R) (sep_ac hm) ?_
+  refine load4K_ct (by fperm hm) ?_
   refine p256SqrCoreK_ct _ _ _ _ _ fun z0 z1 z2 z3 => ?_
-  refine store4K_ct hout (R := array64 pa _ ⋆ R) (sep_ac hm) fun m' _ => ?_
+  refine store4K_ct hout (by fperm hm) fun m' _ => ?_
   dsimp only [wpGen, p256SqrLeak]
   simp only [List.append_assoc]
 
