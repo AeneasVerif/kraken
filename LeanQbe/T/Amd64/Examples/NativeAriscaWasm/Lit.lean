@@ -9,16 +9,6 @@ import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Meta
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort0
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort1
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort2
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort3
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort4
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort5
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort6
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort7
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort8
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort9
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort10
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort11
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc0
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc1
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc2
@@ -27,53 +17,11 @@ import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc4
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc5
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc6
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc7
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc8
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc9
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc10
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc11
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc12
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc13
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc14
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc15
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc16
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc17
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc18
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc19
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc20
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc21
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc22
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc23
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc24
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc25
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc26
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc27
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc28
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc29
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc30
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc31
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc32
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc33
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc34
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc35
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc36
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc37
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc38
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc39
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Meta
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort0
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort1
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort2
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort3
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort4
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort5
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort6
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort7
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort8
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort9
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort10
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort11
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc0
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc1
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc2
@@ -82,38 +30,6 @@ meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc4
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc5
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc6
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc7
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc8
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc9
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc10
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc11
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc12
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc13
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc14
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc15
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc16
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc17
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc18
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc19
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc20
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc21
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc22
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc23
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc24
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc25
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc26
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc27
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc28
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc29
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc30
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc31
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc32
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc33
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc34
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc35
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc36
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc37
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc38
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc39
 
 /-! # Pass-2 Literal Assembly for X64 `NativeAriscaWasm` (`151` Shards) -/
 

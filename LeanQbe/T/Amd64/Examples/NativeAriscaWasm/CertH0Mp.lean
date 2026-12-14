@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Build.Flat
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Elab
 meta import Lean
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Elab
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.OracleH0
+meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Bounds
 
 /-! # Scalar-Only Amd64 Host Cert for `ar_merge_products` (`OptConfig.o0`, `0` `movups`) -/
 
@@ -22,10 +22,10 @@ namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH0Mp
 open LeanQbe.T LeanQbe.T.Examples.Arisca.Build
 open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
 open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Elab
-open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.OracleH0
+open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Bounds
 
 set_option maxRecDepth 2048 in
 guest_o0_cert! f_mp ariscaFlatMod.flat.f24
-  (hints := hint_ar_merge_products) (ext := ext_ar_merge_products)
+  (hints := live) (ext := ext_ar_merge_products)
 
 end LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH0Mp
