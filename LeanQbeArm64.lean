@@ -619,6 +619,7 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg42
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Sk0
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Sk1
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness
+public import LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.ALinked
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.Art

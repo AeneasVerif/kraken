@@ -46,9 +46,7 @@ public theorem validMap2DCertImg_ok :
       ["bq_check_vm2d_cell_bounds", "bq_check_vm2d_fiber_partition", "bq_check_vm2d_cover_all"] :=
   ImageOk.of_checkValidNat (checkImageCore_validNat validMap2DCertImg.core)
 
-set_option maxHeartbeats 8000000 in
 #assert_std3 validMap2DCertImg_ok
-set_option maxHeartbeats 8000000 in
 #assert_std3 validMap2DCertReal
 
 end LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert

@@ -46,6 +46,9 @@ LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02 LeanQbe.T.Examples.BRep.Qu
 LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02 LeanQbe.T.Examples.BRep.Query.Proofs.apollonius_theSolve_sound
 LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02 LeanQbe.T.Examples.BRep.Query.Proofs.pentagon_theSolve_sound
 LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02 LeanQbe.T.Examples.BRep.Query.Proofs.tripod_decompose_wp_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DProofs LeanQbe.T.Examples.BRep.Query.Proofs.validMap2DCert_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.validMap2DCertMod_ok
+LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertBridge LeanQbe.T.Examples.BRep.Query.Proofs.vm2d_cover_all_offgrid_validAt2D
 
 # Closed dual-arch Amd64 + Arm64 byteSem realizations & lifted end-to-end soundness theorems
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.brepPureGprFullReal
@@ -60,3 +63,5 @@ LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_full_dual_partition_sound_set3
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_export_watertight_and_tnp_immune
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_ivbox3_disjoint_set3
+LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert.validMap2DCertImg_ok
+LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert.validMap2DCertImg_ok
