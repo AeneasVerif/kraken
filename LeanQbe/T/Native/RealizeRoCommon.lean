@@ -113,6 +113,26 @@ public abbrev StratifiedBodyOk (M : Module) (Γ : RoState → Env) (indBudget : 
           body xs m Q (fun _ _ _ _ => False) →
         Γ ro fn as [i64] xs m Q (fun _ _ _ _ => False)
 
+/-- Target-set-scoped stratified indirect-call `CodeSpecEnv` restricted to `targets`. -/
+public abbrev stratifiedCodeSpecTargets (M : Module) (Γ : RoState → Env)
+    (targets : List Sym) (indBudget : Nat) (bounds : List (Sym × Nat))
+    (ro : RoState) : CodeSpecEnv :=
+  codeSpecOfBounds ro (Γ ro) indBudget
+    ((M.fns.zipWith (fun g b => (g.sig, b)) (bounds.map Prod.snd)).reverse.filter
+      (fun e => targets.contains e.1.1))
+    (fun _ _ _ _ _ _ _ => False)
+
+/-- Target-set-scoped stratified body-into-`Γ` closure obligation for exported `[i64]` entries. -/
+public abbrev StratifiedBodyOkTargets (M : Module) (Γ : RoState → Env)
+    (targets : List Sym) (indBudget : Nat) (bounds : List (Sym × Nat)) : Prop :=
+  ∀ {fn : Sym} {as : List Ty} {body : Func as [i64]},
+    (⟨fn, as, [i64], body⟩ : Fn) ∈ M.fns →
+    ∀ (ro : RoState), RoConformsAt M ro →
+      ∀ xs m Q,
+        Func.wpRoInd ro (Γ ro) (stratifiedCodeSpecTargets M Γ targets indBudget bounds ro)
+          body xs m Q (fun _ _ _ _ => False) →
+        Γ ro fn as [i64] xs m Q (fun _ _ _ _ => False)
+
 /-- Arch-free host-family witness for an assembled NX `RoCodeImage` over `M : NativeMachine`. -/
 public structure RoHostBuildOk (M : NativeMachine) (semRo semRoRel : RoNativeSem)
     (exports : List Sym) (code : List M.abi.T.Directive) (img : RoCodeImage)
@@ -222,13 +242,17 @@ variable {N : NativeMachine} [PostPairOkGen N.abi.T]
     ∀ {kT : Nat}, (emitTables N.abi.T.toIsa ctx.tables).IsInfixAt cert.code kT →
       N.abi.T.TablesOk (hostOf baseAddr) ctx.tables)
   (hfns : StratifiedFnsOk M Γ ctx.indBudget cert.bounds)
-  (hfnBody : StratifiedBodyOk M Γ ctx.indBudget cert.bounds)
-include hBaseEq hL hmax hindFit hndFns hostOf hbuildOk hroConf htables hfns hfnBody
+include hBaseEq hL hmax hindFit hndFns hostOf hbuildOk hroConf htables hfns
 
-public theorem realizeGenStratified_lift {fn : Sym} {abi : NativeAbi} {dom : NativeDom}
-    {post : NativePost} (hfn : fn ∈ exports)
-    (hspec : QbeCallSpecRoAt M Γ (stratifiedCodeSpec M Γ ctx.indBudget cert.bounds)
-      fn abi dom post) :
+private theorem realizeGenStratified_lift_core (Ψ : RoState → CodeSpecEnv)
+    (hfnBody : ∀ {fn : Sym} {as : List Ty} {body : Func as [i64]},
+      (⟨fn, as, [i64], body⟩ : Fn) ∈ M.fns →
+      ∀ (ro : RoState), RoConformsAt M ro →
+        ∀ xs m Q,
+          Func.wpRoInd ro (Γ ro) (Ψ ro) body xs m Q (fun _ _ _ _ => False) →
+          Γ ro fn as [i64] xs m Q (fun _ _ _ _ => False))
+    {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost} (hfn : fn ∈ exports)
+    (hspec : QbeCallSpecRoAt M Γ Ψ fn abi dom post) :
     img.Spec semRoRel dom fn abi post := by
   have hok := RoImageOk.of_nxValid hbuildOk.nxValid
   have hconfBase := conformingCallRoRel_of_dom_core N hBaseEq hL (extAddr := fun _ => none)
@@ -255,6 +279,26 @@ public theorem realizeGenStratified_lift {fn : Sym} {abi : NativeAbi} {dom : Nat
   exact ⟨_, hfnSpec, fun ins hdom inB scrB hin hscr hnwi hnws m hm hdisj =>
     hfnBody hmemFn ro hconfRo _ m _
       (hbodySpec ro hconfRo ins hdom inB scrB hin hscr hnwi hnws m hm hdisj)⟩
+
+public theorem realizeGenStratified_lift
+    (hfnBody : StratifiedBodyOk M Γ ctx.indBudget cert.bounds)
+    {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost} (hfn : fn ∈ exports)
+    (hspec : QbeCallSpecRoAt M Γ (stratifiedCodeSpec M Γ ctx.indBudget cert.bounds)
+      fn abi dom post) :
+    img.Spec semRoRel dom fn abi post :=
+  realizeGenStratified_lift_core hBaseEq hL M Γ cert hmax hindFit hndFns exports img hostOf
+    hbuildOk hroConf htables hfns (stratifiedCodeSpec M Γ ctx.indBudget cert.bounds)
+    hfnBody hfn hspec
+
+public theorem realizeGenStratifiedTargets_lift (targets : List Sym)
+    (hfnBody : StratifiedBodyOkTargets M Γ targets ctx.indBudget cert.bounds)
+    {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost} (hfn : fn ∈ exports)
+    (hspec : QbeCallSpecRoAt M Γ
+      (stratifiedCodeSpecTargets M Γ targets ctx.indBudget cert.bounds) fn abi dom post) :
+    img.Spec semRoRel dom fn abi post :=
+  realizeGenStratified_lift_core hBaseEq hL M Γ cert hmax hindFit hndFns exports img hostOf
+    hbuildOk hroConf htables hfns
+    (stratifiedCodeSpecTargets M Γ targets ctx.indBudget cert.bounds) hfnBody hfn hspec
 
 end StratifiedRealize
 

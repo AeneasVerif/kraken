@@ -992,7 +992,7 @@ private def runCmdChecked (label : String) (cmd : String) (args : Array String) 
 #assert_std3 bsslTls13FullMod_no_callTables
 #assert_std3 bsslTls13FullMod_uses_callInd
 #assert_std3 bsslTls13FullMod_has_relocs
-#assert_std3 bsslTls13ArmPureMod_noRelocs
+#assert_std3 bsslTls13NativeMod_strat_ok
 #assert_std3 bssl_lc_core_doit
 #assert_std3 bssl_lc_evp_doit
 #assert_std3 bssl_rec_doit
@@ -1001,7 +1001,7 @@ private def runCmdChecked (label : String) (cmd : String) (args : Array String) 
 #assert_std3 bssl_dead_absorbing_nonvacuous
 #assert_std3 bssl_expect_flight_ct_nonvacuous
 #assert_std3 bssl_x509_short_reject_nonvacuous
-#assert_std3 bsslExpectFlight_armPure_callSpec
+#assert_std3 bsslExpectFlight_native_callSpec
 #assert_std3 bsslHsProbe_native_callSpec
 
 end LeanQbeTest.T.BoringSslM3FidTest

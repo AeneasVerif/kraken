@@ -31,8 +31,7 @@ namespace LeanQbeTest.T.BoringSslStages.X64S15
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Native
 open LeanQbe.T.Native.Std3Guard
-open LeanQbe.T.Examples.BoringSsl.Cert
-open LeanQbe.T.Examples.BoringSsl.CertNative
+open LeanQbe.T.Examples.BoringSsl.DirectCtx
 open LeanQbeTest.T.BoringSslStages.Common
 
 meta section
@@ -50,10 +49,10 @@ set_option maxRecDepth 32768 in
     let hs := nat_s15.map fun f => Spill.hints x64Isa f []
     return Lean.toExpr hs
 
-set_option maxRecDepth 65536 in
+set_option maxRecDepth 262144 in
 @[expose] def raw : List _root_.Directive × List (Sym × Nat) :=
   by_elab
-    match compileModuleGenDirectAux bsslNativeCtx x64Isa x64Isa.frame.raBytes
+    match compileModuleGenDirectAux bsslDirectCtx x64Isa x64Isa.frame.raBytes
         natExt15 [] 0 nat_s15 hints with
     | .ok p => return Lean.toExpr p
     | .error e => throwError "X64S15 compile failed: {e}"
@@ -62,9 +61,9 @@ set_option maxRecDepth 65536 in
 @[expose] def bounds : List (Sym × Nat) := raw.2
 
 theorem direct_eq :
-    compileModuleGenDirectAux bsslNativeCtx x64Target.toIsa x64Target.frame.raBytes
+    compileModuleGenDirectAux bsslDirectCtx x64Target.toIsa x64Target.frame.raBytes
       extIn [] 0 fns hints = .ok (code, bounds) := by
-  show compileModuleGenDirectAux bsslNativeCtx x64Isa x64Isa.frame.raBytes
+  show compileModuleGenDirectAux bsslDirectCtx x64Isa x64Isa.frame.raBytes
       extIn [] 0 fns hints = .ok (code, bounds)
   t_kernel_rfl
 
@@ -73,7 +72,7 @@ theorem bounds_le : ∀ p ∈ bounds, p.2 ≤ 32768 := by
   have h : bounds.all (fun q => Nat.ble q.2 32768) = true := by t_kernel_rfl
   exact Nat.le_of_ble_eq_true (List.all_eq_true.mp h p hp)
 
-@[expose] def chunk : CompiledChunkGen x64Target bsslNativeCtx [] 0 :=
+@[expose] def chunk : CompiledChunkGen x64Target bsslDirectCtx [] 0 :=
   { extCallees := extIn, fns, hints, maxBound := 32768
     compiled := { fnCode := code, bounds, direct_eq, bounds_le } }
 

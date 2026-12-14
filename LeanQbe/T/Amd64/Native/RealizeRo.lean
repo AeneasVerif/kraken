@@ -146,4 +146,29 @@ public theorem x64_roHostBuildOk (rc : RelaxChoices) (exports : List Sym)
         x64_tablesOk_of_roBuild exports cert.code M.rodata img hbuild b hf ht htblNe)
       hfns hfnBody hfn hspec
 
+/-- **Closed x86-64 target-set-scoped stratified `RealizationRoAt byteSemRoRel` builder**. -/
+@[expose] public def realizeGenStratifiedTargets (M : Module) (Γ : RoState → Env)
+    (targets : List Sym) {ctx : CompileCtx} {nX maxBound : Nat}
+    (cert : DirectCertGen x64Target ctx M [] [] nX maxBound)
+    (hmax : maxBound ≤ maxNativeStack)
+    (hindFit : ctx.indBudget + x64Target.frame.raBytes ≤ 2 ^ 64)
+    (hndFns : (M.fns.map Fn.name).Nodup) (exports : List Sym) (img : RoCodeImage)
+    (hbuild : assembleX64RoCodeImage {} exports cert.code M.rodata = .ok img)
+    (hroConf : RoImgConformsAt img M) (_habi : abiClean cert.code = true)
+    (hnoRel : noBareRelLabelProg cert.code = true)
+    (htblNe : ∀ tbl ∈ ctx.tables, ∀ f ∈ tbl.targets, f.isEmpty = false)
+    (hfns : StratifiedFnsOk M Γ ctx.indBudget cert.bounds)
+    (hfnBody : StratifiedBodyOkTargets M Γ targets ctx.indBudget cert.bounds) :
+    RealizationRoAt byteSemRoRel M Γ
+      (stratifiedCodeSpecTargets M Γ targets ctx.indBudget cert.bounds) where
+  image := img
+  exports := exports
+  lift hfn hspec :=
+    realizeGenStratifiedTargets_lift (N := x64Machine) rfl x64LowInitOk M Γ cert hmax hindFit
+      hndFns exports img (x64RoHostOfBuild {} exports cert.code M.rodata img hbuild)
+      (x64_roHostBuildOk {} exports cert.code M.rodata img hbuild hnoRel) hroConf
+      (fun b _ hf _ ht =>
+        x64_tablesOk_of_roBuild exports cert.code M.rodata img hbuild b hf ht htblNe)
+      hfns targets hfnBody hfn hspec
+
 end LeanQbe.T.Amd64.Native
