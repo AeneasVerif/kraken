@@ -63,7 +63,7 @@ import Kraken.Separation
 
 Architecture-isolated (`0` ISA imports, `0` `Accel/` imports, `XPost := False`, `<= std3`, `0`
 `sorry`) FrameCalc V2.10 WP & soundness proofs directly over `Env/InductiveNested.lean`'s compiled
-`c0++1` functions (`13/22` functions certified):
+`c0++1` functions (`13/25` functions certified):
 1. **Closed `ModuleOk` Phase 2 Functions (`5` fns)**: `lk_nested_state_destroy` (+ live-hash-table
    rollback bridge `lk_nested_state_destroy_rollback_sound`), `lk_nested_env_delete`,
    `lean__elim_nested_inductive_result__find_aux_idx`,

@@ -69,7 +69,8 @@ Architecture-isolated (`0` ISA imports, `0` `Accel/` imports, `XPost := False`, 
    `lkIndWp4CertUnit`),
 4. **ALL `6/6` `add_inductive_fn` `Func.wpRoInd` Indirect-Call TC Bridges** (`whnf`, `infer_type`,
    `tc_check`, `ensure_sort`, `ensure_type`, `is_def_eq`) + live `check_positivity` composition,
-5. **Higher-Level `c0++1` `add_inductive_fn` & Pre-Check WPs** + `init_projs_eta` soundness bridge,
+5. **Higher-Level `c0++1` `add_inductive_fn` & Pre-Check WPs** + `Func.wp`-backed
+   `lean__add_inductive_fn__init_projs_eta_wp_sound` soundness bridge,
 6. **Concrete Finite `Mem 64` Non-Vacuity Witnesses** + unified `LkIndWp4Cert` + `#assert_std3`.
 -/
 
@@ -556,41 +557,18 @@ theorem lean__add_inductive_fn__collect_minor_premises_wp (Γ : Env)
         rw [hdpJ] at hInvJ; unfold lkIndPushExpVoidList at hInvJ
         rcases hInvJ with ⟨⟨RkJ, hmKJ, hMinArrJ⟩, hPushJ⟩
         have hspR := lkIndRecInfoArray_split recPtr infos i.toNat (by omega)
-        have hBase40 :
-            recPtr + i * 64#64 + 40#64 = recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 :=
-          by rw [hm64]
-        have hBase48 : recPtr + i * 64#64 + 40#64 + 8#64 =
-            recPtr + BitVec.ofNat 64 (i.toNat * 64) + 48#64 := by
-          rw [hm64, BitVec.add_assoc]; rfl
-        have hmRec : (cell64 (st + 152#64) recPtr ⋆
-            cell64 (recPtr + i * 64#64 + 40#64) info.minData ⋆
-            cell64 (recPtr + i * 64#64 + 48#64) info.minSz ⋆
-            (cell64 (st + 160#64) recLen ⋆
-             cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64)) info.mC ⋆
-             cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 8#64) info.mMajor ⋆
-             lkIndObjVecMem (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 16#64)
-               info.idxData info.idxSz info.idxCap ⋆
-             cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 + 16#64) info.minCap ⋆
-             lkIndRecInfoArray recPtr (infos.take i.toNat) ⋆
-             lkIndRecInfoArray (recPtr + BitVec.ofNat 64 ((i.toNat + 1) * 64))
-               (infos.drop (i.toNat + 1)) ⋆ RkJ)) m2 := by
-          rw [hBase40, show recPtr + i * 64#64 + 48#64 =
+        have hMinCells : ∀ {mA : Mem 64} {RA : Mem 64 → Prop},
+            (cell64 (st + 152#64) recPtr ⋆ cell64 (st + 160#64) recLen ⋆
+             lkIndRecInfoArray recPtr infos ⋆ RA) mA →
+            ∃ Rb, (cell64 (st + 152#64) recPtr ⋆
+              cell64 (recPtr + i * 64#64 + 40#64) info.minData ⋆
+              cell64 (recPtr + i * 64#64 + 48#64) info.minSz ⋆ Rb) mA := by
+          intro mA RA hmA; rw [hspR] at hmA; unfold LkIndRecInfoVal.atPtr lkIndObjVecMem at hmA
+          rw [hm64, show recPtr + BitVec.ofNat 64 (i.toNat * 64) + 48#64 =
             recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 + 8#64 by
-              simp only [hm64, BitVec.add_assoc]; rfl]
-          rw [hspR] at hmKJ; unfold LkIndRecInfoVal.atPtr lkIndObjVecMem at hmKJ
-          change (cell64 (st + 152#64) recPtr ⋆ cell64 (st + 160#64) recLen ⋆
-            ((cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64)) info.mC ⋆
-              cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 8#64) info.mMajor ⋆
-              (cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 16#64) info.idxData ⋆
-               cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 16#64 + 8#64) info.idxSz ⋆
-               cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 16#64 + 16#64) info.idxCap) ⋆
-              (cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64) info.minData ⋆
-               cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 + 8#64) info.minSz ⋆
-               cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 + 16#64) info.minCap)) ⋆
-             lkIndRecInfoArray recPtr (infos.take i.toNat) ⋆
-             lkIndRecInfoArray (recPtr + BitVec.ofNat 64 ((i.toNat + 1) * 64))
-               (infos.drop (i.toNat + 1))) ⋆ RkJ) m2 at hmKJ
-          unfold lkIndObjVecMem; framecalc using hmKJ
+              simp only [BitVec.add_assoc]; rfl]
+          exact ⟨_, by framecalc using hmA⟩
+        obtain ⟨_, hmRec⟩ := hMinCells hmKJ
         obtain ⟨Rmin, hmMin⟩ := hMinArrJ i.toNat hilt
         rw [hInfoGet, hMinGet] at hmMin
         have hm8J : j * 8#64 = BitVec.ofNat 64 (j.toNat * 8) := bv64_mul8_ofNat j (by omega)
@@ -602,7 +580,7 @@ theorem lean__add_inductive_fn__collect_minor_premises_wp (Γ : Env)
              lkU64Array (info.minData + BitVec.ofNat 64 ((j.toNat + 1) * 8))
                ((minorLists[i.toNat]'(by omega)).drop (j.toNat + 1)) ⋆ Rmin)) m2 := by
           rw [hm8J]; rw [hspM] at hmMin; framecalc using hmMin
-        clear hmKJ hmMin hBase48
+        clear hmKJ hmMin
         sym => fsteps_nogrp; ftactic =>
           clear hmRec
           sym => fsteps; ftactic =>
@@ -622,35 +600,13 @@ theorem lean__add_inductive_fn__collect_minor_premises_wp (Γ : Env)
         rcases hInvJ with ⟨⟨RkJ, hmKJ, _⟩, hAfterJ⟩
         simp only [Bool.true_eq_false, ↓reduceIte] at hAfterJ
         have hspR := lkIndRecInfoArray_split recPtr infos i.toNat (by omega)
-        have hmRecEnd : (cell64 (st + 152#64) recPtr ⋆
-            cell64 (recPtr + i * 64#64 + 48#64) info.minSz ⋆
-            (cell64 (st + 160#64) recLen ⋆
-             cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64)) info.mC ⋆
-             cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 8#64) info.mMajor ⋆
-             lkIndObjVecMem (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 16#64)
-               info.idxData info.idxSz info.idxCap ⋆
-             cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64) info.minData ⋆
-             cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 + 16#64) info.minCap ⋆
-             lkIndRecInfoArray recPtr (infos.take i.toNat) ⋆
-             lkIndRecInfoArray (recPtr + BitVec.ofNat 64 ((i.toNat + 1) * 64))
-               (infos.drop (i.toNat + 1)) ⋆ RkJ)) m2 := by
-          rw [show recPtr + i * 64#64 + 48#64 =
-            recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 + 8#64 by
-              simp only [hm64, BitVec.add_assoc]; rfl]
+        obtain ⟨_, hmRecEnd⟩ : ∃ Rb, (cell64 (st + 152#64) recPtr ⋆
+            cell64 (recPtr + i * 64#64 + 48#64) info.minSz ⋆ Rb) m2 := by
           rw [hspR] at hmKJ; unfold LkIndRecInfoVal.atPtr lkIndObjVecMem at hmKJ
-          change (cell64 (st + 152#64) recPtr ⋆ cell64 (st + 160#64) recLen ⋆
-            ((cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64)) info.mC ⋆
-              cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 8#64) info.mMajor ⋆
-              (cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 16#64) info.idxData ⋆
-               cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 16#64 + 8#64) info.idxSz ⋆
-               cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 16#64 + 16#64) info.idxCap) ⋆
-              (cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64) info.minData ⋆
-               cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 + 8#64) info.minSz ⋆
-               cell64 (recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 + 16#64) info.minCap)) ⋆
-             lkIndRecInfoArray recPtr (infos.take i.toNat) ⋆
-             lkIndRecInfoArray (recPtr + BitVec.ofNat 64 ((i.toNat + 1) * 64))
-               (infos.drop (i.toNat + 1))) ⋆ RkJ) m2 at hmKJ
-          unfold lkIndObjVecMem; framecalc using hmKJ
+          rw [hm64, show recPtr + BitVec.ofNat 64 (i.toNat * 64) + 48#64 =
+            recPtr + BitVec.ofNat 64 (i.toNat * 64) + 40#64 + 8#64 by
+              simp only [BitVec.add_assoc]; rfl]
+          exact ⟨_, by framecalc using hmKJ⟩
         clear hmKJ ihJ
         have hgo := ih (i + 1#64) m2 (by rw [hi1]; omega) (by rw [hi1]; omega)
           (by rw [sep_emp, hi1]; exact hAfterJ)
@@ -863,8 +819,8 @@ theorem wpRoInd_callInd4 {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
 theorem lean__add_inductive_fn__whnf_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcExpr5Spec Ψ 0#64 14#32 xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__whnf.body xs m Q X := by
-  dsimp [lean__add_inductive_fn__whnf]; rintro ⟨rt, st, t, ⟨⟩⟩ m Q X
-    ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
+  dsimp [lean__add_inductive_fn__whnf]
+  rintro ⟨rt, st, t, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
   unfold Func.wpRoInd lean__add_inductive_fn__whnf_body; rw [BitVec.add_zero] at hm
   sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
@@ -875,8 +831,8 @@ theorem lean__add_inductive_fn__whnf_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpec
 theorem lean__add_inductive_fn__infer_type_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcExpr5Spec Ψ 8#64 14#32 xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__infer_type.body xs m Q X := by
-  dsimp [lean__add_inductive_fn__infer_type]; rintro ⟨rt, st, t, ⟨⟩⟩ m Q X
-    ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
+  dsimp [lean__add_inductive_fn__infer_type]
+  rintro ⟨rt, st, t, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
   unfold Func.wpRoInd lean__add_inductive_fn__infer_type_body
   sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
@@ -887,8 +843,8 @@ theorem lean__add_inductive_fn__infer_type_wp (ro : RoState) (Γ : Env) (Ψ : Co
 theorem lean__add_inductive_fn__tc_check_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcCheckSpec Ψ xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__tc_check.body xs m Q X := by
-  dsimp [lean__add_inductive_fn__tc_check]; rintro ⟨rt, st, t, lps, ⟨⟩⟩ m Q X
-    ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
+  dsimp [lean__add_inductive_fn__tc_check]
+  rintro ⟨rt, st, t, lps, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
   unfold Func.wpRoInd lean__add_inductive_fn__tc_check_body
   sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
@@ -899,8 +855,8 @@ theorem lean__add_inductive_fn__tc_check_wp (ro : RoState) (Γ : Env) (Ψ : Code
 theorem lean__add_inductive_fn__ensure_sort_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcExpr5Spec Ψ 24#64 9#32 xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__ensure_sort.body xs m Q X := by
-  dsimp [lean__add_inductive_fn__ensure_sort]; rintro ⟨rt, st, t, ⟨⟩⟩ m Q X
-    ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
+  dsimp [lean__add_inductive_fn__ensure_sort]
+  rintro ⟨rt, st, t, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
   unfold Func.wpRoInd lean__add_inductive_fn__ensure_sort_body
   sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
@@ -911,8 +867,8 @@ theorem lean__add_inductive_fn__ensure_sort_wp (ro : RoState) (Γ : Env) (Ψ : C
 theorem lean__add_inductive_fn__ensure_type_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcExpr5Spec Ψ 32#64 9#32 xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__ensure_type.body xs m Q X := by
-  dsimp [lean__add_inductive_fn__ensure_type]; rintro ⟨rt, st, t, ⟨⟩⟩ m Q X
-    ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
+  dsimp [lean__add_inductive_fn__ensure_type]
+  rintro ⟨rt, st, t, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
   unfold Func.wpRoInd lean__add_inductive_fn__ensure_type_body
   sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
@@ -923,8 +879,8 @@ theorem lean__add_inductive_fn__ensure_type_wp (ro : RoState) (Γ : Env) (Ψ : C
 theorem lean__add_inductive_fn__is_def_eq_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcIsDefEqSpec Ψ xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__is_def_eq.body xs m Q X := by
-  dsimp [lean__add_inductive_fn__is_def_eq]; rintro ⟨rt, st, t1, t2, ⟨⟩⟩ m Q X
-    ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
+  dsimp [lean__add_inductive_fn__is_def_eq]
+  rintro ⟨rt, st, t1, t2, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
   unfold Func.wpRoInd lean__add_inductive_fn__is_def_eq_body
   sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
@@ -1449,6 +1405,150 @@ theorem lkProjsEtaStepOk_sound {hp he : BitVec 8} {nct nind : BitVec 64}
     · exact absurd h4a hne
     · exact h4b
 
+/-- Per-row soundness witness derived by `lean__add_inductive_fn__init_projs_eta_wp_sound`:
+connects exact `BitVec 8` bytes read at `it + 34`/`it + 35` and written at `projP + k`/`etaP + k`
+directly to `lkProjsEtaStepOk` and `lkProjsEtaStepOk_sound`. -/
+@[expose] def lkProjsEtaRowValid (projP etaP it nind : BitVec 64) (isImpred : BitVec 32)
+    (k : Nat) (hp he wP wE : BitVec 8) (nct : BitVec 64) (isRec : Bool) : Prop :=
+  (∃ mHp R, (cell (t := i8) (it + 34#64) hp ⋆ R) mHp) ∧
+  (∃ mHe R, (cell (t := i8) (it + 35#64) he ⋆ R) mHe) ∧
+  (∃ mP R, (cell (t := i8) (projP + BitVec.ofNat 64 k) wP ⋆ R) mP) ∧
+  (∃ mE R, (cell (t := i8) (etaP + BitVec.ofNat 64 k) wE ⋆ R) mE) ∧
+  lkProjsEtaStepOk hp he nct nind isImpred isRec = true ∧
+  (he ≠ 0#8 → hp ≠ 0#8 ∧ isRec = false) ∧
+  (hp ≠ 0#8 → nct = 1#64 ∧ nind = 0#64 ∧ isImpred = 0#32) ∧
+  wP = (if hp = 0#8 then 0#8 else 1#8) ∧ wE = (if he = 0#8 then 0#8 else 1#8)
+
+/-- Statement of the `Func.wp` soundness bridge for `lean::add_inductive_fn::init_projs_eta`. -/
+abbrev InitProjsEtaWpSoundProp : Prop :=
+  ∀ (Γ : Env) (S_isRec : Spec [i64, i64] [.bool, .bool, i32]), SpecMono S_isRec →
+    Γ.Has "lk_indtype_has_projections" (lkScalarU8GetSpec 26) →
+    Γ.Has "lk_indtype_ctors" (lkFieldGetSpec 2) → Γ.Has "lk_list_len" lkListLenSpec →
+    Γ.Has "lk_indtype_has_eta" (lkScalarU8GetSpec 27) →
+    Γ.Has "lean__add_inductive_fn__is_rec" S_isRec →
+    ∀ {rt st indD indSz nindP projP etaP : BitVec 64} {isImpred : BitVec 32}
+      {rows : List (BitVec 64 × BitVec 64 × BitVec 8 × BitVec 8)}
+      {m : Mem 64} {Q : Post [.bool, i32]},
+      rows.length = indSz.toNat → indSz.toNat * 8 < 2 ^ 64 →
+      lkInitProjsEtaChain S_isRec rt st indD indSz nindP projP etaP isImpred 0 rows m Q →
+      Func.wp Γ lean__add_inductive_fn__init_projs_eta.body (rt, st, ()) m
+        (fun (ok, err, ()) m' => Q (ok, err, ()) m' ∧
+          (ok = true → err = 0#32 ∧
+            ∃ (ws : List (BitVec 8 × BitVec 8 × BitVec 8 × BitVec 8 × BitVec 64 × Bool))
+              (hwl : ws.length = rows.length), ∀ k (hk : k < rows.length),
+                let (it, nind, _, _) := rows[k]'hk
+                let (hp, he, wP, wE, nct, isRec) := ws[k]'(hwl.symm ▸ hk)
+                lkProjsEtaRowValid projP etaP it nind isImpred k hp he wP wE nct isRec))
+        (fun _ _ _ _ => False)
+
+/-- **Honest `Func.wp` Soundness Bridge (`init_projs_eta` → `lkProjsEtaStepOk_sound`)**:
+Composes `lean__add_inductive_fn__init_projs_eta_wp` directly with `lkProjsEtaStepOk_sound`,
+aligning `lkScalarU8GetSpec 26`/`27`'s `BitVec 8 → BitVec 32` zero-extension and proving that on
+`ok = true`, `err = 0#32` and every row `k` validates `lkProjsEtaStepOk` and writes exact bytes! -/
+theorem lean__add_inductive_fn__init_projs_eta_wp_sound : InitProjsEtaWpSoundProp := by
+  intro Γ S_isRec hRecM hHasP hCtors hLen hHasE hIsRec
+    rt st indD indSz nindP projP etaP isImpred rows m Q hLenR hFitR hChain
+  have hSw0 : ∀ v : BitVec 8, v.setWidth 32 = 0#32 ↔ v = 0#8 := fun v => bv8_sw32_eq_iff v 0#8
+  have hStep : ∀ (idx : Nat) (rs : List (BitVec 64 × BitVec 64 × BitVec 8 × BitVec 8))
+      (m0 : Mem 64) (Q1 Q2 : Post [.bool, i32]),
+      lkInitProjsEtaChain S_isRec rt st indD indSz nindP projP etaP isImpred idx rs m0 Q1 →
+      (∀ ok err m', Q1 (ok, err, ()) m' →
+        (ok = true → err = 0#32 ∧
+          ∃ (ws : List (BitVec 8 × BitVec 8 × BitVec 8 × BitVec 8 × BitVec 64 × Bool))
+            (hwl : ws.length = rs.length), ∀ k (hk : k < rs.length),
+              let (it, nind, _, _) := rs[k]'hk
+              let (hp, he, wP, wE, nct, isRec) := ws[k]'(hwl.symm ▸ hk)
+              lkProjsEtaRowValid projP etaP it nind isImpred (idx + k) hp he wP wE nct isRec) →
+        Q2 (ok, err, ()) m') →
+      lkInitProjsEtaChain S_isRec rt st indD indSz nindP projP etaP isImpred idx rs m0 Q2 := by
+    intro idx rs; induction rs generalizing idx with
+    | nil =>
+      intro m0 Q1 Q2 ⟨hk, hq⟩ hi
+      exact ⟨hk, hi true 0#32 m0 hq fun _ => ⟨rfl, [], rfl, fun _ h => by simp at h⟩⟩
+    | cons row rest ih =>
+      rcases row with ⟨it, nind, oldP, oldE⟩
+      intro m0 Q1 Q2 ⟨hR0, hp8, Rhp, hmHp, hHpBr⟩ hi
+      have hTail : ∀ (hp he wP wE : BitVec 8) (nct : BitVec 64) (isRec : Bool),
+          lkProjsEtaRowValid projP etaP it nind isImpred idx hp he wP wE nct isRec →
+          ∀ mT, lkInitProjsEtaChain S_isRec rt st indD indSz nindP projP etaP isImpred
+            (idx + 1) rest mT Q1 →
+          lkInitProjsEtaChain S_isRec rt st indD indSz nindP projP etaP isImpred
+            (idx + 1) rest mT Q2 := fun hp he wP wE nct isRec hV mT hN =>
+        ih (idx + 1) mT Q1 Q2 hN fun ok err m' hq hok => hi ok err m' hq fun ht => by
+          rcases hok ht with ⟨rfl, ws, hwl, hwv⟩
+          refine ⟨rfl, (hp, he, wP, wE, nct, isRec) :: ws, by simp [hwl], fun k hk => ?_⟩
+          cases k with
+          | zero => simpa using hV
+          | succ k' =>
+            have hk' : k' < rest.length := Nat.lt_of_succ_lt_succ hk
+            simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hwv k' hk'
+      refine ⟨hR0, hp8, Rhp, hmHp, ?_⟩; dsimp only at hHpBr ⊢
+      by_cases hhp : hp8.setWidth 32 = 0#32
+      · rw [ite_eq_left hhp] at hHpBr ⊢; have hp0 : hp8 = 0#8 := (hSw0 hp8).mp hhp
+        rcases hHpBr with ⟨he8, Rhe, hmHe, hHeBr⟩; refine ⟨he8, Rhe, hmHe, ?_⟩
+        dsimp only at hHeBr ⊢
+        by_cases hhe : he8.setWidth 32 ≠ 0#32
+        · rw [ite_eq_left hhe] at hHeBr ⊢; exact hi false 18#32 m0 hHeBr (fun h => by cases h)
+        rw [ite_eq_right hhe] at hHeBr ⊢
+        have he0 : he8 = 0#8 := (hSw0 he8).mp (Decidable.of_not_not hhe)
+        rcases hHeBr with ⟨Rw, hmW, hNext⟩; refine ⟨Rw, hmW, fun m3 hm3 => ?_⟩
+        have hOk : lkProjsEtaStepOk hp8 he8 0#64 nind isImpred false = true := by
+          simp [lkProjsEtaStepOk, hp0, he0]
+        have hSnd := lkProjsEtaStepOk_sound hOk
+        exact hTail hp8 he8 0#8 0#8 0#64 false
+          ⟨⟨m0, Rhp, hmHp⟩, ⟨m0, Rhe, hmHe⟩, ⟨m3, _, by framecalc using hm3⟩,
+           ⟨m3, _, by framecalc using hm3⟩, hOk, hSnd.1, hSnd.2, by simp [hp0], by simp [he0]⟩
+          m3 (hNext m3 hm3)
+      · rw [ite_eq_right hhp] at hHpBr ⊢; have hpNe : hp8 ≠ 0#8 := fun h => hhp ((hSw0 hp8).mpr h)
+        refine lkCps_mono (lkFieldGetSpec_mono 2) hHpBr fun ⟨cs, ⟨⟩⟩ _ hLenS =>
+          lkCps_mono lkListLenSpec_mono hLenS fun ⟨nct, ⟨⟩⟩ m2 h2 => ?_
+        dsimp only at h2 ⊢
+        by_cases hnc : nct ≠ 1#64
+        · rw [ite_eq_left hnc] at h2 ⊢; exact hi false 18#32 m2 h2 (fun h => by cases h)
+        rw [ite_eq_right hnc] at h2 ⊢; have hnc1 : nct = 1#64 := Decidable.of_not_not hnc
+        rcases h2 with ⟨Rn, hmN, hBrN⟩; refine ⟨Rn, hmN, ?_⟩
+        by_cases hni : nind ≠ 0#64
+        · rw [ite_eq_left hni] at hBrN ⊢; exact hi false 18#32 m2 hBrN (fun h => by cases h)
+        rw [ite_eq_right hni] at hBrN ⊢; have hni0 : nind = 0#64 := Decidable.of_not_not hni
+        by_cases himp : isImpred ≠ 0#32
+        · rw [ite_eq_left himp] at hBrN ⊢; exact hi false 18#32 m2 hBrN (fun h => by cases h)
+        rw [ite_eq_right himp] at hBrN ⊢; have himp0 : isImpred = 0#32 := Decidable.of_not_not himp
+        rcases hBrN with ⟨Rp, hmP, hAfterP⟩; refine ⟨Rp, hmP, fun m3 hm3 => ?_⟩
+        rcases hAfterP m3 hm3 with ⟨he8, Rhe, hmHe, hHeBr⟩; refine ⟨he8, Rhe, hmHe, ?_⟩
+        dsimp only at hHeBr ⊢
+        by_cases hhe : he8.setWidth 32 ≠ 0#32
+        · rw [ite_eq_left hhe] at hHeBr ⊢
+          have heNe : he8 ≠ 0#8 := fun h => hhe ((hSw0 he8).mpr h)
+          refine lkCps_mono hRecM hHeBr fun ⟨okR, isRec, errR, ⟨⟩⟩ m5 h5 => ?_
+          dsimp only at h5 ⊢
+          cases okR
+          · simp only [↓reduceIte] at h5 ⊢; exact hi false errR m5 h5 (fun h => by cases h)
+          simp only [Bool.true_eq_false, ↓reduceIte] at h5 ⊢
+          cases isRec
+          · simp only [Bool.false_eq_true, ↓reduceIte] at h5 ⊢
+            rcases h5 with ⟨Re, hmE, hAfterE⟩; refine ⟨Re, hmE, fun m6 hm6 => ?_⟩
+            have hOk : lkProjsEtaStepOk hp8 he8 nct nind isImpred false = true := by
+              simp [lkProjsEtaStepOk, hpNe, hnc1, hni0, himp0]
+            have hSnd := lkProjsEtaStepOk_sound hOk
+            exact hTail hp8 he8 1#8 1#8 nct false
+              ⟨⟨m0, Rhp, hmHp⟩, ⟨m3, Rhe, hmHe⟩, ⟨m3, _, by framecalc using hm3⟩,
+               ⟨m6, _, by framecalc using hm6⟩, hOk, hSnd.1, hSnd.2, by simp [hpNe], by simp [heNe]⟩
+              m6 (hAfterE m6 hm6)
+          · simp only [↓reduceIte] at h5 ⊢; exact hi false 18#32 m5 h5 (fun h => by cases h)
+        · rw [ite_eq_right hhe] at hHeBr ⊢
+          have he0 : he8 = 0#8 := (hSw0 he8).mp (Decidable.of_not_not hhe)
+          rcases hHeBr with ⟨Re, hmE, hAfterE⟩; refine ⟨Re, hmE, fun m5 hm5 => ?_⟩
+          have hOk : lkProjsEtaStepOk hp8 he8 nct nind isImpred false = true := by
+            simp [lkProjsEtaStepOk, hpNe, hnc1, hni0, himp0, he0]
+          have hSnd := lkProjsEtaStepOk_sound hOk
+          exact hTail hp8 he8 1#8 0#8 nct false
+            ⟨⟨m0, Rhp, hmHp⟩, ⟨m3, Rhe, hmHe⟩, ⟨m3, _, by framecalc using hm3⟩,
+             ⟨m5, _, by framecalc using hm5⟩, hOk, hSnd.1, hSnd.2, by simp [hpNe], by simp [he0]⟩
+            m5 (hAfterE m5 hm5)
+  apply lean__add_inductive_fn__init_projs_eta_wp Γ S_isRec hRecM hHasP hCtors hLen hHasE hIsRec
+  exact ⟨indD, indSz, nindP, projP, etaP, isImpred, rows, hLenR, hFitR,
+    hStep 0 rows m Q _ hChain fun ok err m' hq hok => ⟨hq, by simpa using hok⟩⟩
+
 /-- Ctor-list precheck loop for `lean::precheck_decl`. -/
 @[expose] def lkPrecheckCtorLoop (S_noNest : Spec [i64, i64, i64] [i32])
     (rt pool : BitVec 64) : Nat → BitVec 64 → Mem 64 → Post [.bool, i32] → (Mem 64 → Prop) → Prop
@@ -1790,47 +1890,31 @@ private theorem moduleOk4_fn_wp {fn : Fn} (hmem : fn ∈ lkIndWp4CertMod.fns)
   exact (lkIndWp4CertMod_moduleOk.fnsOk pre fn post hsplit).2.2 xs m Q X hspec
 
 private theorem lkIndWp4CertEnv_has_mheap {nm : Sym} {as bs : List Ty} {S : Spec as bs}
-    (hm : ⟨nm, as, bs, S, false⟩ ∈ mheapSpecs) : lkIndWp4CertEnv.Has nm S := by
-  obtain ⟨hWp3, _⟩ := sat_split4 lkIndWp4CertEnv_sat
-  obtain ⟨hCD, _⟩ := sat_split4 hWp3; obtain ⟨hIndC, _⟩ := sat_split4 hCD
-  obtain ⟨hCore, _⟩ := sat_split4 hIndC
-  exact has_mem4 hCore (by
+    (hm : ⟨nm, as, bs, S, false⟩ ∈ mheapSpecs) : lkIndWp4CertEnv.Has nm S :=
+  has_mem4 (sat_split4 (sat_split4 (sat_split4 (sat_split4 lkIndWp4CertEnv_sat).1).1).1).1 (by
     dsimp only [lkCoreCertSpecs]
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_left _ (by dsimp only [multiHeapSpecs]; exact List.mem_append_right _ hm)))))
 
 private theorem lkIndWp4CertEnv_has_indcore {nm : Sym} {as bs : List Ty} {S : Spec as bs}
-    (hm : ⟨nm, as, bs, S, false⟩ ∈ lkIndCoreOwnSpecs) : lkIndWp4CertEnv.Has nm S := by
-  obtain ⟨hWp3, _⟩ := sat_split4 lkIndWp4CertEnv_sat
-  obtain ⟨hCD, _⟩ := sat_split4 hWp3; obtain ⟨hIndC, _⟩ := sat_split4 hCD
-  obtain ⟨_, hIC⟩ := sat_split4 hIndC; exact has_mem4 hIC hm
+    (hm : ⟨nm, as, bs, S, false⟩ ∈ lkIndCoreOwnSpecs) : lkIndWp4CertEnv.Has nm S :=
+  has_mem4 (sat_split4 (sat_split4 (sat_split4 (sat_split4 lkIndWp4CertEnv_sat).1).1).1).2 hm
 
 private theorem lkIndWp4CertEnv_has_dep3 {nm : Sym} {as bs : List Ty} {S : Spec as bs}
-    (hm : ⟨nm, as, bs, S, false⟩ ∈ lkIndWpDepsSpecs) : lkIndWp4CertEnv.Has nm S := by
-  obtain ⟨hWp3, _⟩ := sat_split4 lkIndWp4CertEnv_sat
-  obtain ⟨hCD, _⟩ := sat_split4 hWp3; obtain ⟨_, hDeps⟩ := sat_split4 hCD
-  exact has_mem4 hDeps hm
-
-private theorem lkIndWp4CertEnv_has_own3 {nm : Sym} {as bs : List Ty} {S : Spec as bs}
-    (hm : ⟨nm, as, bs, S, false⟩ ∈ lkIndWpOwnSpecs) : lkIndWp4CertEnv.Has nm S := by
-  obtain ⟨hWp3, _⟩ := sat_split4 lkIndWp4CertEnv_sat
-  obtain ⟨_, hOwn3⟩ := sat_split4 hWp3; exact has_mem4 hOwn3 hm
+    (hm : ⟨nm, as, bs, S, false⟩ ∈ lkIndWpDepsSpecs) : lkIndWp4CertEnv.Has nm S :=
+  has_mem4 (sat_split4 (sat_split4 (sat_split4 lkIndWp4CertEnv_sat).1).1).2 hm
 
 private theorem lkIndWp4CertEnv_has_own4 {nm : Sym} {as bs : List Ty} {S : Spec as bs}
-    (hm : ⟨nm, as, bs, S, false⟩ ∈ lkIndWp4OwnSpecs) : lkIndWp4CertEnv.Has nm S := by
-  obtain ⟨_, hOwn4⟩ := sat_split4 lkIndWp4CertEnv_sat; exact has_mem4 hOwn4 hm
+    (hm : ⟨nm, as, bs, S, false⟩ ∈ lkIndWp4OwnSpecs) : lkIndWp4CertEnv.Has nm S :=
+  has_mem4 (sat_split4 lkIndWp4CertEnv_sat).2 hm
 
 private theorem c0_mheap_fn_in_mod4 {fn : Fn} (hm : fn ∈ c0_mheap_fns) :
     fn ∈ lkIndWp4CertMod.fns := by
-  dsimp only [lkIndWp4CertMod]
-  refine List.mem_append_left _ ?_
-  dsimp only [lkIndWpCertMod]
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  dsimp only [lkIndCoreCertMod]
-  refine List.mem_append_left _ ?_
-  dsimp only [lkCoreCertMod]
+  dsimp only [lkIndWp4CertMod, lkIndWpCertMod, lkIndCoreCertMod, lkCoreCertMod]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-    (List.mem_append_left _ (by dsimp only [c0MultiHeapMod]; exact List.mem_append_right _ hm))))
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ (List.mem_append_left _
+        (by dsimp only [c0MultiHeapMod]; exact List.mem_append_right _ hm))))))))
 
 private theorem indcore_fn_in_mod4 {fn : Fn} (hm : fn ∈ lkIndCoreOwn_fns) :
     fn ∈ lkIndWp4CertMod.fns := by
@@ -2364,6 +2448,7 @@ structure LkIndWp4Cert : Prop where
     Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__ensure_type.body xs m Q X
   isDefEqWpRoInd  : ∀ ro Γ Ψ xs m Q X, lkIndTcIsDefEqSpec Ψ xs m Q X →
     Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__is_def_eq.body xs m Q X
+  initProjsSound  : InitProjsEtaWpSoundProp
   nvEraseVec      : NvEraseVecRollbackProp
   nvCollectDelete : NvCollectCsDeleteProp
   nvWhnfWpRoInd   : NvWhnfWpRoIndProp
@@ -2373,32 +2458,25 @@ theorem lkIndWp4Cert : LkIndWp4Cert :=
    lean__add_inductive_fn__whnf_wp, lean__add_inductive_fn__infer_type_wp,
    lean__add_inductive_fn__tc_check_wp, lean__add_inductive_fn__ensure_sort_wp,
    lean__add_inductive_fn__ensure_type_wp, lean__add_inductive_fn__is_def_eq_wp,
+   lean__add_inductive_fn__init_projs_eta_wp_sound,
    nv_lk_env_erase_vec_rollback, nv_lk_ind_collect_Cs_and_delete,
    nv_lean__add_inductive_fn__whnf_wpRoInd⟩
 
 end
 
 private theorem lkIndWp4_std3_bundle : True := by
-  let _ := @lkIndWp4CertMod_fns_length
-  let _ := @lkIndWp4CertMod_checkAcyclicTrie
-  let _ := @lkIndWp4CertMod_moduleOk
-  let _ := @lkIndWp4CertUnit
-  let _ := @lkIndWp4Cert
-  let _ := @lk_env_erase_vec_rollback_sound
-  let _ := @lk_ind_check_positivity_wpRoInd
+  let _ := @lkIndWp4CertMod_fns_length; let _ := @lkIndWp4CertMod_checkAcyclicTrie
+  let _ := @lkIndWp4CertMod_moduleOk; let _ := @lkIndWp4CertUnit; let _ := @lkIndWp4Cert
+  let _ := @wpRoInd_call_m4; let _ := @lkIndObjVecDeleteSpec_mono
+  let _ := @lk_env_erase_vec_rollback_sound; let _ := @lk_ind_check_positivity_wpRoInd
   let _ := @lean__add_inductive_fn__add_const_tracked_wp
-  let _ := @lk_ind_is_valid_ind_app_i_wp
-  let _ := @lk_ind_check_uniform_ind_occs_wp
-  let _ := @lk_ind_precheck_decl_wp
-  let _ := @lean__add_inductive_fn__is_rec_wp
+  let _ := @lk_ind_is_valid_ind_app_i_wp; let _ := @lk_ind_check_uniform_ind_occs_wp
+  let _ := @lk_ind_precheck_decl_wp; let _ := @lean__add_inductive_fn__is_rec_wp
   let _ := @lean__add_inductive_fn__init_projs_eta_wp
-  let _ := @lkProjsEtaStepOk_sound
-  let _ := @lean__precheck_decl_wp
-  let _ := @lean__add_inductive_core_wp
-  let _ := @lk_ind_add_core_wp
-  let _ := @nv_lk_env_erase_vec_rollback
-  let _ := @nv_lk_ind_collect_Cs_and_delete
-  let _ := @nv_lean__add_inductive_fn__whnf_wpRoInd
+  let _ := @lkProjsEtaStepOk_sound; let _ := @lean__add_inductive_fn__init_projs_eta_wp_sound
+  let _ := @lean__precheck_decl_wp; let _ := @lean__add_inductive_core_wp
+  let _ := @lk_ind_add_core_wp; let _ := @nv_lk_env_erase_vec_rollback
+  let _ := @nv_lk_ind_collect_Cs_and_delete; let _ := @nv_lean__add_inductive_fn__whnf_wpRoInd
   trivial
 
 #assert_std3 lkIndWp4_std3_bundle
