@@ -16,6 +16,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
@@ -135,9 +137,7 @@ private theorem kcf_sound_resolve {E : KittenSub} {P : (Nat → Bool) → Prop} 
   have hcl := kittenInv_clauses_at hE hinv hmv
   have hsh := kittenInv_shapes_at hE hinv hmv
   have ht1 : (tidx' + 1#32).toNat = tidx'.toNat + 1 := by
-    have := hinv.assign.trl_end_le; have := hcl.nv_le
-    have : tidx'.toNat < 8192 := by omega
-    bv_alg
+    have := hinv.assign.trl_end_le; have := hcl.nv_le; wnf_omega
   intro β hP hfal'
   have hfal0 : ∀ l ∈ (kl0.take nkl0.toNat).map BitVec.toNat, evalLitVal β l = false := by
     intro l hl
@@ -207,9 +207,7 @@ private theorem kcf_sound_decision {E : KittenSub} {P : (Nat → Bool) → Prop}
   have hev := kittenSub_effV_bounds hE
   have hcl := kittenInv_clauses_at hE hinv hmv
   have ht1 : (tidx' + 1#32).toNat = tidx'.toNat + 1 := by
-    have := hinv.assign.trl_end_le; have := hcl.nv_le
-    have : tidx'.toNat < 8192 := by omega
-    bv_alg
+    have := hinv.assign.trl_end_le; have := hcl.nv_le; wnf_omega
   intro β hP hfal'
   have hfal0 : ∀ l ∈ (kl.take nkl.toNat).map BitVec.toNat, evalLitVal β l = false := by
     intro l hl
@@ -448,7 +446,7 @@ private theorem kcf_opn_step_dec {Γ : Env} {Q : Post [i32]} {X : XPost}
     rw [hkl'_tk, List.map_append, List.map_singleton, hkl'_div, List.nodup_append]
     refine ⟨hoi.hkl_nd (Or.inl hopn_ne0), List.pairwise_singleton _ _, fun x hx y hy => ?_⟩
     rw [List.mem_singleton] at hy; subst hy; intro hxy; subst hxy; exact hv_not hx
-  c0_hstraight
+  fsteps_straight
   refine hNext nkl' kl' m1
     ⟨Nat.le_of_lt ht'_lt, hoi.hna_le, hnk_le', hnk_pos', hoi.hfl_len, hoi.hana_len, hkl'_len,
      hoi.har_len, hoi.har_old, hoi.hnant_le, hoi.hant_ok, hoi.hfl_tail, hoi.hana_lt,
@@ -549,11 +547,11 @@ private theorem kcf_opn_step_res {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hnc_le := hcl.nc_le
   have hr_co : r.toNat < ks.clOff.length := by rw [hsh.clOff_len]; omega
   have hr_cs : r.toNat < ks.clSz.length := by rw [hsh.clSz_len]; omega
-  c0_hstraight
+  fsteps_straight
   refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ r) hr_co (by fperm [K2CfMem] hm1) ?_
-  c0_hstraight
+  fsteps_straight
   refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ r) hr_cs (by fperm [K2CfMem] hm1) ?_
-  c0_hstraight
+  fsteps_straight
   have hcoff : (ks.clOff[r.toNat]'hr_co).toNat = kittenClauseOff ks r.toNat := by
     unfold kittenClauseOff; rw [List.getElem?_eq_getElem hr_co, Option.getD_some]
   have hcsz : ((ks.clSz[r.toNat]'hr_cs) &&& 16383#32).toNat = kittenClauseSize ks r.toNat := by
@@ -822,26 +820,16 @@ private theorem kcf_opn_loop_shell_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   rintro L ⟨na, opn, nkl, nant, tidx, fls, ana, kl, ar⟩ m_i ⟨hoi, hm_i⟩ ih
   rw [Blocks.get_here]
   dsimp only at hoi hm_i
-  c0_hstraight; c0_hstep_np
-  · have hopn_pos_nat : 0 < opn.toNat := by
-      have hc : (0#32 : BitVec 32).toNat < opn.toNat := by assumption
-      simpa using hc
-    have hopn_ne0 : opn ≠ 0#32 := fun hz => by
+  fguard => hopn_pos_nat hopn_le0
+  · have hopn_ne0 : opn ≠ 0#32 := fun hz => by
       rw [hz, BitVec.toNat_zero] at hopn_pos_nat; omega
-    c0_hstraight; c0_hstep_np
-    · have ht0 : tidx = 0#32 := by assumption
-      have hent := kcf_entails_of_exit hE hinv hmv hsync hf_lt hf_val hoi.hnk_pos
+    fguard => ht0 ht_ne0
+    · have hent := kcf_entails_of_exit hE hinv hmv hsync hf_lt hf_val hoi.hnk_pos
         hoi.htidx_le hoi.hkl0 hoi.hkl_len hoi.hopn_pos hoi.hsnd (Or.inr ht0)
-      c0_hstraight; exact hExit na opn nkl nant tidx fls ana kl ar m_i hoi hent hm_i
-    · have ht_ne0 : tidx ≠ 0#32 := by assumption
-      have ht_pos : 0 < tidx.toNat := by
-        have : tidx.toNat ≠ 0 := fun hz => ht_ne0 (BitVec.eq_of_toNat_eq hz)
-        omega
-      have ht_sub : (tidx - 1#32).toNat + 1 = tidx.toNat := by
-        have := hinv.assign.trl_end_le
-        have ht_le : tidx.toNat ≤ 8192 := by have := hoi.htidx_le; omega
-        bv_alg
-      have ht'_add : (tidx - 1#32) + 1#32 = tidx := by bv_alg
+      fsteps_straight; exact hExit na opn nkl nant tidx fls ana kl ar m_i hoi hent hm_i
+    · have ht_pos : 0 < tidx.toNat := by wnf_omega
+      have ht_sub : (tidx - 1#32).toNat + 1 = tidx.toNat := by wnf_omega
+      have ht'_add : (tidx - 1#32) + 1#32 = tidx := by wnf_omega
       have ht'_lt : (tidx - 1#32).toNat < ks.trl_end.toNat := by have := hoi.htidx_le; omega
       have ht'_trl : (tidx - 1#32).toNat < ks.trl.length := by
         rw [hsh.trl_len]; have := hinv.assign.trl_end_le; omega
@@ -863,21 +851,17 @@ private theorem kcf_opn_loop_shell_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       have hv_fl : ((ks.trl[(tidx - 1#32).toNat]'ht'_trl) >>> 1#32).toNat <
           fls.length := by rw [hoi.hfl_len]; omega
       have hm_tf := hm_i; dsimp only [K2CfMem] at hm_tf; rw [kcf_swap_trl_flags] at hm_tf
-      c0_hstraight
+      fsteps_straight
       refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (tidx - 1#32)) ht'_trl hm_tf ?_
-      c0_hstraight
+      fsteps_straight
       refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ ((ks.trl[(tidx - 1#32).toNat]'ht'_trl)
-        >>>
-        1#32))
-        hv_fl (by fperm hm_tf) ?_
+        >>> 1#32)) hv_fl (by fperm hm_tf) ?_
       clear hm_tf
-      c0_hstraight; c0_hstep_np
+      fguard => hc hc
       · have hfl0 : (fls[(ks.trl[(tidx - 1#32).toNat]?.getD 0#32).toNat / 2]?.getD
             0#32 &&& 2#32) = 0#32 := by
-          have hc : (fls[((ks.trl[(tidx - 1#32).toNat]'ht'_trl) >>> 1#32).toNat]'hv_fl
-              &&& 2#32) = 0#32 := by assumption
           rw [← hv_eq, List.getElem?_eq_getElem hv_fl, Option.getD_some]; exact hc
-        c0_hstraight
+        fsteps_straight
         refine ih (na, opn, nkl, nant, tidx - 1#32, fls, ana, kl, ar) m_i
           (by dsimp only; omega) ⟨?_, hm_i⟩
         dsimp only
@@ -924,8 +908,6 @@ private theorem kcf_opn_loop_shell_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           · exact ⟨j, by omega, hmkj, hevj⟩
       · have hfl_nz : (fls[(ks.trl[(tidx - 1#32).toNat]?.getD 0#32).toNat / 2]?.getD
             0#32 &&& 2#32) ≠ 0#32 := by
-          have hc : (fls[((ks.trl[(tidx - 1#32).toNat]'ht'_trl) >>> 1#32).toNat]'hv_fl
-              &&& 2#32) ≠ 0#32 := by assumption
           rw [← hv_eq, List.getElem?_eq_getElem hv_fl, Option.getD_some]; exact hc
         have ht'_le_jfv : (tidx - 1#32).toNat ≤ j_fv := by
           by_cases hle : (tidx - 1#32).toNat ≤ j_fv
@@ -936,7 +918,7 @@ private theorem kcf_opn_loop_shell_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             have hneq := kitten_trl_nodup_var_ne hsh hnv hinv.assign ht'_lt hj_lt (by omega)
             rw [hj_eq, k1a_xor1_div2] at hneq
             exact hneq hvar_eq
-        have hopn_sub : (opn - 1#32).toNat = opn.toNat - 1 := by bv_alg
+        have hopn_sub : (opn - 1#32).toNat = opn.toNat - 1 := by wnf_omega
         have hopn'_pos : 0 < (ks.lvlArr[failed.toNat / 2]?.getD 0#32).toNat →
             (opn - 1#32).toNat =
               (List.range (tidx - 1#32).toNat).countP (KcfPos ks fls) := by
@@ -975,11 +957,9 @@ private theorem kcf_opn_loop_shell_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         have hv_rsn : ((ks.trl[(tidx - 1#32).toNat]'ht'_trl) >>> 1#32).toNat <
             ks.rsn.length := by rw [hsh.rsn_len]; omega
         have hm_rs := hm_i; dsimp only [K2CfMem] at hm_rs; rw [kcf_swap_rsn] at hm_rs
-        c0_hstraight
+        fsteps_straight
         refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ ((ks.trl[(tidx -
-          1#32).toNat]'ht'_trl)
-          >>> 1#32))
-          hv_rsn hm_rs ?_
+          1#32).toNat]'ht'_trl) >>> 1#32)) hv_rsn hm_rs ?_
         clear hm_rs
         refine wp_unroll_group fun JsM hJsM => ?_
         have hJump : ∀ na' opn' nkl' nant' fls' ana' kl' ar' m2,
@@ -991,10 +971,10 @@ private theorem kcf_opn_loop_shell_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           intro na' opn' nkl' nant' fls' ana' kl' ar' m2 hoi' hm2
           refine hJsM (na', opn', nkl', nant', ()) m2 ?_
           rw [Blocks.get_here]; dsimp only
-          c0_hstraight
+          fsteps_straight
           exact ih (na', opn', nkl', nant', tidx - 1#32, fls', ana', kl', ar')
             m2 (by dsimp only; omega) ⟨hoi', hm2⟩
-        c0_hstraight; c0_hstep_np
+        fguard => _ hne
         · exact hDec JsM na opn nkl nant tidx ((ks.trl[(tidx - 1#32).toNat]'ht'_trl) >>> 1#32)
             fls ana kl ar m_i ht_sub ht'_add ht'_lt ht'_le_jfv hopn_pos_nat hv_lt hv_eq hfl_nz
             hopn'_pos hopn'_zero hoi hm_i
@@ -1002,8 +982,6 @@ private theorem kcf_opn_loop_shell_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               hJump na (opn - 1#32) nkl' nant fls ana kl' ar m1 hoi' hm1)
         · have hr_lt : (ks.rsn[((ks.trl[(tidx - 1#32).toNat]'ht'_trl) >>>
               1#32).toNat]'hv_rsn).toNat < ks.nc.toNat := by
-            have hne : ks.rsn[((ks.trl[(tidx - 1#32).toNat]'ht'_trl) >>>
-                1#32).toNat]'hv_rsn ≠ 0xFFFFFFFF#32 := by assumption
             have hrb := kcf_rsn_bound hE hinv hmv hv_lt
             rw [List.getElem?_eq_getElem hv_rsn, Option.getD_some] at hrb
             rcases hrb with h1 | h2
@@ -1017,12 +995,10 @@ private theorem kcf_opn_loop_shell_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             (ks.rsn[((ks.trl[(tidx - 1#32).toNat]'ht'_trl) >>> 1#32).toNat]'hv_rsn)
             fls ana kl ar m_i ht_sub ht'_add ht'_lt ht'_le_jfv hopn_ne0 hr_eq' hr_lt hfl_nz
             hopn'_pos hopn'_zero hoi hm_i hJump
-  · have hopn0 : opn = 0#32 := by
-      have hc : ¬ (0#32 : BitVec 32).toNat < opn.toNat := by assumption
-      apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_zero] at hc ⊢; omega
+  · have hopn0 : opn = 0#32 := by wnf_omega
     have hent := kcf_entails_of_exit hE hinv hmv hsync hf_lt hf_val hoi.hnk_pos
       hoi.htidx_le hoi.hkl0 hoi.hkl_len hoi.hopn_pos hoi.hsnd (Or.inl hopn0)
-    c0_hstraight; exact hExit na opn nkl nant tidx fls ana kl ar m_i hoi hent hm_i
+    fsteps_straight; exact hExit na opn nkl nant tidx fls ana kl ar m_i hoi hent hm_i
 
 private theorem kcf_opn_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
@@ -1138,17 +1114,16 @@ private theorem kcf_res_pro_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   unfold kcfResProSub
   dsimp only [K2CfMem] at hm0'
   rw [kcf_swap_flags_ana_kl] at hm0'
-  c0_hstraight
+  fsteps_straight
   refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (failed >>> 1#32)) hfv_fl hm0' ?_
-  c0_hstraight
+  fsteps_straight
   refine kcf_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (failed >>> 1#32)) hfv_fl hm0' fun m_fl
-    hm_fl
-    => ?_
+    hm_fl => ?_
   clear hm0'
-  c0_hstraight
+  fsteps_straight
   refine kcf_wp_store_i32 (i := 0) rfl h0_ana (by fperm hm_fl) fun m_an hm_an => ?_
   clear hm_fl
-  c0_hstraight
+  fsteps_straight
   refine kcf_wp_store_i32 (i := 0) rfl h0_kl (by fperm hm_an) fun m1 hm_kl' => ?_
   clear hm_an
   let fls0 := ks.flags.set (failed >>> 1#32).toNat
@@ -1163,10 +1138,10 @@ private theorem kcf_res_pro_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hhdr_sw :
       kittenHdrWords { ks with flags := fls0, ana := ana0, kl := kl0, arena := ks.arena } =
         kittenHdrWords ks := rfl
-  c0_hstraight; refine kcf_wp_load_i32 (i := 1) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
-  c0_hstraight; refine kcf_wp_load_i32 (i := 13) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
-  c0_hstraight; refine kcf_wp_load_i32 (i := 14) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
-  c0_hstraight; refine kcf_wp_load_i32 (i := 4) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
+  fsteps_straight; refine kcf_wp_load_i32 (i := 1) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
+  fsteps_straight; refine kcf_wp_load_i32 (i := 13) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
+  fsteps_straight; refine kcf_wp_load_i32 (i := 14) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
+  fsteps_straight; refine kcf_wp_load_i32 (i := 4) rfl (by rw [hhdr_sw, hkh]; decide) hm1_sw ?_
   change wp Γ Q X (cont ks.nc ks.alen ks.acap ks.trl_end) m1
   obtain ⟨j_fv, hj_lt, hj_eq⟩ := kitten_falsified_to_trail hinv.assign hsync hf_lt hf_val
   have hfl0_len : fls0.length = E.effV := by simp [fls0, hsh.flags_len]
@@ -1298,10 +1273,10 @@ private theorem kcf_entry_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       kPtr + BitVec.ofNat 64 (4 * E.oArena) := kcf_ptr_arena kPtr hE
   unfold kcfEntrySub
   dsimp only [K2CfMem] at hm0'
-  c0_hstraight; refine kcf_wp_load_i32 (i := 21) rfl (by rw [hkh]; decide) hm0' ?_
-  c0_hstraight; refine kcf_wp_load_i32 (i := 23) rfl (by rw [hkh]; decide) hm0' ?_
-  c0_hstraight; refine kcf_wp_load_i32 (i := 15) rfl (by rw [hkh]; decide) hm0' ?_
-  c0_hstraight
+  fsteps_straight; refine kcf_wp_load_i32 (i := 21) rfl (by rw [hkh]; decide) hm0' ?_
+  fsteps_straight; refine kcf_wp_load_i32 (i := 23) rfl (by rw [hkh]; decide) hm0' ?_
+  fsteps_straight; refine kcf_wp_load_i32 (i := 15) rfl (by rw [hkh]; decide) hm0' ?_
+  fsteps_straight
   rw [h21, h23, h15, hptr_lv, hptr_rs, hptr_tr, hptr_fl, hptr_an, hptr_kl, hptr_as, hptr_vl,
     hptr_co, hptr_cs, hptr_wt, hptr_ar]
   exact hCont
@@ -1339,40 +1314,35 @@ private theorem kcf_select_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     refine hJsSel (failed, ()) m0 ?_
     clear hJsSel
     rw [Blocks.get_here]; dsimp only
-    c0_hstraight; c0_hstep_np
-    · c0_hstraight; exact hQ_unch 0xFFFFFFFF#32 (Or.inl rfl)
-    · have hf_ne : failed ≠ 0xFFFFFFFF#32 := by assumption
-      have hf_pair : failed.toNat < 2 * ks.nv.toNat ∧ ks.vals[failed.toNat]? = some 2#8 :=
-        hfailed.resolve_left hf_ne
-      have hfv_div : (failed >>> 1#32).toNat = failed.toNat / 2 := by
-        show (failed >>> (1 : Nat)).toNat = _
-        rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-      have hfv_lt : (failed >>> 1#32).toNat < ks.nv.toNat := by rw [hfv_div]; omega
-      c0_hstraight; c0_hstep_np
-      · have hfv_rsn : (failed >>> 1#32).toNat < ks.rsn.length := by rw [hsh.rsn_len]; omega
-        have hm_rs := hm0'; dsimp only [K2CfMem] at hm_rs; rw [kcf_swap_rsn] at hm_rs
-        c0_hstraight
-        refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (failed >>> 1#32)) hfv_rsn hm_rs ?_
-        c0_hstraight
-        have hrb := kcf_rsn_bound hE hinv hmv hfv_lt
-        rw [List.getElem?_eq_getElem hfv_rsn, Option.getD_some] at hrb
-        exact hQ_unch _ hrb
-      · c0_hstraight; c0_hstep_np
-        · c0_hstraight; exact hQ_unch 0xFFFFFFFF#32 (Or.inl rfl)
-        · exact hRes failed hf_pair.1 hf_pair.2
+    fguard_ok (hQ_unch 0xFFFFFFFF#32 (Or.inl rfl)) => hf_ne
+    have hf_pair : failed.toNat < 2 * ks.nv.toNat ∧ ks.vals[failed.toNat]? = some 2#8 :=
+      hfailed.resolve_left hf_ne
+    have hfv_div : (failed >>> 1#32).toNat = failed.toNat / 2 := by
+      show (failed >>> (1 : Nat)).toNat = _
+      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    have hfv_lt : (failed >>> 1#32).toNat < ks.nv.toNat := by rw [hfv_div]; omega
+    fguard
+    · have hfv_rsn : (failed >>> 1#32).toNat < ks.rsn.length := by rw [hsh.rsn_len]; omega
+      have hm_rs := hm0'; dsimp only [K2CfMem] at hm_rs; rw [kcf_swap_rsn] at hm_rs
+      fsteps_straight
+      refine kcf_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (failed >>> 1#32)) hfv_rsn hm_rs ?_
+      fsteps_straight
+      have hrb := kcf_rsn_bound hE hinv hmv hfv_lt
+      rw [List.getElem?_eq_getElem hfv_rsn, Option.getD_some] at hrb
+      exact hQ_unch _ hrb
+    · fguard_ok (hQ_unch 0xFFFFFFFF#32 (Or.inl rfl))
+      exact hRes failed hf_pair.1 hf_pair.2
   clear hJsSel
-  c0_hstraight; c0_hstep_np
-  · c0_hstraight; exact hsel z0 hz0
-  · refine wp_unroll_group fun Js2 hJs2 => ?_
-    have hcont2 : ∀ f, KcfLitOk ks f → Js2 (f, ()) m0 := fun f hf => by
-      refine hJs2 (f, ()) m0 ?_
-      clear hJs2
-      rw [Blocks.get_here]; dsimp only
-      c0_hstraight; exact hsel f hf
+  fguard_split _ => exact hsel z0 hz0
+  refine wp_unroll_group fun Js2 hJs2 => ?_
+  have hcont2 : ∀ f, KcfLitOk ks f → Js2 (f, ()) m0 := fun f hf => by
+    refine hJs2 (f, ()) m0 ?_
     clear hJs2
-    c0_hstraight; c0_hstep_np
-    · c0_hstraight; exact hcont2 dec_f hdec
-    · c0_hstraight; exact hcont2 any_f hany
+    rw [Blocks.get_here]; dsimp only
+    fsteps_straight; exact hsel f hf
+  clear hJs2
+  fguard_split _ => exact hcont2 dec_f hdec
+  fsteps_straight; exact hcont2 any_f hany
 
 public theorem kitten_compute_failing_cid_wp (Γ : Env)
     (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec) :
