@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
@@ -45,12 +44,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
-
-local macro "l4b_lets" : tactic => `(tactic| repeat (
-  rw [wp_let]
-  dsimp (config := { zeta := false }) only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool,
-    vals, Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
-  try rw [ite_eq_right (by decide)]))
+open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 private theorem append_copy2_wp (Γ : Env)
     (hr2_mem_copy_bytes : Γ.Has "r2_mem_copy_bytes" r2MemCopyBytesSpec)
@@ -511,7 +505,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
   refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _
       (BitVec.ofNat 64 ((strPayload s2Obj).length + 1)) ?_ ?_
   · simpa only [Arg.val_var, Arg.val_imm, lift2, h8bv] using hloadSz2
-  · l4b_lets
+  · frecipe l4b_lets
     try simp only [h1bv, hsz2Sub1]
     dsimp only at hPost
     rw [wp_jnz]; dsimp only [Arg.val_var]
@@ -548,17 +542,17 @@ public theorem lcnf_string_append_wp (Γ : Env)
       refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _
           (BitVec.ofNat 64 ((strPayload s1Obj).length + 1)) ?_ ?_
       · simpa only [Arg.val_var, Arg.val_imm, lift2, h8bv] using hloadSz1
-      · l4b_lets
+      · frecipe l4b_lets
         try simp only [hsz1Sub1]
         refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (BitVec.ofNat 64 s1Obj.cap) ?_ ?_
         · simpa only [Arg.val_var, Arg.val_imm, lift2, h16bv] using hloadCap1
-        · l4b_lets
+        · frecipe l4b_lets
           refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (BitVec.ofNat 64 s1Obj.strLen) ?_ ?_
           · simpa only [Arg.val_var, Arg.val_imm, lift2, h24bv] using hloadLen1
-          · l4b_lets
+          · frecipe l4b_lets
             refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (BitVec.ofNat 64 s2Obj.strLen) ?_ ?_
             · simpa only [Arg.val_var, Arg.val_imm, lift2, h24bv] using hloadLen2
-            · l4b_lets
+            · frecipe l4b_lets
               have hp2LeMax : p2.length ≤ 268435415 := by
                 dsimp only [p2] at hp2Lt ⊢; exact Nat.le_of_lt hp2Lt
               rw [wp_jnz]; dsimp only [Arg.val_var]
@@ -568,7 +562,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
                 rw [show (268435415 : BitVec 64).toNat = 268435415 from rfl,
                   BitVec.toNat_ofNat, Nat.mod_eq_of_lt hp2_64] at hge2
                 exact Nat.not_le_of_lt hp2Lt hge2), fun _ => ?_⟩
-              l4b_lets
+              frecipe l4b_lets
               by_cases hov : strMaxCap ≤ p1.length + p2.length
               · rw [ite_eq_left hov] at hPost
                 have hge : 268435415 - p2.length ≤ p1.length := by
@@ -618,10 +612,10 @@ public theorem lcnf_string_append_wp (Γ : Env)
                     (BitVec.ofNat 64 (strPayload s1Obj).length)) = false := hcond
                 rw [show (268435415 : BitVec 64) = 268435415#64 from rfl, hcond']
                 refine ⟨fun hT => False.elim (Bool.false_ne_true hT), fun _ => ?_⟩
-                l4b_lets
+                frecipe l4b_lets
                 refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ s1Obj.header ?_ ?_
                 · simpa only [Arg.val_var, lift2] using hloadHdr1
-                · l4b_lets
+                · frecipe l4b_lets
                   have hwf1 := hc1.wf
                   have hrc1Eq := header_and_mask_eq_rc s1Obj hwf1
                   by_cases hinp : s1Obj.rc = 1#32 ∧ newSz + 1 ≤ s1Obj.cap
@@ -635,13 +629,13 @@ public theorem lcnf_string_append_wp (Γ : Env)
                     have hmask1 : (s1Obj.header &&& 4294967295#64) = 1#64 := by
                       rw [hrc1Eq, hrc1]; rfl
                     refine LeanQbe.T.wp_unroll_group fun J hJ => ?_
-                    l4b_lets
+                    frecipe l4b_lets
                     try simp only [hnewSzEq]
                     rw [wp_jnz]; dsimp only [Arg.val_var]
                     refine ⟨fun _ => ?_, fun hF => False.elim (by
                       simp only [decide_eq_false_iff_not] at hF
                       exact hF hmask1)⟩
-                    l4b_lets
+                    frecipe l4b_lets
                     try simp only [h1bv, hnewSzEq]
                     rw [wp_jnz]; dsimp only [Arg.val_var]
                     have hleT : ((BitVec.ofNat 64 newSz + 1#64).ule (BitVec.ofNat 64 s1Obj.cap)) =
@@ -649,7 +643,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
                       rw [BitVec.ule, hnew1To, hcapTo, decide_eq_true_eq]; exact hcapOk
                     refine ⟨fun _ => ?_, fun hF => False.elim (by
                       rw [hleT] at hF; exact Bool.false_ne_true hF.symm)⟩
-                    l4b_lets
+                    frecipe l4b_lets
                     try simp only [h32bv]
                     refine append_inplace_wp Γ hr2_mem_copy_bytes hk1 hobj1 hk2 hobj2 hnd hs1Addr
                       hc1 hs2Mem hs2Addr hc2 hrc1 hnewLt hcapOk hm ?_
@@ -674,7 +668,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
                     · intro _ _ m1 hm1
                       subst m1
                       change LeanQbe.T.wp _ _ _ _ _
-                      l4b_lets
+                      frecipe l4b_lets
                       refine LeanQbe.T.wp_join_group
                         (P := fun (xs : Tup Val [i64]) m2 => match xs with
                           | (nc, PUnit.unit) => m2 = m ∧ nc = BitVec.ofNat 64 newCap) ?_ ?_
@@ -682,7 +676,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
                         subst m2
                         subst hnc
                         change LeanQbe.T.wp _ _ _ _ _
-                        l4b_lets
+                        frecipe l4b_lets
                         try rw [hnewSzEq]
                         refine LeanQbe.T.wp_call_of_spec _ _ (hr2b_str_alloc_cap _ _ _ _ ?_)
                         dsimp only [r2bStrAllocCapSpec, vals, Tup.map, Arg.val]

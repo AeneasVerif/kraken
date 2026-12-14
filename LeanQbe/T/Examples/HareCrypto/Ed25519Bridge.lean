@@ -46,8 +46,6 @@ local notation "LV" => limbsVal
 local notation "B64" => BitVec 64
 local notation "Bytes" => List UInt8
 local notation "MPred" => Mem 64 → Prop
-local macro "EA(" bs:term ", " p:term ")" : term => `(Eq (($bs).At ($p)))
-local macro "co" : tactic => `(tactic| (clearexcept; omega))
 namespace Ed25519Bridge
 open LeanQbe.T.Examples.Crypto LeanQbe.T.Examples.Crypto.Ed25519
 open LeanQbe.T.Examples.Bignum (p0 p1 p2 p3 load4K_spec store4K_spec add4K_spec sub4K_spec

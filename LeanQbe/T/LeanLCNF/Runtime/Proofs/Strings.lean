@@ -9,20 +9,12 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.StringsNv
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_alloc_mpz
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_str_alloc_cap
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_len
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_write
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_decode_step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.BasicOps
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_decode_cp
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_str_alloc
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_char_op
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_push
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_append
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_cmp_op
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_pos_op
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_to_list
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_mk
