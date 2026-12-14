@@ -14,6 +14,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.MulMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+import LeanQbe.T.Logic.LimbGrindSyntax
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.FrameCalc
@@ -40,7 +41,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
 open Std Std.ExtHashMap
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.LimbGrind
 open LeanQbe.T.FC.Ext
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
@@ -211,8 +212,8 @@ private theorem divmod_copy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     dsimp only [Arg.val] at hmPost
     refine hRec (dstCur.set iNat (srcXs[iNat]'(Nat.lt_of_lt_of_le hiLt hsrc))) mPost hiLt
       ⟨by simp [hdL], ?_, by fperm hmPost⟩
-    rw [limbsVal_take_set_succ dstCur _ (by rw [hdL]; exact Nat.lt_of_lt_of_le hiLt hdst),
-      limbsVal_take_succ (Nat.lt_of_lt_of_le hiLt hsrc), hdVal]
+    rw [limbsVal_take_succ_set (by rw [hdL]; exact Nat.lt_of_lt_of_le hiLt hdst),
+      LimbGrind.limbsVal_take_succ (Nat.lt_of_lt_of_le hiLt hsrc), hdVal]
   · refine wp_jnz_f
       (by dsimp only [Arg.val]; exact dm_ult_false_bv hiLt (Nat.lt_of_le_of_lt hiLe n.isLt)) ?_
     have hiEq : iNat = n.toNat := Nat.le_antisymm hiLe (Nat.le_of_not_lt hiLt)
@@ -298,8 +299,8 @@ private theorem divmod_shl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     rw [h64sMod]
     rw [hsMod] at hmPost
     refine hRec _ (dstCur.set iNat _) mPost hiLt ⟨by simp [hdL], hCyNextLt, ?_, by fperm hmPost⟩
-    rw [limbsVal_take_set_succ dstCur _ (by rw [hdL]; exact Nat.lt_of_lt_of_le hiLt hdst),
-      limbsVal_take_succ (Nat.lt_of_lt_of_le hiLt hsrc)]
+    rw [limbsVal_take_succ_set (by rw [hdL]; exact Nat.lt_of_lt_of_le hiLt hdst),
+      LimbGrind.limbsVal_take_succ (Nat.lt_of_lt_of_le hiLt hsrc)]
     exact hStepEq
   · refine wp_jnz_f
       (by dsimp only [Arg.val]; exact dm_ult_false_bv hiLt (Nat.lt_of_le_of_lt hiLe n.isLt)) ?_
@@ -385,9 +386,7 @@ private theorem divmodNb2Tail_wp {Γ : Env} {Q : Post []} {X : XPost}
     rw [Blocks.get_here]
     fsimp [dmL]
     by_cases hkLt : kNat < qcntNat
-    · have hultT : (BitVec.ofNat 64 kNat).ult (na - nb) = true := by
-        rw [BitVec.ult, decide_eq_true_eq, hkToNat, hqcntTo]; exact hkLt
-      refine wp_jnz_t (by dsimp only [Arg.val]; exact hultT) ?_
+    · refine wp_jnz_t (by dsimp only [Arg.val]; c0_limb) ?_
       fsimp [dmL]
       refine wp_ld64 (i := nb.toNat + kNat) hmK
         (by dsimp only [Arg.val]; rw [bv64_add_ofNat, bv64_8, bv64_mul8_ofNat_eq])
@@ -408,9 +407,7 @@ private theorem divmodNb2Tail_wp {Γ : Env} {Q : Post []} {X : XPost}
       · intro i hi1 hi2
         rw [List.getElem_set_ne (by omega)]; exact hRem i (by omega) hi2
     · have hkEqCnt : kNat = qcntNat := Nat.le_antisymm hkLe (Nat.le_of_not_lt hkLt)
-      have hultF : (BitVec.ofNat 64 kNat).ult (na - nb) = false := by
-        rw [BitVec.ult, decide_eq_false_iff_not, hkToNat, hqcntTo]; exact hkLt
-      refine wp_jnz_f (by dsimp only [Arg.val]; exact hultF) ?_
+      refine wp_jnz_f (by dsimp only [Arg.val]; c0_limb) ?_
       subst hkEqCnt
       fsimp [dmL]
       refine wp_st64 (i := 0) hmK (by dsimp only [Arg.val]; simp)
@@ -423,7 +420,7 @@ private theorem divmodNb2Tail_wp {Γ : Env} {Q : Post []} {X : XPost}
           (by simp [qSet0, hqL]; omega)
         simp only [List.drop_zero, Nat.zero_add, Nat.add_sub_cancel, Nat.mul_one] at hsp
         have h0 : limbsVal (qSet0.take 1) = q_lo.toNat := by
-          rw [list_take_succ_append (by simp [qSet0, hqL]; omega)]; simp [qSet0]
+          rw [limbsVal_take_one_eq (by simp [qSet0, hqL]; omega)]; simp [qSet0]
         have hdrop : (qSet0.drop 1).take qcntNat = (qXs.drop nb.toNat).take qcntNat := by
           apply List.ext_getElem
           · simp [qSet0, hqL]; omega
@@ -457,7 +454,7 @@ private theorem divmodNb2Tail_wp {Γ : Env} {Q : Post []} {X : XPost}
         fsimp [dmL]; fsimp [dmJ]
         dsimp only [Arg.val] at hmZ'
         refine hRecZ (qZ.set zNat 0#64) mZ' hzLt ⟨by simp [hqZL], ?_, hmZ'⟩
-        rw [limbsVal_take_set_succ qZ 0#64 (by omega), hqZVal]; simp
+        rw [limbsVal_take_succ_set (by omega), hqZVal]; simp
       · refine wp_jnz_f
           (by dsimp only [Arg.val]; exact dm_ult_false_bv hzLt (Nat.lt_of_le_of_lt hzLe na.isLt)) ?_
         have hzEqNa : zNat = na.toNat := Nat.le_antisymm hzLe (Nat.le_of_not_lt hzLt)
@@ -608,31 +605,26 @@ private theorem dm_ge2_of_ge2 {x nb : Nat} (h : 2 ≤ nb) : 2 ≤ x + nb := by o
 private theorem dm_eq_one_of_pred_zero {j : Nat} (hp : 0 < j) (hz : j - 1 = 0) :
     j = 1 := by omega
 
-private theorem dm_submul4_inv_step
+private theorem dm_submul_inv_step {step : Nat}
     {qw qw' q0 q0' rw_ rw' bw bw' qh w q0_win qw_win : Nat} {i : Nat}
     (hInv : qw + qh * rw_ = q0 + 2 ^ (64 * i) * bw)
     (hStep : (2 ^ (64 * i) * qw_win + qh * (2 ^ (64 * i) * w)) + 2 ^ (64 * i) * bw =
-      2 ^ (64 * i) * q0_win + 2 ^ (64 * i) * (2 ^ (64 * 4) * bw'))
+      2 ^ (64 * i) * q0_win + 2 ^ (64 * i) * (2 ^ (64 * step) * bw'))
     (hqw : qw' = qw + 2 ^ (64 * i) * qw_win)
     (hq0 : q0' = q0 + 2 ^ (64 * i) * q0_win)
     (hrw : rw' = rw_ + 2 ^ (64 * i) * w) :
-    qw' + qh * rw' = q0' + 2 ^ (64 * (i + 4)) * bw' := by
-  rw [hqw, hq0, hrw, Nat.mul_add qh rw_,
-    show 64 * (i + 4) = 64 * i + 64 * 4 by omega, Nat.pow_add, Nat.mul_assoc]
-  omega
-
-private theorem dm_submul1_inv_step
-    {qw qw' q0 q0' rw_ rw' bw bw' qh w q0_limb qw_limb : Nat} {i : Nat}
-    (hInv : qw + qh * rw_ = q0 + 2 ^ (64 * i) * bw)
-    (hStep : 2 ^ (64 * i) * qw_limb + qh * (2 ^ (64 * i) * w) + 2 ^ (64 * i) * bw =
-      2 ^ (64 * i) * q0_limb + 2 ^ (64 * i) * (2 ^ 64 * bw'))
-    (hqw : qw' = qw + 2 ^ (64 * i) * qw_limb)
-    (hq0 : q0' = q0 + 2 ^ (64 * i) * q0_limb)
-    (hrw : rw' = rw_ + 2 ^ (64 * i) * w) :
-    qw' + qh * rw' = q0' + 2 ^ (64 * (i + 1)) * bw' := by
-  rw [hqw, hq0, hrw, Nat.mul_add qh rw_,
-    show 64 * (i + 1) = 64 * i + 64 by omega, Nat.pow_add, Nat.mul_assoc]
-  omega
+    qw' + qh * rw' = q0' + 2 ^ (64 * (i + step)) * bw' := by
+  rw [hqw, hq0, hrw, Nat.mul_add qh rw_, two_pow_mul_add, Nat.mul_assoc]
+  have h1 : (qw + 2 ^ (64 * i) * qw_win) + (qh * rw_ + qh * (2 ^ (64 * i) * w)) +
+      2 ^ (64 * i) * bw =
+      (qw + qh * rw_) + ((2 ^ (64 * i) * qw_win + qh * (2 ^ (64 * i) * w)) +
+        2 ^ (64 * i) * bw) := by ac_rfl
+  have h2 : (q0 + 2 ^ (64 * i) * q0_win) + 2 ^ (64 * i) * (2 ^ (64 * step) * bw') +
+      2 ^ (64 * i) * bw =
+      (q0 + 2 ^ (64 * i) * bw) + (2 ^ (64 * i) * q0_win +
+        2 ^ (64 * i) * (2 ^ (64 * step) * bw')) := by ac_rfl
+  apply Nat.add_right_cancel (m := 2 ^ (64 * i) * bw)
+  rw [h1, h2, hInv, hStep]
 
 private theorem submul_reassemble {a b q r : BitVec 64}
     {aXs bXs qXs rXs qWin : List (BitVec 64)} {j nb : BitVec 64}
@@ -718,7 +710,7 @@ private theorem submul_qmid_set_split {qXs qMid qFin : List (BitVec 64)} {j nb U
       show j + (nb - 1) = j + nb - 1 by omega,
       List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at h
     exact Option.some.inj h
-  refine ⟨by rw [list_take_set_eq_of_le _ _ (by omega), hqMidTk],
+  refine ⟨by rw [list_take_set_of_le _ _ _ _ (by omega), hqMidTk],
     by rw [List.drop_set_of_lt (by omega), hqMidDr], ?_⟩
   rw [htopElem]
   have hsub : ((qMid.set (j + nb - 1) qhFin).drop j).take (nb - 1) = qFin.take (nb - 1) := by
@@ -844,11 +836,7 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hi4p4 : BitVec.ofNat 64 i4Nat + 4#64 = BitVec.ofNat 64 (i4Nat + 4) := bv64_ofNat_add _ 4
   fsimp [dmL]
   by_cases h4Le : i4Nat + 4 ≤ nb.toNat
-  · have huleT : (BitVec.ofNat 64 i4Nat + 4#64).ule nb = true := by
-      rw [BitVec.ule, decide_eq_true_eq, hi4p4,
-        bv64_toNat_ofNat_lt (Nat.lt_of_le_of_lt h4Le nb.isLt)]
-      exact h4Le
-    refine wp_jnz_t huleT ?_
+  · refine wp_jnz_t (by c0_limb) ?_
     have hR4 : i4Nat + 4 ≤ rWin.length := hrWinLen ▸ h4Le
     have hQ4 : i4Nat + 4 ≤ qWin0.length := hqWin0Len ▸ h4Le
     have hQ4c : i4Nat + 4 ≤ qWin4.length := hqW4L ▸ h4Le
@@ -930,13 +918,10 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
         have hstep4' := congrArg (2 ^ (64 * i4Nat) * ·) hstep4
         rw [Nat.mul_add, Nat.mul_add, Nat.mul_add,
           Nat.mul_left_comm (2 ^ (64 * i4Nat)) qh.toNat] at hstep4'
-        exact dm_submul4_inv_step hInv4 hstep4'
+        exact dm_submul_inv_step (step := 4) hInv4 hstep4'
           (set4_take qWin4 i4Nat _ _ _ _ hQ4c).1 hq04 hr4
   · -- Exit 4× loop; enter 1× tail loop (safe from wrap since `nb ≤ 2^61`)
-    have huleF : (BitVec.ofNat 64 i4Nat + 4#64).ule nb = false := by
-      rw [BitVec.ule, decide_eq_false_iff_not, hi4p4, bv64_toNat_ofNat_lt (by omega)]
-      omega
-    refine wp_jnz_f huleF ?_
+    refine wp_jnz_f (by c0_limb) ?_
     -- 2. 1× tail `submul_1` loop: state = (borrow, i)
     refine rt_wp_loop_inv
       (fun (bi : Tup Val [i64, i64]) m1 =>
@@ -957,9 +942,7 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
     have hi1ToNat : (BitVec.ofNat 64 i1Nat).toNat = i1Nat := bv64_toNat_ofNat_lt hi1Lt64
     fsimp [dmL]
     by_cases hi1Lt : i1Nat < nb.toNat
-    · have hultT : (BitVec.ofNat 64 i1Nat).ult nb = true := by
-        rw [BitVec.ult, decide_eq_true_eq, hi1ToNat]; exact hi1Lt
-      refine wp_jnz_t hultT ?_
+    · refine wp_jnz_t (by c0_limb) ?_
       fsimp [dmL]
       have hi1LtR : i1Nat < rWin.length := dm_lt_of_eq hrWinLen hi1Lt
       have hi1LtQ : i1Nat < qWin1.length := dm_lt_of_eq hqW1L hi1Lt
@@ -1003,15 +986,13 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
           rw [Nat.mul_add, Nat.mul_add, Nat.mul_add,
             ← Nat.mul_assoc (2 ^ (64 * i1Nat)) _ qh.toNat,
             Nat.mul_comm (2 ^ (64 * i1Nat) * _) qh.toNat] at hstep1'
-          exact dm_submul1_inv_step hInv1 hstep1'
-            (limbsVal_take_set_succ qWin1 _ hi1LtQ)
-            (limbsVal_take_succ (xs := qWin0) (i := i1Nat) hi1LtQ0)
-            (limbsVal_take_succ (xs := rWin) (i := i1Nat) hi1LtR)
+          exact dm_submul_inv_step (step := 1) hInv1 hstep1'
+            (limbsVal_take_succ_set hi1LtQ)
+            (LimbGrind.limbsVal_take_succ (xs := qWin0) (k := i1Nat) hi1LtQ0)
+            (LimbGrind.limbsVal_take_succ (xs := rWin) (k := i1Nat) hi1LtR)
     · have hi1EqNb : i1Nat = nb.toNat := Nat.le_antisymm hi1Le (Nat.le_of_not_lt hi1Lt)
       subst hi1EqNb
-      have hultF : (BitVec.ofNat 64 nb.toNat).ult nb = false := by
-        rw [BitVec.ult, decide_eq_false_iff_not, hi1ToNat]; exact hi1Lt
-      refine wp_jnz_f hultF ?_
+      refine wp_jnz_f (by c0_limb) ?_
       have hSubEq :
           limbsVal qWin1 + qh.toNat * D = limbsVal qWin0 + 2 ^ (64 * nb.toNat) * bw1.toNat := by
         dsimp only at hInv1
@@ -1061,9 +1042,7 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
         · intro Jend hJend
           fsimp [dmL]
           by_cases hjPos : 0 < j.toNat
-          · have hgtT : (0#64 : BitVec 64).ult j = true := by
-              rw [BitVec.ult, decide_eq_true_eq]; exact hjPos
-            refine wp_jnz_t hgtT ?_
+          · refine wp_jnz_t (by c0_limb) ?_
             fsimp [dmL]
             have hjnb1Eq : j + nb - 1#64 = BitVec.ofNat 64 (j.toNat + nb.toNat - 1) :=
               bv64_add_sub_ofNat (by omega) (Nat.lt_of_le_of_lt hjNbLe na.isLt)
@@ -1086,9 +1065,7 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
               fun _ => ⟨rfl, by simp [qXs', hqhFinEq], hremSplit, hRemLt⟩,
               fun h0 => by omega, divModWs_to_raw hmF⟩
           · have hj0 : j.toNat = 0 := by omega
-            have hgtF : (0#64 : BitVec 64).ult j = false := by
-              rw [BitVec.ult, decide_eq_false_iff_not]; omega
-            refine wp_jnz_f hgtF ?_
+            refine wp_jnz_f (by c0_limb) ?_
             fsimp [dmJ]; apply hJend
             have hqMidTkNb : qMid.take nb.toNat = qFin := by
               simpa [hj0] using hqMidWin
@@ -1135,9 +1112,7 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
             have hk1Le : kNat + 1 ≤ nb.toNat := hkLt
             have hrem1Lt64 : nb.toNat - (kNat + 1) < 2 ^ 64 :=
               Nat.lt_of_le_of_lt (Nat.sub_le _ _) nb.isLt
-            have hgtT : (0#64 : BitVec 64).ult (BitVec.ofNat 64 (nb.toNat - kNat)) = true := by
-              rw [BitVec.ult, decide_eq_true_eq, hremToNat]; exact hkPos
-            refine wp_jnz_t hgtT ?_
+            refine wp_jnz_t (by c0_limb) ?_
             frecipe focusDm (.qWin) hmP
             refine wp_ld64 (i := kNat) hmP rfl hkLtQ ?_
             unfocus_slice at hmP
@@ -1167,19 +1142,16 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
               · rw [List.drop_set_of_lt (Nat.lt_succ_self kNat)]
                 have := congrArg (List.drop 1) hDropAdd
                 simpa [List.drop_drop, Nat.add_comm] using this
-              · rw [limbsVal_take_set_succ qAdd _ hkLtQ,
-                  limbsVal_take_succ (xs := qWin1) (i := kNat) hkLtQ1,
-                  limbsVal_take_succ (xs := rWin) (i := kNat) hkLtR]
+              · rw [limbsVal_take_succ_set hkLtQ,
+                  LimbGrind.limbsVal_take_succ (xs := qWin1) (k := kNat) hkLtQ1,
+                  LimbGrind.limbsVal_take_succ (xs := rWin) (k := kNat) hkLtR]
                 dsimp only [Arg.val, Val] at hInvAdd ⊢
                 rw [hqAddElem]
                 exact addc_limbs_step hInvAdd
                   (bv64_addc_eq (qWin1[kNat]'hkLtQ1) (rWin[kNat]'hkLtR) cBool)
           · have hkEqNb : kNat = nb.toNat := Nat.le_antisymm hkLe (Nat.le_of_not_lt hkLt)
             subst hkEqNb
-            have hgtF :
-                (0#64 : BitVec 64).ult (BitVec.ofNat 64 (nb.toNat - nb.toNat)) = false := by
-              rw [BitVec.ult, decide_eq_false_iff_not, hremToNat, Nat.sub_self]; decide
-            refine wp_jnz_f hgtF ?_
+            refine wp_jnz_f (by c0_limb) ?_
             fsimp [dmJ]; apply hJadd
             have hAddEq : limbsVal qAdd + (if cBool then 1 else 0) * 2 ^ (64 * nb.toNat) =
                 limbsVal qWin1 + D := by
@@ -1277,18 +1249,18 @@ private theorem jloop_pos_step_arith {q1 qCur qXs' : List (BitVec 64)}
     have hsp := limbsVal_slice_split qXs' (j' - 1) 1 nb (by omega) (by omega)
     rw [show j' - 1 + 1 = j' by omega, Nat.mul_one] at hsp
     have h1 : limbsVal ((qXs'.drop (j' - 1)).take 1) = (q1[j' - 1]'(by omega)).toNat := by
-      rw [list_take_succ_append (by simp; omega)]; simp [hPrevElem]
+      rw [limbsVal_take_one_eq (by simp; omega)]; simp [hPrevElem]
     have hpow : 2 ^ (64 * nb) = 2 ^ (64 * (nb - 1)) * 2 ^ 64 := by
       rw [← Nat.pow_add]; exact congrArg (2 ^ ·) (by omega)
     rw [hsp, h1, hpow, ← hRemSplit, Nat.add_mul, Nat.mul_assoc u_top'.toNat,
       Nat.mul_comm (2 ^ 64) (limbsVal _)]
-    omega
+    ac_rfl
   have hUnextLt : u_top'.toNat * 2 ^ (64 * nb) +
       limbsVal ((qXs'.drop (j' - 1)).take nb) < 2 ^ 64 * D := by
     rw [hUnextEq]
-    have hq1Lt := (q1[j' - 1]'(by omega)).isLt
     have hm : (U % D + 1) * 2 ^ 64 ≤ D * 2 ^ 64 := Nat.mul_le_mul_right _ hRemLt
-    rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm D] at hm; omega
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm D] at hm
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left (q1[j' - 1]'(by omega)).isLt _) hm
   have hQhiStep :
       limbsVal ((qXs'.drop (j' + nb - 1)).take (na - nb + 1 - j')) =
       U / D + 2 ^ 64 * limbsVal ((qCur.drop (jNat + nb - 1)).take (na - nb + 1 - jNat)) := by
@@ -1298,32 +1270,17 @@ private theorem jloop_pos_step_arith {q1 qCur qXs' : List (BitVec 64)}
     rw [show j' + nb - 1 + 1 = j' + nb by omega,
       show na - nb + 1 - j' - 1 = na - nb + 1 - jNat by omega, Nat.mul_one, hDr'2] at hsp
     have h0 : limbsVal ((qXs'.drop (j' + nb - 1)).take 1) = U / D := by
-      rw [list_take_succ_append (by simp; omega)]; simp [hqhStore]
+      rw [limbsVal_take_one_eq (by simp; omega)]; simp [hqhStore]
     rw [h0] at hsp; exact hsp
   refine ⟨hTkPrev, hUnextLt, ?_⟩
-  have hdm : D * (U / D) + U % D = U := Nat.div_add_mod U D
-  rw [Nat.mul_comm D] at hdm
-  have hq1Split := limbsVal_take_succ (xs := q1) (i := j' - 1) (by omega)
+  have hdm : U / D * D + U % D = U := Nat.mul_comm D (U / D) ▸ Nat.div_add_mod U D
+  have hq1Split := LimbGrind.limbsVal_take_succ (xs := q1) (k := j' - 1) (by omega)
   rw [show j' - 1 + 1 = j' by omega] at hq1Split
   have hpow : 2 ^ (64 * j') = 2 ^ 64 * 2 ^ (64 * (j' - 1)) := by
     rw [← Nat.pow_add]; exact congrArg (2 ^ ·) (by omega)
   rw [hMainEq, hq1Split, hQhiStep, hUnextEq, hpow]
-  simp only [Nat.add_mul, ← Nat.mul_assoc]
-  have h1 : limbsVal ((qCur.drop (jNat + nb - 1)).take (na - nb + 1 - jNat)) *
-      2 ^ 64 * D * 2 ^ 64 * 2 ^ (64 * (j' - 1)) =
-      2 ^ 64 * limbsVal ((qCur.drop (jNat + nb - 1)).take (na - nb + 1 - jNat)) *
-      2 ^ 64 * D * 2 ^ (64 * (j' - 1)) := by
-    rw [Nat.mul_comm (limbsVal ((qCur.drop (jNat + nb - 1)).take (na - nb + 1 - jNat))) (2 ^ 64),
-      Nat.mul_right_comm _ D (2 ^ 64)]
-  have h2 : U * 2 ^ 64 * 2 ^ (64 * (j' - 1)) =
-      (U / D * D + U % D) * 2 ^ 64 * 2 ^ (64 * (j' - 1)) := by rw [hdm]
-  simp only [Nat.add_mul] at h2
-  have h3 : U / D * D * 2 ^ 64 * 2 ^ (64 * (j' - 1)) =
-      U / D * 2 ^ 64 * D * 2 ^ (64 * (j' - 1)) := by
-    rw [Nat.mul_right_comm (U / D) D (2 ^ 64)]
-  have h4 : (q1[j' - 1]'(by omega)).toNat * 2 ^ (64 * (j' - 1)) =
-      2 ^ (64 * (j' - 1)) * (q1[j' - 1]'(by omega)).toNat := Nat.mul_comm _ _
-  omega
+  conv => lhs; rw [← hdm]
+  simp only [Nat.add_mul, ← Nat.mul_assoc]; ac_rfl
 
 private theorem jloop_U_bounds2 {qCur : List (BitVec 64)} {u1 : BitVec 64} {j' nb : Nat}
     (hnbGe2 : 2 ≤ nb) (hjNb : j' + nb ≤ qCur.length) :
@@ -1338,12 +1295,12 @@ private theorem jloop_U_bounds2 {qCur : List (BitVec 64)} {u1 : BitVec 64} {j' n
   have hsp1 := limbsVal_slice_split qCur j' (nb - 1) nb (by omega) (by omega)
   rw [show nb - (nb - 1) = 1 by omega] at hsp1
   have htop : limbsVal ((qCur.drop (j' + (nb - 1))).take 1) = u0.toNat := by
-    rw [list_take_succ_append (by simp; omega)]
+    rw [limbsVal_take_one_eq (by simp; omega)]
     simp [u0, show j' + (nb - 1) = j' + nb - 1 by omega]
   have hsp2 := limbsVal_slice_split qCur j' (nb - 2) (nb - 1) (by omega) (by omega)
   rw [show nb - 1 - (nb - 2) = 1 by omega] at hsp2
   have hnxt : limbsVal ((qCur.drop (j' + (nb - 2))).take 1) = uNext.toNat := by
-    rw [list_take_succ_append (by simp; omega)]
+    rw [limbsVal_take_one_eq (by simp; omega)]
     simp [uNext, show j' + (nb - 2) = j' + nb - 2 by omega]
   have hloLt : limbsVal ((qCur.drop j').take (nb - 2)) < 2 ^ (64 * (nb - 2)) := by
     simpa [List.length_take_of_le (by simp; omega : nb - 2 ≤ (qCur.drop j').length)] using
@@ -1564,160 +1521,108 @@ private theorem divmodNb2JLoop_wp {Γ : Env} {Q : Post []} {X : XPost}
         have hu1LtNat : u1.toNat < d1.toNat := by
           rw [BitVec.ule, decide_eq_false_iff_not] at hu1Lt; omega
         refine wp_jnz_f hu1Lt ?_
-        fsimp [dmL]
-        let ql0 := inv * u1
-        let qh0 := BitVec.ofNat 64 (inv.toNat * u1.toNat / 2 ^ 64)
-        let ql := ql0 + u0 + BitVec.ofNat 64 false.toNat
-        let c0 := decide (2 ^ 64 ≤ ql0.toNat + u0.toNat + false.toNat)
-        let qh1 := qh0 + u1 + BitVec.ofNat 64 c0.toNat
-        let qh2 := qh1 + 1#64
-        let r0 := u0 - qh2 * d1
-        let qh3_val := if ql.ult r0 then qh2 - 1#64 else qh2
-        let r1_val := if ql.ult r0 then r0 + d1 else r0
-        let qh4_val := if d1.ule r1_val then qh3_val + 1#64 else qh3_val
-        let r2_val := if d1.ule r1_val then r1_val - d1 else r1_val
+        rw [wp_let_umulw_eq]; dsimp only [Arg.val]
+        refine div21_wp hd1Ge hu1LtNat hinv fun qh4_val r2_val hd21_eq hd21_lt => ?_
         have hd21 : qh4_val.toNat * d1.toNat + r2_val.toNat = u1.toNat * 2 ^ 64 + u0.toNat ∧
-            r2_val.toNat < d1.toNat := by
-          have h := div21_spec hd1Ge hu1LtNat hinv (u0 := u0)
-          dsimp only at h
-          change (let (qh3, r1) := if ql.ult r0 = true then (qh2 - 1#64, r0 + d1) else (qh2, r0)
-            let (qh4, r2) := if d1.ule r1 = true then (qh3 + 1#64, r1 - d1) else (qh3, r1)
-            qh4.toNat * d1.toNat + r2.toNat = u1.toNat * 2 ^ 64 + u0.toNat ∧
-            r2.toNat < d1.toNat) at h
-          cases h1 : ql.ult r0 <;>
-            simp only [qh4_val, r2_val, qh3_val, r1_val, h1, ↓reduceIte,
-              Bool.false_eq_true] at h ⊢ <;>
-            (cases h2 : d1.ule _ <;>
-              simp only [h2, ↓reduceIte, Bool.false_eq_true] at h ⊢ <;> exact h)
-        -- First div21 branch: `if (rh > ql)`
+            r2_val.toNat < d1.toNat := ⟨hd21_eq, hd21_lt⟩
+        fsimp [dmL]
+        have hj'nb2Eq : BitVec.ofNat 64 jNat - 1#64 + nb - 2#64 =
+            BitVec.ofNat 64 (j' + nb.toNat - 2) := by
+          rw [hj'Eq]
+          have hsub := bv64_add_sub_ofNat (x := BitVec.ofNat 64 j') (y := nb) (c := 2)
+            (by rw [hj'ToNat]; exact dm_ge2_of_ge2 hnbGe2)
+            (by rw [hj'ToNat]; exact dm_add_lt_pow64 hj'NbLe na.isLt)
+          rwa [hj'ToNat] at hsub
+        frecipe focusDm (.q) hmJ
+        refine wp_ld64 (i := j' + nb.toNat - 2) hmJ
+          (by dsimp only [Arg.val]; rw [bv64_1, bv64_2, bv64_8, hj'nb2Eq, bv64_mul8_ofNat_eq])
+          hj'Nb2Lt ?_
+        unfocus_slice at hmJ
+        let uNext := qCur[j' + nb.toNat - 2]'hj'Nb2Lt
+        have hU_bounds2 := jloop_U_bounds2 (qCur := qCur) (u1 := u1) (j' := j')
+          (nb := nb.toNat) hnbGe2 hj'NbLtQCur
+        have htrial := trial_q_bounds_div21_d0 hd1Ge hd21 hD_bounds2.1 hD_bounds2.2
+          hU_bounds2.1 hU_bounds2.2
+        dsimp only at htrial
+        let cond1 := r2_val.ult (BitVec.ofNat 64 (qh4_val.toNat * d0.toNat / 2 ^ 64)) ||
+          ((BitVec.ofNat 64 (qh4_val.toNat * d0.toNat / 2 ^ 64) == r2_val) &&
+            uNext.ult (qh4_val * d0))
+        let qh1' := qh4_val - 1#64
+        let rh2 := r2_val + d1
+        let cond2 := rh2.ult (BitVec.ofNat 64 (qh1'.toNat * d0.toNat / 2 ^ 64)) ||
+          ((BitVec.ofNat 64 (qh1'.toNat * d0.toNat / 2 ^ 64) == rh2) &&
+            uNext.ult (qh1' * d0))
+        let qhFin :=
+          if cond1 then
+            (if d1.ule rh2 then (if cond2 then qh1' - 1#64 else qh1') else qh1')
+          else qh4_val
+        fsimp [dmL]
+        -- Outer `if (cond1)` join group (`qh, p_lo, p_hi`) -> jumps to `Jqh`
         refine LeanQbe.T.wp_join_group
-          (fun (p : Tup Val [i64, i64]) m1 => m1 = mJ ∧ p.1 = qh3_val ∧ p.2.1 = r1_val)
+          (fun (qv : Tup Val [i64, i64, i64]) m3 => m3 = mJ ∧ qv.1 = qhFin)
           ?_ ?_
-        · intro _ ⟨qh3, r1, ⟨⟩⟩ m1 ⟨hm1, hqh3, hr1⟩
-          subst m1; dsimp only at hqh3 hr1; subst qh3; subst r1
-          -- Second div21 branch: `if (rh >= d1)`
+        · intro _ ⟨qf, _, _, ⟨⟩⟩ m3 ⟨hm3, hqf⟩
+          subst m3; dsimp only at hqf; subst qf
+          fsimp [dmL]; fsimp [dmJ]
+          exact hJqh (qhFin, ()) mJ ⟨rfl, htrial.1, htrial.2⟩
+        · intro Jc1Out hJc1Out
           refine LeanQbe.T.wp_join_group
-            (fun (p2 : Tup Val [i64, i64]) m2 => m2 = mJ ∧ p2.1 = qh4_val ∧ p2.2.1 = r2_val)
+            (fun (_ : Tup Val []) m3 => m3 = mJ ∧ cond1 = true)
             ?_ ?_
-          · intro _ ⟨qh4, r2, ⟨⟩⟩ m2 ⟨hm2, hqh4, hr2⟩
-            subst m2; dsimp only at hqh4 hr2; subst qh4; subst r2
-            fsimp [dmL]
-            have hj'nb2Eq : BitVec.ofNat 64 jNat - 1#64 + nb - 2#64 =
-                BitVec.ofNat 64 (j' + nb.toNat - 2) := by
-              rw [hj'Eq]
-              have hsub := bv64_add_sub_ofNat (x := BitVec.ofNat 64 j') (y := nb) (c := 2)
-                (by rw [hj'ToNat]; exact dm_ge2_of_ge2 hnbGe2)
-                (by rw [hj'ToNat]; exact dm_add_lt_pow64 hj'NbLe na.isLt)
-              rwa [hj'ToNat] at hsub
-            frecipe focusDm (.q) hmJ
-            refine wp_ld64 (i := j' + nb.toNat - 2) hmJ
-              (by dsimp only [Arg.val]; rw [bv64_1, bv64_2, bv64_8, hj'nb2Eq, bv64_mul8_ofNat_eq])
-              hj'Nb2Lt ?_
-            unfocus_slice at hmJ
-            let uNext := qCur[j' + nb.toNat - 2]'hj'Nb2Lt
-            have hU_bounds2 := jloop_U_bounds2 (qCur := qCur) (u1 := u1) (j' := j')
-              (nb := nb.toNat) hnbGe2 hj'NbLtQCur
-            have htrial := trial_q_bounds_div21_d0 hd1Ge hd21 hD_bounds2.1 hD_bounds2.2
-              hU_bounds2.1 hU_bounds2.2
-            dsimp only at htrial
-            let cond1 := r2_val.ult (BitVec.ofNat 64 (qh4_val.toNat * d0.toNat / 2 ^ 64)) ||
-              ((BitVec.ofNat 64 (qh4_val.toNat * d0.toNat / 2 ^ 64) == r2_val) &&
-                uNext.ult (qh4_val * d0))
-            let qh1' := qh4_val - 1#64
-            let rh2 := r2_val + d1
-            let cond2 := rh2.ult (BitVec.ofNat 64 (qh1'.toNat * d0.toNat / 2 ^ 64)) ||
-              ((BitVec.ofNat 64 (qh1'.toNat * d0.toNat / 2 ^ 64) == rh2) &&
-                uNext.ult (qh1' * d0))
-            let qhFin :=
-              if cond1 then
-                (if d1.ule rh2 then (if cond2 then qh1' - 1#64 else qh1') else qh1')
-              else qh4_val
-            fsimp [dmL]
-            -- Outer `if (cond1)` join group (`qh, p_lo, p_hi`) -> jumps to `Jqh`
+          · intro _ ⟨⟩ m3 ⟨hm3, hc1T⟩
+            subst m3; fsimp [dmL]
             refine LeanQbe.T.wp_join_group
-              (fun (qv : Tup Val [i64, i64, i64]) m3 => m3 = mJ ∧ qv.1 = qhFin)
+              (fun (qv1 : Tup Val [i64, i64, i64]) m3' => m3' = mJ ∧ qv1.1 = qhFin)
               ?_ ?_
-            · intro _ ⟨qf, _, _, ⟨⟩⟩ m3 ⟨hm3, hqf⟩
-              subst m3; dsimp only at hqf; subst qf
+            · intro _ ⟨qf1, pl1, ph1, ⟨⟩⟩ m3' ⟨hm3', hqf1⟩
+              subst m3'; dsimp only at hqf1; subst qf1
               fsimp [dmL]; fsimp [dmJ]
-              exact hJqh (qhFin, ()) mJ ⟨rfl, htrial.1, htrial.2⟩
-            · intro Jc1Out hJc1Out
-              refine LeanQbe.T.wp_join_group
-                (fun (_ : Tup Val []) m3 => m3 = mJ ∧ cond1 = true)
-                ?_ ?_
-              · intro _ ⟨⟩ m3 ⟨hm3, hc1T⟩
-                subst m3; fsimp [dmL]
+              exact hJc1Out (qhFin, pl1, ph1, ()) mJ ⟨rfl, rfl⟩
+            · intro JwrapOut hJwrapOut
+              by_cases hwrap : d1.ule rh2 = true
+              · refine wp_jnz_t hwrap ?_
+                fsimp [dmL]
                 refine LeanQbe.T.wp_join_group
-                  (fun (qv1 : Tup Val [i64, i64, i64]) m3' => m3' = mJ ∧ qv1.1 = qhFin)
+                  (fun (qv2 : Tup Val [i64]) m4 => m4 = mJ ∧ qv2.1 = qhFin)
                   ?_ ?_
-                · intro _ ⟨qf1, pl1, ph1, ⟨⟩⟩ m3' ⟨hm3', hqf1⟩
-                  subst m3'; dsimp only at hqf1; subst qf1
+                · intro _ ⟨qf2, ⟨⟩⟩ m4 ⟨hm4, hqf2⟩
+                  subst m4; dsimp only at hqf2; subst qf2
                   fsimp [dmL]; fsimp [dmJ]
-                  exact hJc1Out (qhFin, pl1, ph1, ()) mJ ⟨rfl, rfl⟩
-                · intro JwrapOut hJwrapOut
-                  by_cases hwrap : d1.ule rh2 = true
-                  · refine wp_jnz_t hwrap ?_
-                    fsimp [dmL]
-                    refine LeanQbe.T.wp_join_group
-                      (fun (qv2 : Tup Val [i64]) m4 => m4 = mJ ∧ qv2.1 = qhFin)
-                      ?_ ?_
-                    · intro _ ⟨qf2, ⟨⟩⟩ m4 ⟨hm4, hqf2⟩
-                      subst m4; dsimp only at hqf2; subst qf2
-                      fsimp [dmL]; fsimp [dmJ]
-                      exact hJwrapOut (qhFin, qh1' * d0,
-                        BitVec.ofNat 64 (qh1'.toNat * d0.toNat / 2 ^ 64), ())
-                        mJ ⟨rfl, rfl⟩
-                    · intro Jc2Out hJc2Out
-                      refine LeanQbe.T.wp_join_group
-                        (fun (_ : Tup Val []) m4 => m4 = mJ ∧ cond2 = true)
-                        ?_ ?_
-                      · intro _ ⟨⟩ m4 ⟨hm4, hc2T⟩
-                        subst m4; fsimp [dmL]; fsimp [dmJ]
-                        apply hJc2Out
-                        refine ⟨rfl, ?_⟩
-                        simp [qhFin, hc1T, hwrap, hc2T, qh1']
-                      · intro Jc2Body hJc2Body
-                        refine divmod_d0_cond_step (Jbody := Jc2Body)
-                          (fun hc2T => hJc2Body () mJ ⟨rfl, hc2T⟩)
-                          (fun hc2F => by
-                            fsimp [dmJ]
-                            refine hJc2Out (qh1', ()) mJ ⟨rfl, ?_⟩
-                            rw [bv64_1] at hc2F
-                            simp only [qhFin, cond2, rh2, qh1', uNext, hc1T, hwrap, hc2F,
-                              Bool.false_eq_true, ↓reduceIte])
-                  · have hwrapF : d1.ule rh2 = false := Bool.eq_false_iff.mpr hwrap
-                    refine wp_jnz_f hwrapF ?_
-                    fsimp [dmJ]; apply hJwrapOut
+                  exact hJwrapOut (qhFin, qh1' * d0,
+                    BitVec.ofNat 64 (qh1'.toNat * d0.toNat / 2 ^ 64), ())
+                    mJ ⟨rfl, rfl⟩
+                · intro Jc2Out hJc2Out
+                  refine LeanQbe.T.wp_join_group
+                    (fun (_ : Tup Val []) m4 => m4 = mJ ∧ cond2 = true)
+                    ?_ ?_
+                  · intro _ ⟨⟩ m4 ⟨hm4, hc2T⟩
+                    subst m4; fsimp [dmL]; fsimp [dmJ]
+                    apply hJc2Out
                     refine ⟨rfl, ?_⟩
-                    simp [qhFin, hc1T, hwrapF, qh1']
-              · intro Jc1Body hJc1Body
-                refine divmod_d0_cond_step (Jbody := Jc1Body)
-                  (fun hc1T => hJc1Body () mJ ⟨rfl, hc1T⟩)
-                  (fun hc1F => by
-                    fsimp [dmJ]
-                    refine hJc1Out (qh4_val, qh4_val * d0,
-                      BitVec.ofNat 64 (qh4_val.toNat * d0.toNat / 2 ^ 64), ())
-                      mJ ⟨rfl, ?_⟩
-                    simp only [qhFin, cond1, uNext, hc1F, Bool.false_eq_true, ↓reduceIte])
-          · intro Jd2 hJd2
-            fsimp [dmL]
-            by_cases h2 : d1.ule r1_val = true
-            · refine wp_jnz_t h2 ?_; fsimp [dmL]; fsimp [dmJ]
-              exact hJd2 (qh3_val + 1#64, r1_val - d1, ()) mJ
-                ⟨rfl, by simp [qh4_val, h2], by simp [r2_val, h2]⟩
-            · have h2F : d1.ule r1_val = false := Bool.eq_false_iff.mpr h2
-              refine wp_jnz_f h2F ?_; fsimp [dmJ]
-              exact hJd2 (qh3_val, r1_val, ()) mJ
-                ⟨rfl, by simp [qh4_val, h2F], by simp [r2_val, h2F]⟩
-        · intro Jd1 hJd1
-          fsimp [dmL]
-          by_cases h1 : ql.ult r0 = true
-          · refine wp_jnz_t h1 ?_; fsimp [dmL]; fsimp [dmJ]
-            exact hJd1 (qh2 - 1#64, r0 + d1, ()) mJ
-              ⟨rfl, by simp [qh3_val, h1], by simp [r1_val, h1]⟩
-          · have h1F : ql.ult r0 = false := Bool.eq_false_iff.mpr h1
-            refine wp_jnz_f h1F ?_; fsimp [dmJ]
-            exact hJd1 (qh2, r0, ()) mJ ⟨rfl, by simp [qh3_val, h1F], by simp [r1_val, h1F]⟩
+                    simp [qhFin, hc1T, hwrap, hc2T, qh1']
+                  · intro Jc2Body hJc2Body
+                    refine divmod_d0_cond_step (Jbody := Jc2Body)
+                      (fun hc2T => hJc2Body () mJ ⟨rfl, hc2T⟩)
+                      (fun hc2F => by
+                        fsimp [dmJ]
+                        refine hJc2Out (qh1', ()) mJ ⟨rfl, ?_⟩
+                        rw [bv64_1] at hc2F
+                        simp only [qhFin, cond2, rh2, qh1', uNext, hc1T, hwrap, hc2F,
+                          Bool.false_eq_true, ↓reduceIte])
+              · have hwrapF : d1.ule rh2 = false := Bool.eq_false_iff.mpr hwrap
+                refine wp_jnz_f hwrapF ?_
+                fsimp [dmJ]; apply hJwrapOut
+                refine ⟨rfl, ?_⟩
+                simp [qhFin, hc1T, hwrapF, qh1']
+          · intro Jc1Body hJc1Body
+            refine divmod_d0_cond_step (Jbody := Jc1Body)
+              (fun hc1T => hJc1Body () mJ ⟨rfl, hc1T⟩)
+              (fun hc1F => by
+                fsimp [dmJ]
+                refine hJc1Out (qh4_val, qh4_val * d0,
+                  BitVec.ofNat 64 (qh4_val.toNat * d0.toNat / 2 ^ 64), ())
+                  mJ ⟨rfl, ?_⟩
+                simp only [qhFin, cond1, uNext, hc1F, Bool.false_eq_true, ↓reduceIte])
   · -- Exit `j` loop (`jNat = 0`): handoff to `divmodNb2Tail_wp`!
     have hj0 : jNat = 0 := Nat.eq_zero_of_not_pos hjPos
     subst hj0
@@ -1870,17 +1775,7 @@ public theorem divmodNb2_wp {Γ : Env} {Q : Post []} {X : XPost}
         fun pB rCur mK hrL hcyBLt hrVal hmK => ?_
       frecipe unfocusDm hmK
       fsimp [dmJ]; apply hJn
-      have hcyB0 : pB.fst.toNat = 0 := by
-        rcases Nat.eq_zero_or_pos pB.fst.toNat with h0 | hp
-        · exact h0
-        · have hm1 : 2 ^ (64 * nb.toNat) * 1 ≤ 2 ^ (64 * nb.toNat) * pB.fst.toNat :=
-            Nat.mul_le_mul_left _ hp
-          rw [Nat.mul_one] at hm1
-          dsimp only [bVal] at hbNormLt
-          omega
-      have hrExact : limbsVal (rCur.take nb.toNat) = bVal * 2 ^ s.toNat := by
-        rw [hcyB0, Nat.mul_zero, Nat.add_zero] at hrVal; exact hrVal
-      refine ⟨qCur, rCur, hqL, hrL, ?_, hrExact, hcyLt, hmK⟩
+      refine ⟨qCur, rCur, hqL, hrL, ?_, drop_high_carry_r hrVal hbNormLt, hcyLt, hmK⟩
       rw [Nat.mul_comm pA.fst.toNat, Nat.add_comm]; exact hqVal
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

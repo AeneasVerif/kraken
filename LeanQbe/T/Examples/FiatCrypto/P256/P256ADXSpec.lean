@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.FiatCrypto.Sat.SatKSpec
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256ADXProg
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.LimbGrindSyntax
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
@@ -32,6 +33,7 @@ namespace LeanQbe.T.Examples.FiatCrypto.P256
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
+open LeanQbe.T.LimbGrind hiding list4_bv_eq
 open LeanQbe.T.Examples.Bignum
 open LeanQbe.T.Examples.FiatCrypto.Kit
 open LeanQbe.T.Examples.FiatCrypto.Sat
@@ -123,6 +125,14 @@ end
 
 /-! ## 1. Helper Lemmas & `SatKSpec` Stage Specs -/
 
+@[local fc_limb] private theorem wsEval_bound64_eq_evalRadix (xs : List Nat) :
+    WS.eval WS.bound64 xs = evalRadix (2 ^ 64) xs := by
+  induction xs with
+  | nil => rfl
+  | cons _ _ ih => exact congrArg (_ + 2 ^ 64 * ·) ih
+
+attribute [local fc_limb base] P256ADX.p256 P256ADX.p256R P256ADX.p3
+
 private theorem limbsArg2_lt (a0 a1 : Arg Val i64) : limbsArg [a0, a1] < 2 ^ 128 :=
   (congrArg (2 ^ ·) (rfl : 64 * ([a0, a1] : List (Arg Val i64)).length = 128)) ▸
     limbsArg_lt_pow [a0, a1]
@@ -141,6 +151,25 @@ private theorem pow2_256_mul_256 : (2 : Nat) ^ 256 * 2 ^ 256 = 2 ^ (128 * 4) := 
 private theorem limbsArg_p256_5 :
     limbsArg [.imm P256ADX.p256_0, .imm P256ADX.p256_1, .imm P256ADX.p256_2, .imm P256ADX.p256_3,
       .imm 0#64] = P256ADX.p256 := by decide
+
+private theorem ws_eval_mul4 (y0 y1 y2 y3 x : Arg Val i64) :
+    WS.eval WS.bound64 ((pairVals [(y0, x), (y1, x), (y2, x), (y3, x)]).map fun p => p.1 * p.2) =
+      limbsArg [y0, y1, y2, y3] * x.val.toNat := by
+  simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, WS.eval, WS.tl,
+    WS.bound64, limbsArg_cons, limbsArg_nil, Nat.mul_zero, Nat.add_zero, Nat.add_mul,
+    Nat.mul_add, ← Nat.mul_assoc]
+
+private theorem row4_add_mul_lt (t1 t2 t3 t4 y0 y1 y2 y3 x : Arg Val i64) :
+    limbsArg [t1, t2, t3, t4] + limbsArg [y0, y1, y2, y3] * x.val.toNat < 2 ^ (64 * 5) := by
+  have ht := limbsArg4_lt t1 t2 t3 t4
+  have hmul : limbsArg [y0, y1, y2, y3] * x.val.toNat ≤ 2 ^ 256 * x.val.toNat :=
+    Nat.mul_le_mul_right _ (Nat.le_of_lt (limbsArg4_lt y0 y1 y2 y3))
+  have hsum : limbsArg [t1, t2, t3, t4] + limbsArg [y0, y1, y2, y3] * x.val.toNat <
+      2 ^ 256 * (x.val.toNat + 1) := by
+    rw [Nat.mul_add, Nat.mul_one, Nat.add_comm (2 ^ 256 * x.val.toNat)]
+    exact Nat.add_lt_add_of_lt_of_le ht hmul
+  rw [← pow2_256_mul_64]
+  exact Nat.lt_of_lt_of_le hsum (Nat.mul_le_mul_left _ x.val.isLt)
 
 /-- Helper converting `WS.productScan WS.bound64` equality into positional `limbsArg` equation. -/
 private theorem productScan_to_limbsArg
@@ -223,23 +252,13 @@ public theorem twoStepsP256SetupK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {
   refine wp_addc_mk (.var (x.val >>> (32 : Nat))) (.imm 0#64) (.var c0) _ fun h0c c0' hc0' => ?_
   have hsplit := shl32_lshr32_split x.val
   have h0_lt : (x.val >>> (32 : Nat)).toNat < 2 ^ 32 := by
-    have hx : x.val.toNat < 2 ^ 64 := x.val.isLt
-    simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    omega
-  have hc0_le : c0.toNat ≤ 1 := by cases c0 <;> decide
-  have hzero : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-  have hfalse : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-  have hxt_val : (Arg.var (x.val <<< (32 : Nat)) : Arg Val i64).val.toNat =
-      (x.val <<< (32 : Nat)).toNat := rfl
-  have hh0_val : (Arg.var (x.val >>> (32 : Nat)) : Arg Val i64).val.toNat =
-      (x.val >>> (32 : Nat)).toNat := rfl
-  have hc0_val : (Arg.var c0 : Arg Val .bool).val.toNat = c0.toNat := rfl
-  rw [hfalse, Nat.add_zero, hxt_val] at hc0
-  rw [hzero, Nat.add_zero, hh0_val, hc0_val] at hc0'
-  have hh0c_eq : h0c.toNat = (x.val >>> (32 : Nat)).toNat + c0.toNat :=
-    drop_high_carry hc0' (by omega)
+    have hx := x.val.isLt
+    simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
+  have hc0_le : c0.toNat ≤ 1 := Bool.toNat_le c0
+  simp only [arg_val_var, arg_val_imm, Bool.toNat_false, BitVec.toNat_ofNat, Nat.zero_mod,
+    Nat.add_zero] at hc0 hc0'
   exact hk (.var xp) (.var h0c) (x.val <<< (32 : Nat)) (x.val >>> (32 : Nat)) c0
-    hsplit hc0 hh0c_eq
+    hsplit hc0 (drop_high_carry hc0' (by omega))
 
 public theorem twoStepsP256Red6K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} (x y a2 a3 a4 a5 : Arg Val i64)
@@ -261,31 +280,26 @@ public theorem twoStepsP256Red6K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   refine productScanK_spec [a2, a3, a4, a5] pps h0c (.imm false) (.imm false) _
     fun zs top c1 c2 hlen hlo _ htop_if => ?_
   have hxs_split : limbsArg [x, y, a2, a3, a4, a5] =
-      x.val.toNat + 2 ^ 64 * y.val.toNat + 2 ^ 128 * limbsArg [a2, a3, a4, a5] := by
-    have hB2 : (2 : Nat) ^ 64 * 2 ^ 64 = 2 ^ 128 := by decide
-    simp only [limbsArg_cons, limbsArg_nil]; grind
+      x.val.toNat + 2 ^ 64 * y.val.toNat + 2 ^ 128 * limbsArg [a2, a3, a4, a5] := by c0_limb
   have hpps_ev : WS.eval WS.bound64 ((pairVals pps).map fun p : Nat × Nat => p.1 * p.2) =
       2 ^ 32 * xp.val.toNat + 2 ^ 64 * (P256ADX.p3 * x.val.toNat) +
         2 ^ 128 * (P256ADX.p3 * xp.val.toNat) := by
-    have hpow32 : (Arg.imm pow32BV : Arg Val i64).val.toNat = 2 ^ 32 := by decide
-    have hp3 : (Arg.imm P256ADX.p256_3 : Arg Val i64).val.toNat = P256ADX.p3 := by decide
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
+    have hpow32 : pow32BV.toNat = 2 ^ 32 := by decide
+    have hp3 : P256ADX.p256_3.toNat = P256ADX.p3 := by decide
     have hB2 : (2 : Nat) ^ 64 * 2 ^ 64 = 2 ^ 128 := by decide
-    dsimp only [pps]
-    simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, hpow32, hp3, h0]
-    change 2 ^ 32 * xp.val.toNat + 2 ^ 64 * (x.val.toNat * P256ADX.p3 +
-      2 ^ 64 * (xp.val.toNat * P256ADX.p3 + 2 ^ 64 * (0 * 0 + 2 ^ 64 * 0))) = _
-    grind
+    simp only [pps, pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, WS.eval, WS.tl,
+      WS.bound64, arg_val_imm, hpow32, hp3, BitVec.toNat_ofNat, Nat.zero_mod, Nat.mul_zero,
+      Nat.add_zero, Nat.mul_add, ← Nat.mul_assoc, hB2]
+    ac_rfl
   let z := limbsArg ([a2, a3, a4, a5].take pps.length) + h0c.val.toNat +
     (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
     WS.eval WS.bound64 ((pairVals pps).map fun p : Nat × Nat => p.1 * p.2)
   have hz_eq : z = limbsArg [a2, a3, a4, a5] + (h0.toNat + c0.toNat) +
       2 ^ 32 * xp.val.toNat + 2 ^ 64 * (P256ADX.p3 * x.val.toNat) +
       2 ^ 128 * (P256ADX.p3 * xp.val.toNat) := by
-    have htake : ([a2, a3, a4, a5] : List (Arg Val i64)).take pps.length = [a2, a3, a4, a5] := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    dsimp only [z]
-    rw [htake, hh0c, hf, hpps_ev]; omega
+    dsimp only [z, pps]; rw [hh0c, hpps_ev]
+    simp only [List.length_cons, List.length_nil, List.take_succ_cons, List.take_nil,
+      arg_val_imm, Bool.toNat_false, Nat.add_zero, Nat.add_assoc]
   have hid := P256ADX.two_steps_p256_identity hxs_split hmul hadd hz_eq
   have hbnds := P256ADX.two_steps_p256_bounds x.val.isLt xp.val.isLt hid
   have hz_lt_wide : z < 2 ^ 256 + P256ADX.p256 := hbnds.2.1 hbound
@@ -320,32 +334,26 @@ public theorem twoStepsP256Red8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     fun zs h' c' o' hlen hraw => ?_
   have hxs_split : limbsArg [s0, s1, s2, s3, s4, s5, s6, s7] =
       s0.val.toNat + 2 ^ 64 * s1.val.toNat + 2 ^ 128 * limbsArg [s2, s3, s4, s5, s6, s7] := by
-    have hB2 : (2 : Nat) ^ 64 * 2 ^ 64 = 2 ^ 128 := by decide
-    simp only [limbsArg_cons, limbsArg_nil]; grind
+    c0_limb
   have hpps_ev : WS.eval WS.bound64 ((pairVals pps).map fun p : Nat × Nat => p.1 * p.2) =
       2 ^ 32 * xp.val.toNat + 2 ^ 64 * (P256ADX.p3 * s0.val.toNat) +
         2 ^ 128 * (P256ADX.p3 * xp.val.toNat) := by
-    have hpow32 : (Arg.imm pow32BV : Arg Val i64).val.toNat = 2 ^ 32 := by decide
-    have hp3 : (Arg.imm P256ADX.p256_3 : Arg Val i64).val.toNat = P256ADX.p3 := by decide
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
+    have hpow32 : pow32BV.toNat = 2 ^ 32 := by decide
+    have hp3 : P256ADX.p256_3.toNat = P256ADX.p3 := by decide
     have hB2 : (2 : Nat) ^ 64 * 2 ^ 64 = 2 ^ 128 := by decide
-    dsimp only [pps]
-    simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, hpow32, hp3, h0]
-    change 2 ^ 32 * xp.val.toNat + 2 ^ 64 * (s0.val.toNat * P256ADX.p3 +
-      2 ^ 64 * (xp.val.toNat * P256ADX.p3 +
-        2 ^ 64 * (0 * 0 + 2 ^ 64 * (0 * 0 + 2 ^ 64 * (0 * 0 + 2 ^ 64 * 0))))) = _
-    grind
+    simp only [pps, pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, WS.eval, WS.tl,
+      WS.bound64, arg_val_imm, hpow32, hp3, BitVec.toNat_ofNat, Nat.zero_mod, Nat.mul_zero,
+      Nat.add_zero, Nat.mul_add, ← Nat.mul_assoc, hB2]
+    ac_rfl
   let z := limbsArg ([s2, s3, s4, s5, s6, s7].take pps.length) + h0c.val.toNat +
     (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
     WS.eval WS.bound64 ((pairVals pps).map fun p : Nat × Nat => p.1 * p.2)
   have hz_eq : z = limbsArg [s2, s3, s4, s5, s6, s7] + (h0.toNat + c0.toNat) +
       2 ^ 32 * xp.val.toNat + 2 ^ 64 * (P256ADX.p3 * s0.val.toNat) +
       2 ^ 128 * (P256ADX.p3 * xp.val.toNat) := by
-    have htake : ([s2, s3, s4, s5, s6, s7] : List (Arg Val i64)).take pps.length =
-        [s2, s3, s4, s5, s6, s7] := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    dsimp only [z]
-    rw [htake, hh0c, hf, hpps_ev]; omega
+    dsimp only [z, pps]; rw [hh0c, hpps_ev]
+    simp only [List.length_cons, List.length_nil, List.take_succ_cons, List.take_nil,
+      arg_val_imm, Bool.toNat_false, Nat.add_zero, Nat.add_assoc]
   have hid := P256ADX.two_steps_p256_identity hxs_split hmul hadd hz_eq
   have hz_lt_mid : z < 2 ^ 128 * P256ADX.p256 :=
     (P256ADX.two_steps_p256_bounds s0.val.isLt xp.val.isLt hid).2.2 hbound
@@ -371,22 +379,14 @@ public theorem mul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
   refine productScanK_spec [] pps0 (.imm 0#64) (.imm false) (.imm false) _
     fun row0 t4 _ _ hlen0 hlo0 _ htop0_if => ?_
   obtain ⟨r0, t1, t2, t3, rfl⟩ := list4_arg_eq hlen0
-  have hpps0_ev : WS.eval WS.bound64 ((pairVals pps0).map fun p : Nat × Nat => p.1 * p.2) =
-      limbsArg [y0, y1, y2, y3] * x0.val.toNat := by
-    dsimp only [pps0]
-    simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil,
-      limbsArg_cons, limbsArg_nil]
-    change y0.val.toNat * x0.val.toNat + 2 ^ 64 * (y1.val.toNat * x0.val.toNat +
-      2 ^ 64 * (y2.val.toNat * x0.val.toNat + 2 ^ 64 * (y3.val.toNat * x0.val.toNat + 0))) = _
-    grind
+  have hpps0_ev := ws_eval_mul4 y0 y1 y2 y3 x0
   have hrow0_lt : limbsArg (([] : List (Arg Val i64)).take pps0.length) +
       (Arg.imm 0#64 : Arg Val i64).val.toNat +
       (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
       WS.eval WS.bound64 ((pairVals pps0).map fun p : Nat × Nat => p.1 * p.2) <
       2 ^ (64 * (pps0.length + 1)) := by
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    simp only [List.take_nil, limbsArg_nil, h0, hf, Nat.zero_add, hpps0_ev]
+    simp only [pps0, List.take_nil, limbsArg_nil, arg_val_imm, Bool.toNat_false, BitVec.toNat_ofNat,
+      Nat.zero_mod, Nat.zero_add, hpps0_ev]
     change limbsArg [y0, y1, y2, y3] * x0.val.toNat < 2 ^ (64 * 5)
     rw [← pow2_256_mul_64]
     exact Nat.mul_lt_mul_of_lt_of_lt (limbsArg4_lt y0 y1 y2 y3) x0.val.isLt
@@ -394,54 +394,28 @@ public theorem mul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
   have hrow0_eq : limbsArg [r0, t1, t2, t3, t4] = limbsArg [y0, y1, y2, y3] * x0.val.toNat := by
     have h := productScan_to_limbsArg [] pps0 (.imm 0#64) (.imm false) (.imm false)
       [r0, t1, t2, t3] t4 hlen0 hlo0 htop0
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    simpa [h0, hf, hpps0_ev] using h
+    rw [hpps0_ev] at h; simpa [arg_val_imm] using h
   let pps1 : List (Arg Val i64 × Arg Val i64) := [(y0, x1), (y1, x1), (y2, x1), (y3, x1)]
   refine productScanK_spec [t1, t2, t3, t4] pps1 (.imm 0#64) (.imm false) (.imm false) _
     fun row1 a5 _ _ hlen1 hlo1 _ htop1_if => ?_
   obtain ⟨r1, a2, a3, a4, rfl⟩ := list4_arg_eq hlen1
-  have hpps1_ev : WS.eval WS.bound64 ((pairVals pps1).map fun p : Nat × Nat => p.1 * p.2) =
-      limbsArg [y0, y1, y2, y3] * x1.val.toNat := by
-    dsimp only [pps1]
-    simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil,
-      limbsArg_cons, limbsArg_nil]
-    change y0.val.toNat * x1.val.toNat + 2 ^ 64 * (y1.val.toNat * x1.val.toNat +
-      2 ^ 64 * (y2.val.toNat * x1.val.toNat + 2 ^ 64 * (y3.val.toNat * x1.val.toNat + 0))) = _
-    grind
+  have hpps1_ev := ws_eval_mul4 y0 y1 y2 y3 x1
   have hrow1_lt : limbsArg ([t1, t2, t3, t4].take pps1.length) +
       (Arg.imm 0#64 : Arg Val i64).val.toNat +
       (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
       WS.eval WS.bound64 ((pairVals pps1).map fun p : Nat × Nat => p.1 * p.2) <
       2 ^ (64 * (pps1.length + 1)) := by
-    have htake : ([t1, t2, t3, t4] : List (Arg Val i64)).take pps1.length = [t1, t2, t3, t4] := rfl
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    rw [htake, h0, hf, hpps1_ev]
-    simp only [Nat.add_zero]
-    change limbsArg [t1, t2, t3, t4] + limbsArg [y0, y1, y2, y3] * x1.val.toNat < 2 ^ (64 * 5)
-    have ht : limbsArg [t1, t2, t3, t4] < 2 ^ 256 := limbsArg4_lt t1 t2 t3 t4
-    have hy : limbsArg [y0, y1, y2, y3] < 2 ^ 256 := limbsArg4_lt y0 y1 y2 y3
-    have hmul : limbsArg [y0, y1, y2, y3] * x1.val.toNat ≤ 2 ^ 256 * x1.val.toNat :=
-      Nat.mul_le_mul_right _ (Nat.le_of_lt hy)
-    have hsum : limbsArg [t1, t2, t3, t4] + limbsArg [y0, y1, y2, y3] * x1.val.toNat <
-        2 ^ 256 * (x1.val.toNat + 1) := by
-      rw [Nat.mul_add, Nat.mul_one, Nat.add_comm (2 ^ 256 * x1.val.toNat)]
-      exact Nat.add_lt_add_of_lt_of_le ht hmul
-    rw [← pow2_256_mul_64]
-    exact Nat.lt_of_lt_of_le hsum (Nat.mul_le_mul_left _ x1.val.isLt)
+    rw [hpps1_ev]; simpa [pps1, arg_val_imm] using row4_add_mul_lt t1 t2 t3 t4 y0 y1 y2 y3 x1
   obtain ⟨htop1, _, _⟩ := htop1_if (productScan_hi_lt [t1, t2, t3, t4] pps1 _ _ _ hrow1_lt)
   have hrow1_eq : limbsArg [r1, a2, a3, a4, a5] =
       limbsArg [t1, t2, t3, t4] + limbsArg [y0, y1, y2, y3] * x1.val.toNat := by
     have h := productScan_to_limbsArg [t1, t2, t3, t4] pps1 (.imm 0#64) (.imm false) (.imm false)
       [r1, a2, a3, a4] a5 hlen1 hlo1 htop1
-    have htake : ([t1, t2, t3, t4] : List (Arg Val i64)).take pps1.length = [t1, t2, t3, t4] := rfl
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    simpa [htake, h0, hf, hpps1_ev] using h
+    rw [hpps1_ev] at h; simpa [pps1, arg_val_imm] using h
   refine hk r0 r1 a2 a3 a4 a5 ?_
-  simp only [limbsArg_cons, limbsArg_nil] at hrow0_eq hrow1_eq ⊢
-  grind
+  rw [limbsArg_cons, hrow1_eq, Nat.mul_add, ← Nat.add_assoc, ← limbsArg_cons, hrow0_eq,
+    limbsArg_cons x0, limbsArg_cons x1, limbsArg_nil]
+  simp only [Nat.mul_zero, Nat.add_zero, Nat.add_mul, ← Nat.mul_assoc]; ac_rfl
 
 public theorem addMul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (u0 u1 u2 u3 u4 x2 x3 y0 y1 y2 y3 : Arg Val i64)
@@ -462,28 +436,18 @@ public theorem addMul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   obtain ⟨v0, q1, q2, q3, q4, rfl⟩ := list5_arg_eq hlen2
   have hpps2_ev : WS.eval WS.bound64 ((pairVals pps2).map fun p : Nat × Nat => p.1 * p.2) =
       limbsArg [y0, y1, y2, y3] * x2.val.toNat := by
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    dsimp only [pps2]
-    simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, h0,
-      limbsArg_cons, limbsArg_nil]
-    change y0.val.toNat * x2.val.toNat + 2 ^ 64 * (y1.val.toNat * x2.val.toNat +
-      2 ^ 64 * (y2.val.toNat * x2.val.toNat + 2 ^ 64 * (y3.val.toNat * x2.val.toNat +
-        2 ^ 64 * (0 * 0 + 0)))) = _
-    grind
+    simp only [pps2, pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, WS.eval, WS.tl,
+      WS.bound64, limbsArg_cons, limbsArg_nil, arg_val_imm, BitVec.toNat_ofNat, Nat.zero_mod,
+      Nat.mul_zero, Nat.add_zero, Nat.add_mul, Nat.mul_add, ← Nat.mul_assoc]
   have hrow2_lt : limbsArg ([u0, u1, u2, u3, u4].take pps2.length) +
       (Arg.imm 0#64 : Arg Val i64).val.toNat +
       (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
       WS.eval WS.bound64 ((pairVals pps2).map fun p : Nat × Nat => p.1 * p.2) <
       2 ^ (64 * pps2.length) := by
-    have htake : ([u0, u1, u2, u3, u4] : List (Arg Val i64)).take pps2.length =
-        [u0, u1, u2, u3, u4] := rfl
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    rw [htake, h0, hf, hpps2_ev]
-    simp only [Nat.add_zero]
-    change limbsArg [u0, u1, u2, u3, u4] + limbsArg [y0, y1, y2, y3] * x2.val.toNat < 2 ^ (64 * 5)
+    simp only [pps2, List.length_cons, List.length_nil, List.take_succ_cons, List.take_nil,
+      arg_val_imm, Bool.toNat_false, BitVec.toNat_ofNat, Nat.zero_mod, Nat.add_zero, hpps2_ev]
     have hmul : limbsArg [y0, y1, y2, y3] * x2.val.toNat ≤ (P256ADX.p256 - 1) * (2 ^ 64 - 1) :=
-      Nat.mul_le_mul (Nat.le_pred_of_lt hy) (Nat.le_pred_of_lt x2.val.isLt)
+      nat_mul_le_pred hy x2.val.isLt
     have hconst : (P256ADX.p256 + P256ADX.p256) + (P256ADX.p256 - 1) * (2 ^ 64 - 1) ≤
         2 ^ (64 * 5) := by decide
     exact Nat.lt_of_lt_of_le (Nat.add_lt_add_of_lt_of_le hu hmul) hconst
@@ -491,56 +455,28 @@ public theorem addMul2x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       limbsArg [u0, u1, u2, u3, u4] + limbsArg [y0, y1, y2, y3] * x2.val.toNat := by
     have h := productScanRaw_to_limbsArg [u0, u1, u2, u3, u4] pps2
       (.imm 0#64) (.imm false) (.imm false) [v0, q1, q2, q3, q4] h2 c2 o2 hraw2 hrow2_lt
-    have htake : ([u0, u1, u2, u3, u4] : List (Arg Val i64)).take pps2.length =
-        [u0, u1, u2, u3, u4] := rfl
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    simpa [htake, h0, hf, hpps2_ev] using h
+    rw [hpps2_ev] at h; simpa [pps2, arg_val_imm] using h
   let pps3 : List (Arg Val i64 × Arg Val i64) := [(y0, x3), (y1, x3), (y2, x3), (y3, x3)]
   refine productScanK_spec [q1, q2, q3, q4] pps3 (.imm 0#64) (.imm false) (.imm false) _
     fun row3 b5 _ _ hlen3 hlo3 _ htop3_if => ?_
   obtain ⟨v1, b2, b3, b4, rfl⟩ := list4_arg_eq hlen3
-  have hpps3_ev : WS.eval WS.bound64 ((pairVals pps3).map fun p : Nat × Nat => p.1 * p.2) =
-      limbsArg [y0, y1, y2, y3] * x3.val.toNat := by
-    dsimp only [pps3]
-    simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil,
-      limbsArg_cons, limbsArg_nil]
-    change y0.val.toNat * x3.val.toNat + 2 ^ 64 * (y1.val.toNat * x3.val.toNat +
-      2 ^ 64 * (y2.val.toNat * x3.val.toNat + 2 ^ 64 * (y3.val.toNat * x3.val.toNat + 0))) = _
-    grind
+  have hpps3_ev := ws_eval_mul4 y0 y1 y2 y3 x3
   have hrow3_lt : limbsArg ([q1, q2, q3, q4].take pps3.length) +
       (Arg.imm 0#64 : Arg Val i64).val.toNat +
       (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
       WS.eval WS.bound64 ((pairVals pps3).map fun p : Nat × Nat => p.1 * p.2) <
       2 ^ (64 * (pps3.length + 1)) := by
-    have htake : ([q1, q2, q3, q4] : List (Arg Val i64)).take pps3.length = [q1, q2, q3, q4] := rfl
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    rw [htake, h0, hf, hpps3_ev]
-    simp only [Nat.add_zero]
-    change limbsArg [q1, q2, q3, q4] + limbsArg [y0, y1, y2, y3] * x3.val.toNat < 2 ^ (64 * 5)
-    have hq : limbsArg [q1, q2, q3, q4] < 2 ^ 256 := limbsArg4_lt q1 q2 q3 q4
-    have hy' : limbsArg [y0, y1, y2, y3] < 2 ^ 256 := Nat.lt_trans hy P256ADX.p256_lt_pow256
-    have hmul : limbsArg [y0, y1, y2, y3] * x3.val.toNat ≤ 2 ^ 256 * x3.val.toNat :=
-      Nat.mul_le_mul_right _ (Nat.le_of_lt hy')
-    have hsum : limbsArg [q1, q2, q3, q4] + limbsArg [y0, y1, y2, y3] * x3.val.toNat <
-        2 ^ 256 * (x3.val.toNat + 1) := by
-      rw [Nat.mul_add, Nat.mul_one, Nat.add_comm (2 ^ 256 * x3.val.toNat)]
-      exact Nat.add_lt_add_of_lt_of_le hq hmul
-    rw [← pow2_256_mul_64]
-    exact Nat.lt_of_lt_of_le hsum (Nat.mul_le_mul_left _ x3.val.isLt)
+    rw [hpps3_ev]; simpa [pps3, arg_val_imm] using row4_add_mul_lt q1 q2 q3 q4 y0 y1 y2 y3 x3
   obtain ⟨htop3, _, _⟩ := htop3_if (productScan_hi_lt [q1, q2, q3, q4] pps3 _ _ _ hrow3_lt)
   have hrow3_eq : limbsArg [v1, b2, b3, b4, b5] =
       limbsArg [q1, q2, q3, q4] + limbsArg [y0, y1, y2, y3] * x3.val.toNat := by
     have h := productScan_to_limbsArg [q1, q2, q3, q4] pps3 (.imm 0#64) (.imm false) (.imm false)
       [v1, b2, b3, b4] b5 hlen3 hlo3 htop3
-    have htake : ([q1, q2, q3, q4] : List (Arg Val i64)).take pps3.length = [q1, q2, q3, q4] := rfl
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    simpa [htake, h0, hf, hpps3_ev] using h
+    rw [hpps3_ev] at h; simpa [pps3, arg_val_imm] using h
   refine hk v0 v1 b2 b3 b4 b5 ?_
-  simp only [limbsArg_cons, limbsArg_nil] at hrow2_eq hrow3_eq ⊢
-  grind
+  rw [limbsArg_cons, hrow3_eq, Nat.mul_add, ← Nat.add_assoc, ← limbsArg_cons, hrow2_eq,
+    limbsArg_cons x2, limbsArg_cons x3, limbsArg_nil]
+  simp only [Nat.mul_zero, Nat.add_zero, Nat.add_mul, ← Nat.mul_assoc]; ac_rfl
 
 public theorem condSubP256K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w5 : List (Arg Val i64)) (hlen : w5.length = 5)
@@ -571,36 +507,6 @@ public theorem condSubP256K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       rw [hval, Nat.sub_add_cancel hge']
     rw [heq, Nat.add_mod_right]
 
-private theorem sqr4_offdiag_poly_lt {B : Nat} (hB : 4 ≤ B) :
-    let M := (B - 1) * (B - 1)
-    M + B * (M + B * (M + M + B * (M + B * M))) < B ^ 6 := by
-  intro M
-  obtain ⟨k, rfl⟩ : ∃ k, B = k + 1 := ⟨B - 1, by omega⟩
-  have hM : M = k * k := by simp [M]
-  have hid : M + (k + 1) * (M + (k + 1) * (M + M + (k + 1) * (M + (k + 1) * M))) +
-      (k + 1) ^ 5 + 2 * (k + 1) ^ 3 + (k + 1) =
-      (k + 1) ^ 6 + (k + 1) ^ 4 + (k + 1) ^ 2 + 1 := by
-    rw [hM]
-    have hp2 : (k + 1) ^ 2 = (k + 1) * (k + 1) := by rw [Nat.pow_succ, Nat.pow_one]
-    have hp3 : (k + 1) ^ 3 = (k + 1) ^ 2 * (k + 1) := Nat.pow_succ _ 2
-    have hp4 : (k + 1) ^ 4 = (k + 1) ^ 3 * (k + 1) := Nat.pow_succ _ 3
-    have hp5 : (k + 1) ^ 5 = (k + 1) ^ 4 * (k + 1) := Nat.pow_succ _ 4
-    have hp6 : (k + 1) ^ 6 = (k + 1) ^ 5 * (k + 1) := Nat.pow_succ _ 5
-    grind
-  have hB2_le : (k + 1) ^ 2 ≤ (k + 1) ^ 4 := Nat.pow_le_pow_right (by omega) (by decide)
-  have hB4_lt : (k + 1) ^ 4 + (k + 1) ^ 2 + 1 < (k + 1) ^ 5 := by
-    have h1 : 4 * (k + 1) ^ 4 ≤ (k + 1) * (k + 1) ^ 4 := Nat.mul_le_mul_right _ hB
-    have h2 : (k + 1) * (k + 1) ^ 4 = (k + 1) ^ 5 := by rw [Nat.mul_comm, ← Nat.pow_succ]
-    have h3 : 1 ≤ (k + 1) ^ 4 := Nat.one_le_pow 4 (k + 1) (by omega)
-    omega
-  omega
-
-private theorem sqr4_alg_id {B x0 x1 x2 x3 : Nat} :
-    let U := x0 * x1 + B * (x0 * x2 + B * (x0 * x3 + x1 * x2 + B * (x1 * x3 + B * (x2 * x3))))
-    B * (2 * U) + (x0 * x0 + B * B * (x1 * x1 + B * B * (x2 * x2 + B * B * (x3 * x3)))) =
-      (x0 + B * (x1 + B * (x2 + B * x3))) * (x0 + B * (x1 + B * (x2 + B * x3))) := by
-  intro U; dsimp only [U]; grind
-
 public theorem sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x0 x1 x2 x3 : Arg Val i64)
     (k : Arg Val i64 → Arg Val i64 → Arg Val i64 → Arg Val i64 →
@@ -626,40 +532,25 @@ public theorem sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
       (Arg.imm 0#64 : Arg Val i64).val.toNat +
       (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
       WS.eval WS.bound64 ((pairVals pps).map fun p : Nat × Nat => p.1 * p.2) = U := by
-    have htake : acc0.take pps.length = acc0 := rfl
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    have hl12 : (Arg.var l12 : Arg Val i64).val.toNat = l12.toNat := rfl
-    have hh12 : (Arg.var h12 : Arg Val i64).val.toNat = h12.toNat := rfl
-    rw [htake, h0, hf]
-    dsimp only [acc0, pps, U, B]
-    simp only [limbsArg_cons, limbsArg_nil, pairVals_cons, pairVals_nil,
-      List.map_cons, List.map_nil, h0, hl12, hh12]
-    change (0 + 2 ^ 64 * (0 + 2 ^ 64 * (l12.toNat + 2 ^ 64 * (h12.toNat + 2 ^ 64 * 0)))) +
-      0 + 0 + 0 +
-      (x0.val.toNat * x1.val.toNat + 2 ^ 64 * (x0.val.toNat * x2.val.toNat +
-        2 ^ 64 * (x0.val.toNat * x3.val.toNat + 2 ^ 64 * (x1.val.toNat * x3.val.toNat +
-          2 ^ 64 * (x2.val.toNat * x3.val.toNat + 0))))) = _
-    generalize (2 : Nat) ^ 64 = Base at hm12 ⊢
-    grind
+    simp only [acc0, pps, U, B, List.length_cons, List.length_nil, List.take_succ_cons,
+      List.take_nil, limbsArg_cons, limbsArg_nil, pairVals_cons, pairVals_nil,
+      List.map_cons, List.map_nil, WS.eval, WS.tl, WS.bound64, arg_val_imm, arg_val_var,
+      BitVec.toNat_ofNat, Nat.zero_mod, Bool.toNat_false, Nat.mul_zero, Nat.add_zero,
+      Nat.zero_add, Nat.mul_add, ← Nat.mul_assoc]
+    have hm12' : 2 ^ 64 * 2 ^ 64 * l12.toNat + 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * h12.toNat =
+        2 ^ 64 * 2 ^ 64 * (x1.val.toNat * x2.val.toNat) := by
+      rw [← hm12]; simp only [Nat.mul_add, ← Nat.mul_assoc]; ac_rfl
+    rw [hm12']; ac_rfl
   have hU_lt : U < 2 ^ (64 * (pps.length + 1)) := by
-    have h0 : x0.val.toNat ≤ B - 1 := Nat.le_pred_of_lt x0.val.isLt
-    have h1 : x1.val.toNat ≤ B - 1 := Nat.le_pred_of_lt x1.val.isLt
-    have h2 : x2.val.toNat ≤ B - 1 := Nat.le_pred_of_lt x2.val.isLt
-    have h3 : x3.val.toNat ≤ B - 1 := Nat.le_pred_of_lt x3.val.isLt
     let M : Nat := (B - 1) * (B - 1)
-    have hle1 : U ≤ M + B * (M + B * (M + M + B * (M + B * M))) := by
-      dsimp only [U, M]
-      exact Nat.add_le_add (Nat.mul_le_mul h0 h1) (Nat.mul_le_mul_left B
-        (Nat.add_le_add (Nat.mul_le_mul h0 h2) (Nat.mul_le_mul_left B
-          (Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul h0 h3) (Nat.mul_le_mul h1 h2))
-            (Nat.mul_le_mul_left B
-              (Nat.add_le_add (Nat.mul_le_mul h1 h3)
-                (Nat.mul_le_mul_left B (Nat.mul_le_mul h2 h3))))))))
-    have hB_eq : B ^ 6 = 2 ^ (64 * (pps.length + 1)) := by
-      dsimp only [B, pps]; exact (Nat.pow_mul 2 64 6).symm
-    rw [← hB_eq]
-    exact Nat.lt_of_le_of_lt hle1 (sqr4_offdiag_poly_lt (by dsimp only [B]; decide))
+    have hle1 : U ≤ M + B * (M + B * (M + M + B * (M + B * M))) :=
+      Nat.add_le_add (nat_mul_le_pred_sq x0.val.isLt x1.val.isLt) (Nat.mul_le_mul_left B
+        (Nat.add_le_add (nat_mul_le_pred_sq x0.val.isLt x2.val.isLt) (Nat.mul_le_mul_left B
+          (Nat.add_le_add (Nat.add_le_add (nat_mul_le_pred_sq x0.val.isLt x3.val.isLt)
+            (nat_mul_le_pred_sq x1.val.isLt x2.val.isLt)) (Nat.mul_le_mul_left B
+              (Nat.add_le_add (nat_mul_le_pred_sq x1.val.isLt x3.val.isLt)
+                (Nat.mul_le_mul_left B (nat_mul_le_pred_sq x2.val.isLt x3.val.isLt))))))))
+    exact Nat.lt_of_le_of_lt hle1 (by change _ < 2 ^ (64 * 6); decide)
   obtain ⟨htop5, _, _⟩ := htop5_if
     (productScan_hi_lt acc0 pps (.imm 0#64) (.imm false) (.imm false) (hsum_eq.symm ▸ hU_lt))
   have hoff_eq : limbsArg (off5 ++ [o6]) = U := by
@@ -721,11 +612,15 @@ public theorem sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   refine hk s0 s1 s2 s3 s4 s5 s6 s7 ?_
   rw [← eval_argVals, hs8_enc, hB_def, WS.eval_encode WS.bound64_pos]
   have hlen4 : 2 * (argVals [x0, x1, x2, x3]).length = 8 := rfl
-  rw [hlen4, Nat.zero_add, haccD_ev, hdiag_ev, sqr4_alg_id (B := B)]
-  have hlhs : x0.val.toNat + B * (x1.val.toNat + B * (x2.val.toNat + B * x3.val.toNat)) =
-      limbsArg [x0, x1, x2, x3] := by
-    dsimp only [B]; simp [limbsArg_cons, limbsArg_nil]
-  rw [hlhs, WS.weight_bound64]
+  have hsq_id : B * (2 * U) +
+      (x0.val.toNat * x0.val.toNat + B * B * (x1.val.toNat * x1.val.toNat +
+        B * B * (x2.val.toNat * x2.val.toNat + B * B * (x3.val.toNat * x3.val.toNat)))) =
+      limbsArg [x0, x1, x2, x3] * limbsArg [x0, x1, x2, x3] := by
+    dsimp only [U, B]
+    simp only [limbsArg_cons, limbsArg_nil, Nat.mul_zero, Nat.add_zero, Nat.two_mul,
+      Nat.mul_add, Nat.add_mul, ← Nat.mul_assoc]
+    ac_rfl
+  rw [hlen4, Nat.zero_add, haccD_ev, hdiag_ev, hsq_id, WS.weight_bound64]
   have hsq_lt : limbsArg [x0, x1, x2, x3] * limbsArg [x0, x1, x2, x3] < 2 ^ (64 * 8) := by
     have hx := limbsArg4_lt x0 x1 x2 x3
     rw [show 64 * 8 = 128 * 4 from rfl, ← pow2_256_mul_256]
@@ -784,26 +679,19 @@ public theorem p256MulCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   refine condSubP256K_spec w5 hw5len hw5_wide _ fun out4 hout4 hmod4 hlt4_if => ?_
   obtain ⟨z0, z1, z2, z3, rfl⟩ := list4_bv_eq hout4
   have hx_split : limbsArg [x0, x1, x2, x3] =
-      limbsArg [x0, x1] + 2 ^ 128 * limbsArg [x2, x3] := by
-    have hB2 : (2 : Nat) ^ 64 * 2 ^ 64 = 2 ^ 128 := by decide
-    simp only [limbsArg_cons, limbsArg_nil]; grind
+      limbsArg [x0, x1] + 2 ^ 128 * limbsArg [x2, x3] := by c0_limb
   have hcong_w5 : (P256ADX.p256R * limbsArg w5) % P256ADX.p256 =
       (limbsArg [x0, x1, x2, x3] * limbsArg [y0, y1, y2, y3]) % P256ADX.p256 := by
     have hR : P256ADX.p256R = 2 ^ 128 * 2 ^ 128 := by decide
     have h256_eq : P256ADX.p256R * limbsArg w5 =
         limbsArg [x0, x1, x2, x3] * limbsArg [y0, y1, y2, y3] +
           (q1 + 2 ^ 128 * q2) * P256ADX.p256 := by
-      rw [hR, Nat.mul_assoc, hq2, hm2, Nat.mul_add, Nat.mul_add, hq1, hm1]
-      grind
+      rw [hR, Nat.mul_assoc, hq2, hm2, Nat.mul_add, Nat.mul_add, hq1, hm1, hx_split]
+      simp only [Nat.add_mul, ← Nat.mul_assoc]; ac_rfl
     rw [h256_eq, Nat.add_mul_mod_self_right]
   have hcong_z : (P256ADX.p256R * limbsVal [z0, z1, z2, z3]) % P256ADX.p256 =
       (limbsArg [x0, x1, x2, x3] * limbsArg [y0, y1, y2, y3]) % P256ADX.p256 := by
-    calc (P256ADX.p256R * limbsVal [z0, z1, z2, z3]) % P256ADX.p256
-        = (P256ADX.p256R * (limbsVal [z0, z1, z2, z3] % P256ADX.p256)) % P256ADX.p256 := by
-            rw [Nat.mul_mod_mod]
-      _ = (P256ADX.p256R * (limbsArg w5 % P256ADX.p256)) % P256ADX.p256 := by rw [hmod4]
-      _ = (P256ADX.p256R * limbsArg w5) % P256ADX.p256 := by rw [Nat.mul_mod_mod]
-      _ = (limbsArg [x0, x1, x2, x3] * limbsArg [y0, y1, y2, y3]) % P256ADX.p256 := hcong_w5
+    rw [← Nat.mul_mod_mod, hmod4, Nat.mul_mod_mod]; exact hcong_w5
   refine hk z0 z1 z2 z3 hcong_z fun hx => ?_
   have hxhi_le : limbsArg [x2, x3] ≤ 2 ^ 128 - 2 ^ 96 + 2 ^ 64 := by
     have hdiv : P256ADX.p256 ≤ 2 ^ 128 * (2 ^ 128 - 2 ^ 96 + 2 ^ 64 + 1) := by decide
@@ -864,16 +752,11 @@ public theorem p256SqrCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         limbsArg [x0, x1, x2, x3] * limbsArg [x0, x1, x2, x3] +
           (q1 + 2 ^ 128 * q2) * P256ADX.p256 := by
       rw [hR, Nat.mul_assoc, hq2, Nat.mul_add, hq1, hsq]
-      grind
+      simp only [Nat.add_mul, ← Nat.mul_assoc]; ac_rfl
     rw [h256_eq, Nat.add_mul_mod_self_right]
   have hcong_z : (P256ADX.p256R * limbsVal [z0, z1, z2, z3]) % P256ADX.p256 =
       (limbsArg [x0, x1, x2, x3] * limbsArg [x0, x1, x2, x3]) % P256ADX.p256 := by
-    calc (P256ADX.p256R * limbsVal [z0, z1, z2, z3]) % P256ADX.p256
-        = (P256ADX.p256R * (limbsVal [z0, z1, z2, z3] % P256ADX.p256)) % P256ADX.p256 := by
-            rw [Nat.mul_mod_mod]
-      _ = (P256ADX.p256R * (limbsArg w5 % P256ADX.p256)) % P256ADX.p256 := by rw [hmod4]
-      _ = (P256ADX.p256R * limbsArg w5) % P256ADX.p256 := by rw [Nat.mul_mod_mod]
-      _ = (limbsArg [x0, x1, x2, x3] * limbsArg [x0, x1, x2, x3]) % P256ADX.p256 := hcong_w5
+    rw [← Nat.mul_mod_mod, hmod4, Nat.mul_mod_mod]; exact hcong_w5
   have hlt_z : limbsVal [z0, z1, z2, z3] < P256ADX.p256 := hlt4_if (hw5_tight_if hb2_tight)
   exact hk z0 z1 z2 z3 hcong_z hlt_z (P256ADX.mont_eq_of_cong hlt_z hcong_z)
 
@@ -894,6 +777,24 @@ private theorem bvVals_eq_of_eval_eq {rs : List (BitVec 64)} {zs : List Nat}
   unfold P256ADX.eval at hev
   rw [← h1, ← h2, hev]
 
+private theorem p256Mul_bvVals_eq {a0 a1 a2 a3 b0 b1 b2 b3 z0 z1 z2 z3 : BitVec 64}
+    (hAlt : limbsVal [a0, a1, a2, a3] < P256ADX.p256)
+    (hBlt : limbsVal [b0, b1, b2, b3] < P256ADX.p256)
+    (hmont : limbsVal [z0, z1, z2, z3] =
+      P256ADX.p256MontMul (limbsVal [a0, a1, a2, a3]) (limbsVal [b0, b1, b2, b3])) :
+    bvVals [z0, z1, z2, z3] =
+      P256ADX.p256Mul (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3]) := by
+  have hpure_limbs := (P256ADX.eval_mul (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3])
+    (limbs64_bvVals rfl) (limbs64_bvVals rfl)
+    (by unfold P256ADX.eval; rw [eval_bvVals]; exact hBlt)).2.1
+  have hpure_mont := P256ADX.eval_mul_mont (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3])
+    (limbs64_bvVals rfl) (limbs64_bvVals rfl)
+    (by unfold P256ADX.eval; rw [eval_bvVals]; exact hAlt)
+    (by unfold P256ADX.eval; rw [eval_bvVals]; exact hBlt)
+  unfold P256ADX.eval at hpure_mont
+  rw [eval_bvVals, eval_bvVals] at hpure_mont
+  exact bvVals_eq_of_eval_eq rfl hpure_limbs (hmont.trans hpure_mont.symm)
+
 /-- Normative four-layout correctness of `p256Mul` (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`). -/
 public theorem p256_mul_correct (Γ : Env) :
     ∀ args m Q X, p256MulSpec args m Q X → Func.spec Γ p256Mul args m Q X :=
@@ -909,16 +810,7 @@ public theorem p256_mul_correct (Γ : Env) :
     refine store4K_spec hout0 hm fun m' hm' => ?_
     refine hQ [z0, z1, z2, z3] m' rfl ⟨hcong, fun hAlt => ?_⟩ hm'
     obtain ⟨hlt, hmont⟩ := hmont_if hAlt
-    have hpure_limbs := (P256ADX.eval_mul (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3])
-      (limbs64_bvVals rfl) (limbs64_bvVals rfl)
-      (by unfold P256ADX.eval; rw [eval_bvVals]; exact hBlt)).2.1
-    have hpure_mont := P256ADX.eval_mul_mont (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3])
-      (limbs64_bvVals rfl) (limbs64_bvVals rfl)
-      (by unfold P256ADX.eval; rw [eval_bvVals]; exact hAlt)
-      (by unfold P256ADX.eval; rw [eval_bvVals]; exact hBlt)
-    unfold P256ADX.eval at hpure_mont
-    rw [eval_bvVals, eval_bvVals] at hpure_mont
-    exact ⟨hlt, hmont, bvVals_eq_of_eval_eq rfl hpure_limbs (hmont.trans hpure_mont.symm)⟩
+    exact ⟨hlt, hmont, p256Mul_bvVals_eq hAlt hBlt hmont⟩
 
 /-- Normative two-layout correctness of `p256Sqr` (`disjoint ∨ out=a`). -/
 public theorem p256_sqr_correct (Γ : Env) :
@@ -955,19 +847,8 @@ public theorem p256_mul_alias_inputs (Γ : Env) (out pa : BitVec 64)
     (.var a0) (.var a1) (.var a2) (.var a3) hAlt _ fun z0 z1 z2 z3 hcong hmont_if => ?_
   refine store4K_spec hout0 (R := array64 pa [a0, a1, a2, a3] ⋆ R) (by fperm hm) fun m' hm' => ?_
   obtain ⟨hlt, hmont⟩ := hmont_if hAlt
-  have hpure_limbs := (P256ADX.eval_mul (bvVals [a0, a1, a2, a3]) (bvVals [a0, a1, a2, a3])
-    (limbs64_bvVals rfl) (limbs64_bvVals rfl)
-    (by unfold P256ADX.eval; rw [eval_bvVals]; exact hAlt)).2.1
-  have hpure_mont := P256ADX.eval_mul_mont (bvVals [a0, a1, a2, a3]) (bvVals [a0, a1, a2, a3])
-    (limbs64_bvVals rfl) (limbs64_bvVals rfl)
-    (by unfold P256ADX.eval; rw [eval_bvVals]; exact hAlt)
-    (by unfold P256ADX.eval; rw [eval_bvVals]; exact hAlt)
-  unfold P256ADX.eval at hpure_mont
-  rw [eval_bvVals] at hpure_mont
   exact hQ [z0, z1, z2, z3] m' rfl
-    ⟨hcong, fun _ => ⟨hlt, hmont,
-      bvVals_eq_of_eval_eq rfl hpure_limbs (hmont.trans hpure_mont.symm)⟩⟩
-    (by fperm hm')
+    ⟨hcong, fun _ => ⟨hlt, hmont, p256Mul_bvVals_eq hAlt hAlt hmont⟩⟩ (by fperm hm')
 
 public theorem p256Mul_wf : Func.Wf p256Mul := by t_wf_reify
 public theorem p256Sqr_wf : Func.Wf p256Sqr := by t_wf_reify
