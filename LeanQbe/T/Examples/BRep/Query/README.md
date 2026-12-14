@@ -97,13 +97,18 @@ watertight STEP AP214 / FreeCAD 1.1.3 round-trip verification.
      half-space filtering and strict fail-closed uniqueness.
    - Computes exact 1D parameter validity intervals (`BqPolyI64`, `BqInterval`, `bq_valid_range_1d`,
      `bq_intervals_snprint`) from barrier polynomial factors.
-   - **Optional Verified FLINT CAS Backend (`--flint-vr`):** `Query/runtime/flint_valid_range.{h,c}`
-     and `Query/runtime/build_flint_vr.py` build a symbol-isolated static archive
-     `libflint_valid_range.a` from LeanQbe-verified FLINT `QqbarCert` + `Groebner` C0 sources
-     (`ld -r` + `objcopy --keep-global-symbols`, exporting only the 4 `flint_vr_*` symbols with zero
-     collision against `brep_exact_core.c`). Compiling with `-DBREP_QUERY_USE_FLINT_VR` routes 1D
-     barrier-root isolation through LeanQbe-verified `qqbar_roots_fmpz_poly_real_cert` /
-     `qqbar_cmp_re_cert` / `qqbar_equal_cert`.
+   - **Optional Verified FLINT CAS Backend (`--flint-vr` / `flint_solve.h`):**
+     `Query/runtime/flint_valid_range.{h,c}`, `Query/runtime/flint_solve*.{h,c}`, and
+     `Query/runtime/build_flint_vr.py` build a single symbol-isolated static archive
+     `libflint_valid_range.a` from LeanQbe-verified FLINT `QqbarCert` + `Groebner` + `FmpqMat`/
+     `FmpqPoly` C0 sources (`ld -r` + `objcopy --keep-global-symbols`, exporting strictly 10
+     symbols: 4 `flint_vr_*` + 6 `flint_solve_*`/`flint_nf_*` with zero `bi_*`/`br_*` collision
+     against `brep_exact_core.o`). Compiling with `-DBREP_QUERY_USE_FLINT_VR` routes 1D
+     barrier-root isolation through verified `qqbar_roots_fmpz_poly_real_cert`; `flint_solve.h`
+     additionally provides exact `nvars <= 16` `ORD_DEGREVLEX` Sugar + Gebauer–Möller Buchberger,
+     fail-closed 0-D pure-power LM checking (`FLINT_SOLVE_POS_DIM`), Rouillier trace RUR with
+     arbitrary multiplicities, D5 `flint_nf_join_primitive` (collapsing shared subfields up to
+     deg 16), D5 `flint_nf_eval_sign`, and independent `flint_solve_check_rur_cert`.
 6. **Runtime Bridge & Tier-4 STEP/FreeCAD Harness (`Query/runtime/query_runtime_helpers.h`, `Query/test/verify_step_freecad.py`):**
    - Header-only `static inline` C11 glue converting `BqRat`/`BqPt2` into dynamic `BrepNumField` /
      `BrepNfElem` coordinates, executing fail-closed `bq_csg_exec` (`brep_boolean_exec` + live
@@ -148,10 +153,16 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
     functions) and `NativeBRepExactRat.lean` (`47` verified arbitrary-precision `BigInt`/`BigRat`
     functions), emitted on demand via `scripts/EmitBRepAsm.lean` and linked live with
     `-DBREP_LINK_VERIFIED_X64`.
-- **Optional Verified FLINT CAS Root-Isolation Archive (`--flint-vr`):**
-  - `libflint_valid_range.a` compiles LeanQbe-verified `Flint.Src.{QqbarCert,Groebner}` C0 sources
-    behind a thin 4-symbol C11 ABI (`flint_vr_*`) for exact barrier-polynomial real-root isolation
-    and Groebner ideal-membership certification.
+- **Optional Verified FLINT CAS Archive (`--flint-vr` / `flint_solve`):**
+  - `libflint_valid_range.a` compiles LeanQbe-verified `Flint.Src.{QqbarCert,Groebner,FmpqPoly,FmpqMat}`
+    C0 sources behind a symbol-isolated 10-symbol C11 ABI (`4` `flint_vr_*` + `6`
+    `flint_solve_*`/`flint_nf_*`). The underlying FLINT C0 arithmetic (`BigInt`/`BigRat`,
+    `fmpz_poly`, `fmpq_poly`, `fmpq_mat`, `arb`/`acb`, `qqbar`, `qqbar_roots_fmpz_poly_real_cert`)
+    is LeanQbe-verified C0, and the mathematical RUR certificate soundness/finiteness/completeness
+    theorems are formally proved in `Flint/Proofs/RurCert.lean` (`63/63` `#assert_std3`, `<= std3`,
+    `0 sorry`). The C11 orchestration layer (`flint_solve*.c`: Buchberger, Rouillier trace RUR
+    driver, LLL minpoly shrinking, and C11 `flint_solve_check_rur_cert`) is unverified C11
+    (validated under strict `-O2` ASan/UBSan/LSan + `-O3` via `test/test_flint_solve.c`).
 
 ### B. Unverified Components (Checked Fail-Closed at Runtime)
 - **Direct C11 Emitter (`Query/Ref/EmitC.lean`, `scripts/EmitBRepQueryC.lean`):** unverified pretty-printer
@@ -191,7 +202,8 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
 - `Proofs/BarrierTheory.lean`: Constructive Sylvester–Bézout resultant, discriminant, and general `polyBoolFormula` barrier invariance over `CReal` (`34/34` `#assert_std3`, `<= std3`, `0 sorry`).
 - `runtime/constraints_solve.{h,c}`: Exact 2D $\mathbb{Q}(\sqrt{d})$ solver & 1D `#validRange` interval engine.
 - `runtime/query_runtime_helpers.h`: Clean header-only C11 glue bridging emitted demos, `constraints_solve.h`, and `brep_exact_core.h`.
-- `runtime/flint_valid_range.{h,c}`, `runtime/build_flint_vr.py`: Optional symbol-isolated LeanQbe-verified FLINT CAS backend (`--flint-vr`).
+- `runtime/flint_valid_range.{h,c}`, `runtime/flint_solve*.{h,c}`, `runtime/build_flint_vr.py`: Symbol-isolated 10-symbol FLINT CAS archive (`4` `flint_vr_*` + `6` `flint_solve_*`/`flint_nf_*`: 1D `#validRange` + 0-D `nvars <= 16` Buchberger/RUR/D5 solver & checker).
+- `test/test_flint_solve.c`: Strict `-O2` ASan/UBSan/LSan + `-O3` stress suite (`9/9` suites: deg 4–16 clusters, 3-radical deg-8, Apollonius, pentagon, 3D tripod, shared-subfield joins, `FLINT_SOLVE_POS_DIM`, `7/7` tampered RUR cert rejections, and `D=20` BFS/deg-1/D5-join regressions).
 - `test/test_constraints_tier2.c`: Tier-2 unit tests for 2D constraint solving & 1D `#validRange`.
 - `test/test_query_core.c`: Tier-2 unit tests for dynamic $\mathbb{Q}(\sqrt{d})$/`BIQUAD` B-Rep primitives & contact queries (live verified x86-64).
 - `test/test_nf_primitive.c`: Tier-2 unit & stress tests (`147/147` PASS at `-O3` and ASan/UBSan/LSan) for `BREP_NF_PRIMITIVE` (`deg <= 16`), D5 dynamic splitting, `c_ext` lifecycle, and deg-4/deg-8 B-Rep Booleans.
@@ -226,7 +238,14 @@ X64_OBJ_DIR=/tmp/leanqbe_brep_build \
   bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --build-lean --flint-vr --asan
 ```
 
-### Standalone Tier-4 FreeCAD STEP Verification
+### Build & Test the 10-Symbol FLINT CAS Archive Standalone
+```bash
+# Build & test flint_vr (4/4) + flint_solve (9/9) (-O3 or --san ASan/UBSan/LSan)
+python3 LeanQbe/T/Examples/BRep/Query/runtime/build_flint_vr.py \
+  --out-archive /tmp/libflint_valid_range.a --opt-level 3 --test
+```
+
+# Standalone Tier-4 FreeCAD STEP Verification
 ```bash
 # Single STEP file: <step_path> <expected_shells> <min_vol> <max_vol>
 /usr/bin/freecadcmd LeanQbe/T/Examples/BRep/Query/test/verify_step_freecad.py \
