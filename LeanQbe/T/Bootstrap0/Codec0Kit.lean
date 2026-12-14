@@ -2,7 +2,8 @@ module
 
 public import LeanQbe.T.Logic.ByteArrayDecimal
 public import LeanQbe.T.Logic.BvBits
-meta import Lean.Elab.Tactic
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
+meta import Lean.Elab.Tactic.Omega
 meta import LeanQbe.T.Logic.BvBitsTactics
 
 /-!
@@ -476,263 +477,290 @@ end
 
 public section
 
-open Lean Meta Elab Tactic Command
-
-/-- Automatically decide and rewrite any ground `if c then a else b` in the goal. -/
-elab "c0_decide_ite" : tactic => do
-  for _ in [:32] do
-    if (← getGoals).isEmpty then break
-    let ok ←
-      (do evalTactic (← `(tactic| rw [Codec0Kit.ite_true_eq (by decide)])); pure true)
-      <|> (do evalTactic (← `(tactic| rw [Codec0Kit.ite_false_eq (by decide)])); pure true)
-      <|> pure false
-    if !ok then break
-
-/-- Automatically decide and rewrite any ground `if c then a else b` at hypothesis `h`. -/
-syntax "c0_decide_ite_at " ident : tactic
-elab_rules : tactic
-  | `(tactic| c0_decide_ite_at $h:ident) => do
-      for _ in [:32] do
-        if (← getGoals).isEmpty then break
-        let ok ←
-          (do evalTactic (← `(tactic|
-                rw [Codec0Kit.ite_true_eq (by decide)] at $h:ident)); pure true)
-          <|> (do evalTactic (← `(tactic|
-                rw [Codec0Kit.ite_false_eq (by decide)] at $h:ident)); pure true)
-          <|> pure false
-        if !ok then break
-
 /-- Inversion helpers for guarded `if` / `Option` decoder branches. -/
 public theorem ite_none_eq_some {α} {c : Prop} [Decidable c] {a : Option α} {r : α}
     (h : (if c then a else none) = some r) : c ∧ a = some r := by
   by_cases hc : c <;> simp_all
 
-/-- Split `cases hv : e` inside `h : (match e with | none => none | ok ... => ...) = ...`. -/
-syntax "codec_match " ident " , " ident " , " ident " ← " term " at " ident : tactic
-syntax "codec_match " ident " , " ident " , " ident " , " ident " ← " term " at " ident : tactic
-syntax "codec_match " ident " , " ident " , " ident " , " ident " , " ident
+private theorem ite_eq_left_rfl {c : Prop} [Decidable c] {α : Sort _} {a : α} :
+    (if c then a else a) = a := by by_cases h : c <;> simp [h]
+private theorem ite_eq_left_true {α : Sort _} {a b : α} :
+    (if true = true then a else b) = a := ite_true_eq rfl
+private theorem ite_eq_right_false {α : Sort _} {a b : α} :
+    (if false = true then a else b) = b := ite_false_eq Bool.false_ne_true
+
+fc_recipe! c0DecideIteR :=
+  "repeat (first | rw [LeanQbe.T.Bootstrap0.Codec0Kit.ite_true_eq (by decide)] \
+    | rw [LeanQbe.T.Bootstrap0.Codec0Kit.ite_false_eq (by decide)])"
+fc_recipe! c0DecideIteAtR (h) :=
+  "repeat (first | rw [LeanQbe.T.Bootstrap0.Codec0Kit.ite_true_eq (by decide)] at $h \
+    | rw [LeanQbe.T.Bootstrap0.Codec0Kit.ite_false_eq (by decide)] at $h)"
+
+syntax (name := c0DecideIteTac) "c0_decide_ite" : tactic
+syntax (name := c0DecideIteAtTac) "c0_decide_ite_at " ident : tactic
+syntax (name := codecMatch2Tac)
+  "codec_match " ident " , " ident " , " ident " ← " term " at " ident : tactic
+syntax (name := codecMatch3Tac)
+  "codec_match " ident " , " ident " , " ident " , " ident " ← " term " at " ident : tactic
+syntax (name := codecMatch4Tac)
+  "codec_match " ident " , " ident " , " ident " , " ident " , " ident
   " ← " term " at " ident : tactic
-syntax "codec_opt " ident " , " ident " ← " term " at " ident : tactic
-syntax "codec_step " ident " , " ident " , " ident " ← " term " at " ident : tactic
-private meta def runCodecMatch (e : Term) (hv h : Ident) (vars : Array Ident)
-    (isStep : Bool := false) : TacticM Unit := do
-  let hvBind ← `(Lean.binderIdent| $hv:ident)
-  let hvRw ← `(Lean.Parser.Tactic.rwRule| $hv:ident)
-  evalTactic (← `(tactic| cases $hvBind : $e))
-  let gNone :: gOk :: gs ← getGoals |
-    throwError "codec_match: expected 2 constructor branches"
-  setGoals [gNone]
-  evalTactic (← `(tactic| rw [$hvRw] at $h:ident))
-  if isStep then
-    evalTactic (← `(tactic| subst $h:ident))
-    evalTactic (← `(tactic| trivial))
-  else
-    evalTactic (← `(tactic| cases $h:ident))
-  let remNone ← getGoals
-  setGoals [gOk]
-  let bs ← vars.mapM fun v => `(Lean.binderIdent| $v:ident)
-  evalTactic (← `(tactic| rename_i $[$bs]*))
-  evalTactic (← `(tactic| rw [$hvRw] at $h:ident))
-  evalTactic (← `(tactic| try dsimp only at $h:ident))
-  setGoals (remNone ++ (← getGoals) ++ gs)
+syntax (name := codecOptTac) "codec_opt " ident " , " ident " ← " term " at " ident : tactic
+syntax (name := codecStepTac)
+  "codec_step " ident " , " ident " , " ident " ← " term " at " ident : tactic
+syntax (name := u8SplitLeTac) "u8_split_le " term " with " tactic : tactic
+syntax (name := decodeIteChainTac)
+  "decode_ite_chain " ident " with " tactic " else " tactic : tactic
 
-elab_rules : tactic
-  | `(tactic| codec_match $a:ident , $b:ident , $hv:ident ← $e:term at $h:ident) =>
-      runCodecMatch e hv h #[a, b]
-  | `(tactic| codec_match $a:ident , $b:ident , $c:ident , $hv:ident ← $e:term at $h:ident) =>
-      runCodecMatch e hv h #[a, b, c]
-  | `(tactic| codec_match $a:ident , $b:ident , $c:ident , $d:ident , $hv:ident
-      ← $e:term at $h:ident) =>
-      runCodecMatch e hv h #[a, b, c, d]
-  | `(tactic| codec_opt $v:ident , $hv:ident ← $e:term at $h:ident) =>
-      runCodecMatch e hv h #[v]
-  | `(tactic| codec_step $a:ident , $b:ident , $hv:ident ← $e:term at $h:ident) =>
-      runCodecMatch e hv h #[a, b] (isStep := true)
+fc_recipe! decodeEnumTagR (dec h ba pos) := "dsimp only [$dec] at $h; \
+  cases hu : LeanQbe.T.Bootstrap0.Codec0.decodeU8 ($ba) ($pos) with \
+  | none => rw [hu] at $h; cases $h \
+  | ok b p1 => rw [hu] at $h; (try dsimp only at $h); \
+    obtain ⟨h01, h1s, hp1, hsl⟩ := \
+      LeanQbe.T.Bootstrap0.Codec0Spec.decodeU8_ok_bytes ($ba) ($pos) b p1 hu; \
+    decode_ite_chain $h with (cases $h; subst hp1; exact ⟨h01, h1s, rfl, hsl⟩) else (cases $h)"
 
-/-- Linearly split `b : UInt8` given `hb : b.toNat ≤ k` into concrete numerals `0 .. k`
-and run `tac` on each branch. -/
-syntax "u8_split_le " term " with " tactic : tactic
+syntax (name := decodeEnumTagTac) "decode_enum_tag! " ident ident ident : tactic
+syntax (name := baSliceJoinTac) "ba_slice_join" "[" term,* "]" : tactic
+syntax (name := regEmitDirEquivCmd)
+  "register_emit_dir_equiv! " "[" ident,* "]" "[" ident,* "]" : command
+syntax (name := emitDirEquivTac) "emit_dir_equiv!" : tactic
 
-private meta partial def runU8CasesLoop (predNat : Term) (nId hnId : Ident)
-    (tac : TSyntax `tactic) : Nat → TacticM Unit
+end
+
+meta section
+
+open Lean Meta Elab Tactic Command
+
+private def c0RunR (nm : Name) (args : Array Syntax := #[]) : TacticM Unit :=
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (mkIdent (`LeanQbe.T.Bootstrap0.Codec0Kit ++ nm)) args
+
+private def findLocalFVar (g : MVarId) (nm : Name) : MetaM FVarId := g.withContext do
+  let some d := (← getLCtx).findFromUserName? nm | throwError "unknown hypothesis `{nm}`"
+  return d.fvarId
+
+private def tryDsimp (g : MVarId) (consts : List Name) (fvar? : Option FVarId)
+    (wildcard := false) : MetaM MVarId := do
+  try
+    let mut thms : SimpTheorems := {}
+    for c in consts do
+      if ← isProp (← getConstVal c).type then thms ← thms.addConst c
+      else thms := thms.addSimpEntry (.toUnfold c)
+    let ctx ← Simp.mkContext (config := { failIfUnchanged := false })
+      (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+    let (fvs, simTgt) ← g.withContext do
+      if wildcard then pure (← g.getNondepPropHyps, true)
+      else match fvar? with | none => pure (#[], true) | some fv => pure (#[fv], false)
+    let (some g', _) ← dsimpGoal g ctx #[] (simplifyTarget := simTgt) (fvarIdsToSimp := fvs)
+      | return g
+    return g'
+  catch _ => return g
+
+private def rwExprAt (g : MVarId) (pf : Expr) (fvar? : Option FVarId) :
+    MetaM (MVarId × List MVarId) := g.withContext do
+  match fvar? with
+  | none =>
+    let r ← g.rewrite (← instantiateMVars (← g.getType)) pf
+    return (← g.replaceTargetEq r.eNew r.eqProof, r.mvarIds)
+  | some fv =>
+    let r ← g.rewrite (← instantiateMVars (← fv.getType)) pf
+    return ((← g.replaceLocalDecl fv r.eNew r.eqProof).mvarId, r.mvarIds)
+
+@[tactic c0DecideIteTac] public def evalC0DecideIte : Tactic := fun _ => c0RunR `c0DecideIteR
+@[tactic c0DecideIteAtTac] public def evalC0DecideIteAt : Tactic := fun s =>
+  c0RunR `c0DecideIteAtR #[s[1]]
+
+private def rwHypByName (g : MVarId) (hvName hName : Name) : MetaM MVarId := do
+  let (g1, _) ← rwExprAt g (mkFVar (← findLocalFVar g hvName)) (some (← findLocalFVar g hName))
+  tryDsimp g1 [] (some (← findLocalFVar g1 hName))
+
+private def runCodecMatchStx (isStep : Bool) (eStx : Syntax) (hvName hName : Name)
+    (varNames : List Name) : TacticM Unit := do
+  let g :: gs ← getGoals | throwNoGoalsToBeSolved
+  let eExpr ← g.withContext do
+    let e ← elabTerm eStx none; Term.synthesizeSyntheticMVarsNoPostponing; instantiateMVars e
+  let (fvs, g1) ← g.generalize #[{ expr := eExpr, hName? := some hvName }]
+  let sgs ← g1.cases fvs[0]! #[{}, { varNames }]
+  if hsz : sgs.size = 2 then
+    let gN ← rwHypByName sgs[0].mvarId hvName hName
+    let hNFv ← findLocalFVar gN hName
+    let remNone : List MVarId ← if isStep then
+      let gN' ← Lean.Meta.subst gN hNFv
+      if ← gN'.withContext do isDefEq (← gN'.getType) (mkConst ``True) then
+        gN'.assign (mkConst ``True.intro); pure []
+      else pure [gN']
+    else pure ((← gN.cases hNFv).toList.map (·.mvarId))
+    let gO ← rwHypByName sgs[1].mvarId hvName hName
+    setGoals (remNone ++ [gO] ++ gs)
+  else throwError "codec_match: expected 2 constructor branches"
+
+@[tactic codecMatch2Tac] public def evalCodecMatch2 : Tactic := fun s =>
+  runCodecMatchStx false s[7] s[5].getId s[9].getId [s[1].getId, s[3].getId]
+@[tactic codecMatch3Tac] public def evalCodecMatch3 : Tactic := fun s =>
+  runCodecMatchStx false s[9] s[7].getId s[11].getId [s[1].getId, s[3].getId, s[5].getId]
+@[tactic codecMatch4Tac] public def evalCodecMatch4 : Tactic := fun s =>
+  runCodecMatchStx false s[11] s[9].getId s[13].getId
+    [s[1].getId, s[3].getId, s[5].getId, s[7].getId]
+@[tactic codecOptTac] public def evalCodecOpt : Tactic := fun s =>
+  runCodecMatchStx false s[5] s[3].getId s[7].getId [s[1].getId]
+@[tactic codecStepTac] public def evalCodecStep : Tactic := fun s =>
+  runCodecMatchStx true s[7] s[5].getId s[9].getId [s[1].getId, s[3].getId]
+
+private partial def runU8CasesLoop (predNat : Expr) (nFv hnFv : FVarId) (tac : Syntax) :
+    Nat → TacticM Unit
   | 0 => do
-    evalTactic (← `(tactic|
-      refine Codec0Kit.nat_cases_le_zero (P := $predNat) (n := $nId:ident) $hnId:ident ?_))
-    evalTactic (← `(tactic| try dsimp only))
-    evalTactic tac
+    let g :: gs ← getGoals | return
+    let [g0] ← g.withContext do
+        g.apply (← mkAppOptM ``Codec0Kit.nat_cases_le_zero
+          #[some predNat, some (mkFVar nFv), some (mkFVar hnFv)])
+      | throwError "u8_split_le: nat_cases_le_zero failed"
+    setGoals [← tryDsimp g0 [] none]; evalTactic tac; setGoals ((← getGoals) ++ gs)
   | k + 1 => do
-    let hnNext := mkIdent (← withMainContext <| mkFreshUserName `_hle)
-    evalTactic (← `(tactic|
-      refine Codec0Kit.nat_cases_le_step (P := $predNat) (n := $nId:ident)
-        (k := $(quote k)) $hnId:ident ?_ (fun $hnNext:ident => ?_)))
-    let g1 :: gRest :: gs ← getGoals | return
-    setGoals [g1]
-    evalTactic (← `(tactic| try dsimp only))
-    evalTactic tac
-    let rem ← getGoals
-    setGoals [gRest]
-    runU8CasesLoop predNat nId hnNext tac k
+    let g :: gs ← getGoals | return
+    let [gCase, gRest0] ← g.withContext do
+        g.apply (← mkAppOptM ``Codec0Kit.nat_cases_le_step
+          #[some predNat, some (mkFVar nFv), some (mkNatLit k), some (mkFVar hnFv)])
+      | throwError "u8_split_le: nat_cases_le_step failed"
+    setGoals [← tryDsimp gCase [] none]; evalTactic tac; let rem ← getGoals
+    let (hnNext, gRest) ← gRest0.intro (← gRest0.withContext (mkFreshUserName `_hle))
+    setGoals [gRest]; runU8CasesLoop predNat nFv hnNext tac k
     setGoals ((← getGoals) ++ rem ++ gs)
 
-elab_rules : tactic
-  | `(tactic| u8_split_le $hk with $tac) => do
-    let (pStx, bStx, k) ← withMainContext do
-      let hkE ← elabTerm hk none
-      let hkTy ← whnf (← inferType hkE)
-      let some (lhsE, rhsE) := hkTy.app2? ``Nat.le |
-        throwError "u8_split_le: expected `b.toNat ≤ k`, got {hkTy}"
-      let some k ← Meta.getNatValue? (← whnf rhsE) |
-        throwError "u8_split_le: upper bound must be a numeral, got {rhsE}"
-      let some bE :=
-        (if lhsE.isAppOfArity ``UInt8.toNat 1 then some lhsE.appArg! else none) |
-        throwError "u8_split_le: expected `b.toNat ≤ k`, got {hkTy}"
-      let tgt ← instantiateMVars (← getMainTarget)
-      let body ← Meta.kabstract tgt bE
-      let pred := mkLambda `_b .default (mkConst ``UInt8) body
-      return (← Term.exprToSyntax pred, ← Term.exprToSyntax bE, k)
-    let nId := mkIdent (← withMainContext <| mkFreshUserName `_n)
-    let hnId := mkIdent (← withMainContext <| mkFreshUserName `_hn)
-    let predNat ← `(term| fun _m : Nat => $pStx (UInt8.ofNat _m))
-    evalTactic (← `(tactic|
-      refine Codec0Kit.u8_cases_le (P := $pStx) $bStx $(quote k) $hk ?_))
-    evalTactic (← `(tactic| intro $nId:ident $hnId:ident))
-    runU8CasesLoop predNat nId hnId tac k
+@[tactic u8SplitLeTac] public def evalU8SplitLe : Tactic := fun s => do
+  let g :: gs ← getGoals | throwNoGoalsToBeSolved
+  let (pred, predNat, bE, hkE, k) ← g.withContext do
+    let hkE ← elabTerm s[1] none; let hkTy ← whnf (← inferType hkE)
+    let some (lhsE, rhsE) := hkTy.app2? ``Nat.le |
+      throwError "u8_split_le: expected `b.toNat ≤ k`, got {hkTy}"
+    let some k ← Meta.getNatValue? (← whnf rhsE) |
+      throwError "u8_split_le: upper bound must be a numeral, got {rhsE}"
+    let some bE := (if lhsE.isAppOfArity ``UInt8.toNat 1 then some lhsE.appArg! else none) |
+      throwError "u8_split_le: expected `b.toNat ≤ k`, got {hkTy}"
+    let pred := mkLambda `_b .default (mkConst ``UInt8)
+      (← Meta.kabstract (← instantiateMVars (← g.getType)) bE)
+    return (pred, mkLambda `_m .default (mkConst ``Nat)
+      (mkApp pred (mkApp (mkConst ``UInt8.ofNat) (mkBVar 0))), bE, hkE, k)
+  let [gMain] ← g.withContext do
+      g.apply (← mkAppOptM ``Codec0Kit.u8_cases_le
+        #[some pred, some bE, some (mkNatLit k), some hkE])
+    | throwError "u8_split_le: u8_cases_le failed"
+  let (nFv, g00) ← gMain.intro1P; let (hnFv, g0) ← g00.intro1P
+  setGoals [g0]; runU8CasesLoop predNat nFv hnFv s[3] k; setGoals ((← getGoals) ++ gs)
 
-/-- Recursively split cascading `if (tag == c) = true then ... else ...` in hypothesis `h`,
-trying `leafTac` on each true branch and `elseTac` at the bottom. -/
-syntax "decode_ite_chain " ident " with " tactic " else " tactic : tactic
-
-private meta partial def runDecodeIteChain (hId : Ident) (leafTac elseTac : TSyntax `tactic)
-    (fuel : Nat) : TacticM Unit := do
-  if fuel == 0 || (← getGoals).isEmpty then return
-  let eqStx? ← withMainContext do
-    let some decl := (← getLCtx).findFromUserName? hId.getId | return none
-    let ty ← instantiateMVars decl.type
-    let some (_, lhs, _) := ty.eq? | return none
-    if lhs.isAppOfArity ``ite 5 then
-      let cond := lhs.getArg! 1
-      if cond.isAppOfArity ``Eq 3 && (cond.getArg! 1).isAppOfArity ``BEq.beq 4 then
-        let lhsB := (cond.getArg! 1).getArg! 2
-        let rhsB := (cond.getArg! 1).getArg! 3
-        let eqProp ← mkEq lhsB rhsB
-        return some (← Term.exprToSyntax eqProp)
+private partial def runDecodeIteChainM (hStx leafTac elseTac : Syntax) (fuel : Nat) :
+    TacticM Unit := do
+  if fuel == 0 then return
+  let g :: gs ← getGoals | return
+  let hName := hStx.getId
+  let info? ← g.withContext do
+    let some decl := (← getLCtx).findFromUserName? hName | return none
+    let some (_, lhs, _) := (← instantiateMVars decl.type).eq? | return none
+    if lhs.isAppOfArity ``ite 5 && (lhs.getArg! 1).isAppOfArity ``Eq 3 &&
+        ((lhs.getArg! 1).getArg! 1).isAppOfArity ``BEq.beq 4 then
+      let beq := (lhs.getArg! 1).getArg! 1
+      return some (← mkEq (beq.getArg! 2) (beq.getArg! 3),
+        lhs.getArg! 0, lhs.getArg! 3, lhs.getArg! 4)
     return none
-  let some eqStx := eqStx? | do evalTactic elseTac; return
-  let hTagId := mkIdent (← withMainContext <| mkFreshUserName `hTag)
-  evalTactic (← `(tactic| by_cases $hTagId:ident : $eqStx))
-  let gTrue :: gFalse :: gs ← getGoals | return
-  setGoals [gTrue]
-  evalTactic (← `(tactic| subst $hTagId:ident))
-  evalTactic (← `(tactic| rw [Codec0Kit.ite_true_eq (by decide)] at $hId:ident))
-  evalTactic leafTac
-  let rem1 ← getGoals
-  setGoals [gFalse]
-  evalTactic (← `(tactic| rw [Codec0Kit.ite_false_beq $hTagId:ident] at $hId:ident))
-  runDecodeIteChain hId leafTac elseTac (fuel - 1)
-  let rem2 ← getGoals
-  setGoals (rem1 ++ rem2 ++ gs)
+  let some (eqProp, β, aE, bE) := info? | do evalTactic elseTac; return
+  let [gT0, gF0] ← g.withContext do
+      let tgt ← instantiateMVars (← g.getType)
+      g.apply (← mkAppOptM ``Decidable.byCases #[some eqProp, some tgt])
+    | throwError "decode_ite_chain: Decidable.byCases failed"
+  let (hTagT, gTrue0) ← gT0.intro (← gT0.withContext (mkFreshUserName `hTag))
+  setGoals [← Lean.Meta.subst gTrue0 hTagT]
+  c0RunR `c0DecideIteAtR #[hStx]; evalTactic leafTac; let rem1 ← getGoals
+  let (hTagF, gFalse0) ← gF0.intro (← gF0.withContext (mkFreshUserName `hTag))
+  let (gFalse1, _) ← gFalse0.withContext do
+    let pf ← mkAppOptM ``Codec0Kit.ite_false_beq
+      #[none, none, none, none, none, some β, some aE, some bE, some (mkFVar hTagF)]
+    rwExprAt gFalse0 pf (some (← findLocalFVar gFalse0 hName))
+  setGoals [gFalse1]; runDecodeIteChainM hStx leafTac elseTac (fuel - 1)
+  setGoals (rem1 ++ (← getGoals) ++ gs)
 
-elab_rules : tactic
-  | `(tactic| decode_ite_chain $hId with $leafTac else $elseTac) => do
-    runDecodeIteChain hId leafTac elseTac 32
+@[tactic decodeIteChainTac] public def evalDecodeIteChain : Tactic := fun s =>
+  runDecodeIteChainM s[1] s[3] s[5] 32
 
-/-- Kernel-checked `UInt8`-enum decoder soundness proof (`decodeTy0`, `decodeWidth0`, etc.)
-yielding `pos ≤ pos' ∧ pos' ≤ ba.size ∧ pos' = pos + 1 ∧ baSlice ba pos pos' = [tagFn v]`
-using strictly `std3` axioms. -/
-elab "decode_enum_tag! " decId:ident _tagId:ident hId:ident : tactic => do
-  let decU8Nm ← resolveGlobalConstNoOverload (mkIdent `LeanQbe.T.Bootstrap0.Codec0.decodeU8)
-  let decU8OkNm ←
-    resolveGlobalConstNoOverload (mkIdent `LeanQbe.T.Bootstrap0.Codec0Spec.decodeU8_ok_bytes)
-  let (baStx, posStx) ← withMainContext do
-    let some decl := (← getLCtx).findFromUserName? hId.getId |
-      throwError "decode_enum_tag!: unknown hypothesis `{hId}`"
-    let ty ← instantiateMVars decl.type
-    let some (_, lhs, _) := ty.eq? | throwError "decode_enum_tag!: expected equality in `{hId}`"
+@[tactic decodeEnumTagTac] public def evalDecodeEnumTag : Tactic := fun s => do
+  let g0 ← getMainGoal
+  let (baStr, posStr) ← g0.withContext do
+    let some (_, lhs, _) := (← instantiateMVars (← (← findLocalFVar g0 s[3].getId).getType)).eq? |
+      throwError "decode_enum_tag!: expected equality in `{s[3]}`"
     let args := lhs.getAppArgs
-    if args.size < 2 then throwError "decode_enum_tag!: expected `dec ba pos` in `{hId}`"
-    return (← Term.exprToSyntax args[args.size - 2]!, ← Term.exprToSyntax args[args.size - 1]!)
-  let decU8Id := mkIdent decU8Nm
-  let decU8OkId := mkIdent decU8OkNm
-  evalTactic (← `(tactic| dsimp only [$decId:ident] at $hId:ident))
-  evalTactic (← `(tactic|
-    cases hu : $decU8Id $baStx $posStx with
-    | none => rw [hu] at $hId:ident; cases $hId:ident
-    | ok b p1 =>
-      rw [hu] at $hId:ident
-      try dsimp only at $hId:ident
-      obtain ⟨h01, h1s, hp1, hsl⟩ := $decU8OkId $baStx $posStx b p1 hu
-      decode_ite_chain $hId:ident
-        with (cases $hId:ident; subst hp1; exact ⟨h01, h1s, rfl, hsl⟩)
-        else (cases $hId:ident)))
+    if args.size < 2 then throwError "decode_enum_tag!: expected `dec ba pos` in `{s[3]}`"
+    return ((← PrettyPrinter.ppExpr args[args.size - 2]!).pretty,
+      (← PrettyPrinter.ppExpr args[args.size - 1]!).pretty)
+  c0RunR `decodeEnumTagR #[s[1], s[3], .atom .none baStr, .atom .none posStr]
 
-/-- Join a chain of `baSlice` facts `[hs1, hs2, ...]` via `baSlice_trans`. -/
-elab "ba_slice_join" "[" hs:term,* "]" : tactic => do
-  let hArr := hs.getElems
-  if hArr.isEmpty then return
-  let fnId? ← withMainContext do
-    let hE ← elabTerm hArr[0]! none
-    let hTy ← whnf (← inferType hE)
-    let some (_, lhs, _) := hTy.eq? | return none
+@[tactic baSliceJoinTac] public def evalBaSliceJoin : Tactic := fun s => do
+  let hArr := s[2].getSepArgs; if hArr.isEmpty then return
+  let fnNm? ← withMainContext do
+    let some (_, lhs, _) := (← whnf (← inferType (← elabTerm hArr[0]! none))).eq? | return none
     match lhs.getAppFn.constName? with
-    | some fnNm =>
-      if fnNm == ``Codec0Kit.baSlice then return none else return some (mkIdent fnNm)
+    | some fnNm => return if fnNm == ``Codec0Kit.baSlice then none else some fnNm
     | none => return none
-  if let some fnId := fnId? then
-    evalTactic (← `(tactic| try dsimp only [$fnId:ident] at *))
+  if let some fnNm := fnNm? then replaceMainGoal [← tryDsimp (← getMainGoal) [fnNm] none true]
   let n := hArr.size
   for i in [:n - 1] do
-    let hStx := hArr[i]!
-    let pMidStx ← withMainContext do
-      let hE ← elabTerm hStx none
-      let hTy ← whnf (← inferType hE)
-      let some (_, lhs, _) := hTy.eq? | throwError "ba_slice_join: expected `baSlice ... = ...`"
+    let g :: tail ← getGoals | return
+    let (hE, pMid) ← g.withContext do
+      let hE ← elabTerm hArr[i]! none
+      let some (_, lhs, _) := (← whnf (← inferType hE)).eq? |
+        throwError "ba_slice_join: expected `baSlice ... = ...`"
       let args := lhs.getAppArgs
       if args.size < 3 then throwError "ba_slice_join: expected `baSlice ba p0 p1`"
-      Term.exprToSyntax args[2]!
-    let hRw ← `(Lean.Parser.Tactic.rwRule| $hStx:term)
-    evalTactic (← `(tactic|
-      rw [Codec0Kit.baSlice_trans (p1 := $pMidStx) (by omega) (by omega), $hRw]))
-  let hLast := hArr[n - 1]!
-  let hLastRw ← `(Lean.Parser.Tactic.rwRule| $hLast:term)
-  evalTactic (← `(tactic| rw [$hLastRw]))
-  evalTactic (← `(tactic| try simp only [List.append_assoc, List.cons_append, List.nil_append]))
-  evalTactic (← `(tactic| try rfl))
+      return (hE, args[2]!)
+    let (g1, mvs) ← g.withContext do
+      let fn ← mkConstWithFreshMVarLevels ``Codec0Kit.baSlice_trans
+      let (mvs, _, _) ← forallMetaTelescope (← inferType fn)
+      discard <| isDefEq mvs[2]! pMid
+      return ((← rwExprAt g (mkAppN fn mvs) none).1, [mvs[4]!.mvarId!, mvs[5]!.mvarId!])
+    for mv in mvs do unless ← mv.isAssigned do setGoals [mv]; Omega.omegaDefault
+    let (g2, mvs2) ← rwExprAt g1 hE none; setGoals (g2 :: mvs2 ++ tail)
+  let g :: tail ← getGoals | return
+  let (g1, mvs) ← rwExprAt g (← g.withContext (elabTerm hArr[n - 1]! none)) none
+  setGoals (g1 :: mvs ++ tail)
+  try
+    let mut thms ← simpOnlyBuiltins.foldlM (·.addConst ·) ({} : SimpTheorems)
+    for c in [``List.append_assoc, ``List.cons_append, ``List.nil_append] do thms ← thms.addConst c
+    let ctx ← Simp.mkContext (config := { failIfUnchanged := false })
+      (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+    let _ ← simpLocation ctx #[← Simp.getSimprocs] none (.targets #[] true)
+  catch _ => pure ()
+  if let g :: _ := ← getGoals then try g.refl catch _ => pure ()
 
-/-- Persistent configuration for `emit_dir_equiv!` registered by `PrintDir0Lemmas`. -/
-private meta structure EmitDirEquivCfg where
+private structure EmitDirEquivCfg where
   defs : Array Name := #[]
   rws : Array Name := #[]
   deriving Inhabited
 
-private meta initialize emitDirEquivExt :
+private initialize emitDirEquivExt :
     SimpleScopedEnvExtension (Array Name × Array Name) EmitDirEquivCfg ←
   registerSimpleScopedEnvExtension {
     initial := {}
     addEntry := fun cfg (ds, rs) => { defs := cfg.defs ++ ds, rws := cfg.rws ++ rs }
   }
 
-/-- Register `dsimp only` definitions and rewrite lemmas for `emit_dir_equiv!`. -/
-elab "register_emit_dir_equiv! " "[" defs:ident,* "]" "[" rws:ident,* "]" : command => do
-  let ds ← defs.getElems.mapM (liftCoreM <| realizeGlobalConstNoOverload ·)
-  let rs ← rws.getElems.mapM (liftCoreM <| realizeGlobalConstNoOverload ·)
+@[command_elab regEmitDirEquivCmd] public def elabRegEmitDirEquiv : CommandElab := fun s => do
+  let ds ← s[2].getSepArgs.mapM (liftCoreM <| realizeGlobalConstNoOverload ·)
+  let rs ← s[5].getSepArgs.mapM (liftCoreM <| realizeGlobalConstNoOverload ·)
   liftCoreM <| modifyEnv fun env => emitDirEquivExt.addEntry env (ds, rs)
 
-/-- Unfold `PrintDir0` / `Bridge0` / `PrintAsm0` definitions, normalize `if-then-else` and
-helper byte-emitter equations, and close via `rfl` when complete. -/
-elab "emit_dir_equiv!" : tactic => do
+@[tactic emitDirEquivTac] public def evalEmitDirEquiv : Tactic := fun _ => do
   let cfg := emitDirEquivExt.getState (← getEnv)
-  if !cfg.defs.isEmpty then
-    let defIds : Array Ident := cfg.defs.map mkIdent
-    evalTactic (← `(tactic| try dsimp only [$[$defIds:ident],*]))
-  let mut rwTacs : Array (TSyntax `tactic) := #[
-    ← `(tactic| rw [ite_eq_left.mpr (fun _ => rfl)]),
-    ← `(tactic| rw [ite_eq_right.mpr Bool.false_ne_true])
-  ]
-  for r in cfg.rws do
-    let rId := mkIdent r
-    rwTacs := rwTacs.push (← `(tactic| rw [$rId:ident]))
-  evalTactic (← `(tactic| repeat (first $[| $rwTacs:tactic]*)))
-  evalTactic (← `(tactic| try rfl))
+  if !cfg.defs.isEmpty then replaceMainGoal [← tryDsimp (← getMainGoal) cfg.defs.toList none]
+  let rws : List Name :=
+    [``ite_eq_left_rfl, ``ite_eq_left_true, ``ite_eq_right_false] ++ cfg.rws.toList
+  let mut progress := true
+  while progress do
+    progress := false
+    let g :: tail ← getGoals | break
+    for r in rws do
+      let ok ← try
+        let (g', mvs) ← g.withContext do rwExprAt g (← mkConstWithFreshMVarLevels r) none
+        if mvs.isEmpty then setGoals (g' :: tail); pure true else pure false
+      catch _ => pure false
+      if ok then progress := true; break
+  if let g :: _ := ← getGoals then try g.refl catch _ => pure ()
 
 end
 
