@@ -1410,6 +1410,8 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 public import LeanQbe.T.Examples.LeanKernel.SoundnessCert
+public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
+public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacyBase
 public import LeanQbe.T.Examples.LeanKernel.Spec.Cert
 public import LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 public import LeanQbe.T.Examples.LeanKernel.Spec.Inductive
