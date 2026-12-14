@@ -239,11 +239,13 @@ quartz_struct! Axi2AhbRdFifoIn where
       let regPop    := inp.pop && fifoEmpty
       let fifoPush  := inp.push && !regPush
       let fifoPop   := inp.pop && !regPop
+      -- Yosys `memory_map` priority-mux fallthrough maps unreachable `ptrOut = 31` to slot `30`.
+      let rdIdx     := if st.ptrOut == 31#5 then 30#5 else st.ptrOut
       let doutNext :=
         if inp.rst then 0#32
         else if regPush then inp.din
         else if regPop then 0#32
-        else if fifoPop then st.fifo[st.ptrOut]
+        else if fifoPop then st.fifo[rdIdx]
         else st.dout
       let doutEmptyNext :=
         if inp.rst then 1#1
@@ -282,11 +284,12 @@ quartz_struct! Axi2AhbRdFifoIn where
       let regPop    := inp.pop && fifoEmpty
       let fifoPush  := inp.push && !regPush
       let fifoPop   := inp.pop && !regPop
+      let rdIdx     := if st.ptrOut == 31#5 then 30#5 else st.ptrOut
       let doutNext :=
         if inp.rst then 0#38
         else if regPush then inp.din
         else if regPop then 0#38
-        else if fifoPop then st.fifo[st.ptrOut]
+        else if fifoPop then st.fifo[rdIdx]
         else st.dout
       let doutEmptyNext :=
         if inp.rst then 1#1
@@ -636,11 +639,12 @@ theorem qAxi2Ahb_wf : qAxi2Ahb.Wf := by
   let fifoPop   := (inp.pop == 1#1) && !regPop
   let maskIn    := if fifoPush then (1#31 <<< (st.ptrIn.zeroExtend 31).toNat) else 0#31
   let maskOut   := if fifoPop then (1#31 <<< (st.ptrOut.zeroExtend 31).toNat) else 0#31
+  let rdIdx     := if st.ptrOut == 31#5 then 30#5 else st.ptrOut
   { dout :=
       if inp.rst == 1#1 then 0#32
       else if regPush then inp.din
       else if regPop then 0#32
-      else if fifoPop then st.fifo.getD 0#32 st.ptrOut.toNat
+      else if fifoPop then st.fifo.getD 0#32 rdIdx.toNat
       else st.dout
   , doutEmpty :=
       if inp.rst == 1#1 then 1#1
@@ -671,11 +675,12 @@ theorem qAxi2Ahb_wf : qAxi2Ahb.Wf := by
   let fifoPop   := (inp.pop == 1#1) && !regPop
   let maskIn    := if fifoPush then (1#31 <<< (st.ptrIn.zeroExtend 31).toNat) else 0#31
   let maskOut   := if fifoPop then (1#31 <<< (st.ptrOut.zeroExtend 31).toNat) else 0#31
+  let rdIdx     := if st.ptrOut == 31#5 then 30#5 else st.ptrOut
   { dout :=
       if inp.rst == 1#1 then 0#38
       else if regPush then inp.din
       else if regPop then 0#38
-      else if fifoPop then st.fifo.getD 0#38 st.ptrOut.toNat
+      else if fifoPop then st.fifo.getD 0#38 rdIdx.toNat
       else st.dout
   , doutEmpty :=
       if inp.rst == 1#1 then 1#1
