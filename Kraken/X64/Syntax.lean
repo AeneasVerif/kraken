@@ -47,6 +47,8 @@ namespace AvxWidth
   | W128 => 128 | W256 => 256 | W512 => 512
 @[expose, simp, reducible] def bytes : AvxWidth → Nat
   | W128 => 16 | W256 => 32 | W512 => 64
+@[expose, simp, reducible] def half : AvxWidth → AvxWidth
+  | W128 => W128 | W256 => W128 | W512 => W256
 abbrev bytesv (w : AvxWidth) {n} : BitVec n := BitVec.ofNat n w.bytes
 abbrev type (w : AvxWidth) : Type := BitVec w.bits
 instance {w : AvxWidth} : Coe Bool w.type where coe := fun b : Bool => BitVec.ofNat _ b.toNat
@@ -507,7 +509,7 @@ inductive AvxOperation (w : AvxWidth)
   | vmulpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vfmadd231pd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vbroadcastsd (dst : AvxReg w) (src : AvxRegOrMem .W128)
-  | vcvtps2pd (dst : AvxReg w) (src : AvxRegOrMem .W128)
+  | vcvtps2pd (dst : AvxReg w) (src : AvxRegOrMem w.half)
   | vunpcklpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vunpckhpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vinsertf128 (dst src1 : AvxReg w) (src2 : AvxRegOrMem .W128) (imm : ConstExpr)
@@ -591,7 +593,8 @@ end
   | .vpxorq a b c => (58, [.reg a, .reg b, .rm c])
   | .vinsertf64x4 a b c d => (59, [.reg a, .reg b, .rm256 c, .const d])
   | .vextractf64x4 a b c => (60, [.rm256 a, .reg b, .const c])
-  | .vcvtps2pd a b => (61, [.reg a, .rm128 b])
+  | .vcvtps2pd a b => (61, [.reg a, match w, b with
+    | .W128, b => .rm128 b | .W256, b => .rm128 b | .W512, b => .rm256 b])
 
 private noncomputable def AvxOperation.decoders {w : AvxWidth} :
     List (List (AvxField w) → Option (AvxOperation w)) := [
@@ -656,7 +659,10 @@ private noncomputable def AvxOperation.decoders {w : AvxWidth} :
   fun | [.reg a, .reg b, .rm c] => some (.vpxorq a b c) | _ => none,
   fun | [.reg a, .reg b, .rm256 c, .const d] => some (.vinsertf64x4 a b c d) | _ => none,
   fun | [.rm256 a, .reg b, .const c] => some (.vextractf64x4 a b c) | _ => none,
-  fun | [.reg a, .rm128 b] => some (.vcvtps2pd a b) | _ => none
+  match w with
+  | .W128 => fun | [.reg a, .rm128 b] => some (.vcvtps2pd a b) | _ => none
+  | .W256 => fun | [.reg a, .rm128 b] => some (.vcvtps2pd a b) | _ => none
+  | .W512 => fun | [.reg a, .rm256 b] => some (.vcvtps2pd a b) | _ => none
 ]
 
 private noncomputable def AvxOperation.decode {w : AvxWidth} (p : Nat × List (AvxField w)) :
@@ -665,7 +671,8 @@ private noncomputable def AvxOperation.decode {w : AvxWidth} (p : Nat × List (A
 
 private theorem AvxOperation.decode_encode {w : AvxWidth} (op : AvxOperation w) :
     AvxOperation.decode (AvxOperation.encode op) = some op := by
-  cases op <;> rfl
+  cases op <;> try rfl
+  cases w <;> rfl
 
 theorem AvxOperation.encode_injective {w : AvxWidth} {a b : AvxOperation w}
     (h : AvxOperation.encode a = AvxOperation.encode b) : a = b := by

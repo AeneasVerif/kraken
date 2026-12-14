@@ -14,6 +14,7 @@ import LeanQbe.T.Arm64.Regs
 import Kraken.SeparationMem
 import Kraken.Mem
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # Soundness of AArch64 `STR`/`LDR` → `STP`/`LDP` Pairing (`IselPairLemmas`)
@@ -1739,21 +1740,25 @@ private theorem op_interp_subs_e [Kraken.Labels] {w : RegWidth} {dst src1 src2 p
       let res := val1 - val2
       { s with status := StatusFlags.subs res val1 val2 }.setRegOrZr dst res next := rfl
 
-local macro "dsimp_alu_e" : tactic =>
-  `(tactic| dsimp only [aluStep, _root_.Directive.interp, Instr.interp,
-      op_interp_add_e, op_interp_sub_e, op_interp_adds_e, op_interp_subs_e,
-      aluEffData, MachineData.setRegOrSp, MachineData.setRegOrZr, Kraken.Effects.All])
+local fc_recipe! dsimpAluE := "
+  dsimp only [aluStep, _root_.Directive.interp, Instr.interp,
+    op_interp_add_e, op_interp_sub_e, op_interp_adds_e, op_interp_subs_e,
+    aluEffData, MachineData.setRegOrSp, MachineData.setRegOrZr, Kraken.Effects.All]"
 
-local macro "dsimp_alu_step" : tactic =>
-  `(tactic| (
-    dsimp only [aluStep]
-    simp (config := { failIfUnchanged := false }) only [t_step_simp, aluEffData]))
+local fc_recipe! dsimpAluStep := "
+  dsimp only [aluStep]
+  simp (config := { failIfUnchanged := false }) only [t_step_simp, aluEffData]"
 
-local macro "mk_alu_zr" dst:term "," h:ident "," h6:term : tactic => `(tactic| (
+local fc_recipe! mkAluZr (dst h) := "
   obtain ⟨h1, h2⟩ := Prod.mk.inj (Option.some.inj $h); subst h1 h2
-  exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+  refine mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
     (fun s => sp_setRegOrZr s.regs $dst _)
-    (fun s r hne => other_reg_setRegOrZr $dst _ s.regs r hne) $h6))
+    (fun s r hne => other_reg_setRegOrZr $dst _ s.regs r hne) ?_"
+
+local fc_recipe! mkAluZrPure (dst h) := "
+  frecipe mkAluZr $dst $h
+  intro m1 m2 hst hreg; refine ⟨hst, fun r hr => ?_⟩
+  frecipe dsimpAluStep; refine getXReg_setRegOrZr_eq $dst hr m1.regs m2.regs ?_"
 
 public theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (h : aluRW? d = some (rds, wr?)) : Nonempty (AluStepSpec d rds wr?) := by
@@ -1778,13 +1783,13 @@ public theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XR
             | imm im => rcases im with ⟨ce, _⟩; cases ce <;> first | rfl | exact opt_none_ne_some he
           exact mkAlu
             (fun s p next jmp post => by
-              dsimp_alu_e
+              frecipe dsimpAluE
               rw [isPureExtOrImm_interp_labels _ { label? := fun _ => some 0 } hpR s.regs p ⟨0, 0⟩])
             (fun _ => rfl) (fun _ _ => rfl)
             (fun s => sp_setRegOrSp_of_nonSp hd _ s.regs)
             (fun s r hne => other_reg_setRegOrSp_of_nonSp hd _ s.regs r hne)
             (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
-              dsimp_alu_e
+              frecipe dsimpAluE
               refine getXReg_setRegOrSp_eq_of_nonSp hd hr s1.regs s2.regs ?_
               rw [getRegOrSp_congr rn (hr_l hreg),
                 @extOrImm_congr w rhs _ he { label? := fun _ => some 0 }
@@ -1801,7 +1806,7 @@ public theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XR
           | imm im => rcases im with ⟨ce, _⟩; cases ce <;> first | rfl | exact opt_none_ne_some he
         exact mkAlu
           (fun s p next jmp post => by
-            dsimp_alu_e
+            frecipe dsimpAluE
             rw [isPureExtOrImm_interp_labels _ { label? := fun _ => some 0 } hpR s.regs p ⟨0, 0⟩])
           (fun _ => rfl) (fun _ _ => rfl)
           (fun s => sp_setRegOrZr s.regs dst _)
@@ -1810,22 +1815,20 @@ public theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XR
             have h1 := getRegOrSp_congr rn (hr_l hreg)
             have h2 := @extOrImm_congr w rhs _ he { label? := fun _ => some 0 }
               s1.regs s2.regs ⟨0, 0⟩ ⟨0, 0⟩ (hr_r hreg)
-            refine ⟨by dsimp_alu_e; simp only [h1, h2], fun r hr => by
-              dsimp_alu_e
+            refine ⟨by frecipe dsimpAluE; simp only [h1, h2], fun r hr => by
+              frecipe dsimpAluE
               refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
               simp only [h1, h2]⟩)
     | ADD_s dst rn sr | SUB_s dst rn sr | AND_s dst rn sr | ORR_s dst rn sr | ORN_s dst rn sr
     | EOR_s dst rn sr | BIC_s dst rn sr | EON_s dst rn sr =>
-      mk_alu_zr dst, h, fun s1 s2 hst hreg => ⟨hst, fun r hr => by
-        dsimp_alu_step; refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
-        simp only [getRegOrZr_congr rn (hr_l hreg), getRegOrZr_congr sr.reg (hr_r hreg)]⟩
+      frecipe mkAluZrPure dst h
+      simp only [getRegOrZr_congr rn (hr_l hreg), getRegOrZr_congr sr.reg (hr_r hreg)]
     | ADDS_s dst rn sr | SUBS_s dst rn sr | ANDS_s dst rn sr | BICS_s dst rn sr =>
-      mk_alu_zr dst, h, fun s1 s2 _ hreg => by
-        have h1 := getRegOrZr_congr rn (hr_l hreg)
-        have h2 := getRegOrZr_congr sr.reg (hr_r hreg)
-        exact ⟨by dsimp_alu_step; simp only [h1, h2], fun r hr => by
-          dsimp_alu_step; refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
-          simp only [h1, h2]⟩
+      frecipe mkAluZr dst h; intro s1 s2 _ hreg
+      have h1 := getRegOrZr_congr rn (hr_l hreg); have h2 := getRegOrZr_congr sr.reg (hr_r hreg)
+      exact ⟨by frecipe dsimpAluStep; simp only [h1, h2], fun r hr => by
+        frecipe dsimpAluStep; refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
+        simp only [h1, h2]⟩
     | AND_i dst rn ce | ORR_i dst rn ce | EOR_i dst rn ce =>
       cases ce <;> try exact opt_none_ne_some h
       delta aluRW? at h; dsimp only at h
@@ -1837,53 +1840,46 @@ public theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XR
           (fun s => sp_setRegOrSp_of_nonSp hd _ s.regs)
           (fun s r hne => other_reg_setRegOrSp_of_nonSp hd _ s.regs r hne)
           (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
-            dsimp_alu_step; refine getXReg_setRegOrSp_eq_of_nonSp hd hr s1.regs s2.regs ?_
+            frecipe dsimpAluStep; refine getXReg_setRegOrSp_eq_of_nonSp hd hr s1.regs s2.regs ?_
             simp only [getRegOrZr_congr rn hreg]⟩)
     | ANDS_i dst rn ce =>
       cases ce <;> try exact opt_none_ne_some h
-      mk_alu_zr dst, h, fun s1 s2 _ hreg => by
-        have h1 := getRegOrZr_congr rn hreg
-        exact ⟨by dsimp_alu_step; simp only [h1], fun r hr => by
-          dsimp_alu_step; refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_; simp only [h1]⟩
+      frecipe mkAluZr dst h; intro s1 s2 _ hreg; have h1 := getRegOrZr_congr rn hreg
+      exact ⟨by frecipe dsimpAluStep; simp only [h1], fun r hr => by
+        frecipe dsimpAluStep; exact getXReg_setRegOrZr_eq dst hr s1.regs s2.regs (by simp [h1])⟩
     | MOVZ dst ce _ | MOVN dst ce _ =>
       cases ce <;> try exact opt_none_ne_some h
-      mk_alu_zr dst, h, fun s1 s2 hst _ =>
-        ⟨hst, fun r hr => getXReg_setRegOrZr_eq dst hr s1.regs s2.regs rfl⟩
+      frecipe mkAluZr dst h
+      exact fun s1 s2 hst _ => ⟨hst, fun r hr => getXReg_setRegOrZr_eq dst hr s1.regs s2.regs rfl⟩
     | MOVK dst ce _ =>
       cases ce <;> try exact opt_none_ne_some h
-      mk_alu_zr dst, h, fun s1 s2 hst hreg => ⟨hst, fun r hr => by
-        dsimp_alu_step; refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
-        simp only [getRegOrZr_congr dst hreg]⟩
+      frecipe mkAluZrPure dst h; simp only [getRegOrZr_congr dst hreg]
     | UBFM dst src _ _ | SBFM dst src _ _ | CLZ dst src | CLS dst src | RBIT dst src
     | REV dst src | REV16 dst src | REV32 dst src =>
-      mk_alu_zr dst, h, fun s1 s2 hst hreg => ⟨hst, fun r hr => by
-        dsimp_alu_step; refine getXReg_setRegOrZr_eq dst hr s1.regs s2.regs ?_
-        simp only [getRegOrZr_congr src hreg]⟩
+      frecipe mkAluZrPure dst h; simp only [getRegOrZr_congr src hreg]
     | EXTR dst s1 s2 _ | LSLV dst s1 s2 | LSRV dst s1 s2 | ASRV dst s1 s2 | RORV dst s1 s2
     | SDIV dst s1 s2 | UDIV dst s1 s2 | ADC dst s1 s2 | SBC dst s1 s2
     | SMULH dst s1 s2 | UMULH dst s1 s2
     | CSEL dst s1 s2 _ | CSINC dst s1 s2 _ | CSINV dst s1 s2 _ | CSNEG dst s1 s2 _ =>
-      mk_alu_zr dst, h, fun m1 m2 hst hreg => ⟨hst, fun r hr => by
-        dsimp_alu_step; refine getXReg_setRegOrZr_eq dst hr m1.regs m2.regs ?_
-        simp only [getRegOrZr_congr s1 (hr_l hreg), getRegOrZr_congr s2 (hr_r hreg), hst]⟩
+      frecipe mkAluZrPure dst h
+      simp only [getRegOrZr_congr s1 (hr_l hreg), getRegOrZr_congr s2 (hr_r hreg), hst]
     | ADCS dst s1 s2 | SBCS dst s1 s2 =>
-      mk_alu_zr dst, h, fun m1 m2 hst hreg => by
-        have h1 := getRegOrZr_congr s1 (hr_l hreg); have h2 := getRegOrZr_congr s2 (hr_r hreg)
-        exact ⟨by dsimp_alu_step; simp only [h1, h2, hst], fun r hr => by
-          dsimp_alu_step; refine getXReg_setRegOrZr_eq dst hr m1.regs m2.regs ?_
-          simp only [h1, h2, hst]⟩
+      frecipe mkAluZr dst h; intro m1 m2 hst hreg
+      have h1 := getRegOrZr_congr s1 (hr_l hreg); have h2 := getRegOrZr_congr s2 (hr_r hreg)
+      exact ⟨by frecipe dsimpAluStep; simp only [h1, h2, hst], fun r hr => by
+        frecipe dsimpAluStep; refine getXReg_setRegOrZr_eq dst hr m1.regs m2.regs ?_
+        simp only [h1, h2, hst]⟩
     | MADD dst s1 s2 s3 | MSUB dst s1 s2 s3
     | SMADDL dst s1 s2 s3 | UMADDL dst s1 s2 s3 | SMSUBL dst s1 s2 s3 | UMSUBL dst s1 s2 s3 =>
-      mk_alu_zr dst, h, fun m1 m2 hst hreg => ⟨hst, fun r hr => by
-        dsimp_alu_step; refine getXReg_setRegOrZr_eq dst hr m1.regs m2.regs ?_
-        simp only [getRegOrZr_congr s1 (hr_l (hr_l hreg)),
-          getRegOrZr_congr s2 (hr_r (hr_l hreg)), getRegOrZr_congr s3 (hr_r hreg)]⟩
+      frecipe mkAluZrPure dst h
+      simp only [getRegOrZr_congr s1 (hr_l (hr_l hreg)),
+        getRegOrZr_congr s2 (hr_r (hr_l hreg)), getRegOrZr_congr s3 (hr_r hreg)]
     | CCMP_reg s1 s2 _ _ | CCMN_reg s1 s2 _ _ =>
       rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩
       exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
         (fun _ => rfl) (fun _ _ _ => rfl)
         (fun m1 m2 hst hreg => ⟨by
-          dsimp_alu_step
+          frecipe dsimpAluStep
           simp only [getRegOrZr_congr s1 (hr_l hreg), getRegOrZr_congr s2 (hr_r hreg), hst],
           fun _ hr => opt_none_ne_some hr⟩)
     | CCMP_imm s1 _ _ _ | CCMN_imm s1 _ _ _ =>
@@ -1891,7 +1887,7 @@ public theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XR
       exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
         (fun _ => rfl) (fun _ _ _ => rfl)
         (fun m1 m2 hst hreg => ⟨by
-          dsimp_alu_step; simp only [getRegOrZr_congr s1 hreg, hst],
+          frecipe dsimpAluStep; simp only [getRegOrZr_congr s1 hreg, hst],
           fun _ hr => opt_none_ne_some hr⟩)
     | LDR dst src =>
       cases src with
@@ -1901,7 +1897,8 @@ public theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XR
         | addr _ => exact opt_none_ne_some h
         | pool lp =>
           rcases lp with ⟨ce⟩; cases ce <;> try exact opt_none_ne_some h
-          mk_alu_zr dst, h, fun m1 m2 hst _ =>
+          frecipe mkAluZr dst h
+          exact fun m1 m2 hst _ =>
             ⟨hst, fun r hr => getXReg_setRegOrZr_eq dst hr m1.regs m2.regs rfl⟩
     | _ => exact opt_none_ne_some h
 
