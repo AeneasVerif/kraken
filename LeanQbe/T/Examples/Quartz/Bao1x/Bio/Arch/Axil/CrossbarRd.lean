@@ -374,43 +374,67 @@ private theorem bv1_isZero_spec (a : BitVec 1) :
     BitVec.ofBool (a == 0#1) = BitVec.ofBool (!(a == 1#1)) := by
   rcases bv1_cases a with rfl | rfl <;> rfl
 
-/-- Exact step equivalence for `stepMasterFifo` (`13` FF). -/
-theorem stepMasterFifo_eq (rst wrEn rdEn : BitVec 1) (st : CrossbarMasterFifoState) :
-    (stepMasterFifo (.const rst) (.const wrEn) (.const rdEn) (.const st.toQ)).interp =
-      (masterFifoSpec rst wrEn rdEn st).toQ := by
-  rcases st with ⟨wp, rp, hf⟩
-  dsimp only [stepMasterFifo]
-  refine qLet (P := fun x => x = _) (fun s hs =>
-    qLet (P := fun x => x = _) (fun diff hdiff =>
-    qLet (P := fun x => x = _) (fun halfFullNext hhf => ?_)))
-  subst s
-  dsimp only [QExpr.interp, QPath.get, QType.structGetAt, QUnop.interp, QBinop.interp,
-    CrossbarMasterFifoState.toQ] at hdiff hhf
-  simp only [bv1_or_spec] at hhf
-  subst hdiff; subst hhf
-  rcases bv1_cases rst with rfl | rfl
-  · rcases bv1_cases wrEn with rfl | rfl <;> rcases bv1_cases rdEn with rfl | rfl <;> rfl
+private theorem bv1_eq0_of_not_beq1 {b : BitVec 1} (h : (!(b == 1#1)) = true) : b = 0#1 := by
+  rcases bv1_cases b with rfl | rfl
   · rfl
+  · cases h
 
-/-- Arbitrary-`QExpr` wrapper for `stepMasterFifo_eq`. -/
+/-- Arbitrary-`QExpr` step equivalence for `stepMasterFifo` (`13` FF). -/
 theorem stepMasterFifo_interp
     (rstE wrEnE rdEnE : QExpr QType.interp QType.interpFn .bool)
     (stE : QExpr QType.interp QType.interpFn CrossbarMasterFifoState.qtype) :
     (stepMasterFifo rstE wrEnE rdEnE stE).interp =
       (masterFifoSpec rstE.interp wrEnE.interp rdEnE.interp
         (CrossbarMasterFifoState.ofQ stE.interp)).toQ := by
-  have h := stepMasterFifo_eq rstE.interp wrEnE.interp rdEnE.interp
-    (CrossbarMasterFifoState.ofQ stE.interp)
-  rw [CrossbarMasterFifoState.toQ_ofQ] at h
-  exact h
+  generalize hRst : rstE.interp = rst
+  generalize hWr : wrEnE.interp = wrEn
+  generalize hRd : rdEnE.interp = rdEn
+  have hStEq : stE.interp = (CrossbarMasterFifoState.ofQ stE.interp).toQ :=
+    (CrossbarMasterFifoState.toQ_ofQ _).symm
+  rcases hSt : CrossbarMasterFifoState.ofQ stE.interp with ⟨wp, rp, hf⟩
+  rw [hSt] at hStEq
+  dsimp only [stepMasterFifo]
+  refine qLet (P := fun x => x = _) (fun s hs =>
+    qLet (P := fun x => x = _) (fun diff hdiff =>
+    qLet (P := fun x => x = _) (fun halfFullNext hhf => ?_)))
+  have hsEq : s = (CrossbarMasterFifoState.mk wp rp hf).toQ := by
+    rw [hs]; exact hStEq
+  subst hsEq
+  dsimp only [QExpr.interp, QPath.get, QType.structGetAt, QUnop.interp, QBinop.interp,
+    CrossbarMasterFifoState.toQ] at hdiff hhf
+  simp only [bv1_or_spec] at hhf
+  subst hdiff; subst hhf
+  dsimp only [QEExpr.interp, QExpr.interp, QPath.get, QPath.upd, QType.structGetAt,
+    QUnop.interp, QBinop.interp, CrossbarMasterFifoState.toQ]
+  rw [hRst, hWr, hRd]
+  rcases bv1_cases rst with rfl | rfl
+  · rcases bv1_cases wrEn with rfl | rfl <;> rcases bv1_cases rdEn with rfl | rfl <;> rfl
+  · rfl
 
-/-- Exact step equivalence for `stepSlaveRespFifo` (`80` FF). -/
-theorem stepSlaveRespFifo_eq (rst wrEn wrSel wrDecerr rdEn : BitVec 1)
-    (st : CrossbarSlaveRespFifoState) :
-    (stepSlaveRespFifo (.const rst) (.const wrEn) (.const wrSel) (.const wrDecerr)
-      (.const rdEn) (.const st.toQ)).interp =
-      (slaveRespFifoSpec rst wrEn wrSel wrDecerr rdEn st).toQ := by
-  rcases st with ⟨wp, rp, fsel, fdec, rds, rdd, rdv, hf⟩
+/-- Exact step equivalence for `stepMasterFifo` (`13` FF). -/
+theorem stepMasterFifo_eq (rst wrEn rdEn : BitVec 1) (st : CrossbarMasterFifoState) :
+    (stepMasterFifo (.const rst) (.const wrEn) (.const rdEn) (.const st.toQ)).interp =
+      (masterFifoSpec rst wrEn rdEn st).toQ := by
+  simpa only [QExpr.interp, CrossbarMasterFifoState.ofQ_toQ] using
+    stepMasterFifo_interp (.const rst) (.const wrEn) (.const rdEn) (.const st.toQ)
+
+/-- Arbitrary-`QExpr` step equivalence for `stepSlaveRespFifo` (`80` FF). -/
+theorem stepSlaveRespFifo_interp
+    (rstE wrEnE wrSelE wrDecE rdEnE : QExpr QType.interp QType.interpFn .bool)
+    (stE : QExpr QType.interp QType.interpFn CrossbarSlaveRespFifoState.qtype) :
+    (stepSlaveRespFifo rstE wrEnE wrSelE wrDecE rdEnE stE).interp =
+      (slaveRespFifoSpec rstE.interp wrEnE.interp wrSelE.interp wrDecE.interp rdEnE.interp
+        (CrossbarSlaveRespFifoState.ofQ stE.interp)).toQ := by
+  generalize hRst : rstE.interp = rst
+  generalize hWr : wrEnE.interp = wrEn
+  generalize hWS : wrSelE.interp = wrSel
+  generalize hWD : wrDecE.interp = wrDecerr
+  generalize hRd : rdEnE.interp = rdEn
+  have hStEq : stE.interp = (CrossbarSlaveRespFifoState.ofQ stE.interp).toQ :=
+    (CrossbarSlaveRespFifoState.toQ_ofQ _).symm
+  rcases hSt : CrossbarSlaveRespFifoState.ofQ stE.interp with
+    ⟨wp, rp, fsel, fdec, rds, rdd, rdv, hf⟩
+  rw [hSt] at hStEq
   dsimp only [stepSlaveRespFifo]
   refine qLet (P := fun x => x = _) (fun s hs =>
     qLet (P := fun x => x = _) (fun wrIdx hwrIdx =>
@@ -421,40 +445,49 @@ theorem stepSlaveRespFifo_eq (rst wrEn wrSel wrDecerr rdEn : BitVec 1)
     qBind (P := fun x => x = _) (fun decUpd hdecUpd =>
     qLet (P := fun x => x = _) (fun diff hdiff =>
     qLet (P := fun x => x = _) (fun halfFullNext hhf => ?_)))))))))
-  subst s
+  have hsEq : s = (CrossbarSlaveRespFifoState.mk wp rp fsel fdec rds rdd rdv hf).toQ := by
+    rw [hs]; exact hStEq
+  subst hsEq
   dsimp only [QExpr.interp, QPath.get, QType.structGetAt, QUnop.interp, QBinop.interp,
     CrossbarSlaveRespFifoState.toQ] at hwrIdx hrdIdx hne hpop hdiff hhf
+  rw [hRd] at hpop
   simp only [bv1_and_spec, bv1_or_spec, bv1_isZero_spec,
     bv1_ofBool_eq_one] at hne hpop hhf
   have hNeEq : notEmpty = BitVec.ofBool (rp != wp) := by
     rw [hne]; cases h : (rp == wp) <;> simp [bne, h]
   have hPopEq : doPop = BitVec.ofBool ((rp != wp) && ((rdv == 0#1) || (rdEn == 1#1))) := by
     rw [hpop, hNeEq]; rcases bv1_cases rdv with rfl | rfl <;> simp [bv1_ofBool_eq_one]
+  have hSelUpdEq : selUpd = fsel.modify (wp.extractLsb' 0 5).toNat (fun _ => wrSel) := by
+    rw [hselUpd, hwrIdx]; dsimp only [QEExpr.interp, QExpr.interp, QPath.upd]; rw [hWS]; rfl
+  have hDecUpdEq : decUpd = fdec.modify (wp.extractLsb' 0 5).toNat (fun _ => wrDecerr) := by
+    rw [hdecUpd, hwrIdx]; dsimp only [QEExpr.interp, QExpr.interp, QPath.upd]; rw [hWD]; rfl
   subst hwrIdx; subst hrdIdx; subst hNeEq; subst hPopEq; subst hdiff; subst hhf
-  subst hselUpd; subst hdecUpd
+  subst hSelUpdEq; subst hDecUpdEq
+  dsimp only [QEExpr.interp, QExpr.interp, QPath.get, QPath.upd, QType.structGetAt,
+    QUnop.interp, QBinop.interp, CrossbarSlaveRespFifoState.toQ]
+  rw [hRst, hWr, hRd]
   rcases bv1_cases rst with rfl | rfl
-  · rcases bv1_cases wrEn with rfl | rfl <;>
-      rcases bv1_cases rdEn with rfl | rfl <;>
-      rcases bv1_cases rdv with rfl | rfl <;>
-      cases hneB : (rp != wp) <;>
-      (dsimp only [QEExpr.interp, QExpr.interp, QPath.get, QPath.upd, QType.structGetAt,
-        QUnop.interp, QBinop.interp, CrossbarSlaveRespFifoState.toQ];
-       simp only [slaveRespFifoSpec, hneB, Bool.false_and, Bool.true_and, Bool.true_or,
-        Bool.or_true, beq_self_eq_true, bv1_ofBool_true, bv1_ofBool_false, bv1_and_spec,
-        bv1_isZero_spec, bv1_ne_zero_eq_beq1, bv1_ofBool_eq_one, ↓reduceIte]; rfl)
+  · dsimp only [slaveRespFifoSpec]
+    simp only [bv1_ne_zero_eq_beq1, bv1_ofBool_eq_one, bv1_and_spec, bv1_isZero_spec]
+    generalize ((rp != wp) && ((rdv == 0#1) || (rdEn == 1#1))) = popB
+    rcases bv1_cases wrEn with rfl | rfl <;> cases popB
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      rcases bv1_cases rdv with rfl | rfl <;> rcases bv1_cases rdEn with rfl | rfl <;> rfl
+    · simp only [↓reduceIte]; rfl
+    · simp only [Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
+      rcases bv1_cases rdv with rfl | rfl <;> rcases bv1_cases rdEn with rfl | rfl <;> rfl
+    · simp only [↓reduceIte, beq_self_eq_true]; rfl
   · simp only [slaveRespFifoSpec]; rfl
 
-/-- Arbitrary-`QExpr` wrapper for `stepSlaveRespFifo_eq`. -/
-theorem stepSlaveRespFifo_interp
-    (rstE wrEnE wrSelE wrDecE rdEnE : QExpr QType.interp QType.interpFn .bool)
-    (stE : QExpr QType.interp QType.interpFn CrossbarSlaveRespFifoState.qtype) :
-    (stepSlaveRespFifo rstE wrEnE wrSelE wrDecE rdEnE stE).interp =
-      (slaveRespFifoSpec rstE.interp wrEnE.interp wrSelE.interp wrDecE.interp rdEnE.interp
-        (CrossbarSlaveRespFifoState.ofQ stE.interp)).toQ := by
-  have h := stepSlaveRespFifo_eq rstE.interp wrEnE.interp wrSelE.interp wrDecE.interp rdEnE.interp
-    (CrossbarSlaveRespFifoState.ofQ stE.interp)
-  rw [CrossbarSlaveRespFifoState.toQ_ofQ] at h
-  exact h
+/-- Exact step equivalence for `stepSlaveRespFifo` (`80` FF). -/
+theorem stepSlaveRespFifo_eq (rst wrEn wrSel wrDecerr rdEn : BitVec 1)
+    (st : CrossbarSlaveRespFifoState) :
+    (stepSlaveRespFifo (.const rst) (.const wrEn) (.const wrSel) (.const wrDecerr)
+      (.const rdEn) (.const st.toQ)).interp =
+      (slaveRespFifoSpec rst wrEn wrSel wrDecerr rdEn st).toQ := by
+  simpa only [QExpr.interp, CrossbarSlaveRespFifoState.ofQ_toQ] using
+    stepSlaveRespFifo_interp (.const rst) (.const wrEn) (.const wrSel) (.const wrDecerr)
+      (.const rdEn) (.const st.toQ)
 
 /-- Arbitrary-`QExpr` wrapper for `stepArbiter1`. -/
 theorem stepArbiter1_interp
@@ -524,16 +557,29 @@ theorem stepCrossbarAddrRd_interp
   simp only [CrossbarAddrRdState.toQ_ofQ, CrossbarAddrOut.toQ_ofQ] at h1 h2
   exact Prod.ext h1 h2
 
-/-- Exact step equivalence for `stepCrossbarRdMaster` (`53` FF). -/
-theorem stepCrossbarRdMaster_eq (rst : BitVec 1) (sAr : AxilAddr)
-    (intArValid intRReady : BitVec 1) (mRsp : AxilRdRsp) (st : CrossbarRdMasterState) :
-    (stepCrossbarRdMaster (.const rst) (.const sAr.toQ) (.const intArValid)
-      (.const intRReady) (.const mRsp.toQ) (.const st.toQ)).interp =
-      let p := crossbarRdMasterSpec rst sAr intArValid intRReady mRsp st
+/-- Arbitrary-`QExpr` step equivalence for `stepCrossbarRdMaster` (`53` FF). -/
+theorem stepCrossbarRdMaster_interp
+    (rstE : QExpr QType.interp QType.interpFn .bool)
+    (sArE : QExpr QType.interp QType.interpFn AxilAddr.qtype)
+    (intArValidE intRReadyE : QExpr QType.interp QType.interpFn .bool)
+    (mRspE : QExpr QType.interp QType.interpFn AxilRdRsp.qtype)
+    (stE : QExpr QType.interp QType.interpFn CrossbarRdMasterState.qtype) :
+    (stepCrossbarRdMaster rstE sArE intArValidE intRReadyE mRspE stE).interp =
+      let p := crossbarRdMasterSpec rstE.interp (AxilAddr.ofQ sArE.interp)
+                 intArValidE.interp intRReadyE.interp
+                 (AxilRdRsp.ofQ mRspE.interp) (CrossbarRdMasterState.ofQ stE.interp)
       (p.1.toQ, (p.2.1, p.2.2.toQ)) := by
-  rcases st with ⟨fifo, ⟨ag, agv, age⟩, reg⟩
-  rcases sAr with ⟨sa, sp, sv⟩
-  rcases mRsp with ⟨marr, ⟨mrd, mrr, mrv⟩⟩
+  generalize hRst : rstE.interp = rst
+  generalize hIav : intArValidE.interp = intArValid
+  generalize hIrr : intRReadyE.interp = intRReady
+  have hSArEq : sArE.interp = (AxilAddr.ofQ sArE.interp).toQ := (AxilAddr.toQ_ofQ _).symm
+  have hMRspEq : mRspE.interp = (AxilRdRsp.ofQ mRspE.interp).toQ := (AxilRdRsp.toQ_ofQ _).symm
+  have hStEq : stE.interp = (CrossbarRdMasterState.ofQ stE.interp).toQ :=
+    (CrossbarRdMasterState.toQ_ofQ _).symm
+  rcases hSAr : AxilAddr.ofQ sArE.interp with ⟨sa, sp, sv⟩
+  rcases hMRsp : AxilRdRsp.ofQ mRspE.interp with ⟨marr, ⟨mrd, mrr, mrv⟩⟩
+  rcases hSt : CrossbarRdMasterState.ofQ stE.interp with ⟨fifo, ⟨ag, agv, age⟩, reg⟩
+  rw [hSAr] at hSArEq; rw [hMRsp] at hMRspEq; rw [hSt] at hStEq
   dsimp only [stepCrossbarRdMaster]
   refine qLet (P := fun x => x = _) (fun s hs =>
     qLet (P := fun x => x = _) (fun mr hmr =>
@@ -544,27 +590,32 @@ theorem stepCrossbarRdMaster_eq (rst : BitVec 1) (sAr : AxilAddr)
     qLet (P := fun x => x = _) (fun arValMux harVal =>
     qLet (P := fun x => x = _) (fun intArRdy hintArRdy =>
     qLet (P := fun x => x = _) (fun aReq haReq =>
-    qLet (P := fun x => x = _) (fun aAck haAck =>
-    qLet (P := fun x => x = _) (fun fifoWrEn hfw =>
+    qLet (P := fun x => x = _) (fun aAck haAck => ?_))))))))))
+  refine qLet (P := fun x => x = _) (fun fifoWrEn hfw =>
     qLet (P := fun x => x = _) (fun fifoRdEn hfr =>
     qBind (P := fun x => x = _) (fun fifoNext hfifoNext =>
     qBind (P := fun x => x = _) (fun arbRes harbRes =>
     qBind (P := fun x => x = _) (fun arIn harIn =>
     qBind (P := fun x => x = _) (fun regRes hregRes =>
     qBind (P := fun x => x = _) (fun stNext hstNext =>
-    qBind (P := fun x => x = _) (fun mReqOut hmReqOut => ?_))))))))))))))))))
-  subst s; subst mr
+    qBind (P := fun x => x = _) (fun mReqOut hmReqOut => ?_))))))))
+  have hsEq : s = (CrossbarRdMasterState.mk fifo ⟨ag, agv, age⟩ reg).toQ := by
+    rw [hs]; exact hStEq
+  have hmrEq : mr = (AxilRdRsp.mk marr ⟨mrd, mrr, mrv⟩).toQ := by
+    rw [hmr]; exact hMRspEq
+  subst hsEq; subst hmrEq
   dsimp only [QExpr.interp, QPath.get, QType.structGetAt, QUnop.interp, QBinop.interp,
     CrossbarRdMasterState.toQ, Arbiter1State.toQ, AxilAddrSimpleSliceState.toQ,
     CrossbarMasterFifoState.toQ, AxilRdRsp.toQ, AxilR.toQ] at haGrant haGval haGenc harRdy harVal
   dsimp only [QExpr.interp, QPath.get, QType.structGetAt, QUnop.interp, QBinop.interp,
     CrossbarRdMasterState.toQ, Arbiter1State.toQ, AxilAddrSimpleSliceState.toQ,
     CrossbarMasterFifoState.toQ, AxilRdRsp.toQ, AxilR.toQ] at hintArRdy haReq haAck hfw hfr
+  rw [hIav] at harVal haReq haAck
+  rw [hIrr] at hfr
   simp only [bv1_and_spec] at harVal
   simp only [bv1_and_spec, bv1_isZero_spec, bv1_ofBool_eq_one] at hintArRdy haReq haAck hfw hfr
   subst aGrant; subst aGval; subst aGenc; subst arRdyMux
-  have hArV : arValMux = BitVec.ofBool ((intArValid == 1#1) && (agv == 1#1)) := by
-    rw [harVal]
+  have hArV : arValMux = BitVec.ofBool ((intArValid == 1#1) && (agv == 1#1)) := by rw [harVal]
   have hIntR : intArRdy = BitVec.ofBool
       (!(age == 1#1) && (agv == 1#1) && (reg.s_axil_aready_reg == 1#1)) := by
     rw [hintArRdy]; simp [Bool.and_assoc]
@@ -578,8 +629,7 @@ theorem stepCrossbarRdMaster_eq (rst : BitVec 1) (sAr : AxilAddr)
       (((intArValid == 1#1) && (agv == 1#1)) && (reg.s_axil_aready_reg == 1#1) &&
        (agv == 1#1)) := by
     rw [hfw, hArV]; simp [bv1_ofBool_eq_one, Bool.and_assoc]
-  have hFrEq : fifoRdEn = BitVec.ofBool ((mrv == 1#1) && (intRReady == 1#1)) := by
-    rw [hfr]
+  have hFrEq : fifoRdEn = BitVec.ofBool ((mrv == 1#1) && (intRReady == 1#1)) := by rw [hfr]
   subst hArV; subst hIntR; subst hReqEq; subst hAckEq; subst hFwEq; subst hFrEq
   rw [stepMasterFifo_interp] at hfifoNext
   simp only [qeexpr_interp_bind] at harbRes
@@ -588,30 +638,33 @@ theorem stepCrossbarRdMaster_eq (rst : BitVec 1) (sAr : AxilAddr)
   simp only [QExpr.interp, QPath.get, QType.structGetAt, CrossbarRdMasterState.toQ,
     CrossbarMasterFifoState.ofQ_toQ, Arbiter1State.ofQ_toQ, AxilAddrSimpleSliceState.ofQ_toQ,
     AxilRdRsp.toQ, AxilAddr.toQ] at hfifoNext harbRes hregRes
+  dsimp only [Arbiter1In.ofQ, QEExpr.interp, QExpr.interp, QPath.upd, QType.structUpdAt,
+    QType.default, QType.defaultStruct, Arbiter1In.qtype] at harbRes
+  rw [hRst] at hfifoNext harbRes hregRes
   have hArInOf : AxilAddr.ofQ arIn =
       { addr := sa, prot := sp, valid := BitVec.ofBool ((intArValid == 1#1) && (agv == 1#1)) } := by
-    rw [harIn]; rfl
+    rw [harIn]
+    dsimp only [QEExpr.interp, QExpr.interp, QPath.get, QPath.upd, QType.structGetAt,
+      QType.structUpdAt, QType.default, QType.defaultStruct, AxilAddr.qtype, AxilAddr.ofQ]
+    change AxilAddr.mk (AxilAddr.ofQ sArE.interp).addr (AxilAddr.ofQ sArE.interp).prot _ = _
+    rw [hSAr]
   rw [hArInOf] at hregRes
-  subst hfifoNext; subst harbRes; subst hregRes; subst hstNext; subst hmReqOut
-  rfl
+  subst hfifoNext; subst harbRes; subst hregRes; subst hstNext
+  rw [hmReqOut]
+  dsimp only [QEExpr.interp, QExpr.interp, QPath.get, QPath.upd, QType.structGetAt]
+  rw [hIrr]; rfl
 
-/-- Arbitrary-`QExpr` wrapper for `stepCrossbarRdMaster_eq`. -/
-theorem stepCrossbarRdMaster_interp
-    (rstE : QExpr QType.interp QType.interpFn .bool)
-    (sArE : QExpr QType.interp QType.interpFn AxilAddr.qtype)
-    (intArValidE intRReadyE : QExpr QType.interp QType.interpFn .bool)
-    (mRspE : QExpr QType.interp QType.interpFn AxilRdRsp.qtype)
-    (stE : QExpr QType.interp QType.interpFn CrossbarRdMasterState.qtype) :
-    (stepCrossbarRdMaster rstE sArE intArValidE intRReadyE mRspE stE).interp =
-      let p := crossbarRdMasterSpec rstE.interp (AxilAddr.ofQ sArE.interp)
-                 intArValidE.interp intRReadyE.interp
-                 (AxilRdRsp.ofQ mRspE.interp) (CrossbarRdMasterState.ofQ stE.interp)
+/-- Exact step equivalence for `stepCrossbarRdMaster` (`53` FF). -/
+theorem stepCrossbarRdMaster_eq (rst : BitVec 1) (sAr : AxilAddr)
+    (intArValid intRReady : BitVec 1) (mRsp : AxilRdRsp) (st : CrossbarRdMasterState) :
+    (stepCrossbarRdMaster (.const rst) (.const sAr.toQ) (.const intArValid)
+      (.const intRReady) (.const mRsp.toQ) (.const st.toQ)).interp =
+      let p := crossbarRdMasterSpec rst sAr intArValid intRReady mRsp st
       (p.1.toQ, (p.2.1, p.2.2.toQ)) := by
-  have h := stepCrossbarRdMaster_eq rstE.interp (AxilAddr.ofQ sArE.interp)
-    intArValidE.interp intRReadyE.interp (AxilRdRsp.ofQ mRspE.interp)
-    (CrossbarRdMasterState.ofQ stE.interp)
-  rw [AxilAddr.toQ_ofQ, AxilRdRsp.toQ_ofQ, CrossbarRdMasterState.toQ_ofQ] at h
-  exact h
+  simpa only [QExpr.interp, AxilAddr.ofQ_toQ, AxilRdRsp.ofQ_toQ,
+    CrossbarRdMasterState.ofQ_toQ] using
+    stepCrossbarRdMaster_interp (.const rst) (.const sAr.toQ) (.const intArValid)
+      (.const intRReady) (.const mRsp.toQ) (.const st.toQ)
 
 /-- Exact single-step equivalence between `qCrossbarRd.stepFn` and `crossbarRdStepSpec`. -/
 theorem qCrossbarRd_step_eq (st : CrossbarRdState) (inp : CrossbarRdIn) :
@@ -631,8 +684,8 @@ theorem qCrossbarRd_step_eq (st : CrossbarRdState) (inp : CrossbarRdIn) :
       qLet (P := fun x => x = _) (fun intArVal0 hintArVal0 =>
       qLet (P := fun x => x = _) (fun intArVal1 hintArVal1 =>
       qLet (P := fun x => x = _) (fun rSel hrSel =>
-      qLet (P := fun x => x = _) (fun rDec hrDec =>
-      qLet (P := fun x => x = _) (fun rVal hrVal =>
+      qLet (P := fun x => x = _) (fun rDec hrDec => ?_))))))))))
+    refine qLet (P := fun x => x = _) (fun rVal hrVal =>
       qLet (P := fun x => x = _) (fun mRRdyMux hmRRdy =>
       qLet (P := fun x => x = _) (fun rDataMux hrData =>
       qLet (P := fun x => x = _) (fun rRespMux hrResp =>
@@ -640,8 +693,8 @@ theorem qCrossbarRd_step_eq (st : CrossbarRdState) (inp : CrossbarRdIn) :
       qLet (P := fun x => x = _) (fun intRRdy0 hintRRdy0 =>
       qLet (P := fun x => x = _) (fun intRRdy1 hintRRdy1 =>
       qLet (P := fun x => x = _) (fun fifoRdEn hfr =>
-      qLet (P := fun x => x = _) (fun fifoWrEn hfw =>
-      qBind (P := fun x => x = _) (fun m0Res hm0Res =>
+      qLet (P := fun x => x = _) (fun fifoWrEn hfw => ?_)))))))))
+    refine qBind (P := fun x => x = _) (fun m0Res hm0Res =>
       qBind (P := fun x => x = _) (fun m1Res hm1Res =>
       qLet (P := fun x => x = _) (fun mAreRdy hmAreRdy =>
       qBind (P := fun x => x = _) (fun addrIn haddrIn =>
@@ -650,8 +703,7 @@ theorem qCrossbarRd_step_eq (st : CrossbarRdState) (inp : CrossbarRdIn) :
       qBind (P := fun x => x = _) (fun rMuxIn hrMuxIn =>
       qBind (P := fun x => x = _) (fun sRegRes hsRegRes =>
       qBind (P := fun x => x = _) (fun stNext hstNext =>
-      qBind (P := fun x => x = _) (fun outVal houtVal =>
-        ?_)))))))))))))))))))))))))))))
+      qBind (P := fun x => x = _) (fun outVal houtVal => ?_))))))))))
     dsimp only [QExpr.interp, QPath.get] at hst0 hinp0
     subst st0; subst inp0; subst s; subst i
     dsimp only [QExpr.interp, QPath.get, QType.structGetAt, QUnop.interp, QBinop.interp,
@@ -845,6 +897,28 @@ theorem bv6_rp_add1_add_diff_sub1 {wp rp : BitVec 6} {d : Nat}
     (st.sAddr.m_select_reg = 0#1 → inPeriWindow curAr.addr = true) ∧
     (st.sAddr.m_select_reg = 1#1 → inMemWindow curAr.addr = true))
 
+private theorem qCrossbarRd_stateAt_succ_eq (s0 : CrossbarRdState)
+    (inputs : Nat → CrossbarRdIn) (m : Nat) :
+    CrossbarRdState.ofQ (qCrossbarRd.stateAt s0.toQ (fun i => (inputs i).toQ) (m + 1)) =
+      (crossbarRdStepSpec
+        (CrossbarRdState.ofQ (qCrossbarRd.stateAt s0.toQ (fun i => (inputs i).toQ) m))
+        (inputs m)).1 := by
+  simp only [qseq_stateAt_succ]
+  have hS := congrArg Prod.fst (qCrossbarRd_step_eq
+    (CrossbarRdState.ofQ (qCrossbarRd.stateAt s0.toQ (fun i => (inputs i).toQ) m)) (inputs m))
+  simpa only [CrossbarRdState.toQ_ofQ] using hS
+
+private theorem qCrossbarRd_outAt_eq_step (s0 : CrossbarRdState)
+    (inputs : Nat → CrossbarRdIn) (m : Nat) :
+    CrossbarRdOut.ofQ (qCrossbarRd.outAt s0.toQ (fun i => (inputs i).toQ) m) =
+      (crossbarRdStepSpec
+        (CrossbarRdState.ofQ (qCrossbarRd.stateAt s0.toQ (fun i => (inputs i).toQ) m))
+        (inputs m)).2 := by
+  simp only [qseq_outAt_eq]
+  have hS := congrArg Prod.snd (qCrossbarRd_step_eq
+    (CrossbarRdState.ofQ (qCrossbarRd.stateAt s0.toQ (fun i => (inputs i).toQ) m)) (inputs m))
+  simpa only [CrossbarRdState.toQ_ofQ] using hS
+
 /-- Single-step preservation of `crossbarRdIsoInv` under AXI4-Lite AR stability. -/
 theorem crossbarRdIsoInv_step (st : CrossbarRdState) (inp nextInp : CrossbarRdIn)
     (hInv : crossbarRdIsoInv st inp.s.ar)
@@ -862,13 +936,9 @@ theorem crossbarRdIsoInv_step (st : CrossbarRdState) (inp nextInp : CrossbarRdIn
         rcases bv1_cases inp.m0.arready with hMr | hMr
         · simp only [hMr] at hv ⊢; exact hM0 hv
         · simp [hMr] at hv
-      · simp only [hSr] at hv ⊢
-        have hAv : st.sAddr.m_axil_avalid_reg = 1#1 ∧ st.sAddr.m_select_reg = 0#1 := by
-          rcases bv1_cases st.sAddr.m_axil_avalid_reg with ha | ha <;>
-            rcases bv1_cases st.sAddr.m_select_reg with hs | hs <;>
-            rcases bv1_cases st.m0.arb.grant_valid_reg with hg | hg <;>
-            simp_all
-        exact (hSA hAv.1).2.2.2.1 hAv.2
+      · simp only [hSr, h01, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte,
+          bv1_ofBool_eq_one_iff, Bool.and_eq_true, bv1_ofBool_eq_one] at hv ⊢
+        exact (hSA (eq_of_beq hv.1.1)).2.2.2.1 (bv1_eq0_of_not_beq1 hv.1.2)
     · intro hv
       simp only [crossbarRdStepSpec, crossbarRdMasterSpec, addrSimpleSliceSpec, hRst] at hv ⊢
       rcases bv1_cases st.m1.reg.s_axil_aready_reg with hSr | hSr
@@ -876,44 +946,38 @@ theorem crossbarRdIsoInv_step (st : CrossbarRdState) (inp nextInp : CrossbarRdIn
         rcases bv1_cases inp.m1.arready with hMr | hMr
         · simp only [hMr] at hv ⊢; exact hM1 hv
         · simp [hMr] at hv
-      · simp only [hSr] at hv ⊢
-        have hAv : st.sAddr.m_axil_avalid_reg = 1#1 ∧ st.sAddr.m_select_reg = 1#1 := by
-          rcases bv1_cases st.sAddr.m_axil_avalid_reg with ha | ha <;>
-            rcases bv1_cases st.sAddr.m_select_reg with hs | hs <;>
-            rcases bv1_cases st.m1.arb.grant_valid_reg with hg | hg <;>
-            simp_all
-        exact (hSA hAv.1).2.2.2.2 hAv.2
+      · simp only [hSr, h01, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte,
+          bv1_ofBool_eq_one_iff, Bool.and_eq_true, bv1_ofBool_eq_one] at hv ⊢
+        exact (hSA (eq_of_beq hv.1.1)).2.2.2.2 (eq_of_beq hv.1.2)
     · intro hv
       simp only [crossbarRdStepSpec, crossbarAddrRdSpec, hRst] at hv ⊢
       by_cases hTrig :
           ((!(st.sAddr.state_reg == 1#1) && (inp.s.ar.valid == 1#1) &&
             (st.sAddr.s_axil_aready_reg == 0#1)) = true)
-      · have hInIdle : st.sAddr.state_reg = 0#1 := by
-          rcases bv1_cases st.sAddr.state_reg with h | h <;> simp_all
-        have hArV : inp.s.ar.valid = 1#1 := by
-          rcases bv1_cases inp.s.ar.valid with h | h <;> simp_all
-        have hArR : st.sAddr.s_axil_aready_reg = 0#1 := by
-          rcases bv1_cases st.sAddr.s_axil_aready_reg with h | h <;> simp_all
+      · have hT := hTrig
+        simp only [Bool.and_eq_true] at hT
+        have hInIdle : st.sAddr.state_reg = 0#1 := bv1_eq0_of_not_beq1 hT.1.1
+        have hArV : inp.s.ar.valid = 1#1 := eq_of_beq hT.1.2
+        have hArR : st.sAddr.s_axil_aready_reg = 0#1 := eq_of_beq hT.2
         have hStab := hStable hRst hArV hArR
         simp only [hInIdle, hArV, hArR, h01, Bool.false_eq_true, Bool.not_false, Bool.true_and,
           Bool.false_and, beq_self_eq_true, ↓reduceIte, bv1_ofBool_true, bv1_ofBool_false] at hv ⊢
-        have hHit : (inPeriWindow inp.s.ar.addr || inMemWindow inp.s.ar.addr) = true := by
-          cases h1 : inPeriWindow inp.s.ar.addr <;> cases h2 : inMemWindow inp.s.ar.addr <;>
-            simp_all
+        have hHit : (inPeriWindow inp.s.ar.addr || inMemWindow inp.s.ar.addr) = true :=
+          (bv1_ofBool_eq_one_iff _).mp hv
         refine ⟨trivial, trivial, hStab.1, ?_, ?_⟩
         · intro hSel
           rw [hStab.2]
-          cases hM : inMemWindow inp.s.ar.addr <;> cases hP : inPeriWindow inp.s.ar.addr <;>
-            simp_all
+          cases hM : inMemWindow inp.s.ar.addr
+          · simp only [hM, Bool.or_false] at hHit; exact hHit
+          · simp only [hM, ↓reduceIte] at hSel; exact absurd hSel (by decide)
         · intro hSel
           rw [hStab.2]
-          cases hM : inMemWindow inp.s.ar.addr <;> cases hP : inPeriWindow inp.s.ar.addr <;>
-            simp_all
+          cases hM : inMemWindow inp.s.ar.addr
+          · simp only [hM, Bool.or_false] at hHit
+            simp only [hM, hHit, Bool.false_eq_true, ↓reduceIte] at hSel
+            exact absurd hSel (by decide)
+          · rfl
       · simp only [hTrig, h01, Bool.false_eq_true, ↓reduceIte] at hv ⊢
-        have hPrevAv : st.sAddr.m_axil_avalid_reg = 1#1 := by
-          rcases bv1_cases st.sAddr.m_axil_avalid_reg with h | h <;> simp_all
-        have hCur := hSA hPrevAv
-        have hStab := hStable hRst hCur.2.2.1 hCur.2.1
         have hHold : ((st.sAddr.m_axil_avalid_reg == 1#1) &&
             ((if (st.sAddr.m_select_reg == 1#1) = true then
                 (crossbarRdMasterSpec 0#1 inp.s.ar
@@ -930,6 +994,10 @@ theorem crossbarRdIsoInv_step (st : CrossbarRdState) (inp nextInp : CrossbarRdIn
                     (st.sReg.m_axil_rready_reg == 1#1) && !(st.sFifo.fifo_rd_select_reg == 1#1)))
                   inp.m0 st.m0).2.1) == 0#1)) = true :=
           (bv1_ofBool_eq_one_iff _).mp hv
+        have hPrevAv : st.sAddr.m_axil_avalid_reg = 1#1 :=
+          eq_of_beq ((Bool.and_eq_true _ _).mp hHold).1
+        have hCur := hSA hPrevAv
+        have hStab := hStable hRst hCur.2.2.1 hCur.2.1
         simp only [hCur.1, hHold, Bool.not_true, Bool.false_and, Bool.not_false,
           ↓reduceIte, beq_self_eq_true, bv1_ofBool_true]
         refine ⟨trivial, rfl, hStab.1, ?_, ?_⟩
@@ -967,49 +1035,25 @@ theorem qCrossbarRd_window_isolation_trace (inputs : Nat → CrossbarRdIn)
       refine ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
               fun h => absurd h (by decide)⟩
     | succ m ih =>
-      simp only [qseq_stateAt_succ]
-      let curSt := CrossbarRdState.ofQ
-        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m)
-      have hStep := qCrossbarRd_step_eq curSt (inputs m)
-      have hToQ : curSt.toQ =
-          qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m :=
-        CrossbarRdState.toQ_ofQ _
-      have hFst : CrossbarRdState.ofQ (qCrossbarRd.stepFn
-          (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m)
-          (inputs m).toQ).1 = (crossbarRdStepSpec curSt (inputs m)).1 := by
-        rw [← hToQ]; exact congrArg Prod.fst hStep
-      have hSnd : CrossbarRdOut.ofQ (qCrossbarRd.outAt crossbarRdResetState.toQ
-          (fun i => (inputs i).toQ) m) = (crossbarRdStepSpec curSt (inputs m)).2 := by
-        simp only [qseq_outAt_eq]; rw [← hToQ]; exact congrArg Prod.snd hStep
-      rw [hFst]
-      refine crossbarRdIsoInv_step curSt (inputs m) (inputs (m + 1)) ih ?_
+      rw [qCrossbarRd_stateAt_succ_eq]
+      refine crossbarRdIsoInv_step _ (inputs m) (inputs (m + 1)) ih ?_
       intro hRst hVal hArR
       apply hStable m hRst hVal
-      rw [hSnd]
+      rw [qCrossbarRd_outAt_eq_step]
       exact hArR
   have hCur := hInv t
-  let st := CrossbarRdState.ofQ
-    (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t)
-  have hStep := qCrossbarRd_step_eq st (inputs t)
-  have hToQ : st.toQ =
-      qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t :=
-    CrossbarRdState.toQ_ofQ _
-  have hOutEq : CrossbarRdOut.ofQ
-      (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t) =
-      (crossbarRdStepSpec st (inputs t)).2 := by
-    simp only [qseq_outAt_eq]; rw [← hToQ]; exact congrArg Prod.snd hStep
   dsimp only
-  rw [hOutEq]
+  rw [qCrossbarRd_outAt_eq_step]
   simp only [crossbarRdStepSpec, crossbarRdMasterSpec, addrSimpleSliceSpec]
   refine ⟨hCur.1, hCur.2.1, ?_, ?_⟩
   · intro hv
     have hp := hCur.1 hv
-    cases hm : inMemWindow st.m0.reg.m_axil_aaddr_reg
+    cases hm : inMemWindow _
     · rfl
     · exact absurd ⟨hp, hm⟩ (window_disjoint _)
   · intro hv
     have hm := hCur.2.1 hv
-    cases hp : inPeriWindow st.m1.reg.m_axil_aaddr_reg
+    cases hp : inPeriWindow _
     · rfl
     · exact absurd ⟨hp, hm⟩ (window_disjoint _)
 
@@ -1042,15 +1086,9 @@ theorem qCrossbarRd_no_peri_trace (inputs : Nat → CrossbarRdIn)
       simp only [qseq_stateAt_zero, CrossbarRdState.ofQ_toQ]
       exact ⟨fun h => absurd h (by decide), rfl, rfl⟩
     | succ m ih =>
-      simp only [qseq_stateAt_succ]
-      generalize hStEq : CrossbarRdState.ofQ
-        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m) = st at ih
-      have hToQ : st.toQ =
-          qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m := by
-        rw [← hStEq, CrossbarRdState.toQ_ofQ]
-      have hStep := congrArg Prod.fst (qCrossbarRd_step_eq st (inputs m))
-      dsimp only at hStep
-      rw [← hToQ, hStep]
+      rw [qCrossbarRd_stateAt_succ_eq]
+      generalize CrossbarRdState.ofQ
+        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m) = st at ih ⊢
       rcases ih with ⟨hSA, hArb, hReg⟩
       have h01 : ((0#1 : BitVec 1) == 1#1) = false := rfl
       have hInt0 :
@@ -1066,15 +1104,16 @@ theorem qCrossbarRd_no_peri_trace (inputs : Nat → CrossbarRdIn)
           by_cases hTrig :
               ((!(st.sAddr.state_reg == 1#1) && ((inputs m).s.ar.valid == 1#1) &&
                 (st.sAddr.s_axil_aready_reg == 0#1)) = true)
-          · have hV : (inputs m).s.ar.valid = 1#1 := by
-              rcases bv1_cases (inputs m).s.ar.valid with h | h <;> simp_all
+          · have hV : (inputs m).s.ar.valid = 1#1 :=
+              eq_of_beq ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hTrig).1).2
             have hNP := hNoPeri m hV
             simp only [hTrig, hNP, Bool.false_or, ↓reduceIte] at hv ⊢
-            cases hM : inMemWindow (inputs m).s.ar.addr <;> simp_all
-          · simp only [hTrig] at hv ⊢
-            have hPrev : st.sAddr.m_axil_avalid_reg = 1#1 := by
-              rcases bv1_cases st.sAddr.m_axil_avalid_reg with h | h <;> simp_all
-            exact hSA hPrev
+            cases hM : inMemWindow (inputs m).s.ar.addr
+            · simp only [hM, bv1_ofBool_false] at hv; exact absurd hv (by decide)
+            · rfl
+          · simp only [hTrig, Bool.false_eq_true, ↓reduceIte, bv1_ofBool_eq_one_iff,
+              Bool.and_eq_true] at hv ⊢
+            exact hSA (eq_of_beq hv.1)
         · simp [crossbarRdStepSpec, crossbarRdMasterSpec, arbiter1StepSpec, hRst, hInt0, hArb]
         · simp only [crossbarRdStepSpec, crossbarRdMasterSpec, addrSimpleSliceSpec, hRst, h01,
             hInt0, hArb, hReg, Bool.false_and, Bool.false_eq_true, bv1_ofBool_false, ↓reduceIte]
@@ -1084,17 +1123,8 @@ theorem qCrossbarRd_no_peri_trace (inputs : Nat → CrossbarRdIn)
         · simp [crossbarRdStepSpec, crossbarAddrRdSpec, hRst] at hv
         · simp [crossbarRdStepSpec, crossbarRdMasterSpec, arbiter1StepSpec, hRst]
         · simp [crossbarRdStepSpec, crossbarRdMasterSpec, addrSimpleSliceSpec, hRst]
-  have hCur := hInv t
-  generalize hStEq : CrossbarRdState.ofQ
-    (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t) = st at hCur
-  have hToQ : st.toQ =
-      qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t := by
-    rw [← hStEq, CrossbarRdState.toQ_ofQ]
-  have hOut := congrArg Prod.snd (qCrossbarRd_step_eq st (inputs t))
-  dsimp only at hOut
-  simp only [qseq_outAt_eq]
-  rw [← hToQ, hOut]
-  exact hCur.2.2
+  rw [qCrossbarRd_outAt_eq_step]
+  exact (hInv t).2.2
 
 /-- Unconditional all-trace master-1 suppression: if no valid read targets `mem_axil`,
 `m1.ar.valid = 0` at EVERY cycle `t`. -/
@@ -1113,15 +1143,9 @@ theorem qCrossbarRd_no_mem_trace (inputs : Nat → CrossbarRdIn)
       simp only [qseq_stateAt_zero, CrossbarRdState.ofQ_toQ]
       exact ⟨fun h => absurd h (by decide), rfl, rfl⟩
     | succ m ih =>
-      simp only [qseq_stateAt_succ]
-      generalize hStEq : CrossbarRdState.ofQ
-        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m) = st at ih
-      have hToQ : st.toQ =
-          qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m := by
-        rw [← hStEq, CrossbarRdState.toQ_ofQ]
-      have hStep := congrArg Prod.fst (qCrossbarRd_step_eq st (inputs m))
-      dsimp only at hStep
-      rw [← hToQ, hStep]
+      rw [qCrossbarRd_stateAt_succ_eq]
+      generalize CrossbarRdState.ofQ
+        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m) = st at ih ⊢
       rcases ih with ⟨hSA, hArb, hReg⟩
       have h01 : ((0#1 : BitVec 1) == 1#1) = false := rfl
       have hInt1 :
@@ -1137,15 +1161,16 @@ theorem qCrossbarRd_no_mem_trace (inputs : Nat → CrossbarRdIn)
           by_cases hTrig :
               ((!(st.sAddr.state_reg == 1#1) && ((inputs m).s.ar.valid == 1#1) &&
                 (st.sAddr.s_axil_aready_reg == 0#1)) = true)
-          · have hV : (inputs m).s.ar.valid = 1#1 := by
-              rcases bv1_cases (inputs m).s.ar.valid with h | h <;> simp_all
+          · have hV : (inputs m).s.ar.valid = 1#1 :=
+              eq_of_beq ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hTrig).1).2
             have hNM := hNoMem m hV
             simp only [hTrig, hNM, Bool.or_false, ↓reduceIte] at hv ⊢
-            cases hP : inPeriWindow (inputs m).s.ar.addr <;> simp_all
-          · simp only [hTrig] at hv ⊢
-            have hPrev : st.sAddr.m_axil_avalid_reg = 1#1 := by
-              rcases bv1_cases st.sAddr.m_axil_avalid_reg with h | h <;> simp_all
-            exact hSA hPrev
+            cases hP : inPeriWindow (inputs m).s.ar.addr
+            · simp only [hP, bv1_ofBool_false] at hv; exact absurd hv (by decide)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+          · simp only [hTrig, Bool.false_eq_true, ↓reduceIte, bv1_ofBool_eq_one_iff,
+              Bool.and_eq_true] at hv ⊢
+            exact hSA (eq_of_beq hv.1)
         · simp [crossbarRdStepSpec, crossbarRdMasterSpec, arbiter1StepSpec, hRst, hInt1, hArb]
         · simp only [crossbarRdStepSpec, crossbarRdMasterSpec, addrSimpleSliceSpec, hRst, h01,
             hInt1, hArb, hReg, Bool.false_and, Bool.false_eq_true, bv1_ofBool_false, ↓reduceIte]
@@ -1155,17 +1180,8 @@ theorem qCrossbarRd_no_mem_trace (inputs : Nat → CrossbarRdIn)
         · simp [crossbarRdStepSpec, crossbarAddrRdSpec, hRst] at hv
         · simp [crossbarRdStepSpec, crossbarRdMasterSpec, arbiter1StepSpec, hRst]
         · simp [crossbarRdStepSpec, crossbarRdMasterSpec, addrSimpleSliceSpec, hRst]
-  have hCur := hInv t
-  generalize hStEq : CrossbarRdState.ofQ
-    (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t) = st at hCur
-  have hToQ : st.toQ =
-      qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t := by
-    rw [← hStEq, CrossbarRdState.toQ_ofQ]
-  have hOut := congrArg Prod.snd (qCrossbarRd_step_eq st (inputs t))
-  dsimp only at hOut
-  simp only [qseq_outAt_eq]
-  rw [← hToQ, hOut]
-  exact hCur.2.2
+  rw [qCrossbarRd_outAt_eq_step]
+  exact (hInv t).2.2
 
 /-- Exact silicon ECO #13 non-backpressure condition on `sReg` (`qAxilRegRdS`):
 the slave never deasserts `s.rready` on a cycle where `sReg` simultaneously holds a valid read
@@ -1228,15 +1244,9 @@ theorem qCrossbarRd_unmapped_decerr_trace_safe (inputs : Nat → CrossbarRdIn)
       change d < (0#6 - 0#6).toNat at hd
       simp at hd
     | succ m ih =>
-      simp only [qseq_stateAt_succ]
+      rw [qCrossbarRd_stateAt_succ_eq]
       generalize hStEq : CrossbarRdState.ofQ
-        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m) = st at ih
-      have hToQ : st.toQ =
-          qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m := by
-        rw [← hStEq, CrossbarRdState.toQ_ofQ]
-      have hStep := congrArg Prod.fst (qCrossbarRd_step_eq st (inputs m))
-      dsimp only at hStep
-      rw [← hToQ, hStep]
+        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) m) = st at ih ⊢
       rcases ih with ⟨hRc, hFifoArr, hRdDec, hSReg, hTReg⟩
       have h01 : ((0#1 : BitVec 1) == 1#1) = false := rfl
       rcases bv1_cases (inputs m).rst with hRst | hRst
@@ -1247,13 +1257,12 @@ theorem qCrossbarRd_unmapped_decerr_trace_safe (inputs : Nat → CrossbarRdIn)
           by_cases hTrig :
               ((!(st.sAddr.state_reg == 1#1) && ((inputs m).s.ar.valid == 1#1) &&
                 (st.sAddr.s_axil_aready_reg == 0#1)) = true)
-          · have hV : (inputs m).s.ar.valid = 1#1 := by
-              rcases bv1_cases (inputs m).s.ar.valid with h | h <;> simp_all
+          · have hV : (inputs m).s.ar.valid = 1#1 :=
+              eq_of_beq ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hTrig).1).2
             simp [hTrig, hNoPeri m hV, hNoMem m hV]
-          · simp only [hTrig] at hv ⊢
-            have hPrev : st.sAddr.m_rc_valid_reg = 1#1 := by
-              rcases bv1_cases st.sAddr.m_rc_valid_reg with h | h <;> simp_all
-            exact hRc hPrev
+          · simp only [hTrig, Bool.false_eq_true, ↓reduceIte, bv1_ofBool_eq_one_iff,
+              Bool.and_eq_true] at hv ⊢
+            exact hRc (eq_of_beq hv.1)
         · intro i hi ⟨d, hd, hidx⟩
           simp only [crossbarRdStepSpec, slaveRespFifoSpec, hRst, h01, Bool.false_eq_true,
             ↓reduceIte, bv1_ofBool_eq_one] at hd hidx ⊢
@@ -1274,17 +1283,14 @@ theorem qCrossbarRd_unmapped_decerr_trace_safe (inputs : Nat → CrossbarRdIn)
             · simp only [Bool.false_eq_true, ↓reduceIte] at hd hidx
               exact ⟨d, hd, hidx⟩
             · simp only [↓reduceIte] at hd hidx
-              have hNe : st.sFifo.fifo_rd_ptr_reg ≠ st.sFifo.fifo_wr_ptr_reg := by
-                have hneB : (st.sFifo.fifo_rd_ptr_reg != st.sFifo.fifo_wr_ptr_reg) = true := by
-                  cases h1 : (st.sFifo.fifo_rd_ptr_reg != st.sFifo.fifo_wr_ptr_reg) <;>
-                    simp_all
-                simpa [bne_iff_ne] using hneB
+              have hNe : st.sFifo.fifo_rd_ptr_reg ≠ st.sFifo.fifo_wr_ptr_reg :=
+                bne_iff_ne.mp ((Bool.and_eq_true _ _).mp hPopDef).1
               have hPos := bv6_sub_pos hNe
               rw [bv6_sub_add1_toNat hNe] at hd
               refine ⟨d + 1, by omega, ?_⟩
               rw [bv6_rp_add_succ]; exact hidx
-          · have hRcV : st.sAddr.m_rc_valid_reg = 1#1 := by
-              rcases bv1_cases st.sAddr.m_rc_valid_reg with h | h <;> simp_all
+          · have hRcV : st.sAddr.m_rc_valid_reg = 1#1 :=
+              eq_of_beq ((Bool.and_eq_true _ _).mp hWrDef).1
             have hDec1 : st.sAddr.m_decerr_reg = 1#1 := hRc hRcV
             simp only [↓reduceIte] at hd ⊢
             by_cases hEqIdx : (st.sFifo.fifo_wr_ptr_reg.extractLsb' 0 5).toNat = i
@@ -1304,11 +1310,8 @@ theorem qCrossbarRd_unmapped_decerr_trace_safe (inputs : Nat → CrossbarRdIn)
                     exact absurd hidx hEqIdx
                   · exact ⟨d, by omega, hidx⟩
                 · simp only [↓reduceIte] at hd hidx
-                  have hNe : st.sFifo.fifo_rd_ptr_reg ≠ st.sFifo.fifo_wr_ptr_reg := by
-                    have hneB : (st.sFifo.fifo_rd_ptr_reg != st.sFifo.fifo_wr_ptr_reg) = true := by
-                      cases h1 : (st.sFifo.fifo_rd_ptr_reg != st.sFifo.fifo_wr_ptr_reg) <;>
-                        simp_all
-                    simpa [bne_iff_ne] using hneB
+                  have hNe : st.sFifo.fifo_rd_ptr_reg ≠ st.sFifo.fifo_wr_ptr_reg :=
+                    bne_iff_ne.mp ((Bool.and_eq_true _ _).mp hPopDef).1
                   have hPos := bv6_sub_pos hNe
                   rw [bv6_add1_sub_add1] at hd
                   by_cases hLast :
@@ -1330,15 +1333,12 @@ theorem qCrossbarRd_unmapped_decerr_trace_safe (inputs : Nat → CrossbarRdIn)
               (st.sReg.m_axil_rready_reg == 1#1) &&
               (st.sFifo.fifo_rd_valid_reg == 1#1)))) = doPop at hv ⊢
           cases doPop
-          · simp only [Bool.false_eq_true, ↓reduceIte] at hv ⊢
-            have hPrev : st.sFifo.fifo_rd_valid_reg = 1#1 := by
-              rcases bv1_cases st.sFifo.fifo_rd_valid_reg with h | h <;> simp_all
-            exact hRdDec hPrev
+          · simp only [Bool.false_eq_true, ↓reduceIte, bv1_ofBool_eq_one_iff,
+              Bool.and_eq_true] at hv ⊢
+            exact hRdDec (eq_of_beq hv.1)
           · simp only [↓reduceIte]
-            have hNe : st.sFifo.fifo_rd_ptr_reg ≠ st.sFifo.fifo_wr_ptr_reg := by
-              have hneB : (st.sFifo.fifo_rd_ptr_reg != st.sFifo.fifo_wr_ptr_reg) = true := by
-                cases h1 : (st.sFifo.fifo_rd_ptr_reg != st.sFifo.fifo_wr_ptr_reg) <;> simp_all
-              simpa [bne_iff_ne] using hneB
+            have hNe : st.sFifo.fifo_rd_ptr_reg ≠ st.sFifo.fifo_wr_ptr_reg :=
+              bne_iff_ne.mp ((Bool.and_eq_true _ _).mp hPopDef).1
             have hPos := bv6_sub_pos hNe
             refine hFifoArr (st.sFifo.fifo_rd_ptr_reg.extractLsb' 0 5).toNat
               (st.sFifo.fifo_rd_ptr_reg.extractLsb' 0 5).isLt ⟨0, hPos, by simp⟩
@@ -1355,10 +1355,9 @@ theorem qCrossbarRd_unmapped_decerr_trace_safe (inputs : Nat → CrossbarRdIn)
               exact hSReg hv
             · rcases bv1_cases st.sReg.s_axil_rvalid_reg with hSv | hSv
               · simp only [hMr, hSv, beq_self_eq_true, h01, Bool.not_false, Bool.true_and,
-                  Bool.false_and, Bool.or_false, ↓reduceIte] at hv ⊢
-                have hRv : st.sFifo.fifo_rd_valid_reg = 1#1 := by
-                  rcases bv1_cases st.sFifo.fifo_rd_valid_reg with h | h <;> simp_all
-                have hDec := hRdDec hRv
+                  Bool.false_and, Bool.or_false, ↓reduceIte, bv1_ofBool_eq_one_iff,
+                  Bool.and_eq_true] at hv ⊢
+                have hDec := hRdDec (eq_of_beq hv.2)
                 simp [hDec, axilRespDecerr]
               · exact absurd ⟨hMr, hSv, hRR⟩ hNoE
           · simp only [crossbarRdStepSpec, rSkidSliceEco13Spec, hRst, hRR, h01, Bool.false_eq_true,
@@ -1367,14 +1366,10 @@ theorem qCrossbarRd_unmapped_decerr_trace_safe (inputs : Nat → CrossbarRdIn)
             rcases bv1_cases st.sReg.m_axil_rready_reg with hMr | hMr
             · simp only [hMr, h01, Bool.false_and, Bool.false_or, Bool.not_false, Bool.true_and,
                 Bool.false_eq_true, ↓reduceIte] at hv ⊢
-              have hTv : st.sReg.temp_s_axil_rvalid_reg = 1#1 := by
-                rcases bv1_cases st.sReg.temp_s_axil_rvalid_reg with h | h <;> simp_all
-              exact hTReg hTv
+              exact hTReg (eq_of_beq ((bv1_ofBool_eq_one_iff _).mp hv))
             · simp only [hMr, beq_self_eq_true, Bool.true_and, Bool.not_true, Bool.false_and,
-                Bool.or_false, ↓reduceIte] at hv ⊢
-              have hRv : st.sFifo.fifo_rd_valid_reg = 1#1 := by
-                rcases bv1_cases st.sFifo.fifo_rd_valid_reg with h | h <;> simp_all
-              have hDec := hRdDec hRv
+                Bool.or_false, ↓reduceIte, bv1_ofBool_eq_one_iff, Bool.and_eq_true] at hv ⊢
+              have hDec := hRdDec (eq_of_beq hv.2)
               simp [hDec, axilRespDecerr]
         · intro hv
           have hNoE := hNoEco m
@@ -1409,17 +1404,8 @@ theorem qCrossbarRd_unmapped_decerr_trace_safe (inputs : Nat → CrossbarRdIn)
         · intro hv; simp [crossbarRdStepSpec, rSkidSliceEco13Spec, hRst] at hv
   refine ⟨qCrossbarRd_no_peri_trace inputs hNoPeri t,
           qCrossbarRd_no_mem_trace inputs hNoMem t, ?_⟩
-  have hCur := hP t
-  generalize hStEq : CrossbarRdState.ofQ
-    (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t) = st at hCur
-  have hToQ : st.toQ =
-      qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t := by
-    rw [← hStEq, CrossbarRdState.toQ_ofQ]
-  have hOut := congrArg Prod.snd (qCrossbarRd_step_eq st (inputs t))
-  dsimp only at hOut
-  simp only [qseq_outAt_eq]
-  rw [← hToQ, hOut]
-  exact hCur.2.2.2.1
+  rw [qCrossbarRd_outAt_eq_step]
+  exact (hP t).2.2.2.1
 
 /-- All-trace unmapped read DECERR safety (specialised to unconditional `s.rready = 1`;
 corollary of `qCrossbarRd_unmapped_decerr_trace_safe`). -/
@@ -1551,18 +1537,8 @@ theorem qCrossbarRd_peri_txn_forwards (addr : BitVec 32) (prot : BitVec 3)
     · exact absurd ⟨hPeri, hm⟩ (window_disjoint addr)
   intro idleIn reqIn rspIn inputs outAt
   have hOutEq : ∀ k, outAt k = (crossbarRdStepSpec (crossbarRdRun crossbarRdResetState inputs k)
-      (inputs k)).2 := by
-    intro k
-    have hR := qCrossbarRd_stateAt_eq_run crossbarRdResetState inputs k
-    have hToQ : (crossbarRdRun crossbarRdResetState inputs k).toQ =
-        qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k := by
-      rw [← hR, CrossbarRdState.toQ_ofQ]
-    have hS := congrArg Prod.snd
-      (qCrossbarRd_step_eq (crossbarRdRun crossbarRdResetState inputs k) (inputs k))
-    dsimp only at hS
-    change CrossbarRdOut.ofQ (qCrossbarRd.outAt _ _ k) = _
-    simp only [qseq_outAt_eq]
-    rw [← hToQ, hS]
+      (inputs k)).2 := fun k => by
+    dsimp only [outAt]; rw [qCrossbarRd_outAt_eq_step, qCrossbarRd_stateAt_eq_run]
   have hNoMem : ∀ k, (inputs k).s.ar.valid = 1#1 → inMemWindow (inputs k).s.ar.addr = false := by
     intro k hv
     by_cases h0 : k = 0
@@ -1692,18 +1668,8 @@ theorem qCrossbarRd_mem_txn_forwards (addr : BitVec 32) (prot : BitVec 3)
     · exact absurd ⟨hp, hMem⟩ (window_disjoint addr)
   intro idleIn reqIn rspIn inputs outAt
   have hOutEq : ∀ k, outAt k = (crossbarRdStepSpec (crossbarRdRun crossbarRdResetState inputs k)
-      (inputs k)).2 := by
-    intro k
-    have hR := qCrossbarRd_stateAt_eq_run crossbarRdResetState inputs k
-    have hToQ : (crossbarRdRun crossbarRdResetState inputs k).toQ =
-        qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k := by
-      rw [← hR, CrossbarRdState.toQ_ofQ]
-    have hS := congrArg Prod.snd
-      (qCrossbarRd_step_eq (crossbarRdRun crossbarRdResetState inputs k) (inputs k))
-    dsimp only at hS
-    change CrossbarRdOut.ofQ (qCrossbarRd.outAt _ _ k) = _
-    simp only [qseq_outAt_eq]
-    rw [← hToQ, hS]
+      (inputs k)).2 := fun k => by
+    dsimp only [outAt]; rw [qCrossbarRd_outAt_eq_step, qCrossbarRd_stateAt_eq_run]
   have hNoPeri : ∀ k, (inputs k).s.ar.valid = 1#1 → inPeriWindow (inputs k).s.ar.addr = false := by
     intro k hv
     by_cases h0 : k = 0
@@ -1827,18 +1793,8 @@ theorem qCrossbarRd_unmapped_txn_decerr (addr : BitVec 32) (prot : BitVec 3)
     simpa [inAnyWindow, Bool.or_eq_false_iff] using hUnmapped
   intro idleIn reqIn inputs outAt
   have hOutEq : ∀ k, outAt k = (crossbarRdStepSpec (crossbarRdRun crossbarRdResetState inputs k)
-      (inputs k)).2 := by
-    intro k
-    have hR := qCrossbarRd_stateAt_eq_run crossbarRdResetState inputs k
-    have hToQ : (crossbarRdRun crossbarRdResetState inputs k).toQ =
-        qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k := by
-      rw [← hR, CrossbarRdState.toQ_ofQ]
-    have hS := congrArg Prod.snd
-      (qCrossbarRd_step_eq (crossbarRdRun crossbarRdResetState inputs k) (inputs k))
-    dsimp only at hS
-    change CrossbarRdOut.ofQ (qCrossbarRd.outAt _ _ k) = _
-    simp only [qseq_outAt_eq]
-    rw [← hToQ, hS]
+      (inputs k)).2 := fun k => by
+    dsimp only [outAt]; rw [qCrossbarRd_outAt_eq_step, qCrossbarRd_stateAt_eq_run]
   have hAllUnm : ∀ k, (inputs k).s.ar.valid = 1#1 → inAnyWindow (inputs k).s.ar.addr = false := by
     intro k hv
     by_cases h0 : k = 0
@@ -2025,7 +1981,9 @@ private theorem preAcceptedRd_step (sa : CrossbarAddrRdState) (sAr : AxilAddr)
   · obtain ⟨rfl, rfl⟩ := hIdle rfl
     rcases bv1_cases ardy with rfl | rfl <;> rcases bv1_cases av with rfl | rfl <;>
       cases hP : inPeriWindow addr <;> cases hM : inMemWindow addr <;>
-      simp_all [crossbarAddrRdSpec, preAcceptedRd]
+      first
+      | (have h : (0#1 : BitVec 1) = 1#1 := hAct (Or.inr rfl); cases h)
+      | simp [crossbarAddrRdSpec, preAcceptedRd, hP, hM]
   · have hAr0 := hBusy rfl
     have hAv1 := hAct (Or.inl rfl)
     subst hAr0; subst hAv1
@@ -2048,7 +2006,11 @@ theorem sRegRdCount_step (sr : AxilRSkidSliceState) (rIn : AxilR) (sRReady : Bit
   rcases bv1_cases mr with rfl | rfl <;> rcases bv1_cases sv with rfl | rfl <;>
     rcases bv1_cases tv with rfl | rfl <;> rcases bv1_cases mv with rfl | rfl <;>
     rcases bv1_cases sRReady with rfl | rfl <;>
-    simp_all [rSkidSliceEco13Spec, skidSliceInv, sRegRdCount]
+    first
+    | exact absurd (hInv.1 rfl) (by decide)
+    | exact absurd (hInv.2 rfl) (by decide)
+    | exact absurd ⟨rfl, rfl, rfl⟩ hNoEco
+    | simp [rSkidSliceEco13Spec, skidSliceInv, sRegRdCount]
 
 /-- **All-Trace Read 1-Request-Yields-1-Response Conservation (under exact ECO #13
 non-backpressure, `<= std3`)**:
@@ -2426,15 +2388,7 @@ theorem qCrossbarRd_decerr_rready_erratum :
     fun k => qCrossbarRd_stateAt_eq_run crossbarRdResetState inputs k
   have hOut11 : outAt 11 =
       (crossbarRdStepSpec (crossbarRdRun crossbarRdResetState inputs 11) (inputs 11)).2 := by
-    have hToQ : (crossbarRdRun crossbarRdResetState inputs 11).toQ =
-        qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) 11 := by
-      rw [← hSt 11, CrossbarRdState.toQ_ofQ]
-    have hS := congrArg Prod.snd
-      (qCrossbarRd_step_eq (crossbarRdRun crossbarRdResetState inputs 11) (inputs 11))
-    dsimp only at hS
-    change CrossbarRdOut.ofQ (qCrossbarRd.outAt _ _ 11) = _
-    simp only [qseq_outAt_eq]
-    rw [← hToQ, hS]
+    dsimp only [outAt]; rw [qCrossbarRd_outAt_eq_step, qCrossbarRd_stateAt_eq_run]
   rw [hSt 11, hSt 12, hOut11, hRun 11 (by decide), hRun 12 (by decide)]
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 

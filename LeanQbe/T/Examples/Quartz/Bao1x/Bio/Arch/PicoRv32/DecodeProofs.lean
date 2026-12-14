@@ -249,11 +249,60 @@ theorem decodeStage1Live_word32 (w : BitVec 32) (h32 : w.extractLsb' 0 2 = 3#2) 
         decoded_rs2 := w.extractLsb' 20 5
         compressed_instr := 0#1 } := by
   unfold decodeStage1Live evalQFns Decode.decodeStage1Fn Decode.decodeStage1
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QType.structGetAt, QPath.upd, QType.structUpdAt, DecodeStage1Out.ofQ]
-  simp only [h32, beq_self_eq_true, bv1_ofBool_not, bv1_ofBool_and, bv1_ofBool_ite,
-    Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rfl
+  dsimp only [QFns.interp]
+  refine qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun m hm =>
+    qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun q hq =>
+    qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun isC hIsC =>
+    qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun op hOp =>
+    qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun f3_32 hF3_32 =>
+    qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun immJ32 hImmJ32 =>
+    qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun _ _ =>
+    qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun _ _ =>
+    qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun rd5 hRd5 => ?_
+  repeat refine qLet (P := fun res => DecodeStage1Out.ofQ res = _) fun _ _ => ?_
+  have hmEq : m = w := hm
+  have hqEq : q = 3#2 := by rw [hq, hmEq]; exact h32
+  have hIsCEq : isC = 0#1 := by rw [hIsC, hqEq]; rfl
+  have hOpEq : op = w.extractLsb' 0 7 := by rw [hOp, hmEq]; rfl
+  have hF3Eq : f3_32 = w.extractLsb' 12 3 := by rw [hF3_32, hmEq]; rfl
+  have hImmEq : immJ32 = (w.extractLsb' 31 1 ++ (w.extractLsb' 12 8 ++
+      (w.extractLsb' 20 1 ++ w.extractLsb' 21 10))).signExtend 31 := by rw [hImmJ32, hmEq]; rfl
+  have hRd5Eq : rd5 = w.extractLsb' 7 5 := by rw [hRd5, hmEq]; rfl
+  subst m q isC op f3_32 immJ32 rd5
+  dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.upd,
+    QType.structUpdAt, QType.default, QType.defaultStruct, DecodeStage1Out.ofQ]
+  rw [bv1_ofBool_and]; rfl
+
+private theorem bv1_and_eq_ofBool (a b : BitVec 1) :
+    (a &&& b) = BitVec.ofBool ((a != 0#1) && (b != 0#1)) := by
+  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> rfl
+
+private theorem bv1_or_eq_ofBool (a b : BitVec 1) :
+    (a ||| b) = BitVec.ofBool ((a != 0#1) || (b != 0#1)) := by
+  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> rfl
+
+private theorem bv1_and_ofBool_r (a : BitVec 1) (b : Bool) :
+    (a &&& BitVec.ofBool b) = BitVec.ofBool ((a != 0#1) && b) := by
+  rcases bv1_cases a with rfl | rfl <;> cases b <;> rfl
+
+private theorem bv1_or_ofBool_r (a : BitVec 1) (b : Bool) :
+    (a ||| BitVec.ofBool b) = BitVec.ofBool ((a != 0#1) || b) := by
+  rcases bv1_cases a with rfl | rfl <;> cases b <;> rfl
+
+private theorem bv1_eq_zero_iff_not_ne (x : BitVec 1) : (x == 0#1) = !(x != 0#1) := by
+  rcases bv1_cases x with rfl | rfl <;> rfl
+
+private theorem bv1_not_ne_zero (x : BitVec 1) :
+    (BitVec.ofBool (x == 0#1) != 0#1) = !(x != 0#1) := by
+  rcases bv1_cases x with rfl | rfl <;> rfl
+
+private theorem bv1_or_bne_zero (a b : BitVec 1) :
+    ((a ||| b) != 0#1) = ((a != 0#1) || (b != 0#1)) := by
+  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> rfl
+
+private theorem bv1_and3_ofBool (a : BitVec 1) (b c : Bool) :
+    (a &&& (BitVec.ofBool b &&& BitVec.ofBool c)) = BitVec.ofBool ((a != 0#1) && b && c) := by
+  rcases bv1_cases a with rfl | rfl <;> cases b <;> cases c <;> rfl
 
 /-- Exact symbolic stage-2 decode formula for any `(d, mq)`. -/
 theorem decodeStage2Live_eq (d : PicoDecState) (mq : BitVec 32) :
@@ -333,20 +382,120 @@ theorem decodeStage2Live_eq (d : PicoDecState) (mq : BitVec 32) :
         is_jalr_addi_slti_sltiu_xori_ori_andi := BitVec.ofBool isJalrAluImm
         decoded_imm := decImm } := by
   unfold decodeStage2Live evalQFns Decode.decodeStage2Fn Decode.decodeStage2
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QType.structGetAt, QPath.upd, QType.structUpdAt, DecodeStage2In.toQ,
-    DecodeStage2Out.ofQ, PicoDecState.toQ, PicoInstrFlow.toQ, PicoClassFlags.toQ,
+  dsimp only [QFns.interp]
+  refine qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun inp hInp =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun dV hdV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun flV hflV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun clV hclV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun mqV hmqV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun opV hopV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun f3V hf3V =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun f7V hf7V =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun f7zV hf7zV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun f7sV hf7sV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun isBrV hisBrV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun isLdV hisLdV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun isStV hisStV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun isAiV hisAiV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun isArV hisArV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun iSlliV hiSlliV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun iSrliV hiSrliV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun iSraiV hiSraiV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun iEcV hiEcV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun iFnV hiFnV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun isShV hisShV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun isJaiV hisJaiV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun immJV himmJV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun immUV himmUV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun immIV himmIV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun immBV himmBV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun immSV himmSV =>
+    qLet (P := fun res => DecodeStage2Out.ofQ res = _) fun decImmV hdecImmV => ?_
+  have hInpEq : inp = DecodeStage2In.toQ { dec := d, mem_rdata_q := mq } := hInp
+  have hdEq : dV = PicoDecState.toQ d := by rw [hdV, hInpEq]; rfl
+  have hflEq : flV = PicoInstrFlow.toQ d.flow := by rw [hflV, hdEq]; rfl
+  have hclEq : clV = PicoClassFlags.toQ d.cls := by rw [hclV, hdEq]; rfl
+  have hmqEq : mqV = mq := by rw [hmqV, hInpEq]; rfl
+  have hopEq : opV = mq.extractLsb' 0 7 := by rw [hopV, hmqEq]; rfl
+  have hf3Eq : f3V = mq.extractLsb' 12 3 := by rw [hf3V, hmqEq]; rfl
+  have hf7Eq : f7V = mq.extractLsb' 25 7 := by rw [hf7V, hmqEq]; rfl
+  have hf7zEq : f7zV = BitVec.ofBool (mq.extractLsb' 25 7 == 0#7) := by rw [hf7zV, hf7Eq]; rfl
+  have hf7sEq : f7sV = BitVec.ofBool (mq.extractLsb' 25 7 == 0x20#7) := by rw [hf7sV, hf7Eq]; rfl
+  have hBrEq : isBrV = d.cls.is_beq_bne_blt_bge_bltu_bgeu := by rw [hisBrV, hclEq]; rfl
+  have hLdEq : isLdV = d.cls.is_lb_lh_lw_lbu_lhu := by rw [hisLdV, hclEq]; rfl
+  have hStEq : isStV = d.cls.is_sb_sh_sw := by rw [hisStV, hclEq]; rfl
+  have hAiEq : isAiV = d.cls.is_alu_reg_imm := by rw [hisAiV, hclEq]; rfl
+  have hArEq : isArV = d.cls.is_alu_reg_reg := by rw [hisArV, hclEq]; rfl
+  subst inp dV flV clV mqV opV f3V f7V f7zV f7sV isBrV isLdV isStV isAiV isArV
+  have hiSlliEq : iSlliV = BitVec.ofBool
+      ((d.cls.is_alu_reg_imm != 0#1) && (mq.extractLsb' 12 3 == 1#3) &&
+       (mq.extractLsb' 25 7 == 0#7)) := by
+    rw [hiSlliV]; dsimp only [QExpr.interp, QBinop.interp]
+    rw [bv1_ofBool_and, bv1_and_ofBool_r, Bool.and_assoc]
+  have hiSrliEq : iSrliV = BitVec.ofBool
+      ((d.cls.is_alu_reg_imm != 0#1) && (mq.extractLsb' 12 3 == 5#3) &&
+       (mq.extractLsb' 25 7 == 0#7)) := by
+    rw [hiSrliV]; dsimp only [QExpr.interp, QBinop.interp]
+    rw [bv1_ofBool_and, bv1_and_ofBool_r, Bool.and_assoc]
+  have hiSraiEq : iSraiV = BitVec.ofBool
+      ((d.cls.is_alu_reg_imm != 0#1) && (mq.extractLsb' 12 3 == 5#3) &&
+       (mq.extractLsb' 25 7 == 0x20#7)) := by
+    rw [hiSraiV]; dsimp only [QExpr.interp, QBinop.interp]
+    rw [bv1_ofBool_and, bv1_and_ofBool_r, Bool.and_assoc]
+  have hiEcEq : iEcV = BitVec.ofBool
+      (((mq.extractLsb' 0 7 == 0x73#7) && (mq.extractLsb' 21 11 == 0#11) &&
+        (mq.extractLsb' 7 13 == 0#13)) || (mq.extractLsb' 0 16 == 0x9002#16)) := by
+    rw [hiEcV]; dsimp only [QExpr.interp, QBinop.interp, QUnop.interp]
+    rw [bv1_ofBool_and, bv1_ofBool_and, bv1_ofBool_or, Bool.and_assoc]
+  have hiFnEq : iFnV = BitVec.ofBool
+      ((mq.extractLsb' 0 7 == 0x0f#7) && (mq.extractLsb' 12 3 == 0#3)) := by
+    rw [hiFnV]; exact bv1_ofBool_and _ _
+  have hisShEq : isShV = BitVec.ofBool
+      (((d.cls.is_alu_reg_imm != 0#1) && (mq.extractLsb' 12 3 == 1#3) &&
+        (mq.extractLsb' 25 7 == 0#7)) ||
+       ((d.cls.is_alu_reg_imm != 0#1) && (mq.extractLsb' 12 3 == 5#3) &&
+        (mq.extractLsb' 25 7 == 0#7)) ||
+       ((d.cls.is_alu_reg_imm != 0#1) && (mq.extractLsb' 12 3 == 5#3) &&
+        (mq.extractLsb' 25 7 == 0x20#7))) := by
+    rw [hisShV, hiSlliEq, hiSrliEq, hiSraiEq]; dsimp only [QExpr.interp, QBinop.interp]
+    rw [bv1_ofBool_or, bv1_ofBool_or, Bool.or_assoc]
+  have hisJaiEq : isJaiV = BitVec.ofBool ((d.flow.instr_jalr != 0#1) ||
+      ((d.cls.is_alu_reg_imm != 0#1) && ((mq.extractLsb' 12 3 == 0#3) ||
+        (mq.extractLsb' 12 3 == 2#3) || (mq.extractLsb' 12 3 == 3#3) ||
+        (mq.extractLsb' 12 3 == 4#3) || (mq.extractLsb' 12 3 == 6#3) ||
+        (mq.extractLsb' 12 3 == 7#3)))) := by
+    rw [hisJaiV]
+    dsimp only [QExpr.interp, QBinop.interp, QPath.get, QType.structGetAt, PicoInstrFlow.toQ]
+    rw [bv1_ofBool_or, bv1_ofBool_or, bv1_ofBool_or, bv1_ofBool_or, bv1_ofBool_or,
+      bv1_and_ofBool_r, bv1_or_ofBool_r]
+    simp only [Bool.or_assoc]
+  have himmJEq : immJV = d.decoded_imm_j_hi ++ 0#1 := himmJV
+  have himmUEq : immUV = mq.extractLsb' 12 20 ++ 0#12 := himmUV
+  have himmIEq : immIV = (mq.extractLsb' 20 12).signExtend 32 := himmIV
+  have himmBEq : immBV =
+      (mq.extractLsb' 31 1 ++ (mq.extractLsb' 7 1 ++ (mq.extractLsb' 25 6 ++
+        (mq.extractLsb' 8 4 ++ 0#1)))).signExtend 32 := himmBV
+  have himmSEq : immSV = (mq.extractLsb' 25 7 ++ mq.extractLsb' 7 5).signExtend 32 := himmSV
+  have hdecImmEq : decImmV = (if d.flow.instr_jal != 0#1 then d.decoded_imm_j_hi ++ 0#1
+      else if (d.flow.instr_lui != 0#1) || (d.flow.instr_auipc != 0#1) then
+        mq.extractLsb' 12 20 ++ 0#12
+      else if (d.flow.instr_jalr != 0#1) || (d.cls.is_lb_lh_lw_lbu_lhu != 0#1) ||
+          (d.cls.is_alu_reg_imm != 0#1) then (mq.extractLsb' 20 12).signExtend 32
+      else if d.cls.is_beq_bne_blt_bge_bltu_bgeu != 0#1 then
+        (mq.extractLsb' 31 1 ++ (mq.extractLsb' 7 1 ++ (mq.extractLsb' 25 6 ++
+          (mq.extractLsb' 8 4 ++ 0#1)))).signExtend 32
+      else if d.cls.is_sb_sh_sw != 0#1 then
+        (mq.extractLsb' 25 7 ++ mq.extractLsb' 7 5).signExtend 32
+      else 0#32) := by
+    rw [hdecImmV, himmJEq, himmUEq, himmIEq, himmBEq, himmSEq]
+    dsimp only [QExpr.interp, QBinop.interp, QPath.get, QType.structGetAt, PicoInstrFlow.toQ]
+    simp only [bv1_or_eq_ofBool, bv1_ofBool_bne_zero, Bool.or_assoc]; rfl
+  rw [hiSlliEq, hiSrliEq, hiSraiEq, hiEcEq, hiFnEq, hisShEq, hisJaiEq, hdecImmEq]
+  dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.upd,
+    QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp, DecodeStage2Out.qtype,
+    PicoInstrMem.qtype, PicoInstrAluImm.qtype, PicoInstrAluReg.qtype, DecodeStage2Out.ofQ,
     PicoInstrMem.ofQ, PicoInstrAluImm.ofQ, PicoInstrAluReg.ofQ]
-  rcases d with ⟨rd, rs1, rs2, imm, immJ, trig, ptrig, compr,
-    ⟨fLui, fAui, fJal, fJalr, fBeq, fBne, fBlt, fBge, fBltu, fBgeu, fEc, fFn⟩,
-    m, ai, ar,
-    ⟨cLaj, cLd, cSh, cJai, cSt, cAdd, cSlt, cSltu, cBr, cLu, cAi, cAr, cCmp⟩⟩
-  dsimp only
-  rw [bv1_eq_ofBool fLui, bv1_eq_ofBool fAui, bv1_eq_ofBool fJal, bv1_eq_ofBool fJalr,
-      bv1_eq_ofBool cBr, bv1_eq_ofBool cLd, bv1_eq_ofBool cSt, bv1_eq_ofBool cAi,
-      bv1_eq_ofBool cAr]
-  simp only [bv1_ofBool_and, bv1_ofBool_or, bv1_ofBool_bne_zero, Bool.and_assoc, Bool.or_assoc]
-  rfl
+  simp only [bv1_and_ofBool_r, bv1_ofBool_bne_zero, Bool.and_assoc, Bool.or_assoc]
 
 /-- Exact symbolic formula for `instrTrapLive`. -/
 theorem instrTrapLive_eq (d : PicoDecState) :
@@ -372,27 +521,57 @@ theorem instrTrapLive_eq (d : PicoDecState) :
         (ar.instr_and != 0#1)
       BitVec.ofBool (!(anyFlow || anyMem || anyAi || anyAr)) := by
   unfold instrTrapLive evalQFns Decode.instrTrapFn Decode.instrTrap
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QType.structGetAt, PicoDecState.toQ, PicoInstrFlow.toQ, PicoInstrMem.toQ,
-    PicoInstrAluImm.toQ, PicoInstrAluReg.toQ]
-  rcases d with ⟨_, _, _, _, _, _, _, _,
-    ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, _, f12⟩,
-    ⟨m1, m2, m3, m4, m5, m6, m7, m8⟩,
-    ⟨i1, i2, i3, i4, i5, i6, i7, i8, i9⟩,
-    ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10⟩, _⟩
-  dsimp only
-  rw [bv1_eq_ofBool f1, bv1_eq_ofBool f2, bv1_eq_ofBool f3, bv1_eq_ofBool f4,
-      bv1_eq_ofBool f5, bv1_eq_ofBool f6, bv1_eq_ofBool f7, bv1_eq_ofBool f8,
-      bv1_eq_ofBool f9, bv1_eq_ofBool f10, bv1_eq_ofBool f12,
-      bv1_eq_ofBool m1, bv1_eq_ofBool m2, bv1_eq_ofBool m3, bv1_eq_ofBool m4,
-      bv1_eq_ofBool m5, bv1_eq_ofBool m6, bv1_eq_ofBool m7, bv1_eq_ofBool m8,
-      bv1_eq_ofBool i1, bv1_eq_ofBool i2, bv1_eq_ofBool i3, bv1_eq_ofBool i4,
-      bv1_eq_ofBool i5, bv1_eq_ofBool i6, bv1_eq_ofBool i7, bv1_eq_ofBool i8,
-      bv1_eq_ofBool i9,
-      bv1_eq_ofBool r1, bv1_eq_ofBool r2, bv1_eq_ofBool r3, bv1_eq_ofBool r4,
-      bv1_eq_ofBool r5, bv1_eq_ofBool r6, bv1_eq_ofBool r7, bv1_eq_ofBool r8,
-      bv1_eq_ofBool r9, bv1_eq_ofBool r10]
-  simp only [bv1_ofBool_or, bv1_ofBool_not, bv1_ofBool_bne_zero, Bool.or_assoc]
+  dsimp only [QFns.interp]
+  refine qLet (P := fun res => res = _) fun dV hdV =>
+    qLet (P := fun res => res = _) fun flV hflV =>
+    qLet (P := fun res => res = _) fun mV hmV =>
+    qLet (P := fun res => res = _) fun aiV haiV =>
+    qLet (P := fun res => res = _) fun arV harV =>
+    qLet (P := fun res => res = _) fun af haf =>
+    qLet (P := fun res => res = _) fun am ham =>
+    qLet (P := fun res => res = _) fun aai haai =>
+    qLet (P := fun res => res = _) fun aar haar => ?_
+  have hdEq : dV = PicoDecState.toQ d := hdV
+  have hflEq : flV = PicoInstrFlow.toQ d.flow := by rw [hflV, hdEq]; rfl
+  have hmEq : mV = PicoInstrMem.toQ d.mem := by rw [hmV, hdEq]; rfl
+  have haiEq : aiV = PicoInstrAluImm.toQ d.aluImm := by rw [haiV, hdEq]; rfl
+  have harEq : arV = PicoInstrAluReg.toQ d.aluReg := by rw [harV, hdEq]; rfl
+  subst dV flV mV aiV arV
+  have hafEq : af = BitVec.ofBool ((d.flow.instr_lui != 0#1) || (d.flow.instr_auipc != 0#1) ||
+      (d.flow.instr_jal != 0#1) || (d.flow.instr_jalr != 0#1) || (d.flow.instr_beq != 0#1) ||
+      (d.flow.instr_bne != 0#1) || (d.flow.instr_blt != 0#1) || (d.flow.instr_bge != 0#1) ||
+      (d.flow.instr_bltu != 0#1) || (d.flow.instr_bgeu != 0#1) || (d.flow.instr_fence != 0#1)) := by
+    rw [haf]
+    dsimp only [QExpr.interp, QBinop.interp, QPath.get, QType.structGetAt,
+      PicoInstrFlow.toQ, QType.interp]
+    rw [bv1_or_eq_ofBool]; simp only [bv1_or_bne_zero, Bool.or_assoc]
+  have hamEq : am = BitVec.ofBool ((d.mem.instr_lb != 0#1) || (d.mem.instr_lh != 0#1) ||
+      (d.mem.instr_lw != 0#1) || (d.mem.instr_lbu != 0#1) || (d.mem.instr_lhu != 0#1) ||
+      (d.mem.instr_sb != 0#1) || (d.mem.instr_sh != 0#1) || (d.mem.instr_sw != 0#1)) := by
+    rw [ham]
+    dsimp only [QExpr.interp, QBinop.interp, QPath.get, QType.structGetAt,
+      PicoInstrMem.toQ, QType.interp]
+    rw [bv1_or_eq_ofBool]; simp only [bv1_or_bne_zero, Bool.or_assoc]
+  have haaiEq : aai = BitVec.ofBool ((d.aluImm.instr_addi != 0#1) || (d.aluImm.instr_slti != 0#1) ||
+      (d.aluImm.instr_sltiu != 0#1) || (d.aluImm.instr_xori != 0#1) ||
+      (d.aluImm.instr_ori != 0#1) || (d.aluImm.instr_andi != 0#1) ||
+      (d.aluImm.instr_slli != 0#1) || (d.aluImm.instr_srli != 0#1) ||
+      (d.aluImm.instr_srai != 0#1)) := by
+    rw [haai]
+    dsimp only [QExpr.interp, QBinop.interp, QPath.get, QType.structGetAt,
+      PicoInstrAluImm.toQ, QType.interp]
+    rw [bv1_or_eq_ofBool]; simp only [bv1_or_bne_zero, Bool.or_assoc]
+  have haarEq : aar = BitVec.ofBool ((d.aluReg.instr_add != 0#1) || (d.aluReg.instr_sub != 0#1) ||
+      (d.aluReg.instr_sll != 0#1) || (d.aluReg.instr_slt != 0#1) || (d.aluReg.instr_sltu != 0#1) ||
+      (d.aluReg.instr_xor != 0#1) || (d.aluReg.instr_srl != 0#1) || (d.aluReg.instr_sra != 0#1) ||
+      (d.aluReg.instr_or != 0#1) || (d.aluReg.instr_and != 0#1)) := by
+    rw [haar]
+    dsimp only [QExpr.interp, QBinop.interp, QPath.get, QType.structGetAt,
+      PicoInstrAluReg.toQ, QType.interp]
+    rw [bv1_or_eq_ofBool]; simp only [bv1_or_bne_zero, Bool.or_assoc]
+  rw [hafEq, hamEq, haaiEq, haarEq]
+  dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QType.interp]
+  simp only [bv1_ofBool_or, bv1_ofBool_not, Bool.or_assoc]
 
 /-- Exact symbolic step equation for `stepDecodeLive`. -/
 theorem stepDecodeLive_eq (inp : StepDecodeIn) :
@@ -580,6 +759,7 @@ theorem stepDecodeLive_eq (inp : StepDecodeIn) :
   subst h1 h2 h3 h4 h5 h6 hs2AiEq hzeroArEq
   generalize
     ((inp.dec.decoder_trigger != 0#1) && !(inp.dec.decoder_pseudo_trigger != 0#1)) = b2 at *
+  rcases inp with ⟨rstn, dec, pcpi, mq, mlat, t1, nt, np⟩
   change ({ dec := PicoDecState.ofQ decNext, pcpi_insn := pcpiNext } : StepDecodeOut) = _
   have hD : PicoDecState.ofQ decNext =
       { decoded_rd := (PicoDecState.ofQ decNext).decoded_rd
@@ -594,60 +774,41 @@ theorem stepDecodeLive_eq (inp : StepDecodeIn) :
         mem := PicoInstrMem.ofQ memNext
         aluImm := PicoInstrAluImm.ofQ aiNext
         aluReg := PicoInstrAluReg.ofQ arNext
-        cls := PicoClassFlags.ofQ clsNext } := by rw [hdecNext]; rfl
-  rw [hD]
+        cls := PicoClassFlags.ofQ clsNext } := by
+    rw [hdecNext]
+    dsimp only [QEExpr.interp, QExpr.interp, QPath.upd, QType.structUpdAt, QType.structGetAt,
+      PicoDecState.qtype, PicoDecState.ofQ, PicoDecState.toQ]
   congr 1
-  · rcases inp with ⟨rstn, dec, pcpi, mq, mlat, t1, nt, np⟩
-    dsimp only
-    congr 1
-    · rcases bv1_cases t1 with rfl | rfl <;> (rw [hdecNext]; rfl)
-    · rcases bv1_cases t1 with rfl | rfl <;> (rw [hdecNext]; rfl)
-    · rcases bv1_cases t1 with rfl | rfl <;> (rw [hdecNext]; rfl)
-    · cases b2 <;> (rw [hdecNext]; rfl)
-    · rcases bv1_cases t1 with rfl | rfl <;> (rw [hdecNext]; rfl)
-    · rw [hdecNext]; rfl
-    · rw [hdecNext]; rfl
-    · rcases bv1_cases t1 with rfl | rfl <;> (rw [hdecNext]; rfl)
-    · dsimp only [PicoInstrFlow.ofQ]; congr 1
-      · rcases bv1_cases t1 with rfl | rfl <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases t1 with rfl | rfl <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases t1 with rfl | rfl <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases t1 with rfl | rfl <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [hflNext]; rfl)
-      · cases b2 <;> (rw [hflNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [hflNext]; rfl)
+  · rw [hD]; congr 1
+    all_goals try (
+      rw [hdecNext]
+      dsimp only [QEExpr.interp, QExpr.interp, QPath.get, QPath.upd, QType.structGetAt,
+        QType.structUpdAt, PicoDecState.qtype, PicoDecState.ofQ, PicoDecState.toQ,
+        DecodeStage1Out.qtype, DecodeStage1Out.toQ, DecodeStage2Out.qtype, DecodeStage2Out.toQ,
+        StepDecodeIn.qtype, StepDecodeIn.toQ]
+      first | done | rfl | (simp only [bv1_ofBool_ne_zero]; done))
+    · rw [hflNext]
+      dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.interp,
+        PicoInstrFlow.qtype, DecodeStage1Out.qtype, DecodeStage2Out.qtype, StepDecodeIn.qtype,
+        PicoInstrFlow.ofQ, PicoInstrFlow.toQ, DecodeStage1Out.toQ, DecodeStage2Out.toQ,
+        StepDecodeIn.toQ]
+      simp only [bv1_ofBool_ne_zero, bv1_eq_zero_iff_not_ne]; rfl
     · cases b2 <;> (rw [hmemNext]; rfl)
-    · dsimp only [PicoInstrAluImm.ofQ]; congr 1
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [haiNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [haiNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [haiNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [haiNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [haiNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [haiNext]; rfl)
-      · cases b2 <;> (rw [haiNext]; rfl)
-      · cases b2 <;> (rw [haiNext]; rfl)
-      · cases b2 <;> (rw [haiNext]; rfl)
+    · rw [haiNext]
+      dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.interp,
+        PicoInstrAluImm.qtype, PicoInstrAluImm.ofQ, PicoInstrAluImm.toQ,
+        StepDecodeIn.qtype, StepDecodeIn.toQ]
+      simp only [bv1_ofBool_ne_zero, bv1_eq_zero_iff_not_ne]; rfl
     · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [harNext]; rfl)
-    · dsimp only [PicoClassFlags.ofQ]; congr 1
-      · rw [hclsNext]; rfl
-      · rcases bv1_cases t1 with rfl | rfl <;> (rw [hclsNext]; rfl)
-      · cases b2 <;> (rw [hclsNext]; rfl)
-      · cases b2 <;> (rw [hclsNext]; rfl)
-      · rcases bv1_cases t1 with rfl | rfl <;> (rw [hclsNext]; rfl)
-      · cases b2 <;> (rw [hclsNext]; rfl)
-      · rw [hclsNext]; rfl
-      · rw [hclsNext]; rfl
-      · rcases bv1_cases rstn with rfl | rfl <;> rcases bv1_cases t1 with rfl | rfl <;>
-          (rw [hclsNext]; rfl)
-      · rw [hclsNext]; rfl
-      · rcases bv1_cases t1 with rfl | rfl <;> (rw [hclsNext]; rfl)
-      · rcases bv1_cases t1 with rfl | rfl <;> (rw [hclsNext]; rfl)
-      · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [hclsNext]; rfl)
+    · rw [hclsNext]
+      dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.interp,
+        PicoClassFlags.qtype, DecodeStage1Out.qtype, DecodeStage2Out.qtype, StepDecodeIn.qtype,
+        PicoClassFlags.ofQ, PicoClassFlags.toQ, DecodeStage1Out.toQ, DecodeStage2Out.toQ,
+        StepDecodeIn.toQ]
+      simp only [bv1_ofBool_ne_zero, bv1_eq_zero_iff_not_ne]; rfl
   · cases b2 <;> (rw [hpcpiNext]; rfl)
 
 /-- Canonical stage-1 `PicoDecState` wrapper from `s1 : DecodeStage1Out`. -/
@@ -876,9 +1037,14 @@ theorem decodePipe2_word32 (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
   rw [expandRvcMemLive_word32 _ _ _ _ h32, decodeStage1Live_word32 _ h32,
       decodeStage2Live_eq] at hp
   dsimp only [mkStage1Dec] at hp
-  simp only [bv1_ofBool_bne_zero, bv1_ofBool_or, hNe9002, Bool.or_false, Bool.or_assoc] at hp ⊢
   rcases hp with ⟨hP, hRd, hRs1, hRs2, hImm, hImmJ, _, _, hCmp, hFl, hMem, hAi, hAr,
     hLaj, hLd, hSh, hJai, hSt, hBr, hCAi, hCAr⟩
+  simp only [bv1_ofBool_bne_zero] at hImm
+  rw [bv1_ofBool_bne_zero, hNe9002, Bool.or_false] at hFl
+  rw [bv1_ofBool_bne_zero, bv1_ofBool_bne_zero] at hMem
+  rw [bv1_ofBool_bne_zero] at hAi hAr hSh
+  rw [bv1_ofBool_bne_zero, bv1_ofBool_bne_zero] at hJai
+  rw [bv1_ofBool_or, bv1_ofBool_or, ← Bool.or_assoc] at hLaj
   exact ⟨hP, hRd, hRs1, hRs2, hImm, hImmJ, hCmp, hFl, hMem, hAi, hAr,
     hLaj, hLd, hSh, hJai, hSt, hBr, hCAi, hCAr⟩
 
@@ -1070,6 +1236,64 @@ private theorem op_low2_32 {w : BitVec 32} {op : BitVec 7}
   have := bv_extract_extract w (s1 := 0) (len1 := 7) (s2 := 0) (len2 := 2) (by decide)
   rw [hop, hlo] at this; exact this.symm
 
+private def word32TrapFn (op : BitVec 7) (f3 : BitVec 3) (f7 : BitVec 7) : BitVec 1 :=
+  let f7z := f7 == 0#7; let f7s := f7 == 0x20#7
+  let isBr := op == 0x63#7; let isLd := op == 0x03#7; let isSt := op == 0x23#7
+  let isAi := op == 0x13#7; let isAr := op == 0x33#7
+  let anyFlow := (op == 0x37#7) || (op == 0x17#7) || (op == 0x6f#7) ||
+    ((op == 0x67#7) && (f3 == 0#3)) ||
+    (isBr && (f3 == 0#3)) || (isBr && (f3 == 1#3)) || (isBr && (f3 == 4#3)) ||
+    (isBr && (f3 == 5#3)) || (isBr && (f3 == 6#3)) || (isBr && (f3 == 7#3)) ||
+    ((op == 0x0f#7) && (f3 == 0#3))
+  let anyMem := (isLd && (f3 == 0#3)) || (isLd && (f3 == 1#3)) || (isLd && (f3 == 2#3)) ||
+    (isLd && (f3 == 4#3)) || (isLd && (f3 == 5#3)) ||
+    (isSt && (f3 == 0#3)) || (isSt && (f3 == 1#3)) || (isSt && (f3 == 2#3))
+  let anyAi := (isAi && (f3 == 0#3)) || (isAi && (f3 == 2#3)) || (isAi && (f3 == 3#3)) ||
+    (isAi && (f3 == 4#3)) || (isAi && (f3 == 6#3)) || (isAi && (f3 == 7#3)) ||
+    (isAi && (f3 == 1#3) && f7z) || (isAi && (f3 == 5#3) && f7z) || (isAi && (f3 == 5#3) && f7s)
+  let anyAr := (isAr && (f3 == 0#3) && f7z) || (isAr && (f3 == 0#3) && f7s) ||
+    (isAr && (f3 == 1#3) && f7z) || (isAr && (f3 == 2#3) && f7z) || (isAr && (f3 == 3#3) && f7z) ||
+    (isAr && (f3 == 4#3) && f7z) || (isAr && (f3 == 5#3) && f7z) || (isAr && (f3 == 5#3) && f7s) ||
+    (isAr && (f3 == 6#3) && f7z) || (isAr && (f3 == 7#3) && f7z)
+  BitVec.ofBool (!(anyFlow || anyMem || anyAi || anyAr))
+
+private theorem instrTrapLive_word32 (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
+    (h32 : w.extractLsb' 0 2 = 3#2) :
+    instrTrapLive (decodePipe2 dec0 pcpi0 curMq w).dec =
+      word32TrapFn (w.extractLsb' 0 7) (w.extractLsb' 12 3) (w.extractLsb' 25 7) := by
+  have hp := decodePipe2_word32 dec0 pcpi0 curMq w h32
+  rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
+  rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  simp only [word32TrapFn, bv1_ofBool_bne_zero]
+
+private theorem word32_pcpi (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
+    (h32 : w.extractLsb' 0 2 = 3#2) :
+    (decodePipe2 dec0 pcpi0 curMq w).pcpi_insn = w :=
+  (decodePipe2_word32 dec0 pcpi0 curMq w h32).1
+
+private theorem word32_regs (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
+    (h32 : w.extractLsb' 0 2 = 3#2) :
+    let d := (decodePipe2 dec0 pcpi0 curMq w).dec
+    d.decoded_rd = w.extractLsb' 7 5 ∧ d.decoded_rs1 = w.extractLsb' 15 5 ∧
+    d.decoded_rs2 = w.extractLsb' 20 5 ∧ d.compressed_instr = 0#1 := by
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with ⟨_, h1, h2, h3, _, _, h4, _⟩
+  exact ⟨h1, h2, h3, h4⟩
+
+private theorem word32_ecall (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
+    (h32 : w.extractLsb' 0 2 = 3#2) :
+    (decodePipe2 dec0 pcpi0 curMq w).dec.flow.instr_ecall_ebreak =
+      BitVec.ofBool ((w.extractLsb' 0 7 == 0x73#7) &&
+        (w.extractLsb' 21 11 == 0#11) && (w.extractLsb' 7 13 == 0#13)) := by
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with ⟨_, _, _, _, _, _, _, hFl, _⟩
+  rw [hFl]
+
+private theorem word32_fence (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
+    (h32 : w.extractLsb' 0 2 = 3#2) :
+    (decodePipe2 dec0 pcpi0 curMq w).dec.flow.instr_fence =
+      BitVec.ofBool ((w.extractLsb' 0 7 == 0x0f#7) && (w.extractLsb' 12 3 == 0#3)) := by
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with ⟨_, _, _, _, _, _, _, hFl, _⟩
+  rw [hFl]
+
 /-! ## 5. Complete RV32I Decoded Control-Signal Lemmas (All 38 Forms) -/
 
 /-- `LUI rd, imm20`: exact 2-cycle decoded control signals (`instr_lui = 1`, `instrTrap = 0`). -/
@@ -1084,15 +1308,13 @@ theorem decode_lui (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.compressed_instr = 0#1 ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hrd, himm⟩ :
-      w.extractLsb' 0 7 = opLui ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 20 = imm20 :=
-    encU_fields imm20 rd opLui
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, hRd, _, _, hImm, _, hCmp, hFl, hMem, hAi, hAr, hLaj, _, _, _, _, _, _, _⟩
-  simp only [hop, hrd, himm] at hRd hImm hFl hMem hAi hAr hLaj
-  exact ⟨by rw [hFl]; rfl, by rw [hLaj]; rfl, hRd, by rw [hImm]; rfl, hCmp,
-    by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl⟩
+  have ⟨hop, hrd, himm⟩ := encU_fields imm20 rd opLui
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, hRd, _, _, hImm, _, hCmp, hFl, _, _, _, hLaj, _⟩
+  dsimp only [w] at hRd hImm hFl hLaj
+  exact ⟨by rw [hFl, hop]; rfl, by rw [hLaj, hop]; rfl, hRd.trans hrd,
+    by rw [hImm, hop, himm]; rfl, hCmp, by rw [instrTrapLive_word32 _ _ _ _ h32, hop]; rfl⟩
 
 /-- `AUIPC rd, imm20`: exact 2-cycle decoded control signals (`instr_auipc = 1`, `instrTrap = 0`).
 -/
@@ -1107,15 +1329,13 @@ theorem decode_auipc (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.compressed_instr = 0#1 ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hrd, himm⟩ :
-      w.extractLsb' 0 7 = opAuipc ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 20 = imm20 :=
-    encU_fields imm20 rd opAuipc
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, hRd, _, _, hImm, _, hCmp, hFl, hMem, hAi, hAr, hLaj, _, _, _, _, _, _, _⟩
-  simp only [hop, hrd, himm] at hRd hImm hFl hMem hAi hAr hLaj
-  exact ⟨by rw [hFl]; rfl, by rw [hLaj]; rfl, hRd, by rw [hImm]; rfl, hCmp,
-    by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl⟩
+  have ⟨hop, hrd, himm⟩ := encU_fields imm20 rd opAuipc
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, hRd, _, _, hImm, _, hCmp, hFl, _, _, _, hLaj, _⟩
+  dsimp only [w] at hRd hImm hFl hLaj
+  exact ⟨by rw [hFl, hop]; rfl, by rw [hLaj, hop]; rfl, hRd.trans hrd,
+    by rw [hImm, hop, himm]; rfl, hCmp, by rw [instrTrapLive_word32 _ _ _ _ h32, hop]; rfl⟩
 
 /-- `JAL rd, imm21`: exact 2-cycle decoded control signals (`instr_jal = 1`, `instrTrap = 0`). -/
 theorem decode_jal (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
@@ -1130,18 +1350,15 @@ theorem decode_jal (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.compressed_instr = 0#1 ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hrd, himmJ⟩ :
-      w.extractLsb' 0 7 = opJal ∧ w.extractLsb' 7 5 = rd ∧
-      (w.extractLsb' 31 1 ++ (w.extractLsb' 12 8 ++
-        (w.extractLsb' 20 1 ++ w.extractLsb' 21 10))) = imm21.extractLsb' 1 20 :=
-    encJ_fields imm21 rd
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, hRd, _, _, hImm, hImmJ, hCmp, hFl, hMem, hAi, hAr, hLaj, _, _, _, _, _, _, _⟩
-  simp only [hop, hrd, himmJ] at hRd hImm hImmJ hFl hMem hAi hAr hLaj
-  exact ⟨by rw [hFl]; rfl, by rw [hLaj]; rfl, hRd, hImmJ,
-    by rw [hImm]; exact bv_sext_31_append_zero (imm21.extractLsb' 1 20), hCmp,
-    by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl⟩
+  have ⟨hop, hrd, himmJ⟩ := encJ_fields imm21 rd
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, hRd, _, _, hImm, hImmJ, hCmp, hFl, _, _, _, hLaj, _⟩
+  dsimp only [w] at hRd hImm hImmJ hFl hLaj
+  exact ⟨by rw [hFl, hop]; rfl, by rw [hLaj, hop]; rfl, hRd.trans hrd,
+    by rw [hImmJ, himmJ],
+    by rw [hImm, hop, himmJ]; exact bv_sext_31_append_zero _,
+    hCmp, by rw [instrTrapLive_word32 _ _ _ _ h32, hop]; rfl⟩
 
 /-- `JALR rd, rs1, imm12`: exact 2-cycle decoded control signals (`instr_jalr = 1`,
 `instrTrap = 0`). -/
@@ -1157,18 +1374,14 @@ theorem decode_jalr (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.compressed_instr = 0#1 ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hrd, hf3, hrs1, himm, _, _⟩ :
-      w.extractLsb' 0 7 = opJalr ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 3 = 0#3 ∧
-      w.extractLsb' 15 5 = rs1 ∧ w.extractLsb' 20 12 = imm12 ∧
-      w.extractLsb' 20 5 = imm12.extractLsb' 0 5 ∧
-      w.extractLsb' 25 7 = imm12.extractLsb' 5 7 :=
-    encI_fields imm12 rs1 0#3 rd opJalr
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, hRd, hRs1, _, hImm, _, hCmp, hFl, hMem, hAi, hAr, _, _, _, hJai, _, _, _, _⟩
-  simp only [hop, hrd, hf3, hrs1, himm] at hRd hRs1 hImm hFl hMem hAi hAr hJai
-  exact ⟨by rw [hFl]; rfl, by rw [hJai]; rfl, hRd, hRs1, by rw [hImm]; rfl, hCmp,
-    by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl⟩
+  have ⟨hop, hrd, hf3, hrs1, himm, _, _⟩ := encI_fields imm12 rs1 0#3 rd opJalr
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, hRd, hRs1, _, hImm, _, hCmp, hFl, _, _, _, _, _, _, hJai, _⟩
+  dsimp only [w] at hRd hRs1 hImm hFl hJai
+  exact ⟨by rw [hFl, hop, hf3]; rfl, by rw [hJai, hop, hf3]; rfl, hRd.trans hrd, hRs1.trans hrs1,
+    by rw [hImm, hop, hf3, himm]; rfl, hCmp,
+    by rw [instrTrapLive_word32 _ _ _ _ h32, hop, hf3]; rfl⟩
 
 /-- All 6 RV32I conditional branches (`BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, `BGEU`). -/
 theorem decode_branch (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
@@ -1188,19 +1401,16 @@ theorem decode_branch (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.decoded_imm = (imm13.extractLsb' 1 12 ++ 0#1).signExtend 32 ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hF3, hrs1, hrs2, himmB⟩ :
-      w.extractLsb' 0 7 = opBranch ∧ w.extractLsb' 12 3 = f3 ∧
-      w.extractLsb' 15 5 = rs1 ∧ w.extractLsb' 20 5 = rs2 ∧
-      (w.extractLsb' 31 1 ++ (w.extractLsb' 7 1 ++ (w.extractLsb' 25 6 ++
-        (w.extractLsb' 8 4 ++ 0#1)))) = (imm13.extractLsb' 1 12 ++ 0#1) :=
-    encB_fields imm13 rs2 rs1 f3
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, _, hRs1, hRs2, hImm, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, hBr, _, _⟩
-  simp only [hop, hF3, hrs1, hrs2, himmB] at hRs1 hRs2 hImm hFl hMem hAi hAr hBr
-  refine ⟨by rw [hBr]; rfl, by rw [hFl]; rfl, by rw [hFl]; rfl, by rw [hFl]; rfl,
-    by rw [hFl]; rfl, by rw [hFl]; rfl, by rw [hFl]; rfl, hRs1, hRs2, by rw [hImm]; rfl, ?_⟩
-  rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  have ⟨hop, hF3, hrs1, hrs2, himmB⟩ := encB_fields imm13 rs2 rs1 f3
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, _, hRs1, hRs2, hImm, _, _, hFl, _, _, _, _, _, _, _, _, hBr, _⟩
+  dsimp only [w] at hRs1 hRs2 hImm hFl hBr
+  refine ⟨by rw [hBr, hop]; rfl, by rw [hFl, hop, hF3]; rfl, by rw [hFl, hop, hF3]; rfl,
+    by rw [hFl, hop, hF3]; rfl, by rw [hFl, hop, hF3]; rfl, by rw [hFl, hop, hF3]; rfl,
+    by rw [hFl, hop, hF3]; rfl, hRs1.trans hrs1, hRs2.trans hrs2,
+    by rw [hImm, hop, himmB]; rfl, ?_⟩
+  rw [instrTrapLive_word32 _ _ _ _ h32, hop, hF3]
   rcases hf3 with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
 /-- All 5 RV32I loads (`LB`, `LH`, `LW`, `LBU`, `LHU`). -/
@@ -1220,19 +1430,15 @@ theorem decode_load (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.decoded_imm = imm12.signExtend 32 ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hrd, hF3, hrs1, himm, _, _⟩ :
-      w.extractLsb' 0 7 = opLoad ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 3 = f3 ∧
-      w.extractLsb' 15 5 = rs1 ∧ w.extractLsb' 20 12 = imm12 ∧
-      w.extractLsb' 20 5 = imm12.extractLsb' 0 5 ∧
-      w.extractLsb' 25 7 = imm12.extractLsb' 5 7 :=
-    encI_fields imm12 rs1 f3 rd opLoad
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, hRd, hRs1, _, hImm, _, _, hFl, hMem, hAi, hAr, _, hLd, _, _, _, _, _, _⟩
-  simp only [hop, hrd, hF3, hrs1, himm] at hRd hRs1 hImm hFl hMem hAi hAr hLd
-  refine ⟨by rw [hLd]; rfl, by rw [hMem]; rfl, by rw [hMem]; rfl, by rw [hMem]; rfl,
-    by rw [hMem]; rfl, by rw [hMem]; rfl, hRd, hRs1, by rw [hImm]; rfl, ?_⟩
-  rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  have ⟨hop, hrd, hF3, hrs1, himm, _, _⟩ := encI_fields imm12 rs1 f3 rd opLoad
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, hRd, hRs1, _, hImm, _, _, _, hMem, _, _, _, hLd, _⟩
+  dsimp only [w] at hRd hRs1 hImm hMem hLd
+  refine ⟨by rw [hLd, hop]; rfl, by rw [hMem, hop, hF3]; rfl, by rw [hMem, hop, hF3]; rfl,
+    by rw [hMem, hop, hF3]; rfl, by rw [hMem, hop, hF3]; rfl, by rw [hMem, hop, hF3]; rfl,
+    hRd.trans hrd, hRs1.trans hrs1, by rw [hImm, hop, himm]; rfl, ?_⟩
+  rw [instrTrapLive_word32 _ _ _ _ h32, hop, hF3]
   rcases hf3 with rfl | rfl | rfl | rfl | rfl <;> rfl
 
 /-- All 3 RV32I stores (`SB`, `SH`, `SW`). -/
@@ -1250,17 +1456,15 @@ theorem decode_store (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.decoded_imm = imm12.signExtend 32 ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hF3, hrs1, hrs2, himmS⟩ :
-      w.extractLsb' 0 7 = opStore ∧ w.extractLsb' 12 3 = f3 ∧ w.extractLsb' 15 5 = rs1 ∧
-      w.extractLsb' 20 5 = rs2 ∧ (w.extractLsb' 25 7 ++ w.extractLsb' 7 5) = imm12 :=
-    encS_fields imm12 rs2 rs1 f3 opStore
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, _, hRs1, hRs2, hImm, _, _, hFl, hMem, hAi, hAr, _, _, _, _, hSt, _, _, _⟩
-  simp only [hop, hF3, hrs1, hrs2, himmS] at hRs1 hRs2 hImm hFl hMem hAi hAr hSt
-  refine ⟨by rw [hSt]; rfl, by rw [hMem]; rfl, by rw [hMem]; rfl, by rw [hMem]; rfl,
-    hRs1, hRs2, by rw [hImm]; rfl, ?_⟩
-  rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  have ⟨hop, hF3, hrs1, hrs2, himmS⟩ := encS_fields imm12 rs2 rs1 f3 opStore
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, _, hRs1, hRs2, hImm, _, _, _, hMem, _, _, _, _, _, _, hSt, _⟩
+  dsimp only [w] at hRs1 hRs2 hImm hMem hSt
+  refine ⟨by rw [hSt, hop]; rfl, by rw [hMem, hop, hF3]; rfl, by rw [hMem, hop, hF3]; rfl,
+    by rw [hMem, hop, hF3]; rfl, hRs1.trans hrs1, hRs2.trans hrs2,
+    by rw [hImm, hop, himmS]; rfl, ?_⟩
+  rw [instrTrapLive_word32 _ _ _ _ h32, hop, hF3]
   rcases hf3 with rfl | rfl | rfl <;> rfl
 
 /-- All 6 RV32I non-shift ALU-immediate instructions (`ADDI`, `SLTI`, `SLTIU`, `XORI`, `ORI`,
@@ -1284,22 +1488,18 @@ theorem decode_opImm (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.decoded_imm = imm12.signExtend 32 ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hrd, hF3, hrs1, himm, _, _⟩ :
-      w.extractLsb' 0 7 = opImm ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 3 = f3 ∧
-      w.extractLsb' 15 5 = rs1 ∧ w.extractLsb' 20 12 = imm12 ∧
-      w.extractLsb' 20 5 = imm12.extractLsb' 0 5 ∧
-      w.extractLsb' 25 7 = imm12.extractLsb' 5 7 :=
-    encI_fields imm12 rs1 f3 rd opImm
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, hRd, hRs1, _, hImm, _, _, hFl, hMem, hAi, hAr, _, _, hSh, hJai, _, _, hCAi, _⟩
-  simp only [hop, hrd, hF3, hrs1, himm] at hRd hRs1 hImm hFl hMem hAi hAr hSh hJai hCAi
-  refine ⟨by rw [hCAi]; rfl,
-    by rw [hJai]; rcases hf3 with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl,
-    by rw [hSh]; rcases hf3 with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl,
-    by rw [hAi]; rfl, by rw [hAi]; rfl, by rw [hAi]; rfl, by rw [hAi]; rfl,
-    by rw [hAi]; rfl, by rw [hAi]; rfl, hRd, hRs1, by rw [hImm]; rfl, ?_⟩
-  rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  have ⟨hop, hrd, hF3, hrs1, himm, _, _⟩ := encI_fields imm12 rs1 f3 rd opImm
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, hRd, hRs1, _, hImm, _, _, _, _, hAi, _, _, _, hSh, hJai, _, _, hCAi, _⟩
+  dsimp only [w] at hRd hRs1 hImm hAi hSh hJai hCAi
+  refine ⟨by rw [hCAi, hop]; rfl,
+    by rw [hJai, hop, hF3]; rcases hf3 with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl,
+    by rw [hSh, hop, hF3]; rcases hf3 with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl,
+    by rw [hAi, hop, hF3]; rfl, by rw [hAi, hop, hF3]; rfl, by rw [hAi, hop, hF3]; rfl,
+    by rw [hAi, hop, hF3]; rfl, by rw [hAi, hop, hF3]; rfl, by rw [hAi, hop, hF3]; rfl,
+    hRd.trans hrd, hRs1.trans hrs1, by rw [hImm, hop, himm]; rfl, ?_⟩
+  rw [instrTrapLive_word32 _ _ _ _ h32, hop, hF3]
   rcases hf3 with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
 /-- All 3 RV32I shift-immediate instructions (`SLLI`, `SRLI`, `SRAI`). -/
@@ -1319,23 +1519,19 @@ theorem decode_shiftImm (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.decoded_rs2 = shamt ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hrd, hF3, hrs1, _, hrs2, hF7⟩ :
-      w.extractLsb' 0 7 = opImm ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 3 = f3 ∧
-      w.extractLsb' 15 5 = rs1 ∧ w.extractLsb' 20 12 = (f7 ++ shamt) ∧
-      w.extractLsb' 20 5 = (f7 ++ shamt).extractLsb' 0 5 ∧
-      w.extractLsb' 25 7 = (f7 ++ shamt).extractLsb' 5 7 :=
-    encI_fields (f7 ++ shamt) rs1 f3 rd opImm
+  have ⟨hop, hrd, hF3, hrs1, _, hrs2, hF7⟩ := encI_fields (f7 ++ shamt) rs1 f3 rd opImm
   rw [bv_extract_append_lo _ _ (by decide), bv_extract_self] at hrs2
   rw [bv_extract_append_hi _ _ (by decide), show 5 - 5 = 0 by rfl, bv_extract_self] at hF7
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, hRd, hRs1, hRs2, _, _, _, hFl, hMem, hAi, hAr, _, _, hSh, hJai, _, _, hCAi, _⟩
-  simp only [hop, hrd, hF3, hrs1, hrs2, hF7] at hRd hRs1 hRs2 hFl hMem hAi hAr hSh hJai hCAi
-  refine ⟨by rw [hCAi]; rfl,
-    by rw [hSh]; rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl,
-    by rw [hJai]; rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl,
-    by rw [hAi]; rfl, by rw [hAi]; rfl, by rw [hAi]; rfl, hRd, hRs1, hRs2, ?_⟩
-  rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, hRd, hRs1, hRs2, _, _, _, _, _, hAi, _, _, _, hSh, hJai, _, _, hCAi, _⟩
+  dsimp only [w] at hRd hRs1 hRs2 hAi hSh hJai hCAi
+  refine ⟨by rw [hCAi, hop]; rfl,
+    by rw [hSh, hop, hF3, hF7]; rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl,
+    by rw [hJai, hop, hF3]; rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl,
+    by rw [hAi, hop, hF3, hF7]; rfl, by rw [hAi, hop, hF3, hF7]; rfl,
+    by rw [hAi, hop, hF3, hF7]; rfl, hRd.trans hrd, hRs1.trans hrs1, hRs2.trans hrs2, ?_⟩
+  rw [instrTrapLive_word32 _ _ _ _ h32, hop, hF3, hF7]
   rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
 
 /-- All 10 RV32I register-register ALU instructions (`ADD`, `SUB`, `SLL`, `SLT`, `SLTU`, `XOR`,
@@ -1361,30 +1557,20 @@ theorem decode_opReg (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.decoded_rs2 = rs2 ∧
     instrTrapLive out.dec = 0#1 := by
   intro w out
-  have ⟨hop, hrd, hF3, hrs1, hrs2, hF7⟩ :
-      w.extractLsb' 0 7 = opReg ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 3 = f3 ∧
-      w.extractLsb' 15 5 = rs1 ∧ w.extractLsb' 20 5 = rs2 ∧ w.extractLsb' 25 7 = f7 :=
-    encR_fields f7 rs2 rs1 f3 rd opReg
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨_, hRd, hRs1, hRs2, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, hCAr⟩
-  simp only [hop, hrd, hF3, hrs1, hrs2, hF7] at hRd hRs1 hRs2 hFl hMem hAi hAr hCAr
-  refine ⟨by rw [hCAr]; rfl, by rw [hAr]; rfl, by rw [hAr]; rfl, by rw [hAr]; rfl,
-    by rw [hAr]; rfl, by rw [hAr]; rfl, by rw [hAr]; rfl, by rw [hAr]; rfl, by rw [hAr]; rfl,
-    by rw [hAr]; rfl, by rw [hAr]; rfl, hRd, hRs1, hRs2, ?_⟩
-  rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  have ⟨hop, hrd, hF3, hrs1, hrs2, hF7⟩ := encR_fields f7 rs2 rs1 f3 rd opReg
+  have h32 := op_low2_32 hop rfl
+  rcases decodePipe2_word32 dec0 pcpi0 curMq w h32 with
+    ⟨_, hRd, hRs1, hRs2, _, _, _, _, _, _, hAr, _, _, _, _, _, _, _, hCAr⟩
+  dsimp only [w] at hRd hRs1 hRs2 hAr hCAr
+  refine ⟨by rw [hCAr, hop]; rfl, by rw [hAr, hop, hF3, hF7]; rfl,
+    by rw [hAr, hop, hF3, hF7]; rfl, by rw [hAr, hop, hF3, hF7]; rfl,
+    by rw [hAr, hop, hF3, hF7]; rfl, by rw [hAr, hop, hF3, hF7]; rfl,
+    by rw [hAr, hop, hF3, hF7]; rfl, by rw [hAr, hop, hF3, hF7]; rfl,
+    by rw [hAr, hop, hF3, hF7]; rfl, by rw [hAr, hop, hF3, hF7]; rfl,
+    by rw [hAr, hop, hF3, hF7]; rfl, hRd.trans hrd, hRs1.trans hrs1, hRs2.trans hrs2, ?_⟩
+  rw [instrTrapLive_word32 _ _ _ _ h32, hop, hF3, hF7]
   rcases hCase with rfl | ⟨rfl, rfl | rfl⟩
-  · have hf3lt := f3.isLt
-    match h : f3.toNat with
-    | 0 => have : f3 = 0#3 := BitVec.eq_of_toNat_eq h; subst this; rfl
-    | 1 => have : f3 = 1#3 := BitVec.eq_of_toNat_eq h; subst this; rfl
-    | 2 => have : f3 = 2#3 := BitVec.eq_of_toNat_eq h; subst this; rfl
-    | 3 => have : f3 = 3#3 := BitVec.eq_of_toNat_eq h; subst this; rfl
-    | 4 => have : f3 = 4#3 := BitVec.eq_of_toNat_eq h; subst this; rfl
-    | 5 => have : f3 = 5#3 := BitVec.eq_of_toNat_eq h; subst this; rfl
-    | 6 => have : f3 = 6#3 := BitVec.eq_of_toNat_eq h; subst this; rfl
-    | 7 => have : f3 = 7#3 := BitVec.eq_of_toNat_eq h; subst this; rfl
-    | n + 8 => omega
+  · rcases bv3_cases f3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   · rfl
   · rfl
 
@@ -1394,12 +1580,9 @@ theorem decode_fence (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
     let out := decodePipe2 dec0 pcpi0 curMq w
     out.dec.flow.instr_fence = 1#1 ∧
     instrTrapLive out.dec = 0#1 := by
-  intro out
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only at hp
-  rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
-  simp only [hop, hf3] at hFl hMem hAi hAr
-  exact ⟨by rw [hFl]; rfl, by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl⟩
+  have h32 := op_low2_32 hop rfl
+  exact ⟨by rw [word32_fence _ _ _ _ h32, hop, hf3]; rfl,
+         by rw [instrTrapLive_word32 _ _ _ _ h32, hop, hf3]; rfl⟩
 
 /-! ## 6. RV32M Multiply Subset (PCPI Dispatch) & Trapping Encodings -/
 
@@ -1421,38 +1604,29 @@ theorem decode_rv32m_mul (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
       some (if f3 == 0#3 then .mul else if f3 == 1#3 then .mulh
             else if f3 == 2#3 then .mulhsu else .mulhu) := by
   intro w out
-  have ⟨hop, hrd, hF3, hrs1, hrs2, hF7⟩ :
-      w.extractLsb' 0 7 = opReg ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 3 = f3 ∧
-      w.extractLsb' 15 5 = rs1 ∧ w.extractLsb' 20 5 = rs2 ∧ w.extractLsb' 25 7 = 1#7 :=
-    encR_fields 1#7 rs2 rs1 f3 rd opReg
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨hPcpi, hRd, hRs1, hRs2, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
-  simp only [hop, hrd, hF3, hrs1, hrs2, hF7] at hRd hRs1 hRs2 hFl hMem hAi hAr
-  refine ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  have ⟨hop, hrd, hF3, hrs1, hrs2, hF7⟩ := encR_fields 1#7 rs2 rs1 f3 rd opReg
+  have h32 := op_low2_32 hop rfl
+  have ⟨hRd, hRs1, hRs2, _⟩ := word32_regs dec0 pcpi0 curMq w h32
+  refine ⟨by rw [instrTrapLive_word32 _ _ _ _ h32, hop, hF3, hF7]
              rcases hf3 with rfl | rfl | rfl | rfl <;> rfl,
-    by rw [hFl]; rfl, hPcpi, hRd, hRs1, hRs2, ?_⟩
-  rw [hPcpi]; unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
-  simp only [hop, hF7, hF3]
+    by rw [word32_ecall _ _ _ _ h32, hop]; rfl,
+    word32_pcpi dec0 pcpi0 curMq w h32, hRd.trans hrd, hRs1.trans hrs1, hRs2.trans hrs2, ?_⟩
+  rw [word32_pcpi dec0 pcpi0 curMq w h32]
+  unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
+  dsimp only [w]; simp only [hop, hF7, hF3]
   rcases hf3 with rfl | rfl | rfl | rfl <;> rfl
 
 /-- `ECALL` (`0x00000073`): traps immediately (`instrTrap = 1`, `instr_ecall_ebreak = 1`). -/
 theorem decode_ecall_traps (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32) :
     let out := decodePipe2 dec0 pcpi0 curMq 0x00000073#32
-    instrTrapLive out.dec = 1#1 ∧ out.dec.flow.instr_ecall_ebreak = 1#1 := by
-  intro out
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq 0x00000073#32 rfl
-  rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
-  exact ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl, by rw [hFl]; rfl⟩
+    instrTrapLive out.dec = 1#1 ∧ out.dec.flow.instr_ecall_ebreak = 1#1 :=
+  ⟨by rw [instrTrapLive_word32 _ _ _ _ rfl]; rfl, by rw [word32_ecall _ _ _ _ rfl]; rfl⟩
 
 /-- `EBREAK` (`0x00100073`): traps immediately (`instrTrap = 1`, `instr_ecall_ebreak = 1`). -/
 theorem decode_ebreak_traps (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32) :
     let out := decodePipe2 dec0 pcpi0 curMq 0x00100073#32
-    instrTrapLive out.dec = 1#1 ∧ out.dec.flow.instr_ecall_ebreak = 1#1 := by
-  intro out
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq 0x00100073#32 rfl
-  rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
-  exact ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl, by rw [hFl]; rfl⟩
+    instrTrapLive out.dec = 1#1 ∧ out.dec.flow.instr_ecall_ebreak = 1#1 :=
+  ⟨by rw [instrTrapLive_word32 _ _ _ _ rfl]; rfl, by rw [word32_ecall _ _ _ _ rfl]; rfl⟩
 
 /-- `C.EBREAK` (`0x9002`, with arbitrary upper 16 bits): traps immediately
 (`instrTrap = 1`, `instr_ecall_ebreak = 1`, `compressed_instr = 1`). -/
@@ -1475,10 +1649,6 @@ theorem decode_cebreak_traps (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32) (hi
   have hrd  := hex 7 5 (by decide)
   have hrs2 := hex 2 5 (by decide)
   have hop  := hex 0 7 (by decide)
-  have hb11 := hex 11 1 (by decide)
-  have h102 := hex 10 2 (by decide)
-  have h103 := hex 10 3 (by decide)
-  have h58  := hex 5 8 (by decide)
   have hExp : expandRvcMemLive curMq (hi ++ 0x9002#16) 1#1 1#1 1#1 = hi ++ 0x9002#16 := by
     unfold expandRvcMemLive evalQFns Decode.expandRvcMemFn Decode.expandRvcMem
     dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
@@ -1495,11 +1665,37 @@ theorem decode_cebreak_traps (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32) (hi
       (decodeStage1Live (hi ++ 0x9002#16)).is_sb_sh_sw = 0#1 ∧
       (decodeStage1Live (hi ++ 0x9002#16)).is_alu_reg_imm = 0#1 ∧
       (decodeStage1Live (hi ++ 0x9002#16)).is_alu_reg_reg = 0#1 := by
-    unfold decodeStage1Live evalQFns Decode.decodeStage1Fn Decode.decodeStage1
-    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QType.structGetAt, QPath.upd, QType.structUpdAt, DecodeStage1Out.ofQ]
-    simp only [hq, hf3, hb12, hrd, hrs2, hb11, h102, h103, h58]
-    refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    let P : DecodeStage1Out.qtype.interp → Prop := fun r =>
+      let s := DecodeStage1Out.ofQ r
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 0#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+      s.is_alu_reg_imm = 0#1 ∧ s.is_alu_reg_reg = 0#1
+    suffices hP : P (evalQFns Decode.decodeStage1Fn (hi ++ 0x9002#16)) from hP
+    unfold evalQFns Decode.decodeStage1Fn Decode.decodeStage1
+    dsimp only [QFns.interp]
+    refine qLet (P := P) fun m hm => qLet (P := P) fun q hqv => qLet (P := P) fun isC hIsC =>
+      qLet (P := P) fun _ _ => qLet (P := P) fun _ _ => qLet (P := P) fun _ _ =>
+      qLet (P := P) fun f3 hf3v => qLet (P := P) fun b12 hb12v => qLet (P := P) fun rd5 hrd5v =>
+      qLet (P := P) fun rs2 hrs2v => qLet (P := P) fun _ _ => qLet (P := P) fun _ _ =>
+      qLet (P := P) fun _ _ => qLet (P := P) fun q0 hq0 => qLet (P := P) fun q1 hq1 =>
+      qLet (P := P) fun q2 hq2 => ?_
+    have hmEq : m = hi ++ 0x9002#16 := hm
+    have hqEq : q = 2#2 := by rw [hqv, hmEq]; exact hq
+    have hIsCEq : isC = 1#1 := by rw [hIsC, hqEq]; rfl
+    have hf3Eq : f3 = 4#3 := by rw [hf3v, hmEq]; exact hf3
+    have hb12Eq : b12 = 1#1 := by rw [hb12v, hmEq]; exact hb12
+    have hrd5Eq : rd5 = 0#5 := by rw [hrd5v, hmEq]; exact hrd
+    have hrs2Eq : rs2 = 0#5 := by rw [hrs2v, hmEq]; exact hrs2
+    have hq0Eq : q0 = 0#1 := by rw [hq0, hqEq]; rfl
+    have hq1Eq : q1 = 0#1 := by rw [hq1, hqEq]; rfl
+    have hq2Eq : q2 = 1#1 := by rw [hq2, hqEq]; rfl
+    subst hmEq hqEq hIsCEq hf3Eq hb12Eq hrd5Eq hrs2Eq hq0Eq hq1Eq hq2Eq
+    dsimp only [P, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.upd,
+      QType.structUpdAt, QType.default, QType.defaultStruct, DecodeStage1Out.qtype,
+      DecodeStage1Out.ofQ]
+    simp only [bv1_zero_and, bv1_zero_or, bv1_or_zero]
+    exact ⟨trivial, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hp := decodePipe2_eq dec0 pcpi0 curMq (hi ++ 0x9002#16)
   dsimp only at hp
   rw [hExp, decodeStage2Live_eq] at hp
@@ -1521,19 +1717,14 @@ theorem decode_rv32m_div_traps (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     out.dec.flow.instr_ecall_ebreak = 0#1 ∧
     PicoFastMul.decodeMulKind out.pcpi_insn = none := by
   intro w out
-  have ⟨hop, _, hF3, _, _, hF7⟩ :
-      w.extractLsb' 0 7 = opReg ∧ w.extractLsb' 7 5 = rd ∧ w.extractLsb' 12 3 = f3 ∧
-      w.extractLsb' 15 5 = rs1 ∧ w.extractLsb' 20 5 = rs2 ∧ w.extractLsb' 25 7 = 1#7 :=
-    encR_fields 1#7 rs2 rs1 f3 rd opReg
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  dsimp only [w] at hp
-  rcases hp with ⟨hPcpi, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
-  simp only [hop, hF3, hF7] at hFl hMem hAi hAr
-  refine ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
+  have ⟨hop, _, hF3, _, _, hF7⟩ := encR_fields 1#7 rs2 rs1 f3 rd opReg
+  have h32 := op_low2_32 hop rfl
+  refine ⟨by rw [instrTrapLive_word32 _ _ _ _ h32, hop, hF3, hF7]
              rcases hf3 with rfl | rfl | rfl | rfl <;> rfl,
-    by rw [hFl]; rfl, ?_⟩
-  rw [hPcpi]; unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
-  simp only [hop, hF7, hF3]
+    by rw [word32_ecall _ _ _ _ h32, hop]; rfl, ?_⟩
+  rw [word32_pcpi dec0 pcpi0 curMq w h32]
+  unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
+  dsimp only [w]; simp only [hop, hF7, hF3]
   rcases hf3 with rfl | rfl | rfl | rfl <;> rfl
 
 /-- Any 32-bit word (`w[1:0] = 3#2`) whose major opcode is outside the 10 BIO-supported opcodes
@@ -1548,24 +1739,14 @@ theorem decode_unsupported_opcode_traps (dec0 : PicoDecState) (pcpi0 curMq w : B
     let out := decodePipe2 dec0 pcpi0 curMq w
     instrTrapLive out.dec = 1#1 ∧
     PicoFastMul.decodeMulKind out.pcpi_insn = none := by
-  intro out
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w h32
-  rcases hp with ⟨hPcpi, _, _, _, _, _, _, hFl, hMem, hImmF, hRegF, _, _, _, _, _, _, _, _⟩
-  have hbLui  : (w.extractLsb' 0 7 == 0x37#7) = false := beq_false_of_ne hLui
-  have hbAui  : (w.extractLsb' 0 7 == 0x17#7) = false := beq_false_of_ne hAui
-  have hbJal  : (w.extractLsb' 0 7 == 0x6f#7) = false := beq_false_of_ne hJal
-  have hbJalr : (w.extractLsb' 0 7 == 0x67#7) = false := beq_false_of_ne hJalr
-  have hbBr   : (w.extractLsb' 0 7 == 0x63#7) = false := beq_false_of_ne hBr
-  have hbLd   : (w.extractLsb' 0 7 == 0x03#7) = false := beq_false_of_ne hLd
-  have hbSt   : (w.extractLsb' 0 7 == 0x23#7) = false := beq_false_of_ne hSt
-  have hbAi   : (w.extractLsb' 0 7 == 0x13#7) = false := beq_false_of_ne hAi
-  have hbAr   : (w.extractLsb' 0 7 == 0x33#7) = false := beq_false_of_ne hAr
-  have hbMm   : (w.extractLsb' 0 7 == 0x0f#7) = false := beq_false_of_ne hMm
-  simp only [hbLui, hbAui, hbJal, hbJalr, hbBr, hbLd, hbSt, hbAi, hbAr,
-    hbMm] at hFl hMem hImmF hRegF
-  refine ⟨by rw [instrTrapLive_eq, hFl, hMem, hImmF, hRegF]; rfl, ?_⟩
-  rw [hPcpi]; unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
-  simp only [hbAr]; rfl
+  refine ⟨?_, ?_⟩
+  · rw [instrTrapLive_word32 _ _ _ _ h32]; unfold word32TrapFn
+    simp only [beq_false_of_ne hLui, beq_false_of_ne hAui, beq_false_of_ne hJal,
+      beq_false_of_ne hJalr, beq_false_of_ne hBr, beq_false_of_ne hLd, beq_false_of_ne hSt,
+      beq_false_of_ne hAi, beq_false_of_ne hAr, beq_false_of_ne hMm]; rfl
+  · rw [word32_pcpi dec0 pcpi0 curMq w h32]
+    unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
+    simp only [beq_false_of_ne hAr]; rfl
 
 /-! ## 7. Bridge to `Kraken.RISCV.decode32 .RV32` -/
 
@@ -1631,47 +1812,8 @@ theorem pico_imm_agrees_kraken (w : BitVec 32) :
 private theorem classifyKrakenOp_decodeAmo (w : BitVec 32) (instr : Kraken.RISCV.Instr)
     (h : Kraken.RISCV.decodeAmo w = some instr) :
     classifyKrakenOp instr.op = .trapUnsupported := by
-  unfold Kraken.RISCV.decodeAmo Kraken.RISCV.rvFunct3 at h
-  dsimp only at h
-  by_cases hf3 : (w.extractLsb' 12 3 == 2#3) = true
-  · simp only [hf3, ↓reduceIte] at h
-    by_cases h2 : (w.extractLsb' 27 5 == 2#5) = true
-    · simp only [h2, ↓reduceIte] at h
-      by_cases hrs2 : (rvRs2 w == 0#5) = true
-      · simp only [hrs2, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-      · simp [hrs2] at h
-    · simp only [h2, Bool.false_eq_true, ↓reduceIte] at h
-      by_cases h3 : (w.extractLsb' 27 5 == 3#5) = true
-      · simp only [h3, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-      · simp only [h3, Bool.false_eq_true, ↓reduceIte] at h
-        by_cases h1 : (w.extractLsb' 27 5 == 1#5) = true
-        · simp only [h1, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-        · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
-          by_cases h0 : (w.extractLsb' 27 5 == 0#5) = true
-          · simp only [h0, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-          · simp only [h0, Bool.false_eq_true, ↓reduceIte] at h
-            by_cases h4 : (w.extractLsb' 27 5 == 4#5) = true
-            · simp only [h4, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-            · simp only [h4, Bool.false_eq_true, ↓reduceIte] at h
-              by_cases h12 : (w.extractLsb' 27 5 == 12#5) = true
-              · simp only [h12, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-              · simp only [h12, Bool.false_eq_true, ↓reduceIte] at h
-                by_cases h8 : (w.extractLsb' 27 5 == 8#5) = true
-                · simp only [h8, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-                · simp only [h8, Bool.false_eq_true, ↓reduceIte] at h
-                  by_cases h16 : (w.extractLsb' 27 5 == 16#5) = true
-                  · simp only [h16, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-                  · simp only [h16, Bool.false_eq_true, ↓reduceIte] at h
-                    by_cases h20 : (w.extractLsb' 27 5 == 20#5) = true
-                    · simp only [h20, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-                    · simp only [h20, Bool.false_eq_true, ↓reduceIte] at h
-                      by_cases h24 : (w.extractLsb' 27 5 == 24#5) = true
-                      · simp only [h24, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-                      · simp only [h24, Bool.false_eq_true, ↓reduceIte] at h
-                        by_cases h28 : (w.extractLsb' 27 5 == 28#5) = true
-                        · simp only [h28, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-                        · simp [h28] at h
-  · simp [hf3] at h
+  unfold Kraken.RISCV.decodeAmo Kraken.RISCV.rvFunct3 at h; dsimp only at h
+  repeat (split at h <;> first | (cases h; rfl) | cases h | skip)
 
 private abbrev krakenAgreesGoal (out : StepDecodeOut) (op : Kraken.RISCV.Operation) : Prop :=
   match classifyKrakenOp op with
@@ -1689,238 +1831,151 @@ private theorem kraken_agrees_branch (dec0 : PicoDecState) (pcpi0 curMq w : BitV
     (instr : Kraken.RISCV.Instr) (hop : w.extractLsb' 0 7 = opBranch)
     (hDec : Kraken.RISCV.decodeBranch w = some instr) :
     krakenAgreesGoal (decodePipe2 dec0 pcpi0 curMq w) instr.op := by
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
+  have h32 := op_low2_32 hop rfl
   unfold Kraken.RISCV.decodeBranch Kraken.RISCV.rvFunct3 at hDec; dsimp only at hDec
-  rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
+  rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0 <;>
+    (rw [h0] at hDec; cases hDec <;>
+      (dsimp only [krakenAgreesGoal, classifyKrakenOp]
+       rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl))
 
 private theorem kraken_agrees_load (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
     (instr : Kraken.RISCV.Instr) (hop : w.extractLsb' 0 7 = opLoad)
     (hDec : Kraken.RISCV.decodeLoad .RV32 w = some instr) :
     krakenAgreesGoal (decodePipe2 dec0 pcpi0 curMq w) instr.op := by
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
+  have h32 := op_low2_32 hop rfl
   unfold Kraken.RISCV.decodeLoad Kraken.RISCV.rvFunct3 at hDec; dsimp only at hDec
-  rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
+  rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0 <;>
+    (rw [h0] at hDec; cases hDec <;>
+      (dsimp only [krakenAgreesGoal, classifyKrakenOp]
+       rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl))
 
 private theorem kraken_agrees_store (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
     (instr : Kraken.RISCV.Instr) (hop : w.extractLsb' 0 7 = opStore)
     (hDec : Kraken.RISCV.decodeStore .RV32 w = some instr) :
     krakenAgreesGoal (decodePipe2 dec0 pcpi0 curMq w) instr.op := by
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
+  have h32 := op_low2_32 hop rfl
   unfold Kraken.RISCV.decodeStore Kraken.RISCV.rvFunct3 at hDec; dsimp only at hDec
-  rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
+  rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0 <;>
+    (rw [h0] at hDec; cases hDec <;>
+      (dsimp only [krakenAgreesGoal, classifyKrakenOp]
+       rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl))
 
 private theorem kraken_agrees_opImm (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
     (instr : Kraken.RISCV.Instr) (hop : w.extractLsb' 0 7 = opImm)
     (hDec : Kraken.RISCV.decodeOpImm .RV32 w = some instr) :
     krakenAgreesGoal (decodePipe2 dec0 pcpi0 curMq w) instr.op := by
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
+  have h32 := op_low2_32 hop rfl
   unfold Kraken.RISCV.decodeOpImm Kraken.RISCV.rvFunct3 Kraken.RISCV.rvFunct7 at hDec
   dsimp only at hDec
   rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
+  · rw [h0] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
+    rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl
   · rw [h0] at hDec
     by_cases hf7 : (w.extractLsb' 25 7 == 0#7) = true
     · have hf7' : w.extractLsb' 25 7 = 0#7 := eq_of_beq hf7
-      rw [hf7'] at hDec; cases hDec
-      dsimp only [krakenAgreesGoal, classifyKrakenOp]
-      rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0, hf7']; rfl
-    · have hf7f : (w.extractLsb' 25 7 == 0#7) = false := Bool.eq_false_iff.mpr hf7
-      simp only [hf7f] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
+      rw [hf7'] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
+      rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0, hf7']; rfl
+    · simp only [Bool.eq_false_iff.mpr hf7] at hDec; cases hDec
+  · rw [h0] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
+    rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl
+  · rw [h0] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
+    rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl
+  · rw [h0] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
+    rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl
   · rw [h0] at hDec
     by_cases hf7 : (w.extractLsb' 25 7 == 0#7) = true
     · have hf7' : w.extractLsb' 25 7 = 0#7 := eq_of_beq hf7
-      rw [hf7'] at hDec; cases hDec
-      dsimp only [krakenAgreesGoal, classifyKrakenOp]
-      rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0, hf7']; rfl
-    · have hf7f : (w.extractLsb' 25 7 == 0#7) = false := Bool.eq_false_iff.mpr hf7
-      by_cases hf7s : (w.extractLsb' 25 7 == 0x20#7) = true
+      rw [hf7'] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
+      rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0, hf7']; rfl
+    · by_cases hf7s : (w.extractLsb' 25 7 == 0x20#7) = true
       · have hf7' : w.extractLsb' 25 7 = 0x20#7 := eq_of_beq hf7s
-        rw [hf7'] at hDec; cases hDec
-        dsimp only [krakenAgreesGoal, classifyKrakenOp]
-        rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0, hf7']; rfl
-      · have hf7sf : (w.extractLsb' 25 7 == 0x20#7) = false := Bool.eq_false_iff.mpr hf7s
-        simp only [hf7f, hf7sf] at hDec; cases hDec
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · rw [h0] at hDec; cases hDec
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
+        rw [hf7'] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
+        rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0, hf7']; rfl
+      · simp only [Bool.eq_false_iff.mpr hf7, Bool.eq_false_iff.mpr hf7s] at hDec; cases hDec
+  · rw [h0] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
+    rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl
+  · rw [h0] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
+    rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl
 
 private theorem kraken_agrees_opReg (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
     (instr : Kraken.RISCV.Instr) (hop : w.extractLsb' 0 7 = opReg)
     (hDec : Kraken.RISCV.decodeOpReg w = some instr) :
     krakenAgreesGoal (decodePipe2 dec0 pcpi0 curMq w) instr.op := by
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  rcases hp with ⟨hPcpi, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
+  have h32 := op_low2_32 hop rfl
   unfold Kraken.RISCV.decodeOpReg Kraken.RISCV.rvFunct3 Kraken.RISCV.rvFunct7 at hDec
   dsimp only at hDec
-  by_cases hf7 : (w.extractLsb' 25 7 == 0#7) = true
-  · simp only [hf7, ↓reduceIte] at hDec
-    have hf7' : w.extractLsb' 25 7 = 0#7 := eq_of_beq hf7
+  split at hDec
+  · have hf7' : w.extractLsb' 25 7 = 0#7 := eq_of_beq ‹_›
     rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0 <;>
-      (rw [h0] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
-       rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, hf7', h0]; rfl)
-  · simp only [hf7, Bool.false_eq_true, ↓reduceIte] at hDec
-    by_cases hf7s : (w.extractLsb' 25 7 == 0x20#7) = true
-    · simp only [hf7s, ↓reduceIte] at hDec
-      have hf7' : w.extractLsb' 25 7 = 0x20#7 := eq_of_beq hf7s
-      rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0
-      · rw [h0] at hDec; cases hDec
-        dsimp only [krakenAgreesGoal, classifyKrakenOp]
-        rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, hf7', h0]; rfl
-      · rw [h0] at hDec; cases hDec
-      · rw [h0] at hDec; cases hDec
-      · rw [h0] at hDec; cases hDec
-      · rw [h0] at hDec; cases hDec
-      · rw [h0] at hDec; cases hDec
-        dsimp only [krakenAgreesGoal, classifyKrakenOp]
-        rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, hf7', h0]; rfl
-      · rw [h0] at hDec; cases hDec
-      · rw [h0] at hDec; cases hDec
-    · simp only [hf7s, Bool.false_eq_true, ↓reduceIte] at hDec
-      by_cases hf7m : (w.extractLsb' 25 7 == 1#7) = true
-      · simp only [hf7m, ↓reduceIte] at hDec
-        have hf7' : w.extractLsb' 25 7 = 1#7 := eq_of_beq hf7m
+      (rw [h0] at hDec; cases hDec <;>
+        (dsimp only [krakenAgreesGoal, classifyKrakenOp]
+         rw [instrTrapLive_word32 _ _ _ _ h32, hop, hf7', h0]; rfl))
+  · split at hDec
+    · have hf7' : w.extractLsb' 25 7 = 0x20#7 := eq_of_beq ‹_›
+      rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0 <;>
+        (rw [h0] at hDec; cases hDec <;>
+          (dsimp only [krakenAgreesGoal, classifyKrakenOp]
+           rw [instrTrapLive_word32 _ _ _ _ h32, hop, hf7', h0]; rfl))
+    · split at hDec
+      · have hf7' : w.extractLsb' 25 7 = 1#7 := eq_of_beq ‹_›
         rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0 <;>
-          (rw [h0] at hDec; cases hDec; dsimp only [krakenAgreesGoal, classifyKrakenOp]
-           exact ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, hf7', h0]; rfl,
-             by rw [hFl]; simp only [hop]; rfl,
-             by rw [hPcpi]; unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
-                simp only [hop, hf7', h0]; rfl⟩)
-      · simp only [hf7m, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at hDec
+          (rw [h0] at hDec; cases hDec <;>
+            (dsimp only [krakenAgreesGoal, classifyKrakenOp]
+             exact ⟨by rw [instrTrapLive_word32 _ _ _ _ h32, hop, hf7', h0]; rfl,
+               by rw [word32_ecall _ _ _ _ h32, hop]; rfl,
+               by rw [word32_pcpi _ _ _ _ h32]
+                  unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
+                  simp only [hop, hf7', h0]; rfl⟩))
+      · cases hDec
 
 private theorem kraken_agrees_miscMem (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
     (instr : Kraken.RISCV.Instr) (hop : w.extractLsb' 0 7 = opMiscMem)
     (hDec : Kraken.RISCV.decodeMiscMem w = some instr) :
     krakenAgreesGoal (decodePipe2 dec0 pcpi0 curMq w) instr.op := by
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  rcases hp with ⟨hPcpi, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
+  have h32 := op_low2_32 hop rfl
   unfold Kraken.RISCV.decodeMiscMem Kraken.RISCV.rvFunct3 at hDec; dsimp only at hDec
-  by_cases hf0 : (w.extractLsb' 12 3 == 0#3) = true
-  · simp only [hf0, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-    have h0 : w.extractLsb' 12 3 = 0#3 := eq_of_beq hf0
+  split at hDec
+  · cases hDec; have h0 : w.extractLsb' 12 3 = 0#3 := eq_of_beq ‹_›
     dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h0]; rfl
-  · simp only [hf0, Bool.false_eq_true, ↓reduceIte] at hDec
-    by_cases hf1 : (w.extractLsb' 12 3 == 1#3) = true
-    · simp only [hf1, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-      have h1 : w.extractLsb' 12 3 = 1#3 := eq_of_beq hf1
+    rw [instrTrapLive_word32 _ _ _ _ h32, hop, h0]; rfl
+  · split at hDec
+    · cases hDec; have h1 : w.extractLsb' 12 3 = 1#3 := eq_of_beq ‹_›
       dsimp only [krakenAgreesGoal, classifyKrakenOp]
-      exact ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, h1]; rfl,
-        by rw [hFl]; simp only [hop]; rfl,
-        by rw [hPcpi]; unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
+      exact ⟨by rw [instrTrapLive_word32 _ _ _ _ h32, hop, h1]; rfl,
+        by rw [word32_ecall _ _ _ _ h32, hop]; rfl,
+        by rw [word32_pcpi _ _ _ _ h32]
+           unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
            simp only [hop]; rfl⟩
-    · simp only [hf1, Bool.false_eq_true, ↓reduceIte] at hDec
-      by_cases hcf : (w == 0x0000500f#32) = true
-      · simp only [hcf, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-        have hw : w = 0x0000500f#32 := eq_of_beq hcf; subst hw
+    · split at hDec
+      · cases hDec; have hw : w = 0x0000500f#32 := eq_of_beq ‹_›; subst hw
         dsimp only [krakenAgreesGoal, classifyKrakenOp]
-        exact ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl,
-          by rw [hFl]; rfl, by rw [hPcpi]; rfl⟩
-      · simp only [hcf, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at hDec
+        exact ⟨by rw [instrTrapLive_word32 _ _ _ _ rfl]; rfl,
+          by rw [word32_ecall _ _ _ _ rfl]; rfl, by rw [word32_pcpi _ _ _ _ rfl]; rfl⟩
+      · cases hDec
 
 private theorem kraken_agrees_system (dec0 : PicoDecState) (pcpi0 curMq w : BitVec 32)
     (instr : Kraken.RISCV.Instr) (hop : w.extractLsb' 0 7 = opSystem)
     (hDec : Kraken.RISCV.decodeSystem w = some instr) :
     krakenAgreesGoal (decodePipe2 dec0 pcpi0 curMq w) instr.op := by
-  have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-  rcases hp with ⟨hPcpi, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
+  have h32 := op_low2_32 hop rfl
   unfold Kraken.RISCV.decodeSystem Kraken.RISCV.rvFunct3 at hDec; dsimp only at hDec
-  by_cases hf0 : (w.extractLsb' 12 3 == 0#3) = true
-  · simp only [hf0, ↓reduceIte] at hDec
-    by_cases hec : (w == 0x00000073#32) = true
-    · simp only [hec, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-      have hw : w = 0x00000073#32 := eq_of_beq hec; subst hw
+  split at hDec
+  · split at hDec
+    · cases hDec; have hw : w = 0x00000073#32 := eq_of_beq ‹_›; subst hw
       exact decode_ecall_traps dec0 pcpi0 curMq
-    · simp only [hec, Bool.false_eq_true, ↓reduceIte] at hDec
-      by_cases heb : (w == 0x00100073#32) = true
-      · simp only [heb, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-        have hw : w = 0x00100073#32 := eq_of_beq heb; subst hw
+    · split at hDec
+      · cases hDec; have hw : w = 0x00100073#32 := eq_of_beq ‹_›; subst hw
         exact decode_ebreak_traps dec0 pcpi0 curMq
-      · simp only [heb, Bool.false_eq_true, ↓reduceIte] at hDec
-        by_cases hmr : (w == 0x30200073#32) = true
-        · simp only [hmr, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-          have hw : w = 0x30200073#32 := eq_of_beq hmr; subst hw
-          dsimp only [krakenAgreesGoal, classifyKrakenOp]
-          exact ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl,
-            by rw [hFl]; rfl, by rw [hPcpi]; rfl⟩
-        · simp only [hmr, Bool.false_eq_true, ↓reduceIte] at hDec
-          by_cases hwfi : (w == 0x10500073#32) = true
-          · simp only [hwfi, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-            have hw : w = 0x10500073#32 := eq_of_beq hwfi; subst hw
-            dsimp only [krakenAgreesGoal, classifyKrakenOp]
-            exact ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl,
-              by rw [hFl]; rfl, by rw [hPcpi]; rfl⟩
-          · simp only [hwfi, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at hDec
-  · simp only [hf0, Bool.false_eq_true, ↓reduceIte] at hDec
+      · split at hDec
+        · cases hDec; have hw : w = 0x30200073#32 := eq_of_beq ‹_›; subst hw
+          exact ⟨by rw [instrTrapLive_word32 _ _ _ _ rfl]; rfl,
+            by rw [word32_ecall _ _ _ _ rfl]; rfl, by rw [word32_pcpi _ _ _ _ rfl]; rfl⟩
+        · split at hDec
+          · cases hDec; have hw : w = 0x10500073#32 := eq_of_beq ‹_›; subst hw
+            exact ⟨by rw [instrTrapLive_word32 _ _ _ _ rfl]; rfl,
+              by rw [word32_ecall _ _ _ _ rfl]; rfl, by rw [word32_pcpi _ _ _ _ rfl]; rfl⟩
+          · cases hDec
+  · rename_i hf0
     have hCsrBit : (w.extractLsb' 7 13 == 0#13) = false := by
       rw [beq_eq_false_iff_ne]; intro hz
       have h12 := congrArg (fun x => x.extractLsb' 5 3) hz
@@ -1929,17 +1984,11 @@ private theorem kraken_agrees_system (dec0 : PicoDecState) (pcpi0 curMq w : BitV
     have hCls : classifyKrakenOp instr.op = .trapUnsupported := by
       rcases bv3_cases (w.extractLsb' 12 3) with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0
       · exact absurd (beq_iff_eq.mpr h0) hf0
-      · rw [h0] at hDec; cases hDec; rfl
-      · rw [h0] at hDec; cases hDec; rfl
-      · rw [h0] at hDec; cases hDec; rfl
-      · rw [h0] at hDec; cases hDec
-      · rw [h0] at hDec; cases hDec; rfl
-      · rw [h0] at hDec; cases hDec; rfl
-      · rw [h0] at hDec; cases hDec; rfl
+      all_goals (rw [h0] at hDec; cases hDec <;> rfl)
     dsimp only [krakenAgreesGoal]; rw [hCls]
-    exact ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop]; rfl,
-      by rw [hFl]; simp only [hop, hCsrBit, Bool.and_false]; rfl,
-      by rw [hPcpi]; unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
+    exact ⟨by rw [instrTrapLive_word32 _ _ _ _ h32, hop]; rfl,
+      by rw [word32_ecall _ _ _ _ h32, hop, hCsrBit, Bool.and_false]; rfl,
+      by rw [word32_pcpi _ _ _ _ h32]; unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
          simp only [hop]; rfl⟩
 
 /-- **Kraken `decode32 .RV32` Bridge (`kraken_decode32_agrees_pico`):**
@@ -1960,96 +2009,56 @@ theorem kraken_decode32_agrees_pico (dec0 : PicoDecState) (pcpi0 curMq w : BitVe
         instrTrapLive out.dec = 1#1 ∧ out.dec.flow.instr_ecall_ebreak = 0#1 ∧
         PicoFastMul.decodeMulKind out.pcpi_insn = none := by
   change krakenAgreesGoal (decodePipe2 dec0 pcpi0 curMq w) instr.op
-  unfold Kraken.RISCV.decode32 Kraken.RISCV.rvOpcode at hDec
-  dsimp only at hDec
-  by_cases hLui : (w.extractLsb' 0 7 == opLui) = true
-  · simp only [hLui, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-    have hop : w.extractLsb' 0 7 = opLui := eq_of_beq hLui
-    have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-    rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
-    dsimp only [krakenAgreesGoal, classifyKrakenOp]
-    rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop]; rfl
-  · simp only [hLui, Bool.false_eq_true, ↓reduceIte] at hDec
-    by_cases hAui : (w.extractLsb' 0 7 == opAuipc) = true
-    · simp only [hAui, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-      have hop : w.extractLsb' 0 7 = opAuipc := eq_of_beq hAui
-      have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-      rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
-      dsimp only [krakenAgreesGoal, classifyKrakenOp]
-      rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop]; rfl
-    · simp only [hAui, Bool.false_eq_true, ↓reduceIte] at hDec
-      by_cases hJal : (w.extractLsb' 0 7 == opJal) = true
-      · simp only [hJal, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-        have hop : w.extractLsb' 0 7 = opJal := eq_of_beq hJal
-        have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-        rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
-        dsimp only [krakenAgreesGoal, classifyKrakenOp]
-        rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop]; rfl
-      · simp only [hJal, Bool.false_eq_true, ↓reduceIte] at hDec
-        by_cases hJalr : (w.extractLsb' 0 7 == opJalr) = true
-        · simp only [hJalr, ↓reduceIte] at hDec
-          by_cases hf3 : (rvFunct3 w == 0#3) = true
-          · simp only [hf3, ↓reduceIte, Option.some.injEq] at hDec; subst hDec
-            have hop : w.extractLsb' 0 7 = opJalr := eq_of_beq hJalr
-            have hf3' : w.extractLsb' 12 3 = 0#3 := eq_of_beq hf3
-            have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-            rcases hp with ⟨_, _, _, _, _, _, _, hFl, hMem, hAi, hAr, _, _, _, _, _, _, _, _⟩
-            dsimp only [krakenAgreesGoal, classifyKrakenOp]
-            rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; simp only [hop, hf3']; rfl
-          · simp only [hf3, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at hDec
-        · simp only [hJalr, Bool.false_eq_true, ↓reduceIte] at hDec
-          by_cases hBr : (w.extractLsb' 0 7 == opBranch) = true
-          · simp only [hBr, ↓reduceIte] at hDec
-            exact kraken_agrees_branch dec0 pcpi0 curMq w instr (eq_of_beq hBr) hDec
-          · simp only [hBr, Bool.false_eq_true, ↓reduceIte] at hDec
-            by_cases hLd : (w.extractLsb' 0 7 == opLoad) = true
-            · simp only [hLd, ↓reduceIte] at hDec
-              exact kraken_agrees_load dec0 pcpi0 curMq w instr (eq_of_beq hLd) hDec
-            · simp only [hLd, Bool.false_eq_true, ↓reduceIte] at hDec
-              by_cases hSt : (w.extractLsb' 0 7 == opStore) = true
-              · simp only [hSt, ↓reduceIte] at hDec
-                exact kraken_agrees_store dec0 pcpi0 curMq w instr (eq_of_beq hSt) hDec
-              · simp only [hSt, Bool.false_eq_true, ↓reduceIte] at hDec
-                by_cases hOi : (w.extractLsb' 0 7 == opImm) = true
-                · simp only [hOi, ↓reduceIte] at hDec
-                  exact kraken_agrees_opImm dec0 pcpi0 curMq w instr (eq_of_beq hOi) hDec
-                · simp only [hOi, Bool.false_eq_true, ↓reduceIte] at hDec
-                  by_cases hOi32 : (w.extractLsb' 0 7 == opImm32) = true
-                  · simp only [hOi32, ↓reduceIte, Kraken.RISCV.decodeOpImm32, reduceCtorEq] at hDec
-                  · simp only [hOi32, Bool.false_eq_true, ↓reduceIte] at hDec
-                    by_cases hOr : (w.extractLsb' 0 7 == opReg) = true
-                    · simp only [hOr, ↓reduceIte] at hDec
-                      exact kraken_agrees_opReg dec0 pcpi0 curMq w instr (eq_of_beq hOr) hDec
-                    · simp only [hOr, Bool.false_eq_true, ↓reduceIte] at hDec
-                      by_cases hOr32 : (w.extractLsb' 0 7 == opReg32) = true
-                      · simp only [hOr32, ↓reduceIte, Kraken.RISCV.decodeOpReg32,
-                          reduceCtorEq] at hDec
-                      · simp only [hOr32, Bool.false_eq_true, ↓reduceIte] at hDec
-                        by_cases hMm : (w.extractLsb' 0 7 == opMiscMem) = true
-                        · simp only [hMm, ↓reduceIte] at hDec
-                          exact kraken_agrees_miscMem dec0 pcpi0 curMq w instr (eq_of_beq hMm) hDec
-                        · simp only [hMm, Bool.false_eq_true, ↓reduceIte] at hDec
-                          by_cases hAmo : (w.extractLsb' 0 7 == opAmo) = true
-                          · simp only [hAmo, ↓reduceIte] at hDec
-                            have hop : w.extractLsb' 0 7 = opAmo := eq_of_beq hAmo
-                            have hp := decodePipe2_word32 dec0 pcpi0 curMq w (op_low2_32 hop rfl)
-                            rcases hp with ⟨hPcpi, _, _, _, _, _, _, hFl, hMem, hAi, hAr,
-                              _, _, _, _, _, _, _, _⟩
+  unfold Kraken.RISCV.decode32 Kraken.RISCV.rvOpcode at hDec; dsimp only at hDec
+  split at hDec
+  · cases hDec; have hop : w.extractLsb' 0 7 = opLui := eq_of_beq ‹_›
+    rw [krakenAgreesGoal]; dsimp only [classifyKrakenOp]
+    rw [instrTrapLive_word32 _ _ _ _ (op_low2_32 hop rfl), hop]; rfl
+  · split at hDec
+    · cases hDec; have hop : w.extractLsb' 0 7 = opAuipc := eq_of_beq ‹_›
+      rw [krakenAgreesGoal]; dsimp only [classifyKrakenOp]
+      rw [instrTrapLive_word32 _ _ _ _ (op_low2_32 hop rfl), hop]; rfl
+    · split at hDec
+      · cases hDec; have hop : w.extractLsb' 0 7 = opJal := eq_of_beq ‹_›
+        rw [krakenAgreesGoal]; dsimp only [classifyKrakenOp]
+        rw [instrTrapLive_word32 _ _ _ _ (op_low2_32 hop rfl), hop]; rfl
+      · split at hDec
+        · split at hDec
+          · cases hDec; have hop : w.extractLsb' 0 7 = opJalr := eq_of_beq ‹_›
+            have hf3 : w.extractLsb' 12 3 = 0#3 := eq_of_beq ‹_›
+            rw [krakenAgreesGoal]; dsimp only [classifyKrakenOp]
+            rw [instrTrapLive_word32 _ _ _ _ (op_low2_32 hop rfl), hop, hf3]; rfl
+          · cases hDec
+        · split at hDec
+          · exact kraken_agrees_branch dec0 pcpi0 curMq w instr (eq_of_beq ‹_›) hDec
+          · split at hDec
+            · exact kraken_agrees_load dec0 pcpi0 curMq w instr (eq_of_beq ‹_›) hDec
+            · split at hDec
+              · exact kraken_agrees_store dec0 pcpi0 curMq w instr (eq_of_beq ‹_›) hDec
+              · split at hDec
+                · exact kraken_agrees_opImm dec0 pcpi0 curMq w instr (eq_of_beq ‹_›) hDec
+                · split at hDec
+                  · simp [Kraken.RISCV.decodeOpImm32] at hDec
+                  · split at hDec
+                    · exact kraken_agrees_opReg dec0 pcpi0 curMq w instr (eq_of_beq ‹_›) hDec
+                    · split at hDec
+                      · simp [Kraken.RISCV.decodeOpReg32] at hDec
+                      · split at hDec
+                        · exact kraken_agrees_miscMem dec0 pcpi0 curMq w instr (eq_of_beq ‹_›) hDec
+                        · split at hDec
+                          · have hop : w.extractLsb' 0 7 = opAmo := eq_of_beq ‹_›
+                            have h32 := op_low2_32 hop rfl
                             dsimp only [krakenAgreesGoal]
                             rw [classifyKrakenOp_decodeAmo w instr hDec]
-                            exact ⟨by rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]
-                                      simp only [hop]; rfl,
-                              by rw [hFl]; simp only [hop]; rfl,
-                              by rw [hPcpi]; unfold PicoFastMul.decodeMulKind
-                                   PicoFastMul.isPcpiMulOpcode
+                            exact ⟨by rw [instrTrapLive_word32 _ _ _ _ h32, hop]; rfl,
+                              by rw [word32_ecall _ _ _ _ h32, hop]; rfl,
+                              by rw [word32_pcpi _ _ _ _ h32]
+                                 unfold PicoFastMul.decodeMulKind PicoFastMul.isPcpiMulOpcode
                                  simp only [hop]; rfl⟩
-                          · simp only [hAmo, Bool.false_eq_true, ↓reduceIte] at hDec
-                            by_cases hSys : (w.extractLsb' 0 7 == opSystem) = true
-                            · simp only [hSys, ↓reduceIte] at hDec
-                              exact kraken_agrees_system dec0 pcpi0 curMq w instr
-                                (eq_of_beq hSys) hDec
-                            · simp only [hSys, Bool.false_eq_true, ↓reduceIte,
-                                reduceCtorEq] at hDec
+                          · split at hDec
+                            · exact kraken_agrees_system dec0 pcpi0 curMq w instr
+                                (eq_of_beq ‹_›) hDec
+                            · cases hDec
 
 end
 
