@@ -111,7 +111,7 @@ public theorem bv_and_not_mask_le (x mask : BitVec 64) {k : Nat}
     (x &&& mask).toNat ≤ x.toNat ∧ x.toNat - (2 ^ k - 1) ≤ (x &&& mask).toNat := by
   subst hm
   have hmod : x.toNat % 2 ^ k < 2 ^ k := Nat.mod_lt x.toNat (Nat.two_pow_pos k)
-  wnf_omega
+  rw [FC.Wnf.toNat_and_neg_two_pow]; omega
 
 public theorem bv64_ugt_sub_allOnes_false (a b : BitVec 64)
     (hfit : a.toNat + b.toNat < 2 ^ 64) :
