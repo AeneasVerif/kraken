@@ -100,7 +100,6 @@ external confidential netlist stays green).
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
 
 namespace Bao1xBioNetlist.BioMulAriscaLive
 
@@ -544,6 +543,10 @@ end
 
 public section
 run_meta do
+  Core.withCurrHeartbeats <|
+    LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``LeanQbe.T.Amd64.Examples.NativeHmacHkdf.hmacHkdfReal
+  Core.withCurrHeartbeats <|
+    LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``LeanQbe.T.Amd64.Examples.NativeAriscaCheck.ariscaReal
   let tStart ← IO.monoMsNow
   let workCap : Nat := 64 * 1024 * 1024 -- 64 MiB scratch buffer
   let certDir ← resolveCertDir
@@ -554,30 +557,32 @@ run_meta do
     throwError "BioMulAriscaLive: refusing to run on in-repo placeholder `{nlPath}`"
   unless nlBytes.size == bioNetlistSize do
     throwError "BioMulAriscaLive: size mismatch {nlBytes.size} != {bioNetlistSize}"
-  let (shaRes, hShaPost) ← LeanQbe.Attest.runExec (mkConst ``sha256HashProc) #[nlBytes] {}
+  let (shaRes, hShaPost) ← Core.withCurrHeartbeats <|
+    LeanQbe.Attest.runExec (mkConst ``sha256HashProc) #[nlBytes] {}
   unless shaRes.rc == 1 && shaRes.outputs.size == 1 do
     throwError "BioMulAriscaLive: sha256HashProc failed (rc={shaRes.rc})"
   let gotShaBA := shaRes.outputs[0]!
   unless gotShaBA.toList == bioNetlistSha256Bytes do
     throwError "BioMulAriscaLive: SHA-256 mismatch against pinned BioArtifacts.bioNetlistSha256"
-  let shaParts ← Tier1.PostKit.destructNativePost hShaPost 1 (some 1)
-  let msgSb := shaParts.inSbs[0]!
-  let outSb := (shaParts.outSbs?.getD #[])[0]!
-  let expectedE := mkConst ``bioNetlistSha256Bytes
-  let hShaOut := Tier1.PostKit.mkSbToListEqOfList outSb expectedE
-  let shaPrf := mkApp6 (mkConst ``bioMulSha256Digest_eq_of_runExecPost)
-    msgSb outSb shaParts.rcE expectedE hShaPost hShaOut
-  let nlBytesNm := `Bao1xBioNetlist.BioMulAriscaLive.Live.bioNetlist_bytes
-  addDecl <| .defnDecl
-    { name := nlBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := msgSb
-    , hints := .regular 0, safety := .safe }
-  let shaThmTy ← mkEq
-    (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst nlBytesNm)))
-    expectedE
-  addDecl <| .thmDecl
-    { name := `Bao1xBioNetlist.BioMulAriscaLive.Live.bioNetlist_sha256_verified
-    , levelParams := [], type := shaThmTy, value := shaPrf }
-  let (gGoldCone, mulCones) ← extractAllBioMulConesFromBytes nlBytes
+  Core.withCurrHeartbeats do
+    let shaParts ← Tier1.PostKit.destructNativePost hShaPost 1 (some 1)
+    let msgSb := shaParts.inSbs[0]!
+    let outSb := (shaParts.outSbs?.getD #[])[0]!
+    let expectedE := mkConst ``bioNetlistSha256Bytes
+    let hShaOut := Tier1.PostKit.mkSbToListEqOfList outSb expectedE
+    let shaPrf := mkApp6 (mkConst ``bioMulSha256Digest_eq_of_runExecPost)
+      msgSb outSb shaParts.rcE expectedE hShaPost hShaOut
+    let nlBytesNm := `Bao1xBioNetlist.BioMulAriscaLive.Live.bioNetlist_bytes
+    addDecl <| .defnDecl
+      { name := nlBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := msgSb
+      , hints := .regular 0, safety := .safe }
+    let shaThmTy ← mkEq
+      (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst nlBytesNm)))
+      expectedE
+    addDecl <| .thmDecl
+      { name := `Bao1xBioNetlist.BioMulAriscaLive.Live.bioNetlist_sha256_verified
+      , levelParams := [], type := shaThmTy, value := shaPrf }
+  let (gGoldCone, mulCones) ← Core.withCurrHeartbeats <| extractAllBioMulConesFromBytes nlBytes
   unless mulCones.size == 4 do
     throwError "BioMulAriscaLive: expected 4 multiplier cones, got {mulCones.size}"
   let tExt ← IO.monoMsNow
@@ -604,7 +609,7 @@ mul0..3 A={mulCones.map (·.A)} (checkAigLaneEmbedFast 5/5 OK, {tExt - tStart} m
     batchIns := batchIns.push #[p.1, p.2]
   batchIns := batchIns.push #[mutAigBA, mul0ArtBA]
   let tJit0 ← IO.monoMsNow
-  let batchRes ← LeanQbe.Attest.runExecBatch procE batchIns {}
+  let batchRes ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExecBatch procE batchIns {}
   let msBatch := (← IO.monoMsNow) - tJit0
   unless batchRes.size == 6 do
     throwError "BioMulAriscaLive: expected 6 batch results, got {batchRes.size}"
@@ -613,47 +618,52 @@ mul0..3 A={mulCones.map (·.A)} (checkAigLaneEmbedFast 5/5 OK, {tExt - tStart} m
   let (resGold, hPostGold) := batchRes[0]!
   unless resGold.rc == 20 do
     throwError "BioMulAriscaLive [gold_cone]: ariscaReal returned rc={resGold.rc} != 20"
-  let (goldSbE, prfGoldRaw) ← buildBioMul33Proof workCap gGoldCone goldAigBA goldArtBA hPostGold
   let goldRawName := `Bao1xBioNetlist.BioMulAriscaLive.Live.bio_mul_gold_raw
-  addDecl (.thmDecl { name := goldRawName, levelParams := []
-                    , type := ← inferType prfGoldRaw, value := prfGoldRaw })
-  let prfGold := mkAppN (mkConst ``bioMulGold_eq_qPicoFastMul_rd)
-    #[mkNatLit gGoldCone.M, goldSbE, mkConst goldRawName]
   let goldThmName := `Bao1xBioNetlist.BioMulAriscaLive.Live.bio_mul_gold_eq_signedMul64
-  addDecl (.thmDecl { name := goldThmName, levelParams := []
-                    , type := ← inferType prfGold, value := prfGold })
+  let goldSbE ← Core.withCurrHeartbeats do
+    let (goldSbE, prfGoldRaw) ← buildBioMul33Proof workCap gGoldCone goldAigBA goldArtBA hPostGold
+    addDecl (.thmDecl { name := goldRawName, levelParams := []
+                      , type := ← inferType prfGoldRaw, value := prfGoldRaw })
+    let prfGold := mkAppN (mkConst ``bioMulGold_eq_qPicoFastMul_rd)
+      #[mkNatLit gGoldCone.M, goldSbE, mkConst goldRawName]
+    addDecl (.thmDecl { name := goldThmName, levelParams := []
+                      , type := ← inferType prfGold, value := prfGold })
+    pure goldSbE
   IO.println s!"BioMulAriscaLive [Gold]: declared `{goldThmName}` \
 (aig={goldAigBA.size}B, art={goldArtBA.size}B, work=64MiB, rc=20)"
 
   -- 4. Declare ALL FOUR real fabricated `picorv32_pcpi_fast_mul0..3` equivalence theorems
   let mut eqNames : Array Name := #[]
   for idx in [0:4] do
-    let cone := mulCones.getD idx gGoldCone
-    let (implAigBA, implArtBA) := implPairs.getD idx (goldAigBA, goldArtBA)
-    let (resImpl, hPostImpl) := batchRes[1 + idx]!
-    unless resImpl.rc == 20 do
-      throwError "BioMulAriscaLive [mul{idx}_cone]: ariscaReal returned rc={resImpl.rc} != 20"
-    let (implSbE, prfImplRaw) ← buildBioMul33Proof workCap cone implAigBA implArtBA hPostImpl
-    let prfEq := mkAppN (mkConst ``bioMulImpl_eq_gold_and_qPicoFastMul)
-      #[mkNatLit gGoldCone.M, mkNatLit cone.M,
-        goldSbE, implSbE, mkConst goldRawName, prfImplRaw]
-    let thmName := Name.mkSimple s!"bio_mul{idx}_eq_gold" |>.updatePrefix
-      `Bao1xBioNetlist.BioMulAriscaLive.Live
-    addDecl (.thmDecl { name := thmName, levelParams := []
-                      , type := ← inferType prfEq, value := prfEq })
-    eqNames := eqNames.push thmName
-    IO.println s!"BioMulAriscaLive [mul{idx}]: declared `{thmName}` \
+    let thmName ← Core.withCurrHeartbeats do
+      let cone := mulCones.getD idx gGoldCone
+      let (implAigBA, implArtBA) := implPairs.getD idx (goldAigBA, goldArtBA)
+      let (resImpl, hPostImpl) := batchRes[1 + idx]!
+      unless resImpl.rc == 20 do
+        throwError "BioMulAriscaLive [mul{idx}_cone]: ariscaReal returned rc={resImpl.rc} != 20"
+      let (implSbE, prfImplRaw) ← buildBioMul33Proof workCap cone implAigBA implArtBA hPostImpl
+      let prfEq := mkAppN (mkConst ``bioMulImpl_eq_gold_and_qPicoFastMul)
+        #[mkNatLit gGoldCone.M, mkNatLit cone.M,
+          goldSbE, implSbE, mkConst goldRawName, prfImplRaw]
+      let thmName := Name.mkSimple s!"bio_mul{idx}_eq_gold" |>.updatePrefix
+        `Bao1xBioNetlist.BioMulAriscaLive.Live
+      addDecl (.thmDecl { name := thmName, levelParams := []
+                        , type := ← inferType prfEq, value := prfEq })
+      IO.println s!"BioMulAriscaLive [mul{idx}]: declared `{thmName}` \
 (aig={implAigBA.size}B, art={implArtBA.size}B, work=64MiB, rc=20)"
+      pure thmName
+    eqNames := eqNames.push thmName
 
   -- 5. Combine Gold + all 4 core equivalence theorems into `Live.bio_mul_all4_eq_gold`
-  let mkAnd2 (a b : Lean.Expr) : MetaM Lean.Expr := mkAppM ``And.intro #[a, b]
-  let p23 ← mkAnd2 (mkConst eqNames[2]!) (mkConst eqNames[3]!)
-  let p123 ← mkAnd2 (mkConst eqNames[1]!) p23
-  let p0123 ← mkAnd2 (mkConst eqNames[0]!) p123
-  let pAll ← mkAnd2 (mkConst goldThmName) p0123
-  let allThmName := `Bao1xBioNetlist.BioMulAriscaLive.Live.bio_mul_all4_eq_gold
-  addDecl (.thmDecl { name := allThmName, levelParams := []
-                    , type := ← inferType pAll, value := pAll })
+  Core.withCurrHeartbeats do
+    let mkAnd2 (a b : Lean.Expr) : MetaM Lean.Expr := mkAppM ``And.intro #[a, b]
+    let p23 ← mkAnd2 (mkConst eqNames[2]!) (mkConst eqNames[3]!)
+    let p123 ← mkAnd2 (mkConst eqNames[1]!) p23
+    let p0123 ← mkAnd2 (mkConst eqNames[0]!) p123
+    let pAll ← mkAnd2 (mkConst goldThmName) p0123
+    let allThmName := `Bao1xBioNetlist.BioMulAriscaLive.Live.bio_mul_all4_eq_gold
+    addDecl (.thmDecl { name := allThmName, levelParams := []
+                      , type := ← inferType pAll, value := pAll })
 
   -- 6. Assert live negative-control 1-bit mutant was rejected (`rc ≠ 20`)
   let (resMut, _) := batchRes[5]!
