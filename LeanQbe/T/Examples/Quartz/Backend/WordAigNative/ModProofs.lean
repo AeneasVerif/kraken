@@ -5,13 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModProofsGates
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.BytesUnaligned
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.WPGenLemmas
-import LeanQbe.T.FlatLemmas
-import LeanQbe.T.OpsLemmas
 
 /-!
 # Top-Level `check_mod_word_miter` WP Proof, `ModuleOk`, & `wordAigAllUnit`
@@ -20,9 +21,9 @@ import LeanQbe.T.OpsLemmas
 Proves the separation-logic WP specifications for the remaining 8 functions of `modWordFns`
 (`mw_check_eq_lits`, `mw_check_call_op`, `mw_check_frame`, `mw_check_root_in`, `mw_check_root_po`,
 `mw_check_root_rmap`, `mw_check_root_io`, `check_mod_word_miter`), proves `wordAigAllMod_acyclic`,
-`Fn.Wf` for all `36` functions of `wordAigAllMod`, `wordAigAllMod_ok`, and packages the unified
-arch-free verified `QbeUnit` **`wordAigAllUnit`** serving BOTH `check_word_aig` AND
-`check_mod_word_miter` inside ONE single x86-64 image (`<= std3`)!
+`Fn.Wf` for all `24` functions of `wordAigAllMod`, `wordAigAllMod_ok`, and packages the unified
+arch-free verified `QbeUnit` **`wordAigAllUnit`** serving `check_mod_word_miter` inside ONE single
+x86-64 image (`<= std3`).
 -/
 
 set_option autoImplicit false
@@ -37,7 +38,7 @@ open LeanQbe.T.Examples.Cec.ShardCoverNative
 
 public section
 
-/-! ## 1. Frame-Slot Bounds & Bit-Packing Helpers -/
+/-! ## 1. Frame-Slot Bounds, Bit-Packing, & Pointer Helpers -/
 
 /-- `FrameWitOk` universally quantified over all `Aig`s matching `cecBs`. -/
 @[expose] def FramePost (pkgBs cecBs witBs : List UInt8) (fr : Nat) : Prop :=
@@ -50,8 +51,7 @@ public section
       (rdU32At witBs 4).toNat (rdU32At witBs 8).toNat (rdU32At witBs 12).toNat
       (rdU32At witBs 16).toNat (rdU32At witBs 20).toNat fr
 
-/-- Any `Aig` with `g.A = nPi` and `g.nodes = #[]` exists trivially, or we can extract pure
-`witBs`/`pkgBs` slot-bounds from `FrameOpsWitOk` on ANY `g`! -/
+/-- Extract pure `witBs`/`pkgBs` slot bounds from `FrameOpsWitOk` on any `g`. -/
 private theorem frameOpsWitOk_slot_bounds {g : Aig} {pkgBs witBs : List UInt8}
     {nFns nFr nSl nSL nAux fnIdx fr slotBase : Nat} :
     ∀ (k s0 opOff : Nat),
@@ -148,25 +148,6 @@ private theorem frameOpsWitOk_snoc {g : Aig} {pkgBs witBs : List UInt8}
       ⟨hHead, frameOpsWitOk_snoc k (s0 + 1) _ opCur hSpTail hTail
         (by simpa only [show s0 + 1 + k = s0 + (k + 1) by omega] using hLast)⟩
 
-/-- Extend a `W2agOpsSpan` prefix by one step at the end. -/
-private theorem w2agOpsSpan_snoc {pkgBs : List UInt8} :
-    ∀ {k op0 opCur opNext : Nat},
-      W2agOpsSpan pkgBs k op0 opCur →
-      opCur + 12 ≤ pkgBs.length →
-      (rdU32At pkgBs opCur).toNat ≤ 20 →
-      ((rdU32At pkgBs opCur).toNat = 0 →
-        (rdU32At pkgBs (opCur + 8)).toNat = ((rdU32At pkgBs (opCur + 4)).toNat + 31) / 32 ∧
-        (rdU32At pkgBs (opCur + 4)).toNat ≤ waMaxWidth) →
-      opCur + w2agOpBytes (rdU32At pkgBs opCur).toNat (rdU32At pkgBs (opCur + 4)).toNat ≤
-        pkgBs.length →
-      opNext = opCur + w2agOpBytes (rdU32At pkgBs opCur).toNat (rdU32At pkgBs (opCur + 4)).toNat →
-      W2agOpsSpan pkgBs (k + 1) op0 opNext
-  | 0, op0, opCur, opNext, hSp, h12, hTag, hW, hLe, hEq => by
-      simp only [W2agOpsSpan] at hSp; subst hSp
-      exact ⟨h12, hTag, hW, hLe, hEq.symm⟩
-  | k + 1, op0, opCur, opNext, ⟨h1, h2, h3, h4, hTail⟩, h12, hTag, hW, hLe, hEq =>
-      ⟨h1, h2, h3, h4, w2agOpsSpan_snoc hTail h12 hTag hW hLe hEq⟩
-
 /-- Extract the remaining `W2agOpsSpan` tail after walking `k` prefix steps from `op0` to `opCur`.
 -/
 private theorem w2agOpsSpan_drop_prefix {pkgBs : List UInt8} :
@@ -180,6 +161,68 @@ private theorem w2agOpsSpan_drop_prefix {pkgBs : List UInt8} :
   | k + 1, rem, op0, opCur, endOff, hAll, hPref => by
       rw [show k + 1 + rem = (k + rem) + 1 by omega] at hAll
       exact w2agOpsSpan_drop_prefix k rem _ opCur endOff hAll.2.2.2.2 hPref.2.2.2.2
+
+private theorem mww_u64_ptr (base : BitVec 64) {baseOff : Nat} {w : UInt32}
+    (h : baseOff + 8 * w.toNat < 2 ^ 64) :
+    base + BitVec.ofNat 64 baseOff + (w.toBitVec.setWidth 64 <<< 3) =
+      base + BitVec.ofNat 64 (baseOff + 8 * w.toNat) := by
+  have hw := w.toNat_lt
+  rw [extuw_toBitVec, bv64_shl3 (by omega), bv64_add_ofNat base (by omega)]
+
+private theorem mww_frMeta_ptr (wit : BitVec 64) {nFns : UInt32}
+    (h : 40 + 8 * nFns.toNat < 2 ^ 64) :
+    wit + (40 : BitVec 64) + (nFns.toBitVec.setWidth 64 <<< 3) =
+      wit + BitVec.ofNat 64 (mwwFrameMetaOff nFns.toNat) := by
+  have ha := nFns.toNat_lt
+  rw [extuw_toBitVec, bv64_shl3 (by omega), bv64_lit_add wit 40 _ (by omega)]; rfl
+
+private theorem mww_metaBase_ptr2 (wit : BitVec 64) {nFns nFr : UInt32}
+    (h : 40 + 8 * nFns.toNat + 8 * nFr.toNat < 2 ^ 64) :
+    wit + (40 : BitVec 64) + (nFns.toBitVec.setWidth 64 <<< 3) +
+      (nFr.toBitVec.setWidth 64 <<< 3) =
+      wit + BitVec.ofNat 64 (mwwSlotMetaOff nFns.toNat nFr.toNat) := by
+  rw [mww_frMeta_ptr wit (by omega), mww_u64_ptr wit (by unfold mwwFrameMetaOff; omega)]; rfl
+
+private theorem u32_lt_lit_of_mod {a : UInt32} {n : Nat} (hn : n < 2 ^ 64)
+    (h : a.toBitVec.toNat % 2 ^ 64 < (OfNat.ofNat n : BitVec 64).toNat) : a.toNat < n := by
+  rw [UInt32.toNat_toBitVec, u32_toNat_mod64, BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hn] at h
+  exact h
+
+private theorem u32_ge1_of_mod {a : UInt32}
+    (h : (1 : BitVec 64).toNat ≤ a.toBitVec.toNat % 2 ^ 64) : 1 ≤ a.toNat := by
+  rw [UInt32.toNat_toBitVec, u32_toNat_mod64, show (1 : BitVec 64).toNat = 1 from rfl] at h
+  exact h
+
+private theorem bv64_w2agOpBytes_sel {t u : UInt32} (hle : t.toNat ≤ 20) :
+    (if (t.toBitVec.setWidth 64 == 0) = true
+     then (12 : BitVec 64) + ((u.toBitVec.setWidth 64 + 31) >>> 5 <<< 2)
+     else if (t.toBitVec.setWidth 64 == 1) = true then (12 : BitVec 64)
+     else if ((t.toBitVec.setWidth 64).ule 7 ||
+           BitVec.ule 11 (t.toBitVec.setWidth 64) && (t.toBitVec.setWidth 64).ule 13 ||
+         BitVec.ule 16 (t.toBitVec.setWidth 64) && (t.toBitVec.setWidth 64).ule 18) = true
+       then 16 else 20) = BitVec.ofNat 64 (w2agOpBytes t.toNat u.toNat) := by
+  have htLt := t.toNat_lt; have huLt := u.toNat_lt
+  rw [extuw_toBitVec, extuw_toBitVec]
+  by_cases h0 : t.toNat = 0
+  · rw [h0, w2agOpBytes_0, show (BitVec.ofNat 64 0 == 0) = true from rfl, ite_eq_left rfl,
+      bv64_ofNat_add_lit u.toNat 31 (by omega), bv64_ushr_5 (u.toNat + 31) (by omega),
+      bv64_shl2 (by omega), bv64_lit_add_ofNat 12 _ (by omega)]
+  · have hneq0 : (BitVec.ofNat 64 t.toNat == 0) = false := by
+      cases h : (BitVec.ofNat 64 t.toNat == 0)
+      · rfl
+      · exfalso; exact h0 ((bv64_ofNat_eq_iff (by omega) (by decide)).mp (beq_iff_eq.mp h))
+    rw [hneq0, ite_eq_right (fun h => absurd h Bool.false_ne_true)]
+    exact bv64_w2agOpBytes_nonzero (by omega) hle
+
+local fc_recipe! split_ret0 := "
+  c0_hsplit_nobound
+  rotate_left
+  · c0_hfast_nogrp_nobound; exact hRet0"
+
+local fc_recipe! split_ret0_l := "
+  c0_hsplit_nobound
+  · c0_hfast_nogrp_nobound; exact hRet0"
 
 /-! ## 2. `mw_check_eq_lits` & `mw_check_call_op` WP Proofs -/
 
@@ -205,49 +248,26 @@ theorem mwCheckEqLits_wp (Γ : Env) :
     ⟨witBs, wit, offA, offB, n, R, hW64, hnLt, hAFit, hBFit, hpA, hpB, hnEq, hm, hQ⟩
   subst hpA hpB hnEq
   have hRet0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl)
-  dsimp only [Func.wp, mwCheckEqLitsBody]; wa_step_straight
-  refine wp_jnz_eq_split (fun hN0 => ?_) (fun hNNe => ?_)
-  · have hn0 : n = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp hN0
-    t_wp_unfold; exact hQ 1#64 (Or.inr ⟨rfl, fun j hj => by omega⟩)
-  · have hnPos : 0 < n := by have : n ≠ 0 := fun h => hNNe (by rw [h]; rfl); omega
-    refine wp_loop_break_group
-      (fun () mEnd => m = mEnd ∧ ∀ j < n,
-        rdU32At witBs (offA + 4 * j) = rdU32At witBs (offB + 4 * j))
+  dsimp only [Func.wp, mwCheckEqLitsBody]; c0_hsplit_nobound
+  · have hn0 : n = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp hc
+    c0_hfast_nogrp_nobound; exact hQ 1#64 (Or.inr ⟨rfl, fun j hj => by omega⟩)
+  · have hnPos : 0 < n := by have : n ≠ 0 := fun h => hc (by rw [h]; rfl); omega
+    let inv (lim : Nat) : Prop :=
+      ∀ k < lim, rdU32At witBs (offA + 4 * k) = rdU32At witBs (offB + 4 * k)
+    refine wp_loop_break_group (fun () mEnd => m = mEnd ∧ inv n)
       (fun rem (jv, ()) mL =>
-        ∃ j : Nat, j < n ∧ rem = n - j ∧ jv = BitVec.ofNat 64 j ∧ m = mL ∧
-        ∀ k < j, rdU32At witBs (offA + 4 * k) = rdU32At witBs (offB + 4 * k))
+        ∃ j : Nat, j < n ∧ rem = n - j ∧ jv = BitVec.ofNat 64 j ∧ m = mL ∧ inv j)
       (fun _ () mEnd ⟨hmEnd, hAll⟩ => by
-        rcases hmEnd with rfl; dsimp only [Blocks.get_here]; t_wp_unfold
-        exact hQ 1#64 (Or.inr ⟨rfl, hAll⟩))
-      ?_
-      (fun _ L _ hL => by
-        t_wp_unfold; exact hL n (0, ()) m ⟨0, hnPos, by omega, rfl, rfl, fun _ hk => nomatch hk⟩)
+        rcases hmEnd with rfl; exact hQ 1#64 (Or.inr ⟨rfl, hAll⟩))
+      ?_ (fun _ L _ hL => hL n (0, ()) m ⟨0, hnPos, by omega, rfl, rfl, fun _ hk => nomatch hk⟩)
     rintro B L rem ⟨jv, ⟨⟩⟩ mL hB hL ⟨j, hjLt, hrem, rfl, rfl, hPrev⟩
-    dsimp only [Blocks.get_here]; wa_step_straight
-    rw [show (BitVec.ofNat 64 j <<< 2) = BitVec.ofNat 64 (4 * j) by
-        simpa [Nat.mul_comm] using bv64_shl_nat (n := j) (s := 2) (by omega),
-      bv64_add_ofNat wit (by omega : offA + 4 * j < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := offA + 4 * j) (by omega) hW64 hm, ?_⟩
-    rw [bv64_add_ofNat wit (by omega : offB + 4 * j < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := offB + 4 * j) (by omega) hW64 hm, ?_⟩
-    refine wp_jnz_split (fun hEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-    have hBitEq : rdU32At witBs (offA + 4 * j) = rdU32At witBs (offB + 4 * j) :=
-      UInt32.toBitVec_inj.mp (beq_iff_eq.mp hEq)
-    wa_step_straight
-    rw [bv64_ofNat_add_lit j 1 (by omega), bv64_ult_ofNat (by omega) (by omega)]
-    refine wp_jnz_split (fun hMore => ?_) (fun hDone => ?_)
-    · exact hL (n - (j + 1)) _ m (by omega)
-        ⟨j + 1, of_decide_eq_true hMore, rfl, rfl, rfl, fun k hk => by
-          by_cases hkj : k < j
-          · exact hPrev k hkj
-          · have hkj' : k = j := by omega
-            subst hkj'; exact hBitEq⟩
-    · have hjEnd : j + 1 = n := by have := of_decide_eq_false hDone; omega
-      exact hB () m ⟨rfl, fun k hk => by
-        by_cases hkj : k < j
-        · exact hPrev k hkj
-        · have hkj' : k = j := by omega
-          subst hkj'; exact hBitEq⟩
+    subst hrem; dsimp only [Blocks.get_here]; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; rw [bv64_shl2 (by omega), bv64_add_ofNat wit (by omega)])
+      (by omega) hW64 hm ?_; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; rw [bv64_shl2 (by omega), bv64_add_ofNat wit (by omega)])
+      (by omega) hW64 hm ?_
+    exact wp_jnz_eq32_u32_inc_bv (P := inv) rfl hjLt (by omega) hRet0 hL hB
+      (fun hEq => forall_lt_succ hPrev hEq)
 
 @[expose] def mwCheckCallOpSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (pkg, wit, opOffV, fnFrPkV, slotBaseV, sV, ()) m Q _ =>
@@ -286,90 +306,88 @@ theorem mwCheckCallOp_wp (Γ : Env)
     ⟨pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, R, hMww, hPkgTab, hFnLt, hFrLt,
       hPrevFr, hSlLt, hTag20, hOp20, hOutFit, hOutBd, hPrior, hOpEq, hPkEq, hSbEq, hSEq, hm, hQ⟩
   subst hOpEq hPkEq hSbEq hSEq
-  have hmP : (Eq (pkgBs.At pkg) ⋆ (Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
-  have hmW : (Eq (witBs.At wit) ⋆ (Eq (pkgBs.At pkg) ⋆ R)) m := sep_ac hm
+  have hmP : (Eq (pkgBs.At pkg) ⋆ (Eq (witBs.At wit) ⋆ R)) m := by fperm hm
+  have hmW : (Eq (witBs.At wit) ⋆ (Eq (pkgBs.At pkg) ⋆ R)) m := by fperm hm
   have hLay := mww_layout_bounds hMww
-  have hMww0 := hMww
-  rcases hMww0 with ⟨hP12, hP64, _, _, hW40, hW64, _, _, hFnsPos, hFnsBd, hFrPos, hFrBd,
+  rcases hMww with ⟨hP12, hP64, _, _, hW40, hW64, _, _, hFnsPos, hFnsBd, hFrPos, hFrBd,
     hSlBd, hSLBd, hAxBd, _, hWLen⟩
   let nFns := (rdU32At witBs 4).toNat; let nFr := (rdU32At witBs 8).toNat
   let nSl := (rdU32At witBs 12).toNat; let nSL := (rdU32At witBs 16).toNat
-  let frMeta := mwwFrameMetaOff nFns
-  let metaBase := mwwSlotMetaOff nFns nFr
-  let slBase := mwwSlotLitsOff nFns nFr nSl
-  let gSlot := slotBase + 1 + s
+  let frMeta := mwwFrameMetaOff nFns; let metaBase := mwwSlotMetaOff nFns nFr
+  let slBase := mwwSlotLitsOff nFns nFr nSl; let gSlot := slotBase + 1 + s
   let outOff := mwwSlotLitOff witBs nFns nFr gSlot
   let outW := mwwSlotWidth witBs nFns nFr gSlot
   let chFr := mwwSlotAux witBs nFns nFr gSlot
   have hRet0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl)
-  have hFrMetaEq : 40 + 8 * nFns = frMeta := rfl
-  have hMetaEq : frMeta + 8 * nFr = metaBase := by
-    dsimp only [frMeta, metaBase, mwwFrameMetaOff]; rw [hLay.2.1]; omega
-  have hSlEq : metaBase + 12 * nSl = slBase := by
-    dsimp only [metaBase, slBase]; rw [hLay.2.1, hLay.2.2.1]
+  have hFrMetaBd : frMeta + 8 * nFr ≤ witBs.length := by
+    dsimp only [frMeta, mwwFrameMetaOff]; omega
+  have hMetaBd : metaBase + 12 * nSl ≤ witBs.length := by
+    dsimp only [metaBase]; rw [hLay.2.1]; omega
   have hSlBaseLt : slBase + 4 * nSL ≤ witBs.length := by
     dsimp only [slBase]; rw [hLay.2.2.1]; omega
   have hOutFit' : outOff + outW ≤ nSL := hOutFit
   have hGSlotEq : slotBase + (1 + s) = gSlot := by omega
-  have houtOffLt : outOff < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot)).toNat_lt
-  have houtWLt : outW < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 4)).toNat_lt
-  have hchFrLt : chFr < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * gSlot + 8)).toNat_lt
-  dsimp only [Func.wp, mwCheckCallOpBody]; wa_step_straight
-  rw [bv64_unpack_fnIdx (by omega) (by omega), bv64_unpack_fr (by omega) (by omega)]
-  refine ⟨_, loadVal_u32_At (off := 4) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 8) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 12) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
-  rw [bv64_8mul_toNat (by omega : nFns < 2 ^ 64),
-    bv64_lit_add wit 40 (8 * nFns) (by omega), hFrMetaEq,
-    bv64_8mul_toNat (by omega : nFr < 2 ^ 64),
-    bv64_add_ofNat wit (by omega : frMeta + 8 * nFr < 2 ^ 64), hMetaEq,
-    bv64_mul_lit nSl 12 (by omega) (by omega) (by decide), show nSl * 12 = 12 * nSl by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * nSl < 2 ^ 64), hSlEq,
-    bv64_lit_add_ofNat 1 s (by omega), bv64_ofNat_add (by omega : slotBase + (1 + s) < 2 ^ 64),
-    hGSlotEq, bv64_mul_lit gSlot 12 (by omega) (by omega) (by decide),
-    show gSlot * 12 = 12 * gSlot by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * gSlot < 2 ^ 64)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * gSlot) (by omega) hW64 hmW, ?_⟩
-  rw [bv64_add_lit wit (metaBase + 12 * gSlot) 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * gSlot + 4) (by omega) hW64 hmW, ?_⟩
-  rw [bv64_add_lit wit (metaBase + 12 * gSlot) 8 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * gSlot + 8) (by omega) hW64 hmW, ?_⟩
-  rw [bv64_add_lit pkg opOff 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := opOff + 4) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg opOff 8 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := opOff + 8) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg opOff 12 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := opOff + 12) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg opOff 16 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := opOff + 16) (by omega) hP64 hmP, ?_⟩
-  simp only [extuw_toBitVec]
-  let p0 := (rdU32At pkgBs (opOff + 4)).toNat
-  let p1 := (rdU32At pkgBs (opOff + 8)).toNat
-  let p2 := (rdU32At pkgBs (opOff + 12)).toNat
-  let p3 := (rdU32At pkgBs (opOff + 16)).toNat
-  have hp0Lt : p0 < 2 ^ 32 := (rdU32At pkgBs (opOff + 4)).toNat_lt
-  have hp1Lt : p1 < 2 ^ 32 := (rdU32At pkgBs (opOff + 8)).toNat_lt
-  have hp2Lt : p2 < 2 ^ 32 := (rdU32At pkgBs (opOff + 12)).toNat_lt
-  have hp3Lt : p3 < 2 ^ 32 := (rdU32At pkgBs (opOff + 16)).toNat_lt
-  have hchFrEq : (rdU32At witBs (metaBase + 12 * gSlot + 8)).toNat = chFr := rfl
-  have houtOffEq : (rdU32At witBs (metaBase + 12 * gSlot)).toNat = outOff := rfl
-  rw [bv64_ult_ofNat (by omega) (by omega)]
-  refine wp_jnz_split (fun hCalOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hCalLt : p0 < fnIdx := of_decide_eq_true hCalOk
-  wa_step_straight; rw [hchFrEq, bv64_ult_ofNat (by omega) (by omega)]
-  refine wp_jnz_split (fun hChOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hChLt : chFr < fr := of_decide_eq_true hChOk
-  wa_step_straight
-  rw [bv64_8mul_toNat (by omega : chFr < 2 ^ 64),
-    bv64_add_ofNat wit (by omega : frMeta + 8 * chFr < 2 ^ 64)]
-  refine ⟨_, loadVal_u32_At (off := frMeta + 8 * chFr) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
-  have hchFnLt : (rdU32At witBs (mwwFrameMetaOff nFns + 8 * chFr)).toNat < 2 ^ 32 :=
-    (rdU32At witBs (mwwFrameMetaOff nFns + 8 * chFr)).toNat_lt
-  refine wp_jnz_eq_split (fun hChFnOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
+  have hFrMetaPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) =
+      wit + BitVec.ofNat 64 frMeta := mww_frMeta_ptr wit (by omega)
+  have hMetaPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) = wit + BitVec.ofNat 64 metaBase :=
+    mww_metaBase_ptr2 wit (by omega)
+  have hSlPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      (rdU32At witBs 12).toBitVec.setWidth 64 * (12 : BitVec 64) =
+      wit + BitVec.ofNat 64 slBase := by
+    rw [hMetaPtr, mww_slBase_ptr wit (by dsimp only [metaBase]; rw [hLay.2.1]; omega)]; rfl
+  have hGSlotPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      (BitVec.ofNat 64 slotBase + ((1 : BitVec 64) + BitVec.ofNat 64 s)) * (12 : BitVec 64) =
+      wit + BitVec.ofNat 64 (metaBase + 12 * gSlot) := by
+    rw [hMetaPtr, bv64_lit_add_ofNat 1 s (by omega), bv64_ofNat_add (by omega), hGSlotEq,
+      mww_slotMeta_ptr wit (by omega)]
+  dsimp only [Func.wp, mwCheckCallOpBody]; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 4) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 8) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 12) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; exact hGSlotPtr) (by omega) hW64 hmW ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hGSlotPtr, bv64_add_lit wit _ 4 (by omega)])
+    (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hGSlotPtr, bv64_add_lit wit _ 8 (by omega)])
+    (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (bv64_add_lit pkg opOff 4 (by omega)) (by omega) hP64 hmP ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (bv64_add_lit pkg opOff 8 (by omega)) (by omega) hP64 hmP ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (bv64_add_lit pkg opOff 12 (by omega)) (by omega) hP64 hmP ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (bv64_add_lit pkg opOff 16 (by omega)) (by omega) hP64 hmP ?_
+  let p0 := (rdU32At pkgBs (opOff + 4)).toNat; let p1 := (rdU32At pkgBs (opOff + 8)).toNat
+  let p2 := (rdU32At pkgBs (opOff + 12)).toNat; let p3 := (rdU32At pkgBs (opOff + 16)).toNat
+  have hp0Lt := (rdU32At pkgBs (opOff + 4)).toNat_lt
+  have hp1Lt := (rdU32At pkgBs (opOff + 8)).toNat_lt
+  have hp2Lt := (rdU32At pkgBs (opOff + 12)).toNat_lt
+  have hp3Lt := (rdU32At pkgBs (opOff + 16)).toNat_lt
+  frecipe split_ret0
+  have hCalLt : p0 < fnIdx := by
+    rw [bv64_unpack_fnIdx (by omega) (by omega), UInt32.toNat_toBitVec, u32_toNat_mod64,
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : fnIdx < 2 ^ 64)] at hc
+    exact hc
+  clear hc; frecipe split_ret0
+  have hChLt : chFr < fr := by
+    rw [bv64_unpack_fr (by omega) (by omega), UInt32.toNat_toBitVec, u32_toNat_mod64,
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : fr < 2 ^ 64)] at hc
+    exact hc
+  clear hc; c0_hfast_nogrp_nobound
+  have hChMPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs (metaBase + 12 * gSlot + 8)).toBitVec.setWidth 64 <<< 3) =
+      wit + BitVec.ofNat 64 (frMeta + 8 * chFr) := by
+    rw [hFrMetaPtr, mww_u64_ptr wit (by
+      dsimp only [chFr, mwwSlotAux, nFns, nFr] at hChLt
+      dsimp only [frMeta, mwwFrameMetaOff, metaBase, nFns, nFr]; omega)]; rfl
+  refine wp_load_u32_eq (by dsimp only; exact hChMPtr) (by omega) hW64 hmW ?_
+  frecipe split_ret0
   have hChFnEq : (rdU32At witBs (mwwFrameMetaOff nFns + 8 * chFr)).toNat = p0 :=
-    (bv64_ofNat_eq_iff (by omega) (by omega)).mp hChFnOk
+    u32_toNat_eq_of_setWidth64 hc
+  clear hc
   have hChBds := framePost_slot_bounds (hPrevFr chFr hChLt)
   dsimp only [mwwFrameMetaOff, mwwFnMetaOff] at hChBds
   rw [show (rdU32At witBs (40 + 8 * (rdU32At witBs 4).toNat + 8 * chFr)).toNat =
@@ -377,140 +395,104 @@ theorem mwCheckCallOp_wp (Γ : Env)
   rcases hChBds with ⟨_, hCSlFit, hCInWS, hCInFit, hCSlots⟩
   have hCalTab := hPkgTab.2.2 p0 (by omega)
   dsimp only [mwwFnMetaOff] at hCalTab
-  wa_step_straight; rw [bv64_add_lit wit (frMeta + 8 * chFr) 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := frMeta + 8 * chFr + 4) (by omega) hW64 hmW, ?_⟩
-  rw [bv64_8mul_toNat (by omega : p0 < 2 ^ 64),
-    bv64_lit_add wit 40 (8 * p0) (by omega)]
-  refine ⟨_, loadVal_u32_At (off := 40 + 8 * p0) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hChMPtr, bv64_add_lit wit _ 4 (by omega)])
+    (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by
+      dsimp only; rw [extuw_toBitVec, bv64_shl3 (by omega), bv64_lit_add wit 40 _ (by omega)])
+    (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
   let cBase := (rdU32At witBs (frMeta + 8 * chFr + 4)).toNat
   let cFnOff := (rdU32At witBs (40 + 8 * p0)).toNat
-  have hcBaseLt : cBase < 2 ^ 32 := (rdU32At witBs (frMeta + 8 * chFr + 4)).toNat_lt
-  have hcFnOffLt : cFnOff < 2 ^ 32 := (rdU32At witBs (40 + 8 * p0)).toNat_lt
+  have hcBaseLt := (rdU32At witBs (frMeta + 8 * chFr + 4)).toNat_lt
+  have hcFnOffLt := (rdU32At witBs (40 + 8 * p0)).toNat_lt
   have hCSlFit' : cBase + 1 + (rdU32At pkgBs (cFnOff + 12)).toNat ≤ nSl := hCSlFit
   have hCInFit' : mwwSlotLitOff witBs nFns nFr cBase + (rdU32At pkgBs cFnOff).toNat ≤ nSL := hCInFit
   have hCSlots' : ∀ u < 1 + (rdU32At pkgBs (cFnOff + 12)).toNat,
       mwwSlotLitOff witBs nFns nFr (cBase + u) + mwwSlotWidth witBs nFns nFr (cBase + u) ≤ nSL :=
-        hCSlots
-  have hcFnOff16 : cFnOff + 16 ≤ pkgBs.length := by
-    have := hCalTab.1; have := hCalTab.2.1; omega
-  refine ⟨_, loadVal_u32_At (off := cFnOff) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg cFnOff 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := cFnOff + 4) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg cFnOff 8 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := cFnOff + 8) (by omega) hP64 hmP, ?_⟩
-  simp only [extuw_toBitVec]
-  let cInW := (rdU32At pkgBs cFnOff).toNat
-  let cOutW := (rdU32At pkgBs (cFnOff + 4)).toNat
+    hCSlots
+  have hcFnOff16 : cFnOff + 16 ≤ pkgBs.length := by have := hCalTab.1; have := hCalTab.2.1; omega
+  have hCFhPtr : pkg + (rdU32At witBs (40 + 8 * p0)).toBitVec.setWidth 64 =
+      pkg + BitVec.ofNat 64 cFnOff := by rw [extuw_toBitVec]
+  refine wp_load_u32_eq (by dsimp only; exact hCFhPtr) (by omega) hP64 hmP ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hCFhPtr, bv64_add_lit pkg _ 4 (by omega)])
+    (by omega) hP64 hmP ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hCFhPtr, bv64_add_lit pkg _ 8 (by omega)])
+    (by omega) hP64 hmP ?_
+  let cInW := (rdU32At pkgBs cFnOff).toNat; let cOutW := (rdU32At pkgBs (cFnOff + 4)).toNat
   let cOutS := (rdU32At pkgBs (cFnOff + 8)).toNat
-  have hcInWLt : cInW < 2 ^ 32 := (rdU32At pkgBs cFnOff).toNat_lt
-  have hcOutWLt : cOutW < 2 ^ 32 := (rdU32At pkgBs (cFnOff + 4)).toNat_lt
   have hcOutSLt : cOutS < 1 + (rdU32At pkgBs (cFnOff + 12)).toNat := hCalTab.2.2.2.2.2.1
-  refine wp_jnz_eq_split (fun hInEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hcInEq : cInW = p1 := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hInEq
-  wa_step_straight
-  refine wp_jnz_eq_split (fun hOutEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hcOutEq : cOutW = p2 := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hOutEq
-  wa_step_straight
-  refine wp_jnz_eq_split (fun hSOutEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hOutWEq : outW = p2 := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hSOutEq
-  wa_step_straight; rw [bv64_ult_ofNat (by omega) (by omega)]
-  refine wp_jnz_split (fun hArgLt => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hargLt : p3 < 1 + s := of_decide_eq_true hArgLt
-  wa_step_straight
-  rw [bv64_ofNat_add (by omega : slotBase + p3 < 2 ^ 64),
-    bv64_mul_lit (slotBase + p3) 12 (by omega) (by omega) (by decide),
-    show (slotBase + p3) * 12 = 12 * (slotBase + p3) by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * (slotBase + p3) < 2 ^ 64)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * (slotBase + p3)) (by omega) hW64 hmW, ?_⟩
-  rw [bv64_add_lit wit (metaBase + 12 * (slotBase + p3)) 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * (slotBase + p3) + 4) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  frecipe split_ret0; have hcInEq : cInW = p1 := u32_toNat_eq_of_setWidth64 hc; clear hc
+  frecipe split_ret0; have hcOutEq : cOutW = p2 := u32_toNat_eq_of_setWidth64 hc; clear hc
+  frecipe split_ret0; have hOutWEq : outW = p2 := u32_toNat_eq_of_setWidth64 hc; clear hc
+  frecipe split_ret0; have hargLt : p3 < 1 + s := u32_lt_1add_of_mod (by omega) hc; clear hc
+  c0_hfast_nogrp_nobound
+  have hPArgM : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      (BitVec.ofNat 64 slotBase + (rdU32At pkgBs (opOff + 16)).toBitVec.setWidth 64) *
+        (12 : BitVec 64) = wit + BitVec.ofNat 64 (metaBase + 12 * (slotBase + p3)) := by
+    rw [hMetaPtr, extuw_toBitVec, bv64_ofNat_add (by omega), mww_slotMeta_ptr wit (by omega)]
+  refine wp_load_u32_eq (by dsimp only; exact hPArgM) (by omega) hW64 hmW ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hPArgM, bv64_add_lit wit _ 4 (by omega)])
+    (by omega) hW64 hmW ?_
   let argOff := mwwSlotLitOff witBs nFns nFr (slotBase + p3)
   let argW := mwwSlotWidth witBs nFns nFr (slotBase + p3)
   have hargFit : argOff + argW ≤ nSL := hPrior p3 hargLt
-  have hargWLt : argW < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * (slotBase + p3) + 4)).toNat_lt
-  refine wp_jnz_eq_split (fun hArgWEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hargW : argW = p1 := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hArgWEq
-  wa_step_straight
-  rw [bv64_mul_lit cBase 12 (by omega) (by omega) (by decide),
-    show cBase * 12 = 12 * cBase by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * cBase < 2 ^ 64)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * cBase) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  frecipe split_ret0; have hargW : argW = p1 := u32_toNat_eq_of_setWidth64 hc; clear hc
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by
+      dsimp only; rw [hMetaPtr, extuw_toBitVec, mww_slotMeta_ptr wit (by omega)])
+    (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
   let cInOff := mwwSlotLitOff witBs nFns nFr cBase
-  have hcInOffEq : (rdU32At witBs (metaBase + 12 * cBase)).toNat = cInOff := rfl
-  have hargOffEq : (rdU32At witBs (metaBase + 12 * (slotBase + p3))).toNat = argOff := rfl
   have hcInFit' : cInOff + p1 ≤ nSL := by rw [← hcInEq]; exact hCInFit'
-  rw [hcInOffEq, hargOffEq,
-    show (BitVec.ofNat 64 cInOff <<< 2) = BitVec.ofNat 64 (4 * cInOff) by
-      simpa [Nat.mul_comm] using bv64_shl_nat (n := cInOff) (s := 2) (by omega),
-    bv64_add_ofNat wit (by omega : slBase + 4 * cInOff < 2 ^ 64),
-    show (BitVec.ofNat 64 argOff <<< 2) = BitVec.ofNat 64 (4 * argOff) by
-      simpa [Nat.mul_comm] using bv64_shl_nat (n := argOff) (s := 2) (by omega),
-    bv64_add_ofNat wit (by omega : slBase + 4 * argOff < 2 ^ 64)]
-  refine stepCall (fun (rc, ()) m1 => m = m1 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-      ∀ j < p1, mwwSlotLit witBs nFns nFr nSl cBase j =
-        mwwSlotLit witBs nFns nFr nSl (slotBase + p3) j)))
-    (hEqLits (_, _, _, ()) m _ X ⟨witBs, wit, slBase + 4 * cInOff, slBase + 4 * argOff, p1, _,
-      hW64, hp1Lt, by omega, by omega, rfl, rfl, rfl, hmW, fun rc h => ⟨rfl, by
-        rcases h with rfl | ⟨rfl, heq⟩
-        · exact Or.inl rfl
-        · right; refine ⟨rfl, fun j hj => ?_⟩
-          change rdU32At witBs (slBase + 4 * (cInOff + j)) =
-            rdU32At witBs (slBase + 4 * (argOff + j))
-          rw [show slBase + 4 * (cInOff + j) = slBase + 4 * cInOff + 4 * j by omega,
-            show slBase + 4 * (argOff + j) = slBase + 4 * argOff + 4 * j by omega]
-          exact heq j hj⟩⟩)
-    fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => ?_
-  rcases hm1 with rfl; wa_step_straight
-  rcases hrc1 with rfl | ⟨rfl, hInCopy⟩
-  · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-  · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => ?_)
-    wa_step_straight
-    have hcOutSlotFit := hCSlots' cOutS hcOutSLt
-    have hcOutWMatch : mwwSlotWidth witBs nFns nFr (cBase + cOutS) = p2 := by
-      have hF0 := hPrevFr chFr hChLt
-        { A := (rdU32At cecBs 8).toNat
-        , nodes := Array.ofFn (n := (rdU32At cecBs 12).toNat) fun i =>
-            (rdU32At cecBs (20 + 8 * i.val), rdU32At cecBs (20 + 8 * i.val + 4)) }
-        rfl (by simp) (fun i hi => by simp)
-      dsimp only [FrameWitOk] at hF0
-      rw [show (rdU32At witBs (mwwFrameMetaOff (rdU32At witBs 4).toNat + 8 * chFr)).toNat =
-        p0 from hChFnEq] at hF0
-      rw [← hcOutEq]; exact hF0.2.2.2.2.1
-    rw [bv64_ofNat_add (by omega : cBase + cOutS < 2 ^ 64),
-      bv64_mul_lit (cBase + cOutS) 12 (by omega) (by omega) (by decide),
-      show (cBase + cOutS) * 12 = 12 * (cBase + cOutS) by omega,
-      bv64_add_ofNat wit (by omega : metaBase + 12 * (cBase + cOutS) < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := metaBase + 12 * (cBase + cOutS)) (by omega) hW64 hmW, ?_⟩
-    simp only [extuw_toBitVec]
-    let cOutOff := mwwSlotLitOff witBs nFns nFr (cBase + cOutS)
-    have hcOutOffEq : (rdU32At witBs (metaBase + 12 * (cBase + cOutS))).toNat = cOutOff := rfl
-    rw [hcOutOffEq, houtOffEq,
-      show (BitVec.ofNat 64 cOutOff <<< 2) = BitVec.ofNat 64 (4 * cOutOff) by
-        simpa [Nat.mul_comm] using bv64_shl_nat (n := cOutOff) (s := 2) (by omega),
-      bv64_add_ofNat wit (by omega : slBase + 4 * cOutOff < 2 ^ 64),
-      show (BitVec.ofNat 64 outOff <<< 2) = BitVec.ofNat 64 (4 * outOff) by
-        simpa [Nat.mul_comm] using bv64_shl_nat (n := outOff) (s := 2) (by omega),
-      bv64_add_ofNat wit (by omega : slBase + 4 * outOff < 2 ^ 64)]
-    refine stepCall (fun (rc, ()) m2 => m = m2 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-        ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff)))
-      (hEqLits (_, _, _, ()) m _ X ⟨witBs, wit, slBase + 4 * outOff, slBase + 4 * cOutOff, p2, _,
-        hW64, hp2Lt, by omega, by omega, rfl, rfl, rfl, hmW, fun rc h => ⟨rfl, by
-          rcases h with rfl | ⟨rfl, hOutCopy⟩
-          · exact Or.inl rfl
-          · right; refine ⟨rfl, fun g _ _ _ => ?_⟩
-            dsimp only [ModOpWitOk]; rw [hTag20]
-            refine ⟨hOutFit, hOutBd, hCalLt, hChLt, hChFnEq, hcInEq, hcOutEq, hOutWEq,
-              hargLt, hargW, hInCopy, fun j hj => ?_⟩
-            change rdU32At witBs (slBase + 4 * (mwwSlotLitOff witBs nFns nFr (slotBase +
-              (1 + s)) + j)) =
-              rdU32At witBs (slBase + 4 * (cOutOff + j))
-            rw [hGSlotEq, show slBase + 4 * (outOff + j) = slBase + 4 * outOff + 4 * j by omega,
-              show slBase + 4 * (cOutOff + j) = slBase + 4 * cOutOff + 4 * j by omega]
-            exact hOutCopy j hj⟩⟩)
-      fun ⟨rc2, ⟨⟩⟩ m2 ⟨hm2, hrc2⟩ => by rcases hm2 with rfl; t_wp_unfold; exact hQ rc2 hrc2
+  refine stepCall_nz (P := ∀ j < p1, mwwSlotLit witBs nFns nFr nSl cBase j =
+      mwwSlotLit witBs nFns nFr nSl (slotBase + p3) j) hRet0 (by
+    dsimp only [vals, Arg.val]
+    exact hEqLits _ m _ X ⟨witBs, wit, slBase + 4 * cInOff, slBase + 4 * argOff, p1, _,
+      hW64, hp1Lt, by omega, by omega,
+      by rw [hSlPtr, mww_u32_ptr wit (by
+          dsimp only [cInOff, mwwSlotLitOff, cBase, nFns, nFr] at hcInFit'
+          dsimp only [slBase, metaBase, nFns, nFr]; rw [hLay.2.2.1]; omega)]; rfl,
+      by rw [hSlPtr, mww_u32_ptr wit (by
+          dsimp only [argOff, mwwSlotLitOff, nFns, nFr] at hargFit
+          dsimp only [slBase, metaBase, nFns, nFr]; rw [hLay.2.2.1]; omega)]; rfl,
+      extuw_toBitVec _, hmW, fun rc h => ⟨rfl, h.imp_right fun ⟨rfl, heq⟩ => ⟨rfl, fun j hj => by
+        rw [mwwSlotLit_eq, mwwSlotLit_eq]; exact heq j hj⟩⟩⟩) fun hInCopy => ?_
+  c0_hfast_nogrp_nobound
+  have hcOutSlotFit := hCSlots' cOutS hcOutSLt
+  have hcOutWMatch : mwwSlotWidth witBs nFns nFr (cBase + cOutS) = p2 := by
+    have hF0 := hPrevFr chFr hChLt
+      { A := (rdU32At cecBs 8).toNat
+      , nodes := Array.ofFn (n := (rdU32At cecBs 12).toNat) fun i =>
+          (rdU32At cecBs (20 + 8 * i.val), rdU32At cecBs (20 + 8 * i.val + 4)) }
+      rfl (by simp) (fun i hi => by simp)
+    dsimp only [FrameWitOk] at hF0
+    rw [show (rdU32At witBs (mwwFrameMetaOff (rdU32At witBs 4).toNat + 8 * chFr)).toNat =
+      p0 from hChFnEq] at hF0
+    rw [← hcOutEq]; exact hF0.2.2.2.2.1
+  refine wp_load_u32_eq (by
+      dsimp only
+      rw [hMetaPtr, extuw_toBitVec, extuw_toBitVec, bv64_ofNat_add (by omega),
+        mww_slotMeta_ptr wit (by omega)])
+    (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  let cOutOff := mwwSlotLitOff witBs nFns nFr (cBase + cOutS)
+  exact stepCall_tail (P := ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff) (by
+    dsimp only [vals, Arg.val]
+    exact hEqLits _ m _ X ⟨witBs, wit, slBase + 4 * outOff, slBase + 4 * cOutOff, p2, _,
+      hW64, hp2Lt, by omega, by omega,
+      by rw [hSlPtr, mww_u32_ptr wit (by
+          dsimp only [outOff, mwwSlotLitOff, nFns, nFr] at hOutFit'
+          dsimp only [slBase, metaBase, nFns, nFr]; rw [hLay.2.2.1]; omega)]; rfl,
+      by rw [hSlPtr, mww_u32_ptr wit (by
+          dsimp only [mwwSlotLitOff, cBase, cOutS, nFns, nFr] at hcOutSlotFit
+          dsimp only [slBase, metaBase, nFns, nFr]; rw [hLay.2.2.1]; omega)]; rfl,
+      extuw_toBitVec _, hmW, fun rc h => ⟨rfl, h.imp_right fun ⟨rfl, hOutCopy⟩ =>
+        ⟨rfl, fun g _ _ _ => by
+          dsimp only [ModOpWitOk]; rw [hTag20]
+          exact ⟨hOutFit, hOutBd, hCalLt, hChLt, hChFnEq, hcInEq, hcOutEq, hOutWEq,
+            hargLt, hargW, hInCopy, fun j hj => by
+              dsimp only; rw [hGSlotEq, mwwSlotLit_eq, mwwSlotLit_eq]; exact hOutCopy j hj⟩⟩⟩⟩) hQ
 
 /-! ## 3. `mw_check_frame` WP Proof -/
 
@@ -541,131 +523,123 @@ theorem mwCheckFrame_wp (Γ : Env)
   rintro ⟨pkg, cec, wit, frV, ⟨⟩⟩ m Q X
     ⟨pkgBs, cecBs, witBs, fr, R, hCecWf, hMww, hPkgTab, hFrLt, hPrevFr, hFrEq, hm, hQ⟩
   subst hFrEq
-  have hmP : (Eq (pkgBs.At pkg) ⋆ (Eq (cecBs.At cec) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
-  have hmW : (Eq (witBs.At wit) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (cecBs.At cec) ⋆ R)) m := sep_ac hm
-  have hmPW : (Eq (pkgBs.At pkg) ⋆ Eq (witBs.At wit) ⋆ (Eq (cecBs.At cec) ⋆ R)) m := sep_ac hm
+  have hmP : (Eq (pkgBs.At pkg) ⋆ (Eq (cecBs.At cec) ⋆ Eq (witBs.At wit) ⋆ R)) m := by fperm hm
+  have hmW : (Eq (witBs.At wit) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (cecBs.At cec) ⋆ R)) m := by fperm hm
+  have hmPW : (Eq (pkgBs.At pkg) ⋆ Eq (witBs.At wit) ⋆ (Eq (cecBs.At cec) ⋆ R)) m := by fperm hm
   have hLay := mww_layout_bounds hMww
   have hMww0 := hMww
   rcases hMww0 with ⟨hP12, hP64, _, _, hW40, hW64, _, _, hFnsPos, hFnsBd, hFrPos, hFrBd,
     hSlBd, hSLBd, hAxBd, _, hWLen⟩
   let nFns := (rdU32At witBs 4).toNat; let nFr := (rdU32At witBs 8).toNat
   let nSl := (rdU32At witBs 12).toNat; let nSL := (rdU32At witBs 16).toNat
-  let frMeta := mwwFrameMetaOff nFns
-  let metaBase := mwwSlotMetaOff nFns nFr
+  let frMeta := mwwFrameMetaOff nFns; let metaBase := mwwSlotMetaOff nFns nFr
   let slBase := mwwSlotLitsOff nFns nFr nSl
   have hRet0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl)
-  have hFrMetaEq : 40 + 8 * nFns = frMeta := rfl
-  have hMetaEq : frMeta + 8 * nFr = metaBase := by
-    dsimp only [frMeta, metaBase, mwwFrameMetaOff]; rw [hLay.2.1]; omega
-  have hSlEq : metaBase + 12 * nSl = slBase := by
-    dsimp only [metaBase, slBase]; rw [hLay.2.1, hLay.2.2.1]
+  have hFrMetaBd : frMeta + 8 * nFr ≤ witBs.length := by
+    dsimp only [frMeta, mwwFrameMetaOff]; omega
+  have hMetaBd : metaBase + 12 * nSl ≤ witBs.length := by
+    dsimp only [metaBase]; rw [hLay.2.1]; omega
   have hSlBaseLt : slBase + 4 * nSL ≤ witBs.length := by
     dsimp only [slBase]; rw [hLay.2.2.1]; omega
-  dsimp only [Func.wp, mwCheckFrameBody]; wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 4) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 8) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 12) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 16) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
-  rw [bv64_8mul_toNat (by omega : nFns < 2 ^ 64),
-    bv64_lit_add wit 40 (8 * nFns) (by omega), hFrMetaEq,
-    bv64_8mul_toNat (by omega : nFr < 2 ^ 64),
-    bv64_add_ofNat wit (by omega : frMeta + 8 * nFr < 2 ^ 64), hMetaEq,
-    bv64_mul_lit nSl 12 (by omega) (by omega) (by decide), show nSl * 12 = 12 * nSl by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * nSl < 2 ^ 64), hSlEq,
-    bv64_8mul_toNat (by omega : fr < 2 ^ 64),
-    bv64_add_ofNat wit (by omega : frMeta + 8 * fr < 2 ^ 64)]
-  refine ⟨_, loadVal_u32_At (off := frMeta + 8 * fr) (by omega) hW64 hmW, ?_⟩
-  rw [bv64_add_lit wit (frMeta + 8 * fr) 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := frMeta + 8 * fr + 4) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  have hFrMetaPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) =
+      wit + BitVec.ofNat 64 frMeta := mww_frMeta_ptr wit (by omega)
+  have hMetaPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) = wit + BitVec.ofNat 64 metaBase :=
+    mww_metaBase_ptr2 wit (by omega)
+  have hSlPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      (rdU32At witBs 12).toBitVec.setWidth 64 * (12 : BitVec 64) =
+      wit + BitVec.ofNat 64 slBase := by
+    rw [hMetaPtr, mww_slBase_ptr wit (by dsimp only [metaBase]; rw [hLay.2.1]; omega)]; rfl
+  have hFrMPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      (BitVec.ofNat 64 fr <<< 3) = wit + BitVec.ofNat 64 (frMeta + 8 * fr) := by
+    rw [hFrMetaPtr, bv64_shl3 (by omega), bv64_add_ofNat wit (by omega)]
+  dsimp only [Func.wp, mwCheckFrameBody]; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 4) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 8) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 12) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 16) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; exact hFrMPtr) (by omega) hW64 hmW ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hFrMPtr, bv64_add_lit wit _ 4 (by omega)])
+    (by omega) hW64 hmW ?_
   let fnIdx := (rdU32At witBs (frMeta + 8 * fr)).toNat
   let slotBase := (rdU32At witBs (frMeta + 8 * fr + 4)).toNat
-  have hfnIdxLt32 : fnIdx < 2 ^ 32 := (rdU32At witBs (frMeta + 8 * fr)).toNat_lt
-  have hsbLt32 : slotBase < 2 ^ 32 := (rdU32At witBs (frMeta + 8 * fr + 4)).toNat_lt
-  rw [bv64_ult_ofNat (by omega) (by omega)]
-  refine wp_jnz_split (fun hFnOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hFnLt : fnIdx < nFns := of_decide_eq_true hFnOk
+  have hfnIdxLt32 := (rdU32At witBs (frMeta + 8 * fr)).toNat_lt
+  have hsbLt32 := (rdU32At witBs (frMeta + 8 * fr + 4)).toNat_lt
+  frecipe split_ret0
+  have hFnLt : fnIdx < nFns := by
+    simp only [UInt32.toNat_toBitVec, u32_toNat_mod64] at hc; exact hc
+  clear hc
   have hFnTab := hPkgTab.2.2 fnIdx hFnLt
   dsimp only [mwwFnMetaOff] at hFnTab
-  wa_step_straight
-  rw [bv64_8mul_toNat (by omega : fnIdx < 2 ^ 64), bv64_lit_add wit 40 (8 * fnIdx) (by omega)]
-  refine ⟨_, loadVal_u32_At (off := 40 + 8 * fnIdx) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by
+      dsimp only; rw [extuw_toBitVec, bv64_shl3 (by omega), bv64_lit_add wit 40 _ (by omega)])
+    (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
   let fOff := (rdU32At witBs (40 + 8 * fnIdx)).toNat
   let fEnd := (rdU32At witBs (40 + 8 * fnIdx + 4)).toNat
-  have hfOffLt32 : fOff < 2 ^ 32 := (rdU32At witBs (40 + 8 * fnIdx)).toNat_lt
+  have hfOffLt32 := (rdU32At witBs (40 + 8 * fnIdx)).toNat_lt
   have hf16Le : fOff + 16 ≤ pkgBs.length := by have := hFnTab.1; have := hFnTab.2.1; omega
-  have hfEndLt32 : fEnd < 2 ^ 32 := (rdU32At witBs (40 + 8 * fnIdx + 4)).toNat_lt
-  refine ⟨_, loadVal_u32_At (off := fOff) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg fOff 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := fOff + 4) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg fOff 8 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := fOff + 8) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg fOff 12 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := fOff + 12) (by omega) hP64 hmP, ?_⟩
-  simp only [extuw_toBitVec]
-  let inW := (rdU32At pkgBs fOff).toNat
-  let outW := (rdU32At pkgBs (fOff + 4)).toNat
-  let outS := (rdU32At pkgBs (fOff + 8)).toNat
-  let nSt := (rdU32At pkgBs (fOff + 12)).toNat
-  have hinWLt : inW < 2 ^ 32 := (rdU32At pkgBs fOff).toNat_lt
-  have houtWLt : outW < 2 ^ 32 := (rdU32At pkgBs (fOff + 4)).toNat_lt
+  have hFhPtr : pkg + (rdU32At witBs (40 + 8 * fnIdx)).toBitVec.setWidth 64 =
+      pkg + BitVec.ofNat 64 fOff := by rw [extuw_toBitVec]
+  refine wp_load_u32_eq (by dsimp only; exact hFhPtr) (by omega) hP64 hmP ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hFhPtr, bv64_add_lit pkg _ 4 (by omega)])
+    (by omega) hP64 hmP ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hFhPtr, bv64_add_lit pkg _ 8 (by omega)])
+    (by omega) hP64 hmP ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hFhPtr, bv64_add_lit pkg _ 12 (by omega)])
+    (by omega) hP64 hmP ?_
+  let inW := (rdU32At pkgBs fOff).toNat; let outW := (rdU32At pkgBs (fOff + 4)).toNat
+  let outS := (rdU32At pkgBs (fOff + 8)).toNat; let nSt := (rdU32At pkgBs (fOff + 12)).toNat
+  have hinWLt := (rdU32At pkgBs fOff).toNat_lt
   have houtSLt : outS < 1 + nSt := hFnTab.2.2.2.2.2.1
-  have hnStLt : nSt < 2 ^ 32 := (rdU32At pkgBs (fOff + 12)).toNat_lt
+  have hnStLt := (rdU32At pkgBs (fOff + 12)).toNat_lt
   have hFullSpan : W2agOpsSpan pkgBs nSt (fOff + 16) fEnd := hFnTab.2.2.2.2.2.2
-  rw [bv64_ofNat_add_lit slotBase 1 (by omega),
-    bv64_ofNat_add (by omega : slotBase + 1 + nSt < 2 ^ 64),
-    bv64_ule_ofNat (by omega) (by omega)]
-  refine wp_jnz_split (fun hSlFitOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hSlFit : slotBase + 1 + nSt ≤ nSl := of_decide_eq_true hSlFitOk
-  wa_step_straight
-  rw [bv64_mul_lit slotBase 12 (by omega) (by omega) (by decide),
-    show slotBase * 12 = 12 * slotBase by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * slotBase < 2 ^ 64)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * slotBase) (by omega) hW64 hmW, ?_⟩
-  rw [bv64_add_lit wit (metaBase + 12 * slotBase) 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * slotBase + 4) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  frecipe split_ret0
+  have hSlFit : slotBase + 1 + nSt ≤ nSl := by
+    simp only [UInt32.toNat_toBitVec, u32_toNat_mod64] at hc
+    rw [show (1 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega : slotBase + 1 + nSt < 2 ^ 64)] at hc
+    exact hc
+  clear hc; c0_hfast_nogrp_nobound
+  have hS0Ptr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      (rdU32At witBs (frMeta + 8 * fr + 4)).toBitVec.setWidth 64 * (12 : BitVec 64) =
+      wit + BitVec.ofNat 64 (metaBase + 12 * slotBase) := by
+    rw [hMetaPtr, extuw_toBitVec, mww_slotMeta_ptr wit (by omega)]
+  refine wp_load_u32_eq (by dsimp only; exact hS0Ptr) (by omega) hW64 hmW ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hS0Ptr, bv64_add_lit wit _ 4 (by omega)])
+    (by omega) hW64 hmW ?_
   let s0Off := mwwSlotLitOff witBs nFns nFr slotBase
   let s0W := mwwSlotWidth witBs nFns nFr slotBase
-  have hs0OffLt : s0Off < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * slotBase)).toNat_lt
-  have hs0WLt : s0W < 2 ^ 32 := (rdU32At witBs (metaBase + 12 * slotBase + 4)).toNat_lt
-  refine wp_jnz_eq_split (fun hInEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hInW : s0W = inW := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hInEq
-  wa_step_straight
-  have hs0OffEq : (rdU32At witBs (metaBase + 12 * slotBase)).toNat = s0Off := rfl
-  rw [hs0OffEq, bv64_ofNat_add (by omega : s0Off + inW < 2 ^ 64),
-    bv64_ule_ofNat (by omega) (by omega)]
-  refine wp_jnz_split (fun hS0Fit => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hInFit : s0Off + inW ≤ nSL := of_decide_eq_true hS0Fit
-  wa_step_straight
-  rw [bv64_ofNat_add (by omega : slotBase + outS < 2 ^ 64),
-    bv64_mul_lit (slotBase + outS) 12 (by omega) (by omega) (by decide),
-    show (slotBase + outS) * 12 = 12 * (slotBase + outS) by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * (slotBase + outS) < 2 ^ 64),
-    bv64_add_lit wit (metaBase + 12 * (slotBase + outS)) 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * (slotBase + outS) + 4) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
-  have hosWLt : mwwSlotWidth witBs nFns nFr (slotBase + outS) < 2 ^ 32 :=
-    (rdU32At witBs (metaBase + 12 * (slotBase + outS) + 4)).toNat_lt
-  refine wp_jnz_eq_split (fun hOsEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
+  have hs0OffLt := (rdU32At witBs (metaBase + 12 * slotBase)).toNat_lt
+  frecipe split_ret0; have hInW : s0W = inW := u32_toNat_eq_of_setWidth64 hc; clear hc
+  frecipe split_ret0
+  have hInFit : s0Off + inW ≤ nSL := by
+    simp only [UInt32.toNat_toBitVec, u32_toNat_mod64] at hc
+    rw [Nat.mod_eq_of_lt (by omega)] at hc
+    exact hc
+  clear hc; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by
+      dsimp only
+      rw [hMetaPtr, extuw_toBitVec, extuw_toBitVec, bv64_ofNat_add (by omega),
+        mww_slotMeta_ptr wit (by omega), bv64_add_lit wit _ 4 (by omega)])
+    (by omega) hW64 hmW ?_
+  frecipe split_ret0
   have hOutWEqF : mwwSlotWidth witBs nFns nFr (slotBase + outS) = outW :=
-    (bv64_ofNat_eq_iff (by omega) (by omega)).mp hOsEq
-  wa_step_straight
-  refine wp_jnz_eq_split (fun hSt0 => ?_) (fun hStNe => ?_)
-  · have hnSt0 : nSt = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp hSt0
-    t_wp_unfold
-    refine hQ 1#64 (Or.inr ⟨rfl, fun g _ _ _ => ?_⟩)
+    u32_toNat_eq_of_setWidth64 hc
+  clear hc; c0_hsplit_nobound
+  · have hnSt0 : nSt = 0 := u32_toNat_eq_of_setWidth64_lit 0 (by decide) hc
+    c0_hfast_nogrp_nobound; refine hQ 1#64 (Or.inr ⟨rfl, fun g _ _ _ => ?_⟩)
     dsimp only [FrameWitOk]
-    have hnSt0' : (rdU32At pkgBs ((rdU32At witBs
-        (mwwFnMetaOff + 8 * (rdU32At witBs (mwwFrameMetaOff
-          (rdU32At witBs 4).toNat + 8 * fr)).toNat)).toNat + 12)).toNat = 0 := hnSt0
-    exact ⟨hFnLt, hSlFit, hInW, hInFit, hOutWEqF, by rw [hnSt0']; trivial⟩
-  · have hnStPos : 0 < nSt := by
-      have : nSt ≠ 0 := fun h => hStNe (by dsimp only [nSt] at h; rw [h]; rfl); omega
-    wa_step_straight
-    rw [bv64_pack_fnFr (by omega) (by omega), bv64_ofNat_add_lit fOff 16 (by omega)]
+    exact ⟨hFnLt, hSlFit, hInW, hInFit, hOutWEqF, by rw [show (rdU32At pkgBs ((rdU32At witBs
+      (mwwFnMetaOff + 8 * (rdU32At witBs (mwwFrameMetaOff
+        (rdU32At witBs 4).toNat + 8 * fr)).toNat)).toNat + 12)).toNat = 0 from hnSt0]; trivial⟩
+  · have hnStPos : 0 < nSt := u32_toNat_pos_of_setWidth64_ne0 hc
+    clear hc; c0_hfast_nogrp_nobound
     refine wp_loop_break_group
       (fun () mEnd => m = mEnd ∧ FramePost pkgBs cecBs witBs fr)
       (fun rem (sV, opV, ()) mL =>
@@ -683,121 +657,79 @@ theorem mwCheckFrame_wp (Γ : Env)
             FrameOpsWitOk g pkgBs witBs nFns nFr nSl nSL (rdU32At witBs 20).toNat
               fnIdx fr slotBase s 0 (fOff + 16)))
       (fun _ () mEnd ⟨hmEnd, hFPost⟩ => by
-        rcases hmEnd with rfl; dsimp only [Blocks.get_here]; t_wp_unfold
-        exact hQ 1#64 (Or.inr ⟨rfl, hFPost⟩))
+        rcases hmEnd with rfl; exact hQ 1#64 (Or.inr ⟨rfl, hFPost⟩))
       ?_
-      (fun _ L _ hL => by
-        t_wp_unfold
-        refine hL nSt (0, BitVec.ofNat 64 (fOff + 16), ()) m
-          ⟨0, fOff + 16, hnStPos, by omega, rfl, rfl, rfl, rfl, fun u hu => ?_,
-            fun _ _ _ _ => trivial⟩
-        have hu0 : u = 0 := by omega
-        subst hu0
-        change mwwSlotLitOff witBs nFns nFr slotBase + s0W ≤ nSL
-        rw [hInW]; exact hInFit)
+      (fun _ L _ hL => hL nSt _ m
+        ⟨0, fOff + 16, hnStPos, by omega, rfl,
+          by dsimp only [Arg.val]; rw [extuw_toBitVec, bv64_ofNat_add_lit fOff 16 (by omega)],
+          rfl, rfl,
+          fun u hu => by
+            have hu0 : u = 0 := by omega
+            subst hu0; change mwwSlotLitOff witBs nFns nFr slotBase + s0W ≤ nSL
+            rw [hInW]; exact hInFit,
+          fun _ _ _ _ => trivial⟩)
     rintro B L rem ⟨sV, opV, ⟨⟩⟩ mL hB hL ⟨s, opOff, hsLt, hrem, rfl, rfl, rfl, hSpanPref, hPrior,
       hOpsPrev⟩
-    dsimp only [Blocks.get_here]; wa_step_straight
+    subst hrem; dsimp only [Blocks.get_here]
     have hSpanRem : W2agOpsSpan pkgBs ((nSt - 1 - s) + 1) opOff fEnd :=
       w2agOpsSpan_drop_prefix s ((nSt - 1 - s) + 1) (fOff + 16) opOff fEnd
         (by rw [show s + ((nSt - 1 - s) + 1) = nSt by omega]; exact hFullSpan) hSpanPref
     have hOp12 : opOff + 12 ≤ pkgBs.length := hSpanRem.1
     have hTagLe20 : (rdU32At pkgBs opOff).toNat ≤ 20 := hSpanRem.2.1
-    have hOpStepLe : opOff + w2agOpBytes (rdU32At pkgBs opOff).toNat (rdU32At pkgBs
-      (opOff + 4)).toNat ≤
-        pkgBs.length := hSpanRem.2.2.2.1
-    have hOpStepLt64 : opOff + w2agOpBytes (rdU32At pkgBs opOff).toNat (rdU32At pkgBs
-      (opOff + 4)).toNat <
-        2 ^ 64 := by
-      have : pkgBs.length < 2 ^ 32 := by
-        have hEndL := hPkgTab.2.1
-        have hlt := (rdU32At witBs (mwwFnMetaOff + 8 * ((rdU32At witBs 4).toNat - 1) + 4)).toNat_lt
-        omega
+    have hOpStepLe : opOff + w2agOpBytes (rdU32At pkgBs opOff).toNat
+        (rdU32At pkgBs (opOff + 4)).toNat ≤ pkgBs.length := hSpanRem.2.2.2.1
+    have hOpStepLt64 : opOff + w2agOpBytes (rdU32At pkgBs opOff).toNat
+        (rdU32At pkgBs (opOff + 4)).toNat < 2 ^ 64 := by
+      have hEndL := hPkgTab.2.1
+      have hlt := (rdU32At witBs (mwwFnMetaOff + 8 * ((rdU32At witBs 4).toNat - 1) + 4)).toNat_lt
       omega
-    rw [bv64_ofNat_add (by omega : slotBase + 1 + s < 2 ^ 64),
-      bv64_mul_lit (slotBase + 1 + s) 12 (by omega) (by omega) (by decide),
-      show (slotBase + 1 + s) * 12 = 12 * (slotBase + 1 + s) by omega,
-      bv64_add_ofNat wit (by omega : metaBase + 12 * (slotBase + 1 + s) < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := metaBase + 12 * (slotBase + 1 + s)) (by omega) hW64 hmW, ?_⟩
-    rw [bv64_add_lit wit (metaBase + 12 * (slotBase + 1 + s)) 4 (by omega)]
-    refine ⟨_, loadVal_u32_At (off :=
-      metaBase + 12 * (slotBase + 1 + s) + 4) (by omega) hW64 hmW, ?_⟩
-    simp only [extuw_toBitVec]
+    have hGSlotPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+        ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+        ((rdU32At witBs (frMeta + 8 * fr + 4)).toBitVec.setWidth 64 + (1 : BitVec 64) +
+          BitVec.ofNat 64 s) * (12 : BitVec 64) =
+        wit + BitVec.ofNat 64 (metaBase + 12 * (slotBase + 1 + s)) := by
+      rw [hMetaPtr, extuw_toBitVec, bv64_ofNat_add_lit slotBase 1 (by omega),
+        bv64_ofNat_add (by omega), mww_slotMeta_ptr wit (by omega)]
+    c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; exact hGSlotPtr) (by omega) hW64 hmW ?_
+    c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; rw [hGSlotPtr, bv64_add_lit wit _ 4 (by omega)])
+      (by omega) hW64 hmW ?_
     let outOff := mwwSlotLitOff witBs nFns nFr (slotBase + 1 + s)
     let sOutW := mwwSlotWidth witBs nFns nFr (slotBase + 1 + s)
-    have houtOffLt : outOff < 2 ^ 32 :=
-      (rdU32At witBs (metaBase + 12 * (slotBase + 1 + s))).toNat_lt
-    have hsOutWLt : sOutW < 2 ^ 32 :=
-      (rdU32At witBs (metaBase + 12 * (slotBase + 1 + s) + 4)).toNat_lt
-    have houtOffEq : (rdU32At witBs (metaBase + 12 * (slotBase + 1 + s))).toNat = outOff := rfl
-    have hsOutWEq : (rdU32At witBs (metaBase + 12 * (slotBase + 1 + s) + 4)).toNat = sOutW := rfl
-    rw [houtOffEq, hsOutWEq, bv64_ofNat_add (by omega : outOff + sOutW < 2 ^ 64),
-      bv64_ule_ofNat (by omega) (by omega)]
-    refine wp_jnz_split (fun hOFit => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-    have hOutFit : outOff + sOutW ≤ nSL := of_decide_eq_true hOFit
-    wa_step_straight; rw [bv64_ule_lit (by omega) (by decide)]
-    refine wp_jnz_split (fun hWBd => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-    have hOutBd : sOutW ≤ waMaxWidth := of_decide_eq_true hWBd
-    simp only [wp_let_add_eq, wp_load, wp_let_zext_eq,
-      Arg.val_var, Arg.val_imm, lift2]
-    refine ⟨_, loadVal_u32_At (off := opOff) (by omega) hP64 hmP, ?_⟩
-    rw [bv64_add_lit pkg opOff 4 (by omega)]
-    refine ⟨_, loadVal_u32_At (off := opOff + 4) (by omega) hP64 hmP, ?_⟩
-    simp only [extuw_toBitVec, wp_let_cmp_eq, wp_let_add_eq, wp_let_lshr_eq, wp_let_shl_eq,
-      wp_let_and_eq, wp_let_or_eq, Arg.val_var, Arg.val_imm, lift2, liftCmp, cast_eq,
-      evalBits_eq_beq, evalBits_ule_eq, BitVec.reduceToNat, Nat.reduceMod]
-    rw [wp_let_select_var]; dsimp only [Arg.val_var, Arg.val_imm]
-    rw [wp_let_select_var]; dsimp only [Arg.val_var, Arg.val_imm]
-    rw [wp_let_select_var]; dsimp only [Arg.val_var, Arg.val_imm]
-    wa_step_straight
-    let tag := (rdU32At pkgBs opOff).toNat
-    let p0 := (rdU32At pkgBs (opOff + 4)).toNat
-    have hp0Lt : p0 < 2 ^ 32 := (rdU32At pkgBs (opOff + 4)).toNat_lt
-    have hStepSel :
-        (if (BitVec.ofNat 64 (rdU32At pkgBs opOff).toNat == 0) = true
-         then (12 : BitVec 64) + (BitVec.ofNat 64 (rdU32At pkgBs
-           (opOff + 4)).toNat + 31) >>> 5 <<< 2
-         else if (BitVec.ofNat 64 (rdU32At pkgBs opOff).toNat == 1) = true then (12 : BitVec 64)
-         else if ((BitVec.ofNat 64 (rdU32At pkgBs opOff).toNat).ule 7 ||
-               BitVec.ule 11 (BitVec.ofNat 64 (rdU32At pkgBs opOff).toNat) &&
-                 (BitVec.ofNat 64 (rdU32At pkgBs opOff).toNat).ule 13 ||
-             BitVec.ule 16 (BitVec.ofNat 64 (rdU32At pkgBs opOff).toNat) &&
-               (BitVec.ofNat 64 (rdU32At pkgBs opOff).toNat).ule 18) = true
-           then 16 else 20) = BitVec.ofNat 64 (w2agOpBytes tag p0) := by
-      by_cases h0 : tag = 0
-      · dsimp only [tag, p0] at h0 ⊢
-        rw [h0, w2agOpBytes_0, show (BitVec.ofNat 64 0 == 0) = true from rfl, ite_eq_left rfl]
-        rw [bv64_ofNat_add_lit ((rdU32At pkgBs (opOff + 4)).toNat) 31 (by omega),
-          bv64_ushr_5 ((rdU32At pkgBs (opOff + 4)).toNat + 31) (by omega),
-          show (BitVec.ofNat 64 (((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32) <<< 2) =
-              BitVec.ofNat 64 (4 * (((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32)) by
-            simpa [Nat.mul_comm] using bv64_shl_nat
-              (n := ((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32) (s := 2) (by omega),
-          bv64_lit_add_ofNat 12 (4 * (((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32)) (by omega)]
-      · have hneq0 : (BitVec.ofNat 64 tag == 0) = false := by
-          cases h : (BitVec.ofNat 64 tag == 0)
-          · rfl
-          · exfalso; exact h0 ((bv64_ofNat_eq_iff (by omega) (by decide)).mp (beq_iff_eq.mp h))
-        dsimp only [tag] at hneq0 ⊢
-        rw [hneq0, ite_eq_right (fun h => absurd h Bool.false_ne_true)]
-        exact bv64_w2agOpBytes_nonzero (by omega) hTagLe20
-    rw [hStepSel, bv64_ofNat_add hOpStepLt64, bv64_ofNat_add_lit s 1 (by omega),
-      bv64_ule_lit (y := 1) (by omega) (by decide)]
-    have hStepNext :
-        ∀ (hOpPost : ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff),
-          wp Γ Q X
-            (Expr.let_ (Op.mk (.cmp .ult i64 .bool (by simp)) (.var (BitVec.ofNat 64 (s + 1)),
-                .var (BitVec.ofNat 64 nSt), ())) fun p =>
-              Expr.jnz (.var p.1)
-                (.jump L (.var (BitVec.ofNat 64 (s + 1)),
-                  .var (BitVec.ofNat 64 (opOff + w2agOpBytes tag p0)), ()))
-                (.jump B ())) m := by
-      intro hOpPost; wa_step_straight; rw [bv64_ult_ofNat (by omega) (by omega)]
+    have houtOffLt := (rdU32At witBs (metaBase + 12 * (slotBase + 1 + s))).toNat_lt
+    have hsOutWLt := (rdU32At witBs (metaBase + 12 * (slotBase + 1 + s) + 4)).toNat_lt
+    frecipe split_ret0
+    have hOutFit : outOff + sOutW ≤ nSL := by
+      simp only [UInt32.toNat_toBitVec, u32_toNat_mod64] at hc
+      rw [Nat.mod_eq_of_lt (by omega)] at hc
+      exact hc
+    clear hc; frecipe split_ret0
+    have hOutBd : sOutW ≤ waMaxWidth := u32_le_lit_of_mod (by decide) hc
+    clear hc; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq rfl (by omega) hP64 hmP ?_; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (bv64_add_lit pkg opOff 4 (by omega)) (by omega) hP64 hmP ?_
+    let tag := (rdU32At pkgBs opOff).toNat; let p0 := (rdU32At pkgBs (opOff + 4)).toNat
+    have hOutPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+        ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+        (rdU32At witBs 12).toBitVec.setWidth 64 * (12 : BitVec 64) +
+        ((rdU32At witBs (metaBase + 12 * (slotBase + 1 + s))).toBitVec.setWidth 64 <<< 2) =
+        wit + BitVec.ofNat 64 (slBase + 4 * outOff) := by
+      rw [hSlPtr, mww_u32_ptr wit (by
+        dsimp only [outOff, mwwSlotLitOff, nFns, nFr] at hOutFit
+        dsimp only [slBase, metaBase, nFns, nFr]; rw [hLay.2.2.1]; omega)]; rfl
+    have hStepNext : ∀ (s1V nxOpV : BitVec 64),
+        s1V = BitVec.ofNat 64 (s + 1) →
+        nxOpV = BitVec.ofNat 64 (opOff + w2agOpBytes tag p0) →
+        ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff →
+        wp Γ Q X (.let_ (Op.mk (.cmp .ult i64 .bool rfl)
+            (.var s1V, .var ((rdU32At pkgBs (fOff + 12)).toBitVec.setWidth 64), ())) fun more =>
+          .jnz (.var more.1) (.jump L (.var s1V, .var nxOpV, ())) (.jump B ())) m := by
+      intro s1V nxOpV hs1 hNx hOpPost; subst hs1 hNx
       have hSpanNext := w2agOpsSpan_snoc hSpanPref hOp12 hTagLe20 hSpanRem.2.2.1 hOpStepLe rfl
       have hPriorNext : ∀ u < 1 + (s + 1),
           mwwSlotLitOff witBs nFns nFr (slotBase + u) +
-            mwwSlotWidth witBs nFns nFr (slotBase + u) ≤ nSL := by
-        intro u hu
+            mwwSlotWidth witBs nFns nFr (slotBase + u) ≤ nSL := fun u hu => by
         by_cases hult : u < 1 + s
         · exact hPrior u hult
         · have hueq : u = 1 + s := by omega
@@ -805,109 +737,87 @@ theorem mwCheckFrame_wp (Γ : Env)
       have hOpsNext : ∀ (g : Aig), g.A = (rdU32At cecBs 8).toNat →
           ∀ (hSz : g.nodes.size = (rdU32At cecBs 12).toNat),
           (∀ i (hi : i < (rdU32At cecBs 12).toNat),
-            g.nodes[i]'(by omega) = (rdU32At cecBs (20 + 8 * i), rdU32At cecBs (20 + 8 * i + 4))) →
+            g.nodes[i]'(by omega) = (rdU32At cecBs (20 + 8 * i),
+              rdU32At cecBs (20 + 8 * i + 4))) →
           FrameOpsWitOk g pkgBs witBs nFns nFr nSl nSL (rdU32At witBs 20).toNat
-            fnIdx fr slotBase (s + 1) 0 (fOff + 16) := by
-        intro g hA hSz hNd
-        exact frameOpsWitOk_snoc s 0 (fOff + 16) opOff hSpanPref (hOpsPrev g hA hSz hNd)
+            fnIdx fr slotBase (s + 1) 0 (fOff + 16) := fun g hA hSz hNd =>
+        frameOpsWitOk_snoc s 0 (fOff + 16) opOff hSpanPref (hOpsPrev g hA hSz hNd)
           (by simpa only [Nat.zero_add] using hOpPost g hA hSz hNd)
-      refine wp_jnz_split (fun hMore => ?_) (fun hDone => ?_)
-      · exact hL (nSt - (s + 1)) _ m (by omega)
-          ⟨s + 1, opOff + w2agOpBytes tag p0, of_decide_eq_true hMore, rfl, rfl, rfl, rfl,
+      c0_hsplit_nobound
+      · c0_hfast_nogrp_nobound
+        rw [UInt32.toNat_toBitVec, u32_toNat_mod64,
+          Nat.mod_eq_of_lt (by omega : s + 1 < 2 ^ 64)] at hc
+        exact hL (nSt - (s + 1)) _ m (by omega)
+          ⟨s + 1, opOff + w2agOpBytes tag p0, hc, rfl, rfl, rfl, rfl,
             hSpanNext, hPriorNext, hOpsNext⟩
-      · have hsEnd : s + 1 = nSt := by have := of_decide_eq_false hDone; omega
-        refine hB () m ⟨rfl, fun g hA hSz hNd => ?_⟩
-        exact ⟨hFnLt, hSlFit, hInW, hInFit, hOutWEqF,
-          by have hN := hOpsNext g hA hSz hNd; rw [hsEnd] at hN; exact hN⟩
-    refine wp_jnz_split (fun hWLoC => ?_) (fun hNotWLo => ?_)
-    · wa_step_straight
-      rw [show (BitVec.ofNat 64 outOff <<< 2) = BitVec.ofNat 64 (4 * outOff) by
-          simpa [Nat.mul_comm] using bv64_shl_nat (n := outOff) (s := 2) (by omega),
-        bv64_add_ofNat wit (by omega : slBase + 4 * outOff < 2 ^ 64)]
-      refine stepCall (fun (rc, ()) m1 => m = m1 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-          ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff)))
-        (hWLo (pkg, wit, BitVec.ofNat 64 opOff, BitVec.ofNat 64 slotBase, BitVec.ofNat 64 s,
-            wit + BitVec.ofNat 64 (slBase + 4 * outOff), ()) m _ X
-          ⟨pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, _, hMww, by omega, hOp12,
-            hOpStepLe, hOutFit, hOutBd, hPrior, rfl, rfl, rfl, rfl, hmPW, fun rc h => ⟨rfl, h⟩⟩)
-        fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => ?_
-      rcases hm1 with rfl; wa_step_straight
-      rcases hrc1 with rfl | ⟨rfl, hOp⟩
-      · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-      · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => hStepNext hOp)
-    · have hTagGe2 : 2 ≤ (rdU32At pkgBs opOff).toNat := by have := of_decide_eq_false hNotWLo; omega
-      wa_step_straight
-      rw [bv64_lit_ule (x := 14) (by decide) (by omega),
-        bv64_ule_lit (y := 18) (by omega) (by decide)]
-      refine wp_jnz_split (fun hWHiC => ?_) (fun hNotWHi => ?_)
-      · have hWHiB : 14 ≤ (rdU32At pkgBs opOff).toNat ∧ (rdU32At pkgBs opOff).toNat ≤ 18 := by
-          have ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hWHiC
-          exact ⟨of_decide_eq_true h1, of_decide_eq_true h2⟩
-        wa_step_straight
-        rw [show (BitVec.ofNat 64 outOff <<< 2) = BitVec.ofNat 64 (4 * outOff) by
-            simpa [Nat.mul_comm] using bv64_shl_nat (n := outOff) (s := 2) (by omega),
-          bv64_add_ofNat wit (by omega : slBase + 4 * outOff < 2 ^ 64)]
-        refine stepCall (fun (rc, ()) m1 => m = m1 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-            ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff)))
-          (hWHi (pkg, wit, BitVec.ofNat 64 opOff, BitVec.ofNat 64 slotBase, BitVec.ofNat 64 s,
-              wit + BitVec.ofNat 64 (slBase + 4 * outOff), ()) m _ X
-            ⟨pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, _, hMww, by omega, hWHiB.1,
-              hWHiB.2, hOpStepLe, hOutFit, hOutBd, hPrior, rfl, rfl, rfl, rfl, hmPW,
-              fun rc h => ⟨rfl, h⟩⟩)
-          fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => ?_
-        rcases hm1 with rfl; wa_step_straight
-        rcases hrc1 with rfl | ⟨rfl, hOp⟩
-        · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-        · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => hStepNext hOp)
-      · wa_step_straight
-        refine wp_jnz_eq_split (fun hIsCall => ?_) (fun hNotCall => ?_)
-        · have hTag20 : (rdU32At pkgBs opOff).toNat = 20 :=
-            (bv64_ofNat_eq_iff (by omega) (by decide)).mp hIsCall
+      · c0_hfast_nogrp_nobound
+        rw [UInt32.toNat_toBitVec, u32_toNat_mod64,
+          Nat.mod_eq_of_lt (by omega : s + 1 < 2 ^ 64)] at hc
+        have hsEnd : s + 1 = nSt := by omega
+        exact hB () m ⟨rfl, fun g hA hSz hNd =>
+          ⟨hFnLt, hSlFit, hInW, hInFit, hOutWEqF, by
+            have hN := hOpsNext g hA hSz hNd; rw [hsEnd] at hN; exact hN⟩⟩
+    have hNx : BitVec.ofNat 64 opOff +
+        (if ((rdU32At pkgBs opOff).toBitVec.setWidth 64 == 0) = true
+         then (12 : BitVec 64) +
+           (((rdU32At pkgBs (opOff + 4)).toBitVec.setWidth 64 + 31) >>> 5 <<< 2)
+         else if ((rdU32At pkgBs opOff).toBitVec.setWidth 64 == 1) = true then (12 : BitVec 64)
+         else if (((rdU32At pkgBs opOff).toBitVec.setWidth 64).ule 7 ||
+               BitVec.ule 11 ((rdU32At pkgBs opOff).toBitVec.setWidth 64) &&
+                 ((rdU32At pkgBs opOff).toBitVec.setWidth 64).ule 13 ||
+             BitVec.ule 16 ((rdU32At pkgBs opOff).toBitVec.setWidth 64) &&
+               ((rdU32At pkgBs opOff).toBitVec.setWidth 64).ule 18) = true
+           then 16 else 20) = BitVec.ofNat 64 (opOff + w2agOpBytes tag p0) := by
+      rw [bv64_w2agOpBytes_sel hTagLe20, bv64_ofNat_add hOpStepLt64]
+    have hs1 : BitVec.ofNat 64 s + (1 : BitVec 64) = BitVec.ofNat 64 (s + 1) :=
+      bv64_ofNat_add_lit s 1 (by omega)
+    c0_hsplit_nobound
+    · clear hc; c0_hfast_nogrp_nobound
+      exact stepCall_nz hRet0 (by dsimp only [vals, Arg.val]; exact hWLo _ m _ X ⟨
+        pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, _, hMww, by omega, hOp12, hOpStepLe,
+        hOutFit, hOutBd, hPrior, rfl, extuw_toBitVec _, rfl, hOutPtr, hmPW,
+        fun rc h => ⟨rfl, h⟩⟩) (hStepNext _ _ hs1 hNx)
+    · have hTagGe2 : 2 ≤ tag := by
+        rw [UInt32.toNat_toBitVec, u32_toNat_mod64, show (1 : BitVec 64).toNat = 1 from rfl] at hc
+        omega
+      clear hc; c0_hsplit_nobound
+      · have hWHiB : 14 ≤ tag ∧ tag ≤ 18 := by
+          rcases Bool.and_eq_true_iff.mp hc with ⟨h14, h18⟩
+          simp only [BitVec.ule, BitVec.toNat_setWidth, UInt32.toNat_toBitVec, u32_toNat_mod64,
+            decide_eq_true_eq] at h14 h18
+          exact ⟨h14, h18⟩
+        clear hc; c0_hfast_nogrp_nobound
+        exact stepCall_nz hRet0 (by dsimp only [vals, Arg.val]; exact hWHi _ m _ X ⟨
+          pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, _, hMww, by omega, hWHiB.1, hWHiB.2,
+          hOpStepLe, hOutFit, hOutBd, hPrior, rfl, extuw_toBitVec _, rfl, hOutPtr, hmPW,
+          fun rc h => ⟨rfl, h⟩⟩) (hStepNext _ _ hs1 hNx)
+      · clear hc; c0_hsplit_nobound
+        · have hTag20 : tag = 20 := u32_toNat_eq_of_setWidth64_lit 20 (by decide) hc
           have hOp20 : opOff + 20 ≤ pkgBs.length := by
+            dsimp only [tag] at hTag20
             rw [hTag20, show w2agOpBytes 20 _ = 20 from rfl] at hOpStepLe; omega
-          refine stepCall (fun (rc, ()) m1 => m = m1 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-              ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff)))
-            (hCall (pkg, wit, BitVec.ofNat 64 opOff, BitVec.ofNat 64 (fnIdx * 2 ^ 32 + fr),
-                BitVec.ofNat 64 slotBase, BitVec.ofNat 64 s, ()) m _ X
-              ⟨pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, _, hMww, hPkgTab, hFnLt, hFrLt,
-                hPrevFr, by omega, hTag20, hOp20, hOutFit, hOutBd, hPrior, rfl, rfl, rfl, rfl,
-                hmPW, fun rc h => ⟨rfl, h⟩⟩)
-            fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => ?_
-          rcases hm1 with rfl; wa_step_straight
-          rcases hrc1 with rfl | ⟨rfl, hOp⟩
-          · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-          · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => hStepNext hOp)
-        · have hTagLe19 : (rdU32At pkgBs opOff).toNat ≤ 19 := by
-            have : (rdU32At pkgBs opOff).toNat ≠ 20 := fun h => hNotCall (by rw [h]; rfl); omega
-          rw [bv64_ule_lit (y := 7) (by omega) (by decide)]
-          refine wp_jnz_split (fun hLe7 => ?_) (fun hGt7 => ?_)
-          · have hTagLe7 : (rdU32At pkgBs opOff).toNat ≤ 7 := of_decide_eq_true hLe7
-            refine stepCall (fun (rc, ()) m1 => m = m1 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-                ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff)))
-              (hGLo (pkg, cec, wit, BitVec.ofNat 64 opOff, BitVec.ofNat 64 slotBase,
-                  BitVec.ofNat 64 s, ()) m _ X
-                ⟨pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, R, hCecWf, hMww, by omega,
-                  hTagGe2, hTagLe7, hOpStepLe, hOutFit, hOutBd, hPrior, rfl, rfl, rfl, hm,
-                  fun rc h => ⟨rfl, h⟩⟩)
-              fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => ?_
-            rcases hm1 with rfl; wa_step_straight
-            rcases hrc1 with rfl | ⟨rfl, hOp⟩
-            · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-            · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => hStepNext hOp)
-          · have hTagGe8 : 8 ≤ (rdU32At pkgBs opOff).toNat := by
-              have := of_decide_eq_false hGt7; omega
-            refine stepCall (fun (rc, ()) m1 => m = m1 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-                ModOpPost pkgBs cecBs witBs fnIdx fr slotBase s opOff)))
-              (hGHi (pkg, cec, wit, BitVec.ofNat 64 opOff, BitVec.ofNat 64 slotBase,
-                  BitVec.ofNat 64 s, ()) m _ X
-                ⟨pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, R, hCecWf, hMww, by omega,
-                  hTagGe8, hTagLe19, hOpStepLe, hOutFit, hOutBd, hPrior, rfl, rfl, rfl, hm,
-                  fun rc h => ⟨rfl, h⟩⟩)
-              fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => ?_
-            rcases hm1 with rfl; wa_step_straight
-            rcases hrc1 with rfl | ⟨rfl, hOp⟩
-            · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-            · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => hStepNext hOp)
+          exact stepCall_nz hRet0 (by dsimp only [vals, Arg.val]; exact hCall _ m _ X ⟨
+            pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, _, hMww, hPkgTab, hFnLt, hFrLt,
+            hPrevFr, by omega, hTag20, hOp20, hOutFit, hOutBd, hPrior, rfl,
+            by rw [extuw_toBitVec, bv64_pack_fnFr (by omega) (by omega)], extuw_toBitVec _, rfl,
+            hmPW, fun rc h => ⟨rfl, h⟩⟩) (hStepNext _ _ hs1 hNx)
+        · have hTagLe19 : tag ≤ 19 := by
+            have : (rdU32At pkgBs opOff).toNat ≠ 20 := fun h => hc (by rw [extuw_toBitVec, h]; rfl)
+            dsimp only [tag]; omega
+          clear hc; c0_hsplit_nobound
+          · have hTagLe7 : tag ≤ 7 := u32_le_lit_of_mod (by decide) hc
+            exact stepCall_nz hRet0 (by dsimp only [vals, Arg.val]; exact hGLo _ m _ X ⟨
+              pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, R, hCecWf, hMww, by omega,
+              hTagGe2, hTagLe7, hOpStepLe, hOutFit, hOutBd, hPrior, rfl, extuw_toBitVec _, rfl,
+              hm, fun rc h => ⟨rfl, h⟩⟩) (hStepNext _ _ hs1 hNx)
+          · have hTagGe8 : 8 ≤ tag := by
+              rw [UInt32.toNat_toBitVec, u32_toNat_mod64,
+                show (7 : BitVec 64).toNat = 7 from rfl] at hc
+              omega
+            exact stepCall_nz hRet0 (by dsimp only [vals, Arg.val]; exact hGHi _ m _ X ⟨
+              pkgBs, cecBs, witBs, fnIdx, fr, slotBase, s, opOff, R, hCecWf, hMww, by omega,
+              hTagGe8, hTagLe19, hOpStepLe, hOutFit, hOutBd, hPrior, rfl, extuw_toBitVec _, rfl,
+              hm, fun rc h => ⟨rfl, h⟩⟩) (hStepNext _ _ hs1 hNx)
 
 /-! ## 4. `mw_check_root_{in,po,rmap,io}` WP Proofs -/
 
@@ -929,47 +839,28 @@ theorem mwCheckRootIn_wp (Γ : Env) :
     ⟨witBs, wit, off, n, nPi, R, hW64, hnLt, hnPiLt, hFit, hpEq, hnEq, hPiEq, hm, hQ⟩
   subst hpEq hnEq hPiEq
   have hRet0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl)
-  dsimp only [Func.wp, mwCheckRootInBody]; wa_step_straight
-  refine wp_jnz_eq_split (fun h0 => ?_) (fun hNe => ?_)
-  · have hn0 : n = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp h0
-    t_wp_unfold; exact hQ 1#64 (Or.inr ⟨rfl, fun k hk => by omega⟩)
-  · have hnPos : 0 < n := by have : n ≠ 0 := fun h => hNe (by rw [h]; rfl); omega
-    refine wp_loop_break_group
-      (fun () mEnd => m = mEnd ∧ ∀ k < n, (rdU32At witBs (off + 4 * k) >>> 1).toNat ≤ nPi)
+  dsimp only [Func.wp, mwCheckRootInBody]; c0_hsplit_nobound
+  · have hn0 : n = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp hc
+    c0_hfast_nogrp_nobound; exact hQ 1#64 (Or.inr ⟨rfl, fun k hk => by omega⟩)
+  · have hnPos : 0 < n := by have : n ≠ 0 := fun h => hc (by rw [h]; rfl); omega
+    let inv (lim : Nat) : Prop := ∀ i < lim, (rdU32At witBs (off + 4 * i) >>> 1).toNat ≤ nPi
+    refine wp_loop_break_group (fun () mEnd => m = mEnd ∧ inv n)
       (fun rem (kv, ()) mL =>
-        ∃ k : Nat, k < n ∧ rem = n - k ∧ kv = BitVec.ofNat 64 k ∧ m = mL ∧
-        ∀ i < k, (rdU32At witBs (off + 4 * i) >>> 1).toNat ≤ nPi)
+        ∃ k : Nat, k < n ∧ rem = n - k ∧ kv = BitVec.ofNat 64 k ∧ m = mL ∧ inv k)
       (fun _ () mEnd ⟨hmEnd, hAll⟩ => by
-        rcases hmEnd with rfl; dsimp only [Blocks.get_here]; t_wp_unfold
-        exact hQ 1#64 (Or.inr ⟨rfl, hAll⟩))
-      ?_
-      (fun _ L _ hL => by
-        t_wp_unfold; exact hL n (0, ()) m ⟨0, hnPos, by omega, rfl, rfl, fun _ hi => nomatch hi⟩)
+        rcases hmEnd with rfl; exact hQ 1#64 (Or.inr ⟨rfl, hAll⟩))
+      ?_ (fun _ L _ hL => hL n (0, ()) m ⟨0, hnPos, by omega, rfl, rfl, fun _ hi => nomatch hi⟩)
     rintro B L rem ⟨kv, ⟨⟩⟩ mL hB hL ⟨k, hkLt, hrem, rfl, rfl, hPrev⟩
-    dsimp only [Blocks.get_here]; wa_step_straight
-    rw [show (BitVec.ofNat 64 k <<< 2) = BitVec.ofNat 64 (4 * k) by
-        simpa [Nat.mul_comm] using bv64_shl_nat (n := k) (s := 2) (by omega),
-      bv64_add_ofNat wit (by omega : off + 4 * k < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := off + 4 * k) (by omega) hW64 hm, ?_⟩
-    have hvLt := (rdU32At witBs (off + 4 * k) >>> 1).toNat_lt
-    rw [bv32_ushr1_eq, extuw_toBitVec, bv64_ule_ofNat (by omega) (by omega)]
-    refine wp_jnz_split (fun hOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-    have hKOk : (rdU32At witBs (off + 4 * k) >>> 1).toNat ≤ nPi := of_decide_eq_true hOk
-    wa_step_straight
-    rw [bv64_ofNat_add_lit k 1 (by omega), bv64_ult_ofNat (by omega) (by omega)]
-    refine wp_jnz_split (fun hMore => ?_) (fun hDone => ?_)
-    · exact hL (n - (k + 1)) _ m (by omega)
-        ⟨k + 1, of_decide_eq_true hMore, rfl, rfl, rfl, fun i hi => by
-          by_cases hik : i < k
-          · exact hPrev i hik
-          · have hik' : i = k := by omega
-            subst hik'; exact hKOk⟩
-    · have hkEnd : k + 1 = n := by have := of_decide_eq_false hDone; omega
-      exact hB () m ⟨rfl, fun i hi => by
-        by_cases hik : i < k
-        · exact hPrev i hik
-        · have hik' : i = k := by omega
-          subst hik'; exact hKOk⟩
+    subst hrem; dsimp only [Blocks.get_here]; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; rw [bv64_shl2 (by omega), bv64_add_ofNat wit (by omega)])
+      (by omega) hW64 hm ?_
+    frecipe split_ret0
+    have hKOk : (rdU32At witBs (off + 4 * k) >>> 1).toNat ≤ nPi := by
+      have := (rdU32At witBs (off + 4 * k) >>> 1).toNat_lt
+      rw [bv32_ushr1_eq, UInt32.toNat_toBitVec, Nat.mod_eq_of_lt (by omega : _ < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : nPi < 2 ^ 64)] at hc
+      exact hc
+    exact wp_loop_inc1 (P := inv) hkLt (by omega) hL hB (forall_lt_succ hPrev hKOk)
 
 @[expose] def mwCheckRootPoSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (cecOutBase, poBase, rOutPtr, rOutV, nPoV, ()) m Q _ =>
@@ -998,63 +889,35 @@ theorem mwCheckRootPo_wp (Γ : Env) :
       hCFit, hPoFit, hRFit, hcEq, hpoEq, hrEq, hrOEq, hnPEq, hmC, hmW, hQ⟩
   subst hcEq hpoEq hrEq hrOEq hnPEq
   have hRet0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl)
-  dsimp only [Func.wp, mwCheckRootPoBody]; wa_step_straight
-  refine wp_jnz_eq_split (fun h0 => ?_) (fun hNe => ?_)
-  · have hn0 : nPo = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp h0
-    t_wp_unfold; exact hQ 1#64 (Or.inr ⟨rfl, fun j hj => by omega⟩)
-  · have hnPos : 0 < nPo := by have : nPo ≠ 0 := fun h => hNe (by rw [h]; rfl); omega
-    refine wp_loop_break_group
-      (fun () mEnd => m = mEnd ∧ ∀ j < nPo,
-        let p := (rdU32At witBs (poOff + 4 * j)).toNat
-        p < rOut ∧ rdU32At cecBs (cOff + 8 * j) = rdU32At witBs (rOff + 4 * p))
+  dsimp only [Func.wp, mwCheckRootPoBody]; c0_hsplit_nobound
+  · have hn0 : nPo = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp hc
+    c0_hfast_nogrp_nobound; exact hQ 1#64 (Or.inr ⟨rfl, fun j hj => by omega⟩)
+  · have hnPos : 0 < nPo := by have : nPo ≠ 0 := fun h => hc (by rw [h]; rfl); omega
+    let inv (lim : Nat) : Prop := ∀ k < lim,
+      let p := (rdU32At witBs (poOff + 4 * k)).toNat
+      p < rOut ∧ rdU32At cecBs (cOff + 8 * k) = rdU32At witBs (rOff + 4 * p)
+    refine wp_loop_break_group (fun () mEnd => m = mEnd ∧ inv nPo)
       (fun rem (jv, ()) mL =>
-        ∃ j : Nat, j < nPo ∧ rem = nPo - j ∧ jv = BitVec.ofNat 64 j ∧ m = mL ∧
-        ∀ k < j, let p := (rdU32At witBs (poOff + 4 * k)).toNat
-          p < rOut ∧ rdU32At cecBs (cOff + 8 * k) = rdU32At witBs (rOff + 4 * p))
+        ∃ j : Nat, j < nPo ∧ rem = nPo - j ∧ jv = BitVec.ofNat 64 j ∧ m = mL ∧ inv j)
       (fun _ () mEnd ⟨hmEnd, hAll⟩ => by
-        rcases hmEnd with rfl; dsimp only [Blocks.get_here]; t_wp_unfold
-        exact hQ 1#64 (Or.inr ⟨rfl, hAll⟩))
-      ?_
-      (fun _ L _ hL => by
-        t_wp_unfold; exact hL nPo (0, ()) m ⟨0, hnPos, by omega, rfl, rfl, fun _ hk => nomatch hk⟩)
+        rcases hmEnd with rfl; exact hQ 1#64 (Or.inr ⟨rfl, hAll⟩))
+      ?_ (fun _ L _ hL => hL nPo (0, ()) m ⟨0, hnPos, by omega, rfl, rfl, fun _ hk => nomatch hk⟩)
     rintro B L rem ⟨jv, ⟨⟩⟩ mL hB hL ⟨j, hjLt, hrem, rfl, rfl, hPrev⟩
-    dsimp only [Blocks.get_here]; wa_step_straight
-    rw [show (BitVec.ofNat 64 j <<< 2) = BitVec.ofNat 64 (4 * j) by
-        simpa [Nat.mul_comm] using bv64_shl_nat (n := j) (s := 2) (by omega),
-      bv64_add_ofNat wit (by omega : poOff + 4 * j < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := poOff + 4 * j) (by omega) hW64 hmW, ?_⟩
-    simp only [extuw_toBitVec]
+    subst hrem; dsimp only [Blocks.get_here]; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; rw [bv64_shl2 (by omega), bv64_add_ofNat wit (by omega)])
+      (by omega) hW64 hmW ?_
     let p := (rdU32At witBs (poOff + 4 * j)).toNat
-    have hpLt32 : p < 2 ^ 32 := (rdU32At witBs (poOff + 4 * j)).toNat_lt
-    rw [bv64_ult_ofNat (by omega) (by omega)]
-    refine wp_jnz_split (fun hPOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-    have hpLt : p < rOut := of_decide_eq_true hPOk
-    wa_step_straight
-    rw [show (BitVec.ofNat 64 p <<< 2) = BitVec.ofNat 64 (4 * p) by
-        simpa [Nat.mul_comm] using bv64_shl_nat (n := p) (s := 2) (by omega),
-      bv64_add_ofNat wit (by omega : rOff + 4 * p < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := rOff + 4 * p) (by omega) hW64 hmW, ?_⟩
-    rw [bv64_8mul_toNat (by omega : j < 2 ^ 64),
-      bv64_add_ofNat cec (by omega : cOff + 8 * j < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := cOff + 8 * j) (by omega) hC64 hmC, ?_⟩
-    refine wp_jnz_split (fun hEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-    have hBitEq : rdU32At cecBs (cOff + 8 * j) = rdU32At witBs (rOff + 4 * p) :=
-      UInt32.toBitVec_inj.mp (beq_iff_eq.mp hEq)
-    wa_step_straight
-    rw [bv64_ofNat_add_lit j 1 (by omega), bv64_ult_ofNat (by omega) (by omega)]
-    refine wp_jnz_split (fun hMore => ?_) (fun hDone => ?_)
-    · exact hL (nPo - (j + 1)) _ m (by omega)
-        ⟨j + 1, of_decide_eq_true hMore, rfl, rfl, rfl, fun k hk => by
-          by_cases hkj : k < j
-          · exact hPrev k hkj
-          · have hkj' : k = j := by omega
-            subst hkj'; exact ⟨hpLt, hBitEq⟩⟩
-    · have hjEnd : j + 1 = nPo := by have := of_decide_eq_false hDone; omega
-      exact hB () m ⟨rfl, fun k hk => by
-        by_cases hkj : k < j
-        · exact hPrev k hkj
-        · have hkj' : k = j := by omega
-          subst hkj'; exact ⟨hpLt, hBitEq⟩⟩
+    frecipe split_ret0
+    have hpLt : p < rOut := by
+      rw [UInt32.toNat_toBitVec, u32_toNat_mod64, Nat.mod_eq_of_lt (by omega : rOut < 2 ^ 64)] at hc
+      exact hc
+    clear hc; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; exact mww_u32_ptr wit (by omega))
+      (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; rw [bv64_shl3 (by omega), bv64_add_ofNat cec (by omega)])
+      (by omega) hC64 hmC ?_
+    exact wp_jnz_eq32_u32_inc_bv (P := inv) rfl hjLt (by omega) hRet0 hL hB
+      (fun hEq => forall_lt_succ hPrev ⟨hpLt, hEq⟩)
 
 @[expose] def mwCheckRootRmapSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (cecFlBase, rmBase, rOutPtr, rStV, rOutV, nFlV, ()) m Q _ =>
@@ -1085,73 +948,46 @@ theorem mwCheckRootRmap_wp (Γ : Env) :
       hrOutLt, hnFlLt, hCFit, hRmFit, hRFit, hcEq, hrmEq, hrEq, hrSEq, hrOEq, hnFEq, hmC, hmW, hQ⟩
   subst hcEq hrmEq hrEq hrSEq hrOEq hnFEq
   have hRet0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl)
-  dsimp only [Func.wp, mwCheckRootRmapBody]; wa_step_straight
-  refine wp_jnz_eq_split (fun h0 => ?_) (fun hNe => ?_)
-  · have hn0 : nFl = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp h0
-    t_wp_unfold; exact hQ 1#64 (Or.inr ⟨rfl, fun u hu => by omega⟩)
-  · have hnPos : 0 < nFl := by have : nFl ≠ 0 := fun h => hNe (by rw [h]; rfl); omega
-    refine wp_loop_break_group
-      (fun () mEnd => m = mEnd ∧ ∀ u < nFl,
-        let w := rdU32At witBs (rmOff + 4 * u)
-        let gi := (w >>> 1).toNat
-        gi < rSt ∧
-          rdU32At cecBs (cOff + 8 * u) = rdU32At witBs (rOff + 4 * (rOut + gi)) ^^^ (w &&& 1))
+  dsimp only [Func.wp, mwCheckRootRmapBody]; c0_hsplit_nobound
+  · have hn0 : nFl = 0 := (bv64_ofNat_eq_iff (by omega) (by decide)).mp hc
+    c0_hfast_nogrp_nobound; exact hQ 1#64 (Or.inr ⟨rfl, fun u hu => by omega⟩)
+  · have hnPos : 0 < nFl := by have : nFl ≠ 0 := fun h => hc (by rw [h]; rfl); omega
+    let inv (lim : Nat) : Prop := ∀ k < lim,
+      let w := rdU32At witBs (rmOff + 4 * k)
+      let gi := (w >>> 1).toNat
+      gi < rSt ∧
+        rdU32At cecBs (cOff + 8 * k) = rdU32At witBs (rOff + 4 * (rOut + gi)) ^^^ (w &&& 1)
+    refine wp_loop_break_group (fun () mEnd => m = mEnd ∧ inv nFl)
       (fun rem (uv, ()) mL =>
-        ∃ u : Nat, u < nFl ∧ rem = nFl - u ∧ uv = BitVec.ofNat 64 u ∧ m = mL ∧
-        ∀ k < u, let w := rdU32At witBs (rmOff + 4 * k)
-          let gi := (w >>> 1).toNat
-          gi < rSt ∧
-            rdU32At cecBs (cOff + 8 * k) = rdU32At witBs (rOff + 4 * (rOut + gi)) ^^^ (w &&& 1))
+        ∃ u : Nat, u < nFl ∧ rem = nFl - u ∧ uv = BitVec.ofNat 64 u ∧ m = mL ∧ inv u)
       (fun _ () mEnd ⟨hmEnd, hAll⟩ => by
-        rcases hmEnd with rfl; dsimp only [Blocks.get_here]; t_wp_unfold
-        exact hQ 1#64 (Or.inr ⟨rfl, hAll⟩))
-      ?_
-      (fun _ L _ hL => by
-        t_wp_unfold; exact hL nFl (0, ()) m ⟨0, hnPos, by omega, rfl, rfl, fun _ hk => nomatch hk⟩)
+        rcases hmEnd with rfl; exact hQ 1#64 (Or.inr ⟨rfl, hAll⟩))
+      ?_ (fun _ L _ hL => hL nFl (0, ()) m ⟨0, hnPos, by omega, rfl, rfl, fun _ hk => nomatch hk⟩)
     rintro B L rem ⟨uv, ⟨⟩⟩ mL hB hL ⟨u, huLt, hrem, rfl, rfl, hPrev⟩
-    dsimp only [Blocks.get_here]; wa_step_straight
-    rw [show (BitVec.ofNat 64 u <<< 2) = BitVec.ofNat 64 (4 * u) by
-        simpa [Nat.mul_comm] using bv64_shl_nat (n := u) (s := 2) (by omega),
-      bv64_add_ofNat wit (by omega : rmOff + 4 * u < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := rmOff + 4 * u) (by omega) hW64 hmW, ?_⟩
-    let w := rdU32At witBs (rmOff + 4 * u)
-    let gi := (w >>> 1).toNat
-    have hgiLt32 : (rdU32At witBs (rmOff + 4 * u) >>> 1).toNat < 2 ^ 32 :=
-      (rdU32At witBs (rmOff + 4 * u) >>> 1).toNat_lt
-    rw [bv32_ushr1_eq, extuw_toBitVec, bv64_ult_ofNat (by omega) (by omega)]
-    refine wp_jnz_split (fun hGiOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-    have hgiLt : gi < rSt := of_decide_eq_true hGiOk
-    wa_step_straight
-    rw [bv64_ofNat_add (by omega : rOut + gi < 2 ^ 64),
-      show (BitVec.ofNat 64 (rOut + gi) <<< 2) = BitVec.ofNat 64 (4 * (rOut + gi)) by
-        simpa [Nat.mul_comm] using bv64_shl_nat (n := rOut + gi) (s := 2) (by omega),
-      bv64_add_ofNat wit (by omega : rOff + 4 * (rOut + gi) < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := rOff + 4 * (rOut + gi)) (by omega) hW64 hmW, ?_⟩
-    rw [bv64_8mul_toNat (by omega : u < 2 ^ 64),
-      bv64_add_ofNat cec (by omega : cOff + 8 * u < 2 ^ 64)]
-    refine ⟨_, loadVal_u32_At (off := cOff + 8 * u) (by omega) hC64 hmC, ?_⟩
-    refine wp_jnz_split (fun hEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
+    subst hrem; dsimp only [Blocks.get_here]; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; rw [bv64_shl2 (by omega), bv64_add_ofNat wit (by omega)])
+      (by omega) hW64 hmW ?_
+    let w := rdU32At witBs (rmOff + 4 * u); let gi := (w >>> 1).toNat
+    have hgiLt32 := (w >>> 1).toNat_lt
+    frecipe split_ret0
+    have hgiLt : gi < rSt := by
+      rw [bv32_ushr1_eq, UInt32.toNat_toBitVec, Nat.mod_eq_of_lt (by omega : gi < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : rSt < 2 ^ 64)] at hc
+      exact hc
+    clear hc; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by
+        dsimp only [gi, w] at hgiLt hgiLt32 ⊢
+        rw [bv32_ushr1_eq, extuw_toBitVec, bv64_ofNat_add (by omega), bv64_shl2 (by omega),
+          bv64_add_ofNat wit (by omega)])
+      (by dsimp only [gi, w] at hgiLt; omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+    refine wp_load_u32_eq (by dsimp only; rw [bv64_shl3 (by omega), bv64_add_ofNat cec (by omega)])
+      (by omega) hC64 hmC ?_
+    frecipe split_ret0
     have hBitEq : rdU32At cecBs (cOff + 8 * u) =
-      rdU32At witBs (rOff + 4 * (rOut + gi)) ^^^ (w &&& 1) := by
-      have hb : (rdU32At cecBs (cOff + 8 * u)).toBitVec =
-          (rdU32At witBs (rOff + 4 * (rOut + gi)) ^^^ (w &&& 1)).toBitVec := by
-        rw [UInt32.toBitVec_xor, UInt32.toBitVec_and]; exact beq_iff_eq.mp hEq
-      exact UInt32.toBitVec_inj.mp hb
-    wa_step_straight
-    rw [bv64_ofNat_add_lit u 1 (by omega), bv64_ult_ofNat (by omega) (by omega)]
-    refine wp_jnz_split (fun hMore => ?_) (fun hDone => ?_)
-    · exact hL (nFl - (u + 1)) _ m (by omega)
-        ⟨u + 1, of_decide_eq_true hMore, rfl, rfl, rfl, fun k hk => by
-          by_cases hku : k < u
-          · exact hPrev k hku
-          · have hku' : k = u := by omega
-            subst hku'; exact ⟨hgiLt, hBitEq⟩⟩
-    · have huEnd : u + 1 = nFl := by have := of_decide_eq_false hDone; omega
-      exact hB () m ⟨rfl, fun k hk => by
-        by_cases hku : k < u
-        · exact hPrev k hku
-        · have hku' : k = u := by omega
-          subst hku'; exact ⟨hgiLt, hBitEq⟩⟩
+        rdU32At witBs (rOff + 4 * (rOut + gi)) ^^^ (w &&& 1) := by
+      apply UInt32.toBitVec_inj.mp
+      rw [UInt32.toBitVec_xor, UInt32.toBitVec_and]; exact hc
+    exact wp_loop_inc1 (P := inv) huLt (by omega) hL hB (forall_lt_succ hPrev ⟨hgiLt, hBitEq⟩)
 
 @[expose] def mwCheckRootIoSpec : Spec [i64, i64, i64] [i64] :=
   fun (pkg, cec, wit, ()) m Q _ =>
@@ -1170,9 +1006,9 @@ theorem mwCheckRootIo_wp (Γ : Env)
       Γ "mw_check_root_rmap" [i64, i64, i64, i64, i64, i64] [i64] xs m Q X) :
     ∀ xs m Q X, mwCheckRootIoSpec xs m Q X → Func.wp Γ mwCheckRootIoBody xs m Q X := by
   rintro ⟨pkg, cec, wit, ⟨⟩⟩ m Q X ⟨pkgBs, cecBs, witBs, R, hCecWf, hMww, hPkgTab, hAllFr, hm, hQ⟩
-  have hmP : (Eq (pkgBs.At pkg) ⋆ (Eq (cecBs.At cec) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
-  have hmC : (Eq (cecBs.At cec) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
-  have hmW : (Eq (witBs.At wit) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (cecBs.At cec) ⋆ R)) m := sep_ac hm
+  have hmP : (Eq (pkgBs.At pkg) ⋆ (Eq (cecBs.At cec) ⋆ Eq (witBs.At wit) ⋆ R)) m := by fperm hm
+  have hmC : (Eq (cecBs.At cec) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (witBs.At wit) ⋆ R)) m := by fperm hm
+  have hmW : (Eq (witBs.At wit) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (cecBs.At cec) ⋆ R)) m := by fperm hm
   have hLay := mww_layout_bounds hMww
   rcases hCecWf with ⟨hC20, hC64, _, _, hCTot, hCOPos, hCOBd, hCLen⟩
   rcases hMww with ⟨hP12, hP64, _, _, hW40, hW64, _, _, hFnsPos, hFnsBd, hFrPos, hFrBd,
@@ -1182,210 +1018,197 @@ theorem mwCheckRootIo_wp (Γ : Env)
   let nAux := (rdU32At witBs 20).toNat; let nPo := (rdU32At witBs 24).toNat
   let nFl := (rdU32At witBs 28).toNat; let rSt := (rdU32At witBs 32).toNat
   let rOut := (rdU32At witBs 36).toNat
-  let frMeta := mwwFrameMetaOff nFns
-  let metaBase := mwwSlotMetaOff nFns nFr
-  let slBase := mwwSlotLitsOff nFns nFr nSl
-  let auxBase := mwwAuxOff nFns nFr nSl nSL
+  let frMeta := mwwFrameMetaOff nFns; let metaBase := mwwSlotMetaOff nFns nFr
+  let slBase := mwwSlotLitsOff nFns nFr nSl; let auxBase := mwwAuxOff nFns nFr nSl nSL
   let poBase := mwwPoIdxOff nFns nFr nSl nSL nAux
   let rmBase := mwwRmapOff nFns nFr nSl nSL nAux nPo
   have hRet0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl)
-  have hMaxN : cecMaxNodes = 0x04000000 := rfl
-  have hMaxO : cecMaxOut = 1048576 := rfl
-  have hFrMetaEq : 40 + 8 * nFns = frMeta := rfl
-  have hMetaEq : frMeta + 8 * nFr = metaBase := by
-    dsimp only [frMeta, metaBase, mwwFrameMetaOff]; rw [hLay.2.1]; omega
-  have hSlEq : metaBase + 12 * nSl = slBase := by
-    dsimp only [metaBase, slBase]; rw [hLay.2.1, hLay.2.2.1]
-  have hAuxEq : slBase + 4 * nSL = auxBase := by
-    dsimp only [slBase, auxBase]; rw [hLay.2.2.1, hLay.2.2.2.1]
-  have hPoEq : auxBase + 4 * nAux = poBase := rfl
-  have hRmEq : poBase + 4 * nPo = rmBase := rfl
+  have hMaxN : cecMaxNodes = 0x04000000 := rfl; have hMaxO : cecMaxOut = 1048576 := rfl
+  have hrStLt := (rdU32At witBs 32).toNat_lt; have hrOutLt := (rdU32At witBs 36).toNat_lt
+  have hFrMetaBd : frMeta + 8 * nFr ≤ witBs.length := by
+    dsimp only [frMeta, mwwFrameMetaOff]; omega
+  have hMetaBd : metaBase + 12 * nSl ≤ witBs.length := by
+    dsimp only [metaBase]; rw [hLay.2.1]; omega
   have hSlBaseLt : slBase + 4 * nSL ≤ witBs.length := by
     dsimp only [slBase]; rw [hLay.2.2.1]; omega
+  have hAuxBaseLt : auxBase + 4 * nAux ≤ witBs.length := by
+    dsimp only [auxBase]; rw [hLay.2.2.2.1]; omega
   have hPoFit : poBase + 4 * nPo ≤ witBs.length := by
     dsimp only [poBase, mwwPoIdxOff]; rw [hLay.2.2.2.1]; omega
   have hRmFit : rmBase + 4 * nFl ≤ witBs.length := by
     dsimp only [rmBase, mwwRmapOff, mwwPoIdxOff]; rw [hLay.2.2.2.1]; omega
-  dsimp only [Func.wp, mwCheckRootIoBody]; wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 4) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 8) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 12) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 16) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 20) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 24) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 28) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 32) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 36) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
-  have hrStLt : rSt < 2 ^ 32 := (rdU32At witBs 32).toNat_lt
-  have hrOutLt : rOut < 2 ^ 32 := (rdU32At witBs 36).toNat_lt
-  rw [bv64_8mul_toNat (by omega : nFns < 2 ^ 64), bv64_lit_add wit 40 (8 * nFns) (by omega),
-    hFrMetaEq, bv64_8mul_toNat (by omega : nFr < 2 ^ 64),
-    bv64_add_ofNat wit (by omega : frMeta + 8 * nFr < 2 ^ 64), hMetaEq,
-    bv64_mul_lit nSl 12 (by omega) (by omega) (by decide), show nSl * 12 = 12 * nSl by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * nSl < 2 ^ 64), hSlEq,
-    show (BitVec.ofNat 64 nSL <<< 2) = BitVec.ofNat 64 (4 * nSL) by
-      simpa [Nat.mul_comm] using bv64_shl_nat (n := nSL) (s := 2) (by omega),
-    bv64_add_ofNat wit (by omega : slBase + 4 * nSL < 2 ^ 64), hAuxEq,
-    show (BitVec.ofNat 64 nAux <<< 2) = BitVec.ofNat 64 (4 * nAux) by
-      simpa [Nat.mul_comm] using bv64_shl_nat (n := nAux) (s := 2) (by omega),
-    bv64_add_ofNat wit (by omega : auxBase + 4 * nAux < 2 ^ 64), hPoEq,
-    show (BitVec.ofNat 64 nPo <<< 2) = BitVec.ofNat 64 (4 * nPo) by
-      simpa [Nat.mul_comm] using bv64_shl_nat (n := nPo) (s := 2) (by omega),
-    bv64_add_ofNat wit (by omega : poBase + 4 * nPo < 2 ^ 64), hRmEq,
-    bv64_sub_lit nFr 1 (by omega) (by omega),
-    bv64_8mul_toNat (by omega : nFr - 1 < 2 ^ 64),
-    bv64_add_ofNat wit (by omega : frMeta + 8 * (nFr - 1) < 2 ^ 64)]
-  refine ⟨_, loadVal_u32_At (off := frMeta + 8 * (nFr - 1)) (by omega) hW64 hmW, ?_⟩
-  rw [bv64_add_lit wit (frMeta + 8 * (nFr - 1)) 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := frMeta + 8 * (nFr - 1) + 4) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
-  rw [bv64_sub_lit nFns 1 (by omega) (by omega)]
-  have hrFnLt32 : (rdU32At witBs (mwwFrameMetaOff nFns + 8 * (nFr - 1))).toNat < 2 ^ 32 :=
-    (rdU32At witBs (mwwFrameMetaOff nFns + 8 * (nFr - 1))).toNat_lt
-  refine wp_jnz_eq_split (fun hRFnOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hRootFnIdx : (rdU32At witBs (mwwFrameMetaOff nFns + 8 * (nFr - 1))).toNat = nFns - 1 :=
-    (bv64_ofNat_eq_iff (by omega) (by omega)).mp hRFnOk
+  have hFrMetaPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) =
+      wit + BitVec.ofNat 64 frMeta := mww_frMeta_ptr wit (by omega)
+  have hMetaPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) = wit + BitVec.ofNat 64 metaBase :=
+    mww_metaBase_ptr2 wit (by omega)
+  have hSlPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      (rdU32At witBs 12).toBitVec.setWidth 64 * (12 : BitVec 64) =
+      wit + BitVec.ofNat 64 slBase := by
+    rw [hMetaPtr, mww_slBase_ptr wit (by dsimp only [metaBase]; rw [hLay.2.1]; omega)]; rfl
+  have hPoPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      (rdU32At witBs 12).toBitVec.setWidth 64 * (12 : BitVec 64) +
+      ((rdU32At witBs 16).toBitVec.setWidth 64 <<< 2) +
+      ((rdU32At witBs 20).toBitVec.setWidth 64 <<< 2) = wit + BitVec.ofNat 64 poBase := by
+    rw [hSlPtr, mww_u32_ptr wit (by omega), mww_u32_ptr wit (by
+      dsimp only [slBase]; rw [hLay.2.2.1]; omega)]; rfl
+  have hRmPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      (rdU32At witBs 12).toBitVec.setWidth 64 * (12 : BitVec 64) +
+      ((rdU32At witBs 16).toBitVec.setWidth 64 <<< 2) +
+      ((rdU32At witBs 20).toBitVec.setWidth 64 <<< 2) +
+      ((rdU32At witBs 24).toBitVec.setWidth 64 <<< 2) = wit + BitVec.ofNat 64 rmBase := by
+    rw [hPoPtr, mww_u32_ptr wit (by omega)]; rfl
+  have hRFrMPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      (((rdU32At witBs 8).toBitVec.setWidth 64 - (1 : BitVec 64)) <<< 3) =
+      wit + BitVec.ofNat 64 (frMeta + 8 * (nFr - 1)) := by
+    rw [hFrMetaPtr, extuw_toBitVec, bv64_sub_lit nFr 1 (by omega) (by omega),
+      bv64_shl3 (by omega), bv64_add_ofNat wit (by omega)]
+  dsimp only [Func.wp, mwCheckRootIoBody]; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 4) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 8) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 12) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 16) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 20) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 24) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 28) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 32) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 36) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; exact hRFrMPtr) (by omega) hW64 hmW ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hRFrMPtr, bv64_add_lit wit _ 4 (by omega)])
+    (by omega) hW64 hmW ?_
+  frecipe split_ret0
+  have hRootFnIdx : (rdU32At witBs (mwwFrameMetaOff nFns + 8 * (nFr - 1))).toNat = nFns - 1 := by
+    have := (rdU32At witBs (mwwFrameMetaOff nFns + 8 * (nFr - 1))).toNat_lt
+    rw [extuw_toBitVec, extuw_toBitVec, bv64_sub_lit nFns 1 (by omega) (by omega)] at hc
+    exact (bv64_ofNat_eq_iff (by omega) (by omega)).mp hc
+  clear hc
   have hRootBds := framePost_slot_bounds (hAllFr (nFr - 1) (by omega))
   dsimp only [mwwFrameMetaOff, mwwFnMetaOff] at hRootBds
   rw [show (rdU32At witBs (40 + 8 * (rdU32At witBs 4).toNat + 8 *
-    ((rdU32At witBs 8).toNat - 1))).toNat =
-      nFns - 1 from hRootFnIdx] at hRootBds
+    ((rdU32At witBs 8).toNat - 1))).toNat = nFns - 1 from hRootFnIdx] at hRootBds
   rcases hRootBds with ⟨_, hRSlFit, hRInWS, hRInFit, hRSlots⟩
   have hRootTab := hPkgTab.2.2 (nFns - 1) (by omega)
   dsimp only [mwwFnMetaOff] at hRootTab
-  wa_step_straight
-  rw [bv64_8mul_toNat (by omega : nFns - 1 < 2 ^ 64),
-    bv64_lit_add wit 40 (8 * (nFns - 1)) (by omega)]
-  refine ⟨_, loadVal_u32_At (off := 40 + 8 * (nFns - 1)) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by
+      dsimp only
+      rw [extuw_toBitVec, bv64_sub_lit nFns 1 (by omega) (by omega), bv64_shl3 (by omega),
+        bv64_lit_add wit 40 _ (by omega)])
+    (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
   let rootBase := (rdU32At witBs (frMeta + 8 * (nFr - 1) + 4)).toNat
   let rootFnOff := (rdU32At witBs (40 + 8 * (nFns - 1))).toNat
-  have hrootBaseLt : rootBase < 2 ^ 32 := (rdU32At witBs (frMeta + 8 * (nFr - 1) + 4)).toNat_lt
-  have hrootFnOffLt : rootFnOff < 2 ^ 32 := (rdU32At witBs (40 + 8 * (nFns - 1))).toNat_lt
+  have hrootBaseLt := (rdU32At witBs (frMeta + 8 * (nFr - 1) + 4)).toNat_lt
+  have hrootFnOffLt := (rdU32At witBs (40 + 8 * (nFns - 1))).toNat_lt
   have hRSlFit' : rootBase + 1 + (rdU32At pkgBs (rootFnOff + 12)).toNat ≤ nSl := hRSlFit
   have hRInFit' : mwwSlotLitOff witBs nFns nFr rootBase +
-    (rdU32At pkgBs rootFnOff).toNat ≤ nSL := hRInFit
+      (rdU32At pkgBs rootFnOff).toNat ≤ nSL := hRInFit
   have hRSlots' : ∀ u < 1 + (rdU32At pkgBs (rootFnOff + 12)).toNat,
-      mwwSlotLitOff witBs nFns nFr (rootBase + u) + mwwSlotWidth witBs nFns nFr
-        (rootBase + u) ≤ nSL := hRSlots
+      mwwSlotLitOff witBs nFns nFr (rootBase + u) +
+        mwwSlotWidth witBs nFns nFr (rootBase + u) ≤ nSL := hRSlots
   have hrFnOff16 : rootFnOff + 16 ≤ pkgBs.length := by
     have := hRootTab.1; have := hRootTab.2.1; omega
-  refine ⟨_, loadVal_u32_At (off := rootFnOff) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg rootFnOff 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := rootFnOff + 4) (by omega) hP64 hmP, ?_⟩
-  rw [bv64_add_lit pkg rootFnOff 8 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := rootFnOff + 8) (by omega) hP64 hmP, ?_⟩
-  simp only [extuw_toBitVec]
+  have hRFhPtr : pkg + (rdU32At witBs (40 + 8 * (nFns - 1))).toBitVec.setWidth 64 =
+      pkg + BitVec.ofNat 64 rootFnOff := by rw [extuw_toBitVec]
+  refine wp_load_u32_eq (by dsimp only; exact hRFhPtr) (by omega) hP64 hmP ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hRFhPtr, bv64_add_lit pkg _ 4 (by omega)])
+    (by omega) hP64 hmP ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hRFhPtr, bv64_add_lit pkg _ 8 (by omega)])
+    (by omega) hP64 hmP ?_
   let rInW := (rdU32At pkgBs rootFnOff).toNat
   let rFnOutW := (rdU32At pkgBs (rootFnOff + 4)).toNat
   let rOutS := (rdU32At pkgBs (rootFnOff + 8)).toNat
-  have hrInWLt : rInW < 2 ^ 32 := (rdU32At pkgBs rootFnOff).toNat_lt
-  have hrFnOutWLt : rFnOutW < 2 ^ 32 := (rdU32At pkgBs (rootFnOff + 4)).toNat_lt
+  have hrInWLt := (rdU32At pkgBs rootFnOff).toNat_lt
+  have hrFnOutWLt := (rdU32At pkgBs (rootFnOff + 4)).toNat_lt
   have hrOutSLt : rOutS < 1 + (rdU32At pkgBs (rootFnOff + 12)).toNat := hRootTab.2.2.2.2.2.1
-  rw [bv64_ofNat_add (by omega : rSt + rOut < 2 ^ 64)]
-  refine wp_jnz_eq_split (fun hSumOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hRootOutEq : rFnOutW = rSt + rOut := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hSumOk
-  wa_step_straight
-  rw [bv64_ofNat_add (by omega : rootBase + rOutS < 2 ^ 64),
-    bv64_mul_lit (rootBase + rOutS) 12 (by omega) (by omega) (by decide),
-    show (rootBase + rOutS) * 12 = 12 * (rootBase + rOutS) by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * (rootBase + rOutS) < 2 ^ 64)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * (rootBase + rOutS)) (by omega) hW64 hmW, ?_⟩
-  rw [bv64_add_lit wit (metaBase + 12 * (rootBase + rOutS)) 4 (by omega)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * (rootBase + rOutS) + 4) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  frecipe split_ret0
+  have hRootOutEq : rFnOutW = rSt + rOut := by
+    rw [extuw_toBitVec, extuw_toBitVec, extuw_toBitVec, bv64_ofNat_add (by omega)] at hc
+    exact (bv64_ofNat_eq_iff (by omega) (by omega)).mp hc
+  clear hc; c0_hfast_nogrp_nobound
+  have hPROM : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs (frMeta + 8 * (nFr - 1) + 4)).toBitVec.setWidth 64 +
+        (rdU32At pkgBs (rootFnOff + 8)).toBitVec.setWidth 64) * (12 : BitVec 64) =
+      wit + BitVec.ofNat 64 (metaBase + 12 * (rootBase + rOutS)) := by
+    rw [hMetaPtr, extuw_toBitVec, extuw_toBitVec, bv64_ofNat_add (by omega),
+      mww_slotMeta_ptr wit (by omega)]
+  refine wp_load_u32_eq (by dsimp only; exact hPROM) (by omega) hW64 hmW ?_
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (by dsimp only; rw [hPROM, bv64_add_lit wit _ 4 (by omega)])
+    (by omega) hW64 hmW ?_
   let rOutOff := mwwSlotLitOff witBs nFns nFr (rootBase + rOutS)
   let rOutW := mwwSlotWidth witBs nFns nFr (rootBase + rOutS)
-  have hrOutWLt32 : rOutW < 2 ^ 32 :=
-    (rdU32At witBs (metaBase + 12 * (rootBase + rOutS) + 4)).toNat_lt
-  refine wp_jnz_eq_split (fun hRwOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hRootOutWEq : rOutW = rFnOutW := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hRwOk
+  frecipe split_ret0; have hRootOutWEq : rOutW = rFnOutW := u32_toNat_eq_of_setWidth64 hc; clear hc
   have hrOutSlotFit : rOutOff + rOutW ≤ nSL := hRSlots' rOutS hrOutSLt
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 8) (by omega) hC64 hmC, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 12) (by omega) hC64 hmC, ?_⟩
-  simp only [extuw_toBitVec]
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 8) rfl (by omega) hC64 hmC ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 12) rfl (by omega) hC64 hmC ?_; c0_hfast_nogrp_nobound
   let nPi := (rdU32At cecBs 8).toNat; let nG := (rdU32At cecBs 12).toNat
-  rw [bv64_8mul_toNat (by omega : nG < 2 ^ 64), bv64_lit_add cec 20 (8 * nG) (by omega),
-    bv64_mul_lit rootBase 12 (by omega) (by omega) (by decide),
-    show rootBase * 12 = 12 * rootBase by omega,
-    bv64_add_ofNat wit (by omega : metaBase + 12 * rootBase < 2 ^ 64)]
-  refine ⟨_, loadVal_u32_At (off := metaBase + 12 * rootBase) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  refine wp_load_u32_eq (by
+      dsimp only; rw [hMetaPtr, extuw_toBitVec, mww_slotMeta_ptr wit (by omega)])
+    (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
   let rInOff := mwwSlotLitOff witBs nFns nFr rootBase
-  have hrInOffEq : (rdU32At witBs (metaBase + 12 * rootBase)).toNat = rInOff := rfl
-  have hrOutOffEq : (rdU32At witBs (metaBase + 12 * (rootBase + rOutS))).toNat = rOutOff := rfl
   have hrInFit' : rInOff + rInW ≤ nSL := hRInFit'
-  rw [hrInOffEq,
-    show (BitVec.ofNat 64 rInOff <<< 2) = BitVec.ofNat 64 (4 * rInOff) by
-      simpa [Nat.mul_comm] using bv64_shl_nat (n := rInOff) (s := 2) (by omega),
-    bv64_add_ofNat wit (by omega : slBase + 4 * rInOff < 2 ^ 64)]
-  refine stepCall (fun (rc, ()) m1 => m = m1 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-      ∀ k < rInW, (mwwRootInLit witBs k >>> 1).toNat ≤ nPi)))
-    (hIn (_, _, _, ()) m _ X ⟨witBs, wit, slBase + 4 * rInOff, rInW, nPi, _,
-      hW64, hrInWLt, by omega, by omega, rfl, rfl, rfl, hmW, fun rc h => ⟨rfl, by
-        rcases h with rfl | ⟨rfl, hInBd⟩
-        · exact Or.inl rfl
-        · right; refine ⟨rfl, fun k hk => ?_⟩
+  have hCecOutPtr : cec + (20 : BitVec 64) + ((rdU32At cecBs 12).toBitVec.setWidth 64 <<< 3) =
+      cec + BitVec.ofNat 64 (20 + 8 * nG) := by
+    rw [extuw_toBitVec, bv64_shl3 (by omega), bv64_lit_add cec 20 _ (by omega)]
+  have hROutPtr : wit + (40 : BitVec 64) + ((rdU32At witBs 4).toBitVec.setWidth 64 <<< 3) +
+      ((rdU32At witBs 8).toBitVec.setWidth 64 <<< 3) +
+      (rdU32At witBs 12).toBitVec.setWidth 64 * (12 : BitVec 64) +
+      ((rdU32At witBs (metaBase + 12 * (rootBase + rOutS))).toBitVec.setWidth 64 <<< 2) =
+      wit + BitVec.ofNat 64 (slBase + 4 * rOutOff) := by
+    rw [hSlPtr, mww_u32_ptr wit (by
+      dsimp only [rOutOff, mwwSlotLitOff, nFns, nFr] at hrOutSlotFit
+      dsimp only [slBase, metaBase, nFns, nFr]; rw [hLay.2.2.1]; omega)]; rfl
+  refine stepCall_nz (P := ∀ k < rInW, (mwwRootInLit witBs k >>> 1).toNat ≤ nPi) hRet0 (by
+    dsimp only [vals, Arg.val]
+    exact hIn _ m _ X ⟨witBs, wit, slBase + 4 * rInOff, rInW, nPi, _, hW64, hrInWLt, by omega,
+      by omega,
+      by rw [hSlPtr, mww_u32_ptr wit (by
+          dsimp only [rInOff, mwwSlotLitOff, rootBase, nFns, nFr] at hrInFit'
+          dsimp only [slBase, metaBase, nFns, nFr]; rw [hLay.2.2.1]; omega)]; rfl,
+      extuw_toBitVec _, extuw_toBitVec _, hmW, fun rc h => ⟨rfl, h.imp_right fun ⟨rfl, hInBd⟩ =>
+        ⟨rfl, fun k hk => by
           have hk' := hInBd k hk
           change (rdU32At witBs (slBase + 4 * (rInOff + k)) >>> 1).toNat ≤ nPi
-          rw [show slBase + 4 * (rInOff + k) = slBase + 4 * rInOff + 4 * k by omega]; exact hk'⟩⟩)
-    fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => ?_
-  rcases hm1 with rfl; wa_step_straight
-  rcases hrc1 with rfl | ⟨rfl, hRootInBd⟩
-  · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-  · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => ?_)
-    wa_step_straight
-    rw [hrOutOffEq,
-      show (BitVec.ofNat 64 rOutOff <<< 2) = BitVec.ofNat 64 (4 * rOutOff) by
-        simpa [Nat.mul_comm] using bv64_shl_nat (n := rOutOff) (s := 2) (by omega),
-      bv64_add_ofNat wit (by omega : slBase + 4 * rOutOff < 2 ^ 64)]
-    refine stepCall (fun (rc, ()) m2 => m = m2 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-        ∀ j < nPo, let p := mwwPoIdxAt witBs j
-          p < rOut ∧ rdU32At cecBs (20 + 8 * nG + 8 * j) =
-            mwwSlotLit witBs nFns nFr nSl (rootBase + rOutS) p)))
-      (hPo (_, _, _, _, _, ()) m _ X ⟨cecBs, witBs, cec, wit, 20 + 8 * nG, poBase,
-        slBase + 4 * rOutOff, rOut, nPo, _, _, hC64, hW64, hrOutLt, by omega,
-        by omega, hPoFit, by omega, rfl, rfl, rfl, rfl, rfl, hmC, hmW, fun rc h => ⟨rfl, by
-          rcases h with rfl | ⟨rfl, hPoAll⟩
-          · exact Or.inl rfl
-          · right; refine ⟨rfl, fun j hj => ?_⟩
-            obtain ⟨hpLt, hEq⟩ := hPoAll j hj
-            refine ⟨hpLt, ?_⟩
-            change rdU32At cecBs (20 + 8 * nG + 8 * j) =
-              rdU32At witBs (slBase + 4 * (rOutOff + (rdU32At witBs (poBase + 4 * j)).toNat))
-            rw [show slBase + 4 * (rOutOff + (rdU32At witBs (poBase + 4 * j)).toNat) =
-              slBase + 4 * rOutOff + 4 * (rdU32At witBs (poBase + 4 * j)).toNat by omega]
-            exact hEq⟩⟩)
-      fun ⟨rc2, ⟨⟩⟩ m2 ⟨hm2, hrc2⟩ => ?_
-    rcases hm2 with rfl; wa_step_straight
-    rcases hrc2 with rfl | ⟨rfl, hPoOk⟩
-    · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-    · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => ?_)
-      wa_step_straight
-      rw [bv64_8mul_toNat (by omega : nPo < 2 ^ 64),
-        bv64_add_ofNat cec (by omega : 20 + 8 * nG + 8 * nPo < 2 ^ 64)]
-      refine stepCall (fun (rc, ()) m3 => m = m3 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-          RootIoOkRaw pkgBs cecBs witBs)))
-        (hRm (_, _, _, _, _, _, ()) m _ X ⟨cecBs, witBs, cec, wit, 20 + 8 * nG + 8 * nPo,
-          rmBase, slBase + 4 * rOutOff, rSt, rOut, nFl, _, _, hC64, hW64, hrStLt, hrOutLt,
-          by omega, by omega, hRmFit, by omega, rfl, rfl, rfl, rfl, rfl, rfl, hmC, hmW,
-          fun rc h => ⟨rfl, by
-            rcases h with rfl | ⟨rfl, hRmAll⟩
-            · exact Or.inl rfl
-            · right;
-              refine ⟨rfl, hRootFnIdx, hRootOutEq, hRootOutWEq, hRootInBd, hPoOk, fun u hu => ?_⟩
-              obtain ⟨hgiLt, hEq⟩ := hRmAll u hu
-              refine ⟨hgiLt, ?_⟩
-              let w := mwwRmapWordAt witBs u
-              change rdU32At cecBs (20 + 8 * nG + 8 * (nPo + u)) =
-                rdU32At witBs (slBase + 4 * (rOutOff + (rOut + (w >>> 1).toNat))) ^^^ (w &&& 1)
-              rw [show 20 + 8 * nG + 8 * (nPo + u) = 20 + 8 * nG + 8 * nPo + 8 * u by omega,
-                show slBase + 4 * (rOutOff + (rOut + (w >>> 1).toNat)) =
-                  slBase + 4 * rOutOff + 4 * (rOut + (w >>> 1).toNat) by omega]
-              exact hEq⟩⟩)
-        fun ⟨rc3, ⟨⟩⟩ m3 ⟨hm3, hrc3⟩ => by rcases hm3 with rfl; t_wp_unfold; exact hQ rc3 hrc3
+          rw [show slBase + 4 * (rInOff + k) = slBase + 4 * rInOff + 4 * k by omega]
+          exact hk'⟩⟩⟩) fun hRootInBd => ?_
+  c0_hfast_nogrp_nobound
+  refine stepCall_nz (P := ∀ j < nPo, let p := mwwPoIdxAt witBs j;
+      p < rOut ∧ rdU32At cecBs (20 + 8 * nG + 8 * j) =
+        mwwSlotLit witBs nFns nFr nSl (rootBase + rOutS) p) hRet0 (by
+    dsimp only [vals, Arg.val]
+    exact hPo _ m _ X ⟨cecBs, witBs, cec, wit, 20 + 8 * nG, poBase, slBase + 4 * rOutOff,
+      rOut, nPo, _, _, hC64, hW64, hrOutLt, by omega, by omega, hPoFit, by omega,
+      hCecOutPtr, hPoPtr, hROutPtr, extuw_toBitVec _, extuw_toBitVec _, hmC, hmW,
+      fun rc h => ⟨rfl, h.imp_right fun ⟨rfl, hPoAll⟩ => ⟨rfl, fun j hj => by
+        obtain ⟨hpLt, hEq⟩ := hPoAll j hj
+        refine ⟨hpLt, ?_⟩
+        rw [mwwSlotLit_eq]; exact hEq⟩⟩⟩) fun hPoOk => ?_
+  c0_hfast_nogrp_nobound
+  exact stepCall_tail (P := RootIoOkRaw pkgBs cecBs witBs) (by
+    dsimp only [vals, Arg.val]
+    exact hRm _ m _ X ⟨cecBs, witBs, cec, wit, 20 + 8 * nG + 8 * nPo, rmBase,
+      slBase + 4 * rOutOff, rSt, rOut, nFl, _, _, hC64, hW64, hrStLt, hrOutLt, by omega,
+      by omega, hRmFit, by omega,
+      by rw [hCecOutPtr, mww_u64_ptr cec (by omega)],
+      hRmPtr, hROutPtr, extuw_toBitVec _, extuw_toBitVec _, extuw_toBitVec _, hmC, hmW,
+      fun rc h => ⟨rfl, h.imp_right fun ⟨rfl, hRmAll⟩ =>
+        ⟨rfl, hRootFnIdx, hRootOutEq, hRootOutWEq, hRootInBd, hPoOk, fun u hu => by
+          obtain ⟨hgiLt, hEq⟩ := hRmAll u hu
+          refine ⟨hgiLt, ?_⟩
+          let w := mwwRmapWordAt witBs u
+          change rdU32At cecBs (20 + 8 * nG + 8 * (nPo + u)) =
+            rdU32At witBs (slBase + 4 * (rOutOff + (rOut + (w >>> 1).toNat))) ^^^ (w &&& 1)
+          rw [show 20 + 8 * nG + 8 * (nPo + u) = 20 + 8 * nG + 8 * nPo + 8 * u by omega,
+            show slBase + 4 * (rOutOff + (rOut + (w >>> 1).toNat)) =
+              slBase + 4 * rOutOff + 4 * (rOut + (w >>> 1).toNat) by omega]
+          exact hEq⟩⟩⟩) hQ
 
 /-! ## 5. Top-Level `check_mod_word_miter` WP Proof -/
 
@@ -1414,218 +1237,141 @@ theorem checkModWordMiter_wp (Γ : Env)
   rintro ⟨pkg, pkgLenV, cec, cecLenV, wit, witLenV, ⟨⟩⟩ m Q X
     ⟨pkgBs, cecBs, witBs, R, hpL, hcL, hwL, hpLt64, hcLt64, hwLt64, hm, hQ⟩
   subst hpL hcL hwL
-  have hmP : (Eq (pkgBs.At pkg) ⋆ (Eq (cecBs.At cec) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
-  have hmC : (Eq (cecBs.At cec) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
-  have hmW : (Eq (witBs.At wit) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (cecBs.At cec) ⋆ R)) m := sep_ac hm
-  have hmPW : (Eq (pkgBs.At pkg) ⋆ Eq (witBs.At wit) ⋆ (Eq (cecBs.At cec) ⋆ R)) m := sep_ac hm
+  have hmP : (Eq (pkgBs.At pkg) ⋆ (Eq (cecBs.At cec) ⋆ Eq (witBs.At wit) ⋆ R)) m := by fperm hm
+  have hmC : (Eq (cecBs.At cec) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (witBs.At wit) ⋆ R)) m := by fperm hm
+  have hmW : (Eq (witBs.At wit) ⋆ (Eq (pkgBs.At pkg) ⋆ Eq (cecBs.At cec) ⋆ R)) m := by fperm hm
+  have hmPW : (Eq (pkgBs.At pkg) ⋆ Eq (witBs.At wit) ⋆ (Eq (cecBs.At cec) ⋆ R)) m := by fperm hm
   have hP64 : pkgBs.length ≤ 2 ^ 64 := Nat.le_of_lt hpLt64
   have hC64 : cecBs.length ≤ 2 ^ 64 := Nat.le_of_lt hcLt64
   have hW64 : witBs.length ≤ 2 ^ 64 := Nat.le_of_lt hwLt64
   have hRet0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl)
-  dsimp only [Func.wp, checkModWordMiterBody]; wa_step_straight
-  rw [bv64_ult_lit (y := 12) hpLt64 (by decide)]
-  refine wp_jnz_split (fun _ => by t_wp_unfold; exact hRet0) (fun hPGe => ?_)
-  have hP12 : 12 ≤ pkgBs.length := by have h := of_decide_eq_false hPGe; omega
-  wa_step_straight; rw [bv64_ult_lit (y := 20) hcLt64 (by decide)]
-  refine wp_jnz_split (fun _ => by t_wp_unfold; exact hRet0) (fun hCGe => ?_)
-  have hC20 : 20 ≤ cecBs.length := by have h := of_decide_eq_false hCGe; omega
-  wa_step_straight; rw [bv64_ult_lit (y := 40) hwLt64 (by decide)]
-  refine wp_jnz_split (fun _ => by t_wp_unfold; exact hRet0) (fun hWGe => ?_)
-  have hW40 : 40 ≤ witBs.length := by have h := of_decide_eq_false hWGe; omega
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At_zero (by omega) hP64 hmP, ?_⟩
-  refine wp_jnz_split (fun hPMag => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hPMagEq : rdU32At pkgBs 0 = w2agMagicRaw := UInt32.toBitVec_inj.mp (beq_iff_eq.mp hPMag)
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 4) (by omega) hP64 hmP, ?_⟩
-  refine wp_jnz_split (fun hPVer => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hPVerEq : rdU32At pkgBs 4 = w2agVersionRaw := UInt32.toBitVec_inj.mp (beq_iff_eq.mp hPVer)
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At_zero (by omega) hC64 hmC, ?_⟩
-  refine wp_jnz_split (fun hCMag => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hCMagEq : rdU32At cecBs 0 = cec2Magic := UInt32.toBitVec_inj.mp (beq_iff_eq.mp hCMag)
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 4) (by omega) hC64 hmC, ?_⟩
-  refine wp_jnz_split (fun hCVer => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hCVerEq : rdU32At cecBs 4 = cec2Version := UInt32.toBitVec_inj.mp (beq_iff_eq.mp hCVer)
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At_zero (by omega) hW64 hmW, ?_⟩
-  refine wp_jnz_split (fun hWMag => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hWMagEq : rdU32At witBs 0 = mww1Magic := UInt32.toBitVec_inj.mp (beq_iff_eq.mp hWMag)
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 8) (by omega) hC64 hmC, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 12) (by omega) hC64 hmC, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 16) (by omega) hC64 hmC, ?_⟩
-  simp only [extuw_toBitVec]
+  dsimp only [Func.wp, checkModWordMiterBody]
+  frecipe split_ret0_l
+  have hP12 : 12 ≤ pkgBs.length := by
+    rw [Nat.mod_eq_of_lt hpLt64, show (12 : BitVec 64).toNat = 12 from rfl] at hc; omega
+  clear hc; frecipe split_ret0_l
+  have hC20 : 20 ≤ cecBs.length := by
+    rw [Nat.mod_eq_of_lt hcLt64, show (20 : BitVec 64).toNat = 20 from rfl] at hc; omega
+  clear hc; frecipe split_ret0_l
+  have hW40 : 40 ≤ witBs.length := by
+    rw [Nat.mod_eq_of_lt hwLt64, show (40 : BitVec 64).toNat = 40 from rfl] at hc; omega
+  clear hc
+  refine wp_load_u32_zero (by omega) hP64 hmP ?_
+  frecipe split_ret0; have hPMagEq : rdU32At pkgBs 0 = w2agMagicRaw := UInt32.toBitVec_inj.mp hc
+  clear hc; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 4) rfl (by omega) hP64 hmP ?_
+  frecipe split_ret0; have hPVerEq : rdU32At pkgBs 4 = w2agVersionRaw := UInt32.toBitVec_inj.mp hc
+  clear hc
+  refine wp_load_u32_zero (by omega) hC64 hmC ?_
+  frecipe split_ret0; have hCMagEq : rdU32At cecBs 0 = cec2Magic := UInt32.toBitVec_inj.mp hc
+  clear hc; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 4) rfl (by omega) hC64 hmC ?_
+  frecipe split_ret0; have hCVerEq : rdU32At cecBs 4 = cec2Version := UInt32.toBitVec_inj.mp hc
+  clear hc
+  refine wp_load_u32_zero (by omega) hW64 hmW ?_
+  frecipe split_ret0; have hWMagEq : rdU32At witBs 0 = mww1Magic := UInt32.toBitVec_inj.mp hc
+  clear hc; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 8) rfl (by omega) hC64 hmC ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 12) rfl (by omega) hC64 hmC ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 16) rfl (by omega) hC64 hmC ?_
   let nPi := (rdU32At cecBs 8).toNat; let nG := (rdU32At cecBs 12).toNat
   let nO := (rdU32At cecBs 16).toNat
-  have hnPiLt : nPi < 2 ^ 32 := (rdU32At cecBs 8).toNat_lt
-  have hnGLt : nG < 2 ^ 32 := (rdU32At cecBs 12).toNat_lt
-  have hnOLt : nO < 2 ^ 32 := (rdU32At cecBs 16).toNat_lt
-  rw [bv64_ofNat_add_lit nPi 1 (by omega), bv64_ofNat_add (by omega : nPi + 1 + nG < 2 ^ 64),
-    bv64_ult_lit (by omega) (by decide)]
-  refine wp_jnz_split (fun hNOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hCTot : nPi + 1 + nG < cecMaxNodes := of_decide_eq_true hNOk
-  wa_step_straight; rw [bv64_lit_ule (by decide) (by omega)]
-  refine wp_jnz_split (fun hOPos => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hCOPos : 1 ≤ nO := of_decide_eq_true hOPos
-  wa_step_straight; rw [bv64_ule_lit (by omega) (by decide)]
-  refine wp_jnz_split (fun hOBd => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hCOBd : nO ≤ cecMaxOut := of_decide_eq_true hOBd
-  wa_step_straight
-  rw [bv64_8mul_toNat (by omega : nG < 2 ^ 64), bv64_8mul_toNat (by omega : nO < 2 ^ 64),
-    bv64_lit_add_ofNat 20 (8 * nG) (by omega),
-    bv64_ofNat_add (by omega : 20 + 8 * nG + 8 * nO < 2 ^ 64)]
-  refine wp_jnz_eq_split (fun hCLenOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hCLen : cecBs.length = 20 + 8 * nG + 8 * nO :=
-    (bv64_ofNat_eq_iff hcLt64 (by omega)).mp hCLenOk
-  have hCecWf : CecBufWf cecBs :=
-    ⟨hC20, hC64, hCMagEq, hCVerEq, hCTot, hCOPos, hCOBd, hCLen⟩
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 8) (by omega) hP64 hmP, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 4) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  have hnPiLt := (rdU32At cecBs 8).toNat_lt; have hnGLt := (rdU32At cecBs 12).toNat_lt
+  have hnOLt := (rdU32At cecBs 16).toNat_lt
+  frecipe split_ret0
+  have hCTot : nPi + 1 + nG < cecMaxNodes := by
+    simp only [UInt32.toNat_toBitVec] at hc
+    rw [show (1 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega : nPi + 1 + nG < 2 ^ 64)] at hc
+    exact hc
+  clear hc; frecipe split_ret0; have hCOPos : 1 ≤ nO := u32_ge1_of_mod hc; clear hc
+  frecipe split_ret0; have hCOBd : nO ≤ cecMaxOut := u32_le_lit_of_mod (by decide) hc; clear hc
+  frecipe split_ret0
+  have hCLen : cecBs.length = 20 + 8 * nG + 8 * nO := by
+    rw [extuw_toBitVec, extuw_toBitVec, bv64_shl3 (by omega), bv64_shl3 (by omega),
+      bv64_lit_add_ofNat 20 (8 * nG) (by omega), bv64_ofNat_add (by omega)] at hc
+    exact (bv64_ofNat_eq_iff hcLt64 (by omega)).mp hc
+  clear hc
+  have hCecWf : CecBufWf cecBs := ⟨hC20, hC64, hCMagEq, hCVerEq, hCTot, hCOPos, hCOBd, hCLen⟩
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 8) rfl (by omega) hP64 hmP ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 4) rfl (by omega) hW64 hmW ?_
   let nFns := (rdU32At witBs 4).toNat
-  have hpFnsLt : (rdU32At pkgBs 8).toNat < 2 ^ 32 := (rdU32At pkgBs 8).toNat_lt
-  have hnFnsLt : nFns < 2 ^ 32 := (rdU32At witBs 4).toNat_lt
-  refine wp_jnz_eq_split (fun hFnEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hNFnsEq : (rdU32At pkgBs 8).toNat = nFns :=
-    (bv64_ofNat_eq_iff (by omega) (by omega)).mp hFnEq
-  wa_step_straight; rw [bv64_lit_ule (by decide) (by omega)]
-  refine wp_jnz_split (fun hFnPos => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hFnsPos : 1 ≤ nFns := of_decide_eq_true hFnPos
-  wa_step_straight; rw [bv64_ult_lit (by omega) (by decide)]
-  refine wp_jnz_split (fun hFnBd => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hFnsBd : nFns < 0x1000000 := of_decide_eq_true hFnBd
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 8) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  frecipe split_ret0
+  have hNFnsEq : (rdU32At pkgBs 8).toNat = nFns := u32_toNat_eq_of_setWidth64 hc
+  clear hc; frecipe split_ret0; have hFnsPos : 1 ≤ nFns := u32_ge1_of_mod hc; clear hc
+  frecipe split_ret0; have hFnsBd : nFns < 0x1000000 := u32_lt_lit_of_mod (by decide) hc; clear hc
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 8) rfl (by omega) hW64 hmW ?_
   let nFr := (rdU32At witBs 8).toNat
-  have hnFrLt : nFr < 2 ^ 32 := (rdU32At witBs 8).toNat_lt
-  rw [bv64_lit_ule (by decide) (by omega)]
-  refine wp_jnz_split (fun hFrP => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hFrPos : 1 ≤ nFr := of_decide_eq_true hFrP
-  wa_step_straight; rw [bv64_ult_lit (by omega) (by decide)]
-  refine wp_jnz_split (fun hFrB => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hFrBd : nFr < 0x1000000 := of_decide_eq_true hFrB
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 12) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  frecipe split_ret0; have hFrPos : 1 ≤ nFr := u32_ge1_of_mod hc; clear hc
+  frecipe split_ret0; have hFrBd : nFr < 0x1000000 := u32_lt_lit_of_mod (by decide) hc; clear hc
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 12) rfl (by omega) hW64 hmW ?_
   let nSl := (rdU32At witBs 12).toNat
-  have hnSlLt : nSl < 2 ^ 32 := (rdU32At witBs 12).toNat_lt
-  rw [bv64_ult_lit (by omega) (by decide)]
-  refine wp_jnz_split (fun hSlB => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hSlBd : nSl < 0x10000000 := of_decide_eq_true hSlB
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 16) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  frecipe split_ret0; have hSlBd : nSl < 0x10000000 := u32_lt_lit_of_mod (by decide) hc; clear hc
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 16) rfl (by omega) hW64 hmW ?_
   let nSL := (rdU32At witBs 16).toNat
-  have hnSLLt : nSL < 2 ^ 32 := (rdU32At witBs 16).toNat_lt
-  rw [bv64_ult_lit (by omega) (by decide)]
-  refine wp_jnz_split (fun hSLB => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hSLBd : nSL < 0x20000000 := of_decide_eq_true hSLB
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 20) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  frecipe split_ret0; have hSLBd : nSL < 0x20000000 := u32_lt_lit_of_mod (by decide) hc; clear hc
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 20) rfl (by omega) hW64 hmW ?_
   let nAux := (rdU32At witBs 20).toNat
-  have hnAuxLt : nAux < 2 ^ 32 := (rdU32At witBs 20).toNat_lt
-  rw [bv64_ult_lit (by omega) (by decide)]
-  refine wp_jnz_split (fun hAxB => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hAxBd : nAux < 0x20000000 := of_decide_eq_true hAxB
-  wa_step_straight
-  refine ⟨_, loadVal_u32_At (off := 24) (by omega) hW64 hmW, ?_⟩
-  refine ⟨_, loadVal_u32_At (off := 28) (by omega) hW64 hmW, ?_⟩
-  simp only [extuw_toBitVec]
+  frecipe split_ret0; have hAxBd : nAux < 0x20000000 := u32_lt_lit_of_mod (by decide) hc; clear hc
+  c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 24) rfl (by omega) hW64 hmW ?_; c0_hfast_nogrp_nobound
+  refine wp_load_u32_eq (off := 28) rfl (by omega) hW64 hmW ?_
   let nPo := (rdU32At witBs 24).toNat; let nFl := (rdU32At witBs 28).toNat
-  have hnPoLt : nPo < 2 ^ 32 := (rdU32At witBs 24).toNat_lt
-  have hnFlLt : nFl < 2 ^ 32 := (rdU32At witBs 28).toNat_lt
-  rw [bv64_ofNat_add (by omega : nPo + nFl < 2 ^ 64)]
-  refine wp_jnz_eq_split (fun hOEq => ?_) (fun _ => by t_wp_unfold; exact hRet0)
-  have hOutSum : nPo + nFl = nO := (bv64_ofNat_eq_iff (by omega) (by omega)).mp hOEq
-  wa_step_straight
-  have hMaxO : cecMaxOut = 1048576 := rfl
-  rw [bv64_ofNat_add (by omega : nFns + nFr < 2 ^ 64),
-    bv64_8mul_toNat (by omega : nFns + nFr < 2 ^ 64),
-    bv64_lit_add_ofNat 40 (8 * (nFns + nFr)) (by omega),
-    bv64_mul_lit nSl 12 (by omega) (by omega) (by decide), show nSl * 12 = 12 * nSl by omega,
-    bv64_ofNat_add (by omega : 40 + 8 * (nFns + nFr) + 12 * nSl < 2 ^ 64),
-    bv64_ofNat_add (by omega : nSL + nAux < 2 ^ 64),
-    bv64_ofNat_add (by omega : nSL + nAux + (nPo + nFl) < 2 ^ 64),
-    show (BitVec.ofNat 64 (nSL + nAux + (nPo + nFl)) <<< 2) =
-        BitVec.ofNat 64 (4 * (nSL + nAux + (nPo + nFl))) by
-      simpa [Nat.mul_comm] using bv64_shl_nat (n := nSL + nAux + (nPo + nFl)) (s := 2) (by omega),
-    bv64_ofNat_add (by omega :
-      40 + 8 * (nFns + nFr) + 12 * nSl + 4 * (nSL + nAux + (nPo + nFl)) < 2 ^ 64)]
-  refine wp_jnz_eq_split (fun hWLenOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
+  have hnPoLt := (rdU32At witBs 24).toNat_lt; have hnFlLt := (rdU32At witBs 28).toNat_lt
+  frecipe split_ret0
+  have hOutSum : nPo + nFl = nO := by
+    rw [extuw_toBitVec, extuw_toBitVec, extuw_toBitVec, bv64_ofNat_add (by omega)] at hc
+    exact (bv64_ofNat_eq_iff (by omega) (by omega)).mp hc
+  clear hc; frecipe split_ret0
   have hWLen : witBs.length = mwwTotalBytes nFns nFr nSl nSL nAux nPo nFl := by
-    have := (bv64_ofNat_eq_iff hwLt64 (by omega)).mp hWLenOk
+    have hMaxO : cecMaxOut = 1048576 := rfl
+    rw [extuw_toBitVec, extuw_toBitVec, extuw_toBitVec, extuw_toBitVec, extuw_toBitVec,
+      extuw_toBitVec, extuw_toBitVec, bv64_ofNat_add (by omega : nFns + nFr < 2 ^ 64),
+      bv64_shl3 (by omega), bv64_lit_add_ofNat 40 (8 * (nFns + nFr)) (by omega),
+      bv64_mul_lit nSl 12 (by omega) (by omega) (by decide), show nSl * 12 = 12 * nSl by omega,
+      bv64_ofNat_add (by omega : 40 + 8 * (nFns + nFr) + 12 * nSl < 2 ^ 64),
+      bv64_ofNat_add (by omega : nSL + nAux < 2 ^ 64),
+      bv64_ofNat_add (by omega : nPo + nFl < 2 ^ 64),
+      bv64_ofNat_add (by omega : nSL + nAux + (nPo + nFl) < 2 ^ 64),
+      bv64_shl2 (by omega),
+      bv64_ofNat_add (by omega :
+        40 + 8 * (nFns + nFr) + 12 * nSl + 4 * (nSL + nAux + (nPo + nFl)) < 2 ^ 64)] at hc
+    have hEq := (bv64_ofNat_eq_iff hwLt64 (by omega)).mp hc
     simp only [mwwTotalBytes, mwwRmapOff, mwwPoIdxOff, mwwAuxOff, mwwSlotLitsOff,
       mwwSlotMetaOff, mwwFrameMetaOff]; omega
+  clear hc
   have hMww : MwwBufWf pkgBs cecBs witBs :=
     ⟨hP12, hP64, hPMagEq, hPVerEq, hW40, hW64, hWMagEq, hNFnsEq, hFnsPos, hFnsBd,
       hFrPos, hFrBd, hSlBd, hSLBd, hAxBd, hOutSum, hWLen⟩
-  refine stepCall (fun (rc, ()) m1 => m = m1 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧ CecTopoWfRaw cecBs)))
-    (hCecWfFn (cec, ()) m _ X ⟨cecBs, _, hCecWf, hmC, fun rc h => ⟨rfl, h⟩⟩)
-    fun ⟨rc1, ⟨⟩⟩ m1 ⟨hm1, hrc1⟩ => ?_
-  rcases hm1 with rfl; wa_step_straight
-  rcases hrc1 with rfl | ⟨rfl, hCecTopo⟩
-  · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-  · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => ?_)
-    refine stepCall (fun (rc,
-      ()) m2 => m = m2 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧ PkgTableOkRaw pkgBs witBs)))
-      (hPkgTabFn (pkg, BitVec.ofNat 64 pkgBs.length, wit, ()) m _ X
-        ⟨pkgBs, cecBs, witBs, _, hMww, hpLt64, rfl, hmPW, fun rc h => ⟨rfl, h⟩⟩)
-      fun ⟨rc2, ⟨⟩⟩ m2 ⟨hm2, hrc2⟩ => ?_
-    rcases hm2 with rfl; wa_step_straight
-    rcases hrc2 with rfl | ⟨rfl, hPkgTab⟩
-    · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-    · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => ?_)
-      refine wp_loop_break_group
-        (fun () mEnd => m = mEnd ∧ ∀ fr < nFr, FramePost pkgBs cecBs witBs fr)
-        (fun rem (frV, ()) mL =>
-          ∃ fr : Nat, fr < nFr ∧ rem = nFr - fr ∧ frV = BitVec.ofNat 64 fr ∧ m = mL ∧
-          ∀ fr' < fr, FramePost pkgBs cecBs witBs fr')
-        (fun _ () mEnd ⟨hmEnd, hAllFr⟩ => by
-          rcases hmEnd with rfl; dsimp only [Blocks.get_here]
-          refine stepCall (fun (rc, ()) m3 => m = m3 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧
-              ModWordMiterRawOk pkgBs cecBs witBs)))
-            (hRootIoFn (pkg, cec, wit, ()) m _ X ⟨pkgBs, cecBs, witBs, R, hCecWf, hMww, hPkgTab,
-              hAllFr, hm, fun rc h => ⟨rfl, by
-                rcases h with rfl | ⟨rfl, hRootIo⟩
-                · exact Or.inl rfl
-                · right; exact ⟨rfl, hCecWf, hCecTopo, hMww, hPkgTab,
-                    (fun g hA hSz hNd fr hfr => hAllFr fr hfr g hA hSz hNd), hRootIo⟩⟩⟩)
-            fun ⟨rc3, ⟨⟩⟩ m3 ⟨hm3, hrc3⟩ => by rcases hm3 with rfl; t_wp_unfold; exact hQ rc3 hrc3)
-        ?_
-        (fun _ L _ hL => by
-          t_wp_unfold; exact hL nFr (0, ()) m ⟨0, hFrPos, by omega, rfl, rfl, fun _ h => nomatch h⟩)
-      rintro B L rem ⟨frV, ⟨⟩⟩ mL hB hL ⟨fr, hfrLt, hrem, rfl, rfl, hPrevFr⟩
-      dsimp only [Blocks.get_here]
-      refine stepCall (fun (rc,
-        ()) m3 => m = m3 ∧ (rc = 0#64 ∨ (rc = 1#64 ∧ FramePost pkgBs cecBs witBs fr)))
-        (hFrameFn (pkg, cec, wit, BitVec.ofNat 64 fr, ()) m _ X
-          ⟨pkgBs, cecBs, witBs, fr, R, hCecWf, hMww, hPkgTab, hfrLt, hPrevFr, rfl, hm,
-            fun rc h => ⟨rfl, h⟩⟩)
-        fun ⟨rc3, ⟨⟩⟩ m3 ⟨hm3, hrc3⟩ => ?_
-      rcases hm3 with rfl; wa_step_straight
-      rcases hrc3 with rfl | ⟨rfl, hFrOk⟩
-      · refine wp_jnz_eq_split (fun _ => by t_wp_unfold; exact hRet0) (fun h => absurd rfl h)
-      · refine wp_jnz_eq_split (fun h => absurd h (by decide)) (fun _ => ?_)
-        wa_step_straight
-        rw [bv64_ofNat_add_lit fr 1 (by omega), bv64_ult_ofNat (by omega) (by omega)]
-        refine wp_jnz_split (fun hMore => ?_) (fun hDone => ?_)
-        · exact hL (nFr - (fr + 1)) _ m (by omega)
-            ⟨fr + 1, of_decide_eq_true hMore, rfl, rfl, rfl, fun fr' hlt => by
-              by_cases h' : fr' < fr
-              · exact hPrevFr fr' h'
-              · have heq : fr' = fr := by omega
-                subst heq; exact hFrOk⟩
-        · have hfrEnd : fr + 1 = nFr := by have := of_decide_eq_false hDone; omega
-          exact hB () m ⟨rfl, fun fr' hlt => by
-            by_cases h' : fr' < fr
-            · exact hPrevFr fr' h'
-            · have heq : fr' = fr := by omega
-              subst heq; exact hFrOk⟩
+  refine stepCall_nz hRet0 (by dsimp only [vals, Arg.val]; exact hCecWfFn _ m _ X ⟨
+    cecBs, _, hCecWf, hmC, fun rc h => ⟨rfl, h⟩⟩) fun hCecTopo => ?_
+  refine stepCall_nz hRet0 (by dsimp only [vals, Arg.val]; exact hPkgTabFn _ m _ X ⟨
+    pkgBs, cecBs, witBs, _, hMww, hpLt64, rfl, hmPW, fun rc h => ⟨rfl, h⟩⟩) fun hPkgTab => ?_
+  let invFr (lim : Nat) : Prop := ∀ fr' < lim, FramePost pkgBs cecBs witBs fr'
+  refine wp_loop_break_group (fun () mEnd => m = mEnd ∧ invFr nFr)
+    (fun rem (frV, ()) mL =>
+      ∃ fr : Nat, fr < nFr ∧ rem = nFr - fr ∧ frV = BitVec.ofNat 64 fr ∧ m = mL ∧ invFr fr)
+    (fun _ () mEnd ⟨hmEnd, hAllFr⟩ => by
+      rcases hmEnd with rfl; dsimp only [Blocks.get_here]
+      exact stepCall_tail (P := ModWordMiterRawOk pkgBs cecBs witBs) (by
+        dsimp only [vals, Arg.val]
+        exact hRootIoFn _ m _ X ⟨pkgBs, cecBs, witBs, R, hCecWf, hMww, hPkgTab, hAllFr, hm,
+          fun rc h => ⟨rfl, h.imp_right fun ⟨rfl, hRootIo⟩ =>
+            ⟨rfl, hCecWf, hCecTopo, hMww, hPkgTab,
+              (fun g hA hSz hNd fr hfr => hAllFr fr hfr g hA hSz hNd), hRootIo⟩⟩⟩) hQ)
+    ?_ (fun _ L _ hL => hL nFr (0, ()) m ⟨0, hFrPos, by omega, rfl, rfl, fun _ h => nomatch h⟩)
+  rintro B L rem ⟨frV, ⟨⟩⟩ mL hB hL ⟨fr, hfrLt, hrem, rfl, rfl, hPrevFr⟩
+  subst hrem; dsimp only [Blocks.get_here]
+  refine stepCall_nz hRet0 (by dsimp only [vals, Arg.val]; exact hFrameFn _ m _ X ⟨
+    pkgBs, cecBs, witBs, fr, R, hCecWf, hMww, hPkgTab, hfrLt, hPrevFr, rfl, hm,
+    fun rc h => ⟨rfl, h⟩⟩) fun hFrOk => ?_
+  exact wp_loop_inc_bv (P := invFr) (extuw_toBitVec _) hfrLt (by omega) hL hB
+    (forall_lt_succ hPrevFr hFrOk)
 
 /-! ## 6. Unified `wordAigAllEnv`, `ModuleOk`, & Arch-Free `wordAigAllUnit` -/
 
@@ -1673,7 +1419,8 @@ theorem checkModWordMiter_wp (Γ : Env)
     | "mw_check_frame", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => mwCheckFrameSpec
     | "mw_check_root_in", [.bits 64, .bits 64, .bits 64], [.bits 64] => mwCheckRootInSpec
     | "mw_check_root_po",
-        [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => mwCheckRootPoSpec
+        [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        mwCheckRootPoSpec
     | "mw_check_root_rmap",
         [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
         mwCheckRootRmapSpec
