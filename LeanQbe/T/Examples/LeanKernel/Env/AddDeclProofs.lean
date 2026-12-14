@@ -1678,28 +1678,35 @@ local macro "rbind" h:ident hm:term:max hs:ident v:ident : tactic =>
   `(tactic| (refine wpRoInd_call_m $h $hm $hs ?_; clear $hs; rintro ⟨$v, ⟨⟩⟩ _ $hs;
              try dsimp only at $hs:ident))
 
-local macro "ad_guard4" rt:ident env:ident decl:ident h:ident : tactic =>
+private theorem ad_guard4_split {rt env decl : BitVec 64} {P Q G : Prop}
+    (h : if rt = 0#64 ∨ env = 0#64 ∨ decl = 0#64 ∨ isTaggedScalar decl = true then P else Q)
+    (h1 : rt = 0#64 → P → G)
+    (h2 : rt ≠ 0#64 → env = 0#64 → P → G)
+    (h3 : rt ≠ 0#64 → env ≠ 0#64 → decl = 0#64 → P → G)
+    (h4 : rt ≠ 0#64 → env ≠ 0#64 → decl ≠ 0#64 → decl &&& 1#64 ≠ 0#64 → P → G)
+    (hok : rt ≠ 0#64 → env ≠ 0#64 → decl ≠ 0#64 → decl &&& 1#64 = 0#64 → Q → G) : G := by
+  by_cases hr : rt = 0#64; · exact h1 hr (by rwa [ite_eq_left (Or.inl hr)] at h)
+  by_cases he : env = 0#64; · exact h2 hr he (by rwa [ite_eq_left (Or.inr (.inl he))] at h)
+  by_cases hd : decl = 0#64
+  · exact h3 hr he hd (by rwa [ite_eq_left (Or.inr (.inr (.inl hd)))] at h)
+  by_cases hs : isTaggedScalar decl = true
+  · exact h4 hr he hd ((isTaggedScalar_iff_and1_ne decl).mp hs)
+      (by rwa [ite_eq_left (Or.inr (.inr (.inr hs)))] at h)
+  have hnot : ¬ (rt = 0#64 ∨ env = 0#64 ∨ decl = 0#64 ∨ isTaggedScalar decl = true) := by
+    rintro (rfl | rfl | rfl | hs'); · exact hr rfl
+    · exact he rfl
+    · exact hd rfl
+    · exact hs hs'
+  exact hok hr he hd ((isTaggedScalar_false_iff_and1_eq decl).mp (Bool.eq_false_iff.mpr hs))
+    (by rwa [ite_eq_right hnot] at h)
+
+local macro "ad_guard4" h:ident : tactic =>
   `(tactic|
-    (revert $h; intro h
-     by_cases hb : $rt = 0#64 ∨ $env = 0#64 ∨ $decl = 0#64 ∨ isTaggedScalar $decl = true
-     · rw [ite_eq_left hb] at h; rcases hb with rfl | rfl | rfl | hsc
-       · sym => fsteps
-       · by_cases h1 : $rt = 0#64; · subst h1; sym => fsteps
-         sym => fsteps
-       · by_cases h1 : $rt = 0#64; · subst h1; sym => fsteps
-         by_cases h2 : $env = 0#64; · subst h2; sym => fsteps
-         sym => fsteps
-       · have hand := (isTaggedScalar_iff_and1_ne $decl).mp hsc
-         by_cases h1 : $rt = 0#64; · subst h1; sym => fsteps
-         by_cases h2 : $env = 0#64; · subst h2; sym => fsteps
-         by_cases h3 : $decl = 0#64; · subst h3; sym => fsteps
-         sym => fsteps
-     rw [ite_eq_right hb] at h; revert h; intro $h:ident
-     have hrt : $rt ≠ 0#64 := fun hx => hb (Or.inl hx)
-     have henv : $env ≠ 0#64 := fun hx => hb (Or.inr (Or.inl hx))
-     have hd0 : $decl ≠ 0#64 := fun hx => hb (Or.inr (Or.inr (Or.inl hx)))
-     have hand0 := (isTaggedScalar_false_iff_and1_eq $decl).mp
-       (Bool.eq_false_iff.mpr fun hx => hb (Or.inr (Or.inr (Or.inr hx))))))
+    (refine ad_guard4_split $h (fun hr hp => by subst hr; sym => fsteps)
+       (fun h1 he hp => by subst he; sym => fsteps)
+       (fun h1 h2 hd hp => by subst hd; sym => fsteps)
+       (fun h1 h2 h3 hand hp => by sym => fsteps) ?_;
+     clear $h; intro h1 h2 h3 h4 $h:ident))
 
 public section
 
@@ -1918,7 +1925,7 @@ theorem lk_env_add_axiom_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
       Func.wpRoInd ro Γ Ψ lk_env_add_axiom.body xs m Q X := by
   dsimp [lk_env_add_axiom]; rintro ⟨rt, pool, env, decl, check, ops, ⟨⟩⟩ m Q X h
   unfold Func.wpRoInd lk_env_add_axiom_body; dsimp only [lkEnvAddAxiomSpec] at h
-  ad_guard4 rt env decl h
+  ad_guard4 h
   sym => fsteps; ftactic =>
   rbind hKind lkCinfoKindSpec_mono h k
   by_cases hk : k ≠ 0#32; · rw [ite_eq_left hk] at h; sym => fsteps
@@ -1967,7 +1974,7 @@ theorem lk_env_add_defn_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
       Func.wpRoInd ro Γ Ψ lk_env_add_defn.body xs m Q X := by
   dsimp [lk_env_add_defn]; rintro ⟨rt, pool, env, decl, check, ops, ⟨⟩⟩ m Q X h
   unfold Func.wpRoInd lk_env_add_defn_body; dsimp only [lkEnvAddDefnSpec] at h
-  ad_guard4 rt env decl h
+  ad_guard4 h
   sym => fsteps; ftactic =>
   rbind hKind lkCinfoKindSpec_mono h k
   by_cases hk : k ≠ 1#32; · rw [ite_eq_left hk] at h; sym => fsteps
@@ -2038,7 +2045,7 @@ theorem lk_env_add_thm_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
       Func.wpRoInd ro Γ Ψ lk_env_add_thm.body xs m Q X := by
   dsimp [lk_env_add_thm]; rintro ⟨rt, pool, env, decl, check, ops, ⟨⟩⟩ m Q X h
   unfold Func.wpRoInd lk_env_add_thm_body; dsimp only [lkEnvAddThmSpec] at h
-  ad_guard4 rt env decl h
+  ad_guard4 h
   sym => fsteps; ftactic =>
   rbind hKind lkCinfoKindSpec_mono h k
   by_cases hk : k ≠ 2#32; · rw [ite_eq_left hk] at h; sym => fsteps
@@ -2093,7 +2100,7 @@ theorem lk_env_add_opaque_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
       Func.wpRoInd ro Γ Ψ lk_env_add_opaque.body xs m Q X := by
   dsimp [lk_env_add_opaque]; rintro ⟨rt, pool, env, decl, check, ops, ⟨⟩⟩ m Q X h
   unfold Func.wpRoInd lk_env_add_opaque_body; dsimp only [lkEnvAddOpaqueSpec] at h
-  ad_guard4 rt env decl h
+  ad_guard4 h
   sym => fsteps; ftactic =>
   rbind hKind lkCinfoKindSpec_mono h k
   by_cases hk : k ≠ 3#32; · rw [ite_eq_left hk] at h; sym => fsteps
@@ -2119,54 +2126,6 @@ theorem lk_env_add_opaque_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
 end
 
 
-local macro "ad_dispatch" decl:ident ops:ident hKind:ident hQuot:ident hQuotM:ident
-    hAx:ident hAxM:ident hDef:ident hDefM:ident hThm:ident hThmM:ident hOpq:ident hOpqM:ident
-    hMut:ident hMutM:ident hd:ident : tactic =>
-  `(tactic|
-    (revert $hd; intro hd
-     rbind $hKind lkCinfoKindSpec_mono hd k
-     by_cases hk4 : k = 4#32
-     · rw [ite_eq_left hk4] at hd; subst hk4; by_cases hd9 : $decl ≠ 9#64
-       · rw [ite_eq_left hd9] at hd; sym => fsteps
-       · rw [ite_eq_right hd9] at hd; have hd9e : $decl = 9#64 := Classical.not_not.mp hd9
-         subst hd9e; sym => fsteps; ftactic =>
-           exact wpRoInd_call_m $hQuot $hQuotM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
-     rw [ite_eq_right hk4] at hd
-     by_cases hsc : isTaggedScalar $decl = true
-     · rw [ite_eq_left hsc] at hd
-       have hand := (isTaggedScalar_iff_and1_ne $decl).mp hsc; sym => fsteps
-     rw [ite_eq_right hsc] at hd
-     have hand0 := (isTaggedScalar_false_iff_and1_eq $decl).mp (Bool.eq_false_iff.mpr hsc)
-     by_cases hk0 : k = 0#32
-     · rw [ite_eq_left hk0] at hd; subst hk0; sym => fsteps; ftactic =>
-         exact wpRoInd_call_m $hAx $hAxM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
-     rw [ite_eq_right hk0] at hd; by_cases hk1 : k = 1#32
-     · rw [ite_eq_left hk1] at hd; subst hk1; sym => fsteps; ftactic =>
-         exact wpRoInd_call_m $hDef $hDefM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
-     rw [ite_eq_right hk1] at hd; by_cases hk2 : k = 2#32
-     · rw [ite_eq_left hk2] at hd; subst hk2; sym => fsteps; ftactic =>
-         exact wpRoInd_call_m $hThm $hThmM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
-     rw [ite_eq_right hk2] at hd; by_cases hk3 : k = 3#32
-     · rw [ite_eq_left hk3] at hd; subst hk3; sym => fsteps; ftactic =>
-         exact wpRoInd_call_m $hOpq $hOpqM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
-     rw [ite_eq_right hk3] at hd; by_cases hk5 : k = 5#32
-     · rw [ite_eq_left hk5] at hd; subst hk5; sym => fsteps; ftactic =>
-         exact wpRoInd_call_m $hMut $hMutM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
-     rw [ite_eq_right hk5] at hd; by_cases hk6 : k = 6#32
-     · rw [ite_eq_left hk6] at hd; subst hk6
-       by_cases hops : $ops = 0#64; · rw [ite_eq_left hops] at hd; subst hops; sym => fsteps
-       rw [ite_eq_right hops] at hd; rcases hd with ⟨indFn, Ri, hmi, hbr⟩
-       by_cases hi0 : indFn = 0#64; · rw [ite_eq_left hi0] at hbr; subst hi0; sym => fsteps
-       rw [ite_eq_right hi0] at hbr; rcases hbr with ⟨tcCtx, oldE, R1, hm1, hk1'⟩
-       sym => fsteps; ftactic =>
-       clear Ri hmi
-       rename_i m2w hm2w
-       refine wpRoInd_callInd (hk1' m2w (by framecalc using hm2w)) ?_
-       clear hk1' hm1 hm2w R1 tcCtx oldE; rintro ⟨rc, ⟨⟩⟩ m3 hbr3
-       by_cases hrc : rc ≠ 0#32; · rw [ite_eq_left hrc] at hbr3; sym => fsteps
-       rw [ite_eq_right hrc] at hbr3; have hrc0 : rc = 0#32 := Classical.not_not.mp hrc
-       subst hrc0; rcases hbr3 with ⟨eb, R2, hm2, hq⟩; sym => fsteps
-     rw [ite_eq_right hk6] at hd; sym => fsteps))
 
 public section
 
@@ -2195,7 +2154,7 @@ theorem lk_env_add_mutual_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
       Func.wpRoInd ro Γ Ψ lk_env_add_mutual.body xs m Q X := by
   dsimp [lk_env_add_mutual]; rintro ⟨rt, pool, env, decl, check, ops, ⟨⟩⟩ m Q X h
   unfold Func.wpRoInd lk_env_add_mutual_body; dsimp only [lkEnvAddMutualSpec] at h
-  ad_guard4 rt env decl h
+  ad_guard4 h
   sym => fsteps; ftactic =>
   rbind hKind lkCinfoKindSpec_mono h k
   by_cases hk : k ≠ 5#32; · rw [ite_eq_left hk] at h; sym => fsteps
@@ -2398,8 +2357,49 @@ theorem lk_env_add_decl_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
         lkEnvAddDeclDispatchSpec Ψ S_quot S_ax S_def S_thm S_opq S_mut
           rt pool env decl ops doCheck Q m1) ?_ ?_
     · rintro _J ⟨doCheck, ⟨⟩⟩ m1 hd; dsimp only [lkEnvAddDeclDispatchSpec] at hd
-      ad_dispatch decl ops hKind hQuot hQuotM hAx hAxM hDef hDefM hThm hThmM hOpq hOpqM
-        hMut hMutM hd
+      rbind hKind lkCinfoKindSpec_mono hd k
+      by_cases hk4 : k = 4#32
+      · rw [ite_eq_left hk4] at hd; subst hk4; by_cases hd9 : decl ≠ 9#64
+        · rw [ite_eq_left hd9] at hd; sym => fsteps
+        · rw [ite_eq_right hd9] at hd; have hd9e : decl = 9#64 := Classical.not_not.mp hd9
+          subst hd9e; sym => fsteps; ftactic =>
+            exact wpRoInd_call_m hQuot hQuotM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
+      rw [ite_eq_right hk4] at hd
+      by_cases hsc : isTaggedScalar decl = true
+      · rw [ite_eq_left hsc] at hd
+        have hand := (isTaggedScalar_iff_and1_ne decl).mp hsc; sym => fsteps
+      rw [ite_eq_right hsc] at hd
+      have hand0 := (isTaggedScalar_false_iff_and1_eq decl).mp (Bool.eq_false_iff.mpr hsc)
+      by_cases hk0 : k = 0#32
+      · rw [ite_eq_left hk0] at hd; subst hk0; sym => fsteps; ftactic =>
+          exact wpRoInd_call_m hAx hAxM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
+      rw [ite_eq_right hk0] at hd; by_cases hk1 : k = 1#32
+      · rw [ite_eq_left hk1] at hd; subst hk1; sym => fsteps; ftactic =>
+          exact wpRoInd_call_m hDef hDefM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
+      rw [ite_eq_right hk1] at hd; by_cases hk2 : k = 2#32
+      · rw [ite_eq_left hk2] at hd; subst hk2; sym => fsteps; ftactic =>
+          exact wpRoInd_call_m hThm hThmM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
+      rw [ite_eq_right hk2] at hd; by_cases hk3 : k = 3#32
+      · rw [ite_eq_left hk3] at hd; subst hk3; sym => fsteps; ftactic =>
+          exact wpRoInd_call_m hOpq hOpqM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
+      rw [ite_eq_right hk3] at hd; by_cases hk5 : k = 5#32
+      · rw [ite_eq_left hk5] at hd; subst hk5; sym => fsteps; ftactic =>
+          exact wpRoInd_call_m hMut hMutM hd fun ⟨_, ⟨⟩⟩ _ hq => hq
+      rw [ite_eq_right hk5] at hd; by_cases hk6 : k = 6#32
+      · rw [ite_eq_left hk6] at hd; subst hk6
+        by_cases hops : ops = 0#64; · rw [ite_eq_left hops] at hd; subst hops; sym => fsteps
+        rw [ite_eq_right hops] at hd; rcases hd with ⟨indFn, Ri, hmi, hbr⟩
+        by_cases hi0 : indFn = 0#64; · rw [ite_eq_left hi0] at hbr; subst hi0; sym => fsteps
+        rw [ite_eq_right hi0] at hbr; rcases hbr with ⟨tcCtx, oldE, R1, hm1, hk1'⟩
+        sym => fsteps; ftactic =>
+        clear Ri hmi
+        rename_i m2w hm2w
+        refine wpRoInd_callInd (hk1' m2w (by framecalc using hm2w)) ?_
+        clear hk1' hm1 hm2w R1 tcCtx oldE; rintro ⟨rc, ⟨⟩⟩ m3 hbr3
+        by_cases hrc : rc ≠ 0#32; · rw [ite_eq_left hrc] at hbr3; sym => fsteps
+        rw [ite_eq_right hrc] at hbr3; have hrc0 : rc = 0#32 := Classical.not_not.mp hrc
+        subst hrc0; rcases hbr3 with ⟨eb, R2, hm2, hq⟩; sym => fsteps
+      rw [ite_eq_right hk6] at hd; sym => fsteps
     · intro J hJ
       by_cases hchk : check ≠ 0#32
       · rw [ite_eq_left hchk] at h; sym => fsteps; ftactic =>

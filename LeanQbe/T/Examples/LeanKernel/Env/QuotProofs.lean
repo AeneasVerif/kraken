@@ -1224,17 +1224,15 @@ private theorem lkQuotMkConst1Spec_mono : SpecMono lkQuotMkConst1Spec := by
   · rw [ite_eq_right hu] at h2 ⊢
     exact lkCps_mono lkIncSpec_mono h2 fun () _ h3 => lkCps_mono lkExprMkConstSpec_mono h3 himp
 
+local macro "qm" lm:ident h:ident : tactic =>
+  `(tactic| refine lkCps_mono $lm $h fun _ _ $h => ?_)
+
 local macro "qmono_step" h:ident : tactic =>
   `(tactic|
-     first
-       | refine lkCps_mono lkQuotMkConst1Spec_mono $h fun _ _ $h => ?_
-       | refine lkCps_mono lkExprMkBVarSpec_mono $h fun _ _ $h => ?_
-       | refine lkCps_mono lkExprMkSortSpec_mono $h fun _ _ $h => ?_
-       | refine lkCps_mono lkQuotMkAppSpec_mono $h fun _ _ $h => ?_
-       | refine lkCps_mono lkQuotMkApp2Spec_mono $h fun _ _ $h => ?_
-       | refine lkCps_mono lkQuotMkApp3Spec_mono $h fun _ _ $h => ?_
-       | refine lkCps_mono lkQuotMkForallSpec_mono $h fun _ _ $h => ?_
-       | refine lkCps_mono lkIncSpec_mono $h fun _ _ $h => ?_)
+    first
+    | qm lkQuotMkConst1Spec_mono $h | qm lkExprMkBVarSpec_mono $h
+    | qm lkExprMkSortSpec_mono $h | qm lkQuotMkAppSpec_mono $h | qm lkQuotMkApp2Spec_mono $h
+    | qm lkQuotMkApp3Spec_mono $h | qm lkQuotMkForallSpec_mono $h | qm lkIncSpec_mono $h)
 
 private theorem lkQuotMkRelTySpec_mono : SpecMono lkQuotMkRelTySpec := by
   rintro _ _ _ _ _ _ h himp; dsimp only [lkQuotMkRelTySpec] at h ⊢
@@ -1260,8 +1258,8 @@ private theorem region_split_byte' {p : BitVec 64} {n : Nat} {F : Mem 64 → Pro
     ∃ old : BitVec 8, (cell (t := i8) p old ⋆ region (p + 1#64) (n - 1) ⋆ F) m := by
   rw [region_split_at' (a := 1) hpos hfit] at hm
   obtain ⟨old, h1⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 1) hx)
-    (sep_cast hm (by ac_rfl) : (region p 1 ⋆ (region (p + 1#64) (n - 1) ⋆ F)) m))
-  exact ⟨old, sep_cast h1 (by ac_rfl)⟩
+    (by fperm hm : (region p 1 ⋆ (region (p + 1#64) (n - 1) ⋆ F)) m))
+  exact ⟨old, by fperm h1⟩
 
 private theorem bytes_snoc {p : BitVec 64} {bs : List UInt8} {b : BitVec 8}
     (hfit : bs.length + 1 ≤ 2 ^ 64) :
