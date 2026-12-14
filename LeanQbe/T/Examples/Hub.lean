@@ -1277,11 +1277,13 @@ public import LeanQbe.T.Examples.LeanKernel.Env.Decl
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
 public import LeanQbe.T.Examples.LeanKernel.Env.Inductive
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2Sound
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp3
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp4
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDeclCtors
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDeclExtra
