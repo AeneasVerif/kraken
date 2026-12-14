@@ -3,15 +3,18 @@
 # Zero hardcoded user home directories or conversation UUIDs.
 #
 # Usage:
-#   ./scripts/reproduce_all.sh --quick    # Fast portability, consistency, SPICE device & RTL lint smoke
-#   ./scripts/reproduce_all.sh --combo    # 4-Site 2.0x2.0 mm OpenMPW Combo Die (Site 3 PnR/analog/RC-PEX, Site 4, combo top, adapter & fig7)
-#   ./scripts/reproduce_all.sh --spice    # All ngspice-47 analog/RF, FFE, SI polish, ESD, canary & MC/PDA JSONs
-#   ./scripts/reproduce_all.sh --em       # 3D openEMS FDTD single-structure & coil-coupling extraction
-#   ./scripts/reproduce_all.sh --rtl      # Verilator RTL + LibreLane OpenSTA audit + 3-corner post-PnR GLS
-#   ./scripts/reproduce_all.sh --pnr      # Full LibreLane 3.0.17 PnR flows for Flagship v3.1, Opt A, Opt B & Site 3
-#   ./scripts/reproduce_all.sh --layout   # Pad-rings, analog_core, TT strips/tops, MPW top + CDL/PEX/AMS
-#   ./scripts/reproduce_all.sh --si       # 12-category, 7-figure SI & JSSC characterization suite
-#   ./scripts/reproduce_all.sh --all      # Run every stage end-to-end
+#   ./scripts/reproduce_all.sh --quick        # Fast portability, consistency, SPICE device & RTL lint smoke
+#   ./scripts/reproduce_all.sh --combo        # 4-Site 2.0x2.0 mm OpenMPW Combo Die (Site 3 PnR/analog/RC-PEX, Site 4, combo top, adapter & fig7)
+#   ./scripts/reproduce_all.sh --pcb          # Eval Carrier + Combo Mezzanine KiCad 8 ERC/PCB DRC, PCB-SIM-1..4 (ngspice+openEMS), bringup CLI & fig8
+#   ./scripts/reproduce_all.sh --figures      # Regenerate overview/layout PNGs (fig1-8 + 3x3 Combo layer audit; skips unbuilt GDS panels gracefully)
+#   ./scripts/reproduce_all.sh --figures-fast # Fast (<10 s) JSON-only PNG regeneration on a text-only clone (fig1, fig2, fig6, fig8)
+#   ./scripts/reproduce_all.sh --spice        # All ngspice-47 analog/RF, FFE, SI polish, ESD, canary & MC/PDA JSONs
+#   ./scripts/reproduce_all.sh --em           # 3D openEMS FDTD single-structure & coil-coupling extraction
+#   ./scripts/reproduce_all.sh --rtl          # Verilator RTL + LibreLane OpenSTA audit + 3-corner post-PnR GLS
+#   ./scripts/reproduce_all.sh --pnr          # Full LibreLane 3.0.17 PnR flows for Flagship v3.1, Opt A, Opt B & Site 3
+#   ./scripts/reproduce_all.sh --layout       # Pad-rings, analog_core, TT strips/tops, MPW top + CDL/PEX/AMS & hardened corner proofs
+#   ./scripts/reproduce_all.sh --si           # 12-category, 7-figure SI & JSSC characterization suite (fig_si_1..7)
+#   ./scripts/reproduce_all.sh --all          # Run every stage end-to-end (regenerates 100% of excluded GDS, >100 KiB CDL & PNG binaries)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -91,21 +94,30 @@ usage() {
 Usage: ./scripts/reproduce_all.sh [OPTIONS]
 
 Options (may be combined):
-  --quick    Fast sanity check: tool/PDK check, doc<->RTL<->CDL consistency,
-             Python/Bash syntax check, JSON NaN/Inf check, ngspice device smoke,
-             and Verilator RTL lint across all 4 digital cores (~5-10 s).
-  --combo    Rebuild & sign off the 4-Site 2.0x2.0 mm IHP OpenMPW Combo Die:
-             Site 3 PnR + analog + real RC-PEX, Site 4 coupons, filled 2x2 mm
-             combo top (DRC/Density/Fill/LVS/3-site AMS), KiCad 8 adapter & fig7.
-  --spice    Regenerate all ngspice-47 analog/RF signoff JSONs (post_em, MC/PDA,
-             TX FFE, Rev 6.3 SI polish, ESD/div16, Rev 4 canary, Opt B 1.2V, Rev 3).
-  --em       Regenerate 3D openEMS FDTD EM models & coil-to-coil coupling JSONs.
-  --rtl      Run Verilator RTL signoff, LibreLane OpenSTA audit, and 3-corner GLS.
-  --pnr      Re-run LibreLane 3.0.17 PnR for Flagship v3.1, Opt A, Opt B & Site 3.
-  --layout   Rebuild & sign off GSSG/C4 pad-rings, analog_core, TT analog strips,
-             TT & MPW top assemblies, and as-built CDL + real BiCMOS RC-PEX + AMS.
-  --si       Run 12-category, 7-figure SI & datasheet characterization suite.
-  --all      Run --spice, --em, --pnr, --rtl, --layout, --combo, --si, and --quick.
+  --quick        Fast sanity check: tool/PDK check, doc<->RTL<->CDL consistency,
+                 Python/Bash syntax check, JSON NaN/Inf check, ngspice device smoke,
+                 and Verilator RTL lint across all 4 digital cores (~5-10 s).
+  --combo        Rebuild & sign off the 4-Site 2.0x2.0 mm IHP OpenMPW Combo Die:
+                 Site 3 PnR + analog + real RC-PEX, Site 4 coupons, filled 2x2 mm
+                 combo top (DRC/Density/Fill/LVS/3-site AMS), KiCad 8 adapter & fig7.
+  --pcb          Regenerate KiCad 8 carrier + Combo mezzanine schematics & .kicad_pcb,
+                 run PCB-SIM-1/2 (ngspice power/AFE/PDN), PCB-SIM-3 (3D openEMS 2-40 GHz),
+                 live 3-site sigelink_bringup.py RTL co-sim, and fig8.
+  --figures      Regenerate fig1..fig8 + 3x3 Combo Die layer audit PNGs (automatically
+                 skips GDS-backed panels if GDSII has not been built yet).
+  --figures-fast Fast (<10 s) text-only-clone regeneration of JSON-backed PNGs
+                 (fig1, fig2, fig6, fig8) requiring zero GDSII build steps.
+  --spice        Regenerate all ngspice-47 analog/RF signoff JSONs (post_em, MC/PDA,
+                 TX FFE, Rev 6.3 SI polish, ESD/div16, Rev 4 canary, Opt B 1.2V, Rev 3).
+  --em           Regenerate 3D openEMS FDTD EM models & coil-to-coil coupling JSONs.
+  --rtl          Run Verilator RTL signoff, LibreLane OpenSTA audit, and 3-corner GLS.
+  --pnr          Re-run LibreLane 3.0.17 PnR for Flagship v3.1, Opt A, Opt B & Site 3.
+  --layout       Rebuild & sign off GSSG/C4 pad-rings, analog_core, TT analog strips,
+                 TT & MPW top assemblies, as-built CDL + real BiCMOS RC-PEX + AMS, and
+                 hardened Option A/B extreme-corner proofs.
+  --si           Run 12-category, 7-figure SI & JSSC characterization suite (fig_si_1..7).
+  --all          Run --spice, --em, --pnr, --rtl, --layout, --combo, --pcb, --si,
+                 --figures, and --quick (regenerates 100% of excluded binaries).
   -h, --help Show this help text.
 
 Environment overrides:
@@ -115,6 +127,9 @@ EOF
 
 DO_QUICK=0
 DO_COMBO=0
+DO_PCB=0
+DO_FIGURES=0
+DO_FIGURES_FAST=0
 DO_SPICE=0
 DO_EM=0
 DO_RTL=0
@@ -129,14 +144,17 @@ fi
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --quick)  DO_QUICK=1 ;;
-    --combo)  DO_COMBO=1 ;;
-    --spice)  DO_SPICE=1 ;;
-    --em)     DO_EM=1 ;;
-    --rtl)    DO_RTL=1 ;;
-    --pnr)    DO_PNR=1 ;;
-    --layout) DO_LAYOUT=1 ;;
-    --si)     DO_SI=1 ;;
+    --quick)        DO_QUICK=1 ;;
+    --combo)        DO_COMBO=1 ;;
+    --pcb)          DO_PCB=1 ;;
+    --figures)      DO_FIGURES=1 ;;
+    --figures-fast) DO_FIGURES_FAST=1 ;;
+    --spice)        DO_SPICE=1 ;;
+    --em)           DO_EM=1 ;;
+    --rtl)          DO_RTL=1 ;;
+    --pnr)          DO_PNR=1 ;;
+    --layout)       DO_LAYOUT=1 ;;
+    --si)           DO_SI=1 ;;
     --all)
       DO_SPICE=1
       DO_EM=1
@@ -144,7 +162,9 @@ while [ $# -gt 0 ]; do
       DO_RTL=1
       DO_LAYOUT=1
       DO_COMBO=1
+      DO_PCB=1
       DO_SI=1
+      DO_FIGURES=1
       DO_QUICK=1
       ;;
     -h|--help)
@@ -221,6 +241,9 @@ primary_jsons = [
     "layout/openmpw_combo/site4_coupons_signoff.json",
     "sim/results/site3_unchained_signoff.json",
     "eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json",
+    "eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json",
+    "sim/results/eval_pcb_sim_power_pdn.json",
+    "sim/results/eval_pcb_openems_launch.json",
     "sim/results/post_em_signoff.json",
     "sim/results/tx_ffe_dac_signoff.json",
     "sim/results/rev63_si_polish.json",
@@ -271,6 +294,10 @@ py_mods = [
     "scripts/sigelink_bringup.py",
     "eval_pcb/gen_eval_kicad.py",
     "eval_pcb/gen_combo_adapter_kicad.py",
+    "eval_pcb/gen_combo_pcb_layout.py",
+    "eval_pcb/sim/verify_pcb_power_afe_pdn.py",
+    "eval_pcb/sim/run_openems_pcb_launch.py",
+    "eval_pcb/sim/generate_pcb_fig8.py",
     "sim/verify_post_em_signoff.py",
     "sim/verify_tx_ffe_dac_signoff.py",
     "sim/verify_rev63_si_polish.py",
@@ -289,6 +316,7 @@ py_mods = [
     "sim/sg13g2_bicmos_pex.py",
     "sim/generate_rev64_figures.py",
     "sim/generate_combo_figure.py",
+    "sim/render_combo_die_layers.py",
     "sim/verify_doc_rtl_cdl_consistency.py",
     "layout/build_rev4_padring_suite.py",
     "layout/analog_core/build_analog_core_gds.py",
@@ -390,9 +418,51 @@ run_layout() {
   echo "=== [LAYOUT 5/6] Compact Orthogonal MPW Top Assembly & Filled Signoff ==="
   "$PYTHON_AMS" layout/top_assemblies/build_mpw_top_assembly.py
 
-  echo "=== [LAYOUT 6/6] Live As-Built CDL + Real BiCMOS RC-PEX + Unified AMS Smoke ==="
+  echo "=== [LAYOUT 6/6] Live As-Built CDL + Real BiCMOS RC-PEX + Hardened Corners + AMS ==="
   "$PYTHON_AMS" sim/verify_tt_asbuilt_cdl_and_pex.py
+  "$PYTHON_AMS" sim/verify_optb_hardened_corners.py
+  "$PYTHON_AMS" sim/verify_opta_asbuilt_ldo_and_corners.py
   "$PYTHON_AMS" sim/verify_mpw_asbuilt_cdl_and_pex.py
+}
+
+run_pcb() {
+  check_pdk_and_tools
+  echo "=== [PCB 1/7] KiCad 8 Eval Carrier Schematic & Netlist ERC ==="
+  "$PYTHON_AMS" eval_pcb/gen_eval_kicad.py
+  echo "=== [PCB 2/7] KiCad 8 35-Port Combo Die COB Mezzanine Schematic & ERC ==="
+  "$PYTHON_AMS" eval_pcb/gen_combo_adapter_kicad.py eval_pcb/sigelink_combo_adapter
+  echo "=== [PCB 3/7] PCB-SIM-4: KiCad 8 .kicad_pcb Layout & Geometric Copper DRC ==="
+  "$PYTHON_AMS" eval_pcb/gen_combo_pcb_layout.py
+  echo "=== [PCB 4/7] PCB-SIM-1/2: Live ngspice-47 Power, Protection, AFE & PDN Co-Sim ==="
+  "$PYTHON_AMS" eval_pcb/sim/verify_pcb_power_afe_pdn.py
+  echo "=== [PCB 5/7] PCB-SIM-3: Live 3D openEMS PML_8 (2-40 GHz RO4350B & COB Launches) ==="
+  "$PYTHON_EM" eval_pcb/sim/run_openems_pcb_launch.py
+  echo "=== [PCB 6/7] Live Multi-Site Bring-Up CLI RTL Co-Sim (0x22C4 / 0x22C2 / 0x22C8) ==="
+  "$PYTHON_AMS" scripts/sigelink_bringup.py --verify-rtlsim --rtlsim-target all
+  echo "=== [PCB 7/7] Figure 8 (3D EM + PDN + AFE + KiCad 8 Copper Render) ==="
+  "$PYTHON_AMS" eval_pcb/sim/generate_pcb_fig8.py
+}
+
+run_figures() {
+  echo "=== [FIGURES] Regenerating Overview, Combo, Layer-Audit & PCB Figures ==="
+  [ -f "sim/results/reproducibility_audit.json" ] || "$PYTHON_AMS" scripts/verify_reproducibility.py
+  "$PYTHON_AMS" sim/generate_rev64_figures.py
+  if [ -f "layout/openmpw_combo/sigelink_openmpw_combo_2x2mm_unfilled.gds" ]; then
+    "$PYTHON_AMS" sim/generate_combo_figure.py
+    "$PYTHON_AMS" sim/render_combo_die_layers.py \
+      layout/openmpw_combo/sigelink_openmpw_combo_2x2mm_unfilled.gds \
+      docs/figures/combo_die_2x2mm_layer_by_layer.png
+  else
+    echo "[FIGURES] Skipping fig7 & 3x3 layer render (run --combo first to generate combo GDSII)."
+  fi
+  "$PYTHON_AMS" eval_pcb/sim/generate_pcb_fig8.py
+}
+
+run_figures_fast() {
+  echo "=== [FIGURES-FAST] Regenerating JSON-Backed Overview & PCB Figures (Text-Only Clone) ==="
+  [ -f "sim/results/reproducibility_audit.json" ] || "$PYTHON_AMS" scripts/verify_reproducibility.py
+  "$PYTHON_AMS" sim/generate_rev64_figures.py --json-only
+  "$PYTHON_AMS" eval_pcb/sim/generate_pcb_fig8.py
 }
 
 run_si() {
@@ -407,11 +477,15 @@ run_si() {
   "$PYTHON_AMS" sim/si_char_assemble.py
 }
 
-[ "$DO_SPICE"  -eq 1 ] && run_spice
-[ "$DO_EM"     -eq 1 ] && run_em
-[ "$DO_PNR"    -eq 1 ] && run_pnr
-[ "$DO_RTL"    -eq 1 ] && run_rtl
-[ "$DO_LAYOUT" -eq 1 ] && run_layout
-[ "$DO_COMBO"  -eq 1 ] && run_combo
-[ "$DO_SI"     -eq 1 ] && run_si
-[ "$DO_QUICK"  -eq 1 ] && run_quick
+if [ "$DO_SPICE"        -eq 1 ]; then run_spice; fi
+if [ "$DO_EM"           -eq 1 ]; then run_em; fi
+if [ "$DO_PNR"          -eq 1 ]; then run_pnr; fi
+if [ "$DO_RTL"          -eq 1 ]; then run_rtl; fi
+if [ "$DO_LAYOUT"       -eq 1 ]; then run_layout; fi
+if [ "$DO_COMBO"        -eq 1 ]; then run_combo; fi
+if [ "$DO_PCB"          -eq 1 ]; then run_pcb; fi
+if [ "$DO_SI"           -eq 1 ]; then run_si; fi
+if [ "$DO_FIGURES"      -eq 1 ]; then run_figures; fi
+if [ "$DO_FIGURES_FAST" -eq 1 ]; then run_figures_fast; fi
+if [ "$DO_QUICK"        -eq 1 ]; then run_quick; fi
+exit 0
