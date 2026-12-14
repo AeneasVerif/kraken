@@ -203,7 +203,7 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
 - `runtime/constraints_solve.{h,c}`: Exact 2D $\mathbb{Q}(\sqrt{d})$ solver & 1D `#validRange` interval engine.
 - `runtime/query_runtime_helpers.h`: Clean header-only C11 glue bridging emitted demos, `constraints_solve.h`, and `brep_exact_core.h`.
 - `runtime/flint_valid_range.{h,c}`, `runtime/flint_solve*.{h,c}`, `runtime/build_flint_vr.py`: Symbol-isolated 10-symbol FLINT CAS archive (`4` `flint_vr_*` + `6` `flint_solve_*`/`flint_nf_*`: 1D `#validRange` + 0-D `nvars <= 16` Buchberger/RUR/D5 solver & checker).
-- `test/test_flint_solve.c`: Strict `-O2` ASan/UBSan/LSan + `-O3` stress suite (`8/8` suites: deg 4–16 clusters, 3-radical deg-8, Apollonius, pentagon, 3D tripod, shared-subfield joins, `FLINT_SOLVE_POS_DIM`, and `7/7` tampered RUR cert rejections).
+- `test/test_flint_solve.c`: Strict `-O2` ASan/UBSan/LSan + `-O3` stress suite (`9/9` suites: deg 4–16 clusters, 3-radical deg-8, Apollonius, pentagon, 3D tripod, shared-subfield joins, `FLINT_SOLVE_POS_DIM`, `7/7` tampered RUR cert rejections, and `D=20` BFS/deg-1/D5-join regressions).
 - `test/test_constraints_tier2.c`: Tier-2 unit tests for 2D constraint solving & 1D `#validRange`.
 - `test/test_query_core.c`: Tier-2 unit tests for dynamic $\mathbb{Q}(\sqrt{d})$/`BIQUAD` B-Rep primitives & contact queries (live verified x86-64).
 - `test/test_nf_primitive.c`: Tier-2 unit & stress tests (`147/147` PASS at `-O3` and ASan/UBSan/LSan) for `BREP_NF_PRIMITIVE` (`deg <= 16`), D5 dynamic splitting, `c_ext` lifecycle, and deg-4/deg-8 B-Rep Booleans.
@@ -238,9 +238,12 @@ X64_OBJ_DIR=/tmp/leanqbe_brep_build \
   bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --build-lean --flint-vr --asan
 ```
 
-### Build & test the 10-symbol FLINT CAS archive (flint_vr + flint_solve, -O3 or --san ASan/UBSan/LSan)
+### Build & Test the 10-Symbol FLINT CAS Archive Standalone
+```bash
+# Build & test flint_vr (4/4) + flint_solve (9/9) (-O3 or --san ASan/UBSan/LSan)
 python3 LeanQbe/T/Examples/BRep/Query/runtime/build_flint_vr.py \
   --out-archive /tmp/libflint_valid_range.a --opt-level 3 --test
+```
 
 # Standalone Tier-4 FreeCAD STEP Verification
 ```bash

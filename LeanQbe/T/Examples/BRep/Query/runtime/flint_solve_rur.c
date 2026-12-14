@@ -468,15 +468,33 @@ static int fs_try_rur_form(FsEnv *e, const FlintPolySystem *sys,
       goto done;
     }
   }
-  fmpq_poly_t H1, inv_H1;
+  fmpq_poly_t H1, inv_H1, xg, xs;
   memset(&H1, 0, sizeof(H1));
   memset(&inv_H1, 0, sizeof(inv_H1));
+  memset(&xg, 0, sizeof(xg));
+  memset(&xs, 0, sizeof(xs));
   H1.den = BI_ONE;
   inv_H1.den = BI_ONE;
+  xg.den = BI_ONE;
+  xs.den = BI_ONE;
   rc = fs_build_rouillier_H(e, &fz, traces, d, &H1);
   if (rc != FLINT_SOLVE_OK) goto done;
-  if (fmpq_poly_invmod(&e->poly, &inv_H1, &H1, &fq) != 1ULL) {
+  if (H1.length == 0ULL) {
     rc = FLINT_SOLVE_OK; /* degenerate; retry another form */
+    goto done;
+  }
+  if (fmpq_poly_xgcd(&e->poly, &xg, &xs, NULL, &H1, &fq) != 1ULL) {
+    rc = FLINT_SOLVE_ERR_OOM;
+    goto done;
+  }
+  if (xg.length != 1ULL ||
+      bi_cmp(&e->pool, xg.coeffs[0ULL], BI_ONE) != 0 ||
+      bi_cmp(&e->pool, xg.den, BI_ONE) != 0) {
+    rc = FLINT_SOLVE_OK; /* non-coprime; retry another form */
+    goto done;
+  }
+  if (fmpq_poly_rem(&e->poly, &inv_H1, &xs, &fq) != 1ULL) {
+    rc = FLINT_SOLVE_ERR_OOM;
     goto done;
   }
 

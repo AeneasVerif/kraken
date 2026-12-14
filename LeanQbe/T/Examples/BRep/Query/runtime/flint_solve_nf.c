@@ -540,6 +540,15 @@ int fs_nf_parse_field(FsEnv *e, const FlintNfField *in, int strict_primitive, Fs
     if (rc != FLINT_SOLVE_OK) return rc;
     if (rcnt != 1ULL) return FLINT_SOLVE_REJECT;
   }
+  /* For deg == 1 (c1*t + c0 = 0, c1 > 0), collapse any open bracket to exact -c0 / c1. */
+  if (out->minpoly.length == 2ULL) {
+    u64 neg_c0 = bi_neg(&e->pool, out->minpoly.coeffs[0ULL]);
+    if (neg_c0 == BI_OOM ||
+        br_normalize(&e->pool, &out->lo, neg_c0, out->minpoly.coeffs[1ULL]) != 1ULL) {
+      return FLINT_SOLVE_ERR_OOM;
+    }
+    out->hi = out->lo;
+  }
   out->has_enc = 0;
   return FLINT_SOLVE_OK;
 }
@@ -1796,10 +1805,22 @@ static int fs_nf_express_in_field(FsEnv *e, FsNf *base, FsNf *tgt,
     if (!is_root) continue;
 
     int in_br = 0;
+    u64 len_before = base->minpoly.length;
     rc = fs_certify_embed_in_bracket(e, base, &cand, tgt, &in_br);
     if (rc != FLINT_SOLVE_OK) {
       free(basis);
       return rc;
+    }
+    if (base->minpoly.length != len_before) {
+      rc = fs_fmpz_poly_to_fmpq(e, &base->minpoly, &mod_q);
+      if (rc != FLINT_SOLVE_OK) {
+        free(basis);
+        return rc;
+      }
+      if (fmpq_poly_rem(&e->poly, &cand, &cand, &mod_q) != 1ULL) {
+        free(basis);
+        return FLINT_SOLVE_ERR_OOM;
+      }
     }
     if (in_br) {
       *embed_out = cand;
@@ -2185,11 +2206,23 @@ static int fs_nf_join_impl(FsEnv *e, const FlintNfField *a, const FlintNfField *
     int found = 0;
     rc = fs_nf_express_in_field(e, &fa, &fb, &b_in_a, &found);
     if (rc != FLINT_SOLVE_OK) return rc;
+    m = (size_t)(fa.minpoly.length - 1ULL);
     if (found) {
-      rc = fs_nf_ensure_enc(e, &fa, QQBAR_DEFAULT_PREC);
+      fmpq_poly_t mod_q, emb_a, emb_b;
+      memset(&emb_a, 0, sizeof(emb_a));
+      memset(&emb_b, 0, sizeof(emb_b));
+      emb_a.den = BI_ONE;
+      emb_b.den = BI_ONE;
+      rc = fs_fmpz_poly_to_fmpq(e, &fa.minpoly, &mod_q);
+      if (rc == FLINT_SOLVE_OK &&
+          (fmpq_poly_rem(&e->poly, &emb_a, &poly_t, &mod_q) != 1ULL ||
+           fmpq_poly_rem(&e->poly, &emb_b, &b_in_a, &mod_q) != 1ULL)) {
+        rc = FLINT_SOLVE_ERR_OOM;
+      }
+      if (rc == FLINT_SOLVE_OK) rc = fs_nf_ensure_enc(e, &fa, QQBAR_DEFAULT_PREC);
       if (rc == FLINT_SOLVE_OK) rc = fs_nf_export_field(e, &fa, &out->joined);
-      if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &poly_t, m, &out->a_in_joined);
-      if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &b_in_a, m, &out->b_in_joined);
+      if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &emb_a, m, &out->a_in_joined);
+      if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &emb_b, m, &out->b_in_joined);
       return rc;
     }
   }
@@ -2200,11 +2233,23 @@ static int fs_nf_join_impl(FsEnv *e, const FlintNfField *a, const FlintNfField *
     int found = 0;
     rc = fs_nf_express_in_field(e, &fb, &fa, &a_in_b, &found);
     if (rc != FLINT_SOLVE_OK) return rc;
+    n = (size_t)(fb.minpoly.length - 1ULL);
     if (found) {
-      rc = fs_nf_ensure_enc(e, &fb, QQBAR_DEFAULT_PREC);
+      fmpq_poly_t mod_q, emb_a, emb_b;
+      memset(&emb_a, 0, sizeof(emb_a));
+      memset(&emb_b, 0, sizeof(emb_b));
+      emb_a.den = BI_ONE;
+      emb_b.den = BI_ONE;
+      rc = fs_fmpz_poly_to_fmpq(e, &fb.minpoly, &mod_q);
+      if (rc == FLINT_SOLVE_OK &&
+          (fmpq_poly_rem(&e->poly, &emb_a, &a_in_b, &mod_q) != 1ULL ||
+           fmpq_poly_rem(&e->poly, &emb_b, &poly_t, &mod_q) != 1ULL)) {
+        rc = FLINT_SOLVE_ERR_OOM;
+      }
+      if (rc == FLINT_SOLVE_OK) rc = fs_nf_ensure_enc(e, &fb, QQBAR_DEFAULT_PREC);
       if (rc == FLINT_SOLVE_OK) rc = fs_nf_export_field(e, &fb, &out->joined);
-      if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &a_in_b, n, &out->a_in_joined);
-      if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &poly_t, n, &out->b_in_joined);
+      if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &emb_a, n, &out->a_in_joined);
+      if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &emb_b, n, &out->b_in_joined);
       return rc;
     }
   }
@@ -2358,7 +2403,13 @@ static int fs_nf_join_impl(FsEnv *e, const FlintNfField *a, const FlintNfField *
       e->arena.top = saved_top;
       return FLINT_SOLVE_DEG_EXCEEDED;
     }
-    rc = fs_nf_ensure_enc(e, &fth, QQBAR_DEFAULT_PREC);
+    rc = fs_fmpz_poly_to_fmpq(e, &fth.minpoly, &mod_q);
+    if (rc == FLINT_SOLVE_OK &&
+        (fmpq_poly_rem(&e->poly, &emb_a, &emb_a, &mod_q) != 1ULL ||
+         fmpq_poly_rem(&e->poly, &emb_b, &emb_b, &mod_q) != 1ULL)) {
+      rc = FLINT_SOLVE_ERR_OOM;
+    }
+    if (rc == FLINT_SOLVE_OK) rc = fs_nf_ensure_enc(e, &fth, QQBAR_DEFAULT_PREC);
     if (rc == FLINT_SOLVE_OK) rc = fs_nf_export_field(e, &fth, &out->joined);
     if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &emb_a, final_deg, &out->a_in_joined);
     if (rc == FLINT_SOLVE_OK) rc = fs_export_poly_coeffs(e, &emb_b, final_deg, &out->b_in_joined);

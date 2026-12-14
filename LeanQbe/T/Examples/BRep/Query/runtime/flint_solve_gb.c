@@ -938,9 +938,8 @@ int fs_gb_check_0d_and_basis(const FsMpoly *gb, size_t n_gb, uint32_t nvars,
 
   u32 cand[FLINT_SOLVE_MAX_VARS];
   for (size_t idx = 0; idx < cnt; idx++) {
-    const u32 *cur = B + idx * (size_t)nvars;
     for (uint32_t v = 0; v < nvars; v++) {
-      memcpy(cand, cur, (size_t)nvars * sizeof(u32));
+      memcpy(cand, B + idx * (size_t)nvars, (size_t)nvars * sizeof(u32));
       if (cand[v] == UINT32_MAX) {
         free(B);
         return FLINT_SOLVE_ERR_CAP;

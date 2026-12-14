@@ -112,6 +112,9 @@ extern u64 fmpq_poly_rem(FlintPolyCtx *ctx, fmpq_poly_t *r,
                          const fmpq_poly_t *a, const fmpq_poly_t *b);
 extern u64 fmpq_poly_gcd(FlintPolyCtx *ctx, fmpq_poly_t *g,
                          const fmpq_poly_t *a, const fmpq_poly_t *b);
+extern u64 fmpq_poly_xgcd(FlintPolyCtx *ctx, fmpq_poly_t *g,
+                          fmpq_poly_t *s, fmpq_poly_t *t,
+                          const fmpq_poly_t *a, const fmpq_poly_t *b);
 extern u64 fmpq_poly_invmod(FlintPolyCtx *ctx, fmpq_poly_t *res,
                             const fmpq_poly_t *a, const fmpq_poly_t *b);
 
