@@ -31,8 +31,8 @@ import Init.Omega
 # FrameCalc V2.8 WP Proofs — Exact 2D Geometric Constraint Kernels (Functions 1–5)
   (`BRep/Query/Proofs/ConstraintsSolveGeomWp.lean`)
 
-`Γ`-parametric FrameCalc V2.8 (`set_option framecalc.check true`,
-`set_option framecalc.foldPk true`, O(1) `c0_hstraight`, `fperm`, zero `bv_omega`, zero `sep_ac`,
+`Γ`-parametric FrameCalc V2.9 (`set_option framecalc.check true`,
+`set_option framecalc.foldPk true`, `c0_hsteps_nogrp`, `fperm`, zero `bv_omega`, zero `sep_ac`,
 `<= std3`, `0` `sorry`, `100%` `#assert_std3`, `[M4]`-clean) WP proofs for functions `1`–`5` of
 `BRep/Query/Src/ConstraintsSolve.lean` against `BRep/Query/Spec/ConstraintsSolve.lean`:
 1. `bq_quad_sgn_rat_wp`
@@ -95,20 +95,12 @@ private theorem bv_add_assoc_const (p a b c : BitVec 64) (h : a + b = c) :
     p + a + b = p + c := by
   rw [BitVec.add_assoc, h]
 
-/-- O(1) head stepper normalizing `c0_hstraight` head `scr + k * 16` and `p + off` addresses. -/
+/-- O(1) head stepper normalizing straight-line `scr + k * 16` addresses. -/
 local macro "cs_step" : tactic =>
-  `(tactic| (
-    c0_hstraight
-    repeat (first
-      | rw [bv_pair_fst]
-      | rw [bv_mul16_1] | rw [bv_mul16_2] | rw [bv_mul16_3] | rw [bv_mul16_4]
-      | rw [bv_mul16_5] | rw [bv_mul16_6] | rw [bv_mul16_7] | rw [bv_mul16_8]
-      | rw [bv_mul16_9] | rw [bv_mul16_10] | rw [bv_mul16_11] | rw [bv_mul16_12]
-      | rw [bv_mul16_13]
-      | rw [bv_add_ofnat_8] | rw [bv_add_ofnat_16] | rw [bv_add_ofnat_24] | rw [bv_add_ofnat_32]
-      | rw [bv_add_ofnat_40] | rw [bv_add_ofnat_48] | rw [bv_add_ofnat_56] | rw [bv_add_ofnat_64]
-      | rw [bv_add_ofnat_72] | rw [bv_add_ofnat_80] | rw [bv_add_ofnat_88]
-      | rw [bv_add_ofnat_104])))
+  `(tactic| (c0_hsteps_nogrp; repeat (first
+    | rw [bv_pair_fst] | rw [bv_mul16_1] | rw [bv_mul16_2] | rw [bv_mul16_3] | rw [bv_mul16_4]
+    | rw [bv_mul16_5] | rw [bv_mul16_6] | rw [bv_mul16_7] | rw [bv_mul16_8] | rw [bv_mul16_9]
+    | rw [bv_mul16_10] | rw [bv_mul16_11] | rw [bv_mul16_12] | rw [bv_mul16_13])))
 
 /-- O(1) `wp_store` step reducing `Arg.val` cleanly. -/
 local macro "cs_store " h:term : tactic =>
@@ -355,20 +347,12 @@ public theorem bq_quad_sgn_rat_wp (Γ : Env)
           (by rw [hqs]) (by fperm hmS)
       intro JretSb hJretSb
       cs_step
-      rw [wp_jnz]; dsimp only [Arg.val]
-      constructor
-      · intro hsa0
-        rw [wp_jump]
-        exact hJretSb () m ⟨rfl, Or.inl ((bv64_ofInt_ratSgn_eq_zero_iff a).mp (beq_iff_eq.mp hsa0))⟩
-      intro hsaNe0
-      have hraNe0 : ratSgn a ≠ 0 := fun h =>
-        (beq_eq_false_iff_ne.mp hsaNe0) ((bv64_ofInt_ratSgn_eq_zero_iff a).mpr h)
-      apply wp_cmp_eq_i64_jnz
-      · intro hsab
-        rw [wp_jump]
-        exact hJretSb () m ⟨rfl, Or.inr ((bv64_ofInt_eq_iff_ratSgn a b).mp hsab)⟩
-      intro hsaNeb
-      have hrab : ratSgn a ≠ ratSgn b := fun h => hsaNeb ((bv64_ofInt_eq_iff_ratSgn a b).mpr h)
+      · exact hJretSb () m ⟨rfl, Or.inl ((bv64_ofInt_ratSgn_eq_zero_iff a).mp (by assumption))⟩
+      · exact hJretSb () m ⟨rfl, Or.inr ((bv64_ofInt_eq_iff_ratSgn a b).mp (by assumption))⟩
+      have hraNe0 : ratSgn a ≠ 0 := fun h => by
+        have h0 := (bv64_ofInt_ratSgn_eq_zero_iff a).mpr h; contradiction
+      have hrab : ratSgn a ≠ ratSgn b := fun h => by
+        have h0 := (bv64_ofInt_eq_iff_ratSgn a b).mpr h; contradiction
       have hOom : ∀ {st' : PoolState} {m' : Mem 64}, st'.Wf → st.Extends st' →
           (BiPool.At poolPtr st' ⋆ cell64 sgnPtr oldSgn ⋆
            BigRat.AtRat st' aPtr a ⋆ BigRat.AtRat st' bPtr b ⋆ BigRat.AtRat st' dPtr d ⋆

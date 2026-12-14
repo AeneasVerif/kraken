@@ -51,7 +51,14 @@ public import LeanQbe.T.Examples.BRep.Proofs.TopoNameWp
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeMath
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeWp
+public import LeanQbe.T.Examples.BRep.Query.Build.ConstraintsSolve.Flat
 public import LeanQbe.T.Examples.BRep.Query.Proofs.BarrierTheory
+public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveGeomWp
+public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveHelpers
+public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath
+public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveSturmWp
+public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveUnit
+public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveWp
 public import LeanQbe.T.Examples.BRep.Query.Proofs.DecomposeSound
 public import LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples
 public import LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02
@@ -66,7 +73,9 @@ public import LeanQbe.T.Examples.BRep.Query.Ref.EmitC
 public import LeanQbe.T.Examples.BRep.Query.Ref.Semantics
 public import LeanQbe.T.Examples.BRep.Query.Ref.Syntax
 public import LeanQbe.T.Examples.BRep.Query.Ref.ValidMap2D
+public import LeanQbe.T.Examples.BRep.Query.Spec.ConstraintsSolve
 public import LeanQbe.T.Examples.BRep.Query.Spec.ValidMap2DCert
+public import LeanQbe.T.Examples.BRep.Query.Src.ConstraintsSolve
 public import LeanQbe.T.Examples.BRep.Query.Src.ValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Ref.BivPoly
 public import LeanQbe.T.Examples.BRep.Ref.Geom
