@@ -22,29 +22,38 @@ end-to-end verification demo over the 5-model-reviewed conservative AMBA bus (`A
    - `bioCore3Spec y = y + 3` (`3` = hardware `core_id` from `x31[31:30]`)
    - `fiveCoreSpec x = bioCore3Spec (bioCore2Spec (bioCore1Spec (bioCore0Spec x)))`
      (`fiveCoreSpec 10#32 = 435#32`).
-2. **Main SRAM Mailbox Addresses:**
-   `FIVE_CORE_SEED_ADDR = 0x6101_0000`, `FIVE_CORE_RESULT_ADDR = 0x6101_0004` (inside
-   `[SRAM_BASE, SRAM_TOP)`, disjoint from `boot0`'s `.data` and stack).
+2. **M2 Mailbox Addresses (RRAM Seed Surviving `_start` + Main SRAM Result):**
+   - `FIVE_CORE_SEED_ADDR = 0x6002_0500` (M2 RRAM inside `[BOOT1_START + 0x420, LOADER_START)`,
+     strictly disjoint from `vexStage1Bytes` and outside `[SRAM_BASE, SRAM_TOP)` so `_start`'s
+     2 MiB SRAM-zeroing loop never wipes the seed!).
+   - `FIVE_CORE_RESULT_BASE = 0x6101_0000`, `FIVE_CORE_RESULT_ADDR = 0x6101_0004` (writable Main
+     SRAM written AFTER `boot0` finishes, disjoint from `boot0`'s `.data` and stack).
 3. **All 4 BIO Core Firmware Programs (`25` Words Total, Tier-2 Errata-Free + `NoExt`):**
    Computable `BitVec 32` literals (`bioProg0Words..3Words`, `allBioProgWords`) proved
    bit-identical to `BioIsa.bioAssembleWords!`, passing `checkBioWords`,
    `checkBioRefinableWords`, and `isBioNoQuantaAndNoExt` (zero E1–E16 errata, zero `x20`
    quanta reads, zero external BDMA accesses).
-4. **VexRiscv Stage-1 BIO Loader & Readback Binary (`vexStage1Words`, `vexStage1Bytes`
-   at `BOOT1_START = 0x6002_0000`):**
-   - `46` RV32IM instructions + `25` `.rodata` words (`allBioProgWords`) = `71` words
-     (`284` bytes), strictly inside `[BOOT1_START, LOADER_START)` and disjoint from `boot0`.
+4. **Genuine Bao1x `boot1` Image (`vexStage1Words`, `vexStage1Bytes` at `BOOT1_START =
+   0x6002_0000`):**
+   - `768`-byte (`192`-word) Bao1x `SignatureInFlash` header (`0x6002_0000..0x6002_02ff`):
+     entry trampoline `jal x0, +0x300` (`0x3000_006f`), `version = 0x0000_0100`,
+     `magic = "yumyBao3"`, `signed_len = 924`, `function_code = 2` (`Boot1`), `anti_rollback = 1`,
+     passing every `bao1x-boot0.img` `validate_image` header/bounds/function_code/ARB gate!
+   - `47` RV32IM instructions (`0x6002_0300..0x6002_03bb`) + `25` `.rodata` words
+     (`0x6002_03bc..0x6002_041f`) = `264` total words (`1,056` bytes), strictly inside
+     `[BOOT1_START, FIVE_CORE_SEED_ADDR) ⊂ [BOOT1_START, LOADER_START)`.
    - Implements the conservative AMBA sound startup protocol:
-     1. `SW SFR_CTRL, 0` (same address as later `SFR_CTRL := 0x0FF`, so per-address FIFO
+     1. Entry trampoline `jal x0, +0x300` (`0x6002_0000 → 0x6002_0300`),
+     2. `SW SFR_CTRL, 0` (same address as later `SFR_CTRL := 0x0FF`, so per-address FIFO
         orders disable strictly before enable with zero dangling un-drainable scrub writes!),
-     2. `VEX_SCRUB_POLL_PC`: poll `(SFR_EVENT_STATUS & 3) == 0` (defeats arbitrary unreset
+     3. `VEX_SCRUB_POLL_PC`: poll `(SFR_EVENT_STATUS & 3) == 0` (defeats arbitrary unreset
         `pclkSnap`!),
-     3. `VEX_LOAD_VERIFY_PC`: for all `25` BIO IMEM words, double-read to defeat arbitrary
+     4. `VEX_LOAD_VERIFY_PC`: for all `25` BIO IMEM words, double-read to defeat arbitrary
         unreset `imemLatch`, write at most once when `RAM ≠ target`, and double-read-verify
         until `== target` (proves `RAM = target` and zero pending writes to that word!),
-     4. `SW SFR_CTRL, 0x0FF` (`en = 0xF, restart = 0xF`) + `VEX_READY_POLL_PC` polling
+     5. `SW SFR_CTRL, 0x0FF` (`en = 0xF, restart = 0xF`) + `VEX_READY_POLL_PC` polling
         `event[1]` (Core 0 `READY`, causally proving `finishRestart` closed!),
-     5. Seed push (`SRAM[0x6101_0000] → SFR_TXF0`), `VEX_DONE_POLL_PC` polling `event[0]`
+     6. Seed push (`RRAM[0x6002_0500] → SFR_TXF0`), `VEX_DONE_POLL_PC` polling `event[0]`
         (Core 3 `DONE`), single `LW a0, SFR_RXF0`, store `a0 → SRAM[0x6101_0004]`, park at
         `VEX_DONE_PC`.
 5. **Coupled 5-Core State Machine (`FiveCoreState`, `FiveCoreStep`, `FiveCoreSteps`):**
@@ -84,20 +93,28 @@ def fiveCoreSpec (x : BitVec 32) : BitVec 32 :=
 
 theorem fiveCoreSpec_10 : fiveCoreSpec 10#32 = 435#32 := by decide
 
-/-! ## 2. Main SRAM Mailbox Addresses (Disjoint from `boot0` `.data` & Stack) -/
+/-! ## 2. M2 Mailbox Addresses (RRAM Seed Surviving `_start` + Main SRAM Result) -/
 
-/-- Main SRAM input seed mailbox (`x : BitVec 32`). -/
-def FIVE_CORE_SEED_ADDR   : BitVec 32 := 0x6101_0000#32
+/-- M2 RRAM input seed mailbox (`x : BitVec 32`, strictly outside `[SRAM_BASE, SRAM_TOP)` so
+`boot0`'s `_start` 2 MiB SRAM-zeroing loop never wipes it!). -/
+def FIVE_CORE_SEED_ADDR   : BitVec 32 := 0x6002_0500#32
 
-/-- Main SRAM output result mailbox (`fiveCoreSpec x : BitVec 32`). -/
+/-- Main SRAM result page base (`s1` base for `sw a0, 4(s1)`). -/
+def FIVE_CORE_RESULT_BASE : BitVec 32 := 0x6101_0000#32
+
+/-- Main SRAM output result mailbox (`fiveCoreSpec x : BitVec 32`), written after `boot0`. -/
 def FIVE_CORE_RESULT_ADDR : BitVec 32 := 0x6101_0004#32
 
-/-- Both mailbox words lie in Main SRAM M2, are 4-byte aligned, and are strictly disjoint
-from `boot0`'s `.data` `[0x6100_0000, 0x6100_5000)` and stack `[0x611f_0000, 0x6120_0000)`. -/
+/-- Mailbox layout certificate: `FIVE_CORE_SEED_ADDR` lies in M2 RRAM strictly inside
+`[BOOT1_START + 0x420, LOADER_START)` and strictly outside Main SRAM `[SRAM_BASE, SRAM_TOP)`;
+`FIVE_CORE_RESULT_ADDR` lies in writable Main SRAM disjoint from `boot0`'s `.data` and stack. -/
 theorem fiveCoreMailbox_valid :
-    SRAM_BASE.toNat ≤ FIVE_CORE_SEED_ADDR.toNat ∧
+    BOOT1_START.toNat + 0x420 ≤ FIVE_CORE_SEED_ADDR.toNat ∧
+    FIVE_CORE_SEED_ADDR.toNat + 4 ≤ LOADER_START.toNat ∧
+    FIVE_CORE_SEED_ADDR.toNat + 4 ≤ SRAM_BASE.toNat ∧
+    SRAM_BASE.toNat ≤ FIVE_CORE_RESULT_ADDR.toNat ∧
     FIVE_CORE_RESULT_ADDR.toNat + 4 ≤ SRAM_TOP.toNat ∧
-    0x6100_5000 ≤ FIVE_CORE_SEED_ADDR.toNat ∧
+    0x6100_5000 ≤ FIVE_CORE_RESULT_ADDR.toNat ∧
     FIVE_CORE_RESULT_ADDR.toNat + 4 ≤ 0x611f_0000 ∧
     (FIVE_CORE_SEED_ADDR &&& 3#32) = 0#32 ∧
     (FIVE_CORE_RESULT_ADDR &&& 3#32) = 0#32 ∧
@@ -244,40 +261,71 @@ theorem bioProgs_errata_free :
       | none   => false) = true := by
   decide
 
-/-! ## 4. VexRiscv Stage-1 BIO Loader & Readback Binary (`BOOT1_START = 0x6002_0000`) -/
+/-! ## 4. Genuine Bao1x `boot1` Stage-1 Image (`768` B Header + `47` Instrs + `25` `.rodata`) -/
 
--- Named Stage-1 PCs (relative to `BOOT1_START = 0x6002_0000#32`)
-def VEX_STAGE1_ENTRY_PC : BitVec 32 := 0x6002_0000#32  -- +0x00: entry
-def VEX_SCRUB_POLL_PC   : BitVec 32 := 0x6002_0008#32  -- +0x08: sync unreset `pclkSnap`
-def VEX_READY_POLL_PC   : BitVec 32 := 0x6002_0054#32  -- +0x54: poll Core 0 `event[1]` READY
-def VEX_DONE_POLL_PC    : BitVec 32 := 0x6002_006C#32  -- +0x6C: poll Core 3 `event[0]` DONE
-def VEX_READBACK_PC     : BitVec 32 := 0x6002_0078#32  -- +0x78: single `LW a0, SFR_RXF0`
-def VEX_DONE_PC         : BitVec 32 := 0x6002_0080#32  -- +0x80: clean park (`beq x0, x0, 0`)
-def VEX_LOAD_VERIFY_PC  : BitVec 32 := 0x6002_0084#32  -- +0x84: `load_verify(a0, a1, a2)`
-def VEX_WAIT_WR_PC      : BitVec 32 := 0x6002_0098#32  -- +0x98: double-read verify wait loop
-def VEX_SKIP_WR_PC      : BitVec 32 := 0x6002_00A4#32  -- +0xA4: advance pointers & loop
-def VEX_RODATA_OFF      : Nat       := 0xB8            -- 184 bytes = 46 * 4
-def VEX_RODATA_PC       : BitVec 32 := 0x6002_00B8#32  -- +0xB8: 25-word `allBioProgWords`
+-- Named Stage-1 PCs (relative to `BOOT1_START = 0x6002_0000#32`; `768` B `SignatureInFlash`
+-- header occupies `[0x6002_0000, 0x6002_0300)` with entry trampoline `jal x0, +0x300` at `+0x00`!)
+def VEX_STAGE1_ENTRY_PC : BitVec 32 := 0x6002_0000#32  -- +0x000: `jal x0, +0x300` trampoline
+def VEX_STAGE1_CODE_OFF : Nat       := 0x300           -- 768 bytes = SIGBLOCK_LEN (`192` words)
+def VEX_STAGE1_CODE_PC  : BitVec 32 := 0x6002_0300#32  -- +0x300: start of 47 RV32IM instructions
+def VEX_SCRUB_POLL_PC   : BitVec 32 := 0x6002_0308#32  -- +0x308: sync unreset `pclkSnap`
+def VEX_READY_POLL_PC   : BitVec 32 := 0x6002_0354#32  -- +0x354: poll Core 0 `event[1]` READY
+def VEX_DONE_POLL_PC    : BitVec 32 := 0x6002_0370#32  -- +0x370: poll Core 3 `event[0]` DONE
+def VEX_READBACK_PC     : BitVec 32 := 0x6002_037C#32  -- +0x37C: single `LW a0, SFR_RXF0`
+def VEX_DONE_PC         : BitVec 32 := 0x6002_0384#32  -- +0x384: clean park (`beq x0, x0, 0`)
+def VEX_LOAD_VERIFY_PC  : BitVec 32 := 0x6002_0388#32  -- +0x388: `load_verify(a0, a1, a2)`
+def VEX_WAIT_WR_PC      : BitVec 32 := 0x6002_039C#32  -- +0x39C: double-read verify wait loop
+def VEX_SKIP_WR_PC      : BitVec 32 := 0x6002_03A8#32  -- +0x3A8: advance pointers & loop
+def VEX_RODATA_OFF      : Nat       := 0x3BC           -- 768 + 47 * 4 = 956 bytes
+def VEX_RODATA_PC       : BitVec 32 := 0x6002_03BC#32  -- +0x3BC: 25-word `allBioProgWords`
 
-/-- Readable `Kraken.RISCV.Program` for VexRiscv Stage-1 (`46` RV32IM instructions at
-`BOOT1_START = 0x6002_0000`).
+/-- Parsed Bao1x `SignatureInFlash` header embedded at `BOOT1_START = 0x6002_0000` in
+`vexStage1Bytes`: passes every `bao1x-boot0.img` `validate_image` header/bounds/function-code/ARB
+check (`version = 0x100`, `magic = "yumyBao3"`, `signedLen = 924`, `functionCode = 2` [`Boot1`],
+`antiRollback = 1`, `aadLen = 0`). -/
+def vexStage1SigHeader : SigBlockHeader where
+  signature    := 0#512
+  aadLen       := 0#32
+  version      := BAOCHIP_SIG_VER
+  magic0       := MAGIC_WORD0
+  magic1       := MAGIC_WORD1
+  signedLen    := 924#32
+  functionCode := 2#32
+  antiRollback := 1#32
+
+/-- Genuine `768`-byte (`192`-word) Bao1x `SignatureInFlash` header prefix for `vexStage1Bytes`:
+- Word `0` (`+0x00`): `0x3000_006f` (`jal x0, +0x300` -> `VEX_STAGE1_CODE_PC = 0x6002_0300`),
+- Words `1..32` (`+0x04..+0x83`): 64-byte signature + `aad_len = 0` + 60-byte AAD,
+- Words `33..38` (`+0x84..+0x98`): `version`, `magic0`, `magic1`, `signedLen = 924`,
+  `functionCode = 2` (`Boot1`), `antiRollback = 1`,
+- Words `39..191` (`+0x9c..+0x2ff`): zero-padded remainder of `SIGBLOCK_LEN = 768` bytes. -/
+def vexStage1SigHeaderWords : List (BitVec 32) :=
+  [0x3000_006f#32] ++
+  List.replicate 32 0#32 ++
+  [ BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32 ] ++
+  List.replicate 153 0#32
+
+/-- Readable `Kraken.RISCV.Program` for VexRiscv Stage-1 (`47` RV32IM instructions at
+`VEX_STAGE1_CODE_PC = 0x6002_0300`, reached via `0x6002_0000: jal x0, +0x300`).
 Note on `AmbaBusStep` soundness: starting from `A4 BioResetOK` (`BioSystem.init` with arbitrary
 `imems`, arbitrary `pclkSnap`, arbitrary `imemLatch`), we issue `SW SFR_CTRL, 0` (same address
 as later `SW SFR_CTRL, 0x0FF`, so per-address FIFO orders them strictly) and poll
 `SFR_EVENT_STATUS & 3 == 0` to sync `pclkSnap`, avoiding any un-drainable dangling writes to
 `SFR_FIFO_CLR`/`SFR_EVENT_CLR` (all 4 FIFOs are already empty at reset and reset again
-atomically by `SFR_CTRL := 0x0FF` in `finishRestart`). -/
+atomically by `SFR_CTRL := 0x0FF` in `finishRestart`). Loads seed `x` from M2 RRAM
+`FIVE_CORE_SEED_ADDR = 0x6002_0500` (surviving `_start`'s 2 MiB SRAM zeroing) and stores
+`fiveCoreSpec x` to Main SRAM `FIVE_CORE_RESULT_ADDR = 0x6101_0004`. -/
 def vexStage1CodeProg : Kraken.RISCV.Program :=
-  [ -- Phase 1: disable BIO & sync unreset `pclkSnap` (`+0x00..+0x10`)
+  [ -- Phase 1: disable BIO & sync unreset `pclkSnap` (`+0x300..+0x310`)
     .instr ⟨.LUI  .s0 (.int64 0x50124)⟩
   , .instr ⟨.SW   .x0 { base := .s0, offset := .int64 0 }⟩
   , .label "scrub_poll"
   , .instr ⟨.LW   .t0 { base := .s0, offset := .int64 0x40 }⟩
   , .instr ⟨.ANDI .t0 .t0 (.int64 3)⟩
   , .instr ⟨.BNE  .t0 .x0 (.label "scrub_poll")⟩
-    -- Phase 2: load & double-read verify all 25 BIO IMEM words (`+0x14..+0x48`)
+    -- Phase 2: load & double-read verify all 25 BIO IMEM words (`+0x314..+0x348`)
   , .instr ⟨.LUI  .a1 (.int64 0x60020)⟩
-  , .instr ⟨.ADDI .a1 .a1 (.int64 0xB8)⟩
+  , .instr ⟨.ADDI .a1 .a1 (.int64 0x3BC)⟩
   , .instr ⟨.LUI  .a0 (.int64 0x50125)⟩
   , .instr ⟨.ADDI .a2 .x0 (.int64 7)⟩
   , .instr ⟨.JAL  .ra (.label "load_verify")⟩
@@ -290,7 +338,7 @@ def vexStage1CodeProg : Kraken.RISCV.Program :=
   , .instr ⟨.LUI  .a0 (.int64 0x50128)⟩
   , .instr ⟨.ADDI .a2 .x0 (.int64 8)⟩
   , .instr ⟨.JAL  .ra (.label "load_verify")⟩
-    -- Phase 3: atomic launch, READY poll, seed push, DONE poll, readback, park (`+0x4C..+0x80`)
+    -- Phase 3: atomic launch, READY poll, RRAM seed, DONE poll, readback, park (`+0x34C..+0x384`)
   , .instr ⟨.ADDI .t0 .x0 (.int64 0xFF)⟩
   , .instr ⟨.SW   .t0 { base := .s0, offset := .int64 0 }⟩
   , .label "ready_poll"
@@ -298,7 +346,8 @@ def vexStage1CodeProg : Kraken.RISCV.Program :=
   , .instr ⟨.ANDI .t0 .t0 (.int64 2)⟩
   , .instr ⟨.BEQ  .t0 .x0 (.label "ready_poll")⟩
   , .instr ⟨.LUI  .s1 (.int64 0x61010)⟩
-  , .instr ⟨.LW   .t0 { base := .s1, offset := .int64 0 }⟩
+  , .instr ⟨.LUI  .t1 (.int64 0x60020)⟩
+  , .instr ⟨.LW   .t0 { base := .t1, offset := .int64 0x500 }⟩
   , .instr ⟨.SW   .t0 { base := .s0, offset := .int64 0x10 }⟩
   , .label "done_poll"
   , .instr ⟨.LW   .t0 { base := .s0, offset := .int64 0x40 }⟩
@@ -308,7 +357,7 @@ def vexStage1CodeProg : Kraken.RISCV.Program :=
   , .instr ⟨.SW   .a0 { base := .s1, offset := .int64 4 }⟩
   , .label "done"
   , .instr ⟨.BEQ  .x0 .x0 (.label "done")⟩
-    -- Subroutine `load_verify(dst=a0, src=a1, cnt=a2)` (`+0x84..+0xB4`)
+    -- Subroutine `load_verify(dst=a0, src=a1, cnt=a2)` (`+0x388..+0x3B8`)
   , .label "load_verify"
   , .instr ⟨.LW   .t1 { base := .a1, offset := .int64 0 }⟩
   , .instr ⟨.LW   .t0 { base := .a0, offset := .int64 0 }⟩
@@ -326,7 +375,7 @@ def vexStage1CodeProg : Kraken.RISCV.Program :=
   , .instr ⟨.BNE  .a2 .x0 (.label "load_verify")⟩
   , .instr ⟨.JALR .x0 .ra (.int64 0)⟩ ]
 
-/-- Exact resolved `Kraken.RISCV.Instr` sequence expected from `decode32 .RV32` on all `46`
+/-- Exact resolved `Kraken.RISCV.Instr` sequence expected from `decode32 .RV32` on all `47`
 code words of `vexStage1CodeWords`. -/
 def vexStage1ExpectedInstrs : List Instr :=
   [ ⟨.LUI  .s0 (.int64 0x50124)⟩
@@ -335,26 +384,27 @@ def vexStage1ExpectedInstrs : List Instr :=
   , ⟨.ANDI .t0 .t0 (.int64 3)⟩
   , ⟨.BNE  .t0 .x0 (.int64 (-8))⟩
   , ⟨.LUI  .a1 (.int64 0x60020)⟩
-  , ⟨.ADDI .a1 .a1 (.int64 0xB8)⟩
+  , ⟨.ADDI .a1 .a1 (.int64 0x3BC)⟩
   , ⟨.LUI  .a0 (.int64 0x50125)⟩
   , ⟨.ADDI .a2 .x0 (.int64 7)⟩
-  , ⟨.JAL  .ra (.int64 96)⟩
+  , ⟨.JAL  .ra (.int64 100)⟩
   , ⟨.LUI  .a0 (.int64 0x50126)⟩
   , ⟨.ADDI .a2 .x0 (.int64 4)⟩
-  , ⟨.JAL  .ra (.int64 84)⟩
+  , ⟨.JAL  .ra (.int64 88)⟩
   , ⟨.LUI  .a0 (.int64 0x50127)⟩
   , ⟨.ADDI .a2 .x0 (.int64 6)⟩
-  , ⟨.JAL  .ra (.int64 72)⟩
+  , ⟨.JAL  .ra (.int64 76)⟩
   , ⟨.LUI  .a0 (.int64 0x50128)⟩
   , ⟨.ADDI .a2 .x0 (.int64 8)⟩
-  , ⟨.JAL  .ra (.int64 60)⟩
+  , ⟨.JAL  .ra (.int64 64)⟩
   , ⟨.ADDI .t0 .x0 (.int64 0xFF)⟩
   , ⟨.SW   .t0 { base := .s0, offset := .int64 0 }⟩
   , ⟨.LW   .t0 { base := .s0, offset := .int64 0x40 }⟩
   , ⟨.ANDI .t0 .t0 (.int64 2)⟩
   , ⟨.BEQ  .t0 .x0 (.int64 (-8))⟩
   , ⟨.LUI  .s1 (.int64 0x61010)⟩
-  , ⟨.LW   .t0 { base := .s1, offset := .int64 0 }⟩
+  , ⟨.LUI  .t1 (.int64 0x60020)⟩
+  , ⟨.LW   .t0 { base := .t1, offset := .int64 0x500 }⟩
   , ⟨.SW   .t0 { base := .s0, offset := .int64 0x10 }⟩
   , ⟨.LW   .t0 { base := .s0, offset := .int64 0x40 }⟩
   , ⟨.ANDI .t0 .t0 (.int64 1)⟩
@@ -376,24 +426,25 @@ def vexStage1ExpectedInstrs : List Instr :=
   , ⟨.BNE  .a2 .x0 (.int64 (-44))⟩
   , ⟨.JALR .x0 .ra (.int64 0)⟩ ]
 
-/-- Pure computable 32-bit machine-code words for VexRiscv Stage-1 (`46` code words). -/
+/-- Pure computable 32-bit machine-code words for VexRiscv Stage-1 (`47` code words). -/
 def vexStage1CodeWords : List (BitVec 32) :=
   [ 0x50124437#32, 0x00042023#32, 0x04042283#32, 0x0032f293#32, 0xfe029ce3#32
-  , 0x600205b7#32, 0x0b858593#32, 0x50125537#32, 0x00700613#32, 0x060000ef#32
-  , 0x50126537#32, 0x00400613#32, 0x054000ef#32, 0x50127537#32, 0x00600613#32
-  , 0x048000ef#32, 0x50128537#32, 0x00800613#32, 0x03c000ef#32, 0x0ff00293#32
+  , 0x600205b7#32, 0x3bc58593#32, 0x50125537#32, 0x00700613#32, 0x064000ef#32
+  , 0x50126537#32, 0x00400613#32, 0x058000ef#32, 0x50127537#32, 0x00600613#32
+  , 0x04c000ef#32, 0x50128537#32, 0x00800613#32, 0x040000ef#32, 0x0ff00293#32
   , 0x00542023#32, 0x04042283#32, 0x0022f293#32, 0xfe028ce3#32, 0x610104b7#32
-  , 0x0004a283#32, 0x00542823#32, 0x04042283#32, 0x0012f293#32, 0xfe028ce3#32
-  , 0x02042503#32, 0x00a4a223#32, 0x00000063#32, 0x0005a303#32, 0x00052283#32
-  , 0x00052283#32, 0x00628a63#32, 0x00652023#32, 0x00052283#32, 0x00052283#32
-  , 0xfe629ce3#32, 0x00458593#32, 0x00450513#32, 0xfff60613#32, 0xfc061ae3#32
-  , 0x00008067#32 ]
+  , 0x60020337#32, 0x50032283#32, 0x00542823#32, 0x04042283#32, 0x0012f293#32
+  , 0xfe028ce3#32, 0x02042503#32, 0x00a4a223#32, 0x00000063#32, 0x0005a303#32
+  , 0x00052283#32, 0x00052283#32, 0x00628a63#32, 0x00652023#32, 0x00052283#32
+  , 0x00052283#32, 0xfe629ce3#32, 0x00458593#32, 0x00450513#32, 0xfff60613#32
+  , 0xfc061ae3#32, 0x00008067#32 ]
 
-/-- Complete contiguous Stage-1 RRAM image words (`46` code + `25` `.rodata` = `71` words). -/
+/-- Complete contiguous Stage-1 Bao1x `boot1` RRAM image words:
+`192` (`768` B `SignatureInFlash` header) + `47` (code) + `25` (`.rodata`) = `264` words. -/
 def vexStage1Words : List (BitVec 32) :=
-  vexStage1CodeWords ++ allBioProgWords
+  vexStage1SigHeaderWords ++ vexStage1CodeWords ++ allBioProgWords
 
-/-- Complete contiguous Stage-1 RRAM byte image (`284` bytes, loaded at `BOOT1_START`). -/
+/-- Complete contiguous Stage-1 Bao1x `boot1` RRAM byte image (`1,056` bytes at `BOOT1_START`). -/
 def vexStage1Bytes : ByteArray :=
   bioWordsToBytes vexStage1Words
 
@@ -404,32 +455,53 @@ def readU32LE (ba : ByteArray) (off : Nat) : BitVec 32 :=
   b 3 ++ (b 2 ++ (b 1 ++ b 0))
 
 /-- Exact kernel assembly proof: `vexStage1CodeWords` equals `bioAssembleWords!` of
-`vexStage1CodeProg` at `BOOT1_START = 0x6002_0000`. -/
+`vexStage1CodeProg` at `VEX_STAGE1_CODE_PC = 0x6002_0300`. -/
 theorem vexStage1Code_assemble_exact :
-    bioAssembleWords vexStage1CodeProg BOOT1_START = some vexStage1CodeWords ∧
-    bioAssembleWords! vexStage1CodeProg BOOT1_START = vexStage1CodeWords :=
+    bioAssembleWords vexStage1CodeProg VEX_STAGE1_CODE_PC = some vexStage1CodeWords ∧
+    bioAssembleWords! vexStage1CodeProg VEX_STAGE1_CODE_PC = vexStage1CodeWords :=
   ⟨rfl, rfl⟩
 
-/-- Every one of the `46` Stage-1 code words decodes via `Kraken.RISCV.decode32 .RV32` to the
-exact expected `Kraken.RISCV.Instr`, and all `11` branch/jump targets land on named PCs. -/
+theorem vexStage1SigHeaderWords_length : vexStage1SigHeaderWords.length = 192 := by
+  unfold vexStage1SigHeaderWords
+  simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]
+
+theorem vexStage1CodeWords_length : vexStage1CodeWords.length = 47 := rfl
+
+theorem vexStage1Words_length : vexStage1Words.length = 264 := by
+  unfold vexStage1Words
+  rw [List.length_append, List.length_append, vexStage1SigHeaderWords_length,
+      vexStage1CodeWords_length, allBioProgWords_length]
+
+/-- Entry trampoline (`0x6002_0000: jal x0, +0x300`) plus every one of the `47` Stage-1 code words
+decodes via `Kraken.RISCV.decode32 .RV32` to the exact expected `Kraken.RISCV.Instr`, and all `12`
+branch/jump targets land on named PCs. -/
 theorem vexStage1Code_decode_exact :
-    vexStage1CodeWords.length = 46 ∧
-    vexStage1ExpectedInstrs.length = 46 ∧
-    (List.range 46).all (fun i =>
+    vexStage1SigHeaderWords.length = 192 ∧
+    decode32 .RV32 (vexStage1SigHeaderWords.getD 0 0#32) = some ⟨.JAL .x0 (.int64 0x300)⟩ ∧
+    (BOOT1_START + (0x300 : Int64).toBitVec.setWidth 32 = VEX_STAGE1_CODE_PC) ∧
+    vexStage1CodeWords.length = 47 ∧
+    vexStage1ExpectedInstrs.length = 47 ∧
+    (List.range 47).all (fun i =>
       decode32 .RV32 (vexStage1CodeWords.getD i 0#32) ==
         some (vexStage1ExpectedInstrs.getD i ⟨.ADDI .x0 .x0 (.int64 0)⟩)) = true ∧
-    (BOOT1_START + 0x10#32 + BitVec.ofInt 32 (-8) = VEX_SCRUB_POLL_PC) ∧
-    (BOOT1_START + 0x24#32 + 96#32 = VEX_LOAD_VERIFY_PC) ∧
-    (BOOT1_START + 0x30#32 + 84#32 = VEX_LOAD_VERIFY_PC) ∧
-    (BOOT1_START + 0x3C#32 + 72#32 = VEX_LOAD_VERIFY_PC) ∧
-    (BOOT1_START + 0x48#32 + 60#32 = VEX_LOAD_VERIFY_PC) ∧
-    (BOOT1_START + 0x5C#32 + BitVec.ofInt 32 (-8) = VEX_READY_POLL_PC) ∧
-    (BOOT1_START + 0x74#32 + BitVec.ofInt 32 (-8) = VEX_DONE_POLL_PC) ∧
-    (BOOT1_START + 0x90#32 + 20#32 = VEX_SKIP_WR_PC) ∧
-    (BOOT1_START + 0xA0#32 + BitVec.ofInt 32 (-8) = VEX_WAIT_WR_PC) ∧
-    (BOOT1_START + 0xB0#32 + BitVec.ofInt 32 (-44) = VEX_LOAD_VERIFY_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0x10#32 + BitVec.ofInt 32 (-8) = VEX_SCRUB_POLL_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0x24#32 + 100#32 = VEX_LOAD_VERIFY_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0x30#32 + 88#32 = VEX_LOAD_VERIFY_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0x3C#32 + 76#32 = VEX_LOAD_VERIFY_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0x48#32 + 64#32 = VEX_LOAD_VERIFY_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0x5C#32 + BitVec.ofInt 32 (-8) = VEX_READY_POLL_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0x78#32 + BitVec.ofInt 32 (-8) = VEX_DONE_POLL_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0x94#32 + 20#32 = VEX_SKIP_WR_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0xA4#32 + BitVec.ofInt 32 (-8) = VEX_WAIT_WR_PC) ∧
+    (VEX_STAGE1_CODE_PC + 0xB4#32 + BitVec.ofInt 32 (-44) = VEX_LOAD_VERIFY_PC) ∧
     (BOOT1_START + BitVec.ofNat 32 VEX_RODATA_OFF = VEX_RODATA_PC) := by
-  decide
+  have hTramp : decode32 .RV32 (vexStage1SigHeaderWords.getD 0 0#32) =
+      some ⟨.JAL .x0 (.int64 0x300)⟩ := by
+    have h0 : vexStage1SigHeaderWords.getD 0 0#32 = 0x3000_006f#32 := rfl
+    rw [h0]; decide
+  exact ⟨vexStage1SigHeaderWords_length, hTramp, by decide, rfl, rfl,
+    by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide⟩
 
 private theorem byteArray_get_push_lt (ba : ByteArray) (b : UInt8) (i : Nat) (hi : i < ba.size) :
     (ba.push b).get i (by simp [ByteArray.size_push]; omega) = ba.get i hi := by
@@ -581,34 +653,124 @@ theorem readU32LE_bioWordsToBytes (ws : List (BitVec 32)) (i : Nat) (hi : i < ws
   unfold bioWordsToBytes
   simpa using foldl_pushWordLE_readU32LE_new ws ByteArray.empty i hi
 
-/-- Partition bounds & `.rodata` word-for-word certificate: `vexStage1Bytes` (`284` B) fits
-strictly inside `[BOOT1_START, LOADER_START)`, disjoint from `boot0`, and every code/rodata
-word in `vexStage1Bytes` matches `vexStage1Words` / `allBioProgWords` bit-for-bit. -/
+/-- Partition bounds, `SignatureInFlash` header, & `.rodata` word-for-word certificate:
+`vexStage1Bytes` (`1,056` B = `768` B header + `188` B code + `100` B `.rodata`) fits strictly
+inside `[BOOT1_START, FIVE_CORE_SEED_ADDR) ⊂ [BOOT1_START, LOADER_START)`, disjoint from `boot0`
+and Main SRAM, and every word in `vexStage1Bytes` matches `vexStage1Words` / `allBioProgWords`
+bit-for-bit. -/
 theorem vexStage1_partition_and_rodata_exact :
     BOOT0_START.toNat + bao1xBoot0Size < BOOT1_START.toNat ∧
     BOOT1_START.toNat + vexStage1Bytes.size ≤ LOADER_START.toNat ∧
-    vexStage1Words.length = 71 ∧
-    vexStage1Bytes.size = 284 ∧
+    vexStage1Words.length = 264 ∧
+    vexStage1Bytes.size = 1056 ∧
     (∀ (i : Nat) (hi : i < vexStage1Words.length),
       readU32LE vexStage1Bytes (4 * i) = vexStage1Words[i]) ∧
     (∀ (i : Nat) (hi : i < allBioProgWords.length),
       readU32LE vexStage1Bytes (VEX_RODATA_OFF + 4 * i) = allBioProgWords[i]) := by
-  have hLen : vexStage1Words.length = 71 := rfl
-  have hSize : vexStage1Bytes.size = 284 := by
+  have hLen : vexStage1Words.length = 264 := vexStage1Words_length
+  have hSize : vexStage1Bytes.size = 1056 := by
     unfold vexStage1Bytes; rw [bioWordsToBytes_size, hLen]
   refine ⟨by decide, by rw [hSize]; decide, hLen, hSize, ?_, ?_⟩
   · intro i hi
     exact readU32LE_bioWordsToBytes vexStage1Words i hi
   · intro i hi
-    have hOff : VEX_RODATA_OFF + 4 * i = 4 * (46 + i) := by
+    have hOff : VEX_RODATA_OFF + 4 * i = 4 * (239 + i) := by
       unfold VEX_RODATA_OFF; omega
-    have h46 : 46 + i < (vexStage1CodeWords ++ allBioProgWords).length := by
-      rw [List.length_append]; have hc : vexStage1CodeWords.length = 46 := rfl; omega
+    have hHdrCodeLen : (vexStage1SigHeaderWords ++ vexStage1CodeWords).length = 239 := by
+      rw [List.length_append, vexStage1SigHeaderWords_length, vexStage1CodeWords_length]
+    have h239 : 239 + i < ((vexStage1SigHeaderWords ++ vexStage1CodeWords) ++
+        allBioProgWords).length := by
+      rw [List.length_append, hHdrCodeLen]; omega
     unfold vexStage1Bytes vexStage1Words
-    rw [hOff, readU32LE_bioWordsToBytes (vexStage1CodeWords ++ allBioProgWords) (46 + i) h46]
-    have hCodeLen : vexStage1CodeWords.length = 46 := rfl
+    rw [hOff, readU32LE_bioWordsToBytes _ (239 + i) h239]
     rw [List.getElem_append_right (by omega)]
-    simp [hCodeLen]
+    simp [hHdrCodeLen]
+
+private theorem vexStage1Words_hdr_get (idx : Nat) (hi : idx < 192) :
+    vexStage1Words[idx]'(by rw [vexStage1Words_length]; omega) =
+      vexStage1SigHeaderWords[idx]'(by rw [vexStage1SigHeaderWords_length]; exact hi) := by
+  unfold vexStage1Words
+  have h1 : idx < (vexStage1SigHeaderWords ++ vexStage1CodeWords).length := by
+    rw [List.length_append, vexStage1SigHeaderWords_length, vexStage1CodeWords_length]; omega
+  rw [List.getElem_append_left h1,
+      List.getElem_append_left (by rw [vexStage1SigHeaderWords_length]; exact hi)]
+
+private theorem vexStage1SigHeaderWords_get_zero (idx : Nat) (h1 : 1 ≤ idx) (h2 : idx < 33) :
+    vexStage1SigHeaderWords[idx]'(by rw [vexStage1SigHeaderWords_length]; omega) = 0#32 := by
+  unfold vexStage1SigHeaderWords
+  have hA : idx < (([0x3000_006f#32] ++ List.replicate 32 0#32) ++
+      [BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32]).length := by
+    simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]; omega
+  have hB : idx < ([0x3000_006f#32] ++ List.replicate 32 0#32).length := by
+    simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]; omega
+  rw [List.getElem_append_left hA, List.getElem_append_left hB,
+      List.getElem_append_right (by simp; omega), List.getElem_replicate]
+
+private theorem vexStage1SigHeaderWords_get_meta (k : Nat) (hk : k < 6) :
+    vexStage1SigHeaderWords[33 + k]'(by rw [vexStage1SigHeaderWords_length]; omega) =
+      ([BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32])[k]'(by simpa using hk) := by
+  unfold vexStage1SigHeaderWords
+  have hL : ([0x3000_006f#32] ++ List.replicate 32 0#32).length = 33 := by
+    simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]
+  have hA : 33 + k < (([0x3000_006f#32] ++ List.replicate 32 0#32) ++
+      [BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32]).length := by
+    rw [List.length_append, hL]; simp; omega
+  rw [List.getElem_append_left hA, List.getElem_append_right (by omega)]
+  simp
+
+/-- **Genuine Bao1x `SignatureInFlash` Header Certificate (`vexStage1_sigHeader_valid`):**
+Certifies directly on `vexStage1Bytes` at `BOOT1_START = 0x6002_0000` that:
+1. Entry trampoline word `+0x00` is `0x3000_006f` (`jal x0, +0x300` -> `VEX_STAGE1_CODE_PC`),
+2. Header fields `+0x04..+0x98` in `vexStage1Bytes` match `vexStage1SigHeader` bit-for-bit,
+3. `version = BAOCHIP_SIG_VER`, `magic0 = MAGIC_WORD0`, `magic1 = MAGIC_WORD1`,
+   `signedLen = 924 = vexStage1Bytes.size - UNSIGNED_LEN ≤ ONEWAY_START - 132 - BOOT1_START`,
+   `ValidTargetFunctionCode BOOT1_START 2#32`, and `antiRollback = 1#32`! -/
+theorem vexStage1_sigHeader_valid :
+    readU32LE vexStage1Bytes 0x00 = 0x3000_006f#32 ∧
+    (∀ j : Fin 16, readU32LE vexStage1Bytes (0x04 + 4 * j.val) = 0#32) ∧
+    readU32LE vexStage1Bytes 0x44 = vexStage1SigHeader.aadLen ∧
+    readU32LE vexStage1Bytes 0x84 = vexStage1SigHeader.version ∧
+    readU32LE vexStage1Bytes 0x88 = vexStage1SigHeader.magic0 ∧
+    readU32LE vexStage1Bytes 0x8c = vexStage1SigHeader.magic1 ∧
+    readU32LE vexStage1Bytes 0x90 = vexStage1SigHeader.signedLen ∧
+    readU32LE vexStage1Bytes 0x94 = vexStage1SigHeader.functionCode ∧
+    readU32LE vexStage1Bytes 0x98 = vexStage1SigHeader.antiRollback ∧
+    vexStage1SigHeader.version = BAOCHIP_SIG_VER ∧
+    vexStage1SigHeader.magic0 = MAGIC_WORD0 ∧
+    vexStage1SigHeader.magic1 = MAGIC_WORD1 ∧
+    vexStage1SigHeader.signedLen = BitVec.ofNat 32 (vexStage1Bytes.size - UNSIGNED_LEN) ∧
+    vexStage1SigHeader.signedLen.toNat ≤ (ONEWAY_START - 132#32 - BOOT1_START).toNat ∧
+    ValidTargetFunctionCode BOOT1_START vexStage1SigHeader.functionCode ∧
+    vexStage1SigHeader.antiRollback = 1#32 := by
+  have hW := vexStage1_partition_and_rodata_exact.2.2.2.2.1
+  have hSz := vexStage1_partition_and_rodata_exact.2.2.2.1
+  have hHdr : ∀ (idx : Nat) (hi : idx < 192),
+      readU32LE vexStage1Bytes (4 * idx) =
+        vexStage1SigHeaderWords[idx]'(by rw [vexStage1SigHeaderWords_length]; exact hi) := by
+    intro idx hi
+    rw [hW idx (by rw [vexStage1Words_length]; omega), vexStage1Words_hdr_get idx hi]
+  refine ⟨(hHdr 0 (by decide)).trans rfl, fun j => ?_,
+    by simpa [vexStage1SigHeader] using
+      (hHdr 17 (by decide)).trans (vexStage1SigHeaderWords_get_zero 17 (by decide) (by decide)),
+    by simpa [vexStage1SigHeader] using
+      (hHdr 33 (by decide)).trans (vexStage1SigHeaderWords_get_meta 0 (by decide)),
+    by simpa [vexStage1SigHeader] using
+      (hHdr 34 (by decide)).trans (vexStage1SigHeaderWords_get_meta 1 (by decide)),
+    by simpa [vexStage1SigHeader] using
+      (hHdr 35 (by decide)).trans (vexStage1SigHeaderWords_get_meta 2 (by decide)),
+    by simpa [vexStage1SigHeader] using
+      (hHdr 36 (by decide)).trans (vexStage1SigHeaderWords_get_meta 3 (by decide)),
+    by simpa [vexStage1SigHeader] using
+      (hHdr 37 (by decide)).trans (vexStage1SigHeaderWords_get_meta 4 (by decide)),
+    by simpa [vexStage1SigHeader] using
+      (hHdr 38 (by decide)).trans (vexStage1SigHeaderWords_get_meta 5 (by decide)),
+    rfl, rfl, rfl, by rw [hSz]; decide, by decide,
+    by unfold ValidTargetFunctionCode vexStage1SigHeader
+       simp [show BOOT1_START ≠ BOOT0_START by decide],
+    rfl⟩
+  have hj : 0x04 + 4 * j.val = 4 * (1 + j.val) := by omega
+  rw [hj, hHdr (1 + j.val) (by have := j.isLt; omega)]
+  exact vexStage1SigHeaderWords_get_zero (1 + j.val) (by omega) (by have := j.isLt; omega)
 
 /-! ## 5. Coupled 5-Core State Machine (`FiveCoreState`, `FiveCoreStep`, `FiveCoreSteps`) -/
 
@@ -666,8 +828,9 @@ def EnvAgreesNonBio (env envStep : MmioEnv 32) : Prop :=
   envStep.extMip = env.extMip
 
 /-- Memory layout predicate for 5-core execution: `Boot0`'s M0/M1 unmapped + `bao1x-boot0.img`
-layout, plus `vexStage1Bytes` mapped at `[BOOT1_START, BOOT1_START + 284)` and Main SRAM
-mailbox words `FIVE_CORE_SEED_ADDR` (`= x`) and `FIVE_CORE_RESULT_ADDR` mapped & writable. -/
+layout, plus `vexStage1Bytes` (`1,056` B with `768` B `SignatureInFlash` header) mapped at
+`[BOOT1_START, BOOT1_START + 1056)`, RRAM seed `FIVE_CORE_SEED_ADDR` (`0x6002_0500`) holding `x`,
+and writable Main SRAM result word `FIVE_CORE_RESULT_ADDR` (`0x6101_0004`) mapped. -/
 def FiveCoreMemLayout (dmem : Mem 32) (x : BitVec 32) : Prop :=
   Boot0.Bao1xMmioMemLayout dmem ∧
   (∀ off, off + 4 ≤ vexStage1Bytes.size →
@@ -823,6 +986,12 @@ end
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.vexStage1_partition_and_rodata_exact
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.vexStage1_sigHeader_valid'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.vexStage1_sigHeader_valid
 
 /-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreSteps_of_boot0Steps' depends on axioms:

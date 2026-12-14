@@ -152,9 +152,10 @@ def vexStage1BioM0Addrs : List (BitVec 32) :=
   ((List.range 6).map fun i => imemWordAddr ⟨2, by decide⟩ (BitVec.ofNat 10 i)) ++
   ((List.range 8).map fun i => imemWordAddr ⟨3, by decide⟩ (BitVec.ofNat 10 i))
 
-/-- PC of instruction index `i` (`0 ≤ i < 46`) inside `vexStage1Bytes`. -/
+/-- PC of Stage-1 code instruction index `i` (`0 ≤ i < 47`) inside `vexStage1Bytes`
+(`VEX_STAGE1_CODE_PC = 0x6002_0300`, right after the `768`-byte `SignatureInFlash` header). -/
 def vexStage1Pc (i : Nat) : BitVec 32 :=
-  BOOT1_START + BitVec.ofNat 32 (4 * i)
+  VEX_STAGE1_CODE_PC + BitVec.ofNat 32 (4 * i)
 
 end
 
@@ -169,10 +170,10 @@ private theorem pc64_toUInt64_toNat_local (a : BitVec 32) :
   rw [BitVec.toNat_setWidth]
   exact Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))
 
-public theorem vexStage1Pc_toNat (i : Nat) (hi : i < 46) :
-    (vexStage1Pc i).toNat = BOOT1_START.toNat + 4 * i := by
+public theorem vexStage1Pc_toNat (i : Nat) (hi : i < 47) :
+    (vexStage1Pc i).toNat = VEX_STAGE1_CODE_PC.toNat + 4 * i := by
   unfold vexStage1Pc
-  have hB : BOOT1_START.toNat = 0x6002_0000 := by decide
+  have hB : VEX_STAGE1_CODE_PC.toNat = 0x6002_0300 := by decide
   exact bv32_add_ofNat_toNat (by omega)
 
 private theorem readU32LE_eq_kraken (ba : ByteArray) (off : Nat) :
@@ -187,42 +188,77 @@ private theorem readU32LE_eq_kraken (ba : ByteArray) (off : Nat) :
   rw [hByte 3, hByte 2, hByte 1, hByte 0]
   rfl
 
-private theorem vexStage1CodeWords_len : vexStage1CodeWords.length = 46 := rfl
-public theorem vexStage1ExpectedInstrs_len : vexStage1ExpectedInstrs.length = 46 := rfl
+private theorem vexStage1CodeWords_len : vexStage1CodeWords.length = 47 := rfl
+public theorem vexStage1ExpectedInstrs_len : vexStage1ExpectedInstrs.length = 47 := rfl
 
-private theorem vexStage1Words_getElem_code (i : Nat) (hi : i < 46) :
-    vexStage1Words[i]'(by
+private theorem vexStage1Words_getElem_code (i : Nat) (hi : i < 47) :
+    vexStage1Words[192 + i]'(by
       have h := vexStage1_partition_and_rodata_exact.2.2.1; omega) =
     vexStage1CodeWords[i]'(by rw [vexStage1CodeWords_len]; exact hi) := by
   unfold vexStage1Words
-  exact List.getElem_append_left (by rw [vexStage1CodeWords_len]; exact hi)
+  have hHdr : vexStage1SigHeaderWords.length = 192 := vexStage1SigHeaderWords_length
+  have hHC : 192 + i < (vexStage1SigHeaderWords ++ vexStage1CodeWords).length := by
+    rw [List.length_append, hHdr, vexStage1CodeWords_len]; omega
+  rw [List.getElem_append_left hHC, List.getElem_append_right (by omega)]
+  simp [hHdr]
 
-private theorem vexStage1_decode32_at (i : Nat) (hi : i < 46) :
+private theorem vexStage1_decode32_at (i : Nat) (hi : i < 47) :
     decode32 .RV32 (vexStage1CodeWords[i]'(by rw [vexStage1CodeWords_len]; exact hi)) =
       some (vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi)) := by
-  have hAll : ∀ j : Fin 46,
+  have hAll : ∀ j : Fin 47,
       decode32 .RV32 (vexStage1CodeWords[j.val]'(by rw [vexStage1CodeWords_len]; exact j.isLt)) =
       some (vexStage1ExpectedInstrs[j.val]'(by rw [vexStage1ExpectedInstrs_len]; exact j.isLt)) :=
     by decide
   exact hAll ⟨i, hi⟩
 
-/-- **Universal Fetch-Decode Theorem for All `46` Instructions in `vexStage1Bytes`:**
-Every instruction index `i < 46` at `vexStage1Pc i = BOOT1_START + 4*i` lies inside
-`vexStage1Bytes` and decodes via `Kraken.RISCV.fetchDecode bao1xCfg vexStage1Bytes BOOT1_START`
-to `some (4, vexStage1ExpectedInstrs[i])`. -/
-public theorem vexStage1_fetchDecode_at (i : Nat) (hi : i < 46) :
+/-- **Exact Entry Trampoline Fetch-Decode (`0x6002_0000: jal x0, +0x300`):**
+Word `0` of the `768`-byte `SignatureInFlash` header at `BOOT1_START = 0x6002_0000` decodes to
+`jal x0, +0x300` jumping directly to `VEX_STAGE1_CODE_PC = 0x6002_0300`. -/
+public theorem vexStage1_fetchDecode_trampoline :
+    pcInImage BOOT1_START vexStage1Bytes.size (pc64 VEX_STAGE1_ENTRY_PC) ∧
+    fetchDecode bao1xCfg vexStage1Bytes BOOT1_START (pc64 VEX_STAGE1_ENTRY_PC) =
+      some (4, ⟨.JAL .x0 (.int64 0x300)⟩) := by
+  have hSz : vexStage1Bytes.size = 1056 := vexStage1_partition_and_rodata_exact.2.2.2.1
+  have hB : BOOT1_START.toNat = 0x6002_0000 := by decide
+  have hPcNat : (pc64 VEX_STAGE1_ENTRY_PC).toUInt64.toNat = BOOT1_START.toNat := by
+    rw [pc64_toUInt64_toNat_local]; rfl
+  have hIn : pcInImage BOOT1_START vexStage1Bytes.size (pc64 VEX_STAGE1_ENTRY_PC) := by
+    unfold pcInImage; rw [hPcNat, hSz]; omega
+  have hAl : (pc64 VEX_STAGE1_ENTRY_PC).toUInt64.toNat % bao1xCfg.ialign = 0 := by
+    rw [hPcNat, hB]; decide
+  have hSub : (pc64 VEX_STAGE1_ENTRY_PC).toUInt64.toNat - BOOT1_START.toNat = 0 := by
+    rw [hPcNat]; omega
+  have h4 : (pc64 VEX_STAGE1_ENTRY_PC).toUInt64.toNat - BOOT1_START.toNat + 4 ≤
+      vexStage1Bytes.size := by rw [hSub, hSz]; omega
+  have hWord : Kraken.RISCV.readU32LE vexStage1Bytes
+      ((pc64 VEX_STAGE1_ENTRY_PC).toUInt64.toNat - BOOT1_START.toNat) = 0x3000_006f#32 := by
+    rw [hSub, ← readU32LE_eq_kraken]; exact vexStage1_sigHeader_valid.1
+  have hDec : decode32 bao1xCfg.xlen
+      (Kraken.RISCV.readU32LE vexStage1Bytes
+        ((pc64 VEX_STAGE1_ENTRY_PC).toUInt64.toNat - BOOT1_START.toNat)) =
+      some ⟨.JAL .x0 (.int64 0x300)⟩ := by
+    rw [hWord]; decide
+  exact ⟨hIn, fetchDecode_of_fetch32 hIn hAl h4 hDec⟩
+
+/-- **Universal Fetch-Decode Theorem for All `47` Stage-1 Code Instructions in `vexStage1Bytes`:**
+Every instruction index `i < 47` at `vexStage1Pc i = VEX_STAGE1_CODE_PC + 4*i` (`0x6002_0300 + 4*i`)
+lies inside `vexStage1Bytes` and decodes via
+`Kraken.RISCV.fetchDecode bao1xCfg vexStage1Bytes BOOT1_START` to
+`some (4, vexStage1ExpectedInstrs[i])`. -/
+public theorem vexStage1_fetchDecode_at (i : Nat) (hi : i < 47) :
     pcInImage BOOT1_START vexStage1Bytes.size (pc64 (vexStage1Pc i)) ∧
     fetchDecode bao1xCfg vexStage1Bytes BOOT1_START (pc64 (vexStage1Pc i)) =
       some (4, vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi)) := by
-  have hSz : vexStage1Bytes.size = 284 := vexStage1_partition_and_rodata_exact.2.2.2.1
+  have hSz : vexStage1Bytes.size = 1056 := vexStage1_partition_and_rodata_exact.2.2.2.1
   have hB : BOOT1_START.toNat = 0x6002_0000 := by decide
-  have hPcNat : (pc64 (vexStage1Pc i)).toUInt64.toNat = BOOT1_START.toNat + 4 * i := by
-    rw [pc64_toUInt64_toNat_local, vexStage1Pc_toNat i hi]
+  have hC : VEX_STAGE1_CODE_PC.toNat = 0x6002_0300 := by decide
+  have hPcNat : (pc64 (vexStage1Pc i)).toUInt64.toNat = BOOT1_START.toNat + 4 * (192 + i) := by
+    rw [pc64_toUInt64_toNat_local, vexStage1Pc_toNat i hi]; omega
   have hIn : pcInImage BOOT1_START vexStage1Bytes.size (pc64 (vexStage1Pc i)) := by
     unfold pcInImage; rw [hPcNat, hSz]; omega
   have hAl : (pc64 (vexStage1Pc i)).toUInt64.toNat % bao1xCfg.ialign = 0 := by
-    rw [hPcNat]; change (BOOT1_START.toNat + 4 * i) % 2 = 0; omega
-  have hSub : (pc64 (vexStage1Pc i)).toUInt64.toNat - BOOT1_START.toNat = 4 * i := by
+    rw [hPcNat]; change (BOOT1_START.toNat + 4 * (192 + i)) % 2 = 0; omega
+  have hSub : (pc64 (vexStage1Pc i)).toUInt64.toNat - BOOT1_START.toNat = 4 * (192 + i) := by
     rw [hPcNat]; omega
   have h4 : (pc64 (vexStage1Pc i)).toUInt64.toNat - BOOT1_START.toNat + 4 ≤
       vexStage1Bytes.size := by
@@ -231,7 +267,7 @@ public theorem vexStage1_fetchDecode_at (i : Nat) (hi : i < 46) :
       ((pc64 (vexStage1Pc i)).toUInt64.toNat - BOOT1_START.toNat) =
       vexStage1CodeWords[i]'(by rw [vexStage1CodeWords_len]; exact hi) := by
     rw [hSub, ← readU32LE_eq_kraken]
-    have hW := vexStage1_partition_and_rodata_exact.2.2.2.2.1 i
+    have hW := vexStage1_partition_and_rodata_exact.2.2.2.2.1 (192 + i)
       (by have := vexStage1_partition_and_rodata_exact.2.2.1; omega)
     rw [hW, vexStage1Words_getElem_code i hi]
   have hDec : decode32 bao1xCfg.xlen
@@ -286,28 +322,63 @@ private theorem stepB_of_fetchDecode_local (cfg : Config) (img : ByteArray)
     · cases hDec
   · cases hDec
 
-/-- Exact `Kraken.RISCV.stepB` reduction at every instruction index `i < 46` of `vexStage1Bytes`. -/
-public theorem vexStage1_stepB_at (i : Nat) (hi : i < 46) (d : MachineData 32) :
+/-- Exact `Kraken.RISCV.stepB` reduction at the entry trampoline `0x6002_0000`. -/
+public theorem vexStage1_stepB_trampoline (d : MachineData 32) :
+    stepB bao1xCfg vexStage1Bytes BOOT1_START ⟨d, pc64 VEX_STAGE1_ENTRY_PC⟩ .done =
+      execDecoded bao1xCfg ⟨d, pc64 VEX_STAGE1_ENTRY_PC⟩ 4 ⟨.JAL .x0 (.int64 0x300)⟩ .done :=
+  stepB_of_fetchDecode_local bao1xCfg vexStage1Bytes BOOT1_START vexStage1_fetchDecode_trampoline.2
+
+/-- Exact `Kraken.RISCV.stepB` reduction at every instruction index `i < 47` of `vexStage1Bytes`. -/
+public theorem vexStage1_stepB_at (i : Nat) (hi : i < 47) (d : MachineData 32) :
     stepB bao1xCfg vexStage1Bytes BOOT1_START ⟨d, pc64 (vexStage1Pc i)⟩ .done =
       execDecoded bao1xCfg ⟨d, pc64 (vexStage1Pc i)⟩ 4
         (vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi)) .done :=
   stepB_of_fetchDecode_local bao1xCfg vexStage1Bytes BOOT1_START (vexStage1_fetchDecode_at i hi).2
 
+/-- Entry trampoline PC `0x6002_0000` is strictly outside `bao1x-boot0.img` ROM. -/
+public theorem vexStage1_trampoline_not_in_boot0 :
+    ¬ pcInImage BOOT0_START bao1xBoot0Bytes.size (pc64 VEX_STAGE1_ENTRY_PC) := by
+  intro hIn
+  have hDisj := vexStage1_partition_and_rodata_exact.1
+  have hSz : bao1xBoot0Bytes.size = bao1xBoot0Size := bao1xBoot0Bytes_size
+  have hPcNat : (pc64 VEX_STAGE1_ENTRY_PC).toUInt64.toNat = BOOT1_START.toNat := by
+    rw [pc64_toUInt64_toNat_local]; rfl
+  unfold pcInImage at hIn; rw [hSz, hPcNat] at hIn; omega
+
+/-- Single-step execution of the `SignatureInFlash` entry trampoline `0x6002_0000: jal x0, +0x300`
+landing directly at `VEX_STAGE1_CODE_PC = 0x6002_0300` (`vexStage1Pc 0`). -/
+public theorem stage1Step_trampoline {env : MmioEnv 32} {st : MmioState 32}
+    (hPc : st.mach.pc = pc64 VEX_STAGE1_ENTRY_PC) :
+    MmioByteStep bao1xCfg vexStage1Bytes BOOT1_START env st
+      (mkNextState env st st.mach.data.regs st.mach.data.dmem VEX_STAGE1_CODE_PC st.mmioLog) := by
+  refine ⟨by rw [hPc]; exact vexStage1_fetchDecode_trampoline.1, ?_⟩
+  dsimp only
+  rw [hPc, vexStage1_stepB_trampoline]
+  unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget MachineData.setReg
+  dsimp only [evalEffectsMmio, Config.bits, Config.ialign, Xlen.bits, bao1xCfg]
+  have hTgt : VEX_STAGE1_ENTRY_PC + (0x300 : Int64).toBitVec.setWidth 32 =
+      VEX_STAGE1_CODE_PC := by decide
+  have hAl : VEX_STAGE1_CODE_PC.toNat % 2 = 0 := by decide
+  rw [pc32_pc64, pc64_add_int64_setWidth32, hTgt]
+  simp only [hAl, ↓reduceIte, pc64, regFile_set_x0]
+  rfl
+
 /-- Every instruction PC inside `vexStage1Bytes` is strictly outside `bao1x-boot0.img` ROM, so
 `FiveCoreStep.vexBoot0` can NEVER fire during Stage-1 execution. -/
-public theorem vexStage1_not_in_boot0 (i : Nat) (hi : i < 46) :
+public theorem vexStage1_not_in_boot0 (i : Nat) (hi : i < 47) :
     ¬ pcInImage BOOT0_START bao1xBoot0Bytes.size (pc64 (vexStage1Pc i)) := by
   intro hIn
   have hDisj := vexStage1_partition_and_rodata_exact.1
   have hSz : bao1xBoot0Bytes.size = bao1xBoot0Size := bao1xBoot0Bytes_size
-  have hPcNat : (pc64 (vexStage1Pc i)).toUInt64.toNat = BOOT1_START.toNat + 4 * i := by
-    rw [pc64_toUInt64_toNat_local, vexStage1Pc_toNat i hi]
+  have hC : VEX_STAGE1_CODE_PC.toNat = BOOT1_START.toNat + 0x300 := by decide
+  have hPcNat : (pc64 (vexStage1Pc i)).toUInt64.toNat = BOOT1_START.toNat + 0x300 + 4 * i := by
+    rw [pc64_toUInt64_toNat_local, vexStage1Pc_toNat i hi, hC]
   unfold pcInImage at hIn
   rw [hSz, hPcNat] at hIn
   omega
 
 private theorem stage1Step_of_eval {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {ins : Instr}
+    {i : Nat} (hi : i < 47) {ins : Instr}
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) = ins)
     {mach' : MachineState 32} {log' : List (MmioEvent 32)}
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
@@ -326,7 +397,7 @@ private theorem stage1Step_of_eval {env : MmioEnv 32} {st : MmioState 32}
 /-! ### Generic Single-Instruction Forward Steppers on `vexStage1Bytes` -/
 
 public theorem stage1Step_lui {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {rd : Reg} {imm : Int64}
+    {i : Nat} (hi : i < 47) {rd : Reg} {imm : Int64}
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
       ⟨.LUI rd (.int64 imm)⟩) :
@@ -340,7 +411,7 @@ public theorem stage1Step_lui {env : MmioEnv 32} {st : MmioState 32}
     rw [bv32_signExtend_self, pc64_add_nat])
 
 public theorem stage1Step_addi {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {rd rs1 : Reg} {imm : Int64}
+    {i : Nat} (hi : i < 47) {rd rs1 : Reg} {imm : Int64}
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
       ⟨.ADDI rd rs1 (.int64 imm)⟩) :
@@ -354,7 +425,7 @@ public theorem stage1Step_addi {env : MmioEnv 32} {st : MmioState 32}
     rw [pc64_add_nat])
 
 public theorem stage1Step_andi {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {rd rs1 : Reg} {imm : Int64}
+    {i : Nat} (hi : i < 47) {rd rs1 : Reg} {imm : Int64}
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
       ⟨.ANDI rd rs1 (.int64 imm)⟩) :
@@ -368,7 +439,7 @@ public theorem stage1Step_andi {env : MmioEnv 32} {st : MmioState 32}
     rw [pc64_add_nat])
 
 public theorem stage1Step_br {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) (k : BrKind) {r1 r2 : Reg} {imm : Int64}
+    {i : Nat} (hi : i < 47) (k : BrKind) {r1 r2 : Reg} {imm : Int64}
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
       ⟨k.toOp r1 r2 imm⟩)
@@ -390,7 +461,7 @@ public theorem stage1Step_br {env : MmioEnv 32} {st : MmioState 32}
       · simp only [evalEffectsMmio, pc64_add_nat]))
 
 public theorem stage1Step_jal {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {rd : Reg} {imm : Int64}
+    {i : Nat} (hi : i < 47) {rd : Reg} {imm : Int64}
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
       ⟨.JAL rd (.int64 imm)⟩)
@@ -405,7 +476,7 @@ public theorem stage1Step_jal {env : MmioEnv 32} {st : MmioState 32}
     rw [pc64_add_nat, pc32_pc64, pc64_add_int64_setWidth32]; simp only [hAl, ↓reduceIte]; rfl)
 
 public theorem stage1Step_jalr {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {rd rs1 : Reg} {imm : Int64} {v1 : BitVec 32}
+    {i : Nat} (hi : i < 47) {rd rs1 : Reg} {imm : Int64} {v1 : BitVec 32}
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
       ⟨.JALR rd rs1 (.int64 imm)⟩)
@@ -426,7 +497,7 @@ public theorem stage1Step_jalr {env : MmioEnv 32} {st : MmioState 32}
       bao1xCfg, h1, pc32_pc64, hTgt, hLnk, hAl, ↓reduceIte]; rfl)
 
 public theorem stage1Step_mem_lw {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {rd breg : Reg} {imm : Int64} {addr val : BitVec 32}
+    {i : Nat} (hi : i < 47) {rd breg : Reg} {imm : Int64} {addr val : BitVec 32}
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
       ⟨.LW rd { base := breg, offset := .int64 imm }⟩)
@@ -447,7 +518,7 @@ public theorem stage1Step_mem_lw {env : MmioEnv 32} {st : MmioState 32}
     rw [pc64_add_nat, bv32_ofInt_natCast, bv32_signExtend_self])
 
 public theorem stage1Step_mem_sw {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {rs2 breg : Reg} {imm : Int64} {addr : BitVec 32} {r0 : Int}
+    {i : Nat} (hi : i < 47) {rs2 breg : Reg} {imm : Int64} {addr : BitVec 32} {r0 : Int}
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
       ⟨.SW rs2 { base := breg, offset := .int64 imm }⟩)
@@ -467,7 +538,7 @@ public theorem stage1Step_mem_sw {env : MmioEnv 32} {st : MmioState 32}
     dsimp only [evalEffectsMmio]; rw [pc64_add_nat, bv32_setWidth_self])
 
 public theorem stage1Step_mmio_lw {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {rd breg : Reg} {imm : Int64} {addr : BitVec 32}
+    {i : Nat} (hi : i < 47) {rd breg : Reg} {imm : Int64} {addr : BitVec 32}
     (hLayout : Bao1xMmioMemLayout st.mach.data.dmem)
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
@@ -491,7 +562,7 @@ public theorem stage1Step_mmio_lw {env : MmioEnv 32} {st : MmioState 32}
     rw [pc64_add_nat, bv32_zeroExtend_self, bv32_signExtend_self])
 
 public theorem stage1Step_mmio_sw {env : MmioEnv 32} {st : MmioState 32}
-    {i : Nat} (hi : i < 46) {rs2 breg : Reg} {imm : Int64} {addr : BitVec 32}
+    {i : Nat} (hi : i < 47) {rs2 breg : Reg} {imm : Int64} {addr : BitVec 32}
     (hLayout : Bao1xMmioMemLayout st.mach.data.dmem)
     (hPc : st.mach.pc = pc64 (vexStage1Pc i))
     (hIns : vexStage1ExpectedInstrs[i]'(by rw [vexStage1ExpectedInstrs_len]; exact hi) =
@@ -561,9 +632,33 @@ private theorem sync_single_bioRead {addr val : BitVec 32} {s s' : AmbaBusState 
     rw [hEq]
     exact hStep
 
+/-- Deterministic elimination of any `FiveCoreStep` from the Stage-1 entry trampoline
+`0x6002_0000`: either a silent `.busTau` or the exact `jal x0, +0x300` jump to `0x6002_0300`. -/
+public theorem fiveCoreStep_elim_trampoline {env : MmioEnv 32}
+    {vex vex' : MmioState 32} {bus bus' : AmbaBusState} {bio bio' : BioSystem}
+    (hPc : vex.mach.pc = pc64 VEX_STAGE1_ENTRY_PC)
+    (hStep : FiveCoreStep env (vex, bus, bio) (vex', bus', bio')) :
+    (vex' = vex ∧ AmbaBusStep (bus, bio) .tau (bus', bio')) ∨
+    (vex'.mach.pc = pc64 VEX_STAGE1_CODE_PC ∧ vex'.mach.data.regs = vex.mach.data.regs ∧
+     vex'.mach.data.dmem = vex.mach.data.dmem ∧ vex'.mmioLog = vex.mmioLog ∧
+     bus' = bus ∧ bio' = bio) := by
+  cases hStep with
+  | busTau hBus => exact Or.inl ⟨rfl, hBus⟩
+  | vexBoot0 _ hBoot _ _ =>
+    exact absurd (by rw [← hPc]; exact hBoot.1) vexStage1_trampoline_not_in_boot0
+  | vexStage1 _ hSt1 hLog hSync =>
+    have hEq := MmioByteStep.deterministic hSt1 (stage1Step_trampoline hPc)
+    subst hEq
+    dsimp only [mkNextState] at hLog
+    have hpfx : _ = [] := list_append_self_nil hLog
+    rw [hpfx] at hSync
+    have hBusEq := sync_nil_eq hSync
+    injection hBusEq with hB hBio
+    exact Or.inr ⟨rfl, rfl, rfl, rfl, hB, hBio⟩
+
 public theorem fiveCoreStep_elim_noMmio {env : MmioEnv 32}
     {vex vex' : MmioState 32} {bus bus' : AmbaBusState} {bio bio' : BioSystem}
-    {i : Nat} (hi : i < 46)
+    {i : Nat} (hi : i < 47)
     (hPc : vex.mach.pc = pc64 (vexStage1Pc i))
     {regs' : RegFile 32} {dmem' : Mem 32} {pc' : BitVec 32}
     (hFwd : ∀ envStep : MmioEnv 32,
@@ -590,7 +685,7 @@ public theorem fiveCoreStep_elim_noMmio {env : MmioEnv 32}
 
 public theorem fiveCoreStep_elim_bioRead {env : MmioEnv 32}
     {vex vex' : MmioState 32} {bus bus' : AmbaBusState} {bio bio' : BioSystem}
-    {i : Nat} (hi : i < 46)
+    {i : Nat} (hi : i < 47)
     (hPc : vex.mach.pc = pc64 (vexStage1Pc i))
     {rd : Reg} {addr : BitVec 32} (hBio : IsBioM0Addr addr)
     (hFwd : ∀ envStep : MmioEnv 32,
@@ -620,7 +715,7 @@ public theorem fiveCoreStep_elim_bioRead {env : MmioEnv 32}
 
 public theorem fiveCoreStep_elim_bioWrite {env : MmioEnv 32}
     {vex vex' : MmioState 32} {bus bus' : AmbaBusState} {bio bio' : BioSystem}
-    {i : Nat} (hi : i < 46)
+    {i : Nat} (hi : i < 47)
     (hPc : vex.mach.pc = pc64 (vexStage1Pc i))
     {addr wv : BitVec 32} (hBio : IsBioM0Addr addr) (hAl : (addr &&& 3#32) = 0#32)
     (hFwd : ∀ envStep : MmioEnv 32,
@@ -1125,19 +1220,19 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
   let (vex, bus, bio) := fc
   let r := vex.mach.data.regs
   (∃ (k : Nat) (_hk : k < words.length),
-    vex.mach.pc = pc64 (vexStage1Pc 33) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 34) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
     DonePrefix cid words k bio ∧ OnlyCtrl0Wq bus.wq) ∨
   (∃ (k : Nat) (hk : k < words.length),
-    vex.mach.pc = pc64 (vexStage1Pc 34) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 35) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
     r.get .t1 = words[k] ∧ DonePrefix cid words k bio ∧ OnlyCtrl0Wq bus.wq) ∨
   (∃ (k : Nat) (hk : k < words.length),
-    vex.mach.pc = pc64 (vexStage1Pc 35) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 36) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
@@ -1145,7 +1240,7 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
     bus.imemLatch = (bio.shared.imems.get cid).readWord (BitVec.ofNat 10 k) ∧
     DonePrefix cid words k bio ∧ OnlyCtrl0Wq bus.wq) ∨
   (∃ (k : Nat) (hk : k < words.length),
-    vex.mach.pc = pc64 (vexStage1Pc 36) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 37) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
@@ -1153,7 +1248,7 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
     r.get .t0 = (bio.shared.imems.get cid).readWord (BitVec.ofNat 10 k) ∧
     DonePrefix cid words k bio ∧ OnlyCtrl0Wq bus.wq) ∨
   (∃ (k : Nat) (hk : k < words.length),
-    vex.mach.pc = pc64 (vexStage1Pc 37) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 38) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
@@ -1161,14 +1256,14 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
     (bio.shared.imems.get cid).readWord (BitVec.ofNat 10 k) ≠ words[k] ∧
     DonePrefix cid words k bio ∧ OnlyCtrl0Wq bus.wq) ∨
   (∃ (k : Nat) (hk : k < words.length) (old : BitVec 32),
-    vex.mach.pc = pc64 (vexStage1Pc 38) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 39) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
     r.get .t1 = words[k] ∧ old ≠ words[k] ∧ DonePrefix cid words k bio ∧
     ImemVerifyPhaseInv cid (BitVec.ofNat 10 k) old words[k] bus bio) ∨
   (∃ (k : Nat) (hk : k < words.length) (old : BitVec 32),
-    vex.mach.pc = pc64 (vexStage1Pc 39) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 40) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
@@ -1177,7 +1272,7 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
     (bus.wq.countP (isWriteToAddr (imemWordAddr cid (BitVec.ofNat 10 k))) = 1 →
       bus.imemLatch = old)) ∨
   (∃ (k : Nat) (hk : k < words.length) (old : BitVec 32),
-    vex.mach.pc = pc64 (vexStage1Pc 40) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 41) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
@@ -1187,30 +1282,30 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
       (bio.shared.imems.get cid).readWord (BitVec.ofNat 10 k) = words[k] ∧
       bus.wq.countP (isWriteToAddr (imemWordAddr cid (BitVec.ofNat 10 k))) = 0)) ∨
   (∃ (k : Nat) (_hk : k < words.length),
-    vex.mach.pc = pc64 (vexStage1Pc 41) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 42) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
     DonePrefix cid words (k + 1) bio ∧ OnlyCtrl0Wq bus.wq) ∨
   (∃ (k : Nat) (_hk : k < words.length),
-    vex.mach.pc = pc64 (vexStage1Pc 42) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 43) ∧
     r.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * (k + 1)) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
     DonePrefix cid words (k + 1) bio ∧ OnlyCtrl0Wq bus.wq) ∨
   (∃ (k : Nat) (_hk : k < words.length),
-    vex.mach.pc = pc64 (vexStage1Pc 43) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 44) ∧
     r.get .a0 = HW_BIO_IMEM_BASE cid + BitVec.ofNat 32 (4 * (k + 1)) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * (k + 1)) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
     DonePrefix cid words (k + 1) bio ∧ OnlyCtrl0Wq bus.wq) ∨
   (∃ (k : Nat) (_hk : k ≤ words.length),
-    vex.mach.pc = pc64 (vexStage1Pc 44) ∧
+    vex.mach.pc = pc64 (vexStage1Pc 45) ∧
     r.get .a0 = HW_BIO_IMEM_BASE cid + BitVec.ofNat 32 (4 * k) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
     r.get .a2 = BitVec.ofNat 32 (words.length - k) ∧
     DonePrefix cid words k bio ∧ OnlyCtrl0Wq bus.wq) ∨
-  (vex.mach.pc = pc64 (vexStage1Pc 45) ∧
+  (vex.mach.pc = pc64 (vexStage1Pc 46) ∧
     r.get .a1 = srcBase + BitVec.ofNat 32 (4 * words.length) ∧
     r.get .a2 = 0#32 ∧ DonePrefix cid words words.length bio ∧ OnlyCtrl0Wq bus.wq) ∨
   (vex.mach.pc = pc64 retPc ∧
@@ -1280,21 +1375,21 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
   rcases hInv with ⟨⟨hDmem, hS0, hS1, hRa, hBioF, hRst, hOther, hSnap⟩, hPcSt⟩
   have hLayoutV : Bao1xMmioMemLayout vex.mach.data.dmem := by rw [hDmem]; exact hLayout
   -- Helper: PC arithmetic for the 13 instructions of `load_verify`
-  have hP33 : vexStage1Pc 33 + 4#32 = vexStage1Pc 34 := by decide
-  have hP34 : vexStage1Pc 34 + 4#32 = vexStage1Pc 35 := by decide
-  have hP35 : vexStage1Pc 35 + 4#32 = vexStage1Pc 36 := by decide
-  have hP36f : vexStage1Pc 36 + 4#32 = vexStage1Pc 37 := by decide
-  have hP36t : vexStage1Pc 36 + (20 : Int64).toBitVec.setWidth 32 = vexStage1Pc 41 := by decide
-  have hP37 : vexStage1Pc 37 + 4#32 = vexStage1Pc 38 := by decide
-  have hP38 : vexStage1Pc 38 + 4#32 = vexStage1Pc 39 := by decide
-  have hP39 : vexStage1Pc 39 + 4#32 = vexStage1Pc 40 := by decide
-  have hP40f : vexStage1Pc 40 + 4#32 = vexStage1Pc 41 := by decide
-  have hP40t : vexStage1Pc 40 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 38 := by decide
-  have hP41 : vexStage1Pc 41 + 4#32 = vexStage1Pc 42 := by decide
-  have hP42 : vexStage1Pc 42 + 4#32 = vexStage1Pc 43 := by decide
-  have hP43 : vexStage1Pc 43 + 4#32 = vexStage1Pc 44 := by decide
-  have hP44f : vexStage1Pc 44 + 4#32 = vexStage1Pc 45 := by decide
-  have hP44t : vexStage1Pc 44 + (-44 : Int64).toBitVec.setWidth 32 = vexStage1Pc 33 := by decide
+  have hP33 : vexStage1Pc 34 + 4#32 = vexStage1Pc 35 := by decide
+  have hP34 : vexStage1Pc 35 + 4#32 = vexStage1Pc 36 := by decide
+  have hP35 : vexStage1Pc 36 + 4#32 = vexStage1Pc 37 := by decide
+  have hP36f : vexStage1Pc 37 + 4#32 = vexStage1Pc 38 := by decide
+  have hP36t : vexStage1Pc 37 + (20 : Int64).toBitVec.setWidth 32 = vexStage1Pc 42 := by decide
+  have hP37 : vexStage1Pc 38 + 4#32 = vexStage1Pc 39 := by decide
+  have hP38 : vexStage1Pc 39 + 4#32 = vexStage1Pc 40 := by decide
+  have hP39 : vexStage1Pc 40 + 4#32 = vexStage1Pc 41 := by decide
+  have hP40f : vexStage1Pc 41 + 4#32 = vexStage1Pc 42 := by decide
+  have hP40t : vexStage1Pc 41 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 39 := by decide
+  have hP41 : vexStage1Pc 42 + 4#32 = vexStage1Pc 43 := by decide
+  have hP42 : vexStage1Pc 43 + 4#32 = vexStage1Pc 44 := by decide
+  have hP43 : vexStage1Pc 44 + 4#32 = vexStage1Pc 45 := by decide
+  have hP44f : vexStage1Pc 45 + 4#32 = vexStage1Pc 46 := by decide
+  have hP44t : vexStage1Pc 45 + (-44 : Int64).toBitVec.setWidth 32 = vexStage1Pc 34 := by decide
   rcases hPcSt with
     ⟨k, hk, hPc, hA0, hA1, hA2, hDone, hWq⟩ |
     ⟨k, hk, hPc, hA0, hA1, hA2, hT1, hDone, hWq⟩ |
@@ -1311,7 +1406,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
     ⟨hPc, hA1, hA2, hDone, hWq⟩ |
     ⟨hPc, _, _, _, _⟩
   · -- PC 33 (`0x84`): `LW t1, 0(a1)`
-    have hFwd := fun envS => stage1Step_mem_lw (env := envS) (i := 33) (by decide) hPc rfl
+    have hFwd := fun envS => stage1Step_mem_lw (env := envS) (i := 34) (by decide) hPc rfl
       (by rw [hA1]; exact BitVec.add_zero _)
       (srcAddr_aligned hSrcAl (by omega)) (by rw [hDmem]; exact hSrcWords k hk)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
@@ -1330,7 +1425,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
           by rw [hReg', regFile_get_set_same _ (by decide)], hDone, hWq⟩)⟩
   · -- PC 34 (`0x88`): `LW t0, 0(a0)` (pre-read #1, refreshes `imemLatch`)
     have hProps := imemWordAddr_props cid (BitVec.ofNat 10 k)
-    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 34) (by decide) hLayoutV hPc
+    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 35) (by decide) hLayoutV hPc
       rfl (by rw [hA0]; exact BitVec.add_zero _) (isAligned_w32_of_and3 hProps.2.1) hProps.1
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hProps.1 hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
@@ -1351,7 +1446,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hT1], rfl, hDone, hWq⟩))⟩
   · -- PC 35 (`0x8C`): `LW t0, 0(a0)` (pre-read #2, exact RAM word)
     have hProps := imemWordAddr_props cid (BitVec.ofNat 10 k)
-    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 35) (by decide) hLayoutV hPc
+    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 36) (by decide) hLayoutV hPc
       rfl (by rw [hA0]; exact BitVec.add_zero _) (isAligned_w32_of_and3 hProps.2.1) hProps.1
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hProps.1 hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
@@ -1374,7 +1469,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hT1],
           by rw [hReg', regFile_get_set_same _ (by decide), hRvEq], hDone, hWq⟩)))⟩
   · -- PC 36 (`0x90`): `BEQ t0, t1, +20` (-> `41` if `t0 == t1`, else `37`)
-    have hFwd := fun envS => stage1Step_br (env := envS) (i := 36) (by decide) .beq hPc rfl
+    have hFwd := fun envS => stage1Step_br (env := envS) (i := 37) (by decide) .beq hPc rfl
       (fun _ => by rw [hP36t]; decide)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
@@ -1404,7 +1499,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
             by rw [hReg', hT1], hRamNe, hDone, hWq⟩))))
   · -- PC 37 (`0x94`): `SW t1, 0(a0)` (posts IMEM write, enters `ImemVerifyPhaseInv`)
     have hProps := imemWordAddr_props cid (BitVec.ofNat 10 k)
-    have hFwd := fun envS => stage1Step_mmio_sw (env := envS) (i := 37) (by decide) hLayoutV hPc
+    have hFwd := fun envS => stage1Step_mmio_sw (env := envS) (i := 38) (by decide) hLayoutV hPc
       rfl (by rw [hA0]; exact BitVec.add_zero _) (isAligned_w32_of_and3 hProps.2.1) hProps.1
     rcases fiveCoreStep_elim_bioWrite (by decide) hPc hProps.1 hProps.2.1 hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, hBusWr⟩
@@ -1442,7 +1537,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
             by rw [hReg', hT1], hNe, hDone, hVer⟩)))))⟩
   · -- PC 38 (`0x98`): `LW t0, 0(a0)` (verify read #1)
     have hProps := imemWordAddr_props cid (BitVec.ofNat 10 k)
-    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 38) (by decide) hLayoutV hPc
+    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 39) (by decide) hLayoutV hPc
       rfl (by rw [hA0]; exact BitVec.add_zero _) (isAligned_w32_of_and3 hProps.2.1) hProps.1
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hProps.1 hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
@@ -1471,7 +1566,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       · exact hRamO
   · -- PC 39 (`0x9C`): `LW t0, 0(a0)` (verify read #2)
     have hProps := imemWordAddr_props cid (BitVec.ofNat 10 k)
-    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 39) (by decide) hLayoutV hPc
+    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 40) (by decide) hLayoutV hPc
       rfl (by rw [hA0]; exact BitVec.add_zero _) (isAligned_w32_of_and3 hProps.2.1) hProps.1
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hProps.1 hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
@@ -1503,7 +1598,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
         have hRvOld : rv = old := by rcases hVal with h | h <;> exact h
         exact absurd (hRvOld.symm.trans hRvT) hOldNe
   · -- PC 40 (`0xA0`): `BNE t0, t1, -8` (-> `38` if `t0 != t1`, else `41`)
-    have hFwd := fun envS => stage1Step_br (env := envS) (i := 40) (by decide) .bne hPc rfl
+    have hFwd := fun envS => stage1Step_br (env := envS) (i := 41) (by decide) .bne hPc rfl
       (fun _ => by rw [hP40t]; decide)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
@@ -1536,7 +1631,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
           ⟨k, hk, hPc', by rw [hReg', hA0], by rw [hReg', hA1], by rw [hReg', hA2],
             donePrefix_succ hk hDone hRamT, hWq0⟩))))))))
   · -- PC 41 (`0xA4`): `ADDI a1, a1, 4`
-    have hFwd := fun envS => stage1Step_addi (env := envS) (i := 41) (by decide) hPc rfl
+    have hFwd := fun envS => stage1Step_addi (env := envS) (i := 42) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
@@ -1559,7 +1654,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
             by rw [hReg', regFile_get_set_same _ (by decide), hA1'],
             by rw [hReg', regFile_get_set_of_ne _ (by decide), hA2], hDone, hWq⟩)))))))))⟩
   · -- PC 42 (`0xA8`): `ADDI a0, a0, 4`
-    have hFwd := fun envS => stage1Step_addi (env := envS) (i := 42) (by decide) hPc rfl
+    have hFwd := fun envS => stage1Step_addi (env := envS) (i := 43) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
@@ -1580,7 +1675,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
             by rw [hReg', regFile_get_set_of_ne _ (by decide), hA1],
             by rw [hReg', regFile_get_set_of_ne _ (by decide), hA2], hDone, hWq⟩))))))))))⟩
   · -- PC 43 (`0xAC`): `ADDI a2, a2, -1`
-    have hFwd := fun envS => stage1Step_addi (env := envS) (i := 43) (by decide) hPc rfl
+    have hFwd := fun envS => stage1Step_addi (env := envS) (i := 44) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
@@ -1602,7 +1697,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
             by rw [hReg', regFile_get_set_of_ne _ (by decide), hA1],
             by rw [hReg', regFile_get_set_same _ (by decide), hA2'], hDone, hWq⟩)))))))))))⟩
   · -- PC 44 (`0xB0`): `BNE a2, x0, -44` (-> `33` if `k < words.length`, else `45`)
-    have hFwd := fun envS => stage1Step_br (env := envS) (i := 44) (by decide) .bne hPc rfl
+    have hFwd := fun envS => stage1Step_br (env := envS) (i := 45) (by decide) .bne hPc rfl
       (fun _ => by rw [hP44t]; decide)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
@@ -1636,7 +1731,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
   · -- PC 45 (`0xB4`): `JALR x0, ra, 0` (return to `retPc`)
     have hTgt : (retPc + (0 : Int64).toBitVec.setWidth 32) &&& ~~~1#32 = retPc :=
       bv32_even_and_not1 hRetAl
-    have hFwd := fun envS => stage1Step_jalr (env := envS) (i := 45) (by decide) hPc rfl hRa
+    have hFwd := fun envS => stage1Step_jalr (env := envS) (i := 46) (by decide) hPc rfl hRa
       (by rw [hTgt]; exact hRetAl)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
@@ -1677,7 +1772,7 @@ public theorem vexStage1_load_verify_safety {env : MmioEnv 32}
       Mem.loadInt vex0.mach.data.dmem (srcBase + BitVec.ofNat 32 (4 * j)) 4 =
         some (words[j].toNat : Int))
     (hRetAl : retPc.toNat % 2 = 0)
-    (hRetOut : ∀ j, 33 ≤ j → j < 46 → retPc ≠ vexStage1Pc j)
+    (hRetOut : ∀ j, 34 ≤ j → j < 47 → retPc ≠ vexStage1Pc j)
     (hPc0 : vex0.mach.pc = pc64 VEX_LOAD_VERIFY_PC)
     (hA0 : vex0.mach.data.regs.get .a0 = imemWordAddr cid 0#10)
     (hA1 : vex0.mach.data.regs.get .a1 = srcBase)
@@ -1722,7 +1817,7 @@ public theorem vexStage1_load_verify_safety {env : MmioEnv 32}
       exact ih (loadVerifyInv_step hLenPos hLenLe hLayout hSrcAl hSrcNW hSrcWords hRetAl hi hNR hSt)
   have hInv' := hPres hRun hInv0
   rcases hInv' with ⟨⟨hDm', hS0', hS1', hRa', hBioF', hRst', hOth', _⟩, hPcSt'⟩
-  have hPcNe : ∀ j, 33 ≤ j → j < 46 → pc64 retPc ≠ pc64 (vexStage1Pc j) := fun j h1 h2 hEq =>
+  have hPcNe : ∀ j, 34 ≤ j → j < 47 → pc64 retPc ≠ pc64 (vexStage1Pc j) := fun j h1 h2 hEq =>
     hRetOut j h1 h2 (by
       have h32 := congrArg (fun p => p.toBitVec.setWidth 32) hEq
       rwa [pc32_pc64, pc32_pc64] at h32)
@@ -1731,7 +1826,6 @@ public theorem vexStage1_load_verify_safety {env : MmioEnv 32}
     ⟨_, _, hP, _⟩ | ⟨_, _, _, hP, _⟩ | ⟨_, _, _, hP, _⟩ | ⟨_, _, _, hP, _⟩ |
     ⟨_, _, hP, _⟩ | ⟨_, _, hP, _⟩ | ⟨_, _, hP, _⟩ | ⟨_, _, hP, _⟩ |
     ⟨hP, _⟩ | ⟨_, hA1', _, hDone', hWq'⟩
-  · exact absurd (hRet.symm.trans hP) (hPcNe 33 (by omega) (by omega))
   · exact absurd (hRet.symm.trans hP) (hPcNe 34 (by omega) (by omega))
   · exact absurd (hRet.symm.trans hP) (hPcNe 35 (by omega) (by omega))
   · exact absurd (hRet.symm.trans hP) (hPcNe 36 (by omega) (by omega))
@@ -1744,6 +1838,7 @@ public theorem vexStage1_load_verify_safety {env : MmioEnv 32}
   · exact absurd (hRet.symm.trans hP) (hPcNe 43 (by omega) (by omega))
   · exact absurd (hRet.symm.trans hP) (hPcNe 44 (by omega) (by omega))
   · exact absurd (hRet.symm.trans hP) (hPcNe 45 (by omega) (by omega))
+  · exact absurd (hRet.symm.trans hP) (hPcNe 46 (by omega) (by omega))
   · exact ⟨fun w hw => hDone' w hw hw, hOth', hWq',
       fun c word => onlyCtrl0Wq_countP_imem hWq' c word,
       hBioF'.1, hRst', hDm', hS0', hS1', hRa', hA1'⟩
@@ -1881,7 +1976,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
     (hSrcNW : srcBase.toNat + 4 * words.length < 2 ^ 32)
     (hSrcW : Mem.loadInt vex.mach.data.dmem (srcBase + BitVec.ofNat 32 (4 * k)) 4 =
       some (words[k].toNat : Int))
-    (hPc : vex.mach.pc = pc64 (vexStage1Pc 33))
+    (hPc : vex.mach.pc = pc64 (vexStage1Pc 34))
     (hA0 : vex.mach.data.regs.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k))
     (hA1 : vex.mach.data.regs.get .a1 = srcBase + BitVec.ofNat 32 (4 * k))
     (hA2 : vex.mach.data.regs.get .a2 = BitVec.ofNat 32 (words.length - k))
@@ -1894,7 +1989,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
     (hOther : ∀ c' : CoreId, c' ≠ cid → bio.shared.imems.get c' = bio0.shared.imems.get c') :
     ∃ vex' bus' bio',
       FiveCoreSteps env (vex, bus, bio) (vex', bus', bio') ∧
-      vex'.mach.pc = pc64 (vexStage1Pc 41) ∧
+      vex'.mach.pc = pc64 (vexStage1Pc 42) ∧
       vex'.mach.data.dmem = vex.mach.data.dmem ∧
       vex'.mach.data.regs.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) ∧
       vex'.mach.data.regs.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) ∧
@@ -1911,23 +2006,23 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
   let target := words[k]
   let cur := (bio.shared.imems.get cid).readWord word
   have hProps := imemWordAddr_props cid word
-  have hP33 : vexStage1Pc 33 + 4#32 = vexStage1Pc 34 := by decide
-  have hP34 : vexStage1Pc 34 + 4#32 = vexStage1Pc 35 := by decide
-  have hP35 : vexStage1Pc 35 + 4#32 = vexStage1Pc 36 := by decide
-  have hP36f : vexStage1Pc 36 + 4#32 = vexStage1Pc 37 := by decide
-  have hP36t : vexStage1Pc 36 + (20 : Int64).toBitVec.setWidth 32 = vexStage1Pc 41 := by decide
-  have hP37 : vexStage1Pc 37 + 4#32 = vexStage1Pc 38 := by decide
-  have hP38 : vexStage1Pc 38 + 4#32 = vexStage1Pc 39 := by decide
-  have hP39 : vexStage1Pc 39 + 4#32 = vexStage1Pc 40 := by decide
-  have hP40f : vexStage1Pc 40 + 4#32 = vexStage1Pc 41 := by decide
-  have hP40t : vexStage1Pc 40 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 38 := by decide
+  have hP33 : vexStage1Pc 34 + 4#32 = vexStage1Pc 35 := by decide
+  have hP34 : vexStage1Pc 35 + 4#32 = vexStage1Pc 36 := by decide
+  have hP35 : vexStage1Pc 36 + 4#32 = vexStage1Pc 37 := by decide
+  have hP36f : vexStage1Pc 37 + 4#32 = vexStage1Pc 38 := by decide
+  have hP36t : vexStage1Pc 37 + (20 : Int64).toBitVec.setWidth 32 = vexStage1Pc 42 := by decide
+  have hP37 : vexStage1Pc 38 + 4#32 = vexStage1Pc 39 := by decide
+  have hP38 : vexStage1Pc 39 + 4#32 = vexStage1Pc 40 := by decide
+  have hP39 : vexStage1Pc 40 + 4#32 = vexStage1Pc 41 := by decide
+  have hP40f : vexStage1Pc 41 + 4#32 = vexStage1Pc 42 := by decide
+  have hP40t : vexStage1Pc 41 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 39 := by decide
   -- PC 33: `LW t1, 0(a1)`
   obtain ⟨st1, hStep33, hPc1, hReg1, hDm1⟩ := step_noMmio_ex (bus := bus) (bio := bio)
-    (stage1Step_mem_lw (i := 33) (by decide) hPc rfl
+    (stage1Step_mem_lw (i := 34) (by decide) hPc rfl
       (by rw [hA1]; exact BitVec.add_zero _) (srcAddr_aligned hSrcAl (by omega)) hSrcW)
   rw [hP33] at hPc1
   -- PC 34: `LW t0, 0(a0)` (pre-read #1)
-  have hM34 := stage1Step_mmio_lw (env := overrideBioRead env cur) (st := st1) (i := 34)
+  have hM34 := stage1Step_mmio_lw (env := overrideBioRead env cur) (st := st1) (i := 35)
     (by decide) (by rw [hDm1]; exact hLayout) hPc1 rfl
     (by rw [hReg1, regFile_get_set_of_ne _ (by decide), hA0]; exact BitVec.add_zero _)
     (isAligned_w32_of_and3 hProps.2.1) hProps.1
@@ -1936,7 +2031,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
     step_bioRead_ex hProps.1 hM34 (ambaBus_load_imem_fresh (hBioF.1 cid))
   rw [hP34] at hPc2
   -- PC 35: `LW t0, 0(a0)` (pre-read #2)
-  have hM35 := stage1Step_mmio_lw (env := overrideBioRead env cur) (st := st2) (i := 35)
+  have hM35 := stage1Step_mmio_lw (env := overrideBioRead env cur) (st := st2) (i := 36)
     (by decide) (by rw [hDm2, hDm1]; exact hLayout) hPc2 rfl
     (by
       rw [hReg2, regFile_get_set_of_ne _ (by decide), hReg1,
@@ -1976,7 +2071,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
   have hPre : FiveCoreSteps env (vex, bus, bio) (st3, b3, bio) :=
     .step hStep33 (.step hStep34 (.step hStep35 (.refl _)))
   by_cases hEq : cur = target
-  · have hBr := stage1Step_br (env := env) (st := st3) (i := 36) (by decide) .beq hPc3 rfl
+  · have hBr := stage1Step_br (env := env) (st := st3) (i := 37) (by decide) .beq hPc3 rfl
       (fun _ => by rw [hP36t]; decide)
     have hCond : BrKind.beq.eval (st3.mach.data.regs.get .t0) (st3.mach.data.regs.get .t1) = true :=
       by rw [hSt3T0, hSt3T1, hEq]; simp [BrKind.eval]
@@ -1986,14 +2081,14 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
       by rw [hReg4, hSt3A0], by rw [hReg4, hSt3A1], by rw [hReg4, hSt3A2],
       by rw [hReg4, hSt3S0], by rw [hReg4, hSt3S1], by rw [hReg4, hSt3Ra],
       hWq, hRst, rfl, hBioF, donePrefix_succ hk hDone hEq, hOther⟩
-  · have hBr := stage1Step_br (env := env) (st := st3) (i := 36) (by decide) .beq hPc3 rfl
+  · have hBr := stage1Step_br (env := env) (st := st3) (i := 37) (by decide) .beq hPc3 rfl
       (fun _ => by rw [hP36t]; decide)
     have hCond : BrKind.beq.eval (st3.mach.data.regs.get .t0) (st3.mach.data.regs.get .t1) =
         false := by rw [hSt3T0, hSt3T1]; exact beq_false_of_ne hEq
     simp only [hCond, Bool.false_eq_true, ↓reduceIte, hP36f] at hBr
     obtain ⟨st4, hStep36, hPc4, hReg4, hDm4⟩ := step_noMmio_ex (bus := b3) (bio := bio) hBr
     have hSt4T1 : st4.mach.data.regs.get .t1 = target := by rw [hReg4, hSt3T1]
-    have hM37 := stage1Step_mmio_sw (env := env) (st := st4) (i := 37) (by decide)
+    have hM37 := stage1Step_mmio_sw (env := env) (st := st4) (i := 38) (by decide)
       (by rw [hDm4, hDm3Eq]; exact hLayout) hPc4 rfl
       (by rw [hReg4, hSt3A0]; exact BitVec.add_zero _)
       (isAligned_w32_of_and3 hProps.2.1) hProps.1
@@ -2042,7 +2137,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
     have hDm5Eq : st5.mach.data.dmem = vex.mach.data.dmem := hDm5.trans (hDm4.trans hDm3Eq)
     have hReg5Eq : st5.mach.data.regs = st3.mach.data.regs := hReg5.trans hReg4
     -- PC 38: `LW t0, 0(a0)` (verify read #1)
-    have hM38 := stage1Step_mmio_lw (env := overrideBioRead env target) (st := st5) (i := 38)
+    have hM38 := stage1Step_mmio_lw (env := overrideBioRead env target) (st := st5) (i := 39)
       (by decide) (by rw [hDm5Eq]; exact hLayout) hPc5 rfl
       (by rw [hReg5Eq, hSt3A0]; exact BitVec.add_zero _)
       (isAligned_w32_of_and3 hProps.2.1) hProps.1
@@ -2052,7 +2147,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
     obtain ⟨st6, hStep38, hPc6, hReg6, hDm6⟩ := step_bioRead_ex hProps.1 hM38 hLd38
     rw [hP38] at hPc6
     -- PC 39: `LW t0, 0(a0)` (verify read #2)
-    have hM39 := stage1Step_mmio_lw (env := overrideBioRead env target) (st := st6) (i := 39)
+    have hM39 := stage1Step_mmio_lw (env := overrideBioRead env target) (st := st6) (i := 40)
       (by decide) (by rw [hDm6, hDm5Eq]; exact hLayout) hPc6 rfl
       (by rw [hReg6, regFile_get_set_of_ne _ (by decide), hReg5Eq, hSt3A0]; exact BitVec.add_zero _)
       (isAligned_w32_of_and3 hProps.2.1) hProps.1
@@ -2064,7 +2159,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
     rw [hP39] at hPc7
     let b8 : AmbaBusState := { b7 with imemLatch := target }
     -- PC 40: `BNE t0, t1, -8` -> NOT taken!
-    have hBr40 := stage1Step_br (env := env) (st := st7) (i := 40) (by decide) .bne hPc7 rfl
+    have hBr40 := stage1Step_br (env := env) (st := st7) (i := 41) (by decide) .bne hPc7 rfl
       (fun _ => by rw [hP40t]; decide)
     have hSt7T0 : st7.mach.data.regs.get .t0 = target := by
       rw [hReg7, regFile_get_set_same _ (by decide)]
@@ -2105,7 +2200,7 @@ public theorem load_verify_loop_reaches {env : MmioEnv 32}
       (∀ (j : Nat) (hj : j < words.length),
         Mem.loadInt vex.mach.data.dmem (srcBase + BitVec.ofNat 32 (4 * j)) 4 =
           some (words[j].toNat : Int)) →
-      vex.mach.pc = pc64 (vexStage1Pc 33) →
+      vex.mach.pc = pc64 (vexStage1Pc 34) →
       vex.mach.data.regs.get .a0 = imemWordAddr cid (BitVec.ofNat 10 k) →
       vex.mach.data.regs.get .a1 = srcBase + BitVec.ofNat 32 (4 * k) →
       vex.mach.data.regs.get .a2 = BitVec.ofNat 32 rem →
@@ -2139,19 +2234,19 @@ public theorem load_verify_loop_reaches {env : MmioEnv 32}
       hWq41, hRst41, hSn41, hF41, hD41, hO41⟩ :=
       load_verify_one_word_reaches hk hLenLe hLayout hSrcAl hSrcNW (hSrcWords k hk)
         hPc hA0 hA1 (by rw [hRemEq]; exact hA2) hS0 hS1 hRa hWq hRst hBioF hDone hOther
-    have hP41 : vexStage1Pc 41 + 4#32 = vexStage1Pc 42 := by decide
-    have hP42 : vexStage1Pc 42 + 4#32 = vexStage1Pc 43 := by decide
-    have hP43 : vexStage1Pc 43 + 4#32 = vexStage1Pc 44 := by decide
-    have hP44f : vexStage1Pc 44 + 4#32 = vexStage1Pc 45 := by decide
-    have hP44t : vexStage1Pc 44 + (-44 : Int64).toBitVec.setWidth 32 = vexStage1Pc 33 := by decide
+    have hP41 : vexStage1Pc 42 + 4#32 = vexStage1Pc 43 := by decide
+    have hP42 : vexStage1Pc 43 + 4#32 = vexStage1Pc 44 := by decide
+    have hP43 : vexStage1Pc 44 + 4#32 = vexStage1Pc 45 := by decide
+    have hP44f : vexStage1Pc 45 + 4#32 = vexStage1Pc 46 := by decide
+    have hP44t : vexStage1Pc 45 + (-44 : Int64).toBitVec.setWidth 32 = vexStage1Pc 34 := by decide
     obtain ⟨v42, hSt41, hPc42, hReg42, hDm42⟩ := step_noMmio_ex (bus := b41) (bio := bio41)
-      (stage1Step_addi (i := 41) (by decide) hPc41 rfl)
+      (stage1Step_addi (i := 42) (by decide) hPc41 rfl)
     rw [hP41] at hPc42
     obtain ⟨v43, hSt42, hPc43, hReg43, hDm43⟩ := step_noMmio_ex (bus := b41) (bio := bio41)
-      (stage1Step_addi (i := 42) (by decide) hPc42 rfl)
+      (stage1Step_addi (i := 43) (by decide) hPc42 rfl)
     rw [hP42] at hPc43
     obtain ⟨v44, hSt43, hPc44, hReg44, hDm44⟩ := step_noMmio_ex (bus := b41) (bio := bio41)
-      (stage1Step_addi (i := 43) (by decide) hPc43 rfl)
+      (stage1Step_addi (i := 44) (by decide) hPc43 rfl)
     rw [hP43] at hPc44
     have hDm44Eq : v44.mach.data.dmem = vex.mach.data.dmem :=
       hDm44.trans (hDm43.trans (hDm42.trans hDm41))
@@ -2180,7 +2275,7 @@ public theorem load_verify_loop_reaches {env : MmioEnv 32}
           hReg42, regFile_get_set_of_ne _ (by decide), hRa_41]
     have hTo44 : FiveCoreSteps env (vex, bus, bio) (v44, b41, bio41) :=
       hS41.trans (.step hSt41 (.step hSt42 (.step hSt43 (.refl _))))
-    have hBr44 := stage1Step_br (env := env) (st := v44) (i := 44) (by decide) .bne hPc44 rfl
+    have hBr44 := stage1Step_br (env := env) (st := v44) (i := 45) (by decide) .bne hPc44 rfl
       (fun _ => by rw [hP44t]; decide)
     cases m with
     | zero =>
@@ -2190,7 +2285,7 @@ public theorem load_verify_loop_reaches {env : MmioEnv 32}
       obtain ⟨v45, hSt44, hPc45, hReg45, hDm45⟩ := step_noMmio_ex (bus := b41) (bio := bio41) hBr44
       have hTgt : (retPc + (0 : Int64).toBitVec.setWidth 32) &&& ~~~1#32 = retPc :=
         bv32_even_and_not1 hRetAl
-      have hJalr := stage1Step_jalr (env := env) (st := v45) (i := 45) (by decide) hPc45 rfl
+      have hJalr := stage1Step_jalr (env := env) (st := v45) (i := 46) (by decide) hPc45 rfl
         (by rw [hReg45, hRaNext]) (by rw [hTgt]; exact hRetAl)
       rw [regFile_set_x0, hTgt] at hJalr
       obtain ⟨vRet, hSt45, hPcRet, hRegRet, hDmRet⟩ :=

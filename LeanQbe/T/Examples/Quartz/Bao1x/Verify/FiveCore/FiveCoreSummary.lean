@@ -140,7 +140,7 @@ theorem fiveCore_demo_nonvacuous :
      (∀ (b : AmbaBusState) (bio : BioSystem) (addr : BitVec 32) (bits : Nat),
        IsBioM0Addr addr →
        ∃ val ok b' bio', AmbaBusStep (b, bio) (.load addr bits val ok) (b', bio')) ∧
-     bioAssembleWords! vexStage1CodeProg BOOT1_START = vexStage1CodeWords) ∧
+     bioAssembleWords! vexStage1CodeProg VEX_STAGE1_CODE_PC = vexStage1CodeWords) ∧
     -- 2. Full concrete adversarial `boot0 -> 5-Core` witness (`10#32 -> 435#32` + 4-core need)
     (let st0 : MmioState 32 := fiveCoreConcreteJumpState 10#32
      ((∀ (cid : CoreId) (w : BitVec 10),
@@ -242,12 +242,14 @@ theorem fiveCore_bus_and_firmware_certified :
     canonicalBusAssumptionList.length = 6 ∧
     fiveCoreSpec 10#32 = 435#32 ∧
     allBioProgWords.length = 25 ∧
-    vexStage1Bytes.size = 284 ∧
+    vexStage1Bytes.size = 1056 ∧
+    readU32LE vexStage1Bytes 0x00 = 0x3000_006f#32 ∧
     vexStage1BioM0Addrs.length = 29 :=
   ⟨⟨trivial, trivial, trivial, trivial, trivial,
     ⟨bioProgs_errata_free.1, bioProgs_errata_free.2.1, bioProgs_errata_free.2.2.1⟩⟩,
    canonicalBusAssumptionList_count, fiveCoreSpec_10, allBioProgWords_length,
-   vexStage1_partition_and_rodata_exact.2.2.2.1, vexStage1BioM0Addrs_length⟩
+   vexStage1_partition_and_rodata_exact.2.2.2.1, vexStage1_sigHeader_valid.1,
+   vexStage1BioM0Addrs_length⟩
 
 end -- public section
 

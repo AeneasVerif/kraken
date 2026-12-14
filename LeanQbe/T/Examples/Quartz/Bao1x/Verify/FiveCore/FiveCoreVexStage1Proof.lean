@@ -77,7 +77,7 @@ private theorem fiveCoreMemLayout_store_result {dmem : Mem 32} {x v : BitVec 32}
         (BOOT1_START + BitVec.ofNat 32 off) 4 =
         some ((FiveCore.readU32LE vexStage1Bytes off).toNat : Int) := by
     intro off hoff
-    have hSz : vexStage1Bytes.size = 284 := vexStage1_partition_and_rodata_exact.2.2.2.1
+    have hSz : vexStage1Bytes.size = 1056 := vexStage1_partition_and_rodata_exact.2.2.2.1
     rw [loadInt_storeInt_disjoint_by_pred (by decide)]
     · exact hL.2.1 off hoff
     · intro i hi j hj hEq
@@ -93,7 +93,7 @@ private theorem fiveCoreMemLayout_store_result {dmem : Mem 32} {x v : BitVec 32}
     · exact hL.2.2.1
     · intro i hi j hj hEq
       have hNat := congrArg BitVec.toNat hEq
-      have hS : FIVE_CORE_SEED_ADDR.toNat = 0x6101_0000 := by decide
+      have hS : FIVE_CORE_SEED_ADDR.toNat = 0x6002_0500 := by decide
       have hR : FIVE_CORE_RESULT_ADDR.toNat = 0x6101_0004 := by decide
       rw [bv32_add_ofNat_toNat (by omega), bv32_add_ofNat_toNat (by omega)] at hNat
       omega
@@ -187,7 +187,7 @@ private def coreRetPc (cid : CoreId) : BitVec 32 :=
   | _ => vexStage1Pc 19
 
 private def coreJalImm (cid : CoreId) : Int64 :=
-  match cid.val with | 0 => 96 | 1 => 84 | 2 => 72 | _ => 60
+  match cid.val with | 0 => 100 | 1 => 88 | 2 => 76 | _ => 64
 
 private theorem core_all_props (cid : CoreId) :
     0 < (bioProgWords cid).length ∧
@@ -195,15 +195,15 @@ private theorem core_all_props (cid : CoreId) :
     (coreRodataBase cid).toNat % 4 = 0 ∧
     (coreRodataBase cid).toNat + 4 * (bioProgWords cid).length < 2 ^ 32 ∧
     (coreRetPc cid).toNat % 2 = 0 ∧
-    (coreRetPc cid).toNat ≤ 0x6002_004C ∧
+    (coreRetPc cid).toNat ≤ 0x6002_034C ∧
     vexStage1Pc (7 + 3 * cid.val) + 4#32 = vexStage1Pc (8 + 3 * cid.val) ∧
     vexStage1Pc (8 + 3 * cid.val) + 4#32 = vexStage1Pc (9 + 3 * cid.val) ∧
     ((Int64.ofNat (0x50125 + cid.val)).toBitVec.setWidth 32) <<< 12 = imemWordAddr cid 0#10 ∧
     (Int64.ofNat (bioProgWords cid).length).toBitVec.setWidth 32 =
       BitVec.ofNat 32 (bioProgWords cid).length ∧
-    vexStage1Pc (9 + 3 * cid.val) + (coreJalImm cid).toBitVec.setWidth 32 = vexStage1Pc 33 ∧
+    vexStage1Pc (9 + 3 * cid.val) + (coreJalImm cid).toBitVec.setWidth 32 = vexStage1Pc 34 ∧
     vexStage1Pc (9 + 3 * cid.val) + 4#32 = coreRetPc cid ∧
-    pc64 (vexStage1Pc 33) ≠ pc64 (coreRetPc cid) := by
+    pc64 (vexStage1Pc 34) ≠ pc64 (coreRetPc cid) := by
   revert cid; decide
 
 private theorem core_rodataBase_toNat (cid : CoreId) :
@@ -235,9 +235,9 @@ private theorem coreRodata_load {dmem : Mem 32} {x : BitVec 32}
       Mem.loadInt dmem (coreRodataBase cid + BitVec.ofNat 32 (4 * j)) 4 =
         some ((bioProgWords cid)[j].toNat : Int) := by
   intro j hj
-  have hSz : vexStage1Bytes.size = 284 := vexStage1_partition_and_rodata_exact.2.2.2.1
+  have hSz : vexStage1Bytes.size = 1056 := vexStage1_partition_and_rodata_exact.2.2.2.1
   have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
-  have hRo : VEX_RODATA_OFF = 0xB8 := rfl
+  have hRo : VEX_RODATA_OFF = 0x3BC := rfl
   have hBound := coreRodata_bound cid
   have hIdxLt : coreRodataWordOff cid + j < allBioProgWords.length := by omega
   have hOffEq : coreRodataBase cid + BitVec.ofNat 32 (4 * j) =
@@ -607,6 +607,8 @@ private theorem ambaBus_load_rxf0 {b b' : AmbaBusState} {bio bio' : BioSystem}
 
 private def Phase1Inv (fc : FiveCoreState) : Prop :=
   let (vex, bus, bio) := fc; let r := vex.mach.data.regs
+  (vex.mach.pc = pc64 VEX_STAGE1_ENTRY_PC ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 0) ∧
     OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 1) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
@@ -677,26 +679,29 @@ private def Phase3Inv (x : BitVec 32) (BioInv : Bool → BioSystem → Prop)
   (vex.mach.pc = pc64 (vexStage1Pc 24) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
     RunningPreSeed BioInv bus bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 25) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    r.get .s1 = FIVE_CORE_SEED_ADDR ∧ RunningPreSeed BioInv bus bio) ∨
+    r.get .s1 = FIVE_CORE_RESULT_BASE ∧ RunningPreSeed BioInv bus bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 26) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    r.get .s1 = FIVE_CORE_SEED_ADDR ∧ r.get .t0 = x ∧ RunningPreSeed BioInv bus bio)
+    r.get .s1 = FIVE_CORE_RESULT_BASE ∧ r.get .t1 = BOOT1_START ∧
+    RunningPreSeed BioInv bus bio) ∨
+  (vex.mach.pc = pc64 (vexStage1Pc 27) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
+    r.get .s1 = FIVE_CORE_RESULT_BASE ∧ r.get .t0 = x ∧ RunningPreSeed BioInv bus bio)
 
 private def Phase4Inv (x : BitVec 32) (BioInv : Bool → BioSystem → Prop)
     (fc : FiveCoreState) : Prop :=
   let (vex, bus, bio) := fc; let r := vex.mach.data.regs
-  (vex.mach.pc = pc64 (vexStage1Pc 27) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    r.get .s1 = FIVE_CORE_SEED_ADDR ∧ Phase4BusBio x BioInv bus bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 28) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    r.get .s1 = FIVE_CORE_SEED_ADDR ∧ Phase4BusBio x BioInv bus bio ∧
-    ((r.get .t0).getLsbD 0 = true → ReadyForReadback x BioInv bus bio)) ∨
+    r.get .s1 = FIVE_CORE_RESULT_BASE ∧ Phase4BusBio x BioInv bus bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 29) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    r.get .s1 = FIVE_CORE_SEED_ADDR ∧ Phase4BusBio x BioInv bus bio ∧
-    (r.get .t0 ≠ 0#32 → ReadyForReadback x BioInv bus bio)) ∨
+    r.get .s1 = FIVE_CORE_RESULT_BASE ∧ Phase4BusBio x BioInv bus bio ∧
+    ((r.get .t0).getLsbD 0 = true → ReadyForReadback x BioInv bus bio)) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 30) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    r.get .s1 = FIVE_CORE_SEED_ADDR ∧ ReadyForReadback x BioInv bus bio) ∨
-  (vex.mach.pc = pc64 (vexStage1Pc 31) ∧ r.get .s1 = FIVE_CORE_SEED_ADDR ∧
+    r.get .s1 = FIVE_CORE_RESULT_BASE ∧ Phase4BusBio x BioInv bus bio ∧
+    (r.get .t0 ≠ 0#32 → ReadyForReadback x BioInv bus bio)) ∨
+  (vex.mach.pc = pc64 (vexStage1Pc 31) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
+    r.get .s1 = FIVE_CORE_RESULT_BASE ∧ ReadyForReadback x BioInv bus bio) ∨
+  (vex.mach.pc = pc64 (vexStage1Pc 32) ∧ r.get .s1 = FIVE_CORE_RESULT_BASE ∧
     r.get .a0 = fiveCoreSpec x) ∨
-  (vex.mach.pc = pc64 (vexStage1Pc 32) ∧ r.get .a0 = fiveCoreSpec x ∧
+  (vex.mach.pc = pc64 (vexStage1Pc 33) ∧ r.get .a0 = fiveCoreSpec x ∧
     memLoadU32 vex.mach.data.dmem FIVE_CORE_RESULT_ADDR (fiveCoreSpec x))
 
 private def FiveCoreStage1GlobalInv (x : BitVec 32) (BioInv : Bool → BioSystem → Prop)
@@ -713,9 +718,7 @@ private theorem fiveCoreStage1GlobalInv_init {initRams : Vec4 Imem} {x : BitVec 
   rcases hInit with ⟨⟨_, hPc32, _, _⟩, hLayout, ⟨hWq0, _, hRst0⟩, hBio0⟩
   refine ⟨hLayout, ?_⟩
   by_cases hCan : vex0.mach.pc = pc64 BOOT1_START
-  · have hP0 : vex0.mach.pc = pc64 (vexStage1Pc 0) := by
-      rw [hCan]; exact congrArg pc64 (by decide)
-    refine Or.inr (Or.inl (Or.inl ⟨hP0, (fun e he => by rw [hWq0] at he; cases he), hRst0, ?_⟩))
+  · refine Or.inr (Or.inl (Or.inl ⟨hCan, (fun e he => by rw [hWq0] at he; cases he), hRst0, ?_⟩))
     rw [hBio0]
     exact ⟨fun ⟨n, hn⟩ => by match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl,
       rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => ⟨rfl, rfl⟩⟩
@@ -734,26 +737,34 @@ private theorem phase1_step {env : MmioEnv 32} {x : BitVec 32}
   have hAlEv : isAligned .W32 HW_BIO_SFR_EVENT_STATUS = true := by decide
   rcases hP1 with
     ⟨hPc, hWq, hRst, hBioF⟩ |
+    ⟨hPc, hWq, hRst, hBioF⟩ |
     ⟨hPc, hS0, hWq, hRst, hBioF⟩ |
     ⟨hPc, hS0, hWq, hRst, hBioF⟩ |
     ⟨hPc, hS0, hWq, hRst, hBioF, hEvImp⟩ |
     ⟨hPc, hS0, hWq, hRst, hBioF, hT0Imp⟩
-  · -- PC 0 (`0x00`): `LUI s0, 0x50124`
+  · -- Entry trampoline (`0x6002_0000`): `JAL x0, +0x300` -> `vexStage1Pc 0` (`0x6002_0300`)
+    rcases fiveCoreStep_elim_trampoline hPc hStep with
+      ⟨rfl, hTau⟩ | ⟨hPc', _, hDm', _, rfl, rfl⟩
+    · have ⟨hF', hR', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+      exact ⟨hLayout, Or.inr (Or.inl (Or.inl ⟨hPc, hWq', hR', hF'⟩))⟩
+    · exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inl
+        ⟨hPc'.trans (congrArg pc64 (by decide)), hWq, hRst, hBioF⟩)))⟩
+  · -- PC 0 (`0x300`): `LUI s0, 0x50124`
     have hFwd := fun envS => stage1Step_lui (env := envS) (i := 0) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · have ⟨hF', hR', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨hLayout, Or.inr (Or.inl (Or.inl ⟨hPc, hWq', hR', hF'⟩))⟩
+      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inl ⟨hPc, hWq', hR', hF'⟩)))⟩
     · refine ⟨by rw [hDm']; exact hLayout,
-        Or.inr (Or.inl (Or.inr (Or.inl ⟨hPc', ?_, hWq, hRst, hBioF⟩)))⟩
+        Or.inr (Or.inl (Or.inr (Or.inr (Or.inl ⟨hPc', ?_, hWq, hRst, hBioF⟩))))⟩
       rw [hReg', regFile_get_set_same _ (by decide)]; decide
-  · -- PC 1 (`0x04`): `SW x0, 0(s0)` (`SFR_CTRL := 0`)
+  · -- PC 1 (`0x304`): `SW x0, 0(s0)` (`SFR_CTRL := 0`)
     have hFwd := fun envS => stage1Step_mmio_sw (env := envS) (i := 1) (by decide) hLayout.1 hPc
       rfl (by rw [hS0]; decide) (by decide) hBioCtrl
     rcases fiveCoreStep_elim_bioWrite (by decide) hPc hBioCtrl hAlCtrl hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, hBusWr⟩
     · have ⟨hF', hR', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inl ⟨hPc, hS0, hWq', hR', hF'⟩)))⟩
+      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inl ⟨hPc, hS0, hWq', hR', hF'⟩))))⟩
     · cases hBusWr with
       | store _ _ _ _ =>
         have hWq' : OnlyCtrl0Wq (bus.wq ++ [(bus.next, .write {
@@ -762,39 +773,40 @@ private theorem phase1_step {env : MmioEnv 32} {x : BitVec 32}
           rcases he with hO | rfl
           · exact hWq e hO
           · rw [regFile_get_x0]; rfl
-        exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
-          ⟨hPc', by rw [hReg', hS0], hWq', hRst, hBioF⟩))))⟩
-  · -- PC 2 (`0x08`, `scrub_poll`): `LW t0, 0x40(s0)` (`SFR_EVENT_STATUS`)
+        exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl
+          ⟨hPc', by rw [hReg', hS0], hWq', hRst, hBioF⟩)))))⟩
+  · -- PC 2 (`0x308`, `scrub_poll`): `LW t0, 0x40(s0)` (`SFR_EVENT_STATUS`)
     have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 2) (by decide) hLayout.1 hPc
       rfl (by rw [hS0]; decide) hAlEv hBioEv
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hBioEv hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
     · have ⟨hF', hR', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inl ⟨hPc, hS0, hWq', hR', hF'⟩))))⟩
+      exact ⟨hLayout,
+        Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl ⟨hPc, hS0, hWq', hR', hF'⟩)))))⟩
     · have ⟨_, hRv, hb', hbio'⟩ := ambaBus_load_eventStatus hBusRd
       subst hb'; subst hbio'
-      exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl
+      exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
         ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], hWq, hRst, hBioF,
-          fun h0 => by rw [hReg', regFile_get_set_same _ (by decide), hRv] at h0; exact h0⟩)))))⟩
-  · -- PC 3 (`0x0C`): `ANDI t0, t0, 3`
+          fun h0 => by rw [hReg', regFile_get_set_same _ (by decide), hRv] at h0; exact h0⟩))))))⟩
+  · -- PC 3 (`0x30C`): `ANDI t0, t0, 3`
     have hFwd := fun envS => stage1Step_andi (env := envS) (i := 3) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · have ⟨hF', hR', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl
-        ⟨hPc, hS0, hWq', hR', hF', fun h0 => hSn' ⟨rfl, rfl, hEvImp h0⟩⟩)))))⟩
-    · exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr
+      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
+        ⟨hPc, hS0, hWq', hR', hF', fun h0 => hSn' ⟨rfl, rfl, hEvImp h0⟩⟩))))))⟩
+    · exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], hWq, hRst, hBioF,
-          fun h0 => by rw [hReg', regFile_get_set_same _ (by decide)] at h0; exact hEvImp h0⟩)))))⟩
-  · -- PC 4 (`0x10`): `BNE t0, x0, -8` (-> `2` if `t0 != 0`, else `5`)
+          fun h0 => by rw [hReg', regFile_get_set_same _ (by decide)] at h0; exact hEvImp h0⟩))))))⟩
+  · -- PC 4 (`0x310`): `BNE t0, x0, -8` (-> `2` if `t0 != 0`, else `5`)
     have hP4t : vexStage1Pc 4 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 2 := by decide
     have hFwd := fun envS => stage1Step_br (env := envS) (i := 4) (by decide) .bne hPc rfl
       (fun _ => by rw [hP4t]; decide)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · have ⟨hF', hR', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr
-        ⟨hPc, hS0, hWq', hR', hF', fun h0 => hSn' ⟨rfl, rfl, hT0Imp h0⟩⟩)))))⟩
+      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+        ⟨hPc, hS0, hWq', hR', hF', fun h0 => hSn' ⟨rfl, rfl, hT0Imp h0⟩⟩))))))⟩
     · refine ⟨by rw [hDm']; exact hLayout, ?_⟩
       by_cases hZ : vex.mach.data.regs.get .t0 = 0#32
       · have hCond : BrKind.bne.eval (vex.mach.data.regs.get .t0) (vex.mach.data.regs.get .x0) =
@@ -805,8 +817,8 @@ private theorem phase1_step {env : MmioEnv 32} {x : BitVec 32}
       · have hCond : BrKind.bne.eval (vex.mach.data.regs.get .t0) (vex.mach.data.regs.get .x0) =
             true := by rw [regFile_get_x0]; exact bne_iff_ne.mpr hZ
         simp only [hCond, ↓reduceIte, hP4t] at hPc'
-        exact Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
-          ⟨hPc', by rw [hReg', hS0], hWq, hRst, hBioF⟩))))
+        exact Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl
+          ⟨hPc', by rw [hReg', hS0], hWq, hRst, hBioF⟩)))))
 
 private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
     {BioInv : Bool → BioSystem → Prop} {fc fc' : FiveCoreState}
@@ -832,7 +844,7 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
         ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], ?_,
           hWq, hRst, hBioF, hSnap⟩))))⟩
       rw [hReg', regFile_get_set_same _ (by decide)]; decide
-  · -- PC 6 (`0x18`): `ADDI a1, a1, 0xB8` (`a1 := VEX_RODATA_PC = coreRodataBase 0`)
+  · -- PC 6 (`0x318`): `ADDI a1, a1, 0x3BC` (`a1 := VEX_RODATA_PC = coreRodataBase 0`)
     have hFwd := fun envS => stage1Step_addi (env := envS) (i := 6) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
@@ -844,7 +856,7 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
           hWq, hRst, hBioF, fun _ h0 => absurd h0 (Nat.not_lt_zero _), hSnap⟩)))))⟩
       rw [hReg', regFile_get_set_same _ (by decide), hA1]; decide
   · -- PC `7 + 3*cid`: `LUI a0, 0x50125 + cid`
-    have hIdx : 7 + 3 * cid.val < 46 := by have := cid.isLt; omega
+    have hIdx : 7 + 3 * cid.val < 47 := by have := cid.isLt; omega
     have hFwd := fun envS =>
       stage1Step_lui (env := envS) (i := 7 + 3 * cid.val) hIdx hPc (core_ins_exact cid).1
     rcases fiveCoreStep_elim_noMmio hIdx hPc hFwd hStep with
@@ -861,7 +873,7 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
           by rw [hReg', regFile_get_set_same _ (by decide), hCP.2.2.2.2.2.2.2.2.1],
           hWq, hRst, hBioF, hLd, hSnap⟩))))))⟩
   · -- PC `8 + 3*cid`: `ADDI a2, x0, len`
-    have hIdx : 8 + 3 * cid.val < 46 := by have := cid.isLt; omega
+    have hIdx : 8 + 3 * cid.val < 47 := by have := cid.isLt; omega
     have hFwd := fun envS =>
       stage1Step_addi (env := envS) (i := 8 + 3 * cid.val) hIdx hPc (core_ins_exact cid).2.1
     rcases fiveCoreStep_elim_noMmio hIdx hPc hFwd hStep with
@@ -883,7 +895,7 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
           by rw [hReg', regFile_get_set_same _ (by decide), hA2Val],
           hWq, hRst, hBioF, hLd, hSnap⟩)))))))⟩
   · -- PC `9 + 3*cid`: `JAL ra, load_verify`
-    have hIdx : 9 + 3 * cid.val < 46 := by have := cid.isLt; omega
+    have hIdx : 9 + 3 * cid.val < 47 := by have := cid.isLt; omega
     have hCP := core_all_props cid
     have hTgt := hCP.2.2.2.2.2.2.2.2.2.2.1
     have hLnk := hCP.2.2.2.2.2.2.2.2.2.2.2.1
@@ -920,13 +932,13 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
       have hBioInit' := bioDisabledFrame_trans hCallF hBioF'
       have hSnVal : (bus'.pclkSnap.eventStatus &&& 3#32) = 0#32 :=
         hSn' ⟨hCallF.2.2.2.1, hCallF.2.2.2.2.1, hCallSn⟩
-      have hRetNe : ∀ j, 33 ≤ j → j < 46 → pc64 (coreRetPc cid) ≠ pc64 (vexStage1Pc j) := by
+      have hRetNe : ∀ j, 34 ≤ j → j < 47 → pc64 (coreRetPc cid) ≠ pc64 (vexStage1Pc j) := by
         intro j hj1 hj2 hEq
         have h32 := congrArg (fun p => p.toBitVec.setWidth 32) hEq
         rw [pc32_pc64, pc32_pc64] at h32
         have hN := congrArg BitVec.toNat h32
         rw [vexStage1Pc_toNat j hj2] at hN
-        have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
+        have hC : VEX_STAGE1_CODE_PC.toNat = 0x6002_0300 := by decide
         have hRetLt := hCP.2.2.2.2.2.1
         omega
       rcases hPcSt' with
@@ -934,7 +946,6 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
         ⟨_, _, hP, _⟩ | ⟨_, _, _, hP, _⟩ | ⟨_, _, _, hP, _⟩ | ⟨_, _, _, hP, _⟩ |
         ⟨_, _, hP, _⟩ | ⟨_, _, hP, _⟩ | ⟨_, _, hP, _⟩ | ⟨_, _, hP, _⟩ |
         ⟨hP, _⟩ | ⟨_, hA1', _, hDone', hWq'⟩
-      · exact absurd (hAtRet.symm.trans hP) (hRetNe 33 (by omega) (by omega))
       · exact absurd (hAtRet.symm.trans hP) (hRetNe 34 (by omega) (by omega))
       · exact absurd (hAtRet.symm.trans hP) (hRetNe 35 (by omega) (by omega))
       · exact absurd (hAtRet.symm.trans hP) (hRetNe 36 (by omega) (by omega))
@@ -947,6 +958,7 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
       · exact absurd (hAtRet.symm.trans hP) (hRetNe 43 (by omega) (by omega))
       · exact absurd (hAtRet.symm.trans hP) (hRetNe 44 (by omega) (by omega))
       · exact absurd (hAtRet.symm.trans hP) (hRetNe 45 (by omega) (by omega))
+      · exact absurd (hAtRet.symm.trans hP) (hRetNe 46 (by omega) (by omega))
       · have hLdNext := coresLoadedBefore_succ hCallLd hOth' hDone'
         rcases coreId_cases cid with rfl | rfl | rfl | rfl
         · exact Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
@@ -987,6 +999,7 @@ private theorem phase3_step {env : MmioEnv 32} {x : BitVec 32}
     ⟨hPc, hS0, hP3b, hNe0⟩ |
     ⟨hPc, hS0, hRun⟩ |
     ⟨hPc, hS0, hS1, hRun⟩ |
+    ⟨hPc, hS0, hS1, hT1, hRun⟩ |
     ⟨hPc, hS0, hS1, hT0, hRun⟩
   · -- PC 19 (`0x4C`): `ADDI t0, x0, 0xFF`
     have hFwd := fun envS => stage1Step_addi (env := envS) (i := 19) (by decide) hPc rfl
@@ -1064,7 +1077,7 @@ private theorem phase3_step {env : MmioEnv 32} {x : BitVec 32}
         simp only [hCond, Bool.false_eq_true, ↓reduceIte] at hPc'
         exact Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨hPc', by rw [hReg', hS0], hNe0 hZ⟩)))))))))
-  · -- PC 24 (`0x60`): `LUI s1, 0x61010`
+  · -- PC 24 (`0x360`): `LUI s1, 0x61010` (`FIVE_CORE_RESULT_BASE`)
     have hFwd := fun envS => stage1Step_lui (env := envS) (i := 24) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
@@ -1074,25 +1087,38 @@ private theorem phase3_step {env : MmioEnv 32} {x : BitVec 32}
         (Or.inr (Or.inr (Or.inr (Or.inl ⟨hPc',
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], ?_, hRun⟩))))))))))⟩
       rw [hReg', regFile_get_set_same _ (by decide)]; decide
-  · -- PC 25 (`0x64`): `LW t0, 0(s1)` (load seed `x`)
-    have hFwd := fun envS => stage1Step_mem_lw (env := envS) (i := 25) (by decide) hPc rfl
-      (by rw [hS1]; exact BitVec.add_zero _) (by decide) hLayout.2.2.1
+  · -- PC 25 (`0x364`): `LUI t1, 0x60020` (`BOOT1_START`)
+    have hFwd := fun envS => stage1Step_lui (env := envS) (i := 25) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         (Or.inr (Or.inl ⟨hPc, hS0, hS1, runningPreSeed_tau_step hC hRun hTau⟩))))))))))⟩
+    · refine ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr
+        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨hPc',
+          by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
+          by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1], ?_, hRun⟩)))))))))))⟩
+      rw [hReg', regFile_get_set_same _ (by decide)]; decide
+  · -- PC 26 (`0x368`): `LW t0, 0x500(t1)` (load RRAM seed `x` from `FIVE_CORE_SEED_ADDR`)
+    have hFwd := fun envS => stage1Step_mem_lw (env := envS) (i := 26) (by decide) hPc rfl
+      (by rw [hT1]; decide) (by decide) hLayout.2.2.1
+    rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
+      ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
+    · exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+        (Or.inr (Or.inr (Or.inl ⟨hPc, hS0, hS1, hT1,
+          runningPreSeed_tau_step hC hRun hTau⟩)))))))))))⟩
     · exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inr (Or.inr ⟨hPc',
+        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨hPc',
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
-          by rw [hReg', regFile_get_set_same _ (by decide)], hRun⟩))))))))))⟩
-  · -- PC 26 (`0x68`): `SW t0, 0x10(s0)` (`SFR_TXF0 := x`)
-    have hFwd := fun envS => stage1Step_mmio_sw (env := envS) (i := 26) (by decide) hLayout.1 hPc
+          by rw [hReg', regFile_get_set_same _ (by decide)], hRun⟩)))))))))))⟩
+  · -- PC 27 (`0x36C`): `SW t0, 0x10(s0)` (`SFR_TXF0 := x`)
+    have hFwd := fun envS => stage1Step_mmio_sw (env := envS) (i := 27) (by decide) hLayout.1 hPc
       rfl (by rw [hS0]; decide) (by decide) hBioTxf
     rcases fiveCoreStep_elim_bioWrite (by decide) hPc hBioTxf hAlTxf hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, hBusWr⟩
     · exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr ⟨hPc, hS0, hS1, hT0, runningPreSeed_tau_step hC hRun hTau⟩))))))))))⟩
+        (Or.inr (Or.inr (Or.inr ⟨hPc, hS0, hS1, hT0,
+          runningPreSeed_tau_step hC hRun hTau⟩)))))))))))⟩
     · cases hBusWr with
       | store _ _ _ _ =>
         rcases hRun with ⟨hWq0, hRst0, hInv0, hSn0⟩
@@ -1120,8 +1146,8 @@ private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
     ⟨hPc, hS0, hS1, hRdy⟩ |
     ⟨hPc, hS1, hA0⟩ |
     ⟨hPc, hA0, hRes⟩
-  · -- PC 27 (`0x6C`, `done_poll`): `LW t0, 0x40(s0)`
-    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 27) (by decide) hLayout.1 hPc
+  · -- PC 28 (`0x370`, `done_poll`): `LW t0, 0x40(s0)`
+    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 28) (by decide) hLayout.1 hPc
       rfl (by rw [hS0]; decide) hAlEv hBioEv
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hBioEv hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
@@ -1138,8 +1164,8 @@ private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
       · rw [hSn0] at hB0; cases hB0
       · have ⟨hEv0, hFd⟩ := hSnImp hB0
         exact ⟨hWq, hRst, hInv, hEv0, hFd⟩
-  · -- PC 28 (`0x70`): `ANDI t0, t0, 1`
-    have hFwd := fun envS => stage1Step_andi (env := envS) (i := 28) (by decide) hPc rfl
+  · -- PC 29 (`0x374`): `ANDI t0, t0, 1`
+    have hFwd := fun envS => stage1Step_andi (env := envS) (i := 29) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
@@ -1151,10 +1177,10 @@ private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
       rw [hReg', regFile_get_set_same _ (by decide)]
       intro hNe
       exact hBit0 ((bv32_and1_ne_zero_iff (vex.mach.data.regs.get .t0)).mp hNe)
-  · -- PC 29 (`0x74`): `BEQ t0, x0, -8` (-> `27` if `t0 == 0`, else `30`)
-    have hP29t : vexStage1Pc 29 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 27 := by decide
-    have hFwd := fun envS => stage1Step_br (env := envS) (i := 29) (by decide) .beq hPc rfl
-      (fun _ => by rw [hP29t]; decide)
+  · -- PC 30 (`0x378`): `BEQ t0, x0, -8` (-> `28` if `t0 == 0`, else `31`)
+    have hP30t : vexStage1Pc 30 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 28 := by decide
+    have hFwd := fun envS => stage1Step_br (env := envS) (i := 30) (by decide) .beq hPc rfl
+      (fun _ => by rw [hP30t]; decide)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
@@ -1164,7 +1190,7 @@ private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
       by_cases hZ : vex.mach.data.regs.get .t0 = 0#32
       · have hCond : BrKind.beq.eval (vex.mach.data.regs.get .t0) (vex.mach.data.regs.get .x0) =
             true := by rw [hZ, regFile_get_x0]; decide
-        simp only [hCond, ↓reduceIte, hP29t] at hPc'
+        simp only [hCond, ↓reduceIte, hP30t] at hPc'
         exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨hPc', by rw [hReg', hS0], by rw [hReg', hS1], hP4b⟩))))
       · have hCond : BrKind.beq.eval (vex.mach.data.regs.get .t0) (vex.mach.data.regs.get .x0) =
@@ -1172,8 +1198,8 @@ private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
         simp only [hCond, Bool.false_eq_true, ↓reduceIte] at hPc'
         exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨hPc', by rw [hReg', hS0], by rw [hReg', hS1], hNe0 hZ⟩)))))))
-  · -- PC 30 (`0x78`, `readback`): `LW a0, 0x20(s0)` (`SFR_RXF0`)
-    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 30) (by decide) hLayout.1 hPc
+  · -- PC 31 (`0x37C`, `readback`): `LW a0, 0x20(s0)` (`SFR_RXF0`)
+    have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 31) (by decide) hLayout.1 hPc
       rfl (by rw [hS0]; decide) hAlRxf hBioRxf
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hBioRxf hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
@@ -1188,9 +1214,9 @@ private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
       exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         (Or.inr (Or.inl ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
           by rw [hReg', regFile_get_set_same _ (by decide), hRvEq]⟩))))))))⟩
-  · -- PC 31 (`0x7C`): `SW a0, 4(s1)` (`FIVE_CORE_RESULT_ADDR := fiveCoreSpec x`)
+  · -- PC 32 (`0x380`): `SW a0, 4(s1)` (`FIVE_CORE_RESULT_ADDR := fiveCoreSpec x`)
     rcases hLayout.2.2.2 with ⟨r0, hR0⟩
-    have hFwd := fun envS => stage1Step_mem_sw (env := envS) (i := 31) (by decide) hPc rfl
+    have hFwd := fun envS => stage1Step_mem_sw (env := envS) (i := 32) (by decide) hPc rfl
       (by rw [hS1]; decide) (by decide) hR0
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, _⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
@@ -1200,17 +1226,17 @@ private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
       have ⟨hL', hRes'⟩ := fiveCoreMemLayout_store_result (v := fiveCoreSpec x) hLayout
       exact ⟨by rw [hDm']; exact hL', Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         (Or.inr (Or.inr ⟨hPc', by rw [hReg', hA0], by rw [hDm']; exact hRes'⟩))))))))⟩
-  · -- PC 32 (`0x80`, `VEX_DONE_PC`): `BEQ x0, x0, 0` (clean park!)
-    have hP32t : vexStage1Pc 32 + (0 : Int64).toBitVec.setWidth 32 = vexStage1Pc 32 := by decide
-    have hFwd := fun envS => stage1Step_br (env := envS) (i := 32) (by decide) .beq hPc rfl
-      (fun _ => by rw [hP32t]; decide)
+  · -- PC 33 (`0x384`, `VEX_DONE_PC`): `BEQ x0, x0, 0` (clean park!)
+    have hP33t : vexStage1Pc 33 + (0 : Int64).toBitVec.setWidth 32 = vexStage1Pc 33 := by decide
+    have hFwd := fun envS => stage1Step_br (env := envS) (i := 33) (by decide) .beq hPc rfl
+      (fun _ => by rw [hP33t]; decide)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, _⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         ⟨hPc, hA0, hRes⟩))))))))⟩
     · have hCond : BrKind.beq.eval (vex.mach.data.regs.get .x0) (vex.mach.data.regs.get .x0) =
           true := by rw [regFile_get_x0]; decide
-      simp only [hCond, ↓reduceIte, hP32t] at hPc'
+      simp only [hCond, ↓reduceIte, hP33t] at hPc'
       exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         (Or.inr (Or.inr ⟨hPc', by rw [hReg', hA0], by rw [hDm']; exact hRes⟩))))))))⟩
 
@@ -1260,20 +1286,21 @@ public theorem fiveCore_vexStage1_safety {env : MmioEnv 32}
   rcases fc with ⟨vex, bus, bio⟩
   rcases hInv with ⟨hL, hB⟩
   refine ⟨hL, fun hDonePc => ?_⟩
-  have hPcNe : ∀ i : Nat, i < 46 → i ≠ 32 → pc64 VEX_DONE_PC ≠ pc64 (vexStage1Pc i) := by
+  have hPcNe : ∀ i : Nat, i < 47 → i ≠ 33 → pc64 VEX_DONE_PC ≠ pc64 (vexStage1Pc i) := by
     intro i hi hne hEq
     have h32 := congrArg (fun p => p.toBitVec.setWidth 32) hEq
     rw [pc32_pc64, pc32_pc64] at h32
     have hN := congrArg BitVec.toNat h32
     rw [vexStage1Pc_toNat i hi] at hN
-    have hD : VEX_DONE_PC.toNat = 0x6002_0080 := by decide
-    have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
+    have hD : VEX_DONE_PC.toNat = 0x6002_0384 := by decide
+    have hC : VEX_STAGE1_CODE_PC.toNat = 0x6002_0300 := by decide
     omega
   rcases hB with ⟨_, hP32⟩ | hP1 | hP2 | hP3 | hP4
   · have hEq : VEX_DONE_PC = BOOT1_START := by
       rw [← hP32]; unfold pc32; rw [hDonePc, pc32_pc64]
     exact absurd hEq (by decide)
-  · rcases hP1 with ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩
+  · rcases hP1 with ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩
+    · exact absurd (hDonePc.symm.trans hP) (by decide)
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 0 (by omega) (by omega))
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 1 (by omega) (by omega))
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 2 (by omega) (by omega))
@@ -1294,7 +1321,6 @@ public theorem fiveCore_vexStage1_safety {env : MmioEnv 32}
         ⟨_, _, hP, _⟩ | ⟨_, _, _, hP, _⟩ | ⟨_, _, _, hP, _⟩ | ⟨_, _, _, hP, _⟩ |
         ⟨_, _, hP, _⟩ | ⟨_, _, hP, _⟩ | ⟨_, _, hP, _⟩ | ⟨_, _, hP, _⟩ |
         ⟨hP, _⟩ | ⟨hP, _⟩
-      · exact absurd (hDonePc.symm.trans hP) (hPcNe 33 (by omega) (by omega))
       · exact absurd (hDonePc.symm.trans hP) (hPcNe 34 (by omega) (by omega))
       · exact absurd (hDonePc.symm.trans hP) (hPcNe 35 (by omega) (by omega))
       · exact absurd (hDonePc.symm.trans hP) (hPcNe 36 (by omega) (by omega))
@@ -1307,8 +1333,10 @@ public theorem fiveCore_vexStage1_safety {env : MmioEnv 32}
       · exact absurd (hDonePc.symm.trans hP) (hPcNe 43 (by omega) (by omega))
       · exact absurd (hDonePc.symm.trans hP) (hPcNe 44 (by omega) (by omega))
       · exact absurd (hDonePc.symm.trans hP) (hPcNe 45 (by omega) (by omega))
+      · exact absurd (hDonePc.symm.trans hP) (hPcNe 46 (by omega) (by omega))
       · exact absurd hP hNR
-  · rcases hP3 with ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩
+  · rcases hP3 with
+      ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 19 (by omega) (by omega))
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 20 (by omega) (by omega))
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 21 (by omega) (by omega))
@@ -1317,12 +1345,13 @@ public theorem fiveCore_vexStage1_safety {env : MmioEnv 32}
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 24 (by omega) (by omega))
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 25 (by omega) (by omega))
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 26 (by omega) (by omega))
-  · rcases hP4 with ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨_, hA0, hRes⟩
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 27 (by omega) (by omega))
+  · rcases hP4 with ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨hP, _⟩ | ⟨_, hA0, hRes⟩
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 28 (by omega) (by omega))
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 29 (by omega) (by omega))
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 30 (by omega) (by omega))
     · exact absurd (hDonePc.symm.trans hP) (hPcNe 31 (by omega) (by omega))
+    · exact absurd (hDonePc.symm.trans hP) (hPcNe 32 (by omega) (by omega))
     · exact ⟨hA0, hRes⟩
 
 /-- **Master Safety Theorem (`fiveCore_vexStage1_done_correct`):**
@@ -1364,9 +1393,9 @@ private theorem load_core_call_reaches {env : MmioEnv 32} {x : BitVec 32}
       BioDisabledFrame BioSystem.init bio' ∧
       CoresLoadedBefore (cid.val + 1) bio' := by
   have hCP := core_all_props cid
-  have hI7 : 7 + 3 * cid.val < 46 := by have := cid.isLt; omega
-  have hI8 : 8 + 3 * cid.val < 46 := by have := cid.isLt; omega
-  have hI9 : 9 + 3 * cid.val < 46 := by have := cid.isLt; omega
+  have hI7 : 7 + 3 * cid.val < 47 := by have := cid.isLt; omega
+  have hI8 : 8 + 3 * cid.val < 47 := by have := cid.isLt; omega
+  have hI9 : 9 + 3 * cid.val < 47 := by have := cid.isLt; omega
   obtain ⟨v1, hS1, hPc1, hReg1, hDm1⟩ := step_noMmio_ex (bus := bus) (bio := bio)
     (stage1Step_lui hI7 hPc (core_ins_exact cid).1)
   rw [hCP.2.2.2.2.2.2.1] at hPc1
@@ -1431,15 +1460,17 @@ private theorem reaches_phase1_to_core0 {env : MmioEnv 32} {initRams : Vec4 Imem
     rw [hBio0]
     exact ⟨fun ⟨n, hn⟩ => by match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl,
       rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => ⟨rfl, rfl⟩⟩
-  have hPc0' : vex0.mach.pc = pc64 (vexStage1Pc 0) := by
-    rw [hPc0]; exact congrArg pc64 (by decide)
+  obtain ⟨v0, hStepTr, hPcTr, _, hDm0⟩ := step_noMmio_ex (bus := bus0) (bio := bio0)
+    (stage1Step_trampoline hPc0)
+  have hPc0' : v0.mach.pc = pc64 (vexStage1Pc 0) := by
+    rw [hPcTr]; exact congrArg pc64 (by decide)
   obtain ⟨v1, hStep0, hPc1, hReg1, hDm1⟩ := step_noMmio_ex (bus := bus0) (bio := bio0)
     (stage1Step_lui (i := 0) (by decide) hPc0' rfl)
   have hPc1' : v1.mach.pc = pc64 (vexStage1Pc 1) := by rw [hPc1]; exact congrArg pc64 (by decide)
   have hV1S0 : v1.mach.data.regs.get .s0 = HW_BIO_BDMA_BASE := by
     rw [hReg1, regFile_get_set_same _ (by decide)]; decide
   have hM1 := stage1Step_mmio_sw (env := env) (st := v1) (i := 1) (by decide)
-    (by rw [hDm1]; exact hLayout.1) hPc1' rfl (by rw [hV1S0]; decide) (by decide) hBioCtrl
+    (by rw [hDm1, hDm0]; exact hLayout.1) hPc1' rfl (by rw [hV1S0]; decide) (by decide) hBioCtrl
   rw [regFile_get_x0] at hM1
   obtain ⟨v2, b2, hStep1, hPc2, hReg2, hDm2, hB2Wq0, hB2Rst, _, _⟩ :=
     step_bioWrite_ex (bus := bus0) (bio := bio0) hBioCtrl hAlCtrl hM1
@@ -1468,7 +1499,8 @@ private theorem reaches_phase1_to_core0 {env : MmioEnv 32} {initRams : Vec4 Imem
   have hEvZ1 : b4.pclkSnap.eventStatus = 0#32 :=
     hostReadEvents_zero_of_reset hBioF1.2.2.2.1 hBioF1.2.2.2.2.1
   have hM2 := stage1Step_mmio_lw (env := overrideBioRead env 0#32) (st := v2) (i := 2) (by decide)
-    (by rw [hDm2, hDm1]; exact hLayout.1) hPc2' rfl (by rw [hReg2, hV1S0]; decide) hAlEv hBioEv
+    (by rw [hDm2, hDm1, hDm0]; exact hLayout.1) hPc2' rfl (by rw [hReg2, hV1S0]; decide)
+    hAlEv hBioEv
   rw [overrideBioRead_bio32 env 0#32 v2.tick hBioEv] at hM2
   have hBusRd2 : AmbaBusStep (b4, bio1)
       (.load HW_BIO_SFR_EVENT_STATUS 32 0#32 true) (b4, bio1) := by
@@ -1498,10 +1530,10 @@ private theorem reaches_phase1_to_core0 {env : MmioEnv 32} {initRams : Vec4 Imem
   obtain ⟨v7, hStep6, hPc7, hReg7, hDm7⟩ := step_noMmio_ex (bus := b4) (bio := bio1)
     (stage1Step_addi (i := 6) (by decide) hPc6' rfl)
   refine ⟨v7, b4, bio1,
-    .step hStep0 (.step hStep1 (.step hStepC0 (.step hStepSn1
-      (.step hStep2 (.step hStep3 (.step hStep4 (.step hStep5 (.step hStep6 (.refl _))))))))),
+    .step hStepTr (.step hStep0 (.step hStep1 (.step hStepC0 (.step hStepSn1
+      (.step hStep2 (.step hStep3 (.step hStep4 (.step hStep5 (.step hStep6 (.refl _)))))))))),
     by rw [hPc7]; exact congrArg pc64 (by decide),
-    hDm7.trans (hDm6.trans (hDm5.trans (hDm4.trans (hDm3.trans (hDm2.trans hDm1))))),
+    hDm7.trans (hDm6.trans (hDm5.trans (hDm4.trans (hDm3.trans (hDm2.trans (hDm1.trans hDm0)))))),
     by
       rw [hReg7, regFile_get_set_of_ne _ (by decide), hReg6, regFile_get_set_of_ne _ (by decide),
           hReg5, hReg4, regFile_get_set_of_ne _ (by decide), hReg3,
@@ -1614,36 +1646,44 @@ private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
       false := by rw [regFile_get_x0]; exact beq_false_of_ne hV23Ne0
   simp only [hCond23, Bool.false_eq_true, ↓reduceIte, hP23f] at hM23
   obtain ⟨v24, hStep23, hPc24, hReg24, hDm24⟩ := step_noMmio_ex (bus := bSnR) (bio := bio2) hM23
-  -- Seed load & push: PC 24..26 + commit `SFR_TXF0 := x`
+  -- Seed load & push: PC 24..27 + commit `SFR_TXF0 := x`
   obtain ⟨v25, hStep24, hPc25, hReg25, hDm25⟩ := step_noMmio_ex (bus := bSnR) (bio := bio2)
     (stage1Step_lui (i := 24) (by decide) hPc24 rfl)
   have hPc25' : v25.mach.pc = pc64 (vexStage1Pc 25) := by
     rw [hPc25]; exact congrArg pc64 (by decide)
-  have hV25S1 : v25.mach.data.regs.get .s1 = FIVE_CORE_SEED_ADDR := by
+  have hV25S1 : v25.mach.data.regs.get .s1 = FIVE_CORE_RESULT_BASE := by
     rw [hReg25, regFile_get_set_same _ (by decide)]; decide
-  have hDm25Eq : v25.mach.data.dmem = v19.mach.data.dmem :=
-    hDm25.trans (hDm24.trans (hDm23.trans (hDm22.trans hDm21Eq)))
-  obtain ⟨v26, hStep25, hPc26, hReg26, hDm26⟩ := step_noMmio_ex (bus := bSnR) (bio := bio2)
-    (stage1Step_mem_lw (i := 25) (by decide) (addr := FIVE_CORE_SEED_ADDR) hPc25' rfl
-      (by rw [hV25S1]; decide) (by decide) (by rw [hDm25Eq]; exact hLay19.2.2.1))
-  have hPc26' : v26.mach.pc = pc64 (vexStage1Pc 26) := by
+  obtain ⟨v25b, hStep25, hPc26, hReg25b, hDm25b⟩ := step_noMmio_ex (bus := bSnR) (bio := bio2)
+    (stage1Step_lui (i := 25) (by decide) hPc25' rfl)
+  have hPc26' : v25b.mach.pc = pc64 (vexStage1Pc 26) := by
     rw [hPc26]; exact congrArg pc64 (by decide)
+  have hV25bT1 : v25b.mach.data.regs.get .t1 = BOOT1_START := by
+    rw [hReg25b, regFile_get_set_same _ (by decide)]; decide
+  have hDm25bEq : v25b.mach.data.dmem = v19.mach.data.dmem :=
+    hDm25b.trans (hDm25.trans (hDm24.trans (hDm23.trans (hDm22.trans hDm21Eq))))
+  obtain ⟨v26, hStep26, hPc27, hReg26, hDm26⟩ := step_noMmio_ex (bus := bSnR) (bio := bio2)
+    (stage1Step_mem_lw (i := 26) (by decide) (addr := FIVE_CORE_SEED_ADDR) hPc26' rfl
+      (by rw [hV25bT1]; decide) (by decide) (by rw [hDm25bEq]; exact hLay19.2.2.1))
+  have hPc27' : v26.mach.pc = pc64 (vexStage1Pc 27) := by
+    rw [hPc27]; exact congrArg pc64 (by decide)
   have hV26S0 : v26.mach.data.regs.get .s0 = HW_BIO_BDMA_BASE := by
-    rw [hReg26, regFile_get_set_of_ne _ (by decide), hReg25, regFile_get_set_of_ne _ (by decide),
-        hReg24, hReg23, regFile_get_set_of_ne _ (by decide), hReg22,
-        regFile_get_set_of_ne _ (by decide), hReg21, hV20S0]
-  have hV26S1 : v26.mach.data.regs.get .s1 = FIVE_CORE_SEED_ADDR := by
-    rw [hReg26, regFile_get_set_of_ne _ (by decide), hV25S1]
+    rw [hReg26, regFile_get_set_of_ne _ (by decide), hReg25b, regFile_get_set_of_ne _ (by decide),
+        hReg25, regFile_get_set_of_ne _ (by decide), hReg24, hReg23,
+        regFile_get_set_of_ne _ (by decide), hReg22, regFile_get_set_of_ne _ (by decide),
+        hReg21, hV20S0]
+  have hV26S1 : v26.mach.data.regs.get .s1 = FIVE_CORE_RESULT_BASE := by
+    rw [hReg26, regFile_get_set_of_ne _ (by decide), hReg25b, regFile_get_set_of_ne _ (by decide),
+        hV25S1]
   have hV26T0 : v26.mach.data.regs.get .t0 = x := by
     rw [hReg26, regFile_get_set_same _ (by decide)]
-  have hDm26Eq : v26.mach.data.dmem = v19.mach.data.dmem := hDm26.trans hDm25Eq
-  have hM26 := stage1Step_mmio_sw (env := env) (st := v26) (i := 26) (by decide)
-    (by rw [hDm26Eq]; exact hLay19.1) hPc26' rfl (by rw [hV26S0]; decide) (by decide) hBioTxf
-  rw [hV26T0] at hM26
-  obtain ⟨v27, b27, hStep26, hPc27, hReg27, hDm27, hB27Wq0, hB27Rst, _, _⟩ :=
-    step_bioWrite_ex (bus := bSnR) (bio := bio2) hBioTxf hAlTxf hM26
-  have hPc27' : v27.mach.pc = pc64 (vexStage1Pc 27) := by
-    rw [hPc27]; exact congrArg pc64 (by decide)
+  have hDm26Eq : v26.mach.data.dmem = v19.mach.data.dmem := hDm26.trans hDm25bEq
+  have hM27 := stage1Step_mmio_sw (env := env) (st := v26) (i := 27) (by decide)
+    (by rw [hDm26Eq]; exact hLay19.1) hPc27' rfl (by rw [hV26S0]; decide) (by decide) hBioTxf
+  rw [hV26T0] at hM27
+  obtain ⟨v27, b27, hStep27, hPc28, hReg27, hDm27, hB27Wq0, hB27Rst, _, _⟩ :=
+    step_bioWrite_ex (bus := bSnR) (bio := bio2) hBioTxf hAlTxf hM27
+  have hPc28' : v27.mach.pc = pc64 (vexStage1Pc 28) := by
+    rw [hPc28]; exact congrArg pc64 (by decide)
   have hBSnRWq : bSnR.wq = [] := by dsimp only [bSnR, bRdy, bEn]; rw [hB21Wq]; rfl
   have hB27Wq : b27.wq =
       [(bSnR.next, .write { addr := HW_BIO_SFR_TXF0, data := x, strb := 0xF#4 })] :=
@@ -1674,49 +1714,49 @@ private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
     .busTau (.refreshPclkSnap b28 bio4)
   let evD := hostReadEvents bio4
   have hDm27Eq : v27.mach.data.dmem = v19.mach.data.dmem := hDm27.trans hDm26Eq
-  have hM27 := stage1Step_mmio_lw (env := overrideBioRead env evD) (st := v27) (i := 27) (by decide)
-    (by rw [hDm27Eq]; exact hLay19.1) hPc27' rfl (by rw [hReg27, hV26S0]; decide) hAlEv hBioEv
-  rw [overrideBioRead_bio32 env evD v27.tick hBioEv] at hM27
-  have hBusRd27 : AmbaBusStep (bSnD, bio4)
+  have hM28 := stage1Step_mmio_lw (env := overrideBioRead env evD) (st := v27) (i := 28) (by decide)
+    (by rw [hDm27Eq]; exact hLay19.1) hPc28' rfl (by rw [hReg27, hV26S0]; decide) hAlEv hBioEv
+  rw [overrideBioRead_bio32 env evD v27.tick hBioEv] at hM28
+  have hBusRd28 : AmbaBusStep (bSnD, bio4)
       (.load HW_BIO_SFR_EVENT_STATUS 32 evD true) (bSnD, bio4) := by
     refine .load _ _ _ _ _ _ _ _ hBioEv ?_
     have hDec : decodeBioRead HW_BIO_SFR_EVENT_STATUS = .eventStatus := rfl
     have hAl : (HW_BIO_SFR_EVENT_STATUS &&& 3#32) = 0#32 := by decide
     simp [LoadBioSem, hAl, hDec, bSnD, snapOfBio, evD]
-  obtain ⟨v28, hStep27, hPc28, hReg28, hDm28⟩ := step_bioRead_ex hBioEv hM27 hBusRd27
-  have hPc28' : v28.mach.pc = pc64 (vexStage1Pc 28) := by
-    rw [hPc28]; exact congrArg pc64 (by decide)
-  obtain ⟨v29, hStep28, hPc29, hReg29, hDm29⟩ := step_noMmio_ex (bus := bSnD) (bio := bio4)
-    (stage1Step_andi (i := 28) (by decide) hPc28' rfl)
-  have hPc29' : v29.mach.pc = pc64 (vexStage1Pc 29) := by
+  obtain ⟨v28, hStep28, hPc29, hReg28, hDm28⟩ := step_bioRead_ex hBioEv hM28 hBusRd28
+  have hPc29' : v28.mach.pc = pc64 (vexStage1Pc 29) := by
     rw [hPc29]; exact congrArg pc64 (by decide)
+  obtain ⟨v29, hStep29, hPc30, hReg29, hDm29⟩ := step_noMmio_ex (bus := bSnD) (bio := bio4)
+    (stage1Step_andi (i := 29) (by decide) hPc29' rfl)
+  have hPc30' : v29.mach.pc = pc64 (vexStage1Pc 30) := by
+    rw [hPc30]; exact congrArg pc64 (by decide)
   have hV29Ne0 : v29.mach.data.regs.get .t0 ≠ 0#32 := by
     rw [hReg29, regFile_get_set_same _ (by decide), hReg28, regFile_get_set_same _ (by decide)]
     exact (bv32_and1_ne_zero_iff evD).mpr
       ((hostReadEvents_getLsbD_lt24 bio4 (by decide)).trans hEv0)
-  have hP29t : vexStage1Pc 29 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 27 := by decide
-  have hP29f : vexStage1Pc 29 + 4#32 = vexStage1Pc 30 := by decide
-  have hM29 := stage1Step_br (env := env) (st := v29) (i := 29) (by decide) .beq hPc29' rfl
-    (fun _ => by rw [hP29t]; decide)
-  have hCond29 : BrKind.beq.eval (v29.mach.data.regs.get .t0) (v29.mach.data.regs.get .x0) =
+  have hP30t : vexStage1Pc 30 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 28 := by decide
+  have hP30f : vexStage1Pc 30 + 4#32 = vexStage1Pc 31 := by decide
+  have hM30 := stage1Step_br (env := env) (st := v29) (i := 30) (by decide) .beq hPc30' rfl
+    (fun _ => by rw [hP30t]; decide)
+  have hCond30 : BrKind.beq.eval (v29.mach.data.regs.get .t0) (v29.mach.data.regs.get .x0) =
       false := by rw [regFile_get_x0]; exact beq_false_of_ne hV29Ne0
-  simp only [hCond29, Bool.false_eq_true, ↓reduceIte, hP29f] at hM29
-  obtain ⟨v30, hStep29, hPc30, hReg30, hDm30⟩ := step_noMmio_ex (bus := bSnD) (bio := bio4) hM29
+  simp only [hCond30, Bool.false_eq_true, ↓reduceIte, hP30f] at hM30
+  obtain ⟨v30, hStep30, hPc31, hReg30, hDm30⟩ := step_noMmio_ex (bus := bSnD) (bio := bio4) hM30
   have hV30S0 : v30.mach.data.regs.get .s0 = HW_BIO_BDMA_BASE := by
     rw [hReg30, hReg29, regFile_get_set_of_ne _ (by decide), hReg28,
         regFile_get_set_of_ne _ (by decide), hReg27, hV26S0]
-  have hV30S1 : v30.mach.data.regs.get .s1 = FIVE_CORE_SEED_ADDR := by
+  have hV30S1 : v30.mach.data.regs.get .s1 = FIVE_CORE_RESULT_BASE := by
     rw [hReg30, hReg29, regFile_get_set_of_ne _ (by decide), hReg28,
         regFile_get_set_of_ne _ (by decide), hReg27, hV26S1]
   have hDm30Eq : v30.mach.data.dmem = v19.mach.data.dmem :=
     hDm30.trans (hDm29.trans (hDm28.trans hDm27Eq))
   let res := fiveCoreSpec x
-  have hM30 := stage1Step_mmio_lw (env := overrideBioRead env res) (st := v30) (i := 30) (by decide)
-    (by rw [hDm30Eq]; exact hLay19.1) hPc30 rfl (by rw [hV30S0]; decide) hAlRxf hBioRxf
-  rw [overrideBioRead_bio32 env res v30.tick hBioRxf] at hM30
+  have hM31 := stage1Step_mmio_lw (env := overrideBioRead env res) (st := v30) (i := 31) (by decide)
+    (by rw [hDm30Eq]; exact hLay19.1) hPc31 rfl (by rw [hV30S0]; decide) hAlRxf hBioRxf
+  rw [overrideBioRead_bio32 env res v30.tick hBioRxf] at hM31
   let b31 : AmbaBusState :=
     { bSnD with wq := bSnD.wq ++ [(bSnD.next, .fifoPop ⟨0, by decide⟩)], next := bSnD.next + 1 }
-  have hBusRd30 : AmbaBusStep (bSnD, bio4) (.load HW_BIO_SFR_RXF0 32 res true) (b31, bio4) := by
+  have hBusRd31 : AmbaBusStep (bSnD, bio4) (.load HW_BIO_SFR_RXF0 32 res true) (b31, bio4) := by
     refine .load _ _ _ _ _ _ _ _ hBioRxf ?_
     have hDec : decodeBioRead HW_BIO_SFR_RXF0 = .rxf ⟨0, by decide⟩ := rfl
     have hAl : (HW_BIO_SFR_RXF0 &&& 3#32) = 0#32 := by decide
@@ -1724,28 +1764,28 @@ private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
     refine ⟨trivial, rfl, trivial, fun _ => ?_⟩
     change res = (bio4.shared.fifos.get ⟨0, by decide⟩).peek
     unfold BioFifo.peek; rw [hFif0]
-  obtain ⟨v31, hStep30, hPc31, hReg31, hDm31⟩ := step_bioRead_ex hBioRxf hM30 hBusRd30
-  have hPc31' : v31.mach.pc = pc64 (vexStage1Pc 31) := by
-    rw [hPc31]; exact congrArg pc64 (by decide)
+  obtain ⟨v31, hStep31, hPc32, hReg31, hDm31⟩ := step_bioRead_ex hBioRxf hM31 hBusRd31
+  have hPc32' : v31.mach.pc = pc64 (vexStage1Pc 32) := by
+    rw [hPc32]; exact congrArg pc64 (by decide)
   have hV31A0 : v31.mach.data.regs.get .a0 = res := by
     rw [hReg31, regFile_get_set_same _ (by decide)]
-  have hV31S1 : v31.mach.data.regs.get .s1 = FIVE_CORE_SEED_ADDR := by
+  have hV31S1 : v31.mach.data.regs.get .s1 = FIVE_CORE_RESULT_BASE := by
     rw [hReg31, regFile_get_set_of_ne _ (by decide), hV30S1]
   have hDm31Eq : v31.mach.data.dmem = v19.mach.data.dmem := hDm31.trans hDm30Eq
   rcases hLay19.2.2.2 with ⟨r0, hR0⟩
-  have hM31 := stage1Step_mem_sw (env := env) (st := v31) (i := 31) (by decide)
-    (addr := FIVE_CORE_RESULT_ADDR) hPc31' rfl (by rw [hV31S1]; decide) (by decide)
+  have hM32 := stage1Step_mem_sw (env := env) (st := v31) (i := 32) (by decide)
+    (addr := FIVE_CORE_RESULT_ADDR) hPc32' rfl (by rw [hV31S1]; decide) (by decide)
     (by rw [hDm31Eq]; exact hR0)
-  rw [hV31A0] at hM31
-  obtain ⟨v32, hStep31, hPc32, hReg32, hDm32⟩ := step_noMmio_ex (bus := b31) (bio := bio4) hM31
+  rw [hV31A0] at hM32
+  obtain ⟨v32, hStep32, hPc33, hReg32, hDm32⟩ := step_noMmio_ex (bus := b31) (bio := bio4) hM32
   have ⟨hLay32, hRes32⟩ := fiveCoreMemLayout_store_result (v := res) hLay19
   refine ⟨(v32, b31, bio4),
     .step hStep19 (.step hStep20 (.step hStepCFF (.step hStepFinRst
       (hTraceR.trans (.step hStepSnR (.step hStep21 (.step hStep22 (.step hStep23
-        (.step hStep24 (.step hStep25 (.step hStep26 (.step hStepCTx
-          (hTraceD.trans (.step hStepSnD (.step hStep27 (.step hStep28 (.step hStep29
-            (.step hStep30 (.step hStep31 (.refl _)))))))))))))))))))),
-    by rw [hPc32]; exact congrArg pc64 (by decide),
+        (.step hStep24 (.step hStep25 (.step hStep26 (.step hStep27 (.step hStepCTx
+          (hTraceD.trans (.step hStepSnD (.step hStep28 (.step hStep29 (.step hStep30
+            (.step hStep31 (.step hStep32 (.refl _))))))))))))))))))))),
+    by rw [hPc33]; exact congrArg pc64 (by decide),
     by rw [hReg32, hV31A0],
     by rw [hDm32, hDm31Eq]; exact hRes32,
     by rw [hDm32, hDm31Eq]; exact hLay32⟩
