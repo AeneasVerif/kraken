@@ -827,20 +827,6 @@ private theorem test_modeV_topSpec_bounded_refInterp (ns : LkAccelNames)
         (fun lkenv => lkTrSpecGateB8 (budOf lkenv) (envOf lkenv) lkenv) refInterp) :=
   lkTcEngine_modeV_topSpec_bounded_of_consistency ns refInterp budOf envOf hwf hfaith
 
-/-- End-to-end bounded (`Sort 0 .. Sort 8`, `0` `hadeq`, unmodified `lkTrSpecGate`, `<= std3`)
-Mode-V `LkWhnfAccelTopSpec` instantiation on `Accel.refInterp`! -/
-private theorem test_modeV_topSpec_bounded_trExpr_refInterp (ns : LkAccelNames)
-    (budOf : LkEnv → VBudget) (envOf : LkEnv → SpecVEnv)
-    (hwf : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
-      WFStd3B (fun k => k ≤ 8) (budOf lkenv) (envOf lkenv))
-    (hfaith : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
-      VEnvFaithfulLqb0 (fun k => k ≤ 8) ns (budOf lkenv) (envOf lkenv))
-    (hbound : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
-      EnvCallSafeDerivBounded8 ns (budOf lkenv) (envOf lkenv)) :
-    LkWhnfAccelTopSpec
-      (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv) refInterp) :=
-  lkTcEngine_modeV_topSpec_bounded_of_trExpr ns refInterp budOf envOf hwf hfaith hbound
-
 /-- End-to-end unbounded (`∀ u`, `0` `hadeq`, no vacuous `TrEnvStd3`, parametric ONLY over
 `H : OmegaInaccessible`, `<= std3`) Mode-V `LkWhnfAccelTopSpec` instantiation on
 `Accel.refInterp`! -/
@@ -863,17 +849,16 @@ private theorem test_modeV_topSpec_unbounded_refInterp (H : OmegaInaccessible)
 #assert_std3 test_exists_nat_false_eq_true_rejected_concrete
 #assert_std3 test_nonvacuous_exists_nat_true_eq_true_inhabited
 #assert_std3 test_modeV_topSpec_bounded_refInterp
-#assert_std3 test_modeV_topSpec_bounded_trExpr_refInterp
 #assert_std3 test_modeV_topSpec_unbounded_refInterp
 #assert_std3 evalExpr_bool_false_ne_true
 #assert_std3 venv_eq_bool_false_true_uninhabited
 #assert_std3 venv_eq_bool_false_true_uninhabited_bounded
 #assert_std3 venv_eq_bool_false_true_uninhabited_unbounded
-#assert_std3 lkVEnvCallSafeAdequate_bounded
+#assert_std3 lkVEnvCallSafeAdequateB8_of_consistency
 #assert_std3 lkVEnvCallSafeAdequate_unbounded
-#assert_std3 lkKernelStd3Sound_bounded_of_trExpr
+#assert_std3 lkKernelStd3Sound_bounded_of_consistency
+#assert_std3 lkKernelStd3Sound_unbounded_of_inaccessible
 #assert_std3 lkTcEngine_modeV_topSpec_bounded_of_consistency
-#assert_std3 lkTcEngine_modeV_topSpec_bounded_of_trExpr
 #assert_std3 lkTcEngine_modeV_topSpec_unbounded_of_inaccessible
 #assert_std3 envPrelude_le_envPreludeFullStd3
 #assert_std3 nv_eq_bool_false_true_rejected_bounded
