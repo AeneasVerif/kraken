@@ -532,21 +532,7 @@ theorem lk_rcache16_insert_wp (Γ : Env)
                 · sym =>
                     fsteps_nogrp
                     tactic =>
-                      rename_i m2 pk hpk_eq _ hm2
-                      dsimp only [wp, vals, Arg.val]
-                      have hst := store_array64 (a := c + 128#64) (xs := vs)
-                        (i := (lkRcache16Slot key).toNat) (v := val) (m := m2) (hi := hvB)
-                        (R := LkTwoZoneInv rt H_heap' H_persist ⋆ array64 c pk ⋆ R)
-                        (by framecalc using hm2)
-                      have haddr : c + 128#64 + BitVec.ofNat 64 (8 * (lkRcache16Slot key).toNat) =
-                          c + 128#64 + lkRcache16Slot key * 8#64 := by
-                        congr 1; apply BitVec.eq_of_toNat_eq
-                        rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-                          BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                          Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
-                      rw [haddr] at hst; refine ⟨hst.1, ?_⟩
-                      have hst2 := hst.2
-                      exact hQ _ (by subst hpk_eq; framecalc using hst2)
+                      framecalc
                 · rw [getD_eq_getElem hkB, getD_eq_getElem hvB] at hev
                   by_cases hocc : ks[(lkRcache16Slot key).toNat]'hkB = 0#64
                   · simp only [hocc, ↓reduceIte] at hev; subst hev
@@ -555,21 +541,6 @@ theorem lk_rcache16_insert_wp (Γ : Env)
                     sym =>
                       fsteps_nogrp
                       tactic =>
-                        rw [wp]; dsimp only [vals, Arg.val]
-                        have hld := loadVal_array64 (a := c + 128#64) (xs := vs)
-                          (i := (lkRcache16Slot key).toNat) (m := m1) (hi := hvB)
-                          (R := LkTwoZoneInv rt (lkTwoZoneShareStep H_heap val) H_persist ⋆
-                            array64 c ks ⋆ R)
-                          (by framecalc using hm1)
-                        have haddr : c + 128#64 +
-                            BitVec.ofNat 64 (8 * (lkRcache16Slot key).toNat) =
-                            c + 128#64 + lkRcache16Slot key * 8#64 := by
-                          congr 1; apply BitVec.eq_of_toNat_eq
-                          rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-                            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                            Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
-                        rw [haddr] at hld
-                        refine ⟨vs[(lkRcache16Slot key).toNat]'hvB, hld, ?_⟩
                         apply wp_call_of_spec; refine hDec _ _ _ _ ?_; dsimp only [vals, Arg.val]
                         refine lkDecSpec_of_ready (lkDecReady_mono hc1 hev) hm1 fun _ m2 _ hm2 => ?_
                         sym => fsteps; tactic => framecalc using hm2

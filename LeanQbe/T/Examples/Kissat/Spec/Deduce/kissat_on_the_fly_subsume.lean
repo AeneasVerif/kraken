@@ -16,7 +16,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Deduce
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Reduce

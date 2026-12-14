@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
-open Std.Sat
+open Std.Internal.Sat
 open Lean.Grind
 open LeanQbe.T
 open LeanQbe.T.FC

@@ -29,7 +29,7 @@ public section
 
 namespace LeanQbe.T.Examples.BvDecideBridge
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.Examples.LratBytes

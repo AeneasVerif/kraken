@@ -36,7 +36,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Learn
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC

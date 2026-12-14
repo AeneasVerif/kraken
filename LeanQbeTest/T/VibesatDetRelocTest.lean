@@ -143,7 +143,7 @@ private def inferGuestHintsFn (cfg : RelocCfg) (tbl : SigTable) (fn : Fn) : Bloc
   let sg := (tbl.lookup fn.name).getD (mkSig [] [])
   let env0 := insertRKinds .empty 0 sg.argKinds
   let tf := reifyFunc fn.body
-  Nat.repeat (fun h => (inferFlatHints cfg tbl.lookup h [] fn.as.length env0 0 tf).1) 6 .empty
+  Nat.iterate (fun h => (inferFlatHints cfg tbl.lookup h [] fn.as.length env0 0 tf).1) 6 .empty
 
 private def checkShippedGuestDet : Bool :=
   match validLoweredRes with

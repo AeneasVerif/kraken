@@ -152,7 +152,7 @@ private theorem roundWithAccuracy_isNaN_false (s : UnpackedFloat.Sign) (m : Nat)
 
 private theorem em_shiftRight_mantissa (em : UnpackedFloat.ExtendedMantissa) :
     ∀ k : Nat, (em >>> k).mantissa = em.mantissa / 2 ^ k
-  | 0 => by simp [HShiftRight.hShiftRight, Nat.repeat]
+  | 0 => by simp [HShiftRight.hShiftRight, Nat.iterate]
   | k + 1 => by
     change (em >>> k).mantissa / 2 = em.mantissa / 2 ^ (k + 1)
     rw [em_shiftRight_mantissa em k, Nat.div_div_eq_div_mul, Nat.pow_succ]
@@ -307,7 +307,7 @@ public theorem roundWithAccuracy_overflow_bound {s : UnpackedFloat.Sign} {m : Na
         have aux : ∀ (em : UnpackedFloat.ExtendedMantissa) (k : Nat),
             (em >>> k).mantissa = em.mantissa / 2 ^ k := fun em k => by
           induction k with
-          | zero => simp [HShiftRight.hShiftRight, Nat.repeat]
+          | zero => simp [HShiftRight.hShiftRight, Nat.iterate]
           | succ k ih =>
             change (em >>> k).mantissa / 2 = em.mantissa / 2 ^ (k + 1)
             rw [ih, Nat.div_div_eq_div_mul, Nat.pow_succ]

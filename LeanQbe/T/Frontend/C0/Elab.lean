@@ -73,7 +73,7 @@ meta initialize c0ShareCommonExt :
 meta def c0ShareCommon {m : Type → Type} [Monad m] [MonadEnv m] {α : Type} (a : α) : m α := do
   let env ← getEnv
   if env.isRecordingDeps then
-    return Lean.ShareCommon.shareCommon a
+    return ShareCommon.shareCommon a
   let st := c0ShareCommonExt.getState env
   modifyEnv fun e => c0ShareCommonExt.setState e default
   let (a', st') := st.shareCommon a

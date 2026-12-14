@@ -24,7 +24,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.KissatCoreTest
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.LratBytes
 

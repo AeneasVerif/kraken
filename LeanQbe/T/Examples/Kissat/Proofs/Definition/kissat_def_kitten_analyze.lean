@@ -857,22 +857,22 @@ private theorem ana_slit_facts {scrc : List (BitVec 32)} {mv i slit : BitVec 32}
     (hi1 : (i - 1#32).toNat = i.toNat - 1)
     (hana_lt : 4224 + 5 * mv.toNat + (i - 1#32).toNat < scrc.length)
     (hslit : slit = scrc[4224 + 5 * mv.toNat + (i - 1#32).toNat]'hana_lt) :
-    (4294967295 + i.toNat) % 4294967296 = (i - 1#32).toNat ∧
-    (4224 + 5 * mv.toNat + (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32 =
+    (i.toNat - 1) = (i - 1#32).toNat ∧
+    (4224 + 5 * mv.toNat + (i.toNat - 1)) % 2 ^ 32 =
       4224 + 5 * mv.toNat + (i - 1#32).toNat ∧
-    (4224 + 5 * mv.toNat + (2 ^ 32 - 1 + i.toNat) % 2 ^ 32) % 2 ^ 32 =
+    (4224 + 5 * mv.toNat + (i.toNat - 1)) % 2 ^ 32 =
       4224 + 5 * mv.toNat + (i - 1#32).toNat ∧
-    (∀ h', scrc[(4224 + 5 * mv.toNat + (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'h' = slit) ∧
-    (∀ h', scrc[4224 + 5 * mv.toNat + (4294967295 + i.toNat) % 4294967296]'h' = slit) ∧
-    (∀ h', scrc[(4224 + 5 * mv.toNat + (2 ^ 32 - 1 + i.toNat) % 2 ^ 32) % 2 ^ 32]'h' = slit) ∧
+    (∀ h', scrc[(4224 + 5 * mv.toNat + (i.toNat - 1)) % 2 ^ 32]'h' = slit) ∧
+    (∀ h', scrc[4224 + 5 * mv.toNat + (i.toNat - 1)]'h' = slit) ∧
+    (∀ h', scrc[(4224 + 5 * mv.toNat + (i.toNat - 1)) % 2 ^ 32]'h' = slit) ∧
     (slit >>> 1#32).toNat = slit.toNat / 2 := by
   have hshr : (slit >>> 1#32).toNat = slit.toNat / 2 := by
     change (slit >>> (1 : Nat)).toNat = _; exact scr_bv32_lshr1_nat slit
   subst hslit
-  have hsub_mod : (4294967295 + i.toNat) % 4294967296 = (i - 1#32).toNat := by omega
-  have hmod1 : (4224 + 5 * mv.toNat + (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32 =
+  have hsub_mod : (i.toNat - 1) = (i - 1#32).toNat := by omega
+  have hmod1 : (4224 + 5 * mv.toNat + (i.toNat - 1)) % 2 ^ 32 =
       4224 + 5 * mv.toNat + (i - 1#32).toNat := by omega
-  have hmod2 : (4224 + 5 * mv.toNat + (2 ^ 32 - 1 + i.toNat) % 2 ^ 32) % 2 ^ 32 =
+  have hmod2 : (4224 + 5 * mv.toNat + (i.toNat - 1)) % 2 ^ 32 =
       4224 + 5 * mv.toNat + (i - 1#32).toNat := by omega
   exact ⟨hsub_mod, hmod1, hmod2,
     fun _ => by simp only [hmod1],
@@ -1127,7 +1127,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
                             have hpv_lt : slit.toNat / 2 < nv.toNat := by
                               have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                  (i.toNat - 1)) % 2 ^ 32]'(by
                                     rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
                                 by assumption
                               rwa [hslit_c1, hslit_shr] at h1
@@ -1135,8 +1135,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                                 (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]?.getD 0#32 &&&
                                   2#32) ≠ 0#32 := by
                               have h1 : (scrc[4224 + 6 * mv.toNat +
-                                  (scrc[4224 + 5 * mv.toNat +
-                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                  (scrc[4224 + 5 * mv.toNat + (i.toNat - 1)]'(by
                                       rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                     rw [hslit_c2]; exact hfl_lt_of hpv_lt) &&& 2#32) ≠ 0#32 := by
                                 assumption
@@ -1144,7 +1143,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               simpa only [hslit_c2] using h1
                             have hlv_eq : scrc[4224 + slit.toNat / 2]?.getD 0#32 = clvl := by
                               have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
-                                  (4294967295 + i.toNat) % 4294967296]'(by
+                                  (i.toNat - 1)]'(by
                                     rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                   rw [hslit_c2]; exact hlv_lt_of hpv_lt) = clvl := by assumption
                               rw [List.getElem?_eq_getElem (hlv_lt_of hpv_lt), Option.getD_some]
@@ -1168,7 +1167,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
                             have hpv_lt : slit.toNat / 2 < nv.toNat := by
                               have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                  (i.toNat - 1)) % 2 ^ 32]'(by
                                     rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
                                 by assumption
                               rwa [hslit_c1, hslit_shr] at h1
@@ -1176,8 +1175,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                                 (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]?.getD 0#32 &&&
                                   2#32) ≠ 0#32 := by
                               have h1 : (scrc[4224 + 6 * mv.toNat +
-                                  (scrc[4224 + 5 * mv.toNat +
-                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                  (scrc[4224 + 5 * mv.toNat + (i.toNat - 1)]'(by
                                       rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                     rw [hslit_c2]; exact hfl_lt_of hpv_lt) &&& 2#32) ≠ 0#32 := by
                                 assumption
@@ -1185,7 +1183,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               simpa only [hslit_c2] using h1
                             have hlv_eq : scrc[4224 + slit.toNat / 2]?.getD 0#32 = clvl := by
                               have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
-                                  (4294967295 + i.toNat) % 4294967296]'(by
+                                  (i.toNat - 1)]'(by
                                     rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                   rw [hslit_c2]; exact hlv_lt_of hpv_lt) = clvl := by assumption
                               rw [List.getElem?_eq_getElem (hlv_lt_of hpv_lt), Option.getD_some]
@@ -1194,8 +1192,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                                 scrd[4224 + mv.toNat + slit.toNat / 2]?.getD 0#32 =
                                   4294967295#32 := by
                               have h1 : (scrc.set 4212 (scrc[4212]'h4212_ltc - 1#32))[4224 +
-                                  mv.toNat + (scrc[4224 + 5 * mv.toNat +
-                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                  mv.toNat + (scrc[4224 + 5 * mv.toNat + (i.toNat - 1)]'(by
                                       rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                     rw [hslit_c2, hscrd_def]; exact hrsn_lt_of hpv_lt) =
                                   4294967295#32 := by
@@ -1216,7 +1213,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
                             have hpv_lt : slit.toNat / 2 < nv.toNat := by
                               have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                  (i.toNat - 1)) % 2 ^ 32]'(by
                                     rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
                                 by assumption
                               rwa [hslit_c1, hslit_shr] at h1
@@ -1224,8 +1221,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                                 (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]?.getD 0#32 &&&
                                   2#32) ≠ 0#32 := by
                               have h1 : (scrc[4224 + 6 * mv.toNat +
-                                  (scrc[4224 + 5 * mv.toNat +
-                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                  (scrc[4224 + 5 * mv.toNat + (i.toNat - 1)]'(by
                                       rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                     rw [hslit_c2]; exact hfl_lt_of hpv_lt) &&& 2#32) ≠ 0#32 := by
                                 assumption
@@ -1233,7 +1229,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               simpa only [hslit_c2] using h1
                             have hlv_eq : scrc[4224 + slit.toNat / 2]?.getD 0#32 = clvl := by
                               have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
-                                  (4294967295 + i.toNat) % 4294967296]'(by
+                                  (i.toNat - 1)]'(by
                                     rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                   rw [hslit_c2]; exact hlv_lt_of hpv_lt) = clvl := by assumption
                               rw [List.getElem?_eq_getElem (hlv_lt_of hpv_lt), Option.getD_some]
@@ -1241,8 +1237,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                             have hrsn_ne : scrd[4224 + mv.toNat + slit.toNat / 2]'(
                                 hrsn_lt_of hpv_lt) ≠ 4294967295#32 := by
                               have h1 : (scrc.set 4212 (scrc[4212]'h4212_ltc - 1#32))[4224 +
-                                  mv.toNat + (scrc[4224 + 5 * mv.toNat +
-                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                  mv.toNat + (scrc[4224 + 5 * mv.toNat + (i.toNat - 1)]'(by
                                       rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                     rw [hslit_c2, hscrd_def]; exact hrsn_lt_of hpv_lt) ≠
                                   4294967295#32 := by
@@ -1258,14 +1253,13 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                                 (scrd[4224 + mv.toNat + slit.toNat / 2]'(hrsn_lt_of hpv_lt))
                                 (slit >>> 1#32) scre := by
                               have h1 : (scrc.set 4212 (scrc[4212]'h4212_ltc - 1#32))[4224 +
-                                  mv.toNat + (scrc[4224 + 5 * mv.toNat +
-                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                  mv.toNat + (scrc[4224 + 5 * mv.toNat + (i.toNat - 1)]'(by
                                       rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                     rw [hslit_c2, hscrd_def]; exact hrsn_lt_of hpv_lt) =
                                   scrd[4224 + mv.toNat + slit.toNat / 2]'(hrsn_lt_of hpv_lt) := by
                                 simp only [hslit_c2, hscrd_def]
                               have h2 : scrc[(4224 + 5 * mv.toNat +
-                                  (2 ^ 32 - 1 + i.toNat) % 2 ^ 32) % 2 ^ 32]'(by
+                                  (i.toNat - 1)) % 2 ^ 32]'(by
                                     rw [hmod2]; exact hana_lt) = slit := hslit_c3 _
                               exact (congrArg
                                 (fun b => DefK6AnaClPost scrd _ (b >>> 1#32) scre) h2).mp
@@ -1285,14 +1279,14 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
                             have hpv_lt : slit.toNat / 2 < nv.toNat := by
                               have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                  (i.toNat - 1)) % 2 ^ 32]'(by
                                     rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
                                 by assumption
                               rwa [hslit_c1, hslit_shr] at h1
                             have hlv_ne :
                                 scrc[4224 + slit.toNat / 2]'(hlv_lt_of hpv_lt) ≠ clvl := by
                               have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
-                                  (4294967295 + i.toNat) % 4294967296]'(by
+                                  (i.toNat - 1)]'(by
                                     rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                   rw [hslit_c2]; exact hlv_lt_of hpv_lt) ≠ clvl := by assumption
                               simpa only [hslit_c2] using h1
@@ -1309,15 +1303,14 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
                             have hpv_lt : slit.toNat / 2 < nv.toNat := by
                               have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                  (i.toNat - 1)) % 2 ^ 32]'(by
                                     rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
                                 by assumption
                               rwa [hslit_c1, hslit_shr] at h1
                             have hfl0 : (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]'(
                                 hfl_lt_of hpv_lt) &&& 2#32) = 0#32 := by
                               have h1 : (scrc[4224 + 6 * mv.toNat +
-                                  (scrc[4224 + 5 * mv.toNat +
-                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                  (scrc[4224 + 5 * mv.toNat + (i.toNat - 1)]'(by
                                       rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
                                     rw [hslit_c2]; exact hfl_lt_of hpv_lt) &&& 2#32) = 0#32 := by
                                 assumption
@@ -1334,7 +1327,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
                             have hpv_ge : nv.toNat ≤ slit.toNat / 2 := by
                               have h1 : ¬ (scrc[(4224 + 5 * mv.toNat +
-                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                  (i.toNat - 1)) % 2 ^ 32]'(by
                                     rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
                                 by assumption
                               rw [hslit_c1, hslit_shr] at h1; omega

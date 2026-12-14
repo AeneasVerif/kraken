@@ -428,7 +428,7 @@ public theorem ingest_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
 public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
     {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {hp tmpPtr : BitVec 64} {kept : BitVec 32} {after : Expr Val Cont [i64]}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 : Spec.FullHdr} {vs0 : Spec.ArrVals} {Rest : Mem 64 → Prop}
     (htmp_ptr : tmpPtr = h0.tmp_lits)
     (hact : Spec.Le (activateLiteralCallSpecWith F strict)
@@ -598,7 +598,7 @@ public theorem ingest_loop0_tumble_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
     {Js_2 : Tup Cont [[Ty.bool, i32, i32]]} {Js_out : Tup Cont [[i32, Ty.bool, Ty.bool]]}
     {hp valsPtr frameDecPtr : BitVec 64} {cnt : BitVec 32} {taut tumFlag : Bool}
     {e_lit e_var : BitVec 32}
-    {accCnf : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+    {accCnf : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : Spec.FullHdr} {vs0 vs : Spec.ArrVals} {acc : List Nat} {l : Nat}
     {Rest : Mem 64 → Prop}
     (hvals_ptr : valsPtr = h0.values)

@@ -16,7 +16,7 @@ public section
 
 namespace LeanQbe.T.Examples.Vibesat.Spec.Search
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm

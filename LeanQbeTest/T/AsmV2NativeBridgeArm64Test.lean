@@ -37,7 +37,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.AsmV2NativeBridgeArm64Test
 
-open Lean Lean.Meta Std.Sat
+open Lean Lean.Meta Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm
 open LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck

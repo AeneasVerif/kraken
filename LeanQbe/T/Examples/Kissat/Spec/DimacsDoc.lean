@@ -27,7 +27,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples.Kissat.Ref
 
 /-! ## 1. Declarative Textbook DIMACS CNF Grammar (~30 lines) -/

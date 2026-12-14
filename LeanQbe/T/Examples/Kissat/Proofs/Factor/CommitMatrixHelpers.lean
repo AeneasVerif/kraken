@@ -1134,7 +1134,7 @@ public theorem bva_large_entry_props {F0_cur F1_cur : List (List Nat)}
 public theorem factorStepsCap_le (n : Nat) : factorStepsCap n ≤ 4096 := by
   unfold factorStepsCap; repeat (first | decide | split)
 
-public theorem commit_pass_bounds {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commit_pass_bounds {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 : FullHdr} {vs0 : ArrVals} {bk bump : Nat}
     (hbd0 : FactorHdrBounds h0) (hlen0 : ArrLensOk h0 factorCommitArrs vs0)
     (hwit0 : FactorWitnessInv F0 F_cur h0 vs0)

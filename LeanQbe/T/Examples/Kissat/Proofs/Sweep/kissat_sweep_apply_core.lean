@@ -32,7 +32,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.Ext

@@ -31,7 +31,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Parse
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 
 private abbrev ParseClauseSomePost

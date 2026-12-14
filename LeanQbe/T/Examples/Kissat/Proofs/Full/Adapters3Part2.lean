@@ -63,7 +63,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Full
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Lib
@@ -467,31 +467,32 @@ public theorem sparseCollect_core_le {as : List ArrayFieldTag}
     ⟨_, hfr, hb', hlen', _hun_c, hret, hll', hfrok', hcw', hdw', hnd', _hgarb', _h0garb,
       hcl_le, h01, _hpos_c, hte_le, h1, hvp, h1u, h2, h3⟩ hm'
   dsimp only [Proofs.Collect.sparseCollectC, Proofs.Collect.sparseCollectImplC] at hm'
-  let vs'' := ArrVals.patch Spec.Collect.sparseCollectArrs vs vs'
-  have hlen'' : Spec.Dense.ArrLensOk h' as vs'' := ArrLensOk.patch hfr.cfg hlen hlen'
+  obtain ⟨vs'', hvs''⟩ : ∃ vs'', vs'' = ArrVals.patch Spec.Collect.sparseCollectArrs vs vs' :=
+    ⟨_, rfl⟩
+  rw [← hvs''] at hm'
+  have pMem {a} (ha : a ∈ Spec.Collect.sparseCollectArrs) : vs'' a = vs' a :=
+    hvs'' ▸ ArrVals.patch_get_of_mem ha
+  have pNot {a} (ha : a ∉ Spec.Collect.sparseCollectArrs) : vs'' a = vs a :=
+    hvs'' ▸ ArrVals.patch_get_of_not_mem ha
+  have hlen'' : Spec.Dense.ArrLensOk h' as vs'' := hvs'' ▸ ArrLensOk.patch hfr.cfg hlen hlen'
   have hcl0' : h'.cur_level = 0#64 := by
     apply BitVec.eq_of_toNat_eq
     have hz : h.cur_level.toNat = 0 := by rw [hl0.cur_level_zero]; rfl
     change h'.cur_level.toNat = 0; omega
   have hl0_raw := hcw'.toLevel0 hcl0'
-  have e_ar : vs''.arena = vs'.arena := ArrVals.patch_get_of_mem (a := .arena) (by decide)
-  have e_wv : vs''.watch_vec = vs'.watch_vec :=
-    ArrVals.patch_get_of_mem (a := .watch_vec) (by decide)
-  have e_ws : vs''.watch_stk = vs'.watch_stk :=
-    ArrVals.patch_get_of_mem (a := .watch_stk) (by decide)
-  have e_va : vs''.values = vs'.values := ArrVals.patch_get_of_mem (a := .values) (by decide)
-  have e_ll : vs''.last_learned = vs'.last_learned :=
-    ArrVals.patch_get_of_mem (a := .last_learned) (by decide)
+  have e_ar : vs''.arena = vs'.arena := pMem (a := .arena) (by decide)
+  have e_wv : vs''.watch_vec = vs'.watch_vec := pMem (a := .watch_vec) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk := pMem (a := .watch_stk) (by decide)
+  have e_va : vs''.values = vs'.values := pMem (a := .values) (by decide)
+  have e_ll : vs''.last_learned = vs'.last_learned := pMem (a := .last_learned) (by decide)
   have hl0'' := level0Witness_congr hl0_raw hl0_raw.cur_level_zero rfl rfl rfl
     (by change ArenaClausesInv F_cur _ _ vs''.arena; rw [e_ar]; exact hl0_raw.arena)
     (by change ModeWatchesInv F_cur _ _ _ _ vs''.arena vs''.watch_vec vs''.watch_stk
         rw [e_ar, e_wv, e_ws]; exact hl0_raw.watches)
     (by change Spec.Arena.arenaLargeSrchOk (arenaClauseRefs vs''.arena _) vs''.arena
         rw [e_ar]; exact hl0_raw.srch_ok)
-    e_va (ArrVals.patch_get_of_mem (a := .level) (by decide))
-    (ArrVals.patch_get_of_mem (a := .reason) (by decide))
-    (ArrVals.patch_get_of_mem (a := .trail) (by decide))
-    (ArrVals.patch_get_of_mem (a := .trail_pos) (by decide))
+    e_va (pMem (a := .level) (by decide)) (pMem (a := .reason) (by decide))
+    (pMem (a := .trail) (by decide)) (pMem (a := .trail_pos) (by decide))
   exact hQ r h' vs'' m'
     ⟨hfr.cfg, hfr.cur_vars, hfr.tmp_len, hfr.min_clr_len, hfr.extend_len,
      hfr.delayed_len, hfr.d_cur, hfr.d_val⟩
@@ -503,7 +504,7 @@ public theorem sparseCollect_core_le {as : List ArrayFieldTag}
     (fun h1r => (h1 h1r).2 hl0.cur_level_zero)
     (fun h0 l hl hne => by simpa only [e_va] using hvp h0 l hl hne)
     (fun h1r => by simpa only [e_va] using h1u h1r)
-    h2 h3 (fun _ ha => ArrVals.patch_get_of_not_mem ha) hm'
+    h2 h3 (fun _ ha => pNot ha) hm'
 
 public theorem dense_backtrack_le :
     Proofs.Dense.backtrackSpec.Le Spec.Backtrack.backtrackSpec := by

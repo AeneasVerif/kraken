@@ -31,7 +31,7 @@ open LeanQbe.T
 open LeanQbe.T.PrintCpp
 open LeanQbe.T.Examples.LratBytes
 open LeanQbeTest.T.Common.EmitKit
-open Std.Sat
+open Std.Internal.Sat
 
 -- ============================================================================
 -- 1. Test vectors (untrusted DIMACS + binary LRAT bytes)

@@ -419,23 +419,23 @@ private theorem fraigConeClauses_sat {nPi nc : Nat} {ng : BinTree (UInt32 × UIn
 private theorem dpllRefute_unsat {fuel : Nat} {cs : List (List (Nat × Bool))}
     (href : dpllRefuteClauses fuel cs = true)
     (α : Nat → Bool) (hsat : ∀ cl ∈ cs, ∃ l ∈ cl, α l.1 = l.2) : False := by
-  let cnf : Std.Sat.CNF Nat :=
-    ⟨(cs.map Std.Sat.CNF.Clause.ofLiterals).toArray⟩
+  let cnf : Std.Internal.Sat.CNF Nat :=
+    ⟨(cs.map Std.Internal.Sat.CNF.Clause.ofLiterals).toArray⟩
   have hcnf_ev : cnf.eval α = false := refuteLocalCnf_sound fuel cnf (by
     unfold refuteLocalCnf
-    have hmap : (cnf.clauses.toList.map Std.Sat.CNF.Clause.literals) = cs := by
-      simp [cnf, List.map_map, Function.comp_def, Std.Sat.CNF.Clause.literals_ofLiterals]
+    have hmap : (cnf.clauses.toList.map Std.Internal.Sat.CNF.Clause.literals) = cs := by
+      simp [cnf, List.map_map, Function.comp_def, Std.Internal.Sat.CNF.Clause.literals_ofLiterals]
     rwa [hmap]) α
   have hcnf_sat : cnf.Sat α := by
-    rw [Std.Sat.CNF.sat_iff_all_mem_sat]
+    rw [Std.Internal.Sat.CNF.sat_iff_all_mem_sat]
     intro cl hcl
-    have hmem : cl ∈ cs.map Std.Sat.CNF.Clause.ofLiterals := by
-      simpa [cnf] using Std.Sat.CNF.Internal.mem_iff.mp hcl
+    have hmem : cl ∈ cs.map Std.Internal.Sat.CNF.Clause.ofLiterals := by
+      simpa [cnf] using Std.Internal.Sat.CNF.Internal.mem_iff.mp hcl
     obtain ⟨lits, hlits, rfl⟩ := List.mem_map.mp hmem
     obtain ⟨l, hl, hev⟩ := hsat lits hlits
-    rw [Std.Sat.CNF.Clause.sat_iff_exists_mem_eq]
-    exact ⟨l, Std.Sat.CNF.Clause.mem_literals_iff.mp
-      (by simpa [Std.Sat.CNF.Clause.literals_ofLiterals] using hl), hev⟩
+    rw [Std.Internal.Sat.CNF.Clause.sat_iff_exists_mem_eq]
+    exact ⟨l, Std.Internal.Sat.CNF.Clause.mem_literals_iff.mp
+      (by simpa [Std.Internal.Sat.CNF.Clause.literals_ofLiterals] using hl), hev⟩
   have htrue : cnf.eval α = true := hcnf_sat
   rw [htrue] at hcnf_ev; cases hcnf_ev
 

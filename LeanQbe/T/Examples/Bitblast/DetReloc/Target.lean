@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
-open Std Std.Sat Std.ExtHashMap Std.Tactic.BVDecide
+open Std Std.Internal.Sat Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref

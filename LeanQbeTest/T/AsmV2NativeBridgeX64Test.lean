@@ -37,7 +37,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.AsmV2NativeBridgeX64Test
 
-open Lean Lean.Meta Std.Sat
+open Lean Lean.Meta Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm
 open LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.Examples.NativeLratBytes LeanQbe.T.Amd64.Native

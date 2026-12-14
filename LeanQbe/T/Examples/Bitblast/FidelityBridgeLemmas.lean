@@ -37,7 +37,7 @@ public section
 
 namespace LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 
-open Std Std.Sat Std.ExtHashMap Std.Tactic.BVDecide
+open Std Std.Internal.Sat Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.Examples
 open LeanQbe.T.Examples.LratBytes

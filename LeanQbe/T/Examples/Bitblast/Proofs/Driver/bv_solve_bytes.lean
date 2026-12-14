@@ -35,7 +35,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
-open Std Std.ExtHashMap Std.Sat Std.Tactic.BVDecide
+open Std Std.ExtHashMap Std.Internal.Sat Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib

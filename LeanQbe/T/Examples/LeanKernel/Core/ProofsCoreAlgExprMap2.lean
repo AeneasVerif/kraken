@@ -1310,24 +1310,24 @@ theorem lk_expr_pset_insert_wp (Γ : Env)
         let pCanon := lkExprPsetCanonPair t u (lkDataHash et.data) (lkDataHash eu.data)
         let a := pCanon.1; let b := pCanon.2.1
         let ha := pCanon.2.2.1; let hb := pCanon.2.2.2
-        have hleCases : ∀ {ty : Ty} (v1 v2 : Val ty),
+        have hleCases :
             (lkDataHash et.data).ule (lkDataHash eu.data) = true ∨
-            (lkDataHash et.data).ule (lkDataHash eu.data) = false := fun _ _ => by
+            (lkDataHash et.data).ule (lkDataHash eu.data) = false := by
           cases (lkDataHash et.data).ule (lkDataHash eu.data) <;> simp
         refine wp_pset_ternary a ?_ (fun J hJ => by
-          rcases hleCases t u with hle | hle
+          rcases hleCases with hle | hle
           · sym => fsteps; tactic => exact ⟨rfl, by simp [a, pCanon, lkExprPsetCanonPair, hle]⟩
           · sym => fsteps; tactic => exact ⟨rfl, by simp [a, pCanon, lkExprPsetCanonPair, hle]⟩)
         refine wp_pset_ternary b ?_ (fun J hJ => by
-          rcases hleCases t u with hle | hle
+          rcases hleCases with hle | hle
           · sym => fsteps; tactic => exact ⟨rfl, by simp [b, pCanon, lkExprPsetCanonPair, hle]⟩
           · sym => fsteps; tactic => exact ⟨rfl, by simp [b, pCanon, lkExprPsetCanonPair, hle]⟩)
         refine wp_pset_ternary ha ?_ (fun J hJ => by
-          rcases hleCases t u with hle | hle
+          rcases hleCases with hle | hle
           · sym => fsteps; tactic => exact ⟨rfl, by simp [ha, pCanon, lkExprPsetCanonPair, hle]⟩
           · sym => fsteps; tactic => exact ⟨rfl, by simp [ha, pCanon, lkExprPsetCanonPair, hle]⟩)
         refine wp_pset_ternary hb ?_ (fun J hJ => by
-          rcases hleCases t u with hle | hle
+          rcases hleCases with hle | hle
           · sym => fsteps; tactic => exact ⟨rfl, by simp [hb, pCanon, lkExprPsetCanonPair, hle]⟩
           · sym => fsteps; tactic => exact ⟨rfl, by simp [hb, pCanon, lkExprPsetCanonPair, hle]⟩)
         have hPost2 :

@@ -22,7 +22,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.LratBytes
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 

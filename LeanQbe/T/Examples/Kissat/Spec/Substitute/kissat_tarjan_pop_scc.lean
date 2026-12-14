@@ -14,7 +14,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Substitute
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

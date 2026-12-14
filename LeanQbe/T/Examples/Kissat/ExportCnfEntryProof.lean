@@ -34,7 +34,7 @@ set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
-open Std.Sat
+open Std.Internal.Sat
 open Kraken
 open LeanQbe.T
 open LeanQbe.T.FC

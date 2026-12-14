@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Det.BoundaryKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat

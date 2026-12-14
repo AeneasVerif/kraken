@@ -346,7 +346,7 @@ public theorem probe_classify_le :
   exact hQ h ext' vs m' hg' rfl hb hlen rfl hsp (by fperm [Spec.Probe.ProbeMem] hm')
 
 private theorem probe_cw_merge {sub : List ArrayFieldTag}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
     (hmem : ∀ a ∈ ([.values, .level, .reason, .trail, .trail_pos, .frame_trail,
       .watch_vec, .arena, .watch_stk] : List ArrayFieldTag), a ∈ sub)
     (hc : Spec.Dense.CoreWitnessInv F0 F_cur h' vs') :
@@ -363,7 +363,7 @@ private theorem probe_cw_merge {sub : List ArrayFieldTag}
     (Proofs.Probe.mergeArrVals_mem (hmem .watch_stk (by decide))) hc
 
 private theorem probe_l0_merge {sub : List ArrayFieldTag}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
     (hmem : ∀ a ∈ ([.values, .level, .reason, .trail, .trail_pos,
       .watch_vec, .arena, .watch_stk] : List ArrayFieldTag), a ∈ sub)
     (hl0 : Spec.Dense.Level0WitnessInv F0 F_cur h' vs') :
@@ -490,7 +490,7 @@ private theorem probe_fr_owned {sub : List ArrayFieldTag} {h' : FullHdr} {vs vs'
   rwa [Spec.Dense.FirstReducibleOk, har_eq]
 
 private theorem probe_denseInv_build {sub : List ArrayFieldTag}
-    {F0 : Std.Sat.CNF Nat} {F_cur' : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur' : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
     (hlm_in : .lit_mark ∈ sub) (har_in : .arena ∈ sub) (hgu_in : .glue_used ∈ sub)
     (hcw : Spec.Dense.CoreWitnessInv F0 F_cur' h' (Proofs.Probe.mergeArrVals sub vs' vs))
     (hcl0 : h'.cur_level = 0#64) (hdnz : h'.dense_mode ≠ 0#64)
@@ -523,7 +523,7 @@ private theorem probe_denseInv_build {sub : List ArrayFieldTag}
     swp_sched_len_le := by rw [hgu_eq]; exact hgu' }⟩
 
 private theorem probe_sparseInv_build {sub : List ArrayFieldTag}
-    {F0 : Std.Sat.CNF Nat} {F_cur' : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur' : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
     (hcw_sub : ∀ a ∈ ([.values, .level, .reason, .trail, .trail_pos, .frame_trail,
       .watch_vec, .arena, .watch_stk] : List ArrayFieldTag), a ∈ sub)
     (hlm_in : .lit_mark ∈ sub) (hgu_in : .glue_used ∈ sub)

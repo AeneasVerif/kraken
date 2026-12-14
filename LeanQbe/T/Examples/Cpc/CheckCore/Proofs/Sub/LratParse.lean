@@ -39,7 +39,8 @@ Verifies: `cpc_lrat_is_ws_wp`, `cpc_lrat_skip_ws_comments_wp`, `cpc_lrat_parse_n
 set_option autoImplicit false
 set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
-open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.FC.RegionBytes
+open Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native
+open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.Dag LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat

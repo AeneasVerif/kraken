@@ -33,7 +33,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open scoped LeanQbe.T.FC.Wnf
 open LeanQbe.T.FC LeanQbe.T.FC.Ext

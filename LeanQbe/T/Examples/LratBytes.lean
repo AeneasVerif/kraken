@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Notation
 public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.Mem
-public import Std.Sat.CNF
+public import Std.Internal.Sat.CNF
 public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Ref.Format
 public import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module

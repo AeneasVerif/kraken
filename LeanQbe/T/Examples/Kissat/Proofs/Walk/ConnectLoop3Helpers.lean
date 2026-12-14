@@ -447,34 +447,31 @@ public theorem connect_loop3_lit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have := lit.isLt; bv_omega
         have hr_idx : (lit.setWidth 64 * 4#64).toNat / 4 < trc.length := by
           have := lit.isLt; bv_omega
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              refine wp_join0
-                (fun m1 => ∃ ws1 scr1, ws1.length = vs.wsort.length ∧
-                  scr1.length = vs.scratch_buf.length ∧
-                  WalkScrPrefixPres vs.scratch_buf scr1 ∧ ConnectMem h hp vs R ws1 tmk trc scr1 m1)
-                ?_ ?_
-              · rintro _ m1 ⟨ws1, scr1, hws1, hscr1, hpre1, hm1⟩
-                sym => fsteps_nogrp; ftactic => exact hJs ws1 scr1 m1 hws1 hscr1 hpre1 hm1
-              · intro _ _
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      rename_i _ pk0 hpk0 _ _ _ pk1 hpk1 _ hm1
-                      refine ⟨pk1, pk0, by omega, by omega, ?_, by framecalc using hm1⟩
-                      rw [hpk0]
-                      have hld_w := ws[lit.toNat].isLt
-                      have h64 : (ws[lit.toNat].setWidth 64).toNat = ws[lit.toNat].toNat := by
-                        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-                      have hocc_lt_u : (2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl + ncl +
-                          ws[lit.toNat].setWidth 64).toNat < h.scratch_cap.toNat := by
-                        bv_omega
-                      exact walkScrPrefixPres_trans hpre
-                        (walkScrPrefixPres_set_ge (connect_occ_lit_ge hsc h5ncl hocc_lt_u))
-                  · ftactic => exact ⟨ws, scr, hws_len, hscr_len, hpre, hm⟩
-                  · ftactic => exact ⟨ws, scr, hws_len, hscr_len, hpre, hm⟩
-          · ftactic => exact hJs ws scr m hws_len hscr_len hpre hm
+        refine wp_join0
+          (fun m1 => ∃ ws1 scr1, ws1.length = vs.wsort.length ∧
+            scr1.length = vs.scratch_buf.length ∧
+            WalkScrPrefixPres vs.scratch_buf scr1 ∧ ConnectMem h hp vs R ws1 tmk trc scr1 m1)
+          ?_ ?_
+        · rintro _ m1 ⟨ws1, scr1, hws1, hscr1, hpre1, hm1⟩
+          sym => fsteps_nogrp; ftactic => exact hJs ws1 scr1 m1 hws1 hscr1 hpre1 hm1
+        · intro _ _
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                rename_i _ pk0 hpk0 _ _ _ pk1 hpk1 _ hm1
+                refine ⟨pk1, pk0, by omega, by omega, ?_, by framecalc using hm1⟩
+                rw [hpk0]
+                have hld_w := ws[lit.toNat].isLt
+                have h64 : (ws[lit.toNat].setWidth 64).toNat = ws[lit.toNat].toNat := by
+                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                have hocc_lt_u : (2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl + ncl +
+                    ws[lit.toNat].setWidth 64).toNat < h.scratch_cap.toNat := by
+                  bv_omega
+                exact walkScrPrefixPres_trans hpre
+                  (walkScrPrefixPres_set_ge (connect_occ_lit_ge hsc h5ncl hocc_lt_u))
+            · ftactic => exact ⟨ws, scr, hws_len, hscr_len, hpre, hm⟩
+            · ftactic => exact ⟨ws, scr, hws_len, hscr_len, hpre, hm⟩
+    · ftactic => exact hJs ws scr m hws_len hscr_len hpre hm
     · ftactic => exact hJs ws scr m hws_len hscr_len hpre hm
 
 /-- Binary-clause branch in Loop 3 of `kissat_walk_connect_occurrences`. -/

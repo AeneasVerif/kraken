@@ -39,7 +39,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
-open Std.Sat Std.ExtHashMap open LeanQbe.T
+open Std.Internal.Sat Std.ExtHashMap open LeanQbe.T
 open LeanQbe.T.FC LeanQbe.T.FC.Ext open scoped LeanQbe.T.FC
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec open LeanQbe.T.Examples.Kissat.Spec.Arena

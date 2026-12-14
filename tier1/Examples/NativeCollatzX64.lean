@@ -14,6 +14,7 @@ namespace Examples.NativeCollatzX64
 
 open LeanQbe.T.Examples.Native CollatzDemo
 
+set_option maxHeartbeats 400000 in
 emit_native_collatz_demo
 
 end Examples.NativeCollatzX64

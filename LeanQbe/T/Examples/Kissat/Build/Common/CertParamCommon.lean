@@ -30,7 +30,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.KissatCertCommon

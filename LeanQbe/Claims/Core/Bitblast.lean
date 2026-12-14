@@ -38,7 +38,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Core.Bitblast
 
-open Std.Sat Std.Tactic.BVDecide
+open Std.Internal.Sat Std.Tactic.BVDecide
 open LeanQbe.T.Examples
 open LeanQbe.T.Examples.Bitblast.Ref
 
@@ -111,7 +111,7 @@ check `validDimacsB`, and run `solve` expecting UNSAT status `20`. -/
 theorem verifyBVExprWith_def (solve : ByteArray → UInt64 → UInt64)
     (bv : BVLogicalExpr) (fuel : UInt64) :
     BvDecideBridge.verifyBVExprWith solve bv fuel =
-      (let cnf := (Std.Sat.AIG.toCNF bv.bitblast.relabelNat).relabel (· + 1)
+      (let cnf := (Std.Internal.Sat.AIG.toCNF bv.bitblast.relabelNat).relabel (· + 1)
        BvDecideBridge.validDimacsB cnf && solve (BvDecideBridge.encodeDimacsBA cnf) fuel == 20) :=
   rfl
 

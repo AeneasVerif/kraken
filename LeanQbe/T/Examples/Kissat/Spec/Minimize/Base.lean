@@ -22,7 +22,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Minimize
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

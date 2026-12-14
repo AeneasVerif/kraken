@@ -46,7 +46,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.FastInterp
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T

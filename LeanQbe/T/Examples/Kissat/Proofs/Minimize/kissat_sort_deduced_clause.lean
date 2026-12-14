@@ -1374,7 +1374,8 @@ private theorem sort_hist_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
               hstep_eq ▸ countHistInv_step hH hlt htlen_le htmp_len hspan_mv
                 hwsort_len hmv rfl hb0_lt, ?_⟩
             have hset_eq := set_add1_congr hidx_lt (by pruned_omega) hidx_eq
-            rw [← hset_eq]; framecalc
+            rename_i _ pk_h _ hm'
+            rw [← hset_eq, ← pk_h]; fperm hm'
       · ftactic =>
           have hkH_eq : kH.toNat = h.tmp_len.toNat := by pruned_omega
           refine hkNext shH mH ⟨hH.len, hH.slice, by omega, Nat.le_refl _, fun b hb => ?_⟩ hmH

@@ -39,7 +39,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
-open Std.ExtHashMap Std.Sat
+open Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref

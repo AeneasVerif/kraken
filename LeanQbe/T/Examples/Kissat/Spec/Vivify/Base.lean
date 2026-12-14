@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
-public import Std.Sat.CNF.Basic
+public import Std.Internal.Sat.CNF.Basic
 
 /-!
 # Shared Vivification Invariants, Footprints & Frame Helpers (`Spec.Vivify.Base`)
@@ -31,7 +31,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Vivify
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

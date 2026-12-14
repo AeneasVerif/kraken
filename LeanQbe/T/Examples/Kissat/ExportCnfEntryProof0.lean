@@ -43,7 +43,7 @@ set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
-open Std.Sat
+open Std.Internal.Sat
 open Kraken
 open Kraken.Bedrock2.Test
 open LeanQbe.T

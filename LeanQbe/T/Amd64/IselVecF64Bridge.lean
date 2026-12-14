@@ -515,7 +515,7 @@ private theorem shiftRightOne_exact_mul2 (m : Nat) :
     UnpackedFloat.ExtendedMantissa.ofMantissaAndAccuracy]
 
 private theorem nat_repeat_succ_right {α : Type} (f : α → α) :
-    ∀ (n : Nat) (a : α), Nat.repeat f (n + 1) a = Nat.repeat f n (f a)
+    ∀ (n : Nat) (a : α), Nat.iterate f (n + 1) a = Nat.iterate f n (f a)
   | 0, _ => rfl
   | n + 1, a => congrArg f (nat_repeat_succ_right f n a)
 
@@ -525,7 +525,7 @@ private theorem shiftRight_exact_pow2 (m : Nat) :
         UnpackedFloat.ExtendedMantissa.ofMantissaAndAccuracy m .exact
   | 0 => by simp [Nat.pow_zero]; rfl
   | k + 1 => by
-    change Nat.repeat UnpackedFloat.ExtendedMantissa.shiftRightOne (k + 1)
+    change Nat.iterate UnpackedFloat.ExtendedMantissa.shiftRightOne (k + 1)
       (UnpackedFloat.ExtendedMantissa.ofMantissaAndAccuracy (m * 2 ^ (k + 1)) .exact) = _
     rw [nat_repeat_succ_right, Nat.pow_succ, ← Nat.mul_assoc, shiftRightOne_exact_mul2]
     exact shiftRight_exact_pow2 m k
@@ -535,9 +535,9 @@ private theorem shiftRight_add (em : UnpackedFloat.ExtendedMantissa) (a b : Nat)
   induction b with
   | zero => rfl
   | succ b ih =>
-    change Nat.repeat UnpackedFloat.ExtendedMantissa.shiftRightOne (a + b + 1) em =
+    change Nat.iterate UnpackedFloat.ExtendedMantissa.shiftRightOne (a + b + 1) em =
       UnpackedFloat.ExtendedMantissa.shiftRightOne
-        (Nat.repeat UnpackedFloat.ExtendedMantissa.shiftRightOne b (em >>> a))
+        (Nat.iterate UnpackedFloat.ExtendedMantissa.shiftRightOne b (em >>> a))
     exact congrArg UnpackedFloat.ExtendedMantissa.shiftRightOne ih
 
 private theorem totalExponent_mul_pow2 {m : Nat} (hm : 0 < m) (k : Nat) (e : Int) :

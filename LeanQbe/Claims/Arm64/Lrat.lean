@@ -42,7 +42,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.Lrat
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.LratBytes LeanQbe.T.Arm64.LratBytes
 

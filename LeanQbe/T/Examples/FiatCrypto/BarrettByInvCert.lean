@@ -210,13 +210,15 @@ def divstep4Abi (d : UInt64) : NativeAbi :=
 `|f|, |g| < 2^254`. -/
 def divstep4Dom (d : UInt64) : NativeDom := fun ins =>
   nativeArenaDom (divstep4Abi d) maxNativeArenaBytes ins &&
+  let fBs := ins.getD 0 []
+  let gBs := ins.getD 1 []
+  let f := twosComp 256 (littleEndian fBs)
+  let g := twosComp 256 (littleEndian gBs)
   decide (ins.size = 2 ∧
-    (ins.getD 0 []).length = 32 ∧ (ins.getD 1 []).length = 32 ∧
-    twosComp 256 (littleEndian (ins.getD 0 [])) % 2 = 1 ∧
-    -(2 ^ 254 : Int) < twosComp 256 (littleEndian (ins.getD 0 [])) ∧
-    twosComp 256 (littleEndian (ins.getD 0 [])) < (2 ^ 254 : Int) ∧
-    -(2 ^ 254 : Int) < twosComp 256 (littleEndian (ins.getD 1 [])) ∧
-    twosComp 256 (littleEndian (ins.getD 1 [])) < (2 ^ 254 : Int))
+    fBs.length = 32 ∧ gBs.length = 32 ∧
+    f % 2 = 1 ∧
+    -(2 ^ 254 : Int) < f ∧ f < (2 ^ 254 : Int) ∧
+    -(2 ^ 254 : Int) < g ∧ g < (2 ^ 254 : Int))
 
 def divstep4Post (d : UInt64) : NativePost :=
   fun ins obs =>

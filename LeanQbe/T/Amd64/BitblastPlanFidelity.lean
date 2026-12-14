@@ -27,7 +27,7 @@ public section
 
 namespace LeanQbe.T.Amd64.BitblastPlanFidelity
 
-open Std.Sat Std.Tactic.BVDecide
+open Std.Internal.Sat Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full

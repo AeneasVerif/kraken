@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.Cardinality
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense

@@ -30,7 +30,7 @@ public section
 
 namespace LeanQbeTest.T.BitblastRefTest
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.BvDecideBridge

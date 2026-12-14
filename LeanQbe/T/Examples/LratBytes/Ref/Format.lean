@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Std.Sat.CNF
+public import Std.Internal.Sat.CNF
 public import LeanQbe.T.Examples.Dimacs.Format
 
 /-!
@@ -23,7 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.LratBytes
 
-open Std.Sat
+open Std.Internal.Sat
 
 /-! ## Pure specification of ASCII DIMACS CNF & encoder (`Dimacs.Format`) -/
 

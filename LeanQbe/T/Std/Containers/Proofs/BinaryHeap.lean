@@ -550,12 +550,6 @@ private theorem c0_bheap_sift_down_wp (Γ : Env) :
                         have hb_eq : best = 2 * i + 1 := by
                           dsimp [best]; rw [ite_eq_right (fun hcond => hr hcond.1)]
                         exact ⟨rfl, bheap_left_pair_eq hleft_lt hleft_div hleft_bv hb_eq _⟩
-            · tactic =>
-                exfalso
-                simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-                  Nat.pow_one, ← hlen] at *
-                rw [Nat.mod_eq_of_lt (by omega : i < 2 ^ 64)] at *
-                omega
         · have hi_to : (BitVec.ofNat 64 i).toNat = i := bv64_toNat_of_lt61 (by omega)
           have hhalf_to : (len >>> OfNat.ofNat 1).toNat = xs.length / 2 := by
             change (len >>> (1 : Nat)).toNat = _

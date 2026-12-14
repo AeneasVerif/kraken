@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.AsmV2.NativeBridge
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.AsmV2

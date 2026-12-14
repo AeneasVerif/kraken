@@ -312,7 +312,7 @@ public theorem superDescOfOp?_some_cases {op : UInt8} {d : SuperDesc}
             143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
             156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168,
             169, 170, 171, 172, 173] : List UInt8) := by
-    decide
+    intro ⟨b⟩; revert b; decide
   exact hall op (by rw [h]; rfl)
 
 public theorem execCallSp_congr_fns {P : Prog} {fns : Array FnInfo} {fsb : Array UInt32}

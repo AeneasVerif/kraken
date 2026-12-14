@@ -10,7 +10,7 @@ import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbeTest.T.Common.Fixtures
-import Std.Sat.CNF
+import Std.Internal.Sat.CNF
 import LeanQbe.T.FlatLemmas
 import Kraken.Mem
 import Kraken.Separation
@@ -50,7 +50,7 @@ section
 
 namespace LeanQbeTest.T.MainCertSlicesTest
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.Amd64
 open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Ref

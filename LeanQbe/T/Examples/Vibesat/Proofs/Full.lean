@@ -39,7 +39,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.Full
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref

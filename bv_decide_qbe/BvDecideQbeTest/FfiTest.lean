@@ -18,7 +18,7 @@ public section
 
 namespace BvDecideQbeTest.FfiTest
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.BvDecideBridge

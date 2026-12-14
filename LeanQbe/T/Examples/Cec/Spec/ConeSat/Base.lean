@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cec.Spec.ConeSat
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Model

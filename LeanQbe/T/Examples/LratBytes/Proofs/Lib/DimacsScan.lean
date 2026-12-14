@@ -23,7 +23,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.LratBytes
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
 open LeanQbe.T

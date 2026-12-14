@@ -57,11 +57,11 @@ end
 /-- Recursive fuel search via `Acc.rec` (computable, 0 `Classical.choice`). -/
 def findFuelAux (P : Nat → Bool) :
     (n : Nat) → Acc (fuelStepRel P) n → {m : Nat // P m = true} :=
-  fun _ hacc => Acc.rec (motive := fun _ _ => {m : Nat // P m = true})
-    (fun k _ ih =>
+  fun n hacc => WellFounded.fixF (C := fun _ => {m : Nat // P m = true})
+    (fun k ih =>
       match h : P k with
       | true => ⟨k, h⟩
-      | false => ih (k + 1) ⟨rfl, h⟩) hacc
+      | false => ih (k + 1) ⟨rfl, h⟩) n hacc
 
 /-- Constructively find the least `n : Nat` with `P n = true` given `∃ n, P n = true`. -/
 def findFuel (P : Nat → Bool) (h : ∃ n, P n = true) : {n : Nat // P n = true} :=
@@ -166,26 +166,20 @@ theorem evalFuelFree_eq_of_runSafe {prog inBuf scrLen e : Nat} {res : Nat × Nat
 /-- Step characterization of `findFuelAux` when `P k = true`. -/
 theorem findFuelAux_eq_of_true (P : Nat → Bool) (k : Nat) (hacc : Acc (fuelStepRel P) k)
     (ht : P k = true) : (findFuelAux P k hacc).1 = k := by
-  cases hacc with
-  | intro _ _ =>
-    change (match h : P k with | true => (⟨k, h⟩ : {m // P m = true}) | false => _).1 = k
-    split
-    · rfl
-    · rename_i hf; rw [ht] at hf; exact Bool.noConfusion hf
+  unfold findFuelAux; rw [WellFounded.fixF_eq]
+  split
+  · rfl
+  · rename_i hf; rw [ht] at hf; exact Bool.noConfusion hf
 
 /-- Step characterization of `findFuelAux` when `P k = false`. -/
 theorem findFuelAux_eq_of_false (P : Nat → Bool) (k : Nat) (hacc : Acc (fuelStepRel P) k)
     (hf : P k = false) :
     (findFuelAux P k hacc).1 =
       (findFuelAux P (k + 1) (match hacc with | Acc.intro _ inv => inv (k + 1) ⟨rfl, hf⟩)).1 := by
-  cases hacc with
-  | intro _ inv =>
-    change (match h : P k with
-      | true => (⟨k, h⟩ : {m // P m = true})
-      | false => findFuelAux P (k + 1) (inv (k + 1) ⟨rfl, h⟩)).1 = _
-    split
-    · rename_i ht; rw [hf] at ht; exact Bool.noConfusion ht
-    · rfl
+  unfold findFuelAux; rw [WellFounded.fixF_eq]
+  split
+  · rename_i ht; rw [hf] at ht; exact Bool.noConfusion ht
+  · rfl
 
 end
 

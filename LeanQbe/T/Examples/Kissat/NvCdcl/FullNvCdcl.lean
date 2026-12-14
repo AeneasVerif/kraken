@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.NvCdcl
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.NvKit
 open LeanQbe.T.Examples.Kissat

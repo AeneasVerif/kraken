@@ -147,7 +147,9 @@ private def testForgedIndCtorIdx (tag : String) (indName : Name)
     let indTy := Expr.const indName []
     Lean.addDecl (.inductDecl [] 0 [{
       name := indName, type := sort1,
-      ctors := ctorNames.map fun cn => { name := cn, type := indTy }
+      ctors := ctorNames.map fun cn => { name := cn, type := indTy },
+      isImpredicative := false, isK := false,
+      hasProjections := false, hasEta := false, hasLargeElim := true
     }] false)
     let fnTy ← mkArrow indTy (Expr.const ``Nat [])
     let cName := Name.str indName "ctorIdx"

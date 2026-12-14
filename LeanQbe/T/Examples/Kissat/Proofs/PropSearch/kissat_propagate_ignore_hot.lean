@@ -47,7 +47,7 @@ set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 namespace LeanQbe.T.Examples.Kissat.Proofs.PropSearch
-open Std Std.ExtHashMap Std.Sat LeanQbe.T LeanQbe.T.FC
+open Std Std.ExtHashMap Std.Internal.Sat LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Dense

@@ -16,7 +16,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Spec.PropSearch
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense

@@ -16,7 +16,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Learn
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 

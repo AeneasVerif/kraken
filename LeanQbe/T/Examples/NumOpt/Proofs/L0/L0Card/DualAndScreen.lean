@@ -925,6 +925,7 @@ private theorem card_ndl_exit_wp (Γ : Env)
         exact hRetErr bwenErrDualNonfin ivNInfBits _
           (by dsimp only [bwenErrDualNonfin, ivNInfBits]; framecalc)
 
+set_option maxHeartbeats 400000 in
 private theorem card_ndl_loop_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)

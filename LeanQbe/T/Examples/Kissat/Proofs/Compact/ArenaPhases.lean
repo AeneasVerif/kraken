@@ -39,7 +39,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std Std.Sat Std.ExtHashMap LeanQbe.T
+open Std Std.Internal.Sat Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.FC hiding bv32_shr1_toNat
 open LeanQbe.T.FC.Ext hiding bv64_mul4_div4
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind

@@ -44,7 +44,7 @@ set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.Vibesat.Sls.Proofs
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.FC

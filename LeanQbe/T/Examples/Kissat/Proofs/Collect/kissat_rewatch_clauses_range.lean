@@ -30,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
 open LeanQbe.T.Examples.Kissat.Proofs
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
