@@ -13157,7 +13157,7 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
 
 /* ---------- Helper: Exact UV-segment sampling along curved/linear segments ---------- */
 static void sample_uvseg_3d(const BrepNumField *nf, const BrepSurf *s, const BrepUvSeg *seg,
-                            u32 n_segs, bool grade_start, bool grade_end,
+                            u32 n_segs, bool force_steps, bool use_cosine_override,
                             double **out_pts, u32 *out_n) {
     double u0 = ra_to_double(nf, &seg->u0), v0 = ra_to_double(nf, &seg->v0);
     double u1 = ra_to_double(nf, &seg->u1), v1 = ra_to_double(nf, &seg->v1);
@@ -13173,18 +13173,19 @@ static void sample_uvseg_3d(const BrepNumField *nf, const BrepSurf *s, const Bre
     u32 steps;
     if (is_straight_3d || seg->kind == BREP_UV_SEG_POLE || chord3d < 1e-12) {
         steps = 1u;
-    } else if (n_segs > 16u) {
-        /* Explicit adaptive sagitta refinement (e.g. crossing-free thin-gap curved annuli) */
-        steps = n_segs;
+    } else if (force_steps) {
+        /* Explicit adaptive sagitta refinement: honor requested step count even for chord3d < 0.02! */
+        steps = (n_segs < 2u) ? 2u : n_segs;
     } else if (chord3d < 0.02) {
         steps = 4u;
     } else {
         steps = (n_segs < 2u) ? 2u : n_segs;
     }
 
+    /* Cosine clustering is always retained on Cartesian-u BREP_UV_SEG_ALG curves (avoids O(sqrt(1/N))
+     * vertical-tangent sagitta) and explicitly enabled on curved LINE arcs via use_cosine_override. */
     bool use_cosine = (steps >= 8u) &&
-                      ((seg->kind == BREP_UV_SEG_ALG && n_segs <= 16u) ||
-                       grade_start || grade_end);
+                      (seg->kind == BREP_UV_SEG_ALG || (force_steps && use_cosine_override));
     u32 n_s = steps;
     u32 total_pts = n_s + 1u;
 
@@ -13494,7 +13495,8 @@ static u32 shell_get_or_add_gcurve(BrepShell *sh, u32 v0, u32 v1,
     gc->v_start = v0;
     gc->v_end = v1;
     gc->is_pole = false;
-    sample_uvseg_3d(&sh->nf, s, seg, 16u, grade_v0, grade_v1, &gc->pts_xyz, &gc->n_pts);
+    (void)grade_v0; (void)grade_v1;
+    sample_uvseg_3d(&sh->nf, s, seg, 16u, false, false, &gc->pts_xyz, &gc->n_pts);
     gc->cap_pts = gc->n_pts;
     /* Pin endpoints BIT-IDENTICALLY to canonical GeomVert coordinates! */
     gc->pts_xyz[0] = sh->gverts[v0].dx;
@@ -13829,9 +13831,9 @@ static bool uv_pt_in_poly_2d(double px, double py, const double *pu, const doubl
 
 /* Adaptive Crossing-Free GeomCurve Sagitta Refinement:
  * When two curved trim loops (e.g. coaxial thin-gap cylinders with radial clearance < chord sagitta,
- * FUZZ-B01 gap=1e-3mm) have sampled polylines that cross or invert containment in a face's 2D UV
- * domain, double the step count on the offending canonical GeomCurves (capped at 512 steps) so
- * every adjacent face shares bit-identical crossing-free polylines before meshing and STEP export! */
+ * FUZZ-B01 gap=1e-3mm) have sampled polylines that cross or invert containment in a planar face's
+ * 2D UV domain, double the step count on the offending canonical GeomCurves (capped at 256 steps)
+ * so every adjacent face shares bit-identical crossing-free polylines before meshing and STEP export! */
 static void shell_refine_crossing_gcurves(BrepShell *sh) {
     if (sh->n_faces == 0 || sh->n_gcurves == 0 || sh->n_hes == 0) return;
 
@@ -13850,7 +13852,7 @@ static void shell_refine_crossing_gcurves(BrepShell *sh) {
     u8 *gc_grade  = (u8 *)xcalloc(sh->n_gcurves, 1u); /* bit 1: use cosine endpoint clustering */
 
     const u32 MAX_ADAPT_STEPS = 256u;
-    for (int pass = 0; pass < 5; pass++) {
+    for (int pass = 0; pass < 6; pass++) {
         memset(gc_refine, 0, sh->n_gcurves);
         bool any_refine = false;
 
@@ -13872,27 +13874,7 @@ static void shell_refine_crossing_gcurves(BrepShell *sh) {
             }
             if (!has_curved) continue;
 
-            /* Project each loop's canonical GeomCurve polylines into face 2D UV space */
-            double pole_u_mid = 0.5;
-            if (s->kind == BREP_SURF_SPHERE || (s->kind == BREP_SURF_CONE && nfe_is_zero(&s->z0))) {
-                double umin_f = 1e300, umax_f = -1e300;
-                for (u32 si = 0; si < f->loops[0].n_segs; si++) {
-                    const BrepUvSeg *seg = &f->loops[0].segs[si];
-                    if (seg->kind == BREP_UV_SEG_POLE) continue;
-                    double us0 = ra_to_double(&sh->nf, &seg->u0), vs0 = ra_to_double(&sh->nf, &seg->v0);
-                    double us1 = ra_to_double(&sh->nf, &seg->u1), vs1 = ra_to_double(&sh->nf, &seg->v1);
-                    bool p0_pole = (s->kind == BREP_SURF_SPHERE)
-                        ? ((s->hemi == 0 && vs0 < 1e-12) || (s->hemi == 1 && vs0 > 1.0 - 1e-12))
-                        : (vs0 < 1e-12);
-                    bool p1_pole = (s->kind == BREP_SURF_SPHERE)
-                        ? ((s->hemi == 0 && vs1 < 1e-12) || (s->hemi == 1 && vs1 > 1.0 - 1e-12))
-                        : (vs1 < 1e-12);
-                    if (!p0_pole) { if (us0 < umin_f) umin_f = us0; if (us0 > umax_f) umax_f = us0; }
-                    if (!p1_pole) { if (us1 < umin_f) umin_f = us1; if (us1 > umax_f) umax_f = us1; }
-                }
-                if (umax_f > umin_f + 1e-12) pole_u_mid = 0.5 * (umin_f + umax_f);
-            }
-
+            /* Project each planar loop's canonical GeomCurve polylines into face 2D UV space */
             double **lu = (double **)xcalloc(f->n_loops, sizeof(double *));
             double **lv = (double **)xcalloc(f->n_loops, sizeof(double *));
             u32 **lgc = (u32 **)xcalloc(f->n_loops, sizeof(u32 *));
@@ -13926,12 +13908,6 @@ static void shell_refine_crossing_gcurves(BrepShell *sh) {
                         if (k == 0) {
                             u_uv = ra_to_double(&sh->nf, &seg->u0);
                             v_uv = ra_to_double(&sh->nf, &seg->v0);
-                            if (s->kind == BREP_SURF_SPHERE) {
-                                if (s->hemi == 0 && v_uv < 1e-12) u_uv = pole_u_mid;
-                                if (s->hemi == 1 && v_uv > 1.0 - 1e-12) u_uv = pole_u_mid;
-                            } else if (s->kind == BREP_SURF_CONE && nfe_is_zero(&s->z0) && v_uv < 1e-12) {
-                                u_uv = pole_u_mid;
-                            }
                         } else {
                             if (!surf_inverse_double(&sh->nf, s, xyz, &u_uv, &v_uv, 1e-3)) {
                                 double t = (double)k / (double)(gc->n_pts - 1u);
@@ -13954,12 +13930,6 @@ static void shell_refine_crossing_gcurves(BrepShell *sh) {
                     }
                     /* Include segment end vertex in macro-span AABB */
                     double eu1 = ra_to_double(&sh->nf, &seg->u1), ev1 = ra_to_double(&sh->nf, &seg->v1);
-                    if (s->kind == BREP_SURF_SPHERE) {
-                        if (s->hemi == 0 && ev1 < 1e-12) eu1 = pole_u_mid;
-                        if (s->hemi == 1 && ev1 > 1.0 - 1e-12) eu1 = pole_u_mid;
-                    } else if (s->kind == BREP_SURF_CONE && nfe_is_zero(&s->z0) && ev1 < 1e-12) {
-                        eu1 = pole_u_mid;
-                    }
                     if (eu1 < s_umin) s_umin = eu1;
                     if (eu1 > s_umax) s_umax = eu1;
                     if (ev1 < s_vmin) s_vmin = ev1;
@@ -14021,10 +13991,15 @@ static void shell_refine_crossing_gcurves(BrepShell *sh) {
                         const BrepGeomCurve *gcb = &sh->gcurves[sb->gcid];
                         bool shares_ep = (gca->v_start == gcb->v_start || gca->v_start == gcb->v_end ||
                                           gca->v_end == gcb->v_start || gca->v_end == gcb->v_end);
-                        /* Refine ONLY the coarser crossing curve (or both if within 1.4x chord length),
-                         * enabling cosine endpoint clustering when curves meet at a shared tangent vertex! */
-                        bool ref_a = ca && (!cb || cross_la >= 0.7 * cross_lb);
-                        bool ref_b = cb && (!ca || cross_lb >= 0.7 * cross_la);
+                        /* For disjoint-loop thin gaps (e.g. coaxial annuli), symmetrically refine BOTH
+                         * outer and hole curves when their step counts are balanced so both walls resolve
+                         * the gap with matching sagitta (avoids asymmetric mesh-volume distortion).
+                         * For shared-endpoint tangencies, refine the coarser curve with cosine clustering. */
+                        bool diff_loops = (sa->loop_i != sb->loop_i);
+                        bool ref_a = ca && (!cb || cross_la >= 0.7 * cross_lb ||
+                                            (diff_loops && gc_steps[sa->gcid] <= gc_steps[sb->gcid]));
+                        bool ref_b = cb && (!ca || cross_lb >= 0.7 * cross_la ||
+                                            (diff_loops && gc_steps[sb->gcid] <= gc_steps[sa->gcid]));
                         if (ref_a && gc_steps[sa->gcid] < MAX_ADAPT_STEPS) {
                             gc_refine[sa->gcid] = 1u;
                             if (shares_ep) gc_grade[sa->gcid] = 1u;
@@ -14040,7 +14015,8 @@ static void shell_refine_crossing_gcurves(BrepShell *sh) {
             }
 
             /* Check 2: Hole containment inversion (every non-shared vertex of hole li>=1 must lie
-             * strictly inside outer loop 0; refine ONLY the specific outer GeomCurve closest to it!) */
+             * strictly inside outer loop 0; refine the closest outer GeomCurve and symmetrically
+             * keep the offending hole GeomCurve matched in resolution to preserve thin-wall volume!) */
             if (f->n_loops > 1u && ln[0] >= 3u) {
                 for (u32 li = 1u; li < f->n_loops; li++) {
                     if (ln[li] < 3u) continue;
@@ -14075,6 +14051,12 @@ static void shell_refine_crossing_gcurves(BrepShell *sh) {
                                 gc_steps[best_g] < MAX_ADAPT_STEPS) {
                                 gc_refine[best_g] = 1u;
                                 any_refine = true;
+                                u32 hole_g = lgc[li][k];
+                                if (hole_g < sh->n_gcurves && sh->gcurves[hole_g].n_pts > 2u &&
+                                    gc_steps[hole_g] <= gc_steps[best_g] &&
+                                    gc_steps[hole_g] < MAX_ADAPT_STEPS) {
+                                    gc_refine[hole_g] = 1u;
+                                }
                             }
                         }
                     }
@@ -14102,7 +14084,7 @@ static void shell_refine_crossing_gcurves(BrepShell *sh) {
             double *new_pts = NULL;
             u32 new_n = 0u;
             bool g_cos = (gc_grade[g] != 0u);
-            sample_uvseg_3d(&sh->nf, s0, seg0, next_steps, g_cos, g_cos, &new_pts, &new_n);
+            sample_uvseg_3d(&sh->nf, s0, seg0, next_steps, true, g_cos, &new_pts, &new_n);
             if (new_pts && new_n >= 2u) {
                 BrepGeomCurve *gc = &sh->gcurves[g];
                 new_pts[0] = sh->gverts[gc->v_start].dx;
@@ -18109,41 +18091,51 @@ static double dist_pt_seg2d(double px, double py, double ax, double ay, double b
 }
 
 /* True iff direction cur -> (mx, my) lies strictly inside the interior angular cone of CCW polygon
- * vertex (prev -> cur -> next). Handles convex, reflex, collinear, and 360-deg hairpin bridge tips. */
+ * vertex (prev -> cur -> next). Edge-length-normalized for scale invariance on micro UV features. */
 static bool pt_in_vertex_cone(const MeshPt *prev, const MeshPt *cur, const MeshPt *next,
                               double mx, double my) {
+    double d1u = cur->u - prev->u, d1v = cur->v - prev->v;
+    double d2u = next->u - cur->u, d2v = next->v - cur->v;
+    double dmu = mx - cur->u,      dmv = my - cur->v;
+    double len1 = hypot(d1u, d1v), len2 = hypot(d2u, d2v), lenm = hypot(dmu, dmv);
+    double eps_turn = 1e-12 * len1 * len2;
+    double eps_in   = 1e-12 * len1 * lenm;
+    double eps_out  = 1e-12 * len2 * lenm;
+
     double c_turn = cross2d(prev->u, prev->v, cur->u, cur->v, next->u, next->v);
     double c_in   = cross2d(prev->u, prev->v, cur->u, cur->v, mx, my);
     double c_out  = cross2d(cur->u, cur->v, next->u, next->v, mx, my);
-    if (c_turn > 1e-15) {
+    if (c_turn > eps_turn) {
         /* Convex vertex: interior is intersection of left half-planes of prev->cur and cur->next */
-        return (c_in > 1e-15 && c_out > 1e-15);
+        return (c_in > eps_in && c_out > eps_out);
     }
-    if (c_turn < -1e-15) {
+    if (c_turn < -eps_turn) {
         /* Reflex vertex: interior is union of left half-planes of prev->cur and cur->next */
-        return (c_in > 1e-15 || c_out > 1e-15);
+        return (c_in > eps_in || c_out > eps_out);
     }
     /* Collinear (straight 180-deg or hairpin 360-deg bridge tip) */
-    double d1u = cur->u - prev->u, d1v = cur->v - prev->v;
-    double d2u = next->u - cur->u, d2v = next->v - cur->v;
     double dot = d1u * d2u + d1v * d2v;
     if (dot >= 0.0) {
         /* Straight 180-deg vertex: interior is strictly left of prev->cur */
-        return (c_in > 1e-15);
+        return (c_in > eps_in);
     }
     /* Hairpin 360-deg bridge tip (prev and next lie along same ray from cur):
      * interior is everything except the ray cur -> next itself */
-    double dmu = mx - cur->u, dmv = my - cur->v;
-    if (fabs(c_out) <= 1e-15 && (d2u * dmu + d2v * dmv) > 0.0) return false;
+    if (fabs(c_out) <= eps_out && (d2u * dmu + d2v * dmv) > 0.0) return false;
     return true;
 }
 
 /* True iff ray corner -> q strictly enters the interior angular wedge of CCW triangle (a, b, c)
- * at corner b (between edges a->b and b->c). */
+ * at corner b (between edges a->b and b->c). Edge-length-normalized for UV scale invariance. */
 static inline bool ray_enters_tri_wedge(const MeshPt *a, const MeshPt *b, const MeshPt *c,
                                         const MeshPt *q) {
-    return (cross2d(a->u, a->v, b->u, b->v, q->u, q->v) > 1e-13 &&
-            cross2d(b->u, b->v, c->u, c->v, q->u, q->v) > 1e-13);
+    double lab = hypot(b->u - a->u, b->v - a->v);
+    double lbc = hypot(c->u - b->u, c->v - b->v);
+    double lbq = hypot(q->u - b->u, q->v - b->v);
+    double eps1 = 1e-12 * lab * lbq;
+    double eps2 = 1e-12 * lbc * lbq;
+    return (cross2d(a->u, a->v, b->u, b->v, q->u, q->v) > eps1 &&
+            cross2d(b->u, b->v, c->u, c->v, q->u, q->v) > eps2);
 }
 
 /* Eberly rightmost-vertex hole bridging: splices CW hole into CCW outer polygon with guaranteed
@@ -18184,7 +18176,28 @@ static void bridge_hole_into_outer(MeshPt **outer_p, u32 *n_outer_p,
             }
         }
     }
-    /* Fallback if exact-v vertex/edge tolerances missed a grazing hit */
+    /* Relaxed fallback pass 1: preserve angular-cone containment & upward-edge preference
+     * on grazing hits (avoids picking wrong duplicate bridge copy when outer[i].u == M.u). */
+    if (best_u > 1e200) {
+        for (u32 i = 0; i < no; i++) {
+            u32 j = (i + 1u) % no;
+            u32 ip = (i + no - 1u) % no;
+            double v0 = outer[i].v, v1 = outer[j].v;
+            if (fabs(v0 - M.v) < 1e-11 && outer[i].u >= M.u - 1e-13 && outer[i].u < best_u) {
+                if (pt_in_vertex_cone(&outer[ip], &outer[i], &outer[j], M.u, M.v)) {
+                    best_u = outer[i].u; hit_vert = true; hit_vi = i; best_edge = i;
+                }
+            }
+            if (v0 <= M.v && v1 > M.v) {
+                double t = (M.v - v0) / (v1 - v0);
+                double iu = outer[i].u + t * (outer[j].u - outer[i].u);
+                if (iu >= M.u - 1e-13 && iu < best_u) {
+                    best_u = iu; hit_vert = false; best_edge = i;
+                }
+            }
+        }
+    }
+    /* Last-resort unconstrained fallback only if grazing + cone/upward missed */
     if (best_u > 1e200) {
         for (u32 i = 0; i < no; i++) {
             u32 j = (i + 1u) % no;

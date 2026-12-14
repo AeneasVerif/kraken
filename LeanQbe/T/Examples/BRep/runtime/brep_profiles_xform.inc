@@ -663,15 +663,18 @@ u64 brep_make_mirror_plane_nf(BrepCtx *ctx,
                              * retains the exact trim curve after Mirror(det=-1)! */
                             de->curve_g = (BrepPoly2 *)prof_xcalloc(1, sizeof(BrepPoly2));
                             prof_p2_mirror_u_mobius(de->curve_g, nf, se->curve_g);
-                        } else if (horiz && !de->v0.is_nf && de->v0.poly &&
-                                   de->v0.poly->deg >= 1 && de->v0.poly->deg <= BREP_POLY2_MAX_V) {
-                            de->curve_g = (BrepPoly2 *)prof_xcalloc(1, sizeof(BrepPoly2));
-                            prof_p2_init(de->curve_g);
-                            prof_p2_ensure(de->curve_g, 0, de->v0.poly->deg, d);
-                            for (i32 pk = 0; pk <= de->v0.poly->deg; pk++) {
-                                nfe_copy(&de->curve_g->c[0][pk], &de->v0.poly->c[pk]);
+                        } else if (horiz) {
+                            const BrepPoly1 *vp = (!de->v0.is_nf && de->v0.poly) ? de->v0.poly
+                                                : ((!de->v1.is_nf && de->v1.poly) ? de->v1.poly : NULL);
+                            if (vp && vp->deg >= 1 && vp->deg <= BREP_POLY2_MAX_V) {
+                                de->curve_g = (BrepPoly2 *)prof_xcalloc(1, sizeof(BrepPoly2));
+                                prof_p2_init(de->curve_g);
+                                prof_p2_ensure(de->curve_g, 0, vp->deg, d);
+                                for (i32 pk = 0; pk <= vp->deg; pk++) {
+                                    nfe_copy(&de->curve_g->c[0][pk], &vp->c[pk]);
+                                }
+                                prof_p2_norm(de->curve_g);
                             }
-                            prof_p2_norm(de->curve_g);
                         }
                     } else if (se->kind == BREP_UV_SEG_ALG) {
                         if (se->curve_g) {

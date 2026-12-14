@@ -10,7 +10,7 @@
  *        - R_BUG04a: BREP_NF_PRIMITIVE (deg 4, 16z^4 - 20z^2 + 5 = 0) CylZ(r=12)
  *                    U 3 spokes rotated 0/72/144 deg (was >120s hang -> <2s).
  *        - R_BUG04b: Direct D5 dynamic splitting soundness over reducible
- *                    M(z) = (z^2 - 2)(z^2 - 3) with exact zero & 2^-83 perturbation.
+ *                    M(z) = (z^2 - 2)(z^2 - 3) with exact zero & 2^-110 perturbation.
  *   2. FUZZ-B11 (seed_191, pure planar Q odd-triangle-count multi-hole bridge):
  *        - ((Box([-4,8]x[-11,7]x[0,1]) -> Mirror(x-y=0)) \ Box([0,1]^3))
  *          -> LinearArray(step=(17,0,0), n=3) (F=18, S=1, chi=-4, T=72, Vol=621).
@@ -22,16 +22,18 @@
  *                       \ Box([0,1]x[0,1]x[0,10])
  *        - R_FUZZ_B10b: ((Sphere(10) \ Torus(0,0,10,R=1,r=2)) -> Mirror(x=0))
  *                       \ Sphere(10,0,0,r=1)
- *   5. FUZZ-B01 (seed_16 & seed_38, coaxial thin-gap 1e-3mm cylinder mesh):
+ *   5. FUZZ-B01 (seed_16, seed_38, & small-chord r=0.015 thin-gap cylinder mesh):
  *        - R_FUZZ_B01a: CylZ((0,-1), r=7, z=[0,1]) U CylZ((0,-1), r=6999/1000, z=[0,1])
  *        - R_FUZZ_B01b: CylZ((-2,-1), r=8, z=[0,1]) \ CylZ((-2,-1), r=7999/1000, z=[0,1])
+ *        - R_FUZZ_B01c: CylZ((0,0), r=15/1000, z=[0,1]) \ CylZ((0,0), r=148/10000, z=[0,1])
  *
  * Every geometric case verifies:
  *   - Live brep_cert_check == BREP_OK (Cond 1-5)
  *   - Live x86-64 leanqbe_brep_check_sheet_topo on every sheet
  *   - Live x86-64 brep_x64_verify_mesh_out_watertight == BREP_OK (0 naked edges)
- *   - Zero 3D Moller-Trumbore self-intersections (MT=0)
- *   - Exact analytical volume agreement
+ *   - Zero 3D Moller-Trumbore self-intersections when enabled and n_tris <= 1200
+ *     (larger high-triangle curved cases print MT=skip explicitly)
+ *   - Independent exact/analytical volume agreement (plus mesh signed-volume bounds)
  *   - ISO 10303-214 AP214 STEP export + brep_verify_step_watertight == BREP_OK
  *     + manifest.json for FreeCAD 1.1.3 / OCCT BRepCheck=OK verification.
  */
@@ -288,6 +290,7 @@ static bool verify_sheet_topo_x64(BrepCtx *ctx, const BrepShell *sh) {
 static bool verify_shell_full(SuiteState *st, const char *id, const char *desc,
                               const BrepShell *sh, u32 exp_sheets, i32 exp_chi_sum,
                               double exp_vol, double rel_tol, double abs_tol,
+                              double mesh_rel_tol,
                               bool check_even_tris, bool check_mt,
                               bool require_bop, bool allow_c0, double fc_vol_tol) {
     bool ok = true;
@@ -324,7 +327,9 @@ static bool verify_shell_full(SuiteState *st, const char *id, const char *desc,
         ok = false;
     }
     u32 mt = 0u;
+    bool mt_ran = false;
     if (ok && check_mt && mesh.n_tris <= 1200u) {
+        mt_ran = true;
         mt = count_mesh_self_intersections(&mesh);
         if (mt != 0u) {
             snprintf(reason, sizeof(reason), "Moller-Trumbore self-intersections=%u", mt);
@@ -336,8 +341,16 @@ static bool verify_shell_full(SuiteState *st, const char *id, const char *desc,
     double mv = brep_mesh_signed_volume(&mesh);
     double tol = fmax(fabs(exp_vol) * rel_tol, abs_tol);
     if (ok && fabs(ev - exp_vol) > tol) {
-        snprintf(reason, sizeof(reason), "exact_vol=%.6f != exp %.6f (tol=%.6f)", ev, exp_vol, tol);
+        snprintf(reason, sizeof(reason), "exact_vol=%.8f != exp %.8f (tol=%.8f)", ev, exp_vol, tol);
         ok = false;
+    }
+    if (ok && mesh_rel_tol > 0.0) {
+        double mtol = fmax(fabs(exp_vol) * mesh_rel_tol, 1e-12);
+        if (fabs(mv - exp_vol) > mtol) {
+            snprintf(reason, sizeof(reason), "mesh_vol=%.8f != exp %.8f (mesh_rel_tol=%.4f)",
+                     mv, exp_vol, mesh_rel_tol);
+            ok = false;
+        }
     }
 
     if (ok && st->step_dir[0]) {
@@ -375,8 +388,11 @@ static bool verify_shell_full(SuiteState *st, const char *id, const char *desc,
 
     if (ok) {
         st->n_pass++;
-        printf("[PASS] %-12s | %-44s | F=%2u S=%u chi=%2d T=%4u | Vol=%10.5f (exp=%10.5f, mesh=%10.5f) MT=%u WT=OK\n",
-               id, desc, sh->n_faces, sh->n_sheets, chi_sum, mesh.n_tris, ev, exp_vol, mv, mt);
+        char mt_buf[16];
+        if (mt_ran) snprintf(mt_buf, sizeof(mt_buf), "%u", mt);
+        else        snprintf(mt_buf, sizeof(mt_buf), "skip");
+        printf("[PASS] %-12s | %-44s | F=%2u S=%u chi=%2d T=%4u | Vol=%10.5f (exp=%10.5f, mesh=%10.5f) MT=%s WT=OK\n",
+               id, desc, sh->n_faces, sh->n_sheets, chi_sum, mesh.n_tris, ev, exp_vol, mv, mt_buf);
     } else {
         st->n_fail++;
         fprintf(stderr, "[FAIL] %-12s | %s -> %s\n", id, desc, reason);
@@ -473,7 +489,7 @@ static void test_BUG04a(SuiteState *st) {
         char desc[64];
         snprintf(desc, sizeof(desc), "NF_PRIMITIVE deg4 Cyl+3x72deg spokes (%.2fs)", dt);
         verify_shell_full(st, "R_BUG04a", desc, &acc, 1u, 2, exp_vol, 1e-3, 1.0,
-                          false, false, true, true, 12.0);
+                          0.01, false, false, true, true, 12.0);
     }
 
     brep_shell_free(&acc); brep_shell_free(&spoke0);
@@ -562,7 +578,7 @@ static void test_FUZZ_B11(SuiteState *st) {
     } else {
         verify_shell_full(st, "R_FUZZ_B11", "Pure-Q Mirror\\Box->LinearArray(n=3, 3 holes)",
                           &arr, 1u, -4, 621.0, 1e-12, 1e-9,
-                          true, true, true, false, 1e-4);
+                          1e-12, true, true, true, false, 1e-4);
     }
     brep_shell_free(&b0); brep_shell_free(&mir); brep_shell_free(&notch);
     brep_shell_free(&diff); brep_shell_free(&arr);
@@ -591,7 +607,7 @@ static void test_FUZZ_B05(SuiteState *st) {
         /* 2 disjoint solids kissing on 1D tangent line x=-6, y=0 (like T46a/seed_223) */
         verify_shell_full(st, "R_FUZZ_B05", "Pure-Z Box[-6,1]x[-1,2] \\ Cyl(r=6) -X seam",
                           &res, 2u, 4, exp_vol, 1e-3, 1e-3,
-                          true, true, false, true, 0.05);
+                          0.01, true, true, false, true, 0.05);
     }
     brep_shell_free(&box); brep_shell_free(&cyl); brep_shell_free(&res);
 }
@@ -626,7 +642,7 @@ static void test_FUZZ_B10a(SuiteState *st) {
         double exp_vol = 2136.702405;
         verify_shell_full(st, "R_FUZZ_B10a", "(Sph(8) U Cyl(5)) -> Mirror(y=0) \\ Box",
                           &res, 1u, 2, exp_vol, 0.015, 2.0,
-                          true, false, true, false, 1.0);
+                          0.015, true, false, true, false, 1.0);
     }
     brep_shell_free(&sph); brep_shell_free(&cyl); brep_shell_free(&u1);
     brep_shell_free(&mir); brep_shell_free(&box); brep_shell_free(&res);
@@ -664,11 +680,15 @@ static void test_FUZZ_B10b(SuiteState *st) {
     if (!ok) {
         st->n_fail++;
     } else {
-        /* Sphere(10) vol = 4188.7902 minus north-pole torus cap & (10,0,0) sphere(1) bite ~ 4148 */
-        double ev = brep_shell_exact_volume(&res);
+        /* Independent analytical/quadrature reference volume:
+         * V(Sphere(10)) = (4/3)*pi*1000 = 4188.790205
+         * minus V(lens(R=10,r=1,d=10)) = (77/120)*pi = 2.015855
+         * minus V(Sphere(10) ^ SpindleTorus(0,0,10,R=1,r=2) odd-winding) = 33.242572
+         * => 4153.531777 (C11 chordal fallback has ~1.04% shrinkage; FreeCAD analytic ~4153.68). */
+        const double exp_vol = 4153.531777;
         verify_shell_full(st, "R_FUZZ_B10b", "(Sph(10)\\Torus) -> Mirror(x=0) \\ Sph(1)",
-                          &res, 1u, 2, ev, 0.02, 5.0,
-                          true, false, false, true, 60.0);
+                          &res, 1u, 2, exp_vol, 0.02, 5.0,
+                          0.02, true, false, false, true, 2.0);
     }
     brep_shell_free(&sph); brep_shell_free(&tor0); brep_shell_free(&tor);
     brep_shell_free(&d1); brep_shell_free(&mir); brep_shell_free(&sph2); brep_shell_free(&res);
@@ -695,7 +715,7 @@ static void test_FUZZ_B01a(SuiteState *st) {
         double exp_vol = M_PI * 49.0;
         verify_shell_full(st, "R_FUZZ_B01a", "Coaxial 1e-3mm gap Cyl(r=7) U Cyl(r=6.999)",
                           &res, 1u, 2, exp_vol, 1e-3, 1e-2,
-                          true, false, true, true, 0.5);
+                          0.005, true, false, true, true, 0.5);
     }
     brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&res);
 }
@@ -719,9 +739,36 @@ static void test_FUZZ_B01b(SuiteState *st) {
         st->n_fail++;
     } else {
         double exp_vol = M_PI * (64.0 - 7.999 * 7.999);
+        /* Verify both exact volume AND symmetric-refinement mesh volume (was +418% error before P1-3!) */
         verify_shell_full(st, "R_FUZZ_B01b", "Coaxial 1e-3mm gap Cyl(r=8) \\ Cyl(r=7.999)",
                           &res, 1u, 0, exp_vol, 5e-3, 1e-3,
-                          true, false, true, true, 0.02);
+                          0.20, true, false, true, true, 0.005);
+    }
+    brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&res);
+}
+
+/* 5c. FUZZ-B01c (P1-1 small-chord): Coaxial Cyl(r=15/1000) \ Cyl(r=148/10000), chord3d < 0.02! */
+static void test_FUZZ_B01c_small_chord(SuiteState *st) {
+    BrepShell a = {0}, b = {0}, res = {0};
+    BrepNfElem cx, cy, z0, z1, r1, r2, cp, sp;
+    nfe_init(&cx, 1); nfe_init(&cy, 1); nfe_init(&z0, 1); nfe_init(&z1, 1);
+    nfe_init(&r1, 1); nfe_init(&r2, 1); nfe_init(&cp, 1); nfe_init(&sp, 1);
+    nfe_set_i64(&cx, 1, 0, 1); nfe_set_i64(&cy, 1, 0, 1);
+    nfe_set_i64(&z0, 1, 0, 1); nfe_set_i64(&z1, 1, 1, 1);
+    nfe_set_i64(&r1, 1, 15, 1000); nfe_set_i64(&r2, 1, 148, 10000);
+    nfe_set_i64(&cp, 1, 1, 1); nfe_set_i64(&sp, 1, 0, 1);
+    brep_make_cyl_z_nf(&a, BREP_NF_Q, cx, cy, z0, z1, r1, cp, sp);
+    brep_make_cyl_z_nf(&b, BREP_NF_Q, cx, cy, z0, z1, r2, cp, sp);
+    nfe_clear(&cx); nfe_clear(&cy); nfe_clear(&z0); nfe_clear(&z1);
+    nfe_clear(&r1); nfe_clear(&r2); nfe_clear(&cp); nfe_clear(&sp);
+
+    if (!exec_checked_bool(st, &res, &a, &b, BREP_OP_DIFFERENCE, "R_FUZZ_B01c")) {
+        st->n_fail++;
+    } else {
+        double exp_vol = M_PI * (0.015 * 0.015 - 0.0148 * 0.0148);
+        verify_shell_full(st, "R_FUZZ_B01c", "Small-chord Cyl(r=0.015) \\ Cyl(r=0.0148)",
+                          &res, 1u, 0, exp_vol, 0.02, 1e-7,
+                          0.25, true, true, true, true, 1e-6);
     }
     brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&res);
 }
@@ -738,7 +785,7 @@ int main(int argc, char **argv) {
     }
 
     printf("====================================================================================================\n");
-    printf("  Phase 2B Fuzzer-Driven & CAD-Tracker Producer Bugfix Regression Suite (8 checks / 5 root causes)\n");
+    printf("  Phase 2B Fuzzer-Driven & CAD-Tracker Producer Bugfix Regression Suite (9 checks / 5 root causes)\n");
     printf("====================================================================================================\n");
 
     test_BUG04a(&st);
@@ -749,6 +796,7 @@ int main(int argc, char **argv) {
     test_FUZZ_B10b(&st);
     test_FUZZ_B01a(&st);
     test_FUZZ_B01b(&st);
+    test_FUZZ_B01c_small_chord(&st);
 
     if (st.step_dir[0]) {
         write_manifest_json(&st);
