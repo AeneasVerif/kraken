@@ -42,8 +42,8 @@ DEFAULT_SEGS = 16
 MIN_SEGS = 4
 MAX_SEGS = 64
 MAX_PARAM_LEN = 64
-MAX_MESH_CACHE = 128
-MAX_STEP_CACHE = 32
+MAX_MESH_CACHE = 256
+MAX_STEP_CACHE = 64
 
 STATIC_ALLOWLIST: dict[str, tuple[str, str]] = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -211,14 +211,45 @@ def _format_volume_display(val: Any) -> Any:
     return _to_json_scalar(val)
 
 
-def _format_invariants(stats: Any, mesh: Any, meta: dict[str, Any]) -> dict[str, Any]:
+def _normalize_backend_info(raw_info: Any) -> dict[str, Any]:
+    info = _to_json_scalar(dict(raw_info) if isinstance(raw_info, dict) else {})
+    if "lib_path" not in info and "so_path" in info:
+        info["lib_path"] = info["so_path"]
+    info.setdefault("brep_core", True)
+    info.setdefault("flint_vr_active", False)
+    info.setdefault("flint_solve_active", False)
+    info.setdefault("nf_primitive_active", False)
+    if "max_field_deg" not in info or info["max_field_deg"] is None:
+        info["max_field_deg"] = (
+            16 if (info.get("nf_primitive_active") or info.get("flint_solve_active")) else 4
+        )
+    else:
+        info["max_field_deg"] = int(info["max_field_deg"])
+    return info
+
+
+def _is_generic_field_label(label: str) -> bool:
+    clean = label.strip().lower()
+    return not clean or clean.startswith("q(theta)") or clean.startswith("field(")
+
+
+def _format_invariants(
+    stats: Any,
+    mesh: Any,
+    meta: dict[str, Any],
+    *,
+    fallback_minpoly: str = "",
+    fallback_category: str = "",
+) -> dict[str, Any]:
     field = _attr_or_key(stats, "field", None)
-    field_label = (
-        _first_present(field, ("label", "name"), "")
-        or meta.get("field_badge")
-        or "Q"
-    )
-    field_badge = meta.get("field_badge") or field_label or "Q"
+    raw_field_label = str(_first_present(field, ("label", "name"), "") or "")
+    meta_badge = str(meta.get("field_badge") or "")
+    field_label = raw_field_label or meta_badge or "Q"
+    if meta_badge and (not raw_field_label or _is_generic_field_label(raw_field_label) or meta_badge != "Q"):
+        field_badge = meta_badge
+    else:
+        field_badge = field_label or "Q"
+
     field_degree = meta.get("field_degree")
     if field_degree is None:
         field_degree = _attr_or_key(field, "degree", 1)
@@ -230,6 +261,29 @@ def _format_invariants(stats: Any, mesh: Any, meta: dict[str, Any]) -> dict[str,
     quad_d = _attr_or_key(field, "quad_d", None)
     quad_d2 = _attr_or_key(field, "quad_d2", None)
     extra_invariants = meta.get("extra_invariants") or {}
+
+    category = str(meta.get("category") or fallback_category or "v0.1")
+    minpoly = str(
+        meta.get("minpoly")
+        or _first_present(stats, ("minpoly", "minpoly_str"), "")
+        or _first_present(field, ("minpoly", "minpoly_str"), "")
+        or fallback_minpoly
+        or ""
+    )
+    raw_rur = meta.get("rur_certified")
+    if raw_rur is None:
+        raw_rur = _attr_or_key(stats, "rur_certified", None)
+    rur_certified = bool(raw_rur) if raw_rur is not None else None
+
+    raw_d5 = meta.get("d5_splitting")
+    if raw_d5 is None:
+        raw_d5 = _attr_or_key(stats, "d5_splitting", None)
+    if raw_d5 is not None:
+        d5_splitting: bool | None = bool(raw_d5)
+    elif field_kind == "NF_PRIMITIVE":
+        d5_splitting = True
+    else:
+        d5_splitting = None
 
     vertices = int(_first_present(stats, ("vertices", "n_tverts", "n_gverts"), 0))
     edges = int(_first_present(stats, ("edges", "n_tedges", "n_gcurves"), 0))
@@ -255,6 +309,7 @@ def _format_invariants(stats: Any, mesh: Any, meta: dict[str, Any]) -> dict[str,
     cert_ok = bool(raw_cert) if raw_cert is not None else watertight
 
     return {
+        "category": category,
         "vertices": vertices,
         "edges": edges,
         "faces": faces,
@@ -273,6 +328,9 @@ def _format_invariants(stats: Any, mesh: Any, meta: dict[str, Any]) -> dict[str,
         "field_label": str(field_label),
         "quad_d": _to_json_scalar(quad_d),
         "quad_d2": _to_json_scalar(quad_d2),
+        "minpoly": minpoly,
+        "rur_certified": rur_certified,
+        "d5_splitting": d5_splitting,
         "extra_invariants": _to_json_scalar(extra_invariants),
     }
 
@@ -313,10 +371,24 @@ class RealStudioBackend:
         self.BooleanError = getattr(pq_mod, "BooleanError", None)
 
     def backend_info(self) -> dict[str, Any]:
-        info = dict(self._pq.backend_info())
-        if "lib_path" not in info and "so_path" in info:
-            info["lib_path"] = info["so_path"]
-        return info
+        return _normalize_backend_info(self._pq.backend_info())
+
+    def shell_minpoly_str(self, solid: Any) -> str:
+        fn = getattr(self._pq, "shell_minpoly_str", None)
+        if callable(fn):
+            try:
+                val = fn(solid)
+                return str(val) if val else ""
+            except Exception:
+                return ""
+        method = getattr(solid, "minpoly_str", None)
+        if callable(method):
+            try:
+                val = method()
+                return str(val) if val else ""
+            except Exception:
+                return ""
+        return ""
 
     def list_models(self) -> list[dict[str, Any]]:
         return list(self._demos.list_models())
@@ -376,6 +448,7 @@ class StudioServer(ThreadingHTTPServer):
         self.step_cache = BoundedLRU(MAX_STEP_CACHE)
         self.vr_cache = BoundedLRU(64)
         self._known_model_ids: frozenset[str] | None = None
+        self._model_categories: dict[str, str] = {}
         super().__init__((canonical_host, valid_port), handler_cls)
 
     @property
@@ -397,7 +470,16 @@ class StudioServer(ThreadingHTTPServer):
             self._known_model_ids = frozenset(
                 str(m["id"]) for m in models if isinstance(m, dict) and "id" in m
             )
+            self._model_categories = {
+                str(m["id"]): str(m.get("category", "v0.1"))
+                for m in models
+                if isinstance(m, dict) and "id" in m
+            }
         return self._known_model_ids
+
+    def model_category(self, model_id: str) -> str:
+        self.known_model_ids()
+        return self._model_categories.get(model_id, "v0.1")
 
     def invalid_param_error_types(self) -> tuple[type[BaseException], ...]:
         types: list[type[BaseException]] = []
@@ -576,7 +658,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
 
     def _handle_health(self) -> None:
         with self.server.backend_lock:
-            info = _to_json_scalar(self.server.backend.backend_info())
+            info = _normalize_backend_info(self.server.backend.backend_info())
         self._send_json(
             HTTPStatus.OK,
             {
@@ -590,7 +672,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
     def _handle_models(self) -> None:
         with self.server.backend_lock:
             models = _to_json_scalar(self.server.backend.list_models())
-            info = _to_json_scalar(self.server.backend.backend_info())
+            info = _normalize_backend_info(self.server.backend.backend_info())
         self._send_json(HTTPStatus.OK, {"models": models, "backend": info})
 
     def _handle_valid_range(self, query: dict[str, list[str]]) -> None:
@@ -669,6 +751,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             return
 
         invalid_err_types = self.server.invalid_param_error_types()
+        fallback_minpoly = ""
         t0 = time.perf_counter()
         try:
             with self.server.backend_lock:
@@ -676,6 +759,15 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 try:
                     stats = solid.stats()
                     mesh = solid.to_mesh(segs_per_quad=segs)
+                    has_meta_minpoly = isinstance(meta, dict) and bool(meta.get("minpoly"))
+                    if not has_meta_minpoly:
+                        helper = getattr(self.server.backend, "shell_minpoly_str", None)
+                        if callable(helper):
+                            fallback_minpoly = str(helper(solid) or "")
+                        else:
+                            method = getattr(solid, "minpoly_str", None)
+                            if callable(method):
+                                fallback_minpoly = str(method() or "")
                 finally:
                     solid.close()
         except invalid_err_types as exc:
@@ -729,7 +821,13 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             "p_float": _to_json_scalar(meta_dict.get("p_float")),
             "build_ms": elapsed_ms,
             "mesh": _format_mesh(mesh, stats),
-            "invariants": _format_invariants(stats, mesh, meta_dict),
+            "invariants": _format_invariants(
+                stats,
+                mesh,
+                meta_dict,
+                fallback_minpoly=fallback_minpoly,
+                fallback_category=self.server.model_category(model_id),
+            ),
         }
         self.server.mesh_cache.put(cache_key, payload)
         self._send_json(HTTPStatus.OK, payload)
