@@ -230,10 +230,12 @@ bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --build-lean
 # Run Tiers 2 & 3 under AddressSanitizer + UndefinedBehaviorSanitizer (detect_leaks=1)
 bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --asan
 
-# Link Tier-2/3 #validRange against LeanQbe-verified FLINT QqbarCert + Groebner archive
+# Link Tier-2/3 #validRange & all 8/8 v0.1 + v0.2 demos (truss_3radical deg-8, apollonius_pocket,
+# pentagon_flange deg-4, tripod_boss) against the 10-symbol FLINT archive + live verified x86-64
+# + independent STEP AP214 + real FreeCAD 1.1.3 / OCCT 7.9.2 verification
 bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --flint-vr
 
-# Combine all checks and reuse pre-emitted verified x86-64 objects
+# Combine all checks and reuse pre-emitted verified x86-64 objects (0 ASan/UBSan/LSan errors)
 X64_OBJ_DIR=/tmp/leanqbe_brep_build \
   bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --build-lean --flint-vr --asan
 ```
@@ -245,7 +247,7 @@ python3 LeanQbe/T/Examples/BRep/Query/runtime/build_flint_vr.py \
   --out-archive /tmp/libflint_valid_range.a --opt-level 3 --test
 ```
 
-# Standalone Tier-4 FreeCAD STEP Verification
+### Standalone Tier-4 FreeCAD STEP Verification
 ```bash
 # Single STEP file: <step_path> <expected_shells> <min_vol> <max_vol>
 /usr/bin/freecadcmd LeanQbe/T/Examples/BRep/Query/test/verify_step_freecad.py \

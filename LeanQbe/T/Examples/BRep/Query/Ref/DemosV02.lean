@@ -16,13 +16,15 @@ definitions of the four flagship v0.2 B-Rep Query CAD programs exercising `PolyS
 `theSolve`, `letVec*`, and exact CAD combinators over real primitive number fields
 `ℚ(θ)` up to degree 8:
 1. `truss3RadicalDemo` (`truss_3radical`): degree-8 3-radical field `ℚ(√2, √3, √5)`
-   truss plate with exact `√2`, `√3`, `√5`, and `√2 + √3 + √5` boss & through-bores.
+   truss plate with exact `√2`, `√3`, `√5`, and `√2 + √3 + √5` plate bounds, raised boss,
+   and two through-slots.
 2. `apolloniusPocketDemo` (`apollonius_pocket`): exact 3-circle Apollonius external
-   tangency system over `(cx, cy, r)` in `ℚ(√2)`, milling the exact Apollonius pocket
-   plus 3 concentric mounting bores with strict solid wall clearance (zero pinch edges).
-3. `pentagonFlangeDemo` (`pentagon_flange`): degree-4 regular pentagon flange in
+   tangency system over `(cx, cy, r)` in `ℚ(√2)`, milling the exact Apollonius blind pocket
+   from the top face plus 3 concentric anchor mounting pins on the bottom face.
+3. `pentagonFlangeDemo` (`pentagon_flange`): degree-4 stepped regular pentagon flange in
    `ℚ(sin(2π/5))` solving `4 c^2 + 2 c - 1 = 0 ∧ s^2 + c^2 - 1 = 0 ∧ c > 0 ∧ s > 0`,
-   extruding the exact 5-gon prism minus central bore and 5 bolt-circle holes.
+   extruding an outer regular 5-gon flange (`R = 25`) + concentric inner 5-gon hub
+   (`R = 14`) minus a central cylindrical through-bore (`r = 6`).
 4. `tripodBossDemo` (`tripod_boss`): coupled 3-sphere intersection in `ℝ³` over
    `(x, y, z)` (`(12, 13, 8√2)`) driving a base plate, transverse vertical boss pillar,
    spherical cap, and coaxial central through-bore.
@@ -54,33 +56,28 @@ def truss3RadicalSys {V : GTy → Type} : PolySystem V 3 :=
         ⟨polyVar ib, .gt⟩,
         ⟨polyVar ic, .gt⟩ ] }
 
-/-- Degree-8 3-radical truss plate `[0, 40] × [0, 26] × [0, 6]` with a raised cylindrical
-boss at `(10√2, 5(√3 + √5))` and four strictly disjoint through-bores combining all three
-radicals (`(6√2, 5√3)`, `(10√5, 5√2)`, `(5(√2+√3+√5), 5(√2+√3))`, and boss bore). -/
+/-- Degree-8 3-radical truss plate `[0, 10(√2+√3+√5)] × [0, 8(√3+√5)] × [0, 3√5]` with a
+transverse raised boss `[3√2, 10√3] × [3√3, 6(√2+√3)] × [2, 5√5]` and two exact degree-8
+through-slots combining all three radicals `√2`, `√3`, `√5`. -/
 def truss3RadicalDemo : ClosedGExpr .set := fun V =>
-  let plate : GExpr V .set :=
-    .box3 (.rat 0) (.rat 0) (.rat 0) (.rat 40) (.rat 26) (.rat 6)
   .theSolve truss3RadicalSys fun sol =>
     letVec3 sol fun a b c =>
-      let aPlusB : RealExpr V := .add (.var a) (.var b)
-      let bPlusC : RealExpr V := .add (.var b) (.var c)
-      let aPlusBPlusC : RealExpr V := .add aPlusB (.var c)
-      let bossX : RealExpr V := .mul (.rat 10) (.var a)
-      let bossY : RealExpr V := .mul (.rat 5) bPlusC
+      let ab : RealExpr V := .add (.var a) (.var b)
+      let bc : RealExpr V := .add (.var b) (.var c)
+      let abc : RealExpr V := .add ab (.var c)
+      let plate : GExpr V .set :=
+        .box3 (.rat 0) (.rat 0) (.rat 0)
+          (.mul (.rat 10) abc) (.mul (.rat 8) bc) (.mul (.rat 3) (.var c))
       let boss : GExpr V .set :=
-        .cylZ bossX bossY (.rat 4) (.rat 3) (.rat 10)
-      let h1 : GExpr V .set :=
-        .cylZ (.mul (.rat 6) (.var a)) (.mul (.rat 5) (.var b))
-          (.rat 2) (.rat (-1)) (.rat 11)
-      let h2 : GExpr V .set :=
-        .cylZ (.mul (.rat 10) (.var c)) (.mul (.rat 5) (.var a))
-          (.rat 2) (.rat (-1)) (.rat 11)
-      let h3 : GExpr V .set :=
-        .cylZ (.mul (.rat 5) aPlusBPlusC) (.mul (.rat 5) aPlusB)
-          (.rat 2) (.rat (-1)) (.rat 11)
-      let hBoss : GExpr V .set :=
-        .cylZ bossX bossY (.rat 2) (.rat (-1)) (.rat 11)
-      .csg .diff (.csg .union plate boss) (.unionAll [h1, h2, h3, hBoss])
+        .box3 (.mul (.rat 3) (.var a)) (.mul (.rat 3) (.var b)) (.rat 2)
+          (.mul (.rat 10) (.var b)) (.mul (.rat 6) ab) (.mul (.rat 5) (.var c))
+      let slot1 : GExpr V .set :=
+        .box3 (.mul (.rat 5) (.var a)) (.mul (.rat 5) (.var b)) (.rat (-1))
+          (.mul (.rat 7) (.var b)) (.mul (.rat 5) ab) (.mul (.rat 6) (.var c))
+      let slot2 : GExpr V .set :=
+        .box3 (.mul (.rat 6) bc) (.mul (.rat 4) (.var a)) (.rat (-1))
+          (.mul (.rat 8) abc) (.mul (.rat 5) bc) (.mul (.rat 6) (.var c))
+      .csg .diff (.csg .union plate boss) (.unionAll [slot1, slot2])
 
 /-! ## 2. Demo 2: Apollonius 3-Tangent Pocket (`ℚ(√2)`) -/
 
@@ -110,23 +107,23 @@ def apolloniusSys {V : GTy → Type} : PolySystem V 3 :=
     ineqs := [⟨polyVar ir, .gt⟩] }
 
 /-- Apollonius 3-tangent pocket plate `[-8, 22] × [-8, 22] × [0, 8]`:
-mills the exact blind Apollonius pocket (`z ∈ [3, 9]`, center `(cx, cy)`, radius `r`)
-and drills three concentric mounting bores at `(0, 0)` (`r = 5/2`), `(12, 0)` (`r = 1`),
-and `(0, 12)` (`r = 1`), preserving `≥ 1 mm` solid walls (zero tangent pinch edges). -/
+unions three concentric bottom mounting pins at `(0, 0)` (`r = 5/2`), `(12, 0)` (`r = 1`),
+and `(0, 12)` (`r = 1`) over `z ∈ [-4, 2]` and mills the exact blind Apollonius pocket
+(`z ∈ [3, 9]`, center `(cx, cy)`, radius `r`) from the top face (zero tangent pinch edges). -/
 def apolloniusPocketDemo : ClosedGExpr .set := fun V =>
   let plate : GExpr V .set :=
     .box3 (.rat (-8)) (.rat (-8)) (.rat 0) (.rat 22) (.rat 22) (.rat 8)
-  let bore1 : GExpr V .set :=
-    .cylZ (.rat 0) (.rat 0) (.rat (5 / 2)) (.rat (-1)) (.rat 9)
-  let bore2 : GExpr V .set :=
-    .cylZ (.rat 12) (.rat 0) (.rat 1) (.rat (-1)) (.rat 9)
-  let bore3 : GExpr V .set :=
-    .cylZ (.rat 0) (.rat 12) (.rat 1) (.rat (-1)) (.rat 9)
+  let pin1 : GExpr V .set :=
+    .cylZ (.rat 0) (.rat 0) (.rat (5 / 2)) (.rat (-4)) (.rat 2)
+  let pin2 : GExpr V .set :=
+    .cylZ (.rat 12) (.rat 0) (.rat 1) (.rat (-4)) (.rat 2)
+  let pin3 : GExpr V .set :=
+    .cylZ (.rat 0) (.rat 12) (.rat 1) (.rat (-4)) (.rat 2)
   .theSolve apolloniusSys fun sol =>
     letVec3 sol fun cx cy r =>
       let pocket : GExpr V .set :=
         .cylZ (.var cx) (.var cy) (.var r) (.rat 3) (.rat 9)
-      .csg .diff plate (.unionAll [pocket, bore1, bore2, bore3])
+      .csg .diff (.csg .union plate (.unionAll [pin1, pin2, pin3])) pocket
 
 /-! ## 3. Demo 3: Exact Regular Pentagon Flange (`ℚ(sin(2π/5))`, degree 4) -/
 
@@ -145,9 +142,9 @@ def pentagonSys {V : GTy → Type} : PolySystem V 2 :=
   { eqs := [eqCos, eqUnit]
     ineqs := [⟨polyVar ic, .gt⟩, ⟨polyVar is_, .gt⟩] }
 
-/-- Exact regular pentagonal flange extruded over `z ∈ [0, 8]` at circumradius `R = 25`
-using exact CCW vertices in `ℚ(sin(2π/5))`, minus a central bore (`r = 6`) and 5 exact
-bolt-circle through-holes (`r_bolt = 2`) placed at radius `14` along the 5 vertex rays. -/
+/-- Exact stepped regular pentagonal flange in `ℚ(sin(2π/5))`: outer regular pentagon
+(`R = 25, z ∈ [0, 8]`) unioned with a concentric raised regular pentagon hub
+(`R = 14, z ∈ [4, 13]`) minus a central cylindrical through-bore (`r = 6, z ∈ [-1, 14]`). -/
 def pentagonFlangeDemo : ClosedGExpr .set := fun V =>
   .theSolve pentagonSys fun sol =>
     letVec2 sol fun c s =>
@@ -163,24 +160,17 @@ def pentagonFlangeDemo : ClosedGExpr .set := fun V =>
       let v4 : Pt2Expr V := (.mul rOut (.var c), .neg (.mul rOut (.var s)))
       let prism : GExpr V .set :=
         .extrudePolyZ [v0, v1, v2, v3, v4] (.rat 0) (.rat 8)
+      let rHub : RealExpr V := .rat 14
+      let h0 : Pt2Expr V := (rHub, .rat 0)
+      let h1 : Pt2Expr V := (.mul rHub (.var c), .mul rHub (.var s))
+      let h2 : Pt2Expr V := (.mul rHub c2, .mul rHub s2)
+      let h3 : Pt2Expr V := (.mul rHub c2, .neg (.mul rHub s2))
+      let h4 : Pt2Expr V := (.mul rHub (.var c), .neg (.mul rHub (.var s)))
+      let hub : GExpr V .set :=
+        .extrudePolyZ [h0, h1, h2, h3, h4] (.rat 4) (.rat 13)
       let centralBore : GExpr V .set :=
-        .cylZ (.rat 0) (.rat 0) (.rat 6) (.rat (-1)) (.rat 9)
-      let rBolt : RealExpr V := .rat 14
-      let b0 : GExpr V .set :=
-        .cylZ rBolt (.rat 0) (.rat 2) (.rat (-1)) (.rat 9)
-      let b1 : GExpr V .set :=
-        .cylZ (.mul rBolt (.var c)) (.mul rBolt (.var s))
-          (.rat 2) (.rat (-1)) (.rat 9)
-      let b2 : GExpr V .set :=
-        .cylZ (.mul rBolt c2) (.mul rBolt s2)
-          (.rat 2) (.rat (-1)) (.rat 9)
-      let b3 : GExpr V .set :=
-        .cylZ (.mul rBolt c2) (.neg (.mul rBolt s2))
-          (.rat 2) (.rat (-1)) (.rat 9)
-      let b4 : GExpr V .set :=
-        .cylZ (.mul rBolt (.var c)) (.neg (.mul rBolt (.var s)))
-          (.rat 2) (.rat (-1)) (.rat 9)
-      .csg .diff prism (.unionAll [centralBore, b0, b1, b2, b3, b4])
+        .cylZ (.rat 0) (.rat 0) (.rat 6) (.rat (-1)) (.rat 14)
+      .csg .diff (.csg .union prism hub) centralBore
 
 /-! ## 4. Demo 4: Coupled 3D Tripod Boss (`ℝ³` 3-Sphere Intersection) -/
 
@@ -237,9 +227,9 @@ def allDemosV02 : List (String × ClosedGExpr .set) :=
 
 /-- Verified exact rational `(probeIn, probeOut)` coordinates for each v0.2 demo. -/
 def allDemosV02Probes : List (String × (Rat × Rat × Rat) × (Rat × Rat × Rat)) :=
-  [ ("truss_3radical", ((3, 3, 3), (27, 16, 3))),
+  [ ("truss_3radical", ((2, 2, 3), (10, 12, 3))),
     ("apollonius_pocket", ((18, 18, 4), (8, 8, 5))),
-    ("pentagon_flange", ((10, 0, 4), (0, 0, 4))),
+    ("pentagon_flange", ((10, 0, 6), (0, 0, 6))),
     ("tripod_boss", ((2, 2, 2), (12, 13, 2))) ]
 
 end
