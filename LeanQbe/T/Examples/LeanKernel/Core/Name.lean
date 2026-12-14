@@ -23,11 +23,12 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 
 /-!
-# Upstream-Faithful Lean `4.37.0` `Name` & Hashing (`Examples/LeanKernel/Core/Name`)
+# Upstream-Faithful Lean `4.38.0` `Name`, Macro Scopes, & Hashing (`Examples/LeanKernel/Core/Name`)
 
-100% LP64 byte-for-byte faithful port of Lean `4.37.0-nightly-2026-11-08` `Name`, `mixHash`,
-`mixHash32`, and `lean_string_hash` (`Init/Prelude.lean:4893-4990`, `Lean/Data/Name.lean:67-115`,
-`lean.h:2393-2410`, `src/util/name.{h,cpp}`, `src/runtime/hash.cpp`):
+100% LP64 byte-for-byte faithful port of Lean `4.38.0-nightly-2026-12-07` `Name`, `_hyg`/`_@`
+macro scopes, `mixHash`, `mixHash32`, and `lean_string_hash` (`Init/Prelude.lean:4893-5942`,
+`Init/Meta/Defs.lean:308-327`, `Lean/Data/Name.lean:67-115`, `lean.h:2393-2410`,
+`src/util/name.{h,cpp}`, `src/runtime/hash.cpp`):
 - 3 constructors:
   - `Name.anonymous = box(0) = 1ULL` (hash `1723ULL`)
   - `Name.str(pre, s)` (`LkCtor`, `tag = 1`, `num_objs = 2`, `scalar_sz = 8`, `cs_sz = 32`,
@@ -473,10 +474,79 @@ u32 lk_name_lt(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
   return (r == LK_ORD_LT) ? 1u : 0u;
 }
 
-/* Upstream `Name.appendCore` / C++ `operator+` (unhygienic component concatenation; does NOT
-   inspect or re-attach `_hyg` macro scopes like `Lean.Name.append`). Returns owned `Name`
-   (`0` on OOM). */
-u64 lk_name_append(LkRuntime *rt, u64 a, u64 b) {
+/* Returns `1` iff `s` is the 4-byte ASCII string `_hyg`. */
+u32 lk_str_is_hyg(u64 s) {
+  if (lk_string_size(s) != 5ULL) {
+    return 0u;
+  }
+  if (lk_string_byte_at(s, 0ULL) != 95u) {
+    return 0u;
+  }
+  if (lk_string_byte_at(s, 1ULL) != 104u) {
+    return 0u;
+  }
+  if (lk_string_byte_at(s, 2ULL) != 121u) {
+    return 0u;
+  }
+  return (lk_string_byte_at(s, 3ULL) == 103u) ? 1u : 0u;
+}
+
+/* Returns `1` iff `s` is the 2-byte ASCII string `_@`. */
+u32 lk_str_is_macro_at(u64 s) {
+  if (lk_string_size(s) != 3ULL) {
+    return 0u;
+  }
+  if (lk_string_byte_at(s, 0ULL) != 95u) {
+    return 0u;
+  }
+  return (lk_string_byte_at(s, 1ULL) == 64u) ? 1u : 0u;
+}
+
+/* Upstream `Lean.Name.hasMacroScopes` (`Init/Prelude.lean:5809-5812`): strips trailing `.num`
+   components and returns `1` iff the preceding component is `.str _ _hyg`. */
+u32 lk_name_has_macro_scopes(u64 n) {
+  while ((n & LK_SCALAR_MASK) == 0ULL) {
+    u32 tag = lk_obj_tag(n);
+    if (tag == LK_NAME_TAG_NUM) {
+      n = lk_ctor_get(n, 0u);
+    } else if (tag == LK_NAME_TAG_STR) {
+      return lk_str_is_hyg(lk_ctor_get(n, 1u));
+    } else {
+      return 0u;
+    }
+  }
+  return 0u;
+}
+
+/* Returns borrowed pointer to the rightmost `.str _ _@` ancestor node of `n`, or `0` if none. */
+u64 lk_name_find_macro_at(u64 n) {
+  while ((n & LK_SCALAR_MASK) == 0ULL) {
+    if (lk_obj_tag(n) == LK_NAME_TAG_STR) {
+      if (lk_str_is_macro_at(lk_ctor_get(n, 1u)) != 0u) {
+        return n;
+      }
+    }
+    n = lk_ctor_get(n, 0u);
+  }
+  return 0ULL;
+}
+
+/* Upstream `Lean.Name.eraseMacroScopes` (`Init/Prelude.lean:5814-5825`): returns borrowed prefix
+   before rightmost `_@` when `n` has macro scopes (`LK_NAME_ANON` if absent), else `n`. */
+u64 lk_name_erase_macro_scopes(u64 n) {
+  if (lk_name_has_macro_scopes(n) == 0u) {
+    return n;
+  }
+  u64 at_node = lk_name_find_macro_at(n);
+  if (at_node == 0ULL) {
+    return LK_NAME_ANON;
+  }
+  return lk_ctor_get(at_node, 0u);
+}
+
+/* Upstream `Name.appendCore` / C++ `operator+` (raw component concatenation without inspecting
+   `_hyg` macro scopes). Borrows `a` and `b`; returns owned `Name` (`0` on OOM). */
+u64 lk_name_append_core(LkRuntime *rt, u64 a, u64 b) {
   if (b == LK_NAME_ANON) {
     lk_inc(a);
     return a;
@@ -537,6 +607,115 @@ u64 lk_name_append(LkRuntime *rt, u64 a, u64 b) {
   return acc;
 }
 
+/* Re-attach the macro-scope suffix of `orig` (from its rightmost `_@` component inclusive through
+   the leaf) onto `new_base`, matching `MacroScopesView.review`. Borrows `new_base` and `orig`;
+   returns owned `Name` (`0` on OOM). */
+u64 lk_name_reattach_macro_scopes(LkRuntime *rt, u64 new_base, u64 orig) {
+  u64 cap = 16ULL;
+  u64 raw = c0_mheap_malloc(&rt->mh, cap << 3ULL);
+  if (raw == 0ULL) {
+    return 0ULL;
+  }
+  u64 *stk = (u64 *)raw;
+  u64 top = 0ULL;
+  u64 cur = orig;
+  u32 oom = 0u;
+  while (cur != LK_NAME_ANON) {
+    if (top == cap) {
+      u64 ncap = cap << 1ULL;
+      if (ncap <= cap || ncap > 0x01000000ULL) {
+        oom = 1u;
+        break;
+      }
+      u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap << 3ULL);
+      if (np == 0ULL) {
+        oom = 1u;
+        break;
+      }
+      stk = (u64 *)np;
+      cap = ncap;
+    }
+    stk[top] = cur;
+    top = top + 1ULL;
+    if (lk_obj_tag(cur) == LK_NAME_TAG_STR) {
+      if (lk_str_is_macro_at(lk_ctor_get(cur, 1u)) != 0u) {
+        break;
+      }
+    }
+    cur = lk_ctor_get(cur, 0u);
+  }
+  if (oom != 0u) {
+    c0_mheap_free(&rt->mh, (u64)stk);
+    return 0ULL;
+  }
+  lk_inc(new_base);
+  u64 acc = new_base;
+  while (top > 0ULL) {
+    top = top - 1ULL;
+    u64 node = stk[top];
+    u64 part = lk_ctor_get(node, 1u);
+    lk_inc(part);
+    u64 next = (lk_obj_tag(node) == LK_NAME_TAG_STR)
+      ? lk_name_mk_str(rt, acc, part)
+      : lk_name_mk_num(rt, acc, part);
+    if (next == 0ULL) {
+      c0_mheap_free(&rt->mh, (u64)stk);
+      return 0ULL;
+    }
+    acc = next;
+  }
+  c0_mheap_free(&rt->mh, (u64)stk);
+  return acc;
+}
+
+/* Complete `modifyBase` after building owned `nb = f(base)`: on OOM (`nb == 0`) return `0`; if
+   `at_node == 0` or `orig` has no trailing `.num` scopes, return `nb`; otherwise re-attach
+   `orig`'s macro-scope suffix onto `nb`, drop `nb`, and return the owned result. */
+u64 lk_name_finish_hyg(LkRuntime *rt, u64 orig, u64 at_node, u64 nb) {
+  if (nb == 0ULL) {
+    return 0ULL;
+  }
+  if (at_node == 0ULL) {
+    return nb;
+  }
+  if (lk_obj_tag(orig) != LK_NAME_TAG_NUM) {
+    return nb;
+  }
+  u64 res = lk_name_reattach_macro_scopes(rt, nb, orig);
+  (void)lk_dec(rt, nb);
+  return res;
+}
+
+/* Upstream macro-scope-aware `Lean.Name.append` (`Init/Prelude.lean:5928-5938`).
+   Borrows `a` and `b`; returns owned `Name` (`0` on OOM; `LK_NAME_ANON` if both inputs have
+   macro scopes, matching upstream `panic` default value). */
+u64 lk_name_append(LkRuntime *rt, u64 a, u64 b) {
+  u32 ha = lk_name_has_macro_scopes(a);
+  u32 hb = lk_name_has_macro_scopes(b);
+  if (ha != 0u) {
+    if (hb != 0u) {
+      return LK_NAME_ANON;
+    }
+    u64 at_node = lk_name_find_macro_at(a);
+    u64 base = LK_NAME_ANON;
+    if (at_node != 0ULL) {
+      base = lk_ctor_get(at_node, 0u);
+    }
+    u64 nb = lk_name_append_core(rt, base, b);
+    return lk_name_finish_hyg(rt, a, at_node, nb);
+  }
+  if (hb != 0u) {
+    u64 at_node = lk_name_find_macro_at(b);
+    u64 base = LK_NAME_ANON;
+    if (at_node != 0ULL) {
+      base = lk_ctor_get(at_node, 0u);
+    }
+    u64 nb = lk_name_append_core(rt, a, base);
+    return lk_name_finish_hyg(rt, b, at_node, nb);
+  }
+  return lk_name_append_core(rt, a, b);
+}
+
 /* Concatenate two `LkString` objects into a fresh owned `LkString` (`0` on OOM/overflow). */
 u64 lk_string_append(LkRuntime *rt, u64 a, u64 b) {
   u64 sa = lk_string_size(a);
@@ -595,10 +774,9 @@ u32 lk_name_is_prefix_of(BiPool *pool, u64 p, u64 n) {
   return 0u;
 }
 
-/* Upstream `Name.appendAfter` (`Init/Meta/Defs.lean:316-320`, `util/name.cpp:191-193`) on
-   non-macro-scoped names: appends UTF-8 `suffix_str` onto leaf `.str` component or creates a
-   new `.str` component. Borrows `n` and `suffix_str`; returns owned `Name` (`0` on OOM). */
-u64 lk_name_append_after(LkRuntime *rt, u64 n, u64 suffix_str) {
+/* Unhygienic leaf-string suffix append (`Name.appendAfter` on non-macro-scoped names).
+   Borrows `n` and `suffix_str`; returns owned `Name` (`0` on OOM). */
+u64 lk_name_append_after_core(LkRuntime *rt, u64 n, u64 suffix_str) {
   if ((n & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(n) == LK_NAME_TAG_STR) {
     u64 pre = lk_ctor_get(n, 0u);
     u64 s = lk_ctor_get(n, 1u);
@@ -612,6 +790,100 @@ u64 lk_name_append_after(LkRuntime *rt, u64 n, u64 suffix_str) {
   lk_inc(n);
   lk_inc(suffix_str);
   return lk_name_mk_str(rt, n, suffix_str);
+}
+
+/* Upstream macro-scope-aware `Name.appendAfter` / `lean_name_append_after`
+   (`Init/Meta/Defs.lean:316-320`, `util/name.cpp:191-193`): extracts macro scopes (`modifyBase`),
+   appends UTF-8 `suffix_str` onto the base name, and re-attaches macro scopes. Borrows `n` and
+   `suffix_str`; returns owned `Name` (`0` on OOM). */
+u64 lk_name_append_after(LkRuntime *rt, u64 n, u64 suffix_str) {
+  if (lk_name_has_macro_scopes(n) == 0u) {
+    return lk_name_append_after_core(rt, n, suffix_str);
+  }
+  u64 at_node = lk_name_find_macro_at(n);
+  u64 base = LK_NAME_ANON;
+  if (at_node != 0ULL) {
+    base = lk_ctor_get(at_node, 0u);
+  }
+  u64 nb = lk_name_append_after_core(rt, base, suffix_str);
+  return lk_name_finish_hyg(rt, n, at_node, nb);
+}
+
+/* Upstream `Lean.Name.replacePrefix` / `name::replace_prefix` (`Init/Meta/Defs.lean:293-297`,
+   `src/util/name.cpp:199-211`): replaces matching prefix `prefix` of `n` with `new_prefix`,
+   reusing `n` if `prefix` does not match any prefix of `n`. Borrows `n`, `prefix`, `new_prefix`;
+   returns owned `Name` (`0` on OOM). */
+u64 lk_name_replace_prefix(LkRuntime *rt, BiPool *pool, u64 n, u64 prefix, u64 new_prefix) {
+  if (lk_name_eq(pool, n, prefix) != 0u) {
+    lk_inc(new_prefix);
+    return new_prefix;
+  }
+  if (n == LK_NAME_ANON) {
+    return LK_NAME_ANON;
+  }
+  u64 cap = 16ULL;
+  u64 raw = c0_mheap_malloc(&rt->mh, cap << 3ULL);
+  if (raw == 0ULL) {
+    return 0ULL;
+  }
+  u64 *stk = (u64 *)raw;
+  u64 top = 0ULL;
+  u64 cur = n;
+  u32 found = 0u;
+  u32 oom = 0u;
+  while (1) {
+    if (lk_name_eq(pool, cur, prefix) != 0u) {
+      found = 1u;
+      break;
+    }
+    if (cur == LK_NAME_ANON) {
+      break;
+    }
+    if (top == cap) {
+      u64 ncap = cap << 1ULL;
+      if (ncap <= cap || ncap > 0x01000000ULL) {
+        oom = 1u;
+        break;
+      }
+      u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap << 3ULL);
+      if (np == 0ULL) {
+        oom = 1u;
+        break;
+      }
+      stk = (u64 *)np;
+      cap = ncap;
+    }
+    stk[top] = cur;
+    top = top + 1ULL;
+    cur = lk_ctor_get(cur, 0u);
+  }
+  if (oom != 0u) {
+    c0_mheap_free(&rt->mh, (u64)stk);
+    return 0ULL;
+  }
+  if (found == 0u) {
+    c0_mheap_free(&rt->mh, (u64)stk);
+    lk_inc(n);
+    return n;
+  }
+  lk_inc(new_prefix);
+  u64 acc = new_prefix;
+  while (top > 0ULL) {
+    top = top - 1ULL;
+    u64 node = stk[top];
+    u64 part = lk_ctor_get(node, 1u);
+    lk_inc(part);
+    u64 next = (lk_obj_tag(node) == LK_NAME_TAG_STR)
+      ? lk_name_mk_str(rt, acc, part)
+      : lk_name_mk_num(rt, acc, part);
+    if (next == 0ULL) {
+      c0_mheap_free(&rt->mh, (u64)stk);
+      return 0ULL;
+    }
+    acc = next;
+  }
+  c0_mheap_free(&rt->mh, (u64)stk);
+  return acc;
 }
 
 /* Upstream `Name.appendIndexAfter` / `name::append_after(size_t)` (`Init/Meta/Defs.lean:322-326`,
@@ -642,7 +914,7 @@ u64 lk_name_append_index_after(LkRuntime *rt, u64 n, u64 idx) {
 }
 "
 
-/-- All `Name` & upstream hashing C0 functions (`24` functions). -/
+/-- All `Name`, macro-scope, & upstream hashing C0 functions (`34` functions). -/
 @[expose] def lkName_fns : List Fn :=
   lkNameCore_fns
 
@@ -652,10 +924,10 @@ u64 lk_name_append_index_after(LkRuntime *rt, u64 n, u64 idx) {
 
 end
 
-#guard lkName_fns.length == 24
+#guard lkName_fns.length == 34
 #guard (lkNameMod.fns.map Fn.name).eraseDups.length == lkNameMod.fns.length
 #guard lkNameMod.checkAcyclic == true
-#guard lkName_fns.all (fun f => f.as.length <= 4)
+#guard lkName_fns.all (fun f => f.as.length <= 5)
 
 public section
 
@@ -665,7 +937,8 @@ theorem lkName_fns_wf : ∀ f ∈ lkName_fns, f.Wf := by
   intro f hf
   simp only [lkName_fns, lkNameCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_mix_hash_wf
   · exact lk_mix_hash32_wf
   · exact lk_hash_str_bytes_wf
@@ -684,11 +957,21 @@ theorem lkName_fns_wf : ∀ f ∈ lkName_fns, f.Wf := by
   · exact lk_name_quick_lt_wf
   · exact lk_name_cmp_wf
   · exact lk_name_lt_wf
+  · exact lk_str_is_hyg_wf
+  · exact lk_str_is_macro_at_wf
+  · exact lk_name_has_macro_scopes_wf
+  · exact lk_name_find_macro_at_wf
+  · exact lk_name_erase_macro_scopes_wf
+  · exact lk_name_append_core_wf
+  · exact lk_name_reattach_macro_scopes_wf
+  · exact lk_name_finish_hyg_wf
   · exact lk_name_append_wf
   · exact lk_string_append_wf
   · exact lk_name_get_root_wf
   · exact lk_name_is_prefix_of_wf
+  · exact lk_name_append_after_core_wf
   · exact lk_name_append_after_wf
+  · exact lk_name_replace_prefix_wf
   · exact lk_name_append_index_after_wf
 
 end

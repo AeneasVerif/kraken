@@ -26,6 +26,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.Cert
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgCommon
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgPset
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName2
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgNameHyg
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprHelpers
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprEq
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprEq2
@@ -56,14 +57,14 @@ import Kraken.Separation
 # Full Closed Whole-Module Certificate for `Core/` Kernel (`Core/FullCert.lean`)
 
 Extends `lkCoreCertMod` (`164` functions, kept 100% untouched in `Core/Cert.lean` for downstream
-`TypeChecker/{Cert,LocalCtxProofs}` compatibility) to **`lkCoreFullCertMod` (`236` acyclic C0
+`TypeChecker/{Cert,LocalCtxProofs}` compatibility) to **`lkCoreFullCertMod` (`246` acyclic C0
 functions, `0` externs, `0` exits, `XPost := False`, `<= std3`, `0` `sorry`)**, certifying
-**`167/167 = 100%`** of all C0 functions across `Core/`:
+**`177/177 = 100%`** of all C0 functions across `Core/`:
 - `164` functions from `lkCoreCert` (`35` `C0MultiHeap` + `27` `LeanObj`/`MpzBridge` + `102` Core),
 - `7` `Runtime/HashMap` `PtrPairSet` & hashing primitives (`lkCoreHashMapSegCert`, with
   strengthened `lkPsetInsertStrongSpec`),
-- `28` `Name2` (`6`), `ExprHelpers` (`4`), `ExprEq` (`5` + `3`), `Implicit` (`5`), `Abstract` (`4`),
-  and `LevelNormLt` (`1`) functions (`lkCoreAlgBaseSegCert`),
+- `38` `Name2` (`5`), `NameHyg` (`11`), `ExprHelpers` (`4`), `ExprEq` (`5` + `3`), `Implicit` (`5`),
+  `Abstract` (`4`), and `LevelNormLt` (`1`) functions (`lkCoreAlgBaseSegCert`),
 - `24` `Level3..6` (`13`) and `Instantiate`/`Instantiate2`/`Instantiate2b`/`Instantiate3` (`11`)
   functions (`lkCoreAlgLevelInstSegCert`),
 - `13` `ExprMap` & `ExprPairSet` container functions (`lkCoreAlgExprMapSegCert`).
@@ -110,6 +111,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgCommon
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgPset
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName2
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgNameHyg
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprHelpers
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprEq
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprEq2
@@ -129,7 +131,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap2
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitness
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitnessExpr
 
-/-! ## 1. Certified Function Lists & Specification Tables (`236` Acyclic Functions) -/
+/-! ## 1. Certified Function Lists & Specification Tables (`246` Acyclic Functions) -/
 
 public section
 
@@ -138,8 +140,12 @@ public section
   , lk_pset_rehash, lk_pset_contains, lk_pset_insert ]
 
 @[expose] def lkCoreAlgBase_fns : List Fn :=
-  [ lk_name_cmp, lk_name_lt, lk_name_append, lk_string_append
-  , lk_name_append_after, lk_name_append_index_after
+  [ lk_name_cmp, lk_name_lt
+  , lk_str_is_hyg, lk_str_is_macro_at, lk_name_has_macro_scopes, lk_name_find_macro_at
+  , lk_name_erase_macro_scopes, lk_name_append_core, lk_name_reattach_macro_scopes
+  , lk_name_finish_hyg, lk_name_append, lk_string_append
+  , lk_name_append_after_core, lk_name_append_after, lk_name_replace_prefix
+  , lk_name_append_index_after
   , lk_lit_type, lk_expr_mk_arrow, lk_expr_consume_type_annotations, lk_expr_cheap_beta_reduce
   , lk_string_list_eq, lk_preresolved_list_eq, lk_syntax_eq, lk_data_value_eq, lk_mdata_eq
   , lk_expr_eq_core, lk_expr_eqv, lk_expr_equal
@@ -177,9 +183,19 @@ public section
 @[expose] def lkCoreAlgBaseSpecs : List SpecEntry :=
   [ ⟨"lk_name_cmp", [i64, i64, i64, i64], [i32], lkNameCmpSpec, false⟩
   , ⟨"lk_name_lt", [i64, i64, i64, i64], [i32], lkNameLtSpec, false⟩
+  , ⟨"lk_str_is_hyg", [i64], [i32], lkStrIsHygSpec, false⟩
+  , ⟨"lk_str_is_macro_at", [i64], [i32], lkStrIsMacroAtSpec, false⟩
+  , ⟨"lk_name_has_macro_scopes", [i64], [i32], lkNameHasMacroScopesSpec, false⟩
+  , ⟨"lk_name_find_macro_at", [i64], [i64], lkNameFindMacroAtSpec, false⟩
+  , ⟨"lk_name_erase_macro_scopes", [i64], [i64], lkNameEraseMacroScopesSpec, false⟩
+  , ⟨"lk_name_append_core", [i64, i64, i64], [i64], lkNameAppendCoreSpec, false⟩
+  , ⟨"lk_name_reattach_macro_scopes", [i64, i64, i64], [i64], lkNameReattachMacroScopesSpec, false⟩
+  , ⟨"lk_name_finish_hyg", [i64, i64, i64, i64], [i64], lkNameFinishHygSpec, false⟩
   , ⟨"lk_name_append", [i64, i64, i64], [i64], lkNameAppendSpec, false⟩
   , ⟨"lk_string_append", [i64, i64, i64], [i64], lkStringAppendSpec, false⟩
+  , ⟨"lk_name_append_after_core", [i64, i64, i64], [i64], lkNameAppendAfterCoreSpec, false⟩
   , ⟨"lk_name_append_after", [i64, i64, i64], [i64], lkNameAppendAfterSpec, false⟩
+  , ⟨"lk_name_replace_prefix", [i64, i64, i64, i64, i64], [i64], lkNameReplacePrefixSpec, false⟩
   , ⟨"lk_name_append_index_after", [i64, i64, i64], [i64], lkNameAppendIndexAfterSpec, false⟩
   , ⟨"lk_lit_type", [i64, i64], [i64], lkLitTypeSpec, false⟩
   , ⟨"lk_expr_mk_arrow", [i64, i64, i64], [i64], lkExprMkArrowSpec, false⟩
@@ -257,7 +273,7 @@ public section
   lkCoreCertSpecs ++ lkCoreHashMapSpecs ++ lkCoreAlgBaseSpecs ++
     lkCoreAlgLevelInstSpecs ++ lkCoreAlgExprMapSpecs
 
-/-- Closed acyclic `236`-function module certifying `167/167 = 100%` of `Core/*.lean`. -/
+/-- Closed acyclic `246`-function module certifying `177/177 = 100%` of `Core/*.lean`. -/
 @[expose] def lkCoreFullCertMod : LeanQbe.T.Module :=
   { fns := lkCoreCertMod.fns ++ lkCoreHashMap_fns ++ lkCoreAlgBase_fns ++
       lkCoreAlgLevelInst_fns ++ lkCoreAlgExprMap_fns
@@ -466,7 +482,23 @@ theorem lkCoreAlgBaseSegCert :
     has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
   have hNLt : Γ.Has "lk_name_lt" lkNameLtSpec :=
     has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
+  have hIsHyg : Γ.Has "lk_str_is_hyg" lkStrIsHygSpec :=
+    has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
+  have hIsAt : Γ.Has "lk_str_is_macro_at" lkStrIsMacroAtSpec :=
+    has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
+  have hHasM : Γ.Has "lk_name_has_macro_scopes" lkNameHasMacroScopesSpec :=
+    has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
+  have hFindAt : Γ.Has "lk_name_find_macro_at" lkNameFindMacroAtSpec :=
+    has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
+  have hNAppC : Γ.Has "lk_name_append_core" lkNameAppendCoreSpec :=
+    has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
+  have hReatt : Γ.Has "lk_name_reattach_macro_scopes" lkNameReattachMacroScopesSpec :=
+    has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
+  have hFinHyg : Γ.Has "lk_name_finish_hyg" lkNameFinishHygSpec :=
+    has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
   have hSApp : Γ.Has "lk_string_append" lkStringAppendSpec :=
+    has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
+  have hNAppAC : Γ.Has "lk_name_append_after_core" lkNameAppendAfterCoreSpec :=
     has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
   have hNAppA : Γ.Has "lk_name_append_after" lkNameAppendAfterSpec :=
     has_of_sat_mem hOwn (by mem_spec lkCoreAlgBaseSpecs)
@@ -493,9 +525,21 @@ theorem lkCoreAlgBaseSegCert :
   simp only [TableImpl, lkCoreAlgBase_fns, lkCoreAlgBaseSpecs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_name_cmp_wp Γ hMalloc hFree hTag hGet hStrCmp hNatCmp⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_name_lt_wp Γ hNCmp⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_name_append_wp Γ hMalloc hFree hRealloc hTag hGet hInc hMkStr hMkNum⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_str_is_hyg_wp Γ hStrSz hStrAt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_str_is_macro_at_wp Γ hStrSz hStrAt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_has_macro_scopes_wp Γ hTag hGet hIsHyg⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_find_macro_at_wp Γ hTag hGet hIsAt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_erase_macro_scopes_wp Γ hHasM hFindAt hGet⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_append_core_wp Γ hMalloc hFree hRealloc hTag hGet hInc hMkStr hMkNum⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_reattach_macro_scopes_wp Γ hMalloc hFree hRealloc hTag hGet hIsAt
+      hInc hMkStr hMkNum⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_finish_hyg_wp Γ hTag hReatt hDec⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_append_wp Γ hHasM hFindAt hGet hNAppC hFinHyg⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_string_append_wp Γ hStrSz hStrLen hAllocStr⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_name_append_after_wp Γ hTag hGet hSApp hInc hMkStr⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_append_after_core_wp Γ hTag hGet hSApp hInc hMkStr⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_append_after_wp Γ hHasM hFindAt hGet hNAppAC hFinHyg⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_replace_prefix_wp Γ hMalloc hFree hRealloc hTag hGet hNEq hInc hMkStr
+      hMkNum⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_name_append_index_after_wp Γ hAllocStr hNAppA hDec⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_lit_type_wp Γ hTag hAllocStr hMkStr hMkConst⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_arrow_wp Γ hDec hAllocStr hMkStr hMkForall⟩,
@@ -729,7 +773,7 @@ theorem lkCoreAlgExprMapSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_pset_insert_wp Γ hPCont hPReh hEHash hPair hInc⟩,
     trivial⟩
 
-/-- Closed whole-module segment certificate for all `236` acyclic functions (`167/167` Core). -/
+/-- Closed whole-module segment certificate for all `246` acyclic functions (`177/177` Core). -/
 theorem lkCoreFullCert : SegCert [] lkCoreFullCertMod.fns lkCoreFullCertSpecs := by
   intro Γ _ hOwn
   obtain ⟨hRest0, hEm⟩ := sat_append_split hOwn
@@ -764,8 +808,11 @@ theorem lkCoreFullCertMod_allFns_wf : AllFns Fn.Wf lkCoreFullCertMod.fns := by
       lk_pset_rehash_wf, lk_pset_contains_wf, lk_pset_insert_wf, trivial⟩
   have hBaseWf : AllFns Fn.Wf lkCoreAlgBase_fns := by
     simp only [AllFns, lkCoreAlgBase_fns]
-    exact ⟨lk_name_cmp_wf, lk_name_lt_wf, lk_name_append_wf, lk_string_append_wf,
-      lk_name_append_after_wf, lk_name_append_index_after_wf,
+    exact ⟨lk_name_cmp_wf, lk_name_lt_wf, lk_str_is_hyg_wf, lk_str_is_macro_at_wf,
+      lk_name_has_macro_scopes_wf, lk_name_find_macro_at_wf, lk_name_erase_macro_scopes_wf,
+      lk_name_append_core_wf, lk_name_reattach_macro_scopes_wf, lk_name_finish_hyg_wf,
+      lk_name_append_wf, lk_string_append_wf, lk_name_append_after_core_wf,
+      lk_name_append_after_wf, lk_name_replace_prefix_wf, lk_name_append_index_after_wf,
       lk_lit_type_wf, lk_expr_mk_arrow_wf, lk_expr_consume_type_annotations_wf,
       lk_expr_cheap_beta_reduce_wf,
       lk_string_list_eq_wf, lk_preresolved_list_eq_wf, lk_syntax_eq_wf, lk_data_value_eq_wf,
@@ -799,7 +846,7 @@ theorem lkCoreFullCertMod_tableImpl :
     TableImpl lkCoreFullCertEnv lkCoreFullCertMod.fns lkCoreFullCertSpecs :=
   lkCoreFullCert lkCoreFullCertEnv (Env.Sat.nil lkCoreFullCertEnv) lkCoreFullCertEnv_sat
 
-/-- Closed whole-module soundness proof for `lkCoreFullCertMod` (`236` acyclic C0 fns). -/
+/-- Closed whole-module soundness proof for `lkCoreFullCertMod` (`246` acyclic C0 fns). -/
 theorem lkCoreFullCertMod_moduleOk : ModuleOk lkCoreFullCertEnv lkCoreFullCertMod :=
   ModuleOk.ofCanonicalTrie lkCoreFullCertMod_checkAcyclicTrie lkCoreFullCertMod_allFns_wf
     (by have h := congrArg (List.map Prod.fst) lkCoreFullCertSpecs_sigs
@@ -816,7 +863,7 @@ theorem lkCoreFullCertMod_fn_sound {fn : Fn} (hfn : fn ∈ lkCoreFullCertMod.fns
 
 end
 
-/-! ## 3. Closed `*_sound` Corollaries for All `65` Newly Certified `Core/` Functions -/
+/-! ## 3. Closed `*_sound` Corollaries for All `75` Newly Certified `Core/` Functions -/
 
 private theorem full_sat_split :
     lkCoreFullCertEnv.Sat lkCoreHashMapSpecs ∧
@@ -903,6 +950,53 @@ theorem lk_name_lt_sound :
   sound_base lk_name_lt lkNameLtSpec
     (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
 
+theorem lk_str_is_hyg_sound :
+    ∀ xs m Q X, lkStrIsHygSpec xs m Q X → Func.wp lkCoreFullCertEnv lk_str_is_hyg.body xs m Q X :=
+  sound_base lk_str_is_hyg lkStrIsHygSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
+theorem lk_str_is_macro_at_sound :
+    ∀ xs m Q X, lkStrIsMacroAtSpec xs m Q X →
+      Func.wp lkCoreFullCertEnv lk_str_is_macro_at.body xs m Q X :=
+  sound_base lk_str_is_macro_at lkStrIsMacroAtSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
+theorem lk_name_has_macro_scopes_sound :
+    ∀ xs m Q X, lkNameHasMacroScopesSpec xs m Q X →
+      Func.wp lkCoreFullCertEnv lk_name_has_macro_scopes.body xs m Q X :=
+  sound_base lk_name_has_macro_scopes lkNameHasMacroScopesSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
+theorem lk_name_find_macro_at_sound :
+    ∀ xs m Q X, lkNameFindMacroAtSpec xs m Q X →
+      Func.wp lkCoreFullCertEnv lk_name_find_macro_at.body xs m Q X :=
+  sound_base lk_name_find_macro_at lkNameFindMacroAtSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
+theorem lk_name_erase_macro_scopes_sound :
+    ∀ xs m Q X, lkNameEraseMacroScopesSpec xs m Q X →
+      Func.wp lkCoreFullCertEnv lk_name_erase_macro_scopes.body xs m Q X :=
+  sound_base lk_name_erase_macro_scopes lkNameEraseMacroScopesSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
+theorem lk_name_append_core_sound :
+    ∀ xs m Q X, lkNameAppendCoreSpec xs m Q X →
+      Func.wp lkCoreFullCertEnv lk_name_append_core.body xs m Q X :=
+  sound_base lk_name_append_core lkNameAppendCoreSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
+theorem lk_name_reattach_macro_scopes_sound :
+    ∀ xs m Q X, lkNameReattachMacroScopesSpec xs m Q X →
+      Func.wp lkCoreFullCertEnv lk_name_reattach_macro_scopes.body xs m Q X :=
+  sound_base lk_name_reattach_macro_scopes lkNameReattachMacroScopesSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
+theorem lk_name_finish_hyg_sound :
+    ∀ xs m Q X, lkNameFinishHygSpec xs m Q X →
+      Func.wp lkCoreFullCertEnv lk_name_finish_hyg.body xs m Q X :=
+  sound_base lk_name_finish_hyg lkNameFinishHygSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
 theorem lk_name_append_sound :
     ∀ xs m Q X, lkNameAppendSpec xs m Q X →
       Func.wp lkCoreFullCertEnv lk_name_append.body xs m Q X :=
@@ -915,10 +1009,22 @@ theorem lk_string_append_sound :
   sound_base lk_string_append lkStringAppendSpec
     (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
 
+theorem lk_name_append_after_core_sound :
+    ∀ xs m Q X, lkNameAppendAfterCoreSpec xs m Q X →
+      Func.wp lkCoreFullCertEnv lk_name_append_after_core.body xs m Q X :=
+  sound_base lk_name_append_after_core lkNameAppendAfterCoreSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
 theorem lk_name_append_after_sound :
     ∀ xs m Q X, lkNameAppendAfterSpec xs m Q X →
       Func.wp lkCoreFullCertEnv lk_name_append_after.body xs m Q X :=
   sound_base lk_name_append_after lkNameAppendAfterSpec
+    (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
+
+theorem lk_name_replace_prefix_sound :
+    ∀ xs m Q X, lkNameReplacePrefixSpec xs m Q X →
+      Func.wp lkCoreFullCertEnv lk_name_replace_prefix.body xs m Q X :=
+  sound_base lk_name_replace_prefix lkNameReplacePrefixSpec
     (by mem_fn lkCoreAlgBase_fns) (by mem_spec lkCoreAlgBaseSpecs)
 
 theorem lk_name_append_index_after_sound :
@@ -1522,7 +1628,8 @@ theorem nv_lk_core_full_cert_world :
   have hLvDet : LkLevelMemDet NatAt mP :=
     ProofsCoreAlgExprEq2Base.lkLevelMemDet_of_nat_det hNatCompat.2
   let W := lkPersistBaseWorld pRt 0#64 NatAt IntAt mP hExprDet
-  have hNmOps := lkPersistNameWorldOps pRt 0#64 NatAt IntAt mP hExprDet
+  let hNmOps := lkPersistNameWorldOps pRt 0#64 NatAt IntAt mP hExprDet
+  have hNmHyg := lkPersistNameHygOps pRt 0#64 NatAt IntAt mP hNatCompat hExprDet
   have hLvOps := lkPersistLevelWorldOps pRt 0#64 NatAt IntAt mP hNatCompat hLvDet hExprDet
   have hNormLt : LkLevelNormLtOk W :=
     fun hu hv hm hQ => lkPersist_level_norm_lt_ok hNatCompat hExprDet hu hv hm hQ
@@ -1552,8 +1659,8 @@ theorem nv_lk_core_full_cert_world :
   refine ⟨Eq mP, hm0, fun m1 hm1 => ?_⟩
   have hInv1 : (W.Inv () AllocMap.empty ⋆ emp) m1 := inv_repack_eq (by rw [sep_emp]; exact hm1)
   apply lk_name_append_sound
-  refine ⟨0#64, Unit, W, hNmOps, (), AllocMap.empty, nm0, .anonymous, emp, hRealN, rfl, hInv1,
-    fun _ _ m2 _ hInv2 _ => ?_⟩
+  refine ⟨0#64, Unit, W, hNmOps, hNmHyg, (), AllocMap.empty, nm0, .anonymous, emp, hRealN, rfl,
+    hInv1, fun _ _ m2 _ hInv2 _ => ?_⟩
   apply lk_level_normalize_sound
   refine ⟨Unit, W, hLvOps, hNormLt, (), AllocMap.empty, lv1, emp, by decide, hInv2, hRealL,
     fun _ _ m3 _ hInv3 _ => ?_⟩
@@ -1576,6 +1683,7 @@ end
 #assert_std3 lkPersistLevelWorldOps
 #assert_std3 lkPersist_level_norm_lt_ok
 #assert_std3 lkPersistNameWorldOps
+#assert_std3 lkPersistNameHygOps
 #assert_std3 lkPersistExprWorldOps
 #assert_std3 lkExprMemDet_of_no_mdata
 #assert_std3 lk_rt_init_full_sound
@@ -1592,9 +1700,19 @@ end
 #assert_std3 lk_pset_insert_strong_sound
 #assert_std3 lk_name_cmp_sound
 #assert_std3 lk_name_lt_sound
+#assert_std3 lk_str_is_hyg_sound
+#assert_std3 lk_str_is_macro_at_sound
+#assert_std3 lk_name_has_macro_scopes_sound
+#assert_std3 lk_name_find_macro_at_sound
+#assert_std3 lk_name_erase_macro_scopes_sound
+#assert_std3 lk_name_append_core_sound
+#assert_std3 lk_name_reattach_macro_scopes_sound
+#assert_std3 lk_name_finish_hyg_sound
 #assert_std3 lk_name_append_sound
 #assert_std3 lk_string_append_sound
+#assert_std3 lk_name_append_after_core_sound
 #assert_std3 lk_name_append_after_sound
+#assert_std3 lk_name_replace_prefix_sound
 #assert_std3 lk_name_append_index_after_sound
 #assert_std3 lk_lit_type_sound
 #assert_std3 lk_expr_mk_arrow_sound
