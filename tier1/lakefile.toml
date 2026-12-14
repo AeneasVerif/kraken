@@ -18,6 +18,7 @@ defaultTargets = [
   "Bao1xNetlistCore",
   "Bao1xNetlist",
   "Bao1xBioNetlist",
+  "Bao1xOssBusNetlist",
 ]
 requiresModuleSystem = true
 enableArtifactCache = true
@@ -399,3 +400,22 @@ root = "Bao1xBioNetlist.BioLiveWholeBlockCec"
 [[lean_lib]]
 name = "Bao1xBioLiveWholeBlock"
 roots = ["Bao1xBioNetlist.BioLiveWholeBlock"]
+
+# Baochip-1x open-source BIO bus Tier-1 fail-closed netlist loader, CI-safe test & opt-in live CEC.
+[[lean_lib]]
+name = "Bao1xOssBusNetlist"
+roots = ["Bao1xOssBusNetlist.OssBusNetlistLocate"]
+
+[[lean_exe]]
+name = "oss_bus_netlist_test"
+root = "Bao1xOssBusNetlist.OssBusNetlistTest"
+
+[[lean_lib]]
+name = "Bao1xOssBusLiveChanCec"
+roots = [
+  "Bao1xOssBusNetlist.OssBusChanCommon",
+  "Bao1xOssBusNetlist.OssBusLiveLeafCec",
+  "Bao1xOssBusNetlist.OssBusLiveAxi2AhbCec",
+  "Bao1xOssBusNetlist.OssBusLiveBioChanCec",
+  "Bao1xOssBusNetlist.OssBusLiveChanCec",
+]
