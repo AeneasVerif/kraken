@@ -6,10 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base

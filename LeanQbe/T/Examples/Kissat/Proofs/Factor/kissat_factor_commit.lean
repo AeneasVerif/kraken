@@ -1,7 +1,6 @@
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Limits

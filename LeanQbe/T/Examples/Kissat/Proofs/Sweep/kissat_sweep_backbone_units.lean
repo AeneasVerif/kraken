@@ -6,9 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.PartHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers

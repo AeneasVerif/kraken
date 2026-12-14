@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic

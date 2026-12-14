@@ -6,14 +6,11 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas

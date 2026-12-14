@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Definition
 public import LeanQbe.T.Examples.Kissat.Spec.Definition
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbCallees
 public import LeanQbe.T.Logic.CanonicalEnv

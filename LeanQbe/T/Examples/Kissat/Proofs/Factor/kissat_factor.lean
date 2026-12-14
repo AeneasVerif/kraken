@@ -4,17 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_connect_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_up
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_down
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic

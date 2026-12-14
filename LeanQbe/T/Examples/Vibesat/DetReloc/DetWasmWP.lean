@@ -1253,7 +1253,7 @@ public theorem vibesatDetModuleOk {wm : WModule} (hv : validateModule wm = true)
                 exact Env.ofTable_of_mem (e := ⟨"vibesat_search_m6", [i64], [i64],
                   searchSpec, true⟩)
                   (List.mem_append_left _ (List.mem_append_right _
-                    (by simp [Vibesat.Spec.Search.specs])))
+                    (List.mem_of_getElem? (i := 2) rfl)))
                   vibesatHostTable_nodup hsr'
               · have hnot : fn.name ∉ vibesatDetNames := fun hm => by
                   have hchk := List.all_eq_true.mp tail_not_vibesatDet_other fn hfn_tail

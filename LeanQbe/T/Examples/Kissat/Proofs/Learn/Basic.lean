@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 

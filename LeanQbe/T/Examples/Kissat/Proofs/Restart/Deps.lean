@@ -8,14 +8,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Decide
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Restart
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_switch_search_mode
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Heap.Contracts

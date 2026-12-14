@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Bump
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers

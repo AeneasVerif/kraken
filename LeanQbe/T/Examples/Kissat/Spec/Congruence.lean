@@ -12,8 +12,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 public import LeanQbe.T.Logic.CanonicalEnv
 public import Std.Internal.Sat.CNF.Basic
 

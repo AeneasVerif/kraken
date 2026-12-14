@@ -16,7 +16,7 @@ import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
 

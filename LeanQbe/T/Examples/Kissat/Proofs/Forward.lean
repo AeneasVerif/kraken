@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Forward
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Src.Forward
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps
 public import LeanQbe.T.Logic.CanonicalEnv

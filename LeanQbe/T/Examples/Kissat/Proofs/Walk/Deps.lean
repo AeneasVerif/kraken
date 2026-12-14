@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Decide
@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Forward
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Walk
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Basic

@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryMem
 import LeanQbe.T.Det.FlatInterpDet
-import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
+import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Full
 import Kraken.Mem
 import Kraken.Separation

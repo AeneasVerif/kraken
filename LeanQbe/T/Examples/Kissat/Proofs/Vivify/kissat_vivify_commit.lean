@@ -8,8 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Vivify
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SimplifyHelpers

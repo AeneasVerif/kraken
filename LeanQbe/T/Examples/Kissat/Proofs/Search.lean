@@ -11,8 +11,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Extend
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -137,8 +137,8 @@ private theorem searchCallees {Γ : Env} (hDeps : Γ.Sat deps) : SearchCallees �
   hCheck := has_kissat_check_model hDeps.left.right
   hAnalyze := SpecTable.has_at hDeps.right 0 rfl Spec.Analyze.analyzeSpec_xfree
   hReduce := SpecTable.has_at hDeps.right 1 rfl Spec.Reduce.reduceSpec_xfree
-  hFlush := SpecTable.has_at hDeps.right 2 rfl Spec.PropSearch.flushTrailSpec_xfree
-  hHasElim := SpecTable.has_at hDeps.right 3 rfl Spec.Eliminate.hasElimCandidatesSpec_xfree
+  hFlush := SpecTable.has_at hDeps.right 2 rfl (fun _ _ _ _ _ h => h)
+  hHasElim := SpecTable.has_at hDeps.right 3 rfl (fun _ _ _ _ _ h => h)
   hProp := SpecTable.has_at hDeps.right 4 rfl (by unfold searchPropagateSpec; xfree)
   hSparse := SpecTable.has_at hDeps.right 5 rfl (by unfold sparseCollectSpec; xfree)
   hScale := SpecTable.has_at hDeps.right 6 rfl (by unfold scaleDeltaProbeSpec; xfree)

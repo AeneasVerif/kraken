@@ -126,7 +126,7 @@ public theorem cert : SegCert deps fns specs := by
   have hPropIgn : Γ.Has "kissat_propagate_ignore" vivPropIgnoreSpec :=
     SpecTable.has_at hExt 2 rfl vivPropIgnoreSpec_xfree
   have hFlushTrail : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
-    SpecTable.has_at hExt 3 rfl Spec.PropSearch.flushTrailSpec_xfree
+    SpecTable.has_at hExt 3 rfl (fun _ _ _ _ _ h => h)
   have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
     SpecTable.has_at hExt 4 rfl (by xfree)
   have hFlushDedup :

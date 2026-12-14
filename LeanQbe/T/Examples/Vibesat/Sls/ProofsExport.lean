@@ -8,7 +8,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Examples.Vibesat.Sls.Src
 public import LeanQbe.T.Examples.Vibesat.Sls.Spec
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe

@@ -9,11 +9,9 @@ public import LeanQbe.T.Examples.Vibesat.Mab.Ref
 public import LeanQbe.T.Examples.Vibesat.Mab.Src
 public import LeanQbe.T.Examples.Vibesat.Mab.Spec
 public import LeanQbe.T.Examples.Vibesat.Mab.ProofsCore
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_add
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_switch_search_mode
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Restart
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
@@ -564,10 +562,10 @@ public theorem cert (Γ : Env) (hDeps : Γ.Sat deps) (hSelf : Γ.Sat Spec.specs)
     ⟨⟨rfl, rfl, rfl⟩, vibesat_mab_epoch_reward_wp Γ hLog⟩,
     ⟨⟨rfl, rfl, rfl⟩, vibesat_mab_ucb1_select_wp Γ hLog hSqrt⟩,
     ⟨⟨rfl, rfl, rfl⟩, vibesat_mab_apply_arm_wp Γ
-      (sat_at hDeps 0 rfl f64uAddSpec_xfree)
-      (sat_at hDeps 1 rfl f64uMulSpec_xfree)
-      (sat_at hDeps 2 rfl f64uFromU64Spec_xfree)
-      (sat_at hDeps 3 rfl pushHeapSpec_xfree)⟩,
+      (sat_at hDeps 0 rfl (fun _ _ _ _ _ h => h))
+      (sat_at hDeps 1 rfl (fun _ _ _ _ _ h => h))
+      (sat_at hDeps 2 rfl (fun _ _ _ _ _ h => h))
+      (sat_at hDeps 3 rfl (fun _ _ _ _ _ h => h))⟩,
     ⟨⟨rfl, rfl, rfl⟩, vibesat_mab_switch_mode_wp Γ
       (sat_at hDeps 4 rfl (by unfold switchModeSpec; xfree))
       hRew hLog hSqrt hApply⟩,

@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec

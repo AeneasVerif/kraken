@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -23,6 +22,13 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Arena
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
+
+/-- Small-footprint specification of `kissat_arena_next(h, cref)`. -/
+@[expose] def arenaNextSpec : Spec [i64, i32] [i32] := fun (hp, cref, ()) m Q _ =>
+  ∃ (h : FullHdr) (ar : List (BitVec 32)) (R : Mem 64 → Prop),
+    ArenaOk h ar ∧
+    (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ R) m ∧
+    Q (BitVec.ofNat 32 (arenaNextOff ar h.arena_len.toNat cref.toNat), ()) m
 
 /-- Small-footprint specification of `kissat_allocate_clause(h, sz, glue, red)`. -/
 @[expose] def allocClauseSpec : Spec [i64, i32, i32, .bool] [i64] :=
@@ -47,6 +53,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 theorem has_kissat_arena_next {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_arena_next" arenaNextSpec :=
-  Env.Sat.has h List.mem_cons_self arenaNextSpec_xfree
+  Env.Sat.has h List.mem_cons_self (fun _ _ _ _ _ h => h)
 
 end LeanQbe.T.Examples.Kissat.Spec.Arena

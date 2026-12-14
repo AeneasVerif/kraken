@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Restart
 public import LeanQbe.T.Examples.Kissat.Spec.Restart
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Logic.CanonicalEnv

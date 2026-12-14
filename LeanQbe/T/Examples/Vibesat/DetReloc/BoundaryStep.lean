@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryCarve
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.CarveStages
-import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
-import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
+import LeanQbe.T.Examples.Kissat.Spec.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Full
 import Kraken.Mem
 import Kraken.Separation

@@ -55,7 +55,7 @@ public theorem cert : SegCert deps Src.Backtrack.fns Spec.Backtrack.specs := by
   have hUp : Γ.Has "kissat_bubble_up" Spec.Heap.bubbleUpSpec :=
     SpecTable.has_at hdeps 0 rfl (by xfree)
   have hDown : Γ.Has "kissat_bubble_down" Spec.Heap.bubbleDownSpec :=
-    SpecTable.has_at hdeps 1 rfl Spec.Heap.bubbleDownSpec_xfree
+    SpecTable.has_at hdeps 1 rfl (fun _ _ _ _ _ h => h)
   have hPush := has_kissat_push_heap hdeps
   have hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec :=
     SpecTable.has_at hrows 0 rfl (by xfree)

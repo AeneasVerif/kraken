@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Vibesat.Sls.WasmBytes
 public import LeanQbe.T.Examples.Vibesat.Sls.Src
 public import LeanQbe.T.Examples.Vibesat.Sls.Spec
 public import LeanQbe.T.Examples.Vibesat.Sls.ProofsExport
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 import LeanQbe.T.Wasm.ContractFrame
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
@@ -355,7 +355,7 @@ public theorem specs_sigs :
 
 public theorem cert (Γ : Env) (hDeps : Γ.Sat deps) (hSelf : Γ.Sat Spec.specs) :
     TableImpl Γ Src.fns Spec.specs := by
-  have hArenaNext := Env.Sat.has hDeps (List.mem_of_getElem? (i := 0) rfl) arenaNextSpec_xfree
+  have hArenaNext := Env.Sat.has hDeps (List.mem_of_getElem? (i := 0) rfl) (fun _ _ _ _ _ h => h)
   have hRd8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 1) rfl) (by unfold vgRd8Spec; xfree)
   have hRd32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 2) rfl) (by unfold vgRd32Spec; xfree)
   have hWr8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 3) rfl) (by unfold vgWr8Spec; xfree)

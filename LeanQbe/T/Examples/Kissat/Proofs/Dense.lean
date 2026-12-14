@@ -79,7 +79,7 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
   have hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec :=
     SpecTable.has_at hExt 5 rfl searchPropagateSpec_xfree
   have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
-    SpecTable.has_at hExt 6 rfl Spec.PropSearch.flushTrailSpec_xfree
+    SpecTable.has_at hExt 6 rfl (fun _ _ _ _ _ h => h)
   have hFlushDense : Γ.Has "kissat_flush_trail" flushTrailSpec :=
     fun a m Q X hs => hFlush a m Q X (dense_flushTrail_le_propSearch a m Q X hs)
   have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
@@ -101,7 +101,7 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
   have hLit : Γ.Has "kissat_dense_propagate_literal" Spec.Dense.densePropagateLiteralSpec :=
     SpecTable.has_at hOwn 7 rfl (by xfree)
   have hDenseProp : Γ.Has "kissat_dense_propagate" Spec.Dense.densePropagateSpec :=
-    SpecTable.has_at hOwn 8 rfl Spec.Dense.densePropagateSpec_xfree
+    SpecTable.has_at hOwn 8 rfl (fun _ _ _ _ _ h => h)
   simp only [Src.Dense.fns, Spec.Dense.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_count_occurrences_wp Γ⟩

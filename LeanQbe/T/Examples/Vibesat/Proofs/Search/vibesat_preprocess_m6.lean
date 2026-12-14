@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 public import LeanQbe.T.Examples.Vibesat.Src.Search
-public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
+public import LeanQbe.T.Examples.Kissat.Spec.Lucky
+public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_preprocess
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic

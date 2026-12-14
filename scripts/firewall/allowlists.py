@@ -145,34 +145,26 @@ PURITY_SPEC_TOP_END_RE = re.compile(
 _PURITY_SPEC_GF_SPEC = """\
 Examples/Kissat/Spec: Analyze Arena ArrSet=41 Compact Congruence=3 Dimacs=4 DimacsDoc=50 Extend
   HdrFrame=5 Heap Lucky Reduce Search=23 Sweep=3 Vivify=3 Walk=3
-Examples/Kissat/Spec/Arena: Base kissat_arena_next
+Examples/Kissat/Spec/Arena: Base
 Examples/Kissat/Spec/Backtrack: Base=2
-Examples/Kissat/Spec/Clause: Base=6
+Examples/Kissat/Spec/Clause: Base=3
 Examples/Kissat/Spec/Collect: Base=3
-Examples/Kissat/Spec/Compact: Base=32 kissat_compact
+Examples/Kissat/Spec/Compact: Base=29
 Examples/Kissat/Spec/Definition: Base=3
-Examples/Kissat/Spec/Dense: Base=28 kissat_dense_propagate kissat_enter_dense_mode_extended
-  kissat_resume_sparse_nosort
-Examples/Kissat/Spec/Dimacs: Base kissat_check_model kissat_next_lit kissat_parse_header
-  kissat_skip_ws_comments
-Examples/Kissat/Spec/Eliminate: Base=3 kissat_has_elim_candidates
-Examples/Kissat/Spec/Extend: Base=2 kissat_extend
-Examples/Kissat/Spec/Factor: Base=3
-Examples/Kissat/Spec/Float64: Base f64u_add f64u_from_u64 f64u_mul
-Examples/Kissat/Spec/Heap: Base kissat_bubble_down kissat_push_heap
-Examples/Kissat/Spec/Internal: Base=2 kissat_fixed_bytes
-Examples/Kissat/Spec/Lib: ArrContract
-Examples/Kissat/Spec/Limits: Base=2
-Examples/Kissat/Spec/Lucky: kissat_lucky
+Examples/Kissat/Spec/Dense: Base=26
+Examples/Kissat/Spec/Dimacs: Base
+Examples/Kissat/Spec/Extend: Base
+Examples/Kissat/Spec/Float64: Base
+Examples/Kissat/Spec/Heap: Base
+Examples/Kissat/Spec/Internal: Base
+Examples/Kissat/Spec/Limits: Base
 Examples/Kissat/Spec/Parse: Base
 Examples/Kissat/Spec/Probe: Base=3
-Examples/Kissat/Spec/PropSearch: Base=35 kissat_flush_trail
+Examples/Kissat/Spec/PropSearch: Base=32
 Examples/Kissat/Spec/Reduce: Base
-Examples/Kissat/Spec/Ref: Base=98 Dimacs=2 Sweep=21
-Examples/Kissat/Spec/Search: Base=14 kissat_preprocess kissat_search kissat_simplify
-  kissat_solve_bytes kissat_solve_bytes_seeded
+Examples/Kissat/Spec/Ref: Base=121
+Examples/Kissat/Spec/Search: Base=11
 Examples/Kissat/Spec/Tiers: Base=2
-Examples/Kissat/Spec/Watch: Base=3
 """
 
 

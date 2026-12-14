@@ -99,7 +99,7 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
   have hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.kissatInitFreshVariableSpec :=
     SpecTable.has_at hInt 12 rfl (by xfree)
   have hBubbleDown : Γ.Has "kissat_bubble_down" Heap.bubbleDownSpec :=
-    SpecTable.has_at hHp 1 rfl Heap.bubbleDownSpec_xfree
+    SpecTable.has_at hHp 1 rfl (fun _ _ _ _ _ h => h)
   have hCap : Γ.Has "kissat_factor_steps_cap" factorStepsCapSpec :=
     SpecTable.has_at hOwn 0 rfl factorStepsCapSpec_xfree
   have hClines : Γ.Has "kissat_factor_clause_lines" factorClauseLinesSpec :=

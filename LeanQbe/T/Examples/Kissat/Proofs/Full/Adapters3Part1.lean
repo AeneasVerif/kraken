@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers

@@ -18,7 +18,7 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 meta import LeanQbe.T.Examples.Kissat.Src.Config
 meta import LeanQbe.T.Examples.Kissat.Src.PlainMode
 meta import LeanQbe.T.Examples.Kissat.Spec.Config.Base
-meta import LeanQbe.T.Examples.Kissat.Spec.PlainMode.Base
+meta import LeanQbe.T.Examples.Kissat.Spec.PlainMode
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Legal

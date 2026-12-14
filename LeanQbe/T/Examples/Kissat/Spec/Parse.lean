@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Parse.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body_impl
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -26,6 +25,18 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open Std.Internal.Sat
 open LeanQbe.T.Examples.Kissat.Ref
+
+/-- Small-footprint M6 contract for `kissat_parse_dimacs_body_impl(h, cnf_end)`. -/
+@[expose] def parseDimacsBodyImplSpec : Spec [i64, i64] [i64] :=
+  fun (hp, cend, ()) m Q _ =>
+    ∃ (cnf_ptr : BitVec 64) (cnfBytes : List UInt8) (i0 : Nat)
+      (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
+      ParseBodyPre hp cend cnf_ptr cnfBytes i0 h ext vs ∧
+      (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h ext vs ⋆ R) m ∧
+      ∀ r h' ext' vs' m',
+        ParseBodyPost hp cnfBytes i0 h vs r h' ext' vs' →
+        (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h' ext' vs' ⋆ R) m' →
+        Q (r, ()) m'
 
 /-- Small-footprint contract for `kissat_activate_literal(h, v)`: activates variable `v` in
 `flags`, updates VMTF queue links, VSIDS `score`, and `heap`/`pos` when `stable ≠ 0`,

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes
+public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx

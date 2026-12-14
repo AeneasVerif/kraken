@@ -5,10 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_ternary
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -27,6 +23,78 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Ref
+
+/-- Small-footprint (`3`-array) specification of `kissat_push_watch(h, lit, w0, w1, cnt)`. -/
+@[expose] def pushWatchSpec : Spec [i64, i32, i32, i32, i32] [.bool] :=
+  fun (hp, lit, w0, w1, cnt, ()) m Q _ => PushWatchBody hp lit w0 w1 cnt m Q
+
+/-- Small-footprint (`2`-array, read-only) specification of `kissat_has_binary(h, a, b)`:
+scans the shorter watch slice of `a` / `b` under `ModeWatchesInv`, returning `true` only when
+`a, b < 2 * cur_vars`, `a ≠ b`, `a ≠ b ^^^ 1`, and `F_cur ⊨ [a, b]`. -/
+@[expose] def hasBinarySpec : Spec [i64, i32, i32] [.bool] :=
+  fun (hp, a, b, ()) m Q _ =>
+    ∃ (h : FullHdr) (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32))
+      (vs : ArrVals) (R : Mem 64 → Prop),
+      WatchHdrBounds h ∧
+      ArrLensOk h watchBaseArrs vs ∧
+      ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar
+        vs.watch_vec vs.watch_stk ∧
+      (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vs ⋆ R) m ∧
+      ∀ ok : Bool,
+        (ok = true →
+          a.toNat < 2 * h.cur_vars.toNat ∧
+          b.toNat < 2 * h.cur_vars.toNat ∧
+          a ≠ b ∧
+          a ≠ b ^^^ 1#32 ∧
+          (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat])) →
+        Q (ok, ()) m
+
+/-- Small-footprint (`4`-array, read-only) specification of `kissat_has_ternary(h, a, b, c)`:
+scans the shortest watch list among `a, b, c` at level 0 and returns `true` only when a live
+non-satisfied clause witnesses `F_cur ⊨ [a, b, c]` for distinct `a, b, c`. -/
+@[expose] def hasTernarySpec : Spec [i64, i32, i32, i32] [.bool] :=
+  fun (hp, a, b, cl, ()) m Q _ =>
+    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
+      WatchArenaBounds h ∧
+      ArrLensOk h hasTernaryArrs vs ∧
+      ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat h.dense_mode
+        vs.arena vs.watch_vec vs.watch_stk ∧
+      WatchLevel0ValsSound F_cur h.cur_vars.toNat vs.values ∧
+      a.toNat < 2 * h.cur_vars.toNat ∧
+      (Eq (h.At hp) ⋆ ArrSet h hasTernaryArrs vs ⋆ R) m ∧
+      ∀ ok : Bool,
+        (ok = true →
+          a ≠ b → a ≠ cl → b ≠ cl →
+          (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat, cl.toNat])) →
+        Q (ok, ()) m
+
+/-- Small-footprint (`3`-array) universal specification of `kissat_factor_flush_large(h)`:
+strips all non-binary words (`(w0 &&& 0x80000000#32) = 0#32`) from every literal's watch slice,
+defragmenting if needed, preserving `WatchStackLayout` and guaranteeing that every surviving
+watch word in `l`'s slice is a non-sentinel binary watch present in `l`'s input slice. -/
+@[expose] def factorFlushLargeSpec : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      WatchHdrBounds h ∧
+      ArrLensOk h watchPushArrs vs ∧
+      WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
+      (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆ R) m ∧
+      ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' : BitVec 64) (m' : Mem 64),
+        let h' := factorFlushHdr h wlen' wu'
+        let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+        WatchHdrBounds h' →
+        ArrLensOk h' watchPushArrs vs' →
+        WatchStackLayout h'.cur_vars.toNat h'.wlen.toNat wvec' wstk' →
+        (∀ l < 2 * h'.cur_vars.toNat, ∀ k < watchSize wvec' l,
+          ∃ w0, wstk'[watchOff wvec' l + k]? = some w0 ∧
+            (w0 &&& 0x80000000#32) ≠ 0#32 ∧ w0 ≠ 0xFFFFFFFF#32 ∧
+            ∃ k0 < watchSize vs.watch_vec l,
+              vs.watch_stk[watchOff vs.watch_vec l + k0]? = some w0) →
+        (Eq (h'.At hp) ⋆ ArrSet h' watchPushArrs vs' ⋆ R) m' →
+        Q () m'
 
 /-- Specification of `kissat_vector_sift(wvec, ws, start, n)`: restores `WsortMaxHeap` on
 `ws[start ..< n)` keyed by `watchOff wvec`, preserving `ws.Perm` outside `[start, n)`. -/

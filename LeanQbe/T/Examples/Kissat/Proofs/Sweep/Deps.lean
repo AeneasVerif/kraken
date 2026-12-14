@@ -5,14 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
@@ -161,7 +158,7 @@ public theorem has_kissat_mark_added_literal {Γ : Env} (h : Γ.Sat sweepDeps) :
 
 public theorem has_kissat_arena_next {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_arena_next" arenaNextSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 1) (by decide)) arenaNextSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 1) (by decide)) (fun _ _ _ _ _ h => h)
 
 public theorem has_kissat_push_watch {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_push_watch" pushWatchSpec :=
@@ -182,7 +179,7 @@ public theorem has_kissat_count_occurrences {Γ : Env} (h : Γ.Sat sweepDeps) :
 public theorem has_kissat_dense_propagate {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_dense_propagate" densePropagateSpec :=
   Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 6) (by decide))
-    densePropagateSpec_xfree
+    (fun _ _ _ _ _ h => h)
 
 public theorem has_kissat_congruence_find {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_congruence_find" congFindSpec :=

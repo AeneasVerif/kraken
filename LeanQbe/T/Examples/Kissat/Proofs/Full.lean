@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Proofs.FullLeaf
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch
@@ -144,7 +144,7 @@ public theorem leafSat_searchDeps {Γ : Env} (hLeaf : Γ.Sat fullLeafSpecs) :
   have hBase : Γ.Sat FullLeaf.fullLeafSpecs := hLeaf.left.left.append hLeaf.right
   have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
     Env.Sat.has (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
-      hLeaf.left.right (by simp [Spec.PropSearch.specs]) Spec.PropSearch.flushTrailSpec_xfree
+      hLeaf.left.right (by simp [Spec.PropSearch.specs]) (fun _ _ _ _ _ h => h)
   have hSearchProp : Γ.Has "kissat_search_propagate" Proofs.Search.searchPropagateSpec :=
     Env.Sat.has_of_le (b := true) hLeaf.left.right (by simp [Spec.PropSearch.specs])
       search_searchPropagate_le

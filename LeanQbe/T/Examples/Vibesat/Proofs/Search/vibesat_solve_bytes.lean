@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic

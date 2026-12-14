@@ -332,7 +332,7 @@ private theorem cal_parse_header {ρ₁ ρ₂ : Placement}
   have hspec := ofTable_extract
     (e := ⟨"kissat_parse_header", [i64, i64, i64], [.bool], kissatParseHeaderSpec, true⟩)
     (fullSpecs_mem_dimacs (by simp [Spec.Dimacs.specs])) Proofs.Full.fullSpecs_nodup rfl
-    kissatParseHeaderSpec_xfree hfull
+    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨c₁, e₁, d₁, ⟨⟩⟩
   rcases xs with ⟨c, e, d, ⟨⟩⟩
   rcases hargs with ⟨hc, he, hd, _⟩
@@ -366,7 +366,7 @@ private theorem cal_fixed_bytes {ρ₁ ρ₂ : Placement}
   have hspec := ofTable_extract
     (e := ⟨"kissat_fixed_bytes", [i64], [i64], kissatFixedBytesSpec, true⟩)
     (fullSpecs_mem_internal (by simp [Spec.Internal.fullSpecs])) Proofs.Full.fullSpecs_nodup rfl
-    kissatFixedBytesSpec_xfree hfull
+    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨mv, ⟨⟩⟩; rcases xs with ⟨mv2, ⟨⟩⟩
   rcases hargs with ⟨hmv, _⟩
   rcases hmv with ⟨rfl, _⟩
