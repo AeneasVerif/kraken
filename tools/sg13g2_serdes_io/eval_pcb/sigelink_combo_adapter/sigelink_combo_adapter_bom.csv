@@ -26,6 +26,21 @@ JP30,1,JP_ENA_S3,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54m
 R28,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,PAD_ENA_S1_OPTB,0.05,0.05,Site 1 ENA pull-down (cleanly disabled when JP28 removed)
 R29,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,PAD_ENA_S2_OPTA,0.05,0.05,Site 2 ENA pull-down (cleanly disabled when JP29 removed)
 R30,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,PAD_ENA_S3_UNCH,0.05,0.05,Site 3 ENA pull-down (cleanly disabled when JP30 removed)
+C31,1,10uF X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,PAD_VDPWR_S1,0.15,0.15,"PCB-SIM-2 4-decade bulk MLCC for Site 1 PAD_VDPWR_S1 (ESR=8m, ESL=0.70nH)"
+C32,1,1uF 0402,GRM155R61C105KA12D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,PAD_VDPWR_S1,0.06,0.06,"PCB-SIM-2 4-decade mid-band MLCC for Site 1 PAD_VDPWR_S1 (ESR=12m, ESL=0.45nH)"
+C33,1,10nF 0201,GRM033R71C103KA88D,Capacitor_SMD:C_0201_0603Metric,sheet_combo_site3_power,PAD_VDPWR_S1,0.05,0.05,"PCB-SIM-2 4-decade HF MLCC for Site 1 PAD_VDPWR_S1 (ESR=35m, ESL=0.25nH)"
+R31,1,1.0 1% 0402,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_site3_power,PAD_VDPWR_S1,0.05,0.05,PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 1 PAD_VDPWR_S1
+C34,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,SNUB_VDPWR_S1,0.05,0.05,PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 1 PAD_VDPWR_S1
+C35,1,10uF X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,PAD_VAPWR_S2,0.15,0.15,"PCB-SIM-2 4-decade bulk MLCC for Site 2 PAD_VAPWR_S2 (16V X7R, ESR=8m, ESL=0.70nH)"
+C36,1,1uF 0402,GRM155R61C105KA12D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,PAD_VAPWR_S2,0.06,0.06,"PCB-SIM-2 4-decade mid-band MLCC for Site 2 PAD_VAPWR_S2 (16V, ESR=12m, ESL=0.45nH)"
+C37,1,10nF 0201,GRM033R71C103KA88D,Capacitor_SMD:C_0201_0603Metric,sheet_combo_site3_power,PAD_VAPWR_S2,0.05,0.05,"PCB-SIM-2 4-decade HF MLCC for Site 2 PAD_VAPWR_S2 (16V X7R, ESR=35m, ESL=0.25nH)"
+R32,1,1.0 1% 0402,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_site3_power,PAD_VAPWR_S2,0.05,0.05,PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 2 PAD_VAPWR_S2
+C38,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,SNUB_VAPWR_S2,0.05,0.05,PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 2 PAD_VAPWR_S2
+C39,1,10uF X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,PAD_VCC_S3,0.15,0.15,"PCB-SIM-2 4-decade bulk MLCC for Site 3 PAD_VCC_S3 (ESR=8m, ESL=0.70nH)"
+C40,1,1uF 0402,GRM155R61C105KA12D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,PAD_VCC_S3,0.06,0.06,"PCB-SIM-2 4-decade mid-band MLCC for Site 3 PAD_VCC_S3 (ESR=12m, ESL=0.45nH)"
+C41,1,10nF 0201,GRM033R71C103KA88D,Capacitor_SMD:C_0201_0603Metric,sheet_combo_site3_power,PAD_VCC_S3,0.05,0.05,"PCB-SIM-2 4-decade HF MLCC for Site 3 PAD_VCC_S3 (ESR=35m, ESL=0.25nH)"
+R33,1,1.0 1% 0402,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_site3_power,PAD_VCC_S3,0.05,0.05,PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 3 PAD_VCC_S3
+C42,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,SNUB_VCC_S3,0.05,0.05,PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 3 PAD_VCC_S3
 U23,1,SIGELINK_COMBO_2X2MM,IHP-SG13G2-COMBO-4SITE,Custom_COB:COB_BareDie_2p0x2p0mm_41Bond,sheet_combo_die_and_rf,S1/S2/S3 Isolated,0.00,0.00,2.0x2.0mm 4-Site OpenMPW bare die (31 wirebonded top ports + 4 unbonded Site 4 probe-only pads = 35 CDL ports)
 C21,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDPWR_S1,0.05,0.05,Local COB bypass for Site 1 PAD_VDPWR_S1 (dual-wirebond)
 C22,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDPWR_S2,0.05,0.05,Local COB bypass for Site 2 PAD_VDPWR_S2 (dual-wirebond)

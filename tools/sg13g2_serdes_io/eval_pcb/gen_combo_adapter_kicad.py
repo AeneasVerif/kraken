@@ -15,6 +15,9 @@ to support all 4 independent sites on `sigelink_openmpw_combo_2x2mm`:
 
 Features:
   - Per-site jumper-isolated power rails + independent ENA/CS_N select (zero fault coupling).
+  - Hardened PCB-SIM-2 4-decade MLCC (10 uF 0805 + 1 uF 0402 + 100 nF 0402 + 10 nF 0201) +
+    1.0 Ohm 0402 / 100 nF 0402 damping snubber network on all 3 primary Combo Die rails
+    (PAD_VDPWR_S1, PAD_VAPWR_S2, PAD_VCC_S3; -10 dB damping of 80-400 MHz anti-resonance).
   - Dedicated Site 3 1.20 V ultra-low-noise LT3045 LDO with hardware-bounded AD5270 trim
     (10.8k + 50k||2.37k -> 1.080..1.306 V, open-pot 1.317 V <= 1.320 V hard ceiling) +
     100 kOhm EN pull-down + INA228 (100 mOhm || JP_SLEEP_S3 10.0k) ALERT -> SAFE_KILL_N.
@@ -198,6 +201,56 @@ COMPONENTS: List[Comp] = [
     Comp("R30", "10.0k 1%", "RC0603FR-0710KL", "Resistor_SMD:R_0603_1608Metric",
          "sheet_combo_site3_power", "PAD_ENA_S3_UNCH", 0.05, 1, "Site 3 ENA pull-down (cleanly disabled when JP30 removed)",
          [("1", "PAD_ENA_S3_UNCH"), ("2", "GND")]),
+    # PCB-SIM-2 Hardened 4-Decade MLCC + 1.0 Ohm / 100 nF Snubber Banks on Primary Die Rails
+    # (Each rail pairs with its existing local 100 nF 0402 COB cap: C21=PAD_VDPWR_S1, C23=PAD_VAPWR_S2, C25=PAD_VCC_S3)
+    # Site 1 PAD_VDPWR_S1 (1.20 V): 10uF 0805 + 1uF 0402 + [C21 100nF 0402] + 10nF 0201 + 1.0R/100nF snubber
+    Comp("C31", "10uF X7R 0805", "GRM21BR71C106KE15L", "Capacitor_SMD:C_0805_2012Metric",
+         "sheet_combo_site3_power", "PAD_VDPWR_S1", 0.15, 1, "PCB-SIM-2 4-decade bulk MLCC for Site 1 PAD_VDPWR_S1 (ESR=8m, ESL=0.70nH)",
+         [("1", "PAD_VDPWR_S1"), ("2", "GND")]),
+    Comp("C32", "1uF 0402", "GRM155R61C105KA12D", "Capacitor_SMD:C_0402_1005Metric",
+         "sheet_combo_site3_power", "PAD_VDPWR_S1", 0.06, 1, "PCB-SIM-2 4-decade mid-band MLCC for Site 1 PAD_VDPWR_S1 (ESR=12m, ESL=0.45nH)",
+         [("1", "PAD_VDPWR_S1"), ("2", "GND")]),
+    Comp("C33", "10nF 0201", "GRM033R71C103KA88D", "Capacitor_SMD:C_0201_0603Metric",
+         "sheet_combo_site3_power", "PAD_VDPWR_S1", 0.05, 1, "PCB-SIM-2 4-decade HF MLCC for Site 1 PAD_VDPWR_S1 (ESR=35m, ESL=0.25nH)",
+         [("1", "PAD_VDPWR_S1"), ("2", "GND")]),
+    Comp("R31", "1.0 1% 0402", "RC0402FR-071RL", "Resistor_SMD:R_0402_1005Metric",
+         "sheet_combo_site3_power", "PAD_VDPWR_S1", 0.05, 1, "PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 1 PAD_VDPWR_S1",
+         [("1", "PAD_VDPWR_S1"), ("2", "SNUB_VDPWR_S1")]),
+    Comp("C34", "100nF 0402", "GRM155R71C104KA88D", "Capacitor_SMD:C_0402_1005Metric",
+         "sheet_combo_site3_power", "SNUB_VDPWR_S1", 0.05, 1, "PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 1 PAD_VDPWR_S1",
+         [("1", "SNUB_VDPWR_S1"), ("2", "GND")]),
+    # Site 2 PAD_VAPWR_S2 (<=3.30 V): 10uF 0805 + 1uF 0402 + [C23 100nF 0402] + 10nF 0201 + 1.0R/100nF snubber
+    Comp("C35", "10uF X7R 0805", "GRM21BR71C106KE15L", "Capacitor_SMD:C_0805_2012Metric",
+         "sheet_combo_site3_power", "PAD_VAPWR_S2", 0.15, 1, "PCB-SIM-2 4-decade bulk MLCC for Site 2 PAD_VAPWR_S2 (16V X7R, ESR=8m, ESL=0.70nH)",
+         [("1", "PAD_VAPWR_S2"), ("2", "GND")]),
+    Comp("C36", "1uF 0402", "GRM155R61C105KA12D", "Capacitor_SMD:C_0402_1005Metric",
+         "sheet_combo_site3_power", "PAD_VAPWR_S2", 0.06, 1, "PCB-SIM-2 4-decade mid-band MLCC for Site 2 PAD_VAPWR_S2 (16V, ESR=12m, ESL=0.45nH)",
+         [("1", "PAD_VAPWR_S2"), ("2", "GND")]),
+    Comp("C37", "10nF 0201", "GRM033R71C103KA88D", "Capacitor_SMD:C_0201_0603Metric",
+         "sheet_combo_site3_power", "PAD_VAPWR_S2", 0.05, 1, "PCB-SIM-2 4-decade HF MLCC for Site 2 PAD_VAPWR_S2 (16V X7R, ESR=35m, ESL=0.25nH)",
+         [("1", "PAD_VAPWR_S2"), ("2", "GND")]),
+    Comp("R32", "1.0 1% 0402", "RC0402FR-071RL", "Resistor_SMD:R_0402_1005Metric",
+         "sheet_combo_site3_power", "PAD_VAPWR_S2", 0.05, 1, "PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 2 PAD_VAPWR_S2",
+         [("1", "PAD_VAPWR_S2"), ("2", "SNUB_VAPWR_S2")]),
+    Comp("C38", "100nF 0402", "GRM155R71C104KA88D", "Capacitor_SMD:C_0402_1005Metric",
+         "sheet_combo_site3_power", "SNUB_VAPWR_S2", 0.05, 1, "PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 2 PAD_VAPWR_S2",
+         [("1", "SNUB_VAPWR_S2"), ("2", "GND")]),
+    # Site 3 PAD_VCC_S3 (1.20 V dedicated): 10uF 0805 + 1uF 0402 + [C25 100nF 0402] + 10nF 0201 + 1.0R/100nF snubber
+    Comp("C39", "10uF X7R 0805", "GRM21BR71C106KE15L", "Capacitor_SMD:C_0805_2012Metric",
+         "sheet_combo_site3_power", "PAD_VCC_S3", 0.15, 1, "PCB-SIM-2 4-decade bulk MLCC for Site 3 PAD_VCC_S3 (ESR=8m, ESL=0.70nH)",
+         [("1", "PAD_VCC_S3"), ("2", "GND")]),
+    Comp("C40", "1uF 0402", "GRM155R61C105KA12D", "Capacitor_SMD:C_0402_1005Metric",
+         "sheet_combo_site3_power", "PAD_VCC_S3", 0.06, 1, "PCB-SIM-2 4-decade mid-band MLCC for Site 3 PAD_VCC_S3 (ESR=12m, ESL=0.45nH)",
+         [("1", "PAD_VCC_S3"), ("2", "GND")]),
+    Comp("C41", "10nF 0201", "GRM033R71C103KA88D", "Capacitor_SMD:C_0201_0603Metric",
+         "sheet_combo_site3_power", "PAD_VCC_S3", 0.05, 1, "PCB-SIM-2 4-decade HF MLCC for Site 3 PAD_VCC_S3 (ESR=35m, ESL=0.25nH)",
+         [("1", "PAD_VCC_S3"), ("2", "GND")]),
+    Comp("R33", "1.0 1% 0402", "RC0402FR-071RL", "Resistor_SMD:R_0402_1005Metric",
+         "sheet_combo_site3_power", "PAD_VCC_S3", 0.05, 1, "PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 3 PAD_VCC_S3",
+         [("1", "PAD_VCC_S3"), ("2", "SNUB_VCC_S3")]),
+    Comp("C42", "100nF 0402", "GRM155R71C104KA88D", "Capacitor_SMD:C_0402_1005Metric",
+         "sheet_combo_site3_power", "SNUB_VCC_S3", 0.05, 1, "PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 3 PAD_VCC_S3",
+         [("1", "SNUB_VCC_S3"), ("2", "GND")]),
 
     # --- Sheet 2: 2.0 x 2.0 mm OpenMPW Combo Die COB Padframe (Exact 31 Wirebonded Pads; +4 Site 4 Probe-Only) ---
     Comp("U23", "SIGELINK_COMBO_2X2MM", "IHP-SG13G2-COMBO-4SITE", "Custom_COB:COB_BareDie_2p0x2p0mm_41Bond",
@@ -288,6 +341,11 @@ COMBO_STACKUP_SPEC = {
         "site4_probe_keepout": "No glob-top / epoxy over South/East GSSG & Site 4 GSG probe coupons (dam-only around North/West low-speed bonds)",
     },
     "site3_vcml_bounded_math": VCML_S3_MATH,
+    "pdn_4decade_snubber_parity": {
+        "PAD_VDPWR_S1": {"10uF_0805": "C31", "1uF_0402": "C32", "100nF_0402": "C21", "10nF_0201": "C33", "snub_1R_0402": "R31", "snub_100nF_0402": "C34"},
+        "PAD_VAPWR_S2": {"10uF_0805": "C35", "1uF_0402": "C36", "100nF_0402": "C23", "10nF_0201": "C37", "snub_1R_0402": "R32", "snub_100nF_0402": "C38"},
+        "PAD_VCC_S3": {"10uF_0805": "C39", "1uF_0402": "C40", "100nF_0402": "C25", "10nF_0201": "C41", "snub_1R_0402": "R33", "snub_100nF_0402": "C42"},
+    },
     "silicon_pad_parity": {
         "top_cell": "sigelink_openmpw_combo_2x2mm",
         "wirebonded_pads_count": len(COMBO_DIE_WIREBONDED_PADS),
@@ -309,39 +367,62 @@ def _pin_parts(p: Tuple[str, ...]) -> Tuple[str, str, str]:
     return p[0], p[1], p[1]
 
 
-def _build_lib_symbol(c: Comp) -> str:
+def _fm(v: float) -> str:
+    s = f"{v:.2f}".rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
+
+
+def _sym_id_for_comp(c: Comp) -> Tuple[str, str]:
+    """Use idiomatic shared 2-pin KiCad symbols for standard C/R passives; per-ref symbols for ICs/headers."""
+    if len(c.pins) == 2 and c.ref[0] in ("C", "R") and len(c.pins[0]) == 2 and len(c.pins[1]) == 2:
+        base = "C_PASSIVE" if c.ref[0] == "C" else "R_PASSIVE"
+        return f"SiGeLinkCombo:{base}", base
+    base = f"{c.ref}_SYM"
+    return f"SiGeLinkCombo:{base}", base
+
+
+def _build_lib_symbol(c: Comp, sym_full: str, sym_base: str) -> str:
     n = len(c.pins)
     half = max(1, (n + 1) // 2)
     h = max(5.08, (half + 1) * 2.54)
     w = 15.24
-    sn = f"SiGeLinkCombo:{c.ref}_SYM"
+    is_shared = sym_base in ("C_PASSIVE", "R_PASSIVE")
     pins = []
     for idx, ptup in enumerate(c.pins):
         pnum, _pnet, plabel = _pin_parts(ptup)
+        if is_shared:
+            plabel = pnum
         if idx < half:
             px, py, ang = -w - 2.54, h - (idx + 1) * 2.54, 0
         else:
             px, py, ang = w + 2.54, h - (idx - half + 1) * 2.54, 180
         pins.append(
-            f'        (pin passive line (at {px:.2f} {py:.2f} {ang}) (length 2.54)\n'
-            f'          (name "{_esc(plabel)}" (effects (font (size 1.0 1.0))))\n'
-            f'          (number "{_esc(pnum)}" (effects (font (size 1.0 1.0))))\n'
-            f'        )'
+            f' (pin passive line(at {_fm(px)} {_fm(py)} {ang})(length 2.54)'
+            f'(name "{_esc(plabel)}"(effects(font(size 1 1))))'
+            f'(number "{_esc(pnum)}"(effects(font(size 1 1)))))'
         )
+    ref_pfx = "C" if sym_base == "C_PASSIVE" else ("R" if sym_base == "R_PASSIVE" else c.ref[0])
+    val_def = sym_base if is_shared else c.value
+    fp_def = "" if is_shared else c.footprint
     return (
-        f'    (symbol "{sn}" (in_bom yes) (on_board yes)\n'
-        f'      (property "Reference" "{c.ref[0]}" (at 0 {h+2.54:.2f} 0) (effects (font (size 1.27 1.27))))\n'
-        f'      (property "Value" "{_esc(c.value)}" (at 0 {-h-2.54:.2f} 0) (effects (font (size 1.27 1.27))))\n'
-        f'      (property "Footprint" "{_esc(c.footprint)}" (at 0 0 0) (effects (font (size 1.0 1.0)) hide))\n'
-        f'      (symbol "{c.ref}_SYM_0_1"\n'
-        f'        (rectangle (start {-w:.2f} {h:.2f}) (end {w:.2f} {-h:.2f}) (stroke (width 0.254) (type default)) (fill (type background)))\n'
-        f'      )\n'
-        f'      (symbol "{c.ref}_SYM_1_1"\n' + "\n".join(pins) + "\n      )\n    )"
+        f' (symbol "{sym_full}"(in_bom yes)(on_board yes)\n'
+        f'  (property "Reference" "{ref_pfx}"(at 0 {_fm(h+2.54)} 0)(effects(font(size 1.27 1.27))))\n'
+        f'  (property "Value" "{_esc(val_def)}"(at 0 {_fm(-h-2.54)} 0)(effects(font(size 1.27 1.27))))\n'
+        f'  (property "Footprint" "{_esc(fp_def)}"(at 0 0 0)(effects(font(size 1 1))hide))\n'
+        f'  (symbol "{sym_base}_0_1"(rectangle(start {_fm(-w)} {_fm(h)})(end {_fm(w)} {_fm(-h)})(stroke(width 0.254)(type default))(fill(type background))))\n'
+        f'  (symbol "{sym_base}_1_1"\n' + "\n".join(pins) + "\n  )\n )"
     )
 
 
 def _render_subsheet(sname: str, title: str, comps: List[Comp]) -> str:
-    lib_syms = "\n".join(_build_lib_symbol(c) for c in comps)
+    seen_syms = set()
+    lib_sym_list = []
+    for c in comps:
+        sf, sb = _sym_id_for_comp(c)
+        if sf not in seen_syms:
+            seen_syms.add(sf)
+            lib_sym_list.append(_build_lib_symbol(c, sf, sb))
+    lib_syms = "\n".join(lib_sym_list)
     insts, wires, labels = [], [], []
     cols = 4
     for idx, c in enumerate(comps):
@@ -351,17 +432,16 @@ def _render_subsheet(sname: str, title: str, comps: List[Comp]) -> str:
         half = max(1, (n + 1) // 2)
         h = max(5.08, (half + 1) * 2.54)
         w = 15.24
-        sn = f"SiGeLinkCombo:{c.ref}_SYM"
-        pin_u = "\n".join(f'    (pin "{_pin_parts(pt)[0]}" (uuid "{det_uuid(f"{sname}:{c.ref}:p:{_pin_parts(pt)[0]}")}"))' for pt in c.pins)
+        sn, _sb = _sym_id_for_comp(c)
+        pin_u = "\n".join(f'  (pin "{_pin_parts(pt)[0]}" (uuid "{det_uuid(f"{sname}:{c.ref}:p:{_pin_parts(pt)[0]}")}"))' for pt in c.pins)
         insts.append(
-            f'  (symbol (lib_id "{sn}") (at {cx:.2f} {cy:.2f} 0) (unit 1)\n'
-            f'    (in_bom yes) (on_board yes) (dnp no)\n'
-            f'    (uuid "{det_uuid(f"{sname}:i:{c.ref}")}")\n'
-            f'    (property "Reference" "{c.ref}" (at {cx:.2f} {cy-h-3.0:.2f} 0) (effects (font (size 1.27 1.27))))\n'
-            f'    (property "Value" "{_esc(c.value)}" (at {cx:.2f} {cy+h+3.0:.2f} 0) (effects (font (size 1.27 1.27))))\n'
-            f'    (property "Footprint" "{_esc(c.footprint)}" (at {cx:.2f} {cy:.2f} 0) (effects (font (size 1.0 1.0)) hide))\n'
-            f'    (property "MPN" "{_esc(c.mpn)}" (at {cx:.2f} {cy:.2f} 0) (effects (font (size 1.0 1.0)) hide))\n'
-            f'{pin_u}\n  )'
+            f' (symbol(lib_id "{sn}")(at {_fm(cx)} {_fm(cy)} 0)(unit 1)(in_bom yes)(on_board yes)(dnp no)\n'
+            f'  (uuid "{det_uuid(f"{sname}:i:{c.ref}")}")\n'
+            f'  (property "Reference" "{c.ref}"(at {_fm(cx)} {_fm(cy-h-3.0)} 0)(effects(font(size 1.27 1.27))))\n'
+            f'  (property "Value" "{_esc(c.value)}"(at {_fm(cx)} {_fm(cy+h+3.0)} 0)(effects(font(size 1.27 1.27))))\n'
+            f'  (property "Footprint" "{_esc(c.footprint)}"(at {_fm(cx)} {_fm(cy)} 0)(effects(font(size 1 1))hide))\n'
+            f'  (property "MPN" "{_esc(c.mpn)}"(at {_fm(cx)} {_fm(cy)} 0)(effects(font(size 1 1))hide))\n'
+            f'{pin_u}\n )'
         )
         for pidx, ptup in enumerate(c.pins):
             pnum, pnet, _plabel = _pin_parts(ptup)
@@ -372,20 +452,17 @@ def _render_subsheet(sname: str, title: str, comps: List[Comp]) -> str:
                 px, py = cx + w + 2.54, cy - (h - (pidx - half + 1) * 2.54)
                 lx, ang = px + 5.08, 0
             wires.append(
-                f'  (wire (pts (xy {px:.2f} {py:.2f}) (xy {lx:.2f} {py:.2f}))\n'
-                f'    (stroke (width 0) (type default)) (uuid "{det_uuid(f"{sname}:w:{c.ref}:{pnum}")}")\n  )'
+                f' (wire (pts (xy {_fm(px)} {_fm(py)}) (xy {_fm(lx)} {_fm(py)}))(stroke(width 0)(type default))(uuid "{det_uuid(f"{sname}:w:{c.ref}:{pnum}")}"))'
             )
             labels.append(
-                f'  (global_label "{_esc(pnet)}" (shape passive) (at {lx:.2f} {py:.2f} {ang})\n'
-                f'    (effects (font (size 1.0 1.0)))\n'
-                f'    (uuid "{det_uuid(f"{sname}:l:{c.ref}:{pnum}")}")\n  )'
+                f' (global_label "{_esc(pnet)}"(shape passive)(at {_fm(lx)} {_fm(py)} {ang})(effects(font(size 1 1)))(uuid "{det_uuid(f"{sname}:l:{c.ref}:{pnum}")}"))'
             )
     return (
         f'(kicad_sch (version 20231120) (generator "gen_combo_adapter_kicad.py")\n'
-        f'  (uuid "{det_uuid(f"sh:{sname}")}")\n'
-        f'  (paper "A3")\n'
-        f'  (title_block (title "{_esc(title)}") (rev "1.0"))\n'
-        f'  (lib_symbols\n{lib_syms}\n  )\n'
+        f' (uuid "{det_uuid(f"sh:{sname}")}")\n'
+        f' (paper "A3")\n'
+        f' (title_block (title "{_esc(title)}") (rev "1.0"))\n'
+        f' (lib_symbols\n{lib_syms}\n )\n'
         + "\n".join(insts) + "\n" + "\n".join(wires) + "\n" + "\n".join(labels) + "\n)\n"
     )
 

@@ -175,6 +175,21 @@ def verify_bom_parity() -> Dict[str, Any]:
         "R20": "1.50k", "R21": "100k", "R23": "12.0k", "R24": "10.8k", "R25": "2.37k",
         "R26": "0.100", "R27": "10.0k",
         "C20": "10uF", "C21": "100nF", "C22": "100nF", "C23": "100nF", "C24": "100nF", "C25": "100nF",
+        # PCB-SIM-2 hardened 4-decade MLCC + 1.0 Ohm / 100 nF snubber banks on PAD_VDPWR_S1, PAD_VAPWR_S2, PAD_VCC_S3
+        "C31": "10uF", "C32": "1uF", "C33": "10nF", "R31": "1.0", "C34": "100nF",
+        "C35": "10uF", "C36": "1uF", "C37": "10nF", "R32": "1.0", "C38": "100nF",
+        "C39": "10uF", "C40": "1uF", "C41": "10nF", "R33": "1.0", "C42": "100nF",
+    }
+    expected_combo_pdn_fp = {
+        "C31": ("C_0805", "PAD_VDPWR_S1"), "C32": ("C_0402", "PAD_VDPWR_S1"),
+        "C21": ("C_0402", "PAD_VDPWR_S1"), "C33": ("C_0201", "PAD_VDPWR_S1"),
+        "R31": ("R_0402", "PAD_VDPWR_S1"), "C34": ("C_0402", "SNUB_VDPWR_S1"),
+        "C35": ("C_0805", "PAD_VAPWR_S2"), "C36": ("C_0402", "PAD_VAPWR_S2"),
+        "C23": ("C_0402", "PAD_VAPWR_S2"), "C37": ("C_0201", "PAD_VAPWR_S2"),
+        "R32": ("R_0402", "PAD_VAPWR_S2"), "C38": ("C_0402", "SNUB_VAPWR_S2"),
+        "C39": ("C_0805", "PAD_VCC_S3"),   "C40": ("C_0402", "PAD_VCC_S3"),
+        "C25": ("C_0402", "PAD_VCC_S3"),   "C41": ("C_0201", "PAD_VCC_S3"),
+        "R33": ("R_0402", "PAD_VCC_S3"),   "C42": ("C_0402", "SNUB_VCC_S3"),
     }
 
     mismatches: List[str] = []
@@ -184,9 +199,14 @@ def verify_bom_parity() -> Dict[str, Any]:
     for ref, tok in expected_combo.items():
         if ref not in combo_bom or tok not in combo_bom[ref]["Value"]:
             mismatches.append(f"combo:{ref} expected '{tok}' got '{combo_bom.get(ref, {}).get('Value')}'")
+    for ref, (fp_tok, sup_tok) in expected_combo_pdn_fp.items():
+        row = combo_bom.get(ref, {})
+        if fp_tok not in row.get("Footprint", "") or sup_tok != row.get("Supply", "").strip():
+            mismatches.append(f"combo_pdn:{ref} expected ({fp_tok},{sup_tok}) got ({row.get('Footprint')},{row.get('Supply')})")
 
     passed = (
         len(mismatches) == 0
+        and len(combo_bom) == 59
         and bool(carrier_erc.get("erc_all_pass"))
         and bool(combo_erc.get("all_pass"))
     )
@@ -195,6 +215,7 @@ def verify_bom_parity() -> Dict[str, Any]:
         "combo_bom_items": len(combo_bom),
         "checked_carrier_refs": len(expected_carrier),
         "checked_combo_refs": len(expected_combo),
+        "combo_pdn_4decade_snubber_refs_verified": len(expected_combo_pdn_fp),
         "mismatches": mismatches,
         "carrier_erc_all_pass": bool(carrier_erc.get("erc_all_pass")),
         "combo_erc_all_pass": bool(combo_erc.get("all_pass")),

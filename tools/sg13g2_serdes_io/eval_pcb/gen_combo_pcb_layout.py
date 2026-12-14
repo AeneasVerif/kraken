@@ -6,14 +6,15 @@ Generates:
   - eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pcb
       Genuine KiCad 8 (version 20240108), <= 100 KiB, 75.0 x 65.0 mm 4-layer stackup
       (F.Cu / In1.Cu GND + PCB-SIM-3 RF antipad cutouts / In2.Cu PWR / B.Cu),
-      all 44 BOM footprints placed without overlap, all 53 schematic nets 100% routed
-      with zero airwires, length-matched 100 Ohm diff RF pairs (|dL| <= 0.05 mm),
-      20.0 mm 50 Ohm CPWG Thru calibration coupon, and explicit Site 4 South/East
-      bare-die RF probe keepout Rule Area (>= 12 mm tall-component clearance).
+      all 59 BOM footprints (including PCB-SIM-2 4-decade MLCC + 1.0 Ohm/100 nF
+      snubber banks on PAD_VDPWR_S1, PAD_VAPWR_S2, PAD_VCC_S3) placed without overlap,
+      all 56 schematic nets 100% routed with zero airwires, length-matched 100 Ohm diff
+      RF pairs (|dL| <= 0.05 mm), 20.0 mm 50 Ohm CPWG Thru calibration coupon, and explicit
+      Site 4 South/East bare-die RF probe keepout Rule Area (>= 12 mm tall-component clearance).
   - eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json
       Strict built-in geometric copper-to-copper DRC (all 4 layers, Euclidean
       segment/pad/via clearance >= 0.127 mm, 0 shorts), Union-Find netlist
-      connectivity (53/53 nets, 0 opens), 44/44 BOM parity, RF length-match,
+      connectivity (56/56 nets, 0 opens), 59/59 BOM parity, RF length-match,
       L2 antipad verification, Site 4 probe keepout verification, and 4/4 non-vacuity
       DRC mutation tests.
 
@@ -174,7 +175,7 @@ def _make_pad(ref: str, num: str, net: str, kind: str, shape: str,
 
 
 def build_placements_and_footprints() -> Tuple[List[FootprintObj], Dict[str, int]]:
-    """Place all 44 BOM components cleanly on the 75 x 65 mm mezzanine."""
+    """Place all 59 BOM components cleanly on the 75 x 65 mm mezzanine."""
     comp_map = {c.ref: c for c in sch_gen.COMPONENTS}
     pin_net_map: Dict[Tuple[str, str], str] = {}
     all_nets: Set[str] = set()
@@ -229,13 +230,33 @@ def build_placements_and_footprints() -> Tuple[List[FootprintObj], Dict[str, int
         "R30":  (69.5, 23.0,   0.0, 0.45),
         # Bare-Die 2.0x2.0 mm COB Site (Center-SE)
         "U23":  (U23_CX, U23_CY, 0.0, 0.35),
-        # Local 0402 COB Bypass Caps (West & NW of U23, low-profile 0.50 mm)
-        "C21":  (37.6, 35.6,   0.0, 0.50),
-        "C22":  (37.6, 37.2,   0.0, 0.50),
-        "C23":  (37.6, 38.8,   0.0, 0.50),
-        "C24":  (37.6, 40.4,   0.0, 0.50),
-        "C25":  (37.6, 42.0,   0.0, 0.50),
+        # Local 0402 COB Bypass Caps for North IO & auxiliary digital rails
         "C30":  (37.6, 31.2,   0.0, 0.50),
+        "C24":  (38.4, 48.4,   0.0, 0.50),
+        "C22":  (38.4, 50.4,   0.0, 0.50),
+        # PCB-SIM-2 Hardened 4-Decade MLCC + 1.0 Ohm / 100 nF Snubber Banks beside U23 West power fingers
+        # (10uF 0805 at x=34.4, courtyard <= 35.15 < 36.0 strictly outside Site 4 keepout; 0402/0201 <= 0.50 mm!)
+        # Bank 1: PAD_VDPWR_S1 (y_rail = 35.2)
+        "C34":  (29.8, 36.15,    0.0, 0.50),
+        "R31":  (32.0, 35.675,  90.0, 0.45),
+        "C31":  (34.4, 36.15,   90.0, 1.25),
+        "C32":  (36.8, 35.675, 270.0, 0.50),
+        "C21":  (38.4, 35.675, 270.0, 0.50),
+        "C33":  (39.8, 35.48,   90.0, 0.30),
+        # Bank 2: PAD_VAPWR_S2 (y_rail = 39.6)
+        "C38":  (29.8, 40.55,    0.0, 0.50),
+        "R32":  (32.0, 40.075,  90.0, 0.45),
+        "C35":  (34.4, 40.55,   90.0, 1.25),
+        "C36":  (36.8, 40.075, 270.0, 0.50),
+        "C23":  (38.4, 40.075, 270.0, 0.50),
+        "C37":  (39.8, 39.88,   90.0, 0.30),
+        # Bank 3: PAD_VCC_S3 (y_rail = 44.0)
+        "C42":  (29.8, 44.95,    0.0, 0.50),
+        "R33":  (32.0, 44.475,  90.0, 0.45),
+        "C39":  (34.4, 44.95,   90.0, 1.25),
+        "C40":  (36.8, 44.475, 270.0, 0.50),
+        "C25":  (38.4, 44.475, 270.0, 0.50),
+        "C41":  (39.8, 44.28,   90.0, 0.30),
         # 40 GHz ATC 550L 0402 DC Blocks (exact mirror pairs on South TX & East RX)
         "C26":  (42.0, 55.5,  90.0, 0.50),
         "C27":  (54.0, 55.5,  90.0, 0.50),
@@ -358,20 +379,36 @@ def build_placements_and_footprints() -> Tuple[List[FootprintObj], Dict[str, int
                                       cx, cy, rot, +0.475, 0.0, 0.50, 0.55))
 
         elif c.ref.startswith("C") and "0402" in c.footprint:
-            # Local COB 0402 bypass caps (pad 1 East toward U23, pad 2 West to GND)
+            # Local COB 0402 bypass/snubber caps (pad 1 at +0.475, pad 2 at -0.475)
             bw, bh = 1.65, 0.85
             pads.append(_make_pad(c.ref, "1", pnet(c.ref, "1"), "smd", "rect",
                                   cx, cy, rot, +0.475, 0.0, 0.50, 0.55))
             pads.append(_make_pad(c.ref, "2", pnet(c.ref, "2"), "smd", "rect",
                                   cx, cy, rot, -0.475, 0.0, 0.50, 0.55))
 
-        elif c.ref == "C20":
-            # 0805 bulk decap
+        elif c.ref.startswith("C") and "0201" in c.footprint:
+            # High-frequency 0201 10 nF COB MLCC (pad 1 at -0.28, pad 2 at +0.28; 0.28 mm gap >= 0.127 mm)
+            bw, bh = 1.10, 0.65
+            pads.append(_make_pad(c.ref, "1", pnet(c.ref, "1"), "smd", "rect",
+                                  cx, cy, rot, -0.28, 0.0, 0.28, 0.32))
+            pads.append(_make_pad(c.ref, "2", pnet(c.ref, "2"), "smd", "rect",
+                                  cx, cy, rot, +0.28, 0.0, 0.28, 0.32))
+
+        elif c.ref.startswith("C") and "0805" in c.footprint:
+            # 0805 10 uF bulk MLCC (C20, C31, C35, C39)
             bw, bh = 2.8, 1.5
             pads.append(_make_pad(c.ref, "1", pnet(c.ref, "1"), "smd", "rect",
                                   cx, cy, rot, -0.95, 0.0, 0.90, 1.25))
             pads.append(_make_pad(c.ref, "2", pnet(c.ref, "2"), "smd", "rect",
                                   cx, cy, rot, +0.95, 0.0, 0.90, 1.25))
+
+        elif c.ref.startswith("R") and "0402" in c.footprint:
+            # 0402 1.0 Ohm PDN snubber resistor (R31, R32, R33)
+            bw, bh = 1.65, 0.85
+            pads.append(_make_pad(c.ref, "1", pnet(c.ref, "1"), "smd", "rect",
+                                  cx, cy, rot, -0.475, 0.0, 0.50, 0.55))
+            pads.append(_make_pad(c.ref, "2", pnet(c.ref, "2"), "smd", "rect",
+                                  cx, cy, rot, +0.475, 0.0, 0.50, 0.55))
 
         elif c.ref == "R26":
             # 1206 Kelvin shunt
@@ -625,8 +662,47 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
         vias.append(ViaObj(p.net, vx, vy, tag=f"esc_{p.ref}_{p.num}"))
         return vx, vy
 
+    # -----------------------------------------------------------------------
+    # 3b. Direct Low-Inductance F.Cu PDN Bank Buses (PCB-SIM-2 4-Decade + 1.0R/100nF Snubbers)
+    #     Each primary Combo Die rail (PAD_VDPWR_S1, PAD_VAPWR_S2, PAD_VCC_S3) ties
+    #     10uF 0805 + 1uF 0402 + 100nF 0402 + 10nF 0201 + 1.0R/100nF snubber directly
+    #     on F.Cu right beside U23's West power fingers -> single rail via + low-ESL GND vias!
+    # -----------------------------------------------------------------------
+    PDN_BANKS = [
+        ("PAD_VDPWR_S1", "SNUB_VDPWR_S1", 35.2, "C31", "C32", "C21", "C33", "R31", "C34"),
+        ("PAD_VAPWR_S2", "SNUB_VAPWR_S2", 39.6, "C35", "C36", "C23", "C37", "R32", "C38"),
+        ("PAD_VCC_S3",   "SNUB_VCC_S3",   44.0, "C39", "C40", "C25", "C41", "R33", "C42"),
+    ]
+    bank_handled_pads: Set[Tuple[str, str]] = set()
+    bank_rail_via: Dict[str, Tuple[float, float]] = {}
+    bank_snub_nets: Set[str] = set()
+    for rail_net, snub_net, y_rail, c10u, c1u, c100n, c10n, r_snub, c_snub in PDN_BANKS:
+        y_gnd = round(y_rail + 2.0, 4)
+        y_snub = round(y_rail + 0.95, 4)
+        y_gnd_snub = round(y_rail + 0.8, 4)
+        # Straight horizontal F.Cu power rail bus connecting R3x, 10uF, 1uF, 100nF, 10nF -> rail via (40.4, y_rail)
+        segs.append(SegObj(rail_net, "F.Cu", 32.0, y_rail, 40.4, y_rail, PWR_TRACE_W, "pdn_rail_bus"))
+        vias.append(ViaObj(rail_net, 40.4, y_rail, tag=f"pdn_via_{rail_net}"))
+        bank_rail_via[rail_net] = (40.4, y_rail)
+        # Direct 1.725 mm F.Cu snubber series link (R3x:2 <-> C_snub:1, 0 vias!)
+        segs.append(SegObj(snub_net, "F.Cu", 30.275, y_snub, 32.0, y_snub, PWR_TRACE_W, "pdn_snub"))
+        bank_snub_nets.add(snub_net)
+        # Snubber cap GND stub -> low-ESL GND via at (28.0, y_gnd_snub)
+        segs.append(SegObj("GND", "F.Cu", 29.325, y_snub, 28.0, y_gnd_snub, SIG_TRACE_W, "pdn_gnd"))
+        vias.append(ViaObj("GND", 28.0, y_gnd_snub, tag=f"pdn_gnd_{c_snub}"))
+        # Shared low-inductance F.Cu GND return bus tying 10uF, 1uF, 100nF, 10nF -> dual GND vias to L2
+        segs.append(SegObj("GND", "F.Cu", 34.4, y_gnd, 39.8, y_gnd, PWR_TRACE_W, "pdn_gnd_bus"))
+        segs.append(SegObj("GND", "F.Cu", 36.8, y_snub, 36.8, y_gnd, SIG_TRACE_W, "pdn_gnd"))
+        segs.append(SegObj("GND", "F.Cu", 38.4, y_snub, 38.4, y_gnd, SIG_TRACE_W, "pdn_gnd"))
+        segs.append(SegObj("GND", "F.Cu", 39.8, round(y_rail + 0.56, 4), 39.8, y_gnd, SIG_TRACE_W, "pdn_gnd"))
+        vias.append(ViaObj("GND", 36.0, y_gnd, tag=f"pdn_gnd_{c10u}"))
+        vias.append(ViaObj("GND", 39.2, y_gnd, tag=f"pdn_gnd_{c100n}"))
+        for ref in (c10u, c1u, c100n, c10n, r_snub, c_snub):
+            bank_handled_pads.add((ref, "1"))
+            bank_handled_pads.add((ref, "2"))
+
     for gp in pads_by_net["GND"]:
-        if gp.kind == "thru_hole":
+        if gp.kind == "thru_hole" or (gp.ref, gp.num) in bank_handled_pads:
             continue
         if gp.ref == "U23" and gp.num == "32":
             continue  # Already has 3x3 thermal via array inside pad!
@@ -663,7 +739,7 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
 
     # Escape every non-RF, non-GND SMD pad directly onto an exact 0.40 mm routing grid node!
     pin_access: Dict[Tuple[str, str], Tuple[float, float, bool]] = {}
-    non_rf_nets = sorted(n for n in pads_by_net if n not in rf_nets and n != "GND")
+    non_rf_nets = sorted(n for n in pads_by_net if n not in rf_nets and n != "GND" and n not in bank_snub_nets)
 
     def _escape_smd_pad(p: PadObj) -> Tuple[float, float]:
         if p.ref == "U23":
@@ -710,7 +786,10 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
 
     for net in non_rf_nets:
         for p in pads_by_net[net]:
-            if p.kind == "thru_hole":
+            if (p.ref, p.num) in bank_handled_pads:
+                bx, by = bank_rail_via[net]
+                pin_access[(p.ref, p.num)] = (bx, by, False)
+            elif p.kind == "thru_hole":
                 pin_access[(p.ref, p.num)] = (p.gx, p.gy, True)
             else:
                 ex, ey = _escape_smd_pad(p)
@@ -825,12 +904,14 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
     for v in vias:
         _mark_circle(v.x, v.y, v.dia / 2.0 + 0.27, v.net)
 
-    def _snap_pin_to_grid(px: float, py: float, net: str, tw: float) -> Tuple[int, int, int, bool]:
+    def _snap_pin_to_grid(px: float, py: float, net: str, tw: float, is_th: bool = False) -> Tuple[int, int, int, bool]:
         """Connect pin (px, py) to nearest clean grid node (ix, iy). Returns (ix, iy, li, is_exact_via)."""
         ix_c = max(2, min(NX - 2, int(round(px / GRID))))
         iy_c = max(2, min(NY - 2, int(round(py / GRID))))
-        # Exact grid-aligned escape via: already connects BOTH In2.Cu (0) & B.Cu (1)!
-        if math.hypot(ix_c * GRID - px, iy_c * GRID - py) < 1e-3:
+        # Exact grid-aligned escape via OR thru-hole pad whose nearest 0.40 mm grid point
+        # lies strictly inside its 0.75 mm copper pad (connects BOTH In2.Cu & B.Cu directly!):
+        snap_tol = 0.45 if is_th else 1e-3
+        if math.hypot(ix_c * GRID - px, iy_c * GRID - py) < snap_tol:
             ov = occ_via.get((ix_c, iy_c))
             if ov is None or ov == net:
                 if occ_seg[0].get((ix_c, iy_c), net) == net and occ_seg[1].get((ix_c, iy_c), net) == net:
@@ -872,9 +953,21 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
                     return ix, iy, li, False
         raise RuntimeError(f"Could not snap pin ({px},{py}) of net {net} onto routing grid")
 
+    # Pre-index own vias/TH pads on grid for O(1) A* lookup + per-net via-clearance cache
+    own_via_grid: Dict[str, Set[Tuple[int, int]]] = defaultdict(set)
+    for v in vias:
+        own_via_grid[v.net].add((int(round(v.x / GRID)), int(round(v.y / GRID))))
+    for tp in th_pads:
+        if tp.net:
+            ix_t, iy_t = int(round(tp.gx / GRID)), int(round(tp.gy / GRID))
+            if math.hypot(ix_t * GRID - tp.gx, iy_t * GRID - tp.gy) < 0.45:
+                own_via_grid[tp.net].add((ix_t, iy_t))
+
     def _astar_connect(net: str, starts: List[Tuple[int, int, int]], targets: Set[Tuple[int, int, int]],
                        tw: float) -> List[Tuple[int, int, int]]:
         tgt_xy = [(t[0], t[1]) for t in targets]
+        own_v_set = own_via_grid[net]
+        via_clr_cache: Dict[Tuple[int, int], bool] = {}
 
         def h_fn(ix: int, iy: int) -> float:
             return min(abs(ix - tx) + abs(iy - ty) for tx, ty in tgt_xy)
@@ -914,8 +1007,12 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
                     if os_v is not None and os_v != net:
                         continue
                 pref = (dy == 0) if li == 0 else (dx == 0)
-                bend = 4.0 if (ld != 0 and ld != nd) else 0.0
-                step_c = (1.0 if pref else 1.6) + bend
+                bend = 3.5 if (ld != 0 and ld != nd) else 0.0
+                # Strong Manhattan HV discipline: B.Cu (li=1) never walls off J20 horizontally!
+                wrong_pen = 5.0
+                if li == 1 and dy == 0 and 12 <= ny <= 27 and 14 <= nx <= 148:
+                    wrong_pen = 18.0
+                step_c = (1.0 if pref else wrong_pen) + bend
                 ng = g_cur + step_c
                 nst = (nx, ny, li, nd)
                 if ng < best_g.get(nst, 1e18):
@@ -924,21 +1021,17 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
                     heapq.heappush(pq, (ng + 1.25 * h_fn(nx, ny), ng, nx, ny, li, nd))
 
             # Layer switch via (In2.Cu <-> B.Cu) at current (ix, iy):
-            # Free if an existing via/TH pad of THIS net already sits at (ix, iy);
-            # otherwise MUST pass strict all-layer via clearance (even at target nodes!)
             nli = 1 - li
-            gx_c, gy_c = round(ix * GRID, 4), round(iy * GRID, 4)
-            has_own_via = (
-                any(v.net == net and math.hypot(v.x - gx_c, v.y - gy_c) < 0.05 for v in vias)
-                or any(tp.net == net and math.hypot(tp.gx - gx_c, tp.gy - gy_c) < 0.05 for tp in th_pads)
-            )
-            if has_own_via or (
-                (ix, iy) not in fcu_via_blocked
-                and occ_via.get((ix, iy), net) == net
-                and occ_seg[nli].get((ix, iy), net) == net
-                and _via_clear_all_layers(gx_c, gy_c, net)
-            ):
-                ng = g_cur + (0.5 if has_own_via else 24.0)
+            has_own_via = (ix, iy) in own_v_set
+            can_via = has_own_via
+            if not can_via and (ix, iy) not in fcu_via_blocked and occ_via.get((ix, iy), net) == net and occ_seg[nli].get((ix, iy), net) == net:
+                cached = via_clr_cache.get((ix, iy))
+                if cached is None:
+                    cached = _via_clear_all_layers(round(ix * GRID, 4), round(iy * GRID, 4), net)
+                    via_clr_cache[(ix, iy)] = cached
+                can_via = cached
+            if can_via:
+                ng = g_cur + (0.5 if has_own_via else 22.0)
                 nst = (ix, iy, nli, 0)
                 if ng < best_g.get(nst, 1e18):
                     best_g[nst] = ng
@@ -948,17 +1041,17 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
         raise RuntimeError(f"A* router found no DRC-clean path for net {net}")
 
     def _net_span(n: str) -> float:
-        pts = [pin_access[(p.ref, p.num)] for p in pads_by_net[n]]
+        pts = list(dict.fromkeys(pin_access[(p.ref, p.num)] for p in pads_by_net[n]))
         return (max(t[0] for t in pts) - min(t[0] for t in pts)) + (max(t[1] for t in pts) - min(t[1] for t in pts))
 
     for net in sorted(non_rf_nets, key=_net_span):
-        pts = [pin_access[(p.ref, p.num)] for p in pads_by_net[net]]
+        pts = list(dict.fromkeys(pin_access[(p.ref, p.num)] for p in pads_by_net[net]))
         if len(pts) < 2:
             continue
         is_pwr = any(k in net for k in ("PWR", "VCC", "VDD", "+5V", "+3V"))
         tw = PWR_TRACE_W if is_pwr else SIG_TRACE_W
 
-        snapped = [_snap_pin_to_grid(px, py, net, tw) for px, py, _ in pts]
+        snapped = [_snap_pin_to_grid(px, py, net, tw, is_th) for px, py, is_th in pts]
         tree_nodes: Set[Tuple[int, int, int]] = set()
         if snapped[0][3]:
             tree_nodes.add((snapped[0][0], snapped[0][1], 0))
@@ -994,10 +1087,12 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
                     if len(run_pts) >= 2:
                         _add_polyline(segs, net, LAYS[cur_li], run_pts, tw, "astar")
                     # Place stitch via if not already present at (gx, gy)
-                    if not any(v.net == net and math.hypot(v.x - gx, v.y - gy) < 0.05 for v in vias):
-                        if not any(tp.net == net and math.hypot(tp.gx - gx, tp.gy - gy) < 0.05 for tp in th_pads):
-                            vias.append(ViaObj(net, gx, gy, tag="astar_via"))
-                            _mark_circle(gx, gy, VIA_DIA / 2.0 + 0.30, net)
+                    if (ix, iy) not in own_via_grid[net]:
+                        if not any(v.net == net and math.hypot(v.x - gx, v.y - gy) < 0.05 for v in vias):
+                            if not any(tp.net == net and math.hypot(tp.gx - gx, tp.gy - gy) < 0.45 for tp in th_pads):
+                                vias.append(ViaObj(net, gx, gy, tag="astar_via"))
+                                own_via_grid[net].add((ix, iy))
+                                _mark_circle(gx, gy, VIA_DIA / 2.0 + 0.30, net)
                     cur_li = li
                     run_pts = [(gx, gy)]
                 else:
@@ -1014,6 +1109,43 @@ def route_all_nets(fps: List[FootprintObj]) -> Tuple[List[SegObj], List[ViaObj],
             if len(run_pts) >= 2:
                 _add_polyline(segs, net, LAYS[cur_li], run_pts, tw, "astar")
 
+    # Post-pass: merge collinear touching/overlapping same-net same-layer same-width H/V segments
+    def _merge_collinear_segs(raw_segs: List[SegObj]) -> List[SegObj]:
+        h_grp: Dict[Tuple[str, str, float, float], List[Tuple[float, float, str]]] = defaultdict(list)
+        v_grp: Dict[Tuple[str, str, float, float], List[Tuple[float, float, str]]] = defaultdict(list)
+        kept: List[SegObj] = []
+        for s in raw_segs:
+            if s.tag.startswith("rf_"):
+                kept.append(s)
+            elif abs(s.y1 - s.y2) < 1e-6:
+                h_grp[(s.net, s.layer, round(s.width, 4), round(s.y1, 4))].append((min(s.x1, s.x2), max(s.x1, s.x2), s.tag))
+            elif abs(s.x1 - s.x2) < 1e-6:
+                v_grp[(s.net, s.layer, round(s.width, 4), round(s.x1, 4))].append((min(s.y1, s.y2), max(s.y1, s.y2), s.tag))
+            else:
+                kept.append(s)
+        for (net, lay, w, y), ivs in h_grp.items():
+            ivs.sort()
+            c0, c1, tag = ivs[0]
+            for a, b, t in ivs[1:]:
+                if a <= c1 + 1e-5:
+                    c1 = max(c1, b)
+                else:
+                    kept.append(SegObj(net, lay, c0, y, c1, y, w, tag))
+                    c0, c1, tag = a, b, t
+            kept.append(SegObj(net, lay, c0, y, c1, y, w, tag))
+        for (net, lay, w, x), ivs in v_grp.items():
+            ivs.sort()
+            c0, c1, tag = ivs[0]
+            for a, b, t in ivs[1:]:
+                if a <= c1 + 1e-5:
+                    c1 = max(c1, b)
+                else:
+                    kept.append(SegObj(net, lay, x, c0, x, c1, w, tag))
+                    c0, c1, tag = a, b, t
+            kept.append(SegObj(net, lay, x, c0, x, c1, w, tag))
+        return kept
+
+    segs = _merge_collinear_segs(segs)
     return segs, vias, antipads, rf_lengths
 
 
@@ -1153,66 +1285,67 @@ def render_kicad8_pcb(fps: List[FootprintObj], net_ids: Dict[str, int],
     )
 
     for fp in fps:
+        rot_s = f" {fp.rot:.0f}" if int(round(fp.rot)) % 360 != 0 else ""
         lines.append(
-            f'(footprint "{fp.fp_name}" (layer "F.Cu") (uuid "{det_uuid(f"fp:{fp.ref}")}") '
-            f'(at {_fm(fp.cx)} {_fm(fp.cy)} {fp.rot:.0f})'
+            f'(footprint "{fp.fp_name}"(layer F.Cu)(uuid "{det_uuid(f"fp:{fp.ref}")}")'
+            f'(at {_fm(fp.cx)} {_fm(fp.cy)}{rot_s})'
+        )
+        y_lbl = round(fp.body_h / 2.0 + 0.8, 1)
+        lines.append(
+            f'(property "Reference" "{fp.ref}"(at 0 {_fm(-y_lbl)})(layer F.SilkS)(effects(font(size 1 1))))'
         )
         lines.append(
-            f' (property "Reference" "{fp.ref}" (at 0 {_fm(-fp.body_h/2 - 0.8)} 0) (layer "F.SilkS") (effects (font (size 0.8 0.8))))'
+            f'(property "Value" "{fp.value}"(at 0 {_fm(y_lbl)})(layer F.Fab)(effects(font(size 1 1))))'
         )
         lines.append(
-            f' (property "Value" "{fp.value}" (at 0 {_fm(fp.body_h/2 + 0.8)} 0) (layer "F.Fab") (effects (font (size 0.7 0.7))))'
-        )
-        lines.append(
-            f' (fp_rect (start {_fm(-fp.body_w/2)} {_fm(-fp.body_h/2)}) (end {_fm(fp.body_w/2)} {_fm(fp.body_h/2)}) '
-            f'(stroke (width 0.1)) (layer "F.CrtYd"))'
+            f'(fp_rect(start {_fm(-fp.body_w/2)} {_fm(-fp.body_h/2)})(end {_fm(fp.body_w/2)} {_fm(fp.body_h/2)})'
+            f'(stroke(width 0.1))(layer F.CrtYd))'
         )
         for p in fp.pads:
             nid = net_ids[p.net]
-            ly_str = '"*.Cu" "*.Mask"' if p.kind == "thru_hole" else '"F.Cu" "F.Mask"'
+            ly_str = '*.Cu *.Mask' if p.kind == "thru_hole" else 'F.Cu F.Mask'
             dr_str = f'(drill {_fm(p.drill)})' if p.drill > 0 else ''
             lines.append(
-                f' (pad "{p.num}" {p.kind} {p.shape}(at {_fm(p.lx)} {_fm(p.ly)})'
+                f'(pad "{p.num}" {p.kind} {p.shape}(at {_fm(p.lx)} {_fm(p.ly)})'
                 f'(size {_fm(p.lsx)} {_fm(p.lsy)}){dr_str}(layers {ly_str})(net {nid} "{p.net}"))'
             )
         lines.append(')')
 
-    for idx, sg in enumerate(segs):
+    for sg in segs:
         nid = net_ids[sg.net]
-        u_str = f'(uuid "{det_uuid(f"seg:{idx}")}")' if sg.tag.startswith("rf_") else ""
         lines.append(
             f'(segment(start {_fm(sg.x1)} {_fm(sg.y1)})(end {_fm(sg.x2)} {_fm(sg.y2)})'
-            f'(width {_fm(sg.width)})(layer "{sg.layer}")(net {nid}){u_str})'
+            f'(width {_fm(sg.width)})(layer "{sg.layer}")(net {nid}))'
         )
 
-    for idx, v in enumerate(vias):
+    for v in vias:
         nid = net_ids[v.net]
         lines.append(
             f'(via(at {_fm(v.x)} {_fm(v.y)})(size {_fm(v.dia)})(drill {_fm(v.drill)})'
-            f'(layers "F.Cu" "B.Cu")(net {nid}))'
+            f'(layers F.Cu B.Cu)(net {nid}))'
         )
 
     gnd_id = net_ids["GND"]
     lines.append(
-        f'(zone (net {gnd_id}) (net_name "GND") (layer "In1.Cu") (uuid "{det_uuid("zone:in1_gnd")}") '
-        f'(connect_pads (clearance 0.2)) (min_thickness 0.2) (fill yes (thermal_gap 0.25) (thermal_bridge_width 0.3)) '
-        f'(polygon (pts (xy 0.4 0.4) (xy {_fm(BOARD_W-0.4)} 0.4) (xy {_fm(BOARD_W-0.4)} {_fm(BOARD_H-0.4)}) (xy 0.4 {_fm(BOARD_H-0.4)}))))'
+        f'(zone (net {gnd_id})(net_name "GND")(layer "In1.Cu")(uuid "{det_uuid("zone:in1_gnd")}")'
+        f'(connect_pads(clearance 0.2))(min_thickness 0.2)(fill yes(thermal_gap 0.25)(thermal_bridge_width 0.3))'
+        f'(polygon (pts (xy 0.4 0.4)(xy {_fm(BOARD_W-0.4)} 0.4)(xy {_fm(BOARD_W-0.4)} {_fm(BOARD_H-0.4)})(xy 0.4 {_fm(BOARD_H-0.4)}))))'
     )
 
     for ap in antipads:
         x1, x2 = ap.cx - ap.wx / 2.0, ap.cx + ap.wx / 2.0
         y1, y2 = ap.cy - ap.wy / 2.0, ap.cy + ap.wy / 2.0
         lines.append(
-            f'(zone (net 0) (net_name "") (layer "In1.Cu") (name "{ap.name}") (uuid "{det_uuid(f"ap:{ap.name}")}") '
-            f'(keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour not_allowed) (footprints allowed)) '
-            f'(polygon (pts (xy {_fm(x1)} {_fm(y1)}) (xy {_fm(x2)} {_fm(y1)}) (xy {_fm(x2)} {_fm(y2)}) (xy {_fm(x1)} {_fm(y2)}))))'
+            f'(zone (net 0)(net_name "")(layer "In1.Cu")(name "{ap.name}")(uuid "{det_uuid(f"ap:{ap.name}")}")'
+            f'(keepout(tracks allowed)(vias allowed)(pads allowed)(copperpour not_allowed)(footprints allowed))'
+            f'(polygon (pts (xy {_fm(x1)} {_fm(y1)})(xy {_fm(x2)} {_fm(y1)})(xy {_fm(x2)} {_fm(y2)})(xy {_fm(x1)} {_fm(y2)}))))'
         )
 
-    kp_pts = " ".join(f"(xy {_fm(x)} {_fm(y)})" for x, y in PROBE_KEEPOUT_POLY)
+    kp_pts = "".join(f"(xy {_fm(x)} {_fm(y)})" for x, y in PROBE_KEEPOUT_POLY)
     lines.append(
-        f'(zone (net 0) (net_name "") (layer "F.Cu") (name "SITE4_RF_PROBE_KEEPOUT_SE_12MM") '
-        f'(uuid "{det_uuid("zone:site4_probe_keepout")}") '
-        f'(keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints not_allowed)) '
+        f'(zone (net 0)(net_name "")(layer "F.Cu")(name "SITE4_RF_PROBE_KEEPOUT_SE_12MM")'
+        f'(uuid "{det_uuid("zone:site4_probe_keepout")}")'
+        f'(keepout(tracks allowed)(vias allowed)(pads allowed)(copperpour allowed)(footprints not_allowed))'
         f'(polygon (pts {kp_pts})))'
     )
 
@@ -1510,8 +1643,8 @@ def run_strict_pcb_drc(
         "kicad8_sexpr_balanced_and_version_ok": bool(sexpr_balanced and has_kicad8_ver),
         "file_size_le_100kib": bool(size_bytes <= 102400),
         "zero_duplicate_uuids": bool(dup_uuids == 0),
-        "bom_44_of_44_parity": bool(len(fps) == 44 and not missing_bom and not extra_bom),
-        "netlist_53_of_53_parity": bool(len(pcb_named_nets) == erc_expected_nets == 53 and not missing_nets and not extra_nets),
+        "bom_59_of_59_parity": bool(len(fps) == len(bom_refs) == 59 and not missing_bom and not extra_bom),
+        "netlist_56_of_56_parity": bool(len(pcb_named_nets) == erc_expected_nets == 56 and not missing_nets and not extra_nets),
         "copper_100pct_connected_zero_opens": bool(len(open_nets) == 0),
         "copper_clearance_ge_0p127mm_zero_shorts": bool(len(clr_violations) == 0 and min_clr >= MIN_CLEARANCE - 1e-4),
         "min_trace_width_ge_0p127mm": bool(len(under_width) == 0 and min_trace_w >= MIN_TRACE_W - 1e-6),
@@ -1646,7 +1779,8 @@ def main() -> int:
     d = rep["drc_summary"]
     print(
         f"[PCB-SIM-4] Generated sigelink_combo_adapter.kicad_pcb ({d['pcb_file_bytes']:,} B) | "
-        f"fp={d['footprint_count']}/44 nets={d['net_count']}/53 segs={d['segment_count']} vias={d['via_count']} | "
+        f"fp={d['footprint_count']}/{d['bom_expected_count']} nets={d['net_count']}/{d['erc_expected_net_count']} "
+        f"segs={d['segment_count']} vias={d['via_count']} | "
         f"min_clr={d['min_copper_clearance_mm']}mm opens={d['open_nets_count']} shorts={d['clearance_violations_count']} | "
         f"TX_dL={d['rf_lengths_mm']['TX_delta_mm']}mm RX_dL={d['rf_lengths_mm']['RX_delta_mm']}mm "
         f"CAL={d['rf_lengths_mm']['CAL_THRU_mm']}mm | SE_probe_clr={d['min_tall_component_se_clearance_mm']}mm | "
