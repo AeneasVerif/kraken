@@ -113,7 +113,7 @@ private def busy : MachineData :=
 /--
 error: could not synthesize default value for parameter 'h' using tactics
 ---
-error: `grind` failed
+error: `grind` has failed
 -/
 #guard_msgs (substring := true) in
 example (x : BitVec 128) := x.toLanes .W128 (simdW := .W128)
