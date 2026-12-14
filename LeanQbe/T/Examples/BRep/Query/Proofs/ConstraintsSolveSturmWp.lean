@@ -34,12 +34,12 @@ import Init.Grind
 import Init.Omega
 
 /-!
-# FrameCalc V2.8 WP Proofs — Exact `Q[x]` Horner, Negated Remainder, Sturm, & Bisection
+# FrameCalc V2.10b WP Proofs — Exact `Q[x]` Horner, Negated Remainder, Sturm, & Bisection
   (`BRep/Query/Proofs/ConstraintsSolveSturmWp.lean`)
 
-`Γ`-parametric `FrameCalc` V2.8 (`set_option framecalc.check true`,
+`Γ`-parametric `FrameCalc` V2.10b (`set_option framecalc.check true`,
 `set_option framecalc.foldPk true`, `<= std3`, `0` `sorry`, `100%` `#assert_std3`, `[M4]`-clean,
-zero `bv_omega`, zero `sep_ac`) WP proofs for Part B (functions `6`–`9`) of
+zero `bv_omega`, zero `sep_ac`, `fsteps_straight`/`fguard`) WP proofs for Part B (fns `6`–`9`) of
 `BRep/Query/Src/ConstraintsSolve.lean` against `BRep/Query/Spec/ConstraintsSolve.lean`:
 6. `bq_poly_eval_rat_wp`: exact Horner polynomial evaluation against `evalQPoly`.
 7. `bq_poly_neg_rem_rat_wp`: in-place exact negated Euclidean remainder against `qPolyNegRem`.
@@ -69,25 +69,50 @@ open LeanQbe.T.Examples.BRep.Query.Src.ConstraintsSolve
 open LeanQbe.T.Examples.BRep.Query.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
-/-! ## 1. Private FrameCalc V2.8 Word-Copy, Offset, & Pure Polynomial/Sturm Helpers -/
+/-! ## 1. Private FrameCalc V2.10b Word-Copy, Offset, & Pure Polynomial/Sturm Helpers -/
 
-private theorem scr_off0 (p : BitVec 64) :
-    p + BitVec.signExtend 64 (0 : BitVec 32) * (16 : BitVec 64) = p := by simp
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
 
-private theorem scr_off1 (p : BitVec 64) :
-    p + BitVec.signExtend 64 (1 : BitVec 32) * (16 : BitVec 64) = p + 16#64 := rfl
+private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
 
-private theorem scr_off2 (p : BitVec 64) :
-    p + BitVec.signExtend 64 (2 : BitVec 32) * (16 : BitVec 64) = p + 32#64 := rfl
+private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
 
-private theorem scr_off3 (p : BitVec 64) :
-    p + BitVec.signExtend 64 (3 : BitVec 32) * (16 : BitVec 64) = p + 48#64 := rfl
+private theorem wp_st2_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v1 v2 : BitVec 64} {k : Expr Val Cont rs}
+    (h1 : storeOk m i64 p) (h2 : storeOk (storeMem m i64 p v1) i64 (p + 8#64))
+    (hk : wp Γ Q X k (storeMem (storeMem m i64 p v1) i64 (p + 8#64) v2)) :
+    wp Γ Q X (.store (t := i64) (Arg.imm v1) (Arg.var p)
+      (.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p, Arg.imm 8, ()) }
+        fun p1 => .store (t := i64) (Arg.imm v2) (Arg.var p1.1) k)) m := by
+  exact ⟨h1, by fsteps_straight; exact ⟨h2, hk⟩⟩
 
-private theorem scr_off4 (p : BitVec 64) :
-    p + BitVec.signExtend 64 (4 : BitVec 32) * (16 : BitVec 64) = p + 64#64 := rfl
+private theorem wp_copy_br {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {dst src hn hd : BitVec 64} {k : Expr Val Cont rs}
+    (hl1 : loadVal m i64 src = some hn) (hs1 : storeOk m i64 dst)
+    (hl2 : loadVal (storeMem m i64 dst hn) i64 (src + 8#64) = some hd)
+    (hs2 : storeOk (storeMem m i64 dst hn) i64 (dst + 8#64))
+    (hk : wp Γ Q X k (storeMem (storeMem m i64 dst hn) i64 (dst + 8#64) hd)) :
+    wp Γ Q X (.load i64 (Arg.var src) fun v1 =>
+      .store (t := i64) (Arg.var v1) (Arg.var dst)
+        (.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var src, Arg.imm 8, ()) }
+          fun p1 => .load i64 (Arg.var p1.1) fun v2 =>
+          .let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var dst, Arg.imm 8, ()) }
+            fun p2 => .store (t := i64) (Arg.var v2) (Arg.var p2.1) k)) m := by
+  exact ⟨hn, hl1, hs1, by fsteps_straight; exact ⟨hd, hl2, by fsteps_straight; exact ⟨hs2, hk⟩⟩⟩
 
-private theorem scr_off5 (p : BitVec 64) :
-    p + BitVec.signExtend 64 (5 : BitVec 32) * (16 : BitVec 64) = p + 80#64 := rfl
+private theorem scr_off0 (p : BitVec 64) : p + 0#64 * (16 : BitVec 64) = p := by simp
+private theorem scr_off1 (p : BitVec 64) : p + 1#64 * (16 : BitVec 64) = p + 16#64 := rfl
+private theorem scr_off2 (p : BitVec 64) : p + 2#64 * (16 : BitVec 64) = p + 32#64 := rfl
+private theorem scr_off3 (p : BitVec 64) : p + 3#64 * (16 : BitVec 64) = p + 48#64 := rfl
 
 /-- Interleaved 2-word copy (`dst.num = src.num; dst.den = src.den;`) from `BigRat.AtRat st src q`
 into `BigRat.Slot dst`, matching C0's exact load1/store1/load2/store2 evaluation order. -/
@@ -227,20 +252,19 @@ public theorem bq_poly_eval_rat_wp (Γ : Env)
   dsimp [bq_poly_eval_rat]
   rintro ⟨poolPtr, outPtr, coeffsPtr, len, xPtr, scrPtr, ⟨⟩⟩ m Q X
     ⟨st, coeffs, x, R, hStWf, hLen, hFit, hm, hQ⟩
-  unfold Func.wp bq_poly_eval_rat_body
-  wp_unfold
-  constructor
-  · intro hLen0
+  dsimp only [Func.wp, bq_poly_eval_rat_body]
+  fguard => hLen0 hLenNe0
+  · fsteps_straight
     have hNil : coeffs = [] := by
       apply List.eq_nil_of_length_eq_zero
       rw [hLen, hLen0]; rfl
     obtain ⟨hst1, hst2, hmZ⟩ := bigRat_slot_write_zero (st := st)
-      (by fperm hm : (BigRat.Slot outPtr ⋆ _) m)
-    refine ⟨hst1, hst2, ?_⟩
+      (fperm% hm : (BigRat.Slot outPtr ⋆ _) m)
+    refine wp_st2_imm hst1 hst2 ?_; fsteps_straight
     have hEv0 : evalQPoly coeffs x = 0 := by rw [hNil]; rfl
     rw [← hEv0] at hmZ
-    exact (hQ 1#64 st _ (Or.inr rfl) hStWf (PoolState.Extends.refl st)).1 rfl (by fperm hmZ)
-  · intro hLenNe0
+    exact (hQ 1#64 st _ (Or.inr rfl) hStWf (PoolState.Extends.refl st)).1 rfl (fperm% hmZ)
+  · fsteps_straight
     have hLenPos : 0 < coeffs.length := by
       have h0 : len.toNat ≠ 0 := fun h => hLenNe0 (BitVec.eq_of_toNat_eq h)
       omega
@@ -249,13 +273,14 @@ public theorem bq_poly_eval_rat_wp (Γ : Env)
     have hI0Lt : (len - 1#64).toNat < coeffs.length := by omega
     rw [bigRatSlotsAt_2 scrPtr] at hm
     have hFoc0 := cs_bigRatArrayAt_focus hI0Lt
-      (by fperm hm : (BigRatArrayAt st coeffsPtr coeffs ⋆ _) m)
+      (fperm% hm : (BigRatArrayAt st coeffsPtr coeffs ⋆ _) m)
     obtain ⟨hn0, hd0, hld0, hst0, hld1, hst1, hmInit⟩ := bigRat_copy_interleaved
-      (by fperm hFoc0 : (BigRat.Slot scrPtr ⋆
+      (fperm% hFoc0 : (BigRat.Slot scrPtr ⋆
         BigRat.AtRat st (coeffsPtr + BitVec.ofNat 64 (16 * (len - 1#64).toNat))
           (coeffs[(len - 1#64).toNat]'hI0Lt) ⋆ _) m)
-    have hRe0 := cs_bigRatArrayAt_unfocus hI0Lt
-      (by fperm hmInit : (BigRat.AtRat st _ (coeffs[(len - 1#64).toNat]'hI0Lt) ⋆
+    have hRe0 := cs_bigRatArrayAt_unfocus (p := coeffsPtr) hI0Lt
+      (fperm% hmInit : (BigRat.AtRat st (coeffsPtr + BitVec.ofNat 64 (16 * (len - 1#64).toNat))
+          (coeffs[(len - 1#64).toNat]'hI0Lt) ⋆
         (BigRatArrayAt st coeffsPtr (coeffs.take (len - 1#64).toNat) ⋆
          BigRatArrayAt st _ (coeffs.drop ((len - 1#64).toNat + 1)) ⋆ _)) _)
     rw [List.set_getElem_self] at hRe0
@@ -265,8 +290,10 @@ public theorem bq_poly_eval_rat_wp (Γ : Env)
       have hEqIdx : (len - 1#64).toNat = coeffs.length - 1 := hI0
       simpa [hEqIdx] using hLast.symm
     rw [hDrop0] at hRe0
-    rw [scr_off0, ptr_add_mul16]
-    refine ⟨hn0, hld0, hst0, hd0, hld1, hst1, ?_⟩
+    dsimp only; rw [ptr_add_mul16]
+    refine wp_ld hld0 ?_; fsteps_straight; rw [scr_off0]; refine wp_st hst0 ?_
+    fsteps_straight; dsimp only; rw [ptr_add_mul16]; refine wp_ld hld1 ?_
+    fsteps_straight; dsimp only; rw [scr_off0]; refine wp_st hst1 ?_; fsteps_straight
     let m0 := storeMem (storeMem m i64 scrPtr hn0) i64 (scrPtr + 8#64) hd0
     apply wp_loop_vars1 (t1 := i64) (μ := fun i : BitVec 64 => i.toNat)
       (Inv := fun (i : BitVec 64) ml =>
@@ -277,14 +304,13 @@ public theorem bq_poly_eval_rat_wp (Γ : Env)
            BigRat.AtRat stCur scrPtr (evalQPoly (coeffs.drop i.toNat) x) ⋆
            BigRat.Slot (scrPtr + 16#64) ⋆ R) ml)
     · intro _ i ml ih ⟨hiLt, stCur, hStCurWf, hStCurExt, hmL⟩
-      wp_unfold
-      constructor
-      · intro hPos
+      fguard => hPos hNotPos
+      · fsteps_straight
         have hiPos : 0 < i.toNat := by c0_grind
         have hiSub : (i - 1#64).toNat = i.toNat - 1 := bv_sub1_toNat hiPos
         have hiSubLt : (i - 1#64).toNat < coeffs.length := by omega
         have hiEq : (i - 1#64).toNat + 1 = i.toNat := by omega
-        rw [scr_off1]
+        dsimp only; rw [scr_off1]
         have hOomMul : ∀ st' m', st'.Wf → stCur.Extends st' →
             (BiPool.At poolPtr st' ⋆ BigRat.Slot (scrPtr + 16#64) ⋆
              BigRat.AtRat st' scrPtr (evalQPoly (coeffs.drop i.toNat) x) ⋆
@@ -298,36 +324,27 @@ public theorem bq_poly_eval_rat_wp (Γ : Env)
         refine wp_br_mul_atRat (R := fun st' => BigRat.Slot outPtr ⋆
             BigRatArrayAt st' coeffsPtr coeffs ⋆ R)
           (evalQPoly (coeffs.drop i.toNat) x) x hMul hStCurWf
-          (by fperm hmL) (fun st' m' hWf' hExt' hm' => hOomMul st' m' hWf' hExt' hm') ?_
+          (fperm% hmL) (fun st' m' hWf' hExt' hm' => hOomMul st' m' hWf' hExt' hm') ?_
         intro st1 m1 hWf1 hExt1 hm1
         have hExt01 := PoolState.Extends.trans hStCurExt hExt1
         have hFoc1 := cs_bigRatArrayAt_focus hiSubLt
-          (by fperm hm1 : (BigRatArrayAt st1 coeffsPtr coeffs ⋆ _) m1)
+          (fperm% hm1 : (BigRatArrayAt st1 coeffsPtr coeffs ⋆ _) m1)
         have hSlot0 := bigRat_atRat_to_slot_sep
-          (by fperm hFoc1 : (BigRat.AtRat st1 scrPtr _ ⋆ _) m1)
-        wp_unfold; rw [scr_off1, ptr_add_mul16]
+          (fperm% hFoc1 : (BigRat.AtRat st1 scrPtr _ ⋆ _) m1)
+        fsteps_straight; dsimp only; rw [scr_off1, ptr_add_mul16]
         let Radd : PoolState → Mem 64 → Prop := fun st' =>
           BigRat.Slot outPtr ⋆ BigRat.AtRat st' xPtr x ⋆
           BigRatArrayAt st' coeffsPtr (coeffs.take (i - 1#64).toNat) ⋆
           BigRatArrayAt st' (coeffsPtr + BitVec.ofNat 64 (16 * ((i - 1#64).toNat + 1)))
             (coeffs.drop ((i - 1#64).toNat + 1)) ⋆ R
         haveI : CsPoolMono Radd := ⟨fun _ _ _ hExt h => by
-          have h1 := csPoolMono_sep (P := fun s => BigRat.AtRat s xPtr x) hExt
-            (by fperm h : (BigRat.AtRat _ xPtr x ⋆ _) _)
-          have h2 := csPoolMono_sep
-            (P := fun s => BigRatArrayAt s coeffsPtr (coeffs.take (i - 1#64).toNat)) hExt
-            (by fperm h1 : (BigRatArrayAt _ coeffsPtr _ ⋆ _) _)
-          have h3 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-            (by fperm h2 : (BigRatArrayAt _
-              (coeffsPtr + BitVec.ofNat 64 (16 * ((i - 1#64).toNat + 1)))
-              (coeffs.drop ((i - 1#64).toNat + 1)) ⋆ _) _)
-          fperm h3⟩
+          fsep_apply! [BigRat.AtRat.mono hExt, bigRatArrayAt_mono hExt] at h; fperm h⟩
         refine wp_br_add_atRat (R := Radd)
           (evalQPoly (coeffs.drop i.toNat) x * x) (coeffs[(i - 1#64).toNat]'hiSubLt)
-          hAdd hWf1 (by fperm hSlot0) ?_ ?_
+          hAdd hWf1 (fperm% hSlot0) ?_ ?_
         · intro st2 m2 hWf2 hExt2 hm2
           have hRe2 := cs_bigRatArrayAt_unfocus hiSubLt
-            (by fperm hm2 : (BigRat.AtRat st2 _ (coeffs[(i - 1#64).toNat]'hiSubLt) ⋆
+            (fperm% hm2 : (BigRat.AtRat st2 _ (coeffs[(i - 1#64).toNat]'hiSubLt) ⋆
               (BigRatArrayAt st2 coeffsPtr (coeffs.take (i - 1#64).toNat) ⋆
                BigRatArrayAt st2 _ (coeffs.drop ((i - 1#64).toNat + 1)) ⋆ _)) m2)
           rw [List.set_getElem_self] at hRe2
@@ -336,33 +353,34 @@ public theorem bq_poly_eval_rat_wp (Γ : Env)
             rfl (by rw [bigRatSlotsAt_2 scrPtr]; fperm hSc)
         · intro st2 m2 hWf2 hExt2 hm2
           have hRe2 := cs_bigRatArrayAt_unfocus hiSubLt
-            (by fperm hm2 : (BigRat.AtRat st2 _ (coeffs[(i - 1#64).toNat]'hiSubLt) ⋆
+            (fperm% hm2 : (BigRat.AtRat st2 _ (coeffs[(i - 1#64).toNat]'hiSubLt) ⋆
               (BigRatArrayAt st2 coeffsPtr (coeffs.take (i - 1#64).toNat) ⋆
                BigRatArrayAt st2 _ (coeffs.drop ((i - 1#64).toNat + 1)) ⋆ _)) m2)
           rw [List.set_getElem_self] at hRe2
           have hSc1 := bigRat_atRat_to_slot_sep
-            (by fperm hRe2 : (BigRat.AtRat st2 (scrPtr + 16#64) _ ⋆ _) m2)
+            (fperm% hRe2 : (BigRat.AtRat st2 (scrPtr + 16#64) _ ⋆ _) m2)
           have hHorn : evalQPoly (coeffs.drop i.toNat) x * x + coeffs[(i - 1#64).toNat]'hiSubLt =
               evalQPoly (coeffs.drop (i - 1#64).toNat) x := by
             rw [← hiEq]; exact evalQPoly_drop_step coeffs x hiSubLt
           rw [hHorn] at hSc1
-          wp_unfold
+          fsteps_straight
           exact ih (i - 1#64) m2 (by omega)
-            ⟨hiSubLt, st2, hWf2, PoolState.Extends.trans hExt01 hExt2, by fperm hSc1⟩
-      · intro hNotPos
+            ⟨hiSubLt, st2, hWf2, PoolState.Extends.trans hExt01 hExt2, fperm% hSc1⟩
+      · fsteps_straight
         have hi0 : i.toNat = 0 := by c0_grind
         rw [hi0, evalQPoly_drop_zero] at hmL
         obtain ⟨hnF, hdF, hldF0, hstF0, hldF1, hstF1, hmF⟩ := bigRat_copy_interleaved
-          (by fperm hmL : (BigRat.Slot outPtr ⋆ BigRat.AtRat stCur scrPtr (evalQPoly coeffs x) ⋆
+          (fperm% hmL : (BigRat.Slot outPtr ⋆ BigRat.AtRat stCur scrPtr (evalQPoly coeffs x) ⋆
             _) ml)
-        rw [scr_off0]
-        refine ⟨hnF, hldF0, hstF0, hdF, hldF1, hstF1, ?_⟩
+        dsimp only; rw [scr_off0]; refine wp_ld hldF0 ?_; fsteps_straight
+        refine wp_st hstF0 ?_; fsteps_straight; dsimp only; rw [scr_off0]
+        refine wp_ld hldF1 ?_; fsteps_straight; refine wp_st hstF1 ?_; fsteps_straight
         have hSc := csScrub2 scrPtr hmF
         exact (hQ 1#64 stCur _ (Or.inr rfl) hStCurWf hStCurExt).1 rfl
           (by rw [bigRatSlotsAt_2 scrPtr]; fperm hSc)
     · intro J hJ
-      wp_unfold
-      exact hJ (len - 1#64) m0 ⟨hI0Lt, st, hStWf, PoolState.Extends.refl st, by fperm hRe0⟩
+      fsteps_straight
+      exact hJ (len - 1#64) m0 ⟨hI0Lt, st, hStWf, PoolState.Extends.refl st, fperm% hRe0⟩
 
 /-! ## 3. Function 9: `bq_iso_bisect_step_rat_wp` -/
 
@@ -423,42 +441,40 @@ public theorem bq_iso_bisect_step_rat_wp (Γ : Env)
       Q (1#64, ()) m' := fun lo' hi' st' m' hWf' hExt' hStep hm' =>
     (hQ 1#64 st' m' (Or.inr (Or.inl rfl)) hWf' hExt'
       (fun _ => by rw [hStep])).1 rfl lo' hi' hStep hm'
+  have h48_16 : scrPtr + 48#64 + 16#64 = scrPtr + 64#64 := by rw [BitVec.add_assoc]; rfl
   rw [bigRatSlotsAt_6 scrPtr] at hm
-  unfold Func.wp bq_iso_bisect_step_rat_body
+  dsimp only [Func.wp, bq_iso_bisect_step_rat_body]
   -- Step 1: scr[0] = hi - lo
   refine wp_br_sub_atRat (R := fun st' => BigRatArrayAt st' coeffsPtr coeffs ⋆
       BigRat.Slot (scrPtr + 16#64) ⋆ BigRat.Slot (scrPtr + 32#64) ⋆
       BigRat.Slot (scrPtr + 48#64) ⋆ BigRat.Slot (scrPtr + 64#64) ⋆
-      BigRat.Slot (scrPtr + 80#64) ⋆ R) hi lo hSub hStWf (by fperm hm)
+      BigRat.Slot (scrPtr + 80#64) ⋆ R) hi lo hSub hStWf (fperm% hm)
     (fun st1 m1 hWf1 hExt1 hm1 => hOom st1 m1 hWf1 hExt1
       (by rw [bigRatSlotsAt_6 scrPtr]; fperm hm1)) ?_
   intro st1 m1 hWf1 hExt1 hm1
   obtain ⟨hnD, hdnD, hD0Iff, hldD⟩ := bigRat_atRat_load_num
-    (by fperm hm1 : (BigRat.AtRat st1 scrPtr (hi - lo) ⋆ _) m1)
-  wp_unfold; rw [scr_off0]
-  refine ⟨hnD, hldD, ?_, ?_⟩
-  · intro hD0
+    (fperm% hm1 : (BigRat.AtRat st1 scrPtr (hi - lo) ⋆ _) m1)
+  fsteps_straight; dsimp only; rw [scr_off0]; refine wp_ld hldD ?_
+  fguard => hD0 hDNe
+  · fsteps_straight
     have hLe : hi ≤ lo := by have := hD0Iff.mp hD0; grind
     have hStep : isoBisectStepRat coeffs lo hi = .degenerate := by
       unfold isoBisectStepRat; simp [hLe]
     have hSc := csScrub6 scrPtr hm1
     exact hDeg st1 m1 hWf1 hExt1 hStep (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
-  · intro hDNe
-    have hDiffNe : hi - lo ≠ 0 := fun h => hDNe (hD0Iff.mpr h)
-    refine ⟨hnD, hldD, ?_⟩
-    refine wp_bi_is_neg_rat hIsNeg hWf1 hdnD (by fperm hm1) ?_
+  · have hDiffNe : hi - lo ≠ 0 := fun h => hDNe (hD0Iff.mpr h)
+    fsteps_straight; dsimp only; rw [scr_off0]; refine wp_ld hldD ?_
+    refine wp_bi_is_neg_rat hIsNeg hWf1 hdnD (fperm% hm1) ?_
     intro rD hrDEq hrD1 _
-    wp_unfold
-    constructor
-    · intro hNegNe
+    fguard => hNegNe hNeg0
+    · fsteps_straight
       have hNeg1 : rD = 1#64 := by rw [hrDEq] at hNegNe ⊢; split at hNegNe <;> simp_all
       have hLe : hi ≤ lo := by have := hrD1.mp hNeg1; grind
       have hStep : isoBisectStepRat coeffs lo hi = .degenerate := by
         unfold isoBisectStepRat; simp [hLe]
       have hSc := csScrub6 scrPtr hm1
       exact hDeg st1 m1 hWf1 hExt1 hStep (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
-    · intro hNeg0
-      have hNotLe : ¬ hi ≤ lo := by
+    · have hNotLe : ¬ hi ≤ lo := by
         have hNn : 0 ≤ hi - lo := by
           rw [hrDEq] at hNeg0; split at hNeg0
           · exact absurd hNeg0 (by decide)
@@ -466,94 +482,84 @@ public theorem bq_iso_bisect_step_rat_wp (Γ : Env)
         grind
       -- Step 2: scr[0] = evalQPoly coeffs lo (using scr + 3 as 2-slot scratch)
       have hScr0Slot := bigRat_atRat_to_slot_sep
-        (by fperm hm1 : (BigRat.AtRat st1 scrPtr _ ⋆ _) m1)
+        (fperm% hm1 : (BigRat.AtRat st1 scrPtr _ ⋆ _) m1)
       have hEvalScr : (BigRatSlotsAt (scrPtr + 48#64) 2 ⋆
           (BiPool.At poolPtr st1 ⋆ BigRat.Slot scrPtr ⋆ BigRatArrayAt st1 coeffsPtr coeffs ⋆
            BigRat.AtRat st1 loPtr lo ⋆ BigRat.AtRat st1 hiPtr hi ⋆
            BigRat.Slot (scrPtr + 16#64) ⋆ BigRat.Slot (scrPtr + 32#64) ⋆
            BigRat.Slot (scrPtr + 80#64) ⋆ R)) m1 := by
-        rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-          show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by rw [BitVec.add_assoc]; rfl]
-        fperm hScr0Slot
-      rw [scr_off3]
+        rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16]; fperm hScr0Slot
+      fsteps_straight; dsimp only; rw [scr_off3]
       refine wp_bq_poly_eval_rat
         (R := fun st' => BigRat.AtRat st' hiPtr hi ⋆ BigRat.Slot (scrPtr + 16#64) ⋆
           BigRat.Slot (scrPtr + 32#64) ⋆ BigRat.Slot (scrPtr + 80#64) ⋆ R)
-        coeffs lo hEval hWf1 hLen hFit (by fperm hEvalScr) ?_ ?_
+        coeffs lo hEval hWf1 hLen hFit (fperm% hEvalScr) ?_ ?_
       · intro st2 m2 hWf2 hExt2 hm2
-        rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-          show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by rw [BitVec.add_assoc]; rfl] at hm2
+        rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hm2
         exact hOom st2 m2 hWf2 (PoolState.Extends.trans hExt1 hExt2)
           (by rw [bigRatSlotsAt_6 scrPtr]; fperm hm2)
       · intro st2 m2 hWf2 hExt2 hm2
         have hExt02 := PoolState.Extends.trans hExt1 hExt2
         obtain ⟨hnLo, hdnLo, hLo0Iff, hldLo⟩ := bigRat_atRat_load_num
-          (by fperm hm2 : (BigRat.AtRat st2 scrPtr (evalQPoly coeffs lo) ⋆ _) m2)
-        wp_unfold; rw [scr_off0]
-        refine ⟨hnLo, hldLo, ?_, ?_⟩
-        · intro hLo0
+          (fperm% hm2 : (BigRat.AtRat st2 scrPtr (evalQPoly coeffs lo) ⋆ _) m2)
+        fsteps_straight; dsimp only; rw [scr_off0]; refine wp_ld hldLo ?_
+        fguard => hLo0 hLoNe
+        · fsteps_straight
           have hvlo0 : evalQPoly coeffs lo = 0 := hLo0Iff.mp hLo0
           have hStep : isoBisectStepRat coeffs lo hi = .exactRoot lo := by
             unfold isoBisectStepRat; simp [hNotLe, hvlo0]
           obtain ⟨hcn, hcd, hl1, hs1, hl2, hs2, hmCp⟩ := bigRat_overwrite_copy_interleaved
-            (by fperm hm2 : (BigRat.AtRat st2 hiPtr hi ⋆ BigRat.AtRat st2 loPtr lo ⋆ _) m2)
-          refine ⟨hcn, hl1, hs1, hcd, hl2, hs2, ?_⟩
-          rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-            show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by rw [BitVec.add_assoc]; rfl] at hmCp
+            (fperm% hm2 : (BigRat.AtRat st2 hiPtr hi ⋆ BigRat.AtRat st2 loPtr lo ⋆ _) m2)
+          refine wp_copy_br hl1 hs1 hl2 hs2 ?_; fsteps_straight
+          rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hmCp
           have hSc := csScrub6 scrPtr hmCp
           exact hExact lo st2 _ hWf2 hExt02 hStep (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
-        · intro hLoNe
-          have hvloNe : evalQPoly coeffs lo ≠ 0 := fun h => hLoNe (hLo0Iff.mpr h)
-          refine ⟨hnLo, hldLo, ?_⟩
-          refine wp_bi_is_neg_rat hIsNeg hWf2 hdnLo (by fperm hm2) ?_
+        · have hvloNe : evalQPoly coeffs lo ≠ 0 := fun h => hLoNe (hLo0Iff.mpr h)
+          fsteps_straight; dsimp only; rw [scr_off0]; refine wp_ld hldLo ?_
+          refine wp_bi_is_neg_rat hIsNeg hWf2 hdnLo (fperm% hm2) ?_
           intro sloNeg hSloEq _ _
           -- Step 3: scr[1] = evalQPoly coeffs hi
-          wp_unfold; rw [scr_off1, scr_off3]
+          fsteps_straight; dsimp only; rw [scr_off1, scr_off3]
           refine wp_bq_poly_eval_rat
             (R := fun st' => BigRat.AtRat st' loPtr lo ⋆
               BigRat.AtRat st' scrPtr (evalQPoly coeffs lo) ⋆
               BigRat.Slot (scrPtr + 32#64) ⋆ BigRat.Slot (scrPtr + 80#64) ⋆ R)
-            coeffs hi hEval hWf2 hLen hFit (by fperm hm2) ?_ ?_
+            coeffs hi hEval hWf2 hLen hFit (fperm% hm2) ?_ ?_
           · intro st3 m3 hWf3 hExt3 hm3
-            rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-              show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by rw [BitVec.add_assoc]; rfl] at hm3
+            rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hm3
             have hSc := csScrub6 scrPtr hm3
             exact hOom st3 m3 hWf3 (PoolState.Extends.trans hExt02 hExt3)
               (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
           · intro st3 m3 hWf3 hExt3 hm3
             have hExt03 := PoolState.Extends.trans hExt02 hExt3
             obtain ⟨hnHi, hdnHi, hHi0Iff, hldHi⟩ := bigRat_atRat_load_num
-              (by fperm hm3 : (BigRat.AtRat st3 (scrPtr + 16#64) (evalQPoly coeffs hi) ⋆ _) m3)
-            wp_unfold; rw [scr_off1]
-            refine ⟨hnHi, hldHi, ?_, ?_⟩
-            · intro hHi0
+              (fperm% hm3 : (BigRat.AtRat st3 (scrPtr + 16#64) (evalQPoly coeffs hi) ⋆ _) m3)
+            fsteps_straight; dsimp only; rw [scr_off1]; refine wp_ld hldHi ?_
+            fguard => hHi0 hHiNe
+            · fsteps_straight
               have hvhi0 : evalQPoly coeffs hi = 0 := hHi0Iff.mp hHi0
               have hStep : isoBisectStepRat coeffs lo hi = .exactRoot hi := by
                 unfold isoBisectStepRat; simp [hNotLe, hvloNe, hvhi0]
               obtain ⟨hcn, hcd, hl1, hs1, hl2, hs2, hmCp⟩ := bigRat_overwrite_copy_interleaved
-                (by fperm hm3 : (BigRat.AtRat st3 loPtr lo ⋆ BigRat.AtRat st3 hiPtr hi ⋆ _) m3)
-              refine ⟨hcn, hl1, hs1, hcd, hl2, hs2, ?_⟩
-              rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-                show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by rw [BitVec.add_assoc]; rfl] at hmCp
+                (fperm% hm3 : (BigRat.AtRat st3 loPtr lo ⋆ BigRat.AtRat st3 hiPtr hi ⋆ _) m3)
+              refine wp_copy_br hl1 hs1 hl2 hs2 ?_; fsteps_straight
+              rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hmCp
               have hSc := csScrub6 scrPtr hmCp
               exact hExact hi st3 _ hWf3 hExt03 hStep (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
-            · intro hHiNe
-              have hvhiNe : evalQPoly coeffs hi ≠ 0 := fun h => hHiNe (hHi0Iff.mpr h)
-              refine ⟨hnHi, hldHi, ?_⟩
-              refine wp_bi_is_neg_rat hIsNeg hWf3 hdnHi (by fperm hm3) ?_
+            · have hvhiNe : evalQPoly coeffs hi ≠ 0 := fun h => hHiNe (hHi0Iff.mpr h)
+              fsteps_straight; dsimp only; rw [scr_off1]; refine wp_ld hldHi ?_
+              refine wp_bi_is_neg_rat hIsNeg hWf3 hdnHi (fperm% hm3) ?_
               intro shiNeg hShiEq _ _
-              wp_unfold
-              constructor
-              · intro hSameSgn
+              fguard => hSameSgn hOppSgn
+              · fsteps_straight
                 have hRatSame : ratSgn (evalQPoly coeffs lo) = ratSgn (evalQPoly coeffs hi) :=
                   (ratSgn_eq_iff_neg_flag hvloNe hvhiNe).mp (by rw [← hSloEq, ← hShiEq, hSameSgn])
                 have hStep : isoBisectStepRat coeffs lo hi = .degenerate := by
                   unfold isoBisectStepRat; simp [hNotLe, hvloNe, hvhiNe, hRatSame]
-                rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-                  show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by rw [BitVec.add_assoc]; rfl] at hm3
+                rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hm3
                 have hSc := csScrub6 scrPtr hm3
                 exact hDeg st3 m3 hWf3 hExt03 hStep (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
-              · intro hOppSgn
+              · fsteps_straight
                 have hRatOpp : ratSgn (evalQPoly coeffs lo) ≠ ratSgn (evalQPoly coeffs hi) :=
                   fun h => hOppSgn (by
                     rw [hSloEq, hShiEq]
@@ -564,28 +570,25 @@ public theorem bq_iso_bisect_step_rat_wp (Γ : Env)
                   (R := fun st' => BigRatArrayAt st' coeffsPtr coeffs ⋆
                     BigRat.Slot (scrPtr + 16#64) ⋆ BigRat.Slot (scrPtr + 32#64) ⋆
                     BigRatSlotsAt (scrPtr + 48#64) 2 ⋆ BigRat.Slot (scrPtr + 80#64) ⋆ R)
-                  lo hi hAdd hWf3 (by fperm hm3S) ?_ ?_
+                  lo hi hAdd hWf3 (fperm% hm3S) ?_ ?_
                 · intro st4 m4 hWf4 hExt4 hm4
-                  rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-                    show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by
-                      rw [BitVec.add_assoc]; rfl] at hm4
+                  rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hm4
                   exact hOom st4 m4 hWf4 (PoolState.Extends.trans hExt03 hExt4)
                     (by rw [bigRatSlotsAt_6 scrPtr]; fperm hm4)
                 · intro st4 m4 hWf4 hExt4 hm4
                   have hExt04 := PoolState.Extends.trans hExt03 hExt4
                   obtain ⟨hst2a, hst2b, hmTwo⟩ := bigRat_slot_write_two (st := st4)
-                    (by fperm hm4 : (BigRat.Slot (scrPtr + 16#64) ⋆ _) m4)
-                  wp_unfold; rw [scr_off1, scr_off2]
-                  refine ⟨hst2a, hst2b, ?_⟩
+                    (fperm% hm4 : (BigRat.Slot (scrPtr + 16#64) ⋆ _) m4)
+                  fsteps_straight; dsimp only; rw [scr_off1]; refine wp_st_imm hst2a ?_
+                  fsteps_straight; dsimp only; rw [scr_off1]; refine wp_st_imm hst2b ?_
+                  fsteps_straight; dsimp only; rw [scr_off2, scr_off1]
                   refine wp_br_div_atRat
                     (R := fun st' => BigRat.AtRat st' loPtr lo ⋆ BigRat.AtRat st' hiPtr hi ⋆
                       BigRatArrayAt st' coeffsPtr coeffs ⋆
                       BigRatSlotsAt (scrPtr + 48#64) 2 ⋆ BigRat.Slot (scrPtr + 80#64) ⋆ R)
-                    (lo + hi) 2 hDiv hWf4 (by fperm hmTwo) ?_ ?_
+                    (lo + hi) 2 hDiv hWf4 (fperm% hmTwo) ?_ ?_
                   · intro st5 m5 hWf5 hExt5 hm5
-                    rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-                      show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by
-                        rw [BitVec.add_assoc]; rfl] at hm5
+                    rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hm5
                     have hSc := csScrub6 scrPtr hm5
                     exact hOom st5 m5 hWf5 (PoolState.Extends.trans hExt04 hExt5)
                       (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
@@ -593,51 +596,50 @@ public theorem bq_iso_bisect_step_rat_wp (Γ : Env)
                     have hExt05 := PoolState.Extends.trans hExt04 hExt5
                     let mid : Rat := (lo + hi) / (2 : Rat)
                     have hm5S := csScrub2 scrPtr hm5
-                    wp_unfold; rw [scr_off2, scr_off3]
+                    fsteps_straight; dsimp only; rw [scr_off2, scr_off3]
                     -- Step 5: scr[0] = evalQPoly coeffs mid
                     refine wp_bq_poly_eval_rat
                       (R := fun st' => BigRat.AtRat st' loPtr lo ⋆ BigRat.AtRat st' hiPtr hi ⋆
                         BigRat.Slot (scrPtr + 16#64) ⋆ BigRat.Slot (scrPtr + 80#64) ⋆ R)
-                      coeffs mid hEval hWf5 hLen hFit (by fperm hm5S) ?_ ?_
+                      coeffs mid hEval hWf5 hLen hFit (fperm% hm5S) ?_ ?_
                     · intro st6 m6 hWf6 hExt6 hm6
-                      rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-                        show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by
-                          rw [BitVec.add_assoc]; rfl] at hm6
+                      rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hm6
                       have hSc := csScrub6 scrPtr hm6
                       exact hOom st6 m6 hWf6 (PoolState.Extends.trans hExt05 hExt6)
                         (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
                     · intro st6 m6 hWf6 hExt6 hm6
                       have hExt06 := PoolState.Extends.trans hExt05 hExt6
                       obtain ⟨hnMid, hdnMid, hMid0Iff, hldMid⟩ := bigRat_atRat_load_num
-                        (by fperm hm6 : (BigRat.AtRat st6 scrPtr (evalQPoly coeffs mid) ⋆ _) m6)
-                      wp_unfold; rw [scr_off0]
-                      refine ⟨hnMid, hldMid, ?_, ?_⟩
-                      · intro hMid0
+                        (fperm% hm6 : (BigRat.AtRat st6 scrPtr (evalQPoly coeffs mid) ⋆ _) m6)
+                      fsteps_straight; dsimp only; rw [scr_off0]; refine wp_ld hldMid ?_
+                      fguard => hMid0 hMidNe
+                      · fsteps_straight
                         have hvm0 : evalQPoly coeffs mid = 0 := hMid0Iff.mp hMid0
                         have hStep : isoBisectStepRat coeffs lo hi = .exactRoot mid := by
                           unfold isoBisectStepRat; simp [hNotLe, hvloNe, hvhiNe, hRatOpp, mid, hvm0]
                         obtain ⟨cn1, cd1, l1, s1, l2, s2, hmC1⟩ :=
                           bigRat_overwrite_copy_interleaved
-                            (by fperm hm6 : (BigRat.AtRat st6 loPtr lo ⋆
+                            (fperm% hm6 : (BigRat.AtRat st6 loPtr lo ⋆
                               BigRat.AtRat st6 (scrPtr + 32#64) mid ⋆ _) m6)
                         obtain ⟨cn2, cd2, l3, s3, l4, s4, hmC2⟩ :=
                           bigRat_overwrite_copy_interleaved
-                            (by fperm hmC1 : (BigRat.AtRat st6 hiPtr hi ⋆
+                            (fperm% hmC1 : (BigRat.AtRat st6 hiPtr hi ⋆
                               BigRat.AtRat st6 (scrPtr + 32#64) mid ⋆ _) _)
-                        rw [scr_off2]
-                        refine ⟨cn1, l1, s1, cd1, l2, s2, cn2, l3, s3, cd2, l4, s4, ?_⟩
-                        rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-                          show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by
-                            rw [BitVec.add_assoc]; rfl] at hmC2
+                        dsimp only; rw [scr_off2]; refine wp_ld l1 ?_; fsteps_straight
+                        refine wp_st s1 ?_; fsteps_straight; dsimp only; rw [scr_off2]
+                        refine wp_ld l2 ?_; fsteps_straight; refine wp_st s2 ?_; fsteps_straight
+                        dsimp only; rw [scr_off2]; refine wp_ld l3 ?_; fsteps_straight
+                        refine wp_st s3 ?_; fsteps_straight; dsimp only; rw [scr_off2]
+                        refine wp_ld l4 ?_; fsteps_straight; refine wp_st s4 ?_; fsteps_straight
+                        rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hmC2
                         have hSc := csScrub6 scrPtr hmC2
                         exact hExact mid st6 _ hWf6 hExt06 hStep
                           (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
-                      · intro hMidNe
-                        have hvmNe : evalQPoly coeffs mid ≠ 0 := fun h => hMidNe (hMid0Iff.mpr h)
-                        refine ⟨hnMid, hldMid, ?_⟩
-                        refine wp_bi_is_neg_rat hIsNeg hWf6 hdnMid (by fperm hm6) ?_
+                      · have hvmNe : evalQPoly coeffs mid ≠ 0 := fun h => hMidNe (hMid0Iff.mpr h)
+                        fsteps_straight; dsimp only; rw [scr_off0]; refine wp_ld hldMid ?_
+                        refine wp_bi_is_neg_rat hIsNeg hWf6 hdnMid (fperm% hm6) ?_
                         intro smidNeg hSmidEq _ _
-                        wp_unfold
+                        fsteps_straight
                         let lo' := if ratSgn (evalQPoly coeffs mid) = ratSgn (evalQPoly coeffs lo)
                           then mid else lo
                         let hi' := if ratSgn (evalQPoly coeffs mid) = ratSgn (evalQPoly coeffs lo)
@@ -653,30 +655,29 @@ public theorem bq_iso_bisect_step_rat_wp (Γ : Env)
                              BigRat.AtRat st6 hiPtr hi' ⋆ BigRatArrayAt st6 coeffsPtr coeffs ⋆
                              BigRatSlotsAt scrPtr 6 ⋆ R) mJ)
                         · intro _ mJ hmJ
-                          wp_unfold
+                          fsteps_straight
                           exact hNarrow lo' hi' st6 mJ hWf6 hExt06 hStep hmJ
                         · intro _ hJoin
-                          wp_unfold; rw [scr_off2]
-                          constructor
-                          · intro hSameLo
+                          fguard => hSameLo hDiffLo
+                          · fsteps_straight
                             have hEqSgn : ratSgn (evalQPoly coeffs mid) =
                                 ratSgn (evalQPoly coeffs lo) :=
                               (ratSgn_eq_iff_neg_flag hvmNe hvloNe).mp
                                 (by rw [← hSmidEq, ← hSloEq, hSameLo])
                             obtain ⟨cn1, cd1, l1, s1, l2, s2, hmC1⟩ :=
                               bigRat_overwrite_copy_interleaved
-                                (by fperm hm6 : (BigRat.AtRat st6 loPtr lo ⋆
+                                (fperm% hm6 : (BigRat.AtRat st6 loPtr lo ⋆
                                   BigRat.AtRat st6 (scrPtr + 32#64) mid ⋆ _) m6)
-                            refine ⟨cn1, l1, s1, cd1, l2, s2, ?_⟩
-                            rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-                              show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by
-                                rw [BitVec.add_assoc]; rfl] at hmC1
+                            dsimp only; rw [scr_off2]; refine wp_ld l1 ?_; fsteps_straight
+                            refine wp_st s1 ?_; fsteps_straight; dsimp only; rw [scr_off2]
+                            refine wp_ld l2 ?_; fsteps_straight; refine wp_st s2 ?_; fsteps_straight
+                            rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hmC1
                             have hSc := csScrub6 scrPtr hmC1
                             have hlo' : lo' = mid := by dsimp only [lo']; simp [hEqSgn]
                             have hhi' : hi' = hi := by dsimp only [hi']; simp [hEqSgn]
                             rw [← hlo', ← hhi'] at hSc
                             exact hJoin _ (by rw [bigRatSlotsAt_6 scrPtr]; fperm hSc)
-                          · intro hDiffLo
+                          · fsteps_straight
                             have hNeSgn : ratSgn (evalQPoly coeffs mid) ≠
                                 ratSgn (evalQPoly coeffs lo) :=
                               fun h => hDiffLo (by
@@ -684,12 +685,12 @@ public theorem bq_iso_bisect_step_rat_wp (Γ : Env)
                                 exact (ratSgn_eq_iff_neg_flag hvmNe hvloNe).mpr h)
                             obtain ⟨cn1, cd1, l1, s1, l2, s2, hmC1⟩ :=
                               bigRat_overwrite_copy_interleaved
-                                (by fperm hm6 : (BigRat.AtRat st6 hiPtr hi ⋆
+                                (fperm% hm6 : (BigRat.AtRat st6 hiPtr hi ⋆
                                   BigRat.AtRat st6 (scrPtr + 32#64) mid ⋆ _) m6)
-                            refine ⟨cn1, l1, s1, cd1, l2, s2, ?_⟩
-                            rw [bigRatSlotsAt_2 (scrPtr + 48#64),
-                              show scrPtr + 48#64 + 16#64 = scrPtr + 64#64 by
-                                rw [BitVec.add_assoc]; rfl] at hmC1
+                            dsimp only; rw [scr_off2]; refine wp_ld l1 ?_; fsteps_straight
+                            refine wp_st s1 ?_; fsteps_straight; dsimp only; rw [scr_off2]
+                            refine wp_ld l2 ?_; fsteps_straight; refine wp_st s2 ?_; fsteps_straight
+                            rw [bigRatSlotsAt_2 (scrPtr + 48#64), h48_16] at hmC1
                             have hSc := csScrub6 scrPtr hmC1
                             have hlo' : lo' = lo := by dsimp only [lo']; simp [hNeSgn]
                             have hhi' : hi' = mid := by dsimp only [hi']; simp [hNeSgn]
@@ -891,34 +892,30 @@ private theorem bq_sturm_variations_rat_invalid_wp (Γ : Env) :
     have h0 := sep_iff.mpr ⟨m1, m2, hu, hd, hView, hm2⟩; fperm h0
   obtain ⟨badIdx, hBadLt, hBadEq⟩ := List.mem_iff_getElem.mp hwMem
   have hBadGt : stride < (lens[badIdx]'hBadLt).toNat := by rwa [hBadEq]
-  unfold Func.wp bq_sturm_variations_rat_body
-  wp_unfold
-  refine ⟨cPtr, loadVal_cell64 (by fperm hFlat),
-          lPtr, loadVal_cell64 (by fperm hFlat),
-          BitVec.ofNat 64 lens.length, loadVal_cell64 (by fperm hFlat),
-          BitVec.ofNat 64 stride, loadVal_cell64 (by fperm hFlat), ?_⟩
+  dsimp only [Func.wp, bq_sturm_variations_rat_body]; fsteps_straight
+  refine wp_ld (loadVal_cell64 (fperm% hFlat)) ?_; fsteps_straight
+  refine wp_ld (loadVal_cell64 (fperm% hFlat)) ?_; fsteps_straight
+  refine wp_ld (loadVal_cell64 (fperm% hFlat)) ?_; fsteps_straight
+  refine wp_ld (loadVal_cell64 (fperm% hFlat)) ?_; fsteps_straight
   apply wp_loop_vars1 (t1 := i64) (μ := fun j : BitVec 64 => lens.length - j.toNat)
     (Inv := fun (j : BitVec 64) ml =>
       ml = m ∧ j.toNat ≤ lens.length ∧ j.toNat ≤ badIdx)
   · intro _ j ml ih ⟨rfl, hjLe, hjBad⟩
-    wp_unfold
-    constructor
-    · intro hLt
-      have hjLt : j.toNat < lens.length := by c0_grind
-      rw [ptr_add_mul8]
-      refine ⟨lens[j.toNat]'hjLt, load_array64_getElem hjLt (by fperm hFlat), ?_, ?_⟩
-      · intro _; exact hQ
-      · intro hNotGt
+    fguard => hLt hNotLt
+    · have hjLt : j.toNat < lens.length := by c0_grind
+      fsteps_straight; rw [ptr_add_mul8]
+      refine wp_ld (load_array64_getElem hjLt (fperm% hFlat)) ?_
+      fguard => _ hNotGt
+      · fsteps_straight; exact hQ
+      · fsteps_straight
         have hLeStr : (lens[j.toNat]'hjLt).toNat ≤ stride := by c0_grind
-        have hNeBad : j.toNat ≠ badIdx := fun heq => by
-          subst heq; omega
+        have hNeBad : j.toNat ≠ badIdx := fun heq => by subst heq; omega
         have hj1 : (j + 1#64).toNat = j.toNat + 1 := by c0_grind
         exact ih (j + 1#64) ml (by rw [hj1]; omega) ⟨rfl, by rw [hj1]; omega, by rw [hj1]; omega⟩
-    · intro hNotLt
-      have hjGe : lens.length ≤ j.toNat := by c0_grind
+    · have hjGe : lens.length ≤ j.toNat := by c0_grind
       omega
   · intro J hJ
-    wp_unfold
+    fsteps_straight
     exact hJ 0#64 m ⟨rfl, Nat.zero_le _, Nat.zero_le _⟩
 
 private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
@@ -960,37 +957,34 @@ private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
         SturmChainRowsAt st' stride cPtr polys) ⋆ P) m' := by fperm hm'
     rcases sep_iff.mp h0 with ⟨m1, m2, hu, hd, h1, h2⟩
     exact sep_iff.mpr ⟨m1, m2, hu, hd, ⟨cPtr, lPtr, hLen56, hStr56, hProd56, h1⟩, h2⟩
-  unfold Func.wp bq_sturm_variations_rat_body
-  wp_unfold
-  refine ⟨cPtr, loadVal_cell64 (by fperm hFlat),
-          lPtr, loadVal_cell64 (by fperm hFlat),
-          BitVec.ofNat 64 polys.length, loadVal_cell64 (by fperm hFlat),
-          BitVec.ofNat 64 stride, loadVal_cell64 (by fperm hFlat), ?_⟩
+  have h16_16 : scrPtr + 16#64 + 16#64 = scrPtr + 32#64 := by rw [BitVec.add_assoc]; rfl
+  dsimp only [Func.wp, bq_sturm_variations_rat_body]; fsteps_straight
+  refine wp_ld (loadVal_cell64 (fperm% hFlat)) ?_; fsteps_straight
+  refine wp_ld (loadVal_cell64 (fperm% hFlat)) ?_; fsteps_straight
+  refine wp_ld (loadVal_cell64 (fperm% hFlat)) ?_; fsteps_straight
+  refine wp_ld (loadVal_cell64 (fperm% hFlat)) ?_; fsteps_straight
   -- Loop 1: validate lens[j] <= stride (always succeeds on valid view)
   apply wp_loop_vars1 (t1 := i64) (μ := fun j : BitVec 64 => polys.length - j.toNat)
     (Inv := fun (j : BitVec 64) ml => m = ml ∧ j.toNat ≤ polys.length)
   · intro _ j ml ih ⟨rfl, hjLe⟩
-    wp_unfold
-    constructor
-    · intro hLt
-      have hjLt : j.toNat < polys.length := by c0_grind
+    fguard => hLt hNotLt
+    · have hjLt : j.toNat < polys.length := by c0_grind
       have hjMap : j.toNat < (polys.map fun poly => BitVec.ofNat 64 poly.length).length := by
         simpa using hjLt
-      rw [ptr_add_mul8]
-      refine ⟨(polys.map fun poly => BitVec.ofNat 64 poly.length)[j.toNat]'hjMap,
-        load_array64_getElem hjMap (by fperm hFlat), ?_, ?_⟩
-      · intro hGt
-        exfalso
+      fsteps_straight; rw [ptr_add_mul8]
+      refine wp_ld (load_array64_getElem hjMap (fperm% hFlat)) ?_
+      fguard => hGt _
+      · exfalso
         simp only [List.getElem_map] at hGt
         have hLe := hAllLe j.toNat hjLt
         have hToNat : (BitVec.ofNat 64 (polys[j.toNat]'hjLt).length).toNat =
             (polys[j.toNat]'hjLt).length := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         c0_grind
-      · intro _
+      · fsteps_straight
         have hj1 : (j + 1#64).toNat = j.toNat + 1 := by c0_grind
         exact ih (j + 1#64) m (by rw [hj1]; omega) ⟨rfl, by rw [hj1]; omega⟩
-    · intro hNotLt
+    · fsteps_straight
       -- Loop 2: accumulate (vars, last_sgn, k)
       apply wp_loop_vars3 (t1 := i64) (t2 := i64) (t3 := i64)
         (μ := fun _ _ k : BitVec 64 => polys.length - k.toNat)
@@ -1008,10 +1002,8 @@ private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
              SturmChainRowsAt stCur stride cPtr polys ⋆
              BigRat.AtRat stCur xPtr x ⋆ BigRatSlotsAt scrPtr 4 ⋆ R) ml2)
       · intro _ vars lastSgn k ml2 ih2 ⟨hkLe, hVarsEq, hLastEq, stCur, hStCurWf, hStCurExt, hmL2⟩
-        wp_unfold
-        constructor
-        · intro hKLt
-          have hkLt : k.toNat < polys.length := by c0_grind
+        fguard => hKLt hNotKLt
+        · have hkLt : k.toNat < polys.length := by c0_grind
           have hkMap : k.toNat < (polys.map fun poly => BitVec.ofNat 64 poly.length).length := by
             simpa using hkLt
           let pk := polys[k.toNat]'hkLt
@@ -1022,9 +1014,8 @@ private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
           have hkStrideFit : k.toNat * stride < 2 ^ 64 := by
             have h1 := Nat.mul_le_mul_right stride (Nat.le_of_lt hkLt)
             omega
-          rw [ptr_add_mul8]
-          refine ⟨BitVec.ofNat 64 pk.length, by
-            simpa [pk] using load_array64_getElem hkMap (by fperm hmL2), ?_⟩
+          fsteps_straight; rw [ptr_add_mul8]
+          refine wp_ld (by simpa [pk] using load_array64_getElem hkMap (fperm% hmL2)) ?_
           let Rrow : Mem 64 → Prop :=
             BiPool.At poolPtr stCur ⋆ cell64 varPtr oldVar ⋆
             cell64 chainPtr cPtr ⋆ cell64 (chainPtr + 8#64) lPtr ⋆
@@ -1033,9 +1024,10 @@ private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
             array64 lPtr (polys.map fun poly => BitVec.ofNat 64 poly.length) ⋆
             BigRat.AtRat stCur xPtr x ⋆ BigRatSlotsAt scrPtr 4 ⋆ R
           obtain ⟨hRowLe, hRowFoc⟩ := sturmChainRowsAt_focus hkLt
-            (by fperm hmL2 : (SturmChainRowsAt stCur stride cPtr polys ⋆ Rrow) ml2)
+            (fperm% hmL2 : (SturmChainRowsAt stCur stride cPtr polys ⋆ Rrow) ml2)
           dsimp only [Rrow] at hRowFoc
           rw [bigRatSlotsAt_4 scrPtr] at hRowFoc
+          fsteps_straight; dsimp only
           rw [ptr_add_mul_stride cPtr k (by omega) hkStrideFit, scr_off1]
           refine wp_bq_poly_eval_rat
             (R := fun st' => cell64 varPtr oldVar ⋆
@@ -1050,14 +1042,11 @@ private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
                 (polys.drop (k.toNat + 1)) ⋆
               BigRat.Slot (scrPtr + 48#64) ⋆ R)
             pk x hEval hStCurWf hlkToNat.symm hpk56
-            (by rw [bigRatSlotsAt_2 (scrPtr + 16#64),
-                  show scrPtr + 16#64 + 16#64 = scrPtr + 32#64 by rw [BitVec.add_assoc]; rfl]
-                fperm hRowFoc) ?_ ?_
+            (by rw [bigRatSlotsAt_2 (scrPtr + 16#64), h16_16]; fperm hRowFoc) ?_ ?_
           · intro st1 m1 hWf1 hExt1 hm1
             have hUnf := sturmChainRowsAt_unfocus hkLt hRowLe
               (by fperm hm1 : (BigRatArrayAt st1 _ pk ⋆ _) m1)
-            rw [bigRatSlotsAt_2 (scrPtr + 16#64),
-              show scrPtr + 16#64 + 16#64 = scrPtr + 32#64 by rw [BitVec.add_assoc]; rfl] at hUnf
+            rw [bigRatSlotsAt_2 (scrPtr + 16#64), h16_16] at hUnf
             have hView1 := hRepackView (by
               rw [bigRatSlotsAt_4 scrPtr]; fperm hUnf :
               (cell64 chainPtr cPtr ⋆ cell64 (chainPtr + 8#64) lPtr ⋆
@@ -1068,7 +1057,7 @@ private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
                (BiPool.At poolPtr st1 ⋆ cell64 varPtr oldVar ⋆
                 BigRat.AtRat st1 xPtr x ⋆ BigRatSlotsAt scrPtr 4 ⋆ R)) m1)
             exact (hQ 0#64 st1 m1 (Or.inl rfl) hWf1 (PoolState.Extends.trans hStCurExt hExt1)).2
-              rfl (by fperm hView1)
+              rfl (fperm% hView1)
           · intro st1 m1 hWf1 hExt1 hm1
             have hExt01 := PoolState.Extends.trans hStCurExt hExt1
             have hUnf := sturmChainRowsAt_unfocus hkLt hRowLe
@@ -1086,22 +1075,20 @@ private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
             -- Outer join after `if (scr[0].num != BI_ZERO)`
             refine wp_join2_pure_sturm vars' last' ?_ ?_
             · intro _
-              wp_unfold
+              fsteps_straight
               have hk1 : (k + 1#64).toNat = k.toNat + 1 := by c0_grind
               have hm1Slot := bigRat_atRat_to_slot_sep
-                (by fperm hUnf : (BigRat.AtRat st1 scrPtr _ ⋆ _) m1)
-              rw [bigRatSlotsAt_2 (scrPtr + 16#64),
-                show scrPtr + 16#64 + 16#64 = scrPtr + 32#64 by
-                  rw [BitVec.add_assoc]; rfl] at hm1Slot
+                (fperm% hUnf : (BigRat.AtRat st1 scrPtr _ ⋆ _) m1)
+              rw [bigRatSlotsAt_2 (scrPtr + 16#64), h16_16] at hm1Slot
               exact ih2 vars' last' (k + 1#64) m1 (by rw [hk1]; omega)
                 ⟨by rw [hk1]; omega, by rw [hk1], by rw [hk1],
                  st1, hWf1, hExt01, by rw [bigRatSlotsAt_4 scrPtr]; fperm hm1Slot⟩
             · intro Jout hJout
               obtain ⟨hnV, hdnV, hV0Iff, hldV⟩ := bigRat_atRat_load_num
-                (by fperm hUnf : (BigRat.AtRat st1 scrPtr (evalQPoly pk x) ⋆ _) m1)
-              wp_unfold; rw [scr_off0]
-              refine ⟨hnV, hldV, ?_, ?_⟩
-              · intro hVNe1
+                (fperm% hUnf : (BigRat.AtRat st1 scrPtr (evalQPoly pk x) ⋆ _) m1)
+              fsteps_straight; dsimp only; rw [scr_off0]; refine wp_ld hldV ?_
+              fguard => hVNe1 hVEq1
+              · fsteps_straight
                 have hvNe0 : evalQPoly pk x ≠ 0 := fun h => hVNe1 (hV0Iff.mpr h)
                 let sVal : Int := qPolySgnRat pk x
                 have hsCases : sVal = -1 ∨ sVal = 1 := by
@@ -1134,61 +1121,51 @@ private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
                 -- Inner join 1: `s32 = (bi_is_neg != 0) ? -1 : 1`
                 refine wp_join1_pure_sturm s32 ?_ ?_
                 · intro _
-                  wp_unfold
+                  fsteps_straight
                   -- Inner join 2: `if (last_sgn != 0 && s != last_sgn) vars = vars + 1`
                   refine wp_join1_pure_sturm vars' ?_ ?_
                   · intro _
-                    wp_unfold
-                    rw [hs64, ← hLastNext]
-                    exact hJout
+                    fsteps_straight; rw [hs64, ← hLastNext]; exact hJout
                   · intro Jv hJv
-                    wp_unfold
-                    have hZ : BitVec.signExtend 64 (0 : BitVec 32) = 0#64 := rfl
-                    rw [hZ, hs64]
-                    constructor
-                    · intro hLastNe0
-                      have hLNe : sturmLastSgn 0 pref ≠ 0 := fun h0 =>
+                    fguard => hLastNe0 hLast0
+                    · have hLNe : sturmLastSgn 0 pref ≠ 0 := fun h0 =>
                         hLastNe0 (by rw [hLastEq, h0]; rfl)
-                      constructor
-                      · intro hDiff
+                      fguard => hDiff hEqSL
+                      · fsteps_straight
                         have hSNeL : sVal ≠ sturmLastSgn 0 pref := fun hEq =>
-                          hDiff (by rw [hLastEq, hEq])
+                          hDiff (by rw [hs64, hLastEq, hEq])
                         have hEqV : vars + (1 : BitVec 64) = vars' := by
                           rw [hVarsNext]; simp [hLNe, hSNeL]
                         rw [hEqV]; exact hJv
-                      · intro hEqSL
+                      · fsteps_straight
                         have hSEqL : sVal = sturmLastSgn 0 pref :=
                           (sturm_ofInt_inj (by rcases hsCases with h | h <;> simp [h])
-                            hLastCases).mp (by rw [← hLastEq]; exact hEqSL)
-                        have hEqV : vars = vars' := by
-                          rw [hVarsNext]; simp [hSEqL]
+                            hLastCases).mp (by rw [← hLastEq, ← hs64]; exact hEqSL)
+                        have hEqV : vars = vars' := by rw [hVarsNext]; simp [hSEqL]
                         rw [hEqV]; exact hJv
-                    · intro hLast0
+                    · fsteps_straight
                       have hLEq0 : sturmLastSgn 0 pref = 0 :=
                         (sturm_ofInt_inj hLastCases (Or.inr (Or.inl rfl))).mp
                           (by rw [← hLastEq]; exact hLast0)
-                      have hEqV : vars = vars' := by
-                        rw [hVarsNext]; simp [hLEq0]
+                      have hEqV : vars = vars' := by rw [hVarsNext]; simp [hLEq0]
                       rw [hEqV]; exact hJv
                 · intro Js32 hJs32
-                  wp_unfold; rw [scr_off0]
-                  refine ⟨hnV, hldV, ?_⟩
-                  refine wp_bi_is_neg_rat hIsNeg hWf1 hdnV (by fperm hUnf) ?_
+                  fsteps_straight; dsimp only; rw [scr_off0]; refine wp_ld hldV ?_
+                  refine wp_bi_is_neg_rat hIsNeg hWf1 hdnV (fperm% hUnf) ?_
                   intro rNeg hrEq hr1 hr0
-                  wp_unfold
-                  constructor
-                  · intro hNegNe
+                  fguard => hNegNe hNeg0
+                  · fsteps_straight
                     have hNeg1 : rNeg = 1#64 := by
                       rw [hrEq] at hNegNe ⊢; split at hNegNe <;> simp_all
                     have hvNeg : evalQPoly pk x < 0 := hr1.mp hNeg1
                     have hsEq : -(1 : BitVec 32) = s32 := by dsimp only [s32]; simp [hvNeg]
                     rw [hsEq]; exact hJs32
-                  · intro hNeg0
+                  · fsteps_straight
                     have hvNn : 0 ≤ evalQPoly pk x := hr0.mp hNeg0
                     have hNotNeg : ¬ evalQPoly pk x < 0 := by grind
                     have hsEq : (1 : BitVec 32) = s32 := by dsimp only [s32]; simp [hNotNeg]
                     rw [hsEq]; exact hJs32
-              · intro hVEq1
+              · fsteps_straight
                 have hv0 : evalQPoly pk x = 0 := hV0Iff.mp hVEq1
                 have hs0 : qPolySgnRat pk x = 0 := (ratSgn_eq_zero_iff _).mpr hv0
                 have hVStay : vars = vars' := by
@@ -1199,24 +1176,22 @@ private theorem bq_sturm_variations_rat_valid_wp (Γ : Env)
                   simp [sturmLastSgn, pref]
                 rw [hVStay, hLStay]
                 exact hJout
-        · intro hNotKLt
+        · fsteps_straight
           have hkEq : k.toNat = polys.length := by c0_grind
           have hVarsFinal : vars = BitVec.ofNat 64 (qSturmVarList polys x) := by
             rw [hVarsEq, hkEq, List.take_length]; rfl
           obtain ⟨hStOk, hmStore⟩ := store_cell64 vars
-            (by fperm hmL2 : (cell64 varPtr oldVar ⋆ _) ml2)
-          refine ⟨hStOk, ?_⟩
+            (fperm% hmL2 : (cell64 varPtr oldVar ⋆ _) ml2)
+          refine wp_st hStOk ?_; fsteps_straight
           rw [hVarsFinal] at hmStore ⊢
-          have hViewF := hRepackView (by fperm hmStore)
-          exact (hQ 1#64 stCur _ (Or.inr rfl) hStCurWf hStCurExt).1 rfl (by fperm hViewF)
+          have hViewF := hRepackView (fperm% hmStore)
+          exact (hQ 1#64 stCur _ (Or.inr rfl) hStCurWf hStCurExt).1 rfl (fperm% hViewF)
       · intro J2 hJ2
-        wp_unfold
-        have hZ : BitVec.signExtend 64 (0 : BitVec 32) = 0#64 := rfl
-        rw [hZ]
+        fsteps_straight
         exact hJ2 0#64 0#64 0#64 m
           ⟨Nat.zero_le _, rfl, rfl, st, hStWf, PoolState.Extends.refl st, hFlat⟩
   · intro J1 hJ1
-    wp_unfold
+    fsteps_straight
     exact hJ1 0#64 m ⟨rfl, Nat.zero_le _⟩
 
 /-- `Γ`-parametric FrameCalc V2.8 dual-mode WP proof for `bq_sturm_variations_rat` (valid-view
@@ -1712,20 +1687,18 @@ private theorem wp_trim_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     · intro _ mJ ⟨hEq, hNorm, hLe, hmJ⟩
       exact hAfter rLen cur mJ hLen hEq hNorm hLe hmJ
     · intro _ hExit
-      wp_unfold
-      constructor
-      · intro hPos
-        have hrPos : 0 < rLen.toNat := by c0_grind
+      fguard => hPos hNotPos
+      · have hrPos : 0 < rLen.toNat := by c0_grind
         have hcurPos : 0 < cur.length := by omega
         have hSub : (rLen - (1 : BitVec 64)).toNat = cur.length - 1 := by c0_grind
         have hLastLt : cur.length - 1 < cur.length := Nat.sub_lt hcurPos Nat.zero_lt_one
         obtain ⟨hn, _, hdn, _, hld, _⟩ := cs_bigRatArrayAt_load_words hLastLt
-          (by fperm hmL : (BigRatArrayAt st rBufPtr cur ⋆
+          (fperm% hmL : (BigRatArrayAt st rBufPtr cur ⋆
             (BigRatSlotsAt (rBufPtr + BitVec.ofNat 64 (16 * cur.length)) (cap - cur.length) ⋆ R))
             ml)
-        rw [ptr_add_mul16, hSub]
-        refine ⟨hn, hld, ?_, ?_⟩
-        · intro hn1
+        fsteps_straight; rw [ptr_add_mul16, hSub]; refine wp_ld hld ?_
+        fguard => hn1 hnNe1
+        · fsteps_straight
           have hLast0 : cur[cur.length - 1]'hLastLt = 0 := (bigRat_atRat_num_zero_iff hdn).mp hn1
           have hPop := bigRatArrayAt_pop_last hcurPos (by omega) hmL
           have hTakeLen : (cur.take (cur.length - 1)).length = cur.length - 1 :=
@@ -1735,19 +1708,19 @@ private theorem wp_trim_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           exact ih (rLen - (1 : BitVec 64)) ml (by rw [hSub]; omega)
             ⟨cur.take (cur.length - 1), by rw [hTakeLen, hSub], by omega, hTakeNorm,
              by rw [hTakeLen]; exact hPop⟩
-        · intro hnNe1
+        · fsteps_straight
           have hLastNe : cur[cur.length - 1]'hLastLt ≠ 0 :=
             fun h0 => hnNe1 ((bigRat_atRat_num_zero_iff hdn).mpr h0)
           have hNormSelf : qPolyNormalise cur = cur :=
             qPolyNormalise_eq_self_of_last_ne hcurPos hLastNe
           exact hExit ml ⟨hNormSelf.symm.trans hNormEq, hNormSelf.symm, hLeCur, hmL⟩
-      · intro hNotPos
+      · fsteps_straight
         have hr0 : rLen.toNat = 0 := by c0_grind
         have hNil : cur = [] := List.eq_nil_of_length_eq_zero (by omega)
         subst hNil
         exact hExit ml ⟨hNormEq, rfl, hLeCur, hmL⟩
   · intro J hJ
-    wp_unfold
+    fsteps_straight
     have hToNat : (BitVec.ofNat 64 cur0.length).toNat = cur0.length := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     exact hJ (BitVec.ofNat 64 cur0.length) m ⟨cur0, hToNat.symm, Nat.le_refl _, rfl, hm0⟩
@@ -1798,20 +1771,18 @@ private theorem wp_trim_loop_jump {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         (BigRatArrayAt st rBufPtr curT ⋆
          BigRatSlotsAt (rBufPtr + BitVec.ofNat 64 (16 * curT.length)) (cap - curT.length) ⋆ R) mt)
   · intro _ tLen mt ihT ⟨curT, hTLen, hTLe, hTNorm, hmT⟩
-    wp_unfold
-    constructor
-    · intro hTPos
-      have htPos : 0 < tLen.toNat := by c0_grind
+    fguard => hTPos hTNotPos
+    · have htPos : 0 < tLen.toNat := by c0_grind
       have hcurTPos : 0 < curT.length := by omega
       have hTSub : (tLen - (1 : BitVec 64)).toNat = curT.length - 1 := by c0_grind
       have hTLastLt : curT.length - 1 < curT.length := Nat.sub_lt hcurTPos Nat.zero_lt_one
       obtain ⟨hnT, _, hdnT, _, hldT, _⟩ := cs_bigRatArrayAt_load_words hTLastLt
-        (by fperm hmT : (BigRatArrayAt st rBufPtr curT ⋆
+        (fperm% hmT : (BigRatArrayAt st rBufPtr curT ⋆
           (BigRatSlotsAt (rBufPtr + BitVec.ofNat 64 (16 * curT.length)) (cap - curT.length) ⋆ R))
           mt)
-      rw [ptr_add_mul16, hTSub]
-      refine ⟨hnT, hldT, ?_, ?_⟩
-      · intro hnT1
+      fsteps_straight; rw [ptr_add_mul16, hTSub]; refine wp_ld hldT ?_
+      fguard => hnT1 hnTNe1
+      · fsteps_straight
         have hTLast0 : curT[curT.length - 1]'hTLastLt = 0 :=
           (bigRat_atRat_num_zero_iff hdnT).mp hnT1
         have hTPop := bigRatArrayAt_pop_last hcurTPos (by omega) hmT
@@ -1822,19 +1793,19 @@ private theorem wp_trim_loop_jump {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         exact ihT (tLen - (1 : BitVec 64)) mt (by rw [hTSub]; omega)
           ⟨curT.take (curT.length - 1), by rw [hTakeLen, hTSub], by omega,
            hTakeNorm, by rw [hTakeLen]; exact hTPop⟩
-      · intro hnTNe1
+      · fsteps_straight
         have hTLastNe : curT[curT.length - 1]'hTLastLt ≠ 0 :=
           fun h0 => hnTNe1 ((bigRat_atRat_num_zero_iff hdnT).mpr h0)
         have hTNormSelf : qPolyNormalise curT = curT :=
           qPolyNormalise_eq_self_of_last_ne hcurTPos hTLastNe
         exact hDone tLen curT mt hTLen (hTNormSelf.symm.trans hTNorm) hTNormSelf.symm hTLe hmT
-    · intro hTNotPos
+    · fsteps_straight
       have ht0 : tLen.toNat = 0 := by c0_grind
       have hTNil : curT = [] := List.eq_nil_of_length_eq_zero (by omega)
       subst hTNil
       exact hDone tLen [] mt hTLen hTNorm rfl hTLe hmT
   · intro Jt hJt
-    wp_unfold
+    fsteps_straight
     exact hJt initLen m ⟨cur0, hInitLen, Nat.le_refl _, rfl, hm0⟩
 
 /-- One-line repack of an unmodified focused element back into `BigRatArrayAt st p xs`. -/
@@ -1852,46 +1823,22 @@ private theorem csPoolMono_4arr {p1 p2 p3 p4 : BitVec 64} {xs1 xs2 xs3 xs4 : Lis
     {C : Mem 64 → Prop} :
     CsPoolMono (fun st => BigRatArrayAt st p1 xs1 ⋆ BigRatArrayAt st p2 xs2 ⋆
       BigRatArrayAt st p3 xs3 ⋆ BigRatArrayAt st p4 xs4 ⋆ C) :=
-  ⟨fun _ _ _ hExt h => by
-    have h1 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h : (BigRatArrayAt _ p1 xs1 ⋆ _) _)
-    have h2 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h1 : (BigRatArrayAt _ p2 xs2 ⋆ _) _)
-    have h3 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h2 : (BigRatArrayAt _ p3 xs3 ⋆ _) _)
-    have h4 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h3 : (BigRatArrayAt _ p4 xs4 ⋆ _) _)
-    fperm h4⟩
+  ⟨fun _ _ _ hExt h => by fsep_apply! [bigRatArrayAt_mono hExt] at h; fperm h⟩
 
 private theorem csPoolMono_3arr {p1 p2 p3 : BitVec 64} {xs1 xs2 xs3 : List Rat}
     {C : Mem 64 → Prop} :
     CsPoolMono (fun st => BigRatArrayAt st p1 xs1 ⋆ BigRatArrayAt st p2 xs2 ⋆
       BigRatArrayAt st p3 xs3 ⋆ C) :=
-  ⟨fun _ _ _ hExt h => by
-    have h1 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h : (BigRatArrayAt _ p1 xs1 ⋆ _) _)
-    have h2 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h1 : (BigRatArrayAt _ p2 xs2 ⋆ _) _)
-    have h3 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h2 : (BigRatArrayAt _ p3 xs3 ⋆ _) _)
-    fperm h3⟩
+  ⟨fun _ _ _ hExt h => by fsep_apply! [bigRatArrayAt_mono hExt] at h; fperm h⟩
 
 private theorem csPoolMono_rat_3arr {pr p1 p2 p3 : BitVec 64} {qr : Rat}
     {xs1 xs2 xs3 : List Rat} {C : Mem 64 → Prop} :
     CsPoolMono (fun st => BigRat.AtRat st pr qr ⋆ BigRatArrayAt st p1 xs1 ⋆
       BigRatArrayAt st p2 xs2 ⋆ BigRatArrayAt st p3 xs3 ⋆ C) :=
   ⟨fun _ _ _ hExt h => by
-    have h0 := sep_mono (fun _ hA => BigRat.AtRat.mono hExt hA)
-      (by fperm h : (BigRat.AtRat _ pr qr ⋆ _) _)
-    have h1 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h0 : (BigRatArrayAt _ p1 xs1 ⋆ _) _)
-    have h2 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h1 : (BigRatArrayAt _ p2 xs2 ⋆ _) _)
-    have h3 := sep_mono (fun _ hA => bigRatArrayAt_mono hExt hA)
-      (by fperm h2 : (BigRatArrayAt _ p3 xs3 ⋆ _) _)
-    fperm h3⟩
+    fsep_apply! [BigRat.AtRat.mono hExt, bigRatArrayAt_mono hExt] at h; fperm h⟩
 
-/-- `Γ`-parametric FrameCalc V2.8 WP proof for `bq_poly_neg_rem_rat` (in-place exact negated
+/-- `Γ`-parametric FrameCalc V2.10b WP proof for `bq_poly_neg_rem_rat` (in-place exact negated
 Euclidean remainder `-rem(A, B)` in `Q[x]` against `qPolyNegRem`). -/
 public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
     (hSub : Γ.Has "br_sub" brSubOomAliasSpec)
@@ -1902,32 +1849,29 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
   dsimp [bq_poly_neg_rem_rat]
   rintro ⟨poolPtr, rBufPtr, rLenPtr, bBufPtr, bLen, scrPtr, ⟨⟩⟩ m Q X
     ⟨st, A, B, R, hStWf, hAFit, hBLen, hBFit, hm, hQ⟩
-  unfold Func.wp bq_poly_neg_rem_rat_body
-  wp_unfold
+  dsimp only [Func.wp, bq_poly_neg_rem_rat_body]
   -- 1. Check `b_len == 0`
-  constructor
-  · intro hb0
+  fguard => hb0 hbNe0
+  · fsteps_straight
     have hBNil : B = [] := List.eq_nil_of_length_eq_zero (by rw [hBLen, hb0]; rfl)
     exact (hQ 3#64 st m (Or.inr (Or.inr rfl)) hStWf (PoolState.Extends.refl st)
       ⟨fun _ => Or.inl hBNil, fun _ => rfl⟩).2.1 rfl hm
-  · intro hbNe0
-    have hBPos : 0 < B.length := by
+  · have hBPos : 0 < B.length := by
       have h0 : bLen.toNat ≠ 0 := fun h => hbNe0 (BitVec.eq_of_toNat_eq h)
       omega
     have hBNe : B ≠ [] := fun h => by subst h; simp at hBPos
     have hBTop : (bLen - (1 : BitVec 64)).toNat = B.length - 1 := by c0_grind
     have hBTopLt : B.length - 1 < B.length := Nat.sub_lt hBPos Nat.zero_lt_one
     obtain ⟨hnB, _, hdnB, _, hldB, _⟩ := cs_bigRatArrayAt_load_words hBTopLt
-      (by fperm hm : (BigRatArrayAt st bBufPtr B ⋆ _) m)
-    rw [ptr_add_mul16, hBTop]
-    refine ⟨hnB, hldB, ?_, ?_⟩
-    · intro hnB1
+      (fperm% hm : (BigRatArrayAt st bBufPtr B ⋆ _) m)
+    fsteps_straight; rw [ptr_add_mul16, hBTop]; refine wp_ld hldB ?_
+    fguard => hnB1 hnBNe1
+    · fsteps_straight
       have hBLast0 : polyLastD B 0 = 0 := by
         rw [polyLastD_eq_getElem hBPos]; exact (bigRat_atRat_num_zero_iff hdnB).mp hnB1
       exact (hQ 3#64 st m (Or.inr (Or.inr rfl)) hStWf (PoolState.Extends.refl st)
         ⟨fun _ => Or.inr hBLast0, fun _ => rfl⟩).2.1 rfl hm
-    · intro hnBNe1
-      have hBLastNe : B[B.length - 1]'hBTopLt ≠ 0 :=
+    · have hBLastNe : B[B.length - 1]'hBTopLt ≠ 0 :=
         fun h0 => hnBNe1 ((bigRat_atRat_num_zero_iff hdnB).mpr h0)
       have hBNotDeg : ¬ (B = [] ∨ polyLastD B 0 = 0) := by
         rintro (h | h)
@@ -1943,13 +1887,13 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
           Q (0#64, ()) m' := by
         intro cur st' m' hWf' hExt' hLe hm'
         have hMrg := bigRatArrayAt_slots_merge hLe
-          (by fperm hm' : (BigRatArrayAt st' rBufPtr cur ⋆
+          (fperm% hm' : (BigRatArrayAt st' rBufPtr cur ⋆
             BigRatSlotsAt (rBufPtr + BitVec.ofNat 64 (16 * cur.length))
               (A.length - cur.length) ⋆ _) m')
         exact (hQ 0#64 st' m' (Or.inl rfl) hWf' hExt'
-          ⟨fun h => absurd h (by decide), fun h => absurd h hBNotDeg⟩).2.2 rfl (by fperm hMrg)
+          ⟨fun h => absurd h (by decide), fun h => absurd h hBNotDeg⟩).2.2 rfl (fperm% hMrg)
       -- 2. Load `*r_len_io = A.length`, then run initial trim loop
-      refine ⟨BitVec.ofNat 64 A.length, loadVal_cell64 (by fperm hm), ?_⟩
+      fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hm)) ?_; fsteps_straight
       have hmTrim0 : (BigRatArrayAt st rBufPtr A ⋆
           BigRatSlotsAt (rBufPtr + BitVec.ofNat 64 (16 * A.length)) (A.length - A.length) ⋆
           (BiPool.At poolPtr st ⋆ cell64 rLenPtr (BitVec.ofNat 64 A.length) ⋆
@@ -1960,7 +1904,7 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
       refine wp_trim_loop hAFit (Nat.le_refl _) hmTrim0 ?_
       intro rLenInit curInit mInit hRLenInit hCurInitEq hCurInitNorm hCurInitLe hmInit
       -- 3. Outer Euclidean reduction loop `while (r_len >= b_len)`
-      wp_unfold
+      fsteps_straight
       apply wp_loop_vars1 (t1 := i64) (μ := fun rLen : BitVec 64 => rLen.toNat)
         (Inv := fun (rLen : BitVec 64) ml =>
           ∃ (cur : FmpqPoly) (stCur : PoolState),
@@ -1973,10 +1917,8 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
              BigRatArrayAt stCur bBufPtr B ⋆ BigRatSlotsAt scrPtr 4 ⋆ R) ml)
       · intro Jout rLen ml ihOut ⟨cur, stCur, hCurLen, hCurLe, hCurNorm, hRemEq,
           hStCurWf, hStCurExt, hmL⟩
-        wp_unfold
-        constructor
+        fguard => hUge hNotUge
         · -- `r_len >= b_len`: one Euclidean elimination step + inner trim
-          intro hUge
           have hGe : B.length ≤ cur.length := by c0_grind
           have hCurPos : 0 < cur.length := by omega
           have hShiftNat : (rLen - bLen).toNat = cur.length - B.length := by c0_grind
@@ -1986,10 +1928,10 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
           let qTerm : Rat := (cur[cur.length - 1]'hCurTopLt) / (B[B.length - 1]'hBTopLt)
           rw [bigRatSlotsAt_4 scrPtr] at hmL
           have hFocR := cs_bigRatArrayAt_focus hCurTopLt
-            (by fperm hmL : (BigRatArrayAt stCur rBufPtr cur ⋆ _) ml)
+            (fperm% hmL : (BigRatArrayAt stCur rBufPtr cur ⋆ _) ml)
           have hFocB := cs_bigRatArrayAt_focus hBTopLt
-            (by fperm hFocR : (BigRatArrayAt stCur bBufPtr B ⋆ _) ml)
-          rw [ptr_add_mul16, hCurTopNat, ptr_add_mul16, hBTop]
+            (fperm% hFocR : (BigRatArrayAt stCur bBufPtr B ⋆ _) ml)
+          fsteps_straight; dsimp only; rw [ptr_add_mul16, hCurTopNat, ptr_add_mul16, hBTop]
           let Rdiv : PoolState → Mem 64 → Prop := fun st' =>
             BigRatArrayAt st' rBufPtr (cur.take (cur.length - 1)) ⋆
             BigRatArrayAt st' (rBufPtr + BitVec.ofNat 64 (16 * (cur.length - 1 + 1)))
@@ -2004,7 +1946,7 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
           haveI : CsPoolMono Rdiv := csPoolMono_4arr
           refine wp_br_div_atRat (R := Rdiv)
             (cur[cur.length - 1]'hCurTopLt) (B[B.length - 1]'hBTopLt)
-            hDiv hStCurWf (by fperm hFocB) ?_ ?_
+            hDiv hStCurWf (fperm% hFocB) ?_ ?_
           · intro st1 m1 hWf1 hExt1 hm1
             have hReB := bigRatArrayAt_repack_same hBTopLt
               (by fperm hm1 : (BigRat.AtRat st1 _ (B[B.length - 1]'hBTopLt) ⋆
@@ -2023,6 +1965,7 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
               (by fperm hReB : (BigRat.AtRat st1 _ (cur[cur.length - 1]'hCurTopLt) ⋆
                 (BigRatArrayAt st1 rBufPtr _ ⋆ BigRatArrayAt st1 _ _ ⋆ _)) m1)
             -- Inner elimination loop `while (k < b_top)`
+            fsteps_straight
             apply wp_loop_vars1 (t1 := i64) (μ := fun k : BitVec 64 => (B.length - 1) - k.toNat)
               (Inv := fun (k : BitVec 64) mk =>
                 k.toNat ≤ B.length - 1 ∧
@@ -2037,18 +1980,16 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                    BigRat.Slot (scrPtr + 16#64) ⋆ BigRat.Slot (scrPtr + 32#64) ⋆
                    BigRat.Slot (scrPtr + 48#64) ⋆ R) mk)
             · intro _ k mk ihK ⟨hkLe, stK, hStKWf, hStKExt, hmK⟩
-              wp_unfold
-              constructor
-              · intro hKLtBv
-                have hkLt : k.toNat < B.length - 1 := by c0_grind
+              fguard => hKLtBv hKNotLt
+              · have hkLt : k.toNat < B.length - 1 := by c0_grind
                 have hkBLt : k.toNat < B.length := by omega
                 have hShKNat : ((rLen - bLen) + k).toNat = shift + k.toNat := by c0_grind
                 have hShKLt : shift + k.toNat <
                     (qPolySubShiftPrefix cur B qTerm shift k.toNat).length := by
                   rw [qPolySubShiftPrefix_length]; dsimp only [shift]; omega
                 have hFocBK := cs_bigRatArrayAt_focus hkBLt
-                  (by fperm hmK : (BigRatArrayAt stK bBufPtr B ⋆ _) mk)
-                rw [scr_off1, ptr_add_mul16]
+                  (fperm% hmK : (BigRatArrayAt stK bBufPtr B ⋆ _) mk)
+                fsteps_straight; dsimp only; rw [scr_off1, ptr_add_mul16]
                 let Rmul : PoolState → Mem 64 → Prop := fun st' =>
                   BigRatArrayAt st' rBufPtr (qPolySubShiftPrefix cur B qTerm shift k.toNat) ⋆
                   BigRatArrayAt st' bBufPtr (B.take k.toNat) ⋆
@@ -2060,7 +2001,7 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                    BigRat.Slot (scrPtr + 32#64) ⋆ BigRat.Slot (scrPtr + 48#64) ⋆ R)
                 haveI : CsPoolMono Rmul := csPoolMono_3arr
                 refine wp_br_mul_atRat (R := Rmul) qTerm (B[k.toNat]'hkBLt) hMul hStKWf
-                  (by fperm hFocBK) ?_ ?_
+                  (fperm% hFocBK) ?_ ?_
                 · intro st2 m2 hWf2 hExt2 hm2
                   have hReB2 := bigRatArrayAt_repack_same hkBLt
                     (by fperm hm2 : (BigRat.AtRat st2 _ (B[k.toNat]'hkBLt) ⋆
@@ -2078,8 +2019,8 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                       (BigRatArrayAt st2 bBufPtr _ ⋆ BigRatArrayAt st2 _ _ ⋆ _)) m2)
                   let curK := qPolySubShiftPrefix cur B qTerm shift k.toNat
                   have hFocRK := cs_bigRatArrayAt_focus hShKLt
-                    (by fperm hReB2 : (BigRatArrayAt st2 rBufPtr curK ⋆ _) m2)
-                  wp_unfold; rw [scr_off2, scr_off1, ptr_add_mul16, hShKNat]
+                    (fperm% hReB2 : (BigRatArrayAt st2 rBufPtr curK ⋆ _) m2)
+                  fsteps_straight; dsimp only; rw [scr_off2, scr_off1, ptr_add_mul16, hShKNat]
                   let Rsub : PoolState → Mem 64 → Prop := fun st' =>
                     BigRat.AtRat st' scrPtr qTerm ⋆
                     BigRatArrayAt st' bBufPtr B ⋆
@@ -2093,7 +2034,7 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                   haveI : CsPoolMono Rsub := csPoolMono_rat_3arr
                   refine wp_br_sub_atRat (R := Rsub)
                     (curK[shift + k.toNat]'hShKLt) (qTerm * B[k.toNat]'hkBLt)
-                    hSub hWf2 (by fperm hFocRK) ?_ ?_
+                    hSub hWf2 (fperm% hFocRK) ?_ ?_
                   · intro st3 m3 hWf3 hExt3 hm3
                     have hReR3 := bigRatArrayAt_repack_same hShKLt
                       (by fperm hm3 : (BigRat.AtRat st3 _ (curK[shift + k.toNat]'hShKLt) ⋆
@@ -2106,13 +2047,16 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                   · intro st3 m3 hWf3 hExt3 hm3
                     have hExt03 := PoolState.Extends.trans hExt02 hExt3
                     obtain ⟨hnC, hdC, hl1, hs1, hl2, hs2, hmCp⟩ := bigRat_overwrite_copy_interleaved
-                      (by fperm hm3 : (BigRat.AtRat st3
+                      (fperm% hm3 : (BigRat.AtRat st3
                         (rBufPtr + BitVec.ofNat 64 (16 * (shift + k.toNat)))
                         (curK[shift + k.toNat]'hShKLt) ⋆
                         BigRat.AtRat st3 (scrPtr + 32#64)
                           (curK[shift + k.toNat]'hShKLt - qTerm * B[k.toNat]'hkBLt) ⋆ _) m3)
-                    wp_unfold; rw [scr_off2, ptr_add_mul16, hShKNat]
-                    refine ⟨hnC, hl1, hs1, hdC, hl2, hs2, ?_⟩
+                    fsteps_straight; dsimp only; rw [scr_off2]; refine wp_ld hl1 ?_
+                    fsteps_straight; rw [ptr_add_mul16, hShKNat]; refine wp_st hs1 ?_
+                    fsteps_straight; dsimp only; rw [scr_off2]; refine wp_ld hl2 ?_
+                    fsteps_straight; dsimp only; rw [ptr_add_mul16, hShKNat]; refine wp_st hs2 ?_
+                    fsteps_straight
                     have hReR3 := cs_bigRatArrayAt_unfocus hShKLt
                       (by fperm hmCp : (BigRat.AtRat st3 _
                         (curK[shift + k.toNat]'hShKLt - qTerm * B[k.toNat]'hkBLt) ⋆
@@ -2125,14 +2069,13 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                         (by dsimp only [shift]; omega)
                     rw [hStepEq] at hReR3
                     have hSc1 := bigRat_atRat_to_slot_sep
-                      (by fperm hReR3 : (BigRat.AtRat st3 (scrPtr + 16#64) _ ⋆ _) _)
+                      (fperm% hReR3 : (BigRat.AtRat st3 (scrPtr + 16#64) _ ⋆ _) _)
                     have hSc2 := bigRat_atRat_to_slot_sep
-                      (by fperm hSc1 : (BigRat.AtRat st3 (scrPtr + 32#64) _ ⋆ _) _)
+                      (fperm% hSc1 : (BigRat.AtRat st3 (scrPtr + 32#64) _ ⋆ _) _)
                     have hk1 : (k + 1#64).toNat = k.toNat + 1 := by c0_grind
                     exact ihK (k + 1#64) _ (by rw [hk1]; omega)
                       ⟨by rw [hk1]; omega, st3, hWf3, hExt03, by rw [hk1]; fperm hSc2⟩
               · -- Exit of inner elimination loop: zero top slot, decrement `r_len`, run inner trim
-                intro hKNotLt
                 have hkEq : k.toNat = B.length - 1 := by c0_grind
                 rw [hkEq] at hmK
                 let curMid := qPolySubShiftPrefix cur B qTerm shift (B.length - 1)
@@ -2140,15 +2083,16 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                   qPolySubShiftPrefix_length cur B qTerm shift (B.length - 1)
                 have hMidTopLt : cur.length - 1 < curMid.length := by omega
                 have hFocTop := cs_bigRatArrayAt_focus hMidTopLt
-                  (by fperm hmK : (BigRatArrayAt stK rBufPtr curMid ⋆ _) mk)
+                  (fperm% hmK : (BigRatArrayAt stK rBufPtr curMid ⋆ _) mk)
                 have hDropNil : curMid.drop (cur.length - 1 + 1) = [] :=
                   List.drop_eq_nil_of_le (by omega)
                 rw [hDropNil] at hFocTop
                 simp only [BigRatArrayAt, sep_emp] at hFocTop
                 have hTopSlot := bigRat_atRat_to_slot_sep hFocTop
                 obtain ⟨hstZ1, hstZ2, hmZ⟩ := bigRat_slot_write_zero (st := stK) hTopSlot
-                rw [ptr_add_mul16, hCurTopNat]
-                refine ⟨hstZ1, hstZ2, ?_⟩
+                fsteps_straight; dsimp only; rw [ptr_add_mul16, hCurTopNat]
+                refine wp_st_imm hstZ1 ?_; fsteps_straight; dsimp only
+                rw [ptr_add_mul16, hCurTopNat]; refine wp_st_imm hstZ2 ?_; fsteps_straight
                 -- Scrub top slot (now holding 0) into `BigRatSlotsAt` and scrub `scr[0]`
                 have hTopSlot' := bigRat_atRat_to_slot_sep hmZ
                 have hSc4 := csScrub4 scrPtr hTopSlot'
@@ -2182,21 +2126,21 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                   rw [hStepEq, qPolyRem_step_eq hCurNorm hBNorm hBPos hGe, hRemEq]
                 exact ihOut rLenN mN (by omega)
                   ⟨curN, stK, hRLenN, by omega, hNextNorm, hRemNext,
-                   hStKWf, hStKExt, by fperm hmN⟩
+                   hStKWf, hStKExt, fperm% hmN⟩
             · intro Jk hJk
-              wp_unfold
+              fsteps_straight
               exact hJk 0#64 m1 ⟨Nat.zero_le _, st1, hWf1, hExt01, by
                 simp only [BitVec.toNat_zero, qPolySubShiftPrefix]; fperm hReR⟩
         · -- `r_len < b_len`: `cur = qPolyRem A B`, run negation loop, store `*r_len_io`, return 1
-          intro hNotUge
           have hLt : cur.length < B.length := by c0_grind
           have hCurIsRem : cur = qPolyRem A B := by
             rw [← hRemEq, qPolyRem_of_lt_st hCurNorm hBNorm hBPos hLt]
           rw [bigRatSlotsAt_4 scrPtr] at hmL
           obtain ⟨hstZ1, hstZ2, hmZ3⟩ := bigRat_slot_write_zero (st := stCur)
-            (by fperm hmL : (BigRat.Slot (scrPtr + 48#64) ⋆ _) ml)
-          rw [scr_off3]
-          refine ⟨hstZ1, hstZ2, ?_⟩
+            (fperm% hmL : (BigRat.Slot (scrPtr + 48#64) ⋆ _) ml)
+          fsteps_straight; dsimp only; rw [scr_off3]; refine wp_st_imm hstZ1 ?_
+          fsteps_straight; dsimp only; rw [scr_off3]; refine wp_st_imm hstZ2 ?_
+          fsteps_straight
           let mZ := storeMem (storeMem ml i64 (scrPtr + 48#64) 1#64) i64
             (scrPtr + 48#64 + 8#64) 3#64
           apply wp_loop_vars1 (t1 := i64) (μ := fun j : BitVec 64 => cur.length - j.toNat)
@@ -2212,15 +2156,13 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                  BigRat.Slot scrPtr ⋆ BigRat.Slot (scrPtr + 16#64) ⋆
                  BigRat.Slot (scrPtr + 32#64) ⋆ BigRat.AtRat stJ (scrPtr + 48#64) 0 ⋆ R) mj)
           · intro _ j mj ihJ ⟨hjLe, stJ, hStJWf, hStJExt, hmJ⟩
-            wp_unfold
-            constructor
-            · intro hJLtBv
-              have hjLt : j.toNat < cur.length := by c0_grind
+            fguard => hJLtBv hJNotLt
+            · have hjLt : j.toNat < cur.length := by c0_grind
               let curJ := negPrefixList cur j.toNat
               have hjLen : j.toNat < curJ.length := by rw [negPrefixList_length]; exact hjLt
               have hFocJ := cs_bigRatArrayAt_focus hjLen
-                (by fperm hmJ : (BigRatArrayAt stJ rBufPtr curJ ⋆ _) mj)
-              rw [scr_off2, scr_off3, ptr_add_mul16]
+                (fperm% hmJ : (BigRatArrayAt stJ rBufPtr curJ ⋆ _) mj)
+              fsteps_straight; dsimp only; rw [scr_off2, scr_off3, ptr_add_mul16]
               let Rneg : PoolState → Mem 64 → Prop := fun st' =>
                 BigRatArrayAt st' bBufPtr B ⋆
                 BigRatArrayAt st' rBufPtr (curJ.take j.toNat) ⋆
@@ -2232,7 +2174,7 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                  BigRat.Slot scrPtr ⋆ BigRat.Slot (scrPtr + 16#64) ⋆ R)
               haveI : CsPoolMono Rneg := csPoolMono_3arr
               refine wp_br_sub_atRat (R := Rneg) 0 (curJ[j.toNat]'hjLen) hSub hStJWf
-                (by fperm hFocJ) ?_ ?_
+                (fperm% hFocJ) ?_ ?_
               · intro st2 m2 hWf2 hExt2 hm2
                 have hReJ := bigRatArrayAt_repack_same hjLen
                   (by fperm hm2 : (BigRat.AtRat st2 _ (curJ[j.toNat]'hjLen) ⋆
@@ -2244,11 +2186,14 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
               · intro st2 m2 hWf2 hExt2 hm2
                 have hExt02 := PoolState.Extends.trans hStJExt hExt2
                 obtain ⟨hnN, hdN, hl1, hs1, hl2, hs2, hmCp⟩ := bigRat_overwrite_copy_interleaved
-                  (by fperm hm2 : (BigRat.AtRat st2 (rBufPtr + BitVec.ofNat 64 (16 * j.toNat))
+                  (fperm% hm2 : (BigRat.AtRat st2 (rBufPtr + BitVec.ofNat 64 (16 * j.toNat))
                     (curJ[j.toNat]'hjLen) ⋆
                     BigRat.AtRat st2 (scrPtr + 32#64) (0 - curJ[j.toNat]'hjLen) ⋆ _) m2)
-                wp_unfold; rw [scr_off2, ptr_add_mul16]
-                refine ⟨hnN, hl1, hs1, hdN, hl2, hs2, ?_⟩
+                fsteps_straight; dsimp only; rw [scr_off2]; refine wp_ld hl1 ?_
+                fsteps_straight; rw [ptr_add_mul16]; refine wp_st hs1 ?_
+                fsteps_straight; dsimp only; rw [scr_off2]; refine wp_ld hl2 ?_
+                fsteps_straight; dsimp only; rw [ptr_add_mul16]; refine wp_st hs2 ?_
+                fsteps_straight
                 have hReJ := cs_bigRatArrayAt_unfocus hjLen
                   (by fperm hmCp : (BigRat.AtRat st2 _ (0 - curJ[j.toNat]'hjLen) ⋆
                     (BigRatArrayAt st2 rBufPtr (curJ.take j.toNat) ⋆
@@ -2257,11 +2202,11 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                   rw [negPrefixList_getElem_self cur hjLt]; grind
                 rw [hZeroSub, negPrefixList_step cur hjLt] at hReJ
                 have hSc2 := bigRat_atRat_to_slot_sep
-                  (by fperm hReJ : (BigRat.AtRat st2 (scrPtr + 32#64) _ ⋆ _) _)
+                  (fperm% hReJ : (BigRat.AtRat st2 (scrPtr + 32#64) _ ⋆ _) _)
                 have hj1 : (j + 1#64).toNat = j.toNat + 1 := by c0_grind
                 exact ihJ (j + 1#64) _ (by rw [hj1]; omega)
                   ⟨by rw [hj1]; omega, st2, hWf2, hExt02, by rw [hj1]; fperm hSc2⟩
-            · intro hJNotLt
+            · fsteps_straight
               have hjEq : j.toNat = cur.length := by c0_grind
               rw [hjEq, negPrefixList_full] at hmJ
               have hNegEq : cur.map (fun c => -c) = qPolyNegRem A B := by
@@ -2273,8 +2218,8 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                 apply BitVec.eq_of_toNat_eq
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hNegLen, hCurLen]
               obtain ⟨hStOk, hmStore⟩ := store_cell64 rLen
-                (by fperm hmJ : (cell64 rLenPtr (BitVec.ofNat 64 A.length) ⋆ _) mj)
-              refine ⟨hStOk, ?_⟩
+                (fperm% hmJ : (cell64 rLenPtr (BitVec.ofNat 64 A.length) ⋆ _) mj)
+              refine wp_st hStOk ?_; fsteps_straight
               have hSc := csScrub4 scrPtr hmStore
               rw [hNegEq, ← hNegLen] at hSc
               rw [hRLenBv] at hSc ⊢
@@ -2282,16 +2227,16 @@ public theorem bq_poly_neg_rem_rat_wp (Γ : Env)
                 ⟨fun h => absurd h (by decide), fun h => absurd h hBNotDeg⟩).1 rfl
                 (by omega) (by rw [bigRatSlotsAt_4 scrPtr]; fperm hSc)
           · intro Jj hJj
-            wp_unfold
+            fsteps_straight
             exact hJj 0#64 mZ ⟨Nat.zero_le _, stCur, hStCurWf, hStCurExt, by
               simp only [BitVec.toNat_zero, negPrefixList_zero]; fperm hmZ3⟩
       · intro J0 hJ0
-        wp_unfold
+        fsteps_straight
         have hInitRem : qPolyRem curInit B = qPolyRem A B := by
           unfold qPolyRem; rw [hCurInitEq, qPolyNormalise_idemp_st]
         exact hJ0 rLenInit mInit
           ⟨curInit, st, hRLenInit, hCurInitLe, hCurInitNorm, hInitRem,
-           hStWf, PoolState.Extends.refl st, by fperm hmInit⟩
+           hStWf, PoolState.Extends.refl st, fperm% hmInit⟩
 
 /-! ## 6. `<= std3` Compile-Time Axiom Guards (`100%` of Public Theorems) -/
 
