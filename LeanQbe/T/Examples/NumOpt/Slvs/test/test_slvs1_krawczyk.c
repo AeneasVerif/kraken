@@ -532,11 +532,10 @@ static void test_wire_and_scratch(void) {
   uint8_t *scr = (uint8_t *)calloc(1, (size_t)slen);
   Slvs1CertOut out;
 
-  /* T09a: out_len < 48 returns BAD_WIRE without modifying out_buf */
-  memset(&out, 0x5A, sizeof(out));
-  uint64_t rc_short = slvs1_check_krawczyk_iv64(buf, len, scr, slen, (uint8_t *)&out, 47ULL);
+  /* T09a: out_len < 48 returns BAD_WIRE without modifying out_buf (C11 + verified .o parity) */
+  uint64_t rc_short = run_checker(buf, len, scr, slen, &out, 47ULL);
   Slvs1CertOut sentinel;
-  memset(&sentinel, 0x5A, sizeof(sentinel));
+  memset(&sentinel, 0xA5, sizeof(sentinel));
   CHECK("T09a: out_len < 48 returns SLVS1_ERR_BAD_WIRE without writing out_buf",
         rc_short == SLVS1_ERR_BAD_WIRE && memcmp(&out, &sentinel, sizeof(out)) == 0);
 
@@ -736,6 +735,225 @@ static void test_solvespace_foldconstants_regression(void) {
   free(scr);
 }
 
+/* T13: Adversarial wire, NULL-pointer, header, NaN/Inf, -0.0/subnormal, & flags=3 edge cases */
+static double f64_from_bits(uint64_t bits) {
+  double v = 0.0;
+  memcpy(&v, &bits, sizeof(v));
+  return v;
+}
+
+static void test_adversarial_fp_and_headers(void) {
+  DagBuilder d;
+  dag_init(&d);
+  uint32_t x = dag_param(&d, 0u);
+  uint32_t c2 = dag_const(&d, 2.0);
+  uint32_t f0 = dag_bin(&d, SLVS1_OP_SUB, x, c2);
+  uint32_t eq[1] = { f0 };
+  uint32_t fr[1] = { 0u };
+  double xs[1] = { 2.0 };
+  double br[1] = { 1e-4 };
+  double R[1] = { 1.0 };
+
+  uint64_t len = 0ULL;
+  uint8_t *buf_ok = pack_slvs1(0u, 1u, 1u, &d, eq, fr, xs, br, R,
+                               NULL, NULL, 0u, 1e-6, 0.5, &len);
+  uint64_t slen = slvs1_scratch_bytes(0u, 1u, 1u, d.n_nodes);
+  uint8_t *scr = (uint8_t *)calloc(1, (size_t)slen);
+  uint8_t *tmp = (uint8_t *)malloc((size_t)len + 16u);
+  Slvs1CertOut out;
+
+  /* T13a: NaN, +Inf, -Inf in eps_res, kappa_max, consts, x_star, box_rad, R_mat, x_rad */
+  const double nonfinites[3] = {
+    f64_from_bits(0x7FF8000000000000ULL), /* quiet NaN */
+    f64_from_bits(0x7FF0000000000000ULL), /* +Inf */
+    f64_from_bits(0xFFF0000000000000ULL)  /* -Inf */
+  };
+  int nf_all_rejected = 1;
+  for (int k = 0; k < 3; k++) {
+    double nf = nonfinites[k];
+    /* eps_res */
+    uint8_t *b = pack_slvs1(0u, 1u, 1u, &d, eq, fr, xs, br, R, NULL, NULL, 0u, nf, 0.5, &len);
+    uint64_t rc = run_checker(b, len, scr, slen, &out, SLVS1_OUT_BYTES);
+    if (rc == SLVS1_OK_RESIDUAL || rc == SLVS1_OK_KRAWCZYK) nf_all_rejected = 0;
+    free(b);
+    /* kappa_max */
+    b = pack_slvs1(0u, 1u, 1u, &d, eq, fr, xs, br, R, NULL, NULL, 0u, 1e-6, nf, &len);
+    rc = run_checker(b, len, scr, slen, &out, SLVS1_OUT_BYTES);
+    if (rc == SLVS1_OK_RESIDUAL || rc == SLVS1_OK_KRAWCZYK) nf_all_rejected = 0;
+    free(b);
+    /* consts */
+    DagBuilder d_nf = d;
+    d_nf.consts[0] = nf;
+    b = pack_slvs1(0u, 1u, 1u, &d_nf, eq, fr, xs, br, R, NULL, NULL, 0u, 1e-6, 0.5, &len);
+    rc = run_checker(b, len, scr, slen, &out, SLVS1_OUT_BYTES);
+    if (rc == SLVS1_OK_RESIDUAL || rc == SLVS1_OK_KRAWCZYK) nf_all_rejected = 0;
+    free(b);
+    /* x_star */
+    double xs_nf[1] = { nf };
+    b = pack_slvs1(0u, 1u, 1u, &d, eq, fr, xs_nf, br, R, NULL, NULL, 0u, 1e-6, 0.5, &len);
+    rc = run_checker(b, len, scr, slen, &out, SLVS1_OUT_BYTES);
+    if (rc == SLVS1_OK_RESIDUAL || rc == SLVS1_OK_KRAWCZYK) nf_all_rejected = 0;
+    free(b);
+    /* box_rad */
+    double br_nf[1] = { nf };
+    b = pack_slvs1(0u, 1u, 1u, &d, eq, fr, xs, br_nf, R, NULL, NULL, 0u, 1e-6, 0.5, &len);
+    rc = run_checker(b, len, scr, slen, &out, SLVS1_OUT_BYTES);
+    if (rc == SLVS1_OK_RESIDUAL || rc == SLVS1_OK_KRAWCZYK) nf_all_rejected = 0;
+    free(b);
+    /* R_mat */
+    double R_nf[1] = { nf };
+    b = pack_slvs1(0u, 1u, 1u, &d, eq, fr, xs, br, R_nf, NULL, NULL, 0u, 1e-6, 0.5, &len);
+    rc = run_checker(b, len, scr, slen, &out, SLVS1_OUT_BYTES);
+    if (rc == SLVS1_OK_RESIDUAL || rc == SLVS1_OK_KRAWCZYK) nf_all_rejected = 0;
+    free(b);
+    /* x_rad (in CHECK_BOX_GDT mode with 1 fixed param) */
+    double xs2[2] = { 2.0, 0.0 };
+    double xr2[2] = { 0.0, nf };
+    uint64_t len2 = 0ULL;
+    b = pack_slvs1(SLVS1_FLAG_CHECK_BOX_GDT, 2u, 1u, &d, eq, fr, xs2, br, R,
+                   xr2, NULL, 0u, 1e-6, 0.5, &len2);
+    uint64_t slen2 = slvs1_scratch_bytes(SLVS1_FLAG_CHECK_BOX_GDT, 2u, 1u, d.n_nodes);
+    uint8_t *scr2 = (uint8_t *)calloc(1, (size_t)slen2);
+    rc = run_checker(b, len2, scr2, slen2, &out, SLVS1_OUT_BYTES);
+    if (rc == SLVS1_OK_RESIDUAL || rc == SLVS1_OK_KRAWCZYK) nf_all_rejected = 0;
+    free(scr2);
+    free(b);
+  }
+  CHECK("T13a: NaN/+Inf/-Inf in all 7 payload fields rejected fail-closed (21/21)",
+        nf_all_rejected == 1);
+
+  /* T13b: Truncated & oversized tapes (in_len=0, 63, expected-1, expected+1, bad total_bytes) */
+  int len_all_rejected = 1;
+  uint64_t rc = run_checker(buf_ok, 0ULL, scr, slen, &out, SLVS1_OUT_BYTES);
+  if (rc != SLVS1_ERR_BAD_WIRE) len_all_rejected = 0;
+  rc = run_checker(buf_ok, 63ULL, scr, slen, &out, SLVS1_OUT_BYTES);
+  if (rc != SLVS1_ERR_BAD_WIRE) len_all_rejected = 0;
+  rc = run_checker(buf_ok, len - 1ULL, scr, slen, &out, SLVS1_OUT_BYTES);
+  if (rc != SLVS1_ERR_BAD_WIRE) len_all_rejected = 0;
+  memcpy(tmp, buf_ok, (size_t)len);
+  tmp[len] = 0u;
+  rc = run_checker(tmp, len + 1ULL, scr, slen, &out, SLVS1_OUT_BYTES);
+  if (rc != SLVS1_ERR_BAD_WIRE) len_all_rejected = 0;
+  uint64_t bad_tot = len + 8ULL;
+  memcpy(tmp + 56ULL, &bad_tot, 8u);
+  rc = run_checker(tmp, len, scr, slen, &out, SLVS1_OUT_BYTES);
+  if (rc != SLVS1_ERR_BAD_WIRE) len_all_rejected = 0;
+  CHECK("T13b: Truncated, oversized, & total_bytes-mismatch tapes rejected (BAD_WIRE)",
+        len_all_rejected == 1);
+
+  /* T13c: NULL pointer inputs (in_buf, scr_buf, out_buf) with verified .o parity */
+  int null_all_rejected = 1;
+  rc = run_checker(NULL, len, scr, slen, &out, SLVS1_OUT_BYTES);
+  if (rc != SLVS1_ERR_BAD_WIRE) null_all_rejected = 0;
+  rc = run_checker(buf_ok, len, NULL, slen, &out, SLVS1_OUT_BYTES);
+  if (rc != SLVS1_ERR_SCRATCH || out.status != SLVS1_ERR_SCRATCH) null_all_rejected = 0;
+  uint64_t rc_out_null_c = slvs1_check_krawczyk_iv64(buf_ok, len, scr, slen, NULL, SLVS1_OUT_BYTES);
+  if (rc_out_null_c != SLVS1_ERR_BAD_WIRE) null_all_rejected = 0;
+#ifdef SLVS1_LINK_VERIFIED_OBJ
+  uint64_t rc_out_null_q =
+      leanqbe_slvs1_check_krawczyk_iv64(buf_ok, len, scr, slen, NULL, SLVS1_OUT_BYTES);
+  if (rc_out_null_q != SLVS1_ERR_BAD_WIRE) null_all_rejected = 0;
+#endif
+  CHECK("T13c: NULL in_buf/out_buf (BAD_WIRE) & NULL scr_buf (SCRATCH) rejected cleanly",
+        null_all_rejected == 1);
+
+  /* T13d: Malformed header fields & negative/out-of-range scalar parameters */
+  int hdr_all_rejected = 1;
+  struct { uint64_t off; uint32_t val; } bad_u32s[] = {
+    { 0ULL,  0xDEADBEEFu }, /* bad magic */
+    { 4ULL,  2u },          /* bad version */
+    { 8ULL,  4u },          /* unknown flags */
+    { 12ULL, 0u },          /* n_vars == 0 */
+    { 16ULL, 0u },          /* m_eqs == 0 */
+    { 16ULL, 2u },          /* m_eqs > n_vars */
+  };
+  for (size_t i = 0; i < sizeof(bad_u32s) / sizeof(bad_u32s[0]); i++) {
+    memcpy(tmp, buf_ok, (size_t)len);
+    memcpy(tmp + bad_u32s[i].off, &bad_u32s[i].val, 4u);
+    rc = run_checker(tmp, len, scr, slen, &out, SLVS1_OUT_BYTES);
+    if (rc != SLVS1_ERR_BAD_WIRE) hdr_all_rejected = 0;
+  }
+  /* kappa_max >= 1.0, kappa_max < 0, eps_res < 0, box_rad < 0 */
+  double bad_k1 = 1.0, bad_kneg = -0.1, bad_eneg = -1e-6;
+  memcpy(tmp, buf_ok, (size_t)len);
+  memcpy(tmp + 40ULL, &bad_k1, 8u);
+  if (run_checker(tmp, len, scr, slen, &out, SLVS1_OUT_BYTES) != SLVS1_ERR_BAD_WIRE)
+    hdr_all_rejected = 0;
+  memcpy(tmp, buf_ok, (size_t)len);
+  memcpy(tmp + 40ULL, &bad_kneg, 8u);
+  if (run_checker(tmp, len, scr, slen, &out, SLVS1_OUT_BYTES) != SLVS1_ERR_BAD_WIRE)
+    hdr_all_rejected = 0;
+  memcpy(tmp, buf_ok, (size_t)len);
+  memcpy(tmp + 32ULL, &bad_eneg, 8u);
+  if (run_checker(tmp, len, scr, slen, &out, SLVS1_OUT_BYTES) != SLVS1_ERR_BAD_WIRE)
+    hdr_all_rejected = 0;
+  double br_neg[1] = { -1e-4 };
+  uint8_t *b_brneg = pack_slvs1(0u, 1u, 1u, &d, eq, fr, xs, br_neg, R,
+                                NULL, NULL, 0u, 1e-6, 0.5, &len);
+  if (run_checker(b_brneg, len, scr, slen, &out, SLVS1_OUT_BYTES) != SLVS1_ERR_BAD_WIRE)
+    hdr_all_rejected = 0;
+  free(b_brneg);
+  CHECK("T13d: Bad magic/version/flags/n_vars=0/m_eqs=0/m>n/kappa>=1/neg eps&rad rejected",
+        hdr_all_rejected == 1);
+
+  /* T13e: IEEE-754 -0.0 and subnormal double (min positive subnormal 0x1ULL) */
+  DagBuilder d_sub;
+  dag_init(&d_sub);
+  uint32_t xs_nd = dag_param(&d_sub, 0u);
+  double sub_min = f64_from_bits(0x0000000000000001ULL); /* 2^-1074 */
+  double neg_zero = f64_from_bits(0x8000000000000000ULL); /* -0.0 */
+  uint32_t c_sub = dag_const(&d_sub, sub_min);
+  uint32_t c_nz = dag_const(&d_sub, neg_zero);
+  uint32_t f_sub = dag_bin(&d_sub, SLVS1_OP_SUB,
+                           dag_bin(&d_sub, SLVS1_OP_ADD, xs_nd, c_nz), c_sub);
+  uint32_t eq_sub[1] = { f_sub };
+  double xs_sub[1] = { neg_zero };
+  double br_sub[1] = { 1e-100 };
+  uint64_t len_sub = 0ULL;
+  uint8_t *b_sub = pack_slvs1(0u, 1u, 1u, &d_sub, eq_sub, fr, xs_sub, br_sub, R,
+                              NULL, NULL, 0u, 1e-100, 0.5, &len_sub);
+  uint64_t slen_sub = slvs1_scratch_bytes(0u, 1u, 1u, d_sub.n_nodes);
+  uint8_t *scr_sub = (uint8_t *)calloc(1, (size_t)slen_sub);
+  rc = run_checker(b_sub, len_sub, scr_sub, slen_sub, &out, SLVS1_OUT_BYTES);
+  CHECK("T13e: IEEE-754 -0.0 & min positive subnormal (2^-1074) certify bit-for-bit",
+        rc == SLVS1_OK_KRAWCZYK && out.status == SLVS1_OK_KRAWCZYK);
+  free(b_sub);
+  free(scr_sub);
+
+  /* T13f: Combined flags = SLVS1_FLAG_RESIDUAL_ONLY | SLVS1_FLAG_CHECK_BOX_GDT (3) */
+  DagBuilder d_f3;
+  dag_init(&d_f3);
+  uint32_t v0 = dag_param(&d_f3, 0u);
+  uint32_t p0 = dag_param(&d_f3, 1u);
+  uint32_t c3 = dag_const(&d_f3, 3.0);
+  uint32_t c1 = dag_const(&d_f3, 1.0);
+  uint32_t c9 = dag_const(&d_f3, 9.0);
+  uint32_t eq_f3[1] = { dag_bin(&d_f3, SLVS1_OP_SUB, dag_bin(&d_f3, SLVS1_OP_ADD, v0, p0), c3) };
+  uint32_t gd_ok[1] = { dag_bin(&d_f3, SLVS1_OP_SUB, v0, c1) };
+  uint32_t gd_bad[1] = { dag_bin(&d_f3, SLVS1_OP_SUB, v0, c9) };
+  double xs_f3[2] = { 2.0, 1.0 };
+  double xr_f3[2] = { 0.0, 1e-4 };
+  uint32_t flags3 = SLVS1_FLAG_RESIDUAL_ONLY | SLVS1_FLAG_CHECK_BOX_GDT;
+  uint64_t len3 = 0ULL;
+  uint8_t *b3_ok = pack_slvs1(flags3, 2u, 1u, &d_f3, eq_f3, fr, xs_f3, br, NULL,
+                              xr_f3, gd_ok, 1u, 1e-2, 0.5, &len3);
+  uint64_t slen3 = slvs1_scratch_bytes(flags3, 2u, 1u, d_f3.n_nodes);
+  uint8_t *scr3 = (uint8_t *)calloc(1, (size_t)slen3);
+  uint64_t rc3_ok = run_checker(b3_ok, len3, scr3, slen3, &out, SLVS1_OUT_BYTES);
+  uint8_t *b3_bad = pack_slvs1(flags3, 2u, 1u, &d_f3, eq_f3, fr, xs_f3, br, NULL,
+                               xr_f3, gd_bad, 1u, 1e-2, 0.5, &len3);
+  uint64_t rc3_bad = run_checker(b3_bad, len3, scr3, slen3, &out, SLVS1_OUT_BYTES);
+  CHECK("T13f: Combined flags=3 (RESIDUAL_ONLY | CHECK_BOX_GDT) passes valid & rejects bad guard",
+        rc3_ok == SLVS1_OK_RESIDUAL && rc3_bad == SLVS1_ERR_KRAWCZYK);
+  free(b3_ok);
+  free(b3_bad);
+  free(scr3);
+
+  free(tmp);
+  free(buf_ok);
+  free(scr);
+}
+
 int main(void) {
   test_circle_circle();
   test_underdetermined_linkage();
@@ -745,6 +963,7 @@ int main(void) {
   test_wire_and_scratch();
   test_certify_box_gdt_m8();
   test_solvespace_foldconstants_regression();
+  test_adversarial_fp_and_headers();
 
   printf("== test_slvs1_krawczyk: %d passed, %d failed ==\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;

@@ -96,8 +96,10 @@ fields into `Slvs1CertOut`.
   (`SLVS1_ERR_RESIDUAL`), `DIV 0` / `SQRT < 0` / `SQRT(0)` AD fail-closed (`SLVS1_ERR_DOMAIN`),
   malformed wire / cycle / duplicate `free_idx` / `out_len < 48` (`SLVS1_ERR_BAD_WIRE`), scratch
   undersize (`SLVS1_ERR_SCRATCH`), `m = 8` `#certifyBox` parametric GD&T box + guards passing &
-  failing (`DOF = 4`), and the upstream SolveSpace `Expr::FoldConstants` (`Tol = 0.001`) soundness
-  regression test.
+  failing (`DOF = 4`), the upstream SolveSpace `Expr::FoldConstants` (`Tol = 0.001`) soundness
+  regression test, and adversarial wire/IEEE-754 edge cases (`NaN`/`±Inf` in all payload fields,
+  truncated/oversized tapes, `NULL` buffer pointers, malformed headers, `-0.0`/subnormal doubles,
+  and combined `flags = 3` residual + GD&T guards).
 
 ---
 
@@ -107,11 +109,26 @@ fields into `Slvs1CertOut`.
    - Lean 4 kernel + `LeanQbe.T` QBE/Kraken `Amd64` (`byteSem`) and `Arm64` (`byteSem`) semantics
      + `Flint.Ref.CReal` (`Init`-only, zero Mathlib, zero `sorry`, zero custom axioms, zero
      `@[extern]`/`@[implemented_by]`).
-2. **Host Silicon Test Execution**:
+2. **Verified `byteSem` Checker vs. Unverified Tape Producer & Upstream Solver**:
+   - `slvs1Krawczyk_{x64,arm64}_{krawczyk,residual}_sound` formally certifies the mathematical
+     properties of the flat `SLVS1` DAG serialized in `inBs` (`decodeSlvs1Bytes inBs = some P`).
+   - Any upstream SolveSpace / Dune 3D C++/C11 constraint-to-DAG serializer (`pack_slvs1`) is
+     **unverified**: semantic translation fidelity from host CAD sketches into `SLVS1` bytes is
+     outside the checker's formal proof. Conversely, the upstream numerical solver's candidate
+     `(x*, R)` is completely **untrusted** and checked fail-closed by the verified machine code.
+3. **Caller ABI & Precondition Obligations**:
+   - Callers of `slvs1_check_krawczyk_iv64` must satisfy `slvs1KrawczykDom`: pairwise-disjoint,
+     non-overlapping `(in_buf, scr_buf, out_buf)` memory buffers with
+     `in_len + scr_len + out_len ≤ 2^40` (and 8-byte alignment of `scr_buf` if compiling
+     `slvs1_krawczyk_checker.h` directly under host C11).
+   - Direct callers of the exported helper `slvs1_scratch_bytes` must validate header dimensions
+     via `slvs1_expected_bytes` first (`n_vars ≤ 2048`, `m_eqs ≤ 2048`, `n_nodes ≤ 65536`) to
+     satisfy `slvs1ScratchBytesSpec` and avoid `u64` multiplication wrap.
+4. **Host Silicon Test Execution**:
    - Executing the emitted x86-64 `.o` binary from C11 (`test_slvs1_krawczyk.c`) additionally relies
      on the assembler (`gcc -c`), linker, and host x86-64 CPU faithfully executing the emitted
      bytes under the System V AMD64 ABI.
-3. **Explicit Non-Claims**:
+5. **Explicit Non-Claims**:
    - **Algebraic opcodes only (Phase 1):** `SLVS1` v1 covers the 9 algebraic DAG ops
      (`CONST..SQUARE`); transcendental ops (`SIN`, `COS`, `ASIN`, `ACOS`) are deferred to Phase 2
      over `Flint/Arb`.

@@ -298,5 +298,5 @@ set_option autoImplicit false
 
 /-!
 Subsystem hub re-exporting arch-free verified NumOpt modules
-(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*`).
+(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*` and `Arm64.*`).
 -/
