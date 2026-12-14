@@ -22,6 +22,22 @@ into upstream **SolveSpace**, including:
 - Localhost Interactive WebGL Studio (`studio/slvs_web_studio.py` +
   `slvs_studio_worker`) with live constraint-drag sliders, side-by-side
   Verified vs. Upstream A/B toggle, and `SKdNode` leak inspection.
+- Exact rational degree-`(3,3)` tensor-product B-Rep & `R05a`/`R05b`/`R03` builders
+  (`cag_rat_patch.h`, `cag_sketch_gear_twist.{h,cpp}`, `r05_gear_test.cpp`):
+  - **`R05a` (`SS-550` `gear90`)**: 8-tooth, $45^\circ$-rotated 2-cubic-Bézier involute
+    gear extrusion over exact $\mathbb{Q}(\sqrt{2})$ (`BREP_NF_SQRT2`) with exact bore &
+    keyway hole and companion 5-part `brep_cert_check` Boolean certification.
+  - **`R05b` (Rational Deg-`(3,3)` $90^\circ$ Helical Gear Twist)**: exact stereographic
+    rational degree-`(3,3)` Bézier twist over $\mathbb{Q}(\sqrt{2})$ with exact Cavalieri
+    volume match to `R05a` and OCCT/FreeCAD AP214 `RATIONAL_B_SPLINE_SURFACE` export.
+  - **`R03` (`helix.zip` Fail-Closed Transcendental Rejection)**: explicit fail-closed
+    classification (`ERR_TRANSCENDENTAL_HELIX`) rejecting non-algebraic constant-pitch
+    helices while admitting zero-pitch revolves, zero-sweep extrudes, and rational
+    stereographic twists.
+  - *Trust boundary:* `cag_rat_patch.h` and `cag_sketch_gear_twist.{h,cpp}` are unverified
+    C++17 geometry producers; topology, mesh watertightness, UV-triangle Jacobian winding,
+    and companion Booleans are checked live by kernel-verified LeanQbe x86-64 machine code
+    (`-DBREP_LINK_VERIFIED_X64`).
 
 ---
 
@@ -150,6 +166,25 @@ make -C LeanQbe/T/Examples/BRep/adapters/solvespace \
   X64_OBJ=/path/to/verified_brep_pure_gpr_full_x64.o
 ```
 
+### 6. Standalone `R05a` / `R05b` / `R03` Rational Gear & Helical Twist Suite
+
+Zero upstream SolveSpace headers required; compiles cleanly under `-std=c++17 -Wall -Wextra -Werror`
+and links live against kernel-verified `verified_brep_pure_gpr_full_x64.o`:
+
+```bash
+mkdir -p /tmp/r05_build/step_out
+gcc -std=c11 -O2 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 \
+  -ILeanQbe/T/Examples/BRep/runtime \
+  -c LeanQbe/T/Examples/BRep/runtime/brep_exact_core.c -o /tmp/r05_build/brep_exact_core.o
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 \
+  -ILeanQbe/T/Examples/BRep/runtime -ILeanQbe/T/Examples/BRep/adapters/solvespace \
+  LeanQbe/T/Examples/BRep/adapters/solvespace/cag_sketch_gear_twist.cpp \
+  LeanQbe/T/Examples/BRep/adapters/solvespace/r05_gear_test.cpp \
+  /tmp/r05_build/brep_exact_core.o /path/to/verified_brep_pure_gpr_full_x64.o \
+  -o /tmp/r05_build/r05_gear_test -lm
+/tmp/r05_build/r05_gear_test --out-dir /tmp/r05_build/step_out
+```
+
 ---
 
 ## License Summary
@@ -159,6 +194,7 @@ See [`./LICENSE`](./LICENSE) for full details:
 - **Apache-2.0** (matching the repository root `LICENSE`): applies to all
   clean-room files in this directory (`cag_bridge.{h,cpp}`,
   `cag_sketch_builders.{h,cpp}`, `cag_sketch_internal.h`, `cag_sketch_*.inc`,
+  `cag_rat_patch.h`, `cag_sketch_gear_twist.{h,cpp}`, `r05_gear_test.cpp`,
   `verified_interactive_test.cpp`, `include/`, `studio/`, `build_solvespace.sh`,
   `Makefile`, `README.md`).
 - **GPL-3.0-or-later**: applies to `solvespace_verified_brep.patch` (derivative
