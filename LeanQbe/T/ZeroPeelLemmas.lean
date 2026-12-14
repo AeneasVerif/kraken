@@ -38,12 +38,6 @@ namespace ZeroPeel
 
 open PassFlatKit (pushTup_singleton)
 
-local macro "peel_w64" w:ident : tactic =>
-  `(tactic|
-    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
 
 /-! ## Section 4B: Semantics of Wide-Zero Idiom (`widenFillSingle_wp`) -/
 
@@ -128,7 +122,7 @@ private theorem argToSym64_correct {vsOuter : List ((t : Ty) × Val t)} {iVal : 
     dsimp only [denoteArg] at hd; cases hd
     cases t with
     | bool | float _ | pair _ _ => trivial
-    | bits w => peel_w64 w <;> first | rfl | trivial
+    | bits w => frecipe peelW64R w <;> first | rfl | trivial
   | var idx =>
     rw [argToSym64_var]
     by_cases hLt : idx < env.size
@@ -498,7 +492,7 @@ private theorem checkJump0Inc1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     · cases t0 with
       | bool | float _ | pair _ _ => cases hChk
       | bits w =>
-        peel_w64 w <;> try cases hChk
+        frecipe peelW64R w <;> try cases hChk
         cases tsRest with
         | cons _ _ => cases hChk
         | nil =>

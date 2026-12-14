@@ -8,6 +8,7 @@ module
 public import LeanQbe.T.OptFlatMem
 public import LeanQbe.T.FlatDirect
 import LeanQbe.T.OptFlatSimKit
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.MemLoadLemmas
 import LeanQbe.T.AssumeBitsLemmas
@@ -558,10 +559,10 @@ private theorem divConstOp_eq_fallback {V : Ty → Type} {L : List Ty → Type} 
   rcases op with ⟨code, args⟩
   cases code <;> first | exact Bool.noConfusion h | rfl
 
-local macro "div_no_tail" hΓ:ident "," hwf:ident "," a:ident : tactic => `(tactic| (
-  obtain ⟨_, h1, h2⟩ := denoteArgs_liftEnv $hΓ $a $hwf
+local fc_recipe! divNoTailR (hG hwf a) := "
+  obtain ⟨_, h1, h2⟩ := denoteArgs_liftEnv $hG $a $hwf
   dsimp only [denote, LeanQbe.T.divConst]; rw [h1, h2]; dsimp only [LeanQbe.T.divConst]
-  rw [flattenArgs_varLift]))
+  rw [flattenArgs_varLift]"
 
 mutual
 private theorem denote_divConst_eq_of_noDivRem {V : Ty → Type} {L : List Ty → Type}
@@ -654,8 +655,8 @@ private theorem denote_divConst_eq_of_noDivRem {V : Ty → Type} {L : List Ty �
     obtain ⟨_, h1, h2⟩ := denoteArgs_liftEnv hΓ args ha
     dsimp only [denote, LeanQbe.T.divConst]; rw [hj', h1, h2]; dsimp only [LeanQbe.T.divConst]
     rw [flattenArgs_varLift]
-  | .ret vs', _, _, _, _, hΓ, _, hwf, _ => by div_no_tail hΓ, hwf, vs'
-  | .exit _ args, _, _, _, _, hΓ, _, hwf, _ => by div_no_tail hΓ, hwf, args
+  | .ret vs', _, _, _, _, hΓ, _, hwf, _ => by frecipe divNoTailR hΓ hwf vs'
+  | .exit _ args, _, _, _, _, hΓ, _, hwf, _ => by frecipe divNoTailR hΓ hwf args
   | .hlt, _, _, _, _, _, _, _, _ => rfl
   | .group bodies k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
     obtain ⟨hb, hk⟩ := wf_group hwf
@@ -707,20 +708,18 @@ private theorem remFromDiv_wrap_eq {rs : List Ty} (n : Nat) (x : Arg K (.bits n)
   | none => exact h
   | some p =>
     obtain ⟨e, he, htf⟩ := h; refine ⟨e, he, ?_⟩
-    simpa only [DivEmit.seq, emitOp2E, remKSub, toTFlat, idxArgs, Tup.levels, op2,
-      List.length_cons, List.length_nil] using htf
+    dsimp only [DivEmit.seq, emitOp2E, remKSub, toTFlat, idxArgs, Tup.levels, op2,
+      List.length_cons, List.length_nil] at htf ⊢
+    exact htf
 
-local macro "div_guards" n:ident "," d:ident "," cond2:term "," base:tactic ","
-    cont:tactic : tactic => `(tactic| (
+local fc_recipe! divGuardsR (n d cond2) := "
   by_cases h1 : (!($n == 32 || $n == 64)) = true
   · simp only [h1, ↓reduceIte]
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    by_cases h2 : $cond2 = true
-    · simp only [h2, ↓reduceIte]
-    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
-      by_cases h3 : ($d == 1#$n) = true
-      · simp only [h3, ↓reduceIte]; $base
-      · simp only [h3, Bool.false_eq_true, ↓reduceIte]; $cont))
+  simp only [h1, Bool.false_eq_true, ↓reduceIte]
+  by_cases h2 : $cond2 = true
+  · simp only [h2, ↓reduceIte]
+  simp only [h2, Bool.false_eq_true, ↓reduceIte]
+  by_cases h3 : ($d == 1#$n) = true <;> simp only [h3, Bool.false_eq_true, ↓reduceIte]"
 
 private theorem emitUDivConstPlan_eq {rs : List Ty}
     (n : Nat) (x : Arg K (.bits n)) (d : BitVec n) (outD nl : Nat)
@@ -730,8 +729,9 @@ private theorem emitUDivConstPlan_eq {rs : List Ty}
         toTFlat e outD nl = p.wrap (toTFlat (k₁ p.res) p.outDepth nl)
     | none => emitUDivConst n x d k₁ = none := by
   dsimp only [emitUDivConstPlan, emitUDivConst]
-  div_guards n, d, (d == 0#n), (exact ⟨k₁ x, rfl, rfl⟩), {
-    cases findPow2Shift n d with
+  frecipe divGuardsR n d (d == 0#n)
+  · exact ⟨k₁ x, rfl, rfl⟩
+  · cases findPow2Shift n d with
     | some m =>
       dsimp only
       by_cases hc : pow2ShiftCert n d m = true <;> simp only [hc, ↓reduceIte, Bool.false_eq_true]
@@ -746,7 +746,7 @@ private theorem emitUDivConstPlan_eq {rs : List Ty}
         · by_cases hc : uNoAddCert n d M s = true <;>
             simp only [hc, ↓reduceIte, Bool.false_eq_true]; exact ⟨_, rfl, rfl⟩
         · by_cases hc : uAddShiftCert n d M s = true <;>
-            simp only [hc, ↓reduceIte, Bool.false_eq_true]; exact ⟨_, rfl, rfl⟩ }
+            simp only [hc, ↓reduceIte, Bool.false_eq_true]; exact ⟨_, rfl, rfl⟩
 
 private theorem emitURemConstPlan_eq {rs : List Ty}
     (n : Nat) (x : Arg K (.bits n)) (d : BitVec n) (outD nl : Nat)
@@ -756,15 +756,16 @@ private theorem emitURemConstPlan_eq {rs : List Ty}
         toTFlat e outD nl = p.wrap (toTFlat (k₁ p.res) p.outDepth nl)
     | none => emitURemConst n x d k₁ = none := by
   dsimp only [emitURemConstPlan, emitURemConst]
-  div_guards n, d, (d == 0#n), (exact ⟨k₁ (.imm 0#n), rfl, rfl⟩), {
-    cases findPow2Shift n d with
+  frecipe divGuardsR n d (d == 0#n)
+  · exact ⟨k₁ (.imm 0#n), rfl, rfl⟩
+  · cases findPow2Shift n d with
     | some m =>
       dsimp only
       by_cases hc : pow2ShiftCert n d m = true <;> simp only [hc, ↓reduceIte, Bool.false_eq_true]
       exact ⟨_, rfl, rfl⟩
     | none =>
       exact remFromDiv_wrap_eq n x d outD nl k₁ _ _
-        (emitUDivConstPlan_eq n x d outD nl (remKSub n x d k₁)) }
+        (emitUDivConstPlan_eq n x d outD nl (remKSub n x d k₁))
 
 private theorem emitSDivConstPlan_eq {rs : List Ty}
     (n : Nat) (x : Arg K (.bits n)) (d : BitVec n) (outD nl : Nat)
@@ -774,8 +775,9 @@ private theorem emitSDivConstPlan_eq {rs : List Ty}
         toTFlat e outD nl = p.wrap (toTFlat (k₁ p.res) p.outDepth nl)
     | none => emitSDivConst n x d k₁ = none := by
   dsimp only [emitSDivConstPlan, emitSDivConst]
-  div_guards n, d, (d == 0#n || d == BitVec.allOnes n), (exact ⟨k₁ x, rfl, rfl⟩), {
-    cases findSPow2Shift n d with
+  frecipe divGuardsR n d (d == 0#n || d == BitVec.allOnes n)
+  · exact ⟨k₁ x, rfl, rfl⟩
+  · cases findSPow2Shift n d with
     | some m =>
       dsimp only
       by_cases hc : sPow2Cert n d m = true <;> simp only [hc, ↓reduceIte, Bool.false_eq_true]
@@ -794,7 +796,7 @@ private theorem emitSDivConstPlan_eq {rs : List Ty}
             by_cases hc1 : (0 < d.toInt && m.toInt < 0) = true <;>
             by_cases hc2 : (d.toInt < 0 && 0 < m.toInt) = true <;>
             simp only [m, hs0, hc1, hc2, ↓reduceIte, Bool.false_eq_true] <;> exact ⟨_, rfl, rfl⟩
-        · simp only [hc, Bool.false_eq_true, ↓reduceIte] }
+        · simp only [hc, Bool.false_eq_true, ↓reduceIte]
 
 private theorem emitSRemConstPlan_eq {rs : List Ty}
     (n : Nat) (x : Arg K (.bits n)) (d : BitVec n) (outD nl : Nat)
@@ -804,20 +806,21 @@ private theorem emitSRemConstPlan_eq {rs : List Ty}
         toTFlat e outD nl = p.wrap (toTFlat (k₁ p.res) p.outDepth nl)
     | none => emitSRemConst n x d k₁ = none := by
   dsimp only [emitSRemConstPlan, emitSRemConst]
-  div_guards n, d, (d == 0#n || d == BitVec.allOnes n), (exact ⟨k₁ (.imm 0#n), rfl, rfl⟩),
-    (exact remFromDiv_wrap_eq n x d outD nl k₁ _ _
-      (emitSDivConstPlan_eq n x d outD nl (remKSub n x d k₁)))
+  frecipe divGuardsR n d (d == 0#n || d == BitVec.allOnes n)
+  · exact ⟨k₁ (.imm 0#n), rfl, rfl⟩
+  · exact remFromDiv_wrap_eq n x d outD nl k₁ _ _
+      (emitSDivConstPlan_eq n x d outD nl (remKSub n x d k₁))
 
-local macro "div_op_arm" b:ident "," d:ident "," hhTerm:term "," emitP:term : tactic => `(tactic| (
+local fc_recipe! divOpArmR (b d eqThm emitFn) := "
   dsimp only [flattenArgs, tupMapArg]
   cases hb : flattenArg $b with
   | var _ => dsimp only [divConstEmit]; rfl
   | imm $d =>
     dsimp only [divConstEmit]
-    have hh := $hhTerm
-    cases hpl : $emitP with
+    have hh := $eqThm n (flattenArg a) $d outD nl (fun res => k₁ (res, ()))
+    cases hpl : $emitFn n (flattenArg a) $d outD with
     | none => rw [hpl] at hh; rw [hh]; rfl
-    | some _ => rw [hpl] at hh; obtain ⟨_, he, htf⟩ := hh; rw [he]; exact htf))
+    | some _ => rw [hpl] at hh; obtain ⟨_, he, htf⟩ := hh; rw [he]; exact htf"
 
 private theorem toTFlat_divConstOp_eq {rs : List Ty} :
     {ts : List Ty} → (op : Op (Arg K) ts) →
@@ -832,25 +835,13 @@ private theorem toTFlat_divConstOp_eq {rs : List Ty} :
     dsimp only [divConstOp, flattenOp]
     cases code with
     | udiv n =>
-      rcases args with ⟨a, b, ⟨⟩⟩
-      div_op_arm b, d,
-        emitUDivConstPlan_eq n (flattenArg a) d outD nl (fun res => k₁ (res, ())),
-        emitUDivConstPlan n (flattenArg a) d outD
+      rcases args with ⟨a, b, ⟨⟩⟩; frecipe divOpArmR b d emitUDivConstPlan_eq emitUDivConstPlan
     | urem n =>
-      rcases args with ⟨a, b, ⟨⟩⟩
-      div_op_arm b, d,
-        emitURemConstPlan_eq n (flattenArg a) d outD nl (fun res => k₁ (res, ())),
-        emitURemConstPlan n (flattenArg a) d outD
+      rcases args with ⟨a, b, ⟨⟩⟩; frecipe divOpArmR b d emitURemConstPlan_eq emitURemConstPlan
     | sdiv n =>
-      rcases args with ⟨a, b, ⟨⟩⟩
-      div_op_arm b, d,
-        emitSDivConstPlan_eq n (flattenArg a) d outD nl (fun res => k₁ (res, ())),
-        emitSDivConstPlan n (flattenArg a) d outD
+      rcases args with ⟨a, b, ⟨⟩⟩; frecipe divOpArmR b d emitSDivConstPlan_eq emitSDivConstPlan
     | srem n =>
-      rcases args with ⟨a, b, ⟨⟩⟩
-      div_op_arm b, d,
-        emitSRemConstPlan_eq n (flattenArg a) d outD nl (fun res => k₁ (res, ())),
-        emitSRemConstPlan n (flattenArg a) d outD
+      rcases args with ⟨a, b, ⟨⟩⟩; frecipe divOpArmR b d emitSRemConstPlan_eq emitSRemConstPlan
     | _ => rfl
 
 private theorem flattenArgs_eq :
