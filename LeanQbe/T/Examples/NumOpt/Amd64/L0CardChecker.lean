@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.Native.Realize
+public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerImg
 public import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
 public import LeanQbe.T.Native.ExecConfig
@@ -13,7 +14,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Closed Host-Free x86-64 `byteSem` Realization of `bwenL0CardCheckerUnit` (`37` fns, `1` export)
+# Closed Host-Free x86-64 `byteSem` Realization of `bwenL0CardCheckerUnit` (`42` fns, `1` export)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`:
 - `bwenL0CardCheckerReal : Realization byteSem bwenL0CardCheckerUnit`
@@ -30,23 +31,27 @@ Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`:
 
 set_option autoImplicit false
 
+universe u
+
 namespace LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker
 
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
+open LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.Native
 open LeanQbe.T.Examples.NumOpt
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ArchimedeanLift
 open LeanQbe.T.Examples.GrindCheckers.Common
 
 public theorem bwenL0CardCheckerImg_ok :
     ImageOk bwenL0CardCheckerImg ["bwen_l0_card_check_bytes"] :=
   ImageOk.of_checkValidNat bwenL0CardCheckerImg.valid
 
-/-- Closed host-free x86-64 `byteSem` realization of `bwenL0CardCheckerUnit` (`37` fns,
+/-- Closed host-free x86-64 `byteSem` realization of `bwenL0CardCheckerUnit` (`42` fns,
 `abiClean`, `<= std3`, `@[expose]` for `runExec` discovery). -/
 @[expose, native_realization] public noncomputable def bwenL0CardCheckerReal :
     Realization byteSem bwenL0CardCheckerUnit :=
@@ -227,10 +232,182 @@ public theorem bwenL0CardCheckerX64_min_effect_rashomon_sound (workLen outLen : 
     (bwenL0CardCheckerReal.returns (P := bwenL0CardCheckerProc workLen outLen hout)
       List.mem_cons_self hdom hret) hrc
 
+/-- **Unfolded Machine-Level Omnisemantic `Wp` (`Eventually (byteStep1 bwenL0CardCheckerImg)`):**
+For EVERY SysV-conforming initial x86-64 machine state `s` and EVERY execution trace of the linked
+42-function AVX2 x86-64 bytes `bwenL0CardCheckerImg` at `"bwen_l0_card_check_bytes"`, execution
+halts cleanly at `st.pc = ra`, restores callee-saved registers & `rsp`, returns `rax ∈ {0, 1}`,
+and whenever `rax = 1`, the output bytes certify Best-`M` Rashomon global optimality over **EVERY
+`[ArchimedeanField R]`** (`ℝ^p`, `EXACT_K`, `COMP_DISTINCT`, `MIN_EFFECT`, `<= std3`)! -/
+public theorem bwenL0CardCheckerX64_wp_rashomon_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega)
+    {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {poolM : Nat}
+    {loVal hiVal : RVec P.p}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM : poolM = l0c1PoolM (cws.getD 3 0#64))
+    (houtFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen)
+    (hdom : bwenL0CardCheckerDom workLen outLen ins = true)
+    (baseAddr : Int64)
+    (hfit : baseAddr.toUInt64.toNat + bwenL0CardCheckerImg.text.size < 2 ^ 64)
+    (off : Nat)
+    (hent : bwenL0CardCheckerImg.entry? "bwen_l0_card_check_bytes" = some off)
+    (hoff : off < bwenL0CardCheckerImg.text.size)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : MachineData) (ra : Int64) (Rframe : Mem 64 → Prop)
+    (hconf : X64ConformingCall bwenL0CardCheckerImg baseAddr
+      (bwenL0CardCheckerAbi workLen outLen) ins inBufs scrBufs s ra maxNativeStack Rframe) :
+    Eventually (byteStep1 bwenL0CardCheckerImg baseAddr)
+      (fun st =>
+        st.pc = ra ∧
+        x64Machine.abi.calleeSavedOk s st.data ∧
+        x64Machine.abi.spRestored s st.data ∧
+        (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 1#64) ∧
+        (st.data.regs.get64 .rax = 1#64 →
+          ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+            (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64)
+            (poolLen : Nat)
+            (hVal : L0C1ValidProb P (fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64))
+              flagsBit nCompsBit.toNat
+              (fun j => if l0c1HasCompDist flagsBit then
+                (cws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat else 0)),
+            ArenaReadsOuts st.data.dmem scrBufs
+              (bwenL0CardCheckerAbi workLen outLen).outs #[outBs] ∧
+            bytes64 ows = outBs.take bwenOutHdrBytes ∧
+            bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
+            bytes64 pBetaWs =
+              (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+            cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+            cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+            cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+            1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+            ∀ {R : Type u} [ArchimedeanField R],
+              let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64)
+              let pool := decodePool P.p pHiWs pBetaWs poolLen
+              let L := toL0C1BwenProb P lam0 hVal loVal hiVal hlo hhi hcurv
+              (∀ a : Nat, a < pool.len →
+                L0C1FeasR (R := R) hVal loVal hiVal hlo hhi hcurv kBit.toNat (f64ValRat dminBit)
+                  (fun j => ArchimedeanField.ofRat (pool.beta a j)) ∧
+                L.objR (R := R) (fun j => ArchimedeanField.ofRat (pool.beta a j)) ≤
+                  ArchimedeanField.ofRat (R := R) (pool.pHi a)) ∧
+              (∀ β' : Fin P.p → R,
+                L0C1FeasR hVal loVal hiVal hlo hhi hcurv kBit.toNat (f64ValRat dminBit) β' →
+                (∀ a : Nat, a < pool.len →
+                  ¬ suppEqR β' (fun j => ArchimedeanField.ofRat (pool.beta a j))) →
+                pool.len = poolM ∧ 0 < poolM ∧
+                  ArchimedeanField.ofRat (R := R) (pool.pHi (poolM - 1)) - L.objR β' ≤
+                    ArchimedeanField.ofRat (f64ValRat tolBit) ∧
+                  L.objR (fun j => ArchimedeanField.ofRat (pool.beta (poolM - 1) j)) - L.objR β' ≤
+                    ArchimedeanField.ofRat (f64ValRat tolBit)) ∧
+              (∀ a : Nat, a < pool.len →
+                ∀ β' : Fin P.p → R,
+                  L0C1FeasR hVal loVal hiVal hlo hhi hcurv kBit.toNat (f64ValRat dminBit) β' →
+                  suppEqR β' (fun j => ArchimedeanField.ofRat (pool.beta a j)) →
+                  ArchimedeanField.ofRat (R := R) (pool.pHi a) - L.objR β' ≤
+                    ArchimedeanField.ofRat (f64ValRat tolBit) ∧
+                  L.objR (fun j => ArchimedeanField.ofRat (pool.beta a j)) - L.objR β' ≤
+                    ArchimedeanField.ofRat (f64ValRat tolBit))))
+      ⟨s, baseAddr + Int64.ofNat off⟩ := by
+  have hspec := bwenL0CardCheckerX64_spec workLen outLen hout
+  rcases hspec.2.2 with ⟨_, bound, hle, hM, _, hcall⟩
+  obtain ⟨R', hconfB⟩ := hconf.shrink_bound hle hM
+  have hev := hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB
+  exact eventually_weaken _ _ _ _
+    (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hq⟩, _⟩ =>
+      ⟨hpc, hcal, hsp, hq.1, fun hrc => by
+        obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+          poolLen, hVal, hO, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+          hpl1, hplM, hArch⟩ :=
+          l0_card_checker_rashomon_archimedean_of_post.{u} outLen hi hpBytes hdecP hlo hhi hcurv
+            hcBytes hpoolM houtFit hq hrc
+        dsimp only at hO; rw [hO] at houts
+        exact ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+          poolLen, hVal, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+          hpl1, hplM, hArch⟩⟩)
+    hev
+
+/-- **Unfolded Machine-Level Omnisemantic `Wp` (`Eventually (byteStep1 bwenL0CardCheckerImg)`):**
+`M = 1` Global Optimality over **EVERY `[ArchimedeanField R]`** (`ℝ^p`, `<= std3`)! -/
+public theorem bwenL0CardCheckerX64_wp_global_opt_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega)
+    {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM1 : l0c1PoolM (cws.getD 3 0#64) = 1)
+    (houtFit : bwenOutHdrBytes + 8 + 8 * P.p ≤ outLen)
+    (hdom : bwenL0CardCheckerDom workLen outLen ins = true)
+    (baseAddr : Int64)
+    (hfit : baseAddr.toUInt64.toNat + bwenL0CardCheckerImg.text.size < 2 ^ 64)
+    (off : Nat)
+    (hent : bwenL0CardCheckerImg.entry? "bwen_l0_card_check_bytes" = some off)
+    (hoff : off < bwenL0CardCheckerImg.text.size)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : MachineData) (ra : Int64) (Rframe : Mem 64 → Prop)
+    (hconf : X64ConformingCall bwenL0CardCheckerImg baseAddr
+      (bwenL0CardCheckerAbi workLen outLen) ins inBufs scrBufs s ra maxNativeStack Rframe) :
+    Eventually (byteStep1 bwenL0CardCheckerImg baseAddr)
+      (fun st =>
+        st.pc = ra ∧
+        x64Machine.abi.calleeSavedOk s st.data ∧
+        x64Machine.abi.spRestored s st.data ∧
+        (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 1#64) ∧
+        (st.data.regs.get64 .rax = 1#64 →
+          ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+            (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64)
+            (hVal : L0C1ValidProb P (fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64))
+              flagsBit nCompsBit.toNat
+              (fun j => if l0c1HasCompDist flagsBit then
+                (cws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat else 0)),
+            ArenaReadsOuts st.data.dmem scrBufs
+              (bwenL0CardCheckerAbi workLen outLen).outs #[outBs] ∧
+            bytes64 ows = outBs.take bwenOutHdrBytes ∧
+            bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take 8 ∧
+            bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8)).take (8 * P.p) ∧
+            cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+            cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+            cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+            ∀ {R : Type u} [ArchimedeanField R],
+              let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64)
+              let pool := decodePool P.p pHiWs pBetaWs 1
+              let L := toL0C1BwenProb P lam0 hVal loVal hiVal hlo hhi hcurv
+              L0C1FeasR (R := R) hVal loVal hiVal hlo hhi hcurv kBit.toNat (f64ValRat dminBit)
+                (fun j => ArchimedeanField.ofRat (pool.beta 0 j)) ∧
+              L.objR (R := R) (fun j => ArchimedeanField.ofRat (pool.beta 0 j)) ≤
+                ArchimedeanField.ofRat (R := R) (pool.pHi 0) ∧
+              ∀ β' : Fin P.p → R,
+                L0C1FeasR hVal loVal hiVal hlo hhi hcurv kBit.toNat (f64ValRat dminBit) β' →
+                ArchimedeanField.ofRat (R := R) (pool.pHi 0) - L.objR β' ≤
+                  ArchimedeanField.ofRat (f64ValRat tolBit) ∧
+                L.objR (fun j => ArchimedeanField.ofRat (pool.beta 0 j)) - L.objR β' ≤
+                  ArchimedeanField.ofRat (f64ValRat tolBit)))
+      ⟨s, baseAddr + Int64.ofNat off⟩ := by
+  have hspec := bwenL0CardCheckerX64_spec workLen outLen hout
+  rcases hspec.2.2 with ⟨_, bound, hle, hM, _, hcall⟩
+  obtain ⟨R', hconfB⟩ := hconf.shrink_bound hle hM
+  have hev := hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB
+  exact eventually_weaken _ _ _ _
+    (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hq⟩, _⟩ =>
+      ⟨hpc, hcal, hsp, hq.1, fun hrc => by
+        obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+          hVal, hO, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, hArch⟩ :=
+          l0_card_checker_global_opt_archimedean_of_post.{u} outLen hi hpBytes hdecP hlo hhi hcurv
+            hcBytes hpoolM1 houtFit hq hrc
+        dsimp only at hO; rw [hO] at houts
+        exact ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+          hVal, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, hArch⟩⟩)
+    hev
+
 #assert_std3 bwenL0CardCheckerReal
 #assert_std3 bwenL0CardCheckerX64_spec
 #assert_std3 bwenL0CardCheckerX64_rashomon_sound
 #assert_std3 bwenL0CardCheckerX64_global_opt_sound
 #assert_std3 bwenL0CardCheckerX64_min_effect_rashomon_sound
+#assert_std3 bwenL0CardCheckerX64_wp_rashomon_archimedean
+#assert_std3 bwenL0CardCheckerX64_wp_global_opt_archimedean
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker

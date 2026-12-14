@@ -18,10 +18,10 @@ meta import LeanQbe.T.Examples.NumOpt.Amd64.Convex.Flat
 /-!
 # Materialized Plan-Inlined `TFlatFn` Data Leaf for `NumOptL0C1` (`NumOpt.Amd64.L0CardChecker.Flat`)
 
-Materializes the `19` batched `B_tile = 16` `L0C1` proof-tree checker functions (`[18..37)` of
+Materializes the `24` batched `B_tile = 16` `L0C1` proof-tree checker functions (`[18..42)` of
 `bwenL0CardCheckerMod.inlinePlan l0c1InlPlan`, reusing the `18`-function `iv64.h` plan-inlined
-prefix `Convex.{fnSlice0,fnSlice1}` verbatim) into `10` exposed noncomputable `TFlatFn`
-slices (`fnSlice0..fnSlice9`) with per-function kernel `rfl` bridges for parallel `seg_cert!`.
+prefix `Convex.{fnSlice0,fnSlice1}` verbatim) into `12` exposed noncomputable `TFlatFn`
+slices (`fnSlice0..fnSlice11`) with per-function kernel `rfl` bridges for parallel `seg_cert!`.
 -/
 
 set_option autoImplicit false
@@ -54,6 +54,8 @@ inlines directed-rounding `f64_*_{hi,lo}` leaves into hot `L0C1` dual-tile kerne
   , ("l0c1_coord_conj_hi", ["f64_sub_hi"])
   , ("l0c1_tile_col_step", ["f64_mul_hi", "f64_add_hi", "f64_sub_lo", "f64_add_lo", "f64_sub_hi"])
   , ("l0c1_check_dual_tile", ["f64_add_hi", "f64_sub_lo", "f64_add_lo", "f64_sub_hi"])
+  , ("l0c1_eval_cj_top", ["f64_add_hi", "f64_sub_lo", "f64_add_lo", "f64_sub_hi", "f64_mul_hi"])
+  , ("l0c1_mc_fill_cj", ["f64_mul_hi", "f64_add_hi", "f64_sub_lo"])
   ]
 
 private theorem l0c1_inl_cons_eq (plan : InlPlan) (cands : List Fn) (fn fn' : Fn)
@@ -101,18 +103,19 @@ run_cmd do
   let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
   let modTy := Lean.mkConst ``LeanQbe.T.Module
   let (flatConsts, newFnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
-  if srcArr.size != 37 || newFnConsts.length != 19 then
+  if srcArr.size != 42 || newFnConsts.length != 24 then
     throwError "NumOpt.Amd64.L0CardChecker.Flat: sizes src={srcArr.size} new={newFnConsts.length}"
   let flatArr := flatConsts.toArray
   let newFnArr := newFnConsts.toArray
   let ivPfx : Name := `LeanQbe.T.Examples.NumOpt.Amd64.Convex.numOptFlatMod.fn
-  let mut fnArr : Array Lean.Expr := Array.mkEmpty 37
+  let mut fnArr : Array Lean.Expr := Array.mkEmpty 42
   for i in [:18] do
     fnArr := fnArr.push (Lean.mkConst (ivPfx ++ Name.mkSimple s!"f{i}"))
   for e in newFnArr do
     fnArr := fnArr.push e
   let slices : Array (Nat × Nat) :=
-    #[(0, 3), (3, 6), (6, 7), (7, 9), (9, 10), (10, 11), (11, 12), (12, 13), (13, 15), (15, 19)]
+    #[(0, 3), (3, 6), (6, 7), (7, 9), (9, 10), (10, 11),
+      (11, 12), (12, 14), (14, 16), (16, 18), (18, 21), (21, 24)]
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let mut fnParts : Array Lean.Expr :=
@@ -127,9 +130,9 @@ run_cmd do
       addCertDef fpNm listFlatTy (InlineMeta.mkListLit .zero flatTy fSub) false
       addCertDef fnNm listFnTy (InlineMeta.mkListLit 1 fnTy fnSub) false
       fnParts := fnParts.push (Lean.mkConst fnNm)
-    let mut candsArr : Array Lean.Expr := Array.mkEmpty 38
+    let mut candsArr : Array Lean.Expr := Array.mkEmpty 43
     let mut curCands := nilFnE
-    for i in [:37] do
+    for i in [:42] do
       candsArr := candsArr.push curCands
       curCands := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fnArr[i]! curCands
     candsArr := candsArr.push curCands
@@ -145,8 +148,8 @@ run_cmd do
     let mut restProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
     let mut restOut := nilFnE
     let mut restSrc := nilFnE
-    for revK in [:37] do
-      let i := 36 - revK
+    for revK in [:42] do
+      let i := 41 - revK
       let fFlatE := fnArr[i]!
       let fSrcE := srcArr[i]!
       let candsE := candsArr[i]!

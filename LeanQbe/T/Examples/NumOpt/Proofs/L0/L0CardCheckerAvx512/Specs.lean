@@ -14,9 +14,9 @@ meta import LeanQbe.T.Frontend.C0.ProjectElab
 # `NumOpt.Proofs.L0CardCheckerAvx512.Specs`: Hoisted Specs for `bwen_l0_card_checker_avx512.h`
 
 Reuses all canonical `L0C1` specs, layouts, and byte witnesses directly from
-`Proofs.L0CardChecker.Specs` while exposing the `21` functions of `bwen_l0_card_checker_avx512.h`
-(`l0c1_dot4_tile_v8`, the `19` shared `l0c1_*` / `bwen_l0_card_check_bytes` fns, and the EVEX-512
-`bwen_l0_card_check_v8_bytes` entrypoint) on top of `l0c1Iv64Specs` (`18` fns, `39` total).
+`Proofs.L0CardChecker.Specs` while exposing the `26` functions of `bwen_l0_card_checker_avx512.h`
+(`l0c1_dot4_tile_v8`, the `24` shared `l0c1_*` / `bwen_l0_card_check_bytes` fns, and the EVEX-512
+`bwen_l0_card_check_v8_bytes` entrypoint) on top of `l0c1Iv64Specs` (`18` fns, `44` total).
 -/
 
 set_option autoImplicit false
@@ -37,7 +37,9 @@ def l0CardCheckerAvx512Fns : List Fn :=
    l0c1_prob_bytes_size, l0c1_parse_prob_bytes, l0c1_work_bytes, l0c1_validate_prob,
    l0c1_half_conj_hi, l0c1_coord_conj_hi, l0c1_sparse_primal_upper, l0c1_pool_insert,
    l0c1_dot4_tile, l0c1_tile_prep, l0c1_tile_col_step, l0c1_check_dual_tile,
-   l0c1_screen_top, l0c1_step_branch, l0c1_step_sos1, l0c1_step_infeas_collapse,
+   l0c1_eval_cj_top, l0c1_apply_screen_ops, l0c1_screen_top,
+   l0c1_mc_prep_cuts, l0c1_mc_fill_cj, l0c1_step_multicut,
+   l0c1_step_branch, l0c1_step_sos1, l0c1_step_infeas_collapse,
    l0c1_step_buffer_leaf, l0c1_replay_stream, bwen_l0_card_check_bytes,
    bwen_l0_card_check_v8_bytes]
 

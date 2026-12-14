@@ -436,7 +436,121 @@ static bool test_hostile_tampering_v8(void) {
     std::vector<u8> c(w.size() * 8); std::memcpy(c.data(), w.data(), c.size());
     if (!check_reject("bogus_screen", c)) return false;
   }
-  std::printf("PASS hostile_tampering_v8 (12/12 attacks rejected rc=0)\n");
+  /* H13..H21: EL0PS-1 / EL0PS-2 / EL0PS-4 hostile opcode tampering attacks (EVEX-512) */
+  {
+    u64 n8 = 8, p6 = 6, K2 = 2, M1 = 1;
+    f64 X6[48] = {
+      1,0,0,0,0,0,0,0,  0,1,0,0,0,0,0,0,  0,0,1,0,0,0,0,0,
+      0,0,0,1,0,0,0,0,  0,0,0,0,1,0,0,0,  0,0,0,0,0,1,0,0
+    };
+    f64 y6[8] = {2.0, 1.8, 1.5, 0.4, 0.2, 0.1, 0.0, 0.0};
+    f64 lo6[6] = {0,0,0,0,0,0}, hi6[6] = {10,10,10,10,10,10};
+    f64 lp6[6] = {0,0,0,0,0,0}, ln6[6] = {0,0,0,0,0,0};
+    f64 rho6[6] = {1e-2,1e-2,1e-2,1e-2,1e-2,1e-2};
+    u64 cid6[6] = {0, 0, 1, 1, 2, 2};
+    auto pbuf6 = make_prob_buf(n8, p6, X6, y6, lo6, hi6, lp6, ln6, rho6);
+    auto rej6 = [&](const char *nm, const std::vector<u64> &w) -> bool {
+      std::vector<u8> c(w.size() * 8);
+      std::memcpy(c.data(), w.data(), c.size());
+      u64 wn = l0c1_work_bytes(n8, p6, M1, p6 + 2ULL);
+      std::vector<u8> wk(wn + 64ULL, 0);
+      u64 rc = bwen_l0_card_check_v8_bytes(pbuf6.data(), pbuf6.size(), c.data(), c.size(),
+                                           wk.data(), wn);
+      if (rc != 0ULL || rd_u64(wk.data(), 0) != 0ULL) {
+        std::printf("FAIL hostile_v8 '%s': ACCEPTED!\n", nm);
+        return false;
+      }
+      return true;
+    };
+    auto ihdr = [&](std::vector<u64> &w, bool cd, u64 nev) -> size_t {
+      w[0] = L0C1_MAGIC; w[1] = L0C1_VERSION;
+      f64 tol = 100.0; std::memcpy(&w[2], &tol, 8);
+      w[3] = (cd ? L0C1_FLAG_COMP_DISTINCT : 0ULL) | (1ULL << 8ULL) | (4ULL << 16ULL);
+      w[4] = K2; w[5] = 0ULL; w[6] = cd ? 3ULL : 0ULL; w[7] = nev;
+      if (cd) for (u64 j = 0; j < p6; ++j) w[8 + p6 + j] = cid6[j];
+      size_t o = 8 + p6 + (cd ? p6 : 0);
+      w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL;
+      w[o + 2] = 0ULL; f64 v = 2.0; std::memcpy(&w[o + 3], &v, 8);
+      return o + 4;
+    };
+    {
+      std::vector<u64> w(8 + p6 + 4 + 4 + n8 + 2 + n8, 0);
+      size_t o = ihdr(w, false, 3ULL);
+      w[o] = L0C1_OP_SCREEN; w[o + 1] = 0ULL; w[o + 2] = 1ULL;
+      w[o + 3] = (L0C1_SCR_KIND_FIX1 << 32ULL) | 5ULL; o += 4 + n8;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej6("bogus_screen_fix1", w)) return false;
+    }
+    {
+      std::vector<u64> w(8 + 2 * p6 + 4 + 4 + n8 + 2 + n8, 0);
+      size_t o = ihdr(w, true, 3ULL);
+      w[o] = L0C1_OP_SCREEN; w[o + 1] = 0ULL; w[o + 2] = 1ULL;
+      w[o + 3] = (L0C1_SCR_KIND_MP_COMP << 32ULL) | (0ULL << 16ULL) | 2ULL; o += 4 + n8;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej6("bogus_screen_mp_comp", w)) return false;
+    }
+    {
+      std::vector<u64> w(8 + 2 * p6 + 4 + 4 + n8 + 2 + n8, 0);
+      size_t o = ihdr(w, true, 3ULL);
+      w[o] = L0C1_OP_SCREEN; w[o + 1] = 0ULL; w[o + 2] = 1ULL;
+      w[o + 3] = (L0C1_SCR_KIND_MP_DOM0 << 32ULL) | 1ULL; o += 4 + n8;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej6("bogus_screen_mp_dom0", w)) return false;
+    }
+    {
+      std::vector<u64> w(8 + p6 + 4 + 4 + 2 + n8, 0);
+      size_t o = ihdr(w, false, 3ULL);
+      w[o] = L0C1_OP_RESCREEN_MU; w[o + 1] = 0ULL; w[o + 2] = 1ULL; w[o + 3] = 5ULL; o += 4;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej6("orphan_rescreen_mu", w)) return false;
+    }
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + 2 * n8, 0);
+      size_t o = ihdr(w, false, 2ULL);
+      w[o] = L0C1_OP_MULTICUT_PRUNE; w[o + 1] = 0ULL; w[o + 2] = 2ULL;
+      w[o + 3] = L0C1_WEIGHT_ONE; w[o + 4] = L0C1_WEIGHT_ONE;
+      if (!rej6("multicut_bad_weight_sum", w)) return false;
+    }
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 17 + 17 * n8, 0);
+      size_t o = ihdr(w, false, 2ULL);
+      w[o] = L0C1_OP_MULTICUT_PRUNE; w[o + 1] = 0ULL; w[o + 2] = 17ULL;
+      for (u64 t = 0; t < 16; ++t) w[o + 3 + t] = L0C1_WEIGHT_ONE / 32ULL;
+      w[o + 3 + 16] = L0C1_WEIGHT_ONE - 16ULL * (L0C1_WEIGHT_ONE / 32ULL);
+      if (!rej6("multicut_T_gt_16", w)) return false;
+    }
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + 2 * n8, 0);
+      size_t o = ihdr(w, false, 2ULL);
+      f64 tight = 1e-6; std::memcpy(&w[2], &tight, 8);
+      w[o] = L0C1_OP_MULTICUT_PRUNE; w[o + 1] = 0ULL; w[o + 2] = 2ULL;
+      w[o + 3] = L0C1_WEIGHT_ONE / 2ULL;
+      w[o + 4] = L0C1_WEIGHT_ONE - (L0C1_WEIGHT_ONE / 2ULL);
+      if (!rej6("multicut_gap_above_tol", w)) return false;
+    }
+    {
+      std::vector<u64> w(8 + p6 + 4 + 4 + 2 + 1 + 2 * n8 + 2 + n8, 0);
+      size_t o = ihdr(w, false, 3ULL);
+      w[o] = L0C1_OP_MULTICUT_SCREEN; w[o + 1] = 0ULL; w[o + 2] = 2ULL; w[o + 3] = 1ULL;
+      w[o + 4] = L0C1_WEIGHT_ONE / 2ULL;
+      w[o + 5] = L0C1_WEIGHT_ONE - (L0C1_WEIGHT_ONE / 2ULL);
+      w[o + 6] = (L0C1_SCR_KIND_FIX1 << 32ULL) | 4ULL; o += 7 + 2 * n8;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej6("multicut_screen_bogus_fix1", w)) return false;
+    }
+    {
+      std::vector<u64> w(8 + 2 * p6 + 4 + 5 + n8 + 2 + n8, 0);
+      size_t o = ihdr(w, true, 3ULL);
+      w[o] = L0C1_OP_SCREEN; w[o + 1] = 0ULL; w[o + 2] = 2ULL;
+      w[o + 3] = (L0C1_SCR_KIND_MP_COMP << 32ULL) | (0ULL << 16ULL) | 0ULL;
+      w[o + 4] = (L0C1_SCR_KIND_MP_DOM0 << 32ULL) | 1ULL;
+      f64 th_big = 2.0; std::memcpy(&w[o + 5], &th_big, 8);
+      o += 5 + n8;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej6("same_screen_mp_comp_then_mp_dom0", w)) return false;
+    }
+  }
+  std::printf("PASS hostile_tampering_v8 (21/21 attacks rejected rc=0)\n");
   return true;
 }
 

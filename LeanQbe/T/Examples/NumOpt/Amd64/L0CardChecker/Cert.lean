@@ -11,13 +11,14 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S0
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S1
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S2
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S3
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S4
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` & 3 Directive Slices (`NumOpt.Amd64.L0CardChecker.Cert`)
 
-Assembles `bwenL0CardCheckerCert` (`37` fns: reuses `Convex.{cert00,cert01}` for the `18`
-`iv64.h` functions plus `10` `L0C1` cert shards `certL0c1_0..certL0c1_9`, grouped into `3`
+Assembles `bwenL0CardCheckerCert` (`42` fns: reuses `Convex.{cert00,cert01}` for the `18`
+`iv64.h` functions plus `12` `L0C1` cert shards `certL0c1_0..certL0c1_11`, grouped into `3`
 directive slices `dsL0c1_0..dsL0c1_2`).
 -/
 
@@ -34,11 +35,11 @@ open LeanQbe.T.Examples.NumOpt.Src
 
 @[expose] public noncomputable def gL0c1_1 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [certL0c1_3, certL0c1_4, certL0c1_5, certL0c1_6]
+  [certL0c1_3, certL0c1_4, certL0c1_5, certL0c1_6, certL0c1_7]
 
 @[expose] public noncomputable def gL0c1_2 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [certL0c1_7, certL0c1_8, certL0c1_9]
+  [certL0c1_8, certL0c1_9, certL0c1_10, certL0c1_11]
 
 @[expose] public noncomputable def l0c1Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
