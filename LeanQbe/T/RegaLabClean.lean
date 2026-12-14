@@ -21,15 +21,46 @@ namespace Rega
 
 section Labels
 variable {I : Isa}
-public theorem NoLab.nil : NoLab I [] := fun _ h => nomatch h
+public theorem NoLab.nil : NoLab I [] := fun _ h => by cases h
 public theorem NoLab.append {a b : List I.Directive} (ha : NoLab I a) (hb : NoLab I b) :
     NoLab I (a ++ b) := fun l h => (List.mem_append.mp h).elim (ha l) (hb l)
 
 /-! ### Split-free / `simp`-free option & result combinators -/
 private theorem none_some_elim {α : Type} {x : α} {P : Prop}
-    (h : (none : Option α) = some x) : P := nomatch h
+    (h : (none : Option α) = some x) : P := by cases h
 private theorem err_ok_elim {α ε : Type} {e : ε} {x : α} {P : Prop}
-    (h : (Except.error e : Except ε α) = .ok x) : P := nomatch h
+    (h : (Except.error e : Except ε α) = .ok x) : P := by cases h
+
+private theorem orElse3_elim {α : Type} {P : Prop} {a1 a2 a3 : Option α} {v : α}
+    (h : (a1 <|> a2 <|> a3) = some v)
+    (h1 : a1 = some v → P) (h2 : a2 = some v → P) (h3 : a3 = some v → P) : P := by
+  cases a1 with | some _ => exact h1 h | none =>
+  cases a2 with | some _ => exact h2 h | none => exact h3 h
+
+private theorem orElse6_elim {α : Type} {P : Prop} {a1 a2 a3 a4 a5 a6 : Option α} {v : α}
+    (h : (a1 <|> a2 <|> a3 <|> a4 <|> a5 <|> a6) = some v)
+    (h1 : a1 = some v → P) (h2 : a2 = some v → P) (h3 : a3 = some v → P)
+    (h4 : a4 = some v → P) (h5 : a5 = some v → P) (h6 : a6 = some v → P) : P := by
+  cases a1 with | some _ => exact h1 h | none =>
+  cases a2 with | some _ => exact h2 h | none =>
+  cases a3 with | some _ => exact h3 h | none =>
+  cases a4 with | some _ => exact h4 h | none =>
+  cases a5 with | some _ => exact h5 h | none => exact h6 h
+
+private theorem orElse6_tail {α : Type} {P : Prop} {a1 a2 a3 a4 a5 a6 rest : Option α} {v : α}
+    (h : (a1 <|> a2 <|> a3 <|> a4 <|> a5 <|> a6 <|> rest) = some v)
+    (h1 : a1 = some v → P) (h2 : a2 = some v → P) (h3 : a3 = some v → P)
+    (h4 : a4 = some v → P) (h5 : a5 = some v → P) (h6 : a6 = some v → P)
+    (hr : rest = some v → P) : P := by
+  cases a1 with | some _ => exact h1 h | none =>
+  cases a2 with | some _ => exact h2 h | none =>
+  cases a3 with | some _ => exact h3 h | none =>
+  cases a4 with | some _ => exact h4 h | none =>
+  cases a5 with | some _ => exact h5 h | none =>
+  cases a6 with | some _ => exact h6 h | none => exact hr h
+private theorem ite_bool_elim {α : Type} {b : Bool} {t e r : α} {P : Prop}
+    (h : (if b then t else e) = r) (ht : t = r → P) (he : e = r → P) : P := by
+  cases b with | true => exact ht h | false => exact he h
 private theorem some_fst_eq {α β : Type} {a₁ a₂ : α} {b₁ b₂ : β}
     (h : (some (a₁, b₁) : Option (α × β)) = some (a₂, b₂)) : a₁ = a₂ :=
   congrArg Prod.fst (Option.some.inj h)
@@ -52,9 +83,9 @@ private theorem or_same_bind {α β : Type} {o₁ o₂ : Option α} {f : α → 
 private theorem map_clean {α β : Type} {o : Option α} {f : α → List I.Directive × β}
     {c : List I.Directive} {b : β} (h : o.map f = some (c, b))
     (hk : ∀ a, o = some a → NoLab I (f a).1) : NoLab I c := by
-  cases ho : o with
-  | none => rw [ho] at h; exact none_some_elim h
-  | some a => rw [ho] at h; rw [← some_fst_eq h]; exact hk a ho
+  cases o with
+  | none => exact none_some_elim h
+  | some a => rw [← some_fst_eq h]; exact hk a rfl
 private theorem map_clean2 {α₁ α₂ β : Type} {o : Option (α₁ × α₂)}
     {f : α₁ × α₂ → List I.Directive × β} {c : List I.Directive} {b : β}
     (h : o.map f = some (c, b))
@@ -69,11 +100,11 @@ private theorem map1_clean {β γ : Type} {o : Option (List I.Directive × β)}
     {f : List I.Directive × β → List I.Directive × γ} {c : List I.Directive} {g : γ}
     (hf : ∀ p, (f p).1 = p.1) (h : o.map f = some (c, g))
     (hk : ∀ b, o = some (c, b) → NoLab I c) : NoLab I c := by
-  cases ho : o with
-  | none => rw [ho] at h; exact none_some_elim h
+  cases o with
+  | none => exact none_some_elim h
   | some p =>
-    rcases p with ⟨c₀, b₀⟩; rw [ho] at h
-    have hc : c₀ = c := (hf (c₀, b₀)).symm.trans (some_fst_eq h); subst hc; exact hk b₀ ho
+    rcases p with ⟨c₀, b₀⟩
+    have hc : c₀ = c := (hf (c₀, b₀)).symm.trans (some_fst_eq h); subst hc; exact hk b₀ rfl
 private theorem map2_clean {B1 γ : Type} {o : Option (List I.Directive × B1)}
     {f : List I.Directive × B1 → List I.Directive × γ} {c : List I.Directive} {g : γ}
     (h : o.map f = some (c, g)) (hk : ∀ b, o = some (c, b) → NoLab I c)
@@ -162,10 +193,13 @@ theorem execMove_clean {nslots : Nat} {saved : List I.Reg} {mv : I.Move} {st st'
   | vst w i s => rw [← some_fst_eq (ite_none_eq h).2]; exact hcl.vslotSt w i s
 theorem execMoves_clean {nslots : Nat} {saved : List I.Reg} {deadHint : Bool} :
     ∀ {mvs : List I.Move} {st st' : SymState I} {c : List I.Directive},
-    execMoves I nslots saved mvs st deadHint = some (c, st') → NoLab I c
-  | [], _, _, _, h => by rw [← some_fst_eq h]; exact NoLab.nil
-  | _ :: _, _, _, _, h => bind_some2 h fun _ _ h1 h2 =>
-      map_clean2 h2 fun _ _ h3 => (execMove_clean hcl h1).append (execMoves_clean h3)
+    execMoves I nslots saved mvs st deadHint = some (c, st') → NoLab I c := by
+  intro mvs; induction mvs with
+  | nil => intro _ _ _ h; rw [← some_fst_eq h]; exact NoLab.nil
+  | cons _ _ ih =>
+    intro _ _ _ h
+    exact bind_some2 h fun _ _ h1 h2 =>
+      map_clean2 h2 fun _ _ h3 => (execMove_clean hcl h1).append (ih h3)
 public theorem stepPre_clean {h : I.Hints} {ip : Nat} {st st' : SymState I} {c : List I.Directive}
     (hs : stepPre I h ip st = some (c, st')) : NoLab I c := by
   dsimp only [stepPre] at hs; cases hp : h.pre.find? ip with
@@ -175,24 +209,26 @@ public theorem stepPre_clean {h : I.Hints} {ip : Nat} {st st' : SymState I} {c :
     exact (execMoves_clean hcl h1).append hcl.clearFlags
 theorem execShufMoves_clean {nslots : Nat} {saved : List I.Reg} {deadHint : Bool} :
     ∀ {mvs : List (ShufMove I.Reg I.VReg I.Cond)} {st st' : SymState I} {c : List I.Directive},
-    execShufMoves I nslots saved mvs st deadHint = some (c, st') → NoLab I c
-  | [], _, _, _, h => by rw [← some_fst_eq h]; exact NoLab.nil
-  | mv :: _, st, _, _, h =>
-    bind_some2 h fun c1 _ h1 h2 => map_clean2 h2 fun _ _ h3 => by
-      refine NoLab.append ?_ (execShufMoves_clean h3)
-      cases mv with
-      | base _ => exact execMove_clean hcl h1
-      | rematAdd x _ _ _ =>
-        dsimp only [execShufMove] at h1; replace h1 := (ite_none_eq h1).2
-        cases hd : st.defs.find? x with
-        | none => rw [hd] at h1; exact none_some_elim h1
-        | some df =>
-          rw [hd] at h1
-          cases df with
-          | addImm64 _ _ =>
-            exact bind_some (ite_else_none_eq h1).2 fun _ _ hrm =>
-              map_clean hrm fun _ hr => rematAddImm64_clean hcl hr
-          | _ => exact none_some_elim h1
+    execShufMoves I nslots saved mvs st deadHint = some (c, st') → NoLab I c := by
+  intro mvs; induction mvs with
+  | nil => intro _ _ _ h; rw [← some_fst_eq h]; exact NoLab.nil
+  | cons mv _ ih =>
+    intro st _ _ h
+    refine bind_some2 h fun c1 _ h1 h2 => map_clean2 h2 fun _ _ h3 => ?_
+    refine NoLab.append ?_ (ih h3)
+    cases mv with
+    | base _ => exact execMove_clean hcl h1
+    | rematAdd x _ _ _ =>
+      dsimp only [execShufMove] at h1; replace h1 := (ite_none_eq h1).2
+      cases hd : st.defs.find? x with
+      | none => rw [hd] at h1; exact none_some_elim h1
+      | some df =>
+        rw [hd] at h1
+        cases df with
+        | addImm64 _ _ =>
+          exact bind_some (ite_else_none_eq h1).2 fun _ _ hrm =>
+            map_clean hrm fun _ hr => rematAddImm64_clean hcl hr
+        | _ => exact none_some_elim h1
 public theorem shuffle_clean {nslots : Nat} {saved : List I.Reg} {st st' : SymState I}
     {tgts : List (SymArg × I.Loc)} {deadHint : Bool} {c : List I.Directive}
     (hs : shuffle I nslots saved st tgts deadHint = some (c, st')) : NoLab I c := by
@@ -207,12 +243,15 @@ public theorem shuffle_clean {nslots : Nat} {saved : List I.Reg} {st st' : SymSt
       exact execShufMoves_clean hcl hex
   | true => rw [hall] at hs; rw [← some_fst_eq hs]; exact NoLab.nil
 theorem canonAbiCode_clean : ∀ {ts : List Ty} (locs : Tup (AbiReg I.Reg I.VReg) ts)
-    (sk : List Bool), NoLab I (canonAbiCode I locs sk)
-  | [], (), _ => NoLab.nil
-  | _ :: _, (.gpr _, locs), sk => by
-    dsimp only [canonAbiCode]; refine NoLab.append ?_ (canonAbiCode_clean locs sk.tail)
-    cases sk.headD false; exact hcl.canonAbi _ _; exact NoLab.nil
-  | _ :: _, (.vec _, locs), sk => canonAbiCode_clean locs sk.tail
+    (sk : List Bool), NoLab I (canonAbiCode I locs sk) := by
+  intro ts; induction ts with
+  | nil => intro _ _; exact NoLab.nil
+  | cons _ _ ih =>
+    intro locs sk; rcases locs with ⟨l, locs⟩; cases l with
+    | gpr _ =>
+      dsimp only [canonAbiCode]; refine NoLab.append ?_ (ih locs sk.tail)
+      cases sk.headD false; exact hcl.canonAbi _ _; exact NoLab.nil
+    | vec _ => exact ih locs sk.tail
 theorem restoreCsList_clean : ∀ (base : Nat) (rs : List I.Reg), NoLab I (restoreCsList I base rs)
   | _, [] => NoLab.nil | _, _ :: rs => (hcl.slotLd _ _).append (restoreCsList_clean _ rs)
 theorem saveCsList_clean : ∀ (base : Nat) (rs : List I.Reg), NoLab I (saveCsList I base rs)
@@ -540,6 +579,8 @@ private theorem tryFuseCmp_clean {st : SymState I} {vh : VariantHint} {sig ts : 
     {scrOut : List (I.Reg × BitVec 64)} {saOut : Option (ScrAddr I.Reg)}
     (h : tryFuseCmp I st vh code args dsts = some (c, cl, fl, ex, iz, scrOut, saOut)) :
     NoLab I c := by
+  have bot : (none : Option _) = some (c, cl, fl, ex, iz, scrOut, saOut) → NoLab I c :=
+    none_some_elim
   revert args dsts h
   induction code with
   | cmp co ty mty _ =>
@@ -548,53 +589,54 @@ private theorem tryFuseCmp_clean {st : SymState I} {vh : VariantHint} {sig ts : 
       cases mty with
       | bool =>
         intro args dsts h; rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-        dsimp only [tryFuseCmp] at h; replace h := (ite_none_eq h).2
-        refine or_some h (fun ht => ?_) fun h => ?_
-        · refine map3_clean (ite_else_none_eq ht).2 fun _ ht' => ?_
-          cases a with
-          | var _ => cases b with
-            | imm _ => exact tryTestFuse_clean hcl (ite_else_none_eq ht').2
-            | var _ => exact none_some_elim ht'
-          | imm _ => cases b with
-            | var _ => exact tryTestFuse_clean hcl (ite_else_none_eq ht').2
-            | imm _ => exact none_some_elim ht'
-        refine or_some h (fun he => ?_) fun h => ?_
-        · cases a <;> cases b <;>
-            first | exact tryExtCmp_clean hcl he | exact tryExtCmp2_clean hcl he
-                  | exact none_some_elim he
-        refine or_some h (fun hm => ?_) fun h => ?_
-        · refine or_some hm (fun h1 => ?_) (fun h2 => ?_)
-          · cases a with | imm _ => exact none_some_elim h1 | var x =>
-              refine map4_clean h1 (fun _ => tryCmpMemVarAddrScr_clean hcl) fun d cl0 _ _ => ?_
-              dsimp only; cases toSymArg I (.bits n) b
-              · rfl
-              · exact cmpMemRes_fst st co n _ _ pd d cl0
-          · cases b with | imm _ => exact none_some_elim h2 | var y =>
-              refine map4_clean h2 (fun _ => tryCmpMemVarAddrScr_clean hcl) fun d cl0 _ _ => ?_
-              dsimp only; cases toSymArg I (.bits n) a
-              · rfl
-              · exact cmpMemRes_fst st co.swap n _ _ pd d cl0
-        refine or_some h (fun hs => ?_) fun h => ?_
-        · cases a with | imm _ => exact none_some_elim hs | var _ =>
-            cases b with | imm _ => exact none_some_elim hs | var _ =>
-              exact map3_clean hs fun _ hgo => shiftCmpGo_clean hcl hgo
-        exact or_some h
+        dsimp only [tryFuseCmp] at h
+        refine orElse6_elim (ite_none_eq h).2
+          (fun ht => map3_clean (ite_else_none_eq ht).2 fun _ ht' => by
+            cases a with
+            | var _ => cases b with
+              | imm _ => exact tryTestFuse_clean hcl (ite_else_none_eq ht').2
+              | var _ => exact none_some_elim ht'
+            | imm _ => cases b with
+              | var _ => exact tryTestFuse_clean hcl (ite_else_none_eq ht').2
+              | imm _ => exact none_some_elim ht')
+          (fun he => by
+            cases a <;> cases b <;>
+              first | exact tryExtCmp_clean hcl he | exact tryExtCmp2_clean hcl he
+                    | exact bot he)
+          (fun hm => or_some hm
+            (fun h1 => by
+              cases a with | imm _ => exact bot h1 | var _ =>
+                refine map4_clean h1 (fun _ => tryCmpMemVarAddrScr_clean hcl) fun d cl0 _ _ => ?_
+                dsimp only; cases toSymArg I (.bits n) b
+                · rfl
+                · exact cmpMemRes_fst st co n _ _ pd d cl0)
+            (fun h2 => by
+              cases b with | imm _ => exact bot h2 | var _ =>
+                refine map4_clean h2 (fun _ => tryCmpMemVarAddrScr_clean hcl) fun d cl0 _ _ => ?_
+                dsimp only; cases toSymArg I (.bits n) a
+                · rfl
+                · exact cmpMemRes_fst st co.swap n _ _ pd d cl0))
+          (fun hs => by
+            cases a with | imm _ => exact bot hs | var _ =>
+              cases b with | imm _ => exact bot hs | var _ =>
+                exact map3_clean hs fun _ hgo => shiftCmpGo_clean hcl hgo)
           (fun hwz => map6_clean hwz fun _ hwz' => tryWidenZextCmp_clean hcl hwz')
           (fun hxf => map3_clean hxf fun _ hxf' => tryExtFuseCmp_clean hcl hxf')
-      | _ => intro _ _ h; exact none_some_elim h
-    | _ => intro _ _ h; exact none_some_elim h
-  | _ => intro _ _ h; exact none_some_elim h
+      | _ => intro _ _ h; exact bot h
+    | _ => intro _ _ h; exact bot h
+  | _ => intro _ _ h; exact bot h
 private theorem tryLoadSext_clean {st : SymState I} {vh : VariantHint} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig} {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
     {c : List I.Directive} {cl : FlagMask}
     {scrOut : List (I.Reg × BitVec 64)} {saOut : Option (ScrAddr I.Reg)}
     (h : tryLoadSext I st vh code args dsts = some (c, cl, scrOut, saOut)) : NoLab I c := by
+  have bot : (none : Option _) = some (c, cl, scrOut, saOut) → NoLab I c := none_some_elim
   revert args dsts h
   induction code with
   | sext m n =>
     intro args dsts h; rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-    cases a with | imm _ => exact none_some_elim h | var x =>
-      cases d0 with | vec _ => exact none_some_elim h | gpr rd =>
+    cases a with | imm _ => exact bot h | var x =>
+      cases d0 with | vec _ => exact bot h | gpr rd =>
         refine findMemBits h fun _ _ hm => or_some (ite_else_none_eq hm).2
           (fun h1 => bind_some h1 fun _ hfn ha =>
             (tryAddr_some ha).elim fun _ h2 => hcl.loadSextAddrScr _ _ _ _ _ _ _ _ _ _ _ hfn h2)
@@ -606,7 +648,7 @@ private theorem tryLoadSext_clean {st : SymState I} {vh : VariantHint} {sig ts :
               (fun ha => (tryAddr_some ha).elim fun _ h2 => hcl.loadSext _ _ _ _ _ _ h2)
               (fun hz => with_tryAddrZext hz fun _ _ _ _ h2 =>
                 hcl.loadSextZextIdx _ _ _ _ _ _ _ _ _ h2)
-  | _ => intro _ _ h; exact none_some_elim h
+  | _ => intro _ _ h; exact bot h
 private theorem tryTestSlot_clean {h' : I.Hints} {st : SymState I} {neg : Bool} {n t : Nat}
     {pd : PDst I.Reg I.VReg I.Cond .bool} {c : List I.Directive} {cl : FlagMask}
     (h : tryTestSlot I h' st neg n t pd = some (c, cl)) : NoLab I c := by
@@ -647,6 +689,13 @@ private theorem trySlotOp_clean {h' : I.Hints} {st : SymState I} {sig ts : List 
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig} {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
     {c : List I.Directive} {cl : FlagMask} {iz z : Bool} {fl : Option FlagFact} {ex : Option I.Cond}
     (h : trySlotOp I h' st code args dsts = some (c, cl, iz, z, fl, ex)) : NoLab I c := by
+  have bot : (none : Option _) = some (c, cl, iz, z, fl, ex) → NoLab I c := none_some_elim
+  have halu : ∀ (n : Nat) (op : OpCode [.bits n, .bits n] [.bits n]) (a b : Arg VNat (.bits n))
+      (rd : I.Reg),
+      ((tryAluSlot I h' st n op a b rd).map fun x =>
+        (x.1, x.2.1, x.2.2, x.2.2, killFlags I x.2.1 st.flags, none)) =
+      some (c, cl, iz, z, fl, ex) → NoLab I c := fun _ _ _ _ _ ha =>
+    map3_clean ha fun _ hs => tryAluSlot_clean hcl hs
   revert args dsts h
   induction code with
   | cmp co ty mty _ =>
@@ -656,47 +705,49 @@ private theorem trySlotOp_clean {h' : I.Hints} {st : SymState I} {sig ts : List 
       | bool =>
         intro args dsts h; rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
         dsimp only [trySlotOp] at h; refine map5_clean (ite_none_eq h).2 fun _ hs => ?_
-        refine or_some hs (fun ht => ?_) fun hs => ?_
-        · refine map2_clean (ite_else_none_eq ht).2 fun _ ht' => ?_
-          cases a with
-          | var _ => cases b with
-            | imm _ => exact tryTestSlot_clean hcl (ite_else_none_eq ht').2
-            | var _ => exact none_some_elim ht'
-          | imm _ => cases b with
-            | var _ => exact tryTestSlot_clean hcl (ite_else_none_eq ht').2
-            | imm _ => exact none_some_elim ht'
-        refine or_some hs (fun he => ?_) fun hm => ?_
-        · cases a with
-          | var _ => cases b with
-            | imm _ => exact map2_clean he fun _ h1 => tryExtSlot_clean hcl h1
-            | var _ => exact none_some_elim he
-          | imm _ => cases b with
-            | var _ => exact map2_clean he fun _ h1 => tryExtSlot_clean hcl h1
-            | imm _ => exact none_some_elim he
-        · refine or_some (ite_none_eq hm).2 (fun h1 => ?_) (fun h2 => ?_)
-          · cases a with | imm _ => exact none_some_elim h1 | var x =>
-              refine bind_some h1 fun _ _ hk => ?_; obtain ⟨_, hk'⟩ := tryArg_some hk
-              refine map2_clean hk' (fun _ hcm => hcl.cmpMem _ _ _ _ _ _ _ hcm) fun d cl0 => ?_
-              dsimp only; cases toSymArg I (.bits n) b
-              · rfl
-              · exact cmpMemRes_fst st co n _ _ pd d cl0
-          · cases b with | imm _ => exact none_some_elim h2 | var y =>
-              refine bind_some h2 fun _ _ hk => ?_; obtain ⟨_, hk'⟩ := tryArg_some hk
-              refine map2_clean hk' (fun _ hcm => hcl.cmpMem _ _ _ _ _ _ _ hcm) fun d cl0 => ?_
-              dsimp only; cases toSymArg I (.bits n) a
-              · rfl
-              · exact cmpMemRes_fst st co.swap n _ _ pd d cl0
-      | _ => intro _ _ h; exact none_some_elim h
-    | _ => intro _ _ h; exact none_some_elim h
+        refine orElse3_elim hs
+          (fun ht => map2_clean (ite_else_none_eq ht).2 fun _ ht' => by
+            cases a with
+            | var _ => cases b with
+              | imm _ => exact tryTestSlot_clean hcl (ite_else_none_eq ht').2
+              | var _ => exact none_some_elim ht'
+            | imm _ => cases b with
+              | var _ => exact tryTestSlot_clean hcl (ite_else_none_eq ht').2
+              | imm _ => exact none_some_elim ht')
+          (fun he => by
+            cases a with
+            | var _ => cases b with
+              | imm _ => exact map2_clean he fun _ h1 => tryExtSlot_clean hcl h1
+              | var _ => exact none_some_elim he
+            | imm _ => cases b with
+              | var _ => exact map2_clean he fun _ h1 => tryExtSlot_clean hcl h1
+              | imm _ => exact none_some_elim he)
+          (fun hm => or_some (ite_none_eq hm).2
+            (fun h1 => by
+              cases a with | imm _ => exact none_some_elim h1 | var _ =>
+                refine bind_some h1 fun _ _ hk => ?_; obtain ⟨_, hk'⟩ := tryArg_some hk
+                refine map2_clean hk' (fun _ hcm => hcl.cmpMem _ _ _ _ _ _ _ hcm) fun d cl0 => ?_
+                dsimp only; cases toSymArg I (.bits n) b
+                · rfl
+                · exact cmpMemRes_fst st co n _ _ pd d cl0)
+            (fun h2 => by
+              cases b with | imm _ => exact none_some_elim h2 | var _ =>
+                refine bind_some h2 fun _ _ hk => ?_; obtain ⟨_, hk'⟩ := tryArg_some hk
+                refine map2_clean hk' (fun _ hcm => hcl.cmpMem _ _ _ _ _ _ _ hcm) fun d cl0 => ?_
+                dsimp only; cases toSymArg I (.bits n) a
+                · rfl
+                · exact cmpMemRes_fst st co.swap n _ _ pd d cl0))
+      | _ => intro _ _ h; exact bot h
+    | _ => intro _ _ h; exact bot h
   | add ty | sub ty | mul ty | and ty | or ty | xor ty =>
     cases ty with
     | bits _ =>
       intro args dsts h; rcases args with ⟨_, _, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
       cases d0 with
-      | vec _ => exact none_some_elim h
-      | gpr _ => exact map3_clean h fun _ hs => tryAluSlot_clean hcl hs
-    | _ => intro _ _ h; exact none_some_elim h
-  | _ => intro _ _ h; exact none_some_elim h
+      | vec _ => exact bot h
+      | gpr _ => exact halu _ _ _ _ _ h
+    | _ => intro _ _ h; exact bot h
+  | _ => intro _ _ h; exact bot h
 private theorem tryLeaArithZext_clean {st : SymState I} {sig : List Ty} {w : Nat}
     {code : OpCode sig [.bits w]} {args : Tup (Arg VNat) sig} {rd : I.Reg}
     {c : List I.Directive} {cl : FlagMask} {z : Bool} {sa : Option (ScrAddr I.Reg)}
@@ -707,13 +758,9 @@ private theorem tryLeaArithZext_clean {st : SymState I} {sig : List Ty} {w : Nat
     subst h64; dsimp only [tryLeaArithZext] at hz
     refine bind_some4 hz fun _ _ _ _ _ hz => bind_some hz fun _ _ hz =>
       bind_some hz fun _ _ hz => ?_
-    cases hfn : I.gpr.leaArithZextScr? with
-    | some fn =>
-      rw [hfn] at hz
-      exact map3_clean hz fun _ hlea => hcl.leaArithZextScr fn _ _ _ _ _ _ _ _ _ hfn hlea
-    | none =>
-      rw [hfn] at hz
-      exact map2_clean hz fun _ hlea => hcl.leaArithZext _ _ _ _ _ _ _ hlea
+    revert hz; rcases hfn : I.gpr.leaArithZextScr? with _ | fn
+    · intro hz; exact map2_clean hz fun _ hlea => hcl.leaArithZext _ _ _ _ _ _ _ hlea
+    · intro hz; exact map3_clean hz fun _ hlea => hcl.leaArithZextScr fn _ _ _ _ _ _ _ _ _ hfn hlea
   | isFalse hne =>
     have hnone : tryLeaArithZext I st code args (ts := [.bits w]) (.gpr rd, ()) = none := by
       delta tryLeaArithZext; dsimp only
@@ -739,20 +786,16 @@ private theorem tryLeaArith_clean {st : SymState I} {sig ts : List Ty}
         cases d0 with | vec _ => exact none_some_elim htl | gpr rd =>
           dsimp only [tryLeaArith] at htl; replace htl := (ite_none_eq htl).2
           refine or_some htl (fun htl => or_some htl (fun htl => ?_) (tryLeaArithZext_clean hcl))
-            fun hsa => or_some hsa
+            fun hsa => orElse3_elim hsa
               (fun h1 => map3_clean h1 fun _ h2 => tryShiftAlu_clean hcl h2)
-              fun hbfi => or_some hbfi
-                (fun h1 => map3_clean h1 fun _ h2 => tryBitfieldArith_clean hcl h2)
-                (fun h1 => map3_clean h1 fun _ h2 => tryShiftInvAlu_clean hcl h2)
+              (fun h1 => map3_clean h1 fun _ h2 => tryBitfieldArith_clean hcl h2)
+              (fun h1 => map3_clean h1 fun _ h2 => tryShiftInvAlu_clean hcl h2)
           refine bind_some4 htl fun _ _ _ _ _ htl => bind_some htl fun _ _ htl =>
             bind_some htl fun _ _ htl => ?_
-          cases hfn : I.gpr.leaArithScr? with
-          | some fn =>
-            rw [hfn] at htl
+          revert htl; rcases hfn : I.gpr.leaArithScr? with _ | fn
+          · intro htl; exact map2_clean htl fun _ hlea => hcl.leaArith _ _ _ _ _ _ _ _ hlea
+          · intro htl
             exact map3_clean htl fun _ hlea => hcl.leaArithScr fn _ _ _ _ _ _ _ _ _ _ hfn hlea
-          | none =>
-            rw [hfn] at htl
-            exact map2_clean htl fun _ hlea => hcl.leaArith _ _ _ _ _ _ _ _ hlea
       | _ => exact none_some_elim htl
 omit hcl in
 private theorem reuseFlag_match5_elim {α : Type} {fl : Option FlagFact} {sig ts : List Ty}
@@ -761,7 +804,8 @@ private theorem reuseFlag_match5_elim {α : Type} {fl : Option FlagFact} {sig ts
     (h : tryReuseFlagCmp.match_5 I (fun _ _ _ _ _ _ => Option α) fl sig ts code args dsts
       k (fun _ _ _ _ _ _ => none) = some r) {P : Prop}
     (hk : ∀ w lhs rhs eqNe co n hm a b pd, k w lhs rhs eqNe co n hm a b pd = some r → P) : P := by
-  cases fl with | none => exact none_some_elim h | some ff =>
+  have bot : (none : Option α) = some r → P := none_some_elim
+  cases fl with | none => exact bot h | some ff =>
     cases ff; revert args dsts h
     induction code with
     | cmp co ty mty hm =>
@@ -770,9 +814,9 @@ private theorem reuseFlag_match5_elim {α : Type} {fl : Option FlagFact} {sig ts
         | bool =>
           intro args dsts h; rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
           exact hk _ _ _ _ co n hm a b pd h
-        | _ => intro _ _ h; exact none_some_elim h
-      | _ => intro _ _ h; exact none_some_elim h
-    | _ => intro _ _ h; exact none_some_elim h
+        | _ => intro _ _ h; exact bot h
+      | _ => intro _ _ h; exact bot h
+    | _ => intro _ _ h; exact bot h
 private theorem tryReuseFlagCmp_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
@@ -794,16 +838,17 @@ private theorem selExt_match6_elim {α : Type} {o : _} {sig ts : List Ty}
     (h : trySelectExt.match_6 I (fun _ _ _ _ _ _ => Option α) o sig ts code args dsts
       k (fun _ _ _ _ _ _ => none) = some r) {P : Prop}
     (hk : ∀ fn w ca aa ba rd, o = some fn → k fn w ca aa ba rd = some r → P) : P := by
-  cases ho : o with | none => rw [ho] at h; exact none_some_elim h | some fn =>
-    rw [ho] at h; revert args dsts h
+  have bot : (none : Option α) = some r → P := none_some_elim
+  cases o with | none => exact bot h | some fn =>
+    revert args dsts h
     induction code with
     | select t =>
       cases t with
       | bits w =>
         intro args dsts h; rcases args with ⟨ca, aa, ba, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-        cases d0 with | vec _ => exact none_some_elim h | gpr rd => exact hk fn w ca aa ba rd ho h
-      | _ => intro _ _ h; exact none_some_elim h
-    | _ => intro _ _ h; exact none_some_elim h
+        cases d0 with | vec _ => exact bot h | gpr rd => exact hk fn w ca aa ba rd rfl h
+      | _ => intro _ _ h; exact bot h
+    | _ => intro _ _ h; exact bot h
 private theorem trySelectExt_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
@@ -820,10 +865,9 @@ private theorem trySelectExt_clean {st : SymState I} {sig ts : List Ty}
        | _, _ => none) = some (c, cl, z32) → NoLab I c := by
     intro opFirst baseArg opArg hg
     cases baseArg with | imm _ => exact none_some_elim hg | var _ =>
-      cases hai : asIncOrInv? st.defs w opArg with
-      | none => rw [hai] at hg; exact none_some_elim hg | some p =>
-        rcases p with ⟨_, _⟩; rw [hai] at hg
-        refine bind_some hg fun _ _ hg => bind_some hg fun _ _ hg => ?_
+      revert hg; rcases asIncOrInv? st.defs w opArg with _ | ⟨_, _⟩
+      · intro hg; exact none_some_elim hg
+      · intro hg; refine bind_some hg fun _ _ hg => bind_some hg fun _ _ hg => ?_
         obtain ⟨_, hk⟩ := tryArg_some hg
         exact map2_clean hk fun _ hs => hcl.selectExt fn _ _ _ _ _ _ _ _ _ hfns hs
   exact or_some (ite_none_eq h).2 (hgo false aa ba) (hgo true ba aa)
@@ -831,23 +875,24 @@ private theorem trySelectNeg_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
     (h : trySelectNeg I st code args dsts = some (c, cl, z32)) : NoLab I c := by
+  have bot : (none : Option _) = some (c, cl, z32) → NoLab I c := none_some_elim
   dsimp only [trySelectNeg] at h
   refine or_some h (fun h1 => ?_) (trySelectExt_clean hcl); clear h
   cases hfns : I.gpr.selectNeg? with
-  | none => rw [hfns] at h1; exact none_some_elim h1 | some _ =>
+  | none => rw [hfns] at h1; exact bot h1 | some _ =>
     rw [hfns] at h1; revert args dsts h1
     induction code with
     | select t =>
       cases t with
       | bits _ =>
         intro args dsts h1; rcases args with ⟨_, _, _, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-        cases d0 with | vec _ => exact none_some_elim h1 | gpr _ =>
+        cases d0 with | vec _ => exact bot h1 | gpr _ =>
           dsimp only at h1
           refine bind_some2 (ite_none_eq h1).2 fun _ _ _ h1 => bind_some h1 fun _ _ h1 => ?_
           obtain ⟨_, hk⟩ := tryArg_some h1
           exact map2_clean hk fun _ hs => hcl.selectNeg _ _ _ _ _ _ _ _ hfns hs
-      | _ => intro _ _ h1; exact none_some_elim h1
-    | _ => intro _ _ h1; exact none_some_elim h1
+      | _ => intro _ _ h1; exact bot h1
+    | _ => intro _ _ h1; exact bot h1
 omit hcl in
 private theorem selBm_match6_elim {α : Type} {o : _} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
@@ -855,20 +900,21 @@ private theorem selBm_match6_elim {α : Type} {o : _} {sig ts : List Ty}
     (h : trySelectBitMask.match_6 I (fun _ _ _ _ _ _ => Option α) o sig ts code args dsts
       k (fun _ _ _ _ _ _ => none) = some r) {P : Prop}
     (hk : ∀ opScr sw b ca cb rd, o = some opScr → k opScr sw b ca cb rd = some r → P) : P := by
-  cases ho : o with | none => rw [ho] at h; exact none_some_elim h | some opScr =>
-    rw [ho] at h; revert args dsts h
+  have bot : (none : Option α) = some r → P := none_some_elim
+  cases o with | none => exact bot h | some opScr =>
+    revert args dsts h
     induction code with
     | select t =>
       cases t with
       | bits sw =>
         intro args dsts h; rcases args with ⟨ca, aa, ba, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-        cases ca with | imm _ => exact none_some_elim h | var b =>
-          cases aa with | var _ => exact none_some_elim h | imm ca =>
-            cases ba with | var _ => exact none_some_elim h | imm cb =>
+        cases ca with | imm _ => exact bot h | var b =>
+          cases aa with | var _ => exact bot h | imm ca =>
+            cases ba with | var _ => exact bot h | imm cb =>
               cases d0 with
-              | vec _ => exact none_some_elim h | gpr rd => exact hk opScr sw b ca cb rd ho h
-      | _ => intro _ _ h; exact none_some_elim h
-    | _ => intro _ _ h; exact none_some_elim h
+              | vec _ => exact bot h | gpr rd => exact hk opScr sw b ca cb rd rfl h
+      | _ => intro _ _ h; exact bot h
+    | _ => intro _ _ h; exact bot h
 private theorem trySelectBitMask_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
@@ -882,9 +928,9 @@ private theorem trySelectBitMask_clean {st : SymState I} {sig ts : List Ty}
   refine bind_some (ite_none_eq h).2 fun _ _ h => ?_
   refine bind_some3 (ite_none_eq h).2 fun c1 _ _ h1 h => bind_some3 h fun c2 _ _ h2 h => ?_
   have hc1 : NoLab I c1 := hcl.opScr opScr _ _ _ _ _ _ _ _ hop h1
-  have hc2 : NoLab I c2 := by
-    dsimp only at h2; cases hwn : (_ == neg) <;> rw [hwn] at h2 <;>
-      exact hcl.opScr opScr _ _ _ _ _ _ _ _ hop h2
+  have hc2 : NoLab I c2 :=
+    ite_bool_elim h2 (fun h2 => hcl.opScr opScr _ _ _ _ _ _ _ _ hop h2)
+      (fun h2 => hcl.opScr opScr _ _ _ _ _ _ _ _ hop h2)
   cases orOne with
   | false => rw [← some_fst_eq h]; exact NoLab.append hc1 hc2
   | true => exact map_clean3 h fun _ _ _ h3 =>
@@ -894,9 +940,9 @@ private theorem addCarry_match3_elim {o : Option DefFact} {α : Type}
     {k : Nat → Option α} {r : α}
     (h : tryAddCarry.match_3 (fun _ => Option α) o k (fun _ => none) = some r) {P : Prop}
     (hk : ∀ b, k b = some r → P) : P := by
-  cases hd : o with
-  | none => rw [hd] at h; exact none_some_elim h | some df =>
-    rw [hd] at h; cases df with
+  cases o with
+  | none => exact none_some_elim h | some df =>
+    cases df with
     | ofBoolVar w b =>
       cases Nat.decEq w 64 with
       | isFalse hne =>
@@ -941,6 +987,7 @@ private theorem addCarry_match6_elim {α : Type} {sig ts : List Ty}
     (h : tryAddCarry.match_6 I (fun _ _ _ _ _ => Option α) sig ts code args dsts
       kAdd kSub (fun _ _ _ _ _ => none) = some r) {P : Prop}
     (ha : ∀ x u rd, kAdd x u rd = some r → P) (hs : ∀ x u rd, kSub x u rd = some r → P) : P := by
+  have bot : (none : Option α) = some r → P := none_some_elim
   revert args dsts h
   induction code with
   | add t =>
@@ -950,12 +997,12 @@ private theorem addCarry_match6_elim {α : Type} {sig ts : List Ty}
       cases Nat.decEq n 64 with
       | isFalse hne =>
         delta tryAddCarry.match_6 tryAddCarry._sparseCasesOn_6 opProducesZ32._sparseCasesOn_4 at h
-        dsimp only at h; rw [dite_eq_right_of_eq_false (eq_false hne)] at h; exact none_some_elim h
+        dsimp only at h; rw [dite_eq_right_of_eq_false (eq_false hne)] at h; exact bot h
       | isTrue hn =>
-        subst hn; cases a with | imm _ => exact none_some_elim h | var x =>
-          cases b with | imm _ => exact none_some_elim h | var u =>
-            cases d0 with | vec _ => exact none_some_elim h | gpr rd => exact ha x u rd h
-    | _ => intro _ _ h; exact none_some_elim h
+        subst hn; cases a with | imm _ => exact bot h | var x =>
+          cases b with | imm _ => exact bot h | var u =>
+            cases d0 with | vec _ => exact bot h | gpr rd => exact ha x u rd h
+    | _ => intro _ _ h; exact bot h
   | sub t =>
     cases t with
     | bits n =>
@@ -963,13 +1010,13 @@ private theorem addCarry_match6_elim {α : Type} {sig ts : List Ty}
       cases Nat.decEq n 64 with
       | isFalse hne =>
         delta tryAddCarry.match_6 tryAddCarry._sparseCasesOn_6 opProducesZ32._sparseCasesOn_4 at h
-        dsimp only at h; rw [dite_eq_right_of_eq_false (eq_false hne)] at h; exact none_some_elim h
+        dsimp only at h; rw [dite_eq_right_of_eq_false (eq_false hne)] at h; exact bot h
       | isTrue hn =>
-        subst hn; cases a with | imm _ => exact none_some_elim h | var x =>
-          cases b with | imm _ => exact none_some_elim h | var u =>
-            cases d0 with | vec _ => exact none_some_elim h | gpr rd => exact hs x u rd h
-    | _ => intro _ _ h; exact none_some_elim h
-  | _ => intro _ _ h; exact none_some_elim h
+        subst hn; cases a with | imm _ => exact bot h | var x =>
+          cases b with | imm _ => exact bot h | var u =>
+            cases d0 with | vec _ => exact bot h | gpr rd => exact hs x u rd h
+    | _ => intro _ _ h; exact bot h
+  | _ => intro _ _ h; exact bot h
 private theorem tryAddCarry_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
@@ -1055,6 +1102,7 @@ private theorem tryMulLea_go {st : SymState I} {sig ts : List Ty}
     (code : OpCode sig ts) {w : Nat} (ht : ts = [Ty.bits w])
     {args : Tup (Arg VNat) sig} {rd : I.Reg} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
     (h : tryMulLea I st w (ht ▸ code) args rd = some (c, cl, z32)) : NoLab I c := by
+  have bot : (none : Option _) = some (c, cl, z32) → NoLab I c := none_some_elim
   revert w ht args h
   induction code with
   | add _ =>
@@ -1064,14 +1112,14 @@ private theorem tryMulLea_go {st : SymState I} {sig ts : List Ty}
       | var _ => exact or_some h (tryMulLeaVV_clean hcl) (tryMulLeaVV_clean hcl)
       | imm _ => exact tryMulLeaVI_clean hcl h
     | imm _ =>
-      cases b with | var _ => exact tryMulLeaVI_clean hcl h | imm _ => exact none_some_elim h
+      cases b with | var _ => exact tryMulLeaVI_clean hcl h | imm _ => exact bot h
   | sub _ =>
     intro w ht args h; cases ht; rcases args with ⟨a, b, ⟨⟩⟩
     cases a with
     | var _ =>
-      cases b with | imm _ => exact tryMulLeaVI_clean hcl h | var _ => exact none_some_elim h
-    | imm _ => exact none_some_elim h
-  | _ => intro _ ht _ h; cases ht <;> exact none_some_elim h
+      cases b with | imm _ => exact tryMulLeaVI_clean hcl h | var _ => exact bot h
+    | imm _ => exact bot h
+  | _ => intro _ ht _ h; cases ht <;> exact bot h
 
 private theorem tryMulLea_clean {st : SymState I} {w : Nat} {sig : List Ty}
     {code : OpCode sig [Ty.bits w]} {args : Tup (Arg VNat) sig} {rd : I.Reg}
@@ -1079,78 +1127,82 @@ private theorem tryMulLea_clean {st : SymState I} {w : Nat} {sig : List Ty}
     (h : tryMulLea I st w code args rd = some (c, cl, z32)) : NoLab I c :=
   tryMulLea_go hcl code rfl h
 
+private theorem tryMulAdd_go_clean {st : SymState I} {fn} (hfn : I.gpr.mulAdd? = some fn)
+    {w : Nat} {isSub : Bool} {mVar accVar : Nat} {rd : I.Reg}
+    {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
+    (hgo : (match st.defs.find? mVar with
+     | some (.mulVarVar w' x y) =>
+       if Nat.beq w' w then
+         (findGprFor I true st.regs (.var x)).bind fun rx =>
+           (findGprFor I true st.regs (.var y)).bind fun ry =>
+             (findGprFor I true st.regs (.var accVar)).bind fun ra =>
+               (fn w isSub rx ry ra rd).map fun p =>
+                 (p.1, p.2, Nat.beq w 32 && I.gpr.zeroUpper32MulAdd)
+       else none | _ => none) = some (c, cl, z32)) : NoLab I c :=
+  findDef_mulVar hgo fun _ _ _ hgo =>
+    bind_some (ite_else_none_eq hgo).2 fun _ _ hgo =>
+      bind_some hgo fun _ _ hgo => bind_some hgo fun _ _ hgo =>
+        map2_clean hgo fun _ hm => hcl.mulAdd _ _ _ _ _ _ _ _ _ hfn hm
+
 private theorem tryMulAdd_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
     (h : tryMulAdd I st code args dsts = some (c, cl, z32)) : NoLab I c := by
-  have go_clean : ∀ {fn} (hfn : I.gpr.mulAdd? = some fn) {w : Nat} {isSub : Bool}
-      {mVar accVar : Nat} {rd : I.Reg},
-      (match st.defs.find? mVar with
-       | some (.mulVarVar w' x y) =>
-         if Nat.beq w' w then
-           (findGprFor I true st.regs (.var x)).bind fun rx =>
-             (findGprFor I true st.regs (.var y)).bind fun ry =>
-               (findGprFor I true st.regs (.var accVar)).bind fun ra =>
-                 (fn w isSub rx ry ra rd).map fun p =>
-                   (p.1, p.2, Nat.beq w 32 && I.gpr.zeroUpper32MulAdd)
-         else none | _ => none) = some (c, cl, z32) → NoLab I c := by
-    intro fn hfn w isSub mVar accVar rd hgo
-    exact findDef_mulVar hgo fun _ _ _ hgo =>
-      bind_some (ite_else_none_eq hgo).2 fun _ _ hgo =>
-        bind_some hgo fun _ _ hgo => bind_some hgo fun _ _ hgo =>
-          map2_clean hgo fun _ hm => hcl.mulAdd _ _ _ _ _ _ _ _ _ hfn hm
+  have bot : (none : Option _) = some (c, cl, z32) → NoLab I c := none_some_elim
   revert args dsts h
   induction code with
   | add t =>
     cases t with
     | bits _ =>
       intro args dsts h; rcases dsts with ⟨d0, ⟨⟩⟩
-      cases d0 with | vec _ => exact none_some_elim h | gpr _ =>
+      cases d0 with | vec _ => exact bot h | gpr _ =>
         dsimp only [tryMulAdd] at h
         refine or_some (ite_none_eq h).2 (fun hreg => ?_) (tryMulLea_clean hcl)
-        cases hfn : I.gpr.mulAdd? with
-        | none => rw [hfn] at hreg; exact none_some_elim hreg | some _ =>
-          rw [hfn] at hreg; rcases args with ⟨a, b, ⟨⟩⟩
-          cases a with | imm _ => exact none_some_elim hreg | var _ =>
-            cases b with | imm _ => exact none_some_elim hreg | var _ =>
-              exact or_some hreg (go_clean hfn) (go_clean hfn)
-    | _ => intro _ _ h; exact none_some_elim h
+        revert hreg; rcases hfn : I.gpr.mulAdd? with _ | _
+        · intro hreg; exact bot hreg
+        · intro hreg; rcases args with ⟨a, b, ⟨⟩⟩
+          cases a with | imm _ => exact bot hreg | var _ =>
+            cases b with | imm _ => exact bot hreg | var _ =>
+              exact or_some hreg (tryMulAdd_go_clean hcl hfn) (tryMulAdd_go_clean hcl hfn)
+    | _ => intro _ _ h; exact bot h
   | sub t =>
     cases t with
     | bits _ =>
       intro args dsts h; rcases dsts with ⟨d0, ⟨⟩⟩
-      cases d0 with | vec _ => exact none_some_elim h | gpr _ =>
+      cases d0 with | vec _ => exact bot h | gpr _ =>
         dsimp only [tryMulAdd] at h
         refine or_some (ite_none_eq h).2 (fun hreg => ?_) (tryMulLea_clean hcl)
-        cases hfn : I.gpr.mulAdd? with
-        | none => rw [hfn] at hreg; exact none_some_elim hreg | some _ =>
-          rw [hfn] at hreg; rcases args with ⟨a, b, ⟨⟩⟩
-          cases a with | imm _ => exact none_some_elim hreg | var _ =>
-            cases b with | imm _ => exact none_some_elim hreg | var _ => exact go_clean hfn hreg
-    | _ => intro _ _ h; exact none_some_elim h
-  | _ => intro _ _ h; exact none_some_elim h
+        revert hreg; rcases hfn : I.gpr.mulAdd? with _ | _
+        · intro hreg; exact bot hreg
+        · intro hreg; rcases args with ⟨a, b, ⟨⟩⟩
+          cases a with | imm _ => exact bot hreg | var _ =>
+            cases b with | imm _ => exact bot hreg | var _ =>
+              exact tryMulAdd_go_clean hcl hfn hreg
+    | _ => intro _ _ h; exact bot h
+  | _ => intro _ _ h; exact bot h
 
 private theorem tryMoveZextOp?_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
     {isZ z32 : Bool}
     (h : tryMoveZextOp? I st code args dsts = some (c, cl, isZ, z32)) : NoLab I c := by
+  have bot : (none : Option _) = some (c, cl, isZ, z32) → NoLab I c := none_some_elim
   revert args dsts h
   induction code with
   | zext _ _ | ofBool _ =>
     intro args dsts h; rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-    cases a with | imm _ => exact none_some_elim h | var _ =>
-      cases d0 with | vec _ => exact none_some_elim h | gpr _ =>
+    cases a with | imm _ => exact bot h | var _ =>
+      cases d0 with | vec _ => exact bot h | gpr _ =>
         exact map_clean (ite_else_none_eq h).2 fun _ _ => hcl.mov _ _
   | copy t =>
     cases t with
     | bool =>
       intro args dsts h; rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-      cases a with | imm _ => exact none_some_elim h | var _ =>
-        cases d0 with | vec _ | flag _ => exact none_some_elim h | gpr _ =>
+      cases a with | imm _ => exact bot h | var _ =>
+        cases d0 with | vec _ | flag _ => exact bot h | gpr _ =>
           exact map_clean (ite_else_none_eq h).2 fun _ _ => hcl.mov _ _
-    | _ => intro _ _ h; exact none_some_elim h
-  | _ => intro _ _ h; exact none_some_elim h
+    | _ => intro _ _ h; exact bot h
+  | _ => intro _ _ h; exact bot h
 
 private theorem tryAluMemSide_clean {st : SymState I} {w : Nat}
     {code : OpCode [.bits w, .bits w] [.bits w]} {a b : Arg VNat (.bits w)} {rd : I.Reg}
@@ -1173,172 +1225,166 @@ private theorem tryFuseVecFma_clean {st : SymState I} {vh : VariantHint} {sig ts
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
     (h : tryFuseVecFma I st vh code args dsts = some (c, cl)) : NoLab I c := by
-  dsimp only [tryFuseVecFma] at h
-  cases code with
+  have bot : (none : Option _) = some (c, cl) → NoLab I c := none_some_elim
+  revert args dsts h
+  induction code with
   | ffma t =>
-    rcases args with ⟨_, b, _, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-    cases b with | imm _ => exact none_some_elim h | var xb =>
+    intro args dsts h; rcases args with ⟨_, b, _, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases b with | imm _ => exact bot h | var xb =>
       cases d0 with
       | vec vd =>
-        dsimp only at h
-        cases hfn : I.vec.vffmaMem? with
-        | none => rw [hfn] at h; exact none_some_elim h
-        | some fn =>
-          rw [hfn] at h
-          cases hm : st.memDefs.find? xb with
-          | none => rw [hm] at h; exact none_some_elim h
-          | some p =>
-            rcases p with ⟨tb, _⟩; rw [hm] at h; dsimp only at h; by_cases htb : tb = t
+        dsimp only [tryFuseVecFma] at h
+        revert h; rcases hfn : I.vec.vffmaMem? with _ | fn
+        · intro h; exact bot h
+        · intro h; revert h; rcases st.memDefs.find? xb with _ | ⟨tb, _⟩
+          · intro h; exact bot h
+          · intro h; dsimp only at h; by_cases htb : tb = t
             · rw [dite_eq_left htb] at h; obtain ⟨_, h1⟩ := tryArg_some h
               obtain ⟨_, h2⟩ := tryArg_some h1; obtain ⟨_, h3⟩ := tryAddr_some h2
               exact hcl.vffmaMem fn t vd _ _ _ c cl hfn h3
-            · rw [dite_eq_right htb] at h; exact none_some_elim h
-      | _ => exact none_some_elim h
+            · rw [dite_eq_right htb] at h; exact bot h
+      | _ => exact bot h
   | vfcvt sTy dTy =>
-    rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-    cases a with | imm _ => exact none_some_elim h | var x =>
+    intro args dsts h; rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases a with | imm _ => exact bot h | var x =>
       cases d0 with
       | vec vd =>
-        dsimp only at h
-        cases hfn : I.vec.vfcvtMem? with
-        | none => rw [hfn] at h; exact none_some_elim h
-        | some fn =>
-          rw [hfn] at h
-          cases hm : st.memDefs.find? x with
-          | none => rw [hm] at h; exact none_some_elim h
-          | some p =>
-            rcases p with ⟨tx, _⟩; rw [hm] at h; dsimp only at h; by_cases htx : tx = sTy
+        dsimp only [tryFuseVecFma] at h
+        revert h; rcases hfn : I.vec.vfcvtMem? with _ | fn
+        · intro h; exact bot h
+        · intro h; revert h; rcases st.memDefs.find? x with _ | ⟨tx, _⟩
+          · intro h; exact bot h
+          · intro h; dsimp only at h; by_cases htx : tx = sTy
             · rw [dite_eq_left htx] at h; obtain ⟨_, h1⟩ := tryAddr_some h
               exact hcl.vfcvtMem fn sTy dTy vd _ c cl hfn h1
-            · rw [dite_eq_right htx] at h; exact none_some_elim h
-      | _ => exact none_some_elim h
-  | _ => exact none_some_elim h
+            · rw [dite_eq_right htx] at h; exact bot h
+      | _ => exact bot h
+  | _ => intro _ _ h; exact bot h
 
 private theorem tryAluMemVar_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
     (h : tryAluMemVar I st code args dsts = some (c, cl, z32)) : NoLab I c := by
+  have bot : (none : Option _) = some (c, cl, z32) → NoLab I c := none_some_elim
   revert args dsts h
   induction code with
   | add t | sub t | mul t | and t | or t | xor t =>
     cases t with
     | bits _ =>
       intro args dsts h; rcases args with ⟨_, _, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-      cases d0 with | vec _ => exact none_some_elim h | gpr _ => exact tryAluMemSide_clean hcl h
-    | _ => intro _ _ h; exact none_some_elim h
-  | _ => intro _ _ h; exact none_some_elim h
+      cases d0 with | vec _ => exact bot h | gpr _ => exact tryAluMemSide_clean hcl h
+    | _ => intro _ _ h; exact bot h
+  | _ => intro _ _ h; exact bot h
+
+private theorem carryOpZGo_clean {st : SymState I} {vh : VariantHint} {n : Nat}
+    {code' : OpCode [.bits n, .bits n, .bool] [.bits n, .bool]}
+    {a b : Arg VNat (.bits n)} {cin : Arg VNat .bool}
+    {d0 : PDst I.Reg I.VReg I.Cond (.bits n)} {d1 : PDst I.Reg I.VReg I.Cond .bool}
+    {c : List I.Directive} {cl : FlagMask} {rl0 rl1 : RegLoc I.Reg I.VReg I.Cond}
+    {z32? : Option I.Reg}
+    (hg : carryOpZGo I st vh n code' a b cin d0 d1 = some (c, cl, rl0, rl1, z32?)) :
+    NoLab I c := by
+  refine bind_some hg fun opZFn hfn hg => ?_
+  obtain ⟨⟨_, _, _, ⟨⟩⟩, hk⟩ := pickPArgsCode_some hg
+  refine bind_some (ite_none_eq hk).2 fun _ _ hk => bind_some hk fun _ _ hk => ?_
+  exact map2_clean hk fun _ hop => hcl.opZ opZFn _ _ _ _ _ _ _ hfn hop
 
 private theorem tryCarryOpZ?_clean {st : SymState I} {vh : VariantHint} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
     {rl0 rl1 : RegLoc I.Reg I.VReg I.Cond} {z32? : Option I.Reg}
     (h : tryCarryOpZ? I st vh code args dsts = some (c, cl, rl0, rl1, z32?)) : NoLab I c := by
-  have hgo : ∀ (n : Nat) (code' : OpCode [.bits n, .bits n, .bool] [.bits n, .bool])
-      (a b : Arg VNat (.bits n)) (cin : Arg VNat .bool)
-      (d0 : PDst I.Reg I.VReg I.Cond (.bits n)) (d1 : PDst I.Reg I.VReg I.Cond .bool),
-      carryOpZGo I st vh n code' a b cin d0 d1 = some (c, cl, rl0, rl1, z32?) → NoLab I c := by
-    intro n code' a b cin d0 d1 hg
-    refine bind_some hg fun opZFn hfn hg => ?_
-    obtain ⟨⟨_, _, _, ⟨⟩⟩, hk⟩ := pickPArgsCode_some hg
-    refine bind_some (ite_none_eq hk).2 fun _ _ hk => bind_some hk fun _ _ hk => ?_
-    exact map2_clean hk fun _ hop => hcl.opZ opZFn _ _ _ _ _ _ _ hfn hop
+  have bot : (none : Option _) = some (c, cl, rl0, rl1, z32?) → NoLab I c := none_some_elim
   revert args dsts h
   induction code with
-  | addc n =>
-    intro args dsts h; rcases args with ⟨a, b, cin, ⟨⟩⟩; rcases dsts with ⟨d0, d1, ⟨⟩⟩
-    exact hgo n (.addc n) a b cin d0 d1 h
-  | subb n =>
-    intro args dsts h; rcases args with ⟨a, b, bin, ⟨⟩⟩; rcases dsts with ⟨d0, d1, ⟨⟩⟩
-    exact hgo n (.subb n) a b bin d0 d1 h
-  | _ => intro _ _ h; exact none_some_elim h
+  | addc _ | subb _ =>
+    intro args dsts h; rcases args with ⟨_, _, _, ⟨⟩⟩; rcases dsts with ⟨_, _, ⟨⟩⟩
+    exact carryOpZGo_clean hcl h
+  | _ => intro _ _ h; exact bot h
 
 private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {ts : List Ty}
     {op : Op VNat ts} {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive}
     (hl : lowerOpBody I h nv ip st op dsts = some (c, st')) : NoLab I c := by
   dsimp only [lowerOpBody] at hl
-  cases hel : elideRegOp? I st (decide (h.variant.getD ip .default = .noFlags))
-      op.code op.args dsts with
-  | some p => rcases p with ⟨_, _, _⟩; rw [hel] at hl; rw [← some_fst_eq hl]; exact NoLab.nil
-  | none =>
-    rw [hel] at hl
-    cases hcz : tryCarryOpZ? I st (h.variant.getD ip .default) op.code op.args dsts with
-    | some p =>
-      rcases p with ⟨_, _, _, _, _⟩; rw [hcz] at hl
-      rw [← some_fst_eq hl]; exact tryCarryOpZ?_clean hcl hcz
-    | none =>
-      rw [hcz] at hl
-      refine map9_clean hl fun _ hp => ?_
-      refine or_some hp (fun h1 => map7_clean h1 fun _ hr =>
-        or_some hr (tryReuseFlagCmp_clean hcl) (tryReuseFlagCmp_clean hcl)) fun hp => ?_
-      refine or_some hp (fun h1 => map7_clean h1 fun _ hr => tryFuseCmp_clean hcl hr) fun hp => ?_
-      refine or_some hp (fun h1 => map4_clean h1 fun _ hr => tryLoadSext_clean hcl hr) fun hp => ?_
-      refine or_some hp (fun h1 => map6_clean h1 fun _ hr => tryLoadTrunc_clean hcl hr) fun hp => ?_
-      refine or_some hp (fun h1 => map4_clean h1 fun _ hr => tryLeaArith_clean hcl hr) fun hp => ?_
-      refine or_some hp (fun h1 => map3_clean h1 fun _ hr => tryMoviZero_clean hcl hr) fun hp => ?_
-      refine or_some hp (fun h1 => map3_clean h1 fun _ hr => trySelectNeg_clean hcl hr) fun hp => ?_
-      refine or_some hp (fun h1 => map4_clean h1 fun _ => trySelectBitMask_clean hcl) fun hp => ?_
-      refine or_some hp (fun h1 => map2_clean h1 fun _ => tryAddCarry_clean hcl) fun hp => ?_
-      refine or_some hp (fun h1 => map3_clean h1 fun _ => tryMulAdd_clean hcl) fun hp => ?_
-      refine or_some hp (fun h1 => map4_clean h1 fun _ => tryMoveZextOp?_clean hcl) fun hp => ?_
-      refine or_some hp (fun h1 => map3_clean h1 fun _ => tryAluMemVar_clean hcl) fun hp => ?_
-      refine or_some hp (fun h1 => map2_clean h1 fun _ => tryFuseVecFma_clean hcl) fun hp => ?_
-      refine or_some hp
+  revert hl; rcases elideRegOp? I st (decide (h.variant.getD ip .default = .noFlags))
+      op.code op.args dsts with _ | ⟨_, _, _⟩
+  · intro hl; dsimp only at hl
+    revert hl; rcases hcz : tryCarryOpZ? I st (h.variant.getD ip .default)
+        op.code op.args dsts with _ | ⟨_, _, _, _, _⟩
+    · intro hl; dsimp only at hl
+      refine map9_clean hl fun _ hp => orElse6_tail hp
+        (fun h1 => map7_clean h1 fun _ hr =>
+          or_some hr (tryReuseFlagCmp_clean hcl) (tryReuseFlagCmp_clean hcl))
+        (fun h1 => map7_clean h1 fun _ hr => tryFuseCmp_clean hcl hr)
+        (fun h1 => map4_clean h1 fun _ hr => tryLoadSext_clean hcl hr)
+        (fun h1 => map6_clean h1 fun _ hr => tryLoadTrunc_clean hcl hr)
+        (fun h1 => map4_clean h1 fun _ hr => tryLeaArith_clean hcl hr)
+        (fun h1 => map3_clean h1 fun _ hr => tryMoviZero_clean hcl hr) fun hp =>
+      orElse6_tail hp
+        (fun h1 => map3_clean h1 fun _ hr => trySelectNeg_clean hcl hr)
+        (fun h1 => map4_clean h1 fun _ => trySelectBitMask_clean hcl)
+        (fun h1 => map2_clean h1 fun _ => tryAddCarry_clean hcl)
+        (fun h1 => map3_clean h1 fun _ => tryMulAdd_clean hcl)
+        (fun h1 => map4_clean h1 fun _ => tryMoveZextOp?_clean hcl)
+        (fun h1 => map3_clean h1 fun _ => tryAluMemVar_clean hcl) fun hp =>
+      orElse6_elim hp
+        (fun h1 => map2_clean h1 fun _ => tryFuseVecFma_clean hcl)
         (fun h1 => by
           obtain ⟨pas, hk⟩ := pickPArgsCode_some h1
-          cases hvec : ((tupDstVecs dsts).isEmpty && (tupArgVecs pas).isEmpty) with
-          | false => rw [hvec] at hk; exact map2_clean hk fun _ hop => hcl.vop _ _ _ _ _ _ hop
-          | true =>
-            rw [hvec] at hk
-            exact or_some hk
+          exact ite_bool_elim hk
+            (fun hk => or_some hk
               (fun hg => map4_clean hg fun _ => lowerOpAddrScr_clean hcl)
-              (fun hv => map2_clean hv fun _ hop => hcl.vop _ _ _ _ _ _ hop)) fun hp => ?_
-      refine or_some hp (fun h1 => map2_clean h1 fun _ => tryRematDirect_clean hcl) fun hp => ?_
-      refine or_some hp (fun h1 => map2_clean h1 fun _ => tryRematCmpEqImm_clean hcl) fun hp => ?_
-      exact or_some hp
+              (fun hv => map2_clean hv fun _ hop => hcl.vop _ _ _ _ _ _ hop))
+            (fun hk => map2_clean hk fun _ hop => hcl.vop _ _ _ _ _ _ hop))
+        (fun h1 => map2_clean h1 fun _ => tryRematDirect_clean hcl)
+        (fun h1 => map2_clean h1 fun _ => tryRematCmpEqImm_clean hcl)
         (fun h1 => map2_clean h1 fun _ hr => tryRematAdd64SameDst_clean hcl hr)
         (fun h1 => map6_clean h1 fun _ hr => trySlotOp_clean hcl hr)
+    · intro hl; rw [← some_fst_eq hl]; exact tryCarryOpZ?_clean hcl hcz
+  · intro hl; rw [← some_fst_eq hl]; exact NoLab.nil
 
 public theorem lowerOp_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {ts : List Ty}
     {op : Op VNat ts} {deferFuse mulHiOk : Bool} {c : List I.Directive}
     (hl : lowerOp I h nv ip st op deferFuse mulHiOk = some (c, st')) : NoLab I c := by
-  dsimp only [lowerOp] at hl; cases deferFuse
-  · cases hel : h.elide.getD ip false with
-    | false =>
-      rw [hel] at hl
-      refine or_some hl
-        (fun hmul => map3_clean (ite_else_none_eq hmul).2 fun _ => tryMulHi_clean hcl) fun hl => ?_
-      refine or_same_bind hl fun _ hb => or_some hb (lowerOpBody_clean hcl) fun hrem => ?_
-      refine bind_some4 hrem fun _ _ _ _ _ hrem => ?_
-      obtain ⟨_, -, hrem⟩ := List.exists_of_findSome?_eq_some hrem
-      exact bind_some hrem fun _ hrm hrem => map_clean2 hrem fun _ _ hbd =>
-        (rematAddImm64_clean hcl hrm).append (lowerOpBody_clean hcl hbd)
-    | true =>
-      rw [hel] at hl; refine or_some hl (fun hc => ?_) (fun hv => ?_)
-      · cases hd : recordDefC I.gpr.addrCse st.defs op.code op.args with
-        | none => rw [hd] at hc; exact none_some_elim hc
-        | some _ => rw [hd] at hc; rw [← some_fst_eq hc]; exact NoLab.nil
-      · cases hd : recordDefVec I op.code op.args with
-        | none => rw [hd] at hv; exact none_some_elim hv
-        | some p => rcases p with ⟨_, _⟩; rw [hd] at hv; rw [← some_fst_eq hv]; exact NoLab.nil
-  · exact or_some hl (fun h1 => map_clean h1 fun _ _ => NoLab.nil)
-      (fun h2 => map_clean h2 fun _ _ => NoLab.nil)
+  dsimp only [lowerOp] at hl
+  refine ite_bool_elim hl
+    (fun hl => or_some hl (fun h1 => map_clean h1 fun _ _ => NoLab.nil)
+      (fun h2 => map_clean h2 fun _ _ => NoLab.nil))
+    (fun hl => ite_bool_elim hl
+      (fun hl => or_some hl
+        (fun hc => by
+          revert hc; rcases recordDefC I.gpr.addrCse st.defs op.code op.args with _ | _
+          · intro hc; exact none_some_elim hc
+          · intro hc; rw [← some_fst_eq hc]; exact NoLab.nil)
+        (fun hv => by
+          revert hv; rcases recordDefVec I op.code op.args with _ | ⟨_, _⟩
+          · intro hv; exact none_some_elim hv
+          · intro hv; rw [← some_fst_eq hv]; exact NoLab.nil))
+      (fun hl => ?_))
+  refine or_some hl
+    (fun hmul => map3_clean (ite_else_none_eq hmul).2 fun _ => tryMulHi_clean hcl) fun hl => ?_
+  refine or_same_bind hl fun _ hb => or_some hb (lowerOpBody_clean hcl) fun hrem => ?_
+  refine bind_some4 hrem fun _ _ _ _ _ hrem => ?_
+  obtain ⟨_, -, hrem⟩ := List.exists_of_findSome?_eq_some hrem
+  exact bind_some hrem fun _ hrm hrem => map_clean2 hrem fun _ _ hbd =>
+    (rematAddImm64_clean hcl hrm).append (lowerOpBody_clean hcl hbd)
 public theorem lowerLoad_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {t : Ty}
     {a : Arg VNat i64} {fz : Bool} {c : List I.Directive}
     (hl : lowerLoad I h nv ip st t a fz = some (c, st')) : NoLab I c := by
-  dsimp only [lowerLoad] at hl; cases hel : (h.elide.getD ip false || fz) with
-  | false =>
-    rw [hel] at hl; cases hd : h.dest.find? nv with
-    | none => rw [hd] at hl; exact none_some_elim hl | some loc =>
-      rw [hd] at hl; cases loc with
-      | gpr _ => exact map4_clean (ite_none_eq hl).2 fun _ => lowerLoadAddrScr_clean hcl
-      | vec _ =>
-        refine bind_some hl fun _ _ hl => map2_clean (ite_none_eq hl).2 fun _ hta => ?_
-        obtain ⟨_, hk⟩ := tryAddr_some hta; exact hcl.vload _ _ _ _ _ hk
-      | _ => exact none_some_elim hl
-  | true =>
-    rw [hel] at hl; by_cases hg : isGprTy I t = true
-    · rw [ite_eq_left hg] at hl; rw [← some_fst_eq hl]; exact NoLab.nil
-    · rw [ite_eq_right hg] at hl; rw [← some_fst_eq (ite_else_none_eq hl).2]; exact NoLab.nil
+  dsimp only [lowerLoad] at hl
+  refine ite_bool_elim hl
+    (fun hl => ite_bool_elim hl
+      (fun hl => by rw [← some_fst_eq hl]; exact NoLab.nil)
+      (fun hl => by rw [← some_fst_eq (ite_else_none_eq hl).2]; exact NoLab.nil))
+    (fun hl => ?_)
+  revert hl; rcases h.dest.find? nv with _ | loc
+  · intro hl; exact none_some_elim hl
+  · intro hl; cases loc with
+    | gpr _ => exact map4_clean (ite_none_eq hl).2 fun _ => lowerLoadAddrScr_clean hcl
+    | vec _ =>
+      refine bind_some hl fun _ _ hl => map2_clean (ite_none_eq hl).2 fun _ hta => ?_
+      obtain ⟨_, hk⟩ := tryAddr_some hta; exact hcl.vload _ _ _ _ _ hk
+    | _ => exact none_some_elim hl
 
 private theorem tryRmwHalf_clean {st : SymState I} {vh : VariantHint} {n x : Nat}
     {op : RmwOp} {other : Arg VNat (.bits n)} {a : Arg VNat i64} {c : List I.Directive}
@@ -1352,13 +1398,14 @@ private theorem tryRmwHalf_clean {st : SymState I} {vh : VariantHint} {n x : Nat
 private theorem tryRmwStore_clean {st : SymState I} {vh : VariantHint} {t : Ty}
     {v : Arg VNat t} {a : Arg VNat i64} {c : List I.Directive} {clob : FlagMask}
     (h : tryRmwStore I st vh t v a = some (c, clob)) : NoLab I c := by
+  have bot : (none : Option _) = some (c, clob) → NoLab I c := none_some_elim
   cases t with
   | bits n =>
-    cases v with | imm _ => exact none_some_elim h | var y =>
+    cases v with | imm _ => exact bot h | var y =>
       dsimp only [tryRmwStore] at h; replace h := (ite_none_eq h).2
-      cases hd : st.defs.find? y with
-      | none => rw [hd] at h; exact none_some_elim h | some df0 =>
-        rw [hd] at h
+      revert h; rcases st.defs.find? y with _ | df0
+      · intro h; exact bot h
+      · intro h
         have hfb : ∀ {df},
             ((rmwFact n df).bind fun p => tryRmwHalf I st vh n p.1 p.2.1 p.2.2 a <|>
               if p.1.isComm then match p.2.2 with
@@ -1368,28 +1415,28 @@ private theorem tryRmwStore_clean {st : SymState I} {vh : VariantHint} {t : Ty}
             or_some hk (tryRmwHalf_clean hcl) fun hk2 => by
               replace hk2 := (ite_else_none_eq hk2).2
               cases rhs with
-              | imm _ => exact none_some_elim hk2 | var _ => exact tryRmwHalf_clean hcl hk2
+              | imm _ => exact bot hk2 | var _ => exact tryRmwHalf_clean hcl hk2
         cases df0 with
         | truncVar wWide _ b =>
           replace h := (ite_none_eq h).2
-          cases hda : st.defs.find? b with
-          | none => rw [hda] at h; exact none_some_elim h | some _ =>
-            rw [hda] at h; refine bind_some3 h fun op _ rhs _ hk => ?_
+          revert h; rcases st.defs.find? b with _ | _
+          · intro h; exact bot h
+          · intro h; refine bind_some3 h fun op _ rhs _ hk => ?_
             have tryZ_clean : ∀ {z : Nat} {other : Arg VNat (.bits wWide)},
                 (match st.defs.find? z with
                  | some (.zextVar m w' u) =>
                    if Nat.beq m n && Nat.beq w' wWide then
                      tryRmwHalf I st vh n op u (truncArgBits n other) a
                    else none | _ => none) = some (c, clob) → NoLab I c := by
-              intro z _ hz; cases hdz : st.defs.find? z with
-              | none => rw [hdz] at hz; exact none_some_elim hz | some dfz =>
-                rw [hdz] at hz; cases dfz with
+              intro z _ hz; revert hz; rcases st.defs.find? z with _ | dfz
+              · intro hz; exact bot hz
+              · intro hz; cases dfz with
                 | zextVar _ _ _ => exact tryRmwHalf_clean hcl (ite_else_none_eq hz).2
-                | _ => exact none_some_elim hz
+                | _ => exact bot hz
             refine or_some hk tryZ_clean fun hk2 => ?_; replace hk2 := (ite_else_none_eq hk2).2
-            cases rhs with | imm _ => exact none_some_elim hk2 | var _ => exact tryZ_clean hk2
+            cases rhs with | imm _ => exact bot hk2 | var _ => exact tryZ_clean hk2
         | _ => exact hfb h
-  | _ => exact none_some_elim h
+  | _ => exact bot h
 
 public theorem lowerStore_clean {st st' : SymState I} {vh : VariantHint} {t : Ty} {v : Arg VNat t}
     {a : Arg VNat i64} {c : List I.Directive} (hl : lowerStore I st vh t v a = some (c, st')) :
@@ -1448,12 +1495,13 @@ public theorem lowerTail_spec {h : I.Hints} {E : Ext} {tables : List CallTable} 
     (hl : lowerTail I h E st mc tail args locs nv nl ip tables usesYmm = .ok (c, nv', nl', ip')) :
     nv' = nv ∧ nl' = nl ∧ (LabelClean I → NoLab I mc → NoLab I tail → NoLab I c) := by
   dsimp only [lowerTail] at hl
-  cases hat : abiTargets I args locs with
-  | none => rw [hat] at hl; exact err_ok_elim hl | some tgts =>
-    rw [hat] at hl; dsimp only at hl
-    cases hsh : shuffle I h.nslots h.saved st tgts (h.deadFlags.getD ip false) with
-    | none => rw [hsh] at hl; exact err_ok_elim hl | some p =>
-      rcases p with ⟨sc, st'⟩; rw [hsh] at hl; rcases ok_quad_eq hl with ⟨rfl, rfl, rfl, -⟩
+  revert hl; rcases abiTargets I args locs with _ | tgts
+  · intro hl; exact err_ok_elim hl
+  · intro hl; dsimp only at hl
+    revert hl; rcases hsh : shuffle I h.nslots h.saved st tgts (h.deadFlags.getD ip false) with
+      _ | ⟨sc, st'⟩
+    · intro hl; exact err_ok_elim hl
+    · intro hl; rcases ok_quad_eq hl with ⟨rfl, rfl, rfl, -⟩
       exact ⟨rfl, rfl, fun hcl hm ht => ((((hm.append (shuffle_clean hcl hsh)).append
         (canonAbiCode_clean hcl _ _)).append (epilogueVzero_clean hcl _)).append
         (fnRestoreEpilogue_clean hcl h E tables)).append ht⟩
@@ -1538,20 +1586,19 @@ private theorem fuseJnzChoice_clean {I : Isa} {h : I.Hints} {fn : Sym} {nl ipT i
       have hb : b' = b := congrArg (fun x => x.2.1) heq; subst hb; exact hem _ _ _ _ h1
     | _ => exact none_some_elim ha
   dsimp only [fuseJnzChoice] at hf
-  cases heNl : emit (h.invertJnz.getD (ipE - 1) false) (lname fn nl) with
-  | none => rw [heNl] at hf; exact none_some_elim hf | some pNl =>
-    rcases pNl with ⟨brNl, clNl⟩; rw [heNl] at hf
-    have hm := congrArg (fun x => x.2.2.1) (Option.some.inj hf); dsimp only at hm
+  revert hf; rcases heNl : emit (h.invertJnz.getD (ipE - 1) false) (lname fn nl) with
+    _ | ⟨brNl, clNl⟩
+  · intro hf; exact none_some_elim hf
+  · intro hf; have hm := congrArg (fun x => x.2.2.1) (Option.some.inj hf); dsimp only at hm
+    revert hm
     cases hfwd : threadFusedArm I h fn ipT st1 (emit false) t fwd <;>
-      cases hinv : threadFusedArm I h fn ipE st1 (emit true) e fwd <;>
-      rw [hfwd, hinv] at hm
-    · dsimp only at hm; rw [← hm]; exact hem _ _ _ _ heNl
-    · rcases ‹_ × _ × _› with ⟨_, _, _⟩; dsimp only at hm; rw [← hm]; exact hArm hinv
-    · rcases ‹_ × _ × _› with ⟨_, _, _⟩; dsimp only at hm; rw [← hm]; exact hArm hfwd
-    · rename_i pf pi; rcases pf with ⟨jt, _, _⟩; rcases pi with ⟨_, _, _⟩
-      dsimp only at hm
-      cases hft : (ft == some (tgtLab fwd jt)) <;> rw [hft] at hm <;>
-        dsimp only [ite] at hm <;> rw [← hm]
+      cases hinv : threadFusedArm I h fn ipE st1 (emit true) e fwd <;> intro hm
+    · rw [← hm]; exact hem _ _ _ _ heNl
+    · rcases ‹_ × _ × _› with ⟨_, _, _⟩; rw [← hm]; exact hArm hinv
+    · rcases ‹_ × _ × _› with ⟨_, _, _⟩; rw [← hm]; exact hArm hfwd
+    · rename_i pf pi; rcases pf with ⟨jt, _, _⟩; rcases pi with ⟨_, _, _⟩; dsimp only at hm
+      revert hm; cases (ft == some (tgtLab fwd jt)) <;> intro hm <;> dsimp only [ite] at hm <;>
+        rw [← hm]
       · exact hArm hfwd
       · exact hArm hinv
 
@@ -1564,9 +1611,9 @@ public theorem jnzSetup_clean (hcl : LabelClean I) {h : I.Hints} {fn : Sym} {nl 
   | flag _ => rw [← some_3rd_eq hj]; exact hcl.jcc _ _
   | gpr r =>
     dsimp only [jnzSetup] at hj
-    cases hfn : I.gpr.jnzGprInv? with
-    | none => rw [hfn] at hj; rw [← some_3rd_eq hj]; exact hcl.jnzGpr _ _ | some _ =>
-      rw [hfn] at hj; exact fuseJnzChoice_clean (fun _ _ _ _ he => by
+    revert hj; rcases hfn : I.gpr.jnzGprInv? with _ | _
+    · intro hj; rw [← some_3rd_eq hj]; exact hcl.jnzGpr _ _
+    · intro hj; exact fuseJnzChoice_clean (fun _ _ _ _ he => by
         rw [← some_fst_eq he]; exact hcl.jnzGprInv _ _ _ _ hfn) hj
   | slot _ =>
     refine bind_some2 hj fun _ _ hjbr hc => ?_
@@ -1578,27 +1625,26 @@ public theorem jnzSetup_clean (hcl : LabelClean I) {h : I.Hints} {fn : Sym} {nl 
     dsimp only [jnzSetup] at hj
     refine or_some hj
       (fuseJnzChoice_clean fun _ _ _ _ he =>
-        bind_some he fun _ hf he' => hcl.cmpZeroMemJcc _ _ _ _ _ _ _ hf he') fun hj2 => ?_
-    cases hcm : I.gpr.cmpMem _ _ _ _ _ with
-    | none => rw [hcm] at hj2; exact none_some_elim hj2 | some p =>
-      rcases p with ⟨_, _⟩; rw [hcm] at hj2; rw [← some_3rd_eq hj2]
-      exact (hcl.cmpMem _ _ _ _ _ _ _ hcm).append (hcl.jcc _ _)
+        bind_some he fun _ hf he' => hcl.cmpZeroMemJcc _ _ _ _ _ _ _ hf he') fun hj2 => by
+      revert hj2; rcases hcm : I.gpr.cmpMem _ _ _ _ _ with _ | ⟨_, _⟩
+      · intro hj2; exact none_some_elim hj2
+      · intro hj2; rw [← some_3rd_eq hj2]
+        exact (hcl.cmpMem _ _ _ _ _ _ _ hcm).append (hcl.jcc _ _)
   | cmpZeroMemZext _ _ _ _ _ _ _ _ =>
     dsimp only [jnzSetup] at hj
     refine or_some hj
       (fuseJnzChoice_clean fun _ _ _ _ he =>
         bind_some he fun _ hf he' => hcl.cmpZeroMemZextIdxJcc _ _ _ _ _ _ _ _ _ _ hf he')
-      fun hj2 => ?_
-    cases hcm : I.gpr.cmpMemZextIdx _ _ _ _ _ _ _ _ with
-    | none => rw [hcm] at hj2; exact none_some_elim hj2 | some p =>
-      rcases p with ⟨_, _⟩; rw [hcm] at hj2; rw [← some_3rd_eq hj2]
-      exact (hcl.cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ hcm).append (hcl.jcc _ _)
+      fun hj2 => by
+        revert hj2; rcases hcm : I.gpr.cmpMemZextIdx _ _ _ _ _ _ _ _ with _ | ⟨_, _⟩
+        · intro hj2; exact none_some_elim hj2
+        · intro hj2; rw [← some_3rd_eq hj2]
+          exact (hcl.cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ hcm).append (hcl.jcc _ _)
   | cmpZeroFlag _ _ _ _ _ =>
     dsimp only [jnzSetup] at hj
-    cases hop : I.gpr.op _ _ _ _ with
-    | none => rw [hop] at hj; exact none_some_elim hj | some p =>
-      rcases p with ⟨_, _⟩; rw [hop] at hj; rw [← some_3rd_eq hj]
-      exact (hcl.op _ _ _ _ _ _ hop).append (hcl.jcc _ _)
+    revert hj; rcases hop : I.gpr.op _ _ _ _ with _ | ⟨_, _⟩
+    · intro hj; exact none_some_elim hj
+    · intro hj; rw [← some_3rd_eq hj]; exact (hcl.op _ _ _ _ _ _ hop).append (hcl.jcc _ _)
   | testImm _ _ _ _ =>
     dsimp only [jnzSetup] at hj
     exact fuseJnzChoice_clean (fun _ _ _ _ he => hcl.testJcc _ _ _ _ _ _ _ he) hj
@@ -1617,25 +1663,23 @@ public theorem jnzSetup_clean (hcl : LabelClean I) {h : I.Hints} {fn : Sym} {nl 
         have heq := Option.some.inj (ite_else_none_eq h2).2
         have hb : b' = b := congrArg (fun x => x.2.1) heq; subst hb; exact hem _ _ _ _ h1
       | _ => exact none_some_elim ha
-    cases ht : (if (o == .eq) = true
+    revert hj
+    rcases ht : (if (o == .eq) = true
         then threadFusedArm I h fn ipE st1
           (fun l => I.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) l)
           e fwd I.vec.vecScratch
         else threadFusedArm I h fn ipT st1
           (fun l => I.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) l)
-          t fwd I.vec.vecScratch) with
-    | some p =>
-      rcases p with ⟨j, b, s⟩; rw [ht] at hj
+          t fwd I.vec.vecScratch) with _ | ⟨j, b, s⟩
+    · intro hj; dsimp only at hj
+      revert hj
+      rcases he : (I.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) (lname fn nl)) with
+        _ | ⟨b, cl⟩
+      · intro hj; exact none_some_elim hj
+      · intro hj; rw [← some_3rd_eq hj]; exact hem _ _ _ _ he
+    · intro hj
       have hb : b = br := congrArg (fun x => x.2.2.1) (Option.some.inj hj); subst hb
-      cases heq : (o == .eq) <;> rw [heq] at ht <;>
-        simp only [↓reduceIte, Bool.false_eq_true] at ht <;> exact hArm ht
-    | none =>
-      rw [ht] at hj
-      cases he : (I.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) (lname fn nl)) with
-      | none => rw [he] at hj; exact none_some_elim hj
-      | some p =>
-        rcases p with ⟨b, cl⟩; rw [he] at hj
-        rw [← some_3rd_eq hj]; exact hem _ _ _ _ he
+      exact ite_bool_elim ht (fun ht => hArm ht) (fun ht => hArm ht)
 
 private theorem ccmpStartCond_clean (hcl : LabelClean I) {cond : JnzCond I}
     {cc0 : I.Cond} {c0 : List I.Directive} {cl0 : FlagMask} {reqNonCb : Bool}
@@ -1644,9 +1688,9 @@ private theorem ccmpStartCond_clean (hcl : LabelClean I) {cond : JnzCond I}
   | flag _ => rw [← some_2nd_eq h]; exact NoLab.nil
   | cmpZero _ _ _ | cmpZeroFlag _ _ _ _ _ =>
     refine bind_some h fun _ _ h => ?_
-    cases hop : I.gpr.op _ _ _ _ with
-    | none => rw [hop] at h; exact none_some_elim h | some p =>
-      rcases p with ⟨_, _⟩; rw [hop] at h; rw [← some_2nd_eq h]; exact hcl.op _ _ _ _ _ _ hop
+    revert h; rcases hop : I.gpr.op _ _ _ _ with _ | ⟨_, _⟩
+    · intro h; exact none_some_elim h
+    · intro h; rw [← some_2nd_eq h]; exact hcl.op _ _ _ _ _ _ hop
   | _ => exact none_some_elim h
 
 private theorem ccmpStepArm_clean (hcl : LabelClean I) {rs : List Ty} {h : I.Hints}
@@ -1656,25 +1700,18 @@ private theorem ccmpStepArm_clean (hcl : LabelClean I) {rs : List Ty} {h : I.Hin
     (hs : ccmpStepArm? I h ipJump st targetJ brCond coStep a b jumpArm =
       some (c, st1, dstCond, isNonCb)) : NoLab I c := by
   refine bind_some4 (ite_none_eq hs).2 fun _ c0 cl0 _ hp hs => ?_; dsimp only at hs
-  cases hzm : zeroMoveJump? I h ipJump (ccmpKillState I st cl0) jumpArm with
-  | none => rw [hzm] at hs; exact none_some_elim hs | some _ =>
-    rw [hzm] at hs; rw [← some_fst_eq (ite_else_none_eq hs).2]
-    refine bind_some hp fun ccmpFn hccmp hp => ?_
-    cases hbw : (Nat.beq w 32 || Nat.beq w 64) with
-    | false =>
-      rw [hbw] at hp; dsimp only at hp
-      refine bind_some (ite_else_none_eq hp).2 fun _ _ hp => bind_some hp fun _ _ hp => ?_
-      cases hc : ccmpFn brCond true coStep 32 _ _ with
-      | none => rw [hc] at hp; exact none_some_elim hp | some p =>
-        rcases p with ⟨_, _, _⟩; rw [hc] at hp; rw [← some_2nd_eq hp]
-        exact hcl.ccmp _ _ _ _ _ _ _ _ _ _ hccmp hc
-    | true =>
-      rw [hbw] at hp; dsimp only at hp
-      obtain ⟨_, hp⟩ := tryArg_some hp; obtain ⟨_, hp⟩ := tryArg_some hp
-      cases hc : ccmpFn brCond true coStep w _ _ with
-      | none => rw [hc] at hp; exact none_some_elim hp | some p =>
-        rcases p with ⟨_, _, _⟩; rw [hc] at hp; rw [← some_2nd_eq hp]
-        exact hcl.ccmp _ _ _ _ _ _ _ _ _ _ hccmp hc
+  revert hs; rcases zeroMoveJump? I h ipJump (ccmpKillState I st cl0) jumpArm with _ | _
+  · intro hs; exact none_some_elim hs
+  · intro hs; rw [← some_fst_eq (ite_else_none_eq hs).2]
+    refine bind_some hp fun ccmpFn hccmp hp => ite_bool_elim hp (fun hp => ?_) (fun hp => ?_)
+    · obtain ⟨_, hp⟩ := tryArg_some hp; obtain ⟨_, hp⟩ := tryArg_some hp
+      revert hp; rcases hc : ccmpFn brCond true coStep w _ _ with _ | ⟨_, _, _⟩
+      · intro hp; exact none_some_elim hp
+      · intro hp; rw [← some_2nd_eq hp]; exact hcl.ccmp _ _ _ _ _ _ _ _ _ _ hccmp hc
+    · refine bind_some (ite_else_none_eq hp).2 fun _ _ hp => bind_some hp fun _ _ hp => ?_
+      revert hp; rcases hc : ccmpFn brCond true coStep 32 _ _ with _ | ⟨_, _, _⟩
+      · intro hp; exact none_some_elim hp
+      · intro hp; rw [← some_2nd_eq hp]; exact hcl.ccmp _ _ _ _ _ _ _ _ _ _ hccmp hc
 
 private theorem ccmpPickArms_clean (hcl : LabelClean I) {rs : List Ty} {h : I.Hints}
     {nv nl ipJnz : Nat} {st st1 : SymState I} {targetJ : Nat} {brCond dstCond : I.Cond}
@@ -1704,13 +1741,10 @@ private theorem ccmpStart_clean (hcl : LabelClean I) {rs : List Ty} {h : I.Hints
                some (c0', ccmpKillState I st1 cl0, b0, tj, wt, ipR, ipE0)
              else none
          | none => none) = some (c0, st0, br0, targetJ, wantTrue, ipRest, ipEx0) → NoLab I c0 := by
-    intro _ jArm _ ipJ _ _ hd
-    replace hd := (ite_none_eq hd).2
-    cases hzm : zeroMoveJump? I h ipJ (ccmpKillState I st1 cl0) jArm with
-    | none => rw [hzm] at hd; exact none_some_elim hd
-    | some _ =>
-      rw [hzm] at hd
-      rw [← some_fst_eq (ite_else_none_eq (ite_none_eq hd).2).2]
+    intro _ jArm _ ipJ _ _ hd; replace hd := (ite_none_eq hd).2
+    revert hd; rcases zeroMoveJump? I h ipJ (ccmpKillState I st1 cl0) jArm with _ | _
+    · intro hd; exact none_some_elim hd
+    · intro hd; rw [← some_fst_eq (ite_else_none_eq (ite_none_eq hd).2).2]
       exact ccmpStartCond_clean hcl hsc
   exact or_some hs (hdir true t e _ _ _) (hdir false e t _ _ _)
 
@@ -1739,44 +1773,44 @@ private theorem ccmpArm_wrap {h : I.Hints} {E : Ext} {tables : List CallTable}
       nv ≤ nv1 ∧ nl + 1 ≤ nl1 ∧ (LabelClean I → LabOk I (lrange fn (nl + 1) nl1) c1)) :
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') (code ++ c0)) := by
   have hle1 : nl ≤ nl + 1 := Nat.le_succ nl
-  cases hcs : ccmpCanStep? I h nv (nl + 1) ipRest st1 targetJ br1 false arm with
-  | false =>
-    rw [hcs] at hr
-    cases htj : ccmpTailJcc? I h fn nv (nl + 1) ipRest ipEx' st1 br1 targetJ ft fwd arm with
-    | some res =>
-      rw [htj] at hr; dsimp only [ccmpTailJcc?] at htj; replace htj := (ite_else_none_eq htj).2
-      cases hzm : zeroMoveJump? I h ipRest st1 arm with
-      | none => rw [hzm] at htj; exact none_some_elim htj | some _ =>
-        rw [hzm] at htj; rw [← Option.some.inj htj] at hr
-        rcases ok_quad_eq hr with ⟨rfl, rfl, rfl, rfl⟩
-        exact ⟨Nat.le_refl _, hle1, fun hcl => LabOk.clean ((hcode hcl).append (hcl.jcc _ _))⟩
-    | none =>
-      rw [htj] at hr
-      cases hre :
-          lowerExpr I h E fn arm nv (nl + 1) ipRest st1 ft fwd fwdTgts tables usesYmm spCur with
-      | error _ => rw [hre] at hr; exact err_ok_elim hr | ok pR =>
-        rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
-        rcases ok_quad_eq hr with ⟨rfl, rfl, rfl, rfl⟩
-        obtain ⟨h1, h2, h3⟩ := ihExpr cR nvR nlR ipR hre
-        exact ⟨h1, Nat.le_trans hle1 h2, fun hcl =>
-          (((h3 hcl).pre (hcl.jcc _ _)).mono fun _ hl => lrange_mono hl hle1 (Nat.le_refl _)).pre
-            (hcode hcl)⟩
-  | true =>
-    rw [hcs] at hr; obtain ⟨h1, h2, h3⟩ := ihChain c0 nv' nl' ip' hr
-    exact ⟨h1, Nat.le_trans hle1 h2, fun hcl =>
-      ((h3 hcl).mono fun _ hl => lrange_mono hl hle1 (Nat.le_refl _)).pre (hcode hcl)⟩
+  refine ite_bool_elim hr
+    (fun hr => by
+      obtain ⟨h1, h2, h3⟩ := ihChain c0 nv' nl' ip' hr
+      exact ⟨h1, Nat.le_trans hle1 h2, fun hcl =>
+        ((h3 hcl).mono fun _ hl => lrange_mono hl hle1 (Nat.le_refl _)).pre (hcode hcl)⟩)
+    (fun hr => by
+      revert hr
+      rcases htj : ccmpTailJcc? I h fn nv (nl + 1) ipRest ipEx' st1 br1 targetJ ft fwd arm with
+        _ | res
+      · intro hr; dsimp only at hr; revert hr
+        rcases hre : lowerExpr I h E fn arm nv (nl + 1) ipRest st1 ft fwd fwdTgts
+            tables usesYmm spCur with _ | ⟨cR, nvR, nlR, ipR⟩
+        · intro hr; exact err_ok_elim hr
+        · intro hr; rcases ok_quad_eq hr with ⟨rfl, rfl, rfl, rfl⟩
+          obtain ⟨h1, h2, h3⟩ := ihExpr cR nvR nlR ipR hre
+          exact ⟨h1, Nat.le_trans hle1 h2, fun hcl =>
+            (((h3 hcl).pre (hcl.jcc _ _)).mono fun _ hl => lrange_mono hl hle1 (Nat.le_refl _)).pre
+              (hcode hcl)⟩
+      · intro hr; dsimp only [ccmpTailJcc?] at htj; replace htj := (ite_else_none_eq htj).2
+        revert htj; rcases zeroMoveJump? I h ipRest st1 arm with _ | _
+        · intro htj; exact none_some_elim htj
+        · intro htj; rw [← Option.some.inj htj] at hr
+          rcases ok_quad_eq hr with ⟨rfl, rfl, rfl, rfl⟩
+          exact ⟨Nat.le_refl _, hle1, fun hcl => LabOk.clean ((hcode hcl).append (hcl.jcc _ _))⟩)
 
 private theorem lowerSymAddr_clean {h : I.Hints} {nv : Nat}
     {st st' : SymState I} {emit? : Option (I.Reg → Sym → List I.Directive)}
     (hemit : ∀ emit d sym, emit? = some emit → NoLab I (emit d sym))
     {sym : Sym} {c : List I.Directive}
     (hl : lowerSymAddr I h nv st emit? sym = some (c, st')) : NoLab I c := by
-  delta lowerSymAddr at hl; cases hem : emit? with
-  | none => rw [hem] at hl; exact none_some_elim hl | some emit =>
-    rw [hem] at hl; dsimp only at hl; cases hd : h.dest.find? nv with
-    | none => rw [hd] at hl; exact none_some_elim hl | some loc =>
-      rw [hd] at hl; cases loc with
-      | gpr d => rw [← some_fst_eq (ite_none_eq hl).2]; exact hemit emit d sym hem
+  delta lowerSymAddr at hl
+  cases emit? with
+  | none => exact none_some_elim hl
+  | some emit =>
+    dsimp only at hl; revert hl; rcases h.dest.find? nv with _ | loc
+    · intro hl; exact none_some_elim hl
+    · intro hl; cases loc with
+      | gpr d => rw [← some_fst_eq (ite_none_eq hl).2]; exact hemit emit d sym rfl
       | _ => exact none_some_elim hl
 
 public theorem lowerRoAddr_clean (hcl : LabelClean I) {h : I.Hints} {nv : Nat}
@@ -1796,302 +1830,282 @@ private theorem lowerCallIndStep_clean (hcl : LabelClean I) {as bs : List Ty}
     (hl : lowerCallIndStep (bs := bs) I h E nv ip st1 fnArg args usesYmm = .ok (c, st4)) :
     NoLab I c := by
   dsimp only [lowerCallIndStep] at hl
-  cases hreg : I.frame.callIndReg? with
-  | none => rw [hreg] at hl; exact err_ok_elim hl
-  | some fnReg =>
-    cases hci : I.frame.callInd? with
-    | none => rw [hreg, hci] at hl; exact err_ok_elim hl
-    | some callFn =>
-      rw [hreg, hci] at hl; dsimp only at hl; replace hl := ite_err_ok_val hl
-      cases ha : I.assignArgs as with
-      | none => rw [ha] at hl; exact err_ok_elim hl
-      | some aL =>
-        cases hr0 : I.assignRets bs with
-        | none => rw [ha, hr0] at hl; exact err_ok_elim hl
-        | some rL =>
-          cases hfa : toSymArg I i64 fnArg with
-          | none => rw [ha, hr0, hfa] at hl; exact err_ok_elim hl
-          | some fnSa =>
-            rw [ha, hr0, hfa] at hl; dsimp only at hl
-            rega_peelO hat : abiTargets I args aL => tgts at hl
-            rega_peelO2 hsh : shuffle I h.nslots h.saved st1 ((fnSa, .gpr fnReg) :: tgts)
-              (h.deadFlags.getD ip false) => sc st2 at hl
-            rega_peelO hb : bindAbiParams I rL nv (afterCallState I h.saved st2) => st4' at hl
-            simp only [Except.ok.injEq, Prod.mk.injEq] at hl
-            rcases hl with ⟨rfl, _⟩
-            exact (((shuffle_clean hcl hsh).append (canonAbiCode_clean hcl _ _)).append
-              (preCallVzero_clean hcl _)).append (hcl.callInd fnReg callFn hreg hci)
+  revert hl; rcases hreg : I.frame.callIndReg? with _ | fnReg; · intro hl; exact err_ok_elim hl
+  intro hl; revert hl; rcases hci : I.frame.callInd? with _ | callFn
+  · intro hl; exact err_ok_elim hl
+  intro hl; replace hl := ite_err_ok_val hl
+  revert hl; rcases I.assignArgs as with _ | aL; · intro hl; exact err_ok_elim hl
+  intro hl; revert hl; rcases I.assignRets bs with _ | rL; · intro hl; exact err_ok_elim hl
+  intro hl; revert hl; rcases toSymArg I i64 fnArg with _ | fnSa; · intro hl; exact err_ok_elim hl
+  intro hl; dsimp only at hl
+  revert hl; rcases abiTargets I args aL with _ | tgts; · intro hl; exact err_ok_elim hl
+  intro hl; dsimp only at hl
+  revert hl; rcases hsh : shuffle I h.nslots h.saved st1 ((fnSa, .gpr fnReg) :: tgts)
+    (h.deadFlags.getD ip false) with _ | ⟨sc, st2⟩; · intro hl; exact err_ok_elim hl
+  intro hl; dsimp only at hl
+  revert hl; rcases bindAbiParams I rL nv (afterCallState I h.saved st2) with _ | _
+  · intro hl; exact err_ok_elim hl
+  intro hl; cases hl
+  exact (((shuffle_clean hcl hsh).append (canonAbiCode_clean hcl _ _)).append
+    (preCallVzero_clean hcl _)).append (hcl.callInd fnReg callFn hreg hci)
 
 mutual
 private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
-    {usesYmm : Bool} {fn : Sym} {rs : List Ty} :
-    ∀ (e : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (ft : Option Nat)
-      (fwd : Trie Nat) (fwdTgts : Trie Bool) (spCur : Nat)
-      (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerExpr I h E fn e nv nl ip st ft fwd fwdTgts tables usesYmm spCur = .ok (c, nv', nl', ip') →
-    nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c)
-  | .let_ (ts := ts) op k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
+    {usesYmm : Bool} {fn : Sym} {rs : List Ty}
+    (e : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (ft : Option Nat)
+    (fwd : Trie Nat) (fwdTgts : Trie Bool) (spCur : Nat)
+    (c : List I.Directive) (nv' nl' ip' : Nat)
+    (he : lowerExpr I h E fn e nv nl ip st ft fwd fwdTgts tables usesYmm spCur =
+      .ok (c, nv', nl', ip')) :
+    nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c) := by
+  cases e with
+  | @let_ ts op k =>
     step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    rega_peelO2 hop : lowerOp I h nv ip st1 op _ (h.mulHiIps.getD ip false) => c1 st2 at he
-    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hop : lowerOp I h nv ip st1 op _ (h.mulHiIps.getD ip false) with
+      _ | ⟨c1, st2⟩; · intro he; exact err_ok_elim he
+    intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
     obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k (Tup.levels ts nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
     exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerOp_clean hcl hop))⟩
-  | .roAddr sym k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
+  | roAddr sym k =>
     step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    rega_peelO2 hro : lowerRoAddr I h nv st1 sym => c1 st2 at he
-    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hro : lowerRoAddr I h nv st1 sym with _ | ⟨c1, st2⟩
+    · intro he; exact err_ok_elim he
+    intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
     obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ _ hr
     exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerRoAddr_clean hcl hro))⟩
-  | .fnAddr sym k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
+  | fnAddr sym k =>
     step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    rega_peelO2 hfn : lowerFnAddr I h nv st1 sym => c1 st2 at he
-    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hfn : lowerFnAddr I h nv st1 sym with _ | ⟨c1, st2⟩
+    · intro he; exact err_ok_elim he
+    intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
     obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ _ hr
     exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerFnAddr_clean hcl hfn))⟩
-  | .callInd (bs := bs) fnArg args k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
-      c, nv', nl', ip', he => by
+  | @callInd fnArg as bs args k =>
     step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    cases hci : lowerCallIndStep (bs := bs) I h E nv ip st1 fnArg args usesYmm with
-    | error _ => rw [hci] at he; exact err_ok_elim he
-    | ok q =>
-      rcases q with ⟨c1, st4⟩; rw [hci] at he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
-      obtain ⟨h1, h2, h3⟩ :=
-        lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
-      exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-        (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerCallIndStep_clean hcl hci))⟩
-  | .load t a k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hci : lowerCallIndStep (bs := bs) I h E nv ip st1 fnArg args usesYmm with
+      _ | ⟨c1, st4⟩; · intro he; exact err_ok_elim he
+    intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
+    exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+      (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerCallIndStep_clean hcl hci))⟩
+  | load t a k =>
     step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    rega_peelO2 hld : lowerLoad I h nv ip st1 t a (loadSextNext I h nv ip st1 t a (k nv)) =>
-      c1 st2 at he
-    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hld : lowerLoad I h nv ip st1 t a (loadSextNext I h nv ip st1 t a (k nv)) with
+      _ | ⟨c1, st2⟩; · intro he; exact err_ok_elim he
+    intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
     obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ _ hr
     exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerLoad_clean hcl hld))⟩
-  | .store (t := t) v a k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
+  | @store t v a k =>
     step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    rega_peelO2 hst : lowerStore I st1 (h.variant.getD ip .default) t v a => c1 st2 at he
-    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hst : lowerStore I st1 (h.variant.getD ip .default) t v a with
+      _ | ⟨c1, st2⟩; · intro he; exact err_ok_elim he
+    intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
     obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux k _ _ _ _ _ _ _ _ _ _ _ _ hr
     exact ⟨h1, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerStore_clean hcl hst))⟩
-  | .call (as := as) (bs := bs) f args k _, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
-      c, nv', nl', ip', he => by
+  | @call f as bs args k _ =>
     step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    replace he := ite_err_ok_val he
-    cases ha : I.assignArgs as with
-    | none => rw [ha] at he; exact err_ok_elim he
-    | some aL =>
-      cases hr0 : I.assignRets bs with
-      | none => rw [ha, hr0] at he; exact err_ok_elim he
-      | some rL =>
-        rw [ha, hr0] at he; dsimp only at he
-        rega_peelO hat : abiTargets I args aL => tgts at he
-        rega_peelO2 hsh : shuffle I h.nslots h.saved st1 tgts (h.deadFlags.getD ip false) =>
-          sc st2 at he
-        rega_peelO hb : bindAbiParams I rL nv (afterCallState I h.saved st2) => st4 at he
-        obtain ⟨_, hr, rfl⟩ := prepend_ok he
-        obtain ⟨h1, h2, h3⟩ :=
-          lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-          (h3 hcl).pre (((((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append
-            (canonAbiCode_clean hcl _ _)).append (preCallVzero_clean hcl _)).append
-              (hcl.call _))⟩
-  | .callTable (as := as) (bs := bs) tbl idx args k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
-      c, nv', nl', ip', he => by
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; replace he := ite_err_ok_val he
+    revert he; rcases I.assignArgs as with _ | aL; · intro he; exact err_ok_elim he
+    intro he; revert he; rcases I.assignRets bs with _ | rL; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases abiTargets I args aL with _ | tgts; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hsh : shuffle I h.nslots h.saved st1 tgts (h.deadFlags.getD ip false) with
+      _ | ⟨sc, st2⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases bindAbiParams I rL nv (afterCallState I h.saved st2) with _ | _
+    · intro he; exact err_ok_elim he
+    intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
+    exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+      (h3 hcl).pre (((((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append
+        (canonAbiCode_clean hcl _ _)).append (preCallVzero_clean hcl _)).append (hcl.call _))⟩
+  | @callTable tbl as bs idx args k =>
     step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    rega_peelO hidxR : I.frame.callIdxReg? => idxReg at he
-    replace he := ite_err_ok_val he
-    cases ha : I.assignArgs as with
-    | none => rw [ha] at he; exact err_ok_elim he
-    | some aL =>
-      cases hr0 : I.assignRets bs with
-      | none => rw [ha, hr0] at he; exact err_ok_elim he
-      | some rL =>
-        cases htsa : toSymArg I i32 idx with
-        | none => rw [ha, hr0, htsa] at he; exact err_ok_elim he
-        | some idxSa =>
-          rw [ha, hr0, htsa] at he; dsimp only at he
-          rega_peelO hat : abiTargets I args aL => tgts at he
-          rega_peelO2 hsh : shuffle I h.nslots h.saved st1 ((idxSa, .gpr idxReg) :: tgts)
-            (h.deadFlags.getD ip false) => sc st2 at he
-          rega_peelO hb : bindAbiParams I rL nv (afterCallState I h.saved st2) => st4 at he
-          obtain ⟨_, hr, rfl⟩ := prepend_ok he
-          obtain ⟨h1, h2, h3⟩ :=
-            lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
-          refine ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-            (h3 hcl).pre ((((((stepPre_clean hcl hpre).append
-              (shuffle_clean hcl hsh)).append (canonAbiCode_clean hcl _ _)).append
-                ?_).append (preCallVzero_clean hcl _)).append
-                  (hcl.callTable idxReg tbl.name hidxR))⟩
-          cases abiHeld I st2.regs st2.zeroExt32 i32 idxReg idxSa
-          · exact hcl.canonAbi i32 idxReg
-          · exact NoLab.nil
-  | .stackalloc size align (ts := ts) body k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
-      c, nv', nl', ip', he => by
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hidxR : I.frame.callIdxReg? with _ | idxReg; · intro he; exact err_ok_elim he
+    intro he; replace he := ite_err_ok_val he
+    revert he; rcases I.assignArgs as with _ | aL; · intro he; exact err_ok_elim he
+    intro he; revert he; rcases I.assignRets bs with _ | rL; · intro he; exact err_ok_elim he
+    intro he; revert he; rcases toSymArg I i32 idx with _ | idxSa; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases abiTargets I args aL with _ | tgts; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hsh : shuffle I h.nslots h.saved st1 ((idxSa, .gpr idxReg) :: tgts)
+      (h.deadFlags.getD ip false) with _ | ⟨sc, st2⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases bindAbiParams I rL nv (afterCallState I h.saved st2) with _ | _
+    · intro he; exact err_ok_elim he
+    intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
+    refine ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+      (h3 hcl).pre ((((((stepPre_clean hcl hpre).append
+        (shuffle_clean hcl hsh)).append (canonAbiCode_clean hcl _ _)).append
+          ?_).append (preCallVzero_clean hcl _)).append (hcl.callTable idxReg tbl.name hidxR))⟩
+    cases abiHeld I st2.regs st2.zeroExt32 i32 idxReg idxSa
+    · exact hcl.canonAbi i32 idxReg
+    · exact NoLab.nil
+  | @stackalloc size align ts body k =>
     step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    rega_peelO hsp : I.frame.spOff? => spOffFn at he
-    replace he := ite_err_ok_val (ite_err_ok_val he)
-    cases hdst : h.dest.find? nv with
-    | none => rw [hdst] at he; exact err_ok_elim he
-    | some loc =>
-      rw [hdst] at he
-      cases loc with
-      | gpr rd =>
-        dsimp only at he; replace he := ite_err_ok_val he
-        rega_peelO hen : h.entry.find? nl => en at he
-        replace he := ite_err_ok_val he
-        rega_peelOk4 hb : lowerExpr I h E fn (body nv nl) (nv + 1) (nl + 1) (ip + 1) _
-          (some nl) .empty .empty tables usesYmm (stackAlignUp spCur align + size) =>
-          cb nv1 nl1 ip1 at he
-        rega_peelO hbb : buildEntryBaseZ I h.nslots st1.vecWidths en.live en.liveZ
-          { regs := [], slots := .empty, defs := st1.defs, vecWidths := st1.vecWidths } =>
-          baseSt at he
-        rega_peelO hbp : bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv1 baseSt =>
-          initSt at he
-        obtain ⟨_, hr, rfl⟩ := prepend_ok he
-        obtain ⟨a1, a2, a3⟩ := lowerExpr_labels_aux (body nv nl) _ _ _ _ _ _ _ _ _ _ _ _ hb
-        obtain ⟨b1, b2, b3⟩ :=
-          lowerExpr_labels_aux (k (Tup.levels ts nv1)) _ _ _ _ _ _ _ _ _ _ _ _ hr
-        have hnv : nv ≤ nv' :=
-          Nat.le_trans (Nat.le_succ nv) (Nat.le_trans a1 (Nat.le_trans (Nat.le_add_right _ _) b1))
-        have hnl : nl ≤ nl' := Nat.le_trans (Nat.le_succ nl) (Nat.le_trans a2 b2)
-        refine ⟨hnv, hnl, fun hcl => ?_⟩
-        let ptrOff := if h.allocBytes == 0 then 0 else 8 * h.slabBaseSlot + stackAlignUp spCur align
-        have hpre' : NoLab I (mc ++ spOffFn rd ptrOff) :=
-          (stepPre_clean hcl hpre).append (hcl.spOff spOffFn rd ptrOff hsp)
-        have hcb : LabOk I (lrange fn (nl + 1) nl1) (mc ++ spOffFn rd ptrOff ++ cb) :=
-          (a3 hcl).pre hpre'
-        have hlab : LabOk I (lrange fn nl (nl + 1)) [I.frame.label (lname fn nl)] :=
-          (LabOk.single hcl _).mono fun _ hl => ⟨nl, Nat.le_refl _, Nat.lt_succ_self _, hl⟩
-        have h1 : LabOk I (lrange fn nl nl1)
-            (mc ++ spOffFn rd ptrOff ++ cb ++ [I.frame.label (lname fn nl)]) :=
-          hcb.append hlab
-            (fun _ ha hb' => lrange_disj ha hb' (Or.inr (Nat.le_refl _)))
-            (fun _ h' => h'.elim
-              (fun ha => lrange_mono ha (Nat.le_succ nl) (Nat.le_refl _))
-              (fun hb' => lrange_mono hb' (Nat.le_refl _) a2))
-        exact h1.append (b3 hcl)
-          (fun _ ha hb' => lrange_disj ha hb' (Or.inl (Nat.le_refl _)))
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases hsp : I.frame.spOff? with _ | spOffFn; · intro he; exact err_ok_elim he
+    intro he; replace he := ite_err_ok_val (ite_err_ok_val he)
+    revert he; rcases h.dest.find? nv with _ | loc; · intro he; exact err_ok_elim he
+    intro he; cases loc with
+    | gpr rd =>
+      dsimp only at he; replace he := ite_err_ok_val he
+      revert he; rcases h.entry.find? nl with _ | en; · intro he; exact err_ok_elim he
+      intro he; replace he := ite_err_ok_val he
+      revert he; rcases hb : lowerExpr I h E fn (body nv nl) (nv + 1) (nl + 1) (ip + 1) _
+        (some nl) .empty .empty tables usesYmm (stackAlignUp spCur align + size) with
+        _ | ⟨cb, nv1, nl1, ip1⟩; · intro he; exact err_ok_elim he
+      intro he; dsimp only at he
+      revert he; rcases buildEntryBaseZ I h.nslots st1.vecWidths en.live en.liveZ
+        { regs := [], slots := .empty, defs := st1.defs, vecWidths := st1.vecWidths } with
+        _ | baseSt; · intro he; exact err_ok_elim he
+      intro he; dsimp only at he
+      revert he; rcases bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv1 baseSt with
+        _ | _; · intro he; exact err_ok_elim he
+      intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
+      obtain ⟨a1, a2, a3⟩ := lowerExpr_labels_aux (body nv nl) _ _ _ _ _ _ _ _ _ _ _ _ hb
+      obtain ⟨b1, b2, b3⟩ := lowerExpr_labels_aux (k (Tup.levels ts nv1)) _ _ _ _ _ _ _ _ _ _ _ _ hr
+      have hnv : nv ≤ nv' :=
+        Nat.le_trans (Nat.le_succ nv) (Nat.le_trans a1 (Nat.le_trans (Nat.le_add_right _ _) b1))
+      have hnl : nl ≤ nl' := Nat.le_trans (Nat.le_succ nl) (Nat.le_trans a2 b2)
+      refine ⟨hnv, hnl, fun hcl => ?_⟩
+      let ptrOff := if h.allocBytes == 0 then 0 else 8 * h.slabBaseSlot + stackAlignUp spCur align
+      have hpre' : NoLab I (mc ++ spOffFn rd ptrOff) :=
+        (stepPre_clean hcl hpre).append (hcl.spOff spOffFn rd ptrOff hsp)
+      have hcb : LabOk I (lrange fn (nl + 1) nl1) (mc ++ spOffFn rd ptrOff ++ cb) :=
+        (a3 hcl).pre hpre'
+      have hlab : LabOk I (lrange fn nl (nl + 1)) [I.frame.label (lname fn nl)] :=
+        (LabOk.single hcl _).mono fun _ hl => ⟨nl, Nat.le_refl _, Nat.lt_succ_self _, hl⟩
+      have h1 : LabOk I (lrange fn nl nl1)
+          (mc ++ spOffFn rd ptrOff ++ cb ++ [I.frame.label (lname fn nl)]) :=
+        hcb.append hlab
+          (fun _ ha hb' => lrange_disj ha hb' (Or.inr (Nat.le_refl _)))
           (fun _ h' => h'.elim
-            (fun ha => lrange_mono ha (Nat.le_refl _) b2)
-            (fun hb' => lrange_mono hb' (Nat.le_trans (Nat.le_succ nl) a2) (Nat.le_refl _)))
-      | _ => exact err_ok_elim he
-  | .jnz (.imm b) t e, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
-    step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    obtain ⟨_, hr, rfl⟩ := prepend_ok he
-    cases b <;> dsimp only [ite, dite] at hr
-    · obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ hr
-      exact ⟨h1, h2, fun hcl => (h3 hcl).pre (stepPre_clean hcl hpre)⟩
-    · obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ hr
-      exact ⟨h1, h2, fun hcl => (h3 hcl).pre (stepPre_clean hcl hpre)⟩
-  | .jnz (.var cx) t e, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
-    step_lowerExpr he
-    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
-    rega_peelO hcd : findJnzCond I h.nslots st1 cx => cond at he
-    cases hstC : ccmpStart? I h nv nl ip st1 cond t e with
-    | some q =>
-      rcases q with ⟨_, _, _, _, wantTrue, _, _⟩; rw [hstC] at he
-      obtain ⟨_, hr, rfl⟩ := prepend_ok he
-      cases wantTrue <;> dsimp only [ite, dite] at hr
-      · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨h1, Nat.le_trans (Nat.le_succ nl) h2, fun hcl =>
-          ((h3 hcl).mono fun _ hl => lrange_mono hl (Nat.le_succ nl) (Nat.le_refl _)).pre
-            ((stepPre_clean hcl hpre).append (ccmpStart_clean hcl hstC))⟩
-      · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨h1, Nat.le_trans (Nat.le_succ nl) h2, fun hcl =>
-          ((h3 hcl).mono fun _ hl => lrange_mono hl (Nat.le_succ nl) (Nat.le_refl _)).pre
-            ((stepPre_clean hcl hpre).append (ccmpStart_clean hcl hstC))⟩
-    | none =>
-      rw [hstC] at he; dsimp only at he
-      cases hs : jnzSetup I h fn nl (jnzIpT nv nl ip t e) (ip + 1) st1 t e ft cond fwd with
-      | none => rw [hs] at he; exact err_ok_elim he
-      | some q =>
-        rcases q with ⟨inv, tgt?, br, stBr⟩; rw [hs] at he; dsimp only at he
-        rega_peelOk4 he₁ : lowerExpr I h E fn e nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts
-          tables usesYmm spCur => ce nv1 nl1 ip1 at he
-        rega_peelOk4 he₂ : lowerExpr I h E fn t nv1 nl1 ip1 stBr _ fwd fwdTgts
-          tables usesYmm spCur => ct nv2 nl2 ip2 at he
-        obtain ⟨_, hr, rfl⟩ := prepend_ok he
+            (fun ha => lrange_mono ha (Nat.le_succ nl) (Nat.le_refl _))
+            (fun hb' => lrange_mono hb' (Nat.le_refl _) a2))
+      exact h1.append (b3 hcl)
+        (fun _ ha hb' => lrange_disj ha hb' (Or.inl (Nat.le_refl _)))
+        (fun _ h' => h'.elim
+          (fun ha => lrange_mono ha (Nat.le_refl _) b2)
+          (fun hb' => lrange_mono hb' (Nat.le_trans (Nat.le_succ nl) a2) (Nat.le_refl _)))
+    | _ => exact err_ok_elim he
+  | jnz cArg t e =>
+    cases cArg with
+    | imm b =>
+      step_lowerExpr he
+      revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩
+      · intro he; exact err_ok_elim he
+      intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
+      refine ite_bool_elim hr (fun hr => ?_) (fun hr => ?_)
+      · obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ hr
+        exact ⟨h1, h2, fun hcl => (h3 hcl).pre (stepPre_clean hcl hpre)⟩
+      · obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ hr
+        exact ⟨h1, h2, fun hcl => (h3 hcl).pre (stepPre_clean hcl hpre)⟩
+    | var cx =>
+      step_lowerExpr he
+      revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩
+      · intro he; exact err_ok_elim he
+      intro he; dsimp only at he
+      revert he; rcases findJnzCond I h.nslots st1 cx with _ | cond
+      · intro he; exact err_ok_elim he
+      intro he; dsimp only at he
+      revert he; rcases hstC : ccmpStart? I h nv nl ip st1 cond t e with
+        _ | ⟨_, _, _, _, wantTrue, _, _⟩
+      · intro he; dsimp only at he
+        revert he; rcases hs : jnzSetup I h fn nl (jnzIpT nv nl ip t e) (ip + 1) st1 t e ft
+          cond fwd with _ | ⟨inv, tgt?, br, stBr⟩; · intro he; exact err_ok_elim he
+        intro he; dsimp only at he
+        revert he; rcases he₁ : lowerExpr I h E fn e nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts
+          tables usesYmm spCur with _ | ⟨ce, nv1, nl1, ip1⟩; · intro he; exact err_ok_elim he
+        intro he; dsimp only at he
+        revert he; rcases he₂ : lowerExpr I h E fn t nv1 nl1 ip1 stBr _ fwd fwdTgts
+          tables usesYmm spCur with _ | ⟨ct, nv2, nl2, ip2⟩; · intro he; exact err_ok_elim he
+        intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
         obtain ⟨a1, a2, a3⟩ := lowerExpr_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ he₁
         obtain ⟨b1, b2, b3⟩ := lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ he₂
         have hnv : nv ≤ _ := Nat.le_trans a1 b1
         have hnl : nl ≤ _ := Nat.le_trans (Nat.le_succ nl) (Nat.le_trans a2 b2)
-        cases inv
-        · obtain ⟨rfl, rfl, hc⟩ := finishJnz_ok hr
-          exact ⟨hnv, hnl, fun hcl => (LabOk.jnz hcl (jnzSetup_clean hcl hs)
-            ⟨Nat.lt_succ_self _, a2, b2⟩ (a3 hcl) (b3 hcl)
-            (hc.elim Or.inl fun h => Or.inr (Or.inl h))).pre (stepPre_clean hcl hpre)⟩
-        · obtain ⟨rfl, rfl, hc⟩ := finishJnz_ok hr
-          exact ⟨hnv, hnl, fun hcl => (LabOk.jnz hcl (jnzSetup_clean hcl hs)
-            ⟨Nat.lt_succ_self _, a2, b2⟩ (a3 hcl) (b3 hcl)
-            (hc.elim (fun h => Or.inr (Or.inr (Or.inl h)))
-              fun h => Or.inr (Or.inr (Or.inr h)))).pre (stepPre_clean hcl hpre)⟩
-  | .jump j args, nv, nl, ip, st, ft, fwd, _, _, c, nv', nl', ip', he => by
+        exact ite_bool_elim hr
+          (fun hr => by
+            obtain ⟨rfl, rfl, hc⟩ := finishJnz_ok hr
+            exact ⟨hnv, hnl, fun hcl => (LabOk.jnz hcl (jnzSetup_clean hcl hs)
+              ⟨Nat.lt_succ_self _, a2, b2⟩ (a3 hcl) (b3 hcl)
+              (hc.elim (fun h => Or.inr (Or.inr (Or.inl h)))
+                fun h => Or.inr (Or.inr (Or.inr h)))).pre (stepPre_clean hcl hpre)⟩)
+          (fun hr => by
+            obtain ⟨rfl, rfl, hc⟩ := finishJnz_ok hr
+            exact ⟨hnv, hnl, fun hcl => (LabOk.jnz hcl (jnzSetup_clean hcl hs)
+              ⟨Nat.lt_succ_self _, a2, b2⟩ (a3 hcl) (b3 hcl)
+              (hc.elim Or.inl fun h => Or.inr (Or.inl h))).pre (stepPre_clean hcl hpre)⟩)
+      · intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
+        refine ite_bool_elim hr (fun hr => ?_) (fun hr => ?_)
+        · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+          exact ⟨h1, Nat.le_trans (Nat.le_succ nl) h2, fun hcl =>
+            ((h3 hcl).mono fun _ hl => lrange_mono hl (Nat.le_succ nl) (Nat.le_refl _)).pre
+              ((stepPre_clean hcl hpre).append (ccmpStart_clean hcl hstC))⟩
+        · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+          exact ⟨h1, Nat.le_trans (Nat.le_succ nl) h2, fun hcl =>
+            ((h3 hcl).mono fun _ hl => lrange_mono hl (Nat.le_succ nl) (Nat.le_refl _)).pre
+              ((stepPre_clean hcl hpre).append (ccmpStart_clean hcl hstC))⟩
+  | jump j args =>
     step_lowerExpr he
-    cases hpre : stepPre I h ip st with
-    | none => rw [hpre] at he; exact err_ok_elim he
-    | some p =>
-      rcases p with ⟨mc, st1⟩
-      cases hen : h.entry.find? j with
-      | none => rw [hpre, hen] at he; exact err_ok_elim he
-      | some en =>
-        rw [hpre, hen] at he; dsimp only at he
-        rega_peelO hjt : jumpTargets I args en.ploc => argTgts at he
-        replace he := ite_err_ok_val he
-        rega_peelO2 hsh : shuffle I h.nslots h.saved st1 (en.live ++ argTgts)
-          (h.deadFlags.getD ip false) => sc st2 at he
-        rcases ok_quad_eq (ite_err_ok_val he) with ⟨rfl, rfl, rfl, -⟩
-        refine ⟨Nat.le_refl _, Nat.le_refl _, fun hcl =>
-          LabOk.clean (((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append ?_)⟩
-        cases (ft == some (tgtLab fwd j)); exact hcl.jmp _; exact NoLab.nil
-  | .ret vs, nv, nl, ip, st, _, _, _, _, c, nv', nl', ip', he => by
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨mc, st1⟩; · intro he; exact err_ok_elim he
+    intro he; revert he; rcases h.entry.find? j with _ | en; · intro he; exact err_ok_elim he
+    intro he; dsimp only at he
+    revert he; rcases jumpTargets I args en.ploc with _ | argTgts; · intro he; exact err_ok_elim he
+    intro he; replace he := ite_err_ok_val he
+    revert he; rcases hsh : shuffle I h.nslots h.saved st1 (en.live ++ argTgts)
+      (h.deadFlags.getD ip false) with _ | ⟨sc, st2⟩; · intro he; exact err_ok_elim he
+    intro he; rcases ok_quad_eq (ite_err_ok_val he) with ⟨rfl, rfl, rfl, -⟩
+    refine ⟨Nat.le_refl _, Nat.le_refl _, fun hcl =>
+      LabOk.clean (((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append ?_)⟩
+    cases (ft == some (tgtLab fwd j)); exact hcl.jmp _; exact NoLab.nil
+  | ret vs =>
     step_lowerExpr he
-    cases hpre : stepPre I h ip st with
-    | none => rw [hpre] at he; exact err_ok_elim he
-    | some p =>
-      rcases p with ⟨_, _⟩
-      cases har : I.assignRets rs with
-      | none => rw [hpre, har] at he; exact err_ok_elim he
-      | some _ =>
-        rw [hpre, har] at he; obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec he
-        exact ⟨Nat.le_refl _, Nat.le_refl _,
-          fun hcl => LabOk.clean (h3 hcl (stepPre_clean hcl hpre) hcl.ret)⟩
-  | .exit (as := as) f args, nv, nl, ip, st, _, _, _, _, c, nv', nl', ip', he => by
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨_, _⟩; · intro he; exact err_ok_elim he
+    intro he; revert he; rcases I.assignRets rs with _ | _; · intro he; exact err_ok_elim he
+    intro he; obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec he
+    exact ⟨Nat.le_refl _, Nat.le_refl _,
+      fun hcl => LabOk.clean (h3 hcl (stepPre_clean hcl hpre) hcl.ret)⟩
+  | @exit f as args =>
     step_lowerExpr he
-    cases hpre : stepPre I h ip st with
-    | none => rw [hpre] at he; exact err_ok_elim he
-    | some p =>
-      rcases p with ⟨_, _⟩
-      cases haa : I.assignArgs as with
-      | none => rw [hpre, haa] at he; exact err_ok_elim he
-      | some _ =>
-        rw [hpre, haa] at he; dsimp only at he
-        obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec (ite_err_ok_val he)
-        exact ⟨Nat.le_refl _, Nat.le_refl _,
-          fun hcl => LabOk.clean (h3 hcl (stepPre_clean hcl hpre) (hcl.exitJmp _))⟩
-  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, he => by
-    step_lowerExpr he
-    rcases ok_quad_eq he with ⟨rfl, rfl, rfl, -⟩
+    revert he; rcases hpre : stepPre I h ip st with _ | ⟨_, _⟩; · intro he; exact err_ok_elim he
+    intro he; revert he; rcases I.assignArgs as with _ | _; · intro he; exact err_ok_elim he
+    intro he; obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec (ite_err_ok_val he)
+    exact ⟨Nat.le_refl _, Nat.le_refl _,
+      fun hcl => LabOk.clean (h3 hcl (stepPre_clean hcl hpre) (hcl.exitJmp _))⟩
+  | hlt =>
+    step_lowerExpr he; rcases ok_quad_eq he with ⟨rfl, rfl, rfl, -⟩
     exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ => LabOk.clean NoLab.nil⟩
-  | .group (sig := sig) bodies k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip',
-      he => by
+  | @group sig bodies k =>
     step_lowerExpr he
-    rega_peelOk4 he₁ : lowerExpr I h E fn (k (Tup.levels sig nl)) nv (nl + sig.length) ip st _ _ _
-      tables usesYmm spCur => ck nv1 nl1 ip1 at he
-    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    revert he; rcases he₁ : lowerExpr I h E fn (k (Tup.levels sig nl)) nv (nl + sig.length) ip st
+      _ _ _ tables usesYmm spCur with _ | ⟨ck, nv1, nl1, ip1⟩; · intro he; exact err_ok_elim he
+    intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
     obtain ⟨a1, a2, a3⟩ := lowerExpr_labels_aux (k (Tup.levels sig nl)) _ _ _ _ _ _ _ _ _ _ _ _ he₁
     obtain ⟨b1, b2, b3⟩ :=
       lowerBlocks_labels_aux (bodies (Tup.levels sig nl)) _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
@@ -2104,49 +2118,42 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
       · exact lrange_mono h hnl0 b2
       · exact lrange_mono h (Nat.le_refl _) (Nat.le_trans a2 b2)
       · exact lrange_mono h (Nat.le_trans hnl0 a2) (Nat.le_refl _)
-termination_by structural e _ _ _ _ _ _ _ _ _ _ _ _ _ => e
+termination_by structural e
 
 private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
-    {usesYmm : Bool} {fn : Sym} {rs : List Ty} :
-    ∀ {sig : List (List Ty)} (bs : Blocks VNat LNat rs sig) (lid nv nl ip : Nat)
-      (defs : Trie DefFact) (vw : Trie SlotWidth) (ft : Option Nat)
-      (fwd : Trie Nat) (fwdTgts : Trie Bool) (spCur : Nat)
-      (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables usesYmm spCur =
-      .ok (c, nv', nl', ip') →
+    {usesYmm : Bool} {fn : Sym} {rs : List Ty}
+    {sig : List (List Ty)} (bs : Blocks VNat LNat rs sig) (lid nv nl ip : Nat)
+    (defs : Trie DefFact) (vw : Trie SlotWidth) (ft : Option Nat)
+    (fwd : Trie Nat) (fwdTgts : Trie Bool) (spCur : Nat)
+    (c : List I.Directive) (nv' nl' ip' : Nat)
+    (he : lowerBlocks I h E fn bs lid nv nl ip defs vw ft fwd fwdTgts tables usesYmm spCur =
+      .ok (c, nv', nl', ip')) :
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → lid + sig.length ≤ nl →
-      LabOk I (fun l => lrange fn lid (lid + sig.length) l ∨ lrange fn nl nl' l) c)
-  | _, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he => by
-    step_lowerBlocks he
-    rcases ok_quad_eq he with ⟨rfl, rfl, rfl, -⟩
+      LabOk I (fun l => lrange fn lid (lid + sig.length) l ∨ lrange fn nl nl' l) c) := by
+  cases bs with
+  | nil =>
+    step_lowerBlocks he; rcases ok_quad_eq he with ⟨rfl, rfl, rfl, -⟩
     exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ _ => LabOk.clean NoLab.nil⟩
-  | _, .cons (ts := ts) (sig := sig) b bs, lid, nv, nl, ip, defs, vw, ft, fwd, fwdTgts, spCur,
-      c, nv', nl', ip', he => by
+  | @cons ts sig b bs =>
     step_lowerBlocks he
     have hlen : lid + (ts :: sig).length = (lid + 1) + sig.length := by
       change lid + (sig.length + 1) = (lid + 1) + sig.length
       rw [← Nat.add_assoc, Nat.add_right_comm]
-    cases hfw : fwd.find? lid with
-    | some _ =>
-      rw [hfw] at he; dsimp only at he
-      rega_peelO hbt : blockTrampoline? I h defs vw lid nv ip b => j' at he
-      obtain ⟨b1, b2, b3⟩ :=
-        lowerBlocks_labels_aux bs _ _ _ _ _ _ _ _ _ _ _ _ _ _ (ite_err_ok_val he)
-      refine ⟨Nat.le_trans (Nat.le_add_right _ _) b1, b2, fun hcl hlid => ?_⟩
-      rw [hlen] at hlid ⊢
-      exact (b3 hcl hlid).mono fun _ hl =>
-        hl.imp (fun h => lrange_mono h (Nat.le_succ lid) (Nat.le_refl _)) id
-    | none =>
-      rw [hfw] at he; dsimp only at he
-      rega_peelO hen : h.entry.find? lid => en at he
-      replace he := ite_err_ok_val he
-      rega_peelO hbb : buildEntryBaseZ I h.nslots vw en.live en.liveZ
-        { regs := [], slots := .empty, defs := defs, vecWidths := vw } => baseSt at he
-      rega_peelO hbp : bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv baseSt => initSt at he
-      rega_peelOk4 he₁ : lowerExpr I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt
-        (firstNonFwd fwd bs (lid + 1) ft) fwd fwdTgts tables usesYmm spCur =>
-        cb nv1 nl1 ip1 at he
-      obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    revert he; rcases fwd.find? lid with _ | _
+    · intro he; dsimp only at he
+      revert he; rcases h.entry.find? lid with _ | en; · intro he; exact err_ok_elim he
+      intro he; replace he := ite_err_ok_val he
+      revert he; rcases buildEntryBaseZ I h.nslots vw en.live en.liveZ
+        { regs := [], slots := .empty, defs := defs, vecWidths := vw } with _ | baseSt
+      · intro he; exact err_ok_elim he
+      intro he; dsimp only at he
+      revert he; rcases bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv baseSt with _ | initSt
+      · intro he; exact err_ok_elim he
+      intro he; dsimp only at he
+      revert he; rcases he₁ : lowerExpr I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip
+        initSt (firstNonFwd fwd bs (lid + 1) ft) fwd fwdTgts tables usesYmm spCur with
+        _ | ⟨cb, nv1, nl1, ip1⟩; · intro he; exact err_ok_elim he
+      intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
       obtain ⟨a1, a2, a3⟩ :=
         lowerExpr_labels_aux (b (Tup.levels ts nv)) _ _ _ _ _ _ _ _ _ _ _ _ he₁
       obtain ⟨b1, b2, b3⟩ := lowerBlocks_labels_aux bs _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
@@ -2169,149 +2176,89 @@ private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List Ca
         · exact Or.inr (lrange_mono h (Nat.le_refl _) b2)
         · exact Or.inl (lrange_mono h (Nat.le_succ lid) (Nat.le_refl _))
         · exact Or.inr (lrange_mono h a2 (Nat.le_refl _))
-termination_by structural _ bs _ _ _ _ _ _ _ _ _ _ _ _ _ _ => bs
+    · intro he; dsimp only at he
+      revert he; rcases blockTrampoline? I h defs vw lid nv ip b with _ | _
+      · intro he; exact err_ok_elim he
+      intro he; obtain ⟨b1, b2, b3⟩ :=
+        lowerBlocks_labels_aux bs _ _ _ _ _ _ _ _ _ _ _ _ _ _ (ite_err_ok_val he)
+      refine ⟨Nat.le_trans (Nat.le_add_right _ _) b1, b2, fun hcl hlid => ?_⟩
+      rw [hlen] at hlid ⊢
+      exact (b3 hcl hlid).mono fun _ hl =>
+        hl.imp (fun h => lrange_mono h (Nat.le_succ lid) (Nat.le_refl _)) id
+termination_by structural bs
 
 private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
-    {usesYmm : Bool}
-    {fn : Sym} {rs : List Ty} :
-    ∀ (e : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (brCond : I.Cond)
-      (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
-      (spCur : Nat) (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerCcmpChain I h E fn e nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts tables
-        usesYmm spCur =
-      .ok (c, nv', nl', ip') →
-    nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c)
-  | .let_ (ts := [.bool]) op k, nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts,
-      spCur, c, nv', nl', ip', he => by
+    {usesYmm : Bool} {fn : Sym} {rs : List Ty}
+    (e : Expr VNat LNat rs) (nv nl ip : Nat) (st : SymState I) (brCond : I.Cond)
+    (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
+    (spCur : Nat) (c : List I.Directive) (nv' nl' ip' : Nat)
+    (he : lowerCcmpChain I h E fn e nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts tables
+        usesYmm spCur = .ok (c, nv', nl', ip')) :
+    nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c) := by
+  have bot : (Except.error "ccmp: step" : Res I) = .ok (c, nv', nl', ip') →
+      nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c) := err_ok_elim
+  match e, he with
+  | .let_ (ts := [.bool]) op k, he =>
     dsimp only [lowerCcmpChain] at he
-    cases hc : ccmpAsCmp? op.code op.args with
-    | none => rw [hc] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨_, _, _, _⟩; rw [hc] at he; dsimp only at he
-      obtain ⟨h1, h2, h3⟩ := lowerCcmpJnz_labels_aux (k (Tup.levels [.bool] nv))
-        _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (ite_err_ok_val he)
-      exact ⟨Nat.le_trans (Nat.le_succ nv) h1, h2, h3⟩
-  | .jnz (.var cx) t eArm, nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts,
-      spCur, c, nv', nl', ip', he => by
-    change (if !preEmpty h ip then Except.error "ccmp: step"
-      else match st.defs.find? cx with
-        | some (.cmpZeroVar co w y) =>
-          match ccmpPickArms? I h nv nl ip st targetJ brCond co (.var y) (.imm 0#w) t eArm with
-          | none => Except.error "ccmp: step"
-          | some (code, st1, br1, _, wantTrue, ipRest, ipEx1) =>
-            let nl1 := nl + 1; let ipEx' := ipExtra + ipEx1
-            prepend code (if wantTrue then
-              if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false eArm then
-                lowerCcmpChain I h E fn eArm nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
-                  tables usesYmm spCur
-              else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd eArm with
-                | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                    (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm spCur)
-            else if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false t then
-                lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
-                  tables usesYmm spCur
-              else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd t with
-                | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                    (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm spCur))
-        | _ => Except.error "ccmp: step") = Except.ok (c, nv', nl', ip') at he
-    replace he := ite_err_ok_val he
-    cases hd : st.defs.find? cx with | none => rw [hd] at he; exact err_ok_elim he | some df =>
-      rw [hd] at he
-      cases df with
-      | cmpZeroVar co w y =>
-        dsimp only at he
-        cases hpk : ccmpPickArms? I h nv nl ip st targetJ brCond co (.var y) (.imm 0#w) t eArm with
-        | none => rw [hpk] at he; exact err_ok_elim he | some q =>
-          rcases q with ⟨code, st1, br1, _, wantTrue, ipRest, ipEx1⟩; rw [hpk] at he
-          obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-          cases wantTrue <;> dsimp only [ite, dite] at hr
-          · exact ccmpArm_wrap (arm := t) (fun hcl => ccmpPickArms_clean hcl hpk) hr
-              (fun _ _ _ _ h1 => lowerCcmpChain_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1)
-              (fun _ _ _ _ h1 => lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ h1)
-          · exact ccmpArm_wrap (arm := eArm) (fun hcl => ccmpPickArms_clean hcl hpk) hr
-              (fun _ _ _ _ h1 => lowerCcmpChain_labels_aux eArm _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1)
-              (fun _ _ _ _ h1 => lowerExpr_labels_aux eArm _ _ _ _ _ _ _ _ _ _ _ _ h1)
-      | _ => exact err_ok_elim he
-  | .let_ (ts := []) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .let_ (ts := .bits _ :: _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .let_ (ts := .float _ :: _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .let_ (ts := .pair _ _ :: _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .let_ (ts := .bool :: _ :: _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .jnz (.imm _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .callInd _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .callTable _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .stackalloc _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .group _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he => err_ok_elim he
-termination_by structural e _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => e
+    revert he; rcases ccmpAsCmp? op.code op.args with _ | ⟨_, _, _, _⟩; · intro he; exact bot he
+    intro he; obtain ⟨h1, h2, h3⟩ := lowerCcmpJnz_labels_aux (k (Tup.levels [.bool] nv))
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (ite_err_ok_val he)
+    exact ⟨Nat.le_trans (Nat.le_succ nv) h1, h2, h3⟩
+  | .jnz (.var cx) t eArm, he =>
+    dsimp only [lowerCcmpChain] at he; replace he := ite_err_ok_val he
+    revert he; rcases st.defs.find? cx with _ | df; · intro he; exact bot he
+    intro he; cases df with
+    | cmpZeroVar co w y =>
+      dsimp only at he
+      revert he; rcases hpk : ccmpPickArms? I h nv nl ip st targetJ brCond co
+        (.var y) (.imm 0#w) t eArm with _ | ⟨_, _, _, _, _, _, _⟩; · intro he; exact bot he
+      intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
+      exact ite_bool_elim hr
+        (fun hr => ccmpArm_wrap (arm := eArm) (fun hcl => ccmpPickArms_clean hcl hpk) hr
+          (fun _ _ _ _ h1 => lowerCcmpChain_labels_aux eArm _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1)
+          (fun _ _ _ _ h1 => lowerExpr_labels_aux eArm _ _ _ _ _ _ _ _ _ _ _ _ h1))
+        (fun hr => ccmpArm_wrap (arm := t) (fun hcl => ccmpPickArms_clean hcl hpk) hr
+          (fun _ _ _ _ h1 => lowerCcmpChain_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1)
+          (fun _ _ _ _ h1 => lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ h1))
+    | _ => exact bot he
+  | .let_ (ts := []) _ _, he | .let_ (ts := .bits _ :: _) _ _, he
+  | .let_ (ts := .float _ :: _) _ _, he | .let_ (ts := .pair _ _ :: _) _ _, he
+  | .let_ (ts := .bool :: _ :: _) _ _, he | .jnz (.imm _) _ _, he
+  | .roAddr _ _, he | .fnAddr _ _, he | .callInd _ _ _, he | .load _ _ _, he
+  | .store _ _ _, he | .call _ _ _ _, he | .callTable _ _ _ _, he
+  | .stackalloc _ _ _ _, he | .jump _ _, he | .ret _, he | .exit _ _, he
+  | .hlt, he | .group _ _, he => exact bot he
+termination_by structural e
 
 private theorem lowerCcmpJnz_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
-    {usesYmm : Bool}
-    {fn : Sym} {rs : List Ty} :
-    ∀ (e : Expr VNat LNat rs) (nv nl ipJnz : Nat) (st : SymState I) (brCond : I.Cond)
-      (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
-      (reqCx : Nat) (co : CmpOp) {w : Nat} (a b : Arg VNat (.bits w)) (spCur : Nat)
-      (c : List I.Directive) (nv' nl' ip' : Nat),
-    lowerCcmpJnz I h E fn e nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co a b
-        tables usesYmm spCur =
-      .ok (c, nv', nl', ip') →
-    nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c)
-  | .jnz (.var cx) t eArm, nv, nl, ipJnz, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts,
-      reqCx, co, _, a, b, spCur, c, nv', nl', ip', he => by
-    change (if !(Nat.beq cx reqCx && preEmpty h ipJnz) then Except.error "ccmp: step"
-      else match ccmpPickArms? I h nv nl ipJnz st targetJ brCond co a b t eArm with
-        | none => Except.error "ccmp: step"
-        | some (code, st1, br1, _, wantTrue, ipRest, ipEx1) =>
-          let nl1 := nl + 1; let ipEx' := ipExtra + ipEx1
-          prepend code (if wantTrue then
-            if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false eArm then
-              lowerCcmpChain I h E fn eArm nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
-                tables usesYmm spCur
-            else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd eArm with
-              | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                  (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm spCur)
-          else if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false t then
-              lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
-                tables usesYmm spCur
-            else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd t with
-              | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                  (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm spCur))) =
-      Except.ok (c, nv', nl', ip') at he
-    replace he := ite_err_ok_val he
-    cases hpk : ccmpPickArms? I h nv nl ipJnz st targetJ brCond co a b t eArm with
-    | none => rw [hpk] at he; exact err_ok_elim he | some q =>
-      rcases q with ⟨code, st1, br1, _, wantTrue, ipRest, ipEx1⟩; rw [hpk] at he
-      obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-      cases wantTrue <;> dsimp only [ite, dite] at hr
-      · exact ccmpArm_wrap (arm := t) (fun hcl => ccmpPickArms_clean hcl hpk) hr
-          (fun _ _ _ _ h1 => lowerCcmpChain_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1)
-          (fun _ _ _ _ h1 => lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ h1)
-      · exact ccmpArm_wrap (arm := eArm) (fun hcl => ccmpPickArms_clean hcl hpk) hr
+    {usesYmm : Bool} {fn : Sym} {rs : List Ty}
+    (e : Expr VNat LNat rs) (nv nl ipJnz : Nat) (st : SymState I) (brCond : I.Cond)
+    (targetJ ipExtra : Nat) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
+    (reqCx : Nat) (co : CmpOp) {w : Nat} (a b : Arg VNat (.bits w)) (spCur : Nat)
+    (c : List I.Directive) (nv' nl' ip' : Nat)
+    (he : lowerCcmpJnz I h E fn e nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co a b
+        tables usesYmm spCur = .ok (c, nv', nl', ip')) :
+    nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c) := by
+  have bot : (Except.error "ccmp: step" : Res I) = .ok (c, nv', nl', ip') →
+      nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c) := err_ok_elim
+  cases e with
+  | jnz cArg t eArm =>
+    cases cArg with
+    | imm _ => exact bot he
+    | var cx =>
+      dsimp only [lowerCcmpJnz] at he; replace he := ite_err_ok_val he
+      revert he; rcases hpk : ccmpPickArms? I h nv nl ipJnz st targetJ brCond co a b t eArm with
+        _ | ⟨_, _, _, _, _, _, _⟩; · intro he; exact bot he
+      intro he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
+      exact ite_bool_elim hr
+        (fun hr => ccmpArm_wrap (arm := eArm) (fun hcl => ccmpPickArms_clean hcl hpk) hr
           (fun _ _ _ _ h1 => lowerCcmpChain_labels_aux eArm _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1)
-          (fun _ _ _ _ h1 => lowerExpr_labels_aux eArm _ _ _ _ _ _ _ _ _ _ _ _ h1)
-  | .jnz (.imm _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .let_ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .callInd _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .callTable _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .stackalloc _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .group _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he => err_ok_elim he
-termination_by structural e _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => e
+          (fun _ _ _ _ h1 => lowerExpr_labels_aux eArm _ _ _ _ _ _ _ _ _ _ _ _ h1))
+        (fun hr => ccmpArm_wrap (arm := t) (fun hcl => ccmpPickArms_clean hcl hpk) hr
+          (fun _ _ _ _ h1 => lowerCcmpChain_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1)
+          (fun _ _ _ _ h1 => lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ h1))
+  | _ => exact bot he
+termination_by structural e
 end
 
 /-- `lowerExpr` is monotone in `nv`/`nl`, and (for a `LabelClean` ISA) its labels are distinct
@@ -2375,22 +2322,21 @@ private theorem lowerFn_labOk {hints : I.Hints} {E : Ext} {tables : List CallTab
     {code : List I.Directive} (hcl : LabelClean I) (hf : lowerFn I hints E f tables = .ok code) :
     LabOk I (fun l => l = f.name ∨ ∃ j, l = lname f.name j) code := by
   dsimp only [lowerFn] at hf; replace hf := ite_err_ok_val hf
-  cases haa : I.assignArgs f.as with
-  | none => rw [haa] at hf; exact err_ok_elim hf
-  | some argL =>
-    cases har : I.assignRets f.rs with
-    | none => rw [haa, har] at hf; exact err_ok_elim hf
-    | some _ =>
-      rw [haa, har] at hf; dsimp only at hf
-      rega_peelO hb : bindAbiParams I argL 0
-        { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } => st0 at hf
-      rega_peelOk4 hle : lowerExpr I hints E f.name (f.body VNat LNat (Tup.levels f.as 0))
-        f.as.length 0 0 st0 none .empty .empty tables (fnUsesYmm hints f) => c n1 n2 n3 at hf
-      cases hf
-      have h3 := (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ _ hle).2.2 hcl
-      exact (LabOk.single hcl f.name).append (h3.pre (fnPrologueSave_clean hcl hints E tables))
-        (fun _ h1 ⟨_, _, _, e⟩ => lname_ne (e ▸ h1))
-        (fun _ h => h.imp id fun ⟨j, _, _, e⟩ => ⟨j, e⟩)
+  revert hf; rcases I.assignArgs f.as with _ | argL; · intro hf; exact err_ok_elim hf
+  intro hf; revert hf; rcases I.assignRets f.rs with _ | _; · intro hf; exact err_ok_elim hf
+  intro hf; dsimp only at hf
+  revert hf; rcases bindAbiParams I argL 0
+    { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } with _ | st0
+  · intro hf; exact err_ok_elim hf
+  intro hf; dsimp only at hf
+  revert hf; rcases hle : lowerExpr I hints E f.name (f.body VNat LNat (Tup.levels f.as 0))
+    f.as.length 0 0 st0 none .empty .empty tables (fnUsesYmm hints f) with _ | ⟨c, n1, n2, n3⟩
+  · intro hf; exact err_ok_elim hf
+  intro hf; cases hf
+  have h3 := (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ _ hle).2.2 hcl
+  exact (LabOk.single hcl f.name).append (h3.pre (fnPrologueSave_clean hcl hints E tables))
+    (fun _ h1 h2 => by obtain ⟨_, _, _, e⟩ := h2; exact lname_ne (e ▸ h1))
+    (fun _ h => h.imp id fun h2 => by obtain ⟨j, _, _, e⟩ := h2; exact ⟨j, e⟩)
 
 /-- Labels of a lowered function are pairwise distinct (proved structurally, without `decide`). -/
 public theorem lowerFn_labelsUnique {hints : I.Hints} {E : Ext} {tables : List CallTable} {f : Fn}

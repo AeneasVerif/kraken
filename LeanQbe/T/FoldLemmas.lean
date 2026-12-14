@@ -121,35 +121,16 @@ theorem IdiomDefRel.none {G' : Ctx V₁ V₂} {t : Ty} :
 theorem BitsIdiomRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
     {n : Nat} {i₁ : BitsIdiom V₁ n} {i₂ : BitsIdiom V₂ n} (h : BitsIdiomRel G₁ i₁ i₂) :
     BitsIdiomRel G₂ i₁ i₂ := by
-  induction h with
-  | none => exact .none
-  | addPlain ha hb => exact .addPlain (ha.weaken hsub) (hb.weaken hsub)
-  | subPlain ha hb => exact .subPlain (ha.weaken hsub) (hb.weaken hsub)
-  | addcSum ha hb hc => exact .addcSum (ha.weaken hsub) (hb.weaken hsub) (hc.weaken hsub)
-  | subbDiff ha hb hc => exact .subbDiff (ha.weaken hsub) (hb.weaken hsub) (hc.weaken hsub)
-  | addcChain hc => exact .addcChain (hc.weaken hsub)
-  | ofBoolVal hpos hc => exact .ofBoolVal hpos (hc.weaken hsub)
-  | selectConst hc => exact .selectConst (hc.weaken hsub)
-  | addOfBool hpos ha hc => exact .addOfBool hpos (ha.weaken hsub) (hc.weaken hsub)
-  | subOfBool hpos ha hc => exact .subOfBool hpos (ha.weaken hsub) (hc.weaken hsub)
-  | trunc64 hs => exact .trunc64 (hs.weaken hsub)
-  | half32 isHi hs => exact .half32 isHi (hs.weaken hsub)
-  | mulSame32 isHi ha hb => exact .mulSame32 isHi (ha.weaken hsub) (hb.weaken hsub)
-  | mulLoHi32 ha hb => exact .mulLoHi32 (ha.weaken hsub) (hb.weaken hsub)
-  | p00Lo32 ha hb => exact .p00Lo32 (ha.weaken hsub) (hb.weaken hsub)
-  | midPart m0 m1 m2 ha hb => exact .midPart m0 m1 m2 (ha.weaken hsub) (hb.weaken hsub)
-  | midShl32 ha hb => exact .midShl32 (ha.weaken hsub) (hb.weaken hsub)
-  | crossSum32 ha hb => exact .crossSum32 (ha.weaken hsub) (hb.weaken hsub)
-  | crossShl32 ha hb => exact .crossShl32 (ha.weaken hsub) (hb.weaken hsub)
-  | hiPart h0 h1 h2 h3 ha hb => exact .hiPart h0 h1 h2 h3 (ha.weaken hsub) (hb.weaken hsub)
+  induction h <;> constructor <;> exact ArgRel.weaken hsub ‹_›
 theorem BoolIdiomRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
-    {i₁ : BoolIdiom V₁} {i₂ : BoolIdiom V₂} :
-    BoolIdiomRel G₁ i₁ i₂ → BoolIdiomRel G₂ i₁ i₂
-  | .none => .none
-  | .chainFlag2 ho => .chainFlag2 (ho.weaken hsub)
-  | .carry1 n ha hb => .carry1 n (ha.weaken hsub) (hb.weaken hsub)
-  | .borrow1 n ha hb => .borrow1 n (ha.weaken hsub) (hb.weaken hsub)
-  | .borrow2 n ha hb hc => .borrow2 n (ha.weaken hsub) (hb.weaken hsub) (hc.weaken hsub)
+    {i₁ : BoolIdiom V₁} {i₂ : BoolIdiom V₂} (h : BoolIdiomRel G₁ i₁ i₂) :
+    BoolIdiomRel G₂ i₁ i₂ := by
+  cases h with
+  | none => exact .none
+  | chainFlag2 ho => exact .chainFlag2 (ho.weaken hsub)
+  | carry1 n ha hb => exact .carry1 n (ha.weaken hsub) (hb.weaken hsub)
+  | borrow1 n ha hb => exact .borrow1 n (ha.weaken hsub) (hb.weaken hsub)
+  | borrow2 n ha hb hc => exact .borrow2 n (ha.weaken hsub) (hb.weaken hsub) (hc.weaken hsub)
 theorem IdiomDefRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
     {t : Ty} {i₁ : IdiomDef V₁ t} {i₂ : IdiomDef V₂ t} (h : IdiomDefRel G₁ i₁ i₂) :
     IdiomDefRel G₂ i₁ i₂ := by
@@ -284,21 +265,21 @@ theorem ArgRel.isOnes_eq {t : Ty} {a₁ : Arg V₁ t} {a₂ : Arg V₂ t} (h : A
     isOnesArg? a₁ = isOnesArg? a₂ := by dsimp only [isOnesArg?]; rw [h.imm?_eq]
 theorem ArgRel.isOne_eq {t : Ty} {a₁ : Arg V₁ t} {a₂ : Arg V₂ t} (h : ArgRel G' t a₁ a₂) :
     isOneArg? a₁ = isOneArg? a₂ := by dsimp only [isOneArg?]; rw [h.imm?_eq]
-theorem ArgRel.fout (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} :
-    ArgRel G t a₁ a₂ → ArgRel G' t a₁.fout a₂.fout
-  | .var h => (hG _ h).1 | .imm _ => .imm _
-theorem ArgRel.fkey_eq (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} :
-    ArgRel G t a₁ a₂ → a₁.fkey = a₂.fkey
-  | .var h => (hG _ h).2.1 | .imm _ => rfl
-theorem ArgRel.fext_rel (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} :
-    ArgRel G t a₁ a₂ → ExtDefRel G' a₁.fext a₂.fext
-  | .var h => (hG _ h).2.2.1 | .imm _ => ExtDefRel.none
-theorem ArgRel.finv_rel (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} :
-    ArgRel G t a₁ a₂ → UnInvOptRel G' a₁.finv a₂.finv
-  | .var h => (hG _ h).2.2.2.1 | .imm _ => trivial
-theorem ArgRel.fidiom_rel (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} :
-    ArgRel G t a₁ a₂ → IdiomDefRel G' a₁.fidiom a₂.fidiom
-  | .var h => (hG _ h).2.2.2.2 | .imm _ => IdiomDefRel.none
+theorem ArgRel.fout (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t}
+    (h : ArgRel G t a₁ a₂) : ArgRel G' t a₁.fout a₂.fout := by
+  cases h with | var h => exact (hG _ h).1 | imm _ => exact .imm _
+theorem ArgRel.fkey_eq (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t}
+    (h : ArgRel G t a₁ a₂) : a₁.fkey = a₂.fkey := by
+  cases h with | var h => exact (hG _ h).2.1 | imm _ => rfl
+theorem ArgRel.fext_rel (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t}
+    (h : ArgRel G t a₁ a₂) : ExtDefRel G' a₁.fext a₂.fext := by
+  cases h with | var h => exact (hG _ h).2.2.1 | imm _ => exact ExtDefRel.none
+theorem ArgRel.finv_rel (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t}
+    (h : ArgRel G t a₁ a₂) : UnInvOptRel G' a₁.finv a₂.finv := by
+  cases h with | var h => exact (hG _ h).2.2.2.1 | imm _ => trivial
+theorem ArgRel.fidiom_rel (hG : FRelG G' G) {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t}
+    (h : ArgRel G t a₁ a₂) : IdiomDefRel G' a₁.fidiom a₂.fidiom := by
+  cases h with | var h => exact (hG _ h).2.2.2.2 | imm _ => exact IdiomDefRel.none
 
 /-- Relational invariant for `narrowCmp`. -/
 inductive NarrowCmpRel (G' : Ctx V₁ V₂) : NarrowCmp V₁ → NarrowCmp V₂ → Prop
@@ -315,23 +296,18 @@ private theorem narrowCmpCore_rel (hG : FRelG G' G) {n : Nat} (o : CmpOp)
     rw [ha.fkey_eq hG, hb.fkey_eq hG]; exact .mk (ha.fout hG) (hb.fout hG)
   have hfeA := ha.fext_rel hG; have hfeB := hb.fext_rel hG
   dsimp only [narrowCmpCore]; rw [(hb.fout hG).imm?_eq]
-  cases ha₁ : a₁.fext <;> cases ha₂ : a₂.fext <;> rw [ha₁, ha₂] at hfeA
+  generalize a₁.fext = ea₁ at hfeA ⊢; generalize a₂.fext = ea₂ at hfeA ⊢
+  cases ea₁ <;> cases ea₂ <;> try exact False.elim hfeA
   · exact hbase
-  · exact False.elim hfeA
-  · exact False.elim hfeA
   · cases hfeA with
     | @mk ka m₁ hposa hlta _ _ _ hsa =>
       cases b₂.fout.imm? with
-      | some c =>
-        dsimp only; cases ka
-        · exact rel_ite _ _ (.mk hsa (.imm _)) hbase
-        · exact rel_ite _ _ (.mk hsa (.imm _)) hbase
+      | some c => dsimp only; cases ka <;> exact rel_ite _ _ (.mk hsa (.imm _)) hbase
       | none =>
         dsimp only
-        cases hb₁ : b₁.fext <;> cases hb₂ : b₂.fext <;> rw [hb₁, hb₂] at hfeB
+        generalize b₁.fext = eb₁ at hfeB ⊢; generalize b₂.fext = eb₂ at hfeB ⊢
+        cases eb₁ <;> cases eb₂ <;> try exact False.elim hfeB
         · exact hbase
-        · exact False.elim hfeB
-        · exact False.elim hfeB
         · cases hfeB with
           | @mk kb m₂ hposb hltb _ _ _ hsb =>
             dsimp only; cases ka <;> cases kb <;> dsimp only
@@ -365,6 +341,7 @@ private theorem simpAct_match_eval {sig rs : List Ty} {code : OpCode sig rs}
     (match (tupImms? (tupMapArg (fun _ => Arg.fout) args₂)).bind code.eval? with
       | some res => some (simpImms res) | none => r₂) := by
   rw [TRel.imm?_eq (TRel.fout hG hargs), hr]
+
 private theorem simpAct_none {sig rs : List Ty} {code : OpCode sig rs}
     {args₁ : Tup (Arg (FVal V₁)) sig} {args₂ : Tup (Arg (FVal V₂)) sig}
     (hG : FRelG G' G) (hargs : TRel (ArgRel G) args₁ args₂)
@@ -386,77 +363,102 @@ theorem OpRel.simpAct_eq (hG : FRelG G' G) :
       ({ code := code, args := args₂ } : Op (FVal V₂) rs).simpAct := by
   intro sig rs code
   induction code with
-  | add _ | sub _ | xor _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _ =>
-    intro ⟨a₁, b₁, ⟨⟩⟩ ⟨a₂, b₂, ⟨⟩⟩ hargs; have ⟨ha, hb⟩ := trel2 hargs
-    have ha' := ha.fout hG; have hb' := hb.fout hG
-    dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
-    (try rw [ha'.isZero_eq]); (try rw [hb'.isZero_eq]); (try rw [ha.fkey_eq hG, hb.fkey_eq hG])
-    try rfl
+  | add _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _ =>
+    intro args₁ args₂ hargs; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs; dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
+    rw [(ha.fout hG).isZero_eq, (hb.fout hG).isZero_eq]
+  | sub _ =>
+    intro args₁ args₂ hargs; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs; dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
+    rw [(hb.fout hG).isZero_eq, ha.fkey_eq hG, hb.fkey_eq hG]
+  | xor _ =>
+    intro args₁ args₂ hargs; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs; dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
+    rw [(ha.fout hG).isZero_eq, (hb.fout hG).isZero_eq, ha.fkey_eq hG, hb.fkey_eq hG]
   | mul _ =>
-    intro ⟨a₁, b₁, ⟨⟩⟩ ⟨a₂, b₂, ⟨⟩⟩ hargs; have ⟨ha, hb⟩ := trel2 hargs
-    have ha' := ha.fout hG; have hb' := hb.fout hG
+    intro args₁ args₂ hargs; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs; have ha' := ha.fout hG; have hb' := hb.fout hG
     dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
     rw [ha'.isZero_eq, hb'.isZero_eq, ha'.isOne_eq, hb'.isOne_eq]
   | and _ | or _ =>
-    intro ⟨a₁, b₁, ⟨⟩⟩ ⟨a₂, b₂, ⟨⟩⟩ hargs; have ⟨ha, hb⟩ := trel2 hargs
-    have ha' := ha.fout hG; have hb' := hb.fout hG
+    intro args₁ args₂ hargs; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs; have ha' := ha.fout hG; have hb' := hb.fout hG
     dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
-    (try rw [ha'.isZero_eq, hb'.isZero_eq]); (try rw [ha'.isOnes_eq, hb'.isOnes_eq])
-    rw [ha.fkey_eq hG, hb.fkey_eq hG]
+    rw [ha'.isZero_eq, hb'.isZero_eq, ha'.isOnes_eq, hb'.isOnes_eq, ha.fkey_eq hG, hb.fkey_eq hG]
   | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ =>
-    intro ⟨_, _, ⟨⟩⟩ ⟨_, _, ⟨⟩⟩ hargs
+    intro args₁ args₂ hargs; rcases args₁ with ⟨_, _, ⟨⟩⟩; rcases args₂ with ⟨_, _, ⟨⟩⟩
     dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
     rw [((trel2 hargs).2.fout hG).imm?_eq]
   | umulw _ | smulw _ =>
-    intro ⟨_, _, ⟨⟩⟩ ⟨_, _, ⟨⟩⟩ hargs; have ⟨ha, hb⟩ := trel2 hargs
-    dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
+    intro args₁ args₂ hargs; rcases args₁ with ⟨_, _, ⟨⟩⟩; rcases args₂ with ⟨_, _, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs; dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
     rw [(ha.fout hG).isZero_eq, (hb.fout hG).isZero_eq]
   | cmp o t _ h =>
-    subst h; intro ⟨a₁, b₁, ⟨⟩⟩ ⟨a₂, b₂, ⟨⟩⟩ hargs; have ⟨ha, hb⟩ := trel2 hargs
+    subst h; intro args₁ args₂ hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     cases t with
     | bits n =>
       dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
       have hnc := narrowCmp_rel hG o ha hb
-      generalize narrowCmp o n a₁ b₁ = nc₁ at hnc ⊢; generalize narrowCmp o n a₂ b₂ = nc₂ at hnc ⊢
+      generalize narrowCmp o n a₁ b₁ = nc₁ at hnc ⊢
+      generalize narrowCmp o n a₂ b₂ = nc₂ at hnc ⊢
       cases hnc with | mk _ hr => dsimp only; rw [hr.imm?_eq]
     | float _ => exact simpAct_none hG hargs rfl rfl
     | bool | pair _ _ =>
       dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
       rw [ha.fkey_eq hG, hb.fkey_eq hG]
   | select t =>
-    intro ⟨_, _, _, ⟨⟩⟩ ⟨_, _, _, ⟨⟩⟩ hargs; have ⟨ha, hb, hc⟩ := trel3 hargs
-    dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
+    intro args₁ args₂ hargs
+    rcases args₁ with ⟨_, _, _, ⟨⟩⟩; rcases args₂ with ⟨_, _, _, ⟨⟩⟩
+    have ⟨ha, hb, hc⟩ := trel3 hargs; dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
     rw [(ha.fout hG).imm?_eq, hb.fkey_eq hG, hc.fkey_eq hG]
-    cases t <;> dsimp only; · rw [(hb.fout hG).imm?_eq, (hc.fout hG).imm?_eq]
-    all_goals rfl
-  | blend _ _ _ | addc _ | subb _ =>
-    intro ⟨_, _, _, ⟨⟩⟩ ⟨_, _, _, ⟨⟩⟩ hargs; have ⟨ha, hb, hc⟩ := trel3 hargs
-    have ha' := ha.fout hG; have hb' := hb.fout hG
-    dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
-    (try rw [ha'.imm?_eq]); (try rw [(hc.fout hG).imm?_eq]); (try rw [ha'.isZero_eq])
-    (try rw [hb'.isZero_eq]); (try rw [ha.fkey_eq hG]); (try rw [hb.fkey_eq hG])
-    (try rw [hc.fkey_eq hG]); try rfl
+    cases t with
+    | bool => dsimp only; rw [(hb.fout hG).imm?_eq, (hc.fout hG).imm?_eq]
+    | _ => rfl
+  | blend _ _ _ =>
+    intro args₁ args₂ hargs
+    rcases args₁ with ⟨_, _, _, ⟨⟩⟩; rcases args₂ with ⟨_, _, _, ⟨⟩⟩
+    have ⟨ha, hb, hc⟩ := trel3 hargs; dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
+    rw [(ha.fout hG).imm?_eq, hb.fkey_eq hG, hc.fkey_eq hG]
+  | addc _ =>
+    intro args₁ args₂ hargs
+    rcases args₁ with ⟨_, _, _, ⟨⟩⟩; rcases args₂ with ⟨_, _, _, ⟨⟩⟩
+    have ⟨ha, hb, hc⟩ := trel3 hargs; dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
+    rw [(hc.fout hG).imm?_eq, (ha.fout hG).isZero_eq, (hb.fout hG).isZero_eq]
+  | subb _ =>
+    intro args₁ args₂ hargs
+    rcases args₁ with ⟨_, _, _, ⟨⟩⟩; rcases args₂ with ⟨_, _, _, ⟨⟩⟩
+    have ⟨ha, hb, hc⟩ := trel3 hargs; dsimp only [Op.simpAct]; refine simpAct_match_eval hG hargs ?_
+    rw [(hc.fout hG).imm?_eq, (hb.fout hG).isZero_eq, ha.fkey_eq hG, hb.fkey_eq hG]
   | copy _ | zext _ _ | sext _ _ | trunc _ _ | bitcast _ _ _ =>
-    intro ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ hargs; dsimp only [Op.simpAct]; exact simpAct_match_eval hG hargs rfl
+    intro args₁ args₂ hargs; rcases args₁ with ⟨_, ⟨⟩⟩; rcases args₂ with ⟨_, ⟨⟩⟩
+    dsimp only [Op.simpAct]; exact simpAct_match_eval hG hargs rfl
   | ternlog _ _ =>
-    intro ⟨_, _, _, ⟨⟩⟩ ⟨_, _, _, ⟨⟩⟩ hargs
+    intro args₁ args₂ hargs; rcases args₁ with ⟨_, _, _, ⟨⟩⟩; rcases args₂ with ⟨_, _, _, ⟨⟩⟩
     dsimp only [Op.simpAct]; exact simpAct_match_eval hG hargs rfl
   | neg t =>
-    intro ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ hargs; cases t with
+    intro args₁ args₂ hargs; rcases args₁ with ⟨_, ⟨⟩⟩; rcases args₂ with ⟨_, ⟨⟩⟩
+    cases t with
     | bool => dsimp only [Op.simpAct]; exact simpAct_match_eval hG hargs rfl
     | _ => exact simpAct_none hG hargs rfl rfl
   | prefetch _ | declassify _ => intro _ _ _; rfl
   | _ => intro _ _ hargs; exact simpAct_none hG hargs rfl rfl
 private theorem ArgRel.fpair_rel (hG : FRelG G' G) {t : Ty}
-    {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} :
-    ArgRel G t a₁ a₂ → FValRel G' a₁.fpair a₂.fpair
-  | .var hmem => hG _ hmem | .imm c => ⟨.imm c, rfl, ExtDefRel.none, trivial, IdiomDefRel.none⟩
+    {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} (h : ArgRel G t a₁ a₂) :
+    FValRel G' a₁.fpair a₂.fpair := by
+  cases h with
+  | var hmem => exact hG _ hmem
+  | imm c => exact ⟨.imm c, rfl, ExtDefRel.none, trivial, IdiomDefRel.none⟩
 private theorem applySimpActRhs_fpair {sig : List Ty} (as₂ : Tup (Arg (FVal V₂)) sig) :
     {rs : List Ty} → (act : SimpAct sig rs) →
-    applySimpActRhs fimm (fun i => (as₂.get i).fpair) act = act.apply as₂
-  | [], () => rfl
-  | _ :: _, (.imm _, act) => congrArg (_, ·) (applySimpActRhs_fpair as₂ act)
-  | _ :: _, (.arg _, act) => congrArg (_, ·) (applySimpActRhs_fpair as₂ act)
+    applySimpActRhs fimm (fun i => (as₂.get i).fpair) act = act.apply as₂ := by
+  intro rs; induction rs with
+  | nil => intro _; rfl
+  | cons _ _ ih =>
+    intro act; rcases act with ⟨a, act⟩; cases a with
+    | imm _ => exact congrArg (_, ·) (ih act)
+    | arg _ => exact congrArg (_, ·) (ih act)
 
 theorem FRelG.apply_simpAct (hG : FRelG G' G) :
     {sig rs : List Ty} → {as₁ : Tup (Arg (FVal V₁)) sig} → {as₂ : Tup (Arg (FVal V₂)) sig} →
@@ -497,8 +499,8 @@ private theorem OpRel.rewrite_core {sig rs : List Ty} (code : OpCode sig rs) :
     intro _ _ hargs; exact .mk _ hargs
 
 theorem OpRel.rewrite {rs : List Ty} {o₁ : Op V₁ rs} {o₂ : Op V₂ rs} (ho : OpRel G' o₁ o₂) :
-    OpRel G' o₁.rewrite o₂.rewrite :=
-  match ho with | .mk code hargs => OpRel.rewrite_core code hargs
+    OpRel G' o₁.rewrite o₂.rewrite := by
+  cases ho with | mk code hargs => exact OpRel.rewrite_core code hargs
 
 private theorem extTarget_rel (hG : FRelG G' G) (k : ExtKind) {m n : Nat}
     {a₁ : Arg (FVal V₁) (.bits m)} {a₂ : Arg (FVal V₂) (.bits m)}
@@ -507,17 +509,18 @@ private theorem extTarget_rel (hG : FRelG G' G) (k : ExtKind) {m n : Nat}
   have hfe := ha.fext_rel hG
   dsimp only [extTarget]
   refine rel_dite (ExtDefRel G' (t := .bits n)) (m < n) (fun hm => ?_) (fun _ => trivial)
-  cases h₁ : a₁.fext <;> cases h₂ : a₂.fext <;> rw [h₁, h₂] at hfe
-  · dsimp only
-    exact rel_dite (ExtDefRel G' (t := .bits n)) (0 < m)
+  have hbase : ExtDefRel G' (t := .bits n)
+      (if hpos : 0 < m then some ⟨k, m, hpos, hm, a₁.fout, a₁.fkey⟩ else none)
+      (if hpos : 0 < m then some ⟨k, m, hpos, hm, a₂.fout, a₂.fkey⟩ else none) :=
+    rel_dite (ExtDefRel G' (t := .bits n)) (0 < m)
       (fun hp => by rw [ha.fkey_eq hG]; exact .mk k hp hm (ha.fout hG)) (fun _ => trivial)
-  · exact False.elim hfe
-  · exact False.elim hfe
+  generalize a₁.fext = e₁ at hfe ⊢; generalize a₂.fext = e₂ at hfe ⊢
+  cases e₁ <;> cases e₂ <;> try exact False.elim hfe
+  · exact hbase
   · cases hfe with | mk ek hpos hlt hs =>
     dsimp only
-    refine rel_ite (ExtDefRel G' (t := .bits n)) (ek == k) (.mk k hpos (Nat.lt_trans hlt hm) hs) ?_
-    exact rel_dite (ExtDefRel G' (t := .bits n)) (0 < m)
-      (fun hp => by rw [ha.fkey_eq hG]; exact .mk k hp hm (ha.fout hG)) (fun _ => trivial)
+    exact rel_ite (ExtDefRel G' (t := .bits n)) (ek == k)
+      (.mk k hpos (Nat.lt_trans hlt hm) hs) hbase
 
 private inductive TruncTargetRel (G' : Ctx V₁ V₂) {m n : Nat} :
     Option (TruncTarget V₁ m n) → Option (TruncTarget V₂ m n) → Prop
@@ -535,10 +538,9 @@ private theorem truncTarget?_rel (hG : FRelG G' G) (m n : Nat)
   have hfe := ha.fext_rel hG
   dsimp only [truncTarget?]
   refine rel_dite (TruncTargetRel G') (n < m) (fun _ => ?_) (fun _ => .none)
-  cases h₁ : a₁.fext <;> cases h₂ : a₂.fext <;> rw [h₁, h₂] at hfe
+  generalize a₁.fext = e₁ at hfe ⊢; generalize a₂.fext = e₂ at hfe ⊢
+  cases e₁ <;> cases e₂ <;> try exact False.elim hfe
   · exact .none
-  · exact False.elim hfe
-  · exact False.elim hfe
   · cases hfe with | mk ek hpos _ hs =>
     dsimp only
     exact rel_dite (TruncTargetRel G') _
@@ -714,38 +716,34 @@ theorem OpRel.simpProv?_rel (hG : FRelG G' G) :
   induction code with
   | not _ =>
     intro args₁ args₂ hargs; have hfi := (trel1 hargs).finv_rel hG; dsimp only [Op.simpProv?]
-    cases h₁ : args₁.1.finv <;> cases h₂ : args₂.1.finv <;> rw [h₁, h₂] at hfi
+    generalize args₁.1.finv = i₁ at hfi ⊢; generalize args₂.1.finv = i₂ at hfi ⊢
+    cases i₁ <;> cases i₂ <;> try exact False.elim hfi
     · trivial
-    · exact False.elim hfi
-    · exact False.elim hfi
     · cases hfi with | mk kind hs =>
       dsimp only; cases (kind == .not_); · trivial
       · exact hG.cons ⟨hs, rfl, ExtDefRel.none, trivial, IdiomDefRel.none⟩
   | bswap t =>
     intro args₁ args₂ hargs; have hfi := (trel1 hargs).finv_rel hG; dsimp only [Op.simpProv?]
     cases t.bswapOk; · trivial
-    · cases h₁ : args₁.1.finv <;> cases h₂ : args₂.1.finv <;> rw [h₁, h₂] at hfi
+    · generalize args₁.1.finv = i₁ at hfi ⊢; generalize args₂.1.finv = i₂ at hfi ⊢
+      cases i₁ <;> cases i₂ <;> try exact False.elim hfi
       · trivial
-      · exact False.elim hfi
-      · exact False.elim hfi
       · cases hfi with | mk kind hs =>
         dsimp only; cases (kind == .bswap); · trivial
         · exact hG.cons ⟨hs, rfl, ExtDefRel.none, trivial, IdiomDefRel.none⟩
   | rbit _ =>
     intro args₁ args₂ hargs; have hfi := (trel1 hargs).finv_rel hG; dsimp only [Op.simpProv?]
-    cases h₁ : args₁.1.finv <;> cases h₂ : args₂.1.finv <;> rw [h₁, h₂] at hfi
+    generalize args₁.1.finv = i₁ at hfi ⊢; generalize args₂.1.finv = i₂ at hfi ⊢
+    cases i₁ <;> cases i₂ <;> try exact False.elim hfi
     · trivial
-    · exact False.elim hfi
-    · exact False.elim hfi
     · cases hfi with | mk kind hs =>
       dsimp only; cases (kind == .rbit); · trivial
       · exact hG.cons ⟨hs, rfl, ExtDefRel.none, trivial, IdiomDefRel.none⟩
   | trunc _ n =>
     intro args₁ args₂ hargs; have hfe := (trel1 hargs).fext_rel hG; dsimp only [Op.simpProv?]
-    cases h₁ : args₁.1.fext <;> cases h₂ : args₂.1.fext <;> rw [h₁, h₂] at hfe
+    generalize args₁.1.fext = e₁ at hfe ⊢; generalize args₂.1.fext = e₂ at hfe ⊢
+    cases e₁ <;> cases e₂ <;> try exact False.elim hfe
     · trivial
-    · exact False.elim hfe
-    · exact False.elim hfe
     · cases hfe with | @mk _ m' _ _ _ _ _ hs =>
       dsimp only; cases instDecidableEqNat m' n with
       | isFalse _ => trivial
@@ -793,11 +791,10 @@ private theorem foldRewrite_ext_rel (hG : FRelG G' G) (k : ExtKind) {m n : Nat}
   have htg := extTarget_rel hG k (n := n) ha
   cases k <;> (
     dsimp only [ExtKind.toOpCode, Op.foldRewrite]
-    cases h₁ : extTarget (n := n) _ a₁ <;> cases h₂ : extTarget (n := n) _ a₂ <;>
-      rw [h₁, h₂] at htg
+    generalize extTarget (n := n) _ a₁ = e₁ at htg ⊢
+    generalize extTarget (n := n) _ a₂ = e₂ at htg ⊢
+    cases e₁ <;> cases e₂ <;> try exact False.elim htg
     · exact .mk _ (.cons (ha.fout hG) .nil)
-    · exact False.elim htg
-    · exact False.elim htg
     · cases htg with | mk _ _ _ hs => exact .mk _ (.cons hs .nil))
 
 theorem OpRel.foldRewrite_rel (hG : FRelG G' G) {sig rs : List Ty} {code : OpCode sig rs}
@@ -856,14 +853,12 @@ theorem OpRel.foldRewrite_rel (hG : FRelG G' G) {sig rs : List Ty} {code : OpCod
   | trunc m n =>
     intro args₁ args₂ hargs; have ha := trel1 hargs
     dsimp only [Op.foldRewrite]; have ht := truncTarget?_rel hG m n ha
-    cases h₁ : truncTarget? m n args₁.1 <;> cases h₂ : truncTarget? m n args₂.1 <;>
-      rw [h₁, h₂] at ht
-    · exact .mk _ (.cons (ha.fout hG) .nil)
-    · cases ht
-    · cases ht
-    · cases ht with
-      | narrow _ _ hs => exact .mk _ (.cons hs .nil)
-      | lift hte => cases hte with | mk _ _ _ hs => exact .mk _ (.cons hs .nil)
+    generalize truncTarget? m n args₁.1 = t₁ at ht ⊢
+    generalize truncTarget? m n args₂.1 = t₂ at ht ⊢
+    cases ht with
+    | none => exact .mk _ (.cons (ha.fout hG) .nil)
+    | narrow _ _ hs => exact .mk _ (.cons hs .nil)
+    | lift hte => cases hte with | mk _ _ _ hs => exact .mk _ (.cons hs .nil)
   | _ => intro _ _ hargs; delta Op.foldRewrite; exact OpRel.rewrite (.mk _ (TRel.fout hG hargs))
 
 private def asTrunc64G {V : Ty → Type} {n : Nat} : BitsIdiom V n → Option (Arg V i64 × FKey i64)
@@ -1513,18 +1508,16 @@ private theorem foldWrap_ext_rel (hG : FRelG G' G) (k : ExtKind) {m n : Nat}
   have htg := extTarget_rel hG k (n := n) ha
   cases k
   · dsimp only [ExtKind.toOpCode, Op.foldWrap]
-    cases h₁ : extTarget (n := n) .sext a₁ <;> cases h₂ : extTarget (n := n) .sext a₂ <;>
-      rw [h₁, h₂] at htg
+    generalize extTarget (n := n) .sext a₁ = e₁ at htg ⊢
+    generalize extTarget (n := n) .sext a₂ = e₂ at htg ⊢
+    cases e₁ <;> cases e₂ <;> try exact False.elim htg
     · exact hG.freshFVals (ts := [.bits n]) (r₁, ()) (r₂, ()) b
-    · exact False.elim htg
-    · exact False.elim htg
     · exact hG.cons_ext htg .none
   · dsimp only [ExtKind.toOpCode, Op.foldWrap]
-    cases h₁ : extTarget (n := n) .zext a₁ <;> cases h₂ : extTarget (n := n) .zext a₂ <;>
-      rw [h₁, h₂] at htg
+    generalize extTarget (n := n) .zext a₁ = e₁ at htg ⊢
+    generalize extTarget (n := n) .zext a₂ = e₂ at htg ⊢
+    cases e₁ <;> cases e₂ <;> try exact False.elim htg
     · exact hG.freshFVals (ts := [.bits n]) (r₁, ()) (r₂, ()) b
-    · exact False.elim htg
-    · exact False.elim htg
     · exact hG.cons_ext htg (zextIdiom_rel hG m n ha)
 
 theorem FRelG.foldWrap (hG : FRelG G' G) {sig ts : List Ty} {code : OpCode sig ts}
@@ -1542,14 +1535,12 @@ theorem FRelG.foldWrap (hG : FRelG G' G) {sig ts : List Ty} {code : OpCode sig t
   | trunc m n =>
     intro args₁ args₂ hargs b xs₁ xs₂; have ha := trel1 hargs
     dsimp only [Op.foldWrap]; have ht := truncTarget?_rel hG m n ha
-    cases h₁ : truncTarget? m n args₁.1 <;> cases h₂ : truncTarget? m n args₂.1 <;>
-      rw [h₁, h₂] at ht
-    · exact hG.cons_idiom (t := .bits n) (truncIdiom_rel hG m n ha)
-    · cases ht
-    · cases ht
-    · cases ht with
-      | narrow _ _ _ => exact hG.freshFVals (ts := [.bits n]) xs₁ xs₂ b
-      | lift hte => exact hG.cons_ext hte .none
+    generalize truncTarget? m n args₁.1 = t₁ at ht ⊢
+    generalize truncTarget? m n args₂.1 = t₂ at ht ⊢
+    cases ht with
+    | none => exact hG.cons_idiom (t := .bits n) (truncIdiom_rel hG m n ha)
+    | narrow _ _ _ => exact hG.freshFVals (ts := [.bits n]) xs₁ xs₂ b
+    | lift hte => exact hG.cons_ext hte .none
   | not _ =>
     intro _ _ hargs _ _ _; have ha := trel1 hargs
     dsimp only [Op.foldWrap]; rw [ha.fkey_eq hG]; exact hG.cons_inv .not_ (ha.fout hG)
@@ -1581,29 +1572,29 @@ theorem FRelG.foldWrap (hG : FRelG G' G) {sig ts : List Ty} {code : OpCode sig t
     | isTrue hpos =>
       rw [hc.fkey_eq hG]; exact hG.cons_idiom (t := .bits n) (.ofBoolVal hpos (hc.fout hG))
   | and t =>
-    intro _ _ h b x₁ x₂; cases t <;>
-      first | exact hG.cons_idiom (andBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
-            | exact hG.freshFVals x₁ x₂ b
+    intro _ _ h b x₁ x₂; cases t with
+    | bits _ => exact hG.cons_idiom (andBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
+    | _ => exact hG.freshFVals x₁ x₂ b
   | lshr t =>
-    intro _ _ h b x₁ x₂; cases t <;>
-      first | exact hG.cons_idiom (lshrBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
-            | exact hG.freshFVals x₁ x₂ b
+    intro _ _ h b x₁ x₂; cases t with
+    | bits _ => exact hG.cons_idiom (lshrBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
+    | _ => exact hG.freshFVals x₁ x₂ b
   | shl t =>
-    intro _ _ h b x₁ x₂; cases t <;>
-      first | exact hG.cons_idiom (shlBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
-            | exact hG.freshFVals x₁ x₂ b
+    intro _ _ h b x₁ x₂; cases t with
+    | bits _ => exact hG.cons_idiom (shlBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
+    | _ => exact hG.freshFVals x₁ x₂ b
   | mul t =>
-    intro _ _ h b x₁ x₂; cases t <;>
-      first | exact hG.cons_idiom (mulBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
-            | exact hG.freshFVals x₁ x₂ b
+    intro _ _ h b x₁ x₂; cases t with
+    | bits _ => exact hG.cons_idiom (mulBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
+    | _ => exact hG.freshFVals x₁ x₂ b
   | add t =>
-    intro _ _ h b x₁ x₂; cases t <;>
-      first | exact hG.cons_idiom (addBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
-            | exact hG.freshFVals x₁ x₂ b
+    intro _ _ h b x₁ x₂; cases t with
+    | bits _ => exact hG.cons_idiom (addBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
+    | _ => exact hG.freshFVals x₁ x₂ b
   | sub t =>
-    intro _ _ h b x₁ x₂; cases t <;>
-      first | exact hG.cons_idiom (subBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
-            | exact hG.freshFVals x₁ x₂ b
+    intro _ _ h b x₁ x₂; cases t with
+    | bits _ => exact hG.cons_idiom (subBitsIdiom_rel hG _ (trel2 h).1 (trel2 h).2)
+    | _ => exact hG.freshFVals x₁ x₂ b
   | cmp o t m h =>
     subst h; intro args₁ args₂ hargs b xs₁ xs₂
     cases t with
@@ -1830,9 +1821,9 @@ private theorem matchMul128AddStep_rel (hG : FRelG G' G) (b n : Nat)
   | some isHi hu hw =>
     cases isHi
     · exact .some (.mk (.mk (.umulw 64) (.cons hu (.cons hw .nil)))
-        fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_first hG x₀ x₁ y₀ y₁ IdiomDefRel.none)
+        fun xs₁ xs₂ => FRelG.cons_two_first hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1 IdiomDefRel.none)
     · exact .some (.mk (.mk (.umulw 64) (.cons hu (.cons hw .nil)))
-        fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_second hG x₀ x₁ y₀ y₁ IdiomDefRel.none)
+        fun xs₁ xs₂ => FRelG.cons_two_second hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1 IdiomDefRel.none)
 
 private inductive AddcInMatchRel (G' : Ctx V₁ V₂) {n : Nat} :
     Option (AddcInMatch V₁ n) → Option (AddcInMatch V₂ n) → Prop
@@ -1845,103 +1836,110 @@ private inductive AddcInMatchRel (G' : Ctx V₁ V₂) {n : Nat} :
       (hc : ArgRel G' .bool c₁ c₂) : AddcInMatchRel G' (some (.chain x₁ y₁ c₁ s1Key c1Key))
         (some (.chain x₂ y₂ c₂ s1Key c1Key))
 
-private inductive AddcInView (V : Ty → Type) (n : Nat) : Type
-  | other
-  | addcSum (x y : Arg V (.bits n)) (c1Key : FKey .bool)
-  | addPlain (x y : Arg V (.bits n))
-  | ofBoolVal (cin : Arg V .bool)
-  | addOfBool (x : Arg V (.bits n)) (cin : Arg V .bool)
+private def matchAddcInRaw {V : Ty → Type} {n : Nat} (ao bo : Arg V (.bits n))
+    (ak bk : FKey (.bits n)) (fa fb : BitsIdiom V n) : Option (AddcInMatch V n) :=
+  matchAddcIn?.match_1 n (fun _ _ => Option (AddcInMatch V n)) fa fb
+    (fun x y _ _ _ c1Key _ cin _ => some (.chain x y cin ak c1Key))
+    (fun _ cin _ x y _ _ _ c1Key => some (.chain x y cin bk c1Key))
+    (fun x y _ _ _ cin _ => some (.plain x y cin))
+    (fun _ cin _ x y _ _ => some (.plain x y cin))
+    (fun _ x _ cin _ _ => some (.plain x bo cin))
+    (fun _ _ x _ cin _ => some (.plain ao x cin))
+    (fun _ _ => none)
 
-private def toAddcInView {V : Ty → Type} {n : Nat} : BitsIdiom V n → AddcInView V n
-  | .addcSum x y _ _ _ c1Key => .addcSum x y c1Key
-  | .addPlain x y _ _ => .addPlain x y
-  | .ofBoolVal _ cin _ => .ofBoolVal cin
-  | .addOfBool _ x _ cin _ => .addOfBool x cin
-  | _ => .other
+private def isAddcOther {V : Ty → Type} {n : Nat} : BitsIdiom V n → Bool
+  | .addcSum _ _ _ _ _ _ | .addPlain _ _ _ _ | .ofBoolVal _ _ _ | .addOfBool _ _ _ _ _ => false
+  | _ => true
 
-private inductive AddcInViewRel (G' : Ctx V₁ V₂) (n : Nat) :
-    AddcInView V₁ n → AddcInView V₂ n → Prop
-  | other : AddcInViewRel G' n .other .other
-  | addcSum {x₁ y₁ x₂ y₂ c1Key} (hx : ArgRel G' (.bits n) x₁ x₂) (hy : ArgRel G' (.bits n) y₁ y₂) :
-      AddcInViewRel G' n (.addcSum x₁ y₁ c1Key) (.addcSum x₂ y₂ c1Key)
-  | addPlain {x₁ y₁ x₂ y₂} (hx : ArgRel G' (.bits n) x₁ x₂) (hy : ArgRel G' (.bits n) y₁ y₂) :
-      AddcInViewRel G' n (.addPlain x₁ y₁) (.addPlain x₂ y₂)
-  | ofBoolVal {c₁ c₂} (hc : ArgRel G' .bool c₁ c₂) :
-      AddcInViewRel G' n (.ofBoolVal c₁) (.ofBoolVal c₂)
-  | addOfBool {x₁ x₂ c₁ c₂} (hx : ArgRel G' (.bits n) x₁ x₂) (hc : ArgRel G' .bool c₁ c₂) :
-      AddcInViewRel G' n (.addOfBool x₁ c₁) (.addOfBool x₂ c₂)
+private theorem matchAddcInRaw_other_eq {V : Ty → Type} {n : Nat}
+    (ao bo : Arg V (.bits n)) (ak bk : FKey (.bits n)) (fa fb : BitsIdiom V n)
+    (h : isAddcOther fa = true) :
+    matchAddcInRaw ao bo ak bk fa fb = matchAddcInRaw ao bo ak bk .none fb := by
+  cases fa <;> first
+    | exact absurd h Bool.false_ne_true
+    | (delta matchAddcInRaw matchAddcIn?.match_1 matchAddcIn?._sparseCasesOn_1; dsimp only)
 
-private theorem toAddcInView_rel {n : Nat} {i₁ : BitsIdiom V₁ n} {i₂ : BitsIdiom V₂ n}
-    (hi : BitsIdiomRel G' i₁ i₂) : AddcInViewRel G' n (toAddcInView i₁) (toAddcInView i₂) := by
-  induction hi with
-  | addcSum hx hy _ => exact .addcSum hx hy
-  | addPlain hx hy => exact .addPlain hx hy
-  | ofBoolVal _ hc => exact .ofBoolVal hc
-  | addOfBool _ hx hc => exact .addOfBool hx hc
-  | _ => exact .other
+private theorem matchAddcIn_other_rel {n : Nat} {ao₁ bo₁ : Arg V₁ (.bits n)}
+    {ao₂ bo₂ : Arg V₂ (.bits n)} (ak bk : FKey (.bits n))
+    {fb₁ : BitsIdiom V₁ n} {fb₂ : BitsIdiom V₂ n}
+    (hbi : BitsIdiomRel G' fb₁ fb₂) (hao : ArgRel G' (.bits n) ao₁ ao₂)
+    {fa₁ : BitsIdiom V₁ n} {fa₂ : BitsIdiom V₂ n}
+    (h₁ : isAddcOther fa₁ = true) (h₂ : isAddcOther fa₂ = true) :
+    AddcInMatchRel G' (matchAddcInRaw ao₁ bo₁ ak bk fa₁ fb₁)
+      (matchAddcInRaw ao₂ bo₂ ak bk fa₂ fb₂) := by
+  rw [matchAddcInRaw_other_eq ao₁ bo₁ ak bk fa₁ fb₁ h₁,
+    matchAddcInRaw_other_eq ao₂ bo₂ ak bk fa₂ fb₂ h₂]
+  clear h₁ h₂ fa₁ fa₂
+  revert ao₁ bo₁ ao₂ bo₂ ak bk hao; induction hbi with
+  | addOfBool _ hx hc => intro _ _ _ _ _ _ hao; exact .plain hao hx hc
+  | _ => intro _ _ _ _ _ _ _; exact .none
 
-private def matchAddcInView {V : Ty → Type} {n : Nat} (ao bo : Arg V (.bits n))
-    (ak bk : FKey (.bits n)) (va vb : AddcInView V n) : Option (AddcInMatch V n) :=
-  match va, vb with
-  | .addcSum x y c1Key, .ofBoolVal cin => some (.chain x y cin ak c1Key)
-  | .ofBoolVal cin, .addcSum x y c1Key => some (.chain x y cin bk c1Key)
-  | .addPlain x y, .ofBoolVal cin => some (.plain x y cin)
-  | .ofBoolVal cin, .addPlain x y => some (.plain x y cin)
-  | .addOfBool x cin, _ => some (.plain x bo cin)
-  | _, .addOfBool x cin => some (.plain ao x cin)
-  | _, _ => none
+private theorem matchAddcIn_addcSum_rel {n : Nat} {ao₁ bo₁ x₁ y₁ : Arg V₁ (.bits n)}
+    {ao₂ bo₂ x₂ y₂ : Arg V₂ (.bits n)} (ak bk xk yk : FKey (.bits n))
+    {c₁ : Arg V₁ .bool} {c₂ : Arg V₂ .bool} (c1Key : FKey .bool)
+    {fb₁ : BitsIdiom V₁ n} {fb₂ : BitsIdiom V₂ n} :
+    BitsIdiomRel G' fb₁ fb₂ → ArgRel G' (.bits n) ao₁ ao₂ →
+    ArgRel G' (.bits n) x₁ x₂ → ArgRel G' (.bits n) y₁ y₂ →
+    AddcInMatchRel G' (matchAddcInRaw ao₁ bo₁ ak bk (.addcSum x₁ y₁ xk yk c₁ c1Key) fb₁)
+      (matchAddcInRaw ao₂ bo₂ ak bk (.addcSum x₂ y₂ xk yk c₂ c1Key) fb₂) := by
+  intro hbi; revert ao₁ bo₁ x₁ y₁ ao₂ bo₂ x₂ y₂ ak bk xk yk c₁ c₂ c1Key; induction hbi with
+  | ofBoolVal _ hcin =>
+    intro _ _ _ _ _ _ _ _ ak _ _ _ _ _ c1Key _ hx hy; exact .chain ak c1Key hx hy hcin
+  | addOfBool _ hx' hc' =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hao _ _; exact .plain hao hx' hc'
+  | _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _; exact .none
 
-private theorem matchAddcIn_eq {V : Ty → Type} (n : Nat) (a b : Arg (FVal V) (.bits n)) :
-    matchAddcIn? n a b =
-      matchAddcInView a.fout b.fout a.fkey b.fkey
-        (toAddcInView a.fidiom) (toAddcInView b.fidiom) := by
-  dsimp only [matchAddcIn?]
-  generalize a.fidiom = fa, b.fidiom = fb, a.fout = ao, b.fout = bo, a.fkey = ak, b.fkey = bk
-  clear a b; revert fb ao bo ak bk
-  induction fa with
-  | addOfBool _ _ _ _ _ => intro _ _ _ _ _; rfl
-  | trunc64 _ _ => intro fb _ _ _ _; induction fb using bitsIdiom32_cases <;> rfl
-  | half32 _ _ _ | mulSame32 _ _ _ _ _ | mulLoHi32 _ _ _ _ | p00Lo32 _ _ _ _
-  | midPart _ _ _ _ _ _ _ | midShl32 _ _ _ _ | crossSum32 _ _ _ _
-  | crossShl32 _ _ _ _ | hiPart _ _ _ _ _ _ _ _ =>
-    intro fb _ _ _ _; induction fb using bitsIdiom64_cases <;> rfl
-  | _ => intro fb ao bo ak bk; revert ao bo ak bk; induction fb <;> (intro _ _ _ _; rfl)
+private theorem matchAddcIn_addPlain_rel {n : Nat} {ao₁ bo₁ x₁ y₁ : Arg V₁ (.bits n)}
+    {ao₂ bo₂ x₂ y₂ : Arg V₂ (.bits n)} (ak bk xk yk : FKey (.bits n))
+    {fb₁ : BitsIdiom V₁ n} {fb₂ : BitsIdiom V₂ n} :
+    BitsIdiomRel G' fb₁ fb₂ → ArgRel G' (.bits n) ao₁ ao₂ →
+    ArgRel G' (.bits n) x₁ x₂ → ArgRel G' (.bits n) y₁ y₂ →
+    AddcInMatchRel G' (matchAddcInRaw ao₁ bo₁ ak bk (.addPlain x₁ y₁ xk yk) fb₁)
+      (matchAddcInRaw ao₂ bo₂ ak bk (.addPlain x₂ y₂ xk yk) fb₂) := by
+  intro hbi; revert ao₁ bo₁ x₁ y₁ ao₂ bo₂ x₂ y₂ ak bk xk yk; induction hbi with
+  | ofBoolVal _ hcin => intro _ _ _ _ _ _ _ _ _ _ _ _ _ hx hy; exact .plain hx hy hcin
+  | addOfBool _ hx' hc' => intro _ _ _ _ _ _ _ _ _ _ _ _ hao _ _; exact .plain hao hx' hc'
+  | _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _; exact .none
 
-private theorem matchAddcInView_rel (n : Nat)
-    {ao₁ bo₁ : Arg V₁ (.bits n)} {ao₂ bo₂ : Arg V₂ (.bits n)}
-    (hao : ArgRel G' (.bits n) ao₁ ao₂) (hbo : ArgRel G' (.bits n) bo₁ bo₂)
-    (ak bk : FKey (.bits n))
-    {va₁ vb₁ : AddcInView V₁ n} {va₂ vb₂ : AddcInView V₂ n}
-    (hva : AddcInViewRel G' n va₁ va₂) (hvb : AddcInViewRel G' n vb₁ vb₂) :
-    AddcInMatchRel G' (matchAddcInView ao₁ bo₁ ak bk va₁ vb₁)
-      (matchAddcInView ao₂ bo₂ ak bk va₂ vb₂) := by
-  cases hva with
-  | addcSum hx hy =>
-    cases hvb with
-    | ofBoolVal hcin => exact .chain _ _ hx hy hcin
-    | addOfBool hx' hc' => exact .plain hao hx' hc'
-    | _ => exact .none
+private theorem matchAddcIn_ofBool_rel {n : Nat} {ao₁ bo₁ : Arg V₁ (.bits n)}
+    {ao₂ bo₂ : Arg V₂ (.bits n)} (ak bk : FKey (.bits n)) (hpos : 0 < n)
+    {c₁ : Arg V₁ .bool} {c₂ : Arg V₂ .bool} (ck : FKey .bool)
+    {fb₁ : BitsIdiom V₁ n} {fb₂ : BitsIdiom V₂ n} :
+    BitsIdiomRel G' fb₁ fb₂ → ArgRel G' (.bits n) ao₁ ao₂ → ArgRel G' .bool c₁ c₂ →
+    AddcInMatchRel G' (matchAddcInRaw ao₁ bo₁ ak bk (.ofBoolVal hpos c₁ ck) fb₁)
+      (matchAddcInRaw ao₂ bo₂ ak bk (.ofBoolVal hpos c₂ ck) fb₂) := by
+  intro hbi; revert ao₁ bo₁ ao₂ bo₂ ak bk hpos c₁ c₂ ck; induction hbi with
+  | addcSum hx hy _ => intro _ _ _ _ _ bk _ _ _ _ _ hc; exact .chain bk _ hx hy hc
+  | addPlain hx hy => intro _ _ _ _ _ _ _ _ _ _ _ hc; exact .plain hx hy hc
+  | addOfBool _ hx' hc' => intro _ _ _ _ _ _ _ _ _ _ hao _; exact .plain hao hx' hc'
+  | _ => intro _ _ _ _ _ _ _ _ _ _ _ _; exact .none
+
+private theorem matchAddcInG_rel {n : Nat} {ao₁ bo₁ : Arg V₁ (.bits n)}
+    {ao₂ bo₂ : Arg V₂ (.bits n)} (ak bk : FKey (.bits n))
+    {fa₁ fb₁ : BitsIdiom V₁ n} {fa₂ fb₂ : BitsIdiom V₂ n} :
+    BitsIdiomRel G' fa₁ fa₂ → BitsIdiomRel G' fb₁ fb₂ →
+    ArgRel G' (.bits n) ao₁ ao₂ → ArgRel G' (.bits n) bo₁ bo₂ →
+    AddcInMatchRel G' (matchAddcInRaw ao₁ bo₁ ak bk fa₁ fb₁)
+      (matchAddcInRaw ao₂ bo₂ ak bk fa₂ fb₂) := by
+  intro hai; revert fb₁ fb₂ ao₁ bo₁ ao₂ bo₂ ak bk; induction hai with
+  | addOfBool _ hx hc => intro _ _ _ _ _ _ _ _ _ _ hbo; exact .plain hx hbo hc
+  | addcSum hx hy _ =>
+    intro _ _ _ _ ak bk _ _ hbi hao _; exact matchAddcIn_addcSum_rel ak bk _ _ _ hbi hao hx hy
   | addPlain hx hy =>
-    cases hvb with
-    | ofBoolVal hcin => exact .plain hx hy hcin
-    | addOfBool hx' hc' => exact .plain hao hx' hc'
-    | _ => exact .none
-  | ofBoolVal hcin =>
-    cases hvb with
-    | addcSum hx hy => exact .chain _ _ hx hy hcin
-    | addPlain hx hy => exact .plain hx hy hcin
-    | addOfBool hx' hc' => exact .plain hao hx' hc'
-    | _ => exact .none
-  | addOfBool hx hc => exact .plain hx hbo hc
-  | other => cases hvb with | addOfBool hx hc => exact .plain hao hx hc | _ => exact .none
+    intro _ _ _ _ ak bk _ _ hbi hao _; exact matchAddcIn_addPlain_rel ak bk _ _ hbi hao hx hy
+  | ofBoolVal hpos hc =>
+    intro _ _ _ _ ak bk _ _ hbi hao _; exact matchAddcIn_ofBool_rel ak bk hpos _ hbi hao hc
+  | _ =>
+    intro _ _ _ _ ak bk _ _ hbi hao _
+    exact matchAddcIn_other_rel ak bk hbi hao rfl rfl
 
 private theorem matchAddcIn_rel (hG : FRelG G' G) (n : Nat)
     {a₁ b₁ : Arg (FVal V₁) (.bits n)} {a₂ b₂ : Arg (FVal V₂) (.bits n)}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     AddcInMatchRel G' (matchAddcIn? n a₁ b₁) (matchAddcIn? n a₂ b₂) := by
-  rw [matchAddcIn_eq, matchAddcIn_eq, ha.fkey_eq hG, hb.fkey_eq hG]
-  exact matchAddcInView_rel n (ha.fout hG) (hb.fout hG) a₂.fkey b₂.fkey
-    (toAddcInView_rel (ha.fidiom_rel hG)) (toAddcInView_rel (hb.fidiom_rel hG))
+  dsimp only [matchAddcIn?]; rw [ha.fkey_eq hG, hb.fkey_eq hG]
+  exact matchAddcInG_rel a₂.fkey b₂.fkey (ha.fidiom_rel hG) (hb.fidiom_rel hG)
+    (ha.fout hG) (hb.fout hG)
 
 private inductive SubbInMatchRel (G' : Ctx V₁ V₂) {n : Nat} :
     Option (Arg V₁ (.bits n) × Arg V₁ (.bits n) × Arg V₁ .bool) →
@@ -2033,7 +2031,7 @@ private theorem matchMul128LoOrStep_rel (hG : FRelG G' G) (b w : Nat)
   | none => exact .none
   | some hu hw =>
     exact .some (.mk (.mk (.umulw 64) (.cons hu (.cons hw .nil)))
-      fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_first hG x₀ x₁ y₀ y₁ IdiomDefRel.none)
+      fun xs₁ xs₂ => FRelG.cons_two_first hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1 IdiomDefRel.none)
 
 private theorem idiomEmit?_rel (hG : FRelG G' G) {sig ts : List Ty} {code : OpCode sig ts}
     {args₁ : Tup (Arg (FVal V₁)) sig} {args₂ : Tup (Arg (FVal V₂)) sig}
@@ -2059,7 +2057,7 @@ private theorem idiomEmit?_rel (hG : FRelG G' G) {sig ts : List Ty} {code : OpCo
       | none => exact .none
       | some n hx hy hbin =>
         exact .some (.mk (.mk (.subb n) (.cons hx (.cons hy (.cons hbin .nil))))
-          fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_second hG x₀ x₁ y₀ y₁ IdiomDefRel.none)
+          fun xs₁ xs₂ => FRelG.cons_two_second hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1 IdiomDefRel.none)
     | _ => exact .none
   | add t =>
     intro args₁ args₂ hargs b want2
@@ -2079,17 +2077,17 @@ private theorem idiomEmit?_rel (hG : FRelG G' G) {sig ts : List Ty} {code : OpCo
         cases hac with
         | chain _ _ hx hy hcin =>
           exact .some (.mk (.mk (.addc n) (.cons hx (.cons hy (.cons hcin .nil))))
-            fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_first hG x₀ x₁ y₀ y₁
+            fun xs₁ xs₂ => FRelG.cons_two_first hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1
               (.addcChain (.var (List.mem_cons_of_mem _ List.mem_cons_self))))
         | plain hx hy hcin =>
           exact .some (.mk (.mk (.addc n) (.cons hx (.cons hy (.cons hcin .nil))))
-            fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_first hG x₀ x₁ y₀ y₁ IdiomDefRel.none)
+            fun xs₁ xs₂ => FRelG.cons_two_first hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1 IdiomDefRel.none)
         | none =>
           dsimp only; refine rel_ite (OptFoldEmitRel G' G b) want2 ?_ .none
           rw [ha.fkey_eq hG, hb.fkey_eq hG]
           exact .some (.mk (.mk (.addc n) (.cons (ha.fout hG) (.cons (hb.fout hG)
             (.cons (ArgRel.imm (t := .bool) false) .nil))))
-            fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_first hG x₀ x₁ y₀ y₁
+            fun xs₁ xs₂ => FRelG.cons_two_first hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1
               (.addcSum (hw2 (ha.fout hG)) (hw2 (hb.fout hG))
                 (.var (List.mem_cons_of_mem _ List.mem_cons_self))))
     | _ => exact .none
@@ -2105,13 +2103,13 @@ private theorem idiomEmit?_rel (hG : FRelG G' G) {sig ts : List Ty} {code : OpCo
       cases hsb with
       | some hx hy hbin =>
         exact .some (.mk (.mk (.subb n) (.cons hx (.cons hy (.cons hbin .nil))))
-          fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_first hG x₀ x₁ y₀ y₁ IdiomDefRel.none)
+          fun xs₁ xs₂ => FRelG.cons_two_first hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1 IdiomDefRel.none)
       | none =>
         dsimp only; refine rel_ite (OptFoldEmitRel G' G b) want2 ?_ .none
         rw [ha.fkey_eq hG, hb.fkey_eq hG]
         exact .some (.mk (.mk (.subb n) (.cons (ha.fout hG) (.cons (hb.fout hG)
           (.cons (ArgRel.imm (t := .bool) false) .nil))))
-          fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_first hG x₀ x₁ y₀ y₁
+          fun xs₁ xs₂ => FRelG.cons_two_first hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1
             (.subbDiff (hw2 (ha.fout hG)) (hw2 (hb.fout hG))
               (.var (List.mem_cons_of_mem _ List.mem_cons_self))))
     | _ => exact .none
@@ -2125,13 +2123,13 @@ private theorem idiomEmit?_rel (hG : FRelG G' G) {sig ts : List Ty} {code : OpCo
       | ult =>
         exact .some (.mk (.mk (.subb n) (.cons (ha.fout hG) (.cons (hb.fout hG)
           (.cons (ArgRel.imm (t := .bool) false) .nil))))
-          fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_second hG x₀ x₁ y₀ y₁
+          fun xs₁ xs₂ => FRelG.cons_two_second hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1
             ((cmpBitsBoolIdiom_rel hG .ult n ha hb).weaken
               (fun _ hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp))))
       | ugt =>
         exact .some (.mk (.mk (.subb n) (.cons (hb.fout hG) (.cons (ha.fout hG)
           (.cons (ArgRel.imm (t := .bool) false) .nil))))
-          fun (x₀, x₁, ()) (y₀, y₁, ()) => FRelG.cons_two_second hG x₀ x₁ y₀ y₁
+          fun xs₁ xs₂ => FRelG.cons_two_second hG xs₁.1 xs₁.2.1 xs₂.1 xs₂.2.1
             ((cmpBitsBoolIdiom_rel hG .ugt n ha hb).weaken
               (fun _ hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp))))
       | _ => exact .none
@@ -2171,18 +2169,17 @@ private theorem FKeyRelG.dummyTup :
     fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ rfl) (FKeyRelG.dummyTup ts (nk + 1) hK p)
 
 private theorem ArgRel.fkey_eq_of_keyRel {G : Ctx (FVal V₁) (FVal V₂)} (hK : FKeyRelG G)
-    {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} :
-    ArgRel G t a₁ a₂ → a₁.fkey = a₂.fkey
-  | .var h => hK _ h | .imm _ => rfl
+    {t : Ty} {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} (h : ArgRel G t a₁ a₂) :
+    a₁.fkey = a₂.fkey := by
+  cases h with | var h => exact hK _ h | imm _ => rfl
 
-private theorem TRel.fkey_eq_of_keyRel {G : Ctx (FVal V₁) (FVal V₂)} (hK : FKeyRelG G) :
-    ∀ {sig : List Ty} {as₁ : Tup (Arg (FVal V₁)) sig} {as₂ : Tup (Arg (FVal V₂)) sig},
-      TRel (ArgRel G) as₁ as₂ →
-      tupMapArg (fun _ => Arg.fkey) as₁ = tupMapArg (fun _ => Arg.fkey) as₂
-  | [], (), (), .nil => rfl
-  | _ :: _, (_, _), (_, _), .cons ha hs => by
-    dsimp only [tupMapArg]
-    rw [ha.fkey_eq_of_keyRel hK, TRel.fkey_eq_of_keyRel hK hs]
+private theorem TRel.fkey_eq_of_keyRel {G : Ctx (FVal V₁) (FVal V₂)} (hK : FKeyRelG G)
+    {sig : List Ty} {as₁ : Tup (Arg (FVal V₁)) sig} {as₂ : Tup (Arg (FVal V₂)) sig}
+    (h : TRel (ArgRel G) as₁ as₂) :
+    tupMapArg (fun _ => Arg.fkey) as₁ = tupMapArg (fun _ => Arg.fkey) as₂ := by
+  induction h with
+  | nil => rfl
+  | cons ha _ ih => dsimp only [tupMapArg]; rw [ha.fkey_eq_of_keyRel hK, ih]
 
 private theorem peekFlagsExpr_eq {L₁ L₂ : List Ty → Type} {D : Ctx L₁ L₂} {rs : List Ty}
     (stepFlags : {sig ts : List Ty} → OpCode sig ts → Tup FKey sig → UInt8) :
@@ -2246,9 +2243,11 @@ end
 public theorem foldB_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (b : Nat) :
     {sig : List (List Ty)} → {ts : List Ty} → (bs : Blocks (FVal V) L rs sig) →
     (i : Member ts sig) → (xs : Tup V ts) →
-    (foldB b bs).get i xs = fold (b + ts.length) (bs.get i (freshFVals ts xs b))
-  | _, _, .cons _ _, .here, _ => rfl
-  | _, _, .cons _ bs, .there i, xs => foldB_get b bs i xs
+    (foldB b bs).get i xs = fold (b + ts.length) (bs.get i (freshFVals ts xs b)) := by
+  intro sig ts bs i
+  induction i with
+  | here => cases bs; intro _; rfl
+  | there _ ih => cases bs with | cons _ bs' => exact ih bs'
 
 private theorem fold_let {V : Ty → Type} {L : List Ty → Type} {ts rs : List Ty}
     (next : Nat) (op : Op (FVal V) ts) (k : Tup (FVal V) ts → Expr (FVal V) L rs) :
@@ -2298,8 +2297,9 @@ private theorem fold_wp_aux {Γ : Env} {rs : List Ty}
           exact ih res xs hD b ρ hfg m hk2
         | none =>
           dsimp only [Op.foldEmit, wp]
-          exact Op.wp_mono (fun xs ⟨ys, hys, hG'⟩ =>
-            ih _ ys hD (b + _) (fupdTup ρ b xs) hG' m hys)
+          exact Op.wp_mono (fun xs h => by
+            obtain ⟨ys, hys, hG'⟩ := h
+            exact ih _ ys hD (b + _) (fupdTup ρ b xs) hG' m hys)
             (OpRel.foldEmitCore_wp hG hargs
               (({ code := code, args := args₁ } : Op (FVal Val) ts).peekWant2 b k₁) hw)
   | roAddr _ _ _ | fnAddr _ _ _ | callInd _ _ _ _ => intro _ _ _ _ _ _ _ hw; exact False.elim hw
@@ -2335,20 +2335,20 @@ private theorem fold_wp_aux {Γ : Env} {rs : List Ty}
       exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
         ih (freshFVals _ r b) r hD (b + _) (fupdTup ρ b r) (hG.freshFVals r) m' (hP r m' hp), hE⟩
   | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
-    intro Q X hD b ρ hG m ⟨hok, hw⟩
-    dsimp only [fold, wp]
-    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    intro Q X hD b ρ hG m hw
+    dsimp only [fold, wp] at hw ⊢
+    refine ⟨hw.1, fun p bs hal hlen m_all hm done hdone => ?_⟩
     have hdone₂ : ∀ res m_out,
         (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
-        done res m_out :=
-      fun res m_out ⟨m', hm', hkr⟩ =>
-        hdone res m_out ⟨m', hm',
-          ihk (freshFVals ts res b) res hD (b + ts.length) (fupdTup ρ b res)
-            (hG.freshFVals res) m' hkr⟩
+        done res m_out := fun res m_out h => by
+      obtain ⟨m', hm', hkr⟩ := h
+      exact hdone res m_out ⟨m', hm',
+        ihk (freshFVals ts res b) res hD (b + ts.length) (fupdTup ρ b res)
+          (hG.freshFVals res) m' hkr⟩
     have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
       intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
     exact ihb (FVal.fresh (t := i64) p b) p done done hD_done (b + 1) (fupd (t := i64) ρ b p)
-      (hG.freshOne (t := i64) p) m_all (hw p bs hal hlen m_all hm done hdone₂)
+      (hG.freshOne (t := i64) p) m_all (hw.2 p bs hal hlen m_all hm done hdone₂)
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
     intro Q X hD b ρ hG m hw; dsimp only [wp] at hw; have hcv := hc.fout_val hG; dsimp only [fold]
     cases hcf : c₁.fout with
@@ -2394,9 +2394,9 @@ public theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
       | some act => exact ih _ _ (hG.apply_simpAct hargs act) b
       | none =>
         have hpr := OpRel.simpProv?_rel hG hargs (code := code)
-        cases hp₁ : ({ code := code, args := args₁ } : Op (FVal V₁) ts).simpProv? <;>
-          cases hp₂ : ({ code := code, args := args₂ } : Op (FVal V₂) ts).simpProv? <;>
-          rw [hp₁, hp₂] at hpr
+        generalize ({ code := code, args := args₁ } : Op (FVal V₁) ts).simpProv? = p₁ at hpr ⊢
+        generalize ({ code := code, args := args₂ } : Op (FVal V₂) ts).simpProv? = p₂ at hpr ⊢
+        cases p₁ <;> cases p₂
         · dsimp only [Op.foldEmit]; rw [OpRel.peekWant2_eq hG hargs b hwk (code := code)]
           have hstep := OpRel.foldEmitCore_rel hG hargs b
             (({ code := code, args := args₂ } : Op (FVal V₂) ts).peekWant2 b k₂) (code := code)
@@ -2421,24 +2421,14 @@ public theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
     exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ => ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
   | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ hidx hargs _ ih =>
     intro _ hG b; rw [fold_callTable, fold_callTable]
-    cases hidx with
-    | @var v₁ v₂ h =>
-      rcases v₁ with ⟨a₁, κ₁, ex₁, iv₁, id₁⟩; rcases v₂ with ⟨a₂, κ₂, ex₂, iv₂, id₂⟩
-      obtain ⟨h', _, _, _, _⟩ := hG _ h; dsimp only [Arg.fout] at h' ⊢
-      cases h' with
-      | var hm =>
-        dsimp only
-        exact .callTable tbl (.var hm) (TRel.fout hG hargs) fun xs₁ xs₂ =>
-          ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
-      | imm c =>
-        dsimp only
-        cases tbl.targets[c.toNat]? with
-        | some f =>
-          exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ =>
-            ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
-        | none => exact .hlt
+    have h' := hidx.fout hG
+    generalize idx₁.fout = o₁ at h' ⊢; generalize idx₂.fout = o₂ at h' ⊢
+    cases h' with
+    | var hm =>
+      exact .callTable tbl (.var hm) (TRel.fout hG hargs) fun xs₁ xs₂ =>
+        ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
     | imm c =>
-      dsimp only [Arg.fout]
+      dsimp only
       cases tbl.targets[c.toNat]? with
       | some f =>
         exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ =>
@@ -2453,13 +2443,11 @@ public theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
       (fun p₁ p₂ d₁ d₂ => ihb _ _ d₁ d₂ (hG.freshOne p₁ p₂ b) (b + 1))
       (fun xs₁ xs₂ => ihk _ _ (hG.freshFVals xs₁ xs₂ b) (b + _))
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
-    intro _ hG b; dsimp only [fold]; cases hc with
-    | @var v₁ v₂ h =>
-      rcases v₁ with ⟨a₁, _, _, _, _⟩; rcases v₂ with ⟨a₂, _, _, _, _⟩
-      obtain ⟨h', _, _, _, _⟩ := hG _ h; dsimp only at h' ⊢
-      cases h' with
-      | var hm => exact .jnz (.var hm) (iht hG b) (ihe hG b)
-      | imm bv => cases bv <;> first | exact iht hG b | exact ihe hG b
+    intro _ hG b; dsimp only [fold]
+    have h' := hc.fout hG
+    generalize c₁.fout = o₁ at h' ⊢; generalize c₂.fout = o₂ at h' ⊢
+    cases h' with
+    | var hm => exact .jnz (.var hm) (iht hG b) (ihe hG b)
     | imm bv => cases bv <;> first | exact iht hG b | exact ihe hG b
   | jump hj hargs => intro _ hG _; exact .jump hj (TRel.fout hG hargs)
   | ret hvs => intro _ hG _; exact .ret (TRel.fout hG hvs)
