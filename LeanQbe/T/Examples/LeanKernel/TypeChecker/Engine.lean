@@ -39,11 +39,11 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # Assembled Cyclic Lean 4.38.0 `TypeChecker` Engine Modules (`TypeChecker/Engine`)
 
-100% architecture-free (`0` ISA imports, `<= std3`) assembly combining the five C++0 `TypeChecker`
-units (`State`, `Recursor`, `Whnf`, `Infer`, `DefEq`) into three ready-to-verify modules:
-1. **`lkTcEngineOwn_fns` (`100` functions) & `lkTcEngineNoAccel_fns` (`101` functions)**:
+100% architecture-free (`0` ISA imports, `<= std3`) assembly combining the five C++0/`c0++1`
+`TypeChecker` units (`State`, `Recursor`, `Whnf`, `Infer`, `DefEq`) into ready-to-verify modules:
+1. **`lkTcEngineOwn_fns` (`136` functions) & `lkTcEngineNoAccel_fns` (`137` functions)**:
    - Every single function has `<= 6` arguments, `Fn.noStackAlloc = true`, and `Fn.Wf` (`<= std3`).
-2. **`lkTcEngineSccMod` (`101` functions + exact lower-layer `lkTcLowerExterns`)**:
+2. **`lkTcEngineSccMod` (`137` functions + exact lower-layer `lkTcLowerExterns`)**:
    - Cyclic Tarjan-SCC module ready for automated single-pass `MainLinkSccAuto.autoLinkSccTables`
      linking on BOTH SysV x86-64 (`Lk3aTypeCheckerX64Test`) and AAPCS64 AArch64
      (`Lk3aTypeCheckerArm64Test`), with `checkModuleSccOrder` proved via `t_kernel_rfl`!
@@ -82,16 +82,16 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.DefEq
 
 public section
 
-/-- All `100` core C++0 `TypeChecker` engine functions (`State` + `Recursor` + `Whnf` + `Infer` +
-`DefEq`), with `0` `callInd` and `0` `stackalloc`. -/
+/-- All `136` core C++0/`c0++1` `TypeChecker` engine functions (`State` + `Recursor` + `Whnf` +
+`Infer` + `DefEq`), with `0` `callInd` and `0` `stackalloc`. -/
 @[expose] def lkTcEngineOwn_fns : List Fn :=
   lkTcState_fns ++ lkTcRecursor_fns ++ lkTcWhnf_fns ++ lkTcInfer_fns ++ lkTcDefEq_fns
 
-/-- `101`-function `0`-`callInd` `TypeChecker` engine (with no-op `lk_tc_accel_dispatch`). -/
+/-- `137`-function `0`-`callInd` `TypeChecker` engine (with no-op `lk_tc_accel_dispatch`). -/
 @[expose] def lkTcEngineNoAccel_fns : List Fn :=
   lkTcEngineOwn_fns ++ [lkTcAccelNoopAsDispatch]
 
-/-- `101`-function live-Mode-V `TypeChecker` engine (with `lk_tc_accel_dispatch` delegating to
+/-- `137`-function live-Mode-V `TypeChecker` engine (with `lk_tc_accel_dispatch` delegating to
 `lk_cpp0_try_reduce_accel_gated`). -/
 @[expose] def lkTcEngineLive_fns : List Fn :=
   lkTcEngineOwn_fns ++ lkTcAccelLive_fns
@@ -112,7 +112,7 @@ resolved against `lower` (for lean, fast `MainLinkSccAuto` linking). -/
     else
       none
 
-/-- Exact `111` lower-layer extern declarations referenced by `lkTcEngineNoAccel_fns`
+/-- Exact `113` lower-layer extern declarations referenced by `lkTcEngineNoAccel_fns`
 (materialized as a literal constant list for fast kernel `t_kernel_rfl` in `MainLinkSccAuto`). -/
 @[expose] def lkTcLowerExterns : List Extern :=
   [ Extern.mk "c0_mheap_malloc" [i64, i64] [i64]
@@ -160,6 +160,7 @@ resolved against `lower` (for lean, fast `MainLinkSccAuto` linking). -/
   , Extern.mk "lk_expr_cheap_beta_reduce" [i64, i64] [i64]
   , Extern.mk "lk_rh_is_regular" [i64] [i32]
   , Extern.mk "lk_rh_compare" [i64, i64] [i32]
+  , Extern.mk "lk_cval_name" [i64] [i64]
   , Extern.mk "lk_defn_val_safety" [i64] [i32]
   , Extern.mk "lk_induct_val_nparams" [i64] [i64]
   , Extern.mk "lk_induct_val_ctors" [i64] [i64]
@@ -224,6 +225,7 @@ resolved against `lower` (for lean, fast `MainLinkSccAuto` linking). -/
   , Extern.mk "lk_lctx_find_decl_fvar" [i64, i64] [i64]
   , Extern.mk "lk_lctx_is_let_fvar" [i64, i64] [i32]
   , Extern.mk "lk_lctx_whnf_fvar" [i64, i64] [i64]
+  , Extern.mk "lk_lctx_validate_fvars" [i64, i64, i64] [i32]
   , Extern.mk "lk_lctx_mk_lambda" [i64, i64, i64, i64, i64, i32] [i64]
   , Extern.mk "lk_lctx_mk_pi" [i64, i64, i64, i64, i64, i32] [i64]
   ]
@@ -232,7 +234,7 @@ resolved against `lower` (for lean, fast `MainLinkSccAuto` linking). -/
 @[expose] def lkTcLowerExtBounds (lt : LegalTarget) (bound : Nat) : List (SigEntry × Nat) :=
   lkTcLowerExterns.map fun e => ((e.name, lt.legalSig e.as, lt.legalSig e.rs), bound)
 
-/-- Cyclic `101`-function `TypeChecker` engine module for dual-arch `MainLinkSccAuto` linking. -/
+/-- Cyclic `137`-function `TypeChecker` engine module for dual-arch `MainLinkSccAuto` linking. -/
 @[expose] def lkTcEngineSccMod : LeanQbe.T.Module :=
   { fns := lkTcEngineNoAccel_fns
     externs := lkTcLowerExterns
@@ -252,9 +254,9 @@ resolved against `lower` (for lean, fast `MainLinkSccAuto` linking). -/
 
 end
 
-#guard lkTcEngineOwn_fns.length == 100
-#guard lkTcEngineNoAccel_fns.length == 101
-#guard lkTcEngineLive_fns.length == 101
+#guard lkTcEngineOwn_fns.length == 136
+#guard lkTcEngineNoAccel_fns.length == 137
+#guard lkTcEngineLive_fns.length == 137
 #guard lkTcEngineNoAccel_fns.all Fn.noStackAlloc
 #guard lkTcEngineLive_fns.all Fn.noStackAlloc
 #guard lkTcEngineNoAccel_fns.all (fun f => f.as.length <= 6)

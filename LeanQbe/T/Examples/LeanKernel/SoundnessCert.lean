@@ -67,7 +67,7 @@ axioms, `100% <= std3`) master certificate composing every verified layer of `Le
      `lkTypeCheckerEngineCert` + `lkTcEngine_modeV_topSpec_of_trExpr`),
      `TypeChecker.EngineWpState`..`EngineWpState2` (`lkTcStateFullCertMod_moduleOk` (`333`-fn) +
      `lkTcStateFullWpCert`, `35/35 = 100%` zero-`callInd` `State.lean` WPs),
-     `TypeChecker.EngineWpCore`..`EngineWpCore2` (`lkTcCoreRecMod_moduleRecOk` (`34`-fn cyclic) +
+     `TypeChecker.EngineWpCore`..`EngineWpCore2` (`lkTcCoreRecMod_moduleRecOk` (`54`-fn cyclic) +
      `lkTcCoreWpCert`, `11` direct semantic CIC bridges)
    - `Accel.Hook.DispatchWpCert` (`lkWpHookMod_moduleOk`), `Accel.Hook.ElfEmit`
      (`Elf64Sound` embedding corollaries), `Accel.JitWp.Cert` (`JitWpBackend` zero-SFI
