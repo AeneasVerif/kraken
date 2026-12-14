@@ -836,11 +836,11 @@ class TestPreflightGuards(unittest.TestCase):
         res_ok = self._run_guards(
             {
                 f"{ar}/Src/Parse.lean": src_parse,
-                f"{ar}/Spec/Ctx.lean": "module\ndef ctx : Nat := 1\n",
+                f"{ar}/Spec/Core.lean": "module\ndef ctx : Nat := 1\n",
                 f"{ar}/Spec/Parse/ar_pnum.lean": "module\n@[expose] def arPnumSpec : Spec [i64] [i64] := id\n",
             },
             {
-                f"{ar}/Proofs/Poly/ar_mcmp.lean": "module\nimport LeanQbe.T.Examples.Arisca.Spec.Ctx\nimport LeanQbe.T.Examples.Arisca.Spec.Parse.ar_pnum\npublic theorem ar_mcmp_wp : True := trivial\n",
+                f"{ar}/Proofs/Poly/ar_mcmp.lean": "module\nimport LeanQbe.T.Examples.Arisca.Spec.Core\nimport LeanQbe.T.Examples.Arisca.Spec.Parse.ar_pnum\npublic theorem ar_mcmp_wp : True := trivial\n",
                 f"{ar}/Proofs/Parse/ar_pnum.lean": "module\n-- c0-scc: ar_pnum ar_pch\npublic theorem ar_pnum_wp : True := trivial\npublic theorem ar_pch_wp : True := trivial\n",
             },
         )
