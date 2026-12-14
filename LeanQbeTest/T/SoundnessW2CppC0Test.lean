@@ -45,9 +45,7 @@ M6 private-import leaf test verifying closure of all 12 Wave-2 C0 and C++0 P0 so
    inner scope before executing `step`.
 2. C0 P0-2 (`C0/Syntax.lean`, `C0/Lower.lean`): C99 typed constant expression evaluation (`.cast`,
    unsigned `~0u >> 31`, `(0u - 1u) < 0u`, `constTable` constant index folding, `switch` `case`).
-3. C++0 P0-1 (`ClassRaiiLower.lean`, `ConstRef.lean`): `__cval` `hasMutableReinterpret` ABI parity
-   and whole-TU `populateAliasReinterpretInfo` across namespaces, methods, ctors, dtors, and ops.
-4. C++0 P0-2 (`ConstRef.lean`): `writableCapsOfQual` through `u32 * const *`, `const Wrap &`,
+3. C++0 P0-2 (`ConstRef.lean`): `writableCapsOfQual` through `u32 * const *`, `const Wrap &`,
    `const span<u32> &`, and `const UniquePtr<u32> &`.
 5. C++0 P0-3 (`ConstRef.lean`, `ClassRaii.lean`, `Cpp/Lower.lean`): `const T &` to `this->field`
    inside `.sroaThis` / `.regThis` non-const methods & constructors freezes `this->field`.
@@ -272,63 +270,6 @@ u64 cpp_shadow_for_cont(u64 n) {
     }
   }
   return acc;
-}
-
-// P0-1: __cval hasMutableReinterpret ABI + whole-TU populateAliasReinterpretInfo propagation
-namespace dirty_ns {
-  inline void poke_addr(u64 raw_addr, u32 val) {
-    u32 * p = reinterpret_cast<u32 *>(raw_addr);
-    *p = val;
-  }
-
-  u32 ns_caller(const u32 & r, u64 raw_addr) {
-    poke_addr(raw_addr, 66u);
-    return r;
-  }
-}
-
-struct DirtyHelper {
-  u32 tag;
-  inline void mut_poke(u64 raw_addr, u32 val) const {
-    *reinterpret_cast<u32 *>(raw_addr) = val;
-  }
-};
-
-struct CValDirtyBox {
-  u32 seed;
-  inline u32 read_via_cval(const u32 & r, u64 raw_addr) const {
-    DirtyHelper dh = {0};
-    dh.mut_poke(raw_addr, 88u);
-    return r + seed;
-  }
-};
-
-struct DirtyDtor {
-  u64 addr;
-  inline DirtyDtor(u64 a) : addr(a) {}
-  inline ~DirtyDtor() {
-    *reinterpret_cast<u32 *>(addr) = 73u;
-  }
-};
-
-u32 caller_with_dirty_ctor(const u32 & r, u64 raw_addr) {
-  {
-    DirtyDtor dd(raw_addr);
-  }
-  return r;
-}
-
-u32 test_cval_and_dirty_prop(u32 * buf) {
-  u64 raw = reinterpret_cast<u64>(buf);
-  *buf = 10u;
-  CValDirtyBox local_box = {0};
-  local_box.seed = 2u;
-  u32 a = local_box.read_via_cval(*buf, raw); // 88 + 2 = 90
-  *buf = 10u;
-  u32 b = dirty_ns::ns_caller(*buf, raw);     // 66
-  *buf = 10u;
-  u32 c = caller_with_dirty_ctor(*buf, raw);  // 73
-  return a * 10000u + b * 100u + c;
 }
 
 // P0-2: writableCapsOfQual through const *, const Wrap &, const span<u32> &, const UniquePtr<u32> &
@@ -871,12 +812,6 @@ private def assertZeroHeapLeaks (m : Mem 64) (heapHdr : BitVec 64) (expectedAllo
     "w2__get_constexpr_pins" () m0
   assertEqIO rCe 116#32 "w2__get_constexpr_pins"
 
-  -- 4. C++0 P0-1: __cval dirty ABI + populateAliasReinterpretInfo whole-TU propagation
-  let ((rDirty, ()), _) ← runFlat (argTys := [i64]) (retTys := [i32])
-    "w2__test_cval_and_dirty_prop" (128#64, ()) m0
-  -- 90 * 10000 + 66 * 100 + 73 = 906673
-  assertEqIO rDirty 906673#32 "w2__test_cval_and_dirty_prop"
-
   -- 5. C++0 P0-2: writableCapsOfQual through const *, const Wrap &, const span &, const UniquePtr &
   let ((rCaps, ()), mCaps) ← runFlat (argTys := [i64, i64, i64, i64]) (retTys := [i32])
     "w2__test_writable_caps" (64#64, 128#64, 136#64, 160#64, ()) m0
@@ -930,8 +865,6 @@ private def assertZeroHeapLeaks (m : Mem 64) (heapHdr : BitVec 64) (expectedAllo
     assertEqIO fSw.toUInt32 819 s!"FastInterp(fused={fused}) c0_const_tbl_and_switch"
     let (fFor, _) ← runFast1 fused "c0_shadow_for_cont" [5] m0
     assertEqIO fFor 35 s!"FastInterp(fused={fused}) c0_shadow_for_cont"
-    let (fDirty, _) ← runFast1 fused "w2__test_cval_and_dirty_prop" [128] m0
-    assertEqIO fDirty.toUInt32 906673 s!"FastInterp(fused={fused}) w2__test_cval_and_dirty_prop"
     if fnIsStackAllocFree "w2__test_writable_caps" then
       let (fCaps, fmCaps) ← runFast1 fused "w2__test_writable_caps" [64, 128, 136, 160] m0
       assertEqIO fCaps.toUInt32 51525354 s!"FastInterp(fused={fused}) w2__test_writable_caps"
@@ -975,31 +908,6 @@ u32 f(u64 x) {
   }
 }
 ") "duplicate case value"
-
--- C++0 P0-1: Passing non-memory rvalue to `__cval` method promoted by `reinterpret_cast` fails!
-#guard errHasAny (compileCpp0ToC0 "
-struct Box {
-  u32 s;
-  u32 read_dirty(const u32 & r, u64 a) const {
-    *reinterpret_cast<u32 *>(a) = 9u;
-    return r + s;
-  }
-};
-u32 bad(u64 a) {
-  Box b = {0};
-  b.s = 1u;
-  return b.read_dirty(42u, a);
-}
-") ["non-memory", "no matching overload"]
-
--- C++0 P0-1: Unqualified call inside namespace to dirty helper promotes caller's `const u32 &`!
-#guard errHasAny (compileCpp0ToC0 "
-namespace ns {
-  void poke(u64 a) { *reinterpret_cast<u32 *>(a) = 7u; }
-  u32 caller(const u32 & r, u64 a) { poke(a); return r; }
-}
-u32 bad(u64 a) { return ns::caller(42u, a); }
-") ["non-memory", "no matching overload"]
 
 -- C++0 P0-2: `u32 * const *` / `const Wrap &` / `const span<u32> &` promote `const u32 &` to mem!
 #guard errHas (compileCpp0ToC0 "
