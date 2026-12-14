@@ -9,6 +9,7 @@ import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public meta import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public meta import LeanQbe.T.Logic.FrameCalc.FastPropBv
 public meta import LeanQbe.T.Logic.BvBitCoreTactics
+meta import Lean.Meta.Tactic.Split
 
 /-!
 # `wnf` Interval, Discharger, & Tactic Engine (`FrameCalc.WnfTacticsCore`)
@@ -2362,24 +2363,24 @@ private def solveWnfBvLeaf (simprocName : Name) (g : MVarId) (loc? : Option Loca
     (initGoal? : Option Meta.Grind.Goal := none) : TacticM Unit := do
   for lg in ← LeanQbe.T.BvBitCore.splitFiniteLitOrs g do
     if let some (gFail, err) ← runWnfOmegaGoal simprocName lg loc? initGoal? true then
-      let s ← saveState; setGoals [gFail]
+      let s ← saveState
       let okSplit ← try
-          evalTactic (← `(tactic| split))
-          for sg in ← getGoals do
+          let some sgs ← splitTarget? gFail | failure
+          for sg in sgs do
             if (← runWnfOmegaGoal simprocName sg loc? none true).isSome then failure
-          setGoals []; pure true
+          pure true
         catch _ => s.restore; pure false
       if !okSplit then replaceMainGoal [gFail]; throw err
 
 /-- Unified pure-kernel word, pointer-affine & bitfield solver (`wnf_bv`). -/
 public def evalTacWnfBvImpl (simprocName : Name) : Tactic := fun stx => do
   let loc? := if stx[2].isNone then none else some (expandOptLocation stx[2])
-  if !stx[1].isNone then
-    let extraArr := stx[1][1].getSepArgs
-    if !extraArr.isEmpty then
-      let lemmas : Array (TSyntax `Lean.Parser.Tactic.simpLemma) := extraArr.map (⟨·⟩)
-      evalTactic (← `(tactic| try simp (config := { failIfUnchanged := false })
-        only [$lemmas,*] at *))
+  if !stx[1].isNone && !stx[1][1].getSepArgs.isEmpty then
+    let thms ← Elab.Tactic.simpOnlyBuiltins.foldlM (·.addConst ·) ({} : SimpTheorems)
+    let ctx0 ← Simp.mkContext (config := { failIfUnchanged := false })
+      (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+    let r ← elabSimpArgs stx[1] ctx0 #[← Simp.getSimprocs] false .simp
+    try discard <| simpLocation r.ctx r.simprocs none .wildcard catch _ => pure ()
   for sg in ← splitWnfBvGoals (← getMainGoal) do
     setGoals [sg]; solveWnfBvLeaf simprocName sg loc? none
   setGoals []

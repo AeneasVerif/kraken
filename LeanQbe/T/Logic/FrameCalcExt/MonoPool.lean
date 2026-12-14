@@ -10,7 +10,9 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import Kraken.Separation
 meta import Lean
 meta import Lean.Elab.Tactic
+meta import Lean.Elab.Tactic.Omega
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalc.Repack
 
 /-!
@@ -427,50 +429,54 @@ initialize FC.registerFcallPureCloser solveMonoPureGoal?
 
 /-- Upgrade a monotone heap predicate `(H s ⋆ R) m` to `(H s' ⋆ R) m` via `MonoHeap`. -/
 @[tactic tacPoolMonoHeap] public def evalTacPoolMonoHeap : Tactic := fun stx => do
-  let `(tactic| pool_mono_heap $extStx $[using $hmStx]?) := stx | throwUnsupportedSyntax
-  match hmStx with
-  | some hm =>
-    evalTactic (← `(tactic|
-      exact LeanQbe.T.FC.Ext.mono_heap_sep $extStx (by framecalc using $hm)))
-  | none =>
-    evalTactic (← `(tactic|
-      exact LeanQbe.T.FC.Ext.mono_heap_sep $extStx (by framecalc)))
+  let hole : Term := ⟨mkNode ``Lean.Parser.Term.syntheticHole
+    #[mkAtom "?", mkNode ``Lean.Parser.Term.hole #[mkAtom "_"]]⟩
+  refineCore (Syntax.mkApp (mkCIdent ``LeanQbe.T.FC.Ext.mono_heap_sep) #[⟨stx[1]⟩, hole])
+    `pool_mono_heap (allowNaturalHoles := false)
+  let g ← getMainGoal
+  let cfg ← g.withContext (FC.elabConfig (if stx[2].isNone then none else some ⟨stx[2][1]⟩) none)
+  unless (← FC.frameMeta [g] cfg).isEmpty do
+    throwError "pool_mono_heap: `framecalc` failed to close frame goal"
+  replaceMainGoal []
 
 /-- Register a lexical early-failure continuation `_fc_fail` in the current goal context for
 subsequent `fcall_nz` steps. -/
 @[tactic tacWithFail] public def evalTacWithFail : Tactic := fun stx => do
-  let `(tactic| with_fail $fStx) := stx | throwUnsupportedSyntax
-  let failId := mkIdent `_fc_fail
-  evalTactic (← `(tactic| have $failId := $fStx))
+  let g ← getMainGoal
+  let (pf, ty) ← g.withContext do
+    let e ← Term.elabTerm stx[1] none; Term.synthesizeSyntheticMVarsNoPostponing
+    let e ← instantiateMVars e; return (e, ← instantiateMVars (← inferType e))
+  replaceMainGoal [(← (← g.assert `_fc_fail ty pf).intro1P).2]
+
+private def tryCloseFailWith (g : MVarId) (failPf : Lean.Expr)
+    (useFrame allowOmega : Bool) : TacticM Bool := do
+  let s ← saveState
+  try
+    let subgoals ← g.apply failPf { newGoals := .all }
+    if subgoals.isEmpty then setGoals []; return true
+    let gLast := subgoals.getLast!
+    if useFrame then
+      unless (← FC.frameMeta [gLast] (← gLast.withContext (FC.elabConfig none none))).isEmpty do
+        s.restore; return false
+    else gLast.assumption
+    for sg in subgoals.dropLast do
+      if ← sg.isAssigned then continue
+      if let some pf ← sg.withContext (solveMonoPureMeta? (← instantiateMVars (← sg.getType))) then
+        sg.assign pf
+      else if allowOmega then
+        setGoals [sg]; Elab.Tactic.Omega.omegaDefault
+        unless (← getUnsolvedGoals).isEmpty do s.restore; return false
+      else s.restore; return false
+    setGoals []; return true
+  catch _ => s.restore; return false
 
 private def closeFailGoalWith (g : MVarId) (failPf : Lean.Expr) : TacticM Unit := do
-  setGoals [g]
-  try evalTactic (← `(tactic| wp_unfold)) catch _ => pure ()
+  setGoals [g]; try FC.HeadCore.runWpUnfold catch _ => pure ()
   let g ← getMainGoal
-  let failStx ← g.withContext (Term.exprToSyntax failPf)
-  let ok ← try
-    evalTactic (← `(tactic| refine $failStx _ _ ?_ ?_ (by framecalc)))
-    for sg in (← getUnsolvedGoals) do
-      setGoals [sg]
-      evalTactic (← `(tactic| pool_mono))
-    pure (← getUnsolvedGoals).isEmpty
-  catch _ => pure false
-  if ok then return
-  let ok2 ← try
-    setGoals [g]
-    evalTactic (← `(tactic| refine $failStx _ _ _ ?_ ?_ ?_ (by framecalc)))
-    for sg in (← getUnsolvedGoals) do
-      setGoals [sg]
-      evalTactic (← `(tactic| first | pool_mono | omega))
-    pure (← getUnsolvedGoals).isEmpty
-  catch _ => pure false
-  if ok2 then return
-  setGoals [g]
-  evalTactic (← `(tactic|
-    first
-      | (refine $failStx _ _ ?_ ?_ (by assumption); all_goals pool_mono)
-      | (refine $failStx _ _ ?_ ?_ (by framecalc); all_goals pool_mono)
-      | refine $failStx ..))
+  if ← tryCloseFailWith g failPf true false then return
+  if ← tryCloseFailWith g failPf true true then return
+  if ← tryCloseFailWith g failPf false false then return
+  setGoals (← g.apply failPf)
 
 private def findLocalFailHyp? (g : MVarId) : MetaM (Option Lean.Expr) := g.withContext do
   let lctx ← getLCtx
@@ -490,8 +496,11 @@ private def findLocalFailHyp? (g : MVarId) : MetaM (Option Lean.Expr) := g.withC
 `if (res == 0) return fail;` branch, close the failure branch via `on_fail` / `_fc_fail` +
 `pool_mono` + `framecalc`, specialize the postcondition `hPost hnz`, and bind user names. -/
 @[tactic tacFcallNz] public def evalTacFcallNz : Tactic := fun stx => do
-  let `(tactic| fcall_nz $specStx $[=> $ids*]? $[using $uStx]? $[on_fail $fStx]?) := stx
-    | throwUnsupportedSyntax
+  let specStx : Term := ⟨stx[1]⟩
+  let ids : Option (Array Ident) :=
+    if stx[2].isNone then none else some (stx[2][1].getArgs.map (⟨·⟩))
+  let uStx : Option Term := if stx[3].isNone then none else some ⟨stx[3][1]⟩
+  let fStx : Option Term := if stx[4].isNone then none else some ⟨stx[4][1]⟩
   let g0 ← getMainGoal
   let preFVars : FVarIdSet :=
     (← g0.getDecl).lctx.foldl (fun s d => s.insert d.fvarId) {}
@@ -541,7 +550,7 @@ private def findLocalFailHyp? (g : MVarId) : MetaM (Option Lean.Expr) := g.withC
     return none
   -- Step `if (r == 0) return fail;` via `wp_unfold` and split the two branches
   setGoals [gCur]
-  evalTactic (← `(tactic| wp_unfold))
+  FC.HeadCore.runWpUnfold
   let gUnf ← getMainGoal
   let [gZero, gNz] ← gUnf.apply (mkConst ``And.intro)
     | throwError "fcall_nz: expected `r = 0 → ... ∧ r ≠ 0 → ...` after `wp_unfold`"

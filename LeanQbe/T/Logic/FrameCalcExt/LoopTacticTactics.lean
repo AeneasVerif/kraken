@@ -698,15 +698,11 @@ private def fjumpFallbackMeta (cur : MVarId) (basePf : Lean.Expr) :
             let mut eqClosed := false
             let sEq ← Meta.saveState
             try
-              let gsEq ← Term.TermElabM.run' <| Tactic.run eqMv.mvarId! do
-                evalTactic (← `(tactic|
-                  first
-                  | rfl
-                  | decide
-                  | (dsimp only; simp only [Prod.mk.injEq, and_true];
-                     repeat' apply And.intro
-                     all_goals ((try apply BitVec.eq_of_toNat_eq); bv_omega))
-                  | grind))
+              let gsEq ← Term.TermElabM.run' <| Tactic.run eqMv.mvarId! <|
+                FC.Head.evalTacticStr
+                  "first | rfl | decide | (dsimp only; simp only [Prod.mk.injEq, and_true]; \
+                   repeat' apply And.intro; all_goals ((try apply BitVec.eq_of_toNat_eq); \
+                   bv_omega)) | grind"
               if gsEq.isEmpty then eqClosed := true else sEq.restore
             catch _ => sEq.restore
             if let some gs ← finishResolved (if eqClosed then #[] else #[eqMv.mvarId!]) then
@@ -739,10 +735,10 @@ private def tryAutoFjumpLeaf (m : MVarId) : Sym.SymM (List MVarId) := m.withCont
 
 private def refineRule (mGrp : MVarId) (ruleName : Name) (args : Array (TSyntax `term))
     (nHoles : Nat) : TermElabM (List MVarId) := do
-  let hole : TSyntax `term ← `(term| ?_)
-  let appStx : TSyntax `term :=
-    Syntax.mkApp (mkCIdent ruleName) (args ++ Array.replicate nHoles hole)
-  Tactic.run mGrp (evalTactic (← `(tactic| refine $appStx)))
+  let hole : TSyntax `term := ⟨mkNode ``Lean.Parser.Term.syntheticHole
+    #[mkAtom "?", mkNode ``Lean.Parser.Term.hole #[mkAtom "_"]]⟩
+  Tactic.run mGrp (refineCore (Syntax.mkApp (mkCIdent ruleName)
+    (args ++ Array.replicate nHoles hole)) `refine (allowNaturalHoles := false))
 
 private def refineRule2 (mGrp : MVarId) (ruleName : Name) (args : Array (TSyntax `term))
     (tag : String) : TermElabM (MVarId × MVarId) := do
@@ -1589,12 +1585,19 @@ private def fjoinFwdCore (root : MVarId) : TermElabM MVarId := do
       | failMsg "fjoin_fwd: missing outer continuation `hJ : ∀ xs m, P xs m → J xs m`"
     let predStx ← Term.exprToSyntax predE
     let (gBody, gEntry) ← refineRule2 mGrp ``LeanQbe.T.wp_join_group #[predStx] "fjoin_fwd"
-    let hOuterStx ← gBody.withContext (Term.exprToSyntax hOuterE)
-    let rem ← Tactic.run gBody do
-      evalTactic (← `(tactic| intro _J _xs _ml _hp))
-      evalTactic (← `(tactic| dsimp only [LeanQbe.T.Blocks.get_here]))
-      evalTactic (← `(tactic| try wp_unfold))
-      evalTactic (← `(tactic| exact $hOuterStx _xs _ml _hp))
+    let (fvs, gB1) ← gBody.introN 4 [`_J, `_xs, `_ml, `_hp]
+    let rem ← Tactic.run gB1 do
+      let dThms ← ({} : SimpTheorems).addConst ``LeanQbe.T.Blocks.get_here
+      let dCtx ← Simp.mkContext (config := { failIfUnchanged := false })
+        (simpTheorems := #[dThms]) (congrTheorems := ← getSimpCongrTheorems)
+      dsimpLocation dCtx #[] (.targets #[] true)
+      try FC.HeadCore.runWpUnfold catch _ => pure ()
+      let gFin ← getMainGoal
+      gFin.withContext do
+        let pf := mkApp3 hOuterE (.fvar fvs[1]!) (.fvar fvs[2]!) (.fvar fvs[3]!)
+        unless ← isDefEq (← inferType pf) (← gFin.getType) do
+          failMsg "fjoin_fwd: forwarding proof type mismatch"
+        gFin.assign pf; replaceMainGoal []
     unless rem.isEmpty do
       failMsg "fjoin_fwd: forwarding block did not close via outer continuation"
     let (_, gEntryIntro) ← gEntry.introN 2 [`J, `hJ]
@@ -1656,7 +1659,10 @@ public def evalTacFjoinElifImpl : Tactic := fun _ => do
   let root ← getMainGoal
   let gEntry ← fjoinFwdCore root
   setGoals [gEntry]
-  evalTactic (← `(tactic| wp_unfold; refine ⟨fun _ => ?_, fun _ => ?_⟩))
+  FC.HeadCore.runWpUnfold
+  let [g1, g2] ← (← getMainGoal).apply (mkConst ``And.intro)
+    | throwError "fjoin_elif: expected conjunction after `wp_unfold`"
+  setGoals [(← g1.intro1).2, (← g2.intro1).2]
 
 public def evalTacFwhileVarsImpl (muStx invStx : TSyntax `term) : TacticM Unit := do
   let root ← getMainGoal

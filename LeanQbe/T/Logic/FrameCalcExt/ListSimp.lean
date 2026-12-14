@@ -355,113 +355,117 @@ private def exprHasCompoundListLenOrMin (e : Lean.Expr) : Bool :=
     | .const n _ => n == ``List.length || n == ``Min.min || n == ``Nat.min
     | _ => false).isSome
 
-private def simpCompoundLengths (locOpt : Option (TSyntax `Lean.Parser.Tactic.location)) :
-    TacticM Unit := do
-  evalTactic (← `(tactic|
-    try simp only [List.length_set, List.length_take, List.length_drop,
-      List.length_append, List.length_replicate, List.length_cons, List.length_nil,
-      Nat.lt_min] $[$locOpt]?))
+private def listLenSimpConsts : List Name := [
+  ``List.length_set, ``List.length_take, ``List.length_drop, ``List.length_append,
+  ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``Nat.lt_min
+]
 
-@[tactic tacFlistDisch] public def evalFlistDisch : Tactic := fun _ => do
+private def flistSimpConsts : List Name := [
+  ``List.getD_eq_getElem?_getD, ``List.getElem?_eq_getElem, ``List.getElem?_eq_none,
+  ``Option.getD_some, ``Option.getD_none, ``List.getElem?_set_self, ``List.getElem?_set_ne,
+  ``List.getElem_set_self, ``List.getElem_set_ne, ``List.getElem_take, ``List.getElem_drop,
+  ``List.getElem_append_left, ``List.getElem_append_right, ``List.getElem?_append_left,
+  ``List.getElem?_append_right, ``List.getElem_replicate, ``List.length_set,
+  ``List.length_take, ``List.length_drop, ``List.length_append, ``List.length_replicate,
+  ``List.length_cons, ``List.length_nil, ``LeanQbe.T.FC.getD_drop,
+  ``LeanQbe.T.FC.StdList.list_getD_eq_getElem, ``LeanQbe.T.FC.StdList.list_getD_of_length_le,
+  ``LeanQbe.T.FC.StdList.list_getD_set_self, ``LeanQbe.T.FC.StdList.list_getD_set_ne,
+  ``LeanQbe.T.FC.StdList.list_getD_take_eq, ``LeanQbe.T.FC.StdList.list_getD_drop_eq,
+  ``LeanQbe.T.FC.StdList.list_getD_append_left, ``LeanQbe.T.FC.StdList.list_getD_append_right,
+  ``LeanQbe.T.FC.Ext.getD_eq_getElem, ``LeanQbe.T.FC.Ext.getD_set_eq,
+  ``LeanQbe.T.FC.Ext.getD_set_ne, ``LeanQbe.T.FC.Ext.getElem?_set_of_lt,
+  ``LeanQbe.T.FC.Ext.getElem?_take_of_lt, ``LeanQbe.T.FC.Ext.getElem?_replicate_of_lt,
+  ``LeanQbe.T.FC.Ext.getD_take_eq, ``LeanQbe.T.FC.Ext.getD_drop_eq,
+  ``LeanQbe.T.FC.Ext.getD_append_left, ``LeanQbe.T.FC.Ext.getD_append_right,
+  ``LeanQbe.T.FC.Ext.getD_replicate_eq, ``LeanQbe.T.FC.Ext.getD_of_length_le,
+  ``LeanQbe.T.FC.Ext.getElem?_take_of_ge, ``LeanQbe.T.FC.Ext.getElem?_drop_eq,
+  ``LeanQbe.T.FC.Ext.getElem?_replicate_of_ge, ``LeanQbe.T.FC.Ext.take_set_of_le,
+  ``LeanQbe.T.FC.Ext.drop_set_of_lt, ``LeanQbe.T.FC.Ext.take_slice_replace_of_le,
+  ``LeanQbe.T.FC.Ext.drop_slice_replace_of_le
+]
+
+private def runSimpOnly (consts : List Name) (fvars : Array FVarId) (simpTarget : Bool)
+    (disch? : Option Simp.Discharge := none) : TacticM Unit := do
+  let g ← getMainGoal
+  let thms ← (Elab.Tactic.simpOnlyBuiltins ++ consts).foldlM (·.addConst ·) ({} : SimpTheorems)
+  let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[thms])
+    (congrTheorems := ← getSimpCongrTheorems)
+  try
+    match ← g.withContext (simpGoal g ctx #[← Simp.getSimprocs] (discharge? := disch?)
+        (simplifyTarget := simpTarget) (fvarIdsToSimp := fvars)) with
+    | (none, _) => replaceMainGoal []
+    | (some (_, g'), _) => replaceMainGoal [g']
+  catch _ => pure ()
+
+private def runSimpOnlyLoc (consts : List Name) (loc : Location)
+    (disch? : Option Simp.Discharge := none) : TacticM Unit := do
+  let (fvs, tgt) ← match loc with
+    | .wildcard => pure (← (← getMainGoal).getNondepPropHyps, true)
+    | .targets hs t => pure (← getFVarIds hs, t)
+  runSimpOnly consts fvs tgt disch?
+
+private def runWnfOmega : TacticM Unit :=
+  FC.Wnf.evalTacWnfOmega (mkNode ``FC.Wnf.tacWnfOmega #[mkAtom "wnf_omega", mkNullNode])
+
+private def runFlistDisch : TacticM Unit := do
   let g0 ← getMainGoal
-  if ← FC.Wnf.tryCloseGoalTier1 g0 then
-    replaceMainGoal []
-    return
-  let tgt0 ← instantiateMVars (← g0.getType)
-  if exprHasCompoundListLenOrMin tgt0 then
-    simpCompoundLengths none
+  if ← FC.Wnf.tryCloseGoalTier1 g0 then replaceMainGoal []; return
+  if exprHasCompoundListLenOrMin (← instantiateMVars (← g0.getType)) then
+    runSimpOnly listLenSimpConsts #[] true
     if (← getGoals).isEmpty then return
   let saved ← saveState
-  try
-    FC.Wnf.runOmegaWithBounds (← getMainGoal)
-    replaceMainGoal []
-    return
-  catch _ =>
-    restoreState saved
+  try FC.Wnf.runOmegaWithBounds (← getMainGoal); replaceMainGoal []; return
+  catch _ => restoreState saved
   let g1 ← getMainGoal
   let (lenHyps, anyNeedsWnf) ← g1.withContext do
-    let tgt ← instantiateMVars (← g1.getType)
-    let mut hs : Array Ident := #[]
-    let mut wnf := FC.Wnf.exprNeedsWnfNorm tgt
+    let mut hs : Array FVarId := #[]
+    let mut wnf := FC.Wnf.exprNeedsWnfNorm (← instantiateMVars (← g1.getType))
     for d in (← getLCtx) do
       if d.isImplementationDetail || d.isAuxDecl then continue
       let ty ← instantiateMVars d.type
       if !(← isProp ty) then continue
       let hasLen := !d.userName.hasMacroScopes && exprHasCompoundListLenOrMin ty
       let hasWnf := FC.Wnf.exprNeedsWnfNorm ty
-      if !hasLen && !hasWnf then continue
-      if (← FC.isSpatialHyp ty) || (← FC.Wnf.isWpOrJoinHyp ty) then continue
-      if hasLen then hs := hs.push (mkIdent d.userName)
+      if (!hasLen && !hasWnf) || (← FC.isSpatialHyp ty) || (← FC.Wnf.isWpOrJoinHyp ty) then
+        continue
+      if hasLen then hs := hs.push d.fvarId
       if hasWnf then wnf := true
     return (hs, wnf)
   if !lenHyps.isEmpty then
-    simpCompoundLengths (some (← `(Lean.Parser.Tactic.location| at $[$lenHyps]*)))
+    runSimpOnly listLenSimpConsts lenHyps false
     if (← getGoals).isEmpty then return
-    if !anyNeedsWnf then
-      FC.Wnf.runOmegaWithBounds (← getMainGoal)
-      replaceMainGoal []
-      return
-  if anyNeedsWnf then
-    evalTactic (← `(tactic| wnf_omega))
-  else
-    throwError "flistDisch: failed to discharge side condition"
+    if !anyNeedsWnf then FC.Wnf.runOmegaWithBounds (← getMainGoal); replaceMainGoal []; return
+  if anyNeedsWnf then runWnfOmega
+  else throwError "flistDisch: failed to discharge side condition"
+
+@[tactic tacFlistDisch] public def evalFlistDisch : Tactic := fun _ => runFlistDisch
 
 @[tactic tacFlist] public def evalFlist : Tactic := fun stx => do
-  let `(tactic| flist $[$loc?]?) := stx | throwUnsupportedSyntax
-  let locOpt : Option (TSyntax `Lean.Parser.Tactic.location) := loc?.map (⟨·⟩)
-  let touchesTarget := match locOpt with
-    | none => true
-    | some loc => match expandLocation loc with
-      | .wildcard => true
-      | .targets _ t => t
+  let loc := expandOptLocation stx[1]
+  let touchesTarget := match loc with | .wildcard => true | .targets _ t => t
   focus do
-    evalTactic (← `(tactic|
-      try simp (discharger := flistDisch) only [
-        List.getD_eq_getElem?_getD,
-        List.getElem?_eq_getElem, List.getElem?_eq_none,
-        Option.getD_some, Option.getD_none,
-        List.getElem?_set_self, List.getElem?_set_ne,
-        List.getElem_set_self, List.getElem_set_ne,
-        List.getElem_take, List.getElem_drop,
-        List.getElem_append_left, List.getElem_append_right,
-        List.getElem?_append_left, List.getElem?_append_right,
-        List.getElem_replicate,
-        List.length_set, List.length_take, List.length_drop,
-        List.length_append, List.length_replicate, List.length_cons, List.length_nil,
-        LeanQbe.T.FC.getD_drop,
-        LeanQbe.T.FC.StdList.list_getD_eq_getElem,
-        LeanQbe.T.FC.StdList.list_getD_of_length_le,
-        LeanQbe.T.FC.StdList.list_getD_set_self,
-        LeanQbe.T.FC.StdList.list_getD_set_ne,
-        LeanQbe.T.FC.StdList.list_getD_take_eq,
-        LeanQbe.T.FC.StdList.list_getD_drop_eq,
-        LeanQbe.T.FC.StdList.list_getD_append_left,
-        LeanQbe.T.FC.StdList.list_getD_append_right,
-        LeanQbe.T.FC.Ext.getD_eq_getElem,
-        LeanQbe.T.FC.Ext.getD_set_eq,
-        LeanQbe.T.FC.Ext.getD_set_ne,
-        LeanQbe.T.FC.Ext.getElem?_set_of_lt,
-        LeanQbe.T.FC.Ext.getElem?_take_of_lt,
-        LeanQbe.T.FC.Ext.getElem?_replicate_of_lt,
-        LeanQbe.T.FC.Ext.getD_take_eq,
-        LeanQbe.T.FC.Ext.getD_drop_eq,
-        LeanQbe.T.FC.Ext.getD_append_left,
-        LeanQbe.T.FC.Ext.getD_append_right,
-        LeanQbe.T.FC.Ext.getD_replicate_eq,
-        LeanQbe.T.FC.Ext.getD_of_length_le,
-        LeanQbe.T.FC.Ext.getElem?_take_of_ge,
-        LeanQbe.T.FC.Ext.getElem?_drop_eq,
-        LeanQbe.T.FC.Ext.getElem?_replicate_of_ge,
-        LeanQbe.T.FC.Ext.take_set_of_le,
-        LeanQbe.T.FC.Ext.drop_set_of_lt,
-        LeanQbe.T.FC.Ext.take_slice_replace_of_le,
-        LeanQbe.T.FC.Ext.drop_slice_replace_of_le
-      ] $[$locOpt]?))
+    let dRef ← IO.mkRef (← getThe Term.State)
+    let tCtx ← readThe Term.Context
+    let disch : Simp.Discharge := fun e => do
+      let mvar ← mkFreshExprSyntheticOpaqueMVar e `simp.discharger
+      let s ← dRef.get
+      let run? : TermElabM (Option Lean.Expr) := try
+        Term.withoutModifyingElabMetaStateWithInfo do
+          Term.withSynthesize (postpone := .no) do
+            unless (← Tactic.run mvar.mvarId! runFlistDisch).isEmpty do failure
+          let res ← instantiateMVars mvar
+          return if res.hasExprMVar then none else some res
+      catch _ => return none
+      let (res?, s') ← liftM (m := MetaM) <| Term.TermElabM.run run? tCtx s
+      dRef.set s'
+      return res?
+    try runSimpOnlyLoc flistSimpConsts loc (some disch)
+    finally set (← dRef.get)
     if (← getGoals).isEmpty then return
-    if touchesTarget then
-      evalTactic (← `(tactic| try simp only [and_self, true_and, and_true]; try wnf_omega))
-    else
-      evalTactic (← `(tactic| try simp only [and_self, true_and, and_true] $[$locOpt]?))
+    let cleanLoc := if touchesTarget then Location.targets #[] true else loc
+    runSimpOnlyLoc [``and_self, ``true_and, ``and_true] cleanLoc
+    if touchesTarget && !(← getGoals).isEmpty then
+      try runWnfOmega catch _ => pure ()
 
 end
 

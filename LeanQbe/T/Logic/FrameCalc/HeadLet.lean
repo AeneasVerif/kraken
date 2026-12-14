@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Logic.FrameCalc.HeadOpRules
 public import LeanQbe.T.Logic.C0StepRules
 public meta import Lean.Elab.Tactic
+meta import Lean.Elab.Tactic.Omega
 meta import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepRules
 public meta import LeanQbe.T.Logic.FrameCalc.HeadExpr
@@ -71,50 +72,72 @@ private def cmpLemmas (cmpNm : Name) : Name × Name :=
   | ``LeanQbe.T.CmpOp.sge => (``head_wp_cmp_sge, ``head_wp_op2_cmp_sge)
   | _                     => (``head_wp_cmp_bits, ``head_wp_op2_cmp_bits)
 
+private partial def stripSyntaxInfo : Syntax → Syntax
+  | .node _ k args => .node .none k (args.map stripSyntaxInfo)
+  | .ident _ raw val pre => .ident .none raw val pre
+  | .atom _ val => .atom .none val
+  | .missing => .missing
+
+/-- Parse and evaluate a static tactic string with zero syntax quotation (safe in `meta`-only
+modules without `fcRecipeExt` import visibility). -/
+def evalTacticStr (src : String) : TacticM Unit := do
+  match Parser.runParserCategory (← getEnv) `tactic ("(\n" ++ src ++ "\n)") "<fc>" with
+  | .error err => throwError "evalTacticStr: {err}"
+  | .ok stx => withoutRecover (evalTactic (stripSyntaxInfo stx))
+
+private def tryCloseFast : TacticM Bool := do
+  let g ← getMainGoal; let s ← saveState
+  try g.assumption; replaceMainGoal []; return true catch _ => s.restore
+  try withAssignableSyntheticOpaque g.applyRfl; replaceMainGoal []; return true
+  catch _ => s.restore
+  try
+    if let some pf ← g.withContext (proveClosedDecide? (← g.getType)) then
+      g.assign pf; replaceMainGoal []; return true
+    s.restore
+  catch _ => s.restore
+  try Elab.Tactic.Omega.omegaDefault; if (← getUnsolvedGoals).isEmpty then return true
+  catch _ => pure ()
+  s.restore; return false
+
+private def headBoundSlowStr : String :=
+  "first | bv_omega | \
+   (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv, BitVec.reduceToNat] at *; \
+    omega) | \
+   (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv, BitVec.reduceToNat] at *; done)"
+
+private def divBoundSlowStr : String :=
+  "first | (refine LeanQbe.T.sdivDefined_of_pos ?_ ?_ <;> (first \
+    | assumption | rfl | decide | omega | bv_omega \
+    | (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv, \
+        BitVec.reduceToNat] at *; omega) \
+    | (simp only [BitVec.slt, BitVec.sle, BitVec.reduceToInt, BitVec.toInt_zero, \
+        decide_eq_true_eq, decide_eq_false_iff_not] at *; (first | omega | bv_omega)) \
+    | (intro h0; have := congrArg BitVec.toInt h0; simp only [BitVec.slt, BitVec.sle, \
+        BitVec.reduceToInt, BitVec.toInt_zero, decide_eq_true_eq, \
+        decide_eq_false_iff_not] at *; omega))) \
+  | (rw [LeanQbe.T.sdivDefined_iff]; refine ⟨?_, ?_⟩ <;> (first \
+    | assumption | rfl | decide | omega | bv_omega \
+    | (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv, \
+        BitVec.reduceToNat] at *; omega) \
+    | (intro h0; have := congrArg BitVec.toInt h0; simp only [BitVec.slt, BitVec.sle, \
+        BitVec.reduceToInt, BitVec.toInt_zero, decide_eq_true_eq, \
+        decide_eq_false_iff_not] at *; omega) \
+    | (rintro ⟨_, _⟩; simp only [BitVec.slt, BitVec.sle, BitVec.reduceToInt, \
+        BitVec.toInt_zero, decide_eq_true_eq, decide_eq_false_iff_not] at *; bv_omega)))"
+
 /-- Pure `c0_bound` tactic sequence (without importing `C0StepTactics`). -/
 def runHeadBound : TacticM Unit := do
-  evalTactic (← `(tactic| first
-    | assumption | rfl | decide | omega | bv_omega
-    | (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv, BitVec.reduceToNat] at *;
-        omega)
-    | (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv, BitVec.reduceToNat] at *;
-        done)))
+  if ← tryCloseFast then return
+  evalTacticStr headBoundSlowStr
 
 private def tryDivBound (hSide : MVarId) : TacticM Bool := do
   let s ← saveState
   try
     setGoals [hSide]
-    evalTactic (← `(tactic| first
-      | assumption | rfl | decide | omega | bv_omega
-      | (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv, BitVec.reduceToNat] at *;
-          omega)
-      | (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv, BitVec.reduceToNat] at *;
-          done)
-      | (refine LeanQbe.T.sdivDefined_of_pos ?_ ?_ <;> (first
-          | assumption | rfl | decide | omega | bv_omega
-          | (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv,
-              BitVec.reduceToNat] at *; omega)
-          | (simp only [BitVec.slt, BitVec.sle, BitVec.reduceToInt, BitVec.toInt_zero,
-              decide_eq_true_eq, decide_eq_false_iff_not] at *; omega)
-          | (intro h0; have := congrArg BitVec.toInt h0;
-              simp only [BitVec.slt, BitVec.sle, BitVec.reduceToInt, BitVec.toInt_zero,
-                decide_eq_true_eq, decide_eq_false_iff_not] at *; omega)
-          | (simp only [BitVec.slt, BitVec.sle, BitVec.reduceToInt, BitVec.toInt_zero,
-              decide_eq_true_eq, decide_eq_false_iff_not] at *; bv_omega)))
-      | (rw [LeanQbe.T.sdivDefined_iff]; refine ⟨?_, ?_⟩ <;> (first
-          | assumption | rfl | decide | omega | bv_omega
-          | (simp only [bv_c0, Nat.reducePow, Nat.reduceMod, Nat.reduceDiv,
-              BitVec.reduceToNat] at *; omega)
-          | (intro h0; have := congrArg BitVec.toInt h0;
-              simp only [BitVec.slt, BitVec.sle, BitVec.reduceToInt, BitVec.toInt_zero,
-                decide_eq_true_eq, decide_eq_false_iff_not] at *; omega)
-          | (rintro ⟨_, _⟩;
-              simp only [BitVec.slt, BitVec.sle, BitVec.reduceToInt, BitVec.toInt_zero,
-                decide_eq_true_eq, decide_eq_false_iff_not] at *; bv_omega)))))
+    try runHeadBound catch _ => evalTacticStr divBoundSlowStr
     if (← getUnsolvedGoals).isEmpty then return true
-    s.restore; return false
-  catch _ =>
-    s.restore; return false
+  catch _ => pure ()
+  s.restore; return false
 
 partial def tyVecF64Depth? (e : Lean.Expr) : MetaM (Option Nat) := do
   let e := e.consumeMData.headBeta

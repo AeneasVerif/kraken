@@ -21,6 +21,7 @@ meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalcExt.MonoPool
+meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 meta import LeanQbe.T.Logic.FrameCalcExt.OomFrame
 
 /-!
@@ -898,44 +899,7 @@ private partial def peelExistsClean (g : MVarId) : MetaM MVarId := do
 /-- Step head `Expr.let_` nodes and split `Expr.jnz` via `FC.Head.head_wp_jnz`, killing the dead
 arm (using `by decide` / `Bool.noConfusion` / `hp : p ≠ 0#64`) and returning the live arm. -/
 private def stepPtrOomJnzDeadBranch (g0 : MVarId) (hpNe? : Option FVarId) : TacticM MVarId := do
-  let mut g := g0
-  let mut ty ← g.withContext do return (← instantiateMVars (← g.getType)).consumeMData.headBeta
-  let mut fuel : Nat := 32
-  while fuel > 0 && ty.isAppOfArity ``LeanQbe.T.wp 6 do
-    fuel := fuel - 1
-    let wpArgs := ty.getAppArgs
-    let e ← g.withContext (FC.Head.whnfHeadExpr wpArgs[4]!)
-    if e.isAppOfArity ``LeanQbe.T.Expr.let_ 6 then
-      let s ← saveState
-      match ← g.withContext (FC.Head.stepLetHead g wpArgs (e.getArg! 4) (e.getArg! 5)) with
-      | some [gNext] =>
-        g := gNext
-        ty ← g.withContext do return (← instantiateMVars (← g.getType)).consumeMData.headBeta
-      | _ => s.restore; break
-    else
-      break
-  let (gT, gF) ←
-    if ty.isAppOfArity ``LeanQbe.T.wp 6 then
-      let wpArgs := ty.getAppArgs
-      let e ← g.withContext (FC.Head.whnfHeadExpr wpArgs[4]!)
-      if e.isAppOfArity ``LeanQbe.T.Expr.jnz 6 then
-        let Γ := wpArgs[0]!; let rs := wpArgs[1]!; let Q := wpArgs[2]!
-        let X := wpArgs[3]!; let m := wpArgs[5]!
-        let c := e.getArg! 3; let e1 := e.getArg! 4; let e2 := e.getArg! 5
-        let vc := FC.Head.reduceArgVal (Lean.mkConst ``LeanQbe.T.Ty.bool) c
-        g.withContext <| FC.Head.assignHead2 g ``FC.Head.head_wp_jnz
-          #[Γ, rs, Q, X, m, c, vc, e1, e2, FC.Head.mkRefl0 (Lean.mkConst ``Bool) vc]
-      else
-        setGoals [g]
-        try evalTactic (← `(tactic| wp_unfold)) catch _ => pure ()
-        let g' ← getMainGoal
-        match ← g'.apply (mkConst ``And.intro) with
-        | [a, b] => pure (a, b)
-        | _ => throwError "fcall_oom_ptr: expected `Expr.jnz` after nullable-pointer call"
-    else
-      match ← g.apply (mkConst ``And.intro) with
-      | [a, b] => pure (a, b)
-      | _ => throwError "fcall_oom_ptr: expected `Expr.jnz` or `(_ → _) ∧ (_ → _)`"
+  let (gT, gF) ← stepLetsToJnzSplit g0 "fcall_oom_ptr"
   let tryCloseDead (gd : MVarId) : MetaM Bool := do
     let s ← saveState
     try
@@ -975,14 +939,10 @@ private def stepPtrOomJnzDeadBranch (g0 : MVarId) (hpNe? : Option FVarId) : Tact
       restoreState s; return false
     catch _ =>
       restoreState s; return false
-  if ← tryCloseDead gT then
-    let (hFv, gLive) ← gF.intro1P
-    let gLive ← try gLive.clear hFv catch _ => pure gLive
-    return gLive
-  if ← tryCloseDead gF then
-    let (hFv, gLive) ← gT.intro1P
-    let gLive ← try gLive.clear hFv catch _ => pure gLive
-    return gLive
+  let introClear (gArm : MVarId) : MetaM MVarId := do
+    let (hFv, gLive) ← gArm.intro1P; try gLive.clear hFv catch _ => pure gLive
+  if ← tryCloseDead gT then return ← introClear gF
+  if ← tryCloseDead gF then return ← introClear gT
   let tyT ← gT.withContext (gT.getType)
   let tyF ← gF.withContext (gF.getType)
   throwError "fcall_oom_ptr: neither `jnz` arm was dead:\n  T: {tyT}\n  F: {tyF}"
@@ -1041,14 +1001,28 @@ private def specializePtrOomPostHyps (g0 : MVarId) (preFVars : FVarIdSet)
 (zero `fcall!` stall!), split `p = 0#64 ∨ p ≠ 0#64`, discharge dead `jnz` arms (for both
 `p == 0ULL` and `p != 0ULL`), specialize `(p = 0#64 → ...) ∧ (p ≠ 0#64 → ...)` postconditions,
 run `fmono`, and apply optional `on_fail` tactic on the `p = 0#64` cleanup branch. -/
+private def tryRunFmono : TacticM Unit :=
+  try evalTacFmono (mkNode ``tacFmono #[mkAtom "fmono", mkNullNode, mkNullNode]) catch _ => pure ()
+
 @[tactic tacFcallOomPtr] public def evalTacFcallOomPtr : Tactic := fun stx => do
-  let `(tactic| fcall_oom_ptr $specStx $[=> $ids*]? $[using $uStx]? $[on_fail $failTac]?) := stx
-    | throwUnsupportedSyntax
+  let specStx : Term := ⟨stx[1]⟩
+  let ids : Option (Array Ident) :=
+    if stx[2].isNone then none else some (stx[2][1].getArgs.map (⟨·⟩))
+  let uStx : Option Term := if stx[3].isNone then none else some ⟨stx[3][1]⟩
+  let failTac : Option Syntax := if stx[4].isNone then none else some stx[4][1]
   let g0 ← getMainGoal
   let preFVars : FVarIdSet :=
     (← g0.getDecl).lctx.foldl (fun s d => s.insert d.fvarId) {}
   -- Step 1: apply `wp_call_spec_ext` directly (no `fcall!` stall!)
-  evalTactic (← `(tactic| refine wp_call_spec_ext $specStx ?_; dsimp only [vals, Arg.val]))
+  let hole : Term := ⟨mkNode ``Lean.Parser.Term.syntheticHole
+    #[mkAtom "?", mkNode ``Lean.Parser.Term.hole #[mkAtom "_"]]⟩
+  refineCore (Syntax.mkApp (mkCIdent ``wp_call_spec_ext) #[specStx, hole])
+    `fcall_oom_ptr (allowNaturalHoles := false)
+  let dThms ← [``LeanQbe.T.vals, ``LeanQbe.T.Arg.val].foldlM (·.addDeclToUnfold ·)
+    ({} : SimpTheorems)
+  let dCtx ← Simp.mkContext (config := { failIfUnchanged := false })
+    (simpTheorems := #[dThms]) (congrTheorems := ← getSimpCongrTheorems)
+  dsimpLocation dCtx #[] (.targets #[] true)
   let mut gSpec ← getMainGoal
   let mut extraSideGoals : List MVarId := []
   -- Step 2: resolve existential witnesses & precondition via `using` or direct `lctx` match
@@ -1058,7 +1032,7 @@ run `fmono`, and apply optional `on_fail` tactic on the `p = 0#64` cleanup branc
     let s ← saveState
     try
       setGoals [gSpec]
-      evalTactic (← `(tactic| refine $uTerm))
+      refineCore uTerm `fcall_oom_ptr (allowNaturalHoles := false)
       let gs ← getUnsolvedGoals
       if gs.length == 1 then
         gSpec := gs.head!
@@ -1077,7 +1051,7 @@ run `fmono`, and apply optional `on_fail` tactic on the `p = 0#64` cleanup branc
       match uStx with
       | some uTerm =>
         setGoals [gPre]
-        evalTactic (← `(tactic| exact $uTerm))
+        closeMainGoalUsing `exact fun type _ => elabTermEnsuringType uTerm type
         let rem ← getUnsolvedGoals
         extraSideGoals := extraSideGoals ++ rem
       | none =>
@@ -1138,18 +1112,11 @@ run `fmono`, and apply optional `on_fail` tactic on the `p = 0#64` cleanup branc
   let some hZeroExpr := sgZero.fields[0]?
     | throwError "fcall_oom_ptr: missing `p = 0#64` hypothesis"
   let hZeroFv := hZeroExpr.fvarId!
-  gZero ← try
-      gZero.withContext do
-        pure (← substCore gZero hZeroFv (symm := false) (tryToSkip := false)).2
-    catch _ =>
-      setGoals [gZero]
-      let hId := mkIdent (← gZero.withContext do pure (← hZeroFv.getDecl).userName)
-      try evalTactic (← `(tactic| subst $hId)) catch _ => pure ()
-      getMainGoal
+  gZero ← try Meta.subst gZero hZeroFv catch _ => pure gZero
   gZero ← stepPtrOomJnzDeadBranch gZero none
   gZero ← specializePtrOomPostHyps gZero preFVars none
   setGoals [gZero]
-  try evalTactic (← `(tactic| fmono)) catch _ => pure ()
+  tryRunFmono
   gZero ← getMainGoal
   -- Branch 1: `p ≠ 0#64`
   let mut gNonZero := sgNonZero.mvarId
@@ -1160,7 +1127,7 @@ run `fmono`, and apply optional `on_fail` tactic on the `p = 0#64` cleanup branc
   gNonZero ← stepPtrOomJnzDeadBranch gNonZero (some hNeFv)
   gNonZero ← specializePtrOomPostHyps gNonZero preFVars (some hNeFv)
   setGoals [gNonZero]
-  try evalTactic (← `(tactic| fmono)) catch _ => pure ()
+  tryRunFmono
   gNonZero ← getMainGoal
   -- Step 6: apply optional `on_fail` tactic on the `p = 0#64` cleanup branch
   let mut failGoals : List MVarId := [gZero]
@@ -1349,7 +1316,8 @@ private def candidateRestoredOuters (outerE : Lean.Expr) : MetaM (Array Lean.Exp
 /-- `frestore Outer' [at h]`: fold `Inner' ⋆ Rest'` back into `Outer'` inside spatial hypothesis
 `h` (or the newest matching spatial hypothesis) using `CtxBorrow.restore` in `O(tree size)`. -/
 @[tactic tacFrestore] public def evalTacFrestore : Tactic := fun stx => do
-  let `(tactic| frestore $outerStx $[at $hStx]?) := stx | throwUnsupportedSyntax
+  let outerStx := stx[1]
+  let hStx : Option Ident := if stx[2].isNone then none else some ⟨stx[2][1]⟩
   let g ← getMainGoal
   let outerE ← g.withContext (Term.elabTerm outerStx none)
   let onlyHyp? ← g.withContext do
@@ -1373,8 +1341,10 @@ private def candidateRestoredOuters (outerE : Lean.Expr) : MetaM (Array Lean.Exp
    via `fmono`, and automatically restores `Outer'` (inferred or given by `restore Outer'`) via
    `CtxBorrow.restore`! -/
 @[tactic tacFborrow] public def evalTacFborrow : Tactic := fun stx => do
-  let `(tactic| fborrow $innerStx $[at $hStx]? $[=> $bodyTac]? $[restore $outerStx]?) := stx
-    | throwUnsupportedSyntax
+  let innerStx := stx[1]
+  let hStx : Option Ident := if stx[2].isNone then none else some ⟨stx[2][1]⟩
+  let bodyTac : Option Syntax := if stx[3].isNone then none else some stx[3][1]
+  let outerStx : Option Syntax := if stx[4].isNone then none else some stx[4][1]
   let g ← getMainGoal
   let innerE ← g.withContext (Term.elabTerm innerStx none)
   let onlyHyp? ← g.withContext do
@@ -1411,7 +1381,7 @@ private def candidateRestoredOuters (outerE : Lean.Expr) : MetaM (Array Lean.Exp
     let mut finalGoals : List MVarId := []
     for gSub in remGoals do
       setGoals [gSub]
-      try evalTactic (← `(tactic| fmono)) catch _ => pure ()
+      tryRunFmono
       let gMono ← getMainGoal
       let cands ← gMono.withContext do
         match outerStx with
