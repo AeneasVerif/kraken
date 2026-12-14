@@ -37,6 +37,12 @@ LeanQbe.T.Examples.BRep.Proofs.MasterSoundness LeanQbe.T.Examples.BRep.Proofs.br
 LeanQbe.T.Examples.BRep.Proofs.MasterSoundness LeanQbe.T.Examples.BRep.Proofs.brep_full_dual_partition_cert_sound_set3
 LeanQbe.T.Examples.BRep.Proofs.MasterSoundness LeanQbe.T.Examples.BRep.Proofs.brep_export_watertight_and_tnp_immune
 
+# B-Rep Query PHOAS v0.2 wp/Wp, DecomposeSound, & BarrierTheory
+LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples LeanQbe.T.Examples.BRep.Query.Proofs.wp_iff_Wp
+LeanQbe.T.Examples.BRep.Query.Proofs.DecomposeSound LeanQbe.T.Examples.BRep.Query.Proofs.wp_theSolve_decompose_iff
+LeanQbe.T.Examples.BRep.Query.Proofs.BarrierTheory LeanQbe.T.Examples.BRep.Query.Proofs.paramResultant_bezout
+LeanQbe.T.Examples.BRep.Query.Proofs.BarrierTheory LeanQbe.T.Examples.BRep.Query.Proofs.barrierOk_of_quad_unique_selection
+
 # Closed dual-arch Amd64 + Arm64 byteSem realizations & lifted end-to-end soundness theorems
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.brepPureGprFullReal
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.brepPureGprFullReal

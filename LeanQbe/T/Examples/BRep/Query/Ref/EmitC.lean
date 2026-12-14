@@ -14,7 +14,10 @@ public import LeanQbe.T.Examples.BRep.Query.Ref.Syntax
 Zero-Mathlib, `[P-Ref]`-pure (`0` theorems, `0` tactics, `0` C0/Spec/Proof imports)
 direct C11 code generator instantiating first-order PHOAS `GExpr (fun _ => String) t`
 into straight-line ISO C11 calling only `"query_runtime_helpers.h"` (`constraints_solve.h`
-+ `brep_exact_core.h`):
++ `brep_exact_core.h`, and `flint_solve.h` when compiled with FLINT solve support):
+* Uses uniform arena-managed `BqAlg` algebraic scalar handles (`BqAlgPool`) so v0.1
+  `thePoint2D`/`forEachPoint2D` and v0.2 `theSolve`/`forEachSolve` outputs chain cleanly
+  into `box3`, `cylZ`, `coneZ`, `sphere`, `extrudePolyZ`, and downstream `PolySystem`s.
 * Emits `int demo_<name>_run(const char *step_out_path, BqDemoReport *rep)`
 * Emits `int demo_<name>_valid_range(BqInterval *ivs, size_t max_ivs, size_t *n_ivs)`
   for `ValidRangeQuery` descriptors
@@ -63,18 +66,27 @@ def withIndent {α : Type} (m : EmitM α) : EmitM α := do
   modify fun st => { st with indent := st.indent - 1 }
   pure res
 
-/-- C11 type name for a first-order `GTy`. -/
+/-- Recognizes `gVecR k` (`k = 0` is `.unit`, `k + 1` is `.pair .real (gVecR k)`). -/
+def asVecRLen : GTy → Option Nat
+  | .unit => some 0
+  | .pair .real rest => (asVecRLen rest).map (· + 1)
+  | _ => none
+
+/-- C11 type name for a first-order `GTy` (uniform `BqAlg` scalar representation). -/
 def cTypeOf : GTy → String
-  | .real => "BqRat"
+  | .real => "BqAlg"
   | .unit => "int"
-  | .pair .real .real => "BqPt2"
-  | .pair .real (.pair .real .real) => "BqPt3"
+  | .pair .real .real => "BqPt2Alg"
+  | .pair .real (.pair .real .real) => "BqPt3Alg"
   | .pair (.pair .real (.pair .real .real))
-      (.pair .real (.pair .real .real)) => "BqLineSeg"
+      (.pair .real (.pair .real .real)) => "BqLineSegAlg"
   | .pair (.pair .real (.pair .real .real))
       (.pair (.pair .real (.pair .real .real))
-        (.pair .real (.pair .real .real))) => "BqFrame"
-  | .pair _ _ => "BqPt2"
+        (.pair .real (.pair .real .real))) => "BqFrameAlg"
+  | t@(.pair _ _) =>
+    match asVecRLen t with
+    | some (_ + 1) => "BqVecR"
+    | _ => "BqPt2Alg"
   | .set => "size_t"
 
 /-- C11 `BREP_OP_*` macro name for `BoolOp`. -/
@@ -82,6 +94,12 @@ def cBoolOp : BoolOp → String
   | .union => "BREP_OP_UNION"
   | .inter => "BREP_OP_INTERSECTION"
   | .diff  => "BREP_OP_DIFFERENCE"
+
+/-- C11 `BQ_INEQ_*` enumerator name for `IneqKind`. -/
+def cIneqKind : IneqKind → String
+  | .gt => "BQ_INEQ_GT"
+  | .ge => "BQ_INEQ_GE"
+  | .ne => "BQ_INEQ_NE"
 
 /-- Exact integer direction triple `(dx, dy, dz)` for `Dir3`. -/
 def cDir3Triple : Dir3 → Int × Int × Int
@@ -96,126 +114,153 @@ def cDir3Triple : Dir3 → Int × Int × Int
 def cRatLit (q : Rat) : String :=
   s!"bq_rat_make({q.num}LL, {q.den}LL)"
 
-/-! ## 2. Exact `RealExpr` & `Pred2D` C11 Emitters -/
+/-- Strict signed 64-bit lower bound (`-2^63`, excluded to avoid C11 literal negation UB). -/
+def i64MinBound : Int := -(9223372036854775808 : Int)
 
-/-- Emit a `RealExpr (fun _ => String)` as a `BqRat` C11 expression (guarded `sqrt`). -/
+/-- Signed 64-bit upper bound (`2^63 - 1`). -/
+def i64MaxBound : Int := (9223372036854775807 : Int)
+
+/-- Render a `Rat` literal as an exact `BqAlg` expression in `alg_pool`
+(using fast `i64` construction in range and exact decimal BigRat parsing otherwise). -/
+def cAlgRatLit (q : Rat) : String :=
+  let denInt : Int := Int.ofNat q.den
+  if i64MinBound < q.num && q.num ≤ i64MaxBound && denInt ≤ i64MaxBound then
+    s!"bq_alg_from_i64_rat(&alg_pool, {q.num}LL, {q.den}LL)"
+  else
+    s!"bq_alg_from_dec_rat(&alg_pool, \"{q.num}\", \"{q.den}\")"
+
+/-! ## 2. Exact `RealExpr`, `Pred2D`, & `PolySystem` C11 Emitters -/
+
+/-- Emit a `RealExpr (fun _ => String)` as a validated `BqAlg` local variable. -/
 def emitRealExpr : RealExpr (fun _ => String) → EmitM String
-  | .rat q => pure (cRatLit q)
+  | .rat q => do
+    let vr ← freshVar "al"
+    emitLine s!"BqAlg {vr} = {cAlgRatLit q};"
+    emitLine s!"if (!bq_alg_is_valid({vr})) \{ goto fail; }"
+    pure vr
   | .var x => pure x
   | @RealExpr.fst _ b p =>
     match b with
-    | .real => pure s!"bq_emit_pt2_x_rat({p})"
+    | .real => pure s!"({p}).x"
     | .pair .real .real => pure s!"({p}).x"
-    | _ => pure s!"bq_emit_pt2_x_rat({p})"
+    | _ =>
+      match asVecRLen b with
+      | some _ => pure s!"bq_vecr_head({p})"
+      | none => pure s!"({p}).x"
   | @RealExpr.snd _ a p =>
     match a with
-    | .real => pure s!"bq_emit_pt2_y_rat({p})"
-    | _ => pure s!"bq_emit_pt2_y_rat({p})"
+    | .real => pure s!"({p}).y"
+    | _ => pure s!"({p}).y"
   | .add a b => do
     let va ← emitRealExpr a
     let vb ← emitRealExpr b
-    pure s!"bq_emit_rat_add({va}, {vb})"
+    let vr ← freshVar "al"
+    emitLine s!"BqAlg {vr} = bq_alg_add(&alg_pool, {va}, {vb});"
+    emitLine s!"if (!bq_alg_is_valid({vr})) \{ goto fail; }"
+    pure vr
   | .sub a b => do
     let va ← emitRealExpr a
     let vb ← emitRealExpr b
-    pure s!"bq_emit_rat_sub({va}, {vb})"
+    let vr ← freshVar "al"
+    emitLine s!"BqAlg {vr} = bq_alg_sub(&alg_pool, {va}, {vb});"
+    emitLine s!"if (!bq_alg_is_valid({vr})) \{ goto fail; }"
+    pure vr
   | .mul a b => do
     let va ← emitRealExpr a
     let vb ← emitRealExpr b
-    pure s!"bq_emit_rat_mul({va}, {vb})"
+    let vr ← freshVar "al"
+    emitLine s!"BqAlg {vr} = bq_alg_mul(&alg_pool, {va}, {vb});"
+    emitLine s!"if (!bq_alg_is_valid({vr})) \{ goto fail; }"
+    pure vr
   | .neg a => do
     let va ← emitRealExpr a
-    pure s!"bq_emit_rat_neg({va})"
+    let vr ← freshVar "al"
+    emitLine s!"BqAlg {vr} = bq_alg_neg(&alg_pool, {va});"
+    emitLine s!"if (!bq_alg_is_valid({vr})) \{ goto fail; }"
+    pure vr
   | .sqrt a => do
     let va ← emitRealExpr a
     let vr ← freshVar "rt"
-    emitLine s!"BqRat {vr} = bq_emit_rat_sqrt_exact({va});"
-    emitLine s!"if ({vr}.den == 0) \{ goto fail; }"
+    emitLine s!"BqAlg {vr} = bq_alg_sqrt(&alg_pool, {va});"
+    emitLine s!"if (!bq_alg_is_valid({vr})) \{ goto fail; }"
     pure vr
 
-/-- Emit a `Pred2D (fun _ => String)` as a `BqConstraint` C11 expression. -/
+/-- Emit a `RealExpr` and project it to an exact `BqRat` for v0.1 `BqConstraint` calls. -/
+def emitRealAsRat (e : RealExpr (fun _ => String)) : EmitM String := do
+  let va ← emitRealExpr e
+  let vr ← freshVar "qr"
+  emitLine s!"BqRat {vr};"
+  emitLine s!"if (!bq_alg_to_bq_rat(&alg_pool, {va}, &{vr})) \{ goto fail; }"
+  pure vr
+
+/-- Emit a v0.1 `Pred2D (fun _ => String)` as a `BqConstraint` C11 expression. -/
 def emitPred2D : Pred2D (fun _ => String) → EmitM String
   | .lineEq a b c => do
-    let va ← emitRealExpr a
-    let vb ← emitRealExpr b
-    let vc ← emitRealExpr c
+    let va ← emitRealAsRat a
+    let vb ← emitRealAsRat b
+    let vc ← emitRealAsRat c
     pure s!"bq_c_line_eq({va}, {vb}, {vc})"
   | .circleEq cx cy r => do
-    let vcx ← emitRealExpr cx
-    let vcy ← emitRealExpr cy
+    let vcx ← emitRealAsRat cx
+    let vcy ← emitRealAsRat cy
     let vr ← emitRealExpr r
-    let vrv ← freshVar "cr"
-    emitLine s!"BqRat {vrv} = {vr};"
-    emitLine s!"if ({vrv}.den == 0 || {vrv}.num < 0) \{ goto fail; }"
-    pure s!"bq_c_circle_eq({vcx}, {vcy}, bq_emit_rat_mul({vrv}, {vrv}))"
+    let vrr ← freshVar "cr"
+    emitLine s!"BqRat {vrr};"
+    emitLine s!"if (!bq_alg_to_bq_rat(&alg_pool, {vr}, &{vrr}) || {vrr}.num < 0) \{ goto fail; }"
+    let vr2Alg ← freshVar "cr2a"
+    let vr2 ← freshVar "cr2"
+    emitLine s!"BqAlg {vr2Alg} = bq_alg_mul(&alg_pool, {vr}, {vr});"
+    emitLine s!"BqRat {vr2};"
+    emitLine s!"if (!bq_alg_to_bq_rat(&alg_pool, {vr2Alg}, &{vr2})) \{ goto fail; }"
+    pure s!"bq_c_circle_eq({vcx}, {vcy}, {vr2})"
   | .leftOf p q => do
-    let vp1 ← emitRealExpr p.1
-    let vp2 ← emitRealExpr p.2
-    let vq1 ← emitRealExpr q.1
-    let vq2 ← emitRealExpr q.2
+    let vp1 ← emitRealAsRat p.1
+    let vp2 ← emitRealAsRat p.2
+    let vq1 ← emitRealAsRat q.1
+    let vq2 ← emitRealAsRat q.2
     pure s!"bq_c_left_of({vp1}, {vp2}, {vq1}, {vq2})"
   | .rightOf p q => do
-    let vp1 ← emitRealExpr p.1
-    let vp2 ← emitRealExpr p.2
-    let vq1 ← emitRealExpr q.1
-    let vq2 ← emitRealExpr q.2
+    let vp1 ← emitRealAsRat p.1
+    let vp2 ← emitRealAsRat p.2
+    let vq1 ← emitRealAsRat q.1
+    let vq2 ← emitRealAsRat q.2
     pure s!"bq_c_right_of({vp1}, {vp2}, {vq1}, {vq2})"
   | .between p q => do
-    let vp1 ← emitRealExpr p.1
-    let vp2 ← emitRealExpr p.2
-    let vq1 ← emitRealExpr q.1
-    let vq2 ← emitRealExpr q.2
+    let vp1 ← emitRealAsRat p.1
+    let vp2 ← emitRealAsRat p.2
+    let vq1 ← emitRealAsRat q.1
+    let vq2 ← emitRealAsRat q.2
     pure s!"bq_c_between({vp1}, {vp2}, {vq1}, {vq2})"
   | .sameSide p q ref => do
-    let vp1 ← emitRealExpr p.1
-    let vp2 ← emitRealExpr p.2
-    let vq1 ← emitRealExpr q.1
-    let vq2 ← emitRealExpr q.2
-    let vr1 ← emitRealExpr ref.1
-    let vr2 ← emitRealExpr ref.2
+    let vp1 ← emitRealAsRat p.1
+    let vp2 ← emitRealAsRat p.2
+    let vq1 ← emitRealAsRat q.1
+    let vq2 ← emitRealAsRat q.2
+    let vr1 ← emitRealAsRat ref.1
+    let vr2 ← emitRealAsRat ref.2
     pure s!"bq_c_same_side({vp1}, {vp2}, {vq1}, {vq2}, {vr1}, {vr2})"
   | .halfspaceGt a b c => do
-    let va ← emitRealExpr a
-    let vb ← emitRealExpr b
-    let vc ← emitRealExpr c
+    let va ← emitRealAsRat a
+    let vb ← emitRealAsRat b
+    let vc ← emitRealAsRat c
     pure s!"bq_c_halfspace(BQ_C_HALFSPACE_GT, {va}, {vb}, {vc})"
   | .halfspaceGe a b c => do
-    let va ← emitRealExpr a
-    let vb ← emitRealExpr b
-    let vc ← emitRealExpr c
+    let va ← emitRealAsRat a
+    let vb ← emitRealAsRat b
+    let vc ← emitRealAsRat c
     pure s!"bq_c_halfspace(BQ_C_HALFSPACE_GE, {va}, {vb}, {vc})"
   | .halfspaceLt a b c => do
-    let va ← emitRealExpr a
-    let vb ← emitRealExpr b
-    let vc ← emitRealExpr c
+    let va ← emitRealAsRat a
+    let vb ← emitRealAsRat b
+    let vc ← emitRealAsRat c
     pure s!"bq_c_halfspace(BQ_C_HALFSPACE_LT, {va}, {vb}, {vc})"
   | .halfspaceLe a b c => do
-    let va ← emitRealExpr a
-    let vb ← emitRealExpr b
-    let vc ← emitRealExpr c
+    let va ← emitRealAsRat a
+    let vb ← emitRealAsRat b
+    let vc ← emitRealAsRat c
     pure s!"bq_c_halfspace(BQ_C_HALFSPACE_LE, {va}, {vb}, {vc})"
 
-/-- Detect when `(cx, cy)` is literally `(fst pt, snd pt)` of a `BqPt2` variable `pt`
-(preserving exact `ℚ(√d)` coordinates without rational projection!). -/
-def matchPt2Center :
-    RealExpr (fun _ => String) → RealExpr (fun _ => String) → Option String
-  | @RealExpr.fst _ .real p1, @RealExpr.snd _ .real p2 =>
-    if p1 == p2 then some p1 else none
-  | _, _ => none
-
-/-- Emit a `BqPt2` lvalue holding center `(cx, cy)`, reusing exact `ℚ(√d)` `BqPt2`
-variables directly when matched. -/
-def emitCenterPt2 (cx cy : RealExpr (fun _ => String)) : EmitM String := do
-  match matchPt2Center cx cy with
-  | some p => pure p
-  | none =>
-    let vcx ← emitRealExpr cx
-    let vcy ← emitRealExpr cy
-    let vc ← freshVar "ctr"
-    emitLine s!"BqPt2 {vc} = bq_emit_pt2_from_rats({vcx}, {vcy});"
-    pure vc
-
-/-- Emit a list of `Pred2D` into a local `BqConstraint` array; returns `(arrName, len)`. -/
+/-- Emit a non-empty list of `Pred2D` into a local `BqConstraint` array. -/
 def emitPredList (cs : List (Pred2D (fun _ => String))) : EmitM (String × Nat) := do
   let arr ← freshVar "cs"
   let n := cs.length
@@ -228,6 +273,72 @@ def emitPredList (cs : List (Pred2D (fun _ => String))) : EmitM (String × Nat) 
     emitLine s!"{arr}[{i}u] = {exprs[i]!};"
   pure (arr, n)
 
+/-- Emit a sparse multivariate `PolyExpr` into a `BqPolyTermAlg` array (`"NULL", 0` if empty). -/
+def emitPolyTerms {k : Nat} (p : PolyExpr (fun _ => String) k) : EmitM (String × Nat) := do
+  let n := p.length
+  if n == 0 then
+    pure ("NULL", 0)
+  else
+    let mut coeffVars : Array String := #[]
+    for t in p do
+      let vc ← emitRealExpr t.coeff
+      coeffVars := coeffVars.push vc
+    let arr ← freshVar "pt"
+    emitLine s!"BqPolyTermAlg {arr}[{n}];"
+    emitLine s!"memset({arr}, 0, sizeof({arr}));"
+    let mut idx := 0
+    for t in p do
+      emitLine s!"{arr}[{idx}u].coeff = {coeffVars[idx]!};"
+      for (vIdx, ePow) in t.exps do
+        if ePow > 0 && vIdx.val < 16 then
+          emitLine s!"{arr}[{idx}u].exp[{vIdx.val}u] += {ePow}u;"
+      idx := idx + 1
+    pure (arr, n)
+
+/-- Emit a `PolySystem (fun _ => String) k` into a local `BqPolySysAlg` struct variable. -/
+def emitPolySystem {k : Nat} (sys : PolySystem (fun _ => String) k) : EmitM String := do
+  if k > 16 then
+    emitLine "goto fail;"
+    let sysVar ← freshVar "sys"
+    emitLine s!"BqPolySysAlg {sysVar} = \{ 0u, NULL, 0u, NULL, 0u };"
+    return sysVar
+  let nEqs := sys.eqs.length
+  let nIqs := sys.ineqs.length
+  let eqsPtr ←
+    if nEqs == 0 then
+      pure "NULL"
+    else
+      let mut eqSpecs : Array (String × Nat) := #[]
+      for eq in sys.eqs do
+        let sp ← emitPolyTerms eq
+        eqSpecs := eqSpecs.push sp
+      let eqArr ← freshVar "eqs"
+      emitLine s!"BqPolyAlg {eqArr}[{nEqs}];"
+      for i in [0:nEqs] do
+        let (tPtr, tLen) := eqSpecs[i]!
+        emitLine s!"{eqArr}[{i}u].terms = {tPtr};"
+        emitLine s!"{eqArr}[{i}u].n_terms = {tLen}u;"
+      pure eqArr
+  let iqsPtr ←
+    if nIqs == 0 then
+      pure "NULL"
+    else
+      let mut iqSpecs : Array (String × Nat × String) := #[]
+      for iq in sys.ineqs do
+        let (tPtr, tLen) ← emitPolyTerms iq.poly
+        iqSpecs := iqSpecs.push (tPtr, tLen, cIneqKind iq.kind)
+      let iqArr ← freshVar "iqs"
+      emitLine s!"BqSemiAlgIneqAlg {iqArr}[{nIqs}];"
+      for i in [0:nIqs] do
+        let (tPtr, tLen, kindStr) := iqSpecs[i]!
+        emitLine s!"{iqArr}[{i}u].poly.terms = {tPtr};"
+        emitLine s!"{iqArr}[{i}u].poly.n_terms = {tLen}u;"
+        emitLine s!"{iqArr}[{i}u].kind = {kindStr};"
+      pure iqArr
+  let sysVar ← freshVar "sys"
+  emitLine s!"BqPolySysAlg {sysVar} = \{ {k}u, {eqsPtr}, {nEqs}u, {iqsPtr}, {nIqs}u };"
+  pure sysVar
+
 /-! ## 3. Core PHOAS `GExpr` Straight-Line C11 Emitter -/
 
 mutual
@@ -236,11 +347,13 @@ mutual
     | .var x => pure x
     | .litRat q => do
       let v ← freshVar "r"
-      emitLine s!"BqRat {v} = {cRatLit q};"
+      emitLine s!"BqAlg {v} = {cAlgRatLit q};"
+      emitLine s!"if (!bq_alg_is_valid({v})) \{ goto fail; }"
       pure v
     | .unitVal => do
       let v ← freshVar "u"
       emitLine s!"int {v} = 0;"
+      emitLine s!"(void){v};"
       pure v
     | @GExpr.mkPair _ a b e1 e2 => do
       let v1 ← emitExpr e1
@@ -248,62 +361,88 @@ mutual
       let v ← freshVar "pr"
       match a, b with
       | .real, .real =>
-        emitLine s!"BqPt2 {v} = bq_emit_pt2_from_rats({v1}, {v2});"
+        emitLine s!"BqPt2Alg {v} = \{ {v1}, {v2} };"
       | .real, .pair .real .real =>
-        emitLine s!"BqPt3 {v} = \{ {v1}, bq_emit_pt2_x_rat({v2}), bq_emit_pt2_y_rat({v2}) };"
+        emitLine s!"BqPt3Alg {v} = \{ {v1}, ({v2}).x, ({v2}).y };"
       | .pair .real (.pair .real .real), .pair .real (.pair .real .real) =>
-        emitLine s!"BqLineSeg {v} = \{ {v1}, {v2} };"
+        emitLine s!"BqLineSegAlg {v} = \{ {v1}, {v2} };"
+      | .real, .unit =>
+        emitLine s!"(void){v2};"
+        emitLine s!"BqVecR {v} = bq_vecr_cons({v1}, bq_vecr_empty());"
+      | .real, bRest =>
+        match asVecRLen bRest with
+        | some (_ + 1) =>
+          emitLine s!"BqVecR {v} = bq_vecr_cons({v1}, {v2});"
+        | _ =>
+          emitLine s!"BqPt2Alg {v} = \{ bq_alg_invalid(), bq_alg_invalid() };"
       | _, _ =>
-        emitLine s!"BqPt2 {v} = bq_emit_pt2_from_rats(bq_rat_from_i64(0), bq_rat_from_i64(0));"
+        emitLine s!"BqPt2Alg {v} = \{ bq_alg_invalid(), bq_alg_invalid() };"
       pure v
     | @GExpr.fst _ a b e => do
       let ve ← emitExpr e
       let v ← freshVar "fst"
       match a, b with
       | .real, .real =>
-        emitLine s!"BqRat {v} = bq_emit_pt2_x_rat({ve});"
+        emitLine s!"BqAlg {v} = ({ve}).x;"
       | .real, .pair .real .real =>
-        emitLine s!"BqRat {v} = ({ve}).x;"
+        emitLine s!"BqAlg {v} = ({ve}).x;"
       | .pair .real (.pair .real .real), .pair .real (.pair .real .real) =>
-        emitLine s!"BqPt3 {v} = ({ve}).p0;"
+        emitLine s!"BqPt3Alg {v} = ({ve}).p0;"
+      | .real, bRest =>
+        match asVecRLen bRest with
+        | some _ => emitLine s!"BqAlg {v} = bq_vecr_head({ve});"
+        | none => emitLine s!"BqAlg {v} = ({ve}).x;"
       | _, _ =>
-        emitLine s!"{cTypeOf a} {v} = bq_emit_pt2_x_rat({ve});"
+        emitLine s!"{cTypeOf a} {v} = ({ve}).x;"
+      emitLine s!"(void){v};"
       pure v
     | @GExpr.snd _ a b e => do
       let ve ← emitExpr e
       let v ← freshVar "snd"
       match a, b with
       | .real, .real =>
-        emitLine s!"BqRat {v} = bq_emit_pt2_y_rat({ve});"
+        emitLine s!"BqAlg {v} = ({ve}).y;"
       | .real, .pair .real .real =>
-        emitLine s!"BqPt2 {v} = bq_emit_pt2_from_rats(({ve}).y, ({ve}).z);"
+        emitLine s!"BqPt2Alg {v} = \{ ({ve}).y, ({ve}).z };"
       | .pair .real (.pair .real .real), .pair .real (.pair .real .real) =>
-        emitLine s!"BqPt3 {v} = ({ve}).p1;"
+        emitLine s!"BqPt3Alg {v} = ({ve}).p1;"
+      | .real, .unit =>
+        emitLine s!"(void){ve};"
+        emitLine s!"int {v} = 0;"
+      | .real, bRest =>
+        match asVecRLen bRest with
+        | some (_ + 1) => emitLine s!"BqVecR {v} = bq_vecr_tail({ve});"
+        | _ => emitLine s!"{cTypeOf bRest} {v} = ({ve}).y;"
       | _, _ =>
-        emitLine s!"{cTypeOf b} {v} = bq_emit_pt2_y_rat({ve});"
+        emitLine s!"{cTypeOf b} {v} = ({ve}).y;"
+      emitLine s!"(void){v};"
       pure v
     | .addR a b => do
       let va ← emitExpr a
       let vb ← emitExpr b
       let v ← freshVar "r"
-      emitLine s!"BqRat {v} = bq_emit_rat_add({va}, {vb});"
+      emitLine s!"BqAlg {v} = bq_alg_add(&alg_pool, {va}, {vb});"
+      emitLine s!"if (!bq_alg_is_valid({v})) \{ goto fail; }"
       pure v
     | .subR a b => do
       let va ← emitExpr a
       let vb ← emitExpr b
       let v ← freshVar "r"
-      emitLine s!"BqRat {v} = bq_emit_rat_sub({va}, {vb});"
+      emitLine s!"BqAlg {v} = bq_alg_sub(&alg_pool, {va}, {vb});"
+      emitLine s!"if (!bq_alg_is_valid({v})) \{ goto fail; }"
       pure v
     | .mulR a b => do
       let va ← emitExpr a
       let vb ← emitExpr b
       let v ← freshVar "r"
-      emitLine s!"BqRat {v} = bq_emit_rat_mul({va}, {vb});"
+      emitLine s!"BqAlg {v} = bq_alg_mul(&alg_pool, {va}, {vb});"
+      emitLine s!"if (!bq_alg_is_valid({v})) \{ goto fail; }"
       pure v
     | .negR a => do
       let va ← emitExpr a
       let v ← freshVar "r"
-      emitLine s!"BqRat {v} = bq_emit_rat_neg({va});"
+      emitLine s!"BqAlg {v} = bq_alg_neg(&alg_pool, {va});"
+      emitLine s!"if (!bq_alg_is_valid({v})) \{ goto fail; }"
       pure v
     | .letIn e1 k => do
       let v1 ← emitExpr e1
@@ -318,22 +457,24 @@ mutual
       let sh ← freshVar "sh"
       emitLine s!"size_t {sh} = bq_arena_new(&arena);"
       emitLine s!"if ({sh} == (size_t)-1) \{ goto fail; }"
-      emitLine s!"if (bq_make_box3(&arena.items[{sh}], {vx0}, {vy0}, {vz0},"
-      emitLine s!"        {vx1}, {vy1}, {vz1}) != BREP_OK) \{ goto fail; }"
+      emitLine s!"if (bq_make_box3_alg(&alg_pool, bq_arena_get(&arena, {sh}),"
+      emitLine s!"        {vx0}, {vy0}, {vz0}, {vx1}, {vy1}, {vz1}) != BREP_OK) \{ goto fail; }"
       pure sh
     | .cylZ cx cy r z0 z1 => do
-      let vc ← emitCenterPt2 cx cy
+      let vcx ← emitRealExpr cx
+      let vcy ← emitRealExpr cy
       let vr ← emitRealExpr r
       let vz0 ← emitRealExpr z0
       let vz1 ← emitRealExpr z1
       let sh ← freshVar "sh"
       emitLine s!"size_t {sh} = bq_arena_new(&arena);"
       emitLine s!"if ({sh} == (size_t)-1) \{ goto fail; }"
-      emitLine s!"if (bq_make_cyl_z_at(&arena.items[{sh}], &{vc},"
-      emitLine s!"        {vz0}, {vz1}, {vr}) != BREP_OK) \{ goto fail; }"
+      emitLine s!"if (bq_make_cyl_z_alg(&alg_pool, bq_arena_get(&arena, {sh}),"
+      emitLine s!"        {vcx}, {vcy}, {vr}, {vz0}, {vz1}) != BREP_OK) \{ goto fail; }"
       pure sh
     | .coneZ cx cy r0 r1 z0 z1 => do
-      let vc ← emitCenterPt2 cx cy
+      let vcx ← emitRealExpr cx
+      let vcy ← emitRealExpr cy
       let vr0 ← emitRealExpr r0
       let vr1 ← emitRealExpr r1
       let vz0 ← emitRealExpr z0
@@ -341,8 +482,8 @@ mutual
       let sh ← freshVar "sh"
       emitLine s!"size_t {sh} = bq_arena_new(&arena);"
       emitLine s!"if ({sh} == (size_t)-1) \{ goto fail; }"
-      emitLine s!"if (bq_make_cone_z_at(&arena.items[{sh}], &{vc},"
-      emitLine s!"        {vz0}, {vz1}, {vr0}, {vr1}) != BREP_OK) \{ goto fail; }"
+      emitLine s!"if (bq_make_cone_z_alg(&alg_pool, bq_arena_get(&arena, {sh}),"
+      emitLine s!"        {vcx}, {vcy}, {vr0}, {vr1}, {vz0}, {vz1}) != BREP_OK) \{ goto fail; }"
       pure sh
     | .sphere cx cy cz r => do
       let vcx ← emitRealExpr cx
@@ -352,8 +493,8 @@ mutual
       let sh ← freshVar "sh"
       emitLine s!"size_t {sh} = bq_arena_new(&arena);"
       emitLine s!"if ({sh} == (size_t)-1) \{ goto fail; }"
-      emitLine s!"if (bq_emit_make_sphere(&arena.items[{sh}], {vcx}, {vcy},"
-      emitLine s!"        {vcz}, {vr}) != BREP_OK) \{ goto fail; }"
+      emitLine s!"if (bq_make_sphere_alg(&alg_pool, bq_arena_get(&arena, {sh}),"
+      emitLine s!"        {vcx}, {vcy}, {vcz}, {vr}) != BREP_OK) \{ goto fail; }"
       pure sh
     | .extrudePolyZ verts z0 z1 => do
       let n := verts.length
@@ -365,8 +506,8 @@ mutual
       else
         let xs ← freshVar "px"
         let ys ← freshVar "py"
-        emitLine s!"BqRat {xs}[{n}];"
-        emitLine s!"BqRat {ys}[{n}];"
+        emitLine s!"BqAlg {xs}[{n}];"
+        emitLine s!"BqAlg {ys}[{n}];"
         let mut idx := 0
         for pt in verts do
           let vx ← emitRealExpr pt.1
@@ -379,8 +520,8 @@ mutual
         let sh ← freshVar "sh"
         emitLine s!"size_t {sh} = bq_arena_new(&arena);"
         emitLine s!"if ({sh} == (size_t)-1) \{ goto fail; }"
-        emitLine s!"if (bq_make_extrude_poly_z(&arena.items[{sh}], {xs}, {ys},"
-        emitLine s!"        {n}u, {vz0}, {vz1}) != BREP_OK) \{ goto fail; }"
+        emitLine s!"if (bq_make_extrude_poly_z_alg(&alg_pool, bq_arena_get(&arena, {sh}),"
+        emitLine s!"        {xs}, {ys}, {n}u, {vz0}, {vz1}) != BREP_OK) \{ goto fail; }"
         pure sh
     | .csg op a b => do
       let va ← emitExpr a
@@ -388,10 +529,9 @@ mutual
       let sh ← freshVar "sh"
       emitLine s!"size_t {sh} = bq_arena_new(&arena);"
       emitLine s!"if ({sh} == (size_t)-1) \{ goto fail; }"
-      emitLine s!"if (bq_csg_exec(&ctx, &arena.items[{sh}],"
-      emitLine s!"        &arena.items[{va}], &arena.items[{vb}], {cBoolOp op}) != BREP_OK) \{"
-      emitLine "    goto fail;"
-      emitLine "}"
+      emitLine s!"if (bq_csg_exec(&ctx, bq_arena_get(&arena, {sh}),"
+      emitLine s!"        bq_arena_get(&arena, {va}), bq_arena_get(&arena, {vb}),"
+      emitLine s!"        {cBoolOp op}) != BREP_OK) \{ goto fail; }"
       pure sh
     | .unionAll xs =>
       emitUnionAll xs
@@ -399,13 +539,16 @@ mutual
       if cs.isEmpty then
         emitLine "goto fail;"
         let pt ← freshVar "pt"
-        emitLine s!"BqPt2 {pt} = bq_emit_pt2_from_rats(bq_rat_from_i64(0), bq_rat_from_i64(0));"
+        emitLine s!"BqPt2Alg {pt} = \{ bq_alg_invalid(), bq_alg_invalid() };"
         emitExpr (k pt)
       else
         let (arr, n) ← emitPredList cs
+        let rawPt ← freshVar "pt_raw"
         let pt ← freshVar "pt"
-        emitLine s!"BqPt2 {pt};"
-        emitLine s!"if (!bq_the_point_2d({arr}, {n}u, &{pt})) \{ goto fail; }"
+        emitLine s!"BqPt2 {rawPt};"
+        emitLine s!"if (!bq_the_point_2d({arr}, {n}u, &{rawPt})) \{ goto fail; }"
+        emitLine s!"BqPt2Alg {pt};"
+        emitLine s!"if (!bq_pt2_to_alg(&alg_pool, &{rawPt}, &{pt})) \{ goto fail; }"
         emitExpr (k pt)
     | .forEachPoint2D cs body => do
       if cs.isEmpty then
@@ -428,52 +571,112 @@ mutual
         emitLine s!"size_t {acc} = (size_t)-1;"
         emitLine s!"for (size_t {idx} = 0u; {idx} < {npts}; {idx}++) \{"
         withIndent do
-          emitLine s!"BqPt2 {pt} = {pts}[{idx}];"
+          emitLine s!"BqPt2Alg {pt};"
+          emitLine s!"if (!bq_pt2_to_alg(&alg_pool, &{pts}[{idx}], &{pt})) \{ goto fail; }"
           let bres ← emitExpr (body pt)
           emitLine s!"if ({acc} == (size_t)-1) \{"
           emitLine s!"    {acc} = {bres};"
           emitLine "} else {"
           emitLine s!"    size_t {acc}_nxt = bq_arena_new(&arena);"
           emitLine s!"    if ({acc}_nxt == (size_t)-1) \{ goto fail; }"
-          emitLine s!"    if (bq_csg_exec(&ctx, &arena.items[{acc}_nxt],"
-          emitLine s!"            &arena.items[{acc}], &arena.items[{bres}],"
+          emitLine s!"    if (bq_csg_exec(&ctx, bq_arena_get(&arena, {acc}_nxt),"
+          emitLine s!"            bq_arena_get(&arena, {acc}), bq_arena_get(&arena, {bres}),"
           emitLine "            BREP_OP_UNION) != BREP_OK) { goto fail; }"
           emitLine s!"    {acc} = {acc}_nxt;"
           emitLine "}"
         emitLine "}"
         emitLine s!"if ({acc} == (size_t)-1) \{ goto fail; }"
         pure acc
+    | @GExpr.theSolve _ k _ sys kCont => do
+      let sysVar ← emitPolySystem sys
+      let solVec ← freshVar "sol"
+      emitLine s!"BqVecR {solVec};"
+      emitLine s!"if (!bq_the_solve_alg(&alg_pool, &{sysVar}, &{solVec})) \{ goto fail; }"
+      if k == 0 then
+        let uVar ← freshVar "u"
+        emitLine s!"int {uVar} = 0;"
+        emitLine s!"(void){uVar};"
+        emitExpr (kCont uVar)
+      else
+        emitLine s!"(void){solVec};"
+        emitExpr (kCont solVec)
+    | @GExpr.forEachSolve _ k sys body => do
+      let sysVar ← emitPolySystem sys
+      let sols ← freshVar "sols"
+      let nsols ← freshVar "nsols"
+      let acc ← freshVar "acc"
+      let idx ← freshVar "idx"
+      emitLine s!"BqVecR *{sols} = NULL;"
+      emitLine s!"size_t {nsols} = 0u;"
+      emitLine s!"if (!bq_for_each_solve_alg(&alg_pool, &{sysVar}, &{sols}, &{nsols})"
+      emitLine s!"        || {nsols} == 0u) \{ goto fail; }"
+      emitLine s!"size_t {acc} = (size_t)-1;"
+      emitLine s!"for (size_t {idx} = 0u; {idx} < {nsols}; {idx}++) \{"
+      withIndent do
+        let solVar ← freshVar "sol"
+        if k == 0 then
+          emitLine s!"int {solVar} = 0;"
+          emitLine s!"(void){solVar};"
+        else
+          emitLine s!"BqVecR {solVar} = {sols}[{idx}];"
+          emitLine s!"(void){solVar};"
+        let bres ← emitExpr (body solVar)
+        emitLine s!"if ({acc} == (size_t)-1) \{"
+        emitLine s!"    {acc} = {bres};"
+        emitLine "} else {"
+        emitLine s!"    size_t {acc}_nxt = bq_arena_new(&arena);"
+        emitLine s!"    if ({acc}_nxt == (size_t)-1) \{ goto fail; }"
+        emitLine s!"    if (bq_csg_exec(&ctx, bq_arena_get(&arena, {acc}_nxt),"
+        emitLine s!"            bq_arena_get(&arena, {acc}), bq_arena_get(&arena, {bres}),"
+        emitLine "            BREP_OP_UNION) != BREP_OK) { goto fail; }"
+        emitLine s!"    {acc} = {acc}_nxt;"
+        emitLine "}"
+      emitLine "}"
+      emitLine s!"if ({acc} == (size_t)-1) \{ goto fail; }"
+      pure acc
     | .theTouchLine a b k => do
       let va ← emitExpr a
       let vb ← emitExpr b
+      let jnf ← freshVar "jnf"
       let ql ← freshVar "ql"
       let deg ← freshVar "deg"
       let seg ← freshVar "seg"
-      emitLine s!"u32 {deg} = (arena.items[{va}].nf.deg >= arena.items[{vb}].nf.deg)"
-      emitLine s!"    ? arena.items[{va}].nf.deg : arena.items[{vb}].nf.deg;"
+      let segOk ← freshVar "seg_ok"
+      emitLine s!"BrepNumField {jnf};"
+      emitLine s!"if (!nf_join_fields(&{jnf}, &bq_arena_get(&arena, {va})->nf,"
+      emitLine s!"        &bq_arena_get(&arena, {vb})->nf)) \{ goto fail; }"
+      emitLine s!"u32 {deg} = {jnf}.deg;"
+      emitLine s!"nf_clear_field(&{jnf});"
       emitLine s!"BrepQueryLineResult {ql};"
       emitLine s!"brep_query_line_result_init(&{ql}, {deg});"
-      emitLine s!"if (bq_query_touch_line(&ctx, &arena.items[{va}],"
-      emitLine s!"        &arena.items[{vb}], &{ql}) != BREP_OK) \{"
+      emitLine s!"if (bq_query_touch_line(&ctx, bq_arena_get(&arena, {va}),"
+      emitLine s!"        bq_arena_get(&arena, {vb}), &{ql}) != BREP_OK) \{"
       emitLine s!"    brep_query_line_result_clear(&{ql});"
       emitLine "    goto fail;"
       emitLine "}"
-      emitLine s!"BqLineSeg {seg} = bq_emit_line_result_to_seg(&{ql});"
+      emitLine s!"BqLineSegAlg {seg};"
+      emitLine s!"int {segOk} = bq_line_result_to_seg_alg(&alg_pool,"
+      emitLine s!"    &bq_arena_get(&arena, {va})->nf, &bq_arena_get(&arena, {vb})->nf,"
+      emitLine s!"    &{ql}, &{seg});"
       emitLine s!"brep_query_line_result_clear(&{ql});"
-      emitLine s!"if (!bq_emit_line_seg_valid(&{seg})) \{ goto fail; }"
+      emitLine s!"if (!{segOk}) \{ goto fail; }"
       emitExpr (k seg)
     | .theTouchFace a b k => do
       let va ← emitExpr a
       let vb ← emitExpr b
+      let jnf ← freshVar "jnf"
       let qf ← freshVar "qf"
       let deg ← freshVar "deg"
       let fv ← freshVar "tface"
-      emitLine s!"u32 {deg} = (arena.items[{va}].nf.deg >= arena.items[{vb}].nf.deg)"
-      emitLine s!"    ? arena.items[{va}].nf.deg : arena.items[{vb}].nf.deg;"
+      emitLine s!"BrepNumField {jnf};"
+      emitLine s!"if (!nf_join_fields(&{jnf}, &bq_arena_get(&arena, {va})->nf,"
+      emitLine s!"        &bq_arena_get(&arena, {vb})->nf)) \{ goto fail; }"
+      emitLine s!"u32 {deg} = {jnf}.deg;"
+      emitLine s!"nf_clear_field(&{jnf});"
       emitLine s!"BrepQueryFaceResult {qf};"
       emitLine s!"brep_query_face_result_init(&{qf}, {deg});"
-      emitLine s!"if (bq_query_touch_face(&ctx, &arena.items[{va}],"
-      emitLine s!"        &arena.items[{vb}], &{qf}) != BREP_OK) \{"
+      emitLine s!"if (bq_query_touch_face(&ctx, bq_arena_get(&arena, {va}),"
+      emitLine s!"        bq_arena_get(&arena, {vb}), &{qf}) != BREP_OK) \{"
       emitLine s!"    brep_query_face_result_clear(&{qf});"
       emitLine "    goto fail;"
       emitLine "}"
@@ -487,8 +690,8 @@ mutual
       let qf ← freshVar "qf"
       let fv ← freshVar "topf"
       emitLine s!"BrepQueryFaceResult {qf};"
-      emitLine s!"brep_query_face_result_init(&{qf}, arena.items[{vs}].nf.deg);"
-      emitLine s!"if (bq_query_top_face(&arena.items[{vs}], {dx}LL, {dy}LL, {dz}LL,"
+      emitLine s!"brep_query_face_result_init(&{qf}, bq_arena_get(&arena, {vs})->nf.deg);"
+      emitLine s!"if (bq_query_top_face(bq_arena_get(&arena, {vs}), {dx}LL, {dy}LL, {dz}LL,"
       emitLine s!"        &{qf}) != BREP_OK) \{"
       emitLine s!"    brep_query_face_result_clear(&{qf});"
       emitLine "    goto fail;"
@@ -519,10 +722,9 @@ mutual
       let nxt ← freshVar "sh"
       emitLine s!"size_t {nxt} = bq_arena_new(&arena);"
       emitLine s!"if ({nxt} == (size_t)-1) \{ goto fail; }"
-      emitLine s!"if (bq_csg_exec(&ctx, &arena.items[{nxt}],"
-      emitLine s!"        &arena.items[{acc}], &arena.items[{vi}], BREP_OP_UNION) != BREP_OK) \{"
-      emitLine "    goto fail;"
-      emitLine "}"
+      emitLine s!"if (bq_csg_exec(&ctx, bq_arena_get(&arena, {nxt}),"
+      emitLine s!"        bq_arena_get(&arena, {acc}), bq_arena_get(&arena, {vi}),"
+      emitLine "        BREP_OP_UNION) != BREP_OK) { goto fail; }"
       emitUnionAllRest nxt rest
 end
 
@@ -535,10 +737,10 @@ structure ProbeSpec where
   z : Rat
   deriving DecidableEq, Repr
 
-/-- Standalone C11 preamble providing zero-leak shell arena, exact rational arithmetic,
-exact quadratic/line-result helpers, and sphere/extrusion wrappers. -/
+/-- Standalone C11 preamble providing pointer-stable zero-leak `BqShellArena`
+(preventing `BrepBigInt` inline-limb self-pointer invalidation on growth). -/
 def cPreamble : String := String.intercalate "\n" [
-  "/* Auto-generated by LeanQbe BRep/Query/Ref/EmitC.lean (zero-IR PHOAS-to-C11) */",
+  "/* Auto-generated by LeanQbe BRep/Query/Ref/EmitC.lean (v0.2 uniform BqAlg PHOAS-to-C11) */",
   "#include \"query_runtime_helpers.h\"",
   "",
   "#include <limits.h>",
@@ -548,18 +750,7 @@ def cPreamble : String := String.intercalate "\n" [
   "#include <string.h>",
   "",
   "typedef struct {",
-  "    BqRat x;",
-  "    BqRat y;",
-  "    BqRat z;",
-  "} BqPt3;",
-  "",
-  "typedef struct {",
-  "    BqPt3 p0;",
-  "    BqPt3 p1;",
-  "} BqLineSeg;",
-  "",
-  "typedef struct {",
-  "    BrepShell *items;",
+  "    BrepShell **items;",
   "    size_t len;",
   "    size_t cap;",
   "} BqShellArena;",
@@ -573,7 +764,10 @@ def cPreamble : String := String.intercalate "\n" [
   "static inline void bq_arena_free(BqShellArena *a) {",
   "    if (!a) return;",
   "    for (size_t i = 0u; i < a->len; i++) {",
-  "        brep_shell_free(&a->items[i]);",
+  "        if (a->items[i]) {",
+  "            brep_shell_free(a->items[i]);",
+  "            free(a->items[i]);",
+  "        }",
   "    }",
   "    free(a->items);",
   "    a->items = NULL;",
@@ -584,188 +778,30 @@ def cPreamble : String := String.intercalate "\n" [
   "static inline size_t bq_arena_new(BqShellArena *a) {",
   "    if (a->len == a->cap) {",
   "        size_t ncap = (a->cap == 0u) ? 16u : (a->cap * 2u);",
-  "        BrepShell *grown = (BrepShell *)realloc(a->items, ncap * sizeof(BrepShell));",
+  "        BrepShell **grown = (BrepShell **)realloc(a->items, ncap * sizeof(BrepShell *));",
   "        if (!grown) return (size_t)-1;",
   "        a->items = grown;",
   "        a->cap = ncap;",
   "    }",
+  "    BrepShell *slot = (BrepShell *)malloc(sizeof(BrepShell));",
+  "    if (!slot) return (size_t)-1;",
+  "    brep_shell_init(slot, BREP_NF_Q);",
   "    size_t idx = a->len++;",
-  "    brep_shell_init(&a->items[idx], BREP_NF_Q);",
+  "    a->items[idx] = slot;",
   "    return idx;",
   "}",
   "",
-  "__extension__ typedef __int128 bq_emit_i128;",
-  "__extension__ typedef unsigned __int128 bq_emit_u128;",
-  "",
-  "static inline bq_emit_u128 bq_emit_gcd_u128(bq_emit_u128 ua, bq_emit_u128 ub) {",
-  "    while (ub != (bq_emit_u128)0) {",
-  "        bq_emit_u128 t = ua % ub;",
-  "        ua = ub;",
-  "        ub = t;",
-  "    }",
-  "    return (ua == (bq_emit_u128)0) ? (bq_emit_u128)1 : ua;",
-  "}",
-  "",
-  "static inline BqRat bq_emit_rat_from_i128(bq_emit_i128 num, bq_emit_i128 den) {",
-  "    if (den == 0) return (BqRat){ 0, 0 };",
-  "    if (den < 0) { num = -num; den = -den; }",
-  "    if (num == 0) return bq_rat_from_i64(0);",
-  "    bq_emit_u128 un = (num < 0) ? (bq_emit_u128)(-num) : (bq_emit_u128)num;",
-  "    bq_emit_u128 ud = (bq_emit_u128)den;",
-  "    bq_emit_u128 g = bq_emit_gcd_u128(un, ud);",
-  "    num /= (bq_emit_i128)g;",
-  "    den /= (bq_emit_i128)g;",
-  "    if (num < (bq_emit_i128)INT64_MIN || num > (bq_emit_i128)INT64_MAX ||",
-  "        den <= 0 || den > (bq_emit_i128)INT64_MAX) {",
-  "        return (BqRat){ 0, 0 };",
-  "    }",
-  "    return bq_rat_make((int64_t)num, (int64_t)den);",
-  "}",
-  "",
-  "static inline BqRat bq_emit_rat_neg(BqRat a) {",
-  "    if (a.den == 0) return a;",
-  "    return bq_emit_rat_from_i128(-(bq_emit_i128)a.num, (bq_emit_i128)a.den);",
-  "}",
-  "",
-  "static inline BqRat bq_emit_rat_add(BqRat a, BqRat b) {",
-  "    if (a.den == 0 || b.den == 0) return (BqRat){ 0, 0 };",
-  "    bq_emit_i128 ad0 = (bq_emit_i128)a.den, bd0 = (bq_emit_i128)b.den;",
-  "    bq_emit_u128 ad = (ad0 < 0) ? (bq_emit_u128)(-ad0) : (bq_emit_u128)ad0;",
-  "    bq_emit_u128 bd = (bd0 < 0) ? (bq_emit_u128)(-bd0) : (bq_emit_u128)bd0;",
-  "    bq_emit_i128 g = (bq_emit_i128)bq_emit_gcd_u128(ad, bd);",
-  "    bq_emit_i128 num = (bq_emit_i128)a.num * (bd0 / g) +",
-  "                       (bq_emit_i128)b.num * (ad0 / g);",
-  "    bq_emit_i128 den = (ad0 / g) * bd0;",
-  "    return bq_emit_rat_from_i128(num, den);",
-  "}",
-  "",
-  "static inline BqRat bq_emit_rat_sub(BqRat a, BqRat b) {",
-  "    return bq_emit_rat_add(a, bq_emit_rat_neg(b));",
-  "}",
-  "",
-  "static inline BqRat bq_emit_rat_mul(BqRat a, BqRat b) {",
-  "    if (a.den == 0 || b.den == 0) return (BqRat){ 0, 0 };",
-  "    bq_emit_i128 num = (bq_emit_i128)a.num * (bq_emit_i128)b.num;",
-  "    bq_emit_i128 den = (bq_emit_i128)a.den * (bq_emit_i128)b.den;",
-  "    return bq_emit_rat_from_i128(num, den);",
-  "}",
-  "",
-  "static inline BqRat bq_emit_rat_sqrt_exact(BqRat a) {",
-  "    if (a.den == 0 || a.num < 0) return (BqRat){ 0, 0 };",
-  "    if (a.num == 0) return bq_rat_from_i64(0);",
-  "    uint64_t sn = 0ULL, sd = 0ULL;",
-  "    uint64_t dn = bq_squarefree_u64((uint64_t)a.num, &sn);",
-  "    uint64_t dd = bq_squarefree_u64((uint64_t)a.den, &sd);",
-  "    if (dn != 1ULL || dd != 1ULL) return (BqRat){ 0, 0 };",
-  "    return bq_rat_make((int64_t)sn, (int64_t)sd);",
-  "}",
-  "",
-  "static inline BqPt2 bq_emit_pt2_from_rats(BqRat x, BqRat y) {",
-  "    BqPt2 p;",
-  "    p.d = 1ULL;",
-  "    p.x0 = x;",
-  "    p.x1 = bq_rat_from_i64(0);",
-  "    p.y0 = y;",
-  "    p.y1 = bq_rat_from_i64(0);",
-  "    p.dx = bq_rat_to_double(x);",
-  "    p.dy = bq_rat_to_double(y);",
-  "    return p;",
-  "}",
-  "",
-  "static inline BqRat bq_emit_pt2_x_rat(BqPt2 p) {",
-  "    if (p.d == 1ULL || p.x1.num == 0) return bq_emit_rat_add(p.x0, p.x1);",
-  "    return (BqRat){ 0, 0 };",
-  "}",
-  "",
-  "static inline BqRat bq_emit_pt2_y_rat(BqPt2 p) {",
-  "    if (p.d == 1ULL || p.y1.num == 0) return bq_emit_rat_add(p.y0, p.y1);",
-  "    return (BqRat){ 0, 0 };",
-  "}",
-  "",
-  "static inline int bq_emit_bigint_to_i64(const BrepBigInt *bi, int64_t *out) {",
-  "    if (!bi || !out) return 0;",
-  "    if (bi->sign == 0 || bi->len == 0u) { *out = 0; return 1; }",
-  "    if (bi->len > 2u) return 0;",
-  "    const u32 *ls = (bi->cap > 0u && bi->limbs) ? bi->limbs : bi->inline_limbs;",
-  "    uint64_t mag = (uint64_t)ls[0];",
-  "    if (bi->len == 2u) mag |= ((uint64_t)ls[1] << 32);",
-  "    if (mag > (uint64_t)INT64_MAX) return 0;",
-  "    *out = (bi->sign < 0) ? -(int64_t)mag : (int64_t)mag;",
-  "    return 1;",
-  "}",
-  "",
-  "static inline BqRat bq_emit_nfe_to_rat(const BrepNfElem *e) {",
-  "    if (!e || e->deg == 0u) return (BqRat){ 0, 0 };",
-  "    for (u32 i = 1u; i < e->deg; i++) {",
-  "        if (!br_is_zero(&e->c[i])) return (BqRat){ 0, 0 };",
-  "    }",
-  "    int64_t num = 0, den = 0;",
-  "    if (!bq_emit_bigint_to_i64(&e->c[0].num, &num)) return (BqRat){ 0, 0 };",
-  "    if (!bq_emit_bigint_to_i64(&e->c[0].den, &den)) return (BqRat){ 0, 0 };",
-  "    return bq_rat_make(num, den);",
-  "}",
-  "",
-  "static inline BqLineSeg bq_emit_line_result_to_seg(const BrepQueryLineResult *ql) {",
-  "    BqLineSeg seg;",
-  "    seg.p0.x = bq_emit_nfe_to_rat(&ql->p0.x);",
-  "    seg.p0.y = bq_emit_nfe_to_rat(&ql->p0.y);",
-  "    seg.p0.z = bq_emit_nfe_to_rat(&ql->p0.z);",
-  "    seg.p1.x = bq_emit_nfe_to_rat(&ql->p1.x);",
-  "    seg.p1.y = bq_emit_nfe_to_rat(&ql->p1.y);",
-  "    seg.p1.z = bq_emit_nfe_to_rat(&ql->p1.z);",
-  "    return seg;",
-  "}",
-  "",
-  "static inline int bq_emit_line_seg_valid(const BqLineSeg *s) {",
-  "    return (s->p0.x.den != 0 && s->p0.y.den != 0 && s->p0.z.den != 0 &&",
-  "            s->p1.x.den != 0 && s->p1.y.den != 0 && s->p1.z.den != 0);",
-  "}",
-  "",
-  "static inline u64 bq_emit_make_sphere(BrepShell *sh, BqRat cx, BqRat cy,",
-  "                                      BqRat cz, BqRat r) {",
-  "    BrepNfElem ecx, ecy, ecz, er;",
-  "    int ok = 1;",
-  "    ok &= bq_rat_to_nfe(&ecx, 1u, cx);",
-  "    ok &= bq_rat_to_nfe(&ecy, 1u, cy);",
-  "    ok &= bq_rat_to_nfe(&ecz, 1u, cz);",
-  "    ok &= bq_rat_to_nfe(&er, 1u, r);",
-  "    u64 rc = ok ? brep_make_sphere_nf(sh, BREP_NF_Q, ecx, ecy, ecz, er)",
-  "                : BREP_ERR_DEGENERATE;",
-  "    nfe_clear(&er);",
-  "    nfe_clear(&ecz);",
-  "    nfe_clear(&ecy);",
-  "    nfe_clear(&ecx);",
-  "    return rc;",
-  "}",
-  "",
-  "static inline u64 bq_make_extrude_poly_z(BrepShell *sh, const BqRat *xs,",
-  "                                         const BqRat *ys, u32 n_verts,",
-  "                                         BqRat z0, BqRat z1) {",
-  "    if (!sh || !xs || !ys || n_verts < 3u) return BREP_ERR_DEGENERATE;",
-  "    BrepBigRat *bxs = (BrepBigRat *)malloc(n_verts * sizeof(BrepBigRat));",
-  "    BrepBigRat *bys = (BrepBigRat *)malloc(n_verts * sizeof(BrepBigRat));",
-  "    if (!bxs || !bys) { free(bxs); free(bys); return BREP_ERR_OOM; }",
-  "    BrepBigRat bz0, bz1;",
-  "    int ok = 1;",
-  "    for (u32 i = 0u; i < n_verts; i++) {",
-  "        ok &= bq_rat_to_bigrat(&bxs[i], xs[i]);",
-  "        ok &= bq_rat_to_bigrat(&bys[i], ys[i]);",
-  "    }",
-  "    ok &= bq_rat_to_bigrat(&bz0, z0);",
-  "    ok &= bq_rat_to_bigrat(&bz1, z1);",
-  "    u64 rc = ok ? brep_make_extruded_poly_z_rat(sh, bxs, bys, n_verts, bz0, bz1)",
-  "                : BREP_ERR_DEGENERATE;",
-  "    br_clear(&bz1);",
-  "    br_clear(&bz0);",
-  "    for (u32 i = 0u; i < n_verts; i++) {",
-  "        br_clear(&bys[i]);",
-  "        br_clear(&bxs[i]);",
-  "    }",
-  "    free(bys);",
-  "    free(bxs);",
-  "    return rc;",
+  "static inline BrepShell *bq_arena_get(BqShellArena *a, size_t idx) {",
+  "    return a->items[idx];",
   "}"
 ]
+
+/-- Sanitize an arbitrary demo name into a valid C11 identifier suffix. -/
+def sanitizeCIdent (name : String) : String :=
+  let cs := name.toList.filter fun c => c.isAlpha || c.isDigit || c == '_'
+  match cs with
+  | [] => "demo"
+  | c :: _ => if c.isDigit then "d_" ++ String.ofList cs else String.ofList cs
 
 /-- Render the `demo_<name>_run` C11 function from a closed PHOAS `.set` program. -/
 def emitDemoRunFn (name : String) (prog : ClosedGExpr .set)
@@ -792,26 +828,26 @@ def emitDemoRunFn (name : String) (prog : ClosedGExpr .set)
   let probeClearLines : List String :=
     (match probeIn? with | some _ => ["    bq_vec3_clear(&probe_in);"] | none => []) ++
     (match probeOut? with | some _ => ["    bq_vec3_clear(&probe_out);"] | none => [])
-  let safeName :=
-    let cs := name.toList.filter fun c => c.isAlpha || c.isDigit || c == '_'
-    match cs with
-    | [] => "demo"
-    | c :: _ => if c.isDigit then "d_" ++ String.ofList cs else String.ofList cs
+  let safeName := sanitizeCIdent name
   String.intercalate "\n" (
     [ s!"int demo_{safeName}_run(const char *step_out_path, BqDemoReport *rep) \{",
       "    if (rep) memset(rep, 0, sizeof(*rep));",
       "    BrepCtx ctx;",
       "    brep_ctx_init(&ctx, 0ULL);",
       "    BqShellArena arena;",
-      "    bq_arena_init(&arena);" ] ++
+      "    bq_arena_init(&arena);",
+      "    BqAlgPool alg_pool;",
+      "    if (!bq_alg_pool_init(&alg_pool)) { goto fail; }" ] ++
     bodyLines ++
     probeInitLines ++
-    [ s!"    int ok = bq_finalize_demo(&ctx, &arena.items[{resVar}],",
+    [ s!"    int ok = bq_finalize_demo(&ctx, bq_arena_get(&arena, {resVar}),",
       "        probe_in_ptr, probe_out_ptr, step_out_path, rep);" ] ++
     probeClearLines ++
-    [ "    bq_arena_free(&arena);",
+    [ "    bq_alg_pool_free(&alg_pool);",
+      "    bq_arena_free(&arena);",
       "    return ok;",
       "fail:",
+      "    bq_alg_pool_free(&alg_pool);",
       "    bq_arena_free(&arena);",
       "    return 0;",
       "}" ]
@@ -826,27 +862,28 @@ def cIntPolyInit (coeffs : List Int) : String :=
 /-- Render `demo_<name>_param_pred` and `demo_<name>_valid_range` C11 functions
 from a `ValidRangeQuery` descriptor. -/
 def emitValidRangeFns (q : ValidRangeQuery) : String :=
-  let safeQName :=
-    let cs := q.name.toList.filter fun c => c.isAlpha || c.isDigit || c == '_'
-    match cs with
-    | [] => "demo"
-    | c :: _ => if c.isDigit then "d_" ++ String.ofList cs else String.ofList cs
+  let safeQName := sanitizeCIdent q.name
   let (resVar, st) := (emitExpr (q.paramProg (fun _ => String) "p_param")).run {}
   let predLines :=
     [ s!"static int demo_{safeQName}_param_pred(int64_t p_num, int64_t p_den, void *user) \{",
       "    (void)user;",
-      "    BqRat p_param = bq_rat_make(p_num, p_den);",
-      "    if (p_param.den == 0) return 0;",
       "    BrepCtx ctx;",
       "    brep_ctx_init(&ctx, 0ULL);",
       "    BqShellArena arena;",
-      "    bq_arena_init(&arena);" ] ++
+      "    bq_arena_init(&arena);",
+      "    BqAlgPool alg_pool;",
+      "    if (!bq_alg_pool_init(&alg_pool)) { goto fail; }",
+      "    BqAlg p_param = bq_alg_from_i64_rat(&alg_pool, p_num, p_den);",
+      "    if (!bq_alg_is_valid(p_param)) { goto fail; }" ] ++
     st.lines.toList ++
-    [ s!"    int ok = (arena.items[{resVar}].n_faces > 0u &&",
-      s!"              brep_shell_exact_volume(&arena.items[{resVar}]) > 0.0) ? 1 : 0;",
+    [ s!"    BrepShell *res_sh = bq_arena_get(&arena, {resVar});",
+      "    int ok = (res_sh->n_faces > 0u &&",
+      "              brep_shell_exact_volume(res_sh) > 0.0) ? 1 : 0;",
+      "    bq_alg_pool_free(&alg_pool);",
       "    bq_arena_free(&arena);",
       "    return ok;",
       "fail:",
+      "    bq_alg_pool_free(&alg_pool);",
       "    bq_arena_free(&arena);",
       "    return 0;",
       "}" ]
@@ -878,22 +915,14 @@ def emitDemoFile (name : String) (prog : ClosedGExpr .set)
     (probeIn? : Option ProbeSpec := none)
     (probeOut? : Option ProbeSpec := none)
     (vr? : Option ValidRangeQuery := none) : String :=
-  let safeName :=
-    let cs := name.toList.filter fun c => c.isAlpha || c.isDigit || c == '_'
-    match cs with
-    | [] => "demo"
-    | c :: _ => if c.isDigit then "d_" ++ String.ofList cs else String.ofList cs
+  let safeName := sanitizeCIdent name
   let runFn := emitDemoRunFn safeName prog probeIn? probeOut?
   let vrSection := match vr? with
     | some q => "\n\n" ++ emitValidRangeFns q
     | none => ""
   let mainVrLines : List String := match vr? with
     | some q =>
-      let safeQName :=
-        let cs := q.name.toList.filter fun c => c.isAlpha || c.isDigit || c == '_'
-        match cs with
-        | [] => "demo"
-        | c :: _ => if c.isDigit then "d_" ++ String.ofList cs else String.ofList cs
+      let safeQName := sanitizeCIdent q.name
       [ "    BqInterval ivs[32];",
         "    size_t n_ivs = 0u;",
         s!"    int vr_ok = demo_{safeQName}_valid_range(ivs, 32u, &n_ivs);",
