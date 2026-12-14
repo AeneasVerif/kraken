@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.BitVec
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 public meta import Lean.Meta.Tactic.Simp.RegisterCommand
-public meta import Lean.Elab.Tactic
 
 /-!
 # Lightweight Arch-Neutral Bit-Level `BitVec` Extensionality Tactic (`BvBitTactics`)
@@ -80,81 +80,27 @@ theorem bv_getLsbD_ofNat_toNat {w w' : Nat} (v : BitVec w) (j : Nat) :
     (BitVec.ofNat w' v.toNat).getLsbD j = (decide (j < w') && v.getLsbD j) := by
   rw [BitVec.getLsbD_ofNat, BitVec.testBit_toNat]
 
-macro "bv_bit_norm" : tactic =>
-  `(tactic| simp only [
-    bv_bit_simp,
-    BitVec.zeroExtend_eq_setWidth,
-    BitVec.truncate_eq_setWidth,
-    LeanQbe.T.BvHom.extractLsb'_zero_eq_setWidth,
-    BitVec.getLsbD_zero,
-    BitVec.getLsbD_allOnes,
-    BitVec.getLsbD_ofBool,
-    BitVec.getLsbD_and,
-    BitVec.getLsbD_or,
-    BitVec.getLsbD_xor,
-    BitVec.getLsbD_not,
-    BitVec.getLsbD_setWidth,
-    BitVec.getLsbD_signExtend,
-    BitVec.getLsbD_extractLsb',
-    BitVec.getLsbD_extractLsb,
-    BitVec.getLsbD_append,
-    BitVec.getLsbD_cast,
-    BitVec.getLsbD_rotateLeft,
-    BitVec.getLsbD_rotateRight,
-    BitVec.getLsbD_reverse,
-    BitVec.getLsbD_replicate,
-    BitVec.getLsbD_cons,
-    BitVec.getLsbD_shiftLeft,
-    BitVec.getLsbD_ushiftRight,
-    BitVec.getLsbD_sshiftRight,
-    BitVec.msb_eq_getLsbD_last,
-    bv_cast_getLsbD,
-    bv_getLsbD_ofNat_toNat,
-    bv_getLsbD_ofNat_two_pow,
-    bv_getLsbD_ofNat_two_pow_sub_one])
+fc_simp_set! bvBitNormSet := [
+  BitVec.zeroExtend_eq_setWidth, BitVec.truncate_eq_setWidth,
+  LeanQbe.T.BvHom.extractLsb'_zero_eq_setWidth,
+  BitVec.getLsbD_zero, BitVec.getLsbD_allOnes, BitVec.getLsbD_ofBool,
+  BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor, BitVec.getLsbD_not,
+  BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend,
+  BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb,
+  BitVec.getLsbD_append, BitVec.getLsbD_cast,
+  BitVec.getLsbD_rotateLeft, BitVec.getLsbD_rotateRight,
+  BitVec.getLsbD_reverse, BitVec.getLsbD_replicate, BitVec.getLsbD_cons,
+  BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_sshiftRight,
+  BitVec.msb_eq_getLsbD_last, bv_cast_getLsbD, bv_getLsbD_ofNat_toNat,
+  bv_getLsbD_ofNat_two_pow, bv_getLsbD_ofNat_two_pow_sub_one]
 
-macro "bv_bit_grind" : tactic =>
-  `(tactic| (
-    (try (apply BitVec.eq_of_getLsbD_eq; intro _ _))
-    (try bv_bit_norm)
-    grind))
+fc_recipe! bvBitEqIntroR := "try (apply BitVec.eq_of_getLsbD_eq; intro _ _)"
+fc_recipe! bvBitGrindR := "frecipe bvBitEqIntroR; (try fsimp [bvBitNormSet, bv_bit_simp]); grind"
 
-macro "bv_bit_grind" "[" extra: Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
-  `(tactic| (
-    (try (apply BitVec.eq_of_getLsbD_eq; intro _ _))
-    (try simp only [
-      bv_bit_simp,
-      BitVec.zeroExtend_eq_setWidth,
-      BitVec.truncate_eq_setWidth,
-      LeanQbe.T.BvHom.extractLsb'_zero_eq_setWidth,
-      BitVec.getLsbD_zero,
-      BitVec.getLsbD_allOnes,
-      BitVec.getLsbD_ofBool,
-      BitVec.getLsbD_and,
-      BitVec.getLsbD_or,
-      BitVec.getLsbD_xor,
-      BitVec.getLsbD_not,
-      BitVec.getLsbD_setWidth,
-      BitVec.getLsbD_signExtend,
-      BitVec.getLsbD_extractLsb',
-      BitVec.getLsbD_extractLsb,
-      BitVec.getLsbD_append,
-      BitVec.getLsbD_cast,
-      BitVec.getLsbD_rotateLeft,
-      BitVec.getLsbD_rotateRight,
-      BitVec.getLsbD_reverse,
-      BitVec.getLsbD_replicate,
-      BitVec.getLsbD_cons,
-      BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_sshiftRight,
-      BitVec.msb_eq_getLsbD_last,
-      bv_cast_getLsbD,
-      bv_getLsbD_ofNat_toNat,
-      bv_getLsbD_ofNat_two_pow,
-      bv_getLsbD_ofNat_two_pow_sub_one,
-      $extra,*])
-    grind))
+macro "bv_bit_norm" : tactic => `(tactic| fsimp [bvBitNormSet, bv_bit_simp])
+macro "bv_bit_grind" : tactic => `(tactic| frecipe bvBitGrindR)
+macro "bv_bit_grind" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (frecipe bvBitEqIntroR; (try fsimp [bvBitNormSet, bv_bit_simp, $extra,*]); grind))
 
 end
 
