@@ -1,0 +1,15 @@
+{
+  "gds": "layout/tt_um_tt27a_fast_adc.gds",
+  "total_expected_nets": 126,
+  "total_probe_points": 284,
+  "n_missing": 0,
+  "n_opens": 0,
+  "n_shorts": 0,
+  "missing_probes": 0,
+  "opens_count": 0,
+  "shorts_count": 0,
+  "connectivity_pass": true,
+  "missing_sample": [],
+  "opens_sample": [],
+  "shorts_sample": []
+}
