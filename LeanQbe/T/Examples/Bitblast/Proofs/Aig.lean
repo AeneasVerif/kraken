@@ -26,6 +26,26 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 
+namespace LeanQbe.T.Examples.Bitblast.Spec.Aig
+
+open LeanQbe.T
+
+public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
+
+public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    exact fun _ _ _ _ _ h => h
+
+public theorem own_has {Γ : Env} (hOwn : Γ.Sat specs) (i : Nat)
+    {e : SpecEntry} (he : specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
+
+end LeanQbe.T.Examples.Bitblast.Spec.Aig
+
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.ProofUtil
@@ -827,9 +847,9 @@ public theorem specs_sigs :
 /-- Canonical segment certificate for `Bitblast.Src.Aig` (`11` functions, `deps = []`). -/
 public theorem cert :
     SegCert ([] : List SpecEntry) Src.Aig.fns Spec.Aig.specs := fun Γ _ hSat => by
-  have hHash := Spec.Aig.has_bv_hash_pair hSat
-  have hMkAnd := Spec.Aig.has_bv_mk_and hSat
-  have hXor := Spec.Aig.has_bv_aig_xor hSat
+  have hHash := own_has hSat 0 rfl
+  have hMkAnd := own_has hSat 2 rfl
+  have hXor := own_has hSat 5 rfl
   simp only [Src.Aig.fns, Src.Aig.aig_fns, Spec.Aig.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bv_hash_pair_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, bv_aig_init_wp Γ⟩,

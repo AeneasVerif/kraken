@@ -4,12 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dimacs_write
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dec_len
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_lit_bytes
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dimacs_hdr
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write_clauses

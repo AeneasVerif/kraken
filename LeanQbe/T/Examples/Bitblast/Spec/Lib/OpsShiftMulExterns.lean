@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -126,14 +126,10 @@ aw, bOff, bw)` with opcode check `opOk`, input WF guard, and output semantic com
     ∃ (hdr : BVHdrState) (R : Mem 64 → Prop),
       (bvHdrMem h hdr ⋆ R) m ∧ Q (sliceOkBool hdr off w, ⟨⟩) m
 
-theorem smBvSliceOkSpec_xfree : smBvSliceOkSpec.XFree := fun _ _ _ _ _ h => h
-
 /-- Canonical spec for extern `bv_blast_add(h, a_off, b_off, w)`. -/
 @[expose] def smBvBlastAddSpec : Spec [i64, i32, i32, i32] [i32] :=
   fun ⟨h, aOff, bOff, w, ⟨⟩⟩ m Q _X =>
     bvBlastBinOpSpecBody h aOff w bOff w true (· + ·) true m Q
-
-theorem smBvBlastAddSpec_xfree : smBvBlastAddSpec.XFree := fun _ _ _ _ _ h => h
 
 end OpsShiftMul
 end LeanQbe.T.Examples.Bitblast.Spec

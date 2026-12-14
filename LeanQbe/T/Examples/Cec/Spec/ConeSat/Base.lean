@@ -6,11 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Cec.Spec.Core
 public import LeanQbe.T.Examples.Cec.Spec.Header.Base
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dec_len
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_lit_bytes
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dimacs_hdr
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes
 
 /-!

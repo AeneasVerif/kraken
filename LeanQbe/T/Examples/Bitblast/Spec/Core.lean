@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.HdrRecord
 public import LeanQbe.T.Examples.Bitblast.Src.Header
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Logic.Mem
@@ -13,11 +12,11 @@ public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 
 /-!
-# Bitblast Workspace State, Heap Predicates & AIG/Header Frame Invariants (`Spec.Hdr`)
+# Bitblast Workspace State, Heap Predicates & AIG/Header Frame Invariants (`Spec.Core`)
 
 Defines `BVHdrState`, `bvHdrMem`, `packAigGate`, `AigWordsMatch`, `BVWorkspaceCfg`,
 `bvBlastMem`, `BVWorkspaceOk`, `bvCoiMem`, `bvDimacsMem`, `HdrField`, `Modifies`, `AigInv`, and
-`litsSlice` (`0` `Proof.*` imports, `0` `: Spec` contracts).
+`litsSlice` (`0` theorems, `0` cross-Spec imports, `0` `Proof.*` imports, `P-Spec = 0`).
 -/
 
 set_option autoImplicit false
@@ -60,20 +59,6 @@ typedef struct {
 } BVHdrState;
 "
 
-/-- Project `BVHdrState` onto the shared generated `Spec.BVHdr` record. -/
-abbrev BVHdrState.toBVHdr (s : BVHdrState) : Spec.BVHdr :=
-  ⟨s.work_base, s.work_end, s.prog_ptr, s.aig_ptr, s.ht_ptr,
-   s.atom_base_ptr, s.slice_off_ptr, s.lits_ptr, s.marks_ptr, s.dimacs_start,
-   s.n_vars, s.n_nodes, s.n_cwords, s.root_node, s.num_atoms,
-   s.aig_len, s.aig_cap, s.ht_mask, s.lits_len, s.lits_cap, s.oom, s.dimacs_len⟩
-
-/-- Lift a generated `Spec.BVHdr` record back into `BVHdrState`. -/
-abbrev toBVHdrState (s : Spec.BVHdr) : BVHdrState :=
-  ⟨s.work_base, s.work_end, s.prog_ptr, s.aig_ptr, s.ht_ptr,
-   s.atom_base_ptr, s.slice_off_ptr, s.lits_ptr, s.marks_ptr, s.dimacs_start,
-   s.n_vars, s.n_nodes, s.n_cwords, s.root_node, s.num_atoms,
-   s.aig_len, s.aig_cap, s.ht_mask, s.lits_len, s.lits_cap, s.oom, s.dimacs_len⟩
-
 /-- The `10` leading `u64` words of `BVHdrState` (`+0 .. +72`). -/
 @[expose] def BVHdrState.u64s (s : BVHdrState) : List (BitVec 64) :=
   [ s.work_base, s.work_end, s.prog_ptr, s.aig_ptr, s.ht_ptr
@@ -88,20 +73,6 @@ abbrev toBVHdrState (s : Spec.BVHdr) : BVHdrState :=
 /-- Exact `128`-byte separation predicate for `BVHdr` at `h`. -/
 @[expose] def bvHdrMem (h : BitVec 64) (s : BVHdrState) : Mem 64 → Prop :=
   array64 h s.u64s ⋆ array (t := i32) (h + 80) s.u32s
-
-/-- Bridge equating `bvHdrMem h s` with `c0_record_bytes!` `Eq (s.At h)`. -/
-theorem bvHdrMem_eq_BVHdrState_At (h : BitVec 64) (s : BVHdrState) :
-    bvHdrMem h s = Eq (s.At h) := by
-  unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s BVHdrState.At BVHdrState.toBytes
-  have hb4 : i32.bytes = 4 := rfl
-  have hw4 : ∀ v : BitVec 32, BitVec.setWidth (8 * i32.bytes) (toBits i32 v) = v :=
-    BitVec.setWidth_eq
-  simp only [array64, array, cell64, cell, Std.ExtHashMap.sep_emp,
-    Std.ExtHashMap.sep_assoc, BitVec.add_assoc, hw4, hb4]
-  repeat rw [Mem.At_append_sep _ _ _
-    (by simp only [List.length_append, Int.toBytes_length]; decide)]
-  simp only [List.length_append, Int.toBytes_length, Std.ExtHashMap.sep_assoc, BitVec.add_assoc]
-  rfl
 
 /-- Packed `u64` encoding `(lhs | (rhs << 32))` of an AIG gate in `aig[idx]`. -/
 @[expose] def packAigGate (lhs rhs : UInt32) : BitVec 64 :=
@@ -209,22 +180,6 @@ structure BVWorkspaceOkGen (pin : Bool) (cfg : BVWorkspaceCfg) (hdr : BVHdrState
 
 /-- Canonical pinned workspace consistency invariant (`hdr.work_base = cfg.work_base`). -/
 abbrev BVWorkspaceOk := BVWorkspaceOkGen true
-
-/-- Weakening from pinned `BVWorkspaceOk` to header-move-polymorphic `BVWorkspaceOkGen false`. -/
-theorem BVWorkspaceOkGen.toUnpinned {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
-    {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
-    {htSlots litsPool : List (BitVec 32)}
-    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool) :
-    BVWorkspaceOkGen false cfg hdr atomBases sliceOffs aigWords htSlots litsPool :=
-  have hfit : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok.fit
-  have htot := hok.total_eq
-  have h128 : 128 ≤ cfg.avail := by omega
-  have h128_nat : (cfg.work_base + 128).toNat = cfg.work_base.toNat + 128 := by
-    rw [BitVec.toNat_add, show (128 : BitVec 64).toNat = 128 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  { hok with
-    fit := ⟨h128, by rw [h128_nat]; omega⟩
-    hdr_wb := trivial }
 
 /-- Post-bitblast / COI + DIMACS workspace with moved header at `hp` and explicit data-region
 base `data_base` + byte size `data_avail` (valid even when `data_base < 128`). -/

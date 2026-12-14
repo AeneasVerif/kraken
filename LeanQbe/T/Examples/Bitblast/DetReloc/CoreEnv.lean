@@ -245,23 +245,23 @@ private theorem tseitinAt_cert :
     SegCert ([] : List SpecEntry) Src.Tseitin.fns bbTseitinAtSpecs := fun Γ _ hSat => by
   have hDecLen : Γ.Has "bv_dec_len" bvDecLenSpec :=
     Env.Sat.has hSat (e := ⟨"bv_dec_len", [i32], [i64], bvDecLenSpec, true⟩)
-      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) bvDecLenSpec_xfree
+      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hLitBytes : Γ.Has "bv_lit_bytes" bvLitBytesSpec :=
     Env.Sat.has hSat (e := ⟨"bv_lit_bytes", [i32], [i64], bvLitBytesSpec, true⟩)
-      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) bvLitBytesSpec_xfree
+      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hWriteDec : Γ.Has "bv_write_dec" bvWriteDecSpec :=
     Env.Sat.has hSat (e := ⟨"bv_write_dec", [i64, i32], [i64], bvWriteDecSpec, true⟩)
-      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) bvWriteDecSpec_xfree
+      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec :=
     Env.Sat.has hSat (e := ⟨"bv_write_lit", [i64, i32], [i64], bvWriteLitSpec, true⟩)
-      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) bvWriteLitSpec_xfree
+      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hWriteHdr : Γ.Has "bv_write_dimacs_hdr" bvWriteDimacsHdrSpec :=
     Env.Sat.has hSat
       (e := ⟨"bv_write_dimacs_hdr", [i64, i32, i32], [i64], bvWriteDimacsHdrSpec, true⟩)
-      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) bvWriteDimacsHdrSpec_xfree
+      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec :=
     Env.Sat.has hSat (e := ⟨"bv_write_clause_end", [i64], [i64], bvWriteClauseEndSpec, true⟩)
-      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) bvWriteClauseEndSpec_xfree
+      (by simp [bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   simp only [Src.Tseitin.fns, Src.Tseitin.tseitin_fns, bbTseitinAtSpecs, Spec.Tseitin.specs,
     List.take]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, Proofs.Tseitin.bv_coi_mark_wp Γ⟩,
@@ -277,75 +277,43 @@ private theorem tseitinAt_cert :
 
 private theorem driverAt_cert :
     SegCert bbCoreSpecTable (Src.Driver.fns.take 6) bbDriverAtSpecs := fun Γ hDeps hOwn => by
-  have hasCore : ∀ {nm : Sym} {as bs : List Ty} {sp : Spec as bs},
-      (⟨nm, as, bs, sp, true⟩ : SpecEntry) ∈ bbCoreSpecTable → sp.XFree → Γ.Has nm sp :=
-    fun hmem hx => Env.Sat.has hDeps hmem hx
-  have hRead := hasCore (nm := "bv_read_u32") (by simp [bbCoreSpecTable, Spec.Validate.specs])
-    bvReadU32Spec_xfree
-  have hCount := hasCore (nm := "bv_count_atoms") (by simp [bbCoreSpecTable, Spec.Validate.specs])
-    bvCountAtomsSpec_xfree
-  have hAigInit := hasCore (nm := "bv_aig_init") (by simp [bbCoreSpecTable, Spec.Aig.specs])
-    bvAigInitSpec_xfree
-  have hMkAnd := hasCore (nm := "bv_mk_and") (by simp [bbCoreSpecTable, Spec.Aig.specs])
-    bvMkAndSpec_xfree
-  have hAigNot := hasCore (nm := "bv_aig_not") (by simp [bbCoreSpecTable, Spec.Aig.specs])
-    bvAigNotSpec_xfree
-  have hAigOr := hasCore (nm := "bv_aig_or") (by simp [bbCoreSpecTable, Spec.Aig.specs])
-    bvAigOrSpec_xfree
-  have hAigXor := hasCore (nm := "bv_aig_xor") (by simp [bbCoreSpecTable, Spec.Aig.specs])
-    bvAigXorSpec_xfree
-  have hAigBeq := hasCore (nm := "bv_aig_beq") (by simp [bbCoreSpecTable, Spec.Aig.specs])
-    bvAigBeqSpec_xfree
-  have hAigIte := hasCore (nm := "bv_aig_ite") (by simp [bbCoreSpecTable, Spec.Aig.specs])
-    bvAigIteSpec_xfree
-  have hLitsAlloc := hasCore (nm := "bv_lits_alloc") (by simp [bbCoreSpecTable, Spec.Aig.specs])
-    bvLitsAllocSpec_xfree
-  have hExtract := hasCore (nm := "bv_blast_extract")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastExtractSpec_xfree
-  have hAppend := hasCore (nm := "bv_blast_append")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastAppendSpec_xfree
-  have hNot := hasCore (nm := "bv_blast_not")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastNotSpec_xfree
-  have hAnd := hasCore (nm := "bv_blast_and")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastAndSpec_xfree
-  have hOr := hasCore (nm := "bv_blast_or")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastOrSpec_xfree
-  have hXor := hasCore (nm := "bv_blast_xor")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastXorSpec_xfree
-  have hAdd := hasCore (nm := "bv_blast_add")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastAddSpec_xfree
-  have hEq := hasCore (nm := "bv_blast_eq")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastEqSpec_xfree
-  have hUlt := hasCore (nm := "bv_blast_ult")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastUltSpec_xfree
-  have hGetLsbD := hasCore (nm := "bv_blast_get_lsb_d")
-    (by simp [bbCoreSpecTable, Spec.OpsCore.specs]) Spec.OpsCore.bvBlastGetLsbDSpec_xfree
-  have hRep := hasCore (nm := "bv_blast_replicate")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastReplicateSpec_xfree
-  have hRotl := hasCore (nm := "bv_blast_rotl")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastRotlSpec_xfree
-  have hRotr := hasCore (nm := "bv_blast_rotr")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastRotrSpec_xfree
-  have hAshrc := hasCore (nm := "bv_blast_ashrc")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastAshrcSpec_xfree
-  have hRev := hasCore (nm := "bv_blast_reverse")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastReverseSpec_xfree
-  have hShl := hasCore (nm := "bv_blast_shl")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastShlSpec_xfree
-  have hUshr := hasCore (nm := "bv_blast_ushr")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastUshrSpec_xfree
-  have hAshr := hasCore (nm := "bv_blast_ashr")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastAshrSpec_xfree
-  have hMul := hasCore (nm := "bv_blast_mul")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastMulSpec_xfree
-  have hClz := hasCore (nm := "bv_blast_clz")
-    (by simp [bbCoreSpecTable, Spec.OpsShiftMul.specs]) Spec.OpsShiftMul.bvBlastClzSpec_xfree
-  have hUdiv := hasCore (nm := "bv_blast_udiv")
-    (by simp [bbCoreSpecTable, Spec.OpsDivCpop.specs]) Spec.OpsDivCpop.bvBlastUdivSpec_xfree
-  have hUmod := hasCore (nm := "bv_blast_umod")
-    (by simp [bbCoreSpecTable, Spec.OpsDivCpop.specs]) Spec.OpsDivCpop.bvBlastUmodSpec_xfree
-  have hCpop := hasCore (nm := "bv_blast_cpop")
-    (by simp [bbCoreSpecTable, Spec.OpsDivCpop.specs]) Spec.OpsDivCpop.bvBlastCpopSpec_xfree
+  have hasCoreAt : ∀ (i : Nat) {e : SpecEntry},
+      bbCoreSpecTable[i]? = some e → e.spec.XFree → Γ.Has e.name e.spec := by
+    intro _ _ he hx
+    exact Env.Sat.has hDeps (List.mem_of_getElem? he) hx
+  have hRead := hasCoreAt 0 rfl (fun _ _ _ _ _ h => h)
+  have hCount := hasCoreAt 1 rfl (fun _ _ _ _ _ h => h)
+  have hAigInit := hasCoreAt 5 rfl (fun _ _ _ _ _ h => h)
+  have hMkAnd := hasCoreAt 6 rfl (fun _ _ _ _ _ h => h)
+  have hAigNot := hasCoreAt 7 rfl (fun _ _ _ _ _ h => h)
+  have hAigOr := hasCoreAt 8 rfl (fun _ _ _ _ _ h => h)
+  have hAigXor := hasCoreAt 9 rfl (fun _ _ _ _ _ h => h)
+  have hAigBeq := hasCoreAt 10 rfl (fun _ _ _ _ _ h => h)
+  have hAigIte := hasCoreAt 11 rfl (fun _ _ _ _ _ h => h)
+  have hLitsAlloc := hasCoreAt 14 rfl (fun _ _ _ _ _ h => h)
+  have hExtract := hasCoreAt 24 rfl (fun _ _ _ _ _ h => h)
+  have hAppend := hasCoreAt 25 rfl (fun _ _ _ _ _ h => h)
+  have hNot := hasCoreAt 26 rfl (fun _ _ _ _ _ h => h)
+  have hAnd := hasCoreAt 28 rfl (fun _ _ _ _ _ h => h)
+  have hOr := hasCoreAt 29 rfl (fun _ _ _ _ _ h => h)
+  have hXor := hasCoreAt 30 rfl (fun _ _ _ _ _ h => h)
+  have hAdd := hasCoreAt 32 rfl (fun _ _ _ _ _ h => h)
+  have hEq := hasCoreAt 33 rfl (fun _ _ _ _ _ h => h)
+  have hUlt := hasCoreAt 34 rfl (fun _ _ _ _ _ h => h)
+  have hGetLsbD := hasCoreAt 35 rfl (fun _ _ _ _ _ h => h)
+  have hRep := hasCoreAt 37 rfl (fun _ _ _ _ _ h => h)
+  have hRotl := hasCoreAt 38 rfl (fun _ _ _ _ _ h => h)
+  have hRotr := hasCoreAt 39 rfl (fun _ _ _ _ _ h => h)
+  have hAshrc := hasCoreAt 40 rfl (fun _ _ _ _ _ h => h)
+  have hRev := hasCoreAt 41 rfl (fun _ _ _ _ _ h => h)
+  have hShl := hasCoreAt 43 rfl (fun _ _ _ _ _ h => h)
+  have hUshr := hasCoreAt 44 rfl (fun _ _ _ _ _ h => h)
+  have hAshr := hasCoreAt 45 rfl (fun _ _ _ _ _ h => h)
+  have hMul := hasCoreAt 46 rfl (fun _ _ _ _ _ h => h)
+  have hClz := hasCoreAt 47 rfl (fun _ _ _ _ _ h => h)
+  have hUdiv := hasCoreAt 52 rfl (fun _ _ _ _ _ h => h)
+  have hUmod := hasCoreAt 53 rfl (fun _ _ _ _ _ h => h)
+  have hCpop := hasCoreAt 56 rfl (fun _ _ _ _ _ h => h)
   have hCore := Env.Sat.has hOwn
     (e := ⟨"bv_eval_ops_core", [i64, i32], [.bool], bvEvalOpsCoreAtSpec, true⟩)
     (by simp [bbDriverAtSpecs]) (by xfree)
@@ -357,7 +325,7 @@ private theorem driverAt_cert :
     (by simp [bbDriverAtSpecs]) (by xfree)
   have hNode := Env.Sat.has hOwn
     (e := ⟨"bv_eval_node", [i64, i32], [.bool], bvEvalNodeAtSpec, true⟩)
-    (by simp [bbDriverAtSpecs]) bvEvalNodeAtSpec_xfree
+    (by simp [bbDriverAtSpecs]) (fun _ _ _ _ _ h => h)
   simp only [Src.Driver.fns, Src.Driver.driver_fns, bbDriverAtSpecs, List.take]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, Proofs.Driver.bv_eval_ops_core_at_wp Γ hRead hLitsAlloc hExtract hAnd
       hOr hXor hAdd hNot hAppend hEq hUlt hGetLsbD⟩,

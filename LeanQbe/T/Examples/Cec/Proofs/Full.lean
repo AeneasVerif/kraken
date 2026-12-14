@@ -13,11 +13,7 @@ public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Cec.Spec.ConeSim
 public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dec_len
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_lit_bytes
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dimacs_hdr
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init

@@ -36,6 +36,41 @@ imports).
 
 set_option autoImplicit false
 
+namespace LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
+
+open LeanQbe.T
+
+public theorem smBvSliceOkSpec_xfree : smBvSliceOkSpec.XFree := fun _ _ _ _ _ h => h
+public theorem smBvBlastAddSpec_xfree : smBvBlastAddSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvCopyLitsSpec_xfree : bvCopyLitsSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastReplicateSpec_xfree : bvBlastReplicateSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastRotlSpec_xfree : bvBlastRotlSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastRotrSpec_xfree : bvBlastRotrSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastAshrcSpec_xfree : bvBlastAshrcSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastReverseSpec_xfree : bvBlastReverseSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastShiftVarSpec_xfree : bvBlastShiftVarSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastShlSpec_xfree : bvBlastShlSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastUshrSpec_xfree : bvBlastUshrSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastAshrSpec_xfree : bvBlastAshrSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastMulSpec_xfree : bvBlastMulSpec.XFree := fun _ _ _ _ _ h => h
+public theorem bvBlastClzSpec_xfree : bvBlastClzSpec.XFree := fun _ _ _ _ _ h => h
+
+public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
+
+public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    exact fun _ _ _ _ _ h => h
+
+public theorem own_has {Γ : Env} (hOwn : Γ.Sat specs) (i : Nat)
+    {e : SpecEntry} (he : specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
+
+end LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
+
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
 open Std.ExtHashMap
@@ -60,16 +95,16 @@ public theorem specs_sigs :
 public theorem cert :
     SegCert deps Src.OpsShiftMul.fns Spec.OpsShiftMul.specs := fun Γ hExt hSat => by
   dsimp only [deps, opsShiftMulExternSpecTable] at hExt
-  obtain ⟨hMkAnd, hExt⟩ := dep_cons hExt bvMkAndSpec_xfree
-  obtain ⟨hOr, hExt⟩ := dep_cons hExt bvAigOrSpec_xfree
-  obtain ⟨hIte, hExt⟩ := dep_cons hExt bvAigIteSpec_xfree
-  obtain ⟨hMark, hExt⟩ := dep_cons hExt bvLitsMarkSpec_xfree
-  obtain ⟨hRel, hExt⟩ := dep_cons hExt bvLitsReleaseSpec_xfree
-  obtain ⟨hAlloc, hExt⟩ := dep_cons hExt bvLitsAllocSpec_xfree
+  obtain ⟨hMkAnd, hExt⟩ := dep_cons hExt (fun _ _ _ _ _ h => h)
+  obtain ⟨hOr, hExt⟩ := dep_cons hExt (fun _ _ _ _ _ h => h)
+  obtain ⟨hIte, hExt⟩ := dep_cons hExt (fun _ _ _ _ _ h => h)
+  obtain ⟨hMark, hExt⟩ := dep_cons hExt (fun _ _ _ _ _ h => h)
+  obtain ⟨hRel, hExt⟩ := dep_cons hExt (fun _ _ _ _ _ h => h)
+  obtain ⟨hAlloc, hExt⟩ := dep_cons hExt (fun _ _ _ _ _ h => h)
   obtain ⟨hSliceOk, hExt⟩ := dep_cons hExt smBvSliceOkSpec_xfree
   obtain ⟨hAdd, _⟩ := dep_cons hExt smBvBlastAddSpec_xfree
-  have hCopy := Spec.OpsShiftMul.has_bv_copy_lits hSat
-  have hShiftVar := Spec.OpsShiftMul.has_bv_blast_shift_var hSat
+  have hCopy := own_has hSat 0 rfl
+  have hShiftVar := own_has hSat 6 rfl
   dsimp only [TableImpl, Src.OpsShiftMul.fns, Src.OpsShiftMul.opsShiftMulFns,
     Src.OpsShiftMul.ops_shift_mul_fns, Spec.OpsShiftMul.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bv_copy_lits_wp Γ⟩,

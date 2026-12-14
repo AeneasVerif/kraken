@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_fill_miter_olit
+public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 

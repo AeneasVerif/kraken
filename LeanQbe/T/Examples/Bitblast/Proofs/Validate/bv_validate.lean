@@ -4,10 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_validate
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_count_atoms
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_validate_node
+public import LeanQbe.T.Examples.Bitblast.Spec.Validate
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude

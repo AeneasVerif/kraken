@@ -36,12 +36,16 @@
   "legacy_label": "Bitblast.Proof.*",
   "exempt_spec_top": [
     "Aig",
-    "Hdr",
+    "ArtSolver",
+    "Core",
+    "Driver",
     "HdrFrame",
     "HdrRecord",
     "OpsCore",
     "OpsDivCpop",
     "OpsShiftMul",
-    "Ref"
+    "Ref",
+    "Tseitin",
+    "Validate"
   ]
 }

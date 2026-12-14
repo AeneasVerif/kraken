@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -57,8 +57,6 @@ namespace OpsDivCpop
           w.toNat ≤ hdr.lits_len.toNat - off.toNat)
       Q (ok, ⟨⟩) m
 
-theorem bvSliceOkSpec_xfree : bvSliceOkSpec.XFree := fun _ _ _ _ _ h => h
-
 /-- Canonical spec for `bv_blast_eq` from `OpsCore`. -/
 @[expose] def bvBlastEqSpec : Spec [i64, i32, i32, i32] [i32] :=
   fun ⟨h, a_off, b_off, w, ⟨⟩⟩ m Q _X =>
@@ -100,8 +98,6 @@ theorem bvSliceOkSpec_xfree : bvSliceOkSpec.XFree := fun _ _ _ _ _ h => h
           array (t := i32) hdr'.ht_ptr htSlots' ⋆
           array (t := i32) hdr'.lits_ptr litsPool ⋆ R) m' →
         Q (ret, ⟨⟩) m'
-
-theorem bvBlastEqSpec_xfree : bvBlastEqSpec.XFree := fun _ _ _ _ _ h => h
 
 end OpsDivCpop
 end LeanQbe.T.Examples.Bitblast.Spec
