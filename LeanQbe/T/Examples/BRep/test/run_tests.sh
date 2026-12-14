@@ -92,6 +92,10 @@ if command -v freecadcmd >/dev/null 2>&1; then
   freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" "$BUILD_DIR/minkowski_step/manifest.json"
 fi
 
+echo "=== 4d. Running standalone SolveSpace R05-R08 + R03 torture suite (live verified x86-64) ==="
+make -C "$BREP_ROOT/adapters/solvespace" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" r05_r08_test
+"$BUILD_DIR/solvespace_r05_r08_test" --step-dir "$BUILD_DIR/r05_r08_step"
+
 if [ -n "${SOLVESPACE_DIR:-}" ]; then
   echo "=== 5. Running SolveSpace head-to-head A/B suite (SOLVESPACE_DIR=$SOLVESPACE_DIR) ==="
   make -C "$BREP_ROOT/adapters/solvespace" SOLVESPACE_DIR="$SOLVESPACE_DIR" \

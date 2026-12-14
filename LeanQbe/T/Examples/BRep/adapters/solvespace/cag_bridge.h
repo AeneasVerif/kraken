@@ -1,3 +1,10 @@
+// Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may obtain a copy of the License at
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Clean-room SolveSpace <-> LeanQbe Verified Exact B-Rep Bridge API.
+
 #ifndef SOLVESPACE_CAG_BRIDGE_H
 #define SOLVESPACE_CAG_BRIDGE_H
 
@@ -53,11 +60,16 @@ using CagLatheRevolveHookFn = std::shared_ptr<CagShell>(*)(
     bool snap_rational, Sketch *sketch, std::string *reason);
 using CagStepRepeatHookFn = std::shared_ptr<CagShell>(*)(
     const CagShell &src, Group *g, Sketch *sketch, std::string *reason);
+using CagHelixCheckHookFn = std::shared_ptr<CagShell>(*)(
+    const SBezierLoopSetSet &sblss, Vector pt, Vector axis,
+    double angles, double anglef, double dists, double distf, Group *g,
+    bool snap_rational, Sketch *sketch, std::string *reason);
 
 struct CagExtensionHooks {
     CagExtrudeArcHookFn   extrude_arc   = nullptr;
     CagLatheRevolveHookFn lathe_revolve = nullptr;
     CagStepRepeatHookFn   step_repeat   = nullptr;
+    CagHelixCheckHookFn   helix_check   = nullptr;
 };
 
 CagExtensionHooks &CagGetExtensionHooks();

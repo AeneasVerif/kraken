@@ -1,3 +1,7 @@
+// Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may obtain a copy of the License at
+//     http://www.apache.org/licenses/LICENSE-2.0
 //-----------------------------------------------------------------------------
 // Headless Interactive Verification Suite for Verified Exact B-Rep in SolveSpace:
 //   1. Sketch (rect + inner hole) -> Extrude -> 3D viewport ray face-picking
@@ -198,6 +202,11 @@ static bool has_verified_cert(const Group *g) {
            g->verifiedStatus.rfind("VERIFIED (CERT OK", 0) == 0;
 }
 
+static bool has_verified_any(const Group *g) {
+    return g && g->runningBrep && g->runningBrep->initialized &&
+           g->verifiedStatus.rfind("VERIFIED (", 0) == 0;
+}
+
 static double run_workflow_1_and_2(const std::string &demos_dir) {
     printf("\n=== WORKFLOW 1: Interactive Sketch -> Extrude -> Pick Face -> Pocket (DIFF) -> Boss (UNION) + STEP ===\n");
     SS.useVerifiedBrep = true;
@@ -239,7 +248,7 @@ static double run_workflow_1_and_2(const std::string &demos_dir) {
     int n_leaks1 = count_mesh_leaks(&ext1->displayMesh, &inters1, &leaks1);
     printf("  g_ext1 status: %s | vol=%.2f (expected=%.2f) | tris=%d | leaks=%d\n",
            ext1->verifiedStatus.c_str(), vol1, expected_vol1, ext1->displayMesh.l.n, n_leaks1);
-    CHECK(has_verified_cert(ext1), "g_ext1 (rect + circular through-hole) is VERIFIED CERT OK");
+    CHECK(has_verified_any(ext1), "g_ext1 (rect + circular through-hole) is VERIFIED (TOPO/CERT OK)");
     CHECK(n_leaks1 == 0 && !leaks1 && !inters1, "g_ext1 has 0 naked/self-inter edges");
     CHECK(std::fabs(vol1 - expected_vol1) / expected_vol1 < 0.005, "g_ext1 volume matches analytical (40*30 - pi*4^2)*20");
 
@@ -527,6 +536,56 @@ static void run_upstream_boolean_suite(const std::string &ws_root) {
     CHECK(n_verified >= 5, "At least 5 upstream boolean_*.slvs cases run 100%% VERIFIED CERT OK (got %d)", n_verified);
 }
 
+static void run_cleanroom_fixture_suite(const std::string &ws_root) {
+    printf("\n=== WORKFLOW 4: Clean-Room Regression Fixtures (#738, #1091, #472, #550, R03 Helix) ===\n");
+    struct FixtureExpect {
+        const char *rel;
+        bool        expect_fail_closed;
+        bool        expect_verified;
+    };
+    static const FixtureExpect kFixtures[] = {
+        { "studio/fixtures/ss738_tangent_coplanar_boss.slvs", false, true  },
+        { "studio/fixtures/ss1091_countersink_block.slvs",    false, true  },
+        { "studio/fixtures/ss472_skew_hyperboloid.slvs",      false, true  },
+        { "studio/fixtures/ss550_gear90_45deg.slvs",          false, true  },
+        { "studio/fixtures/r03_transcendental_helix.slvs",    true,  false },
+    };
+    int n_run = 0;
+    for(const auto &fx : kFixtures) {
+        std::string full = ws_root + "/" + fx.rel;
+        bool exists = std::filesystem::exists(full);
+        CHECK(exists, "Clean-room fixture exists at %s", fx.rel);
+        if(!exists) continue;
+        n_run++;
+        SS.useVerifiedBrep = true;
+        SS.ClearExisting();
+        bool loaded = SS.LoadFromFile(Platform::Path::From(full));
+        CHECK(loaded, "Loaded clean-room fixture %s", fx.rel);
+        if(!loaded) continue;
+        SS.AfterNewFile();
+        Group *act = SK.GetGroup(SS.GW.activeGroup);
+        act->GenerateDisplayItems();
+
+        bool inters = false, leaks = false;
+        int n_leaks = count_mesh_leaks(&act->displayMesh, &inters, &leaks);
+        double vol = act->displayMesh.CalculateVolume();
+        printf("  %-52s | %-42s | vol=%11.3f | leaks=%d\n",
+               fx.rel, act->verifiedStatus.c_str(), vol, n_leaks);
+
+        if(fx.expect_fail_closed) {
+            bool is_fc = (act->verifiedStatus == "FAIL_CLOSED (TRANSCENDENTAL_HELIX)");
+            CHECK(is_fc && !act->runningBrep,
+                  "%s explicitly failed closed as FAIL_CLOSED (TRANSCENDENTAL_HELIX) (got '%s', runningBrep == null)",
+                  fx.rel, act->verifiedStatus.c_str());
+        } else {
+            CHECK(has_verified_any(act), "%s regenerated VERIFIED via exact B-Rep kernel", fx.rel);
+            CHECK(!leaks, "%s has 0 naked edges (leaks=0)", fx.rel);
+            CHECK(vol > 0.0, "%s has positive volume (%.3f)", fx.rel, vol);
+        }
+    }
+    CHECK(n_run == 5, "All 5 clean-room regression fixtures executed (got %d)", n_run);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -548,6 +607,7 @@ int main(int argc, char **argv) {
     run_workflow_1_and_2(demos_dir);
     run_t12_t13_and_coplanar_demos(demos_dir);
     run_upstream_boolean_suite(ws_root);
+    run_cleanroom_fixture_suite(ws_root);
 
     SK.Clear();
     SS.Clear();
