@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
+import LeanQbe.T.Logic.LimbGrindSyntax
 
 /-!
 # Wide-Limb Field Arithmetic: NIST P-384 `6×64` Montgomery & Curve448 `8×56` Goldilocks
@@ -31,6 +32,7 @@ namespace LeanQbe.T.Examples.FiatCrypto.WideMath.P384Curve448Math
 
 open LeanQbe.T.Examples.FiatCrypto.Kit
 open LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
+open LeanQbe.T.LimbGrind
 
 @[expose] public section
 
@@ -365,6 +367,20 @@ end
 
 /-! ## 4. Generic `64`-Bit Chain & Schoolbook Proofs (`<= std3`) -/
 
+@[local fc_limb] private theorem evalSat_eq_evalRadix (xs : List Nat) :
+    evalSat xs = evalRadix (2 ^ 64) xs := by
+  induction xs with | nil => rfl | cons _ _ ih => simp [evalSat, evalRadix, ih]
+
+@[local fc_limb] private theorem eval56_eq_evalRadix (xs : List Nat) :
+    eval56 xs = evalRadix (2 ^ 56) xs := by
+  induction xs with | nil => rfl | cons _ _ ih => simp [eval56, evalRadix, ih]
+
+@[local fc_limb] private theorem W64Pow_eq_radixPow (n : Nat) :
+    W64Pow n = radixPow (2 ^ 64) n := by
+  induction n with | zero => rfl | succ _ ih => simp [W64Pow, radixPow, ih]
+
+attribute [local fc_limb base] p384 R384 p384RInv p448 R448 phi448
+
 public section
 
 export SatLimbMath (evalSat_nil evalSat_cons evalSat_append limbs64_append limbs64_take
@@ -387,13 +403,8 @@ theorem R384_lt_two_p384 : R384 < 2 * p384 := by decide
 theorem p384_lt_sqr_bound : p384 < R384 - 2 ^ 128 := by decide
 theorem p384_mul_rInv_mod : (R384 * p384RInv) % p384 = 1 := by decide
 
-theorem limbs64_p384Limbs : Limbs64 6 p384Limbs := ⟨rfl, fun x hx => by
-  simp only [p384Limbs, List.mem_cons, List.not_mem_nil, or_false] at hx
-  rcases hx with rfl | rfl | rfl | rfl | rfl | rfl <;> decide⟩
-
-theorem limbs64_p384R2Limbs : Limbs64 6 p384R2Limbs := ⟨rfl, fun x hx => by
-  simp only [p384R2Limbs, List.mem_cons, List.not_mem_nil, or_false] at hx
-  rcases hx with rfl | rfl | rfl | rfl | rfl | rfl <;> decide⟩
+theorem limbs64_p384Limbs : Limbs64 6 p384Limbs := by c0_limb
+theorem limbs64_p384R2Limbs : Limbs64 6 p384R2Limbs := by c0_limb
 
 /-- Headline theorem: zero-`mulx` shift-and-add P-384 Montgomery quotient clears low `64` bits. -/
 theorem p384_mont_quot_spec {u0 : Nat} (_hu0 : u0 < 2 ^ 64) :
@@ -407,12 +418,7 @@ theorem p384_mont_quot_spec {u0 : Nat} (_hu0 : u0 < 2 ^ 64) :
     have hu0_div : u0 % 2 ^ 32 + 2 ^ 32 * (u0 / 2 ^ 32) = u0 := Nat.mod_add_div u0 (2 ^ 32)
     have hprod :
         u0 * p384MontInv = (u0 + (u0 % 2 ^ 32) * 2 ^ 32) + 2 ^ 64 * (u0 / 2 ^ 32) := by
-      rw [hinv]
-      have h32_64 : (2 : Nat) ^ 32 * 2 ^ 32 = 2 ^ 64 := by decide
-      generalize u0 % 2 ^ 32 = lo at hu0_div ⊢
-      generalize u0 / 2 ^ 32 = hi at hu0_div ⊢
-      rw [← hu0_div, ← h32_64]; generalize (2 : Nat) ^ 32 = H
-      clear _hu0 hlt hinv; grind
+      rw [hinv, ← hu0_div]; c0_limb
     rw [hprod, Nat.add_mul_mod_self_left]
   have hzero : (u0 + p384Quot64 u0 * p384) % 2 ^ 64 = 0 := by
     have hp_mod : p384 % 2 ^ 64 = 2 ^ 32 - 1 := by decide
@@ -439,11 +445,8 @@ private theorem split_limbs64_7 {u : List Nat} (hu : Limbs64 7 u) :
   have hx6 : x6 < 2 ^ 64 := hb x6 (by simp)
   dsimp only [List.take, limb, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
     Option.getD]
-  refine ⟨hx0, ?_, hx6, ?_⟩
-  · dsimp only [evalSat]; rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hx0]
-  · have hR : 2 ^ 64 * (2 ^ 64 * (2 ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)))) = R384 := by decide
-    dsimp only [evalSat]; rw [← hR]
-    generalize (2 : Nat) ^ 64 = B; clear hlen hb hx0 hx6 hR; grind
+  refine ⟨hx0, by rw [evalSat_eq_evalRadix]; exact evalRadix_mod_base _ hx0, hx6, ?_⟩
+  have hR : W64Pow 6 = R384 := W64Pow_6_eq_R384; rw [← hR]; c0_limb
 
 theorem p384CondSub7_gen_spec {u : List Nat} (hu : Limbs64 7 u)
     (hlt_Rp : evalSat u < R384 + p384) :
@@ -456,66 +459,18 @@ theorem p384CondSub7_gen_spec {u : List Nat} (hu : Limbs64 7 u)
   have ⟨_, _, hu6_lt, hu_split⟩ := split_limbs64_7 hu
   rcases hsub : subChain64 0 (u.take 6) p384Limbs with ⟨d, w5⟩
   have hs := subChain64_spec (Nat.zero_le 1) huLo_limbs limbs64_p384Limbs
-  have hw5_iff := subChain64_borrow_iff huLo_limbs limbs64_p384Limbs
   rw [hsub, evalSat_p384Limbs, Nat.add_zero, W64Pow_6_eq_R384] at hs
-  rw [hsub, evalSat_p384Limbs] at hw5_iff
   rcases hs with ⟨hd_limbs, hw5_le, hd_eq⟩
-  dsimp only at hd_limbs hw5_le hd_eq hw5_iff
   rcases hsb6 : subBorrow64 w5 (limb u 6) 0 with ⟨d6, w6⟩
   have hsb := subBorrow64_spec w5 (limb u 6) 0 hw5_le hu6_lt (by decide)
   rw [hsb6] at hsb; rcases hsb with ⟨hd6_lt, hw6_le, hd6_eq⟩
-  dsimp only at hd6_lt hw6_le hd6_eq ⊢
+  dsimp only at hd_limbs hw5_le hd_eq hd6_lt hw6_le hd6_eq ⊢
   rw [selectChain64_eq w6 hd_limbs.1 huLo_limbs.1]
   have hd_lt : evalSat d < R384 := W64Pow_6_eq_R384 ▸ evalSat_lt_W64Pow hd_limbs
-  have hp_pos : 0 < p384 := p384_pos
-  have hsub7 : (evalSat d + R384 * d6) + p384 = evalSat u + w6 * (R384 * 2 ^ 64) := by
-    rw [hu_split]
-    generalize evalSat d = D at hd_eq ⊢; generalize evalSat (u.take 6) = Ulo at hd_eq ⊢
-    generalize limb u 6 = u6 at hd6_eq ⊢; generalize p384 = P at hd_eq ⊢
-    generalize R384 = R at hd_eq ⊢; generalize (2 : Nat) ^ 64 = B at hd6_eq ⊢
-    clear hu hlt_Rp huLo_limbs hu6_lt hu_split hsub hd_limbs hw5_le hw5_iff
-      hsb6 hd6_lt hw6_le hd_lt hp_pos
-    grind
-  by_cases hw6_0 : w6 = 0
-  · simp only [hw6_0, ↓reduceIte]
-    rw [hw6_0, Nat.zero_mul, Nat.add_zero] at hsub7
-    have hd6_0 : d6 = 0 := by
-      rcases d6 with _ | d6'
-      · rfl
-      · exfalso
-        have h1 : R384 ≤ R384 * (d6' + 1) := Nat.le_mul_of_pos_right R384 (Nat.succ_pos d6')
-        have hge : R384 + p384 ≤ (evalSat d + R384 * (d6' + 1)) + p384 := by
-          generalize R384 * (d6' + 1) = RD at h1 ⊢; generalize evalSat d = D
-          generalize R384 = R at h1 ⊢; generalize p384 = P
-          clear hu hlt_Rp huLo_limbs hu6_lt hu_split hsub hd_limbs hw5_le hd_eq hw5_iff
-            hsb6 hd6_lt hw6_le hd6_eq hd_lt hp_pos hsub7 hw6_0; omega
-        rw [hsub7] at hge; exact Nat.not_le_of_lt hlt_Rp hge
-    rw [hd6_0, Nat.mul_zero, Nat.add_zero] at hsub7
-    refine ⟨hd_limbs, by rw [← hsub7, Nat.add_mod_right], fun hlt2 => ?_⟩
-    generalize evalSat d = D at hsub7 ⊢; generalize evalSat u = U at hlt2 hsub7 ⊢
-    generalize p384 = P at hlt2 hp_pos hsub7 ⊢
-    clear hu hlt_Rp huLo_limbs hu6_lt hu_split hsub hd_limbs hw5_le hd_eq hw5_iff
-      hsb6 hd6_lt hw6_le hd6_eq hd_lt hw6_0 hd6_0
-    have hD : D = U - P := by omega
-    have hlt : U - P < P := by omega
-    refine ⟨?_, by omega⟩
-    rw [hD]
-    have hdecomp : U = (U - P) + P * 1 := by omega
-    conv => rhs; rw [hdecomp]
-    rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
-  · simp only [hw6_0, ↓reduceIte]
-    have ⟨hu6_0, hw5_1⟩ : limb u 6 = 0 ∧ w5 = 1 := by
-      generalize limb u 6 = u6 at hd6_eq ⊢
-      clear hu hlt_Rp huLo_limbs hu6_lt hu_split hsub hd_limbs hd_eq hw5_iff
-        hsb6 hd_lt hp_pos hsub7; omega
-    have hUlo_lt : evalSat (u.take 6) < p384 := by
-      rcases Nat.lt_or_ge (evalSat (u.take 6)) p384 with h | h
-      · exact h
-      · have hw5_0 := hw5_iff.mpr h; rw [hw5_0] at hw5_1; cases hw5_1
-    have hU_eq : evalSat u = evalSat (u.take 6) := by
-      rw [hu_split, hu6_0, Nat.mul_zero, Nat.add_zero]
-    rw [hU_eq]
-    exact ⟨huLo_limbs, rfl, fun _ => ⟨(Nat.mod_eq_of_lt hUlo_lt).symm, hUlo_lt⟩⟩
+  have ⟨hmod, hfn⟩ := condSub_ext_gen_spec hd_lt hlt_Rp hu_split hd_eq hd6_eq hd6_lt hw5_le hw6_le
+  by_cases hw6_0 : w6 = 0 <;> simp only [hw6_0, ↓reduceIte] at hmod hfn ⊢
+  · exact ⟨hd_limbs, hmod, hfn⟩
+  · exact ⟨huLo_limbs, hmod, hfn⟩
 
 theorem p384CondSub7_spec {u : List Nat} (hu : Limbs64 7 u) (hlt2 : evalSat u < 2 * p384) :
     Limbs64 6 (p384CondSub7 u) ∧
@@ -560,20 +515,14 @@ theorem p384MontStep7_spec {u : List Nat} (hu : Limbs64 7 u) :
       dsimp only [addCarry64] at fa3; rw [← (Prod.mk.inj fa3).1, Nat.zero_add]
       exact Nat.mod_eq_of_lt (by omega : k1 + k2 < 2 ^ 64)
     subst hr6_eq; dsimp only [List.tail_cons]
-    have htail2 : Limbs64 2 [r5, k1 + k2] := by
-      refine ⟨rfl, fun w hw => ?_⟩
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
-      rcases hw with rfl | rfl
-      · exact hr5_lt
-      · omega
+    have htail2 : Limbs64 2 [r5, k1 + k2] := by c0_limb
     have hout_limbs := limbs64_append hmid5_limbs htail2
     have hlimb6 : limb (mid5 ++ [r5, k1 + k2]) 6 ≤ 2 := by
       have hlen5 : mid5.length = 5 := hmid5_limbs.1
       rcases mid5 with _ | ⟨m0, _ | ⟨m1, _ | ⟨m2, _ | ⟨m3, _ | ⟨m4, _ | _⟩⟩⟩⟩⟩
       all_goals try (simp at hlen5)
       dsimp only [List.cons_append, List.nil_append, limb, List.getD,
-        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
-      omega
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]; omega
     have hz0_zero : z0 = 0 := by
       have hlhs_mod : (evalSat (z0 :: mid5) + R384 * (h' + c' + o')) % 2 ^ 64 = z0 := by
         dsimp only [evalSat]
@@ -585,28 +534,15 @@ theorem p384MontStep7_spec {u : List Nat} (hu : Limbs64 7 u) :
         simp only [Nat.add_zero]
         rw [Nat.add_mod, huLo_mod]
         conv => lhs; arg 1; arg 1; rw [← Nat.mod_eq_of_lt hu0]
-        rw [← Nat.add_mod]
-        exact hq_zero
+        rw [← Nat.add_mod]; exact hq_zero
       rw [← hlhs_mod, hlo6_eq, hrhs_mod]
     have halg : 2 ^ 64 * evalSat (mid5 ++ [r5, k1 + k2]) =
         evalSat u + p384Quot64 (limb u 0) * p384 := by
       rw [hz0_zero] at hlo6_eq
       rw [hu_split, evalSat_append, hmid5_limbs.1]
-      dsimp only [evalSat] at hlo6_eq ⊢
-      simp only [Nat.zero_add, Nat.add_zero, Nat.mul_zero] at hlo6_eq ⊢
       have hR_mul : R384 = 2 ^ 64 * W64Pow 5 := by rw [← W64Pow_6_eq_R384]; rfl
       rw [hR_mul] at hlo6_eq ⊢
-      generalize p384Quot64 (limb u 0) = Q at hlo6_eq ⊢
-      generalize evalSat mid5 = M5 at hlo6_eq ⊢
-      generalize evalSat (u.take 6) = Ulo at hlo6_eq ⊢
-      generalize limb u 6 = u6 at ht1_eq ⊢
-      generalize W64Pow 5 = W5 at hlo6_eq ⊢
-      generalize (2 : Nat) ^ 64 = B at hlo6_eq ht1_eq hr5_eq ⊢
-      generalize p384 = P at hlo6_eq ⊢
-      clear hu hu0 huLo_mod hu6 huLo hq_lt hq_zero hmc hh'_lt hc'_le ho'_le hlo6_cases
-        hz0_lt hmid5_limbs fa1 ht1_lt hk1_le fa2 hr5_lt hk2_le fa3
-        htail2 hout_limbs hlimb6 hz0_zero hu_split hR_mul
-      grind
+      c0_limb
     exact ⟨hout_limbs, hlimb6, halg⟩
 
 theorem p384AddHiLimb7_spec {u : List Nat} {hi : Nat}
@@ -630,26 +566,11 @@ theorem p384AddHiLimb7_spec {u : List Nat} {hi : Nat}
     dsimp only [addCarry64] at fa6; rw [← (Prod.mk.inj fa6).1, Nat.add_zero]
     exact Nat.mod_eq_of_lt (by omega : c5 + u6 < 2 ^ 64)
   subst hr6_eq; dsimp only [List.cons_append, List.nil_append]
-  have hr6_lt : c5 + u6 < 2 ^ 64 := by omega
-  have htail2 : Limbs64 2 [r5, c5 + u6] := ⟨rfl, fun w hw => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
-    rcases hw with rfl | rfl <;> assumption⟩
+  have htail2 : Limbs64 2 [r5, c5 + u6] := by c0_limb
   refine ⟨limbs64_append huLo5 htail2, ?_⟩
   have h1 : [u0, u1, u2, u3, u4, r5, c5 + u6] = [u0, u1, u2, u3, u4] ++ [r5, c5 + u6] := rfl
   have h2 : [u0, u1, u2, u3, u4, u5, u6] = [u0, u1, u2, u3, u4] ++ [u5, u6] := rfl
-  rw [h1, h2, evalSat_append, evalSat_append, huLo5.1]
-  dsimp only [evalSat]; simp only [Nat.mul_zero, Nat.add_zero]
-  generalize evalSat [u0, u1, u2, u3, u4] = U5; generalize W64Pow 5 = W5
-  generalize (2 : Nat) ^ 64 = B at hr5_eq ⊢
-  clear hu hu6_le hhi hu5 huLo5 fa5 hr5_lt hc5_le fa6 hr6_lt htail2 h1 h2
-  grind
-
-private theorem mont_loop_alg {B Wk Out S1 S q0 P R hi His qr : Nat}
-    (h1 : B * S1 = (S + q0 * P) + R * hi)
-    (h2 : Wk * Out = S1 + R * His + P * qr) :
-    (B * Wk) * Out = S + R * (hi + B * His) + P * (q0 + B * qr) := by
-  have hm : B * (Wk * Out) = B * (S1 + R * His + P * qr) := congrArg (B * ·) h2
-  clear h2; grind
+  rw [h1, h2, evalSat_append, evalSat_append, huLo5.1]; c0_limb
 
 theorem p384MontLoop_spec :
     ∀ {k : Nat} {s his : List Nat},
@@ -658,9 +579,7 @@ theorem p384MontLoop_spec :
       ∃ q, q < W64Pow k ∧
         W64Pow k * evalSat (p384MontLoop s his) =
           evalSat s + R384 * evalSat his + p384 * q
-  | 0, s, [], hs, _ => by
-    refine ⟨hs, 0, by decide, ?_⟩
-    simp [p384MontLoop, W64Pow]
+  | 0, s, [], hs, _ => ⟨hs, 0, by decide, by simp [p384MontLoop, W64Pow]⟩
   | 0, _, _ :: _, _, ⟨hlen, _⟩ => by simp at hlen
   | _ + 1, _, [], _, ⟨hlen, _⟩ => by simp at hlen
   | k + 1, s, hi :: his, hs, ⟨hlh, hbh⟩ => by
@@ -676,8 +595,7 @@ theorem p384MontLoop_spec :
     have hq0_lt : p384Quot64 (limb s 0) < 2 ^ 64 := Nat.mod_lt _ (by decide)
     have ⟨hout_l, qr, hqr_lt, hout_eq⟩ := p384MontLoop_spec hs1_l hhis
     refine ⟨hout_l, p384Quot64 (limb s 0) + 2 ^ 64 * qr, digit_pack_lt hq0_lt hqr_lt, ?_⟩
-    dsimp only [W64Pow, evalSat]
-    exact mont_loop_alg hs1_step hout_eq
+    c0_limb
 
 /-- Headline theorem: `p384_mont_reduce` reduces any `12×64` product modulo `p384`, with canonical
 `< p384` output for both `< R384 * p384` products and `<= (R384 - 2^128)^2` squares! -/
@@ -690,9 +608,7 @@ theorem p384_mont_reduce_correct {t : List Nat} (ht : Limbs64 12 t) :
   have htLo6 : Limbs64 6 (t.take 6) := limbs64_take 6 ht (by decide)
   have htHi6 : Limbs64 6 (t.drop 6) := limbs64_drop 6 ht (by decide)
   rw [take_of_limbs64 htHi6]
-  have hz1 : Limbs64 1 [0] := ⟨rfl, fun x hx => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx; subst hx; decide⟩
-  have hs0_l : Limbs64 7 (t.take 6 ++ [0]) := limbs64_append htLo6 hz1
+  have hs0_l : Limbs64 7 (t.take 6 ++ [0]) := limbs64_append htLo6 (by c0_limb : Limbs64 1 [0])
   have hs0_ev : evalSat (t.take 6 ++ [0]) = evalSat (t.take 6) := by
     rw [evalSat_append, htLo6.1]; simp [evalSat]
   have ⟨hs6_l, q, hq_lt, hs6_eq⟩ := p384MontLoop_spec hs0_l htHi6
@@ -754,18 +670,8 @@ theorem p384AddMulLimb_spec {acc b : List Nat} {ai : Nat}
     dsimp only [addCarry64] at fa3; rw [← (Prod.mk.inj fa3).1, Nat.zero_add]
     exact Nat.mod_eq_of_lt (by omega : k1 + k2 < 2 ^ 64)
   subst hv7_eq; dsimp only
-  have hv6_l1 : Limbs64 1 [v6] := ⟨rfl, fun x hx => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx; subst hx; exact hv6_lt⟩
-  refine ⟨limbs64_append hlo6_l hv6_l1, by omega, ?_⟩
-  rw [evalSat_append, hlo6_l.1, W64Pow_6_eq_R384]
-  dsimp only [evalSat]; simp only [Nat.mul_zero, Nat.add_zero] at hlo6_eq ⊢
-  rw [hacc_split]
-  generalize evalSat lo6 = L6 at hlo6_eq ⊢; generalize evalSat (acc.take 6) = Alo at hlo6_eq ⊢
-  generalize limb acc 6 = a6 at ht1_eq ⊢; generalize evalSat b = Bv at hlo6_eq ⊢
-  generalize R384 = R at hlo6_eq ⊢; generalize (2 : Nat) ^ 64 = B at ht1_eq hv6_eq ⊢
-  clear hacc hai hb haccLo hacc6_lt hacc_split hmc hlo6_l
-    hh'_lt hc'_le ho'_le fa1 ht1_lt hk1_le fa2 hv6_lt hk2_le fa3 hv6_l1
-  grind
+  refine ⟨limbs64_append hlo6_l (by c0_limb : Limbs64 1 [v6]), by omega, ?_⟩
+  rw [evalSat_append, hlo6_l.1, W64Pow_6_eq_R384, hacc_split]; c0_limb
 
 theorem p384WbwStep7_spec {acc b : List Nat} {ai : Nat}
     (hacc : Limbs64 7 acc) (hacc_lt : evalSat acc < 2 * p384)
@@ -787,33 +693,21 @@ theorem p384WbwStep7_spec {acc b : List Nat} {ai : Nat}
     dsimp only [addCarry64] at fa6; rw [← (Prod.mk.inj fa6).1, Nat.zero_add]
     exact Nat.mod_eq_of_lt (by omega : limb (p384MontStep7 u) 6 + u7 < 2 ^ 64)
   subst hr6_eq; dsimp only
-  have hr6_l1 : Limbs64 1 [limb (p384MontStep7 u) 6 + u7] := ⟨rfl, fun x hx => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx; subst hx; omega⟩
-  have hout_l := limbs64_append hsLo hr6_l1
+  have hout_l := limbs64_append hsLo (by c0_limb : Limbs64 1 [limb (p384MontStep7 u) 6 + u7])
   have hout_ev :
       evalSat ((p384MontStep7 u).take 6 ++ [limb (p384MontStep7 u) 6 + u7]) =
       evalSat (p384MontStep7 u) + R384 * u7 := by
-    rw [evalSat_append, hsLo.1, W64Pow_6_eq_R384, hs_split]
-    dsimp only [evalSat]; simp only [Nat.mul_zero, Nat.add_zero, Nat.mul_add, Nat.add_assoc]
+    rw [evalSat_append, hsLo.1, W64Pow_6_eq_R384, hs_split]; c0_limb
   have hstep_eq :
       2 ^ 64 * evalSat ((p384MontStep7 u).take 6 ++ [limb (p384MontStep7 u) 6 + u7]) =
       (evalSat acc + ai * evalSat b) + p384Quot64 (limb u 0) * p384 := by
-    rw [hout_ev, Nat.mul_add, hs_eq, ← Nat.mul_assoc, ← hu_eq]
-    generalize evalSat u = U; generalize p384Quot64 (limb u 0) * p384 = QP
-    generalize (2 ^ 64 * R384) * u7 = HI; omega
+    rw [hout_ev]; c0_limb
   have hq0_lt : p384Quot64 (limb u 0) < 2 ^ 64 := Nat.mod_lt _ (by decide)
   have hout_lt :
       evalSat ((p384MontStep7 u).take 6 ++ [limb (p384MontStep7 u) 6 + u7]) < 2 * p384 := by
     refine Nat.lt_of_mul_lt_mul_left (a := 2 ^ 64) ?_
     rw [hstep_eq]; exact wbw_combined_bound hacc_lt hai hb_lt hq0_lt (by decide)
   exact ⟨hout_l, hout_lt, p384Quot64 (limb u 0), hq0_lt, hstep_eq⟩
-
-private theorem wbw_loop_alg {B Wk Out Acc1 Acc ai Bv q0 P As qr : Nat}
-    (h1 : B * Acc1 = (Acc + ai * Bv) + q0 * P)
-    (h2 : Wk * Out = Acc1 + As * Bv + P * qr) :
-    (B * Wk) * Out = Acc + (ai + B * As) * Bv + P * (q0 + B * qr) := by
-  have hm : B * (Wk * Out) = B * (Acc1 + As * Bv + P * qr) := congrArg (B * ·) h2
-  clear h2; grind
 
 theorem p384WbwLoop_spec :
     ∀ {k : Nat} {acc b as : List Nat},
@@ -823,9 +717,8 @@ theorem p384WbwLoop_spec :
       evalSat (p384WbwLoop acc b as) < 2 * p384 ∧
       ∃ q, W64Pow k * evalSat (p384WbwLoop acc b as) =
         evalSat acc + evalSat as * evalSat b + p384 * q
-  | 0, acc, _, [], hacc, hacc_lt, _, _, _ => by
-    refine ⟨hacc, hacc_lt, 0, ?_⟩
-    simp [p384WbwLoop, W64Pow]
+  | 0, acc, _, [], hacc, hacc_lt, _, _, _ =>
+    ⟨hacc, hacc_lt, 0, by simp [p384WbwLoop, W64Pow]⟩
   | 0, _, _, _ :: _, _, _, _, _, ⟨hlen, _⟩ => by simp at hlen
   | _ + 1, _, _, [], _, _, _, _, ⟨hlen, _⟩ => by simp at hlen
   | k + 1, acc, b, ai :: as, hacc, hacc_lt, hb, hb_lt, ⟨hlas, hbas⟩ => by
@@ -834,19 +727,7 @@ theorem p384WbwLoop_spec :
     dsimp only [p384WbwLoop]
     have ⟨h1_l, h1_lt, q0, _, h1_eq⟩ := p384WbwStep7_spec hacc hacc_lt hai hb hb_lt
     have ⟨hout_l, hout_lt, qr, hout_eq⟩ := p384WbwLoop_spec h1_l h1_lt hb hb_lt has
-    refine ⟨hout_l, hout_lt, q0 + 2 ^ 64 * qr, ?_⟩
-    dsimp only [W64Pow, evalSat]
-    exact wbw_loop_alg h1_eq hout_eq
-
-private theorem cancel_p384_mont {x rhs : Nat}
-    (hmont : (R384 * x) % p384 = rhs % p384) (hx : x < p384) :
-    x = (rhs * p384RInv) % p384 := by
-  have h1 : ((R384 * x) * p384RInv) % p384 = (rhs * p384RInv) % p384 := by
-    rw [← mul_mod_idemp_l (R384 * x), hmont, mul_mod_idemp_l]
-  have h2 : ((R384 * x) * p384RInv) % p384 = x := by
-    rw [Nat.mul_right_comm, ← mul_mod_idemp_l (R384 * p384RInv),
-      p384_mul_rInv_mod, Nat.one_mul, Nat.mod_eq_of_lt hx]
-  exact h2.symm.trans h1
+    exact ⟨hout_l, hout_lt, q0 + 2 ^ 64 * qr, by c0_limb⟩
 
 /-- Headline theorem: interleaved `6×64` P-384 Montgomery multiplication `p384_mul` (`< p384` out),
 plus limb-for-limb equivalence with `p384_mont_reduce (mul6x6 a b)`. -/
@@ -861,9 +742,7 @@ theorem p384_mul_correct {a b : List Nat} (ha : Limbs64 6 a) (hb : Limbs64 6 b)
       (R384 * evalSat (p384_mul a b)) % p384 = (evalSat a * evalSat b) % p384 ∧
       evalSat (p384_mul a b) < p384 := by
     dsimp only [p384_mul]; rw [take_of_limbs64 ha, take_of_limbs64 hb]
-    have hz7 : Limbs64 7 [0, 0, 0, 0, 0, 0, 0] := ⟨rfl, fun x hx => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide⟩
+    have hz7 : Limbs64 7 [0, 0, 0, 0, 0, 0, 0] := by c0_limb
     have hz7_ev : evalSat [0, 0, 0, 0, 0, 0, 0] = 0 := by decide
     have hz7_lt : evalSat [0, 0, 0, 0, 0, 0, 0] < 2 * p384 := by decide
     have ⟨h6_l, h6_lt, q, h6_eq⟩ := p384WbwLoop_spec hz7 hz7_lt hb hb_lt ha
@@ -882,8 +761,8 @@ theorem p384_mul_correct {a b : List Nat} (ha : Limbs64 6 a) (hb : Limbs64 6 b)
   have ⟨hred_l, hred_mod, hred_lt_fn, _⟩ := p384_mont_reduce_correct hm6_l
   have hred_lt := hred_lt_fn hm6_lt
   rw [hm6_eq] at hred_mod
-  have heq_val :=
-    (cancel_p384_mont hmont_mod hout_lt).trans (cancel_p384_mont hred_mod hred_lt).symm
+  have heq_val := (mont_cancel_mod hmont_mod p384_mul_rInv_mod hout_lt).trans
+    (mont_cancel_mod hred_mod p384_mul_rInv_mod hred_lt).symm
   exact ⟨hout_l, hmont_mod, hout_lt, eq_of_limbs64_evalSat_eq hout_l hred_l heq_val⟩
 
 /-- Headline theorem: `p384_sqr` preserves `6×64` limb bounds and outputs `< p384` for all
@@ -910,17 +789,10 @@ theorem p384_add_correct {a b : List Nat} (ha : Limbs64 6 a) (hb : Limbs64 6 b)
   have hs_spec := addChain64_spec (Nat.zero_le 1) ha hb
   rw [hadd, Nat.zero_add] at hs_spec; rcases hs_spec with ⟨hs_l, hc_le, hs_eq⟩
   dsimp only at hs_l hc_le hs_eq ⊢
-  have hc_l1 : Limbs64 1 [c] := ⟨rfl, fun x hx => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx; subst hx; omega⟩
-  have hu7 : Limbs64 7 (s ++ [c]) := limbs64_append hs_l hc_l1
+  have hu7 : Limbs64 7 (s ++ [c]) := limbs64_append hs_l (by c0_limb : Limbs64 1 [c])
   have hu7_ev : evalSat (s ++ [c]) = evalSat a + evalSat b := by
-    rw [evalSat_append, hs_l.1]; dsimp only [evalSat]; rw [Nat.mul_zero, Nat.add_zero]
-    exact hs_eq
-  have hu7_lt : evalSat (s ++ [c]) < 2 * p384 := by
-    rw [hu7_ev]
-    generalize evalSat a = A at ha_lt ⊢; generalize evalSat b = Bv at hb_lt ⊢
-    generalize p384 = P at ha_lt hb_lt ⊢
-    clear ha hb hadd hs_l hc_le hs_eq hc_l1 hu7 hu7_ev; omega
+    rw [evalSat_append, hs_l.1]; dsimp only [evalSat]; rw [Nat.mul_zero, Nat.add_zero]; exact hs_eq
+  have hu7_lt : evalSat (s ++ [c]) < 2 * p384 := by rw [hu7_ev]; c0_limb
   have ⟨hcl, hcm, hclt⟩ := p384CondSub7_spec hu7 hu7_lt
   rw [hu7_ev] at hcm; exact ⟨hcl, hcm, hclt⟩
 
@@ -936,65 +808,21 @@ theorem p384_sub_correct {a b : List Nat} (ha : Limbs64 6 a) (hb : Limbs64 6 b)
   dsimp only [p384_sub]; rw [take_of_limbs64 ha, take_of_limbs64 hb]
   rcases hsub : subChain64 0 a b with ⟨d, bw⟩
   have hd_spec := subChain64_spec (Nat.zero_le 1) ha hb
-  have hbw_iff := subChain64_borrow_iff ha hb
-  rw [hsub, Nat.add_zero, W64Pow_6_eq_R384] at hd_spec; rw [hsub] at hbw_iff
+  rw [hsub, Nat.add_zero, W64Pow_6_eq_R384] at hd_spec
   rcases hd_spec with ⟨hd_l, hbw_le, hd_eq⟩
-  dsimp only at hd_l hbw_le hd_eq hbw_iff
+  dsimp only at hd_l hbw_le hd_eq
   rcases hadd : addChain64 0 d p384Limbs with ⟨s, c⟩
   have hs_spec := addChain64_spec (Nat.zero_le 1) hd_l limbs64_p384Limbs
   rw [hadd, Nat.zero_add, evalSat_p384Limbs, W64Pow_6_eq_R384] at hs_spec
   rcases hs_spec with ⟨hs_l, hc_le, hs_eq⟩
   dsimp only at hs_l hc_le hs_eq ⊢
   rw [selectChain64_eq bw hd_l.1 hs_l.1]
-  by_cases h0 : bw = 0
-  · simp only [h0, ↓reduceIte]
-    have hle : evalSat b ≤ evalSat a := hbw_iff.mp h0
-    simp only [hle, ↓reduceIte]; rw [h0, Nat.zero_mul, Nat.add_zero] at hd_eq
-    refine ⟨hd_l, ?_, ?_, ?_⟩
-    all_goals (
-      generalize evalSat d = D at hd_eq ⊢
-      generalize evalSat a = A at ha_lt hle hd_eq ⊢
-      generalize evalSat b = Bv at hb_lt hle hd_eq ⊢
-      generalize p384 = P at ha_lt hb_lt ⊢
-      clear ha hb hsub hd_l hbw_le hbw_iff hadd hs_l hc_le hs_eq h0
-    )
-    · omega
-    · have hd_val : D = A - Bv := by omega
-      rw [hd_val, Int.emod_eq_of_lt (by omega) (by omega)]; omega
-    · omega
-  · simp only [h0, ↓reduceIte]
-    have hlt : evalSat a < evalSat b := by
-      rcases Nat.lt_or_ge (evalSat a) (evalSat b) with h | h
-      · exact h
-      · exact absurd (hbw_iff.mpr h) h0
-    have hnot_le : ¬ evalSat b ≤ evalSat a := Nat.not_le_of_lt hlt
-    simp only [hnot_le, ↓reduceIte]
-    have hs_lt : evalSat s < R384 := W64Pow_6_eq_R384 ▸ evalSat_lt_W64Pow hs_l
-    have hp_lt_R : p384 < R384 := p384_lt_R384
-    refine ⟨hs_l, ?_, ?_, ?_⟩
-    all_goals (
-      generalize evalSat s = S at hs_lt hs_eq ⊢; generalize evalSat d = D at hd_eq hs_eq
-      generalize evalSat a = A at ha_lt hlt hnot_le hd_eq ⊢
-      generalize evalSat b = Bv at hb_lt hlt hnot_le hd_eq ⊢
-      generalize p384 = P at ha_lt hb_lt hp_lt_R hs_eq ⊢
-      generalize R384 = R at hp_lt_R hs_lt hd_eq hs_eq
-      clear ha hb hsub hd_l hbw_iff hadd hs_l
-      have hW1 : bw = 1 := by omega
-      rw [hW1, Nat.one_mul] at hd_eq
-      have hC1 : c = 1 := by
-        rcases c with _ | c'
-        · simp at hs_eq; omega
-        · have hc'0 : c' = 0 := by omega
-          subst hc'0; rfl
-      rw [hC1, Nat.mul_one] at hs_eq
-    )
-    · omega
-    · have hs_val : S = A + P - Bv := by omega
-      rw [hs_val]
-      have hdiff : ((A : Int) - (Bv : Int)) =
-          ((A + P - Bv : Nat) : Int) + (P : Int) * (-1) := by omega
-      rw [hdiff, Int.add_mul_emod_self_left, Int.emod_eq_of_lt (by omega) (by omega)]
-    · omega
+  have hd_lt : evalSat d < R384 := W64Pow_6_eq_R384 ▸ evalSat_lt_W64Pow hd_l
+  have hs_lt : evalSat s < R384 := W64Pow_6_eq_R384 ▸ evalSat_lt_W64Pow hs_l
+  have ⟨hv, hi, hlt⟩ := modSub_select_spec ha_lt hb_lt hd_lt hs_lt hbw_le hc_le hd_eq hs_eq
+  by_cases h0 : bw = 0 <;> simp only [h0, ↓reduceIte] at hv hi hlt ⊢
+  · exact ⟨hd_l, hv, hi, hlt⟩
+  · exact ⟨hs_l, hv, hi, hlt⟩
 
 /-- Headline theorem: constant-time P-384 negation `p384_opp` (`< p384` canonical output). -/
 theorem p384_opp_correct {a : List Nat} (ha : Limbs64 6 a) (ha_lt : evalSat a < p384) :
@@ -1003,21 +831,11 @@ theorem p384_opp_correct {a : List Nat} (ha : Limbs64 6 a) (ha_lt : evalSat a < 
     (evalSat (p384_opp a) : Int) = (-(evalSat a : Int)) % (p384 : Int) ∧
     evalSat (p384_opp a) < p384 := by
   dsimp only [p384_opp]
-  have hz : Limbs64 6 [0, 0, 0, 0, 0, 0] := ⟨rfl, fun x hx => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl | rfl | rfl <;> decide⟩
+  have hz : Limbs64 6 [0, 0, 0, 0, 0, 0] := by c0_limb
   have hev0 : evalSat [0, 0, 0, 0, 0, 0] = 0 := by decide
   have ⟨hl, hv, hi, hlt⟩ := p384_sub_correct hz ha (by rw [hev0]; exact p384_pos) ha_lt
   rw [hev0] at hv hi
-  have hmod : evalSat (p384_sub [0, 0, 0, 0, 0, 0] a) = (p384 - evalSat a) % p384 := by
-    rw [hv]; have hp := p384_pos
-    generalize evalSat a = A at ha_lt ⊢; generalize p384 = P at ha_lt hp ⊢
-    clear ha hz hev0 hl hv hi hlt
-    by_cases h0 : A ≤ 0
-    · have ha0 : A = 0 := by omega
-      subst ha0; simp
-    · simp only [h0, ↓reduceIte, Nat.zero_add]; exact (Nat.mod_eq_of_lt (by omega)).symm
-  exact ⟨hl, hmod, by simpa using hi, hlt⟩
+  exact ⟨hl, modOpp_of_sub_zero ha_lt hv, by simpa using hi, hlt⟩
 
 /-- Headline theorem: `p384_from_mont` maps any `Limbs64 6` input to canonical `< p384` output. -/
 theorem p384_from_mont_correct {a : List Nat} (ha : Limbs64 6 a) :
@@ -1026,10 +844,8 @@ theorem p384_from_mont_correct {a : List Nat} (ha : Limbs64 6 a) :
     evalSat (p384_from_mont a) = (evalSat a * p384RInv) % p384 ∧
     evalSat (p384_from_mont a) < p384 := by
   dsimp only [p384_from_mont]; rw [take_of_limbs64 ha]
-  have hz6 : Limbs64 6 [0, 0, 0, 0, 0, 0] := ⟨rfl, fun x hx => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl | rfl | rfl <;> decide⟩
-  have h12 : Limbs64 12 (a ++ [0, 0, 0, 0, 0, 0]) := limbs64_append ha hz6
+  have h12 : Limbs64 12 (a ++ [0, 0, 0, 0, 0, 0]) :=
+    limbs64_append ha (by c0_limb : Limbs64 6 [0, 0, 0, 0, 0, 0])
   have hev : evalSat (a ++ [0, 0, 0, 0, 0, 0]) = evalSat a := by
     rw [evalSat_append, ha.1]
     have hz_ev : evalSat [0, 0, 0, 0, 0, 0] = 0 := by decide
@@ -1041,7 +857,7 @@ theorem p384_from_mont_correct {a : List Nat} (ha : Limbs64 6 a) :
   have ⟨hl, hmont, hlt_fn, _⟩ := p384_mont_reduce_correct h12
   have hlt := hlt_fn hlt_rp
   rw [hev] at hmont
-  exact ⟨hl, hmont, cancel_p384_mont hmont hlt, hlt⟩
+  exact ⟨hl, hmont, mont_cancel_mod hmont p384_mul_rInv_mod hlt, hlt⟩
 
 /-- Headline theorem: `p384_to_mont` maps any `Limbs64 6` input to `(2^384 * a) mod p384 < p384`. -/
 theorem p384_to_mont_correct {a : List Nat} (ha : Limbs64 6 a) :
@@ -1051,12 +867,10 @@ theorem p384_to_mont_correct {a : List Nat} (ha : Limbs64 6 a) :
   dsimp only [p384_to_mont]
   have ⟨hl, hmont, hlt, _⟩ := p384_mul_correct ha limbs64_p384R2Limbs p384R2_lt_p384
   rw [evalSat_p384R2Limbs, mul_mod_idemp_r] at hmont
-  have heval := cancel_p384_mont hmont hlt
+  have heval := mont_cancel_mod hmont p384_mul_rInv_mod hlt
   have hrhs : ((evalSat a * (R384 * R384)) * p384RInv) % p384 = (R384 * evalSat a) % p384 := by
     have hassoc : (evalSat a * (R384 * R384)) * p384RInv =
-        (R384 * p384RInv) * (R384 * evalSat a) := by
-      generalize evalSat a = A; generalize R384 = R; generalize p384RInv = I
-      clear ha hl hmont hlt heval; grind
+        (R384 * p384RInv) * (R384 * evalSat a) := by c0_limb
     rw [hassoc, ← mul_mod_idemp_l (R384 * p384RInv), p384_mul_rInv_mod, Nat.one_mul]
   exact ⟨hl, heval.trans hrhs, hlt⟩
 
@@ -1113,9 +927,7 @@ theorem c448_goldilocks_karatsuba_mod (aLo aHi bLo bHi : Nat) :
   have hexact :
       (aLo + phi448 * aHi) * (bLo + phi448 * bHi) =
       ((aLo * bLo + aHi * bHi) + phi448 * (aLo * bHi + aHi * bLo + aHi * bHi)) +
-      p448 * (aHi * bHi) := by
-    generalize phi448 = F at hphi ⊢; generalize p448 = P at hphi ⊢
-    clear hcross; grind
+      p448 * (aHi * bHi) := by c0_limb
   rw [hexact, Nat.add_mul_mod_self_left]
 
 theorem limbsBound_8_unpack {B : Nat} {xs : List Nat} (h : LimbsBound 8 B xs) :
@@ -1142,28 +954,7 @@ private theorem conv4_sub_cross (a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7
     m5 - l5 = (a2*b7 + a3*b6) + (a6*b3 + a7*b2) + (a6*b7 + a7*b6) ∧
     m6 - l6 = a3*b7 + a7*b3 + a7*b7 := by
   dsimp only [conv4]
-  have e0 : (a0 + a4) * (b0 + b4) = a0 * b0 + (a0*b4 + a4*b0 + a4*b4) := by grind
-  have e1 : (a0 + a4) * (b1 + b5) + (a1 + a5) * (b0 + b4) =
-      (a0 * b1 + a1 * b0) + ((a0*b5 + a1*b4) + (a4*b1 + a5*b0) + (a4*b5 + a5*b4)) := by grind
-  have e2 : (a0 + a4) * (b2 + b6) + (a1 + a5) * (b1 + b5) + (a2 + a6) * (b0 + b4) =
-      (a0 * b2 + a1 * b1 + a2 * b0) +
-      ((a0*b6 + a1*b5 + a2*b4) + (a4*b2 + a5*b1 + a6*b0) + (a4*b6 + a5*b5 + a6*b4)) := by grind
-  have e3 : (a0 + a4) * (b3 + b7) + (a1 + a5) * (b2 + b6) +
-        (a2 + a6) * (b1 + b5) + (a3 + a7) * (b0 + b4) =
-      (a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0) +
-      ((a0*b7 + a1*b6 + a2*b5 + a3*b4) + (a4*b3 + a5*b2 + a6*b1 + a7*b0) +
-       (a4*b7 + a5*b6 + a6*b5 + a7*b4)) := by grind
-  have e4 : (a1 + a5) * (b3 + b7) + (a2 + a6) * (b2 + b6) + (a3 + a7) * (b1 + b5) =
-      (a1 * b3 + a2 * b2 + a3 * b1) +
-      ((a1*b7 + a2*b6 + a3*b5) + (a5*b3 + a6*b2 + a7*b1) + (a5*b7 + a6*b6 + a7*b5)) := by grind
-  have e5 : (a2 + a6) * (b3 + b7) + (a3 + a7) * (b2 + b6) =
-      (a2 * b3 + a3 * b2) + ((a2*b7 + a3*b6) + (a6*b3 + a7*b2) + (a6*b7 + a7*b6)) := by grind
-  have e6 : (a3 + a7) * (b3 + b7) = a3 * b3 + (a3*b7 + a7*b3 + a7*b7) := by grind
-  rw [e0, e1, e2, e3, e4, e5, e6]
-  refine ⟨Nat.add_sub_cancel_left _ _, Nat.add_sub_cancel_left _ _,
-    Nat.add_sub_cancel_left _ _, Nat.add_sub_cancel_left _ _,
-    Nat.add_sub_cancel_left _ _, Nat.add_sub_cancel_left _ _,
-    Nat.add_sub_cancel_left _ _⟩
+  refine ⟨by c0_limb, by c0_limb, by c0_limb, by c0_limb, by c0_limb, by c0_limb, by c0_limb⟩
 
 /-- Headline theorem: `48`-multiply Karatsuba columns and `64`-multiply subtraction-free Solinas
 columns are **identically equal limb-for-limb** for all `a, b`! -/
@@ -1218,75 +1009,13 @@ theorem c448_cols_lt_pow128 {a b : List Nat}
     ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7⟩ := limbsBound_8_unpack ha
   obtain ⟨b0, b1, b2, b3, b4, b5, b6, b7, rfl,
     hb0, hb1, hb2, hb3, hb4, hb5, hb6, hb7⟩ := limbsBound_8_unpack hb
-  have hcap : 18 * ((2 ^ 57 - 1) * (2 ^ 57 - 1)) < 2 ^ 119 := by decide
-  have h119_128 : (2 : Nat) ^ 119 < 2 ^ 128 := by decide
-  have pm : ∀ {x y : Nat}, x < 2 ^ 57 → y < 2 ^ 57 → x * y ≤ (2 ^ 57 - 1) * (2 ^ 57 - 1) :=
-    fun hx hy => Nat.mul_le_mul (Nat.le_pred_of_lt hx) (Nat.le_pred_of_lt hy)
-  generalize (2 ^ 57 - 1) * (2 ^ 57 - 1) = M at hcap pm
-  have h0 : a0*b0 ≤ M := pm ha0 hb0
-  have h1 : a0*b1 + a1*b0 ≤ M + M := Nat.add_le_add (pm ha0 hb1) (pm ha1 hb0)
-  have h2 : a0*b2 + a1*b1 + a2*b0 ≤ M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (pm ha0 hb2) (pm ha1 hb1)) (pm ha2 hb0)
-  have h3 : a0*b3 + a1*b2 + a2*b1 + a3*b0 ≤ M + M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (pm ha0 hb3) (pm ha1 hb2)) (pm ha2 hb1))
-      (pm ha3 hb0)
-  have h4 : a0*b4 + a1*b3 + a2*b2 + a3*b1 + a4*b0 ≤ M + M + M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (pm ha0 hb4) (pm ha1 hb3))
-      (pm ha2 hb2)) (pm ha3 hb1)) (pm ha4 hb0)
-  have h5 : a0*b5 + a1*b4 + a2*b3 + a3*b2 + a4*b1 + a5*b0 ≤ M + M + M + M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-      (pm ha0 hb5) (pm ha1 hb4)) (pm ha2 hb3)) (pm ha3 hb2)) (pm ha4 hb1)) (pm ha5 hb0)
-  have h6 : a0*b6 + a1*b5 + a2*b4 + a3*b3 + a4*b2 + a5*b1 + a6*b0 ≤ M + M + M + M + M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-      (pm ha0 hb6) (pm ha1 hb5)) (pm ha2 hb4)) (pm ha3 hb3)) (pm ha4 hb2)) (pm ha5 hb1))
-      (pm ha6 hb0)
-  have h7 : a0*b7 + a1*b6 + a2*b5 + a3*b4 + a4*b3 + a5*b2 + a6*b1 + a7*b0 ≤
-      M + M + M + M + M + M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-      (Nat.add_le_add (pm ha0 hb7) (pm ha1 hb6)) (pm ha2 hb5)) (pm ha3 hb4)) (pm ha4 hb3))
-      (pm ha5 hb2)) (pm ha6 hb1)) (pm ha7 hb0)
-  have h8 : a1*b7 + a2*b6 + a3*b5 + a4*b4 + a5*b3 + a6*b2 + a7*b1 ≤ M + M + M + M + M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-      (pm ha1 hb7) (pm ha2 hb6)) (pm ha3 hb5)) (pm ha4 hb4)) (pm ha5 hb3)) (pm ha6 hb2))
-      (pm ha7 hb1)
-  have h9 : a2*b7 + a3*b6 + a4*b5 + a5*b4 + a6*b3 + a7*b2 ≤ M + M + M + M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-      (pm ha2 hb7) (pm ha3 hb6)) (pm ha4 hb5)) (pm ha5 hb4)) (pm ha6 hb3)) (pm ha7 hb2)
-  have h10 : a3*b7 + a4*b6 + a5*b5 + a6*b4 + a7*b3 ≤ M + M + M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (pm ha3 hb7) (pm ha4 hb6))
-      (pm ha5 hb5)) (pm ha6 hb4)) (pm ha7 hb3)
-  have h11 : a4*b7 + a5*b6 + a6*b5 + a7*b4 ≤ M + M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (pm ha4 hb7) (pm ha5 hb6)) (pm ha6 hb5))
-      (pm ha7 hb4)
-  have h12 : a5*b7 + a6*b6 + a7*b5 ≤ M + M + M :=
-    Nat.add_le_add (Nat.add_le_add (pm ha5 hb7) (pm ha6 hb6)) (pm ha7 hb5)
-  have h13 : a6*b7 + a7*b6 ≤ M + M := Nat.add_le_add (pm ha6 hb7) (pm ha7 hb6)
-  have h14 : a7*b7 ≤ M := pm ha7 hb7
   have h119 : LimbsBound 8 (2 ^ 119)
       (c448SolinasCols [a0, a1, a2, a3, a4, a5, a6, a7]
                        [b0, b1, b2, b3, b4, b5, b6, b7]) := by
     dsimp only [c448SolinasCols, limb, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
-    refine ⟨rfl, ?_⟩
-    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    generalize a0*b0 = P0 at h0 ⊢; generalize a0*b1 + a1*b0 = P1 at h1 ⊢
-    generalize a0*b2 + a1*b1 + a2*b0 = P2 at h2 ⊢
-    generalize a0*b3 + a1*b2 + a2*b1 + a3*b0 = P3 at h3 ⊢
-    generalize a0*b4 + a1*b3 + a2*b2 + a3*b1 + a4*b0 = P4 at h4 ⊢
-    generalize a0*b5 + a1*b4 + a2*b3 + a3*b2 + a4*b1 + a5*b0 = P5 at h5 ⊢
-    generalize a0*b6 + a1*b5 + a2*b4 + a3*b3 + a4*b2 + a5*b1 + a6*b0 = P6 at h6 ⊢
-    generalize a0*b7 + a1*b6 + a2*b5 + a3*b4 + a4*b3 + a5*b2 + a6*b1 + a7*b0 = P7 at h7 ⊢
-    generalize a1*b7 + a2*b6 + a3*b5 + a4*b4 + a5*b3 + a6*b2 + a7*b1 = P8 at h8 ⊢
-    generalize a2*b7 + a3*b6 + a4*b5 + a5*b4 + a6*b3 + a7*b2 = P9 at h9 ⊢
-    generalize a3*b7 + a4*b6 + a5*b5 + a6*b4 + a7*b3 = P10 at h10 ⊢
-    generalize a4*b7 + a5*b6 + a6*b5 + a7*b4 = P11 at h11 ⊢
-    generalize a5*b7 + a6*b6 + a7*b5 = P12 at h12 ⊢
-    generalize a6*b7 + a7*b6 = P13 at h13 ⊢
-    generalize a7*b7 = P14 at h14 ⊢
-    generalize (2 : Nat) ^ 119 = B119 at hcap ⊢
-    clear ha hb ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hb0 hb1 hb2 hb3 hb4 hb5 hb6 hb7 pm h119_128
-    omega
-  exact ⟨h119, ⟨h119.1, fun z hz => Nat.lt_trans (h119.2 z hz) h119_128⟩⟩
+    c0_limb
+  exact ⟨h119, radixBound_mono (by decide) h119⟩
 
 private theorem conv4_eval (B x0 x1 x2 x3 y0 y1 y2 y3 : Nat) :
     (conv4 x0 x1 x2 x3 y0 y1 y2 y3).1 +
@@ -1428,43 +1157,23 @@ theorem eval56_karatsuba_cols_mod {a b : List Nat}
     split8_poly (2 ^ 56) phi448 b0 b1 b2 b3 b4 b5 b6 b7 hphi4]
   rw [karatsuba_mod_alg c448_phi_sq_eq hL hH hM, Nat.add_mul_mod_self_left]
 
-/-- `(2^56)^n` computed recursively without exponents `> 56`. -/
-private def W56Pow : Nat → Nat
-  | 0 => 1
-  | n + 1 => 2 ^ 56 * W56Pow n
+private theorem W56Pow_8_eq_R448 : radixPow (2 ^ 56) 8 = R448 := by decide
 
-private theorem W56Pow_8_eq_R448 : W56Pow 8 = R448 := by decide
-
-private theorem eval56_lt_W56Pow :
-    ∀ {n : Nat} {xs : List Nat}, LimbsBound n (2 ^ 56) xs → eval56 xs < W56Pow n
-  | 0, [], _ => by decide
-  | 0, _ :: _, ⟨hlen, _⟩ => by simp at hlen
-  | _ + 1, [], ⟨hlen, _⟩ => by simp at hlen
-  | _ + 1, x :: xs, ⟨hlen, hb⟩ =>
-    digit_pack_lt (hb x (.head _))
-      (eval56_lt_W56Pow ⟨Nat.succ.inj hlen, fun y hy => hb y (.tail _ hy)⟩)
+private theorem eval56_lt_W56Pow {n : Nat} {xs : List Nat} (h : LimbsBound n (2 ^ 56) xs) :
+    eval56 xs < radixPow (2 ^ 56) n :=
+  eval56_eq_evalRadix xs ▸ evalRadix_lt_radixPow h
 
 private theorem eval56_le_rep8 {B : Nat} {xs : List Nat} (h : LimbsBound 8 B xs) :
     eval56 xs ≤ eval56 [B - 1, B - 1, B - 1, B - 1, B - 1, B - 1, B - 1, B - 1] := by
-  obtain ⟨x0, x1, x2, x3, x4, x5, x6, x7, rfl,
-    h0, h1, h2, h3, h4, h5, h6, h7⟩ := limbsBound_8_unpack h
-  dsimp only [eval56]
-  exact Nat.add_le_add (Nat.le_pred_of_lt h0) (Nat.mul_le_mul_left _
-    (Nat.add_le_add (Nat.le_pred_of_lt h1) (Nat.mul_le_mul_left _
-      (Nat.add_le_add (Nat.le_pred_of_lt h2) (Nat.mul_le_mul_left _
-        (Nat.add_le_add (Nat.le_pred_of_lt h3) (Nat.mul_le_mul_left _
-          (Nat.add_le_add (Nat.le_pred_of_lt h4) (Nat.mul_le_mul_left _
-            (Nat.add_le_add (Nat.le_pred_of_lt h5) (Nat.mul_le_mul_left _
-              (Nat.add_le_add (Nat.le_pred_of_lt h6) (Nat.mul_le_mul_left _
-                (Nat.add_le_add (Nat.le_pred_of_lt h7) (Nat.le_refl _)))))))))))))))
+  simpa only [eval56_eq_evalRadix, List.replicate] using evalRadix_le_replicate (W := 2 ^ 56) h
 
 private theorem linearCarry56_spec :
     ∀ {n : Nat} (cin : Nat) {xs : List Nat},
       xs.length = n →
       LimbsBound n (2 ^ 56) (linearCarry56 cin xs).1 ∧
-      eval56 (linearCarry56 cin xs).1 + W56Pow n * (linearCarry56 cin xs).2 =
+      eval56 (linearCarry56 cin xs).1 + radixPow (2 ^ 56) n * (linearCarry56 cin xs).2 =
         eval56 xs + cin
-  | 0, cin, [], _ => by simp [linearCarry56, LimbsBound, W56Pow]
+  | 0, cin, [], _ => by simp [linearCarry56, LimbsBound, radixPow]
   | 0, _, _ :: _, hlen => by simp at hlen
   | _ + 1, _, [], hlen => by simp at hlen
   | n + 1, cin, x :: xs, hlen => by
@@ -1476,16 +1185,7 @@ private theorem linearCarry56_spec :
     have hmod_lt : (x + cin) % W56 < 2 ^ 56 := Nat.mod_lt _ (by decide)
     have hdiv : (x + cin) % W56 + 2 ^ 56 * ((x + cin) / W56) = x + cin :=
       Nat.mod_add_div (x + cin) (2 ^ 56)
-    refine ⟨⟨by simp [hrest_b.1], fun z hz => ?_⟩, ?_⟩
-    · rcases List.mem_cons.mp hz with rfl | hmem
-      · exact hmod_lt
-      · exact hrest_b.2 z hmem
-    · dsimp only [eval56, W56Pow]
-      generalize (x + cin) % W56 = lo at hdiv ⊢
-      generalize (x + cin) / W56 = hi at hdiv hrest_eq
-      generalize (2 : Nat) ^ 56 = B at hdiv ⊢
-      generalize W56Pow n = Wn at hrest_eq ⊢
-      clear hlen hrec hrest_b hmod_lt; grind
+    exact ⟨radixBound_cons hmod_lt hrest_b, by c0_limb⟩
 
 private theorem c448CarryChain_wrap_eq
     (t0 t1 t2 t3 t4 t5 t6 t7 q7 : Nat) :
@@ -1496,13 +1196,8 @@ private theorem c448CarryChain_wrap_eq
     Nat.mod_add_div (t0 + q7) (2 ^ 56)
   have ew4 : (t4 + q7) % W56 + 2 ^ 56 * ((t4 + q7) / W56) = t4 + q7 :=
     Nat.mod_add_div (t4 + q7) (2 ^ 56)
-  have hphi4 : 2 ^ 56 * (2 ^ 56 * (2 ^ 56 * 2 ^ 56)) = phi448 := by decide
-  dsimp only [eval56]
-  simp only [Nat.mul_zero, Nat.add_zero]
-  generalize (t0 + q7) % W56 = r0 at ew0 ⊢; generalize (t0 + q7) / W56 = k0 at ew0 ⊢
-  generalize (t4 + q7) % W56 = r4 at ew4 ⊢; generalize (t4 + q7) / W56 = k4 at ew4 ⊢
-  generalize (2 : Nat) ^ 56 = B at ew0 ew4 hphi4 ⊢; generalize phi448 = F at hphi4 ⊢
-  subst hphi4; grind
+  have hphi4 : radixPow (2 ^ 56) 4 = phi448 := by decide
+  rw [← hphi4]; c0_limb
 
 theorem c448CarryChain_spec_aux {cols : List Nat} {Qmax : Nat}
     (hlen : cols.length = 8)
@@ -1527,24 +1222,13 @@ theorem c448CarryChain_spec_aux {cols : List Nat} {Qmax : Nat}
   dsimp only [limb, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
   have hr0 : (t0 + q7) % W56 < 2 ^ 56 := Nat.mod_lt _ (by decide)
   have hr4 : (t4 + q7) % W56 < 2 ^ 56 := Nat.mod_lt _ (by decide)
-  have h56_57 : (2 : Nat) ^ 56 < 2 ^ 57 := by decide
   have hr1 : t1 + (t0 + q7) / W56 < 2 ^ 57 := by
     dsimp only [W56]; clear ht_eq heval_lt hlc ht_b56; omega
   have hr5 : t5 + (t4 + q7) / W56 < 2 ^ 57 := by
     dsimp only [W56]; clear ht_eq heval_lt hlc ht_b56; omega
   have hbounds : LimbsBound 8 (2 ^ 57)
       [(t0 + q7) % W56, t1 + (t0 + q7) / W56, t2, t3,
-       (t4 + q7) % W56, t5 + (t4 + q7) / W56, t6, t7] := ⟨rfl, fun z hz => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
-    rcases hz with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact Nat.lt_trans hr0 h56_57
-    · exact hr1
-    · exact Nat.lt_trans ht2 h56_57
-    · exact Nat.lt_trans ht3 h56_57
-    · exact Nat.lt_trans hr4 h56_57
-    · exact hr5
-    · exact Nat.lt_trans ht6 h56_57
-    · exact Nat.lt_trans ht7 h56_57⟩
+       (t4 + q7) % W56, t5 + (t4 + q7) / W56, t6, t7] := by c0_limb
   have hwrap := c448CarryChain_wrap_eq t0 t1 t2 t3 t4 t5 t6 t7 q7
   have ht_lt_R : eval56 [t0, t1, t2, t3, t4, t5, t6, t7] < R448 :=
     W56Pow_8_eq_R448 ▸ eval56_lt_W56Pow ht_b56
@@ -1592,11 +1276,6 @@ theorem c448_sqr_correct {a : List Nat} (ha : LimbsBound 8 (2 ^ 57) a) :
     eval56 (c448_sqr a) % p448 = (eval56 a * eval56 a) % p448 := by
   rw [c448_sqr_eq_mul]; exact c448_mul_correct ha ha
 
-private theorem eval56_add8_eq (a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 : Nat) :
-    eval56 [a0 + b0, a1 + b1, a2 + b2, a3 + b3, a4 + b4, a5 + b5, a6 + b6, a7 + b7] =
-      eval56 [a0, a1, a2, a3, a4, a5, a6, a7] + eval56 [b0, b1, b2, b3, b4, b5, b6, b7] := by
-  dsimp only [eval56]; generalize (2 : Nat) ^ 56 = B; grind
-
 /-- Headline theorem: Curve448 `8×56` modular addition `c448_add` (`< 2^57` in -> `< 2^57` out). -/
 theorem c448_add_correct {a b : List Nat}
     (ha : LimbsBound 8 (2 ^ 57) a) (hb : LimbsBound 8 (2 ^ 57) b) :
@@ -1609,13 +1288,12 @@ theorem c448_add_correct {a b : List Nat}
   dsimp only [c448_add, limb, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD]
   have hcols : LimbsBound 8 (2 ^ 119)
-      [a0 + b0, a1 + b1, a2 + b2, a3 + b3, a4 + b4, a5 + b5, a6 + b6, a7 + b7] :=
-    ⟨rfl, fun z hz => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
-      rcases hz with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> omega⟩
+      [a0 + b0, a1 + b1, a2 + b2, a3 + b3, a4 + b4, a5 + b5, a6 + b6, a7 + b7] := by c0_limb
   have ⟨hl, hmod⟩ := c448CarryChain_spec hcols
-  rw [eval56_add8_eq] at hmod
-  exact ⟨hl, hmod⟩
+  have hev : eval56 [a0 + b0, a1 + b1, a2 + b2, a3 + b3, a4 + b4, a5 + b5, a6 + b6, a7 + b7] =
+      eval56 [a0, a1, a2, a3, a4, a5, a6, a7] + eval56 [b0, b1, b2, b3, b4, b5, b6, b7] := by
+    c0_limb
+  rw [hev] at hmod; exact ⟨hl, hmod⟩
 
 private theorem eval56_sub8_bal_eq
     {a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7
@@ -1626,7 +1304,7 @@ private theorem eval56_sub8_bal_eq
     (d6 : s6 + b6 = a6 + k6) (d7 : s7 + b7 = a7 + k7) :
     eval56 [s0, s1, s2, s3, s4, s5, s6, s7] + eval56 [b0, b1, b2, b3, b4, b5, b6, b7] =
       eval56 [a0, a1, a2, a3, a4, a5, a6, a7] + eval56 [k0, k1, k2, k3, k4, k5, k6, k7] := by
-  dsimp only [eval56]; generalize (2 : Nat) ^ 56 = B; grind
+  c0_limb
 
 /-- Headline theorem: Curve448 `8×56` balanced `c448_sub` (`< 2^57` in -> `< 2^57` out). -/
 theorem c448_sub_correct {a b : List Nat}
@@ -1645,10 +1323,7 @@ theorem c448_sub_correct {a b : List Nat}
       [a0 + 0x3fffffffffffffc - b0, a1 + 0x3fffffffffffffc - b1,
        a2 + 0x3fffffffffffffc - b2, a3 + 0x3fffffffffffffc - b3,
        a4 + 0x3fffffffffffff8 - b4, a5 + 0x3fffffffffffffc - b5,
-       a6 + 0x3fffffffffffffc - b6, a7 + 0x3fffffffffffffc - b7] :=
-    ⟨rfl, fun z hz => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
-      rcases hz with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> omega⟩
+       a6 + 0x3fffffffffffffc - b6, a7 + 0x3fffffffffffffc - b7] := by c0_limb
   have ⟨hl, hmod⟩ := c448CarryChain_spec hcols
   have hcols_ev :
       eval56 [a0 + 0x3fffffffffffffc - b0, a1 + 0x3fffffffffffffc - b1,
@@ -1696,8 +1371,8 @@ private theorem subChain56_spec :
       LimbsBound n (2 ^ 56) (subChain56 bin xs ys).1 ∧
       (subChain56 bin xs ys).2 ≤ 1 ∧
       eval56 (subChain56 bin xs ys).1 + eval56 ys + bin =
-        eval56 xs + (subChain56 bin xs ys).2 * W56Pow n
-  | 0, bin, [], [], hbin, _, _ => by simp [subChain56, LimbsBound, W56Pow, hbin]
+        eval56 xs + (subChain56 bin xs ys).2 * radixPow (2 ^ 56) n
+  | 0, bin, [], [], hbin, _, _ => by simp [subChain56, LimbsBound, radixPow, hbin]
   | 0, _, _ :: _, _, _, ⟨hlen, _⟩, _ => by simp at hlen
   | 0, _, [], _ :: _, _, _, ⟨hlen, _⟩ => by simp at hlen
   | _ + 1, _, [], _, _, ⟨hlen, _⟩, _ => by simp at hlen
@@ -1716,19 +1391,9 @@ private theorem subChain56_spec :
     have ih := subChain56_spec hw1_le hxs hys
     rw [hrec] at ih; rcases ih with ⟨hds_b, hwout_le, hds_eq⟩
     dsimp only at hds_b hwout_le hds_eq ⊢
-    refine ⟨⟨by simp [hds_b.1], fun z hz => ?_⟩, hwout_le, ?_⟩
-    · rcases List.mem_cons.mp hz with rfl | hmem
-      · exact hd_lt
-      · exact hds_b.2 z hmem
-    · dsimp only [eval56, W56Pow]
-      generalize (2 : Nat) ^ 56 = B at hd_eq ⊢
-      generalize W56Pow n = Wn at hds_eq ⊢
-      clear hbx hby hxs hys h0 hrec hds_b hd_lt hw1_le hwout_le hbin hx hy hlx hly
-      grind
+    exact ⟨radixBound_cons hd_lt hds_b, hwout_le, by c0_limb⟩
 
-private theorem limbs56_p448Limbs56 : LimbsBound 8 (2 ^ 56) p448Limbs56 := ⟨rfl, fun x hx => by
-  simp only [p448Limbs56, List.mem_cons, List.not_mem_nil, or_false] at hx
-  rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide⟩
+private theorem limbs56_p448Limbs56 : LimbsBound 8 (2 ^ 56) p448Limbs56 := by c0_limb
 
 /-- Headline theorem: `c448_freeze` canonicalizes any `< 2^57`-bounded `8×56` limb list to
 canonical `8×56` limbs strictly `< 2^56` with value `eval56 a % p448 < p448`. -/
@@ -1749,84 +1414,27 @@ theorem c448_freeze_correct {a : List Nat} (ha : LimbsBound 8 (2 ^ 57) a) :
   rw [hlc, W56Pow_8_eq_R448, Nat.add_zero] at hlc_spec
   rcases hlc_spec with ⟨hu_b56, hu_eq⟩
   dsimp only at hu_b56 hu_eq ⊢
-  have hu8_le1 : u8 ≤ 1 := by
+  have hu8_lt56 : u8 < 2 ^ 56 := by
     have h2R : 2 * p448 < 2 * R448 := by decide
     have hlt2R : eval56 u + R448 * u8 < R448 * 2 := by
       rw [hu_eq, Nat.mul_comm R448 2]; exact Nat.lt_trans hr_lt2p h2R
     have : u8 < 2 := Nat.lt_of_mul_lt_mul_left (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hlt2R)
-    omega
-  have hu8_lt56 : u8 < 2 ^ 56 := Nat.lt_of_le_of_lt hu8_le1 (by decide)
+    exact Nat.lt_trans this (by decide)
   rcases hsub : subChain56 0 u p448Limbs56 with ⟨d, w7⟩
   have hs := subChain56_spec (Nat.zero_le 1) hu_b56 limbs56_p448Limbs56
   rw [hsub, eval56_p448Limbs56, Nat.add_zero, W56Pow_8_eq_R448] at hs
   rcases hs with ⟨hd_b56, hw7_le, hd_eq⟩
-  dsimp only at hd_b56 hw7_le hd_eq
   rcases hsb8 : subBorrow56 w7 u8 0 with ⟨d8, w8⟩
   have hsb := subBorrow56_spec w7 u8 0 hw7_le hu8_lt56 (by decide)
   rw [hsb8] at hsb; rcases hsb with ⟨hd8_lt, hw8_le, hd8_eq⟩
-  dsimp only at hd8_lt hw8_le hd8_eq ⊢
+  dsimp only at hd_b56 hw7_le hd_eq hd8_lt hw8_le hd8_eq ⊢
   rw [selectChain64_eq w8 hd_b56.1 hu_b56.1]
   have hd_lt : eval56 d < R448 := W56Pow_8_eq_R448 ▸ eval56_lt_W56Pow hd_b56
-  have hp_lt_R : p448 < R448 := p448_lt_R448
-  have hp_pos : 0 < p448 := p448_pos
-  have hsub9 :
-      (eval56 d + R448 * d8) + p448 = eval56 (c448CarryChain a) + w8 * (R448 * 2 ^ 56) := by
-    rw [← hu_eq]
-    generalize eval56 d = D at hd_eq ⊢; generalize eval56 u = Ulo at hd_eq ⊢
-    generalize p448 = P at hd_eq ⊢; generalize R448 = R at hd_eq ⊢
-    generalize (2 : Nat) ^ 56 = B at hd8_eq ⊢
-    clear ha hle_a hcap_a hr_b57 hr_mod hr_lt3 h3_2p hr_lt2p hlc hu_b56 hu8_le1 hu8_lt56
-      hsub hd_b56 hw7_le hsb8 hd8_lt hw8_le hd_lt hp_lt_R hp_pos
-    grind
-  by_cases hw8_0 : w8 = 0
-  · simp only [hw8_0, ↓reduceIte]
-    rw [hw8_0, Nat.zero_mul, Nat.add_zero] at hsub9
-    have hd8_0 : d8 = 0 := by
-      rcases d8 with _ | d8'
-      · rfl
-      · exfalso
-        have h1 : R448 ≤ R448 * (d8' + 1) := Nat.le_mul_of_pos_right R448 (Nat.succ_pos d8')
-        have hge : 2 * p448 ≤ (eval56 d + R448 * (d8' + 1)) + p448 := by
-          generalize R448 * (d8' + 1) = RD at h1 ⊢; generalize eval56 d = D
-          generalize R448 = R at h1 hp_lt_R; generalize p448 = P at hp_lt_R ⊢
-          clear ha hle_a hcap_a hr_b57 hr_mod hr_lt3 h3_2p hr_lt2p hlc hu_b56 hu_eq
-            hu8_le1 hu8_lt56 hsub hd_b56 hw7_le hd_eq hsb8 hd8_lt hw8_le hd8_eq
-            hd_lt hp_pos hsub9 hw8_0; omega
-        rw [hsub9] at hge; exact Nat.not_le_of_lt hr_lt2p hge
-    rw [hd8_0, Nat.mul_zero, Nat.add_zero] at hsub9
-    refine ⟨hd_b56, ?_, ?_⟩
-    · rw [← hr_mod]
-      generalize eval56 d = D at hd_lt hsub9 ⊢
-      generalize eval56 (c448CarryChain a) = V at hr_lt2p hsub9 ⊢
-      generalize p448 = P at hr_lt2p hp_lt_R hp_pos hsub9 ⊢
-      clear ha hle_a hcap_a hr_b57 hr_mod hr_lt3 h3_2p hlc hu_b56 hu_eq hu8_le1 hu8_lt56
-        hsub hd_b56 hw7_le hd_eq hsb8 hd8_lt hw8_le hd8_eq hd_lt hp_lt_R hw8_0 hd8_0
-      have hD : D = V - P := by omega
-      have hlt : V - P < P := by omega
-      rw [hD]
-      have hdecomp : V = (V - P) + P * 1 := by omega
-      conv => rhs; rw [hdecomp]
-      rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
-    · generalize eval56 d = D at hd_lt hsub9 ⊢
-      generalize eval56 (c448CarryChain a) = V at hr_lt2p hsub9 ⊢
-      generalize p448 = P at hr_lt2p hp_lt_R hp_pos hsub9 ⊢
-      clear ha hle_a hcap_a hr_b57 hr_mod hr_lt3 h3_2p hlc hu_b56 hu_eq hu8_le1 hu8_lt56
-        hsub hd_b56 hw7_le hd_eq hsb8 hd8_lt hw8_le hd8_eq hd_lt hp_lt_R hw8_0 hd8_0
-      omega
-  · simp only [hw8_0, ↓reduceIte]
-    have ⟨hu8_0, hw7_1⟩ : u8 = 0 ∧ w7 = 1 := by
-      clear ha hle_a hcap_a hr_b57 hr_mod hr_lt3 h3_2p hr_lt2p hlc hu_b56 hu_eq
-        hsub hd_b56 hd_eq hsb8 hd_lt hp_lt_R hp_pos hsub9; omega
-    rw [hu8_0, Nat.mul_zero, Nat.add_zero] at hu_eq
-    have hu_lt : eval56 u < p448 := by
-      rw [hw7_1, Nat.one_mul] at hd_eq
-      generalize eval56 d = D at hd_lt hd_eq; generalize eval56 u = Ulo at hd_eq ⊢
-      generalize p448 = P at hd_eq ⊢; generalize R448 = R at hd_lt hd_eq
-      clear ha hle_a hcap_a hr_b57 hr_mod hr_lt3 h3_2p hr_lt2p hlc hu_b56 hu_eq hu8_le1 hu8_lt56
-        hsub hd_b56 hw7_le hsb8 hd8_lt hw8_le hd8_eq hp_lt_R hp_pos hsub9 hw8_0 hu8_0 hw7_1
-      omega
-    refine ⟨hu_b56, ?_, hu_lt⟩
-    rw [← hr_mod, ← hu_eq]; exact (Nat.mod_eq_of_lt hu_lt).symm
+  have ⟨hmod, hlt⟩ := condSub_ext_spec hd_lt p448_lt_R448 hr_lt2p hu_eq.symm
+    hd_eq hd8_eq hd8_lt hw7_le hw8_le
+  by_cases hw8_0 : w8 = 0 <;> simp only [hw8_0, ↓reduceIte] at hmod hlt ⊢
+  · exact ⟨hd_b56, hmod.trans hr_mod, hlt⟩
+  · exact ⟨hu_b56, hmod.trans hr_mod, hlt⟩
 
 end
 end LeanQbe.T.Examples.FiatCrypto.WideMath.P384Curve448Math
