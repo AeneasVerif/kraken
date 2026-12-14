@@ -337,6 +337,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0Completeness
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0El0psScreen
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0El0psTricks
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0ObbtSoundness
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0ParallelBnb
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0Path
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0RscAndCoercive
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
