@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proc
+public import LeanQbe.T.Examples.NumOpt.Proc.DualShard
+public import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
 public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 public import LeanQbeAttest
 public import Tier1.Host.None
@@ -16,6 +18,8 @@ public meta import Lean
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Native.InterpCodec
 public meta import LeanQbe.T.Examples.NumOpt.Proc
+public meta import LeanQbe.T.Examples.NumOpt.Proc.DualShard
+public meta import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
 public meta import LeanQbe.T.Examples.NumOpt.Src.Convex.Checker
 public meta import LeanQbe.T.Examples.NumOpt.Src.Convex.VerifiedSolver
 public meta import Tier1.Host.None
@@ -522,6 +526,312 @@ public theorem bwenProbOptCertified_of_vsolv_post {outLen : Nat}
     · have h1 := (hgap β' hβ').1; grind
     · have h1 := hsph βstar hstar hmin; grind
 
+/-! ## 2b. Zero-Concurrency-Axiom Multi-Shard `DualShard` & `L0C1` Proof-Tree Kernel Bridges -/
+
+public theorem sb_slice_eq {a b : SizedBytes} {offA offB len : Nat}
+    (ha : offA + len ≤ a.len) (hb : offB + len ≤ b.len)
+    (h : natSlice a.n offA len = natSlice b.n offB len) :
+    (a.toList.drop offA).take len = (b.toList.drop offB).take len := by
+  unfold SizedBytes.toList
+  rw [slice_decodeBytesAux a.n ha, slice_decodeBytesAux b.n hb,
+    ← decodeBytesAux_mod (a.n >>> (8 * offA)) len,
+    ← decodeBytesAux_mod (b.n >>> (8 * offB)) len]
+  unfold natSlice at h
+  rw [h]
+
+public theorem sb_drop_eq {a b : SizedBytes} {offA offB len : Nat}
+    (ha : a.len = offA + len) (hb : b.len = offB + len)
+    (h : natSlice a.n offA len = natSlice b.n offB len) :
+    a.toList.drop offA = b.toList.drop offB := by
+  unfold SizedBytes.toList
+  rw [drop_decodeBytesAux, drop_decodeBytesAux,
+    show a.len - offA = len by omega, show b.len - offB = len by omega,
+    ← decodeBytesAux_mod (a.n >>> (8 * offA)) len,
+    ← decodeBytesAux_mod (b.n >>> (8 * offB)) len]
+  unfold natSlice at h
+  rw [h]
+
+section MultiShardAndL0C1Bridges
+open LeanQbe.T.Examples.NumOpt.Proofs.DualShard.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.DualShard.Helpers
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
+
+/-- **`O(1)` Zero-Concurrency-Axiom 2-Shard Kernel Bridge (`<= std3`):**
+Composes two `bwenDualShardWorkerProc.Returns` observations (`[0, p/2)` and `[p/2, p)`) and one
+`bwenDualShardReduceProc.Returns` observation directly via `bwen_dual_shard_reduce_sound` into
+`BwenProbOptCertified probSb tolBits`, with ZERO concurrency axioms and ZERO byte unfolding! -/
+public theorem bwenProbOptCertified_of_dual_shard_2way_returns
+    {wLenW outLenW wLenR outLenR : Nat}
+    {houtW : outLenW ≤ wLenW} {houtR : outLenR ≤ wLenR}
+    (houtW64 : bwenDsShardHdrBytes ≤ outLenW)
+    {inR0 inR1 outR probSb redSb : SizedBytes}
+    {inW0_0 inW0_1 outW0 req0Sb : SizedBytes}
+    {inW1_0 inW1_1 outW1 req1Sb : SizedBytes}
+    {tolBits : BitVec 64}
+    (hR0 : inR0 = probSb) (hR1 : inR1 = redSb)
+    (hW0_0 : inW0_0 = probSb) (hW0_1 : inW0_1 = req0Sb)
+    (hW1_0 : inW1_0 = probSb) (hW1_1 : inW1_1 = req1Sb)
+    (htol : Nat.land redSb.n mask64 = tolBits.toNat)
+    (hT2 : Nat.land (Nat.shiftRight redSb.n 64) mask64 = 2)
+    (hOutW0Len : 64 ≤ outW0.len) (hOutW1Len : 64 ≤ outW1.len)
+    (hRedHdrFit : 152 ≤ redSb.len)
+    (hHdr0 : natSlice outW0.n 0 64 = natSlice redSb.n 24 64)
+    (hHdr1 : natSlice outW1.n 0 64 = natSlice redSb.n 88 64)
+    (hVec0Len : req0Sb.len = 32 + (redSb.len - 152))
+    (hVec1Len : req1Sb.len = 32 + (redSb.len - 152))
+    (hVec0 : natSlice req0Sb.n 32 (redSb.len - 152) = natSlice redSb.n 152 (redSb.len - 152))
+    (hVec1 : natSlice req1Sb.n 32 (redSb.len - 152) = natSlice redSb.n 152 (redSb.len - 152))
+    (hRed : (bwenDualShardReduceProc wLenR outLenR houtR).Returns
+      (sizedInputs #[inR0, inR1]) ⟨1#64, sizedOutputs #[outR]⟩)
+    (hWork0 : (bwenDualShardWorkerProc wLenW outLenW houtW).Returns
+      (sizedInputs #[inW0_0, inW0_1]) ⟨1#64, sizedOutputs #[outW0]⟩)
+    (hWork1 : (bwenDualShardWorkerProc wLenW outLenW houtW).Returns
+      (sizedInputs #[inW1_0, inW1_1]) ⟨1#64, sizedOutputs #[outW1]⟩) :
+    BwenProbOptCertified probSb tolBits := by
+  subst inR0; subst inR1; subst inW0_0; subst inW0_1; subst inW1_0; subst inW1_1
+  let insR : NativeInputs := sizedInputs #[probSb, redSb]
+  let obsR : NativeObs := ⟨1#64, sizedOutputs #[outR]⟩
+  let insW : Fin 2 → NativeInputs := fun t =>
+    if t.val = 0 then sizedInputs #[probSb, req0Sb] else sizedInputs #[probSb, req1Sb]
+  let obsW : Fin 2 → NativeObs := fun t =>
+    if t.val = 0 then ⟨1#64, sizedOutputs #[outW0]⟩ else ⟨1#64, sizedOutputs #[outW1]⟩
+  have hiR : 1 < insR.size := by simp [insR, sizedInputs]
+  have hWork : ∀ t : Fin 2,
+      (bwenDualShardWorkerProc wLenW outLenW houtW).Returns (insW t) (obsW t) := fun t => by
+    by_cases ht : t.val = 0 <;> simp only [insW, obsW, ht, ↓reduceIte]
+    · exact hWork0
+    · exact hWork1
+  have hrcW : ∀ t : Fin 2, (obsW t).rc = 1#64 := fun t => by
+    dsimp only [obsW]; split <;> rfl
+  have hiW : ∀ t : Fin 2, 1 < (insW t).size := fun t => by
+    dsimp only [insW]; split <;> simp [sizedInputs]
+  have hSameProb : ∀ t : Fin 2, (insW t)[0]'(by have := hiW t; omega) = insR[0] := fun t => by
+    by_cases ht : t.val = 0 <;> simp only [insW, insR, ht, ↓reduceIte, sizedInputs,
+      List.map_toArray, List.map_cons, List.getElem_toArray, List.getElem_cons_zero]
+  have hHdrMatch : ∀ t : Fin 2, ∀ outBsW, (obsW t).outs = #[outBsW] →
+      outBsW.take bwenDsShardHdrBytes =
+        (insR[1].drop (bwenDsRedHdrBytes + t.val * bwenDsShardHdrBytes)).take
+          bwenDsShardHdrBytes := by
+    intro t outBsW houts
+    have hinsR1 : insR[1] = redSb.toList := by simp [insR, sizedInputs]
+    rw [hinsR1]
+    by_cases ht0 : t.val = 0
+    · simp only [obsW, ht0, ↓reduceIte, sizedOutputs, List.map_toArray, List.map_cons,
+        List.map_nil] at houts
+      have houtEq : outBsW = outW0.toList := (List.cons.inj (congrArg Array.toList houts)).1.symm
+      rw [houtEq, ht0, Nat.zero_mul, Nat.add_zero]
+      change (outW0.toList.drop 0).take 64 = (redSb.toList.drop 24).take 64
+      exact sb_slice_eq (by omega) (by omega) hHdr0
+    · have ht1 : t.val = 1 := by have := t.isLt; omega
+      simp only [obsW, ht0, ↓reduceIte, sizedOutputs, List.map_toArray, List.map_cons,
+        List.map_nil] at houts
+      have houtEq : outBsW = outW1.toList := (List.cons.inj (congrArg Array.toList houts)).1.symm
+      rw [houtEq, ht1]
+      change (outW1.toList.drop 0).take 64 = (redSb.toList.drop 88).take 64
+      exact sb_slice_eq (by omega) (by omega) hHdr1
+  have hVecMatch : ∀ t : Fin 2,
+      ((insW t)[1]'(hiW t)).drop bwenDsReqHdrBytes =
+        insR[1].drop (bwenDsRedHdrBytes + 2 * bwenDsShardHdrBytes) := fun t => by
+    have hinsR1 : insR[1] = redSb.toList := by simp [insR, sizedInputs]
+    rw [hinsR1]
+    by_cases ht0 : t.val = 0
+    · have hw1 : (insW t)[1]'(hiW t) = req0Sb.toList := by
+        simp only [insW, ht0, ↓reduceIte, sizedInputs, List.map_toArray, List.map_cons,
+          List.getElem_toArray, List.getElem_cons_succ, List.getElem_cons_zero]
+      rw [hw1]
+      change req0Sb.toList.drop 32 = redSb.toList.drop 152
+      exact sb_drop_eq hVec0Len (by omega) hVec0
+    · have hw1 : (insW t)[1]'(hiW t) = req1Sb.toList := by
+        simp only [insW, ht0, ↓reduceIte, sizedInputs, List.map_toArray, List.map_cons,
+          List.getElem_toArray, List.getElem_cons_succ, List.getElem_cons_zero]
+      rw [hw1]
+      change req1Sb.toList.drop 32 = redSb.toList.drop 152
+      exact sb_drop_eq hVec1Len (by omega) hVec1
+  -- Extract `pws, rwsRed, P` from `compose_workers_and_reduce` without unfolding `probSb`
+  obtain ⟨_, wbRed', _, _, hRedWit⟩ := (NativeProc.post_of_returns hRed).2 rfl hiR
+  have hrEx : ∃ rwsRed : List (BitVec 64),
+      bytes64 rwsRed = insR[1] ∧ (rwsRed.getD 1 0#64).toNat = 2 := by
+    rcases hRedWit with ⟨_, rws0, _, _, _, _, _, _, hrB0, _⟩
+    have hinsR1 : insR[1] = redSb.toList := by simp [insR, sizedInputs]
+    have hrB0' : bytes64 rws0 = redSb.toList := hrB0.trans hinsR1
+    have hlen : 8 * rws0.length = redSb.len := by
+      have hl := congrArg List.length hrB0'
+      rwa [bytes64_length_eq, SizedBytes.toList_length] at hl
+    exact ⟨rws0, hrB0, (bytes64_word_toNat_eq_land hrB0' (k := 1) (by omega)).trans hT2⟩
+  have hWEx : ∀ t : Fin 2, ∃ (outBsW wbW' : List UInt8),
+      (obsW t).outs = #[outBsW] ∧ outBsW = wbW'.take outLenW ∧
+      BwenDsWorkerWitness insR[0] ((insW t)[1]'(hiW t)) wbW' := fun t => by
+    obtain ⟨outBsW, wbW', h1, h2, h3⟩ :=
+      (NativeProc.post_of_returns (hWork t)).2 (hrcW t) (hiW t)
+    rw [hSameProb t] at h3
+    exact ⟨outBsW, wbW', h1, h2, h3⟩
+  let wbW' : Fin 2 → List UInt8 := fun t => Classical.choose (Classical.choose_spec (hWEx t))
+  have hWbSpec : ∀ t : Fin 2,
+      (wbW' t).take bwenDsShardHdrBytes =
+        (insR[1].drop (bwenDsRedHdrBytes + t.val * bwenDsShardHdrBytes)).take
+          bwenDsShardHdrBytes ∧
+      BwenDsWorkerWitness insR[0] ((insW t)[1]'(hiW t)) (wbW' t) := fun t => by
+    have h1 := Classical.choose_spec (Classical.choose_spec (hWEx t))
+    have htake : (wbW' t).take bwenDsShardHdrBytes =
+        (Classical.choose (hWEx t)).take bwenDsShardHdrBytes := by
+      rw [h1.2.1, List.take_take, Nat.min_eq_left houtW64]
+    exact ⟨htake.trans (hHdrMatch t _ h1.1), h1.2.2⟩
+  obtain ⟨pws, rwsRed, _, P, _, hpBytes, hdecP, hrBytes, _⟩ :=
+    compose_workers_and_reduce hRedWit hrEx
+      (fun t => (hWbSpec t).2) (fun t => (hWbSpec t).1) hVecMatch
+  -- Compose the 3 pure observations directly through `bwen_dual_shard_reduce_sound`!
+  have ⟨hU, hT1⟩ := bwen_dual_shard_reduce_sound (T := 2) (houtW64 := houtW64)
+    hRed rfl hiR hWork hrcW hiW hSameProb hpBytes hdecP hrBytes
+    (by
+      obtain ⟨rws0, hr0, hT0⟩ := hrEx
+      have heq := bytes64_inj (hrBytes.trans hr0.symm)
+      rwa [heq])
+    hHdrMatch hVecMatch
+  have hinsR0 : insR[0] = probSb.toList := by simp [insR, sizedInputs]
+  have hinsR1 : insR[1] = redSb.toList := by simp [insR, sizedInputs]
+  have hrSb : bytes64 rwsRed = redSb.toList := hrBytes.trans hinsR1
+  have hlenR : 8 * rwsRed.length = redSb.len := by
+    have hl := congrArg List.length hrSb
+    rwa [bytes64_length_eq, SizedBytes.toList_length] at hl
+  have htolEq : rwsRed.getD 0 0#64 = tolBits :=
+    BitVec.eq_of_toNat_eq ((bytes64_word0_toNat_eq_land hrSb (by omega)).trans htol)
+  dsimp only at hU hT1
+  rw [htolEq] at hU hT1
+  exact ⟨pws, P, hpBytes.trans hinsR0, hdecP,
+    fun j => f64ValRat (((rwsRed.drop (3 + 8 * 2)).take P.p).getD j.val 0#64), hU, hT1⟩
+
+@[expose] public def sbWord64Nat (sb : SizedBytes) (k : Nat) : Nat :=
+  Nat.land (Nat.shiftRight sb.n (64 * k)) mask64
+
+@[expose] public def sbL0c1PoolM (certSb : SizedBytes) : Nat :=
+  l0c1PoolM (BitVec.ofNat 64 (sbWord64Nat certSb 3))
+
+/-- Certified Best-`M` Rashomon & `M = 1` Global Optimality for an `L0C1` proof-tree certificate
+`certSb` checked by `bwenL0CardCheckerProc` (`bwenL0CardCheckerImg`) on `probSb` producing
+attested output `outSb` (`<= std3`). -/
+@[expose] public def BwenL0C1CheckerCertified (probSb certSb outSb : SizedBytes) : Prop :=
+  ∃ (pws cws ows : List (BitVec 64))
+    (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64)
+    (poolM poolLen : Nat),
+    bytes64 pws = probSb.toList ∧
+    bytes64 cws = certSb.toList ∧
+    bytes64 ows = outSb.toList.take bwenOutHdrBytes ∧
+    cws.getD 0 0#64 = l0c1Magic ∧ cws.getD 1 0#64 = l0c1Version ∧
+    cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+    cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+    cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+    f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+    poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
+    1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+    ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+    0 < (ows.getD 5 0#64).toNat ∧
+    ∀ P : UnifiedProb, decodeProbWords pws = some P →
+      ∃ pHiWs pBetaWs : List (BitVec 64),
+        bytes64 pHiWs = (outSb.toList.drop bwenOutHdrBytes).take (8 * poolM) ∧
+        bytes64 pBetaWs =
+          (outSb.toList.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+        pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+        PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
+        let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64)
+        let compId : Fin P.p → Nat := fun j =>
+          if l0c1HasCompDist flagsBit then
+            (cws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat
+          else 0
+        let pool := decodePool P.p pHiWs pBetaWs poolLen
+        L0C1ValidProb P lam0 flagsBit nCompsBit.toNat compId ∧
+        L0C1PoolValid P lam0 flagsBit kBit.toNat (f64ValRat dminBit) compId poolM pool ∧
+        (∀ β : RVec P.p, L0C1Feas P flagsBit kBit.toNat (f64ValRat dminBit) compId β →
+          (∀ a : Nat, a < pool.len → ¬ suppEq β (pool.beta a)) →
+          pool.len = poolM ∧ 0 < poolM ∧
+            pool.pHi (poolM - 1) - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit ∧
+            unifiedL0Obj P lam0 (pool.beta (poolM - 1)) - unifiedL0Obj P lam0 β ≤
+              f64ValRat tolBit) ∧
+        (∀ a : Nat, a < pool.len →
+          ∀ β : RVec P.p, L0C1Feas P flagsBit kBit.toNat (f64ValRat dminBit) compId β →
+            suppEq β (pool.beta a) →
+            pool.pHi a - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit ∧
+              unifiedL0Obj P lam0 (pool.beta a) - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit) ∧
+        (∀ f : Fin poolM → RVec P.p,
+          (∀ i : Fin poolM, L0C1Feas P flagsBit kBit.toNat (f64ValRat dminBit) compId (f i)) →
+          (∀ i j : Fin poolM, i ≠ j → ¬ suppEq (f i) (f j)) →
+          pool.len = poolM)
+
+/-- **`O(1)` Kernel Bridge for Verified `L0C1` Proof-Tree Checker (`<= std3`):**
+Lifts `bwenL0CardCheckerProc.Returns` directly via `l0_card_checker_rashomon_sound` to
+`BwenL0C1CheckerCertified probSb certSb outSb` with ZERO byte unfolding! -/
+public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
+    {hout : outLen ≤ workLen}
+    {in0 in1 out0 probSb certSb outSb : SizedBytes}
+    (h0 : in0 = probSb) (h1 : in1 = certSb) (ho : out0 = outSb)
+    (houtHdrFit : bwenOutHdrBytes ≤ outLen)
+    (houtFit : bwenOutHdrBytes + 8 * sbL0c1PoolM certSb +
+      8 * (sbL0c1PoolM certSb * sbWord64Nat probSb 3) ≤ outLen)
+    (hret : (bwenL0CardCheckerProc workLen outLen hout).Returns
+      (sizedInputs #[in0, in1]) ⟨1#64, sizedOutputs #[out0]⟩) :
+    BwenL0C1CheckerCertified probSb certSb outSb := by
+  subst in0; subst in1; subst out0
+  have hi : 1 < (sizedInputs #[probSb, certSb]).size := by simp [sizedInputs]
+  obtain ⟨_, outBs0, wb0, houts0, houtEq0, hW0⟩ := NativeProc.post_of_returns hret
+  obtain ⟨pws, cws, ows, _, _, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, poolM, _, hpB, hcB, hows0, hcLen, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    hTolF, hTolNN, _, hMDef, hM1, hMM, _, _, _, howL, how0, _, _, _, how4, how5, how6, _,
+    hpl1, hplM, _⟩ := hW0 rfl hi
+  have hpSb : bytes64 pws = probSb.toList := by simpa [sizedInputs] using hpB
+  have hcSb : bytes64 cws = certSb.toList := by simpa [sizedInputs] using hcB
+  have houtBs0Eq : outBs0 = outSb.toList := by
+    have h1 : #[outBs0] = #[outSb.toList] := by simpa [sizedOutputs] using houts0.symm
+    exact (List.cons.inj (congrArg Array.toList h1)).1
+  have htakeHdr0 : outSb.toList.take bwenOutHdrBytes = wb0.take bwenOutHdrBytes := by
+    rw [← houtBs0Eq, houtEq0, List.take_take, Nat.min_eq_left houtHdrFit]
+  have hPoolMSb : sbL0c1PoolM certSb = poolM := by
+    have hw3 := bytes64_word_toNat_eq_land hcSb (k := 3) (by unfold l0c1HdrWords at hcLen; omega)
+    have hbv3 : cws.getD 3 0#64 = BitVec.ofNat 64 (sbWord64Nat certSb 3) := by
+      apply BitVec.eq_of_toNat_eq
+      have hlt : sbWord64Nat certSb 3 < 2 ^ 64 := by
+        unfold sbWord64Nat; rw [land_mask64]; exact Nat.mod_lt _ (by decide)
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+      exact hw3
+    rw [hMDef, ← hFlagsW, hbv3]; rfl
+  refine ⟨pws, cws, ows, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit, poolM, poolLen,
+    hpSb, hcSb, htakeHdr0 ▸ hows0, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    hTolF, hTolNN, hMDef, hM1, hMM, hpl1, hplM, howL, how0, how4, how5, fun P hdecP => ?_⟩
+  have ⟨h3lt, hpEq⟩ := decodeProbWords_p_eq hdecP
+  have hpSbEq : sbWord64Nat probSb 3 = P.p :=
+    (bytes64_word_toNat_eq_land hpSb (k := 3) h3lt).symm.trans hpEq
+  have hFitP : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen := by
+    rw [← hPoolMSb, ← hpSbEq]; exact houtFit
+  obtain ⟨outBs, ows', pHiWs, pBetaWs, tolBit', flagsBit', kBit', dminBit', nCompsBit', _,
+    poolLen', _, houts, hows', hpHi, hpBeta, _, _, _, hTolW', hFlagsW', hKW', hDmW', hNcW', _,
+    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, how6', _,
+    hpHiL, hpBetaL, _, _, hPFin, hValid, _, hPV, hDom, hPerS, hComp⟩ :=
+    l0_card_checker_rashomon_sound workLen outLen hout hi hpB hdecP hcB
+      (hMDef.trans (congrArg l0c1PoolM hFlagsW.symm)) hFitP hret rfl
+  have houtEq : outBs = outSb.toList := by
+    have h1 : #[outBs] = #[outSb.toList] := by simpa [sizedOutputs] using houts.symm
+    exact (List.cons.inj (congrArg Array.toList h1)).1
+  have howsEq : ows' = ows := bytes64_inj (hows'.trans (houtEq ▸ (htakeHdr0 ▸ hows0).symm))
+  subst howsEq
+  have hplEq : poolLen' = poolLen := by
+    have h6 : BitVec.ofNat 64 poolLen' = BitVec.ofNat 64 poolLen := how6'.symm.trans how6
+    have hm1 := hMM
+    have h1 := congrArg BitVec.toNat h6
+    unfold l0c1MaxM at hm1
+    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1
+    exact h1
+  subst hplEq
+  have hTEq : tolBit' = tolBit := hTolW'.symm.trans hTolW
+  have hFEq : flagsBit' = flagsBit := hFlagsW'.symm.trans hFlagsW
+  have hKEq : kBit' = kBit := hKW'.symm.trans hKW
+  have hDEq : dminBit' = dminBit := hDmW'.symm.trans hDmW
+  have hNEq : nCompsBit' = nCompsBit := hNcW'.symm.trans hNcW
+  subst hTEq; subst hFEq; subst hKEq; subst hDEq; subst hNEq
+  exact ⟨pHiWs, pBetaWs, houtEq ▸ hpHi, houtEq ▸ hpBeta, hpHiL, hpBetaL, hPFin,
+    hValid, hPV, hDom, hPerS, hComp⟩
+
+end MultiShardAndL0C1Bridges
+
 /-! ## 3. Deterministic Demo Problem Builders, Runners & Audit (`public meta`) -/
 
 public meta section
@@ -673,6 +983,53 @@ def mkVsolvProcExpr (workLen outLen : Nat) : MetaM Expr := do
 def mkCheckerOutProcExpr (workLen outLen : Nat := Cases.bwenOutHdrBytes) : MetaM Expr := do
   let hout ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit outLen, mkNatLit workLen])
   return mkApp3 (mkConst ``bwenCheckerOutProc) (mkNatLit workLen) (mkNatLit outLen) hout
+
+def mkDsProcExpr (procName : Name) (workLen outLen : Nat) : MetaM Expr := do
+  let hout ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit outLen, mkNatLit workLen])
+  return mkApp3 (mkConst procName) (mkNatLit workLen) (mkNatLit outLen) hout
+
+def extractReturnsOfPost (what : String) (hPost : Expr) : MetaM Expr := do
+  let_expr NativeProc.post_of_returns _ _ _ hRet := hPost.consumeMData
+    | throwError "{what}: expected NativeProc.post_of_returns, got{indentExpr hPost}"
+  return hRet
+
+def l0c1CheckerWorkBytesHost (n p poolM maxDepth : Nat) : Nat :=
+  let stride := Cases.align8 p
+  64 + poolM * 8 + poolM * p * 8 + 80 + 312 + 2 * n * 8 + p * 8 + stride +
+    maxDepth * stride + maxDepth * 8 + 16 * stride + 16 * n * 8 +
+    128 * 8 + 32 * 8 + 16 * p * 8 + 16 * 64 * 16 + p * 8 + p * 8
+
+def closeL0C1CheckerGoal (probSbE certSbE : Expr) : MetaM Expr := do
+  let (_, probBA) ← evalSizedBytes probSbE
+  let (_, certBA) ← evalSizedBytes certSbE
+  let (n, p, _) := parseProbDims probBA
+  unless certBA.size >= 64 do throwError "native_bwen_l0c1_check: cert < 64 B"
+  let flags2 := Cases.readU64LE certBA 24
+  let poolM := max 1 (((flags2 >>> 8) &&& 255).toNat)
+  let maxD := max 1 (min (p + 2) (((flags2 >>> 16) &&& 65535).toNat))
+  let workLen := max 512 (l0c1CheckerWorkBytesHost n p poolM maxD)
+  let outLen := Cases.bwenOutHdrBytes + 8 * poolM + 8 * poolM * p
+  let procE ← mkDsProcExpr ``bwenL0CardCheckerProc workLen outLen
+  let (res, hPost) ← LeanQbe.Attest.runExec procE #[probBA, certBA]
+  unless res.rc == 1 && res.outputs.size == 1 do
+    throwError "native_bwen_l0c1_check: rejected (rc={res.rc})"
+  let parts ← Tier1.PostKit.destructNativePost hPost 2 (some 1)
+  let some outSbs := parts.outSbs? | throwError "native_bwen_l0c1_check: missing out"
+  let out0E := outSbs[0]!
+  let hRet ← extractReturnsOfPost "l0c1_check" hPost
+  let sbTy := mkConst ``SizedBytes
+  let h0 := Tier1.PostKit.mkDefEqRefl sbTy parts.inSbs[0]! probSbE
+  let h1 := Tier1.PostKit.mkDefEqRefl sbTy parts.inSbs[1]! certSbE
+  let ho ← mkEqRefl out0E
+  let houtHdrFit ← mkDecideProof (← mkAppM ``LE.le #[mkConst ``bwenOutHdrBytes, mkNatLit outLen])
+  let poolME ← mkAppM ``sbL0c1PoolM #[certSbE]
+  let probPE ← mkAppM ``sbWord64Nat #[probSbE, mkNatLit 3]
+  let fitLhs ← mkAppM ``HAdd.hAdd
+    #[← mkAppM ``HAdd.hAdd #[mkConst ``bwenOutHdrBytes, ← mkAppM ``HMul.hMul #[mkNatLit 8, poolME]],
+      ← mkAppM ``HMul.hMul #[mkNatLit 8, ← mkAppM ``HMul.hMul #[poolME, probPE]]]
+  let houtFit ← mkDecideProof (← mkAppM ``LE.le #[fitLhs, mkNatLit outLen])
+  mkAppM ``Exists.intro #[out0E,
+    ← mkAppM ``bwenL0C1CheckerCertified_of_returns_eq #[h0, h1, ho, houtHdrFit, houtFit, hRet]]
 
 def closeCheckOutGoal (probSbE certSbE : Expr) (outSbE? : Option Expr := none) : MetaM Expr := do
   let (_, probBA) ← evalSizedBytes probSbE

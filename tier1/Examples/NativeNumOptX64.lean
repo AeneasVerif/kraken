@@ -7,6 +7,8 @@ module
 public import Tier1.Host.NumOptX64
 public import Examples.NativeNumOpt
 public import LeanQbe.T.Examples.NumOpt.Proc
+public import LeanQbe.T.Examples.NumOpt.Proc.DualShard
+public import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 public import LeanQbeAttest
@@ -17,6 +19,9 @@ public meta import LeanQbeAttest
 public meta import Tier1.Host.NumOptX64
 public meta import Examples.NativeNumOpt
 public meta import LeanQbe.T.Examples.NumOpt.Proc
+public meta import LeanQbe.T.Examples.NumOpt.Proc.DualShard
+public meta import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
+public meta import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
 public meta import Tier1.PostKit
 public meta import Bench.NumOpt.Cases
 
@@ -1544,5 +1549,278 @@ run_meta do
 
 
 end L0CardSection
+
+/-! # Part IV: Multi-Shard Zero-Concurrency-Axiom (`bwenDualShardImg`) & Live `L0C1` Proof-Tree
+(`bwenStage1L0CardImg` -> `bwenL0CardCheckerImg`) W^X JIT Showcase -/
+
+section Wave3MultiShardAndL0C1
+open LeanQbe.T.Examples.NumOpt.Proofs.DualShard.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
+
+public meta section
+open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
+
+/-- Execute 2 contiguous column shards `[0, p/2)` and `[p/2, p)` of `bwen_dual_shard_worker_bytes`
+(`bwenDualShardImg`) via `runExecBatch` + 1 `bwen_dual_shard_reduce_bytes` call via `runExec`,
+composing the 3 pure `_native_obs` observations through `bwen_dual_shard_reduce_sound` (`0`
+concurrency axioms!). -/
+def closeMultiShard2WayGoal (probSbE tolBitsE : Expr) : MetaM Expr := do
+  let (_, probBA) ← evalSizedBytes probSbE
+  let tolU64 ← evalBitVec64 tolBitsE
+  let tolF := Float.ofBits tolU64
+  let (n, p, ng) := NumOptDemo.parseProbDims probBA
+  unless ng == 0 && p >= 2 do
+    throwError "native_bwen_multishard_2way: expected ng = 0 and p >= 2, got ng={ng} p={p}"
+  -- Stage-1 (`0` axioms): `probeExec bwenVerifiedSolverProc` extracts `(beta[p], theta[n])`
+  let vWorkLen := max 368 (Cases.bwenVsolvWorkBytes n p ng)
+  let payloadLen := (p + n) * 8
+  let sliceLen := Cases.bwenOutHdrBytes + payloadLen
+  let auxBA := Cases.encodeBwenVsolvAuxBytes tolF 5000 true 5
+  let vProcE ← mkVsolvProcExpr vWorkLen Cases.bwenOutHdrBytes
+  let stage1 ← LeanQbe.Attest.probeExec vProcE #[probBA, auxBA] #[(0, 0, sliceLen)]
+  unless stage1.rc == 1 && stage1.outputs.size == 1 do
+    throwError "native_bwen_multishard_2way: Stage-1 solver failed (rc={stage1.rc})"
+  let betaThetaBA := stage1.outputs[0]!.extract Cases.bwenOutHdrBytes sliceLen
+  -- Stage-2A (`2` pure `_native_obs`): parallel 2-way contiguous shards `[0, p/2)` and `[p/2, p)`
+  let mid := p / 2
+  let modeFlag := Cases.bwenDsFlagColMode
+  let req0BA := Cases.encodeBwenDualShardReq 0 (UInt64.ofNat mid) modeFlag 0.0 betaThetaBA
+  let req1BA :=
+    Cases.encodeBwenDualShardReq (UInt64.ofNat mid) (UInt64.ofNat p) modeFlag 0.0 betaThetaBA
+  let wLenW := Cases.bwenDualShardWorkerWorkBytes (max mid (p - mid)) modeFlag
+  let outLenW := 64
+  let workerProcE ← mkDsProcExpr ``bwenDualShardWorkerProc wLenW outLenW
+  let wRes ← LeanQbe.Attest.runExecBatch workerProcE #[#[probBA, req0BA], #[probBA, req1BA]]
+  unless wRes.size == 2 && wRes[0]!.1.rc == 1 && wRes[1]!.1.rc == 1 &&
+      wRes[0]!.1.outputs.size == 1 && wRes[1]!.1.outputs.size == 1 do
+    throwError "native_bwen_multishard_2way: shard workers failed"
+  let hdr0BA := wRes[0]!.1.outputs[0]!
+  let hdr1BA := wRes[1]!.1.outputs[0]!
+  -- Stage-2B (`1` pure `_native_obs`): `bwen_dual_shard_reduce_bytes` over the 2 shard headers
+  let redBA := Cases.encodeBwenDualShardReduce tolF modeFlag #[hdr0BA, hdr1BA] betaThetaBA
+  let wLenR := Cases.bwenDualShardReduceWorkBytes n
+  let outLenR := 64
+  let reduceProcE ← mkDsProcExpr ``bwenDualShardReduceProc wLenR outLenR
+  let (rRed, hPostRed) ← LeanQbe.Attest.runExec reduceProcE #[probBA, redBA]
+  unless rRed.rc == 1 && rRed.outputs.size == 1 do
+    throwError "native_bwen_multishard_2way: reducer rejected (rc={rRed.rc})"
+  let pW0 ← Tier1.PostKit.destructNativePost wRes[0]!.2 2 (some 1)
+  let pW1 ← Tier1.PostKit.destructNativePost wRes[1]!.2 2 (some 1)
+  let pRed ← Tier1.PostKit.destructNativePost hPostRed 2 (some 1)
+  let some outW0Sbs := pW0.outSbs? | throwError "missing worker 0 output"
+  let some outW1Sbs := pW1.outSbs? | throwError "missing worker 1 output"
+  let outW0E := outW0Sbs[0]!
+  let outW1E := outW1Sbs[0]!
+  let req0SbE := pW0.inSbs[1]!
+  let req1SbE := pW1.inSbs[1]!
+  let redSbE := pRed.inSbs[1]!
+  let hRetRed ← extractReturnsOfPost "reduce" hPostRed
+  let hRetW0 ← extractReturnsOfPost "worker0" wRes[0]!.2
+  let hRetW1 ← extractReturnsOfPost "worker1" wRes[1]!.2
+  let houtW64 ← mkDecideProof
+    (← mkAppM ``LE.le #[mkConst ``bwenDsShardHdrBytes, mkNatLit outLenW])
+  let sbTy := mkConst ``SizedBytes
+  let natTy := mkConst ``Nat
+  let hR0 := Tier1.PostKit.mkDefEqRefl sbTy pRed.inSbs[0]! probSbE
+  let hR1 ← mkEqRefl redSbE
+  let hW0_0 := Tier1.PostKit.mkDefEqRefl sbTy pW0.inSbs[0]! probSbE
+  let hW0_1 ← mkEqRefl req0SbE
+  let hW1_0 := Tier1.PostKit.mkDefEqRefl sbTy pW1.inSbs[0]! probSbE
+  let hW1_1 ← mkEqRefl req1SbE
+  let lhsTol := mkApp2 (mkConst ``Nat.land)
+    (mkApp (mkConst ``SizedBytes.n) redSbE) (mkConst ``mask64)
+  let rhsTol := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 64) tolBitsE
+  let htol := Tier1.PostKit.mkDefEqRefl natTy lhsTol rhsTol
+  let lhsT2 := mkApp2 (mkConst ``Nat.land)
+    (mkApp2 (mkConst ``Nat.shiftRight) (mkApp (mkConst ``SizedBytes.n) redSbE) (mkNatLit 64))
+    (mkConst ``mask64)
+  let hT2 := Tier1.PostKit.mkDefEqRefl natTy lhsT2 (mkNatLit 2)
+  let hOutW0Len ← mkDecideProof
+    (← mkAppM ``LE.le #[mkNatLit 64, mkApp (mkConst ``SizedBytes.len) outW0E])
+  let hOutW1Len ← mkDecideProof
+    (← mkAppM ``LE.le #[mkNatLit 64, mkApp (mkConst ``SizedBytes.len) outW1E])
+  let hRedHdrFit ← mkDecideProof
+    (← mkAppM ``LE.le #[mkNatLit 152, mkApp (mkConst ``SizedBytes.len) redSbE])
+  let mkSlice (sbE : Expr) (offE lenE : Expr) : Expr :=
+    mkApp3 (mkConst ``natSlice) (mkApp (mkConst ``SizedBytes.n) sbE) offE lenE
+  let hHdr0 := Tier1.PostKit.mkDefEqRefl natTy
+    (mkSlice outW0E (mkNatLit 0) (mkNatLit 64))
+    (mkSlice redSbE (mkNatLit 24) (mkNatLit 64))
+  let hHdr1 := Tier1.PostKit.mkDefEqRefl natTy
+    (mkSlice outW1E (mkNatLit 0) (mkNatLit 64))
+    (mkSlice redSbE (mkNatLit 88) (mkNatLit 64))
+  let redVecLenE ← mkAppM ``HSub.hSub #[mkApp (mkConst ``SizedBytes.len) redSbE, mkNatLit 152]
+  let reqVecRhsE ← mkAppM ``HAdd.hAdd #[mkNatLit 32, redVecLenE]
+  let hVec0Len := Tier1.PostKit.mkDefEqRefl natTy
+    (mkApp (mkConst ``SizedBytes.len) req0SbE) reqVecRhsE
+  let hVec1Len := Tier1.PostKit.mkDefEqRefl natTy
+    (mkApp (mkConst ``SizedBytes.len) req1SbE) reqVecRhsE
+  let redVecSliceE := mkSlice redSbE (mkNatLit 152) redVecLenE
+  let hVec0 := Tier1.PostKit.mkDefEqRefl natTy
+    (mkSlice req0SbE (mkNatLit 32) redVecLenE) redVecSliceE
+  let hVec1 := Tier1.PostKit.mkDefEqRefl natTy
+    (mkSlice req1SbE (mkNatLit 32) redVecLenE) redVecSliceE
+  mkAppM ``bwenProbOptCertified_of_dual_shard_2way_returns
+    #[houtW64, hR0, hR1, hW0_0, hW0_1, hW1_0, hW1_1, htol, hT2,
+      hOutW0Len, hOutW1Len, hRedHdrFit, hHdr0, hHdr1, hVec0Len, hVec1Len, hVec0, hVec1,
+      hRetRed, hRetW0, hRetW1]
+
+private def s1FastWorkBytes (n p kMax poolM : Nat) : Nat :=
+  let ps := Cases.align8 p
+  let sz0 := 64 + p * 8 + poolM * 16 +
+    Cases.align8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1296 + 7 * p * 8
+  let szGram := 2 * p * p * 8
+  let szSos := 4 * Cases.align8 (p * 4) + Cases.align8 ((p + 1) * 4)
+  let szRest := 5 * n * 8 + 16 * p * 8 + szSos + 5 * ps +
+    15 * 64 * 8 + 2 * 64 * 64 * 8 +
+    68 * 8 + 64 * 8 + 64 * 4 + 32 +
+    7 * 66 * 8 + 16 * 66 * 8 +
+    131072 * 56 + 131072 * 16 + 524288 * 8
+  sz0 + szGram + szRest
+
+private def encodeStage1FastEmitCfg (tolRel : Float) (maxNodes kCap poolM : Nat) : ByteArray :=
+  Id.run do
+    -- flags = SCREEN(1) | REL_TOL(4) | GRAM(8) | STRONG(16) | EMIT_L0C1(128) = 157
+    let flags : UInt64 := 1 ||| 4 ||| 8 ||| 16 ||| 128
+    let mut ba := ByteArray.emptyWithCapacity 56
+    ba := Cases.pushF64LE ba tolRel
+    ba := Cases.pushU64LE ba (UInt64.ofNat maxNodes)
+    ba := Cases.pushU64LE ba flags
+    ba := Cases.pushU64LE ba (UInt64.ofNat kCap)
+    ba := Cases.pushU64LE ba (UInt64.ofNat poolM)
+    ba := Cases.pushU64LE ba (UInt64.ofNat (10000 * 1000))
+    ba := Cases.pushU64LE ba 0
+    return ba
+
+/-- Run untrusted `bwenStage1L0CardImg` natively (`0` axioms) on `demoBeersLawProbBA` (`20×10`,
+Top-5 Rashomon `‖β‖₀ ≤ 3, M = 5, lam0 = 0`) to emit a compact `L0C1` binary proof tree! -/
+def emitBeersLawStage1L0C1CertBA : IO ByteArray := do
+  let some solveOff := bwenStage1L0CardImg.entry? "bwen_l0_card_fast_solve_bytes"
+    | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_fast_solve_bytes")
+  let s1Code ← LeanQbe.Native.Code.load .x86_64 bwenStage1L0CardImg.text
+  let (n, p, kCap, poolM) := (20, 10, 3, 5)
+  let cfgBA := encodeStage1FastEmitCfg 1e-6 50000 kCap poolM
+  let baseWork := s1FastWorkBytes n p kCap poolM
+  let totalWork := baseWork + 32 * 1024 * 1024
+  LeanQbe.Native.RoBuf.withLoaded demoBeersLawProbBA fun probRo =>
+    LeanQbe.Native.RoBuf.withLoaded cfgBA fun cfgRo =>
+      LeanQbe.Native.WorkBuf.withAlloc totalWork fun work1 => do
+        let args : Array LeanQbe.Native.WorkArg :=
+          #[.roPtr 0, .roLen 0, .roPtr 1, .roLen 1, .workPtr 0, .workLen 0]
+        let res1 ← s1Code.runWithRoAndWork solveOff #[probRo, cfgRo] #[work1] #[] args
+        unless res1.rc == 1 do
+          throw (IO.userError s!"Stage-1 L0CardFast solve failed (rc={res1.rc})")
+        let szBA ← work1.read baseWork 8
+        let certBytes := (Cases.readU64LE szBA 0).toNat
+        unless certBytes >= 64 && baseWork + 8 + certBytes <= totalWork do
+          throw (IO.userError s!"Invalid emitted L0C1 cert size ({certBytes})")
+        work1.read (baseWork + 8) certBytes
+
+end
+
+elab "native_bwen_multishard_2way" : tactic => withMainContext do
+  let goal ← instantiateMVars (← getMainTarget)
+  let (``NumOptDemo.BwenProbOptCertified, #[probSbE, tolBitsE]) := goal.getAppFnArgs
+    | throwError "native_bwen_multishard_2way: expected `BwenProbOptCertified probSb tolBits`"
+  closeMainGoal `native_bwen_multishard_2way (← closeMultiShard2WayGoal probSbE tolBitsE)
+
+elab "native_bwen_l0c1_check" : tactic => withMainContext do
+  let goal ← instantiateMVars (← getMainTarget)
+  let (``Exists, #[_, lam]) := goal.getAppFnArgs
+    | throwError "native_bwen_l0c1_check: expected `∃ outSb, BwenL0C1CheckerCertified ...`"
+  let body := match lam with | .lam _ _ b _ => b | _ => lam
+  let (``BwenL0C1CheckerCertified, #[probSbE, certSbE, _]) := body.getAppFnArgs
+    | throwError "native_bwen_l0c1_check: expected `∃ outSb, BwenL0C1CheckerCertified ...`"
+  closeMainGoal `native_bwen_l0c1_check (← closeL0C1CheckerGoal probSbE certSbE)
+
+elab "demo_beers_stage1_l0c1_cert_sb%" : term => do
+  let certBA ← emitBeersLawStage1L0C1CertBA
+  return Tier1.PostKit.mkSbLit certBA
+
+@[expose] public section
+
+/-- Compact `L0C1` proof-tree certificate emitted live by `bwenStage1L0CardImg` on
+`demoBeersLawProbSb` (`20×10` Beer-Lambert Top-5 Rashomon `‖β‖₀ ≤ 3, M = 5`). -/
+def demoBeersStage1L0C1CertSb : SizedBytes := demo_beers_stage1_l0c1_cert_sb%
+
+end
+
+public section
+
+/-- **Zero-Concurrency-Axiom 2-Way Multi-Shard Attested Theorem (`<= std3 + 3 _native_obs`):**
+Executes 2 contiguous column shards `[0, 4)` and `[4, 8)` of `bwen_dual_shard_worker_bytes`
+(`bwenDualShardImg`) concurrently via `runExecBatch` + 1 `bwen_dual_shard_reduce_bytes` call via
+`runExec`, composing the 3 pure `_native_obs` observations through `bwen_dual_shard_reduce_sound`
+into a single kernel-checked `UnifiedProb` optimality theorem with **ZERO concurrency axioms**! -/
+public theorem bwen_lasso_multishard_2way_certified :
+    NumOptDemo.BwenProbOptCertified demoLassoProbSb tol1e10Bits := by
+  native_bwen_multishard_2way
+
+/-- **Live Verified `L0C1` Proof-Tree Attested Theorem (`<= std3 + 1 _native_obs`):**
+Executes `bwenL0CardCheckerImg` (`bwen_l0_card_check_bytes`) live via W^X `mmap` on the compact
+`L0C1` binary proof tree emitted by `bwenStage1L0CardImg` on the `20×10` Beer-Lambert spectral
+unmixing instance, certifying exact Top-5 Rashomon global optimality! -/
+public theorem l0_card_l0c1_checker_beers_law_attested :
+    ∃ outSb : SizedBytes,
+      BwenL0C1CheckerCertified demoBeersLawProbSb demoBeersStage1L0C1CertSb outSb := by
+  native_bwen_l0c1_check
+
+end
+
+open LeanQbe.T.Native.Std3Guard in
+run_meta do
+  let isNatObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 &&
+    (n.toString.splitOn "_native_obs_unpinned").length == 1
+  let isIntObs (n : Name) : Bool :=
+    (n.toString.splitOn "_interp_obs").length > 1
+
+  -- Verify exact `_native_obs` counts & zero concurrency axioms
+  let axsShard ← collectAxioms ``bwen_lasso_multishard_2way_certified
+  let natShard := axsShard.filter isNatObs
+  unless natShard.size == 3 && !axsShard.any isIntObs do
+    throwError "bwen_lasso_multishard_2way_certified: expected 3 _native_obs, got {axsShard}"
+  for ax in axsShard do
+    unless isNatObs ax || allowedStd3Axioms.contains ax do
+      throwError "bwen_lasso_multishard_2way_certified: unexpected axiom {ax}"
+
+  let axsL0c1 ← collectAxioms ``l0_card_l0c1_checker_beers_law_attested
+  let natL0c1 := axsL0c1.filter isNatObs
+  unless natL0c1.size == 1 && !axsL0c1.any isIntObs do
+    throwError "l0_card_l0c1_checker_beers_law_attested: expected 1 _native_obs, got {axsL0c1}"
+  for ax in axsL0c1 do
+    unless isNatObs ax || allowedStd3Axioms.contains ax do
+      throwError "l0_card_l0c1_checker_beers_law_attested: unexpected axiom {ax}"
+
+  -- Probe live L0C1 output header stats & total shared W^X image count (`6` verified images)
+  let (_, certBA) ← evalSizedBytes (mkConst ``demoBeersStage1L0C1CertSb)
+  let flags2 := Cases.readU64LE certBA 24
+  let poolM := max 1 (((flags2 >>> 8) &&& 255).toNat)
+  let maxD := max 1 (min 12 (((flags2 >>> 16) &&& 65535).toNat))
+  let wLen := max 512 (l0c1CheckerWorkBytesHost 20 10 poolM maxD)
+  let procE ← mkDsProcExpr ``bwenL0CardCheckerProc wLen 64
+  let rChk ← LeanQbe.Attest.probeExec procE #[demoBeersLawProbBA, certBA] #[(0, 0, 64)]
+  unless rChk.rc == 1 && rChk.outputs.size == 1 do
+    throwError "L0C1 probe failed (rc={rChk.rc})"
+  let hdr := rChk.outputs[0]!
+  let leaves := Cases.readU64LE hdr 40
+  let plen := Cases.readU64LE hdr 48
+  let pHi := Cases.readF64LE hdr 16
+  let gapHi := Cases.readF64LE hdr 24
+  if LeanQbe.Native.hostArch? == some .x86_64 then
+    unless rChk.mechanism == .native .x86_64 do
+      throwError "expected .native .x86_64 for bwenL0CardCheckerImg, got {repr rChk.mechanism}"
+    let imgs ← LeanQbe.Attest.loadedImages
+    unless imgs == 6 do
+      throwError "expected 6 shared W^X images (+DualShard +L0CardChecker), got {imgs}"
+
+  IO.println ("NativeNumOptX64/Wave3 (multishard_2way_obs=" ++ s!"{natShard.size}" ++
+    s!", l0c1_cert_bytes={certBA.size}, l0c1_leaves={leaves}, l0c1_pool={plen}/{poolM}" ++
+    s!", l0c1_pHi={pHi}, l0c1_gapHi={gapHi}, shared_mmap_images=6) -> PASS")
+
+#print axioms bwen_lasso_multishard_2way_certified
+#print axioms l0_card_l0c1_checker_beers_law_attested
+
+end Wave3MultiShardAndL0C1
 
 end Examples.NativeNumOptX64
