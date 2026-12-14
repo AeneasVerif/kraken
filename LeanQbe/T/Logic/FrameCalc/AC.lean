@@ -586,7 +586,7 @@ sub-argument at `.default` transparency, recursing structurally on nested `Mem �
 like `WithDom` / `OptDom` up to `depth`); only pure value arguments (e.g. `id (id pk)` vs `pk`,
 `BitVec.toNat 1` vs `1`, `(Ws6.lens …).set` vs `Ws6.set`) may use a heartbeat-bounded `.default`
 check. -/
-private partial def sameHeadArgsDefEqBounded? (li rj : Expr) (argBudget : Nat := 10000)
+private partial def sameHeadArgsDefEqBounded? (li rj : Expr) (argBudget : Nat := 25000)
     (depth : Nat := 4) : MetaM Bool := do
   let lW := (← whnfRZeta li).cleanupAnnotations.headBeta
   let rW := (← whnfRZeta rj).cleanupAnnotations.headBeta
