@@ -9,6 +9,8 @@ public import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import Kraken.Separation
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.FcFieldsExt
 
@@ -40,38 +42,25 @@ public section
 
 theorem bv32_sw64_mul48 (x : BitVec 32) :
     BitVec.setWidth 64 x * 48#64 = BitVec.ofNat 64 (48 * x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  have hx := x.isLt
-  rw [BitVec.toNat_mul, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (show x.toNat < 2 ^ 64 by omega),
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat, show (48 : Nat) % 2 ^ 64 = 48 from rfl,
-    Nat.mul_comm]
+  wnf_omega
 
 theorem bv64_shl_small_eq {x : BitVec 32} (hx : x.toNat < 64) :
     (1#64 : BitVec 64) <<< ((BitVec.setWidth 64 x).toNat % 64) =
       1#64 <<< BitVec.ofNat 64 x.toNat := by
-  have h1 : (BitVec.setWidth 64 x).toNat % 64 = x.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (show x.toNat < 2 ^ 64 by omega),
-      Nat.mod_eq_of_lt hx]
-  have h2 : (BitVec.ofNat 64 x.toNat).toNat = x.toNat := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [h1, BitVec.shiftLeft_eq', h2]
+  rw [BitVec.shiftLeft_eq']; congr 1; wnf_omega
 
-theorem bv8_setWidth_eq (x : BitVec 32) : BitVec.setWidth 8 x = BitVec.ofNat 8 x.toNat :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat])
+theorem bv8_setWidth_eq (x : BitVec 32) : BitVec.setWidth 8 x = BitVec.ofNat 8 x.toNat := by
+  wnf_omega
 
-theorem bv16_setWidth_eq (x : BitVec 32) : BitVec.setWidth 16 x = BitVec.ofNat 16 x.toNat :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat])
+theorem bv16_setWidth_eq (x : BitVec 32) : BitVec.setWidth 16 x = BitVec.ofNat 16 x.toNat := by
+  wnf_omega
 
-theorem bv32_shl_one_eq (x : BitVec 32) : 1#32 <<< x = BitVec.ofNat 32 (1 <<< x.toNat) :=
-  BitVec.eq_of_toNat_eq (by
-    rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      BitVec.toNat_ofNat])
+theorem bv32_shl_one_eq (x : BitVec 32) : 1#32 <<< x = BitVec.ofNat 32 (1 <<< x.toNat) := by
+  wnf_omega
 
 theorem bv32_shl_mod32_eq {k : Nat} (hk : k < 32) :
     (1#32 : BitVec 32) <<< (k % 32) = BitVec.ofNat 32 (1 <<< k) := by
-  rw [Nat.mod_eq_of_lt hk]
-  exact BitVec.eq_of_toNat_eq (by
-    rw [BitVec.toNat_shiftLeft, show (1#32 : BitVec 32).toNat = 1 from rfl, BitVec.toNat_ofNat])
+  rw [Nat.mod_eq_of_lt hk]; wnf_omega
 
 theorem heapMem_update_hdr {st : HeapState} {h : BitVec 64} {hdr' : C0HeapHdr}
     {P : Mem 64 → Prop} {m : Mem 64} (hha : h = st.hdrAddr)
@@ -98,15 +87,11 @@ theorem heapMem_update_hdr {st : HeapState} {h : BitVec 64} {hdr' : C0HeapHdr}
 
 private theorem bv64_add_ofNat_toNat {a : BitVec 64} {k : Nat} (h : a.toNat + k < 2 ^ 64) :
     (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)]
+  wnf_omega
 
 private theorem pageState_eq_free_of_ne {s : BitVec 8} (hle : s.toNat ≤ 3)
     (h0 : s ≠ pageInterior) (h2 : s ≠ pageLarge) (h3 : s ≠ pageSlab) : s = pageFree := by
-  have hn0 : s.toNat ≠ 0 := fun h => h0 (BitVec.eq_of_toNat_eq h)
-  have hn2 : s.toNat ≠ 2 := fun h => h2 (BitVec.eq_of_toNat_eq h)
-  have hn3 : s.toNat ≠ 3 := fun h => h3 (BitVec.eq_of_toNat_eq h)
-  exact BitVec.eq_of_toNat_eq (show s.toNat = 1 by omega)
+  unfold pageInterior pageLarge pageSlab pageFree at *; wnf_omega
 
 theorem layoutWf_numPages_le_max {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) : st.numPages ≤ maxPages :=
@@ -155,20 +140,7 @@ theorem initPad_add_align16 {poolBase : BitVec 64}
 theorem initPad_add_ne_zero {poolBase : BitVec 64}
     (hfit : poolBase.toNat + initPad poolBase < 2 ^ 64) :
     poolBase + BitVec.ofNat 64 (initPad poolBase) ≠ 0#64 := by
-  intro hz
-  have hto := congrArg BitVec.toNat hz
-  rw [initPad_add_toNat hfit] at hto
-  have h0 : (0#64 : BitVec 64).toNat = 0 := rfl
-  rw [h0] at hto
-  unfold initPad at hto
-  split at hto
-  · omega
-  · rename_i hne
-    have hpos : 0 < poolBase.toNat := by
-      cases h : poolBase.toNat with
-      | zero => exact absurd (BitVec.eq_of_toNat_eq (by simpa using h)) hne
-      | succ _ => omega
-    omega
+  unfold initPad at *; split at * <;> wnf_omega
 
 theorem calcNumPages_pos {poolBase : BitVec 64} {poolCap : Nat}
     (hmin : initPad poolBase + heapBytes + pageStride ≤ poolCap) :
@@ -241,14 +213,8 @@ theorem layoutWf_dataBase_ge_336 {st : HeapState} {h poolBase : BitVec 64} {pool
   have hdb := layoutWf_dataBase_toNat hw
   have hnz := layoutWf_hdrAddr_ne_zero hw
   have hal := layoutWf_hdrAddr_align16 hw
-  have hge16 : 16 ≤ h.toNat := by
-    have hpos : 0 < h.toNat := by
-      cases hh : h.toNat with
-      | zero => exact absurd (BitVec.eq_of_toNat_eq (by simpa using hh)) hnz
-      | succ _ => omega
-    omega
   have hnp1 : 1 ≤ st.numPages := hw.2.2.2.2.2.2.2.2.1
-  unfold heapBytes metaBytes at hdb; omega
+  unfold heapBytes metaBytes at hdb; wnf_omega
 
 theorem layoutWf_dataBase_align16 {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) : st.dataBase.toNat % 16 = 0 := by
@@ -273,18 +239,14 @@ theorem layoutWf_pageAddr_toNat {st : HeapState} {h poolBase : BitVec 64} {poolC
 
 theorem pageAddr_add (st : HeapState) (pidx d : Nat) :
     st.pageAddr (pidx + d) = st.pageAddr pidx + BitVec.ofNat 64 (d * pageSize) := by
-  unfold HeapState.pageAddr
-  rw [Nat.add_mul, BitVec.ofNat_add, BitVec.add_assoc]
+  unfold HeapState.pageAddr pageSize; wnf_omega
 
 theorem layoutWf_pageAddr_ne_zero {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) {pidx : Nat} (hp : pidx ≤ st.numPages) :
     st.pageAddr pidx ≠ 0#64 := by
-  intro hz
-  have hto := congrArg BitVec.toNat hz
-  rw [layoutWf_pageAddr_toNat hw hp] at hto
-  have h336 := layoutWf_dataBase_ge_336 hw
-  have h0 : (0#64 : BitVec 64).toNat = 0 := rfl
-  omega
+  have := layoutWf_pageAddr_toNat hw hp
+  have := layoutWf_dataBase_ge_336 hw
+  wnf_omega
 
 theorem layoutWf_pageAddr_align16 {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) {pidx : Nat} (hp : pidx ≤ st.numPages) :
@@ -712,25 +674,15 @@ theorem pageAddr_decode {st : HeapState} {h poolBase : BitVec 64} {poolCap idx :
     ((st.pageAddr idx).toNat - st.dataBase.toNat) &&& pageMask = 0 := by
   have hpa := layoutWf_pageAddr_toNat hw (Nat.le_of_lt hidx)
   have hde := layoutWf_dataEnd_toNat hw
-  have hoff : (st.pageAddr idx).toNat - st.dataBase.toNat = idx * 4096 := by
-    rw [hpa]; unfold pageSize; omega
-  refine ⟨by rw [hpa]; omega, by rw [hpa, hde]; unfold pageSize; omega,
-    by rw [hoff, Nat.shiftRight_eq_div_pow]; unfold pageShift; omega, ?_⟩
-  rw [hoff]; unfold pageMask
-  rw [show (4095 : Nat) = 2 ^ 12 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
+  unfold pageSize pageShift pageMask at *; wnf_bv
 
 private theorem pageAddr_ne_po {st : HeapState} {h poolBase : BitVec 64} {poolCap idx : Nat}
     {p : BitVec 64} (hw : st.LayoutWf h poolBase poolCap) (hidx : idx < st.numPages)
     (hrange : st.dataBase.toNat ≤ p.toNat ∧ p.toNat < st.dataEnd.toNat)
     (hpeq : p ≠ st.pageAddr idx) (heq : (p.toNat - st.dataBase.toNat) >>> pageShift = idx) :
-    (p.toNat - st.dataBase.toNat) &&& pageMask ≠ 0 := fun hpo0 => hpeq (BitVec.eq_of_toNat_eq (by
+    (p.toNat - st.dataBase.toNat) &&& pageMask ≠ 0 := by
   have hpa := layoutWf_pageAddr_toNat hw (Nat.le_of_lt hidx)
-  have hdiv : (p.toNat - st.dataBase.toNat) / 4096 = idx := by
-    rwa [Nat.shiftRight_eq_div_pow] at heq
-  have hmod : (p.toNat - st.dataBase.toNat) % 4096 = 0 := by
-    unfold pageMask at hpo0
-    rwa [show (4095 : Nat) = 2 ^ 12 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod] at hpo0
-  rw [hpa]; unfold pageSize; omega))
+  unfold pageSize pageShift pageMask at *; wnf_omega
 
 theorem liveAt_pageAddr_of_nonlive {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) {pidx : Nat} (hp : pidx < st.numPages)
@@ -879,10 +831,9 @@ theorem all_nonlive_of_liveAt_empty {st : HeapState} {h poolBase : BitVec 64} {p
     dsimp only at hval
     have hoff : p.toNat - st.dataBase.toNat = i * 4096 + s * slabStride sc := by omega
     have hidx_eq : (p.toNat - st.dataBase.toNat) >>> pageShift = i := by
-      rw [hoff, Nat.shiftRight_eq_div_pow]; unfold pageShift; omega
+      unfold pageShift; wnf_omega
     have hpo_eq : (p.toNat - st.dataBase.toNat) &&& pageMask = s * slabStride sc := by
-      rw [hoff]; unfold pageMask
-      rw [show (4095 : Nat) = 2 ^ 12 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
+      unfold pageMask; wnf_omega
     rw [hidx_eq, hpo_eq, List.getElem?_eq_getElem hi, ← getD_eq_getElem_pm st.pages hi] at hval
     dsimp only at hval
     have hfree_f : (st.pages.getD i default).isSlotFree s = false := hs_false
@@ -982,28 +933,7 @@ theorem shiftLeft_one_eq_pow (k : Nat) : 1 <<< k = 2 ^ k := by
 
 private theorem nat_xor_one_eq (q : Nat) :
     q ^^^ 1 = if q % 2 = 0 then q + 1 else q - 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro b
-  rw [Nat.testBit_xor]
-  cases b with
-  | zero =>
-    rw [show Nat.testBit 1 0 = true from rfl]
-    simp only [Nat.testBit_zero]
-    by_cases hpar : q % 2 = 0
-    · simp only [hpar, ↓reduceIte]
-      have h1 : (q + 1) % 2 = 1 := by omega
-      simp [h1]
-    · simp only [hpar, ↓reduceIte]
-      have h1 : q % 2 = 1 := by omega
-      have h2 : (q - 1) % 2 = 0 := by omega
-      simp [h1, h2]
-  | succ b =>
-    rw [show Nat.testBit 1 (b + 1) = false from by
-      apply Nat.testBit_lt_two_pow
-      have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) (by omega : 1 ≤ b + 1); omega]
-    simp only [Bool.bne_false, Nat.testBit_succ]
-    have hdiv : (if q % 2 = 0 then q + 1 else q - 1) / 2 = q / 2 := by split <;> omega
-    rw [hdiv]
+  wnf_bv
 
 private theorem nat_shiftLeft_xor (a b k : Nat) :
     (a <<< k) ^^^ (b <<< k) = (a ^^^ b) <<< k := by
@@ -1839,15 +1769,7 @@ theorem free_plus_nonfree_le_length {pages : List C0PageMeta} (hbw : PagesBlockW
 /-- Cast equivalence `(BitVec.setWidth 32 x = BitVec.ofNat 32 k) ↔ (x = BitVec.ofNat 8 k)`. -/
 theorem bv8_sw32_eq_iff {x : BitVec 8} {k : Nat} (hk : k < 256) :
     BitVec.setWidth 32 x = BitVec.ofNat 32 k ↔ x = BitVec.ofNat 8 k := by
-  constructor <;> intro h
-  · apply BitVec.eq_of_toNat_eq
-    have h1 := congrArg BitVec.toNat h
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)), Nat.mod_eq_of_lt (by omega)] at h1
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]; exact h1
-  · rw [h]; apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk,
-      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  wnf_bv
 
 /-- Decode in-bounds pointer `p` into 32-bit `(page_idx, page_off)` and reconstruct `p`. -/
 theorem heapState_decode_ptr {st : HeapState} {h poolBase p : BitVec 64} {poolCap : Nat}
@@ -1860,41 +1782,20 @@ theorem heapState_decode_ptr {st : HeapState} {h poolBase p : BitVec 64} {poolCa
     pidxBv.toNat < st.numPages ∧
     poBv.toNat < Spec.pageSize ∧
     st.pageAddr pidxBv.toNat + BitVec.ofNat 64 poBv.toNat = p := by
-  have hplen := layoutWf_pages_len hlay
   have hnp_max := layoutWf_numPages_le_max hlay
   have hde := layoutWf_dataEnd_toNat hlay
-  have hoff_toNat : (p - st.hdr.data_base).toNat = p.toNat - st.dataBase.toNat :=
-    BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hin.1)
-  have hoff_lt : p.toNat - st.dataBase.toNat < Spec.pageSize * st.numPages := by omega
-  have hp_div : (p.toNat - st.dataBase.toNat) >>> pageShift < st.numPages := by
-    rw [Nat.shiftRight_eq_div_pow]; unfold pageShift Spec.pageSize at *; omega
   have hpidx : (BitVec.setWidth 32 ((p - st.hdr.data_base) >>> 12)).toNat =
       (p.toNat - st.dataBase.toNat) >>> pageShift := by
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, hoff_toNat]
-    have hlt' : (p.toNat - st.dataBase.toNat) >>> 12 < 2 ^ 32 := by
-      unfold pageShift at hp_div; unfold maxPages at hnp_max; omega
-    rw [Nat.mod_eq_of_lt hlt']; rfl
-  have hlt4096 : (p.toNat - st.dataBase.toNat) &&& 4095 < 4096 := by
-    rw [show (4095 : Nat) = 2 ^ 12 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
+    unfold HeapState.dataBase pageShift Spec.pageSize maxPages at *; wnf_omega
   have hpo : (BitVec.setWidth 32 ((p - st.hdr.data_base) &&& 4095#64)).toNat =
       (p.toNat - st.dataBase.toNat) &&& pageMask := by
-    rw [BitVec.toNat_setWidth, BitVec.toNat_and, hoff_toNat,
-      show (4095#64 : BitVec 64).toNat = 4095 from rfl, Nat.mod_eq_of_lt (by omega)]; rfl
-  refine ⟨hpidx, hpo, by rw [hpidx]; exact hp_div, by rw [hpo]; exact hlt4096, ?_⟩
-  apply BitVec.eq_of_toNat_eq
+    unfold HeapState.dataBase pageMask at *; wnf_omega
+  have hp_div : (p.toNat - st.dataBase.toNat) >>> pageShift < st.numPages := by
+    unfold pageShift Spec.pageSize at *; wnf_omega
   have hpa := layoutWf_pageAddr_toNat hlay
-    (pidx := (BitVec.setWidth 32 ((p - st.hdr.data_base) >>> 12)).toNat)
-    (by rw [hpidx]; exact Nat.le_of_lt hp_div)
-  have hdiv : (BitVec.setWidth 32 ((p - st.hdr.data_base) >>> 12)).toNat =
-      (p.toNat - st.dataBase.toNat) / 4096 := by
-    rw [hpidx, Nat.shiftRight_eq_div_pow]; rfl
-  have hmod : (BitVec.setWidth 32 ((p - st.hdr.data_base) &&& 4095#64)).toNat =
-      (p.toNat - st.dataBase.toNat) % 4096 := by
-    rw [hpo]; unfold pageMask
-    rw [show (4095 : Nat) = 2 ^ 12 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
-  rw [BitVec.toNat_add, hpa, BitVec.toNat_ofNat]
-  unfold Spec.pageSize at *; have := p.isLt
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    (pidx := (BitVec.setWidth 32 ((p - st.hdr.data_base) >>> 12)).toNat) (by omega)
+  refine ⟨hpidx, hpo, by omega, by unfold pageMask Spec.pageSize at *; wnf_omega, ?_⟩
+  unfold HeapState.dataBase pageShift pageMask Spec.pageSize at *; wnf_omega
 
 /-- Split `(heapMem st ⋆ P) m` to expose `bytes h st.hdr.toBytes` at the front. -/
 theorem heapMem_split_hdr {st : HeapState} {h : BitVec 64} {P : Mem 64 → Prop} {m : Mem 64}

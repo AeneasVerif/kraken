@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0HwDecodeBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ProofKit
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Baochip-1x `boot0` Silicon `AuditCaveats` Discharge
@@ -236,32 +238,17 @@ private def isSmodeCsrNat (w : Nat) : Bool :=
   let f3 := (w / 4096) % 8
   (w % 128 == 0x73) && !(f3 == 0 || f3 == 4) && ((w / 268435456) % 4 == 1)
 
-private theorem bv32_extract_toNat (w : BitVec 32) (start len : Nat) :
-    (w.extractLsb' start len).toNat = (w.toNat / 2 ^ start) % 2 ^ len := by
-  rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
-
 private theorem bv32_extract_beq_nat (w : BitVec 32) (start len k : Nat) (hk : k < 2 ^ len) :
     (w.extractLsb' start len == BitVec.ofNat len k) =
       (((w.toNat / 2 ^ start) % 2 ^ len) == k) := by
   apply Bool.eq_iff_iff.mpr; simp only [beq_iff_eq]
-  constructor
-  · intro h
-    have hn := congrArg BitVec.toNat h
-    rw [bv32_extract_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at hn; exact hn
-  · intro hn
-    apply BitVec.eq_of_toNat_eq
-    rw [bv32_extract_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]; exact hn
+  rw [BitVec.toNat_eq, LeanQbe.T.FC.Wnf.toNat_extractLsb'_eq, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hk]
 
 private theorem bv32_getLsbD_eq_nat (w : BitVec 32) (i : Nat) :
     w.getLsbD i = (((w.toNat / 2 ^ i) % 2) == 1) := by
-  rw [BitVec.getLsbD, Nat.testBit, Nat.and_comm, show (1 : Nat) = 2 ^ 1 - 1 by rfl,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]
-  cases h : (w.toNat / 2 ^ i) % 2 with
-  | zero => rfl
-  | succ k =>
-    have hlt : (w.toNat / 2 ^ i) % 2 < 2 := Nat.mod_lt _ (by decide)
-    have hk0 : k = 0 := by omega
-    subst hk0; rfl
+  rw [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq]
+  by_cases h : (w.toNat / 2 ^ i) % 2 = 1 <;> simp [h]
 
 private theorem isAesEnc_eq_nat (w : BitVec 32) : isAesEnc w = isAesNat w.toNat := by
   unfold isAesEnc isAesNat Rv32DecodeRef.opReg
@@ -338,114 +325,55 @@ private def chunkReadU32 (chunk nextChunk inC : Nat) : Nat :=
 private theorem boot0ByteAt_toNat_lt (k : Nat) (hk : k < bao1xBoot0Size) :
     (boot0ByteAt k).toNat =
       (boot0ChunkTree.get 5 (k >>> 7) >>> ((k &&& 127) <<< 3)) &&& 0xFF := by
-  unfold boot0ByteAt
-  simp only [hk, ↓reduceIte]
-  have hlt : (boot0ChunkTree.get 5 (k >>> 7) >>> ((k &&& 127) <<< 3)) &&& 0xFF < 256 := by
-    rw [show (0xFF : Nat) = 2 ^ 8 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod]
-    exact Nat.mod_lt _ (by decide)
-  exact Nat.mod_eq_of_lt hlt
+  unfold boot0ByteAt; simp only [hk, ↓reduceIte]; wnf_omega
 
-private theorem byte_pair_eq_u16 (c s : Nat) :
-    ((c >>> ((s + 1) <<< 3)) &&& 0xFF) <<< 8 ||| ((c >>> (s <<< 3)) &&& 0xFF) =
-      (c >>> (s <<< 3)) &&& 0xFFFF := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  simp only [Nat.testBit_or, Nat.testBit_shiftLeft, Nat.testBit_and, Nat.testBit_shiftRight]
-  have h8m : ∀ k, (0xFF : Nat).testBit k = decide (k < 8) := fun k => by
-    rw [show (0xFF : Nat) = 2 ^ 8 - 1 by rfl, Nat.testBit_two_pow_sub_one]
-  have h16m : ∀ k, (0xFFFF : Nat).testBit k = decide (k < 16) := fun k => by
-    rw [show (0xFFFF : Nat) = 2 ^ 16 - 1 by rfl, Nat.testBit_two_pow_sub_one]
-  rw [h8m, h8m, h16m]
-  by_cases h8 : i < 8
-  · simp [show ¬(8 ≤ i) by omega, h8, show i < 16 by omega]
-  · by_cases h16 : i < 16
-    · have hsh : ((s + 1) <<< 3) + (i - 8) = (s <<< 3) + i := by
+private theorem chunk_pair_eq (c s w : Nat) :
+    ((c >>> ((s + w) <<< 3)) &&& (2 ^ (8 * w) - 1)) <<< (8 * w) |||
+      ((c >>> (s <<< 3)) &&& (2 ^ (8 * w) - 1)) =
+      (c >>> (s <<< 3)) &&& (2 ^ (16 * w) - 1) := by
+  apply Nat.eq_of_testBit_eq; intro i
+  simp only [Nat.testBit_or, Nat.testBit_shiftLeft, Nat.testBit_and, Nat.testBit_shiftRight,
+    Nat.testBit_two_pow_sub_one]
+  by_cases h1 : i < 8 * w
+  · simp [show ¬(8 * w ≤ i) by omega, h1, show i < 16 * w by omega]
+  · by_cases h2 : i < 16 * w
+    · have hsh : ((s + w) <<< 3) + (i - 8 * w) = (s <<< 3) + i := by
         simp only [Nat.shiftLeft_eq]; omega
-      simp [show 8 ≤ i by omega, h8, h16, show i - 8 < 8 by omega, hsh]
-    · simp [h8, h16, show ¬(i - 8 < 8) by omega]
-
-private theorem u16_pair_eq_u32 (c s : Nat) :
-    ((c >>> ((s + 2) <<< 3)) &&& 0xFFFF) <<< 16 ||| ((c >>> (s <<< 3)) &&& 0xFFFF) =
-      (c >>> (s <<< 3)) &&& 0xFFFFFFFF := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  simp only [Nat.testBit_or, Nat.testBit_shiftLeft, Nat.testBit_and, Nat.testBit_shiftRight]
-  have h16m : ∀ k, (0xFFFF : Nat).testBit k = decide (k < 16) := fun k => by
-    rw [show (0xFFFF : Nat) = 2 ^ 16 - 1 by rfl, Nat.testBit_two_pow_sub_one]
-  have h32m : ∀ k, (0xFFFFFFFF : Nat).testBit k = decide (k < 32) := fun k => by
-    rw [show (0xFFFFFFFF : Nat) = 2 ^ 32 - 1 by rfl, Nat.testBit_two_pow_sub_one]
-  rw [h16m, h16m, h32m]
-  by_cases h16 : i < 16
-  · simp [show ¬(16 ≤ i) by omega, h16, show i < 32 by omega]
-  · by_cases h32 : i < 32
-    · have hsh : ((s + 2) <<< 3) + (i - 16) = (s <<< 3) + i := by
-        simp only [Nat.shiftLeft_eq]; omega
-      simp [show 16 ≤ i by omega, h16, h32, show i - 16 < 16 by omega, hsh]
-    · simp [h16, h32, show ¬(i - 16 < 16) by omega]
+      simp [show 8 * w ≤ i by omega, h1, h2, show i - 8 * w < 8 * w by omega, hsh]
+    · simp [h1, h2, show ¬(i - 8 * w < 8 * w) by omega]
 
 private theorem boot0U16At_toNat_eq_chunk (off : Nat) (hEven : off % 2 = 0)
     (hBound : off + 2 ≤ bao1xBoot0Size) :
     (boot0U16At off).toNat = chunkReadU16 (boot0ChunkTree.get 5 (off >>> 7)) (off &&& 127) := by
-  have hInC : off &&& 127 = off % 128 := by
-    simpa using Nat.and_two_pow_sub_one_eq_mod off 7
-  have hDiv1 : (off + 1) >>> 7 = off >>> 7 := by
-    simp only [Nat.shiftRight_eq_div_pow]; omega
-  have hMod1 : (off + 1) &&& 127 = (off &&& 127) + 1 := by
-    rw [show (127 : Nat) = 2 ^ 7 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod,
-      Nat.and_two_pow_sub_one_eq_mod]; omega
+  have hDiv1 : (off + 1) >>> 7 = off >>> 7 := by wnf_omega
+  have hMod1 : (off + 1) &&& 127 = (off &&& 127) + 1 := by wnf_omega
   unfold boot0U16At chunkReadU16
   rw [BitVec.toNat_append, UInt8.toNat_toBitVec, UInt8.toNat_toBitVec,
-    boot0ByteAt_toNat_lt (off + 1) (by omega), boot0ByteAt_toNat_lt off (by omega),
-    hDiv1, hMod1]
-  exact byte_pair_eq_u16 _ _
+    boot0ByteAt_toNat_lt (off + 1) (by omega), boot0ByteAt_toNat_lt off (by omega), hDiv1, hMod1]
+  exact chunk_pair_eq _ _ 1
 
 private theorem boot0U32At_toNat_eq_chunk (off : Nat) (hEven : off % 2 = 0)
     (hBound : off + 4 ≤ bao1xBoot0Size) :
     (boot0U32At off).toNat =
       chunkReadU32 (boot0ChunkTree.get 5 (off >>> 7))
         (boot0ChunkTree.get 5 ((off >>> 7) + 1)) (off &&& 127) := by
-  have hInC : off &&& 127 = off % 128 := by
-    simpa using Nat.and_two_pow_sub_one_eq_mod off 7
   have hLo := boot0U16At_toNat_eq_chunk off hEven (by omega)
   have hHi := boot0U16At_toNat_eq_chunk (off + 2) (by omega) (by omega)
   have hApp : (boot0U32At off).toNat =
       ((boot0U16At (off + 2)).toNat <<< 16) ||| (boot0U16At off).toNat := by
-    unfold boot0U32At boot0U16At
-    simp only [BitVec.toNat_append, UInt8.toNat_toBitVec]
-    apply Nat.eq_of_testBit_eq; intro i
-    simp only [Nat.testBit_or, Nat.testBit_shiftLeft]
-    by_cases h16 : i < 16
-    · simp [show ¬(24 ≤ i) by omega, show ¬(16 ≤ i) by omega]
-    · have hlt8 := (boot0ByteAt off).toNat_lt
-      have hlt8' := (boot0ByteAt (off + 1)).toNat_lt
-      have hz0 : (boot0ByteAt off).toNat.testBit i = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hlt8
-          (Nat.pow_le_pow_right (by decide) (by omega)))
-      have hz1 : (boot0ByteAt (off + 1)).toNat.testBit (i - 8) = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hlt8'
-          (Nat.pow_le_pow_right (by decide) (by omega)))
-      by_cases h24 : i < 24
-      · simp [show 8 ≤ i by omega, show 16 ≤ i by omega, show ¬(24 ≤ i) by omega,
-          show ¬(8 ≤ i - 16) by omega, hz0, hz1]
-      · simp [show 8 ≤ i by omega, show 16 ≤ i by omega, show 24 ≤ i by omega,
-          show 8 ≤ i - 16 by omega, show i - 16 - 8 = i - 24 by omega, hz0, hz1]
+    have hcat : boot0U32At off = boot0U16At (off + 2) ++ boot0U16At off := by
+      unfold boot0U32At boot0U16At; wnf_bv
+    rw [hcat, BitVec.toNat_append]
   rw [hApp, hLo, hHi]
   unfold chunkReadU32 chunkReadU16
   by_cases h124 : off &&& 127 ≤ 124
   · simp only [h124, ↓reduceIte]
-    have hDiv2 : (off + 2) >>> 7 = off >>> 7 := by
-      simp only [Nat.shiftRight_eq_div_pow]; omega
-    have hMod2 : (off + 2) &&& 127 = (off &&& 127) + 2 := by
-      rw [show (127 : Nat) = 2 ^ 7 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod,
-        Nat.and_two_pow_sub_one_eq_mod]; omega
-    rw [hDiv2, hMod2]; exact u16_pair_eq_u32 _ _
+    rw [show (off + 2) >>> 7 = off >>> 7 by wnf_omega,
+      show (off + 2) &&& 127 = (off &&& 127) + 2 by wnf_omega]
+    exact chunk_pair_eq _ _ 2
   · simp only [h124, ↓reduceIte]
-    have h126 : off &&& 127 = 126 := by omega
-    have hDiv2 : (off + 2) >>> 7 = (off >>> 7) + 1 := by
-      simp only [Nat.shiftRight_eq_div_pow]; omega
-    have hMod2 : (off + 2) &&& 127 = 0 := by
-      rw [show (127 : Nat) = 2 ^ 7 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
-    rw [hDiv2, hMod2, h126]
+    rw [show (off + 2) >>> 7 = (off >>> 7) + 1 by wnf_omega,
+      show (off + 2) &&& 127 = 0 by wnf_omega, show off &&& 127 = 126 by wnf_omega]
     simp only [Nat.zero_shiftLeft, Nat.shiftRight_zero, show 126 <<< 3 = 1008 by decide]
     exact Nat.or_comm _ _
 
@@ -537,47 +465,7 @@ private def scanEvenChunkTree : Nat → Nat → Bool
 
 private theorem straddle_add_eq_or (a b : Nat) (ha : a < 65536) :
     a + b * 65536 = a ||| (b <<< 16) := by
-  have ha16 : a < 2 ^ 16 := ha
-  have hsh : b * 65536 = b <<< 16 := by simp [Nat.shiftLeft_eq]
-  rw [hsh]; apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or, Nat.testBit_shiftLeft]
-  have hDiv : (a + (b <<< 16)) / 2 ^ i =
-      a / 2 ^ i + (if i < 16 then b * 2 ^ (16 - i) else b / 2 ^ (i - 16)) := by
-    rw [Nat.shiftLeft_eq]
-    by_cases h16 : i < 16
-    · simp only [h16, ↓reduceIte]
-      have hpow : 2 ^ 16 = 2 ^ i * 2 ^ (16 - i) := by rw [← Nat.pow_add]; congr 1; omega
-      have hmul : b * (2 ^ i * 2 ^ (16 - i)) = 2 ^ i * (b * 2 ^ (16 - i)) := by
-        rw [← Nat.mul_assoc, Nat.mul_comm b (2 ^ i), Nat.mul_assoc]
-      rw [hpow, hmul, Nat.add_comm, Nat.mul_add_div (Nat.pow_pos (by decide)), Nat.add_comm]
-    · simp only [h16, ↓reduceIte]
-      have hDivA : a / 2 ^ i = 0 := Nat.div_eq_of_lt (Nat.lt_of_lt_of_le ha16
-        (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 16 ≤ i)))
-      rw [hDivA, Nat.zero_add]
-      have hpow : 2 ^ i = 2 ^ 16 * 2 ^ (i - 16) := by rw [← Nat.pow_add]; congr 1; omega
-      rw [hpow, ← Nat.div_div_eq_div_mul, Nat.add_comm, Nat.mul_comm b (2 ^ 16),
-        Nat.mul_add_div (by decide : 0 < 2 ^ 16), Nat.div_eq_of_lt ha, Nat.add_zero]
-  rw [Nat.testBit, Nat.testBit, Nat.and_comm, Nat.and_comm 1,
-    show (1 : Nat) = 2 ^ 1 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.pow_one, Nat.shiftRight_eq_div_pow,
-    Nat.shiftRight_eq_div_pow, hDiv]
-  by_cases h16 : i < 16
-  · have hF : decide (16 ≤ i) = false := decide_eq_false (by omega)
-    simp only [h16, ↓reduceIte, hF, Bool.false_and, Bool.or_false]
-    have hEven : (b * 2 ^ (16 - i)) % 2 = 0 := by
-      have h2 : 2 ^ (16 - i) = 2 * 2 ^ (16 - i - 1) := by rw [← Nat.pow_succ']; congr 1; omega
-      have hmul : b * (2 * 2 ^ (16 - i - 1)) = 2 * (b * 2 ^ (16 - i - 1)) := by
-        rw [← Nat.mul_assoc, Nat.mul_comm b 2, Nat.mul_assoc]
-      rw [h2, hmul]; exact Nat.mul_mod_right _ _
-    rw [Nat.add_mod, hEven, Nat.add_zero, Nat.mod_mod]
-  · have hT : decide (16 ≤ i) = true := decide_eq_true (by omega)
-    simp only [h16, ↓reduceIte, hT, Bool.true_and]
-    have hDivA : a / 2 ^ i = 0 := Nat.div_eq_of_lt (Nat.lt_of_lt_of_le ha16
-      (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 16 ≤ i)))
-    rw [hDivA, Nat.zero_add, Nat.zero_mod]
-    simp only [show (0 != 0) = false by decide, Bool.false_or]
-    rw [Nat.testBit, Nat.and_comm, show (1 : Nat) = 2 ^ 1 - 1 by rfl,
-      Nat.and_two_pow_sub_one_eq_mod, Nat.pow_one, Nat.shiftRight_eq_div_pow]
+  wnf_omega
 
 private theorem scanEvenInChunk_sound (cIdx cur : Nat) :
     ∀ (k inC : Nat),
@@ -730,15 +618,10 @@ private theorem boot0_even_offsets_check (off : Nat) (hEven : off % 2 = 0)
   · subst hEnd; exact boot0_even_tail
   · have hBound : off + 4 ≤ bao1xBoot0Size := by unfold boot0CodeLimit bao1xBoot0Size at *; omega
     rw [boot0U32At_toNat_eq_chunk off hEven hBound]
-    have hc : off >>> 7 < 640 := by
-      simp only [Nat.shiftRight_eq_div_pow]; unfold boot0CodeLimit at hLim; omega
-    have hInC : off &&& 127 = off % 128 := by
-      simpa using Nat.and_two_pow_sub_one_eq_mod off 7
-    have hj : (off % 128) / 2 < 64 := by omega
-    have h2j : 2 * ((off % 128) / 2) = off &&& 127 := by rw [hInC]; omega
-    have hOffEq : (off >>> 7) * 128 + 2 * ((off % 128) / 2) = off := by
-      rw [h2j, hInC, Nat.shiftRight_eq_div_pow]; omega
-    have hRes := boot0_scan_all_even_chunks (off >>> 7) hc ((off % 128) / 2) hj
+    have hc : off >>> 7 < 640 := by unfold boot0CodeLimit at hLim; wnf_omega
+    have h2j : 2 * ((off % 128) / 2) = off &&& 127 := by wnf_omega
+    have hOffEq : (off >>> 7) * 128 + 2 * ((off % 128) / 2) = off := by wnf_omega
+    have hRes := boot0_scan_all_even_chunks (off >>> 7) hc ((off % 128) / 2) (by omega)
     rw [hOffEq, h2j] at hRes; exact hRes
 
 private theorem checkEvenWordFast_implies (off : Nat) (w : BitVec 32)
@@ -846,13 +729,7 @@ private theorem boot0_walk_tail_30a8 :
 
 private theorem extract02_eq_nat (hw : BitVec 16) :
     (hw.extractLsb' 0 2 == 3#2) = ((hw.toNat &&& 3) == 3) := by
-  apply Bool.eq_iff_iff.mpr; simp only [beq_iff_eq]
-  have h1 : (hw.extractLsb' 0 2).toNat = hw.toNat &&& 3 := by
-    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, show (3 : Nat) = 2 ^ 2 - 1 by rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
-  constructor
-  · intro h; have hn := congrArg BitVec.toNat h; rw [h1] at hn; exact hn
-  · intro hn; apply BitVec.eq_of_toNat_eq; rw [h1]; exact hn
+  wnf_bv
 
 private def StreamAvoidsSeg (a b : Nat) (P : Nat → Prop) : Prop :=
   (a = b ∨ P a) ∧
@@ -922,21 +799,13 @@ private theorem walkInChunk_sound (cIdx : Nat) (hc : cIdx < 97) :
       have hOffEv : off % 2 = 0 := by dsimp only [off]; omega
       have hOffLt : off < 0x3080 := by dsimp only [off]; omega
       have hOffBound : off + 2 ≤ bao1xBoot0Size := by unfold bao1xBoot0Size; omega
-      have hDiv : off >>> 7 = cIdx := by
-        dsimp only [off]; simp only [Nat.shiftRight_eq_div_pow]; omega
-      have hMod : off &&& 127 = inC := by
-        dsimp only [off]
-        rw [show (127 : Nat) = 2 ^ 7 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
+      have hDiv : off >>> 7 = cIdx := by dsimp only [off]; wnf_omega
+      have hMod : off &&& 127 = inC := by dsimp only [off]; wnf_omega
       have hLow2 :
           ((boot0ChunkTree.get 5 cIdx / 2 ^ (inC * 8)) % 4) =
             ((boot0U16At off).toNat &&& 3) := by
         rw [boot0U16At_toNat_eq_chunk off hOffEv hOffBound, hDiv, hMod]
-        unfold chunkReadU16
-        rw [show (3 : Nat) = 2 ^ 2 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod,
-          show (0xFFFF : Nat) = 2 ^ 16 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod,
-          Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
-        have h16 : (2 ^ 16 : Nat) = 4 * 16384 := by decide
-        rw [h16, Nat.mod_mul_right_mod]
+        unfold chunkReadU16; wnf_omega
       rw [hLow2, ← extract02_eq_nat]
       by_cases h32 : (boot0U16At off).extractLsb' 0 2 = 3#2
       · simp only [h32, beq_self_eq_true, ↓reduceIte]
@@ -1413,30 +1282,17 @@ public theorem bao1xBoot0_discharges_auditCaveats (env : MmioEnv 32) :
       exact (checkEvenWordFast_implies off (boot0U32At off)
         (boot0_even_offsets_check off hEv hLim)).2.2.2.1
   have hSym := symAmoBlocks_check
+  have hOfSome : ∀ {o : Option SymBlockState}, o.isSome = true →
+      o = some (o.getD { pc := 0#32, regs := SymRegs.empty }) := by
+    intro o ho; cases o with | none => cases ho | some _ => rfl
   have hS0 : symExecSteps 3 { pc := 0x6000_23b6#32, regs := SymRegs.empty } =
-      some symAmoSite0Post := by
-    unfold symAmoSite0Post
-    cases hx : symExecSteps 3 { pc := 0x6000_23b6#32, regs := SymRegs.empty } with
-    | none => rw [hx] at hSym; simp at hSym
-    | some _ => rfl
+      some symAmoSite0Post := hOfSome hSym.1
   have hS1 : symExecSteps 5 { pc := 0x6000_393a#32, regs := SymRegs.empty } =
-      some symAmoSite1Post := by
-    unfold symAmoSite1Post
-    cases hx : symExecSteps 5 { pc := 0x6000_393a#32, regs := SymRegs.empty } with
-    | none => rw [hx] at hSym; simp at hSym
-    | some _ => rfl
+      some symAmoSite1Post := hOfSome hSym.2.2.2.1
   have hS2 : symExecSteps 5 { pc := 0x6001_39dc#32, regs := SymRegs.empty } =
-      some symAmoSite2Post := by
-    unfold symAmoSite2Post
-    cases hx : symExecSteps 5 { pc := 0x6001_39dc#32, regs := SymRegs.empty } with
-    | none => rw [hx] at hSym; simp at hSym
-    | some _ => rfl
+      some symAmoSite2Post := hOfSome hSym.2.2.2.2.2.2.1
   have hS4 : symExecSteps 5 { pc := 0x6001_3b00#32, regs := SymRegs.empty } =
-      some symAmoSite4Post := by
-    unfold symAmoSite4Post
-    cases hx : symExecSteps 5 { pc := 0x6001_3b00#32, regs := SymRegs.empty } with
-    | none => rw [hx] at hSym; simp at hSym
-    | some _ => rfl
+      some symAmoSite4Post := hOfSome hSym.2.2.2.2.2.2.2.2.2.1
   refine ⟨hCaveats, boot0_all_6_amo_sites_decode, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro st hPc hLayout
     obtain ⟨st', hSteps, _, ⟨hPc', hRegs', _⟩, _, _⟩ :=
