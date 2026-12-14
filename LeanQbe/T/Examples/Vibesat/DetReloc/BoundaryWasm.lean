@@ -20,9 +20,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Vibesat Wasm-Level Boundary & Callee Relocatable Determinism (`Vibesat.DetReloc.BoundaryWasm`)
@@ -271,30 +269,14 @@ private theorem vibesat_earlyExit_moduleOk {wm : WModule} (hv : validateModule w
     rcases hee with ⟨hcond, hQ⟩
     rw [show fnVibesatSolveBytes.body = vibesat_solve_bytes_body from rfl]
     unfold Func.wp vibesat_solve_bytes_body
-    c0_hstraight
-    refine wp_jnz_iff (fl = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun _ => by c0_hstraight; exact hQ) fun hfl_ne => ?_
+    fguard_ok hQ => hfl_ne
     have hwl_lt : w.toNat % 8 = 0 ∧ wl.toNat < 3456 :=
       hcond.resolve_left (fun hf => hfl_ne hf)
-    c0_hstraight
-    refine wp_jnz_iff (c = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (w = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (~~~(0 : BitVec 64) - c < cl)
-      (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, BitVec.lt_def])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (~~~(0 : BitVec 64) - w < wl)
-      (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, BitVec.lt_def])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    rw [bv64_mod8_0 hwl_lt.1, show (0 : BitVec 64) + 3456 = 3456 from rfl]
-    have hlt' : wl < 3456 := by rw [BitVec.lt_def]; change wl.toNat < 3456; exact hwl_lt.2
-    exact wp_jnz_true (by dsimp only [Arg.val, BitVec.ult]; exact decide_eq_true hlt')
-      (by c0_hstraight; exact hQ)
+    iterate 4 fguard_ok hQ
+    fguard_ok hQ => hge3456
+    have hpad0 : (8#64 - (w &&& 7#64) &&& 7#64) = 0#64 := bv64_mod8_0 hwl_lt.1
+    rw [hpad0, BitVec.zero_add, show (3456#64 : BitVec 64).toNat = 3456 from rfl] at hge3456
+    exact absurd hge3456 (by omega)
   · exact nomatch hfalse.2
 
 private theorem vibesatTailOpsDet :

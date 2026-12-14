@@ -13,10 +13,9 @@ import LeanQbe.T.OptLemmas
 import LeanQbe.T.Det.Frame
 import LeanQbe.T.Det.InlineDet
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -39,7 +38,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.FastInterp
 
 open Std Std.ExtHashMap
-open Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Src.Full
@@ -160,17 +158,6 @@ public theorem loadWord64LE_eq_readU64LE {bs : List UInt8} {off : Nat}
   unfold loadWord64LE
   rw [hslice, ← hv_eq, ← hreq, hread_eq]
 
-private theorem bv64_pad8_zero_of_mod8 {w : BitVec 64} (h : w.toNat % 8 = 0) :
-    (((8 : BitVec 64) - (w &&& (7 : BitVec 64))) &&& (7 : BitVec 64)) = 0#64 := by
-  apply BitVec.eq_of_toNat_eq
-  have hand : (w &&& (7 : BitVec 64)).toNat = 0 := by
-    rw [BitVec.toNat_and, show (7 : BitVec 64).toNat = 7 from rfl]
-    have hm := Nat.and_two_pow_sub_one_eq_mod w.toNat 3
-    simpa [h] using hm
-  have hsub : ((8 : BitVec 64) - (w &&& (7 : BitVec 64))).toNat = 8 := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hand]; decide)), hand]; rfl
-  rw [BitVec.toNat_and, hsub]; decide
-
 /-- When `wlen < 128` and `workPtr` is `8`-aligned, `bv_solve_bytes` returns `0#64` immediately
 with completely untouched memory `m`. -/
 public theorem bv_solve_bytes_lt128_eq {M : Module}
@@ -187,28 +174,13 @@ public theorem bv_solve_bytes_lt128_eq {M : Module}
   have hwp : Func.wp (runEnv M) Driver.bv_solve_bytes_body args m
       Q (fun _ _ _ _ => False) := by
     unfold Func.wp Driver.bv_solve_bytes_body
-    c0_hstraight
-    c0_hsplit
-    · c0_hstraight; exact ⟨rfl, rfl⟩
-    · clear hc; c0_hstraight
-      c0_hsplit
-      · c0_hstraight; exact ⟨rfl, rfl⟩
-      · clear hc; c0_hstraight
-        c0_hsplit
-        · c0_hstraight; exact ⟨rfl, rfl⟩
-        · clear hc; c0_hstraight
-          refine wp_jnz_iff (((18446744073709551615 : BitVec 64) - workPtr).ult
-              (BitVec.ofNat 64 wlen) = true)
-            (by rfl)
-            (fun _ => by c0_hstraight; exact ⟨rfl, rfl⟩) (fun _ => ?_)
-          c0_hstraight
-          rw [bv64_pad8_zero_of_mod8 hal]
-          have hult : (BitVec.ofNat 64 wlen).ult (0#64 + (128 : BitVec 64)) = true := by
-            simp only [BitVec.zero_add, BitVec.ult, decide_eq_true_eq]
-            change (BitVec.ofNat 64 wlen).toNat < 128
-            exact hw_bv
-          refine wp_jnz_true (by dsimp only [Arg.val]; exact hult)
-            (by c0_hstraight; exact ⟨rfl, rfl⟩)
+    have hret0 : Q (0#64, ()) m := ⟨rfl, rfl⟩
+    iterate 4 fguard_ok hret0
+    fguard_ok hret0 => hge128
+    dsimp only [args] at hge128
+    have hpad0 : (8#64 - (workPtr &&& 7#64) &&& 7#64) = 0#64 := bv64_mod8_0 hal
+    rw [hpad0, BitVec.zero_add, show (128#64 : BitVec 64).toNat = 128 from rfl] at hge128
+    exact absurd hge128 (by omega)
   have hren := Func.renorm_spec Driver.bv_solve_bytes_wf hwp
   dsimp only [Func.wp, Func.renorm, denoteFunc] at hren
   have hterm : EnvTerminates M (runEnv M) :=

@@ -266,9 +266,7 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
       Q (r', ()) m'') ∧ True :=
     ⟨hk, trivial⟩
   clear hk
-  c0_hstraight
-  refine wp_jnz_false ?_ ?_
-  · simp only [Arg.val]; exact decide_eq_false hne0
+  fguard_split h0 => exact absurd h0 hne0
   have hm_pb := prepAll_carve
     (hp := hp)
     (R := bytes cnf_ptr cnfBytes ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
@@ -493,46 +491,31 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
       ⟨.inl rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
         fun h => False.elim (hno h)⟩
       (fun h => absurd h (by decide))
-      (wasmMemInv_unpack hcap0 (by dsimp only [solveBytesMem]; framecalc using hm0))
+      (wasmMemInv_unpack hcap0 (by dsimp only [solveBytesMem]; fperm hm0))
   have hwlen : wlen ≤ 2 ^ 64 := by omega
   have hw_lt : wlen < 2 ^ 64 := by omega
   have hc_lt : cnfBytes.length < 2 ^ 64 := by omega
   unfold Func.wp vibesat_solve_bytes_wasm_body
-  c0_hstraight
-  refine wp_jnz_iff (fuel = 0#64) (by simp [Arg.val, beq_iff_eq]) ?_ ?_
-  · intro hfl0; c0_hstraight
-    exact hret0 (fun ⟨_, _, _, _, _, hf, _⟩ => by rw [hfl0] at hf; simp at hf)
-  intro _; c0_hstraight
-  refine wp_jnz_iff (cnf_ptr = 0#64) (by simp [Arg.val, beq_iff_eq]) ?_ ?_
-  · intro hc0; c0_hstraight
-    exact hret0 (fun ⟨_, _, _, hc, _⟩ => hc hc0)
-  intro _; c0_hstraight
-  refine wp_jnz_iff (work_ptr = 0#64) (by simp [Arg.val, beq_iff_eq]) ?_ ?_
-  · intro hw0; c0_hstraight
-    exact hret0 (fun ⟨_, _, _, _, hw, _⟩ => hw hw0)
-  intro _; c0_hstraight
+  fguard_split hfl0 => exact hret0 (fun ⟨_, _, _, _, _, hf, _⟩ => by rw [hfl0] at hf; simp at hf)
+  fguard_split hc0 => exact hret0 (fun ⟨_, _, _, hc, _⟩ => hc hc0)
+  fguard_split hw0 => exact hret0 (fun ⟨_, _, _, _, hw, _⟩ => hw hw0)
+  fsteps_straight
   refine wp_jnz_false ?_ ?_
   · exact Proofs.Search.bv64_ugt_sub_allOnes_false cnf_ptr (BitVec.ofNat 64 cnfBytes.length)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]; exact hfit_cnf)
-  c0_hstraight
+  fsteps_straight
   refine wp_jnz_false ?_ ?_
   · exact Proofs.Search.bv64_ugt_sub_allOnes_false work_ptr (BitVec.ofNat 64 wlen)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]; exact hfit_w)
-  c0_hstraight
-  refine wp_jnz_iff (wlen < alignPad work_ptr + 3456) ?_ ?_ ?_
-  · dsimp only [Arg.val]
-    rw [align_pad_bv_eq work_ptr]
-    change decide (BitVec.ofNat 64 wlen < BitVec.ofNat 64 (alignPad work_ptr) + 3456#64) = true ↔ _
-    rw [decide_eq_true_eq, BitVec.lt_def, BitVec.toNat_add, BitVec.toNat_ofNat,
-      BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt,
-      Nat.mod_eq_of_lt (by omega : alignPad work_ptr < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-  · intro hlt; c0_hstraight
-    exact hret0 (fun ⟨mv, _, _, _, _, _, ⟨hneed, _⟩, _⟩ => by
-      have hfx := fullFixedBytes_ge_1472 mv; have : fullM6ExtBytes = 2304 := rfl; omega)
-  intro hge
+  have hpad_bv : (8#64 - (work_ptr &&& 7#64) &&& 7#64) = 0#64 :=
+    (align_pad_bv_eq work_ptr).trans (by rw [hpad0])
+  fguard_split hlt, _ =>
+    exfalso
+    rw [hpad_bv, BitVec.zero_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt,
+      show (3456#64 : BitVec 64).toNat = 3456 from rfl] at hlt
+    omega
   have hfit_w' : alignPad work_ptr ≤ wlen := by omega
-  c0_hstraight
+  fsteps_straight
   rw [align_pad_bv_eq work_ptr]
   let work_base := work_ptr + BitVec.ofNat 64 (alignPad work_ptr)
   let avail := BitVec.ofNat 64 wlen - BitVec.ofNat 64 (alignPad work_ptr)
@@ -556,7 +539,7 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
     have hsp := region_split (a := work_ptr) (n1 := alignPad work_ptr)
       (n2 := wlen - alignPad work_ptr) (by omega)
     have heq : alignPad work_ptr + (wlen - alignPad work_ptr) = wlen := by omega
-    rw [heq] at hsp; rw [hsp, ← hav_eq] at hm0; dsimp only [work_base]; framecalc using hm0
+    rw [heq] at hsp; rw [hsp, ← hav_eq] at hm0; dsimp only [work_base]; fperm hm0
   c0_hcall hInit
   refine ⟨cnfBytes, region work_ptr (alignPad work_ptr) ⋆
       wasmOptFrame vmCtx memBase memLen memCap R,
@@ -564,16 +547,14 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
     by rw [hav_eq, hpad0, hwlen_eq]; omega,
     rfl, hfit_cnf, hwb_fit, hm_split, ?_, ?_⟩
   · intro m' hm' hfail
-    c0_hstraight
-    refine wp_jnz_true rfl ?_
-    c0_hstraight
+    fguard; fsteps_straight
     have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
         wasmOptFrame vmCtx memBase memLen memCap R) m' := by
       have hr1 : ((region work_ptr (alignPad work_ptr) ⋆ region work_base avail.toNat) ⋆
           (bytes cnf_ptr cnfBytes ⋆ wasmOptFrame vmCtx memBase memLen memCap R)) m' := by
-        framecalc using hm'
+        fperm hm'
       rw [hav_eq] at hr1; dsimp only [work_base] at hr1
-      rw [region_merge_eq (by omega) hwlen] at hr1; framecalc using hr1
+      rw [region_merge_eq (by omega) hwlen] at hr1; fperm hr1
     refine hk 0#64 memLen m' (Nat.le_refl _)
       ⟨.inl rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
         by
