@@ -938,7 +938,7 @@ public theorem store_hdr_false_step {hdr_addr v : BitVec 64} {q : Nat}
   fperm hs'
 
 public theorem sep_pack_hdr_tail {C D F T Tl : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ D ⋆ F ⋆ T ⋆ Tl) m) : ((D ⋆ F ⋆ T) ⋆ (C ⋆ Tl)) m := sep_ac h
+    (h : (C ⋆ D ⋆ F ⋆ T ⋆ Tl) m) : ((D ⋆ F ⋆ T) ⋆ (C ⋆ Tl)) m := by fperm h
 
 public theorem hdrRangeMem_writeU64Slot_true {hdr_addr v : BitVec 64} {q₀ : Nat}
     {bs : List UInt8} (hq41 : q₀ ∉ fullHdrDataPtrQs) :
