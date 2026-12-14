@@ -19,6 +19,10 @@ public import LeanQbe.T.Examples.BRep.Proofs.CertStage1Unit
 public import LeanQbe.T.Examples.BRep.Proofs.ExactRatUnit
 public import LeanQbe.T.Examples.BRep.Proofs.FullUnit
 public import LeanQbe.T.Examples.BRep.Proofs.GroebnerSet3Bridge
+public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeBvh
+public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges
+public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeRays
+public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeUv
 public import LeanQbe.T.Examples.BRep.Proofs.MasterSoundness
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldMath
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldWp
