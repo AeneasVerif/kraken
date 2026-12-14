@@ -6,24 +6,10 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Amd64.Examples.NativeCec.Sketch0
-import LeanQbe.T.Amd64.Examples.NativeCec.Sketch1
-import LeanQbe.T.Amd64.Examples.NativeCec.Sketch2
-import LeanQbe.T.Amd64.Examples.NativeCec.Sketch3
-import LeanQbe.T.Amd64.Examples.NativeCec.Sketch4
-import LeanQbe.T.Amd64.Examples.NativeCec.Sketch5
-import LeanQbe.T.Amd64.Examples.NativeCec.Sketch6
-import LeanQbe.T.Amd64.Examples.NativeCec.Sketch7
+import LeanQbe.T.Amd64.Examples.NativeCec.Sketch
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch0
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch1
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch2
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch3
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch4
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch5
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch6
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch7
+meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch
 
 /-!
 # Global Metadata & Label Table for Amd64 `NativeCec` (`54` Shards)

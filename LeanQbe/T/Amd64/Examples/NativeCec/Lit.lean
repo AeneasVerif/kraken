@@ -7,49 +7,15 @@ module
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.Examples.NativeCec.Meta
-import LeanQbe.T.Amd64.Examples.NativeCec.Sort0
-import LeanQbe.T.Amd64.Examples.NativeCec.Sort1
-import LeanQbe.T.Amd64.Examples.NativeCec.Sort2
-import LeanQbe.T.Amd64.Examples.NativeCec.Sort3
+import LeanQbe.T.Amd64.Examples.NativeCec.Sort
 import LeanQbe.T.Amd64.Examples.NativeCec.Enc0
 import LeanQbe.T.Amd64.Examples.NativeCec.Enc1
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc2
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc3
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc4
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc5
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc6
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc7
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc8
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc9
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc10
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc11
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc12
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc13
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc14
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc15
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Meta
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sort0
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sort1
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sort2
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sort3
+meta import LeanQbe.T.Amd64.Examples.NativeCec.Sort
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc0
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc1
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc2
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc3
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc4
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc5
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc6
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc7
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc8
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc9
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc10
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc11
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc12
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc13
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc14
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc15
 
 /-!
 # Pass-2 Literal Assembly for X64 `NativeCec` (`54` Shards)

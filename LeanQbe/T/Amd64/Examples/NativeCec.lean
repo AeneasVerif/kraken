@@ -15,20 +15,6 @@ public import LeanQbe.T.Amd64.Examples.NativeCec.Meta
 public import LeanQbe.T.Amd64.Examples.NativeCec.Lit
 import LeanQbe.T.Amd64.Examples.NativeCec.Check0
 import LeanQbe.T.Amd64.Examples.NativeCec.Check1
-import LeanQbe.T.Amd64.Examples.NativeCec.Check2
-import LeanQbe.T.Amd64.Examples.NativeCec.Check3
-import LeanQbe.T.Amd64.Examples.NativeCec.Check4
-import LeanQbe.T.Amd64.Examples.NativeCec.Check5
-import LeanQbe.T.Amd64.Examples.NativeCec.Check6
-import LeanQbe.T.Amd64.Examples.NativeCec.Check7
-import LeanQbe.T.Amd64.Examples.NativeCec.Check8
-import LeanQbe.T.Amd64.Examples.NativeCec.Check9
-import LeanQbe.T.Amd64.Examples.NativeCec.Check10
-import LeanQbe.T.Amd64.Examples.NativeCec.Check11
-import LeanQbe.T.Amd64.Examples.NativeCec.Check12
-import LeanQbe.T.Amd64.Examples.NativeCec.Check13
-import LeanQbe.T.Amd64.Examples.NativeCec.Check14
-import LeanQbe.T.Amd64.Examples.NativeCec.Check15
 import LeanQbe.T.Native.ExampleKit
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
@@ -37,27 +23,13 @@ meta import LeanQbe.T.Amd64.Examples.NativeCec.Meta
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Lit
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Check0
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Check1
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check2
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check3
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check4
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check5
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check6
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check7
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check8
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check9
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check10
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check11
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check12
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check13
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check14
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check15
 
 /-!
 # Closed x86-64 Realization of Combinational CEC (`LeanQbe.T.Amd64.Examples.NativeCec`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
 - `cecImg`: kernel-validated `Nat`-literal image of `Cec.Build.Amd64.Linked.cecCert.code`
-  (`556` functions, assembled from `16` sharded `ImageCheck` slices).
+  (`556` functions, assembled from `2` coalesced `ImageCheck` shards over `54` slices).
 - `cecRealX64 : Realization byteSem cecUnit`: closed host-free realization for
   `["cec_check_bytes"]`, checked for `abiClean` (`DF`/`MXCSR`/raw-data cleanliness).
 - Closed operational `ByteSteps` (`byteSem`) `Returns` and `NativeProc.Returns` witnesses for
