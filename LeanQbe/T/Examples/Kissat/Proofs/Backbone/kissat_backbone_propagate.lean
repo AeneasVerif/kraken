@@ -12,6 +12,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `kissat_backbone_propagate`
@@ -21,15 +23,17 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.fcall.v2 true
+set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
-open Std.Internal.Sat
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open LeanQbe.T.FC.Ext hiding bv32_xor1_toNat
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -41,17 +45,93 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex hiding
   bv32_lshr1_toNat bv32_zext64_toNat bv64_shl1_toNat bv64_shl1_add1_toNat
   bv32_add1_toNat bv32_sub1_toNat bv32_shl1_toNat
 
+/-! ## 1. `O(1)` Direct `wp` Array/Header Combinators & Sub-Expressions -/
+
 private c0_subexpr! bbPropInnerSub from kissat_backbone_propagate_body at
   [to_group, body 0, to_jnz, jnzT, to_group]
 private c0_subexpr! bbPropBinBodySub from bbPropInnerSub at
   [entry, body 0, to_jnz, jnzT, to_jnz, jnzF, to_group, entry]
 
-private theorem bb_prop_hdr_congr_te {h : FullHdr} {te : BitVec 64} :
-    h.CfgEq (h.set_trail_end te) := rfl
+private theorem wp_ld_hdr64 {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {h : FullHdr} {p : BitVec 64} {R : Mem 64 → Prop} {off : Nat} {val : BitVec 64}
+    {k : Val i64 → Expr Val Cont [.bool]}
+    (hoff : off + 8 ≤ 1152) (hslice : (h.toBytes.drop off).take 8 = Int.toBytes 8 val.toInt)
+    (hm : (Eq (h.At p) ⋆ R) m) (hk : wp Γ Q X (k val) m) :
+    wp Γ Q X (.load i64 (.var (p + BitVec.ofNat 64 off)) k) m := by
+  have hblen := FullHdr.toBytes_length h
+  have hsp := bytes_slice p h.toBytes off 8 (by omega) (by omega); rw [hslice] at hsp
+  have hm1 : (bytes p h.toBytes ⋆ R) m := hm
+  rw [hsp, sep_assoc] at hm1
+  exact wp_load_of (loadVal_cell64 hm1) hk
 
-private theorem bb_prop_hdr_congr_ret {h : FullHdr} {te c0 c1 asz st : BitVec 64} :
-    h.CfgEq (((((h.set_trail_end te).set_confl_lit0 c0).set_confl_lit1 c1).set_ant_sz
-      asz).set_search_ticks st) := rfl
+private theorem wp_st_hdr64 {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {h h' : FullHdr} {p : BitVec 64} {R : Mem 64 → Prop} {off : Nat} {v : Arg Val i64}
+    {k : Expr Val Cont [.bool]}
+    (hoff : off + 8 ≤ 1152)
+    (hupd : h.toBytes.take off ++ Int.toBytes 8 v.val.toInt ++ h.toBytes.drop (off + 8) =
+      h'.toBytes)
+    (hm : (Eq (h.At p) ⋆ R) m) (hk : ∀ m', (Eq (h'.At p) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.store (t := i64) v (.var (p + BitVec.ofNat 64 off)) k) m := by
+  have hblen := FullHdr.toBytes_length h
+  have hlen : off + 8 ≤ h.toBytes.length := by omega
+  have hfit : h.toBytes.length ≤ 2 ^ 64 := by omega
+  have hm1 : (bytes p h.toBytes ⋆ R) m := hm
+  rw [bytes_slice p h.toBytes off 8 hlen hfit, sep_assoc] at hm1
+  have hsliceLen : ((h.toBytes.drop off).take 8).length = 8 :=
+    List.length_take_of_le (by simp only [List.length_drop]; omega)
+  have hok : storeOk m i64 (p + BitVec.ofNat 64 off) :=
+    FC.C0Stepper.storeOk_of_sep hm1 hsliceLen (by decide)
+  refine FC.C0Stepper.wp_store_bits_of Γ Q X 64 8 v (.var (p + BitVec.ofNat 64 off)) k m rfl hok ?_
+  apply hk
+  show (bytes p h'.toBytes ⋆ R) _
+  rw [← hupd, bytes_slice_replace p h.toBytes (Int.toBytes 8 v.val.toInt) off 8 hlen
+    (Int.toBytes_length _ _) hfit, sep_assoc]
+  exact Mem.storeInt_sep (p + BitVec.ofNat 64 off) 8 ((h.toBytes.drop off).take 8) _ m
+    ⟨hm1, hsliceLen⟩ v.val.toInt
+
+private theorem wp_ld8 {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {a i : BitVec 64} {xs : List (BitVec 8)} {R : Mem 64 → Prop} {idx : Nat}
+    {k : Val i8 → Expr Val Cont [.bool]}
+    (hm : (array (t := i8) a xs ⋆ R) m) (hidx : i.toNat = idx) (hi : idx < xs.length)
+    (hk : wp Γ Q X (k (xs[idx]'hi)) m) :
+    wp Γ Q X (.load i8 (.var (a + i)) k) m := by
+  have hi' : i.toNat < xs.length := hidx ▸ hi
+  have hld := c0_load_array8 hm hi'
+  have hget : xs[i.toNat]'hi' = xs[idx]'hi := by congr 1
+  rw [hget] at hld; exact wp_load_of hld hk
+
+private theorem wp_ld32 {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {a i : BitVec 64} {xs : List (BitVec 32)} {R : Mem 64 → Prop} {idx : Nat}
+    {k : Val i32 → Expr Val Cont [.bool]}
+    (hm : (array (t := i32) a xs ⋆ R) m) (hidx : i.toNat = idx) (hi : idx < xs.length)
+    (hk : wp Γ Q X (k (xs[idx]'hi)) m) :
+    wp Γ Q X (.load i32 (.var (a + i * 4#64)) k) m := by
+  have hi' : i.toNat < xs.length := hidx ▸ hi
+  have hld := c0_load_array (t := i32) hm hi' rfl (by decide)
+  have hget : xs[i.toNat]'hi' = xs[idx]'hi := by congr 1
+  rw [hget] at hld; exact wp_load_of hld hk
+
+private theorem wp_st8 {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {a i : BitVec 64} {v : Arg Val i8} {xs : List (BitVec 8)} {R : Mem 64 → Prop} {idx : Nat}
+    {k : Expr Val Cont [.bool]}
+    (hm : (array (t := i8) a xs ⋆ R) m) (hidx : i.toNat = idx) (hi : idx < xs.length)
+    (hk : ∀ m', (array (t := i8) a (xs.set idx v.val) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.store (t := i8) v (.var (a + i)) k) m := by
+  have hi' : i.toNat < xs.length := hidx ▸ hi
+  have ⟨hok, hm'⟩ := c0_store_array8 v.val hm hi'
+  rw [hidx] at hm'; exact ⟨hok, hk _ hm'⟩
+
+private theorem wp_st32 {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {a i : BitVec 64} {v : Arg Val i32} {xs : List (BitVec 32)} {R : Mem 64 → Prop} {idx : Nat}
+    {k : Expr Val Cont [.bool]}
+    (hm : (array (t := i32) a xs ⋆ R) m) (hidx : i.toNat = idx) (hi : idx < xs.length)
+    (hk : ∀ m', (array (t := i32) a (xs.set idx v.val) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.store (t := i32) v (.var (a + i * 4#64)) k) m := by
+  have hi' : i.toNat < xs.length := hidx ▸ hi
+  have ⟨hok, hm'⟩ := c0_store_array (t := i32) v.val hm hi' rfl (by decide)
+  rw [hidx] at hm'; exact ⟨hok, hk _ hm'⟩
+
+/-! ## 2. Loop Invariants & Pure Helpers -/
 
 /-- Shared loop invariant between outer (`prop`) and inner (`q`) propagation loops. -/
 private structure BbPropLoopInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
@@ -80,8 +160,7 @@ private theorem bb_prop_loopInv_init {F_cur : List (List Nat)} {h : FullHdr} {vs
     {prop_start saved0 max_lvl : Nat} {vals0 : List (BitVec 8)}
     {lvl0 rsns0 trl0 : List (BitVec 32)}
     (hpre : BbPropPre F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0) :
-    BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0
-      h.trail_end vs := by
+    BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 h.trail_end vs := by
   have hse : h.set_trail_end h.trail_end = h := rfl
   refine
     { arrs_eq := ⟨vs.values, vs.level, vs.reason, vs.trail, rfl⟩
@@ -104,10 +183,8 @@ private theorem bb_prop_loopInv_to_post {F_cur : List (List Nat)} {h : FullHdr} 
     (hinv : BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0
       te_cur vs_cur)
     (hon : ok = false →
-      c0.toNat < 2 * h.cur_vars.toNat ∧
-      c1.toNat < 2 * h.cur_vars.toNat ∧
-      vs_cur.values[c0.toNat]?.getD 0#8 = 0xFF#8 ∧
-      vs_cur.values[c1.toNat]?.getD 0#8 = 0xFF#8 ∧
+      c0.toNat < 2 * h.cur_vars.toNat ∧ c1.toNat < 2 * h.cur_vars.toNat ∧
+      vs_cur.values[c0.toNat]?.getD 0#8 = 0xFF#8 ∧ vs_cur.values[c1.toNat]?.getD 0#8 = 0xFF#8 ∧
       (cnfOfClauses F_cur).EntailsClause (cnfClause [c0.toNat, c1.toNat]) ∧
       ∃ idx0, prop_start ≤ idx0 ∧ idx0 < te_cur.toNat ∧
         (vs_cur.trail[idx0]?.getD 0#32).toNat = c0.toNat ^^^ 1) :
@@ -122,18 +199,14 @@ private theorem bb_prop_loopInv_to_post {F_cur : List (List Nat)} {h : FullHdr} 
     { hdr_eq := ⟨te_cur, c0, c1, asz, st_cur, rfl⟩
       arrs_eq := hinv.arrs_eq
       hdr_ok :=
-        { max_vars_lt := hpre.hdr_ok.max_vars_lt
-          wcap_lt := hpre.hdr_ok.wcap_lt
+        { max_vars_lt := hpre.hdr_ok.max_vars_lt, wcap_lt := hpre.hdr_ok.wcap_lt
           cur_vars_le := hpre.hdr_ok.cur_vars_le
           trail_end_le := by change te_cur.toNat ≤ h.max_vars.toNat; omega
           wlen_le := hpre.hdr_ok.wlen_le
           arrs_ok := arrLensOk_congr_hdr rfl hinv.arrs_ok }
-      trail_inv := hinv.trail_inv
-      te_mono := hinv.te_mono
-      trl_prefix := hinv.trl_prefix
-      lvl_rsn_prefix := hinv.lvl_rsn_prefix
-      probe_seg_pres := hinv.probe_seg_pres
-      on_confl := hon }
+      trail_inv := hinv.trail_inv, te_mono := hinv.te_mono
+      trl_prefix := hinv.trl_prefix, lvl_rsn_prefix := hinv.lvl_rsn_prefix
+      probe_seg_pres := hinv.probe_seg_pres, on_confl := hon }
 
 private theorem bb_prop_loopInv_push {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {prop_start saved0 max_lvl : Nat} {vals0 : List (BitVec 8)}
@@ -143,10 +216,8 @@ private theorem bb_prop_loopInv_push {F_cur : List (List Nat)} {h : FullHdr} {vs
     (hinv : BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0
       te_cur vs_cur)
     (hprop_ge : prop_start ≤ prop_idx) (hprop_lt : prop_idx < te_cur.toNat)
-    (hlit : vs_cur.trail[prop_idx]?.getD 0#32 = lit)
-    (hnl : not_lit = lit ^^^ 1#32)
-    (hot_lt : ot.toNat < 2 * h.cur_vars.toNat)
-    (hot_0 : vs_cur.values[ot.toNat]?.getD 0#8 = 0#8)
+    (hlit : vs_cur.trail[prop_idx]?.getD 0#32 = lit) (hnl : not_lit = lit ^^^ 1#32)
+    (hot_lt : ot.toNat < 2 * h.cur_vars.toNat) (hot_0 : vs_cur.values[ot.toNat]?.getD 0#8 = 0#8)
     (hte_lt : te_cur.toNat < h.max_vars.toNat)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [not_lit.toNat, ot.toNat])) :
     let clvl := h.cur_level.setWidth 32
@@ -159,12 +230,10 @@ private theorem bb_prop_loopInv_push {F_cur : List (List Nat)} {h : FullHdr} {vs
     BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0
       (te_cur + 1#64) vs' := by
   intro clvl rsn vals' lvl' rsns' trl' vs'
-  have hmx := hpre.hdr_ok.max_vars_lt
-  unfold dimacsBound at hmx
+  have hmx := hpre.hdr_ok.max_vars_lt; unfold dimacsBound at hmx
   have hcv := hpre.hdr_ok.cur_vars_le
   have hte_cv := BbTrailInv.te_le_cur_vars hinv.trail_inv
-  have hte1 : (te_cur + 1#64).toNat = te_cur.toNat + 1 :=
-    Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+  have hte1 : (te_cur + 1#64).toNat = te_cur.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   have hcl_lt_u32 : h.cur_level.toNat < 2 ^ 32 := by
     rcases hpre.lvl_mode with ⟨hl0, _⟩ | ⟨_, hcm⟩ <;> omega
   have hclvl_nat : clvl.toNat = h.cur_level.toNat := bv64_setWidth32_toNat hcl_lt_u32
@@ -173,18 +242,14 @@ private theorem bb_prop_loopInv_push {F_cur : List (List Nat)} {h : FullHdr} {vs
   have hrsns_len : vs_cur.reason.length = h.max_vars.toNat := hinv.arrs_ok .reason (by decide)
   have htrl_len : vs_cur.trail.length = h.max_vars.toNat := hinv.arrs_ok .trail (by decide)
   have hmiss := BbTrailInv.var_unassigned hinv.trail_inv hot_0
-  have hl0_ent : clvl.toNat = 0 →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [ot.toNat]) := by
-    intro hc0
-    rw [hclvl_nat] at hc0
+  have hl0_ent : clvl.toNat = 0 → (cnfOfClauses F_cur).EntailsClause (cnfClause [ot.toNat]) := by
+    intro hc0; rw [hclvl_nat] at hc0
     have hlv_lit := hinv.lvl0_prop hc0 prop_idx hprop_ge hprop_lt
     have hlit_ent := hinv.trail_inv.l0_entails prop_idx hprop_lt hlv_lit
     rw [hlit] at hlit_ent
-    have hent_comm := bb_entails_comm2 hent
     have hnl_neg : not_lit.toNat ^^^ 1 = lit.toNat := by
       rw [hnl, bv32_xor1_toNat]; exact nat_xor1_xor1 _
-    rw [← hnl_neg] at hlit_ent
-    exact backbone_resolve_l0 hent_comm hlit_ent
+    rw [← hnl_neg] at hlit_ent; exact backbone_resolve_l0 (bb_entails_comm2 hent) hlit_ent
   have hbt' : BbTrailInv F_cur h.cur_vars.toNat saved0 max_lvl vals0 lvl0 rsns0 trl0
       (te_cur + 1#64).toNat h.cur_level.toNat vals' lvl' rsns' trl' := by
     rw [hte1]
@@ -201,16 +266,13 @@ private theorem bb_prop_loopInv_push {F_cur : List (List Nat)} {h : FullHdr} {vs
     rcases hinv.arrs_eq with ⟨va, lv, rs, tr, hcur⟩
     exact ⟨vals', lvl', rsns', trl', by simp only [vs', hcur]⟩
   have harrs_ok' : ArrLensOk (h.set_trail_end (te_cur + 1#64)) bbPropArrs vs' := by
-    have hcongr := arrLensOk_congr_hdr (h' := h.set_trail_end (te_cur + 1#64))
-      rfl hinv.arrs_ok
+    have hcongr := arrLensOk_congr_hdr (h' := h.set_trail_end (te_cur + 1#64)) rfl hinv.arrs_ok
     have hvl : vals'.length = vs_cur.values.length := by
       dsimp only [vals']; rw [List.length_set, List.length_set]
     have hll : lvl'.length = vs_cur.level.length := by dsimp only [lvl']; rw [List.length_set]
     have hrl : rsns'.length = vs_cur.reason.length := by dsimp only [rsns']; rw [List.length_set]
     have htl : trl'.length = vs_cur.trail.length := by dsimp only [trl']; rw [List.length_set]
-    intro a ha
-    have h1 := hcongr a ha
-    dsimp only [ArrVals.get] at h1
+    intro a ha; have h1 := hcongr a ha; dsimp only [ArrVals.get] at h1
     simp only [bbPropArrs, List.mem_cons, List.not_mem_nil, or_false] at ha
     rcases ha with rfl | rfl | rfl | rfl | rfl | rfl
     · exact hvl.trans h1
@@ -220,14 +282,10 @@ private theorem bb_prop_loopInv_push {F_cur : List (List Nat)} {h : FullHdr} {vs
     · exact h1
     · exact h1
   refine
-    { arrs_eq := hvs_eq
-      arrs_ok := harrs_ok'
-      trail_inv := hbt'
-      te_mono := by omega
+    { arrs_eq := hvs_eq, arrs_ok := harrs_ok', trail_inv := hbt', te_mono := by omega
       trl_prefix := fun i hi => by
         change trl'[i]? = vs.trail[i]?
-        rw [List.getElem?_set_ne (by omega)]
-        exact hinv.trl_prefix i hi
+        rw [List.getElem?_set_ne (by omega)]; exact hinv.trl_prefix i hi
       lvl_rsn_prefix := fun i hi => by
         have hti := hinv.trl_prefix i hi
         have hne_v : (vs.trail[i]?.getD 0#32).toNat / 2 ≠ ot.toNat / 2 := by
@@ -244,8 +302,7 @@ private theorem bb_prop_loopInv_push {F_cur : List (List Nat)} {h : FullHdr} {vs
         · subst hie
           change (lvl'[(trl'[te_cur.toNat]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0
           rw [List.getElem?_set_self (by omega), Option.getD_some,
-            List.getElem?_set_self (by omega), Option.getD_some, hclvl_nat]
-          exact hc0
+            List.getElem?_set_self (by omega), Option.getD_some, hclvl_nat]; exact hc0
         · change (lvl'[(trl'[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0
           rw [List.getElem?_set_ne (Ne.symm hie),
             List.getElem?_set_ne (Ne.symm (hmiss i (by omega)))]
@@ -257,68 +314,6 @@ private theorem bb_prop_loopInv_push {F_cur : List (List Nat)} {h : FullHdr} {vs
           (by omega) hclvl_nat hnl_lt (by omega) (bb_entails_comm2 hent) (by omega) hprop_lt
           (by rw [hlit, hnl, bv32_xor1_toNat]; exact (nat_xor1_xor1 _).symm) }
 
-private theorem bb_prop_end_eq {vs_cur : ArrVals} {h : FullHdr}
-    {prop off sz end_ : BitVec 64} {lit not_lit : BitVec 32}
-    (hprop_idx : prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = prop.toNat)
-    (hprop_mul : (prop * 4#64).toNat / 4 = prop.toNat)
-    (htrl_len : vs_cur.trail.length = h.max_vars.toNat)
-    (hwv_len : vs_cur.watch_vec.length = 4 * h.max_vars.toNat)
-    (hprop_lt : prop.toNat < h.cur_vars.toNat)
-    (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
-    (_hmx : h.max_vars.toNat < 2 * 2 ^ 28)
-    (hlit : vs_cur.trail[(prop * 4#64).toNat / 4]'(by rw [hprop_mul]; omega) = lit)
-    (hnl : not_lit = lit ^^^ 1#32)
-    (_hnl_lt : not_lit.toNat < 2 * h.cur_vars.toNat)
-    (hoff_eq : off.toNat = watchOff vs_cur.watch_vec not_lit.toNat)
-    (hsz_eq : sz.toNat = watchSize vs_cur.watch_vec not_lit.toNat)
-    (hend_nat : end_.toNat = off.toNat + sz.toNat)
-    (_hwb : watchOff vs_cur.watch_vec not_lit.toNat +
-      watchSize vs_cur.watch_vec not_lit.toNat ≤ h.wcap.toNat)
-    (_hwc : h.wcap.toNat < 2 * 2 ^ 28)
-    {htp : prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs_cur.trail.length}
-    {hi0p : ((BitVec.setWidth 64 (vs_cur.trail[
-      prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat *
-      (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs_cur.watch_vec.length}
-    {hi1p : (((BitVec.setWidth 64 (vs_cur.trail[
-      prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat + 1) %
-      2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs_cur.watch_vec.length} :
-    ((vs_cur.watch_vec[((BitVec.setWidth 64 (vs_cur.trail[
-      prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat *
-      (4 % 2 ^ 64) % 2 ^ 64 / 4]'hi0p).toNat +
-     (vs_cur.watch_vec[(((BitVec.setWidth 64 (vs_cur.trail[
-      prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat + 1) %
-      2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hi1p).toNat) % 2 ^ 64 = end_.toNat := by
-  have hget : ∀ {xs : List (BitVec 32)} {i j : Nat} {hi : i < xs.length} {hj : j < xs.length},
-      i = j → xs[i]'hi = xs[j]'hj := by rintro xs i j hi hj rfl; rfl
-  have htr_p : vs_cur.trail[prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp = lit := by
-    simpa only [← hlit] using hget (xs := vs_cur.trail) (hi := htp)
-      (hj := by rw [hprop_mul]; omega) (by rw [hprop_idx, hprop_mul])
-  have hsh : ((BitVec.setWidth 64 not_lit) <<< 1#64).toNat = 2 * not_lit.toNat := by
-    have hsh0 : ((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32).toNat =
-        2 * not_lit.toNat :=
-      bv64_shl1_sext (by rw [bv32_setWidth64_toNat]; omega)
-    rw [show (1#64 : BitVec 64) = BitVec.signExtend 64 1#32 from by decide]; exact hsh0
-  have hsh_raw : ((BitVec.setWidth 64 (vs_cur.trail[
-      prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat =
-      2 * not_lit.toNat := by rw [htr_p, ← hnl]; exact hsh
-  have hi0 : ((BitVec.setWidth 64 (vs_cur.trail[
-      prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat *
-      (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat := by
-    rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _ (by rw [hsh_raw]; pruned_omega), hsh_raw]
-  have hi1 : (((BitVec.setWidth 64 (vs_cur.trail[
-      prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat + 1) %
-      2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat + 1 := by
-    rw [hsh_raw, Nat.mod_eq_of_lt (by pruned_omega)]
-    have h4 : 4 % 2 ^ 64 = 4 := rfl
-    rw [h4, Nat.mul_comm, Nat.mod_eq_of_lt (by pruned_omega)]
-    exact Nat.mul_div_right _ (by decide : 0 < 4)
-  have hv0 := hget (xs := vs_cur.watch_vec) (hi := hi0p) (hj := by pruned_omega) hi0
-  have hv1 := hget (xs := vs_cur.watch_vec) (hi := hi1p) (hj := by pruned_omega) hi1
-  rw [hv0, hv1, hend_nat, hoff_eq, hsz_eq]
-  dsimp only [watchOff, watchSize]
-  rw [List.getElem?_eq_getElem (by pruned_omega), List.getElem?_eq_getElem (by pruned_omega),
-    Option.getD_some, Option.getD_some, Nat.mod_eq_of_lt (by pruned_omega)]
-
 private abbrev BbPropOutSt := BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × ArrVals
 
 private def BbPropOutInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
@@ -327,8 +322,7 @@ private def BbPropOutInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
     BbPropOutSt → Mem 64 → Prop
   | (_, st_cur, prop, te_cur, vs_cur), m1 =>
     prop_start ≤ prop.toNat ∧ prop.toNat ≤ te_cur.toNat ∧
-    BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0
-      te_cur vs_cur ∧
+    BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 te_cur vs_cur ∧
     (Eq (((h.set_trail_end te_cur).set_search_ticks st_cur).At hp) ⋆ ArrSet h bbPropArrs vs_cur ⋆
       R) m1
 
@@ -389,16 +383,13 @@ private theorem bb_prop_watch_slice {F_cur : List (List Nat)} {h : FullHdr} {vs 
       rsns0 trl0 te_cur vs_cur}
     (hpre : BbPropPre F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0)
     (hwvec : wvec = vs_cur.watch_vec) (hwstk : wstk = vs_cur.watch_stk)
-    (hwv_len : wvec.length = 4 * h.max_vars.toNat)
-    (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hwv_len : wvec.length = 4 * h.max_vars.toNat) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (hnl_lt : not_lit.toNat < 2 * h.cur_vars.toNat)
     (hoff : off = BitVec.setWidth 64 (wvec[2 * not_lit.toNat]'(by omega)))
     (hsz : sz = BitVec.setWidth 64 (wvec[2 * not_lit.toNat + 1]'(by omega)))
     (hend : end_ = off + sz) :
-    off.toNat = watchOff wvec not_lit.toNat ∧
-    sz.toNat = watchSize wvec not_lit.toNat ∧
-    end_.toNat = off.toNat + sz.toNat ∧
-    end_.toNat ≤ h.wcap.toNat ∧
+    off.toNat = watchOff wvec not_lit.toNat ∧ sz.toNat = watchSize wvec not_lit.toNat ∧
+    end_.toNat = off.toNat + sz.toNat ∧ end_.toNat ≤ h.wcap.toNat ∧
     BbWatchSliceOk F_cur h.cur_vars.toNat wstk not_lit.toNat off.toNat (end_.toNat - off.toNat) ∧
     watchOff wvec not_lit.toNat + watchSize wvec not_lit.toNat ≤ h.wcap.toNat := by
   have hmx := hpre.hdr_ok.max_vars_lt; unfold dimacsBound at hmx
@@ -415,13 +406,10 @@ private theorem bb_prop_watch_slice {F_cur : List (List Nat)} {h : FullHdr} {vs 
   have hsz_eq : sz.toNat = watchSize wvec not_lit.toNat := by
     rw [hsz, watchSize, List.getElem?_eq_getElem (by omega), Option.getD_some,
       bv32_setWidth64_toNat]
-  have hend_nat : end_.toNat = off.toNat + sz.toNat := by
-    have hwb' : watchOff wvec not_lit.toNat + watchSize wvec not_lit.toNat ≤ h.wcap.toNat := by
-      rw [← hw_eq] at hwb; omega
-    rw [hend]
-    exact Lib.BvIndex.bv64_add_toNat (by rw [hoff_eq, hsz_eq]; omega)
   have hwb_cap : watchOff wvec not_lit.toNat + watchSize wvec not_lit.toNat ≤ h.wcap.toNat := by
     rw [← hw_eq] at hwb; omega
+  have hend_nat : end_.toNat = off.toNat + sz.toNat := by
+    rw [hend]; exact Lib.BvIndex.bv64_add_toNat (by rw [hoff_eq, hsz_eq]; omega)
   have hend_le : end_.toNat ≤ h.wcap.toNat := by rw [hend_nat, hoff_eq, hsz_eq]; exact hwb_cap
   have hslice0 : BbWatchSliceOk F_cur h.cur_vars.toNat wstk not_lit.toNat
       off.toNat (end_.toNat - off.toNat) := by
@@ -436,10 +424,8 @@ private theorem bb_prop_bin_confl {F_cur : List (List Nat)} {h : FullHdr} {vs : 
     {lit not_lit ot : BitVec 32}
     (hpre : BbPropPre F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0)
     (hprop_ge : prop_start ≤ prop.toNat) (hprop_lt_i : prop.toNat < te_i.toNat)
-    (hlit_i : vs_i.trail[prop.toNat]?.getD 0#32 = lit)
-    (hnl : not_lit = lit ^^^ 1#32)
-    (hnl_lt : not_lit.toNat < 2 * h.cur_vars.toNat)
-    (hot_lt : ot.toNat < 2 * h.cur_vars.toNat)
+    (hlit_i : vs_i.trail[prop.toNat]?.getD 0#32 = lit) (hnl : not_lit = lit ^^^ 1#32)
+    (hnl_lt : not_lit.toNat < 2 * h.cur_vars.toNat) (hot_lt : ot.toNat < 2 * h.cur_vars.toNat)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [not_lit.toNat, ot.toNat]))
     (hinv_i : BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 te_i vs_i)
     (hov_neg : (BitVec.signExtend 32 (vs_i.values[ot.toNat]?.getD 0#8)).slt 0#32 = true) :
@@ -465,8 +451,7 @@ private theorem bb_prop_bin_confl {F_cur : List (List Nat)} {h : FullHdr} {vs : 
        prop.toNat, hprop_ge, hprop_lt_i,
        by rw [bv32_setWidth64_toNat, hlit_i, hnl, bv32_xor1_toNat]; exact (nat_xor1_xor1 _).symm⟩
 
-private theorem m6InitExt_len (sw : BitVec 64) :
-    (Spec.Tiers.m6InitExt sw).length = 288 := by
+private theorem m6InitExt_len (sw : BitVec 64) : (Spec.Tiers.m6InitExt sw).length = 288 := by
   dsimp only [Spec.Tiers.m6InitExt, Spec.Config.m6ExtWords]
   simp only [List.length_set, List.length_replicate]
 
@@ -491,8 +476,7 @@ private theorem addTicksExt_w2aRel (sw probing stable ticks : BitVec 64)
     · split <;> omega
   have hme : Spec.Tiers.m6Ensure sw ext = ext := by
     unfold Spec.Tiers.m6Ensure; simp only [h0, ↓reduceIte]
-  unfold Spec.Tiers.addTicksExt
-  rw [hme]
+  unfold Spec.Tiers.addTicksExt; rw [hme]
   refine ⟨⟨by rw [List.length_set]; exact hlen, ?_⟩, fun k hk1 hk8 => ?_⟩
   · rw [List.getElem?_set_ne (by omega)]; exact h0
   · rw [List.getElem?_set_ne (by omega)]
@@ -506,8 +490,7 @@ private theorem bb_prop_finish_q
     (hQ : ∀ ok h' ext' vs' m',
       M6Geom hp ext' → M6ExtW2aRel ext0 ext' →
       BbPropPost F_cur h h' vs vs' prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 ok →
-      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-        ArrSet h' bbPropArrs vs' ⋆ R) m' →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' bbPropArrs vs' ⋆ R) m' →
       Q (ok, PUnit.unit) m')
     (hcfg : h.CfgEq h')
     (hpost : BbPropPost F_cur h h' vs vs' prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 res)
@@ -515,7 +498,9 @@ private theorem bb_prop_finish_q
     Q (res, PUnit.unit) m := by
   rw [ArrSet.congr_hdr hcfg] at hm
   obtain ⟨ext', hm6', hrel', hm'⟩ := sep_bbExtInv_elim hm
-  exact hQ res h' ext' vs' m hm6' hrel' hpost (by framecalc using hm')
+  exact hQ res h' ext' vs' m hm6' hrel' hpost (by fperm hm')
+
+/-! ## 3. Inner Loop & Top-Level WP Proofs -/
 
 private theorem bb_prop_after_step
     {Γ : Env} {Q : Post [.bool]} {X : XPost} {F_cur : List (List Nat)} {h : FullHdr}
@@ -527,10 +512,8 @@ private theorem bb_prop_after_step
     (hOut : ∀ st' m'',
       h.cur_vars.toNat - st'.2.2.1.toNat < h.cur_vars.toNat - prop.toNat →
       BbPropOutInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 hp
-        (bbExtInv hp ext0 ⋆ R) st' m'' →
-      J_out (st'.1, st'.2.2.1, PUnit.unit) m'')
-    (hprop1 : prop1 = prop + 1#64)
-    (hprop_ge : prop_start ≤ prop.toNat)
+        (bbExtInv hp ext0 ⋆ R) st' m'' → J_out (st'.1, st'.2.2.1, PUnit.unit) m'')
+    (hprop1 : prop1 = prop + 1#64) (hprop_ge : prop_start ≤ prop.toNat)
     (hprop_le : prop.toNat ≤ h.cur_vars.toNat)
     (hBrk : BbPropBrkPost F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0
       hp prop st_cur (bbExtInv hp ext0 ⋆ R) (q_b, te_b, vs_b) mb) :
@@ -543,14 +526,10 @@ private theorem bb_prop_after_step
                 Expr.call (as := [i64, i64]) (bs := []) "kissat_add_ticks"
                   (Arg.var hp, Arg.var p.1, PUnit.unit) fun _ =>
                 Expr.group (sig := [[i64]])
-                  (fun _Js =>
-                    Blocks.cons
-                      (fun p_ =>
-                        Expr.jump J_out (Arg.var p_.1, Arg.var prop1, ()))
-                      Blocks.nil)
+                  (fun _Js => Blocks.cons (fun p_ =>
+                    Expr.jump J_out (Arg.var p_.1, Arg.var prop1, ())) Blocks.nil)
                   fun Js =>
-                  Expr.let_
-                    (op2 (.cmp .ugt i64 .bool (by decide)) (Arg.var ticks) (Arg.var p.1))
+                  Expr.let_ (op2 (.cmp .ugt i64 .bool (by decide)) (Arg.var ticks) (Arg.var p.1))
                     fun p_2 =>
                     Expr.jnz (Arg.var p_2.1)
                       (Expr.let_ (op2 (.sub i64) (Arg.var ticks) (Arg.var p.1)) fun p =>
@@ -565,213 +544,67 @@ private theorem bb_prop_after_step
       array (t := i32) h.watch_vec vs_b.watch_vec ⋆
       array (t := i32) h.watch_stk vs_b.watch_stk ⋆ R
   have hmb_ext : (Eq (((h.set_trail_end te_b).set_search_ticks st_cur).At hp) ⋆
-      bbExtInv hp ext0 ⋆ R_arr) mb := by
-    dsimp only [R_arr]; framecalc using hmb
+      bbExtInv hp ext0 ⋆ R_arr) mb := by fperm [R_arr] hmb
   obtain ⟨ext_c, hm6_c, hrel_c, hmb_c⟩ := sep_bbExtInv_elim hmb_ext
-  clear hmb hmb_ext
-  sym =>
-    fsteps_nogrp
-    fcall! hAddTicks
-    ftactic =>
-      rename_i mt
-      have hhdr_eq : ∀ t_arg : BitVec 64,
-          Spec.Tiers.addTicksHdr ((h.set_trail_end te_b).set_search_ticks st_cur) t_arg =
-            (h.set_trail_end te_b).set_search_ticks
-              (if h.probing ≠ 0#64 then st_cur else st_cur + t_arg) := fun t_arg => by
-        have hpb : ((h.set_trail_end te_b).set_search_ticks st_cur).probing = h.probing := rfl
-        unfold Spec.Tiers.addTicksHdr; rw [hpb]
-        split <;> rfl
-      have hext_eq : ∀ t_arg : BitVec 64,
-          Spec.Tiers.addTicksExt ((h.set_trail_end te_b).set_search_ticks st_cur).switched
-            ((h.set_trail_end te_b).set_search_ticks st_cur).probing
-            ((h.set_trail_end te_b).set_search_ticks st_cur).stable ext_c t_arg =
-            Spec.Tiers.addTicksExt h.switched h.probing h.stable ext_c t_arg := fun _ => rfl
-      rw [hhdr_eq, hext_eq] at hm
-      obtain ⟨t_arg, hhm⟩ : ∃ t_arg : BitVec 64,
-          (Eq (((h.set_trail_end te_b).set_search_ticks
-              (if h.probing ≠ 0#64 then st_cur else st_cur + t_arg)).At hp) ⋆
-            array64 (hp - 2304#64)
-              (Spec.Tiers.addTicksExt h.switched h.probing h.stable ext_c t_arg) ⋆ R_arr) mt :=
-        ⟨_, by fperm hm⟩
-      have hmt' := sep_bbExtInv_intro
-        (addTicksExt_m6Geom (sw := h.switched) (probing := h.probing) (stable := h.stable)
-          (ticks := t_arg) hm6_c)
-        (m6ExtW2aRel_trans hrel_c (addTicksExt_w2aRel h.switched h.probing h.stable t_arg ext_c))
-        hhm
-    fjoin_same
-    · fsteps_nogrp
-      ftactic =>
-        rename_i ticks'
-        have hte_cv_b := BbTrailInv.te_le_cur_vars hinv_b.trail_inv
-        have hp1 : (prop + 1#64).toNat = prop.toNat + 1 :=
-          Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
-        exact hOut (ticks', if h.probing ≠ 0#64 then st_cur else st_cur + t_arg, prop + 1#64,
-            te_b, vs_b) mt (by dsimp only; pruned_omega)
-          ⟨by pruned_omega, by pruned_omega, hinv_b,
-           by dsimp only [R_arr] at hmt'; rw [arrSet_bbProp]; framecalc using hmt'⟩
-    · fsteps_nogrp
-
-section
-
-private theorem bb_prop_bin_push_grp
-    {Γ : Env} {Q : Post [.bool]} {X : XPost} {F_cur : List (List Nat)} {h : FullHdr}
-    {vs : ArrVals} {prop_start saved0 max_lvl : Nat} {vals0 : List (BitVec 8)}
-    {lvl0 rsns0 trl0 : List (BitVec 32)} {R : Mem 64 → Prop}
-    {hp prop te_i st_cur : BitVec 64} {vs_i : ArrVals} {lit not_lit ot ot_raw nl_raw : BitVec 32}
-    {ov_raw : BitVec 8} {wstk : List (BitVec 32)} {mi : Mem 64}
-    {Js_out : Cont []}
-    (hpre : BbPropPre F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0)
-    (hJs : ∀ st m',
-      BbPropBinInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 hp prop st_cur lit
-        wstk R st m' → Js_out () m')
-    (hprop_ge : prop_start ≤ prop.toNat) (hprop_lt_i : prop.toNat < te_i.toNat)
-    (hlit_i : vs_i.trail[prop.toNat]?.getD 0#32 = lit)
-    (hnl : not_lit = lit ^^^ 1#32) (hot_lt : ot.toNat < 2 * h.cur_vars.toNat)
-    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [not_lit.toNat, ot.toNat]))
-    (hws_i : vs_i.watch_stk = wstk)
-    (hinv_i : BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 te_i vs_i)
-    (hmi :
-      (Eq (((h.set_trail_end te_i).set_search_ticks st_cur).At hp) ⋆
-        array (t := i8) h.values vs_i.values ⋆ array (t := i32) h.level vs_i.level ⋆
-        array (t := i32) h.reason vs_i.reason ⋆ array (t := i32) h.trail vs_i.trail ⋆
-        array (t := i32) h.watch_vec vs_i.watch_vec ⋆
-        array (t := i32) h.watch_stk vs_i.watch_stk ⋆ R) mi)
-    (hot_raw_eq : ot_raw = ot) (hnl_raw_eq : nl_raw = not_lit)
-    (hov_raw_eq : ov_raw = vs_i.values[ot.toNat]?.getD 0#8) :
-    wp Γ Q X
-      (Expr.group (sig := [[]])
-        (fun _Js_1 => Blocks.cons (fun _ => Expr.jump Js_out ()) Blocks.nil)
-        fun Js =>
-        Expr.let_ (op1 (.trunc 32 8) (Arg.imm 0)) fun p =>
-          Expr.let_ (op1 (.sext 8 32) (Arg.var ov_raw)) fun p_1 =>
-            Expr.let_ (op1 (.sext 8 32) (Arg.var p.1)) fun p =>
-              Expr.let_ (op2 (.cmp .eq i32 .bool (by decide)) (Arg.var p_1.1) (Arg.var p.1))
-                fun p =>
-          Expr.jnz (Arg.var p.1)
-            (Expr.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 144)) fun p =>
-            Expr.load i64 (Arg.var p.1) fun ld =>
-            Expr.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 768)) fun p =>
-            Expr.load i64 (Arg.var p.1) fun ld_1 =>
-            Expr.let_ (op2 (.cmp .ult i64 .bool (by decide)) (Arg.var ld) (Arg.var ld_1)) fun p =>
-            Expr.jnz (Arg.var p.1)
-              (Expr.let_ (op1 (.zext 32 64) (Arg.var ot_raw)) fun p =>
-              Expr.let_ (op2 (.add i64) (Arg.var h.values) (Arg.var p.1)) fun p =>
-              Expr.let_ (op1 (.trunc 32 8) (Arg.imm 1)) fun p_2 =>
-              Expr.store (Arg.var p_2.1) (Arg.var p.1)
-              (Expr.let_ (op2 (.xor i32) (Arg.var ot_raw) (Arg.imm 1)) fun p =>
-              Expr.let_ (op1 (.zext 32 64) (Arg.var p.1)) fun p =>
-              Expr.let_ (op2 (.add i64) (Arg.var h.values) (Arg.var p.1)) fun p =>
-              Expr.let_ (op1 (.neg i32) (Arg.imm 1)) fun p_3 =>
-              Expr.let_ (op1 (.trunc 32 8) (Arg.var p_3.1)) fun p_4 =>
-              Expr.store (Arg.var p_4.1) (Arg.var p.1)
-              (Expr.let_ (op2 (.lshr i32) (Arg.var ot_raw) (Arg.imm 1)) fun p =>
-              Expr.let_ (op1 (.zext 32 64) (Arg.var p.1)) fun p =>
-              Expr.let_ (op2 (.mul i64) (Arg.var p.1) (Arg.imm 4)) fun p =>
-              Expr.let_ (op2 (.add i64) (Arg.var h.level) (Arg.var p.1)) fun p =>
-              Expr.store (Arg.var (t := i32) (BitVec.setWidth 32 h.cur_level)) (Arg.var p.1)
-              (Expr.let_ (op2 (.lshr i32) (Arg.var ot_raw) (Arg.imm 1)) fun p =>
-              Expr.let_ (op1 (.zext 32 64) (Arg.var p.1)) fun p =>
-              Expr.let_ (op2 (.mul i64) (Arg.var p.1) (Arg.imm 4)) fun p =>
-              Expr.let_ (op2 (.add i64) (Arg.var h.reason) (Arg.var p.1)) fun p =>
-              Expr.let_ (op2 (.and i32) (Arg.var nl_raw) (Arg.imm 2147483647)) fun p_5 =>
-              Expr.let_ (op2 (.or i32) (Arg.var p_5.1) (Arg.imm 2147483648)) fun p_6 =>
-              Expr.store (Arg.var p_6.1) (Arg.var p.1)
-              (Expr.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 144)) fun p =>
-              Expr.load i64 (Arg.var p.1) fun ld =>
-              Expr.let_ (op2 (.mul i64) (Arg.var ld) (Arg.imm 4)) fun p =>
-              Expr.let_ (op2 (.add i64) (Arg.var h.trail) (Arg.var p.1)) fun p =>
-              Expr.store (Arg.var (t := i32) ot_raw) (Arg.var p.1)
-              (Expr.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 144)) fun p =>
-              Expr.load i64 (Arg.var p.1) fun ld =>
-              Expr.let_ (op2 (.add i64) (Arg.var ld) (Arg.imm 1)) fun p =>
-              Expr.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 144)) fun p_7 =>
-              Expr.store (Arg.var p.1) (Arg.var p_7.1) (Expr.jump Js.1 ())))))))
-              (Expr.jump Js.1 ()))
-            (Expr.jump Js.1 ()))
-      mi := by
-  subst hot_raw_eq; subst hnl_raw_eq
-  have hte_cv := BbTrailInv.te_le_cur_vars hinv_i.trail_inv
-  have hmx := hpre.hdr_ok.max_vars_lt; unfold dimacsBound at hmx
-  have hcv := hpre.hdr_ok.cur_vars_le
-  have hvals_len : vs_i.values.length = 2 * h.max_vars.toNat := hinv_i.arrs_ok .values (by decide)
-  have hlvl_len : vs_i.level.length = h.max_vars.toNat := hinv_i.arrs_ok .level (by decide)
-  have hrsns_len : vs_i.reason.length = h.max_vars.toNat := hinv_i.arrs_ok .reason (by decide)
-  have htrl_len : vs_i.trail.length = h.max_vars.toNat := hinv_i.arrs_ok .trail (by decide)
-  have hte_idx : te_i.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = te_i.toNat :=
-    Lib.KissatBvKit.bv64_raw_mul4_div4 te_i (by omega)
-  have hot_sh :
-      ((BitVec.setWidth 64 (ot_raw >>> 1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) =
-        ot_raw.toNat / 2 := by
-    rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _
-        (by rw [bv32_setWidth64_toNat, bv32_lshr1_toNat]; pruned_omega),
-      bv32_setWidth64_toNat, bv32_lshr1_toNat]
-  have hot_mv : ot_raw.toNat < 2 * h.max_vars.toNat := Nat.lt_of_lt_of_le hot_lt (by omega)
-  have hot1_mv : (ot_raw.toNat ^^^ 1) < 2 * h.max_vars.toNat :=
-    Nat.lt_of_lt_of_le (litNeg_lt_two_mul hot_lt) (by omega)
-  have hot_n : (BitVec.setWidth 64 ot_raw).toNat = ot_raw.toNat := bv32_setWidth64_toNat ot_raw
-  have hot1_n : (BitVec.setWidth 64 (ot_raw ^^^ 1#32)).toNat = ot_raw.toNat ^^^ 1 := by
-    rw [bv32_setWidth64_toNat, bv32_xor1_toNat]
   simp only [op1_eq_mk, op2_eq_mk]
-  sym =>
-    fjoin0! (BbPropBinInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 hp prop
-      st_cur lit wstk R)
-    ftactic => rename_i Js hJp
-    fsteps_nogrp
-    · ftactic =>
-        have hte_lt : te_i.toNat < h.max_vars.toNat := by assumption
-        have hov_sext0 : BitVec.signExtend 32 ov_raw = 0#32 := by assumption
-        have hot_0 : vs_i.values[ot_raw.toNat]?.getD 0#8 = 0#8 :=
-          hov_raw_eq ▸ (bv8_sext32_eq0 ov_raw).mp hov_sext0
-        have hpush := bb_prop_loopInv_push hpre hinv_i hprop_ge hprop_lt_i hlit_i hnl hot_lt
-          hot_0 hte_lt hent
-        have hte1 : (te_i + 1#64).toNat = te_i.toNat + 1 :=
-          Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
-        have hte_mul : (te_i * 4#64).toNat / 4 = te_i.toNat :=
-          Lib.BvIndex.bv64_mul4_div4 (by pruned_omega)
-        have hsh1 : (ot_raw >>> 1).toNat = ot_raw.toNat / 2 := bv32_lshr1_toNat ot_raw
-        have hhdr_te :
-            ((h.set_trail_end te_i).set_search_ticks st_cur).set_trail_end (te_i + 1#64) =
-              (h.set_trail_end (te_i + 1#64)).set_search_ticks st_cur := rfl
-        revert hov_raw_eq; revert hnl; revert hlit_i; revert hws_i
-        subst_vars
-        intro hws_i hlit_i hnl hov_raw_eq
-        refine hJp (te_i + 1#64, _) _ ⟨by pruned_omega, ?_, hpush, hws_i, ?_⟩
-        · change (vs_i.trail.set te_i.toNat ot_raw)[prop.toNat]?.getD 0#32 = lit
-          rw [List.getElem?_set_ne (by pruned_omega)]; exact hlit_i
-        · dsimp only [pwLitMask, pwBinFlag]
-          rw [hnl]
-          try simp only [hhdr_te, hte_mul, hsh1] at *
-          framecalc
-    · fjump (st := (te_i, vs_i))
-      ftactic => exact ⟨hprop_lt_i, hlit_i, hinv_i, hws_i, hmi⟩
-    · fjump (st := (te_i, vs_i))
-      ftactic => exact ⟨hprop_lt_i, hlit_i, hinv_i, hws_i, hmi⟩
-
-end
+  c0_hfast_nogrp_nobound
+  refine wp_call_of_spec _ _ (hAddTicks _ mb _ X
+    ⟨(h.set_trail_end te_b).set_search_ticks st_cur, ext_c, R_arr, hm6_c, by fperm hmb_c,
+      fun mt hmt => ?_⟩)
+  have hhdr_eq : ∀ t_arg : BitVec 64,
+      Spec.Tiers.addTicksHdr ((h.set_trail_end te_b).set_search_ticks st_cur) t_arg =
+        (h.set_trail_end te_b).set_search_ticks
+          (if h.probing ≠ 0#64 then st_cur else st_cur + t_arg) := fun t_arg => by
+    have hpb : ((h.set_trail_end te_b).set_search_ticks st_cur).probing = h.probing := rfl
+    unfold Spec.Tiers.addTicksHdr; rw [hpb]; split <;> rfl
+  have hext_eq : ∀ t_arg : BitVec 64,
+      Spec.Tiers.addTicksExt ((h.set_trail_end te_b).set_search_ticks st_cur).switched
+        ((h.set_trail_end te_b).set_search_ticks st_cur).probing
+        ((h.set_trail_end te_b).set_search_ticks st_cur).stable ext_c t_arg =
+        Spec.Tiers.addTicksExt h.switched h.probing h.stable ext_c t_arg := fun _ => rfl
+  dsimp only [Arg.val, Prod.fst] at hmt
+  rw [hhdr_eq, hext_eq] at hmt
+  obtain ⟨t_arg, hhm⟩ : ∃ t_arg : BitVec 64,
+      (Eq (((h.set_trail_end te_b).set_search_ticks
+          (if h.probing ≠ 0#64 then st_cur else st_cur + t_arg)).At hp) ⋆
+        array64 (hp - 2304#64)
+          (Spec.Tiers.addTicksExt h.switched h.probing h.stable ext_c t_arg) ⋆ R_arr) mt :=
+    ⟨1#64 + (q_b - off_raw + 31#64) >>> BitVec.signExtend 64 5#32, by fperm hmt⟩
+  have hmt' := sep_bbExtInv_intro
+    (addTicksExt_m6Geom (sw := h.switched) (probing := h.probing) (stable := h.stable)
+      (ticks := t_arg) hm6_c)
+    (m6ExtW2aRel_trans hrel_c (addTicksExt_w2aRel h.switched h.probing h.stable t_arg ext_c))
+    hhm
+  refine wp_join_group (ts := [i64]) (fun _ m1 => mt = m1)
+    (fun _ ⟨ticks', ⟨⟩⟩ m1 hm1 => by
+      subst hm1; rw [Blocks.get_here]; c0_hfast_nogrp_nobound
+      have hte_cv_b := BbTrailInv.te_le_cur_vars hinv_b.trail_inv
+      have hp1 : (prop + 1#64).toNat = prop.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
+      exact hOut (ticks', if h.probing ≠ 0#64 then st_cur else st_cur + t_arg, prop + 1#64, te_b,
+        vs_b) mt (by dsimp only; omega)
+        ⟨by omega, by omega, hinv_b, by rw [arrSet_bbProp]; fperm [R_arr] hmt'⟩)
+    (fun _ hJs => by c0_hfast_nogrp_nobound <;> exact hJs _ mt rfl)
 
 private theorem bb_prop_bin_body_wp
     {Γ : Env} {Q : Post [.bool]} {X : XPost} {Js : Cont []}
     {F_cur : List (List Nat)} {h : FullHdr} {vs vs_i : ArrVals}
     {prop_start saved0 max_lvl : Nat} {vals0 : List (BitVec 8)}
     {lvl0 rsns0 trl0 wstk : List (BitVec 32)} {ext0 : List (BitVec 64)}
-    {hp nlits prop st_cur ticks te_i : BitVec 64}
-    {lit not_lit ot nl_raw ot_raw : BitVec 32}
+    {hp nlits prop te_i st_cur ticks : BitVec 64}
+    {lit not_lit ot : BitVec 32}
     {R : Mem 64 → Prop} {mi : Mem 64}
     (hpre : BbPropPre F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0)
     (hQ : ∀ ok h' ext' vs' m',
       M6Geom hp ext' → M6ExtW2aRel ext0 ext' →
       BbPropPost F_cur h h' vs vs' prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 ok →
-      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-        ArrSet h' bbPropArrs vs' ⋆ R) m' →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' bbPropArrs vs' ⋆ R) m' →
       Q (ok, PUnit.unit) m')
     (hJs : ∀ st m',
       BbPropBinInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 hp prop st_cur lit
         wstk (bbExtInv hp ext0 ⋆ R) st m' → Js () m')
     (hprop_ge : prop_start ≤ prop.toNat) (hprop_lt_i : prop.toNat < te_i.toNat)
-    (hlit_i : vs_i.trail[prop.toNat]?.getD 0#32 = lit)
-    (hnl : not_lit = lit ^^^ 1#32)
-    (hnl_lt : not_lit.toNat < 2 * h.cur_vars.toNat)
-    (hot_lt : ot.toNat < 2 * h.cur_vars.toNat)
+    (hlit_i : vs_i.trail[prop.toNat]?.getD 0#32 = lit) (hnl : not_lit = lit ^^^ 1#32)
+    (hnl_lt : not_lit.toNat < 2 * h.cur_vars.toNat) (hot_lt : ot.toNat < 2 * h.cur_vars.toNat)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [not_lit.toNat, ot.toNat]))
     (hws_i : vs_i.watch_stk = wstk)
     (hinv_i : BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 te_i vs_i)
@@ -780,94 +613,114 @@ private theorem bb_prop_bin_body_wp
         array (t := i8) h.values vs_i.values ⋆ array (t := i32) h.level vs_i.level ⋆
         array (t := i32) h.reason vs_i.reason ⋆ array (t := i32) h.trail vs_i.trail ⋆
         array (t := i32) h.watch_vec vs_i.watch_vec ⋆
-        array (t := i32) h.watch_stk vs_i.watch_stk ⋆ (bbExtInv hp ext0 ⋆ R)) mi)
-    (hnl_raw : nl_raw = not_lit) (hot_raw : ot_raw = ot) :
+        array (t := i32) h.watch_stk vs_i.watch_stk ⋆ (bbExtInv hp ext0 ⋆ R)) mi) :
     wp Γ Q X (bbPropBinBodySub hp nlits h.values h.level h.reason h.trail
-      (BitVec.setWidth 32 h.cur_level) ticks nl_raw ot_raw (Js, ())) mi := by
-  subst nl_raw; subst ot_raw
+      (BitVec.setWidth 32 h.cur_level) ticks not_lit ot (Js, ())) mi := by
   have hmx := hpre.hdr_ok.max_vars_lt; unfold dimacsBound at hmx
   have hcv := hpre.hdr_ok.cur_vars_le
-  have hvals_i_len : vs_i.values.length = 2 * h.max_vars.toNat := hinv_i.arrs_ok .values (by decide)
-  have hot_vals_len : ot.toNat < vs_i.values.length := by
-    rw [hvals_i_len]; exact Nat.lt_of_lt_of_le hot_lt (by omega)
-  have hot_zext : (BitVec.setWidth 64 ot).toNat = ot.toNat := bv32_setWidth64_toNat ot
+  have hvals_len : vs_i.values.length = 2 * h.max_vars.toNat := hinv_i.arrs_ok .values (by decide)
+  have hlvl_len : vs_i.level.length = h.max_vars.toNat := hinv_i.arrs_ok .level (by decide)
+  have hrsns_len : vs_i.reason.length = h.max_vars.toNat := hinv_i.arrs_ok .reason (by decide)
+  have htrl_len : vs_i.trail.length = h.max_vars.toNat := hinv_i.arrs_ok .trail (by decide)
+  have hot_vals : ot.toNat < vs_i.values.length := by omega
   unfold bbPropBinBodySub
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        have hov_neg :
-            (BitVec.signExtend 32 (vs_i.values[ot.toNat]?.getD 0#8)).slt 0#32 = true := by
-          have hraw :
-              (BitVec.signExtend 32 (vs_i.values[(BitVec.setWidth 64 ot).toNat]'(by
-                rw [hot_zext]; exact hot_vals_len))).slt 0#32 = true := by
-            assumption
-          have hget8 : ∀ {xs : List (BitVec 8)} {i j : Nat}
-              {hi : i < xs.length} {hj : j < xs.length},
-              i = j → xs[i]'hi = xs[j]'hj := by
-            rintro xs i j hi hj rfl; rfl
-          rw [hget8 (xs := vs_i.values) (hi := by rw [hot_zext]; exact hot_vals_len)
-            (hj := hot_vals_len) hot_zext] at hraw
-          rw [List.getElem?_eq_getElem hot_vals_len, Option.getD_some]
-          exact hraw
-        have hhdr_confl :
-            ((((h.set_trail_end te_i).set_search_ticks st_cur).set_confl_lit0
-              (BitVec.setWidth 64 not_lit)).set_confl_lit1 (BitVec.setWidth 64 ot)).set_ant_sz
-              ticks =
-            ((((h.set_trail_end te_i).set_confl_lit0
-              (BitVec.setWidth 64 not_lit)).set_confl_lit1
-              (BitVec.setWidth 64 ot)).set_ant_sz ticks).set_search_ticks st_cur := rfl
-        refine bb_prop_finish_q (F_cur := F_cur) (h := h) (vs := vs)
-          (prop_start := prop_start) (saved0 := saved0) (max_lvl := max_lvl)
-          (vals0 := vals0) (lvl0 := lvl0) (rsns0 := rsns0) (trl0 := trl0)
-          (hp := hp) (ext0 := ext0) (R := R) hQ (by rfl)
-          (bb_prop_bin_confl (ticks := ticks) (st_cur := st_cur)
-            hpre hprop_ge hprop_lt_i hlit_i hnl hnl_lt hot_lt hent hinv_i hov_neg) ?_
-        rw [arrSet_bbProp, ← hhdr_confl]
-        framecalc
-    · ftactic =>
-        have hov_raw_eq :
-            vs_i.values[(BitVec.setWidth 64 ot).toNat]'(by rw [hot_zext]; exact hot_vals_len) =
-              vs_i.values[ot.toNat]?.getD 0#8 := by
-          have hget8 : ∀ {xs : List (BitVec 8)} {i j : Nat}
-              {hi : i < xs.length} {hj : j < xs.length},
-              i = j → xs[i]'hi = xs[j]'hj := by
-            rintro xs i j hi hj rfl; rfl
-          rw [hget8 (xs := vs_i.values) (hi := by rw [hot_zext]; exact hot_vals_len)
-            (hj := hot_vals_len) hot_zext,
-            List.getElem?_eq_getElem hot_vals_len, Option.getD_some]
-        exact bb_prop_bin_push_grp hpre hJs hprop_ge hprop_lt_i hlit_i hnl hot_lt hent hws_i
-          hinv_i hmi rfl rfl hov_raw_eq
-    · ftactic =>
-        exact hJs (te_i, vs_i) mi ⟨hprop_lt_i, hlit_i, hinv_i, hws_i, hmi⟩
+  c0_hfast_nogrp_nobound
+  · refine wp_ld8 (by fperm hmi) (bv32_setWidth64_toNat ot) hot_vals ?_; c0_hfast_nogrp_nobound
+    · have hov_neg : (BitVec.signExtend 32 (vs_i.values[ot.toNat]?.getD 0#8)).slt 0#32 = true := by
+        rw [List.getElem?_eq_getElem hot_vals, Option.getD_some]; exact hc
+      let h0 := (h.set_trail_end te_i).set_search_ticks st_cur
+      refine wp_st_hdr64 (by decide) (FullHdr.set_confl_lit0_toBytes h0 _) (by fperm hmi)
+        fun m1 hm1 => ?_; c0_hfast_nogrp_nobound
+      refine wp_st_hdr64 (by decide) (FullHdr.set_confl_lit1_toBytes _ _) hm1
+        fun m2 hm2 => ?_; c0_hfast_nogrp_nobound
+      refine wp_st_hdr64 (by decide) (FullHdr.set_ant_sz_toBytes _ _) hm2
+        fun m3 hm3 => ?_; c0_hfast_nogrp_nobound
+      have hhdr_confl :
+          (((h0.set_confl_lit0 (BitVec.setWidth 64 not_lit)).set_confl_lit1
+            (BitVec.setWidth 64 ot)).set_ant_sz ticks) =
+          ((((h.set_trail_end te_i).set_confl_lit0 (BitVec.setWidth 64 not_lit)).set_confl_lit1
+            (BitVec.setWidth 64 ot)).set_ant_sz ticks).set_search_ticks st_cur := rfl
+      refine bb_prop_finish_q (F_cur := F_cur) (h := h) (vs := vs)
+        (prop_start := prop_start) (saved0 := saved0) (max_lvl := max_lvl)
+        (vals0 := vals0) (lvl0 := lvl0) (rsns0 := rsns0) (trl0 := trl0)
+        (hp := hp) (ext0 := ext0) (R := R) hQ (by rfl)
+        (bb_prop_bin_confl (ticks := ticks) (st_cur := st_cur)
+          hpre hprop_ge hprop_lt_i hlit_i hnl hnl_lt hot_lt hent hinv_i hov_neg) ?_
+      rw [arrSet_bbProp, ← hhdr_confl]; fperm hm3
+    · refine wp_join0 (fun m' => ∃ st,
+          BbPropBinInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 hp prop st_cur
+            lit wstk (bbExtInv hp ext0 ⋆ R) st m')
+        (fun _ m' ⟨st, hst⟩ => by rw [Blocks.get_here]; c0_hfast_nogrp_nobound; exact hJs st m' hst)
+        (fun _ hJp => ?_)
+      c0_hfast_nogrp_nobound
+      · have hov_sext0 : BitVec.signExtend 32 (vs_i.values[ot.toNat]'hot_vals) = 0#32 := by
+          assumption
+        have hot_0 : vs_i.values[ot.toNat]?.getD 0#8 = 0#8 := by
+          rw [List.getElem?_eq_getElem hot_vals, Option.getD_some]
+          exact (bv8_sext32_eq0 _).mp hov_sext0
+        let h0 := (h.set_trail_end te_i).set_search_ticks st_cur
+        refine wp_ld_hdr64 (by decide) (FullHdr.slice_trail_end h0) (by fperm hmi) ?_
+        c0_hfast_nogrp_nobound
+        refine wp_ld_hdr64 (by decide) (FullHdr.slice_max_vars h0) (by fperm hmi) ?_
+        c0_hfast_nogrp_nobound
+        · have hte_lt : te_i.toNat < h.max_vars.toNat := hc
+          have hot1_vals : (ot.toNat ^^^ 1) < vs_i.values.length := by
+            have := litNeg_lt_two_mul hot_lt; omega
+          have hot_sh : (BitVec.setWidth 64 (ot >>> 1#32)).toNat = ot.toNat / 2 := by
+            rw [bv32_setWidth64_toNat]; exact Common.bv32_lshr1_toNat ot
+          have hot1_n : (BitVec.setWidth 64 (ot ^^^ 1#32)).toNat = ot.toNat ^^^ 1 := by
+            rw [bv32_setWidth64_toNat, bv32_xor1_toNat]
+          refine wp_st8 (by fperm hmi) (bv32_setWidth64_toNat ot) hot_vals fun m1 hm1 => ?_
+          c0_hfast_nogrp_nobound
+          refine wp_st8 hm1 hot1_n (by simp [hot1_vals]) fun m2 hm2 => ?_; c0_hfast_nogrp_nobound
+          refine wp_st32 (by fperm hm2) hot_sh (by omega) fun m3 hm3 => ?_; c0_hfast_nogrp_nobound
+          refine wp_st32 (by fperm hm3) hot_sh (by omega) fun m4 hm4 => ?_; c0_hfast_nogrp_nobound
+          refine wp_ld_hdr64 (by decide) (FullHdr.slice_trail_end h0) (by fperm hm4) ?_
+          c0_hfast_nogrp_nobound
+          refine wp_st32 (idx := te_i.toNat) (by fperm hm4) rfl (by omega) fun m5 hm5 => ?_
+          c0_hfast_nogrp_nobound
+          refine wp_ld_hdr64 (by decide) (FullHdr.slice_trail_end h0) (by fperm hm5) ?_
+          c0_hfast_nogrp_nobound
+          refine wp_st_hdr64 (by decide) (FullHdr.set_trail_end_toBytes h0 _) (by fperm hm5)
+            fun m6 hm6 => ?_; c0_hfast_nogrp_nobound
+          have hpush := bb_prop_loopInv_push hpre hinv_i hprop_ge hprop_lt_i hlit_i hnl hot_lt
+            hot_0 hte_lt hent
+          have hte1 : (te_i + 1#64).toNat = te_i.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
+          have hhdr_te : h0.set_trail_end (te_i + 1#64) =
+              (h.set_trail_end (te_i + 1#64)).set_search_ticks st_cur := rfl
+          refine hJp m6 ⟨(te_i + 1#64, _), by omega, ?_, hpush, hws_i, ?_⟩
+          · change (vs_i.trail.set te_i.toNat ot)[prop.toNat]?.getD 0#32 = lit
+            rw [List.getElem?_set_ne (by omega)]; exact hlit_i
+          · dsimp only [pwLitMask, pwBinFlag]
+            rw [← hhdr_te]; fperm hm6
+        · exact hJp mi ⟨(te_i, vs_i), hprop_lt_i, hlit_i, hinv_i, hws_i, hmi⟩
+      · exact hJp mi ⟨(te_i, vs_i), hprop_lt_i, hlit_i, hinv_i, hws_i, hmi⟩
+  · exact hJs (te_i, vs_i) mi ⟨hprop_lt_i, hlit_i, hinv_i, hws_i, hmi⟩
 
 private theorem bb_prop_inner_wp
     {Γ : Env} {Q : Post [.bool]} {X : XPost} {J_out : Cont [.bits 64, .bits 64]}
     {F_cur : List (List Nat)} {h : FullHdr} {vs vs_cur : ArrVals}
     {prop_start saved0 max_lvl : Nat} {vals0 : List (BitVec 8)}
     {lvl0 rsns0 trl0 : List (BitVec 32)} {ext0 : List (BitVec 64)}
-    {hp nlits ticks st_cur prop prop1 te_cur off end_ off_raw end_raw : BitVec 64}
-    {stop_early : Bool} {lit not_lit nl_raw : BitVec 32}
+    {hp nlits ticks st_cur prop prop1 te_cur off end_ : BitVec 64}
+    {stop_early : Bool} {lit not_lit : BitVec 32}
     {R : Mem 64 → Prop} {m1 : Mem 64}
     (hAddTicks : Γ.Has "kissat_add_ticks" bbAddTicksSpec)
     (hpre : BbPropPre F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0)
     (hQ : ∀ ok h' ext' vs' m',
       M6Geom hp ext' → M6ExtW2aRel ext0 ext' →
       BbPropPost F_cur h h' vs vs' prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 ok →
-      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-        ArrSet h' bbPropArrs vs' ⋆ R) m' →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' bbPropArrs vs' ⋆ R) m' →
       Q (ok, PUnit.unit) m')
     (hOut : ∀ st' m'',
       h.cur_vars.toNat - st'.2.2.1.toNat < h.cur_vars.toNat - prop.toNat →
       BbPropOutInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 hp
-        (bbExtInv hp ext0 ⋆ R) st' m'' →
-      J_out (st'.1, st'.2.2.1, PUnit.unit) m'')
+        (bbExtInv hp ext0 ⋆ R) st' m'' → J_out (st'.1, st'.2.2.1, PUnit.unit) m'')
     (hprop1 : prop1 = prop + 1#64)
     (hprop_ge : prop_start ≤ prop.toNat) (hprop_lt : prop.toNat < te_cur.toNat)
-    (hlit_eq : vs_cur.trail[prop.toNat]?.getD 0#32 = lit)
-    (hnl : not_lit = lit ^^^ 1#32)
+    (hlit_eq : vs_cur.trail[prop.toNat]?.getD 0#32 = lit) (hnl : not_lit = lit ^^^ 1#32)
     (hnl_lt : not_lit.toNat < 2 * h.cur_vars.toNat)
-    (hend_nat : end_.toNat = off.toNat + (end_ - off).toNat ∨ off.toNat ≤ end_.toNat)
-    (hend_le : end_.toNat ≤ h.wcap.toNat)
+    (hoff_le : off.toNat ≤ end_.toNat) (hend_le : end_.toNat ≤ h.wcap.toNat)
     (hslice0 : BbWatchSliceOk F_cur h.cur_vars.toNat vs_cur.watch_stk not_lit.toNat
       off.toNat (end_.toNat - off.toNat))
     (hinv : BbPropLoopInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0
@@ -877,126 +730,59 @@ private theorem bb_prop_inner_wp
         array (t := i8) h.values vs_cur.values ⋆ array (t := i32) h.level vs_cur.level ⋆
         array (t := i32) h.reason vs_cur.reason ⋆ array (t := i32) h.trail vs_cur.trail ⋆
         array (t := i32) h.watch_vec vs_cur.watch_vec ⋆
-        array (t := i32) h.watch_stk vs_cur.watch_stk ⋆ (bbExtInv hp ext0 ⋆ R)) m1)
-    (hnl_raw : nl_raw = not_lit) (hoff_raw : off_raw = off) (hend_raw : end_raw = end_) :
+        array (t := i32) h.watch_stk vs_cur.watch_stk ⋆ (bbExtInv hp ext0 ⋆ R)) m1) :
     wp Γ Q X (bbPropInnerSub hp stop_early nlits h.values h.level h.reason h.trail h.watch_stk
-      (BitVec.setWidth 32 h.cur_level) (J_out, ()) ticks prop1 nl_raw off_raw end_raw) m1 := by
-  subst nl_raw; subst off_raw; subst end_raw
+      (BitVec.setWidth 32 h.cur_level) (J_out, ()) ticks prop1 not_lit off end_) m1 := by
   have hwc := hpre.hdr_ok.wcap_lt; unfold dimacsBound at hwc
   have hte_cv := BbTrailInv.te_le_cur_vars hinv.trail_inv
   have hws_len' : vs_cur.watch_stk.length = h.wcap.toNat := hinv.arrs_ok .watch_stk (by decide)
   let wstk := vs_cur.watch_stk
   unfold bbPropInnerSub
-  fwhile_brk_state
-    (projB := fun b : BbPropBrkSt => b.1)
-    (invB := BbPropBrkPost F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0
-      trl0 hp prop st_cur (bbExtInv hp ext0 ⋆ R))
-    (projL := fun s : BbPropInSt => s.1)
-    (μ := fun s => end_.toNat - s.1.toNat)
-    (invL := BbPropInInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0
-      trl0 hp prop off end_ st_cur lit not_lit wstk (bbExtInv hp ext0 ⋆ R))
-  · rename_i mb hBrk
-    rcases b with ⟨q_b, te_b, vs_b⟩
+  refine wp_while_break_state
+    (fun b : BbPropBrkSt => (b.1, ()))
+    (BbPropBrkPost F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 hp prop st_cur
+      (bbExtInv hp ext0 ⋆ R))
+    (fun s : BbPropInSt => (s.1, ())) (fun s => end_.toNat - s.1.toNat)
+    (BbPropInInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 hp prop off end_
+      st_cur lit not_lit wstk (bbExtInv hp ext0 ⋆ R)) ?_ ?_ ?_
+  · rintro _ ⟨q_b, te_b, vs_b⟩ mb hBrk
+    rw [Blocks.get_here]
     exact bb_prop_after_step hAddTicks hOut hprop1 hprop_ge
       (Nat.le_of_lt (Nat.lt_of_lt_of_le hprop_lt hte_cv)) hBrk
-  · rename_i mi hB hL hIn
-    rcases s with ⟨q, te_i, vs_i⟩
-    rcases hIn with ⟨hq_ge, hq_le, hprop_lt_i, hlit_i, hws_i, hslice_i, hinv_i, hmi⟩
-    have hq_idx : q.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = q.toNat :=
-      Lib.KissatBvKit.bv64_raw_mul4_div4 q (by pruned_omega)
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          exact hB (q + 1#64, te_i, vs_i) mi ⟨hprop_lt_i, hinv_i, hmi⟩
-      · ftactic =>
-          have hq_lt : q.toNat < end_.toNat := by assumption
-          have hq_lt_cap : q.toNat < h.wcap.toNat := Nat.lt_of_lt_of_le hq_lt hend_le
-          have hws_i_len : vs_i.watch_stk.length = h.wcap.toNat := by
-            rw [hws_i]; exact hws_len'
-          have hqw_raw :
-              (vs_i.watch_stk[q.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                  rw [hq_idx, hws_i_len]; exact hq_lt_cap) &&&
-                2147483648#32) = 0#32 := by
-            assumption
-          have hqw_large :
-              (vs_i.watch_stk[q.toNat]'(by rw [hws_i_len]; exact hq_lt_cap) &&&
-                pwBinFlag) = 0#32 := by
-            simpa [hq_idx, pwBinFlag] using hqw_raw
-          obtain ⟨h2le, hslice'⟩ := BbWatchSliceOk.step_large hslice_i
-            (Nat.sub_pos_of_lt hq_lt)
-            (by rw [← hws_i, List.getElem?_eq_getElem (by rw [hws_i_len]; exact hq_lt_cap)])
-            hqw_large
-          have hq1 : (q + 1#64).toNat = q.toNat + 1 :=
-            Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
-          have hq2 : (q + 1#64 + 1#64).toNat = q.toNat + 2 := by
-            rw [Lib.BvIndex.bv64_add1_toNat (by rw [hq1]; pruned_omega), hq1]
-          exact hL (q + 1#64 + 1#64, te_i, vs_i) mi
-            (by dsimp only; pruned_omega)
-            ⟨by pruned_omega, by pruned_omega, hprop_lt_i, hlit_i, hws_i,
-             by rw [hq2]; exact hslice', hinv_i, hmi⟩
-      · ftactic =>
-          have hq_lt : q.toNat < end_.toNat := by assumption
-          have hq_lt_cap : q.toNat < h.wcap.toNat := Nat.lt_of_lt_of_le hq_lt hend_le
-          have hws_i_len : vs_i.watch_stk.length = h.wcap.toNat := by
-            rw [hws_i]; exact hws_len'
-          have hqw_raw :
-              (vs_i.watch_stk[q.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                  rw [hq_idx, hws_i_len]; exact hq_lt_cap) &&&
-                2147483648#32) ≠ 0#32 := by
-            assumption
-          have hqw_bin :
-              (vs_i.watch_stk[q.toNat]'(by rw [hws_i_len]; exact hq_lt_cap) &&&
-                pwBinFlag) ≠ 0#32 := by
-            simpa [hq_idx, pwBinFlag] using hqw_raw
-          obtain ⟨_, hot_lt, hent, hslice'⟩ := BbWatchSliceOk.step_bin hslice_i
-            (Nat.sub_pos_of_lt hq_lt)
-            (by rw [← hws_i, List.getElem?_eq_getElem (by rw [hws_i_len]; exact hq_lt_cap)])
-            hqw_bin
-          let qw := vs_i.watch_stk[q.toNat]'(by rw [hws_i_len]; exact hq_lt_cap)
-          let ot := qw &&& pwLitMask
-          have hq_mul : (q * 4#64).toNat / 4 = q.toNat :=
-            Lib.BvIndex.bv64_mul4_div4 (by pruned_omega)
-          have hq1 : (q + 1#64).toNat = q.toNat + 1 :=
-            Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
-          fjoin0
-            (BbPropBinInv F_cur h vs prop_start saved0 max_lvl vals0
-              lvl0 rsns0 trl0 hp prop st_cur lit wstk (bbExtInv hp ext0 ⋆ R))
-          · rename_i _ st_bin m' hBin
-            rcases st_bin with ⟨te', vs'⟩
-            rcases hBin with ⟨hplt', hlit', hinv', hws', hm'⟩
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                exact hL (q + 1#64, te', vs') m' (by dsimp only; pruned_omega)
-                  ⟨by pruned_omega, by pruned_omega, hplt', hlit', hws',
-                   by rw [hq1]; exact hslice', hinv', hm'⟩
-          · rename_i Js hJs
-            have hot_eq_raw :
-                (vs_i.watch_stk[(q * 4#64).toNat / 4]'(by
-                  rw [hq_mul, hws_i_len]; exact hq_lt_cap) &&&
-                  2147483647#32) = ot := by
-              have hget : ∀ {xs : List (BitVec 32)} {i j : Nat}
-                  {hi : i < xs.length} {hj : j < xs.length},
-                  i = j → xs[i]'hi = xs[j]'hj := by
-                rintro xs i j hi hj rfl; rfl
-              dsimp only [ot, qw, pwLitMask]
-              exact congrArg (· &&& 2147483647#32)
-                (hget (xs := vs_i.watch_stk) (hi := by rw [hq_mul, hws_i_len]; exact hq_lt_cap)
-                  (hj := by rw [hws_i_len]; exact hq_lt_cap) hq_mul)
-            exact bb_prop_bin_body_wp hpre hQ hJs hprop_ge hprop_lt_i hlit_i hnl hnl_lt
-              hot_lt hent hws_i hinv_i hmi rfl hot_eq_raw
-      · ftactic =>
-          exact hB (q, te_i, vs_i) mi ⟨hprop_lt_i, hinv_i, hmi⟩
-  · rename_i _ _ _ hL
-    have hoff_le : off.toNat ≤ end_.toNat := by
-      rcases hend_nat with he | hle
-      · omega
-      · exact hle
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        exact hL (off, te_cur, vs_cur) m1
-          ⟨Nat.le_refl _, hoff_le, hprop_lt, hlit_eq, rfl, hslice0, hinv, hm1⟩
+  · rintro _ _ ⟨q, te_i, vs_i⟩ mi hB hL
+      ⟨hq_ge, hq_le, hprop_lt_i, hlit_i, hws_i, hslice_i, hinv_i, hmi⟩
+    rw [Blocks.get_here]; c0_hfast_nogrp_nobound
+    · have hq_lt : q.toNat < end_.toNat := hc
+      have hq_lt_cap : q.toNat < h.wcap.toNat := Nat.lt_of_lt_of_le hq_lt hend_le
+      have hws_i_len : vs_i.watch_stk.length = h.wcap.toNat := by rw [hws_i]; exact hws_len'
+      have hq_ws : q.toNat < vs_i.watch_stk.length := by omega
+      have hq1 : (q + 1#64).toNat = q.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
+      refine wp_ld32 (by fperm hmi) rfl hq_ws ?_; c0_hfast_nogrp_nobound
+      · exact hB (q + 1#64, te_i, vs_i) mi ⟨hprop_lt_i, hinv_i, hmi⟩
+      · have hqw_large : (vs_i.watch_stk[q.toNat]'hq_ws &&& pwBinFlag) = 0#32 := by assumption
+        obtain ⟨h2le, hslice'⟩ := BbWatchSliceOk.step_large hslice_i (Nat.sub_pos_of_lt hq_lt)
+          (by rw [← hws_i, List.getElem?_eq_getElem hq_ws]) hqw_large
+        have hq2 : (q + 1#64 + 1#64).toNat = q.toNat + 2 := by
+          rw [Lib.BvIndex.bv64_add1_toNat (by rw [hq1]; omega), hq1]
+        exact hL (q + 1#64 + 1#64, te_i, vs_i) mi (by dsimp only; omega)
+          ⟨by omega, by omega, hprop_lt_i, hlit_i, hws_i, by rw [hq2]; exact hslice', hinv_i, hmi⟩
+      · have hqw_bin : (vs_i.watch_stk[q.toNat]'hq_ws &&& pwBinFlag) ≠ 0#32 := by assumption
+        obtain ⟨_, hot_lt, hent, hslice'⟩ := BbWatchSliceOk.step_bin hslice_i
+          (Nat.sub_pos_of_lt hq_lt) (by rw [← hws_i, List.getElem?_eq_getElem hq_ws]) hqw_bin
+        refine wp_join0 (fun m' => ∃ st_bin,
+            BbPropBinInv F_cur h vs prop_start saved0 max_lvl vals0 lvl0 rsns0 trl0 hp prop
+              st_cur lit wstk (bbExtInv hp ext0 ⋆ R) st_bin m')
+          (fun _ m' ⟨⟨te', vs'⟩, hplt', hlit', hinv', hws', hm'⟩ => by
+            rw [Blocks.get_here]; c0_hfast_nogrp_nobound
+            exact hL (q + 1#64, te', vs') m' (by dsimp only; omega)
+              ⟨by omega, by omega, hplt', hlit', hws', by rw [hq1]; exact hslice', hinv', hm'⟩)
+          (fun Js hJs =>
+            bb_prop_bin_body_wp hpre hQ (fun st m' hst => hJs m' ⟨st, hst⟩)
+              hprop_ge hprop_lt_i hlit_i hnl hnl_lt hot_lt hent hws_i hinv_i hmi)
+    · exact hB (q, te_i, vs_i) mi ⟨hprop_lt_i, hinv_i, hmi⟩
+  · intro _ _ _ hL; c0_hfast_nogrp_nobound
+    exact hL (off, te_cur, vs_cur) m1
+      ⟨Nat.le_refl _, hoff_le, hprop_lt, hlit_eq, rfl, hslice0, hinv, hm1⟩
 
 /-- FrameCalc WP soundness proof for `kissat_backbone_propagate`. -/
 public theorem kissat_backbone_propagate_wp (Γ : Env)
@@ -1009,145 +795,83 @@ public theorem kissat_backbone_propagate_wp (Γ : Env)
   have hwc := hpre.hdr_ok.wcap_lt; unfold dimacsBound at hwc
   have hcv := hpre.hdr_ok.cur_vars_le
   unfold Func.wp kissat_backbone_propagate_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      fwhile
-        (proj := fun st : BbPropOutSt => (st.1, st.2.2.1, ()))
-        (μ := fun st => h.cur_vars.toNat - st.2.2.1.toNat)
-        (inv := BbPropOutInv F_cur h vs prop_start.toNat saved0 max_lvl vals0 lvl0 rsns0 trl0 hp
-          (bbExtInv hp ext0 ⋆ R))
-      · sym =>
-          fsteps_nogrp
-          fjump (st := (h.ant_sz, h.search_ticks, prop_start, h.trail_end, vs))
-          ftactic =>
-            have hm0' : (Eq (h.At hp) ⋆ ArrSet h bbPropArrs vs ⋆ bbExtInv hp ext0 ⋆ R) m0 :=
-              sep_bbExtInv_intro hm6_0 (m6ExtW2aRel_refl ext0) (by framecalc using hm0)
-            exact ⟨Nat.le_refl _, hpre.prop_le, bb_prop_loopInv_init hpre,
-              by have hse : (h.set_trail_end h.trail_end).set_search_ticks h.search_ticks = h := rfl
-                 rw [hse]; fperm hm0'⟩
-      · rename_i J_out st_out m1 hOutInv hOut
-        rcases st_out with ⟨ticks, st_cur, prop, te_cur, vs_cur⟩
-        rcases hOutInv with ⟨hprop_ge, hprop_le, hinv, hm1⟩
-        have hte_cv := BbTrailInv.te_le_cur_vars hinv.trail_inv
-        have htrl_len : vs_cur.trail.length = h.max_vars.toNat := hinv.arrs_ok .trail (by decide)
-        have hwv_len : vs_cur.watch_vec.length = 4 * h.max_vars.toNat :=
-          hinv.arrs_ok .watch_vec (by decide)
-        have hprop_idx : prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = prop.toNat :=
-          Lib.KissatBvKit.bv64_raw_mul4_div4 prop (by omega)
-        rw [arrSet_bbProp] at hm1
-        dsimp only at *
-        sym =>
-          fstep
-          fstep
-          fstep
-          fstep
-          · ftactic =>
-              have hprop_lt : prop.toNat < te_cur.toNat := by assumption
-              have hprop_cv : prop.toNat < h.cur_vars.toNat := Nat.lt_of_lt_of_le hprop_lt hte_cv
-              have hprop_trl : prop.toNat < vs_cur.trail.length := by
-                rw [htrl_len]; exact Nat.lt_of_lt_of_le hprop_cv hcv
-              have hprop_mul : (prop * 4#64).toNat / 4 = prop.toNat :=
-                Lib.BvIndex.bv64_mul4_div4 (by omega)
-              let lit := vs_cur.trail[(prop * 4#64).toNat / 4]'(by rw [hprop_mul]; exact hprop_trl)
-              have hlit_eq : vs_cur.trail[prop.toNat]?.getD 0#32 = lit := by
-                simp only [lit, hprop_mul]
-                rw [List.getElem?_eq_getElem hprop_trl, Option.getD_some]
-              have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
-                rw [← hlit_eq]; exact hinv.trail_inv.trl_lits_lt prop.toNat hprop_lt
-              let not_lit := lit ^^^ 1#32
-              have hnl_lt : not_lit.toNat < 2 * h.cur_vars.toNat := by
-                change (lit ^^^ 1#32).toNat < 2 * h.cur_vars.toNat
-                rw [bv32_xor1_toNat]; exact litNeg_lt_two_mul hlit_lt
-              have hnl_wv1 : 2 * not_lit.toNat + 1 < vs_cur.watch_vec.length := by omega
-              have hnl_wv0 : 2 * not_lit.toNat < vs_cur.watch_vec.length :=
-                Nat.lt_of_succ_lt hnl_wv1
-              have hsh1 :
-                  ((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32).toNat =
-                    2 * not_lit.toNat :=
-                bv64_shl1_sext (by rw [bv32_setWidth64_toNat]; omega)
-              have hnl0_idx :
-                  ((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32).toNat *
-                    (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat := by
-                rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _ (by rw [hsh1]; omega), hsh1]
-              have hnl1_idx :
-                  (((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32) +
-                    1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat + 1 := by
-                have hadd1 := Lib.BvIndex.bv64_add1_toNat
-                  (a := (BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32)
-                  (by rw [hsh1]; omega)
-                rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _ (by rw [hadd1, hsh1]; omega), hadd1, hsh1]
-              have hnl0_idx' := hnl0_idx
-              have hnl1_idx' := hnl1_idx
-              dsimp only [not_lit, lit] at hnl0_idx' hnl1_idx'
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  let wvec := vs_cur.watch_vec
-                  let wstk := vs_cur.watch_stk
-                  let off : BitVec 64 := BitVec.setWidth 64 (wvec[2 * not_lit.toNat]'hnl_wv0)
-                  let sz : BitVec 64 := BitVec.setWidth 64 (wvec[2 * not_lit.toNat + 1]'hnl_wv1)
-                  let end_ := off + sz
-                  obtain ⟨hoff_eq, hsz_eq, hend_nat, hend_le, hslice0, _⟩ :=
-                    bb_prop_watch_slice (wvec := wvec) (wstk := wstk) (off := off) (sz := sz)
-                      (end_ := end_) hpre rfl rfl hwv_len hcv hnl_lt rfl rfl rfl (hinv := hinv)
-                  have hsh_nl64 :
-                      ((BitVec.setWidth 64 not_lit) <<< 1#64).toNat = 2 * not_lit.toNat :=
-                    Lib.BvIndex.bv64_shl1_toNat (by rw [bv32_setWidth64_toNat]; omega)
-                  have h0 :
-                      ((BitVec.setWidth 64 not_lit) <<< 1#64 * 4#64).toNat / 4 =
-                        2 * not_lit.toNat := by
-                    rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hsh_nl64]; omega), hsh_nl64]
-                  have h1_idx :
-                      (((BitVec.setWidth 64 not_lit) <<< 1#64 + 1#64) * 4#64).toNat / 4 =
-                        2 * not_lit.toNat + 1 := by
-                    have ha1 := Lib.BvIndex.bv64_add1_toNat
-                      (a := (BitVec.setWidth 64 not_lit) <<< 1#64) (by rw [hsh_nl64]; omega)
-                    rw [Lib.BvIndex.bv64_mul4_div4 (by rw [ha1, hsh_nl64]; omega), ha1, hsh_nl64]
-                  have hget : ∀ {xs : List (BitVec 32)} {i j : Nat} {hi : i < xs.length}
-                      {hj : j < xs.length}, i = j → xs[i]'hi = xs[j]'hj := by
-                    rintro xs i j hi hj rfl; rfl
-                  have hoff_raw :
-                      BitVec.setWidth 64 (vs_cur.watch_vec[
-                        ((BitVec.setWidth 64 not_lit) <<< 1#64 * 4#64).toNat / 4]'(by
-                          rw [h0]; exact hnl_wv0)) = off := by
-                    dsimp only [off, wvec]
-                    exact congrArg (BitVec.setWidth 64)
-                      (hget (xs := vs_cur.watch_vec) (hi := by rw [h0]; exact hnl_wv0)
-                        (hj := hnl_wv0) h0)
-                  have hsz_raw :
-                      BitVec.setWidth 64 (vs_cur.watch_vec[
-                        (((BitVec.setWidth 64 not_lit) <<< 1#64 + 1#64) * 4#64).toNat / 4]'(by
-                          rw [h1_idx]; exact hnl_wv1)) = sz := by
-                    dsimp only [sz, wvec]
-                    exact congrArg (BitVec.setWidth 64)
-                      (hget (xs := vs_cur.watch_vec) (hi := by rw [h1_idx]; exact hnl_wv1)
-                        (hj := hnl_wv1) h1_idx)
-                  have hend_raw :
-                      BitVec.setWidth 64 (vs_cur.watch_vec[
-                        ((BitVec.setWidth 64 not_lit) <<< 1#64 * 4#64).toNat / 4]'(by
-                          rw [h0]; exact hnl_wv0)) +
-                      BitVec.setWidth 64 (vs_cur.watch_vec[
-                        (((BitVec.setWidth 64 not_lit) <<< 1#64 + 1#64) * 4#64).toNat / 4]'(by
-                          rw [h1_idx]; exact hnl_wv1)) = end_ := by
-                    rw [hoff_raw, hsz_raw]
-                  dsimp only [not_lit, lit] at hoff_raw hend_raw
-                  exact bb_prop_inner_wp hAddTicks hpre hQ hOut rfl hprop_ge hprop_lt hlit_eq
-                    rfl hnl_lt (Or.inr (by rw [hend_nat]; exact Nat.le_add_right _ _)) hend_le
-                    hslice0 hinv (by framecalc) rfl hoff_raw hend_raw
-          · fsteps_nogrp
-            ftactic =>
-              have hsc :
-                  ((((h.set_trail_end te_cur).set_confl_lit0 h.confl_lit0).set_confl_lit1
-                    h.confl_lit1).set_ant_sz ticks).set_search_ticks st_cur =
-                    ((h.set_trail_end te_cur).set_search_ticks st_cur).set_ant_sz ticks := rfl
-              refine bb_prop_finish_q (F_cur := F_cur) (h := h) (vs := vs)
-                (prop_start := prop_start.toNat) (saved0 := saved0) (max_lvl := max_lvl)
-                (vals0 := vals0) (lvl0 := lvl0) (rsns0 := rsns0) (trl0 := trl0)
-                (hp := hp) (ext0 := ext0) (R := R) hQ (by rfl)
-                (bb_prop_loopInv_to_post (c0 := h.confl_lit0) (c1 := h.confl_lit1)
-                  (asz := ticks) (st_cur := st_cur) hpre hinv (fun hc => by cases hc)) ?_
-              rw [arrSet_bbProp, hsc]
-              framecalc
+  c0_hfast_nogrp_nobound
+  refine wp_ld_hdr64 (by decide) (FullHdr.slice_cur_vars h) (by fperm hm0) ?_
+  c0_hfast_nogrp_nobound
+  refine wp_ld_hdr64 (by decide) (FullHdr.slice_values h) (by fperm hm0) ?_; c0_hfast_nogrp_nobound
+  refine wp_ld_hdr64 (by decide) (FullHdr.slice_level h) (by fperm hm0) ?_; c0_hfast_nogrp_nobound
+  refine wp_ld_hdr64 (by decide) (FullHdr.slice_reason h) (by fperm hm0) ?_; c0_hfast_nogrp_nobound
+  refine wp_ld_hdr64 (by decide) (FullHdr.slice_trail h) (by fperm hm0) ?_; c0_hfast_nogrp_nobound
+  refine wp_ld_hdr64 (by decide) (FullHdr.slice_watch_vec h) (by fperm hm0) ?_
+  c0_hfast_nogrp_nobound
+  refine wp_ld_hdr64 (by decide) (FullHdr.slice_watch_stk h) (by fperm hm0) ?_
+  c0_hfast_nogrp_nobound
+  refine wp_ld_hdr64 (by decide) (FullHdr.slice_ant_sz h) (by fperm hm0) ?_; c0_hfast_nogrp_nobound
+  refine wp_ld_hdr64 (by decide) (FullHdr.slice_cur_level h) (by fperm hm0) ?_
+  c0_hfast_nogrp_nobound
+  refine wp_while_state (ts := [i64, i64])
+    (fun st : BbPropOutSt => (st.1, st.2.2.1, ()))
+    (fun st => h.cur_vars.toNat - st.2.2.1.toNat)
+    (BbPropOutInv F_cur h vs prop_start.toNat saved0 max_lvl vals0 lvl0 rsns0 trl0 hp
+      (bbExtInv hp ext0 ⋆ R)) ?_ ?_
+  · intro _ hJ; c0_hfast_nogrp_nobound
+    have hm0' : (Eq (h.At hp) ⋆ ArrSet h bbPropArrs vs ⋆ bbExtInv hp ext0 ⋆ R) m0 :=
+      sep_bbExtInv_intro hm6_0 (m6ExtW2aRel_refl ext0) (by fperm hm0)
+    exact hJ (h.ant_sz, h.search_ticks, prop_start, h.trail_end, vs) m0
+      ⟨Nat.le_refl _, hpre.prop_le, bb_prop_loopInv_init hpre,
+        by have hse : (h.set_trail_end h.trail_end).set_search_ticks h.search_ticks = h := rfl
+           rw [hse]; fperm hm0'⟩
+  · rintro J_out ⟨ticks, st_cur, prop, te_cur, vs_cur⟩ m1 ⟨hprop_ge, hprop_le, hinv, hm1⟩ hOut
+    rw [Blocks.get_here]; c0_hfast_nogrp_nobound
+    have hte_cv := BbTrailInv.te_le_cur_vars hinv.trail_inv
+    have htrl_len : vs_cur.trail.length = h.max_vars.toNat := hinv.arrs_ok .trail (by decide)
+    have hwv_len : vs_cur.watch_vec.length = 4 * h.max_vars.toNat :=
+      hinv.arrs_ok .watch_vec (by decide)
+    rw [arrSet_bbProp] at hm1
+    let h0 := (h.set_trail_end te_cur).set_search_ticks st_cur
+    refine wp_ld_hdr64 (by decide) (FullHdr.slice_trail_end h0) (by fperm hm1) ?_
+    c0_hfast_nogrp_nobound
+    · have hprop_lt : prop.toNat < te_cur.toNat := hc
+      have hprop_cv : prop.toNat < h.cur_vars.toNat := Nat.lt_of_lt_of_le hprop_lt hte_cv
+      have hprop_trl : prop.toNat < vs_cur.trail.length := by omega
+      let lit := vs_cur.trail[prop.toNat]'hprop_trl
+      have hlit_eq : vs_cur.trail[prop.toNat]?.getD 0#32 = lit := by
+        rw [List.getElem?_eq_getElem hprop_trl, Option.getD_some]
+      have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
+        rw [← hlit_eq]; exact hinv.trail_inv.trl_lits_lt prop.toNat hprop_lt
+      let not_lit := lit ^^^ 1#32
+      have hnl_lt : not_lit.toNat < 2 * h.cur_vars.toNat := by
+        change (lit ^^^ 1#32).toNat < 2 * h.cur_vars.toNat
+        rw [bv32_xor1_toNat]; exact litNeg_lt_two_mul hlit_lt
+      have hnl_wv1 : 2 * not_lit.toNat + 1 < vs_cur.watch_vec.length := by omega
+      have hnl_wv0 : 2 * not_lit.toNat < vs_cur.watch_vec.length := Nat.lt_of_succ_lt hnl_wv1
+      have hsh1 : ((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32).toNat =
+          2 * not_lit.toNat := bv64_shl1_sext (by rw [bv32_setWidth64_toNat]; omega)
+      have hsh1_add1 : (((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32) + 1#64).toNat =
+          2 * not_lit.toNat + 1 := by
+        rw [Lib.BvIndex.bv64_add1_toNat (by rw [hsh1]; omega), hsh1]
+      refine wp_ld32 (by fperm hm1) rfl hprop_trl ?_; c0_hfast_nogrp_nobound
+      refine wp_ld32 (by fperm hm1) hsh1 hnl_wv0 ?_; c0_hfast_nogrp_nobound
+      refine wp_ld32 (by fperm hm1) hsh1_add1 hnl_wv1 ?_; c0_hfast_nogrp_nobound
+      let off := BitVec.setWidth 64 (vs_cur.watch_vec[2 * not_lit.toNat]'hnl_wv0)
+      let sz := BitVec.setWidth 64 (vs_cur.watch_vec[2 * not_lit.toNat + 1]'hnl_wv1)
+      let end_ := off + sz
+      obtain ⟨_, _, hend_nat, hend_le, hslice0, _⟩ :=
+        bb_prop_watch_slice (wvec := vs_cur.watch_vec) (wstk := vs_cur.watch_stk) (off := off)
+          (sz := sz) (end_ := end_) hpre rfl rfl hwv_len hcv hnl_lt rfl rfl rfl (hinv := hinv)
+      exact bb_prop_inner_wp hAddTicks hpre hQ hOut rfl hprop_ge hprop_lt hlit_eq rfl hnl_lt
+        (by rw [hend_nat]; exact Nat.le_add_right _ _) hend_le hslice0 hinv (by fperm hm1)
+    · refine wp_st_hdr64 (by decide) (FullHdr.set_ant_sz_toBytes h0 ticks) (by fperm hm1)
+        fun m2 hm2 => ?_; c0_hfast_nogrp_nobound
+      have hsc :
+          ((((h.set_trail_end te_cur).set_confl_lit0 h.confl_lit0).set_confl_lit1
+            h.confl_lit1).set_ant_sz ticks).set_search_ticks st_cur = h0.set_ant_sz ticks := rfl
+      refine bb_prop_finish_q (F_cur := F_cur) (h := h) (vs := vs)
+        (prop_start := prop_start.toNat) (saved0 := saved0) (max_lvl := max_lvl)
+        (vals0 := vals0) (lvl0 := lvl0) (rsns0 := rsns0) (trl0 := trl0)
+        (hp := hp) (ext0 := ext0) (R := R) hQ (by rfl)
+        (bb_prop_loopInv_to_post (c0 := h.confl_lit0) (c1 := h.confl_lit1)
+          (asz := ticks) (st_cur := st_cur) hpre hinv (fun hc => by cases hc)) ?_
+      rw [arrSet_bbProp, hsc]; fperm hm2
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backbone
