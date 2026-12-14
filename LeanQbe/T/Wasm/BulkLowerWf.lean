@@ -332,43 +332,45 @@ theorem TRel.step {α : Type} {f g : α → Type} {R : (a : α) → f a → g a 
     {as : List α} {xs : Tup f (a :: as)} {ys : Tup g (a :: as)} (hx : R a xs.1 ys.1)
     (hxs : TRel R xs.2 ys.2) : TRel R xs ys := .cons hx hxs
 
-fc_recipe! wasmMemGoR := "first
-  | exact List.mem_cons_self | assumption
-  | (apply List.mem_cons_of_mem; frecipe LeanQbe.T.Wasm.wasmMemGoR)
-  | (apply List.mem_append_left; frecipe LeanQbe.T.Wasm.wasmMemGoR)
-  | (apply List.mem_append_right; frecipe LeanQbe.T.Wasm.wasmMemGoR)
-  | (apply_assumption; frecipe LeanQbe.T.Wasm.wasmMemGoR)"
-fc_recipe! wasmMemR := "
-  (try dsimp only [Tup.zip, List.cons_append, List.nil_append] at *)
-  frecipe LeanQbe.T.Wasm.wasmMemGoR"
-fc_recipe! wasmSubR := "intro _ _hq; frecipe LeanQbe.T.Wasm.wasmMemR"
-fc_recipe! wasmArgR := "(try dsimp only); first
-  | assumption | exact ArgRel.imm _ | (refine ArgRel.var ?_; { frecipe LeanQbe.T.Wasm.wasmMemR })
-  | (refine ArgRel.mono ?_ (by assumption); { frecipe LeanQbe.T.Wasm.wasmSubR })"
-fc_recipe! wasmTrR := "(try dsimp only); repeat (first
-  | exact .nil | (refine TRel.step ?_ ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
-  | (refine TRel.argRel_weaken ?_ (by assumption); { frecipe LeanQbe.T.Wasm.wasmSubR }))"
-fc_recipe! wasmWfStepR := "(try dsimp only); first
-  | exact .hlt | (refine mkTrapExpr_wf _ _ ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
-  | (refine .ret ?_; { frecipe LeanQbe.T.Wasm.wasmTrR })
-  | (refine .jump ?_ ?_; { frecipe LeanQbe.T.Wasm.wasmMemR }; { frecipe LeanQbe.T.Wasm.wasmTrR })
-  | (refine .jnz ?_ ?_ ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
-  | (refine .store ?_ ?_ ?_; { frecipe LeanQbe.T.Wasm.wasmArgR };
-      { frecipe LeanQbe.T.Wasm.wasmArgR })
-  | (refine wf_load _ ?_ fun _ _ _ _ => ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
-  | (refine wf_let1 _ ?_ fun _ _ _ _ => ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
-  | (refine wf_let2 _ ?_ ?_ fun _ _ _ _ => ?_; { frecipe LeanQbe.T.Wasm.wasmArgR };
-      { frecipe LeanQbe.T.Wasm.wasmArgR })
-  | (refine wf_let3 _ ?_ ?_ ?_ fun _ _ _ _ => ?_; { frecipe LeanQbe.T.Wasm.wasmArgR };
-      { frecipe LeanQbe.T.Wasm.wasmArgR }; { frecipe LeanQbe.T.Wasm.wasmArgR })"
-fc_recipe! wasmWfR := "repeat (any_goals frecipe LeanQbe.T.Wasm.wasmWfStepR)"
-macro "wasm_mem" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmMemR)
-macro "wasm_sub" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmSubR)
-macro "wasm_arg" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmArgR)
-macro "wasm_tr" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmTrR)
-macro "wasm_wf_step" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmWfStepR)
-macro "wasm_wf!" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmWfR)
-
+fc_recipe! wasmMemGoR := "first | exact List.mem_cons_self | assumption \
+  | (apply List.mem_cons_of_mem; frecipe wasmMemGoR) \
+  | (apply List.mem_append_left; frecipe wasmMemGoR) \
+  | (apply List.mem_append_right; frecipe wasmMemGoR) \
+  | (apply_assumption; frecipe wasmMemGoR)"
+fc_recipe! wasmMemR :=
+  "(try dsimp only [Tup.zip, List.cons_append, List.nil_append] at *); frecipe wasmMemGoR"
+fc_recipe! wasmSubR := "intro _ _hq; frecipe wasmMemR"
+fc_recipe! wasmArgR := "(try dsimp only); first | assumption | exact ArgRel.imm _ \
+  | (refine ArgRel.var ?_; { frecipe wasmMemR }) \
+  | (refine ArgRel.mono ?_ (by assumption); { frecipe wasmSubR })"
+fc_recipe! wasmTrR := "(try dsimp only); repeat (first | exact .nil \
+  | (refine TRel.step ?_ ?_; { frecipe wasmArgR }) \
+  | (refine TRel.argRel_weaken ?_ (by assumption); { frecipe wasmSubR }))"
+fc_recipe! wasmWfStepR := "(try dsimp only); first | exact .hlt \
+  | (refine mkTrapExpr_wf _ _ ?_; { frecipe wasmArgR }) | (refine .ret ?_; { frecipe wasmTrR }) \
+  | (refine .jump ?_ ?_; { frecipe wasmMemR }; { frecipe wasmTrR }) \
+  | (refine .jnz ?_ ?_ ?_; { frecipe wasmArgR }) \
+  | (refine .store ?_ ?_ ?_; { frecipe wasmArgR }; { frecipe wasmArgR }) \
+  | (refine wf_load _ ?_ fun _ _ _ _ => ?_; { frecipe wasmArgR }) \
+  | (refine wf_let1 _ ?_ fun _ _ _ _ => ?_; { frecipe wasmArgR }) \
+  | (refine wf_let2 _ ?_ ?_ fun _ _ _ _ => ?_; { frecipe wasmArgR }; { frecipe wasmArgR }) \
+  | (refine wf_let3 _ ?_ ?_ ?_ fun _ _ _ _ => ?_; { frecipe wasmArgR }; \
+      { frecipe wasmArgR }; { frecipe wasmArgR })"
+fc_recipe! wasmWfR := "repeat (any_goals frecipe wasmWfStepR)"
+syntax (name := wasmMemTac) "wasm_mem" : tactic
+syntax (name := wasmSubTac) "wasm_sub" : tactic
+syntax (name := wasmArgTac) "wasm_arg" : tactic
+syntax (name := wasmTrTac) "wasm_tr" : tactic
+syntax (name := wasmWfStepTac) "wasm_wf_step" : tactic
+syntax (name := wasmWfTac) "wasm_wf!" : tactic
+private meta def bulkRunRecipe (nm : Lean.Name) : Lean.Elab.Tactic.Tactic := fun _ =>
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (Lean.mkIdent (`LeanQbe.T.Wasm ++ nm)) #[]
+@[tactic wasmMemTac] public meta def evalWasmMem := bulkRunRecipe `wasmMemR
+@[tactic wasmSubTac] public meta def evalWasmSub := bulkRunRecipe `wasmSubR
+@[tactic wasmArgTac] public meta def evalWasmArg := bulkRunRecipe `wasmArgR
+@[tactic wasmTrTac] public meta def evalWasmTr := bulkRunRecipe `wasmTrR
+@[tactic wasmWfStepTac] public meta def evalWasmWfStep := bulkRunRecipe `wasmWfStepR
+@[tactic wasmWfTac] public meta def evalWasmWf := bulkRunRecipe `wasmWfR
 end
 
 local fc_recipe! bulkWfStepR := "first

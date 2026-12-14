@@ -159,48 +159,19 @@ public section
 embedding an unreduced LHS expression into the proof term. -/
 fc_recipe! regaAbsurdR (t) := "
   try dsimp only at $t
-  first
-  | (change none = some _ at $t; exact Option.noConfusion $t)
-  | (change some _ = none at $t; exact Option.noConfusion $t)
-  | (change Except.error _ = Except.ok _ at $t; exact Except.noConfusion $t)
-  | (change Except.ok _ = Except.error _ at $t; exact Except.noConfusion $t)
-  | (change false = true at $t; exact Bool.noConfusion $t)
-  | (change true = false at $t; exact Bool.noConfusion $t)
-  | cases $t
-  | exact nomatch $t"
-macro "rega_absurd " t:fcRecipeArg : tactic => `(tactic| frecipe regaAbsurdR $t)
+  first | (change none = some _ at $t; exact Option.noConfusion $t)
+        | (change some _ = none at $t; exact Option.noConfusion $t)
+        | (change Except.error _ = Except.ok _ at $t; exact Except.noConfusion $t)
+        | (change Except.ok _ = Except.error _ at $t; exact Except.noConfusion $t)
+        | (change false = true at $t; exact Bool.noConfusion $t)
+        | (change true = false at $t; exact Bool.noConfusion $t)
+        | cases $t | exact nomatch $t"
 
-/-- Peeling `match o with | none => .error _ | some x => ...` at `t` without `.splitter`. -/
-fc_recipe! regaPeelOR (h e x t) := "
-  rcases $h : $e with _ | $x
+/-- Peeling `Option`/`Except` matches at `t` without `.splitter`. -/
+fc_recipe! regaPeelR (h e p t) := "
+  rcases $h : ($e) with _ | $p
   · rw [$h] at $t; frecipe regaAbsurdR $t
   rw [$h] at $t; try dsimp only at $t"
-macro "rega_peelO " h:fcRecipeArg " : " e:term " => " x:fcRecipeArg " at " t:fcRecipeArg : tactic =>
-  `(tactic| frecipe regaPeelOR $h ($e) $x $t)
-
-/-- Peeling `match o with | none => .error _ | some (a, b) => ...` at `t` without `.splitter`. -/
-fc_recipe! regaPeelO2R (h e a b t) := "
-  rcases $h : $e with _ | ⟨$a, $b⟩
-  · rw [$h] at $t; frecipe regaAbsurdR $t
-  rw [$h] at $t; try dsimp only at $t"
-macro "rega_peelO2 " h:fcRecipeArg " : " e:term " => " a:fcRecipeArg b:fcRecipeArg
-    " at " t:fcRecipeArg : tactic =>
-  `(tactic| frecipe regaPeelO2R $h ($e) $a $b $t)
-
-/-- Peeling `match r with | .error err => .error err | .ok (a,b,c,d) => ...` without `.splitter`. -/
-fc_recipe! regaPeelOk4R (h e a b c d t) := "
-  rcases $h : $e with _ | ⟨$a, $b, $c, $d⟩
-  · rw [$h] at $t; frecipe regaAbsurdR $t
-  rw [$h] at $t; try dsimp only at $t"
-macro "rega_peelOk4 " h:fcRecipeArg " : " e:term " => " a:fcRecipeArg b:fcRecipeArg
-    c:fcRecipeArg d:fcRecipeArg " at " t:fcRecipeArg : tactic =>
-  `(tactic| frecipe regaPeelOk4R $h ($e) $a $b $c $d $t)
-
-fc_recipe! regaPeelOk4AnonR (e a b c d t) :=
-  "frecipe regaPeelOk4R _rega_h_tmp_ $e $a $b $c $d $t; clear _rega_h_tmp_"
-macro "rega_peelOk4 " "_" " : " e:term " => " a:fcRecipeArg b:fcRecipeArg
-    c:fcRecipeArg d:fcRecipeArg " at " t:fcRecipeArg : tactic =>
-  `(tactic| frecipe regaPeelOk4AnonR ($e) $a $b $c $d $t)
 
 /-- Zero-`split` peeling of `if (!)cond then (.error _ | none) else ...` at `t`. -/
 fc_recipe! regaPeelFR (h t) := "
@@ -208,30 +179,12 @@ fc_recipe! regaPeelFR (h t) := "
   first
   | (refine ite_not_err_ok _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
   | (refine ite_not_none_some _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
+  | (refine ite_else_none_some _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
+  | (refine ite_else_err_ok_true _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
   | (refine ite_err_ok _rega_h_peel_ fun $h $t => ?_
      try clear _rega_h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h)
   | (refine ite_none_some _rega_h_peel_ fun $h $t => ?_
-     try clear _rega_h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h)
-  | (refine ite_else_err_ok_true _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
-  | (refine ite_else_none_some _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)"
-macro "rega_peelF " h:fcRecipeArg " at " t:fcRecipeArg : tactic =>
-  `(tactic| frecipe regaPeelFR $h $t)
-
-fc_recipe! regaPeelFAnonR (t) := "frecipe regaPeelFR _rega_h_tmp_ $t; clear _rega_h_tmp_"
-macro "rega_peelF " "_" " at " t:fcRecipeArg : tactic => `(tactic| frecipe regaPeelFAnonR $t)
-
-/-- Zero-`split` peeling of `if (!)cond then .error _ else ...` at `t`. -/
-fc_recipe! regaPeelErrR (h t) := "
-  have _rega_h_peel_ := $t; try clear $t
-  first
-  | (refine ite_not_err_ok _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
-  | (refine ite_err_ok _rega_h_peel_ fun $h $t => ?_
      try clear _rega_h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h)"
-macro "rega_peelErr " h:fcRecipeArg " at " t:fcRecipeArg : tactic =>
-  `(tactic| frecipe regaPeelErrR $h $t)
-
-fc_recipe! regaPeelErrAnonR (t) := "frecipe regaPeelErrR _rega_h_tmp_ $t; clear _rega_h_tmp_"
-macro "rega_peelErr " "_" " at " t:fcRecipeArg : tactic => `(tactic| frecipe regaPeelErrAnonR $t)
 
 /-- Zero-`congrArg` peeling of `match o with | none => none | some x => ...` or `o.bind ...`. -/
 fc_recipe! regaPeelOptR (h x t) := "
@@ -239,23 +192,57 @@ fc_recipe! regaPeelOptR (h x t) := "
   first
   | (refine bind_some _rega_h_peel_ fun $x $h $t => ?_; try clear _rega_h_peel_)
   | (refine match_opt_some _rega_h_peel_ fun $x $h $t => ?_; try clear _rega_h_peel_)"
-macro "rega_peelOpt " h:fcRecipeArg " => " x:fcRecipeArg " at " t:fcRecipeArg : tactic =>
-  `(tactic| frecipe regaPeelOptR $h $x $t)
 
-/-- Zero-`split` peeling of `if !cond then none else ...` / `if cond then ... else none`. -/
-fc_recipe! regaPeelIfR (h t) := "
-  have _rega_h_peel_ := $t; try clear $t
-  first
-  | (refine ite_not_none_some _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
-  | (refine ite_else_none_some _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
-  | (refine ite_none_some _rega_h_peel_ fun $h $t => ?_
-     try clear _rega_h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h)"
-macro "rega_peelIf " h:fcRecipeArg " at " t:fcRecipeArg : tactic =>
-  `(tactic| frecipe regaPeelIfR $h $t)
+syntax (name := regaAbsurdTac) "rega_absurd " fcRecipeArg : tactic
+syntax (name := regaPeelOTac)
+  "rega_peelO " fcRecipeArg " : " term " => " fcRecipeArg " at " fcRecipeArg : tactic
+syntax (name := regaPeelO2Tac)
+  "rega_peelO2 " fcRecipeArg " : " term " => " fcRecipeArg fcRecipeArg " at " fcRecipeArg : tactic
+syntax (name := regaPeelOk4Tac) "rega_peelOk4 " fcRecipeArg " : " term " => "
+  fcRecipeArg fcRecipeArg fcRecipeArg fcRecipeArg " at " fcRecipeArg : tactic
+syntax (name := regaPeelFTac) "rega_peelF " fcRecipeArg " at " fcRecipeArg : tactic
+syntax (name := regaPeelErrTac) "rega_peelErr " fcRecipeArg " at " fcRecipeArg : tactic
+syntax (name := regaPeelOptTac)
+  "rega_peelOpt " fcRecipeArg " => " fcRecipeArg " at " fcRecipeArg : tactic
+syntax (name := regaPeelIfTac) "rega_peelIf " fcRecipeArg " at " fcRecipeArg : tactic
+end
 
-fc_recipe! regaPeelIfAnonR (t) := "frecipe regaPeelIfR _rega_h_tmp_ $t; clear _rega_h_tmp_"
-macro "rega_peelIf " "_" " at " t:fcRecipeArg : tactic => `(tactic| frecipe regaPeelIfAnonR $t)
+meta section
+open Lean Elab Tactic
 
+private def regaRunRecipe (nm : Name) (args : Array Syntax) : TacticM Unit :=
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (mkIdent (`LeanQbe.T.Rega ++ nm)) args
+
+private def fmtRegaArg (s : Syntax) : String :=
+  let i := if s.getNumArgs == 1 then s[0] else s
+  if i.isIdent then i.getId.eraseMacroScopes.toString
+  else if i.isAtom then i.getAtomVal else (s.reprint.getD "_").trimAscii.toString
+
+private def mkTupleArg (xs : List Syntax) : Syntax :=
+  mkAtom ("⟨" ++ ", ".intercalate (xs.map fmtRegaArg) ++ "⟩")
+
+private def regaRunMaybeAnon (nm : Name) (hArg : Syntax) (rest : Array Syntax) :
+    TacticM Unit := do
+  let i := if hArg.getNumArgs == 1 then hArg[0] else hArg
+  if i.isAtom && i.getAtomVal == "_" then
+    regaRunRecipe nm (#[mkIdent `_rega_h_tmp_] ++ rest)
+    if let g :: _ ← getGoals then
+      if let some d ← g.withContext (return (← getLCtx).findFromUserName? `_rega_h_tmp_) then
+        replaceMainGoal [← g.tryClear d.fvarId]
+  else regaRunRecipe nm (#[hArg] ++ rest)
+
+@[tactic regaAbsurdTac] public def evalRegaAbsurd : Tactic :=
+  fun s => regaRunRecipe `regaAbsurdR #[s[1]]
+@[tactic regaPeelOTac] public def evalRegaPeelO : Tactic :=
+  fun s => regaRunRecipe `regaPeelR #[s[1], s[3], s[5], s[7]]
+@[tactic regaPeelO2Tac] public def evalRegaPeelO2 : Tactic :=
+  fun s => regaRunRecipe `regaPeelR #[s[1], s[3], mkTupleArg [s[5], s[6]], s[8]]
+@[tactic regaPeelOk4Tac] public def evalRegaPeelOk4 : Tactic := fun s =>
+  regaRunMaybeAnon `regaPeelR s[1] #[s[3], mkTupleArg [s[5], s[6], s[7], s[8]], s[10]]
+@[tactic regaPeelFTac, tactic regaPeelErrTac, tactic regaPeelIfTac]
+public def evalRegaPeelF : Tactic := fun s => regaRunMaybeAnon `regaPeelFR s[1] #[s[3]]
+@[tactic regaPeelOptTac] public def evalRegaPeelOpt : Tactic :=
+  fun s => regaRunRecipe `regaPeelOptR #[s[1], s[3], s[5]]
 end
 
 /-! ## 3. Compositional 17-Field `Agree` Single-Field Update & Frame-Preservation Lemmas -/
@@ -607,19 +594,16 @@ public theorem lowerExpr_stackalloc_eq {I : Isa} {h : I.Hints} {E : Ext} {tables
   delta lowerExpr lowerExpr._f; rfl
 
 public section
-
-/-- Zero-`eq_def` single-step structural unfolding of `lowerExpr` on a concrete constructor. -/
-fc_recipe! stepLowerExprR (h) := "
-  first
-  | (rw [lowerExpr_let_eq] at $h; try dsimp only at $h)
-  | (rw [lowerExpr_stackalloc_eq] at $h; try dsimp only at $h)
-  | dsimp only [lowerExpr] at $h"
-macro "step_lowerExpr " h:fcRecipeArg : tactic => `(tactic| frecipe stepLowerExprR $h)
-
-/-- Zero-`eq_def` single-step structural unfolding of `lowerBlocks` on a concrete constructor. -/
+/-- Zero-`eq_def` single-step structural unfolding of `lowerExpr` / `lowerBlocks`. -/
+fc_recipe! stepLowerExprR (h) := "first | (rw [lowerExpr_let_eq] at $h; try dsimp only at $h) \
+  | (rw [lowerExpr_stackalloc_eq] at $h; try dsimp only at $h) | dsimp only [lowerExpr] at $h"
 fc_recipe! stepLowerBlocksR (h) := "dsimp only [lowerBlocks] at $h"
-macro "step_lowerBlocks " h:fcRecipeArg : tactic => `(tactic| frecipe stepLowerBlocksR $h)
-
+syntax (name := stepLowerExprTac) "step_lowerExpr " fcRecipeArg : tactic
+syntax (name := stepLowerBlocksTac) "step_lowerBlocks " fcRecipeArg : tactic
+@[tactic stepLowerExprTac] public meta def evalStepLowerExpr : Lean.Elab.Tactic.Tactic :=
+  fun s => regaRunRecipe `stepLowerExprR #[s[1]]
+@[tactic stepLowerBlocksTac] public meta def evalStepLowerBlocks : Lean.Elab.Tactic.Tactic :=
+  fun s => regaRunRecipe `stepLowerBlocksR #[s[1]]
 end
 
 public theorem OpCode.cases_select
