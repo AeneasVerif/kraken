@@ -1,0 +1,30 @@
+{
+  "DisabledTests": {
+    "*DTLS*": "[BSSL-DEV-007] DTLS not in TLS 1.3 scope",
+    "*QUIC*": "[BSSL-DEV-007] QUIC not in TLS 1.3 scope",
+    "*ECH*": "[BSSL-DEV-006] ECH extension not yet implemented",
+    "*PAKE*": "[BSSL-DEV-007] PAKE not yet implemented",
+    "*DelegatedCredential*": "[BSSL-DEV-006] Delegated credentials not implemented",
+    "*ALPS*": "[BSSL-DEV-006] Application settings (ALPS) not implemented",
+    "*EarlyData*": "[BSSL-DEV-006] 0-RTT early data not yet implemented",
+    "*0RTT*": "[BSSL-DEV-006] 0-RTT early data not yet implemented",
+    "*TLS12*": "[BSSL-DEV-007] Legacy TLS 1.2 out of verified TLS 1.3 core",
+    "*TLS11*": "[BSSL-DEV-007] Legacy TLS 1.1 out of verified TLS 1.3 core",
+    "*TLS1-*": "[BSSL-DEV-007] Legacy TLS 1.0 out of verified TLS 1.3 core",
+    "*SSL3*": "[BSSL-DEV-007] Legacy SSL 3.0 out of verified TLS 1.3 core",
+    "*Renegotiate*": "[BSSL-DEV-007] Renegotiation is TLS <= 1.2 only",
+    "*PSK*": "[BSSL-DEV-006] PSK resumption and NewSessionTicket pending",
+    "*Resumption*": "[BSSL-DEV-006] PSK resumption and NewSessionTicket pending"
+  },
+  "ErrorMap": {
+    ":UNEXPECTED_MESSAGE:": ["UNEXPECTED_MESSAGE"],
+    ":DECRYPTION_FAILED_OR_BAD_RECORD_MAC:": ["DECRYPTION_FAILED_OR_BAD_RECORD_MAC"],
+    ":DATA_LENGTH_TOO_LONG:": ["DATA_LENGTH_TOO_LONG"],
+    ":HANDSHAKE_FAILURE:": ["HANDSHAKE_FAILURE"],
+    ":ILLEGAL_PARAMETER:": ["ILLEGAL_PARAMETER"],
+    ":DECODE_ERROR:": ["DECODE_ERROR"],
+    ":DECRYPT_ERROR:": ["DECRYPT_ERROR"],
+    ":UNSUPPORTED_PROTOCOL:": ["UNSUPPORTED_PROTOCOL"],
+    ":MISSING_EXTENSION:": ["MISSING_EXTENSION"]
+  }
+}

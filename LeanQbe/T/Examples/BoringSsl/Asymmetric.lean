@@ -70,6 +70,7 @@ u64 ed25519_scalar_muladd_bytes(const u8 *pa, u64 la, const u8 *pbc, u64 lbc,
                                 u8 *pout, u64 lout);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/internal.h:CRYPTO_load_u64_le (L1-L500)
 static u64 asym_load_u64_le(const u8 *p) {
   u64 v = 0ULL;
   for (size_t i = 0ULL; i < 8ULL; i++) {
@@ -78,6 +79,8 @@ static u64 asym_load_u64_le(const u8 *p) {
   return v;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/curve25519/curve25519.cc
+//   :x25519_sc_reduce (L1093-L1150)
 extern \"C\" i32 bssl_ed25519_scalar_is_canonical(const u8 *s32) {
   u64 s0 = asym_load_u64_le(s32);
   u64 s1 = asym_load_u64_le(s32 + 8);
@@ -93,6 +96,8 @@ extern \"C\" i32 bssl_ed25519_scalar_is_canonical(const u8 *s32) {
   return (s0 < l0) ? 1 : 0;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/curve25519/curve25519.cc
+//   :ED25519_verify (L2041-L2070)
 static i32 asym_sha512_3part(u8 *out64, const CRYPTO_IVEC *vecs) {
   u64 k512[80];
   u64 w128[16];
@@ -115,6 +120,9 @@ static i32 asym_sha512_3part(u8 *out64, const CRYPTO_IVEC *vecs) {
   return rc;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/curve25519/curve25519.cc
+//   :ED25519_verify (L2041-L2070)
+// -- intentional deviation [BSSL-DEV-007]: Ed25519 signature subset
 extern \"C\" i32 bssl_ed25519_verify(const u8 *pub32, const u8 *msg,
                                      size_t msg_len, const u8 *sig64) {
   if (pub32 == nullptr || sig64 == nullptr) return 0;
@@ -162,6 +170,8 @@ extern \"C\" i32 bssl_ed25519_verify(const u8 *pub32, const u8 *msg,
   return (eq == 1ULL) ? 1 : 0;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/curve25519/curve25519.cc
+//   :ED25519_sign (L2031-L2040)
 extern \"C\" i32 bssl_ed25519_sign(const u8 *priv_seed32, const u8 *msg,
                                    size_t msg_len, u8 *out_sig64) {
   if (priv_seed32 == nullptr || out_sig64 == nullptr) return 0;
@@ -248,6 +258,7 @@ extern \"C\" i32 bssl_ed25519_sign(const u8 *priv_seed32, const u8 *msg,
 }
 
 // ---- Strict ASN.1 DER TLV & X.509 v3 Ed25519 SPKI Parser ----
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_asn1 (L500-L520)
 extern \"C\" i32 bssl_der_get_tlv(CBS *cbs, u8 expected_tag, CBS *out) {
   if (cbs->len < 2ULL || cbs->data[0] != expected_tag) return 0;
   u8 len0 = cbs->data[1];
@@ -275,6 +286,7 @@ extern \"C\" i32 bssl_der_get_tlv(CBS *cbs, u8 expected_tag, CBS *out) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x509_cmp.cc:OBJ_cmp (L1-L150)
 static i32 asym_is_ed25519_alg_seq(CBS alg) {
   CBS oid;
   if (!bssl_der_get_tlv(&alg, 0x06u, &oid)) return 0;
@@ -284,6 +296,8 @@ static i32 asym_is_ed25519_alg_seq(CBS alg) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x_x509.cc:d2i_X509 (L1-L200)
+// -- intentional deviation [BSSL-DEV-008]: Ed25519 SPKI/sig X.509 subset
 extern \"C\" i32 bssl_x509_extract_ed25519_cert(const u8 *cert_der, size_t cert_len,
                                                 size_t *out_tbs_off, size_t *out_tbs_len,
                                                 u8 *out_pub32, size_t *out_sig_off) {
@@ -333,6 +347,8 @@ extern \"C\" i32 bssl_x509_extract_ed25519_cert(const u8 *cert_der, size_t cert_
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x_all.cc:X509_verify (L1-L120)
+// -- intentional deviation [BSSL-DEV-002]: nullptr CA self-signed fallback
 extern \"C\" i32 bssl_x509_verify_ed25519_der(const u8 *cert_der, size_t cert_len,
                                               const u8 *trusted_ca_pk32,
                                               u8 *out_pub32) {

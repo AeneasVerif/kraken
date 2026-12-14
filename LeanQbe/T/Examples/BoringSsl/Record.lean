@@ -59,6 +59,7 @@ const EVP_AEAD *bssl_evp_aead_aes256_gcm();
 const EVP_AEAD *bssl_evp_aead_chacha20_poly1305();
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_aead_ctx.cc:SSLAEADContext (L30-L45)
 static void rec_zero_aead_ctx(SSL_AEAD_CTX *actx) {
   actx->cipher_id = 0u;
   actx->version = 0u;
@@ -74,6 +75,7 @@ static void rec_zero_aead_ctx(SSL_AEAD_CTX *actx) {
   actx->_pad0 = 0u;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_aead_ctx.cc:Init (L50-L136)
 extern \"C\" i32 bssl_aead_ctx_init(SSL_AEAD_CTX *actx, u16 cipher_id,
                                     const u8 *key, size_t key_len,
                                     const u8 *iv, size_t iv_len) {
@@ -98,6 +100,7 @@ extern \"C\" i32 bssl_aead_ctx_init(SSL_AEAD_CTX *actx, u16 cipher_id,
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_aead_ctx.cc:~SSLAEADContext (L38-L40)
 extern \"C\" void bssl_aead_ctx_cleanup(SSL_AEAD_CTX *actx) {
   if (actx->ctx.aead != nullptr && actx->ctx.aead->cleanup != nullptr) {
     actx->ctx.aead->cleanup(reinterpret_cast<u8 *>(&actx->ctx.state[0]));
@@ -105,6 +108,7 @@ extern \"C\" void bssl_aead_ctx_cleanup(SSL_AEAD_CTX *actx) {
   rec_zero_aead_ctx(actx);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_aead_ctx.cc:GetAdditionalData (L200-L225)
 static void rec_build_nonce(u8 *nonce12, const u8 *fixed12, u64 seq) {
   bssl_memcpy_u8(nonce12, fixed12, 12ULL);
   u8 seq_be[8];
@@ -114,6 +118,8 @@ static void rec_build_nonce(u8 *nonce12, const u8 *fixed12, u64 seq) {
   }
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls_record.cc:tls_seal_record (L411-L444)
+// -- intentional deviation [BSSL-DEV-003]: inner_len wrap / cap check
 extern \"C\" i64 bssl_tls_seal_record(SSL_AEAD_CTX *actx, u64 ctype_and_pad,
                                       const u8 *pt, size_t pt_len,
                                       u8 *out_rec, size_t *out_len) {
@@ -158,6 +164,8 @@ extern \"C\" i64 bssl_tls_seal_record(SSL_AEAD_CTX *actx, u64 ctype_and_pad,
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls_record.cc:tls_open_record (L91-L260)
+// -- local bugfix: explicit memzero of output on AEAD open failure
 extern \"C\" i64 bssl_tls_open_record(SSL_AEAD_CTX *actx, const u8 *rec, size_t rec_len,
                                       u8 *out_pt, size_t *out_len, u8 *out_type) {
   if (rec_len < 5ULL) return -static_cast<i64>(BSSL_AD_DECODE_ERROR);

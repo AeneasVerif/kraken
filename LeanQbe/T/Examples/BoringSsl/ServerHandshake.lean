@@ -50,21 +50,26 @@ extern \"C\" {
 void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_u16 (L107-L115)
 static u16 chp_u16(const u8 *p) {
   return static_cast<u16>((static_cast<u16>(p[0]) << 8) | static_cast<u16>(p[1]));
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u16 (L475-L480)
 static void chp_put_u16(u8 *p, u16 v) {
   p[0] = static_cast<u8>((v >> 8) & 0xffu);
   p[1] = static_cast<u8>(v & 0xffu);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u24 (L481-L485)
 static void chp_put_u24(u8 *p, size_t v) {
   p[0] = static_cast<u8>((v >> 16) & 0xffu);
   p[1] = static_cast<u8>((v >> 8) & 0xffu);
   p[2] = static_cast<u8>(v & 0xffu);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/extensions.cc
+//   :ssl_parse_client_hello_with_trailing_data (L118-L260)
 static i32 chp_has_u16(const u8 *p, size_t byte_len, u16 needle) {
   if ((byte_len & 1ULL) != 0ULL) return 0;
   for (size_t i = 0ULL; i < byte_len; i = i + 2ULL) {
@@ -73,6 +78,8 @@ static i32 chp_has_u16(const u8 *p, size_t byte_len, u16 needle) {
   return 0;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/extensions.cc
+//   :ssl_ext_key_share_parse_clienthello (L2562-L2633)
 static i32 chp_find_x25519_ks(const u8 *p, size_t kl, u8 *out_ks, size_t *out_kl) {
   size_t kp = 0ULL;
   while (kp < kl) {
@@ -90,6 +97,8 @@ static i32 chp_find_x25519_ks(const u8 *p, size_t kl, u8 *out_ks, size_t *out_kl
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/extensions.cc
+//   :ssl_parse_client_hello_with_trailing_data (L118-L260)
 static i32 chp_parse_exts(const u8 *p, size_t end_pos, u8 *out_ks, size_t *out_kl,
                           u8 *flags) {
   size_t pos = 0ULL;
@@ -127,6 +136,7 @@ static i32 chp_parse_exts(const u8 *p, size_t end_pos, u8 *out_ks, size_t *out_k
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc:do_read_client_hello (L350-L580)
 extern \"C\" i32 bssl_parse_tls13_ch_raw(
     const u8 *body_ptr, size_t body_len, u8 *out_sid32, size_t *out_sid_len,
     u8 *out_peer_ks32, size_t *out_ks_len) {
@@ -166,6 +176,7 @@ extern \"C\" i32 bssl_parse_tls13_ch_raw(
   return static_cast<i32>(chosen);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc:do_read_client_hello (L350-L580)
 extern \"C\" i32 bssl_parse_tls13_ch_ctx(
     SSL_HANDSHAKE *hs, const u8 *body_ptr, size_t body_len,
     u8 *out_sid32, size_t *out_sid_len) {
@@ -180,6 +191,8 @@ extern \"C\" i32 bssl_parse_tls13_ch_ctx(
   return (ks_len == 0ULL) ? 2 : 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :do_send_server_hello (L1010-L1100)
 extern \"C\" i32 bssl_emit_tls13_sh_rec(
     const SSL_HANDSHAKE *hs, const u8 *sid, size_t sid_len_and_hrr,
     const u8 *rand32, u8 *out_wire, size_t *out_pos) {
@@ -243,23 +256,28 @@ i32 bssl_emit_tls13_sh_rec(const SSL_HANDSHAKE *hs, const u8 *sid, size_t sid_le
                            const u8 *rand32, u8 *out_wire, size_t *out_pos);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u16 (L475-L480)
 static void flt_put_u16(u8 *p, u16 v) {
   p[0] = static_cast<u8>((v >> 8) & 0xffu);
   p[1] = static_cast<u8>(v & 0xffu);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u24 (L481-L485)
 static void flt_put_u24(u8 *p, size_t v) {
   p[0] = static_cast<u8>((v >> 16) & 0xffu);
   p[1] = static_cast<u8>((v >> 8) & 0xffu);
   p[2] = static_cast<u8>(v & 0xffu);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :tls13_server_handshake (L1509-L1579)
 static i32 flt_fail(SSL_SERVER_CTX *ctx, u32 alert) {
   bssl_tls13_fail_closed(&ctx->hs, alert);
   ctx->srv_state = BSSL_SRV_DEAD;
   return -static_cast<i32>(alert);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls_record.cc:tls_seal_record (L411-L444)
 static i32 srv_append_sealed(SSL_HANDSHAKE *hs, const u8 *msg, size_t mlen,
                              u8 *out_wire, size_t *out_len, size_t out_cap) {
   size_t saved_len = *out_len;
@@ -279,6 +297,7 @@ static i32 srv_append_sealed(SSL_HANDSHAKE *hs, const u8 *msg, size_t mlen,
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_both.cc:tls13_add_certificate (L439-L576)
 static i32 srv_emit_ee_cert(SSL_SERVER_CTX *ctx, u8 *out_wire, size_t *out_len, size_t out_cap) {
   SSL_HANDSHAKE *hs = &ctx->hs;
   u8 *wmsg = hs->work_buf;
@@ -299,6 +318,8 @@ static i32 srv_emit_ee_cert(SSL_SERVER_CTX *ctx, u8 *out_wire, size_t *out_len, 
   return srv_append_sealed(hs, wmsg, cmsg_len, out_wire, out_len, out_cap);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_both.cc
+//   :tls13_add_certificate_verify (L577-L657)
 static i32 srv_emit_cv(SSL_SERVER_CTX *ctx, u8 *out_wire, size_t *out_len, size_t out_cap) {
   SSL_HANDSHAKE *hs = &ctx->hs;
   u8 *wmsg = hs->work_buf;
@@ -320,6 +341,7 @@ static i32 srv_emit_cv(SSL_SERVER_CTX *ctx, u8 *out_wire, size_t *out_len, size_
   return srv_append_sealed(hs, wmsg, 72ULL, out_wire, out_len, out_cap);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_both.cc:tls13_add_finished (L658-L679)
 static i32 srv_emit_fin(SSL_SERVER_CTX *ctx, u8 *out_wire, size_t *out_len, size_t out_cap) {
   SSL_HANDSHAKE *hs = &ctx->hs;
   u8 *wmsg = hs->work_buf;
@@ -337,6 +359,8 @@ static i32 srv_emit_fin(SSL_SERVER_CTX *ctx, u8 *out_wire, size_t *out_len, size
   return srv_append_sealed(hs, wmsg, 4ULL + sfin_len, out_wire, out_len, out_cap);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :do_send_server_hello (L1010-L1158)
 static i32 srv_install_hs_keys(SSL_HANDSHAKE *hs) {
   size_t hlen = static_cast<size_t>(hs->hash_len);
   if (!bssl_tls13_init_key_schedule(hs, nullptr, 0ULL)) return 0;
@@ -346,6 +370,9 @@ static i32 srv_install_hs_keys(SSL_HANDSHAKE *hs) {
   return hs->method->set_read_state(hs, &hs->client_handshake_secret[0], hlen);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :do_send_server_finished (L1159-L1230)
+// -- intentional deviation [BSSL-DEV-004]: derives resumption too early
 static i32 srv_install_app_write(SSL_HANDSHAKE *hs) {
   size_t hlen = static_cast<size_t>(hs->hash_len);
   bssl_memzero_u8(&hs->expected_verify_data[0], 48ULL);
@@ -355,6 +382,8 @@ static i32 srv_install_app_write(SSL_HANDSHAKE *hs) {
   return hs->method->set_write_state(hs, &hs->server_traffic_secret_0[0], hlen);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :do_send_server_finished (L1159-L1230)
 extern \"C\" i32 bssl_srv_send_flight(SSL_SERVER_CTX *ctx, const u8 *ch_msg, size_t ch_len,
                                         u8 *out_wire, size_t *out_len, size_t out_cap) {
   SSL_HANDSHAKE *hs = &ctx->hs;
@@ -435,26 +464,34 @@ static const u8 k_srv_hrr_random[32] = {
   0x07u, 0x9eu, 0x09u, 0xe2u, 0xc8u, 0xa8u, 0x33u, 0x9cu
 };
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_u16 (L107-L115)
 static u16 fsm_u16(const u8 *p) {
   return static_cast<u16>((static_cast<u16>(p[0]) << 8) | static_cast<u16>(p[1]));
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_u24 (L124-L134)
 static u32 fsm_u24(const u8 *p) {
   return (static_cast<u32>(p[0]) << 16) | (static_cast<u32>(p[1]) << 8) |
          static_cast<u32>(p[2]);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :tls13_server_handshake (L1509-L1579)
 static i32 fsm_fail(SSL_SERVER_CTX *ctx, u32 alert) {
   bssl_tls13_fail_closed(&ctx->hs, alert);
   ctx->srv_state = BSSL_SRV_DEAD;
   return -static_cast<i32>(alert);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :tls13_server_handshake (L1509-L1579)
 static i32 fsm_hs_fail(SSL_HANDSHAKE *hs, u32 alert) {
   bssl_tls13_fail_closed(hs, alert);
   return -static_cast<i32>(alert);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :do_send_hello_retry_request (L837-L950)
 static i32 srv_send_hrr(SSL_SERVER_CTX *ctx, const u8 *ch, size_t rec_body,
                         const u8 *sid, u8 *out, size_t *out_len) {
   SSL_HANDSHAKE *hs = &ctx->hs;
@@ -479,6 +516,7 @@ static i32 srv_send_hrr(SSL_SERVER_CTX *ctx, const u8 *ch, size_t rec_body,
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc:do_select_parameters (L600-L836)
 static i32 srv_step_ch(SSL_SERVER_CTX *ctx, const u8 *in, size_t rec_body,
                        u8 *out, size_t *out_len) {
   SSL_HANDSHAKE *hs = &ctx->hs;
@@ -495,6 +533,8 @@ static i32 srv_step_ch(SSL_SERVER_CTX *ctx, const u8 *in, size_t rec_body,
   return bssl_srv_send_flight(ctx, ch, rec_body, out, out_len, 4096ULL);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :do_read_client_finished (L1446-L1508)
 static i32 srv_fin_verify_and_switch(SSL_HANDSHAKE *hs, u8 *msg, size_t pt_len, size_t *out_len) {
   size_t hlen = static_cast<size_t>(hs->hash_len);
   i32 got = bssl_tls13_finished_mac(hs, &hs->expected_verify_data[0], out_len, 0);
@@ -520,6 +560,8 @@ static i32 srv_fin_verify_and_switch(SSL_HANDSHAKE *hs, u8 *msg, size_t pt_len, 
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :do_read_client_finished (L1446-L1508)
 extern \"C\" i32 bssl_tls13_server_fin_step(SSL_HANDSHAKE *hs, const u8 *in, size_t in_len,
                                             u8 *out, size_t *out_len) {
   *out_len = 0ULL;
@@ -545,6 +587,8 @@ extern \"C\" i32 bssl_tls13_server_fin_step(SSL_HANDSHAKE *hs, const u8 *in, siz
   return srv_fin_verify_and_switch(hs, out, pt_len, out_len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :tls13_server_handshake (L1509-L1579)
 extern \"C\" i32 bssl_tls13_server_step(SSL_SERVER_CTX *ctx, const u8 *in, size_t in_len,
                                         u8 *out, size_t *out_len) {
   SSL_HANDSHAKE *hs = &ctx->hs;
@@ -582,10 +626,14 @@ static const SSL_PROTOCOL_METHOD k_bssl_tls13_server_method = {
   &bssl_tls13_server_fin_step
 };
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
+//   :tls13_server_handshake (L1509-L1579)
 extern \"C\" const SSL_PROTOCOL_METHOD *bssl_tls13_server_protocol_method() {
   return &k_bssl_tls13_server_method;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/handshake_server.cc
+//   :ssl_server_handshake (L1-L150)
 extern \"C\" i32 bssl_tls13_server_init(
     SSL_SERVER_CTX *ctx, u8 *tr_buf, size_t tr_cap, u8 *work_buf, size_t work_cap,
     const BSSL_SERVER_CRED *cred) {

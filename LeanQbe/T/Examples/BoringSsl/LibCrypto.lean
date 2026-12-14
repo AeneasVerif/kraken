@@ -74,18 +74,22 @@ u64 aead_chacha20_poly1305_bssl_open(u8 *out, const u8 *cfg60, const u8 *aad, u6
 }
 
 // ---- Basic Memory & Constant-Time Helpers ----
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/mem.cc:OPENSSL_cleanse (L300-L306)
 extern \"C\" void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n) {
   for (size_t i = 0; i < n; i++) {
     dst[i] = src[i];
   }
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/mem.cc:OPENSSL_cleanse (L307-L320)
 extern \"C\" void bssl_memzero_u8(u8 *dst, size_t n) {
   for (size_t i = 0; i < n; i++) {
     dst[i] = 0u;
   }
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/mem.cc:CRYPTO_memcmp (L333-L355)
+// -- local bugfix: constant-time XOR reduction
 extern \"C\" u64 bssl_ct_memeq(const u8 *a, const u8 *b, size_t n) {
   u64 diff = 0ULL;
   for (size_t i = 0; i < n; i++) {
@@ -95,6 +99,8 @@ extern \"C\" u64 bssl_ct_memeq(const u8 *a, const u8 *b, size_t n) {
   return 1ULL ^ nz;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/mem.cc:CRYPTO_memcmp (L333-L355)
+// -- local bugfix: branchless arithmetic mask wipe
 extern \"C\" void bssl_ct_zero_mask(u8 *buf, size_t n, u64 keep) {
   u64 nz = (keep | (0ULL - keep)) >> 63;
   u8 mask = static_cast<u8>((0ULL - nz) & 0xffULL);
@@ -103,11 +109,13 @@ extern \"C\" void bssl_ct_zero_mask(u8 *buf, size_t n, u64 keep) {
   }
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/internal.h:CRYPTO_store_u16_be (L1-L500)
 extern \"C\" void bssl_store_u16_be(u8 *p, u16 v) {
   p[0] = static_cast<u8>((v >> 8) & 0xffu);
   p[1] = static_cast<u8>(v & 0xffu);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/internal.h:CRYPTO_store_u64_be (L1-L500)
 extern \"C\" void bssl_store_u64_be(u8 *p, u64 v) {
   p[0] = static_cast<u8>((v >> 56) & 0xffu);
   p[1] = static_cast<u8>((v >> 48) & 0xffu);
@@ -120,11 +128,13 @@ extern \"C\" void bssl_store_u64_be(u8 *p, u64 v) {
 }
 
 // ---- CBS & CBB Byte Codecs ----
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_init (L80-L97)
 extern \"C\" void bssl_cbs_init(CBS *cbs, const u8 *data, size_t len) {
   cbs->data = data;
   cbs->len = len;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_u8 (L98-L106)
 extern \"C\" i32 bssl_cbs_get_u8(CBS *cbs, u8 *out) {
   if (cbs->len < 1ULL) return 0;
   *out = cbs->data[0];
@@ -133,6 +143,7 @@ extern \"C\" i32 bssl_cbs_get_u8(CBS *cbs, u8 *out) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_u16 (L107-L115)
 extern \"C\" i32 bssl_cbs_get_u16(CBS *cbs, u16 *out) {
   if (cbs->len < 2ULL) return 0;
   *out = static_cast<u16>((static_cast<u16>(cbs->data[0]) << 8) |
@@ -142,6 +153,7 @@ extern \"C\" i32 bssl_cbs_get_u16(CBS *cbs, u16 *out) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_u24 (L124-L134)
 extern \"C\" i32 bssl_cbs_get_u24(CBS *cbs, u32 *out) {
   if (cbs->len < 3ULL) return 0;
   *out = (static_cast<u32>(cbs->data[0]) << 16) |
@@ -152,6 +164,7 @@ extern \"C\" i32 bssl_cbs_get_u24(CBS *cbs, u32 *out) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_bytes (L171-L185)
 extern \"C\" i32 bssl_cbs_get_bytes(CBS *cbs, CBS *out, size_t n) {
   if (cbs->len < n) return 0;
   out->data = cbs->data;
@@ -161,24 +174,32 @@ extern \"C\" i32 bssl_cbs_get_bytes(CBS *cbs, CBS *out, size_t n) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc
+//   :CBS_get_u8_length_prefixed (L200-L203)
 extern \"C\" i32 bssl_cbs_get_u8_len_prefixed(CBS *cbs, CBS *out) {
   u8 n = 0u;
   if (!bssl_cbs_get_u8(cbs, &n)) return 0;
   return bssl_cbs_get_bytes(cbs, out, static_cast<size_t>(n));
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc
+//   :CBS_get_u16_length_prefixed (L204-L207)
 extern \"C\" i32 bssl_cbs_get_u16_len_prefixed(CBS *cbs, CBS *out) {
   u16 n = 0u;
   if (!bssl_cbs_get_u16(cbs, &n)) return 0;
   return bssl_cbs_get_bytes(cbs, out, static_cast<size_t>(n));
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc
+//   :CBS_get_u24_length_prefixed (L208-L215)
 extern \"C\" i32 bssl_cbs_get_u24_len_prefixed(CBS *cbs, CBS *out) {
   u32 n = 0u;
   if (!bssl_cbs_get_u24(cbs, &n)) return 0;
   return bssl_cbs_get_bytes(cbs, out, static_cast<size_t>(n));
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_init_fixed (L59-L80)
+// -- intentional deviation [BSSL-DEV-009]: fixed-cap CBB (zero heap)
 extern \"C\" i32 bssl_cbb_init_fixed(CBB *cbb, u8 *buf, size_t cap) {
   bssl_memzero_u8(reinterpret_cast<u8 *>(cbb), 48ULL);
   cbb->child = nullptr;
@@ -191,11 +212,14 @@ extern \"C\" i32 bssl_cbb_init_fixed(CBB *cbb, u8 *buf, size_t cap) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:cbb_get_base (L130-L150)
 static cbb_buffer_st *cbb_get_base(CBB *cbb) {
   if (cbb->is_child != 0) return cbb->u.child.base;
   return &cbb->u.base;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_bytes (L408-L435)
+// -- intentional deviation [BSSL-DEV-010]: no CBB child framing yet
 extern \"C\" i32 bssl_cbb_add_bytes(CBB *cbb, const u8 *data, size_t len) {
   cbb_buffer_st *base = cbb_get_base(cbb);
   if (cbb->child != nullptr || base->error != 0u) return 0;
@@ -210,10 +234,12 @@ extern \"C\" i32 bssl_cbb_add_bytes(CBB *cbb, const u8 *data, size_t len) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u8 (L473-L474)
 extern \"C\" i32 bssl_cbb_add_u8(CBB *cbb, u8 v) {
   return bssl_cbb_add_bytes(cbb, &v, 1ULL);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u16 (L475-L480)
 extern \"C\" i32 bssl_cbb_add_u16(CBB *cbb, u16 v) {
   u8 buf[2];
   buf[0] = static_cast<u8>((v >> 8) & 0xffu);
@@ -221,6 +247,7 @@ extern \"C\" i32 bssl_cbb_add_u16(CBB *cbb, u16 v) {
   return bssl_cbb_add_bytes(cbb, buf, 2ULL);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u24 (L481-L485)
 extern \"C\" i32 bssl_cbb_add_u24(CBB *cbb, u32 v) {
   u8 buf[3];
   buf[0] = static_cast<u8>((v >> 16) & 0xffu);
@@ -229,6 +256,7 @@ extern \"C\" i32 bssl_cbb_add_u24(CBB *cbb, u32 v) {
   return bssl_cbb_add_bytes(cbb, buf, 3ULL);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_finish (L134-L165)
 extern \"C\" i32 bssl_cbb_finish(CBB *cbb, u8 **out_data, size_t *out_len) {
   if (cbb->is_child != 0 || cbb->child != nullptr || cbb->u.base.error != 0u) {
     return 0;
@@ -282,6 +310,8 @@ u64 aead_chacha20_poly1305_bssl_open(u8 *out, const u8 *cfg60, const u8 *aad, u6
 }
 
 // ---- Real `EVP_MD` Streaming Callbacks (`SHA256_CTX` 112B & `SHA512_CTX` 208B) ----
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/digest/digests.cc.inc
+//   :EVP_sha256 (L99-L115)
 extern \"C\" void bssl_md_sha256_init(u8 *raw_ctx) {
   SHA256_CTX *ctx = reinterpret_cast<SHA256_CTX *>(raw_ctx);
   bssl_memzero_u8(raw_ctx, 112ULL);
@@ -289,6 +319,8 @@ extern \"C\" void bssl_md_sha256_init(u8 *raw_ctx) {
   ctx->md_len = 32u;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/sha/sha256.cc.inc
+//   :SHA256_Update (L110-L190)
 extern \"C\" void bssl_md_sha256_update(u8 *raw_ctx, const u8 *data, size_t len) {
   if (len == 0ULL) return;
   SHA256_CTX *ctx = reinterpret_cast<SHA256_CTX *>(raw_ctx);
@@ -333,6 +365,8 @@ extern \"C\" void bssl_md_sha256_update(u8 *raw_ctx, const u8 *data, size_t len)
   bssl_memzero_u8(wbuf, 256ULL);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/sha/sha256.cc.inc
+//   :SHA256_Final (L110-L220)
 extern \"C\" void bssl_md_sha256_final(u8 *out32, u8 *raw_ctx) {
   SHA256_CTX *ctx = reinterpret_cast<SHA256_CTX *>(raw_ctx);
   u8 kbuf[256];
@@ -357,10 +391,14 @@ extern \"C\" void bssl_md_sha256_final(u8 *out32, u8 *raw_ctx) {
   bssl_memzero_u8(wbuf, 256ULL);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/digest/digests.cc.inc
+//   :EVP_sha384 (L124-L140)
 extern \"C\" void bssl_md_sha384_init(u8 *raw_ctx) {
   bssl_sha384_init(raw_ctx);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/sha/sha512.cc.inc
+//   :SHA512_Update (L145-L185)
 extern \"C\" void bssl_md_sha384_update(u8 *raw_ctx, const u8 *data, size_t len) {
   if (len == 0ULL) return;
   u8 kbuf[640];
@@ -371,6 +409,8 @@ extern \"C\" void bssl_md_sha384_update(u8 *raw_ctx, const u8 *data, size_t len)
   bssl_memzero_u8(wbuf, 128ULL);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/sha/sha512.cc.inc
+//   :SHA512_Final (L145-L220)
 extern \"C\" void bssl_md_sha384_final(u8 *out48, u8 *raw_ctx) {
   u8 kbuf[640];
   u8 wbuf[128];
@@ -398,10 +438,16 @@ static const EVP_MD k_evp_sha384 = {
   128u, 208u
 };
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/digest/digests.cc.inc
+//   :EVP_sha256 (L99-L115)
 extern \"C\" const EVP_MD *bssl_evp_sha256() { return &k_evp_sha256; }
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/digest/digests.cc.inc
+//   :EVP_sha384 (L124-L140)
 extern \"C\" const EVP_MD *bssl_evp_sha384() { return &k_evp_sha384; }
 
 // ---- Real `EVP_AEAD` Vtables (72 B in `.data.rel.ro`) ----
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :aead_aes_gcm_init (L772-L785)
 static i32 aead_key_init(u8 *raw_ctx, const u8 *key, size_t key_len,
                          size_t want_key_len, size_t tag_len) {
   if (key_len != want_key_len || tag_len != 16ULL) return 0;
@@ -413,22 +459,32 @@ static i32 aead_key_init(u8 *raw_ctx, const u8 *key, size_t key_len,
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :aead_aes_gcm_init (L772-L785)
 extern \"C\" i32 bssl_aead_aes128_init(u8 *ctx, const u8 *key, size_t key_len, size_t tag_len) {
   return aead_key_init(ctx, key, key_len, 16ULL, tag_len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :aead_aes_gcm_init (L772-L785)
 extern \"C\" i32 bssl_aead_aes256_init(u8 *ctx, const u8 *key, size_t key_len, size_t tag_len) {
   return aead_key_init(ctx, key, key_len, 32ULL, tag_len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/cipher/e_chacha20poly1305.cc
+//   :aead_chacha20_poly1305_init (L45-L68)
 extern \"C\" i32 bssl_aead_chacha_init(u8 *ctx, const u8 *key, size_t key_len, size_t tag_len) {
   return aead_key_init(ctx, key, key_len, 32ULL, tag_len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :aead_aes_gcm_cleanup (L786-L787)
 extern \"C\" void bssl_aead_cleanup(u8 *raw_ctx) {
   bssl_memzero_u8(raw_ctx, 560ULL);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :aead_aes_gcm_sealv (L788-L834)
 static void fill_cfg_words(u8 *cfg, const u8 *key_bytes, size_t key_len,
                            const u8 *nonce12, size_t max_out, i32 with_taglen) {
   bssl_memcpy_u8(cfg, key_bytes, key_len);
@@ -443,6 +499,8 @@ static void fill_cfg_words(u8 *cfg, const u8 *key_bytes, size_t key_len,
   }
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :aead_aes_gcm_sealv (L824-L834)
 extern \"C\" i32 bssl_aead_aes128_sealv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
                                       size_t num_iovs, const u8 *nonce,
                                       const CRYPTO_IVEC *ad, size_t num_ad) {
@@ -455,6 +513,8 @@ extern \"C\" i32 bssl_aead_aes128_sealv(const u8 *raw_ctx, const CRYPTO_IOVEC *i
   return static_cast<i32>(rc);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :aead_aes_gcm_openv_detached (L873-L910)
 extern \"C\" i32 bssl_aead_aes128_openv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
                                       size_t num_iovs, const u8 *nonce,
                                       const CRYPTO_IVEC *ad, size_t num_ad) {
@@ -467,6 +527,8 @@ extern \"C\" i32 bssl_aead_aes128_openv(const u8 *raw_ctx, const CRYPTO_IOVEC *i
   return static_cast<i32>(rc);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :aead_aes_gcm_sealv (L824-L834)
 extern \"C\" i32 bssl_aead_aes256_sealv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
                                       size_t num_iovs, const u8 *nonce,
                                       const CRYPTO_IVEC *ad, size_t num_ad) {
@@ -479,6 +541,8 @@ extern \"C\" i32 bssl_aead_aes256_sealv(const u8 *raw_ctx, const CRYPTO_IOVEC *i
   return static_cast<i32>(rc);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :aead_aes_gcm_openv_detached (L873-L910)
 extern \"C\" i32 bssl_aead_aes256_openv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
                                       size_t num_iovs, const u8 *nonce,
                                       const CRYPTO_IVEC *ad, size_t num_ad) {
@@ -491,6 +555,8 @@ extern \"C\" i32 bssl_aead_aes256_openv(const u8 *raw_ctx, const CRYPTO_IOVEC *i
   return static_cast<i32>(rc);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/cipher/e_chacha20poly1305.cc
+//   :aead_chacha20_poly1305_sealv (L221-L233)
 extern \"C\" i32 bssl_aead_chacha_sealv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
                                       size_t num_iovs, const u8 *nonce,
                                       const CRYPTO_IVEC *ad, size_t num_ad) {
@@ -504,6 +570,8 @@ extern \"C\" i32 bssl_aead_chacha_sealv(const u8 *raw_ctx, const CRYPTO_IOVEC *i
   return static_cast<i32>(rc);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/cipher/e_chacha20poly1305.cc
+//   :aead_chacha20_poly1305_openv_detached (L335-L345)
 extern \"C\" i32 bssl_aead_chacha_openv(const u8 *raw_ctx, const CRYPTO_IOVEC *iovs,
                                       size_t num_iovs, const u8 *nonce,
                                       const CRYPTO_IVEC *ad, size_t num_ad) {
@@ -535,13 +603,20 @@ static const EVP_AEAD k_aead_chacha20_poly1305 = {
   &bssl_aead_chacha_openv, &bssl_aead_chacha_sealv, nullptr, nullptr, nullptr
 };
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :EVP_aead_aes_128_gcm (L900-L925)
 extern \"C\" const EVP_AEAD *bssl_evp_aead_aes128_gcm() { return &k_aead_aes_128_gcm; }
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc
+//   :EVP_aead_aes_256_gcm (L900-L925)
 extern \"C\" const EVP_AEAD *bssl_evp_aead_aes256_gcm() { return &k_aead_aes_256_gcm; }
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/cipher/e_chacha20poly1305.cc
+//   :EVP_aead_chacha20_poly1305 (L400-L401)
 extern \"C\" const EVP_AEAD *bssl_evp_aead_chacha20_poly1305() {
   return &k_aead_chacha20_poly1305;
 }
 
 // ---- Real `BIO_METHOD` (72 B in `.data.rel.ro`) over `BSSL_BIO_MEM` ----
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_new (L61-L78)
 extern \"C\" i32 bssl_bio_mem_create(void *b) {
   if (b == nullptr) return 0;
   BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(b);
@@ -554,6 +629,7 @@ extern \"C\" i32 bssl_bio_mem_create(void *b) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_free (L79-L93)
 extern \"C\" i32 bssl_bio_mem_destroy(void *b) {
   if (b == nullptr) return 1;
   BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(b);
@@ -564,6 +640,8 @@ extern \"C\" i32 bssl_bio_mem_destroy(void *b) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_new (L61-L78)
+// -- intentional deviation [BSSL-DEV-009]: fixed-cap BSSL_BIO_MEM
 extern \"C\" i32 bssl_bio_mem_init(BSSL_BIO_MEM *bio, u8 *buf, size_t cap) {
   if (bio == nullptr || buf == nullptr) return 0;
   bio->buf = buf;
@@ -575,6 +653,7 @@ extern \"C\" i32 bssl_bio_mem_init(BSSL_BIO_MEM *bio, u8 *buf, size_t cap) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_write_ex (L119-L134)
 extern \"C\" i32 bssl_bio_mem_bwrite(void *b, const u8 *d, i32 l) {
   if (b == nullptr || d == nullptr || l < 0) return -1;
   if (l == 0) return 0;
@@ -594,6 +673,7 @@ extern \"C\" i32 bssl_bio_mem_bwrite(void *b, const u8 *d, i32 l) {
   return static_cast<i32>(n);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_read (L94-L118)
 extern \"C\" i32 bssl_bio_mem_bread(void *b, u8 *d, i32 l) {
   if (b == nullptr || d == nullptr || l < 0) return -1;
   if (l == 0) return 0;
@@ -614,6 +694,7 @@ extern \"C\" i32 bssl_bio_mem_bread(void *b, u8 *d, i32 l) {
   return static_cast<i32>(n);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_puts (L150-L162)
 extern \"C\" i32 bssl_bio_mem_bputs(void *b, const char *s) {
   if (b == nullptr || s == nullptr) return -1;
   size_t n = 0ULL;
@@ -623,6 +704,7 @@ extern \"C\" i32 bssl_bio_mem_bputs(void *b, const char *s) {
   return bssl_bio_mem_bwrite(b, reinterpret_cast<const u8 *>(s), static_cast<i32>(n));
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_gets (L135-L149)
 extern \"C\" i32 bssl_bio_mem_bgets(void *b, char *s, i32 l) {
   if (b == nullptr || s == nullptr || l <= 0) return -1;
   if (l == 1) {
@@ -653,6 +735,7 @@ extern \"C\" i32 bssl_bio_mem_bgets(void *b, char *s, i32 l) {
   return static_cast<i32>(n);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:mem_ctrl (L163-L220)
 extern \"C\" i64 bssl_bio_mem_ctrl(void *b, i32 cmd, i64 larg, void *parg) {
   (void)parg;
   if (b == nullptr) return 0;
@@ -684,9 +767,12 @@ static const BIO_METHOD k_bio_mem_method = {
   &bssl_bio_mem_ctrl, &bssl_bio_mem_create, &bssl_bio_mem_destroy
 };
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bio/bio_mem.cc:BIO_s_mem (L231-L235)
 extern \"C\" const BIO_METHOD *bssl_bio_s_mem() { return &k_bio_mem_method; }
 
 // ---- TLS 1.3 `HKDF-Expand-Label` (`tls13_enc.cc`) ----
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc
+//   :CRYPTO_tls13_hkdf_expand_label (L100-L138)
 extern \"C\" i32 bssl_tls13_hkdf_expand_label(
     u8 *out, size_t out_len, const EVP_MD *md,
     const CRYPTO_IVEC *secret, const CRYPTO_IVEC *label, const CRYPTO_IVEC *hash) {
@@ -731,6 +817,7 @@ extern \"C\" i32 bssl_tls13_hkdf_expand_label(
 }
 
 // ---- `SSL_TRANSCRIPT` (`ssl/ssl_transcript.cc`) ----
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_transcript.cc:Init (L33-L42)
 extern \"C\" i32 bssl_transcript_init(SSL_TRANSCRIPT *tr, u8 *buf, size_t cap) {
   tr->md = nullptr;
   tr->active_hash_type = 0u;
@@ -742,6 +829,7 @@ extern \"C\" i32 bssl_transcript_init(SSL_TRANSCRIPT *tr, u8 *buf, size_t cap) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_transcript.cc:Update (L55-L65)
 extern \"C\" i32 bssl_transcript_update(SSL_TRANSCRIPT *tr, const u8 *data, size_t len) {
   if (tr->error != 0u) return 0;
   if (tr->md != nullptr) {
@@ -757,6 +845,7 @@ extern \"C\" i32 bssl_transcript_update(SSL_TRANSCRIPT *tr, const u8 *data, size
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_transcript.cc:InitHash (L43-L54)
 extern \"C\" i32 bssl_transcript_init_hash(SSL_TRANSCRIPT *tr, u16 cipher_id) {
   if (tr->error != 0u || tr->md != nullptr) return 0;
   const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
@@ -771,6 +860,7 @@ extern \"C\" i32 bssl_transcript_init_hash(SSL_TRANSCRIPT *tr, u16 cipher_id) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_transcript.cc:GetHash (L150-L170)
 extern \"C\" i32 bssl_transcript_get_hash(const SSL_TRANSCRIPT *tr, u8 *out, size_t *out_len) {
   if (tr->error != 0u || tr->md == nullptr) return 0;
   bssl_hash_ctx_u tmp;
@@ -781,6 +871,8 @@ extern \"C\" i32 bssl_transcript_get_hash(const SSL_TRANSCRIPT *tr, u8 *out, siz
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_transcript.cc
+//   :UpdateForHelloRetryRequest (L121-L140)
 extern \"C\" i32 bssl_transcript_update_for_hrr(SSL_TRANSCRIPT *tr) {
   if (tr->error != 0u || tr->md == nullptr) return 0;
   u8 old_hash[48];

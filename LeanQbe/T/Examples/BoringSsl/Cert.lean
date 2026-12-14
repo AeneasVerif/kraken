@@ -188,6 +188,7 @@ returning `sext 32 64`. -/
 /-- Relocation-free BoringSSL TLS 1.3 sub-module (`192` fns = `189` core/record/hs + `3` `[i64]`
 entries, `20` pure `.rodata` defs) enabling closed `Arm64.Native.realizeGenStratified` onto
 `Arm64.Native.byteSemRoRel` alongside `Expr.fnAddr` + `Expr.callInd`. -/
+-- -- frontend-blocked [C0PP-GAP-006]: Arm64 RoCodeImage lacks .data.rel.ro relocs
 @[expose] public def bsslTls13ArmPureMod : Module :=
   { fns := (bsslTls13FullMod.fns.filter fun f => !bsslRelocDependentNames.contains f.name) ++
       [bsslNativeExpectFlightFn, bsslNativeExpectFnAddrFn]
@@ -649,6 +650,7 @@ where `acc` contains strictly preceding callees `(pre.zipWith ...).reverse`. -/
 /-- Active-predicate filter excluding `bssl_parse_tls13_sh_raw` so `[i64]` indirect calls in
 `bssl_tls_seal_record`/`bssl_tls_open_record` (`[6×i64] → [i32]`) stay disjoint from active
 postfix functions while every native/handshake entrypoint gets its `Func.wpRoInd` spec. -/
+-- -- frontend-blocked [C0PP-GAP-005]: 9-fn exclusion until call-graph target-set stratification
 @[expose] public def bsslStratActive (g : Fn) : Bool :=
   !(["bssl_parse_tls13_sh_raw", "bssl_x509_extract_ed25519_cert",
      "bssl_tls13_build_client_hello_rec", "srv_append_sealed",

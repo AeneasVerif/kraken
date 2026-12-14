@@ -55,6 +55,8 @@ u64 bssl_hkdf_extract_sha384(u8 *out_ws, u64 *out_len, const u8 *secret, u64 sle
                              const u8 *salt, u64 salt_len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:init_key_schedule (L41-L64)
+// -- intentional deviation [BSSL-DEV-005]: silent 32B fallback on unknown cipher
 extern \"C\" i32 bssl_hs_hkdf_extract(u16 cipher_id, u8 *out,
                                       const u8 *secret, size_t secret_len,
                                       const u8 *salt, size_t salt_len) {
@@ -74,6 +76,7 @@ extern \"C\" i32 bssl_hs_hkdf_extract(u16 cipher_id, u8 *out,
   return static_cast<i32>(rc);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:derive_secret (L100-L138)
 extern \"C\" i32 bssl_hs_derive_secret(u16 cipher_id, u8 *out,
                                        const u8 *secret, const u8 *label, size_t label_len,
                                        const u8 *hash) {
@@ -91,6 +94,7 @@ extern \"C\" i32 bssl_hs_derive_secret(u16 cipher_id, u8 *out,
   return bssl_tls13_hkdf_expand_label(out, hlen, md, &sec_v, &lbl_v, &hsh_v);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:derive_secret_with_hash (L100-L138)
 extern \"C\" i32 bssl_hs_expand_empty(u16 cipher_id, u8 *out, size_t out_len,
                                       const u8 *secret, const u8 *label, size_t label_len) {
   const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
@@ -148,6 +152,7 @@ static const u8 k_bssl_empty_sha384[48] = {
   0xd5u, 0x1au, 0xd2u, 0xf1u, 0x48u, 0x98u, 0xb9u, 0x5bu
 };
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_init_key_schedule (L65-L99)
 extern \"C\" i32 bssl_tls13_init_key_schedule(SSL_HANDSHAKE *hs, const u8 *psk, size_t psk_len) {
   size_t hlen = (hs->cipher_id == 0x1302u) ? 48ULL : 32ULL;
   hs->hash_len = static_cast<u8>(hlen);
@@ -160,6 +165,8 @@ extern \"C\" i32 bssl_tls13_init_key_schedule(SSL_HANDSHAKE *hs, const u8 *psk, 
   return bssl_hs_hkdf_extract(hs->cipher_id, &hs->secret[0], &zeros[0], hlen, &zeros[0], hlen);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc
+//   :tls13_advance_key_schedule (L139-L175)
 extern \"C\" i32 bssl_tls13_advance_key_schedule(SSL_HANDSHAKE *hs, const u8 *in, size_t len) {
   size_t hlen = static_cast<size_t>(hs->hash_len);
   const u8 *empty_h = (hlen == 48ULL) ? &k_bssl_empty_sha384[0] : &k_bssl_empty_sha256[0];
@@ -176,6 +183,8 @@ extern \"C\" i32 bssl_tls13_advance_key_schedule(SSL_HANDSHAKE *hs, const u8 *in
   return ok;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_set_traffic_key (L176-L240)
+// -- intentional deviation [BSSL-DEV-004]: uses early_traffic_secret scratch
 extern \"C\" i32 bssl_tls13_set_traffic_key(SSL_HANDSHAKE *hs, i32 is_read,
                                             const u8 *secret, size_t secret_len) {
   size_t klen = static_cast<size_t>(hs->key_len);
@@ -203,14 +212,18 @@ extern \"C\" i32 bssl_tls13_set_traffic_key(SSL_HANDSHAKE *hs, i32 is_read,
   return ok;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_set_traffic_key (L176-L240)
 extern \"C\" i32 bssl_tls13_set_read_state(SSL_HANDSHAKE *hs, const u8 *sec, size_t len) {
   return bssl_tls13_set_traffic_key(hs, 1, sec, len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_set_traffic_key (L176-L240)
 extern \"C\" i32 bssl_tls13_set_write_state(SSL_HANDSHAKE *hs, const u8 *sec, size_t len) {
   return bssl_tls13_set_traffic_key(hs, 0, sec, len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc
+//   :tls13_derive_handshake_secrets (L361-L376)
 extern \"C\" i32 bssl_tls13_derive_handshake_secrets(SSL_HANDSHAKE *hs) {
   u8 thash[48];
   size_t hlen = 0ULL;
@@ -224,6 +237,8 @@ extern \"C\" i32 bssl_tls13_derive_handshake_secrets(SSL_HANDSHAKE *hs) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc
+//   :tls13_derive_application_secrets (L377-L396)
 extern \"C\" i32 bssl_tls13_derive_application_secrets(SSL_HANDSHAKE *hs) {
   u8 thash[48];
   size_t hlen = 0ULL;
@@ -240,6 +255,8 @@ extern \"C\" i32 bssl_tls13_derive_application_secrets(SSL_HANDSHAKE *hs) {
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc
+//   :tls13_derive_resumption_secret (L414-L438)
 extern \"C\" i32 bssl_tls13_derive_resumption_secret(SSL_HANDSHAKE *hs) {
   u8 thash[48];
   size_t hlen = 0ULL;
@@ -250,6 +267,7 @@ extern \"C\" i32 bssl_tls13_derive_resumption_secret(SSL_HANDSHAKE *hs) {
                                10ULL, &thash[0]);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_rotate_traffic_key (L397-L413)
 extern \"C\" i32 bssl_tls13_rotate_traffic_key(SSL_HANDSHAKE *hs, i32 is_read) {
   if (hs->key_update_count >= BSSL_MAX_KEY_UPDATES) return 0;
   size_t hlen = static_cast<size_t>(hs->hash_len);
@@ -280,6 +298,7 @@ extern \"C\" i32 bssl_tls13_rotate_traffic_key(SSL_HANDSHAKE *hs, i32 is_read) {
   return ok;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_finished_mac (L439-L470)
 extern \"C\" i32 bssl_tls13_finished_mac(const SSL_HANDSHAKE *hs, u8 *out,
                                          size_t *out_len, i32 is_server) {
   size_t hlen = static_cast<size_t>(hs->hash_len);
@@ -313,6 +332,8 @@ extern \"C\" i32 bssl_tls13_finished_mac(const SSL_HANDSHAKE *hs, u8 *out,
   return 0;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/handshake.cc:ssl_handshake (L500-L690)
+// -- local bugfix: atomic zeroization of all secrets and AEAD ctxs
 extern \"C\" void bssl_tls13_fail_closed(SSL_HANDSHAKE *hs, u32 alert) {
   hs->state = BSSL_STATE_DEAD;
   hs->wait = BSSL_WAIT_ERROR;

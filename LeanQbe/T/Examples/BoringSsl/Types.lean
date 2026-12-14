@@ -109,6 +109,7 @@ struct EVP_MD {
   u32 ctx_size;
 };
 
+// -- frontend-blocked [C0PP-GAP-001]: 32B ptr layout vs 264B inline md_data
 struct EVP_MD_CTX {
   const EVP_MD *digest;
   u8 *md_data;
@@ -117,6 +118,7 @@ struct EVP_MD_CTX {
 };
 
 // ---- Upstream AEAD Contexts & Methods (crypto/fipsmodule/cipher/internal.h) ----
+// -- intentional deviation [BSSL-DEV-001]: in/out swapped vs upstream aead.h
 struct CRYPTO_IOVEC {
   const u8 *in;
   u8 *out;
@@ -153,6 +155,7 @@ struct EVP_AEAD_CTX {
   u8 tag_len;
 };
 
+// -- frontend-blocked [C0PP-GAP-002]: legacy fields missing bwrite_ex/cb_ctrl
 // ---- Upstream BIO_METHOD (crypto/bio/internal.h) ----
 struct BIO_METHOD {
   i32 type;
@@ -166,6 +169,7 @@ struct BIO_METHOD {
   i32 (*destroy)(void *bio);
 };
 
+// -- frontend-blocked [C0PP-GAP-003]: fixed arrays replace Span/UniquePtr
 // ---- Upstream SSL_TRANSCRIPT / SSL_AEAD_CTX / SSL_HANDSHAKE (ssl/internal.h) ----
 struct SSL_TRANSCRIPT {
   const EVP_MD *md;

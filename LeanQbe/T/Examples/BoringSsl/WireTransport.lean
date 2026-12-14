@@ -59,31 +59,38 @@ i64 bssl_tls_open_record(SSL_AEAD_CTX *actx, const u8 *rec, size_t rec_len,
 void X25519_public_from_private(u8 *out_pub, const u8 *priv);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_u16 (L107-L115)
 static u16 cw_read_u16(const u8 *p) {
   return static_cast<u16>((static_cast<u16>(p[0]) << 8) | static_cast<u16>(p[1]));
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_u24 (L124-L134)
 static u32 cw_read_u24(const u8 *p) {
   return (static_cast<u32>(p[0]) << 16) | (static_cast<u32>(p[1]) << 8) |
          static_cast<u32>(p[2]);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u16 (L475-L480)
 static void cw_write_u16_be(u8 *p, u16 v) {
   p[0] = static_cast<u8>((v >> 8) & 0xffu);
   p[1] = static_cast<u8>(v & 0xffu);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u24 (L481-L485)
 static void cw_write_u24_be(u8 *p, size_t v) {
   p[0] = static_cast<u8>((v >> 16) & 0xffu);
   p[1] = static_cast<u8>((v >> 8) & 0xffu);
   p[2] = static_cast<u8>(v & 0xffu);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_both.cc:ssl_send_alert (L1-L58)
 static i32 cw_fail(SSL_HANDSHAKE *hs, u32 alert) {
   bssl_tls13_fail_closed(hs, alert);
   return -static_cast<i32>(alert);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/handshake_client.cc
+//   :ssl_write_client_hello (L300-L546)
 extern \"C\" i32 bssl_tls13_build_client_hello_rec(
     SSL_HANDSHAKE *hs, const u8 *sess_id, size_t sid_len,
     u8 *out_rec, size_t *out_rec_len, size_t out_cap) {
@@ -124,6 +131,8 @@ extern \"C\" i32 bssl_tls13_build_client_hello_rec(
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_client.cc
+//   :tls13_client_handshake (L1114-L1178)
 static i32 cw_run_hs_msgs(SSL_HANDSHAKE *hs, const u8 *hs_bytes, size_t hs_len,
                           u8 *out_rec, size_t *out_rec_len) {
   size_t pos = 0ULL;
@@ -142,6 +151,7 @@ static i32 cw_run_hs_msgs(SSL_HANDSHAKE *hs, const u8 *hs_bytes, size_t hs_len,
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_both.cc:tls13_add_finished (L658-L679)
 static i32 cw_seal_client_fin(SSL_HANDSHAKE *hs, u8 *pt_buf, u8 *out_rec,
                               size_t *out_rec_len, size_t fin_len) {
   bssl_memcpy_u8(pt_buf, out_rec, fin_len);
@@ -165,6 +175,8 @@ static i32 cw_seal_client_fin(SSL_HANDSHAKE *hs, u8 *pt_buf, u8 *out_rec,
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls_record.cc:tls_open_record (L91-L260)
+// -- intentional deviation [BSSL-DEV-006]: expects complete HS record
 extern \"C\" i32 bssl_tls13_client_recv_record(
     SSL_HANDSHAKE *hs, const u8 *rec, size_t rec_len,
     u8 *out_rec, size_t *out_rec_len) {
@@ -211,6 +223,7 @@ extern \"C\" i32 bssl_tls13_client_recv_record(
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls_record.cc:tls_seal_record (L411-L444)
 extern \"C\" i32 bssl_tls13_app_send_record(
     SSL_HANDSHAKE *hs, const u8 *pt, size_t pt_len, u8 *out_rec, size_t *out_rec_len) {
   *out_rec_len = 0ULL;
@@ -222,6 +235,8 @@ extern \"C\" i32 bssl_tls13_app_send_record(
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_both.cc:tls13_add_key_update (L680-L715)
+// -- frontend-blocked [C0PP-GAP-004]: uses expected_verify_data scratch
 extern \"C\" i32 bssl_tls13_send_key_update(
     SSL_HANDSHAKE *hs, u8 req_upd, u8 *out_rec, size_t *out_rec_len) {
   *out_rec_len = 0ULL;
@@ -242,6 +257,7 @@ extern \"C\" i32 bssl_tls13_send_key_update(
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_both.cc:tls13_post_handshake (L741-L764)
 static i32 cw_handle_hs_ctrl(SSL_HANDSHAKE *hs, u8 *buf, size_t plen,
                              size_t *out_reply_len) {
   size_t pos = 0ULL;
@@ -265,6 +281,7 @@ static i32 cw_handle_hs_ctrl(SSL_HANDSHAKE *hs, u8 *buf, size_t plen,
   return 2;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_both.cc:tls13_post_handshake (L741-L764)
 extern \"C\" i32 bssl_tls13_app_recv_record(
     SSL_HANDSHAKE *hs, const u8 *rec, size_t rec_len,
     u8 *out_pt, size_t *out_len) {
