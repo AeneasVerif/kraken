@@ -13,7 +13,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Comprehensive verification suite for `pybrep_query`, `demos`, and `benchmarks`."""
+"""Comprehensive verification suite for `pybrep_query` (v0.1 + v0.2), `demos`, and `benchmarks`."""
 
 from __future__ import annotations
 
@@ -42,14 +42,19 @@ if str(PYTHON_DIR) not in sys.path:
 import _build  # noqa: E402
 import benchmarks  # noqa: E402
 import demos  # noqa: E402
+import demos_v02  # noqa: E402
 import pybrep_query as pq  # noqa: E402
 
 
 class TestBackendAndRationals(unittest.TestCase):
-    def test_backend_flint_vr_active(self) -> None:
+    def test_backend_flint_vr_and_v02_active(self) -> None:
         info = pq.backend_info()
         self.assertTrue(info["brep_core"])
         self.assertTrue(info["flint_vr_active"], f"Expected FLINT VR active, got {info}")
+        self.assertTrue(info["flint_solve_active"], f"Expected FLINT solve active, got {info}")
+        self.assertTrue(info["nf_primitive_active"], f"Expected NF primitive active, got {info}")
+        self.assertEqual(info["max_field_deg"], 16)
+        self.assertEqual(info["capabilities"], 15)
         self.assertTrue(os.path.isfile(info["so_path"]))
 
     def test_as_rat_exact_conversions(self) -> None:
@@ -68,9 +73,13 @@ class TestBackendAndRationals(unittest.TestCase):
         with self.assertRaises(TypeError):
             pq.as_rat(True)  # type: ignore[arg-type]
 
-    def test_wave2_stub(self) -> None:
-        with self.assertRaises(NotImplementedError):
-            pq.solve_poly_system()
+    def test_solve_poly_system_live(self) -> None:
+        x = pq.poly_var(0)
+        res = pq.solve_poly_system(pq.PolySystem(1, [x**2 - 2], [(x, pq.INEQ_GT)]))
+        self.assertTrue(res.is_zero_dim)
+        self.assertEqual(len(res.roots), 1)
+        self.assertTrue(res.roots[0].rur_certified)
+        self.assertAlmostEqual(res.roots[0].approx_vals[0], math.sqrt(2.0), places=12)
 
     def test_ffi_negative_and_overflow_bounds_rejected(self) -> None:
         cs = [pq.line_eq(1, 0, -1), pq.line_eq(0, 1, -2)]
@@ -106,12 +115,10 @@ class TestBackendAndRationals(unittest.TestCase):
         prev = os.environ.get("PYBREP_CACHE_DIR")
         tmp_dir = Path(tempfile.mkdtemp(prefix="pybrep_cache_test_"))
         try:
-            # Reject path inside repository tree
             os.environ["PYBREP_CACHE_DIR"] = str(PYTHON_DIR / "forbidden_cache")
             with self.assertRaises(ValueError):
                 _build.resolve_cache_dir()
 
-            # Reject symlink cache directory
             real_target = tmp_dir / "real_dir"
             real_target.mkdir(mode=0o700)
             link_target = tmp_dir / "sym_cache"
@@ -166,11 +173,11 @@ class TestFluentWorkplaneAndSolid(unittest.TestCase):
         self.assertEqual(st.euler_chi, 2)
         self.assertEqual(st.genus, 0)
         self.assertAlmostEqual(st.exact_vol, 1200.0, places=4)
+        self.assertEqual(box_wp.minpoly_str(), "z")
         self.assertTrue(box_wp.check_watertight())
         self.assertTrue(box_wp.val().contains_point(10, 5, 3))
         self.assertFalse(box_wp.val().contains_point(25, 5, 3))
 
-        # Cut cylinder through box
         bore = pq.Workplane("XY").workplane(offset=-1).center(10, 5).circle(2).extrude(8)
         drilled = box_wp.cut(bore)
         st_d = drilled.stats()
@@ -178,7 +185,6 @@ class TestFluentWorkplaneAndSolid(unittest.TestCase):
         self.assertEqual(st_d.genus, 1)
         self.assertAlmostEqual(st_d.exact_vol, 1200.0 - math.pi * 4.0 * 6.0, places=1)
 
-        # Intersect with translated box
         shifted = box_wp.translate((10, 0, 0))
         inter = box_wp.intersect(shifted)
         self.assertTrue(inter.check_watertight())
@@ -194,14 +200,11 @@ class TestFluentWorkplaneAndSolid(unittest.TestCase):
         self.assertTrue(sphere.check_watertight())
         self.assertAlmostEqual(sphere.stats().exact_vol, (4.0 / 3.0) * math.pi * 125.0, delta=2.0)
 
-        # Non-convex L-shaped polygon prism (passed CW to verify automatic CCW normalization)
         l_pts_cw = [(0, 0), (0, 10), (4, 10), (4, 4), (10, 4), (10, 0)]
         prism = pq.Workplane("XY").polygon(l_pts_cw).extrude(5)
         self.assertTrue(prism.check_watertight())
-        # L area = 10*4 + 6*4 = 64 -> volume = 320
         self.assertAlmostEqual(prism.stats().exact_vol, 320.0, places=3)
 
-        # Rect extrude + pushPoints algebraic countersink
         pt_sq2 = pq.the_point_2d(
             [
                 pq.circle_eq(0, 0, r=5),
@@ -218,6 +221,7 @@ class TestFluentWorkplaneAndSolid(unittest.TestCase):
         )
         self.assertTrue(plate.check_watertight())
         self.assertEqual(plate.stats().field.name, "Q(sqrt(2))")
+        self.assertEqual(plate.minpoly_str(), "z^2 - 2")
 
     def test_mesh_and_step_bytes(self) -> None:
         solid = pq.Solid.make_box(0, 0, 0, 10, 10, 10)
@@ -238,20 +242,17 @@ class TestFluentWorkplaneAndSolid(unittest.TestCase):
 
 class TestExactSolversAndFlint(unittest.TestCase):
     def test_solve_2d_exact_fields(self) -> None:
-        # Pure Q
         pt_q = pq.the_point_2d([pq.line_eq(3, 2, -1), pq.line_eq(5, -7, -2)])
         self.assertTrue(pt_q.is_rational)
         self.assertEqual(pt_q.x0, Fraction(11, 31))
         self.assertEqual(pt_q.y0, Fraction(-1, 31))
 
-        # Q(sqrt(2))
         pts2 = pq.solve_2d([pq.circle_eq(0, 0, 400), pq.line_eq(-1, 1, 0)])
         self.assertEqual(len(pts2), 2)
         self.assertEqual(pts2[0].d, 2)
         self.assertEqual(pts2[0].x1, Fraction(-10))
         self.assertEqual(pts2[1].x1, Fraction(10))
 
-        # Q(sqrt(5)) with same_side disambiguation
         pt5 = pq.the_point_2d(
             [
                 pq.circle_eq(0, 0, 400),
@@ -263,7 +264,6 @@ class TestExactSolversAndFlint(unittest.TestCase):
         self.assertEqual(pt5.x1, Fraction(8))
         self.assertEqual(pt5.y1, Fraction(4))
 
-        # Q(sqrt(3)) circle-circle with left_of
         pt3 = pq.the_point_2d(
             [
                 pq.circle_eq(0, 0, 100),
@@ -275,7 +275,6 @@ class TestExactSolversAndFlint(unittest.TestCase):
         self.assertEqual(pt3.x0, Fraction(5))
         self.assertEqual(pt3.y1, Fraction(5))
 
-        # 10^-8 mm exact rational point
         pt_tiny = pq.the_point_2d(
             [
                 pq.line_eq(1, 0, "-1000000001/100000000"),
@@ -285,19 +284,16 @@ class TestExactSolversAndFlint(unittest.TestCase):
         )
         self.assertEqual(pt_tiny.x0, Fraction(1000000001, 100000000))
 
-        # Negative / underconstrained rejection
         with self.assertRaises(ValueError):
             pq.the_point_2d([pq.circle_eq(0, 0, 400), pq.line_eq(-1, 1, 0)])
         with self.assertRaises(ValueError):
             pq.solve_2d([pq.line_eq(1, 1, 0), pq.line_eq(1, 1, -1)])
 
     def test_valid_range_c08_to_c11(self) -> None:
-        # C08: (0, 20)
         vr8 = pq.valid_range_1d([[0, 1], [-20, 1]], -5, 25, lambda p: 0 < p < 20)
         self.assertTrue(vr8.flint_vr_used)
         self.assertEqual(vr8.formatted, "(0, 20)")
 
-        # C09: (-sqrt(5), -sqrt(2)) U (sqrt(2), sqrt(5)) with squared duplicate factor
         vr9 = pq.valid_range_1d(
             [[-2, 0, 1], [-5, 0, 1], [4, 0, -4, 0, 1]],
             -3,
@@ -310,7 +306,6 @@ class TestExactSolversAndFlint(unittest.TestCase):
         self.assertEqual(vr9.intervals[0].lo_root.quad_d, 5)
         self.assertEqual(vr9.intervals[1].lo_root.quad_d, 2)
 
-        # C10: punctured (0, 5) U (5, 20)
         vr10 = pq.valid_range_1d(
             [[0, 1], [-5, 1], [-20, 1]],
             -5,
@@ -319,7 +314,6 @@ class TestExactSolversAndFlint(unittest.TestCase):
         )
         self.assertEqual(vr10.formatted, "(0, 5) U (5, 20)")
 
-        # C11: closed [0, 20] + cubic non-dyadic rational root 1/3
         vr11 = pq.valid_range_1d(
             [[0, 1], [-5, 1], [-20, 1]],
             -5,
@@ -361,7 +355,6 @@ class TestExactSolversAndFlint(unittest.TestCase):
             self.assertLessEqual(roots[i].lo, roots[i].hi)
             self.assertLess(roots[i].hi, samples[i + 1])
 
-        # Buchberger elimination: circle x^2 + y^2 - 25 = 0, line x - p = 0, tangency y = 0
         gb = pq.flint_buchberger_elim(
             3,
             [
@@ -377,13 +370,163 @@ class TestExactSolversAndFlint(unittest.TestCase):
         self.assertEqual([r.lo for r in iso_gb["roots"]], [Fraction(-5), Fraction(5)])
 
 
+class TestWave2FlintSolveAndNfPrimitive(unittest.TestCase):
+    def test_the_solve_and_for_each_solve_ambiguity_guards(self) -> None:
+        # Unfiltered Apollonius admits 2 real roots -> for_each_solve=2, the_solve fails closed
+        apol_unfilt = demos_v02.apollonius_sys(require_pos_r=False)
+        roots_a = pq.for_each_solve(apol_unfilt)
+        self.assertEqual(len(roots_a), 2)
+        self.assertTrue(all(r.rur_certified for r in roots_a))
+        with self.assertRaises(ValueError):
+            pq.the_solve(apol_unfilt)
+
+        rt_a = pq.the_solve(demos_v02.apollonius_sys(require_pos_r=True))
+        self.assertEqual(rt_a.field.deg, 2)
+        self.assertTrue(rt_a.rur_certified)
+        self.assertAlmostEqual(rt_a.approx_vals[0], (210 + 35 * math.sqrt(2)) / 34, places=10)
+        self.assertAlmostEqual(rt_a.approx_vals[2], (-33 + 105 * math.sqrt(2)) / 17, places=10)
+
+        # Unfiltered Tripod admits +-8*sqrt(2) -> for_each_solve=2, the_solve fails closed
+        trip_unfilt = demos_v02.tripod_sys(require_pos_z=False)
+        roots_t = pq.for_each_solve(trip_unfilt)
+        self.assertEqual(len(roots_t), 2)
+        with self.assertRaises(ValueError):
+            pq.the_solve(trip_unfilt)
+
+        rt_t = pq.the_solve(demos_v02.tripod_sys(require_pos_z=True))
+        self.assertEqual(rt_t.field.deg, 2)
+        self.assertAlmostEqual(rt_t.approx_vals[0], 12.0, places=12)
+        self.assertAlmostEqual(rt_t.approx_vals[1], 13.0, places=12)
+        self.assertAlmostEqual(rt_t.approx_vals[2], 8.0 * math.sqrt(2.0), places=10)
+
+        # Degree-8 3-radical and degree-4 pentagon
+        rt_tr = pq.the_solve(demos_v02.truss_3radical_sys())
+        self.assertEqual(rt_tr.field.deg, 8)
+        self.assertEqual(rt_tr.field.minpoly_str, "z^8 - 40z^6 + 352z^4 - 960z^2 + 576")
+
+        rt_pg = pq.the_solve(demos_v02.pentagon_sys())
+        self.assertEqual(rt_pg.field.deg, 4)
+        self.assertEqual(rt_pg.field.minpoly_str, "16z^4 - 20z^2 + 5")
+        self.assertAlmostEqual(rt_pg.approx_vals[0], math.cos(2 * math.pi / 5), places=12)
+        self.assertAlmostEqual(rt_pg.approx_vals[1], math.sin(2 * math.pi / 5), places=12)
+
+    def test_flint_nf_join_primitive_d5_collapse_and_eval_sign(self) -> None:
+        f2 = pq.AlgField(2, (-2, 0, 1), Fraction(1), Fraction(3, 2), math.sqrt(2.0), "z^2 - 2")
+        f3 = pq.AlgField(2, (-3, 0, 1), Fraction(3, 2), Fraction(2), math.sqrt(3.0), "z^2 - 3")
+
+        j23 = pq.flint_nf_join_primitive(f2, f3)
+        self.assertEqual(j23.joined.deg, 4)
+        self.assertEqual(len(j23.a_in_joined), 4)
+        self.assertEqual(len(j23.b_in_joined), 4)
+
+        # Shared-subfield collapse (D5 splitting): Q(sqrt(2)) join Q(sqrt(2)) stays deg 2
+        j22 = pq.flint_nf_join_primitive(f2, f2)
+        self.assertEqual(j22.joined.deg, 2)
+
+        # Q(sqrt(2)+sqrt(3)) join Q(sqrt(2)) stays deg 4 (collapses subfield!)
+        j23_2 = pq.flint_nf_join_primitive(j23.joined, f2)
+        self.assertEqual(j23_2.joined.deg, 4)
+
+        # Exact sign evaluation in Q(sqrt(2))
+        self.assertEqual(pq.flint_nf_eval_sign(f2, [Fraction(-141421356, 100000000), 1]), 1)
+        self.assertEqual(pq.flint_nf_eval_sign(f2, [Fraction(-141421357, 100000000), 1]), -1)
+        self.assertEqual(pq.flint_nf_eval_sign(f2, [-2, 0, 1]), 0)
+
+    def test_rur_cert_verify_and_tamper_reject(self) -> None:
+        sys_p = demos_v02.pentagon_sys()
+        rt = pq.the_solve(sys_p)
+        self.assertTrue(pq.flint_solve_check_rur_cert(sys_p, rt))
+
+        # Tamper with coordinate 0 constant term by +1/1000 -> MUST REJECT!
+        bad_row0 = (rt.coords[0][0] + Fraction(1, 1000),) + rt.coords[0][1:]
+        tampered = pq.SolveRoot(
+            field=rt.field,
+            coords=(bad_row0, rt.coords[1]),
+            approx_vals=rt.approx_vals,
+            rur_certified=False,
+        )
+        self.assertFalse(pq.flint_solve_check_rur_cert(sys_p, tampered))
+
+        # Root violating z > 0 inequality must be rejected by filtered tripod system
+        neg_trip = [
+            r for r in pq.for_each_solve(demos_v02.tripod_sys(require_pos_z=False))
+            if r.approx_vals[2] < 0
+        ]
+        self.assertEqual(len(neg_trip), 1)
+        self.assertFalse(
+            pq.flint_solve_check_rur_cert(demos_v02.tripod_sys(require_pos_z=True), neg_trip[0])
+        )
+
+    def test_negative_pos_dim_deg_exceeded_and_v02_ffi_bounds(self) -> None:
+        # Underconstrained x + y - 1 = 0 -> PositiveDimError
+        x, y = pq.poly_var(0), pq.poly_var(1)
+        with self.assertRaises(pq.PositiveDimError):
+            pq.flint_solve_system(pq.PolySystem(2, [x + y - 1]))
+
+        # Degree exceeded: deg-8 system with max_deg=4 -> DegreeExceededError
+        a, b, c = pq.poly_var(0), pq.poly_var(1), pq.poly_var(2)
+        with self.assertRaises(pq.DegreeExceededError):
+            pq.flint_solve_system(
+                pq.PolySystem(
+                    3,
+                    [a**2 - 2, b**2 - 3, c**2 - 5],
+                    [(a, pq.INEQ_GT), (b, pq.INEQ_GT), (c, pq.INEQ_GT)],
+                    max_deg=4,
+                )
+            )
+
+        # Strict FFI bounds validation
+        for bad_nvars in (0, -1, 17, True, False):
+            with self.assertRaises(ValueError):
+                pq.PolySystem(bad_nvars, [x - 1])  # type: ignore[arg-type]
+        for bad_max_deg in (-1, 17, True):
+            with self.assertRaises(ValueError):
+                pq.PolySystem(1, [x - 1], max_deg=bad_max_deg)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            pq.PolyTerm(1, ((0, -1),))
+        with self.assertRaises(ValueError):
+            pq.PolyTerm(1, ((0, True),))  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            pq.PolySystem(1, [pq.poly_var(2) - 1])
+
+    def test_alg_pool_ops_and_primitives(self) -> None:
+        with pq.AlgPool() as pool:
+            s2 = pool.rat(2).sqrt()
+            s3 = pool.rat(3).sqrt()
+            inv_sum = pool.rat(1) / (s2 + s3)
+            # 1 / (sqrt(2) + sqrt(3)) == sqrt(3) - sqrt(2)
+            diff = inv_sum - (s3 - s2)
+            self.assertEqual(diff.sgn(), 0)
+            self.assertAlmostEqual(inv_sum.to_double(), math.sqrt(3.0) - math.sqrt(2.0), places=12)
+            with self.assertRaises(ArithmeticError):
+                _ = s2 / pool.rat(0)
+            with self.assertRaises(ValueError):
+                _ = pool.rat(-1).sqrt()
+
+            # Exact primitive over Q(sqrt(2), sqrt(3))
+            cone = pool.make_cone_z(s2, s3, 3, 1, 0, 4)
+            self.assertTrue(cone.check_watertight())
+            self.assertEqual(cone.stats().field.degree, 4)
+            cone.close()
+
+
 class TestDemosAndFreeCADStep(unittest.TestCase):
     def test_list_models_schema(self) -> None:
         models = demos.list_models()
         ids = [m["id"] for m in models]
         self.assertEqual(
             ids,
-            ["bracket", "flange", "kissing_pipes", "tight_clearance", "irrational_slot"],
+            [
+                "bracket",
+                "flange",
+                "kissing_pipes",
+                "tight_clearance",
+                "irrational_slot",
+                "truss_3radical",
+                "apollonius_pocket",
+                "pentagon_flange",
+                "tripod_boss",
+            ],
         )
         req_keys = {
             "id",
@@ -402,9 +545,11 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
             "field_badge",
             "lean_ref",
         }
+        v01_ids = {"bracket", "flange", "kissing_pipes", "tight_clearance", "irrational_slot"}
         for m in models:
             self.assertEqual(req_keys - set(m.keys()), set())
-            self.assertEqual(m["category"], "v0.1")
+            exp_cat = "v0.1" if m["id"] in v01_ids else "v0.2"
+            self.assertEqual(m["category"], exp_cat)
             self.assertGreater(len(m["presets"]), 0)
 
     def test_valid_ranges_and_unknown_model(self) -> None:
@@ -414,6 +559,10 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
             "kissing_pipes": "(0, 10)",
             "tight_clearance": "[-5, 5]",
             "irrational_slot": "(-sqrt(5), -sqrt(2)) U (sqrt(2), sqrt(5))",
+            "truss_3radical": "(0, 7/2)",
+            "apollonius_pocket": "(0, 8)",
+            "pentagon_flange": "(8, 18)",
+            "tripod_boss": "(3, 7)",
         }
         for mid, fmt in expected_fmt.items():
             vr = demos.get_valid_range(mid)
@@ -424,7 +573,6 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
             self.assertGreater(len(vr["bifurcations"]), 0)
             self.assertGreater(len(vr["samples"]), 0)
 
-        # Irrational slot specifically has 4 irrational quadratic bifurcations
         vr_irr = demos.get_valid_range("irrational_slot")
         self.assertEqual(
             [b["exact"] for b in vr_irr["bifurcations"]],
@@ -432,7 +580,6 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
         )
         self.assertTrue(all(b["is_quad"] and not b["is_rational"] for b in vr_irr["bifurcations"]))
 
-        # Tight clearance highlights p = 0 shell-count bifurcation
         vr_tc = demos.get_valid_range("tight_clearance")
         self.assertEqual([b["exact"] for b in vr_tc["bifurcations"]], ["0"])
         self.assertTrue(vr_tc["bifurcations"][0]["valid_at_point"])
@@ -457,6 +604,18 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
             ("irrational_slot", "1"),
             ("irrational_slot", "5/2"),
             ("irrational_slot", "-3"),
+            ("truss_3radical", "0"),
+            ("truss_3radical", "7/2"),
+            ("truss_3radical", "-1"),
+            ("apollonius_pocket", "0"),
+            ("apollonius_pocket", "8"),
+            ("apollonius_pocket", "-1"),
+            ("pentagon_flange", "8"),
+            ("pentagon_flange", "18"),
+            ("pentagon_flange", "5"),
+            ("tripod_boss", "3"),
+            ("tripod_boss", "7"),
+            ("tripod_boss", "1"),
         ]
         for mid, bad_p in invalid_cases:
             with self.assertRaises(pq.ParameterInvalidError) as ctx:
@@ -464,8 +623,23 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
             self.assertTrue(ctx.exception.reason)
             self.assertTrue(ctx.exception.p_exact)
 
+    def test_v02_demos_parametric_scrub_presets(self) -> None:
+        for mid, valid_ps in (
+            ("truss_3radical", ("1", "3")),
+            ("apollonius_pocket", ("1", "6")),
+            ("pentagon_flange", ("10", "17")),
+            ("tripod_boss", ("4", "6")),
+        ):
+            for p_str in valid_ps:
+                solid, meta = demos.build_model(mid, p_str)
+                self.assertTrue(meta["valid"])
+                self.assertEqual(meta["category"], "v0.2")
+                self.assertTrue(meta["rur_certified"])
+                self.assertTrue(meta["d5_splitting"])
+                self.assertTrue(solid.check_watertight(), f"{mid} p={p_str} not watertight")
+                solid.close()
+
     def test_all_demos_build_and_freecad_step_roundtrip(self) -> None:
-        # Also verify tight_clearance regimes & bracket edge-tangent p=3 & irrational mirror
         for p_tc, exp_s in (("-2", 1), ("0", 1), ("1/100000000", 2), ("2", 2)):
             s, meta = demos.build_model("tight_clearance", p_tc)
             st = s.stats()
@@ -482,23 +656,49 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
         self.assertTrue(s_im.check_watertight())
         s_im.close()
 
-        # Export STEP AP214 for ALL 5 default demos and verify via brep_verify_step_watertight
-        # AND real FreeCAD 1.1.3 / OCCT 7.9.2 (`verify_step_freecad.py`)!
+        all_ids = (
+            "bracket",
+            "flange",
+            "kissing_pipes",
+            "tight_clearance",
+            "irrational_slot",
+            "truss_3radical",
+            "apollonius_pocket",
+            "pentagon_flange",
+            "tripod_boss",
+        )
+        v02_expected_deg = {
+            "truss_3radical": 8,
+            "apollonius_pocket": 2,
+            "pentagon_flange": 4,
+            "tripod_boss": 2,
+        }
+
         tmp_dir = Path(tempfile.mkdtemp(prefix="pybrep_step_verify_"))
         try:
             manifest_cases = []
-            for mid in ("bracket", "flange", "kissing_pipes", "tight_clearance", "irrational_slot"):
+            for mid in all_ids:
                 solid, meta = demos.build_model(mid)
                 st = solid.stats()
                 self.assertTrue(meta["valid"])
                 self.assertTrue(solid.check_watertight(), f"{mid} mesh not watertight")
                 self.assertGreater(st.exact_vol, 0.0)
+                self.assertEqual(meta["minpoly"], solid.minpoly_str())
+
                 if mid == "flange":
                     self.assertEqual(st.field.degree, 4)
                     self.assertEqual(st.field.name, "Q(sqrt(2), sqrt(5))")
                 if mid == "tight_clearance":
                     self.assertEqual(st.n_sheets, 2)
                     self.assertEqual(st.n_gverts, 16)
+                if mid in v02_expected_deg:
+                    self.assertEqual(meta["category"], "v0.2")
+                    self.assertEqual(st.field.degree, v02_expected_deg[mid])
+                    self.assertTrue(meta["rur_certified"])
+                    self.assertTrue(meta["d5_splitting"])
+                    pin, pout = demos_v02.DEMOS_V02_PROBES[mid]
+                    self.assertTrue(solid.contains_point(*pin), f"{mid} interior probe {pin} failed")
+                    self.assertFalse(solid.contains_point(*pout), f"{mid} exterior probe {pout} failed")
 
                 step_path = tmp_dir / f"{mid}.step"
                 srep = solid.export_step(step_path)
@@ -523,7 +723,6 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
                 manifest_path = tmp_dir / "manifest.json"
                 manifest_path.write_text(json.dumps({"cases": manifest_cases}, indent=2), encoding="utf-8")
 
-                # Copy verifier outside repo so FreeCAD never creates __pycache__ in repo
                 fc_verifier = tmp_dir / "verify_step_freecad.py"
                 shutil.copy2(VERIFY_FREECAD_SCRIPT, fc_verifier)
                 xdg_data = tmp_dir / "xdg_data"
@@ -544,7 +743,7 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
                     env=env,
                     capture_output=True,
                     text=True,
-                    timeout=120,
+                    timeout=180,
                     check=False,
                 )
                 self.assertEqual(

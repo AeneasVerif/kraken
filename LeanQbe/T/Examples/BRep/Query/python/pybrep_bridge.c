@@ -301,6 +301,10 @@ PYB_API uint32_t pyb_capabilities(void) {
     return caps;
 }
 
+PYB_API uint32_t pyb_max_field_deg(void) {
+    return (uint32_t)BREP_NF_MAX_DEG;
+}
+
 PYB_API void *pyb_ctx_new(void) {
     BrepCtx *ctx = (BrepCtx *)calloc(1u, sizeof(BrepCtx));
     if (!ctx) return NULL;
