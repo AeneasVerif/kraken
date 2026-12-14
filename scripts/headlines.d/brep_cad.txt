@@ -36,6 +36,10 @@ LeanQbe.T.Examples.BRep.Proofs.GroebnerSet3Bridge LeanQbe.T.Examples.BRep.Proofs
 LeanQbe.T.Examples.BRep.Proofs.MasterSoundness LeanQbe.T.Examples.BRep.Proofs.brep_disjoint_boolean_cert_sound_set3
 LeanQbe.T.Examples.BRep.Proofs.MasterSoundness LeanQbe.T.Examples.BRep.Proofs.brep_full_dual_partition_cert_sound_set3
 LeanQbe.T.Examples.BRep.Proofs.MasterSoundness LeanQbe.T.Examples.BRep.Proofs.brep_export_watertight_and_tnp_immune
+LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimMath LeanQbe.T.Examples.BRep.Proofs.nfp_d5_factor_split_eval
+LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimMath LeanQbe.T.Examples.BRep.Proofs.nfp_xgcd_rem_inv_sound
+LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimUnit LeanQbe.T.Examples.BRep.Proofs.brep_nfp_d5_inv_wp
+LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimUnit LeanQbe.T.Examples.BRep.Proofs.brepNumFieldPrimMod_ok
 
 # B-Rep Query PHOAS v0.2 wp/Wp, DecomposeSound, & BarrierTheory
 LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples LeanQbe.T.Examples.BRep.Query.Proofs.wp_iff_Wp
