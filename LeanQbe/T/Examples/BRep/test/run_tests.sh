@@ -74,6 +74,24 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/ru
   -o "$BUILD_DIR/t25_mt_stress" -lpthread -lm
 "$BUILD_DIR/t25_mt_stress"
 
+echo "=== 4b. Running brep_profiles exact Arc2D/Revolve/Array/Mirror suite (live verified x86-64) ==="
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/brep_profiles_test.c" "$BUILD_DIR/brep_profiles.o" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" \
+  -o "$BUILD_DIR/brep_profiles_test" -lm
+"$BUILD_DIR/brep_profiles_test"
+
+echo "=== 4c. Running brep_minkowski exact rounding/filleting/shelling suite (live verified x86-64) ==="
+mkdir -p "$BUILD_DIR/minkowski_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/brep_minkowski_test.c" "$BUILD_DIR/brep_minkowski.o" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" \
+  -o "$BUILD_DIR/brep_minkowski_test" -lm
+"$BUILD_DIR/brep_minkowski_test" --step-dir "$BUILD_DIR/minkowski_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" "$BUILD_DIR/minkowski_step/manifest.json"
+fi
+
 if [ -n "${SOLVESPACE_DIR:-}" ]; then
   echo "=== 5. Running SolveSpace head-to-head A/B suite (SOLVESPACE_DIR=$SOLVESPACE_DIR) ==="
   make -C "$BREP_ROOT/adapters/solvespace" SOLVESPACE_DIR="$SOLVESPACE_DIR" \
