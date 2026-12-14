@@ -241,6 +241,9 @@ static inline u64 bq_make_cone_z_at(BrepShell *sh, const BqPt2 *center,
     if (!sh || !center || z0.den == 0 || z1.den == 0 || r0.den == 0 || r1.den == 0) {
         return BREP_ERR_DEGENERATE;
     }
+    if (bq_rat_cmp(z0, z1) >= 0) {
+        return BREP_ERR_DEGENERATE;
+    }
     BrepNumField nf;
     BrepNfElem cx, cy, ez0, ez1, er0, er1;
     if (!bq_pt2_to_nf(&nf, &cx, &cy, center)) {
@@ -312,6 +315,8 @@ static inline u64 bq_make_countersink_at(BrepCtx *ctx, BrepShell *sh,
                                          BqRat r_bore, BqRat r_top) {
     if (!ctx || !sh || !center) return BREP_ERR_DEGENERATE;
     BrepShell cyl, cone;
+    brep_shell_init(&cyl, BREP_NF_Q);
+    brep_shell_init(&cone, BREP_NF_Q);
     u64 rc = bq_make_cyl_z_at(&cyl, center, z_bot, z_top, r_bore);
     if (rc != BREP_OK) {
         brep_shell_free(&cyl);

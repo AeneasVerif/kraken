@@ -188,9 +188,15 @@ X64_OBJ_DIR=/tmp/leanqbe_brep_build \
 ```bash
 # Single STEP file: <step_path> <expected_shells> <min_vol> <max_vol>
 /usr/bin/freecadcmd LeanQbe/T/Examples/BRep/Query/test/verify_step_freecad.py \
-  /tmp/leanqbe_brep_query_build/step/demo_bracket.step 1 1000.0 50000.0
+  /tmp/leanqbe_brep_query_build/step_rel/demo_bracket.step 1 1000.0 50000.0
 
 # Multi-file JSON manifest mode
 /usr/bin/freecadcmd LeanQbe/T/Examples/BRep/Query/test/verify_step_freecad.py \
-  --pass --manifest /tmp/leanqbe_brep_query_build/step/manifest.json
+  --pass --manifest /tmp/leanqbe_brep_query_build/step_rel/freecad_manifest.json
 ```
+
+### Formal Bridge (`Proofs/ValidRangeBridge.lean`)
+`LeanQbe/T/Examples/BRep/Query/Proofs/ValidRangeBridge.lean` (`33` `#assert_std3` theorems,
+`<= std3`, `0 sorry`) connects constructive `CReal` IVT, `RealRootPartition`, `BarrierOk`,
+and `TouchSet`/`SetDisjoint3` boundary disjointness directly to `Query/Ref/Semantics.lean`
+(including `bracket_validRange_cells_complete` and `tightClearance_demo_wp_valid`).

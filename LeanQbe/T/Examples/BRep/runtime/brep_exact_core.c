@@ -7598,19 +7598,13 @@ u64 brep_make_cone_z_nf_elem(BrepShell *sh, const BrepNumField *nf,
     nfe_init(&H, d); nfe_init(&dr, d);
     nfe_sub(&H, nf, z1, z0);
     i32 sdz = nfe_sgn(nf, &H);
-    if (sdz == 0) {
+    if (sdz <= 0) {
         nfe_clear(&z_lo); nfe_clear(&z_hi); nfe_clear(&r_lo); nfe_clear(&r_hi);
         nfe_clear(&H); nfe_clear(&dr);
         return BREP_ERR_DEGENERATE;
     }
-    if (sdz > 0) {
-        nfe_copy(&z_lo, z0); nfe_copy(&z_hi, z1);
-        nfe_copy(&r_lo, r0); nfe_copy(&r_hi, r1);
-    } else {
-        nfe_copy(&z_lo, z1); nfe_copy(&z_hi, z0);
-        nfe_copy(&r_lo, r1); nfe_copy(&r_hi, r0);
-        nfe_neg(&H, &H);
-    }
+    nfe_copy(&z_lo, z0); nfe_copy(&z_hi, z1);
+    nfe_copy(&r_lo, r0); nfe_copy(&r_hi, r1);
     nfe_sub(&dr, nf, &r_hi, &r_lo);
     i32 sdr = nfe_sgn(nf, &dr);
     if (sdr == 0) {

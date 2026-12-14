@@ -433,9 +433,12 @@ mutual
           emitLine s!"if ({acc} == (size_t)-1) \{"
           emitLine s!"    {acc} = {bres};"
           emitLine "} else {"
-          emitLine s!"    if (bq_csg_exec(&ctx, &arena.items[{acc}],"
+          emitLine s!"    size_t {acc}_nxt = bq_arena_new(&arena);"
+          emitLine s!"    if ({acc}_nxt == (size_t)-1) \{ goto fail; }"
+          emitLine s!"    if (bq_csg_exec(&ctx, &arena.items[{acc}_nxt],"
           emitLine s!"            &arena.items[{acc}], &arena.items[{bres}],"
           emitLine "            BREP_OP_UNION) != BREP_OK) { goto fail; }"
+          emitLine s!"    {acc} = {acc}_nxt;"
           emitLine "}"
         emitLine "}"
         emitLine s!"if ({acc} == (size_t)-1) \{ goto fail; }"
@@ -591,28 +594,49 @@ def cPreamble : String := String.intercalate "\n" [
   "    return idx;",
   "}",
   "",
-  "static inline int64_t bq_emit_gcd_i64(int64_t a, int64_t b) {",
-  "    uint64_t ua = (a < 0) ? ((uint64_t)(-(a + 1)) + 1ULL) : (uint64_t)a;",
-  "    uint64_t ub = (b < 0) ? ((uint64_t)(-(b + 1)) + 1ULL) : (uint64_t)b;",
-  "    while (ub != 0ULL) {",
-  "        uint64_t t = ua % ub;",
+  "__extension__ typedef __int128 bq_emit_i128;",
+  "__extension__ typedef unsigned __int128 bq_emit_u128;",
+  "",
+  "static inline bq_emit_u128 bq_emit_gcd_u128(bq_emit_u128 ua, bq_emit_u128 ub) {",
+  "    while (ub != (bq_emit_u128)0) {",
+  "        bq_emit_u128 t = ua % ub;",
   "        ua = ub;",
   "        ub = t;",
   "    }",
-  "    return (ua == 0ULL) ? 1LL : (int64_t)ua;",
+  "    return (ua == (bq_emit_u128)0) ? (bq_emit_u128)1 : ua;",
+  "}",
+  "",
+  "static inline BqRat bq_emit_rat_from_i128(bq_emit_i128 num, bq_emit_i128 den) {",
+  "    if (den == 0) return (BqRat){ 0, 0 };",
+  "    if (den < 0) { num = -num; den = -den; }",
+  "    if (num == 0) return bq_rat_from_i64(0);",
+  "    bq_emit_u128 un = (num < 0) ? (bq_emit_u128)(-num) : (bq_emit_u128)num;",
+  "    bq_emit_u128 ud = (bq_emit_u128)den;",
+  "    bq_emit_u128 g = bq_emit_gcd_u128(un, ud);",
+  "    num /= (bq_emit_i128)g;",
+  "    den /= (bq_emit_i128)g;",
+  "    if (num < (bq_emit_i128)INT64_MIN || num > (bq_emit_i128)INT64_MAX ||",
+  "        den <= 0 || den > (bq_emit_i128)INT64_MAX) {",
+  "        return (BqRat){ 0, 0 };",
+  "    }",
+  "    return bq_rat_make((int64_t)num, (int64_t)den);",
   "}",
   "",
   "static inline BqRat bq_emit_rat_neg(BqRat a) {",
   "    if (a.den == 0) return a;",
-  "    return bq_rat_make(-a.num, a.den);",
+  "    return bq_emit_rat_from_i128(-(bq_emit_i128)a.num, (bq_emit_i128)a.den);",
   "}",
   "",
   "static inline BqRat bq_emit_rat_add(BqRat a, BqRat b) {",
   "    if (a.den == 0 || b.den == 0) return (BqRat){ 0, 0 };",
-  "    int64_t g = bq_emit_gcd_i64(a.den, b.den);",
-  "    int64_t num = a.num * (b.den / g) + b.num * (a.den / g);",
-  "    int64_t den = (a.den / g) * b.den;",
-  "    return bq_rat_make(num, den);",
+  "    bq_emit_i128 ad0 = (bq_emit_i128)a.den, bd0 = (bq_emit_i128)b.den;",
+  "    bq_emit_u128 ad = (ad0 < 0) ? (bq_emit_u128)(-ad0) : (bq_emit_u128)ad0;",
+  "    bq_emit_u128 bd = (bd0 < 0) ? (bq_emit_u128)(-bd0) : (bq_emit_u128)bd0;",
+  "    bq_emit_i128 g = (bq_emit_i128)bq_emit_gcd_u128(ad, bd);",
+  "    bq_emit_i128 num = (bq_emit_i128)a.num * (bd0 / g) +",
+  "                       (bq_emit_i128)b.num * (ad0 / g);",
+  "    bq_emit_i128 den = (ad0 / g) * bd0;",
+  "    return bq_emit_rat_from_i128(num, den);",
   "}",
   "",
   "static inline BqRat bq_emit_rat_sub(BqRat a, BqRat b) {",
@@ -621,9 +645,9 @@ def cPreamble : String := String.intercalate "\n" [
   "",
   "static inline BqRat bq_emit_rat_mul(BqRat a, BqRat b) {",
   "    if (a.den == 0 || b.den == 0) return (BqRat){ 0, 0 };",
-  "    int64_t g1 = bq_emit_gcd_i64(a.num, b.den);",
-  "    int64_t g2 = bq_emit_gcd_i64(b.num, a.den);",
-  "    return bq_rat_make((a.num / g1) * (b.num / g2), (a.den / g2) * (b.den / g1));",
+  "    bq_emit_i128 num = (bq_emit_i128)a.num * (bq_emit_i128)b.num;",
+  "    bq_emit_i128 den = (bq_emit_i128)a.den * (bq_emit_i128)b.den;",
+  "    return bq_emit_rat_from_i128(num, den);",
   "}",
   "",
   "static inline BqRat bq_emit_rat_sqrt_exact(BqRat a) {",
@@ -768,8 +792,13 @@ def emitDemoRunFn (name : String) (prog : ClosedGExpr .set)
   let probeClearLines : List String :=
     (match probeIn? with | some _ => ["    bq_vec3_clear(&probe_in);"] | none => []) ++
     (match probeOut? with | some _ => ["    bq_vec3_clear(&probe_out);"] | none => [])
+  let safeName :=
+    let cs := name.toList.filter fun c => c.isAlpha || c.isDigit || c == '_'
+    match cs with
+    | [] => "demo"
+    | c :: _ => if c.isDigit then "d_" ++ String.ofList cs else String.ofList cs
   String.intercalate "\n" (
-    [ s!"int demo_{name}_run(const char *step_out_path, BqDemoReport *rep) \{",
+    [ s!"int demo_{safeName}_run(const char *step_out_path, BqDemoReport *rep) \{",
       "    if (rep) memset(rep, 0, sizeof(*rep));",
       "    BrepCtx ctx;",
       "    brep_ctx_init(&ctx, 0ULL);",
@@ -797,9 +826,14 @@ def cIntPolyInit (coeffs : List Int) : String :=
 /-- Render `demo_<name>_param_pred` and `demo_<name>_valid_range` C11 functions
 from a `ValidRangeQuery` descriptor. -/
 def emitValidRangeFns (q : ValidRangeQuery) : String :=
+  let safeQName :=
+    let cs := q.name.toList.filter fun c => c.isAlpha || c.isDigit || c == '_'
+    match cs with
+    | [] => "demo"
+    | c :: _ => if c.isDigit then "d_" ++ String.ofList cs else String.ofList cs
   let (resVar, st) := (emitExpr (q.paramProg (fun _ => String) "p_param")).run {}
   let predLines :=
-    [ s!"static int demo_{q.name}_param_pred(int64_t p_num, int64_t p_den, void *user) \{",
+    [ s!"static int demo_{safeQName}_param_pred(int64_t p_num, int64_t p_den, void *user) \{",
       "    (void)user;",
       "    BqRat p_param = bq_rat_make(p_num, p_den);",
       "    if (p_param.den == 0) return 0;",
@@ -827,14 +861,14 @@ def emitValidRangeFns (q : ValidRangeQuery) : String :=
       let deg := if coeffs.length == 0 then 0 else coeffs.length - 1
       s!"        \{ b_{i}, {deg}u },"
   let vrLines :=
-    [ s!"int demo_{q.name}_valid_range(BqInterval *ivs, size_t max_ivs, size_t *n_ivs) \{" ] ++
+    [ s!"int demo_{safeQName}_valid_range(BqInterval *ivs, size_t max_ivs, size_t *n_ivs) \{" ] ++
     barrierDecls ++
     [ "    const BqPolyI64 barriers[] = {" ] ++
     barrierEntries ++
     [ "    };",
       s!"    return bq_valid_range_1d(barriers, {nBar}u,",
       s!"        {cRatLit q.domLo}, {cRatLit q.domHi},",
-      s!"        demo_{q.name}_param_pred, NULL, ivs, max_ivs, n_ivs);",
+      s!"        demo_{safeQName}_param_pred, NULL, ivs, max_ivs, n_ivs);",
       "}" ]
   String.intercalate "\n" (predLines ++ [""] ++ vrLines)
 
@@ -844,15 +878,25 @@ def emitDemoFile (name : String) (prog : ClosedGExpr .set)
     (probeIn? : Option ProbeSpec := none)
     (probeOut? : Option ProbeSpec := none)
     (vr? : Option ValidRangeQuery := none) : String :=
-  let runFn := emitDemoRunFn name prog probeIn? probeOut?
+  let safeName :=
+    let cs := name.toList.filter fun c => c.isAlpha || c.isDigit || c == '_'
+    match cs with
+    | [] => "demo"
+    | c :: _ => if c.isDigit then "d_" ++ String.ofList cs else String.ofList cs
+  let runFn := emitDemoRunFn safeName prog probeIn? probeOut?
   let vrSection := match vr? with
     | some q => "\n\n" ++ emitValidRangeFns q
     | none => ""
   let mainVrLines : List String := match vr? with
     | some q =>
+      let safeQName :=
+        let cs := q.name.toList.filter fun c => c.isAlpha || c.isDigit || c == '_'
+        match cs with
+        | [] => "demo"
+        | c :: _ => if c.isDigit then "d_" ++ String.ofList cs else String.ofList cs
       [ "    BqInterval ivs[32];",
         "    size_t n_ivs = 0u;",
-        s!"    int vr_ok = demo_{q.name}_valid_range(ivs, 32u, &n_ivs);",
+        s!"    int vr_ok = demo_{safeQName}_valid_range(ivs, 32u, &n_ivs);",
         "    if (vr_ok) {",
         "        bq_intervals_snprint(ivs, n_ivs, rep.valid_range_str,",
         "                             sizeof(rep.valid_range_str));",
@@ -870,9 +914,9 @@ def emitDemoFile (name : String) (prog : ClosedGExpr .set)
       "        step_out = getenv(\"BQ_STEP_OUT\");",
       "    }",
       "    BqDemoReport rep;",
-      s!"    int ok = demo_{name}_run(step_out, &rep);" ] ++
+      s!"    int ok = demo_{safeName}_run(step_out, &rep);" ] ++
     mainVrLines ++
-    [ s!"    bq_print_demo_report(\"demo_{name}\", &rep);",
+    [ s!"    bq_print_demo_report(\"demo_{safeName}\", &rep);",
       "    return (ok && rep.ok) ? 0 : 1;",
       "}",
       "#endif" ]

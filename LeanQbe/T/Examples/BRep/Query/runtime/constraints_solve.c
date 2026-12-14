@@ -1946,6 +1946,7 @@ static int isolate_barriers_flint(const BqPolyI64 *barriers, size_t n_barriers,
     total_deg += d;
   }
   if (n_active == 0U) { free(factors); free(orig_idx); return 1; }
+  if (n_active > 64U) { free(factors); free(orig_idx); return 0; }
 
   size_t max_roots = total_deg + 1U;
   FlintVrRoot *froots = (FlintVrRoot *)malloc(max_roots * sizeof(FlintVrRoot));

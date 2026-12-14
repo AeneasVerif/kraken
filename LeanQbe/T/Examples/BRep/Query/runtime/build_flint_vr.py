@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
 """Build & test a symbol-isolated static archive `libflint_valid_range.a` from
 LeanQbe-verified FLINT C0 sources (`QqbarCert` + `Groebner`).
 
@@ -212,7 +214,7 @@ int main(void) {
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo-root", type=Path, default=None)
-    ap.add_argument("--out-archive", type=Path, default=SCRIPT_DIR / "libflint_valid_range.a")
+    ap.add_argument("--out-archive", type=Path, default=Path("/tmp/libflint_valid_range.a"))
     ap.add_argument("--opt-level", default="2", choices=["0", "1", "2", "3"])
     ap.add_argument("--san", action="store_true", help="Build and run with UBSan+ASan+LSan")
     ap.add_argument("--test", action="store_true", help="Compile & run symbol-collision test")
