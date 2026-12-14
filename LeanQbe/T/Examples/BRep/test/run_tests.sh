@@ -63,6 +63,24 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror "$SCRIPT_DIR/verified_exact_rat_test.c" "
   -o "$BUILD_DIR/verified_exact_rat_test" -lm
 "$BUILD_DIR/verified_exact_rat_test"
 
+echo "=== 2b. Emitting & running Phase-2 Superpowers verified x86-64 cert suite (19 symbols) ==="
+MINK_S="$BUILD_DIR/verified_brep_minkowski_cert_x64.S"
+MINK_O="$BUILD_DIR/verified_brep_minkowski_cert_x64.o"
+PROF_S="$BUILD_DIR/verified_brep_profiles_cert_x64.S"
+PROF_O="$BUILD_DIR/verified_brep_profiles_cert_x64.o"
+BEZ_S="$BUILD_DIR/verified_brep_bezier_cert_x64.S"
+BEZ_O="$BUILD_DIR/verified_brep_bezier_cert_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepCertsAsm.lean --target minkowski_cert --out "$MINK_S")
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepCertsAsm.lean --target profiles_cert --out "$PROF_S")
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepCertsAsm.lean --target bezier_cert --out "$BEZ_S")
+gcc -c "$MINK_S" -o "$MINK_O"
+gcc -c "$PROF_S" -o "$PROF_O"
+gcc -c "$BEZ_S" -o "$BEZ_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_superpowers_certs_test.c" "$MINK_O" "$PROF_O" "$BEZ_O" \
+  -o "$BUILD_DIR/verified_superpowers_certs_test"
+"$BUILD_DIR/verified_superpowers_certs_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
 "$BUILD_DIR/freecad_adapter_test"
