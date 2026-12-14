@@ -32,7 +32,7 @@ Zero-Mathlib (`<= std3`, `0` `sorry`, `[M4]`-clean, `100%` `#assert_std3`) end-t
 linking a purely computational v0.2 PHOAS evaluator `eval : EvalOracle R S →
 GExpr (ValRep R S) t → EvalResult (ValRep R S t)` to:
 * Pure point-set weakest-precondition semantics `wp` / `Wp` in `Query/Ref/Semantics.lean` (v0.2,
-  covering all `24` `GExpr` constructors including `theSolve` and `forEachSolve` over `gVecR k`
+  covering all `25` `GExpr` constructors including `theSolve` and `forEachSolve` over `gVecR k`
   and `PolySystem`),
 * Verified linear-elimination + Dulmage-Mendelsohn decomposition soundness in
   `Query/Proofs/DecomposeSound.lean` (`wp_theSolve_decompose_iff`, `wp_forEachSolve_decompose_iff`),
@@ -48,7 +48,7 @@ GExpr (ValRep R S) t → EvalResult (ValRep R S t)` to:
    `GExprRel`, `ClosedGExprWf`, `ParamGExprWf`) requiring zero parametricity axioms.
 3. Unified v0.2 exact backend oracle `EvalOracle R S` + `EvalOracle.Sound` (including
    `solveTheSystem` and `solveForEachSystem`).
-4. Total structural evaluator `eval` across all `24` v0.2 `GExpr` constructors.
+4. Total structural evaluator `eval` across all `25` v0.2 `GExpr` constructors.
 5. Master soundness theorems (`eval_sound`, `eval_sound_Wp`, `eval_closed_sound`,
    `eval_param_sound`, `eval_param_rat_validAt`, `eval_theSolve_decompose_sound`,
    `eval_forEachSolve_decompose_sound`).
@@ -288,7 +288,7 @@ def PolySystemRel {V1 V2 : GTy → Type} (Rel : (t : GTy) → V1 t → V2 t → 
   ListRel (SemiAlgIneqRel Rel) s1.ineqs s2.ineqs
 
 mutual
-  /-- Chlipala-style PHOAS relational equivalence across ALL `24` v0.2 `GExpr` constructors.
+  /-- Chlipala-style PHOAS relational equivalence across ALL `25` v0.2 `GExpr` constructors.
   Eliminates any need for a parametricity axiom while staying 100% strictly positive. -/
   inductive GExprRel {V1 V2 : GTy → Type} (Rel : (t : GTy) → V1 t → V2 t → Prop) :
       {t : GTy} → GExpr V1 t → GExpr V2 t → Prop where
@@ -640,7 +640,7 @@ def mapEvalResult {α β : Type} (f : α → EvalResult β) : List α → EvalRe
   | x :: xs => (f x).bind fun y => (mapEvalResult f xs).bind fun ys => .ok (y :: ys)
 
 mutual
-  /-- Total fail-closed exact PHOAS evaluator covering all `24` v0.2 `GExpr` constructors. -/
+  /-- Total fail-closed exact PHOAS evaluator covering all `25` v0.2 `GExpr` constructors. -/
   def eval {R S : Type} (O : EvalOracle R S) :
       {t : GTy} → GExpr (ValRep R S) t → EvalResult (ValRep R S t)
     | _, .var x => .ok x
