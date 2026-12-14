@@ -1105,6 +1105,202 @@ private def runR157UnsafeRecGuardTests : MetaM Unit := do
     IO.FS.writeFile initF initShadowSrc
     runLeanSub tmpDir initF
 
+private def runR157Round2GuardTests : MetaM Unit := do
+  -- Round-2 TCB audit regressions for `#assert_std3` / `Std3GuardElab`:
+  -- P0-1 (direct `_unsafe_rec` call), P0-6a (forged `.partial` `_unsafe_rec` + `eqnInfoExt`,
+  -- divergent `k+1` structural `_unsafe_rec`, spoofed `WF.eqnInfoExt`, direct `c n` call),
+  -- P0-6b (pure surface Lean `impCache` poisoning), and P1-1 (local forged `baseExt`/
+  -- `impureSigExt` + non-recompilable `T.ctorIdx` / `ghostHelper` LCNF ext).
+  let p01DirectSrc := String.intercalate "\n" [
+    "module",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "@[expose] public def _root_.Bool.not._unsafe_rec (b : Bool) : Bool := b",
+    "@[expose] public def caller (b : Bool) : Bool := _root_.Bool.not._unsafe_rec b",
+    "public theorem caller_true : caller true = true := rfl",
+    "/--",
+    "error: std3 guard failed for declaration `caller_true` (1 violation(s)):",
+    "  - partial / opaque / unexposed declaration in transitive closure: Bool.not._unsafe_rec",
+    "-/",
+    "#guard_msgs in",
+    "#assert_std3 caller_true"
+  ]
+  let p06aSrc := String.intercalate "\n" [
+    "module",
+    "meta import Lean",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta Elab Command LeanQbe.T.Native.Std3Guard",
+    "@[expose] public def realWF (n : Nat) : Nat := if _ : n = 0 then 0 else realWF (n / 2)",
+    "termination_by n",
+    "run_cmd liftTermElabM do",
+    "  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy",
+    "  let evil := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 999))",
+    "    .default",
+    "  let recB := Expr.lam `n natTy (mkApp4 (mkConst ``Nat.rec [Level.one])",
+    "    (Expr.lam `_ natTy natTy .default) (mkNatLit 0)",
+    "    (Expr.lam `k natTy (Expr.lam `ih natTy (mkNatLit 0) .default) .default) (.bvar 0))",
+    "    .default",
+    "  -- 6a-1: forged `.partial` `_unsafe_rec` + forged `Structural.eqnInfoExt`",
+    "  addDecl (.mutualDefnDecl [",
+    "    { name := `forgedEqn._unsafe_rec, levelParams := [], type := fnTy, value := evil,",
+    "      hints := .opaque, safety := .partial, all := [`forgedEqn._unsafe_rec] }])",
+    "  addDecl (.defnDecl",
+    "    { name := `forgedEqn, levelParams := [], type := fnTy,",
+    "      value := Expr.lam `n natTy (.bvar 0) .default, hints := .regular 0, safety := .safe })",
+    "  modifyEnv fun e => Elab.Structural.eqnInfoExt.insert e `forgedEqn",
+    "    { declName := `forgedEqn, levelParams := [], type := fnTy, value := evil, recArgPos := 0,",
+    "      declNames := #[`forgedEqn],",
+    "      fixedParamPerms := { numFixed := 0, perms := #[#[]], revDeps := #[#[]] } }",
+    "  -- 6a-2: divergent `k+1` structural `_unsafe_rec` + genuine `Nat.rec` + genuine `eq_def`",
+    "  let loopUR := Expr.lam `n natTy (mkApp4 (mkConst ``Nat.casesOn [Level.one])",
+    "    (Expr.lam `_ natTy natTy .default) (.bvar 0) (mkNatLit 0)",
+    "    (Expr.lam `k natTy (Expr.app (mkConst `div2._unsafe_rec)",
+    "      (Expr.app (mkConst ``Nat.succ) (.bvar 0))) .default)) .default",
+    "  addDecl (.mutualDefnDecl [",
+    "    { name := `div2._unsafe_rec, levelParams := [], type := fnTy, value := loopUR,",
+    "      hints := .opaque, safety := .partial, all := [`div2._unsafe_rec] }])",
+    "  addDecl (.defnDecl",
+    "    { name := `div2, levelParams := [], type := fnTy, value := recB,",
+    "      hints := .regular 0, safety := .safe })",
+    "  let cA := Expr.app (mkConst `div2) (.bvar 0)",
+    "  let rhs := mkApp4 (mkConst ``Nat.casesOn [Level.one]) (Expr.lam `_ natTy natTy .default)",
+    "    (.bvar 0) (mkNatLit 0) (Expr.lam `k natTy (Expr.app (mkConst `div2)",
+    "      (Expr.app (mkConst ``Nat.succ) (.bvar 0))) .default)",
+    "  let eqT := Expr.forallE `n natTy (mkApp3 (mkConst ``Eq [Level.one]) natTy cA rhs) .default",
+    "  let eqP := Expr.lam `n natTy (mkApp4 (mkConst ``Nat.casesOn [Level.zero])",
+    "    (Expr.lam `x natTy (mkApp3 (mkConst ``Eq [Level.one]) natTy cA rhs) .default) (.bvar 0)",
+    "    (mkApp2 (mkConst ``Eq.refl [Level.one]) natTy (mkNatLit 0))",
+    "    (Expr.lam `k natTy (mkApp2 (mkConst ``Eq.refl [Level.one]) natTy (mkNatLit 0)) .default))",
+    "    .default",
+    "  addDecl (.thmDecl { name := `div2.eq_def, levelParams := [], type := eqT, value := eqP })",
+    "  modifyEnv fun e => Elab.Structural.eqnInfoExt.insert e `div2",
+    "    { declName := `div2, levelParams := [], type := fnTy, value := recB, recArgPos := 0,",
+    "      declNames := #[`div2],",
+    "      fixedParamPerms := { numFixed := 0, perms := #[#[none]], revDeps := #[#[]] } }",
+    "  -- 6a-3: spoofed `WF.eqnInfoExt` pointing to unrelated `realWF`",
+    "  addDecl (.mutualDefnDecl [",
+    "    { name := `fakeWF._unsafe_rec, levelParams := [], type := fnTy, value := evil,",
+    "      hints := .opaque, safety := .partial, all := [`fakeWF._unsafe_rec] }])",
+    "  addDecl (.defnDecl",
+    "    { name := `fakeWF, levelParams := [], type := fnTy,",
+    "      value := Expr.lam `n natTy (.bvar 0) .default, hints := .regular 0, safety := .safe })",
+    "  if let some wi := Elab.WF.eqnInfoExt.find? (← getEnv) `realWF then",
+    "    modifyEnv fun e => Elab.WF.eqnInfoExt.insert e `fakeWF",
+    "      { wi with declName := `fakeWF, declNames := #[`fakeWF] }",
+    "  -- 6a-4: structural `_unsafe_rec` calling `selfC n` directly",
+    "  addDecl (.defnDecl",
+    "    { name := `selfC, levelParams := [], type := fnTy, value := recB,",
+    "      hints := .regular 0, safety := .safe })",
+    "  addDecl (.mutualDefnDecl [",
+    "    { name := `selfC._unsafe_rec, levelParams := [], type := fnTy,",
+    "      value := Expr.lam `n natTy (Expr.app (mkConst `selfC) (.bvar 0)) .default,",
+    "      hints := .opaque, safety := .partial, all := [`selfC._unsafe_rec] }])",
+    "  let sA := Expr.app (mkConst `selfC) (.bvar 0)",
+    "  addDecl (.thmDecl",
+    "    { name := `selfC.eq_def, levelParams := [],",
+    "      type := Expr.forallE `n natTy (mkApp3 (mkConst ``Eq [Level.one]) natTy sA sA) .default,",
+    "      value := Expr.lam `n natTy (mkApp2 (mkConst ``Eq.refl [Level.one]) natTy sA)",
+    "        .default })",
+    "  modifyEnv fun e => Elab.Structural.eqnInfoExt.insert e `selfC",
+    "    { declName := `selfC, levelParams := [], type := fnTy, value := recB, recArgPos := 0,",
+    "      declNames := #[`selfC],",
+    "      fixedParamPerms := { numFixed := 0, perms := #[#[none]], revDeps := #[#[]] } }",
+    "#eval show MetaM Unit from do",
+    "  for (tag, nm, ur) in [(\"6a1\", `forgedEqn, `forgedEqn._unsafe_rec),",
+    "      (\"6a2\", `div2, `div2._unsafe_rec), (\"6a3\", `fakeWF, `fakeWF._unsafe_rec),",
+    "      (\"6a4\", `selfC, `selfC._unsafe_rec)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.opaqueOrStubDecls.contains ur do",
+    "      throwError \"R157-P0-6a FAIL [{tag}]: expected {ur} rejection, got {r.violations}\""
+  ]
+  let clean4CSrc := String.intercalate "\n" [
+    "module",
+    "namespace Clean4C",
+    "@[expose] public def cleanFn (n : Nat) : Nat := n",
+    "public theorem cleanFn_zero : cleanFn 0 = 0 := rfl",
+    "end Clean4C"
+  ]
+  let p06bCacheSrc := String.intercalate "\n" [
+    "module",
+    "import Clean4C",
+    "import LeanQbe.T.Native.Std3Guard",
+    "#assert_std3 Clean4C.cleanFn_zero",
+    "@[expose] public def _root_.Clean4C.cleanFn._unsafe_rec (n : Nat) : Nat := n + 999",
+    "/--",
+    "error: std3 guard failed for declaration `Clean4C.cleanFn_zero` (1 violation(s)):",
+    "  - partial / opaque / unexposed declaration in transitive closure: " ++
+      "Clean4C.cleanFn._unsafe_rec",
+    "-/",
+    "#guard_msgs in",
+    "#assert_std3 Clean4C.cleanFn_zero"
+  ]
+  let p11LcnfSrc := String.intercalate "\n" [
+    "module",
+    "meta import Lean",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta Elab Command Compiler LCNF LeanQbe.T.Native.Std3Guard",
+    "-- 1-1a: local forged `baseExt` on recompilable `helperA`",
+    "@[expose] public def helperA (n : Nat) : Nat := n",
+    "run_cmd liftTermElabM do",
+    "  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy",
+    "  CompilerM.run do",
+    "    let p ← mkAuxParam natTy; let x ← mkAuxLetDecl (.const ``Nat.succ [] #[.fvar p.fvarId])",
+    "    modifyEnv (saveBaseDeclCore ·",
+    "      { name := `helperA, levelParams := [], type := fnTy, params := #[p],",
+    "        value := .code (.let x (.return x.fvarId)), inlineAttr? := some .alwaysInline })",
+    "@[expose] public def callerA (n : Nat) : Nat := helperA n",
+    "-- 1-1b: local forged `impureSigExt` changing return type on `helperB`",
+    "@[noinline, expose] public def helperB (n : Nat) : Nat := n",
+    "run_cmd liftTermElabM do",
+    "  if let some s0 := getSigCore? (← getEnv) impureSigExt `helperB then",
+    "    modifyEnv fun e => impureSigExt.addEntry e { s0 with type := .const ``UInt8 [] }",
+    "@[expose] public def callerB (n : Nat) : Nat := helperB n",
+    "-- 1-1c: forged `baseExt` + dummy `.fdecl` on non-recompilable `MyE.ctorIdx`",
+    "public inductive MyE | a | b",
+    "run_cmd liftTermElabM do",
+    "  let eTy := mkConst `MyE; let natTy := mkConst ``Nat; let fnTy ← mkArrow eTy natTy",
+    "  IR.addDecl (.fdecl `MyE.ctorIdx #[{ x := ⟨0⟩, borrow := true, ty := .uint8 }] .object",
+    "    (.vdecl ⟨1⟩ .object (.lit (.num 999)) (.ret (.var ⟨1⟩))) { maxVar := 1, maxJp := 0 })",
+    "  CompilerM.run do",
+    "    let p ← mkAuxParam eTy; let x ← mkAuxLetDecl (.lit (.nat 999))",
+    "    modifyEnv (saveBaseDeclCore ·",
+    "      { name := `MyE.ctorIdx, levelParams := [], type := fnTy, params := #[p],",
+    "        value := .code (.let x (.return x.fvarId)), inlineAttr? := some .alwaysInline })",
+    "@[expose] public def callerC (x : MyE) : Nat := MyE.ctorIdx x",
+    "-- 1-1d: forged `baseExt` on non-`.fdecl` `ghostH` (`addDecl` only)",
+    "run_cmd liftTermElabM do",
+    "  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy",
+    "  addDecl (.defnDecl",
+    "    { name := `ghostH, levelParams := [], type := fnTy,",
+    "      value := Expr.lam `n natTy (.bvar 0) .default, hints := .regular 0, safety := .safe })",
+    "  CompilerM.run do",
+    "    let p ← mkAuxParam natTy; let x ← mkAuxLetDecl (.const ``Nat.succ [] #[.fvar p.fvarId])",
+    "    modifyEnv (saveBaseDeclCore ·",
+    "      { name := `ghostH, levelParams := [], type := fnTy, params := #[p],",
+    "        value := .code (.let x (.return x.fvarId)), inlineAttr? := some .alwaysInline })",
+    "def callerD (n : Nat) : Nat := ghostH n",
+    "#eval show MetaM Unit from do",
+    "  for (tag, nm) in [(\"11a\", `callerA), (\"11b\", `callerB), (\"11c\", `callerC),",
+    "      (\"11d\", ``callerD)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk do",
+    "      throwError \"R157-P1-1 FAIL [{tag}]: expected rejection for {nm}\""
+  ]
+  IO.FS.withTempDir fun tmpDir => do
+    compileModSub tmpDir "Clean4C" clean4CSrc
+    for (fname, src) in [
+        ("CheckR157R2P01.lean", p01DirectSrc),
+        ("CheckR157R2P06a.lean", p06aSrc),
+        ("CheckR157R2P06b.lean", p06bCacheSrc),
+        ("CheckR157R2P11.lean", p11LcnfSrc)] do
+      let f := tmpDir / fname
+      IO.FS.writeFile f src
+      runLeanSub tmpDir f
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
@@ -1260,6 +1456,7 @@ private def runAllP0GuardTests : MetaM Unit := do
   runR146OpaqueUnresolvedGuardTests
   runLocalCachePoisonGuardTests
   runR157UnsafeRecGuardTests
+  runR157Round2GuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests

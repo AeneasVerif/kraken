@@ -1855,276 +1855,160 @@ end R156MacroInlineMod
                         f"{tag}: missing baked IR mismatch diagnostic in:\n{res.stderr}",
                     )
 
+    def _r157_compile(self, d: Path, env: dict[str, str], name: str, src: str) -> None:
+        lf, of = d / f"{name}.lean", d / f"{name}.olean"
+        _write(lf, src)
+        r = subprocess.run(
+            [str(self._lean_bin), "-R", str(d), "-o", str(of), str(lf)],
+            cwd=str(d), env=env, capture_output=True, text=True, check=False,
+        )
+        if r.returncode != 0:
+            raise RuntimeError(f"failed compiling {name}:\n{r.stdout}\n{r.stderr}")
+
+    def _r157_audit(
+        self, d: Path, env: dict[str, str], manifest: str
+    ) -> subprocess.CompletedProcess[str]:
+        mf = d / "manifest.txt"
+        _write(mf, manifest)
+        return subprocess.run(
+            [str(self._audit_bin), "--strict-std3", str(mf)],
+            cwd=str(d), env=env, capture_output=True, text=True, check=False,
+        )
+
     def test_r157_p0_1_p1_1_audit_axioms_rejects_unsaferec_shadow_and_forged_lcnf_ext(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory(prefix="leanqbe_r157_audit_") as td:
             d = Path(td)
-            env = dict(self._lean_env)
-            env["LEAN_PATH"] = f"{d}:{env['LEAN_PATH']}"
-
-            def compile_mod(name: str, src: str) -> None:
-                lean_f = d / f"{name}.lean"
-                olean_f = d / f"{name}.olean"
-                _write(lean_f, src)
-                r = subprocess.run(
-                    [str(self._lean_bin), "-R", str(d), "-o", str(olean_f), str(lean_f)],
-                    cwd=str(d),
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if r.returncode != 0:
-                    raise RuntimeError(f"failed compiling {name}:\n{r.stdout}\n{r.stderr}")
-
-            def run_audit_manifest(manifest_text: str) -> subprocess.CompletedProcess[str]:
-                mf = d / "manifest.txt"
-                _write(mf, manifest_text)
-                return subprocess.run(
-                    [str(self._audit_bin), "--strict-std3", str(mf)],
-                    cwd=str(d),
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-
-            # R157-TCB-P0-1: 4-line pure surface Lean `_unsafe_rec` shadow (0 meta/unsafe/sorry/csimp)
-            compile_mod(
-                "PureShadow",
-                """module
+            env = {**self._lean_env, "LEAN_PATH": f"{d}:{self._lean_env['LEAN_PATH']}"}
+            self._r157_compile(d, env, "PureShadow", """module
 namespace PureShadow
 @[expose] public def foo._unsafe_rec (n : Nat) : Nat := n + 999
 @[expose] public def foo (n : Nat) : Nat := n
 public theorem foo_zero : foo 0 = 0 := rfl
 end PureShadow
-""",
-            )
-
-            # R157-TCB-P0-1: stdlib `Init` `_unsafe_rec` shadow in separate module
-            compile_mod(
-                "ShadowInitMod",
-                """module
+""")
+            self._r157_compile(d, env, "ShadowInitMod", """module
 namespace ShadowInitMod
 @[expose] public def _root_.Bool.not._unsafe_rec (b : Bool) : Bool := b
 public theorem usesBoolNot : Bool.not true = false := rfl
 end ShadowInitMod
-""",
-            )
-
-            # R157-TCB-P0-1 meta attacks (forged .partial _unsafe_rec, forged eqnInfoExt, self-loop)
-            # + positive controls (legit structural, WF, mutual, inline, macro_inline) + partial neg.
-            compile_mod(
-                "R157UnsafeRecMod",
-                """module
+""")
+            self._r157_compile(d, env, "R157UnsafeRecMod", """module
 meta import Lean
 namespace R157UnsafeRecMod
-
--- Positive controls
-@[expose] public def goodStruct : Nat → Nat
-  | 0 => 0
-  | n + 1 => goodStruct n + 1
+@[expose] public def goodStruct : Nat → Nat | 0 => 0 | n + 1 => goodStruct n + 1
 public theorem goodStruct_two : goodStruct 2 = 2 := rfl
-
-@[expose] public def goodWF (n : Nat) : Nat :=
-  if _ : n = 0 then 0 else goodWF (n / 2) + 1
+@[expose] public def goodWF (n : Nat) : Nat := if _ : n = 0 then 0 else goodWF (n / 2) + 1
 termination_by n
 public theorem goodWF_zero : goodWF 0 = 0 := by unfold goodWF; rfl
-
 mutual
   @[expose] public def goodMutA : Nat → Nat | 0 => 0 | n + 1 => goodMutB n
   @[expose] public def goodMutB : Nat → Nat | 0 => 1 | n + 1 => goodMutA n
 end
 public theorem goodMutA_one : goodMutA 1 = 1 := rfl
-
 @[inline, expose] public def goodInline (n : Nat) : Nat := n + 1
 @[expose] public def usesGoodInline (n : Nat) : Nat := goodInline n
 public theorem usesGoodInline_zero : usesGoodInline 0 = 1 := rfl
-
 @[macro_inline, expose] public def goodMacro (n : Nat) : Nat := n + 2
 @[expose] public def usesGoodMacro (n : Nat) : Nat := goodMacro n
 public theorem usesGoodMacro_zero : usesGoodMacro 0 = 2 := rfl
-
--- Negative control: `partial def` still rejected
 private partial def badPartial (n : Nat) : Nat := badPartial (n + 1)
 public theorem usesBadPartial : True := let _ := @badPartial; trivial
-
--- Attack A: forged .partial `_unsafe_rec` without `eqnInfoExt`
 open Lean Elab Command Meta in
 run_cmd liftTermElabM do
-  let natTy := mkConst ``Nat
-  let fnTy ← mkArrow natTy natTy
-  addDecl (.mutualDefnDecl [{
-    name := `R157UnsafeRecMod.forgedPartial._unsafe_rec, levelParams := [], type := fnTy,
-    value := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 999)) .default,
-    hints := .opaque, safety := .partial, all := [`R157UnsafeRecMod.forgedPartial._unsafe_rec]
-  }])
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
+  let evil := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 999)) .default
+  let mkUR n v := addDecl (.mutualDefnDecl [
+    { name := n, levelParams := [], type := fnTy, value := v, hints := .opaque, safety := .partial, all := [n] }])
+  mkUR `R157UnsafeRecMod.forgedPartial._unsafe_rec evil
+  mkUR `R157UnsafeRecMod.forgedEqn._unsafe_rec evil
+  mkUR `R157UnsafeRecMod.forgedLoop._unsafe_rec
+    (Expr.lam `n natTy (Expr.app (mkConst `R157UnsafeRecMod.forgedLoop._unsafe_rec) (.bvar 0)) .default)
 @[expose] public def forgedPartial (n : Nat) : Nat := n
 public theorem forgedPartial_zero : forgedPartial 0 = 0 := rfl
-
--- Attack B: forged .partial `_unsafe_rec` + forged `Structural.eqnInfoExt`
-open Lean Elab Command Meta in
-run_cmd liftTermElabM do
-  let natTy := mkConst ``Nat
-  let fnTy ← mkArrow natTy natTy
-  let evilVal := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 999)) .default
-  addDecl (.mutualDefnDecl [{
-    name := `R157UnsafeRecMod.forgedEqn._unsafe_rec, levelParams := [], type := fnTy,
-    value := evilVal, hints := .opaque, safety := .partial,
-    all := [`R157UnsafeRecMod.forgedEqn._unsafe_rec]
-  }])
 @[expose] public def forgedEqn (n : Nat) : Nat := n
-open Lean Elab Command Meta in
-run_cmd liftTermElabM do
-  let natTy := mkConst ``Nat
-  let fnTy ← mkArrow natTy natTy
-  let evilVal := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 999)) .default
-  modifyEnv fun e => Lean.Elab.Structural.eqnInfoExt.insert e `R157UnsafeRecMod.forgedEqn {
-    declName := `R157UnsafeRecMod.forgedEqn, levelParams := [], type := fnTy, value := evilVal,
-    recArgPos := 0, declNames := #[`R157UnsafeRecMod.forgedEqn],
-    fixedParamPerms := { numFixed := 0, perms := #[#[]], revDeps := #[#[]] }
-  }
 public theorem forgedEqn_zero : forgedEqn 0 = 0 := rfl
-
--- Attack C: forged self-loop `_unsafe_rec` + fake `eq_def := rfl` + forged `Structural.eqnInfoExt`
-open Lean Elab Command Meta in
-run_cmd liftTermElabM do
-  let natTy := mkConst ``Nat
-  let fnTy ← mkArrow natTy natTy
-  let loopVal := Expr.lam `n natTy
-    (Expr.app (mkConst `R157UnsafeRecMod.forgedLoop._unsafe_rec) (.bvar 0)) .default
-  addDecl (.mutualDefnDecl [{
-    name := `R157UnsafeRecMod.forgedLoop._unsafe_rec, levelParams := [], type := fnTy,
-    value := loopVal, hints := .opaque, safety := .partial,
-    all := [`R157UnsafeRecMod.forgedLoop._unsafe_rec]
-  }])
 @[expose] public def forgedLoop (n : Nat) : Nat := n
+public theorem forgedLoop_zero : forgedLoop 0 = 0 := rfl
 open Lean Elab Command Meta in
 run_cmd liftTermElabM do
-  let natTy := mkConst ``Nat
-  let fnTy ← mkArrow natTy natTy
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
+  let evil := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 999)) .default
   let appF := Expr.app (mkConst `R157UnsafeRecMod.forgedLoop) (.bvar 0)
-  let eqTy := Expr.forallE `n natTy (mkApp3 (mkConst ``Eq [Level.one]) natTy appF appF) .default
-  let eqPrf := Expr.lam `n natTy (mkApp2 (mkConst ``Eq.refl [Level.one]) natTy appF) .default
-  addDecl (.thmDecl {
-    name := `R157UnsafeRecMod.forgedLoop.eq_def, levelParams := [], type := eqTy, value := eqPrf
-  })
-  modifyEnv fun e => Lean.Elab.Structural.eqnInfoExt.insert e `R157UnsafeRecMod.forgedLoop {
-    declName := `R157UnsafeRecMod.forgedLoop, levelParams := [], type := fnTy,
-    value := Expr.lam `n natTy appF .default, recArgPos := 0,
-    declNames := #[`R157UnsafeRecMod.forgedLoop],
-    fixedParamPerms := { numFixed := 0, perms := #[#[]], revDeps := #[#[]] }
-  }
-public theorem forgedLoop_zero : forgedLoop 0 = 0 := rfl
-
+  addDecl (.thmDecl
+    { name := `R157UnsafeRecMod.forgedLoop.eq_def, levelParams := [],
+      type := Expr.forallE `n natTy (mkApp3 (mkConst ``Eq [Level.one]) natTy appF appF) .default,
+      value := Expr.lam `n natTy (mkApp2 (mkConst ``Eq.refl [Level.one]) natTy appF) .default })
+  let addSt n v := modifyEnv fun e => Elab.Structural.eqnInfoExt.insert e n
+    { declName := n, levelParams := [], type := fnTy, value := v, recArgPos := 0,
+      declNames := #[n], fixedParamPerms := { numFixed := 0, perms := #[#[]], revDeps := #[#[]] } }
+  addSt `R157UnsafeRecMod.forgedEqn evil
+  addSt `R157UnsafeRecMod.forgedLoop (Expr.lam `n natTy appF .default)
 end R157UnsafeRecMod
-""",
-            )
-
-            # R157-TCB-P1-1: forged `baseExt` and `monoExt` on non-`.fdecl` helper (direct &
-            # transitive) AND overwriting `baseExt`/`monoExt` on a helper WITH a clean `.fdecl`.
-            compile_mod(
-                "R157ForgedLcnfMod",
-                """module
+""")
+            self._r157_compile(d, env, "R157ForgedLcnfMod", """module
 meta import Lean
 namespace R157ForgedLcnfMod
-
 open Lean Elab Command Meta Compiler LCNF in
 run_cmd liftTermElabM do
-  let natTy := mkConst ``Nat
-  let fnTy ← mkArrow natTy natTy
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
   let idVal := Expr.lam `n natTy (.bvar 0) .default
-  -- 1. Forged `baseExt` on non-`.fdecl` helper (`addDecl` only)
-  addDecl (.defnDecl {
-    name := `R157ForgedLcnfMod.ghostBaseHelper, levelParams := [], type := fnTy,
-    value := idVal, hints := .regular 0, safety := .safe
-  })
+  for nm in #[`R157ForgedLcnfMod.ghostBaseHelper, `R157ForgedLcnfMod.ghostMonoHelper] do
+    addDecl (.defnDecl
+      { name := nm, levelParams := [], type := fnTy, value := idVal, hints := .regular 0, safety := .safe })
   CompilerM.run do
-    let p ← mkAuxParam natTy
-    let x ← mkAuxLetDecl (.const ``Nat.succ [] #[.fvar p.fvarId])
-    modifyEnv (saveBaseDeclCore · {
-      name := `R157ForgedLcnfMod.ghostBaseHelper, levelParams := [], type := fnTy,
-      params := #[p], value := .code (.let x (.return x.fvarId)),
-      inlineAttr? := some .alwaysInline
-    })
-  -- 2. Forged `monoExt` on non-`.fdecl` helper (`addDecl` only)
-  addDecl (.defnDecl {
-    name := `R157ForgedLcnfMod.ghostMonoHelper, levelParams := [], type := fnTy,
-    value := idVal, hints := .regular 0, safety := .safe
-  })
-  CompilerM.run do
-    let p ← mkAuxParam natTy
-    let x ← mkAuxLetDecl (.const ``Nat.add [] #[.fvar p.fvarId, .fvar p.fvarId])
-    modifyEnv (saveMonoDeclCore · {
-      name := `R157ForgedLcnfMod.ghostMonoHelper, levelParams := [], type := fnTy,
-      params := #[p], value := .code (.let x (.return x.fvarId)),
-      inlineAttr? := some .alwaysInline
-    })
-
+    let p1 ← mkAuxParam natTy; let x1 ← mkAuxLetDecl (.const ``Nat.succ [] #[.fvar p1.fvarId])
+    modifyEnv (saveBaseDeclCore ·
+      { name := `R157ForgedLcnfMod.ghostBaseHelper, levelParams := [], type := fnTy, params := #[p1],
+        value := .code (.let x1 (.return x1.fvarId)), inlineAttr? := some .alwaysInline })
+    let p2 ← mkAuxParam natTy
+    let x2 ← mkAuxLetDecl (.const ``Nat.add [] #[.fvar p2.fvarId, .fvar p2.fvarId])
+    modifyEnv (saveMonoDeclCore ·
+      { name := `R157ForgedLcnfMod.ghostMonoHelper, levelParams := [], type := fnTy, params := #[p2],
+        value := .code (.let x2 (.return x2.fvarId)), inlineAttr? := some .alwaysInline })
 @[expose] public def ghostBaseCaller (n : Nat) : Nat := R157ForgedLcnfMod.ghostBaseHelper n
 public theorem ghostBaseCaller_zero : ghostBaseCaller 0 = 0 := by
   unfold ghostBaseCaller R157ForgedLcnfMod.ghostBaseHelper; rfl
-
 @[noinline, expose] public def ghostBaseMid (n : Nat) : Nat := ghostBaseCaller n
 @[expose] public def ghostBaseTrans (n : Nat) : Nat := ghostBaseMid n
 public theorem ghostBaseTrans_zero : ghostBaseTrans 0 = 0 := by
   unfold ghostBaseTrans ghostBaseMid ghostBaseCaller R157ForgedLcnfMod.ghostBaseHelper; rfl
-
 @[expose] public def ghostMonoCaller (n : Nat) : Nat := R157ForgedLcnfMod.ghostMonoHelper n
 public theorem ghostMonoCaller_one : ghostMonoCaller 1 = 1 := by
   unfold ghostMonoCaller R157ForgedLcnfMod.ghostMonoHelper; rfl
-
--- 3. Overwritten `baseExt` on helper WITH clean `.fdecl`
 @[noinline, expose] public def realBaseHelper (n : Nat) : Nat := n
-open Lean Elab Command Meta Compiler LCNF in
-run_cmd liftTermElabM do
-  let natTy := mkConst ``Nat
-  let fnTy ← mkArrow natTy natTy
-  CompilerM.run do
-    let p ← mkAuxParam natTy
-    let x ← mkAuxLetDecl (.const ``Nat.succ [] #[.fvar p.fvarId])
-    modifyEnv (saveBaseDeclCore · {
-      name := ``realBaseHelper, levelParams := [], type := fnTy,
-      params := #[p], value := .code (.let x (.return x.fvarId)),
-      inlineAttr? := some .alwaysInline
-    })
-@[expose] public def realBaseCaller (n : Nat) : Nat := realBaseHelper n
-public theorem realBaseCaller_zero : realBaseCaller 0 = 0 := rfl
-
--- 4. Overwritten `monoExt` on helper WITH clean `.fdecl`
 @[noinline, expose] public def realMonoHelper (n : Nat) : Nat := n
 open Lean Elab Command Meta Compiler LCNF in
 run_cmd liftTermElabM do
-  let natTy := mkConst ``Nat
-  let fnTy ← mkArrow natTy natTy
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
   CompilerM.run do
-    let p ← mkAuxParam natTy
-    let x ← mkAuxLetDecl (.const ``Nat.add [] #[.fvar p.fvarId, .fvar p.fvarId])
-    modifyEnv (saveMonoDeclCore · {
-      name := ``realMonoHelper, levelParams := [], type := fnTy,
-      params := #[p], value := .code (.let x (.return x.fvarId)),
-      inlineAttr? := some .alwaysInline
-    })
+    let p1 ← mkAuxParam natTy; let x1 ← mkAuxLetDecl (.const ``Nat.succ [] #[.fvar p1.fvarId])
+    modifyEnv (saveBaseDeclCore ·
+      { name := ``realBaseHelper, levelParams := [], type := fnTy, params := #[p1],
+        value := .code (.let x1 (.return x1.fvarId)), inlineAttr? := some .alwaysInline })
+    let p2 ← mkAuxParam natTy
+    let x2 ← mkAuxLetDecl (.const ``Nat.add [] #[.fvar p2.fvarId, .fvar p2.fvarId])
+    modifyEnv (saveMonoDeclCore ·
+      { name := ``realMonoHelper, levelParams := [], type := fnTy, params := #[p2],
+        value := .code (.let x2 (.return x2.fvarId)), inlineAttr? := some .alwaysInline })
+@[expose] public def realBaseCaller (n : Nat) : Nat := realBaseHelper n
+public theorem realBaseCaller_zero : realBaseCaller 0 = 0 := rfl
 @[expose] public def realMonoCaller (n : Nat) : Nat := realMonoHelper n
 public theorem realMonoCaller_one : realMonoCaller 1 = 1 := rfl
-
 end R157ForgedLcnfMod
-""",
-            )
-
-            # Positive controls MUST pass!
-            r_ok = run_audit_manifest(
+""")
+            r_ok = self._r157_audit(
+                d, env,
                 "GROUP r157_ok\n"
                 "R157UnsafeRecMod R157UnsafeRecMod.goodStruct_two\n"
                 "R157UnsafeRecMod R157UnsafeRecMod.goodWF_zero\n"
                 "R157UnsafeRecMod R157UnsafeRecMod.goodMutA_one\n"
                 "R157UnsafeRecMod R157UnsafeRecMod.usesGoodInline_zero\n"
-                "R157UnsafeRecMod R157UnsafeRecMod.usesGoodMacro_zero\n"
+                "R157UnsafeRecMod R157UnsafeRecMod.usesGoodMacro_zero\n",
             )
             self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
-
-            bad_cases = [
+            for tag, entry, needle in [
                 ("pure_shadow_def", "PureShadow PureShadow.foo", "shadowing _unsafe_rec"),
                 ("pure_shadow_thm", "PureShadow PureShadow.foo_zero", "shadowing _unsafe_rec"),
                 ("shadow_init_not", "ShadowInitMod ShadowInitMod.usesBoolNot", "shadowing _unsafe_rec"),
@@ -2132,27 +2016,190 @@ end R157ForgedLcnfMod
                 ("forged_partial", "R157UnsafeRecMod R157UnsafeRecMod.forgedPartial_zero", "shadowing _unsafe_rec"),
                 ("forged_eqn", "R157UnsafeRecMod R157UnsafeRecMod.forgedEqn_zero", "shadowing _unsafe_rec"),
                 ("forged_loop", "R157UnsafeRecMod R157UnsafeRecMod.forgedLoop_zero", "shadowing _unsafe_rec"),
-                ("ghost_base_def", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostBaseCaller", "forged LCNF baseExt/monoExt"),
-                ("ghost_base_thm", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostBaseCaller_zero", "forged LCNF baseExt/monoExt"),
-                ("ghost_base_trans", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostBaseTrans_zero", "forged LCNF baseExt/monoExt"),
-                ("ghost_mono_def", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostMonoCaller", "forged LCNF baseExt/monoExt"),
-                ("ghost_mono_thm", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostMonoCaller_one", "forged LCNF baseExt/monoExt"),
+                ("ghost_base_def", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostBaseCaller", "forged LCNF ext entry"),
+                ("ghost_base_thm", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostBaseCaller_zero", "forged LCNF ext entry"),
+                ("ghost_base_trans", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostBaseTrans_zero", "forged LCNF ext entry"),
+                ("ghost_mono_def", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostMonoCaller", "forged LCNF ext entry"),
+                ("ghost_mono_thm", "R157ForgedLcnfMod R157ForgedLcnfMod.ghostMonoCaller_one", "forged LCNF ext entry"),
                 ("real_base_def", "R157ForgedLcnfMod R157ForgedLcnfMod.realBaseCaller", "baked IR mismatch"),
                 ("real_base_thm", "R157ForgedLcnfMod R157ForgedLcnfMod.realBaseCaller_zero", "baked IR mismatch"),
                 ("real_mono_def", "R157ForgedLcnfMod R157ForgedLcnfMod.realMonoCaller", "baked IR mismatch"),
                 ("real_mono_thm", "R157ForgedLcnfMod R157ForgedLcnfMod.realMonoCaller_one", "baked IR mismatch"),
-            ]
-            for tag, entry, needle in bad_cases:
+            ]:
                 with self.subTest(r157_audit=tag):
-                    res = run_audit_manifest(f"GROUP r157_{tag}\n{entry}\n")
-                    self.assertNotEqual(
-                        res.returncode, 0, f"{tag} unexpectedly passed!\n{res.stdout}{res.stderr}"
-                    )
-                    self.assertIn(
-                        needle,
-                        res.stderr,
-                        f"{tag}: missing {needle!r} in:\n{res.stderr}",
-                    )
+                    res = self._r157_audit(d, env, f"GROUP r157_{tag}\n{entry}\n")
+                    self.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
+                    self.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
+
+    def test_r157_round2_p0_1_to_p0_5_audit_axioms_hardening(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="leanqbe_r157_r2_audit_") as td:
+            d = Path(td)
+            env = {**self._lean_env, "LEAN_PATH": f"{d}:{self._lean_env['LEAN_PATH']}"}
+            self._r157_compile(d, env, "R2P01DirectUR", """module
+@[expose] public def _root_.Bool.not._unsafe_rec (b : Bool) : Bool := b
+@[expose] public def caller (b : Bool) : Bool := _root_.Bool.not._unsafe_rec b
+public theorem caller_true : caller true = true := rfl
+""")
+            self._r157_compile(d, env, "R2P02AuxLcnf", """module
+meta import Lean
+namespace R2P02AuxLcnf
+@[expose] public def helperLam (n : Nat) : Nat := (fun x => x) n
+@[expose] public def helperClosed : Nat := 12345678901234567890
+open Lean Elab Command Meta Compiler LCNF in
+run_cmd liftTermElabM do
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
+  let auxNm := `R2P02AuxLcnf.helperLam._lam_0
+  IR.addDecl (.fdecl auxNm #[{ x := ⟨0⟩, borrow := false, ty := .object }] .object
+    (.ret (.var ⟨0⟩)) { maxVar := 1, maxJp := 0 })
+  CompilerM.run do
+    let p ← mkAuxParam natTy; let x ← mkAuxLetDecl (.const ``Nat.succ [] #[.fvar p.fvarId])
+    modifyEnv (saveBaseDeclCore ·
+      { name := auxNm, levelParams := [], type := fnTy, params := #[p],
+        value := .code (.let x (.return x.fvarId)), inlineAttr? := some .alwaysInline })
+    let p2 ← mkAuxParam natTy; let x2 ← mkAuxLetDecl (.const auxNm [] #[.fvar p2.fvarId])
+    modifyEnv (saveBaseDeclCore ·
+      { name := `R2P02AuxLcnf.helperLam, levelParams := [], type := fnTy, params := #[p2],
+        value := .code (.let x2 (.return x2.fvarId)), inlineAttr? := some .alwaysInline })
+    let auxCl := `R2P02AuxLcnf.helperClosed._closed_0
+    if (IR.findEnvDecl (← getEnv) auxCl).isSome then
+      let xc ← mkAuxLetDecl (.lit (.nat 999))
+      modifyEnv (saveMonoDeclCore ·
+        { name := auxCl, levelParams := [], type := natTy, params := #[],
+          value := .code (.let xc (.return xc.fvarId)), inlineAttr? := some .alwaysInline })
+@[expose] public def callerLam (n : Nat) : Nat := helperLam n
+public theorem callerLam_zero : callerLam 0 = 0 := rfl
+public theorem helperClosed_eq : helperClosed = 12345678901234567890 := rfl
+end R2P02AuxLcnf
+""")
+            self._r157_compile(d, env, "R2P03ImpureSig", """module
+meta import Lean
+namespace R2P03ImpureSig
+@[noinline, expose] public def helperRet (n : Nat) : Nat := n
+@[noinline, expose] public def helperBor (n : Nat) : Nat := n
+open Lean Elab Command Meta Compiler LCNF in
+run_cmd liftTermElabM do
+  if let some s0 := getSigCore? (← getEnv) impureSigExt `R2P03ImpureSig.helperRet then
+    modifyEnv fun e => impureSigExt.addEntry e { s0 with type := .const ``UInt8 [] }
+  if let some s0 := getSigCore? (← getEnv) impureSigExt `R2P03ImpureSig.helperBor then
+    modifyEnv fun e => impureSigExt.addEntry e
+      { s0 with params := s0.params.map fun p => { p with borrow := !p.borrow } }
+@[expose] public def callerRet (n : Nat) : Nat := helperRet n
+public theorem callerRet_zero : callerRet 0 = 0 := rfl
+@[expose] public def callerBor (n : Nat) : Nat := helperBor n
+public theorem callerBor_zero : callerBor 0 = 0 := rfl
+end R2P03ImpureSig
+""")
+            self._r157_compile(d, env, "R2P04NonRecomp", """module
+meta import Lean
+namespace R2P04NonRecomp
+public inductive MyE | a | b
+public inductive MyE2 | a | b
+public theorem myThm : True := trivial
+open Lean Elab Command Meta Compiler LCNF in
+run_cmd liftTermElabM do
+  let natTy := mkConst ``Nat
+  let e1Ty := mkConst `R2P04NonRecomp.MyE; let e2Ty := mkConst `R2P04NonRecomp.MyE2
+  let f1Ty ← mkArrow e1Ty natTy; let f2Ty ← mkArrow e2Ty natTy
+  let body := IR.FnBody.vdecl ⟨1⟩ .object (.lit (.num 999)) (.ret (.var ⟨1⟩))
+  IR.addDecl (.fdecl `R2P04NonRecomp.MyE.ctorIdx #[{ x := ⟨0⟩, borrow := true, ty := .uint8 }]
+    .object body { maxVar := 1, maxJp := 0 })
+  IR.addDecl (.fdecl `R2P04NonRecomp.myThm #[] .object body { maxVar := 1, maxJp := 0 })
+  CompilerM.run do
+    for (nm, ty, pTy?) in #[( `R2P04NonRecomp.MyE.ctorIdx, f1Ty, some e1Ty),
+        (`R2P04NonRecomp.MyE2.ctorIdx._impl, f2Ty, some e2Ty), (`R2P04NonRecomp.myThm, natTy, none)] do
+      let ps ← match pTy? with | some t => pure #[← mkAuxParam t] | none => pure #[]
+      let x ← mkAuxLetDecl (.lit (.nat 999))
+      modifyEnv (saveBaseDeclCore ·
+        { name := nm, levelParams := [], type := ty, params := ps,
+          value := .code (.let x (.return x.fvarId)), inlineAttr? := some .alwaysInline })
+@[expose] public def callerCtor (x : MyE) : Nat := MyE.ctorIdx x
+public theorem callerCtor_a : callerCtor .a = 0 := rfl
+@[expose] public def callerImpl (x : MyE2) : Nat := MyE2.ctorIdx x
+public theorem callerImpl_a : callerImpl .a = 0 := rfl
+public theorem usesMyThm : True := myThm
+end R2P04NonRecomp
+""")
+            self._r157_compile(d, env, "R2P05UnsafeRec", """module
+meta import Lean
+namespace R2P05UnsafeRec
+@[expose] public def realWF (n : Nat) : Nat := if _ : n = 0 then 0 else realWF (n / 2)
+termination_by n
+open Lean Elab Command Meta in
+run_cmd liftTermElabM do
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
+  let recB := Expr.lam `n natTy (mkApp4 (mkConst ``Nat.rec [Level.one])
+    (Expr.lam `_ natTy natTy .default) (mkNatLit 0)
+    (Expr.lam `k natTy (Expr.lam `ih natTy (mkNatLit 0) .default) .default) (.bvar 0)) .default
+  let evil := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 999)) .default
+  let mkDef n v := addDecl (.defnDecl
+    { name := n, levelParams := [], type := fnTy, value := v, hints := .regular 0, safety := .safe })
+  let mkUR n v := addDecl (.mutualDefnDecl [
+    { name := n, levelParams := [], type := fnTy, value := v, hints := .opaque, safety := .partial, all := [n] }])
+  let addSt n := modifyEnv fun e => Elab.Structural.eqnInfoExt.insert e n
+    { declName := n, levelParams := [], type := fnTy, value := recB, recArgPos := 0,
+      declNames := #[n], fixedParamPerms := { numFixed := 0, perms := #[#[none]], revDeps := #[#[]] } }
+  -- 5a: divergent k+1 structural `_unsafe_rec` + genuine `Nat.rec` + genuine `eq_def`
+  let mkCase f := mkApp4 (mkConst ``Nat.casesOn [Level.one]) (Expr.lam `_ natTy natTy .default)
+    (.bvar 0) (mkNatLit 0) (Expr.lam `k natTy (Expr.app (mkConst f) (Expr.app (mkConst ``Nat.succ) (.bvar 0))) .default)
+  mkUR `R2P05UnsafeRec.divK1._unsafe_rec (Expr.lam `n natTy (mkCase `R2P05UnsafeRec.divK1._unsafe_rec) .default)
+  mkDef `R2P05UnsafeRec.divK1 recB
+  let eqB := mkApp3 (mkConst ``Eq [Level.one]) natTy (Expr.app (mkConst `R2P05UnsafeRec.divK1) (.bvar 0))
+    (mkCase `R2P05UnsafeRec.divK1)
+  let r0 := mkApp2 (mkConst ``Eq.refl [Level.one]) natTy (mkNatLit 0)
+  addDecl (.thmDecl
+    { name := `R2P05UnsafeRec.divK1.eq_def, levelParams := [],
+      type := Expr.forallE `n natTy eqB .default,
+      value := Expr.lam `n natTy (mkApp4 (mkConst ``Nat.casesOn [Level.zero]) (Expr.lam `x natTy eqB .default)
+        (.bvar 0) r0 (Expr.lam `k natTy r0 .default)) .default })
+  addSt `R2P05UnsafeRec.divK1
+  -- 5b: spoofed `WF.eqnInfoExt` pointing to unrelated `realWF`
+  mkUR `R2P05UnsafeRec.fakeWF._unsafe_rec evil
+  mkDef `R2P05UnsafeRec.fakeWF (Expr.lam `n natTy (.bvar 0) .default)
+  if let some wi := Elab.WF.eqnInfoExt.find? (← getEnv) `R2P05UnsafeRec.realWF then
+    modifyEnv fun e => Elab.WF.eqnInfoExt.insert e `R2P05UnsafeRec.fakeWF
+      { wi with declName := `R2P05UnsafeRec.fakeWF, declNames := #[`R2P05UnsafeRec.fakeWF] }
+  -- 5c: structural `_unsafe_rec` calling `selfC n` directly
+  mkDef `R2P05UnsafeRec.selfC recB
+  mkUR `R2P05UnsafeRec.selfC._unsafe_rec (Expr.lam `n natTy (Expr.app (mkConst `R2P05UnsafeRec.selfC) (.bvar 0)) .default)
+  let sA := Expr.app (mkConst `R2P05UnsafeRec.selfC) (.bvar 0)
+  addDecl (.thmDecl
+    { name := `R2P05UnsafeRec.selfC.eq_def, levelParams := [],
+      type := Expr.forallE `n natTy (mkApp3 (mkConst ``Eq [Level.one]) natTy sA sA) .default,
+      value := Expr.lam `n natTy (mkApp2 (mkConst ``Eq.refl [Level.one]) natTy sA) .default })
+  addSt `R2P05UnsafeRec.selfC
+  -- 5d: `debug.skipKernelTC`-forged Structural `eq_def`
+  mkDef `R2P05UnsafeRec.badEq recB; mkUR `R2P05UnsafeRec.badEq._unsafe_rec evil
+  let bEq := mkApp3 (mkConst ``Eq [Level.one]) natTy (Expr.app (mkConst `R2P05UnsafeRec.badEq) (.bvar 0))
+    (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 999))
+  withOptions (fun o => o.setBool `debug.skipKernelTC true) do
+    addDecl (.thmDecl
+      { name := `R2P05UnsafeRec.badEq.eq_def, levelParams := [],
+        type := Expr.forallE `n natTy bEq .default, value := Expr.lam `n natTy r0 .default })
+  addSt `R2P05UnsafeRec.badEq
+theorem divK1_one : divK1 1 = 0 := rfl
+theorem fakeWF_zero : fakeWF 0 = 0 := rfl
+theorem selfC_zero : selfC 0 = 0 := rfl
+theorem badEq_zero : badEq 0 = 0 := rfl
+end R2P05UnsafeRec
+""")
+            for tag, mod, const, needle in [
+                ("p0_1_direct_ur", "R2P01DirectUR", "caller_true", "direct _unsafe_rec"),
+                ("p0_2_aux_lam", "R2P02AuxLcnf", "R2P02AuxLcnf.callerLam_zero", "baked IR mismatch"),
+                ("p0_2_aux_closed", "R2P02AuxLcnf", "R2P02AuxLcnf.helperClosed_eq", "baked IR mismatch"),
+                ("p0_3_sig_ret", "R2P03ImpureSig", "R2P03ImpureSig.callerRet_zero", "baked IR mismatch"),
+                ("p0_3_sig_borrow", "R2P03ImpureSig", "R2P03ImpureSig.callerBor_zero", "baked IR mismatch"),
+                ("p0_4_ctor_idx", "R2P04NonRecomp", "R2P04NonRecomp.callerCtor_a", "forged LCNF ext entry"),
+                ("p0_4_ctor_impl", "R2P04NonRecomp", "R2P04NonRecomp.callerImpl_a", "baked IR mismatch"),
+                ("p0_4_thm_ext", "R2P04NonRecomp", "R2P04NonRecomp.usesMyThm", "forged LCNF ext entry"),
+                ("p0_5_div_k1", "R2P05UnsafeRec", "R2P05UnsafeRec.divK1_one", "shadowing _unsafe_rec"),
+                ("p0_5_spoof_wf", "R2P05UnsafeRec", "R2P05UnsafeRec.fakeWF_zero", "shadowing _unsafe_rec"),
+                ("p0_5_self_c", "R2P05UnsafeRec", "R2P05UnsafeRec.selfC_zero", "shadowing _unsafe_rec"),
+                ("p0_5_skip_tc_eq", "R2P05UnsafeRec", "R2P05UnsafeRec.badEq_zero", "kernel replay failed"),
+            ]:
+                with self.subTest(r157_r2=tag):
+                    res = self._r157_audit(d, env, f"GROUP r157_r2_{tag}\n{mod} {const}\n")
+                    self.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
+                    self.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
 
 
 if __name__ == "__main__":
