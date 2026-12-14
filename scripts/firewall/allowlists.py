@@ -143,8 +143,6 @@ PURITY_SPEC_TOP_END_RE = re.compile(
 
 # Exact per-file `[P-Spec]` grandfather ceilings (`0` new files permitted; shrink-only).
 _PURITY_SPEC_GF_SPEC = """\
-Examples/Arisca/Spec/Module: arisca_full_solve_and_check_aig
-Examples/Cec/Witness/Spec: Core
 Examples/Kissat/Spec: Analyze=13 Arena=6 ArrSet=41 Compact=25 Config=36 Congruence=3 Deduce=10
   Dense=25 Dimacs=20 DimacsDoc=50 Eliminate=17 Extend=13 Float64=5 Forward=19 HdrFrame=5 Heap=10
   Learn=11 Lucky=11 Minimize=14 PropSearch=19 Reduce=12 Search=23 Sweep=42 Tiers=7 Transitive=11

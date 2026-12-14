@@ -85,7 +85,7 @@ public theorem cert :
   have hEval := dep_has "bv_eval_program" hDeps (List.mem_of_getElem? (i := 3) rfl)
     (fun _ _ _ _ _ h => h)
   have hArisca := dep_has "arisca_full_solve_and_check_aig" hDeps
-    (List.mem_of_getElem? (i := 4) rfl) ariscaFullSolveAndCheckAigSpec_xfree
+    (List.mem_of_getElem? (i := 4) rfl) (by xfree)
   have hCheck := own_has hOwn 0 rfl
   have hRetry := own_has hOwn 1 rfl
   have hFill := own_has hOwn 2 rfl

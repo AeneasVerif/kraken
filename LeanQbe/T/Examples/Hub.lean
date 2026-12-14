@@ -663,7 +663,6 @@ public import LeanQbe.T.Examples.Cec.Witness.Proofs.Model
 public import LeanQbe.T.Examples.Cec.Witness.Proofs.RunFrames
 public import LeanQbe.T.Examples.Cec.Witness.Spec.Core
 public import LeanQbe.T.Examples.Cec.Witness.Spec.HdrRecord
-public import LeanQbe.T.Examples.Cec.Witness.Spec.Model
 public import LeanQbe.T.Examples.Cec.Witness.Spec.Stages
 public import LeanQbe.T.Examples.Cec.Witness.Src.Check
 public import LeanQbe.T.Examples.Cec.Witness.Src.Header
