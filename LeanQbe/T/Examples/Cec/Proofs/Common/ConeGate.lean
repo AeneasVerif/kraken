@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.Spec.Core
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 
 /-!
 # Shared Gate-Word, `ConePartialMap` & Substitution Helpers (`Cec.Proofs.Common.ConeGate`)

@@ -5,10 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.Spec.Core
-public import LeanQbe.T.Examples.Cec.Spec.Header.Base
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.Base
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base
-public import LeanQbe.T.Examples.Cec.Spec.Driver.Base
+public import LeanQbe.T.Examples.Cec.Spec.Header
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena

@@ -4,11 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_cone_refute_kissat
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_cone_dimacs_bytes
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_write_cone_dimacs
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_init_kitten
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx

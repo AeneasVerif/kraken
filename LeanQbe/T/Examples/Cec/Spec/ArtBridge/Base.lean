@@ -7,9 +7,7 @@ module
 public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Examples.Cec.Model.CutArt
 public import LeanQbe.T.Examples.Cec.Spec.Core
-public import LeanQbe.T.Examples.Cec.Spec.Header.Base
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base
-public import LeanQbe.T.Examples.Cec.Spec.Driver.Base
+public import LeanQbe.T.Examples.Cec.Spec.Header
 
 /-!
 # Shared Predicates for `Cec.Spec.ArtBridge` (`Spec.ArtBridge.Base`)

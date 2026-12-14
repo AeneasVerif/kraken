@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_assign_cone_vars
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_map_local
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_clear_local
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.ConeGate

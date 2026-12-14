@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_check_bytes
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_init_ctx
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_run_ctx
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.Src.Driver
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Logic.FrameCalc

@@ -4,17 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_check_equiv_art_cut_aux
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_pairs
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_map_cut
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_build_cone
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_aux
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_aux_olits
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_targets
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_commit
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_read_cone
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_clear_local
+public import LeanQbe.T.Examples.Cec.Spec.ArtBridge
+public import LeanQbe.T.Examples.Cec.Spec.Header
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Arisca.Spec.Module.arisca_full_solve_and_check_aig
 public import LeanQbe.T.Examples.Cec.Src.ArtBridge
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
