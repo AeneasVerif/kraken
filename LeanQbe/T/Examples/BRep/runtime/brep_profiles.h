@@ -191,7 +191,8 @@ u64 brep_make_mirror_plane_nf(BrepCtx *ctx,
  *   q in {3, 6, 12}  -> BREP_NF_SQRT3       (deg 2)
  *   q = 24           -> BREP_NF_SQRT2_SQRT3 (deg 4)
  *   General q (5, 7, 9, 10, 11, 13, 14, 15, 16, 17, 18, 20, 21, 22, 26, 28,
- *              30, 32, 34, 36, 40, 42, 44, 48, 52, 56, 60, 64, 72, 80, 84, 96)
+ *              30, 32, 34, 36, 40, 42, 44, 48, 52, 56, 60, 64, 68, 72, 80, 84,
+ *              96, 120)
  *                    -> BREP_NF_PRIMITIVE  (exact irreducible minpoly of tan(pi/q))
  * Returns BREP_ERR_UNSUPPORTED if required algebraic degree exceeds 16. */
 u64 brep_init_cyclotomic_field(BrepNumField *nf_out, u32 q,

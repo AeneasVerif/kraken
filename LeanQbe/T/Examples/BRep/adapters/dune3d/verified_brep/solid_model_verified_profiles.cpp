@@ -1174,13 +1174,15 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_polar_array(
         return nullptr;
     }
 
-    /* Snap offset_angle/360 and delta_angle/360 to exact small-denominator rationals (den <= 96) */
+    /* Snap offset_angle/360 and delta_angle/360 to exact small-denominator rationals (den <= 96),
+     * reducing num_out modulo q to guarantee 0 <= num_out < q <= 96 (prevents i32 overflow). */
     auto snap_turn_frac = [](double deg, i64 &num_out, i64 &den_out) -> bool {
         const double turns = deg / 360.0;
         for (i64 q = 1; q <= 96; q++) {
             const double p_d = std::round(turns * (double)q);
-            if (std::abs(turns - p_d / (double)q) < 1e-6 && std::abs(p_d) < 1e9) {
-                num_out = (i64)std::llround(p_d);
+            if (std::abs(turns - p_d / (double)q) < kSnapTol && std::abs(p_d) < 1e9) {
+                const i64 p = (i64)std::llround(p_d);
+                num_out = ((p % q) + q) % q;
                 den_out = q;
                 return true;
             }
@@ -1242,20 +1244,35 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_polar_array(
                                        stp_num, angle_den, BREP_ARRAY_AUTO_UNION);
     }
     else {
-        /* Shared non-Q parent face frame: embed source into frame.nf and rotate around exact unit axis column 2 */
+        /* Shared non-Q parent face frame: lift source into join(src_sh.nf, frame.nf) and explicitly
+         * embed BOTH `frame.origin` and unit axis `frame.rot[*][2]` from `&frame.nf` into `&lifted.nf`! */
         BrepShell lifted{};
         u64 lrc = brep_common::lift_shell_to_field(&lifted, &src_sh, &frame.nf);
         if (lrc == BREP_OK) {
-            const u32 d = brep_common::field_deg(&frame.nf);
-            BrepVec3Nf ax_unit{};
+            const u32 d = brep_common::field_deg(&lifted.nf);
+            BrepVec3Nf ax_orig{}, ax_unit{};
+            nfe_init(&ax_orig.x, d);
+            nfe_init(&ax_orig.y, d);
+            nfe_init(&ax_orig.z, d);
             nfe_init(&ax_unit.x, d);
             nfe_init(&ax_unit.y, d);
             nfe_init(&ax_unit.z, d);
-            nfe_copy(&ax_unit.x, &frame.rot[0][2]);
-            nfe_copy(&ax_unit.y, &frame.rot[1][2]);
-            nfe_copy(&ax_unit.z, &frame.rot[2][2]);
-            rc = brep_make_polar_array_nf(&ctx, &feature_sh, &lifted, &frame.origin, &ax_unit, (u32)count, off_num,
-                                          stp_num, angle_den, BREP_ARRAY_AUTO_UNION);
+            const bool emb_ok = nfe_embed_field(&ax_orig.x, &lifted.nf, &frame.origin.x, &frame.nf)
+                                && nfe_embed_field(&ax_orig.y, &lifted.nf, &frame.origin.y, &frame.nf)
+                                && nfe_embed_field(&ax_orig.z, &lifted.nf, &frame.origin.z, &frame.nf)
+                                && nfe_embed_field(&ax_unit.x, &lifted.nf, &frame.rot[0][2], &frame.nf)
+                                && nfe_embed_field(&ax_unit.y, &lifted.nf, &frame.rot[1][2], &frame.nf)
+                                && nfe_embed_field(&ax_unit.z, &lifted.nf, &frame.rot[2][2], &frame.nf);
+            if (emb_ok) {
+                rc = brep_make_polar_array_nf(&ctx, &feature_sh, &lifted, &ax_orig, &ax_unit, (u32)count, off_num,
+                                              stp_num, angle_den, BREP_ARRAY_AUTO_UNION);
+            }
+            else {
+                rc = BREP_ERR_UNSUPPORTED;
+            }
+            nfe_clear(&ax_orig.x);
+            nfe_clear(&ax_orig.y);
+            nfe_clear(&ax_orig.z);
             nfe_clear(&ax_unit.x);
             nfe_clear(&ax_unit.y);
             nfe_clear(&ax_unit.z);

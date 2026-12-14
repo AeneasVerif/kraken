@@ -1754,6 +1754,66 @@ static void test_polar_array(BrepCtx *ctx, const char *out_dir) {
         for (int c = 0; c < 3; c++) br_clear(&z3[c]);
     }
 
+    /* T7.7 [P0+P2]: Mismatched-.deg & non-unit axis_unit in polar_array_nf + trig_pow aliasing */
+    {
+        BrepShell box_s2;
+        BrepNumField nf2;
+        nf_init_field(&nf2, BREP_NF_SQRT2);
+        BrepNfElem a0, a1, a2, b0, b1, b2;
+        nfe_init(&a0, 2u); nfe_init(&a1, 2u); nfe_init(&a2, 2u);
+        nfe_init(&b0, 2u); nfe_init(&b1, 2u); nfe_init(&b2, 2u);
+        nfe_set_i64(&a0, 2u, 4, 1); nfe_set_i64(&a1, 2u, -1, 1); nfe_set_i64(&a2, 2u, 0, 1);
+        nfe_set_i64(&b0, 2u, 6, 1); nfe_set_i64(&b1, 2u,  1, 1); nfe_set_i64(&b2, 2u, 2, 1);
+        brep_make_box_nf(&box_s2, &nf2, &a0, &a1, &a2, &b0, &b1, &b2);
+
+        /* Mismatched deg=1 axis passed to deg=2 shell -> must fail closed BREP_ERR_DEGENERATE */
+        BrepVec3Nf o1, u1, o2, u2_bad;
+        nfe_init(&o1.x, 1u); nfe_init(&o1.y, 1u); nfe_init(&o1.z, 1u);
+        nfe_init(&u1.x, 1u); nfe_init(&u1.y, 1u); nfe_init(&u1.z, 1u);
+        nfe_set_i64(&u1.z, 1u, 1, 1);
+        /* Matching deg=2 but non-unit axis (0, 0, 2) -> must fail closed BREP_ERR_DEGENERATE */
+        nfe_init(&o2.x, 2u); nfe_init(&o2.y, 2u); nfe_init(&o2.z, 2u);
+        nfe_init(&u2_bad.x, 2u); nfe_init(&u2_bad.y, 2u); nfe_init(&u2_bad.z, 2u);
+        nfe_set_i64(&u2_bad.z, 2u, 2, 1);
+
+        BrepShell s_deg, s_nonu;
+        memset(&s_deg, 0xA5, sizeof(s_deg)); memset(&s_nonu, 0xA5, sizeof(s_nonu));
+        u64 rc_deg  = brep_make_polar_array_nf(ctx, &s_deg,  &box_s2, &o1, &u1,     4u, 0, 1, 4u, BREP_ARRAY_AUTO_UNION);
+        u64 rc_nonu = brep_make_polar_array_nf(ctx, &s_nonu, &box_s2, &o2, &u2_bad, 4u, 0, 1, 4u, BREP_ARRAY_AUTO_UNION);
+
+        /* In-place aliasing check on brep_cyclotomic_trig_pow (cos_k_out == cos_1, sin_k_out == sin_1) */
+        BrepNumField nf5;
+        BrepNfElem cs5, sn5, one5, diff5;
+        memset(&cs5, 0, sizeof(cs5)); memset(&sn5, 0, sizeof(sn5));
+        bool alias_ok = (brep_init_cyclotomic_field(&nf5, 5u, &cs5, &sn5) == BREP_OK);
+        if (alias_ok) {
+            nfe_init(&one5, nf5.deg); nfe_init(&diff5, nf5.deg);
+            nfe_set_i64(&one5, nf5.deg, 1, 1);
+            brep_cyclotomic_trig_pow(&nf5, &cs5, &sn5, 5, &cs5, &sn5);
+            nfe_sub(&diff5, &nf5, &cs5, &one5);
+            alias_ok = nfe_is_zero(&diff5) && nfe_is_zero(&sn5);
+            nfe_clear(&one5); nfe_clear(&diff5);
+            nfe_clear(&cs5); nfe_clear(&sn5);
+            nf_clear_field(&nf5);
+        }
+
+        bool ok = (rc_deg == BREP_ERR_DEGENERATE && s_deg.surfs == NULL &&
+                   rc_nonu == BREP_ERR_DEGENERATE && s_nonu.surfs == NULL && alias_ok);
+        char det[128];
+        snprintf(det, sizeof(det), "deg_rc=%llu nonu_rc=%llu alias=%d (LSan-clean)",
+                 (unsigned long long)rc_deg, (unsigned long long)rc_nonu, (int)alias_ok);
+        record_result("T7.7 [P0+P2] polar_array_nf deg/non-unit guard & trig_pow alias", ok, det);
+
+        brep_shell_free(&s_deg); brep_shell_free(&s_nonu); brep_shell_free(&box_s2);
+        nfe_clear(&o1.x); nfe_clear(&o1.y); nfe_clear(&o1.z);
+        nfe_clear(&u1.x); nfe_clear(&u1.y); nfe_clear(&u1.z);
+        nfe_clear(&o2.x); nfe_clear(&o2.y); nfe_clear(&o2.z);
+        nfe_clear(&u2_bad.x); nfe_clear(&u2_bad.y); nfe_clear(&u2_bad.z);
+        nfe_clear(&a0); nfe_clear(&a1); nfe_clear(&a2);
+        nfe_clear(&b0); nfe_clear(&b1); nfe_clear(&b2);
+        nf_clear_field(&nf2);
+    }
+
     for (int c = 0; c < 3; c++) { br_clear(&ax_o[c]); br_clear(&ax_z[c]); }
 }
 

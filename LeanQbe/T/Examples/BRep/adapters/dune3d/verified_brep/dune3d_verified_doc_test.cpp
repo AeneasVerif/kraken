@@ -1508,6 +1508,115 @@ int main(int argc, char **argv)
         }
     }
 
+    /* =====================================================================
+     * TEST 12d [P0 Regression]: Same-Body Shared-Face Mixed-NF GroupPolarArray
+     *   Body A: 45-deg beveled wedge (`nf = Q`, beveled face `frame.nf = Q(sqrt(2))` deg 2)
+     *   Body B: 60-deg revolved sector (`src_sh.nf = Q(sqrt(3))` deg 2)
+     *   Same-body GroupPolarArray on Body A's 45-deg face (`wp_45`) ->
+     *   `lifted.nf = Q(sqrt(2)+sqrt(3))` (deg 4) != `frame.nf` (deg 2)!
+     *   Exercises explicit `nfe_embed_field` of BOTH `ax_orig` and `ax_unit` into `lifted.nf`!
+     * ===================================================================== */
+    std::cout << "\n=== TEST 12d: Same-Body Shared-Face Mixed-NF GroupPolarArray (Q(sqrt2) x Q(sqrt3)) ===\n";
+    {
+        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
+        Document doc;
+        auto &ref = doc.get_reference_group();
+        UUID xy = ref.get_workplane_xy_uuid();
+        UUID zx = ref.get_workplane_zx_uuid();
+
+        /* Body A: 45-deg beveled wedge (base_vol = 1752.0) */
+        UUID sk_w = doc.get_groups_sorted().back()->m_uuid;
+        doc.get_group(sk_w).m_name = "Sketch Wedge12d";
+        add_poly_lines(doc, sk_w, xy, {{0, 0}, {14, 0}, {14, 4}, {4, 14}, {0, 14}});
+        auto &ex_w = doc.insert_group<GroupExtrude>(UUID::random(), sk_w);
+        ex_w.m_name = "Wedge 12d";
+        ex_w.m_wrkpl = xy;
+        ex_w.m_source_group = sk_w;
+        ex_w.m_dvec = {0, 0, 12};
+
+        /* Body B: 60-deg revolved cylinder sector (`src_sh.nf = Q(sqrt(3))`, vol = pi*(2^2 - 1^2)*2 / 6 = pi) */
+        auto &sk_s = doc.insert_group<GroupSketch>(UUID::random(), ex_w.m_uuid);
+        sk_s.m_name = "Sketch Rev60 Seed";
+        sk_s.m_body.emplace();
+        sk_s.m_body->m_name = "Body Rev60 Seed";
+        sk_s.m_active_wrkpl = zx;
+        add_rect_lines(doc, sk_s.m_uuid, zx, 14.0, 2.0, 16.0, 3.0); /* u=z in [14,16], v=r in [2,3] */
+
+        auto &rev_s = doc.insert_group<GroupRevolve>(UUID::random(), sk_s.m_uuid);
+        rev_s.m_name = "Rev60 Seed";
+        rev_s.m_wrkpl = zx;
+        rev_s.m_source_group = sk_s.m_uuid;
+        rev_s.m_normal = xy;
+        rev_s.m_origin = {xy, 1};
+        rev_s.m_angle = 60.0;
+
+        /* Attach workplane directly onto Body A's 45-deg beveled face x + y = 18 -> frame.nf = Q(sqrt(2))! */
+        const double inv_s2 = 1.0 / std::sqrt(2.0);
+        const glm::dvec3 wu_45{-inv_s2, inv_s2, 0.0};
+        const glm::dvec3 wv_45{0.0, 0.0, 1.0};
+        const glm::dvec3 wn_45{inv_s2, inv_s2, 0.0};
+
+        auto &sk_wp = doc.insert_group<GroupSketch>(UUID::random(), rev_s.m_uuid);
+        sk_wp.m_name = "Sketch Bevel Frame";
+        sk_wp.m_body.emplace();
+        sk_wp.m_body->m_name = "Body Bevel Polar";
+        auto &wp_45 = doc.add_entity<EntityWorkplane>(UUID::random());
+        wp_45.m_group = sk_wp.m_uuid;
+        wp_45.m_origin = {9.0, 9.0, 6.0};
+        wp_45.m_normal = glm::normalize(glm::quat_cast(glm::dmat3(wu_45, wv_45, wn_45)));
+        wp_45.m_size = {20.0, 20.0};
+        sk_wp.m_active_wrkpl = wp_45.m_uuid;
+
+        /* First put the 45-deg wedge into this body so `last_v` provides the shared 45-deg face! */
+        auto &ex_w2 = doc.insert_group<GroupExtrude>(UUID::random(), sk_wp.m_uuid);
+        ex_w2.m_name = "Wedge SameBody";
+        ex_w2.m_wrkpl = xy;
+        ex_w2.m_source_group = sk_w;
+        ex_w2.m_dvec = {0, 0, 12};
+
+        /* Same-body GroupPolarArray on wp_45 (`frame.nf = Q(sqrt(2))`) of `rev_s` (`src_sh.nf = Q(sqrt(3))`)! */
+        auto &pa_mix = doc.insert_group<GroupPolarArray>(UUID::random(), ex_w2.m_uuid);
+        pa_mix.m_name = "Polar SharedFace MixedNF";
+        pa_mix.m_active_wrkpl = wp_45.m_uuid;
+        pa_mix.m_center = {0, 0};
+        pa_mix.m_sources = GroupReplicate::Sources::BODY;
+        pa_mix.m_source_group = rev_s.m_uuid;
+        pa_mix.m_operation = IGroupSolidModel::Operation::UNION;
+        pa_mix.m_count = 2;
+        pa_mix.m_delta_angle = 180.0;
+
+        doc.set_group_generate_pending(ref.m_uuid);
+        doc.update_pending();
+
+        const fs::path doc12d_path = out_dir / "test12d_mixed_nf_polar.d3ddoc";
+        save_doc(doc, doc12d_path);
+
+        const auto *sv = dynamic_cast<const SolidModelVerified *>(pa_mix.get_solid_model());
+        const double exp_v_rev = M_PI * (9.0 - 4.0) * 2.0 / 6.0; /* (5/3)*pi */
+        const double exp_v12d = (14.0 * 14.0 - 0.5 * 10.0 * 10.0) * 12.0 + 2.0 * exp_v_rev;
+
+        setenv("DUNE3D_VERIFIED_BREP", "0", 1);
+        Document do_ = Document::new_from_file(doc12d_path);
+        const auto *go = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(do_, "Polar SharedFace MixedNF"));
+        const double occ_v =
+                (go && go->get_solid_model()) ? compute_occ_volume(go->get_solid_model()->get_occ_shape_acc()) : 0.0;
+
+        check(sv != nullptr && sv->m_stats.used_shared_face_frame && sv->m_stats.cert_rc == (int)BREP_OK
+                      && sv->m_stats.x64_watertight_ok && sv->m_stats.naked_edges == 0
+                      && sv->m_shell_acc.nf.kind == BREP_NF_SQRT2_SQRT3 && sv->m_shell_acc.nf.deg == 4u,
+              "Test12d [P0] shared-face Q(sqrt2) x Q(sqrt3) -> Q(sqrt2+sqrt3) deg=4 polar array CERT OK");
+        if (sv) {
+            check(std::abs(sv->m_stats.exact_volume - exp_v12d) < 1e-2
+                          && std::abs(sv->m_stats.exact_volume - occ_v) < 1e-2,
+                  "Test12d exact volume matches analytic & OCCT (" + std::to_string(sv->m_stats.exact_volume) + " vs "
+                          + std::to_string(occ_v) + ")");
+            const TopoDS_Shape &bridged = sv->get_occ_shape_acc();
+            BRepCheck_Analyzer an(bridged);
+            check(!bridged.IsNull() && an.IsValid() && std::abs(compute_occ_volume(bridged) - exp_v12d) < 0.05,
+                  "Test12d OCCT interop bridge valid (BRepCheck OK)");
+        }
+    }
+
     std::cout << "\n=== TOTAL LIVE VERIFIED x86-64 CALLS: " << SolidModelVerified::total_verified_x64_calls()
               << " ===\n";
     if (g_failures == 0) {

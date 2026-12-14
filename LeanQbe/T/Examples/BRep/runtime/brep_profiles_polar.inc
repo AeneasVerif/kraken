@@ -226,10 +226,11 @@ static void prof_pq_neg_var(ProfPolyQ *out, const ProfPolyQ *in) {
 static bool prof_pq_double_angle(ProfPolyQ *out, const ProfPolyQ *in) {
     if (in->deg < 0 || 2 * in->deg > PROF_CYC_POLY_MAX) return false;
     i32 d = in->deg;
-    ProfPolyQ f_num, f_den, p_num[PROF_CYC_POLY_MAX + 1], p_den[PROF_CYC_POLY_MAX + 1];
-    ProfPolyQ prod, acc;
+    ProfPolyQ f_num, f_den, prod, acc;
     prof_pq_init(&f_num); prof_pq_init(&f_den);
     prof_pq_init(&prod); prof_pq_init(&acc);
+    ProfPolyQ *p_num = (ProfPolyQ *)prof_xcalloc((size_t)(d + 1), sizeof(ProfPolyQ));
+    ProfPolyQ *p_den = (ProfPolyQ *)prof_xcalloc((size_t)(d + 1), sizeof(ProfPolyQ));
     for (i32 k = 0; k <= d; k++) { prof_pq_init(&p_num[k]); prof_pq_init(&p_den[k]); }
 
     /* f_num = 2*t, f_den = 1 - t^2 */
@@ -261,6 +262,7 @@ static bool prof_pq_double_angle(ProfPolyQ *out, const ProfPolyQ *in) {
 
     br_clear(&term);
     for (i32 k = 0; k <= d; k++) { prof_pq_clear(&p_num[k]); prof_pq_clear(&p_den[k]); }
+    free(p_num); free(p_den);
     prof_pq_clear(&f_num); prof_pq_clear(&f_den);
     prof_pq_clear(&prod); prof_pq_clear(&acc);
     return ok;
@@ -277,7 +279,7 @@ static bool prof_odd_tan_minpoly(u32 m, ProfPolyQ *M_out) {
             divs[n_div++] = d;
         }
     }
-    ProfPolyQ qpolys[32];
+    ProfPolyQ *qpolys = (ProfPolyQ *)prof_xcalloc((size_t)n_div, sizeof(ProfPolyQ));
     for (u32 i = 0u; i < n_div; i++) prof_pq_init(&qpolys[i]);
 
     /* divs[0] == 1 -> Q_1(t) = t */
@@ -303,6 +305,7 @@ static bool prof_odd_tan_minpoly(u32 m, ProfPolyQ *M_out) {
     if (ok) prof_pq_copy(M_out, &qpolys[n_div - 1u]);
     prof_pq_clear(&c_tmp); prof_pq_clear(&s_tmp);
     for (u32 i = 0u; i < n_div; i++) prof_pq_clear(&qpolys[i]);
+    free(qpolys);
     return ok;
 }
 
@@ -318,7 +321,7 @@ static bool prof_quad_odd_tan_minpoly(u32 m, ProfPolyQ *M_out) {
             divs[n_div++] = d;
         }
     }
-    ProfPolyQ mpolys[32];
+    ProfPolyQ *mpolys = (ProfPolyQ *)prof_xcalloc((size_t)n_div, sizeof(ProfPolyQ));
     for (u32 i = 0u; i < n_div; i++) prof_pq_init(&mpolys[i]);
 
     /* divs[0] == 1 -> M_4(t) = t - 1 */
@@ -368,6 +371,7 @@ static bool prof_quad_odd_tan_minpoly(u32 m, ProfPolyQ *M_out) {
     prof_pq_clear(&c_tmp); prof_pq_clear(&s_tmp);
     prof_pq_clear(&f_tmp); prof_pq_clear(&div_tmp);
     for (u32 i = 0u; i < n_div; i++) prof_pq_clear(&mpolys[i]);
+    free(mpolys);
     return ok;
 }
 
@@ -592,10 +596,13 @@ void brep_cyclotomic_trig_pow(const BrepNumField *nf,
                               i32 k,
                               BrepNfElem *cos_k_out, BrepNfElem *sin_k_out) {
     u32 d = nf->deg;
-    nfe_set_i64(cos_k_out, d, 1, 1);
-    nfe_set_i64(sin_k_out, d, 0, 1);
-    if (k == 0) return;
+    if (k == 0) {
+        nfe_set_i64(cos_k_out, d, 1, 1);
+        nfe_set_i64(sin_k_out, d, 0, 1);
+        return;
+    }
 
+    /* Read inputs into locals BEFORE writing outputs so aliasing (e.g. cos_k_out == cos_1) is 100% safe! */
     bool neg = (k < 0);
     u32 e = neg ? (u32)(-(i64)k) : (u32)k;
 
@@ -846,7 +853,10 @@ u64 brep_make_polar_array_rat(BrepCtx *ctx,
         rc = brep_shell_transform_field(&copy_j, src, &work_nf, R, &tj);
         if (rc != BREP_OK) {
             brep_shell_free(&copy_j);
-            if (has_acc) brep_shell_free(&acc);
+            if (has_acc) {
+                brep_shell_free(&acc);
+                has_acc = false;
+            }
             break;
         }
         for (u32 fi = 0u; fi < copy_j.n_faces; fi++) {
@@ -921,7 +931,10 @@ u64 brep_make_polar_array_nf(BrepCtx *ctx,
                              u64 flags) {
     if (out) memset(out, 0, sizeof(*out));
     if (!out || !src || !axis_origin || !axis_unit ||
-        count == 0u || angle_den == 0u || src->n_faces == 0u) {
+        count == 0u || angle_den == 0u || src->n_faces == 0u ||
+        axis_origin->x.deg != src->nf.deg || axis_origin->y.deg != src->nf.deg ||
+        axis_origin->z.deg != src->nf.deg || axis_unit->x.deg != src->nf.deg ||
+        axis_unit->y.deg != src->nf.deg || axis_unit->z.deg != src->nf.deg) {
         return BREP_ERR_DEGENERATE;
     }
 
@@ -1039,7 +1052,10 @@ u64 brep_make_polar_array_nf(BrepCtx *ctx,
         rc = brep_shell_transform_field(&copy_j, src, &work_nf, R, &tj);
         if (rc != BREP_OK) {
             brep_shell_free(&copy_j);
-            if (has_acc) brep_shell_free(&acc);
+            if (has_acc) {
+                brep_shell_free(&acc);
+                has_acc = false;
+            }
             break;
         }
         for (u32 fi = 0u; fi < copy_j.n_faces; fi++) {
