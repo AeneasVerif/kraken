@@ -4,30 +4,34 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import Lean
 public import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-public meta import Lean
-public meta import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-public meta import LeanQbeTest.T.Lk3aTypeCheckerStaged
+public import LeanQbeTest.T.Lk3aTypeCheckerStagedElab
+public import LeanQbe.T.Spill
+public import LeanQbe.T.Arm64.Targ
+meta import Lean
+meta import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
+meta import LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# AAPCS64 AArch64 Staged Shard Emitter (`Lk3aTypeCheckerArm64Fast`)
+# AAPCS64 AArch64 Staged Shard Emitter (`Lk3aTypeCheckerArm64Elab`)
 
 Strictly AArch64 isolated (`0` X64/`Amd64` imports) shard emitter using
-`Lk3aTypeCheckerStaged.{tcShardOf, emitTcEarlyOpt, emitTcPathCondTree}` and `lkTcArm64Isa`
+`Lk3aTypeCheckerStagedElab.{tcShardOf, emitTcEarlyOpt, emitTcPathCondTree}` and `lkTcArm64Isa`
 (`postPair? := none`, zero-cost `hpost := Eq.refl`) across balanced shards `S0..S11`.
 -/
 
 set_option autoImplicit false
 
-namespace LeanQbeTest.T.Lk3aTypeCheckerArm64Fast
+namespace LeanQbeTest.T.Lk3aTypeCheckerArm64Elab
 
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Arm64
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 open LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-open LeanQbeTest.T.Lk3aTypeCheckerStaged
+open LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 
-#eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk3aTypeCheckerArm64Fast"
+#eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk3aTypeCheckerArm64Elab"
 
 public section
 
@@ -287,7 +291,7 @@ def emitTcArm64ShardFast (shardIdx : Nat) : Lean.Elab.Command.CommandElabM Unit 
           let (m5eC, hM5e, _) ← emitTcPathCondTree (pfx ++ `pc5e) lAs lAsE lRsE tfMidTy m5dC m5d
           let hM5f ← addTcPrivEq (pfx ++ `hm5f) tfMidTy
             (appF ``stagedDceO2 lAsE lRsE (appF ``OptFlatValue.foldFlat lAsE lRsE m5eC)) m5fC
-          pure <| Lean.mkAppN (Lean.mkConst ``tcArm64MidStageTablesEqClean)
+          pure <| Lean.mkAppN (Lean.mkConst ``tcMidStageTablesEqClean)
             #[ltE, efC, m0C, m1C, m2aC, m2bC, m2C, m3aC, m3bC, m3C, m4aC, m4C, m5aC, m5bC, m5cC,
               m5dC, m5eC, m5fC, m5C,
               Lean.mkConst hM0, Lean.mkConst hM1, Lean.mkConst hM2a, Lean.mkConst hM2b,
@@ -336,13 +340,13 @@ def emitTcArm64ShardFast (shardIdx : Nat) : Lean.Elab.Command.CommandElabM Unit 
               (Lean.mkAppN (Lean.mkConst ``OptFlatCfg.dcePWithFlat)
                 #[Lean.mkConst ``Bool.true, Lean.mkConst ``Bool.false, Lean.mkNatLit 0,
                   lAsE, lRsE, m5dC]) m5fC
-            pure <| Lean.mkAppN (Lean.mkConst ``tcArm64LateTailCleanMedEq)
+            pure <| Lean.mkAppN (Lean.mkConst ``tcLateTailCleanMedEq)
               #[lAsE, lRsE, m5cC, m5d0C, m5dC, m5fC, Lean.mkConst hG, Lean.mkConst hP,
                 Lean.mkConst hD0, Lean.mkConst hD, Lean.mkConst hF]
           else
             Lean.mkConst <$> addTcPrivEq (pfx ++ `hm5f) tfMidTy
               (appF ``lateTailCleanFlat lAsE lRsE m5cC) m5fC
-          pure <| Lean.mkAppN (Lean.mkConst ``tcArm64MidStageTablesEq)
+          pure <| Lean.mkAppN (Lean.mkConst ``tcMidStageTablesEq)
             #[ltE, efC, m0C, m1C, m2aC, m2bC, m2C, m3aC, m3bC, m3C, m4aC, m4C, m5aC, m5bC, m5cC,
               m5fC, m5C,
               Lean.mkConst hM0, Lean.mkConst hM1, Lean.mkConst hM2a, Lean.mkConst hM2b,
@@ -382,9 +386,9 @@ def emitTcArm64ShardFast (shardIdx : Nat) : Lean.Elab.Command.CommandElabM Unit 
             (Lean.mkAppN (Lean.mkConst ``checkAndBoundExtTables)
               #[isaE, raE, exitsE, nXE, extCE, h0C, extC, nilTblE])
             (Lean.mkApp2 (Lean.mkConst ``Option.some [.zero]) tys.natTy bndNatE)
-          let hMfW := Lean.mkApp4 (Lean.mkConst ``tcArm64MidStageWithTablesNil)
+          let hMfW := Lean.mkApp4 (Lean.mkConst ``tcMidStageWithTablesNil)
             ltE efC mfC (Lean.mkConst hMfNm)
-          let flatPf := Lean.mkAppN (Lean.mkConst ``tcArm64CompileAcycSingle)
+          let flatPf := Lean.mkAppN (Lean.mkConst ``tcCompileAcycSingle)
             #[isaE, ltE, raE, extCE, exitsE, nXE, f0C, efC, mfC, h0C, extC, codeE, codeE, bndNatE,
               Lean.mkConst hWf, Lean.mkConst hEfNm, Lean.mkConst hSupp, hMfW,
               Lean.mkConst hExt, Lean.mkConst hFtbls, Lean.mkConst hLow,
@@ -406,14 +410,14 @@ def emitTcArm64ShardFast (shardIdx : Nat) : Lean.Elab.Command.CommandElabM Unit 
           let meNE := Lean.mkConst (planNs ++ Lean.Name.mkSimple s!"lkTcArm64_f{fi}_me")
           let fbfE := Lean.mkApp3 (Lean.mkConst ``FlatBudgetFn.mk) f0C mfNE meNE
           let fbfsE := InlineMeta.mkListLit .zero (Lean.mkConst ``FlatBudgetFn) [fbfE]
-          let fakeFnE := Lean.mkApp (Lean.mkConst ``tcArm64DummyHltFn)
+          let fakeFnE := Lean.mkApp (Lean.mkConst ``tcDummyHltFn)
             (Lean.mkApp (Lean.mkConst ``TFlatFn.name) f0C)
           let fakeBfnE := Lean.mkApp3 (Lean.mkConst ``BudgetFn.mk) fakeFnE mfNE meNE
           let hBnd ← addTcPrivEq (pfx ++ `hbnd) boolTy
             (Lean.mkAppN (Lean.mkConst ``checkAndBoundBudgetRecExtTables)
               #[isaE, raE, recSigsE, extCE, exitsE, nXE, h0C, extC, nilTblE, fakeBfnE])
             (Lean.mkConst ``Bool.true)
-          let flatPf := Lean.mkAppN (Lean.mkConst ``tcArm64CompileBudgetSingle)
+          let flatPf := Lean.mkAppN (Lean.mkConst ``tcCompileBudgetSingle)
             #[isaE, ltE, raE, recSigsE, extCE, exitsE, nXE, fbfE, efC, mfC, h0C, extC, codeE, codeE,
               Lean.mkConst hWf, Lean.mkConst hEfNm, Lean.mkConst hSupp, Lean.mkConst hMfNm,
               Lean.mkConst hExt, Lean.mkConst hFtbls, Lean.mkConst hLow,
@@ -434,4 +438,4 @@ end
 
 end
 
-end LeanQbeTest.T.Lk3aTypeCheckerArm64Fast
+end LeanQbeTest.T.Lk3aTypeCheckerArm64Elab

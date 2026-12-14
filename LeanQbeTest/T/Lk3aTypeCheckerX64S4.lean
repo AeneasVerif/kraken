@@ -5,7 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbeTest.T.Lk3aTypeCheckerX64Plan
-meta import LeanQbeTest.T.Lk3aTypeCheckerX64Fast
+import LeanQbeTest.T.Lk3aTypeCheckerStagedElab
+meta import LeanQbeTest.T.Lk3aTypeCheckerX64Elab
 
 /-! SysV x86-64 `TypeChecker` staged kernel-check shard `4/12`. -/
 
@@ -15,7 +16,7 @@ public section
 
 namespace LeanQbeTest.T.Lk3aTypeCheckerX64S4
 
-open LeanQbeTest.T.Lk3aTypeCheckerX64Fast
+open LeanQbeTest.T.Lk3aTypeCheckerX64Elab
 
 run_cmd emitTcX64ShardFast 4
 

@@ -23,7 +23,7 @@ meta import LeanQbe.T.MainCertMeta
 meta import LeanQbe.T.MainCertInlineMeta
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-meta import LeanQbeTest.T.Lk3aTypeCheckerStaged
+meta import LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -58,7 +58,7 @@ run_cmd do
   let ns ← Lean.getCurrNamespace
   let planNs := `LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
   let shardNs (fi : Nat) : Lean.Name :=
-    let k := LeanQbeTest.T.Lk3aTypeCheckerStaged.tcShardOf fi
+    let k := LeanQbeTest.T.Lk3aTypeCheckerStagedElab.tcShardOf fi
     `LeanQbeTest.T ++ Lean.Name.mkSimple s!"Lk3aTypeCheckerArm64S{k}"
   let tys := mkCertTypes
   let fnTy := tys.fnTy

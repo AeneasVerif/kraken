@@ -6,9 +6,11 @@ module
 
 public import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
 import LeanQbeTest.T.Lk3aTypeCheckerArm64S10a
+import LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 meta import Lean
+meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-meta import LeanQbeTest.T.Lk3aTypeCheckerStaged
+meta import LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 
 /-! AAPCS64 AArch64 `TypeChecker` staged kernel-check shard `10/12` (`fi = 90`, reusing `S10a`). -/
 
@@ -21,7 +23,7 @@ namespace LeanQbeTest.T.Lk3aTypeCheckerArm64S10
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Arm64
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 open LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-open LeanQbeTest.T.Lk3aTypeCheckerStaged
+open LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 
 run_cmd do
   let ns ← Lean.getCurrNamespace
@@ -210,7 +212,7 @@ run_cmd do
     let mf : TFlatFn := ⟨ef.name, lAs, lRs, m5⟩
     let mfC := Lean.mkConst (← addTcPrivDef (pfx ++ `mf) flatTy
       (Lean.mkApp4 (Lean.mkConst ``TFlatFn.mk) (Lean.toExpr tf.name) lAsE lRsE m5C))
-    let hMfPf := Lean.mkAppN (Lean.mkConst ``tcArm64MidStageTablesEqClean)
+    let hMfPf := Lean.mkAppN (Lean.mkConst ``tcMidStageTablesEqClean)
       #[ltE, efC, m0C, m1C, m2aC, m2bC, m2C, m3aC, m3bC, m3C, m4aC, m4C, m5aC, m5bC, m5cC,
         m5dC, m5eC, m5fC, m5C,
         Lean.mkConst hM0, Lean.mkConst hM1, Lean.mkConst hM2a, Lean.mkConst hM2b,
@@ -244,14 +246,14 @@ run_cmd do
     let meNE := Lean.mkConst (planNs ++ `lkTcArm64_f90_me)
     let fbfE := Lean.mkApp3 (Lean.mkConst ``FlatBudgetFn.mk) f0C mfNE meNE
     let fbfsE := InlineMeta.mkListLit .zero (Lean.mkConst ``FlatBudgetFn) [fbfE]
-    let fakeFnE := Lean.mkApp (Lean.mkConst ``tcArm64DummyHltFn)
+    let fakeFnE := Lean.mkApp (Lean.mkConst ``tcDummyHltFn)
       (Lean.mkApp (Lean.mkConst ``TFlatFn.name) f0C)
     let fakeBfnE := Lean.mkApp3 (Lean.mkConst ``BudgetFn.mk) fakeFnE mfNE meNE
     let hBnd ← addTcPrivEq (pfx ++ `hbnd) boolTy
       (Lean.mkAppN (Lean.mkConst ``checkAndBoundBudgetRecExtTables)
         #[isaE, raE, recSigsE, extCE, exitsE, nXE, h0C, extC, nilTblE, fakeBfnE])
       (Lean.mkConst ``Bool.true)
-    let flatPf := Lean.mkAppN (Lean.mkConst ``tcArm64CompileBudgetSingle)
+    let flatPf := Lean.mkAppN (Lean.mkConst ``tcCompileBudgetSingle)
       #[isaE, ltE, raE, recSigsE, extCE, exitsE, nXE, fbfE, efC, mfC, h0C, extC, codeE, codeE,
         Lean.mkConst hWf, Lean.mkConst hEfNm, Lean.mkConst hSupp, Lean.mkConst hMfNm,
         Lean.mkConst hExt, Lean.mkConst hFtbls, Lean.mkConst hLow,

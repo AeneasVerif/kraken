@@ -4,32 +4,38 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import Lean
+public import LeanQbe.T.MainFlat
 public import LeanQbe.T.MainCertFlat
-public meta import Lean
-public meta import LeanQbe.T.MainFlat
-public meta import LeanQbe.T.MainCertFlat
-public meta import LeanQbe.T.MainCertMeta
-public meta import LeanQbe.T.MainCertInlineMeta
+public import LeanQbe.T.MainCertSccElab
+public import LeanQbe.T.MainCertMeta
+public import LeanQbe.T.MainCertInlineMeta
+meta import Lean
+meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.MainCertFlat
+meta import LeanQbe.T.MainCertSccElab
+meta import LeanQbe.T.MainCertMeta
+meta import LeanQbe.T.MainCertInlineMeta
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# ISA-Free Staged `earlyOptFlat` & `pathCondOptFlat` Helpers (`Lk3aTypeCheckerStaged`)
+# ISA-Free Staged `earlyOptFlat` & `pathCondOptFlat` Helpers (`Lk3aTypeCheckerStagedElab`)
 
-Strictly architecture-free (`0` X64/`Amd64`, `0` Arm64/`AArch64` imports) helper module providing
-fine-grained per-pass `earlyOptFlat` staging and per-round `pathCondOptFlat` staging
-(`stagedBuildCrossPlan` + `refineCrossPlan_{step,of_valid}` + `crossWithPlanFlat_eq_*`) so the
-heaviest merged `c0++1` `TypeChecker` functions verify within bounded memory and wall-clock time on
-both SysV x86-64 and AAPCS64 AArch64.
+Strictly architecture-free (`0` X64/`Amd64`, `0` Arm64/`AArch64` imports) elaborator helper module
+providing shared staged single-function compilation theorems, balanced 12-shard assignment
+(`tcShardOf`), fine-grained per-pass `earlyOptFlat` staging, and per-round `pathCondOptFlat`
+staging so the heaviest merged `c0++1` `TypeChecker` functions verify within bounded memory and
+wall-clock time on both SysV x86-64 and AAPCS64 AArch64.
 -/
 
 set_option autoImplicit false
 
-namespace LeanQbeTest.T.Lk3aTypeCheckerStaged
+namespace LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 
 open LeanQbe.T
 
-#eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArm "Lk3aTypeCheckerStaged"
-#eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk3aTypeCheckerStaged"
+#eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArm "Lk3aTypeCheckerStagedElab"
+#eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk3aTypeCheckerStagedElab"
 
 public section
 
@@ -42,6 +48,165 @@ functions (`fi ∈ {44, 62, 90, 92}`) into solo shards `S8..S11` and balancing `
   else if fi == 92 then 11
   else if fi == 68 then 6
   else fi % 8
+
+theorem tcCompileAcycSingle
+    {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
+    {f ef mf : TFlatFn} {h : I.Hints} {ext : Rega.Ext}
+    {rawCode code : List I.Directive} {b : Nat}
+    (hwf : f.wfCheck = true)
+    (hef : earlyOptFlat f = ef)
+    (hsupp : ef.supportsSourceTables lt = true)
+    (hmf : midStageFlatWithTables lt h.crossData ef = mf)
+    (hext : TFlat.ext mf.body = ext)
+    (hftbls : TFlat.tables mf.body = [])
+    (hlow : Rega.lowerFlatFnTables I h ext mf [] = .ok rawCode)
+    (hbnd : checkAndBoundExtTables I raBytes exits nX extCallees h ext [] = some b)
+    (hpost : I.postPair rawCode = code) :
+    compileModuleFlatTablesAux I lt raBytes extCallees exits nX [] [f] [h] =
+      .ok (code, [(f.name, b)]) := by
+  dsimp only [compileModuleFlatTablesAux]
+  rw [hwf]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [hef, hsupp]; simp only [↓reduceIte]
+  rw [hmf, hext, hftbls]; simp only [checkTablesIn, List.all_nil, ↓reduceIte]
+  rw [hlow, hbnd]; simp only [hpost, List.append_nil]
+
+@[expose] def tcDummyHltFn (nm : Sym) : Fn :=
+  ⟨nm, [], [], fun _ _ _ => .hlt⟩
+
+theorem tcCompileBudgetSingle
+    {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)}
+    {exits : List Sym} {nX : Nat}
+    {bf : FlatBudgetFn} {ef mf : TFlatFn} {h : I.Hints} {ext : Rega.Ext}
+    {rawCode code : List I.Directive}
+    (hwf : bf.toFlat.wfCheck = true)
+    (hef : earlyOptFlat bf.toFlat = ef)
+    (hsupp : ef.supportsSourceTables lt = true)
+    (hmf : midStageFlatTables lt ef = mf)
+    (hext : TFlat.ext mf.body = ext)
+    (hftbls : TFlat.tables mf.body = [])
+    (hlow : Rega.lowerFlatFnTables I h ext mf [] = .ok rawCode)
+    (hbnd : checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees exits nX h ext []
+      ⟨tcDummyHltFn bf.toFlat.name, bf.maxFrame, bf.minEntry⟩ = true)
+    (hpost : I.postPair rawCode = code) :
+    compileModuleBudgetRecTablesAuxFlat I lt raBytes recSigs extCallees exits nX [] [bf] [h] =
+      .ok code := by
+  dsimp only [compileModuleBudgetRecTablesAuxFlat, tcDummyHltFn] at hbnd ⊢
+  rw [hwf]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [hef, hsupp]; simp only [↓reduceIte]
+  rw [hmf, hext, hftbls]; simp only [checkTablesIn, List.all_nil, ↓reduceIte]
+  rw [hlow, hbnd]; simp only [hpost, List.append_nil]
+
+theorem tcMidStageTablesEq {lt : LegalTarget} {ef : TFlatFn}
+    {t0 t1 t2a t2b t2 t3a t3b t3 t4a t4 t5a t5b t5c t5f t5 : TFlat (lt.legalSig ef.rs)}
+    (h0 : legalFlatTables lt (as := ef.as) ef.body = t0)
+    (h1 : OptFlatValue.copyFlat (lt.legalSig ef.as) (OptFlatMem.divConstFlat (lt.legalSig ef.as)
+      (OptFlatValue.canonFlat (lt.legalSig ef.as)
+        (OptFlatValue.foldFlat (lt.legalSig ef.as) t0))) = t1)
+    (h2a : stagedMemLoadGather (lt.legalSig ef.as) t1 = t2a)
+    (h2b : OptFlatValue.gvnFlat (lt.legalSig ef.as) t2a = t2b)
+    (h2 : OptFlatValue.foldFlat (lt.legalSig ef.as)
+      (OptFlatMem.assumeBitsFlat (lt.legalSig ef.as) t2b) = t2)
+    (h3a : OptFlatValue.foldFlat (lt.legalSig ef.as)
+      (OptFlatCfg.deadLoadElimFlat (lt.legalSig ef.as)
+        (assumeElimFlat (simplifyGroupFastFlat (lt.legalSig ef.as)
+          (OptFlatCfg.ifOptFlat true (lt.legalSig ef.as) t2)))) = t3a)
+    (h3b : stagedCopyWidenAddrRange lt (lt.legalSig ef.as) t3a = t3b)
+    (h3 : OptFlatValue.gvnFlat (lt.legalSig ef.as) t3b = t3)
+    (h4a : stagedLicmDce (lt.legalSig ef.as) t3 = t4a)
+    (h4 : stagedLoopRot (lt.legalSig ef.as) t4a = t4)
+    (h5a : pathCondOptFlat (lt.legalSig ef.as) t4 = t5a)
+    (h5b : condThreadPassFlat (lt.legalSig ef.as) t5a = t5b)
+    (h5c : stagedTailDup (lt.legalSig ef.as) t5b = t5c)
+    (h5f : lateTailCleanFlat (lt.legalSig ef.as) t5c = t5f)
+    (h5 : mergeRetsFlat t5f = t5) :
+    midStageFlatTables lt ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
+  dsimp only [midStageFlatTables, midStageFlatCoreTables, condThreadLateOptFlatWith,
+    condThreadLateOptFlat, OptFlatPathCond.pathCondOptFlatWith]
+  dsimp only [stagedMemLoadGather, stagedCopyWidenAddrRange, stagedLicmDce, stagedLoopRot,
+    stagedTailDup, lateTailCleanFlat, lateTailCleanFlatWith, OptFlatPathCond.pathCondOptFlatWith,
+    OptConfig.o2] at h2a h3b h4a h4 h5c h5f
+  dsimp only [pathCondOptFlat] at h5a
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_and, Bool.false_or,
+    decide_eq_true_eq, h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b]
+  have h5c' : (if hasAnyGroup (dcePFlatCfg {} (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) = true then
+    tailDupFlat (lt.legalSig ef.as) (dcePFlatCfg {} (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b))
+    else dcePFlatCfg {} (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) = t5c := h5c
+  rw [h5c', h5f]
+  exact congrArg (TFlatFn.mk ef.name (lt.legalSig ef.as) (lt.legalSig ef.rs)) h5
+
+theorem tcMidStageTablesEqClean {lt : LegalTarget} {ef : TFlatFn}
+    {t0 t1 t2a t2b t2 t3a t3b t3 t4a t4 t5a t5b t5c t5d t5e t5f t5 : TFlat (lt.legalSig ef.rs)}
+    (h0 : legalFlatTables lt (as := ef.as) ef.body = t0)
+    (h1 : OptFlatValue.copyFlat (lt.legalSig ef.as) (OptFlatMem.divConstFlat (lt.legalSig ef.as)
+      (OptFlatValue.canonFlat (lt.legalSig ef.as)
+        (OptFlatValue.foldFlat (lt.legalSig ef.as) t0))) = t1)
+    (h2a : stagedMemLoadGather (lt.legalSig ef.as) t1 = t2a)
+    (h2b : OptFlatValue.gvnFlat (lt.legalSig ef.as) t2a = t2b)
+    (h2 : OptFlatValue.foldFlat (lt.legalSig ef.as)
+      (OptFlatMem.assumeBitsFlat (lt.legalSig ef.as) t2b) = t2)
+    (h3a : OptFlatValue.foldFlat (lt.legalSig ef.as)
+      (OptFlatCfg.deadLoadElimFlat (lt.legalSig ef.as)
+        (assumeElimFlat (simplifyGroupFastFlat (lt.legalSig ef.as)
+          (OptFlatCfg.ifOptFlat true (lt.legalSig ef.as) t2)))) = t3a)
+    (h3b : stagedCopyWidenAddrRange lt (lt.legalSig ef.as) t3a = t3b)
+    (h3 : OptFlatValue.gvnFlat (lt.legalSig ef.as) t3b = t3)
+    (h4a : stagedLicmDce (lt.legalSig ef.as) t3 = t4a)
+    (h4 : stagedLoopRot (lt.legalSig ef.as) t4a = t4)
+    (h5a : pathCondOptFlat (lt.legalSig ef.as) t4 = t5a)
+    (h5b : condThreadPassFlat (lt.legalSig ef.as) t5a = t5b)
+    (h5c : stagedTailDup (lt.legalSig ef.as) t5b = t5c)
+    (hgrp : hasAnyGroup t5c = true)
+    (hg : (tflatLoops t5c > 0 || tflatSize t5c ≥ 32) = true)
+    (hp : (tflatLoops t5c > 0 && tflatSize t5c ≥ 400) = true)
+    (h5d : OptFlatValue.foldFlat (lt.legalSig ef.as) (OptFlatLoop.licmPureFlat (lt.legalSig ef.as)
+      (OptFlatMem.memLoadFlat (lt.legalSig ef.as)
+        (OptFlatValue.gvnFlat (lt.legalSig ef.as) t5c))) = t5d)
+    (h5e : pathCondOptFlat (lt.legalSig ef.as) t5d = t5e)
+    (h5f : stagedDceO2 (lt.legalSig ef.as) (OptFlatValue.foldFlat (lt.legalSig ef.as) t5e) = t5f)
+    (h5 : mergeRetsFlat t5f = t5) :
+    midStageFlatTables lt ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
+  dsimp only [midStageFlatTables, midStageFlatCoreTables, condThreadLateOptFlatWith,
+    condThreadLateOptFlat, OptFlatPathCond.pathCondOptFlatWith]
+  dsimp only [stagedMemLoadGather, stagedCopyWidenAddrRange, stagedLicmDce, stagedLoopRot,
+    stagedTailDup, stagedDceO2, OptConfig.o2] at h2a h3b h4a h4 h5c h5f
+  dsimp only [pathCondOptFlat] at h5a h5e
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_and, Bool.false_or,
+    decide_eq_true_eq, h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b]
+  have h5c' : (if hasAnyGroup (dcePFlatCfg {} (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) = true then
+    tailDupFlat (lt.legalSig ef.as) (dcePFlatCfg {} (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b))
+    else dcePFlatCfg {} (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) = t5c := h5c
+  rw [h5c']
+  dsimp only [lateTailCleanFlatWithCfg, OptFlatPathCond.pathCondOptFlatWith]
+  simp only [hg, hp, hgrp, Bool.not_true, Bool.false_eq_true, Bool.true_and, Bool.and_false,
+    Bool.false_or, ↓reduceIte, h5d, h5e]
+  rw [h5f]
+  exact congrArg (TFlatFn.mk ef.name (lt.legalSig ef.as) (lt.legalSig ef.rs)) h5
+
+theorem tcMidStageWithTablesNil {lt : LegalTarget} {ef mf : TFlatFn}
+    (hmf : midStageFlatTables lt ef = mf) :
+    midStageFlatWithTables lt [] ef = mf :=
+  hmf
+
+theorem tcLateTailCleanMedEq {as rs : List Ty} {t5c t5d0 t5d t5f : TFlat rs}
+    (hg : (tflatLoops t5c > 0 || tflatSize t5c ≥ 32) = true)
+    (hp : (tflatLoops t5c > 0 && tflatSize t5c ≥ 400) = false)
+    (hd0 : OptFlatMem.memLoadFlat as (OptFlatValue.gvnFlat as t5c) = t5d0)
+    (hd : OptFlatValue.foldFlat as
+      (if hasAnyGroup t5c = true then OptFlatLoop.licmPureFlat as t5d0 else t5d0) = t5d)
+    (hf : OptFlatCfg.dcePWithFlat true false 0 as t5d = t5f) :
+    lateTailCleanFlat as t5c = t5f := by
+  dsimp only [lateTailCleanFlat, lateTailCleanFlatWith, lateTailCleanFlatWithCfg, OptConfig.o2]
+  simp only [hg, hp, Bool.not_true, Bool.false_eq_true, Bool.true_and, Bool.false_or, ↓reduceIte,
+    hd0, ite_self]
+  rw [hd]; exact hf
 
 meta section
 
@@ -314,4 +479,4 @@ end
 
 end
 
-end LeanQbeTest.T.Lk3aTypeCheckerStaged
+end LeanQbeTest.T.Lk3aTypeCheckerStagedElab

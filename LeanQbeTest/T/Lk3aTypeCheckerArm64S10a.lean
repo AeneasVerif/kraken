@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-public meta import Lean
-public meta import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-public meta import LeanQbeTest.T.Lk3aTypeCheckerStaged
+meta import Lean
+meta import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
+meta import LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -24,7 +24,7 @@ namespace LeanQbeTest.T.Lk3aTypeCheckerArm64S10a
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Arm64
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 open LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-open LeanQbeTest.T.Lk3aTypeCheckerStaged
+open LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk3aTypeCheckerArm64S10a"
 
