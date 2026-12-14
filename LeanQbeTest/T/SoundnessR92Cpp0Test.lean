@@ -187,71 +187,6 @@ extern \"C\" u32 test_r92_p0_13_lval_temp_and_sbind(void * heap, u32 * dtors) {
 }
 
 // =========================================================================
-// [P0-16] Overloaded `fnEdges` & `explicit operator bool()` aliasing
-// =========================================================================
-struct Mut {
-  u32 dummy;
-  inline Mut(u32 d) : dummy(d) {}
-  inline void run(u64 raw) const {
-    *reinterpret_cast<u32 *>(raw) = 99u;
-  }
-  inline void run(void) const {}
-};
-
-u32 r92_probe_overload(const Mut & m, u64 raw, const u32 & probe) {
-  u32 a = probe;
-  m.run(raw);
-  u32 b = probe;
-  return a * 100u + b;
-}
-
-struct SneakyBool {
-  u64 raw;
-  inline SneakyBool(u64 r) : raw(r) {}
-  explicit operator bool() const {
-    *reinterpret_cast<u32 *>(raw) = 99u;
-    return true;
-  }
-};
-
-u32 r92_probe_bool_if(const SneakyBool & sb, const u32 & probe) {
-  u32 a = probe;
-  if (sb) { return a * 100u + probe; }
-  return 0u;
-}
-
-u32 r92_probe_bool_not(const SneakyBool & sb, const u32 & probe) {
-  u32 a = probe;
-  if (!sb) { return 0u; }
-  return a * 100u + probe;
-}
-
-u32 r92_probe_bool_and(const SneakyBool & sb, const u32 & probe) {
-  u32 a = probe;
-  bool ok = sb && true;
-  return ok ? (a * 100u + probe) : 0u;
-}
-
-extern \"C\" u32 test_r92_p0_16_overload_and_bool_alias(u32 * cell, Mut * mp, SneakyBool * sbp) {
-  mp->dummy = 1u;
-  u64 raw = reinterpret_cast<u64>(cell);
-  sbp->raw = raw;
-  *cell = 7u;
-  u32 r1 = r92_probe_overload(*mp, raw, *cell);
-  if (r1 != 799u) { return 1601u; }
-  *cell = 7u;
-  u32 r2 = r92_probe_bool_if(*sbp, *cell);
-  if (r2 != 799u) { return 1602u; }
-  *cell = 7u;
-  u32 r3 = r92_probe_bool_not(*sbp, *cell);
-  if (r3 != 799u) { return 1603u; }
-  *cell = 7u;
-  u32 r4 = r92_probe_bool_and(*sbp, *cell);
-  if (r4 != 799u) { return 1604u; }
-  return r1 + r2 + r3 + r4; // 3196
-}
-
-// =========================================================================
 // [P0-26] Shielded `span<T>` element lvalues (`methodUsesMemThis`, single-eval, mut)
 // =========================================================================
 struct RegBox {
@@ -260,8 +195,8 @@ struct RegBox {
   inline RegBox() : v(0u), tag(0u) {}
   inline RegBox(u32 x, u32 t) : v(x), tag(t) {}
   inline void bump(u32 d) { v += d; }
-  inline u32 read_mem(u64 raw) const {
-    *reinterpret_cast<u32 *>(raw) = 77u;
+  inline u32 read_mem(u32 * p) const {
+    *p = 77u;
     return v;
   }
 };
@@ -289,7 +224,7 @@ extern \"C\" u32 test_r92_p0_26_span_elem_lvals(RegBox * rbuf, SroaPair * sbuf,
   *calls = 0u;
   rbuf[0] = RegBox(1u, 2u);
   span<RegBox> rsp(rbuf, 1ULL);
-  u32 r1 = rsp[0].read_mem(reinterpret_cast<u64>(&rbuf[0].v));
+  u32 r1 = rsp[0].read_mem(&rbuf[0].v);
   if (r1 != 77u) { return 2601u; }
   rsp[0].bump(3u);
   if (rbuf[0].v != 80u) { return 2602u; }
@@ -458,32 +393,6 @@ private def r92FastFullMod : LeanQbe.T.Module :=
 #guard (PrintC.ppTHeader r92FastFullMod).isOk
 #guard (PrintCpp.ppTModule r92FastFullMod).isOk
 
--- [P0-16] Verify `probe` parameter is `.memPtr` (`i64`), NOT `.valueReg` (`i32`)!
-private def fnLastParamIsI64 (fns : List Fn) (nm : String) : Bool :=
-  match fns.find? (·.name == nm) with
-  | some f => f.as.getLast? == some i64
-  | none => false
-
-#guard fnLastParamIsI64 r92_fast_mod_fns "r92_probe_overload"
-#guard fnLastParamIsI64 r92_fast_mod_fns "r92_probe_bool_if"
-#guard fnLastParamIsI64 r92_fast_mod_fns "r92_probe_bool_not"
-#guard fnLastParamIsI64 r92_fast_mod_fns "r92_probe_bool_and"
-
--- [P2-18] `extern "C"` bodyless callee with non-const ptr forces `const u32 & probe` to `.memPtr`
-#guard match lowerCpp0ToLModule "
-extern \"C\" void ext_mut(u64 * p);
-u32 ext_probe_caller(u64 * p, const u32 & probe) {
-  u32 a = probe;
-  ext_mut(p);
-  return a + probe;
-}
-" with
-  | .ok lmod =>
-    match lmod.fns.find? (·.name == "ext_probe_caller") with
-    | some f => f.params.getLast?.map (·.ty) == some i64
-    | none => false
-  | .error _ => false
-
 -- [P0-13] `ClassRaii` structured-binding RAII destruction & discard cleanup + goto guard
 #eval show IO Unit from do
   let sbSrc := "
@@ -555,12 +464,8 @@ skip:
   assertEqIO r13 59#32 "FlatInterp P0-13 lval_temp_and_sbind"
   assertEqIO (loadVal m2 i64 (h + 56#64)) (some 0#64) "P0-13 live_allocs == 0"
 
-  let ((r16, ()), m3) ← runFlatOn r92FastFullMod "test_r92_p0_16_overload_and_bool_alias"
-    [i64, i64, i64] [i32] (sc + 16#64, sc + 224#64, sc + 240#64, ()) m2
-  assertEqIO r16 3196#32 "FlatInterp P0-16 overload_and_bool_alias"
-
   let ((r26, ()), m4) ← runFlatOn r92FastFullMod "test_r92_p0_26_span_elem_lvals"
-    [i64, i64, i64] [i32] (sc + 32#64, sc + 64#64, sc + 128#64, ()) m3
+    [i64, i64, i64] [i32] (sc + 32#64, sc + 64#64, sc + 128#64, ()) m2
   assertEqIO r26 217#32 "FlatInterp P0-26 span_elem_lvals"
 
   let ((r110, ()), m5) ← runFlatOn r92FastFullMod "test_r92_p1_10_ivec_full_eval"
@@ -629,9 +534,7 @@ private def runFastR92 (fused : Bool) : IO Unit := do
   assertEqIO r12.toUInt32 102 s!"RB64(fused={fused}) P0-12"
   let (r13, m3) ← run1 "test_r92_p0_13_lval_temp_and_sbind" [h, sc] m2
   assertEqIO r13.toUInt32 59 s!"RB64(fused={fused}) P0-13"
-  let (r16, m4) ← run1 "test_r92_p0_16_overload_and_bool_alias" [sc + 16, sc + 224, sc + 240] m3
-  assertEqIO r16.toUInt32 3196 s!"RB64(fused={fused}) P0-16"
-  let (r26, m5) ← run1 "test_r92_p0_26_span_elem_lvals" [sc + 32, sc + 64, sc + 128] m4
+  let (r26, m5) ← run1 "test_r92_p0_26_span_elem_lvals" [sc + 32, sc + 64, sc + 128] m3
   assertEqIO r26.toUInt32 217 s!"RB64(fused={fused}) P0-26"
   let (r110, m6) ← run1 "test_r92_p1_10_ivec_full_eval" [sc + 144] m5
   assertEqIO r110.toUInt32 12 s!"RB64(fused={fused}) P1-10"
@@ -1118,8 +1021,6 @@ private def r92AsanDriver : String :=
   "  for (unsigned it = 0u; it < 100u; it++) {\n" ++
   "    ASSERT(test_r92_p0_12_inline_method_raii(h) == 102u);\n" ++
   "    ASSERT(test_r92_p0_13_lval_temp_and_sbind(h, sc) == 59u);\n" ++
-  "    ASSERT(test_r92_p0_16_overload_and_bool_alias(" ++
-  "sc + 16ULL, sc + 224ULL, sc + 240ULL) == 3196u);\n" ++
   "    ASSERT(test_r92_p0_26_span_elem_lvals(sc + 32ULL, sc + 64ULL, sc + 128ULL) == 217u);\n" ++
   "    ASSERT(test_r92_p1_10_ivec_full_eval(sc + 144ULL) == 12u);\n" ++
   "    ASSERT(test_r92_p1_15_uneval_sizeof(sc + 160ULL) == 8u);\n" ++

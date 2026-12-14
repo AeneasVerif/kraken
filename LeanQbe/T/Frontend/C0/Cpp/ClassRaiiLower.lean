@@ -1851,25 +1851,18 @@ public def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit)
     pure (structDecls ++ sortedHelpers ++ bodyDecls)
   let (decls', _) ← runLower.run {}
   let mut byMangled := sym.fnByMangled
-  let baseStem (nm : String) : String :=
-    if nm.endsWith "__cval" || nm.endsWith "__sroa" then (nm.dropEnd 6).toString
-    else if nm.endsWith "__val" || nm.endsWith "__mem" then (nm.dropEnd 5).toString
-    else nm
   for d in decls' do
     if let .fnDecl fd := d then
-      let inhDirty := (byMangled.get? (baseStem fd.name)).any (·.hasMutableReinterpret)
       if let some prev := byMangled.get? fd.name then
         byMangled := byMangled.insert fd.name {
           prev with
           retTy := fd.retTy, params := fd.params
-          hasMutableReinterpret := prev.hasMutableReinterpret || inhDirty
         }
       else
         byMangled := byMangled.insert fd.name {
           mangledName := fd.name, stem := fd.name, rawName := fd.name
           retTy := fd.retTy, params := fd.params, isExternC := fd.isExternC
           isStatic := fd.isStatic, isInline := fd.isInline, hasDef := fd.body.isSome
-          hasMutableReinterpret := inhDirty
         }
   pure ({ decls := decls' }, { sym with fnByMangled := byMangled })
 

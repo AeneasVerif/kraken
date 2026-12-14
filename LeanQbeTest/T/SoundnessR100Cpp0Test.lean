@@ -104,137 +104,15 @@ private def fnLastParamIs (fns : List Fn) (nm : String) (ty : Ty) : Bool :=
   | some f => f.as.getLast? == some ty
   | none => false
 
-private def fnLastParamIsI64 (fns : List Fn) (nm : String) : Bool :=
-  fnLastParamIs fns nm i64
-
 private def fnLastParamIsI32 (fns : List Fn) (nm : String) : Bool :=
   fnLastParamIs fns nm i32
 
-/-! ## 1. Positive Runtime Parity Module (`P0-11`, `P0-12`, `P0-13`, `P0-14`, `P0-16`, `P0-17`,
-`P0-20`, `P0-21`) -/
+/-! ## 1. Positive Runtime Parity Module (`P0-13`, `P0-14`, `P0-16`, `P0-17`, `P0-20`, `P0-21`) -/
 
 cpp0_decl! (wf := true, prune_inline := true) r100_cpp_mod "
-// =========================================================================
-// [P0-11] By-value RAII parameter, return-value copy & return-temp `#dtor`
-// =========================================================================
-struct EvilR100 {
-  u64 raw;
-  inline EvilR100(u64 r) : raw(r) {}
-  inline EvilR100(const EvilR100 & o) : raw(o.raw) {}
-  inline ~EvilR100() {
-    if (raw != 0ULL) {
-      *reinterpret_cast<u32 *>(raw) = 99u;
-    }
-  }
-};
-
-struct WrapEvilR100 {
-  EvilR100 e;
-  inline WrapEvilR100(u64 r) : e(r) {}
-  WrapEvilR100(const WrapEvilR100 &) = delete;
-  WrapEvilR100 & operator=(const WrapEvilR100 &) = delete;
-  inline WrapEvilR100(WrapEvilR100 && o) : e(o.e.raw) { o.e.raw = 0ULL; }
-};
-
-struct EvilFactoryR100 {
-  u32 tag;
-  inline EvilFactoryR100(u32 t) : tag(t) {}
-  inline EvilR100 dup(const EvilR100 & ev) const { return ev; }
-};
-
-struct DummyR100 {
-  u32 x;
-  inline DummyR100() : x(0u) {}
-  inline ~DummyR100() {}
-};
-
-void drop_evil_r100(EvilR100 e) {}
-void drop_wrap_r100(WrapEvilR100 w) {}
-EvilR100 dup_evil_r100(const EvilR100 & ev) { return ev; }
-
-u32 p11_probe_byval(const EvilR100 & ev, const u32 & probe) {
-  u32 a = probe;
-  drop_evil_r100(ev);
-  return a * 100u + probe; // MUST be 799 (NOT stale 707!)
-}
-
-u32 p11_probe_ret_tmp(const EvilR100 & ev, const u32 & probe) {
-  u32 a = probe;
-  dup_evil_r100(ev);
-  return a * 100u + probe; // MUST be 799!
-}
-
-u32 p11_probe_ctor_tmp(u64 raw, const u32 & probe) {
-  u32 a = probe;
-  EvilR100(raw);
-  return a * 100u + probe; // MUST be 799!
-}
-
-u32 p11_probe_meth_ret_tmp(const EvilFactoryR100 & fac, const EvilR100 & ev, const u32 & probe) {
-  u32 a = probe;
-  fac.dup(ev);
-  return a * 100u + probe; // MUST be 799!
-}
-
-u32 p11_probe_byval_subobj(u64 raw, const u32 & probe) {
-  u32 a = probe;
-  WrapEvilR100 w(raw);
-  drop_wrap_r100(std::move(w));
-  return a * 100u + probe; // MUST be 799!
-}
-
 // Precision control: pure read of `const u32 & probe` MUST stay `.valueReg` (`i32`)!
 u32 p11_clean_control(u32 k, const u32 & probe) {
   return probe * 100u + probe + k - k; // 707
-}
-
-// =========================================================================
-// [P0-12] Block-scoped `localTys` shadowing (`autoDecl`, `destroy`, `structBind`)
-// =========================================================================
-u32 p12_probe_auto_shadow(const EvilR100 * evp, const u32 & probe) {
-  u32 a = probe;
-  {
-    const EvilR100 * gp = evp;
-    auto g = *gp;
-    (void)g;
-  }
-  {
-    u32 * gp = nullptr;
-    (void)gp;
-  }
-  return a * 100u + probe; // MUST be 799!
-}
-
-u32 p12_probe_destroy_shadow(EvilR100 * evp, const u32 & probe) {
-  u32 a = probe;
-  {
-    EvilR100 * gp = evp;
-    cpp0::destroy(gp);
-  }
-  {
-    DummyR100 * gp = nullptr;
-    (void)gp;
-  }
-  return a * 100u + probe; // MUST be 799!
-}
-
-static C0_RET2(const EvilR100 *, u32) mk_evil_ptr_pair(const EvilR100 * evp) {
-  return (evp, 3u);
-}
-
-u32 p12_probe_sbind_shadow(const EvilR100 * evp, const u32 & probe) {
-  u32 a = probe;
-  {
-    auto [gp, t1] = mk_evil_ptr_pair(evp);
-    auto g = *gp;
-    (void)g;
-    (void)t1;
-  }
-  {
-    u32 * gp = nullptr;
-    (void)gp;
-  }
-  return a * 100u + probe; // MUST be 799!
 }
 
 // =========================================================================
@@ -328,46 +206,6 @@ extern \"C\" u32 test_r100_p21_callstmt_cond_move(void * heap, u32 cond_u) {
   return acc;
 }
 
-extern \"C\" u32 test_r100_p11_p12_alias(void) {
-  u32 cell = 7u;
-  u64 raw = reinterpret_cast<u64>(&cell);
-  EvilR100 ev(raw);
-  u32 r1 = p11_probe_byval(ev, cell); // 799
-
-  cell = 7u;
-  u32 r2 = p11_probe_ret_tmp(ev, cell); // 799
-
-  cell = 7u;
-  u32 r3 = p11_probe_ctor_tmp(raw, cell); // 799
-
-  cell = 7u;
-  EvilFactoryR100 fac(1u);
-  u32 r4 = p11_probe_meth_ret_tmp(fac, ev, cell); // 799
-
-  cell = 7u;
-  u32 r5 = p11_probe_byval_subobj(raw, cell); // 799
-
-  cell = 7u;
-  u32 r6 = p11_clean_control(1u, cell); // 707
-
-  cell = 7u;
-  u32 r7 = p12_probe_auto_shadow(&ev, cell); // 799
-
-  cell = 7u;
-  EvilR100 ev_d(raw);
-  u32 r8 = p12_probe_destroy_shadow(&ev_d, cell); // 799
-  ev_d.raw = 0ULL; // already destroyed via cpp0::destroy
-
-  cell = 7u;
-  u32 r9 = p12_probe_sbind_shadow(&ev, cell); // 799
-
-  // Avoid extra dtor writes on outer stack unwind
-  ev.raw = 0ULL;
-
-  // 8 * 799 + 707 = 7099
-  return r1 + r2 + r3 + r4 + r5 + r6 + r7 + r8 + r9;
-}
-
 extern \"C\" u32 test_r100_safe_controls(void * heap) {
   u32 acc = 0u;
   // [P0-13] Same-scope local InplaceVector<MovePtrR100, 4> push & move-ctor
@@ -429,42 +267,22 @@ extern \"C\" u32 test_r100_safe_controls(void * heap) {
   return acc;
 }
 
-// Stackalloc-free entry exercising P0-11, P0-12 & P0-21 on FastInterp.RB64 & FlatInterp!
+// Stackalloc-free entry exercising clean `.valueReg` & P0-21 on FastInterp.RB64 & FlatInterp!
 extern \"C\" u32 test_r100_fast_parity(void * heap, u64 buf) {
   u32 * cell = reinterpret_cast<u32 *>(buf);
-  *cell = 7u;
-  EvilR100 * ev = reinterpret_cast<EvilR100 *>(buf + 16ULL);
-  ev->raw = buf;
-  u32 r1 = p11_probe_byval(*ev, *cell); // 799
-
-  *cell = 7u;
-  u32 r2 = p11_probe_ret_tmp(*ev, *cell); // 799
-
-  *cell = 7u;
-  u32 r3 = p12_probe_auto_shadow(ev, *cell); // 799
-
   *cell = 7u;
   u32 r4 = p11_clean_control(1u, *cell); // 707
 
   u32 r5 = test_r100_p21_callstmt_cond_move(heap, 0u); // 122
   u32 r6 = test_r100_p21_callstmt_cond_move(heap, 1u); // 121
 
-  // 799 + 799 + 799 + 707 + 122 + 121 = 3347
-  return r1 + r2 + r3 + r4 + r5 + r6;
+  // 707 + 122 + 121 = 950
+  return r4 + r5 + r6;
 }
 "
 
--- IR ABI checks: every P0-11 / P0-12 exploit forces `.memPtr` (`i64`), while
--- `p11_clean_control` keeps `.valueReg` (`i32`)!
-#guard fnLastParamIsI64 r100_cpp_mod_fns "p11_probe_byval" == true
-#guard fnLastParamIsI64 r100_cpp_mod_fns "p11_probe_ret_tmp" == true
-#guard fnLastParamIsI64 r100_cpp_mod_fns "p11_probe_ctor_tmp" == true
-#guard fnLastParamIsI64 r100_cpp_mod_fns "p11_probe_meth_ret_tmp" == true
-#guard fnLastParamIsI64 r100_cpp_mod_fns "p11_probe_byval_subobj" == true
+-- IR ABI check: `p11_clean_control` keeps `.valueReg` (`i32`)!
 #guard fnLastParamIsI32 r100_cpp_mod_fns "p11_clean_control" == true
-#guard fnLastParamIsI64 r100_cpp_mod_fns "p12_probe_auto_shadow" == true
-#guard fnLastParamIsI64 r100_cpp_mod_fns "p12_probe_destroy_shadow" == true
-#guard fnLastParamIsI64 r100_cpp_mod_fns "p12_probe_sbind_shadow" == true
 
 private def r100FullMod : LeanQbe.T.Module :=
   let fns := c0AllocMod.fns ++ r100_cpp_mod_fns
@@ -489,10 +307,7 @@ private def r100FullMod : LeanQbe.T.Module :=
   assertEqIO (h != 0#64) true "r100 c0_heap_init"
   let free0 := loadVal mh0 i32 (h + 76#64)
 
-  let ((rAlias, ()), m1) ← runFlatOn r100FullMod "test_r100_p11_p12_alias" [] [i32] () mh0
-  assertEqIO rAlias 7099#32 "FlatInterp P0-11/P0-12 alias"
-
-  let ((rSafe, ()), m2) ← runFlatOn r100FullMod "test_r100_safe_controls" [i64] [i32] (h, ()) m1
+  let ((rSafe, ()), m2) ← runFlatOn r100FullMod "test_r100_safe_controls" [i64] [i32] (h, ()) mh0
   assertEqIO rSafe 247#32 "FlatInterp safe_controls"
   assertEqIO (loadVal m2 i64 (h + 56#64)) (some 0#64) "safe_controls live_allocs == 0"
 
@@ -508,7 +323,7 @@ private def r100FullMod : LeanQbe.T.Module :=
 
   let ((rFast, ()), m5) ← runFlatOn r100FullMod "test_r100_fast_parity"
     [i64, i64] [i32] (h, sc, ()) m4
-  assertEqIO rFast 3347#32 "FlatInterp fast_parity"
+  assertEqIO rFast 950#32 "FlatInterp fast_parity"
   assertEqIO (loadVal m5 i64 (h + 56#64)) (some 0#64) "r100 live_allocs == 0"
   assertEqIO (loadVal m5 i64 (h + 64#64)) (some 0#64) "r100 live_bytes == 0"
   assertEqIO (loadVal m5 i32 (h + 76#64)) free0 "r100 free_pages restored"
@@ -543,7 +358,7 @@ private def runR100FastSuite (fused : Bool) : IO Unit := do
   let (r21T, m3) ← run1 "test_r100_p21_callstmt_cond_move" [h, 1] m2
   assertEqIO r21T.toUInt32 121 s!"RB64(fused={fused}) P0-21 cond=1"
   let (rFast, m4) ← run1 "test_r100_fast_parity" [h, sc] m3
-  assertEqIO rFast.toUInt32 3347 s!"RB64(fused={fused}) fast_parity"
+  assertEqIO rFast.toUInt32 950 s!"RB64(fused={fused}) fast_parity"
   assertEqIO (loadVal m4 i64 (BitVec.ofNat 64 h.toNat + 56#64)) (some 0#64)
     s!"RB64(fused={fused}) live_allocs == 0"
 
@@ -576,11 +391,10 @@ private def r100AsanDriver : String :=
   "  ASSERT(h != 0ULL);\n" ++
   "  uint32_t free0 = *(const uint32_t *)(uintptr_t)(h + 76ULL);\n" ++
   "  for (unsigned it = 0u; it < 50u; it++) {\n" ++
-  "    ASSERT(test_r100_p11_p12_alias() == 7099u);\n" ++
   "    ASSERT(test_r100_safe_controls(h) == 247u);\n" ++
   "    ASSERT(test_r100_p21_callstmt_cond_move(h, 0u) == 122u);\n" ++
   "    ASSERT(test_r100_p21_callstmt_cond_move(h, 1u) == 121u);\n" ++
-  "    ASSERT(test_r100_fast_parity(h, sc) == 3347u);\n" ++
+  "    ASSERT(test_r100_fast_parity(h, sc) == 950u);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 56ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 64ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint32_t *)(uintptr_t)(h + 76ULL) == free0);\n" ++

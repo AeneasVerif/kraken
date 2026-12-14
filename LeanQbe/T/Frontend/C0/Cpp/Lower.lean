@@ -897,7 +897,7 @@ private def compilePreprocessedCpp0StageA (tuIdx : Nat) (unit0b : CppUnit)
   let (unit1c, sym3) ← collectOperators unit1mv sym2b
   -- Pass 2: Sugar expansion (`TRY`, `TRY_VOID`, range-`for`, `std::swap`) BEFORE Pass 3 & 4 RAII
   let unit2 ← expandSugar sym3 unit1c
-  let sym3 := populateAliasReinterpretInfo sym3 unit2
+  let sym3 := finalizeMethodThisAndDeleted sym3 unit2
   -- Pass 3: Unified bottom-up checking & move lowering
   let bHooks := buildBoringHooks boringReg
   let hooks :=

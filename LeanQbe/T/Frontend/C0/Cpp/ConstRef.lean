@@ -1708,7 +1708,7 @@ public def compileCpp0Core (src : String) (headers : Std.HashMap String String :
     (hooks : ResolveHooks := {}) : Except String TranslationUnit := do
   let unit0 ← parseCpp0 src headers
   let (unit1, sym0) ← resolveNamespacesAndCollect unit0
-  let sym := populateAliasReinterpretInfo sym0 unit1
+  let sym := finalizeMethodThisAndDeleted sym0 unit1
   let unit3 ← checkAndResolveBodies hooks sym unit1 (promoteScalarAddr := false)
   lowerRefsAndEmitC0 sym unit3
 

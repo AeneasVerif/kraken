@@ -158,7 +158,7 @@ public structure MethodInfo : Type where
   isConst : Bool := false
   isStatic : Bool := false
   isInline : Bool := false
-  hasMutableReinterpret : Bool := false
+  hasBareThis : Bool := false
   isVirtual : Bool := false
   isOverride : Bool := false
   isFinal : Bool := false
@@ -248,7 +248,6 @@ public structure FnInfo : Type where
   isConstexpr : Bool := false
   isDeleted : Bool := false
   hasDef : Bool := false
-  hasMutableReinterpret : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Active `using` directives in a namespace or lexical block. -/
