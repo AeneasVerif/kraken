@@ -17,16 +17,25 @@ certification for `SafeGuard`, `TV0Bio` v2/v3, and **`TV0Bio-Harvard`**.
     `A_DOUT`/`A_BM` shielding, `--dfrbp-fuse`).
   - [tv0bio_harvard_sram_bb.v](synth/tv0bio_harvard_sram_bb.v) — `RM_IHPSG13_1P_*` blackbox header.
 - `tools/signoff/` — Portable Stage-C physical signoff & PDN IR/EM runners:
+  - [m1_safe_fill.py](signoff/m1_safe_fill.py) — `[R88-C1]`/`[R90-C1]`/`[R90-M2]` drop-in
+    M1-wire-aware two-pass decap & fill insertion step (`OpenROAD.M1SafeFillInsertion`) for both
+    `ihp-sg13cmos5l` and `ihp-sg13g2` (DEF `RECT` parser, zero `dec.getRect()`, `halo_dbu = 250`,
+    two-pass `dbBlockage`, fail-closed `audit_inst_overlaps == 0` & `decap_m1_comb_overlap == 0`,
+    `LEFT`/`RIGHT` decap telemetry).
   - [signoff_ttihp27a_cmos5l.py](signoff/signoff_ttihp27a_cmos5l.py) — `TTIHP27a`
-    (`ihp-sg13cmos5l` 4-Metal `ClampedM4DRT`) Stage-C runner (`--hold-uncert 0.20`, `--slow-ns 20.0`,
+    (`ihp-sg13cmos5l` 4-Metal `ClampedM4DRT` + `M1SafeFillInsertion`) Stage-C runner
+    (`--hold-uncert 0.20`, `--slow-ns 20.0`, Pre-DRT `FIRM` decap reservation + `DPL-0036` catch
+    fallback, hard-gated `decap_m1_comb_overlap == 0` & `[R90-M2]` `left_decap_nom_pf >= 12.0 pF`,
     `design__xor_difference__count == 0`, pure-OpenDB `post_antenna_odb_fo_gt8 == 0`, 4-regime
     boundary-fed Metal4 PDN IR/EM, configurable `--drt-threads`).
   - [stagec_signoff_sg13g2.py](signoff/stagec_signoff_sg13g2.py) — `ihp-sg13g2` 5-Metal
-    (`ClampedTopMetal1DRT`) Stage-C runner (`--hold-uncert 0.25`, `--slow-ns 20.0`, `timeout=7200` GLS,
+    (`ClampedTopMetal1DRT` + `M1SafeFillInsertion` defense-in-depth) Stage-C runner
+    (`--hold-uncert 0.25`, `--slow-ns 20.0`, `timeout=7200` GLS, `decap_m1_comb_overlap_0`,
     `TopMetal2 == 0` GDS & DEF, pure-OpenDB `odb_post_antenna_fo_gt8 == 0`, 4-regime PDN IR/EM).
   - [run_pdn_ir_audit_w5.py](signoff/run_pdn_ir_audit_w5.py) — 4-regime (`1.20/1.08/1.02/1.00 V`)
     boundary-fed `ihp-sg13g2` PDN IR/EM & real MOSCAP decap inventory audit.
-  - Clamped DRT TCLs ([clamped_m4_drt.tcl](signoff/clamped_m4_drt.tcl),
+  - Clamped DRT TCLs ([clamped_m4_drt.tcl](signoff/clamped_m4_drt.tcl) with `[R88-C1]` Part-A
+    Pre-DRT `FIRM` decap reservation + `DPL-0036` catch fallback,
     [clamped_topmetal1_drt.tcl](signoff/clamped_topmetal1_drt.tcl)), PDN config
     ([pdn_cfg_tt_4x2_sg13g2.tcl](signoff/pdn_cfg_tt_4x2_sg13g2.tcl)), and split-OCV 20 ns SDCs
     ([signoff_cmos5l_20ns.sdc](signoff/signoff_cmos5l_20ns.sdc),
@@ -47,7 +56,11 @@ certification for `SafeGuard`, `TV0Bio` v2/v3, and **`TV0Bio-Harvard`**.
     (18-point `ngspice` switched-RC envelope, analog BOMs, Track `S3a/S3b` SOA citing frozen
     `results.json` SHA-256 `44f03e92...`, CDC metastability, 6T SRAM MC + `CLMUL` Toeplitz).
   - [pass5d_dual_pdk_signoff_summary.md](reports/pass5d_dual_pdk_signoff_summary.md) — Pass-5D
-    feature specification (`1,264` Pure-FFs), mandatory software/ABI rules, and dual-PDK Stage-C gate matrix.
+    feature specification (`1,264` Pure-FFs), mandatory software/ABI & board rules
+    (`[R84-H1]`, `[R87-M1]` Feature `B` `uioBioEn[7:6]`, `[R87-M2]` Feature `D1` `edgeSrcUio`),
+    `m1_safe_fill.py` Stage-C hardening (`[R88-C1]`/`[R90-C1]`/`[R90-M2]`), completed `26/26` RTL +
+    `24/24` synth GLS + Dual-PDK `1,264`-FF Tier-1 Zero-Gap CEC synth verification, and dual-PDK
+    Stage-C gate matrix.
 - Top-level `tools/` legacy & shared scripts: `gen_firmware*.py`, `tb_tv0bio*.sv`,
   `run_harvard_sim.sh`, `run_3corner_sdf_gls.sh`, `run_pdn_ir_audit.py`, `run_signoff.sh`,
   `run_klayout_drc.sh`, `run_gls.sh`, `sanitize_sdf_for_iverilog.py`, `analyze_metrics.py`.
@@ -104,14 +117,14 @@ python3 LeanQbe/T/Examples/Quartz/TinySilicon/tools/verify/unified_gls_driver.py
 ## 3. Dual-PDK Stage-C Physical Signoff (`tools/signoff/`)
 
 ```bash
-# TTIHP27a (ihp-sg13cmos5l, 4-Metal ClampedM4DRT)
+# TTIHP27a (ihp-sg13cmos5l, 4-Metal ClampedM4DRT + M1SafeFillInsertion)
 python3 LeanQbe/T/Examples/Quartz/TinySilicon/tools/signoff/signoff_ttihp27a_cmos5l.py \
   --name p5d_cmos5l_signoff \
   --stage2-dir /tmp/stage2_cmos5l \
   --nl /tmp/out_synth_p5d/cmos5l_p5d_sop_amap_N8/tt_um_tv0bio_harvard.nl.v \
   --hold-uncert 0.20 --slow-ns 20.0 --drt-threads 8 --out-dir /tmp/out_signoff_cmos5l
 
-# ihp-sg13g2 (5-Metal ClampedTopMetal1DRT)
+# ihp-sg13g2 (5-Metal ClampedTopMetal1DRT + M1SafeFillInsertion defense-in-depth)
 python3 LeanQbe/T/Examples/Quartz/TinySilicon/tools/signoff/stagec_signoff_sg13g2.py \
   --name p5d_sg13g2_signoff \
   --stageb-dir /tmp/stageb_sg13g2 \
@@ -119,6 +132,14 @@ python3 LeanQbe/T/Examples/Quartz/TinySilicon/tools/signoff/stagec_signoff_sg13g
   --nl /tmp/out_synth_p5d/sg13g2_p5d_sop_amap_N8/tt_um_tv0bio_harvard.nl.v \
   --hold-uncert 0.25 --slow-ns 20.0 --drt-threads 8 --out-dir /tmp/out_signoff_sg13g2
 ```
+
+> **Pass-5D ABI / Board Rules (see [pass5d_dual_pdk_signoff_summary.md](reports/pass5d_dual_pdk_signoff_summary.md)):**
+> - **`[R87-M1]` Feature `B` (`uioBioEn[7:6]` on `bootPort == 00`):** Enable `uioBioEn[6]`/`[7]`
+>   ONLY when the corresponding PSRAM (`CS1#`/`CS2#`) is unpopulated or jumper-disconnected (since
+>   `stockEn6`/`stockEn7` do not gate on `flashCsN` and immediately re-assert during `DESEL`).
+> - **`[R87-M2]` Feature `D1` (`IO_CFG[26] = edgeSrcUio`):** Write `WFE_CFG[3]=1` (`clearCause`)
+>   *after* toggling `edgeSrcUio` if `wakePinMask != 0` (or clear `wakePinMask` first) so the 1-cycle
+>   `ui_in`/`uio_in` bank switch does not latch sticky `wakeCause[1]=1`.
 
 ## 4. Legacy v2/v3 Firmware, Simulation, DRC, & Live Tier-1 Zero-Gap Certificates
 
