@@ -19,6 +19,7 @@ public import LeanQbe.T.Examples.Crypto.X25519.BoringSslProgram
 public import LeanQbe.T.Examples.Crypto.Sha512.Program
 public import LeanQbe.T.Examples.Crypto.Sha512.Ctx
 public import LeanQbe.T.Examples.Crypto.Ed25519.Program
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.BoringSslProgram
 public import LeanQbe.T.Examples.BoringSsl.LibCrypto
 public import LeanQbe.T.Examples.BoringSsl.Record
 public import LeanQbe.T.Examples.BoringSsl.KeySchedule
@@ -72,7 +73,7 @@ public section
 
 /-- Topological concatenation of the verified BoringSSL cryptographic primitive
 modules (`SHA-256`/`HMAC`/`HKDF`, `SHA-384`, `AES-GCM`, `ChaCha20-Poly1305`, `X25519`,
-`SHA-512` streaming, and `Ed25519`). -/
+`SHA-512` streaming, `Ed25519`, and `P-256` ECDHE). -/
 @[expose] public def bsslCryptoBaseFns : List Fn :=
   LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns ++
   LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns ++
@@ -80,7 +81,8 @@ modules (`SHA-256`/`HMAC`/`HKDF`, `SHA-384`, `AES-GCM`, `ChaCha20-Poly1305`, `X2
   LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns ++
   LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns ++
   bsslSha512ExtraFns ++
-  bsslEd25519ExtraFns
+  bsslEd25519ExtraFns ++
+  LeanQbe.T.Examples.FiatCrypto.P256Ecc.p256BsslFns
 
 /-- Topological concatenation of the C++0 `.data.rel.ro` BoringSSL TLS 1.3 chunks. -/
 @[expose] public def bsslC0ppFns : List Fn :=
@@ -166,6 +168,9 @@ private theorem sha512_no_ct :
 private theorem ed25519_no_ct :
     bsslEd25519ExtraFns.all bsslFnNoCallTable = true := by
   t_kernel_rfl
+private theorem p256_no_ct :
+    LeanQbe.T.Examples.FiatCrypto.P256Ecc.p256BsslFns.all bsslFnNoCallTable = true := by
+  t_kernel_rfl
 private theorem c0pp_no_ct :
     bsslC0ppFns.all bsslFnNoCallTable = true := by
   t_kernel_rfl
@@ -174,10 +179,10 @@ public theorem bsslTls13FullMod_no_callTables :
     bsslTls13FullMod.fns.all bsslFnNoCallTable = true := by
   have h1 := hmac_no_ct; have h2 := sha384_no_ct; have h3 := aes_no_ct
   have h4 := chacha_no_ct; have h5 := x25519_no_ct; have h6 := sha512_no_ct
-  have h7 := ed25519_no_ct; have h8 := c0pp_no_ct
+  have h7 := ed25519_no_ct; have h8 := p256_no_ct; have h9 := c0pp_no_ct
   simp only [bsslTls13FullMod, bsslTls13FullFns, bsslCryptoBaseFns, List.all_append,
-    Bool.and_eq_true] at h1 h2 h3 h4 h5 h6 h7 h8 ⊢
-  exact ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩
+    Bool.and_eq_true] at h1 h2 h3 h4 h5 h6 h7 h8 h9 ⊢
+  exact ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩
 
 public theorem bsslTls13FullMod_uses_callInd :
     bsslModUsesCallInd bsslTls13FullMod = true := by
@@ -225,11 +230,13 @@ public theorem bsslTls13FullMod_roOk :
       (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
   have h7 : bsslEd25519ExtraFns.all
       (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
-  have h8 : bsslC0ppFns.all (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
+  have h8 : LeanQbe.T.Examples.FiatCrypto.P256Ecc.p256BsslFns.all
+      (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
+  have h9 : bsslC0ppFns.all (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
   have hall : bsslTls13FullMod.fns.all (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by
     simp only [bsslTls13FullMod, bsslTls13FullFns, bsslCryptoBaseFns, List.all_append,
       Bool.and_eq_true]
-    exact ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩
   exact List.all_eq_true.mp hall fn hmem
 
 #assert_std3 bsslTls13FullMod_externs
