@@ -295,6 +295,54 @@ struct SSL_HANDSHAKE {
   size_t work_cap;
 };
 
+static constexpr i32 BSSL_BIO_CTRL_RESET = 1;
+static constexpr i32 BSSL_BIO_CTRL_EOF = 2;
+static constexpr i32 BSSL_BIO_CTRL_SET_CLOSE = 9;
+static constexpr i32 BSSL_BIO_CTRL_PENDING = 10;
+static constexpr i32 BSSL_BIO_CTRL_FLUSH = 11;
+
+static constexpr u16 BSSL_SIGN_ECDSA_SECP256R1_SHA256 = 0x0403u;
+static constexpr u16 BSSL_SIGN_RSA_PSS_RSAE_SHA256 = 0x0804u;
+static constexpr u16 BSSL_SIGN_ED25519 = 0x0807u;
+static constexpr u16 BSSL_GROUP_X25519 = 0x001du;
+
+// Server TLS 1.3 states (`ssl/tls13_server.cc`: `enum server_hs_state_t`)
+static constexpr u32 BSSL_SRV_READ_CLIENT_HELLO = 0u;
+static constexpr u32 BSSL_SRV_READ_CLIENT_HELLO_AFTER_HRR = 1u;
+static constexpr u32 BSSL_SRV_SEND_SERVER_HELLO = 2u;
+static constexpr u32 BSSL_SRV_SEND_SERVER_FLIGHT = 3u;
+static constexpr u32 BSSL_SRV_READ_CLIENT_FINISHED = 4u;
+static constexpr u32 BSSL_SRV_DONE = 5u;
+static constexpr u32 BSSL_SRV_DEAD = 255u;
+
+struct BSSL_BIO_MEM {
+  u8 *buf;
+  size_t cap;
+  size_t rd;
+  size_t wr;
+  u32 flags;
+  u32 eof;
+};
+
+struct BSSL_SERVER_CRED {
+  const u8 *cert_der;
+  size_t cert_der_len;
+  u8 priv_seed[32];
+  u8 pubkey[32];
+};
+
+struct SSL_SERVER_CTX {
+  SSL_HANDSHAKE hs;
+  BSSL_SERVER_CRED cred;
+  BSSL_BIO_MEM *rbio;
+  BSSL_BIO_MEM *wbio;
+  u32 srv_state;
+  u32 send_ccs;
+  u8 *in_buf;
+  size_t in_len;
+  size_t in_cap;
+};
+
 #endif
 "
 
@@ -302,7 +350,8 @@ cpp0_record_bytes! (real_fnptr := true)
   [CBS, cbb_buffer_st, cbb_child_st, CBB, SHA256_CTX, SHA512_CTX,
    EVP_MD, EVP_MD_CTX, CRYPTO_IOVEC, CRYPTO_IVEC, EVP_AEAD, EVP_AEAD_CTX,
    BIO_METHOD, SSL_TRANSCRIPT, SSL_AEAD_CTX, SSL_PROTOCOL_METHOD,
-   SSL_X509_METHOD, SSL_HANDSHAKE] "
+   SSL_X509_METHOD, SSL_HANDSHAKE, BSSL_BIO_MEM, BSSL_SERVER_CRED,
+   SSL_SERVER_CTX] "
 #include \"bssl_tls13.hpp\"
 
 static_assert(sizeof(CBS) == 16ULL, \"CBS must be 16 bytes\");
@@ -359,6 +408,14 @@ static_assert(offsetof(SSL_AEAD_CTX, fixed_nonce) == 592ULL, \"SSL_AEAD_CTX.fixe
 
 static_assert(sizeof(SSL_PROTOCOL_METHOD) == 40ULL, \"SSL_PROTOCOL_METHOD\");
 static_assert(sizeof(SSL_X509_METHOD) == 40ULL, \"SSL_X509_METHOD\");
+static_assert(sizeof(BSSL_BIO_MEM) == 40ULL, \"BSSL_BIO_MEM\");
+static_assert(sizeof(BSSL_SERVER_CRED) == 80ULL, \"BSSL_SERVER_CRED\");
+static_assert(sizeof(SSL_SERVER_CTX) == 2376ULL, \"SSL_SERVER_CTX\");
+static_assert(offsetof(SSL_SERVER_CTX, cred) == 2248ULL, \"SSL_SERVER_CTX.cred\");
+static_assert(offsetof(SSL_SERVER_CTX, rbio) == 2328ULL, \"SSL_SERVER_CTX.rbio\");
+static_assert(offsetof(SSL_SERVER_CTX, wbio) == 2336ULL, \"SSL_SERVER_CTX.wbio\");
+static_assert(offsetof(SSL_SERVER_CTX, srv_state) == 2344ULL, \"SSL_SERVER_CTX.srv_state\");
+static_assert(offsetof(SSL_SERVER_CTX, send_ccs) == 2348ULL, \"SSL_SERVER_CTX.send_ccs\");
 "
 
 /-- Upstream LP64 `sizeof` parity theorems checked in kernel (`by rfl`). -/
@@ -377,8 +434,11 @@ theorem bssl_lp64_structs_sizeof :
     SSL_TRANSCRIPT.sizeof = 248 ∧
     SSL_AEAD_CTX.sizeof = 608 ∧
     SSL_PROTOCOL_METHOD.sizeof = 40 ∧
-    SSL_X509_METHOD.sizeof = 40 :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    SSL_X509_METHOD.sizeof = 40 ∧
+    BSSL_BIO_MEM.sizeof = 40 ∧
+    BSSL_SERVER_CRED.sizeof = 80 ∧
+    SSL_SERVER_CTX.sizeof = 2376 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 #assert_std3 bssl_lp64_structs_sizeof
 

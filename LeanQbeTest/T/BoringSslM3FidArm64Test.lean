@@ -29,11 +29,16 @@ import LeanQbeTest.T.BoringSslStages.Arm64S5
 import LeanQbeTest.T.BoringSslStages.Arm64S6
 import LeanQbeTest.T.BoringSslStages.Arm64S7
 import LeanQbeTest.T.BoringSslStages.Arm64S8
+import LeanQbeTest.T.BoringSslStages.Arm64S8b
+import LeanQbeTest.T.BoringSslStages.Arm64S8c
 import LeanQbeTest.T.BoringSslStages.Arm64S9
 import LeanQbeTest.T.BoringSslStages.Arm64S10
 import LeanQbeTest.T.BoringSslStages.Arm64S11
 import LeanQbeTest.T.BoringSslStages.Arm64S12
+import LeanQbeTest.T.BoringSslStages.Arm64S12b
 import LeanQbeTest.T.BoringSslStages.Arm64S13
+import LeanQbeTest.T.BoringSslStages.Arm64S14
+import LeanQbeTest.T.BoringSslStages.Arm64S15
 meta import Lean
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Arm64.Targ
@@ -56,11 +61,16 @@ meta import LeanQbeTest.T.BoringSslStages.Arm64S5
 meta import LeanQbeTest.T.BoringSslStages.Arm64S6
 meta import LeanQbeTest.T.BoringSslStages.Arm64S7
 meta import LeanQbeTest.T.BoringSslStages.Arm64S8
+meta import LeanQbeTest.T.BoringSslStages.Arm64S8b
+meta import LeanQbeTest.T.BoringSslStages.Arm64S8c
 meta import LeanQbeTest.T.BoringSslStages.Arm64S9
 meta import LeanQbeTest.T.BoringSslStages.Arm64S10
 meta import LeanQbeTest.T.BoringSslStages.Arm64S11
 meta import LeanQbeTest.T.BoringSslStages.Arm64S12
+meta import LeanQbeTest.T.BoringSslStages.Arm64S12b
 meta import LeanQbeTest.T.BoringSslStages.Arm64S13
+meta import LeanQbeTest.T.BoringSslStages.Arm64S14
+meta import LeanQbeTest.T.BoringSslStages.Arm64S15
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -112,7 +122,8 @@ end
 /-! ## 2. Full `bsslTls13NativeMod` AArch64 Lowering & ELF64 `.data.rel.ro` (`R_AARCH64_ABS64`) -/
 
 private def armNatTailFns : List Fn :=
-  [nat_s9, nat_s10, nat_s11, nat_s12, nat_s13, nat_s14].flatten
+  [nat_s9, nat_s10, nat_s11, nat_s12, nat_s12b, nat_s13, nat_s14, nat_s15, nat_s16,
+   nat_s17].flatten
 
 set_option maxRecDepth 32768 in
 private def armBsslTailHints : List armIsa.Hints :=
@@ -123,14 +134,15 @@ private def armBsslTailHints : List armIsa.Hints :=
 set_option maxRecDepth 262144 in
 private def armBsslTailCode : List _root_.Directive :=
   by_elab
-    match compileModuleGenDirectAux bsslNativeCtx armIsa armIsa.frame.raBytes armExt9 [] 0
+    match compileModuleGenDirectAux bsslNativeCtx armIsa armIsa.frame.raBytes armExt8c [] 0
         armNatTailFns armBsslTailHints with
     | .ok p => return Lean.toExpr p.1
     | .error e => throwError "armBsslTailCode compile failed: {e}"
 
 private def armBsslFullCode : List _root_.Directive :=
   [ Arm64S0.code, Arm64S1.code, Arm64S2.code, Arm64S3.code, Arm64S4.code
-  , Arm64S5.code, Arm64S6.code, Arm64S7.code, Arm64S8.code, armBsslTailCode ].flatten
+  , Arm64S5.code, Arm64S6.code, Arm64S7.code, Arm64S8.code, Arm64S8b.code
+  , Arm64S8c.code, armBsslTailCode ].flatten
 
 private def armFullExports : List Sym :=
   bsslTls13NativeMod.fns.map Fn.name
@@ -152,6 +164,8 @@ private def armBsslElfReadyBool : Bool :=
     r.sym == "bssl_tls13_expect_flight" && r.kind == .aarch64Abs64) &&
   armBsslElfInput.dataRelRoRelocs.any (fun r =>
     r.sym == "bssl_tls13_client_step" && r.kind == .aarch64Abs64) &&
+  armBsslElfInput.dataRelRoRelocs.any (fun r =>
+    r.sym == "bssl_tls13_server_fin_step" && r.kind == .aarch64Abs64) &&
   (serializeElf64 armBsslElfInput).isOk
 
 #guard armBsslElfReadyBool
@@ -160,6 +174,7 @@ theorem arm64_bssl_relro_props :
     let rels := bsslTls13NativeMod.rodata.flatMap RodataDef.relocs
     rels.any (fun r => r.target == "bssl_tls13_expect_flight") &&
     rels.any (fun r => r.target == "bssl_tls13_client_step") &&
+    rels.any (fun r => r.target == "bssl_tls13_server_fin_step") &&
     rels.any (fun r => r.target == "bssl_x509_verify_peer_cert") = true := by
   decide
 
@@ -185,7 +200,8 @@ private def hasSub (hay needle : String) : Bool :=
         throw <| IO.userError s!"readelf -SW missing '{pat}':\n{secOut}"
     let relOut ← runCmdChecked "readelf -rW" "readelf" #["-rW", objP.toString]
     for pat in [".rela.data.rel.ro", "R_AARCH64_ABS64", "bssl_tls13_expect_flight",
-        "bssl_tls13_client_step", "k_bssl_tls13_method__ro_bytes"] do
+        "bssl_tls13_client_step", "bssl_tls13_server_fin_step",
+        "k_bssl_tls13_method__ro_bytes", "k_bssl_tls13_server_method__ro_bytes"] do
       if !hasSub relOut pat then
         throw <| IO.userError s!"readelf -rW missing '{pat}':\n{relOut}"
 
@@ -193,8 +209,9 @@ private def hasSub (hay needle : String) : Bool :=
 
 private noncomputable def armPureChunks : List (CompiledChunkGen armTarget bsslArmPureCtx [] 0) :=
   [ Arm64S0.chunk, Arm64S1.chunk, Arm64S2.chunk, Arm64S3.chunk, Arm64S4.chunk
-  , Arm64S5.chunk, Arm64S6.chunk, Arm64S7.chunk, Arm64S8.chunk, Arm64S9.chunk
-  , Arm64S10.chunk, Arm64S11.chunk, Arm64S12.chunk, Arm64S13.chunk ]
+  , Arm64S5.chunk, Arm64S6.chunk, Arm64S7.chunk, Arm64S8.chunk, Arm64S8b.chunk
+  , Arm64S8c.chunk, Arm64S9.chunk, Arm64S10.chunk, Arm64S11.chunk, Arm64S12.chunk
+  , Arm64S12b.chunk, Arm64S13.chunk, Arm64S14.chunk, Arm64S15.chunk ]
 
 private theorem armBsslPure_linkOk : checkLinkListGenAux [] armPureChunks = true := by
   t_kernel_rfl
@@ -210,8 +227,9 @@ private noncomputable def armBsslPureCert :
 
 private def armBsslPureCode : List _root_.Directive :=
   [ Arm64S0.code, Arm64S1.code, Arm64S2.code, Arm64S3.code, Arm64S4.code
-  , Arm64S5.code, Arm64S6.code, Arm64S7.code, Arm64S8.code, Arm64S9.code
-  , Arm64S10.code, Arm64S11.code, Arm64S12.code, Arm64S13.code ].flatten
+  , Arm64S5.code, Arm64S6.code, Arm64S7.code, Arm64S8.code, Arm64S8b.code
+  , Arm64S8c.code, Arm64S9.code, Arm64S10.code, Arm64S11.code, Arm64S12.code
+  , Arm64S12b.code, Arm64S13.code, Arm64S14.code, Arm64S15.code ].flatten
 
 private theorem linkList_fnCode_all {T : Target} {ctx : CompileCtx}
     {exits : List Sym} {nX : Nat} (P : List T.Directive → Bool)
@@ -260,7 +278,7 @@ private theorem armBsslPure_bounds_ef :
   dsimp only [armPureChunks] at hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact Arm64S0.bounds_targets_ok
   · exact Arm64S1.bounds_targets_ok
   · exact Arm64S2.bounds_targets_ok
@@ -270,11 +288,16 @@ private theorem armBsslPure_bounds_ef :
   · exact Arm64S6.bounds_targets_ok
   · exact Arm64S7.bounds_targets_ok
   · exact Arm64S8.bounds_targets_ok
+  · exact Arm64S8b.bounds_targets_ok
+  · exact Arm64S8c.bounds_targets_ok
   · exact Arm64S9.bounds_targets_ok
   · exact Arm64S10.bounds_targets_ok
   · exact Arm64S11.bounds_targets_ok
   · exact Arm64S12.bounds_targets_ok
+  · exact Arm64S12b.bounds_targets_ok
   · exact Arm64S13.bounds_targets_ok
+  · exact Arm64S14.bounds_targets_ok
+  · exact Arm64S15.bounds_targets_ok
 
 private theorem armBsslPure_abiClean : abiClean armBsslPureCert.code = true := by
   show abiClean armBsslPureCert.compiled.fnCode = true
@@ -282,7 +305,7 @@ private theorem armBsslPure_abiClean : abiClean armBsslPureCert.code = true := b
   dsimp only [armPureChunks] at hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact Arm64S0.abiClean_ok
   · exact Arm64S1.abiClean_ok
   · exact Arm64S2.abiClean_ok
@@ -292,11 +315,16 @@ private theorem armBsslPure_abiClean : abiClean armBsslPureCert.code = true := b
   · exact Arm64S6.abiClean_ok
   · exact Arm64S7.abiClean_ok
   · exact Arm64S8.abiClean_ok
+  · exact Arm64S8b.abiClean_ok
+  · exact Arm64S8c.abiClean_ok
   · exact Arm64S9.abiClean_ok
   · exact Arm64S10.abiClean_ok
   · exact Arm64S11.abiClean_ok
   · exact Arm64S12.abiClean_ok
+  · exact Arm64S12b.abiClean_ok
   · exact Arm64S13.abiClean_ok
+  · exact Arm64S14.abiClean_ok
+  · exact Arm64S15.abiClean_ok
 
 private theorem armBsslPure_noLit : noLitAddrProgRo armBsslPureCert.code = true := by
   show noLitAddrProgRo armBsslPureCert.compiled.fnCode = true
@@ -305,7 +333,7 @@ private theorem armBsslPure_noLit : noLitAddrProgRo armBsslPureCert.code = true 
   dsimp only [armPureChunks] at hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact Arm64S0.noLit_ok
   · exact Arm64S1.noLit_ok
   · exact Arm64S2.noLit_ok
@@ -315,11 +343,16 @@ private theorem armBsslPure_noLit : noLitAddrProgRo armBsslPureCert.code = true 
   · exact Arm64S6.noLit_ok
   · exact Arm64S7.noLit_ok
   · exact Arm64S8.noLit_ok
+  · exact Arm64S8b.noLit_ok
+  · exact Arm64S8c.noLit_ok
   · exact Arm64S9.noLit_ok
   · exact Arm64S10.noLit_ok
   · exact Arm64S11.noLit_ok
   · exact Arm64S12.noLit_ok
+  · exact Arm64S12b.noLit_ok
   · exact Arm64S13.noLit_ok
+  · exact Arm64S14.noLit_ok
+  · exact Arm64S15.noLit_ok
 
 private def armPureExports : List Sym :=
   bsslTls13ArmPureMod.fns.map Fn.name
@@ -359,7 +392,8 @@ private theorem mem_arm_ctMemeq : bsslCtMemeqFn ∈ bsslTls13ArmPureMod.fns := b
   simp only [bsslTls13ArmPureMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
     List.mem_append, List.mem_filter]
   left; refine ⟨?_, by decide⟩
-  right; left; simp [bssl_lc_core_fns, bsslCtMemeqFn]
+  right; left; left; left; left; left; left; left; left; left; left
+  simp [bssl_lc_core_fns, bsslCtMemeqFn]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 private theorem mem_arm_expect : bsslNativeExpectFlightFn ∈ bsslTls13ArmPureMod.fns := by
@@ -373,7 +407,7 @@ private theorem mem_arm_expect_callee : bsslExpectFlightFn ∈ bsslTls13ArmPureM
   simp only [bsslTls13ArmPureMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
     List.mem_append, List.mem_filter]
   left; refine ⟨?_, by decide⟩
-  right; right; right; right; right; right
+  right; left; left; left; left; right
   dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 

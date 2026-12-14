@@ -41,7 +41,7 @@ open Lean LeanQbeTest.T.Common.AxiomAudit in
 end
 
 @[expose] def fns : List Fn := arm_s9
-@[expose] def extIn : List (SigEntry × Nat) := armExt9
+@[expose] def extIn : List (SigEntry × Nat) := armExt8c
 
 set_option maxRecDepth 32768 in
 @[expose] def hints : List armIsa.Hints :=
@@ -55,7 +55,7 @@ set_option maxRecDepth 262144 in
 @[expose] def raw : List _root_.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux bsslArmPureCtx armIsa armIsa.frame.raBytes
-        armExt9 [] 0 arm_s9 hints with
+        armExt8c [] 0 arm_s9 hints with
     | .ok p => return Lean.toExpr p
     | .error e => throwError "Arm64S9 compile failed: {e}"
 

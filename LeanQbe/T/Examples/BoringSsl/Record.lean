@@ -46,7 +46,7 @@ open LeanQbe.T.Examples.BoringSsl.LibCrypto
 
 public section
 
-run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_rec) "
+cpp0_rodata! (wf := true, real_fnptr := true, expose := true) bssl_rec "
 #include \"bssl_tls13.hpp\"
 
 extern \"C\" {
@@ -222,7 +222,7 @@ extern \"C\" i64 bssl_tls_open_record(SSL_AEAD_CTX *actx, const u8 *rec, size_t 
   *out_type = found_type;
   return 1;
 }
-" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+"
 
 public theorem bssl_rec_no_callTables : bsslModNoCallTables bssl_rec_module = true := by
   t_kernel_rfl

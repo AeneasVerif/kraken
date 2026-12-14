@@ -119,7 +119,8 @@ private theorem hkdfExtractBsslOutlen_wp (Γ : Env)
               Eq (secBs.At secret) ⋆ Eq (saltBs.At salt) ⋆ R)) m1)
           rw [sep_ex_l] at hmC; obtain ⟨v0, hv0⟩ := hmC
           obtain ⟨hokS, hm2⟩ := store_cell (t := i64) 32#64 (by decide) hv0
-          rw [wp_store, wp_ret]; exact ⟨hokS, hQ _ (by fperm hm2)⟩
+          rw [wp_store, wp_ret]
+          exact ⟨hokS, hQ _ (by dsimp only [Arg.val, i64]; fperm hm2)⟩
       · tactic =>
           have hc' : out_len = 0#64 := by simpa using hc
           subst hc'; simp only [↓reduceIte] at hm1 ⊢

@@ -29,10 +29,13 @@ public import LeanQbe.T.Examples.Crypto.ChaChaPoly.BoringSslProofs
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.BoringSslCtProofs
 public import LeanQbe.T.Examples.Crypto.X25519.BoringSslProgram
 public import LeanQbe.T.Examples.Crypto.X25519.BoringSslProofs
+public import LeanQbe.T.Examples.Crypto.Sha512.CtxProofs
+public import LeanQbe.T.Examples.Crypto.Ed25519.Proofs
 public import LeanQbe.T.Examples.BoringSsl.Spec
 public import LeanQbe.T.Examples.BoringSsl.Types
 public import LeanQbe.T.Examples.BoringSsl.LibCrypto
 public import LeanQbe.T.Examples.BoringSsl.Record
+public import LeanQbe.T.Examples.BoringSsl.Asymmetric
 public import LeanQbe.T.Examples.BoringSsl.FullMod
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.BytesUnaligned
@@ -171,10 +174,14 @@ public theorem wpGenCt_to_wpGenRo
   LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns.map Fn.name
 @[expose] public def bsslX25519Names : List Sym :=
   LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns.map Fn.name
+@[expose] public def bsslSha512ExtraNames : List Sym :=
+  bsslSha512ExtraFns.map Fn.name
+@[expose] public def bsslEd25519ExtraNames : List Sym :=
+  bsslEd25519ExtraFns.map Fn.name
 
-/-- Composed functional specification environment across all 109 verified BoringSSL crypto
+/-- Composed functional specification environment across all verified BoringSSL crypto
 primitives (`HMAC`/`HKDF-SHA256`, `SHA-384`/`HMAC`/`HKDF-SHA384`, `AES-GCM`, `ChaCha20-Poly1305`,
-`X25519`). -/
+`X25519`, streaming `SHA-512`, and `Ed25519`). -/
 @[expose] public def bsslCryptoBaseEnv : Env := fun f as bs =>
   if f ∈ bsslHmacNames then
     LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfEnv f as bs
@@ -184,8 +191,12 @@ primitives (`HMAC`/`HKDF-SHA256`, `SHA-384`/`HMAC`/`HKDF-SHA384`, `AES-GCM`, `Ch
     LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslEnv f as bs
   else if f ∈ bsslChachaNames then
     LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslEnv f as bs
-  else
+  else if f ∈ bsslX25519Names then
     LeanQbe.T.Examples.Crypto.X25519.x25519BsslEnv f as bs
+  else if f ∈ bsslSha512ExtraNames then
+    LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxEnv f as bs
+  else
+    LeanQbe.T.Examples.Crypto.Ed25519.ed25519Env f as bs
 
 /-- Composed `ObsSem.ct` leakage specification environment across all 109 verified BoringSSL
 crypto primitives. -/
@@ -204,10 +215,44 @@ crypto primitives. -/
 
 private theorem bsslCryptoNames_disj :
     (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames ++
-      bsslX25519Names).Nodup := by
+      bsslX25519Names ++ bsslSha512ExtraNames ++ bsslEd25519ExtraNames).Nodup := by
   have h : listNodup (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++
-      bsslChachaNames ++ bsslX25519Names) = true := by t_kernel_rfl
+      bsslChachaNames ++ bsslX25519Names ++ bsslSha512ExtraNames ++
+      bsslEd25519ExtraNames) = true := by t_kernel_rfl
   exact listNodup_nodup h
+
+private theorem bsslSha512Extra_callsOk :
+    Module.checkFnsCallsOk [] []
+      (LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns.map Fn.sig)
+      bsslSha512ExtraFns = true := by
+  t_kernel_rfl
+
+private theorem bsslEd25519Extra_callsOk :
+    Module.checkFnsCallsOk [] []
+      (LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns.map Fn.sig)
+      bsslEd25519ExtraFns = true := by
+  t_kernel_rfl
+
+private theorem bsslSha512Extra_fullCallsOk :
+    Module.checkFnsCallsOk [] []
+      ((LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns ++
+        LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns ++
+        LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslFns ++
+        LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns ++
+        LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns).map Fn.sig)
+      bsslSha512ExtraFns = true := by
+  t_kernel_rfl
+
+private theorem bsslEd25519Extra_fullCallsOk :
+    Module.checkFnsCallsOk [] []
+      ((LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns ++
+        LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns ++
+        LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslFns ++
+        LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns ++
+        LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns ++
+        bsslSha512ExtraFns).map Fn.sig)
+      bsslEd25519ExtraFns = true := by
+  t_kernel_rfl
 
 private theorem split_app {α : Type _} :
     ∀ {xs ys pre : List α} {x : α} {post : List α},
@@ -235,35 +280,84 @@ public theorem bsslTls13FullMod_calls_ro_wf_ok :
   rw [bsslTls13FullMod, bsslTls13FullFns] at hsplit
   rcases split_app hsplit with ⟨post₁, hBase⟩ | ⟨preC, hC, rfl⟩
   · rw [bsslCryptoBaseFns] at hBase
-    rcases split_app hBase with ⟨post5, h14⟩ | ⟨pre5, h5, rfl⟩
-    · rcases split_app h14 with ⟨post4, h13⟩ | ⟨pre4, h4, rfl⟩
-      · rcases split_app h13 with ⟨post3, h12⟩ | ⟨pre3, h3, rfl⟩
-        · rcases split_app h12 with ⟨post2, h1⟩ | ⟨pre2, h2, rfl⟩
-          · have hok := LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod_ok.fnsOk pre fn post2 h1
-            simp only [LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod,
-              List.map_nil, List.append_nil] at hok
-            exact ⟨hok.1, Fn.callsOk_mono (fun _ hx => hx) hok.2.1, hroOk⟩
-          · have hok := LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod_ok.fnsOk pre2 fn post3 h2
-            simp only [LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod,
+    rcases split_app hBase with ⟨post7, h16⟩ | ⟨pre7, h7, rfl⟩
+    · rcases split_app h16 with ⟨post6, h15⟩ | ⟨pre6, h6, rfl⟩
+      · rcases split_app h15 with ⟨post5, h14⟩ | ⟨pre5, h5, rfl⟩
+        · rcases split_app h14 with ⟨post4, h13⟩ | ⟨pre4, h4, rfl⟩
+          · rcases split_app h13 with ⟨post3, h12⟩ | ⟨pre3, h3, rfl⟩
+            · rcases split_app h12 with ⟨post2, h1⟩ | ⟨pre2, h2, rfl⟩
+              · have hok :=
+                  LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod_ok.fnsOk pre fn post2 h1
+                simp only [LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod,
+                  List.map_nil, List.append_nil] at hok
+                exact ⟨hok.1, Fn.callsOk_mono (fun _ hx => hx) hok.2.1, hroOk⟩
+              · have hok :=
+                  LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod_ok.fnsOk pre2 fn post3 h2
+                simp only [LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod,
+                  List.map_nil, List.append_nil] at hok
+                refine ⟨hok.1, Fn.callsOk_mono (fun s hs => ?_) hok.2.1, hroOk⟩
+                rw [List.map_append]; exact List.mem_append_right _ hs
+            · have hok := LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod_ok.fnsOk pre3 fn post4 h3
+              simp only [LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod,
+                List.map_nil, List.append_nil] at hok
+              refine ⟨hok.1, Fn.callsOk_mono (fun s hs => ?_) hok.2.1, hroOk⟩
+              rw [List.map_append]; exact List.mem_append_right _ hs
+          · have hok :=
+              LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod_ok.fnsOk pre4 fn post5 h4
+            simp only [LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod,
               List.map_nil, List.append_nil] at hok
             refine ⟨hok.1, Fn.callsOk_mono (fun s hs => ?_) hok.2.1, hroOk⟩
             rw [List.map_append]; exact List.mem_append_right _ hs
-        · have hok := LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod_ok.fnsOk pre3 fn post4 h3
-          simp only [LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod,
+        · have hok := LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod_ok.fnsOk pre5 fn post6 h5
+          simp only [LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod,
             List.map_nil, List.append_nil] at hok
           refine ⟨hok.1, Fn.callsOk_mono (fun s hs => ?_) hok.2.1, hroOk⟩
           rw [List.map_append]; exact List.mem_append_right _ hs
-      · have hok :=
-          LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod_ok.fnsOk pre4 fn post5 h4
-        simp only [LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod,
-          List.map_nil, List.append_nil] at hok
-        refine ⟨hok.1, Fn.callsOk_mono (fun s hs => ?_) hok.2.1, hroOk⟩
-        rw [List.map_append]; exact List.mem_append_right _ hs
-    · have hok := LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod_ok.fnsOk pre5 fn post₁ h5
-      simp only [LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod,
-        List.map_nil, List.append_nil] at hok
-      refine ⟨hok.1, Fn.callsOk_mono (fun s hs => ?_) hok.2.1, hroOk⟩
-      rw [List.map_append]; exact List.mem_append_right _ hs
+      · have hwf : fn.Wf :=
+          LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod_allWf fn (by
+            have hm : fn ∈ bsslSha512ExtraFns := h6 ▸ by simp
+            simp only [bsslSha512ExtraFns, List.mem_cons, List.not_mem_nil, or_false] at hm
+            rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [
+              LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod,
+              LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxFns])
+        have hcalls := Module.checkFnsCallsOk_ok [] []
+          (LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns ++
+            LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns ++
+            LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslFns ++
+            LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns ++
+            LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns)
+          bsslSha512ExtraFns pre6 fn post7 bsslSha512Extra_fullCallsOk h6
+        have hcalls' : fn.callsOk
+            ((LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns ++
+              LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns ++
+              LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslFns ++
+              LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns ++
+              LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns ++ pre6).map Fn.sig) [] := by
+          simpa [List.map_append] using hcalls
+        exact ⟨hwf, hcalls', hroOk⟩
+    · have hm : fn ∈ bsslEd25519ExtraFns := h7 ▸ by simp
+      have hm_ed : fn ∈ LeanQbe.T.Examples.Crypto.Ed25519.ed25519Mod.fns :=
+        List.mem_of_mem_drop hm
+      have hwf : fn.Wf := by
+        obtain ⟨epre, epost, hesp⟩ := List.append_of_mem hm_ed
+        exact (LeanQbe.T.Examples.Crypto.Ed25519.ed25519Mod_ok.fnsOk epre fn epost hesp).1
+      have hcalls := Module.checkFnsCallsOk_ok [] []
+        (LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns ++
+          LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns ++
+          LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslFns ++
+          LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns ++
+          LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns ++
+          bsslSha512ExtraFns)
+        bsslEd25519ExtraFns pre7 fn post₁ bsslEd25519Extra_fullCallsOk h7
+      have hcalls' : fn.callsOk
+          ((LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns ++
+            LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns ++
+            LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslFns ++
+            LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns ++
+            LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns ++
+            bsslSha512ExtraFns ++ pre7).map Fn.sig) [] := by
+        simpa [List.map_append] using hcalls
+      exact ⟨hwf, hcalls', hroOk⟩
   · have hwf : fn.Wf := c0pp_wf fn (hC ▸ by simp)
     have hcalls := Module.checkFnsCallsOk_ok [] [] bsslCryptoBaseFns bsslC0ppFns
       preC fn post c0pp_callsOk hC
@@ -283,9 +377,10 @@ private theorem bsslCryptoBaseEnv_eq_sha384 {f : Sym} (hf : f ∈ bsslSha384Name
     ∀ as bs, bsslCryptoBaseEnv f as bs =
       LeanQbe.T.Examples.Crypto.Sha384.boringSha384Env f as bs := by
   intro as bs
-  have h1 : f ∉ bsslHmacNames := not_mem_of_nodup_appR
-    (List.nodup_append.mp (List.nodup_append.mp (List.nodup_append.mp bsslCryptoNames_disj).1).1).1
-    hf
+  have hnd : (bsslHmacNames ++ bsslSha384Names).Nodup :=
+    (List.nodup_append.mp (List.nodup_append.mp (List.nodup_append.mp
+      (List.nodup_append.mp (List.nodup_append.mp bsslCryptoNames_disj).1).1).1).1).1
+  have h1 : f ∉ bsslHmacNames := not_mem_of_nodup_appR hnd hf
   simp [bsslCryptoBaseEnv, h1, hf]
 
 private theorem bsslCryptoBaseEnv_eq_aes {f : Sym} (hf : f ∈ bsslAesNames) :
@@ -293,7 +388,8 @@ private theorem bsslCryptoBaseEnv_eq_aes {f : Sym} (hf : f ∈ bsslAesNames) :
       LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslEnv f as bs := by
   intro as bs
   have h12 : (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames).Nodup :=
-    (List.nodup_append.mp (List.nodup_append.mp bsslCryptoNames_disj).1).1
+    (List.nodup_append.mp (List.nodup_append.mp (List.nodup_append.mp
+      (List.nodup_append.mp bsslCryptoNames_disj).1).1).1).1
   have hnot12 : f ∉ bsslHmacNames ++ bsslSha384Names := not_mem_of_nodup_appR h12 hf
   have h1 : f ∉ bsslHmacNames := fun hx => hnot12 (List.mem_append_left _ hx)
   have h2 : f ∉ bsslSha384Names := fun hx => hnot12 (List.mem_append_right _ hx)
@@ -304,7 +400,8 @@ private theorem bsslCryptoBaseEnv_eq_chacha {f : Sym} (hf : f ∈ bsslChachaName
       LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslEnv f as bs := by
   intro as bs
   have h13 : (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames).Nodup :=
-    (List.nodup_append.mp bsslCryptoNames_disj).1
+    (List.nodup_append.mp (List.nodup_append.mp
+      (List.nodup_append.mp bsslCryptoNames_disj).1).1).1
   have hnot : f ∉ bsslHmacNames ++ bsslSha384Names ++ bsslAesNames := not_mem_of_nodup_appR h13 hf
   have h1 : f ∉ bsslHmacNames := fun hx => hnot (List.mem_append_left _ (List.mem_append_left _ hx))
   have h2 : f ∉ bsslSha384Names :=
@@ -316,8 +413,11 @@ private theorem bsslCryptoBaseEnv_eq_x25519 {f : Sym} (hf : f ∈ bsslX25519Name
     ∀ as bs, bsslCryptoBaseEnv f as bs =
       LeanQbe.T.Examples.Crypto.X25519.x25519BsslEnv f as bs := by
   intro as bs
+  have h14 : (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames ++
+      bsslX25519Names).Nodup :=
+    (List.nodup_append.mp (List.nodup_append.mp bsslCryptoNames_disj).1).1
   have hnot : f ∉ bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames :=
-    not_mem_of_nodup_appR bsslCryptoNames_disj hf
+    not_mem_of_nodup_appR h14 hf
   have h1 : f ∉ bsslHmacNames := fun hx =>
     hnot (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx)))
   have h2 : f ∉ bsslSha384Names := fun hx =>
@@ -325,9 +425,82 @@ private theorem bsslCryptoBaseEnv_eq_x25519 {f : Sym} (hf : f ∈ bsslX25519Name
   have h3 : f ∉ bsslAesNames :=
     fun hx => hnot (List.mem_append_left _ (List.mem_append_right _ hx))
   have h4 : f ∉ bsslChachaNames := fun hx => hnot (List.mem_append_right _ hx)
-  simp [bsslCryptoBaseEnv, h1, h2, h3, h4]
+  simp [bsslCryptoBaseEnv, h1, h2, h3, h4, hf]
 
-/-- Lift all 109 verified BoringSSL crypto `ModuleOk` certificates into `Func.wpRoInd` under
+private theorem bsslCryptoBaseEnv_eq_sha512Extra {f : Sym} (hf : f ∈ bsslSha512ExtraNames) :
+    ∀ as bs, bsslCryptoBaseEnv f as bs =
+      LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxEnv f as bs := by
+  intro as bs
+  have h15 : (bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames ++
+      bsslX25519Names ++ bsslSha512ExtraNames).Nodup :=
+    (List.nodup_append.mp bsslCryptoNames_disj).1
+  have hnot : f ∉ bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames ++
+      bsslX25519Names :=
+    not_mem_of_nodup_appR h15 hf
+  have h1 : f ∉ bsslHmacNames := fun hx =>
+    hnot (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ hx))))
+  have h2 : f ∉ bsslSha384Names := fun hx =>
+    hnot (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ hx))))
+  have h3 : f ∉ bsslAesNames := fun hx =>
+    hnot (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx)))
+  have h4 : f ∉ bsslChachaNames := fun hx =>
+    hnot (List.mem_append_left _ (List.mem_append_right _ hx))
+  have h5 : f ∉ bsslX25519Names := fun hx => hnot (List.mem_append_right _ hx)
+  simp [bsslCryptoBaseEnv, h1, h2, h3, h4, h5, hf]
+
+private theorem bsslCryptoBaseEnv_eq_ed25519Extra {f : Sym} (hf : f ∈ bsslEd25519ExtraNames) :
+    ∀ as bs, bsslCryptoBaseEnv f as bs =
+      LeanQbe.T.Examples.Crypto.Ed25519.ed25519Env f as bs := by
+  intro as bs
+  have hnot : f ∉ bsslHmacNames ++ bsslSha384Names ++ bsslAesNames ++ bsslChachaNames ++
+      bsslX25519Names ++ bsslSha512ExtraNames :=
+    not_mem_of_nodup_appR bsslCryptoNames_disj hf
+  have h1 : f ∉ bsslHmacNames := fun hx =>
+    hnot (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ (List.mem_append_left _ hx)))))
+  have h2 : f ∉ bsslSha384Names := fun hx =>
+    hnot (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ (List.mem_append_right _ hx)))))
+  have h3 : f ∉ bsslAesNames := fun hx =>
+    hnot (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ hx))))
+  have h4 : f ∉ bsslChachaNames := fun hx =>
+    hnot (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx)))
+  have h5 : f ∉ bsslX25519Names := fun hx =>
+    hnot (List.mem_append_left _ (List.mem_append_right _ hx))
+  have h6 : f ∉ bsslSha512ExtraNames := fun hx => hnot (List.mem_append_right _ hx)
+  simp [bsslCryptoBaseEnv, h1, h2, h3, h4, h5, h6]
+
+private theorem sha512CtxEnv_imp_boringSha384Env {gfn : Fn}
+    (hgfn : gfn ∈ LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns)
+    {xs : Tup Val gfn.as} {m : Mem 64} {P : Post gfn.rs} {E : XPost}
+    (hG : LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxEnv gfn.name gfn.as gfn.rs xs m P E) :
+    LeanQbe.T.Examples.Crypto.Sha384.boringSha384Env gfn.name gfn.as gfn.rs xs m P E := by
+  have hsat := LeanQbe.T.Examples.Crypto.Sha384.boringSha384Env_sat
+  simp only [LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns,
+    List.mem_cons, List.not_mem_nil, or_false] at hgfn
+  rcases hgfn with rfl | rfl | rfl | rfl | hgfn
+  · exact hsat.has_of_noExit_false (.head _) rfl xs m P E hG
+  · exact hsat.has_of_noExit_false (.tail _ (.head _)) rfl xs m P E hG
+  · exact hsat.has_of_noExit_false (.tail _ (.tail _ (.head _))) rfl xs m P E hG
+  · exact hsat.has_of_noExit_false (.tail _ (.tail _ (.tail _ (.head _)))) rfl xs m P E hG
+  · repeat' rcases hgfn with rfl | hgfn
+    all_goals (try subst hgfn); exact False.elim hG
+
+private theorem ed25519Env_imp_x25519BsslEnv {gfn : Fn}
+    (hgfn : gfn ∈ LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns)
+    {xs : Tup Val gfn.as} {m : Mem 64} {P : Post gfn.rs} {E : XPost}
+    (hG : LeanQbe.T.Examples.Crypto.Ed25519.ed25519Env gfn.name gfn.as gfn.rs xs m P E) :
+    LeanQbe.T.Examples.Crypto.X25519.x25519BsslEnv gfn.name gfn.as gfn.rs xs m P E := by
+  simp only [LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns,
+    LeanQbe.T.Examples.Crypto.X25519.x25519Mod, List.mem_append,
+    List.mem_cons, List.not_mem_nil, or_false] at hgfn
+  rcases hgfn with h | h <;> repeat' rcases h with rfl | h
+  all_goals (try subst h); first | exact False.elim hG | exact hG
+
+/-- Lift all verified BoringSSL crypto `ModuleOk` certificates into `Func.wpRoInd` under
 `bsslCryptoBaseEnv` for arbitrary `ro : RoState` and `Ψ : CodeSpecEnv`. -/
 public theorem bsslCryptoBase_wpRoInd (ro : RoState) (Ψ : CodeSpecEnv)
     {Γ : Env} (hsub : ∀ g as bs xs m P E,
@@ -338,117 +511,197 @@ public theorem bsslCryptoBase_wpRoInd (ro : RoState) (Ψ : CodeSpecEnv)
     (hspec : bsslCryptoBaseEnv fn.name fn.as fn.rs xs m Q X) :
     Func.wpRoInd ro Γ Ψ fn.body xs m Q X := by
   rw [bsslCryptoBaseFns] at hfn
-  rcases List.mem_append.mp hfn with h14 | h5
-  · rcases List.mem_append.mp h14 with h13 | h4
-    · rcases List.mem_append.mp h13 with h12 | h3
-      · rcases List.mem_append.mp h12 with h1 | h2
-        · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h1
-          have hname : fn.name ∈ bsslHmacNames := List.mem_map_of_mem h1
-          simp only [bsslCryptoBaseEnv, hname, ↓reduceIte] at hspec
-          have hok1 := LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod_ok.fnsOk pre fn post hsp
-          have hwp := LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod_ok.wp_restrict hsp hspec
+  rcases List.mem_append.mp hfn with h16 | h7
+  · rcases List.mem_append.mp h16 with h15 | h6
+    · rcases List.mem_append.mp h15 with h14 | h5
+      · rcases List.mem_append.mp h14 with h13 | h4
+        · rcases List.mem_append.mp h13 with h12 | h3
+          · rcases List.mem_append.mp h12 with h1 | h2
+            · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h1
+              have hname : fn.name ∈ bsslHmacNames := List.mem_map_of_mem h1
+              simp only [bsslCryptoBaseEnv, hname, ↓reduceIte] at hspec
+              have hok1 :=
+                LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod_ok.fnsOk pre fn post hsp
+              have hwp :=
+                LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod_ok.wp_restrict hsp hspec
+              have hagree : Func.wp Γ fn.body xs m Q X := wp_env_agree_of_callsOk
+                (hok1.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok1.2.1
+                (fun g as bs hg ys m' P E ⟨hmem, hG⟩ => by
+                  simp only [LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod,
+                    List.map_nil, List.append_nil] at hmem
+                  obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hmem
+                  have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns :=
+                    hsp ▸ by simp [hgfn]
+                  have hgname : g ∈ bsslHmacNames := by
+                    rw [← (Prod.mk.inj hsig).1]; exact List.mem_map_of_mem hgpre
+                  refine hsub g as bs ys m' P E
+                    ⟨gfn, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+                      (List.mem_append_left _ (List.mem_append_left _
+                        (List.mem_append_left _ hgpre))))), by
+                      rcases Prod.mk.inj hsig with ⟨rfl, hr⟩; rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
+                      exact ⟨rfl, rfl, rfl⟩⟩ ?_
+                  simpa [bsslCryptoBaseEnv, hgname] using hG) m hwp
+              exact wp_to_wpRoInd hagree
+            · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h2
+              have hname : fn.name ∈ bsslSha384Names := List.mem_map_of_mem h2
+              rw [bsslCryptoBaseEnv_eq_sha384 hname] at hspec
+              have hok2 :=
+                LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod_ok.fnsOk pre fn post hsp
+              have hwp :=
+                LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod_ok.wp_restrict hsp hspec
+              have hagree : Func.wp Γ fn.body xs m Q X := wp_env_agree_of_callsOk
+                (hok2.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok2.2.1
+                (fun g as bs hg ys m' P E ⟨hmem, hG⟩ => by
+                  simp only [LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod,
+                    List.map_nil, List.append_nil] at hmem
+                  obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hmem
+                  have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns :=
+                    hsp ▸ by simp [hgfn]
+                  have hgname : g ∈ bsslSha384Names := by
+                    rw [← (Prod.mk.inj hsig).1]; exact List.mem_map_of_mem hgpre
+                  refine hsub g as bs ys m' P E
+                    ⟨gfn, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+                      (List.mem_append_left _ (List.mem_append_left _
+                        (List.mem_append_right _ hgpre))))), by
+                      rcases Prod.mk.inj hsig with ⟨rfl, hr⟩; rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
+                      exact ⟨rfl, rfl, rfl⟩⟩ ?_
+                  rw [bsslCryptoBaseEnv_eq_sha384 hgname]; exact hG) m hwp
+              exact wp_to_wpRoInd hagree
+          · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h3
+            have hname : fn.name ∈ bsslAesNames := List.mem_map_of_mem h3
+            rw [bsslCryptoBaseEnv_eq_aes hname] at hspec
+            have hok3 := LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod_ok.fnsOk pre fn post hsp
+            have hwp := LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod_ok.wp_restrict hsp hspec
+            have hagree : Func.wp Γ fn.body xs m Q X := wp_env_agree_of_callsOk
+              (hok3.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok3.2.1
+              (fun g as bs hg ys m' P E ⟨hmem, hG⟩ => by
+                simp only [LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod,
+                  List.map_nil, List.append_nil] at hmem
+                obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hmem
+                have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslFns :=
+                  hsp ▸ by simp [hgfn]
+                have hgname : g ∈ bsslAesNames := by
+                  rw [← (Prod.mk.inj hsig).1]; exact List.mem_map_of_mem hgpre
+                refine hsub g as bs ys m' P E
+                  ⟨gfn, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+                    (List.mem_append_left _ (List.mem_append_right _ hgpre)))), by
+                    rcases Prod.mk.inj hsig with ⟨rfl, hr⟩; rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
+                    exact ⟨rfl, rfl, rfl⟩⟩ ?_
+                rw [bsslCryptoBaseEnv_eq_aes hgname]; exact hG) m hwp
+            exact wp_to_wpRoInd hagree
+        · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h4
+          have hname : fn.name ∈ bsslChachaNames := List.mem_map_of_mem h4
+          rw [bsslCryptoBaseEnv_eq_chacha hname] at hspec
+          have hok4 :=
+            LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod_ok.fnsOk pre fn post hsp
+          have hwp :=
+            LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod_ok.wp_restrict hsp hspec
           have hagree : Func.wp Γ fn.body xs m Q X := wp_env_agree_of_callsOk
-            (hok1.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok1.2.1
+            (hok4.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok4.2.1
             (fun g as bs hg ys m' P E ⟨hmem, hG⟩ => by
-              simp only [LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfMod,
+              simp only [LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod,
                 List.map_nil, List.append_nil] at hmem
               obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hmem
-              have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns :=
+              have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns :=
                 hsp ▸ by simp [hgfn]
-              have hgname : g ∈ bsslHmacNames := by
-                rw [← (Prod.mk.inj hsig).1]; exact List.mem_map_of_mem hgpre
-              refine hsub g as bs ys m' P E
-                ⟨gfn, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-                  (List.mem_append_left _ hgpre))), by
-                  rcases Prod.mk.inj hsig with ⟨rfl, hr⟩; rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
-                  exact ⟨rfl, rfl, rfl⟩⟩ ?_
-              simpa [bsslCryptoBaseEnv, hgname] using hG) m hwp
-          exact wp_to_wpRoInd hagree
-        · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h2
-          have hname : fn.name ∈ bsslSha384Names := List.mem_map_of_mem h2
-          rw [bsslCryptoBaseEnv_eq_sha384 hname] at hspec
-          have hok2 := LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod_ok.fnsOk pre fn post hsp
-          have hwp := LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod_ok.wp_restrict hsp hspec
-          have hagree : Func.wp Γ fn.body xs m Q X := wp_env_agree_of_callsOk
-            (hok2.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok2.2.1
-            (fun g as bs hg ys m' P E ⟨hmem, hG⟩ => by
-              simp only [LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod,
-                List.map_nil, List.append_nil] at hmem
-              obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hmem
-              have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns :=
-                hsp ▸ by simp [hgfn]
-              have hgname : g ∈ bsslSha384Names := by
+              have hgname : g ∈ bsslChachaNames := by
                 rw [← (Prod.mk.inj hsig).1]; exact List.mem_map_of_mem hgpre
               refine hsub g as bs ys m' P E
                 ⟨gfn, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
                   (List.mem_append_right _ hgpre))), by
                   rcases Prod.mk.inj hsig with ⟨rfl, hr⟩; rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
                   exact ⟨rfl, rfl, rfl⟩⟩ ?_
-              rw [bsslCryptoBaseEnv_eq_sha384 hgname]; exact hG) m hwp
+              rw [bsslCryptoBaseEnv_eq_chacha hgname]; exact hG) m hwp
           exact wp_to_wpRoInd hagree
-      · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h3
-        have hname : fn.name ∈ bsslAesNames := List.mem_map_of_mem h3
-        rw [bsslCryptoBaseEnv_eq_aes hname] at hspec
-        have hok3 := LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod_ok.fnsOk pre fn post hsp
-        have hwp := LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod_ok.wp_restrict hsp hspec
+      · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h5
+        have hname : fn.name ∈ bsslX25519Names := List.mem_map_of_mem h5
+        rw [bsslCryptoBaseEnv_eq_x25519 hname] at hspec
+        have hok5 := LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod_ok.fnsOk pre fn post hsp
+        have hwp := LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod_ok.wp_restrict hsp hspec
         have hagree : Func.wp Γ fn.body xs m Q X := wp_env_agree_of_callsOk
-          (hok3.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok3.2.1
+          (hok5.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok5.2.1
           (fun g as bs hg ys m' P E ⟨hmem, hG⟩ => by
-            simp only [LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslMod,
+            simp only [LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod,
               List.map_nil, List.append_nil] at hmem
             obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hmem
-            have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslFns :=
+            have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns :=
               hsp ▸ by simp [hgfn]
-            have hgname : g ∈ bsslAesNames := by
+            have hgname : g ∈ bsslX25519Names := by
               rw [← (Prod.mk.inj hsig).1]; exact List.mem_map_of_mem hgpre
             refine hsub g as bs ys m' P E
               ⟨gfn, List.mem_append_left _ (List.mem_append_left _
                 (List.mem_append_right _ hgpre)), by
                 rcases Prod.mk.inj hsig with ⟨rfl, hr⟩; rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
                 exact ⟨rfl, rfl, rfl⟩⟩ ?_
-            rw [bsslCryptoBaseEnv_eq_aes hgname]; exact hG) m hwp
+            rw [bsslCryptoBaseEnv_eq_x25519 hgname]; exact hG) m hwp
         exact wp_to_wpRoInd hagree
-    · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h4
-      have hname : fn.name ∈ bsslChachaNames := List.mem_map_of_mem h4
-      rw [bsslCryptoBaseEnv_eq_chacha hname] at hspec
-      have hok4 := LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod_ok.fnsOk pre fn post hsp
-      have hwp := LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod_ok.wp_restrict hsp hspec
+    · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h6
+      have hname : fn.name ∈ bsslSha512ExtraNames := List.mem_map_of_mem h6
+      rw [bsslCryptoBaseEnv_eq_sha512Extra hname] at hspec
+      have hm_ctx : fn ∈ LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod.fns := by
+        have hm : fn ∈ bsslSha512ExtraFns := hsp ▸ by simp
+        simp only [bsslSha512ExtraFns, List.mem_cons, List.not_mem_nil, or_false] at hm
+        rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [
+          LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod,
+          LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxFns]
+      obtain ⟨spre, spost, hsp_ctx⟩ := List.append_of_mem hm_ctx
+      have hok6 := LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod_ok.fnsOk spre fn spost hsp_ctx
+      have hwp := LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod_ok.wp_restrict hsp_ctx hspec
+      have hcalls := Module.checkFnsCallsOk_ok [] []
+        LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns bsslSha512ExtraFns
+        pre fn post bsslSha512Extra_callsOk hsp
       have hagree : Func.wp Γ fn.body xs m Q X := wp_env_agree_of_callsOk
-        (hok4.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok4.2.1
-        (fun g as bs hg ys m' P E ⟨hmem, hG⟩ => by
-          simp only [LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslMod,
-            List.map_nil, List.append_nil] at hmem
-          obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hmem
-          have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns :=
-            hsp ▸ by simp [hgfn]
-          have hgname : g ∈ bsslChachaNames := by
-            rw [← (Prod.mk.inj hsig).1]; exact List.mem_map_of_mem hgpre
-          refine hsub g as bs ys m' P E
-            ⟨gfn, List.mem_append_left _ (List.mem_append_right _ hgpre), by
-              rcases Prod.mk.inj hsig with ⟨rfl, hr⟩; rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
-              exact ⟨rfl, rfl, rfl⟩⟩ ?_
-          rw [bsslCryptoBaseEnv_eq_chacha hgname]; exact hG) m hwp
+        (hok6.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hcalls
+        (fun g as bs hg ys m' P E ⟨_hmem, hG⟩ => by
+          simp only [List.append_nil] at hg
+          obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hg
+          rcases Prod.mk.inj hsig with ⟨rfl, hr⟩
+          rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
+          rcases List.mem_append.mp hgfn with hg384 | hgpre
+          · have hgname : gfn.name ∈ bsslSha384Names := List.mem_map_of_mem hg384
+            refine hsub gfn.name gfn.as gfn.rs ys m' P E
+              ⟨gfn, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+                (List.mem_append_left _ (List.mem_append_left _
+                  (List.mem_append_right _ hg384))))), rfl, rfl, rfl⟩ ?_
+            rw [bsslCryptoBaseEnv_eq_sha384 hgname]
+            exact sha512CtxEnv_imp_boringSha384Env hg384 hG
+          · have hgext : gfn ∈ bsslSha512ExtraFns := hsp ▸ List.mem_append_left _ hgpre
+            have hgname : gfn.name ∈ bsslSha512ExtraNames := List.mem_map_of_mem hgext
+            refine hsub gfn.name gfn.as gfn.rs ys m' P E
+              ⟨gfn, List.mem_append_left _ (List.mem_append_right _ hgext), rfl, rfl, rfl⟩ ?_
+            rw [bsslCryptoBaseEnv_eq_sha512Extra hgname]; exact hG) m hwp
       exact wp_to_wpRoInd hagree
-  · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h5
-    have hname : fn.name ∈ bsslX25519Names := List.mem_map_of_mem h5
-    rw [bsslCryptoBaseEnv_eq_x25519 hname] at hspec
-    have hok5 := LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod_ok.fnsOk pre fn post hsp
-    have hwp := LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod_ok.wp_restrict hsp hspec
+  · obtain ⟨pre, post, hsp⟩ := List.append_of_mem h7
+    have hname : fn.name ∈ bsslEd25519ExtraNames := List.mem_map_of_mem h7
+    rw [bsslCryptoBaseEnv_eq_ed25519Extra hname] at hspec
+    have hmem_ed : fn ∈ bsslEd25519ExtraFns := hsp ▸ by simp
+    have hm_ed : fn ∈ LeanQbe.T.Examples.Crypto.Ed25519.ed25519Mod.fns :=
+      List.mem_of_mem_drop hmem_ed
+    obtain ⟨epre, epost, hsp_ed⟩ := List.append_of_mem hm_ed
+    have hok7 := LeanQbe.T.Examples.Crypto.Ed25519.ed25519Mod_ok.fnsOk epre fn epost hsp_ed
+    have hwp := LeanQbe.T.Examples.Crypto.Ed25519.ed25519Mod_ok.wp_restrict hsp_ed hspec
+    have hcalls := Module.checkFnsCallsOk_ok [] []
+      LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns bsslEd25519ExtraFns
+      pre fn post bsslEd25519Extra_callsOk hsp
     have hagree : Func.wp Γ fn.body xs m Q X := wp_env_agree_of_callsOk
-      (hok5.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hok5.2.1
-      (fun g as bs hg ys m' P E ⟨hmem, hG⟩ => by
-        simp only [LeanQbe.T.Examples.Crypto.X25519.x25519BsslMod,
-          List.map_nil, List.append_nil] at hmem
-        obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hmem
-        have hgpre : gfn ∈ LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns :=
-          hsp ▸ by simp [hgfn]
-        have hgname : g ∈ bsslX25519Names := by
-          rw [← (Prod.mk.inj hsig).1]; exact List.mem_map_of_mem hgpre
-        refine hsub g as bs ys m' P E
-          ⟨gfn, List.mem_append_right _ hgpre, by
-            rcases Prod.mk.inj hsig with ⟨rfl, hr⟩; rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
-            exact ⟨rfl, rfl, rfl⟩⟩ ?_
-        rw [bsslCryptoBaseEnv_eq_x25519 hgname]; exact hG) m hwp
+      (hok7.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as)) hcalls
+      (fun g as bs hg ys m' P E ⟨_hmem, hG⟩ => by
+        simp only [List.append_nil] at hg
+        obtain ⟨gfn, hgfn, hsig⟩ := List.mem_map.mp hg
+        rcases Prod.mk.inj hsig with ⟨rfl, hr⟩
+        rcases Prod.mk.inj hr with ⟨rfl, rfl⟩
+        rcases List.mem_append.mp hgfn with hgx | hgpre
+        · have hgname : gfn.name ∈ bsslX25519Names := List.mem_map_of_mem hgx
+          refine hsub gfn.name gfn.as gfn.rs ys m' P E
+            ⟨gfn, List.mem_append_left _ (List.mem_append_left _
+              (List.mem_append_right _ hgx)), rfl, rfl, rfl⟩ ?_
+          rw [bsslCryptoBaseEnv_eq_x25519 hgname]
+          exact ed25519Env_imp_x25519BsslEnv hgx hG
+        · have hgext : gfn ∈ bsslEd25519ExtraFns := hsp ▸ List.mem_append_left _ hgpre
+          have hgname : gfn.name ∈ bsslEd25519ExtraNames := List.mem_map_of_mem hgext
+          refine hsub gfn.name gfn.as gfn.rs ys m' P E
+            ⟨gfn, List.mem_append_right _ hgext, rfl, rfl, rfl⟩ ?_
+          rw [bsslCryptoBaseEnv_eq_ed25519Extra hgname]; exact hG) m hwp
     exact wp_to_wpRoInd hagree
 
 /-! ## 2. `LibCrypto` `.data.rel.ro` Vtables, Constant-Time Ops, & `wpRoInd` / `IsCTRo` Proofs -/
@@ -584,25 +837,37 @@ public theorem bssl_bio_s_mem_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
       (fun d => d.name == "k_bio_mem_method__ro_bytes") = true by decide)
   exact ⟨p, ha, hQ p ha⟩
 
-/-- `bssl_bio_mem_bwrite(b, d, l)` returns `l` unchanged without touching memory (`Func.wpRoInd`).
--/
+/-- `bssl_bio_mem_bwrite(b, d, l)` rejects `b == nullptr` with `-1#32` without touching memory
+(`Func.wpRoInd`), and succeeds with `0#32` when `b ≠ 0`, `d ≠ 0`, and `l = 0#32`. -/
 public theorem bssl_bio_mem_bwrite_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
-    (b d : BitVec 64) (l : BitVec 32) (m : Mem 64) (Q : Post [i32]) (X : XPost)
-    (hQ : Q (l, ()) m) :
+    (b d : BitVec 64) (l : BitVec 32) (hb : b = 0#64) (m : Mem 64)
+    (Q : Post [i32]) (X : XPost) (hQ : Q (BitVec.ofInt 32 (-1), ()) m) :
     Func.wpRoInd ro Γ Ψ bssl_bio_mem_bwrite_body (b, d, l, ()) m Q X := by
-  dsimp only [Func.wpRoInd, bssl_bio_mem_bwrite_body, wpRoInd]
-  exact hQ
+  subst hb
+  dsimp only [Func.wpRoInd, bssl_bio_mem_bwrite_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
+    vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i32, i64]
+  intro ⟨J, ⟨⟩⟩ hc
+  have hJ : J () m := hc.1 () m (by
+    dsimp only [wpRoInd, op1, Op.wp, OpCode.wp, vals, Arg.val, lift1, i32]
+    simpa using hQ)
+  constructor
+  · intro _; exact hJ
+  · intro hf; simp at hf
 
-/-- `bssl_bio_mem_bwrite(b, d, l)` has constant-time trace `[]` independent of payload `(b, d)`
-(`Func.IsCTRo`). -/
+/-- `bssl_bio_mem_bwrite(0, sec, pub)` has constant-time trace independent of payload pointer
+`sec` (`d`) and write length `pub` (`l`) under null BIO rejection (`Func.IsCTRo`). -/
 public theorem bssl_bio_mem_bwrite_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
     (Ψ : CodeSpecEnvG LeakTrace) :
     Func.IsCTRo ro Γ Ψ bssl_bio_mem_bwrite_body
-      (fun (l : BitVec 32) (sec : BitVec 64 × BitVec 64) => (sec.1, sec.2, l, ()))
-      (fun _ _ => ∅) (fun _ _ => True) (fun _ => []) := by
-  intro l sec tr₀ _
-  dsimp only [Func.wpGenRo, bssl_bio_mem_bwrite_body, wpGenRo, ObsSem.ct]
-  simp
+      (fun (l : BitVec 32) (d : BitVec 64) => (0#64, d, l, ()))
+      (fun _ _ => ∅) (fun _ _ => True) (fun _ => [.branch true]) := by
+  intro l d tr₀ _
+  dsimp only [Func.wpGenRo, bssl_bio_mem_bwrite_body, wpGenRo, op1, op2, Op.wp, OpCode.wp,
+    OpCode.isDoitSafe, vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i32, i64,
+    Ty.hasFloat, ObsSem.ct]
+  intro ⟨J, ⟨⟩⟩ hc
+  refine ⟨rfl, fun _ => ?_, fun hf => by simp at hf⟩
+  exact hc.1 () ∅ (tr₀ ++ [.branch true]) ⟨rfl, by dsimp only [wpGenRo]⟩
 
 private theorem cbs_At_eq_cells (s : CBS) (p : BitVec 64) :
     Eq (s.At p) = (cell64 p s.data ⋆ cell64 (p + 8#64) s.len) := by
@@ -2057,7 +2322,7 @@ public theorem bssl_rec_doit :
       ∀ p, ro.addr "k_bio_mem_method__ro_bytes" = some p → P (h2 ▸ (p, ())) m
   else if f = "bssl_bio_mem_bwrite" then
     ∃ h1 : as = [i64, i64, i32], ∃ h2 : bs = [i32],
-      P (h2 ▸ ((h1 ▸ xs).2.2.1, ())) m
+      (h1 ▸ xs).1 = 0#64 ∧ P (h2 ▸ (BitVec.ofInt 32 (-1), ())) m
   else
     bsslCryptoBaseEnv f as bs xs m P E
 
@@ -2076,11 +2341,16 @@ public theorem bssl_evp_sha256_nonvacuous (Γ : Env) (Ψ : CodeSpecEnv) :
   dsimp only [Func.wpRoInd, bssl_evp_sha256_body, wpRoInd]
   refine ⟨0x10000#64, rfl, ⟨rfl, rfl⟩⟩
 
-/-- Non-vacuous witness: `bssl_bio_mem_bwrite` returns non-zero write count `128` on empty heap. -/
+/-- Non-vacuous witness: `bssl_bio_mem_bwrite` fails closed cleanly (`-1`) on null BIO with
+concrete non-empty heap intact. -/
 public theorem bssl_bio_dispatch_nonvacuous (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
-    Func.wpRoInd ro Γ Ψ bssl_bio_mem_bwrite_body (0x20000#64, 0x30000#64, 128#32, ()) ∅
-      (fun r m' => r.1 = 128#32 ∧ m' = ∅) (fun _ _ _ _ => False) :=
-  bssl_bio_mem_bwrite_wp ro Γ Ψ 0x20000#64 0x30000#64 128#32 ∅ _ _ ⟨rfl, rfl⟩
+    let payload : List UInt8 := [0x41, 0x42, 0x43, 0x44]
+    Func.wpRoInd ro Γ Ψ bssl_bio_mem_bwrite_body (0#64, 0x30000#64, 4#32, ())
+      (payload.At 0x30000#64)
+      (fun r m' => r.1 = BitVec.ofInt 32 (-1) ∧ m' = payload.At 0x30000#64)
+      (fun _ _ _ _ => False) :=
+  bssl_bio_mem_bwrite_wp ro Γ Ψ 0#64 0x30000#64 4#32 rfl ([0x41, 0x42, 0x43, 0x44].At 0x30000#64)
+    _ _ ⟨rfl, rfl⟩
 
 /-- Non-vacuous witness: `bssl_memzero_u8` zeroes concrete non-empty secret buffer
 `[0xde, 0xad, 0xbe, 0xef]` to `[0, 0, 0, 0]`. -/

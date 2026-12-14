@@ -104,7 +104,7 @@ union cbb_u_st { struct cbb_buffer_st base; struct cbb_child_st child; };
 struct CBB { struct CBB *child; int8_t is_child; union cbb_u_st u; };
 struct SHA256_CTX { u32 h[8]; u32 Nl; u32 Nh; u8 data[64]; u32 num; u32 md_len; };
 struct SHA512_CTX {
-  u64 h[8]; u64 Nl; u64 Nh; union { u64 d[16]; u8 p[128]; } u_p; unsigned num; unsigned md_len;
+  u64 h[8]; u16 num; u16 md_len; u32 bytes_so_far_high; u64 bytes_so_far_low; u8 p[128];
 };
 struct EVP_MD {
   int type; u32 md_size; u32 flags;
@@ -132,8 +132,8 @@ struct EVP_AEAD {
 };
 struct EVP_AEAD_CTX { const struct EVP_AEAD *aead; u8 state[560]; u64 tag_len; };
 struct SSL_TRANSCRIPT {
-  u8 *buffer; size_t buf_len; size_t buf_cap;
-  const struct EVP_MD *hash; u8 hash_initialized; u8 sha256_state[208];
+  const struct EVP_MD *md; u32 active_hash_type; u32 error;
+  size_t buffer_len; size_t buffer_cap; u8 *buffer; u8 hash[208];
 };
 struct SSL_AEAD_CTX {
   u16 cipher_id; u16 version; u8 secret_len; u8 fixed_nonce_len;
@@ -175,6 +175,17 @@ struct SSL_HANDSHAKE {
   u8 ecdhe_shared[32]; u8 peer_pubkey[32];
   u8 *work_buf; size_t work_cap;
 };
+struct BSSL_BIO_MEM {
+  u8 *buf; size_t cap; size_t rd; size_t wr; u32 flags; u32 eof;
+};
+struct BSSL_SERVER_CRED {
+  const u8 *cert_der; size_t cert_der_len; u8 priv_seed[32]; u8 pubkey[32];
+};
+struct SSL_SERVER_CTX {
+  struct SSL_HANDSHAKE hs; struct BSSL_SERVER_CRED cred;
+  struct BSSL_BIO_MEM *rbio; struct BSSL_BIO_MEM *wbio;
+  u32 srv_state; u32 send_ccs; u8 *in_buf; size_t in_len; size_t in_cap;
+};
 #ifdef __cplusplus
 #define SA(c, m) static_assert(c, m)
 #else
@@ -190,12 +201,23 @@ SA(sizeof(struct SSL_AEAD_CTX) == 608, \"SSL_AEAD_CTX\");
 SA(sizeof(struct SSL_PROTOCOL_METHOD) == 40, \"SSL_PROTOCOL_METHOD\");
 SA(sizeof(struct SSL_X509_METHOD) == 40, \"SSL_X509_METHOD\");
 SA(sizeof(struct SSL_HANDSHAKE) == 2248, \"SSL_HANDSHAKE\");
+SA(sizeof(struct BSSL_BIO_MEM) == 40, \"BSSL_BIO_MEM\");
+SA(sizeof(struct BSSL_SERVER_CRED) == 80, \"BSSL_SERVER_CRED\");
+SA(sizeof(struct SSL_SERVER_CTX) == 2376, \"SSL_SERVER_CTX\");
+SA(offsetof(struct SHA512_CTX, num) == 64, \"SHA512_CTX.num\");
+SA(offsetof(struct SHA512_CTX, bytes_so_far_low) == 72, \"SHA512_CTX.low\");
+SA(offsetof(struct SHA512_CTX, p) == 80, \"SHA512_CTX.p\");
+SA(offsetof(struct SSL_TRANSCRIPT, buffer_len) == 16, \"SSL_TRANSCRIPT.buffer_len\");
+SA(offsetof(struct SSL_TRANSCRIPT, buffer) == 32, \"SSL_TRANSCRIPT.buffer\");
+SA(offsetof(struct SSL_TRANSCRIPT, hash) == 40, \"SSL_TRANSCRIPT.hash\");
 SA(offsetof(struct SSL_HANDSHAKE, dead) == 23, \"dead\");
 SA(offsetof(struct SSL_HANDSHAKE, method) == 32, \"method\");
 SA(offsetof(struct SSL_HANDSHAKE, transcript) == 48, \"transcript\");
 SA(offsetof(struct SSL_HANDSHAKE, read_aead) == 296, \"read_aead\");
 SA(offsetof(struct SSL_HANDSHAKE, write_aead) == 904, \"write_aead\");
 SA(offsetof(struct SSL_HANDSHAKE, work_cap) == 2240, \"work_cap\");
+SA(offsetof(struct SSL_SERVER_CTX, rbio) == 2328, \"SSL_SERVER_CTX.rbio\");
+SA(offsetof(struct SSL_SERVER_CTX, srv_state) == 2344, \"SSL_SERVER_CTX.srv_state\");
 int main(void) { return 0; }
 "
 
@@ -203,7 +225,7 @@ theorem bssl_handshake_struct_sizeof_2248 : SSL_HANDSHAKE.sizeof = 2248 := rfl
 
 /-! ## 3. Closed C++0 End-to-End Integration Driver Module -/
 
-run_cmd (elabCpp0RodataModule (some `bssl_drv) "
+cpp0_rodata! (wf := false, real_fnptr := true, expose := true) bssl_drv "
 #include \"bssl_tls13.hpp\"
 
 extern \"C\" {
@@ -247,6 +269,29 @@ i32 bssl_ssl_handshake_init(SSL_HANDSHAKE *hs, u16 cipher_id, u8 *tr_buf, size_t
 i32 bssl_ssl_run_handshake(SSL_HANDSHAKE *hs, const u8 *in, size_t in_len,
                            u8 *out, size_t *out_len);
 i64 bssl_native_hs_probe(const u8 *cfg, u8 *hs_scr, size_t *out_len_scr);
+const SSL_PROTOCOL_METHOD *bssl_tls13_server_protocol_method();
+i32 bssl_bio_mem_init(BSSL_BIO_MEM *bio, u8 *buf, size_t cap);
+i32 bssl_bio_mem_bwrite(void *b, const u8 *d, i32 l);
+i32 bssl_bio_mem_bread(void *b, u8 *d, i32 l);
+i64 bssl_bio_mem_ctrl(void *b, i32 cmd, i64 larg, void *parg);
+i32 bssl_ed25519_sign(const u8 *priv_seed32, const u8 *msg, size_t msg_len, u8 *out_sig64);
+i32 bssl_ed25519_verify(const u8 *pub32, const u8 *msg, size_t msg_len, const u8 *sig64);
+i32 bssl_x509_verify_ed25519_der(const u8 *cert_der, size_t cert_len,
+                                 const u8 *issuer_pub32, u8 *out_pub32);
+i32 bssl_tls13_build_client_hello_rec(SSL_HANDSHAKE *hs, const u8 *sess_id, size_t sid_len,
+                                      u8 *out_rec, size_t *out_rec_len, size_t out_cap);
+i32 bssl_tls13_client_recv_record(SSL_HANDSHAKE *hs, const u8 *rec, size_t rec_len,
+                                  u8 *out_rec, size_t *out_rec_len);
+i32 bssl_tls13_app_send_record(SSL_HANDSHAKE *hs, const u8 *pt, size_t pt_len,
+                               u8 *out_rec, size_t *out_rec_len);
+i32 bssl_tls13_send_key_update(SSL_HANDSHAKE *hs, u8 req_upd,
+                               u8 *out_rec, size_t *out_rec_len);
+i32 bssl_tls13_app_recv_record(SSL_HANDSHAKE *hs, const u8 *rec, size_t rec_len,
+                               u8 *out_pt, size_t *out_len);
+i32 bssl_tls13_server_init(SSL_SERVER_CTX *ctx, u8 *tr_buf, size_t tr_cap,
+                           u8 *work_buf, size_t work_cap, const BSSL_SERVER_CRED *cred);
+i32 bssl_tls13_server_step(SSL_SERVER_CTX *ctx, const u8 *in, size_t in_len,
+                           u8 *out, size_t *out_len);
 }
 
 extern \"C\" u64 bssl_drv_crypto_kdf_impl(u8 *ws, CBB *cbb, CBS *cbs, SSL_TRANSCRIPT *tr,
@@ -297,6 +342,20 @@ extern \"C\" u64 bssl_drv_crypto_kdf_impl(u8 *ws, CBB *cbb, CBS *cbs, SSL_TRANSC
   if (!bssl_transcript_init_hash(tr, 0x1301u)) return 113ULL;
   *lp = 0ULL;
   if (!bssl_transcript_get_hash(tr, digest, lp) || *lp != 32ULL) return 114ULL;
+
+  BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(ws + 640);
+  u8 *bmem = ws + 704;
+  u8 *bout = ws + 768;
+  if (bssl_bio_mem_init(bio, bmem, 16ULL) != 1) return 115ULL;
+  if (bssl_bio_mem_bread(bio, bout, 4) != -1) return 116ULL;
+  if (bssl_bio_mem_bwrite(bio, wire, 2) != 2) return 117ULL;
+  if (bssl_bio_mem_ctrl(bio, BSSL_BIO_CTRL_PENDING, 0, nullptr) != 2) return 118ULL;
+  if (bssl_bio_mem_bread(bio, bout, 8) != 2 || bout[0] != 0x03u || bout[1] != 0x04u) {
+    return 119ULL;
+  }
+  if (bssl_bio_mem_ctrl(bio, BSSL_BIO_CTRL_SET_CLOSE, 1, nullptr) != 1) return 120ULL;
+  if (bssl_bio_mem_ctrl(bio, BSSL_BIO_CTRL_EOF, 0, nullptr) != 1) return 120ULL;
+  if (bssl_bio_mem_bread(bio, bout, 4) != 0) return 120ULL;
   return 0x1111ULL;
 }
 
@@ -352,6 +411,54 @@ static const u8 k_drv_hrr_r[32] = {
   0x07u, 0x9eu, 0x09u, 0xe2u, 0xc8u, 0xa8u, 0x33u, 0x9cu
 };
 
+static const u8 k_drv_ed25519_seed[32] = {
+  0x9du, 0x61u, 0xb1u, 0x9du, 0xefu, 0xd5u, 0xa6u, 0x0bu,
+  0xa8u, 0x44u, 0xafu, 0x49u, 0x2eu, 0xc2u, 0xccu, 0x44u,
+  0x44u, 0x9cu, 0x56u, 0x97u, 0xb3u, 0x26u, 0x91u, 0x97u,
+  0x03u, 0xbau, 0xc0u, 0x31u, 0xcau, 0xe7u, 0xf6u, 0x05u
+};
+
+static const u8 k_drv_ed25519_pub[32] = {
+  0x74u, 0xeeu, 0xd9u, 0xbfu, 0x0cu, 0x48u, 0x92u, 0x1cu,
+  0x83u, 0x13u, 0x18u, 0xe3u, 0xbcu, 0xa0u, 0x9au, 0x60u,
+  0xa6u, 0xe7u, 0xbeu, 0x5cu, 0x60u, 0xedu, 0xffu, 0xd1u,
+  0x6bu, 0x1fu, 0x53u, 0x7eu, 0x61u, 0x1fu, 0x45u, 0x1bu
+};
+
+static i32 drv_build_ed25519_x509(u8 *der, size_t *out_len) {
+  size_t p = 0ULL;
+  der[p] = 0x30u; der[p + 1] = 0x81u; der[p + 2] = 171u; p = p + 3ULL;
+  size_t tbs_off = p;
+  der[p] = 0x30u; der[p + 1] = 95u; p = p + 2ULL;
+  der[p] = 0xa0u; der[p + 1] = 3u; der[p + 2] = 0x02u;
+  der[p + 3] = 1u; der[p + 4] = 2u; p = p + 5ULL;
+  der[p] = 0x02u; der[p + 1] = 1u; der[p + 2] = 1u; p = p + 3ULL;
+  der[p] = 0x30u; der[p + 1] = 5u; der[p + 2] = 0x06u; der[p + 3] = 3u;
+  der[p + 4] = 0x2bu; der[p + 5] = 0x65u; der[p + 6] = 0x70u; p = p + 7ULL;
+  der[p] = 0x30u; der[p + 1] = 0u; p = p + 2ULL;
+  der[p] = 0x30u; der[p + 1] = 30u;
+  der[p + 2] = 0x17u; der[p + 3] = 13u;
+  bssl_memcpy_u8(der + p + 4, reinterpret_cast<const u8 *>(\"260101000000Z\"), 13ULL);
+  der[p + 17] = 0x17u; der[p + 18] = 13u;
+  bssl_memcpy_u8(der + p + 19, reinterpret_cast<const u8 *>(\"360101000000Z\"), 13ULL);
+  p = p + 32ULL;
+  der[p] = 0x30u; der[p + 1] = 0u; p = p + 2ULL;
+  der[p] = 0x30u; der[p + 1] = 42u;
+  der[p + 2] = 0x30u; der[p + 3] = 5u; der[p + 4] = 0x06u; der[p + 5] = 3u;
+  der[p + 6] = 0x2bu; der[p + 7] = 0x65u; der[p + 8] = 0x70u;
+  der[p + 9] = 0x03u; der[p + 10] = 33u; der[p + 11] = 0u;
+  bssl_memcpy_u8(der + p + 12, &k_drv_ed25519_pub[0], 32ULL);
+  p = p + 44ULL;
+  size_t tbs_len = p - tbs_off;
+  der[p] = 0x30u; der[p + 1] = 5u; der[p + 2] = 0x06u; der[p + 3] = 3u;
+  der[p + 4] = 0x2bu; der[p + 5] = 0x65u; der[p + 6] = 0x70u; p = p + 7ULL;
+  der[p] = 0x03u; der[p + 1] = 65u; der[p + 2] = 0u; p = p + 3ULL;
+  if (!bssl_ed25519_sign(&k_drv_ed25519_seed[0], der + tbs_off, tbs_len, der + p)) return 0;
+  p = p + 64ULL;
+  *out_len = p;
+  return 1;
+}
+
 static void fill_sh_msg(u8 *sh, const u8 *rand32, const u8 *pub32, u8 has_ks) {
   sh[0] = 2u;
   size_t body_len = (has_ks != 0u) ? 86ULL : 52ULL;
@@ -405,21 +512,29 @@ extern \"C\" u64 bssl_drv_handshake_fsm_impl(u8 *ws, SSL_HANDSHAKE *hs, size_t *
     ee[0] = 8u; ee[1] = 0u; ee[2] = 0u; ee[3] = 2u; ee[4] = 0u; ee[5] = 0u;
     if (bssl_ssl_run_handshake(hs, ee, 6ULL, out_buf, lp) != 1) return 304ULL;
 
-    cert[0] = 11u; cert[1] = 0u; cert[2] = 0u; cert[3] = 10u;
-    cert[4] = 0u; cert[5] = 0u; cert[6] = 0u; cert[7] = 6u;
-    cert[8] = 0u; cert[9] = 0u; cert[10] = 1u; cert[11] = 0xabu;
-    cert[12] = 0u; cert[13] = 0u;
-    if (bssl_ssl_run_handshake(hs, cert, 14ULL, out_buf, lp) != 1) return 305ULL;
+    u8 *der = cert + 11;
+    *lp = 0ULL;
+    if (!drv_build_ed25519_x509(der, lp) || *lp != 174ULL) return 305ULL;
+    size_t der_len = *lp;
+    size_t e_len = 3ULL + der_len + 2ULL;
+    size_t body_len = 1ULL + 3ULL + e_len;
+    cert[0] = 11u; cert[1] = 0u; cert[2] = 0u; cert[3] = static_cast<u8>(body_len);
+    cert[4] = 0u;
+    cert[5] = 0u; cert[6] = 0u; cert[7] = static_cast<u8>(e_len);
+    cert[8] = 0u; cert[9] = 0u; cert[10] = static_cast<u8>(der_len);
+    cert[11 + der_len] = 0u; cert[12 + der_len] = 0u;
+    if (bssl_ssl_run_handshake(hs, cert, 4ULL + body_len, out_buf, lp) != 1) return 305ULL;
     if (hs->cert_verified != 1u) return 306ULL;
+    if (bssl_ct_memeq(&hs->peer_pubkey[0], &k_drv_ed25519_pub[0], 32ULL) != 1ULL) return 306ULL;
 
     *lp = 0ULL;
     if (!bssl_tls13_cert_verify_sig_input(hs, 1, sig_in, lp)) return 307ULL;
     if (*lp != 130ULL || sig_in[0] != 0x20u || sig_in[97] != 0u) return 308ULL;
 
-    cv[0] = 15u; cv[1] = 0u; cv[2] = 0u; cv[3] = 8u;
-    cv[4] = 0x04u; cv[5] = 0x03u; cv[6] = 0u; cv[7] = 4u;
-    cv[8] = 1u; cv[9] = 2u; cv[10] = 3u; cv[11] = 4u;
-    if (bssl_ssl_run_handshake(hs, cv, 12ULL, out_buf, lp) != 1) return 309ULL;
+    cv[0] = 15u; cv[1] = 0u; cv[2] = 0u; cv[3] = 68u;
+    cv[4] = 0x08u; cv[5] = 0x07u; cv[6] = 0u; cv[7] = 64u;
+    if (!bssl_ed25519_sign(&k_drv_ed25519_seed[0], sig_in, 130ULL, cv + 8)) return 309ULL;
+    if (bssl_ssl_run_handshake(hs, cv, 72ULL, out_buf, lp) != 1) return 309ULL;
 
     sf[0] = 20u; sf[1] = 0u; sf[2] = 0u; sf[3] = 32u;
     *lp = 0ULL;
@@ -444,13 +559,196 @@ extern \"C\" u64 bssl_drv_handshake_fsm_impl(u8 *ws, SSL_HANDSHAKE *hs, size_t *
   *lp = 0ULL;
   if (bssl_ssl_run_handshake(hs, sh, 90ULL, out_buf, lp) != -47) return 316ULL;
   if (!bssl_ssl_handshake_init(hs, 0x1301u, tr_buf, 1024ULL, ch1, 16ULL)) return 317ULL;
+  rand32[31] = 0x00u;
+  fill_sh_msg(sh, rand32, pub, 1u);
+  if (bssl_ssl_run_handshake(hs, sh, 90ULL, out_buf, lp) != -47) return 317ULL;
+  if (!bssl_ssl_handshake_init(hs, 0x1301u, tr_buf, 1024ULL, ch1, 16ULL)) return 317ULL;
   fill_sh_msg(sh, &k_drv_hrr_r[0], pub, 0u);
   if (bssl_ssl_run_handshake(hs, sh, 56ULL, out_buf, lp) != 1) return 318ULL;
   if (hs->state != BSSL_STATE_READ_SERVER_HELLO_AFTER_HRR || hs->hrr_received != 1u) return 319ULL;
   if (bssl_ssl_run_handshake(hs, sh, 56ULL, out_buf, lp) != -10) return 320ULL;
   return 0x4444ULL;
 }
-" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+"
+
+cpp0_rodata! (wf := false, real_fnptr := true, expose := true) bssl_drv_wb "
+#include \"bssl_tls13.hpp\"
+
+extern \"C\" {
+void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n);
+u64 bssl_ct_memeq(const u8 *a, const u8 *b, size_t n);
+i32 bssl_ed25519_sign(const u8 *priv_seed32, const u8 *msg, size_t msg_len, u8 *out_sig64);
+const SSL_PROTOCOL_METHOD *bssl_tls13_server_protocol_method();
+i32 bssl_tls13_build_client_hello_rec(SSL_HANDSHAKE *hs, const u8 *sess_id, size_t sid_len,
+                                      u8 *out_rec, size_t *out_rec_len, size_t out_cap);
+i32 bssl_tls13_client_recv_record(SSL_HANDSHAKE *hs, const u8 *rec, size_t rec_len,
+                                  u8 *out_rec, size_t *out_rec_len);
+i32 bssl_tls13_app_send_record(SSL_HANDSHAKE *hs, const u8 *pt, size_t pt_len,
+                               u8 *out_rec, size_t *out_rec_len);
+i32 bssl_tls13_send_key_update(SSL_HANDSHAKE *hs, u8 req_upd,
+                               u8 *out_rec, size_t *out_rec_len);
+i32 bssl_tls13_app_recv_record(SSL_HANDSHAKE *hs, const u8 *rec, size_t rec_len,
+                               u8 *out_pt, size_t *out_len);
+i32 bssl_tls13_server_init(SSL_SERVER_CTX *ctx, u8 *tr_buf, size_t tr_cap,
+                           u8 *work_buf, size_t work_cap, const BSSL_SERVER_CRED *cred);
+i32 bssl_tls13_server_step(SSL_SERVER_CTX *ctx, const u8 *in, size_t in_len,
+                           u8 *out, size_t *out_len);
+i32 bssl_ssl_handshake_init(SSL_HANDSHAKE *hs, u16 cipher_id, u8 *tr_buf, size_t tr_cap,
+                            const u8 *ch1, size_t ch1_len);
+}
+
+static const u8 k_wb_ed25519_seed[32] = {
+  0x9du, 0x61u, 0xb1u, 0x9du, 0xefu, 0xd5u, 0xa6u, 0x0bu,
+  0xa8u, 0x44u, 0xafu, 0x49u, 0x2eu, 0xc2u, 0xccu, 0x44u,
+  0x44u, 0x9cu, 0x56u, 0x97u, 0xb3u, 0x26u, 0x91u, 0x97u,
+  0x03u, 0xbau, 0xc0u, 0x31u, 0xcau, 0xe7u, 0xf6u, 0x05u
+};
+
+static const u8 k_wb_ed25519_pub[32] = {
+  0x74u, 0xeeu, 0xd9u, 0xbfu, 0x0cu, 0x48u, 0x92u, 0x1cu,
+  0x83u, 0x13u, 0x18u, 0xe3u, 0xbcu, 0xa0u, 0x9au, 0x60u,
+  0xa6u, 0xe7u, 0xbeu, 0x5cu, 0x60u, 0xedu, 0xffu, 0xd1u,
+  0x6bu, 0x1fu, 0x53u, 0x7eu, 0x61u, 0x1fu, 0x45u, 0x1bu
+};
+
+static i32 wb_build_ed25519_x509(u8 *der, size_t *out_len) {
+  size_t p = 0ULL;
+  der[p] = 0x30u; der[p + 1] = 0x81u; der[p + 2] = 171u; p = p + 3ULL;
+  size_t tbs_off = p;
+  der[p] = 0x30u; der[p + 1] = 95u; p = p + 2ULL;
+  der[p] = 0xa0u; der[p + 1] = 3u; der[p + 2] = 0x02u;
+  der[p + 3] = 1u; der[p + 4] = 2u; p = p + 5ULL;
+  der[p] = 0x02u; der[p + 1] = 1u; der[p + 2] = 1u; p = p + 3ULL;
+  der[p] = 0x30u; der[p + 1] = 5u; der[p + 2] = 0x06u; der[p + 3] = 3u;
+  der[p + 4] = 0x2bu; der[p + 5] = 0x65u; der[p + 6] = 0x70u; p = p + 7ULL;
+  der[p] = 0x30u; der[p + 1] = 0u; p = p + 2ULL;
+  der[p] = 0x30u; der[p + 1] = 30u;
+  der[p + 2] = 0x17u; der[p + 3] = 13u;
+  bssl_memcpy_u8(der + p + 4, reinterpret_cast<const u8 *>(\"260101000000Z\"), 13ULL);
+  der[p + 17] = 0x17u; der[p + 18] = 13u;
+  bssl_memcpy_u8(der + p + 19, reinterpret_cast<const u8 *>(\"360101000000Z\"), 13ULL);
+  p = p + 32ULL;
+  der[p] = 0x30u; der[p + 1] = 0u; p = p + 2ULL;
+  der[p] = 0x30u; der[p + 1] = 42u;
+  der[p + 2] = 0x30u; der[p + 3] = 5u; der[p + 4] = 0x06u; der[p + 5] = 3u;
+  der[p + 6] = 0x2bu; der[p + 7] = 0x65u; der[p + 8] = 0x70u;
+  der[p + 9] = 0x03u; der[p + 10] = 33u; der[p + 11] = 0u;
+  bssl_memcpy_u8(der + p + 12, &k_wb_ed25519_pub[0], 32ULL);
+  p = p + 44ULL;
+  size_t tbs_len = p - tbs_off;
+  der[p] = 0x30u; der[p + 1] = 5u; der[p + 2] = 0x06u; der[p + 3] = 3u;
+  der[p + 4] = 0x2bu; der[p + 5] = 0x65u; der[p + 6] = 0x70u; p = p + 7ULL;
+  der[p] = 0x03u; der[p + 1] = 65u; der[p + 2] = 0u; p = p + 3ULL;
+  if (!bssl_ed25519_sign(&k_wb_ed25519_seed[0], der + tbs_off, tbs_len, der + p)) return 0;
+  p = p + 64ULL;
+  *out_len = p;
+  return 1;
+}
+
+static i32 wb_setup(u8 *ws, SSL_HANDSHAKE *cli, SSL_SERVER_CTX *srv,
+                    BSSL_SERVER_CRED *cred, size_t der_len) {
+  cred->cert_der = ws + 8192; cred->cert_der_len = der_len;
+  bssl_memcpy_u8(&cred->priv_seed[0], &k_wb_ed25519_seed[0], 32ULL);
+  bssl_memcpy_u8(&cred->pubkey[0], &k_wb_ed25519_pub[0], 32ULL);
+  if (bssl_tls13_server_init(srv, ws + 4096, 2048ULL, ws + 6144, 2048ULL, cred) != 1) return 503;
+  if (!bssl_ssl_handshake_init(cli, 0x1302u, ws, 2048ULL, nullptr, 0ULL)) return 504;
+  cli->work_buf = ws + 2048; cli->work_cap = 2048ULL;
+  for (size_t i = 0; i < 32ULL; i++) {
+    cli->ecdhe_private[i] = static_cast<u8>(0x21u + i);
+    cli->client_random[i] = static_cast<u8>(0x41u + i);
+    srv->hs.ecdhe_private[i] = static_cast<u8>(0x61u + i);
+    srv->hs.server_random[i] = static_cast<u8>(0x81u + i);
+  }
+  return 1;
+}
+
+static i32 wb_loop(SSL_HANDSHAKE *cli, SSL_SERVER_CTX *srv, const u8 *srv_wire,
+                   size_t wire_len, u8 *cfin_rec, size_t *lp) {
+  size_t pos = 0ULL;
+  srv->in_len = 0ULL;
+  while (pos < wire_len) {
+    if (pos + 5ULL > wire_len) return 507;
+    size_t rlen = 5ULL + (static_cast<size_t>(srv_wire[pos + 3]) << 8 |
+                          static_cast<size_t>(srv_wire[pos + 4]));
+    if (pos + rlen > wire_len) return 508;
+    *lp = 0ULL;
+    i32 rrc = bssl_tls13_client_recv_record(cli, srv_wire + pos, rlen, cfin_rec, lp);
+    if (rrc < 0) return 100 - rrc;
+    if (*lp > 0ULL) srv->in_len = *lp;
+    pos = pos + rlen;
+  }
+  return 1;
+}
+
+static i32 wb_app_and_key_update(SSL_HANDSHAKE *cli, SSL_SERVER_CTX *srv,
+                                 u8 *rec_buf, u8 *pt_buf, size_t *lp) {
+  const u8 *msg1 = reinterpret_cast<const u8 *>(\"hello-from-cli\");
+  *lp = 0ULL;
+  if (bssl_tls13_app_send_record(cli, msg1, 14ULL, rec_buf, lp) != 1) return 513;
+  size_t rec_len = *lp;
+  *lp = 0ULL;
+  if (bssl_tls13_app_recv_record(&srv->hs, rec_buf, rec_len, pt_buf, lp) != 1 || *lp != 14ULL) {
+    return 514;
+  }
+  if (bssl_ct_memeq(pt_buf, msg1, 14ULL) != 1ULL) return 515;
+
+  *lp = 0ULL;
+  if (bssl_tls13_send_key_update(cli, 1u, rec_buf, lp) != 1) return 516;
+  size_t ku_len = *lp;
+  *lp = 0ULL;
+  if (bssl_tls13_app_recv_record(&srv->hs, rec_buf, ku_len, pt_buf, lp) != 2 || *lp == 0ULL) {
+    return 517;
+  }
+  size_t ack_len = *lp;
+  *lp = 0ULL;
+  if (bssl_tls13_app_recv_record(cli, pt_buf, ack_len, rec_buf, lp) != 2 || *lp != 0ULL) {
+    return 518;
+  }
+  const u8 *msg2 = reinterpret_cast<const u8 *>(\"post-keyupdate\");
+  *lp = 0ULL;
+  if (bssl_tls13_app_send_record(&srv->hs, msg2, 14ULL, rec_buf, lp) != 1) return 519;
+  rec_len = *lp;
+  *lp = 0ULL;
+  if (bssl_tls13_app_recv_record(cli, rec_buf, rec_len, pt_buf, lp) != 1 || *lp != 14ULL) {
+    return 520;
+  }
+  if (bssl_ct_memeq(pt_buf, msg2, 14ULL) != 1ULL) return 521;
+  return 1;
+}
+
+extern \"C\" u64 bssl_drv_wire_loopback_impl(u8 *ws, SSL_HANDSHAKE *cli, SSL_SERVER_CTX *srv,
+                                             BSSL_SERVER_CRED *cred, size_t *lp) {
+  u8 *der = ws + 8192;
+  u8 *ch_rec = ws + 8448;
+  u8 *srv_wire = ws + 9216;
+  u8 *cfin_rec = ws + 13568;
+  u8 *pt_buf = ws + 14080;
+  *lp = 0ULL;
+  if (!wb_build_ed25519_x509(der, lp)) return 501ULL;
+  i32 s0 = wb_setup(ws, cli, srv, cred, *lp);
+  if (s0 != 1) return static_cast<u64>(s0);
+  if (bssl_tls13_server_protocol_method()->do_handshake(&srv->hs, ch_rec, 0ULL, srv_wire, lp) !=
+      -static_cast<i32>(BSSL_AD_DECODE_ERROR)) {
+    return 502ULL;
+  }
+  s0 = wb_setup(ws, cli, srv, cred, cred->cert_der_len);
+  if (s0 != 1) return static_cast<u64>(s0);
+  *lp = 0ULL;
+  if (bssl_tls13_build_client_hello_rec(cli, nullptr, 0ULL, ch_rec, lp, 512ULL) != 1) return 505ULL;
+  size_t ch_len = *lp;
+  *lp = 0ULL;
+  if (bssl_tls13_server_step(srv, ch_rec, ch_len, srv_wire, lp) != 1) return 506ULL;
+  i32 lrc = wb_loop(cli, srv, srv_wire, *lp, cfin_rec, lp);
+  if (lrc != 1) return static_cast<u64>(lrc);
+  if (cli->state != BSSL_STATE_DONE || srv->in_len == 0ULL) return 510ULL;
+  *lp = 0ULL;
+  if (bssl_tls13_server_step(srv, cfin_rec, srv->in_len, pt_buf, lp) != 1) return 511ULL;
+  if (srv->hs.state != BSSL_STATE_DONE) return 512ULL;
+  i32 arc = wb_app_and_key_update(cli, srv, cfin_rec, pt_buf, lp);
+  if (arc != 1) return static_cast<u64>(arc);
+  return 0x5555ULL;
+}
+"
 
 private def bsslDrvKdfFn : Fn :=
   let body : Func [i64] [i64] := fun _ _ (mode, ()) =>
@@ -505,10 +803,27 @@ private def bsslDrvHandshakeFsmFn : Fn :=
     fun (r, ()) => .ret (.var r, ())
   { name := "bssl_drv_handshake_fsm", as := [i64], rs := [i64], body }
 
+private def bsslDrvWireLoopbackFn : Fn :=
+  let body : Func [i64] [i64] := fun _ _ (_mode, ()) =>
+    .stackalloc 20480 16 (ts := [i64]) (fun ws done =>
+      .stackalloc 2248 16 (ts := [i64]) (fun cli done1 =>
+        .stackalloc 2376 16 (ts := [i64]) (fun srv done2 =>
+          .stackalloc 80 16 (ts := [i64]) (fun cred done3 =>
+            .stackalloc 8 16 (ts := [i64]) (fun lp done4 =>
+              .call "bssl_drv_wire_loopback_impl" (as := [i64, i64, i64, i64, i64]) (bs := [i64])
+                (.var ws, .var cli, .var srv, .var cred, .var lp, ()) fun (r, ()) =>
+                .jump done4 (.var r, ()))
+            fun (r, ()) => .jump done3 (.var r, ()))
+          fun (r, ()) => .jump done2 (.var r, ()))
+        fun (r, ()) => .jump done1 (.var r, ()))
+      fun (r, ()) => .jump done (.var r, ()))
+    fun (r, ()) => .ret (.var r, ())
+  { name := "bssl_drv_wire_loopback", as := [i64], rs := [i64], body }
+
 private def bsslDrvFullMod : Module :=
-  ⟨bsslTls13NativeMod.fns ++ bssl_drv_fns ++
-      [bsslDrvKdfFn, bsslDrvRecordKsFn, bsslDrvHandshakeFsmFn],
-   [], [], bsslTls13NativeMod.rodata ++ bssl_drv_rodata⟩
+  ⟨bsslTls13NativeMod.fns ++ bssl_drv_fns ++ bssl_drv_wb_fns ++
+      [bsslDrvKdfFn, bsslDrvRecordKsFn, bsslDrvHandshakeFsmFn, bsslDrvWireLoopbackFn],
+   [], [], bsslTls13NativeMod.rodata ++ bssl_drv_rodata ++ bssl_drv_wb_rodata⟩
 
 /-! ## 4. 4-Way Parity Execution (`FlatInterpRo`, `RB64`, `PrintC`, `PrintCpp`) -/
 
@@ -581,6 +896,8 @@ int main(void) {
   if (r3 != 0x3333ULL) return (int)(r3 & 0xffULL);
   uint64_t r4 = bssl_drv_handshake_fsm(1ULL);
   if (r4 != 0x4444ULL) return (int)(r4 & 0xffULL);
+  uint64_t r5 = bssl_drv_wire_loopback(0ULL);
+  if (r5 != 0x5555ULL) return (int)(r5 & 0xffULL);
   return 0;
 }
 "
@@ -593,6 +910,7 @@ int main() {
   if (bssl_drv_record_and_ks(mem, ::tqbe::bits<64>(1)).data != 0x2222ULL) return 5;
   if (bssl_drv_handshake_fsm(mem, ::tqbe::bits<64>(0)).data != 0x3333ULL) return 3;
   if (bssl_drv_handshake_fsm(mem, ::tqbe::bits<64>(1)).data != 0x4444ULL) return 4;
+  if (bssl_drv_wire_loopback(mem, ::tqbe::bits<64>(0)).data != 0x5555ULL) return 6;
   return 0;
 }
 "

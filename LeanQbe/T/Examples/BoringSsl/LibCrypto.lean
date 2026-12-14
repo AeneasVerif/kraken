@@ -40,7 +40,7 @@ open LeanQbe.T
 
 public section
 
-run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_lc_core) "
+cpp0_rodata! (wf := true, real_fnptr := true, expose := true) bssl_lc_core "
 #include \"bssl_tls13.hpp\"
 
 extern \"C\" {
@@ -237,9 +237,9 @@ extern \"C\" i32 bssl_cbb_finish(CBB *cbb, u8 **out_data, size_t *out_len) {
   *out_len = cbb->u.base.len;
   return 1;
 }
-" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+"
 
-run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_lc_evp) "
+cpp0_rodata! (wf := true, real_fnptr := true, expose := true) bssl_lc_evp "
 #include \"bssl_tls13.hpp\"
 
 extern \"C\" {
@@ -541,18 +541,142 @@ extern \"C\" const EVP_AEAD *bssl_evp_aead_chacha20_poly1305() {
   return &k_aead_chacha20_poly1305;
 }
 
-// ---- Real `BIO_METHOD` (72 B in `.data.rel.ro`) ----
-extern \"C\" i32 bssl_bio_mem_bwrite(void *b, const u8 *d, i32 l) { (void)b; (void)d; return l; }
-extern \"C\" i32 bssl_bio_mem_bread(void *b, u8 *d, i32 l) { (void)b; (void)d; (void)l; return 0; }
-extern \"C\" i32 bssl_bio_mem_bputs(void *b, const char *s) { (void)b; (void)s; return 0; }
+// ---- Real `BIO_METHOD` (72 B in `.data.rel.ro`) over `BSSL_BIO_MEM` ----
+extern \"C\" i32 bssl_bio_mem_create(void *b) {
+  if (b == nullptr) return 0;
+  BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(b);
+  bio->buf = nullptr;
+  bio->cap = 0ULL;
+  bio->rd = 0ULL;
+  bio->wr = 0ULL;
+  bio->flags = 1u;
+  bio->eof = 0u;
+  return 1;
+}
+
+extern \"C\" i32 bssl_bio_mem_destroy(void *b) {
+  if (b == nullptr) return 1;
+  BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(b);
+  bio->rd = 0ULL;
+  bio->wr = 0ULL;
+  bio->flags = 0u;
+  bio->eof = 0u;
+  return 1;
+}
+
+extern \"C\" i32 bssl_bio_mem_init(BSSL_BIO_MEM *bio, u8 *buf, size_t cap) {
+  if (bio == nullptr || buf == nullptr) return 0;
+  bio->buf = buf;
+  bio->cap = cap;
+  bio->rd = 0ULL;
+  bio->wr = 0ULL;
+  bio->flags = 1u;
+  bio->eof = 0u;
+  return 1;
+}
+
+extern \"C\" i32 bssl_bio_mem_bwrite(void *b, const u8 *d, i32 l) {
+  if (b == nullptr || d == nullptr || l < 0) return -1;
+  if (l == 0) return 0;
+  BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(b);
+  if (bio->buf == nullptr) return -1;
+  if (bio->rd == bio->wr) {
+    bio->rd = 0ULL;
+    bio->wr = 0ULL;
+  }
+  if (bio->wr >= bio->cap) return -1;
+  size_t avail = bio->cap - bio->wr;
+  size_t want = static_cast<size_t>(l);
+  size_t n = (want <= avail) ? want : avail;
+  if (n == 0ULL) return -1;
+  bssl_memcpy_u8(bio->buf + bio->wr, d, n);
+  bio->wr = bio->wr + n;
+  return static_cast<i32>(n);
+}
+
+extern \"C\" i32 bssl_bio_mem_bread(void *b, u8 *d, i32 l) {
+  if (b == nullptr || d == nullptr || l < 0) return -1;
+  if (l == 0) return 0;
+  BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(b);
+  if (bio->buf == nullptr || bio->wr < bio->rd) return -1;
+  size_t avail = bio->wr - bio->rd;
+  if (avail == 0ULL) {
+    return (bio->eof != 0u) ? 0 : -1;
+  }
+  size_t want = static_cast<size_t>(l);
+  size_t n = (want <= avail) ? want : avail;
+  bssl_memcpy_u8(d, bio->buf + bio->rd, n);
+  bio->rd = bio->rd + n;
+  if (bio->rd == bio->wr) {
+    bio->rd = 0ULL;
+    bio->wr = 0ULL;
+  }
+  return static_cast<i32>(n);
+}
+
+extern \"C\" i32 bssl_bio_mem_bputs(void *b, const char *s) {
+  if (b == nullptr || s == nullptr) return -1;
+  size_t n = 0ULL;
+  while (n < 65536ULL && s[n] != 0) {
+    n = n + 1ULL;
+  }
+  return bssl_bio_mem_bwrite(b, reinterpret_cast<const u8 *>(s), static_cast<i32>(n));
+}
+
 extern \"C\" i32 bssl_bio_mem_bgets(void *b, char *s, i32 l) {
-  (void)b; (void)s; (void)l; return 0;
+  if (b == nullptr || s == nullptr || l <= 0) return -1;
+  if (l == 1) {
+    s[0] = 0;
+    return 0;
+  }
+  BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(b);
+  if (bio->buf == nullptr || bio->wr < bio->rd) return -1;
+  size_t avail = bio->wr - bio->rd;
+  if (avail == 0ULL) {
+    return (bio->eof != 0u) ? 0 : -1;
+  }
+  size_t max_take = static_cast<size_t>(l - 1);
+  if (max_take > avail) max_take = avail;
+  size_t n = 0ULL;
+  while (n < max_take) {
+    u8 ch = bio->buf[bio->rd + n];
+    s[n] = static_cast<char>(ch);
+    n = n + 1ULL;
+    if (ch == 10u) break;
+  }
+  s[n] = 0;
+  bio->rd = bio->rd + n;
+  if (bio->rd == bio->wr) {
+    bio->rd = 0ULL;
+    bio->wr = 0ULL;
+  }
+  return static_cast<i32>(n);
 }
+
 extern \"C\" i64 bssl_bio_mem_ctrl(void *b, i32 cmd, i64 larg, void *parg) {
-  (void)b; (void)cmd; (void)larg; (void)parg; return 0;
+  (void)parg;
+  if (b == nullptr) return 0;
+  BSSL_BIO_MEM *bio = reinterpret_cast<BSSL_BIO_MEM *>(b);
+  if (cmd == BSSL_BIO_CTRL_RESET) {
+    bio->rd = 0ULL;
+    bio->wr = 0ULL;
+    bio->eof = 0u;
+    return 1;
+  }
+  if (cmd == BSSL_BIO_CTRL_EOF) {
+    return (bio->wr == bio->rd && bio->eof != 0u) ? 1 : 0;
+  }
+  if (cmd == BSSL_BIO_CTRL_SET_CLOSE) {
+    bio->eof = static_cast<u32>(larg);
+    return 1;
+  }
+  if (cmd == BSSL_BIO_CTRL_PENDING) {
+    if (bio->wr < bio->rd) return 0;
+    return static_cast<i64>(bio->wr - bio->rd);
+  }
+  if (cmd == BSSL_BIO_CTRL_FLUSH) return 1;
+  return 0;
 }
-extern \"C\" i32 bssl_bio_mem_create(void *b) { (void)b; return 1; }
-extern \"C\" i32 bssl_bio_mem_destroy(void *b) { (void)b; return 1; }
 
 static const BIO_METHOD k_bio_mem_method = {
   1025, \"memory buffer\",
@@ -673,7 +797,7 @@ extern \"C\" i32 bssl_transcript_update_for_hrr(SSL_TRANSCRIPT *tr) {
   bssl_memzero_u8(old_hash, 48ULL);
   return 1;
 }
-" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+"
 
 mutual
   @[expose] public def bsslTflatHasCallTable {rs : List Ty} : TFlat rs → Bool

@@ -16,10 +16,16 @@ public import LeanQbe.T.Examples.Crypto.Sha384.BoringCtx
 public import LeanQbe.T.Examples.Crypto.AesGcm.BoringSslProgram
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.BoringSslProgram
 public import LeanQbe.T.Examples.Crypto.X25519.BoringSslProgram
+public import LeanQbe.T.Examples.Crypto.Sha512.Program
+public import LeanQbe.T.Examples.Crypto.Sha512.Ctx
+public import LeanQbe.T.Examples.Crypto.Ed25519.Program
 public import LeanQbe.T.Examples.BoringSsl.LibCrypto
 public import LeanQbe.T.Examples.BoringSsl.Record
 public import LeanQbe.T.Examples.BoringSsl.KeySchedule
+public import LeanQbe.T.Examples.BoringSsl.Asymmetric
 public import LeanQbe.T.Examples.BoringSsl.Handshake
+public import LeanQbe.T.Examples.BoringSsl.WireTransport
+public import LeanQbe.T.Examples.BoringSsl.ServerHandshake
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -42,25 +48,45 @@ open LeanQbe.T
 open LeanQbe.T.Examples.BoringSsl.LibCrypto
 open LeanQbe.T.Examples.BoringSsl.Record
 open LeanQbe.T.Examples.BoringSsl.KeySchedule
+open LeanQbe.T.Examples.BoringSsl.Asymmetric
 open LeanQbe.T.Examples.BoringSsl.Handshake
+open LeanQbe.T.Examples.BoringSsl.WireTransport
+open LeanQbe.T.Examples.BoringSsl.ServerHandshake
 
 public section
 
-/-- Topological concatenation of the 5 verified BoringSSL cryptographic primitive
-modules (`SHA-256`/`HMAC`/`HKDF`, `SHA-384`/`HMAC-SHA384`/`HKDF-SHA384`,
-`AES-GCM`, `ChaCha20-Poly1305`, `X25519`). -/
+/-- Non-overlapping streaming `SHA512_CTX` helpers required by RFC 8032 Ed25519. -/
+@[expose] public def bsslSha512ExtraFns : List Fn :=
+  [ LeanQbe.T.Examples.Crypto.Sha512.sha512InitIvFn
+  , LeanQbe.T.Examples.Crypto.Sha512.sha512MemzeroFn
+  , LeanQbe.T.Examples.Crypto.Sha512.sha512CopyBytesFn
+  , LeanQbe.T.Examples.Crypto.Sha512.Ctx.opensslCleanseFn
+  , LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxStoreBeNFn
+  , LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxInitFn
+  , LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxUpdate208Fn
+  , LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxFinal208Fn ]
+
+/-- Non-overlapping RFC 8032 Ed25519 functions (omitting the 7 reused `X25519` field ops). -/
+@[expose] public def bsslEd25519ExtraFns : List Fn :=
+  LeanQbe.T.Examples.Crypto.Ed25519.ed25519Mod.fns.drop 7
+
+/-- Topological concatenation of the verified BoringSSL cryptographic primitive
+modules (`SHA-256`/`HMAC`/`HKDF`, `SHA-384`, `AES-GCM`, `ChaCha20-Poly1305`, `X25519`,
+`SHA-512` streaming, and `Ed25519`). -/
 @[expose] public def bsslCryptoBaseFns : List Fn :=
   LeanQbe.T.Examples.Crypto.HmacHkdf.bsslHmacHkdfFns ++
   LeanQbe.T.Examples.Crypto.Sha384.boringSha384Fns ++
   LeanQbe.T.Examples.Crypto.AesGcm.aesGcmBsslFns ++
   LeanQbe.T.Examples.Crypto.ChaChaPoly.chaChaPolyBsslFns ++
-  LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns
+  LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns ++
+  bsslSha512ExtraFns ++
+  bsslEd25519ExtraFns
 
-/-- Topological concatenation of the 6 C++0 `.data.rel.ro` BoringSSL TLS 1.3 chunks
-(`LibCrypto` core + EVP, `Record`, `KeySchedule` prim + enc, `Handshake` FSM). -/
+/-- Topological concatenation of the C++0 `.data.rel.ro` BoringSSL TLS 1.3 chunks. -/
 @[expose] public def bsslC0ppFns : List Fn :=
   bssl_lc_core_fns ++ bssl_lc_evp_fns ++ bssl_rec_fns ++
-  bssl_hs_prim_fns ++ bssl_hs_enc_fns ++ bssl_hs_fsm_fns
+  bssl_hs_prim_fns ++ bssl_hs_enc_fns ++ bssl_asym_fns ++
+  bssl_hs_fsm_fns ++ bssl_wire_fns ++ bssl_srv_ch_fns ++ bssl_srv_flight_fns ++ bssl_srv_fsm_fns
 
 /-- Complete closed BoringSSL TLS 1.3 function list in strict callee-before-caller order. -/
 @[expose] public def bsslTls13FullFns : List Fn :=
@@ -70,7 +96,9 @@ modules (`SHA-256`/`HMAC`/`HKDF`, `SHA-384`/`HMAC-SHA384`/`HKDF-SHA384`,
 @[expose] public def bsslTls13AllRodata : List RodataDef :=
   LeanQbe.T.Examples.Crypto.Sha384.boringSha384Mod.rodata ++
   bssl_lc_core_rodata ++ bssl_lc_evp_rodata ++ bssl_rec_rodata ++
-  bssl_hs_prim_rodata ++ bssl_hs_enc_rodata ++ bssl_hs_fsm_rodata
+  bssl_hs_prim_rodata ++ bssl_hs_enc_rodata ++ bssl_asym_rodata ++
+  bssl_hs_fsm_rodata ++ bssl_wire_rodata ++ bssl_srv_ch_rodata ++ bssl_srv_flight_rodata ++
+  bssl_srv_fsm_rodata
 
 /-- Closed BoringSSL TLS 1.3 module (`0` externs, `0` exits, real `.data.rel.ro`). -/
 @[expose] public def bsslTls13FullMod : Module :=
@@ -132,6 +160,12 @@ private theorem chacha_no_ct :
 private theorem x25519_no_ct :
     LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns.all bsslFnNoCallTable = true := by
   t_kernel_rfl
+private theorem sha512_no_ct :
+    bsslSha512ExtraFns.all bsslFnNoCallTable = true := by
+  t_kernel_rfl
+private theorem ed25519_no_ct :
+    bsslEd25519ExtraFns.all bsslFnNoCallTable = true := by
+  t_kernel_rfl
 private theorem c0pp_no_ct :
     bsslC0ppFns.all bsslFnNoCallTable = true := by
   t_kernel_rfl
@@ -139,10 +173,11 @@ private theorem c0pp_no_ct :
 public theorem bsslTls13FullMod_no_callTables :
     bsslTls13FullMod.fns.all bsslFnNoCallTable = true := by
   have h1 := hmac_no_ct; have h2 := sha384_no_ct; have h3 := aes_no_ct
-  have h4 := chacha_no_ct; have h5 := x25519_no_ct; have h6 := c0pp_no_ct
+  have h4 := chacha_no_ct; have h5 := x25519_no_ct; have h6 := sha512_no_ct
+  have h7 := ed25519_no_ct; have h8 := c0pp_no_ct
   simp only [bsslTls13FullMod, bsslTls13FullFns, bsslCryptoBaseFns, List.all_append,
-    Bool.and_eq_true] at h1 h2 h3 h4 h5 h6 ⊢
-  exact ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
+    Bool.and_eq_true] at h1 h2 h3 h4 h5 h6 h7 h8 ⊢
+  exact ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩
 
 public theorem bsslTls13FullMod_uses_callInd :
     bsslModUsesCallInd bsslTls13FullMod = true := by
@@ -150,7 +185,7 @@ public theorem bsslTls13FullMod_uses_callInd :
   change bssl_hs_fsm_fns.any (fun fn => bsslTflatHasCallInd (reifyFunc fn.body)) = true at h
   simp only [bsslModUsesCallInd, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
     List.any_append, Bool.or_eq_true] at h ⊢
-  exact Or.inr (Or.inr h)
+  exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr h)))))
 
 public theorem c0pp_callsOk :
     Module.checkFnsCallsOk [] [] (bsslCryptoBaseFns.map Fn.sig) bsslC0ppFns = true := by
@@ -159,13 +194,18 @@ public theorem c0pp_callsOk :
 public theorem c0pp_wf : ∀ fn ∈ bsslC0ppFns, fn.Wf := by
   intro fn hmem
   simp only [bsslC0ppFns, List.mem_append] at hmem
-  rcases hmem with ((((h | h) | h) | h) | h) | h
+  rcases hmem with ((((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h)
   · exact bssl_lc_core_fns_wf fn h
   · exact bssl_lc_evp_fns_wf fn h
   · exact bssl_rec_fns_wf fn h
   · exact bssl_hs_prim_fns_wf fn h
   · exact bssl_hs_enc_fns_wf fn h
+  · exact bssl_asym_fns_wf fn h
   · exact bssl_hs_fsm_fns_wf fn h
+  · exact bssl_wire_fns_wf fn h
+  · exact bssl_srv_ch_fns_wf fn h
+  · exact bssl_srv_flight_fns_wf fn h
+  · exact bssl_srv_fsm_fns_wf fn h
 
 public theorem bsslTls13FullMod_roOk :
     ∀ fn ∈ bsslTls13FullMod.fns, fn.roOk bsslTls13FullMod.roNames := by
@@ -181,11 +221,15 @@ public theorem bsslTls13FullMod_roOk :
       (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
   have h5 : LeanQbe.T.Examples.Crypto.X25519.x25519BsslFns.all
       (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
-  have h6 : bsslC0ppFns.all (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
+  have h6 : bsslSha512ExtraFns.all
+      (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
+  have h7 : bsslEd25519ExtraFns.all
+      (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
+  have h8 : bsslC0ppFns.all (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by t_kernel_rfl
   have hall : bsslTls13FullMod.fns.all (Fn.checkRoOk bsslTls13FullMod.roNames) = true := by
     simp only [bsslTls13FullMod, bsslTls13FullFns, bsslCryptoBaseFns, List.all_append,
       Bool.and_eq_true]
-    exact ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩
   exact List.all_eq_true.mp hall fn hmem
 
 #assert_std3 bsslTls13FullMod_externs
