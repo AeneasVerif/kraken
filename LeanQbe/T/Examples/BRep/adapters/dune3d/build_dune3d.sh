@@ -74,8 +74,6 @@ PATCH_FILE="$SCRIPT_DIR/dune3d_verified_brep.patch"
 JOBS="${JOBS:-4}"
 BUILD_TYPE="${BUILD_TYPE:-debugoptimized}"
 
-mkdir -p "$BUILD_DIR"
-
 # --- 1. Detect Meson (>= 1.3.0) and Ninja ---
 if ! command -v ninja >/dev/null 2>&1; then
   echo "Error: 'ninja' not found in PATH (install ninja-build)." >&2
@@ -195,8 +193,18 @@ mkdir -p "$DEST_VB"
 cp "$BREP_ROOT/runtime/brep_exact_core.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_exact_core.c" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_tier0_proto.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_profiles.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_profiles.c" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_profiles_extrude.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_profiles_revolve.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_profiles_xform.inc" "$DEST_VB/"
+cp "$SCRIPT_DIR/verified_brep/brep_adapter_common.hpp" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/solid_model_verified.hpp" "$DEST_VB/"
+cp "$SCRIPT_DIR/verified_brep/solid_model_verified_internal.hpp" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/solid_model_verified.cpp" "$DEST_VB/"
+cp "$SCRIPT_DIR/verified_brep/solid_model_verified_profiles.cpp" "$DEST_VB/"
+cp "$SCRIPT_DIR/verified_brep/solid_model_verified_topo.cpp" "$DEST_VB/"
+cp "$SCRIPT_DIR/verified_brep/solid_model_verified_occ.cpp" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/dune3d_verified_doc_test.cpp" "$DEST_VB/"
 cp "$PURE_O" "$DEST_VB/verified_brep_pure_gpr_full_x64.o"
 cp "$RAT_O" "$DEST_VB/verified_brep_exact_rat_x64.o"
