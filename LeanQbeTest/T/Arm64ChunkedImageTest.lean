@@ -40,13 +40,13 @@ open LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native
 open LeanQbe.T.Arm64.LratBytes
 
 private noncomputable def segs0 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
-  [LeanQbe.T.Arm64.LratBytesS0.cert]
+  [LeanQbe.T.Arm64.LratBytesS.cert0]
 private noncomputable def segs1 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
-  [LeanQbe.T.Arm64.LratBytesS1.cert]
+  [LeanQbe.T.Arm64.LratBytesS.cert1]
 private noncomputable def segs2 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
-  [LeanQbe.T.Arm64.LratBytesS2.cert]
+  [LeanQbe.T.Arm64.LratBytesS.cert2]
 private noncomputable def segs3 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
-  [LeanQbe.T.Arm64.LratBytesS3.cert]
+  [LeanQbe.T.Arm64.LratBytesS.cert3]
 
 private noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks segs0)
 private noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks segs1)
