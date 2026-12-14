@@ -745,6 +745,15 @@ structure LkBaseWorld (rt pool : BitVec 64) (σ : Type) where
   RealE : σ → LkExpr → BitVec 64 → Prop
   RealLList : σ → List LkLevel → BitVec 64 → Prop
   RealNList : σ → List LkName → BitVec 64 → Prop
+  ValidObj : σ → BitVec 64 → Prop
+  valid_zero : ∀ s, ValidObj s 0#64
+  valid_scalar : ∀ {s p}, isTaggedScalar p = true → ValidObj s p
+  valid_mono : ∀ {s1 s2 p}, Step s1 s2 → ValidObj s1 p → ValidObj s2 p
+  valid_of_realN : ∀ {s n p}, RealN s n p → ValidObj s p
+  valid_of_realL : ∀ {s u p}, RealL s u p → ValidObj s p
+  valid_of_realE : ∀ {s e p}, RealE s e p → ValidObj s p
+  valid_of_realLList : ∀ {s us p}, RealLList s us p → ValidObj s p
+  valid_of_realNList : ∀ {s ns p}, RealNList s ns p → ValidObj s p
   realE_det : ∀ {s p e1 e2}, RealE s e1 p → RealE s e2 p → e1 = e2
   realN_mono : ∀ {s1 s2 n p}, Step s1 s2 → RealN s1 n p → RealN s2 n p
   realL_mono : ∀ {s1 s2 u p}, Step s1 s2 → RealL s1 u p → RealL s2 u p
@@ -778,11 +787,11 @@ structure LkBaseWorld (rt pool : BitVec 64) (σ : Type) where
     (∀ m', (Inv s (AllocMap.erase ext p) ⋆ F) m' → Q () m') →
     c0MheapFreeSpec (rt, p, ()) m Q X
   inc_ok : ∀ {s ext p F m Q X},
-    (Inv s ext ⋆ F) m →
+    ValidObj s p → (Inv s ext ⋆ F) m →
     (∀ s' m', Step s s' → (Inv s' ext ⋆ F) m' → Q () m') →
     lkIncSpec (p, ()) m Q X
   dec_ok : ∀ {s ext p F m Q X},
-    (Inv s ext ⋆ F) m →
+    ValidObj s p → (Inv s ext ⋆ F) m →
     (∀ r s' m', Step s s' → (Inv s' ext ⋆ F) m' → Q (r, ()) m') →
     lkDecCoreSpec (rt, p, ()) m Q X
 

@@ -1355,6 +1355,8 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName2
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgPset
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgReplace
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitness
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitnessExpr
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExpr
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors

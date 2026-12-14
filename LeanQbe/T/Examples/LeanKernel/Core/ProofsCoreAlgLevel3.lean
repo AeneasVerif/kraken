@@ -102,8 +102,8 @@ private theorem lkIncRet_wp {Γ : Env} {rt pool p : BitVec 64} {σ : Type}
       (r = 0#64 ∨ (r ≠ 0#64 ∧ W.RealL s' l2 r)) → Q (r, ()) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := []) "lk_inc" (Arg.var p, ())
       fun _ => Expr.ret (Arg.var p, ())) m := by
-  subst heq; exact wpCall hInc <| W.inc_ok hm fun s1 m1 hst1 hm1 => hQ p s1 m1 hst1 hm1
-    (if h0 : p = 0#64 then Or.inl h0 else Or.inr ⟨h0, W.realL_mono hst1 hp⟩)
+  subst heq; exact wpCall hInc <| W.inc_ok (W.valid_of_realL hp) hm fun s1 m1 hst1 hm1 =>
+    hQ p s1 m1 hst1 hm1 (if h0 : p = 0#64 then Or.inl h0 else Or.inr ⟨h0, W.realL_mono hst1 hp⟩)
 private theorem lkInc2Mk_wp {Γ : Env} {rt pool u v : BitVec 64} {σ : Type}
     {W : LkBaseWorld rt pool σ} {s0 : σ} {ext : AllocMap} {lu lv lout : LkLevel}
     {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost} {nm : Sym}
@@ -119,7 +119,8 @@ private theorem lkInc2Mk_wp {Γ : Env} {rt pool u v : BitVec 64} {σ : Type}
       Expr.call (as := [i64]) (bs := []) "lk_inc" (Arg.var v, ()) fun _ =>
       Expr.call (as := [i64, i64, i64]) (bs := [i64]) nm (Arg.var rt, Arg.var u, Arg.var v, ())
         fun r => Expr.ret (Arg.var r.1, ())) m :=
-  wpCall hInc <| W.inc_ok hm fun _ _ hst1 hm1 => wpCall hInc <| W.inc_ok hm1 fun _ _ hst2 hm2 =>
+  wpCall hInc <| W.inc_ok (W.valid_of_realL hu) hm fun _ _ hst1 hm1 =>
+    wpCall hInc <| W.inc_ok (W.valid_mono hst1 (W.valid_of_realL hv)) hm1 fun _ _ hst2 hm2 =>
   let h12 := W.step_trans hst1 hst2
   wpCall hMk <| hMkOk (W.realL_mono h12 hu) (W.realL_mono h12 hv) hm2 fun r s3 m3 h3 hm3 hr =>
     hQ r s3 m3 (W.step_trans h12 h3) hm3 hr
@@ -136,7 +137,7 @@ theorem lk_level_add_offset_wp (Γ : Env)
   dsimp [lk_level_add_offset]
   rintro ⟨rt, u0, k, ⟨⟩⟩ m0 Q X ⟨pool, σ, W, ops, s0, ext, lu0, F, hm0, hu0, hQ0⟩
   unfold Func.wp lk_level_add_offset_body
-  refine wpCall hInc <| W.inc_ok hm0 fun s1 m1 hst1 hm1 => ?_
+  refine wpCall hInc <| W.inc_ok (W.valid_of_realL hu0) hm0 fun s1 m1 hst1 hm1 => ?_
   refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × σ)
     (fun st => (st.1, st.2.1, ())) (fun st => k.toNat - st.2.1.toNat)
     (fun st => st.2.1.toNat ≤ k.toNat ∧ W.Step s0 st.2.2 ∧
@@ -504,12 +505,13 @@ theorem lk_level_lparams_to_levels_wp (Γ : Env)
               have := congrArg List.length hpsplit; simp at this
               change raw + (remLen - 1#64) * (8 : BitVec 64) = _
               rw [bv64_mul8_eq (remLen - 1#64) (by rw [hsub]; omega), hsub, List.length_map]) ?_
-            refine wpCall hInc <| W.inc_ok hmerge3 fun s1 m4 hst1 hm4 =>
-              wpCall hMkParam <| ops.level_mk_param_ok
+            refine wpCall hInc <| W.inc_ok (W.valid_of_realN (hpReal (nm, nLast) (by simp)))
+              hmerge3 fun s1 m4 hst1 hm4 => wpCall hMkParam <| ops.level_mk_param_ok
                 (W.realN_mono hst1 (hpReal (nm, nLast) (by simp))) hm4
                 fun p s2 m5 hst2 hm5 hpres => ?_
             rcases hpres with rfl | ⟨hp0, hpReal'⟩
-            · clear ih3; t_wp_unfold; exact ⟨fun _ => wpCall hDec <| W.dec_ok hm5
+            · clear ih3; t_wp_unfold; exact ⟨fun _ => wpCall hDec <| W.dec_ok
+                (W.valid_mono (W.step_trans hst1 hst2) (W.valid_of_realLList hacc)) hm5
                 fun _ s3 m6 hst3 hm6 => wpCall hFree <| lkBaseFreeBytes_r hraw0 hnone hlenBs3' hm6
                   fun m7 hm7 => hQ0 0#64 s3 m7 (W.step_trans (W.step_trans hst
                     (W.step_trans hst1 hst2)) hst3) hm7 (Or.inl rfl), fun h => absurd rfl h⟩

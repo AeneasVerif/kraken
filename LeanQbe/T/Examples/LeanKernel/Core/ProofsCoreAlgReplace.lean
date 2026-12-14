@@ -329,14 +329,14 @@ private theorem lkRepEntry_to_region24 {p : BitVec 64} {e : LkRepEntryVal} {F : 
        cell (t := i64) (p + 16#64) e.val ⋆ F)) m := by sep_ac hm
   have hm1 := sep_mono (P' := region p 8) (fun _ hx => cell_to_region hx) hm0
   have hm2 := sep_mono (P' := region (p + 8#64) 4) (fun _ hx => cell_to_region hx)
-    (sep_cast hm1 (by ac_rfl) : (cell (t := i32) (p + 8#64) e.offset ⋆
+    (by sep_ac hm1 : (cell (t := i32) (p + 8#64) e.offset ⋆
       (region p 8 ⋆ cell (t := i32) (p + 12#64) e.pad ⋆
        cell (t := i64) (p + 16#64) e.val ⋆ F)) m)
   have hm3 := sep_mono (P' := region (p + 12#64) 4) (fun _ hx => cell_to_region hx)
-    (sep_cast hm2 (by ac_rfl) : (cell (t := i32) (p + 12#64) e.pad ⋆
+    (by sep_ac hm2 : (cell (t := i32) (p + 12#64) e.pad ⋆
       (region p 8 ⋆ region (p + 8#64) 4 ⋆ cell (t := i64) (p + 16#64) e.val ⋆ F)) m)
   have hm4 := sep_mono (P' := region (p + 16#64) 8) (fun _ hx => cell_to_region hx)
-    (sep_cast hm3 (by ac_rfl) : (cell (t := i64) (p + 16#64) e.val ⋆
+    (by sep_ac hm3 : (cell (t := i64) (p + 16#64) e.val ⋆
       (region p 8 ⋆ region (p + 8#64) 4 ⋆ region (p + 12#64) 4 ⋆ F)) m)
   sep_ac hm4
 
@@ -356,19 +356,19 @@ private theorem region24_to_entry_local {p : BitVec 64} {F : Mem 64 → Prop} {m
     ac_rfl
   rw [hsp] at hm
   obtain ⟨k, hm1⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx)
-    (sep_cast hm (by ac_rfl) : (region p 8 ⋆
+    (by sep_ac hm : (region p 8 ⋆
       (region (p + 8#64) 4 ⋆ region (p + 12#64) 4 ⋆ region (p + 16#64) 8 ⋆ F)) m))
   change (cell64 p k ⋆ _) m at hm1
   obtain ⟨o, hm2⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 4) hx)
-    (sep_cast hm1 (by ac_rfl) : (region (p + 8#64) 4 ⋆
+    (by sep_ac hm1 : (region (p + 8#64) 4 ⋆
       (cell64 p k ⋆ region (p + 12#64) 4 ⋆ region (p + 16#64) 8 ⋆ F)) m))
   change (cell (t := i32) (p + 8#64) o ⋆ _) m at hm2
   obtain ⟨pd, hm3⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 4) hx)
-    (sep_cast hm2 (by ac_rfl) : (region (p + 12#64) 4 ⋆
+    (by sep_ac hm2 : (region (p + 12#64) 4 ⋆
       (cell64 p k ⋆ cell (t := i32) (p + 8#64) o ⋆ region (p + 16#64) 8 ⋆ F)) m))
   change (cell (t := i32) (p + 12#64) pd ⋆ _) m at hm3
   obtain ⟨v, hm4⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx)
-    (sep_cast hm3 (by ac_rfl) : (region (p + 16#64) 8 ⋆
+    (by sep_ac hm3 : (region (p + 16#64) 8 ⋆
       (cell64 p k ⋆ cell (t := i32) (p + 8#64) o ⋆ cell (t := i32) (p + 12#64) pd ⋆ F)) m))
   change (cell64 (p + 16#64) v ⋆ _) m at hm4
   exact ⟨⟨k, o, pd, v⟩, by unfold LkRepEntryVal.atPtr; sep_ac hm4⟩
@@ -864,7 +864,7 @@ on cap limit or OOM without mutating `c`! -/
             neSlots.length = newCap →
             (∀ ent ∈ neSlots, ent.key ≠ 0#64 →
               ∃ e' ∈ oeSlots, e'.key = ent.key ∧ e'.offset = ent.offset ∧ e'.val = ent.val) →
-            ne ≠ 0#64 → newCap * 24 ≤ ncap →
+            ne ≠ 0#64 → newCap * 24 ≤ ncap → SameRegionsGeom regs regs' →
             (if oe = c then
                live' = AllocMap.insert live ne ncap ∧
                (cell64 (c + 384#64) ne ⋆ cell64 (c + 392#64) (BitVec.ofNat 64 (newCap - 1)) ⋆
@@ -887,16 +887,23 @@ private theorem lkRepEntriesMem_to_region {base : BitVec 64} {xs : List LkRepEnt
     simp only [lkRepEntriesMem, List.length_nil, Nat.zero_mul, region_zero] at hm ⊢; exact hm
   | cons x xs ih =>
     simp only [lkRepEntriesMem, List.length_cons] at hm hfit ⊢
-    have h1 := lkRepEntry_to_region24 (sep_cast hm (by ac_rfl) :
+    have h1 := lkRepEntry_to_region24 (by sep_ac hm :
       (x.atPtr base ⋆ (lkRepEntriesMem (base + 24#64) xs ⋆ F)) m)
     have h2 := ih (base := base + 24#64) (F := region base 24 ⋆ F) (by omega)
-      (sep_cast h1 (by ac_rfl))
+      (by sep_ac h1)
     have hsp : region base ((xs.length + 1) * 24) =
         (region base 24 ⋆ region (base + 24#64) (xs.length * 24)) := by
       rw [region_split_at (a := 24) (by omega) (by omega)]
       have hsub : (xs.length + 1) * 24 - 24 = xs.length * 24 := by omega
       rw [hsub]
     rw [hsp]; sep_ac h2
+
+private theorem sameRegionsGeom_trans_local {r1 r2 r3 : List RegionEntry}
+    (h12 : SameRegionsGeom r1 r2) (h23 : SameRegionsGeom r2 r3) : SameRegionsGeom r1 r3 :=
+  ⟨h23.1.trans h12.1, fun i hi1 hi3 =>
+    let hi2 : i < r2.length := h12.1.symm ▸ hi1
+    let a := h23.2 i hi2 hi3; let b := h12.2 i hi1 hi2
+    ⟨a.1.trans b.1, a.2.1.trans b.2.1, a.2.2.trans b.2.2⟩⟩
 
 private theorem lkRepGrowOldReg {oe : BitVec 64} {oeSlots : List LkRepEntryVal}
     {ocap : Nat} {Rest : Mem 64 → Prop} {m : Mem 64}
@@ -1025,7 +1032,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                     show (newCap - i.toNat) * 24 - 24 = (newCap - (i.toNat + 1)) * 24 by omega]
                 rw [hrem] at hm2
                 obtain ⟨e0, hm_ent⟩ := region24_to_entry_local
-                  (sep_cast hm2 (by ac_rfl) :
+                  (by sep_ac hm2 :
                     (region (ne + BitVec.ofNat 64 (i.toNat * 24)) 24 ⋆
                      (lkRepEntriesMem ne (List.replicate i.toNat emptyEnt) ⋆
                       region (ne + BitVec.ofNat 64 ((i.toNat + 1) * 24))
@@ -1308,7 +1315,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                 MultiHeapInv mh regs1 (AllocMap.insert live ne ncap) ⋆ R,
                                 by dsimp only [FOuter] at hm3; sep_ac hm3, fun m5 hm5 => by
                                   have hOk' := hOk ne neSlots regs1 (AllocMap.insert live ne ncap)
-                                    ncap m5 hlen_ne hsub hne_ne hnc_le
+                                    ncap m5 hlen_ne hsub hne_ne hnc_le hgeom
                                   rw [ite_eq_left hoec] at hOk'
                                   apply hOk'
                                   refine ⟨rfl, ?_⟩
@@ -1342,7 +1349,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                     refine ⟨regs1, AllocMap.insert live ne ncap, FRest, ?_⟩
                                     rw [ite_eq_right hoe_ne0]
                                     refine ⟨ocap, hlive_oe', by sep_ac hfree_arg, ?_⟩
-                                    intro regs2 m4 _ hm4
+                                    intro regs2 m4 hgeom2 hm4
                                     exact hJ2 () m4 ⟨regs2,
                                       AllocMap.erase (AllocMap.insert live ne ncap) oe,
                                       lkRepEntriesMem ne neSlots ⋆
@@ -1354,6 +1361,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                         have hOk' := hOk ne neSlots regs2
                                           (AllocMap.erase (AllocMap.insert live ne ncap) oe)
                                           ncap m5 hlen_ne hsub hne_ne hnc_le
+                                          (sameRegionsGeom_trans_local hgeom hgeom2)
                                         rw [ite_eq_right hoec] at hOk'
                                         apply hOk'; refine ⟨tail, ?_⟩; rw [← hnmaskEq]
                                         dsimp only [newCap] at hm5 ⊢; sep_ac hm5⟩
@@ -1440,7 +1448,8 @@ private theorem lkRepCacheGrowSpec_mono {mh c : BitVec 64} {m : Mem 64}
   · rw [ite_eq_right hbig] at hbr ⊢
     rcases hbr with ⟨hfr, hOom, hOk⟩
     exact ⟨hfr, fun m1 ho hm1 => himp _ _ (hOom m1 ho hm1),
-      fun ne ns r' l' nc m' a1 a2 a3 a4 a5 => himp _ _ (hOk ne ns r' l' nc m' a1 a2 a3 a4 a5)⟩
+      fun ne ns r' l' nc m' a1 a2 a3 a4 a5 a6 =>
+        himp _ _ (hOk ne ns r' l' nc m' a1 a2 a3 a4 a5 a6)⟩
 
 theorem lk_rep_cache_insert_wp (Γ : Env)
     (hInc : Γ.Has "lk_inc" lkIncSpec)

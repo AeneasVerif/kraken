@@ -1293,6 +1293,8 @@ theorem lk_string_append_wp (Γ : Env)
 structure LkNameWorldOps {rt pool : BitVec 64} {σ : Type} (W : LkBaseWorld rt pool σ) where
   RealS : σ → List UInt8 → BitVec 64 → Prop
   RealNat : σ → Nat → BitVec 64 → Prop
+  valid_of_realS : ∀ {s bs p}, RealS s bs p → W.ValidObj s p
+  valid_of_realNat : ∀ {s k p}, RealNat s k p → W.ValidObj s p
   realS_mono : ∀ {s1 s2 bs p}, W.Step s1 s2 → RealS s1 bs p → RealS s2 bs p
   realNat_mono : ∀ {s1 s2 k p}, W.Step s1 s2 → RealNat s1 k p → RealNat s2 k p
   name_anon_iff : ∀ {s nm p}, W.RealN s nm p →
@@ -1353,9 +1355,9 @@ theorem lk_name_append_after_wp (Γ : Env)
     have happ : nm.appendAfter bs = .str nm bs := by
       cases nm with | anonymous | num _ _ => rfl | str pre s => exact absurd rfl (hnotStr pre s)
     apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-    refine W.inc_ok hm fun s1 m1 hst1 hm1 => ?_
+    refine W.inc_ok (W.valid_of_realN hnm) hm fun s1 m1 hst1 hm1 => ?_
     apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-    refine W.inc_ok hm1 fun s2 m2 hst2 hm2 => ?_
+    refine W.inc_ok (ops.valid_of_realS (ops.realS_mono hst1 hbs)) hm1 fun s2 m2 hst2 hm2 => ?_
     have h02 := W.step_trans hst1 hst2
     apply wp_call_of_spec; apply hMkStr; dsimp only [vals, Arg.val]
     refine ops.name_mk_str_ok (W.realN_mono h02 hnm) (ops.realS_mono h02 hbs) hm2
@@ -1390,7 +1392,8 @@ theorem lk_name_append_after_wp (Γ : Env)
           · have hQ0 := hQ 0#64 s1 m1 hst1 hm1 (Or.inl rfl); sym => fsteps; tactic => exact hQ0
           · sym => fsteps_nogrp; ftactic =>
               apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-              refine W.inc_ok hm1 fun s2 m2 hst2 hm2 => ?_
+              refine W.inc_ok (W.valid_of_realN (W.realN_mono hst1 hpp)) hm1
+                fun s2 m2 hst2 hm2 => ?_
               have h02 := W.step_trans hst1 hst2
               apply wp_call_of_spec; apply hMkStr; dsimp only [vals, Arg.val]
               refine ops.name_mk_str_ok (W.realN_mono h02 hpp) (ops.realS_mono hst2 hnsR) hm2
@@ -1592,9 +1595,10 @@ theorem lk_name_append_index_after_wp (Γ : Env)
               refine ⟨pool, σ, W, ops, s1, ext, nm, (95 : UInt8) :: lkNatDecBytes idx.toNat, F,
                 W.realN_mono hst1 hnm, hsufR, hm3', fun r s2 m4 hst2 hm4 hr => ?_⟩
               apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-              refine W.dec_ok hm4 fun _ s3 m5 hst3 hm5 => FC.Head.head_wp_ret rfl
-                (hQ r s3 m5 (W.step_trans (W.step_trans hst1 hst2) hst3) hm5
-                  (hr.elim Or.inl fun ⟨h0, hN⟩ => Or.inr ⟨h0, W.realN_mono hst3 hN⟩))
+              refine W.dec_ok (ops.valid_of_realS (ops.realS_mono hst2 hsufR)) hm4
+                fun _ s3 m5 hst3 hm5 => FC.Head.head_wp_ret rfl
+                  (hQ r s3 m5 (W.step_trans (W.step_trans hst1 hst2) hst3) hm5
+                    (hr.elim Or.inl fun ⟨h0, hN⟩ => Or.inr ⟨h0, W.realN_mono hst3 hN⟩))
 
 /-! ## 4. `lk_name_append` (`lkNameAppendSpec`, `lk_name_append_wp`) -/
 
@@ -1689,7 +1693,7 @@ theorem lk_name_append_wp (Γ : Env)
   · rcases (ops.name_anon_iff hb).1.mp hb1 with rfl; subst hb1
     sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-      refine W.inc_ok hm0 fun s1 m1 hst1 hm1 => ?_
+      refine W.inc_ok (W.valid_of_realN ha) hm0 fun s1 m1 hst1 hm1 => ?_
       have ha1 := W.realN_mono hst1 ha
       have hQ1 := hQ0 a s1 m1 hst1 hm1 (Or.inr ⟨ops.name_ne_zero ha1, ha1⟩)
       sym => fsteps; tactic => exact hQ1
@@ -1697,7 +1701,7 @@ theorem lk_name_append_wp (Γ : Env)
     · rcases (ops.name_anon_iff ha).1.mp ha1 with rfl; subst ha1
       sym => fsteps_nogrp; ftactic =>
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-        refine W.inc_ok hm0 fun s1 m1 hst1 hm1 => ?_
+        refine W.inc_ok (W.valid_of_realN hb) hm0 fun s1 m1 hst1 hm1 => ?_
         have hb' := W.realN_mono hst1 hb
         have hQ1 := hQ0 b s1 m1 hst1 hm1
           (Or.inr ⟨ops.name_ne_zero hb', by rw [lkName_appendCore_anon_left]; exact hb'⟩)
@@ -1740,7 +1744,7 @@ theorem lk_name_append_wp (Γ : Env)
               · sym => fsteps_nogrp; ftactic =>
                   apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
                   refine W.inc_ok (F := bytes stk (bytes64 (st0.map Prod.fst) ++ tail0) ⋆ F)
-                    (by sep_ac hm2) fun s1 m3 hst1 hm3 => ?_
+                    (W.valid_of_realN ha) (by sep_ac hm2) fun s1 m3 hst1 hm3 => ?_
                   refine wp_while_record (ts := [i64, i64])
                     (α := BitVec 64 × BitVec 64 × σ × LkName × List (BitVec 64 × LkName) ×
                       List UInt8) (fun s => (s.1, s.2.1, ())) (fun s => s.1.toNat)
@@ -1811,7 +1815,8 @@ theorem lk_name_append_wp (Γ : Env)
                       apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val]
                       refine ops.name_str_val_ok (F := Fpop) hnodeR hpopMem fun _ hpartR => ?_
                       apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-                      refine W.inc_ok (F := Fpop) hpopMem fun s2 m5 hst2 hm5 =>
+                      refine W.inc_ok (F := Fpop) (ops.valid_of_realS hpartR) hpopMem
+                        fun s2 m5 hst2 hm5 =>
                         wp_join_state1 (α := BitVec 64) (t := i64) (fun v => v) Pnxt hJnCont
                           fun _ hJn => by
                             apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val]
@@ -1825,7 +1830,8 @@ theorem lk_name_append_wp (Γ : Env)
                       apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val]
                       refine ops.name_num_val_ok (F := Fpop) hnodeR hpopMem fun _ hpartR => ?_
                       apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-                      refine W.inc_ok (F := Fpop) hpopMem fun s2 m5 hst2 hm5 =>
+                      refine W.inc_ok (F := Fpop) (ops.valid_of_realNat hpartR) hpopMem
+                        fun s2 m5 hst2 hm5 =>
                         wp_join_state1 (α := BitVec 64) (t := i64) (fun v => v) Pnxt hJnCont
                           fun _ hJn => by
                             apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val]

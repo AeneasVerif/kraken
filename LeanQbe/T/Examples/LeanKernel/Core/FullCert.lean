@@ -42,6 +42,8 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgInstantiate2b
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgInstantiate3
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap2
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitness
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitnessExpr
 import LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -123,6 +125,8 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgInstantiate2b
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgInstantiate3
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap2
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitness
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitnessExpr
 
 /-! ## 1. Certified Function Lists & Specification Tables (`236` Acyclic Functions) -/
 
@@ -862,6 +866,26 @@ local macro "mem_fn" lst:ident : tactic =>
 
 public section
 
+theorem lk_rt_init_full_sound :
+    ∀ xs m Q X, lkRtInitSpec xs m Q X → Func.wp lkCoreFullCertEnv lk_rt_init.body xs m Q X := by
+  intro xs m Q X h
+  have hfn : lk_rt_init ∈ lkCoreFullCertMod.fns := by
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ ?_)))
+    dsimp only [lkCoreCertMod]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ List.mem_cons_self)))
+  have hsatCore : lkCoreFullCertEnv.Sat lkCoreCertSpecs := by
+    obtain ⟨h0, _⟩ := sat_append_split lkCoreFullCertEnv_sat
+    obtain ⟨h1, _⟩ := sat_append_split h0
+    obtain ⟨h2, _⟩ := sat_append_split h1
+    exact (sat_append_split h2).1
+  have hmem : ⟨"lk_rt_init", [i64], [], lkRtInitSpec, false⟩ ∈ lkCoreCertSpecs := by
+    dsimp only [lkCoreCertSpecs]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ List.mem_cons_self)))
+  exact lkCoreFullCertMod_fn_sound hfn (has_of_sat_mem hsatCore hmem xs m Q X h)
+
 theorem lk_pset_insert_strong_sound :
     ∀ xs m Q X, lkPsetInsertStrongSpec xs m Q X →
       Func.wp lkCoreFullCertEnv lk_pset_insert.body xs m Q X :=
@@ -1357,9 +1381,203 @@ theorem nv_lk_core_full_cert :
   · dsimp only [lkExprConsumeTypeAnnotations] at hres
     exact hres.1
 
+/-- Concrete finite-`Mem 64` non-vacuity witness (`XPost := False`, `<= std3`) for `LkBaseWorld`
+and all world capability bundles (`LkNameWorldOps`, `LkLevelWorldOps`, `LkLevelNormLtOk`,
+`LkExprWorldOps`): on a concrete `1,680`-byte `Mem 64` (`1,600` zero bytes for `LkRuntime` +
+`80` persistent bytes for `LkName.num .anonymous 0`, `LkLevel.succ .zero`, and
+`LkExpr.sort (.succ .zero)`), executes `lk_rt_init` followed by `lk_name_append`,
+`lk_level_normalize`, `lk_expr_abstract`, and `lk_expr_instantiate1` under `lkCoreFullCertEnv`. -/
+theorem nv_lk_core_full_cert_world :
+    let pRt : BitVec 64 := 0x10000#64
+    let pN : BitVec 64 := 0x10640#64
+    let pL : BitVec 64 := 0x10660#64
+    let pE : BitVec 64 := 0x10678#64
+    let nm0 : LkName := .num .anonymous 0
+    let lv1 : LkLevel := .succ .zero
+    let e1 : LkExpr := .sort lv1
+    let hN : LeanObjHdr := { rc := 0#32, csSz := 0#16, other := 2#8, tag := 2#8 }
+    let hL : LeanObjHdr := { rc := 0#32, csSz := 0#16, other := 1#8, tag := 1#8 }
+    let hE : LeanObjHdr := { rc := 0#32, csSz := 0#16, other := 1#8, tag := 3#8 }
+    let bsP : List UInt8 :=
+      Int.toBytes 8 hN.toWord.toInt ++
+      Int.toBytes 8 (1#64 : BitVec 64).toInt ++
+      Int.toBytes 8 (1#64 : BitVec 64).toInt ++
+      Int.toBytes 8 nm0.hash.toInt ++
+      Int.toBytes 8 hL.toWord.toInt ++
+      Int.toBytes 8 (1#64 : BitVec 64).toInt ++
+      Int.toBytes 8 lv1.data.toInt ++
+      Int.toBytes 8 hE.toWord.toInt ++
+      Int.toBytes 8 pL.toInt ++
+      Int.toBytes 8 e1.data.toInt
+    let m0 : Mem 64 := (bytes64 (List.replicate 200 0#64) ++ bsP).At pRt
+    Func.wp lkCoreFullCertEnv lk_rt_init.body (pRt, ()) m0
+      (fun () m1 =>
+        Func.wp lkCoreFullCertEnv lk_name_append.body (pRt, pN, 1#64, ()) m1
+          (fun (_, ()) m2 =>
+            Func.wp lkCoreFullCertEnv lk_level_normalize.body (pRt, 0#64, pL, ()) m2
+              (fun (_, ()) m3 =>
+                Func.wp lkCoreFullCertEnv lk_expr_abstract.body (pRt, 0#64, pE, 0#64, 0#64, ()) m3
+                  (fun (_, ()) m4 =>
+                    Func.wp lkCoreFullCertEnv lk_expr_instantiate1.body (pRt, pE, pE, ()) m4
+                      (fun (_, ()) _ => True)
+                      (fun _ _ _ _ => False))
+                  (fun _ _ _ _ => False))
+              (fun _ _ _ _ => False))
+          (fun _ _ _ _ => False))
+      (fun _ _ _ _ => False) := by
+  dsimp only
+  let pRt : BitVec 64 := 0x10000#64
+  let pN : BitVec 64 := 0x10640#64
+  let pL : BitVec 64 := 0x10660#64
+  let pE : BitVec 64 := 0x10678#64
+  let nm0 : LkName := .num .anonymous 0
+  let lv1 : LkLevel := .succ .zero
+  let e1 : LkExpr := .sort lv1
+  let hN : LeanObjHdr := { rc := 0#32, csSz := 0#16, other := 2#8, tag := 2#8 }
+  let hL : LeanObjHdr := { rc := 0#32, csSz := 0#16, other := 1#8, tag := 1#8 }
+  let hE : LeanObjHdr := { rc := 0#32, csSz := 0#16, other := 1#8, tag := 3#8 }
+  let bHN := Int.toBytes 8 hN.toWord.toInt
+  let b1 := Int.toBytes 8 (1#64 : BitVec 64).toInt
+  let bNH := Int.toBytes 8 nm0.hash.toInt
+  let bHL := Int.toBytes 8 hL.toWord.toInt
+  let bLD := Int.toBytes 8 lv1.data.toInt
+  let bHE := Int.toBytes 8 hE.toWord.toInt
+  let bPL := Int.toBytes 8 pL.toInt
+  let bED := Int.toBytes 8 e1.data.toInt
+  let bsP : List UInt8 := bHN ++ b1 ++ b1 ++ bNH ++ bHL ++ b1 ++ bLD ++ bHE ++ bPL ++ bED
+  let mP : Mem 64 := bsP.At pN
+  let bsRt := bytes64 (List.replicate 200 0#64)
+  let m0 : Mem 64 := (bsRt ++ bsP).At pRt
+  have hlRt : bsRt.length = 1600 := by
+    dsimp only [bsRt]; rw [bytes64_length, List.length_replicate]
+  have hlP : bsP.length = 80 := by
+    simp only [bsP, List.length_append, bHN, b1, bNH, bHL, bLD, bHE, bPL, bED, Int.toBytes_length]
+  have hm0 : (lkRtSlot pRt ⋆ Eq mP) m0 := by
+    have h0 : Eq ((bsRt ++ bsP).At pRt) m0 := rfl
+    rw [eq_append_At pRt bsRt bsP (by rw [hlRt, hlP]; decide), hlRt,
+      show pRt + BitVec.ofNat 64 1600 = pN from rfl] at h0
+    exact sep_mono (P := Eq (bsRt.At pRt)) (P' := lkRtSlot pRt)
+      (fun _ hx => hx ▸ lkRtSlot_of_zero200 pRt) h0
+  have hmP_split :
+      (LeanObjHdr.bytesRep.atPtr pN hN ⋆ cell64 (pN + 8#64) 1#64 ⋆
+       cell64 (pN + 16#64) 1#64 ⋆ cell64 (pN + 24#64) nm0.hash ⋆
+       LeanObjHdr.bytesRep.atPtr pL hL ⋆ cell64 (pL + 8#64) 1#64 ⋆
+       cell64 (pL + 16#64) lv1.data ⋆
+       LeanObjHdr.bytesRep.atPtr pE hE ⋆ cell64 (pE + 8#64) pL ⋆
+       cell64 (pE + 16#64) e1.data) mP := by
+    have hL8 : ∀ x : Int, (Int.toBytes 8 x).length = 8 := fun x => Int.toBytes_length 8 x
+    have hstep : ∀ (a : BitVec 64) (x : Int) (rest : List UInt8),
+        rest.length ≤ 80 →
+        Eq ((Int.toBytes 8 x ++ rest).At a) =
+          (Eq ((Int.toBytes 8 x).At a) ⋆ Eq (rest.At (a + 8#64))) := by
+      intro a x rest hle
+      rw [eq_append_At a (Int.toBytes 8 x) rest (by rw [hL8]; omega), hL8]
+    have h0 : Eq ((bHN ++ (b1 ++ (b1 ++ (bNH ++ (bHL ++ (b1 ++ (bLD ++
+        (bHE ++ (bPL ++ bED))))))))).At pN) mP := by
+      simp only [mP, bsP, List.append_assoc]
+    have hl9 : (b1 ++ (b1 ++ (bNH ++ (bHL ++ (b1 ++ (bLD ++ (bHE ++ (bPL ++ bED)))))))).length ≤
+        80 := by simp only [List.length_append, b1, bNH, bHL, bLD, bHE, bPL, bED, hL8]; decide
+    have hl8 : (b1 ++ (bNH ++ (bHL ++ (b1 ++ (bLD ++ (bHE ++ (bPL ++ bED))))))).length ≤ 80 := by
+      simp only [List.length_append, b1, bNH, bHL, bLD, bHE, bPL, bED, hL8]; decide
+    have hl7 : (bNH ++ (bHL ++ (b1 ++ (bLD ++ (bHE ++ (bPL ++ bED)))))).length ≤ 80 := by
+      simp only [List.length_append, bNH, bHL, b1, bLD, bHE, bPL, bED, hL8]; decide
+    have hl6 : (bHL ++ (b1 ++ (bLD ++ (bHE ++ (bPL ++ bED))))).length ≤ 80 := by
+      simp only [List.length_append, bHL, b1, bLD, bHE, bPL, bED, hL8]; decide
+    have hl5 : (b1 ++ (bLD ++ (bHE ++ (bPL ++ bED)))).length ≤ 80 := by
+      simp only [List.length_append, b1, bLD, bHE, bPL, bED, hL8]; decide
+    have hl4 : (bLD ++ (bHE ++ (bPL ++ bED))).length ≤ 80 := by
+      simp only [List.length_append, bLD, bHE, bPL, bED, hL8]; decide
+    have hl3 : (bHE ++ (bPL ++ bED)).length ≤ 80 := by
+      simp only [List.length_append, bHE, bPL, bED, hL8]; decide
+    have hl2 : (bPL ++ bED).length ≤ 80 := by
+      simp only [List.length_append, bPL, bED, hL8]; decide
+    have hl1 : bED.length ≤ 80 := by simp only [bED, hL8]; decide
+    rw [hstep pN _ _ hl9, hstep (pN + 8#64) _ _ hl8,
+      show pN + 8#64 + 8#64 = pN + 16#64 from rfl, hstep (pN + 16#64) _ _ hl7,
+      show pN + 16#64 + 8#64 = pN + 24#64 from rfl, hstep (pN + 24#64) _ _ hl6,
+      show pN + 24#64 + 8#64 = pL from rfl, hstep pL _ _ hl5,
+      hstep (pL + 8#64) _ _ hl4, show pL + 8#64 + 8#64 = pL + 16#64 from rfl,
+      hstep (pL + 16#64) _ _ hl3, show pL + 16#64 + 8#64 = pE from rfl,
+      hstep pE _ _ hl2, hstep (pE + 8#64) _ _ hl1,
+      show pE + 8#64 + 8#64 = pE + 16#64 from rfl] at h0
+    have h1 : (LeanObjHdr.bytesRep.atPtr pN hN ⋆ (cell64 (pN + 8#64) 1#64 ⋆
+        (cell64 (pN + 16#64) 1#64 ⋆ (cell64 (pN + 24#64) nm0.hash ⋆
+        (LeanObjHdr.bytesRep.atPtr pL hL ⋆ (cell64 (pL + 8#64) 1#64 ⋆
+        (cell64 (pL + 16#64) lv1.data ⋆ (LeanObjHdr.bytesRep.atPtr pE hE ⋆
+        (cell64 (pE + 8#64) pL ⋆ cell64 (pE + 16#64) e1.data))))))))) mP := h0
+    sep_ac h1
+  let NatAt : BitVec 64 → Nat → Prop := fun q k => q = 1#64 ∧ k = 0
+  let IntAt : BitVec 64 → Int → Prop := fun _ _ => False
+  have hNatCompat : LkNatPairCompat NatAt mP := by
+    refine ⟨fun p1 p2 k1 k2 h1 h2 => ?_, fun _ _ _ h1 h2 => h1.2.trans h2.2.symm⟩
+    rcases h1 with ⟨rfl, rfl⟩; rcases h2 with ⟨rfl, rfl⟩
+    have hPair : ∀ m, emp m → LkNatPairMem 1#64 1#64 0 0 m := fun m hm =>
+      Or.inl ⟨rfl, rfl, by unfold LkNatMem; rw [ite_eq_left (by decide)]; exact ⟨by decide, hm⟩⟩
+    exact ⟨Eq mP, sep_mono hPair (by rw [sep_comm, sep_emp])⟩
+  have hNot10 : UInt8.ofNat (10#8 : BitVec 8).toNat ∉ bsP := by decide
+  have hExprDet : LkExprMemDet NatAt IntAt mP :=
+    lkExprMemDet_of_no_mdata hNatCompat.2
+      (lkHdrNoTag_of_not_mem (base := pN) (by rw [hlP]; decide) hNot10)
+  have hLvDet : LkLevelMemDet NatAt mP :=
+    ProofsCoreAlgExprEq2Base.lkLevelMemDet_of_nat_det hNatCompat.2
+  let W := lkPersistBaseWorld pRt 0#64 NatAt IntAt mP hExprDet
+  have hNmOps := lkPersistNameWorldOps pRt 0#64 NatAt IntAt mP hExprDet
+  have hLvOps := lkPersistLevelWorldOps pRt 0#64 NatAt IntAt mP hNatCompat hLvDet hExprDet
+  have hNormLt : LkLevelNormLtOk W :=
+    fun hu hv hm hQ => lkPersist_level_norm_lt_ok hNatCompat hExprDet hu hv hm hQ
+  have hExOps := lkPersistExprWorldOps pRt 0#64 NatAt IntAt mP hNatCompat hExprDet
+  have hRealN : W.RealN () nm0 pN := by
+    refine ⟨by decide, by decide, hN, 1#64, 1#64, 0#64,
+      LeanObjHdr.bytesRep.atPtr pL hL ⋆ cell64 (pL + 8#64) 1#64 ⋆
+      cell64 (pL + 16#64) lv1.data ⋆ LeanObjHdr.bytesRep.atPtr pE hE ⋆
+      cell64 (pE + 8#64) pL ⋆ cell64 (pE + 16#64) e1.data,
+      rfl, rfl, by sep_ac hmP_split, rfl, ⟨rfl, rfl⟩, ?_, Or.inr (Or.inl (by decide))⟩
+    unfold lkNameNumHashPartAt; rw [ite_eq_left (by decide)]; decide
+  have hRealL : W.RealL () lv1 pL :=
+    ⟨by decide, by unfold LkLevel.DepthBounded LkLevel.structDepth lkLevelMaxDepth; decide,
+      hL, 1#64, LeanObjHdr.bytesRep.atPtr pN hN ⋆ cell64 (pN + 8#64) 1#64 ⋆
+      cell64 (pN + 16#64) 1#64 ⋆ cell64 (pN + 24#64) nm0.hash ⋆
+      LeanObjHdr.bytesRep.atPtr pE hE ⋆ cell64 (pE + 8#64) pL ⋆ cell64 (pE + 16#64) e1.data,
+      rfl, rfl, rfl, by sep_ac hmP_split, rfl⟩
+  have hRealE : W.RealE () e1 pE :=
+    ⟨by decide, by decide, hE, pL,
+      LeanObjHdr.bytesRep.atPtr pN hN ⋆ cell64 (pN + 8#64) 1#64 ⋆
+      cell64 (pN + 16#64) 1#64 ⋆ cell64 (pN + 24#64) nm0.hash ⋆
+      LeanObjHdr.bytesRep.atPtr pL hL ⋆ cell64 (pL + 8#64) 1#64 ⋆ cell64 (pL + 16#64) lv1.data,
+      rfl, rfl, rfl, by sep_ac hmP_split, hRealL⟩
+  have hBvrE : e1.BVarRangeBounded := by
+    unfold LkExpr.BVarRangeBounded LkLevel.DepthBounded LkLevel.structDepth lkLevelMaxDepth; decide
+  apply lk_rt_init_full_sound
+  refine ⟨Eq mP, hm0, fun m1 hm1 => ?_⟩
+  have hInv1 : (W.Inv () AllocMap.empty ⋆ emp) m1 := inv_repack_eq (by rw [sep_emp]; exact hm1)
+  apply lk_name_append_sound
+  refine ⟨0#64, Unit, W, hNmOps, (), AllocMap.empty, nm0, .anonymous, emp, hRealN, rfl, hInv1,
+    fun _ _ m2 _ hInv2 _ => ?_⟩
+  apply lk_level_normalize_sound
+  refine ⟨Unit, W, hLvOps, hNormLt, (), AllocMap.empty, lv1, emp, by decide, hInv2, hRealL,
+    fun _ _ m3 _ hInv3 _ => ?_⟩
+  apply lk_expr_abstract_sound
+  refine ⟨Unit, W, hExOps, (), AllocMap.empty, e1, [], [], emp, hRealE, trivial, rfl,
+    by rw [array64, sep_emp]; exact hInv3, fun _ _ m4 _ hInv4 _ => ?_⟩
+  apply lk_expr_instantiate1_sound
+  exact ⟨0#64, Unit, W, hExOps, (), AllocMap.empty, e1, e1, emp, hRealE, hBvrE, hRealE, hBvrE,
+    by rw [array64, sep_emp] at hInv4; exact hInv4, fun _ _ _ _ _ _ => trivial⟩
+
 end
 
 /-! ## 5. `<= std3` Axiom Hygiene Guards on All Exported FullCert Theorems -/
+
+#assert_std3 lkCoreFullCertSpecs_sigs
+#assert_std3 lkCoreFullCertSpecs_nodup
+#assert_std3 lkCoreFullCertEnv_sat
+#assert_std3 lkCoreFullCertMod_tableImpl
+#assert_std3 lkPersistBaseWorld
+#assert_std3 lkPersistLevelWorldOps
+#assert_std3 lkPersist_level_norm_lt_ok
+#assert_std3 lkPersistNameWorldOps
+#assert_std3 lkPersistExprWorldOps
+#assert_std3 lkExprMemDet_of_no_mdata
+#assert_std3 lk_rt_init_full_sound
 
 #assert_std3 lkCoreHashMapSegCert
 #assert_std3 lkCoreAlgBaseSegCert
@@ -1437,5 +1655,6 @@ end
 #assert_std3 lk_expr_pset_contains_sound
 #assert_std3 lk_expr_pset_insert_sound
 #assert_std3 nv_lk_core_full_cert
+#assert_std3 nv_lk_core_full_cert_world
 
 end LeanQbe.T.Examples.LeanKernel.Core.FullCert

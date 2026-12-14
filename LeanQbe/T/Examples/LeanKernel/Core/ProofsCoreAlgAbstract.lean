@@ -92,10 +92,8 @@ public section
 end
 
 /-! ## 2. Pure `lkAbstractScan`, 5-Word Stack, Frame Chain, & `AllocMap` Helpers -/
-
 section SecPure
 variable {rt pool : BitVec 64} {σ : Type} {W : LkBaseWorld rt pool σ}
-
 private theorem lkExprListReal_length {s : σ} : ∀ {es : List LkExpr} {ps : List (BitVec 64)},
     LkExprListReal W s es ps → es.length = ps.length
   | [], [], _ => rfl
@@ -115,7 +113,6 @@ private theorem lkExprListReal_take {s : σ} : ∀ {es : List LkExpr} {ps : List
     (k : Nat), LkExprListReal W s es ps → LkExprListReal W s (es.take k) (ps.take k)
   | _, _, 0, _ | [], [], _ + 1, _ => trivial
   | _ :: _, _ :: _, k + 1, ⟨h0, hr⟩ => ⟨h0, lkExprListReal_take k hr⟩
-
 private theorem lkName_beq_comm (a b : LkName) : (a == b) = (b == a) := by
   by_cases h : a = b; · subst h; rfl
   rw [beq_false_of_ne h, beq_false_of_ne (Ne.symm h)]
@@ -171,7 +168,6 @@ private theorem bv64_mul8_any (x : BitVec 64) : x * 8#64 = BitVec.ofNat 64 (8 * 
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
     Nat.mul_comm]
-
 private theorem loadVal_bytes64_word {base : BitVec 64} {ws : List (BitVec 64)} {tail : List UInt8}
     {F : Mem 64 → Prop} {m : Mem 64} {idx : Nat} (hidx : idx < ws.length)
     (hfit : 8 * ws.length + tail.length < 2 ^ 64) (hm : (bytes base (bytes64 ws ++ tail) ⋆ F) m) :
@@ -202,7 +198,6 @@ private theorem wp_store_bytes64_word {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     (cell64 (base + BitVec.ofNat 64 (8 * idx)) ws[idx] ⋆ (bytes base (bytes64 (ws.take idx)) ⋆
       bytes (base + BitVec.ofNat 64 (8 * (idx + 1))) (bytes64 (ws.drop (idx + 1)) ++ tail) ⋆ F)) m)
   exact ⟨hok, hk _ (bytes64_merge_word hidx hfit (by sep_ac hm'))⟩
-
 private structure AbsFrame where
   origExpr : LkExpr
   origPtr : BitVec 64
@@ -220,15 +215,21 @@ private theorem absFramesWords_length (frames : List AbsFrame) :
   | nil => rfl
   | cons _ _ ih => simp only [absFramesWords, List.flatMap_cons, List.length_append,
       AbsFrame.words, List.length_cons, List.length_nil] at ih ⊢; omega
-private theorem absFramesWords_snoc_get (init : List AbsFrame) (fr : AbsFrame) (r : Nat)
-    (hr : r < 5) :
-    (absFramesWords (init ++ [fr]))[5 * init.length + r]'(by
-      rw [absFramesWords_length, List.length_append, List.length_singleton]; omega) =
-    fr.words[r]'(by simp [AbsFrame.words]; omega) := by
-  have hlen := absFramesWords_length init
-  have heq : absFramesWords (init ++ [fr]) = absFramesWords init ++ fr.words := by
-    simp [absFramesWords, List.flatMap_append]
-  simp only [heq]; rw [List.getElem_append_right (by omega)]; congr 1; omega
+private theorem absFramesWords_getElem : ∀ (frames : List AbsFrame) (k r : Nat)
+    (hk : k < frames.length) (hr : r < 5),
+    (absFramesWords frames)[5 * k + r]'(by rw [absFramesWords_length]; omega) =
+      (frames[k]'hk).words[r]'(by simp [AbsFrame.words]; omega)
+  | [], _, _, hk, _ => by simp at hk
+  | fr :: rest, 0, r, _, hr => by
+    have heq : absFramesWords (fr :: rest) = fr.words ++ absFramesWords rest := rfl
+    simp only [heq, Nat.mul_zero, Nat.zero_add, List.getElem_cons_zero]
+    exact List.getElem_append_left (by simp [AbsFrame.words]; omega)
+  | fr :: rest, k + 1, r, hk, hr => by
+    have heq : absFramesWords (fr :: rest) = fr.words ++ absFramesWords rest := rfl
+    simp only [heq, List.getElem_cons_succ, List.getElem_append_right
+      (show fr.words.length ≤ 5 * (k + 1) + r by simp [AbsFrame.words]; omega)]
+    rw [← absFramesWords_getElem rest k r (by simp at hk; omega) hr]
+    congr 1; simp [AbsFrame.words]; omega
 private theorem absFramesWords_set_last (init : List AbsFrame) (ws : List (BitVec 64))
     (r : Nat) (v : BitVec 64) :
     (List.flatMap AbsFrame.words init ++ ws).set (5 * init.length + r) v =
@@ -276,6 +277,23 @@ private theorem absChainFrom_mono {s1 s2 : σ} {subst : List LkExpr} (hst : W.St
   | _, _, _, [], _, _, h => h
   | _, _, _, _ :: _, _, _, ⟨h1, h2, h3, h4, nE, nO, h5, h6⟩ =>
     ⟨h1, h2, h3, absFrame_savedOk_mono hst h4, nE, nO, h5, absChainFrom_mono hst h6⟩
+private theorem absChainFrom_valid {s : σ} {subst : List LkExpr} :
+    ∀ {k expE expOff frames curE curOff},
+      AbsChainFrom W s subst k expE expOff frames curE curOff → ∀ {i} (hi : i < frames.length),
+        ((1#64).ule (BitVec.ofNat 64 (frames[i]'hi).st) = true → W.ValidObj s (frames[i]'hi).w3) ∧
+        ((2#64).ule (BitVec.ofNat 64 (frames[i]'hi).st) = true → W.ValidObj s (frames[i]'hi).w4)
+  | _, _, _, [], _, _, _, _, hi => by simp at hi
+  | _, _, _, fr :: _, _, _, ⟨_, _, _, hsav, _, _, _, _⟩, 0, _ => by
+    simp only [List.getElem_cons_zero]
+    rcases fr with ⟨e, _, _, st, _, _⟩; have h2 := hsav.2; dsimp only [AbsFrame.savedOk] at h2 ⊢
+    cases e <;> rcases st with _ | _ | _ | _ <;> simp only at h2 ⊢
+    all_goals (first
+      | exact False.elim h2
+      | exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+      | exact ⟨fun _ => W.valid_of_realE h2, fun h => absurd h (by decide)⟩
+      | exact ⟨fun _ => W.valid_of_realE h2.1, fun _ => W.valid_of_realE h2.2⟩)
+  | _, _, _, _ :: _, _, _, ⟨_, _, _, _, _, _, _, hr⟩, _ + 1, hi =>
+    absChainFrom_valid hr (Nat.lt_of_succ_lt_succ hi)
 private theorem absExpectedChild_off_le {e : LkExpr} {off st : Nat} {e' : LkExpr} {off' : Nat}
     (h : absExpectedChild e off st = some (e', off')) : off' ≤ off + 1 := by
   cases e <;> rcases st with _ | _ | _ | _ <;> simp only [absExpectedChild] at h
@@ -312,7 +330,6 @@ private theorem absFramesWork_snoc (init : List AbsFrame) (fr : AbsFrame) :
     absFramesWork (init ++ [fr]) = absFramesWork init + lkExprFrameWork fr.origExpr fr.st := by
   simp only [absFramesWork, List.map_append, List.map_cons, List.map_nil,
     lkExprStackWork_append, lkExprStackWork, Nat.add_zero]
-
 private def absExt (ext0 : AllocMap) (craw : BitVec 64) (crawCap : Nat) (stk : BitVec 64)
     (stkCap : Nat) (cb : LkRepCacheBuf craw) : AllocMap :=
   let base := AllocMap.insert (AllocMap.insert ext0 craw crawCap) stk stkCap
@@ -411,7 +428,6 @@ private theorem absExt_teardown {ext0 : AllocMap} {craw stk : BitVec 64} {crawCa
       by_cases q = cb.es <;> by_cases q = stk <;> by_cases q = craw <;> simp_all
   exact ⟨fun hne => by simp [AllocMap.erase, (hcb hne).2], h2, by rw [h2]; simp [AllocMap.insert],
     by rw [h2]; exact allocMap_erase_insert_none hc0⟩
-
 private theorem abs_slot_addr (stk k : BitVec 64) (r : Nat) (hk : k.toNat < 2 ^ 58) (hr : r < 5) :
     stk + (k * 5 + BitVec.ofNat 64 r) * 8 = stk + BitVec.ofNat 64 (8 * (5 * k.toNat + r)) := by
   congr 1; apply BitVec.eq_of_toNat_eq
@@ -441,7 +457,6 @@ private theorem abs_realloc_arith {cap : BitVec 64} (hpos : 0 < cap.toNat)
   exact ⟨hncap, bv64_ule_f (by omega), hmul, fun h => by
     have ht := congrArg BitVec.toNat h; rw [hmul] at ht; change 40 * (2 * cap.toNat) = 0 at ht
     omega⟩
-
 private structure AbsLoopSt {craw : BitVec 64} (σ : Type) where
   cap : BitVec 64
   stk : BitVec 64
@@ -474,14 +489,14 @@ private def AbsLoopInv {craw : BitVec 64} (W : LkBaseWorld rt pool σ) (s0 : σ)
   st.frames.length = st.top.toNat ∧ st.top.toNat ≤ st.cap.toNat ∧
   40 * st.cap.toNat ≤ st.stkCap ∧ st.stkCap < 2 ^ 64 ∧ st.stk.toNat + st.stkCap < 2 ^ 64 ∧
   40 * st.frames.length + st.tail.length = st.stkCap ∧
-  (st.oom = 0#32 → AbsChainFrom W st.s subst 0 e0 0 st.frames st.curE st.curOff ∧
+  AbsChainFrom W st.s subst 0 e0 0 st.frames st.curE st.curOff ∧
+  (st.oom = 0#32 →
     if st.hasRes = 0#32 then st.off.toNat = st.curOff ∧ W.RealE st.s st.curE st.cur
     else W.RealE st.s (st.curE.abstractPure st.curOff subst) st.res)
 private def AbsLoopMem {craw : BitVec 64} (W : LkBaseWorld rt pool σ) (ext0 : AllocMap)
     (crawCap : Nat) (st : AbsLoopSt (craw := craw) σ) : Mem 64 → Prop :=
   W.Inv st.s (absExt ext0 craw crawCap st.stk st.stkCap st.cb) ⋆
   bytes st.stk (bytes64 (absFramesWords st.frames) ++ st.tail) ⋆ st.cb.mem
-
 private theorem lkExpr_abstractPure_eq (subst : List LkExpr) (hne : subst ≠ []) :
     (∀ off id, (LkExpr.fvar id).abstractPure off subst =
       match lkAbstractScan off subst.length (.fvar id) subst 0 with
@@ -525,8 +540,10 @@ private theorem abs_top_frame_loads {stk top : BitVec 64} {cap stkCap : Nat}
   have hfitWs : 8 * (absFramesWords (init ++ [fr])).length + tail.length < 2 ^ 64 := by
     rw [absFramesWords_length, ← hfrEq]; omega
   refine ⟨htopSub, hinitLen, htopSubLt, hfitWs, fun r hr => ?_⟩
+  have hg := absFramesWords_getElem (init ++ [fr]) init.length r (by simp) hr
+  simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_cons_zero] at hg
   rw [show (top - 1 : BitVec 64) = top - 1#64 from rfl, abs_slot_addr stk _ r htopSubLt hr,
-    ← hinitLen, ← absFramesWords_snoc_get init fr r hr]
+    ← hinitLen, ← hg]
   exact loadVal_bytes64_word (idx := 5 * init.length + r) (F := F)
     (by rw [absFramesWords_length, List.length_append, List.length_singleton]; omega)
     hfitWs (hfrEq ▸ hm)
@@ -549,17 +566,14 @@ private structure AbsEnv (Γ : Env) : Prop where
 end SecPure
 
 /-! ## 3. Factored Sub-Block WP Helpers for `lk_expr_abstract` -/
-
 section SecHelpers
 variable {Γ : Env} {Q : Post [i64]} {X : XPost} {rt pool craw : BitVec 64} {σ : Type}
-
 private theorem wp_call' {as bs rs : List Ty} {f : Sym} {S : Spec as bs}
     {xs : Tup (Arg Val) as} {vs : Tup Val as} {k : Tup Val bs → Expr Val Cont rs}
     {m : Mem 64} {Q' : Post rs} (h : Γ.Has f S)
     (hs : S vs m (fun r m' => wp Γ Q' X (k r) m') X) (hvs : vals xs = vs := by rfl) :
     wp Γ Q' X (.call (as := as) (bs := bs) f xs k) m :=
   wp_call_of_spec xs k (h _ _ _ _ (hvs.symm ▸ hs))
-
 private abbrev eGet (p : BitVec 64) (i : BitVec 32)
     (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   .call (as := [i64, i32]) (bs := [i64]) "lk_ctor_get" (.var p, .imm i, ()) k
@@ -595,7 +609,6 @@ private abbrev eAscFwd (J : Cont [i64, i64, i64, i32, i64, i32])
     (e : Tup Cont [[i64, i64, i64, i32, i64, i32]] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   .group (sig := [[i64, i64, i64, i32, i64, i32]]) (fun _ => .cons (fun p => .jump J (.var p.1,
     .var p.2.1, .var p.2.2.1, .var p.2.2.2.1, .var p.2.2.2.2.1, .var p.2.2.2.2.2.1, ())) .nil) e
-
 private theorem abs_has_var_wp {e : BitVec 64} (W : LkBaseWorld rt pool σ) (E : LkExprWorldOps W)
     {s : σ} {ext : AllocMap} {eE : LkExpr} {F : Mem 64 → Prop} {m : Mem 64}
     {onNoVar : Expr Val Cont [i64]} {JHas : Cont []}
@@ -619,7 +632,6 @@ private theorem abs_has_var_wp {e : BitVec 64} (W : LkBaseWorld rt pool σ) (E :
       exact ⟨fun h => absurd h (by decide), fun _ => hYes (Or.inr hmv)⟩
     · have hmvF := Bool.eq_false_iff.mpr hmv; rw [ite_eq_right hmv]; t_wp_unfold
       exact ⟨fun _ => hNo hfvF hmvF, fun h => absurd rfl h⟩
-
 private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 64}
     {hasRes oom : BitVec 32} (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E : LkExprWorldOps W)
     {s0 : σ} {ext : AllocMap} {curE : LkExpr} {curName : LkName}
@@ -707,7 +719,8 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
       · have hnone0 : sc substExprs 0 = none := by
           rcases hexit with rfl | hne; · simpa using hnone
           exact absurd rfl hne
-        t_wp_unfold; exact ⟨fun _ => wp_call' hE.hInc (W.inc_ok (F := F0) hm1 fun s'' m'' hst''
+        t_wp_unfold; exact ⟨fun _ => wp_call' hE.hInc (W.inc_ok
+          (W.valid_mono hst (W.valid_of_realE hcurReal)) (F := F0) hm1 fun s'' m'' hst''
           hm'' => hJPost _ _ (hRes cur s'' m'' (W.step_trans hst hst'')
             (by dsimp only [F0] at hm''; sep_ac hm'')
             (by rw [habsLeaf, hnone0]; exact W.realE_mono (W.step_trans hst hst'') hcurReal))),
@@ -844,7 +857,6 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
     · t_wp_unfold; exact ⟨fun _ => ⟨fun h => absurd h (by decide),
         fun _ => hJExit () m1 ⟨rfl, Or.inr (by decide)⟩⟩,
         fun h => absurd (hgt.symm.trans h) (by decide)⟩
-
 private theorem abs_was_shared_wp {orig : BitVec 64} (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ)
     (E : LkExprWorldOps W) {s : σ} {ext : AllocMap} {origE : LkExpr} {F : Mem 64 → Prop}
     {m : Mem 64} {body : Tup Val [i32] → Expr Val Cont [i64]} (horig : W.RealE s origE orig)
@@ -857,7 +869,6 @@ private theorem abs_was_shared_wp {orig : BitVec 64} (hE : AbsEnv Γ) (W : LkBas
         rcases hb with rfl | rfl <;> t_wp_unfold
         · exact ⟨fun _ => hJ 1#32 m ⟨rfl, Or.inr rfl⟩, fun h => absurd rfl h⟩
         · exact ⟨fun h => absurd h (by decide), fun _ => hJ 0#32 m ⟨rfl, Or.inl rfl⟩⟩))
-
 private theorem abs_after_update_wp {stk orig foff out oldRes : BitVec 64}
     {wasShared oldOom : BitVec 32} (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ)
     (E : LkExprWorldOps W) {s : σ} {ext0 : AllocMap} {crawCap stkCap : Nat}
@@ -906,7 +917,6 @@ private theorem abs_after_update_wp {stk orig foff out oldRes : BitVec 64}
         fun h => absurd h hsh⟩
       obtain ⟨hextOk', hextEq⟩ := absExt_cache_insert hextOk hcbWf hcbWf' hupd
       rw [hextEq] at hcbWf' hm'; exact hJ2 (s', cb') m' ⟨hst', hextOk', hcbWf', hm'⟩
-
 private theorem abs_store2_wp {stk top res : BitVec 64} {init : List AbsFrame} {fr : AbsFrame}
     {tail : List UInt8} {F : Mem 64 → Prop} {m : Mem 64} {k : Expr Val Cont [i64]}
     (st2 : Bool) (hinitLen : init.length = (top - 1#64).toNat)
@@ -939,7 +949,6 @@ private theorem abs_store2_wp {stk top res : BitVec 64} {init : List AbsFrame} {
           dsimp only [Arg.val, absFramesWords] at hm2 ⊢
           simp only [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
             absFramesWords_set_last] at hm2 ⊢; exact hm2)
-
 private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ)
     (E : LkExprWorldOps W) {s0 : σ} {ext0 : AllocMap} {crawCap : Nat} {e0 : LkExpr}
     {substExprs : List LkExpr} {F : Mem 64 → Prop} {st : AbsLoopSt (craw := craw) σ} {mL : Mem 64}
@@ -999,8 +1008,8 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
             (.jump Js.1 (.var p_19.1, .var p.1, .var st.oom, ())))))
       (.jump Js.1 (.var st.cap, .var st.stk, .var st.oom, ()))) mL := by
   rcases hInv with ⟨hstL, hextL, hcbWfL, hstk0L, hcapPosL, hcapLeL, htopEqL, htopLeL,
-    hcapBytesL, hcapLtL, hfitL, htotLenL, hresOkL⟩
-  obtain ⟨hchainL, hcurOkL⟩ := hresOkL hoom0; rw [ite_eq_left hhr0] at hcurOkL
+    hcapBytesL, hcapLtL, hfitL, htotLenL, hchainL, hresOkL⟩
+  have hcurOkL := hresOkL hoom0; rw [ite_eq_left hhr0] at hcurOkL
   rcases hcurOkL with ⟨hoffEq, hcurReal⟩; dsimp only [AbsLoopMem] at hmL
   have hoffLe : st.off.toNat ≤ st.frames.length := by
     rw [hoffEq]; simpa using absChainFrom_off_le (Nat.zero_le 0) hchainL
@@ -1011,7 +1020,7 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
     ih { st with oom := 1#32 } mO (by simp only [AbsLoopSt.meas, hoom0, ↓reduceIte,
         show (1#32 : BitVec 32) = 0#32 ↔ False by decide]; omega)
       ⟨hstL, hextL, hcbWfL, hstk0L, hcapPosL, hcapLeL, htopEqL, htopLeL, hcapBytesL, hcapLtL,
-        hfitL, htotLenL, fun h => by dsimp only at h; exact absurd h (by decide)⟩
+        hfitL, htotLenL, hchainL, fun h => by dsimp only at h; exact absurd h (by decide)⟩
       (by dsimp only [AbsLoopMem, ext] at hmO ⊢; sep_ac hmO)
   refine wp_join_state (ts := [i64, i64, i32]) (α := BitVec 64 × BitVec 64 × Nat × List UInt8)
     (fun q => (q.1, q.2.1, st.oom, ())) (fun q m' => let (cap', stk', stkCap', tail') := q
@@ -1121,7 +1130,7 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
         (by simp only [AbsLoopSt.meas, hoom0, hhr0, ↓reduceIte, absFramesWork_snoc, newFr]; omega)
         ⟨hstL, hext1, hcbWf1, hstk01, hcapPos1, hcapLe1, by simp [htopEqL, htop1],
           by dsimp only; omega, hcapBytes1, hcapLt1, hfit1, by simp [List.length_drop]; omega,
-          fun _ => ⟨hchain', by dsimp only; rw [ite_eq_left hhr0]; exact ⟨rfl, hchP⟩⟩⟩
+          hchain', fun _ => by dsimp only; rw [ite_eq_left hhr0]; exact ⟨rfl, hchP⟩⟩
         (by dsimp only [AbsLoopMem, ext] at hm3' ⊢; sep_ac hm3'))) (fun JCh hJCh => ?_)
   cases hce : st.curE with
   | bvar _ | sort _ | const _ _ | lit _ =>
@@ -1170,7 +1179,6 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
                         (hJCh1 _ _ (hJCh ep m3 ⟨rfl, e', hep, by simp [hce, absExpectedChild],
                           ⟨hcurReal, by simp [newFr, hce]⟩,
                           by simp [hce, lkExprFrameWork, lkExprDfsWork]⟩)))⟩⟩⟩⟩⟩
-
 private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E : LkExprWorldOps W)
     {s0 : σ} {ext0 : AllocMap} {crawCap : Nat} {e0 : LkExpr} {substExprs : List LkExpr}
     {F : Mem 64 → Prop} {st : AbsLoopSt (craw := craw) σ} {init : List AbsFrame} {fr : AbsFrame}
@@ -1252,8 +1260,8 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
   obtain ⟨_, _, hAppEq, hLamEq, hForallEq, hLetEq, hMDataEq, hProjEq⟩ :=
     lkExpr_abstractPure_eq substExprs hsubNe
   rcases hInv with ⟨hstL, hextL, hcbWfL, hstk0L, hcapPosL, hcapLeL, htopEqL, htopLeL,
-    hcapBytesL, hcapLtL, hfitL, htotLenL, hresOkL⟩
-  obtain ⟨hchainL, hcurOkL⟩ := hresOkL hoom0; rw [ite_eq_right hhr0] at hcurOkL
+    hcapBytesL, hcapLtL, hfitL, htotLenL, hchainL, hresOkL⟩
+  have hcurOkL := hresOkL hoom0; rw [ite_eq_right hhr0] at hcurOkL
   let ext (c : LkRepCacheBuf craw) := absExt ext0 craw crawCap st.stk st.stkCap c
   let fBs (fr' : AbsFrame) := bytes st.stk (bytes64 (absFramesWords (init ++ [fr'])) ++ st.tail)
   let Fst := fBs fr ⋆ F; dsimp only [AbsLoopMem] at hmL
@@ -1296,9 +1304,10 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
           · simp only [AbsLoopSt.meas, hoom0, ite_eq_right hhr0, hfrEq,
               absFramesWork_snoc, ↓reduceIte]; omega)
       ⟨W.step_trans hstL hst', hext', hcbWf', hstk0L, hcapPosL, hcapLeL, hinitLen,
-        by dsimp only; omega, hcapBytesL, hcapLtL, hfitL, htailPop, fun ho0 => by
+        by dsimp only; omega, hcapBytesL, hcapLtL, hfitL, htailPop,
+        absChainFrom_mono hst' hchainInit, fun ho0 => by
         rcases hres' with rfl | ⟨_, hre⟩; · dsimp only at ho0; exact absurd ho0 (by decide)
-        exact ⟨absChainFrom_mono hst' hchainInit, by dsimp only; rw [ite_eq_right hhr0]; exact hre⟩⟩
+        dsimp only; rw [ite_eq_right hhr0]; exact hre⟩
       (by dsimp only [AbsLoopMem]; sep_ac hm')))
   have hAdv : ∀ (fr' : AbsFrame) chE chP nextOff m', fr'.origExpr = fr.origExpr →
       fr'.foff = fr.foff → fr'.savedOk W st.s substExprs →
@@ -1317,7 +1326,7 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
             hfrEq, absFramesWork_snoc]; omega)
       ⟨hstL, hextL, hcbWfL, hstk0L, hcapPosL, hcapLeL, by simp [hfrEq] at htopEqL ⊢; exact htopEqL,
         htopLeL, hcapBytesL, hcapLtL, hfitL, by simp [hfrEq] at htotLenL ⊢; exact htotLenL,
-        fun _ => ⟨hchain', by dsimp only; rw [ite_eq_left rfl]; exact ⟨rfl, hchP⟩⟩⟩
+        hchain', fun _ => by dsimp only; rw [ite_eq_left rfl]; exact ⟨rfl, hchP⟩⟩
       (by dsimp only [AbsLoopMem, fBs, ext] at hm' ⊢; sep_ac hm')))
   have hSt2 : ∀ (st2 : Bool) {k : Expr Val Cont [i64]},
       (∀ m2, (fBs (if st2 then { fr with st := 2, w4 := st.res } else
@@ -1524,15 +1533,10 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
                     (by rw [hfe, hProjEq]; exact hout))⟩
           · have hbad := hfrSav.2
             rcases hunary with ⟨_, _, hfe⟩ | ⟨_, _, _, hfe⟩ <;> simp [hfe, hfrSt] at hbad
-
 end SecHelpers
-
 /-! ## 4. Main WP Proof: `lk_expr_abstract_wp` -/
-
 public section
-
-theorem lk_expr_abstract_wp (Γ : Env)
-    (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
+theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
     (hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec)
     (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec) (hBox : Γ.Has "lk_box" lkBoxSpec)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec) (hInc : Γ.Has "lk_inc" lkIncSpec)
@@ -1560,8 +1564,8 @@ theorem lk_expr_abstract_wp (Γ : Env)
     hUpdApp, hUpdLam, hUpdForall, hUpdLet, hUpdMData, hUpdProj⟩
   unfold Func.wp lk_expr_abstract_body
   refine wp_join_state0 (α := Unit) (fun _ m1 => m1 = m0 ∧ e0.abstractPure 0 substExprs = e0)
-    (fun _J _ m1 ⟨hmEq, heq⟩ => hmEq ▸ wp_call' hInc (W.inc_ok (F := array64 subst substPtrs ⋆ F)
-      (by sep_ac hm0) fun s1 m1 hst hm1 => by
+    (fun _J _ m1 ⟨hmEq, heq⟩ => hmEq ▸ wp_call' hInc (W.inc_ok (W.valid_of_realE he0)
+      (F := array64 subst substPtrs ⋆ F) (by sep_ac hm0) fun s1 m1 hst hm1 => by
       have hre : W.RealE s1 (e0.abstractPure 0 substExprs) e := heq.symm ▸ W.realE_mono hst he0
       by_cases hr0 : e = 0#64
       · exact hQ0 e s1 m1 hst (by sep_ac hm1) (Or.inl hr0)
@@ -1631,12 +1635,12 @@ theorem lk_expr_abstract_wp (Γ : Env)
             ⟨W.step_refl s0, hextOk0, hcb0Wf', hsraw0, by dsimp [stInit]; decide,
               by dsimp [stInit]; decide, rfl, by dsimp [stInit]; decide,
               by dsimp [stInit]; exact hsraw1280, hsrawLt64, hsrawFit, by dsimp [stInit]; omega,
-              fun _ => ⟨⟨rfl, rfl⟩, by dsimp [stInit]; exact ⟨rfl, he0⟩⟩⟩
+              ⟨rfl, rfl⟩, fun _ => by dsimp [stInit]; exact ⟨rfl, he0⟩⟩
             (by dsimp only [AbsLoopMem, stInit, absFramesWords, List.flatMap_nil, bytes64]
                 sep_ac hm3b))
         · -- Post-loop OOM unwind + `free(stk)` + `rep_cache_destroy` + `free(craw)`
           rintro _B bst mB ⟨⟨hstB, hextB, hcbWfB, hstk0B, _, hcapLeB, htopEqB, htopLeB, _,
-            hcapLtB, _, htotLenB, hresOkB⟩, hDone⟩ hmB
+            hcapLtB, _, htotLenB, hchainB, hresOkB⟩, hDone⟩ hmB
           let extB := absExt ext0 craw crawCap bst.stk bst.stkCap bst.cb
           let ws := absFramesWords bst.frames
           have hwsLen : ws.length = 5 * bst.top.toNat := by
@@ -1677,10 +1681,10 @@ theorem lk_expr_abstract_wp (Γ : Env)
             (fun JFin hJFin => ?_)
           by_cases hoom0 : bst.oom = 0#32
           · rcases hDone with hne | ⟨hhr, htop0⟩; · exact absurd hoom0 hne
-            obtain ⟨hchain, hreal⟩ := hresOkB hoom0; rw [ite_eq_right hhr] at hreal
+            have hreal := hresOkB hoom0; rw [ite_eq_right hhr] at hreal
             have hnil : bst.frames = [] :=
               List.eq_nil_of_length_eq_zero (by rw [htopEqB, htop0]; rfl)
-            rw [hnil] at hchain; rcases hchain with ⟨hce, hco⟩; rw [hce, hco] at hreal
+            rw [hnil] at hchainB; rcases hchainB with ⟨hce, hco⟩; rw [hce, hco] at hreal
             t_wp_unfold; exact ⟨fun h => absurd hoom0 h, fun _ => hJFin (bst.top, bst.res, bst.s)
               mB ⟨W.step_refl bst.s, by dsimp only [extB, ws]; sep_ac hmB, Or.inr hreal⟩⟩
           · t_wp_unfold; refine ⟨fun _ => ?_, fun h => absurd h hoom0⟩
@@ -1688,7 +1692,8 @@ theorem lk_expr_abstract_wp (Γ : Env)
             have hdecIf : ∀ {st1 : σ} {m1 : Mem 64} {v thr slot : BitVec 64} {k : Nat}
                 {body : Tup Val [] → Expr Val Cont [i64]},
                 W.Step bst.s st1 → (W.Inv st1 extB ⋆ Floop) m1 →
-                (∃ w, loadVal m1 i64 (bst.stk + (BitVec.ofNat 64 k * 5 + slot) * 8) = some w) →
+                (∃ w, loadVal m1 i64 (bst.stk + (BitVec.ofNat 64 k * 5 + slot) * 8) = some w ∧
+                  (thr.ule v = true → W.ValidObj st1 w)) →
                 (∀ st2 m2, W.Step bst.s st2 → (W.Inv st2 extB ⋆ Floop) m2 →
                   wp Γ Q X (body ()) m2) →
                 wp Γ Q X (.group (sig := [[]]) (fun _ => .cons body .nil) fun J =>
@@ -1696,12 +1701,12 @@ theorem lk_expr_abstract_wp (Γ : Env)
                     (eLoadSlot bst.stk (BitVec.ofNat 64 k * 5) slot fun ld =>
                       .call (as := [i64, i64]) (bs := [i32]) "lk_dec" (.var rt, .var ld, ())
                         fun _ => .jump J.1 ()) (.jump J.1 ())) m1 := by
-              intro st1 m1 v thr slot k body hst1 hm1 ⟨_, hld⟩ hBody
+              intro st1 m1 v thr slot k body hst1 hm1 ⟨_, hld, hval⟩ hBody
               refine wp_join_state0 (α := σ) (fun st2 m2 => W.Step bst.s st2 ∧
                 (W.Inv st2 extB ⋆ Floop) m2) (fun _ st2 m2 ⟨h1, h2⟩ => hBody st2 m2 h1 h2)
                 fun J hJ => ?_
               by_cases hge : thr.ule v = true
-              · t_wp_unfold; exact ⟨fun _ => ⟨_, hld, wp_call' hDec (W.dec_ok hm1
+              · t_wp_unfold; exact ⟨fun _ => ⟨_, hld, wp_call' hDec (W.dec_ok (hval hge) hm1
                   fun _ st2 m2 hs hm2 => hJ st2 m2 ⟨W.step_trans hst1 hs, hm2⟩)⟩,
                   fun h => absurd (hge.symm.trans h) (by decide)⟩
               · have hgeF := Bool.eq_false_iff.mpr hge; t_wp_unfold
@@ -1721,20 +1726,27 @@ theorem lk_expr_abstract_wp (Γ : Env)
               have hsub := bv64_sub1_toNat htopPos
               have hkLt : (top - 1#64).toNat < 2 ^ 58 := by omega
               have htopEqBv := (BitVec.ofNat_toNat 64 (top - 1#64)).symm
+              have hkFr : (top - 1#64).toNat < bst.frames.length := by omega
+              obtain ⟨hval3, hval4⟩ := absChainFrom_valid hchainB hkFr
               have hldSlot : ∀ {st' : σ} {m' : Mem 64} (r : Nat) (hr : r < 5),
                   (W.Inv st' extB ⋆ Floop) m' →
                   loadVal m' i64 (bst.stk + ((top - 1#64) * 5 + BitVec.ofNat 64 r) * 8) =
-                    some (ws[5 * (top - 1#64).toNat + r]'(by omega)) := fun {st' _} r hr hm' => by
-                rw [abs_slot_addr bst.stk _ r hkLt hr]
-                exact loadVal_bytes64_word (F := W.Inv st' extB ⋆ bst.cb.mem ⋆ Frame) (by omega)
+                    some ((bst.frames[(top - 1#64).toNat]'hkFr).words[r]'(by
+                      simp [AbsFrame.words]; omega)) := fun {st' _} r hr hm' => by
+                rw [abs_slot_addr bst.stk _ r hkLt hr,
+                  ← absFramesWords_getElem bst.frames _ r hkFr hr]
+                exact loadVal_bytes64_word (F := W.Inv st' extB ⋆ bst.cb.mem ⋆ Frame)
+                  (by rw [absFramesWords_length]; omega)
                   hfit (by dsimp only [Floop] at hm'; sep_ac hm')
               t_wp_unfold; refine ⟨fun _ => ⟨_, hldSlot 2 (by omega) hm1, ?_⟩,
                 fun h => absurd (hgt.symm.trans h) (by decide)⟩
               rw [show (top - 1 : BitVec 64) = BitVec.ofNat 64 (top - 1#64).toNat from htopEqBv]
               refine hdecIf (slot := 3) hst hm1
-                ⟨_, by rw [← htopEqBv]; exact hldSlot 3 (by omega) hm1⟩
+                ⟨_, by rw [← htopEqBv]; exact hldSlot 3 (by omega) hm1,
+                  fun hge => W.valid_mono hst (hval3 hge)⟩
                 fun st1 m2 hst1 hm2 => hdecIf (slot := 4) hst1 hm2
-                  ⟨_, by rw [← htopEqBv]; exact hldSlot 4 (by omega) hm2⟩ fun st2 m3 hst2 hm3 => by
+                  ⟨_, by rw [← htopEqBv]; exact hldSlot 4 (by omega) hm2,
+                    fun hge => W.valid_mono hst1 (hval4 hge)⟩ fun st2 m3 hst2 hm3 => by
                     rw [← htopEqBv]; exact ih (top - 1#64, st2) m3 (by dsimp only; omega)
                       ⟨by dsimp only; omega, hst2⟩ hm3
         · intro B L st mL hB ih hInvL hmL
@@ -1743,8 +1755,8 @@ theorem lk_expr_abstract_wp (Γ : Env)
               fun h => absurd hoom0 h⟩
             by_cases hhr0 : st.hasRes = 0#32
             · have ⟨hstL, hextL, hcbWfL, hstk0L, hcapPosL, hcapLeL, htopEqL, htopLeL, hcapBytesL,
-                hcapLtL, hfitL, htotLenL, hresOkL⟩ := hInvL
-              obtain ⟨hchainL, hcurOkL⟩ := hresOkL hoom0; rw [ite_eq_left hhr0] at hcurOkL
+                hcapLtL, hfitL, htotLenL, hchainL, hresOkL⟩ := hInvL
+              have hcurOkL := hresOkL hoom0; rw [ite_eq_left hhr0] at hcurOkL
               rcases hcurOkL with ⟨hoffEq, hcurReal⟩; dsimp only [AbsLoopMem] at hmL
               have hoffLe : st.off.toNat ≤ st.frames.length := by
                 rw [hoffEq]; simpa using absChainFrom_off_le (Nat.zero_le 0) hchainL
@@ -1764,16 +1776,16 @@ theorem lk_expr_abstract_wp (Γ : Env)
                         show (1#32 : BitVec 32) = 0#32 ↔ False by decide]; omega)
                   ⟨W.step_trans hstL hst', hextL, lkRepCacheBuf_wf_step W hst' (fun _ => rfl)
                     hcbWfL, hstk0L, hcapPosL, hcapLeL, htopEqL, htopLeL, hcapBytesL, hcapLtL,
-                    hfitL, htotLenL, fun _ => ⟨absChainFrom_mono hst' hchainL, by
-                      dsimp only; rw [ite_eq_right (by decide)]; exact hre⟩⟩
+                    hfitL, htotLenL, absChainFrom_mono hst' hchainL, fun _ => by
+                      dsimp only; rw [ite_eq_right (by decide)]; exact hre⟩
                   (by dsimp only [AbsLoopMem, ext, Fstk, bStk] at hm' ⊢; sep_ac hm')))
               refine wp_join_state0 (α := Unit) (fun _ m' => m' = mL ∧
                   (st.curE.structHasFVar = true ∨ st.curE.structHasExprMVar = true))
                 (fun _J _ m' ⟨hmEq, hhasVar⟩ => ?_)
                 (fun JNoSc hJNoSc => abs_has_var_wp W E hHasFVar hHasEMVar hcurReal (F := Fstk)
                   (by dsimp only [Fstk, bStk]; sep_ac hmL)
-                  (fun hfvF hmvF => wp_call' hInc (W.inc_ok (F := Fstk)
-                    (by dsimp only [Fstk, bStk]; sep_ac hmL) fun s' m' hst' hm' =>
+                  (fun hfvF hmvF => wp_call' hInc (W.inc_ok (W.valid_of_realE hcurReal)
+                    (F := Fstk) (by dsimp only [Fstk, bStk]; sep_ac hmL) fun s' m' hst' hm' =>
                       hStepRes st.cur s' m' hst' (by dsimp only [ext]; exact hm')
                         (by rw [abstractPure_shortCircuit st.curE st.curOff _ (Or.inl ⟨hfvF, hmvF⟩)]
                             exact W.realE_mono hst' hcurReal)))
@@ -1821,6 +1833,7 @@ theorem lk_expr_abstract_wp (Γ : Env)
                           ⟨W.step_trans hstL hst', hextL,
                             lkRepCacheBuf_wf_step W hst' (fun _ => rfl) hcbWfL, hstk0L, hcapPosL,
                             hcapLeL, htopEqL, htopLeL, hcapBytesL, hcapLtL, hfitL, htotLenL,
+                            absChainFrom_mono hst' hchainL,
                             fun h => by dsimp only at h; exact absurd h (by decide)⟩
                           (by dsimp only [AbsLoopMem, Fscan, bStk, Frame] at hm4 ⊢
                               sep_ac hm4))))))) (fun JLeaf hJLeaf => ?_)
@@ -1841,14 +1854,15 @@ theorem lk_expr_abstract_wp (Γ : Env)
                       fun _ => abs_descent_compound_wp hE W E (F := Frame) hInvL hoom0 hhr0 hhasVar
                         ht1 ht2 (by dsimp only [AbsLoopMem]; sep_ac hmL) ih
                         (fun p m h => hJPostLeaf _ _ (hJPostHit _ _ (hJDesc _ _ (hJLoop _ _ h))))⟩⟩
-              · t_wp_unfold; exact ⟨fun _ => wp_call' hInc (W.inc_ok (F := Fstk)
-                  (by dsimp only [Fstk, bStk]; sep_ac hmL) fun s' m' hst' hm' => hJPostHit _ _
-                    (hStepRes hit s' m' hst' (by dsimp only [ext]; exact hm')
-                      (W.realE_mono hst' hhitReal))), fun h => absurd h hhitNe⟩
+              · t_wp_unfold; exact ⟨fun _ => wp_call' hInc (W.inc_ok (W.valid_of_realE hhitReal)
+                  (F := Fstk) (by dsimp only [Fstk, bStk]; sep_ac hmL) fun s' m' hst' hm' =>
+                  hJPostHit _ _ (hStepRes hit s' m' hst' (by dsimp only [ext]; exact hm')
+                    (W.realE_mono hst' hhitReal))), fun h => absurd h hhitNe⟩
             · t_wp_unfold; refine ⟨fun h => absurd h hhr0, fun _ => ?_⟩
               by_cases htop0 : st.top = 0#64
               · exact ⟨fun _ => hB st mL ⟨hInvL, Or.inr ⟨hhr0, htop0⟩⟩ hmL, fun h => absurd htop0 h⟩
-              · have ⟨_, _, _, _, _, hcapLeL, htopEqL, htopLeL, _, hcapLtL, _, htotLenL, _⟩ := hInvL
+              · have ⟨_, _, _, _, _, hcapLeL, htopEqL, htopLeL, _, hcapLtL, _, htotLenL, _, _⟩ :=
+                  hInvL
                 have htopPos := bv64_pos_of_ne_zero htop0
                 have hfrNe : st.frames ≠ [] := fun h => by rw [h] at htopEqL; simp at htopEqL; omega
                 obtain ⟨init, fr, hfrEq⟩ := list_exists_snoc hfrNe
@@ -1877,7 +1891,7 @@ theorem lk_expr_abstract1_wp (Γ : Env)
   unfold Func.wp lk_expr_abstract1_body
   refine wp_join_state0 (α := Unit) (fun _ m1 => m1 = m0) (fun _J _ m1 hmEq => ?_)
     (fun JAlloc hJAlloc => abs_has_var_wp W E hHasFVar hHasEMVar he0 hm0
-      (fun hfvF hmvF => wp_call' hInc (W.inc_ok hm0 fun s1 m1 hst hm1 => by
+      (fun hfvF hmvF => wp_call' hInc (W.inc_ok (W.valid_of_realE he0) hm0 fun s1 m1 hst hm1 => by
         have hre : W.RealE s1 (e0.abstractPure 0 [fvExpr]) e := by
           rw [abstractPure_shortCircuit e0 0 [fvExpr] (Or.inl ⟨hfvF, hmvF⟩)]
           exact W.realE_mono hst he0

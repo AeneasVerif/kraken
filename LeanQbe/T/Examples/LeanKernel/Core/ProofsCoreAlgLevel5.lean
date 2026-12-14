@@ -1340,6 +1340,10 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
     have htotK : (extraK + prevK).toNat = extraK.toNat + prevLvl.getOffset := by
       rw [hprevKEq, BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega : prevLvl.getOffset < 2 ^ 64), Nat.mod_eq_of_lt hprevOff]
+    have hresVal : W.ValidObj s res := by
+      cases accOpt with
+      | none => rw [hresInv]; exact W.valid_scalar (by decide)
+      | some _ => exact W.valid_of_realL hresInv.2
     by_cases hidxLt : idx.toNat < n.toNat
     · let curLvl := ys[idx.toNat]'(by omega)
       have hcurMem : curLvl ∈ ys := List.getElem_mem (by omega)
@@ -1412,7 +1416,8 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
             have hm4' : (W.Inv s1 ext ⋆ bytes lvlsPtr (bytes64 ptrsS) ⋆ F) m4 := sep_unassoc3 hm4
             rcases hterm with rfl | ⟨hterm0, htermReal⟩
             · clear ih4; t_wp_unfold
-              refine jnz_p rfl <| wpCall hDec <| W.dec_ok hm4 fun _ s2 m5 hst2 hm5 =>
+              refine jnz_p rfl <| wpCall hDec <| W.dec_ok (W.valid_mono hst1 hresVal) hm4
+                fun _ s2 m5 hst2 hm5 =>
                 hFinishQ 0#64 s2 m5 (W.step_trans hst01 hst2) (sep_unassoc3 hm5) (Or.inl rfl)
             · dsimp only [Arg.val] at htermReal
               rw [htotK, lkLevel_addOffset_base_sum] at htermReal
@@ -1460,7 +1465,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
                   exact jnz_np hr0 (hJres (r, s2) m5
                     ⟨hst2, (fun h => by cases h), hrReal, sep_unassoc3 hm5⟩)
       · clear ih4; t_wp_unfold
-        exact jnz_p rfl <| wpCall hDec <| W.dec_ok hm3 fun _ s1 m4 hst1 hm4 =>
+        exact jnz_p rfl <| wpCall hDec <| W.dec_ok hresVal hm3 fun _ s1 m4 hst1 hm4 =>
           hFinishQ 0#64 s1 m4 (W.step_trans hstS hst1) (sep_unassoc3 hm4) (Or.inl rfl)
     · clear ih4
       have hdropNil : ys.drop idx.toNat = [] := List.drop_eq_nil_of_le (by omega)
@@ -1473,7 +1478,8 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
       have hst01 := W.step_trans hstS hst1
       rcases hlt with rfl | ⟨hlt0, hltReal⟩
       · t_wp_unfold
-        exact jnz_p rfl <| wpCall hDec <| W.dec_ok hm3 fun _ s2 m4 hst2 hm4 =>
+        exact jnz_p rfl <| wpCall hDec <| W.dec_ok (W.valid_mono hst1 hresVal) hm3
+          fun _ s2 m4 hst2 hm4 =>
           hFinishQ 0#64 s2 m4 (W.step_trans hst01 hst2) (sep_unassoc3 hm4) (Or.inl rfl)
       · dsimp only [Arg.val] at hltReal
         rw [htotK, lkLevel_addOffset_base_sum] at hltReal

@@ -1393,7 +1393,8 @@ private theorem cheapBeta_fold_loop_wp {Γ : Env}
       ftactic =>
         apply FC.Head.head_wp_load rfl hld1
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-        refine W.inc_ok hm4 fun s2 m5 hst2 hm5 => ?_
+        refine W.inc_ok (W.valid_of_realE (W.realE_mono hstCur hargReal0)) hm4
+          fun s2 m5 hst2 hm5 => ?_
         have hld2 : loadVal m5 i64 (raw + jBv * 8#64) = some (tailPs[jBv.toNat]'(by omega)) := by
           rw [hjMul]
           have hm5a : (array64 raw tailPs ⋆ (W.Inv s2 ext1 ⋆
@@ -1607,7 +1608,7 @@ private theorem cheapBeta_fill_loop_wp {Γ : Env}
       ftactic =>
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
         have hm2w : (W.Inv s0 ext1 ⋆ (array64 raw tailPs ⋆ Frest)) m2 := by sep_ac hm2
-        refine W.inc_ok hm2w fun s1 m3 hst1 hm3 => ?_
+        refine W.inc_ok (W.valid_of_realE hheadR) hm2w fun s1 m3 hst1 hm3 => ?_
         exact cheapBeta_fold_loop_wp (E := E) hFree hInc hMkApp hrawNe hrawNone hcapLe hcapLt
           (by omega) hst1 hheadR hfa (by rw [List.length_drop]; omega) hfoldEq
           (by dsimp only [Frest] at hm3; sep_ac hm3) hQ
@@ -1793,7 +1794,7 @@ theorem lk_expr_cheap_beta_reduce_wp (Γ : Env)
               have hheadRes : headE = lkExprCheapBetaReduce le0 := by
                 rw [← hfoldEq, hdropNil]; rfl
               apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-              refine W.inc_ok hm0 fun s1 m1 hst1 hm1 => ?_
+              refine W.inc_ok (W.valid_of_realE hheadR) hm0 fun s1 m1 hst1 hm1 => ?_
               exact hQ headP s1 m1 hst1 hm1 (Or.inr (hheadRes ▸ W.realE_mono hst1 hheadR))
             · have hremNe0 : nBv - curI ≠ 0#64 := fun h => by
                 have := congrArg BitVec.toNat h
@@ -1855,7 +1856,7 @@ theorem lk_expr_cheap_beta_reduce_wp (Γ : Env)
                   have hredId : lkExprCheapBetaReduce le0 = le0 :=
                     hredEq.trans (lkExprCheapBetaReduceBody_bvar_ge hClosed hge)
                   apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-                  refine W.inc_ok hm0 fun s1 m1 hst1 hm1 => ?_
+                  refine W.inc_ok (W.valid_of_realE hre0) hm0 fun s1 m1 hst1 hm1 => ?_
                   exact hQ e0 s1 m1 hst1 hm1 (Or.inr (hredId.symm ▸ W.realE_mono hst1 hre0))
                 · have hbLt : bidx < finalI := Nat.lt_of_not_ge hge
                   have huge : curI.ule (ip >>> (1 : Nat)) = false := by
@@ -1899,7 +1900,7 @@ theorem lk_expr_cheap_beta_reduce_wp (Γ : Env)
                 have hbf : (lkExprTag bodyE == 0#32) = false := beq_false_of_ne htagNe0
                 refine ⟨fun ht => absurd (ht.symm.trans hbf) (by decide), fun _ => ?_⟩
                 apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-                refine W.inc_ok hm0 fun s1 m1 hst1 hm1 => ?_
+                refine W.inc_ok (W.valid_of_realE hre0) hm0 fun s1 m1 hst1 hm1 => ?_
                 exact hQ e0 s1 m1 hst1 hm1 (Or.inr (hredId.symm ▸ W.realE_mono hst1 hre0))
         · intro J1 hJ1
           apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val]
@@ -1954,7 +1955,7 @@ theorem lk_expr_cheap_beta_reduce_wp (Γ : Env)
           | lam nm ty b bi => exact absurd ⟨nm, ty, b, bi, rfl⟩ hLam
           | _ => rfl
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-        refine W.inc_ok hm0 fun s1 m1 hst1 hm1 => ?_
+        refine W.inc_ok (W.valid_of_realE hre0) hm0 fun s1 m1 hst1 hm1 => ?_
         exact hQ e0 s1 m1 hst1 hm1 (Or.inr (hredId.symm ▸ W.realE_mono hst1 hre0))
   · have htagNe5 : lkExprTag le0 ≠ 5#32 := fun h => hApp0 ((lkExpr_tag_eq5_iff le0).mp h)
     have hbt5 : (lkExprTag le0 != 5#32) = true := bne_iff_ne.mpr htagNe5
@@ -1964,7 +1965,7 @@ theorem lk_expr_cheap_beta_reduce_wp (Γ : Env)
       | app f0 a0 => exact absurd ⟨f0, a0, rfl⟩ hApp0
       | _ => rfl
     apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-    refine W.inc_ok hm0 fun s1 m1 hst1 hm1 => ?_
+    refine W.inc_ok (W.valid_of_realE hre0) hm0 fun s1 m1 hst1 hm1 => ?_
     exact hQ e0 s1 m1 hst1 hm1 (Or.inr (hredId.symm ▸ W.realE_mono hst1 hre0))
 
 end

@@ -30,30 +30,23 @@ and modular FrameCalc WP lemmas for the inner loops of `lk_level_normalize`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-
 namespace LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel6Base
-
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Index64 LeanQbe.T.Rep
 open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap
-open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
-open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
-open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
-open LeanQbe.T.Examples.LeanKernel.Core.Name
-open LeanQbe.T.Examples.LeanKernel.Core.Level
-open LeanQbe.T.Examples.LeanKernel.Core.Spec
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName2
+  LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
+open LeanQbe.T.Examples.LeanKernel.Core.Name LeanQbe.T.Examples.LeanKernel.Core.Level
+  LeanQbe.T.Examples.LeanKernel.Core.Spec LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName2
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel3
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevelNormLt
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevelNormLt
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel5
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgCommon
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgCommon
 open scoped LeanQbe.T.FC
-
 public section
-
 /-! ## 1. Pure Model `lkLevelNormalizeLex` & Basic Structural Lemmas -/
 
 theorem lkLevel_getLevelOffset_size_le (u : LkLevel) :
@@ -80,8 +73,7 @@ theorem lkLevel_structDepth_lt_size (u : LkLevel) : u.structDepth < lkLevelSize 
   | succ _ ih => simp only [LkLevel.structDepth, lkLevelSize]; omega
   | max _ _ iha ihb | imax _ _ iha ihb =>
     simp only [LkLevel.structDepth, lkLevelSize, Nat.max_def]; split <;> omega
-theorem lkLevel_addOffset_getOffset (u : LkLevel) :
-    u.getLevelOffset.addOffset u.getOffset = u := by
+theorem lkLevel_addOffset_getOffset (u : LkLevel) : u.getLevelOffset.addOffset u.getOffset = u := by
   induction u with
   | succ _ ih => simp only [LkLevel.getLevelOffset, LkLevel.getOffset, LkLevel.addOffset, ih]
   | _ => rfl
@@ -93,7 +85,6 @@ theorem lkLevel_addOffset_structDepth (u : LkLevel) (k : Nat) :
   induction k with
   | zero => simp [LkLevel.addOffset]
   | succ _ ih => simp only [LkLevel.addOffset, LkLevel.structDepth, ih]; omega
-
 /-- Exact pure universe-level normalizer matching `Spec.lean:LkLevel.normalize` with
 `lkFinishMaxLex` (`lkLevelNormLtLex` ordering) and `lkLevelSize` termination. -/
 @[expose] def lkLevelNormalizeLex (u : LkLevel) : LkLevel :=
@@ -124,10 +115,7 @@ theorem lkLevelIsAlreadyNormCheap_iff_base (u : LkLevel) :
 theorem lkLevelNormalizeLex_of_cheap {u : LkLevel}
     (h : lkLevelIsAlreadyNormCheap u = true) : lkLevelNormalizeLex u = u := by
   conv => lhs; unfold lkLevelNormalizeLex
-  rcases (lkLevelIsAlreadyNormCheap_iff_base u).mp h with h0 | ⟨_, hp⟩ | ⟨_, hm⟩
-  · simp [h0]
-  · simp [hp]
-  · simp [hm]
+  rcases (lkLevelIsAlreadyNormCheap_iff_base u).mp h with h0 | ⟨_, hp⟩ | ⟨_, hm⟩ <;> simp [*]
 theorem lkLevelNormalizeLex_of_base_max {u l1 l2 : LkLevel}
     (hb : u.getLevelOffset = .max l1 l2) :
     lkLevelNormalizeLex u =
@@ -159,13 +147,10 @@ theorem lkLevelNormalizeLex_of_base_imax_not_nz {u l1 l2 : LkLevel}
   · rename_i heq; rw [hb] at heq; cases heq
   · rename_i heq; rw [hb] at heq; injection heq with h1 h2; subst h1; subst h2; simp [hnz]
   · rename_i _ hne2; exact absurd hb (hne2 l1 l2)
-
 /-! ## 2. `lkReduceMax` Characterization & Flattening Congruence Algebra -/
-
 /-- Reduced sorted argument list computed inside `lkFinishMaxLex`. -/
 @[expose] def lkReduceMax (xs : List LkLevel) : List LkLevel :=
   lkDropSubsumedExplicit (lkDedupMaxArgs (lkSortLevelsLex xs))
-
 /-- Semantic membership characterization of `lkReduceMax xs`. -/
 @[expose] def lkReduceMaxMem (xs : List LkLevel) (x : LkLevel) : Prop :=
   x ∈ xs ∧
@@ -192,8 +177,7 @@ private theorem lkInsertSortedLex_mem6 {x y : LkLevel} {xs : List LkLevel} :
   induction xs with
   | nil => simp [lkInsertSortedLex]
   | cons _ _ ih =>
-    unfold lkInsertSortedLex; split
-    · simp
+    unfold lkInsertSortedLex; split; · simp
     · simp only [List.mem_cons, ih]; exact or_left_comm
 private theorem lkSortLevelsLex_mem6 {y : LkLevel} {xs : List LkLevel} :
     y ∈ lkSortLevelsLex xs ↔ y ∈ xs := by
@@ -431,10 +415,8 @@ private theorem lkStrictSorted_eq_of_mem_iff :
   | x :: xs, y :: ys, h1, h2, h => by
     have hp1 := List.pairwise_cons.mp h1; have hp2 := List.pairwise_cons.mp h2
     have hxy : x = y := by
-      rcases List.mem_cons.mp ((h x).mp List.mem_cons_self) with rfl | hxys
-      · rfl
-      · rcases List.mem_cons.mp ((h y).mpr List.mem_cons_self) with rfl | hyxs
-        · rfl
+      rcases List.mem_cons.mp ((h x).mp List.mem_cons_self) with rfl | hxys; · rfl
+      · rcases List.mem_cons.mp ((h y).mpr List.mem_cons_self) with rfl | hyxs; · rfl
         · have hasym := lkLevelNormLtLex_asymm (hp1.1 y hyxs)
           rw [hp2.1 x hxys] at hasym; cases hasym
     subst hxy; congr 1
@@ -619,9 +601,7 @@ theorem lkReduceMax_flatten_norm_max (a b : LkLevel) :
   have hidem := lkReduceMax_append_left
     (lkFlattenMax (lkLevelNormalizeLex a) ++ lkFlattenMax (lkLevelNormalizeLex b)) []
   simpa using hidem
-
 /-! ## 3. Depth Bound `(lkLevelNormalizeLex u).structDepth < lkLevelSize u` -/
-
 private theorem lkMkNaryMax_structDepth_le :
     ∀ (xs : List LkLevel) (acc : LkLevel) (M : Nat), acc.structDepth ≤ M →
       (∀ x ∈ xs, x.structDepth ≤ M) → (xs.foldl LkLevel.max acc).structDepth ≤ M + xs.length
@@ -818,9 +798,7 @@ theorem lkLevelNormalizeLex_flat_offset_lt {u x : LkLevel}
     (hx : x ∈ lkFlattenMax (lkLevelNormalizeLex u)) : x.getOffset < lkLevelSize u := by
   have hd := lkLevel_getOffset_le_structDepth x; have hf := lkFlattenMax_structDepth_le hx
   have hn := lkLevelNormalizeLex_structDepth_lt u; omega
-
 /-! ## 4. Logical Frame Stack, Work Measure, & Chain Invariant -/
-
 /-- Logical frame on `lk_level_normalize`'s explicit 4-word `frames` stack. -/
 inductive LkNormFrame where
   | maxFrame (k abase pbase : BitVec 64) (orig : LkLevel)
@@ -910,9 +888,7 @@ theorem lkNormFramesWork_append (a b : List LkNormFrame) :
     (fs : List LkNormFrame) : Nat :=
   if oom ≠ 0#32 then 0
   else 1 + lkNormFramesWork fs + (if hasRes = 0#32 then 1 + lkNormWork cur else 0)
-
 /-! ## 5. Low-Level BitVec, `AllocMap`, 1-Word & 4-Word Stack Helpers -/
-
 theorem wpCall {Γ : Env} {as bs cs : List Ty} {nm : Sym} {S : Spec as bs}
     {xs : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont cs} {m : Mem 64} {Q : Post cs}
     {X : XPost} (h : Γ.Has nm S) (hs : S (vals xs) m (fun r m' => wp Γ Q X (k r) m') X) :
@@ -951,11 +927,11 @@ theorem bv64_sub1 {a : BitVec 64} (h : 0 < a.toNat) :
 theorem bv64_sub_nat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat := BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
 theorem bv64_ult_t {a b : BitVec 64} (h : a.toNat < b.toNat) : a.ult b = true := by
-  unfold BitVec.ult; simp [h]
+  simp [BitVec.ult, h]
 theorem bv64_ult_f {a b : BitVec 64} (h : ¬ a.toNat < b.toNat) : a.ult b = false := by
-  unfold BitVec.ult; simp [h]
+  simp [BitVec.ult, h]
 theorem bv64_ule_f {a b : BitVec 64} (h : ¬ a.toNat ≤ b.toNat) : a.ule b = false := by
-  unfold BitVec.ule; simp [h]
+  simp [BitVec.ule, h]
 theorem bv64_shl1 {c : BitVec 64} (h : c.toNat ≤ 0x01000000) :
     (c <<< (1 : Nat)).toNat = 2 * c.toNat := by
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
@@ -985,12 +961,10 @@ theorem lkQuadAddr (stk k : BitVec 64) (hk : k.toNat < 2 ^ 58) :
     by rw [bv64_mul8_eq _ (by omega), h41, h4]; congr 1; congr 1; omega,
     by rw [bv64_mul8_eq _ (by omega), h42, h4]; congr 1; congr 1; omega,
     by rw [bv64_mul8_eq _ (by omega), h43, h4]; congr 1; congr 1; omega⟩
-
 /-- Three-buffer allocation map (`frames`, `args`, `pend`) layered over caller `ext`. -/
 @[expose] def allocMap3 (ext : AllocMap) (fPtr : BitVec 64) (fCap : Nat)
     (aPtr : BitVec 64) (aCap : Nat) (pPtr : BitVec 64) (pCap : Nat) : AllocMap :=
   AllocMap.insert (AllocMap.insert (AllocMap.insert ext fPtr fCap) aPtr aCap) pPtr pCap
-
 /-- Distinctness + freshness of the 3 scratch buffer pointers relative to caller `ext`. -/
 @[expose] def Alloc3Fresh (ext : AllocMap) (fPtr aPtr pPtr : BitVec 64) : Prop :=
   fPtr ≠ 0#64 ∧ aPtr ≠ 0#64 ∧ pPtr ≠ 0#64 ∧
@@ -998,10 +972,7 @@ theorem lkQuadAddr (stk k : BitVec 64) (hk : k.toNat < 2 ^ 58) :
   fPtr ≠ aPtr ∧ fPtr ≠ pPtr ∧ aPtr ≠ pPtr
 theorem allocMap_erase_insert6 {ext : AllocMap} {p : BitVec 64} {cap : Nat}
     (hnone : ext p = none) : AllocMap.erase (AllocMap.insert ext p cap) p = ext := by
-  funext q; unfold AllocMap.erase AllocMap.insert
-  by_cases hq : q = p
-  · subst hq; simp [hnone]
-  · simp [hq]
+  funext q; unfold AllocMap.erase AllocMap.insert; by_cases hq : q = p <;> simp [hq, hnone]
 theorem allocMap3_lookup {ext : AllocMap} {fPtr aPtr pPtr : BitVec 64} {fCap aCap pCap : Nat}
     (hf : Alloc3Fresh ext fPtr aPtr pPtr) :
     allocMap3 ext fPtr fCap aPtr aCap pPtr pCap fPtr = some fCap ∧
@@ -1179,75 +1150,75 @@ theorem lkQuadPushFinish {stk w0 w1 w2 w3 : BitVec 64} {ws : List (BitVec 64)} {
        bytes (stk + BitVec.ofNat 64 (8 * (ws.length + 4))) tl ⋆ F)) m) :
     (bytes stk (bytes64 (ws ++ [w0, w1, w2, w3]) ++ tl) ⋆ F) m := by
   rw [lkQuadSlotEq stk w0 w1 w2 w3 ws tl hmod hfit]; sep_ac hm
-theorem lkQuadStore0 {a0 a1 a2 a3 v0 v1 v2 v3 a : BitVec 64} (w : BitVec 64) {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
-    (ha : a = a0) : storeOk m i64 a ∧
-      (cell64 a0 w ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) (storeMem m i64 a w) := by
+section QuadCellHelpers
+variable {a0 a1 a2 a3 v0 v1 v2 v3 a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+theorem lkQuadStore0 (w : BitVec 64)
+    (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m) (ha : a = a0) :
+    storeOk m i64 a ∧ (cell64 a0 w ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R)
+      (storeMem m i64 a w) := by
   rw [ha]; obtain ⟨h1, h2⟩ := store_cell64 (a := a0) (v0 := v0)
     (R := cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) w (by sep_ac hm); exact ⟨h1, by sep_ac h2⟩
-theorem lkQuadStore1 {a0 a1 a2 a3 v0 v1 v2 v3 a : BitVec 64} (w : BitVec 64) {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
-    (ha : a = a1) : storeOk m i64 a ∧
-      (cell64 a0 v0 ⋆ cell64 a1 w ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) (storeMem m i64 a w) := by
+theorem lkQuadStore1 (w : BitVec 64)
+    (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m) (ha : a = a1) :
+    storeOk m i64 a ∧ (cell64 a0 v0 ⋆ cell64 a1 w ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R)
+      (storeMem m i64 a w) := by
   rw [ha]; obtain ⟨h1, h2⟩ := store_cell64 (a := a1) (v0 := v1)
     (R := cell64 a0 v0 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) w (by sep_ac hm); exact ⟨h1, by sep_ac h2⟩
-theorem lkQuadStore2 {a0 a1 a2 a3 v0 v1 v2 v3 a : BitVec 64} (w : BitVec 64) {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
-    (ha : a = a2) : storeOk m i64 a ∧
-      (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 w ⋆ cell64 a3 v3 ⋆ R) (storeMem m i64 a w) := by
+theorem lkQuadStore2 (w : BitVec 64)
+    (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m) (ha : a = a2) :
+    storeOk m i64 a ∧ (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 w ⋆ cell64 a3 v3 ⋆ R)
+      (storeMem m i64 a w) := by
   rw [ha]; obtain ⟨h1, h2⟩ := store_cell64 (a := a2) (v0 := v2)
     (R := cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a3 v3 ⋆ R) w (by sep_ac hm); exact ⟨h1, by sep_ac h2⟩
-theorem lkQuadStore3 {a0 a1 a2 a3 v0 v1 v2 v3 a : BitVec 64} (w : BitVec 64) {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
-    (ha : a = a3) : storeOk m i64 a ∧
-      (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 w ⋆ R) (storeMem m i64 a w) := by
+theorem lkQuadStore3 (w : BitVec 64)
+    (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m) (ha : a = a3) :
+    storeOk m i64 a ∧ (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 w ⋆ R)
+      (storeMem m i64 a w) := by
   rw [ha]; obtain ⟨h1, h2⟩ := store_cell64 (a := a3) (v0 := v3)
     (R := cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ R) w (by sep_ac hm); exact ⟨h1, by sep_ac h2⟩
-theorem lkQuadLoad0 {a0 a1 a2 a3 v0 v1 v2 v3 a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : BitVec 64 → Prop} (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
+theorem lkQuadLoad0 {P : BitVec 64 → Prop}
+    (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
     (ha : a = a0) (hk : P v0) : ∃ v, loadVal m i64 a = some v ∧ P v :=
   load_cell64_step (R := cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) _ (by sep_ac hm) ha hk
-theorem lkQuadLoad1 {a0 a1 a2 a3 v0 v1 v2 v3 a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : BitVec 64 → Prop} (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
+theorem lkQuadLoad1 {P : BitVec 64 → Prop}
+    (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
     (ha : a = a1) (hk : P v1) : ∃ v, loadVal m i64 a = some v ∧ P v :=
   load_cell64_step (R := cell64 a0 v0 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) _ (by sep_ac hm) ha hk
-theorem lkQuadLoad2 {a0 a1 a2 a3 v0 v1 v2 v3 a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : BitVec 64 → Prop} (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
+theorem lkQuadLoad2 {P : BitVec 64 → Prop}
+    (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
     (ha : a = a2) (hk : P v2) : ∃ v, loadVal m i64 a = some v ∧ P v :=
   load_cell64_step (R := cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a3 v3 ⋆ R) _ (by sep_ac hm) ha hk
-theorem lkQuadLoad3 {a0 a1 a2 a3 v0 v1 v2 v3 a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    {P : BitVec 64 → Prop} (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
+theorem lkQuadLoad3 {P : BitVec 64 → Prop}
+    (hm : (cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ cell64 a3 v3 ⋆ R) m)
     (ha : a = a3) (hk : P v3) : ∃ v, loadVal m i64 a = some v ∧ P v :=
   load_cell64_step (R := cell64 a0 v0 ⋆ cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ R) _ (by sep_ac hm) ha hk
-theorem lkU64SliceSplit {base : BitVec 64} {pref mid : List (BitVec 64)} {tail : List UInt8}
-    {F : Mem 64 → Prop} {m : Mem 64} (hfit : 8 * (pref.length + mid.length) + tail.length ≤ 2 ^ 64)
-    (hm : (bytes base (bytes64 (pref ++ mid) ++ tail) ⋆ F) m) :
-    (bytes (base + BitVec.ofNat 64 (8 * pref.length)) (bytes64 mid) ⋆
-      bytes base (bytes64 pref) ⋆
-      bytes (base + BitVec.ofNat 64 (8 * (pref.length + mid.length))) tail ⋆ F) m := by
-  have heq : bytes64 (pref ++ mid) ++ tail = bytes64 pref ++ (bytes64 mid ++ tail) := by
-    rw [bytes64_append, List.append_assoc]
-  rw [heq, bytes_append_split base _ _ (8 * pref.length) (bytes64_length pref)
+end QuadCellHelpers
+private theorem lkU64SliceEq (base : BitVec 64) (pref mid : List (BitVec 64)) (tail : List UInt8)
+    (hfit : 8 * (pref.length + mid.length) + tail.length ≤ 2 ^ 64) :
+    bytes base (bytes64 (pref ++ mid) ++ tail) =
+      (bytes (base + BitVec.ofNat 64 (8 * pref.length)) (bytes64 mid) ⋆
+       bytes base (bytes64 pref) ⋆
+       bytes (base + BitVec.ofNat 64 (8 * (pref.length + mid.length))) tail) := by
+  rw [bytes64_append, List.append_assoc,
+    bytes_append_split base _ _ (8 * pref.length) (bytes64_length pref)
       (by simp [bytes64_length]; omega),
     bytes_append_split (base + BitVec.ofNat 64 (8 * pref.length)) _ _ (8 * mid.length)
       (bytes64_length mid) (by simp [bytes64_length]; omega),
     addr_off_add, show 8 * pref.length + 8 * mid.length = 8 * (pref.length + mid.length) by omega]
-    at hm
-  sep_ac hm
+  ac_rfl
+theorem lkU64SliceSplit {base : BitVec 64} {pref mid : List (BitVec 64)} {tail : List UInt8}
+    {F : Mem 64 → Prop} {m : Mem 64} (hfit : 8 * (pref.length + mid.length) + tail.length ≤ 2 ^ 64)
+    (hm : (bytes base (bytes64 (pref ++ mid) ++ tail) ⋆ F) m) :
+    (bytes (base + BitVec.ofNat 64 (8 * pref.length)) (bytes64 mid) ⋆ bytes base (bytes64 pref) ⋆
+      bytes (base + BitVec.ofNat 64 (8 * (pref.length + mid.length))) tail ⋆ F) m := by
+  rw [lkU64SliceEq base pref mid tail hfit] at hm; sep_ac hm
 theorem lkU64SliceMerge {base : BitVec 64} {pref mid' : List (BitVec 64)} {tail : List UInt8}
     {F : Mem 64 → Prop} {m : Mem 64} (hfit : 8 * (pref.length + mid'.length) + tail.length ≤ 2 ^ 64)
     (hm : (bytes (base + BitVec.ofNat 64 (8 * pref.length)) (bytes64 mid') ⋆
       bytes base (bytes64 pref) ⋆
       bytes (base + BitVec.ofNat 64 (8 * (pref.length + mid'.length))) tail ⋆ F) m) :
     (bytes base (bytes64 (pref ++ mid') ++ tail) ⋆ F) m := by
-  have heq : bytes64 (pref ++ mid') ++ tail = bytes64 pref ++ (bytes64 mid' ++ tail) := by
-    rw [bytes64_append, List.append_assoc]
-  rw [heq, bytes_append_split base _ _ (8 * pref.length) (bytes64_length pref)
-      (by simp [bytes64_length]; omega),
-    bytes_append_split (base + BitVec.ofNat 64 (8 * pref.length)) _ _ (8 * mid'.length)
-      (bytes64_length mid') (by simp [bytes64_length]; omega),
-    addr_off_add, show 8 * pref.length + 8 * mid'.length = 8 * (pref.length + mid'.length) by omega]
-  sep_ac hm
+  rw [lkU64SliceEq base pref mid' tail hfit]; sep_ac hm
 theorem lkU64LoadAt {base idx : BitVec 64} {ws : List (BitVec 64)} {tail : List UInt8}
     {F : Mem 64 → Prop} {m : Mem 64} {P : BitVec 64 → Prop}
     (hk : idx.toNat < ws.length) (hfit : 8 * ws.length + tail.length < 2 ^ 64)
@@ -1290,9 +1261,7 @@ theorem lkU64PopLoad {stk top : BitVec 64} {ws : List (BitVec 64)} {w : BitVec 6
       stk + BitVec.ofNat 64 (8 * ws.length) := by
     rw [bv64_mul8_eq (top - (1 : BitVec 64)) (by omega), hsub]; congr 1; congr 1; omega
   exact load_cell64_step _ hsp haddr (hP hmg)
-
 /-! ## 6. Main Loop State, CPS Shorthands, & Generic Buffer-Grow WP Lemmas -/
-
 /-- Well-formedness of the logical `LkNormFrame` stack (bottom-to-top) and slice bases. -/
 @[expose] def LkNormFramesWf {rt pool : BitVec 64} {σ : Type} (W : LkBaseWorld rt pool σ)
     (s : σ) (lu0 : LkLevel) : List LkNormFrame → Nat → Nat → Prop
@@ -1342,42 +1311,26 @@ theorem lkNormFramesWf_append {rt pool : BitVec 64} {σ : Type} {W : LkBaseWorld
   | f :: rest, fs2, aOff, pOff => by
     simp only [List.cons_append, LkNormFramesWf, lkNormAllArgs, lkNormAllPend, List.length_append,
       lkNormFramesWf_append, Nat.add_assoc, and_assoc]
-
-/-- Combined machine + ghost state of the main `while (oom == 0u)` loop in `lk_level_normalize`. -/
 structure LkNormSt (σ : Type) where
-  (fcap fPtr ftop acap aPtr atop pcap pPtr ptop cur res : BitVec 64)
-  (hasRes oom : BitVec 32)
-  (fRawCap aRawCap pRawCap : Nat)
-  (fWords aWords pWords : List (BitVec 64))
-  (fTail aTail pTail : List UInt8)
-  s : σ
-  (curLvl resOrig : LkLevel)
-  frames : List LkNormFrame
+  (fcap fPtr ftop acap aPtr atop pcap pPtr ptop cur res : BitVec 64) (hasRes oom : BitVec 32)
+  (fRawCap aRawCap pRawCap : Nat) (fWords aWords pWords : List (BitVec 64))
+  (fTail aTail pTail : List UInt8) (s : σ) (curLvl resOrig : LkLevel) (frames : List LkNormFrame)
 abbrev J13 := Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i32, i64, i32]
-theorem sep_h3 {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C) m) :
-    (A ⋆ (B ⋆ C)) m := by sep_ac h
-theorem sep_uh3 {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ C)) m) :
-    (A ⋆ B ⋆ C) m := by sep_ac h
-theorem sep_h4 {A B C D : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C ⋆ D) m) :
-    (A ⋆ (B ⋆ C ⋆ D)) m := by sep_ac h
-theorem sep_uh4 {A B C D : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ C ⋆ D)) m) :
-    (A ⋆ B ⋆ C ⋆ D) m := by sep_ac h
-theorem sep_h5 {A B C D E : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) :
-    (A ⋆ (B ⋆ C ⋆ D ⋆ E)) m := by sep_ac h
-theorem sep_uh5 {A B C D E : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ C ⋆ D ⋆ E)) m) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E) m := by sep_ac h
-theorem sep_2of3 {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C) m) :
-    (B ⋆ (A ⋆ C)) m := by sep_ac h
-theorem sep_2of4 {A B C D : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C ⋆ D) m) :
-    (B ⋆ (A ⋆ C ⋆ D)) m := by sep_ac h
-theorem sep_3of4 {A B C D : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C ⋆ D) m) :
-    (C ⋆ (A ⋆ B ⋆ D)) m := by sep_ac h
-theorem sep_2of5 {A B C D E : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) :
-    (B ⋆ (A ⋆ C ⋆ D ⋆ E)) m := by sep_ac h
-theorem sep_3of5 {A B C D E : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) :
-    (C ⋆ (A ⋆ B ⋆ D ⋆ E)) m := by sep_ac h
-theorem sep_4of5 {A B C D E : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) :
-    (D ⋆ (A ⋆ B ⋆ C ⋆ E)) m := by sep_ac h
+section SepHelpers
+variable {A B C D E : Mem 64 → Prop} {m : Mem 64}
+theorem sep_h3 (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by sep_ac h
+theorem sep_uh3 (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by sep_ac h
+theorem sep_h4 (h : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ (B ⋆ C ⋆ D)) m := by sep_ac h
+theorem sep_uh4 (h : (A ⋆ (B ⋆ C ⋆ D)) m) : (A ⋆ B ⋆ C ⋆ D) m := by sep_ac h
+theorem sep_h5 (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) : (A ⋆ (B ⋆ C ⋆ D ⋆ E)) m := by sep_ac h
+theorem sep_uh5 (h : (A ⋆ (B ⋆ C ⋆ D ⋆ E)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E) m := by sep_ac h
+theorem sep_2of3 (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by sep_ac h
+theorem sep_2of4 (h : (A ⋆ B ⋆ C ⋆ D) m) : (B ⋆ (A ⋆ C ⋆ D)) m := by sep_ac h
+theorem sep_3of4 (h : (A ⋆ B ⋆ C ⋆ D) m) : (C ⋆ (A ⋆ B ⋆ D)) m := by sep_ac h
+theorem sep_2of5 (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) : (B ⋆ (A ⋆ C ⋆ D ⋆ E)) m := by sep_ac h
+theorem sep_3of5 (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) : (C ⋆ (A ⋆ B ⋆ D ⋆ E)) m := by sep_ac h
+theorem sep_4of5 (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ E)) m := by sep_ac h
+end SepHelpers
 theorem jump_apply {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {J : Cont ts}
     {xs : Tup (Arg Val) ts} {m : Mem 64} (h : J (vals xs) m) : wp Γ Q X (.jump J xs) m := by
   rw [wp_jump]; exact h
@@ -1450,9 +1403,59 @@ theorem lkQuadPush4Step {stk k w0 w1 w2 w3 : BitVec 64} {ws : List (BitVec 64)}
     LkNormChainRev lu0 st.frames.reverse st.curLvl) ∧
   (st.hasRes = 1#32 → W.RealL st.s (lkLevelNormalizeLex st.resOrig) st.res ∧
     LkNormChainRev lu0 st.frames.reverse st.resOrig)
+section WordsValid
+variable {rt pool : BitVec 64} {σ : Type}
+@[expose] def LkNormWordsValid (W : LkBaseWorld rt pool σ) (s : σ)
+    (aWords fWords : List (BitVec 64)) : Prop :=
+  (∀ w ∈ aWords, W.ValidObj s w) ∧
+  (∀ i (h : 4 * i + 3 < fWords.length),
+    fWords[4 * i]'(by omega) = 2#64 → W.ValidObj s (fWords[4 * i + 3]'h))
+theorem lkNormFramesWf_argsValid {W : LkBaseWorld rt pool σ} {s : σ} {lu0 : LkLevel} :
+    ∀ {fs : List LkNormFrame} {aOff pOff : Nat}, LkNormFramesWf W s lu0 fs aOff pOff →
+      ∀ w ∈ (lkNormAllArgs fs).map Prod.snd, W.ValidObj s w
+  | [], _, _, _, _, hw => by simp [lkNormAllArgs] at hw
+  | f :: rest, _, _, ⟨hf, hrest⟩, w, hw => by
+    simp only [lkNormAllArgs, List.map_append, List.mem_append] at hw
+    rcases hw with h1 | h2
+    · cases f with
+      | maxFrame _ _ _ _ _ _ =>
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp h1; exact W.valid_of_realL (hf.2.2.2.2.1 e he).1
+      | _ => simp [LkNormFrame.argSlice] at h1
+    · exact lkNormFramesWf_argsValid hrest w h2
+theorem lkNormFramesWf_quadsValid {W : LkBaseWorld rt pool σ} {s : σ} {lu0 : LkLevel} :
+    ∀ {fs : List LkNormFrame} {aOff pOff : Nat}, LkNormFramesWf W s lu0 fs aOff pOff →
+      ∀ i (h : 4 * i + 3 < (lkNormQuadWords fs).length),
+        (lkNormQuadWords fs)[4 * i]'(by omega) = 2#64 →
+        W.ValidObj s ((lkNormQuadWords fs)[4 * i + 3]'h)
+  | [], _, _, _, _, h, _ => by simp [lkNormQuadWords] at h
+  | f :: rest, _, _, ⟨hf, hrest⟩, i, h, h2 => by
+    cases i with
+    | zero =>
+      cases f with
+      | imaxRhs _ _ _ _ _ => exact W.valid_of_realL hf.2.2
+      | _ => simp [lkNormQuadWords, LkNormFrame.words] at h2
+    | succ j =>
+      simp only [lkNormQuadWords, show 4 * (j + 1) = 4 * j + 4 by omega,
+        show 4 * j + 4 + 3 = (4 * j + 3) + 4 by omega, List.getElem_cons_succ] at h2 ⊢
+      exact lkNormFramesWf_quadsValid hrest j (by simp [lkNormQuadWords] at h; omega) h2
+theorem lkNormWordsValid_of_wf {W : LkBaseWorld rt pool σ} {s s' : σ} {lu0 : LkLevel}
+    {fs : List LkNormFrame} (hst : W.Step s s') (hwf : LkNormFramesWf W s lu0 fs 0 0) :
+    LkNormWordsValid W s' ((lkNormAllArgs fs).map Prod.snd) (lkNormQuadWords fs) :=
+  ⟨fun w hw => W.valid_mono hst (lkNormFramesWf_argsValid hwf w hw),
+   fun i h h2 => W.valid_mono hst (lkNormFramesWf_quadsValid hwf i h h2)⟩
+theorem lkNormWordsValid_push0 {W : LkBaseWorld rt pool σ} {s : σ}
+    {aW fW : List (BitVec 64)} {w1 w2 w3 : BitVec 64} {n : Nat} (hlen : fW.length = 4 * n)
+    (hv : LkNormWordsValid W s aW fW) : LkNormWordsValid W s aW (fW ++ [0#64, w1, w2, w3]) := by
+  refine ⟨hv.1, fun i h h2 => ?_⟩
+  by_cases hi : i < n
+  · rw [List.getElem_append_left (by omega)] at h2 ⊢; exact hv.2 i (by omega) h2
+  · have hin : i = n := by simp [List.length_append] at h; omega
+    subst hin; rw [List.getElem_append_right (by omega)] at h2; simp [hlen] at h2
+end WordsValid
 @[expose] def LkNormSt.Inv {rt pool : BitVec 64} {σ : Type} (W : LkBaseWorld rt pool σ)
     (s0 : σ) (ext : AllocMap) (lu0 : LkLevel) (st : LkNormSt σ) : Prop :=
-  st.RawInv W s0 ext ∧ (st.oom = 0#32 → st.SemInv W lu0)
+  st.RawInv W s0 ext ∧ (st.oom = 0#32 → st.SemInv W lu0) ∧
+  (st.oom ≠ 0#32 → LkNormWordsValid W st.s st.aWords st.fWords)
 abbrev nBin64 (op : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
     {rs : List Ty} (k : BitVec 64 → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.let_ { sig := [i64, i64], code := op, args := (a, b, ()) } fun p => k p.1
@@ -1472,7 +1475,6 @@ abbrev nStIdx8 (base idx val : Arg Val i64) {rs : List Ty} (k : Expr Val Cont rs
     Expr Val Cont rs :=
   nBin64 (OpCode.mul i64) idx (Arg.imm 8) fun off =>
   nBin64 (OpCode.add i64) base (Arg.var off) fun ad => Expr.store val (Arg.var ad) k
-
 /-- Shared realloc check-and-grow body for both 1-word (`shl 3`) and 4-word (`mul 32`) buffers. -/
 abbrev eGrowBody (rt cap ptr nc : BitVec 64) (opSz : OpCode [i64, i64] [i64]) (szArg : BitVec 64)
     (onOomBound onOomNull : Expr Val Cont [i64])
@@ -1506,11 +1508,12 @@ abbrev eGrowFramesEq (rt fcap fPtr ftop : BitVec 64) (onOom : Expr Val Cont [i64
   Expr.jnz (Arg.var ceq)
     (nBin64 (OpCode.shl i64) (Arg.var fcap) (Arg.imm 1) fun nc =>
       eGrowBody rt fcap fPtr nc (OpCode.mul i64) 32 onOom onOom onOk) (onOk fcap fPtr)
-theorem lkGrowRealloc_wp {Γ : Env} {rt pool ptr nc sz : BitVec 64} {stride : Nat}
-    {σ : Type} {W : LkBaseWorld rt pool σ} {s : σ} {ext : AllocMap} {rawCap : Nat}
-    {ws : List (BitVec 64)} {tail : List UInt8} {F : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} {onOomNull : Expr Val Cont [i64]}
-    {onOk : BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+section GrowHelpers
+variable {Γ : Env} {rt pool : BitVec 64} {σ : Type} {W : LkBaseWorld rt pool σ} {s : σ}
+  {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+  {onOk : BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+theorem lkGrowRealloc_wp {ptr nc sz : BitVec 64} {stride rawCap : Nat}
+    {ws : List (BitVec 64)} {tail : List UInt8} {onOomNull : Expr Val Cont [i64]}
     (hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec)
     (hext : ext ptr = some rawCap) (husedLe : 8 * ws.length ≤ stride * nc.toNat)
     (htot : 8 * ws.length + tail.length = rawCap)
@@ -1536,19 +1539,15 @@ theorem lkGrowRealloc_wp {Γ : Env} {rt pool ptr nc sz : BitVec 64} {stride : Na
     rw [bytes_u64_realloc_eq hpre' (by omega) (by omega)] at hm'
     t_wp_unfold; refine jnz_np hnp0 (hOk np newCap (bs'.drop (8 * ws.length)) m' hnp0 hnone'
       (by omega) hnewLt (by simp [List.length_drop, hbsLen']; omega) hm')
-theorem lkGrowU64Plus2_wp {Γ : Env} {rt pool fPtr aPtr pcap pPtr idx : BitVec 64} {σ : Type}
-    {W : LkBaseWorld rt pool σ} {s : σ} {ext : AllocMap} {fCap aCap pRawCap : Nat}
-    {ws : List (BitVec 64)} {tail : List UInt8} {F : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} {onOomBound onOomNull : Expr Val Cont [i64]}
-    {onOk : BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+theorem lkGrowU64Plus2_wp {fPtr aPtr pcap pPtr idx : BitVec 64} {fCap aCap pRawCap : Nat}
+    {ws : List (BitVec 64)} {tail : List UInt8} {onOomBound onOomNull : Expr Val Cont [i64]}
     (hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec)
     (hfresh : Alloc3Fresh ext fPtr aPtr pPtr) (hlen : ws.length = idx.toNat)
     (hcapPos : 0 < pcap.toNat) (hcapLe : pcap.toNat ≤ 0x01000000) (hidxLe : idx.toNat ≤ pcap.toNat)
     (hrawGe : 8 * pcap.toNat ≤ pRawCap) (hrawLt : pRawCap < 2 ^ 64)
     (htot : 8 * ws.length + tail.length = pRawCap)
     (hm : (W.Inv s (allocMap3 ext fPtr fCap aPtr aCap pPtr pRawCap) ⋆
-      bytes pPtr (bytes64 ws ++ tail) ⋆ F) m)
-    (hBound : wp Γ Q X onOomBound m)
+      bytes pPtr (bytes64 ws ++ tail) ⋆ F) m) (hBound : wp Γ Q X onOomBound m)
     (hNull : ∀ m', (W.Inv s (allocMap3 ext fPtr fCap aPtr aCap pPtr pRawCap) ⋆
       bytes pPtr (bytes64 ws ++ tail) ⋆ F) m' → wp Γ Q X onOomNull m')
     (hOk : ∀ pcap' pPtr' pRawCap' tail' m', Alloc3Fresh ext fPtr aPtr pPtr' →
@@ -1565,23 +1564,19 @@ theorem lkGrowU64Plus2_wp {Γ : Env} {rt pool fPtr aPtr pcap pPtr idx : BitVec 6
       (jnz_f (bv64_ule_f (a := (pcap <<< (1 : Nat)) + (2 : BitVec 64)) (b := pcap) (by omega)) ?_)
     by_cases hbig : 0x01000000 < 2 * pcap.toNat + 2
     · exact jnz_t (bv64_ult_t (by change 0x01000000 < _; omega)) hBound
-    · refine jnz_f (bv64_ult_f (by change ¬ 0x01000000 < _; omega)) ?_
-      exact lkGrowRealloc_wp (stride := 8) hRealloc (allocMap3_lookup hfresh).2.2 (by omega) htot
-        (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-        (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega) hm hNull
-        fun np newCap tail' m' hnp0 hnone' hle' hlt' htot' hm' => by
-          obtain ⟨hf', heq'⟩ := allocMap3_realloc_p (newCap := newCap) hfresh hnp0 hnone'
-          rw [heq'] at hm'
-          exact hOk _ np newCap tail' m' hf' (by omega) (by omega) (by omega) hle' hlt' htot'
-            (by omega) hm'
-  · t_wp_unfold; refine jnz_f (bv64_ult_f (by omega)) ?_
-    exact hOk pcap pPtr pRawCap tail m hfresh (by omega) hcapPos hcapLe hrawGe hrawLt htot
-      (by omega) hm
-theorem lkGrowFramesPlus2_wp {Γ : Env} {rt pool fcap fPtr ftop aPtr pPtr : BitVec 64} {σ : Type}
-    {W : LkBaseWorld rt pool σ} {s : σ} {ext : AllocMap} {fRawCap aCap pCap : Nat}
-    {fWords : List (BitVec 64)} {fTail : List UInt8} {F : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} {onOom : Expr Val Cont [i64]}
-    {onOk : BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+    · refine jnz_f (bv64_ult_f (by change ¬ 0x01000000 < _; omega)) <|
+        lkGrowRealloc_wp (stride := 8) hRealloc (allocMap3_lookup hfresh).2.2 (by omega) htot
+          (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+          (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega) hm hNull
+          fun np newCap tail' m' hnp0 hnone' hle' hlt' htot' hm' => by
+            obtain ⟨hf', heq'⟩ := allocMap3_realloc_p (newCap := newCap) hfresh hnp0 hnone'
+            rw [heq'] at hm'
+            exact hOk _ np newCap tail' m' hf' (by omega) (by omega) (by omega) hle' hlt' htot'
+              (by omega) hm'
+  · t_wp_unfold; exact jnz_f (bv64_ult_f (by omega)) (hOk pcap pPtr pRawCap tail m hfresh
+      (by omega) hcapPos hcapLe hrawGe hrawLt htot (by omega) hm)
+theorem lkGrowFramesPlus2_wp {fcap fPtr ftop aPtr pPtr : BitVec 64} {fRawCap aCap pCap : Nat}
+    {fWords : List (BitVec 64)} {fTail : List UInt8} {onOom : Expr Val Cont [i64]}
     (hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec)
     (hfresh : Alloc3Fresh ext fPtr aPtr pPtr) (hlen : fWords.length = 4 * ftop.toNat)
     (hcapPos : 0 < fcap.toNat) (hcapLe : fcap.toNat ≤ 0x01000000) (htopLe : ftop.toNat ≤ fcap.toNat)
@@ -1613,14 +1608,10 @@ theorem lkGrowFramesPlus2_wp {Γ : Env} {rt pool fcap fPtr ftop aPtr pPtr : BitV
           rw [heq'] at hm'
           exact hOk _ np newCap tail' m' hf' (by omega) (by omega) (by omega) hle' hlt' htot'
             (by omega) hm'
-  · t_wp_unfold; refine jnz_f (bv64_ult_f (by omega)) ?_
-    exact hOk fcap fPtr fRawCap fTail m hfresh (by omega) hcapPos hcapLe hrawGe hrawLt htot
-      (by omega) hm
-theorem lkGrowFramesEq_wp {Γ : Env} {rt pool fcap fPtr ftop aPtr pPtr : BitVec 64} {σ : Type}
-    {W : LkBaseWorld rt pool σ} {s : σ} {ext : AllocMap} {fRawCap aCap pCap : Nat}
-    {fWords : List (BitVec 64)} {fTail : List UInt8} {F : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} {onOom : Expr Val Cont [i64]}
-    {onOk : BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+  · t_wp_unfold; exact jnz_f (bv64_ult_f (by omega)) (hOk fcap fPtr fRawCap fTail m hfresh
+      (by omega) hcapPos hcapLe hrawGe hrawLt htot (by omega) hm)
+theorem lkGrowFramesEq_wp {fcap fPtr ftop aPtr pPtr : BitVec 64} {fRawCap aCap pCap : Nat}
+    {fWords : List (BitVec 64)} {fTail : List UInt8} {onOom : Expr Val Cont [i64]}
     (hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec)
     (hfresh : Alloc3Fresh ext fPtr aPtr pPtr) (hlen : fWords.length = 4 * ftop.toNat)
     (hcapPos : 0 < fcap.toNat) (hcapLe : fcap.toNat ≤ 0x01000000) (htopLe : ftop.toNat ≤ fcap.toNat)
@@ -1652,12 +1643,10 @@ theorem lkGrowFramesEq_wp {Γ : Env} {rt pool fcap fPtr ftop aPtr pPtr : BitVec 
             (by omega) hm'
   · have hlt : ftop.toNat < fcap.toNat :=
       Nat.lt_of_le_of_ne htopLe (fun h => heq (BitVec.eq_of_toNat_eq h))
-    t_wp_unfold; refine jnz_np heq ?_
-    exact hOk fcap fPtr fRawCap fTail m hfresh (by omega) hcapPos hcapLe hrawGe hrawLt htot
-      (by omega) hm
-
+    t_wp_unfold; exact jnz_np heq (hOk fcap fPtr fRawCap fTail m hfresh (by omega) hcapPos hcapLe
+      hrawGe hrawLt htot (by omega) hm)
+end GrowHelpers
 /-! ## 7. Sub-Loop WP Lemmas: OOM Exit & `finish_max` + Dec -/
-
 abbrev eNormExit (rt fPtr ftop aPtr atop pPtr res : BitVec 64) (oom : BitVec 32) :
     Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i64, i64]]) (fun _ => Blocks.cons (fun p =>
@@ -1698,6 +1687,7 @@ theorem lkNormExit_wp {Γ : Env} {rt pool : BitVec 64} {σ : Type}
     {st : LkNormSt σ} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec) (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hRaw : st.RawInv W s0 ext) (hm : st.Mem W ext F m)
+    (hVal : st.oom ≠ 0#32 → LkNormWordsValid W st.s st.aWords st.fWords)
     (hDone : st.oom = 0#32 →
       st.res = 0#64 ∨ (st.res ≠ 0#64 ∧ W.RealL st.s (lkLevelNormalizeLex lu0) st.res))
     (hQ : ∀ r s' m', W.Step s0 s' → (W.Inv s' ext ⋆ F) m' →
@@ -1728,41 +1718,40 @@ theorem lkNormExit_wp {Γ : Env} {rt pool : BitVec 64} {σ : Type}
       (x.2.2.1 = 0#64 ∨ (x.2.2.1 ≠ 0#64 ∧ W.RealL x.2.2.2 (lkLevelNormalizeLex lu0) x.2.2.1)) ∧
       M3 x.2.2.2 m1) ?_ ?_
   · rintro _ ⟨_, _, rOut, sEnd⟩ m1 ⟨hstEnd, hrOut, hm1⟩; dsimp only [M3] at hstEnd hrOut hm1
-    refine wpCall hFree <| lkBaseFreeBytes6 hp0 hpNone hpBsLen (by
-        unfold allocMap3 at hm1; sep_ac hm1 : (W.Inv sEnd (AllocMap.insert (AllocMap.insert
-          (AllocMap.insert ext st.fPtr st.fRawCap) st.aPtr st.aRawCap) st.pPtr st.pRawCap) ⋆
-        bytes st.pPtr (bytes64 st.pWords ++ st.pTail) ⋆
-        (bytes st.fPtr (bytes64 st.fWords ++ st.fTail) ⋆
-          bytes st.aPtr (bytes64 st.aWords ++ st.aTail) ⋆ F)) m1) fun m2 hm2 =>
-      wpCall hFree <| lkBaseFreeBytes6 ha0 haNone haBsLen (by sep_ac hm2 :
-        (W.Inv sEnd (AllocMap.insert (AllocMap.insert ext st.fPtr st.fRawCap) st.aPtr st.aRawCap) ⋆
-          bytes st.aPtr (bytes64 st.aWords ++ st.aTail) ⋆
-          (bytes st.fPtr (bytes64 st.fWords ++ st.fTail) ⋆ F)) m2) fun m3 hm3 =>
-      wpCall hFree <| lkBaseFreeBytes6 hf0 hfN hfBsLen (by sep_ac hm3 :
-        (W.Inv sEnd (AllocMap.insert ext st.fPtr st.fRawCap) ⋆
-          bytes st.fPtr (bytes64 st.fWords ++ st.fTail) ⋆ F) m3) fun m4 hm4 =>
+    refine wpCall hFree <| lkBaseFreeBytes6 (W := W) (s := sEnd)
+        (F := bytes st.fPtr (bytes64 st.fWords ++ st.fTail) ⋆
+          bytes st.aPtr (bytes64 st.aWords ++ st.aTail) ⋆ F) hp0 hpNone hpBsLen
+        (by unfold allocMap3 at hm1; dsimp only [vals, Arg.val]; sep_ac hm1) fun m2 hm2 =>
+      wpCall hFree <| lkBaseFreeBytes6 (W := W) (s := sEnd)
+        (F := bytes st.fPtr (bytes64 st.fWords ++ st.fTail) ⋆ F) ha0 haNone haBsLen
+        (by dsimp only [vals, Arg.val] at hm2 ⊢; sep_ac hm2) fun m3 hm3 =>
+      wpCall hFree <| lkBaseFreeBytes6 (W := W) (s := sEnd) (F := F) hf0 hfN hfBsLen
+        (by dsimp only [vals, Arg.val] at hm3 ⊢; sep_ac hm3) fun m4 hm4 =>
       hQ rOut sEnd m4 hstEnd hm4 hrOut
   · intro Jret hJret
     by_cases hoom0 : st.oom = 0#32
     · t_wp_unfold; exact jnz_ne_f hoom0 (hJret (st.ftop, st.atop, st.res, st.s) m
         ⟨hst0, hDone hoom0, hm⟩)
-    · t_wp_unfold; refine jnz_ne_t hoom0 <| wp_while_record (ts := [i64]) (α := BitVec 64 × σ)
+    · obtain ⟨haVal, hfVal⟩ := hVal hoom0
+      t_wp_unfold; refine jnz_ne_t hoom0 <| wp_while_record (ts := [i64]) (α := BitVec 64 × σ)
         (fun x => (x.1, ())) (fun x => x.1.toNat)
-        (fun x => x.1.toNat ≤ st.atop.toNat ∧ W.Step s0 x.2) (fun x => M3 x.2) emp
-        (fun _ hLa => hLa (st.atop, st.s) m ⟨Nat.le_refl _, hst0⟩ (by rw [sep_emp]; exact hm))
+        (fun x => x.1.toNat ≤ st.atop.toNat ∧ W.Step st.s x.2) (fun x => M3 x.2) emp
+        (fun _ hLa => hLa (st.atop, st.s) m ⟨Nat.le_refl _, W.step_refl _⟩
+          (by rw [sep_emp]; exact hm))
         fun _ ⟨ai, sa⟩ m1 ⟨haiLe, hsta⟩ hm1 iha => ?_
       rw [sep_emp] at hm1; dsimp only [M3] at haiLe hsta hm1; dsimp only [Blocks.get] at ⊢
       by_cases haPos : 0 < ai.toNat
       · have ham1 := bv64_sub1 haPos
         t_wp_unfold; exact jnz_t (bv64_ult_t (by change 0 < ai.toNat; exact haPos)) (lkU64LoadAt
           (idx := ai - (1 : BitVec 64)) (ws := st.aWords) (tail := st.aTail) (by omega) (by omega)
-          (sep_3of5 hm1) <| wpCall hDec <| W.dec_ok (sep_h5 hm1) fun _ sa' m2 hst' hm2 =>
-          iha (ai - (1 : BitVec 64), sa') m2 (by dsimp only; omega)
-            ⟨by dsimp only; omega, W.step_trans hsta hst'⟩ (by rw [sep_emp]; exact sep_uh5 hm2))
+          (sep_3of5 hm1) <| wpCall hDec <| W.dec_ok
+            (W.valid_mono hsta (haVal _ (List.getElem_mem _))) (sep_h5 hm1)
+            fun _ sa' m2 hst' hm2 => iha (ai - (1 : BitVec 64), sa') m2 (by dsimp only; omega)
+              ⟨by dsimp only; omega, W.step_trans hsta hst'⟩ (by rw [sep_emp]; exact sep_uh5 hm2))
       · clear iha; t_wp_unfold
         refine jnz_f (bv64_ult_f (by change ¬ 0 < ai.toNat; exact haPos)) <|
           wp_while_record (ts := [i64]) (α := BitVec 64 × σ) (fun x => (x.1, ()))
-          (fun x => x.1.toNat) (fun x => x.1.toNat ≤ st.ftop.toNat ∧ W.Step s0 x.2)
+          (fun x => x.1.toNat) (fun x => x.1.toNat ≤ st.ftop.toNat ∧ W.Step st.s x.2)
           (fun x => M3 x.2) emp
           (fun _ hLf => hLf (st.ftop, sa) m1 ⟨Nat.le_refl _, hsta⟩ (by rw [sep_emp]; exact hm1))
           fun _ ⟨fi, sf⟩ m2 ⟨hfiLe, hstf⟩ hm2 ihf => ?_
@@ -1772,19 +1761,24 @@ theorem lkNormExit_wp {Γ : Env} {rt pool : BitVec 64} {σ : Type}
           have hsh := bv64_shl2 (k := fi - (1 : BitVec 64)) (by omega)
           have hsh3 := bv64_add3 (a := (fi - (1 : BitVec 64)) <<< (2 : Nat)) (by omega)
           t_wp_unfold; refine jnz_t (bv64_ult_t (by change 0 < fi.toNat; exact hfPos)) <|
-            wp_join_state0 (α := σ) (fun sf' m3 => W.Step s0 sf' ∧ M3 sf' m3)
+            wp_join_state0 (α := σ) (fun sf' m3 => W.Step st.s sf' ∧ M3 sf' m3)
             (fun _ sf' m3 ⟨hst', hm3⟩ => ihf (fi - (1 : BitVec 64), sf') m3 (by dsimp only; omega)
               ⟨by dsimp only; omega, hst'⟩ (by rw [sep_emp]; exact hm3)) fun _ hJn => ?_
           t_wp_unfold; refine lkU64LoadAt (idx := (fi - (1 : BitVec 64)) <<< (2 : Nat))
             (ws := st.fWords) (tail := st.fTail) (by omega) (by omega) (sep_2of5 hm2) ?_
           by_cases hk2 : st.fWords[((fi - (1 : BitVec 64)) <<< (2 : Nat)).toNat]'(by omega) = 2#64
-          · exact jnz_p hk2 (lkU64LoadAt (idx := ((fi - (1 : BitVec 64)) <<< (2 : Nat)) +
+          · have hv3 : W.ValidObj sf (st.fWords[(((fi - (1 : BitVec 64)) <<< (2 : Nat)) +
+                (3 : BitVec 64)).toNat]'(by omega)) := by
+              simp only [hsh3, hsh]
+              exact W.valid_mono hstf (hfVal (fi - (1 : BitVec 64)).toNat (by omega)
+                (by simp only [hsh] at hk2; exact hk2))
+            exact jnz_p hk2 (lkU64LoadAt (idx := ((fi - (1 : BitVec 64)) <<< (2 : Nat)) +
                 (3 : BitVec 64)) (ws := st.fWords) (tail := st.fTail) (by omega) (by omega)
-                (sep_2of5 hm2) <| wpCall hDec <| W.dec_ok (sep_h5 hm2) fun _ sf' m3 hst' hm3 =>
+                (sep_2of5 hm2) <| wpCall hDec <| W.dec_ok hv3 (sep_h5 hm2) fun _ sf' m3 hst' hm3 =>
               hJn sf' m3 ⟨W.step_trans hstf hst', sep_uh5 hm3⟩)
           · exact jnz_np hk2 (hJn sf m2 ⟨hstf, hm2⟩)
         · clear ihf; t_wp_unfold; exact jnz_f (bv64_ult_f (by change ¬ 0 < fi.toNat; exact hfPos))
-            (hJret (fi, ai, 0#64, sf) m2 ⟨hstf, Or.inl rfl, hm2⟩)
+            (hJret (fi, ai, 0#64, sf) m2 ⟨W.step_trans hst0 hstf, Or.inl rfl, hm2⟩)
 abbrev eNormFinishMaxDec (rt pool fcap fPtr ftop acap aPtr atop pcap pPtr ptop
     cur abase k : BitVec 64) (hasRes oom : BitVec 32)
     (Jloop : J13) (Jret : Cont [i64, i64, i64, i32]) : Expr Val Cont [i64] :=
@@ -1826,7 +1820,8 @@ theorem lkNormFinishMaxDec_wp {Γ : Env} {rt pool fcap fPtr ftop acap aPtr atop 
     (hargsOk : ∀ e ∈ topArgs, W.RealL s e.1 e.2 ∧ e.1.getOffset < lkLevelSize lu0)
     (hm0 : (W.Inv s (allocMap3 ext fPtr fRawCap aPtr aRawCap pPtr pRawCap) ⋆
       bytes aPtr (bytes64 (aBelow ++ topArgs.map Prod.snd) ++ aTail) ⋆ F) m0)
-    (hOom : ∀ s' aTail' m', W.Step s0 s' → 8 * aBelow.length + aTail'.length = aRawCap →
+    (hOom : ∀ s' aTail' m', W.Step s s' → W.Step s0 s' →
+      8 * aBelow.length + aTail'.length = aRawCap →
       (W.Inv s' (allocMap3 ext fPtr fRawCap aPtr aRawCap pPtr pRawCap) ⋆
         bytes aPtr (bytes64 aBelow ++ aTail') ⋆ F) m' →
       Jloop (fcap, fPtr, ftop - (1 : BitVec 64), acap, aPtr, abase, pcap, pPtr, ptop, cur, hasRes,
@@ -1860,7 +1855,7 @@ theorem lkNormFinishMaxDec_wp {Γ : Env} {rt pool fcap fPtr ftop acap aPtr atop 
       have := (hargsOk e he).2; omega,
     LkLevelListReal.of_zip_all topArgs (fun e he => (hargsOk e he).1),
     by dsimp only [vals, Arg.val]; rw [haddrA]; sep_ac hsp,
-    fun out s1 ptrs' m1 hst1 hplen' _ _ hm1 hout => ?_⟩
+    fun out s1 ptrs' m1 hst1 hplen' hperm _ hm1 hout => ?_⟩
   dsimp only [vals, Arg.val] at hm1; rw [haddrA] at hm1
   have hplen_eq : ptrs'.length = topArgs.length := by rw [List.length_map] at hplen'; exact hplen'
   have hmerge1 : (W.Inv s1 (allocMap3 ext fPtr fRawCap aPtr aRawCap pPtr pRawCap) ⋆
@@ -1882,10 +1877,15 @@ theorem lkNormFinishMaxDec_wp {Γ : Env} {rt pool fcap fPtr ftop acap aPtr atop 
   rw [sep_emp] at hm2; dsimp only at hdiGe hdiLe hstd hm2; dsimp only [Blocks.get] at ⊢
   by_cases hlt : di.toNat < atop.toNat
   · have hd1 := bv64_add1 (a := di) (by omega)
+    have hdiVal : W.ValidObj sd
+        ((aBelow ++ ptrs')[di.toNat]'(by simp [List.length_append, hplen_eq]; omega)) := by
+      rw [List.getElem_append_right (by omega)]
+      obtain ⟨e, he, hEq⟩ := List.mem_map.mp (hperm.subset (List.getElem_mem _))
+      exact hEq ▸ W.valid_mono (W.step_trans hst1 hstd) (W.valid_of_realL (hargsOk e he).1)
     t_wp_unfold; refine jnz_t (bv64_ult_t hlt) <|
       lkU64LoadAt (idx := di) (ws := aBelow ++ ptrs') (tail := aTail)
         (by simp [List.length_append, hplen_eq]; omega) (by omega) (sep_2of3 hm2) <|
-      wpCall hDec <| W.dec_ok (sep_h3 hm2) fun _ sd' m3 hst' hm3 =>
+      wpCall hDec <| W.dec_ok hdiVal (sep_h3 hm2) fun _ sd' m3 hst' hm3 =>
       ihd (di + (1 : BitVec 64), sd') m3 (by dsimp only; omega)
         ⟨by dsimp only; omega, by dsimp only; omega, W.step_trans hstd hst'⟩
         (by rw [sep_emp]; exact sep_uh3 hm3)
@@ -1898,7 +1898,7 @@ theorem lkNormFinishMaxDec_wp {Γ : Env} {rt pool fcap fPtr ftop acap aPtr atop 
     have hst_sd := W.step_trans hst1 hstd; have hst0_sd := W.step_trans hst0 hst_sd
     t_wp_unfold; refine jnz_f (bv64_ult_f hlt) ?_
     rcases hout with rfl | ⟨hout0, houtReal⟩
-    · exact jnz_p rfl (hOom sd aTail' m2 hst0_sd haTail'Len hm2')
+    · exact jnz_p rfl (hOom sd aTail' m2 hst_sd hst0_sd haTail'Len hm2')
     · exact jnz_np hout0 (hOk out sd aTail' m2 hst_sd hst0_sd hout0
         (by dsimp only [vals, Arg.val] at houtReal; exact W.realL_mono hstd houtReal)
         haTail'Len hm2')
@@ -1992,7 +1992,5 @@ theorem lkFstkSizeSum_append (a b : List (LkLevel × BitVec 64)) :
 theorem lkFstkFlat_snoc (xs : List (LkLevel × BitVec 64)) (u : LkLevel) (p : BitVec 64) :
     lkFstkFlat (xs ++ [(u, p)]) = lkFlattenMax u ++ lkFstkFlat xs := by
   simp [lkFstkFlat, List.reverse_append]
-
 end
-
 end LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel6Base

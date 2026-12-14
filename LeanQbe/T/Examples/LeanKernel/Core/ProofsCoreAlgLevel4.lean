@@ -453,7 +453,8 @@ private def LkInstLoopInv (st : LkInstLoopSt σ) : Prop :=
   (st.oom = 0#32 → (st.hasRes = 0#32 ∨ st.hasRes = 1#32) ∧
     LkInstFramesOk W lps lvs u0 st.stW st.frames st.topL ∧
     (st.hasRes = 0#32 → W.RealL st.stW st.topL st.cur) ∧
-    (st.hasRes = 1#32 → W.RealL st.stW (st.topL.substParams lps lvs) st.res))
+    (st.hasRes = 1#32 → W.RealL st.stW (st.topL.substParams lps lvs) st.res)) ∧
+  (∀ fr ∈ st.frames, W.ValidObj st.stW fr.lhs)
 private def LkInstLoopMem (F : Mem 64 → Prop) (st : LkInstLoopSt σ) : Mem 64 → Prop :=
   W.Inv st.stW (AllocMap.insert ext0 st.stk st.stkCap) ⋆
     bytes st.stk (bytes64 (instFramesWords st.frames.reverse) ++ st.tail) ⋆ F
@@ -535,19 +536,20 @@ variable {Γ : Env} {rt pool u0p psp vsp sraw : BitVec 64} {σ : Type}
 private theorem lkInstLoopInv_set_oom {st : LkInstLoopSt σ} {sw' : σ} {res' : BitVec 64}
     (hinv : LkInstLoopInv W s0 ext0 u0 lps lvs st) (hstep : W.Step st.stW sw') :
     LkInstLoopInv W s0 ext0 u0 lps lvs { st with res := res', oom := 1#32, stW := sw' } := by
-  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, _⟩
+  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, _, hfv⟩
   exact ⟨W.step_trans h0 hstep, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, Or.inr rfl,
-    fun h => by cases h⟩
+    (fun h => by cases h), fun f hf => W.valid_mono hstep (hfv f hf)⟩
 
 private theorem lkInstLoopInv_set_res {st : LkInstLoopSt σ} {sw' : σ} {res' : BitVec 64}
     (hinv : LkInstLoopInv W s0 ext0 u0 lps lvs st) (hoom0 : st.oom = 0#32)
     (hstep : W.Step st.stW sw') (hres : W.RealL sw' (st.topL.substParams lps lvs) res') :
     LkInstLoopInv W s0 ext0 u0 lps lvs
       { st with hasRes := 1#32, res := res', stW := sw' } := by
-  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, hok⟩
+  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, hok, hfv⟩
   obtain ⟨_, hfrs, _, _⟩ := hok hoom0
   exact ⟨W.step_trans h0 hstep, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, Or.inl hoom0,
-    fun _ => ⟨Or.inr rfl, lkInstFramesOk_step hstep hfrs, (fun h => by cases h), fun _ => hres⟩⟩
+    fun _ => ⟨Or.inr rfl, lkInstFramesOk_step hstep hfrs, (fun h => by cases h), fun _ => hres⟩,
+    fun f hf => W.valid_mono hstep (hfv f hf)⟩
 
 private theorem lkInstLoopInv_pop_oom {st : LkInstLoopSt σ} {fr : LkInstFrame}
     {rest : List LkInstFrame} {sw' : σ} {res' : BitVec 64}
@@ -556,10 +558,12 @@ private theorem lkInstLoopInv_pop_oom {st : LkInstLoopSt σ} {fr : LkInstFrame}
     LkInstLoopInv W s0 ext0 u0 lps lvs { st with
       top := st.top - 1#64, res := res', oom := 1#32, stW := sw',
       frames := rest, tail := bytes64 fr.words ++ st.tail } := by
-  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, _⟩
-  rw [hfrEq, List.length_cons] at h3 h10; obtain ⟨hsub, hpop⟩ := lkInst_pop_arith h3 h10
+  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, _, hfv⟩
+  rw [hfrEq] at hfv; rw [hfrEq, List.length_cons] at h3 h10
+  obtain ⟨hsub, hpop⟩ := lkInst_pop_arith h3 h10
   exact ⟨W.step_trans h0 hstep, h1, h2, hsub.symm, by dsimp only; omega, h5, h6, h7, h8, h9, hpop,
-    Or.inr rfl, fun h => by cases h⟩
+    Or.inr rfl, (fun h => by cases h),
+    fun f hf => W.valid_mono hstep (hfv f (List.mem_cons_of_mem fr hf))⟩
 
 private theorem lkInstLoopInv_pop_ok {st : LkInstLoopSt σ} {fr : LkInstFrame}
     {rest : List LkInstFrame} {sw' : σ} {out : BitVec 64}
@@ -569,12 +573,13 @@ private theorem lkInstLoopInv_pop_ok {st : LkInstLoopSt σ} {fr : LkInstFrame}
     LkInstLoopInv W s0 ext0 u0 lps lvs { st with
       top := st.top - 1#64, hasRes := 1#32, res := out, stW := sw',
       frames := rest, tail := bytes64 fr.words ++ st.tail, topL := fr.orig } := by
-  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, hok⟩
-  obtain ⟨_, hfrs, _, _⟩ := hok hoom0; rw [hfrEq] at hfrs; rcases hfrs with ⟨_, _, hrest⟩
+  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, hok, hfv⟩
+  obtain ⟨_, hfrs, _, _⟩ := hok hoom0; rw [hfrEq] at hfrs hfv; rcases hfrs with ⟨_, _, hrest⟩
   rw [hfrEq, List.length_cons] at h3 h10; obtain ⟨hsub, hpop⟩ := lkInst_pop_arith h3 h10
   exact ⟨W.step_trans h0 hstep, h1, h2, hsub.symm, by dsimp only; omega, h5, h6, h7, h8, h9, hpop,
     Or.inl hoom0, fun _ => ⟨Or.inr rfl, lkInstFramesOk_step hstep hrest,
-      (fun h => by cases h), fun _ => hout⟩⟩
+      (fun h => by cases h), fun _ => hout⟩,
+    fun f hf => W.valid_mono hstep (hfv f (List.mem_cons_of_mem fr hf))⟩
 
 /-! ### 4.1 After-Loop OOM Unwind & Free -/
 
@@ -585,7 +590,7 @@ private theorem lk_inst_after_loop_wp (env : LkInstEnv Γ)
     (hbrk : LkInstBrkInv W s0 ext0 u0 lps lvs st) (hm : LkInstLoopMem W ext0 F st m) :
     wp Γ Q X (instAfterExpr rt pool u0p psp vsp sraw B st.proj) m := by
   rcases hbrk with ⟨⟨hstep0, hstk0, hstkNone, hflen, htopLe, _, hcapLe, _, hstkCapLt, _,
-    htotLen, hoomOr, _⟩, hokDone⟩
+    htotLen, hoomOr, _, hfv0⟩, hokDone⟩
   dsimp only [instAfterExpr, instLoopRoot, kF, kLet, kCall, kJnzE, kGrpB0, kGrpE, kL0,
     lk_level_instantiate_body, Blocks.get, LkInstLoopSt.proj]
   refine wp_join_state (ts := [i64, i64])
@@ -611,13 +616,13 @@ private theorem lk_inst_after_loop_wp (env : LkInstEnv Γ)
         (fun a => (a.1, ())) (fun a => a.2.2.1.length)
         (fun a => let (tp, sw, frs, tl) := a
           W.Step st.stW sw ∧ frs.length = tp.toNat ∧ tp.toNat ≤ 0x01000000 ∧
-          24 * frs.length + tl.length = st.stkCap)
+          24 * frs.length + tl.length = st.stkCap ∧ (∀ fr ∈ frs, W.ValidObj sw fr.lhs))
         (fun a => let (_, sw, frs, tl) := a
           W.Inv sw (AllocMap.insert ext0 st.stk st.stkCap) ⋆
             bytes st.stk (bytes64 (instFramesWords frs.reverse) ++ tl) ⋆ F) emp
         (fun _L hL => hL (st.top, st.stW, st.frames, st.tail) m
-          ⟨W.step_refl _, hflen, by omega, htotLen⟩ (by rw [sep_emp]; exact hm))
-        fun _L ⟨tp, sw, frs, tl⟩ m1 ⟨hsw, hfl, htpLe, htlLen⟩ hm1 ih => ?_
+          ⟨W.step_refl _, hflen, by omega, htotLen, hfv0⟩ (by rw [sep_emp]; exact hm))
+        fun _L ⟨tp, sw, frs, tl⟩ m1 ⟨hsw, hfl, htpLe, htlLen, hfrV⟩ hm1 ih => ?_
       rw [sep_emp] at hm1; dsimp only [Blocks.get] at hm1 ⊢
       cases frs with
       | nil =>
@@ -633,13 +638,15 @@ private theorem lk_inst_after_loop_wp (env : LkInstEnv Γ)
         have haddr1 := bv64_word3_off st.stk (tp - 1#64) 1; rw [htpSub] at haddr1
         have haddr2 := bv64_word3_off st.stk (tp - 1#64) 2; rw [htpSub] at haddr2
         t_wp_unfold; refine jnz_t hgt ?_
-        refine wp_join_state0 (α := σ) (fun sw' m' => W.Step st.stW sw' ∧
+        refine wp_join_state0 (α := σ) (fun sw' m' => W.Step sw sw' ∧
           (W.Inv sw' (AllocMap.insert ext0 st.stk st.stkCap) ⋆
             bytes st.stk (bytes64 (instFramesWords (fr :: rest).reverse) ++ tl) ⋆ F) m')
           (fun _ sw' m' ⟨hsw', hm'⟩ => by
             rw [bytes64_inst_pop] at hm'
             exact ih (tp - 1#64, sw', rest, bytes64 fr.words ++ tl) m' (by simp)
-              ⟨hsw', htpSub.symm, by omega, htlPop⟩ (by rw [sep_emp]; exact hm'))
+              ⟨W.step_trans hsw hsw', htpSub.symm, by omega, htlPop,
+                fun f hf => W.valid_mono hsw' (hfrV f (List.mem_cons_of_mem fr hf))⟩
+              (by rw [sep_emp]; exact hm'))
           fun J1 hJ1 => ?_
         t_wp_unfold
         refine stk3_load_word 1 (BitVec.ofNat 64 fr.st) (by decide) rfl hfitL
@@ -648,10 +655,10 @@ private theorem lk_inst_after_loop_wp (env : LkInstEnv Γ)
         · refine jnz_p hst2 ?_
           refine stk3_load_word 2 fr.lhs (by decide) rfl hfitL
             (by sep_ac hm1 : (bytes st.stk _ ⋆ (W.Inv sw _ ⋆ F)) m1) haddr2 ?_
-          exact wpCall env.hDec <| W.dec_ok (by sep_ac hm1 :
+          exact wpCall env.hDec <| W.dec_ok (hfrV fr List.mem_cons_self) (by sep_ac hm1 :
             (W.Inv sw _ ⋆ (bytes st.stk _ ⋆ F)) m1) fun _ sw' m2 hstep hm2 =>
-            hJ1 sw' m2 ⟨W.step_trans hsw hstep, by sep_ac hm2⟩
-        · exact jnz_np hst2 (hJ1 sw m1 ⟨hsw, hm1⟩)
+            hJ1 sw' m2 ⟨hstep, by sep_ac hm2⟩
+        · exact jnz_np hst2 (hJ1 sw m1 ⟨W.step_refl _, hm1⟩)
 
 /-! ### 4.2 Descent: Push/Realloc & Main Descent -/
 
@@ -668,7 +675,7 @@ private theorem lk_inst_push_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
     wp Γ Q X (instPushExpr rt pool u0p psp vsp sraw B L Jc Jd (lkLevelTag st.topL) st.proj) m := by
   have hinvFull := hinv
   rcases hinv with ⟨hstep0, hstk0, hstkNone, hflen, htopLe, hcapPos, hcapLe, hstkCapLe,
-    hstkCapLt, hstkFit, htotLen, _, hok⟩
+    hstkCapLt, hstkFit, htotLen, _, hok, hfv⟩
   obtain ⟨_, hfrs, hhr0Ok, _⟩ := hok hoom0; have hcurReal := hhr0Ok hhr0
   have htopD := lkInstFramesOk_depth_lt hd0 hfrs
   unfold LkInstLoopMem at hm; unfold InstContOk LkInstLoopMem at hL hJd
@@ -744,7 +751,11 @@ private theorem lk_inst_push_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
         · exact ⟨hstep0, hstk0', hstkNone', by simp [stN, htop1, hflen],
             by dsimp only [stN]; rw [htop1]; omega, hcapPos', hcapLe', hstkCapLe', hstkCapLt',
             hstkFit', by simp only [stN, List.length_cons, List.length_drop]; omega, Or.inl rfl,
-            fun _ => ⟨Or.inl rfl, ⟨hfrWf, hexp, hfrs⟩, fun _ => hchR, (fun h => by cases h)⟩⟩
+            fun _ => ⟨Or.inl rfl, ⟨hfrWf, hexp, hfrs⟩, fun _ => hchR, (fun h => by cases h)⟩,
+            fun f hf => by
+              rcases List.mem_cons.mp hf with rfl | h
+              · exact W.valid_zero _
+              · exact hfv f h⟩
       cases he : st.topL with
       | succ a =>
         rw [he] at hcurReal
@@ -834,7 +845,7 @@ private theorem lk_inst_descent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W
     (hJc : InstContOk W s0 ext0 u0 lps lvs F st Jc) :
     wp Γ Q X (instDescentExpr rt pool u0p psp vsp sraw B L Jc st.proj) m := by
   have hinvFull := hinv
-  rcases hinv with ⟨hstep0, _, _, _, _, _, _, _, _, _, _, _, hok⟩
+  rcases hinv with ⟨hstep0, _, _, _, _, _, _, _, _, _, _, _, hok, _⟩
   obtain ⟨_, _, hhr0Ok, _⟩ := hok hoom0; have hcurReal := hhr0Ok hhr0
   unfold LkInstLoopMem at hm; unfold InstContOk LkInstLoopMem at hL hJc
   have hm_w : (W.Inv st.stW (AllocMap.insert ext0 st.stk st.stkCap) ⋆
@@ -849,7 +860,7 @@ private theorem lk_inst_descent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W
   cases hhp : st.topL.structHasParam with
   | false =>
     t_wp_unfold; refine jnz_p rfl ?_
-    refine wpCall env.hInc <| W.inc_ok hm_w fun sw' m1 hst1 hm1 =>
+    refine wpCall env.hInc <| W.inc_ok (W.valid_of_realL hcurReal) hm_w fun sw' m1 hst1 hm1 =>
       hJd' { st with hasRes := 1#32, res := st.cur, stW := sw' } m1
         (by dsimp only [LkInstLoopSt.meas]; rw [hoom0, hhr0]
             have := lkLevelDfsWork_ge2 st.topL; simp; omega)
@@ -882,7 +893,7 @@ private theorem lk_inst_descent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W
       | none =>
         intro hf0; subst hf0
         refine wp_fwd_join fun Jp hJp => ?_; t_wp_unfold; refine jnz_ne_f rfl ?_
-        exact wpCall env.hInc <| W.inc_ok hm_w fun sw' m1 hst1 hm1 =>
+        exact wpCall env.hInc <| W.inc_ok (W.valid_of_realL hcurReal) hm_w fun sw' m1 hst1 hm1 =>
           hJp _ m1 (hJd2' { st with hasRes := 1#32, res := st.cur, stW := sw' } m1
             (by dsimp only [LkInstLoopSt.meas]; rw [hoom0, hhr0]
                 have := lkLevelDfsWork_ge2 st.topL; simp; omega)
@@ -892,7 +903,7 @@ private theorem lk_inst_descent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W
       | some v =>
         intro hfNe hvR
         refine wp_fwd_join fun Jp hJp => ?_; t_wp_unfold; refine jnz_ne_t hfNe ?_
-        exact wpCall env.hInc <| W.inc_ok hm_w fun sw' m1 hst1 hm1 =>
+        exact wpCall env.hInc <| W.inc_ok (W.valid_of_realL hvR) hm_w fun sw' m1 hst1 hm1 =>
           hJp _ m1 (hJd2' { st with hasRes := 1#32, res := found, stW := sw' } m1
             (by dsimp only [LkInstLoopSt.meas]; rw [hoom0, hhr0]
                 have := lkLevelDfsWork_ge2 st.topL; simp; omega)
@@ -1006,8 +1017,9 @@ private theorem lk_inst_bin_share_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps
                     have ha : a = u1 := hdet s1 _ a u1 hap hu1p
                     have hb : b = u2 := hdet s1 _ b u2 hbp hu2p
                     subst ha; subst hb
-                    exact wpCall env.hDec <| W.dec_ok hm1 fun _ s2 m2 hst2 hm2 =>
-                      wpCall env.hInc <| W.inc_ok hm2 fun s3 m3 hst3 hm3 =>
+                    exact wpCall env.hDec <| W.dec_ok (W.valid_of_realL houtR) hm1
+                      fun _ s2 m2 hst2 hm2 => wpCall env.hInc <| W.inc_ok
+                        (W.valid_mono hst2 (W.valid_of_realL horig)) hm2 fun s3 m3 hst3 hm3 =>
                         hJ4 origp s3 m3 (W.step_trans hst2 hst3) hm3
                           (if h0 : origp = 0#64 then Or.inl h0 else Or.inr ⟨h0,
                             by rw [hlout]; exact W.realL_mono (W.step_trans hst2 hst3) horig⟩)
@@ -1025,8 +1037,9 @@ private theorem lk_inst_bin_share_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps
                     have ha : a = u1 := hdet s1 _ a u1 hap hu1p
                     have hb : b = u2 := hdet s1 _ b u2 hbp hu2p
                     subst ha; subst hb
-                    exact wpCall env.hDec <| W.dec_ok hm1 fun _ s2 m2 hst2 hm2 =>
-                      wpCall env.hInc <| W.inc_ok hm2 fun s3 m3 hst3 hm3 =>
+                    exact wpCall env.hDec <| W.dec_ok (W.valid_of_realL houtR) hm1
+                      fun _ s2 m2 hst2 hm2 => wpCall env.hInc <| W.inc_ok
+                        (W.valid_mono hst2 (W.valid_of_realL horig)) hm2 fun s3 m3 hst3 hm3 =>
                         hJ4 origp s3 m3 (W.step_trans hst2 hst3) hm3
                           (if h0 : origp = 0#64 then Or.inl h0 else Or.inr ⟨h0,
                             by rw [hlout]; exact W.realL_mono (W.step_trans hst2 hst3) horig⟩)
@@ -1054,7 +1067,7 @@ private theorem lk_inst_ascent_bin_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOp
       fr.origp (BitVec.ofNat 64 fr.st) st.proj) m := by
   have hinvFull := hinv
   rcases hinv with ⟨hstep0, hstk0, hstkNone, hflen, htopLe, hcapPos, hcapLe, hstkCapLe,
-    hstkCapLt, hstkFit, htotLen, _, hok⟩
+    hstkCapLt, hstkFit, htotLen, _, hok, _⟩
   obtain ⟨_, hfrs, _, hhr1Ok⟩ := hok hoom0
   have hresR := hhr1Ok hhr1; rw [hfrEq] at hfrs hflen htotLen
   rcases hfrs with ⟨⟨horigR, horigHp, horigD, hstWf⟩, hexp, _⟩
@@ -1117,9 +1130,10 @@ private theorem lk_inst_ascent_bin_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOp
           (bytes st.stk (bytes64 (instFramesWords (fr :: rest).reverse) ++ st.tail) ⋆ F)) m2 ∧
         (p.1 = 0#64 ∨ (p.1 ≠ 0#64 ∧ W.RealL p.2 lout p.1))) ?_ ?_
     · rintro _J4 ⟨out', s2⟩ m2 ⟨hst2', hm2, hout'⟩
-      refine wpCall env.hDec <| W.dec_ok hm2 fun _ s3 m3 hst3 hm3 =>
-        wpCall env.hDec <| W.dec_ok hm3 fun _ s4 m4 hst4 hm4 =>
-          wp_fwd_join fun J5 hJ5 => ?_
+      refine wpCall env.hDec <| W.dec_ok (W.valid_mono hst2' (W.valid_of_realL hlhsR)) hm2
+        fun _ s3 m3 hst3 hm3 => wpCall env.hDec <| W.dec_ok
+          (W.valid_mono (W.step_trans hst2' hst3) (W.valid_of_realL hresR)) hm3
+          fun _ s4 m4 hst4 hm4 => wp_fwd_join fun J5 hJ5 => ?_
       have hstAll := W.step_trans hst2' (W.step_trans hst3 hst4)
       have hm4p : (W.Inv s4 (AllocMap.insert ext0 st.stk st.stkCap) ⋆
           bytes st.stk (bytes64 (instFramesWords rest.reverse) ++ (bytes64 fr.words ++ st.tail)) ⋆
@@ -1175,7 +1189,7 @@ private theorem lk_inst_ascent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
     wp Γ Q X (instAscentExpr rt pool u0p psp vsp sraw B L Jc st.proj) m := by
   have hinvFull := hinv
   rcases hinv with ⟨hstep0, hstk0, hstkNone, hflen, htopLe, hcapPos, hcapLe, hstkCapLe,
-    hstkCapLt, hstkFit, htotLen, _, hok⟩
+    hstkCapLt, hstkFit, htotLen, _, hok, hfv⟩
   obtain ⟨_, hfrs, _, hhr1Ok⟩ := hok hoom0; have hresR := hhr1Ok hhr1
   unfold LkInstLoopMem at hm; unfold InstContOk LkInstLoopMem at hJc
   simp only [instAscentExpr, instIterExpr, instLoopRoot, kF, kLet, kCall, kJnzT, kJnzE,
@@ -1187,7 +1201,7 @@ private theorem lk_inst_ascent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
     rw [hfrEq] at hfrs; subst hfrs
     exact jnz_p htop0 (hB st m ⟨hinvFull, fun _ => ⟨hfrEq, hresR⟩⟩ hm)
   | cons fr rest =>
-    rw [hfrEq] at hfrs hflen htotLen hm
+    rw [hfrEq] at hfrs hflen htotLen hm hfv
     rcases hfrs with ⟨⟨horigR, horigHp, horigD, hstWf⟩, hexp, hrest⟩
     simp only [List.length_cons] at hflen htotLen
     have htopNe0 : st.top ≠ 0#64 := fun h => by
@@ -1232,8 +1246,9 @@ private theorem lk_inst_ascent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
       t_wp_unfold; by_cases hreq : st.res = ap
       · refine jnz_p hreq ?_; subst hreq
         have haEq : a.substParams lps lvs = a := hdet st.stW st.res _ _ hresR hap
-        refine wpCall env.hDec <| W.dec_ok hm_w fun _ s1 m1 hst1 hm1 =>
-          wpCall env.hInc <| W.inc_ok hm1 fun s2 m2 hst2 hm2 =>
+        refine wpCall env.hDec <| W.dec_ok (W.valid_of_realL hresR) hm_w fun _ s1 m1 hst1 hm1 =>
+          wpCall env.hInc <| W.inc_ok (W.valid_mono hst1 (W.valid_of_realL horigR)) hm1
+            fun s2 m2 hst2 hm2 =>
             hJs0 _ m2 (by
               have hm2p : (W.Inv s2 (AllocMap.insert ext0 st.stk st.stkCap) ⋆
                   bytes st.stk (bytes64 (instFramesWords rest.reverse) ++
@@ -1302,7 +1317,11 @@ private theorem lk_inst_ascent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
                   hoom0, hhr1, hst1, fr2, fr1]; simp only [↓reduceIte]; omega)
             ⟨hstep0, hstk0, hstkNone, by simpa using hflen, htopLe, hcapPos, hcapLe, hstkCapLe,
               hstkCapLt, hstkFit, by simpa using htotLen, Or.inl hoom0,
-              fun _ => ⟨Or.inl rfl, ⟨hwf2, hexp2, hrest⟩, fun _ => hbR, (fun h => by cases h)⟩⟩
+              fun _ => ⟨Or.inl rfl, ⟨hwf2, hexp2, hrest⟩, fun _ => hbR, (fun h => by cases h)⟩,
+              fun f hf => by
+                rcases List.mem_cons.mp hf with rfl | h
+                · exact W.valid_of_realL hresR
+                · exact hfv f (List.mem_cons_of_mem fr h)⟩
             (by unfold LkInstLoopMem; sep_ac m2) rfl rfl)
       dsimp only [LkInstFrame.StWf, LkInstFrame.expectChild] at hstWf hexp
       cases ho : fr.orig with
@@ -1360,8 +1379,8 @@ theorem lk_level_instantiate_wp (Γ : Env)
     (fun _ m' => m' = m0 ∧ (u0.structHasParam = false ∨ lps = [] ∨ lvs = []))
     (fun _ _ _ ⟨hm', hsc⟩ => by
       subst hm'
-      exact wpCall hInc <| W.inc_ok hm0 fun s1 m1 hst1 hm1 => hQ0 u0p s1 m1 hst1 hm1
-        (if h0 : u0p = 0#64 then Or.inl h0 else Or.inr ⟨h0,
+      exact wpCall hInc <| W.inc_ok (W.valid_of_realL hu0R) hm0 fun s1 m1 hst1 hm1 =>
+        hQ0 u0p s1 m1 hst1 hm1 (if h0 : u0p = 0#64 then Or.inl h0 else Or.inr ⟨h0,
           by rw [lkLevel_substParams_eq_self u0 lps lvs hsc]; exact W.realL_mono hst1 hu0R⟩))
     fun Jsc hJsc => ?_
   refine wpCall hHasP <| ops.level_has_param_ok hu0R hm0 ?_
@@ -1398,7 +1417,8 @@ theorem lk_level_instantiate_wp (Γ : Env)
             (fun _L hL => hL ⟨16#64, sraw, 0#64, u0p, 0#32, 0#64, 0#32, s0, stkCap, [], bs1, u0⟩
               m1 ⟨W.step_refl s0, hsraw0, hnone, rfl, by dsimp only; decide, by dsimp only; decide,
                 by dsimp only; decide, hcapGe, hcapLt, hfit, by simp [hbs1Len], Or.inl rfl,
-                fun _ => ⟨Or.inl rfl, rfl, fun _ => hu0R, (fun h => by cases h)⟩⟩
+                fun _ => ⟨Or.inl rfl, rfl, fun _ => hu0R, (fun h => by cases h)⟩,
+                fun _ h => by cases h⟩
               (by rw [sep_emp]; unfold LkInstLoopMem; sep_ac hm1r))
             fun L st m2 hinv hm2 ih => ?_
           rw [sep_emp] at hm2
@@ -1414,7 +1434,7 @@ theorem lk_level_instantiate_wp (Γ : Env)
             have hJc' : InstContOk W s0 ext0 u0 lps lvs F st Jc :=
               fun st' m' hmt hi' hm' => hJc _ m' (hL st' m' hmt hi' hm')
             apply FC.Head.head_wp_cmp_eq rfl rfl
-            rcases (hinv.2.2.2.2.2.2.2.2.2.2.2.2 hoom0).1 with hhr0 | hhr1
+            rcases (hinv.2.2.2.2.2.2.2.2.2.2.2.2.1 hoom0).1 with hhr0 | hhr1
             · refine jnz_t (beq_iff_eq.mpr hhr0) ?_
               exact lk_inst_descent_wp (u0p := u0p) (psp := psp) (vsp := vsp) (sraw := sraw)
                 (B := B) (L := L) (Jc := Jc) env ops hd0 hpsNil hvsNil hpsR hvsR hinv hoom0 hhr0
@@ -1443,6 +1463,7 @@ private theorem lk_list_dec_arr_up_wp {Γ : Env} {rt pool raw bound : BitVec 64}
     {W : LkBaseWorld rt pool σ} {s : σ} {ext : AllocMap} {ws : List (BitVec 64)}
     {tail : List UInt8} {cap : Nat} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {after : Expr Val Cont [i64]} (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hval : ∀ x ∈ ws, W.ValidObj s x)
     (hlen : bound.toNat = ws.length) (htot : 8 * ws.length + tail.length = cap)
     (hcapLt : cap < 2 ^ 64)
     (hm : (W.Inv s ext ⋆ bytes raw (bytes64 ws ++ tail) ⋆ F) m)
@@ -1476,7 +1497,7 @@ private theorem lk_list_dec_arr_up_wp {Γ : Env} {rt pool raw bound : BitVec 64}
         bytes (raw + BitVec.ofNat 64 (8 * (j.toNat + 1))) (bytes64 (ws.drop (j.toNat + 1)) ++ tail)
           ⋆ (W.Inv sw ext ⋆ F)) _ (by sep_ac hsp)
       (by rw [bv64_mul8_eq j (by omega), Nat.mul_comm]) ?_
-    exact wpCall hDec <| W.dec_ok (by sep_ac hm1 :
+    exact wpCall hDec <| W.dec_ok (W.valid_mono hsw (hval _ (List.getElem_mem _))) (by sep_ac hm1 :
         (W.Inv sw ext ⋆ (bytes raw (bytes64 ws ++ tail) ⋆ F)) m1) fun _ sw' m2 hstep hm2 => by
       have hj1 := bv64_add_nat (a := j) (n := 1) (by omega)
       exact ih (j + 1#64, sw') m2 (by dsimp only; rw [hj1]; omega)
@@ -1488,6 +1509,7 @@ private theorem lk_list_dec_arr_down_wp {Γ : Env} {rt pool raw bound : BitVec 6
     {W : LkBaseWorld rt pool σ} {s : σ} {ext : AllocMap} {ws : List (BitVec 64)}
     {tail : List UInt8} {cap : Nat} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hDec : Γ.Has "lk_dec" lkDecCoreSpec) (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec)
+    (hval : ∀ x ∈ ws, W.ValidObj s x)
     (hraw0 : raw ≠ 0#64) (hnone : ext raw = none) (hle : bound.toNat ≤ ws.length)
     (htot : 8 * ws.length + tail.length = cap) (hcapLt : cap < 2 ^ 64)
     (hm : (W.Inv s (AllocMap.insert ext raw cap) ⋆ bytes raw (bytes64 ws ++ tail) ⋆ F) m)
@@ -1530,7 +1552,7 @@ private theorem lk_list_dec_arr_down_wp {Γ : Env} {rt pool raw bound : BitVec 6
       (by sep_ac hsp)
       (by change raw + (k - 1#64) * 8 = _; rw [bv64_mul8_eq (k - 1#64) (by omega), Nat.mul_comm])
       ?_
-    exact wpCall hDec <| W.dec_ok (by sep_ac hm1 :
+    exact wpCall hDec <| W.dec_ok (W.valid_mono hsw (hval _ (List.getElem_mem _))) (by sep_ac hm1 :
         (W.Inv sw _ ⋆ (bytes raw (bytes64 ws ++ tail) ⋆ F)) m1) fun _ sw' m2 hstep hm2 =>
       ih (k - 1#64, sw') m2 (by dsimp only; omega)
         ⟨by dsimp only; omega, W.step_trans hsw hstep⟩ (by rw [sep_emp]; sep_ac hm2)
@@ -1562,8 +1584,8 @@ theorem lk_level_list_instantiate_wp (Γ : Env)
             lkLevel_substParams_eq_self _ _ _ (Or.inr (Or.inl h1))
         · exact lk_list_map_subst_eq_self fun u _ =>
             lkLevel_substParams_eq_self _ _ _ (Or.inr (Or.inr h1))
-      exact wpCall hInc <| W.inc_ok hm0 fun s1 m1 hst1 hm1 => hQ0 us0p s1 m1 hst1 hm1
-        (if h0 : us0p = 0#64 then Or.inl h0 else Or.inr ⟨h0,
+      exact wpCall hInc <| W.inc_ok (W.valid_of_realLList hus0R) hm0 fun s1 m1 hst1 hm1 =>
+        hQ0 us0p s1 m1 hst1 hm1 (if h0 : us0p = 0#64 then Or.inl h0 else Or.inr ⟨h0,
           by rw [hmapEq]; exact W.realLList_mono hst1 hus0R⟩))
     fun Jsc hJsc => ?_
   t_wp_unfold; by_cases husNil : lus0 = []
@@ -1656,6 +1678,9 @@ theorem lk_level_list_instantiate_wp (Γ : Env)
               t_wp_unfold; rcases hnu with rfl | ⟨hnuNe, hnuR⟩
               · clear ih2
                 refine jnz_p rfl (lk_list_dec_arr_up_wp (ws := filled.map Prod.fst) hDec
+                  (fun x hx => by
+                    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+                    exact W.valid_mono hst1 (W.valid_of_realL (hfReal e he)))
                   (by rw [List.length_map, hflen]) (by rw [List.length_map]; exact htot) hcapLt
                   (by sep_ac hm3) fun sw2 m4 hst2 hm4 =>
                     wpCall hFree <| lkBaseFreeBytes hraw0 hnone
@@ -1717,11 +1742,16 @@ theorem lk_level_list_instantiate_wp (Γ : Env)
                   exact lk_list_map_subst_eq_self fun u hu => by
                     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hu; exact hch0 hchZ e he
                 refine jnz_p hchZ (lk_list_dec_arr_up_wp (ws := filled.map Prod.fst) hDec
+                  (fun x hx => by
+                    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+                    exact W.valid_of_realL (hfReal e he))
                   (by rw [List.length_map, hfi, hlenEq]) (by rw [List.length_map]; exact htot)
                   hcapLt hm2 fun sw1 m3 hst1 hm3 =>
                     wpCall hFree <| lkBaseFreeBytes hraw0 hnone
                       (by rw [List.length_append, bytes64_length, List.length_map]; exact htot) hm3
-                      fun m4 hm4 => wpCall hInc <| W.inc_ok hm4 fun sw2 m5 hst2 hm5 =>
+                      fun m4 hm4 => wpCall hInc <| W.inc_ok
+                        (W.valid_mono (W.step_trans hsw hst1) (W.valid_of_realLList hus0R)) hm4
+                        fun sw2 m5 hst2 hm5 =>
                         let hstAll := W.step_trans hsw (W.step_trans hst1 hst2)
                         hQ0 us0p sw2 m5 hstAll hm5
                           (if h0 : us0p = 0#64 then Or.inl h0 else Or.inr ⟨h0,
@@ -1790,6 +1820,10 @@ theorem lk_level_list_instantiate_wp (Γ : Env)
                   t_wp_unfold; rcases hnres with rfl | ⟨hn0, hnodeReal⟩
                   · clear ih3
                     refine jnz_p rfl (lk_list_dec_arr_down_wp (ws := pInit.map Prod.fst) hDec hFree
+                      (fun x hx => by
+                        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+                        exact W.valid_mono hst4
+                          (W.valid_of_realL (hpReal e (List.mem_append_left _ he))))
                       hraw0 hnone (by rw [List.length_map]; exact Nat.le_of_eq hsub)
                       (by rw [List.length_map]; exact htailLen') hcapLt (by sep_ac hm4)
                       fun sw5 m5 hst5 hm5 =>

@@ -446,6 +446,33 @@ private theorem lkShiftFramesOk_step {W : LkBaseWorld rt pool σ} {f : Nat → L
   | nil => exact hok
   | cons _ _ ih =>
     rcases hok with ⟨hwf, hexp, hrest⟩; exact ⟨lkShiftFrame_wf_step hst hwf, hexp, ih hrest⟩
+private theorem lkShiftFramesOk_all_wf {W : LkBaseWorld rt pool σ} {f : Nat → LkExpr → LkExpr}
+    {e0 : LkExpr} {s : σ} {frames : List LkShiftFrame} {topE : LkExpr} {topOff : Nat}
+    (hok : LkShiftFramesOk W f e0 s frames topE topOff) : ∀ fr ∈ frames, fr.Wf W f s := by
+  induction frames generalizing topE topOff with
+  | nil => intro _ h; cases h
+  | cons _ _ ih =>
+    rintro _ hx; rcases List.mem_cons.mp hx with rfl | hx
+    · exact hok.1
+    · exact ih hok.2.2 _ hx
+private theorem lkShiftFrame_wf_slots {W : LkBaseWorld rt pool σ} {f : Nat → LkExpr → LkExpr}
+    {s : σ} {fr : LkShiftFrame} (hwf : fr.Wf W f s) :
+    ((BitVec.ofNat 64 1).ule (BitVec.ofNat 64 fr.st) = true → W.ValidObj s fr.slot3) ∧
+    ((BitVec.ofNat 64 2).ule (BitVec.ofNat 64 fr.st) = true → W.ValidObj s fr.slot4) := by
+  rcases fr with ⟨orig, _, _, st, _, _⟩; rcases hwf with ⟨_, _, hm⟩; dsimp only at hm ⊢
+  cases orig with
+  | app _ _ | lam _ _ _ _ | forallE _ _ _ _ =>
+    rcases hm with rfl | ⟨rfl, h3⟩
+    · exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+    · exact ⟨fun _ => W.valid_of_realE h3, fun h => absurd h (by decide)⟩
+  | letE _ _ _ _ _ =>
+    rcases hm with rfl | ⟨rfl, h3⟩ | ⟨rfl, h3, h4⟩
+    · exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+    · exact ⟨fun _ => W.valid_of_realE h3, fun h => absurd h (by decide)⟩
+    · exact ⟨fun _ => W.valid_of_realE h3, fun _ => W.valid_of_realE h4⟩
+  | mdata _ _ | proj _ _ _ =>
+    rcases hm with rfl; exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+  | _ => exact False.elim hm
 private theorem lkShiftFramesOk_off_le {W : LkBaseWorld rt pool σ} {f : Nat → LkExpr → LkExpr}
     {e0 : LkExpr} {s : σ} {frames : List LkShiftFrame} {topE : LkExpr} {topOff : Nat}
     (hok : LkShiftFramesOk W f e0 s frames topE topOff) : topOff ≤ frames.length := by
@@ -520,7 +547,8 @@ private def LkShiftLoopInv (st : LkShiftLoopSt σ craw) : Prop :=
   st.cb.Wf st.ext (W.RealE st.stW) f ∧ st.frames.length = st.top.toNat ∧
   st.top.toNat ≤ st.cap.toNat ∧ 0 < st.cap.toNat ∧ st.cap.toNat ≤ 0x01000000 ∧
   40 * st.cap.toNat ≤ st.stkCap ∧ st.stkCap < 2 ^ 64 ∧ st.stk.toNat + st.stkCap < 2 ^ 64 ∧
-  40 * st.frames.length + st.tail.length = st.stkCap ∧ (st.oom = 0#32 ∨ st.oom = 1#32) ∧
+  40 * st.frames.length + st.tail.length = st.stkCap ∧
+  (st.oom = 0#32 ∨ (st.oom = 1#32 ∧ ∀ fr ∈ st.frames, fr.Wf W f st.stW)) ∧
   (st.oom = 0#32 → (st.hasRes = 0#32 ∨ st.hasRes = 1#32) ∧
     LkShiftFramesOk W f e0 st.stW st.frames st.topE st.topOff ∧
     (st.hasRes = 0#32 → W.RealE st.stW st.topE st.cur ∧ st.off.toNat = st.topOff) ∧
@@ -630,9 +658,12 @@ private theorem lkShiftLoopInv_set_oom {f : Nat → LkExpr → LkExpr} {st : LkS
     {sw' : σ} {res' : BitVec 64} (hinv : LkShiftLoopInv W s0 ext0 crawCap e0 f st)
     (hstep : W.Step st.stW sw') :
     LkShiftLoopInv W s0 ext0 crawCap e0 f { st with res := res', oom := 1#32, stW := sw' } := by
-  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, _, _⟩
+  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, hoom, hok⟩
+  have hfrs : ∀ fr ∈ st.frames, fr.Wf W f sw' := fun fr hfr =>
+    lkShiftFrame_wf_step hstep (hoom.elim (fun h => lkShiftFramesOk_all_wf (hok h).2.1 fr hfr)
+      fun h => h.2 fr hfr)
   exact ⟨W.step_trans h0 hstep, h1, h2, h3, h4, lkRepCacheBuf_wf_step W hstep (fun _ => rfl) h5,
-    h6, h7, h8, h9, h10, h11, h12, h13, Or.inr rfl, fun h => by cases h⟩
+    h6, h7, h8, h9, h10, h11, h12, h13, Or.inr ⟨rfl, hfrs⟩, fun h => by cases h⟩
 private theorem lkShiftLoopInv_set_res {f : Nat → LkExpr → LkExpr} {st : LkShiftLoopSt σ craw}
     {sw' : σ} {res' : BitVec 64} (hinv : LkShiftLoopInv W s0 ext0 crawCap e0 f st)
     (hoom0 : st.oom = 0#32) (hstep : W.Step st.stW sw')
@@ -673,10 +704,15 @@ private theorem lkShiftLoopInv_pop_oom {f : Nat → LkExpr → LkExpr} {st : LkS
     LkShiftLoopInv W s0 ext0 crawCap e0 f { st with
       top := st.top - 1#64, oom := 1#32, stW := sw',
       frames := rest, tail := bytes64 fr.words ++ st.tail } := by
-  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, _, _⟩
+  rcases hinv with ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, hoom, hok⟩
+  have hfrs : ∀ x ∈ rest, x.Wf W f sw' := fun x hx => by
+    have hx' : x ∈ st.frames := hfrEq ▸ List.mem_cons_of_mem _ hx
+    exact lkShiftFrame_wf_step hstep
+      (hoom.elim (fun h => lkShiftFramesOk_all_wf (hok h).2.1 x hx') fun h => h.2 x hx')
   rw [hfrEq, List.length_cons] at h6 h13; obtain ⟨hsub, hpop⟩ := lkShift_pop_arith h6 h13
   exact ⟨W.step_trans h0 hstep, h1, h2, h3, h4, lkRepCacheBuf_wf_step W hstep (fun _ => rfl) h5,
-    hsub.symm, by dsimp only; omega, h8, h9, h10, h11, h12, hpop, Or.inr rfl, fun h => by cases h⟩
+    hsub.symm, by dsimp only; omega, h8, h9, h10, h11, h12, hpop, Or.inr ⟨rfl, hfrs⟩,
+    fun h => by cases h⟩
 private theorem lkShiftLoopInv_pop_ok {f : Nat → LkExpr → LkExpr} {st : LkShiftLoopSt σ craw}
     {fr : LkShiftFrame} {rest : List LkShiftFrame}
     {sw' : σ} {ext' : AllocMap} {cb' : LkRepCacheBuf craw} {out : BitVec 64}
@@ -733,7 +769,9 @@ private theorem lk_shift_was_shared_join (env : LkShiftEnv Γ) (ops : LkExprWorl
 private theorem lk_shift_oom_dec_slot_wp (env : LkShiftEnv Γ) {st : LkShiftLoopSt σ craw}
     {fr : LkShiftFrame} {rest : List LkShiftFrame} {tl : List UInt8} {sw : σ} {tp : BitVec 64}
     {m1 : Mem 64} {J : Cont []} (j : Nat) (v : BitVec 64) (thr : Nat) (hj : j < 5)
-    (hv : fr.words[j]'(by simp [LkShiftFrame.words]; omega) = v) (hsw : W.Step st.stW sw)
+    (hv : fr.words[j]'(by simp [LkShiftFrame.words]; omega) = v)
+    (hvOk : (BitVec.ofNat 64 thr).ule (BitVec.ofNat 64 fr.st) = true → W.ValidObj sw v)
+    (hsw : W.Step st.stW sw)
     (htpSub : (tp - 1#64).toNat = rest.length) (hfitL : 40 * (rest.length + 1) + tl.length < 2 ^ 64)
     (hm1 : (W.Inv sw st.ext ⋆ st.cb.mem ⋆
       bytes st.stk (bytes64 (framesWords (fr :: rest).reverse) ++ tl) ⋆ F1) m1)
@@ -757,7 +795,8 @@ private theorem lk_shift_oom_dec_slot_wp (env : LkShiftEnv Γ) {st : LkShiftLoop
     refine stk5_load_word j v hj hv hfitL (by sep_ac hm1 :
       (bytes st.stk _ ⋆ (W.Inv sw st.ext ⋆ st.cb.mem ⋆ F1)) m1) haddr ?_
     apply wp_call_of_spec; apply env.hDec; dsimp only [vals, Arg.val]
-    exact W.dec_ok (by sep_ac hm1 : (W.Inv sw st.ext ⋆ (st.cb.mem ⋆ bytes st.stk _ ⋆ F1)) m1)
+    exact W.dec_ok (hvOk hge)
+      (by sep_ac hm1 : (W.Inv sw st.ext ⋆ (st.cb.mem ⋆ bytes st.stk _ ⋆ F1)) m1)
       fun _ sw' m' hstep hm' => hJ sw' m' ⟨W.step_trans hsw hstep, by sep_ac hm'⟩
   · exact jnz_f (Bool.eq_false_iff.mpr hge) (hJ sw m1 ⟨hsw, hm1⟩)
 
@@ -803,7 +842,7 @@ private theorem lk_shift_after_loop_wp (env : LkShiftEnv Γ) (ops : LkExprWorldO
     rw [allocMap_erase_insert_self hcrawNone] at hm4
     refine hQ0 res' s3 m4 (W.step_trans (W.step_trans hstep0 hsw') hst23) hm4 ?_
     rcases hres' with rfl | ⟨hne, hr⟩; exact Or.inl rfl; exact Or.inr ⟨hne, W.realE_mono hst23 hr⟩
-  · intro Jd hJd; rcases hoomOr with hoom0 | hoom1
+  · intro Jd hJd; rcases hoomOr with hoom0 | ⟨hoom1, hfrWf⟩
     · rw [hoom0]
       have hJ := hJd (st.top, st.res, st.stW, st.frames, st.tail) m ⟨W.step_refl _, htotLen,
         by by_cases h : st.res = 0#64; exact Or.inl h; exact Or.inr ⟨h, (hokDone hoom0).2⟩, hm⟩
@@ -816,13 +855,13 @@ private theorem lk_shift_after_loop_wp (env : LkShiftEnv Γ) (ops : LkExprWorldO
             (fun a => (a.1, ())) (fun a => a.2.2.1.length)
             (fun a => let (tp, sw, frs, tl) := a
               W.Step st.stW sw ∧ frs.length = tp.toNat ∧ tp.toNat ≤ 0x01000000 ∧
-              40 * frs.length + tl.length = st.stkCap)
+              40 * frs.length + tl.length = st.stkCap ∧ ∀ fr ∈ frs, fr.Wf W f st.stW)
             (fun a => let (_, sw, frs, tl) := a
               W.Inv sw st.ext ⋆ st.cb.mem ⋆
                 bytes st.stk (bytes64 (framesWords frs.reverse) ++ tl) ⋆ F2) emp
             (fun _L hL => hL (st.top, st.stW, st.frames, st.tail) m
-              ⟨W.step_refl _, hflen, by omega, htotLen⟩ (by rw [sep_emp]; exact hm))
-            fun _L ⟨tp, sw, frs, tl⟩ m1 ⟨hsw, hfl, htpLe, htlLen⟩ hm1 ih => ?_
+              ⟨W.step_refl _, hflen, by omega, htotLen, hfrWf⟩ (by rw [sep_emp]; exact hm))
+            fun _L ⟨tp, sw, frs, tl⟩ m1 ⟨hsw, hfl, htpLe, htlLen, hfrsWf⟩ hm1 ih => ?_
           rw [sep_emp] at hm1; dsimp only [Blocks.get] at hm1 ⊢
           cases frs with
           | nil =>
@@ -836,6 +875,7 @@ private theorem lk_shift_after_loop_wp (env : LkShiftEnv Γ) (ops : LkExprWorldO
             have hgt : (0#64 : BitVec 64).ult tp = true := by unfold BitVec.ult; simp; omega
             have hfitL : 40 * (rest.length + 1) + tl.length < 2 ^ 64 := by omega
             have haddr2 := bv64_word_off st.stk (tp - 1#64) 2; rw [htpSub] at haddr2
+            have hslots := lkShiftFrame_wf_slots (hfrsWf fr List.mem_cons_self)
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -846,13 +886,17 @@ private theorem lk_shift_after_loop_wp (env : LkShiftEnv Γ) (ops : LkExprWorldO
                   (W.Inv swk st.ext ⋆ st.cb.mem ⋆
                     bytes st.stk (bytes64 (framesWords (fr :: rest).reverse) ++ tl) ⋆ F2) mk
                 refine wp_join_state0 Pdec ?_ fun _ hJ1 => lk_shift_oom_dec_slot_wp (F1 := F2)
-                  env 3 fr.slot3 1 (by decide) rfl hsw htpSub hfitL hm1 hJ1
+                  env 3 fr.slot3 1 (by decide) rfl (fun h => W.valid_mono hsw (hslots.1 h))
+                  hsw htpSub hfitL hm1 hJ1
                 rintro _ sw2 m2 ⟨hsw2, hm2⟩; dsimp only [Blocks.get]
                 refine wp_join_state0 Pdec ?_ fun _ hJ2 => lk_shift_oom_dec_slot_wp (F1 := F2)
-                  env 4 fr.slot4 2 (by decide) rfl hsw2 htpSub hfitL hm2 hJ2
+                  env 4 fr.slot4 2 (by decide) rfl (fun h => W.valid_mono hsw2 (hslots.2 h))
+                  hsw2 htpSub hfitL hm2 hJ2
                 rintro _ sw3 m3 ⟨hsw3, hm3⟩; rw [bytes64_frames_pop] at hm3
                 exact ih (tp - 1#64, sw3, rest, bytes64 fr.words ++ tl) m3 (by simp)
-                  ⟨hsw3, htpSub.symm, by omega, htlPop⟩ (by rw [sep_emp]; exact hm3)
+                  ⟨hsw3, htpSub.symm, by omega, htlPop,
+                    fun x hx => hfrsWf x (List.mem_cons_of_mem _ hx)⟩
+                  (by rw [sep_emp]; exact hm3)
 
 /-! ## 6. Descent Helpers (`bvar`, `push`, and `lk_shift_descent_wp`) -/
 
@@ -868,7 +912,8 @@ private theorem lk_shift_inc_res_wp (env : LkShiftEnv Γ) {f : Nat → LkExpr �
         ())) m := by
   unfold ShiftDescContOk LkShiftLoopMem at hJ
   apply wp_call_of_spec; apply env.hInc; dsimp only [vals, Arg.val]
-  refine W.inc_ok hm fun sw' m1 hst1 hm1 => hJ { st with hasRes := 1#32, res := p, stW := sw' } m1
+  refine W.inc_ok (W.valid_of_realE hp) hm fun sw' m1 hst1 hm1 =>
+    hJ { st with hasRes := 1#32, res := p, stW := sw' } m1
     (by dsimp only [LkShiftLoopSt.meas]; rw [hoom0, hhr0]
         have := lkExprDfsWork_ge2 st.topE; simp; omega)
     (lkShiftLoopInv_set_res hinv hoom0 hst1 (W.realE_mono hst1 hp)) (by sep_ac hm1) rfl
@@ -1664,7 +1709,7 @@ theorem lk_expr_shift_loose_bvars_core_wp (Γ : Env)
       wp Γ Q X (.call "lk_inc" (as := [i64]) (bs := []) (.var e0p, ()) fun _ =>
         .ret (.var e0p, ())) m0 := by
     intro heq; apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-    refine W.inc_ok hm0 fun s1 m1 hst1 hm1 => hQ0' e0p s1 m1 hst1 hm1 ?_
+    refine W.inc_ok (W.valid_of_realE he0) hm0 fun s1 m1 hst1 hm1 => hQ0' e0p s1 m1 hst1 hm1 ?_
     by_cases h0 : e0p = 0#64
     · exact Or.inl h0
     · exact Or.inr ⟨h0, by rw [heq]; exact W.realE_mono hst1 he0⟩
@@ -1725,7 +1770,7 @@ theorem lk_expr_shift_loose_bvars_core_wp (Γ : Env)
               (fun B L stL ml hB ih hinvL hml => by
                 rw [sep_emp] at hml; dsimp only [Blocks.get, LkShiftLoopSt.proj]
                 apply FC.Head.head_wp_cmp_eq rfl rfl
-                rcases hinvL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 with hoom0 | hoom1
+                rcases hinvL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 with hoom0 | ⟨hoom1, _⟩
                 · refine jnz_t (beq_iff_eq.mpr hoom0) (wp_join_state (ts := ShiftLoopTs)
                     (α := LkShiftLoopSt σ craw) LkShiftLoopSt.proj
                     (fun st' m' => st'.meas < stL.meas ∧

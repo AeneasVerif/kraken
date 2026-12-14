@@ -1749,7 +1749,7 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
   have doRetSelf : lkExprInferImplicitN e0 num_params.toNat strB = e0 →
       wp Γ Q X (.call (as := [i64]) (bs := []) "lk_inc" (Arg.var ep, ())
         fun _ => .ret (Arg.var ep, ())) m0 := fun hEq => by
-    call_spec hInc; exact W.inc_ok hm0 fun s1 m1 hst1 hm1 =>
+    call_spec hInc; exact W.inc_ok (W.valid_of_realE he0) hm0 fun s1 m1 hst1 hm1 =>
       hQ0 ep s1 m1 hst1 hm1 (Or.inr (hEq.symm ▸ W.realE_mono hst1 he0))
   refine wp_join_state0 (α := Unit) (fun _ m' => m' = m0 ∧ lkExprInferImplicitN e0 num_params.toNat
     strB = e0) (fun _ _ m' ⟨hmE, hEq⟩ => hmE ▸ doRetSelf hEq) (fun _ hJret => ?_)
@@ -1791,7 +1791,8 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
     refine wp_join_state0 (α := Unit) (fun _ mB => mB = mL ∧
         lkRebuildPi strB items curE = lkExprInferImplicitN e0 num_params.toNat strB)
       (fun _ _ mB ⟨hmBE, hrebB⟩ => ?_) (fun _ hBrk => ?_)
-    · subst mB; call_spec hInc; refine W.inc_ok hmL_inv fun sI mI hstI hmI => ?_
+    · subst mB; call_spec hInc
+      refine W.inc_ok (W.valid_of_realE hcurM) hmL_inv fun sI mI hstI hmI => ?_
       have hstBI := W.step_trans hst hstI
       refine wp_while_record (α := BitVec 64 × BitVec 64 × σ × List PiItem × List UInt8 × LkExpr)
         (fun a => (a.1, a.2.1, ())) (fun a => a.2.2.2.1.length)
@@ -1836,7 +1837,7 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
         (fun _ s3 m3 ⟨hst3, hm3⟩ => ?_) (fun _ hJbi => ?_)
       · call_spec hGet; refine O.expr_forall_dom_ok (W.realE_mono hst3 hitLast) hm3 fun domP hdp =>
           ?_
-        call_spec hInc; refine W.inc_ok hm3 fun s4 m4 hst4 hm4 => ?_
+        call_spec hInc; refine W.inc_ok (W.valid_of_realE hdp) hm3 fun s4 m4 hst4 hm4 => ?_
         have hst34 := W.step_trans hst3 hst4; call_spec hUpdBi
         refine O.upd_binding_bi_ok (nbi := nbiM) (W.realE_mono hst34 hitLast)
           (W.realE_mono hst4 hdp) (W.realE_mono hst34 hacc2) hm4 fun acc' s5 m5 hst5 hm5 hres => ?_
@@ -1871,7 +1872,8 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
             · simp only [↓reduceIte]
               exact wp_cmp_ne32_true (by decide) (hJnd _ m3 ⟨rfl, by simp [nbiM, hbi0, hind]; rfl⟩)
           · refine wp_cmp_eq32_true rfl ?_; call_spec hDec
-            refine W.dec_ok hm3 fun _ s4 m4 hst4 hm4 =>
+            refine W.dec_ok (W.valid_mono hst3 (W.valid_of_realE hacc2)) hm3
+              fun _ s4 m4 hst4 hm4 =>
               lkWorldFreePis hFree haw.pis0 haw.hext (piBs_length htot3) (by sep_ac hm4)
                 fun m5 hm5 => hQ0 0#64 s4 m5 (W.step_trans hst2 (W.step_trans hst3 hst4)) hm5
                   (Or.inl rfl)
