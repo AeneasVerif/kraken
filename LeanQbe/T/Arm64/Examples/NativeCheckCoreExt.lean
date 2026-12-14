@@ -11,25 +11,9 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 public import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SCert
 public import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SLit
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SSk0
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SSk1
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SSk2
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SSk3
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SSk4
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SSk5
 import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SMeta
 import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk0
 import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk1
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk2
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk3
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk4
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk5
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk6
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk7
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk8
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk9
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk10
-import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk11
 import LeanQbe.T.Native.ExampleKit
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
@@ -38,16 +22,6 @@ meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SMeta
 meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SLit
 meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk0
 meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk1
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk2
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk3
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk4
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk5
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk6
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk7
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk8
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk9
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk10
-meta import LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SChk11
 
 /-!
 # Closed Host-Free AArch64 `byteSem` Realization of the `CheckCoreExt` Checker

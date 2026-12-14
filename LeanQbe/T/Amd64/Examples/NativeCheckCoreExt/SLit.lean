@@ -7,21 +7,11 @@ module
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SMeta
-import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc0
-import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc1
-import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc2
-import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc3
-import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc4
-import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc5
+import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SMeta
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc0
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc1
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc2
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc3
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc4
-meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc5
+meta import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SEnc
 
 /-!
 # Pass-2 `Nat`-Literal Image Assembly (Amd64 `NativeCheckCoreExt`)
