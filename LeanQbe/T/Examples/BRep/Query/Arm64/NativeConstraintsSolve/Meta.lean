@@ -7,15 +7,13 @@ module
 
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Sk0
-import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Sk1
+import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Cert
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Sk0
-meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Sk1
+meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Cert
 
 /-!
-# Image Metadata & Label Table (Arm64 `NativeConstraintsSolve`, `6` Shards)
+# Pass-1 Meta & Global Label Table (Arm64 `NativeConstraintsSolve`, `6` Shards)
 -/
 
 set_option autoImplicit false
@@ -23,6 +21,13 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve
 
 open LeanQbe.T.Arm64.AsmV2.ImageCheck
+
+arm64_meta_shard sk0 := ds0
+arm64_meta_shard sk1 := ds1
+arm64_meta_shard sk2 := ds2
+arm64_meta_shard sk3 := ds3
+arm64_meta_shard sk4 := ds4
+arm64_meta_shard sk5 := ds5
 
 arm64_img_meta bqSolveMeta := [sk0, sk1, sk2, sk3, sk4, sk5]
   exports

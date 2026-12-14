@@ -13,10 +13,7 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Cert
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Meta
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Lit
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Sk0
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Sk1
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Chk0
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Chk1
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -25,7 +22,6 @@ meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Cert
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Meta
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Lit
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Chk0
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Chk1
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -33,7 +29,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
 * `brepStepExportX64Cert`: sharded SysV x86-64 `LinkedCert` over all `29` functions
-  of `brepStepExportUnit.mod` (`5` parallel `Seg*` shards).
+  of `brepStepExportUnit.mod` (`5` slices in `2` `SBatch*` batches).
 * `brepStepExportImg`: kernel-validated relocation-free code image assembled from `4`
   multi-file `ImageCheck` shards exporting `12` symbol(s).
 * `@[native_realization] brepStepExportReal : Realization byteSem brepStepExportUnit`
@@ -54,7 +50,6 @@ x64_chain_image brepStepExportImg := brepStepExportX64Cert.code
   from [ds0, ds1, ds2, ds3]
   with [chk0, chk1, chk2, chk3]
   using brepStepExportMeta
-  (sorted := brepStepExportMetaSorted)
   proof brepStepExportCode_eq_flatten
 
 public theorem brepStepExport_abiClean : abiClean brepStepExportX64Cert.code = true := by

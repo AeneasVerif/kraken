@@ -13,12 +13,7 @@ public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Cert
 public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Lit
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Meta
-import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Sk0
-import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Sk1
 import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Chk0
-import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Chk1
-import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Chk2
-import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Chk3
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -27,9 +22,6 @@ meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Cert
 meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Meta
 meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Lit
 meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Chk0
-meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Chk1
-meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Chk2
-meta import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Chk3
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -37,7 +29,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
 * `bqSolveArm64Cert`: sharded AAPCS64 Arm64 `LinkedCert` over all `49` functions
-  of `bqConstraintsSolveUnit.mod` (`12` parallel `Seg*` shards).
+  of `bqConstraintsSolveUnit.mod` (`12` slices in `2` `SBatch*` batches).
 * `bqSolveImg`: kernel-validated relocation-free code image assembled from `6`
   multi-file `ImageCheck` shards exporting `26` symbol(s).
 * `@[native_realization] bqSolveReal : Realization byteSem bqConstraintsSolveUnit`

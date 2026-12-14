@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Cert
 meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Meta
 
 /-!
-# Pass-2 Encode Shard 0/2 (Arm64 `NativeBRepStepExport`)
+# Pass-2 Encode Shard 0/1 (Arm64 `NativeBRepStepExport`)
 -/
 
 set_option autoImplicit false
@@ -26,5 +26,7 @@ open LeanQbe.T.Arm64.AsmV2.ImageCheck
 
 arm64_encode_shard enc0 := ds0 from brepStepExportMeta at 0
 arm64_encode_shard enc1 := ds1 from brepStepExportMeta at 1
+arm64_encode_shard enc2 := ds2 from brepStepExportMeta at 2
+arm64_encode_shard enc3 := ds3 from brepStepExportMeta at 3
 
 end LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport

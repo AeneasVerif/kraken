@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.Cert
 meta import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.Meta
 
 /-!
-# Pass-2 Encode Shard 0/2 (Amd64 `NativeConstraintsSolve`)
+# Pass-2 Encode Shard 0/1 (Amd64 `NativeConstraintsSolve`)
 -/
 
 set_option autoImplicit false
@@ -27,5 +27,8 @@ open LeanQbe.T.Amd64.AsmV2.ImageCheck
 x64_encode_shard enc0 := ds0 from bqSolveMeta at 0
 x64_encode_shard enc1 := ds1 from bqSolveMeta at 1
 x64_encode_shard enc2 := ds2 from bqSolveMeta at 2
+x64_encode_shard enc3 := ds3 from bqSolveMeta at 3
+x64_encode_shard enc4 := ds4 from bqSolveMeta at 4
+x64_encode_shard enc5 := ds5 from bqSolveMeta at 5
 
 end LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve

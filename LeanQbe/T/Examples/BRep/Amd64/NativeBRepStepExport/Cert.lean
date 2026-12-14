@@ -7,18 +7,15 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.BRep.Build.StepExport.Flat
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Seg00
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Seg01
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Seg02
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Seg03
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Seg04
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.SBatch00
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.SBatch01
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeBRepStepExport.Cert`)
 
 Assembles `brepStepExportX64Cert : LinkedCert x64Target ... brepStepExportMod [] [] 0 2048`
-over all `29` functions from `5` parallel `Seg*` shards via
+over all `29` functions from `5` slices (`2` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `4` chunk-aligned slices (`ds0..ds3`).
 -/
 
