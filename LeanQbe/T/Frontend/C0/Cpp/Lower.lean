@@ -909,13 +909,13 @@ private def compilePreprocessedCpp0StageA (tuIdx : Nat) (unit0b : CppUnit)
   pure { tuIdx, unit3c0, sym3b0, hPlan, vtables }
 
 private def compilePreprocessedCpp0StageB (st : PreFnTableTu)
-    (fnRefPlan? : Option GlobalFnRefPlan := none) : Except String CompiledTuInfo := do
+    (isMultiTu : Bool := false) : Except String CompiledTuInfo := do
   -- Pass 3.5a: Real 8-byte function-pointer indirect lowering & ABI validation
   let (unit3c1, sym3b1, addrTakenInl) ←
     resolveFnPtrTables st.sym3b0 st.unit3c0
   -- Pass 3.5b: Type-erased `cpp0::function_ref` thunks, temp hoisting, & indirect calls
-  let (unit3c, sym3b, fnRefTables) ←
-    resolveFnRefTables st.tuIdx sym3b1 unit3c1 fnRefPlan?
+  let (unit3c, sym3b) ←
+    resolveFnRefTables st.tuIdx sym3b1 unit3c1 isMultiTu
   -- Pass 4: Deterministic lexical-scope RAII destructors + moved-from destructor suppression
   let unit4a ← insertRaiiDtors sym3b unit3c
   let unit4 := pruneMovedDtors sym3b unit4a
@@ -932,7 +932,7 @@ private def compilePreprocessedCpp0StageB (st : PreFnTableTu)
   -- Pass 5b: Lower optional/expected/span SROA tuples, wrapper structs & lazy std helpers
   let (unit5b0, sym5a) ← lowerStdTypesWithSym sym4 unit5a
   let (unit5b, sym5) ←
-    finalizeCallTablesAndTopoSort (st.vtables ++ fnRefTables) sym5a unit5b0
+    finalizeCallTablesAndTopoSort st.vtables sym5a unit5b0
   let fnAttrs ← collectCppInlineAttrsChecked unit5b
   let staticConstTables : Std.HashSet String :=
     unit5b.decls.foldl (fun acc d =>
@@ -984,12 +984,11 @@ mutual
       (fun a st => collectCppIdentsStmt st a) acc1 s
 end
 
-/-- Pre-Pass-3.5 analysis of TU-private `static` functions (non-inline `static` plus conflicting
-`static inline` functions, including those transitively referencing a conflicting TU-private
-`static const` table or TU-private `static` helper) so Pass 3.5 global `call_table` planning
-agrees 100% with Pass 6 `isolateMultiTuStatics`. -/
-private def computePreMultiTuPrivStatics (stageAs : Array PreFnTableTu) :
-    Array (Std.HashSet String) × Array (Std.HashSet String) := Id.run do
+/-- Pre-Pass-3.5 analysis of conflicting `static inline` functions (including those transitively
+referencing a conflicting TU-private `static const` table or TU-private `static` helper) for
+Pass 6 `isolateMultiTuStatics`. -/
+private def computePreMultiTuConflictStaticInlines (stageAs : Array PreFnTableTu) :
+    Array (Std.HashSet String) := Id.run do
   let mut constByName : Std.HashMap String (List (Nat × CppConstTableDecl)) := {}
   let mut fnsByName : Std.HashMap String (List (Nat × FnDecl)) := {}
   for h : i in [:stageAs.size] do
@@ -1001,7 +1000,6 @@ private def computePreMultiTuPrivStatics (stageAs : Array PreFnTableTu) :
         if fd.body.isSome then
           fnsByName := fnsByName.insert fd.name ((i, fd) :: fnsByName.getD fd.name [])
       | _ => pure ()
-  let mut privOut : Array (Std.HashSet String) := #[]
   let mut conflictInlOut : Array (Std.HashSet String) := #[]
   for h : i in [:stageAs.size] do
     let decls := stageAs[i].unit3c0.decls
@@ -1061,9 +1059,8 @@ private def computePreMultiTuPrivStatics (stageAs : Array PreFnTableTu) :
             conflictInl := conflictInl.insert nm
             priv := priv.insert nm
             changed := true
-    privOut := privOut.push priv
     conflictInlOut := conflictInlOut.push conflictInl
-  (privOut, conflictInlOut)
+  conflictInlOut
 
 private def compileCpp0ToC0WithAttrsAtIdx (tuIdx : Nat) (src : String)
     (headers : Std.HashMap String String := {})
@@ -1138,11 +1135,9 @@ public def compileCpp0MultiToC0WithAttrs (units : List (String × Std.HashMap St
     let mergedAttrs ← mergeFnInlineAttrs [info.attrs]
     return (mergedTu, mergedAttrs)
   let stageAs := stageAList.toArray
-  let (tuPrivStatics, preConflictStaticInlines) := computePreMultiTuPrivStatics stageAs
-  let tuSymUnits := stageAs.map fun s => (s.sym3b0, s.unit3c0)
-  let fnRefPlan? := some (buildGlobalFnRefPlan tuSymUnits tuPrivStatics)
+  let preConflictStaticInlines := computePreMultiTuConflictStaticInlines stageAs
   let compiled ← stageAList.mapM fun stA =>
-    compilePreprocessedCpp0StageB stA fnRefPlan?
+    compilePreprocessedCpp0StageB stA (isMultiTu := true)
   let origInlineSets := compiled.map (·.addrTakenInlineFns)
   let isolated := isolateMultiTuStatics
     (compiled.map fun c => (c.tu, c.attrs))
@@ -1168,15 +1163,6 @@ public def compileCpp0ToC0Str (src : String) (headers : Std.HashMap String Strin
     (contextParam? : Option ContextParamCfg := none) : Except String String :=
   desugarCpp0With (fun s h => compileCpp0ToC0 s h extraHooks (realFnPtr := realFnPtr)
     (contextParam? := contextParam?)) src headers
-
-/-- Compile C++0 source with the full 7-pass pipeline and emit C0 structs/enums only
-(matching `C0.RecordBytesElab.elabC0RecordBytes`). -/
-def compileCpp0StructsOnly (src : String) (headers : Std.HashMap String String := {})
-    (extraHooks : ResolveHooks := {}) (realFnPtr : Bool := true)
-    (contextParam? : Option ContextParamCfg := none) : Except String String := do
-  let tu ← compileCpp0ToC0 src headers extraHooks (realFnPtr := realFnPtr)
-    (contextParam? := contextParam?)
-  pure (emitC0StructsOnly tu)
 
 /-- Compile C++0 source with the full 7-pass pipeline and lower directly to `C0.LModule`. -/
 public def lowerCpp0ToLModule (src : String) (headers : Std.HashMap String String := {})

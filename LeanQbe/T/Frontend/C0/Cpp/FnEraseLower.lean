@@ -55,7 +55,7 @@ private abbrev FnRefPrepM := StateT FnRefPrepState (Except String)
 private def voidPtrQualTy : QualType :=
   QualType.plain (.ptr (QualType.plain .void))
 
-private def ensureFnRefClass (realFnPtr : Bool) (retTy : QualType)
+private def ensureFnRefClass (retTy : QualType)
     (paramTys : List QualType) : FnRefPrepM String := do
   let nRet := normFnPtrRetTy retTy
   let nPs := paramTys.map normFnPtrParamTy
@@ -64,13 +64,9 @@ private def ensureFnRefClass (realFnPtr : Bool) (retTy : QualType)
   let st ← get
   if st.seenCls.contains clsNm then
     return clsNm
-  let fnIdxTy : QualType :=
-    if realFnPtr then QualType.plain (.fnPtr nRet (voidPtrQualTy :: nPs))
-    else QualType.plain CppType.u32
-  let fnIdxC0Ty : C0Type :=
-    if realFnPtr then .fnPtr .void [.ptr .void] else C0Type.u32
-  let fnNullE : CppExpr :=
-    if realFnPtr then .nullptr else .intLit 0 .u true
+  let fnIdxTy : QualType := QualType.plain (.fnPtr nRet (voidPtrQualTy :: nPs))
+  let fnIdxC0Ty : C0Type := .fnPtr .void [.ptr .void]
+  let fnNullE : CppExpr := .nullptr
   let namedPs : List ParamDecl := nPs.zipIdx.map fun (pt, k) =>
     { ty := pt, name := some s!"__fp_{k}" }
   let c0Fields : List FieldDecl := [
@@ -193,7 +189,7 @@ private partial def prepRewriteQual (sym : SymbolTable) (curNs : List String)
     let rPs := paramTys.map fun pt => (resolveTypeInScope sym curNs curU pt).toOption.getD pt
     let ret' ← prepRewriteQual sym curNs curU rRet
     let ps' ← rPs.mapM (prepRewriteQual sym curNs curU)
-    let clsNm ← ensureFnRefClass sym.realFnPtr ret' ps'
+    let clsNm ← ensureFnRefClass ret' ps'
     pure { ty := .structTag [clsNm] false, isConst := qt.isConst }
   | none =>
     if qt.ty matches .named _ _ then
@@ -201,7 +197,7 @@ private partial def prepRewriteQual (sym : SymbolTable) (curNs : List String)
         if let some (retTy, paramTys) := isFnRefType? rqt then
           let ret' ← prepRewriteQual sym curNs curU retTy
           let ps' ← paramTys.mapM (prepRewriteQual sym curNs curU)
-          let clsNm ← ensureFnRefClass sym.realFnPtr ret' ps'
+          let clsNm ← ensureFnRefClass ret' ps'
           return { ty := .structTag [clsNm] false, isConst := qt.isConst || rqt.isConst }
         match rqt.ty with
         | .structTag [clsNm] false | .named [clsNm] false =>
@@ -242,13 +238,13 @@ private def prepResolveFnRefCls? (sym : SymbolTable) (curNs : List String)
     let rPs := paramTys.map fun pt => (resolveTypeInScope sym curNs curU pt).toOption.getD pt
     let ret' ← prepRewriteQual sym curNs curU rRet
     let ps' ← rPs.mapM (prepRewriteQual sym curNs curU)
-    return some (← ensureFnRefClass sym.realFnPtr ret' ps')
+    return some (← ensureFnRefClass ret' ps')
   if qt.ty matches .named _ _ | .structTag _ _ then
     if let .ok rqt := resolveTypeInScope sym curNs curU qt then
       if let some (retTy, paramTys) := isFnRefType? rqt then
         let ret' ← prepRewriteQual sym curNs curU retTy
         let ps' ← paramTys.mapM (prepRewriteQual sym curNs curU)
-        return some (← ensureFnRefClass sym.realFnPtr ret' ps')
+        return some (← ensureFnRefClass ret' ps')
       match rqt.ty with
       | .structTag [clsNm] false | .named [clsNm] false =>
         if clsNm.startsWith fnRefClsPrefix then
@@ -854,15 +850,14 @@ public def fnEraseHooks : ResolveHooks := {
       throw "only '==' and '!=' comparisons are supported on cpp0::function_ref"
     let lNull := tl.ty.stripRef.ty == .nullptrTy
     let rNull := tr.ty.stripRef.ty == .nullptrTy
-    let nullFnE : CppExpr := if ctx.sym.realFnPtr then .nullptr else .intLit 0 .u true
     if lIsFnRef && rNull then
       return some {
-        expr := .binary op (.field tl.expr "__fn_idx") nullFnE
+        expr := .binary op (.field tl.expr "__fn_idx") .nullptr
         ty := QualType.plain .bool
       }
     if rIsFnRef && lNull then
       return some {
-        expr := .binary op (.field tr.expr "__fn_idx") nullFnE
+        expr := .binary op (.field tr.expr "__fn_idx") .nullptr
         ty := QualType.plain .bool
       }
     throw "cpp0::function_ref can only be compared with 'nullptr' using '==' or '!='"
@@ -870,11 +865,10 @@ public def fnEraseHooks : ResolveHooks := {
   resolveUnaryOp := fun ctx op ts => do
     if (lookupFnRefSig? ctx.sym ts.ty).isNone then
       return none
-    let nullFnE : CppExpr := if ctx.sym.realFnPtr then .nullptr else .intLit 0 .u true
     match op with
     | .lognot =>
       pure (some {
-        expr := .binary .eq (.field ts.expr "__fn_idx") nullFnE
+        expr := .binary .eq (.field ts.expr "__fn_idx") .nullptr
         ty := QualType.plain .bool
       })
     | .neg | .pos | .bitnot =>
@@ -884,9 +878,8 @@ public def fnEraseHooks : ResolveHooks := {
 
   resolveCondConv := fun ctx te => do
     if (lookupFnRefSig? ctx.sym te.ty).isSome then
-      let nullFnE : CppExpr := if ctx.sym.realFnPtr then .nullptr else .intLit 0 .u true
       return some {
-        expr := .binary .ne (.field te.expr "__fn_idx") nullFnE
+        expr := .binary .ne (.field te.expr "__fn_idx") .nullptr
         ty := QualType.plain .bool
       }
     pure none
@@ -1028,9 +1021,7 @@ private def checkFnRefTableAbi (sym : SymbolTable) (retTy : QualType)
 
 private structure FnRefRewriteCtx : Type where
   sym : SymbolTable
-  tagByClsTarget : Std.HashMap (String × FnRefTargetSpec) Nat := {}
   thunkByClsTarget : Std.HashMap (String × FnRefTargetSpec) String := {}
-  tblByCls : Std.HashMap String String := {}
   indCalleeByCls : Std.HashMap String String := {}
   localTys : Std.HashMap String QualType := {}
   enclosingClass? : Option String := none
@@ -1291,31 +1282,22 @@ mutual
       if let some cls := parseFnRefBindNull? fn then
         if !args.isEmpty then
           throw "internal error: malformed fnref_bind_null sentinel"
-        let nullFn : CppExpr := if rc.sym.realFnPtr then .nullptr else .intLit 0 .u true
-        return .call [s!"{cls}__ctor__sroa"] true [.nullptr, nullFn]
+        return .call [s!"{cls}__ctor__sroa"] true [.nullptr, .nullptr]
       if let some (cls, tgt) := parseFnRefBindStatic? fn then
         if !args.isEmpty then
           throw "internal error: malformed fnref_bind_static sentinel"
-        if rc.sym.realFnPtr then
-          let some thNm := rc.thunkByClsTarget.get? (cls, .staticFn tgt)
-            | throw s!"internal error: missing cpp0::function_ref thunk for '{tgt}'"
-          return .call [s!"{cls}__ctor__sroa"] true [.nullptr, .unary .addrOf (.var thNm)]
-        let some tag := rc.tagByClsTarget.get? (cls, .staticFn tgt)
-          | throw s!"internal error: missing cpp0::function_ref tag for '{tgt}'"
-        return .call [s!"{cls}__ctor__sroa"] true [.nullptr, .intLit (Int.ofNat tag) .u true]
+        let some thNm := rc.thunkByClsTarget.get? (cls, .staticFn tgt)
+          | throw s!"internal error: missing cpp0::function_ref thunk for '{tgt}'"
+        return .call [s!"{cls}__ctor__sroa"] true [.nullptr, .unary .addrOf (.var thNm)]
       if let some (cls, callableCls, opCallMangled, isConst) := parseFnRefBindObj? fn then
         let [objExpr] := args
           | throw "internal error: malformed fnref_bind_obj sentinel"
         let objExpr' ← rwFnRefExpr rc objExpr
         let envE := CppExpr.cast voidPtrQualTy (.unary .addrOf objExpr')
-        if rc.sym.realFnPtr then
-          let some thNm := rc.thunkByClsTarget.get?
-              (cls, .objMethod callableCls opCallMangled isConst)
-            | throw s!"internal error: missing cpp0::function_ref thunk for '{callableCls}'"
-          return .call [s!"{cls}__ctor__sroa"] true [envE, .unary .addrOf (.var thNm)]
-        let some tag := rc.tagByClsTarget.get? (cls, .objMethod callableCls opCallMangled isConst)
-          | throw s!"internal error: missing cpp0::function_ref tag for '{callableCls}'"
-        return .call [s!"{cls}__ctor__sroa"] true [envE, .intLit (Int.ofNat tag) .u true]
+        let some thNm := rc.thunkByClsTarget.get?
+            (cls, .objMethod callableCls opCallMangled isConst)
+          | throw s!"internal error: missing cpp0::function_ref thunk for '{callableCls}'"
+        return .call [s!"{cls}__ctor__sroa"] true [envE, .unary .addrOf (.var thNm)]
       if let some (cls, callableCls, opCallMangled) := parseFnRefBindTemp? fn then
         let [ctorExpr] := args
           | throw "internal error: malformed fnref_bind_temp sentinel"
@@ -1325,13 +1307,9 @@ mutual
         let declS ← MonadExcept.ofExcept (buildTempCallableDecl rc.sym callableCls tmpNm ctorExpr')
         emitFnRefPre declS
         let envE := CppExpr.cast voidPtrQualTy (.unary .addrOf (.var tmpNm))
-        if rc.sym.realFnPtr then
-          let some thNm := rc.thunkByClsTarget.get? (cls, .objMethod callableCls opCallMangled isC)
-            | throw s!"internal error: missing cpp0::function_ref thunk for temp '{callableCls}'"
-          return .call [s!"{cls}__ctor__sroa"] true [envE, .unary .addrOf (.var thNm)]
-        let some tag := rc.tagByClsTarget.get? (cls, .objMethod callableCls opCallMangled isC)
-          | throw s!"internal error: missing cpp0::function_ref tag for temp '{callableCls}'"
-        return .call [s!"{cls}__ctor__sroa"] true [envE, .intLit (Int.ofNat tag) .u true]
+        let some thNm := rc.thunkByClsTarget.get? (cls, .objMethod callableCls opCallMangled isC)
+          | throw s!"internal error: missing cpp0::function_ref thunk for temp '{callableCls}'"
+        return .call [s!"{cls}__ctor__sroa"] true [envE, .unary .addrOf (.var thNm)]
       if let some cls := parseFnRefCall? fn then
         let callee :: callArgs := args
           | throw "internal error: malformed fnref_call sentinel"
@@ -1345,15 +1323,10 @@ mutual
             emitFnRefPre (.decl clsQt frTmp (.expr callee'))
             pure (.var frTmp)
         let envE := CppExpr.field calleeUse "__env"
-        if rc.sym.realFnPtr then
-          let some indNm := rc.indCalleeByCls.get? cls
-            | throw s!"internal error: missing cpp0::function_ref indirect callee for '{cls}'"
-          let fpE := CppExpr.field calleeUse "__fn_idx"
-          return .call [indNm] true (fpE :: envE :: callArgs')
-        let some tblNm := rc.tblByCls.get? cls
-          | throw s!"internal error: missing cpp0::function_ref call_table for '{cls}'"
-        let idxE := CppExpr.binary .sub (.field calleeUse "__fn_idx") (.intLit 1 .u true)
-        return .call [mkCallTableCallee tblNm] true (idxE :: envE :: callArgs')
+        let some indNm := rc.indCalleeByCls.get? cls
+          | throw s!"internal error: missing cpp0::function_ref indirect callee for '{cls}'"
+        let fpE := CppExpr.field calleeUse "__fn_idx"
+        return .call [indNm] true (fpE :: envE :: callArgs')
       pure (.call [fn] isG (← args.mapM (rwFnRefExpr rc)))
     | .binary .logand l r =>
       let l' ← rwFnRefExpr rc l
@@ -1596,16 +1569,10 @@ mutual
               emitFnRefPre (.decl clsQt frTmp (.expr callee'))
               pure (.var frTmp)
           let envE := CppExpr.field calleeUse "__env"
-          if rc.sym.realFnPtr then
-            let some indNm := rc.indCalleeByCls.get? cls
-              | throw s!"internal error: missing cpp0::function_ref indirect callee for '{cls}'"
-            let fpE := CppExpr.field calleeUse "__fn_idx"
-            pure (t', [indNm], true, fpE :: envE :: callArgs')
-          else
-            let some tblNm := rc.tblByCls.get? cls
-              | throw s!"internal error: missing cpp0::function_ref call_table for '{cls}'"
-            let idxE := CppExpr.binary .sub (.field calleeUse "__fn_idx") (.intLit 1 .u true)
-            pure (t', [mkCallTableCallee tblNm], true, idxE :: envE :: callArgs')
+          let some indNm := rc.indCalleeByCls.get? cls
+            | throw s!"internal error: missing cpp0::function_ref indirect callee for '{cls}'"
+          let fpE := CppExpr.field calleeUse "__fn_idx"
+          pure (t', [indNm], true, fpE :: envE :: callArgs')
         else
           pure (t', [fn], isG, ← args.mapM (rwFnRefExpr rc))
       let nextRc := tgts'.foldl (fun acc t => match t with
@@ -1709,22 +1676,6 @@ private def unitHasFnRefClass (unit : CppUnit) : Bool :=
     | .classDecl cd => cd.name.startsWith fnRefClsPrefix
     | _ => false
 
-/-- Cross-TU unified `cpp0::function_ref` dispatch plan built across all TUs before Pass 3.5b when
-linking multiple translation units. -/
-public structure GlobalFnRefPlan : Type where
-  thunkNamesByCls : Std.HashMap String (List String) := {}
-  tagByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) Nat := {}
-  thunkByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) String := {}
-  tuPrivStatics : Array (Std.HashSet String) := #[]
-  deriving Inhabited
-
-private def fnRefGlobalKey (tuIdx : Nat) (priv : Std.HashSet String) (tgt : FnRefTargetSpec) :
-    Option Nat × FnRefTargetSpec :=
-  match tgt with
-  | .staticFn fn => if priv.contains fn then (some tuIdx, tgt) else (none, tgt)
-  | .objMethod _ opCallMangled _ =>
-    if priv.contains opCallMangled then (some tuIdx, tgt) else (none, tgt)
-
 private def scanFnRefUnit (sym0 : SymbolTable) (unit0 : CppUnit) : FnRefScan := Id.run do
   let mut scan : FnRefScan := {}
   for d in unit0.decls do
@@ -1766,50 +1717,19 @@ private def scanFnRefUnit (sym0 : SymbolTable) (unit0 : CppUnit) : FnRefScan := 
     | _ => pure ()
   scan
 
-/-- Build a unified cross-TU `cpp0::function_ref` dispatch plan assigning consistent 1-based tags
-and global thunk lists across all TUs (isolating TU-private `static` targets per TU). -/
-public def buildGlobalFnRefPlan (tus : Array (SymbolTable × CppUnit))
-    (tuPrivStatics : Array (Std.HashSet String)) : GlobalFnRefPlan := Id.run do
-  let effPriv := augmentPreMultiTuPrivStatics tus tuPrivStatics
-  let mut thunkNamesByCls : Std.HashMap String (List String) := {}
-  let mut tagByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) Nat := {}
-  let mut thunkByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) String := {}
-  for i in [:tus.size] do
-    let (sym_i, unit_i) := tus[i]!
-    let scan := scanFnRefUnit sym_i unit_i
-    let priv := effPriv[i]?.getD {}
-    for clsNm in scan.clsOrder do
-      let sigKey := (clsNm.drop fnRefClsPrefix.length).toString
-      for tgt in scan.targetsByCls.getD clsNm [] do
-        let (owner?, tgtKey) := fnRefGlobalKey i priv tgt
-        let fullKey := (clsNm, owner?, tgtKey)
-        if !tagByClsKey.contains fullKey then
-          let prev := thunkNamesByCls.getD clsNm []
-          let gIdx := prev.length
-          let thNm := match owner? with
-            | some ti => s!"__cpp0_fnref_th_tu{ti}_{sigKey}_{gIdx}"
-            | none => s!"__cpp0_fnref_th_{sigKey}_{gIdx}"
-          thunkNamesByCls := thunkNamesByCls.insert clsNm (prev ++ [thNm])
-          tagByClsKey := tagByClsKey.insert fullKey (gIdx + 1)
-          thunkByClsKey := thunkByClsKey.insert fullKey thNm
-  { thunkNamesByCls, tagByClsKey, thunkByClsKey, tuPrivStatics := effPriv }
-
 /-- Pass 3.5b entry point: enforces `function_ref` 6-GPR / 7-ret ABI ceilings, synthesizes
-non-inline forwarding thunks and `PendingVTable` dispatch tables, hoists temporary callables into
-full-expression RAII blocks, and strips `__fnref_sig` marker methods. When `globalPlan?` is
-`some plan` (multi-TU mode), uses globally unified tags and `__cpp0_fnreftbl_{sigKey}` tables. -/
+non-inline per-TU `static` forwarding thunks, hoists temporary callables into full-expression RAII
+blocks, and strips `__fnref_sig` marker methods. -/
 public def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
-    (globalPlan? : Option GlobalFnRefPlan := none) :
-    Except String (CppUnit × SymbolTable × List PendingVTable) := do
+    (isMultiTu : Bool := false) : Except String (CppUnit × SymbolTable) := do
   -- 1. Scan unit0 for all function_ref bind & call sentinels
   let scan := scanFnRefUnit sym0 unit0
   if scan.clsOrder.isEmpty && !unitHasFnRefClass unit0 then
-    return (unit0, sym0, [])
+    return (unit0, sym0)
 
   -- 2. Validate ABI & build per-TU static forwarding thunks
   let mut sym := sym0
   let mut rc : FnRefRewriteCtx := { sym := sym0 }
-  let fnRefTables : List PendingVTable := []
   let mut thunkDecls : List CppDecl := []
   let envParam : ParamDecl := { ty := voidPtrQualTy, name := some "__env" }
   for clsNm in scan.clsOrder do
@@ -1825,31 +1745,23 @@ public def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUni
           (sym0.classes.get? cls).any (·.needsDtor))
       { ty := pt, name := some (if isOwnedRaii then s!"__fa_{k}__mvin" else s!"__fa_{k}") }
     let targets := scan.targetsByCls.getD clsNm []
-    let mut localThunkNames : List String := []
     for j in [:targets.length] do
       let tgt := targets[j]!
       -- Under real 8B fn-ptrs (`realFnPtr = true`), `f.__fn_idx` holds the direct `&thunk` pointer
       -- and no global call_table is used; keep all synthesized thunks per-TU `static` to avoid
       -- cross-TU ODR collisions when two TUs bind `cpp0::function_ref` to the same shared target.
-      let tag := j + 1
       let thNm := s!"__cpp0_fnref_th_tu{tuIdx}_{sigKey}_{j}"
-      let isStat := true
-      rc := {
-        rc with
-        tagByClsTarget := rc.tagByClsTarget.insert (clsNm, tgt) tag
-        thunkByClsTarget := rc.thunkByClsTarget.insert (clsNm, tgt) thNm
-      }
-      let (thFd, thFi) := synthesizeFnRefThunk sym0 thNm isStat retTy namedArgs tgt
+      rc := { rc with thunkByClsTarget := rc.thunkByClsTarget.insert (clsNm, tgt) thNm }
+      let (thFd, thFi) := synthesizeFnRefThunk sym0 thNm true retTy namedArgs tgt
       sym := { sym with fnByMangled := sym.fnByMangled.insert thFd.name thFi }
-      localThunkNames := localThunkNames ++ [thFd.name]
       thunkDecls := thunkDecls ++ [.fnDecl thFd]
     if scan.calledCls.contains clsNm then
       if !sym0.realFnPtr then
         throw "legacy u32 function_ref call tables are retired; realFnPtr := true is required"
       let thParams := envParam :: namedArgs
-      let calleeNm := match globalPlan? with
-        | some _ => mkIndCallCallee s!"fnref_{sigKey}"
-        | none => mkIndCallCallee s!"fnref_tu{tuIdx}_{sigKey}"
+      let calleeNm :=
+        if isMultiTu then mkIndCallCallee s!"fnref_{sigKey}"
+        else mkIndCallCallee s!"fnref_tu{tuIdx}_{sigKey}"
       rc := { rc with indCalleeByCls := rc.indCalleeByCls.insert clsNm calleeNm }
       let fpParam : ParamDecl :=
         { ty := QualType.plain (.fnPtr retTy (voidPtrQualTy :: paramTys)), name := some "__fp" }
@@ -1900,6 +1812,6 @@ public def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUni
     | .constTable td =>
       pure (.constTable { td with init := ← td.init.mapM (rwFnRefStandaloneExpr rcFinal) })
     | other => pure other
-  pure ({ decls := decls' ++ thunkDecls }, sym, fnRefTables)
+  pure ({ decls := decls' ++ thunkDecls }, sym)
 
 end LeanQbe.T.Frontend.C0.Cpp
