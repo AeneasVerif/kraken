@@ -61,7 +61,6 @@ SHA-256-pinned `bio_netlist_redacted.v`:
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -124,6 +123,9 @@ end
 
 public section
 run_meta do
+  Core.withCurrHeartbeats <| LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``sha256HashProc
+  Core.withCurrHeartbeats <|
+    LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``LeanQbe.T.Amd64.Examples.NativeHmacHkdf.hmacHkdfReal
   let t0 ← IO.monoMsNow
   -- 1. Single-read fail-closed locate + exact size + verified x86-64 JIT SHA-256 attestation
   --    (zero external subprocesses, zero TOCTOU file re-open)
@@ -133,89 +135,97 @@ run_meta do
     throwError "BioLivePioDividerThm: refusing to run on in-repo placeholder `{nlPath}`"
   unless nlBytes.size == bioNetlistSize do
     throwError "BioLivePioDividerThm: size mismatch {nlBytes.size} != {bioNetlistSize}"
-  let (shaRes, hShaPost) ← LeanQbe.Attest.runExec (mkConst ``sha256HashProc) #[nlBytes] {}
+  let (shaRes, hShaPost) ← Core.withCurrHeartbeats <|
+    LeanQbe.Attest.runExec (mkConst ``sha256HashProc) #[nlBytes] {}
   unless shaRes.rc == 1 && shaRes.outputs.size == 1 do
     throwError "BioLivePioDividerThm: sha256HashProc failed (rc={shaRes.rc})"
   let gotShaBA := shaRes.outputs[0]!
   unless gotShaBA.toList == bioNetlistSha256Bytes do
     throwError "BioLivePioDividerThm: SHA-256 mismatch against pinned BioArtifacts.bioNetlistSha256"
-  let shaParts ← Tier1.PostKit.destructNativePost hShaPost 1 (some 1)
-  let msgSb := shaParts.inSbs[0]!
-  let outSb := (shaParts.outSbs?.getD #[])[0]!
-  let expectedE := mkConst ``bioNetlistSha256Bytes
-  let hShaOut := Tier1.PostKit.mkSbToListEqOfList outSb expectedE
-  let shaPrf := mkApp6 (mkConst ``bioLeafSha256Digest_eq_of_runExecPost)
-    msgSb outSb shaParts.rcE expectedE hShaPost hShaOut
-  let nlBytesNm := `BioLivePioDividerThm.Live.bioNetlist_bytes
-  addDecl <| .defnDecl
-    { name := nlBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := msgSb
-    , hints := .regular 0, safety := .safe }
-  let shaThmTy ← mkEq
-    (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst nlBytesNm)))
-    expectedE
-  addDecl <| .thmDecl
-    { name := `BioLivePioDividerThm.Live.bioNetlist_sha256_verified
-    , levelParams := [], type := shaThmTy, value := shaPrf }
+  Core.withCurrHeartbeats do
+    let shaParts ← Tier1.PostKit.destructNativePost hShaPost 1 (some 1)
+    let msgSb := shaParts.inSbs[0]!
+    let outSb := (shaParts.outSbs?.getD #[])[0]!
+    let expectedE := mkConst ``bioNetlistSha256Bytes
+    let hShaOut := Tier1.PostKit.mkSbToListEqOfList outSb expectedE
+    let shaPrf := mkApp6 (mkConst ``bioLeafSha256Digest_eq_of_runExecPost)
+      msgSb outSb shaParts.rcE expectedE hShaPost hShaOut
+    let nlBytesNm := `BioLivePioDividerThm.Live.bioNetlist_bytes
+    addDecl <| .defnDecl
+      { name := nlBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := msgSb
+      , hints := .regular 0, safety := .safe }
+    let shaThmTy ← mkEq
+      (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst nlBytesNm)))
+      expectedE
+    addDecl <| .thmDecl
+      { name := `BioLivePioDividerThm.Live.bioNetlist_sha256_verified
+      , levelParams := [], type := shaThmTy, value := shaPrf }
   let tRead ← IO.monoMsNow
   -- 2. Slice target leaves directly from SHA-256-verified `nlBytes` (no TOCTOU re-open)
-  let wanted := ["cdc_blinded", "pio_divider0", "SNPS_CLOCK_GATE_HIGH_pio_divider00"]
-  let sliced := extractWantedModulesFast nlBytes wanted
-  let rawDesign ← IO.ofExcept (parseDesign sliced)
-  let (classified, _, _) ← IO.ofExcept (classifyBioDesign rawDesign true)
+  let (rawDesign, classified) ← Core.withCurrHeartbeats do
+    let wanted := ["cdc_blinded", "pio_divider0", "SNPS_CLOCK_GATE_HIGH_pio_divider00"]
+    let sliced := extractWantedModulesFast nlBytes wanted
+    let rawDesign ← IO.ofExcept (parseDesign sliced)
+    let (classified, _, _) ← IO.ofExcept (classifyBioDesign rawDesign true)
+    pure (rawDesign, classified)
   let tParse ← IO.monoMsNow
   IO.println s!"BioLivePioDividerThm [Slice]: verified SHA-256 on {nlBytes.size} B \
 ({tRead - t0} ms), parsed {rawDesign.modules.length} modules ({tParse - tRead} ms)"
   -- 3. Live theorem #1: `cdc_blinded` (9 FF, dual-clock clk_a/clk_b) vs `qCdcBlinded`
-  let lowCdc ← IO.ofExcept <| lowerBioSubmoduleFromDesign rawDesign classified "cdc_blinded"
-    { tieDftZero := true, dropScanOuts := true
-    , autoAliasCtsTo? := some "clk_b", multiClock := true, rebuildIcg := false }
-  let regCdc := disambiguateReportRegKeys lowCdc.report
-  let alCdc ← IO.ofExcept <| alignModule
-    CdcBlindedIn.qtype CdcBlindedState.qtype CdcBlindedOut.qtype cdcBlindedAlignSpec
-    lowCdc.elabBase lowCdc.domains lowCdc.multiClock
-    lowCdc.piBitKeysMsb lowCdc.poBitKeysMsb regCdc
-  let nlCdc ← IO.ofExcept <|
-    reorderElabToGoldIo CdcBlindedIn.qtype CdcBlindedOut.qtype lowCdc.elabNet alCdc
-  let some gGoldCdc := fastCompileQSeqToAigSeq qCdcBlinded
-    | throwError "BioLivePioDividerThm: fastCompileQSeqToAigSeq qCdcBlinded failed"
-  let some gImplCdc := fastElabToAigerSeq nlCdc
-    | throwError "BioLivePioDividerThm: fastElabToAigerSeq nlCdc failed"
-  let (invCdc, invCntCdc, misCdc) := inferFlopPolarities gGoldCdc gImplCdc alCdc.flopPerm []
-  unless misCdc == 0 do
-    throwError "BioLivePioDividerThm: cdc_blinded simulation mismatch ({misCdc})"
-  let rmCdc ← IO.ofExcept <| buildSignedRMap alCdc.flopPerm invCdc []
-  let (cdcThm, cdcMode) ← declareElabTraceEquivLive
-    `BioLivePioDividerThm.Live "cdcBlinded"
-    ``CdcBlindedIn.qtype ``CdcBlindedState.qtype ``CdcBlindedOut.qtype
-    ``qCdcBlinded ``qCdcBlinded_wf
-    qCdcBlinded nlCdc rmCdc
+  let (cdcThm, cdcMode, invCntCdc) ← Core.withCurrHeartbeats do
+    let lowCdc ← IO.ofExcept <| lowerBioSubmoduleFromDesign rawDesign classified "cdc_blinded"
+      { tieDftZero := true, dropScanOuts := true
+      , autoAliasCtsTo? := some "clk_b", multiClock := true, rebuildIcg := false }
+    let regCdc := disambiguateReportRegKeys lowCdc.report
+    let alCdc ← IO.ofExcept <| alignModule
+      CdcBlindedIn.qtype CdcBlindedState.qtype CdcBlindedOut.qtype cdcBlindedAlignSpec
+      lowCdc.elabBase lowCdc.domains lowCdc.multiClock
+      lowCdc.piBitKeysMsb lowCdc.poBitKeysMsb regCdc
+    let nlCdc ← IO.ofExcept <|
+      reorderElabToGoldIo CdcBlindedIn.qtype CdcBlindedOut.qtype lowCdc.elabNet alCdc
+    let some gGoldCdc := fastCompileQSeqToAigSeq qCdcBlinded
+      | throwError "BioLivePioDividerThm: fastCompileQSeqToAigSeq qCdcBlinded failed"
+    let some gImplCdc := fastElabToAigerSeq nlCdc
+      | throwError "BioLivePioDividerThm: fastElabToAigerSeq nlCdc failed"
+    let (invCdc, invCntCdc, misCdc) := inferFlopPolarities gGoldCdc gImplCdc alCdc.flopPerm []
+    unless misCdc == 0 do
+      throwError "BioLivePioDividerThm: cdc_blinded simulation mismatch ({misCdc})"
+    let rmCdc ← IO.ofExcept <| buildSignedRMap alCdc.flopPerm invCdc []
+    let (cdcThm, cdcMode) ← Core.withCurrHeartbeats <| declareElabTraceEquivLive
+      `BioLivePioDividerThm.Live "cdcBlinded"
+      ``CdcBlindedIn.qtype ``CdcBlindedState.qtype ``CdcBlindedOut.qtype
+      ``qCdcBlinded ``qCdcBlinded_wf
+      qCdcBlinded nlCdc rmCdc
+    pure (cdcThm, cdcMode, invCntCdc)
   let tCdc ← IO.monoMsNow
   IO.println s!"BioLivePioDividerThm [cdc_blinded]: declared `{cdcThm}` \
 (9 FF, inv={invCntCdc}, mode={cdcMode.describe}, {tCdc - tParse} ms)"
   -- 4. Live theorem #2: `pio_divider0` (26 FF, single-clock clk) vs `qPioDivider`
-  let lowPio ← IO.ofExcept <| lowerBioSubmoduleFromDesign rawDesign classified "pio_divider0"
-    { tieDftZero := true, dropScanOuts := true, multiClock := false, rebuildIcg := false }
-  let regPio := disambiguateReportRegKeys lowPio.report
-  let alPio ← IO.ofExcept <| alignModule
-    PioDividerIn.qtype PioDividerState.qtype PioDividerOut.qtype
-    (pioDividerAlignSpec "pio_divider0")
-    lowPio.elabBase lowPio.domains lowPio.multiClock
-    lowPio.piBitKeysMsb lowPio.poBitKeysMsb regPio
-  let nlPio ← IO.ofExcept <|
-    reorderElabToGoldIo PioDividerIn.qtype PioDividerOut.qtype lowPio.elabNet alPio
-  let some gGoldPio := fastCompileQSeqToAigSeq qPioDivider
-    | throwError "BioLivePioDividerThm: fastCompileQSeqToAigSeq qPioDivider failed"
-  let some gImplPio := fastElabToAigerSeq nlPio
-    | throwError "BioLivePioDividerThm: fastElabToAigerSeq nlPio failed"
-  let (invPio, invCntPio, misPio) := inferFlopPolarities gGoldPio gImplPio alPio.flopPerm []
-  unless misPio == 0 do
-    throwError "BioLivePioDividerThm: pio_divider0 simulation mismatch ({misPio})"
-  let rmPio ← IO.ofExcept <| buildSignedRMap alPio.flopPerm invPio []
-  let (pioThm, pioMode) ← declareElabTraceEquivLive
-    `BioLivePioDividerThm.Live "pioDivider0"
-    ``PioDividerIn.qtype ``PioDividerState.qtype ``PioDividerOut.qtype
-    ``qPioDivider ``qPioDivider_wf
-    qPioDivider nlPio rmPio (shardSize := 2) (runInterpCheck := false)
+  let (pioThm, pioMode, invCntPio) ← Core.withCurrHeartbeats do
+    let lowPio ← IO.ofExcept <| lowerBioSubmoduleFromDesign rawDesign classified "pio_divider0"
+      { tieDftZero := true, dropScanOuts := true, multiClock := false, rebuildIcg := false }
+    let regPio := disambiguateReportRegKeys lowPio.report
+    let alPio ← IO.ofExcept <| alignModule
+      PioDividerIn.qtype PioDividerState.qtype PioDividerOut.qtype
+      (pioDividerAlignSpec "pio_divider0")
+      lowPio.elabBase lowPio.domains lowPio.multiClock
+      lowPio.piBitKeysMsb lowPio.poBitKeysMsb regPio
+    let nlPio ← IO.ofExcept <|
+      reorderElabToGoldIo PioDividerIn.qtype PioDividerOut.qtype lowPio.elabNet alPio
+    let some gGoldPio := fastCompileQSeqToAigSeq qPioDivider
+      | throwError "BioLivePioDividerThm: fastCompileQSeqToAigSeq qPioDivider failed"
+    let some gImplPio := fastElabToAigerSeq nlPio
+      | throwError "BioLivePioDividerThm: fastElabToAigerSeq nlPio failed"
+    let (invPio, invCntPio, misPio) := inferFlopPolarities gGoldPio gImplPio alPio.flopPerm []
+    unless misPio == 0 do
+      throwError "BioLivePioDividerThm: pio_divider0 simulation mismatch ({misPio})"
+    let rmPio ← IO.ofExcept <| buildSignedRMap alPio.flopPerm invPio []
+    let (pioThm, pioMode) ← Core.withCurrHeartbeats <| declareElabTraceEquivLive
+      `BioLivePioDividerThm.Live "pioDivider0"
+      ``PioDividerIn.qtype ``PioDividerState.qtype ``PioDividerOut.qtype
+      ``qPioDivider ``qPioDivider_wf
+      qPioDivider nlPio rmPio (shardSize := 2) (runInterpCheck := false)
+    pure (pioThm, pioMode, invCntPio)
   let tEnd ← IO.monoMsNow
   IO.println s!"BioLivePioDividerThm [pio_divider0]: declared `{pioThm}` \
 (26 FF, inv={invCntPio}, mode={pioMode.describe}, {tEnd - tCdc} ms, total={tEnd - t0} ms)"

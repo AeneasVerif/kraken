@@ -724,15 +724,17 @@ public def packInvMaskNat (inv : Array Bool) : Nat := Id.run do
     if inv[i]! then m := m ||| (1 <<< i)
   return m
 
-private def addDefChecked (nm : Name) (ty val : Lean.Expr) : MetaM Lean.Expr := do
-  addDecl <| .defnDecl
-    { name := nm, levelParams := [], type := ty, value := val
-    , hints := .abbrev, safety := .safe }
-  return mkConst nm
+private def addDefChecked (nm : Name) (ty val : Lean.Expr) : MetaM Lean.Expr :=
+  Core.withCurrHeartbeats do
+    addDecl <| .defnDecl
+      { name := nm, levelParams := [], type := ty, value := val
+      , hints := .abbrev, safety := .safe }
+    return mkConst nm
 
-private def addThmChecked (nm : Name) (ty val : Lean.Expr) : MetaM Lean.Expr := do
-  addDecl <| .thmDecl { name := nm, levelParams := [], type := ty, value := val }
-  return mkConst nm
+private def addThmChecked (nm : Name) (ty val : Lean.Expr) : MetaM Lean.Expr :=
+  Core.withCurrHeartbeats do
+    addDecl <| .thmDecl { name := nm, levelParams := [], type := ty, value := val }
+    return mkConst nm
 
 private initialize cachedCecFlatMod : IO.Ref (Option FlatModule) ← IO.mkRef none
 
@@ -904,9 +906,13 @@ public def declareElabTraceEquivLive {In State Out : QType}
     JitCecCore.auditStd3PlusNativeObs [thmName] 1
     return (thmName, .nativeObs)
   else
-    LeanQbe.T.Native.Std3Guard.ensureStd3ClosedOfType procE (mkConst ``NativeProc)
-    LeanQbe.T.Native.Std3Guard.ensureStd3ClosedOfType (mkConst ``cecInterpRealization)
-      (mkApp (mkConst ``InterpRealization) (mkConst ``cecUnit))
+    Core.withCurrHeartbeats <| LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``cecProc
+    Core.withCurrHeartbeats <| LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``cecInterpRealization
+    let s ← Core.withCurrHeartbeats <|
+      LeanQbe.T.Native.Std3Guard.ensureStd3ClosedOfTypeIn default procE (mkConst ``NativeProc)
+    let _ ← Core.withCurrHeartbeats <|
+      LeanQbe.T.Native.Std3Guard.ensureStd3ClosedOfTypeIn s (mkConst ``cecInterpRealization)
+        (mkApp (mkConst ``InterpRealization) (mkConst ``cecUnit))
     if runInterpCheck then
       let fm ← getCachedCecFlatMod
       let nOut := outsArr.size
