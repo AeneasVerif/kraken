@@ -7,62 +7,15 @@ module
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.LratBytes
 public import LeanQbe.T.Amd64.Examples.NativeGrindLinarith
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SFlat
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S01
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S03
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S05
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S06
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S09
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S10
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S11
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S12
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S13
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S14
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S15
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S16
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S17
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S18
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S19
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S20
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S21
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S22
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S23
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S24
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S25
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S26
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S27
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S28
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S29
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S30
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S31
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S32
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S33
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S34
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S35
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S36
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S37
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S38
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S39
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S40
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S41
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S42
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S43
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S44
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S45
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S46
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S47
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S48
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S49
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S50
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S51
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S52
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S53
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S54
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S55
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S56
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S57
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S58
-public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S59
+public import LeanQbe.T.Examples.Native.NativeCheckCoreExtFlat
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SBatch00
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SBatch01
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SBatch02
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SBatch03
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SBatch04
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SBatch05
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SBatch06
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SBatch07
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -80,6 +33,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Examples.NativeCheckCoreExt
 
 open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T.Examples.Native.NativeCheckCoreExtFlat
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.GrindCheckers.Linarith
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
