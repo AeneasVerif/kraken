@@ -559,15 +559,15 @@ theorem lkEnvDeclFullSegCert :
 @[expose] def lkEnvUpstreamCertSpecs : List SpecEntry :=
   [ ⟨"lk_up_is_ptr", [i64], [i32], lkUpIsPtrSpec, false⟩
   , ⟨"lk_up_name_hash", [i64], [i64], lkUpNameHashSpec, false⟩
-  , ⟨"lk_up_name_last_part_eq", [i64, i64], [i32], lkUpNameLastPartEqSpec, false⟩
-  , ⟨"lk_up_phashmap_find", [i64, i64], [i64], lkUpPHashMapFindSpec, false⟩
+  , ⟨"lk_up_name_last_part_eq", [i64, i64, i64], [i32], lkUpNameLastPartEqSpec, false⟩
+  , ⟨"lk_up_phashmap_find", [i64, i64, i64], [i64], lkUpPHashMapFindSpec, false⟩
   , ⟨"lk_up_trie_elem_key", [i64, i32], [i64], lkUpTrieElemKeySpec, false⟩
-  , ⟨"lk_up_trie_find_child", [i64, i64, i32], [i64], lkUpTrieFindChildSpec, false⟩
-  , ⟨"lk_up_ctrie_find", [i64, i64, i64], [i64], lkUpCTrieFindSpec, false⟩
-  , ⟨"lk_up_itree_find", [i64, i64, i64], [i64], lkUpITreeFindSpec, false⟩
+  , ⟨"lk_up_trie_find_child", [i64, i64, i64, i32], [i64], lkUpTrieFindChildSpec, false⟩
+  , ⟨"lk_up_ctrie_find", [i64, i64, i64, i64], [i64], lkUpCTrieFindSpec, false⟩
+  , ⟨"lk_up_itree_find", [i64, i64, i64, i64], [i64], lkUpITreeFindSpec, false⟩
   , ⟨"lk_up_name_ancestor", [i64, i64], [i64], lkUpNameAncestorSpec, false⟩
-  , ⟨"lk_up_ctrie_find_noalloc", [i64, i64, i64], [i64], lkUpCTrieFindNoallocSpec, false⟩
-  , ⟨"lk_up_itree_find_noalloc", [i64, i64, i64], [i64], lkUpITreeFindNoallocSpec, false⟩
+  , ⟨"lk_up_ctrie_find_noalloc", [i64, i64, i64, i64], [i64], lkUpCTrieFindNoallocSpec, false⟩
+  , ⟨"lk_up_itree_find_noalloc", [i64, i64, i64, i64], [i64], lkUpITreeFindNoallocSpec, false⟩
   , ⟨"lk_up_env_find", [i64, i64, i64], [i64], lkUpEnvFindSpec, false⟩
   , ⟨"lk_up_env_is_quot_init", [i64], [i32], lkUpEnvIsQuotInitSpec, false⟩
   , ⟨"lk_up_env_trust_level", [i64], [i32], lkUpEnvTrustLevelSpec, false⟩
