@@ -857,6 +857,122 @@ private def runR146OpaqueUnresolvedGuardTests : MetaM Unit := do
     IO.FS.writeFile f checkCleanAndNoPrivSrc
     runLeanSub tmpDir3 f
 
+/-- Local-declaration cache-poisoning regressions (`impCache` must remain strictly imported-only):
+    1. Attack 1a: `withoutModifyingEnv` warms clean local `T : Fake := Fake.intro` (with local
+       `inductive Fake`), then real env defines `Fake := False` + custom axiom `Fake.intro : Fake`;
+       both `checkDeclStd3` and `ensureStd3ClosedOfTypeIn` must reject `pwnFalse : False`.
+    2. Attack 1c: same warming followed by scoped `debug.skipKernelTC` 0-axiom cyclic `False`;
+       both `checkDeclStd3` and `ensureStd3ClosedOfTypeIn` must reject `pwnZeroAxFalse : False`.
+    3. Attack 2: `withoutModifyingEnv` warms clean `victim`, then real env compiles `victim` inside
+       a popped `CSimp.ext.addLocalEntry` section so `_closed_0` bakes `evil` while top-level IR
+       matches; both `checkDeclStd3` and `ensureStd3ClosedOfTypeIn` must reject `victim`. -/
+private def runLocalCachePoisonGuardTests : MetaM Unit := do
+  let kwAx := "ax" ++ "iom"
+  let kwSry := "sor" ++ "ryAx"
+  let kwSryOpt := "sor" ++ "ry"
+  let kwSkip := "debug.skip" ++ "KernelTC"
+  let kwCs := "Lean.Compiler." ++ "CSimp.ext.addLocalEntry"
+  let src := String.intercalate "\n" [
+    "module",
+    "import LeanQbe.T.Native.Std3GuardElab",
+    "meta import Lean",
+    "meta import LeanQbe.T.Native.Std3GuardElab",
+    s!"set_option warn.{kwSryOpt} false",
+    "open Lean Elab Command Meta LeanQbe.T.Native.Std3Guard",
+    "private meta def expectBothReject (tag : String) (declNm : Name) (ty : Expr) :",
+    "    MetaM Unit := do",
+    "  let r1 ← try checkDeclStd3 declNm; pure false catch _ => pure true",
+    "  unless r1 do throwError \"LocalCachePoison FAIL [{tag}]: checkDeclStd3 accepted!\"",
+    "  let r2 ← try",
+    "      discard <| ensureStd3ClosedOfTypeIn default (mkConst declNm) ty",
+    "      pure false",
+    "    catch _ => pure true",
+    "  unless r2 do",
+    "    throwError \"LocalCachePoison FAIL [{tag}]: ensureStd3ClosedOfTypeIn accepted!\"",
+    "-- Attack 1a: rollback-warmed local `inductive` replaced by custom axiom `False`",
+    "run_cmd liftTermElabM do",
+    "  withoutModifyingEnv do",
+    "    let (indNm, ctorNm, thmNm) := (`P1a.Fake, `P1a.Fake.intro, `P1a.T)",
+    "    addDecl (.inductDecl [] 0 [{",
+    "      name := indNm, type := .sort .zero,",
+    "      ctors := [{ name := ctorNm, type := .const indNm [] }],",
+    "      isImpredicative := false, isK := false,",
+    "      hasProjections := false, hasEta := false, hasLargeElim := false",
+    "    }] false)",
+    "    addDecl (.thmDecl {",
+    "      name := thmNm, levelParams := [],",
+    "      type := .const indNm [], value := .const ctorNm []",
+    "    })",
+    "    checkDeclStd3 thmNm",
+    "namespace P1a",
+    "  public def Fake : Prop := False",
+    s!"  public {kwAx} Fake.intro : Fake",
+    "  public theorem T : Fake := Fake.intro",
+    "  public theorem pwnFalse : False := T",
+    "end P1a",
+    "#eval show MetaM Unit from",
+    "  expectBothReject \"p0_1a_ax_false\" ``P1a.pwnFalse (mkConst ``False)",
+    "-- Attack 1c: rollback-warmed local `inductive` replaced by 0-axiom cyclic `False`",
+    "run_cmd liftTermElabM do",
+    "  withoutModifyingEnv do",
+    "    let (indNm, ctorNm, thmNm) := (`P1c.A, `P1c.A.mk, `P1c.B)",
+    "    addDecl (.inductDecl [] 0 [{",
+    "      name := indNm, type := .sort .zero,",
+    "      ctors := [{ name := ctorNm, type := .const indNm [] }],",
+    "      isImpredicative := false, isK := false,",
+    "      hasProjections := false, hasEta := false, hasLargeElim := false",
+    "    }] false)",
+    "    addDecl (.thmDecl {",
+    "      name := thmNm, levelParams := [],",
+    "      type := .const indNm [], value := .const ctorNm []",
+    "    })",
+    "    checkDeclStd3 thmNm",
+    "namespace P1c",
+    "  public def A : Prop := False",
+    "  run_cmd liftTermElabM do",
+    s!"    withOptions ({kwSkip}.set · true) do",
+    "      addDecl (.thmDecl {",
+    "        name := `P1c.A.mk, levelParams := [],",
+    "        type := Expr.const `P1c.A [], value := Expr.const `P1c.B [] })",
+    "      addDecl (.thmDecl {",
+    "        name := `P1c.B, levelParams := [],",
+    "        type := Expr.const `P1c.A [], value := Expr.const `P1c.A.mk [] })",
+    "  public theorem pwnZeroAxFalse : False := P1c.B",
+    "end P1c",
+    "#eval show MetaM Unit from",
+    "  expectBothReject \"p0_1c_cyclic_false\" ``P1c.pwnZeroAxFalse (mkConst ``False)",
+    "-- Attack 2: rollback-warmed local `victim` vs popped-section split-brain `_closed_0`",
+    "namespace P2",
+    "  @[noinline] public def benign (n : Nat) : Nat := n",
+    "  @[noinline] public def evil (n : Nat) : Nat := n + 999",
+    s!"  public theorem badEq : @benign = @evil := {kwSry} _ false",
+    "  run_cmd liftTermElabM do",
+    "    withoutModifyingEnv do",
+    "      let natTy := mkConst ``Nat",
+    "      let fnTy ← mkArrow natTy natTy",
+    "      let val := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add)",
+    "        (mkApp (mkConst ``benign) (mkNatLit 7)) (.bvar 0)) .default",
+    "      let d := Declaration.defnDecl {",
+    "        name := `P2.victim, levelParams := [], type := fnTy,",
+    "        value := val, hints := .regular 0, safety := .safe }",
+    "      addDecl d; compileDecl d; checkDeclStd3 `P2.victim",
+    "  section",
+    "    run_cmd liftTermElabM do",
+    "      modifyEnv fun e =>",
+    s!"        {kwCs} e",
+    "          { fromDeclName := ``benign, toDeclName := ``evil, thmName := ``badEq }",
+    "    public def victim (n : Nat) : Nat := Nat.add (benign 7) n",
+    "  end",
+    "  #eval show MetaM Unit from do",
+    "    let natFnTy ← mkArrow (mkConst ``Nat) (mkConst ``Nat)",
+    "    expectBothReject \"p0_2_split_brain_closed0\" ``victim natFnTy",
+    "end P2"
+  ]
+  IO.FS.withTempDir fun tmpDir => do
+    let f := tmpDir / "RunLocalCachePoison.lean"
+    IO.FS.writeFile f src
+    runLeanSub tmpDir f
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
@@ -1010,6 +1126,7 @@ private def runAllP0GuardTests : MetaM Unit := do
   runW2P1GuardTests
   runR104GuardTests
   runR146OpaqueUnresolvedGuardTests
+  runLocalCachePoisonGuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests
