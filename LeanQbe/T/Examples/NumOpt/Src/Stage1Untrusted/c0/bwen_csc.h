@@ -2781,6 +2781,8 @@ BWEN_FN bool bwen2_solve_core(const Bwen2Prob *prob, const Bwen2SolveCfg *cfg,
 
       bool use_ext = false;
       f64 d_best = d_r;
+      f64 a_best = a_r;
+      const f64 *v_best = st->v_r;
       if (has_ext) {
         f64 yt_e = bwen2_dense_dot(prob->y, st->theta_ext, n);
         f64 ee = bwen2_dense_dot(st->theta_ext, st->theta_ext, n);
@@ -2795,12 +2797,30 @@ BWEN_FN bool bwen2_solve_core(const Bwen2Prob *prob, const Bwen2SolveCfg *cfg,
         if (iv_is_finite(d_e) && d_e > d_r) {
           use_ext = true;
           d_best = d_e;
+          a_best = a_e;
+          v_best = v_ext;
         }
       }
 
       f64 p_cur = bwen2_fast_primal_obj(prob, st->beta, st->r);
-      f64 gap_est = p_cur - d_best;
-      if (gap_est < 0.0) { gap_est = 0.0; }
+      f64 raw_gap = p_cur - d_best;
+      /* R2 P1-3: if dual exceeds primal beyond rounding noise while screened,
+       * unscreen all columns so full dual feasibility is restored. */
+      if (any_screened && iv_is_finite(raw_gap) &&
+          raw_gap < -1e-11 * iv_max(1.0, iv_abs(p_cur))) {
+        j = 0ULL;
+        while (j < p) {
+          st->screen[j] = BWEN_SCREEN_ACTIVE;
+          j = j + 1ULL;
+        }
+        any_screened = false;
+        raw_gap = p_cur - d_r;
+        use_ext = false;
+        d_best = d_r;
+        a_best = a_r;
+        v_best = st->v_r;
+      }
+      f64 gap_est = (raw_gap > 0.0) ? raw_gap : 0.0;
 
       /* Direct single-pass certification when gap_est <= 2x tol */
       if (gap_est <= 2.0 * cfg->tol) {
@@ -2854,22 +2874,38 @@ BWEN_FN bool bwen2_solve_core(const Bwen2Prob *prob, const Bwen2SolveCfg *cfg,
         }
       }
 
-      /* Fast heuristic Gap-Safe screening using r (verified at final exit) */
-      if (cfg->enable_screen != 0u && pure_zero_conj &&
-          gap_est > 0.0 && a_r > 0.0) {
-        f64 rad = c0_f64_sqrt(2.0 * gap_est);
-        f64 rad_s = rad * (1.0 + 1e-6);
-        j = 0ULL;
-        while (j < p) {
-          if (st->screen[j] == BWEN_SCREEN_ACTIVE && st->beta[j] == 0.0) {
-            f64 vj_d = a_r * st->v_r[j];
-            f64 delta = st->col_norm_hi[j] * rad_s;
-            if (vj_d + delta < prob->lam_pos[j] &&
-                vj_d - delta > -prob->lam_neg[j]) {
-              st->screen[j] = BWEN_SCREEN_ZERO;
+      /* #12A + R2 P1-2/P1-3: Consistent extrapolated dual Gap-Safe CSC
+       * screening (LASSO + Elastic-Net rho > 0 + one-sided box guards).
+       * When any_screened is true, a_e was not clamped on screened cols, so
+       * screen conservatively with (a_r, v_r, p_cur - d_r) instead of theta_ext. */
+      if (cfg->enable_screen != 0u) {
+        bool scr_ext = use_ext && !any_screened;
+        f64 scr_a = scr_ext ? a_best : a_r;
+        const f64 *scr_v = scr_ext ? v_best : st->v_r;
+        f64 scr_gap = scr_ext ? gap_est : (p_cur - d_r);
+        if (iv_is_finite(scr_gap) && scr_gap > 0.0 && scr_a > 0.0) {
+          f64 pad = 1e-12 * iv_max(1.0, iv_abs(p_cur));
+          f64 rad_s = c0_f64_sqrt(2.0 * (scr_gap + pad)) * 1.002 + 1e-12;
+          j = 0ULL;
+          while (j < p) {
+            if (st->screen[j] == BWEN_SCREEN_ACTIVE &&
+                prob->lo[j] <= 0.0 && 0.0 <= prob->hi[j]) {
+              f64 vj_d = scr_a * scr_v[j];
+              f64 delta = st->col_norm_hi[j] * rad_s;
+              if ((vj_d + delta < prob->lam_pos[j] || prob->hi[j] <= 0.0) &&
+                  (vj_d - delta > -prob->lam_neg[j] || prob->lo[j] >= 0.0)) {
+                st->screen[j] = BWEN_SCREEN_ZERO;
+                if (st->beta[j] != 0.0) {
+                  u64 c0 = prob->col_ptr[j];
+                  u64 m = prob->col_ptr[j + 1ULL] - c0;
+                  bwen2_fast_axpy_csc(st->r, prob->row_idx + c0,
+                                      prob->vals + c0, st->beta[j], m);
+                  st->beta[j] = 0.0;
+                }
+              }
             }
+            j = j + 1ULL;
           }
-          j = j + 1ULL;
         }
       }
 
@@ -3095,6 +3131,10 @@ BWEN_FN u64 bwen2_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
     u64 fm = bwen_rd_u64(aux_buf, 16ULL);
     cfg->dual_extrap = ((fm & 0xFFULL) != 0ULL) ? 1u : 0u;
     cfg->enable_screen = ((fm & 0x100ULL) == 0ULL) ? 1u : 0u;
+    if ((fm & 0x400ULL) != 0ULL && iv_is_finite(cfg->tol) && cfg->tol > 0.0) {
+      f64 hy = 0.5 * bwen2_dense_dot(prob->y, prob->y, n);
+      if (iv_is_finite(hy) && hy > 1.0) { cfg->tol = cfg->tol * hy; }
+    }
     u32 cf = (u32)((fm >> 16ULL) & 0xFFFFULL);
     if (cf > 0u) { cfg->check_freq = cf; }
   }
