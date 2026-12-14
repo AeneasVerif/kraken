@@ -13,6 +13,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Shared Helpers, `u32`/`u64` Work-Array Aliasing & Invariants (`Proofs.Congruence.Basic`)
@@ -48,7 +50,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 /-! ## 1. Array Footprint `Nodup`, `length`, and Subset Lemmas -/
 
 public theorem congMergeArrs_nodup : congMergeArrs.Nodup := by decide
-private theorem congMarkTrailArrs_nodup : congMarkTrailArrs.Nodup := by decide
 public theorem congUnitFoldArrs_nodup : congUnitFoldArrs.Nodup := by decide
 public theorem congEquivFoldArrs_nodup : congEquivFoldArrs.Nodup := by decide
 public theorem congHasClauseKArrs_nodup : congHasClauseKArrs.Nodup := by decide
@@ -60,15 +61,10 @@ public theorem congExtractAndArrs_nodup : congExtractAndArrs.Nodup := by decide
 public theorem congExtractGatesArrs_nodup : congExtractGatesArrs.Nodup := by decide
 public theorem congMatchAndArrs_nodup : congMatchAndArrs.Nodup := by decide
 public theorem congMatchXorArrs_nodup : congMatchXorArrs.Nodup := by decide
-private theorem congEnqVarArrs_nodup : congEnqVarArrs.Nodup := by decide
 public theorem congEvalEquivArrs_nodup : congEvalEquivArrs.Nodup := by decide
 public theorem congHtRemoveArrs_nodup : congHtRemoveArrs.Nodup := by decide
-private theorem congSaveClearBinsArrs_nodup : congSaveClearBinsArrs.Nodup := by decide
-private theorem congRestoreBinsArrs_nodup : congRestoreBinsArrs.Nodup := by decide
 public theorem congEvalGateArrs_nodup : congEvalGateArrs.Nodup := by decide
 public theorem congFwdSubsumeArrs_nodup : congFwdSubsumeArrs.Nodup := by decide
-private theorem congCopyCondbinArrs_nodup : congCopyCondbinArrs.Nodup := by decide
-private theorem congExtractItesArrs_nodup : congExtractItesArrs.Nodup := by decide
 public theorem congAllArrs_nodup : congAllArrs.Nodup := by decide
 
 public theorem congMarkTrailArrs_sub_unitFold : congMarkTrailArrs ⊆ congUnitFoldArrs := by decide
@@ -94,12 +90,6 @@ public theorem congEvalEquivArrs_sub_evalGate :
     congEvalEquivArrs ⊆ congEvalGateArrs := by decide
 public theorem congHtRemoveArrs_sub_evalGate :
     congHtRemoveArrs ⊆ congEvalGateArrs := by decide
-private theorem congSaveClearBinsArrs_sub_all :
-    congSaveClearBinsArrs ⊆ congAllArrs := by decide
-private theorem congRestoreBinsArrs_sub_all :
-    congRestoreBinsArrs ⊆ congAllArrs := by decide
-private theorem congEquivFoldArrs_sub_findUnits :
-    congEquivFoldArrs ⊆ congFindUnitsArrs := by decide
 public theorem congCountBinsArrs_sub_extractGates :
     congCountBinsArrs ⊆ congExtractGatesArrs := by decide
 public theorem congExtractAndArrs_sub_extractGates :
@@ -109,16 +99,13 @@ public theorem congHasClauseKArrs_sub_extractGates :
 public theorem congExtractXorKArrs_sub_extractGates :
     congExtractXorKArrs ⊆ congExtractGatesArrs := by decide
 public theorem congUnitFoldArrs_sub_evalGate : congUnitFoldArrs ⊆ congEvalGateArrs := by decide
-private theorem congEquivFoldArrs_sub_evalGate : congEquivFoldArrs ⊆ congEvalGateArrs := by decide
 public theorem congMatchAndArrs_sub_evalGate : congMatchAndArrs ⊆ congEvalGateArrs := by decide
 public theorem congMatchXorArrs_sub_evalGate : congMatchXorArrs ⊆ congEvalGateArrs := by decide
-private theorem congEnqVarArrs_sub_evalGate : congEnqVarArrs ⊆ congEvalGateArrs := by decide
 public theorem addBinArrs_sub_evalGate : addBinArrs ⊆ congEvalGateArrs := by decide
 public theorem densePropArrs_sub_evalGate : densePropArrs ⊆ congEvalGateArrs := by decide
 public theorem assignUnitArrs_sub_fwdSubsume : assignUnitArrs ⊆ congFwdSubsumeArrs := by decide
 public theorem watchPushArrs_sub_fwdSubsume : watchPushArrs ⊆ congFwdSubsumeArrs := by decide
 public theorem densePropArrs_sub_fwdSubsume : densePropArrs ⊆ congFwdSubsumeArrs := by decide
-private theorem watchPushArrs_sub_extractItes : watchPushArrs ⊆ congExtractItesArrs := by decide
 public theorem congCopyCondbinArrs_sub_extractItes :
     congCopyCondbinArrs ⊆ congExtractItesArrs := by decide
 public theorem congExtractBinsArrs_sub_all : congExtractBinsArrs ⊆ congAllArrs := by decide
@@ -229,9 +216,6 @@ public theorem cg_congValsSound_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
       (Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le (l ^^^ 1) hlt h1))
     simpa [Nat.div_eq_of_lt] using hs
 
-private theorem cg_congLitMarksClear_mono {mv : Nat} {lm : List (BitVec 8)}
-    (h : CongLitMarksClear mv lm) : ∀ l < 2 * mv, lm[l]?.getD 0#8 = 0#8 := h
-
 public theorem cg_congDenseCore_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} (hd : CongDenseCore F0 F_cur h vs)
     (hc : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
@@ -273,74 +257,20 @@ public theorem cg_watchBounds_of_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-! ## 4. Pure `BitVec`, Literal Parity, Entailment & Arena Helpers -/
 
-private theorem cg_bv8_sgt0_iff {v : BitVec 8}
-    (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) : (0#8 : BitVec 8).slt v = true ↔ v = 1#8 := by
-  rcases hdom with rfl | rfl | rfl <;> decide
-
 public theorem cg_bv8_slt0_iff {v : BitVec 8}
     (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) : v.slt 0#8 = true ↔ v = 0xFF#8 := by
   rcases hdom with rfl | rfl | rfl <;> decide
 
-private theorem cg_bv8_ne0_not_sgt0_eqff {v : BitVec 8}
-    (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) (hne0 : v ≠ 0#8)
-    (hnsgt : ¬ (0#8 : BitVec 8).slt v = true) : v = 0xFF#8 := by
-  rcases hdom with rfl | rfl | rfl
-  · exact absurd rfl hne0
-  · exact absurd (by decide) hnsgt
-  · rfl
-
 public theorem cg_bv32_and_not1_toNat (x : BitVec 32) :
     (x &&& ~~~1#32).toNat = 2 * (x.toNat / 2) := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [BitVec.toNat_and, Nat.testBit_and]
-  cases i with
-  | zero => simp
-  | succ k =>
-    by_cases hk : k + 1 < 32
-    · have hall : ∀ j < 32, 0 < j → (~~~1#32 : BitVec 32).toNat.testBit j = true := by decide
-      rw [hall (k + 1) hk (by omega), Bool.and_true, Nat.testBit_succ, Nat.testBit_succ]
-      congr 1; omega
-    · have hx : x.toNat < 2 ^ (k + 1) :=
-        Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by omega) (by omega))
-      have h2 : 2 * (x.toNat / 2) < 2 ^ (k + 1) := by omega
-      have htx : x.toNat.testBit (k + 1) = false := by
-        rw [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hx]; rfl
-      have ht2 : (2 * (x.toNat / 2)).testBit (k + 1) = false := by
-        rw [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt h2]; rfl
-      rw [htx, ht2, Bool.false_and]
+  wnf_bv
 
 public theorem cg_bv32_even_or_bit_toNat (y b : BitVec 32) :
     ((y &&& ~~~1#32) ||| (b &&& 1#32)).toNat = 2 * (y.toNat / 2) + b.toNat % 2 := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [BitVec.toNat_or, Nat.testBit_or, cg_bv32_and_not1_toNat, BitVec.toNat_and, Nat.testBit_and]
-  cases i with
-  | zero =>
-    have h1 : (1#32 : BitVec 32).toNat.testBit 0 = true := by decide
-    rw [h1, Bool.and_true, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero]
-    rcases Nat.mod_two_eq_zero_or_one b.toNat with hb | hb <;> simp [hb] <;> omega
-  | succ k =>
-    have h0 : (1#32 : BitVec 32).toNat.testBit (k + 1) = false := by
-      rw [show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.testBit, Nat.shiftRight_eq_div_pow,
-        Nat.div_eq_of_lt (Nat.lt_of_lt_of_le (by omega) (Nat.pow_le_pow_right (by omega)
-          (by omega : 1 ≤ k + 1)))]
-      rfl
-    rw [h0, Bool.and_false, Bool.or_false, Nat.testBit_succ, Nat.testBit_succ]
-    congr 1; omega
+  wnf_bv
 
 public theorem cg_bv32_xor1_eq_litNeg (x : BitVec 32) : (x ^^^ 1#32).toNat = litNeg x.toNat := by
   simp [litNeg, BitVec.toNat_xor]
-
-private theorem cg_bv32_lt_and_ne_xor1_div_lt {ra rb : BitVec 32} (hlt : ra.toNat < rb.toNat)
-    (hne : ra ≠ rb ^^^ 1#32) :
-    ra.toNat / 2 < rb.toNat / 2 ∧ (ra ^^^ 1#32).toNat < (rb ^^^ 1#32).toNat := by
-  have hdiv_ne : ra.toNat / 2 ≠ rb.toNat / 2 := by
-    intro hd
-    rcases (litVar_eq_iff ra.toNat rb.toNat).mp hd with h1 | h2
-    · omega
-    · apply hne; apply BitVec.eq_of_toNat_eq; simpa [litNeg, BitVec.toNat_xor] using h2
-  refine ⟨by omega, ?_⟩
-  rw [cg_bv32_xor1_eq_litNeg, cg_bv32_xor1_eq_litNeg, litNeg_eq, litNeg_eq]
-  split <;> split <;> omega
 
 public theorem cg_entails_eval_true {f : CNF Nat} {l : Nat}
     (h : f.EntailsClause (cnfClause [l])) {α : Nat → Bool} (hα : f.Sat α) :
@@ -415,23 +345,6 @@ public theorem cg_slice_pop_step {F_cur : List (List Nat)} {cv alen : Nat}
     | empty => omega
     | bin hp hf _ _ hent hrest => exact ⟨_, hp, Or.inl ⟨hf, hent, hrest⟩⟩
     | occ hp hp1 hf _ _ href hrest => exact ⟨_, hp, Or.inr ⟨hf, by omega, _, hp1, href, hrest⟩⟩
-
-private theorem cg_bin_subsumes_unass {F_cur : List (List Nat)} {cv : Nat} {vals : List (BitVec 8)}
-    (hvs : CongValsSound F_cur cv vals) {a b : Nat} {unass : List Nat}
-    (hb_lt : b < 2 * cv) (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [a, b]))
-    (ha_in : a ∈ unass) (hb_cov : vals[b]?.getD 0#8 = 0xFF#8 ∨ b ∈ unass) :
-    (cnfOfClauses F_cur).EntailsClause (cnfClause unass) := by
-  refine cg_entails_of_eval_mem fun α hα => ?_
-  have hs := (clauseEvalVal_iff α _).mpr ((CNF.entails_clause_def.mp hent) α hα)
-  rw [clauseEvalVal] at hs
-  simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true] at hs
-  rcases hs with ha_t | hb_t
-  · exact ⟨a, ha_in, ha_t⟩
-  · rcases hb_cov with hff | hb_in
-    · exfalso
-      have hf := cg_entails_neg_eval_false (hvs.false_sound b hb_lt hff) hα
-      rw [hb_t] at hf; cases hf
-    · exact ⟨b, hb_in, hb_t⟩
 
 private theorem cg_not_mem_erase_of_nodup {α : Type _} [BEq α] [LawfulBEq α] {a : α} :
     ∀ {xs : List α}, xs.Nodup → a ∉ xs.erase a
