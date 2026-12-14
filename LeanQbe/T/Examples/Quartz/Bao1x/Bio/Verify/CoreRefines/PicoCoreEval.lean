@@ -42,7 +42,7 @@ public section
 /-! ## 1. Pure Evaluators for `MemIf`, `Fsm`, and Top-Level `Core` -/
 
 /-- Pure Lean evaluator for `MemIf.memCombFn`. -/
-@[expose] def memCombEval (inp : MemCombIn) : MemCombOut :=
+@[expose] noncomputable def memCombEval (inp : MemCombIn) : MemCombOut :=
   let rstn := inp.resetn != 0#1
   let m := inp.mem
   let op1 := inp.reg_op1
