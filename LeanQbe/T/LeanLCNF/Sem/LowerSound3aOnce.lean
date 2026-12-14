@@ -6,6 +6,7 @@ public import LeanQbe.T.LeanLCNF.Sem.LowerSound3a
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
 import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # Global Once-Cell & Persistent Object Preservation (`LowerSound3aOnce`)
@@ -648,37 +649,35 @@ private theorem hStringPosBody_globalsPres {σ : HState} {k : Nat} (hk : k < σ.
         (mem_eraseIdx_of_ne σ.objs hk ho heq) ho0)
   · rw [ite_eq_right hinc]; exact GlobalsPres.refl σ
 
-local macro "gp_globals_pres" : tactic =>
-  `(tactic| ns_globals_pres_with
-    [hDec1_globalsPres, hDec1_natBits_globalsPres] ;
-    [natArithPost_sub, natBitsPost_sub] ;
-    [GlobalsPres.refl, globalsPres_incObjList, hStringPosBody_globalsPres,
-     GlobalsPres.of_preservesMeta_cons, globalsPres_of_preservesMetaExceptBaEmpty_cons,
-     globalsPres_cons_mem, GlobalsPres.of_preservesMeta_sub, globalsPres_dec,
-     globalsPres_cons_dec, globalsPres_append_dec, globalsPres_cons_dec_incElems,
-     globalsPres_append_dec_incElems, baSetPres_globalsPres, hArrayReplicateBody_globalsPres,
-     hStringAppendBody_globalsPres, hArrayPushSwapBody_globalsPres, hArraySetBody_globalsPres,
-     hArrayPopBody_globalsPres])
+local fc_recipe! gpPres := "ns_globals_pres_with
+  [hDec1_globalsPres, hDec1_natBits_globalsPres] ; [natArithPost_sub, natBitsPost_sub] ;
+  [GlobalsPres.refl, globalsPres_incObjList, hStringPosBody_globalsPres,
+   GlobalsPres.of_preservesMeta_cons, globalsPres_of_preservesMetaExceptBaEmpty_cons,
+   globalsPres_cons_mem, GlobalsPres.of_preservesMeta_sub, globalsPres_dec,
+   globalsPres_cons_dec, globalsPres_append_dec, globalsPres_cons_dec_incElems,
+   globalsPres_append_dec_incElems, baSetPres_globalsPres, hArrayReplicateBody_globalsPres,
+   hStringAppendBody_globalsPres, hArrayPushSwapBody_globalsPres, hArraySetBody_globalsPres,
+   hArrayPopBody_globalsPres]"
 
 private theorem hNatBitsSlowWp_globalsPres {rt : BitVec 64} {op : Nat} {a b : BitVec 64}
     {resW : Nat} {K : HPost} {σ : HState} (h : HNatBitsSlowWp rt op a b resW K σ) :
     HNatBitsSlowWp rt op a b resW (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hNatArithSlowWp_globalsPres {rt : BitVec 64} {op : Nat} {a b : BitVec 64}
     {resW : Nat} {K : HPost} {σ : HState} (h : HNatArithSlowWp rt op a b resW K σ) :
     HNatArithSlowWp rt op a b resW (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hNatReprFastWp_globalsPres {n : BitVec 64} {K : HPost} {X : HXPost} {σ : HState}
     (h : HNatReprFastWp n K X σ) :
     HNatReprFastWp n (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hUintOfNatWp_globalsPres {rt : BitVec 64} {w : Nat} {wa : Word} {decAfter : Bool}
     {K : HPost} {σ : HState} (h : HUintOfNatWp rt w wa decAfter K σ) :
     HUintOfNatWp rt w wa decAfter (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem ite_bool_opt_ne' {α : Type} {c : Bool} {v : α} {r : Option α} {t : α}
     (hr : r ≠ some t) (hv : v ≠ t) : (if c = true then some v else r) ≠ some t := by
@@ -720,7 +719,7 @@ private theorem hNatPrimWp_globalsPres {rt : BitVec 64} {op : String} {as : List
         revert ht
         repeat apply ite_bool_opt_ne'
         all_goals (intro hc; cases hc)
-      · unfold HNatPrimOpWp at h ⊢; dsimp only [NatPrimOp.slowInfo?] at h ⊢; gp_globals_pres
+      · unfold HNatPrimOpWp at h ⊢; dsimp only [NatPrimOp.slowInfo?] at h ⊢; frecipe gpPres
     | some info =>
       rcases info with ⟨code, resW, isBits⟩
       rcases as with _ | ⟨wa, _ | ⟨wb, _ | _⟩⟩ <;>
@@ -745,7 +744,7 @@ private theorem hUintPrimWp_globalsPres {rt : BitVec 64} {w : Nat} {op : String}
   unfold HUintPrimWp at h ⊢
   cases hp : uintPure? w op as with
   | some _ => rw [hp] at h; exact ⟨GlobalsPres.refl σ, h⟩
-  | none => rw [hp] at h; gp_globals_pres
+  | none => rw [hp] at h; frecipe gpPres
 
 private theorem forall5_globals_sub {σ : HState} {rt : BitVec 64} {w : Nat}
     {f : Nat} {P4 : BitVec 64 → List LcnfObj → Prop} {K : HPost}
@@ -817,7 +816,7 @@ private theorem hIntMulDivWp_globalsPres {rt : BitVec 64} {code : Nat}
     {a b : BitVec 64} {resW : Nat} {K : HPost} {σ : HState}
     (h : HIntMulDivWp rt code a b resW K σ) :
     HIntMulDivWp rt code a b resW (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hIntPrimWp_globalsPres {rt : BitVec 64} {op : String} {as : List Word}
     {K : HPost} {σ : HState} (hnot : op ≠ "negSucc")
@@ -873,7 +872,7 @@ private theorem hCharOfNatAux_globalsPres {rt : BitVec 64} {wn : Word} {K : HPos
     HUintOfNatWp rt 64 wn false
       (fun r σ' => match r.toWidth 32 with
         | some r' => GlobalsPres σ σ' ∧ K r' σ' | none => False) σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hCharPrimWp_globalsPres {rt : BitVec 64} {op : String} {as : List Word}
     {K : HPost} {σ : HState} (h : HCharPrimWp rt op as K σ) :
@@ -884,8 +883,8 @@ private theorem hCharPrimWp_globalsPres {rt : BitVec 64} {op : String} {as : Lis
   | some tag =>
     rw [ht] at h; try dsimp only at h ⊢
     rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> (cases tag <;> try exact False.elim h)
-    · unfold HCharPrimOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
-    · unfold HCharPrimOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
+    · unfold HCharPrimOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
+    · unfold HCharPrimOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
     · exact hCharOfNatAux_globalsPres h
 
 private theorem hInt64PrimWp_globalsPres {rt : BitVec 64} {op : String} {as : List Word}
@@ -926,12 +925,12 @@ private theorem hInt64PrimWp_globalsPres {rt : BitVec 64} {op : String} {as : Li
 private theorem hArraySetWp_globalsPres {arr idx v : BitVec 64} {K : HPost} {σ : HState}
     (h : HArraySetWp arr idx v K σ) :
     HArraySetWp arr idx v (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hArrayUsetWp_globalsPres {arr idx v : BitVec 64} {K : HPost} {σ : HState}
     (h : HArrayUsetWp arr idx v K σ) :
     HArrayUsetWp arr idx v (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hArrayPrimWp_globalsPres {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HArrayPrimWp op as K X σ) :
@@ -950,32 +949,32 @@ private theorem hArrayPrimWp_globalsPres {op : String} {as : List Word}
         | (cases h1 : w1.toBV64? <;> cases h2 : w2.toBV64? <;> cases h3 : w3.toBV64? <;>
              rw [h1, h2, h3] at h <;>
              first | exact False.elim h | exact hArraySetWp_globalsPres h)
-        | gp_globals_pres
+        | frecipe gpPres
 
 private theorem hArrMkBody_globalsPres {wlist : Word} {K : HPost} {X : HXPost} {σ : HState}
     (h : hArrMkBody wlist K X σ) :
     hArrMkBody wlist (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hArrToListBody_globalsPres {wa : Word} {K : HPost} {σ : HState}
     (h : hArrToListBody wa K σ) :
     hArrToListBody wa (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hArrReplicateBody_globalsPres {wn wv : Word} {K : HPost} {X : HXPost} {σ : HState}
     (h : hArrReplicateBody wn wv K X σ) :
     hArrReplicateBody wn wv (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hArrPopBody_globalsPres {wa : Word} {K : HPost} {σ : HState}
     (h : hArrPopBody wa K σ) :
     hArrPopBody wa (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hArrSwapBody_globalsPres {cb : Bool} {wa wi wj : Word} {K : HPost} {X : HXPost}
     {σ : HState} (h : hArrSwapBody cb wa wi wj K X σ) :
     hArrSwapBody cb wa wi wj (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hArrayPrimExtWp_globalsPres {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HArrayPrimExtWp op as K X σ) :
@@ -995,8 +994,8 @@ private theorem hArrayPrimExtWp_globalsPres {op : String} {as : List Word}
         (as := [Word.i64 1#64, Word.i64 1#64, w1, w2]) h
     · exact hArrayPrimWp_globalsPres (op := "get!InternalBorrowed")
         (as := [Word.i64 1#64, Word.i64 1#64, w1, w2]) h
-    · unfold HArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
-    · unfold HArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
+    · unfold HArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
+    · unfold HArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
     · exact hArrSwapBody_globalsPres h
     · unfold HArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢
       cases h1 : w1.toBV64? <;> cases h2 : w2.toBV64? <;> cases h3 : w3.toBV64? <;>
@@ -1013,22 +1012,22 @@ private theorem hByteArrayPrimWp_globalsPres {op : String} {as : List Word}
     rw [ht] at h; try dsimp only at h ⊢
     rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;>
       (cases tag <;> try exact False.elim h)
-    all_goals unfold HByteArrayPrimOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
+    all_goals unfold HByteArrayPrimOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
 
 private theorem hBaMkBody_globalsPres {wa : Word} {K : HPost} {σ : HState}
     (h : hBaMkBody wa K σ) :
     hBaMkBody wa (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hBaDataBody_globalsPres {wba : Word} {K : HPost} {X : HXPost} {σ : HState}
     (h : hBaDataBody wba K X σ) :
     hBaDataBody wba (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hBaSetBody_globalsPres {ub : BitVec 64} {wba wi wb : Word} {K : HPost} {σ : HState}
     (h : hBaSetBody ub wba wi wb K σ) :
     hBaSetBody ub wba wi wb (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hByteArrayPrimExtWp_globalsPres {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HByteArrayPrimExtWp op as K X σ) :
@@ -1040,14 +1039,14 @@ private theorem hByteArrayPrimExtWp_globalsPres {op : String} {as : List Word}
     rw [ht] at h; try dsimp only at h ⊢
     rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;>
       (cases tag <;> try exact False.elim h)
-    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
-    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
+    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
+    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
     · exact hBaMkBody_globalsPres h
     · exact hBaDataBody_globalsPres h
-    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
-    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
-    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
-    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
+    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
+    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
+    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
+    · unfold HByteArrayPrimExtOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
     · exact hBaSetBody_globalsPres h
     · exact hBaSetBody_globalsPres h
     · exact hBaSetBody_globalsPres h
@@ -1055,7 +1054,7 @@ private theorem hByteArrayPrimExtWp_globalsPres {op : String} {as : List Word}
 private theorem hStringAppendWp_globalsPres {s1 s2 : BitVec 64} {K : HPost} {X : HXPost}
     {σ : HState} (h : HStringAppendWp s1 s2 K X σ) :
     HStringAppendWp s1 s2 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hStringPrimWp_globalsPres {parts : List String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HStringPrimWp parts as K X σ) :
@@ -1066,40 +1065,40 @@ private theorem hStringPrimWp_globalsPres {parts : List String} {as : List Word}
   | some tag =>
     rw [ht] at h; try dsimp only at h ⊢
     rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> (cases tag <;> try exact False.elim h)
-    · unfold HStringPrimOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
-    · unfold HStringPrimOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
+    · unfold HStringPrimOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
+    · unfold HStringPrimOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
     · exact ⟨h.1, GlobalsPres.refl σ, h.2⟩
     · unfold HStringPrimOpWp at h ⊢; dsimp only at h ⊢
       cases h1 : w0.toBV64? <;> cases h2 : w1.toBV64? <;> rw [h1, h2] at h <;>
         first | exact False.elim h | exact hStringAppendWp_globalsPres h
-    · unfold HStringPrimOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
-    · unfold HStringPrimOpWp at h ⊢; dsimp only at h ⊢; gp_globals_pres
+    · unfold HStringPrimOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
+    · unfold HStringPrimOpWp at h ⊢; dsimp only at h ⊢; frecipe gpPres
 
 private theorem hStringPosOp_globalsPres {op : BitVec 64} {rw : Nat} {ws wi we : Word}
     {K : HPost} {X : HXPost} {σ : HState}
     (h : hStrPosOpBody op rw ws wi we K X σ) :
     hStrPosOpBody op rw ws wi we (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hStrToList_globalsPres {w0 : Word} {K : HPost} {σ : HState}
     (h : hStrToListBody w0 K σ) :
     hStrToListBody w0 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hStrOfList_globalsPres {w0 : Word} {K : HPost} {X : HXPost} {σ : HState}
     (h : hStrOfListBody w0 K X σ) :
     hStrOfListBody w0 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hStrPush_globalsPres {w0 w1 : Word} {K : HPost} {X : HXPost} {σ : HState}
     (h : hStrPushBody w0 w1 K X σ) :
     hStrPushBody w0 w1 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hStrCompare_globalsPres {w0 w1 : Word} {K : HPost} {σ : HState}
     (h : hStrCompareBody w0 w1 K σ) :
     hStrCompareBody w0 w1 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
-  gp_globals_pres
+  frecipe gpPres
 
 private theorem hStringPrimExtWp_globalsPres {parts : List String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HStringPrimExtWp parts as K X σ) :
