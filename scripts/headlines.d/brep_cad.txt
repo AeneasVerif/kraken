@@ -42,6 +42,10 @@ LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples LeanQbe.T.Examples.BRep.Query
 LeanQbe.T.Examples.BRep.Query.Proofs.DecomposeSound LeanQbe.T.Examples.BRep.Query.Proofs.wp_theSolve_decompose_iff
 LeanQbe.T.Examples.BRep.Query.Proofs.BarrierTheory LeanQbe.T.Examples.BRep.Query.Proofs.paramResultant_bezout
 LeanQbe.T.Examples.BRep.Query.Proofs.BarrierTheory LeanQbe.T.Examples.BRep.Query.Proofs.barrierOk_of_quad_unique_selection
+LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02 LeanQbe.T.Examples.BRep.Query.Proofs.truss3Radical_theSolve_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02 LeanQbe.T.Examples.BRep.Query.Proofs.apollonius_theSolve_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02 LeanQbe.T.Examples.BRep.Query.Proofs.pentagon_theSolve_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02 LeanQbe.T.Examples.BRep.Query.Proofs.tripod_decompose_wp_sound
 
 # Closed dual-arch Amd64 + Arm64 byteSem realizations & lifted end-to-end soundness theorems
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.brepPureGprFullReal
