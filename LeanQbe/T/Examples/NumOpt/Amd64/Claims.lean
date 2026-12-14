@@ -39,8 +39,8 @@ in `NumOpt` (`0` `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`)
    - `solverReal` (`bwenVerifiedSolverImg`, `58` fns, exporting `bwen_verified_solve_arena`)
    - `l0SolverReal` (`bwenL0VerifiedSolverImg`, `55` fns, exporting `bwen_l0_verified_solve_arena`)
    - `l0CardSolverReal` (`bwenL0CardSolverImg`, `55` fns, exporting `bwen_l0_card_*_arena`)
-   - `l0CardCheckerReal` (`bwenL0CardCheckerImg`, `37` fns, `L0C1` proof-tree checker)
-   - `l0CardCheckerAvx512Real` (`bwenL0CardCheckerAvx512Img`, `39` fns, EVEX-512 `v8f64` `L0C1`)
+   - `l0CardCheckerReal` (`bwenL0CardCheckerImg`, `42` fns, `L0C1` proof-tree checker)
+   - `l0CardCheckerAvx512Real` (`bwenL0CardCheckerAvx512Img`, `44` fns, EVEX-512 `v8f64` `L0C1`)
 2. **Primary Universal Omnisemantic Total `Wp` (`img.Spec byteSem` + Unfolded
    `Eventually (byteStep1 img baseAddr)`) over EVERY `[ArchimedeanField R]`**:
    - **Convex Solver (`bwenVerifiedSolverImg`)**:
@@ -48,8 +48,8 @@ in `NumOpt` (`0` `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`)
      `[ArchimedeanField R]` `tol`-optimality + sharp primal distance `ρMin * ‖βR - β*‖₂² ≤ 2 * tol`
      + Gap-Safe `screen[p]` soundness), `solver_tier2_wp_certified_archimedean` (Tier-2
      `ELITIST_L12`/`GROUP_SGL`/mixes), `solver_coercive_enet_wp_archimedean` &
-     `solver_coercive_lasso_wp_archimedean` (unconstrained `[-∞, +∞]^p` `[ArchimedeanField R]`
-     optimality).
+     `solver_coercive_lasso_wp_archimedean` (finite coercive box `[-M_sub, M_sub]^p ⊆ [lo, hi]^p`
+     certifying unconstrained `[-∞, +∞]^p` `[ArchimedeanField R]` optimality).
    - **Exact `L0` Solver (`CR-2`, `bwenL0VerifiedSolverImg`)**:
      `l0_wp_global_opt_archimedean`, `l0_wp_rho0_box_archimedean`, `l0_wp_rsc_archimedean`, and
      `l0_wp_coercive_unbounded_archimedean`.
@@ -81,6 +81,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Tier2Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.DualShard.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
@@ -750,9 +751,10 @@ public theorem solver_tier2_wp_certified_archimedean (workLen outLen : Nat)
   dsimp only at hO; rw [hO] at hro
   exact ⟨hpc, hcal, hsp, hrc, outBs, betaWs, hro, hbl, hbb, hfin, hArch⟩
 
-/-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually byteStep1`) — Coercive
-Unbounded (`[-∞, +∞]^p`) Elastic Net Convergence & Sharp Primal Distance over EVERY
-`[ArchimedeanField R]` (`<= std3`, ZERO box constraint on `β'`, ZERO `hRun`):** -/
+/-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually byteStep1`) — Finite Coercive
+Box `[-M_sub, M_sub]^p ⊆ [lo, hi]^p` Elastic Net Convergence Certifying Unconstrained
+(`[-∞, +∞]^p`) Optimality & Sharp Primal Distance over EVERY `[ArchimedeanField R]` (`<= std3`,
+ZERO box constraint on `β'`, ZERO `hRun`):** -/
 public theorem solver_coercive_enet_wp_archimedean (workLen outLen : Nat)
     (hout : outLen ≤ workLen := by omega)
     {ins : NativeInputs} (hi : 1 < ins.size)
@@ -804,6 +806,7 @@ public theorem solver_coercive_enet_wp_archimedean (workLen outLen : Nat)
     Eventually (byteStep1 bwenVerifiedSolverImg baseAddr)
       (fun st =>
         st.pc = ra ∧ x64Machine.abi.calleeSavedOk s st.data ∧ x64Machine.abi.spRestored s st.data ∧
+        (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 1#64) ∧
         ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
           ArenaReadsOuts st.data.dmem scrBufs (bwenVerifiedSolverAbi workLen outLen).outs #[outBs] ∧
           betaWs.length = P.p ∧
@@ -845,15 +848,16 @@ public theorem solver_coercive_enet_wp_archimedean (workLen outLen : Nat)
       have h1 := P.toBwenProblem_obj_eq loVal hiVal hlo hhi hcurv hbwen βOut (fun _ => 0)
       have h2 := P.toBwenProblem_obj_eq loVal hiVal hlo hhi hcurv hbwen γ (fun _ => 0)
       rw [h1, h2]; exact hgapU γ
-  exact ⟨hpc, hcal, hsp, outBs, betaWs, hro, hbl, hbb, hfin, fun {R} _ =>
+  exact ⟨hpc, hcal, hsp, hpostA.1, outBs, betaWs, hro, hbl, hbb, hfin, fun {R} _ =>
     ⟨(B.boxFeasR_ofRat_iff βOut).mpr hbox,
       lift_unconstrained_bwen_opt_R (R := R) B hgapB,
       fun βStarR hSR hminR =>
         B.primal_dist_sq_le_of_rat_opt hbox (fun γ _ => hgapB γ) hSR hminR hrhoPos hrhoLo⟩⟩
 
-/-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually byteStep1`) — Coercive
-Unbounded (`[-∞, +∞]^p`) Pure LASSO (`ρ = 0`) Convergence over EVERY `[ArchimedeanField R]`
-(`<= std3`, ZERO box constraint on `β'`, ZERO `hRun`):** -/
+/-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually byteStep1`) — Finite Coercive
+Box `[-M_sub, M_sub]^p ⊆ [lo, hi]^p` Pure LASSO (`ρ = 0`) Convergence Certifying Unconstrained
+(`[-∞, +∞]^p`) Optimality over EVERY `[ArchimedeanField R]` (`<= std3`, ZERO box constraint on
+`β'`, ZERO `hRun`):** -/
 public theorem solver_coercive_lasso_wp_archimedean (workLen outLen : Nat)
     (hout : outLen ≤ workLen := by omega)
     {ins : NativeInputs} (hi : 1 < ins.size)
@@ -916,6 +920,7 @@ public theorem solver_coercive_lasso_wp_archimedean (workLen outLen : Nat)
     Eventually (byteStep1 bwenVerifiedSolverImg baseAddr)
       (fun st =>
         st.pc = ra ∧ x64Machine.abi.calleeSavedOk s st.data ∧ x64Machine.abi.spRestored s st.data ∧
+        (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 1#64) ∧
         ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
           ArenaReadsOuts st.data.dmem scrBufs (bwenVerifiedSolverAbi workLen outLen).outs #[outBs] ∧
           betaWs.length = P.p ∧
@@ -950,7 +955,7 @@ public theorem solver_coercive_lasso_wp_archimedean (workLen outLen : Nat)
       have h1 := P.toBwenProblem_obj_eq loVal hiVal hlo hhi hcurv hbwen βOut (fun _ => 0)
       have h2 := P.toBwenProblem_obj_eq loVal hiVal hlo hhi hcurv hbwen γ (fun _ => 0)
       rw [h1, h2]; exact hgapU γ
-  exact ⟨hpc, hcal, hsp, outBs, betaWs, hro, hbl, hbb, hfin, fun {R} _ =>
+  exact ⟨hpc, hcal, hsp, hpostA.1, outBs, betaWs, hro, hbl, hbb, hfin, fun {R} _ =>
     ⟨(B.boxFeasR_ofRat_iff βOut).mpr hbox, lift_unconstrained_bwen_opt_R (R := R) B hgapB⟩⟩
 
 /-! ## 7. Exact `L0` & `L0Card` (`CR-2` & `CR-3`) Universal `Wp` (`Eventually byteStep1`) -/
@@ -1015,6 +1020,16 @@ public theorem l0_card_wp_relaxed_archimedean (workLen outLen : Nat)
           bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take 8 ∧
           bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8)).take (8 * P.p) ∧
           cws.getD 0 0#64 = tolBit ∧ cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = kBit ∧
+          f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+          (∀ j : Fin P.p,
+            f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
+            f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
+          ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧
+          f64IsFinite (ows.getD 1 0#64) = true ∧
+          f64IsFinite (ows.getD 2 0#64) = true ∧
+          f64IsFinite (ows.getD 3 0#64) = true ∧
+          ows.getD 6 0#64 = 1#64 ∧ ows.getD 7 0#64 = 1#64 ∧
+          pHiWs.length = 1 ∧ pBetaWs.length = P.p ∧ PoolWordsFinite P.p 1 pHiWs pBetaWs ∧
           ∀ {R : Type u} [ArchimedeanField R],
             let L := L0CardSolver.cardToL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
             let mode := decodeCardMode flagsBit kBit.toNat
@@ -1031,11 +1046,13 @@ public theorem l0_card_wp_relaxed_archimedean (workLen outLen : Nat)
       hdom baseAddr hfit off hent hoff inBufs scrBufs s ra Rframe hconf) ?_
   rintro st ⟨hpc, hcal, hsp, outs, hro, hpost⟩
   obtain ⟨hrc, outBs, cws, ows, pHiWs, pBetaWs, lam0, hl0, tolBit, flagsBit, kBit,
-    hO, hcws, hows, hpHi, hpBeta, hc0, hc2, hc3, hArch⟩ :=
+    hO, hcws, hows, hpHi, hpBeta, hc0, hc2, hc3, htolF, htolNN, hlam,
+    howsL, hows0, hows1F, hows2F, hows3F, hows6, hows7, hpHiL, hpBetaL, hFin, hArch⟩ :=
     hpost.2 hi pws P loVal hiVal hpBytes hdecP hlo hhi hcurv houtFit hPre
   dsimp only at hO; rw [hO] at hro
   exact ⟨hpc, hcal, hsp, hrc, outBs, cws, ows, pHiWs, pBetaWs, lam0, hl0, tolBit, flagsBit, kBit,
-    hro, hcws, hows, hpHi, hpBeta, hc0, hc2, hc3, hArch⟩
+    hro, hcws, hows, hpHi, hpBeta, hc0, hc2, hc3, htolF, htolNN, hlam,
+    howsL, hows0, hows1F, hows2F, hows3F, hows6, hows7, hpHiL, hpBetaL, hFin, hArch⟩
 
 /-! ## 8. Verified Checkers Universal `Wp` (`img.Spec byteSem` + Unfolded `Eventually byteStep1`) -/
 
@@ -1049,6 +1066,7 @@ public theorem checker_spec_archimedean (workLen : Nat) :
           ∀ (hi : 1 < ins.size) (pws cws : List (BitVec 64)) (P : UnifiedProb) (ci : CertInput),
             bytes64 pws = ins[0] → decodeProbWords pws = some P →
             bytes64 cws = ins[1] → decodeCertWords P.n P.p cws = some ci →
+            (∀ j : Fin P.p, f64IsFinite (ci.betaBits.getD j.val 0#64) = true) ∧
             ∀ {R : Type u} [ArchimedeanField R],
               let βR : Fin P.p → R := fun j => ofRat (f64ValRat (ci.betaBits.getD j.val 0#64))
               ∃ sR : Fin P.effNg → R,
@@ -1065,7 +1083,7 @@ public theorem checker_spec_archimedean (workLen : Nat) :
                     ofRat (2 * ci.tol) ∧
                   normSqR (fun j => βR j - βStar j) ≤ ofRat (2 * ci.tol / ρMin)))) :=
   spec_map (Checker.bwenCheckerX64_spec workLen)
-    (fun _ _ _ hpost => ⟨hpost.1, fun hrc hi pws cws P ci hpB hdecP hcB hdecC {R} _ => by
+    (fun _ _ _ hpost => ⟨hpost.1, fun hrc hi pws cws P ci hpB hdecP hcB hdecC => by
       obtain ⟨_, pws', cws', _, P', ci', _, hp', hdecP', hc', hdecC', _, _, _, _, _, _, hw⟩ :=
         hpost.2 hrc hi
       have hpEq : pws' = pws := claims_bytes64_inj (hp'.trans hpB.symm)
@@ -1084,6 +1102,7 @@ public theorem checker_spec_archimedean (workLen : Nat) :
             by_cases h3 : f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64)
             · rw [dite_eq_left h3] at hdecC; cases hdecC; rfl
             · rw [dite_eq_right h3] at hdecC; cases hdecC
+      refine ⟨hw.2.2.2.2.2.2.2.2.2.1, fun {R} _ => ?_⟩
       obtain ⟨sβ, hβ, hsβ, hgap⟩ := hw.unified_opt_gap
       have ⟨hFeasR, hNormR, hOptR, hDistR⟩ :=
         lift_unified_opt_R (R := R) (tol := ci.tol) P hβ hsβ
@@ -1110,6 +1129,7 @@ public theorem checker_wp_archimedean (workLen : Nat)
           ∀ (hi : 1 < ins.size) (pws cws : List (BitVec 64)) (P : UnifiedProb) (ci : CertInput),
             bytes64 pws = ins[0] → decodeProbWords pws = some P →
             bytes64 cws = ins[1] → decodeCertWords P.n P.p cws = some ci →
+            (∀ j : Fin P.p, f64IsFinite (ci.betaBits.getD j.val 0#64) = true) ∧
             ∀ {R : Type u} [ArchimedeanField R],
               let βR : Fin P.p → R := fun j => ofRat (f64ValRat (ci.betaBits.getD j.val 0#64))
               ∃ sR : Fin P.effNg → R,
@@ -1141,6 +1161,7 @@ public theorem csc_checker_spec_archimedean (workLen : Nat) :
           ∀ (hi : 1 < ins.size) (pws cws : List (BitVec 64)) (P : UnifiedProb) (ci : CertInput),
             bytes64 pws = ins[0] → decodeBwn2ProbWords pws = some P →
             bytes64 cws = ins[1] → decodeCertWords P.n P.p cws = some ci →
+            (∀ j : Fin P.p, f64IsFinite (ci.betaBits.getD j.val 0#64) = true) ∧
             ∀ {R : Type u} [ArchimedeanField R],
               let βR : Fin P.p → R := fun j => ofRat (f64ValRat (ci.betaBits.getD j.val 0#64))
               ∃ sR : Fin P.effNg → R,
@@ -1157,7 +1178,7 @@ public theorem csc_checker_spec_archimedean (workLen : Nat) :
                     ofRat (2 * ci.tol) ∧
                   normSqR (fun j => βR j - βStar j) ≤ ofRat (2 * ci.tol / ρMin)))) :=
   spec_map (CscChecker.bwenCscCheckerX64_spec workLen)
-    (fun _ _ _ hpost => ⟨hpost.1, fun hrc hi pws cws P ci hpB hdecP hcB hdecC {R} _ => by
+    (fun _ _ _ hpost => ⟨hpost.1, fun hrc hi pws cws P ci hpB hdecP hcB hdecC => by
       obtain ⟨_, pws', cws', _, P', ci', _, hp', hdecP', hc', hdecC', _, _, _, _, _, _, hw⟩ :=
         hpost.2 hrc hi
       have hpEq : pws' = pws := claims_bytes64_inj (hp'.trans hpB.symm)
@@ -1176,6 +1197,7 @@ public theorem csc_checker_spec_archimedean (workLen : Nat) :
             by_cases h3 : f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64)
             · rw [dite_eq_left h3] at hdecC; cases hdecC; rfl
             · rw [dite_eq_right h3] at hdecC; cases hdecC
+      refine ⟨hw.2.2.2.2.2.2.2.2.2.1, fun {R} _ => ?_⟩
       obtain ⟨sβ, hβ, hsβ, hgap⟩ := hw.unified_opt_gap
       have ⟨hFeasR, hNormR, hOptR, hDistR⟩ :=
         lift_unified_opt_R (R := R) (tol := ci.tol) P hβ hsβ
@@ -1202,6 +1224,7 @@ public theorem csc_checker_wp_archimedean (workLen : Nat)
           ∀ (hi : 1 < ins.size) (pws cws : List (BitVec 64)) (P : UnifiedProb) (ci : CertInput),
             bytes64 pws = ins[0] → decodeBwn2ProbWords pws = some P →
             bytes64 cws = ins[1] → decodeCertWords P.n P.p cws = some ci →
+            (∀ j : Fin P.p, f64IsFinite (ci.betaBits.getD j.val 0#64) = true) ∧
             ∀ {R : Type u} [ArchimedeanField R],
               let βR : Fin P.p → R := fun j => ofRat (f64ValRat (ci.betaBits.getD j.val 0#64))
               ∃ sR : Fin P.effNg → R,
@@ -1231,6 +1254,9 @@ and EVEX-512 `bwenDualShardAvx512Img`) single-call entrypoints. -/
     (obs.rc = 1#64 →
       ∀ (hi : 1 < ins.size) (pws cws : List (BitVec 64)) (P : UnifiedProb),
         bytes64 pws = ins[0] → decodeProbWords pws = some P → bytes64 cws = ins[1] →
+        cws.length = 2 + P.p + P.n ∧
+        f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64) ∧
+        (∀ j : Fin P.p, f64IsFinite (((cws.drop 2).take P.p).getD j.val 0#64) = true) ∧
         ∀ {R : Type u} [ArchimedeanField R],
           let tol := f64ValRat (cws.getD 0 0#64)
           let βR : Fin P.p → R :=
@@ -1251,13 +1277,14 @@ and EVEX-512 `bwenDualShardAvx512Img`) single-call entrypoints. -/
 private theorem dual_shard_single_post_to_arch {outLen : Nat} {ins : NativeInputs} {obs : NativeObs}
     (hpost : bwenDualShardSinglePost outLen ins obs) :
     DualShardSingleArchPost.{u} ins obs := by
-  refine ⟨hpost.1, fun hrc hi pws cws P hpB hdecP hcB {R} _ => ?_⟩
-  obtain ⟨_, _, _, _, pws', cws', _, P', _, hp', hdecP', hc', _, _, _, _, _, _, _, _, hw⟩ :=
+  refine ⟨hpost.1, fun hrc hi pws cws P hpB hdecP hcB => ?_⟩
+  obtain ⟨_, _, _, _, pws', cws', _, P', _, hp', hdecP', hc', hcLen, _, _, _, _, _, _, _, hw⟩ :=
     hpost.2 hrc hi
   have hpEq : pws' = pws := claims_bytes64_inj (hp'.trans hpB.symm)
   rw [hpEq, hdecP, Option.some.injEq] at hdecP'; subst hdecP'
   have hcEq : cws' = cws := claims_bytes64_inj (hc'.trans hcB.symm)
   subst hcEq
+  refine ⟨hcLen, hw.2.1, hw.2.2.1, hw.2.2.2.2.2.2.2.2.2.1, fun {R} _ => ?_⟩
   obtain ⟨sβ, hβ, hsβ, hgap⟩ := hw.unified_opt_gap
   have ⟨hFeasR, hNormR, hOptR, hDistR⟩ :=
     lift_unified_opt_R (R := R) (tol := f64ValRat (cws'.getD 0 0#64)) P hβ hsβ
@@ -1415,32 +1442,202 @@ public theorem dual_shard_avx512_reduce_wp (workLen : Nat)
   wp_eventually_of_spec (DualShardAvx512.bwenDualShardAvx512ReduceX64_spec workLen outLen hout)
     hdom baseAddr hfit off hent hoff inBufs scrBufs s ra Rframe hconf
 
-/-- Convert an `L0C1ValidProb` finite-box `UnifiedProb` into an exact `L0BwenProb`. -/
-@[expose] public def l0c1ToL0BwenProb (P : UnifiedProb) (lam0 : RVec P.p)
-    {flags : BitVec 64} {nComps : Nat} {compId : Fin P.p → Nat}
-    (hl0 : L0C1ValidProb P lam0 flags nComps compId)
-    (loVal hiVal : RVec P.p)
-    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j) :
-    L0BwenProb P.n P.p where
-  toBwenProblem := P.toBwenProblem loVal hiVal hlo hhi hcurv
-  lam0 := lam0
-  hlam0 := fun j => (hl0.2.2.2.1 j).2.2
-  hzero := fun j => by
-    have ⟨h1, h2, _⟩ := hl0.2.2.2.1 j
-    rw [hlo j] at h1; rw [hhi j] at h2
-    exact ⟨h1, h2⟩
+private theorem dual_shard_multishard_arch_of_posts
+    {T : Nat} {outLenW outLenR : Nat} {houtW64 : bwenDsShardHdrBytes ≤ outLenW}
+    {insR : NativeInputs} {obsR : NativeObs}
+    {insW : Fin T → NativeInputs} {obsW : Fin T → NativeObs}
+    {pws rwsRed : List (BitVec 64)} {P : UnifiedProb}
+    (hpostR : bwenDualShardReducePost outLenR insR obsR)
+    (hrcR : obsR.rc = 1#64) (hiR : 1 < insR.size)
+    (hpostW : ∀ t : Fin T, bwenDualShardWorkerPost outLenW (insW t) (obsW t))
+    (hrcW : ∀ t : Fin T, (obsW t).rc = 1#64) (hiW : ∀ t : Fin T, 1 < (insW t).size)
+    (hSameProb : ∀ t : Fin T, (insW t)[0]'(by have := hiW t; omega) = insR[0])
+    (hpBytes : bytes64 pws = insR[0]) (hdecP : decodeProbWords pws = some P)
+    (hrBytes : bytes64 rwsRed = insR[1]) (hTEq : (rwsRed.getD 1 0#64).toNat = T)
+    (hHdrMatch : ∀ t : Fin T, ∀ outBsW, (obsW t).outs = #[outBsW] →
+      outBsW.take bwenDsShardHdrBytes =
+        (insR[1].drop (bwenDsRedHdrBytes + t.val * bwenDsShardHdrBytes)).take bwenDsShardHdrBytes)
+    (hVecMatch : ∀ t : Fin T,
+      ((insW t)[1]'(hiW t)).drop bwenDsReqHdrBytes =
+        insR[1].drop (bwenDsRedHdrBytes + T * bwenDsShardHdrBytes)) :
+    let betaOff := 3 + 8 * T
+    f64IsFinite (rwsRed.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (rwsRed.getD 0 0#64) ∧
+    (∀ j : Fin P.p, f64IsFinite (((rwsRed.drop betaOff).take P.p).getD j.val 0#64) = true) ∧
+    ∀ {R : Type u} [ArchimedeanField R],
+      let tol := f64ValRat (rwsRed.getD 0 0#64)
+      let βR : Fin P.p → R :=
+        fun j => ofRat (f64ValRat (((rwsRed.drop betaOff).take P.p).getD j.val 0#64))
+      ∃ sR : Fin P.effNg → R,
+        P.BoxFeasR βR ∧ P.NormBoundsR βR sR ∧
+        (∀ (β' : Fin P.p → R) (s' : Fin P.effNg → R),
+          P.BoxFeasR β' → P.NormBoundsR β' s' →
+          P.objR βR sR - P.objR β' s' ≤ ofRat tol) ∧
+        (∀ (ρMin : Rat) (βStar : Fin P.p → R) (sStar : Fin P.effNg → R),
+          0 < ρMin → (∀ j : Fin P.p, ρMin ≤ P.rho j) →
+          P.BoxFeasR βStar → P.NormBoundsR βStar sStar →
+          (∀ z sz, P.BoxFeasR z → P.NormBoundsR z sz →
+            P.objR βStar sStar ≤ P.objR z sz) →
+          ofRat (R := R) ρMin * normSqR (fun j => βR j - βStar j) ≤ ofRat (2 * tol) ∧
+          normSqR (fun j => βR j - βStar j) ≤ ofRat (2 * tol / ρMin)) := by
+  obtain ⟨_, wbRed', _, _, hRedWit⟩ := hpostR.2 hrcR hiR
+  have hWorkEx : ∀ t : Fin T, ∃ (outBsW wbW' : List UInt8),
+      (obsW t).outs = #[outBsW] ∧ outBsW = wbW'.take outLenW ∧
+      Proofs.DualShard.Specs.BwenDsWorkerWitness insR[0] ((insW t)[1]'(hiW t)) wbW' := fun t => by
+    obtain ⟨outBsW, wbW', h1, h2, h3⟩ := (hpostW t).2 (hrcW t) (hiW t)
+    rw [hSameProb t] at h3
+    exact ⟨outBsW, wbW', h1, h2, h3⟩
+  let wbW' : Fin T → List UInt8 := fun t => Classical.choose (Classical.choose_spec (hWorkEx t))
+  have hWbSpec : ∀ t : Fin T,
+      (wbW' t).take bwenDsShardHdrBytes =
+        (insR[1].drop (bwenDsRedHdrBytes + t.val * bwenDsShardHdrBytes)).take bwenDsShardHdrBytes ∧
+      Proofs.DualShard.Specs.BwenDsWorkerWitness insR[0] ((insW t)[1]'(hiW t)) (wbW' t) :=
+    fun t => by
+      have h1 := Classical.choose_spec (Classical.choose_spec (hWorkEx t))
+      have htake : (wbW' t).take bwenDsShardHdrBytes =
+          (Classical.choose (hWorkEx t)).take bwenDsShardHdrBytes := by
+        rw [h1.2.1, List.take_take, Nat.min_eq_left houtW64]
+      exact ⟨htake.trans (hHdrMatch t _ h1.1), h1.2.2⟩
+  obtain ⟨pws', rwsRed', _, P', _, hp', hdecP', hr', _, _, _, _, _, _, _, hw⟩ :=
+    Proofs.DualShard.Helpers.compose_workers_and_reduce hRedWit ⟨rwsRed, hrBytes, hTEq⟩
+      (fun t => (hWbSpec t).2) (fun t => (hWbSpec t).1) hVecMatch
+  have hpEq : pws' = pws := claims_bytes64_inj (hp'.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdecP'; subst hdecP'
+  have hrEq : rwsRed' = rwsRed := claims_bytes64_inj (hr'.trans hrBytes.symm)
+  subst hrEq
+  refine ⟨hw.2.1, hw.2.2.1, hw.2.2.2.2.2.2.2.2.2.1, fun {R} _ => ?_⟩
+  obtain ⟨sβ, hβ, hsβ, hgap⟩ := hw.unified_opt_gap
+  have ⟨hFeasR, hNormR, hOptR, hDistR⟩ :=
+    lift_unified_opt_R (R := R) (tol := f64ValRat (rwsRed'.getD 0 0#64)) P hβ hsβ
+      (fun γ sγ hγ hsγ => by have ⟨h1, h2⟩ := hgap γ sγ hγ hsγ; exact Rat.le_trans h1 h2)
+  exact ⟨fun g => ofRat (sβ g), hFeasR, hNormR, hOptR, hDistR⟩
 
-/-- `[ArchimedeanField R]` lifting of `L0C1Feas` (combining box, `.atMost K`/`.exact K`,
-optional `MinEffectFeasR`, and optional `COMP_DISTINCT`). -/
+/-- **Multi-Core `T`-Shard AVX2 `DualShard` (`bwenDualShardImg`) Closed x86-64 `byteSem` →
+`[ArchimedeanField R]` Composition Theorem (`<= std3`):**
+Composes `T` independent verified x86-64 worker executions (`bwen_dual_shard_worker_bytes`,
+`rc = 1#64`) with one verified x86-64 reducer execution (`bwen_dual_shard_reduce_bytes`,
+`rc = 1#64`) to certify `tol`-optimality and sharp strong-convexity primal distance over EVERY
+`[ArchimedeanField R]` (`ℝ^p`) for ALL `UnifiedProb` block kinds & arbitrary box bounds! -/
+public theorem dual_shard_multishard_archimedean
+    {T : Nat} {wLenW outLenW wLenR outLenR : Nat}
+    {houtW : outLenW ≤ wLenW} {houtR : outLenR ≤ wLenR}
+    {houtW64 : bwenDsShardHdrBytes ≤ outLenW}
+    {insR : NativeInputs} {obsR : NativeObs}
+    {insW : Fin T → NativeInputs} {obsW : Fin T → NativeObs}
+    {pws rwsRed : List (BitVec 64)} {P : UnifiedProb}
+    (hdomR : bwenDualShardDom wLenR outLenR insR = true)
+    (hRed : bwenDualShardImg.Returns byteSem "bwen_dual_shard_reduce_bytes"
+      (bwenDualShardAbi wLenR outLenR) insR obsR)
+    (hrcR : obsR.rc = 1#64) (hiR : 1 < insR.size)
+    (hdomW : ∀ t : Fin T, bwenDualShardDom wLenW outLenW (insW t) = true)
+    (hWork : ∀ t : Fin T, bwenDualShardImg.Returns byteSem "bwen_dual_shard_worker_bytes"
+      (bwenDualShardAbi wLenW outLenW) (insW t) (obsW t))
+    (hrcW : ∀ t : Fin T, (obsW t).rc = 1#64) (hiW : ∀ t : Fin T, 1 < (insW t).size)
+    (hSameProb : ∀ t : Fin T, (insW t)[0]'(by have := hiW t; omega) = insR[0])
+    (hpBytes : bytes64 pws = insR[0]) (hdecP : decodeProbWords pws = some P)
+    (hrBytes : bytes64 rwsRed = insR[1]) (hTEq : (rwsRed.getD 1 0#64).toNat = T)
+    (hHdrMatch : ∀ t : Fin T, ∀ outBsW, (obsW t).outs = #[outBsW] →
+      outBsW.take bwenDsShardHdrBytes =
+        (insR[1].drop (bwenDsRedHdrBytes + t.val * bwenDsShardHdrBytes)).take bwenDsShardHdrBytes)
+    (hVecMatch : ∀ t : Fin T,
+      ((insW t)[1]'(hiW t)).drop bwenDsReqHdrBytes =
+        insR[1].drop (bwenDsRedHdrBytes + T * bwenDsShardHdrBytes)) :
+    let betaOff := 3 + 8 * T
+    f64IsFinite (rwsRed.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (rwsRed.getD 0 0#64) ∧
+    (∀ j : Fin P.p, f64IsFinite (((rwsRed.drop betaOff).take P.p).getD j.val 0#64) = true) ∧
+    ∀ {R : Type u} [ArchimedeanField R],
+      let tol := f64ValRat (rwsRed.getD 0 0#64)
+      let βR : Fin P.p → R :=
+        fun j => ofRat (f64ValRat (((rwsRed.drop betaOff).take P.p).getD j.val 0#64))
+      ∃ sR : Fin P.effNg → R,
+        P.BoxFeasR βR ∧ P.NormBoundsR βR sR ∧
+        (∀ (β' : Fin P.p → R) (s' : Fin P.effNg → R),
+          P.BoxFeasR β' → P.NormBoundsR β' s' →
+          P.objR βR sR - P.objR β' s' ≤ ofRat tol) ∧
+        (∀ (ρMin : Rat) (βStar : Fin P.p → R) (sStar : Fin P.effNg → R),
+          0 < ρMin → (∀ j : Fin P.p, ρMin ≤ P.rho j) →
+          P.BoxFeasR βStar → P.NormBoundsR βStar sStar →
+          (∀ z sz, P.BoxFeasR z → P.NormBoundsR z sz →
+            P.objR βStar sStar ≤ P.objR z sz) →
+          ofRat (R := R) ρMin * normSqR (fun j => βR j - βStar j) ≤ ofRat (2 * tol) ∧
+          normSqR (fun j => βR j - βStar j) ≤ ofRat (2 * tol / ρMin)) :=
+  dual_shard_multishard_arch_of_posts.{u} (houtW64 := houtW64)
+    (NativeProc.post_of_returns
+      (DualShard.bwenDualShardReal.returns (P := bwenDualShardReduceProc wLenR outLenR houtR)
+        (List.mem_cons_of_mem _ List.mem_cons_self) hdomR hRed))
+    hrcR hiR
+    (fun t => NativeProc.post_of_returns
+      (DualShard.bwenDualShardReal.returns (P := bwenDualShardWorkerProc wLenW outLenW houtW)
+        List.mem_cons_self (hdomW t) (hWork t)))
+    hrcW hiW hSameProb hpBytes hdecP hrBytes hTEq hHdrMatch hVecMatch
+
+/-- **Multi-Core `T`-Shard EVEX-512 `v8f64` `DualShardAvx512` (`bwenDualShardAvx512Img`) Closed
+x86-64 `byteSem` → `[ArchimedeanField R]` Composition Theorem (`<= std3`):** -/
+public theorem dual_shard_avx512_multishard_archimedean
+    {T : Nat} {wLenW outLenW wLenR outLenR : Nat}
+    {houtW : outLenW ≤ wLenW} {houtR : outLenR ≤ wLenR}
+    {houtW64 : bwenDsShardHdrBytes ≤ outLenW}
+    {insR : NativeInputs} {obsR : NativeObs}
+    {insW : Fin T → NativeInputs} {obsW : Fin T → NativeObs}
+    {pws rwsRed : List (BitVec 64)} {P : UnifiedProb}
+    (hdomR : bwenDualShardAvx512Dom wLenR outLenR insR = true)
+    (hRed : bwenDualShardAvx512Img.Returns byteSem "bwen_dual_shard_v8_reduce_bytes"
+      (bwenDualShardAvx512Abi wLenR outLenR) insR obsR)
+    (hrcR : obsR.rc = 1#64) (hiR : 1 < insR.size)
+    (hdomW : ∀ t : Fin T, bwenDualShardAvx512Dom wLenW outLenW (insW t) = true)
+    (hWork : ∀ t : Fin T, bwenDualShardAvx512Img.Returns byteSem "bwen_dual_shard_v8_worker_bytes"
+      (bwenDualShardAvx512Abi wLenW outLenW) (insW t) (obsW t))
+    (hrcW : ∀ t : Fin T, (obsW t).rc = 1#64) (hiW : ∀ t : Fin T, 1 < (insW t).size)
+    (hSameProb : ∀ t : Fin T, (insW t)[0]'(by have := hiW t; omega) = insR[0])
+    (hpBytes : bytes64 pws = insR[0]) (hdecP : decodeProbWords pws = some P)
+    (hrBytes : bytes64 rwsRed = insR[1]) (hTEq : (rwsRed.getD 1 0#64).toNat = T)
+    (hHdrMatch : ∀ t : Fin T, ∀ outBsW, (obsW t).outs = #[outBsW] →
+      outBsW.take bwenDsShardHdrBytes =
+        (insR[1].drop (bwenDsRedHdrBytes + t.val * bwenDsShardHdrBytes)).take bwenDsShardHdrBytes)
+    (hVecMatch : ∀ t : Fin T,
+      ((insW t)[1]'(hiW t)).drop bwenDsReqHdrBytes =
+        insR[1].drop (bwenDsRedHdrBytes + T * bwenDsShardHdrBytes)) :
+    let betaOff := 3 + 8 * T
+    f64IsFinite (rwsRed.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (rwsRed.getD 0 0#64) ∧
+    (∀ j : Fin P.p, f64IsFinite (((rwsRed.drop betaOff).take P.p).getD j.val 0#64) = true) ∧
+    ∀ {R : Type u} [ArchimedeanField R],
+      let tol := f64ValRat (rwsRed.getD 0 0#64)
+      let βR : Fin P.p → R :=
+        fun j => ofRat (f64ValRat (((rwsRed.drop betaOff).take P.p).getD j.val 0#64))
+      ∃ sR : Fin P.effNg → R,
+        P.BoxFeasR βR ∧ P.NormBoundsR βR sR ∧
+        (∀ (β' : Fin P.p → R) (s' : Fin P.effNg → R),
+          P.BoxFeasR β' → P.NormBoundsR β' s' →
+          P.objR βR sR - P.objR β' s' ≤ ofRat tol) ∧
+        (∀ (ρMin : Rat) (βStar : Fin P.p → R) (sStar : Fin P.effNg → R),
+          0 < ρMin → (∀ j : Fin P.p, ρMin ≤ P.rho j) →
+          P.BoxFeasR βStar → P.NormBoundsR βStar sStar →
+          (∀ z sz, P.BoxFeasR z → P.NormBoundsR z sz →
+            P.objR βStar sStar ≤ P.objR z sz) →
+          ofRat (R := R) ρMin * normSqR (fun j => βR j - βStar j) ≤ ofRat (2 * tol) ∧
+          normSqR (fun j => βR j - βStar j) ≤ ofRat (2 * tol / ρMin)) :=
+  dual_shard_multishard_arch_of_posts.{u} (houtW64 := houtW64)
+    (NativeProc.post_of_returns
+      (DualShardAvx512.bwenDualShardAvx512Real.returns
+        (P := bwenDualShardAvx512ReduceProc wLenR outLenR houtR)
+        (List.mem_cons_of_mem _ List.mem_cons_self) hdomR hRed))
+    hrcR hiR
+    (fun t => NativeProc.post_of_returns
+      (DualShardAvx512.bwenDualShardAvx512Real.returns
+        (P := bwenDualShardAvx512WorkerProc wLenW outLenW houtW)
+        List.mem_cons_self (hdomW t) (hWork t)))
+    hrcW hiW hSameProb hpBytes hdecP hrBytes hTEq hHdrMatch hVecMatch
+
+/-- Universal `[ArchimedeanField R]` `L0C1` feasibility directly on `UnifiedProb`
+(covers finite boxes, nonnegative half-lines `[0, +∞)^p`, unconstrained `(-∞, +∞)^p`,
+AND zero-curvature columns `‖X_j‖² + ρ_j = 0` with ZERO `hlo`/`hhi`/`hcurv` restrictions!). -/
 @[expose] public def L0C1FeasR {R : Type u} [ArchimedeanField R]
-    {m p : Nat} (L : L0BwenProb m p) (flags : BitVec 64) (K : Nat) (dmin : Rat)
-    (compId : Fin p → Nat) (β : Fin p → R) : Prop :=
-  L.toBwenProblem.BoxFeasR β ∧
+    (P : UnifiedProb) (flags : BitVec 64) (K : Nat) (dmin : Rat)
+    (compId : Fin P.p → Nat) (β : Fin P.p → R) : Prop :=
+  P.BoxFeasR β ∧
   CardFeasR (l0c1CardMode flags K) β ∧
   (l0c1HasMinEff flags = true → MinEffectFeasR dmin β) ∧
   (l0c1HasCompDist flags = true →
-    ∀ j₁ j₂ : Fin p, j₁ ≠ j₂ → compId j₁ = compId j₂ → β j₁ = 0 ∨ β j₂ = 0)
+    ∀ j₁ j₂ : Fin P.p, j₁ ≠ j₂ → compId j₁ = compId j₂ → β j₁ = 0 ∨ β j₂ = 0)
 
 private theorem cardFeas_of_eq_cl {R : Type u} [ArchimedeanField R]
     {p : Nat} {mode : CardMode} {q : RVec p} {β : Fin p → R}
@@ -1450,69 +1647,86 @@ private theorem cardFeas_of_eq_cl {R : Type u} [ArchimedeanField R]
   | atMost _ => unfold CardFeas; unfold CardFeasR at hcard; omega
   | exact _ => unfold CardFeas; unfold CardFeasR at hcard; omega
 
-/-- Shared `[ArchimedeanField R]` Top-`M` Rashomon & Global Optimality postcondition for `L0C1`
-proof-tree checkers (`bwenL0CardCheckerImg` and EVEX-512 `bwenL0CardCheckerAvx512Img`). -/
+/-- Shared, non-vacuous `[ArchimedeanField R]` Top-`M` Rashomon & Global Optimality postcondition
+for `L0C1` proof-tree checkers (`bwenL0CardCheckerImg` and EVEX-512 `bwenL0CardCheckerAvx512Img`)
+directly on `UnifiedProb.l0ObjR` (ZERO `hlo`/`hhi`/`hcurv` — covers nonnegative Beer-Lambert
+`[0, +∞)^p` spectral problems, zero-curvature columns, `EXACT_K`, `COMP_DISTINCT`, and
+`MIN_EFFECT`!). -/
 @[expose] public def L0C1CheckerArchPost (outLen : Nat) : NativePost :=
   fun ins obs =>
     (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
     (obs.rc = 1#64 →
-      ∀ (hi : 1 < ins.size) (pws cws : List (BitVec 64)) (P : UnifiedProb) (poolM : Nat)
-        (loVal hiVal : RVec P.p)
-        (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-        (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j),
+      ∀ (hi : 1 < ins.size) (pws cws : List (BitVec 64)) (P : UnifiedProb) (poolM : Nat),
         bytes64 pws = ins[0] → decodeProbWords pws = some P →
         bytes64 cws = ins[1] → poolM = l0c1PoolM (cws.getD 3 0#64) →
         bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen →
         ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
-          (tolBit flagsBit kBit dminBit nCompsBit : BitVec 64) (poolLen : Nat),
+          (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64) (poolLen : Nat),
           obs.outs = #[outBs] ∧
           bytes64 ows = outBs.take bwenOutHdrBytes ∧
           bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
           bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+          pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+          cws.getD 0 0#64 = l0c1Magic ∧ cws.getD 1 0#64 = l0c1Version ∧
           cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
-          cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧ cws.getD 6 0#64 = nCompsBit ∧
+          cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+          cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+          f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+          kBit.toNat ≤ P.p ∧
+          ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+          f64IsFinite (ows.getD 1 0#64) = true ∧ f64IsFinite (ows.getD 2 0#64) = true ∧
+          f64IsFinite (ows.getD 3 0#64) = true ∧
+          0 < (ows.getD 5 0#64).toNat ∧
+          ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧
+          ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
           1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+          PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
+          (∀ j : Fin P.p, f64IsFinite (cws.getD (l0c1HdrWords + j.val) 0#64) = true) ∧
           let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64)
           let compId : Fin P.p → Nat := fun j =>
             if l0c1HasCompDist flagsBit then
               (cws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat
             else 0
           let pool := decodePool P.p pHiWs pBetaWs poolLen
-          ∃ hl0 : L0C1ValidProb P lam0 flagsBit nCompsBit.toNat compId,
-            L0C1PoolValid P lam0 flagsBit kBit.toNat (f64ValRat dminBit) compId poolM pool ∧
-            ∀ {R : Type u} [ArchimedeanField R],
-              let L := l0c1ToL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
-              (∀ β' : Fin P.p → R,
-                L0C1FeasR L flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
-                (∀ a : Nat, a < pool.len → ¬ suppEqR β' (fun j => ofRat (pool.beta a j))) →
-                pool.len = poolM ∧ 0 < poolM ∧
-                  ofRat (R := R) (pool.pHi (poolM - 1)) - L.objR β' ≤
-                    ofRat (f64ValRat tolBit) ∧
-                  L.objR (fun j => ofRat (pool.beta (poolM - 1) j)) - L.objR β' ≤
-                    ofRat (f64ValRat tolBit)) ∧
-              (∀ a : Nat, a < pool.len →
-                ∀ β' : Fin P.p → R,
-                  L0C1FeasR L flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
-                  suppEqR β' (fun j => ofRat (pool.beta a j)) →
-                  ofRat (R := R) (pool.pHi a) - L.objR β' ≤ ofRat (f64ValRat tolBit) ∧
-                    L.objR (fun j => ofRat (pool.beta a j)) - L.objR β' ≤
-                      ofRat (f64ValRat tolBit)))
+          L0C1ValidProb P lam0 flagsBit nCompsBit.toNat compId ∧
+          L0C1PoolValid P lam0 flagsBit kBit.toNat (f64ValRat dminBit) compId poolM pool ∧
+          ∀ {R : Type u} [ArchimedeanField R],
+            (∀ a : Nat, a < pool.len →
+              L0C1FeasR (R := R) P flagsBit kBit.toNat (f64ValRat dminBit) compId
+                (fun j => ofRat (pool.beta a j)) ∧
+              P.l0ObjR lam0 (fun j => ofRat (R := R) (pool.beta a j)) ≤ ofRat (pool.pHi a)) ∧
+            (∀ β' : Fin P.p → R,
+              L0C1FeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+              (∀ a : Nat, a < pool.len → ¬ suppEqR β' (fun j => ofRat (pool.beta a j))) →
+              pool.len = poolM ∧ 0 < poolM ∧
+                ofRat (R := R) (pool.pHi (poolM - 1)) - P.l0ObjR lam0 β' ≤
+                  ofRat (f64ValRat tolBit) ∧
+                P.l0ObjR lam0 (fun j => ofRat (pool.beta (poolM - 1) j)) - P.l0ObjR lam0 β' ≤
+                  ofRat (f64ValRat tolBit)) ∧
+            (∀ a : Nat, a < pool.len →
+              ∀ β' : Fin P.p → R,
+                L0C1FeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+                suppEqR β' (fun j => ofRat (pool.beta a j)) →
+                ofRat (R := R) (pool.pHi a) - P.l0ObjR lam0 β' ≤ ofRat (f64ValRat tolBit) ∧
+                P.l0ObjR lam0 (fun j => ofRat (pool.beta a j)) - P.l0ObjR lam0 β' ≤
+                  ofRat (f64ValRat tolBit)))
 
 private theorem l0c1_post_to_arch {outLen : Nat} {ins : NativeInputs} {obs : NativeObs}
     (hpost : bwenL0CardCheckerPost outLen ins obs) :
     L0C1CheckerArchPost.{u} outLen ins obs := by
-  refine ⟨hpost.1, fun hrc hi pws cws P poolM loVal hiVal hlo hhi hcurv
-      hpB hdecP hcB hpoolM houtFit => ?_⟩
+  refine ⟨hpost.1, fun hrc hi pws cws P poolM hpB hdecP hcB hpoolM houtFit => ?_⟩
   obtain ⟨outBs, wb', houts, houtEq, hW⟩ := hpost.2
-  obtain ⟨pws', cws', ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, _,
-    poolLen, poolM', _, hpB', hcB', hows', _, _, _, hTolW, hFlagsW, hKW, hDmW, hNcW, _,
-    _, _, _, hM', _, _, _, _, hDmOk, _, _, _, _, _, _, _, _, _, hpl1, hplM, hForP⟩ := hW hrc hi
+  obtain ⟨pws', cws', ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, poolM', _, hpB', hcB', hows', _, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    hTolF, hTolNN, _, hM', _, _, _, _, hDmOk, howsL, hows0, hows1F, hows2F, hows3F, hows4, hows5,
+    hows6, hows7, hpl1, hplM, hForP⟩ := hW hrc hi
   have hpwsEq : pws' = pws := claims_bytes64_inj (hpB'.trans hpB.symm)
   have hcwsEq : cws' = cws := claims_bytes64_inj (hcB'.trans hcB.symm)
   subst hpwsEq; subst hcwsEq
   have hMEq : poolM' = poolM := by rw [hM', ← hFlagsW, ← hpoolM]
   subst hMEq
-  obtain ⟨hpHiB, hpBetaB, _, _, _, _, _, hValid, _, hInv⟩ := hForP P hdecP
+  obtain ⟨hpHiB, hpBetaB, hpHiL, hpBetaL, hKLe, _, hPoolFin, hValid, hLamFin, hInv⟩ :=
+    hForP P hdecP
   have hr := l0c1_empty_to_rashomon_opt hInv
   have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
     rw [houtEq, List.take_take, Nat.min_eq_left (by omega)]
@@ -1522,14 +1736,15 @@ private theorem l0c1_post_to_arch {outLen : Nat} {ins : NativeInputs} {obs : Nat
   have htakePBeta : (outBs.drop (bwenOutHdrBytes + 8 * poolM')).take (8 * (poolM' * P.p)) =
       (wb'.drop (bwenOutHdrBytes + 8 * poolM')).take (8 * (poolM' * P.p)) := by
     rw [houtEq, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
-  refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, poolLen,
-    houts, htakeHdr ▸ hows', htakePHi ▸ hpHiB, htakePBeta ▸ hpBetaB,
-    hTolW, hFlagsW, hKW, hDmW, hNcW, hpl1, hplM, hValid, hr.1, fun {R} _ => ?_⟩
+  refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, houts, htakeHdr ▸ hows', htakePHi ▸ hpHiB, htakePBeta ▸ hpBetaB,
+    hpHiL, hpBetaL, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    hTolF, hTolNN, hKLe, howsL, hows0, hows4, hows1F, hows2F, hows3F, hows5, hows6, hows7,
+    hpl1, hplM, hPoolFin, hLamFin, hValid, hr.1, fun {R} _ => ?_⟩
   let lam0 : RVec P.p := fun j => f64ValRat (cws'.getD (l0c1HdrWords + j.val) 0#64)
   let compId : Fin P.p → Nat := fun j =>
     if l0c1HasCompDist flagsBit then (cws'.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat else 0
   let pool := decodePool P.p pHiWs pBetaWs poolLen
-  let L := l0c1ToL0BwenProb P lam0 hValid loVal hiVal hlo hhi hcurv
   let dEff : Rat := if l0c1HasMinEff flagsBit then f64ValRat dminBit else 0
   have hdEffNN : 0 ≤ dEff := by
     dsimp only [dEff]
@@ -1537,7 +1752,7 @@ private theorem l0c1_post_to_arch {outLen : Nat} {ins : NativeInputs} {obs : Nat
     · simp only [hmf, ↓reduceIte] at hDmOk ⊢; exact Rat.le_of_lt hDmOk.2
     · simp [hmf]
   have hmeOfFeas : ∀ β' : Fin P.p → R,
-      L0C1FeasR L flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+      L0C1FeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
       MinEffectFeasR dEff β' := fun β' hF => by
     dsimp only [dEff]
     by_cases hmf : l0c1HasMinEff flagsBit = true
@@ -1545,92 +1760,101 @@ private theorem l0c1_post_to_arch {outLen : Nat} {ins : NativeInputs} {obs : Nat
     · simp only [hmf, Bool.false_eq_true, ↓reduceIte]
       exact fun j => Or.inr (by rw [ofRat_zero]; exact absR_nonneg (β' j))
   have hqFeas : ∀ (β' : Fin P.p → R) (q : RVec P.p),
-      L0C1FeasR L flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
-      L.BoxFeas q → (∀ j : Fin P.p, q j = 0 ↔ β' j = 0) →
+      L0C1FeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+      P.BoxFeas q → (∀ j : Fin P.p, q j = 0 ↔ β' j = 0) →
       supportCount q = supportSizeR β' → MinEffectFeas dEff q →
       L0C1Feas P flagsBit kBit.toNat (f64ValRat dminBit) compId q :=
     fun β' q hF hqB hqS hqC hqM => by
-      refine ⟨(P.toBwenProblem_boxFeas_iff loVal hiVal hlo hhi hcurv q).mp hqB,
-        cardFeas_of_eq_cl hF.2.1 hqC,
+      refine ⟨hqB, cardFeas_of_eq_cl hF.2.1 hqC,
         fun hmf => by dsimp only [dEff] at hqM; simpa [hmf] using hqM,
         fun hcd j₁ j₂ hne hcid => ?_⟩
       rcases hF.2.2.2 hcd j₁ j₂ hne hcid with h1 | h2
       · exact Or.inl ((hqS j₁).mpr h1)
       · exact Or.inr ((hqS j₂).mpr h2)
-  have hl0ObjEq : ∀ q : RVec P.p, L.primalL0Obj q = unifiedL0Obj P lam0 q := fun _ => rfl
-  constructor
+  have hEntry : ∀ a : Nat, a < pool.len →
+      L0C1FeasR (R := R) P flagsBit kBit.toNat (f64ValRat dminBit) compId
+        (fun j => ofRat (pool.beta a j)) ∧
+      P.l0ObjR lam0 (fun j => ofRat (R := R) (pool.beta a j)) ≤ ofRat (pool.pHi a) :=
+    fun a ha => by
+    have ⟨hf, hle⟩ := hr.1.2.1 a ha
+    refine ⟨⟨(P.boxFeasR_ofRat_iff _).mpr hf.1,
+      (L0BwenProb.cardFeasR_ofRat_iff _ _).mpr hf.2.1,
+      fun hmf => (L0BwenProb.minEffectFeasR_ofRat_iff _ _).mpr (hf.2.2.1 hmf),
+      fun hcd j₁ j₂ hne hcid => (hf.2.2.2 hcd j₁ j₂ hne hcid).imp
+        (fun h => by dsimp only; rw [h, ofRat_zero])
+        (fun h => by dsimp only; rw [h, ofRat_zero])⟩, ?_⟩
+    rw [P.l0ObjR_ofRat]; exact ofRat_le hle
+  refine ⟨hEntry, ?_, ?_⟩
   · intro β' hF hnot
-    rcases L.exists_rat_approx_same_supp hdEffNN β' hF.1 (hmeOfFeas β' hF) (zero_lt_one (R := R))
-      with ⟨q0, hq0B, hq0S, hq0C, hq0M, _⟩
+    rcases P.exists_rat_approx_l0_same_supp lam0 hValid.2.1 hdEffNN β' hF.1 (hmeOfFeas β' hF)
+        (zero_lt_one (R := R)) with ⟨q0, hq0B, hq0S, hq0C, hq0M, _⟩
     have hq0Not : ∀ a : Nat, a < pool.len → ¬ suppEq q0 (pool.beta a) := fun a ha hsq =>
       hnot a ha fun j => by rw [ofRat_eq_zero_iff]; exact (hq0S j).symm.trans (hsq j)
     have ⟨hfull, hMpos, _, _⟩ := hr.2.1 q0 (hqFeas β' q0 hF hq0B hq0S hq0C hq0M) hq0Not
-    have hbound : ofRat (R := R) (pool.pHi (poolM' - 1) - f64ValRat tolBit) ≤ L.objR β' := by
+    have hbound : ofRat (R := R) (pool.pHi (poolM' - 1) - f64ValRat tolBit) ≤
+        P.l0ObjR lam0 β' := by
       apply le_of_forall_pos_lt; intro ε hε
-      rcases L.exists_rat_approx_same_supp hdEffNN β' hF.1 (hmeOfFeas β' hF) hε
+      rcases P.exists_rat_approx_l0_same_supp lam0 hValid.2.1 hdEffNN β' hF.1 (hmeOfFeas β' hF) hε
         with ⟨q, hqB, hqS, hqC, hqM, hnear⟩
       have hqNot : ∀ a : Nat, a < pool.len → ¬ suppEq q (pool.beta a) := fun a ha hsq =>
         hnot a ha fun j => by rw [ofRat_eq_zero_iff]; exact (hqS j).symm.trans (hsq j)
       have hqOpt := (hr.2.1 q (hqFeas β' q hF hqB hqS hqC hqM) hqNot).2.2.1
       have hbd : ofRat (R := R) (pool.pHi (poolM' - 1) - f64ValRat tolBit) ≤
-          L.objR (fun j => ofRat (q j)) := by
-        rw [L.objR_ofRat, hl0ObjEq]; exact ofRat_le (by grind)
-      have hsub := le_absR (L.objR (fun j => ofRat (q j)) - L.objR β')
+          P.l0ObjR lam0 (fun j => ofRat (q j)) := by
+        rw [P.l0ObjR_ofRat]; exact ofRat_le (by change _ ≤ unifiedL0Obj P lam0 q; grind)
+      have hsub := le_absR (P.l0ObjR lam0 (fun j => ofRat (q j)) - P.l0ObjR lam0 β')
       have hlt1 := lt_of_le_lt_cl hsub hnear
-      have h1 := add_le_add_right hbd (-L.objR β')
+      have h1 := add_le_add_right hbd (-P.l0ObjR lam0 β')
       rw [← sub_eq_add_neg, ← sub_eq_add_neg] at h1
       have h2 := lt_of_le_lt_cl h1 hlt1
-      have h3 := add_lt_add_right_cl h2 (L.objR β')
-      rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero, add_comm ε (L.objR β')] at h3
+      have h3 := add_lt_add_right_cl h2 (P.l0ObjR lam0 β')
+      rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero, add_comm ε (P.l0ObjR lam0 β')] at h3
       exact h3
     rw [ofRat_sub] at hbound
-    have hobjM : L.objR (fun j => ofRat (R := R) (pool.beta (poolM' - 1) j)) ≤
-        ofRat (pool.pHi (poolM' - 1)) := by
-      rw [L.objR_ofRat, hl0ObjEq]; exact ofRat_le (hr.1.2.1 (poolM' - 1) (by omega)).2
-    have hgap1 : ofRat (R := R) (pool.pHi (poolM' - 1)) - L.objR β' ≤
+    have hobjM := (hEntry (poolM' - 1) (by rw [hfull]; omega)).2
+    have hgap1 : ofRat (R := R) (pool.pHi (poolM' - 1)) - P.l0ObjR lam0 β' ≤
         ofRat (f64ValRat tolBit) := by
       have h1 := add_le_add_right hbound (ofRat (R := R) (f64ValRat tolBit))
       rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero] at h1
-      have h2 := add_le_add_right h1 (-L.objR β')
-      rw [← sub_eq_add_neg, add_comm (L.objR β'), add_assoc, add_neg_cancel, add_zero] at h2
+      have h2 := add_le_add_right h1 (-P.l0ObjR lam0 β')
+      rw [← sub_eq_add_neg, add_comm (P.l0ObjR lam0 β'), add_assoc, add_neg_cancel, add_zero] at h2
       exact h2
-    have hgap2 : L.objR (fun j => ofRat (R := R) (pool.beta (poolM' - 1) j)) - L.objR β' ≤
+    have hgap2 : P.l0ObjR lam0 (fun j => ofRat (pool.beta (poolM' - 1) j)) - P.l0ObjR lam0 β' ≤
         ofRat (f64ValRat tolBit) := by
-      have h1 := add_le_add_right hobjM (-L.objR β')
+      have h1 := add_le_add_right hobjM (-P.l0ObjR lam0 β')
       rw [← sub_eq_add_neg, ← sub_eq_add_neg] at h1
       exact le_trans h1 hgap1
     exact ⟨hfull, hMpos, hgap1, hgap2⟩
   · intro a ha β' hF hsupp
-    have hbound : ofRat (R := R) (pool.pHi a - f64ValRat tolBit) ≤ L.objR β' := by
+    have hbound : ofRat (R := R) (pool.pHi a - f64ValRat tolBit) ≤ P.l0ObjR lam0 β' := by
       apply le_of_forall_pos_lt; intro ε hε
-      rcases L.exists_rat_approx_same_supp hdEffNN β' hF.1 (hmeOfFeas β' hF) hε
+      rcases P.exists_rat_approx_l0_same_supp lam0 hValid.2.1 hdEffNN β' hF.1 (hmeOfFeas β' hF) hε
         with ⟨q, hqB, hqS, hqC, hqM, hnear⟩
       have hqSupp : suppEq q (pool.beta a) := fun j => by
         have hs := hsupp j; rw [ofRat_eq_zero_iff] at hs; exact (hqS j).trans hs
       have hqOpt := (hr.2.2.1 a ha q (hqFeas β' q hF hqB hqS hqC hqM) hqSupp).1
       have hbd : ofRat (R := R) (pool.pHi a - f64ValRat tolBit) ≤
-          L.objR (fun j => ofRat (q j)) := by
-        rw [L.objR_ofRat, hl0ObjEq]; exact ofRat_le (by grind)
-      have hsub := le_absR (L.objR (fun j => ofRat (q j)) - L.objR β')
+          P.l0ObjR lam0 (fun j => ofRat (q j)) := by
+        rw [P.l0ObjR_ofRat]; exact ofRat_le (by change _ ≤ unifiedL0Obj P lam0 q; grind)
+      have hsub := le_absR (P.l0ObjR lam0 (fun j => ofRat (q j)) - P.l0ObjR lam0 β')
       have hlt1 := lt_of_le_lt_cl hsub hnear
-      have h1 := add_le_add_right hbd (-L.objR β')
+      have h1 := add_le_add_right hbd (-P.l0ObjR lam0 β')
       rw [← sub_eq_add_neg, ← sub_eq_add_neg] at h1
       have h2 := lt_of_le_lt_cl h1 hlt1
-      have h3 := add_lt_add_right_cl h2 (L.objR β')
-      rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero, add_comm ε (L.objR β')] at h3
+      have h3 := add_lt_add_right_cl h2 (P.l0ObjR lam0 β')
+      rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero, add_comm ε (P.l0ObjR lam0 β')] at h3
       exact h3
     rw [ofRat_sub] at hbound
-    have hobjA : L.objR (fun j => ofRat (R := R) (pool.beta a j)) ≤ ofRat (pool.pHi a) := by
-      rw [L.objR_ofRat, hl0ObjEq]; exact ofRat_le (hr.1.2.1 a ha).2
-    have hgap1 : ofRat (R := R) (pool.pHi a) - L.objR β' ≤ ofRat (f64ValRat tolBit) := by
+    have hobjA := (hEntry a ha).2
+    have hgap1 : ofRat (R := R) (pool.pHi a) - P.l0ObjR lam0 β' ≤ ofRat (f64ValRat tolBit) := by
       have h1 := add_le_add_right hbound (ofRat (R := R) (f64ValRat tolBit))
       rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero] at h1
-      have h2 := add_le_add_right h1 (-L.objR β')
-      rw [← sub_eq_add_neg, add_comm (L.objR β'), add_assoc, add_neg_cancel, add_zero] at h2
+      have h2 := add_le_add_right h1 (-P.l0ObjR lam0 β')
+      rw [← sub_eq_add_neg, add_comm (P.l0ObjR lam0 β'), add_assoc, add_neg_cancel, add_zero] at h2
       exact h2
-    have hgap2 : L.objR (fun j => ofRat (R := R) (pool.beta a j)) - L.objR β' ≤
+    have hgap2 : P.l0ObjR lam0 (fun j => ofRat (pool.beta a j)) - P.l0ObjR lam0 β' ≤
         ofRat (f64ValRat tolBit) := by
-      have h1 := add_le_add_right hobjA (-L.objR β')
+      have h1 := add_le_add_right hobjA (-P.l0ObjR lam0 β')
       rw [← sub_eq_add_neg, ← sub_eq_add_neg] at h1
       exact le_trans h1 hgap1
     exact ⟨hgap1, hgap2⟩
@@ -1705,6 +1929,16 @@ public theorem l0c1_checker_avx512_wp_rashomon_archimedean (workLen outLen : Nat
       ⟨s, baseAddr + Int64.ofNat off⟩ :=
   wp_eventually_of_spec (l0c1_checker_avx512_spec_rashomon_archimedean.{u} workLen outLen hout)
     hdom baseAddr hfit off hent hoff inBufs scrBufs s ra Rframe hconf
+
+/-- Re-export of the `M = 1` unfolded `Eventually byteStep1` `Wp` theorem for
+`bwenL0CardCheckerImg` (`<= std3`). -/
+public abbrev l0c1_checker_wp_global_opt_archimedean :=
+  @L0CardChecker.bwenL0CardCheckerX64_wp_global_opt_archimedean
+
+/-- Re-export of the `M = 1` unfolded `Eventually byteStep1` `Wp` theorem for EVEX-512
+`bwenL0CardCheckerAvx512Img` (`<= std3`). -/
+public abbrev l0c1_checker_avx512_wp_global_opt_archimedean :=
+  @L0CardCheckerAvx512.bwenL0CardCheckerAvx512X64_wp_global_opt_archimedean
 
 /-! ## 9. `#assert_std3` Kernel Axiom Guards -/
 
@@ -1805,9 +2039,13 @@ public theorem l0c1_checker_avx512_wp_rashomon_archimedean (workLen outLen : Nat
 #assert_std3 dual_shard_avx512_single_wp_archimedean
 #assert_std3 dual_shard_avx512_worker_wp
 #assert_std3 dual_shard_avx512_reduce_wp
+#assert_std3 dual_shard_multishard_archimedean
+#assert_std3 dual_shard_avx512_multishard_archimedean
 #assert_std3 l0c1_checker_spec_rashomon_archimedean
 #assert_std3 l0c1_checker_wp_rashomon_archimedean
 #assert_std3 l0c1_checker_avx512_spec_rashomon_archimedean
 #assert_std3 l0c1_checker_avx512_wp_rashomon_archimedean
+#assert_std3 l0c1_checker_wp_global_opt_archimedean
+#assert_std3 l0c1_checker_avx512_wp_global_opt_archimedean
 
 end LeanQbe.T.Examples.NumOpt.Amd64.Claims

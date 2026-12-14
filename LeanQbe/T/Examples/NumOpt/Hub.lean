@@ -272,6 +272,7 @@ public import LeanQbe.T.Examples.NumOpt.Slvs.Spec.KrawczykMath
 public import LeanQbe.T.Examples.NumOpt.Slvs.Spec.WireSlvs1
 public import LeanQbe.T.Examples.NumOpt.Slvs.Src.KrawczykCheck
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
+public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanGrind
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenDuality
