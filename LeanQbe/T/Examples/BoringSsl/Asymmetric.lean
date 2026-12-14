@@ -14,6 +14,7 @@ import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.BoringSsl.Types
+meta import LeanQbe.T.Examples.BoringSsl.LibCrypto
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 meta import LeanQbe.T.Native.Std3Guard
@@ -297,12 +298,98 @@ static i32 asym_is_ed25519_alg_seq(CBS alg) {
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x_x509.cc:d2i_X509 (L1-L200)
+// -- local helper: check DER OID bytes equality cleanly
+static i32 asym_oid_eq3(CBS oid, u8 b0, u8 b1, u8 b2) {
+  return (oid.len == 3ULL && oid.data[0] == b0 && oid.data[1] == b1 &&
+          oid.data[2] == b2) ? 1 : 0;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/asn1/a_time.cc:ASN1_TIME_check (L1-L80)
+static i32 asym_check_der_time(CBS *v) {
+  CBS t;
+  if (v->len == 0ULL) return 0;
+  if (v->data[0] == 0x17u) {
+    if (!bssl_der_get_tlv(v, 0x17u, &t) || t.len != 13ULL) return 0;
+    return 1;
+  }
+  if (v->data[0] == 0x18u) {
+    if (!bssl_der_get_tlv(v, 0x18u, &t) || t.len != 15ULL) return 0;
+    return 1;
+  }
+  return 0;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/v3_bcons.cc
+//   :i2d_BASIC_CONSTRAINTS (L1-L80)
+// -- intentional deviation [BSSL-DEV-008]: BC/critical ext subset, no EKU/SAN
+static i32 asym_check_v3_extensions(CBS tbs, u8 is_v3, i32 require_ca) {
+  while (tbs.len > 0ULL && tbs.data[0] == 0x81u) {
+    CBS skip;
+    if (is_v3 == 0u || !bssl_der_get_tlv(&tbs, 0x81u, &skip)) return 0;
+  }
+  while (tbs.len > 0ULL && tbs.data[0] == 0x82u) {
+    CBS skip;
+    if (is_v3 == 0u || !bssl_der_get_tlv(&tbs, 0x82u, &skip)) return 0;
+  }
+  u8 bc_ca = 0u;
+  if (tbs.len > 0ULL) {
+    if (is_v3 == 0u) return 0;
+    CBS exts_wrap;
+    CBS exts_seq;
+    if (!bssl_der_get_tlv(&tbs, 0xa3u, &exts_wrap) || tbs.len != 0ULL) return 0;
+    if (!bssl_der_get_tlv(&exts_wrap, 0x30u, &exts_seq) || exts_wrap.len != 0ULL) return 0;
+    while (exts_seq.len > 0ULL) {
+      CBS ext;
+      CBS oid;
+      CBS val;
+      if (!bssl_der_get_tlv(&exts_seq, 0x30u, &ext)) return 0;
+      if (!bssl_der_get_tlv(&ext, 0x06u, &oid)) return 0;
+      u8 crit = 0u;
+      if (ext.len > 0ULL && ext.data[0] == 0x01u) {
+        CBS bcrit;
+        if (!bssl_der_get_tlv(&ext, 0x01u, &bcrit) || bcrit.len != 1ULL) return 0;
+        if (bcrit.data[0] == 0xffu) {
+          crit = 1u;
+        } else if (bcrit.data[0] != 0x00u) {
+          return 0;
+        }
+      }
+      if (!bssl_der_get_tlv(&ext, 0x04u, &val) || ext.len != 0ULL) return 0;
+      if (asym_oid_eq3(oid, 0x55u, 0x1du, 0x13u)) {
+        CBS bc;
+        if (!bssl_der_get_tlv(&val, 0x30u, &bc) || val.len != 0ULL) return 0;
+        if (bc.len > 0ULL && bc.data[0] == 0x01u) {
+          CBS ca_b;
+          if (!bssl_der_get_tlv(&bc, 0x01u, &ca_b) || ca_b.len != 1ULL) return 0;
+          if (ca_b.data[0] == 0xffu) {
+            bc_ca = 1u;
+          } else if (ca_b.data[0] != 0x00u) {
+            return 0;
+          }
+        }
+        if (bc.len > 0ULL) {
+          CBS pl;
+          if (!bssl_der_get_tlv(&bc, 0x02u, &pl)) return 0;
+        }
+        if (bc.len != 0ULL) return 0;
+      } else {
+        i32 known_crit = asym_oid_eq3(oid, 0x55u, 0x1du, 0x0fu) ||
+                         asym_oid_eq3(oid, 0x55u, 0x1du, 0x11u) ||
+                         asym_oid_eq3(oid, 0x55u, 0x1du, 0x25u);
+        if (crit != 0u && known_crit == 0) return 0;
+      }
+    }
+  }
+  if (require_ca != 0 && bc_ca == 0u) return 0;
+  return 1;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x_x509.cc:d2i_X509 (L1-L200)
 // -- intentional deviation [BSSL-DEV-008]: Ed25519 SPKI/sig X.509 subset
-extern \"C\" i32 bssl_x509_extract_ed25519_cert(const u8 *cert_der, size_t cert_len,
-                                                size_t *out_tbs_off, size_t *out_tbs_len,
-                                                u8 *out_pub32, size_t *out_sig_off) {
-  if (cert_der == nullptr || out_pub32 == nullptr || out_tbs_off == nullptr ||
-      out_tbs_len == nullptr || out_sig_off == nullptr) {
+static i32 asym_extract_ed25519_cert_impl(const u8 *cert_der, size_t cert_len,
+                                          size_t *out_meta3, u8 *out_pub32,
+                                          i32 require_ca) {
+  if (cert_der == nullptr || out_pub32 == nullptr || out_meta3 == nullptr) {
     return 0;
   }
   CBS root;
@@ -317,22 +404,37 @@ extern \"C\" i32 bssl_x509_extract_ed25519_cert(const u8 *cert_der, size_t cert_
   if (!bssl_der_get_tlv(&cert_seq, 0x30u, &tbs)) return 0;
   size_t tbs_end = cert_len - cert_seq.len;
   if (tbs_end <= tbs_off) return 0;
-  *out_tbs_off = tbs_off;
-  *out_tbs_len = tbs_end - tbs_off;
+  out_meta3[0] = tbs_off;
+  out_meta3[1] = tbs_end - tbs_off;
   if (!bssl_der_get_tlv(&cert_seq, 0x30u, &sig_alg)) return 0;
   if (!asym_is_ed25519_alg_seq(sig_alg)) return 0;
   if (!bssl_der_get_tlv(&cert_seq, 0x03u, &sig_bits) || cert_seq.len != 0ULL) return 0;
   if (sig_bits.len != 65ULL || sig_bits.data[0] != 0u || cert_len < 64ULL) return 0;
-  *out_sig_off = cert_len - 64ULL;
+  out_meta3[2] = cert_len - 64ULL;
 
   CBS skip;
+  u8 is_v3 = 0u;
   if (tbs.len > 0ULL && tbs.data[0] == 0xa0u) {
-    if (!bssl_der_get_tlv(&tbs, 0xa0u, &skip)) return 0;
+    CBS ver_wrap;
+    CBS ver_int;
+    if (!bssl_der_get_tlv(&tbs, 0xa0u, &ver_wrap)) return 0;
+    if (!bssl_der_get_tlv(&ver_wrap, 0x02u, &ver_int) || ver_wrap.len != 0ULL ||
+        ver_int.len != 1ULL || ver_int.data[0] > 2u) {
+      return 0;
+    }
+    if (ver_int.data[0] == 2u) is_v3 = 1u;
   }
   if (!bssl_der_get_tlv(&tbs, 0x02u, &skip)) return 0;
+  CBS tbs_sig_alg;
+  if (!bssl_der_get_tlv(&tbs, 0x30u, &tbs_sig_alg)) return 0;
+  if (!asym_is_ed25519_alg_seq(tbs_sig_alg)) return 0;
   if (!bssl_der_get_tlv(&tbs, 0x30u, &skip)) return 0;
-  if (!bssl_der_get_tlv(&tbs, 0x30u, &skip)) return 0;
-  if (!bssl_der_get_tlv(&tbs, 0x30u, &skip)) return 0;
+  CBS validity;
+  if (!bssl_der_get_tlv(&tbs, 0x30u, &validity)) return 0;
+  if (!asym_check_der_time(&validity) || !asym_check_der_time(&validity) ||
+      validity.len != 0ULL) {
+    return 0;
+  }
   if (!bssl_der_get_tlv(&tbs, 0x30u, &skip)) return 0;
 
   CBS spki;
@@ -343,24 +445,56 @@ extern \"C\" i32 bssl_x509_extract_ed25519_cert(const u8 *cert_der, size_t cert_
   if (!asym_is_ed25519_alg_seq(spki_alg)) return 0;
   if (!bssl_der_get_tlv(&spki, 0x03u, &pk_bits) || spki.len != 0ULL) return 0;
   if (pk_bits.len != 33ULL || pk_bits.data[0] != 0u) return 0;
+  if (!asym_check_v3_extensions(tbs, is_v3, require_ca)) return 0;
   bssl_memcpy_u8(out_pub32, pk_bits.data + 1, 32ULL);
   return 1;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x_x509.cc:d2i_X509 (L1-L200)
+// -- intentional deviation [BSSL-DEV-008]: Ed25519 SPKI/sig X.509 subset
+extern \"C\" i32 bssl_x509_extract_ed25519_cert(const u8 *cert_der, size_t cert_len,
+                                                size_t *out_tbs_off, size_t *out_tbs_len,
+                                                u8 *out_pub32, size_t *out_sig_off) {
+  if (out_tbs_off == nullptr || out_tbs_len == nullptr || out_sig_off == nullptr) return 0;
+  size_t meta[3];
+  meta[0] = 0ULL; meta[1] = 0ULL; meta[2] = 0ULL;
+  if (!asym_extract_ed25519_cert_impl(cert_der, cert_len, &meta[0], out_pub32, 0)) return 0;
+  *out_tbs_off = meta[0];
+  *out_tbs_len = meta[1];
+  *out_sig_off = meta[2];
+  return 1;
+}
+
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x_all.cc:X509_verify (L1-L120)
-// -- intentional deviation [BSSL-DEV-002]: nullptr CA self-signed fallback
 extern \"C\" i32 bssl_x509_verify_ed25519_der(const u8 *cert_der, size_t cert_len,
                                               const u8 *trusted_ca_pk32,
                                               u8 *out_pub32) {
-  size_t tbs_off = 0ULL;
-  size_t tbs_len = 0ULL;
-  size_t sig_off = 0ULL;
-  if (!bssl_x509_extract_ed25519_cert(cert_der, cert_len, &tbs_off, &tbs_len,
-                                      out_pub32, &sig_off)) {
+  if (trusted_ca_pk32 == nullptr || out_pub32 == nullptr) return 0;
+  size_t meta[3];
+  meta[0] = 0ULL; meta[1] = 0ULL; meta[2] = 0ULL;
+  if (!asym_extract_ed25519_cert_impl(cert_der, cert_len, &meta[0], out_pub32, 0)) {
     return 0;
   }
-  const u8 *verify_pk = (trusted_ca_pk32 != nullptr) ? trusted_ca_pk32 : out_pub32;
-  if (!bssl_ed25519_verify(verify_pk, cert_der + tbs_off, tbs_len, cert_der + sig_off)) {
+  if (!bssl_ed25519_verify(trusted_ca_pk32, cert_der + meta[0], meta[1],
+                           cert_der + meta[2])) {
+    bssl_memzero_u8(out_pub32, 32ULL);
+    return 0;
+  }
+  return 1;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x_all.cc:X509_verify (L1-L120)
+extern \"C\" i32 bssl_x509_verify_ed25519_ca_der(const u8 *cert_der, size_t cert_len,
+                                                 const u8 *trusted_ca_pk32,
+                                                 u8 *out_pub32) {
+  if (trusted_ca_pk32 == nullptr || out_pub32 == nullptr) return 0;
+  size_t meta[3];
+  meta[0] = 0ULL; meta[1] = 0ULL; meta[2] = 0ULL;
+  if (!asym_extract_ed25519_cert_impl(cert_der, cert_len, &meta[0], out_pub32, 1)) {
+    return 0;
+  }
+  if (!bssl_ed25519_verify(trusted_ca_pk32, cert_der + meta[0], meta[1],
+                           cert_der + meta[2])) {
     bssl_memzero_u8(out_pub32, 32ULL);
     return 0;
   }

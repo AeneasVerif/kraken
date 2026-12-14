@@ -847,7 +847,8 @@ extern \"C\" i32 bssl_transcript_update(SSL_TRANSCRIPT *tr, const u8 *data, size
 
 // UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_transcript.cc:InitHash (L43-L54)
 extern \"C\" i32 bssl_transcript_init_hash(SSL_TRANSCRIPT *tr, u16 cipher_id) {
-  if (tr->error != 0u || tr->md != nullptr) return 0;
+  if (tr == nullptr || tr->error != 0u || tr->md != nullptr) return 0;
+  if (cipher_id != 0x1301u && cipher_id != 0x1302u && cipher_id != 0x1303u) return 0;
   const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
   tr->md = md;
   tr->active_hash_type = md->md_size;

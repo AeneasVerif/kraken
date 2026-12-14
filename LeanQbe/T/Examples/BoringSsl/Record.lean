@@ -14,6 +14,7 @@ import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.BoringSsl.Types
+meta import LeanQbe.T.Examples.BoringSsl.LibCrypto
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 meta import LeanQbe.T.Native.Std3Guard
@@ -119,7 +120,6 @@ static void rec_build_nonce(u8 *nonce12, const u8 *fixed12, u64 seq) {
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/ssl/tls_record.cc:tls_seal_record (L411-L444)
-// -- intentional deviation [BSSL-DEV-003]: inner_len wrap / cap check
 extern \"C\" i64 bssl_tls_seal_record(SSL_AEAD_CTX *actx, u64 ctype_and_pad,
                                       const u8 *pt, size_t pt_len,
                                       u8 *out_rec, size_t *out_len) {
@@ -128,10 +128,14 @@ extern \"C\" i64 bssl_tls_seal_record(SSL_AEAD_CTX *actx, u64 ctype_and_pad,
   if (actx->seq == 0xffffffffffffffffULL || ctype == 0u || actx->ctx.aead == nullptr) {
     return -static_cast<i64>(BSSL_AD_INTERNAL_ERROR);
   }
-  size_t inner_len = pt_len + 1ULL + pad_zeros;
-  if (inner_len > BSSL_MAX_INNER_PLAINTEXT) {
+  if ((pt == nullptr && pt_len > 0ULL) || out_rec == nullptr || out_len == nullptr) {
+    return -static_cast<i64>(BSSL_AD_INTERNAL_ERROR);
+  }
+  if (pt_len > BSSL_MAX_INNER_PLAINTEXT - 1ULL ||
+      pad_zeros > (BSSL_MAX_INNER_PLAINTEXT - 1ULL) - pt_len) {
     return -static_cast<i64>(BSSL_AD_RECORD_OVERFLOW);
   }
+  size_t inner_len = pt_len + 1ULL + pad_zeros;
   size_t cipher_len = inner_len + 16ULL;
   u8 hdr[5];
   hdr[0] = 0x17u;
@@ -207,10 +211,12 @@ extern \"C\" i64 bssl_tls_open_record(SSL_AEAD_CTX *actx, const u8 *rec, size_t 
   for (size_t rev = 0; rev < inner_len; rev++) {
     size_t idx = inner_len - 1ULL - rev;
     u8 b = inner_buf[idx];
-    u64 nz = (b != 0u) ? 1ULL : 0ULL;
+    u64 bv = static_cast<u64>(b);
+    u64 nz = (bv | (0ULL - bv)) >> 63;
     u64 take = nz & (found ^ 1ULL);
-    found_idx = (take != 0ULL) ? static_cast<u64>(idx) : found_idx;
-    found_type = (take != 0ULL) ? b : found_type;
+    u64 mask = 0ULL - take;
+    found_idx = (found_idx & (~mask)) | (static_cast<u64>(idx) & mask);
+    found_type = static_cast<u8>((static_cast<u64>(found_type) & (~mask)) | (bv & mask));
     found = found | nz;
   }
   if (found == 0ULL) {
@@ -229,6 +235,22 @@ extern \"C\" i64 bssl_tls_open_record(SSL_AEAD_CTX *actx, const u8 *rec, size_t 
   *out_len = msg_len;
   *out_type = found_type;
   return 1;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls_record.cc:tls_seal_record (L411-L444)
+extern \"C\" i64 bssl_tls_seal_record_cap(SSL_AEAD_CTX *actx, u64 ctype_and_pad,
+                                          const u8 *pt, size_t pt_len,
+                                          u8 *out_rec, size_t *out_len_cap) {
+  if (out_len_cap == nullptr) return -static_cast<i64>(BSSL_AD_INTERNAL_ERROR);
+  size_t out_cap = *out_len_cap;
+  size_t pad_zeros = static_cast<size_t>(ctype_and_pad >> 8);
+  if (pt_len > BSSL_MAX_INNER_PLAINTEXT - 1ULL ||
+      pad_zeros > (BSSL_MAX_INNER_PLAINTEXT - 1ULL) - pt_len) {
+    return -static_cast<i64>(BSSL_AD_RECORD_OVERFLOW);
+  }
+  size_t need = 5ULL + pt_len + 1ULL + pad_zeros + 16ULL;
+  if (need > out_cap) return -static_cast<i64>(BSSL_AD_INTERNAL_ERROR);
+  return bssl_tls_seal_record(actx, ctype_and_pad, pt, pt_len, out_rec, out_len_cap);
 }
 "
 

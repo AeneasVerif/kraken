@@ -468,6 +468,7 @@ extern int64_t bssl_native_hs_probe(const uint8_t *, uint8_t *, uint64_t *);
 extern int32_t bssl_x509_verify_ed25519_der(const uint8_t *, size_t, const uint8_t *, uint8_t *);
 extern int32_t bssl_ssl_handshake_init(uint8_t *, uint16_t, uint8_t *, size_t,
                                        const uint8_t *, size_t);
+extern int32_t bssl_ssl_set_trusted_root(uint8_t *, const uint8_t *);
 extern int32_t bssl_tls13_build_client_hello_rec(uint8_t *, const uint8_t *, size_t,
                                                  uint8_t *, size_t *, size_t);
 extern int32_t bssl_tls13_client_recv_record(uint8_t *, const uint8_t *, size_t,
@@ -520,7 +521,8 @@ static int mk_ed25519_cert(EVP_PKEY **opk, X509 **ox, uint8_t *der, size_t *dl,
   if (i2d_X509(x, &dp) != n) return 0;
   *dl = (size_t)n;
   uint8_t epub[32];
-  if (bssl_x509_verify_ed25519_der(der, *dl, NULL, epub) != 1) return 0;
+  if (bssl_x509_verify_ed25519_der(der, *dl, NULL, epub) != 0) return 0;
+  if (bssl_x509_verify_ed25519_der(der, *dl, pub, epub) != 1) return 0;
   if (memcmp(epub, pub, 32) != 0) return 0;
   *opk = pk; *ox = x;
   return 1;
@@ -528,7 +530,8 @@ static int mk_ed25519_cert(EVP_PKEY **opk, X509 **ox, uint8_t *der, size_t *dl,
 "
 
 private def x64OsslInteropTestsC : String := "
-static int test_qbe_cli_ossl_srv(EVP_PKEY *pk, X509 *x, const char *suite, int tickets) {
+static int test_qbe_cli_ossl_srv(EVP_PKEY *pk, X509 *x, const uint8_t pub[32],
+                                 const char *suite, int tickets) {
   SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
   if (!ctx) return 10;
   SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
@@ -540,9 +543,10 @@ static int test_qbe_cli_ossl_srv(EVP_PKEY *pk, X509 *x, const char *suite, int t
   SSL *s = SSL_new(ctx);
   BIO *rb = BIO_new(BIO_s_mem()), *wb = BIO_new(BIO_s_mem());
   SSL_set_bio(s, rb, wb);
-  uint8_t hs[2248], tr[4096], wk[4096], ch[1024], wire[16384], cfin[512], app[1024], pt[1024];
+  uint8_t hs[2448], tr[4096], wk[4096], ch[1024], wire[16384], cfin[512], app[1024], pt[1024];
   memset(hs, 0, sizeof(hs));
   if (bssl_ssl_handshake_init(hs, 0x1302u, tr, sizeof(tr), NULL, 0) != 1) return 14;
+  if (bssl_ssl_set_trusted_root(hs, pub) != 1) return 14;
   wr_ptr(hs + 2232, wk); wr_u64(hs + 2240, sizeof(wk));
   if (RAND_bytes(hs + 2104, 32) != 1 || RAND_bytes(hs + 2040, 32) != 1) return 15;
   size_t ch_len = 0, cfin_len = 0;
@@ -612,13 +616,13 @@ static int test_ossl_cli_qbe_srv(X509 *x, const uint8_t *der, size_t dl,
   SSL *c = SSL_new(ctx);
   BIO *rb = BIO_new(BIO_s_mem()), *wb = BIO_new(BIO_s_mem());
   SSL_set_bio(c, rb, wb);
-  uint8_t srv[2376], cred[80], tr[4096], wk[4096], wire[16384], out[16384], pt[1024];
+  uint8_t srv[2576], cred[80], tr[4096], wk[4096], wire[16384], out[16384], pt[1024];
   memset(cred, 0, sizeof(cred));
   wr_ptr(cred, der); wr_u64(cred + 8, (uint64_t)dl);
   memcpy(cred + 16, seed, 32); memcpy(cred + 48, pub, 32);
   if (bssl_tls13_server_init(srv, tr, sizeof(tr), wk, sizeof(wk), cred) != 1) return 43;
   if (RAND_bytes(srv + 2104, 32) != 1 || RAND_bytes(srv + 2072, 32) != 1) return 44;
-  for (int rnd = 0; rnd < 4 && rd_u32(srv + 2344) != 5u; rnd++) {
+  for (int rnd = 0; rnd < 4 && rd_u32(srv + 2544) != 5u; rnd++) {
     int crc = SSL_connect(c);
     size_t wlen = drain_bio(wb, wire, sizeof(wire)), pos = 0;
     while (pos < wlen) {
@@ -684,7 +688,7 @@ static int test_ossl_cli_qbe_srv(X509 *x, const uint8_t *der, size_t dl,
       "  uint8_t a[4] = {1,2,3,4}, b[4] = {1,2,3,4}, c[4] = {1,2,9,4};\n" ++
       "  if (bssl_ct_memeq(a, b, 4) != 1ULL) return 1;\n" ++
       "  if (bssl_ct_memeq(a, c, 4) != 0ULL) return 2;\n" ++
-      "  uint8_t hs[2248], scr[2248];\n" ++
+      "  uint8_t hs[2448], scr[2448];\n" ++
       "  memset(hs, 0, sizeof(hs)); memset(scr, 0, sizeof(scr));\n" ++
       "  if (bssl_native_expect_flight(hs) != 1ULL) return 3;\n" ++
       "  if (bssl_native_expect_flight_fnaddr(hs) != 1ULL) return 4;\n" ++
@@ -700,11 +704,11 @@ static int test_ossl_cli_qbe_srv(X509 *x, const uint8_t *der, size_t dl,
       "  EVP_PKEY *pk = NULL; X509 *x = NULL;\n" ++
       "  uint8_t der[1024], seed[32], pub[32]; size_t dl = 0;\n" ++
       "  if (!mk_ed25519_cert(&pk, &x, der, &dl, seed, pub)) return 9;\n" ++
-      "  int r = test_qbe_cli_ossl_srv(pk, x, \"TLS_AES_256_GCM_SHA384\", 1);\n" ++
+      "  int r = test_qbe_cli_ossl_srv(pk, x, pub, \"TLS_AES_256_GCM_SHA384\", 1);\n" ++
       "  if (r != 0) return r;\n" ++
-      "  r = test_qbe_cli_ossl_srv(pk, x, \"TLS_AES_128_GCM_SHA256\", 0);\n" ++
+      "  r = test_qbe_cli_ossl_srv(pk, x, pub, \"TLS_AES_128_GCM_SHA256\", 0);\n" ++
       "  if (r != 0) return r;\n" ++
-      "  r = test_qbe_cli_ossl_srv(pk, x, \"TLS_CHACHA20_POLY1305_SHA256\", 0);\n" ++
+      "  r = test_qbe_cli_ossl_srv(pk, x, pub, \"TLS_CHACHA20_POLY1305_SHA256\", 0);\n" ++
       "  if (r != 0) return r;\n" ++
       "  r = test_ossl_cli_qbe_srv(x, der, dl, seed, pub,\n" ++
       "      \"TLS_AES_256_GCM_SHA384\", \"X25519\");\n" ++

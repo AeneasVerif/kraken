@@ -117,7 +117,7 @@ public theorem bssl_tls13_app_send_record_dead_wp (ro : RoState) (Γ : Env) (Ψ 
       (storeMem m i64 outLenPtr 0#64) := by fperm hm1
   have hld : loadVal (roLoadMem ro.mem (storeMem m i64 outLenPtr 0#64)) i8
       (hsPtr + BitVec.ofInt 64 23) = some hs.dead :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 23 8 hs.dead (cell64 outLenPtr 0#64 ⋆ R)
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 23 8 hs.dead (cell64 outLenPtr 0#64 ⋆ R)
       (storeMem m i64 outLenPtr 0#64) (by decide) (by decide)
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_dead hs) hm1'
@@ -152,11 +152,11 @@ public theorem bssl_tls13_server_fin_step_dead_wp (ro : RoState) (Γ : Env) (Ψ 
   let m1 := storeMem m i64 outLenPtr 0#64
   have hm1' : (Eq (hs.At hsPtr) ⋆ (cell64 outLenPtr 0#64 ⋆ R)) m1 := by fperm hm1
   have hld : loadVal (roLoadMem ro.mem m1) i8 (hsPtr + BitVec.ofInt 64 23) = some hs.dead :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 23 8 hs.dead (cell64 outLenPtr 0#64 ⋆ R) m1
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 23 8 hs.dead (cell64 outLenPtr 0#64 ⋆ R) m1
       (by decide) (by decide) (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_dead hs) hm1'
   have hstW : storeOk m1 i32 (hsPtr + BitVec.ofInt 64 4) :=
-    storeOk_u32_mem_off hsPtr hs.toBytes 2248 4 hs.wait (cell64 outLenPtr 0#64 ⋆ R) m1
+    storeOk_u32_mem_off hsPtr hs.toBytes 2448 4 hs.wait (cell64 outLenPtr 0#64 ⋆ R) m1
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide) (SSL_HANDSHAKE.slice_wait hs) hm1'
   dsimp only [Func.wpRoInd, bssl_tls13_server_fin_step_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
     vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64]
@@ -188,11 +188,11 @@ public theorem bssl_tls13_server_step_dead_wp (ro : RoState) (Γ : Env) (Ψ : Co
   let m1 := storeMem m i64 outLenPtr 0#64
   have hm1' : (Eq (hs.At ctxPtr) ⋆ (cell64 outLenPtr 0#64 ⋆ R)) m1 := by fperm hm1
   have hld : loadVal (roLoadMem ro.mem m1) i8 (ctxPtr + BitVec.ofInt 64 23) = some hs.dead :=
-    loadVal_bits_mem_off ro ctxPtr hs.toBytes 2248 23 8 hs.dead (cell64 outLenPtr 0#64 ⋆ R) m1
+    loadVal_bits_mem_off ro ctxPtr hs.toBytes 2448 23 8 hs.dead (cell64 outLenPtr 0#64 ⋆ R) m1
       (by decide) (by decide) (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_dead hs) hm1'
   have hstW : storeOk m1 i32 (ctxPtr + BitVec.ofInt 64 4) :=
-    storeOk_u32_mem_off ctxPtr hs.toBytes 2248 4 hs.wait (cell64 outLenPtr 0#64 ⋆ R) m1
+    storeOk_u32_mem_off ctxPtr hs.toBytes 2448 4 hs.wait (cell64 outLenPtr 0#64 ⋆ R) m1
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide) (SSL_HANDSHAKE.slice_wait hs) hm1'
   dsimp only [Func.wpRoInd, bssl_tls13_server_step_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
     vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64]
@@ -292,7 +292,8 @@ leakage `calLeak`, strictly independent of secret pointer `sec`. -/
     (bs : List (BitVec 64)) : CT.LeakTrace :=
   match bs with
   | b0 :: b1 :: b2 :: Δcal =>
-      [ CT.LeakEvent.branch false, CT.LeakEvent.call "bssl_evp_sha256",
+      [ CT.LeakEvent.call "ks_valid_cipher", CT.LeakEvent.branch true,
+        CT.LeakEvent.branch false, CT.LeakEvent.call "bssl_evp_sha256",
         CT.LeakEvent.branch false,
         CT.LeakEvent.store i64 b0, CT.LeakEvent.store i64 (b0 + 8#64),
         CT.LeakEvent.store i64 b0, CT.LeakEvent.store i64 (b0 + 8#64),
@@ -312,6 +313,10 @@ public theorem bssl_hs_expand_empty_smooth_ct_alloc
     (Γ : WpEnvG CT.AllocWorld) (mdPtr : BitVec 64)
     (calCount : Nat) (calLeak : BitVec 64 → BitVec 64 → List (BitVec 64) → CT.LeakTrace)
     (calPost : BitVec 32 → Mem 64 → Prop)
+    (hValid : ∀ tr bs m,
+      Γ.call "ks_valid_cipher" [i16] [i32] (0x1301#16, ()) m (tr, bs)
+        (fun r m' w' => r.1 = 1#32 ∧ m' = m ∧ w' = (tr, bs))
+        (fun _ _ _ _ _ => False))
     (hMd : ∀ tr bs m,
       Γ.call "bssl_evp_sha256" [] [i64] () m (tr, bs)
         (fun r m' w' => r.1 = mdPtr ∧ m' = m ∧ w' = (tr, bs))
@@ -336,13 +341,22 @@ public theorem bssl_hs_expand_empty_smooth_ct_alloc
       (hsExpandEmptyLeak calLeak) := by
   intro ⟨out, outLen, lbl, lblLen⟩ sec tr₀ bs₀ _
   dsimp only [Func.wpCtAlloc, Func.wpGen, bssl_hs_expand_empty_body]
-  dsimp only [wpGen]
+  dsimp only [wpGen, op1, op2, Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2, i16, i32,
+    ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault, ObsSem.stackAllocBases, OpCode.leakEvents]
+  refine ⟨_, _, by simpa using hValid _ bs₀ ∅, ?_, fun _ _ _ _ _ h => False.elim h⟩
+  rintro ⟨rv, ⟨⟩⟩ m0 ⟨tr0, bs0⟩ ⟨hrv, hm0, hw0⟩
+  dsimp only at hrv
+  subst hrv; subst hm0
+  obtain ⟨htr0, hbs0⟩ := Prod.mk.inj hw0
+  subst tr0; subst bs0
+  refine ⟨fun ht0 => ?_, fun hf => absurd hf (by decide)⟩
+  rw [ht0]
+  simp only [List.append_assoc]
   intro ⟨J, ⟨⟩⟩ ⟨hJ, _⟩
   dsimp only [wpGen, op1, op2, Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2, i16, i32,
     ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault, ObsSem.stackAllocBases, OpCode.leakEvents]
-  refine ⟨fun ht => absurd ht (by decide), fun ht => ?_⟩
-  rw [ht]
-  simp only [List.append_nil, List.append_assoc]
+  refine ⟨fun ht1 => absurd ht1 (by decide), fun ht1 => ?_⟩
+  rw [ht1]
   refine ⟨_, _, by simpa using hMd _ bs₀ ∅, ?_, fun _ _ _ _ _ h => False.elim h⟩
   rintro mdV m1 ⟨tr1, bs1⟩ ⟨hmd, hm1, hw1⟩
   subst hm1
@@ -387,7 +401,8 @@ public theorem bssl_hs_expand_empty_smooth_ct_alloc
     (by
       rw [hmd1]
       have hcal' := hExp out outLen sec b0 b1 b2
-        (tr₀ ++ [.branch false, .call "bssl_evp_sha256", .branch false,
+        (tr₀ ++ [.call "ks_valid_cipher", .branch true,
+          .branch false, .call "bssl_evp_sha256", .branch false,
           .store i64 b0, .store i64 (b0 + 8#64), .store i64 b0, .store i64 (b0 + 8#64),
           .store i64 b1, .store i64 (b1 + 8#64), .store i64 b1, .store i64 (b1 + 8#64),
           .store i64 b2, .store i64 (b2 + 8#64), .store i64 b2, .store i64 (b2 + 8#64),
@@ -466,7 +481,9 @@ public theorem bssl_hs_expand_empty_smooth_ct_nonvacuous :
     let mdPtr : BitVec 64 := 0x90000#64
     let Γ : WpEnvG CT.AllocWorld :=
       { call := fun f as bs _ m w Q _ =>
-          if h1 : f = "bssl_evp_sha256" ∧ as = [] ∧ bs = [i64] then
+          if h0 : f = "ks_valid_cipher" ∧ as = [i16] ∧ bs = [i32] then
+            Q (h0.2.2 ▸ (1#32, ())) m w
+          else if h1 : f = "bssl_evp_sha256" ∧ as = [] ∧ bs = [i64] then
             Q (h1.2.2 ▸ (mdPtr, ())) m w
           else if h2 : f = "bssl_tls13_hkdf_expand_label" ∧
               as = [i64, i64, i64, i64, i64, i64] ∧ bs = [i32] then
@@ -486,6 +503,7 @@ public theorem bssl_hs_expand_empty_smooth_ct_nonvacuous :
   let calLeak : BitVec 64 → BitVec 64 → List (BitVec 64) → CT.LeakTrace :=
     fun _ _ _ => [.branch true]
   have hct := bssl_hs_expand_empty_smooth_ct_alloc Γ mdPtr 0 calLeak (fun r _ => r = 1#32)
+    (fun tr bs m => by simp [Γ])
     (fun tr bs m => by simp [Γ])
     (fun out outLen sec b0 b1 b2 tr bs m hm => by
       simp only [Γ, ↓reduceDIte, and_self]

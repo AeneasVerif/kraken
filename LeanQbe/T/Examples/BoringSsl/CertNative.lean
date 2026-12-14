@@ -362,54 +362,55 @@ private theorem native_eq_pfx_hs_sfx :
 
 private theorem native_split_pm :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 28) ++ bsslTls13ProtocolMethodFn ::
-      (bssl_hs_fsm_fns.drop 29 ++ sfxFull) := by
+      (pfxFull ++ bssl_hs_fsm_fns.take 29) ++ bsslTls13ProtocolMethodFn ::
+      (bssl_hs_fsm_fns.drop 30 ++ sfxFull) := by
   rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 28 ++ bssl_tls13_protocol_method ::
-      bssl_hs_fsm_fns.drop 29 := by dsimp only [bssl_hs_fsm_fns]; rfl
+  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 29 ++ bssl_tls13_protocol_method ::
+      bssl_hs_fsm_fns.drop 30 := by dsimp only [bssl_hs_fsm_fns]; rfl
   have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
   simp only [List.append_assoc, List.cons_append] at h0
   exact h0
 
 private theorem native_split_hsrun :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 32) ++ bsslSslRunHandshakeFn :: sfxFull := by
+      (pfxFull ++ bssl_hs_fsm_fns.take 33) ++ bsslSslRunHandshakeFn ::
+      (bssl_hs_fsm_fns.drop 34 ++ sfxFull) := by
   rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 32 ++ [bssl_ssl_run_handshake] := by
-    dsimp only [bssl_hs_fsm_fns]; rfl
+  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 33 ++ bssl_ssl_run_handshake ::
+      bssl_hs_fsm_fns.drop 34 := by dsimp only [bssl_hs_fsm_fns]; rfl
   have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
   simp only [List.append_assoc, List.cons_append] at h0
   exact h0
 
 private theorem native_split_hsexp :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 31) ++ bsslHsExpectFlightFn ::
-      (bssl_ssl_run_handshake :: sfxFull) := by
+      (pfxFull ++ bssl_hs_fsm_fns.take 32) ++ bsslHsExpectFlightFn ::
+      (bssl_hs_fsm_fns.drop 33 ++ sfxFull) := by
   rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 31 ++ hs_expect_flight ::
-      [bssl_ssl_run_handshake] := by dsimp only [bssl_hs_fsm_fns]; rfl
+  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 32 ++ hs_expect_flight ::
+      bssl_hs_fsm_fns.drop 33 := by dsimp only [bssl_hs_fsm_fns]; rfl
   have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
   simp only [List.append_assoc, List.cons_append] at h0
   exact h0
 
 private theorem native_split_ef :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 27) ++ bsslExpectFlightFn ::
-      (bssl_hs_fsm_fns.drop 28 ++ sfxFull) := by
+      (pfxFull ++ bssl_hs_fsm_fns.take 28) ++ bsslExpectFlightFn ::
+      (bssl_hs_fsm_fns.drop 29 ++ sfxFull) := by
   rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 27 ++ bssl_tls13_expect_flight ::
-      bssl_hs_fsm_fns.drop 28 := by dsimp only [bssl_hs_fsm_fns]; rfl
+  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 28 ++ bssl_tls13_expect_flight ::
+      bssl_hs_fsm_fns.drop 29 := by dsimp only [bssl_hs_fsm_fns]; rfl
   have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
   simp only [List.append_assoc, List.cons_append] at h0
   exact h0
 
 private theorem native_split_xm :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 29) ++ bsslDefaultX509MethodFn ::
-      (bssl_hs_fsm_fns.drop 30 ++ sfxFull) := by
+      (pfxFull ++ bssl_hs_fsm_fns.take 30) ++ bsslDefaultX509MethodFn ::
+      (bssl_hs_fsm_fns.drop 31 ++ sfxFull) := by
   rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 29 ++ bssl_default_x509_method ::
-      bssl_hs_fsm_fns.drop 30 := by dsimp only [bssl_hs_fsm_fns]; rfl
+  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 30 ++ bssl_default_x509_method ::
+      bssl_hs_fsm_fns.drop 31 := by dsimp only [bssl_hs_fsm_fns]; rfl
   have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
   simp only [List.append_assoc, List.cons_append] at h0
   exact h0
@@ -432,11 +433,11 @@ private theorem certNativeArenaDom_65536_to_max {abi : NativeAbi} {ins : NativeI
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
   exact ⟨h.1, Nat.le_trans h.2 (by unfold maxNativeArenaBytes; decide)⟩
 
-private theorem hhsexp_mem_hsrun : bsslHsExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 32 := by
+private theorem hhsexp_mem_hsrun : bsslHsExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 33 := by
   apply List.mem_append_right; dsimp only [bsslHsExpectFlightFn, bssl_hs_fsm_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
-private theorem hef_mem_hsexp : bsslExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 31 := by
+private theorem hef_mem_hsexp : bsslExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 32 := by
   apply List.mem_append_right; dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
@@ -521,45 +522,45 @@ private theorem replicate_append {α : Type _} (n k : Nat) (x : α) :
   | succ n ih => simp [List.replicate_succ, ih, Nat.succ_add]
 
 private theorem cert_hs_scratch_slices (p : BitVec 64) :
-    Eq ((List.replicate 2248 (0 : UInt8)).At p) =
+    Eq ((List.replicate 2448 (0 : UInt8)).At p) =
       Eq ((List.replicate 4 (0 : UInt8)).At p) ⋆
       Eq ((List.replicate 4 (0 : UInt8)).At (p + 4#64)) ⋆
       Eq ((List.replicate 15 (0 : UInt8)).At (p + 8#64)) ⋆
       Eq ([0].At (p + 23#64)) ⋆
       Eq ((List.replicate 8 (0 : UInt8)).At (p + 24#64)) ⋆
       Eq ((List.replicate 8 (0 : UInt8)).At (p + 32#64)) ⋆
-      Eq ((List.replicate 2208 (0 : UInt8)).At (p + 40#64)) := by
-  have hr : List.replicate 2248 (0 : UInt8) =
+      Eq ((List.replicate 2408 (0 : UInt8)).At (p + 40#64)) := by
+  have hr : List.replicate 2448 (0 : UInt8) =
       List.replicate 4 0 ++ (List.replicate 4 0 ++ (List.replicate 15 0 ++ ([0] ++
-        (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0))))) := by
+        (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2408 0))))) := by
     have h1 : ([0] : List UInt8) = List.replicate 1 (0 : UInt8) := rfl
     rw [h1]
     repeat rw [replicate_append]
   rw [hr]
   have hs1 := Mem.At_append_sep (List.replicate 4 (0 : UInt8))
     (List.replicate 4 0 ++ (List.replicate 15 0 ++ ([0] ++
-      (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0))))) p (by
+      (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2408 0))))) p (by
         simp only [List.length_append, List.length_cons, List.length_nil,
           List.length_replicate]; omega)
   have hs2 := Mem.At_append_sep (List.replicate 4 (0 : UInt8))
     (List.replicate 15 0 ++ ([0] ++
-      (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0)))) (p + 4#64) (by
+      (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2408 0)))) (p + 4#64) (by
         simp only [List.length_append, List.length_cons, List.length_nil,
           List.length_replicate]; omega)
   have hs3 := Mem.At_append_sep (List.replicate 15 (0 : UInt8))
-    ([0] ++ (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0)))
+    ([0] ++ (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2408 0)))
     (p + 8#64) (by
         simp only [List.length_append, List.length_cons, List.length_nil,
           List.length_replicate]; omega)
   have hs4 := Mem.At_append_sep ([0] : List UInt8)
-    (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0)) (p + 23#64) (by
+    (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2408 0)) (p + 23#64) (by
         simp only [List.length_append, List.length_cons, List.length_nil,
           List.length_replicate]; omega)
   have hs5 := Mem.At_append_sep (List.replicate 8 (0 : UInt8))
-    (List.replicate 8 0 ++ List.replicate 2208 0) (p + 24#64) (by
+    (List.replicate 8 0 ++ List.replicate 2408 0) (p + 24#64) (by
         simp only [List.length_append, List.length_replicate]; omega)
   have hs6 := Mem.At_append_sep (List.replicate 8 (0 : UInt8))
-    (List.replicate 2208 (0 : UInt8)) (p + 32#64) (by
+    (List.replicate 2408 (0 : UInt8)) (p + 32#64) (by
         simp only [List.length_replicate]; omega)
   rw [List.length_replicate] at hs1 hs2 hs3 hs5 hs6
   rw [show ([0] : List UInt8).length = 1 from rfl] at hs4
@@ -578,7 +579,7 @@ private theorem cert_hs_scratch_slices (p : BitVec 64) :
 
 @[expose] public def bsslExpectFlightIndAbi : NativeAbi :=
   { args := #[.ptr 0, .scratchPtr 0]
-    scratch := #[2248]
+    scratch := #[2448]
     outs := #[] }
 
 private theorem certIndArenaDom_of_expectDom {ins : NativeInputs}
@@ -618,7 +619,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
   have h1 := (Bool.and_eq_true _ _).mp hdom
   have h0 := (Bool.and_eq_true _ _).mp h1.1
   have hsz1 : ins.size = 1 := by simpa using h0.2
-  have h2248 := h1.2
+  have h2448 := h1.2
   have hlt0 : 0 < ins.size := by omega
   obtain ⟨hinLen, hinElem⟩ := hin
   obtain ⟨hscrLen, hscrElem⟩ := hscr
@@ -635,15 +636,15 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
         | cons _ _ => simp [bsslExpectFlightIndAbi] at hscrLen
         | nil =>
           have hb0 : b0.2 = ins[0] := hinElem 0 hlt0
-          have hs0 : s0.2 = List.replicate 2248 0 := hscrElem 0 (by simp [bsslExpectFlightIndAbi])
-          have hlenB : b0.2.length = 2248 := by
-            rw [hb0]; simpa [Array.getElem?_eq_getElem hlt0] using h2248
-          have hm1 : (Eq (b0.2.At b0.1) ⋆ Eq ((List.replicate 2248 (0 : UInt8)).At s0.1)) m := by
+          have hs0 : s0.2 = List.replicate 2448 0 := hscrElem 0 (by simp [bsslExpectFlightIndAbi])
+          have hlenB : b0.2.length = 2448 := by
+            rw [hb0]; simpa [Array.getElem?_eq_getElem hlt0] using h2448
+          have hm1 : (Eq (b0.2.At b0.1) ⋆ Eq ((List.replicate 2448 (0 : UInt8)).At s0.1)) m := by
             dsimp only [arenaMem] at hm; rw [hs0, sep_emp, sep_emp] at hm; exact hm
           obtain ⟨mPtr, fpExp, _, hmAddr, hfpExp, _, hm_ro_fn⟩ :=
             bsslTls13Method_from_ro ro hconf
           let deadU := b0.2.getD 23 0
-          have hm_b0 := cert_sep_slice_focus_23 b0.1 b0.2 (Eq ((List.replicate 2248 0).At s0.1)) m
+          have hm_b0 := cert_sep_slice_focus_23 b0.1 b0.2 (Eq ((List.replicate 2448 0).At s0.1)) m
             hlenB hm1
           have htake : (b0.2.drop 23).take 1 = [deadU] := by
             have hlt : 23 < b0.2.length := by omega
@@ -676,7 +677,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m :=
+                  Eq ((List.replicate 2408 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m :=
             sep_cast hm_s0 (by ac_rfl)
           have hst_d : storeOk m i8 (s0.1 + BitVec.ofInt 64 23) := by
             rw [show BitVec.ofInt 64 23 = 23#64 from rfl]
@@ -687,14 +688,14 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m1 :=
+                  Eq ((List.replicate 2408 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m1 :=
             Mem.storeInt_sep (s0.1 + 23#64) 1 [0] _ m ⟨hhm_d, rfl⟩ deadU.toBitVec.toInt
           have hm1_meth : (Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
               (Eq (Int.toBytes 1 deadU.toBitVec.toInt |>.At (s0.1 + 23#64)) ⋆
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m1 :=
+                  Eq ((List.replicate 2408 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m1 :=
             sep_cast hm1_d (by ac_rfl)
           have hst_m : storeOk m1 i64 (s0.1 + BitVec.ofInt 64 32) := by
             rw [show BitVec.ofInt 64 32 = 32#64 from rfl]
@@ -706,7 +707,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m2 := by
+                  Eq ((List.replicate 2408 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m2 := by
             have h := Mem.storeInt_sep (s0.1 + 32#64) 8 (List.replicate 8 0) _ m1
               ⟨hm1_meth, rfl⟩ mPtr.toInt
             rwa [cert_ui8_toBytes_toInt deadU] at h
@@ -715,7 +716,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m2 :=
+                  Eq ((List.replicate 2408 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m2 :=
             sep_cast hm2_raw (by ac_rfl)
           have hdisj_m1 : m1.inter ro.mem = ∅ := by
             dsimp only [m1]
@@ -770,7 +771,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
 
 @[expose] public def bsslHsProbeAbi : NativeAbi :=
   { args := #[.ptr 0, .scratchPtr 0, .scratchPtr 1]
-    scratch := #[2248, 8]
+    scratch := #[2448, 8]
     outs := #[] }
 
 @[expose] public def bsslHsProbeDom : NativeDom :=
@@ -835,7 +836,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
           | cons _ _ => simp [bsslHsProbeAbi] at hscrLen
           | nil =>
             have hb0 : b0.2 = ins[0] := hinElem 0 hlt0
-            have hs0 : s0.2 = List.replicate 2248 0 := hscrElem 0 (by simp [bsslHsProbeAbi])
+            have hs0 : s0.2 = List.replicate 2448 0 := hscrElem 0 (by simp [bsslHsProbeAbi])
             have hs1 : s1.2 = List.replicate 8 0 := hscrElem 1 (by simp [bsslHsProbeAbi])
             rw [Array.getElem?_eq_getElem hlt0, ← hb0] at hcfgDom
             dsimp only at hcfgDom
@@ -856,7 +857,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                     simpa [Bool.or_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne, beq_iff_eq]
                       using hcond
                   have hm0 : (Eq ([deadB, stateB].At b0.1) ⋆
-                      (Eq ((List.replicate 2248 (0 : UInt8)).At s0.1) ⋆
+                      (Eq ((List.replicate 2448 (0 : UInt8)).At s0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m := by
                     dsimp only [arenaMem] at hm; rw [hcfg, hs0, hs1, sep_emp, sep_emp] at hm
                     exact hm
@@ -867,7 +868,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                     exact h
                   have hm_cfg0 : (Eq ([deadB].At b0.1) ⋆
                       (Eq ([stateB].At (b0.1 + 1#64)) ⋆
-                        (Eq ((List.replicate 2248 0).At s0.1) ⋆
+                        (Eq ((List.replicate 2448 0).At s0.1) ⋆
                           Eq ((List.replicate 8 0).At s1.1)))) m := by
                     rw [hsep_cfg] at hm0; exact sep_cast hm0 (by ac_rfl)
                   have hld_deadB : loadVal (roLoadMem ro.mem m) i8 b0.1 = some deadB.toBitVec := by
@@ -881,7 +882,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                       some stateB.toBitVec := by
                     have hm_s : (Eq (Int.toBytes 1 (stateB.toNat : Int) |>.At (b0.1 + 1#64)) ⋆
                         (Eq ([deadB].At b0.1) ⋆
-                          (Eq ((List.replicate 2248 0).At s0.1) ⋆
+                          (Eq ((List.replicate 2448 0).At s0.1) ⋆
                             Eq ((List.replicate 8 0).At s1.1)))) m := by
                       rw [cert_ui8_toBytes_one stateB]
                       exact sep_cast hm_cfg0 (by ac_rfl)
@@ -901,7 +902,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ([0].At (s0.1 + 23#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate 2408 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m :=
                     sep_cast hm_s0 (by ac_rfl)
@@ -915,7 +916,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ([0].At (s0.1 + 23#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate 2408 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m1 :=
                     Mem.storeInt_sep s0.1 4 (List.replicate 4 0) _ m ⟨hm_st0, rfl⟩ st32.toInt
@@ -925,7 +926,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate 2408 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m1 :=
                     sep_cast hm1_raw (by ac_rfl)
@@ -939,7 +940,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate 2408 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m2 := by
                     have h := Mem.storeInt_sep (s0.1 + 23#64) 1 [0] _ m1 ⟨hm1_d, rfl⟩
@@ -952,7 +953,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ((List.replicate 4 (0 : UInt8)).At (s0.1 + 4#64)) ⋆
                         Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate 2408 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m2 :=
                     sep_cast hm2_raw (by ac_rfl)
@@ -969,7 +970,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ((List.replicate 4 (0 : UInt8)).At (s0.1 + 4#64)) ⋆
                         Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate 2408 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m3 at hm3_raw
                   have hdisj_m1 : m1.inter ro.mem = ∅ := by
@@ -988,7 +989,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                           Eq ((List.replicate 4 (0 : UInt8)).At (s0.1 + 4#64)) ⋆
                           Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                           Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                          Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                          Eq ((List.replicate 2408 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
                           Eq ([deadB, stateB].At b0.1) ⋆
                           Eq ((List.replicate 8 (0 : UInt8)).At s1.1)))) m3 :=
                     sep_cast hm3_raw (by ac_rfl)
@@ -1008,7 +1009,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                           Eq (Int.toBytes 4 st32.toInt |>.At s0.1) ⋆
                           Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                           Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                          Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                          Eq ((List.replicate 2408 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
                           Eq ([deadB, stateB].At b0.1) ⋆
                           Eq ((List.replicate 8 (0 : UInt8)).At s1.1)))) m3 :=
                     sep_cast hm3_raw (by ac_rfl)
@@ -1082,7 +1083,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                                 Eq ((List.replicate 4 (0 : UInt8)).At (s0.1 + 4#64)) ⋆
                                 Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                                 Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                                Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                                Eq ((List.replicate 2408 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
                                 Eq ([0, 14].At b0.1) ⋆
                                 Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m3 := by
                             rw [show st32 = 14#32 from rfl] at hm3_raw

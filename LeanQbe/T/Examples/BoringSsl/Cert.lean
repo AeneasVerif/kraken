@@ -101,7 +101,7 @@ public abbrev bsslX509VerifyPeerCertFn : Fn := bssl_x509_verify_peer_cert
       .callInd (as := [i64]) (bs := [i32]) (.var fp) (.var hsPtr, ())
         fun (r, ()) => .let_ (op1 (.zext 32 64) (.var r)) fun (z, ()) => .ret (.var z, ())
 
-/-- Initialize a zeroed `2248`-byte `SSL_HANDSHAKE` scratch buffer with `.data.rel.ro`
+/-- Initialize a zeroed `2448`-byte `SSL_HANDSHAKE` scratch buffer with `.data.rel.ro`
 `k_bssl_tls13_method`, `(cfg[0]=dead, cfg[1]=state)`, and invoke `bssl_ssl_run_handshake`
 returning `sext 32 64`. -/
 @[expose] public def bsslNativeHsProbeBody : Func [i64, i64, i64] [i64] :=
@@ -1451,7 +1451,7 @@ public theorem bssl_tls13_client_step_done_wp (ro : RoState) (Γ : Env) (Ψ : Co
     | some a, some b => obs.rc = (if a = b then 1#64 else 0#64) ∧ obs.outs = #[]
     | _, _ => False
 
-/-- ABI for `bssl_native_expect_flight[_ind|_fnaddr](hs)`: one `SSL_HANDSHAKE` (`2248` B) buffer. -/
+/-- ABI for `bssl_native_expect_flight[_ind|_fnaddr](hs)`: one `SSL_HANDSHAKE` (`2448` B) buffer. -/
 @[expose] public def bsslExpectFlightAbi : NativeAbi :=
   { args := #[.ptr 0], scratch := #[], outs := #[] }
 
@@ -1460,7 +1460,7 @@ public theorem bssl_tls13_client_step_done_wp (ro : RoState) (Γ : Env) (Ψ : Co
     nativeArenaDom bsslExpectFlightAbi 65536 ins &&
     decide (ins.size = 1) &&
     match ins[0]? with
-    | some bs => decide (bs.length = 2248)
+    | some bs => decide (bs.length = 2448)
     | none => false
 
 @[expose] public def bsslExpectFlightPost : NativePost :=
@@ -1576,7 +1576,7 @@ public theorem cert_ui8_zext32_eq_zero_iff (b : UInt8) :
   · intro h; subst h; rfl
 
 public theorem cert_sep_slice_focus_23 (p : BitVec 64) (bs : List UInt8)
-    (R : Mem 64 → Prop) (m : Mem 64) (hlen : bs.length = 2248)
+    (R : Mem 64 → Prop) (m : Mem 64) (hlen : bs.length = 2448)
     (hm : (Eq (bs.At p) ⋆ R) m) :
     (Eq (((bs.drop 23).take 1).At (p + 23#64)) ⋆
       (Eq ((bs.drop 24).At (p + 23#64 + 1#64)) ⋆
@@ -1614,7 +1614,7 @@ public theorem cert_sep_slice_focus_23 (p : BitVec 64) (bs : List UInt8)
 
 private theorem bssl_tls13_expect_flight_bytes_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hsPtr : BitVec 64) (bs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
-    (hlen : bs.length = 2248) (hm : (Eq (bs.At hsPtr) ⋆ R) m)
+    (hlen : bs.length = 2448) (hm : (Eq (bs.At hsPtr) ⋆ R) m)
     (Q : Post [i32]) (X : XPost)
     (hQ : Q (if bs.getD 23 0 == 0 then 1#32 else 0#32, ()) m) :
     Func.wpRoInd ro Γ Ψ bssl_tls13_expect_flight_body (hsPtr, ()) m Q X := by
@@ -1670,7 +1670,7 @@ private theorem bsslExpectFlight_common (M : Module) (indBudget : Nat)
   have h1 := (Bool.and_eq_true _ _).mp hdom
   have h0 := (Bool.and_eq_true _ _).mp h1.1
   have hsz1 : ins.size = 1 := by simpa using h0.2
-  have h2248 := h1.2
+  have h2448 := h1.2
   have hlt0 : 0 < ins.size := by omega
   obtain ⟨hinLen, hinElem⟩ := hin
   obtain ⟨hscrLen, _⟩ := hscr
@@ -1684,9 +1684,9 @@ private theorem bsslExpectFlight_common (M : Module) (indBudget : Nat)
       | cons _ _ => simp [bsslExpectFlightAbi] at hscrLen
       | nil =>
         have hb0 : b0.2 = ins[0] := hinElem 0 hlt0
-        have hlenB : b0.2.length = 2248 := by
+        have hlenB : b0.2.length = 2448 := by
           rw [hb0]
-          simpa [Array.getElem?_eq_getElem hlt0] using h2248
+          simpa [Array.getElem?_eq_getElem hlt0] using h2448
         have hm1 : (Eq (b0.2.At b0.1) ⋆ emp) m := by simpa [arenaMem, sep_emp] using hm
         dsimp only [Func.wpRoInd, bsslNativeExpectFlightBody, wpRoInd, op1, Op.wp, OpCode.wp,
           vals, Arg.val, i64, bsslExpectFlightAbi, nativeArgs, evalNativeArg]
@@ -1763,7 +1763,7 @@ public theorem bsslExpectFlightFnAddr_wp (M : Module) (indBudget : Nat)
   have h1 := (Bool.and_eq_true _ _).mp hdom
   have h0 := (Bool.and_eq_true _ _).mp h1.1
   have hsz1 : ins.size = 1 := by simpa using h0.2
-  have h2248 := h1.2
+  have h2448 := h1.2
   have hlt0 : 0 < ins.size := by omega
   obtain ⟨hinLen, hinElem⟩ := hin
   obtain ⟨hscrLen, _⟩ := hscr
@@ -1777,8 +1777,8 @@ public theorem bsslExpectFlightFnAddr_wp (M : Module) (indBudget : Nat)
       | cons _ _ => simp [bsslExpectFlightAbi] at hscrLen
       | nil =>
         have hb0 : b0.2 = ins[0] := hinElem 0 hlt0
-        have hlenB : b0.2.length = 2248 := by
-          rw [hb0]; simpa [Array.getElem?_eq_getElem hlt0] using h2248
+        have hlenB : b0.2.length = 2448 := by
+          rw [hb0]; simpa [Array.getElem?_eq_getElem hlt0] using h2448
         have hm1 : (Eq (b0.2.At b0.1) ⋆ emp) m := by simpa [arenaMem, sep_emp] using hm
         obtain ⟨fp, hfp⟩ := hfp_ex
         obtain ⟨bd, hle, hmem_bd⟩ := hb_e

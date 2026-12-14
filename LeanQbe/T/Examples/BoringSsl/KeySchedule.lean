@@ -16,6 +16,7 @@ import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.BoringSsl.Types
 meta import LeanQbe.T.Examples.BoringSsl.LibCrypto
+meta import LeanQbe.T.Examples.BoringSsl.Record
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 meta import LeanQbe.T.Native.Std3Guard
@@ -56,10 +57,15 @@ u64 bssl_hkdf_extract_sha384(u8 *out_ws, u64 *out_len, const u8 *secret, u64 sle
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:init_key_schedule (L41-L64)
-// -- intentional deviation [BSSL-DEV-005]: silent 32B fallback on unknown cipher
+static i32 ks_valid_cipher(u16 cipher_id) {
+  return (cipher_id == 0x1301u || cipher_id == 0x1302u || cipher_id == 0x1303u) ? 1 : 0;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:init_key_schedule (L41-L64)
 extern \"C\" i32 bssl_hs_hkdf_extract(u16 cipher_id, u8 *out,
                                       const u8 *secret, size_t secret_len,
                                       const u8 *salt, size_t salt_len) {
+  if (!ks_valid_cipher(cipher_id)) return 0;
   u8 ws[1200];
   u64 out_len = 0ULL;
   u64 rc = 0ULL;
@@ -80,6 +86,7 @@ extern \"C\" i32 bssl_hs_hkdf_extract(u16 cipher_id, u8 *out,
 extern \"C\" i32 bssl_hs_derive_secret(u16 cipher_id, u8 *out,
                                        const u8 *secret, const u8 *label, size_t label_len,
                                        const u8 *hash) {
+  if (!ks_valid_cipher(cipher_id)) return 0;
   const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
   size_t hlen = (cipher_id == 0x1302u) ? 48ULL : 32ULL;
   CRYPTO_IVEC sec_v;
@@ -97,6 +104,7 @@ extern \"C\" i32 bssl_hs_derive_secret(u16 cipher_id, u8 *out,
 // UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:derive_secret_with_hash (L100-L138)
 extern \"C\" i32 bssl_hs_expand_empty(u16 cipher_id, u8 *out, size_t out_len,
                                       const u8 *secret, const u8 *label, size_t label_len) {
+  if (!ks_valid_cipher(cipher_id)) return 0;
   const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
   size_t hlen = (cipher_id == 0x1302u) ? 48ULL : 32ULL;
   CRYPTO_IVEC sec_v;
@@ -184,31 +192,35 @@ extern \"C\" i32 bssl_tls13_advance_key_schedule(SSL_HANDSHAKE *hs, const u8 *in
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_set_traffic_key (L176-L240)
-// -- intentional deviation [BSSL-DEV-004]: uses early_traffic_secret scratch
 extern \"C\" i32 bssl_tls13_set_traffic_key(SSL_HANDSHAKE *hs, i32 is_read,
                                             const u8 *secret, size_t secret_len) {
+  if (hs == nullptr || secret == nullptr || secret_len > 48ULL) return 0;
   size_t klen = static_cast<size_t>(hs->key_len);
-  u8 *k_dst = &hs->early_traffic_secret[0];
-  u8 *iv_dst = &hs->early_traffic_secret[32];
-  if (!bssl_hs_expand_empty(hs->cipher_id, k_dst, klen, secret,
+  if (klen != 16ULL && klen != 32ULL) return 0;
+  u8 k_dst[32];
+  u8 iv_dst[12];
+  if (!bssl_hs_expand_empty(hs->cipher_id, &k_dst[0], klen, secret,
                             reinterpret_cast<const u8 *>(\"key\"), 3ULL)) {
-    bssl_memzero_u8(k_dst, 48ULL);
+    bssl_memzero_u8(&k_dst[0], 32ULL);
+    bssl_memzero_u8(&iv_dst[0], 12ULL);
     return 0;
   }
-  if (!bssl_hs_expand_empty(hs->cipher_id, iv_dst, 12ULL, secret,
+  if (!bssl_hs_expand_empty(hs->cipher_id, &iv_dst[0], 12ULL, secret,
                             reinterpret_cast<const u8 *>(\"iv\"), 2ULL)) {
-    bssl_memzero_u8(k_dst, 48ULL);
+    bssl_memzero_u8(&k_dst[0], 32ULL);
+    bssl_memzero_u8(&iv_dst[0], 12ULL);
     return 0;
   }
   i32 ok = 0;
   if (is_read != 0) {
-    ok = bssl_aead_ctx_init(&hs->read_aead, hs->cipher_id, k_dst, klen, iv_dst, 12ULL);
+    ok = bssl_aead_ctx_init(&hs->read_aead, hs->cipher_id, &k_dst[0], klen, &iv_dst[0], 12ULL);
     if (ok != 0) bssl_memcpy_u8(&hs->read_traffic_secret[0], secret, secret_len);
   } else {
-    ok = bssl_aead_ctx_init(&hs->write_aead, hs->cipher_id, k_dst, klen, iv_dst, 12ULL);
+    ok = bssl_aead_ctx_init(&hs->write_aead, hs->cipher_id, &k_dst[0], klen, &iv_dst[0], 12ULL);
     if (ok != 0) bssl_memcpy_u8(&hs->write_traffic_secret[0], secret, secret_len);
   }
-  bssl_memzero_u8(k_dst, 48ULL);
+  bssl_memzero_u8(&k_dst[0], 32ULL);
+  bssl_memzero_u8(&iv_dst[0], 12ULL);
   return ok;
 }
 

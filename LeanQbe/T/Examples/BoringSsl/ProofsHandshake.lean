@@ -194,12 +194,41 @@ public theorem bssl_default_x509_method_wp (ro : RoState) (Γ : Env) (Ψ : CodeS
   dsimp only [Func.wpRoInd, bssl_default_x509_method_body, wpRoInd, vals, Arg.val]
   exact ⟨xPtr, haddr, hQ⟩
 
-/-- `bssl_x509_check_ca` returns `1` without touching memory (`Func.wpRoInd`). -/
+/-- `bssl_x509_check_ca` returns `0` for `NULL`, or `(hs->has_trusted_root != 0) ? 1 : 0`
+(`Func.wpRoInd`). -/
 public theorem bssl_x509_check_ca_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
-    (hsPtr : BitVec 64) (m : Mem 64) (Q : Post [i32]) (X : XPost) (hQ : Q (1#32, ()) m) :
+    (hsPtr : BitVec 64) (hs : SSL_HANDSHAKE) (R : Mem 64 → Prop) (m : Mem 64)
+    (hnn : hsPtr ≠ 0#64) (hm : (Eq (hs.At hsPtr) ⋆ R) m)
+    (Q : Post [i32]) (X : XPost)
+    (hQ : Q (if hs.has_trusted_root = 0#8 then 0#32 else 1#32, ()) m) :
     Func.wpRoInd ro Γ Ψ bssl_x509_check_ca_body (hsPtr, ()) m Q X := by
-  dsimp only [Func.wpRoInd, bssl_x509_check_ca_body, wpRoInd, vals, Arg.val, i32]
-  exact hQ
+  dsimp only [Func.wpRoInd, bssl_x509_check_ca_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
+    vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64]
+  have hld : loadVal (roLoadMem ro.mem m) i8 (hsPtr + BitVec.ofInt 64 2312) =
+      some hs.has_trusted_root :=
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 2312 8 hs.has_trusted_root R m rfl (by decide)
+      (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
+      (SSL_HANDSHAKE.slice_has_trusted_root hs) hm
+  constructor
+  · intro hz; exact absurd (beq_iff_eq.mp hz) hnn
+  · intro _
+    intro ⟨J, ⟨⟩⟩ hc
+    refine ⟨hs.has_trusted_root, hld, ?_⟩
+    constructor
+    · intro hnz
+      have hne : hs.has_trusted_root ≠ 0#8 := by
+        change (!(BitVec.setWidth 32 hs.has_trusted_root == 0#32)) = true at hnz
+        simp only [Bool.not_eq_true', bv8_zext32_eq_zero, beq_eq_false_iff_ne] at hnz
+        exact hnz
+      simp only [hne, ↓reduceIte] at hQ
+      exact hc.1 (1#32, ()) m hQ
+    · intro hz
+      have heq : hs.has_trusted_root = 0#8 := by
+        change (!(BitVec.setWidth 32 hs.has_trusted_root == 0#32)) = false at hz
+        simp only [Bool.not_eq_false', bv8_zext32_eq_zero, beq_iff_eq] at hz
+        exact hz
+      simp only [heq, ↓reduceIte] at hQ
+      exact hc.1 (0#32, ()) m hQ
 
 /-- `bssl_x509_cert_clear`, `bssl_x509_cert_free`, and `bssl_x509_session_clear` return `()`
 without modifying memory (`Func.wpRoInd`). -/
@@ -223,10 +252,13 @@ public theorem bssl_x509_verify_peer_cert_reject_short_wp (ro : RoState) (Γ : E
     vals, Arg.val, lift2, liftCmp, CmpOp.evalBits, i32, i64]
   constructor
   · intro _; exact hQ
-  · intro hfalse
-    change BitVec.ult len 10#64 = false at hfalse
-    simp only [BitVec.ult, BitVec.toNat_ofNat, decide_eq_false_iff_not] at hfalse
-    omega
+  · intro _
+    constructor
+    · intro _; exact hQ
+    · intro hfalse
+      change BitVec.ult len 10#64 = false at hfalse
+      simp only [BitVec.ult, BitVec.toNat_ofNat, decide_eq_false_iff_not] at hfalse
+      omega
 
 /-- `bssl_tls13_expect_flight` returns `1` iff `hs->dead == 0` (`Func.wpRoInd`). -/
 public theorem bssl_tls13_expect_flight_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
@@ -237,7 +269,7 @@ public theorem bssl_tls13_expect_flight_wp (ro : RoState) (Γ : Env) (Ψ : CodeS
   dsimp only [Func.wpRoInd, bssl_tls13_expect_flight_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
     vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64]
   have hld : loadVal (roLoadMem ro.mem m) i8 (hsPtr + BitVec.ofInt 64 23) = some hs.dead :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 23 8 hs.dead R m rfl (by decide)
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 23 8 hs.dead R m rfl (by decide)
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_dead hs) hm
   intro ⟨J, ⟨⟩⟩ hc
@@ -258,7 +290,7 @@ public theorem bssl_tls13_expect_flight_ct (ro : RoState) (Γ : WpEnvG LeakTrace
     Op.wp, OpCode.wp, OpCode.isDoitSafe, vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits,
     i8, i32, i64, Ty.hasFloat]
   have hld : loadVal (roLoadMem ro.mem m) i8 (hsPtr + BitVec.ofInt 64 23) = some hs.dead :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 23 8 hs.dead (fun _ => True) m rfl (by decide)
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 23 8 hs.dead (fun _ => True) m rfl (by decide)
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_dead hs) hm
   intro ⟨J, ⟨⟩⟩ hc
@@ -298,7 +330,7 @@ public theorem bssl_tls13_expect_flight_dead_wp (ro : RoState) (Γ : Env) (Ψ : 
   dsimp only [Func.wpRoInd, bssl_tls13_expect_flight_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
     vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64]
   have hld : loadVal (roLoadMem ro.mem m) i8 (hsPtr + BitVec.ofInt 64 23) = some hs.dead :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 23 8 hs.dead R m rfl (by decide)
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 23 8 hs.dead R m rfl (by decide)
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_dead hs) hm
   intro ⟨J, ⟨⟩⟩ hc
@@ -328,11 +360,11 @@ public theorem bssl_tls13_client_step_dead_wp (ro : RoState) (Γ : Env) (Ψ : Co
     vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64]
   let m1 := storeMem m i64 outLenPtr 0#64
   have hld : loadVal (roLoadMem ro.mem m1) i8 (hsPtr + BitVec.ofInt 64 23) = some hs.dead :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 23 8 hs.dead R m1 rfl (by decide)
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 23 8 hs.dead R m1 rfl (by decide)
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_dead hs) hm_hs
   have hstW : storeOk m1 i32 (hsPtr + BitVec.ofInt 64 4) :=
-    storeOk_u32_mem_off hsPtr hs.toBytes 2248 4 hs.wait R m1
+    storeOk_u32_mem_off hsPtr hs.toBytes 2448 4 hs.wait R m1
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_wait hs) hm_hs
   refine ⟨hout, ?_⟩
@@ -369,11 +401,11 @@ public theorem bssl_ssl_run_handshake_dead_wp (ro : RoState) (Γ : Env) (Ψ : Co
   dsimp only [Func.wpRoInd, bssl_ssl_run_handshake_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
     vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64]
   have hld : loadVal (roLoadMem ro.mem m) i8 (hsPtr + BitVec.ofInt 64 23) = some hs.dead :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 23 8 hs.dead R m rfl (by decide)
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 23 8 hs.dead R m rfl (by decide)
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_dead hs) hm
   have hstW : storeOk m i32 (hsPtr + BitVec.ofInt 64 4) :=
-    storeOk_u32_mem_off hsPtr hs.toBytes 2248 4 hs.wait R m
+    storeOk_u32_mem_off hsPtr hs.toBytes 2448 4 hs.wait R m
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_wait hs) hm
   intro ⟨J, ⟨⟩⟩ hc
@@ -421,11 +453,11 @@ public theorem bssl_ssl_run_handshake_ind_wp (ro : RoState) (Γ : Env) (Ψ : Cod
   dsimp only [Func.wpRoInd, bssl_ssl_run_handshake_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
     vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64]
   have hldDead : loadVal (roLoadMem ro.mem m) i8 (hsPtr + BitVec.ofInt 64 23) = some hs.dead :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 23 8 hs.dead R m rfl (by decide)
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 23 8 hs.dead R m rfl (by decide)
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_dead hs) hm
   have hldState : loadVal (roLoadMem ro.mem m) i32 (hsPtr + BitVec.ofInt 64 0) = some hs.state :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 0 32 hs.state R m rfl (by decide)
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 0 32 hs.state R m rfl (by decide)
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_state hs) hm
   intro ⟨J, ⟨⟩⟩ _hc
@@ -488,7 +520,7 @@ public theorem hs_expect_flight_ind_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecE
   dsimp only [Func.wpRoInd, hs_expect_flight_body, wpRoInd, op2, Op.wp, OpCode.wp,
     vals, Arg.val, lift2, i64]
   have hmeth : loadVal (roLoadMem ro.mem m) i64 (hsPtr + BitVec.ofInt 64 32) = some hs.method :=
-    loadVal_bits_mem_off ro hsPtr hs.toBytes 2248 32 64 hs.method R m rfl (by decide)
+    loadVal_bits_mem_off ro hsPtr hs.toBytes 2448 32 64 hs.method R m rfl (by decide)
       (SSL_HANDSHAKE.toBytes_length hs) (by decide) (by decide)
       (SSL_HANDSHAKE.slice_method hs) hm
   have hexp_ld : loadVal (roLoadMem ro.mem m) i64 (hs.method + BitVec.ofInt 64 8) =

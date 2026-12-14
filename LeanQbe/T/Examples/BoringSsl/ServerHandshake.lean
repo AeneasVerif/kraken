@@ -19,6 +19,7 @@ import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.BoringSsl.Types
 meta import LeanQbe.T.Examples.BoringSsl.LibCrypto
+meta import LeanQbe.T.Examples.BoringSsl.Record
 meta import LeanQbe.T.Examples.BoringSsl.KeySchedule
 meta import LeanQbe.T.Examples.BoringSsl.Asymmetric
 meta import LeanQbe.T.Examples.BoringSsl.Handshake
@@ -48,6 +49,7 @@ cpp0_rodata! (wf := true, real_fnptr := true, expose := true) bssl_srv_ch "
 
 extern \"C\" {
 void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n);
+u64 bssl_ct_memeq(const u8 *a, const u8 *b, size_t n);
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbs.cc:CBS_get_u16 (L107-L115)
@@ -102,12 +104,18 @@ static i32 chp_find_x25519_ks(const u8 *p, size_t kl, u8 *out_ks, size_t *out_kl
 static i32 chp_parse_exts(const u8 *p, size_t end_pos, u8 *out_ks, size_t *out_kl,
                           u8 *flags) {
   size_t pos = 0ULL;
+  u16 seen[32];
+  size_t n_seen = 0ULL;
   while (pos < end_pos) {
     if (pos + 4ULL > end_pos) return -static_cast<i32>(BSSL_AD_DECODE_ERROR);
     u16 et = chp_u16(p + pos);
     size_t el = static_cast<size_t>(chp_u16(p + pos + 2ULL));
     pos = pos + 4ULL;
     if (pos + el > end_pos) return -static_cast<i32>(BSSL_AD_DECODE_ERROR);
+    for (size_t j = 0ULL; j < n_seen; j = j + 1ULL) {
+      if (seen[j] == et) return -static_cast<i32>(BSSL_AD_ILLEGAL_PARAMETER);
+    }
+    if (n_seen < 32ULL) { seen[n_seen] = et; n_seen = n_seen + 1ULL; }
     if (et == 0x002bu) {
       if (el < 3ULL || 1ULL + static_cast<size_t>(p[pos]) != el) {
         return -static_cast<i32>(BSSL_AD_DECODE_ERROR);
@@ -159,8 +167,11 @@ extern \"C\" i32 bssl_parse_tls13_ch_raw(
   }
   pos = pos + cs_len;
   size_t comp_len = static_cast<size_t>(body_ptr[pos]);
-  pos = pos + 1ULL + comp_len;
-  if (comp_len == 0ULL || pos + 2ULL > body_len) return -static_cast<i32>(BSSL_AD_DECODE_ERROR);
+  if (comp_len != 1ULL || pos + 2ULL > body_len || body_ptr[pos + 1ULL] != 0u) {
+    return -static_cast<i32>(BSSL_AD_ILLEGAL_PARAMETER);
+  }
+  pos = pos + 2ULL;
+  if (pos + 2ULL > body_len) return -static_cast<i32>(BSSL_AD_DECODE_ERROR);
   size_t exts_len = static_cast<size_t>(chp_u16(body_ptr + pos));
   pos = pos + 2ULL;
   if (pos + exts_len != body_len) return -static_cast<i32>(BSSL_AD_DECODE_ERROR);
@@ -185,9 +196,20 @@ extern \"C\" i32 bssl_parse_tls13_ch_ctx(
                                    &hs->peer_pubkey[0], &ks_len);
   if (rc < 0) return rc;
   u16 cipher = static_cast<u16>(rc);
-  hs->cipher_id = cipher;
-  hs->hash_len = (cipher == 0x1302u) ? 48u : 32u;
-  hs->key_len = (cipher == 0x1301u) ? 16u : 32u;
+  if (hs->hrr_received != 0u) {
+    if (cipher != hs->cipher_id || *out_sid_len != static_cast<size_t>(hs->legacy_session_id_len)) {
+      return -static_cast<i32>(BSSL_AD_ILLEGAL_PARAMETER);
+    }
+    if (*out_sid_len > 0ULL &&
+        bssl_ct_memeq(out_sid32, &hs->legacy_session_id[0], *out_sid_len) != 1ULL) {
+      return -static_cast<i32>(BSSL_AD_ILLEGAL_PARAMETER);
+    }
+  } else {
+    hs->cipher_id = cipher;
+    hs->hash_len = (cipher == 0x1302u) ? 48u : 32u;
+    hs->key_len = (cipher == 0x1301u) ? 16u : 32u;
+    hs->legacy_session_id_len = static_cast<u8>(*out_sid_len);
+  }
   return (ks_len == 0ULL) ? 2 : 1;
 }
 
@@ -372,13 +394,11 @@ static i32 srv_install_hs_keys(SSL_HANDSHAKE *hs) {
 
 // UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_server.cc
 //   :do_send_server_finished (L1159-L1230)
-// -- intentional deviation [BSSL-DEV-004]: derives resumption too early
 static i32 srv_install_app_write(SSL_HANDSHAKE *hs) {
   size_t hlen = static_cast<size_t>(hs->hash_len);
   bssl_memzero_u8(&hs->expected_verify_data[0], 48ULL);
   if (!bssl_tls13_advance_key_schedule(hs, &hs->expected_verify_data[0], hlen)) return 0;
   if (!bssl_tls13_derive_application_secrets(hs)) return 0;
-  if (!bssl_tls13_derive_resumption_secret(hs)) return 0;
   return hs->method->set_write_state(hs, &hs->server_traffic_secret_0[0], hlen);
 }
 
@@ -387,8 +407,8 @@ static i32 srv_install_app_write(SSL_HANDSHAKE *hs) {
 extern \"C\" i32 bssl_srv_send_flight(SSL_SERVER_CTX *ctx, const u8 *ch_msg, size_t ch_len,
                                         u8 *out_wire, size_t *out_len, size_t out_cap) {
   SSL_HANDSHAKE *hs = &ctx->hs;
-  const u8 *sid = out_wire + 4096;
-  size_t sid_len = ctx->in_len;
+  const u8 *sid = &hs->legacy_session_id[0];
+  size_t sid_len = static_cast<size_t>(hs->legacy_session_id_len);
   ctx->in_len = 0ULL;
   X25519_public_from_private(&hs->ecdhe_public[0], &hs->ecdhe_private[0]);
   if (X25519(&hs->ecdhe_shared[0], &hs->ecdhe_private[0], &hs->peer_pubkey[0]) != 1ULL) {
@@ -441,6 +461,7 @@ i32 bssl_transcript_update_for_hrr(SSL_TRANSCRIPT *tr);
 i32 bssl_tls13_set_read_state(SSL_HANDSHAKE *hs, const u8 *sec, size_t len);
 i32 bssl_tls13_set_write_state(SSL_HANDSHAKE *hs, const u8 *sec, size_t len);
 i32 bssl_tls13_finished_mac(const SSL_HANDSHAKE *hs, u8 *out, size_t *out_len, i32 is_server);
+i32 bssl_tls13_derive_resumption_secret(SSL_HANDSHAKE *hs);
 void bssl_tls13_fail_closed(SSL_HANDSHAKE *hs, u32 alert);
 i32 bssl_x509_extract_ed25519_cert(const u8 *cert_der, size_t cert_len,
                                     size_t *out_tbs_off, size_t *out_tbs_len,
@@ -524,12 +545,16 @@ static i32 srv_step_ch(SSL_SERVER_CTX *ctx, const u8 *in, size_t rec_body,
   const u8 *ch = in + 5;
   size_t ch_mlen = static_cast<size_t>(fsm_u24(ch + 1));
   if (ch[0] != 1u || 4ULL + ch_mlen != rec_body) return fsm_fail(ctx, BSSL_AD_DECODE_ERROR);
-  u8 *sid_buf = out + 4096;
-  i32 prc = bssl_parse_tls13_ch_ctx(hs, ch + 4, ch_mlen, sid_buf, out_len);
+  u8 sid_buf[32];
+  i32 prc = bssl_parse_tls13_ch_ctx(hs, ch + 4, ch_mlen, &sid_buf[0], out_len);
   ctx->in_len = *out_len;
   *out_len = 0ULL;
   if (prc < 0) return fsm_fail(ctx, static_cast<u32>(-prc));
-  if (prc == 2) return srv_send_hrr(ctx, ch, rec_body, sid_buf, out, out_len);
+  if (ctx->in_len > 32ULL) return fsm_fail(ctx, BSSL_AD_DECODE_ERROR);
+  if (hs->hrr_received == 0u && ctx->in_len > 0ULL) {
+    bssl_memcpy_u8(&hs->legacy_session_id[0], &sid_buf[0], ctx->in_len);
+  }
+  if (prc == 2) return srv_send_hrr(ctx, ch, rec_body, &hs->legacy_session_id[0], out, out_len);
   return bssl_srv_send_flight(ctx, ch, rec_body, out, out_len, 4096ULL);
 }
 
@@ -545,6 +570,9 @@ static i32 srv_fin_verify_and_switch(SSL_HANDSHAKE *hs, u8 *msg, size_t pt_len, 
   bssl_memzero_u8(&hs->expected_verify_data[0], 48ULL);
   if (match != 1ULL) return fsm_hs_fail(hs, BSSL_AD_DECRYPT_ERROR);
   if (!bssl_transcript_update(&hs->transcript, msg, pt_len)) {
+    return fsm_hs_fail(hs, BSSL_AD_INTERNAL_ERROR);
+  }
+  if (!bssl_tls13_derive_resumption_secret(hs)) {
     return fsm_hs_fail(hs, BSSL_AD_INTERNAL_ERROR);
   }
   if (!hs->method->set_read_state(hs, &hs->client_traffic_secret_0[0], hlen)) {
@@ -570,13 +598,25 @@ extern \"C\" i32 bssl_tls13_server_fin_step(SSL_HANDSHAKE *hs, const u8 *in, siz
     return -static_cast<i32>(BSSL_AD_INTERNAL_ERROR);
   }
   if (hs->state == BSSL_STATE_DONE) { hs->wait = BSSL_WAIT_OK; return 1; }
-  if (in[0] == 20u && in_len == 6ULL && in[5] == 1u) return 2;
-  i64 orc = bssl_tls_open_record(&hs->read_aead, in, in_len, out, out_len, out + 512);
+  if (in == nullptr || out == nullptr || in_len < 5ULL) {
+    return fsm_hs_fail(hs, BSSL_AD_DECODE_ERROR);
+  }
+  if (in[0] == 20u) {
+    if (in_len == 6ULL && in[1] == 0x03u && in[2] == 0x03u && in[3] == 0u &&
+        in[4] == 1u && in[5] == 1u && hs->consec_ccs_count < 32u) {
+      hs->consec_ccs_count = static_cast<u8>(hs->consec_ccs_count + 1u);
+      return 2;
+    }
+    return fsm_hs_fail(hs, BSSL_AD_UNEXPECTED_MESSAGE);
+  }
+  hs->consec_ccs_count = 0u;
+  u8 ctype[1];
+  ctype[0] = 0u;
+  i64 orc = bssl_tls_open_record(&hs->read_aead, in, in_len, out, out_len, &ctype[0]);
   size_t pt_len = *out_len;
-  u8 ctype = out[512];
   *out_len = 0ULL;
   if (orc < 0) return fsm_hs_fail(hs, static_cast<u32>(-orc));
-  if (ctype != 22u || pt_len < 4ULL || pt_len > 128ULL) {
+  if (ctype[0] != 22u || pt_len < 4ULL || pt_len > 128ULL) {
     return fsm_hs_fail(hs, BSSL_AD_UNEXPECTED_MESSAGE);
   }
   size_t hlen = static_cast<size_t>(hs->hash_len);
@@ -598,16 +638,51 @@ extern \"C\" i32 bssl_tls13_server_step(SSL_SERVER_CTX *ctx, const u8 *in, size_
     return -static_cast<i32>(BSSL_AD_INTERNAL_ERROR);
   }
   if (ctx->srv_state == BSSL_SRV_DONE) { hs->wait = BSSL_WAIT_OK; return 1; }
-  if (in_len < 5ULL) return fsm_fail(ctx, BSSL_AD_DECODE_ERROR);
+  u8 allow_plain = (ctx->srv_state == BSSL_SRV_READ_CLIENT_HELLO ||
+                    ctx->srv_state == BSSL_SRV_READ_CLIENT_HELLO_AFTER_HRR) ? 1u : 0u;
+  if (in == nullptr || in_len < 5ULL) {
+    i32 frc = fsm_fail(ctx, BSSL_AD_DECODE_ERROR);
+    if (allow_plain != 0u && out != nullptr) {
+      out[0] = 21u; out[1] = 0x03u; out[2] = 0x03u; out[3] = 0u; out[4] = 2u;
+      out[5] = 2u; out[6] = static_cast<u8>(BSSL_AD_DECODE_ERROR);
+      *out_len = 7ULL;
+    }
+    return frc;
+  }
   size_t rec_body = static_cast<size_t>(fsm_u16(in + 3));
-  if (5ULL + rec_body != in_len) return fsm_fail(ctx, BSSL_AD_DECODE_ERROR);
-  if (ctx->srv_state == BSSL_SRV_READ_CLIENT_HELLO_AFTER_HRR &&
-      in[0] == 20u && rec_body == 1ULL && in[5] == 1u) {
-    return 2;
+  if (5ULL + rec_body != in_len) {
+    i32 frc = fsm_fail(ctx, BSSL_AD_DECODE_ERROR);
+    if (allow_plain != 0u && out != nullptr) {
+      out[0] = 21u; out[1] = 0x03u; out[2] = 0x03u; out[3] = 0u; out[4] = 2u;
+      out[5] = 2u; out[6] = static_cast<u8>(BSSL_AD_DECODE_ERROR);
+      *out_len = 7ULL;
+    }
+    return frc;
+  }
+  if (ctx->srv_state == BSSL_SRV_READ_CLIENT_HELLO_AFTER_HRR && in[0] == 20u) {
+    if (in[1] == 0x03u && in[2] == 0x03u && rec_body == 1ULL && in[5] == 1u &&
+        hs->consec_ccs_count < 32u) {
+      hs->consec_ccs_count = static_cast<u8>(hs->consec_ccs_count + 1u);
+      return 2;
+    }
+    i32 frc = fsm_fail(ctx, BSSL_AD_UNEXPECTED_MESSAGE);
+    if (out != nullptr) {
+      out[0] = 21u; out[1] = 0x03u; out[2] = 0x03u; out[3] = 0u; out[4] = 2u;
+      out[5] = 2u; out[6] = static_cast<u8>(BSSL_AD_UNEXPECTED_MESSAGE);
+      *out_len = 7ULL;
+    }
+    return frc;
   }
   if (ctx->srv_state == BSSL_SRV_READ_CLIENT_HELLO ||
       ctx->srv_state == BSSL_SRV_READ_CLIENT_HELLO_AFTER_HRR) {
-    return srv_step_ch(ctx, in, rec_body, out, out_len);
+    hs->consec_ccs_count = 0u;
+    i32 rc = srv_step_ch(ctx, in, rec_body, out, out_len);
+    if (rc < 0 && out != nullptr) {
+      out[0] = 21u; out[1] = 0x03u; out[2] = 0x03u; out[3] = 0u; out[4] = 2u;
+      out[5] = 2u; out[6] = static_cast<u8>((-rc) & 0xff);
+      *out_len = 7ULL;
+    }
+    return rc;
   }
   if (ctx->srv_state == BSSL_SRV_READ_CLIENT_FINISHED) {
     i32 rc = hs->method->do_handshake(hs, in, in_len, out, out_len);

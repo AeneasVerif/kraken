@@ -30,6 +30,10 @@ extern "C" {
 int32_t bssl_ssl_handshake_init(lqbe::SSL_HANDSHAKE *hs, uint16_t cipher_id,
                                 uint8_t *tr_buf, size_t tr_cap,
                                 const uint8_t *rand32, const uint8_t *priv32);
+int32_t bssl_ssl_set_trusted_root(lqbe::SSL_HANDSHAKE *hs, const uint8_t *root_pk32);
+int32_t bssl_x509_extract_ed25519_cert(const uint8_t *cert_der, size_t cert_len,
+                                       size_t *out_tbs_off, size_t *out_tbs_len,
+                                       uint8_t *out_pub32, size_t *out_sig_off);
 int32_t bssl_tls13_build_client_hello_rec(lqbe::SSL_HANDSHAKE *hs,
                                           const uint8_t *sess_id, size_t sid_len,
                                           uint8_t *out_rec, size_t *out_rec_len,
@@ -305,6 +309,18 @@ static int run_client(int fd, const ShimConfig &cfg) {
     std::fprintf(stderr, "handshake_init failed\n");
     return 1;
   }
+  if (!cfg.trust_cert.empty()) {
+    std::vector<uint8_t> trust_der;
+    size_t tbs_off = 0, tbs_len = 0, sig_off = 0;
+    uint8_t root_pk[32];
+    if (!load_pem_der(cfg.trust_cert, trust_der) ||
+        bssl_x509_extract_ed25519_cert(trust_der.data(), trust_der.size(),
+                                       &tbs_off, &tbs_len, root_pk, &sig_off) != 1 ||
+        bssl_ssl_set_trusted_root(&hs, root_pk) != 1) {
+      std::fprintf(stderr, "failed to load Ed25519 trust_cert\n");
+      return 89;
+    }
+  }
   fill_urand(hs.client_random, 32);
   fill_urand(hs.ecdhe_private, 32);
   fill_urand(sid.data(), 32);
@@ -329,11 +345,11 @@ static int run_client(int fd, const ShimConfig &cfg) {
     }
     olen = 0;
     int rc = bssl_tls13_client_recv_record(&hs, rec.data(), rec.size(), out_buf.data(), &olen);
+    if (olen > 0 && !write_all(fd, out_buf.data(), olen)) return 1;
     if (rc < 0) {
       report_alert(rc);
       return 1;
     }
-    if (olen > 0 && !write_all(fd, out_buf.data(), olen)) return 1;
   }
 
   if (cfg.shim_writes_first) {
@@ -425,11 +441,11 @@ static int run_server(int fd, const ShimConfig &cfg) {
     }
     size_t olen = 0;
     int rc = bssl_tls13_server_step(&ctx, rec.data(), rec.size(), out_buf.data(), &olen);
+    if (olen > 0 && !write_all(fd, out_buf.data(), olen)) return 1;
     if (rc < 0) {
       report_alert(rc);
       return 1;
     }
-    if (olen > 0 && !write_all(fd, out_buf.data(), olen)) return 1;
   }
 
   if (!cfg.shim_shuts_down) {

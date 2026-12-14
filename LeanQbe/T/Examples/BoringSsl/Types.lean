@@ -118,10 +118,9 @@ struct EVP_MD_CTX {
 };
 
 // ---- Upstream AEAD Contexts & Methods (crypto/fipsmodule/cipher/internal.h) ----
-// -- intentional deviation [BSSL-DEV-001]: in/out swapped vs upstream aead.h
 struct CRYPTO_IOVEC {
-  const u8 *in;
   u8 *out;
+  const u8 *in;
   size_t len;
 };
 
@@ -297,6 +296,17 @@ struct SSL_HANDSHAKE {
   u8 peer_pubkey[32];
   u8 *work_buf;
   size_t work_cap;
+  u8 trusted_root_pubkey[32];
+  u8 legacy_session_id[32];
+  u8 has_trusted_root;
+  u8 legacy_session_id_len;
+  u16 hrr_group;
+  u8 consec_ccs_count;
+  u8 ch1_sent;
+  u8 peer_alert_received;
+  u8 hrr_had_cookie;
+  u16 hrr_cookie_len;
+  u8 hrr_cookie[126];
 };
 
 static constexpr i32 BSSL_BIO_CTRL_RESET = 1;
@@ -387,6 +397,11 @@ static_assert(offsetof(EVP_MD, ctx_size) == 52ULL, \"EVP_MD.ctx_size\");
 
 static_assert(sizeof(EVP_MD_CTX) == 32ULL, \"EVP_MD_CTX\");
 
+static_assert(sizeof(CRYPTO_IOVEC) == 24ULL, \"CRYPTO_IOVEC must be 24 bytes\");
+static_assert(offsetof(CRYPTO_IOVEC, out) == 0ULL, \"CRYPTO_IOVEC.out\");
+static_assert(offsetof(CRYPTO_IOVEC, in) == 8ULL, \"CRYPTO_IOVEC.in\");
+static_assert(offsetof(CRYPTO_IOVEC, len) == 16ULL, \"CRYPTO_IOVEC.len\");
+
 static_assert(sizeof(EVP_AEAD) == 72ULL, \"EVP_AEAD must be 72 bytes\");
 static_assert(offsetof(EVP_AEAD, init) == 8ULL, \"EVP_AEAD.init\");
 static_assert(offsetof(EVP_AEAD, cleanup) == 24ULL, \"EVP_AEAD.cleanup\");
@@ -414,12 +429,15 @@ static_assert(sizeof(SSL_PROTOCOL_METHOD) == 40ULL, \"SSL_PROTOCOL_METHOD\");
 static_assert(sizeof(SSL_X509_METHOD) == 40ULL, \"SSL_X509_METHOD\");
 static_assert(sizeof(BSSL_BIO_MEM) == 40ULL, \"BSSL_BIO_MEM\");
 static_assert(sizeof(BSSL_SERVER_CRED) == 80ULL, \"BSSL_SERVER_CRED\");
-static_assert(sizeof(SSL_SERVER_CTX) == 2376ULL, \"SSL_SERVER_CTX\");
-static_assert(offsetof(SSL_SERVER_CTX, cred) == 2248ULL, \"SSL_SERVER_CTX.cred\");
-static_assert(offsetof(SSL_SERVER_CTX, rbio) == 2328ULL, \"SSL_SERVER_CTX.rbio\");
-static_assert(offsetof(SSL_SERVER_CTX, wbio) == 2336ULL, \"SSL_SERVER_CTX.wbio\");
-static_assert(offsetof(SSL_SERVER_CTX, srv_state) == 2344ULL, \"SSL_SERVER_CTX.srv_state\");
-static_assert(offsetof(SSL_SERVER_CTX, send_ccs) == 2348ULL, \"SSL_SERVER_CTX.send_ccs\");
+static_assert(sizeof(SSL_SERVER_CTX) == 2576ULL, \"SSL_SERVER_CTX\");
+static_assert(offsetof(SSL_SERVER_CTX, cred) == 2448ULL, \"SSL_SERVER_CTX.cred\");
+static_assert(offsetof(SSL_SERVER_CTX, rbio) == 2528ULL, \"SSL_SERVER_CTX.rbio\");
+static_assert(offsetof(SSL_SERVER_CTX, wbio) == 2536ULL, \"SSL_SERVER_CTX.wbio\");
+static_assert(offsetof(SSL_SERVER_CTX, srv_state) == 2544ULL, \"SSL_SERVER_CTX.srv_state\");
+static_assert(offsetof(SSL_SERVER_CTX, send_ccs) == 2548ULL, \"SSL_SERVER_CTX.send_ccs\");
+static_assert(sizeof(SSL_HANDSHAKE) == 2448ULL, \"SSL_HANDSHAKE\");
+static_assert(offsetof(SSL_HANDSHAKE, has_trusted_root) == 2312ULL,
+              \"SSL_HANDSHAKE.has_trusted_root\");
 "
 
 /-- Upstream LP64 `sizeof` parity theorems checked in kernel (`by rfl`). -/
@@ -441,7 +459,7 @@ theorem bssl_lp64_structs_sizeof :
     SSL_X509_METHOD.sizeof = 40 ∧
     BSSL_BIO_MEM.sizeof = 40 ∧
     BSSL_SERVER_CRED.sizeof = 80 ∧
-    SSL_SERVER_CTX.sizeof = 2376 :=
+    SSL_SERVER_CTX.sizeof = 2576 :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 #assert_std3 bssl_lp64_structs_sizeof

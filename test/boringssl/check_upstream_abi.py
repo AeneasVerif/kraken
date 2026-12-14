@@ -57,13 +57,10 @@ static_assert(sizeof(lqbe::CRYPTO_IVEC) == sizeof(CRYPTO_IVEC), "CRYPTO_IVEC siz
 static_assert(offsetof(lqbe::CRYPTO_IVEC, in) == offsetof(CRYPTO_IVEC, in), "CRYPTO_IVEC.in");
 static_assert(offsetof(lqbe::CRYPTO_IVEC, len) == offsetof(CRYPTO_IVEC, len), "CRYPTO_IVEC.len");
 
-// Known tracked ABI gaps gated via CLI flag (--strict-no-known-abi-gaps fails on them):
-#ifndef ALLOW_TRACKED_IOVEC_GAP
 static_assert(sizeof(lqbe::CRYPTO_IOVEC) == sizeof(CRYPTO_IOVEC), "CRYPTO_IOVEC sizeof");
 static_assert(offsetof(lqbe::CRYPTO_IOVEC, out) == offsetof(CRYPTO_IOVEC, out), "CRYPTO_IOVEC.out");
 static_assert(offsetof(lqbe::CRYPTO_IOVEC, in) == offsetof(CRYPTO_IOVEC, in), "CRYPTO_IOVEC.in");
 static_assert(offsetof(lqbe::CRYPTO_IOVEC, len) == offsetof(CRYPTO_IOVEC, len), "CRYPTO_IOVEC.len");
-#endif
 
 #ifndef ALLOW_TRACKED_MD_CTX_GAP
 static_assert(sizeof(lqbe::EVP_MD_CTX) == sizeof(EVP_MD_CTX), "EVP_MD_CTX sizeof mismatch");
@@ -103,7 +100,7 @@ def main() -> int:
     ap.add_argument(
         "--strict-no-tracked-gaps",
         action="store_true",
-        help="Fail even on tracked [BSSL-DEV-001]/[C0PP-GAP-001] header gaps.",
+        help="Fail even on tracked [C0PP-GAP-001] header gaps.",
     )
     args = ap.parse_args()
 
@@ -127,7 +124,7 @@ def main() -> int:
         cc_path.write_text(cc_src)
         cmd = ["clang++", "-std=c++20", "-fsyntax-only", f"-I{inc_dir}"]
         if not args.strict_no_tracked_gaps:
-            cmd.extend(["-DALLOW_TRACKED_IOVEC_GAP", "-DALLOW_TRACKED_MD_CTX_GAP"])
+            cmd.extend(["-DALLOW_TRACKED_MD_CTX_GAP"])
         cmd.append(str(cc_path))
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if proc.returncode != 0:
