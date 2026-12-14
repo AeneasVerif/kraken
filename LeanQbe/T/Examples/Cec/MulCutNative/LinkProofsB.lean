@@ -328,20 +328,223 @@ def checkLaneOutsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
             piToBvp laneIToBvp) →
         Q (rc, ()) m
 
-/-! ## 2. WP Proofs for Part B (`BVP1` Well-Formedness: 5 Functions) -/
+/-! ## 2. Compact Arithmetic, Stride-5 & Postcondition Helpers (Private) -/
 
 private theorem q_sel_bool {Q : Post [i64]} {m : Mem 64} {b1 b2 : Bool} (heq : b1 = b2)
     (hQ : Q (BitVec.ofNat 64 (if b1 then 1 else 0), ()) m) :
-    Q (if b2 then 1#64 else 0#64, ()) m := by
-  subst heq; cases b1 <;> exact hQ
+    Q (if b2 then 1#64 else 0#64, ()) m := by subst heq; cases b1 <;> exact hQ
+private theorem lt_u64_of_mul4 {n len : Nat} (h1 : 4 * n ≤ len) (h2 : len ≤ 2 ^ 64) :
+    n < 2 ^ 64 := by omega
+private theorem mc_lt_u64 {a : Nat} (h : a < mulCutMaxCount) : a < 2 ^ 64 := by
+  have : mulCutMaxCount = 268435456 := rfl; omega
+private theorem mc_succ_lt_u64 {a : Nat} (h : a < mulCutMaxCount) : a + 1 < 2 ^ 64 := by
+  have : mulCutMaxCount = 268435456 := rfl; omega
+private theorem mc_le_lt_u64 {a b : Nat} (hab : a ≤ b) (hb : b < mulCutMaxCount) :
+    a < 2 ^ 64 ∧ a + 1 < 2 ^ 64 := by
+  have : mulCutMaxCount = 268435456 := rfl; omega
+private theorem mc_mul2_lt_u64 {a : Nat} (h : a < mulCutMaxCount) : 2 * a < 2 ^ 64 := by
+  have : mulCutMaxCount = 268435456 := rfl; omega
+private theorem rd_step_of_mul4 {k m len : Nat} (hkm : k < m) (hm : 4 * m ≤ len) :
+    4 * k + 4 ≤ len := by omega
+private theorem rd_pair_of_mul4 {off k lim len : Nat} (hk : k < lim)
+    (h : 4 * (off + 2 * lim) ≤ len) : 4 * (off + 2 * k) + 8 ≤ len := by omega
+private theorem rd_quint_of_mul4 {off x lim len : Nat} (hx : x < lim)
+    (h : 4 * (off + 5 * lim) ≤ len) : 4 * (off + 5 * x) + 20 ≤ len := by omega
+private theorem rd_node_off_of_mul4 {off x c lim len : Nat} (hx : x < lim) (hc : c < 5)
+    (h : 4 * (off + 5 * lim) ≤ len) : 4 * (off + 5 * x + c) + 4 ≤ len := by omega
+private theorem rem_dec {n k : Nat} (hk : k < n) : n - (k + 1) < n - k :=
+  Nat.sub_lt_sub_left hk (Nat.lt_succ_self k)
+private theorem bv64_add_eq {a b : BitVec 64} {na nb : Nat} (ha : a.toNat = na)
+    (hb : b.toNat = nb) (hlt : na + nb < 2 ^ 64) : (a + b).toNat = na + nb := by
+  rw [bv64_add_toNat _ _ (by rw [ha, hb]; exact hlt), ha, hb]
+private theorem bv64_shl1_eq {a : BitVec 64} {na : Nat} (ha : a.toNat = na)
+    (hlt : 2 * na < 2 ^ 64) : (a <<< (1 : Nat)).toNat = 2 * na := by
+  rw [bv64_shl1 _ (by rw [ha]; exact hlt), ha]
+private theorem bv64_sub_eq {a b : BitVec 64} {na nb : Nat} (ha : a.toNat = na)
+    (hb : b.toNat = nb) (hle : nb ≤ na) : (a - b).toNat = na - nb := by
+  rw [bv64_sub_toNat (by rw [ha, hb]; exact hle), ha, hb]
+private theorem bv64_sub_lit1 {a : BitVec 64} {na : Nat} (ha : a.toNat = na) (h1 : 1 ≤ na) :
+    (a - 1).toNat = na - 1 := by rw [bv64_sub_c1 _ (ha ▸ h1), ha]
+private theorem bv64_add_lit1 {a : BitVec 64} {na : Nat} (ha : a.toNat = na) (h : na + 1 < 2 ^ 64) :
+    (a + 1).toNat = na + 1 := by rw [bv64_add1 _ (ha ▸ h), ha]
+private theorem bv64_node5 {off x : BitVec 64} {no nx : Nat} (ho : off.toNat = no)
+    (hx : x.toNat = nx) (h5 : no + 5 * nx < 2 ^ 64) :
+    (off + ((x <<< (2 : Nat)) + x)).toNat = no + 5 * nx := by
+  have hm := bv64_mul5_toNat (x := x)
+    (by rw [hx]; exact Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h5)
+  rw [hx] at hm; exact bv64_add_eq ho hm h5
+private theorem bv64_node5_c {off x : BitVec 64} {no nx c : Nat} (ho : off.toNat = no)
+    (hx : x.toNat = nx) (hc : no + 5 * nx + c < 2 ^ 64) :
+    (off + ((x <<< (2 : Nat)) + x) + BitVec.ofNat 64 c).toNat = no + 5 * nx + c := by
+  have h0 := bv64_node5 ho hx (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hc)
+  rw [bv64_add_c _ c (h0 ▸ hc), h0]
+private theorem bv64_node5_add5 {off x : BitVec 64} {no nx : Nat} (ho : off.toNat = no)
+    (hx : x.toNat = nx) (h : no + 5 * (nx + 1) < 2 ^ 64) :
+    (off + ((x <<< (2 : Nat)) + x) + 5).toNat = no + 5 * (nx + 1) := by
+  have heq : no + 5 * nx + 5 = no + 5 * (nx + 1) := by omega
+  have h0 := bv64_node5 ho hx (Nat.lt_of_le_of_lt (by omega) h)
+  rw [bv64_add5 _ (by rw [h0, heq]; exact h), h0, heq]
+private theorem bv64_nodesOff_eq (w : UInt32) (hw : w.toNat < mulCutMaxCount) :
+    ((10 : BitVec 64) + (BitVec.ofNat 64 w.toNat <<< (1 : Nat))).toNat = 10 + 2 * w.toNat := by
+  have hMC : mulCutMaxCount = 268435456 := rfl
+  have h2 := bv64_shl1_eq (bv64_u32_toNat w) (by omega)
+  exact bv64_add_eq (by decide) h2 (by omega)
+private theorem bv64_offLane_eq (wTgt wOut : UInt32) (hT : wTgt.toNat < mulCutMaxCount)
+    (hO : wOut.toNat < mulCutMaxCount) :
+    ((6 : BitVec 64) + (BitVec.ofNat 64 wTgt.toNat <<< (1 : Nat)) +
+      BitVec.ofNat 64 wOut.toNat).toNat = 6 + 2 * wTgt.toNat + wOut.toNat := by
+  have hMC : mulCutMaxCount = 268435456 := rfl
+  have ht2 := bv64_shl1_eq (bv64_u32_toNat wTgt) (by omega)
+  have h0 := bv64_add_eq (a := (6 : BitVec 64)) (na := 6) rfl ht2 (by omega)
+  exact bv64_add_eq h0 (bv64_u32_toNat wOut) (by omega)
+private theorem bv64_offLaneOuts_eq (wTgt wOut wLane : UInt32) (hT : wTgt.toNat < mulCutMaxCount)
+    (hO : wOut.toNat < mulCutMaxCount) (hL : wLane.toNat < mulCutMaxCount) :
+    ((6 : BitVec 64) + (BitVec.ofNat 64 wTgt.toNat <<< (1 : Nat)) +
+      BitVec.ofNat 64 wOut.toNat + (BitVec.ofNat 64 wLane.toNat <<< (1 : Nat))).toNat =
+      6 + 2 * wTgt.toNat + wOut.toNat + 2 * wLane.toNat := by
+  have hMC : mulCutMaxCount = 268435456 := rfl
+  have h1 := bv64_offLane_eq wTgt wOut hT hO
+  have hl2 := bv64_shl1_eq (bv64_u32_toNat wLane) (by omega)
+  exact bv64_add_eq h1 hl2 (by omega)
+private theorem bv64_tail_core_eq {slBv : BitVec 64} {sl : Nat} (wN : UInt32)
+    (hSl : slBv.toNat = sl) (hSl1 : 1 ≤ sl) (hSlM : sl ≤ mulCutLinkMaxSliceLen)
+    (hMin : 2 + (2 * (sl - 1) + 2) ≤ wN.toNat) :
+    (slBv - 1).toNat = sl - 1 ∧
+    (((slBv - 1) <<< (1 : Nat)) + 2).toNat = 2 * (sl - 1) + 2 ∧
+    (BitVec.ofNat 64 wN.toNat - (((slBv - 1) <<< (1 : Nat)) + 2)).toNat =
+      wN.toNat - (2 * (sl - 1) + 2) := by
+  have hSM : mulCutLinkMaxSliceLen = 128 := rfl
+  have hSm1 := bv64_sub_lit1 hSl hSl1
+  have h2 := bv64_shl1_eq hSm1 (by omega)
+  have hT : (((slBv - 1) <<< (1 : Nat)) + 2).toNat = 2 * (sl - 1) + 2 := by
+    rw [bv64_add2 _ (by rw [h2]; omega), h2]
+  exact ⟨hSm1, hT, bv64_sub_eq (bv64_u32_toNat wN) hT (by omega)⟩
+private theorem u32_word_beq_bv64 (w : UInt32) {b : BitVec 64} (hb : b.toNat < 2 ^ 32) :
+    (w == UInt32.ofNat b.toNat) = decide (BitVec.ofNat 64 w.toNat = b) := by
+  have h := u32_beq_eq_bv64_decide (a := BitVec.ofNat 64 w.toNat) (b := b)
+    (by rw [bv64_u32_toNat]; exact w.toNat_lt) hb
+  rwa [bv64_u32_toNat, u32_ofNat_eq_self] at h
+private theorem pack3_arith {lo sl side : Nat} (hlo : lo < mulCutMaxCount)
+    (hsl : sl ≤ mulCutLinkMaxSliceLen) (hs : side ≤ 1) :
+    lo * 65536 + sl * 2 + side < 2 ^ 64 ∧ (lo * 65536 + sl * 2 + side) % 2 = side ∧
+    ((lo * 65536 + sl * 2 + side) / 2) % 32768 = sl ∧
+    (lo * 65536 + sl * 2 + side) / 65536 = lo := by
+  have : mulCutMaxCount = 268435456 := rfl; have : mulCutLinkMaxSliceLen = 128 := rfl
+  exact ⟨by omega, by omega, by omega, by omega⟩
+private theorem pack2_arith {lo sl : Nat} (hlo : lo < mulCutMaxCount)
+    (hsl : sl ≤ mulCutLinkMaxSliceLen) :
+    lo * 65536 + sl < 2 ^ 64 ∧ (lo * 65536 + sl) / 65536 = lo ∧ (lo * 65536 + sl) % 65536 = sl ∧
+    sl * 2 < 2 ^ 16 ∧ lo * 65536 + sl * 2 < 2 ^ 64 ∧ 2 * (lo * 32768 + sl) + 1 < 2 ^ 64 := by
+  have : mulCutMaxCount = 268435456 := rfl; have : mulCutLinkMaxSliceLen = 128 := rfl
+  exact ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩
+private theorem bvp_chain_b_eq {w : UInt32} {nidBv : BitVec 64} {j nid base0 : Nat}
+    (hj : j < 2 ^ 64) (hNid : nidBv.toNat = nid) (hNid1 : 1 ≤ nid)
+    (hEq : BitVec.ofNat 64 w.toNat = if BitVec.ofNat 64 j = 1 then BitVec.ofNat 64 base0
+      else nidBv - 1) (hb0 : base0 < 2 ^ 64) :
+    w.toNat = if j = 1 then base0 else nid - 1 := by
+  have hjN := bv64_ofNat_toNat_lt hj
+  have ht := congrArg BitVec.toNat hEq; rw [bv64_u32_toNat] at ht
+  by_cases hjEq : j = 1
+  · subst hjEq; have hEq1 : (BitVec.ofNat 64 1 = (1 : BitVec 64)) := rfl
+    rw [ite_eq_left hEq1, bv64_ofNat_toNat_lt hb0] at ht; rw [ite_eq_left rfl]; exact ht
+  · have hNe1 : BitVec.ofNat 64 j ≠ 1 := fun h =>
+      hjEq (by have := congrArg BitVec.toNat h; rwa [hjN] at this)
+    rw [ite_eq_right hNe1, bv64_sub_lit1 hNid hNid1] at ht; rw [ite_eq_right hjEq]; exact ht
+
+private def BvpCoreBody (bs : List UInt8) (nodesOff nVars nCore : Nat) : Prop :=
+  ∀ p, 1 ≤ p → 2 * p + 1 < nCore →
+    let o := nodesOff + 5 * (2 * p); let o1 := nodesOff + 5 * (2 * p + 1)
+    let op := (word32At bs o).toNat; let a := (word32At bs (o + 2)).toNat
+    let b := (word32At bs (o + 3)).toNat
+    (word32At bs (o + 1)).toNat = 1 ∧ (word32At bs (o + 4)).toNat = 0 ∧
+    ((op = BVProgInit.opVar ∧ a < nVars ∧ b = 0) ∨
+     (op = BVProgInit.opAnd ∧ a < 2 * p ∧ b < 2 * p)) ∧
+    (word32At bs o1).toNat = BVProgInit.opNot ∧ (word32At bs (o1 + 1)).toNat = 1 ∧
+    (word32At bs (o1 + 2)).toNat = 2 * p ∧ (word32At bs (o1 + 3)).toNat = 0 ∧
+    (word32At bs (o1 + 4)).toNat = 0
+private def BvpChainsBody (bs : List UInt8) (nodesOff nCore sliceLen : Nat) : Prop :=
+  let baseB := nCore + (sliceLen - 1)
+  let lhs0 := (word32At bs (nodesOff + 5 * nCore + 3)).toNat
+  let rhs0 := (word32At bs (nodesOff + 5 * baseB + 3)).toNat
+  lhs0 < nCore ∧ rhs0 < nCore ∧
+  ∀ j, 1 ≤ j → j < sliceLen →
+    let nidA := nCore + (j - 1); let nidB := baseB + (j - 1)
+    (word32At bs (nodesOff + 5 * nidA)).toNat = BVProgInit.opAppend ∧
+    (word32At bs (nodesOff + 5 * nidA + 1)).toNat = j + 1 ∧
+    (word32At bs (nodesOff + 5 * nidA + 2)).toNat < nCore ∧
+    (word32At bs (nodesOff + 5 * nidA + 3)).toNat = (if j = 1 then lhs0 else nidA - 1) ∧
+    (word32At bs (nodesOff + 5 * nidA + 4)).toNat = 0 ∧
+    (word32At bs (nodesOff + 5 * nidB)).toNat = BVProgInit.opAppend ∧
+    (word32At bs (nodesOff + 5 * nidB + 1)).toNat = j + 1 ∧
+    (word32At bs (nodesOff + 5 * nidB + 2)).toNat < nCore ∧
+    (word32At bs (nodesOff + 5 * nidB + 3)).toNat = (if j = 1 then rhs0 else nidB - 1) ∧
+    (word32At bs (nodesOff + 5 * nidB + 4)).toNat = 0
+private def BvpTailBody (bs : List UInt8) (nodesOff nNodes nCore sliceLen : Nat) : Prop :=
+  let e := nodesOff + 5 * (nNodes - 2); let r := nodesOff + 5 * (nNodes - 1)
+  (if sliceLen = 1 then
+    (word32At bs e).toNat = BVProgInit.opEq ∧ (word32At bs (e + 1)).toNat = 1 ∧
+    (word32At bs (e + 2)).toNat < nCore ∧ (word32At bs (e + 3)).toNat < nCore ∧
+    (word32At bs (e + 4)).toNat = 0
+  else
+    let baseB := nCore + (sliceLen - 1)
+    let lhs0 := (word32At bs (nodesOff + 5 * nCore + 3)).toNat
+    let rhs0 := (word32At bs (nodesOff + 5 * baseB + 3)).toNat
+    lhs0 < nCore ∧ rhs0 < nCore ∧
+    (∀ j, 1 ≤ j → j < sliceLen →
+      let nidA := nCore + (j - 1); let nidB := baseB + (j - 1)
+      (word32At bs (nodesOff + 5 * nidA)).toNat = BVProgInit.opAppend ∧
+      (word32At bs (nodesOff + 5 * nidA + 1)).toNat = j + 1 ∧
+      (word32At bs (nodesOff + 5 * nidA + 2)).toNat < nCore ∧
+      (word32At bs (nodesOff + 5 * nidA + 3)).toNat = (if j = 1 then lhs0 else nidA - 1) ∧
+      (word32At bs (nodesOff + 5 * nidA + 4)).toNat = 0 ∧
+      (word32At bs (nodesOff + 5 * nidB)).toNat = BVProgInit.opAppend ∧
+      (word32At bs (nodesOff + 5 * nidB + 1)).toNat = j + 1 ∧
+      (word32At bs (nodesOff + 5 * nidB + 2)).toNat < nCore ∧
+      (word32At bs (nodesOff + 5 * nidB + 3)).toNat = (if j = 1 then rhs0 else nidB - 1) ∧
+      (word32At bs (nodesOff + 5 * nidB + 4)).toNat = 0) ∧
+    (word32At bs e).toNat = BVProgInit.opEq ∧ (word32At bs (e + 1)).toNat = 1 ∧
+    (word32At bs (e + 2)).toNat = nCore + sliceLen - 2 ∧
+    (word32At bs (e + 3)).toNat = baseB + sliceLen - 2 ∧ (word32At bs (e + 4)).toNat = 0) ∧
+  (word32At bs r).toNat = BVProgInit.opBNot ∧ (word32At bs (r + 1)).toNat = 1 ∧
+  (word32At bs (r + 2)).toNat = nNodes - 2 ∧ (word32At bs (r + 3)).toNat = 0 ∧
+  (word32At bs (r + 4)).toNat = 0
+private def LaneGatesBody (bvpBs cutBs witBs : List UInt8) (offP offL nCore : Nat) : Prop :=
+  let nPi := (word32At cutBs 0).toNat; let nLane := (word32At cutBs 4).toNat
+  let offLane := 6 + 2 * (word32At cutBs 3).toNat + (word32At cutBs 2).toNat
+  let nodesOff := 10 + 2 * (word32At bvpBs 2).toNat
+  let piToBvp := readWords witBs offP nPi; let laneMap := readWords witBs offL nLane
+  ∀ i < nLane,
+    let tl := laneMap.getD i mulCutLinkUnmapped
+    tl ≠ mulCutLinkUnmapped →
+      let (la, lb) := (readAndPairs cutBs offLane nLane).getD i (0, 0)
+      let ma := mapLaneToBvpLit nPi piToBvp laneMap la
+      let mb := mapLaneToBvpLit nPi piToBvp laneMap lb
+      tl.toNat < nCore ∧ (la >>> 1).toNat < nPi + 1 + i ∧ (lb >>> 1).toNat < nPi + 1 + i ∧
+      ma ≠ mulCutLinkUnmapped ∧ mb ≠ mulCutLinkUnmapped ∧
+      bvpGateMatch bvpBs nodesOff nCore ma mb tl = true
+private def LaneOutsBody (bvpBs cutBs witBs : List UInt8)
+    (offP offL lo sliceLen side : Nat) : Prop :=
+  let nPi := (word32At cutBs 0).toNat; let nCut := (word32At cutBs 1).toNat
+  let nLane := (word32At cutBs 4).toNat
+  let offLaneOuts := 6 + 2 * (word32At cutBs 3).toNat + (word32At cutBs 2).toNat + 2 * nLane
+  let nodesOff := 10 + 2 * (word32At bvpBs 2).toNat
+  let nCore := (word32At bvpBs 3).toNat - (2 * (sliceLen - 1) + 2)
+  let piToBvp := readWords witBs offP nPi; let laneMap := readWords witBs offL nLane
+  ∀ j < sliceLen,
+    let ol := (readWords cutBs offLaneOuts nCut).getD (lo + j) 0
+    let mo := mapLaneToBvpLit nPi piToBvp laneMap ol
+    (ol >>> 1).toNat < nPi + 1 + nLane ∧ mo ≠ mulCutLinkUnmapped ∧
+    mo.toNat = bvpOutNode bvpBs nodesOff nCore sliceLen side j
+
+/-! ## 3. WP Proofs for Part B (`BVP1` Well-Formedness: 5 Functions) -/
 
 theorem mulCutLinkCheckBvpVars_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X) :
     ∀ xs m Q X, checkBvpVarsSpec xs m Q X →
       Func.wp Γ mulCutLinkCheckBvpVarsFn.body xs m Q X := by
   rintro ⟨bvpBuf, nVars, ⟨⟩⟩ m Q X ⟨bs, R, hNV, hLen, hL64, hm, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
   have hRd := rd32Bound_mulCut hRead hm hL64
+  have hLim64 := lt_u64_of_mul4 hLen hL64
   dsimp only [Func.wp, mulCutLinkCheckBvpVarsFn]
   refine wp_loop_group
     (fun rem (kV, ()) mL => m = mL ∧ ∃ k : Nat, k ≤ nVars.toNat ∧ rem = nVars.toNat - k ∧
@@ -352,23 +555,32 @@ theorem mulCutLinkCheckBvpVars_wp (Γ : Env)
         ⟨rfl, 0, Nat.zero_le _, Nat.sub_zero _, rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
   rintro J rem ⟨kV, ⟨⟩⟩ mL hlt ⟨rfl, k, hkLe, hrem, rfl, hPrev⟩
   subst hrem; qbe_dsimp
-  have hB : k < 2 ^ 64 ∧ k + 1 < 2 ^ 64 := by clear hPrev hlt hQ; omega
-  have hkN := bv64_ofNat_toNat_lt hB.1
+  have hB := mc_le_lt_u64 hkLe hNV; have hkN := bv64_ofNat_toNat_lt hB.1
   refine ⟨fun hDone => ?_, fun hCont => ?_⟩
   · have hGe := bv64_ule_true_iff.mp hDone; rw [hkN] at hGe
     exact hQ 1#64 fun _ j hj => hPrev j (Nat.lt_of_lt_of_le hj hGe)
   · have hkLt := bv64_ule_false_iff.mp hCont; rw [hkN] at hkLt
-    have hi0 : ((8 : BitVec 64) + (BitVec.ofNat 64 k <<< (1 : Nat))).toNat = 8 + 2 * k := by
-      have h2 : (BitVec.ofNat 64 k <<< (1 : Nat)).toNat = 2 * k := by
-        rw [bv64_shl1 _ (by rw [hkN]; clear hPrev hlt hQ; omega), hkN]
-      rw [bv64_add_toNat _ _ (by rw [h2]; change 8 + _ < _; clear hPrev hlt hQ; omega), h2]; rfl
-    refine hRd.pair hL64 hi0 (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+    have h2k : 8 + 2 * k < 2 ^ 64 := Nat.lt_of_le_of_lt
+      (Nat.add_le_add_left (Nat.mul_le_mul_left 2 (Nat.le_of_lt hkLt)) 8) hLim64
+    have hi0 : ((8 : BitVec 64) + (BitVec.ofNat 64 k <<< (1 : Nat))).toNat = 8 + 2 * k :=
+      bv64_add_eq (a := (8 : BitVec 64)) (by decide)
+        (bv64_shl1_eq hkN (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h2k)) h2k
+    refine hRd.pair hL64 hi0 (rd_pair_of_mul4 hkLt hLen) ?_; qbe_dsimp
     refine ⟨fun hOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     qbe_bool_hyp hOk
-    have hv0 := u32_toNat_eq_of_bv64_eq hB.1 hOk.1
-    have hv1 := u32_toNat_eq_of_bv64_eq (by decide) hOk.2
-    exact hlt (nVars.toNat - (k + 1)) _ m (by clear hPrev hlt hQ; omega)
-      ⟨rfl, k + 1, hkLt, rfl, bv64_ofNat_add_lit k 1 hB.2, extend_lt_succ hPrev ⟨hv0, hv1⟩⟩
+    exact hlt (nVars.toNat - (k + 1)) _ m (rem_dec hkLt)
+      ⟨rfl, k + 1, hkLt, rfl, bv64_ofNat_add_lit k 1 hB.2,
+        extend_lt_succ hPrev ⟨u32_toNat_eq_of_bv64_eq hB.1 hOk.1,
+          u32_toNat_eq_of_bv64_eq (by decide) hOk.2⟩⟩
+
+private theorem core_step_arith {p nCore : Nat} (hp1 : 1 ≤ p) (hEv : nCore % 2 = 0)
+    (hLt : 2 * p < nCore) (hNC : nCore < mulCutMaxCount) :
+    2 * p + 1 < nCore ∧ 2 * (p + 1) ≤ nCore ∧ nCore - 2 * (p + 1) < nCore - 2 * p ∧
+    2 * p + 2 = 2 * (p + 1) ∧ 1 ≤ p + 1 ∧ 2 * p < 2 ^ 64 ∧ 2 * p + 2 < 2 ^ 64 := by
+  have : mulCutMaxCount = 268435456 := rfl
+  have h2 : 2 * (p + 1) ≤ nCore := by omega
+  exact ⟨by omega, h2, Nat.sub_lt_sub_left (by omega) (by omega), by omega, Nat.le_succ_of_le hp1,
+    by omega, by omega⟩
 
 theorem mulCutLinkCheckBvpCore_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X) :
@@ -376,8 +588,8 @@ theorem mulCutLinkCheckBvpCore_wp (Γ : Env)
       Func.wp Γ mulCutLinkCheckBvpCoreFn.body xs m Q X := by
   rintro ⟨bvpBuf, nodesOff, nVars, nCore, ⟨⟩⟩ m Q X
     ⟨bs, R, hNV, hNC, hNC2, hNCEv, hLen, hL64, hm, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
   have hRd := rd32Bound_mulCut hRead hm hL64
+  have hLim64 := lt_u64_of_mul4 hLen hL64
   dsimp only [Func.wp, mulCutLinkCheckBvpCoreFn]
   refine wp_loop_group
     (fun rem (idV, ()) mL => m = mL ∧ ∃ p : Nat, 1 ≤ p ∧ 2 * p ≤ nCore.toNat ∧
@@ -398,57 +610,62 @@ theorem mulCutLinkCheckBvpCore_wp (Γ : Env)
         (word32At bs (nodesOff.toNat + 5 * (2 * q + 1) + 4)).toNat = 0)
     ?_ (fun J hJ => by
       qbe_dsimp; exact hJ (nCore.toNat - 2) (2#64, ()) m
-        ⟨rfl, 1, Nat.le_refl 1, hNC2, rfl, rfl, fun _ h1 h2 => by omega⟩)
+        ⟨rfl, 1, Nat.le_refl 1, hNC2, rfl, rfl, fun _ h1 h2 => absurd h2 (Nat.not_lt_of_ge h1)⟩)
   rintro J rem ⟨idV, ⟨⟩⟩ mL hlt ⟨rfl, p, hp1, hpLe, hrem, rfl, hPrev⟩
   subst hrem; qbe_dsimp
-  have hB : 2 * p < 2 ^ 64 ∧ 2 * p + 2 < 2 ^ 64 := by clear hPrev hlt hQ; omega
-  have hidN := bv64_ofNat_toNat_lt hB.1
+  have h2p64 : 2 * p < 2 ^ 64 := (mc_le_lt_u64 hpLe hNC).1
+  have hidN := bv64_ofNat_toNat_lt h2p64
   refine ⟨fun hDone => ?_, fun hCont => ?_⟩
   · have hGe := bv64_ule_true_iff.mp hDone; rw [hidN] at hGe
-    exact hQ 1#64 fun _ q hq1 hqLt => hPrev q hq1 (by clear hPrev hlt hQ; omega)
+    exact hQ 1#64 fun _ q hq1 hqLt =>
+      hPrev q hq1 (Nat.lt_of_mul_lt_mul_left (a := 2)
+        (Nat.lt_of_lt_of_le (Nat.lt_of_succ_lt hqLt) hGe))
   · have hpLt := bv64_ule_false_iff.mp hCont; rw [hidN] at hpLt
-    have hpLt2 : 2 * p + 1 < nCore.toNat := by clear hPrev hlt hQ; omega
-    have hP0 : (nodesOff + ((BitVec.ofNat 64 (2 * p) <<< (2 : Nat)) +
-        BitVec.ofNat 64 (2 * p))).toNat = nodesOff.toNat + 5 * (2 * p) := by
-      have h5 := bv64_mul5_toNat (x := BitVec.ofNat 64 (2 * p))
-        (by rw [hidN]; clear hPrev hlt hQ; omega)
-      rw [hidN] at h5
-      rw [bv64_add_toNat _ _ (by rw [h5]; clear hPrev hlt hQ; omega), h5]
-    refine hRd.quint hL64 hP0 (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+    have ⟨hpLt2, hp1Le, hDec, h2eq, hp1Ge, _, h2p264⟩ := core_step_arith hp1 hNCEv hpLt hNC
+    have hLim1 : nodesOff.toNat + 5 * (2 * p + 1) < 2 ^ 64 := Nat.lt_of_le_of_lt
+      (Nat.add_le_add_left (Nat.mul_le_mul_left 5 (Nat.le_of_lt hpLt2)) _) hLim64
+    have hP0 := bv64_node5 (off := nodesOff) rfl hidN
+      (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left 5 (Nat.le_succ _)) _) hLim1)
+    refine hRd.quint hL64 hP0 (rd_quint_of_mul4 hpLt hLen) ?_; qbe_dsimp
     refine ⟨fun hEvOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     qbe_bool_hyp hEvOk; rw [hidN] at hEvOk
     rcases hEvOk with ⟨⟨hBw, hC⟩, hOpC⟩
-    have hBw1 := u32_toNat_eq_of_bv64_eq (by decide) hBw
-    have hC0 := u32_toNat_eq_of_bv64_eq (by decide) hC
     have hOpCase :
         ((word32At bs (nodesOff.toNat + 5 * (2 * p))).toNat = BVProgInit.opVar ∧
           (word32At bs (nodesOff.toNat + 5 * (2 * p) + 2)).toNat < nVars.toNat ∧
           (word32At bs (nodesOff.toNat + 5 * (2 * p) + 3)).toNat = 0) ∨
         ((word32At bs (nodesOff.toNat + 5 * (2 * p))).toNat = BVProgInit.opAnd ∧
           (word32At bs (nodesOff.toNat + 5 * (2 * p) + 2)).toNat < 2 * p ∧
-          (word32At bs (nodesOff.toNat + 5 * (2 * p) + 3)).toNat < 2 * p) := by
-      rcases hOpC with ⟨⟨hO, hA⟩, hB0⟩ | ⟨⟨hO, hA⟩, hB0⟩
-      · exact Or.inl ⟨u32_toNat_eq_of_bv64_eq (by decide) hO, hA,
-          u32_toNat_eq_of_bv64_eq (by decide) hB0⟩
-      · exact Or.inr ⟨u32_toNat_eq_of_bv64_eq (by decide) hO, hA, hB0⟩
-    have hQ0 : (nodesOff + ((BitVec.ofNat 64 (2 * p) <<< (2 : Nat)) +
-        BitVec.ofNat 64 (2 * p)) + 5).toNat = nodesOff.toNat + 5 * (2 * p + 1) := by
-      rw [bv64_add5 _ (by rw [hP0]; clear hPrev hlt hQ hOpCase; omega), hP0]; omega
-    refine hRd.quint hL64 hQ0 (by clear hPrev hlt hQ hOpCase; omega) ?_; qbe_dsimp
+          (word32At bs (nodesOff.toNat + 5 * (2 * p) + 3)).toNat < 2 * p) :=
+      hOpC.elim
+        (fun ⟨⟨hO, hA⟩, hB0⟩ => Or.inl ⟨u32_toNat_eq_of_bv64_eq (by decide) hO, hA,
+          u32_toNat_eq_of_bv64_eq (by decide) hB0⟩)
+        (fun ⟨⟨hO, hA⟩, hB0⟩ => Or.inr ⟨u32_toNat_eq_of_bv64_eq (by decide) hO, hA, hB0⟩)
+    have hQ0 := bv64_node5_add5 (off := nodesOff) rfl hidN hLim1
+    refine hRd.quint hL64 hQ0 (rd_quint_of_mul4 hpLt2 hLen) ?_; qbe_dsimp
     refine ⟨fun hOdOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-    qbe_bool_hyp hOdOk
-    rcases hOdOk with ⟨⟨⟨hN0, hN1⟩, ⟨hN2, hN3⟩⟩, hN4⟩
-    have hNOp : (word32At bs (nodesOff.toNat + 5 * (2 * p + 1))).toNat = BVProgInit.opNot :=
-      u32_toNat_eq_of_bv64_eq (by decide) hN0
-    have hNBw := u32_toNat_eq_of_bv64_eq (by decide) hN1
-    have hNA := u32_toNat_eq_of_bv64_eq hB.1 hN2
-    have hNB := u32_toNat_eq_of_bv64_eq (by decide) hN3
-    have hNC' := u32_toNat_eq_of_bv64_eq (by decide) hN4
+    qbe_bool_hyp hOdOk; rcases hOdOk with ⟨⟨⟨hN0, hN1⟩, ⟨hN2, hN3⟩⟩, hN4⟩
     have hNext : BitVec.ofNat 64 (2 * p) + 2 = BitVec.ofNat 64 (2 * (p + 1)) :=
-      (bv64_ofNat_add_lit (2 * p) 2 hB.2).trans (congrArg (BitVec.ofNat 64) (by omega))
-    exact hlt (nCore.toNat - 2 * (p + 1)) _ m (by clear hPrev hlt hQ hOpCase; omega)
-      ⟨rfl, p + 1, by omega, by clear hPrev hlt hQ hOpCase; omega, rfl, hNext,
-        extend_range_from1 hPrev ⟨hBw1, hC0, hOpCase, hNOp, hNBw, hNA, hNB, hNC'⟩⟩
+      (bv64_ofNat_add_lit (2 * p) 2 h2p264).trans (congrArg (BitVec.ofNat 64) h2eq)
+    exact hlt (nCore.toNat - 2 * (p + 1)) _ m hDec
+      ⟨rfl, p + 1, hp1Ge, hp1Le, rfl, hNext, extend_range_from1 hPrev
+        ⟨u32_toNat_eq_of_bv64_eq (by decide) hBw, u32_toNat_eq_of_bv64_eq (by decide) hC, hOpCase,
+         u32_toNat_eq_of_bv64_eq (by decide) hN0, u32_toNat_eq_of_bv64_eq (by decide) hN1,
+         u32_toNat_eq_of_bv64_eq h2p64 hN2, u32_toNat_eq_of_bv64_eq (by decide) hN3,
+         u32_toNat_eq_of_bv64_eq (by decide) hN4⟩⟩
+
+private theorem chains_init_arith {no nc sl len : Nat} (hSL2 : 2 ≤ sl)
+    (_hSLM : sl ≤ mulCutLinkMaxSliceLen) (_hNC : nc < mulCutMaxCount)
+    (hLen : 4 * (no + 5 * (nc + 2 * (sl - 1))) ≤ len) (hL64 : len ≤ 2 ^ 64) :
+    1 ≤ sl ∧ nc + (sl - 1) < 2 ^ 64 ∧ nc < nc + 2 * (sl - 1) ∧
+    nc + (sl - 1) < nc + 2 * (sl - 1) ∧ no + 5 * nc + 3 < 2 ^ 64 ∧
+    no + 5 * (nc + (sl - 1)) + 3 < 2 ^ 64 := by
+  have hPos : 0 < sl - 1 := Nat.sub_pos_of_lt hSL2
+  have hLim : no + 5 * (nc + 2 * (sl - 1)) < 2 ^ 64 := lt_u64_of_mul4 hLen hL64
+  have hALt : nc < nc + 2 * (sl - 1) := Nat.lt_add_of_pos_right (Nat.mul_pos (by decide) hPos)
+  have hBLt : nc + (sl - 1) < nc + 2 * (sl - 1) := by
+    rw [Nat.two_mul, ← Nat.add_assoc]; exact Nat.lt_add_of_pos_right hPos
+  exact ⟨Nat.le_of_succ_le hSL2, by omega, hALt, hBLt, by omega, by omega⟩
 
 theorem mulCutLinkCheckBvpChains_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X) :
@@ -456,37 +673,24 @@ theorem mulCutLinkCheckBvpChains_wp (Γ : Env)
       Func.wp Γ mulCutLinkCheckBvpChainsFn.body xs m Q X := by
   rintro ⟨bvpBuf, nodesOff, nCore, sliceLen, ⟨⟩⟩ m Q X
     ⟨bs, R, hSL2, hSLM, hNC, hLen, hL64, hm, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
-  have hSM : mulCutLinkMaxSliceLen = 128 := rfl
   have hRd := rd32Bound_mulCut hRead hm hL64
+  have ⟨hSL1, hBaseB64, hALt, hBLt, hA364, hB364⟩ := chains_init_arith hSL2 hSLM hNC hLen hL64
   dsimp only [Func.wp, mulCutLinkCheckBvpChainsFn]; qbe_dsimp
-  have hSm1 : (sliceLen - 1).toNat = sliceLen.toNat - 1 := bv64_sub_c1 _ (by omega)
-  have hBaseB : (nCore + (sliceLen - 1)).toNat = nCore.toNat + (sliceLen.toNat - 1) := by
-    rw [bv64_add_toNat _ _ (by rw [hSm1]; omega), hSm1]
-  have hA0b3 : (nodesOff + ((nCore <<< (2 : Nat)) + nCore) + 3).toNat =
-      nodesOff.toNat + 5 * nCore.toNat + 3 := by
-    have h5 := bv64_mul5_toNat (x := nCore) (by omega)
-    have h0 : (nodesOff + ((nCore <<< (2 : Nat)) + nCore)).toNat =
-        nodesOff.toNat + 5 * nCore.toNat := by
-      rw [bv64_add_toNat _ _ (by rw [h5]; omega), h5]
-    rw [bv64_add3 _ (by rw [h0]; omega), h0]
-  have hB0b3 : (nodesOff + (((nCore + (sliceLen - 1)) <<< (2 : Nat)) +
-      (nCore + (sliceLen - 1))) + 3).toNat =
-      nodesOff.toNat + 5 * (nCore.toNat + (sliceLen.toNat - 1)) + 3 := by
-    have h5 := bv64_mul5_toNat (x := nCore + (sliceLen - 1)) (by rw [hBaseB]; omega)
-    rw [hBaseB] at h5
-    have h0 : (nodesOff + (((nCore + (sliceLen - 1)) <<< (2 : Nat)) +
-        (nCore + (sliceLen - 1)))).toNat =
-        nodesOff.toNat + 5 * (nCore.toNat + (sliceLen.toNat - 1)) := by
-      rw [bv64_add_toNat _ _ (by rw [h5]; omega), h5]
-    rw [bv64_add3 _ (by rw [h0]; omega), h0]
-  refine hRd.step (idx := .var _) hA0b3 (by omega) <|
-    hRd.step (idx := .var _) hB0b3 (by omega) ?_
+  have hSm1 := bv64_sub_lit1 (a := sliceLen) rfl hSL1
+  have hBaseB := bv64_add_eq (a := nCore) rfl hSm1 hBaseB64
+  have hA0b3 := bv64_node5_c (off := nodesOff) (x := nCore) (c := 3) rfl rfl hA364
+  have hB0b3 := bv64_node5_c (off := nodesOff) (x := nCore + (sliceLen - 1)) (c := 3)
+    rfl hBaseB hB364
+  refine hRd.step (idx := .var _) hA0b3 (rd_node_off_of_mul4 hALt (by decide) hLen) <|
+    hRd.step (idx := .var _) hB0b3 (rd_node_off_of_mul4 hBLt (by decide) hLen) ?_
   qbe_dsimp
   let lhs0 := (word32At bs (nodesOff.toNat + 5 * nCore.toNat + 3)).toNat
   let rhs0 := (word32At bs (nodesOff.toNat + 5 * (nCore.toNat + (sliceLen.toNat - 1)) + 3)).toNat
   refine ⟨fun hLROk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
   qbe_bool_hyp hLROk; rcases hLROk with ⟨hLhs0, hRhs0⟩
+  have hNid1Ge : 1 ≤ nCore.toNat := Nat.pos_of_ne_zero (fun h0 => by rw [h0] at hLhs0; cases hLhs0)
+  have hSLMC : sliceLen.toNat < mulCutMaxCount :=
+    Nat.lt_of_le_of_lt hSLM (by decide : mulCutLinkMaxSliceLen < mulCutMaxCount)
   refine wp_loop_group
     (fun rem (jV, ()) mL => m = mL ∧ ∃ j : Nat, 1 ≤ j ∧ j ≤ sliceLen.toNat ∧
       rem = sliceLen.toNat - j ∧ jV = BitVec.ofNat 64 j ∧
@@ -507,92 +711,81 @@ theorem mulCutLinkCheckBvpChains_wp (Γ : Env)
         (word32At bs (nodesOff.toNat + 5 * nidB + 4)).toNat = 0)
     ?_ (fun J hJ => by
       qbe_dsimp; exact hJ (sliceLen.toNat - 1) (1#64, ()) m
-        ⟨rfl, 1, Nat.le_refl 1, by omega, rfl, rfl, fun _ h1 h2 => by omega⟩)
+        ⟨rfl, 1, Nat.le_refl 1, hSL1, rfl, rfl, fun _ h1 h2 => absurd h2 (Nat.not_lt_of_ge h1)⟩)
   rintro J rem ⟨jV, ⟨⟩⟩ mL hlt ⟨rfl, j, hj1, hjLe, hrem, rfl, hPrev⟩
   subst hrem; qbe_dsimp
-  have hB : j < 2 ^ 64 ∧ j + 1 < 2 ^ 64 := by clear hPrev hlt hQ; omega
-  have hjN := bv64_ofNat_toNat_lt hB.1
+  have hB := mc_le_lt_u64 hjLe hSLMC; have hjN := bv64_ofNat_toNat_lt hB.1
   refine ⟨fun hDone => ?_, fun hCont => ?_⟩
   · have hGe := bv64_ule_true_iff.mp hDone; rw [hjN] at hGe
     exact hQ 1#64 fun _ =>
       ⟨hLhs0, hRhs0, fun k hk1 hkLt => hPrev k hk1 (Nat.lt_of_lt_of_le hkLt hGe)⟩
   · have hjLt := bv64_ule_false_iff.mp hCont; rw [hjN] at hjLt
-    have hJm1 : (BitVec.ofNat 64 j - 1).toNat = j - 1 := by
-      rw [bv64_sub_c1 _ (by rw [hjN]; exact hj1), hjN]
+    have hJm1 := bv64_sub_lit1 hjN hj1
     let nidA := nCore.toNat + (j - 1)
     let nidB := nCore.toNat + (sliceLen.toNat - 1) + (j - 1)
-    have hNidA : (nCore + (BitVec.ofNat 64 j - 1)).toNat = nidA := by
-      rw [bv64_add_toNat _ _ (by rw [hJm1]; clear hPrev hlt hQ; omega), hJm1]
-    have hNidB : (nCore + (sliceLen - 1) + (BitVec.ofNat 64 j - 1)).toNat = nidB := by
-      rw [bv64_add_toNat _ _ (by rw [hBaseB, hJm1]; clear hPrev hlt hQ; omega), hBaseB, hJm1]
-    have hPa : (nodesOff + (((nCore + (BitVec.ofNat 64 j - 1)) <<< (2 : Nat)) +
-        (nCore + (BitVec.ofNat 64 j - 1)))).toNat = nodesOff.toNat + 5 * nidA := by
-      have h5 := bv64_mul5_toNat (x := nCore + (BitVec.ofNat 64 j - 1))
-        (by rw [hNidA]; clear hPrev hlt hQ; omega)
-      rw [hNidA] at h5
-      rw [bv64_add_toNat _ _ (by rw [h5]; clear hPrev hlt hQ; omega), h5]
-    refine hRd.quint hL64 hPa (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+    have hLim64 := lt_u64_of_mul4 hLen hL64
+    have hNidALt : nidA < nCore.toNat + 2 * (sliceLen.toNat - 1) := by
+      have : j - 1 < sliceLen.toNat - 1 := Nat.sub_lt_sub_right hj1 hjLt
+      exact Nat.add_lt_add_left (Nat.lt_of_lt_of_le this (Nat.le_mul_of_pos_left _ (by decide))) _
+    have hNidBLt : nidB < nCore.toNat + 2 * (sliceLen.toNat - 1) := by
+      have : j - 1 < sliceLen.toNat - 1 := Nat.sub_lt_sub_right hj1 hjLt
+      rw [Nat.two_mul, ← Nat.add_assoc]; exact Nat.add_lt_add_left this _
+    have hPa64 : nodesOff.toNat + 5 * nidA < 2 ^ 64 := Nat.lt_of_le_of_lt
+      (Nat.add_le_add_left (Nat.mul_le_mul_left 5 (Nat.le_of_lt hNidALt)) _) hLim64
+    have hPb64 : nodesOff.toNat + 5 * nidB < 2 ^ 64 := Nat.lt_of_le_of_lt
+      (Nat.add_le_add_left (Nat.mul_le_mul_left 5 (Nat.le_of_lt hNidBLt)) _) hLim64
+    have hNidA := bv64_add_eq (a := nCore) rfl hJm1
+      (Nat.lt_of_le_of_lt
+        (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide)) (Nat.le_add_left _ _)) hPa64)
+    have hNidB := bv64_add_eq hBaseB hJm1
+      (Nat.lt_of_le_of_lt
+        (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide)) (Nat.le_add_left _ _)) hPb64)
+    have hPa := bv64_node5 (off := nodesOff) rfl hNidA hPa64
+    refine hRd.quint hL64 hPa (rd_quint_of_mul4 hNidALt hLen) ?_; qbe_dsimp
     refine ⟨fun hOkA => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-    qbe_bool_hyp hOkA
-    rcases hOkA with ⟨⟨⟨hOpA, hWA⟩, ⟨hAA, hBA⟩⟩, hCA⟩
-    have hJp1 : (BitVec.ofNat 64 j + 1).toNat = j + 1 := by
-      rw [bv64_add1 _ (by rw [hjN]; exact hB.2), hjN]
-    have hOpA' : (word32At bs (nodesOff.toNat + 5 * nidA)).toNat = BVProgInit.opAppend :=
-      u32_toNat_eq_of_bv64_eq (by decide) hOpA
+    qbe_bool_hyp hOkA; rcases hOkA with ⟨⟨⟨hOpA, hWA⟩, ⟨hAA, hBA⟩⟩, hCA⟩
+    have hJp1 := bv64_add_lit1 hjN hB.2
     have hWA' : (word32At bs (nodesOff.toNat + 5 * nidA + 1)).toNat = j + 1 := by
-      have ht := congrArg BitVec.toNat (of_decide_eq_true hWA)
-      rwa [bv64_u32_toNat, hJp1] at ht
-    have hBA' : (word32At bs (nodesOff.toNat + 5 * nidA + 3)).toNat =
-        (if j = 1 then lhs0 else nidA - 1) := by
-      have ht := congrArg BitVec.toNat hBA
-      rw [bv64_u32_toNat] at ht
-      by_cases hjEq : j = 1
-      · subst hjEq
-        have hEq1 : (BitVec.ofNat 64 1 = (1 : BitVec 64)) := rfl
-        simpa only [hEq1, ↓reduceIte, bv64_u32_toNat] using ht
-      · have hNe1 : BitVec.ofNat 64 j ≠ 1 := fun h =>
-          hjEq (by simpa [hjN] using congrArg BitVec.toNat h)
-        simp only [hNe1, hjEq, ↓reduceIte] at ht ⊢
-        rw [bv64_sub_c1 _ (by rw [hNidA]; clear hPrev hlt hQ; omega), hNidA] at ht
-        exact ht
-    have hCA' := u32_toNat_eq_of_bv64_eq (by decide) hCA
+      have ht := congrArg BitVec.toNat (of_decide_eq_true hWA); rwa [bv64_u32_toNat, hJp1] at ht
+    have hBA' := bvp_chain_b_eq hB.1 hNidA (Nat.le_trans hNid1Ge (Nat.le_add_right _ _)) hBA
+      (Nat.lt_trans (word32At bs _).toNat_lt (by decide))
     let nidBBv := nCore + (sliceLen - 1) + (BitVec.ofNat 64 j - 1)
-    have hPb : (nodesOff + ((nidBBv <<< (2 : Nat)) + nidBBv)).toNat =
-        nodesOff.toNat + 5 * nidB := by
-      have h5 := bv64_mul5_toNat (x := nidBBv)
-        (by rw [hNidB]; clear hPrev hlt hQ hOpA' hWA' hAA hBA' hCA'; omega)
-      rw [hNidB] at h5
-      rw [bv64_add_toNat _ _
-        (by rw [h5]; clear hPrev hlt hQ hOpA' hWA' hAA hBA' hCA'; omega), h5]
-    refine hRd.quint hL64 hPb
-      (by clear hPrev hlt hQ hOpA' hWA' hAA hBA' hCA'; omega) ?_; qbe_dsimp
+    have hPb := bv64_node5 (off := nodesOff) (x := nidBBv) rfl hNidB hPb64
+    refine hRd.quint hL64 hPb (rd_quint_of_mul4 hNidBLt hLen) ?_; qbe_dsimp
     refine ⟨fun hOkB => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-    qbe_bool_hyp hOkB
-    rcases hOkB with ⟨⟨⟨hOpB, hWB⟩, ⟨hAB, hBB⟩⟩, hCB⟩
-    have hOpB' : (word32At bs (nodesOff.toNat + 5 * nidB)).toNat = BVProgInit.opAppend :=
-      u32_toNat_eq_of_bv64_eq (by decide) hOpB
+    qbe_bool_hyp hOkB; rcases hOkB with ⟨⟨⟨hOpB, hWB⟩, ⟨hAB, hBB⟩⟩, hCB⟩
     have hWB' : (word32At bs (nodesOff.toNat + 5 * nidB + 1)).toNat = j + 1 := by
-      have ht := congrArg BitVec.toNat hWB
-      rwa [bv64_u32_toNat, hJp1] at ht
-    have hBB' : (word32At bs (nodesOff.toNat + 5 * nidB + 3)).toNat =
-        (if j = 1 then rhs0 else nidB - 1) := by
-      have ht := congrArg BitVec.toNat hBB
-      rw [bv64_u32_toNat] at ht
-      by_cases hjEq : j = 1
-      · subst hjEq
-        have hEq1 : (BitVec.ofNat 64 1 = (1 : BitVec 64)) := rfl
-        simpa only [hEq1, ↓reduceIte, bv64_u32_toNat] using ht
-      · have hNe1 : BitVec.ofNat 64 j ≠ 1 := fun h =>
-          hjEq (by simpa [hjN] using congrArg BitVec.toNat h)
-        simp only [hNe1, hjEq, ↓reduceIte] at ht ⊢
-        rw [bv64_sub_c1 _
-          (by rw [hNidB]; clear hPrev hlt hQ hOpA' hWA' hAA hBA' hCA'; omega), hNidB] at ht
-        exact ht
-    have hCB' := u32_toNat_eq_of_bv64_eq (by decide) hCB
-    exact hlt (sliceLen.toNat - (j + 1)) _ m
-      (by clear hPrev hlt hQ hOpA' hWA' hAA hBA' hCA' hOpB' hWB' hAB hBB' hCB'; omega)
-      ⟨rfl, j + 1, by omega, hjLt, rfl, bv64_ofNat_add_lit j 1 hB.2,
-        extend_range_from1 hPrev ⟨hOpA', hWA', hAA, hBA', hCA', hOpB', hWB', hAB, hBB', hCB'⟩⟩
+      have ht := congrArg BitVec.toNat hWB; rwa [bv64_u32_toNat, hJp1] at ht
+    have hBB' := bvp_chain_b_eq hB.1 hNidB
+      (Nat.le_trans hNid1Ge (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))) hBB
+      (Nat.lt_trans (word32At bs _).toNat_lt (by decide))
+    exact hlt (sliceLen.toNat - (j + 1)) _ m (rem_dec hjLt)
+      ⟨rfl, j + 1, Nat.le_succ_of_le hj1, hjLt, rfl, bv64_ofNat_add_lit j 1 hB.2,
+        extend_range_from1 hPrev
+          ⟨u32_toNat_eq_of_bv64_eq (by decide) hOpA, hWA', hAA, hBA',
+           u32_toNat_eq_of_bv64_eq (by decide) hCA, u32_toNat_eq_of_bv64_eq (by decide) hOpB,
+           hWB', hAB, hBB', u32_toNat_eq_of_bv64_eq (by decide) hCB⟩⟩
+
+private theorem tail_arith {no nn nc sl len : Nat} (hSL1 : 1 ≤ sl)
+    (hSLM : sl ≤ mulCutLinkMaxSliceLen)
+    (hNN : nn < mulCutMaxCount) (hNMin : 2 + (2 * (sl - 1) + 2) ≤ nn)
+    (hNC : nc = nn - (2 * (sl - 1) + 2)) (hLen : 4 * (no + 5 * nn) ≤ len) (hL64 : len ≤ 2 ^ 64) :
+    2 ≤ nn ∧ nn - 2 < nn ∧ nn - 1 < nn ∧ no + 5 * (nn - 2) < 2 ^ 64 ∧
+    no + 5 * (nn - 1) < 2 ^ 64 ∧ no + 5 * (nn - 2) + 5 = no + 5 * (nn - 1) ∧
+    nc < mulCutMaxCount ∧ 4 * (no + 5 * (nc + 2 * (sl - 1))) ≤ len ∧
+    (sl ≠ 1 → 2 ≤ sl ∧ nc + (sl - 2) < 2 ^ 64 ∧ nc + (sl - 2) = nc + sl - 2 ∧
+      nc + (sl - 1) < 2 ^ 64 ∧ nc + (sl - 1) + (sl - 2) < 2 ^ 64 ∧
+      nc + (sl - 1) + (sl - 2) = nc + (sl - 1) + sl - 2) := by
+  have : mulCutMaxCount = 268435456 := rfl; have : mulCutLinkMaxSliceLen = 128 := rfl
+  have hLim : no + 5 * nn < 2 ^ 64 := lt_u64_of_mul4 hLen hL64
+  have hNN2 : 2 ≤ nn := Nat.le_trans (Nat.le_add_right 2 _) hNMin
+  have hNcLe : nc + 2 * (sl - 1) ≤ nn := by omega
+  refine ⟨hNN2, by omega, by omega, by omega, by omega, by omega, by omega,
+    Nat.le_trans
+      (Nat.mul_le_mul_left 4 (Nat.add_le_add_left (Nat.mul_le_mul_left 5 hNcLe) no)) hLen,
+    fun hne => ?_⟩
+  have hSL2 : 2 ≤ sl := by omega
+  exact ⟨hSL2, by omega, by omega, by omega, by omega, by omega⟩
 
 theorem mulCutLinkCheckBvpTail_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X)
@@ -602,22 +795,17 @@ theorem mulCutLinkCheckBvpTail_wp (Γ : Env)
       Func.wp Γ mulCutLinkCheckBvpTailFn.body xs m Q X := by
   rintro ⟨bvpBuf, nodesOff, nNodes, nCore, sliceLen, ⟨⟩⟩ m Q X
     ⟨bs, R, hSL1, hSLM, hNN, hNMin, hNCEq, hLen, hL64, hm, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
-  have hSM : mulCutLinkMaxSliceLen = 128 := rfl
   have hRd := rd32Bound_mulCut hRead hm hL64
+  have ⟨hNN2, hM2Lt, hM1Lt, hPe64, hPr64, hP5eq, hNCM, hChLen, hNe1A⟩ :=
+    tail_arith hSL1 hSLM hNN hNMin hNCEq hLen hL64
   dsimp only [Func.wp, mulCutLinkCheckBvpTailFn]; qbe_dsimp
-  have hEqIdx : (nNodes - 2).toNat = nNodes.toNat - 2 :=
-    bv64_sub_toNat (show (2 : BitVec 64).toNat ≤ nNodes.toNat by change 2 ≤ _; omega)
-  have hPe : (nodesOff + (((nNodes - 2) <<< (2 : Nat)) + (nNodes - 2))).toNat =
-      nodesOff.toNat + 5 * (nNodes.toNat - 2) := by
-    have h5 := bv64_mul5_toNat (x := nNodes - 2) (by rw [hEqIdx]; omega)
-    rw [hEqIdx] at h5
-    rw [bv64_add_toNat _ _ (by rw [h5]; omega), h5]
+  have hEqIdx : (nNodes - 2).toNat = nNodes.toNat - 2 := bv64_sub_toNat hNN2
+  have hPe := bv64_node5 (off := nodesOff) rfl hEqIdx hPe64
   have hPr : (nodesOff + (((nNodes - 2) <<< (2 : Nat)) + (nNodes - 2)) + 5).toNat =
       nodesOff.toNat + 5 * (nNodes.toNat - 1) := by
-    rw [bv64_add5 _ (by rw [hPe]; omega), hPe]; omega
-  refine hRd.quint hL64 hPe (by omega) ?_; qbe_dsimp
-  refine hRd.quint hL64 hPr (by omega) ?_; qbe_dsimp
+    rw [bv64_add5 _ (by rw [hPe, hP5eq]; exact hPr64), hPe, hP5eq]
+  refine hRd.quint hL64 hPe (rd_quint_of_mul4 hM2Lt hLen) ?_; qbe_dsimp
+  refine hRd.quint hL64 hPr (rd_quint_of_mul4 hM1Lt hLen) ?_; qbe_dsimp
   refine ⟨fun hRtOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
   qbe_bool_hyp hRtOk
   rcases hRtOk with ⟨⟨⟨hE0, hE1⟩, ⟨hE2, hR0⟩⟩, ⟨⟨hR1, hR2⟩, ⟨hR3, hR4⟩⟩⟩
@@ -630,8 +818,7 @@ theorem mulCutLinkCheckBvpTail_wp (Γ : Env)
   have hRbw := u32_toNat_eq_of_bv64_eq (by decide) hR1
   have hRa : (word32At bs (nodesOff.toNat + 5 * (nNodes.toNat - 1) + 2)).toNat =
       nNodes.toNat - 2 := by
-    have ht := congrArg BitVec.toNat hR2
-    rwa [bv64_u32_toNat, hEqIdx] at ht
+    have ht := congrArg BitVec.toNat hR2; rwa [bv64_u32_toNat, hEqIdx] at ht
   have hRb := u32_toNat_eq_of_bv64_eq (by decide) hR3
   have hRc := u32_toNat_eq_of_bv64_eq (by decide) hR4
   refine ⟨fun hIs1 => ?_, fun hNe1 => ?_⟩
@@ -639,62 +826,51 @@ theorem mulCutLinkCheckBvpTail_wp (Γ : Env)
     refine hQ _ fun hSel => ?_
     have hAB := sel_eq1 hSel; qbe_bool_hyp hAB
     refine ⟨?_, hRop, hRbw, hRa, hRb, hRc⟩
-    simp only [hSL1Eq, ↓reduceIte]
-    exact ⟨hEop, hEbw, hAB.1, hAB.2, hEc⟩
+    simp only [hSL1Eq, ↓reduceIte]; exact ⟨hEop, hEbw, hAB.1, hAB.2, hEc⟩
   · have hSLNe1 : sliceLen.toNat ≠ 1 := fun h =>
       of_decide_eq_false hNe1 (BitVec.eq_of_toNat_eq h)
-    have hSL2 : 2 ≤ sliceLen.toNat := by omega
+    have ⟨hSL2, hWA64, hWAeq, hB164, hWB64, hWBeq⟩ := hNe1A hSLNe1
     refine ⟨fun hAB => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     qbe_bool_hyp hAB
-    have hSm1 : (sliceLen - 1).toNat = sliceLen.toNat - 1 := bv64_sub_c1 _ (by omega)
-    have hSm2 : (sliceLen - 2).toNat = sliceLen.toNat - 2 :=
-      bv64_sub_toNat (show (2 : BitVec 64).toNat ≤ sliceLen.toNat by change 2 ≤ _; omega)
-    have hWantA : (nCore + (sliceLen - 2)).toNat = nCore.toNat + sliceLen.toNat - 2 := by
-      rw [bv64_add_toNat _ _ (by rw [hSm2]; omega), hSm2]; omega
+    have hSm1 := bv64_sub_lit1 (a := sliceLen) rfl hSL1
+    have hSm2 : (sliceLen - 2).toNat = sliceLen.toNat - 2 := bv64_sub_toNat hSL2
+    have hWantA : (nCore + (sliceLen - 2)).toNat = nCore.toNat + sliceLen.toNat - 2 :=
+      (bv64_add_eq (a := nCore) rfl hSm2 hWA64).trans hWAeq
     have hWantB : (nCore + (sliceLen - 1) + (sliceLen - 2)).toNat =
-        nCore.toNat + (sliceLen.toNat - 1) + sliceLen.toNat - 2 := by
-      have h1 : (nCore + (sliceLen - 1)).toNat = nCore.toNat + (sliceLen.toNat - 1) := by
-        rw [bv64_add_toNat _ _ (by rw [hSm1]; omega), hSm1]
-      rw [bv64_add_toNat _ _ (by rw [h1, hSm2]; omega), h1, hSm2]; omega
+        nCore.toNat + (sliceLen.toNat - 1) + sliceLen.toNat - 2 :=
+      (bv64_add_eq (bv64_add_eq (a := nCore) rfl hSm1 hB164) hSm2 hWB64).trans hWBeq
     have hEaEq : (word32At bs (nodesOff.toNat + 5 * (nNodes.toNat - 2) + 2)).toNat =
         nCore.toNat + sliceLen.toNat - 2 := by
-      have ht := congrArg BitVec.toNat (of_decide_eq_true hAB.1)
-      rwa [bv64_u32_toNat, hWantA] at ht
+      have ht := congrArg BitVec.toNat (of_decide_eq_true hAB.1); rwa [bv64_u32_toNat, hWantA] at ht
     have hEbEq : (word32At bs (nodesOff.toNat + 5 * (nNodes.toNat - 2) + 3)).toNat =
         nCore.toNat + (sliceLen.toNat - 1) + sliceLen.toNat - 2 := by
-      have ht := congrArg BitVec.toNat (of_decide_eq_true hAB.2)
-      rwa [bv64_u32_toNat, hWantB] at ht
+      have ht := congrArg BitVec.toNat (of_decide_eq_true hAB.2); rwa [bv64_u32_toNat, hWantB] at ht
     refine stepCall (fun (rch, ()) m1 => m = m1 ∧
-        (rch = 1#64 →
-          let baseA := nCore.toNat
-          let baseB := nCore.toNat + (sliceLen.toNat - 1)
-          let lhs0 := (word32At bs (nodesOff.toNat + 5 * baseA + 3)).toNat
-          let rhs0 := (word32At bs (nodesOff.toNat + 5 * baseB + 3)).toNat
-          lhs0 < nCore.toNat ∧ rhs0 < nCore.toNat ∧
-          ∀ j, 1 ≤ j → j < sliceLen.toNat →
-            let nidA := baseA + (j - 1)
-            let nidB := baseB + (j - 1)
-            (word32At bs (nodesOff.toNat + 5 * nidA)).toNat = BVProgInit.opAppend ∧
-            (word32At bs (nodesOff.toNat + 5 * nidA + 1)).toNat = j + 1 ∧
-            (word32At bs (nodesOff.toNat + 5 * nidA + 2)).toNat < nCore.toNat ∧
-            (word32At bs (nodesOff.toNat + 5 * nidA + 3)).toNat =
-              (if j = 1 then lhs0 else nidA - 1) ∧
-            (word32At bs (nodesOff.toNat + 5 * nidA + 4)).toNat = 0 ∧
-            (word32At bs (nodesOff.toNat + 5 * nidB)).toNat = BVProgInit.opAppend ∧
-            (word32At bs (nodesOff.toNat + 5 * nidB + 1)).toNat = j + 1 ∧
-            (word32At bs (nodesOff.toNat + 5 * nidB + 2)).toNat < nCore.toNat ∧
-            (word32At bs (nodesOff.toNat + 5 * nidB + 3)).toNat =
-              (if j = 1 then rhs0 else nidB - 1) ∧
-            (word32At bs (nodesOff.toNat + 5 * nidB + 4)).toNat = 0))
+        (rch = 1#64 → BvpChainsBody bs nodesOff.toNat nCore.toNat sliceLen.toNat))
       (hCh _ m _ X ?_) ?_
     · dsimp only [vals, Arg.val, checkBvpChainsSpec]
-      exact ⟨bs, R, hSL2, hSLM, by omega, by omega, hL64, hm, fun rc hrc => ⟨rfl, hrc⟩⟩
+      exact ⟨bs, R, hSL2, hSLM, hNCM, hChLen, hL64, hm, fun rc hrc => ⟨rfl, hrc⟩⟩
     · rintro ⟨rch, ⟨⟩⟩ m1 ⟨rfl, hRch⟩; qbe_dsimp
       refine hQ rch fun h1 => ?_
       obtain ⟨hL0, hR0', hAllJ⟩ := hRch h1
       refine ⟨?_, hRop, hRbw, hRa, hRb, hRc⟩
-      simp only [hSLNe1, ↓reduceIte]
-      exact ⟨hL0, hR0', hAllJ, hEop, hEbw, hEaEq, hEbEq, hEc⟩
+      simp only [hSLNe1, ↓reduceIte]; exact ⟨hL0, hR0', hAllJ, hEop, hEbw, hEaEq, hEbEq, hEc⟩
+
+private theorem wf_hdr_arith {sl nV nN len : Nat} (_hSL1 : 1 ≤ sl)
+    (_hSLM : sl ≤ mulCutLinkMaxSliceLen) (hNV : nV < mulCutMaxCount) (hNN : nN < mulCutMaxCount)
+    (hNMin : 2 + (2 * (sl - 1) + 2) ≤ nN) (hLen : len = 4 * (10 + 2 * nV + 5 * nN)) :
+    let t := 2 * (sl - 1) + 2
+    let nc := nN - t
+    let no := 10 + 2 * nV
+    2 + t < 2 ^ 64 ∧ 8 + 2 * nV < 2 ^ 64 ∧ no + 5 * nN < 2 ^ 64 ∧ 4 * (no + 5 * nN) < 2 ^ 64 ∧
+    4 * (8 + 2 * nV) + 8 ≤ len ∧ no + 9 < 2 ^ 64 ∧ 4 * (no + 9) + 4 ≤ len ∧
+    4 * (8 + 2 * nV) ≤ len ∧ nc < mulCutMaxCount ∧ 2 ≤ nc ∧ 4 * (no + 5 * nc) ≤ len := by
+  have : mulCutMaxCount = 268435456 := rfl; have : mulCutLinkMaxSliceLen = 128 := rfl
+  have hNN2 : 2 ≤ nN := Nat.le_trans (Nat.le_add_right 2 _) hNMin
+  have hNcLe : nN - (2 * (sl - 1) + 2) ≤ nN := Nat.sub_le _ _
+  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    Nat.lt_of_le_of_lt hNcLe hNN, by omega, ?_⟩
+  rw [hLen]; exact Nat.mul_le_mul_left 4 (Nat.add_le_add_left (Nat.mul_le_mul_left 5 hNcLe) _)
 
 theorem mulCutLinkCheckBvpWf_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X)
@@ -707,197 +883,124 @@ theorem mulCutLinkCheckBvpWf_wp (Γ : Env)
     ∀ xs m Q X, checkBvpWfSpec xs m Q X →
       Func.wp Γ mulCutLinkCheckBvpWfFn.body xs m Q X := by
   rintro ⟨bvpBuf, bvpLen, sliceLen, ⟨⟩⟩ m Q X ⟨bs, R, hLenEq, hL64, hm, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
-  have hSM : mulCutLinkMaxSliceLen = 128 := rfl
   have hRd := rd32Bound_mulCut hRead hm hL64
   dsimp only [Func.wp, mulCutLinkCheckBvpWfFn]; qbe_dsimp
   refine ⟨fun hInit => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
   qbe_bool_hyp hInit
   rcases hInit with ⟨⟨hSL1, hSLM⟩, ⟨hL32, hAl⟩⟩
-  change 1 ≤ sliceLen.toNat at hSL1
-  change sliceLen.toNat ≤ mulCutLinkMaxSliceLen at hSLM
+  change 1 ≤ sliceLen.toNat at hSL1; change sliceLen.toNat ≤ mulCutLinkMaxSliceLen at hSLM
   change 32 ≤ bvpLen.toNat at hL32
   have hGe32 : 32 ≤ bs.length := hLenEq ▸ hL32
   have hAl4 : bs.length % 4 = 0 := by
-    have ht := congrArg BitVec.toNat (of_decide_eq_true hAl)
-    rwa [bv64_and3_toNat, hLenEq] at ht
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hAl); rwa [bv64_and3_toNat, hLenEq] at ht
   refine hRd.hdr8 hGe32 ?_; qbe_dsimp
   refine ⟨fun hHdr => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-  let nVars := (word32At bs 2).toNat
-  let nNodes := (word32At bs 3).toNat
+  let nVars := (word32At bs 2).toNat; let nNodes := (word32At bs 3).toNat
   let tailNodes := 2 * (sliceLen.toNat - 1) + 2
-  have hSm1 : (sliceLen - 1).toNat = sliceLen.toNat - 1 := bv64_sub_c1 _ hSL1
+  have hSm1 := bv64_sub_lit1 (a := sliceLen) rfl hSL1
   have hTailBv : (((sliceLen - 1) <<< (1 : Nat)) + 2).toNat = tailNodes := by
-    have h2 : ((sliceLen - 1) <<< (1 : Nat)).toNat = 2 * (sliceLen.toNat - 1) := by
-      rw [bv64_shl1 _ (by rw [hSm1]; omega), hSm1]
-    rw [bv64_add2 _ (by rw [h2]; omega), h2]
-  have hMinBv : ((2 : BitVec 64) + (((sliceLen - 1) <<< (1 : Nat)) + 2)).toNat =
-      2 + tailNodes := by
-    rw [bv64_add_toNat _ _ (by rw [hTailBv]; change 2 + _ < _; omega), hTailBv]; rfl
+    have h2 := bv64_shl1_eq hSm1 (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2
+      (Nat.le_trans (Nat.sub_le _ _) hSLM)) (by decide))
+    rw [bv64_add2 _ (by rw [h2]; exact Nat.lt_of_le_of_lt (Nat.add_le_add_right
+      (Nat.mul_le_mul_left 2 (Nat.le_trans (Nat.sub_le _ _) hSLM)) 2) (by decide)), h2]
+  have hMinBv : ((2 : BitVec 64) + (((sliceLen - 1) <<< (1 : Nat)) + 2)).toNat = 2 + tailNodes :=
+    bv64_add_eq (a := (2 : BitVec 64)) (by decide) hTailBv
+      (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.add_le_add_right
+        (Nat.mul_le_mul_left 2 (Nat.le_trans (Nat.sub_le _ _) hSLM)) 2) 2) (by decide))
   qbe_bool_hyp hHdr; rw [hMinBv] at hHdr
   rcases hHdr with ⟨⟨⟨⟨hMag, hVer⟩, ⟨hNV', hNN'⟩⟩, ⟨⟨hCw, hRt⟩, ⟨hR0, hR1⟩⟩⟩, hNMin⟩
-  change nVars < mulCutMaxCount at hNV'
-  change nNodes < mulCutMaxCount at hNN'
-  have hMagEq : (word32At bs 0).toNat = BVProgInit.bvpMagic :=
-    u32_toNat_eq_of_bv64_eq (by decide) hMag
-  have hVerEq : (word32At bs 1).toNat = BVProgInit.bvpVersion :=
-    u32_toNat_eq_of_bv64_eq (by decide) hVer
-  have hCwEq := u32_toNat_eq_of_bv64_eq (by decide) hCw
+  change nVars < mulCutMaxCount at hNV'; change nNodes < mulCutMaxCount at hNN'
   have hRtEq : (word32At bs 5).toNat + 1 = nNodes := by
     have ht := congrArg BitVec.toNat (of_decide_eq_true hRt)
-    have h5lt := (word32At bs 5).toNat_lt
-    rwa [bv64_add1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat, bv64_u32_toNat] at ht
-  have hR0Eq := u32_toNat_eq_of_bv64_eq (by decide) hR0
-  have hR1Eq := u32_toNat_eq_of_bv64_eq (by decide) hR1
+    have h5lt := Nat.lt_trans (word32At bs 5).toNat_lt (by decide : 2 ^ 32 < 2 ^ 64 - 1)
+    rwa [bv64_add1 _ (by rw [bv64_u32_toNat]; exact Nat.add_lt_of_lt_sub h5lt),
+      bv64_u32_toNat, bv64_u32_toNat] at ht
   refine ⟨fun hOk2 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
   qbe_bool_hyp hOk2
-  let nCore := nNodes - tailNodes
-  let nodesOff := 10 + 2 * nVars
-  have hNCBv : (BitVec.ofNat 64 nNodes - (((sliceLen - 1) <<< (1 : Nat)) + 2)).toNat = nCore := by
-    rw [bv64_sub_toNat (by rw [bv64_u32_toNat, hTailBv]; omega), bv64_u32_toNat, hTailBv]
+  let nCore := nNodes - tailNodes; let nodesOff := 10 + 2 * nVars
+  have ⟨_, _, hNCBv⟩ := bv64_tail_core_eq (word32At bs 3) rfl hSL1 hSLM hNMin
   have hNCEv : nCore % 2 = 0 := by
-    have ht := congrArg BitVec.toNat (of_decide_eq_true hOk2.1)
-    rwa [bv64_and1_toNat, hNCBv] at ht
-  have hNv2 : (BitVec.ofNat 64 nVars <<< (1 : Nat)).toNat = 2 * nVars := by
-    rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
-  have hNoBv : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat))).toNat = nodesOff := by
-    rw [bv64_add_toNat _ _ (by rw [hNv2]; change 10 + _ < _; omega), hNv2]; rfl
-  have hTotBv : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-      ((BitVec.ofNat 64 nNodes <<< (2 : Nat)) + BitVec.ofNat 64 nNodes)).toNat =
-      10 + 2 * nVars + 5 * nNodes := by
-    have h5 := bv64_mul5_toNat (x := BitVec.ofNat 64 nNodes) (by rw [bv64_u32_toNat]; omega)
-    rw [bv64_u32_toNat] at h5
-    rw [bv64_add_toNat _ _ (by rw [hNoBv, h5]; omega), hNoBv, h5]
+    have ht := congrArg BitVec.toNat (of_decide_eq_true hOk2.1); rwa [bv64_and1_toNat, hNCBv] at ht
+  have hNoBv := bv64_nodesOff_eq (word32At bs 2) hNV'
+  have hNo5_64 : nodesOff + 5 * nNodes < 2 ^ 64 ∧ 4 * (nodesOff + 5 * nNodes) < 2 ^ 64 := by
+    have h1 := wf_hdr_arith hSL1 hSLM hNV' hNN' hNMin (len := 4 * (10 + 2 * nVars + 5 * nNodes)) rfl
+    exact ⟨h1.2.2.1, h1.2.2.2.1⟩
+  have hTotBv := bv64_node5 hNoBv (bv64_u32_toNat (word32At bs 3)) hNo5_64.1
   have hLenExact : bs.length = 4 * (10 + 2 * nVars + 5 * nNodes) := by
     have ht := congrArg BitVec.toNat (of_decide_eq_true hOk2.2)
-    rwa [hLenEq, bv64_shl2 _ (by rw [hTotBv]; omega), hTotBv] at ht
-  have hCw0 : ((8 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat))).toNat = 8 + 2 * nVars := by
-    rw [bv64_add_toNat _ _ (by rw [hNv2]; change 8 + _ < _; omega), hNv2]; rfl
+    rwa [hLenEq, bv64_shl2 _ (by rw [hTotBv]; exact hNo5_64.2), hTotBv] at ht
+  have ⟨_, hCw64, _, _, hPairB, hNo964, hNo9B, hVarB, hNCM, hNC2, hCoreB⟩ :=
+    wf_hdr_arith hSL1 hSLM hNV' hNN' hNMin hLenExact
+  have hCw0 : ((8 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat))).toNat = 8 + 2 * nVars :=
+    bv64_add_eq (a := (8 : BitVec 64)) (by decide)
+      (bv64_shl1_eq (bv64_u32_toNat (word32At bs 2)) (mc_mul2_lt_u64 hNV')) hCw64
   have hOffK (c : Nat) (hc : c ≤ 9) :
-      ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-        BitVec.ofNat 64 c).toNat = nodesOff + c := by
-    rw [bv64_add_c _ c (by rw [hNoBv]; omega), hNoBv]
-  refine hRd.pair hL64 hCw0 (by omega) <|
-    hRd.step (idx := .var _) hNoBv (by omega) ?_
+      ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) + BitVec.ofNat 64 c).toNat =
+        nodesOff + c := by
+    rw [bv64_add_c _ c (by rw [hNoBv]; exact Nat.lt_of_le_of_lt (Nat.add_le_add_left hc _) hNo964),
+      hNoBv]
+  have hKB (c : Nat) (hc : c ≤ 9) : 4 * (nodesOff + c) + 4 ≤ bs.length :=
+    Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.add_le_add_left hc _)) 4) hNo9B
+  refine hRd.pair hL64 hCw0 hPairB <| hRd.step (idx := .var _) hNoBv (hKB 0 (by decide)) ?_
   qbe_dsimp
-  refine hRd.step (idx := .var _) (hOffK 1 (by decide)) (by omega) <|
-    hRd.step (idx := .var _) (hOffK 2 (by decide)) (by omega) <|
-    hRd.step (idx := .var _) (hOffK 3 (by decide)) (by omega) <|
-    hRd.step (idx := .var _) (hOffK 4 (by decide)) (by omega) <|
-    hRd.step (idx := .var _) (hOffK 5 (by decide)) (by omega) <|
-    hRd.step (idx := .var _) (hOffK 6 (by decide)) (by omega) <|
-    hRd.step (idx := .var _) (hOffK 7 (by decide)) (by omega) <|
-    hRd.step (idx := .var _) (hOffK 8 (by decide)) (by omega) <|
-    hRd.step (idx := .var _) (hOffK 9 (by decide)) (by omega) ?_
+  refine hRd.step (idx := .var _) (hOffK 1 (by decide)) (hKB 1 (by decide)) <|
+    hRd.step (idx := .var _) (hOffK 2 (by decide)) (hKB 2 (by decide)) <|
+    hRd.step (idx := .var _) (hOffK 3 (by decide)) (hKB 3 (by decide)) <|
+    hRd.step (idx := .var _) (hOffK 4 (by decide)) (hKB 4 (by decide)) <|
+    hRd.step (idx := .var _) (hOffK 5 (by decide)) (hKB 5 (by decide)) <|
+    hRd.step (idx := .var _) (hOffK 6 (by decide)) (hKB 6 (by decide)) <|
+    hRd.step (idx := .var _) (hOffK 7 (by decide)) (hKB 7 (by decide)) <|
+    hRd.step (idx := .var _) (hOffK 8 (by decide)) (hKB 8 (by decide)) <|
+    hRd.step (idx := .var _) (hOffK 9 (by decide)) (hKB 9 (by decide)) ?_
   qbe_dsimp
   refine ⟨fun hCOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
   qbe_bool_hyp hCOk
-  rcases hCOk with ⟨⟨⟨⟨hK0, hK1⟩, ⟨hK2, hK3⟩⟩, ⟨⟨hK4, hK5⟩, ⟨hK6, hK7⟩⟩⟩,
-    ⟨⟨hK8, hK9⟩, ⟨hKa, hKb⟩⟩⟩
-  have hCw0E := u32_toNat_eq_of_bv64_eq (by decide) hK0
-  have hCw1E := u32_toNat_eq_of_bv64_eq (by decide) hK1
-  have hN00 := u32_toNat_eq_of_bv64_eq (by decide) hK2
-  have hN01 := u32_toNat_eq_of_bv64_eq (by decide) hK3
-  have hN02 := u32_toNat_eq_of_bv64_eq (by decide) hK4
-  have hN03 := u32_toNat_eq_of_bv64_eq (by decide) hK5
-  have hN04 := u32_toNat_eq_of_bv64_eq (by decide) hK6
-  have hN10 := u32_toNat_eq_of_bv64_eq (by decide) hK7
-  have hN11 := u32_toNat_eq_of_bv64_eq (by decide) hK8
-  have hN12 := u32_toNat_eq_of_bv64_eq (by decide) hK9
-  have hN13 := u32_toNat_eq_of_bv64_eq (by decide) hKa
-  have hN14 := u32_toNat_eq_of_bv64_eq (by decide) hKb
+  rcases hCOk with ⟨⟨⟨⟨hK0, hK1⟩, ⟨hK2, hK3⟩⟩, ⟨⟨hK4, hK5⟩, ⟨hK6, hK7⟩⟩⟩, ⟨⟨hK8, hK9⟩, ⟨hKa, hKb⟩⟩⟩
   refine stepCall (fun (rv, ()) m1 => m = m1 ∧
       (rv = 1#64 → ∀ k < nVars,
         (word32At bs (8 + 2 * k)).toNat = k ∧ (word32At bs (8 + 2 * k + 1)).toNat = 1))
     (hVars _ m _ X ?_) ?_
   · dsimp only [vals, Arg.val, checkBvpVarsSpec]
-    exact ⟨bs, R, by rw [bv64_u32_toNat]; exact hNV',
-      by rw [bv64_u32_toNat]; omega, hL64, hm, fun rc hrc => ⟨rfl, by
-        rw [bv64_u32_toNat] at hrc; exact hrc⟩⟩
+    exact ⟨bs, R, by rw [bv64_u32_toNat]; exact hNV', by rw [bv64_u32_toNat]; exact hVarB,
+      hL64, hm, fun rc hrc => ⟨rfl, by rw [bv64_u32_toNat] at hrc; exact hrc⟩⟩
   · rintro ⟨rv, ⟨⟩⟩ m1 ⟨rfl, hRv⟩; qbe_dsimp
     refine ⟨fun hRv1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     have hVarsOk := hRv (of_decide_eq_true hRv1)
-    refine stepCall (fun (rc0, ()) m2 => m = m2 ∧
-        (rc0 = 1#64 → ∀ p, 1 ≤ p → 2 * p + 1 < nCore →
-          let op := (word32At bs (nodesOff + 5 * (2 * p))).toNat
-          let bw := (word32At bs (nodesOff + 5 * (2 * p) + 1)).toNat
-          let a  := (word32At bs (nodesOff + 5 * (2 * p) + 2)).toNat
-          let b  := (word32At bs (nodesOff + 5 * (2 * p) + 3)).toNat
-          let c  := (word32At bs (nodesOff + 5 * (2 * p) + 4)).toNat
-          bw = 1 ∧ c = 0 ∧
-          ((op = BVProgInit.opVar ∧ a < nVars ∧ b = 0) ∨
-           (op = BVProgInit.opAnd ∧ a < 2 * p ∧ b < 2 * p)) ∧
-          (word32At bs (nodesOff + 5 * (2 * p + 1))).toNat = BVProgInit.opNot ∧
-          (word32At bs (nodesOff + 5 * (2 * p + 1) + 1)).toNat = 1 ∧
-          (word32At bs (nodesOff + 5 * (2 * p + 1) + 2)).toNat = 2 * p ∧
-          (word32At bs (nodesOff + 5 * (2 * p + 1) + 3)).toNat = 0 ∧
-          (word32At bs (nodesOff + 5 * (2 * p + 1) + 4)).toNat = 0))
+    refine stepCall (fun (rc0, ()) m2 =>
+        m = m2 ∧ (rc0 = 1#64 → BvpCoreBody bs nodesOff nVars nCore))
       (hCore _ m _ X ?_) ?_
     · dsimp only [vals, Arg.val, checkBvpCoreSpec]
-      exact ⟨bs, R, by rw [bv64_u32_toNat]; exact hNV',
-        by rw [hNCBv]; omega, by rw [hNCBv]; omega, by rw [hNCBv]; exact hNCEv,
-        by rw [hNoBv, hNCBv]; omega, hL64, hm, fun rc hrc => ⟨rfl, by
-          rw [hNoBv, bv64_u32_toNat, hNCBv] at hrc; exact hrc⟩⟩
+      exact ⟨bs, R, by rw [bv64_u32_toNat]; exact hNV', by rw [hNCBv]; exact hNCM,
+        by rw [hNCBv]; exact hNC2, by rw [hNCBv]; exact hNCEv, by rw [hNoBv, hNCBv]; exact hCoreB,
+        hL64, hm, fun rc hrc => ⟨rfl, by rw [hNoBv, bv64_u32_toNat, hNCBv] at hrc; exact hrc⟩⟩
     · rintro ⟨rc0, ⟨⟩⟩ m2 ⟨rfl, hRc0⟩; qbe_dsimp
       refine ⟨fun hRc1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
       have hCoreOk := hRc0 (of_decide_eq_true hRc1)
       refine stepCall (fun (rt, ()) m3 => m = m3 ∧
-          (rt = 1#64 →
-            (if sliceLen.toNat = 1 then
-              (word32At bs (nodesOff + 5 * (nNodes - 2))).toNat = BVProgInit.opEq ∧
-              (word32At bs (nodesOff + 5 * (nNodes - 2) + 1)).toNat = 1 ∧
-              (word32At bs (nodesOff + 5 * (nNodes - 2) + 2)).toNat < nCore ∧
-              (word32At bs (nodesOff + 5 * (nNodes - 2) + 3)).toNat < nCore ∧
-              (word32At bs (nodesOff + 5 * (nNodes - 2) + 4)).toNat = 0
-            else
-              let baseA := nCore
-              let baseB := nCore + (sliceLen.toNat - 1)
-              let lhs0 := (word32At bs (nodesOff + 5 * baseA + 3)).toNat
-              let rhs0 := (word32At bs (nodesOff + 5 * baseB + 3)).toNat
-              lhs0 < nCore ∧ rhs0 < nCore ∧
-              (∀ j, 1 ≤ j → j < sliceLen.toNat →
-                let nidA := baseA + (j - 1)
-                let nidB := baseB + (j - 1)
-                (word32At bs (nodesOff + 5 * nidA)).toNat = BVProgInit.opAppend ∧
-                (word32At bs (nodesOff + 5 * nidA + 1)).toNat = j + 1 ∧
-                (word32At bs (nodesOff + 5 * nidA + 2)).toNat < nCore ∧
-                (word32At bs (nodesOff + 5 * nidA + 3)).toNat =
-                  (if j = 1 then lhs0 else nidA - 1) ∧
-                (word32At bs (nodesOff + 5 * nidA + 4)).toNat = 0 ∧
-                (word32At bs (nodesOff + 5 * nidB)).toNat = BVProgInit.opAppend ∧
-                (word32At bs (nodesOff + 5 * nidB + 1)).toNat = j + 1 ∧
-                (word32At bs (nodesOff + 5 * nidB + 2)).toNat < nCore ∧
-                (word32At bs (nodesOff + 5 * nidB + 3)).toNat =
-                  (if j = 1 then rhs0 else nidB - 1) ∧
-                (word32At bs (nodesOff + 5 * nidB + 4)).toNat = 0) ∧
-              (word32At bs (nodesOff + 5 * (nNodes - 2))).toNat = BVProgInit.opEq ∧
-              (word32At bs (nodesOff + 5 * (nNodes - 2) + 1)).toNat = 1 ∧
-              (word32At bs (nodesOff + 5 * (nNodes - 2) + 2)).toNat =
-                baseA + sliceLen.toNat - 2 ∧
-              (word32At bs (nodesOff + 5 * (nNodes - 2) + 3)).toNat =
-                baseB + sliceLen.toNat - 2 ∧
-              (word32At bs (nodesOff + 5 * (nNodes - 2) + 4)).toNat = 0) ∧
-            (word32At bs (nodesOff + 5 * (nNodes - 1))).toNat = BVProgInit.opBNot ∧
-            (word32At bs (nodesOff + 5 * (nNodes - 1) + 1)).toNat = 1 ∧
-            (word32At bs (nodesOff + 5 * (nNodes - 1) + 2)).toNat = nNodes - 2 ∧
-            (word32At bs (nodesOff + 5 * (nNodes - 1) + 3)).toNat = 0 ∧
-            (word32At bs (nodesOff + 5 * (nNodes - 1) + 4)).toNat = 0))
+          (rt = 1#64 → BvpTailBody bs nodesOff nNodes nCore sliceLen.toNat))
         (hTail _ m _ X ?_) ?_
       · dsimp only [vals, Arg.val, checkBvpTailSpec]
         exact ⟨bs, R, hSL1, hSLM, by rw [bv64_u32_toNat]; exact hNN',
-          by rw [bv64_u32_toNat]; exact hNMin,
-          by rw [hNCBv, bv64_u32_toNat],
-          by rw [hNoBv, bv64_u32_toNat]; omega, hL64, hm, fun rc hrc => ⟨rfl, by
-            rw [hNoBv, bv64_u32_toNat, hNCBv] at hrc; exact hrc⟩⟩
+          by rw [bv64_u32_toNat]; exact hNMin, by rw [hNCBv, bv64_u32_toNat],
+          by rw [hNoBv, bv64_u32_toNat]; exact Nat.le_of_eq hLenExact.symm, hL64, hm,
+          fun rc hrc => ⟨rfl, by rw [hNoBv, bv64_u32_toNat, hNCBv] at hrc; exact hrc⟩⟩
       · rintro ⟨rt, ⟨⟩⟩ m3 ⟨rfl, hRt'⟩; qbe_dsimp
         refine hQ rt fun h1 => ?_
         obtain ⟨hTailOk, hRop, hRbw, hRa, hRb, hRc⟩ := hRt' h1
-        exact ⟨hSL1, hSLM, hGe32, hAl4, hMagEq, hVerEq, hNV', hNN', hCwEq, hRtEq, hR0Eq, hR1Eq,
-          hNMin, hNCEv, hLenExact, hVarsOk, hCw0E, hCw1E,
-          hN00, hN01, hN02, hN03, hN04, hN10, hN11, hN12, hN13, hN14,
+        exact ⟨hSL1, hSLM, hGe32, hAl4,
+          u32_toNat_eq_of_bv64_eq (by decide) hMag, u32_toNat_eq_of_bv64_eq (by decide) hVer,
+          hNV', hNN', u32_toNat_eq_of_bv64_eq (by decide) hCw, hRtEq,
+          u32_toNat_eq_of_bv64_eq (by decide) hR0, u32_toNat_eq_of_bv64_eq (by decide) hR1,
+          hNMin, hNCEv, hLenExact, hVarsOk,
+          u32_toNat_eq_of_bv64_eq (by decide) hK0, u32_toNat_eq_of_bv64_eq (by decide) hK1,
+          u32_toNat_eq_of_bv64_eq (by decide) hK2, u32_toNat_eq_of_bv64_eq (by decide) hK3,
+          u32_toNat_eq_of_bv64_eq (by decide) hK4, u32_toNat_eq_of_bv64_eq (by decide) hK5,
+          u32_toNat_eq_of_bv64_eq (by decide) hK6, u32_toNat_eq_of_bv64_eq (by decide) hK7,
+          u32_toNat_eq_of_bv64_eq (by decide) hK8, u32_toNat_eq_of_bv64_eq (by decide) hK9,
+          u32_toNat_eq_of_bv64_eq (by decide) hKa, u32_toNat_eq_of_bv64_eq (by decide) hKb,
           hCoreOk, hTailOk, hRop, hRbw, hRa, hRb, hRc⟩
 
-/-! ## 3. WP Proofs for Part B (`BVP1` Gate Match, PI-Map & Lane Embedding: 7 Functions) -/
+/-! ## 4. WP Proofs for Part B (`BVP1` Gate Match, PI-Map & Lane Embedding: 7 Functions) -/
 
 theorem mulCutLinkBvpGateMatch_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X) :
@@ -905,7 +1008,6 @@ theorem mulCutLinkBvpGateMatch_wp (Γ : Env)
       Func.wp Γ mulCutLinkBvpGateMatchFn.body xs m Q X := by
   rintro ⟨bvpBuf, nodesOff, nCore, ma, mb, tl, ⟨⟩⟩ m Q X
     ⟨bs, R, hma32, hmb32, htl32, hNC, hLen, hL64, hm, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
   have hRd := rd32Bound_mulCut hRead hm hL64
   dsimp only [Func.wp, mulCutLinkBvpGateMatchFn]; qbe_dsimp
   have hma0 := u32_beq_zero_eq_bv64_decide hma32
@@ -941,8 +1043,7 @@ theorem mulCutLinkBvpGateMatch_wp (Γ : Env)
     · refine ⟨fun hc2 => ?_, fun hc2' => ?_⟩
       · have hG : bvpGateMatch bs nodesOff.toNat nCore.toNat (UInt32.ofNat ma.toNat)
             (UInt32.ofNat mb.toNat) (UInt32.ofNat tl.toNat) = decide (tl = ma) := by
-          unfold bvpGateMatch
-          rw [hma0, hmb0, hcomp, hc0s, hma1, hc1', hmb1, hc2, htlMa]; rfl
+          unfold bvpGateMatch; rw [hma0, hmb0, hcomp, hc0s, hma1, hc1', hmb1, hc2, htlMa]; rfl
         exact q_sel_bool hG hQ
       · refine ⟨fun hc3 => ?_, fun hc3' => ?_⟩
         · have hG : bvpGateMatch bs nodesOff.toNat nCore.toNat (UInt32.ofNat ma.toNat)
@@ -952,53 +1053,27 @@ theorem mulCutLinkBvpGateMatch_wp (Γ : Env)
           exact q_sel_bool hG hQ
         · have hTlN := u32_ofNat_toNat_lt htl32
           refine ⟨fun hBOk => ?_, fun hBNo => ?_⟩
-          · qbe_bool_hyp hBOk
-            rcases hBOk with ⟨⟨hEv, hGe2Nat⟩, hLtCNat⟩
+          · qbe_bool_hyp hBOk; rcases hBOk with ⟨⟨hEv, hGe2Nat⟩, hLtCNat⟩
             have hEvNat : tl.toNat % 2 = 0 := by
-              have ht := congrArg BitVec.toNat (of_decide_eq_true hEv)
-              rwa [bv64_and1_toNat] at ht
-            have hP : (nodesOff + ((tl <<< (2 : Nat)) + tl)).toNat =
-                nodesOff.toNat + 5 * tl.toNat := by
-              have h5 := bv64_mul5_toNat (x := tl) (by omega)
-              rw [bv64_add_toNat _ _ (by rw [h5]; omega), h5]
-            have hPa : (nodesOff + ((tl <<< (2 : Nat)) + tl) + 2).toNat =
-                nodesOff.toNat + 5 * tl.toNat + 2 := by
-              rw [bv64_add2 _ (by rw [hP]; omega), hP]
-            have hPb : (nodesOff + ((tl <<< (2 : Nat)) + tl) + 3).toNat =
-                nodesOff.toNat + 5 * tl.toNat + 3 := by
-              rw [bv64_add3 _ (by rw [hP]; omega), hP]
-            refine hRd.step (idx := .var _) hP (by omega) <|
-              hRd.step (idx := .var _) hPa (by omega) <|
-              hRd.step (idx := .var _) hPb (by omega) ?_
+              have ht := congrArg BitVec.toNat (of_decide_eq_true hEv); rwa [bv64_and1_toNat] at ht
+            have hTl5_3 : nodesOff.toNat + 5 * tl.toNat + 3 < 2 ^ 64 :=
+              lt_u64_of_mul4 (Nat.le_trans (Nat.le_add_right _ 4)
+                (rd_node_off_of_mul4 (c := 3) hLtCNat (by decide) hLen)) hL64
+            have hP := bv64_node5 (off := nodesOff) (x := tl) rfl rfl
+              (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hTl5_3)
+            have hPa := bv64_node5_c (off := nodesOff) (x := tl) (c := 2) rfl rfl
+              (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide : 2 ≤ 3) _) hTl5_3)
+            have hPb := bv64_node5_c (off := nodesOff) (x := tl) (c := 3) rfl rfl hTl5_3
+            refine hRd.step (idx := .var _) hP
+                (rd_node_off_of_mul4 (c := 0) hLtCNat (by decide) hLen) <|
+              hRd.step (idx := .var _) hPa
+                (rd_node_off_of_mul4 (c := 2) hLtCNat (by decide) hLen) <|
+              hRd.step (idx := .var _) hPb
+                (rd_node_off_of_mul4 (c := 3) hLtCNat (by decide) hLen) ?_
             qbe_dsimp
             let opW := word32At bs (nodesOff.toNat + 5 * tl.toNat)
             let aW := word32At bs (nodesOff.toNat + 5 * tl.toNat + 2)
             let bW := word32At bs (nodesOff.toNat + 5 * tl.toNat + 3)
-            have hOpEq : (opW == UInt32.ofNat BVProgInit.opAnd) =
-                decide (BitVec.ofNat 64 opW.toNat = 3) := by
-              have h := u32_beq_eq_bv64_decide (a := BitVec.ofNat 64 opW.toNat) (b := 3)
-                (by rw [bv64_u32_toNat]; exact opW.toNat_lt) (by decide)
-              rwa [bv64_u32_toNat, u32_ofNat_eq_self] at h
-            have heq1 : (aW == UInt32.ofNat ma.toNat) =
-                decide (BitVec.ofNat 64 aW.toNat = ma) := by
-              have h := u32_beq_eq_bv64_decide (a := BitVec.ofNat 64 aW.toNat) (b := ma)
-                (by rw [bv64_u32_toNat]; exact aW.toNat_lt) hma32
-              rwa [bv64_u32_toNat, u32_ofNat_eq_self] at h
-            have heq2 : (bW == UInt32.ofNat mb.toNat) =
-                decide (BitVec.ofNat 64 bW.toNat = mb) := by
-              have h := u32_beq_eq_bv64_decide (a := BitVec.ofNat 64 bW.toNat) (b := mb)
-                (by rw [bv64_u32_toNat]; exact bW.toNat_lt) hmb32
-              rwa [bv64_u32_toNat, u32_ofNat_eq_self] at h
-            have heq3 : (aW == UInt32.ofNat mb.toNat) =
-                decide (BitVec.ofNat 64 aW.toNat = mb) := by
-              have h := u32_beq_eq_bv64_decide (a := BitVec.ofNat 64 aW.toNat) (b := mb)
-                (by rw [bv64_u32_toNat]; exact aW.toNat_lt) hmb32
-              rwa [bv64_u32_toNat, u32_ofNat_eq_self] at h
-            have heq4 : (bW == UInt32.ofNat ma.toNat) =
-                decide (BitVec.ofNat 64 bW.toNat = ma) := by
-              have h := u32_beq_eq_bv64_decide (a := BitVec.ofNat 64 bW.toNat) (b := ma)
-                (by rw [bv64_u32_toNat]; exact bW.toNat_lt) hma32
-              rwa [bv64_u32_toNat, u32_ofNat_eq_self] at h
             have hG : bvpGateMatch bs nodesOff.toNat nCore.toNat (UInt32.ofNat ma.toNat)
                 (UInt32.ofNat mb.toNat) (UInt32.ofNat tl.toNat) =
                 (decide (BitVec.ofNat 64 opW.toNat = 3) &&
@@ -1012,10 +1087,15 @@ theorem mulCutLinkBvpGateMatch_wp (Γ : Env)
               have hCnd : (tl.toNat % 2 == 0 && decide (2 ≤ tl.toNat) &&
                   decide (tl.toNat < nCore.toNat)) = true := by
                 change 2 ≤ tl.toNat at hGe2Nat
-                simp [hEvNat, hGe2Nat, hLtCNat]
+                rw [beq_iff_eq.mpr hEvNat, decide_eq_true hGe2Nat, decide_eq_true hLtCNat]; rfl
               simp only [Bool.false_eq_true, ↓reduceIte, hCnd]
-              dsimp only [opW, aW, bW] at hOpEq heq1 heq2 heq3 heq4
-              rw [hOpEq, heq1, heq2, heq3, heq4]
+              rw [show UInt32.ofNat BVProgInit.opAnd = UInt32.ofNat (3 : BitVec 64).toNat from rfl,
+                u32_word_beq_bv64 (word32At bs (nodesOff.toNat + 5 * tl.toNat))
+                  (b := 3) (by decide),
+                u32_word_beq_bv64 (word32At bs (nodesOff.toNat + 5 * tl.toNat + 2)) hma32,
+                u32_word_beq_bv64 (word32At bs (nodesOff.toNat + 5 * tl.toNat + 3)) hmb32,
+                u32_word_beq_bv64 (word32At bs (nodesOff.toNat + 5 * tl.toNat + 2)) hmb32,
+                u32_word_beq_bv64 (word32At bs (nodesOff.toNat + 5 * tl.toNat + 3)) hma32]
             exact q_sel_bool hG hQ
           · qbe_bool_hyp hBNo
             have hCndF : (tl.toNat % 2 == 0 && decide (2 ≤ tl.toNat) &&
@@ -1041,8 +1121,8 @@ theorem mulCutLinkCheckBvpVarBounds_wp (Γ : Env)
     ∀ xs m Q X, checkBvpVarBoundsSpec xs m Q X →
       Func.wp Γ mulCutLinkCheckBvpVarBoundsFn.body xs m Q X := by
   rintro ⟨witBuf, offV, nVars, nPi, ⟨⟩⟩ m Q X ⟨witBs, R, hNV, hNP, hLen, hL64, hm, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
   have hRd := rd32Bound_mulCut hRead hm hL64
+  have hLim64 := lt_u64_of_mul4 hLen hL64
   dsimp only [Func.wp, mulCutLinkCheckBvpVarBoundsFn]
   refine wp_loop_group
     (fun rem (kV, ()) mL => m = mL ∧ ∃ k : Nat, k ≤ nVars.toNat ∧ rem = nVars.toNat - k ∧
@@ -1054,18 +1134,17 @@ theorem mulCutLinkCheckBvpVarBounds_wp (Γ : Env)
         ⟨rfl, 0, Nat.zero_le _, Nat.sub_zero _, rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
   rintro J rem ⟨kV, ⟨⟩⟩ mL hlt ⟨rfl, k, hkLe, hrem, rfl, hPrev⟩
   subst hrem; qbe_dsimp
-  have hB : k < 2 ^ 64 ∧ k + 1 < 2 ^ 64 := by clear hPrev hlt hQ; omega
-  have hkN := bv64_ofNat_toNat_lt hB.1
+  have hB := mc_le_lt_u64 hkLe hNV; have hkN := bv64_ofNat_toNat_lt hB.1
   refine ⟨fun hDone => ?_, fun hCont => ?_⟩
   · have hGe := bv64_ule_true_iff.mp hDone; rw [hkN] at hGe
     exact hQ 1#64 fun _ j hj => hPrev j (Nat.lt_of_lt_of_le hj hGe)
   · have hkLt := bv64_ule_false_iff.mp hCont; rw [hkN] at hkLt
-    have hIdx : (offV + BitVec.ofNat 64 k).toNat = offV.toNat + k := by
-      rw [bv64_add_toNat _ _ (by rw [hkN]; clear hPrev hlt hQ; omega), hkN]
-    refine hRd.step (idx := .var _) hIdx (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+    have hKAdd := Nat.add_lt_add_left hkLt offV.toNat
+    have hIdx := bv64_add_eq (a := offV) rfl hkN (Nat.lt_trans hKAdd hLim64)
+    refine hRd.step (idx := .var _) hIdx (rd_step_of_mul4 hKAdd hLen) ?_; qbe_dsimp
     refine ⟨fun hOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     qbe_bool_hyp hOk
-    exact hlt (nVars.toNat - (k + 1)) _ m (by clear hPrev hlt hQ; omega)
+    exact hlt (nVars.toNat - (k + 1)) _ m (rem_dec hkLt)
       ⟨rfl, k + 1, hkLt, rfl, bv64_ofNat_add_lit k 1 hB.2, extend_lt_succ hPrev hOk⟩
 
 theorem mulCutLinkCheckBvpPiMap_wp (Γ : Env)
@@ -1076,13 +1155,14 @@ theorem mulCutLinkCheckBvpPiMap_wp (Γ : Env)
       Func.wp Γ mulCutLinkCheckBvpPiMapFn.body xs m Q X := by
   rintro ⟨bvpBuf, witBuf, offV, offP, nPi, nCore, ⟨⟩⟩ m Q X
     ⟨bvpBs, witBs, Rb, Rw, h32, hNV, hNP, hNC, hBL, hB64, hWV, hWP, hW64, hmB, hmW, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
   have hRdB := rd32Bound_mulCut hRead hmB hB64
   have hRdW := rd32Bound_mulCut hRead hmW hW64
+  have hWVL64 := lt_u64_of_mul4 hWV hW64
+  have hWPL64 := lt_u64_of_mul4 hWP hW64
   let nVars := (word32At bvpBs 2).toNat
   let nodesOff := 10 + 2 * nVars
   dsimp only [Func.wp, mulCutLinkCheckBvpPiMapFn]
-  refine hRdB.imm 2 (by decide) (by omega) ?_
+  refine hRdB.imm 2 (by decide) (Nat.le_trans (by decide : 4 * 2 + 4 ≤ 32) h32) ?_
   refine stepCall (fun (r0, ()) m1 => m = m1 ∧
       (r0 = 1#64 → ∀ k < nVars,
         1 ≤ (word32At witBs (offV.toNat + k)).toNat ∧
@@ -1090,15 +1170,12 @@ theorem mulCutLinkCheckBvpPiMap_wp (Γ : Env)
     (hVb _ m _ X ?_) ?_
   · dsimp only [vals, Arg.val, checkBvpVarBoundsSpec]
     exact ⟨witBs, Rw, by rw [bv64_u32_toNat]; exact hNV, hNP,
-      by rw [bv64_u32_toNat]; exact hWV, hW64, hmW, fun rc hrc => ⟨rfl, by
-        rw [bv64_u32_toNat] at hrc; exact hrc⟩⟩
+      by rw [bv64_u32_toNat]; exact hWV, hW64, hmW,
+      fun rc hrc => ⟨rfl, by rw [bv64_u32_toNat] at hrc; exact hrc⟩⟩
   · rintro ⟨r0, ⟨⟩⟩ m1 ⟨rfl, hR0⟩; qbe_dsimp
     refine ⟨fun hR01 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     have hVarsBnd := hR0 (of_decide_eq_true hR01)
-    have hNoBv : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat))).toNat = nodesOff := by
-      have h2 : (BitVec.ofNat 64 nVars <<< (1 : Nat)).toNat = 2 * nVars := by
-        rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
-      rw [bv64_add_toNat _ _ (by rw [h2]; change 10 + _ < _; omega), h2]; rfl
+    have hNoBv := bv64_nodesOff_eq (word32At bvpBs 2) hNV
     refine wp_loop_group
       (fun rem (vV, ()) mL => m = mL ∧ ∃ v : Nat, v ≤ nPi.toNat ∧ rem = nPi.toNat - v ∧
         vV = BitVec.ofNat 64 v ∧
@@ -1114,8 +1191,7 @@ theorem mulCutLinkCheckBvpPiMap_wp (Γ : Env)
           ⟨rfl, 0, Nat.zero_le _, Nat.sub_zero _, rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
     rintro J rem ⟨vV, ⟨⟩⟩ mL hlt ⟨rfl, v, hvLe, hrem, rfl, hPrev⟩
     subst hrem; qbe_dsimp
-    have hB : v < 2 ^ 64 ∧ v + 1 < 2 ^ 64 := by clear hPrev hlt hQ; omega
-    have hvN := bv64_ofNat_toNat_lt hB.1
+    have hB := mc_le_lt_u64 hvLe hNP; have hvN := bv64_ofNat_toNat_lt hB.1
     refine ⟨fun hDone => ?_, fun hCont => ?_⟩
     · have hGe := bv64_ule_true_iff.mp hDone; rw [hvN] at hGe
       refine hQ 1#64 fun _ => ⟨by simp [readWords], by simp [readWords], ?_, ?_⟩
@@ -1126,57 +1202,72 @@ theorem mulCutLinkCheckBvpPiMap_wp (Γ : Env)
         rw [link_readWords_getD hP.2.2.2.2.1]; exact hP.2.2.2.2.2
     · have hvLt := bv64_ule_false_iff.mp hCont; rw [hvN] at hvLt
       have hNext := bv64_ofNat_add_lit v 1 hB.2
-      have hPidx : (offP + BitVec.ofNat 64 v).toNat = offP.toNat + v := by
-        rw [bv64_add_toNat _ _ (by rw [hvN]; clear hPrev hlt hQ; omega), hvN]
-      refine hRdW.step (idx := .var _) hPidx (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+      have hVAdd := Nat.add_lt_add_left hvLt offP.toNat
+      have hPidx := bv64_add_eq (a := offP) rfl hvN (Nat.lt_trans hVAdd hWPL64)
+      refine hRdW.step (idx := .var _) hPidx (rd_step_of_mul4 hVAdd hWP) ?_; qbe_dsimp
       let nd := word32At witBs (offP.toNat + v)
       refine ⟨fun hUn => ?_, fun _ => ?_⟩
       · have hEqUn := link_bv64_eq_unmapped (of_decide_eq_true hUn)
-        exact hlt (nPi.toNat - (v + 1)) _ m (by clear hPrev hlt hQ; omega)
-          ⟨rfl, v + 1, hvLt, rfl, hNext,
-            extend_lt_succ hPrev (fun hNe => absurd hEqUn hNe)⟩
+        exact hlt (nPi.toNat - (v + 1)) _ m (rem_dec hvLt)
+          ⟨rfl, v + 1, hvLt, rfl, hNext, extend_lt_succ hPrev (fun hNe => absurd hEqUn hNe)⟩
       · refine ⟨fun hBOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-        qbe_bool_hyp hBOk
-        rcases hBOk with ⟨⟨hEv, hGe2Nat⟩, hLtCNat⟩
-        change 2 ≤ nd.toNat at hGe2Nat
-        change nd.toNat < nCore.toNat at hLtCNat
+        qbe_bool_hyp hBOk; rcases hBOk with ⟨⟨hEv, hGe2Nat⟩, hLtCNat⟩
+        change 2 ≤ nd.toNat at hGe2Nat; change nd.toNat < nCore.toNat at hLtCNat
         have hEvNat : nd.toNat % 2 = 0 := by
           have ht := congrArg BitVec.toNat (of_decide_eq_true hEv)
           rwa [bv64_and1_toNat, bv64_u32_toNat] at ht
-        have hNp : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-            ((BitVec.ofNat 64 nd.toNat <<< (2 : Nat)) +
-              BitVec.ofNat 64 nd.toNat)).toNat = nodesOff + 5 * nd.toNat := by
-          have h5 := bv64_mul5_toNat (x := BitVec.ofNat 64 nd.toNat)
-            (by rw [bv64_u32_toNat]; clear hPrev hlt hQ; omega)
-          rw [bv64_u32_toNat] at h5
-          rw [bv64_add_toNat _ _
-            (by rw [hNoBv, h5]; clear hPrev hlt hQ; omega), hNoBv, h5]
-        have hNpa : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-            ((BitVec.ofNat 64 nd.toNat <<< (2 : Nat)) +
-              BitVec.ofNat 64 nd.toNat) + 2).toNat = nodesOff + 5 * nd.toNat + 2 := by
-          rw [bv64_add2 _ (by rw [hNp]; clear hPrev hlt hQ; omega), hNp]
-        refine hRdB.step (idx := .var _) hNp (by clear hPrev hlt hQ; omega) <|
-          hRdB.step (idx := .var _) hNpa (by clear hPrev hlt hQ; omega) ?_
+        have hNd5_2 : nodesOff + 5 * nd.toNat + 2 < 2 ^ 64 :=
+          lt_u64_of_mul4 (Nat.le_trans (Nat.le_add_right _ 4)
+            (rd_node_off_of_mul4 (c := 2) hLtCNat (by decide) hBL)) hB64
+        have hNp := bv64_node5 hNoBv (bv64_u32_toNat nd)
+          (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hNd5_2)
+        have hNpa := bv64_node5_c hNoBv (bv64_u32_toNat nd) (c := 2) hNd5_2
+        refine hRdB.step (idx := .var _) hNp
+            (rd_node_off_of_mul4 (c := 0) hLtCNat (by decide) hBL) <|
+          hRdB.step (idx := .var _) hNpa
+            (rd_node_off_of_mul4 (c := 2) hLtCNat (by decide) hBL) ?_
         qbe_dsimp
         refine ⟨fun hOkK => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-        qbe_bool_hyp hOkK
-        rcases hOkK with ⟨hOpEq, hKLt⟩
+        qbe_bool_hyp hOkK; rcases hOkK with ⟨hOpEq, hKLt⟩
         have hOpVar : (word32At bvpBs (nodesOff + 5 * nd.toNat)).toNat = BVProgInit.opVar :=
           u32_toNat_eq_of_bv64_eq (by decide) hOpEq
         let k := (word32At bvpBs (nodesOff + 5 * nd.toNat + 2)).toNat
         change k < nVars at hKLt
-        have hVidx : (offV + BitVec.ofNat 64 k).toNat = offV.toNat + k := by
-          rw [bv64_add_toNat _ _ (by rw [bv64_u32_toNat]; clear hPrev hlt hQ; omega),
-              bv64_u32_toNat]
-        refine hRdW.step (idx := .var _) hVidx
-          (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+        have hKAdd := Nat.add_lt_add_left hKLt offV.toNat
+        have hVidx := bv64_add_eq (a := offV) rfl (bv64_u32_toNat _) (Nat.lt_trans hKAdd hWVL64)
+        refine hRdW.step (idx := .var _) hVidx (rd_step_of_mul4 hKAdd hWV) ?_; qbe_dsimp
         refine ⟨fun hPOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
         have hPvEq : (word32At witBs (offV.toNat + k)).toNat = v + 1 := by
           have ht := congrArg BitVec.toNat (of_decide_eq_true hPOk)
-          rwa [bv64_u32_toNat, bv64_add1 _ (by rw [hvN]; exact hB.2), hvN] at ht
-        exact hlt (nPi.toNat - (v + 1)) _ m (by clear hPrev hlt hQ; omega)
+          rwa [bv64_u32_toNat, bv64_add_lit1 hvN hB.2] at ht
+        exact hlt (nPi.toNat - (v + 1)) _ m (rem_dec hvLt)
           ⟨rfl, v + 1, hvLt, rfl, hNext,
             extend_lt_succ hPrev (fun _ => ⟨hEvNat, hGe2Nat, hLtCNat, hOpVar, hKLt, hPvEq⟩)⟩
+
+private theorem map_lit_pi_arith {v nPi offP len : Nat} (hv : v ≠ 0) (hle : v ≤ nPi)
+    (hLP : 4 * (offP + nPi) ≤ len) (hL64 : len ≤ 2 ^ 64) :
+    1 ≤ v ∧ v - 1 < nPi ∧ offP + (v - 1) < 2 ^ 64 ∧ 4 * (offP + (v - 1)) + 4 ≤ len := by omega
+
+private theorem map_lit_lane_arith {v nPi nLane offL len : Nat} (hgt : nPi < v)
+    (hBnd : v < nPi + 1 + nLane) (hLL : 4 * (offL + nLane) ≤ len) (hL64 : len ≤ 2 ^ 64) :
+    nPi ≤ v ∧ 1 ≤ v - nPi ∧ v - nPi - 1 < nLane ∧ offL + (v - nPi - 1) < 2 ^ 64 ∧
+    4 * (offL + (v - nPi - 1)) + 4 ≤ len ∧ ¬v ≤ nPi := by omega
+
+private theorem map_lit_finish {Q : Post [i64]} {m : Mem 64} {nd : UInt32} {lit : BitVec 64}
+    {res : UInt32} (hLit32 : lit.toNat < 2 ^ 32)
+    (hEq : res = if (nd == mulCutLinkUnmapped) = true then mulCutLinkUnmapped
+      else nd ^^^ (UInt32.ofNat lit.toNat &&& 1))
+    (hQ : Q (BitVec.ofNat 64 res.toNat, ()) m) :
+    (decide (BitVec.ofNat 64 nd.toNat = 4294967295) = true → Q (4294967295#64, ()) m) ∧
+    (decide (BitVec.ofNat 64 nd.toNat = 4294967295) = false →
+      Q (BitVec.ofNat 64 nd.toNat ^^^ (lit &&& 1), ()) m) := by
+  refine ⟨fun hUn => ?_, fun hNotUn => ?_⟩
+  · have hEqUn := link_bv64_eq_unmapped (of_decide_eq_true hUn)
+    rw [hEqUn, beq_self_eq_true, ite_eq_left rfl] at hEq; rwa [hEq] at hQ
+  · have hNeUn := link_bv64_ne_unmapped (of_decide_eq_false hNotUn)
+    rw [beq_eq_false_iff_ne.mpr hNeUn, ite_eq_right Bool.false_ne_true] at hEq; rw [hEq] at hQ
+    have hXor := u32_ofNat_xor_and1_bv64 nd.toNat_lt hLit32
+    rw [u32_ofNat_eq_self, BitVec.ofNat_toNat, BitVec.setWidth_eq] at hXor; rwa [← hXor] at hQ
 
 theorem mulCutLinkMapBvpLit_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X) :
@@ -1194,74 +1285,36 @@ theorem mulCutLinkMapBvpLit_wp (Γ : Env)
       have ht := congrArg BitVec.toNat (of_decide_eq_true hIs0); rwa [hv] at ht
     have hM : mapLaneToBvpLit nPi.toNat (readWords witBs offP.toNat nPi.toNat)
         (readWords witBs offL.toNat nLane) (UInt32.ofNat lit.toNat) =
-        UInt32.ofNat lit.toNat &&& 1 := by
-      unfold mapLaneToBvpLit; rw [huV]; simp [hv0]
+        UInt32.ofNat lit.toNat &&& 1 := by unfold mapLaneToBvpLit; rw [huV, hv0]; rfl
     rw [hM] at hQ
     have hInvEq : lit &&& 1 = BitVec.ofNat 64 (UInt32.ofNat lit.toNat &&& 1).toNat := by
       apply BitVec.eq_of_toNat_eq
       rw [bv64_and1_toNat, u32_and1_toNat, u32_ofNat_toNat_lt hLit32,
-          bv64_ofNat_toNat_lt (by omega)]
+          bv64_ofNat_toNat_lt (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
     rwa [← hInvEq] at hQ
   · have hvPos : lit.toNat / 2 ≠ 0 := fun h0 =>
       of_decide_eq_false hNe0 (BitVec.eq_of_toNat_eq (by rw [hv]; exact h0))
     refine ⟨fun hIsPi => ?_, fun hGtPi => ?_⟩
     · have hvLe : lit.toNat / 2 ≤ nPi.toNat := by
         have := bv64_ule_true_iff.mp hIsPi; rwa [hv] at this
-      have hIdx : (offP + ((lit >>> (1 : Nat)) - 1)).toNat =
-          offP.toNat + (lit.toNat / 2 - 1) := by
-        have h1 : ((lit >>> (1 : Nat)) - 1).toNat = lit.toNat / 2 - 1 := by
-          rw [bv64_sub_c1 _ (by rw [hv]; omega), hv]
-        rw [bv64_add_toNat _ _ (by rw [h1]; omega), h1]
-      refine hRd.step (idx := .var _) hIdx (by omega) ?_; qbe_dsimp
-      let nd := word32At witBs (offP.toNat + (lit.toNat / 2 - 1))
-      refine ⟨fun hUn => ?_, fun hNotUn => ?_⟩
-      · have hEqUn := link_bv64_eq_unmapped (of_decide_eq_true hUn)
-        have hM : mapLaneToBvpLit nPi.toNat (readWords witBs offP.toNat nPi.toNat)
-            (readWords witBs offL.toNat nLane) (UInt32.ofNat lit.toNat) = mulCutLinkUnmapped := by
-          unfold mapLaneToBvpLit; rw [huV]
-          simp [hvPos, hvLe, link_readWords_getD (by omega : lit.toNat / 2 - 1 < nPi.toNat), hEqUn]
-        rwa [hM] at hQ
-      · have hNeUn := link_bv64_ne_unmapped (of_decide_eq_false hNotUn)
-        have hM : mapLaneToBvpLit nPi.toNat (readWords witBs offP.toNat nPi.toNat)
-            (readWords witBs offL.toNat nLane) (UInt32.ofNat lit.toNat) =
-            nd ^^^ (UInt32.ofNat lit.toNat &&& 1) := by
-          unfold mapLaneToBvpLit; rw [huV]
-          simp [hvPos, hvLe, link_readWords_getD (by omega : lit.toNat / 2 - 1 < nPi.toNat),
-            hNeUn, nd]
-        rw [hM] at hQ
-        have hXor := u32_ofNat_xor_and1_bv64 nd.toNat_lt hLit32
-        rw [u32_ofNat_eq_self, BitVec.ofNat_toNat, BitVec.setWidth_eq] at hXor
-        rwa [← hXor] at hQ
+      have ⟨hv1, hIdxLt, hIdx64, hIdxB⟩ := map_lit_pi_arith hvPos hvLe hLP hL64
+      have hIdx := bv64_add_eq (a := offP) rfl (bv64_sub_lit1 hv hv1) hIdx64
+      refine hRd.step (idx := .var _) hIdx hIdxB ?_; qbe_dsimp
+      exact map_lit_finish hLit32 (by
+        unfold mapLaneToBvpLit; rw [huV]; dsimp only
+        rw [beq_eq_false_iff_ne.mpr hvPos, ite_eq_right Bool.false_ne_true, ite_eq_left hvLe,
+          link_readWords_getD hIdxLt]) hQ
     · have hvGt : nPi.toNat < lit.toNat / 2 := by
         have := bv64_ule_false_iff.mp hGtPi; rwa [hv] at this
-      have hIdx : (offL + ((lit >>> (1 : Nat)) - nPi - 1)).toNat =
-          offL.toNat + (lit.toNat / 2 - nPi.toNat - 1) := by
-        have h1 : ((lit >>> (1 : Nat)) - nPi).toNat = lit.toNat / 2 - nPi.toNat := by
-          rw [bv64_sub_toNat (by rw [hv]; omega), hv]
-        have h2 : ((lit >>> (1 : Nat)) - nPi - 1).toNat = lit.toNat / 2 - nPi.toNat - 1 := by
-          rw [bv64_sub_c1 _ (by rw [h1]; omega), h1]
-        rw [bv64_add_toNat _ _ (by rw [h2]; omega), h2]
-      refine hRd.step (idx := .var _) hIdx (by omega) ?_; qbe_dsimp
-      let nd := word32At witBs (offL.toNat + (lit.toNat / 2 - nPi.toNat - 1))
-      refine ⟨fun hUn => ?_, fun hNotUn => ?_⟩
-      · have hEqUn := link_bv64_eq_unmapped (of_decide_eq_true hUn)
-        have hM : mapLaneToBvpLit nPi.toNat (readWords witBs offP.toNat nPi.toNat)
-            (readWords witBs offL.toNat nLane) (UInt32.ofNat lit.toNat) = mulCutLinkUnmapped := by
-          unfold mapLaneToBvpLit; rw [huV]
-          simp [hvPos, show ¬ (lit.toNat / 2 ≤ nPi.toNat) by omega,
-            link_readWords_getD (by omega : lit.toNat / 2 - nPi.toNat - 1 < nLane), hEqUn]
-        rwa [hM] at hQ
-      · have hNeUn := link_bv64_ne_unmapped (of_decide_eq_false hNotUn)
-        have hM : mapLaneToBvpLit nPi.toNat (readWords witBs offP.toNat nPi.toNat)
-            (readWords witBs offL.toNat nLane) (UInt32.ofNat lit.toNat) =
-            nd ^^^ (UInt32.ofNat lit.toNat &&& 1) := by
-          unfold mapLaneToBvpLit; rw [huV]
-          simp [hvPos, show ¬ (lit.toNat / 2 ≤ nPi.toNat) by omega,
-            link_readWords_getD (by omega : lit.toNat / 2 - nPi.toNat - 1 < nLane), hNeUn, nd]
-        rw [hM] at hQ
-        have hXor := u32_ofNat_xor_and1_bv64 nd.toNat_lt hLit32
-        rw [u32_ofNat_eq_self, BitVec.ofNat_toNat, BitVec.setWidth_eq] at hXor
-        rwa [← hXor] at hQ
+      have ⟨hLeN, hSub1, hIdxLt, hIdx64, hIdxB, hNotLe⟩ :=
+        map_lit_lane_arith hvGt hBnd hLL hL64
+      have hIdx := bv64_add_eq (a := offL) rfl
+        (bv64_sub_lit1 (bv64_sub_eq hv (b := nPi) rfl hLeN) hSub1) hIdx64
+      refine hRd.step (idx := .var _) hIdx hIdxB ?_; qbe_dsimp
+      exact map_lit_finish hLit32 (by
+        unfold mapLaneToBvpLit; rw [huV]; dsimp only
+        rw [beq_eq_false_iff_ne.mpr hvPos, ite_eq_right Bool.false_ne_true, ite_eq_right hNotLe,
+          link_readWords_getD hIdxLt]) hQ
 
 theorem mulCutLinkCheckLaneGates_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X)
@@ -1275,37 +1328,25 @@ theorem mulCutLinkCheckLaneGates_wp (Γ : Env)
     ⟨bvpBs, cutBs, witBs, Rb, Rc, Rw, h32, h24,
      hPiM, hOutM, hTgtM, hLaneM, hNV, hNC,
      hBL, hB64, hCL, hC64, hWP, hWL, hW64, hmB, hmC, hmW, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
   have hRdB := rd32Bound_mulCut hRead hmB hB64
   have hRdC := rd32Bound_mulCut hRead hmC hC64
   have hRdW := rd32Bound_mulCut hRead hmW hW64
-  let nPi := (word32At cutBs 0).toNat
-  let nOut := (word32At cutBs 2).toNat
-  let nTgt := (word32At cutBs 3).toNat
-  let nLane := (word32At cutBs 4).toNat
-  let offLane := 6 + 2 * nTgt + nOut
-  let nVars := (word32At bvpBs 2).toNat
+  have hC64L := lt_u64_of_mul4 hCL hC64
+  have hW64L := lt_u64_of_mul4 hWL hW64
+  let nPi := (word32At cutBs 0).toNat; let nOut := (word32At cutBs 2).toNat
+  let nTgt := (word32At cutBs 3).toNat; let nLane := (word32At cutBs 4).toNat
+  let offLane := 6 + 2 * nTgt + nOut; let nVars := (word32At bvpBs 2).toNat
   let nodesOff := 10 + 2 * nVars
   dsimp only [Func.wp, mulCutLinkCheckLaneGatesFn]
-  refine hRdC.imm 0 (by decide) (by omega) <|
-    hRdC.imm 2 (by decide) (by omega) <|
-    hRdC.imm 3 (by decide) (by omega) <|
-    hRdC.imm 4 (by decide) (by omega) ?_
+  refine hRdC.imm 0 (by decide) (Nat.le_trans (by decide : 4 ≤ 24) h24) <|
+    hRdC.imm 2 (by decide) (Nat.le_trans (by decide : 12 ≤ 24) h24) <|
+    hRdC.imm 3 (by decide) (Nat.le_trans (by decide : 16 ≤ 24) h24) <|
+    hRdC.imm 4 (by decide) (Nat.le_trans (by decide : 20 ≤ 24) h24) ?_
   qbe_dsimp
-  refine hRdB.imm 2 (by decide) (by omega) ?_; qbe_dsimp
-  have hOffLBv : ((6 : BitVec 64) + (BitVec.ofNat 64 nTgt <<< (1 : Nat)) +
-      BitVec.ofNat 64 nOut).toNat = offLane := by
-    have ht2 : (BitVec.ofNat 64 nTgt <<< (1 : Nat)).toNat = 2 * nTgt := by
-      rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
-    have h0 : ((6 : BitVec 64) + (BitVec.ofNat 64 nTgt <<< (1 : Nat))).toNat = 6 + 2 * nTgt := by
-      rw [bv64_add_toNat _ _ (by rw [ht2]; change 6 + _ < _; omega), ht2]; rfl
-    rw [bv64_add_toNat _ _ (by rw [h0, bv64_u32_toNat]; omega), h0, bv64_u32_toNat]
-  have hNoBv : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat))).toNat = nodesOff := by
-    have h2 : (BitVec.ofNat 64 nVars <<< (1 : Nat)).toNat = 2 * nVars := by
-      rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
-    rw [bv64_add_toNat _ _ (by rw [h2]; change 10 + _ < _; omega), h2]; rfl
-  have hLim0 : (BitVec.ofNat 64 nPi + 1).toNat = nPi + 1 := by
-    rw [bv64_add1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
+  refine hRdB.imm 2 (by decide) (Nat.le_trans (by decide : 12 ≤ 32) h32) ?_; qbe_dsimp
+  have hOffLBv := bv64_offLane_eq (word32At cutBs 3) (word32At cutBs 2) hTgtM hOutM
+  have hNoBv := bv64_nodesOff_eq (word32At bvpBs 2) hNV
+  have hLim0 := bv64_add_lit1 (bv64_u32_toNat (word32At cutBs 0)) (mc_succ_lt_u64 hPiM)
   let piToBvp := readWords witBs offP.toNat nPi
   let laneMap := readWords witBs offL.toNat nLane
   refine wp_loop_group
@@ -1326,38 +1367,39 @@ theorem mulCutLinkCheckLaneGates_wp (Γ : Env)
         ⟨rfl, 0, Nat.zero_le _, Nat.sub_zero _, rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
   rintro J rem ⟨iV, ⟨⟩⟩ mL hlt ⟨rfl, i, hiLe, hrem, rfl, hPrev⟩
   subst hrem; qbe_dsimp
-  have hB : i < 2 ^ 64 ∧ i + 1 < 2 ^ 64 := by clear hPrev hlt hQ; omega
-  have hiN := bv64_ofNat_toNat_lt hB.1
+  have hB := mc_le_lt_u64 hiLe hLaneM; have hiN := bv64_ofNat_toNat_lt hB.1
   refine ⟨fun hDone => ?_, fun hCont => ?_⟩
   · have hGe := bv64_ule_true_iff.mp hDone; rw [hiN, bv64_u32_toNat] at hGe
     exact hQ 1#64 fun _ k hk => hPrev k (Nat.lt_of_lt_of_le hk hGe)
   · have hiLt := bv64_ule_false_iff.mp hCont; rw [hiN, bv64_u32_toNat] at hiLt
     have hNext := bv64_ofNat_add_lit i 1 hB.2
-    have hMidx : (offL + BitVec.ofNat 64 i).toNat = offL.toNat + i := by
-      rw [bv64_add_toNat _ _ (by rw [hiN]; clear hPrev hlt hQ; omega), hiN]
-    refine hRdW.step (idx := .var _) hMidx (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+    have hMAdd := Nat.add_lt_add_left hiLt offL.toNat
+    have hMidx := bv64_add_eq (a := offL) rfl hiN (Nat.lt_trans hMAdd hW64L)
+    refine hRdW.step (idx := .var _) hMidx (rd_step_of_mul4 hMAdd hWL) ?_; qbe_dsimp
     let tl := word32At witBs (offL.toNat + i)
     refine ⟨fun hUn => ?_, fun _ => ?_⟩
     · have hEqUn := link_bv64_eq_unmapped (of_decide_eq_true hUn)
-      refine hlt (nLane - (i + 1)) _ m (by clear hPrev hlt hQ; omega)
+      refine hlt (nLane - (i + 1)) _ m (rem_dec hiLt)
         ⟨rfl, i + 1, hiLt, rfl, hNext, extend_lt_succ hPrev ?_⟩
-      dsimp only [laneMap]; rw [link_readWords_getD hiLt]
-      intro hNe; exact absurd hEqUn hNe
+      dsimp only [laneMap]; rw [link_readWords_getD hiLt]; intro hNe; exact absurd hEqUn hNe
     · refine ⟨fun hTlLt => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
       have hTlCore : tl.toNat < nCore.toNat := by
         have := bv64_ult_true_iff.mp hTlLt; rwa [bv64_u32_toNat] at this
+      have h2iLt : offLane + 2 * i < 2 ^ 64 := Nat.lt_of_le_of_lt
+        (Nat.add_le_add_left (Nat.mul_le_mul_left 2 (Nat.le_of_lt hiLt)) _) hC64L
       have hIa : ((6 : BitVec 64) + (BitVec.ofNat 64 nTgt <<< (1 : Nat)) +
-          BitVec.ofNat 64 nOut + (BitVec.ofNat 64 i <<< (1 : Nat))).toNat =
-          offLane + 2 * i := by
-        have hi2 : (BitVec.ofNat 64 i <<< (1 : Nat)).toNat = 2 * i := by
-          rw [bv64_shl1 _ (by rw [hiN]; clear hPrev hlt hQ; omega), hiN]
-        rw [bv64_add_toNat _ _ (by rw [hOffLBv, hi2]; clear hPrev hlt hQ; omega), hOffLBv, hi2]
-      refine hRdC.pair hC64 hIa (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+          BitVec.ofNat 64 nOut + (BitVec.ofNat 64 i <<< (1 : Nat))).toNat = offLane + 2 * i :=
+        bv64_add_eq hOffLBv (bv64_shl1_eq hiN (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h2iLt))
+          h2iLt
+      refine hRdC.pair hC64 hIa (rd_pair_of_mul4 hiLt hCL) ?_; qbe_dsimp
       let la := word32At cutBs (offLane + 2 * i)
       let lb := word32At cutBs (offLane + 2 * i + 1)
       refine ⟨fun hOkAB => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
-      have hLim : (BitVec.ofNat 64 nPi + 1 + BitVec.ofNat 64 i).toNat = nPi + 1 + i := by
-        rw [bv64_add_toNat _ _ (by rw [hLim0, hiN]; clear hPrev hlt hQ; omega), hLim0, hiN]
+      have hLim : (BitVec.ofNat 64 nPi + 1 + BitVec.ofNat 64 i).toNat = nPi + 1 + i :=
+        bv64_add_eq hLim0 hiN (by
+          have hMC : mulCutMaxCount = 268435456 := rfl
+          exact Nat.lt_trans (Nat.add_lt_add (Nat.add_lt_add_right hPiM 1)
+            (Nat.lt_trans hiLt hLaneM)) (by rw [hMC]; decide))
       qbe_bool_hyp hOkAB; dsimp only [nPi] at hLim; rw [hLim] at hOkAB
       rcases hOkAB with ⟨hLaBnd, hLbBnd⟩
       let ma := mapLaneToBvpLit nPi piToBvp laneMap la
@@ -1367,38 +1409,32 @@ theorem mulCutLinkCheckLaneGates_wp (Γ : Env)
       · dsimp only [vals, Arg.val, mapBvpLitSpec]
         refine ⟨witBs, Rw, nLane, by rw [bv64_u32_toNat]; exact la.toNat_lt,
           by rw [bv64_u32_toNat]; exact hPiM, hLaneM,
-          by rw [bv64_u32_toNat, bv64_u32_toNat]
-             have h1 : (la >>> 1).toNat < nPi + 1 + i := hLaBnd
-             rw [u32_lsr1_toNat] at h1; dsimp only [la] at h1; clear hPrev hlt hQ; omega,
-          by rw [bv64_u32_toNat]; exact hWP, hWL, hW64, hmW, ⟨rfl, ?_⟩⟩
-        rw [bv64_u32_toNat, bv64_u32_toNat, u32_ofNat_eq_self]
+          by rw [bv64_u32_toNat, bv64_u32_toNat, ← u32_lsr1_toNat]
+             exact Nat.lt_trans hLaBnd (Nat.add_lt_add_left hiLt _),
+          by rw [bv64_u32_toNat]; exact hWP, hWL, hW64, hmW,
+          ⟨rfl, by rw [bv64_u32_toNat, bv64_u32_toNat, u32_ofNat_eq_self]⟩⟩
       · rintro ⟨rA, ⟨⟩⟩ m1 ⟨rfl, rfl⟩
         refine stepCall (fun (r, ()) m2 => m = m2 ∧ r = BitVec.ofNat 64 mb.toNat)
           (hMap _ m _ X ?_) ?_
         · dsimp only [vals, Arg.val, mapBvpLitSpec]
           refine ⟨witBs, Rw, nLane, by rw [bv64_u32_toNat]; exact lb.toNat_lt,
             by rw [bv64_u32_toNat]; exact hPiM, hLaneM,
-            by rw [bv64_u32_toNat, bv64_u32_toNat]
-               have h1 : (lb >>> 1).toNat < nPi + 1 + i := hLbBnd
-               rw [u32_lsr1_toNat] at h1; dsimp only [lb] at h1; clear hPrev hlt hQ; omega,
-            by rw [bv64_u32_toNat]; exact hWP, hWL, hW64, hmW, ⟨rfl, ?_⟩⟩
-          rw [bv64_u32_toNat, bv64_u32_toNat, u32_ofNat_eq_self]
+            by rw [bv64_u32_toNat, bv64_u32_toNat, ← u32_lsr1_toNat]
+               exact Nat.lt_trans hLbBnd (Nat.add_lt_add_left hiLt _),
+            by rw [bv64_u32_toNat]; exact hWP, hWL, hW64, hmW,
+            ⟨rfl, by rw [bv64_u32_toNat, bv64_u32_toNat, u32_ofNat_eq_self]⟩⟩
         · rintro ⟨rB, ⟨⟩⟩ m2 ⟨rfl, rfl⟩; qbe_dsimp
           refine ⟨fun hMOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
           qbe_bool_hyp hMOk
-          have hMaNe := link_bv64_ne_unmapped hMOk.1
-          have hMbNe := link_bv64_ne_unmapped hMOk.2
+          have hMaNe := link_bv64_ne_unmapped hMOk.1; have hMbNe := link_bv64_ne_unmapped hMOk.2
           refine stepCall (fun (rgm, ()) m3 => m = m3 ∧
               rgm = BitVec.ofNat 64
                 (if bvpGateMatch bvpBs nodesOff nCore.toNat ma mb tl then 1 else 0))
             (hGm _ m _ X ?_) ?_
           · dsimp only [vals, Arg.val, bvpGateMatchSpec]
-            refine ⟨bvpBs, Rb,
-              by rw [bv64_u32_toNat]; exact ma.toNat_lt,
-              by rw [bv64_u32_toNat]; exact mb.toNat_lt,
-              by rw [bv64_u32_toNat]; exact tl.toNat_lt,
+            refine ⟨bvpBs, Rb, by rw [bv64_u32_toNat]; exact ma.toNat_lt,
+              by rw [bv64_u32_toNat]; exact mb.toNat_lt, by rw [bv64_u32_toNat]; exact tl.toNat_lt,
               hNC, by rw [hNoBv]; exact hBL, hB64, hmB, ⟨rfl, ?_⟩⟩
-            dsimp only [nVars] at hNoBv
             simp only [hNoBv, bv64_u32_toNat, u32_ofNat_eq_self]; rfl
           · rintro ⟨rgm, ⟨⟩⟩ m3 ⟨rfl, rfl⟩; qbe_dsimp
             refine ⟨fun hGmOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
@@ -1407,15 +1443,46 @@ theorem mulCutLinkCheckLaneGates_wp (Γ : Env)
               cases hg : bvpGateMatch bvpBs nodesOff nCore.toNat ma mb tl
               · simp [hg] at h1
               · rfl
-            refine hlt (nLane - (i + 1)) _ m (by clear hPrev hlt hQ; omega)
+            refine hlt (nLane - (i + 1)) _ m (rem_dec hiLt)
               ⟨rfl, i + 1, hiLt, rfl, hNext, extend_lt_succ hPrev ?_⟩
-            dsimp only
-            have hTl : laneMap.getD i mulCutLinkUnmapped = tl := link_readWords_getD hiLt
             have hG : (readAndPairs cutBs offLane nLane).getD i (0, 0) = (la, lb) :=
               link_readAndPairs_getD hiLt
-            simp only [Array.getD] at hG
-            rw [hTl]; intro _; rw [hG]
+            simp only [Array.getD] at hG; dsimp only [laneMap]
+            rw [link_readWords_getD hiLt]; intro _; rw [hG]
             exact ⟨hTlCore, hLaBnd, hLbBnd, hMaNe, hMbNe, hGmTrue⟩
+
+private theorem lane_outs_bo_arith {sl side nN no j len : Nat} (_hSL1 : 1 ≤ sl)
+    (_hSLM : sl ≤ mulCutLinkMaxSliceLen) (hSide : side ≤ 1) (hNMin : 2 + (2 * (sl - 1) + 2) ≤ nN)
+    (hNN : nN < mulCutMaxCount) (hj : j < sl) (hBL : 4 * (no + 5 * nN) ≤ len)
+    (hB64 : len ≤ 2 ^ 64) :
+    let nc := nN - (2 * (sl - 1) + 2)
+    let bo := if side == 0 then nc else nc + (sl - 1)
+    nc < nN ∧ nc + (sl - 1) < 2 ^ 64 ∧ bo < nN ∧
+    no + 5 * nc + 2 + side < 2 ^ 64 ∧ 4 * (no + 5 * nc + 2 + side) + 4 ≤ len ∧
+    no + 5 * bo + 3 < 2 ^ 64 ∧
+    (j ≠ 0 → 1 ≤ j ∧ bo + (j - 1) < 2 ^ 64 ∧ bo + (j - 1) = bo + j - 1 ∧ bo + j - 1 < nN ∧
+      no + 5 * (bo + j - 1) + 2 < 2 ^ 64) := by
+  have : mulCutMaxCount = 268435456 := rfl; have : mulCutLinkMaxSliceLen = 128 := rfl
+  have hLim : no + 5 * nN < 2 ^ 64 := lt_u64_of_mul4 hBL hB64
+  have hNcLt : nN - (2 * (sl - 1) + 2) < nN := by omega
+  have hBoLe : (if side == 0 then nN - (2 * (sl - 1) + 2)
+      else nN - (2 * (sl - 1) + 2) + (sl - 1)) + (sl - 1) < nN := by
+    cases (side == 0)
+    · rw [ite_eq_right Bool.false_ne_true]; omega
+    · rw [ite_eq_left rfl]; omega
+  have hBoLt : (if side == 0 then nN - (2 * (sl - 1) + 2)
+      else nN - (2 * (sl - 1) + 2) + (sl - 1)) < nN :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hBoLe
+  refine ⟨hNcLt, by omega, hBoLt, by omega, by omega, by omega, fun hj0 => ?_⟩
+  have hj1 : 1 ≤ j := Nat.pos_of_ne_zero hj0
+  have hNidLt : (if side == 0 then nN - (2 * (sl - 1) + 2)
+      else nN - (2 * (sl - 1) + 2) + (sl - 1)) + (j - 1) < nN :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.sub_le_sub_right (Nat.le_of_lt hj) 1) _) hBoLe
+  have hEq : (if side == 0 then nN - (2 * (sl - 1) + 2)
+      else nN - (2 * (sl - 1) + 2) + (sl - 1)) + (j - 1) =
+      (if side == 0 then nN - (2 * (sl - 1) + 2)
+      else nN - (2 * (sl - 1) + 2) + (sl - 1)) + j - 1 := (Nat.add_sub_assoc hj1 _).symm
+  exact ⟨hj1, Nat.lt_trans hNidLt (mc_lt_u64 hNN), hEq, hEq ▸ hNidLt, by omega⟩
 
 theorem mulCutLinkCheckLaneOuts_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X)
@@ -1428,84 +1495,49 @@ theorem mulCutLinkCheckLaneOuts_wp (Γ : Env)
      hSL1, hSLM, hSide, hLoHi, hPack, h32, h24,
      hPiM, hCutM, hOutM, hTgtM, hLaneM, hNV, hNN, hNMin,
      hBL, hB64, hCL, hC64, hWP, hWL, hW64, hmB, hmC, hmW, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
-  have hSM : mulCutLinkMaxSliceLen = 128 := rfl
   have hRdB := rd32Bound_mulCut hRead hmB hB64
   have hRdC := rd32Bound_mulCut hRead hmC hC64
-  let nPi := (word32At cutBs 0).toNat
-  let nCut := (word32At cutBs 1).toNat
-  let nOut := (word32At cutBs 2).toNat
-  let nTgt := (word32At cutBs 3).toNat
-  let nLane := (word32At cutBs 4).toNat
-  let offLaneOuts := 6 + 2 * nTgt + nOut + 2 * nLane
-  let nVars := (word32At bvpBs 2).toNat
-  let nNodes := (word32At bvpBs 3).toNat
-  let nodesOff := 10 + 2 * nVars
-  let nCore := nNodes - (2 * (sliceLen - 1) + 2)
+  have hC64L := lt_u64_of_mul4 hCL hC64
+  let nPi := (word32At cutBs 0).toNat; let nCut := (word32At cutBs 1).toNat
+  let nOut := (word32At cutBs 2).toNat; let nTgt := (word32At cutBs 3).toNat
+  let nLane := (word32At cutBs 4).toNat; let offLaneOuts := 6 + 2 * nTgt + nOut + 2 * nLane
+  let nVars := (word32At bvpBs 2).toNat; let nNodes := (word32At bvpBs 3).toNat
+  let nodesOff := 10 + 2 * nVars; let nCore := nNodes - (2 * (sliceLen - 1) + 2)
   subst hPack
   dsimp only [Func.wp, mulCutLinkCheckLaneOutsFn]; qbe_dsimp
-  have hPkN := bv64_ofNat_toNat_lt (by omega : lo * 65536 + sliceLen * 2 + side < 2 ^ 64)
+  have hLoM : lo < mulCutMaxCount :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) hLoHi) hCutM
+  have ⟨hPk64, hPkS, hPkSL, hPkLo⟩ := pack3_arith hLoM hSLM hSide
+  have hPkN := bv64_ofNat_toNat_lt hPk64
   have hSideBv : (BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) &&& 1).toNat = side := by
-    rw [bv64_and1_toNat, hPkN]; omega
+    rw [bv64_and1_toNat, hPkN, hPkS]
   have hSLBv :
       ((BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) >>> (1 : Nat)) &&& 32767).toNat =
-      sliceLen := by
-    rw [bv64_and32767_toNat, bv64_lshr_toNat, hPkN]; omega
+      sliceLen := by rw [bv64_and32767_toNat, bv64_lshr_toNat, hPkN, hPkSL]
   have hLoBv : (BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) >>> (16 : Nat)).toNat = lo := by
-    rw [bv64_lshr_toNat, hPkN]; omega
-  refine hRdC.imm 0 (by decide) (by omega) <|
-    hRdC.imm 2 (by decide) (by omega) <|
-    hRdC.imm 3 (by decide) (by omega) <|
-    hRdC.imm 4 (by decide) (by omega) ?_
+    rw [bv64_lshr_toNat, hPkN, hPkLo]
+  refine hRdC.imm 0 (by decide) (Nat.le_trans (by decide : 4 ≤ 24) h24) <|
+    hRdC.imm 2 (by decide) (Nat.le_trans (by decide : 12 ≤ 24) h24) <|
+    hRdC.imm 3 (by decide) (Nat.le_trans (by decide : 16 ≤ 24) h24) <|
+    hRdC.imm 4 (by decide) (Nat.le_trans (by decide : 20 ≤ 24) h24) ?_
   qbe_dsimp
-  refine hRdB.imm 2 (by decide) (by omega) <|
-    hRdB.imm 3 (by decide) (by omega) ?_
+  refine hRdB.imm 2 (by decide) (Nat.le_trans (by decide : 12 ≤ 32) h32) <|
+    hRdB.imm 3 (by decide) (Nat.le_trans (by decide : 16 ≤ 32) h32) ?_
   qbe_dsimp
-  have hOffLoBv : ((6 : BitVec 64) + (BitVec.ofNat 64 nTgt <<< (1 : Nat)) +
-      BitVec.ofNat 64 nOut + (BitVec.ofNat 64 nLane <<< (1 : Nat))).toNat = offLaneOuts := by
-    have ht2 : (BitVec.ofNat 64 nTgt <<< (1 : Nat)).toNat = 2 * nTgt := by
-      rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
-    have hl2 : (BitVec.ofNat 64 nLane <<< (1 : Nat)).toNat = 2 * nLane := by
-      rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
-    have h0 : ((6 : BitVec 64) + (BitVec.ofNat 64 nTgt <<< (1 : Nat))).toNat = 6 + 2 * nTgt := by
-      rw [bv64_add_toNat _ _ (by rw [ht2]; change 6 + _ < _; omega), ht2]; rfl
-    have h1 : ((6 : BitVec 64) + (BitVec.ofNat 64 nTgt <<< (1 : Nat)) +
-        BitVec.ofNat 64 nOut).toNat = 6 + 2 * nTgt + nOut := by
-      rw [bv64_add_toNat _ _ (by rw [h0, bv64_u32_toNat]; omega), h0, bv64_u32_toNat]
-    rw [bv64_add_toNat _ _ (by rw [h1, hl2]; omega), h1, hl2]
-  have hNoBv : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat))).toNat = nodesOff := by
-    have h2 : (BitVec.ofNat 64 nVars <<< (1 : Nat)).toNat = 2 * nVars := by
-      rw [bv64_shl1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
-    rw [bv64_add_toNat _ _ (by rw [h2]; change 10 + _ < _; omega), h2]; rfl
+  have hOffLoBv := bv64_offLaneOuts_eq (word32At cutBs 3) (word32At cutBs 2) (word32At cutBs 4)
+    hTgtM hOutM hLaneM
+  have hNoBv := bv64_nodesOff_eq (word32At bvpBs 2) hNV
   let slBv := (BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) >>> (1 : Nat)) &&& 32767
-  have hSm1 : (slBv - 1).toNat = sliceLen - 1 := by
-    rw [bv64_sub_c1 _ (by rw [hSLBv]; exact hSL1), hSLBv]
-  have hTailBv : (((slBv - 1) <<< (1 : Nat)) + 2).toNat = 2 * (sliceLen - 1) + 2 := by
-    have h2 : ((slBv - 1) <<< (1 : Nat)).toNat = 2 * (sliceLen - 1) := by
-      rw [bv64_shl1 _ (by rw [hSm1]; omega), hSm1]
-    rw [bv64_add2 _ (by rw [h2]; omega), h2]
-  have hNCBv : (BitVec.ofNat 64 nNodes - (((slBv - 1) <<< (1 : Nat)) + 2)).toNat = nCore := by
-    rw [bv64_sub_toNat (by rw [bv64_u32_toNat, hTailBv]; omega), bv64_u32_toNat, hTailBv]
-  have hLimBv : (BitVec.ofNat 64 nPi + 1 + BitVec.ofNat 64 nLane).toNat = nPi + 1 + nLane := by
-    have h0 : (BitVec.ofNat 64 nPi + 1).toNat = nPi + 1 := by
-      rw [bv64_add1 _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
-    rw [bv64_add_toNat _ _ (by rw [h0, bv64_u32_toNat]; omega), h0, bv64_u32_toNat]
+  have ⟨hSm1, _, hNCBv⟩ := bv64_tail_core_eq (word32At bvpBs 3) hSLBv hSL1 hSLM hNMin
+  have hLimBv : (BitVec.ofNat 64 nPi + 1 + BitVec.ofNat 64 nLane).toNat = nPi + 1 + nLane :=
+    bv64_add_eq (bv64_add_lit1 (bv64_u32_toNat (word32At cutBs 0)) (mc_succ_lt_u64 hPiM))
+      (bv64_u32_toNat (word32At cutBs 4))
+      (by have hMC : mulCutMaxCount = 268435456 := rfl
+          exact Nat.lt_trans (Nat.add_lt_add (Nat.add_lt_add_right hPiM 1) hLaneM)
+            (by rw [hMC]; decide))
   let ncBv := BitVec.ofNat 64 nNodes - (((slBv - 1) <<< (1 : Nat)) + 2)
-  have hBaseOut {c : Bool}
-      (hc : c = decide ((BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) &&& 1) = 0)) :
-      (if c then ncBv else ncBv + (slBv - 1)).toNat =
-        (if side == 0 then nCore else nCore + (sliceLen - 1)) := by
-    subst hc
-    by_cases hs0 : side = 0
-    · subst hs0
-      have hBv0 : (BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + 0) &&& 1) = 0 :=
-        BitVec.eq_of_toNat_eq (by rw [hSideBv]; rfl)
-      simp only [decide_eq_true hBv0, ↓reduceIte, beq_self_eq_true]
-      exact hNCBv
-    · have hBvNe : (BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) &&& 1) ≠ 0 := fun h =>
-        hs0 (by have := congrArg BitVec.toNat h; rwa [hSideBv] at this)
-      simp only [decide_eq_false hBvNe, beq_eq_false_iff_ne.mpr hs0, Bool.false_eq_true, ↓reduceIte]
-      rw [bv64_add_toNat _ _ (by rw [hNCBv, hSm1]; omega), hNCBv, hSm1]
+  have hSLMC : sliceLen < mulCutMaxCount :=
+    Nat.lt_of_le_of_lt hSLM (by decide : mulCutLinkMaxSliceLen < mulCutMaxCount)
   let piToBvp := readWords witBs offP.toNat nPi
   let laneMap := readWords witBs offL.toNat nLane
   refine wp_loop_group
@@ -1521,138 +1553,136 @@ theorem mulCutLinkCheckLaneOuts_wp (Γ : Env)
         ⟨rfl, 0, Nat.zero_le _, Nat.sub_zero _, rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
   rintro J rem ⟨jV, ⟨⟩⟩ mL hlt ⟨rfl, j, hjLe, hrem, rfl, hPrev⟩
   subst hrem; qbe_dsimp
-  have hB : j < 2 ^ 64 ∧ j + 1 < 2 ^ 64 := by clear hPrev hlt hQ; omega
-  have hjN := bv64_ofNat_toNat_lt hB.1
+  have hB := mc_le_lt_u64 hjLe hSLMC; have hjN := bv64_ofNat_toNat_lt hB.1
   refine ⟨fun hDone => ?_, fun hCont => ?_⟩
   · have hGe := bv64_ule_true_iff.mp hDone; rw [hjN, hSLBv] at hGe
     exact hQ 1#64 fun _ k hk => hPrev k (Nat.lt_of_lt_of_le hk hGe)
   · have hjLt := bv64_ule_false_iff.mp hCont; rw [hjN, hSLBv] at hjLt
     have hNext := bv64_ofNat_add_lit j 1 hB.2
+    have hLoJLt : lo + j < nCut := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hjLt lo) hLoHi
+    have hCAdd := Nat.add_lt_add_left hLoJLt offLaneOuts
     have hCi : ((6 : BitVec 64) + (BitVec.ofNat 64 nTgt <<< (1 : Nat)) +
         BitVec.ofNat 64 nOut + (BitVec.ofNat 64 nLane <<< (1 : Nat)) +
         ((BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) >>> (16 : Nat)) +
-          BitVec.ofNat 64 j)).toNat = offLaneOuts + (lo + j) := by
-      have hC : ((BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) >>> (16 : Nat)) +
-          BitVec.ofNat 64 j).toNat = lo + j := by
-        rw [bv64_add_toNat _ _ (by rw [hLoBv, hjN]; clear hPrev hlt hQ; omega), hLoBv, hjN]
-      dsimp only [nTgt, nOut, nLane]
-      rw [bv64_add_toNat _ _ (by rw [hOffLoBv, hC]; clear hPrev hlt hQ; omega), hOffLoBv, hC]
-    refine hRdC.step (idx := .var _) hCi (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+          BitVec.ofNat 64 j)).toNat = offLaneOuts + (lo + j) :=
+      bv64_add_eq hOffLoBv (bv64_add_eq hLoBv hjN (Nat.lt_trans hLoJLt (mc_lt_u64 hCutM)))
+        (Nat.lt_trans hCAdd hC64L)
+    refine hRdC.step (idx := .var _) hCi (rd_step_of_mul4 hCAdd hCL) ?_; qbe_dsimp
     let ol := word32At cutBs (offLaneOuts + (lo + j))
     refine ⟨fun hInB => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     have hOlBnd : (ol >>> 1).toNat < nPi + 1 + nLane := by
-      have := bv64_ult_true_iff.mp hInB
-      rwa [bv64_lshr1_u32_toNat, hLimBv] at this
+      have := bv64_ult_true_iff.mp hInB; rwa [bv64_lshr1_u32_toNat, hLimBv] at this
     let mo := mapLaneToBvpLit nPi piToBvp laneMap ol
     refine stepCall (fun (r, ()) m1 => m = m1 ∧ r = BitVec.ofNat 64 mo.toNat)
       (hMap _ m _ X ?_) ?_
     · dsimp only [vals, Arg.val, mapBvpLitSpec]
       refine ⟨witBs, Rw, nLane, by rw [bv64_u32_toNat]; exact ol.toNat_lt,
         by rw [bv64_u32_toNat]; exact hPiM, hLaneM,
-        by rw [bv64_u32_toNat, bv64_u32_toNat]
-           rw [u32_lsr1_toNat] at hOlBnd; exact hOlBnd,
-        by rw [bv64_u32_toNat]; exact hWP, hWL, hW64, hmW, ⟨rfl, ?_⟩⟩
-      rw [bv64_u32_toNat, bv64_u32_toNat, u32_ofNat_eq_self]
+        by rw [bv64_u32_toNat, bv64_u32_toNat, ← u32_lsr1_toNat]; exact hOlBnd,
+        by rw [bv64_u32_toNat]; exact hWP, hWL, hW64, hmW,
+        ⟨rfl, by rw [bv64_u32_toNat, bv64_u32_toNat, u32_ofNat_eq_self]⟩⟩
     · rintro ⟨rM, ⟨⟩⟩ m1 ⟨rfl, rfl⟩; qbe_dsimp
       refine ⟨fun hMOk => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
       have hMoNe := link_bv64_ne_unmapped (of_decide_eq_true hMOk)
+      have ⟨_, hNcSl64, hBoLt, hPw64, hPwB, hPb364, hJNeA⟩ :=
+        lane_outs_bo_arith hSL1 hSLM hSide hNMin hNN hjLt hBL hB64
+      have hBaseOut :
+          (if decide ((BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) &&& 1) = 0)
+           then ncBv else ncBv + (slBv - 1)).toNat =
+          (if side == 0 then nCore else nCore + (sliceLen - 1)) := by
+        by_cases hs0 : side = 0
+        · subst hs0
+          have hBv0 : (BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + 0) &&& 1) = 0 :=
+            BitVec.eq_of_toNat_eq (by rw [hSideBv]; rfl)
+          rw [ite_eq_left (decide_eq_true hBv0), ite_eq_left (beq_self_eq_true 0)]; exact hNCBv
+        · have hBvNe : (BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) &&& 1) ≠ 0 := fun h =>
+            hs0 (by have := congrArg BitVec.toNat h; rwa [hSideBv] at this)
+          rw [ite_eq_right (by rw [decide_eq_false hBvNe]; decide),
+            ite_eq_right (by rw [beq_eq_false_iff_ne.mpr hs0]; decide)]
+          exact bv64_add_eq hNCBv hSm1 hNcSl64
       refine ⟨fun hLen1 => ?_, fun hLenNe1 => ?_⟩
       · have hSL1Eq : sliceLen = 1 := by
           have ht := congrArg BitVec.toNat (of_decide_eq_true hLen1); rwa [hSLBv] at ht
         have hPw : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
             ((ncBv <<< (2 : Nat)) + ncBv) + 2 +
             (BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) &&& 1)).toNat =
-            nodesOff + 5 * nCore + 2 + side := by
-          have h5 := bv64_mul5_toNat (x := ncBv) (by rw [hNCBv]; clear hPrev hlt hQ; omega)
-          rw [hNCBv] at h5
-          have h0 : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-              ((ncBv <<< (2 : Nat)) + ncBv)).toNat = nodesOff + 5 * nCore := by
-            rw [bv64_add_toNat _ _ (by rw [hNoBv, h5]; clear hPrev hlt hQ; omega), hNoBv, h5]
-          have h1 : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-              ((ncBv <<< (2 : Nat)) + ncBv) + 2).toNat = nodesOff + 5 * nCore + 2 := by
-            rw [bv64_add2 _ (by rw [h0]; clear hPrev hlt hQ; omega), h0]
-          rw [bv64_add_toNat _ _ (by rw [h1, hSideBv]; clear hPrev hlt hQ; omega), h1, hSideBv]
-        refine hRdB.step (idx := .var _) hPw (by clear hPrev hlt hQ; omega) ?_; qbe_dsimp
+            nodesOff + 5 * nCore + 2 + side :=
+          bv64_add_eq (bv64_node5_c hNoBv hNCBv (c := 2)
+            (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hPw64)) hSideBv hPw64
+        refine hRdB.step (idx := .var _) hPw hPwB ?_; qbe_dsimp
         refine ⟨fun hEq1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
         have hMoEq : mo.toNat = bvpOutNode bvpBs nodesOff nCore sliceLen side j := by
           have ht := congrArg BitVec.toNat (of_decide_eq_true hEq1)
           rw [bv64_u32_toNat, bv64_u32_toNat] at ht
           unfold bvpOutNode; simp only [hSL1Eq, beq_self_eq_true, ↓reduceIte]; exact ht
-        refine hlt (sliceLen - (j + 1)) _ m (by clear hPrev hlt hQ; omega)
-          ⟨rfl, j + 1, hjLt, rfl, hNext, extend_lt_succ hPrev ?_⟩
-        rw [link_readWords_getD (by clear hPrev hlt hQ; omega)]; exact ⟨hOlBnd, hMoNe, hMoEq⟩
+        exact hlt (sliceLen - (j + 1)) _ m (rem_dec hjLt) ⟨rfl, j + 1, hjLt, rfl, hNext,
+          extend_lt_succ hPrev (by rw [link_readWords_getD hLoJLt]; exact ⟨hOlBnd, hMoNe, hMoEq⟩)⟩
       · have hSLNe1 : sliceLen ≠ 1 := fun h =>
           of_decide_eq_false hLenNe1 (BitVec.eq_of_toNat_eq (by rw [hSLBv, h]; rfl))
         refine ⟨fun hJ0 => ?_, fun hJNe0 => ?_⟩
         · have hj0 : j = 0 := by
             have ht := congrArg BitVec.toNat (of_decide_eq_true hJ0); rwa [hjN] at ht
-          have hBo := hBaseOut rfl
           let boBv :=
             if decide ((BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) &&& 1) = 0)
             then ncBv else ncBv + (slBv - 1)
-          have hPb3 : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-              ((boBv <<< (2 : Nat)) + boBv) + 3).toNat =
-              nodesOff + 5 * (if side == 0 then nCore else nCore + (sliceLen - 1)) + 3 := by
-            have h5 := bv64_mul5_toNat (x := boBv)
-              (by rw [hBo]; clear hPrev hlt hQ; split <;> omega)
-            rw [hBo] at h5
-            have h0 : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-                ((boBv <<< (2 : Nat)) + boBv)).toNat =
-                nodesOff + 5 * (if side == 0 then nCore else nCore + (sliceLen - 1)) := by
-              rw [bv64_add_toNat _ _
-                (by rw [hNoBv, h5]; clear hPrev hlt hQ; split <;> omega), hNoBv, h5]
-            rw [bv64_add3 _ (by rw [h0]; clear hPrev hlt hQ; split <;> omega), h0]
+          have hPb3 := bv64_node5_c hNoBv (x := boBv) (c := 3) hBaseOut hPb364
           refine hRdB.step (idx := .var _) hPb3
-            (by clear hPrev hlt hQ; split <;> omega) ?_; qbe_dsimp
+            (rd_node_off_of_mul4 hBoLt (by decide) hBL) ?_; qbe_dsimp
           refine ⟨fun hEq0 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
           have hMoEq : mo.toNat = bvpOutNode bvpBs nodesOff nCore sliceLen side j := by
             have ht := congrArg BitVec.toNat (of_decide_eq_true hEq0)
-            rw [bv64_u32_toNat, bv64_u32_toNat] at ht
-            unfold bvpOutNode
+            rw [bv64_u32_toNat, bv64_u32_toNat] at ht; unfold bvpOutNode
             simp only [beq_eq_false_iff_ne.mpr hSLNe1, Bool.false_eq_true, ↓reduceIte, hj0,
               beq_self_eq_true]; exact ht
-          refine hlt (sliceLen - (j + 1)) _ m (by clear hPrev hlt hQ; omega)
-            ⟨rfl, j + 1, hjLt, rfl, hNext, extend_lt_succ hPrev ?_⟩
-          rw [link_readWords_getD (by clear hPrev hlt hQ; omega)]; exact ⟨hOlBnd, hMoNe, hMoEq⟩
+          exact hlt (sliceLen - (j + 1)) _ m (rem_dec hjLt) ⟨rfl, j + 1, hjLt, rfl, hNext,
+            extend_lt_succ hPrev (by rw [link_readWords_getD hLoJLt]; exact ⟨hOlBnd, hMoNe, hMoEq⟩)⟩
         · have hjPos : j ≠ 0 := fun h =>
             of_decide_eq_false hJNe0 (BitVec.eq_of_toNat_eq (by rw [hjN, h]; rfl))
-          have hBo := hBaseOut rfl
+          have ⟨hj1, hNid64, hNidEq, hNidLt, hPn264⟩ := hJNeA hjPos
           let nidBv :=
             (if decide ((BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + side) &&& 1) = 0)
              then ncBv else ncBv + (slBv - 1)) + (BitVec.ofNat 64 j - 1)
           have hNid : nidBv.toNat =
-              (if side == 0 then nCore else nCore + (sliceLen - 1)) + j - 1 := by
-            have hJm1 : (BitVec.ofNat 64 j - 1).toNat = j - 1 := by
-              rw [bv64_sub_c1 _ (by rw [hjN]; clear hPrev hlt hQ; omega), hjN]
-            rw [bv64_add_toNat _ _
-              (by rw [hBo, hJm1]; clear hPrev hlt hQ; split <;> omega), hBo, hJm1]
-            clear hPrev hlt hQ; omega
-          have hPn2 : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-              ((nidBv <<< (2 : Nat)) + nidBv) + 2).toNat =
-              nodesOff +
-                5 * ((if side == 0 then nCore else nCore + (sliceLen - 1)) + j - 1) + 2 := by
-            have h5 := bv64_mul5_toNat (x := nidBv)
-              (by rw [hNid]; clear hPrev hlt hQ; split <;> omega)
-            rw [hNid] at h5
-            have h0 : ((10 : BitVec 64) + (BitVec.ofNat 64 nVars <<< (1 : Nat)) +
-                ((nidBv <<< (2 : Nat)) + nidBv)).toNat =
-                nodesOff +
-                  5 * ((if side == 0 then nCore else nCore + (sliceLen - 1)) + j - 1) := by
-              rw [bv64_add_toNat _ _
-                (by rw [hNoBv, h5]; clear hPrev hlt hQ; split <;> omega), hNoBv, h5]
-            rw [bv64_add2 _ (by rw [h0]; clear hPrev hlt hQ; split <;> omega), h0]
+              (if side == 0 then nCore else nCore + (sliceLen - 1)) + j - 1 :=
+            (bv64_add_eq hBaseOut (bv64_sub_lit1 hjN hj1) hNid64).trans hNidEq
+          have hPn2 := bv64_node5_c hNoBv (x := nidBv) (c := 2) hNid hPn264
           refine hRdB.step (idx := .var _) hPn2
-            (by clear hPrev hlt hQ; split <;> omega) ?_; qbe_dsimp
+            (rd_node_off_of_mul4 hNidLt (by decide) hBL) ?_; qbe_dsimp
           refine ⟨fun hEqN => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
           have hMoEq : mo.toNat = bvpOutNode bvpBs nodesOff nCore sliceLen side j := by
             have ht := congrArg BitVec.toNat (of_decide_eq_true hEqN)
-            rw [bv64_u32_toNat, bv64_u32_toNat] at ht
-            unfold bvpOutNode
+            rw [bv64_u32_toNat, bv64_u32_toNat] at ht; unfold bvpOutNode
             simp only [beq_eq_false_iff_ne.mpr hSLNe1, beq_eq_false_iff_ne.mpr hjPos,
               Bool.false_eq_true, ↓reduceIte]; exact ht
-          refine hlt (sliceLen - (j + 1)) _ m (by clear hPrev hlt hQ; omega)
-            ⟨rfl, j + 1, hjLt, rfl, hNext, extend_lt_succ hPrev ?_⟩
-          rw [link_readWords_getD (by clear hPrev hlt hQ; omega)]; exact ⟨hOlBnd, hMoNe, hMoEq⟩
+          exact hlt (sliceLen - (j + 1)) _ m (rem_dec hjLt) ⟨rfl, j + 1, hjLt, rfl, hNext,
+            extend_lt_succ hPrev (by rw [link_readWords_getD hLoJLt]; exact ⟨hOlBnd, hMoNe, hMoEq⟩)⟩
+
+private theorem one_lane_bounds {wc nV nP nLG nLI nN sl bl gl il wl : Nat}
+    (hNN : nN < mulCutMaxCount) (_hNMin : 2 + (2 * (sl - 1) + 2) ≤ nN)
+    (hBL : bl = 4 * (10 + 2 * nV + 5 * nN))
+    (hWL : 4 * (wc + nV + nP + nLG + nLI) ≤ wl) (hW64 : wl ≤ 2 ^ 64)
+    {offLG offLI nCut : Nat} (hGL : 4 * (offLG + 2 * nLG + nCut) ≤ gl)
+    (hIL : 4 * (offLI + 2 * nLI + nCut) ≤ il) :
+    let nc := nN - (2 * (sl - 1) + 2)
+    wc + nV < 2 ^ 64 ∧ wc + nV + nP < 2 ^ 64 ∧ wc + nV + nP + nLG < 2 ^ 64 ∧
+    nc < mulCutMaxCount ∧ 4 * (10 + 2 * nV + 5 * nc) ≤ bl ∧ 4 * (10 + 2 * nV + 5 * nN) ≤ bl ∧
+    4 * (wc + nV) ≤ wl ∧ 4 * (wc + nV + nP) ≤ wl ∧ 4 * (wc + nV + nP + nLG) ≤ wl ∧
+    4 * (wc + nV + nP + nLG + nLI) ≤ wl ∧ 4 * (offLG + 2 * nLG) ≤ gl ∧
+    4 * (offLI + 2 * nLI) ≤ il := by
+  have hWLim : wc + nV + nP + nLG + nLI < 2 ^ 64 := lt_u64_of_mul4 hWL hW64
+  have hNcLe : nN - (2 * (sl - 1) + 2) ≤ nN := Nat.sub_le _ _
+  have h1 : wc + nV + nP + nLG < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hWLim
+  have h2 : wc + nV + nP < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h1
+  exact ⟨Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h2, h2, h1, Nat.lt_of_le_of_lt hNcLe hNN,
+    by rw [hBL]; exact Nat.mul_le_mul_left 4 (Nat.add_le_add_left (Nat.mul_le_mul_left 5 hNcLe) _),
+    Nat.le_of_eq hBL.symm,
+    Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.le_trans (Nat.le_add_right _ _)
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))) hWL,
+    Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.le_trans (Nat.le_add_right _ _)
+      (Nat.le_add_right _ _))) hWL,
+    Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.le_add_right _ _)) hWL, hWL,
+    Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.le_add_right _ _)) hGL,
+    Nat.le_trans (Nat.mul_le_mul_left 4 (Nat.le_add_right _ _)) hIL⟩
 
 theorem mulCutLinkCheckOneLane_wp (Γ : Env)
     (hRead : ∀ xs m Q X, readU32Spec xs m Q X → Γ "mul_cut_read_u32" [i64, i64] [i64] xs m Q X)
@@ -1669,56 +1699,40 @@ theorem mulCutLinkCheckOneLane_wp (Γ : Env)
      hIPi, hICut, hSL1, hSLM, hLoHi, hPack, hBvpVal, h24G, h24I,
      hPiM, hCutM, hOutG, hTgtG, hLaneG, hOutI, hTgtI, hLaneI,
      hB64, hGL, hG64, hIL, hI64, hWL, hW64, hmB, hmG, hmI, hmW, hQ⟩
-  have hMC : mulCutMaxCount = 268435456 := rfl
-  have hSM : mulCutLinkMaxSliceLen = 128 := rfl
   have hRdB := rd32Bound_mulCut hRead hmB hB64
   have hRdG := rd32Bound_mulCut hRead hmG hG64
   rcases hBvpVal with ⟨_, _, h32, _, _, _, hNV, hNN, _, _, _, _, hNMin, _, hBLen, _⟩
-  let nPi := (word32At goldBs 0).toNat
-  let nCut := (word32At goldBs 1).toNat
-  let nOutG := (word32At goldBs 2).toNat
-  let nTgtG := (word32At goldBs 3).toNat
-  let nLaneG := (word32At goldBs 4).toNat
-  let nOutI := (word32At implBs 2).toNat
-  let nTgtI := (word32At implBs 3).toNat
-  let nLaneI := (word32At implBs 4).toNat
-  let nVars := (word32At bvpBs 2).toNat
-  let nNodes := (word32At bvpBs 3).toNat
+  let nPi := (word32At goldBs 0).toNat; let nCut := (word32At goldBs 1).toNat
+  let nOutG := (word32At goldBs 2).toNat; let nTgtG := (word32At goldBs 3).toNat
+  let nLaneG := (word32At goldBs 4).toNat; let nOutI := (word32At implBs 2).toNat
+  let nTgtI := (word32At implBs 3).toNat; let nLaneI := (word32At implBs 4).toNat
+  let nVars := (word32At bvpBs 2).toNat; let nNodes := (word32At bvpBs 3).toNat
   let nCore := nNodes - (2 * (sliceLen - 1) + 2)
-  let offLaneG := 6 + 2 * nTgtG + nOutG
-  let offLaneOutsG := offLaneG + 2 * nLaneG
-  let offLaneI := 6 + 2 * nTgtI + nOutI
-  let offLaneOutsI := offLaneI + 2 * nLaneI
+  let offLaneG := 6 + 2 * nTgtG + nOutG; let offLaneOutsG := offLaneG + 2 * nLaneG
+  let offLaneI := 6 + 2 * nTgtI + nOutI; let offLaneOutsI := offLaneI + 2 * nLaneI
   subst hPack
   dsimp only [Func.wp, mulCutLinkCheckOneLaneFn]; qbe_dsimp
-  have hPkN := bv64_ofNat_toNat_lt (by omega : lo * 65536 + sliceLen < 2 ^ 64)
+  have hLoM : lo < mulCutMaxCount :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) hLoHi) hCutM
+  have ⟨hPk64, hPkLo, hPkSL, hSl2_16, hPkG64, hPkI64⟩ := pack2_arith hLoM hSLM
+  have hPkN := bv64_ofNat_toNat_lt hPk64
   have hLoBv : (BitVec.ofNat 64 (lo * 65536 + sliceLen) >>> (16 : Nat)).toNat = lo := by
-    rw [bv64_lshr_toNat, hPkN]; omega
+    rw [bv64_lshr_toNat, hPkN, hPkLo]
   have hSLBv : (BitVec.ofNat 64 (lo * 65536 + sliceLen) &&& 65535).toNat = sliceLen := by
-    rw [bv64_and65535_toNat, hPkN]; omega
-  refine hRdB.imm 2 (by decide) (by omega) <|
-    hRdB.imm 3 (by decide) (by omega) ?_
+    rw [bv64_and65535_toNat, hPkN, hPkSL]
+  refine hRdB.imm 2 (by decide) (Nat.le_trans (by decide : 12 ≤ 32) h32) <|
+    hRdB.imm 3 (by decide) (Nat.le_trans (by decide : 16 ≤ 32) h32) ?_
   qbe_dsimp
-  refine hRdG.imm 0 (by decide) (by omega) <|
-    hRdG.imm 4 (by decide) (by omega) ?_
+  refine hRdG.imm 0 (by decide) (Nat.le_trans (by decide : 4 ≤ 24) h24G) <|
+    hRdG.imm 4 (by decide) (Nat.le_trans (by decide : 20 ≤ 24) h24G) ?_
   qbe_dsimp
   let slBv := BitVec.ofNat 64 (lo * 65536 + sliceLen) &&& 65535
-  have hSm1 : (slBv - 1).toNat = sliceLen - 1 := by
-    rw [bv64_sub_c1 _ (by rw [hSLBv]; exact hSL1), hSLBv]
-  have hTailBv : (((slBv - 1) <<< (1 : Nat)) + 2).toNat = 2 * (sliceLen - 1) + 2 := by
-    have h2 : ((slBv - 1) <<< (1 : Nat)).toNat = 2 * (sliceLen - 1) := by
-      rw [bv64_shl1 _ (by rw [hSm1]; omega), hSm1]
-    rw [bv64_add2 _ (by rw [h2]; omega), h2]
-  have hNCBv : (BitVec.ofNat 64 nNodes - (((slBv - 1) <<< (1 : Nat)) + 2)).toNat = nCore := by
-    rw [bv64_sub_toNat (by rw [bv64_u32_toNat, hTailBv]; omega), bv64_u32_toNat, hTailBv]
-  have hOffP : (witCur + BitVec.ofNat 64 nVars).toNat = witCur.toNat + nVars := by
-    rw [bv64_add_toNat _ _ (by rw [bv64_u32_toNat]; omega), bv64_u32_toNat]
-  have hOffMG : (witCur + BitVec.ofNat 64 nVars + BitVec.ofNat 64 nPi).toNat =
-      witCur.toNat + nVars + nPi := by
-    rw [bv64_add_toNat _ _ (by rw [hOffP, bv64_u32_toNat]; omega), hOffP, bv64_u32_toNat]
-  have hOffMI : (witCur + BitVec.ofNat 64 nVars + BitVec.ofNat 64 nPi +
-      BitVec.ofNat 64 nLaneG).toNat = witCur.toNat + nVars + nPi + nLaneG := by
-    rw [bv64_add_toNat _ _ (by rw [hOffMG, bv64_u32_toNat]; omega), hOffMG, bv64_u32_toNat]
+  have ⟨_, _, hNCBv⟩ := bv64_tail_core_eq (word32At bvpBs 3) hSLBv hSL1 hSLM hNMin
+  have ⟨hWC1, hWC2, hWC3, hNCM, hBLc, hBLn, hWV, hWP, hWLG, hWLI, hGLg, hILg⟩ :=
+    one_lane_bounds hNN hNMin hBLen hWL hW64 hGL hIL
+  have hOffP := bv64_add_eq (a := witCur) rfl (bv64_u32_toNat (word32At bvpBs 2)) hWC1
+  have hOffMG := bv64_add_eq hOffP (bv64_u32_toNat (word32At goldBs 0)) hWC2
+  have hOffMI := bv64_add_eq hOffMG (bv64_u32_toNat (word32At goldBs 4)) hWC3
   let varToPi := readWords witBs witCur.toNat nVars
   let piToBvp := readWords witBs (witCur.toNat + nVars) nPi
   let laneGToBvp := readWords witBs (witCur.toNat + nVars + nPi) nLaneG
@@ -1728,103 +1742,85 @@ theorem mulCutLinkCheckOneLane_wp (Γ : Env)
     (hPi _ m _ X ?_) ?_
   · dsimp only [vals, Arg.val]
     exact ⟨bvpBs, witBs, Rb, Rw, h32, hNV, by rw [bv64_u32_toNat]; exact hPiM,
-      by rw [hNCBv]; omega, by rw [hNCBv]; omega, hB64, by omega,
-      by rw [hOffP, bv64_u32_toNat]; omega, hW64, hmB, hmW,
+      by rw [hNCBv]; exact hNCM, by rw [hNCBv]; exact hBLc, hB64, hWV,
+      by rw [hOffP, bv64_u32_toNat]; exact hWP, hW64, hmB, hmW,
       fun rc hrc => ⟨rfl, by rw [hOffP, bv64_u32_toNat, hNCBv] at hrc; exact hrc⟩⟩
   · rintro ⟨rp, ⟨⟩⟩ m1 ⟨rfl, hRp⟩; qbe_dsimp
     refine ⟨fun hRp1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
     have hPiOk := hRp (of_decide_eq_true hRp1)
     refine stepCall (fun (rgg, ()) m2 => m = m2 ∧
-        (rgg = 1#64 → ∀ i < nLaneG,
-          let tl := laneGToBvp.getD i mulCutLinkUnmapped
-          tl ≠ mulCutLinkUnmapped →
-            let (la, lb) := (readAndPairs goldBs offLaneG nLaneG).getD i (0, 0)
-            let ma := mapLaneToBvpLit nPi piToBvp laneGToBvp la
-            let mb := mapLaneToBvpLit nPi piToBvp laneGToBvp lb
-            tl.toNat < nCore ∧ (la >>> 1).toNat < nPi + 1 + i ∧ (lb >>> 1).toNat < nPi + 1 + i ∧
-            ma ≠ mulCutLinkUnmapped ∧ mb ≠ mulCutLinkUnmapped ∧
-            bvpGateMatch bvpBs (10 + 2 * nVars) nCore ma mb tl = true))
+        (rgg = 1#64 → LaneGatesBody bvpBs goldBs witBs (witCur.toNat + nVars)
+          (witCur.toNat + nVars + nPi) nCore))
       (hLg _ m _ X ?_) ?_
     · dsimp only [vals, Arg.val]
       exact ⟨bvpBs, goldBs, witBs, Rb, Rg, Rw, h32, h24G, hPiM, hOutG, hTgtG, hLaneG, hNV,
-        by rw [hNCBv]; omega, by rw [hNCBv]; omega, hB64, by omega, hG64,
-        by rw [hOffP]; omega, by rw [hOffMG]; omega, hW64, hmB, hmG, hmW,
+        by rw [hNCBv]; exact hNCM, by rw [hNCBv]; exact hBLc, hB64, hGLg, hG64,
+        by rw [hOffP]; exact hWP, by rw [hOffMG]; exact hWLG, hW64, hmB, hmG, hmW,
         fun rc hrc => ⟨rfl, by rw [hOffP, hOffMG, hNCBv] at hrc; exact hrc⟩⟩
     · rintro ⟨rgg, ⟨⟩⟩ m2 ⟨rfl, hRgg⟩; qbe_dsimp
       refine ⟨fun hRgg1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
       have hGGates := hRgg (of_decide_eq_true hRgg1)
       have hPkG : (((BitVec.ofNat 64 (lo * 65536 + sliceLen) >>> (16 : Nat)) <<< (16 : Nat)) |||
           (slBv <<< (1 : Nat))) = BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + 0) := by
-        have hL : (BitVec.ofNat 64 (lo * 65536 + sliceLen) >>> (16 : Nat)) =
-            BitVec.ofNat 64 lo :=
-          BitVec.eq_of_toNat_eq (by rw [hLoBv, bv64_ofNat_toNat_lt (by omega)])
+        have hL : (BitVec.ofNat 64 (lo * 65536 + sliceLen) >>> (16 : Nat)) = BitVec.ofNat 64 lo :=
+          BitVec.eq_of_toNat_eq (by rw [hLoBv, bv64_ofNat_toNat_lt (mc_lt_u64 hLoM)])
         have hS : (slBv <<< (1 : Nat)) = BitVec.ofNat 64 (sliceLen * 2) :=
           BitVec.eq_of_toNat_eq (by
-            rw [bv64_shl1 _ (by rw [hSLBv]; omega), hSLBv, bv64_ofNat_toNat_lt (by omega)]; omega)
-        rw [hL, hS, bv64_pack_or_shl (hi := lo) (lo := sliceLen * 2) (k := 16)
-          (by omega) (by omega)]
-        exact congrArg (BitVec.ofNat 64) (by omega)
+            rw [bv64_shl1_eq hSLBv (Nat.lt_trans (Nat.mul_comm 2 sliceLen ▸ hSl2_16) (by decide)),
+              Nat.mul_comm, bv64_ofNat_toNat_lt (Nat.lt_trans hSl2_16 (by decide))])
+        rw [hL, hS, bv64_pack_or_shl (hi := lo) (lo := sliceLen * 2) (k := 16) hSl2_16 hPkG64,
+          Nat.add_zero]
       refine stepCall (fun (rgo, ()) m3 => m = m3 ∧
-          (rgo = 1#64 → ∀ j < sliceLen,
-            let ol := (readWords goldBs offLaneOutsG nCut).getD (lo + j) 0
-            let mo := mapLaneToBvpLit nPi piToBvp laneGToBvp ol
-            (ol >>> 1).toNat < nPi + 1 + nLaneG ∧ mo ≠ mulCutLinkUnmapped ∧
-            mo.toNat = bvpOutNode bvpBs (10 + 2 * nVars) nCore sliceLen 0 j))
+          (rgo = 1#64 → LaneOutsBody bvpBs goldBs witBs (witCur.toNat + nVars)
+            (witCur.toNat + nVars + nPi) lo sliceLen 0))
         (hLo _ m _ X ?_) ?_
       · dsimp only [vals, Arg.val]
         exact ⟨bvpBs, goldBs, witBs, Rb, Rg, Rw, lo, sliceLen, 0,
           hSL1, hSLM, Nat.zero_le 1, hLoHi, hPkG, h32, h24G,
           hPiM, hCutM, hOutG, hTgtG, hLaneG, hNV, hNN, hNMin,
-          by omega, hB64, hGL, hG64, by rw [hOffP]; omega, by rw [hOffMG]; omega, hW64,
+          hBLn, hB64, hGL, hG64, by rw [hOffP]; exact hWP, by rw [hOffMG]; exact hWLG, hW64,
           hmB, hmG, hmW, fun rc hrc => ⟨rfl, by rw [hOffP, hOffMG] at hrc; exact hrc⟩⟩
       · rintro ⟨rgo, ⟨⟩⟩ m3 ⟨rfl, hRgo⟩; qbe_dsimp
         refine ⟨fun hRgo1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
         have hGOuts := hRgo (of_decide_eq_true hRgo1)
         refine stepCall (fun (rig, ()) m4 => m = m4 ∧
-            (rig = 1#64 → ∀ i < nLaneI,
-              let tl := laneIToBvp.getD i mulCutLinkUnmapped
-              tl ≠ mulCutLinkUnmapped →
-                let (la, lb) := (readAndPairs implBs offLaneI nLaneI).getD i (0, 0)
-                let ma := mapLaneToBvpLit nPi piToBvp laneIToBvp la
-                let mb := mapLaneToBvpLit nPi piToBvp laneIToBvp lb
-                tl.toNat < nCore ∧ (la >>> 1).toNat < nPi + 1 + i ∧
-                (lb >>> 1).toNat < nPi + 1 + i ∧
-                ma ≠ mulCutLinkUnmapped ∧ mb ≠ mulCutLinkUnmapped ∧
-                bvpGateMatch bvpBs (10 + 2 * nVars) nCore ma mb tl = true))
+            (rig = 1#64 → LaneGatesBody bvpBs implBs witBs (witCur.toNat + nVars)
+              (witCur.toNat + nVars + nPi + nLaneG) nCore))
           (hLg _ m _ X ?_) ?_
         · dsimp only [vals, Arg.val]
           exact ⟨bvpBs, implBs, witBs, Rb, Ri, Rw, h32, h24I,
-            by rw [hIPi]; exact hPiM, hOutI, hTgtI, hLaneI, hNV, by rw [hNCBv]; omega,
-            by rw [hNCBv]; omega, hB64, by omega, hI64,
-            by rw [hOffP, hIPi]; omega, by rw [hOffMI]; omega, hW64, hmB, hmI, hmW,
-            fun rc hrc => ⟨rfl, by rw [hOffP, hOffMI, hNCBv, hIPi] at hrc; exact hrc⟩⟩
+            by rw [hIPi]; exact hPiM, hOutI, hTgtI, hLaneI, hNV, by rw [hNCBv]; exact hNCM,
+            by rw [hNCBv]; exact hBLc, hB64, hILg, hI64,
+            by rw [hOffP, hIPi]; exact hWP, by rw [hOffMI]; exact hWLI, hW64, hmB, hmI, hmW,
+            fun rc hrc => ⟨rfl, by rw [hOffP, hOffMI, hNCBv] at hrc; exact hrc⟩⟩
         · rintro ⟨rig, ⟨⟩⟩ m4 ⟨rfl, hRig⟩; qbe_dsimp
           refine ⟨fun hRig1 => ?_, fun _ => hQ 0#64 (fun h => by cases h)⟩
           have hIGates := hRig (of_decide_eq_true hRig1)
           have hPkI : ((((BitVec.ofNat 64 (lo * 65536 + sliceLen) >>> (16 : Nat)) <<<
               (16 : Nat)) ||| (slBv <<< (1 : Nat))) ||| 1) =
               BitVec.ofNat 64 (lo * 65536 + sliceLen * 2 + 1) := by
-            have hEv : lo * 65536 + sliceLen * 2 + 0 = 2 * (lo * 32768 + sliceLen) := by omega
+            have hEv : lo * 65536 + sliceLen * 2 + 0 = 2 * (lo * 32768 + sliceLen) := by
+              rw [Nat.add_zero, Nat.mul_add, ← Nat.mul_assoc, Nat.mul_comm 2 lo, Nat.mul_assoc,
+                Nat.mul_comm 2 sliceLen]
             rw [hPkG, hEv]
-            exact (bv64_even_or_one (n := lo * 32768 + sliceLen) (by omega)).trans
-              (congrArg (BitVec.ofNat 64) (by omega))
+            exact (bv64_even_or_one (n := lo * 32768 + sliceLen) hPkI64).trans
+              (congrArg (BitVec.ofNat 64) (by rw [← hEv, Nat.add_zero]))
           refine stepCall (fun (rio, ()) m5 => m = m5 ∧
-              (rio = 1#64 → ∀ j < sliceLen,
-                let ol := (readWords implBs offLaneOutsI nCut).getD (lo + j) 0
-                let mo := mapLaneToBvpLit nPi piToBvp laneIToBvp ol
-                (ol >>> 1).toNat < nPi + 1 + nLaneI ∧ mo ≠ mulCutLinkUnmapped ∧
-                mo.toNat = bvpOutNode bvpBs (10 + 2 * nVars) nCore sliceLen 1 j))
+              (rio = 1#64 → LaneOutsBody bvpBs implBs witBs (witCur.toNat + nVars)
+                (witCur.toNat + nVars + nPi + nLaneG) lo sliceLen 1))
             (hLo _ m _ X ?_) ?_
           · dsimp only [vals, Arg.val]
             exact ⟨bvpBs, implBs, witBs, Rb, Ri, Rw, lo, sliceLen, 1,
               hSL1, hSLM, Nat.le_refl 1, by rw [hICut]; exact hLoHi, hPkI, h32, h24I,
               by rw [hIPi]; exact hPiM, by rw [hICut]; exact hCutM, hOutI, hTgtI, hLaneI,
-              hNV, hNN, hNMin, by omega, hB64, by rw [hICut]; exact hIL, hI64,
-              by rw [hOffP, hIPi]; omega, by rw [hOffMI]; omega, hW64, hmB, hmI, hmW,
-              fun rc hrc => ⟨rfl, by rw [hOffP, hOffMI, hIPi, hICut] at hrc; exact hrc⟩⟩
+              hNV, hNN, hNMin, hBLn, hB64, by rw [hICut]; exact hIL, hI64,
+              by rw [hOffP, hIPi]; exact hWP, by rw [hOffMI]; exact hWLI, hW64, hmB, hmI, hmW,
+              fun rc hrc => ⟨rfl, by rw [hOffP, hOffMI] at hrc; exact hrc⟩⟩
           · rintro ⟨rio, ⟨⟩⟩ m5 ⟨rfl, hRio⟩; qbe_dsimp
             refine hQ rio fun h1 => ?_
             have hIOuts := hRio h1
+            dsimp only [LaneGatesBody, LaneOutsBody] at hGGates hGOuts hIGates hIOuts
+            rw [hIPi] at hIGates hIOuts; rw [hICut] at hIOuts
             refine ⟨hPiOk, ?_, ?_⟩
             · exact ⟨rfl, by simp [readWords, readAndPairs],
                 by simp [readWords]; exact hLoHi,
