@@ -30,7 +30,6 @@ shadow invariants over live `CoreBusStep`:
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 public section
 
@@ -49,6 +48,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
 /-! ## 1. O(N) Fetch/Decomp/ICache/Stages View (`FetchStageViewAt`) -/
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- O(N) DAG-preserving view of `stepCpuAclk` exposing exact `Fetch`, `Decomp`, `ICache`,
 `StageRegs`, `WbCommit`, `FourStageArb`, and `JumpArb` equations simultaneously. -/
 structure FetchStageViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
@@ -201,6 +201,29 @@ structure FetchStageViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
 abbrev FetchStageView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
   FetchStageViewAt st inp (cpuAclkStepFn st inp).1
 
+private theorem coreWbCommit_eq_eval (st : CpuAclkState.interp) :
+    let dcWbV := ((cpuStages st).2.2.1.1 &&& (cpuStages st).2.2.1.2.2.2.1.2.2.2.1) |||
+      (cpuStages st).2.2.2.1.2.1
+    let axiO := DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st)
+    let dcC := DataCache.dcacheWbCombMod.eval (cpuDCache st, dcWbV,
+      (cpuStages st).2.2.1.2.2.2.2.2.1, axiO.1, axiO.2.1.1, axiO.2.1.2.2.1, axiO.2.1.2.1, ())
+    coreWbCommit st = PipeArb.wbCommitEval.eval ((cpuStages st).2.2.1.1,
+      (cpuStages st).2.2.1.2.2.2.1.2.2.2.1, (cpuStages st).2.2.2.1.2.1,
+      (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.1,
+      dcC.1.2.2.2.2.2.2.2.2.2.2.1, dcC.1.2.2.2.1, dcC.1.2.2.2.2.2.2.2.2.1,
+      dcC.1.2.2.2.2.2.2.1, dcC.1.2.2.2.2.2.2.2.1, ()) := by
+  rcases st with ⟨ft, dec, ⟨ex, mem, ⟨w1, w2, w3, ⟨c1, c2, c3, c4, c5, c6, c7, ⟨⟩⟩, w5, w6, ⟨⟩⟩,
+    ⟨p1, p2, ⟨⟩⟩, ⟨⟩⟩, rf, md, aes, csr, mmu, ic, dc, axi, ⟨⟩⟩
+  unfold coreWbCommit
+  dsimp only [QPath.get, QType.structGetAt, cpuStages, cpuDCache, cpuDbusAxi]
+  apply congrArg PipeArb.wbCommitEval.eval
+  generalize DbusAxi.dbusAxiFullOut.eval axi = ao
+  rcases ao with ⟨ao1, ⟨ao21, ao221, ao2221, ao22221, ⟨⟩⟩, _⟩
+  dsimp only [QType.structGetAt]
+  generalize DataCache.dcacheWbCombMod.eval
+    (dc, (w1 &&& c4) ||| p2, w6, ao1, ao21, ao2221, ao221, ()) = dcC
+  rcases dcC with ⟨⟨d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, ⟨⟩⟩, _⟩; rfl
+
 theorem stepCpuAclk_fetchStageView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     Nonempty (FetchStageView st inp) := by
   obtain ⟨c⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
@@ -263,7 +286,8 @@ theorem stepCpuAclk_fetchStageView (st : CpuAclkState.interp) (inp : CpuAclkIn.i
       by rw [hCsrEIn], by rw [hCsrEIn], hMmuComb,
       by rw [hMmuLIn], by rw [hMmuLIn], hIcMmu⟩,
     hLookup := ⟨hIcRes, hIbusCls, hStitch, hDec,
-      by rw [hWbCommit, hDcComb, hAxiOut, hDcWbV]; rfl, hWbCommit⟩,
+      by rw [coreWbCommit_eq_eval st, ← hAxiOut, ← hDcWbV, ← hDcComb]; exact hWbCommit,
+      hWbCommit⟩,
     hArbJmp := ⟨hArbOut, hJmpOut, hDecFln,
       by rw [hArbDet], by rw [hArbDet], by rw [hArbDet], by rw [hArbDet],
       hExQuiet, by rw [hArbDet], by rw [hArbDet], by rw [hArbDet], by rw [hArbDet],
@@ -582,7 +606,65 @@ private theorem fetchNext_bareMMode_projs (fc : Fetch.FetchState.interp) (rv : B
     simp [hs, hi, hf, hr, hj]
     all_goals rfl
 
-set_option maxHeartbeats 800000 in
+private theorem rv32Decode_eval_eq (ins : BitVec 32) :
+    Decode.rv32Decode.eval ins = DecodeSpecs.rv32DecodeEval ins := by
+  dsimp only [QCombModule.eval, Decode.rv32Decode, mkCombE, QFns.interp,
+    DecodeSpecs.rv32DecodeEval]
+
+private theorem csrTrapEarly_projs (eIn : CsrTrap.CsrTrapEarlyIn.interp) :
+    let out := CsrTrap.csrTrapEarlyMod.eval eIn
+    out.2.1.1.1 = eIn.1.1.2.2.1.1 ∧
+    (eIn.1.2.1.2.2.1.2.2.2.1 = 0#1 → eIn.1.2.1.1.1 = 0#1 → out.2.2.2.2.2.2.2.1.2.2.1 = 0#1) ∧
+    ((eIn.2.2.2.2.1.1 = 0#1 ∨ eIn.2.2.2.2.1.2.2.2.1 = EnvCtrl.none.toQ) →
+      out.2.2.2.2.2.2.2.1.2.2.2.2.2.1 = 0#1) := by
+  refine ⟨rfl, fun hHad hPi => ?_, fun hWb => ?_⟩
+  · change (eIn.1.2.1.2.2.1.2.2.2.1 ||| ((eIn.1.2.1.1.1 &&& _) &&& _)) = 0#1
+    rw [hHad, hPi]; simp
+  · change (eIn.2.2.2.2.1.1 &&&
+      BitVec.ofBool (asBv3 eIn.2.2.2.2.1.2.2.2.1 == EnvCtrl.xret.toQ)) = 0#1
+    rcases hWb with h0 | hN
+    · rw [h0]; simp
+    · have hN' : asBv3 eIn.2.2.2.2.1.2.2.2.1 = EnvCtrl.none.toQ := hN
+      rw [hN']; simp [EnvCtrl.toQ]
+
+private theorem ibusRspClass_miss (err : BitVec 1) :
+    let r := (Fetch.ibusRspClass (var := QType.interp) (fn := QType.interpFn)
+      (.var 1#1) (.var 0#1) (.var 0#1) (.var 1#1) (.var err)).interp
+    r.2.2.1 = 0#1 ∧ r.1 = 1#1 ∧ r.2.1 = 1#1 ∧ r.2.2.2.1 = 0#1 := by
+  rcases bv1_cases err with rfl | rfl <;> decide
+
+private theorem envCtrl_eq_none_of_ofQ (x : BitVec 3) (hx : EnvCtrl.ofQ x = .none) :
+    x = EnvCtrl.none.toQ := by
+  rcases bv3_cases x with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    first | rfl | exact absurd hx (by decide)
+
+private theorem jumpSel_eq_ofQ (bc : BitVec 2) (a b : BitVec 32) :
+    (if (BitVec.ofBool (asBv2 bc == BranchCtrl.jal.toQ) != 0#1) = true then a else b) =
+    (if BranchCtrl.ofQ bc = BranchCtrl.jal then a else b) := by
+  rcases bv2_cases bc with rfl | rfl | rfl | rfl <;> rfl
+
+private theorem icacheLookup_fault_projs (ic : ICache.ICacheState.interp) (fl : BitVec 1)
+    (pc : BitVec 32) (mmu : ICache.ICacheMmuLatch.interp) (rd : QVec (BitVec 64) 4)
+    (td : QVec (BitVec 22) 4) :
+    let res := evalQFns ICache.icacheLookupFn (ic, fl, pc, mmu, rd, td, ())
+    let flt := (Mmu.itlbFault (var := QType.interp) (fn := QType.interpFn)
+      (.var qget(ic.decode.mmu.tlb.isPaging)) (.var qget(ic.decode.mmu.tlb.allowExec))
+      (.var qget(ic.decode.mmu.tlb.exception)) (.var qget(ic.decode.mmu.tlb.refilling))
+      (.var qget(ic.decode.hitError))).interp
+    res.2.2.2.2.2.1 = qget(ic.decode.mmu.tlb.refilling) ∧
+    res.2.2.2.2.1 = flt.2.1 ∧ res.2.2.2.2.2.2.1 = flt.2.2.1 :=
+  ⟨rfl, rfl, rfl⟩
+
+private theorem qDecompStep_decodePc_eq (dc : Fetch.DecompState.interp) (rv : BitVec 32)
+    (dIn : Fetch.DecompStepIn.interp) :
+    (Fetch.DecompStateRec.ofQ (Fetch.qDecompStep.stepFn dc (0#1, rv, dIn, ())).1).decodePc =
+      if ((dIn.2.2.2.2.2.1 &&& (BitVec.ofBool (dIn.2.1 == 0#1) ||| dIn.2.2.1)) != 0#1) = true
+      then dIn.2.2.2.2.2.2.1
+      else if ((dIn.2.2.2.2.1 &&&
+        BitVec.ofBool (dIn.2.2.2.2.2.2.2.2.2.2.2.2.1 == 0#1)) != 0#1) = true
+      then dc.1 + (if (dIn.2.2.2.2.2.2.2.2.2.2.2.2.2.1 != 0#1) = true then 2#32 else 4#32)
+      else dc.1 := rfl
+
 theorem fetchStageView_wave123
     {img : ByteArray} {baseAddr : BitVec 32}
     {s s' : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState}
@@ -656,20 +738,11 @@ theorem fetchStageView_wave123
         left; rcases bv1_cases (cpuStages s.1).2.2.1.1 with h0 | h1; exact h0
         have := hFull.pipe.wbPresence.mpr h1; simp [hWG] at this
       | some w => right; exact (hFull.pipe.stageSpec.wbSpec w hWG).ctrlMatch.1
-    have hHad0 : (cpuCsrTrap s.1).2.1.2.2.1.2.2.2.1 = 0#1 := hFull.pipe.bareMMode.hadExcZero
-    have hPi0 : (cpuCsrTrap s.1).2.1.1.1 = 0#1 := hFull.pipe.bareMMode.pendingIrqZero
-    refine ⟨?_, ?_⟩
-    · rw [v.hCsrMmu.2.2.1]
-      change (v.csrEIn.1.2.1.2.2.1.2.2.2.1 ||| ((v.csrEIn.1.2.1.1.1 &&& _) &&& _)) = 0#1
-      rw [v.hCsrMmu.2.2.2.1, hHad0, hPi0]; simp
-    · rw [v.hCsrMmu.2.2.1]
-      change (v.csrEIn.2.2.2.2.1.1 &&&
-        BitVec.ofBool (asBv3 v.csrEIn.2.2.2.2.1.2.2.2.1 == EnvCtrl.xret.toQ)) = 0#1
-      rcases hWbEnv0 with h0 | hNone
-      · rw [v.hCsrMmu.2.2.2.2.1, h0]; simp
-      · rw [v.hCsrMmu.2.2.2.2.1]
-        have hN : asBv3 (cpuStages s.1).2.2.1.2.2.2.1.1 = EnvCtrl.none.toQ := hNone
-        rw [hN]; simp [EnvCtrl.toQ]
+    have hP := csrTrapEarly_projs v.csrEIn
+    rw [v.hCsrMmu.2.2.1]
+    exact ⟨hP.2.1 (by rw [v.hCsrMmu.2.2.2.1]; exact hFull.pipe.bareMMode.hadExcZero)
+        (by rw [v.hCsrMmu.2.2.2.1]; exact hFull.pipe.bareMMode.pendingIrqZero),
+      hP.2.2 (by rw [v.hCsrMmu.2.2.2.2.1]; exact hWbEnv0)⟩
   have hExFl := v.hArbJmp.2.2.2.2.2.2.2.1 (by
     cases hEG : g.exG with
     | none =>
@@ -688,11 +761,7 @@ theorem fetchStageView_wave123
                .none := hBare.2.2.2.2.2.2.2.2.1
            dsimp only [StageRegs.ExCtrlRec.ofQ, StageRegs.MemCtrlRec.ofQ, StageRegs.WbCtrlRec.ofQ,
              Decode.Rv32DecodedRec.ofQ, Decode.DecodedCtrlRec.ofQ] at hE ⊢
-           have hRaw : ∀ x : BitVec 3, EnvCtrl.ofQ x = .none → x = EnvCtrl.none.toQ :=
-             fun x hx => by
-             rcases bv3_cases x with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-               first | rfl | exact absurd hx (by decide)
-           exact hRaw _ hE⟩)
+           exact envCtrl_eq_none_of_ofQ _ hE⟩)
   have hIcMissEq : v.icRes.2.2.2.1 = BitVec.ofBool (qget(icD.hitValid) == 0#1) := by
     rw [v.hLookup.1]; rfl
   have hIcDataEq : v.icRes.2.2.1 = qget(icD.fetchData) := by rw [v.hLookup.1]; rfl
@@ -706,45 +775,22 @@ theorem fetchStageView_wave123
       refine ⟨?_, ?_, ?_, ?_⟩ <;> (change (0#1 &&& _) = _; simp)
     · have hS1' : (cpuFetch s.1).2.2.2.2.1 = 1#1 := hS1
       have hTlb := hFull.pipe.bareMMode.icDecTlbBypass hS1
-      have hRef0 : v.icRes.2.2.2.2.2.1 = 0#1 := by rw [v.hLookup.1]; exact hTlb.2.2.2
+      have hIcF := icacheLookup_fault_projs (cpuICache s.1) 0#1 (cpuFetch s.1).2.2.1 v.icMmu
+        effIn.2.2.2.2.2.1.1 effIn.2.2.2.2.2.1.2.1
+      rw [← v.hLookup.1] at hIcF
+      have hRef0 : v.icRes.2.2.2.2.2.1 = 0#1 := hIcF.1.trans hTlb.2.2.2
       have hFlt1 : v.icRes.2.2.2.2.1 = (Mmu.itlbFault (var := QType.interp) (fn := QType.interpFn)
           (.var 0#1) (.var 1#1) (.var 0#1) (.var 0#1) (.var qget(icD.hitError))).interp.2.1 := by
-        rw [v.hLookup.1]
-        change (Mmu.itlbFault (var := QType.interp) (fn := QType.interpFn)
-          (.var qget((cpuICache s.1) .decode.mmu.tlb.isPaging))
-          (.var qget((cpuICache s.1) .decode.mmu.tlb.allowExec))
-          (.var qget((cpuICache s.1) .decode.mmu.tlb.exception))
-          (.var qget((cpuICache s.1) .decode.mmu.tlb.refilling))
-          (.var qget((cpuICache s.1) .decode.hitError))).interp.2.1 = _
-        rw [hTlb.1, hTlb.2.1, hTlb.2.2.1, hTlb.2.2.2]; rfl
+        rw [hIcF.2.1, hTlb.1, hTlb.2.1, hTlb.2.2.1, hTlb.2.2.2]; rfl
       have hFlt2 : v.icRes.2.2.2.2.2.2.1 = (Mmu.itlbFault (var := QType.interp)
           (fn := QType.interpFn) (.var 0#1) (.var 1#1) (.var 0#1) (.var 0#1)
           (.var qget(icD.hitError))).interp.2.2.1 := by
-        rw [v.hLookup.1]
-        change (Mmu.itlbFault (var := QType.interp) (fn := QType.interpFn)
-          (.var qget((cpuICache s.1) .decode.mmu.tlb.isPaging))
-          (.var qget((cpuICache s.1) .decode.mmu.tlb.allowExec))
-          (.var qget((cpuICache s.1) .decode.mmu.tlb.exception))
-          (.var qget((cpuICache s.1) .decode.mmu.tlb.refilling))
-          (.var qget((cpuICache s.1) .decode.hitError))).interp.2.2.1 = _
-        rw [hTlb.1, hTlb.2.1, hTlb.2.2.1, hTlb.2.2.2]; rfl
+        rw [hIcF.2.2, hTlb.1, hTlb.2.1, hTlb.2.2.1, hTlb.2.2.2]; rfl
       rcases bv1_cases qget(icD.hitValid) with hH0 | hH1
       · have hM1 : v.icRes.2.2.2.1 = 1#1 := by rw [hIcMissEq, hH0]; decide
         have hExc0 : v.icRes.2.2.2.2.2.2.1 = 0#1 := by rw [hFlt2]; exact (itlbFault_bypass_zero _).1
         rw [v.hLookup.2.1, hS1', hS1, hH0, hRef0, hM1, hExc0]
-        refine ⟨?_, ?_, ?_, ?_⟩
-        · dsimp only [Fetch.ibusRspClass, Fetch.IbusRspOut, Fetch.IbusRspOutRec.qtype,
-            QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.upd, QType.structUpdAt,
-            QType.default, QType.defaultStruct]; simp
-        · dsimp only [Fetch.ibusRspClass, Fetch.IbusRspOut, Fetch.IbusRspOutRec.qtype,
-            QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.upd, QType.structUpdAt,
-            QType.default, QType.defaultStruct]; simp [bv1_one_or]
-        · dsimp only [Fetch.ibusRspClass, Fetch.IbusRspOut, Fetch.IbusRspOutRec.qtype,
-            QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.upd, QType.structUpdAt,
-            QType.default, QType.defaultStruct]; simp
-        · dsimp only [Fetch.ibusRspClass, Fetch.IbusRspOut, Fetch.IbusRspOutRec.qtype,
-            QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.upd, QType.structUpdAt,
-            QType.default, QType.defaultStruct]; simp [bv1_one_or]
+        exact ibusRspClass_miss v.icRes.2.2.2.2.1
       · have hM0 : v.icRes.2.2.2.1 = 0#1 := by rw [hIcMissEq, hH1]; decide
         have hHe0 : qget(icD.hitError) = 0#1 :=
           (hFull.pipe.icacheCoherent.decodeLatchCoherent hS1 hH1).1
@@ -778,7 +824,7 @@ theorem fetchStageView_wave123
     have hSw1 := hSw.2.2 hInV1 hBare.1
     have hDataEq : v.stitch.2.2.2.2.2.2.2.1 = qget(icD.fetchData) := by rw [hSEq]; exact hSw1.2.2.2
     refine ⟨by rw [hSEq]; exact hSw1.2.1, by rw [hSEq]; exact hSw1.2.2.1, hDataEq, ?_⟩
-    rw [v.hLookup.2.2.2.1, hDataEq]; exact hBare.2.1
+    rw [v.hLookup.2.2.2.1, hDataEq, rv32Decode_eval_eq]; exact hBare.2.1
   rcases v.hArbJmp with ⟨hArbEq, hJmpEq, hDFDef, hADecV, hADecFl, hADecFn, hADecSR, _, hAExHO,
     hAMemHI, hAMemHO, hAMemFl, hAMemFn, hAMemSR, hAWbHI, hAWbHO, hAWbFl, hAWbFn, hAWbSR,
     hJmp1, hJmp2, hJmp3, hJmp5V, hJmp5P⟩
@@ -849,16 +895,13 @@ theorem fetchStageView_wave123
         have hData := (hStitchEqs.2.2 hDV1).2.2.1
         have hBt := hBtfnAl hS2 hHv; unfold btfnPredNextPc at hBt; dsimp only at hBt
         have hDecEq : v.dec = DecodeSpecs.rv32DecodeEval qget(icD.fetchData) := by
-          rw [v.hLookup.2.2.2.1, hData]; rfl
-        have hPr1' : (Decode.Rv32DecodedRec.ofQ
-            (DecodeSpecs.rv32DecodeEval qget(icD.fetchData))).ctrl.predBranched = 1#1 := by
+          rw [v.hLookup.2.2.2.1, hData, rv32Decode_eval_eq]
+        rw [hData, hDecEq]
+        generalize DecodeSpecs.rv32DecodeEval qget(icD.fetchData) = d at hBt hDecEq ⊢
+        have hPr1' : (Decode.Rv32DecodedRec.ofQ d).ctrl.predBranched = 1#1 := by
           rw [← hDecEq]; exact hPr1
-        rw [hPr1'] at hBt; simp only [↓reduceIte] at hBt; rw [hData, hDecEq]
-        have hJmpSel : ∀ (bc : BitVec 2) (a b : BitVec 32),
-            (if (BitVec.ofBool (asBv2 bc == BranchCtrl.jal.toQ) != 0#1) = true then a else b) =
-            (if BranchCtrl.ofQ bc = BranchCtrl.jal then a else b) := fun bc _ _ => by
-          rcases bv2_cases bc with rfl | rfl | rfl | rfl <;> rfl
-        have hEqOff := hJmpSel (DecodeSpecs.rv32DecodeEval qget(icD.fetchData)).2.2.2.1.2.2.1
+        rw [hPr1'] at hBt; simp only [↓reduceIte] at hBt
+        have hEqOff := jumpSel_eq_ofQ d.2.2.2.1.2.2.1
           (AluBranchShift.immJ (var := QType.interp) (fn := QType.interpFn)
             (.var (qget(icD.fetchData).extractLsb' 7 25))).interp
           (AluBranchShift.immB (var := QType.interp) (fn := QType.interpFn)
@@ -900,7 +943,8 @@ theorem fetchStageView_wave123
       else if ft.inc = 1#1 then ft.pcReg + 4#32 else ft.pcReg := by
     rw [hPcSelDef, hFInT2,
       show (cpuDecomp s.1).2.2.2.2.2.1 = 0#1 from hFull.pipe.bareMMode.decompThrow2Zero]
-    exact nextPc_bareMMode_eq ft.pcReg ft.s2Pc v.jumpOut.2.1 ft.inc v.ibusCls.2.1 v.jumpOut.1
+    exact nextPc_bareMMode_eq (cpuFetch s.1).2.2.1 (cpuFetch s.1).2.2.2.2.2.1 v.jumpOut.2.1
+      (cpuFetch s.1).2.1 v.ibusCls.2.1 v.jumpOut.1
       hFull.pipe.bareMMode.pcRegAligned hFull.pipe.bareMMode.s2PcAligned
   have hPcSelLo0 : BitVec.cast (by decide : 31 + 1 = 32) (v.pcSel.extractLsb' 1 31 ++ 0#1) =
       v.pcSel := by
@@ -951,17 +995,8 @@ theorem fetchStageView_wave123
       else if (v.arbOut.1.2.2.2.2.2.1 != 0#1) = true then
         (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc + 4#32
       else (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc := by
-    have hVal : (Fetch.DecompStateRec.ofQ
-        (Fetch.qDecompStep.stepFn (cpuDecomp s.1) (0#1, effIn.2.1, v.dIn, ())).1).decodePc =
-        if ((v.dIn.2.2.2.2.2.1 &&& (BitVec.ofBool (v.dIn.2.1 == 0#1) ||| v.dIn.2.2.1)) != 0#1)
-          = true then v.dIn.2.2.2.2.2.2.1
-        else if ((v.dIn.2.2.2.2.1 &&&
-          BitVec.ofBool (v.dIn.2.2.2.2.2.2.2.2.2.2.2.2.1 == 0#1)) != 0#1) = true
-        then (cpuDecomp s.1).1 +
-          (if (v.dIn.2.2.2.2.2.2.2.2.2.2.2.2.2.1 != 0#1) = true then 2#32 else 4#32)
-        else (cpuDecomp s.1).1 := rfl
-    rw [hDecStep, hRst0, hVal, hDInDSt, hDInDRem, hDInDFire, hDInJV, hDInJP, hDInInj, hDInRvc,
-      hStitchEqs.2.1]
+    rw [hDecStep, hRst0, qDecompStep_decodePc_eq, hDInDSt, hDInDRem, hDInDFire, hDInJV, hDInJP,
+      hDInInj, hDInRvc, hStitchEqs.2.1]
     simp only [show BitVec.ofBool (0#1 == 0#1) = 1#1 by decide, bv1_and_one]
     rcases bv1_cases v.arbOut.1.2.2.2.2.2.1 with hF0 | hF1
     · simp [hF0]; rfl
@@ -980,9 +1015,9 @@ theorem fetchStageView_wave123
   have hIcMmuAddr : BitVec.cast (by decide : 20 + 12 = 32)
       (qget(v.icMmu.tlb.ppn) ++ qget(v.icMmu.pageOff)) = ft.pcReg := by
     have hSatp0 : v.mmuLIn.2.1.1 = 0#1 := by
-      rw [v.hCsrMmu.2.2.2.2.2.2.1, v.hCsrMmu.2.2.1]
-      have hEq : (CsrTrap.csrTrapEarlyMod.eval v.csrEIn).2.1.1.1 = v.csrEIn.1.1.2.2.1.1 := rfl
-      rw [hEq, v.hCsrMmu.2.2.2.1]; exact hFull.pipe.bareMMode.satpBare
+      rw [v.hCsrMmu.2.2.2.2.2.2.1, v.hCsrMmu.2.2.1, (csrTrapEarly_projs v.csrEIn).1,
+        v.hCsrMmu.2.2.2.1]
+      exact hFull.pipe.bareMMode.satpBare
     have hPpn : v.mmuRes.1.2.2.2.2.1 = ft.pcReg.extractLsb' 12 20 := by
       rw [v.hCsrMmu.2.2.2.2.2.1, mmuLookup_itlb_paddrHi_of_satpBare v.mmuLIn hSatp0,
         v.hCsrMmu.2.2.2.2.2.2.2.1]; rfl
@@ -1030,7 +1065,7 @@ private theorem fetchPcLockstepInv_preserve
     have hDV1 : v.stitch.2.2.2.2.2.1 = 1#1 := by rw [w.stitchEqs.1, hS2, hHv]; decide
     have hData := (w.stitchEqs.2.2 hDV1).2.2.1
     have hPr' : v.dec.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 1#1 := by
-      rw [v.hLookup.2.2.2.1, hData]; exact hPr
+      rw [v.hLookup.2.2.2.1, hData, rv32Decode_eval_eq]; exact hPr
     rw [hDV1, hPr'] at hFln0; exact absurd hFln0 (by decide)
   rcases bv1_cases v.jumpOut.1 with hJ0 | hJ1
   · have hNP : ¬decPredActive s := hNotPredOfJump0 hJ0
@@ -1161,7 +1196,7 @@ private theorem fetchPcLockstepInv_preserve
           ?_⟩
         have hData := (w.stitchEqs.2.2 hDV1).2.2.1
         have hDecEq : v.dec = DecodeSpecs.rv32DecodeEval v.stitch.2.2.2.2.2.2.2.1 :=
-          v.hLookup.2.2.2.1
+          v.hLookup.2.2.2.1.trans (rv32Decode_eval_eq _)
         change (Decode.Rv32DecodedRec.ofQ
           (DecodeSpecs.rv32DecodeEval qget(icD'.fetchData))).ctrl.predBranched = 1#1
         rw [hIcD'Eq, ← hData, ← hDecEq]; exact hPr1
@@ -1252,7 +1287,6 @@ private theorem stageRegsNext_pc_projs (ps : StageRegs.PipeStagesState.interp)
     rcases bv1_cases wS with rfl | rfl <;> simp
     all_goals rfl
 
-set_option maxHeartbeats 800000 in
 private theorem specDecodeBoundInv_and_stagePcs_preserve
     {img : ByteArray} {baseAddr : BitVec 32}
     {s s' : CoreBridge.CoreWithRams} {env env' : Bao1xBusEnvState}
@@ -1436,7 +1470,7 @@ private theorem specDecodeBoundInv_and_stagePcs_preserve
           rw [w.decFlnEq, hDV1, bv1_one_and] at hDF0
           have hData := (w.stitchEqs.2.2 hDV1).2.2.1
           have hDecEq : v.dec = DecodeSpecs.rv32DecodeEval v.stitch.2.2.2.2.2.2.2.1 :=
-            v.hLookup.2.2.2.1
+            v.hLookup.2.2.2.1.trans (rv32Decode_eval_eq _)
           change
             (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval e'.inst)).ctrl.predBranched =
             0#1
