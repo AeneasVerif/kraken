@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_presets
+public import LeanQbe.T.Examples.Kissat.Spec.Config
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Src.Config

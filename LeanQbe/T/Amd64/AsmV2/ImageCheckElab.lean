@@ -30,7 +30,7 @@ open Lean Meta Elab Command
 open LeanQbe.T.Native LeanQbe.T.AsmV2.ImageCheckElabCore
 
 /-- One directive of the program, as laid out by the elaborator. -/
-private structure Item where
+structure X64SketchItem where
   kind : Nat
   isInstr : Bool
   pc : Nat
@@ -39,47 +39,118 @@ private structure Item where
   val : Nat
   name : String
   ins : Lean.Expr
+  deriving Inhabited
 
 /-- Pass 1: reduce `dirSketch` on every directive and lay the program out from `(pc0, br0)`. -/
-private def sketchProgram (rcE progE : Lean.Expr) (pc0 : Nat := 0) (br0 : Nat := 0) :
-    MetaM (Array Item × Nat × Nat) := do
-  let mut cur ← kwhnf "x64_native_image" progE
-  let mut items : Array Item := #[]
+def sketchProgram (rcE progE : Lean.Expr) (pc0 : Nat := 0) (br0 : Nat := 0) :
+    MetaM (Array X64SketchItem × Nat × Nat) := do
+  let rawDs ← exprListOf "x64_native_image" "program" progE
+  let mut ds : Array Lean.Expr := Array.mkEmpty rawDs.size
+  let mut needIdx : Array Nat := #[]
+  let mut needEs : Array Lean.Expr := #[]
+  for i in [0:rawDs.size] do
+    let d0 := rawDs[i]!.consumeMData
+    ds := ds.push d0
+    unless d0.isAppOfArity ``Kraken.Directive.label 3 ||
+        d0.isAppOfArity ``Kraken.Directive.instr 3 do
+      needIdx := needIdx.push i
+      needEs := needEs.push d0
+  if !needEs.isEmpty then
+    let reduced ← parKwhnfBatch "x64_native_image" needEs
+    for k in [0:needIdx.size] do
+      ds := ds.set! needIdx[k]! reduced[k]!
+  let isAllRel32 := rcE.consumeMData.isConstOf ``LeanQbe.T.Asm.RelaxChoices.allRel32
+  if isAllRel32 then
+    let mut skIdx : Array Nat := #[]
+    let mut skReqs : Array Lean.Expr := #[]
+    for i in [0:ds.size] do
+      let d := ds[i]!
+      unless d.isAppOfArity ``Kraken.Directive.label 3 do
+        skIdx := skIdx.push i
+        skReqs := skReqs.push (mkApp3 (mkConst ``dirSketch) rcE (lit 0) d)
+    let skRes ← parKwhnfBatch "x64_native_image" skReqs
+    let mut skVals : Array Nat := Array.replicate ds.size 0
+    let mut tgtIdx : Array Nat := #[]
+    let mut tgtReqs : Array Lean.Expr := #[]
+    for k in [0:skIdx.size] do
+      let i := skIdx[k]!
+      let sk ← natOf "x64_native_image" "directive summary" skRes[k]!
+      skVals := skVals.set! i sk
+      let kind := sk % 8
+      if kind == 3 || kind == 4 || kind == 5 then
+        let d := ds[i]!
+        let ins := if d.isAppOfArity ``Kraken.Directive.instr 3 then d.getArg! 2 else default
+        tgtIdx := tgtIdx.push i
+        tgtReqs := tgtReqs.push
+          (mkApp (mkConst (if kind == 5 then ``ripLabel else ``instrTarget)) ins)
+    let tgtRes ← parKwhnfBatch "x64_native_image" tgtReqs
+    let mut tgtMap : Std.HashMap Nat Lean.Expr := {}
+    for k in [0:tgtIdx.size] do
+      tgtMap := tgtMap.insert tgtIdx[k]! tgtRes[k]!
+    let mut items : Array X64SketchItem := Array.mkEmpty ds.size
+    let mut pc := pc0
+    let mut br := br0
+    for i in [0:ds.size] do
+      let d := ds[i]!
+      let sk := skVals[i]!
+      let kind := sk % 8
+      let v := sk / 8
+      let isInstr := d.isAppOfArity ``Kraken.Directive.instr 3
+      let ins := if isInstr then d.getArg! 2 else default
+      if kind == 0 then
+        unless d.isAppOfArity ``Kraken.Directive.label 3 do
+          throwError "x64_native_image: malformed label directive{indentExpr d}"
+        let name ← strOfExpr "x64_native_image" "label name" (d.getArg! 2)
+        items := items.push { kind, isInstr, pc, br, len := 0, val := 0, name, ins }
+      else if kind == 1 || kind == 2 then
+        let (len, val) := unpackBytes v
+        items := items.push { kind, isInstr, pc, br, len, val, name := "", ins }
+        pc := pc + len
+        if kind == 2 then br := br + 1
+      else if kind == 3 || kind == 4 || kind == 5 then
+        let t := tgtMap[i]!
+        unless t.isAppOfArity ``Option.some 2 do
+          throwError "x64_native_image: cannot find the label referenced by{indentExpr d}"
+        let name ← strOfExpr "x64_native_image" "referenced label" (t.getArg! 1)
+        items := items.push { kind, isInstr, pc, br, len := v, val := 0, name, ins }
+        pc := pc + v
+        if kind == 3 then br := br + 1
+      else
+        throwError "x64_native_image: directive {items.size} is not encodable:{indentExpr d}"
+    return (items, pc, br)
+  let mut items : Array X64SketchItem := Array.mkEmpty ds.size
   let mut pc := pc0
   let mut br := br0
-  while cur.isAppOfArity ``List.cons 3 do
+  for d in ds do
     Core.checkSystem "x64_native_image"
-    let d ← kwhnf "x64_native_image" (cur.getArg! 1)
-    let sk ← natOf "x64_native_image" "directive summary"
-      (mkApp3 (mkConst ``dirSketch) rcE (lit br) d)
-    let kind := sk % 8
-    let v := sk / 8
     let isInstr := d.isAppOfArity ``Kraken.Directive.instr 3
     let ins := if isInstr then d.getArg! 2 else default
-    if kind == 0 then
-      unless d.isAppOfArity ``Kraken.Directive.label 3 do
-        throwError "x64_native_image: malformed label directive{indentExpr d}"
+    if d.isAppOfArity ``Kraken.Directive.label 3 then
       let name ← strOfExpr "x64_native_image" "label name" (d.getArg! 2)
-      items := items.push { kind, isInstr, pc, br, len := 0, val := 0, name, ins }
-    else if kind == 1 || kind == 2 then
-      let (len, val) := unpackBytes v
-      items := items.push { kind, isInstr, pc, br, len, val, name := "", ins }
-      pc := pc + len
-      if kind == 2 then br := br + 1
-    else if kind == 3 || kind == 4 || kind == 5 then
-      let t ← kwhnf "x64_native_image"
-        (mkApp (mkConst (if kind == 5 then ``ripLabel else ``instrTarget)) ins)
-      unless t.isAppOfArity ``Option.some 2 do
-        throwError "x64_native_image: cannot find the label referenced by{indentExpr d}"
-      let name ← strOfExpr "x64_native_image" "referenced label" (t.getArg! 1)
-      items := items.push { kind, isInstr, pc, br, len := v, val := 0, name, ins }
-      pc := pc + v
-      if kind == 3 then br := br + 1
+      items := items.push { kind := 0, isInstr, pc, br, len := 0, val := 0, name, ins }
     else
-      throwError "x64_native_image: directive {items.size} is not encodable:{indentExpr d}"
-    cur ← kwhnf "x64_native_image" (cur.getArg! 2)
-  unless cur.isAppOfArity ``List.nil 1 do
-    throwError "x64_native_image: program does not reduce to a list literal:{indentExpr cur}"
+      let sk ← natOf "x64_native_image" "directive summary"
+        (mkApp3 (mkConst ``dirSketch) rcE (lit br) d)
+      let kind := sk % 8
+      let v := sk / 8
+      if kind == 0 then
+        throwError "x64_native_image: malformed label directive{indentExpr d}"
+      else if kind == 1 || kind == 2 then
+        let (len, val) := unpackBytes v
+        items := items.push { kind, isInstr, pc, br, len, val, name := "", ins }
+        pc := pc + len
+        if kind == 2 then br := br + 1
+      else if kind == 3 || kind == 4 || kind == 5 then
+        let t ← kwhnf "x64_native_image"
+          (mkApp (mkConst (if kind == 5 then ``ripLabel else ``instrTarget)) ins)
+        unless t.isAppOfArity ``Option.some 2 do
+          throwError "x64_native_image: cannot find the label referenced by{indentExpr d}"
+        let name ← strOfExpr "x64_native_image" "referenced label" (t.getArg! 1)
+        items := items.push { kind, isInstr, pc, br, len := v, val := 0, name, ins }
+        pc := pc + v
+        if kind == 3 then br := br + 1
+      else
+        throwError "x64_native_image: directive {items.size} is not encodable:{indentExpr d}"
   return (items, pc, br)
 
 /-- Pack a `List Nat` of 32-bit indices into chained 256-entry `unpackNat32Onto` `Nat` chunks. -/
@@ -180,34 +251,50 @@ private def buildLabelTreeAndEntries (labels : Array (String × Nat))
     entries, entryHints)
 
 /-- Pass 2: resolve label references via `instrBytesAt` and collect bytes, hints, and syms. -/
-private def encodePass2 (rcE : Lean.Expr) (items : Array Item)
+private def encodePass2 (rcE : Lean.Expr) (items : Array X64SketchItem)
     (labels : Array (String × Nat)) (idxOf : Std.HashMap String Nat)
-    (totalBytes startLi : Nat) : MetaM (ByteArray × Array Nat × List Nat × Nat) := do
+    (totalBytes startLi : Nat) (pcBase : Nat := 0) (brBase : Nat := 0) :
+    MetaM (ByteArray × Array Nat × List Nat × Nat) := do
+  let mut encIdx : Array Nat := #[]
+  let mut encHs : Array Nat := #[]
+  let mut encReqs : Array Lean.Expr := #[]
+  for i in [0:items.size] do
+    let it := items[i]!
+    if it.kind ≥ 3 then
+      let some h := idxOf[it.name]?
+        | throwError "x64_native_image: undefined label '{it.name}'"
+      encIdx := encIdx.push i
+      encHs := encHs.push h
+      encReqs := encReqs.push (mkApp5 (mkConst ``instrBytesAt) rcE
+        (lit labels[h - 1]!.2) (lit (pcBase + it.pc)) (lit (brBase + it.br)) it.ins)
+  let encRes ← parKwhnfBatch "x64_native_image" encReqs
+  let mut encMap : Std.HashMap Nat (Nat × Nat) := {}
+  for k in [0:encIdx.size] do
+    let v ← natOf "x64_native_image" "instruction bytes" encRes[k]!
+    encMap := encMap.insert encIdx[k]! (encHs[k]!, v)
   let mut text := ByteArray.emptyWithCapacity totalBytes
   let mut hints : Array Nat := #[]
   let mut syms : List Nat := []
   let mut li := startLi
-  for it in items do
-    Core.checkSystem "x64_native_image"
+  for i in [0:items.size] do
+    let it := items[i]!
     let mut val := it.val
     if it.kind == 0 then
       syms := li :: syms
       li := li + 1
     else if it.kind ≥ 3 then
-      let some h := idxOf[it.name]?
-        | throwError "x64_native_image: undefined label '{it.name}'"
-      let v ← natOf "x64_native_image" "instruction bytes" (mkApp5 (mkConst ``instrBytesAt) rcE
-        (lit labels[h - 1]!.2) (lit it.pc) (lit it.br) it.ins)
+      let (h, v) := encMap[i]!
       let (len, val') := unpackBytes v
       unless v != 0 && len == it.len do
-        throwError "x64_native_image: cannot encode the reference to '{it.name}' at byte {it.pc}"
+        throwError "x64_native_image: cannot encode the reference to '{it.name}' at byte \
+          {pcBase + it.pc}"
       val := val'
       hints := hints.push h
       if it.kind != 5 then syms := h :: syms
     else if it.isInstr then
       hints := hints.push 0
-    for i in [0:it.len] do
-      text := text.push (UInt8.ofNat ((val >>> (8 * i)) % 256))
+    for j in [0:it.len] do
+      text := text.push (UInt8.ofNat ((val >>> (8 * j)) % 256))
   unless text.size == totalBytes do
     throwError "x64_native_image: internal layout error"
   return (text, hints, syms, li)
@@ -248,7 +335,7 @@ def emitX64NativeImage (declNm : Name) (rcE progE exportsE : Lean.Expr) : MetaM 
     (mkConst lenNm) (mkConst entriesNm)
   let checkRhs := mkApp2 (mkConst ``Option.some [.zero]) entriesTy
     (mkApp (mkConst ``ImageWitness.expected) (mkConst witnessNm))
-  addDef witnessNm (mkConst ``ImageWitness) witnessE false
+  addDef witnessNm (mkConst ``ImageWitness) witnessE false (expose := false)
   emitCodeImageDecls (mkConst ``NativeArch.x86_64) declNm (encodeByteArray text) total entriesE
     exportsE
   addEqThm checkNm resTy checkLhs checkRhs
@@ -421,20 +508,20 @@ def emitX64SketchShard (declNm : Name) (rcE progE : Lean.Expr) (br0 : Nat := 0) 
   let hdr := s!"{natToHex byteLen}\t{natToHex brCount}\t{natToHex lbls.size}"
   emitSynMeta declNm (String.intercalate "\n" (hdr :: encodeStrNatLines lbls))
 
-/-- Build global label tree, entries, chunk start coordinates, and sortedness proof from `sks`. -/
-def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat := 1)
-    (emitSorted : Bool := true) : MetaM Unit := do
+/-- Core metadata builder from precomputed `(byteLen, brCount, labels)` chunk sketches. -/
+def emitX64ImgMetaFromSketches (metaNm : Name) (sketches : Array (Nat × Nat × Array (String × Nat)))
+    (exportsE : Lean.Expr) (sortSlices : Nat := 1) (emitSorted : Bool := true)
+    (exposeMeta : Bool := true) (emitStarts : Bool := true) :
+    MetaM (Array (String × Nat) × Std.HashMap String Nat × Array (Nat × Nat × Nat)) := do
   let globals ← strListOf "x64_img_meta" exportsE
-  let skEs ← exprListOf "x64_img_meta" "sketches" sksE
   let mut labels : Array (String × Nat) := #[]
   let mut idxOf : Std.HashMap String Nat := {}
   let mut starts : Array (Nat × Nat × Nat) := #[(0, 0, 1)]
   let mut pc := 0
   let mut br := 0
   let mut li := 1
-  for skE in skEs do
+  for (byteLen, brCount, chunkLbls) in sketches do
     Core.checkSystem "x64_img_meta"
-    let (byteLen, brCount, chunkLbls) ← readSketchExpr skE
     for (name, locPc) in chunkLbls do
       if idxOf.contains name then throwError "x64_img_meta: duplicate label '{name}'"
       labels := labels.push (name, pc + locPc)
@@ -446,19 +533,20 @@ def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat
   let (treeE, entriesE, entryHintsE, _, _) ← buildLabelTreeAndEntries labels idxOf globals
   let natTy := mkConst ``Nat
   let pairTy := mkPairTy (mkConst ``String) natTy
-  let startsElemTy := mkPairTy natTy (mkPairTy natTy natTy)
-  let startsE := mkListExpr startsElemTy <| starts.toList.map fun (p, b, l) =>
-    mkPair natTy (mkPairTy natTy natTy) (lit p) (mkPair natTy natTy (lit b) (lit l))
   let (labelsNm, nLabelsNm, entryHintsNm) :=
     (metaNm ++ `labels, metaNm ++ `nLabels, metaNm ++ `entryHints)
   let (entriesNm, startsNm) := (metaNm ++ `entries, metaNm ++ `starts)
-  addDef labelsNm (mkConst ``LabelTree) treeE false
-  addDef nLabelsNm natTy (lit labels.size) false
-  addDef (metaNm ++ `len) natTy (lit pc) false
+  addDef labelsNm (mkConst ``LabelTree) treeE false (expose := exposeMeta)
+  addDef nLabelsNm natTy (lit labels.size) false (expose := exposeMeta)
+  addDef (metaNm ++ `len) natTy (lit pc) false (expose := exposeMeta)
   addDef entriesNm (mkListTy pairTy) entriesE true
   addDef entryHintsNm (mkListTy natTy) entryHintsE false (expose := false)
-  addDef startsNm (mkListTy startsElemTy) startsE false (expose := false)
-  emitSynMeta startsNm (encodeNatTriples starts)
+  if emitStarts then
+    let startsElemTy := mkPairTy natTy (mkPairTy natTy natTy)
+    let startsE := mkListExpr startsElemTy <| starts.toList.map fun (p, b, l) =>
+      mkPair natTy (mkPairTy natTy natTy) (lit p) (mkPair natTy natTy (lit b) (lit l))
+    addDef startsNm (mkListTy startsElemTy) startsE false (expose := false)
+    emitSynMeta startsNm (encodeNatTriples starts)
   let (labelsC, nLabelsC, entriesC, entryHintsC) :=
     (mkConst labelsNm, mkConst nLabelsNm, mkConst entriesNm, mkConst entryHintsNm)
   if emitSorted then
@@ -470,6 +558,14 @@ def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat
   addEqThm (metaNm ++ `entryNamesOk) (mkListTy pairTy)
     (mkApp2 (mkConst ``entryPairs) entriesC entryHintsC)
     (mkApp2 (mkConst ``ImageWitness.expectedOf) labelsC entryHintsC)
+  return (labels, idxOf, starts)
+
+/-- Build global label tree, entries, chunk start coordinates, and sortedness proof from `sks`. -/
+def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat := 1)
+    (emitSorted : Bool := true) : MetaM Unit := do
+  let skEs ← exprListOf "x64_img_meta" "sketches" sksE
+  let sketches ← skEs.mapM readSketchExpr
+  discard <| emitX64ImgMetaFromSketches metaNm sketches exportsE sortSlices emitSorted
 
 /-- Emit an independent `sortedFrom` slice theorem `thmNm` for `metaNm` (`idx` of `total`). -/
 def emitX64SortedShard (thmNm metaNm : Name) (idx total : Nat) : MetaM Unit := do
@@ -537,6 +633,21 @@ def emitX64ChainSorted (thmNm metaNm : Name) (shardEs : Array Lean.Expr) : MetaM
     throwError "x64_chain_sorted: covered ranks 1..{expR - 1}, expected 1..{nL}"
   addThm thmNm (foldSortedSlices labelsC slices) (some sortedTy)
 
+/-- Emit `encNm.{hints, syms}` directly from precomputed Pass-1 `items` and `(labels, idxOf)`,
+returning `littleEndianByteArray text` without re-sketching or emitting dead `rawNat`. -/
+def emitX64EncodeShardFromItems (encNm : Name) (rcE : Lean.Expr) (items : Array X64SketchItem)
+    (labels : Array (String × Nat)) (idxOf : Std.HashMap String Nat)
+    (range : (Nat × Nat × Nat) × (Nat × Nat × Nat)) (idx : Nat) : MetaM Nat := do
+  let ((pc0, br0, li0), (pc1, _, li1)) := range
+  let (text, hints, syms, liEnd) ←
+    encodePass2 rcE items labels idxOf (pc1 - pc0) li0 (pcBase := pc0) (brBase := br0)
+  unless liEnd == li1 do
+    throwError "x64_encode_shard: chunk {idx} label count mismatch {liEnd} != {li1}"
+  let natTy := mkConst ``Nat
+  addDef (encNm ++ `hints) (mkListTy natTy) (mkPackedNat32List hints.toList) false (expose := false)
+  addDef (encNm ++ `syms) (mkListTy natTy) (mkPackedNat32List syms) false (expose := false)
+  return littleEndianByteArray text
+
 /-- Emit `encNm.{rawNat, hints, syms}` for Pass 2 on chunk `idx` using `metaNm`. -/
 def emitX64EncodeShard (encNm : Name) (rcE progE : Lean.Expr) (metaNm : Name) (idx : Nat) :
     MetaM Unit := do
@@ -551,15 +662,16 @@ def emitX64EncodeShard (encNm : Name) (rcE progE : Lean.Expr) (metaNm : Name) (i
   unless liEnd == li1 do
     throwError "x64_encode_shard: chunk {idx} label count mismatch {liEnd} != {li1}"
   let natTy := mkConst ``Nat
-  addDef (encNm ++ `rawNat) natTy (lit (littleEndianByteArray text)) true
+  let rawVal := littleEndianByteArray text
+  addDef (encNm ++ `rawNat) natTy (lit rawVal) false (expose := false)
+  emitSynMeta (encNm ++ `rawNat) (natToHex rawVal)
   addDef (encNm ++ `hints) (mkListTy natTy) (mkPackedNat32List hints.toList) false
   addDef (encNm ++ `syms) (mkListTy natTy) (mkPackedNat32List syms) false
 
-/-- Emit `imgNm.{textNat, len, entries, valid, shift_ok, len_lt}` and `imgNm : CodeImage`. -/
-def emitX64ImgLit (imgNm metaNm : Name) (encsE exportsE : Lean.Expr) : MetaM Unit := do
-  let starts ← readStarts3 "x64_img_lit" metaNm
-  let totalLen ← natOf "x64_img_lit" "meta len" (mkConst (metaNm ++ `len))
-  let acc ← assembleShardedNat "x64_img_lit" (starts.map (·.1)) encsE (1 <<< (8 * totalLen)) false
+/-- Emit `imgNm.{textNat, len, entries, valid, shift_ok, len_lt}` and `imgNm : CodeImage` from
+pre-assembled `(acc, totalLen)`. -/
+def emitX64ImgLitFromAcc (imgNm metaNm : Name) (acc totalLen : Nat) (exportsE : Lean.Expr) :
+    MetaM Unit := do
   let textNm := imgNm ++ `textNat
   let lenNm := imgNm ++ `len
   let entriesNm := imgNm ++ `entries
@@ -578,11 +690,17 @@ def emitX64ImgLit (imgNm metaNm : Name) (encsE exportsE : Lean.Expr) : MetaM Uni
   let hpow ← mkAppM ``Nat.pow_lt_pow_right #[mkApp (mkConst ``Nat.lt_succ_self) (lit 1), h40lt64]
   addThm (imgNm ++ `len_lt) (← mkAppM ``Nat.lt_trans #[hmaxPf, hpow])
 
-/-- Emit kernel-checked `DirChunkOk` theorem `chkNm` for chunk `idx`. -/
-def emitX64CheckShard (chkNm : Name) (rcE progE : Lean.Expr) (encNm imgNm metaNm : Name)
-    (idx : Nat) : MetaM Unit := do
-  let starts ← readStarts3 "x64_check_shard" metaNm
-  let ((pc0, br0, li0), (pc1, br1, li1)) ← checkShardRange "x64_check_shard" starts idx
+/-- Emit `imgNm.{textNat, len, entries, valid, shift_ok, len_lt}` and `imgNm : CodeImage`. -/
+def emitX64ImgLit (imgNm metaNm : Name) (encsE exportsE : Lean.Expr) : MetaM Unit := do
+  let starts ← readStarts3 "x64_img_lit" metaNm
+  let totalLen ← natOf "x64_img_lit" "meta len" (mkConst (metaNm ++ `len))
+  let acc ← assembleShardedNat "x64_img_lit" (starts.map (·.1)) encsE (1 <<< (8 * totalLen)) false
+  emitX64ImgLitFromAcc imgNm metaNm acc totalLen exportsE
+
+/-- Emit kernel-checked `DirChunkOk` theorem `chkNm` from explicit start/end range. -/
+def emitX64CheckShardWithRange (chkNm : Name) (rcE progE : Lean.Expr) (encNm imgNm metaNm : Name)
+    (range : (Nat × Nat × Nat) × (Nat × Nat × Nat)) : MetaM Unit := do
+  let ((pc0, br0, li0), (pc1, br1, li1)) := range
   let (labelsC, nLabelsC, textC) :=
     (mkConst (metaNm ++ `labels), mkConst (metaNm ++ `nLabels), mkConst (imgNm ++ `textNat))
   let (hintsC, symsC) := (mkConst (encNm ++ `hints), mkConst (encNm ++ `syms))
@@ -602,11 +720,17 @@ def emitX64CheckShard (chkNm : Name) (rcE progE : Lean.Expr) (encNm imgNm metaNm
       lit li0, lit li1, symsC, lenPf, dirsPf]
   addThm chkNm val (some ty)
 
-/-- Compose `[chk_0, ..., chk_{K-1}]` into `imgNm.chain`, `imgNm.hostOf`, and `imgNm.loaded`. -/
-def emitX64ChainImage (imgNm metaNm : Name) (rcE progE chunksE : Lean.Expr)
-    (chkEs : Array Lean.Expr) (hprogE : Lean.Expr)
+/-- Emit kernel-checked `DirChunkOk` theorem `chkNm` for chunk `idx`. -/
+def emitX64CheckShard (chkNm : Name) (rcE progE : Lean.Expr) (encNm imgNm metaNm : Name)
+    (idx : Nat) : MetaM Unit := do
+  let starts ← readStarts3 "x64_check_shard" metaNm
+  let range ← checkShardRange "x64_check_shard" starts idx
+  emitX64CheckShardWithRange chkNm rcE progE encNm imgNm metaNm range
+
+/-- Compose `[chk_0, ..., chk_{K-1}]` from `starts` into `imgNm.{chain, hostOf, loaded}`. -/
+def emitX64ChainImageWithStarts (imgNm metaNm : Name) (rcE progE chunksE : Lean.Expr)
+    (chkEs : Array Lean.Expr) (hprogE : Lean.Expr) (starts : Array (Nat × Nat × Nat))
     (sortedPf? : Option Lean.Expr := none) : MetaM Unit := do
-  let starts ← readStarts3 "x64_chain_image" metaNm
   let dsEs ← exprListOf "x64_chain_image" "chunk programs" chunksE
   unless dsEs.size == chkEs.size && dsEs.size + 1 == starts.size do
     throwError "x64_chain_image: chunk/proof count mismatch"
@@ -645,6 +769,13 @@ def emitX64ChainImage (imgNm metaNm : Name) (rcE progE chunksE : Lean.Expr)
     mkConst (metaNm ++ `entryNamesOk), mkConst chainNm]
   emitX64HostAndLoaded imgNm (mkAppN (mkConst ``x64V2HostOfChain) hostArgs)
     (mkAppN (mkConst ``checkImage_hostsImage_of_chain) hostArgs)
+
+/-- Compose `[chk_0, ..., chk_{K-1}]` into `imgNm.chain`, `imgNm.hostOf`, and `imgNm.loaded`. -/
+def emitX64ChainImage (imgNm metaNm : Name) (rcE progE chunksE : Lean.Expr)
+    (chkEs : Array Lean.Expr) (hprogE : Lean.Expr)
+    (sortedPf? : Option Lean.Expr := none) : MetaM Unit := do
+  let starts ← readStarts3 "x64_chain_image" metaNm
+  emitX64ChainImageWithStarts imgNm metaNm rcE progE chunksE chkEs hprogE starts sortedPf?
 
 /-- `x64_native_image img := prog exports gs` (optionally `(rc := choices)` before `:=`) emits
 the image literal `img : CodeImage` of the closed x86-64 program `prog` with entry table `gs`,

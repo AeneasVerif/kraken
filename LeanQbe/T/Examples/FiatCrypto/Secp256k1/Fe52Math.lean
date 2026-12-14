@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.FiatCrypto.Dettman.Dettman
+import LeanQbe.T.Logic.LimbGrindSyntax
 
 /-!
 # `secp256k1` `5×52` Field Arithmetic & DAG Slot Bounds (`Fe52Math`)
@@ -30,6 +31,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.FiatCrypto.Secp256k1
 
 open LeanQbe.T.Examples.FiatCrypto.Dettman
+open LeanQbe.T.LimbGrind
 
 /-! ## 1. `Fe52` Representation, Limb Bounds, Operations, and Intermediate DAG Traces -/
 
@@ -307,6 +309,42 @@ end
 
 /-! ## 2. Evaluation Bridge, Bound Hierarchy, and Core Reduction Proofs -/
 
+@[local fc_limb] private theorem eval52_eq_evalRadix (a : Fe52) :
+    eval52 a = evalRadix (2 ^ 52) [a.l0, a.l1, a.l2, a.l3, a.l4] := by
+  unfold eval52; c0_limb
+
+attribute [local fc_limb base] p_secp256k1 c_secp256k1
+
+private theorem bnd_lt {a A C : Nat} (ha : a < A) (h : A ≤ C) : a < C :=
+  Nat.lt_of_lt_of_le ha h
+
+private theorem bnd_le_lt {a A C : Nat} (ha : a ≤ A) (h : A < C) : a < C :=
+  Nat.lt_of_le_of_lt ha h
+
+private theorem bnd_mul_lt {a A k C : Nat} (ha : a < A) (h : (A - 1) * k < C) : a * k < C :=
+  Nat.lt_of_le_of_lt (Nat.mul_le_mul_right k (Nat.le_pred_of_lt ha)) h
+
+private theorem bnd_mul_le_lt {a A k C : Nat} (ha : a ≤ A) (h : A * k < C) : a * k < C :=
+  Nat.lt_of_le_of_lt (Nat.mul_le_mul_right k ha) h
+
+private theorem bnd_add_lt {a b A B C : Nat} (ha : a < A) (hb : b < B) (h : A + B ≤ C + 1) :
+    a + b < C := by
+  have := Nat.add_lt_add ha hb; omega
+
+private theorem bnd_add_le_lt {a b A B C : Nat} (ha : a ≤ A) (hb : b < B) (h : A + B ≤ C) :
+    a + b < C :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_of_le_of_lt ha hb) h
+
+private theorem bnd_add_lt_le {a b A B C : Nat} (ha : a < A) (hb : b ≤ B) (h : A + B ≤ C) :
+    a + b < C :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_of_lt_of_le ha hb) h
+
+private theorem bnd_div_lt {a A d C : Nat} (ha : a < A) (h : A ≤ C * d) : a / d < C :=
+  Nat.div_lt_of_lt_mul (Nat.mul_comm C d ▸ Nat.lt_of_lt_of_le ha h)
+
+private theorem bnd_div_le {a A d C : Nat} (ha : a ≤ A) (h : A ≤ d * C) : a / d ≤ C :=
+  Nat.div_le_of_le_mul (Nat.le_trans ha h)
+
 public section
 
 theorem eval52_eq_posEval (a : Fe52) :
@@ -315,13 +353,7 @@ theorem eval52_eq_posEval (a : Fe52) :
   unfold eval52 Fe52.toList posEval toAssoc
   simp only [hr5, List.map_cons, List.map_nil, List.zip_cons_cons, List.zip_nil_right,
     secp256k1_weight_eq, assocEval]
-  have hp0 : (2 : Nat) ^ (52 * 0) = 1 := rfl
-  have hp1 : (2 : Nat) ^ (52 * 1) = 2 ^ 52 := rfl
-  have hp2 : (2 : Nat) ^ (52 * 2) = 2 ^ 104 := rfl
-  have hp3 : (2 : Nat) ^ (52 * 3) = 2 ^ 156 := rfl
-  have hp4 : (2 : Nat) ^ (52 * 4) = 2 ^ 208 := rfl
-  rw [hp0, hp1, hp2, hp3, hp4]
-  omega
+  c0_limb
 
 theorem Fe52Mag.iff_dettmanMag (m : Nat) (a : Fe52) :
     Fe52Mag m a ↔ DettmanMag52 m a.toList := Iff.rfl
@@ -339,14 +371,14 @@ theorem Fe52Tight.toLoose {a : Fe52} (h : Fe52Tight a) : Fe52Loose a :=
 theorem Fe52FiatOut.toTight {a : Fe52} (h : Fe52FiatOut a) : Fe52Tight a :=
   DettmanFiatOut52.toTight (xs := a.toList) h
 
-theorem Fe52Reduced.toFiatOut {a : Fe52} (h : Fe52Reduced a) : Fe52FiatOut a := by
-  rcases h with ⟨h0, h1, h2, h3, h4⟩
-  unfold Fe52FiatOut
-  exact ⟨by omega, by omega, by omega, by omega, h4⟩
+theorem Fe52Reduced.toFiatOut {a : Fe52} (h : Fe52Reduced a) : Fe52FiatOut a :=
+  ⟨Nat.le_trans (Nat.le_pred_of_lt h.1) (by decide),
+   Nat.le_trans (Nat.le_pred_of_lt h.2.1) (by decide),
+   Nat.le_trans (Nat.le_pred_of_lt h.2.2.1) (by decide),
+   Nat.le_trans (Nat.le_pred_of_lt h.2.2.2.1) (by decide), h.2.2.2.2⟩
 
-theorem Fe52Reduced.l4_lt_pow49 {a : Fe52} (h : Fe52Reduced a) : a.l4 < 2 ^ 49 := by
-  have h4 := h.2.2.2.2
-  omega
+theorem Fe52Reduced.l4_lt_pow49 {a : Fe52} (h : Fe52Reduced a) : a.l4 < 2 ^ 49 :=
+  bnd_le_lt h.2.2.2.2 (by decide)
 
 theorem Fe52Reduced.toTight {a : Fe52} (h : Fe52Reduced a) : Fe52Tight a :=
   h.toFiatOut.toTight
@@ -365,134 +397,83 @@ theorem fe52ReduceCore_bounds_and_dag {d0 d1 d2 d3 d4 d5 d6 d7 d8 : Nat}
     (hd8 : d8 ≤ 2 ^ 104) :
     Fe52Reduced (fe52ReduceCore d0 d1 d2 d3 d4 d5 d6 d7 d8) ∧
       Fe52CoreDagSafe d0 d1 d2 d3 d4 d5 d6 d7 d8 := by
-  unfold fe52ReduceCore Fe52CoreDagSafe
-  dsimp only []
-  obtain ⟨x2, hx2_def⟩ : ∃ v, d8 / 2 ^ 64 = v := ⟨_, rfl⟩
-  obtain ⟨x3, hx3_def⟩ : ∃ v, d8 % 2 ^ 64 = v := ⟨_, rfl⟩
-  have hx2 : x2 ≤ 2 ^ 40 := by omega
-  have hx3 : x3 < 2 ^ 64 := by rw [← hx3_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx2_def, hx3_def]; clear hx2_def hx3_def
-  obtain ⟨p3, hp3_def⟩ : ∃ v, x3 * 0x1000003d10 = v := ⟨_, rfl⟩
-  have hp3 : p3 < 2 ^ 102 := by omega
-  rw [hp3_def]; clear hp3_def
-  obtain ⟨x4, hx4_def⟩ : ∃ v, d3 + p3 = v := ⟨_, rfl⟩
-  have hx4 : x4 < 2 ^ 115 := by omega
-  rw [hx4_def]; clear hx4_def
-  obtain ⟨x5, hx5_def⟩ : ∃ v, x4 / 2 ^ 52 = v := ⟨_, rfl⟩
-  obtain ⟨x6, hx6_def⟩ : ∃ v, x4 % 2 ^ 52 = v := ⟨_, rfl⟩
-  have hx5 : x5 < 2 ^ 63 := by omega
-  have hx6 : x6 < 2 ^ 52 := by rw [← hx6_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx5_def, hx6_def]; clear hx5_def hx6_def
-  obtain ⟨p2, hp2_def⟩ : ∃ v, x2 * 0x1000003d10000 = v := ⟨_, rfl⟩
-  have hp2 : p2 < 2 ^ 90 := by omega
-  rw [hp2_def]; clear hp2_def
-  obtain ⟨x5d4, hx5d4_def⟩ : ∃ v, x5 + d4 = v := ⟨_, rfl⟩
-  have hx5d4 : x5d4 < 5 * 2 ^ 112 := by omega
-  rw [hx5d4_def]; clear hx5d4_def
-  obtain ⟨x7, hx7_def⟩ : ∃ v, x5d4 + p2 = v := ⟨_, rfl⟩
-  have hx7 : x7 < 2 ^ 115 := by omega
-  rw [hx7_def]; clear hx7_def
-  obtain ⟨x8, hx8_def⟩ : ∃ v, x7 / 2 ^ 52 = v := ⟨_, rfl⟩
-  obtain ⟨x9, hx9_def⟩ : ∃ v, x7 % 2 ^ 52 = v := ⟨_, rfl⟩
-  have hx8 : x8 < 2 ^ 63 := by omega
-  have hx9 : x9 < 2 ^ 52 := by rw [← hx9_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx8_def, hx9_def]; clear hx8_def hx9_def
-  obtain ⟨x10, hx10_def⟩ : ∃ v, x8 + d5 = v := ⟨_, rfl⟩
-  have hx10 : x10 < 2 ^ 114 := by omega
-  rw [hx10_def]; clear hx10_def
-  obtain ⟨x11, hx11_def⟩ : ∃ v, x10 / 2 ^ 52 = v := ⟨_, rfl⟩
-  obtain ⟨x12, hx12_def⟩ : ∃ v, x10 % 2 ^ 52 = v := ⟨_, rfl⟩
-  have hx11 : x11 < 2 ^ 62 := by omega
-  have hx12 : x12 < 2 ^ 52 := by rw [← hx12_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx11_def, hx12_def]; clear hx11_def hx12_def
-  obtain ⟨x13, hx13_def⟩ : ∃ v, x9 / 2 ^ 48 = v := ⟨_, rfl⟩
-  obtain ⟨x14, hx14_def⟩ : ∃ v, x9 % 2 ^ 48 = v := ⟨_, rfl⟩
-  have hx13 : x13 < 16 := by omega
-  have hx14 : x14 < 2 ^ 48 := by rw [← hx14_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx13_def, hx14_def]; clear hx13_def hx14_def
-  obtain ⟨s12, hs12_def⟩ : ∃ v, x12 * 16 = v := ⟨_, rfl⟩
-  have hs12 : s12 < 2 ^ 56 := by omega
-  rw [hs12_def]; clear hs12_def
-  obtain ⟨m13, hm13_def⟩ : ∃ v, x13 + s12 = v := ⟨_, rfl⟩
-  have hm13 : m13 < 2 ^ 57 := by omega
-  rw [hm13_def]; clear hm13_def
-  obtain ⟨pm, hpm_def⟩ : ∃ v, m13 * 0x1000003d1 = v := ⟨_, rfl⟩
-  have hpm : pm < 2 ^ 91 := by omega
-  rw [hpm_def]; clear hpm_def
-  obtain ⟨x15, hx15_def⟩ : ∃ v, d0 + pm = v := ⟨_, rfl⟩
-  have hx15 : x15 < 2 ^ 113 := by omega
-  rw [hx15_def]; clear hx15_def
-  obtain ⟨x16, hx16_def⟩ : ∃ v, x15 / 2 ^ 52 = v := ⟨_, rfl⟩
-  obtain ⟨x17, hx17_def⟩ : ∃ v, x15 % 2 ^ 52 = v := ⟨_, rfl⟩
-  have hx16 : x16 < 2 ^ 61 := by omega
-  have hx17 : x17 < 2 ^ 52 := by rw [← hx17_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx16_def, hx17_def]; clear hx16_def hx17_def
-  obtain ⟨x18, hx18_def⟩ : ∃ v, x11 + d6 = v := ⟨_, rfl⟩
-  have hx18 : x18 < 2 ^ 114 := by omega
-  rw [hx18_def]; clear hx18_def
-  obtain ⟨x19, hx19_def⟩ : ∃ v, x18 / 2 ^ 52 = v := ⟨_, rfl⟩
-  obtain ⟨x20, hx20_def⟩ : ∃ v, x18 % 2 ^ 52 = v := ⟨_, rfl⟩
-  have hx19 : x19 < 2 ^ 62 := by omega
-  have hx20 : x20 < 2 ^ 52 := by rw [← hx20_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx19_def, hx20_def]; clear hx19_def hx20_def
-  obtain ⟨p20, hp20_def⟩ : ∃ v, x20 * 0x1000003d10 = v := ⟨_, rfl⟩
-  have hp20 : p20 < 2 ^ 90 := by omega
-  rw [hp20_def]; clear hp20_def
-  obtain ⟨x16d1, hx16d1_def⟩ : ∃ v, x16 + d1 = v := ⟨_, rfl⟩
-  have hx16d1 : x16d1 < 3 * 2 ^ 112 := by omega
-  rw [hx16d1_def]; clear hx16d1_def
-  obtain ⟨x21, hx21_def⟩ : ∃ v, x16d1 + p20 = v := ⟨_, rfl⟩
-  have hx21 : x21 < 2 ^ 114 := by omega
-  rw [hx21_def]; clear hx21_def
-  obtain ⟨x22, hx22_def⟩ : ∃ v, x21 / 2 ^ 52 = v := ⟨_, rfl⟩
-  obtain ⟨x23, hx23_def⟩ : ∃ v, x21 % 2 ^ 52 = v := ⟨_, rfl⟩
-  have hx22 : x22 < 2 ^ 62 := by omega
-  have hx23 : x23 < 2 ^ 52 := by rw [← hx23_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx22_def, hx23_def]; clear hx22_def hx23_def
-  obtain ⟨x24, hx24_def⟩ : ∃ v, x19 + d7 = v := ⟨_, rfl⟩
-  have hx24 : x24 < 2 ^ 110 := by omega
-  rw [hx24_def]; clear hx24_def
-  obtain ⟨x25, hx25_def⟩ : ∃ v, x24 / 2 ^ 64 = v := ⟨_, rfl⟩
-  obtain ⟨x26, hx26_def⟩ : ∃ v, x24 % 2 ^ 64 = v := ⟨_, rfl⟩
-  have hx25 : x25 < 2 ^ 46 := by omega
-  have hx26 : x26 < 2 ^ 64 := by rw [← hx26_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx25_def, hx26_def]; clear hx25_def hx26_def
-  obtain ⟨p26, hp26_def⟩ : ∃ v, x26 * 0x1000003d10 = v := ⟨_, rfl⟩
-  have hp26 : p26 < 2 ^ 102 := by omega
-  rw [hp26_def]; clear hp26_def
-  obtain ⟨x22d2, hx22d2_def⟩ : ∃ v, x22 + d2 = v := ⟨_, rfl⟩
-  have hx22d2 : x22d2 < 4 * 2 ^ 112 := by omega
-  rw [hx22d2_def]; clear hx22d2_def
-  obtain ⟨x27, hx27_def⟩ : ∃ v, x22d2 + p26 = v := ⟨_, rfl⟩
-  have hx27 : x27 < 2 ^ 115 := by omega
-  rw [hx27_def]; clear hx27_def
-  obtain ⟨x28, hx28_def⟩ : ∃ v, x27 / 2 ^ 52 = v := ⟨_, rfl⟩
-  obtain ⟨x29, hx29_def⟩ : ∃ v, x27 % 2 ^ 52 = v := ⟨_, rfl⟩
-  have hx28 : x28 < 2 ^ 63 := by omega
-  have hx29 : x29 < 2 ^ 52 := by rw [← hx29_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx28_def, hx29_def]; clear hx28_def hx29_def
-  obtain ⟨w28, hw28_def⟩ : ∃ v, x28 + x6 = v := ⟨_, rfl⟩
-  have hw28 : w28 < 2 ^ 64 := by omega
-  rw [hw28_def]; clear hw28_def
-  obtain ⟨p25, hp25_def⟩ : ∃ v, x25 * 0x1000003d10000 = v := ⟨_, rfl⟩
-  have hp25 : p25 < 2 ^ 95 := by omega
-  rw [hp25_def]; clear hp25_def
-  obtain ⟨x30, hx30_def⟩ : ∃ v, w28 + p25 = v := ⟨_, rfl⟩
-  have hx30 : x30 < 2 ^ 96 := by omega
-  rw [hx30_def]; clear hx30_def
-  obtain ⟨x31, hx31_def⟩ : ∃ v, x30 / 2 ^ 52 = v := ⟨_, rfl⟩
-  obtain ⟨x32, hx32_def⟩ : ∃ v, x30 % 2 ^ 52 = v := ⟨_, rfl⟩
-  have hx31 : x31 < 2 ^ 44 := by omega
-  have hx32 : x32 < 2 ^ 52 := by rw [← hx32_def]; exact Nat.mod_lt _ (by decide)
-  rw [hx31_def, hx32_def]; clear hx31_def hx32_def
-  obtain ⟨x33, hx33_def⟩ : ∃ v, x31 + x14 = v := ⟨_, rfl⟩
-  have hx33 : x33 ≤ 0x17fffffffffff := by omega
-  rw [hx33_def]; clear hx33_def
-  dsimp only [Fe52Reduced]
-  refine ⟨⟨hx17, hx23, hx29, hx32, hx33⟩, ?_⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
+  let x2 := d8 / 2 ^ 64; let x3 := d8 % 2 ^ 64; let p3 := x3 * 0x1000003d10
+  let x4 := d3 + p3; let x5 := x4 / 2 ^ 52; let x6 := x4 % 2 ^ 52
+  let p2 := x2 * 0x1000003d10000; let x7 := x5 + d4 + p2
+  let x8 := x7 / 2 ^ 52; let x9 := x7 % 2 ^ 52; let x10 := x8 + d5
+  let x11 := x10 / 2 ^ 52; let x12 := x10 % 2 ^ 52; let x13 := x9 / 2 ^ 48; let x14 := x9 % 2 ^ 48
+  let s12 := x12 * 16; let m13 := x13 + s12; let pm := m13 * 0x1000003d1
+  let x15 := d0 + pm; let x16 := x15 / 2 ^ 52; let x17 := x15 % 2 ^ 52
+  let x18 := x11 + d6; let x19 := x18 / 2 ^ 52; let x20 := x18 % 2 ^ 52
+  let p20 := x20 * 0x1000003d10; let x21 := x16 + d1 + p20
+  let x22 := x21 / 2 ^ 52; let x23 := x21 % 2 ^ 52; let x24 := x19 + d7
+  let x25 := x24 / 2 ^ 64; let x26 := x24 % 2 ^ 64; let p26 := x26 * 0x1000003d10
+  let x27 := x22 + d2 + p26; let x28 := x27 / 2 ^ 52; let x29 := x27 % 2 ^ 52
+  let w28 := x28 + x6; let p25 := x25 * 0x1000003d10000; let x30 := w28 + p25
+  let x31 := x30 / 2 ^ 52; let x32 := x30 % 2 ^ 52; let x33 := x31 + x14
+  have hx2 : x2 ≤ 2 ^ 40 := bnd_div_le hd8 (by decide)
+  have hx3 : x3 < 2 ^ 64 := Nat.mod_lt _ (by decide)
+  have hp3 : p3 < 2 ^ 102 := bnd_mul_lt hx3 (by decide)
+  have hx4 : x4 < 2 ^ 115 := bnd_add_le_lt hd3 hp3 (by decide)
+  have hx5 : x5 < 2 ^ 63 := bnd_div_lt hx4 (by decide)
+  have hx6 : x6 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hp2 : p2 < 2 ^ 90 := bnd_mul_le_lt hx2 (by decide)
+  have hx5d4 : x5 + d4 < 5 * 2 ^ 112 := bnd_add_lt_le hx5 hd4 (by decide)
+  have hx7 : x7 < 2 ^ 115 := bnd_add_lt hx5d4 hp2 (by decide)
+  have hx8 : x8 < 2 ^ 63 := bnd_div_lt hx7 (by decide)
+  have hx9 : x9 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hx10 : x10 < 2 ^ 114 := bnd_add_lt_le hx8 hd5 (by decide)
+  have hx11 : x11 < 2 ^ 62 := bnd_div_lt hx10 (by decide)
+  have hx12 : x12 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hx13 : x13 < 16 := bnd_div_lt hx9 (by decide)
+  have hx14 : x14 < 2 ^ 48 := Nat.mod_lt _ (by decide)
+  have hs12 : s12 < 2 ^ 56 := bnd_mul_lt hx12 (by decide)
+  have hm13 : m13 < 2 ^ 57 := bnd_add_lt hx13 hs12 (by decide)
+  have hpm : pm < 2 ^ 91 := bnd_mul_lt hm13 (by decide)
+  have hx15 : x15 < 2 ^ 113 := bnd_add_le_lt hd0 hpm (by decide)
+  have hx16 : x16 < 2 ^ 61 := bnd_div_lt hx15 (by decide)
+  have hx17 : x17 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hx18 : x18 < 2 ^ 114 := bnd_add_lt_le hx11 hd6 (by decide)
+  have hx19 : x19 < 2 ^ 62 := bnd_div_lt hx18 (by decide)
+  have hx20 : x20 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hp20 : p20 < 2 ^ 90 := bnd_mul_lt hx20 (by decide)
+  have hx16d1 : x16 + d1 < 3 * 2 ^ 112 := bnd_add_lt_le hx16 hd1 (by decide)
+  have hx21 : x21 < 2 ^ 114 := bnd_add_lt hx16d1 hp20 (by decide)
+  have hx22 : x22 < 2 ^ 62 := bnd_div_lt hx21 (by decide)
+  have hx23 : x23 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hx24 : x24 < 2 ^ 110 := bnd_add_lt_le hx19 hd7 (by decide)
+  have hx25 : x25 < 2 ^ 46 := bnd_div_lt hx24 (by decide)
+  have hx26 : x26 < 2 ^ 64 := Nat.mod_lt _ (by decide)
+  have hp26 : p26 < 2 ^ 102 := bnd_mul_lt hx26 (by decide)
+  have hx22d2 : x22 + d2 < 4 * 2 ^ 112 := bnd_add_lt_le hx22 hd2 (by decide)
+  have hx27 : x27 < 2 ^ 115 := bnd_add_lt hx22d2 hp26 (by decide)
+  have hx28 : x28 < 2 ^ 63 := bnd_div_lt hx27 (by decide)
+  have hx29 : x29 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hw28 : w28 < 2 ^ 64 := bnd_add_lt hx28 hx6 (by decide)
+  have hp25 : p25 < 2 ^ 95 := bnd_mul_lt hx25 (by decide)
+  have hx30 : x30 < 2 ^ 96 := bnd_add_lt hw28 hp25 (by decide)
+  have hx31 : x31 < 2 ^ 44 := bnd_div_lt hx30 (by decide)
+  have hx32 : x32 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hx33 : x33 ≤ 0x17fffffffffff :=
+    Nat.le_trans (Nat.add_le_add (Nat.le_pred_of_lt hx31) (Nat.le_pred_of_lt hx14)) (by decide)
+  exact ⟨⟨hx17, hx23, hx29, hx32, hx33⟩,
+    bnd_le_lt hd0 (by decide), bnd_le_lt hd1 (by decide), bnd_le_lt hd2 (by decide),
+    bnd_le_lt hd3 (by decide), bnd_le_lt hd4 (by decide), bnd_le_lt hd5 (by decide),
+    bnd_le_lt hd6 (by decide), bnd_le_lt hd7 (by decide), bnd_le_lt hd8 (by decide),
+    bnd_lt hp3 (by decide), bnd_lt hx4 (by decide), bnd_lt hp2 (by decide),
+    bnd_lt hx5d4 (by decide), bnd_lt hx7 (by decide), bnd_lt hx10 (by decide),
+    bnd_lt hpm (by decide), bnd_lt hx15 (by decide), bnd_lt hx18 (by decide),
+    bnd_lt hp20 (by decide), bnd_lt hx16d1 (by decide), bnd_lt hx21 (by decide),
+    bnd_lt hx24 (by decide), bnd_lt hp26 (by decide), bnd_lt hx22d2 (by decide),
+    bnd_lt hx27 (by decide), bnd_lt hp25 (by decide), bnd_lt hx30 (by decide),
+    bnd_le_lt hx2 (by decide), hx3, bnd_lt hx5 (by decide), bnd_lt hx6 (by decide),
+    bnd_lt hx8 (by decide), bnd_lt hx9 (by decide), bnd_lt hx11 (by decide),
+    bnd_lt hx12 (by decide), bnd_lt hx13 (by decide), bnd_lt hx14 (by decide),
+    bnd_lt hs12 (by decide), bnd_lt hm13 (by decide), bnd_lt hx16 (by decide),
+    bnd_lt hx17 (by decide), bnd_lt hx19 (by decide), bnd_lt hx20 (by decide),
+    bnd_lt hx22 (by decide), bnd_lt hx23 (by decide), bnd_lt hx25 (by decide),
+    hx26, bnd_lt hx28 (by decide), bnd_lt hx29 (by decide), hw28,
+    bnd_lt hx31 (by decide), bnd_lt hx32 (by decide), bnd_le_lt hx33 (by decide)⟩
 
 /-! ## 3. `fe52_mul`: Modular Correctness, Dettman Equivalence, & Limb/DAG Bounds -/
 
@@ -519,37 +500,28 @@ theorem fe52_mul_eval_mod_int (a b : Fe52) :
   rw [← Int.natCast_mul, ← Int.natCast_emod, ← Int.natCast_emod]
   exact congrArg Int.ofNat (fe52_mul_eval_mod a b)
 
+private theorem sum2_le {a b A B C : Nat} (ha : a ≤ A) (hb : b ≤ B) (h : A + B ≤ C) :
+    a + b ≤ C :=
+  Nat.le_trans (Nat.add_le_add ha hb) h
+
+private theorem sum3_le {a b c A B C D : Nat} (ha : a ≤ A) (hb : b ≤ B) (hc : c ≤ C)
+    (h : A + B + C ≤ D) : a + b + c ≤ D :=
+  Nat.le_trans (Nat.add_le_add (Nat.add_le_add ha hb) hc) h
+
+private theorem sum4_le {a b c d A B C D E : Nat} (ha : a ≤ A) (hb : b ≤ B) (hc : c ≤ C)
+    (hd : d ≤ D) (h : A + B + C + D ≤ E) : a + b + c + d ≤ E :=
+  Nat.le_trans (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add ha hb) hc) hd) h
+
+private theorem sum5_le {a b c d e A B C D E F : Nat} (ha : a ≤ A) (hb : b ≤ B) (hc : c ≤ C)
+    (hd : d ≤ D) (he : e ≤ E) (h : A + B + C + D + E ≤ F) : a + b + c + d + e ≤ F :=
+  Nat.le_trans (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add ha hb) hc) hd) he) h
+
 /-- **`fe52_mul` loose-to-tight bound preservation & full `< 2^64`/`< 2^128` DAG safety.** -/
 theorem fe52_mul_bounds_and_dag (a b : Fe52) (ha : Fe52Loose a) (hb : Fe52Loose b) :
     Fe52Reduced (fe52_mul a b) ∧ Fe52FiatOut (fe52_mul a b) ∧
       Fe52Tight (fe52_mul a b) ∧ Fe52MulDagSafe a b := by
   rcases ha with ⟨ha0, ha1, ha2, ha3, ha4⟩
   rcases hb with ⟨hb0, hb1, hb2, hb3, hb4⟩
-  have hp00 := Nat.mul_le_mul ha0 hb0
-  have hp01 := Nat.mul_le_mul ha0 hb1
-  have hp10 := Nat.mul_le_mul ha1 hb0
-  have hp02 := Nat.mul_le_mul ha0 hb2
-  have hp11 := Nat.mul_le_mul ha1 hb1
-  have hp20 := Nat.mul_le_mul ha2 hb0
-  have hp03 := Nat.mul_le_mul ha0 hb3
-  have hp12 := Nat.mul_le_mul ha1 hb2
-  have hp21 := Nat.mul_le_mul ha2 hb1
-  have hp30 := Nat.mul_le_mul ha3 hb0
-  have hp04 := Nat.mul_le_mul ha0 hb4
-  have hp13 := Nat.mul_le_mul ha1 hb3
-  have hp22 := Nat.mul_le_mul ha2 hb2
-  have hp31 := Nat.mul_le_mul ha3 hb1
-  have hp40 := Nat.mul_le_mul ha4 hb0
-  have hp14 := Nat.mul_le_mul ha1 hb4
-  have hp23 := Nat.mul_le_mul ha2 hb3
-  have hp32 := Nat.mul_le_mul ha3 hb2
-  have hp41 := Nat.mul_le_mul ha4 hb1
-  have hp24 := Nat.mul_le_mul ha2 hb4
-  have hp33 := Nat.mul_le_mul ha3 hb3
-  have hp42 := Nat.mul_le_mul ha4 hb2
-  have hp34 := Nat.mul_le_mul ha3 hb4
-  have hp43 := Nat.mul_le_mul ha4 hb3
-  have hp44 := Nat.mul_le_mul ha4 hb4
   have ⟨hred, hcore⟩ := fe52ReduceCore_bounds_and_dag
     (d0 := a.l0 * b.l0)
     (d1 := a.l0 * b.l1 + a.l1 * b.l0)
@@ -560,11 +532,26 @@ theorem fe52_mul_bounds_and_dag (a b : Fe52) (ha : Fe52Loose a) (hb : Fe52Loose 
     (d6 := a.l2 * b.l4 + a.l3 * b.l3 + a.l4 * b.l2)
     (d7 := a.l3 * b.l4 + a.l4 * b.l3)
     (d8 := a.l4 * b.l4)
-    (by omega) (by omega) (by omega) (by omega) (by omega)
-    (by omega) (by omega) (by omega) (by omega)
+    (Nat.le_trans (Nat.mul_le_mul ha0 hb0) (by decide))
+    (sum2_le (Nat.mul_le_mul ha0 hb1) (Nat.mul_le_mul ha1 hb0) (by decide))
+    (sum3_le (Nat.mul_le_mul ha0 hb2) (Nat.mul_le_mul ha1 hb1)
+      (Nat.mul_le_mul ha2 hb0) (by decide))
+    (sum4_le (Nat.mul_le_mul ha0 hb3) (Nat.mul_le_mul ha1 hb2)
+      (Nat.mul_le_mul ha2 hb1) (Nat.mul_le_mul ha3 hb0) (by decide))
+    (sum5_le (Nat.mul_le_mul ha0 hb4) (Nat.mul_le_mul ha1 hb3)
+      (Nat.mul_le_mul ha2 hb2) (Nat.mul_le_mul ha3 hb1)
+      (Nat.mul_le_mul ha4 hb0) (by decide))
+    (sum4_le (Nat.mul_le_mul ha1 hb4) (Nat.mul_le_mul ha2 hb3)
+      (Nat.mul_le_mul ha3 hb2) (Nat.mul_le_mul ha4 hb1) (by decide))
+    (sum3_le (Nat.mul_le_mul ha2 hb4) (Nat.mul_le_mul ha3 hb3)
+      (Nat.mul_le_mul ha4 hb2) (by decide))
+    (sum2_le (Nat.mul_le_mul ha3 hb4) (Nat.mul_le_mul ha4 hb3) (by decide))
+    (Nat.le_trans (Nat.mul_le_mul ha4 hb4) (by decide))
   exact ⟨hred, hred.toFiatOut, hred.toTight,
-    by omega, by omega, by omega, by omega, by omega,
-    by omega, by omega, by omega, by omega, by omega, hcore⟩
+    bnd_le_lt ha0 (by decide), bnd_le_lt ha1 (by decide), bnd_le_lt ha2 (by decide),
+    bnd_le_lt ha3 (by decide), bnd_le_lt ha4 (by decide), bnd_le_lt hb0 (by decide),
+    bnd_le_lt hb1 (by decide), bnd_le_lt hb2 (by decide), bnd_le_lt hb3 (by decide),
+    bnd_le_lt hb4 (by decide), hcore⟩
 
 theorem fe52_mul_bounds_of_loose (a b : Fe52) (ha : Fe52Loose a) (hb : Fe52Loose b) :
     Fe52FiatOut (fe52_mul a b) ∧ Fe52Tight (fe52_mul a b) := by
@@ -577,35 +564,24 @@ theorem fe52_mul_bounds_of_tight (a b : Fe52) (ha : Fe52Tight a) (hb : Fe52Tight
 
 /-! ## 4. `fe52_sqr`: Pointwise Equivalence to `fe52_mul a a`, Modular Spec, & Bounds -/
 
-private theorem two_mul_cross (u v : Nat) : (u * 2) * v = u * v + v * u := by
-  have h1 : (u * 2) * v = u * v + u * v := by
-    rw [Nat.mul_assoc, Nat.two_mul, Nat.mul_add]
-  have h2 : u * v = v * u := Nat.mul_comm u v
-  omega
+private theorem fe52_sqr_diags_eq (a : Fe52) :
+    (a.l0 * 2) * a.l1 = a.l0 * a.l1 + a.l1 * a.l0 ∧
+    (a.l0 * 2) * a.l2 + a.l1 * a.l1 = a.l0 * a.l2 + a.l1 * a.l1 + a.l2 * a.l0 ∧
+    (a.l0 * 2) * a.l3 + (a.l1 * 2) * a.l2 =
+      a.l0 * a.l3 + a.l1 * a.l2 + a.l2 * a.l1 + a.l3 * a.l0 ∧
+    (a.l0 * 2) * a.l4 + (a.l1 * 2) * a.l3 + a.l2 * a.l2 =
+      a.l0 * a.l4 + a.l1 * a.l3 + a.l2 * a.l2 + a.l3 * a.l1 + a.l4 * a.l0 ∧
+    (a.l1 * 2) * a.l4 + (a.l2 * 2) * a.l3 =
+      a.l1 * a.l4 + a.l2 * a.l3 + a.l3 * a.l2 + a.l4 * a.l1 ∧
+    (a.l2 * 2) * a.l4 + a.l3 * a.l3 = a.l2 * a.l4 + a.l3 * a.l3 + a.l4 * a.l2 ∧
+    (a.l3 * 2) * a.l4 = a.l3 * a.l4 + a.l4 * a.l3 :=
+  ⟨by c0_limb, by c0_limb, by c0_limb, by c0_limb, by c0_limb, by c0_limb, by c0_limb⟩
 
 /-- `fe52_sqr a` (15 wide products + 4 pre-doublings) produces the **exact same 5 limbs**
     as `fe52_mul a a` (25 wide products). -/
 theorem fe52_sqr_eq_mul (a : Fe52) : fe52_sqr a = fe52_mul a a := by
-  unfold fe52_sqr fe52_mul
-  dsimp only []
-  have hd1 : (a.l0 * 2) * a.l1 = a.l0 * a.l1 + a.l1 * a.l0 := two_mul_cross a.l0 a.l1
-  have hd2 : (a.l0 * 2) * a.l2 + a.l1 * a.l1 =
-      a.l0 * a.l2 + a.l1 * a.l1 + a.l2 * a.l0 := by
-    have := two_mul_cross a.l0 a.l2; omega
-  have hd3 : (a.l0 * 2) * a.l3 + (a.l1 * 2) * a.l2 =
-      a.l0 * a.l3 + a.l1 * a.l2 + a.l2 * a.l1 + a.l3 * a.l0 := by
-    have := two_mul_cross a.l0 a.l3; have := two_mul_cross a.l1 a.l2; omega
-  have hd4 : (a.l0 * 2) * a.l4 + (a.l1 * 2) * a.l3 + a.l2 * a.l2 =
-      a.l0 * a.l4 + a.l1 * a.l3 + a.l2 * a.l2 + a.l3 * a.l1 + a.l4 * a.l0 := by
-    have := two_mul_cross a.l0 a.l4; have := two_mul_cross a.l1 a.l3; omega
-  have hd5 : (a.l1 * 2) * a.l4 + (a.l2 * 2) * a.l3 =
-      a.l1 * a.l4 + a.l2 * a.l3 + a.l3 * a.l2 + a.l4 * a.l1 := by
-    have := two_mul_cross a.l1 a.l4; have := two_mul_cross a.l2 a.l3; omega
-  have hd6 : (a.l2 * 2) * a.l4 + a.l3 * a.l3 =
-      a.l2 * a.l4 + a.l3 * a.l3 + a.l4 * a.l2 := by
-    have := two_mul_cross a.l2 a.l4; omega
-  have hd7 : (a.l3 * 2) * a.l4 = a.l3 * a.l4 + a.l4 * a.l3 := two_mul_cross a.l3 a.l4
-  rw [hd1, hd2, hd3, hd4, hd5, hd6, hd7]
+  obtain ⟨hd1, hd2, hd3, hd4, hd5, hd6, hd7⟩ := fe52_sqr_diags_eq a
+  unfold fe52_sqr fe52_mul; dsimp only []; rw [hd1, hd2, hd3, hd4, hd5, hd6, hd7]
 
 theorem fe52_sqr_eval_mod (a : Fe52) :
     eval52 (fe52_sqr a) % p_secp256k1 = (eval52 a * eval52 a) % p_secp256k1 := by
@@ -622,35 +598,20 @@ theorem fe52_sqr_bounds_and_dag (a : Fe52) (ha : Fe52Loose a) :
   have hmul := fe52_mul_bounds_and_dag a a ha ha
   rw [← fe52_sqr_eq_mul a] at hmul
   rcases ha with ⟨ha0, ha1, ha2, ha3, ha4⟩
+  obtain ⟨hd1, hd2, hd3, hd4, hd5, hd6, hd7⟩ := fe52_sqr_diags_eq a
   have hcore : Fe52CoreDagSafe
       (a.l0 * a.l0) ((a.l0 * 2) * a.l1) ((a.l0 * 2) * a.l2 + a.l1 * a.l1)
       ((a.l0 * 2) * a.l3 + (a.l1 * 2) * a.l2)
       ((a.l0 * 2) * a.l4 + (a.l1 * 2) * a.l3 + a.l2 * a.l2)
       ((a.l1 * 2) * a.l4 + (a.l2 * 2) * a.l3)
-      ((a.l2 * 2) * a.l4 + a.l3 * a.l3)
-      ((a.l3 * 2) * a.l4) (a.l4 * a.l4) := by
-    have hd1 : (a.l0 * 2) * a.l1 = a.l0 * a.l1 + a.l1 * a.l0 := two_mul_cross a.l0 a.l1
-    have hd2 : (a.l0 * 2) * a.l2 + a.l1 * a.l1 =
-        a.l0 * a.l2 + a.l1 * a.l1 + a.l2 * a.l0 := by
-      have := two_mul_cross a.l0 a.l2; omega
-    have hd3 : (a.l0 * 2) * a.l3 + (a.l1 * 2) * a.l2 =
-        a.l0 * a.l3 + a.l1 * a.l2 + a.l2 * a.l1 + a.l3 * a.l0 := by
-      have := two_mul_cross a.l0 a.l3; have := two_mul_cross a.l1 a.l2; omega
-    have hd4 : (a.l0 * 2) * a.l4 + (a.l1 * 2) * a.l3 + a.l2 * a.l2 =
-        a.l0 * a.l4 + a.l1 * a.l3 + a.l2 * a.l2 + a.l3 * a.l1 + a.l4 * a.l0 := by
-      have := two_mul_cross a.l0 a.l4; have := two_mul_cross a.l1 a.l3; omega
-    have hd5 : (a.l1 * 2) * a.l4 + (a.l2 * 2) * a.l3 =
-        a.l1 * a.l4 + a.l2 * a.l3 + a.l3 * a.l2 + a.l4 * a.l1 := by
-      have := two_mul_cross a.l1 a.l4; have := two_mul_cross a.l2 a.l3; omega
-    have hd6 : (a.l2 * 2) * a.l4 + a.l3 * a.l3 =
-        a.l2 * a.l4 + a.l3 * a.l3 + a.l4 * a.l2 := by
-      have := two_mul_cross a.l2 a.l4; omega
-    have hd7 : (a.l3 * 2) * a.l4 = a.l3 * a.l4 + a.l4 * a.l3 := two_mul_cross a.l3 a.l4
+      ((a.l2 * 2) * a.l4 + a.l3 * a.l3) ((a.l3 * 2) * a.l4) (a.l4 * a.l4) := by
     rw [hd1, hd2, hd3, hd4, hd5, hd6, hd7]
     exact hmul.2.2.2.2.2.2.2.2.2.2.2.2.2
   exact ⟨hmul.1, hmul.2.1, hmul.2.2.1,
-    by omega, by omega, by omega, by omega, by omega,
-    by omega, by omega, by omega, by omega, hcore⟩
+    bnd_le_lt ha0 (by decide), bnd_le_lt ha1 (by decide), bnd_le_lt ha2 (by decide),
+    bnd_le_lt ha3 (by decide), bnd_le_lt ha4 (by decide),
+    bnd_mul_le_lt ha3 (by decide), bnd_mul_le_lt ha2 (by decide),
+    bnd_mul_le_lt ha1 (by decide), bnd_mul_le_lt ha0 (by decide), hcore⟩
 
 theorem fe52_sqr_bounds_of_loose (a : Fe52) (ha : Fe52Loose a) :
     Fe52FiatOut (fe52_sqr a) ∧ Fe52Tight (fe52_sqr a) := by
@@ -661,9 +622,7 @@ theorem fe52_sqr_bounds_of_loose (a : Fe52) (ha : Fe52Loose a) :
 
 theorem fe52_add_eval (a b : Fe52) :
     eval52 (fe52_add a b) = eval52 a + eval52 b := by
-  unfold eval52 fe52_add
-  dsimp only []
-  omega
+  unfold fe52_add; c0_limb
 
 theorem fe52_add_eval_mod (a b : Fe52) :
     eval52 (fe52_add a b) % p_secp256k1 = (eval52 a + eval52 b) % p_secp256k1 := by
@@ -674,9 +633,7 @@ theorem fe52_add_mag {m1 m2 : Nat} (a b : Fe52)
     Fe52Mag (m1 + m2) (fe52_add a b) := by
   rcases ha with ⟨ha0, ha1, ha2, ha3, ha4⟩
   rcases hb with ⟨hb0, hb1, hb2, hb3, hb4⟩
-  unfold Fe52Mag fe52_add
-  dsimp only []
-  exact ⟨by omega, by omega, by omega, by omega, by omega⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> dsimp only [fe52_add] <;> c0_limb
 
 theorem fe52_add_bounds_of_tight (a b : Fe52) (ha : Fe52Tight a) (hb : Fe52Tight b) :
     Fe52Mag 2 (fe52_add a b) ∧ Fe52Loose (fe52_add a b) ∧
@@ -684,10 +641,10 @@ theorem fe52_add_bounds_of_tight (a b : Fe52) (ha : Fe52Tight a) (hb : Fe52Tight
       (fe52_add a b).l2 < 2 ^ 64 ∧ (fe52_add a b).l3 < 2 ^ 64 ∧
       (fe52_add a b).l4 < 2 ^ 64 := by
   have hm2 : Fe52Mag 2 (fe52_add a b) := fe52_add_mag (m1 := 1) (m2 := 1) a b ha hb
-  have hl : Fe52Loose (fe52_add a b) := Fe52Mag.mono (m1 := 2) (m2 := 8) hm2 (by decide)
   have ⟨h0, h1, h2, h3, h4⟩ := hm2
-  refine ⟨hm2, hl, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals (unfold fe52_add at *; dsimp only [] at *; omega)
+  exact ⟨hm2, Fe52Mag.mono (m1 := 2) (m2 := 8) hm2 (by decide),
+    bnd_le_lt h0 (by decide), bnd_le_lt h1 (by decide), bnd_le_lt h2 (by decide),
+    bnd_le_lt h3 (by decide), bnd_le_lt h4 (by decide)⟩
 
 theorem eval52_balance : eval52 fe52Balance = 4 * p_secp256k1 := by
   decide
@@ -695,26 +652,27 @@ theorem eval52_balance : eval52 fe52Balance = 4 * p_secp256k1 := by
 /-- Underflow-freedom witness matching Fable §2.3 `E.sub` condition `lo(bal + a) ≥ hi(b)`. -/
 theorem fe52_sub_no_underflow (b : Fe52) (hb : Fe52Tight b) :
     b.l0 ≤ fe52Balance.l0 ∧ b.l1 ≤ fe52Balance.l1 ∧ b.l2 ≤ fe52Balance.l2 ∧
-      b.l3 ≤ fe52Balance.l3 ∧ b.l4 ≤ fe52Balance.l4 := by
-  rcases hb with ⟨hb0, hb1, hb2, hb3, hb4⟩
-  unfold fe52Balance
-  dsimp only []
-  exact ⟨by omega, by omega, by omega, by omega, by omega⟩
+      b.l3 ≤ fe52Balance.l3 ∧ b.l4 ≤ fe52Balance.l4 :=
+  ⟨Nat.le_trans hb.1 (by decide), Nat.le_trans hb.2.1 (by decide),
+   Nat.le_trans hb.2.2.1 (by decide), Nat.le_trans hb.2.2.2.1 (by decide),
+   Nat.le_trans hb.2.2.2.2 (by decide)⟩
 
 theorem fe52_sub_eval_eq (a b : Fe52) (hb : Fe52Tight b) :
     eval52 (fe52_sub a b) + eval52 b = 4 * p_secp256k1 + eval52 a := by
-  have hnu := fe52_sub_no_underflow b hb
-  have hbal := eval52_balance
-  unfold eval52 fe52_sub fe52Balance at *
-  dsimp only [] at *
-  omega
+  have ⟨h0, h1, h2, h3, h4⟩ := fe52_sub_no_underflow b hb
+  rw [← eval52_balance]
+  have e0 : fe52Balance.l0 + a.l0 - b.l0 + b.l0 = fe52Balance.l0 + a.l0 := by omega
+  have e1 : fe52Balance.l1 + a.l1 - b.l1 + b.l1 = fe52Balance.l1 + a.l1 := by omega
+  have e2 : fe52Balance.l2 + a.l2 - b.l2 + b.l2 = fe52Balance.l2 + a.l2 := by omega
+  have e3 : fe52Balance.l3 + a.l3 - b.l3 + b.l3 = fe52Balance.l3 + a.l3 := by omega
+  have e4 : fe52Balance.l4 + a.l4 - b.l4 + b.l4 = fe52Balance.l4 + a.l4 := by omega
+  unfold fe52_sub; c0_limb
 
 theorem fe52_sub_eval_mod_nat (a b : Fe52) (hb : Fe52Tight b) :
     eval52 (fe52_sub a b) % p_secp256k1 =
       (4 * p_secp256k1 + eval52 a - eval52 b) % p_secp256k1 := by
   have heq := fe52_sub_eval_eq a b hb
-  have hsub : eval52 (fe52_sub a b) = 4 * p_secp256k1 + eval52 a - eval52 b := by omega
-  rw [hsub]
+  rw [Nat.eq_sub_of_add_eq heq]
 
 theorem fe52_sub_eval_mod_int (a b : Fe52) (hb : Fe52Tight b) :
     ((eval52 (fe52_sub a b) : Nat) : Int) % (p_secp256k1 : Int) =
@@ -722,7 +680,7 @@ theorem fe52_sub_eval_mod_int (a b : Fe52) (hb : Fe52Tight b) :
   have heq := fe52_sub_eval_eq a b hb
   have hint : ((eval52 (fe52_sub a b) : Nat) : Int) =
       (((eval52 a : Nat) : Int) - ((eval52 b : Nat) : Int)) +
-        (p_secp256k1 : Int) * 4 := by omega
+        (p_secp256k1 : Int) * 4 := by c0_limb
   rw [hint, Int.add_mul_emod_self_left]
 
 theorem fe52_sub_bounds_of_tight (a b : Fe52) (ha : Fe52Tight a) (hb : Fe52Tight b) :
@@ -730,45 +688,50 @@ theorem fe52_sub_bounds_of_tight (a b : Fe52) (ha : Fe52Tight a) (hb : Fe52Tight
       fe52Balance.l0 + a.l0 < 2 ^ 64 ∧ fe52Balance.l1 + a.l1 < 2 ^ 64 ∧
       fe52Balance.l2 + a.l2 < 2 ^ 64 ∧ fe52Balance.l3 + a.l3 < 2 ^ 64 ∧
       fe52Balance.l4 + a.l4 < 2 ^ 64 := by
+  have _ := hb
   rcases ha with ⟨ha0, ha1, ha2, ha3, ha4⟩
-  rcases hb with ⟨hb0, hb1, hb2, hb3, hb4⟩
-  have hm3 : Fe52Mag 3 (fe52_sub a b) := by
-    unfold Fe52Mag fe52_sub fe52Balance
-    dsimp only []
-    exact ⟨by omega, by omega, by omega, by omega, by omega⟩
-  unfold fe52Balance
-  dsimp only []
+  have hm3 : Fe52Mag 3 (fe52_sub a b) :=
+    ⟨Nat.le_trans (Nat.sub_le _ _) (sum2_le (Nat.le_refl _) ha0 (by decide)),
+     Nat.le_trans (Nat.sub_le _ _) (sum2_le (Nat.le_refl _) ha1 (by decide)),
+     Nat.le_trans (Nat.sub_le _ _) (sum2_le (Nat.le_refl _) ha2 (by decide)),
+     Nat.le_trans (Nat.sub_le _ _) (sum2_le (Nat.le_refl _) ha3 (by decide)),
+     Nat.le_trans (Nat.sub_le _ _) (sum2_le (Nat.le_refl _) ha4 (by decide))⟩
   exact ⟨hm3, Fe52Mag.mono (m1 := 3) (m2 := 8) hm3 (by decide),
-    by omega, by omega, by omega, by omega, by omega⟩
+    bnd_le_lt (Nat.add_le_add_left ha0 _) (by decide),
+    bnd_le_lt (Nat.add_le_add_left ha1 _) (by decide),
+    bnd_le_lt (Nat.add_le_add_left ha2 _) (by decide),
+    bnd_le_lt (Nat.add_le_add_left ha3 _) (by decide),
+    bnd_le_lt (Nat.add_le_add_left ha4 _) (by decide)⟩
+
+private theorem carry52_alg {B T C P l0 l1 l2 l3 l4 x t4 r0 q0 r1 q1 r2 q2 r3 q3 : Nat}
+    (hp : P + C = B * (B * (B * B)) * T)
+    (h4 : T * x + t4 = l4) (h0 : B * q0 + r0 = l0 + x * C)
+    (h1 : B * q1 + r1 = l1 + q0) (h2 : B * q2 + r2 = l2 + q1) (h3 : B * q3 + r3 = l3 + q2) :
+    evalRadix B [l0, l1, l2, l3, l4] = evalRadix B [r0, r1, r2, r3, t4 + q3] + P * x := by
+  apply Nat.add_right_cancel (m := x * C)
+  have hP : (P + C) * x = B * (B * (B * (B * (T * x)))) := by rw [hp]; c0_limb
+  have hL : evalRadix B [l0, l1, l2, l3, l4] + x * C =
+      (l0 + x * C) + B * (l1 + B * (l2 + B * (l3 + B * (T * x + t4)))) := by rw [← h4]; c0_limb
+  rw [hL, ← h0]
+  have hR0 : (B * q0 + r0) + B * (l1 + B * (l2 + B * (l3 + B * (T * x + t4)))) =
+      r0 + B * ((l1 + q0) + B * (l2 + B * (l3 + B * (T * x + t4)))) := by c0_limb
+  rw [hR0, ← h1]
+  have hR1 : r0 + B * ((B * q1 + r1) + B * (l2 + B * (l3 + B * (T * x + t4)))) =
+      r0 + B * (r1 + B * ((l2 + q1) + B * (l3 + B * (T * x + t4)))) := by c0_limb
+  rw [hR1, ← h2]
+  have hR2 : r0 + B * (r1 + B * ((B * q2 + r2) + B * (l3 + B * (T * x + t4)))) =
+      r0 + B * (r1 + B * (r2 + B * ((l3 + q2) + B * (T * x + t4)))) := by c0_limb
+  rw [hR2, ← h3]
+  have hR3 : r0 + B * (r1 + B * (r2 + B * ((B * q3 + r3) + B * (T * x + t4)))) =
+      evalRadix B [r0, r1, r2, r3, t4 + q3] + B * (B * (B * (B * (T * x)))) := by c0_limb
+  rw [hR3, ← hP]; c0_limb
 
 theorem fe52_carry_eval_eq (a : Fe52) :
     eval52 a = eval52 (fe52_carry a) + p_secp256k1 * (a.l4 / 2 ^ 48) := by
-  let x := a.l4 / 2 ^ 48
-  let t4 := a.l4 % 2 ^ 48
-  have h4 : 2 ^ 48 * x + t4 = a.l4 := Nat.div_add_mod a.l4 (2 ^ 48)
-  let t0 := a.l0 + x * 0x1000003d1
-  let r0 := t0 % 2 ^ 52
-  let q0 := t0 / 2 ^ 52
-  have h0 : 2 ^ 52 * q0 + r0 = t0 := Nat.div_add_mod t0 (2 ^ 52)
-  let t1 := a.l1 + q0
-  let r1 := t1 % 2 ^ 52
-  let q1 := t1 / 2 ^ 52
-  have h1 : 2 ^ 52 * q1 + r1 = t1 := Nat.div_add_mod t1 (2 ^ 52)
-  let t2 := a.l2 + q1
-  let r2 := t2 % 2 ^ 52
-  let q2 := t2 / 2 ^ 52
-  have h2 : 2 ^ 52 * q2 + r2 = t2 := Nat.div_add_mod t2 (2 ^ 52)
-  let t3 := a.l3 + q2
-  let r3 := t3 % 2 ^ 52
-  let q3 := t3 / 2 ^ 52
-  have h3 : 2 ^ 52 * q3 + r3 = t3 := Nat.div_add_mod t3 (2 ^ 52)
-  let r4 := t4 + q3
-  have hcarry : fe52_carry a = ⟨r0, r1, r2, r3, r4⟩ := rfl
-  rw [hcarry]
-  change a.l0 + 2 ^ 52 * a.l1 + 2 ^ 104 * a.l2 + 2 ^ 156 * a.l3 + 2 ^ 208 * a.l4 =
-    (r0 + 2 ^ 52 * r1 + 2 ^ 104 * r2 + 2 ^ 156 * r3 + 2 ^ 208 * r4) + p_secp256k1 * x
-  unfold p_secp256k1 c_secp256k1
-  omega
+  rw [eval52_eq_evalRadix, eval52_eq_evalRadix]
+  exact carry52_alg (B := 2 ^ 52) (T := 2 ^ 48) (C := 0x1000003d1)
+    (by decide) (Nat.div_add_mod _ _) (Nat.div_add_mod _ _) (Nat.div_add_mod _ _)
+    (Nat.div_add_mod _ _) (Nat.div_add_mod _ _)
 
 theorem fe52_carry_eval_mod (a : Fe52) :
     eval52 (fe52_carry a) % p_secp256k1 = eval52 a % p_secp256k1 := by
@@ -778,48 +741,36 @@ theorem fe52_carry_bounds_and_dag (a : Fe52) (ha : Fe52Loose a) :
     Fe52Reduced (fe52_carry a) ∧ Fe52FiatOut (fe52_carry a) ∧
       Fe52Tight (fe52_carry a) ∧ Fe52CarryDagSafe a := by
   rcases ha with ⟨ha0, ha1, ha2, ha3, ha4⟩
-  let x := a.l4 / 2 ^ 48
-  let t4 := a.l4 % 2 ^ 48
-  have hx : x ≤ 16 := by omega
-  have ht4 : t4 < 2 ^ 48 := Nat.mod_lt _ (by decide)
-  let xc := x * 0x1000003d1
-  have hxc : xc < 2 ^ 38 := by omega
-  let t0 := a.l0 + xc
-  have ht0 : t0 < 17 * 2 ^ 52 := by omega
-  let r0 := t0 % 2 ^ 52
-  let q0 := t0 / 2 ^ 52
-  have hr0 : r0 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-  have hq0 : q0 ≤ 16 := by omega
-  let t1 := a.l1 + q0
-  have ht1 : t1 ≤ 16 * 2 ^ 52 := by omega
-  let r1 := t1 % 2 ^ 52
-  let q1 := t1 / 2 ^ 52
-  have hr1 : r1 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-  have hq1 : q1 ≤ 16 := by omega
-  let t2 := a.l2 + q1
-  have ht2 : t2 ≤ 16 * 2 ^ 52 := by omega
-  let r2 := t2 % 2 ^ 52
-  let q2 := t2 / 2 ^ 52
-  have hr2 : r2 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-  have hq2 : q2 ≤ 16 := by omega
-  let t3 := a.l3 + q2
-  have ht3 : t3 ≤ 16 * 2 ^ 52 := by omega
-  let r3 := t3 % 2 ^ 52
-  let q3 := t3 / 2 ^ 52
-  have hr3 : r3 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-  have hq3 : q3 ≤ 16 := by omega
+  let x := a.l4 / 2 ^ 48; let t4 := a.l4 % 2 ^ 48; let xc := x * 0x1000003d1
+  let t0 := a.l0 + xc; let r0 := t0 % 2 ^ 52; let q0 := t0 / 2 ^ 52
+  let t1 := a.l1 + q0; let r1 := t1 % 2 ^ 52; let q1 := t1 / 2 ^ 52
+  let t2 := a.l2 + q1; let r2 := t2 % 2 ^ 52; let q2 := t2 / 2 ^ 52
+  let t3 := a.l3 + q2; let r3 := t3 % 2 ^ 52; let q3 := t3 / 2 ^ 52
   let r4 := t4 + q3
-  have hr4 : r4 ≤ 0x17fffffffffff := by omega
-  have hcarry : fe52_carry a = ⟨r0, r1, r2, r3, r4⟩ := rfl
-  have hred : Fe52Reduced (fe52_carry a) := by
-    rw [hcarry]; exact ⟨hr0, hr1, hr2, hr3, hr4⟩
-  refine ⟨hred, hred.toFiatOut, hred.toTight, ?_⟩
-  change a.l0 < 2 ^ 64 ∧ a.l1 < 2 ^ 64 ∧ a.l2 < 2 ^ 64 ∧ a.l3 < 2 ^ 64 ∧ a.l4 < 2 ^ 64 ∧
-    x < 2 ^ 64 ∧ t4 < 2 ^ 64 ∧ xc < 2 ^ 64 ∧ t0 < 2 ^ 64 ∧
-    t1 < 2 ^ 64 ∧ t2 < 2 ^ 64 ∧ t3 < 2 ^ 64 ∧ r4 < 2 ^ 64
-  exact ⟨by omega, by omega, by omega, by omega, by omega,
-    by omega, by omega, by omega, by omega,
-    by omega, by omega, by omega, by omega⟩
+  have hx : x ≤ 16 := bnd_div_le ha4 (by decide)
+  have ht4 : t4 < 2 ^ 48 := Nat.mod_lt _ (by decide)
+  have hxc : xc < 2 ^ 38 := bnd_mul_le_lt hx (by decide)
+  have ht0 : t0 < 17 * 2 ^ 52 := bnd_add_le_lt ha0 hxc (by decide)
+  have hr0 : r0 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hq0 : q0 ≤ 16 := Nat.le_pred_of_lt (bnd_div_lt (C := 17) ht0 (by decide))
+  have ht1 : t1 ≤ 16 * 2 ^ 52 := sum2_le ha1 hq0 (by decide)
+  have hr1 : r1 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hq1 : q1 ≤ 16 := bnd_div_le ht1 (by decide)
+  have ht2 : t2 ≤ 16 * 2 ^ 52 := sum2_le ha2 hq1 (by decide)
+  have hr2 : r2 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hq2 : q2 ≤ 16 := bnd_div_le ht2 (by decide)
+  have ht3 : t3 ≤ 16 * 2 ^ 52 := sum2_le ha3 hq2 (by decide)
+  have hr3 : r3 < 2 ^ 52 := Nat.mod_lt _ (by decide)
+  have hq3 : q3 ≤ 16 := bnd_div_le ht3 (by decide)
+  have hr4 : r4 ≤ 0x17fffffffffff :=
+    Nat.le_trans (Nat.add_le_add (Nat.le_pred_of_lt ht4) hq3) (by decide)
+  have hred : Fe52Reduced (fe52_carry a) := ⟨hr0, hr1, hr2, hr3, hr4⟩
+  exact ⟨hred, hred.toFiatOut, hred.toTight,
+    bnd_le_lt ha0 (by decide), bnd_le_lt ha1 (by decide), bnd_le_lt ha2 (by decide),
+    bnd_le_lt ha3 (by decide), bnd_le_lt ha4 (by decide),
+    bnd_le_lt hx (by decide), bnd_lt ht4 (by decide), bnd_lt hxc (by decide),
+    bnd_lt ht0 (by decide), bnd_le_lt ht1 (by decide), bnd_le_lt ht2 (by decide),
+    bnd_le_lt ht3 (by decide), bnd_le_lt hr4 (by decide)⟩
 
 theorem fe52_carry_bounds_of_loose (a : Fe52) (ha : Fe52Loose a) :
     Fe52FiatOut (fe52_carry a) ∧ Fe52Tight (fe52_carry a) := by

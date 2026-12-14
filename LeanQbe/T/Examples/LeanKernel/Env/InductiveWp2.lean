@@ -328,9 +328,9 @@ theorem lk_ind_init_elim_level_wp (Γ : Env)
               ∀ m7, (cell64 (st + 128#64) lvl ⋆ R6) m7 →
                 lkCps lkDecCoreSpec (rt, uBase, ()) (fun _ m8 => Q (0#32, ()) m8) m7) m5) m4
       sym => fsteps_nogrp; ftactic =>
-        refine wp_while_record (ts := [i64, i64, i64])
+        refine wp_while_record (ts := [i64, i64])
           (α := BitVec 64 × BitVec 64 × Nat × Nat)
-          (fun s => (rt, s.1, s.2.1, ())) (fun s => s.2.2.1) (fun _ => True)
+          (fun s => (s.1, s.2.1, ())) (fun s => s.2.2.1) (fun _ => True)
           (fun s m4 => lkIndFreshElimLoop S_append st rt uBase lps Keep s.2.2.1
             s.1 s.2.1 s.2.2.2 m4 Qok (fun mO => Q (1#32, ()) mO))
           emp (fun _L hL => hL (uBase, 1#64, lps.length + 1, 0) m3 trivial
@@ -396,7 +396,7 @@ theorem lk_ind_init_elim_level_wp (Γ : Env)
 
 /-- Bounded CPS trace of `lk_ind_check_positivity`'s `while (1)` loop. -/
 @[expose] def lkIndPosLoop
-    (S_whnf : Spec [i64, i64] [i64]) (S_hasOcc : Spec [i64, i64] [i32])
+    (S_whnf : Spec [i64, i64, i64] [Ty.bool, i64, i32]) (S_hasOcc : Spec [i64, i64] [i32])
     (S_mkLoc : Spec [i64, i64] [i64]) (S_inst1 : Spec [i64, i64, i64] [i64])
     (S_validApp : Spec [i64, i64] [i64])
     (st rt savedHd savedNum : BitVec 64) :
@@ -405,8 +405,8 @@ theorem lk_ind_init_elim_level_wp (Γ : Env)
   | fuel + 1, cur, m, Q =>
     let exitWith (c : BitVec 64) (rc : BitVec 32) (m' : Mem 64) :=
       lkIndPosExit rt (st + 48#64) savedHd savedNum c rc Q m'
-    lkCps S_whnf (st, cur, ()) (fun (w, ()) m1 =>
-      if w = 0#64 then exitWith cur 14#32 m1
+    lkCps S_whnf (rt, st, cur, ()) (fun (ok, w, err, ()) m1 =>
+      if ok = false then err ≠ 0#32 ∧ exitWith cur err m1
       else
         lkCps lkDecCoreSpec (rt, cur, ()) (fun _ =>
         lkCps S_hasOcc (st, w, ()) (fun (ho, ()) m2 =>
@@ -441,7 +441,7 @@ theorem lk_ind_init_elim_level_wp (Γ : Env)
                   else exitWith w 12#32 m4) m3) m2)) m1) m
 
 @[expose] def lkIndCheckPositivitySpec
-    (S_whnf : Spec [i64, i64] [i64]) (S_hasOcc : Spec [i64, i64] [i32])
+    (S_whnf : Spec [i64, i64, i64] [Ty.bool, i64, i32]) (S_hasOcc : Spec [i64, i64] [i32])
     (S_mkLoc : Spec [i64, i64] [i64]) (S_inst1 : Spec [i64, i64, i64] [i64])
     (S_validApp : Spec [i64, i64] [i64]) : Spec [i64, i64] [i32] :=
   fun (st, t, ()) m Q _ =>
@@ -509,14 +509,15 @@ private theorem lk_ind_pos_exit_var_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   lk_ind_pos_exit_arg_wp hDec rfl hEx
 
 theorem lk_ind_check_positivity_wp (Γ : Env)
-    (S_whnf : Spec [i64, i64] [i64]) (hWhnfM : SpecMono S_whnf)
+    (S_whnf : Spec [i64, i64, i64] [Ty.bool, i64, i32]) (hWhnfM : SpecMono S_whnf)
     (S_hasOcc : Spec [i64, i64] [i32]) (hOccM : SpecMono S_hasOcc)
     (S_mkLoc : Spec [i64, i64] [i64]) (hMkLocM : SpecMono S_mkLoc)
     (S_inst1 : Spec [i64, i64, i64] [i64]) (hInstM : SpecMono S_inst1)
     (S_validApp : Spec [i64, i64] [i64]) (hValM : SpecMono S_validApp)
     (hInc : Γ.Has "lk_inc" lkIncSpec) (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec) (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
-    (hWhnf : Γ.Has "lk_ind_tc_whnf" S_whnf) (hOcc : Γ.Has "lk_ind_has_ind_occ" S_hasOcc)
+    (hWhnf : Γ.Has "lean__add_inductive_fn__whnf" S_whnf)
+    (hOcc : Γ.Has "lk_ind_has_ind_occ" S_hasOcc)
     (hMkLoc : Γ.Has "lk_ind_mk_local_decl_for" S_mkLoc)
     (hInst : Γ.Has "lk_expr_instantiate1" S_inst1)
     (hVal : Γ.Has "lk_ind_is_valid_ind_app" S_validApp) :
@@ -526,12 +527,13 @@ theorem lk_ind_check_positivity_wp (Γ : Env)
   rintro ⟨st, t, ⟨⟩⟩ m Q X ⟨rt, savedHd, savedNum, R0, hm0, hIncS⟩
   unfold Func.wp lk_ind_check_positivity_body
   have hExit := @lk_ind_pos_exit_wp Γ Q X hDec st rt savedHd savedNum
+  have hExitV := @lk_ind_pos_exit_var_wp Γ Q X hDec st rt savedHd savedNum
   sym => fsteps_nogrp; ftactic =>
     refine wp_call_m hInc lkIncSpec_mono hIncS fun () _ h1 => ?_
     refine wp_call_m hInc lkIncSpec_mono h1 fun () m2 ⟨⟨R2, hm2⟩, fuel0, hLoop0⟩ => ?_
     sym => fsteps_nogrp; ftactic =>
-      refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × Nat)
-        (fun s => (rt, s.1, ())) (fun s => s.2) (fun _ => True)
+      refine wp_while_record (ts := [i64]) (α := BitVec 64 × Nat)
+        (fun s => (s.1, ())) (fun s => s.2) (fun _ => True)
         (fun s m3 => lkIndPosLoop S_whnf S_hasOcc S_mkLoc S_inst1 S_validApp
           st rt savedHd savedNum s.2 s.1 m3 Q)
         emp (fun _L hL => hL (t, fuel0) m2 trivial (by rw [sep_emp]; exact hLoop0))
@@ -541,83 +543,91 @@ theorem lk_ind_check_positivity_wp (Γ : Env)
       | zero => exact False.elim hInv
       | succ f =>
         sym => fsteps_nogrp; ftactic =>
-          refine wp_call_m hWhnf hWhnfM hInv ?_; rintro ⟨w, ⟨⟩⟩ m4 h4; dsimp only at h4
-          by_cases hw0 : w = 0#64
-          · rw [ite_eq_left hw0] at h4; subst hw0; clear ih
-            sym => fsteps_nogrp; ftactic => exact hExit h4
-          rw [ite_eq_right hw0] at h4
-          sym => fsteps_nogrp; ftactic =>
-            refine wp_call_m hDec lkDecCoreSpec_mono h4 fun _ _ h5 => ?_
-            refine wp_call_m hOcc hOccM h5 ?_; rintro ⟨ho, ⟨⟩⟩ m5 h6; dsimp only at h6
-            by_cases hho2 : ho = 2#32
-            · rw [ite_eq_left hho2] at h6; subst hho2; clear ih
-              sym => fsteps_nogrp; ftactic => exact hExit h6
-            rw [ite_eq_right hho2] at h6
-            by_cases hho0 : ho = 0#32
-            · rw [ite_eq_left hho0] at h6; subst hho0; clear ih
-              sym => fsteps_nogrp; ftactic => exact hExit h6
-            rw [ite_eq_right hho0] at h6
-            sym => fsteps_nogrp; ftactic =>
-              refine wp_call_m hTag lkObjTagSpec_mono h6 ?_
-              rintro ⟨tag, ⟨⟩⟩ m6 h7; dsimp only at h7
-              by_cases ht7 : tag = 7#32
-              · rw [ite_eq_left ht7] at h7; subst ht7
-                sym => fsteps_nogrp; ftactic =>
-                  refine wp_call_m hGet lkCtorGetSpec_mono h7 ?_
-                  rintro ⟨dom, ⟨⟩⟩ _ h8; dsimp only at h8
-                  refine wp_call_m hOcc hOccM h8 ?_; rintro ⟨dho, ⟨⟩⟩ m7 h9; dsimp only at h9
-                  by_cases hd2 : dho = 2#32
-                  · rw [ite_eq_left hd2] at h9; subst hd2; clear ih
-                    sym => fsteps_nogrp; ftactic => exact hExit h9
-                  rw [ite_eq_right hd2] at h9
-                  by_cases hd0 : dho ≠ 0#32
-                  · rw [ite_eq_left hd0] at h9; clear ih
-                    sym => fsteps_nogrp; ftactic => exact hExit h9
-                  rw [ite_eq_right hd0] at h9; have hd0' : dho = 0#32 := Decidable.of_not_not hd0
-                  subst hd0'
-                  sym => fsteps_nogrp; ftactic =>
-                    refine wp_call_m hMkLoc hMkLocM h9 ?_
-                    rintro ⟨loc, ⟨⟩⟩ m8 h10; dsimp only at h10
-                    by_cases hl0 : loc = 0#64
-                    · rw [ite_eq_left hl0] at h10; subst hl0; clear ih
-                      sym => fsteps_nogrp; ftactic => exact hExit h10
-                    rw [ite_eq_right hl0] at h10; rcases h10 with ⟨⟨R8, hm8⟩, hGetB⟩
-                    sym => fsteps_nogrp; ftactic =>
-                      refine wp_call_m hGet lkCtorGetSpec_mono hGetB ?_
-                      rintro ⟨body, ⟨⟩⟩ m9 ⟨⟨R9, hm9⟩, hInstS⟩; clear hm8
+          refine wp_call_m hWhnf hWhnfM hInv ?_
+          rintro ⟨ok, w, err, ⟨⟩⟩ m4 h4; dsimp only at h4
+          cases ok with
+          | false =>
+            simp only [↓reduceIte] at h4; clear ih
+            sym => fsteps; ftactic => exact hExitV h4.2
+          | true =>
+            simp only [Bool.true_eq_false, ↓reduceIte] at h4
+            sym => fsteps; ftactic =>
+              refine wp_call_m hDec lkDecCoreSpec_mono h4 fun _ _ h5 => ?_
+              sym => fsteps; ftactic =>
+                refine wp_call_m hOcc hOccM h5 ?_; rintro ⟨ho, ⟨⟩⟩ m5 h6; dsimp only at h6
+                by_cases hho2 : ho = 2#32
+                · rw [ite_eq_left hho2] at h6; subst hho2; clear ih
+                  sym => fsteps; ftactic => exact hExit h6
+                rw [ite_eq_right hho2] at h6
+                by_cases hho0 : ho = 0#32
+                · rw [ite_eq_left hho0] at h6; subst hho0; clear ih
+                  sym => fsteps; ftactic => exact hExit h6
+                rw [ite_eq_right hho0] at h6
+                sym => fsteps; ftactic =>
+                  refine wp_call_m hTag lkObjTagSpec_mono h6 ?_
+                  rintro ⟨tag, ⟨⟩⟩ m6 h7; dsimp only at h7
+                  by_cases ht7 : tag = 7#32
+                  · rw [ite_eq_left ht7] at h7; subst ht7
+                    sym => fsteps; ftactic =>
+                      refine wp_call_m hGet lkCtorGetSpec_mono h7 ?_
+                      rintro ⟨dom, ⟨⟩⟩ _ h8; dsimp only at h8
+                      refine wp_call_m hOcc hOccM h8 ?_; rintro ⟨dho, ⟨⟩⟩ m7 h9; dsimp only at h9
+                      by_cases hd2 : dho = 2#32
+                      · rw [ite_eq_left hd2] at h9; subst hd2; clear ih
+                        sym => fsteps; ftactic => exact hExit h9
+                      rw [ite_eq_right hd2] at h9
+                      by_cases hd0 : dho ≠ 0#32
+                      · rw [ite_eq_left hd0] at h9; clear ih
+                        sym => fsteps; ftactic => exact hExit h9
+                      rw [ite_eq_right hd0] at h9
+                      have hd0' : dho = 0#32 := Decidable.of_not_not hd0
+                      subst hd0'
+                      sym => fsteps; ftactic =>
+                        refine wp_call_m hMkLoc hMkLocM h9 ?_
+                        rintro ⟨loc, ⟨⟩⟩ m8 h10; dsimp only at h10
+                        by_cases hl0 : loc = 0#64
+                        · rw [ite_eq_left hl0] at h10; subst hl0; clear ih
+                          sym => fsteps; ftactic => exact hExit h10
+                        rw [ite_eq_right hl0] at h10; rcases h10 with ⟨⟨R8, hm8⟩, hGetB⟩
+                        sym => fsteps; ftactic =>
+                          refine wp_call_m hGet lkCtorGetSpec_mono hGetB ?_
+                          rintro ⟨body, ⟨⟩⟩ m9 ⟨⟨R9, hm9⟩, hInstS⟩; clear hm8
+                          sym => fsteps; ftactic =>
+                            refine wp_call_m hInst hInstM hInstS ?_
+                            rintro ⟨nxt, ⟨⟩⟩ m10 h11; dsimp only at h11
+                            by_cases hn0 : nxt = 0#64
+                            · rw [ite_eq_left hn0] at h11; subst hn0; clear ih
+                              sym => fsteps; ftactic =>
+                                refine wp_call_m hDec lkDecCoreSpec_mono h11 fun _ _ hEx => ?_
+                                sym => fsteps; ftactic => exact hExit hEx
+                            rw [ite_eq_right hn0] at h11
+                            sym => fsteps; ftactic =>
+                              refine wp_call_m hDec lkDecCoreSpec_mono h11 fun _ _ h12 => ?_
+                              sym => fsteps; ftactic =>
+                                refine wp_call_m hDec lkDecCoreSpec_mono h12 fun _ m11 hNext => ?_
+                                sym => fsteps; ftactic =>
+                                  exact ih (nxt, f) m11 (by dsimp only; omega) trivial
+                                    (by rw [sep_emp]; exact hNext)
+                  · rw [ite_eq_right ht7] at h7; clear ih
+                    sym => fsteps; ftactic =>
+                      refine wp_call_m hVal hValM h7 ?_; rintro ⟨vid, ⟨⟩⟩ m7 h8; dsimp only at h8
+                      by_cases hvo : vid = 0xFFFFFFFFFFFFFFFF#64
+                      · rw [ite_eq_left hvo] at h8; subst hvo
+                        sym => fsteps; ftactic => exact hExit h8
+                      rw [ite_eq_right hvo] at h8
                       sym => fsteps_nogrp; ftactic =>
-                        refine wp_call_m hInst hInstM hInstS ?_
-                        rintro ⟨nxt, ⟨⟩⟩ m10 h11; dsimp only at h11
-                        by_cases hn0 : nxt = 0#64
-                        · rw [ite_eq_left hn0] at h11; subst hn0; clear ih
-                          sym => fsteps_nogrp; ftactic =>
-                            refine wp_call_m hDec lkDecCoreSpec_mono h11 fun _ _ hEx => hExit hEx
-                        rw [ite_eq_right hn0] at h11
-                        sym => fsteps_nogrp; ftactic =>
-                          refine wp_call_m hDec lkDecCoreSpec_mono h11 fun _ _ h12 => ?_
-                          refine wp_call_m hDec lkDecCoreSpec_mono h12 fun _ m11 hNext => ?_
-                          exact ih (nxt, f) m11 (by dsimp only; omega) trivial
-                            (by rw [sep_emp]; exact hNext)
-              · rw [ite_eq_right ht7] at h7; clear ih
-                sym => fsteps_nogrp; ftactic =>
-                  refine wp_call_m hVal hValM h7 ?_; rintro ⟨vid, ⟨⟩⟩ m7 h8; dsimp only at h8
-                  by_cases hvo : vid = 0xFFFFFFFFFFFFFFFF#64
-                  · rw [ite_eq_left hvo] at h8; subst hvo
-                    sym => fsteps_nogrp; ftactic => exact hExit h8
-                  rw [ite_eq_right hvo] at h8
-                  have hExitV := @lk_ind_pos_exit_var_wp Γ Q X hDec st rt savedHd savedNum
-                  sym => fsteps_nogrp; ftactic =>
-                    refine wp_join_state1 (α := BitVec 32) (t := i32) (fun x => x)
-                      (fun rc m' => lkIndPosExit rt (st + 48#64) savedHd savedNum w rc Q m')
-                      (fun _J _ _ hEx => by dsimp only [Blocks.get]; exact hExitV hEx)
-                      (fun J hJ => ?_)
-                    by_cases hvn : vid ≠ 0xFFFFFFFFFFFFFFFE#64
-                    · rw [ite_eq_left hvn] at h8
-                      have hJ' : J (0#32, ()) m7 := hJ 0#32 m7 h8; clear hJ; sym => fsteps
-                    · rw [ite_eq_right hvn] at h8
-                      have hvn' : vid = 0xFFFFFFFFFFFFFFFE#64 := Decidable.of_not_not hvn
-                      subst hvn'
-                      have hJ' : J (12#32, ()) m7 := hJ 12#32 m7 h8; clear hJ; sym => fsteps
+                        refine wp_join_state1 (α := BitVec 32) (t := i32) (fun x => x)
+                          (fun rc m' => lkIndPosExit rt (st + 48#64) savedHd savedNum w rc Q m')
+                          (fun _J _ _ hEx => by
+                            dsimp only [Blocks.get]; sym => fsteps; ftactic => exact hExitV hEx)
+                          (fun J hJ => ?_)
+                        by_cases hvn : vid ≠ 0xFFFFFFFFFFFFFFFE#64
+                        · rw [ite_eq_left hvn] at h8
+                          have hJ' : J (0#32, ()) m7 := hJ 0#32 m7 h8; clear hJ; sym => fsteps
+                        · rw [ite_eq_right hvn] at h8
+                          have hvn' : vid = 0xFFFFFFFFFFFFFFFE#64 := Decidable.of_not_not hvn
+                          subst hvn'
+                          have hJ' : J (12#32, ()) m7 := hJ 12#32 m7 h8; clear hJ; sym => fsteps
 
 theorem lkIndPosExit_mono {rt lctx sH sN cur : BitVec 64} {rc : BitVec 32} {m : Mem 64}
     {Q1 Q2 : Post [i32]} (h : lkIndPosExit rt lctx sH sN cur rc Q1 m)

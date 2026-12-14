@@ -1147,7 +1147,7 @@ def clean_stale_heavy_fn_files(out_root: Path, *, dry_run: bool) -> int:
         if not base.is_dir():
             continue
         for seg_file in sorted(base.glob("*.lean")):
-            if seg_file.name in ("Full.lean", "FEmitData.lean"):
+            if seg_file.name in ("Full.lean", "FEmitData.lean", "PlainMode.lean"):
                 continue
             seg = seg_file.stem
             sub_dir = base / seg

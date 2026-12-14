@@ -543,7 +543,7 @@ class TestPreflightGuards(unittest.TestCase):
         kp = "LeanQbe/T/Examples/Kissat/Spec"
         res_hub_bad = self._run_guards(
             _OK_README,
-            {f"{kp}/Heap.lean": "module\n@[expose] def tiersInitSpec : Spec [i64] [] := id\nabbrev tiersAbbrevSpec : Spec [] [] := id\n"},
+            {f"{kp}/Compact.lean": "module\n@[expose] def tiersInitSpec : Spec [i64] [] := id\nabbrev tiersAbbrevSpec : Spec [] [] := id\n"},
             mode="tcb_c0",
         )
         self.assertNotEqual(res_hub_bad.returncode, 0, res_hub_bad.stdout + res_hub_bad.stderr)
@@ -554,7 +554,7 @@ class TestPreflightGuards(unittest.TestCase):
         res_ok = self._run_guards(
             _OK_README,
             {
-                f"{kp}/Heap.lean": "module\n@[expose] def specs : List SpecEntry := []\ndef helper (s : Spec [i64] []) : Prop := True\n",
+                f"{kp}/Compact.lean": "module\n@[expose] def specs : List SpecEntry := []\ndef helper (s : Spec [i64] []) : Prop := True\n",
                 f"{kp}/UnsatPkg.lean": "module\n@[expose] def solveBytesSpec : Spec [i64, i64] [.bool] := id\n",
                 f"{kp}/HdrRecord.lean": "module\ndef h : Nat := 1\n",
                 f"{kp}/HdrFrame.lean": "module\ndef f : Nat := 1\n",
@@ -836,11 +836,11 @@ class TestPreflightGuards(unittest.TestCase):
         res_ok = self._run_guards(
             {
                 f"{ar}/Src/Parse.lean": src_parse,
-                f"{ar}/Spec/Ctx.lean": "module\ndef ctx : Nat := 1\n",
+                f"{ar}/Spec/Core.lean": "module\ndef ctx : Nat := 1\n",
                 f"{ar}/Spec/Parse/ar_pnum.lean": "module\n@[expose] def arPnumSpec : Spec [i64] [i64] := id\n",
             },
             {
-                f"{ar}/Proofs/Poly/ar_mcmp.lean": "module\nimport LeanQbe.T.Examples.Arisca.Spec.Ctx\nimport LeanQbe.T.Examples.Arisca.Spec.Parse.ar_pnum\npublic theorem ar_mcmp_wp : True := trivial\n",
+                f"{ar}/Proofs/Poly/ar_mcmp.lean": "module\nimport LeanQbe.T.Examples.Arisca.Spec.Core\nimport LeanQbe.T.Examples.Arisca.Spec.Parse.ar_pnum\npublic theorem ar_mcmp_wp : True := trivial\n",
                 f"{ar}/Proofs/Parse/ar_pnum.lean": "module\n-- c0-scc: ar_pnum ar_pch\npublic theorem ar_pnum_wp : True := trivial\npublic theorem ar_pch_wp : True := trivial\n",
             },
         )

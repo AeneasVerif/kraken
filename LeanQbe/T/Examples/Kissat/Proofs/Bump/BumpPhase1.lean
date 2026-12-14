@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Bump
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_bump_delay
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_analyzed
+public import LeanQbe.T.Examples.Kissat.Spec.Bump
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.BumpAnalyzedHelpers
 public import LeanQbe.T.Logic.CanonicalEnv

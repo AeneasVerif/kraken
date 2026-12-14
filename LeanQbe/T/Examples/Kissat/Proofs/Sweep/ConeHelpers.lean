@@ -5,11 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_add_cone
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_add_imported_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers

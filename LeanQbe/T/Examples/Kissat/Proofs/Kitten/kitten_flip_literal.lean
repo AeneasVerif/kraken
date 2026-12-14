@@ -5,10 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
@@ -86,13 +84,12 @@ private theorem k1_flip_bv_skip {Γ : Env} {Q : Post [.bool]} {X : XPost}
             (Expr.jump L1 (Arg.var nxt, Arg.var w0b, Arg.var visits1, Arg.var ticks, ()))
             (Expr.jump Js ()))
          (Expr.jump Js ())) m := by
-  c0_hstraight; c0_hstep_np
-  · c0_hstraight
+  fguard
+  · fsteps_straight
     refine k1f_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ bv) hbv_lt hm ?_
-    c0_hstraight; c0_hstep_np
-    · c0_hstraight; exact hskip
-    · c0_hstraight; exact hnext
-  · c0_hstraight; exact hnext
+    fguard_split _ => exact hskip
+    fsteps_straight; exact hnext
+  · fsteps_straight; exact hnext
 
 private theorem k1_flip_lit_norm {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ks : KittenState}
@@ -123,12 +120,10 @@ private theorem k1_flip_lit_norm {Γ : Env} {Q : Post [.bool]} {X : XPost}
             { sig := [i32, i32], code := OpCode.xor i32, args := (Arg.var lit, Arg.imm 1, ()) }
             fun p => Expr.jump Jlit (Arg.var p.fst, ()))
          (Expr.jump Jlit (Arg.var lit, ()))) m := by
-  c0_hstraight
+  fsteps_straight
   refine k1f_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ lit) hlit_mv2 hm ?_
-  c0_hstraight; c0_hstep_np
-  · have hc2 : BitVec.setWidth 32 (ks.vals[lit.toNat]'hlit_mv2) = BitVec.ofNat 32 2 := by
-      assumption
-    have hv2 : ks.vals[lit.toNat]? = some 2#8 := by
+  fguard => hc2 hc2
+  · have hv2 : ks.vals[lit.toNat]? = some 2#8 := by
       rw [List.getElem?_eq_getElem hlit_mv2, k1_flip_u8_of_sw32 (by decide) hc2]
     obtain ⟨hn_eq, hn_lt⟩ := k1_bv32_xor1_lt hlit_2nv
     have hnl_len : (lit ^^^ 1#32).toNat < ks.vals.length := by
@@ -137,11 +132,7 @@ private theorem k1_flip_lit_norm {Γ : Env} {Q : Post [.bool]} {X : XPost}
     have hv1_d : ks.vals[(lit ^^^ 1#32).toNat]?.getD 0#8 = 1#8 := by
       rw [hn_xor]
       have hneg := hinv.assign.vals_neg_iff (lit.toNat ^^^ 1) (by rwa [← hn_xor])
-      have hxx : (lit.toNat ^^^ 1) ^^^ 1 = lit.toNat := by
-        rcases k1_nat_xor1_cases lit.toNat with ⟨h1, h2⟩ | ⟨h1, h2⟩
-        · rw [h2]; rcases k1_nat_xor1_cases (lit.toNat + 1) with ⟨_, _⟩ | ⟨_, _⟩ <;> omega
-        · rw [h2]; rcases k1_nat_xor1_cases (lit.toNat - 1) with ⟨_, _⟩ | ⟨_, _⟩ <;> omega
-      rw [hxx] at hneg
+      rw [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero] at hneg
       exact hneg.mpr (by rw [hv2]; rfl)
     have hv1 : ks.vals[(lit ^^^ 1#32).toNat]? = some 1#8 := by
       rw [List.getElem?_eq_getElem hnl_len] at hv1_d ⊢
@@ -149,12 +140,10 @@ private theorem k1_flip_lit_norm {Γ : Env} {Q : Post [.bool]} {X : XPost}
     have hdiv : ((lit ^^^ 1#32) >>> (1 : Nat)).toNat = (lit >>> (1 : Nat)).toNat := by
       simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one, hn_xor]
       rcases k1_nat_xor1_cases lit.toNat with ⟨_, _⟩ | ⟨_, _⟩ <;> omega
-    c0_hstraight
+    fsteps_straight
     exact hJlit _ m ⟨rfl, hn_lt, hv1,
       by simpa only [show (lit ^^^ 1 : BitVec 32) = lit ^^^ 1#32 from rfl, hdiv] using hlvl_nz0⟩
-  · have hc2 : BitVec.setWidth 32 (ks.vals[lit.toNat]'hlit_mv2) ≠ BitVec.ofNat 32 2 := by
-      assumption
-    have hv_ne2 : ks.vals[lit.toNat]?.getD 0#8 ≠ 2#8 := fun h2 => by
+  · have hv_ne2 : ks.vals[lit.toNat]?.getD 0#8 ≠ 2#8 := fun h2 => by
       rw [List.getElem?_eq_getElem hlit_mv2, Option.getD_some] at h2
       exact hc2 (by rw [h2]; decide)
     have hv_ne0 : ks.vals[lit.toNat]?.getD 0#8 ≠ 0#8 := fun h0 => by
@@ -168,7 +157,7 @@ private theorem k1_flip_lit_norm {Γ : Env} {Q : Post [.bool]} {X : XPost}
     have hv1 : ks.vals[lit.toNat]? = some 1#8 := by
       rw [List.getElem?_eq_getElem hlit_mv2] at hv1_d ⊢
       exact congrArg some hv1_d
-    c0_hstraight
+    fsteps_straight
     exact hJlit lit m ⟨rfl, hlit_2nv, hv1, hlvl_nz0⟩
 
 private theorem k1fMaxvSub_eq : True := trivial
@@ -215,19 +204,16 @@ private theorem k1f_maxv_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (kittenLayoutOfCap h.scratch_cap.toNat).mv32 := by
     have := kittenLayout_mv32_toNat hL; have := (kittenMaxVars_bounds hscr_ge).2.1
     have : (kittenLayoutOfCap h.scratch_cap.toNat).maxV = kittenMaxVars h.scratch_cap.toNat := rfl
-    grind
+    wnf_omega
   unfold k1fMaxvSub
   sym =>
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
       dsimp only [kittenMaxVarsSpec]
-      c0_hstraight; c0_hstep_np
-      · exfalso
-        have hmv0 : BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)) =
-            0#32 := by assumption
-        rw [hmv_eq] at hmv0
-        have := kittenLayout_mv32_toNat hL; have := hL.1; grind
+      fguard => hmv0 _
+      · exfalso; rw [hmv_eq] at hmv0
+        have := kittenLayout_mv32_toNat hL; have := hL.1; wnf_omega
       · sym =>
           fsteps_nogrp
           ftactic =>
@@ -262,47 +248,37 @@ private theorem k1f_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     have := (k1_bv32_div2_lt hlit_2nv).1; omega
   unfold k1fGuardsSub
   dsimp only [K1FlipMem] at hmF0
-  c0_hstraight; refine k1f_wp_load_i32 (i := 21) rfl (by rw [hkh]; decide) hmF0 ?_
-  c0_hstraight; refine k1f_wp_load_i32 (i := 23) rfl (by rw [hkh]; decide) hmF0 ?_
-  c0_hstraight; refine k1f_wp_load_i32 (i := 18) rfl (by rw [hkh]; decide) hmF0 ?_
-  c0_hstraight; c0_hstep_np
-  · c0_hstraight; exact hret_f hmF0
-  · c0_hstraight; refine k1f_wp_load_i32 (i := 0) rfl (by rw [hkh]; decide) hmF0 ?_
-    c0_hstraight; c0_hstep_np
-    · c0_hstraight; exact hret_f hmF0
-    · rw [h21, h23, k1_ptr_vals kPtr hE]
-      c0_hstraight
-      refine k1f_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ lit) hlit_mv2
-        (by fperm [K1FlipMem] hmF0) ?_
-      c0_hstraight; c0_hstep_np
-      · c0_hstraight; exact hret_f hmF0
-      · have hval_ne0 : ks.vals[lit.toNat]? ≠ some 0#8 := fun h0 => by
-          have hc0 : BitVec.setWidth 32 (ks.vals[lit.toNat]'hlit_mv2) ≠ BitVec.ofNat 32 0 :=
-            by assumption
-          rw [List.getElem?_eq_getElem hlit_mv2] at h0
-          exact hc0 (by rw [Option.some.inj h0]; decide)
-        have hm_l := hmF0; rw [k1f_pull1] at hm_l
-        c0_hstraight
-        refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (lit >>> (1 : BitVec 32))) hlit_v
-          hm_l
-          ?_
-        c0_hstraight; c0_hstep_np
-        · c0_hstraight; exact hret_f hmF0
-        · have hlvl_nz0 : ks.lvlArr[(lit >>> (1 : Nat)).toNat]?.getD 0#32 ≠ 0#32 := by
-            have hc_l : ks.lvlArr[(lit >>> (1 : BitVec 32)).toNat]'hlit_v ≠ 0#32 := by assumption
-            have hlit_v' : (lit >>> (1 : Nat)).toNat < ks.lvlArr.length := hlit_v
-            rw [List.getElem?_eq_getElem hlit_v', Option.getD_some]
-            exact hc_l
-          refine wp_join_state (ts := [i32]) (α := BitVec 32) (fun l => (l, ()))
-            (fun l m1 => m1 = m ∧ l.toNat < 2 * ks.nv.toNat ∧
-              ks.vals[l.toNat]? = some 1#8 ∧
-              ks.lvlArr[(l >>> (1 : Nat)).toNat]?.getD 0#32 ≠ 0#32) ?_ ?_
-          · rintro _ lit1 _ ⟨rfl, hlit1_2nv, hval1, hlvl_nz⟩
-            rw [Blocks.get_here]; dsimp only
-            exact hCont lit1 hlit1_2nv hval1 hlvl_nz
-          · intro Jlit hJlit
-            exact k1_flip_lit_norm Jlit hsh hinv hnv hlit_2nv hlit_mv2
-              hval_ne0 hlvl_nz0 (by fperm [K1FlipMem] hmF0) hJlit
+  fsteps_straight; refine k1f_wp_load_i32 (i := 21) rfl (by rw [hkh]; decide) hmF0 ?_
+  fsteps_straight; refine k1f_wp_load_i32 (i := 23) rfl (by rw [hkh]; decide) hmF0 ?_
+  fsteps_straight; refine k1f_wp_load_i32 (i := 18) rfl (by rw [hkh]; decide) hmF0 ?_
+  fguard_ok (hret_f hmF0)
+  fsteps_straight; refine k1f_wp_load_i32 (i := 0) rfl (by rw [hkh]; decide) hmF0 ?_
+  fguard_ok (hret_f hmF0)
+  rw [h21, h23, k1_ptr_vals kPtr hE]
+  fsteps_straight
+  refine k1f_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ lit) hlit_mv2
+    (by fperm [K1FlipMem] hmF0) ?_
+  fguard_ok (hret_f hmF0) => hc0
+  have hval_ne0 : ks.vals[lit.toNat]? ≠ some 0#8 := fun h0 => by
+    rw [List.getElem?_eq_getElem hlit_mv2] at h0
+    exact hc0 (by rw [Option.some.inj h0]; decide)
+  have hm_l := hmF0; rw [k1f_pull1] at hm_l
+  fsteps_straight
+  refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (lit >>> (1 : BitVec 32))) hlit_v hm_l ?_
+  fguard_ok (hret_f hmF0) => hc_l
+  have hlvl_nz0 : ks.lvlArr[(lit >>> (1 : Nat)).toNat]?.getD 0#32 ≠ 0#32 := by
+    have hlit_v' : (lit >>> (1 : Nat)).toNat < ks.lvlArr.length := hlit_v
+    rw [List.getElem?_eq_getElem hlit_v', Option.getD_some]; exact hc_l
+  refine wp_join_state (ts := [i32]) (α := BitVec 32) (fun l => (l, ()))
+    (fun l m1 => m1 = m ∧ l.toNat < 2 * ks.nv.toNat ∧
+      ks.vals[l.toNat]? = some 1#8 ∧
+      ks.lvlArr[(l >>> (1 : Nat)).toNat]?.getD 0#32 ≠ 0#32) ?_ ?_
+  · rintro _ lit1 _ ⟨rfl, hlit1_2nv, hval1, hlvl_nz⟩
+    rw [Blocks.get_here]; dsimp only
+    exact hCont lit1 hlit1_2nv hval1 hlvl_nz
+  · intro Jlit hJlit
+    exact k1_flip_lit_norm Jlit hsh hinv hnv hlit_2nv hlit_mv2
+      hval_ne0 hlvl_nz0 (by fperm [K1FlipMem] hmF0) hJlit
 
 private theorem k1f_ptrs_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState} {lit1 : BitVec 32}
@@ -324,7 +300,7 @@ private theorem k1f_ptrs_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (k1fPtrsSub kPtr E.mv32 E.mc32 lit1 cont) m := by
   have hlit1_wh : lit1.toNat < ks.whead.length := by rw [hsh.whead_len]; omega
   unfold k1fPtrsSub
-  c0_hstraight
+  fsteps_straight
   rw [k1_ptr_whead kPtr hE, k1_ptr_wlink_step kPtr hE, k1_ptr_cloff_step kPtr hE,
     k1_ptr_clsz_step kPtr hE, k1_ptr_arena_step kPtr hE, k1_ptr_wtail_step kPtr hE]
   refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ lit1) hlit1_wh
@@ -430,7 +406,7 @@ private theorem k1f_loop_shell_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       K1FlipMem E kPtr st.ks Rfr m') ?_ ?_ ?_
   · rintro _ ⟨_, _, _, _, ok, ksB⟩ m'
       ⟨hinvB, b_nv, b_tl, b_na, b_as, b_va, b_la, b_nq, b_mv, hmB⟩
-    rw [Blocks.get_here]; c0_hstraight
+    rw [Blocks.get_here]; fsteps_straight
     exact hBrk ok _ ksB m' hinvB b_mv b_nv b_tl b_na b_as b_va b_la b_nq hmB
   · rintro B L1 ⟨prev, w, visits, ticks, done, todo, ksW, chW, wsW⟩
       m' hB ih ⟨hwc, hinvW, w_nv, w_tl, w_na, w_as, w_va, w_la, w_nq, w_mv, hmW⟩
@@ -440,9 +416,8 @@ private theorem k1f_loop_shell_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     have hclW := kittenInv_clauses_at hE hinvW w_mv
     have hncW := hclW.nc_le
     have hlit_ltW : lit1.toNat < 2 * ksW.nv.toNat := w_nv ▸ hlit1_2nv
-    c0_hstraight; c0_hstep_np
-    · have hw_ne : w ≠ 0xFFFFFFFF#32 := by assumption
-      obtain ⟨w0, todo', hw0_len, rfl, rfl, hw0_nc, hw0_mc2, hw_tn, hw_div2, hws_lt, _,
+    fguard => hw_ne _
+    · obtain ⟨w0, todo', hw0_len, rfl, rfl, hw0_nc, hw0_mc2, hw_tn, hw_div2, hws_lt, _,
           hsz_ge, har_slot, hbv_nv, _, _, _, htail_wc⟩ :=
         hwc.step_unfold hE hncW hlit_ltW hw_ne
       let w0b := BitVec.ofNat 32 w0
@@ -450,9 +425,10 @@ private theorem k1f_loop_shell_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         hshW.wnext_len.trans hshW.wblit_len.symm
       have _ := kittenSub_maxCl_bounds hE
       have hshl0 : (w0b <<< (1 : BitVec 32)).toNat = 2 * w0 := by
-        change (w0b <<< (1 : Nat)).toNat = 2 * w0; grind
+        dsimp only [w0b]; change (BitVec.ofNat 32 w0 <<< (1 : Nat)).toNat = 2 * w0; wnf_omega
       have hshl1 : ((w0b <<< (1 : BitVec 32)) + 1#32).toNat = 2 * w0 + 1 := by
-        change ((w0b <<< (1 : Nat)) + 1#32).toNat = 2 * w0 + 1; grind
+        dsimp only [w0b]; change ((BitVec.ofNat 32 w0 <<< (1 : Nat)) + 1#32).toNat = 2 * w0 + 1
+        wnf_omega
       have hw_wl_ev : (w0b <<< (1 : BitVec 32)).toNat <
           (kittenInterleave ksW.wnext ksW.wblit).length := by
         rw [kittenInterleave_length hwl_eq, hshl0]; omega
@@ -472,20 +448,20 @@ private theorem k1f_loop_shell_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       have hbv_lt : ((ksW.wblit[w0]?.getD 0#32) &&& 0x7FFFFFFF#32).toNat < ksW.vals.length := by
         rw [hshW.vals_len]; omega
       have hmW_wl := hmW; dsimp only [K1FlipMem] at hmW_wl; rw [k1f_pull4] at hmW_wl
-      c0_hstraight
+      fsteps_straight
       refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (w0b <<< (1 : BitVec 32))) hw_wl_ev
         hmW_wl
         ?_
-      c0_hstraight
+      fsteps_straight
       refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ ((w0b <<< (1 : BitVec 32)) + 1#32))
         hw_wl_od hmW_wl ?_
       clear hmW_wl
-      c0_hstraight
+      fsteps_straight
       rw [hnxt_eq, hwb_eq]
       refine wp_join0 (fun m2 => m2 = m') ?_ ?_
       · intro _ m2 hm2
         rw [hm2, Blocks.get_here]
-        c0_hstraight; c0_hstep_np
+        fguard
         · exact hTail B w0b prev (ksW.wnext[w0]?.getD 0#32) (visits + 1#64) (ticks + 1#64)
             todo' ksW m' hshW htail_wc hmW fun vis' =>
             hB (prev, w0b, vis', ticks + 1#64, false, ksW) m'
@@ -515,7 +491,7 @@ private theorem k1f_loop_shell_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             ⟨k1WatchSkip_cursor hE hshW hwc hw0_len, hinvW, w_nv, w_tl, w_na, w_as, w_va,
               w_la, w_nq, w_mv, hmW⟩)
           (hJs2 m' rfl)
-    · c0_hstraight
+    · fsteps_straight
       exact hB (prev, w, visits, ticks, true, ksW) m'
         ⟨hinvW, w_nv, w_tl, w_na, w_as, w_va, w_la, w_nq, w_mv, hmW⟩
   · intro _ L1 _ hL1

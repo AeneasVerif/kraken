@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Eliminate
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
@@ -320,7 +320,7 @@ private theorem elimTop_call_fwd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat} 
   obtain ⟨F_cur, hw⟩ := hs.wit
   have hm := hs.mem
   rw [ArrSet.carve (h := h) (vs := vs) forwardSubArrs elimFwd_sub eliminateArrs_nodup
-    forwardSubArrs_nodup] at hm
+    (by decide)] at hm
   refine ⟨h, F0, F_cur, vs,
     array64 (hp - 2304#64) ext ⋆ ArrSet h (eliminateArrs.filter (· ∉ forwardSubArrs)) vs ⋆ R,
     hs.bounds, ⟨hs.cap.vars.red_cap_lt, hs.cap.vars.elim.scratch_cap_lt⟩,
@@ -342,7 +342,7 @@ private theorem elimTop_call_fwd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat} 
   have hmemM : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' eliminateArrs vsM ⋆
       F hp h' ⋆ R) m' := by
     rw [ArrSet.carve (h := h') (vs := vsM) forwardSubArrs elimFwd_sub eliminateArrs_nodup
-      forwardSubArrs_nodup]
+      (by decide)]
     have h1 : ArrSet h' forwardSubArrs vsM = ArrSet h' forwardSubArrs vs' :=
       ArrSet.congr_vals fun a ha => mergeArrVals_mem ha
     have h2 : ArrSet h' (eliminateArrs.filter (· ∉ forwardSubArrs)) vsM =

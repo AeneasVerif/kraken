@@ -19,9 +19,10 @@ Branch-and-Bound solver (`bwen_l0_card_fast*.h`, including `bwen_checker.h` and 
 from disk into kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module
 `bwenL0CardFastMod` (`<= std3`, zero `*Lemmas*` imports).
 Header digests: `iv64.h@4a867aa4ae84`, `bwen_checker.h@df4a9f624af7`,
-`bwen_l0_card_fast_accel.h@ff54547bcea0`, `bwen_l0_card_fast_core.h@2b1ce50fbcd5`,
-`bwen_l0_card_fast_heur.h@6ebece57e6dc`, `bwen_l0_card_fast_emit.h@2b89d9986797`,
-`bwen_l0_card_fast.h@5f90027c5c2c`.
+`bwen_l0_card_fast_accel.h@79113ba3d1d7`, `bwen_l0_card_fast_core.h@4037db992cb7`,
+`bwen_l0_card_fast_screen.h@92df583bf1b6`, `bwen_l0_card_fast_heur.h@e772f34dc0d1`,
+`bwen_l0_card_fast_kelley.h@984d51928cf1`, `bwen_l0_card_fast_emit.h@fa21f4c3ce5f`,
+`bwen_l0_card_fast.h@603fbcb0f434`.
 -/
 
 set_option autoImplicit false
@@ -36,8 +37,12 @@ numopt_c0_header_file! "bwen_l0_card_fast_accel.h"
   "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_accel.h"
 numopt_c0_header_file! "bwen_l0_card_fast_core.h"
   "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_core.h"
+numopt_c0_header_file! "bwen_l0_card_fast_screen.h"
+  "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_screen.h"
 numopt_c0_header_file! "bwen_l0_card_fast_heur.h"
   "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_heur.h"
+numopt_c0_header_file! "bwen_l0_card_fast_kelley.h"
+  "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_kelley.h"
 numopt_c0_header_file! "bwen_l0_card_fast_emit.h"
   "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_emit.h"
 numopt_c0_file! bwenL0CardFast

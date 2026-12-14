@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_match_ternary_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_bve_elim_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Gates
 public import LeanQbe.T.Examples.Kissat.Src.Gates
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8

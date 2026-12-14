@@ -37,7 +37,6 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Quartz.Backend.WordAigNative
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-set_option maxHeartbeats 800000 in
 qbe_realize wordAigAllUnit
   exports ["check_mod_word_miter"]
   (name := wordAig) (chunkSize := 2) (imageShards := 16)
@@ -61,11 +60,8 @@ public theorem modWordToMiter_x64_exists_returns {ins : NativeInputs}
       modWordToMiterCheckProc.Returns ins obs ∧ modWordToMiterPost ins obs :=
   wordAigReal.exists_returns (P := modWordToMiterCheckProc) (by decide) hdom
 
-set_option maxHeartbeats 8000000 in
 #assert_std3 wordAigReal
-set_option maxHeartbeats 8000000 in
 #assert_std3 modWordToMiter_x64_spec
-set_option maxHeartbeats 8000000 in
 #assert_std3 modWordToMiter_x64_exists_returns
 
 end LeanQbe.T.Amd64.Examples.NativeWordAig

@@ -10,9 +10,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.Native.Curve25519Limbs
-import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.Logic.LimbGrind
 import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.FrameCalc.Lemmas
@@ -53,6 +50,8 @@ open LeanQbe.T.Examples.FiatCrypto.Kit
 open scoped LeanQbe.T.FC
 
 public section
+
+attribute [local fc_limb base] p25519 edL edR384 edMu504
 
 private theorem lo_mod_of_split {lo hi x M : Nat} (h : lo + M * hi = x) (hlt : lo < M) :
     x % M = lo := by
@@ -176,11 +175,45 @@ private theorem decodeModNe_iff (x0_0 x0_1 x0_2 x0_3 signBv : BitVec 64) (modNe 
     (hmodDef : modNe = (x0_0 &&& 1 != signBv)) :
     modNe = true ↔ limbsVal [x0_0, x0_1, x0_2, x0_3] % 2 ≠ signBv.toNat := by
   have hx0m : (x0_0 &&& 1).toNat = limbsVal [x0_0, x0_1, x0_2, x0_3] % 2 := by
-    rw [limbsVal4_eq, show (1 : BitVec 64) = 1#64 from rfl, bv_and_one_toNat]
-    have hp : (2 : Nat) ^ 64 = 2 * 2 ^ 63 := by decide
-    omega
+    rw [limbsVal_cons, show (2 : Nat) ^ 64 = 2 * 2 ^ 63 by decide, Nat.mul_assoc,
+      Nat.add_mul_mod_self_left, show (1 : BitVec 64) = 1#64 from rfl, bv_and_one_toNat]
   rw [hmodDef, bne_iff_ne, ne_eq, ne_eq, ← hx0m]
   exact ⟨fun h heq => h (BitVec.eq_of_toNat_eq heq), fun h heq => h (congrArg BitVec.toNat heq)⟩
+
+private theorem decode_sign_y_limbs4 (r0 r1 r2 r3 : BitVec 64) :
+    (r3 >>> ((63 : BitVec 64).toNat % 64)).toNat = limbsVal [r0, r1, r2, r3] / 2 ^ 255 ∧
+    limbsVal [r0, r1, r2, r3 &&& 9223372036854775807] = limbsVal [r0, r1, r2, r3] % 2 ^ 255 := by
+  have hy3 : (r3 &&& (9223372036854775807 : BitVec 64)).toNat = r3.toNat % 2 ^ 63 := by
+    have hm : (9223372036854775807 : BitVec 64) = BitVec.ofNat 64 (2 ^ 63 - 1) := by decide
+    rw [hm, bv_toNat_and_two_pow_sub_one (w := 64) (a := r3) (k := 63)]
+  have hmod : limbsVal [r0, r1, r2, r3 &&& 9223372036854775807] =
+      limbsVal [r0, r1, r2, r3] % 2 ^ 255 := by
+    have h := LimbGrind.limbsVal_take_mod_two_pow (w := 64) (xs := [r0, r1, r2, r3])
+      (na := 4) (hw := 3) (hb := 63) (by decide) (by simp) (by decide)
+    simp only [List.take, List.getElem_cons_succ, List.getElem_cons_zero] at h
+    rw [h, ← hy3]; c0_limb
+  have hdiv :
+      (r3 >>> ((63 : BitVec 64).toNat % 64)).toNat = limbsVal [r0, r1, r2, r3] / 2 ^ 255 := by
+    rw [show (63 : BitVec 64).toNat % 64 = 63 by decide,
+      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    have hloLt : limbsVal [r0, r1, r2, r3 &&& 9223372036854775807] < 2 ^ 255 :=
+      hmod ▸ Nat.mod_lt _ (Nat.two_pow_pos 255)
+    have hsplit : limbsVal [r0, r1, r2, r3 &&& 9223372036854775807] +
+        2 ^ 255 * (r3.toNat / 2 ^ 63) = limbsVal [r0, r1, r2, r3] := by
+      have hp : (2 : Nat) ^ 255 = 2 ^ 192 * 2 ^ 63 := by rw [← Nat.pow_add]
+      have hdm := Nat.mod_add_div r3.toNat (2 ^ 63)
+      rw [limbsVal4_eq, limbsVal4_eq, hy3]; c0_limb
+    exact (hi_div_of_split hsplit hloLt (Nat.two_pow_pos 255)).symm
+  exact ⟨hdiv, hmod⟩
+
+private theorem decode_sub_p_sel {D X P R : Nat} {w : Bool}
+    (hD : D < R) (hX : X < R) (h : D + P = X + w.toNat * R) :
+    (w = true ↔ X < P) ∧ (if w = true then X else D) = if X < P then X else X - P := by
+  have _ := hX
+  cases w <;> simp only [Bool.false_eq_true, ↓reduceIte, Bool.toNat_false, Bool.toNat_true,
+    Nat.zero_mul, Nat.one_mul, Nat.add_zero, false_iff, true_iff] at h ⊢
+  · exact ⟨by omega, by simp only [show ¬ X < P by omega, ↓reduceIte]; omega⟩
+  · exact ⟨by omega, by simp only [show X < P by omega, ↓reduceIte]⟩
 
 private theorem select4_limbsVal (c : Bool) (t0 t1 t2 t3 f0 f1 f2 f3 : BitVec 64) :
     limbsVal [if c = true then t0 else f0, if c = true then t1 else f1,
@@ -375,39 +408,31 @@ theorem ed25519PointDecode_correct (Γ : Env)
   obtain ⟨y3Bv, hy3Def⟩ : ∃ v : BitVec 64, v = r3 &&& 9223372036854775807 := ⟨_, rfl⟩
   rw [← hsignDef] at ⊢
   rw [← hy3Def] at hd3 ⊢
-  have hp255 : (2 : Nat) ^ 255 = 2 ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 63)) := by decide
-  have hy3 : y3Bv.toNat = r3.toNat % 2 ^ 63 := by
-    have hm : (9223372036854775807 : BitVec 64) = BitVec.ofNat 64 (2 ^ 63 - 1) := by decide
-    rw [hy3Def, hm, bv_toNat_and_two_pow_sub_one (w := 64) (a := r3) (k := 63)]
+  have ⟨hsignNat0, hyNat0⟩ := decode_sign_y_limbs4 r0 r1 r2 r3
   have hsignNat : signBv.toNat = leBytesToNat inBs / 2 ^ 255 := by
-    rw [hinBytes, leBytesToNat_bytes64, limbsVal4_eq, hsignDef,
-      show BitVec.toNat (63 : BitVec 64) % 64 = 63 by decide,
-      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    c0_grind
+    rw [hinBytes, leBytesToNat_bytes64, hsignDef]; exact hsignNat0
   have hyNat : limbsVal [r0, r1, r2, y3Bv] = leBytesToNat inBs % 2 ^ 255 := by
-    rw [hinBytes, leBytesToNat_bytes64, limbsVal4_eq, limbsVal4_eq, hy3]
-    c0_grind
+    rw [hinBytes, leBytesToNat_bytes64, hy3Def]; exact hyNat0
   have hpLimbs : limbsVal [p0, p1, p2, p3] = p25519 := by decide
   have hsubEq : limbsVal [d0, d1, d2, d3] + p25519 =
       limbsVal [r0, r1, r2, y3Bv] + w3.toNat * 2 ^ 256 := by
-    rw [← hpLimbs]; simp only [Bool.toNat_false] at hd0; simp only [limbsVal4_eq]
-    rw [show (2 : Nat) ^ 256 = 2 ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)) from by decide]
-    exact SatLimbMath.sub4_alg hd0 hd1 hd2 hd3
-  have hw3_lt : w3 = true ↔ limbsVal [r0, r1, r2, y3Bv] < p25519 := by
-    have := limbsVal4_lt_pow256 d0 d1 d2 d3; have := limbsVal4_lt_pow256 r0 r1 r2 y3Bv
-    cases hw : w3 <;> simp [hw] at hsubEq ⊢ <;> omega
+    rw [← hpLimbs]; c0_limb
+  have ⟨hw3_lt, hselP⟩ := decode_sub_p_sel (limbsVal4_lt_pow256 d0 d1 d2 d3)
+    (limbsVal4_lt_pow256 r0 r1 r2 y3Bv) hsubEq
   refine select4K_vars w3 r0 r1 r2 y3Bv d0 d1 d2 d3 _
     fun ys0 ys1 ys2 ys3 hys0 hys1 hys2 hys3 => ?_
   have hysVal : limbsVal [ys0, ys1, ys2, ys3] =
       if limbsVal [r0, r1, r2, y3Bv] < p25519 then limbsVal [r0, r1, r2, y3Bv]
       else limbsVal [r0, r1, r2, y3Bv] - p25519 := by
-    rw [hys0, hys1, hys2, hys3, select4_limbsVal]
-    cases hw : w3 <;> simp [hw] at hw3_lt hsubEq ⊢ <;> c0_grind
+    rw [hys0, hys1, hys2, hys3, select4_limbsVal]; exact hselP
   have hysLt : limbsVal [ys0, ys1, ys2, ys3] < p25519 := by
     have hlt255 : limbsVal [r0, r1, r2, y3Bv] < 2 ^ 255 :=
       hyNat ▸ Nat.mod_lt _ (Nat.two_pow_pos 255)
-    have h2p : 2 ^ 255 < 2 * p25519 := by decide
-    rw [hysVal]; split <;> omega
+    have h2p : limbsVal [r0, r1, r2, y3Bv] < p25519 + p25519 :=
+      Nat.lt_trans hlt255 (by decide)
+    rw [hysVal]; split
+    · assumption
+    · exact Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt ‹_›) h2p
   refine const4K_spec _ _ _ _ _ ?_
   refine const4K_spec _ _ _ _ _ ?_
   refine edDecodeXCoreK_wp hPow hSqr hMul hAdd hSub htmp ys0 ys1 ys2 ys3 hysLt _
@@ -425,17 +450,16 @@ theorem ed25519PointDecode_correct (Γ : Env)
   refine select4K_vars modNe nx0 nx1 nx2 nx3 x0_0 x0_1 x0_2 x0_3 _
     fun x0 x1 x2 x3 hx0e hx1e hx2e hx3e => ?_
   have hxlt : limbsVal [x0, x1, x2, x3] < p25519 := by
-    by_cases hm : modNe = true
-    · simp only [hx0e, hx1e, hx2e, hx3e, hm, ↓reduceIte]; exact hltnx
-    · simp only [hx0e, hx1e, hx2e, hx3e, hm]; exact hx0lt
+    by_cases hm : modNe = true <;> simp only [hx0e, hx1e, hx2e, hx3e, hm, ↓reduceIte]
+    · exact hltnx
+    · exact hx0lt
   refine stepFeMul hMul hm13 x0 x1 x2 x3 ys0 ys1 ys2 ys3 _
     fun t0 t1 t2 t3 m14 ht hltt hm14 => ?_
   have hsignLt : signBv.toNat < 2 := by
-    have hlt256 : leBytesToNat inBs < 2 ^ (8 * 32) := by
-      have hl : inBs.length = 32 := by rw [hinBytes]; simp [bytes64]
-      exact hl ▸ leBytesToNat_lt inBs
-    have hp : (2 : Nat) ^ (8 * 32) = 2 * 2 ^ 255 := by decide
-    omega
+    have hl : inBs.length = 32 := by rw [hinBytes]; simp [bytes64]
+    rw [hsignNat]
+    exact Nat.div_lt_of_lt_mul (show leBytesToNat inBs < 2 ^ 255 * 2 from
+      (by decide : (2 : Nat) ^ (8 * 32) = 2 ^ 255 * 2) ▸ (hl ▸ leBytesToNat_lt inBs))
   refine decodeOkK_spec w3 eqP eqN x0Z signBv hsignLt _ fun rcBv hrcDef => ?_
   rw [wp_let_cmp_eq]; dsimp only [Arg.val, liftCmp, CmpOp.evalBits, cast_eq]
   rw [show decide (¬rcBv = 0) = (rcBv != 0) by
@@ -466,9 +490,7 @@ theorem ed25519PointDecode_correct (Γ : Env)
   refine store128K_of_chunks (p := out128) (m := m14) (R := R) hlen14 hb hc hd
     (by fperm hm14') hptRes _ fun mf hmf => ?_
   refine wp_ret _ ▸ hQ _ mf ?_
-  cases hdec : edPointDecode inBs with
-  | none => simp only [hdec] at hres hmf; exact ⟨hres.1, hmf⟩
-  | some P => simp only [hdec] at hres hmf; exact ⟨hres.1, hmf⟩
+  cases hdec : edPointDecode inBs <;> (simp only [hdec] at hres hmf; exact ⟨hres.1, hmf⟩)
 
 private theorem edPointDouble_bounds (P : ExtPoint) : pointBounds (edPointDouble P) :=
   ⟨feMul_lt _ _, feMul_lt _ _, feMul_lt _ _, feMul_lt _ _⟩
@@ -528,15 +550,13 @@ private theorem bv_bit_ne_zero_iff (bit : BitVec 64) {kv rem : Nat}
     (h1 : 1 ≤ rem) (h256 : rem ≤ 256)
     (hbit : bit.toNat = kv / 2 ^ (BitVec.ofNat 64 (rem - 1)).toNat % 2) :
     (bit != 0) = true ↔ (kv / 2 ^ (rem - 1)) % 2 = 1 := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show rem - 1 < 2 ^ 64 from by omega)] at hbit
-  constructor
-  · intro h
-    have hne : bit ≠ 0#64 := by simpa using h
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : rem - 1 < 2 ^ 64)] at hbit
+  have hlt : kv / 2 ^ (rem - 1) % 2 < 2 := Nat.mod_lt _ (by decide)
+  rw [bne_iff_ne, ne_eq]
+  exact ⟨fun hne => by
     have hn0 : bit.toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq (by simpa using h0))
-    have hlt : kv / 2 ^ (rem - 1) % 2 < 2 := Nat.mod_lt _ (by decide)
-    omega
-  · intro h1b; simp only [bne_iff_ne, ne_eq]
-    intro h0; rw [h0] at hbit; simp at hbit; omega
+    omega,
+    fun h1b h0 => by rw [h0] at hbit; simp at hbit; omega⟩
 
 private theorem edScalarmultSelectStep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} (k0 k1 k2 k3 : BitVec 64) {rem : Nat} (h1 : 1 ≤ rem) (h256 : rem ≤ 256)
@@ -814,11 +834,6 @@ theorem ed25519DerivePubkey_correct (Γ : Env)
   rw [wp_ret]
   exact hQ rs m' hrs (by rw [hbytes, hclamp, edDerivePubkeySpec, leBytesToNat_bytes64]) hm'
 
-private theorem add_mul_lt {a b k m : Nat} (ha : a < k) (hb : b < m) : a + k * b < k * m := by
-  calc a + k * b < k + k * b := Nat.add_lt_add_right ha _
-    _ = k * (b + 1) := by rw [Nat.mul_add, Nat.mul_one, Nat.add_comm]
-    _ ≤ k * m := Nat.mul_le_mul_left k hb
-
 private theorem pow2_add_eq (a b c : Nat) (h : a + b = c) : (2 : Nat) ^ a * 2 ^ b = 2 ^ c :=
   (Nat.pow_add 2 a b).symm.trans (congrArg (2 ^ ·) h)
 
@@ -830,17 +845,16 @@ private theorem pow2_384_128 : (2 : Nat) ^ 384 * 2 ^ 128 = 2 ^ 512 :=
 
 private theorem limbsVal8_lt_pow512 (x0 x1 x2 x3 x4 x5 x6 x7 : BitVec 64) :
     limbsVal [x0, x1, x2, x3, x4, x5, x6, x7] < 2 ^ 512 := by
-  rw [LimbGrind.limbsVal8_split, ← pow2_256_256]
-  exact add_mul_lt (limbsVal4_lt_pow256 x0 x1 x2 x3) (limbsVal4_lt_pow256 x4 x5 x6 x7)
+  have h := limbsVal_lt_pow [x0, x1, x2, x3, x4, x5, x6, x7]
+  rw [show ([x0, x1, x2, x3, x4, x5, x6, x7] : List (BitVec 64)).length = 8 from rfl,
+    LimbGrind.two_pow_mul_eval 64 8 512 rfl] at h
+  exact h
 
 private theorem mulRow2_eq {C a0 a1 : Nat} {p0 p1 p2 p3 p4 q1 q2 q3 q4 q5 : BitVec 64}
     (hp : limbsVal [p0, p1, p2, p3, p4] = C * a0)
     (hq : limbsVal [q1, q2, q3, q4, q5] = C * a1 + limbsVal [p1, p2, p3, p4]) :
     limbsVal [p0, q1, q2, q3, q4, q5] = C * (a0 + 2 ^ 64 * a1) := by
-  have h1 : limbsVal [p0, q1, q2, q3, q4, q5] =
-      limbsVal [p0, p1, p2, p3, p4] + 2 ^ 64 * (C * a1) := by
-    simp only [limbsVal] at hq ⊢; omega
-  rw [h1, hp, Nat.mul_add, ← Nat.mul_assoc, Nat.mul_comm (2 ^ 64) C, Nat.mul_assoc]
+  c0_limb
 
 private theorem mulRow3_eq {C a0 a1 a2 : Nat}
     {u0 u1 u2 u3 u4 v1 v2 v3 v4 v5 w2 w3 w4 w5 w6 : BitVec 64}
@@ -851,9 +865,11 @@ private theorem mulRow3_eq {C a0 a1 a2 : Nat}
   have h1 := mulRow2_eq hu hv
   have h2 : limbsVal [u0, v1, w2, w3, w4, w5, w6] =
       limbsVal [u0, v1, v2, v3, v4, v5] + 2 ^ 128 * (C * a2) := by
-    simp only [limbsVal] at hw ⊢; omega
-  rw [h2, h1, show (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 from by decide]
-  c0_grind
+    have hs1 := limbsVal_append [u0, v1] [w2, w3, w4, w5, w6]
+    have hs2 := limbsVal_append [u0, v1] [v2, v3, v4, v5]
+    simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil] at hs1 hs2
+    rw [hs1, hs2, hw]; c0_limb
+  rw [h2, h1]; c0_limb
 
 private theorem barrett_stage1_add {r1_0 r1_1 r1_2 r1_3 r1_4 r1_5 r1_6Bv x0 x1 x2 x3 x4 x5
     p0 q1 q2 q3 q4 q5 : BitVec 64} {c3 c4 c5 : Bool}
@@ -864,7 +880,18 @@ private theorem barrett_stage1_add {r1_0 r1_1 r1_2 r1_3 r1_4 r1_5 r1_6Bv x0 x1 x
     (hc5 : c5.toNat * 2 ^ 64 + r1_5.toNat = x5.toNat + q5.toNat + c4.toNat) :
     limbsVal [r1_0, r1_1, r1_2, r1_3, r1_4, r1_5, r1_6Bv] =
       limbsVal [x0, x1, x2, x3, x4, x5] + limbsVal [p0, q1, q2, q3, q4, q5] := by
-  simp only [limbsVal] at hc3 ⊢; rw [hr1_6]; omega
+  have hr := limbsVal_append [r1_0, r1_1, r1_2, r1_3] [r1_4, r1_5, r1_6Bv]
+  have hx := limbsVal_append [x0, x1, x2, x3] [x4, x5]
+  have hp := limbsVal_append [p0, q1, q2, q3] [q4, q5]
+  simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil] at hr hx hp
+  rw [hr, hx, hp]
+  generalize limbsVal [r1_0, r1_1, r1_2, r1_3] = Rlo at hc3 ⊢
+  generalize limbsVal [x0, x1, x2, x3] = Xlo at hc3 ⊢
+  generalize limbsVal [p0, q1, q2, q3] = Plo at hc3 ⊢
+  have hhi : r1_4.toNat + 2 ^ 64 * (r1_5.toNat + 2 ^ 64 * r1_6Bv.toNat) =
+      (x4.toNat + 2 ^ 64 * x5.toNat) + (q4.toNat + 2 ^ 64 * q5.toNat) + c3.toNat := by
+    rw [hr1_6]; c0_limb
+  c0_limb
 
 private theorem if_lt_eq_if_ge (a L : Nat) :
     (if a < L then a else a - L) = (if a ≥ L then a - L else a) := by
@@ -872,34 +899,54 @@ private theorem if_lt_eq_if_ge (a L : Nat) :
 
 private theorem barrett_r1_lt_pow385 {Xv : Nat} (hxLt : Xv < 2 ^ 512) :
     Xv % 2 ^ 384 + (Xv / 2 ^ 384) * edR384 < 2 ^ 385 := by
-  have hr : edR384 < 2 ^ 250 := by decide
   have hlo : Xv % 2 ^ 384 < 2 ^ 384 := Nat.mod_lt _ (Nat.two_pow_pos 384)
   have hhi : Xv / 2 ^ 384 < 2 ^ 128 := Nat.div_lt_of_lt_mul (pow2_384_128 ▸ hxLt)
   have hmul : (Xv / 2 ^ 384) * edR384 < 2 ^ 128 * 2 ^ 250 :=
-    Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_pred_of_lt hhi) (Nat.le_of_lt hr))
-      (Nat.mul_lt_mul_of_pos_right (by decide) (Nat.two_pow_pos 250))
+    Nat.mul_lt_mul_of_lt_of_lt hhi (by decide : edR384 < 2 ^ 250)
   have h384 : (2 : Nat) ^ 384 = 2 ^ 134 * 2 ^ 250 := (pow2_add_eq 134 250 384 rfl).symm
   have h385 : (2 : Nat) ^ 385 = 2 ^ 135 * 2 ^ 250 := (pow2_add_eq 135 250 385 rfl).symm
-  have hs : (2 : Nat) ^ 134 + 2 ^ 128 ≤ 2 ^ 135 := by decide
-  have hsum : Xv % 2 ^ 384 + (Xv / 2 ^ 384) * edR384 <
-      2 ^ 134 * 2 ^ 250 + 2 ^ 128 * 2 ^ 250 := by
-    rw [← h384]; exact Nat.add_lt_add hlo hmul
-  rw [← Nat.add_mul] at hsum
-  exact Nat.lt_of_lt_of_le hsum (h385 ▸ Nat.mul_le_mul_right _ hs)
+  have hsum : Xv % 2 ^ 384 + (Xv / 2 ^ 384) * edR384 < (2 ^ 134 + 2 ^ 128) * 2 ^ 250 := by
+    rw [Nat.add_mul, ← h384]; exact Nat.add_lt_add hlo hmul
+  exact Nat.lt_of_lt_of_le hsum (h385 ▸ Nat.mul_le_mul_right _ (by decide))
+
+private theorem limbsVal_append6 (x0 x1 x2 x3 x4 x5 : BitVec 64) (ys : List (BitVec 64)) :
+    limbsVal (x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: ys) =
+      limbsVal [x0, x1, x2, x3, x4, x5] + (2 ^ 256 * 2 ^ 128) * limbsVal ys := by
+  have h := limbsVal_append [x0, x1, x2, x3, x4, x5] ys
+  rw [show ([x0, x1, x2, x3, x4, x5] : List (BitVec 64)).length = 4 + 2 from rfl,
+    LimbGrind.two_pow_mul_add 64 4 2,
+    LimbGrind.two_pow_mul_eval 64 4 256 rfl,
+    LimbGrind.two_pow_mul_eval 64 2 128 rfl] at h
+  exact h
 
 private theorem barrett_w6_lt {a b c d e f g : BitVec 64} {q : Nat}
     (hq : q < 2 ^ 133) (hprod : limbsVal [a, b, c, d, e, f, g] = q * edMu504) :
     g.toNat < 2 ^ 60 := by
-  have hmu : edMu504 < 2 ^ 253 := by decide
-  have ha188 : q < 2 ^ 128 * 2 ^ 60 := Nat.lt_trans hq (by decide)
-  have hmu256 : edMu504 < 2 ^ 256 := Nat.lt_trans hmu (by decide)
-  have hM384 : (2 : Nat) ^ 256 * 2 ^ 128 = 2 ^ 384 := pow2_add_eq 256 128 384 rfl
-  have h1 := Nat.mul_lt_mul_of_le_of_lt (Nat.le_of_lt ha188) hmu256
-    (Nat.mul_pos (Nat.two_pow_pos 128) (Nat.two_pow_pos 60))
-  rw [show (2 : Nat) ^ 128 * 2 ^ 60 * 2 ^ 256 = (2 ^ 256 * 2 ^ 128) * 2 ^ 60 by decide,
-    hM384] at h1
-  have hle : 2 ^ 384 * g.toNat ≤ limbsVal [a, b, c, d, e, f, g] := by simp only [limbsVal]; omega
-  exact Nat.lt_of_mul_lt_mul_left (Nat.lt_of_le_of_lt (by rwa [hprod] at hle) h1)
+  have hle : (2 ^ 256 * 2 ^ 128) * g.toNat ≤ limbsVal [a, b, c, d, e, f, g] := by
+    rw [limbsVal_append6, show limbsVal [g] = g.toNat by simp [limbsVal]]
+    exact Nat.le_add_left _ _
+  have h1 : q * edMu504 < (2 ^ 128 * 2 ^ 60) * 2 ^ 256 :=
+    Nat.mul_lt_mul_of_lt_of_lt (Nat.lt_trans hq (by decide : 2 ^ 133 < 2 ^ 128 * 2 ^ 60))
+      (Nat.lt_trans (by decide : edMu504 < 2 ^ 253) (Nat.pow_lt_pow_right (by decide) (by decide)))
+  rw [Nat.mul_right_comm, Nat.mul_comm (2 ^ 128)] at h1
+  rw [hprod] at hle
+  exact Nat.lt_of_mul_lt_mul_left (Nat.lt_of_le_of_lt hle h1)
+
+private theorem barrett_step_limbs4_eq {D Rlo Rhi Qlo Qhi R1 Q W Step : Nat}
+    (hR1 : Rlo + 2 ^ 256 * Rhi = R1) (hQ : Qlo + 2 ^ 256 * Qhi = Q)
+    (hd : D + Qlo = Rlo + W * 2 ^ 256) (hqle : Q ≤ R1) (hStep : Step = R1 - Q)
+    (hDlt : D < 2 ^ 256) (hSlt : Step < 2 ^ 256) :
+    D = Step := by
+  have hStepAdd : Step + Q = R1 := hStep ▸ Nat.sub_add_cancel hqle
+  have hcong : (D : Int) % (2 ^ 256 : Nat) = (Step : Int) % (2 ^ 256 : Nat) := by
+    have hdiff : (D : Int) - (Step : Int) =
+        ((W : Int) + (Qhi : Int) - (Rhi : Int)) * ((2 ^ 256 : Nat) : Int) := by
+      clear hDlt hSlt hqle hStep; c0_limb
+    exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mpr (Int.emod_eq_zero_of_dvd
+      ⟨_, by rw [hdiff, Int.mul_comm]⟩)
+  have h1 : (D : Int) % (2 ^ 256 : Nat) = D := by exact_mod_cast Nat.mod_eq_of_lt hDlt
+  have h2 : (Step : Int) % (2 ^ 256 : Nat) = Step := by exact_mod_cast Nat.mod_eq_of_lt hSlt
+  exact Int.ofNat.inj (h1.symm.trans (hcong.trans h2))
 
 private theorem edScalarReduce8K_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64}
@@ -927,17 +974,18 @@ private theorem edScalarReduce8K_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   have hpx := mulRow2_eq hp hq
   have hr1Add := barrett_stage1_add hr1_6ToNat hc3 hc4 hc5
   have hr1Limbs : limbsVal [r1_0, r1_1, r1_2, r1_3, r1_4, r1_5, r1_6Bv] = r1 := by
-    have hsplitX : limbsVal [x0, x1, x2, x3, x4, x5] +
-        2 ^ 384 * (x6.toNat + 2 ^ 64 * x7.toNat) = Xv := by simp only [Xv, limbsVal]; omega
-    have hloLt : limbsVal [x0, x1, x2, x3, x4, x5] < 2 ^ 256 * 2 ^ 128 := by
-      have hs : limbsVal [x0, x1, x2, x3, x4, x5] =
-          limbsVal [x0, x1, x2, x3] + 2 ^ 256 * (x4.toNat + 2 ^ 64 * x5.toNat) := by
-        simp only [limbsVal]; omega
-      rw [hs, show (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 from by decide]
-      exact add_mul_lt (limbsVal4_lt_pow256 _ _ _ _) (add_mul_lt x4.isLt x5.isLt)
     have hM384 : (2 : Nat) ^ 256 * 2 ^ 128 = 2 ^ 384 := pow2_add_eq 256 128 384 rfl
     have hsplitM : limbsVal [x0, x1, x2, x3, x4, x5] +
-        (2 ^ 256 * 2 ^ 128) * (x6.toNat + 2 ^ 64 * x7.toNat) = Xv := hM384 ▸ hsplitX
+        (2 ^ 256 * 2 ^ 128) * (x6.toNat + 2 ^ 64 * x7.toNat) = Xv := by
+      rw [show x6.toNat + 2 ^ 64 * x7.toNat = limbsVal [x6, x7] by simp [limbsVal]]
+      exact (limbsVal_append6 x0 x1 x2 x3 x4 x5 [x6, x7]).symm
+    have hloLt : limbsVal [x0, x1, x2, x3, x4, x5] < 2 ^ 256 * 2 ^ 128 := by
+      have h := limbsVal_lt_pow [x0, x1, x2, x3, x4, x5]
+      rw [show ([x0, x1, x2, x3, x4, x5] : List (BitVec 64)).length = 4 + 2 from rfl,
+        LimbGrind.two_pow_mul_add 64 4 2,
+        LimbGrind.two_pow_mul_eval 64 4 256 rfl,
+        LimbGrind.two_pow_mul_eval 64 2 128 rfl] at h
+      exact h
     have hloX : Xv % 2 ^ 384 = limbsVal [x0, x1, x2, x3, x4, x5] :=
       hM384 ▸ lo_mod_of_split hsplitM hloLt
     have hhiX : Xv / 2 ^ 384 = x6.toNat + 2 ^ 64 * x7.toNat :=
@@ -969,42 +1017,27 @@ private theorem edScalarReduce8K_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     rw [mulRow3_eq ht hs hy, Nat.mul_comm]; simp only [limbsVal, Nat.mul_zero, Nat.add_zero]
   refine sub4K_spec r1_0 r1_1 r1_2 r1_3 ql0 ql1 ql2 ql3 _ fun d0 d1 d2 d3 _w hd => ?_
   have hbar := barrett_reduce_L_eq Xv hxLt
-  have hdStep : limbsVal [d0, d1, d2, d3] = edBarrettStep Xv := by
-    have hqle : limbsVal [k0, k1, k2] * edL ≤ r1 := by
-      have h1 : limbsVal [k0, k1, k2] * 2 ^ 252 ≤ (r1 / 2 ^ 252) * edMu504 :=
-        hqEq ▸ Nat.div_mul_le_self _ _
-      have h2 : edMu504 * edL ≤ 2 ^ 252 * 2 ^ 252 := by decide
-      have h3 : (limbsVal [k0, k1, k2] * edL) * 2 ^ 252 ≤ r1 * 2 ^ 252 :=
-        calc (limbsVal [k0, k1, k2] * edL) * 2 ^ 252
-            = (limbsVal [k0, k1, k2] * 2 ^ 252) * edL := Nat.mul_right_comm _ _ _
-          _ ≤ ((r1 / 2 ^ 252) * edMu504) * edL := Nat.mul_le_mul_right _ h1
-          _ = (r1 / 2 ^ 252) * (edMu504 * edL) := Nat.mul_assoc _ _ _
-          _ ≤ (r1 / 2 ^ 252) * (2 ^ 252 * 2 ^ 252) := Nat.mul_le_mul_left _ h2
-          _ = ((r1 / 2 ^ 252) * 2 ^ 252) * 2 ^ 252 := (Nat.mul_assoc _ _ _).symm
-          _ ≤ r1 * 2 ^ 252 := Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)
-      exact Nat.le_of_mul_le_mul_right h3 (Nat.two_pow_pos 252)
-    have hstep : edBarrettStep Xv = r1 - limbsVal [k0, k1, k2] * edL := by
-      dsimp only [edBarrettStep]; rw [hqEq]
-    have hdlt := limbsVal4_lt_pow256 d0 d1 d2 d3
-    have hr1Split : limbsVal [r1_0, r1_1, r1_2, r1_3] +
-        2 ^ 256 * limbsVal [r1_4, r1_5, r1_6Bv] = r1 := by
-      rw [← hr1Limbs]; simp only [limbsVal]; omega
-    have hqlSplit : limbsVal [ql0, ql1, ql2, ql3] +
-        2 ^ 256 * limbsVal [y4, y5, y6] = limbsVal [k0, k1, k2] * edL := by
-      rw [← hprodL]; simp only [limbsVal]; omega
-    have hcong : (limbsVal [d0, d1, d2, d3] : Int) % 2 ^ 256 =
-        (edBarrettStep Xv : Int) % 2 ^ 256 := by
-      have : (limbsVal [d0, d1, d2, d3] : Int) - edBarrettStep Xv =
-          ((_w.toNat : Int) + (limbsVal [y4, y5, y6] : Int) -
-            (limbsVal [r1_4, r1_5, r1_6Bv] : Int)) * 2 ^ 256 := by omega
-      exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mpr (Int.emod_eq_zero_of_dvd
-        ⟨_, by rw [this, Int.mul_comm]⟩)
-    have h1 : (limbsVal [d0, d1, d2, d3] : Int) = (limbsVal [d0, d1, d2, d3] : Int) % 2 ^ 256 := by
-      exact_mod_cast (Nat.mod_eq_of_lt hdlt).symm
-    rw [h1, hcong] at *
-    have h2 : (edBarrettStep Xv : Int) % 2 ^ 256 = edBarrettStep Xv := by
-      exact_mod_cast Nat.mod_eq_of_lt hbar.2.1
-    omega
+  have hqle : limbsVal [k0, k1, k2] * edL ≤ r1 := by
+    have h3 : (limbsVal [k0, k1, k2] * edL) * 2 ^ 252 ≤ r1 * 2 ^ 252 := by
+      rw [Nat.mul_right_comm]
+      calc (limbsVal [k0, k1, k2] * 2 ^ 252) * edL
+          ≤ ((r1 / 2 ^ 252) * edMu504) * edL :=
+            Nat.mul_le_mul_right _ (hqEq ▸ Nat.div_mul_le_self _ _)
+        _ ≤ (r1 / 2 ^ 252) * (2 ^ 252 * 2 ^ 252) := by
+            rw [Nat.mul_assoc]; exact Nat.mul_le_mul_left _ (by decide)
+        _ ≤ r1 * 2 ^ 252 := by
+            rw [← Nat.mul_assoc]; exact Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)
+    exact Nat.le_of_mul_le_mul_right h3 (Nat.two_pow_pos 252)
+  have hr1Split :
+      limbsVal [r1_0, r1_1, r1_2, r1_3] + 2 ^ 256 * limbsVal [r1_4, r1_5, r1_6Bv] = r1 := by
+    rw [← hr1Limbs]
+    simpa using (limbsVal_append [r1_0, r1_1, r1_2, r1_3] [r1_4, r1_5, r1_6Bv]).symm
+  have hqlSplit : limbsVal [ql0, ql1, ql2, ql3] + 2 ^ 256 * limbsVal [y4, y5, y6] =
+      limbsVal [k0, k1, k2] * edL := by
+    rw [← hprodL]; simpa using (limbsVal_append [ql0, ql1, ql2, ql3] [y4, y5, y6]).symm
+  have hdStep : limbsVal [d0, d1, d2, d3] = edBarrettStep Xv :=
+    barrett_step_limbs4_eq hr1Split hqlSplit hd hqle (by dsimp only [edBarrettStep]; rw [hqEq])
+      (limbsVal4_lt_pow256 d0 d1 d2 d3) hbar.2.1
   refine condSubLK_spec d0 d1 d2 d3 _ fun y0 y1 y2 y3 hy => ?_
   refine condSubLK_spec y0 y1 y2 y3 _ fun z0 z1 z2 z3 hz => ?_
   refine hk z0 z1 z2 z3 ?_
@@ -1054,47 +1087,20 @@ private theorem muladd_sum_eq {a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3
       limbsVal [a0, a1, a2, a3] * limbsVal [b0, b1, b2, b3] + limbsVal [c0, c1, c2, c3] := by
   have hhiAdd : cw7.toNat * 2 ^ 256 + limbsVal [s4, s5, s6, s7] =
       limbsVal [p4, p5, p6, p7] + cw3.toNat := by
-    have hhz : BitVec.toNat (0#64 : BitVec 64) = 0 := rfl
-    rw [hhz, Nat.add_zero] at hcw4 hcw5 hcw6 hcw7
-    simp only [limbsVal, Nat.mul_zero, Nat.add_zero]
-    rw [show (2 : Nat) ^ 256 = 2 ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)) from by decide]
-    have h4 := SatLimbMath.add4_alg (B := 2 ^ 64)
-      (a0 := p4.toNat) (a1 := p5.toNat) (a2 := p6.toNat) (a3 := p7.toNat)
-      (b0 := cw3.toNat) (b1 := 0) (b2 := 0) (b3 := 0)
-      (s0 := s4.toNat) (s1 := s5.toNat) (s2 := s6.toNat) (s3 := s7.toNat)
-      (c0 := cw4.toNat) (c1 := cw5.toNat) (c2 := cw6.toNat) (c3 := cw7.toNat)
-      (by omega) (by omega) (by omega) (by omega)
-    generalize (2 : Nat) ^ 64 = B at h4 ⊢
-    c0_grind
+    rw [show BitVec.toNat (0#64 : BitVec 64) = 0 from rfl, Nat.add_zero] at hcw4 hcw5 hcw6 hcw7
+    c0_limb
   have haddEq : cw7.toNat * 2 ^ 512 + limbsVal [s0, s1, s2, s3, s4, s5, s6, s7] =
       limbsVal [a0, a1, a2, a3] * limbsVal [b0, b1, b2, b3] + limbsVal [c0, c1, c2, c3] := by
     have hs8 := LimbGrind.limbsVal8_split s0 s1 s2 s3 s4 s5 s6 s7
     have hp8 := LimbGrind.limbsVal8_split p0 p1 p2 p3 p4 p5 p6 p7
     rw [← pow2_256_256]
-    c0_grind
+    c0_limb
   have hmulLt : limbsVal [a0, a1, a2, a3] * limbsVal [b0, b1, b2, b3] +
       limbsVal [c0, c1, c2, c3] < 2 ^ 512 := by
-    have ha := limbsVal4_lt_pow256 a0 a1 a2 a3
-    have hb := limbsVal4_lt_pow256 b0 b1 b2 b3
-    have hc := limbsVal4_lt_pow256 c0 c1 c2 c3
-    have h1 := Nat.mul_le_mul_right (limbsVal [b0, b1, b2, b3]) (Nat.le_pred_of_lt ha)
-    have h2 : (2 ^ 256 - 1) * limbsVal [b0, b1, b2, b3] + limbsVal [c0, c1, c2, c3] <
-        (2 ^ 256 - 1) * 2 ^ 256 + 2 ^ 256 :=
-      Nat.add_lt_add_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.le_of_lt hb)) hc
-    have h3 : (2 ^ 256 - 1) * 2 ^ 256 + 2 ^ 256 = 2 ^ 256 * 2 ^ 256 := by
-      calc (2 ^ 256 - 1) * 2 ^ 256 + 2 ^ 256
-          = (2 ^ 256 - 1) * 2 ^ 256 + 1 * 2 ^ 256 := by rw [Nat.one_mul]
-        _ = ((2 ^ 256 - 1) + 1) * 2 ^ 256 := by rw [Nat.add_mul]
-        _ = 2 ^ 256 * 2 ^ 256 := by rw [Nat.sub_add_cancel (Nat.two_pow_pos 256)]
     rw [← pow2_256_256]
-    exact Nat.lt_of_le_of_lt (Nat.add_le_add_right h1 _) (h3 ▸ h2)
-  cases h7 : cw7
-  · simp only [h7, Bool.toNat_false, Nat.zero_mul, Nat.zero_add] at haddEq; exact haddEq
-  · simp only [h7, Bool.toNat_true, Nat.one_mul, ← pow2_256_256] at haddEq
-    rw [← pow2_256_256] at hmulLt
-    have hle : (2 : Nat) ^ 256 * 2 ^ 256 ≤
-        2 ^ 256 * 2 ^ 256 + limbsVal [s0, s1, s2, s3, s4, s5, s6, s7] := Nat.le_add_right _ _
-    exact absurd (haddEq ▸ hle) (Nat.not_le.mpr hmulLt)
+    exact SatLimbMath.mul_add_lt_mul (limbsVal4_lt_pow256 a0 a1 a2 a3)
+      (limbsVal4_lt_pow256 b0 b1 b2 b3) (limbsVal4_lt_pow256 c0 c1 c2 c3)
+  exact drop_high_carry haddEq hmulLt
 
 /-- Correctness of `ed25519_scalar_muladd(out32, a32, b32, c32)`. -/
 theorem ed25519ScalarMuladd_correct (Γ : Env) :
@@ -1179,14 +1185,12 @@ private theorem wrap2BufCheckK_correct {Γ : Env} (req0 reqOut : Nat) (callee : 
         exact hQ 1#64 (outFn in0Bs in1Bs) m' hlenEq (Or.inr rfl)
           (by simp [hlen0, hlenOut]) (fun _ => rfl) (by simp) hm'
     · tactic =>
-        have hlenOut : out0Bs.length ≠ reqOut := fun h => hc (hcOut.mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-          ⟨fun h1 => absurd h1 (by decide), fun ⟨_, h2, _⟩ => False.elim (hlenOut h2)⟩
+          ⟨fun h1 => absurd h1 (by decide), fun ⟨_, h2, _⟩ => False.elim (hc (hcOut.mpr h2))⟩
           (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
     · tactic =>
-        have hlen0 : in0Bs.length ≠ req0 := fun h => hc (hc0.mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-          ⟨fun h1 => absurd h1 (by decide), fun ⟨h1, _, _⟩ => False.elim (hlen0 h1)⟩
+          ⟨fun h1 => absurd h1 (by decide), fun ⟨h1, _, _⟩ => False.elim (hc (hc0.mpr h1))⟩
           (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
 
 private theorem wrap3BufCheckK_correct {Γ : Env} (req0 req1 reqOut : Nat) (callee : Sym)
@@ -1226,19 +1230,16 @@ private theorem wrap3BufCheckK_correct {Γ : Env} (req0 req1 reqOut : Nat) (call
         exact hQ 1#64 (outFn in0Bs in1Bs) m' hlenEq (Or.inr rfl)
           (by simp [hlen0, hlen1, hlenOut]) (fun _ => rfl) (by simp) hm'
     · tactic =>
-        have hne : out0Bs.length ≠ reqOut := fun h => hc (hcOut.mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.1 hne⟩
+          ⟨fun h1 => absurd h1 (by decide), fun h => False.elim (hc (hcOut.mpr h.2.1))⟩
           (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
     · tactic =>
-        have hne : in1Bs.length ≠ req1 := fun h => hc (hc1.mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.2 hne⟩
+          ⟨fun h1 => absurd h1 (by decide), fun h => False.elim (hc (hc1.mpr h.2.2))⟩
           (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
     · tactic =>
-        have hne : in0Bs.length ≠ req0 := fun h => hc (hc0.mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.1 hne⟩
+          ⟨fun h1 => absurd h1 (by decide), fun h => False.elim (hc (hc0.mpr h.1))⟩
           (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
 
 theorem bytes32_4words_of_At {p : BitVec 64} {bs : List UInt8} (h : bs.length = 32) :
@@ -1514,19 +1515,16 @@ theorem ed25519ScalarMuladdBytes_correct (Γ : Env)
           (by simp [edScalarMulAddBytes, natToLEBytes_length, hOut]) (Or.inr rfl)
           (by simp [h0, h1, hOut]) (fun _ => rfl) (by simp) (by fperm hm')
     · tactic =>
-        have hne : out0Bs.length ≠ 32 := fun h => hc (hcOut.mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.1 hne⟩
+          ⟨fun h1 => absurd h1 (by decide), fun h => False.elim (hc (hcOut.mpr h.2.1))⟩
           (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
     · tactic =>
-        have hne : in1Bs.length ≠ 64 := fun h => hc (hc1.mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.2.2 hne⟩
+          ⟨fun h1 => absurd h1 (by decide), fun h => False.elim (hc (hc1.mpr h.2.2))⟩
           (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
     · tactic =>
-        have hne : in0Bs.length ≠ 32 := fun h => hc (hc0.mpr h)
         exact hQ 0#64 out0Bs m rfl (Or.inl rfl)
-          ⟨fun h1 => absurd h1 (by decide), fun h => absurd h.1 hne⟩
+          ⟨fun h1 => absurd h1 (by decide), fun h => False.elim (hc (hc0.mpr h.1))⟩
           (fun h1 => absurd h1 (by decide)) (fun _ => rfl) (by fperm hm)
 
 private theorem ed25519Mod_checkAcyclic : ed25519Mod.checkAcyclic = true := by decide

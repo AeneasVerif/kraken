@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Walk
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Decide
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic

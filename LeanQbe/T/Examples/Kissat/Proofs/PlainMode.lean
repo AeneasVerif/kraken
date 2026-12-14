@@ -275,9 +275,9 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
   have p5 : Γ.Has "kissat_plain_no_compact" Spec.Compact.compactNeededSpec :=
     SpecTable.has_at hPlain 5 rfl Spec.Compact.compactNeededSpec_xfree
   have p6 : Γ.Has "kissat_plain_no_eager_subsume" Spec.Learn.eagerSubsumeSpec :=
-    SpecTable.has_at hPlain 6 rfl Spec.Learn.eagerSubsumeSpec_xfree
+    SpecTable.has_at hPlain 6 rfl (by unfold Spec.Learn.eagerSubsumeSpec; xfree)
   have p7 : Γ.Has "kissat_plain_no_bin_otfs" Spec.Deduce.binaryOtfsSpec :=
-    SpecTable.has_at hPlain 7 rfl Spec.Deduce.binaryOtfsSpec_xfree
+    SpecTable.has_at hPlain 7 rfl (by unfold Spec.Deduce.binaryOtfsSpec; xfree)
   have p8 : Γ.Has "kissat_plain_no_large_otfs" Spec.Deduce.largeOtfsSpec :=
     SpecTable.has_at hPlain 8 rfl (by unfold Spec.Deduce.largeOtfsSpec; xfree)
   have p9 : Γ.Has "kissat_plain_classify" Proofs.Reduce.classifySpec :=
@@ -294,17 +294,17 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
   have p14 : Γ.Has "kissat_plain_simplify" Spec.Search.simplifySpec :=
     SpecTable.has_at hPlain 14 rfl Spec.Search.simplifySpec_xfree
   have p15 : Γ.Has "kissat_plain_deduce_uip" Spec.Deduce.deduceFirstUipSpec :=
-    SpecTable.has_at hPlain 15 rfl Spec.Deduce.deduceFirstUipSpec_xfree
+    SpecTable.has_at hPlain 15 rfl (by unfold Spec.Deduce.deduceFirstUipSpec; xfree)
   have p16 : Γ.Has "kissat_plain_reduce" Spec.Reduce.reduceSpec :=
     SpecTable.has_at hPlain 16 rfl Spec.Reduce.reduceSpec_xfree
   have p17 : Γ.Has "kissat_plain_learn_clause" Spec.Learn.learnClauseSpec :=
-    SpecTable.has_at hPlain 17 rfl Spec.Learn.learnClauseSpec_xfree
+    SpecTable.has_at hPlain 17 rfl (by unfold Spec.Learn.learnClauseSpec; xfree)
   have p18 : Γ.Has "kissat_plain_analyze_reasons" Spec.Analyze.analyzeReasonsSpec :=
-    SpecTable.has_at hPlain 18 rfl Spec.Analyze.analyzeReasonsSpec_xfree
+    SpecTable.has_at hPlain 18 rfl (by unfold Spec.Analyze.analyzeReasonsSpec; xfree)
   have p19 : Γ.Has "kissat_plain_analyze_failed" Spec.Analyze.anaFailedLitSpec :=
-    SpecTable.has_at hPlain 19 rfl Spec.Analyze.anaFailedLitSpec_xfree
+    SpecTable.has_at hPlain 19 rfl (by unfold Spec.Analyze.anaFailedLitSpec; xfree)
   have p20 : Γ.Has "kissat_plain_analyze_core" Spec.Analyze.analyzeCoreSpec :=
-    SpecTable.has_at hPlain 20 rfl Spec.Analyze.analyzeCoreSpec_xfree
+    SpecTable.has_at hPlain 20 rfl (by unfold Spec.Analyze.analyzeCoreSpec; xfree)
   have p21 : Γ.Has "kissat_plain_analyze" Spec.Analyze.analyzeSpec :=
     SpecTable.has_at hPlain 21 rfl Spec.Analyze.analyzeSpec_xfree
   have p22 : Γ.Has "kissat_plain_preprocess" Spec.Search.preprocessSpec :=
@@ -338,9 +338,9 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
   have hPropOrig : Γ.Has "kissat_search_propagate" Proofs.Search.searchPropagateSpec :=
     SpecTable.has_at hSDepsOrig.right 4 rfl (by unfold Proofs.Search.searchPropagateSpec; xfree)
   have hSetCfg : Γ.Has "kissat_set_configuration" setConfigurationSpec :=
-    Spec.Config.has_kissat_set_configuration hCfg
+    SpecTable.has_at hCfg 16 rfl (by xfree)
   have hCfgFlag : Γ.Has "kissat_config_flag" configFlagSpec :=
-    Spec.Config.has_kissat_config_flag hCfg
+    SpecTable.has_at hCfg 6 rfl (by xfree)
   have hSolveOrig : Γ.Has "kissat_solve_bytes" Solver.solveBytesDualSpec :=
     Spec.Search.has_kissat_solve_bytes_dual hSearchOrig
   -- 1. Internal renamed functions (direct WP lift)
@@ -387,13 +387,13 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
     · exact hDedOrig _ he0
     · exact hDedOrig _ he0
     · exact eff_of_has p8 (by unfold Spec.Deduce.largeOtfsSpec; xfree)
-    · exact eff_of_has p7 Spec.Deduce.binaryOtfsSpec_xfree
+    · exact eff_of_has p7 (by unfold Spec.Deduce.binaryOtfsSpec; xfree)
     · exact hDedOrig _ he0
-    · exact eff_of_has p15 Spec.Deduce.deduceFirstUipSpec_xfree
+    · exact eff_of_has p15 (by unfold Spec.Deduce.deduceFirstUipSpec; xfree)
   have hDedCert := Proofs.Deduce.cert Γ' hDedDeps' hDedOwn'
   have wp15 := wp_renameFuncCalls
     (impl_of_tableImpl_at (f := Src.Deduce.kissat_deduce_first_uip_clause)
-      Spec.Deduce.deduceFirstUipSpec_xfree 6 hDedCert rfl rfl)
+      (by unfold Spec.Deduce.deduceFirstUipSpec; xfree) 6 hDedCert rfl rfl)
   -- 3. Reduce (`Proofs.Reduce.cert Γ'`)
   have hCompOrig : Γ.Sat Spec.Compact.specs := by sat_proj hPost
   have hComp' : Γ'.Sat Spec.Compact.specs := by
@@ -461,12 +461,12 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
     rcases he with rfl | rfl | rfl | rfl
     · exact hLearnOrig _ he0
     · exact hLearnOrig _ he0
-    · exact eff_of_has p6 Spec.Learn.eagerSubsumeSpec_xfree
-    · exact eff_of_has p17 Spec.Learn.learnClauseSpec_xfree
+    · exact eff_of_has p6 (by unfold Spec.Learn.eagerSubsumeSpec; xfree)
+    · exact eff_of_has p17 (by unfold Spec.Learn.learnClauseSpec; xfree)
   have hLearnCert := Proofs.Learn.cert Γ' hLearnDeps' hLearnOwn'
   have wp17 := wp_renameFuncCalls
     (impl_of_tableImpl_at (f := Src.Learn.kissat_learn_clause)
-      Spec.Learn.learnClauseSpec_xfree 3 hLearnCert rfl rfl)
+      (by unfold Spec.Learn.learnClauseSpec; xfree) 3 hLearnCert rfl rfl)
   -- 5. Analyze (`Proofs.Analyze.cert Γ'`)
   have hAnaDepsOrig := analyzeDeps_sat_orig hLeaf
   have hMin' : Γ'.Sat Spec.Minimize.specs := sat_rename_of_fixed (by sat_proj hPost) (by decide)
@@ -516,21 +516,21 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
     have he0 := he
     simp only [Spec.Analyze.specs, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl
-    · exact eff_of_has p19 Spec.Analyze.anaFailedLitSpec_xfree
+    · exact eff_of_has p19 (by unfold Spec.Analyze.anaFailedLitSpec; xfree)
     · exact hAnaOrig _ he0
-    · exact eff_of_has p18 Spec.Analyze.analyzeReasonsSpec_xfree
-    · exact eff_of_has p20 Spec.Analyze.analyzeCoreSpec_xfree
+    · exact eff_of_has p18 (by unfold Spec.Analyze.analyzeReasonsSpec; xfree)
+    · exact eff_of_has p20 (by unfold Spec.Analyze.analyzeCoreSpec; xfree)
     · exact eff_of_has p21 Spec.Analyze.analyzeSpec_xfree
   have hAnaCert := Proofs.Analyze.cert Γ' hAnaDeps' hAnaOwn'
   have wp19 := wp_renameFuncCalls
     (impl_of_tableImpl_at (f := Src.Analyze.kissat_analyze_failed_literal)
-      Spec.Analyze.anaFailedLitSpec_xfree 0 hAnaCert rfl rfl)
+      (by unfold Spec.Analyze.anaFailedLitSpec; xfree) 0 hAnaCert rfl rfl)
   have wp18 := wp_renameFuncCalls
     (impl_of_tableImpl_at (f := Src.Analyze.kissat_analyze_reason_side_literals)
-      Spec.Analyze.analyzeReasonsSpec_xfree 2 hAnaCert rfl rfl)
+      (by unfold Spec.Analyze.analyzeReasonsSpec; xfree) 2 hAnaCert rfl rfl)
   have wp20 := wp_renameFuncCalls
     (impl_of_tableImpl_at (f := Src.Analyze.kissat_analyze_core)
-      Spec.Analyze.analyzeCoreSpec_xfree 3 hAnaCert rfl rfl)
+      (by unfold Spec.Analyze.analyzeCoreSpec; xfree) 3 hAnaCert rfl rfl)
   have wp21 := wp_renameFuncCalls
     (impl_of_tableImpl_at (f := Src.Analyze.kissat_analyze)
       Spec.Analyze.analyzeSpec_xfree 4 hAnaCert rfl rfl)
@@ -706,7 +706,7 @@ public theorem fullCfgEnv_solve_bytes_cfg_of {a : Tup Val [i64, i64, i64, i64, i
 public theorem fullCfgEnv_set_configuration_of {a : Tup Val [i64, i64]}
     {m : Mem 64} {Q : Post [.bool]} {X : XPost} (h : setConfigurationSpec a m Q X) :
     fullCfgEnv "kissat_set_configuration" [i64, i64] [.bool] a m Q X :=
-  Spec.Config.has_kissat_set_configuration fullCfgEnv_sat.left.right a m Q X h
+  SpecTable.has_at fullCfgEnv_sat.left.right 16 rfl (by xfree) a m Q X h
 
 public theorem plainSolveBytesFn_mem : kissat_solve_bytes_plain ∈ kissatCfgModule.fns := by
   have hP : kissat_solve_bytes_plain ∈ Src.PlainMode.fns :=

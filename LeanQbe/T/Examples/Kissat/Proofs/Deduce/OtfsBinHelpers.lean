@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_binary_on_the_fly_strengthen
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Src.Deduce

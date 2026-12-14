@@ -798,10 +798,23 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
                 dep_roots.add(mod)
 
         imp_re = re.compile(r"^\s*(?:public\s+)?(?:meta\s+)?import\s+([A-Za-z0-9_.]+)", re.M)
+        fc_companion_libs = (
+            "LeanQbeBvBitCore",
+            "LeanQbeLimbGrind",
+            "LeanQbeC0GrindLemmas",
+            "LeanQbeLimbGrindTactics",
+            "LeanQbeLimbGrindSyntax",
+            "LeanQbeFcFieldsExt",
+        )
+        for comp in fc_companion_libs:
+            if comp in by_name:
+                self.assertGreater(idx_by_name[comp], idx_by_name["LeanQbe"])
+                self.assertGreater(idx_by_name[comp], idx_by_name["Kraken"])
         fc_libs = [
             name
             for name in by_name
-            if name.startswith("LeanQbeFrameCalc") and not name.endswith("Deps")
+            if (name.startswith("LeanQbeFrameCalc") and not name.endswith("Deps"))
+            or name in fc_companion_libs
         ]
         fc_mods: list[str] = []
         for lib_name in fc_libs:

@@ -18,6 +18,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.LimbGrind
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
@@ -43,6 +44,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
 open Std Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.LimbGrind
 open LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
@@ -115,9 +117,7 @@ private theorem mpz_alloc_obj_wf (p : BitVec 64) (csSz cap : Nat)
 
 private theorem zero_loop_idx_addr (p : BitVec 64) (idx : Nat) :
     p + (2#64 + BitVec.ofNat 64 idx) * 8#64 = (p + 16#64) + BitVec.ofNat 64 (8 * idx) := by
-  rw [BitVec.add_mul, show (2#64 * 8#64 : BitVec 64) = 16#64 from rfl, BitVec.add_assoc]
-  congr 1
-  rw [show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_mul, Nat.mul_comm]
+  wnf_omega
 
 private theorem replicate_append_one (n : Nat) (x : BitVec 64) :
     List.replicate n x ++ [x] = List.replicate (n + 1) x := by
@@ -230,8 +230,7 @@ private theorem alloc_nat_body (Γ : Env)
                                           fun Js => Expr.jump Js.fst (Arg.imm 0, ()))))
             Blocks.nil).get
         Member.here (csSzVal, ())) m := by
-  have hszNat : (16#64 + 8#64 * capVal).toNat = 16 + 8 * capVal.toNat := by
-    rw [BitVec.toNat_add, BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat]; omega
+  have hszNat : (16#64 + 8#64 * capVal).toNat = 16 + 8 * capVal.toNat := by wnf_omega
   have hszAlign : align8 (16#64 + 8#64 * capVal).toNat = 16 + 8 * capVal.toNat := by
     rw [hszNat]; exact align8_of_mul8_add16 capVal.toNat
   sym =>
@@ -270,8 +269,7 @@ private theorem alloc_nat_body (Γ : Env)
             · fsteps
               ftactic =>
                 have hlt : BitVec.toNat (BitVec.ofNat 64 idx) < capVal.toNat := by assumption
-                have hidx : idx < capVal.toNat := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
+                have hidx : idx < capVal.toNat := by wnf_omega at hlt hidxLe hCapLe ⊢
                 have hxsCap : xs.length = capVal.toNat := hxsLen.trans hLimbsLen
                 clear hm
                 replace hmLoop :
@@ -294,8 +292,7 @@ private theorem alloc_nat_body (Γ : Env)
               fsteps
               ftactic =>
                 have hlt : BitVec.toNat (BitVec.ofNat 64 idx) < capVal.toNat := by assumption
-                have hidx : idx < capVal.toNat := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
+                have hidx : idx < capVal.toNat := by wnf_omega at hlt hidxLe hCapLe ⊢
                 have htake : List.take idx xs = List.replicate idx 0#64 := by
                   rw [hInvEq, List.take_left' (by simp only [List.length_replicate])]
                 have hdrop : List.drop (idx + 1) xs = List.drop (idx + 1) limbs := by
@@ -322,8 +319,7 @@ private theorem alloc_nat_body (Γ : Env)
               ftactic =>
                 clear hm
                 have hnlt : ¬ BitVec.toNat (BitVec.ofNat 64 idx) < capVal.toNat := by assumption
-                have hidxEq : idx = capVal.toNat := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hnlt; omega
+                have hidxEq : idx = capVal.toNat := by wnf_omega at hnlt hidxLe hCapLe ⊢
                 have hxsRep : xs = List.replicate capVal.toNat 0#64 := by
                   rw [hInvEq, hidxEq, List.drop_eq_nil_of_le (Nat.le_of_eq hLimbsLen),
                     List.append_nil]
@@ -363,57 +359,50 @@ public theorem lcnf_nat_alloc_wp (Γ : Env)
     csSz := if 16 + 8 * max 1 nlimbs.toNat < 65536 then 16 + 8 * max 1 nlimbs.toNat else 0,
     other := 0, tag := mpzTag, cap := max 1 nlimbs.toNat, arrSize := max 1 nlimbs.toNat,
     limbs := List.replicate (max 1 nlimbs.toNat) 0#64 }
+  have hfin : ∀ (capVal csSzVal : BitVec 64),
+      1 ≤ capVal.toNat → capVal.toNat ≤ 33554429 → csSzVal.toNat < 65536 →
+      capVal.toNat = max 1 nlimbs.toNat →
+      csSzVal.toNat =
+        (if 16 + 8 * max 1 nlimbs.toNat < 65536 then 16 + 8 * max 1 nlimbs.toNat else 0) →
+      ∀ (p : BitVec 64) (st' : RtC0State) (m' : Mem 64),
+        let obj : LcnfObj := {
+          addr := p, rc := 1#32, csSz := csSzVal.toNat, other := 0, tag := mpzTag,
+          cap := capVal.toNat, arrSize := capVal.toNat,
+          limbs := List.replicate capVal.toNat 0#64 }
+        obj.Wf → p &&& 1#64 = 0#64 → st'.PreservesMeta st → st'.rem ≤ st.rem →
+        st.rem - (16 + 8 * capVal.toNat) ≤ st'.rem →
+        st'.Bounded48 → (rtC0Inv rt st' ⋆ lcnfObjMem obj ⋆ R) m' → Q (p, ()) m' := by
+    intro capVal csSzVal _ _ _ hcap hcs p st' m' obj hwf hpEven hMeta hRem hRemLo hB48 hmOut
+    have hobjEq : obj = targetObj p := by simp only [obj, targetObj, hcap, hcs]
+    rw [hobjEq] at hwf hmOut
+    exact hQ p st' m' hwf hpEven hMeta hRem (hcap ▸ hRemLo) hB48 hmOut
   sym =>
     fstep
     fsteps_nogrp
     · fsteps
       ftactic =>
-        have hn0 : nlimbs = 0#64 := by assumption
-        have hcap1 : max 1 nlimbs.toNat = 1 := by simp only [hn0]; decide
-        have hto1 : (1#64 : BitVec 64).toNat = 1 := rfl
-        refine alloc_nat_body Γ hAlloc rt 1#64 (16#64 + 8#64 * 1#64) st R Q X m
-          (by decide) (by decide) (by decide) hb48 (by rw [hto1]; simpa only [hcap1] using hfree)
-          hm ?_
-        intro p st' m' obj hwf hpEven hMeta hRem hRemLo hB48 hmOut
-        have hobjEq : obj = targetObj p := by
-          simp only [obj, targetObj, hcap1, hto1]; rfl
-        rw [hobjEq] at hwf hmOut
-        exact hQ p st' m' hwf hpEven hMeta hRem (by simpa [hto1, hcap1] using hRemLo) hB48 hmOut
+        have hcap1 : max 1 nlimbs.toNat = 1 := by wnf_omega
+        exact alloc_nat_body Γ hAlloc rt 1#64 (16#64 + 8#64 * 1#64) st R Q X m
+          (by decide) (by decide) (by decide) hb48
+          (by change st.hasFree (16 + 8 * 1) ∨ 16 + 8 * 1 ≤ st.rem; rwa [← hcap1]) hm
+          (hfin _ _ (by decide) (by decide) (by decide) hcap1.symm (by rw [hcap1]; decide))
     · fsteps
       · ftactic =>
-          have hnNe : ¬ nlimbs = 0#64 := by assumption
-          have hlt65 : (BitVec.toNat 16#64 + BitVec.toNat 8#64 * nlimbs.toNat) % 2 ^ 64 <
-              BitVec.toNat 65536#64 := by assumption
-          have h1le : 1 ≤ nlimbs.toNat :=
-            Nat.pos_of_ne_zero fun h => hnNe (BitVec.eq_of_toNat_eq h)
+          have h1le : 1 ≤ nlimbs.toNat := by wnf_omega
           have hmaxC : max 1 nlimbs.toNat = nlimbs.toNat := Nat.max_eq_right h1le
           have hszNat : (16#64 + 8#64 * nlimbs).toNat = 16 + 8 * nlimbs.toNat := by
-            rw [BitVec.toNat_add, BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat]; omega
-          have hltNat : 16 + 8 * nlimbs.toNat < 65536 := by
-            change (16 + 8 * nlimbs.toNat) % 2 ^ 64 < 65536 at hlt65; omega
-          refine alloc_nat_body Γ hAlloc rt nlimbs (16#64 + 8#64 * nlimbs) st R Q X m
-            h1le hmax (by omega) hb48 (by simpa only [hmaxC] using hfree) hm ?_
-          intro p st' m' obj hwf hpEven hMeta hRem hRemLo hB48 hmOut
-          have hobjEq : obj = targetObj p := by
-            simp only [obj, targetObj, hmaxC, hszNat, hltNat, ↓reduceIte]
-          rw [hobjEq] at hwf hmOut
-          exact hQ p st' m' hwf hpEven hMeta hRem (by simpa [hmaxC] using hRemLo) hB48 hmOut
+            wnf_omega at hmax ⊢
+          have hltNat : 16 + 8 * nlimbs.toNat < 65536 := by wnf_omega
+          exact alloc_nat_body Γ hAlloc rt nlimbs (16#64 + 8#64 * nlimbs) st R Q X m
+            h1le hmax (by omega) hb48 (by simpa only [hmaxC] using hfree) hm
+            (hfin _ _ h1le hmax (by omega) hmaxC.symm (by simp [hmaxC, hszNat, hltNat]))
       · ftactic =>
-          have hnNe : ¬ nlimbs = 0#64 := by assumption
-          have hge65 : ¬ (BitVec.toNat 16#64 + BitVec.toNat 8#64 * nlimbs.toNat) % 2 ^ 64 <
-              BitVec.toNat 65536#64 := by assumption
-          have h1le : 1 ≤ nlimbs.toNat :=
-            Nat.pos_of_ne_zero fun h => hnNe (BitVec.eq_of_toNat_eq h)
+          have h1le : 1 ≤ nlimbs.toNat := by wnf_omega
           have hmaxC : max 1 nlimbs.toNat = nlimbs.toNat := Nat.max_eq_right h1le
-          have hgeNat : ¬ 16 + 8 * nlimbs.toNat < 65536 := by
-            change ¬ (16 + 8 * nlimbs.toNat) % 2 ^ 64 < 65536 at hge65; omega
-          refine alloc_nat_body Γ hAlloc rt nlimbs 0#64 st R Q X m
-            h1le hmax (by decide) hb48 (by simpa only [hmaxC] using hfree) hm ?_
-          intro p st' m' obj hwf hpEven hMeta hRem hRemLo hB48 hmOut
-          have hobjEq : obj = targetObj p := by
-            simp only [obj, targetObj, hmaxC, hgeNat, ↓reduceIte]; rfl
-          rw [hobjEq] at hwf hmOut
-          exact hQ p st' m' hwf hpEven hMeta hRem (by simpa [hmaxC] using hRemLo) hB48 hmOut
+          have hgeNat : ¬ 16 + 8 * nlimbs.toNat < 65536 := by wnf_omega
+          exact alloc_nat_body Γ hAlloc rt nlimbs 0#64 st R Q X m
+            h1le hmax (by decide) hb48 (by simpa only [hmaxC] using hfree) hm
+            (hfin _ _ h1le hmax (by decide) hmaxC.symm (by simp [hmaxC, hgeNat]))
 
 /-! ## 3. MPZ Decrement & Packing (`bn_dec_nat`, `bn_nat_from_limbs`) -/
 
@@ -458,23 +447,20 @@ public theorem bn_dec_nat_wp (Γ : Env)
               (BitVec.setWidth 32 obj.header) - 1#64) =
               BitVec.ofNat 32 (obj.rc.toNat - 1) := by
             rw [hrc32]
-            apply BitVec.eq_of_toNat_eq
-            have hmsb : obj.rc.msb = false := by
+            have hlt31 : 1 < obj.rc.toNat ∧ obj.rc.toNat < 2 ^ 31 := by
+              have hlt := BitVec.toInt_lt (x := obj.rc)
               have hc := BitVec.toInt_eq_msb_cond obj.rc
+              have h32 := obj.rc.isLt
               cases hm0 : obj.rc.msb <;> rw [hm0] at hc <;> simp at hc <;> omega
-            have hc := BitVec.toInt_eq_msb_cond obj.rc
-            rw [hmsb] at hc; simp only [Bool.false_eq_true, ↓reduceIte] at hc
-            have hltRc := obj.rc.isLt
             have hse : (BitVec.signExtend 64 obj.rc).toNat = obj.rc.toNat := by
               have hcon := BitVec.toInt_eq_msb_cond (BitVec.signExtend 64 obj.rc)
               rw [rc_signExtend_toInt] at hcon
+              have hc := BitVec.toInt_eq_msb_cond obj.rc
               have h64 := (BitVec.signExtend 64 obj.rc).isLt
-              cases hms : (BitVec.signExtend 64 obj.rc).msb <;>
-                (rw [hms] at hcon; simp only [Bool.false_eq_true, ↓reduceIte] at hcon; omega)
-            rw [BitVec.toNat_setWidth, BitVec.toNat_sub, hse, BitVec.toNat_ofNat,
-              BitVec.toNat_ofNat,
-              show (2 ^ 64 - 1 % 2 ^ 64 + obj.rc.toNat) % 2 ^ 64 = obj.rc.toNat - 1 by omega,
-              Nat.mod_eq_of_lt (by omega)]
+              have h32 := obj.rc.isLt
+              cases hms : (BitVec.signExtend 64 obj.rc).msb <;> cases hmr : obj.rc.msb <;>
+                simp only [hms, hmr, Bool.false_eq_true, ↓reduceIte] at hcon hc <;> omega
+            wnf_omega at hse hlt31 ⊢
           have hhdr : (obj.header &&& 18446744069414584320#64 |||
               BitVec.setWidth 64 (BitVec.setWidth 32 (BitVec.signExtend 64
                 (BitVec.setWidth 32 obj.header) - 1#64))) =
@@ -691,27 +677,17 @@ public theorem bn_nat_from_limbs_wp (Γ : Env)
         · ftactic =>
             rename_i htnNz htn1Bit
             have htn1 : tn = 1 := htnMod ▸ congrArg BitVec.toNat htn1Bit
-            have hpow63 : (1#64).toNat * 2 ^ (63 : Nat) % 2 ^ 64 = 2 ^ 63 := by decide
-            have hlt63 : bufXs[0 / 8].toNat < 2 ^ 63 := hpow63 ▸ hc
+            have hlt63 : bufXs[0 / 8].toNat < 2 ^ 63 := by wnf_omega
             have h1LeBuf : 1 ≤ bufXs.length := htn1 ▸ Nat.le_trans htnLeN hnLen
-            have hGet : ∃ x0 xs, bufXs = x0 :: xs := match hxs : bufXs with
-              | [] => absurd h1LeBuf (by simp [hxs])
-              | x0 :: xs => ⟨x0, xs, rfl⟩
-            rcases hGet with ⟨x0, xs, hcons⟩
-            have hx0 : bufXs[0 / 8] = x0 := by subst hcons; simp
-            have hltX0 : x0.toNat < 2 ^ 63 := hx0 ▸ hlt63
-            have hValEq : limbsVal (List.take n.toNat bufXs) = x0.toNat := by
+            have hValEq : limbsVal (List.take n.toNat bufXs) = (bufXs[0]'h1LeBuf).toNat := by
               rw [← limbsVal_trimLenLoop bufXs n.toNat hnLen,
-                show trimLenLoop bufXs n.toNat = 1 from htn1, hcons]
-              simp [limbsVal]
-            have hValLt : limbsVal (List.take n.toNat bufXs) < 2 ^ 63 := hValEq ▸ hltX0
-            have hNatRep : natRep (x0 <<< 1 ||| 1#64)
+                show trimLenLoop bufXs n.toNat = 1 from htn1, limbsVal_take_one_eq h1LeBuf]
+            have hValLt : limbsVal (List.take n.toNat bufXs) < 2 ^ 63 := hValEq ▸ hlt63
+            have hNatRep : natRep (bufXs[0 / 8] <<< 1 ||| 1#64)
                 (limbsVal (List.take n.toNat bufXs)) objs := by
               simp only [natRep, hValLt, ↓reduceIte]
-              rw [hValEq]
-              exact bv64_ofNat_small_enc hltX0
-            rw [hx0]
-            exact hQ (x0 <<< 1 ||| 1#64) st objs m (preservesMeta_refl st)
+              rw [hValEq]; exact bv64_ofNat_small_enc hlt63
+            exact hQ (bufXs[0 / 8] <<< 1 ||| 1#64) st objs m (preservesMeta_refl st)
               (Nat.le_refl _) hb48 hNatRep (fun _ => rfl)
               (fun h => absurd h (Nat.not_le_of_lt hValLt)) hm
         · ftactic =>
@@ -721,10 +697,7 @@ public theorem bn_nat_from_limbs_wp (Γ : Env)
             have h1LeBuf : 1 ≤ bufXs.length := htn1 ▸ Nat.le_trans htnLeN hnLen
             have hValEq : limbsVal (List.take n.toNat bufXs) = bufXs[0 / 8].toNat := by
               rw [← limbsVal_trimLenLoop bufXs n.toNat hnLen,
-                show trimLenLoop bufXs n.toNat = 1 from htn1]
-              rcases bufXs with _ | ⟨x0, _⟩
-              · exact absurd h1LeBuf (by decide)
-              · simp [limbsVal]
+                show trimLenLoop bufXs n.toNat = 1 from htn1, limbsVal_take_one_eq h1LeBuf]
             have hBig : 2 ^ 63 ≤ limbsVal (List.take n.toNat bufXs) := by omega
             exact nat_from_limbs_mpz Γ hNatAlloc hCopy rt buf n st bufXs objs R Q X m
               hnLen hnMax hb48 (by omega) hBig (hfree hBig) hm hQ
@@ -760,10 +733,7 @@ public theorem bn_nat_len_wp (Γ : Env) :
             have hsh : BitVec.ofNat 64 (2 * val + 1) >>> (1#32).signExtend 64 =
                 BitVec.ofNat 64 val := by
               simpa [BitVec.signExtend] using natSmallEnc_ushiftRight1 hsm
-            rw [hsh]; intro h0
-            have h1 := congrArg BitVec.toNat h0
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1
-            exact hv0 h1
+            rw [hsh]; wnf_omega at hsm hv0 ⊢
           rw [limbLenNat_eq_one (by omega) (Nat.lt_trans hsm (by decide))] at hQ
           sym => fsteps
     · ftactic =>
@@ -778,6 +748,10 @@ public theorem bn_nat_len_wp (Γ : Env) :
           ftactic =>
             change Q (obj.mpzMeta >>> 32#64, ()) m
             rw [hmeta, ← hlen]; exact hQ
+
+private theorem toInt_ofInt_small {z : Int} (h1 : -2 ^ 62 ≤ z) (h2 : z < 2 ^ 62) :
+    (BitVec.ofInt 64 z).toInt = z := by
+  rw [BitVec.toInt_ofInt]; simp only [Int.bmod]; omega
 
 /-- `Γ`-parametric WP soundness proof for `bn_int_len` against `bnIntLenSpec`. -/
 public theorem bn_int_len_wp (Γ : Env) :
@@ -795,11 +769,8 @@ public theorem bn_int_len_wp (Γ : Env) :
           have hna : val.natAbs ≠ 0 := Int.natAbs_ne_zero.mpr hv0
           rw [limbLenNat_eq_one (by omega) (by omega)] at hQ
           have hnz : BitVec.ofInt 64 val ≠ 0#64 := fun h0 => by
-            have h1 := congrArg BitVec.toInt h0
-            rw [BitVec.toInt_ofInt, show (0#64 : BitVec 64).toInt = 0 from rfl] at h1
-            unfold Int.bmod at h1
-            rw [show (↑(2 ^ 64 : Nat) : Int) = 18446744073709551616 from by decide] at h1
-            dsimp only at h1; split at h1 <;> omega
+            have h1 := toInt_ofInt_small hsm.1 hsm.2
+            rw [h0] at h1; simp at h1; exact hv0 h1.symm
           rw [hs1]
           sym => fsteps
     · ftactic =>
@@ -817,10 +788,6 @@ public theorem bn_int_len_wp (Γ : Env) :
 
 private theorem ushift1_eq (w : BitVec 64) :
     w >>> (BitVec.signExtend 64 1#32 : BitVec 64) = w >>> 1 := rfl
-
-private theorem toInt_ofInt_small {z : Int} (h1 : -2 ^ 62 ≤ z) (h2 : z < 2 ^ 62) :
-    (BitVec.ofInt 64 z).toInt = z := by
-  rw [BitVec.toInt_ofInt]; simp only [Int.bmod]; omega
 
 private theorem load_single_limb_props {mag : Nat} {dstXs : List (BitVec 64)}
     (hpos : 0 < mag) (hlt : mag < 2 ^ 64) (hlen : limbLenNat mag ≤ dstXs.length) :
@@ -883,9 +850,7 @@ public theorem bn_load_nat_wp (Γ : Env)
         have hshr : x >>> (BitVec.signExtend 64 1#32 : BitVec 64) = 0#64 := by assumption
         obtain ⟨hvlt, hxEq⟩ := natRep_small_of_odd hRep hodd
         rw [ushift1_eq, hxEq, natSmallEnc_ushiftRight1 hvlt] at hshr
-        have hv0 : val = 0 := by
-          have h1 : (BitVec.ofNat 64 val).toNat = 0 := by rw [hshr]; rfl
-          rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1
+        have hv0 : val = 0 := by wnf_omega at hshr hvlt ⊢
         subst hv0
         simpa [show BitVec.ofNat 64 (limbLenNat 0) = 0#64 from rfl] using
           hQ dstXs m rfl (by simp [limbLenNat]) rfl hm
@@ -1116,9 +1081,9 @@ public theorem bn_sub_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
               simp only [hi8] at hmPost ⊢
               rw [show BitVec.toNat 0 = 0 from rfl]
               refine hRec _ (outXs'.set i d) mPost hlt ⟨by simp [hlenOut'], ?_, hmPost⟩
-              rw [limbsVal_take_set_succ outXs' d (by omega),
-                limbsVal_take_succ (Nat.lt_of_lt_of_le hlt hna)]
-              have hstep := subb_limbs_step hDiffInv (bv64_subb_eq va 0#64 borrow)
+              rw [limbsVal_take_succ_set (by omega),
+                LimbGrind.limbsVal_take_succ (Nat.lt_of_lt_of_le hlt hna)]
+              have hstep := subb_limbs_step hDiffInv (bv_subb_toNat va 0#64 borrow)
               rwa [show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hstep
           · tactic =>
               have hiEq : i = na.toNat := by wnf_omega

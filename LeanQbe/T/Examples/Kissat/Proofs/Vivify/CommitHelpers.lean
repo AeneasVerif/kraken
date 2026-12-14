@@ -5,10 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_commit
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_unreason
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_best_watch_slice
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_impl

@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_sift
-public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_less
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Src.Reduce
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

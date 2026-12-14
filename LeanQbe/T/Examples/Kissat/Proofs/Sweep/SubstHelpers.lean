@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_substitute_arena
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_substitute_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness

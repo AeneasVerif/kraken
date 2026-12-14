@@ -180,12 +180,9 @@ public theorem cpc_check_sym_app_args_wp (Γ : Env)
         nodeWordOff, Rn, hna, hnFit1, ?_, hmN, ?_⟩
       · rw [bv32_setWidth64_toNat]; omega
       · rw [bv32_setWidth64_toNat]
-        clear hmN Rn
-        try c0_hstraight
+        clear hmN Rn; fsteps_straight
         rcases hsFit with ⟨hsFit1, Rs, hmS⟩
-        apply wp_call_of_spec
-        dsimp only [vals, Arg.val]
-        apply hRd32
+        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
         refine ⟨if symIsCert then certPtr else in0Ptr, if symIsCert then cert else in0,
           symWordOff, Rs, hsa, hsFit1, ?_, hmS, ?_⟩
         · rw [bv32_setWidth64_toNat]; omega
@@ -202,10 +199,8 @@ public theorem cpc_check_sym_app_args_wp (Γ : Env)
                 (symWordOff + j.toNat))).toNat =
               u32AtBytes (if symIsCert then cert else in0) (symWordOff + j.toNat) := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt _ _)]
-          try c0_hstraight
-          apply wp_call_of_spec
-          dsimp only [vals, Arg.val]
-          apply hNodeSp
+          fsteps_straight
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
           refine ⟨isCert, in0, cert, R, hdag, ?_, ?_, hm, ?_⟩
           · rw [hcidM]; exact hcidB
           · rw [hcidM]; exact hcidS
@@ -1131,11 +1126,8 @@ public theorem cpc_sum_bv_children_wp (Γ : Env)
                       apply hChildAt
                       refine ⟨if (isCertW != 0#32) then certPtr else in0Ptr, poolBs, poolOff / 4,
                         Rbuf, hlpB.2.2.1, hlpB.1, har1, har3, h3Imp, hmBuf, ?_⟩
-                      clear hmBuf Rbuf
-                      try c0_hstraight
-                      apply wp_call_of_spec
-                      dsimp only [vals, Arg.val]
-                      apply hNodeSp
+                      clear hmBuf Rbuf; fsteps_straight
+                      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                       refine ⟨isCertW != 0#32, in0, cert, R, hdag, hcidB, hcidS, hhm.elim, ?_⟩
                       have hcntMax := cnt.isLt
                       c0_hfast_nogrp_nobound

@@ -965,11 +965,12 @@ private def finishFcallGoalPass (g : Meta.Grind.Goal) (parent : LocalContext)
     let mUnf ← (← FC.postHeapUnfocusHookRef.get) cg2.mvarId parent focusTokens
     return { cg2 with mvarId := mUnf }
   let pureGoals ← match qInfo? with
-    | some (qFv, _) =>
-      pureGoals.mapM fun pg => return { pg with mvarId := ← pg.mvarId.tryClear qFv }
+    | some (qFv, contLam) =>
+      pureGoals.mapM fun pg =>
+        return { pg with mvarId := ← unfoldFcallQ pg.mvarId qFv contLam }
     | none => pure pureGoals
   let extraGoals ← match qInfo? with
-    | some (qFv, _) => extraGoals.mapM (·.tryClear qFv)
+    | some (qFv, contLam) => extraGoals.mapM (unfoldFcallQ · qFv contLam)
     | none => pure extraGoals
   let extraGrindGoals ← extraGoals.mapM (childGoal g parent)
   return finalConts ++ pureGoals ++ extraGrindGoals
@@ -1458,7 +1459,7 @@ private def tryFcallSepCtxFastPath? (g0 : MVarId) (spec? : Option Expr) (using? 
             cg5 ← cg5.rename d.fvarId `hm
       let cg6 ← FC.Head.normStoppedGoal cg5
       finalConts := finalConts ++ [cg6]
-    let extraGoals ← extraGoals.mapM (·.tryClear qFv)
+    let extraGoals ← extraGoals.mapM (unfoldFcallQ · qFv contLam)
     return some (finalConts ++ extraGoals)
   catch e =>
     restoreState saved

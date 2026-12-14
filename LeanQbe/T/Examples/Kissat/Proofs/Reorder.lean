@@ -62,7 +62,8 @@ public theorem cert : SegCert deps Src.Reorder.fns Spec.Reorder.specs := by
     SpecTable.has_at hdeps.left.right 0 rfl rescaleScoresSpec_xfree
   have hMtf : Γ.Has "kissat_move_to_front" Spec.Bump.moveToFrontSpec :=
     SpecTable.has_at hdeps.left.right 1 rfl (by xfree)
-  have hHeapUp := Spec.Heap.has_kissat_bubble_up hdeps.right
+  have hHeapUp : Γ.Has "kissat_bubble_up" Spec.Heap.bubbleUpSpec :=
+    SpecTable.has_at hdeps.right 0 rfl (by xfree)
   have hSift : Γ.Has "kissat_reorder_sift" reorderSiftSpec :=
     SpecTable.has_at hrows 0 rfl (by xfree)
   have hImpl : Γ.Has "kissat_reorder_impl" reorderImplSpec :=

@@ -5,10 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Watch
+import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes

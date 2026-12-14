@@ -12,15 +12,13 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_deduce_first_uip_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_after_conflict
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_reset_analyzed
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_analyzed
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_rescale_scores
+public import LeanQbe.T.Examples.Kissat.Spec.Bump
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -628,7 +626,7 @@ public theorem analyze_deduce1uip_le :
     Proofs.Analyze.deduce1uipSpec.Le Spec.Deduce.deduceFirstUipSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, h, ext, vs, R, hcut, hlp, hcl_pos, hcf, hm, hQ⟩
   refine M6ArrContract.widen_bare
-    (Proofs.Deduce.deduceFirstUipC_widen analyze_deduce_sub Spec.Analyze.analyzeArrays_nodup
+    (Proofs.Deduce.deduceFirstUipC_widen analyze_deduce_sub (by decide)
       frameCfgStable_emp)
     (F0, F_cur, cut) h ext vs R
     ⟨⟨hcut.m6, analyze_deduce_lengths hcut.lengths, learnCut_to_deduceCut hcut.core, hcut.mrk_zero⟩,

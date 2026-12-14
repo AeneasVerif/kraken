@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_shuffle_clauses
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ana
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K3Shrink
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
@@ -15,7 +15,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Init
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
-meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 

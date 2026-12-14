@@ -73,8 +73,10 @@ public theorem cert : SegCert deps Src.Parse.fns Spec.Parse.specs := by
   have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
     SpecTable.has_at hF64 4 rfl (by xfree)
   have hPush := Spec.Heap.has_kissat_push_heap hHp
-  have hNextLit := Spec.Dimacs.has_kissat_next_lit hDm
-  have hSkip := Spec.Dimacs.has_kissat_skip_clause hDm
+  have hNextLit : Γ.Has "kissat_next_lit" Spec.Dimacs.kissatNextLitSpec :=
+    SpecTable.has_at hDm 6 rfl Spec.Dimacs.kissatNextLitSpec_xfree
+  have hSkip : Γ.Has "kissat_skip_clause" Spec.Dimacs.kissatSkipClauseSpec :=
+    SpecTable.has_at hDm 8 rfl (by xfree)
   have hWs := Spec.Dimacs.has_kissat_skip_ws_comments hDm
   have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
     SpecTable.has_at hExt 0 rfl (by xfree)

@@ -280,3 +280,32 @@ public theorem kittenHwmClean_of_ff {L : KittenLayout} {gu : List (BitVec 32)} {
   left; simp [h33]
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Kitten
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec.Kitten
+
+public theorem KittenWatchesOk.ofPositional {ks : KittenState}
+    (h : ∃ chains : List (List Nat),
+      chains.length = 2 * ks.nv.toNat ∧ chains.flatten.Nodup ∧
+      (∀ l < 2 * ks.nv.toNat,
+        KittenWChain ks.wnext (ks.whead[l]?.getD 0xFFFFFFFF#32) (chains[l]?.getD []) ∧
+        ks.wtail[l]?.getD 0xFFFFFFFF#32 =
+          match (chains[l]?.getD []).getLast? with
+          | none => 0xFFFFFFFF#32
+          | some w => BitVec.ofNat 32 w) ∧
+      (∀ l < 2 * ks.nv.toNat, ∀ w ∈ chains[l]?.getD [],
+        w < 2 * ks.nc.toNat ∧ 2 ≤ kittenClauseSize ks (w / 2) ∧
+        (ks.arena[kittenClauseOff ks (w / 2) + (w % 2)]?.getD 0#32).toNat = l ∧
+        let wb := ks.wblit[w]?.getD 0#32
+        let bv := (wb &&& 0x7FFFFFFF#32).toNat
+        bv < 2 * ks.nv.toNat ∧ bv ∈ kittenClauseLits ks (w / 2) ∧
+        ((wb &&& 0x80000000#32) ≠ 0#32 ↔ kittenClauseSize ks (w / 2) = 2) ∧
+        (kittenClauseSize ks (w / 2) = 2 →
+          bv = (ks.arena[kittenClauseOff ks (w / 2) + (w % 2 ^^^ 1)]?.getD 0#32).toNat))) :
+    KittenWatchesOk ks :=
+  let ⟨chains, h1, h2, h3, h4⟩ := h
+  ⟨chains, fun w => w % 2, h1, h2, fun cid _ => by dsimp only; omega, h3, h4⟩
+
+end LeanQbe.T.Examples.Kissat.Spec.Kitten

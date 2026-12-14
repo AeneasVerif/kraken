@@ -40,6 +40,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.OpsLemmas
 /-! # FrameCalc WP Soundness Proof for `kissat_propagate_ignore_hot` -/
 set_option autoImplicit false
@@ -839,6 +840,41 @@ private theorem hdr_load_of_slice {h : FullHdr} {p : BitVec 64} {R : Mem 64 → 
   have hblen := FullHdr.toBytes_length h
   have hsp := bytes_slice p h.toBytes off 8 (by omega) (by omega); rw [hslice] at hsp
   have hm1 : (bytes p h.toBytes ⋆ R) m := hm; rw [hsp, sep_assoc] at hm1; exact loadVal_cell64 hm1
+private theorem wp_outerLd_hdr {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64} {h : FullHdr}
+    {p : BitVec 64} {R : Mem 64 → Prop} {off : Nat} {val : BitVec 64}
+    {k : Val i64 → Expr Val Cont [i64]} (hoff : off + 8 ≤ 1152)
+    (hslice : (h.toBytes.drop off).take 8 = Int.toBytes 8 val.toInt) (hm : (Eq (h.At p) ⋆ R) m)
+    (hk : wp Γ Q X (k val) m) : wp Γ Q X (outerLd i64 p (BitVec.ofNat 64 off) k) m := by
+  dsimp only [outerLd, cLet, cLd]; rw [wp_let_add_eq]
+  exact wp_load_of (hdr_load_of_slice hoff hslice hm) hk
+private theorem wp_outerSt_hdr {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {h h' : FullHdr} {p : BitVec 64} {R : Mem 64 → Prop} {off : Nat} {v : Arg Val i64}
+    {k : Expr Val Cont [i64]} (hoff : off + 8 ≤ 1152)
+    (hupd : h.toBytes.take off ++ Int.toBytes 8 v.val.toInt ++ h.toBytes.drop (off + 8) =
+      h'.toBytes) (hm : (Eq (h.At p) ⋆ R) m) (hk : ∀ m', (Eq (h'.At p) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (outerSt i64 p (BitVec.ofNat 64 off) v k) m := by
+  dsimp only [outerSt, cLet, cSt]; rw [wp_let_add_eq]
+  have hblen := FullHdr.toBytes_length h
+  have hlen : off + 8 ≤ h.toBytes.length := by omega
+  have hm1 : (bytes p h.toBytes ⋆ R) m := hm
+  rw [bytes_slice p h.toBytes off 8 hlen (by omega), sep_assoc] at hm1
+  have hsliceLen : ((h.toBytes.drop off).take 8).length = 8 :=
+    List.length_take_of_le (by simp only [List.length_drop]; omega)
+  refine FC.C0Stepper.wp_store_bits_of Γ Q X 64 8 v (.var (p + BitVec.ofNat 64 off)) k m rfl
+    (FC.C0Stepper.storeOk_of_sep hm1 hsliceLen (by decide)) (hk _ ?_)
+  show (bytes p h'.toBytes ⋆ R) _
+  rw [← hupd, bytes_slice_replace p h.toBytes (Int.toBytes 8 v.val.toInt) off 8 hlen
+    (Int.toBytes_length _ _) (by omega), sep_assoc]
+  exact Mem.storeInt_sep (p + BitVec.ofNat 64 off) 8 ((h.toBytes.drop off).take 8) _ m
+    ⟨hm1, hsliceLen⟩ v.val.toInt
+private theorem wp_ld32_eq {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64} {a i : BitVec 64}
+    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {idx : Nat} {k : Val i32 → Expr Val Cont [i64]}
+    (hm : (array (t := i32) a xs ⋆ R) m) (hidx : i.toNat = idx) (hi : idx < xs.length)
+    (hk : wp Γ Q X (k (xs[idx]'hi)) m) : wp Γ Q X (.load i32 (.var (a + i * 4#64)) k) m := by
+  have hi' : i.toNat < xs.length := hidx ▸ hi
+  have hld := c0_load_array (t := i32) hm hi' rfl (by decide)
+  have hget : xs[i.toNat]'hi' = xs[idx]'hi := by congr 1
+  rw [hget] at hld; exact wp_load_of hld hk
 private theorem le_of_sub_eq_succ_add {e p m : Nat} (h : e - p = m + 2) : p + 2 ≤ e := by omega
 private theorem inner_large_p_facts {p end_v : BitVec 64} {wcap : Nat} (hwc : wcap < 2 *
     dimacsBound) (hp_lt2 : p.toNat + 2 ≤ end_v.toNat) (hend : end_v.toNat ≤ wcap) : (p + 1#64).toNat
@@ -1079,11 +1115,12 @@ private theorem inner_loop_dispatch_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {
         2147483648, ()) fun bbit => cLet (OpCode.cmp CmpOp.ne i32 Ty.bool (by decide)) (Arg.var
         bbit.1, Arg.imm 0, ()) fun isB => Expr.jnz (Arg.var isB.1) (E_bin w0) (E_lg w0))
       E_end) m' := by
-  dsimp only [outerCmp64, nLd32, cLet, cLd]; sym =>
-    fsteps_nogrp
-    · ftactic => exact hBin (by assumption) (by simpa [pwBinFlag] using ‹_›)
-    · ftactic => exact hLg (by assumption) (by simpa [pwBinFlag] using ‹_›)
-    · ftactic => exact hEnd (by assumption)
+  dsimp only [outerCmp64, nLd32, cLet, cLd]; c0_hfast_nogrp_nobound
+  · have hp_lt : p.toNat < end_v.toNat := hc
+    refine wp_ld32_eq _hm rfl (Nat.lt_of_lt_of_le hp_lt hend_w) ?_; c0_hfast_nogrp_nobound
+    · exact hBin hp_lt hc
+    · exact hLg hp_lt hc
+  · exact hEnd hc
 /-- WP proof for `innerLoopNewExpr` (reusing `InnerBin` and `InnerLoop`). -/
 public theorem innerLoopNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {hasIgnoreCheck : Bool} {ignoreVal : BitVec 64} {ignoreArg : Arg Val i64}
@@ -1245,63 +1282,56 @@ private def TailMem (hp wstkP wvecP delP : BitVec 64) (wcap mv : Nat) (del : Lis
   hM.wcap.toNat = wcap ∧ hM.wlen.toNat ≤ wcap ∧ wstk.length = wcap ∧ wvec.length = 4 * mv ∧ (Eq
   (hM.At hp) ⋆ array (t := i32) wstkP wstk ⋆ array (t := i32) wvecP wvec ⋆ array (t := i32) delP del
   ⋆ R') m
-private theorem tail_sep5_to_1 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P1 ⋆ P2 ⋆
-  P3 ⋆ P4) m) : (P1 ⋆ (P0 ⋆ P2 ⋆ P3 ⋆ P4)) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem tail_sep5_from_1 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P1 ⋆ (P0 ⋆ P2
-  ⋆ P3 ⋆ P4)) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem tail_sep5_to_2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P1 ⋆ P2 ⋆
-  P3 ⋆ P4) m) : (P2 ⋆ (P0 ⋆ P1 ⋆ P3 ⋆ P4)) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem tail_sep5_from_2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P2 ⋆ (P0 ⋆ P1
-  ⋆ P3 ⋆ P4)) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem tail_sep5_to_3 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P1 ⋆ P2 ⋆
-  P3 ⋆ P4) m) : (P3 ⋆ (P0 ⋆ P1 ⋆ P2 ⋆ P4)) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem tail_sep5_to_0 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P1 ⋆ P2 ⋆
-  P3 ⋆ P4) m) : (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4)) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem tail_sep5_from_0 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ (P1 ⋆ P2
-  ⋆ P3 ⋆ P4)) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem tail_sep_carve3 {P0 A B C Rest R : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ ((A ⋆ (B
-  ⋆ C)) ⋆ Rest) ⋆ R) m) : (P0 ⋆ A ⋆ B ⋆ C ⋆ (Rest ⋆ R)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem tailMem_store_wstk {idx : BitVec 64} {v : BitVec 32} (ht : TailMem hp wstkP wvecP
     delP wcap mv del m) (hidx : idx.toNat < wcap) : TailMem hp wstkP wvecP delP wcap mv del
     (storeMem m i32 (wstkP + idx * 4#64) v) := by
   obtain ⟨hM, wstk, wvec, R', hwcE, hwlE, hwsL, hwvL, hm⟩ := ht
-  have ⟨_, hst⟩ := store_array (t := i32) (i := idx.toNat) v (by decide) (hwsL.symm ▸ hidx)
-    (tail_sep5_to_1 hm); rw [← bv64_mul4_eq] at hst
+  have hm1 : (array (t := i32) wstkP wstk ⋆ (Eq (hM.At hp) ⋆ array (t := i32) wvecP wvec ⋆
+      array (t := i32) delP del ⋆ R')) m := by fperm hm
+  have ⟨_, hst⟩ := store_array (t := i32) (i := idx.toNat) v (by decide) (hwsL.symm ▸ hidx) hm1
+  rw [← bv64_mul4_eq] at hst
   exact ⟨hM, wstk.set idx.toNat v, wvec, R', hwcE, hwlE, List.length_set.trans hwsL, hwvL,
-    tail_sep5_from_1 hst⟩
+    by fperm hst⟩
 private theorem tailMem_store_wvec {idx : BitVec 64} {v : BitVec 32} (ht : TailMem hp wstkP wvecP
     delP wcap mv del m) (hidx : idx.toNat < 4 * mv) : TailMem hp wstkP wvecP delP wcap mv del
     (storeMem m i32 (wvecP + idx * 4#64) v) := by
   obtain ⟨hM, wstk, wvec, R', hwcE, hwlE, hwsL, hwvL, hm⟩ := ht
-  have ⟨_, hst⟩ := store_array (t := i32) (i := idx.toNat) v (by decide) (hwvL.symm ▸ hidx)
-    (tail_sep5_to_2 hm); rw [← bv64_mul4_eq] at hst
+  have hm1 : (array (t := i32) wvecP wvec ⋆ (Eq (hM.At hp) ⋆ array (t := i32) wstkP wstk ⋆
+      array (t := i32) delP del ⋆ R')) m := by fperm hm
+  have ⟨_, hst⟩ := store_array (t := i32) (i := idx.toNat) v (by decide) (hwvL.symm ▸ hidx) hm1
+  rw [← bv64_mul4_eq] at hst
   exact ⟨hM, wstk, wvec.set idx.toNat v, R', hwcE, hwlE, hwsL, List.length_set.trans hwvL,
-    tail_sep5_from_2 hst⟩
+    by fperm hst⟩
 private theorem tailMem_store_wusable {v : BitVec 64} (ht : TailMem hp wstkP wvecP delP wcap mv del
     m) : TailMem hp wstkP wvecP delP wcap mv del (storeMem m i64 (hp + 464#64) v) := by
   obtain ⟨hM, wstk, wvec, R', hwcE, hwlE, hwsL, hwvL, hm⟩ := ht
   have hblen := FullHdr.toBytes_length hM
   have hsp := bytes_slice hp hM.toBytes 464 8 (by omega) (by omega)
   rw [FullHdr.slice_wusable hM] at hsp
-  have hm0 : (bytes hp hM.toBytes ⋆ (array (t := i32) wstkP wstk ⋆ array (t := i32) wvecP wvec ⋆
-      array (t := i32) delP del ⋆ R')) m := tail_sep5_to_0 hm
+  have hm0 : (Eq (hM.At hp) ⋆ (array (t := i32) wstkP wstk ⋆ array (t := i32) wvecP wvec ⋆
+      array (t := i32) delP del ⋆ R')) m := by fperm hm
+  change (bytes hp hM.toBytes ⋆ _) m at hm0
   rw [hsp, sep_assoc] at hm0; obtain ⟨_, hst⟩ := store_cell64 v hm0
   have hrp := bytes_slice_replace hp hM.toBytes (Int.toBytes 8 v.toInt) 464 8 (by omega)
     (Int.toBytes_length 8 v.toInt) (by omega); rw [FullHdr.set_wusable_toBytes hM v] at hrp
   have hm' : (Eq ((hM.set_wusable v).At hp) ⋆ (array (t := i32) wstkP wstk ⋆ array (t := i32) wvecP
       wvec ⋆ array (t := i32) delP del ⋆ R')) (storeMem m i64 (hp + 464#64) v) := by
     show (bytes hp (hM.set_wusable v).toBytes ⋆ _) _; rw [hrp, sep_assoc]; exact hst
-  exact ⟨hM.set_wusable v, wstk, wvec, R', hwcE, hwlE, hwsL, hwvL, tail_sep5_from_0 hm'⟩
+  exact ⟨hM.set_wusable v, wstk, wvec, R', hwcE, hwlE, hwsL, hwvL, by fperm hm'⟩
 private theorem tailMem_ld_del {idx : BitVec 64} (ht : TailMem hp wstkP wvecP delP wcap mv del m)
     (hidx : idx.toNat < del.length) : loadVal m i32 (delP + idx * 4#64) = some (del[idx.toNat]'hidx)
     := by
   obtain ⟨hM, wstk, wvec, R', _, _, _, _, hm⟩ := ht
-  rw [bv64_mul4_eq]; exact loadVal_array (by decide) hidx (tail_sep5_to_3 hm)
+  rw [bv64_mul4_eq]
+  exact loadVal_array (R := Eq (hM.At hp) ⋆ array (t := i32) wstkP wstk ⋆
+    array (t := i32) wvecP wvec ⋆ R') (by decide) hidx (by fperm hm)
 private theorem tailMem_ld_wvec {idx : BitVec 64} (ht : TailMem hp wstkP wvecP delP wcap mv del m)
     (hidx : idx.toNat < 4 * mv) : ∃ v : BitVec 32, loadVal m i32 (wvecP + idx * 4#64) = some v := by
   obtain ⟨hM, wstk, wvec, R', _, _, _, hwvL, hm⟩ := ht
-  exact ⟨wvec[idx.toNat]'(hwvL.symm ▸ hidx),
-    by rw [bv64_mul4_eq]; exact loadVal_array (by decide) (hwvL.symm ▸ hidx) (tail_sep5_to_2 hm)⟩
+  exact ⟨wvec[idx.toNat]'(hwvL.symm ▸ hidx), by
+    rw [bv64_mul4_eq]
+    exact loadVal_array (R := Eq (hM.At hp) ⋆ array (t := i32) wstkP wstk ⋆
+      array (t := i32) delP del ⋆ R') (by decide) (hwvL.symm ▸ hidx) (by fperm hm)⟩
 end
 private theorem tail_di_facts {d dc : Nat} (hb : d / 3 ≤ dc) (hm : d % 3 = 0) : d ≤ 3 * dc ∧ ∀ k, 3
   * k < d → k < d / 3 := ⟨by omega, fun _ _ => by omega⟩
@@ -1404,7 +1434,7 @@ private theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     simp only [arrset_simp, ← hwsP, ← hwvP, ← hdlP] at hm1; exact ⟨hMem, vs.watch_stk, vs.watch_vec,
       ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk, .watch_vec, .delayed])) vs ⋆ R,
       congrArg (fun x => x.wcap.toNat) (FullHdr.CfgEq.trans hj1.cfg_eq.symm hj1.cfg_mem).symm.symm,
-      hj1.mem_sync.1 ▸ hj1.bounds.dense.wlen_le, hws_len, hwv_len, tail_sep_carve3 hm1⟩
+      hj1.mem_sync.1 ▸ hj1.bounds.dense.wlen_le, hws_len, hwv_len, by fperm hm1⟩
   have h := ovf_tail_bridge (kExit := fun _ _ _ _ => kExit) hFlushSlow hm_ctx hctx_del hnl64 hwstk
     hj1 hk
   dsimp only [postOvfTailExpr, postOvfTailNewExpr, compactSliceExpr] at h ⊢
@@ -1439,7 +1469,9 @@ private theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     dsimp only [flushDelayedTailExpr, flushDelayedTailNewExpr, outerCmp64] at hI4 ⊢
     refine wp_let hI4 fun _ hI4 => wp_jnz hI4 (fun _ ht4 => ?_) (fun _ hf4 => hf4)
     obtain ⟨hM, wstk, wvec, R', hwcE, hwlE, hwsL, hwvL, hm3⟩ := htm3
-    have hm3_hdr := tail_sep5_to_0 hm3
+    have hm3_hdr : (Eq (hM.At ctx.hp) ⋆ (array (t := i32) wstkPtr wstk ⋆
+        array (t := i32) ctx.wvecPtr wvec ⋆ array (t := i32) ctx.delPtr del ⋆ R')) m3 := by
+      fperm hm3
     refine wp_ld64_hdr ht4 fun wcapV hlw_wc ht4 => wp_ld64_hdr ht4 fun wlen0 hlw_wl ht4 =>
       wp_ld64_hdr ht4 fun _ _ ht4 => wp_group1_init ht4 fun _ hI5 => ?_
     have hwcapV : wcapV.toNat = wcap := by
@@ -1816,30 +1848,26 @@ private theorem outer_step_cont_inv {te1 ua1 uf1 tk1 wp' : BitVec 64} {hMem' h' 
       exact ho.mem },
     by dsimp only [PropOuterState.measure, st']; rw [hf1]
        exact Nat.sub_lt (bv64_toNat_pos_of_ne_zero hfuel_nz) (by decide)⟩
-private theorem prop_sep_m6_to_wm {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : ((P0 ⋆ P1 ⋆ P2) ⋆
-  P3) m) : (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem prop_sep_wm_to_hdr {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : (P1 ⋆ (P0 ⋆ P2 ⋆
-  P3)) m) : (P0 ⋆ (P2 ⋆ (P1 ⋆ P3))) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem prop_sep_m6_to_hdr {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : ((P0 ⋆ P1 ⋆ P2)
-  ⋆ P3) m) : (P0 ⋆ (P1 ⋆ P2 ⋆ P3)) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem prop_sep_m6_to_inv {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : ((P0 ⋆ P1 ⋆ P2)
-  ⋆ P3) m) : (P0 ⋆ P2 ⋆ (P1 ⋆ P3)) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem prop_sep_inv_to_hdr {P0 P2 P13 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P2 ⋆ P13)
-  m) : (P0 ⋆ (P2 ⋆ P13)) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem prop_sep_hdr_to_exit {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ (P2 ⋆
-  (P1 ⋆ P3))) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3) m := Eq.mp (congrFun (by fperm) m) hm
-private theorem prop_sep_carve3 {P0 A B C Rest ExtR : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ ((A ⋆
-  (B ⋆ (C ⋆ emp))) ⋆ Rest) ⋆ ExtR) m) : (A ⋆ B ⋆ C ⋆ (P0 ⋆ Rest ⋆ ExtR)) m := by fperm hm
+private theorem outer_store4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {hp propV teV uaV ufV : BitVec 64} {hM : FullHdr} {R_hdr : Mem 64 → Prop}
+    (K : Expr Val Cont [i64]) {m0 : Mem 64} (hm0 : (Eq (hM.At hp) ⋆ R_hdr) m0)
+    (hK : ∀ m1, (Eq (((((hM.set_propagated propV).set_trail_end teV).set_unassigned
+      uaV).set_unflushed ufV).At hp) ⋆ R_hdr) m1 → wp Γ Q X K m1) :
+    wp Γ Q X (outerSt i64 hp 152 (Arg.var propV) <| outerSt i64 hp 144 (Arg.var teV) <|
+      outerSt i64 hp 792 (Arg.var uaV) <| outerSt i64 hp 512 (Arg.var ufV) K) m0 :=
+  wp_outerSt_hdr (by decide) (FullHdr.set_propagated_toBytes _ propV) hm0 fun _ hm2 =>
+  wp_outerSt_hdr (by decide) (FullHdr.set_trail_end_toBytes _ teV) hm2 fun _ hm3 =>
+  wp_outerSt_hdr (by decide) (FullHdr.set_unassigned_toBytes _ uaV) hm3 fun _ hm4 =>
+  wp_outerSt_hdr (by decide) (FullHdr.set_unflushed_toBytes _ ufV) hm4 hK
 private theorem outer_store5_wp {Γ : Env} {Q : Post [i64]} {X : XPost} (fuelArg : Arg Val i64)
     (fuelV : BitVec 64) {hp propV teV uaV ufV : BitVec 64} {hM : FullHdr} {R_hdr : Mem 64 → Prop} (K
     : Expr Val Cont [i64]) {m0 : Mem 64} (hf : fuelArg.val = fuelV) (_hm0 : (Eq (hM.At hp) ⋆ R_hdr)
     m0) (hK : ∀ m1, (Eq ((((((hM.set_fuel fuelV).set_propagated propV).set_trail_end
     teV).set_unassigned uaV).set_unflushed ufV).At hp) ⋆ R_hdr) m1 → wp Γ Q X K m1) : wp Γ Q X
     (outerSt i64 hp 168 fuelArg <| outerSt i64 hp 152 (Arg.var propV) <| outerSt i64 hp 144 (Arg.var
-    teV) <| outerSt i64 hp 792 (Arg.var uaV) <| outerSt i64 hp 512 (Arg.var ufV) K) m0 := by
-  dsimp only [outerSt, cLet, cSt]; sym =>
-    fsteps_nogrp
-    ftactic => rename_i m1 hm1; dsimp only [Arg.val] at hf; rw [hf] at hm1; exact hK m1 hm1
+    teV) <| outerSt i64 hp 792 (Arg.var uaV) <| outerSt i64 hp 512 (Arg.var ufV) K) m0 :=
+  wp_outerSt_hdr (by decide) (FullHdr.set_fuel_toBytes hM fuelArg.val) _hm0 fun _ hm1 =>
+    outer_store4_wp K (hf ▸ hm1) hK
 private theorem outer_store5_inc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {hp fuelV propV teV uaV ufV : BitVec 64} {hM : FullHdr} {R_hdr : Mem 64 → Prop} (K : Expr Val
     Cont [i64]) {m0 : Mem 64} (_hm0 : (Eq (hM.At hp) ⋆ R_hdr) m0) (hK : ∀ m1, (Eq ((((((hM.set_fuel
@@ -1847,25 +1875,22 @@ private theorem outer_store5_inc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     ufV).At hp) ⋆ R_hdr) m1 → wp Γ Q X K m1) : wp Γ Q X (outerSt i64 hp 168 (Arg.var fuelV) <|
     outerBin OpCode.add (Arg.var propV) (Arg.imm 1) fun p1 => outerSt i64 hp 152 (Arg.var p1) <|
     outerSt i64 hp 144 (Arg.var teV) <| outerSt i64 hp 792 (Arg.var uaV) <| outerSt i64 hp 512
-    (Arg.var ufV) K) m0 := by
-  dsimp only [outerSt, outerBin, cLet, cSt]
-  sym => fsteps_nogrp; ftactic => rename_i m1 hm1; exact hK m1 hm1
+    (Arg.var ufV) K) m0 :=
+  wp_outerSt_hdr (by decide) (FullHdr.set_fuel_toBytes hM fuelV) _hm0 fun _ hm1 => by
+    dsimp only [outerBin, cLet]; rw [wp_let_add_eq]; exact outer_store4_wp K hm1 hK
 private theorem outer_oom_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp cf' : BitVec 64}
     {hMem' : FullHdr} {R_brk : Mem 64 → Prop} {J : Cont []} {mBreak : Mem 64} (om_oom : hMem'.oom =
     0#64) (hmB : (Eq (hMem'.At hp) ⋆ R_brk) mBreak) (_hJ : ∀ m'', (Eq ((hMem'.set_oom (if cf' = 2#64
     then 1#64 else 0#64)).At hp) ⋆ R_brk) m'' → J () m'') : wp Γ Q X (outerCmp64 CmpOp.eq (Arg.var
     cf') (Arg.imm 2) fun hcf2 => Expr.jnz (Arg.var hcf2) (outerSt i64 hp 760 (Arg.imm 1) (Expr.jump
     J ())) (Expr.jump J ())) mBreak := by
-  dsimp only [outerCmp64, outerSt, cLet, cSt]; sym =>
-    fsteps_nogrp
-    · ftactic =>
-        rename_i m1 hm1
-        have h2 : cf' = 2#64 := by assumption
-        simpa only [h2, ↓reduceIte] using hm1
-    · ftactic =>
-        have hn2 : cf' ≠ 2#64 := by assumption
-        have heq : hMem'.set_oom 0#64 = hMem' := by rw [← om_oom]; rfl
-        simpa only [hn2, ↓reduceIte, heq] using hmB
+  dsimp only [outerCmp64, cLet]; c0_hfast_nogrp_nobound
+  · have h2 : cf' = 2#64 := hc
+    exact wp_outerSt_hdr (by decide) (FullHdr.set_oom_toBytes hMem' 1#64) hmB fun m1 hm1 => by
+      rw [wp_jump]; exact _hJ m1 (by simpa only [h2, ↓reduceIte] using hm1)
+  · have hn2 : cf' ≠ 2#64 := hc
+    have heq : hMem'.set_oom 0#64 = hMem' := by rw [← om_oom]; rfl
+    exact _hJ mBreak (by simpa only [hn2, ↓reduceIte, heq] using hmB)
 private theorem outer_onBrk_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {ignoreVal te1 ua1 uf1 tk1 wp' cf' : BitVec 64} {hMem' h' : FullHdr} {vs' : ArrVals}
     {mOld m' mBreak : Mem 64} {gu' : List (BitVec 32)} (hAddTicks : mode.dynProb = true → Γ.Has
@@ -1909,7 +1934,7 @@ private theorem outer_onBrk_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hvsFin_set : vs'.set .glue_used gu' = vsFin := by cases vs'; rfl
   have hmBreak_box : (Eq (hMem'.At ctx.hp) ⋆
       (ArrSet h' propSearchArrs vsFin ⋆ (array64 (ctx.hp - 2304#64) ext ⋆ R))) mBreak := by
-    rw [← hvsFin_set]; exact prop_sep_inv_to_hdr hmBreak
+    rw [← hvsFin_set]; fperm hmBreak
   clear hmBreak; have hvlp_out := propValsLvlPres_trans ih_cv inv.vals_lvl_pres ho.vals_lvl_pres
   refine wp_join0 (fun m'' => (Eq (hMemOom.At ctx.hp) ⋆
     (ArrSet h' propSearchArrs vsFin ⋆ (array64 (ctx.hp - 2304#64) ext ⋆ R))) m'') ?_ ?_
@@ -1957,7 +1982,7 @@ private theorem outer_onBrk_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         · rw [hno_ign (Bool.eq_false_iff.mpr hu)]; intro heq
           exact absurd (heq ▸ h2.1) (by decide))
       (fun h2 => by left; show oomOut ≠ 0#64; simp [oomOut, h2]) rfl
-      (prop_sep_hdr_to_exit hm1) hQ
+      (by fperm hm1) hQ
   · intro J hJ; exact outer_oom_branch_wp om_oom hmBreak_box hJ
 private theorem outer_early_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mOld mNew : Mem 64}
     {ignoreVal retVal fuelOut : BitVec 64} {doFlush : Bool} (hAddTicks : mode.dynProb = true → Γ.Has
@@ -2024,15 +2049,6 @@ public abbrev PostOvfLoopWp (Γ : Env) (Q : Post [i64]) (X : XPost) (mode : Prop
         brk' hMem' h' vs' (array64 (ctx.hp - 2304#64) ext ⋆ R) m'' →
       j1 (te', ua', uf', tk', off', p', q', ed', di', brk', ovf', ()) m'') →
     wp Γ Q X (mkLoop ctx wstkPtr nl64 notLit32 nl_lvl te ua uf tk off ed j1) m'
-private theorem outer_wm_and_3loads_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp wm : BitVec 64}
-    {h0 : FullHdr} {R_hdr : Mem 64 → Prop} (K : Bool → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val
-    Cont [i64]) {mA : Mem 64} (_hmA : (Eq (h0.At hp) ⋆ R_hdr) mA) (hK : wp Γ Q X (K (wm &&& 2#64 !=
-    0#64) h0.fuel h0.unassigned h0.unflushed) mA) : wp Γ Q X (outerBin OpCode.and (Arg.var wm)
-    (Arg.imm 2) fun wm2 => outerCmp64 CmpOp.ne (Arg.var wm2) (Arg.imm 0) fun bigbig => outerLd i64
-    hp 168 fun fuel0 => outerLd i64 hp 792 fun unass0 => outerLd i64 hp 512 fun unfl0 => K bigbig
-    fuel0 unass0 unfl0) mA := by
-  dsimp only [outerBin, outerCmp64, outerLd, cLet, cLd]
-  sym => fsteps_nogrp; ftactic => exact hK
 private theorem outer_entry_loads_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {dynProb : Bool}
     {hp : BitVec 64} {h0 : FullHdr} {R_hdr : Mem 64 → Prop} (K : BitVec 64 → BitVec 64 → BitVec 64 →
     BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
@@ -2048,12 +2064,25 @@ private theorem outer_entry_loads_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {dy
     dlim => outerLd i64 hp 160 fun clvl => cLet (OpCode.trunc 64 32) (Arg.var clvl, ()) fun clvl32
     => if dynProb then outerLd i64 hp 520 fun prob => outerCmp64 CmpOp.eq (Arg.var prob) (Arg.imm 0)
     fun recPh => K wstk vals wvec ar lvl rsns trl tpos fl ph del dlim clvl clvl32.1 recPh else K
-    wstk vals wvec ar lvl rsns trl tpos fl ph del dlim clvl clvl32.1 true) m := by
-  cases dynProb
-  · simp only [Bool.false_eq_true, ↓reduceIte, outerLd, outerBin, cLet, cLd]
-    sym => fsteps_nogrp; ftactic => exact hK true (fun h => absurd h (by decide)) (fun _ => rfl)
-  · simp only [↓reduceIte, outerLd, outerBin, outerCmp64, cLet, cLd]
-    sym => fsteps_nogrp; ftactic =>
+    wstk vals wvec ar lvl rsns trl tpos fl ph del dlim clvl clvl32.1 true) m :=
+  wp_outerLd_hdr (by decide) (FullHdr.slice_values h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_watch_vec h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_watch_stk h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_arena h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_level h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_reason h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_trail h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_trail_pos h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_flags h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_phases h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_delayed h0) _hm <|
+  wp_outerLd_hdr (by decide) (FullHdr.slice_delayed_cap h0) _hm <| by
+    dsimp only [outerBin, cLet]; rw [wp_let_mul_eq]
+    refine wp_outerLd_hdr (by decide) (FullHdr.slice_cur_level h0) _hm ?_; c0_hfast_nogrp_nobound
+    cases dynProb
+    · exact hK true (fun h => absurd h (by decide)) (fun _ => rfl)
+    · refine wp_outerLd_hdr (by decide) (FullHdr.slice_probing h0) _hm ?_
+      dsimp only [outerCmp64, cLet]; c0_hfast_nogrp_nobound
       exact hK _ (fun _ => by rw [Bool.eq_iff_iff]; simp [beq_iff_eq])
         (fun h => absurd h (by decide))
 private theorem outer_iter_idx_facts {prop : BitVec 64} {nlit : BitVec 32} {cv mv : Nat} (hmv : mv <
@@ -2081,30 +2110,6 @@ private theorem outer_iter_idx_facts {prop : BitVec 64} {nlit : BitVec 32} {cv m
     by omega, by omega, hnv_eq, by omega,
     by rw [BitVec.toNat_mul, h4, Nat.mod_eq_of_lt (by rw [hnv_eq]; omega)],
     bv64_add1_toNat (by omega)⟩
-private theorem outer_prop_fuel_guard_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {prop te fuel : BitVec 64} {E_oom E_body E_done : Expr Val Cont [i64]} {M : Mem 64 → Prop}
-    {m' : Mem 64} (_hm : M m') (hOom : prop.toNat < te.toNat → fuel = 0#64 → wp Γ Q X E_oom m')
-    (hBody : prop.toNat < te.toNat → fuel ≠ 0#64 → wp Γ Q X E_body m') (hDone : ¬ prop.toNat <
-    te.toNat → wp Γ Q X E_done m') : wp Γ Q X (outerCmp64 CmpOp.ult (Arg.var prop) (Arg.var te) fun
-    hlt => Expr.jnz (Arg.var hlt) (outerCmp64 CmpOp.eq (Arg.var fuel) (Arg.imm 0) fun hfeq =>
-    Expr.jnz (Arg.var hfeq) E_oom E_body) E_done) m' := by
-  dsimp only [outerCmp64, cLet]; sym =>
-    fsteps_nogrp
-    · ftactic => exact hOom (by assumption) (by assumption)
-    · ftactic => exact hBody (by assumption) (by assumption)
-    · ftactic => exact hDone (by assumption)
-private theorem outer_cf_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {cf' prop te1 wp' fuel1 ua1 uf1 tk1 : BitVec 64} {E_brk : Expr Val Cont [i64]}
-    {j0 : Cont [i64, i64, i64, i64, i64, i64, i64]} {M : Mem 64 → Prop} {m'' : Mem 64} (_hm : M m'')
-    (hBrk : cf' ≠ 0#64 → wp Γ Q X E_brk m'') (_hCont : cf' = 0#64 → j0 (prop + 1#64, te1, wp',
-    fuel1, ua1, uf1, tk1, ()) m'') : wp Γ Q X (outerCmp64 CmpOp.ne (Arg.var cf') (Arg.imm 0) fun hcf
-    => Expr.jnz (Arg.var hcf) E_brk (outerBin OpCode.add (Arg.var prop) (Arg.imm 1) fun p1 =>
-    Expr.jump j0 (Arg.var p1, Arg.var te1, Arg.var wp', Arg.var fuel1, Arg.var ua1, Arg.var uf1,
-    Arg.var tk1, ()))) m'' := by
-  dsimp only [outerCmp64, outerBin, cLet]; sym =>
-    fsteps_nogrp
-    · ftactic => exact hBrk (by assumption)
-    · ftactic => assumption
 private theorem outer_trail_wvec_lvl_loads_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {trlP wvecP lvlP prop te wstkP fuel ticks unass unfl : BitVec 64} {lit nlit : BitVec 32}
     {trl wvec lvl : List (BitVec 32)} {R_carve : Mem 64 → Prop}
@@ -2139,17 +2144,13 @@ private theorem outer_trail_wvec_lvl_loads_wp {Γ : Env} {Q : Post [i64]} {X : X
     (Arg.var nlvar) fun nlv64 => nLd32 (Arg.var lvlP) (Arg.var nlv64) fun nl_lvl => nAdd64 (Arg.var
     off) (Arg.var sz) fun ed => K fuel1 nl64 nlit0 nl_lvl tk' off ed) m' := by
   subst hlit_def; subst hnlit_def
-  have _ : (BitVec.zeroExtend 64 (trl[prop.toNat]'htrl_idx ^^^ 1#32) <<<
-      BitVec.signExtend 64 1#32).toNat < wvec.length := hnl64_eq.symm ▸ hwv0
-  have _ : ((BitVec.zeroExtend 64 (trl[prop.toNat]'htrl_idx ^^^ 1#32) <<<
-      BitVec.signExtend 64 1#32) + 1#64).toNat < wvec.length := hnl64p1.symm ▸ hwv1
-  have _ : (BitVec.zeroExtend 64 ((trl[prop.toNat]'htrl_idx ^^^ 1#32) >>> 1#32)).toNat <
-      lvl.length := hnv_eq.symm ▸ hlv_idx
-  dsimp only [outerBin, outerCmp64, nLd32, nZext, nAdd64, cLet, cLd]; sym =>
-    fsteps_nogrp
-    ftactic =>
-      simp only [hnl64_eq, hnl64p1, hnv_eq] at *
-      exact hNz _ _ (bv64_shl1_u32_toNat _) (by assumption)
+  dsimp only [outerBin, outerCmp64, nLd32, nZext, nAdd64, cLet, cLd]; c0_hfast_nogrp_nobound
+  refine wp_ld32_eq (by fperm _hm) rfl htrl_idx ?_; c0_hfast_nogrp_nobound
+  refine wp_ld32_eq (by fperm _hm) hnl64_eq hwv0 ?_; c0_hfast_nogrp_nobound
+  refine wp_ld32_eq (by fperm _hm) hnl64p1 hwv1 ?_; c0_hfast_nogrp_nobound
+  · exact _hZero
+  · refine wp_ld32_eq (by fperm _hm) hnv_eq hlv_idx ?_; c0_hfast_nogrp_nobound
+    exact hNz _ _ hnl64_eq hc
 private noncomputable def outerLoopIterExpr (mode : PropSearchMode) (mkLoop : PostOvfLoopBuilder)
     (ctx : PropStaticCtx) (trl wvec lvl : BitVec 64) (prop te wstkP fuel unass unfl ticks : BitVec
     64) (j0 : Cont [i64, i64, i64, i64, i64, i64, i64]) : Expr Val Cont [i64] := outerCmp64
@@ -2219,22 +2220,22 @@ private theorem outer_loop_iter_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mode
   obtain ⟨ih_te, _, _, _, _, _, _, _, _, _, _, _, _, ih_c0, ih_c1, ih_st, _, _, _⟩ := inv.hdr_sync
   obtain ⟨_, _, _, _, _, _, hwv_c, har_c, _, hdel_c, _, _, _, _, _⟩ := inv.ctx_valid
   have hm_hdr_box : (Eq (hMem.At ctx.hp) ⋆ (ArrSet h propSearchArrs vs ⋆ (array64 (ctx.hp - 2304#64)
-    ext ⋆ R))) m' := prop_sep_inv_to_hdr inv.mem
-  refine outer_prop_fuel_guard_wp hm_hdr_box
-    (fun _ hfeq => by
-      refine outer_store5_wp (Arg.imm 0) 0#64
-        (ticksWrapExpr mode.dynProb ctx.hp st.ticks (Expr.ret (Arg.imm 2, ()))) rfl hm_hdr_box ?_
-      intro m1 hm1
-      exact outer_early_exit_wp (doFlush := false) hAddTicks hm6 hdyn0 hmode_cb (by simp)
-        (hprop_lt_entry := hlt0) inv hfeq.symm (Or.inr ⟨rfl, rfl⟩) (prop_sep_hdr_to_exit hm1) hQ)
-    (fun hlt_st hfeq => ?_)
-    (fun hnlt_st => by
-      have hpeq := BitVec.eq_of_toNat_eq (Nat.le_antisymm inv.prop_le (Nat.le_of_not_lt hnlt_st))
-      refine outer_store5_wp (Arg.var st.fuel) st.fuel (ticksWrapExpr mode.dynProb ctx.hp st.ticks
-        (if !mode.dynProb then searchRootFlushExpr false st.unfl ctx.hp else Expr.ret (Arg.imm 0,
-        ()))) rfl hm_hdr_box ?_; intro m1 hm1
-      exact outer_early_exit_wp (doFlush := !mode.dynProb) hAddTicks hm6 hdyn0 hmode_cb (by simp)
-        (hprop_lt_entry := hlt0) inv rfl (Or.inl ⟨rfl, hpeq⟩) (prop_sep_hdr_to_exit hm1) hQ)
+    ext ⋆ R))) m' := by fperm inv.mem
+  dsimp only [outerCmp64, cLet]; c0_hfast_nogrp_nobound
+  · have hfeq : st.fuel = 0#64 := hc
+    refine outer_store5_wp (Arg.imm 0) 0#64
+      (ticksWrapExpr mode.dynProb ctx.hp st.ticks (Expr.ret (Arg.imm 2, ()))) rfl hm_hdr_box
+      fun m1 hm1 => outer_early_exit_wp (doFlush := false) hAddTicks hm6 hdyn0 hmode_cb (by simp)
+        (hprop_lt_entry := hlt0) inv hfeq.symm (Or.inr ⟨rfl, rfl⟩) (by fperm hm1) hQ
+  rotate_left 1
+  · have hpeq := BitVec.eq_of_toNat_eq (Nat.le_antisymm inv.prop_le (Nat.le_of_not_lt hc))
+    refine outer_store5_wp (Arg.var st.fuel) st.fuel (ticksWrapExpr mode.dynProb ctx.hp st.ticks
+      (if !mode.dynProb then searchRootFlushExpr false st.unfl ctx.hp else Expr.ret (Arg.imm 0,
+      ()))) rfl hm_hdr_box fun m1 hm1 => outer_early_exit_wp (doFlush := !mode.dynProb) hAddTicks
+      hm6 hdyn0 hmode_cb (by simp) (hprop_lt_entry := hlt0) inv rfl (Or.inl ⟨rfl, hpeq⟩)
+      (by fperm hm1) hQ
+  have hlt_st : st.prop.toNat < st.tend.toNat := by assumption
+  have hfeq : st.fuel ≠ 0#64 := hc
   clear hm_hdr_box; have hmem_m' := inv.mem
   have htrl_len : vs.trail.length = h.max_vars.toNat := inv.lens .trail (by decide)
   have hwv_len : vs.watch_vec.length = 4 * h.max_vars.toNat := inv.lens .watch_vec (by decide)
@@ -2261,7 +2262,7 @@ private theorem outer_loop_iter_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mode
     rw [ArrSet.carve [.trail, .watch_vec, .level] (by decide)
       propSearchArrs_nodup (by decide)] at hmem_m'
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmem_m'
-    rw [← htr_h, ← hwv_h, ← hlv_h] at hmem_m'; exact ⟨_, prop_sep_carve3 hmem_m'⟩
+    rw [← htr_h, ← hwv_h, ← hlv_h] at hmem_m'; exact ⟨_, by fperm hmem_m'⟩
   clear hmem_m'; have hf1 := bv64_sub1_toNat hfeq
   have hZero : j0 (st.prop + 1#64, st.tend, st.wstk, st.fuel - 1#64, st.unass, st.unfl,
       st.ticks + 1#64, ()) m' := by
@@ -2324,8 +2325,9 @@ private theorem outer_loop_iter_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mode
       rw [Blocks.get_here]; dsimp only [OvfJ1St.proj, Prod.fst, Prod.snd, Inv1] at hj1 ⊢
       refine ovf_tail_bridge_new hFlushSlow hwv_c hdel_c hnl64_v inv.wstk_eq hj1 ?_
       intro wp' cf' hMem' h' vs' m'' ho
-      refine outer_cf_branch_wp ho.mem (fun hcf0 => ?_) (fun hcf0 => ?_)
-      · have hm_m' := ho.mem; by_cases hdp_f : mode.dynProb = false
+      dsimp only [outerCmp64, outerBin, cLet]; c0_hfast_nogrp_nobound
+      · have hcf0 : cf' ≠ 0#64 := hc
+        have hm_m' := ho.mem; by_cases hdp_f : mode.dynProb = false
         · rw [show (!mode.dynProb) = true by simp [hdp_f]]; simp only [↓reduceIte]
           refine searchBreakExtDecrExpr_wp (hExtGet hdp_f) (hExtSet hdp_f) ((inv.hdr_pres.trans
             ho.hdr_pres).cfg.symm.trans (inv.hdr_pres.trans ho.mem_pres).cfg) (ho.lens .glue_used
@@ -2338,13 +2340,15 @@ private theorem outer_loop_iter_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mode
           exact outer_onBrk_wp (gu' := vs'.glue_used) hAddTicks hm6 hdyn0 hmode_cb
             (fun _ => hig64) hno_ign_use hlt0 inv hlt_st hfeq ho hcf0
             (ho.lens .glue_used (by decide)) rfl (by rw [hs]; exact hm_m') hQ
-      · subst hcf0; obtain ⟨inv', hm'⟩ := outer_step_cont_inv inv hlt_st hfeq ho
+      · have hcf0 : cf' = 0#64 := hc; subst hcf0
+        obtain ⟨inv', hm'⟩ := outer_step_cont_inv inv hlt_st hfeq ho
         exact hRec _ m'' hm' ⟨_, _, _, inv'⟩)
-    (fun _ hJ1 => hLoop hwv_c har_c inv.wstk_eq hnl64_v (outer_init_inner_inv inv hlt_st hlit_eq
-      hoff_eq hsz_eq hsz_nz' rfl) (propSearchHdrPres_of_common inv.hdr_pres inv.mem_pres)
-      (om_c0.trans ih_c0.symm) (om_c1.trans ih_c1.symm) (om_st.trans ih_st.symm) hnl_lvl_get hnl_on
-      hign_mode_in hno_ign_fc inv.mem fun te1 ua1 uf1 tk1 off1 p1 q1 ed1 di1 brk1 ovf1 hMem1 h1 vs1
-      m1 hj1 => hJ1 ⟨te1, ua1, uf1, tk1, off1, p1, q1, ed1, di1, brk1, ovf1, hMem1, h1, vs1⟩ m1 hj1)
+      (fun _ hJ1 => hLoop hwv_c har_c inv.wstk_eq hnl64_v (outer_init_inner_inv inv hlt_st hlit_eq
+        hoff_eq hsz_eq hsz_nz' rfl) (propSearchHdrPres_of_common inv.hdr_pres inv.mem_pres)
+        (om_c0.trans ih_c0.symm) (om_c1.trans ih_c1.symm) (om_st.trans ih_st.symm) hnl_lvl_get
+        hnl_on hign_mode_in hno_ign_fc inv.mem fun te1 ua1 uf1 tk1 off1 p1 q1 ed1 di1 brk1 ovf1
+        hMem1 h1 vs1 m1 hj1 =>
+          hJ1 ⟨te1, ua1, uf1, tk1, off1, p1, q1, ed1, di1, brk1, ovf1, hMem1, h1, vs1⟩ m1 hj1)
 public theorem outerLoopBodyNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {mode : PropSearchMode} {F0 : CNF Nat} {F_cur : List (List Nat)} {hasIgnoreCheck : Bool}
     {ignoreArg : Arg Val i64} {ignoreVal : BitVec 64} {mkLoop : PostOvfLoopBuilder} {h0 : FullHdr}
@@ -2370,7 +2374,7 @@ public theorem outerLoopBodyNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {
   subst hprop0 htend0; unfold outerLoopBodyNewExpr
   refine outer_entry_loads_wp (fun wstk vals wvec ar lvl rsns trl tpos fl ph del dlim clvl clvl32
     recPh => outerAfterRecNewExpr mode ignoreArg mkLoop hp h0.propagated h0.trail_end wstk vals wvec
-    ar lvl rsns trl tpos fl ph del dlim clvl clvl32 recPh) (prop_sep_m6_to_hdr hm) fun recPh hrec_t
+    ar lvl rsns trl tpos fl ph del dlim clvl clvl32 recPh) (by fperm hm) fun recPh hrec_t
     hrec_f => ?_
   have hrec : (mode.dynProb = true → recPh = decide (h0.probing = 0#64)) ∧ (mode.dynProb = false →
     recPh = true ∧ h0.probing = 0#64) := ⟨hrec_t, fun hf => ⟨hrec_f hf, hdyn0 hf⟩⟩
@@ -2383,18 +2387,11 @@ public theorem outerLoopBodyNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {
     cases hc : hasIgnoreCheck; exact fun _ => (hno_ign hc).2; exact hign_mode hc
   c0_hcall hWm
   let Rwm := Eq (h0.At hp) ⋆ ArrSet h0 propSearchArrs vs0 ⋆ R
-  refine ⟨ext, Rwm, hm6, prop_sep_m6_to_wm hm, fun wm _ hm_wm' => ?_⟩
-  refine outer_wm_and_3loads_wp
-    (fun bigbig fuel0 unass0 unfl0 =>
-      let ctx : PropStaticCtx := ⟨hp, h0.values, h0.flags, h0.level, h0.reason, h0.trail,
-        h0.trail_pos, h0.watch_vec, h0.arena, h0.phases, h0.delayed, h0.delayed_cap * 3#64,
-        h0.cur_level, BitVec.truncate 32 h0.cur_level, recPh, bigbig, ignoreArg.val⟩
-      Expr.group (sig := [[i64, i64, i64, i64, i64, i64, i64]]) (fun j0 => Blocks.cons (fun b =>
-        outerLoopIterExpr mode mkLoop ctx h0.trail h0.watch_vec h0.level
-          b.1 b.2.1 b.2.2.1 b.2.2.2.1 b.2.2.2.2.1 b.2.2.2.2.2.1 b.2.2.2.2.2.2.1 j0.1)
-        Blocks.nil) fun j0 => Expr.jump j0.1 (Arg.var h0.propagated, Arg.var h0.trail_end,
-        Arg.var h0.watch_stk, Arg.var fuel0, Arg.var unass0, Arg.var unfl0, Arg.imm 0, ()))
-    (prop_sep_wm_to_hdr hm_wm') ?_
+  refine ⟨ext, Rwm, hm6, by fperm hm, fun wm _ hm_wm' => ?_⟩
+  dsimp only [outerBin, outerCmp64, cLet]; c0_hfast_nogrp_nobound
+  refine wp_outerLd_hdr (by decide) (FullHdr.slice_fuel h0) (by fperm hm_wm') <|
+    wp_outerLd_hdr (by decide) (FullHdr.slice_unassigned h0) (by fperm hm_wm') <|
+    wp_outerLd_hdr (by decide) (FullHdr.slice_unflushed h0) (by fperm hm_wm') ?_
   let ctx : PropStaticCtx := ⟨hp, h0.values, h0.flags, h0.level, h0.reason, h0.trail, h0.trail_pos,
     h0.watch_vec, h0.arena, h0.phases, h0.delayed, h0.delayed_cap * 3#64, h0.cur_level,
     BitVec.truncate 32 h0.cur_level, recPh, wm &&& 2#64 != 0#64, ignoreArg.val⟩
@@ -2420,25 +2417,11 @@ public theorem outerLoopBodyNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {
         arena_perm := arenaPermEq_refl h0.arena_len.toNat vs0.arena
         trail_ext := propTrailExt_refl h0 vs0, rsns_pres := propTrailRsnsPres_refl h0 vs0
         vals_lvl_pres := propValsLvlPres_refl h0 vs0, no_large := id
-        delayed_zero := fun _ => rfl, mem := prop_sep_m6_to_inv hm }⟩)
+        delayed_zero := fun _ => rfl, mem := by fperm hm }⟩)
     (fun j0 st m' ⟨hMem, h, vs, inv⟩ hRec => by
       rw [Blocks.get_here]; dsimp only [PropOuterState.proj, Prod.fst, Prod.snd]
       exact outer_loop_iter_wp hAddTicks hFlushSlow hExtGet hExtSet hLoop hmode_cb hm6
         hlt0 hdyn0 hig64 hign_mode_in hno_ign_use (fun hfc => (hno_ign hfc).1) inv hRec hQ)
-private theorem prop_entry_guard_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp : BitVec 64}
-    {h : FullHdr} {R_hdr : Mem 64 → Prop} (K : BitVec 64 → BitVec 64 → Expr Val Cont [i64])
-    {m : Mem 64} (_hm : (Eq (h.At hp) ⋆ R_hdr) m) (hNoop : h.trail_end.toNat ≤ h.propagated.toNat →
-    Q (0#64, ()) m) (hOom : ¬ h.trail_end.toNat ≤ h.propagated.toNat → h.oom ≠ 0#64 → Q (2#64, ())
-    m) (hGo : ¬ h.trail_end.toNat ≤ h.propagated.toNat → h.oom = 0#64 → wp Γ Q X (K h.propagated
-    h.trail_end) m) : wp Γ Q X (outerLd i64 hp 152 fun prop0 => outerLd i64 hp 144 fun tend0 =>
-    outerCmp64 CmpOp.uge (Arg.var prop0) (Arg.var tend0) fun hge => Expr.jnz (Arg.var hge) (Expr.ret
-    (Arg.imm 0, ())) <| outerLd i64 hp 760 fun oom0 => outerCmp64 CmpOp.ne (Arg.var oom0) (Arg.imm
-    0) fun hoom => Expr.jnz (Arg.var hoom) (Expr.ret (Arg.imm 2, ())) <| K prop0 tend0) m := by
-  dsimp only [outerLd, outerCmp64, cLet, cLd]; sym =>
-    fsteps_nogrp
-    · ftactic => exact hNoop (by assumption)
-    · ftactic => exact hOom (by assumption) (by assumption)
-    · ftactic => exact hGo (by assumption) (by assumption)
 /-- Shared entry-wrapper WP theorem for `propEntryNewExpr`. -/
 public theorem propEntryNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {mode : PropSearchMode} {F0 : CNF Nat} {F_cur : List (List Nat)} {hasIgnoreCheck : Bool}
@@ -2460,18 +2443,20 @@ public theorem propEntryNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
     := by
   have hndp : (!mode.dynProb) = false := by simp [hcd]
   unfold propEntryNewExpr
-  refine prop_entry_guard_wp (outerLoopBodyNewExpr mode ignoreArg mkLoop hp) (prop_sep_m6_to_hdr hm)
-    (fun hge => hQ 0#64 h ext vs m (searchPropPost_noop hm6 hb hl hcw hwat hnd hge (Or.inl rfl)) hm)
-    (fun hnle hoom => hQ 2#64 h ext vs m (searchPropPost_entry_oom hm6 hb hl hcw hwat hnd
-    (Nat.lt_of_not_le hnle) hoom) hm) fun hnle hoom0 => ?_
-  refine outerLoopBodyNewExpr_wp hWm hAddTicks hFlushSlow (fun hf => absurd (hcd.symm.trans hf)
-    (by decide)) (fun hf => absurd (hcd.symm.trans hf) (by decide)) hLoop (fun h => absurd h
-    (by simp [hcd]) ) hm6 hb hl hcw hwat hnd hdm (Nat.lt_of_not_le hnle) hdyn rfl rfl hoom0 hign_arg
-    hign_mode
-    hno_ign hm fun r hFin ext' vsFin mFin hpost hmFin => by
-      rw [hndp] at hpost; exact hQ r hFin ext' vsFin mFin hpost hmFin
+  refine wp_outerLd_hdr (by decide) (FullHdr.slice_propagated h) (by fperm hm) <|
+    wp_outerLd_hdr (by decide) (FullHdr.slice_trail_end h) (by fperm hm) ?_
+  dsimp only [outerCmp64, cLet]; c0_hfast_nogrp_nobound
+  · exact hQ 0#64 h ext vs m (searchPropPost_noop hm6 hb hl hcw hwat hnd hc (Or.inl rfl)) hm
+  · have hlt := Nat.lt_of_not_le hc
+    refine wp_outerLd_hdr (by decide) (FullHdr.slice_oom h) (by fperm hm) ?_
+    c0_hfast_nogrp_nobound
+    · exact hQ 2#64 h ext vs m (searchPropPost_entry_oom hm6 hb hl hcw hwat hnd hlt hc) hm
+    · refine outerLoopBodyNewExpr_wp hWm hAddTicks hFlushSlow (fun hf => absurd (hcd.symm.trans hf)
+        (by decide)) (fun hf => absurd (hcd.symm.trans hf) (by decide)) hLoop (fun h => absurd h
+        (by simp [hcd])) hm6 hb hl hcw hwat hnd hdm hlt hdyn rfl rfl hc hign_arg hign_mode hno_ign
+        hm fun r hFin ext' vsFin mFin hpost hmFin => by
+          rw [hndp] at hpost; exact hQ r hFin ext' vsFin mFin hpost hmFin
 set_option maxRecDepth 20000 in
-set_option maxHeartbeats 800000 in
 private theorem kissat_propagate_ignore_hot_body_eq (hp ignore_ref : BitVec 64) :
     @kissat_propagate_ignore_hot_body Val Cont (hp, ignore_ref, ()) = propEntryNewExpr modeIgnore
     (Arg.var ignore_ref) (postOvfFlushLoopConflNewExpr modeIgnore.dynProb modeIgnore.hasReplSelf

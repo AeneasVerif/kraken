@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_assign
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Views
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
@@ -37,49 +36,21 @@ public theorem k1_asgn_ptr_cloff (kPtr : BitVec 64) {E : KittenSub} (hE : E.Vali
       kPtr + BitVec.ofNat 64 (4 * E.oClOff) := by
   have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
   have := kittenSub_mv32_toNat hE; have := kittenSub_mc32_toNat hE
-  unfold KittenSub.oClOff KittenSub.oWLink; grind
+  wnf_bv [KittenSub.oClOff, KittenSub.oWLink, KittenSub.oWHead, KittenSub.oVals]
 
 private theorem k1_asgn_csz_bits (nant : Nat) (hn : nant ≤ 0xFFFF) :
     let w : BitVec 32 := 1#32 ||| 0x4000#32 ||| (BitVec.ofNat 32 nant <<< 16)
     (w &&& 0x3FFF#32) = 1#32 ∧ (w &&& 0x8000#32) = 0#32 ∧ (w >>> 16).toNat = nant := by
-  have hsh_nat : (BitVec.ofNat 32 nant <<< 16).toNat = nant <<< 16 := by
-    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.shiftLeft_eq, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
-  have hor_nat : (1#32 ||| 0x4000#32 ||| (BitVec.ofNat 32 nant <<< 16)).toNat =
-      16385 ||| (nant <<< 16) := by
-    rw [BitVec.toNat_or, hsh_nat]; rfl
-  refine ⟨BitVec.eq_of_toNat_eq ?_, BitVec.eq_of_toNat_eq ?_, ?_⟩
-  · rw [BitVec.toNat_and, hor_nat]
-    apply Nat.eq_of_testBit_eq; intro i
-    simp only [Nat.testBit_and, Nat.testBit_or, Nat.testBit_shiftLeft, BitVec.toNat_ofNat]
-    rcases Nat.lt_or_ge i 14 with hi | hi
-    · have hge : ¬ 16 ≤ i := by omega
-      simp only [hge, decide_false, Bool.false_and, Bool.or_false]
-      rcases i with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | i
-      all_goals first | decide | omega
-    · have hpow : 2 ^ 14 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) hi
-      have h1 : Nat.testBit (16383 % 2 ^ 32) i = false := Nat.testBit_lt_two_pow (by omega)
-      have h2 : Nat.testBit (1 % 2 ^ 32) i = false := Nat.testBit_lt_two_pow (by omega)
-      rw [h1, h2]; simp
-  · rw [BitVec.toNat_and, hor_nat]
-    apply Nat.eq_of_testBit_eq; intro i
-    simp only [Nat.testBit_and, Nat.testBit_or, Nat.testBit_shiftLeft, BitVec.toNat_ofNat]
-    by_cases hi : i = 15
-    · subst hi
-      have h16385 : Nat.testBit 16385 15 = false := by decide
-      have h32768 : Nat.testBit (32768 % 2 ^ 32) 15 = true := by decide
-      have h0 : Nat.testBit (0 % 2 ^ 32) 15 = false := by decide
-      have h15 : ¬ (16 ≤ 15) := by omega
-      simp [h16385, h32768, h0, h15]
-    · have h32768 : (32768 % 2 ^ 32 : Nat) = 2 ^ 15 := by decide
-      rw [h32768, Nat.testBit_two_pow]
-      simp [Ne.symm hi]
-  · rw [BitVec.toNat_ushiftRight, hor_nat]
-    apply Nat.eq_of_testBit_eq; intro i
-    simp only [Nat.testBit_shiftRight, Nat.testBit_or, Nat.testBit_shiftLeft]
-    have hpow : 2 ^ 16 ≤ 2 ^ (16 + i) := Nat.pow_le_pow_right (by omega) (by omega)
-    have h1 : Nat.testBit 16385 (16 + i) = false := Nat.testBit_lt_two_pow (by omega)
-    simp [h1]
+  refine ⟨by wnf_bv, ?_, by wnf_bv⟩
+  apply BitVec.eq_of_getLsbD_eq; intro i _
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_zero]
+  by_cases h15 : i = 15
+  · subst h15; simp
+  · have h0 : (0x8000#32 : BitVec 32).getLsbD i = false := by
+      rw [BitVec.getLsbD_ofNat, show (0x8000 : Nat) = 2 ^ 15 from rfl, Nat.testBit_two_pow]
+      simp [Ne.symm h15]
+    simp [h0]
 
 private theorem k1_asgn_lvl0_entails {E : KittenSub} {P : (Nat → Bool) → Prop}
     {ks : KittenState} {lit rsn : BitVec 32}
@@ -182,10 +153,8 @@ private theorem k1_asgn_learn_inv {E : KittenSub} {P : (Nat → Bool) → Prop}
   have hnc_lt32 : ks.nc.toNat + 1 < 2 ^ 32 := by have := hcl.nc_le; omega
   have hal_lt32 : ks.alen.toNat + nant + 1 < 2 ^ 32 := by
     unfold LeanQbe.T.Examples.Kissat.Ref.dimacsBound at hac_b; omega
-  have hncL : ksL.nc.toNat = ks.nc.toNat + 1 := by
-    dsimp only [ksL]; rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have halL : ksL.alen.toNat = ks.alen.toNat + nant + 1 := by
-    dsimp only [ksL]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hal_lt32]
+  have hncL : ksL.nc.toNat = ks.nc.toNat + 1 := by dsimp only [ksL]; wnf_omega
+  have halL : ksL.alen.toNat = ks.alen.toNat + nant + 1 := by dsimp only [ksL]; wnf_omega
   have hoff_old : ∀ cid < ks.nc.toNat,
       kittenClauseOff ksL cid = kittenClauseOff ks cid ∧
       kittenClauseSize ksL cid = kittenClauseSize ks cid ∧
@@ -820,12 +789,17 @@ public theorem k1_asgn_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
                     hlvl0_eq hvals0_eq hmid rfl hfl_eq hm'
                   exact hQ ks' _ hpost hm_fin
             · intro J2 hJ2
-              sym =>
-                fsteps_nogrp
-                all_goals ftactic =>
-                  dsimp only [fl', fl] at hJ2
-                  rw [← hfl_v_eq] at hJ2
-                  grind
+              fguard => hc hc
+              · fsteps_straight
+                dsimp only [fl', fl] at hJ2; rw [← hfl_v_eq] at hJ2
+                split at hJ2
+                · exact hJ2
+                · exact absurd hc ‹_›
+              · fsteps_straight
+                dsimp only [fl', fl] at hJ2; rw [← hfl_v_eq] at hJ2
+                split at hJ2
+                · exact absurd hc ‹_›
+                · exact hJ2
       · intro J1 hJ1
         sym =>
           fsteps_nogrp
@@ -1139,19 +1113,14 @@ public theorem k1_asgn_mid_of_learn {E : KittenSub} {P : (Nat → Bool) → Prop
       inc_eq := rfl, na_eq := rfl, ass_eq := rfl, st_eq := rfl, neq_eq := rfl,
       mv_eq := rfl, mc_eq := rfl, lvlA_eq := rfl, rsnA_eq := rfl, trlA_eq := rfl,
       flA_eq := rfl, valsA_eq := rfl, rest_eq := rfl,
-      nc_ge := by
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnc_lt32]; omega
-      al_ge := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hal_lt32]; omega
+      nc_ge := by dsimp only; wnf_omega
+      al_ge := by dsimp only; wnf_omega
       inv := hinvL, sync := hsyncL, tail := htailL,
       lvl0_ent := fun _ => hentL
       dec := fun hk_pos => False.elim (by rw [hk0] at hk_pos; revert hk_pos; decide)
       rsn_ok := Or.inr ?_
       non_lvl0 := fun h => h.elim (fun hk_ne => absurd hk0 hk_ne) (fun hr => absurd hr hrsn_ne)
-      prop_pres := ⟨rfl,
-        by rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnc_lt32]; omega,
-        rfl, rfl,
-        by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hal_lt32]; omega,
+      prop_pres := ⟨rfl, by dsimp only; wnf_omega, rfl, rfl, by dsimp only; wnf_omega,
         fun hk_ne => absurd hk0 hk_ne, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       whead_eq := rfl, wnext_eq := rfl, wblit_eq := rfl, wtail_eq := rfl
       rsn_ne := fun _ h => by
@@ -1231,10 +1200,7 @@ public theorem k1_asgn_ptr_off (base : BitVec 64) {idx : BitVec 32} {n : Nat}
     (Arg.var (t := i64) (base + BitVec.setWidth 64 idx * 4#64)).val =
       base + BitVec.ofNat 64 (i32.bytes * n) := by
   have h4b : i32.bytes = 4 := rfl
-  simp only [Arg.val, h4b]
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-  omega
+  simp only [Arg.val, h4b]; wnf_omega
 
 public theorem k1_asgn_ar0_inv {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState}
     {lvl0 : List (BitVec 32)} {vals0 : List (BitVec 8)} {R : Mem 64 → Prop}

@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_analyzed
+public import LeanQbe.T.Examples.Kissat.Spec.Bump
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic

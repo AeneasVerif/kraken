@@ -8,11 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_unreason
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sift_counts
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sort_by_counts
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier_match
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts

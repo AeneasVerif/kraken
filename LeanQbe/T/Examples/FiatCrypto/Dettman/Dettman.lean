@@ -373,41 +373,30 @@ end
 
 public section
 
-theorem ceilDiv_zero (b : Nat) (hb : 0 < b) : ceilDiv 0 b = 0 := by
-  unfold ceilDiv
-  rw [Nat.zero_add]
-  exact Nat.div_eq_of_lt (by omega)
+theorem ceilDiv_zero (b : Nat) (hb : 0 < b) : ceilDiv 0 b = 0 :=
+  Nat.div_eq_of_lt (by omega)
 
 theorem ceilDiv_lower (a b : Nat) (hb : 0 < b) : a ≤ ceilDiv a b * b := by
-  unfold ceilDiv
-  have hmod := Nat.div_add_mod (a + b - 1) b
-  have hlt : (a + b - 1) % b < b := Nat.mod_lt _ hb
-  rw [Nat.mul_comm]
-  omega
+  have := Nat.div_add_mod (a + b - 1) b; have := Nat.mod_lt (a + b - 1) hb
+  unfold ceilDiv; rw [Nat.mul_comm]; omega
 
 theorem ceilDiv_upper (a b : Nat) : ceilDiv a b * b ≤ a + b - 1 := by
-  unfold ceilDiv
-  rw [Nat.mul_comm]
-  exact Nat.mul_div_le (a + b - 1) b
+  unfold ceilDiv; rw [Nat.mul_comm]; exact Nat.mul_div_le (a + b - 1) b
 
-theorem ceilDiv_mono {a1 a2 b : Nat} (h : a1 ≤ a2) : ceilDiv a1 b ≤ ceilDiv a2 b := by
-  unfold ceilDiv
-  exact Nat.div_le_div_right (by omega)
+theorem ceilDiv_mono {a1 a2 b : Nat} (h : a1 ≤ a2) : ceilDiv a1 b ≤ ceilDiv a2 b :=
+  Nat.div_le_div_right (by omega)
 
 theorem ceilDiv_mul_self (k b : Nat) (hb : 0 < b) : ceilDiv (k * b) b = k := by
   unfold ceilDiv
-  have heq : k * b + b - 1 = (b - 1) + k * b := by omega
-  rw [heq, Nat.add_mul_div_right _ _ hb, Nat.div_eq_of_lt (by omega : b - 1 < b), Nat.zero_add]
+  rw [show k * b + b - 1 = (b - 1) + k * b by omega, Nat.add_mul_div_right _ _ hb,
+    Nat.div_eq_of_lt (by omega : b - 1 < b), Nat.zero_add]
 
 theorem pow2_mod_pow2_of_le {a b : Nat} (h : a ≤ b) : (2 ^ b) % (2 ^ a) = 0 := by
-  have heq : b = a + (b - a) := by omega
-  rw [heq, Nat.pow_add]
-  exact Nat.mul_mod_right (2 ^ a) (2 ^ (b - a))
+  rw [show b = a + (b - a) by omega, Nat.pow_add]; exact Nat.mul_mod_right _ _
 
 theorem pow2_div_pow2_of_le {a b : Nat} (h : a ≤ b) : 2 ^ b / 2 ^ a = 2 ^ (b - a) := by
-  have heq : b = (b - a) + a := by omega
-  conv => lhs; rw [heq, Nat.pow_add]
-  exact Nat.mul_div_left (2 ^ (b - a)) (Nat.two_pow_pos a)
+  conv => lhs; rw [show b = (b - a) + a by omega, Nat.pow_add]
+  exact Nat.mul_div_left _ (Nat.two_pow_pos a)
 
 theorem weightNat_zero (num den : Nat) (hden : 0 < den) : weightNat num den 0 = 1 := by
   simp [weightNat, ceilDiv_zero den hden]
@@ -496,8 +485,8 @@ theorem assocEval_map_mul (a x : Nat) (p : WPoly) :
   | nil => simp [assocEval]
   | cons hd tl ih =>
     rcases hd with ⟨w, v⟩
-    simp only [List.map_cons, assocEval, ih]
-    grind
+    simp only [List.map_cons, assocEval, ih, Nat.mul_add]
+    congr 1; ac_rfl
 
 theorem assocEval_map_mul_snd (x : Nat) (p : WPoly) :
     assocEval (p.map fun (w, v) => (w, v * x)) = x * assocEval p := by
@@ -505,8 +494,8 @@ theorem assocEval_map_mul_snd (x : Nat) (p : WPoly) :
   | nil => simp [assocEval]
   | cons hd tl ih =>
     rcases hd with ⟨w, v⟩
-    simp only [List.map_cons, assocEval, ih]
-    grind
+    simp only [List.map_cons, assocEval, ih, Nat.mul_add]
+    congr 1; ac_rfl
 
 theorem assocEval_mul (p q : WPoly) :
     assocEval (assocMul p q) = assocEval p * assocEval q := by
@@ -525,11 +514,13 @@ theorem assocEval_square (p : WPoly) :
   | nil => simp [assocSquare, assocEval]
   | cons hd tl ih =>
     rcases hd with ⟨w, v⟩
-    simp only [assocSquare, assocEval_append, assocEval, ih]
-    have hmap : assocEval (tl.map fun (w', v') => (w * w', 2 * v * v')) =
-        w * (2 * v) * assocEval tl := assocEval_map_mul w (2 * v) tl
-    rw [hmap]
-    grind
+    simp only [assocSquare, assocEval_append, assocEval, ih,
+      assocEval_map_mul w (2 * v) tl, Nat.add_mul, Nat.mul_add]
+    have h1 : w * w * (v * v) = w * v * (w * v) := by ac_rfl
+    have h2 : w * (2 * v) * assocEval tl =
+        w * v * assocEval tl + assocEval tl * (w * v) := by
+      rw [Nat.two_mul, Nat.mul_add, Nat.add_mul, Nat.mul_comm (assocEval tl)]
+    rw [h1, h2]; ac_rfl
 
 theorem natEq_iff (a b : Nat) : natEq a b = true ↔ a = b := by
   unfold natEq
@@ -606,7 +597,7 @@ theorem assocEval_borrow (w fw : Nat) (p : WPoly) (hdiv : w % fw = 0) :
     · have heq : wt = w := (natEq_iff wt w).mp h
       subst heq
       simp only [natEq_self, ↓reduceIte, assocEval, Nat.add_zero]
-      have h1 : (wt / fw) * (vt * fw) = ((wt / fw) * fw) * vt := by grind
+      have h1 : (wt / fw) * (vt * fw) = ((wt / fw) * fw) * vt := by ac_rfl
       rw [h1, hmul]
     · simp [h, assocEval]
 
@@ -650,8 +641,7 @@ theorem assocEval_reduceOne (s w fw : Nat) (c p : WPoly)
       assocEval (splitOne w fw p).1 + s * ((fw / s) * assocEval (splitOne w fw p).2) := by
     rw [← Nat.mul_assoc, hfw]
   rw [hrhs, reduction_rule_nat _ _ s (assocEval c) hcs]
-  congr 2
-  grind
+  congr 2; ac_rfl
 
 /-! ### Positional Evaluation & `fromAssoc` / `simpleEncode` -/
 
@@ -1023,15 +1013,13 @@ private theorem secp_rw : secp256k1Params.rw = 64 := rfl
 private theorem secp_n : secp256k1Params.n = 5 := rfl
 private theorem secp_lr : secp256k1Params.lastReduction = 2 := rfl
 
-private theorem pow2_inj {a b : Nat} : (2 : Nat) ^ a = 2 ^ b ↔ a = b := by
-  constructor
-  · intro h
-    by_cases hab : a = b
-    · exact hab
-    · by_cases hlt : a < b
-      · have := Nat.pow_lt_pow_right (by decide : 1 < 2) hlt; omega
-      · have := Nat.pow_lt_pow_right (by decide : 1 < 2) (by omega : b < a); omega
-  · intro h; subst h; rfl
+private theorem pow2_inj {a b : Nat} : (2 : Nat) ^ a = 2 ^ b ↔ a = b :=
+  ⟨fun h => by
+    rcases Nat.lt_trichotomy a b with hlt | heq | hgt
+    · have := Nat.pow_lt_pow_right (by decide : 1 < 2) hlt; omega
+    · exact heq
+    · have := Nat.pow_lt_pow_right (by decide : 1 < 2) hgt; omega,
+   fun h => h ▸ rfl⟩
 
 private theorem natEq_pow2 (a b : Nat) : natEq (2 ^ a) (2 ^ b) = (a == b) := by
   by_cases h : a = b
@@ -1305,6 +1293,15 @@ theorem DettmanFiatOut52.toTight {xs : List Nat} (h : DettmanFiatOut52 xs) :
   rcases h with ⟨h0, h1, h2, h3, h4⟩
   exact ⟨by omega, by omega, by omega, by omega, by omega⟩
 
+private theorem dettman_mod_le {x d : Nat} (hd : 0 < d) : x % d ≤ d - 1 :=
+  Nat.le_pred_of_lt (Nat.mod_lt x hd)
+
+private theorem dettman_mod52_le (x : Nat) : x % 2 ^ 52 ≤ 0x1ffffffffffffe :=
+  Nat.le_trans (dettman_mod_le (by decide)) (by decide)
+
+private theorem dettman_div_le {x m d b : Nat} (hx : x ≤ m) (h : m / d ≤ b) : x / d ≤ b :=
+  Nat.le_trans (Nat.div_le_div_right hx) h
+
 /-- **Exact `5×52` loose-to-tight limb bound preservation for `Dettman.mulmod`:**
     multiplying any two magnitude-8 (`DettmanLoose52`) elements produces an output inside
     `DettmanFiatOut52` (and hence `DettmanTight52`). -/
@@ -1312,106 +1309,69 @@ theorem dettman_secp256k1_mulmod_bounds {a b : List Nat}
     (ha : DettmanLoose52 a) (hb : DettmanLoose52 b) :
     DettmanFiatOut52 (mulmod secp256k1Params a b) ∧
       DettmanTight52 (mulmod secp256k1Params a b) := by
-  rcases a with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩ <;>
-    try exact False.elim ha
-  rcases b with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | _⟩⟩⟩⟩⟩ <;>
-    try exact False.elim hb
+  rcases a with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩ <;> try exact False.elim ha
+  rcases b with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | _⟩⟩⟩⟩⟩ <;> try exact False.elim hb
   rcases ha with ⟨ha0, ha1, ha2, ha3, ha4⟩
   rcases hb with ⟨hb0, hb1, hb2, hb3, hb4⟩
   rw [mulmod_secp256k1_eq_schedule]
-  have hp44 := Nat.mul_le_mul ha4 hb4
-  have hp03 := Nat.mul_le_mul ha0 hb3
-  have hp12 := Nat.mul_le_mul ha1 hb2
-  have hp21 := Nat.mul_le_mul ha2 hb1
-  have hp30 := Nat.mul_le_mul ha3 hb0
-  have hp04 := Nat.mul_le_mul ha0 hb4
-  have hp13 := Nat.mul_le_mul ha1 hb3
-  have hp22 := Nat.mul_le_mul ha2 hb2
-  have hp31 := Nat.mul_le_mul ha3 hb1
-  have hp40 := Nat.mul_le_mul ha4 hb0
-  have hp14 := Nat.mul_le_mul ha1 hb4
-  have hp23 := Nat.mul_le_mul ha2 hb3
-  have hp32 := Nat.mul_le_mul ha3 hb2
-  have hp41 := Nat.mul_le_mul ha4 hb1
-  have hp00 := Nat.mul_le_mul ha0 hb0
-  have hp24 := Nat.mul_le_mul ha2 hb4
-  have hp33 := Nat.mul_le_mul ha3 hb3
-  have hp42 := Nat.mul_le_mul ha4 hb2
-  have hp01 := Nat.mul_le_mul ha0 hb1
-  have hp10 := Nat.mul_le_mul ha1 hb0
-  have hp34 := Nat.mul_le_mul ha3 hb4
-  have hp43 := Nat.mul_le_mul ha4 hb3
-  have hp02 := Nat.mul_le_mul ha0 hb2
-  have hp11 := Nat.mul_le_mul ha1 hb1
-  have hp20 := Nat.mul_le_mul ha2 hb0
   have hfout : DettmanFiatOut52 (dettmanSecp256k1Mul a0 a1 a2 a3 a4 b0 b1 b2 b3 b4) := by
-    unfold dettmanSecp256k1Mul
-    dsimp only []
-    generalize a4 * b4 = x1 at hp44 ⊢
-    have hx2 : x1 / 2 ^ 64 ≤ 2 ^ 40 := by omega
-    have hx3 : x1 % 2 ^ 64 < 2 ^ 64 := Nat.mod_lt _ (by decide)
-    generalize x1 / 2 ^ 64 = x2 at hx2 ⊢
-    generalize x1 % 2 ^ 64 = x3 at hx3 ⊢
-    have hx4 : a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + x3 * 0x1000003d10 < 2 ^ 115 := by omega
-    generalize a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + x3 * 0x1000003d10 = x4 at hx4 ⊢
-    have hx5 : x4 / 2 ^ 52 < 2 ^ 63 := by omega
-    have hx6 : x4 % 2 ^ 52 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-    generalize x4 / 2 ^ 52 = x5 at hx5 ⊢
-    generalize x4 % 2 ^ 52 = x6 at hx6 ⊢
-    have hx7 : x5 + (a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0) + x2 * 0x1000003d10000 <
-        2 ^ 115 := by omega
-    generalize x5 + (a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0) + x2 * 0x1000003d10000 =
-      x7 at hx7 ⊢
-    have hx8 : x7 / 2 ^ 52 < 2 ^ 63 := by omega
-    have hx9 : x7 % 2 ^ 52 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-    generalize x7 / 2 ^ 52 = x8 at hx8 ⊢
-    generalize x7 % 2 ^ 52 = x9 at hx9 ⊢
-    have hx10 : x8 + (a1 * b4 + a2 * b3 + a3 * b2 + a4 * b1) < 2 ^ 115 := by omega
-    generalize x8 + (a1 * b4 + a2 * b3 + a3 * b2 + a4 * b1) = x10 at hx10 ⊢
-    have hx11 : x10 / 2 ^ 52 < 2 ^ 63 := by omega
-    have hx12 : x10 % 2 ^ 52 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-    generalize x10 / 2 ^ 52 = x11 at hx11 ⊢
-    generalize x10 % 2 ^ 52 = x12 at hx12 ⊢
-    have hx13 : x9 / 2 ^ 48 < 16 := by omega
-    have hx14 : x9 % 2 ^ 48 < 2 ^ 48 := Nat.mod_lt _ (by decide)
-    generalize x9 / 2 ^ 48 = x13 at hx13 ⊢
-    generalize x9 % 2 ^ 48 = x14 at hx14 ⊢
-    have hx15 : a0 * b0 + (x13 + x12 * 16) * 0x1000003d1 < 2 ^ 114 := by omega
-    generalize a0 * b0 + (x13 + x12 * 16) * 0x1000003d1 = x15 at hx15 ⊢
-    have hx16 : x15 / 2 ^ 52 < 2 ^ 62 := by omega
-    have hx17 : x15 % 2 ^ 52 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-    generalize x15 / 2 ^ 52 = x16 at hx16 ⊢
-    generalize x15 % 2 ^ 52 = x17 at hx17 ⊢
-    have hx18 : x11 + (a2 * b4 + a3 * b3 + a4 * b2) < 2 ^ 114 := by omega
-    generalize x11 + (a2 * b4 + a3 * b3 + a4 * b2) = x18 at hx18 ⊢
-    have hx19 : x18 / 2 ^ 52 < 2 ^ 62 := by omega
-    have hx20 : x18 % 2 ^ 52 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-    generalize x18 / 2 ^ 52 = x19 at hx19 ⊢
-    generalize x18 % 2 ^ 52 = x20 at hx20 ⊢
-    have hx21 : x16 + (a0 * b1 + a1 * b0) + x20 * 0x1000003d10 < 2 ^ 114 := by omega
-    generalize x16 + (a0 * b1 + a1 * b0) + x20 * 0x1000003d10 = x21 at hx21 ⊢
-    have hx22 : x21 / 2 ^ 52 < 2 ^ 62 := by omega
-    have hx23 : x21 % 2 ^ 52 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-    generalize x21 / 2 ^ 52 = x22 at hx22 ⊢
-    generalize x21 % 2 ^ 52 = x23 at hx23 ⊢
-    have hx24 : x19 + (a3 * b4 + a4 * b3) < 2 ^ 110 := by omega
-    generalize x19 + (a3 * b4 + a4 * b3) = x24 at hx24 ⊢
-    have hx25 : x24 / 2 ^ 64 < 2 ^ 46 := by omega
-    have hx26 : x24 % 2 ^ 64 < 2 ^ 64 := Nat.mod_lt _ (by decide)
-    generalize x24 / 2 ^ 64 = x25 at hx25 ⊢
-    generalize x24 % 2 ^ 64 = x26 at hx26 ⊢
-    have hx27 : x22 + (a0 * b2 + a1 * b1 + a2 * b0) + x26 * 0x1000003d10 < 2 ^ 115 := by omega
-    generalize x22 + (a0 * b2 + a1 * b1 + a2 * b0) + x26 * 0x1000003d10 = x27 at hx27 ⊢
-    have hx28 : x27 / 2 ^ 52 < 2 ^ 63 := by omega
-    have hx29 : x27 % 2 ^ 52 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-    generalize x27 / 2 ^ 52 = x28 at hx28 ⊢
-    generalize x27 % 2 ^ 52 = x29 at hx29 ⊢
-    have hx30 : (x28 + x6) + x25 * 0x1000003d10000 < 2 ^ 96 := by omega
-    generalize (x28 + x6) + x25 * 0x1000003d10000 = x30 at hx30 ⊢
-    have hx31 : x30 / 2 ^ 52 < 2 ^ 44 := by omega
-    have hx32 : x30 % 2 ^ 52 < 2 ^ 52 := Nat.mod_lt _ (by decide)
-    dsimp only [DettmanFiatOut52]
-    exact ⟨by omega, by omega, by omega, by omega, by omega⟩
+    unfold dettmanSecp256k1Mul; dsimp only [DettmanFiatOut52]
+    refine ⟨dettman_mod52_le _, dettman_mod52_le _, dettman_mod52_le _, dettman_mod52_le _, ?_⟩
+    let x1 := a4 * b4; let x2 := x1 / 2 ^ 64; let x3 := x1 % 2 ^ 64
+    let x4 := a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + x3 * 0x1000003d10
+    let x5 := x4 / 2 ^ 52; let x6 := x4 % 2 ^ 52
+    let x7 := x5 + (a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0) + x2 * 0x1000003d10000
+    let x8 := x7 / 2 ^ 52; let x9 := x7 % 2 ^ 52
+    let x10 := x8 + (a1 * b4 + a2 * b3 + a3 * b2 + a4 * b1)
+    let x11 := x10 / 2 ^ 52; let x12 := x10 % 2 ^ 52
+    let x13 := x9 / 2 ^ 48; let x14 := x9 % 2 ^ 48
+    let x15 := a0 * b0 + (x13 + x12 * 16) * 0x1000003d1; let x16 := x15 / 2 ^ 52
+    let x18 := x11 + (a2 * b4 + a3 * b3 + a4 * b2)
+    let x19 := x18 / 2 ^ 52; let x20 := x18 % 2 ^ 52
+    let x21 := x16 + (a0 * b1 + a1 * b0) + x20 * 0x1000003d10; let x22 := x21 / 2 ^ 52
+    let x24 := x19 + (a3 * b4 + a4 * b3)
+    let x25 := x24 / 2 ^ 64; let x26 := x24 % 2 ^ 64
+    let x27 := x22 + (a0 * b2 + a1 * b1 + a2 * b0) + x26 * 0x1000003d10
+    let x28 := x27 / 2 ^ 52; let x30 := (x28 + x6) + x25 * 0x1000003d10000
+    let x31 := x30 / 2 ^ 52
+    change x31 + x14 ≤ 0x17fffffffffff
+    have hx3 : x3 ≤ 2 ^ 64 - 1 := dettman_mod_le (by decide)
+    have hx6 : x6 ≤ 2 ^ 52 - 1 := dettman_mod_le (by decide)
+    have hx9 : x9 ≤ 2 ^ 52 - 1 := dettman_mod_le (by decide)
+    have hx12 : x12 ≤ 2 ^ 52 - 1 := dettman_mod_le (by decide)
+    have hx14 : x14 ≤ 2 ^ 48 - 1 := dettman_mod_le (by decide)
+    have hx20 : x20 ≤ 2 ^ 52 - 1 := dettman_mod_le (by decide)
+    have hx26 : x26 ≤ 2 ^ 64 - 1 := dettman_mod_le (by decide)
+    have hx2 : x2 ≤ 2 ^ 40 := dettman_div_le (Nat.mul_le_mul ha4 hb4) (by decide)
+    have hx5 : x5 ≤ 2 ^ 63 := dettman_div_le (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+      (Nat.add_le_add (Nat.mul_le_mul ha0 hb3) (Nat.mul_le_mul ha1 hb2))
+      (Nat.mul_le_mul ha2 hb1)) (Nat.mul_le_mul ha3 hb0))
+      (Nat.mul_le_mul_right _ hx3)) (by decide)
+    have hx8 : x8 ≤ 2 ^ 63 := dettman_div_le (Nat.add_le_add (Nat.add_le_add hx5
+      (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+        (Nat.mul_le_mul ha0 hb4) (Nat.mul_le_mul ha1 hb3)) (Nat.mul_le_mul ha2 hb2))
+        (Nat.mul_le_mul ha3 hb1)) (Nat.mul_le_mul ha4 hb0)))
+      (Nat.mul_le_mul_right _ hx2)) (by decide)
+    have hx11 : x11 ≤ 2 ^ 63 := dettman_div_le (Nat.add_le_add hx8 (Nat.add_le_add
+      (Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul ha1 hb4) (Nat.mul_le_mul ha2 hb3))
+      (Nat.mul_le_mul ha3 hb2)) (Nat.mul_le_mul ha4 hb1))) (by decide)
+    have hx13 : x13 ≤ 15 := dettman_div_le hx9 (by decide)
+    have hx16 : x16 ≤ 2 ^ 62 := dettman_div_le (Nat.add_le_add (Nat.mul_le_mul ha0 hb0)
+      (Nat.mul_le_mul_right _ (Nat.add_le_add hx13 (Nat.mul_le_mul_right _ hx12)))) (by decide)
+    have hx19 : x19 ≤ 2 ^ 62 := dettman_div_le (Nat.add_le_add hx11 (Nat.add_le_add
+      (Nat.add_le_add (Nat.mul_le_mul ha2 hb4) (Nat.mul_le_mul ha3 hb3))
+      (Nat.mul_le_mul ha4 hb2))) (by decide)
+    have hx22 : x22 ≤ 2 ^ 62 := dettman_div_le (Nat.add_le_add (Nat.add_le_add hx16
+      (Nat.add_le_add (Nat.mul_le_mul ha0 hb1) (Nat.mul_le_mul ha1 hb0)))
+      (Nat.mul_le_mul_right _ hx20)) (by decide)
+    have hx25 : x25 ≤ 2 ^ 46 := dettman_div_le (Nat.add_le_add hx19
+      (Nat.add_le_add (Nat.mul_le_mul ha3 hb4) (Nat.mul_le_mul ha4 hb3))) (by decide)
+    have hx28 : x28 ≤ 2 ^ 63 := dettman_div_le (Nat.add_le_add (Nat.add_le_add hx22
+      (Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul ha0 hb2) (Nat.mul_le_mul ha1 hb1))
+      (Nat.mul_le_mul ha2 hb0))) (Nat.mul_le_mul_right _ hx26)) (by decide)
+    have hx31 : x31 ≤ 2 ^ 44 := dettman_div_le (Nat.add_le_add (Nat.add_le_add hx28 hx6)
+      (Nat.mul_le_mul_right _ hx25)) (by decide)
+    exact Nat.le_trans (Nat.add_le_add hx31 hx14) (by decide)
   exact ⟨hfout, hfout.toTight⟩
 
 /-- Explicit verification of Fable §2.3 line 370: every operation in

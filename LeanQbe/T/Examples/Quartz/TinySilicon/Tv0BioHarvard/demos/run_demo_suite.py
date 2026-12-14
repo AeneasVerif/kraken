@@ -13,8 +13,8 @@ All builds and simulations run strictly bounded via:
 Usage:
   TV0BIO_RTL=/path/to/tt_um_tv0bio_harvard.v python3 run_demo_suite.py
   python3 run_demo_suite.py --gls             # Also run Post-GRT Slow SDF GLS cross-checks
-  python3 run_demo_suite.py --track 14        # Run a single track (1..17)
-  python3 run_demo_suite.py --only t14_sdcard_rawspi
+  python3 run_demo_suite.py --track 18        # Run a single track (1..21)
+  python3 run_demo_suite.py --only t18_ascon_eth10baset
 """
 import argparse
 import concurrent.futures
@@ -520,6 +520,102 @@ RTL_DEMOS = [
         "plusargs": ["+DMX_BREAK_CYC=960"],
         "pass_re": r"RESULT\s+T17_DMX512_RDM\s+PASS.*",
     },
+    {
+        "id": "t18_ascon_eth10baset",
+        "track": 18,
+        "name": "NIST SP 800-232 Ascon-128a AEAD + CLMUL Toeplitz PUF 10BASE-T Ethernet/UDP ITCH NIC",
+        "clk_mhz": 80.0,
+        "boot_port": "00",
+        "srcs": [DEMOS_DIR / "track18_crypto_bridges/ascon_eth10baset.c"],
+        "cflags": ["-DTV0BIO_SLOW_SPI"],
+        "tb": SIM_DIR / "tb_t18_ascon_eth10baset.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T18_ASCON_ETH10BASET\s+PASS.*",
+    },
+    {
+        "id": "t18_usb_fido_token",
+        "track": 18,
+        "name": "Zero-Jumper Stock-TT-PMOD Quad-XIP USB 1.1 FIDO/U2F Ascon-128a Security Key (Pass-5D B+D1)",
+        "clk_mhz": 48.0,
+        "boot_port": "00",
+        "srcs": [DEMOS_DIR / "track18_crypto_bridges/usb11_fido_token.c"],
+        "cflags": ["-DUSB_RESET_CYC=120u"],
+        "tb": SIM_DIR / "tb_t18_usb_fido.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T18_USB_FIDO_TOKEN\s+PASS.*",
+    },
+    {
+        "id": "t19_ps2_to_usb_bridge",
+        "track": 19,
+        "name": "Live Active PS/2 Keyboard -> USB 1.1 HID Converter (bootPort=01 Split Quad, 0 Jumpers)",
+        "clk_mhz": 48.0,
+        "boot_port": "01",
+        "srcs": [DEMOS_DIR / "track19_gpib_ps2usb/ps2_to_usb_bridge.c"],
+        "cflags": ["-DUSB_RESET_CYC=120u", "-DPS2_HALF_CYC=96u"],
+        "tb": SIM_DIR / "tb_t19_ps2_usb.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T19_PS2_TO_USB\s+PASS.*",
+    },
+    {
+        "id": "t19_gpib_ieee488",
+        "track": 19,
+        "name": "IEEE-488 GPIB SCPI Lab Instrument w/ BIO-9/10/11 3-Wire Interlocked Handshake (Pass-5D C)",
+        "clk_mhz": 48.0,
+        "boot_port": "10",
+        "srcs": [DEMOS_DIR / "track19_gpib_ps2usb/gpib_ieee488_scpi.c"],
+        "cflags": [],
+        "tb": SIM_DIR / "tb_t19_gpib.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T19_GPIB_IEEE488\s+PASS.*",
+    },
+    {
+        "id": "t20_sent_lin_auto",
+        "track": 20,
+        "name": "Automotive SAE J2716 SENT (CLMUL CRC-4) + Open-Drain LIN 2.2 on uio[7:6] (Pass-5D B+D1)",
+        "clk_mhz": 48.0,
+        "boot_port": "00",
+        "srcs": [DEMOS_DIR / "track20_sent_fft_display/sent_lin_auto.c"],
+        "cflags": ["-DLIN_BIT_CYC=96u"],
+        "tb": SIM_DIR / "tb_t20_sent_lin.sv",
+        "plusargs": ["+LIN_BIT_CYC=96"],
+        "pass_re": r"RESULT\s+T20_SENT_LIN_AUTO\s+PASS.*",
+    },
+    {
+        "id": "t20_pdm_fft_display",
+        "track": 20,
+        "name": "Real-Time Audio Spectrum Analyzer: 3.072 MHz PDM Mic -> 32-pt Q15 FFT -> 8080 TFT (BIO-9/10/11)",
+        "clk_mhz": 49.152,
+        "boot_port": "10",
+        "srcs": [DEMOS_DIR / "track20_sent_fft_display/pdm_fft_tft_display.c"],
+        "cflags": [],
+        "tb": SIM_DIR / "tb_t20_pdm_fft_tft.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T20_PDM_FFT_TFT\s+PASS.*",
+    },
+    {
+        "id": "t21_ntsc_ir_remote",
+        "track": 21,
+        "name": "Composite RS-170 NTSC Monochrome Video (0-Jitter) + 38.0 kHz NEC IR Transceiver (BIO-11)",
+        "clk_mhz": 48.0,
+        "boot_port": "00",
+        "srcs": [DEMOS_DIR / "track21_ntsc_ir_jtag/ntsc_ir_remote.c"],
+        "cflags": ["-DIR_TIME_SCALE=16u", "-DNTSC_ACTIVE_LINES=10u"],
+        "tb": SIM_DIR / "tb_t21_ntsc_ir.sv",
+        "plusargs": ["+IR_TIME_SCALE=16", "+NTSC_ACTIVE_LINES=10"],
+        "pass_re": r"RESULT\s+T21_NTSC_IR_REMOTE\s+PASS.*",
+    },
+    {
+        "id": "t21_jtag_nfc",
+        "track": 21,
+        "name": "IEEE 1149.1 4-Wire JTAG TAP Master + 106 kbps ISO 14443-A NFC Reader (CLMUL CRC_A, D1)",
+        "clk_mhz": 48.0,
+        "boot_port": "10",
+        "srcs": [DEMOS_DIR / "track21_ntsc_ir_jtag/jtag_nfc_reader.c"],
+        "cflags": [],
+        "tb": SIM_DIR / "tb_t21_jtag_nfc.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T21_JTAG_NFC\s+PASS.*",
+    },
 ]
 
 
@@ -823,13 +919,49 @@ GLS_CASES = [
         "plusargs": [],
         "pass_re": r"RESULT\s+T14_HUB75_BIO11\s+PASS.*",
     },
+    {
+        "id": "gls_t18_ascon_eth10baset_sg13g2_slow",
+        "pdk": "sg13g2",
+        "srcs": [DEMOS_DIR / "track18_crypto_bridges/ascon_eth10baset.c"],
+        "cflags": ["-DTV0BIO_SLOW_SPI"],
+        "tb": SIM_DIR / "tb_t18_ascon_eth10baset.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T18_ASCON_ETH10BASET\s+PASS.*",
+    },
+    {
+        "id": "gls_t19_gpib_ieee488_cmos5l_slow",
+        "pdk": "sg13cmos5l",
+        "srcs": [DEMOS_DIR / "track19_gpib_ps2usb/gpib_ieee488_scpi.c"],
+        "cflags": ["-DTV0BIO_SLOW_SPI"],
+        "tb": SIM_DIR / "tb_t19_gpib.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T19_GPIB_IEEE488\s+PASS.*",
+    },
+    {
+        "id": "gls_t20_pdm_fft_display_cmos5l_slow",
+        "pdk": "sg13cmos5l",
+        "srcs": [DEMOS_DIR / "track20_sent_fft_display/pdm_fft_tft_display.c"],
+        "cflags": ["-DTV0BIO_SLOW_SPI"],
+        "tb": SIM_DIR / "tb_t20_pdm_fft_tft.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T20_PDM_FFT_TFT\s+PASS.*",
+    },
+    {
+        "id": "gls_t21_jtag_nfc_cmos5l_slow",
+        "pdk": "sg13cmos5l",
+        "srcs": [DEMOS_DIR / "track21_ntsc_ir_jtag/jtag_nfc_reader.c"],
+        "cflags": ["-DTV0BIO_SLOW_SPI"],
+        "tb": SIM_DIR / "tb_t21_jtag_nfc.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T21_JTAG_NFC\s+PASS.*",
+    },
 ]
 
 
 def main():
     global GOLDEN_RTL, FF_LOCK
-    ap = argparse.ArgumentParser(description="TV0Bio-Harvard 17-Track Pass-5D Protocol Demo Suite Runner")
-    ap.add_argument("--track", type=int, choices=list(range(1, 18)), help="Run only one track (1..17)")
+    ap = argparse.ArgumentParser(description="TV0Bio-Harvard 21-Track Pass-5D Protocol Demo Suite Runner")
+    ap.add_argument("--track", type=int, choices=list(range(1, 22)), help="Run only one track (1..21)")
     ap.add_argument("--only", action="append", default=[], help="Run only specific demo or GLS ID(s)")
     ap.add_argument("--workers", type=int, default=2, help="Bounded parallel worker count")
     ap.add_argument("--rtl", type=str, help="Override path to tt_um_tv0bio_harvard Verilog RTL (or set TV0BIO_RTL)")
@@ -867,8 +999,10 @@ def main():
         # Schedule longest-running sims first for optimal packing
         priority = {
             "t7_sdr_adsb_aprs": 0, "t9_kbd_usb": 1, "t17_dmx512": 2,
-            "t17_midi_synth": 3, "t3_usb11_hid": 4, "t15_usb_quad": 5,
-            "t7_sdr_am": 6, "t6_biobus8": 7, "t5_can20b": 8, "t1_sw_i2c": 9,
+            "t17_midi_synth": 3, "t3_usb11_hid": 4, "t21_ntsc_ir_remote": 5,
+            "t19_ps2_to_usb_bridge": 6, "t18_usb_fido_token": 7, "t15_usb_quad": 8,
+            "t18_ascon_eth10baset": 9, "t21_jtag_nfc": 10, "t7_sdr_am": 11,
+            "t6_biobus8": 12, "t5_can20b": 13, "t1_sw_i2c": 14,
         }
         submit_order = sorted(selected, key=lambda d: priority.get(d["id"], 10))
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
@@ -946,7 +1080,7 @@ def main():
         parts.append(f"RTL {sum(1 for r in rtl_results if r['status']=='PASS')}/{len(rtl_results)} PASS")
     if gls_results:
         parts.append(f"GLS SDF {sum(1 for r in gls_results if r['status']=='PASS')}/{len(gls_results)} PASS")
-    print(f"TV0BIO-HARVARD 17-TRACK PASS-5D DEMO SUITE: {' | '.join(parts)} | Wall {round(time.monotonic()-t_start, 2)}s")
+    print(f"TV0BIO-HARVARD 21-TRACK PASS-5D DEMO SUITE: {' | '.join(parts)} | Wall {round(time.monotonic()-t_start, 2)}s")
     print("======================================================================")
     if not (rtl_ok and gls_ok):
         sys.exit(1)

@@ -28,10 +28,6 @@ private theorem lratReal_image : lratReal.image = lratImg.image := by
   unfold lratReal realizeLinked realize_byteSem realizeLinked_pinned NativeMachine.realizeLinked
   rfl
 
-private theorem lratReal_mem : "lrat_check_bytes" ∈ lratReal.exports := by
-  unfold lratReal realizeLinked realize_byteSem realizeLinked_pinned NativeMachine.realizeLinked
-  exact List.mem_cons_self
-
 public theorem lratArm64_pinned_spec (workLen : Nat := 512) :
     lratImg.image.Spec (pinnedSem (imageHostOf lratImg.core)) (lratDom workLen)
       "lrat_check_bytes" (lratAbi workLen) lratPost :=
@@ -41,29 +37,30 @@ public theorem lratArm64_pinned_spec (workLen : Nat := 512) :
 
 public theorem lratArm64_spec (workLen : Nat := 512) :
     lratImg.image.Spec byteSem (lratDom workLen) "lrat_check_bytes" (lratAbi workLen) lratPost :=
-  lrat_real_spec lratReal lratReal_image lratReal_mem workLen
+  lrat_real_spec lratReal lratReal_image (mem_of_exported rfl) workLen
 
 public theorem lratArm64_returns_accept :
     lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
       #[nvDimacsBytes, nvLratAcceptBytes] { rc := 1#64 } :=
-  lrat_real_returns_accept lratReal lratReal_image lratReal_mem
+  lrat_real_returns_accept lratReal lratReal_image (mem_of_exported rfl)
 
 public theorem lratArm64_returns_rat_accept :
     lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 1024)
       #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
-  lrat_real_returns_rat_accept lratReal lratReal_image lratReal_mem
+  lrat_real_returns_rat_accept lratReal lratReal_image (mem_of_exported rfl)
 
 public theorem lratArm64_returns_reject :
     lratImg.image.Returns byteSem "lrat_check_bytes" (lratAbi 512)
       #[nvDimacsBytes, nvLratRejectBytes] { rc := 0#64 } :=
-  lrat_real_returns_reject lratReal lratReal_image lratReal_mem
+  lrat_real_returns_reject lratReal lratReal_image (mem_of_exported rfl)
 
 public theorem lratArm64_consistent :
     ¬ QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi 512) (lratDom 512) (fun _ _ => False) :=
-  lrat_real_consistent lratReal lratReal_mem
+  lrat_real_consistent lratReal (mem_of_exported rfl)
 
 public theorem lratProc_arm64_returns_rat_accept :
     (lratProc 1024).Returns #[nvRatDimacsBytes, nvRatAcceptBytes] { rc := 1#64 } :=
-  lratProc_real_returns_rat_accept lratReal lratReal_image lratReal_mem lratArm64_returns_rat_accept
+  lratProc_real_returns_rat_accept lratReal lratReal_image (mem_of_exported rfl)
+    lratArm64_returns_rat_accept
 
 end LeanQbe.T.Arm64.Examples.NativeLratBytes

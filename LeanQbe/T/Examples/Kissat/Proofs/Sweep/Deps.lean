@@ -4,17 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_raw
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_count_occurrences
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_forward_mark_removed_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_save_core_to_top
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
@@ -180,8 +177,7 @@ public theorem has_kissat_assign_unit {Γ : Env} (h : Γ.Sat sweepDeps) :
 
 public theorem has_kissat_count_occurrences {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_count_occurrences" countOccurrencesSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 5) (by decide))
-    countOccurrencesSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 5) (by decide)) (by xfree)
 
 public theorem has_kissat_dense_propagate {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_dense_propagate" densePropagateSpec :=
@@ -222,7 +218,6 @@ public theorem has_kitten_flip_literal {Γ : Env} (h : Γ.Sat sweepDeps) :
 
 public theorem has_kissat_forward_mark_removed_clause {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_forward_mark_removed_clause" forwardMarkRemovedClauseSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 14) (by decide))
-    forwardMarkRemovedClauseSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 14) (by decide)) (by xfree)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

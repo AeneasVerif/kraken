@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe64Math
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe64
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.LimbGrindSyntax
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -35,6 +36,7 @@ namespace LeanQbe.T.Examples.FiatCrypto.Curve25519
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
+open LeanQbe.T.LimbGrind (evalRadix nat_mul_le_pred_sq arg_val_imm)
 open LeanQbe.T.Examples.Bignum
 open LeanQbe.T.Examples.FiatCrypto.Kit
 open LeanQbe.T.Examples.FiatCrypto.Sat
@@ -135,6 +137,16 @@ private theorem evalSat_eq_wsEval : ∀ xs : List Nat,
     change x + 2 ^ 64 * Fe64Math.evalSat xs = x + 2 ^ 64 * WS.eval WS.bound64 xs
     rw [evalSat_eq_wsEval xs]
 
+@[local fc_limb] private theorem wsEval_bound64_eq_evalRadix (xs : List Nat) :
+    WS.eval WS.bound64 xs = evalRadix (2 ^ 64) xs := by
+  induction xs with
+  | nil => rfl
+  | cons _ _ ih => exact congrArg (_ + 2 ^ 64 * ·) ih
+
+@[local fc_limb] private theorem evalSat_eq_evalRadix (xs : List Nat) :
+    Fe64Math.evalSat xs = evalRadix (2 ^ 64) xs := by
+  rw [evalSat_eq_wsEval, wsEval_bound64_eq_evalRadix]
+
 private theorem evalSat_argVals (xs : List (Arg Val i64)) :
     Fe64Math.evalSat (argVals xs) = limbsArg xs := by
   rw [evalSat_eq_wsEval, eval_argVals]
@@ -228,23 +240,14 @@ private theorem productScanK_limbsArg_spec {Γ : Env} {rs : List Ty} {Q : Post r
 private theorem eval_mulRow4 (a0 a1 a2 a3 b : Arg Val i64) :
     WS.eval WS.bound64 ((pairVals [(a0, b), (a1, b), (a2, b), (a3, b)]).map fun p => p.1 * p.2) =
       limbsArg [a0, a1, a2, a3] * b.val.toNat := by
-  simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil,
-    WS.eval, WS.tl_bound64, limbsArg_cons, limbsArg_nil]
-  have hB : WS.bound64 0 = 2 ^ 64 := rfl
-  rw [hB]
-  generalize (2 : Nat) ^ 64 = W
-  grind
+  simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, limbsArg_cons, limbsArg_nil]
+  c0_limb
 
 private theorem mulRow4_lt_pow320 {A Bv acc : Nat}
     (hA : A < 2 ^ 256) (hB : Bv < 2 ^ 64) (hacc : acc < 2 ^ 256) :
     acc + A * Bv < 2 ^ (64 * 5) := by
-  have hpow : 2 ^ (64 * 5) = 2 ^ 256 * 2 ^ 64 := by decide
-  rw [hpow]
-  have h1 : A * Bv + acc < 2 ^ 256 * Bv + 2 ^ 256 :=
-    Nat.add_lt_add_of_le_of_lt (Nat.mul_le_mul_right Bv (Nat.le_of_lt hA)) hacc
-  have h2 : 2 ^ 256 * Bv + 2 ^ 256 ≤ 2 ^ 256 * 2 ^ 64 := by
-    rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left _ hB
-  omega
+  rw [show (2 : Nat) ^ (64 * 5) = 2 ^ 256 * 2 ^ 64 by decide, Nat.add_comm]
+  exact SatLimbMath.mul_add_lt_mul hA hB hacc
 
 private theorem wsAdd4_eq_fe64Add4 (a0 a1 a2 a3 b0 b1 b2 b3 : Nat) :
     WS.add' WS.bound64 0 [a0, a1, a2, a3] [b0, b1, b2, b3] =
@@ -292,23 +295,20 @@ private theorem mul4x4_poly (W Av b0 b1 b2 b3 r0 r1 r2 r3 r4 r5 r6 r7
   generalize t1 + W * (t2 + W * (t3 + W * t4)) = T at h0 h1
   generalize u1 + W * (u2 + W * (u3 + W * u4)) = U at h1 h2
   generalize v1 + W * (v2 + W * (v3 + W * v4)) = V at h2 h3
-  rw [h3]
-  calc
-    r0 + W * (r1 + W * (r2 + W * (V + Av * b3)))
-      = r0 + W * (r1 + W * ((r2 + W * V) + W * (Av * b3))) := by grind
-    _ = r0 + W * (r1 + W * (U + Av * b2 + W * (Av * b3))) := by rw [h2]
-    _ = r0 + W * ((r1 + W * U) + W * (Av * b2 + W * (Av * b3))) := by grind
-    _ = r0 + W * (T + Av * b1 + W * (Av * b2 + W * (Av * b3))) := by rw [h1]
-    _ = (r0 + W * T) + W * (Av * b1 + W * (Av * b2 + W * (Av * b3))) := by grind
-    _ = Av * b0 + W * (Av * b1 + W * (Av * b2 + W * (Av * b3))) := by rw [h0]
-    _ = Av * (b0 + W * (b1 + W * (b2 + W * b3))) := by grind
+  rw [h3,
+    show r2 + W * (V + Av * b3) = (r2 + W * V) + W * (Av * b3) by c0_limb, h2,
+    show r1 + W * (U + Av * b2 + W * (Av * b3)) =
+      (r1 + W * U) + W * (Av * b2 + W * (Av * b3)) by c0_limb, h1,
+    show r0 + W * (T + Av * b1 + W * (Av * b2 + W * (Av * b3))) =
+      (r0 + W * T) + W * (Av * b1 + W * (Av * b2 + W * (Av * b3))) by c0_limb, h0]
+  c0_limb
 
 private theorem sqr4_poly (W a0 a1 a2 a3 : Nat) :
     W * (2 * (W * W * (a1 * a2) +
       (a0 * a1 + W * (a0 * a2 + W * (a0 * a3 + W * (a1 * a3 + W * (a2 * a3))))))) +
       (a0 * a0 + (W * W) * (a1 * a1 + (W * W) * (a2 * a2 + (W * W) * (a3 * a3)))) =
       (a0 + W * (a1 + W * (a2 + W * a3))) * (a0 + W * (a1 + W * (a2 + W * a3))) := by
-  grind
+  c0_limb
 
 private theorem sqr4_off_lt_pow384 (a0 a1 a2 a3 : Nat)
     (h0 : a0 < 2 ^ 64) (h1 : a1 < 2 ^ 64) (h2 : a2 < 2 ^ 64) (h3 : a3 < 2 ^ 64) :
@@ -317,18 +317,40 @@ private theorem sqr4_off_lt_pow384 (a0 a1 a2 a3 : Nat)
         2 ^ 64 * (a1 * a3 + 2 ^ 64 * (a2 * a3))))) < 2 ^ (64 * 6) := by
   have hm : ∀ {x y : Nat}, x < 2 ^ 64 → y < 2 ^ 64 →
       x * y ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) :=
-    fun hx hy => Nat.mul_le_mul (by omega) (by omega)
-  have p01 := hm h0 h1
-  have p02 := hm h0 h2
-  have p03 := hm h0 h3
-  have p12 := hm h1 h2
-  have p13 := hm h1 h3
-  have p23 := hm h2 h3
-  have hpow : (2 : Nat) ^ (64 * 6) = 2 ^ 384 := congrArg (2 ^ ·) rfl
-  rw [hpow]
-  omega
+    fun hx hy => nat_mul_le_pred_sq hx hy
+  have hle := Nat.add_le_add (Nat.mul_le_mul_left (2 ^ 128) (hm h1 h2))
+    (Nat.add_le_add (hm h0 h1) (Nat.mul_le_mul_left (2 ^ 64)
+      (Nat.add_le_add (hm h0 h2) (Nat.mul_le_mul_left (2 ^ 64)
+        (Nat.add_le_add (hm h0 h3) (Nat.mul_le_mul_left (2 ^ 64)
+          (Nat.add_le_add (hm h1 h3) (Nat.mul_le_mul_left (2 ^ 64) (hm h2 h3)))))))))
+  exact Nat.lt_of_le_of_lt hle (by decide)
 
 /-! ## 2. Register-Level WP Proofs Refining `Fe64Math` Limb-for-Limb -/
+
+private theorem mulRow4K_limbsArg_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} (acc : List (Arg Val i64)) (hacc : limbsArg (acc.take 4) < 2 ^ 256)
+    (a0 a1 a2 a3 b : Arg Val i64)
+    (k : List (Arg Val i64) → Arg Val i64 → Arg Val .bool → Arg Val .bool → Expr Val Cont rs)
+    (hk : ∀ r0 r1 r2 r3 r4 c1 c2,
+      limbsArg [r0, r1, r2, r3, r4] =
+        limbsArg (acc.take 4) + limbsArg [a0, a1, a2, a3] * b.val.toNat →
+      wp Γ Q X (k [r0, r1, r2, r3] r4 c1 c2) m) :
+    wp Γ Q X (productScanK acc [(a0, b), (a1, b), (a2, b), (a3, b)]
+      (.imm 0#64) (.imm false) (.imm false) k) m := by
+  have hlt : limbsArg (acc.take 4) + (Arg.imm 0#64 : Arg Val i64).val.toNat +
+      (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
+      WS.eval WS.bound64 ((pairVals [(a0, b), (a1, b), (a2, b), (a3, b)]).map fun p => p.1 * p.2) <
+        2 ^ (64 * 5) := by
+    rw [eval_mulRow4]
+    simpa only [arg_val_imm, BitVec.toNat_ofNat, Nat.zero_mod, Bool.toNat_false, Nat.add_zero] using
+      mulRow4_lt_pow320 (limbsArg4_lt a0 a1 a2 a3) b.val.isLt hacc
+  refine productScanK_limbsArg_spec acc [(a0, b), (a1, b), (a2, b), (a3, b)]
+    (.imm 0#64) (.imm false) (.imm false) hlt k fun row top c1 c2 hlen heq => ?_
+  obtain ⟨r0, r1, r2, r3, rfl⟩ := list4_arg_eq hlen
+  rw [eval_mulRow4] at heq
+  exact hk r0 r1 r2 r3 top c1 c2 (by
+    simpa only [List.cons_append, List.nil_append, List.length_cons, List.length_nil,
+      arg_val_imm, BitVec.toNat_ofNat, Nat.zero_mod, Bool.toNat_false, Nat.add_zero] using heq)
 
 /-- Exact refinement of `Fe64Math.mul4x4` by `mul4x4K`. -/
 private theorem mul4x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -339,61 +361,17 @@ private theorem mul4x4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       wp Γ Q X (k prod8) m) :
     wp Γ Q X (mul4x4K a0 a1 a2 a3 b0 b1 b2 b3 k) m := by
   unfold mul4x4K
-  have hA := limbsArg4_lt a0 a1 a2 a3
-  let pps0 : List (Arg Val i64 × Arg Val i64) := [(a0, b0), (a1, b0), (a2, b0), (a3, b0)]
-  have h0_lt : limbsArg (([] : List (Arg Val i64)).take pps0.length) +
-      (Arg.imm 0#64 : Arg Val i64).val.toNat +
-      (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
-      WS.eval WS.bound64 ((pairVals pps0).map fun p => p.1 * p.2) <
-        2 ^ (64 * (pps0.length + 1)) := by
-    dsimp only [pps0]; rw [eval_mulRow4]
-    simpa [limbsArg] using mulRow4_lt_pow320 hA b0.val.isLt (by decide : 0 < 2 ^ 256)
-  refine productScanK_limbsArg_spec [] pps0 (.imm 0#64) (.imm false) (.imm false) h0_lt _
-    fun row0 t4 _ _ hlen0 heq0 => ?_
-  obtain ⟨r0, t1, t2, t3, rfl⟩ := list4_arg_eq hlen0
-  dsimp only [pps0] at heq0; rw [eval_mulRow4] at heq0
-  let pps1 : List (Arg Val i64 × Arg Val i64) := [(a0, b1), (a1, b1), (a2, b1), (a3, b1)]
-  have h1_lt : limbsArg ([t1, t2, t3, t4].take pps1.length) +
-      (Arg.imm 0#64 : Arg Val i64).val.toNat +
-      (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
-      WS.eval WS.bound64 ((pairVals pps1).map fun p => p.1 * p.2) <
-        2 ^ (64 * (pps1.length + 1)) := by
-    dsimp only [pps1]; rw [eval_mulRow4]
-    simpa [List.take] using mulRow4_lt_pow320 hA b1.val.isLt (limbsArg4_lt t1 t2 t3 t4)
-  refine productScanK_limbsArg_spec [t1, t2, t3, t4] pps1 (.imm 0#64) (.imm false) (.imm false)
-    h1_lt _ fun row1 u4 _ _ hlen1 heq1 => ?_
-  obtain ⟨r1, u1, u2, u3, rfl⟩ := list4_arg_eq hlen1
-  dsimp only [pps1] at heq1; rw [eval_mulRow4] at heq1
-  let pps2 : List (Arg Val i64 × Arg Val i64) := [(a0, b2), (a1, b2), (a2, b2), (a3, b2)]
-  have h2_lt : limbsArg ([u1, u2, u3, u4].take pps2.length) +
-      (Arg.imm 0#64 : Arg Val i64).val.toNat +
-      (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
-      WS.eval WS.bound64 ((pairVals pps2).map fun p => p.1 * p.2) <
-        2 ^ (64 * (pps2.length + 1)) := by
-    dsimp only [pps2]; rw [eval_mulRow4]
-    simpa [List.take] using mulRow4_lt_pow320 hA b2.val.isLt (limbsArg4_lt u1 u2 u3 u4)
-  refine productScanK_limbsArg_spec [u1, u2, u3, u4] pps2 (.imm 0#64) (.imm false) (.imm false)
-    h2_lt _ fun row2 v4 _ _ hlen2 heq2 => ?_
-  obtain ⟨r2, v1, v2, v3, rfl⟩ := list4_arg_eq hlen2
-  dsimp only [pps2] at heq2; rw [eval_mulRow4] at heq2
-  let pps3 : List (Arg Val i64 × Arg Val i64) := [(a0, b3), (a1, b3), (a2, b3), (a3, b3)]
-  have h3_lt : limbsArg ([v1, v2, v3, v4].take pps3.length) +
-      (Arg.imm 0#64 : Arg Val i64).val.toNat +
-      (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
-      WS.eval WS.bound64 ((pairVals pps3).map fun p => p.1 * p.2) <
-        2 ^ (64 * (pps3.length + 1)) := by
-    dsimp only [pps3]; rw [eval_mulRow4]
-    simpa [List.take] using mulRow4_lt_pow320 hA b3.val.isLt (limbsArg4_lt v1 v2 v3 v4)
-  refine productScanK_limbsArg_spec [v1, v2, v3, v4] pps3 (.imm 0#64) (.imm false) (.imm false)
-    h3_lt _ fun row3 r7 _ _ hlen3 heq3 => ?_
-  obtain ⟨r3, r4, r5, r6, rfl⟩ := list4_arg_eq hlen3
-  dsimp only [pps3] at heq3; rw [eval_mulRow4] at heq3
+  refine mulRow4K_limbsArg_spec [] (by decide : 0 < 2 ^ 256) a0 a1 a2 a3 b0 _
+    fun r0 t1 t2 t3 t4 _ _ heq0 => ?_
+  refine mulRow4K_limbsArg_spec [t1, t2, t3, t4] (limbsArg4_lt t1 t2 t3 t4) a0 a1 a2 a3 b1 _
+    fun r1 u1 u2 u3 u4 _ _ heq1 => ?_
+  refine mulRow4K_limbsArg_spec [u1, u2, u3, u4] (limbsArg4_lt u1 u2 u3 u4) a0 a1 a2 a3 b2 _
+    fun r2 v1 v2 v3 v4 _ _ heq2 => ?_
+  refine mulRow4K_limbsArg_spec [v1, v2, v3, v4] (limbsArg4_lt v1 v2 v3 v4) a0 a1 a2 a3 b3 _
+    fun r3 r4 r5 r6 r7 _ _ heq3 => ?_
   have hprod : limbsArg [r0, r1, r2, r3, r4, r5, r6, r7] =
       limbsArg [a0, a1, a2, a3] * limbsArg [b0, b1, b2, b3] := by
-    have hz : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
-    simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil, List.take,
-      limbsArg_cons, limbsArg_nil, hz, hf, Nat.add_zero, Nat.zero_add, Nat.mul_zero]
+    simp only [List.take, limbsArg_cons, limbsArg_nil, Nat.add_zero, Nat.zero_add, Nat.mul_zero]
       at heq0 heq1 heq2 heq3 ⊢
     exact mul4x4_poly _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ heq0 heq1 heq2 heq3
   have ⟨hm_limbs, hm_eval⟩ := Fe64Math.mul4x4_spec
@@ -418,17 +396,7 @@ private theorem fe64Sqr4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   let pps : List (Arg Val i64 × Arg Val i64) :=
     [(a0, a1), (a0, a2), (a0, a3), (a1, a3), (a2, a3)]
   have h12_limbs : limbsArg acc12 = 2 ^ 128 * (a1.val.toNat * a2.val.toNat) := by
-    have hB2 : (2 : Nat) ^ 64 * 2 ^ 64 = 2 ^ 128 := by rw [← Nat.pow_add]
-    dsimp only [acc12]
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hl : (Arg.var l12 : Arg Val i64).val.toNat = l12.toNat := rfl
-    have hh : (Arg.var h12 : Arg Val i64).val.toNat = h12.toNat := rfl
-    simp only [limbsArg_cons, limbsArg_nil, h0, hl, hh]
-    rw [← hB2]
-    generalize (2 : Nat) ^ 64 = W at h12eq ⊢
-    have hpol : 0 + W * (0 + W * (l12.toNat + W * (h12.toNat + W * (0 + W * 0)))) =
-        W * W * (h12.toNat * W + l12.toNat) := by grind
-    rw [hpol, h12eq]
+    dsimp only [acc12]; rw [← h12eq]; c0_limb
   have hoff_lt : limbsArg (acc12.take pps.length) +
       (Arg.imm 0#64 : Arg Val i64).val.toNat +
       (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
@@ -526,24 +494,18 @@ private theorem solinasFold8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   have hpps_ev : WS.eval WS.bound64 ((pairVals pps).map fun p => p.1 * p.2) =
       38 * limbsArg [t4, t5, t6, t7] := by
     have h38 : (Arg.imm c25519FoldBV : Arg Val i64).val.toNat = 38 := by decide
-    have hB : WS.bound64 0 = 2 ^ 64 := rfl
     dsimp only [pps]
-    simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, WS.eval, WS.tl_bound64,
-      hB, h38, limbsArg_cons, limbsArg_nil]
-    generalize (2 : Nat) ^ 64 = W
-    grind
+    simp only [pairVals_cons, pairVals_nil, List.map_cons, List.map_nil, h38]
+    c0_limb
   have h1_lt : limbsArg ([t0, t1, t2, t3].take pps.length) +
       (Arg.imm 0#64 : Arg Val i64).val.toNat +
       (Arg.imm false : Arg Val .bool).val.toNat + (Arg.imm false : Arg Val .bool).val.toNat +
       WS.eval WS.bound64 ((pairVals pps).map fun p => p.1 * p.2) < 2 ^ (64 * 5) := by
     rw [hpps_ev]
-    have hlo := limbsArg4_lt t0 t1 t2 t3
-    have hhi := limbsArg4_lt t4 t5 t6 t7
-    have hcap : 2 ^ 256 + 38 * 2 ^ 256 ≤ 2 ^ (64 * 5) := by decide
-    have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
-    have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
     change limbsArg [t0, t1, t2, t3] + 0 + 0 + 0 + 38 * limbsArg [t4, t5, t6, t7] < 2 ^ (64 * 5)
-    omega
+    simp only [Nat.add_zero]
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add (limbsArg4_lt t0 t1 t2 t3)
+      (Nat.mul_lt_mul_of_pos_left (limbsArg4_lt t4 t5 t6 t7) (by decide))) (by decide)
   refine productScanK_limbsArg_spec [t0, t1, t2, t3] pps (.imm 0#64) (.imm false) (.imm false)
     h1_lt _ fun u4s uTop _ _ huLen hs1_ir => ?_
   obtain ⟨u0, u1, u2, u3, rfl⟩ := list4_arg_eq huLen
@@ -564,19 +526,16 @@ private theorem solinasFold8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     have h0 : (Arg.imm 0#64 : Arg Val i64).val.toNat = 0 := rfl
     have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
     have hsplit : Fe64Math.evalSat (uM ++ [u4M]) = Fe64Math.evalSat uM + 2 ^ 256 * u4M := by
-      obtain ⟨m0, m1, m2, m3, rfl, _⟩ := Fe64Math.limbs64_4_unpack huM_limbs
-      have hB4 : (2 : Nat) ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)) = 2 ^ 256 := by decide
-      simp only [List.cons_append, List.nil_append, Fe64Math.evalSat, Nat.mul_zero, Nat.add_zero]
-      rw [← hB4]; generalize (2 : Nat) ^ 64 = W; grind
+      rw [SatLimbMath.evalSat_append, huM_limbs.1, SatLimbMath.W64Pow_eq_two_pow]
+      simp [SatLimbMath.evalSat]
     rw [evalSat_argVals, hsplit, huM_eq, evalSat_argVals, evalSat_argVals]
     have htk : [t0, t1, t2, t3].take pps.length = [t0, t1, t2, t3] := rfl
     rw [htk] at hs1_ir
     simpa [List.cons_append, List.nil_append, h0, hf] using hs1_ir
-  have huM5_limbs : Fe64Math.Limbs64 5 (uM ++ [u4M]) := by
-    refine ⟨by rw [List.length_append, huM_limbs.1]; rfl, fun x hx => ?_⟩
-    rcases List.mem_append.mp hx with h1 | h2
-    · exact huM_limbs.2 x h1
-    · simp only [List.mem_singleton] at h2; subst h2; omega
+  have huM5_limbs : Fe64Math.Limbs64 5 (uM ++ [u4M]) :=
+    SatLimbMath.limbs64_append huM_limbs
+      (LimbGrind.radixBound_cons (Nat.lt_of_le_of_lt hu4M_le (by decide))
+        (LimbGrind.radixBound_nil _))
   have hu_all := Fe64Math.eq_of_limbs64_evalSat_eq
     (fe64Limbs64_argVals (xs := [u0, u1, u2, u3, uTop]) rfl) huM5_limbs h5_eq
   have hu4s_eq : argVals [u0, u1, u2, u3] = uM := by
@@ -622,19 +581,24 @@ private theorem solinasFold8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
             cases hc : c3.val
             · have := v0.val.isLt; simp [Fe64Math.select64]; omega
             · have hlt := Fe64Math.addScalar4_carry1_limb0_lt huM_limbs
-                (by omega : 38 * u4M < 2 ^ 64) (by rw [hsc_eq]; simp [hc])
+                (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 38 hu4M_le) (by decide))
+                (by rw [hsc_eq]; simp [hc])
               rw [hsc_eq] at hlt
               dsimp only [Fe64Math.limb, argVals, List.map, List.getD, List.getElem?_cons_zero,
                 Option.getD] at hlt
               simp only [Bool.toNat_true, Fe64Math.select64, Nat.one_ne_zero, ↓reduceIte]
-              omega
+              exact Nat.lt_of_lt_of_le (Nat.add_lt_add_right hlt 38)
+                (Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left 38 hu4M_le) 38)
+                  (by decide))
           refine hk [.var (v0.val + corr), v1, v2, v3] rfl ?_
           unfold Fe64Math.solinasFold8 Fe64Math.solinasFold8Step2
           rw [hst1]
           dsimp only [Fe64Math.c25519Fold]
+          have h38lt : 38 * u4M < 2 ^ 64 :=
+            Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 38 hu4M_le) (by decide)
           have hms : Fe64Math.mulSplit64 38 u4M = (38 * u4M, 0) := by
             dsimp only [Fe64Math.mulSplit64]
-            rw [Nat.mod_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]
+            rw [Nat.mod_eq_of_lt h38lt, Nat.div_eq_of_lt h38lt]
           rw [hms]
           dsimp only
           rw [hsc_eq]
@@ -715,7 +679,8 @@ private theorem fe64AddCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                 Option.getD] at hlt
               have hk1_le : k1.toNat ≤ 38 := by dsimp only [k1]; cases c.val <;> decide
               simp only [Bool.toNat_true, Fe64Math.select64, Nat.one_ne_zero, ↓reduceIte]
-              omega
+              exact Nat.lt_of_lt_of_le (Nat.add_lt_add_right (Nat.lt_of_lt_of_le hlt hk1_le) 38)
+                (by decide)
           refine hk [.var (t0.val + k2), t1, t2, t3] rfl ?_
           unfold Fe64Math.fe64_add
           rw [hadd4]; dsimp only [Fe64Math.c25519Fold]; rw [← hk1_nat, hsc4]; dsimp only
@@ -779,7 +744,8 @@ private theorem fe64SubCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                 Option.getD] at hge
               have hk1_le : k1.toNat ≤ 38 := by dsimp only [k1]; cases bw.val <;> decide
               simp only [Bool.toNat_true, Fe64Math.select64, Nat.one_ne_zero, ↓reduceIte]
-              omega
+              exact Nat.le_trans (by decide : 38 ≤ 2 ^ 64 - 38)
+                (Nat.le_trans (Nat.sub_le_sub_left hk1_le _) hge)
           refine hk [.var (e0.val - k2), e1, e2, e3] rfl ?_
           unfold Fe64Math.fe64_sub
           rw [hsub4]; dsimp only [Fe64Math.c25519Fold]; rw [← hk1_nat, hsc4]; dsimp only

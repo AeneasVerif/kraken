@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Transitive.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
@@ -28,6 +28,127 @@ imports, `0` `Proof.*` imports, `0` module-wide `public section`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Transitive
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+
+public theorem transSortArrs_nodup : transSortArrs.Nodup := by decide
+
+public theorem transLitArrs_nodup : transLitArrs.Nodup := by decide
+
+public theorem transReductionArrs_nodup : transReductionArrs.Nodup := by decide
+
+public theorem transSortArrs_subset_transReductionArrs :
+    transSortArrs ⊆ transReductionArrs := by decide
+
+namespace TransCandsSubset
+
+public theorem refl (ws1 : List (BitVec 32)) (n : Nat) : TransCandsSubset ws1 ws1 n :=
+  fun i hi => ⟨i, hi, rfl⟩
+
+public theorem trans {ws1 ws2 ws3 : List (BitVec 32)} {n : Nat}
+    (h12 : TransCandsSubset ws1 ws2 n) (h23 : TransCandsSubset ws2 ws3 n) :
+    TransCandsSubset ws1 ws3 n := fun i hi => by
+  obtain ⟨j, hj, h23'⟩ := h23 i hi
+  obtain ⟨k, hk, h12'⟩ := h12 j hj
+  exact ⟨k, hk, h23'.trans h12'⟩
+
+public theorem lt_bound {ws1 ws1' : List (BitVec 32)} {n bound : Nat}
+    (hsub : TransCandsSubset ws1 ws1' n)
+    (hlt : ∀ j < n, (ws1[j]?.getD 0#32).toNat < bound) :
+    ∀ i < n, (ws1'[i]?.getD 0#32).toNat < bound := fun i hi => by
+  obtain ⟨j, hj, heq⟩ := hsub i hi
+  rw [heq]
+  exact hlt j hj
+
+end TransCandsSubset
+
+public theorem transSortOk_of_bounds {h : FullHdr} {vs : ArrVals} {n : BitVec 64}
+    (hb : DenseHdrBounds h) (hlens : ArrLensOk h transReductionArrs vs)
+    (hn : n.toNat ≤ h.cur_vars.toNat)
+    (hcands : ∀ i < n.toNat, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat) :
+    TransSortOk vs.work_stk1 vs.work_stk2 vs.flags vs.score vs.q_stamp n := by
+  have hmx := hb.max_vars_lt
+  unfold dimacsBound at hmx
+  have hcv := hb.cur_vars_le
+  have hws1 : vs.work_stk1.length = 2 * h.max_vars.toNat := hlens .work_stk1 (by decide)
+  have hws2 : vs.work_stk2.length = 2 * h.max_vars.toNat := hlens .work_stk2 (by decide)
+  have hfl : vs.flags.length = h.max_vars.toNat := hlens .flags (by decide)
+  have hsc : vs.score.length = h.max_vars.toNat := hlens .score (by decide)
+  have hqs : vs.q_stamp.length = h.max_vars.toNat := hlens .q_stamp (by decide)
+  exact
+    { n_le := by omega
+      n_le_ws2 := by omega
+      n_lt_u32 := by omega
+      ws1_lt := by omega
+      ws2_lt := by omega
+      fl_lt := by omega
+      sc_lt := by omega
+      qs_lt := by omega
+      cands_lt_fl := fun i hi => by have := hcands i hi; omega
+      cands_lt_sc := fun i hi => by have := hcands i hi; omega
+      cands_lt_qs := fun i hi => by have := hcands i hi; omega }
+
+namespace TransLitFrame
+
+public theorem refl {h : FullHdr} (hdm : h.dense_mode = 0#64) (hl0 : h.cur_level = 0#64) :
+    TransLitFrame h h :=
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl, hdm, hl0⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : TransLitFrame h₁ h₂) (h₂₃ : TransLitFrame h₂ h₃) : TransLitFrame h₁ h₃ :=
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible, h₂₃.wlen.trans h₁₂.wlen,
+   h₂₃.fuel.trans h₁₂.fuel, h₂₃.probing.trans h₁₂.probing, h₂₃.oom.trans h₁₂.oom,
+   h₂₃.dense_mode, h₂₃.cur_level_zero⟩
+
+end TransLitFrame
+
+namespace TransReductionFrame
+
+public theorem refl {h : FullHdr} (hdm : h.dense_mode = 0#64) (hl0 : h.cur_level = 0#64) :
+    TransReductionFrame h h :=
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, hdm, hl0, Nat.le_refl _⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : TransReductionFrame h₁ h₂) (h₂₃ : TransReductionFrame h₂ h₃) :
+    TransReductionFrame h₁ h₃ :=
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible, h₂₃.probing.trans h₁₂.probing,
+   h₂₃.dense_mode, h₂₃.cur_level_zero, Nat.le_trans h₂₃.fuel_le h₁₂.fuel_le⟩
+
+public theorem of_transLitFrame {h h' : FullHdr} (hf : TransLitFrame h h') :
+    TransReductionFrame h h' :=
+  ⟨hf.hdr, hf.arena_len, hf.first_reducible, hf.probing, hf.dense_mode, hf.cur_level_zero,
+   hf.fuel ▸ Nat.le_refl _⟩
+
+end TransReductionFrame
+
+public theorem arenaPermEq_refl (alen : Nat) (ar : List (BitVec 32)) :
+    ArenaPermEq alen ar ar :=
+  ⟨rfl, fun _ _ => ⟨rfl, rfl, List.Perm.refl _⟩⟩
+
+public theorem arenaPermEq_trans {alen : Nat} {ar₁ ar₂ ar₃ : List (BitVec 32)}
+    (h12 : ArenaPermEq alen ar₁ ar₂) (h23 : ArenaPermEq alen ar₂ ar₃) :
+    ArenaPermEq alen ar₁ ar₃ := by
+  refine ⟨h23.1.trans h12.1, fun r hr => ?_⟩
+  have h1 := h12.2 r hr
+  have h2 := h23.2 r (h12.1.symm ▸ hr)
+  exact ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩
+
+public theorem arenaPermEq_arenaVarsNodup {alen : Nat} {ar ar' : List (BitVec 32)}
+    (hperm : ArenaPermEq alen ar ar') (hnd : ArenaVarsNodup alen ar) :
+    ArenaVarsNodup alen ar' := fun r hr hng => by
+  rw [hperm.1] at hr
+  have hmeta := hperm.2 r hr
+  rw [hmeta.2.1] at hng
+  exact (hmeta.2.2.map (· / 2)).nodup_iff.mpr (hnd r hr hng)
+
+end LeanQbe.T.Examples.Kissat.Spec.Transitive
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Transitive
 

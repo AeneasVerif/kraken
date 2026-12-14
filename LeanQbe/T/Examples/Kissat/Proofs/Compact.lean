@@ -90,7 +90,7 @@ public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := 
   have hFlushExt : Γ.Has "kissat_flush_trail" compactFlushSpec :=
     SpecTable.has_at hExt 7 rfl compactFlushSpec_xfree
   have hMarkReasons : Γ.Has "kissat_mark_reason_clauses_impl" Spec.Collect.markReasonsSpec :=
-    SpecTable.has_at hExt 8 rfl Spec.Collect.markReasonsSpec_xfree
+    SpecTable.has_at hExt 8 rfl (by xfree)
   have hRewatch : Γ.Has "kissat_rewatch_arena" Spec.Collect.rewatchArenaSpec :=
     SpecTable.has_at hExt 9 rfl rewatchArenaSpec_xfree
   have hFl := Spec.Compact.has_kissat_compact_flush_trail hOwn

@@ -5,17 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_weaken_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_weaken_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend_stack
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_unpermute_model
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend
 
 /-!
-# Canonical Upward-Only Specification Hub for `Extend` (`Spec.Extend`)
+# Canonical Upward-Only Specification Module for `Extend` (`Spec.Extend`)
 
-Re-exports all per-function `Extend` contracts and defines `specs`, `specs_nodup`,
-`specs_noExit`, `specs_xfree`, `mem_*`, and `has_*` (zero `Src.*` imports).
+Coalesced specification module defining `Extend` contracts and `specs` matching
+`Src.Extend.fns` 1-to-1 (`0` `Src.*` / `Proof.*` imports, `1` protected-caller projection).
 -/
 
 set_option autoImplicit false
@@ -25,6 +21,78 @@ public section
 namespace LeanQbe.T.Examples.Kissat.Spec.Extend
 
 open LeanQbe.T
+open Std.ExtHashMap
+open LeanQbe.T.Examples.Kissat.Spec
+
+/-- Small-footprint specification of `kissat_weaken_binary(h, blk_lit, other)`.
+Owns `FullHdr`, `values`, `level`, and `extend_stk`, updating only `extend_stk` (preserving
+entries below `h.extend_len`) and `h.extend_len`. -/
+@[expose] def weakenBinarySpec : Spec [i64, i32, i32] [.bool] :=
+  fun (hp, _blkLit, _other, ()) m Q _ =>
+    ∃ (h : FullHdr) (vals : List (BitVec 8)) (lvl ext : List (BitVec 32))
+      (R : Mem 64 → Prop),
+      WeakenOk h vals lvl ext ∧
+      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
+        array (t := i32) h.level lvl ⋆ array (t := i32) h.extend_stk ext ⋆ R) m ∧
+      ∀ (ok : Bool) (el' : BitVec 64) (ext' : List (BitVec 32)) (m' : Mem 64),
+        ext'.length = ext.length →
+        el'.toNat ≤ h.extend_cap.toNat →
+        (∀ i < h.extend_len.toNat, ext'[i]? = ext[i]?) →
+        (Eq ((h.set_extend_len el').At hp) ⋆ array (t := i8) h.values vals ⋆
+          array (t := i32) h.level lvl ⋆ array (t := i32) h.extend_stk ext' ⋆ R) m' →
+        Q (ok, ()) m'
+
+/-- Small-footprint specification of `kissat_weaken_clause(h, blk_lit, cref)`.
+Owns `FullHdr`, `values`, `level`, `arena`, and `extend_stk`, updating only `extend_stk`
+(preserving entries below `h.extend_len`) and `h.extend_len`. -/
+@[expose] def weakenClauseSpec : Spec [i64, i32, i32] [.bool] :=
+  fun (hp, _blkLit, _cref, ()) m Q _ =>
+    ∃ (h : FullHdr) (vals : List (BitVec 8)) (lvl ar ext : List (BitVec 32))
+      (R : Mem 64 → Prop),
+      WeakenClauseOk h vals lvl ar ext ∧
+      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
+        array (t := i32) h.level lvl ⋆ array (t := i32) h.arena ar ⋆
+        array (t := i32) h.extend_stk ext ⋆ R) m ∧
+      ∀ (ok : Bool) (el' : BitVec 64) (ext' : List (BitVec 32)) (m' : Mem 64),
+        ext'.length = ext.length →
+        el'.toNat ≤ h.extend_cap.toNat →
+        (∀ i < h.extend_len.toNat, ext'[i]? = ext[i]?) →
+        (Eq ((h.set_extend_len el').At hp) ⋆ array (t := i8) h.values vals ⋆
+          array (t := i32) h.level lvl ⋆ array (t := i32) h.arena ar ⋆
+          array (t := i32) h.extend_stk ext' ⋆ R) m' →
+        Q (ok, ()) m'
+
+/-- Small-footprint specification of `kissat_extend_stack(h)`.
+Owns `FullHdr`, `values`, `flags`, and `extend_stk`; preserves `FullHdr`, `flags`, and
+`extend_stk`, updating only `values` with unchanged length. -/
+@[expose] def extendStackSpec : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (vals : List (BitVec 8)) (fl ext : List (BitVec 32))
+      (R : Mem 64 → Prop),
+      ExtendStackOk h vals fl ext ∧
+      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
+        array (t := i32) h.flags fl ⋆ array (t := i32) h.extend_stk ext ⋆ R) m ∧
+      ∀ (vals' : List (BitVec 8)) (m' : Mem 64),
+        vals'.length = vals.length →
+        (Eq (h.At hp) ⋆ array (t := i8) h.values vals' ⋆
+          array (t := i32) h.flags fl ⋆ array (t := i32) h.extend_stk ext ⋆ R) m' →
+        Q () m'
+
+/-- Small-footprint specification of `kissat_unpermute_model(h)`.
+Owns `FullHdr`, `values`, and `extend_stk`; preserves `FullHdr` and `extend_stk`, updating only
+`values` with unchanged length. -/
+@[expose] def unpermuteModelSpec : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (vals : List (BitVec 8)) (ext : List (BitVec 32))
+      (R : Mem 64 → Prop),
+      UnpermuteOk h vals ext ∧
+      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
+        array (t := i32) h.extend_stk ext ⋆ R) m ∧
+      ∀ (vals' : List (BitVec 8)) (m' : Mem 64),
+        vals'.length = vals.length →
+        (Eq (h.At hp) ⋆ array (t := i8) h.values vals' ⋆
+          array (t := i32) h.extend_stk ext ⋆ R) m' →
+        Q () m'
 
 /-- Canonical `SpecEntry` table matching `Src.Extend.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
@@ -34,58 +102,8 @@ open LeanQbe.T
   , ⟨"kissat_unpermute_model", [i64], [], unpermuteModelSpec, true⟩
   , ⟨"kissat_extend", [i64], [], extendSpec, true⟩ ]
 
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
-
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
-
-theorem specs_xfree : ∀ e ∈ specs, e.spec.XFree := by
-  intro e he
-  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl
-  · exact weakenBinarySpec_xfree
-  · exact weakenClauseSpec_xfree
-  · exact extendStackSpec_xfree
-  · exact unpermuteModelSpec_xfree
-  · exact extendSpec_xfree
-
-theorem mem_kissat_weaken_binary :
-    ⟨"kissat_weaken_binary", [i64, i32, i32], [.bool], weakenBinarySpec, true⟩ ∈ specs :=
-  List.mem_cons_self
-
-theorem mem_kissat_weaken_clause :
-    ⟨"kissat_weaken_clause", [i64, i32, i32], [.bool], weakenClauseSpec, true⟩ ∈ specs :=
-  .tail _ List.mem_cons_self
-
-theorem mem_kissat_extend_stack :
-    ⟨"kissat_extend_stack", [i64], [], extendStackSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ List.mem_cons_self)
-
-theorem mem_kissat_unpermute_model :
-    ⟨"kissat_unpermute_model", [i64], [], unpermuteModelSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ List.mem_cons_self))
-
-theorem mem_kissat_extend :
-    ⟨"kissat_extend", [i64], [], extendSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self)))
-
-theorem has_kissat_weaken_binary {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_weaken_binary" weakenBinarySpec :=
-  Env.Sat.has h mem_kissat_weaken_binary weakenBinarySpec_xfree
-
-theorem has_kissat_weaken_clause {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_weaken_clause" weakenClauseSpec :=
-  Env.Sat.has h mem_kissat_weaken_clause weakenClauseSpec_xfree
-
-theorem has_kissat_extend_stack {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_extend_stack" extendStackSpec :=
-  Env.Sat.has h mem_kissat_extend_stack extendStackSpec_xfree
-
-theorem has_kissat_unpermute_model {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_unpermute_model" unpermuteModelSpec :=
-  Env.Sat.has h mem_kissat_unpermute_model unpermuteModelSpec_xfree
-
 theorem has_kissat_extend {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_extend" extendSpec :=
-  Env.Sat.has h mem_kissat_extend extendSpec_xfree
+  Env.Sat.has h (List.mem_of_getElem? (rfl : specs[4]? = some _)) extendSpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Spec.Extend

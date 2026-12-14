@@ -66,100 +66,94 @@ local fc_recipe! lfk_err (h1 h2 err) := "
 
 /-! ## 1. Bit-Packing, Arithmetic & Workspace Helpers -/
 
-private theorem bv_add_toNat_lt {x y : BitVec 64} (h : x.toNat + y.toNat < 2 ^ 64) :
-    (x + y).toNat = x.toNat + y.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+private theorem bv64_shr32_toNat (x : BitVec 64) :
+    (x >>> (32 : BitVec 64)).toNat = x.toNat / 2 ^ 32 := by wnf_omega
 
-private theorem bv_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
+private theorem bv64_and_u32_toNat (x : BitVec 64) :
+    (x &&& (4294967295 : BitVec 64)).toNat = x.toNat % 2 ^ 32 := by wnf_omega
 
-private theorem bv_add2_toNat {x : BitVec 64} (h : 2 + x.toNat < 2 ^ 64) :
-    (2 + x).toNat = 2 + x.toNat := by
-  rw [BitVec.toNat_add, show (2 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt h]
+private theorem bv64_shr3_toNat {bv : BitVec 64} {n : Nat} (h : bv.toNat = n) :
+    (bv >>> (3 : BitVec 64)).toNat = n / 8 :=
+  h ▸ LeanQbe.T.FC.Wnf.toNat_ushiftRight_bv bv 3#64
 
-private theorem bv_add_imm2_toNat {x : BitVec 64} (h : x.toNat + 2 < 2 ^ 64) :
-    (x + 2#64).toNat = x.toNat + 2 := by
-  rw [BitVec.toNat_add, show (2#64 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt h]
+private theorem div8_lt58 {n : Nat} (h : n < 2 ^ 60) : n / 8 < 2 ^ 58 := by omega
 
-private theorem testBit_bv_or_shl32 (x y : BitVec 64) (i : Nat) :
-    (x ||| (y <<< (32 : BitVec 64))).toNat.testBit i =
-      (x.toNat.testBit i ||
-        (decide (i < 64) && decide (32 ≤ i) && y.toNat.testBit (i - 32))) := by
-  change (x ||| (y <<< (32 : Nat))).toNat.testBit i = _
-  rw [BitVec.toNat_or, Nat.testBit_or, BitVec.toNat_shiftLeft,
-    Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, Bool.and_assoc]
+private theorem addr_add1_mul8 (p x : BitVec 64) :
+    p + (x + 1) * 8 = p + BitVec.ofNat 64 (8 * (x.toNat + 1)) := by
+  conv => lhs; rw [LeanQbe.T.FC.Wnf.bv_ofNat_toNat_eq x]
+  rw [BitVec.mul_comm, show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
+    show (8 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add, ← BitVec.ofNat_mul]
 
-private theorem testBit_bv_or_shl1 (x y : BitVec 64) (i : Nat) :
-    (x ||| (y <<< (1 : BitVec 64))).toNat.testBit i =
-      (x.toNat.testBit i ||
-        (decide (i < 64) && decide (1 ≤ i) && y.toNat.testBit (i - 1))) := by
-  change (x ||| (y <<< (1 : Nat))).toNat.testBit i = _
-  rw [BitVec.toNat_or, Nat.testBit_or, BitVec.toNat_shiftLeft,
-    Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, Bool.and_assoc]
+private theorem lfk_w1_addr (workPtr : BitVec 64) {a b : BitVec 64} {na nb : Nat}
+    (ha : a.toNat = na) (hb : b.toNat = nb) :
+    workPtr + a * 8 + b * 8 + (1 : BitVec 64) * 8 =
+      workPtr + BitVec.ofNat 64 (8 * (na + nb + 1)) := by
+  rw [BitVec.add_assoc, BitVec.add_assoc, ← BitVec.add_mul, ← BitVec.add_mul, BitVec.mul_comm,
+    LeanQbe.T.FC.Wnf.bv_ofNat_toNat_eq a, LeanQbe.T.FC.Wnf.bv_ofNat_toNat_eq b, ha, hb,
+    show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
+    show (8 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+    ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_mul, Nat.add_assoc]
+
+private theorem bv64_add1_lt {x : BitVec 64} {n : Nat} (hx : x.toNat < n) (hn : n < 2 ^ 64) :
+    (x + 1).toNat = x.toNat + 1 :=
+  (BitVec.toNat_add x 1).trans (Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hx hn))
+
+private theorem bv64_add2_eq {x y : BitVec 64} {nx ny : Nat}
+    (hx : x.toNat = nx) (hy : y.toNat = ny) (h : nx + ny < 2 ^ 64) :
+    (x + y).toNat = nx + ny := by
+  rw [BitVec.toNat_add, hx, hy, Nat.mod_eq_of_lt h]
+
+private theorem bv64_sub_le_fit {cIdx clenW wlimbs : BitVec 64} {n : Nat}
+    (hcl : clenW.toNat = n) (hfit : n < 2 ^ 58) (hc_lt : cIdx.toNat < n)
+    (hrem : wlimbs.toNat ≤ (clenW - (cIdx + 1)).toNat) :
+    cIdx.toNat + 1 + wlimbs.toNat ≤ n := by
+  have hc1 := bv64_add1_lt hc_lt (Nat.lt_trans hfit (by decide))
+  rw [bv64_sub_toNat _ _ (by rw [hcl, hc1]; exact hc_lt), hcl, hc1] at hrem
+  have := Nat.add_le_add_left hrem (cIdx.toNat + 1)
+  rwa [Nat.add_sub_cancel' hc_lt] at this
+
+private theorem bv64_pos_of_ne0 {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat := by wnf_omega
+
+private theorem bv64_add_two_eq {x y : BitVec 64} (h : x = 2 + y) (hy : y.toNat ≤ 0x100000) :
+    x.toNat = 2 + y.toNat := by wnf_omega
+
+private theorem bv64_or_shl_toNat {s : BitVec 64} {k : Nat} (hs : s.toNat = k) (hk : k ≤ 64)
+    (x y : BitVec 64) (hx : x.toNat < 2 ^ k) :
+    (x ||| (y <<< s)).toNat = x.toNat + 2 ^ k * (y.toNat % 2 ^ (64 - k)) := by
+  have hpow : (2 ^ 64 : Nat) = 2 ^ k * 2 ^ (64 - k) := by
+    rw [← Nat.pow_add, Nat.add_sub_cancel' hk]
+  rw [BitVec.toNat_or, LeanQbe.T.FC.Wnf.toNat_shiftLeft_bv, hs, hpow, Nat.mul_mod_mul_left,
+    LeanQbe.T.FC.Wnf.nat_or_eq_add_of_lt_mod hx (Nat.mul_mod_right _ _)]
 
 private theorem meta_pack_lo (nVarsBv accCapBv : BitVec 64)
     (hnv : nVarsBv.toNat < 2 ^ 32) :
     (nVarsBv ||| (accCapBv <<< (32 : BitVec 64))).toNat % 2 ^ 32 = nVarsBv.toNat := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_mod_two_pow, testBit_bv_or_shl32, ← Nat.mod_eq_of_lt hnv,
-    Nat.testBit_mod_two_pow]
-  by_cases hi : i < 32
-  · have hge : ¬ 32 ≤ i := Nat.not_le.mpr hi
-    simp only [hi, hge, decide_true, decide_false, Bool.and_false, Bool.false_and,
-      Bool.or_false, Bool.true_and]
-  · simp only [hi, decide_false, Bool.false_and]
+  rw [bv64_or_shl_toNat (k := 32) rfl (by decide) nVarsBv accCapBv hnv,
+    Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hnv]
 
 private theorem meta_pack_hi (nVarsBv accCapBv : BitVec 64)
     (hnv : nVarsBv.toNat < 2 ^ 32) (hcap : accCapBv.toNat < 2 ^ 32) :
     (nVarsBv ||| (accCapBv <<< (32 : BitVec 64))).toNat / 2 ^ 32 = accCapBv.toNat := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [← Nat.shiftRight_eq_div_pow, Nat.testBit_shiftRight, testBit_bv_or_shl32,
-    ← Nat.mod_eq_of_lt hnv, Nat.testBit_mod_two_pow]
-  have hnv0 : decide (32 + i < 32) = false :=
-    decide_eq_false (Nat.not_lt.mpr (Nat.le_add_right 32 i))
-  have hle : decide (32 ≤ 32 + i) = true := decide_eq_true (Nat.le_add_right 32 i)
-  rw [hnv0, Bool.false_and, Bool.false_or, hle, Bool.and_true, Nat.add_sub_cancel_left]
-  by_cases hi : i < 32
-  · have h64 : decide (32 + i < 64) = true := decide_eq_true (Nat.add_lt_add_left hi 32)
-    rw [h64, Bool.true_and]
-  · have h64 : decide (32 + i < 64) = false :=
-      decide_eq_false (fun h => hi (Nat.lt_of_add_lt_add_left h))
-    rw [h64, Bool.false_and, ← Nat.mod_eq_of_lt hcap, Nat.testBit_mod_two_pow,
-      decide_eq_false hi, Bool.false_and]
+  rw [bv64_or_shl_toNat (k := 32) rfl (by decide) nVarsBv accCapBv hnv,
+    Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt hnv, Nat.zero_add,
+    Nat.mod_eq_of_lt hcap]
 
 private theorem wdesc_pack_neg (wneg wlimbs : BitVec 64)
     (hwn : wneg = 0#64 ∨ wneg = 1#64) :
     (wneg ||| (wlimbs <<< (1 : BitVec 64))) &&& 1#64 = wneg := by
-  apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
-  have hlt2 : wneg.toNat < 2 ^ 1 := by rcases hwn with rfl | rfl <;> decide
+  have hlt : wneg.toNat < 2 ^ 1 := by rcases hwn with rfl | rfl <;> decide
+  apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.testBit_mod_two_pow, testBit_bv_or_shl1,
-    ← Nat.mod_eq_of_lt hlt2, Nat.testBit_mod_two_pow]
-  by_cases hi : i < 1
-  · have hge : ¬ 1 ≤ i := Nat.not_le.mpr hi
-    simp only [hi, hge, decide_true, decide_false, Bool.and_false, Bool.false_and,
-      Bool.or_false, Bool.true_and]
-  · simp only [hi, decide_false, Bool.false_and]
+    Nat.and_two_pow_sub_one_eq_mod, bv64_or_shl_toNat (k := 1) rfl (by decide) wneg wlimbs hlt,
+    Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
 
 private theorem wdesc_pack_limbs (wneg wlimbs : BitVec 64)
     (hwn : wneg = 0#64 ∨ wneg = 1#64) (hwl : wlimbs.toNat < 2 ^ 63) :
     (wneg ||| (wlimbs <<< (1 : BitVec 64))).toNat / 2 = wlimbs.toNat := by
-  apply Nat.eq_of_testBit_eq; intro i
-  have hlt2 : wneg.toNat < 2 ^ 1 := by rcases hwn with rfl | rfl <;> decide
-  rw [show (2 : Nat) = 2 ^ 1 from rfl, ← Nat.shiftRight_eq_div_pow, Nat.testBit_shiftRight,
-    testBit_bv_or_shl1, ← Nat.mod_eq_of_lt hlt2, Nat.testBit_mod_two_pow]
-  have hwn0 : decide (1 + i < 1) = false :=
-    decide_eq_false (Nat.not_lt.mpr (Nat.le_add_right 1 i))
-  have hle : decide (1 ≤ 1 + i) = true := decide_eq_true (Nat.le_add_right 1 i)
-  rw [hwn0, Bool.false_and, Bool.false_or, hle, Bool.and_true, Nat.add_sub_cancel_left]
-  by_cases hi : i < 63
-  · have h64 : decide (1 + i < 64) = true := decide_eq_true (Nat.add_lt_add_left hi 1)
-    rw [h64, Bool.true_and]
-  · have h64 : decide (1 + i < 64) = false :=
-      decide_eq_false (fun h => hi (Nat.lt_of_add_lt_add_left h))
-    rw [h64, Bool.false_and, ← Nat.mod_eq_of_lt hwl, Nat.testBit_mod_two_pow,
-      decide_eq_false hi, Bool.false_and]
+  have hlt : wneg.toNat < 2 ^ 1 := by rcases hwn with rfl | rfl <;> decide
+  rw [bv64_or_shl_toNat (k := 1) rfl (by decide) wneg wlimbs hlt,
+    Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt hlt, Nat.zero_add,
+    Nat.mod_eq_of_lt hwl]
 
 /-- Compact memory predicate for the 9-slice `lfk_accum_bn` workspace. -/
 private def LfkBnMem (probPtr certPtr workPtr : BitVec 64)
@@ -184,6 +178,32 @@ private def LfkBnLens (nVars accCap : Nat)
   plenWs.length = nVars ∧ nlenWs.length = nVars ∧
   coeffWs.length = 1 ∧ w1Ws.length = 1 ∧
   prodWs.length = accCap ∧ sumWs.length = accCap
+
+private theorem lfk_bn_lens_of_need (wws : List (BitVec 64)) {nVars accCap : Nat}
+    (hneed : 2 * (nVars * accCap) + 2 * nVars + 2 + 2 * accCap ≤ wws.length) :
+    let nvCap := nVars * accCap
+    LfkBnLens nVars accCap (wws.take nvCap) ((wws.drop nvCap).take nvCap)
+      ((wws.drop (2 * nvCap)).take nVars) ((wws.drop (2 * nvCap + nVars)).take nVars)
+      ((wws.drop (2 * nvCap + 2 * nVars)).take 1)
+      ((wws.drop (2 * nvCap + 2 * nVars + 1)).take 1)
+      ((wws.drop (2 * nvCap + 2 * nVars + 2)).take accCap)
+      ((wws.drop (2 * nvCap + 2 * nVars + 2 + accCap)).take accCap) := by
+  let nvCap := nVars * accCap
+  have h7 : 2 * nvCap + 2 * nVars + 2 + accCap + accCap ≤ wws.length := by
+    rw [Nat.add_assoc (2 * nvCap + 2 * nVars + 2), ← Nat.two_mul accCap]; exact hneed
+  have h6 := Nat.le_trans (Nat.le_add_right _ _) h7
+  have h5 : 2 * nvCap + 2 * nVars + 1 + 1 ≤ wws.length := Nat.le_trans (Nat.le_add_right _ _) h6
+  have h4 := Nat.le_trans (Nat.le_add_right _ _) h5
+  have h3 : 2 * nvCap + nVars + nVars ≤ wws.length := by
+    rw [Nat.add_assoc (2 * nvCap), ← Nat.two_mul nVars]
+    exact Nat.le_trans (Nat.le_add_right _ 1) h4
+  have h2 := Nat.le_trans (Nat.le_add_right _ _) h3
+  have h1 : nvCap + nvCap ≤ wws.length := by
+    rw [← Nat.two_mul nvCap]; exact Nat.le_trans (Nat.le_add_right _ nVars) h2
+  exact ⟨List.length_take_of_le (Nat.le_trans (Nat.le_add_right _ nvCap) h1),
+    take_drop_length _ _ _ h1, take_drop_length _ _ _ h2, take_drop_length _ _ _ h3,
+    take_drop_length _ _ _ h4, take_drop_length _ _ _ h5, take_drop_length _ _ _ h6,
+    take_drop_length _ _ _ h7⟩
 
 /-- Re-assemble the 9-piece `lfk_accum_bn` workspace into `array64 workPtr wws'`. -/
 private theorem lfk_bn_rework {probPtr certPtr workPtr : BitVec 64}
@@ -232,9 +252,7 @@ private theorem plen_nlen_join (workPtr : BitVec 64) (nvCap nVars : Nat)
   have hdr : (a ++ b).drop nVars = b := by rw [← ha, List.drop_left]
   have haddr : workPtr + BitVec.ofNat 64 (8 * (2 * nvCap)) + BitVec.ofNat 64 (8 * nVars) =
       workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + nVars)) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, ← Nat.add_mod, Nat.mul_add]
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_add]
   rw [htk, hdr, haddr] at hsp; exact hsp.symm
 
 private theorem list_replicate_add {α : Type} (a b : Nat) (x : α) :
@@ -536,92 +554,27 @@ private theorem lfk_bn_need_le {wlenW nVarsBv accCapBv : BitVec 64} {wwsLen : Na
     ((2 : BitVec 64) * (nVarsBv * accCapBv)).toNat = 2 * nvCap ∧
     ((2 : BitVec 64) * nVarsBv).toNat = 2 * nVarsBv.toNat ∧
     2 * nvCap + 2 * nVarsBv.toNat + 2 + 2 * accCapBv.toNat ≤ wwsLen := by
-  intro nvCap
-  have hnvCap_le : nvCap ≤ 0x100000 * 1026 := Nat.mul_le_mul hnv hcap
-  have hnvCap_lt : nvCap < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt hnvCap_le (by decide : 0x100000 * 1026 < 2 ^ 64)
-  have h2nvCap_lt : 2 * nvCap < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hnvCap_le)
-      (by decide : 2 * (0x100000 * 1026) < 2 ^ 64)
-  have h2nv_lt : 2 * nVarsBv.toNat < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hnv) (by decide : 2 * 0x100000 < 2 ^ 64)
-  have h2cap_lt : 2 * accCapBv.toNat < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hcap) (by decide : 2 * 1026 < 2 ^ 64)
-  have hsum_le : 2 * nvCap + 2 * nVarsBv.toNat + 2 + 2 * accCapBv.toNat ≤
-      2 * (0x100000 * 1026) + 2 * 0x100000 + 2 + 2 * 1026 :=
-    Nat.add_le_add
-      (Nat.add_le_add
-        (Nat.add_le_add (Nat.mul_le_mul_left 2 hnvCap_le) (Nat.mul_le_mul_left 2 hnv))
-        (Nat.le_refl 2))
-      (Nat.mul_le_mul_left 2 hcap)
-  have hsum_lt64 : 2 * nvCap + 2 * nVarsBv.toNat + 2 + 2 * accCapBv.toNat < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt hsum_le
-      (by decide : 2 * (0x100000 * 1026) + 2 * 0x100000 + 2 + 2 * 1026 < 2 ^ 64)
-  have h12_lt64 : 2 * nvCap + 2 * nVarsBv.toNat < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ 2) (Nat.le_add_right _ _)) hsum_lt64
-  have h123_lt64 : 2 * nvCap + 2 * nVarsBv.toNat + 2 < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hsum_lt64
-  have hnvCap_bv : (nVarsBv * accCapBv).toNat = nvCap := by
-    rw [BitVec.toNat_mul, Nat.mod_eq_of_lt hnvCap_lt]
-  have h2nvCap_bv : ((2 : BitVec 64) * (nVarsBv * accCapBv)).toNat = 2 * nvCap := by
-    rw [BitVec.toNat_mul, hnvCap_bv, show (2 : BitVec 64).toNat = 2 from rfl,
-      Nat.mod_eq_of_lt h2nvCap_lt]
-  have h2nv_eq : ((2 : BitVec 64) * nVarsBv).toNat = 2 * nVarsBv.toNat := bv64_mul2_toNat _ h2nv_lt
-  have h2cap_eq : ((2 : BitVec 64) * accCapBv).toNat = 2 * accCapBv.toNat :=
-    bv64_mul2_toNat _ h2cap_lt
-  have hsum_nat : ((2 : BitVec 64) * (nVarsBv * accCapBv) + (2 : BitVec 64) * nVarsBv + 2 +
-      (2 : BitVec 64) * accCapBv).toNat =
-      2 * nvCap + 2 * nVarsBv.toNat + 2 + 2 * accCapBv.toNat := by
-    have ha1_lt : ((2 : BitVec 64) * (nVarsBv * accCapBv)).toNat +
-        ((2 : BitVec 64) * nVarsBv).toNat < 2 ^ 64 := by
-      rw [h2nvCap_bv, h2nv_eq]; exact h12_lt64
-    have ha1 : ((2 : BitVec 64) * (nVarsBv * accCapBv) + (2 : BitVec 64) * nVarsBv).toNat =
-        2 * nvCap + 2 * nVarsBv.toNat := by
-      rw [bv_add_toNat_lt ha1_lt, h2nvCap_bv, h2nv_eq]
-    have ha2_lt : ((2 : BitVec 64) * (nVarsBv * accCapBv) + (2 : BitVec 64) * nVarsBv).toNat +
-        (2 : BitVec 64).toNat < 2 ^ 64 := by
-      rw [ha1, show (2 : BitVec 64).toNat = 2 from rfl]; exact h123_lt64
-    have ha2 : ((2 : BitVec 64) * (nVarsBv * accCapBv) + (2 : BitVec 64) * nVarsBv + 2).toNat =
-        2 * nvCap + 2 * nVarsBv.toNat + 2 := by
-      rw [bv_add_toNat_lt ha2_lt, ha1, show (2 : BitVec 64).toNat = 2 from rfl]
-    have ha3_lt : ((2 : BitVec 64) * (nVarsBv * accCapBv) + (2 : BitVec 64) * nVarsBv + 2).toNat +
-        ((2 : BitVec 64) * accCapBv).toNat < 2 ^ 64 := by
-      rw [ha2, h2cap_eq]; exact hsum_lt64
-    rw [bv_add_toNat_lt ha3_lt, ha2, h2cap_eq]
-  have hle : ((2 : BitVec 64) * (nVarsBv * accCapBv) + (2 : BitVec 64) * nVarsBv + 2 +
-      (2 : BitVec 64) * accCapBv).toNat ≤ wlenW.toNat := le_of_ult_false hneed_ok
-  rw [hsum_nat, hwl] at hle
-  exact ⟨hnvCap_bv, h2nvCap_bv, h2nv_eq, hle⟩
+  wnf_bv
 
 private theorem lfk_bn_dw_bits (dw : BitVec 64) :
     ((dw &&& 1#64) = 0#64 ∨ (dw &&& 1#64) = 1#64) ∧
     (dw >>> (1 : BitVec 64)).toNat < 2 ^ 63 := by
-  have hsh : (dw >>> (1 : BitVec 64)).toNat < 2 ^ 63 := by
-    change (dw >>> (1 : Nat)).toNat < 2 ^ 63
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le dw.isLt (by decide : 2 ^ 64 ≤ 2 ^ 63 * 2 ^ 1))
-  refine ⟨?_, hsh⟩
   have h1 : (dw &&& 1#64).toNat = dw.toNat % 2 := by
-    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide]
-    exact Nat.and_two_pow_sub_one_eq_mod _ 1
-  have hle1 : (dw &&& 1#64).toNat ≤ 1 := by
-    rw [h1]; exact Nat.le_of_lt_succ (Nat.mod_lt _ (by decide : 0 < 2))
-  rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hle1 with h0 | h1'
-  · exact Or.inl (BitVec.eq_of_toNat_eq h0)
-  · exact Or.inr (BitVec.eq_of_toNat_eq h1')
+    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  refine ⟨(Nat.mod_two_eq_zero_or_one dw.toNat).imp (fun h => BitVec.eq_of_toNat_eq (h1.trans h))
+    (fun h => BitVec.eq_of_toNat_eq (h1.trans h)), ?_⟩
+  rw [LeanQbe.T.FC.Wnf.toNat_ushiftRight_bv]
+  exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le dw.isLt (by decide : 2 ^ 64 ≤ 2 ^ 63 * 2 ^ 1))
 
 private theorem lfk_bn_guard_bounds {maxLimbsBv accCapBv : BitVec 64}
     (hac1 : accCapBv = maxLimbsBv + 2#64)
-    (hml_nz : maxLimbsBv ≠ 0#64)
+    (_hml_nz : maxLimbsBv ≠ 0#64)
     (hml_le : BitVec.ult (1024 : BitVec 64) maxLimbsBv = false) :
     2 ≤ accCapBv.toNat ∧ accCapBv.toNat ≤ 1026 := by
-  have hml_pos : 0 < maxLimbsBv.toNat :=
-    Nat.pos_of_ne_zero (fun h0 => hml_nz (BitVec.eq_of_toNat_eq h0))
-  have hml_le' : maxLimbsBv.toNat ≤ 1024 := le_of_ult_false hml_le
-  have hfit : maxLimbsBv.toNat + 2 < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.add_le_add_right hml_le' 2) (by decide : 1024 + 2 < 2 ^ 64)
-  rw [hac1, bv_add_imm2_toNat hfit]
-  exact ⟨Nat.le_add_left 2 maxLimbsBv.toNat, Nat.add_le_add_right hml_le' 2⟩
+  have hle := le_of_ult_false hml_le
+  have hadd : accCapBv.toNat = maxLimbsBv.toNat + 2 := by rw [hac1]; wnf_omega
+  rw [hadd]; exact ⟨Nat.le_add_left 2 _, Nat.add_le_add_right hle 2⟩
 
 private def LfkBnLoopInv (probPtr certPtr workPtr : BitVec 64)
     (pws cws tail0 : List (BitVec 64)) (R : Mem 64 → Prop)
@@ -743,31 +696,23 @@ private theorem lfk_bn_weight_post_flnz {probPtr certPtr clenW workPtr accCapBv 
   let nvCap := nVars * accCapBv.toNat
   let w1Ptr := workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + 2 * nVars + 1))
   let tailPtr := workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + 2 * nVars + 2 + 2 * accCapBv.toNat))
-  have hcfit64 : cws.length < 2 ^ 64 := Nat.lt_trans hcfit (by decide : 2 ^ 58 < 2 ^ 64)
   let dw := cws[cIdx.toNat]'hc_lt
   let wneg := dw &&& 1#64
   let wlimbs := dw >>> (1 : BitVec 64)
   obtain ⟨hwneg01, hwl_lt63⟩ := lfk_bn_dw_bits dw
-  have hwl_cap : wlimbs.toNat + 1 ≤ accCapBv.toNat := by
-    have h1 : (wlimbs + 1).toNat ≤ accCapBv.toNat := hcap_le
-    rwa [bv_add1_toNat (Nat.lt_trans (Nat.add_lt_add_right hwl_lt63 1)
-      (by decide : 2 ^ 63 + 1 < 2 ^ 64))] at h1
+  have hwl_cap : wlimbs.toNat + 1 ≤ accCapBv.toNat :=
+    bv64_add1_lt hwl_lt63 (by decide) ▸ hcap_le
   have hc1 : (cIdx + 1).toNat = cIdx.toNat + 1 :=
-    bv_add1_toNat (Nat.lt_of_le_of_lt hc_lt hcfit64)
-  have hwl_fit : cIdx.toNat + 1 + wlimbs.toNat ≤ cws.length := by
-    have hc1_le : cIdx.toNat + 1 ≤ cws.length := hc_lt
-    have h1 : wlimbs.toNat ≤ (clenW - (cIdx + 1)).toNat := hrem_le
-    rw [bv64_sub_toNat _ _ (by rw [hcl, hc1]; exact hc1_le), hcl, hc1] at h1
-    have hadd := Nat.add_le_add_left h1 (cIdx.toNat + 1)
-    rwa [Nat.add_sub_cancel' hc1_le] at hadd
+    bv64_add1_lt hc_lt (Nat.lt_trans hcfit (by decide))
+  have hwl_fit : cIdx.toNat + 1 + wlimbs.toNat ≤ cws.length :=
+    bv64_sub_le_fit hcl hcfit hc_lt hrem_le
   have hptr_w : certPtr + (cIdx + 1) * 8 =
-      certPtr + BitVec.ofNat 64 (8 * (cIdx.toNat + 1)) :=
-    addr_mul8 certPtr (cIdx + 1) (cIdx.toNat + 1) hc1
+      certPtr + BitVec.ofNat 64 (8 * (cIdx.toNat + 1)) := addr_add1_mul8 certPtr cIdx
   let wSlice := (cws.drop (cIdx.toNat + 1)).take wlimbs.toNat
   have hwsl_len : wSlice.length = wlimbs.toNat :=
     take_drop_length cws (cIdx.toNat + 1) wlimbs.toNat hwl_fit
-  have hc_next : (cIdx + 1 + wlimbs).toNat = cIdx.toNat + 1 + wlimbs.toNat := by
-    rw [bv_add_toNat_lt (by rw [hc1]; exact Nat.lt_of_le_of_lt hwl_fit hcfit64), hc1]
+  have hc_next : (cIdx + 1 + wlimbs).toNat = cIdx.toNat + 1 + wlimbs.toNat :=
+    bv64_add2_eq hc1 rfl (Nat.lt_of_le_of_lt hwl_fit (Nat.lt_trans hcfit (by decide)))
   exact ⟨w1Ws', wSlice,
     array64 certPtr (cws.take (cIdx.toNat + 1)) ⋆
     array64 (certPtr + BitVec.ofNat 64 (8 * (cIdx.toNat + 1 + wlimbs.toNat)))
@@ -813,9 +758,8 @@ private theorem lfk_accum_bn_read_weight_fl0 {Γ : Env} {Q : Post [i64]} {X : XP
               Expr.jump Js.fst (Arg.var ps.fst, ()))
             (Expr.jump Js.fst (Arg.var ld, ()))) ml := by
   have h2h_lt : 2 + h.toNat < cws.length := by omega
-  have h2h_fit : (2 : BitVec 64).toNat + h.toNat < 2 ^ 64 := by
-    rw [show (2 : BitVec 64).toNat = 2 from rfl]
-    exact Nat.lt_trans h2h_lt (Nat.lt_trans hcfit (by decide : 2 ^ 58 < 2 ^ 64))
+  have h2h_fit : (2 : BitVec 64).toNat + h.toNat < 2 ^ 64 :=
+    Nat.lt_trans h2h_lt (Nat.lt_trans hcfit (by decide))
   let wraw := cws[2 + h.toNat]'h2h_lt
   let wneg := wraw >>> (63 : BitVec 64)
   have hwneg01 : wneg = 0#64 ∨ wneg = 1#64 := bv_shr63_eq wraw
@@ -952,7 +896,7 @@ private theorem lfk_accum_bn_hyp_call_step {Γ : Env}
     meta_pack_hi nVarsBv accCapBv hnv32 hcap32
   have hptr_t : probPtr + (pIdx + 1) * 8 =
       probPtr + BitVec.ofNat 64 (8 * (pIdx.toNat + 1)) :=
-    addr_mul8 probPtr (pIdx + 1) (pIdx.toNat + 1) hp1_nat
+    addr_add1_mul8 probPtr pIdx
   let termsSlice := (pws.drop (pIdx.toNat + 1)).take (2 * ntBv.toNat)
   have hts_len : termsSlice.length = 2 * ntBv.toNat :=
     take_drop_length pws (pIdx.toNat + 1) (2 * ntBv.toNat) hnt_fit
@@ -1013,14 +957,11 @@ private theorem lfk_accum_bn_hyp_call_step {Γ : Env}
     decodeHyps_append_one pws h.toNat 2 hs pIdx.toNat hdec hp_lt hk_dec
       (by rw [← hnt_nat]; exact hnt_fit)
   dsimp only at hdec'; rw [← hnt_nat] at hdec'
-  have hh1 : (h + 1).toNat = h.toNat + 1 := bv_add1_toNat
-    (Nat.lt_of_le_of_lt hh_lt' (Nat.lt_of_le_of_lt hnhLe (by decide : 0x100000 < 2 ^ 64)))
-  have hp_next : (pIdx + 1 + 2 * ntBv).toNat =
-      pIdx.toNat + 1 + 2 * ntBv.toNat := by
-    rw [bv_add_toNat_lt (by
-      rw [hp1_nat, h2nt_nat]
-      exact Nat.lt_of_le_of_lt hnt_fit (Nat.lt_trans hpfit (by decide : 2 ^ 58 < 2 ^ 64))),
-      hp1_nat, h2nt_nat]
+  have hh1 : (h + 1).toNat = h.toNat + 1 :=
+    bv64_add1_lt hh_lt' (Nat.lt_of_le_of_lt hnhLe (by decide))
+  have hp_next : (pIdx + 1 + 2 * ntBv).toNat = pIdx.toNat + 1 + 2 * ntBv.toNat :=
+    bv64_add2_eq hp1_nat h2nt_nat
+      (Nat.lt_of_le_of_lt hnt_fit (Nat.lt_trans hpfit (by decide)))
   obtain ⟨hvars', hnn', hst1', hacc'⟩ :=
     lfk_farkas_inv_step (hhsl.trans hwsl.symm) hkind_nat hklt hkeq rfl hvars hnn hst1
       (fun v hv => (hacc v hv).2.2) hnn_cur hst'1 hv_cur (fun v hv => (ha_cur v hv).2.2)
@@ -1084,13 +1025,10 @@ private theorem lfk_accum_bn_wp (Γ : Env)
   let nHypsBv := (pws[1]'hp1_lt) &&& (4294967295 : BitVec 64)
   let maxLimbsBv := (cws[0]'hc0_lt) >>> (32 : BitVec 64)
   let flagsBv := cws[1]'hc1_lt
-  have hnv_nat : nVarsBv.toNat = (pws.getD 0 0#64).toNat / 2 ^ 32 := by
-    change ((pws[0]'hp0_lt) >>> (32 : Nat)).toNat = _
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, lfk_getElem_getD0]
-  have hnh_nat : nHypsBv.toNat = (pws.getD 1 0#64).toNat % 2 ^ 32 := by
-    simp only [nHypsBv, lfk_getElem_getD0, BitVec.toNat_and,
-      show (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 by decide]
-    exact Nat.and_two_pow_sub_one_eq_mod _ 32
+  have hnv_nat : nVarsBv.toNat = (pws.getD 0 0#64).toNat / 2 ^ 32 :=
+    (bv64_shr32_toNat _).trans (by rw [lfk_getElem_getD0])
+  have hnh_nat : nHypsBv.toNat = (pws.getD 1 0#64).toNat % 2 ^ 32 :=
+    (bv64_and_u32_toNat _).trans (by rw [lfk_getElem_getD0])
   unfold Func.wp lfk_accum_bn_body
   frecipe lfk_load_imm probPtr 0 hp0_lt hm
   frecipe lfk_load_imm probPtr 1 hp1_lt hm
@@ -1108,9 +1046,8 @@ private theorem lfk_accum_bn_wp (Γ : Env)
       fbranch hneed_bad hneed_ok_nat
       · c0_hsteps; exact hQ 0#64 wws mem rfl hm (fun h => absurd h (by decide))
       have hneed_ok : BitVec.ult wlenW ((2 : BitVec 64) * (nVarsBv * accCapBv) +
-          (2 : BitVec 64) * nVarsBv + 2 + (2 : BitVec 64) * accCapBv) = false := by
-        rw [BitVec.ult_eq_decide]
-        exact decide_eq_false (Nat.not_lt_of_ge hneed_ok_nat)
+          (2 : BitVec 64) * nVarsBv + 2 + (2 : BitVec 64) * accCapBv) = false :=
+        BitVec.ult_eq_decide ▸ decide_eq_false (Nat.not_lt_of_ge hneed_ok_nat)
       let nvCap := nVarsBv.toNat * accCapBv.toNat
       have hnv_pos' : 0 < nVarsBv.toNat := by rw [hnv_nat]; exact hnvPos
       have hnv_le_nv : nVarsBv.toNat ≤ 0x100000 := by rw [hnv_nat]; exact hnvLe
@@ -1118,27 +1055,7 @@ private theorem lfk_accum_bn_wp (Γ : Env)
       obtain ⟨hnvCap_bv, h2nvCap_bv, h2nv_eq, hneed_le⟩ :=
         lfk_bn_need_le (nVarsBv := nVarsBv) (accCapBv := accCapBv) hwl hnv_le_nv hcapLe hneed_ok
       have hnv_fit : 2 * nVarsBv.toNat < 2 ^ 58 :=
-        Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hnv_le_nv)
-          (by decide : 2 * 0x100000 < 2 ^ 58)
-      have hl7 : 2 * nvCap + 2 * nVarsBv.toNat + 2 + accCapBv.toNat + accCapBv.toNat ≤
-          wws.length := by
-        rw [Nat.add_assoc (2 * nvCap + 2 * nVarsBv.toNat + 2) accCapBv.toNat accCapBv.toNat,
-          ← Nat.two_mul accCapBv.toNat]
-        exact hneed_le
-      have hl6 : 2 * nvCap + 2 * nVarsBv.toNat + 2 + accCapBv.toNat ≤ wws.length :=
-        Nat.le_trans (Nat.le_add_right _ _) hl7
-      have hl5 : 2 * nvCap + 2 * nVarsBv.toNat + 1 + 1 ≤ wws.length :=
-        Nat.le_trans (Nat.le_add_right _ _) hl6
-      have hl4 : 2 * nvCap + 2 * nVarsBv.toNat + 1 ≤ wws.length :=
-        Nat.le_trans (Nat.le_add_right _ _) hl5
-      have hl3 : 2 * nvCap + nVarsBv.toNat + nVarsBv.toNat ≤ wws.length := by
-        rw [Nat.add_assoc (2 * nvCap) nVarsBv.toNat nVarsBv.toNat, ← Nat.two_mul nVarsBv.toNat]
-        exact Nat.le_trans (Nat.le_add_right _ 1) hl4
-      have hl2 : 2 * nvCap + nVarsBv.toNat ≤ wws.length :=
-        Nat.le_trans (Nat.le_add_right _ _) hl3
-      have hl1 : nvCap + nvCap ≤ wws.length := by
-        rw [← Nat.two_mul nvCap]; exact Nat.le_trans (Nat.le_add_right _ nVarsBv.toNat) hl2
-      have hl0 : nvCap ≤ wws.length := Nat.le_trans (Nat.le_add_right _ nvCap) hl1
+        Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hnv_le_nv) (by decide)
       let pos0 := wws.take nvCap; let neg0 := (wws.drop nvCap).take nvCap
       let plen0 := (wws.drop (2 * nvCap)).take nVarsBv.toNat
       let nlen0 := (wws.drop (2 * nvCap + nVarsBv.toNat)).take nVarsBv.toNat
@@ -1149,16 +1066,7 @@ private theorem lfk_accum_bn_wp (Γ : Env)
         accCapBv.toNat
       let tail0 := wws.drop (2 * nvCap + 2 * nVarsBv.toNat + 2 + 2 * accCapBv.toNat)
       have hlen0 : LfkBnLens nVarsBv.toNat accCapBv.toNat
-          pos0 neg0 plen0 nlen0 coeff0 w10 prod0 sum0 :=
-        ⟨List.length_take_of_le hl0,
-         take_drop_length wws nvCap nvCap hl1,
-         take_drop_length wws (2 * nvCap) nVarsBv.toNat hl2,
-         take_drop_length wws (2 * nvCap + nVarsBv.toNat) nVarsBv.toNat hl3,
-         take_drop_length wws (2 * nvCap + 2 * nVarsBv.toNat) 1 hl4,
-         take_drop_length wws (2 * nvCap + 2 * nVarsBv.toNat + 1) 1 hl5,
-         take_drop_length wws (2 * nvCap + 2 * nVarsBv.toNat + 2) accCapBv.toNat hl6,
-         take_drop_length wws (2 * nvCap + 2 * nVarsBv.toNat + 2 + accCapBv.toNat)
-           accCapBv.toNat hl7⟩
+          pos0 neg0 plen0 nlen0 coeff0 w10 prod0 sum0 := lfk_bn_lens_of_need wws hneed_le
       have htail0l : tail0.length =
           wws.length - (2 * nvCap + 2 * nVarsBv.toNat + 2 + 2 * accCapBv.toNat) :=
         List.length_drop
@@ -1166,22 +1074,11 @@ private theorem lfk_accum_bn_wp (Γ : Env)
       let w1Ptr := workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + 2 * nVarsBv.toNat + 1))
       let tailPtr :=
         workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + 2 * nVarsBv.toNat + 2 + 2 * accCapBv.toNat))
-      have h2nvCap_lt58 : 2 * nvCap < 2 ^ 58 :=
-        Nat.lt_of_le_of_lt
-          (Nat.le_trans (Nat.le_add_right _ (2 * nVarsBv.toNat))
-            (Nat.le_trans (Nat.le_add_right _ 1) hl4))
-          hwfit
-      have hsum_nv_lt58 : 2 * nvCap + 2 * nVarsBv.toNat < 2 ^ 58 :=
-        Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ 1) hl4) hwfit
       have ha_plen : workPtr + (2 : BitVec 64) * (nVarsBv * accCapBv) * 8 = plenPtr :=
         addr_mul8 workPtr _ (2 * nvCap) h2nvCap_bv
       have ha_w1 : workPtr + (2 : BitVec 64) * (nVarsBv * accCapBv) * 8 +
-          (2 : BitVec 64) * nVarsBv * 8 + (1 : BitVec 64) * 8 = w1Ptr := by
-        rw [ha_plen,
-          addr_mul8_add workPtr (2 * nvCap) ((2 : BitVec 64) * nVarsBv) (2 * nVarsBv.toNat)
-            h2nvCap_lt58 h2nv_eq hnv_fit,
-          addr_mul8_add workPtr (2 * nvCap + 2 * nVarsBv.toNat) 1 1
-            hsum_nv_lt58 rfl (by decide : 1 < 2 ^ 58)]
+          (2 : BitVec 64) * nVarsBv * 8 + (1 : BitVec 64) * 8 = w1Ptr :=
+        lfk_w1_addr workPtr h2nvCap_bv h2nv_eq
       have hpn0_len : (plen0 ++ nlen0).length = 2 * nVarsBv.toNat := by
         rw [List.length_append, hlen0.2.2.1, hlen0.2.2.2.1, Nat.two_mul]
       c0_hsteps_nogrp
@@ -1211,7 +1108,7 @@ private theorem lfk_accum_bn_wp (Γ : Env)
               hlen0.2.2.2.2.1 hlen0.2.2.2.2.2.1 hlen0.2.2.2.2.2.2.1 hlen0.2.2.2.2.2.2.2 hm0))
         (fun J (h, pIdx, cIdx, hasStrict, ()) ml hi ih => ?_)
       clear hm hm0 hm0_raw hpn0_len hlen0 pos0 neg0 plen0 nlen0 coeff0 w10 prod0 sum0
-        hl0 hl1 hl2 hl3 hl4 hl5 hl6 hl7 plenPtr tailPtr ha_plen h2nvCap_lt58 hsum_nv_lt58
+        plenPtr tailPtr ha_plen
       change BitVec 64 at h pIdx cIdx hasStrict
       rcases hi with ⟨posWs', negWs', plenWs', nlenWs', coeffWs', w1Ws', prodWs', sumWs',
         hs, ws, hhl, hpl', hcl', hls', hml, hdec, hhsl, hwsl, hvars, hnn, hst01, hst1, hacc⟩
@@ -1236,12 +1133,10 @@ private theorem lfk_accum_bn_wp (Γ : Env)
         clear hml_p
         frecipe lfk_err hkind_bad hkind_le hFml
         frecipe lfk_err hnt_bad hnt_le hFml
-        have hkind_ok : BitVec.ult 2 kindBv = false := by
-          rw [BitVec.ult_eq_decide]
-          exact decide_eq_false (Nat.not_lt_of_ge hkind_le)
-        have hnt_ok : BitVec.ult (plenW - (pIdx + 1)) (2 * ntBv) = false := by
-          rw [BitVec.ult_eq_decide]
-          exact decide_eq_false (Nat.not_lt_of_ge hnt_le)
+        have hkind_ok : BitVec.ult 2 kindBv = false :=
+          BitVec.ult_eq_decide ▸ decide_eq_false (Nat.not_lt_of_ge hkind_le)
+        have hnt_ok : BitVec.ult (plenW - (pIdx + 1)) (2 * ntBv) = false :=
+          BitVec.ult_eq_decide ▸ decide_eq_false (Nat.not_lt_of_ge hnt_le)
         obtain ⟨hkind_nat, hnt_nat, hkind_le2, _, hp1_nat, h2nt_nat, hnt_fit, _, _, _,
           _⟩ := lfk_hyp_hdr_bounds hpl hpfit hp_lt hkind_ok hnt_ok
         c0_hsteps_nogrp
@@ -1348,9 +1243,8 @@ private theorem lfk_accum_bn_wp (Γ : Env)
         fbranch hml_hi hml_le'
         · c0_hsteps; exact hQ 0#64 wws mem rfl hm (fun h => absurd h (by decide))
         c0_hsteps
-        have hml_le : BitVec.ult (1024 : BitVec 64) maxLimbsBv = false := by
-          rw [BitVec.ult_eq_decide]
-          exact decide_eq_false (Nat.not_lt_of_ge hml_le')
+        have hml_le : BitVec.ult (1024 : BitVec 64) maxLimbsBv = false :=
+          BitVec.ult_eq_decide ▸ decide_eq_false (Nat.not_lt_of_ge hml_le')
         exact hJguard () mem ⟨rfl, lfk_bn_guard_bounds (hac1 hfl_nz) hml_nz hml_le⟩
       · c0_hsteps
         exact hJguard () mem ⟨rfl, by rw [hac0 hfl0]; decide, by rw [hac0 hfl0]; decide⟩
@@ -1410,13 +1304,10 @@ private theorem lfk_check_words_wp (Γ : Env)
   have hc1_lt : 1 < cws.length := Nat.lt_of_lt_of_le Nat.one_lt_two hc2
   let nVarsBv := (pws[0]'hp0_lt) >>> (32 : BitVec 64)
   let nHypsBv := (pws[1]'hp1_lt) &&& (4294967295 : BitVec 64)
-  have hnv_nat : nVarsBv.toNat = (pws.getD 0 0#64).toNat / 2 ^ 32 := by
-    change ((pws[0]'hp0_lt) >>> (32 : Nat)).toNat = _
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, lfk_getElem_getD0]
-  have hnh_nat : nHypsBv.toNat = (pws.getD 1 0#64).toNat % 2 ^ 32 := by
-    simp only [nHypsBv, lfk_getElem_getD0, BitVec.toNat_and,
-      show (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 by decide]
-    exact Nat.and_two_pow_sub_one_eq_mod _ 32
+  have hnv_nat : nVarsBv.toNat = (pws.getD 0 0#64).toNat / 2 ^ 32 :=
+    (bv64_shr32_toNat _).trans (by rw [lfk_getElem_getD0])
+  have hnh_nat : nHypsBv.toNat = (pws.getD 1 0#64).toNat % 2 ^ 32 :=
+    (bv64_and_u32_toNat _).trans (by rw [lfk_getElem_getD0])
   frecipe lfk_load_imm probPtr 0 hp0_lt hm
   frecipe lfk_err hmagic_bad _hmagic_ok hret0
   frecipe lfk_load_imm probPtr 1 hp1_lt hm
@@ -1429,14 +1320,11 @@ private theorem lfk_check_words_wp (Γ : Env)
   frecipe lfk_load_imm certPtr 0 hc0_lt hm
   frecipe lfk_err hch_bad _hch_ok hret0
   frecipe lfk_load_imm certPtr 1 hc1_lt hm
-  have hnv_pos : 0 < nVarsBv.toNat :=
-    Nat.pos_of_ne_zero (fun h0 => hnv_nz (BitVec.eq_of_toNat_eq h0))
+  have hnv_pos : 0 < nVarsBv.toNat := bv64_pos_of_ne0 hnv_nz
   fbranch hfl0 hfl_nz
   · frecipe lfk_err hcl_bad hcl_eq hret0
-    have hnh_lt64 : 2 + nHypsBv.toNat < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (Nat.add_le_add_left hnh_le 2) (by decide : 2 + 0x100000 < 2 ^ 64)
-    have hcl_nat : cws.length = 2 + (pws.getD 1 0#64).toNat % 2 ^ 32 := by
-      rw [← hcl, congrArg BitVec.toNat hcl_eq, bv_add2_toNat hnh_lt64, hnh_nat]
+    have hcl_nat : cws.length = 2 + (pws.getD 1 0#64).toNat % 2 ^ 32 :=
+      hcl.symm.trans ((bv64_add_two_eq hcl_eq hnh_le).trans (congrArg (2 + ·) hnh_nat))
     frecipe lfk_call hI128 lfkAccumI128Spec
     refine ⟨pws, cws, wws, R, hm, hpl, hcl, hwl, hp2, hc2, hpfit, hcfit,
       hwfit, hnv_nat ▸ hnv_pos, hnv_nat ▸ hnv_le, hnh_nat ▸ hnh_le, hcl_nat,
@@ -1477,14 +1365,10 @@ public theorem lfk_check_bytes_wp (Γ : Env)
   obtain ⟨pws, hpws, hpbEq⟩ := exists_words (pb.length / 8) pb h8pn.symm
   obtain ⟨cws, hcws, hcbEq⟩ := exists_words (cb.length / 8) cb h8cn.symm
   obtain ⟨wws, hwws, hwbEq⟩ := exists_words wn (wb.take (8 * wn)) hwn_tk
-  have hpws_lt58 : pws.length < 2 ^ 58 := by
-    rw [hpws]; exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le hpb (by decide : 2 ^ 60 ≤ 2 ^ 58 * 8))
-  have hcws_lt58 : cws.length < 2 ^ 58 := by
-    rw [hcws]; exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le hcb (by decide : 2 ^ 60 ≤ 2 ^ 58 * 8))
-  have hwws_lt58 : wws.length < 2 ^ 58 := by
-    rw [hwws]; exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le hwb (by decide : 2 ^ 60 ≤ 2 ^ 58 * 8))
-  have hwb_lt64 : wb.length ≤ 2 ^ 64 :=
-    Nat.le_of_lt (Nat.lt_trans hwb (by decide : 2 ^ 60 < 2 ^ 64))
+  have hpws_lt58 : pws.length < 2 ^ 58 := hpws ▸ div8_lt58 hpb
+  have hcws_lt58 : cws.length < 2 ^ 58 := hcws ▸ div8_lt58 hcb
+  have hwws_lt58 : wws.length < 2 ^ 58 := hwws ▸ div8_lt58 hwb
+  have hwb_lt64 : wb.length ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_trans hwb (by decide))
   have hm_sp := hm
   rw [Common.bytes_split_at workPtr wb (8 * wn) h8wn_le hwb_lt64] at hm_sp
   have hm' : (array64 probPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr wws ⋆
@@ -1493,16 +1377,11 @@ public theorem lfk_check_bytes_wp (Γ : Env)
       array64_eq_bytes certPtr cws (mul8_le_2p64 hcws_lt58),
       array64_eq_bytes workPtr wws (mul8_le_2p64 hwws_lt58), hpbEq, hcbEq, hwbEq]
     fperm hm_sp
-  have hdiv8 : ∀ (bv : BitVec 64) (n : Nat),
-      bv.toNat = n → (bv >>> (3 : BitVec 64)).toNat = n / 8 :=
-    fun bv n h => by
-      change (bv >>> (3 : Nat)).toNat = n / 2 ^ 3
-      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, h]
   frecipe lfk_call hWords lfkCheckWordsSpec
   refine ⟨pws, cws, wws, _, hm',
-    (hdiv8 probLen pb.length hpl).trans hpws.symm,
-    (hdiv8 certLen cb.length hcl).trans hcws.symm,
-    (hdiv8 workLen wb.length hwl).trans hwws.symm,
+    (bv64_shr3_toNat hpl).trans hpws.symm,
+    (bv64_shr3_toNat hcl).trans hcws.symm,
+    (bv64_shr3_toNat hwl).trans hwws.symm,
     hpws_lt58, hcws_lt58, hwws_lt58,
     fun rc wws' m' hwl'_raw hm_out hrc => ?_⟩
   have hwl' : wws'.length = wn := hwl'_raw.trans hwws
