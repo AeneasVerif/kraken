@@ -107,7 +107,6 @@ public section
 
 theorem fn0_u32 : modWordFnWordsU32 fn0_csrBridge = true := rfl
 theorem fn1_u32 : modWordFnWordsU32 fn1_irqBank = true := rfl
-set_option maxHeartbeats 800000 in
 theorem fn2_u32 : modWordFnWordsU32 fn2_irqCluster = true := rfl
 theorem fn3_u32 : modWordFnWordsU32 fn3_mailbox = true := rfl
 theorem fn4_u32 : modWordFnWordsU32 fn4_ticktimer = true := rfl
