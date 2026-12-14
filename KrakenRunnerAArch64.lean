@@ -125,6 +125,7 @@ instance : Gen BarrierOp := ⟨gen_ctors% BarrierOp⟩
 -- Bit positions, bitfield bounds and condition flags are in 0..63.
 instance : Gen Nat := ⟨oneOf #[nextNat 16, nextNat 32, nextNat 64]⟩
 instance : Gen Int64 := ⟨genInt64 #[3, 6, 8, 12, 16, 32, 64]⟩
+instance : Gen (BitVec 16) := ⟨BitVec.ofNat 16 <$> nextNat 65536⟩
 instance : Gen ConstExpr := ⟨.int64 <$> gen⟩
 
 instance : Gen ImmExpr := ⟨gen_ctors% ImmExpr⟩

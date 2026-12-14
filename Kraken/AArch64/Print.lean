@@ -204,6 +204,8 @@ def operation {w} (op : Operation w) : String :=
   | .DMB op => s!"dmb {op}"
   | .DSB op => s!"dsb {op}"
   | .ISB => "isb"
+  | .BRK imm => s!"brk #{imm.toNat}"
+  | .UDF imm => s!"udf #{imm.toNat}"
 
 def instr (i : Instr) : String := operation i.operation
 

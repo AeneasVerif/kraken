@@ -152,3 +152,16 @@ example [Kraken.WellFormedLayout nopExecProg] :
   exact Eventually.done _ ⟨rfl, rfl⟩
 
 end nop_and_align
+
+/-! `brk` raises a Breakpoint Instruction exception carrying its immediate, and `udf` an Undefined
+Instruction exception. -/
+
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Operation.interp (w := .W64) (.BRK 0x3e8) ⟨0, 4⟩ {} (fun st => .done ⟨st, 4⟩) (fun a st => .done ⟨st, a⟩)) with
+  | .breakpoint imm => imm == 0x3e8#16
+  | _ => false
+
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Operation.interp (w := .W64) (.UDF 0) ⟨0, 4⟩ {} (fun st => .done ⟨st, 4⟩) (fun a st => .done ⟨st, a⟩)) with
+  | .invalid_opcode => true
+  | _ => false

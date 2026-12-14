@@ -1369,6 +1369,27 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| nop ⸩
 
+-- Test: BRK and UDF with their 16-bit immediates
+theorem test_brk_udf :
+  ⸨prog|
+    brk #0x3e8
+    udf #0
+    udf 65535
+  ⸩ = [Directive.instr ⟨.W64, .BRK 1000⟩, .instr ⟨.W64, .UDF 0⟩, .instr ⟨.W64, .UDF 65535⟩] := rfl
+
+/-- error: brk immediate 65536 out of range [0, 65535] -/
+#guard_msgs in
+#check ⸨prog| brk #65536 ⸩
+
+/-- info: ⸨prog|
+  brk #1000⸩ : List Directive -/
+#guard_msgs (whitespace := lax) in
+#check ([.instr ⟨.W64, .BRK 1000⟩] : List Directive)
+
+-- An antiquoted immediate is a `BitVec 16`, so it cannot leave the range either.
+theorem test_brk_antiquot (i : BitVec 16) :
+  ⸨prog| brk #❰ i ❱ ⸩ = [Directive.instr ⟨.W64, .BRK i⟩] := rfl
+
 -- Test: Label definition with instruction on a single line
 /--
 info: ⸨prog|

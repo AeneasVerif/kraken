@@ -690,6 +690,14 @@ def elabImmNat (stx : TSyntax `aarch64_imm) (check : Nat → Except String Unit 
   ofExcept (check n)
   return toExpr n
 
+/-- Elaborate an `aarch64_imm` into an `Expr` of type `BitVec n`, checking that a concrete value fits
+    in `n` bits (`what` names the immediate in the error). -/
+def elabImmBitVec (n : Nat) (what : String) (stx : TSyntax `aarch64_imm) : TermElabM Expr := withRef stx do
+  if let `(aarch64_imm| #❰ $t ❱) := stx then return ← elabAntiquot t (mkApp (mkConst ``BitVec) (toExpr n))
+  let v ← evalImmNat stx
+  ofExcept (checkRange s!"{what} immediate" v (0...=2^n-1))
+  return toExpr (BitVec.ofNat n v)
+
 /-- Elaborate an `aarch64_imm` into an `Expr` of type `Int64`, validating concrete values with `check`. -/
 def elabImm64 (stx : TSyntax `aarch64_imm) (check : Int64 → Except String Unit := fun _ => .ok ()) :
     TermElabM Expr := withRef stx do
@@ -1731,6 +1739,12 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     mkInstr (mkApp (mkConst ``Operation.DSB) (← elabBarrierOp op))
   | `(aarch64_instr| isb) =>
     mkClosedInstr .ISB
+  | `(aarch64_instr| brk $i:aarch64_imm) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.BRK) (← elabImmBitVec 16 "brk" i))
+  | `(aarch64_instr| udf $i:aarch64_imm) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.UDF) (← elabImmBitVec 16 "udf" i))
   | _ => throwError "invalid instruction syntax"
 where
   /-- A 64-bit instruction without operands to infer widths from. -/

@@ -518,6 +518,10 @@ inductive Operation : RegWidth → Type
   | DMB (op : BarrierOp) : Operation .W64
   | DSB (op : BarrierOp) : Operation .W64
   | ISB : Operation .W64
+  --
+  -- Exception generation.
+  | BRK (imm : BitVec 16) : Operation .W64
+  | UDF (imm : BitVec 16) : Operation .W64
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 structure Instr where

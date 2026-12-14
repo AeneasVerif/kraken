@@ -497,6 +497,10 @@ syntax withPosition(&"prfm" ppSpace lineEq aarch64_prfop ", " lineEq aarch64_mem
 syntax withPosition(&"dmb" ppSpace lineEq aarch64_barrier) : aarch64_instr
 syntax withPosition(&"dsb" ppSpace lineEq aarch64_barrier) : aarch64_instr
 syntax &"isb" : aarch64_instr
+/-- Breakpoint: generates a Breakpoint Instruction exception (`#imm16`). -/
+syntax withPosition(&"brk" ppSpace lineEq aarch64_imm) : aarch64_instr
+/-- Permanently undefined: generates an Undefined Instruction exception (`#imm16`). -/
+syntax withPosition(&"udf" ppSpace lineEq aarch64_imm) : aarch64_instr
 
 /-- AArch64 directive (label declaration, instruction, alignment, nop directive, or Lean term antiquotation). -/
 declare_syntax_cat aarch64_directive (behavior := both)

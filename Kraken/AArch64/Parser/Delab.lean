@@ -212,6 +212,14 @@ def delabImmNat : DelabM (TSyntax `aarch64_imm) := do
     let t ← delab
     annotateStx (← `(aarch64_imm| #❰ $t ❱))
 
+/-- Delaborate a `BitVec n` expression into an `aarch64_imm`, falling back to `#❰t❱` for open terms. -/
+def delabImmBitVec : DelabM (TSyntax `aarch64_imm) := do
+  if let some ⟨_, v⟩ ← getBitVecValue? (← getExpr) then
+    annotateStx (← mkImmInt v.toNat)
+  else
+    let t ← delab
+    annotateStx (← `(aarch64_imm| #❰ $t ❱))
+
 /-- Delaborate an `Int64` expression into an `aarch64_imm`, falling back to `#❰t❱` for open terms. -/
 def delabImm64 : DelabM (TSyntax `aarch64_imm) := do
   if let some i := evalInt64? (← getExpr) then
@@ -847,7 +855,7 @@ private def delabLogicBitOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_in
   | Operation.MOVN _ _ _ shiftExpr => delabMovw "n" w? shiftExpr
   | _ => failure
 
-/-- Delaborate a conditional, addressing, branch or `nop` `Operation` constructor. -/
+/-- Delaborate a conditional, addressing, branch or miscellaneous `Operation` constructor. -/
 private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_instr) := do
   match_expr ← getExpr with
   -- Conditional select & compare
@@ -929,6 +937,12 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
   | Operation.ISB =>
     unless w? == some .W64 do failure
     `(aarch64_instr| isb)
+  | Operation.BRK _ =>
+    let i ← withNaryArg 0 delabImmBitVec
+    `(aarch64_instr| brk $i:aarch64_imm)
+  | Operation.UDF _ =>
+    let i ← withNaryArg 0 delabImmBitVec
+    `(aarch64_instr| udf $i:aarch64_imm)
   | _ => failure
 
 /-- Delaborate an `Operation w` inside `Instr.mk w op` into an `aarch64_instr`. -/
