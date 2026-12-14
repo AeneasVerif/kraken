@@ -25,7 +25,7 @@ namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.BRep.Build.StepExport
 
-set_option maxRecDepth 2048 in
+set_option maxRecDepth 2048 in -- preflight: allow-maxhb: seg_cert! for 1-fn STEP emitter shard
 open scoped LeanQbe.T in
 seg_cert! cert03 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice3
   (hints := hints3) (ext := ext3) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
