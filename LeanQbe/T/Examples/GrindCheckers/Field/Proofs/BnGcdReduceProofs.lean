@@ -15,7 +15,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proofs for `frat_bn_gcd`, `frat_bn_reduce_and_store`, and `frat_bn_swap_num_den`
@@ -43,6 +42,26 @@ open LeanQbe.T.Examples.GrindCheckers.Field.Wire
 open LeanQbe.T.Examples.GrindCheckers.Field.Spec
 
 open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC
+
+private theorem bv8_mul_99 : (8 : BitVec 64) * 99 = 792#64 := by decide
+private theorem bv8_mul_100 : (8 : BitVec 64) * 100 = 800#64 := by decide
+private theorem bv8_mul_200 : (8 : BitVec 64) * 200 = 1600#64 := by decide
+private theorem bv8_mul_300 : (8 : BitVec 64) * 300 = 2400#64 := by decide
+private theorem bv8_mul_400 : (8 : BitVec 64) * 400 = 3200#64 := by decide
+private theorem bv8_mul_500 : (8 : BitVec 64) * 500 = 4000#64 := by decide
+private theorem bv8_mul_700 : (8 : BitVec 64) * 700 = 5600#64 := by decide
+private theorem bv8_mul_800 : (8 : BitVec 64) * 800 = 6400#64 := by decide
+
+local fc_simp_set! bnScrOffSimp := [
+  bv8_mul_99, bv8_mul_100, bv8_mul_200, bv8_mul_300,
+  bv8_mul_400, bv8_mul_500, bv8_mul_700, bv8_mul_800
+]
+
+local fc_recipe! wp_jnz_cmp (op) := "
+  refine wp_step_cmp_i64 .$op ?_; rw [wp_jnz]; constructor
+"
+
 /-! ## 1. `Arg`-Generic Call Combinators & Pure List/Limb Helpers -/
 
 private theorem limbLenNat_zero_iff (n : Nat) : limbLenNat n = 0 ↔ n = 0 := by
@@ -119,6 +138,23 @@ public theorem frat_bn_copy_call_wp {Γ : Env} (hCallee : Γ.Has "bn_copy" bnCop
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy" (dst, src, n, ()) k) m :=
   ⟨fun r m' => wp Γ Q X (k r) m', X, hCallee _ m _ _ ⟨dstXs, srcXs, R, hd, hs, hm, hk⟩,
     fun _ _ h => h, fun _ _ _ _ h => h⟩
+
+private theorem frat_bn_copy_step_wp {Γ : Env} (hCallee : Γ.Has "bn_copy" bnCopySpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost}
+    {dst src n : Arg Val i64} {k : Tup Val [] → Expr Val Cont rs} {m : Mem 64}
+    (dstXs srcXs : List (BitVec 64)) {R : Mem 64 → Prop} {kLen : Nat}
+    (hn : n.val.toNat = kLen)
+    (hd : kLen ≤ dstXs.length) (hs : kLen ≤ srcXs.length)
+    (hm : (array64 dst.val dstXs ⋆ array64 src.val srcXs ⋆ R) m)
+    (hk : ∀ dst' m',
+      dst'.length = dstXs.length →
+      dst'.take kLen = srcXs.take kLen →
+      (array64 dst.val dst' ⋆ array64 src.val srcXs ⋆ R) m' →
+      wp Γ Q X (k ()) m') :
+    wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy" (dst, src, n, ()) k) m :=
+  frat_bn_copy_call_wp hCallee dstXs srcXs (hn ▸ hd) (hn ▸ hs) hm fun m' hm' =>
+    hk (srcXs.take kLen ++ dstXs.drop kLen) m'
+      (list_take_drop_len hs hd) (list_take_drop_take hs) (hn ▸ hm')
 
 private theorem frat_bn_divmod_call_wp {Γ : Env} (hCallee : Γ.Has "bn_divmod" bnDivModSpec)
     {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -527,64 +563,38 @@ public theorem frat_bn_swap_num_den_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCo
   refine wp_load_imm 1 h1lt hmHdr ?_
   refine wp_load_imm 2 h2lt hmHdr ?_
   refine wp_step_add_i64 ?_
-  apply frat_bn_copy_call_wp hCopy tmpXs num
+  apply frat_bn_copy_step_wp hCopy tmpXs num (kLen := slotXs[1]!.toNat)
     (R := array64 slotPtr hdr ⋆ array64 (slotPtr + 408#64) den ⋆ R)
-    (by dsimp only [Arg.val]; rw [hhdr1]; exact le_len_of_le100 (le100_of_le48 hnLe) htmp)
-    (by dsimp only [Arg.val]; rw [hhdr1]; exact le_len_of_le48 hnLe hnumL)
+    (by dsimp only [Arg.val]; rw [hhdr1])
+    (le_len_of_le100 (le100_of_le48 hnLe) htmp) (le_len_of_le48 hnLe hnumL)
     (by dsimp only [Arg.val]
-        change (array64 tmpPtr tmpXs ⋆ array64 (slotPtr + 24#64) num ⋆
-          (array64 slotPtr hdr ⋆ array64 (slotPtr + 408#64) den ⋆ R)) m
-        fperm hmHdr)
-  intro m1 hm1
-  dsimp only [Arg.val] at hm1 ⊢
-  change (array64 tmpPtr _ ⋆ array64 (slotPtr + 24#64) num ⋆
-    (array64 slotPtr hdr ⋆ array64 (slotPtr + 408#64) den ⋆ R)) m1 at hm1
-  rw [hhdr1] at hm1
-  obtain ⟨tmp1, htmp1Def⟩ : ∃ l, l = num.take slotXs[1]!.toNat ++ tmpXs.drop slotXs[1]!.toNat :=
-    ⟨_, rfl⟩
-  rw [← htmp1Def] at hm1
-  have htmp1L : tmp1.length = 100 := by
-    rw [htmp1Def, list_take_drop_len (le_len_of_le48 hnLe hnumL)
-      (le_len_of_le100 (le100_of_le48 hnLe) htmp), htmp]
+        change (array64 tmpPtr tmpXs ⋆ array64 (slotPtr + 24#64) num ⋆ _) m; fperm hmHdr)
+  intro tmp1 m1 htmp1L htmp1Tk hm1
+  dsimp only [Arg.val] at hm1
+  change (array64 tmpPtr tmp1 ⋆ array64 (slotPtr + 24#64) num ⋆ _) m1 at hm1
+  have htmp1L' : tmp1.length = 100 := htmp1L.trans htmp
   refine wp_step_add_i64 ?_; refine wp_step_add_i64 ?_
-  apply frat_bn_copy_call_wp hCopy num den
+  apply frat_bn_copy_step_wp hCopy num den (kLen := slotXs[2]!.toNat)
     (R := array64 slotPtr hdr ⋆ array64 tmpPtr tmp1 ⋆ R)
-    (by dsimp only [Arg.val]; rw [hhdr2]; exact le_len_of_le48 hdLe hnumL)
-    (by dsimp only [Arg.val]; rw [hhdr2]; exact le_len_of_le48 hdLe hdenL)
+    (by dsimp only [Arg.val]; rw [hhdr2])
+    (le_len_of_le48 hdLe hnumL) (le_len_of_le48 hdLe hdenL)
     (by dsimp only [Arg.val]
-        change (array64 (slotPtr + 24#64) num ⋆ array64 (slotPtr + 408#64) den ⋆
-          (array64 slotPtr hdr ⋆ array64 tmpPtr tmp1 ⋆ R)) m1
-        fperm hm1)
-  intro m2 hm2
-  dsimp only [Arg.val] at hm2 ⊢
-  change (array64 (slotPtr + 24#64) _ ⋆ array64 (slotPtr + 408#64) den ⋆
-    (array64 slotPtr hdr ⋆ array64 tmpPtr tmp1 ⋆ R)) m2 at hm2
-  rw [hhdr2] at hm2
-  obtain ⟨num1, hnum1Def⟩ : ∃ l, l = den.take slotXs[2]!.toNat ++ num.drop slotXs[2]!.toNat :=
-    ⟨_, rfl⟩
-  rw [← hnum1Def] at hm2
-  have hnum1L : num1.length = 48 := by
-    rw [hnum1Def, list_take_drop_len (le_len_of_le48 hdLe hdenL) (le_len_of_le48 hdLe hnumL), hnumL]
+        change (array64 (slotPtr + 24#64) num ⋆ array64 (slotPtr + 408#64) den ⋆ _) m1; fperm hm1)
+  intro num1 m2 hnum1L hnum1Tk hm2
+  dsimp only [Arg.val] at hm2
+  change (array64 (slotPtr + 24#64) num1 ⋆ array64 (slotPtr + 408#64) den ⋆ _) m2 at hm2
+  have hnum1L' : num1.length = 48 := hnum1L.trans hnumL
   refine wp_step_add_i64 ?_
-  apply frat_bn_copy_call_wp hCopy den tmp1
+  apply frat_bn_copy_step_wp hCopy den tmp1 (kLen := slotXs[1]!.toNat)
     (R := array64 slotPtr hdr ⋆ array64 (slotPtr + 24#64) num1 ⋆ R)
-    (by dsimp only [Arg.val]; rw [hhdr1]; exact le_len_of_le48 hnLe hdenL)
-    (by dsimp only [Arg.val]; rw [hhdr1]; exact le_len_of_le100 (le100_of_le48 hnLe) htmp1L)
+    (by dsimp only [Arg.val]; rw [hhdr1])
+    (le_len_of_le48 hnLe hdenL) (le_len_of_le100 (le100_of_le48 hnLe) htmp1L')
     (by dsimp only [Arg.val]
-        change (array64 (slotPtr + 408#64) den ⋆ array64 tmpPtr tmp1 ⋆
-          (array64 slotPtr hdr ⋆ array64 (slotPtr + 24#64) num1 ⋆ R)) m2
-        fperm hm2)
-  intro m3 hm3
-  dsimp only [Arg.val] at hm3 ⊢
-  change (array64 (slotPtr + 408#64) _ ⋆ array64 tmpPtr tmp1 ⋆
-    (array64 slotPtr hdr ⋆ array64 (slotPtr + 24#64) num1 ⋆ R)) m3 at hm3
-  rw [hhdr1] at hm3
-  obtain ⟨den1, hden1Def⟩ : ∃ l, l = tmp1.take slotXs[1]!.toNat ++ den.drop slotXs[1]!.toNat :=
-    ⟨_, rfl⟩
-  rw [← hden1Def] at hm3
-  have hden1L : den1.length = 48 := by
-    rw [hden1Def, list_take_drop_len (le_len_of_le100 (le100_of_le48 hnLe) htmp1L)
-      (le_len_of_le48 hnLe hdenL), hdenL]
+        change (array64 (slotPtr + 408#64) den ⋆ array64 tmpPtr tmp1 ⋆ _) m2; fperm hm2)
+  intro den1 m3 hden1L hden1Tk hm3
+  dsimp only [Arg.val] at hm3
+  change (array64 (slotPtr + 408#64) den1 ⋆ array64 tmpPtr tmp1 ⋆ _) m3 at hm3
+  have hden1L' : den1.length = 48 := hden1L.trans hdenL
   have hm3Hdr : (array64 slotPtr hdr ⋆
       (array64 (slotPtr + 24#64) num1 ⋆ array64 (slotPtr + 408#64) den1 ⋆
         array64 tmpPtr tmp1 ⋆ R)) m3 := (by fperm hm3)
@@ -595,17 +605,16 @@ public theorem frat_bn_swap_num_den_wp (Γ : Env) (hCopy : Γ.Has "bn_copy" bnCo
   rw [wp_ret]
   rw [hhdr1, hhdr2, list_len3_set12 hhL, hg0] at hm5
   have hj := bnSlot_join3 slotPtr [slotXs[0]!, slotXs[2]!, slotXs[1]!] num1 den1
-    rfl hnum1L hden1L
+    rfl hnum1L' hden1L'
   have hmFin : (array64 slotPtr ([slotXs[0]!, slotXs[2]!, slotXs[1]!] ++ num1 ++ den1) ⋆
       array64 tmpPtr tmp1 ⋆ R) m5 := by
     rw [← hj.2]; fperm hm5
-  refine hQ _ tmp1 m5 htmp1L ?_ hmFin
-  have hnum1_tk : num1.take slotXs[2]!.toNat = slotXs.extract 51 (51 + slotXs[2]!.toNat) := by
-    rw [hnum1Def, list_take_drop_take (le_len_of_le48 hdLe hdenL), hdenTk _ hdLe]
-  have hden1_tk : den1.take slotXs[1]!.toNat = slotXs.extract 3 (3 + slotXs[1]!.toNat) := by
-    rw [hden1Def, list_take_drop_take (le_len_of_le100 (le100_of_le48 hnLe) htmp1L),
-      htmp1Def, list_take_drop_take (le_len_of_le48 hnLe hnumL), hnumTk _ hnLe]
-  refine bnSlotInv_of_parts hnum1L hden1L hdLe hn1 hnLe ?_ ?_ ?_ (by rwa [hden1_tk]) ?_
+  refine hQ _ tmp1 m5 htmp1L' ?_ hmFin
+  have hnum1_tk : num1.take slotXs[2]!.toNat = slotXs.extract 51 (51 + slotXs[2]!.toNat) :=
+    hnum1Tk.trans (hdenTk _ hdLe)
+  have hden1_tk : den1.take slotXs[1]!.toNat = slotXs.extract 3 (3 + slotXs[1]!.toNat) :=
+    (hden1Tk.trans htmp1Tk).trans (hnumTk _ hnLe)
+  refine bnSlotInv_of_parts hnum1L' hden1L' hdLe hn1 hnLe ?_ ?_ ?_ (by rwa [hden1_tk]) ?_
   · rw [hnum1_tk]; exact hllD
   · rw [hden1_tk]; exact hllN
   · rw [hnum1_tk]; exact hsInv.elim Or.inl (fun h => Or.inr ⟨h.1, hdPos⟩)
@@ -785,28 +794,23 @@ private theorem frat_bn_gcd_loop_wp {Γ : Env}
       Jbrk (naF, nbF, ()) mF := by
     intro naF nbF gaF gbF qF rF mF hgaFL hgbFL hqFL hrFL hnaFEq hnaF100 hgaFV hmF
     apply hJbrk (naF, nbF, ()) mF
-    apply frat_bn_copy_call_wp hCopy g0 gaF
+    apply frat_bn_copy_step_wp hCopy g0 gaF (kLen := naF.toNat)
       (R := array64 (scrBase + 4000#64) gbF ⋆ array64 (scrBase + 4800#64) qF ⋆
         array64 (scrBase + 5600#64) rF ⋆ Rab)
-      (by dsimp only [Arg.val]; exact le_len_of_le100 hnaF100 hgL)
-      (by dsimp only [Arg.val]; exact le_len_of_le100 hnaF100 hgaFL)
+      rfl (le_len_of_le100 hnaF100 hgL) (le_len_of_le100 hnaF100 hgaFL)
       (by dsimp only [Arg.val]; rw [hRfix] at hmF; fperm hmF)
-    intro mOut hmOut
+    intro gOut mOut hgOutL hgOutTk hmOut
     rw [wp_ret]
     dsimp only [Arg.val] at hmOut ⊢
-    obtain ⟨gOut, hgOutDef⟩ : ∃ l, l = gaF.take naF.toNat ++ g0.drop naF.toNat := ⟨_, rfl⟩
-    rw [← hgOutDef] at hmOut
-    have hgOutL : gOut.length = 100 := by
-      rw [hgOutDef, list_take_drop_len (le_len_of_le100 hnaF100 hgaFL)
-        (le_len_of_le100 hnaF100 hgL), hgL]
     have hnaF_bv : naF = BitVec.ofNat 64 (limbLenNat gVal) := by
       apply BitVec.eq_of_toNat_eq
       rw [hnaFEq, bv64_toNat_le100 (hnaFEq ▸ hnaF100)]
     change Q (naF, ()) mOut
     rw [hnaF_bv]
-    refine hQ gaF gbF qF rF gOut mOut ⟨hgaFL, hgbFL, hqFL, hrFL, hgOutL⟩ (hnaFEq ▸ hnaF100) ?_ ?_
+    refine hQ gaF gbF qF rF gOut mOut ⟨hgaFL, hgbFL, hqFL, hrFL, hgOutL.trans hgL⟩
+      (hnaFEq ▸ hnaF100) ?_ ?_
     · change limbsVal (gOut.take (limbLenNat gVal)) = gVal
-      rw [← hnaFEq, hgOutDef, list_take_drop_take (le_len_of_le100 hnaF100 hgaFL), hnaFEq, hgaFV]
+      rw [← hnaFEq, hgOutTk, hnaFEq, hgaFV]
     · unfold bnGcdScrMem; rw [hRab] at hmOut; fperm hmOut
   let Inv : Nat → Tup Val [i64, i64] → Mem 64 → Prop :=
     fun bCur ⟨naC, nbC, ⟨⟩⟩ mL =>
@@ -827,9 +831,7 @@ private theorem frat_bn_gcd_loop_wp {Γ : Env}
     dsimp only [Blocks.get_here]
     have hnbCPos : 0 < nbC.toNat := hnbCEq ▸ (limbLenNat_pos_iff bCur).mpr hbCPos
     have hnaCPos : 0 < naC.toNat := hnaCEq ▸ (limbLenNat_pos_iff aCur).mpr haCPos
-    refine wp_step_cmp_i64 .ugt ?_
-    rw [wp_jnz]
-    constructor
+    frecipe wp_jnz_cmp ugt
     · intro _
       intro ⟨Jdiv, ⟨⟩⟩ ⟨hJdiv, _⟩
       dsimp only
@@ -872,25 +874,18 @@ private theorem frat_bn_gcd_loop_wp {Γ : Env}
         have hremTake : limbsVal (rC1.take (limbLenNat (aCur % bCur))) = aCur % bCur := by
           rw [← htl_rem, ← hremV, ← hnbCEq]
           exact limbsVal_trimLenLoop rC1 nbC.toNat (le_len_of_le100 hnbC100 hrC1L')
-        apply frat_bn_copy_call_wp hCopy gaC gbC
+        apply frat_bn_copy_step_wp hCopy gaC gbC (kLen := nbC.toNat)
           (R := array64 (scrBase + 4800#64) qC1 ⋆ array64 (scrBase + 5600#64) rC1 ⋆ Rfix)
-          (by dsimp only [Arg.val]; exact le_len_of_le100 hnbC100 hgaCL)
-          (by dsimp only [Arg.val]; exact le_len_of_le100 hnbC100 hgbCL)
+          rfl (le_len_of_le100 hnbC100 hgaCL) (le_len_of_le100 hnbC100 hgbCL)
           (by dsimp only [Arg.val]; fperm hmL1)
-        intro mL2 hmL2
+        intro gaNext mL2 hgaNL hgaNTk hmL2
         dsimp only [Arg.val] at hmL2
-        obtain ⟨gaNext, hgaNDef⟩ : ∃ l, l = gbC.take nbC.toNat ++ gaC.drop nbC.toNat := ⟨_, rfl⟩
-        rw [← hgaNDef] at hmL2
-        have hgaNextL : gaNext.length = 100 := by
-          rw [hgaNDef, list_take_drop_len (le_len_of_le100 hnbC100 hgbCL)
-            (le_len_of_le100 hnbC100 hgaCL), hgaCL]
+        have hgaNextL : gaNext.length = 100 := hgaNL.trans hgaCL
         have hgaNextV : limbsVal (gaNext.take (limbLenNat bCur)) = bCur := by
-          rw [hgaNDef, ← hnbCEq, list_take_drop_take (le_len_of_le100 hnbC100 hgbCL), hnbCEq, hgbCV]
+          rw [← hnbCEq, hgaNTk, hnbCEq, hgbCV]
         have hgcdNext : Nat.gcd bCur (aCur % bCur) = gVal := by
           rw [Nat.gcd_comm, ← Nat.gcd_rec, Nat.gcd_comm]; exact hgcdC
-        refine wp_step_cmp_i64 .eq ?_
-        rw [wp_jnz]
-        constructor
+        frecipe wp_jnz_cmp eq
         · intro hnr0B
           rw [wp_jump]
           dsimp only [Arg.val, CmpOp.evalBits] at hnr0B
@@ -909,40 +904,26 @@ private theorem frat_bn_gcd_loop_wp {Γ : Env}
             have hne := of_decide_eq_false hnrNzB
             rw [htl_rem] at hne
             exact (limbLenNat_pos_iff _).mp (pos_of_bv64_ne_zero hne)
-          apply frat_bn_copy_call_wp hCopy gbC rC1
+          apply frat_bn_copy_step_wp hCopy gbC rC1 (kLen := limbLenNat (aCur % bCur))
             (R := array64 (scrBase + 3200#64) gaNext ⋆ array64 (scrBase + 4800#64) qC1 ⋆ Rfix)
-            (by dsimp only [Arg.val]; rw [hnr_to]; exact le_len_of_le100 hrem100 hgbCL)
-            (by dsimp only [Arg.val]; rw [hnr_to]; exact le_len_of_le100 hrem100 hrC1L')
+            (by dsimp only [Arg.val]; exact hnr_to)
+            (le_len_of_le100 hrem100 hgbCL) (le_len_of_le100 hrem100 hrC1L')
             (by dsimp only [Arg.val]; fperm hmL2)
-          intro mL3 hmL3
+          intro gbNext mL3 hgbNL hgbNTk hmL3
           rw [wp_jump]
           dsimp only [Arg.val] at hmL3
-          rw [hnr_to] at hmL3
-          obtain ⟨gbNext, hgbNDef⟩ :
-              ∃ l, l = rC1.take (limbLenNat (aCur % bCur)) ++
-                gbC.drop (limbLenNat (aCur % bCur)) := ⟨_, rfl⟩
-          rw [← hgbNDef] at hmL3
-          have hgbNextL : gbNext.length = 100 := by
-            rw [hgbNDef, list_take_drop_len (le_len_of_le100 hrem100 hrC1L')
-              (le_len_of_le100 hrem100 hgbCL), hgbCL]
-          have hgbNextV : limbsVal (gbNext.take (limbLenNat (aCur % bCur))) = aCur % bCur := by
-            rw [hgbNDef, list_take_drop_take (le_len_of_le100 hrem100 hrC1L'), hremTake]
           exact hIH (aCur % bCur)
             (nbC, BitVec.ofNat 64 (trimLenLoop rC1 nbC.toNat), ()) mL3
             (Nat.mod_lt aCur hbCPos)
-            ⟨bCur, gaNext, gbNext, qC1, rC1, hbCPos, hremPos, hgaNextL, hgbNextL,
+            ⟨bCur, gaNext, gbNext, qC1, rC1, hbCPos, hremPos, hgaNextL, hgbNL.trans hgbCL,
               hqC1L', hrC1L', hnbCEq, hnr_to, hnbC100, hnr_to.symm ▸ hrem100,
-              hgaNextV, hgbNextV, hgcdNext, (by fperm hmL3)⟩
-      refine wp_step_cmp_i64 .eq ?_
-      rw [wp_jnz]
-      constructor
+              hgaNextV, by rw [hgbNTk, hremTake], hgcdNext, (by fperm hmL3)⟩
+      frecipe wp_jnz_cmp eq
       · intro hna1B
         dsimp only [Arg.val, CmpOp.evalBits] at hna1B
         have hna1 : naC.toNat = 1 := by
           have h := of_decide_eq_true hna1B; subst h; rfl
-        refine wp_step_cmp_i64 .eq ?_
-        rw [wp_jnz]
-        constructor
+        frecipe wp_jnz_cmp eq
         · intro hnb1B
           dsimp only [Arg.val, CmpOp.evalBits] at hnb1B
           have hnb1 : nbC.toNat = 1 := by
@@ -998,7 +979,9 @@ public theorem frat_bn_gcd_wp (Γ : Env)
       array64 (scrBase + 4000#64) gb0 ⋆ array64 (scrBase + 6400#64) g0 ⋆ Rqr) m := by
     unfold bnGcdScrMem at hm; rw [hRqr]; fperm hm
   dsimp only [Func.wp, frat_bn_gcd, frat_bn_gcd_body]
-  c0_hstraight
+  sym =>
+    fsteps_nogrp
+    tactic => {
   apply frat_bn_trim_call_wp hTrim aXs
     (R := array64 b bXs ⋆ array64 (scrBase + 3200#64) ga0 ⋆
       array64 (scrBase + 4000#64) gb0 ⋆ array64 (scrBase + 6400#64) g0 ⋆ Rqr)
@@ -1025,83 +1008,54 @@ public theorem frat_bn_gcd_wp (Γ : Env)
   have htnb_to : (BitVec.ofNat 64 tnb).toNat = tnb := bv64_toNat_le100 htnb100
   have ha_take : limbsVal (aXs.take tna) = aVal := limbsVal_trimLenLoop aXs na0.toNat hnaL
   have hb_take : limbsVal (bXs.take tnb) = bVal := limbsVal_trimLenLoop bXs nb0.toNat hnbL
-  have hsb400 : @HAdd.hAdd (Val i64) (Val i64) (Val i64) _ scrBase ((8 : BitVec 64) * 400) =
-      (scrBase : BitVec 64) + 3200#64 := by
-    change (scrBase : BitVec 64) + (8 : BitVec 64) * 400 = _
-    rw [show (8 : BitVec 64) * 400 = 3200#64 by decide]
-  have hsb500 : @HAdd.hAdd (Val i64) (Val i64) (Val i64) _ scrBase ((8 : BitVec 64) * 500) =
-      (scrBase : BitVec 64) + 4000#64 := by
-    change (scrBase : BitVec 64) + (8 : BitVec 64) * 500 = _
-    rw [show (8 : BitVec 64) * 500 = 4000#64 by decide]
-  have hsb800 : @HAdd.hAdd (Val i64) (Val i64) (Val i64) _ scrBase ((8 : BitVec 64) * 800) =
-      (scrBase : BitVec 64) + 6400#64 := by
-    change (scrBase : BitVec 64) + (8 : BitVec 64) * 800 = _
-    rw [show (8 : BitVec 64) * 800 = 6400#64 by decide]
-  refine wp_step_cmp_i64 .eq ?_
-  rw [wp_jnz]
-  constructor
+  frecipe wp_jnz_cmp eq
   · intro hna0B
     dsimp only [Arg.val, CmpOp.evalBits] at hna0B
     have htna0 : tna = 0 := eq_zero_of_bv64_eq_zero htna100 (of_decide_eq_true hna0B)
     have haVal0 : aVal = 0 := (limbLenNat_zero_iff aVal).mp (htna_eq ▸ htna0)
     have hgEq : gVal = bVal := by dsimp only [gVal]; rw [haVal0, Nat.gcd_zero_left]
-    apply frat_bn_copy_call_wp hCopy g0 bXs
+    apply frat_bn_copy_step_wp hCopy g0 bXs (kLen := tnb)
       (R := array64 a aXs ⋆ array64 (scrBase + 3200#64) ga0 ⋆
         array64 (scrBase + 4000#64) gb0 ⋆ Rqr)
-      (by dsimp only [Arg.val]; rw [show trimLenLoop bXs nb0.toNat = tnb from rfl, htnb_to]
-          exact le_len_of_le100 htnb100 hgL)
-      (by dsimp only [Arg.val]; rw [show trimLenLoop bXs nb0.toNat = tnb from rfl, htnb_to]
-          exact htnbB)
-      (by dsimp only [Arg.val]; rw [hsb800]; fperm hmS)
-    intro m1 hm1
+      (by dsimp only [Arg.val]; exact htnb_to) (le_len_of_le100 htnb100 hgL) htnbB
+      (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; fperm hmS)
+    intro g1 m1 hg1L hg1Tk hm1
     rw [wp_ret]
     dsimp only [Arg.val] at hm1 ⊢
-    rw [hsb800, show trimLenLoop bXs nb0.toNat = tnb from rfl, htnb_to] at hm1
-    obtain ⟨g1, hg1Def⟩ : ∃ l, l = bXs.take tnb ++ g0.drop tnb := ⟨_, rfl⟩
-    rw [← hg1Def] at hm1
-    have hg1L : g1.length = 100 := by
-      rw [hg1Def, list_take_drop_len htnbB (le_len_of_le100 htnb100 hgL), hgL]
+    fsimp [bnScrOffSimp] at hm1
     have hgl : limbLenNat gVal = tnb := by rw [hgEq, ← htnb_eq]
     change Q (BitVec.ofNat 64 tnb, ()) m1
     rw [← hgl]
-    refine hQ ga0 gb0 q0 r0 g1 m1 ⟨hgaL, hgbL, hqL, hrL, hg1L⟩ (hgl.symm ▸ htnb100) ?_ ?_
+    refine hQ ga0 gb0 q0 r0 g1 m1 ⟨hgaL, hgbL, hqL, hrL, hg1L.trans hgL⟩ (hgl.symm ▸ htnb100) ?_ ?_
     · change limbsVal (g1.take (limbLenNat gVal)) = gVal
-      rw [hgl, hg1Def, list_take_drop_take htnbB, hb_take, hgEq]
+      rw [hgl, hg1Tk, hb_take, hgEq]
     · unfold bnGcdScrMem; rw [hRqr] at hm1; fperm hm1
   · intro hnaNzB
     dsimp only [Arg.val, CmpOp.evalBits] at hnaNzB
     have htnaPos : 0 < tna := pos_of_bv64_ne_zero (of_decide_eq_false hnaNzB)
     have haPos : 0 < aVal := (limbLenNat_pos_iff aVal).mp (htna_eq ▸ htnaPos)
-    refine wp_step_cmp_i64 .eq ?_
-    rw [wp_jnz]
-    constructor
+    frecipe wp_jnz_cmp eq
     · intro hnb0B
       dsimp only [Arg.val, CmpOp.evalBits] at hnb0B
       have htnb0 : tnb = 0 := eq_zero_of_bv64_eq_zero htnb100 (of_decide_eq_true hnb0B)
       have hbVal0 : bVal = 0 := (limbLenNat_zero_iff bVal).mp (htnb_eq ▸ htnb0)
       have hgEq : gVal = aVal := by dsimp only [gVal]; rw [hbVal0, Nat.gcd_zero_right]
-      apply frat_bn_copy_call_wp hCopy g0 aXs
+      apply frat_bn_copy_step_wp hCopy g0 aXs (kLen := tna)
         (R := array64 b bXs ⋆ array64 (scrBase + 3200#64) ga0 ⋆
           array64 (scrBase + 4000#64) gb0 ⋆ Rqr)
-        (by dsimp only [Arg.val]; rw [show trimLenLoop aXs na0.toNat = tna from rfl, htna_to]
-            exact le_len_of_le100 htna100 hgL)
-        (by dsimp only [Arg.val]; rw [show trimLenLoop aXs na0.toNat = tna from rfl, htna_to]
-            exact htnaA)
-        (by dsimp only [Arg.val]; rw [hsb800]; fperm hmS)
-      intro m1 hm1
+        (by dsimp only [Arg.val]; exact htna_to) (le_len_of_le100 htna100 hgL) htnaA
+        (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; fperm hmS)
+      intro g1 m1 hg1L hg1Tk hm1
       rw [wp_ret]
       dsimp only [Arg.val] at hm1 ⊢
-      rw [hsb800, show trimLenLoop aXs na0.toNat = tna from rfl, htna_to] at hm1
-      obtain ⟨g1, hg1Def⟩ : ∃ l, l = aXs.take tna ++ g0.drop tna := ⟨_, rfl⟩
-      rw [← hg1Def] at hm1
-      have hg1L : g1.length = 100 := by
-        rw [hg1Def, list_take_drop_len htnaA (le_len_of_le100 htna100 hgL), hgL]
+      fsimp [bnScrOffSimp] at hm1
       have hgl : limbLenNat gVal = tna := by rw [hgEq, ← htna_eq]
       change Q (BitVec.ofNat 64 tna, ()) m1
       rw [← hgl]
-      refine hQ ga0 gb0 q0 r0 g1 m1 ⟨hgaL, hgbL, hqL, hrL, hg1L⟩ (hgl.symm ▸ htna100) ?_ ?_
+      refine hQ ga0 gb0 q0 r0 g1 m1 ⟨hgaL, hgbL, hqL, hrL, hg1L.trans hgL⟩
+        (hgl.symm ▸ htna100) ?_ ?_
       · change limbsVal (g1.take (limbLenNat gVal)) = gVal
-        rw [hgl, hg1Def, list_take_drop_take htnaA, ha_take, hgEq]
+        rw [hgl, hg1Tk, ha_take, hgEq]
       · unfold bnGcdScrMem; rw [hRqr] at hm1; fperm hm1
     · intro hnbNzB
       dsimp only [Arg.val, CmpOp.evalBits] at hnbNzB
@@ -1111,52 +1065,31 @@ public theorem frat_bn_gcd_wp (Γ : Env)
       dsimp only
       have hMainPath : Jmain () m := by
         apply hJmain () m
-        apply frat_bn_copy_call_wp hCopy ga0 aXs
+        apply frat_bn_copy_step_wp hCopy ga0 aXs (kLen := tna)
           (R := array64 b bXs ⋆ array64 (scrBase + 4000#64) gb0 ⋆
             array64 (scrBase + 6400#64) g0 ⋆ Rqr)
-          (by dsimp only [Arg.val]; rw [show trimLenLoop aXs na0.toNat = tna from rfl, htna_to]
-              exact le_len_of_le100 htna100 hgaL)
-          (by dsimp only [Arg.val]; rw [show trimLenLoop aXs na0.toNat = tna from rfl, htna_to]
-              exact htnaA)
-          (by dsimp only [Arg.val]; rw [hsb400]; fperm hmS)
-        intro m1 hm1
+          (by dsimp only [Arg.val]; exact htna_to) (le_len_of_le100 htna100 hgaL) htnaA
+          (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; fperm hmS)
+        intro gaInit m1 hgaIL hgaITk hm1
         dsimp only [Arg.val] at hm1
-        rw [hsb400, show trimLenLoop aXs na0.toNat = tna from rfl, htna_to] at hm1
-        obtain ⟨gaInit, hgaIDef⟩ : ∃ l, l = aXs.take tna ++ ga0.drop tna := ⟨_, rfl⟩
-        rw [← hgaIDef] at hm1
-        have hgaInitL : gaInit.length = 100 := by
-          rw [hgaIDef, list_take_drop_len htnaA (le_len_of_le100 htna100 hgaL), hgaL]
-        have hgaInitV : limbsVal (gaInit.take tna) = aVal := by
-          rw [hgaIDef, list_take_drop_take htnaA, ha_take]
-        apply frat_bn_copy_call_wp hCopy gb0 bXs
+        fsimp [bnScrOffSimp] at hm1
+        apply frat_bn_copy_step_wp hCopy gb0 bXs (kLen := tnb)
           (R := array64 a aXs ⋆ array64 (scrBase + 3200#64) gaInit ⋆
             array64 (scrBase + 6400#64) g0 ⋆ Rqr)
-          (by dsimp only [Arg.val]; rw [show trimLenLoop bXs nb0.toNat = tnb from rfl, htnb_to]
-              exact le_len_of_le100 htnb100 hgbL)
-          (by dsimp only [Arg.val]; rw [show trimLenLoop bXs nb0.toNat = tnb from rfl, htnb_to]
-              exact htnbB)
-          (by dsimp only [Arg.val]; rw [hsb500]; fperm hm1)
-        intro m2 hm2
+          (by dsimp only [Arg.val]; exact htnb_to) (le_len_of_le100 htnb100 hgbL) htnbB
+          (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; fperm hm1)
+        intro gbInit m2 hgbIL hgbITk hm2
         dsimp only [Arg.val] at hm2
-        rw [hsb500, show trimLenLoop bXs nb0.toNat = tnb from rfl, htnb_to] at hm2
-        obtain ⟨gbInit, hgbIDef⟩ : ∃ l, l = bXs.take tnb ++ gb0.drop tnb := ⟨_, rfl⟩
-        rw [← hgbIDef] at hm2
-        have hgbInitL : gbInit.length = 100 := by
-          rw [hgbIDef, list_take_drop_len htnbB (le_len_of_le100 htnb100 hgbL), hgbL]
-        have hgbInitV : limbsVal (gbInit.take tnb) = bVal := by
-          rw [hgbIDef, list_take_drop_take htnbB, hb_take]
+        fsimp [bnScrOffSimp] at hm2
         exact frat_bn_gcd_loop_wp hTrim hCopy hDivMod hU64 haPos hbPos
-          hgaInitL hgbInitL hqL hrL hgL htna_eq htnb_eq htna100 htnb100 htna_to htnb_to
-          hgaInitV hgbInitV (by rw [hRqr] at hm2; fperm hm2) hQ rfl
-      refine wp_step_cmp_i64 .eq ?_
-      rw [wp_jnz]
-      constructor
+          (hgaIL.trans hgaL) (hgbIL.trans hgbL) hqL hrL hgL htna_eq htnb_eq htna100 htnb100
+          htna_to htnb_to (by rw [hgaITk, ha_take]) (by rw [hgbITk, hb_take])
+          (by rw [hRqr] at hm2; fperm hm2) hQ rfl
+      frecipe wp_jnz_cmp eq
       · intro hna1B
         dsimp only [Arg.val, CmpOp.evalBits] at hna1B
         have htna1 : tna = 1 := eq_one_of_bv64_eq_one htna100 (of_decide_eq_true hna1B)
-        refine wp_step_cmp_i64 .eq ?_
-        rw [wp_jnz]
-        constructor
+        frecipe wp_jnz_cmp eq
         · intro hnb1B
           dsimp only [Arg.val, CmpOp.evalBits] at hnb1B
           have htnb1 : tnb = 1 := eq_one_of_bv64_eq_one htnb100 (of_decide_eq_true hnb1B)
@@ -1172,7 +1105,7 @@ public theorem frat_bn_gcd_wp (Γ : Env)
               (array64 a aXs ⋆ array64 b bXs ⋆ array64 (scrBase + 3200#64) ga0 ⋆
                 array64 (scrBase + 4000#64) gb0 ⋆ Rqr)) m :=
             (by fperm hmS)
-          rw [hsb800]
+          fsimp [bnScrOffSimp]
           refine frat_bn_gcd_u64_fast_wp hU64 haPos rfl
             (by rwa [htna1] at htnaA) (by rwa [htnb1] at htnbB) hgL
             (htna1 ▸ ha_take) (htnb1 ▸ hb_take) hmA hmB hmG ?_
@@ -1181,6 +1114,7 @@ public theorem frat_bn_gcd_wp (Γ : Env)
           unfold bnGcdScrMem; rw [hRqr] at hmOut; fperm hmOut
         · intro _; rw [wp_jump]; exact hMainPath
       · intro _; rw [wp_jump]; exact hMainPath
+    }
 
 /-! ## 5. `frat_bn_reduce_and_store_wp` -/
 
@@ -1375,7 +1309,7 @@ private theorem frat_bn_reduce_div_wp {Γ : Env}
     refine bnScrMem_to_any_slot hwf' hhdrL hnumL hdenL ?_
     rw [hRscrKeep, hRfixed, hRdst0, hRgabq] at hm3B
     rw [← hscrBase]; fperm [bnScrMem] hm3B
-  refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
+  frecipe wp_jnz_cmp ugt
   · intro _; rw [wp_ret]; exact hBad
   · intro hrn48B
     dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hrn48B
@@ -1383,7 +1317,7 @@ private theorem frat_bn_reduce_div_wp {Γ : Env}
       have h := of_decide_eq_false hrn48B
       rw [show trimLenLoop p1' (BitVec.ofNat 64 tln).toNat = trn from rfl, htrn_to] at h
       exact Nat.le_of_not_lt h
-    refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
+    frecipe wp_jnz_cmp ugt
     · intro _; rw [wp_ret]; exact hBad
     · intro hrd48B
       dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hrd48B
@@ -1391,7 +1325,7 @@ private theorem frat_bn_reduce_div_wp {Γ : Env}
         have h := of_decide_eq_false hrd48B
         rw [show trimLenLoop p2' (BitVec.ofNat 64 tld).toNat = trd from rfl, htrd_to] at h
         exact Nat.le_of_not_lt h
-      refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+      frecipe wp_jnz_cmp eq
       · intro _; rw [wp_ret]; exact hBad
       · intro hrd0B
         dsimp only [Arg.val, CmpOp.evalBits] at hrd0B
@@ -1412,63 +1346,43 @@ private theorem frat_bn_reduce_div_wp {Γ : Env}
           change (array64 dstSlot [rs, BitVec.ofNat 64 trn, BitVec.ofNat 64 trd] ⋆ _) m6 at hm6
           intro ⟨JcpN, ⟨⟩⟩ ⟨hJcpN, _⟩
           dsimp only
-          refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
+          frecipe wp_jnz_cmp ugt
           · intro _
             refine wp_step_add_i64 ?_
-            apply frat_bn_copy_call_wp hCopy num0 p1'
+            apply frat_bn_copy_step_wp hCopy num0 p1' (kLen := trn)
               (R := array64 dstSlot [rs, BitVec.ofNat 64 trn, BitVec.ofNat 64 trd] ⋆
                 array64 (dstSlot + 408#64) den0 ⋆ array64 (scrBase + 800#64) p2' ⋆ RscrKeep)
-              (by dsimp only [Arg.val]
-                  rw [show trimLenLoop p1' (BitVec.ofNat 64 tln).toNat = trn from rfl, htrn_to]
-                  exact le_len_of_le48 htrn48 hnumL)
-              (by dsimp only [Arg.val]
-                  rw [show trimLenLoop p1' (BitVec.ofNat 64 tln).toNat = trn from rfl, htrn_to]
-                  exact le_len_of_le100 htrn100 hp1'L')
+              (by dsimp only [Arg.val]; exact htrn_to)
+              (le_len_of_le48 htrn48 hnumL) (le_len_of_le100 htrn100 hp1'L')
               (by dsimp only [Arg.val]
                   change (array64 (dstSlot + 24#64) num0 ⋆ array64 scrBase p1' ⋆ _) m6
                   fperm hm6)
-            intro m7 hm7
+            intro num1 m7 hnum1L hnum1Tk hm7
             rw [wp_jump]
             apply hJcpN () m7
             dsimp only [Arg.val] at hm7
-            change (array64 (dstSlot + 24#64) _ ⋆ array64 scrBase p1' ⋆ _) m7 at hm7
-            rw [show trimLenLoop p1' (BitVec.ofNat 64 tln).toNat = trn from rfl, htrn_to] at hm7
-            obtain ⟨num1, hnum1Def⟩ : ∃ l, l = p1'.take trn ++ num0.drop trn := ⟨_, rfl⟩
-            rw [← hnum1Def] at hm7
-            have hnum1L : num1.length = 48 := by
-              rw [hnum1Def, list_take_drop_len (le_len_of_le100 htrn100 hp1'L')
-                (le_len_of_le48 htrn48 hnumL), hnumL]
+            change (array64 (dstSlot + 24#64) num1 ⋆ array64 scrBase p1' ⋆ _) m7 at hm7
+            have hnum1L' : num1.length = 48 := hnum1L.trans hnumL
             refine wp_step_add_i64 ?_
-            apply frat_bn_copy_call_wp hCopy den0 p2'
+            apply frat_bn_copy_step_wp hCopy den0 p2' (kLen := trd)
               (R := array64 dstSlot [rs, BitVec.ofNat 64 trn, BitVec.ofNat 64 trd] ⋆
                 array64 (dstSlot + 24#64) num1 ⋆ array64 scrBase p1' ⋆ RscrKeep)
-              (by dsimp only [Arg.val]
-                  rw [show trimLenLoop p2' (BitVec.ofNat 64 tld).toNat = trd from rfl, htrd_to]
-                  exact le_len_of_le48 htrd48 hdenL)
-              (by dsimp only [Arg.val]
-                  rw [show trimLenLoop p2' (BitVec.ofNat 64 tld).toNat = trd from rfl, htrd_to]
-                  exact le_len_of_le100 htrd100 hp2'L')
+              (by dsimp only [Arg.val]; exact htrd_to)
+              (le_len_of_le48 htrd48 hdenL) (le_len_of_le100 htrd100 hp2'L')
               (by dsimp only [Arg.val]
                   change (array64 (dstSlot + 408#64) den0 ⋆ array64 (scrBase + 800#64) p2' ⋆ _) m7
                   fperm hm7)
-            intro m8 hm8
+            intro den1 m8 hden1L hden1Tk hm8
             rw [wp_ret]
             dsimp only [Arg.val] at hm8
-            change (array64 (dstSlot + 408#64) _ ⋆ array64 (scrBase + 800#64) p2' ⋆ _) m8 at hm8
-            rw [show trimLenLoop p2' (BitVec.ofNat 64 tld).toNat = trd from rfl, htrd_to] at hm8
-            obtain ⟨den1, hden1Def⟩ : ∃ l, l = p2'.take trd ++ den0.drop trd := ⟨_, rfl⟩
-            rw [← hden1Def] at hm8
-            have hden1L : den1.length = 48 := by
-              rw [hden1Def, list_take_drop_len (le_len_of_le100 htrd100 hp2'L')
-                (le_len_of_le48 htrd48 hdenL), hdenL]
+            change (array64 (dstSlot + 408#64) den1 ⋆ array64 (scrBase + 800#64) p2' ⋆ _) m8 at hm8
+            have hden1L' : den1.length = 48 := hden1L.trans hdenL
             have hj := bnSlot_join3 dstSlot
-              [rs, BitVec.ofNat 64 trn, BitVec.ofNat 64 trd] num1 den1 rfl hnum1L hden1L
+              [rs, BitVec.ofNat 64 trn, BitVec.ofNat 64 trd] num1 den1 rfl hnum1L' hden1L'
             refine hQ 1#64 _ m8 hj.1 (Or.inr rfl) (fun _ => ⟨hdPos, ?_⟩) ?_
-            · have hnum1_tk : limbsVal (num1.take trn) = nVal / gVal := by
-                rw [hnum1Def, list_take_drop_take (le_len_of_le100 htrn100 hp1'L'), hqn_take]
-              have hden1_tk : limbsVal (den1.take trd) = dVal / gVal := by
-                rw [hden1Def, list_take_drop_take (le_len_of_le100 htrd100 hp2'L'), hqd_take]
-              refine bnSlotInv_of_parts hnum1L hden1L
+            · have hnum1_tk : limbsVal (num1.take trn) = nVal / gVal := by rw [hnum1Tk, hqn_take]
+              have hden1_tk : limbsVal (den1.take trd) = dVal / gVal := by rw [hden1Tk, hqd_take]
+              refine bnSlotInv_of_parts hnum1L' hden1L'
                 (htrn_to.symm ▸ htrn48) (htrd_to.symm ▸ htrdPos) (htrd_to.symm ▸ htrd48)
                 (by rw [htrn_to, hnum1_tk, htrn_eq]) (by rw [htrd_to, hden1_tk, htrd_eq])
                 (by rw [htrn_to, hnum1_tk]; exact hrs.elim Or.inl (fun h => Or.inr ⟨h, hnDivPos⟩))
@@ -1477,7 +1391,7 @@ private theorem frat_bn_reduce_div_wp {Γ : Env}
                   rw [htrn_to, htrd_to, hnum1_tk, hden1_tk]
                   exact (ratOfSigned_div_gcd (rs == 1#64) hdPos hgPos
                     (Nat.gcd_dvd_left nVal dVal) (Nat.gcd_dvd_right nVal dVal)).symm)
-            · refine bnScrMem_to_any_slot hwf' rfl hnum1L hden1L ?_
+            · refine bnScrMem_to_any_slot hwf' rfl hnum1L' hden1L' ?_
               rw [hRscrKeep, hRfixed, hRgabq] at hm8
               rw [← hscrBase]; fperm [bnScrMem] hm8
           · intro hrnLe0B
@@ -1486,7 +1400,7 @@ private theorem frat_bn_reduce_div_wp {Γ : Env}
             have h := of_decide_eq_false hrnLe0B
             rw [show trimLenLoop p1' (BitVec.ofNat 64 tln).toNat = trn from rfl, htrn_to] at h
             exact h htrnPos
-        refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+        frecipe wp_jnz_cmp eq
         · intro hrn0B
           exfalso
           dsimp only [Arg.val, CmpOp.evalBits] at hrn0B
@@ -1508,10 +1422,6 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
   let nVal := limbsVal (t2.take ln0.toNat)
   let dVal := limbsVal (t1.take ld0.toNat)
   obtain ⟨scrBase, hscrBase⟩ : ∃ x : BitVec 64, x = workPtr + 792#64 := ⟨_, rfl⟩
-  have hscr99 : (8 : BitVec 64) * 99 = 792#64 := by decide
-  have hscr200 : (8 : BitVec 64) * 200 = 1600#64 := by decide
-  have hscr300 : (8 : BitVec 64) * 300 = 2400#64 := by decide
-  have hscr800 : (8 : BitVec 64) * 800 = 6400#64 := by decide
   obtain ⟨hdr, num0, den0, _, _, _, hhdrL, hnumL, hdenL, _, _, _, _, _, hdstSplit⟩ :=
     bnSlot_split3 dstSlot dstXs hdstL
   obtain ⟨Rdst0, hRdst0⟩ : ∃ P : Mem 64 → Prop,
@@ -1525,15 +1435,17 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
     rw [hdstSplit, ← hscrBase] at hm
     rw [hRdst0, hRp12]; fperm [bnScrMem, bnGcdScrMem] hm
   dsimp only [Func.wp, frat_bn_reduce_and_store, frat_bn_reduce_and_store_body]
-  c0_hstraight
+  sym =>
+    fsteps_nogrp
+    tactic => {
   apply frat_bn_trim_call_wp hTrim t2
     (R := array64 (scrBase + 1600#64) t1 ⋆ bnGcdScrMem scrBase ga gb q r g ⋆ Rdst0 ⋆ Rp12)
     (by dsimp only [Arg.val]; exact le_len_of_le100 hln100 ht2L)
-    (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr300]; fperm hmS)
+    (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]; fperm hmS)
   apply frat_bn_trim_call_wp hTrim t1
     (R := array64 (scrBase + 2400#64) t2 ⋆ bnGcdScrMem scrBase ga gb q r g ⋆ Rdst0 ⋆ Rp12)
     (by dsimp only [Arg.val]; exact le_len_of_le100 hld100 ht1L)
-    (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr200]; fperm hmS)
+    (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]; fperm hmS)
   let tln := trimLenLoop t2 ln0.toNat
   let tld := trimLenLoop t1 ld0.toNat
   have htln_eq : tln = limbLenNat nVal :=
@@ -1550,9 +1462,7 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
     limbsVal_trimLenLoop t1 ld0.toNat (le_len_of_le100 hld100 ht1L)
   have hwf0 : BnScrWf p1 p2 t1 t2 ga gb q r g :=
     ⟨hp1L, hp2L, ht1L, ht2L, hgaL, hgbL, hqL, hrL, hgL⟩
-  refine wp_step_cmp_i64 .eq ?_
-  rw [wp_jnz]
-  constructor
+  frecipe wp_jnz_cmp eq
   · intro _; rw [wp_ret]
     refine hQ 0#64 dstXs m hdstL (Or.inl rfl) (by simp) ?_
     sep_frame hm using [bnScrMem_intro_any hwf0]
@@ -1560,9 +1470,7 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
     dsimp only [Arg.val, CmpOp.evalBits] at htldNzB
     have htldPos : 0 < tld := pos_of_bv64_ne_zero (of_decide_eq_false htldNzB)
     have hdPos : 0 < dVal := (limbLenNat_pos_iff dVal).mp (htld_eq ▸ htldPos)
-    refine wp_step_cmp_i64 .eq ?_
-    rw [wp_jnz]
-    constructor
+    frecipe wp_jnz_cmp eq
     · intro htln0B
       dsimp only [Arg.val, CmpOp.evalBits] at htln0B
       have htln0 : tln = 0 := eq_zero_of_bv64_eq_zero htln100 (of_decide_eq_true htln0B)
@@ -1611,11 +1519,11 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
         (by dsimp only [Arg.val]; rw [show trimLenLoop t1 ld0.toNat = tld from rfl, htld_to]
             exact htld100)
         hgaL hgbL hqL hrL hgL
-        (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr300, hscr200]
-            fperm hmS)
+        (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]; fperm hmS)
       intro ga1 gb1 q1 r1 g1 m1 hgwL hgl100 hgVal hm1
       dsimp only [Arg.val] at hgl100 hgVal hm1 ⊢
-      rw [hscr99, ← hscrBase, hscr300, hscr200] at hm1
+      fsimp [bnScrOffSimp] at hm1
+      rw [← hscrBase] at hm1
       rw [show trimLenLoop t2 ln0.toNat = tln from rfl,
         show trimLenLoop t1 ld0.toNat = tld from rfl,
         htln_to, htld_to, hn_take, hd_take] at hgl100 hgVal ⊢
@@ -1633,17 +1541,8 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
         hJdiv () m1 (frat_bn_reduce_div_wp hTrim hCopy hDivMod hrs
           hp1L hp2L ht1L ht2L hga1L hgb1L hq1L hr1L hg1L hhdrL hnumL hdenL
           hnPos hdPos htlnPos htldPos htln100 htld100 htln_to htld_to hn_take hd_take
-          hgl100 hgVal hm1Full hQ (by
-            dsimp only
-            simp only [show (8 : BitVec 64) * 99 = 792#64 by decide,
-              show (8 : BitVec 64) * 100 = 800#64 by decide,
-              show (8 : BitVec 64) * 200 = 1600#64 by decide,
-              show (8 : BitVec 64) * 300 = 2400#64 by decide,
-              show (8 : BitVec 64) * 700 = 5600#64 by decide,
-              show (8 : BitVec 64) * 800 = 6400#64 by decide,
-              op2_eq_mk]
-            rfl))
-      refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+          hgl100 hgVal hm1Full hQ (by dsimp only; fleaf [bnScrOffSimp, op2_eq_mk]))
+      frecipe wp_jnz_cmp eq
       · intro _
         have hm1G : (array64 (scrBase + 6400#64) g1 ⋆
             (array64 (scrBase + 2400#64) t2 ⋆ array64 (scrBase + 1600#64) t1 ⋆
@@ -1651,22 +1550,23 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
               array64 (scrBase + 4800#64) q1 ⋆ array64 (scrBase + 5600#64) r1 ⋆
               Rdst0 ⋆ Rp12)) m1 := by
           unfold bnGcdScrMem at hm1; fperm hm1
-        rw [hscr99, ← hscrBase, hscr800]
+        fsimp [bnScrOffSimp]
+        rw [← hscrBase]
         refine wp_load_imm 0 (lt_len_of_eq100 hg1L) hm1G ?_
-        refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+        frecipe wp_jnz_cmp eq
         · intro _
           have hBad1 : Q (0#64, ()) m1 := by
             have hj := bnSlot_join3 dstSlot hdr num0 den0 hhdrL hnumL hdenL
             refine hQ 0#64 (hdr ++ num0 ++ den0) m1 hj.1 (Or.inl rfl) (by simp)
               (bnScrMem_to_any_slot hwf1 hhdrL hnumL hdenL hm1Full)
-          refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
+          frecipe wp_jnz_cmp ugt
           · intro _; rw [wp_ret]; exact hBad1
           · intro hln48B
             dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hln48B
             have htln48 : tln ≤ 48 := by
               have h := of_decide_eq_false hln48B
               rw [htln_to] at h; exact Nat.le_of_not_lt h
-            refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
+            frecipe wp_jnz_cmp ugt
             · intro _; rw [wp_ret]; exact hBad1
             · intro hld48B
               dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hld48B
@@ -1684,63 +1584,49 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
               intro m4 hm4
               dsimp only [Arg.val] at hm4
               refine wp_step_add_i64 ?_
-              apply frat_bn_copy_call_wp hCopy num0 t2
+              apply frat_bn_copy_step_wp hCopy num0 t2 (kLen := tln)
                 (R := array64 dstSlot [rs, BitVec.ofNat 64 tln, BitVec.ofNat 64 tld] ⋆
                   array64 (dstSlot + 408#64) den0 ⋆ array64 (scrBase + 1600#64) t1 ⋆ Rg1Rest)
-                (by dsimp only [Arg.val]; rw [htln_to]; exact le_len_of_le48 htln48 hnumL)
-                (by dsimp only [Arg.val]; rw [htln_to]; exact le_len_of_le100 htln100 ht2L)
-                (by
-                  dsimp only [Arg.val]
-                  rw [hscr300]
-                  change (array64 (dstSlot + 24#64) num0 ⋆ array64 (scrBase + 2400#64) t2 ⋆ _) m4
-                  fperm hm4)
-              intro m5 hm5
+                (by dsimp only [Arg.val]; exact htln_to)
+                (le_len_of_le48 htln48 hnumL) (le_len_of_le100 htln100 ht2L)
+                (by dsimp only [Arg.val]
+                    change (array64 (dstSlot + 24#64) num0 ⋆ array64 (scrBase + 2400#64) t2 ⋆ _) m4
+                    fperm hm4)
+              intro num1 m5 hnum1L hnum1Tk hm5
               dsimp only [Arg.val] at hm5
-              rw [hscr300, htln_to] at hm5
-              change (array64 (dstSlot + 24#64) _ ⋆ array64 (scrBase + 2400#64) t2 ⋆ _) m5 at hm5
-              obtain ⟨num1, hnum1Def⟩ : ∃ l, l = t2.take tln ++ num0.drop tln := ⟨_, rfl⟩
-              rw [← hnum1Def] at hm5
-              have hnum1L : num1.length = 48 := by
-                rw [hnum1Def, list_take_drop_len (le_len_of_le100 htln100 ht2L)
-                  (le_len_of_le48 htln48 hnumL), hnumL]
+              change (array64 (dstSlot + 24#64) num1 ⋆ array64 (scrBase + 2400#64) t2 ⋆ _) m5 at hm5
+              have hnum1L' : num1.length = 48 := hnum1L.trans hnumL
               refine wp_step_add_i64 ?_
-              apply frat_bn_copy_call_wp hCopy den0 t1
+              apply frat_bn_copy_step_wp hCopy den0 t1 (kLen := tld)
                 (R := array64 dstSlot [rs, BitVec.ofNat 64 tln, BitVec.ofNat 64 tld] ⋆
                   array64 (dstSlot + 24#64) num1 ⋆ array64 (scrBase + 2400#64) t2 ⋆ Rg1Rest)
-                (by dsimp only [Arg.val]; rw [htld_to]; exact le_len_of_le48 htld48 hdenL)
-                (by dsimp only [Arg.val]; rw [htld_to]; exact le_len_of_le100 htld100 ht1L)
-                (by
-                  dsimp only [Arg.val]
-                  rw [hscr200]
-                  change (array64 (dstSlot + 408#64) den0 ⋆ array64 (scrBase + 1600#64) t1 ⋆ _) m5
-                  fperm hm5)
-              intro m6 hm6
+                (by dsimp only [Arg.val]; exact htld_to)
+                (le_len_of_le48 htld48 hdenL) (le_len_of_le100 htld100 ht1L)
+                (by dsimp only [Arg.val]
+                    change (array64 (dstSlot + 408#64) den0 ⋆ array64 (scrBase + 1600#64) t1 ⋆ _) m5
+                    fperm hm5)
+              intro den1 m6 hden1L hden1Tk hm6
               rw [wp_ret]
               dsimp only [Arg.val] at hm6
-              rw [hscr200, htld_to] at hm6
-              change (array64 (dstSlot + 408#64) _ ⋆ array64 (scrBase + 1600#64) t1 ⋆ _) m6 at hm6
-              obtain ⟨den1, hden1Def⟩ : ∃ l, l = t1.take tld ++ den0.drop tld := ⟨_, rfl⟩
-              rw [← hden1Def] at hm6
-              have hden1L : den1.length = 48 := by
-                rw [hden1Def, list_take_drop_len (le_len_of_le100 htld100 ht1L)
-                  (le_len_of_le48 htld48 hdenL), hdenL]
+              change (array64 (dstSlot + 408#64) den1 ⋆
+                array64 (scrBase + 1600#64) t1 ⋆ _) m6 at hm6
+              have hden1L' : den1.length = 48 := hden1L.trans hdenL
               have hj := bnSlot_join3 dstSlot
-                [rs, BitVec.ofNat 64 tln, BitVec.ofNat 64 tld] num1 den1 rfl hnum1L hden1L
+                [rs, BitVec.ofNat 64 tln, BitVec.ofNat 64 tld] num1 den1 rfl hnum1L' hden1L'
               refine hQ 1#64 _ m6 hj.1 (Or.inr rfl) (fun _ => ⟨hdPos, ?_⟩) ?_
-              · have hnum1_tk : limbsVal (num1.take tln) = nVal := by
-                  rw [hnum1Def, list_take_drop_take (le_len_of_le100 htln100 ht2L), hn_take]
-                have hden1_tk : limbsVal (den1.take tld) = dVal := by
-                  rw [hden1Def, list_take_drop_take (le_len_of_le100 htld100 ht1L), hd_take]
-                refine bnSlotInv_of_parts hnum1L hden1L
+              · have hnum1_tk : limbsVal (num1.take tln) = nVal := by rw [hnum1Tk, hn_take]
+                have hden1_tk : limbsVal (den1.take tld) = dVal := by rw [hden1Tk, hd_take]
+                refine bnSlotInv_of_parts hnum1L' hden1L'
                   (htln_to.symm ▸ htln48) (htld_to.symm ▸ htldPos) (htld_to.symm ▸ htld48)
                   (by rw [htln_to, hnum1_tk, htln_eq]) (by rw [htld_to, hden1_tk, htld_eq])
                   (by rw [htln_to, hnum1_tk]; exact hrs.elim Or.inl (fun h => Or.inr ⟨h, hnPos⟩))
                   (by rw [htld_to, hden1_tk]; exact hdPos)
                   (by rw [htln_to, htld_to, hnum1_tk, hden1_tk])
-              · refine bnScrMem_to_any_slot hwf1 rfl hnum1L hden1L ?_
+              · refine bnScrMem_to_any_slot hwf1 rfl hnum1L' hden1L' ?_
                 rw [hRg1Rest, hRp12] at hm6
                 rw [← hscrBase]; fperm [bnScrMem, bnGcdScrMem] hm6
         · intro _; rw [wp_jump]; exact hDivBranch
       · intro _; rw [wp_jump]; exact hDivBranch
+    }
 
 end LeanQbe.T.Examples.GrindCheckers.Field.Proofs
