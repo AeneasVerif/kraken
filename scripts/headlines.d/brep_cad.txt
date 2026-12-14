@@ -40,6 +40,9 @@ LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimMath LeanQbe.T.Examples.BRep.Proofs.n
 LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimMath LeanQbe.T.Examples.BRep.Proofs.nfp_xgcd_rem_inv_sound
 LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimUnit LeanQbe.T.Examples.BRep.Proofs.brep_nfp_d5_inv_wp
 LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimUnit LeanQbe.T.Examples.BRep.Proofs.brepNumFieldPrimMod_ok
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertMath LeanQbe.T.Examples.BRep.Proofs.minkowski_offset_cert_sound
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertMath LeanQbe.T.Examples.BRep.Proofs.minkBounds_shell_cavity_clearance
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertWp LeanQbe.T.Examples.BRep.Proofs.brepMinkowskiCertMod_ok
 
 # B-Rep Query PHOAS v0.2 wp/Wp, DecomposeSound, & BarrierTheory
 LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples LeanQbe.T.Examples.BRep.Query.Proofs.wp_iff_Wp
@@ -69,3 +72,5 @@ LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_ivbox3_disjoint_set3
 LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert.validMap2DCertImg_ok
 LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert.validMap2DCertImg_ok
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert.brepMinkowskiCertReal
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert.brepMinkowskiCertReal

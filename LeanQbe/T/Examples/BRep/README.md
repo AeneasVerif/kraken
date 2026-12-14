@@ -13,7 +13,7 @@ This directory strictly separates the **formally verified kernel** from the **un
 geometric producer/driver**:
 
 ### A. Formally Verified LeanQbe Core (Zero `sorry`, `<= std3` `#assert_std3` on Every Public Theorem)
-- **88 / 88 verified Extended C0 functions across 12 modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`):
+- **93 / 93 verified Extended C0 functions across 13 modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`):
   1. `Tier0` (`18` fns, closed `brepTier0Unit`): IEEE-754 order-key bijection, `BrepIvBox3`, `14-DOP`,
      `BrepFb64` interval arithmetic + centered-form implicit disjointness, exact 128-bit `orient2d_i128`.
   2. `PoolTransfer` (`10` fns, `brepPoolTransferSegCert`): zero-leak cross-`BiPool` deep copy across
@@ -46,6 +46,9 @@ geometric producer/driver**:
       with D5 dynamic-splitting exact inverse (`brep_nfp_d5_inv`) and exact sign (`brep_nfp_d5_sgn`)
       over verified FLINT `fmpq_poly`/`qqbar`/`arb`/`acb` (zero uncertified float filters; FrameCalc
       V2.8 `framecalc.check true`).
+  13. `MinkowskiCert` (`5` pure-GPR fns, closed `brepMinkowskiCertUnit`, `Ref/Src/Spec/Proofs`,
+      `50` `#assert_std3`): exact cleared-denominator offset-plane, cylindrical edge-blend,
+      spherical corner-blend, and dilation/erosion/shelling bounds monotonicity certifiers.
 - **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,NumFieldPrimUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
   - `brepPureGprFullUnit`: **43** pure-GPR functions (`0` externs, `0` exits, `0` malloc).
   - `brepExactRatUnit`: **47** arbitrary-precision functions (`40` `Std.BigNum` `BigInt`/`BigRat`/`QDelta`
@@ -62,6 +65,7 @@ geometric producer/driver**:
   - `NativeBRepPureGprFull` (**43** exported functions, SysV x86-64 + AAPCS64).
   - `NativeBRepExactRat` (**47** functions, **21** exported `BigInt`/`BigRat` + B-Rep symbols, SysV x86-64 + AAPCS64).
   - `NativeValidMap2DCert` (**3** exported pure-GPR `#validMap2D` cover-certificate checkers `bq_check_vm2d_{cell_bounds,fiber_partition,cover_all}`, SysV x86-64 + AAPCS64 `Realization byteSem`).
+  - `NativeBRepMinkowskiCert` (**5** exported pure-GPR Minkowski offset/blend/bounds certifiers, SysV x86-64 + AAPCS64 `Realization byteSem`; standalone verified image, not yet wired into `EmitBRepAsm.lean`).
   - `NativeBRepSoundness` (**18** SysV x86-64 + **18** AAPCS64 = **36** lifted `CodeImage.Spec byteSem`
     and end-to-end `Returns byteSem` -> `Set3` / watertightness / TNP-immunity theorems).
     *Scope note:* At the flat-buffer `NativeAbi` `byteSem` wrapper layer (`CallSpecs.lean`),
