@@ -2,12 +2,12 @@
 // Track 11 Demo 2: Bidirectional DShot600 (Betaflight / Bluejay EDT Protocol)
 //                  Inverted 600 kbps DShot TX -> Half-Duplex Turnaround ->
 //                  750 kbps (5/4 x 600 kbps) 21-Bit GCR (5b/4b + NRZI) eRPM RX
-// Target: Locked 1,259-FF TV0Bio-Harvard (Pass-5BC), 48.0 MHz, bootPort = 2'b10
+// Target: Locked 1,264-FF TV0Bio-Harvard (Pass-5D), 48.0 MHz, bootPort = 2'b10
 //
 // Pinout (bootPort = 2'b10, 1-bit SPI Flash on uo_out[3:0]+ui_in[0], uio[7:0] FREE!):
 //   uio[0]    = Single-wire half-duplex DShot600 ESC line (pull-up idle HIGH;
-//               externally jumpered to ui_in[1] for QWAIT_UI_EDGE lock!)
-//   ui_in[1]  = Tapped DShot600 ESC bus input (x21[1] with bioInSrc = 0)
+//               Pass-5D edgeSrcUio=1 + bioInSrc=1 locks QWAIT_UI_EDGE & x21[0]
+//               directly on uio[0] — ZERO external ui_in jumpers!)
 //   uo_out[4] = HW UART TX (uoFunc = 1, baudDiv = 8 -> eRPM telemetry + 0xAA PASS)
 //
 // Exact Betaflight Bidirectional DShot600 Timing @ 48.0 MHz (20.833 ns/cyc):
@@ -151,11 +151,11 @@ static void bidir_dshot_run_hot(const uint32_t *tx_msb32 __attribute__((unused))
 
     // =========================================================================
     // Half-Duplex Turnaround: Hold HIGH >= 20 cyc, release uio[0] (bioDir = 0),
-    // arm WFE edge on ui_in[1] (mask=0x02), and QWAIT_UI_EDGE for ESC start!
+    // arm WFE edge directly on uio[0] (Pass-5D edgeSrcUio=1, mask=0x01), & QWAIT!
     // =========================================================================
     ".balign 4\n"
     "3:\n"
-    "li     a5, 6\n"            // hold HIGH ~20 cyc so uiSync2[1] settles to 1!
+    "li     a5, 6\n"            // hold HIGH ~20 cyc so uioSync2[0] settles to 1!
     ".balign 4\n"
     "31:\n"
     ".option rvc\n"
@@ -168,12 +168,12 @@ static void bidir_dshot_run_hot(const uint32_t *tx_msb32 __attribute__((unused))
     "li     a4, 2\n"            // Pass 0 warm-up: 2 RX iterations
     "beqz   s0, 6f\n"           // Pass 0 skips WFE + QWAIT_UI_EDGE!
 
-    // Arm WFE_CFG for ui_in[1] edge (0x28 clear, 0x20 arm) & sleep in QWAIT_UI_EDGE (0x3)
+    // Arm WFE_CFG for uio[0] edge (0x18 clear, 0x10 arm) & sleep in QWAIT_UI_EDGE (0x3)
     "lui    t0, 0x800\n"
-    "li     t1, 0x28\n"         // WFE_PIN_MASK(0x02) | WFE_CLEAR_CAUSE
+    "li     t1, 0x18\n"         // WFE_PIN_MASK(0x01) | WFE_CLEAR_CAUSE
     "sw     t1, 0x10(t0)\n"
     ".option rvc\n"
-    "c.addi t1, -8\n"           // 0x20 = WFE_PIN_MASK(0x02)
+    "c.addi t1, -8\n"           // 0x10 = WFE_PIN_MASK(0x01)
     ".option norvc\n"
     "sw     t1, 0x10(t0)\n"
     "li     t0, 3\n"            // QWAIT_UI_EDGE (0x3)
@@ -193,8 +193,8 @@ static void bidir_dshot_run_hot(const uint32_t *tx_msb32 __attribute__((unused))
     // =========================================================================
     ".balign 4\n"
     "6:\n"
-    ".word  0x000A82B3\n"       // [cyc 0]  add t0, x21, x0 (uiSync2[7:0] in low byte)
-    "bexti  t0, t0, 1\n"        // [cyc 1]  extract ui_in[1] (Zbs!)
+    ".word  0x000A82B3\n"       // [cyc 0]  add t0, x21, x0 (uioSync2[7:0] in low byte)
+    "bexti  t0, t0, 0\n"        // [cyc 1]  extract uio_in[0] (Zbs!)
     "sh1add a3, a3, t0\n"       // [cyc 2]  raw21 = (raw21 << 1) | bit (Zba!)
     ".option rvc\n"
     "c.addi a4, -1\n"           // [cyc 3]  2B
@@ -276,11 +276,12 @@ static int gcr_decode_erpm(uint32_t raw21, uint16_t *erpm_raw_out, uint16_t *erp
 
 int main(void) {
   // bootPort=2'b10: pre-drive bioOut[0]=1 (idle HIGH), keep bioDir[0]=0 (input w/ pull-up),
-  // enable BIO-Light on uio[0] while keeping HW UART TX on uo_out[4] (uoFunc=1, bioInSrc=0)!
+  // enable BIO-Light on uio[0], bioInSrc=1, Pass-5D edgeSrcUio=1 (zero ui_in jumpers!)
   bio_set_mask(0xFFu);
   bio_write(0x01u);
   bio_set_dir(0x00u);
-  IO_CFG = io_cfg_make(1u, 0x01u, 0u, 0u, 0u, 0u);
+  IO_CFG = io_cfg_make_p5d(1u, 0x01u, 1u, 0u, 0u, 0u, 0u, 0u, 1u, 0u);
+  delay_cycles(8u); // Settle edgeSrcUio synchronizer
 
   // Stage 3 real Bidirectional DShot600 throttle commands (inverted CRC-4!)
   g_tx_msb32[0] = (uint32_t)bidir_dshot_pack(48u,   0u) << 16; // 0x0609

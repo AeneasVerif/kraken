@@ -1,13 +1,13 @@
 // =============================================================================
 // Track 12 Deliverable 2: 12.000 Msps (4.000 cyc/sample) 8-Channel Triggered
 //                         Logic Analyzer with Zbb CTZ Edge-Delta RLE Compression
-// Target: TV0Bio-Harvard (Locked 1,259-FF Pass-5BC) @ 48.0 MHz, bootPort=2'b10
+// Target: TV0Bio-Harvard (Locked 1,264-FF Pass-5D) @ 48.0 MHz, bootPort=2'b10
 //
 // Pinout (bootPort = 2'b10 -> 1-bit SPI Flash on uo/ui, ALL 8 uio[7:0] free!):
 //   - uio[7:0]:  8 parallel Logic Analyzer probe channels CH0..CH7
-//                (bioInSrc=1, bioDir=0x00, uioBioEn=0xFF -> 1-cycle read in x21[7:0])
-//   - ui_in[1]:  External trigger tie (wired to CH0 = uio[0] for zero-jitter
-//                hardware QWAIT_UI_RISE rising-edge trigger arming!)
+//                (bioInSrc=1, bioDir=0x00, uioBioEn=0xFF -> 1-cycle read in x21[7:0];
+//                 Pass-5D edgeSrcUio=1 triggers QWAIT_UI_RISE directly on uio[0] / ANY
+//                 of the 8 probe channels with ZERO external ui_in jumpers!)
 //   - uo_out[4]: HW UART TX (uoFunc=1, baudDiv=8 = 6.000 Mbps readout + 0xAA PASS)
 //
 // Real-Time Engine (.text.hot = 72 B -> HALF of ONE 128B I-Cache line!):
@@ -55,7 +55,7 @@ static void la_capture_12msps(uint32_t *dst __attribute__((unused)),
     "c.nop\n"                   // +0x02 (2B): align to 4B
     ".option norvc\n"
     ".word  0x00028A33\n"       // +0x04 (4B): add x20, t0(5), x0 -> QWAIT_UI_RISE!
-    // Wakes on uiSync2[1] (CH0) rising edge (T+2); FETCH(T+2)->SRAM_W(T+3)->EXEC(T+4)
+    // Wakes on uioSync2[0] (CH0, edgeSrcUio=1) rising edge (T+2); FETCH(T+2)->SRAM_W(T+3)->EXEC(T+4)
     // lands DEAD-CENTER (+2 cyc into the 4-cyc sample slot) on Sample 0!
 
     "1:\n"                      // .Lword_loop (4B-aligned @ +0x08): EXACT 16 cyc / 4 samples!
@@ -135,17 +135,19 @@ static uint32_t rle_encode_ctz(const uint32_t *words, uint8_t *out_rle) {
 }
 
 int main(void) {
-  // bootPort = 2'b10: uoFunc=1 (UART TX uo_out[4]), uioBioEn=0xFF (CH0..7), bioInSrc=1 (uio_in)
-  IO_CFG = io_cfg_make(1u, 0xFFu, 1u, 0u, 0u, 0u);
+  // bootPort = 2'b10: uoFunc=1 (UART TX uo_out[4]), uioBioEn=0xFF (CH0..7),
+  // bioInSrc=1 (uio_in), Pass-5D edgeSrcUio=1 (zero-jumper trigger on uio[7:0]!)
+  IO_CFG = io_cfg_make_p5d(1u, 0xFFu, 1u, 0u, 0u, 0u, 0u, 0u, 1u, 0u);
   bio_set_mask(0xFFu);
   bio_set_dir(0x00u); // All 8 probe channels uio[7:0] high-Z inputs!
+  delay_cycles(8u);   // Settle edgeSrcUio synchronizer before arming trigger!
 
   roi_start();
 
-  // Disable speculative I$ prefetcher and arm ui_in[1] (CH0) rising-edge trigger BEFORE signaling ready!
+  // Disable speculative I$ prefetcher and arm uio[0] (CH0) rising-edge trigger BEFORE signaling ready!
   uint32_t qsaved = qspi_enter_realtime();
   while (QSPI_CACHE_CFG & QSPI_BUSY_BIT) {}
-  wfe_arm_pin_wait(1u << 1); // ui_in[1] = CH0 rising edge trigger!
+  wfe_arm_pin_wait(1u << 0); // uio[0] = CH0 rising edge trigger (zero ui_in jumpers!)
 
   // Notify TB that Logic Analyzer is armed & ready, then immediately park in 72B hot QWAIT_UI_RISE!
   uart_tx_byte(0x51u);

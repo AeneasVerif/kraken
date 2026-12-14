@@ -1,10 +1,10 @@
 // =============================================================================
 // Track 9 Demo 2: Deep-Sleep 4x3 Keyboard Matrix -> USB 1.1 HID Keyboard Bridge
-// Target: Locked 1,259-FF TV0Bio-Harvard @ 48.0 MHz (EXACT 32.00 cyc / USB bit)
+// Target: Locked 1,264-FF TV0Bio-Harvard (Pass-5D) @ 48.0 MHz (EXACT 32.00 cyc / USB bit)
 //
 // Pinout (bootPort = 2'b10, 1-bit SPI Flash on uo[0,1,3]/ui[0], ALL uio[7:0] free!):
-//   - uio[0]    = USB D+ (PMOD tap -> ui_in[1] for hardware QWAIT_UI_EDGE)
-//   - uio[1]    = USB D- (PMOD tap -> ui_in[2], 1.5 kOhm LS pull-up -> Idle J=2'b10)
+//   - uio[0]    = USB D+ (Pass-5D edgeSrcUio=1 hardware QWAIT_UI_EDGE — ZERO ui_in jumpers!)
+//   - uio[1]    = USB D- (1.5 kOhm LS pull-up -> Idle J=2'b10)
 //   - uio[4:2]  = Matrix Columns 0..2 (open-drain driven LOW during scan & WFI)
 //   - uo_out[5] = BIO-9 (bioOut[8]) = Matrix Column 3 (4th column -> true 4x3 = 12 keys!)
 //   - uio[7:5]  = Matrix Rows 0..2 (external pull-ups; AON EXTI active-LOW wake via
@@ -380,7 +380,7 @@ __asm__(
 
 // -----------------------------------------------------------------------------
 // usb_rx_packet (internal leaf, return via t2; s0 = &g_usb)
-// QWAIT_UI_EDGE on ui_in[2:1] + 1/4-gain DPLL + NRZI + 6-ones unstuff
+// Pass-5D edgeSrcUio=1 QWAIT_UI_EDGE on uio[1:0] + 1/4-gain DPLL + NRZI + 6-ones unstuff
 // -----------------------------------------------------------------------------
 ".type usb_rx_packet, @function\n"
 "usb_rx_packet:\n"
@@ -693,14 +693,15 @@ int main(void) {
   // ===========================================================================
   // PHASE 2: Plug-and-Play Low-Speed USB 1.1 HID Keyboard Enumeration & Reports
   // ===========================================================================
-  // Switch BIO-Light to USB D+/D- on uio[1:0], release matrix pins cleanly
-  IO_CFG = io_cfg_make(1u, 0x03u, 1u, 0u, 0u, 0u);
+  // Switch BIO-Light to USB D+/D- on uio[1:0] with Pass-5D edgeSrcUio=1 (zero jumpers!)
+  IO_CFG = io_cfg_make_p5d(1u, 0x03u, 1u, 0u, 0u, 0u, 0u, 0u, 1u, 0u);
   bio_set_mask(0xFFu);
   bio_set_dir(0x00u);
   bio_write(0x02u);
+  delay_cycles(8u); // Settle edgeSrcUio synchronizer before arming WFE pin-edge mask
 
-  // Arm WFE pin-edge mask ONCE for ui_in[2:1] = {D-, D+}
-  wfe_arm_pin_wait(0x06u);
+  // Arm WFE pin-edge mask ONCE directly for uio[1:0] = {D-, D+} (ZERO ui_in jumpers!)
+  wfe_arm_pin_wait(0x03u);
 
   // Keep QSPI_RX_LATE, disable sequential prefetcher so line 3 never evicts line 0!
   QSPI_CACHE_CFG = QSPI_RX_LATE | QSPI_PREF_DIS;

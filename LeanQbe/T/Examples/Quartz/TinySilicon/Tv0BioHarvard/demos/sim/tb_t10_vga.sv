@@ -6,7 +6,7 @@
 //   bootPort : 2'b10 (1-bit SPI Flash on uo_out[0,1,3] & ui_in[0])
 //   uio[7:0] : RGB332 direct resistor DAC (R[2:0]=uio[7:5], G[2:0]=uio[4:2], B[1:0]=uio[1:0])
 //   uo_out[5]: HSYNC active-low (BIO-9)
-//   uo_out[7]: VSYNC active-low (DAC_PWM static rail)
+//   uo_out[7]: VSYNC active-low (native 1-cycle Pass-5D BIO-11!)
 //   uo_out[4]: HW UART TX (8N1, baudDiv=8 -> expects 0xAA on PASS)
 //
 // Wire-Level Checks:
