@@ -26,8 +26,9 @@ import Init.Omega
 # FrameCalc V2 WP Proofs — Sheet Watertightness & Zero-Bignum Disjoint-BVH Certifier
   (`BRep/Proofs/CertCheckWp.lean`)
 
-`Γ`-parametric `FrameCalc` V2 (`sym => fsteps`, `floop_inv`, `fperm`, `<= std3`, `0 sorry`)
-WP proofs for all `3` pure-GPR dual-arch proof-carrying checkers in `BRep/Src/CertCheck.lean`:
+`Γ`-parametric `FrameCalc` V2 (`fsteps_straight`, `fguard*`, `floop_inv`, `fperm`, `<= std3`,
+`0 sorry`) WP proofs for all `3` pure-GPR dual-arch proof-carrying checkers in
+`BRep/Src/CertCheck.lean`:
 * `brep_check_sheet_topo_wp`: returning `BREP_OK (1)` certifies `SheetRef.IsWatertight s`!
 * `brep_check_disjoint_item_wp`: returning `BREP_OK (1)` certifies finite ordered boxes and
   `SetDisjoint3 nodA.pointSet nodB.pointSet`!
@@ -51,7 +52,88 @@ open LeanQbe.T.Examples.BRep.Src.CertCheck
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
-/-! ## Private Array-Split & BitVec Helpers -/
+/-! ## Private BitVec, Load & Array-Split Helpers -/
+
+private theorem bv64_add_stride (p : BitVec 64) (s i : Nat) :
+    p + BitVec.ofNat 64 s + BitVec.ofNat 64 (s * i) = p + BitVec.ofNat 64 (s * (i + 1)) := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_succ, Nat.add_comm]
+
+private theorem bv32_zext64_toNat (n : Nat) (hn : n < 2 ^ 32) :
+    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
+  have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
+    simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
+  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide))]
+
+private theorem bv64_ptr_mul (p k s : BitVec 64) (sn : Nat) (hs : s.toNat = sn) :
+    p + k * s = p + BitVec.ofNat 64 (sn * k.toNat) := by
+  subst hs; congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm]
+
+private theorem bv64_ptr_mul_zext32 (p s : BitVec 64) (sn n : Nat) (hn : n < 2 ^ 32)
+    (hs : s.toNat = sn) :
+    p + BitVec.setWidth 64 (BitVec.ofNat 32 n) * s = p + BitVec.ofNat 64 (sn * n) := by
+  subst hs; congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, bv32_zext64_toNat _ hn, Nat.mul_comm]
+
+private theorem bv64_add_one_toNat (x : BitVec 64) {n : Nat} (hlt : x.toNat < n)
+    (hn : n < 2 ^ 64) : (x + 1).toNat = x.toNat + 1 := by
+  change (x + 1#64).toNat = x.toNat + 1
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hlt) hn)]
+
+private theorem sub_succ_lt {a b n : Nat} (h : a = b + 1) (hlt : b < n) : n - a < n - b := by
+  rw [h]; exact Nat.sub_lt_sub_left hlt (Nat.lt_succ_self b)
+
+private theorem bv64_ne_zero_pos {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
+  Nat.pos_of_ne_zero fun h0 => h (BitVec.eq_of_toNat_eq h0)
+
+private theorem zext32_lt_of_lt {n : Nat} {lim : BitVec 64} (hn : n < 2 ^ 32)
+    (h : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat < lim.toNat) : n < lim.toNat := by
+  rwa [bv32_zext64_toNat _ hn] at h
+
+private theorem zext32_lt_ofNat {n len : Nat} (hn : n < 2 ^ 32) (hlen : len < 2 ^ 56)
+    (h : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat < (BitVec.ofNat 64 len).toNat) :
+    n < len := by
+  rw [bv32_zext64_toNat _ hn, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_trans hlen (by decide))] at h
+  exact h
+
+private theorem bv32_ofNat_eq_nat {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
+    (h : BitVec.ofNat 32 a = BitVec.ofNat 32 b) : a = b := by
+  have h1 := congrArg BitVec.toNat h
+  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at h1
+  exact h1
+
+private theorem bv32_zext64_eq_bv64 {a : Nat} {x : BitVec 64} (ha : a < 2 ^ 32)
+    (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = x) : a = x.toNat := by
+  have h1 := congrArg BitVec.toNat h
+  rwa [bv32_zext64_toNat _ ha] at h1
+
+private theorem bv32_zext64_ne_bv64 {a : Nat} {x : BitVec 64} (ha : a < 2 ^ 32)
+    (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) ≠ x) : a ≠ x.toNat :=
+  fun heq => h (BitVec.eq_of_toNat_eq (by rw [bv32_zext64_toNat _ ha, heq]))
+
+private theorem bv32_zext64_eq_nat {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
+    (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.zeroExtend 64 (BitVec.ofNat 32 b)) :
+    a = b := by
+  have h1 := congrArg BitVec.toNat h
+  rwa [bv32_zext64_toNat _ ha, bv32_zext64_toNat _ hb] at h1
+
+private theorem loadVal_cell32 {a : BitVec 64} {v : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    (h : (cell (t := i32) a v ⋆ R) m) : loadVal m i32 a = some v :=
+  loadVal_cell (t := i32) (by decide) h
+
+private theorem wp_load64 {Γ : Env} {rs : List Ty} {Q : Cont rs}
+    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
+    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
+    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
+
+private theorem wp_load32 {Γ : Env} {rs : List Ty} {Q : Cont rs}
+    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
+    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
+    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
 
 private theorem bvhNodeArrayAt_split {p : BitVec 64} {surfs : List (Pt3 → CReal)} :
     ∀ (ns : List BvhNodeModel) (i : Nat) (hi : i < ns.length),
@@ -63,25 +145,13 @@ private theorem bvhNodeArrayAt_split {p : BitVec 64} {surfs : List (Pt3 → CRea
   | n :: rest, 0, _ => by
       funext m; simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero,
         List.take_zero, List.drop_succ_cons, List.drop_zero, BvhNodeArrayAt]
-      change (BvhNodeAt p n surfs ⋆ BvhNodeArrayAt (p + 64#64) surfs rest) m =
-        (BvhNodeAt p n surfs ⋆ (emp ⋆ BvhNodeArrayAt (p + 64#64) surfs rest)) m
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
   | n :: rest, i + 1, hi => by
       have ih := bvhNodeArrayAt_split (p := p + 64#64) (surfs := surfs) rest i
         (Nat.lt_of_succ_lt_succ hi)
-      funext m
-      have h1 : p + 64#64 + BitVec.ofNat 64 (64 * i) = p + BitVec.ofNat 64 (64 * (i + 1)) := by
-        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-      have h2 : p + 64#64 + BitVec.ofNat 64 (64 * (i + 1)) =
-          p + BitVec.ofNat 64 (64 * (i + 1 + 1)) := by
-        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-      simp only [List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons]
-      change (BvhNodeAt p n surfs ⋆ BvhNodeArrayAt (p + 64#64) surfs rest) m =
-        (BvhNodeAt (p + BitVec.ofNat 64 (64 * (i + 1)))
-          (rest[i]'(Nat.lt_of_succ_lt_succ hi)) surfs ⋆
-         ((BvhNodeAt p n surfs ⋆ BvhNodeArrayAt (p + 64#64) surfs (rest.take i)) ⋆
-          BvhNodeArrayAt (p + BitVec.ofNat 64 (64 * (i + 1 + 1))) surfs (rest.drop (i + 1)))) m
-      rw [ih, h1, h2]
+      funext m; simp only [List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons,
+        BvhNodeArrayAt]
+      rw [ih, bv64_add_stride p 64 i, bv64_add_stride p 64 (i + 1)]
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
 private theorem surfProxyArrayAt_split {p : BitVec 64} :
@@ -94,23 +164,12 @@ private theorem surfProxyArrayAt_split {p : BitVec 64} :
   | f :: rest, 0, _ => by
       funext m; simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero,
         List.take_zero, List.drop_succ_cons, List.drop_zero, SurfProxyArrayAt]
-      change (SurfProxyAt p f ⋆ SurfProxyArrayAt (p + 224#64) rest) m =
-        (SurfProxyAt p f ⋆ (emp ⋆ SurfProxyArrayAt (p + 224#64) rest)) m
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
   | f :: rest, i + 1, hi => by
       have ih := surfProxyArrayAt_split (p := p + 224#64) rest i (Nat.lt_of_succ_lt_succ hi)
-      funext m
-      have h1 : p + 224#64 + BitVec.ofNat 64 (224 * i) = p + BitVec.ofNat 64 (224 * (i + 1)) := by
-        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-      have h2 : p + 224#64 + BitVec.ofNat 64 (224 * (i + 1)) =
-          p + BitVec.ofNat 64 (224 * (i + 1 + 1)) := by
-        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-      simp only [List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons]
-      change (SurfProxyAt p f ⋆ SurfProxyArrayAt (p + 224#64) rest) m =
-        (SurfProxyAt (p + BitVec.ofNat 64 (224 * (i + 1))) (rest[i]'(Nat.lt_of_succ_lt_succ hi)) ⋆
-         ((SurfProxyAt p f ⋆ SurfProxyArrayAt (p + 224#64) (rest.take i)) ⋆
-          SurfProxyArrayAt (p + BitVec.ofNat 64 (224 * (i + 1 + 1))) (rest.drop (i + 1)))) m
-      rw [ih, h1, h2]
+      funext m; simp only [List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons,
+        SurfProxyArrayAt]
+      rw [ih, bv64_add_stride p 224 i, bv64_add_stride p 224 (i + 1)]
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
 private theorem disjointItemArrayAt_split {p : BitVec 64} :
@@ -123,39 +182,18 @@ private theorem disjointItemArrayAt_split {p : BitVec 64} :
   | it :: rest, 0, _ => by
       funext m; simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero,
         List.take_zero, List.drop_succ_cons, List.drop_zero, DisjointItemArrayAt]
-      change (DisjointItemAt p it ⋆ DisjointItemArrayAt (p + 40#64) rest) m =
-        (DisjointItemAt p it ⋆ (emp ⋆ DisjointItemArrayAt (p + 40#64) rest)) m
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
   | it :: rest, i + 1, hi => by
       have ih := disjointItemArrayAt_split (p := p + 40#64) rest i (Nat.lt_of_succ_lt_succ hi)
-      funext m
-      have h1 : p + 40#64 + BitVec.ofNat 64 (40 * i) = p + BitVec.ofNat 64 (40 * (i + 1)) := by
-        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-      have h2 : p + 40#64 + BitVec.ofNat 64 (40 * (i + 1)) =
-          p + BitVec.ofNat 64 (40 * (i + 1 + 1)) := by
-        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-      simp only [List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons]
-      change (DisjointItemAt p it ⋆ DisjointItemArrayAt (p + 40#64) rest) m =
-        (DisjointItemAt (p + BitVec.ofNat 64 (40 * (i + 1)))
-          (rest[i]'(Nat.lt_of_succ_lt_succ hi)) ⋆
-         ((DisjointItemAt p it ⋆ DisjointItemArrayAt (p + 40#64) (rest.take i)) ⋆
-          DisjointItemArrayAt (p + BitVec.ofNat 64 (40 * (i + 1 + 1))) (rest.drop (i + 1)))) m
-      rw [ih, h1, h2]
+      funext m; simp only [List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons,
+        DisjointItemArrayAt]
+      rw [ih, bv64_add_stride p 40 i, bv64_add_stride p 40 (i + 1)]
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
-private theorem bv32_zext64_toNat (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
-    simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
-
 private theorem keyIsFinite_of_bounds (k : BitVec 64)
-    (hLo : (0x0010000000000000#64 : BitVec 64).toNat ≤ k.toNat)
-    (hHi : k.toNat ≤ (0xFFEFFFFFFFFFFFFF#64 : BitVec 64).toNat)
+    (hLo : 0x0010000000000000 ≤ k.toNat) (hHi : k.toNat ≤ 0xFFEFFFFFFFFFFFFF)
     (hNe : k ≠ 0x7FFFFFFFFFFFFFFF#64) :
     keyIsFinite k = true := by
-  have hLoV : 0x0010000000000000 ≤ k.toNat := by simpa using hLo
-  have hHiV : k.toNat ≤ 0xFFEFFFFFFFFFFFFF := by simpa using hHi
   have hkLt : k.toNat < 2 ^ 64 := k.isLt
   unfold keyIsFinite f64BitsIsFinite f64ExpBits keyToF64Bits
   have hNeB : (k != 0x7FFFFFFFFFFFFFFF#64) = true := by simp [bne, hNe]
@@ -221,21 +259,13 @@ private theorem keyIsFinite_of_bounds (k : BitVec 64)
       rw [hNotNat]; omega
 
 private theorem axis_wf_of_guards (lo hi : BitVec 64)
-    (h1 : ¬ lo.toNat < (0x0010000000000000#64 : BitVec 64).toNat)
-    (h2 : ¬ hi.toNat < lo.toNat)
-    (h3 : ¬ (0xFFEFFFFFFFFFFFFF#64 : BitVec 64).toNat < hi.toNat)
-    (h4 : lo ≠ 0x7FFFFFFFFFFFFFFF#64)
-    (h5 : hi ≠ 0x7FFFFFFFFFFFFFFF#64) :
-    keyIsFinite lo = true ∧ keyIsFinite hi = true ∧ lo ≤ hi := by
-  refine ⟨keyIsFinite_of_bounds lo (by omega) (by omega) h4,
-    keyIsFinite_of_bounds hi (by omega) (by omega) h5, ?_⟩
-  exact BitVec.le_def.mpr (by omega)
-
-private theorem wp_load64 {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
+    (h1 : 0x0010000000000000 ≤ lo.toNat) (h2 : lo.toNat ≤ hi.toNat)
+    (h3 : hi.toNat ≤ 0xFFEFFFFFFFFFFFFF)
+    (h4 : lo ≠ 0x7FFFFFFFFFFFFFFF#64) (h5 : hi ≠ 0x7FFFFFFFFFFFFFFF#64) :
+    keyIsFinite lo = true ∧ keyIsFinite hi = true ∧ lo ≤ hi :=
+  ⟨keyIsFinite_of_bounds lo h1 (Nat.le_trans h2 h3) h4,
+   keyIsFinite_of_bounds hi (Nat.le_trans h1 h2) h3 h5,
+   BitVec.le_def.mpr h2⟩
 
 private theorem ivBox3RawAt_loads {p : BitVec 64} {b : IvBox3Keys}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (IvBox3RawAt p b ⋆ R) m) :
@@ -256,23 +286,10 @@ private theorem ivBox3RawAt_loads {p : BitVec 64} {b : IvBox3Keys}
   rw [ha5, ha4, ha3, ha2, ha1] at hm
   have hflat : (cell64 p b.xmin_k ⋆ cell64 (p + 8#64) b.xmax_k ⋆
       cell64 (p + 16#64) b.ymin_k ⋆ cell64 (p + 24#64) b.ymax_k ⋆
-      cell64 (p + 32#64) b.zmin_k ⋆ cell64 (p + 40#64) b.zmax_k ⋆ R) m := by
-    fperm hm
+      cell64 (p + 32#64) b.zmin_k ⋆ cell64 (p + 40#64) b.zmax_k ⋆ R) m := by fperm hm
   exact ⟨loadVal_cell64 (by fperm hflat), loadVal_cell64 (by fperm hflat),
     loadVal_cell64 (by fperm hflat), loadVal_cell64 (by fperm hflat),
     loadVal_cell64 (by fperm hflat), loadVal_cell64 (by fperm hflat)⟩
-
-private theorem ivBox3RawAt_loads_pair {pA pB : BitVec 64} {bA bB : IvBox3Keys}
-    {Rest : Mem 64 → Prop} {m : Mem 64}
-    (hm : (IvBox3RawAt pA bA ⋆ (IvBox3RawAt pB bB ⋆ Rest)) m) :
-    (loadVal m i64 pA = some bA.xmin_k ∧ loadVal m i64 (pA + 8#64) = some bA.xmax_k ∧
-     loadVal m i64 (pA + 16#64) = some bA.ymin_k ∧ loadVal m i64 (pA + 24#64) = some bA.ymax_k ∧
-     loadVal m i64 (pA + 32#64) = some bA.zmin_k ∧ loadVal m i64 (pA + 40#64) = some bA.zmax_k) ∧
-    (loadVal m i64 pB = some bB.xmin_k ∧ loadVal m i64 (pB + 8#64) = some bB.xmax_k ∧
-     loadVal m i64 (pB + 16#64) = some bB.ymin_k ∧ loadVal m i64 (pB + 24#64) = some bB.ymax_k ∧
-     loadVal m i64 (pB + 32#64) = some bB.zmin_k ∧ loadVal m i64 (pB + 40#64) = some bB.zmax_k) :=
-  ⟨ivBox3RawAt_loads hm,
-   ivBox3RawAt_loads (R := IvBox3RawAt pA bA ⋆ Rest) (by fperm hm)⟩
 
 private theorem ivBox3At_of_raw {p : BitVec 64} {b : IvBox3Keys} {R : Mem 64 → Prop} {m : Mem 64}
     (hWf : b.Wf) (h : (IvBox3RawAt p b ⋆ R) m) : (IvBox3At p b ⋆ R) m := by
@@ -284,7 +301,188 @@ private theorem ivBox3RawAt_of_at {p : BitVec 64} {b : IvBox3Keys} {R : Mem 64 �
   rcases sep_iff.mp h with ⟨m1, m2, hd, hu, ⟨_, hRaw⟩, hR⟩
   exact sep_iff.mpr ⟨m1, m2, hd, hu, hRaw, hR⟩
 
+private theorem aabb_pack {pA pB : BitVec 64} {bA bB : IvBox3Keys}
+    {Frame : Mem 64 → Prop} {m : Mem 64} (hWfA : bA.Wf) (hWfB : bB.Wf)
+    (hm : (IvBox3RawAt pA bA ⋆ IvBox3RawAt pB bB ⋆ Frame) m) :
+    (IvBox3At pA bA ⋆ IvBox3At pB bB ⋆ Frame) m := by
+  have h1 : (IvBox3RawAt pA bA ⋆ (IvBox3RawAt pB bB ⋆ Frame)) m := by fperm hm
+  have h2 : (IvBox3RawAt pB bB ⋆ (IvBox3At pA bA ⋆ Frame)) m := by
+    have := ivBox3At_of_raw hWfA h1; fperm this
+  have h3 := ivBox3At_of_raw hWfB h2; fperm h3
+
+private theorem implicit_pack {pBox sPtr scrPtr : BitVec 64} {box : IvBox3Keys}
+    {surfs : List (Pt3 → CReal)} {Frame : Mem 64 → Prop} {m : Mem 64}
+    (hWf : box.Wf) {idx : Nat} (hLt : idx < surfs.length)
+    (hm : (IvBox3RawAt pBox box ⋆ SurfProxyArrayAt sPtr surfs ⋆
+      Fb64ArraySlot scrPtr 10 ⋆ Frame) m) :
+    ∃ (Rest : Mem 64 → Prop),
+      (SurfProxyAt (sPtr + BitVec.ofNat 64 (224 * idx)) (surfs[idx]'hLt) ⋆
+       IvBox3At pBox box ⋆ Fb64ArraySlot scrPtr 10 ⋆ Rest) m ∧
+      (∀ m', (SurfProxyAt (sPtr + BitVec.ofNat 64 (224 * idx)) (surfs[idx]'hLt) ⋆
+        IvBox3At pBox box ⋆ Fb64ArraySlot scrPtr 10 ⋆ Rest) m' →
+        (IvBox3RawAt pBox box ⋆ SurfProxyArrayAt sPtr surfs ⋆
+         Fb64ArraySlot scrPtr 10 ⋆ Frame) m') := by
+  have hsp := surfProxyArrayAt_split (p := sPtr) surfs idx hLt
+  refine ⟨SurfProxyArrayAt sPtr (surfs.take idx) ⋆
+    SurfProxyArrayAt (sPtr + BitVec.ofNat 64 (224 * (idx + 1))) (surfs.drop (idx + 1)) ⋆
+    Frame, ?_, ?_⟩
+  · rw [hsp] at hm
+    have h1 : (IvBox3RawAt pBox box ⋆
+        (SurfProxyAt (sPtr + BitVec.ofNat 64 (224 * idx)) (surfs[idx]'hLt) ⋆
+         Fb64ArraySlot scrPtr 10 ⋆
+         (SurfProxyArrayAt sPtr (surfs.take idx) ⋆
+          SurfProxyArrayAt (sPtr + BitVec.ofNat 64 (224 * (idx + 1))) (surfs.drop (idx + 1)) ⋆
+          Frame))) m := by fperm hm
+    have h2 := ivBox3At_of_raw hWf h1; fperm h2
+  · intro m' hm'
+    have h1 : (IvBox3At pBox box ⋆
+        (SurfProxyAt (sPtr + BitVec.ofNat 64 (224 * idx)) (surfs[idx]'hLt) ⋆
+         Fb64ArraySlot scrPtr 10 ⋆
+         (SurfProxyArrayAt sPtr (surfs.take idx) ⋆
+          SurfProxyArrayAt (sPtr + BitVec.ofNat 64 (224 * (idx + 1))) (surfs.drop (idx + 1)) ⋆
+          Frame))) m' := by fperm hm'
+    have h2 := ivBox3RawAt_of_at h1; rw [hsp]; fperm h2
+
+private theorem implicit_pack_zext32 {pBox sPtr scrPtr : BitVec 64} {box : IvBox3Keys}
+    {surfs : List (Pt3 → CReal)} {Frame : Mem 64 → Prop} {m : Mem 64}
+    (hWf : box.Wf) {idx : Nat} (hIdx32 : idx < 2 ^ 32) (hLt : idx < surfs.length)
+    (hm : (IvBox3RawAt pBox box ⋆ SurfProxyArrayAt sPtr surfs ⋆
+      Fb64ArraySlot scrPtr 10 ⋆ Frame) m) :
+    ∃ (Rest : Mem 64 → Prop),
+      (SurfProxyAt (sPtr + BitVec.setWidth 64 (BitVec.ofNat 32 idx) * 224) (surfs[idx]'hLt) ⋆
+       IvBox3At pBox box ⋆ Fb64ArraySlot scrPtr 10 ⋆ Rest) m ∧
+      (∀ m', (SurfProxyAt (sPtr + BitVec.setWidth 64 (BitVec.ofNat 32 idx) * 224) (surfs[idx]'hLt) ⋆
+        IvBox3At pBox box ⋆ Fb64ArraySlot scrPtr 10 ⋆ Rest) m' →
+        (IvBox3RawAt pBox box ⋆ SurfProxyArrayAt sPtr surfs ⋆
+         Fb64ArraySlot scrPtr 10 ⋆ Frame) m') := by
+  rw [bv64_ptr_mul_zext32 sPtr 224 224 idx hIdx32 rfl]
+  exact implicit_pack hWf hLt hm
+
+private theorem wp_axis_guard {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem 64}
+    {lo hi : BitVec 64} {k : Expr Val Cont [i64]}
+    (hQ6 : Q (6#64, ()) m)
+    (hk : keyIsFinite lo = true ∧ keyIsFinite hi = true ∧ lo ≤ hi → wp Γ Q X k m) :
+    wp Γ Q X
+      (.let_ ⟨.cmp .ult i64 .bool rfl, (.var lo, .imm 4503599627370496, ())⟩ fun p =>
+        .jnz (.var p.fst) (.ret (.imm 6, ()))
+          (.let_ ⟨.cmp .ugt i64 .bool rfl, (.var lo, .var hi, ())⟩ fun p =>
+            .jnz (.var p.fst) (.ret (.imm 6, ()))
+              (.let_ ⟨.cmp .ugt i64 .bool rfl, (.var hi, .imm 18442240474082181119, ())⟩ fun p =>
+                .jnz (.var p.fst) (.ret (.imm 6, ()))
+                  (.let_ ⟨.cmp .eq i64 .bool rfl, (.var lo, .imm 9223372036854775807, ())⟩ fun p =>
+                    .jnz (.var p.fst) (.ret (.imm 6, ()))
+                      (.let_ ⟨.cmp .eq i64 .bool rfl,
+                          (.var hi, .imm 9223372036854775807, ())⟩ fun p =>
+                        .jnz (.var p.fst) (.ret (.imm 6, ())) k))))) m := by
+  fguard_ok hQ6 => h1; fguard_ok hQ6 => h2; fguard_ok hQ6 => h3
+  fguard_ok hQ6 => h4; fguard_ok hQ6 => h5
+  exact hk (axis_wf_of_guards lo hi h1 h2 h3 h4 h5)
+
 /-! ## 1. `brep_check_disjoint_item_wp` (`2`) -/
+
+private def BvhPairViewBody (p pa pb sa sb : BitVec 64)
+    (nodesA nodesB : List BvhNodeModel) (surfsA surfsB : List (Pt3 → CReal)) : Mem 64 → Prop :=
+  cell64 p pa ⋆ cell64 (p + 8#64) pb ⋆ cell64 (p + 16#64) sa ⋆ cell64 (p + 24#64) sb ⋆
+  cell64 (p + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
+  cell64 (p + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
+  BvhNodeArrayAt pa surfsA nodesA ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆
+  SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB
+
+private theorem unpack_disjoint_item_mem
+    {viewPtr itPtr scrPtr : BitVec 64}
+    {nodesA nodesB : List BvhNodeModel} {surfsA surfsB : List (Pt3 → CReal)}
+    {it : DisjointItemModel} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
+      DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m) :
+    ∃ pa pb sa sb : BitVec 64,
+      (nodesA.length < 2 ^ 56 ∧ nodesB.length < 2 ^ 56 ∧
+       surfsA.length < 2 ^ 56 ∧ surfsB.length < 2 ^ 56 ∧
+       it.nodeA < 2 ^ 32 ∧ it.nodeB < 2 ^ 32) ∧
+      (loadVal m i64 viewPtr = some pa ∧ loadVal m i64 (viewPtr + 8#64) = some pb ∧
+       loadVal m i64 (viewPtr + 16#64) = some sa ∧ loadVal m i64 (viewPtr + 24#64) = some sb ∧
+       loadVal m i64 (viewPtr + 32#64) = some (BitVec.ofNat 64 nodesA.length) ∧
+       loadVal m i64 (viewPtr + 40#64) = some (BitVec.ofNat 64 nodesB.length)) ∧
+      (loadVal m i32 itPtr = some (BitVec.ofNat 32 it.nodeA) ∧
+       loadVal m i32 (itPtr + 4#64) = some (BitVec.ofNat 32 it.nodeB) ∧
+       loadVal m i32 (itPtr + 8#64) = some it.reason) ∧
+      (BvhPairViewBody viewPtr pa pb sa sb nodesA nodesB surfsA surfsB ⋆
+       DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m := by
+  have hmR : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
+      (DisjointItemAt itPtr it ⋆ (Fb64ArraySlot scrPtr 10 ⋆ R))) m := by fperm hm
+  rcases sep_iff.mp hmR with ⟨mView, mRest1, hd1, hu1, hV, hmRest1⟩
+  rcases hV with ⟨pa, pb, sa, sb, hA56, hB56, hSA56, hSB56, hView⟩
+  have hmKeep : (BvhPairViewBody viewPtr pa pb sa sb nodesA nodesB surfsA surfsB ⋆
+      DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m := by
+    have h0 := sep_iff.mpr ⟨mView, mRest1, hd1, hu1, hView, hmRest1⟩
+    change (BvhPairViewBody viewPtr pa pb sa sb nodesA nodesB surfsA surfsB ⋆
+      (DisjointItemAt itPtr it ⋆ (Fb64ArraySlot scrPtr 10 ⋆ R))) m at h0
+    fperm h0
+  rcases sep_iff.mp hmRest1 with ⟨mIt, mRest2, hd2, hu2, ⟨hNa32, hNb32, hIt⟩, hmRest2⟩
+  have hmFlatV : (BvhPairViewBody viewPtr pa pb sa sb nodesA nodesB surfsA surfsB ⋆
+      (DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R)) m := by fperm hmKeep
+  dsimp [BvhPairViewBody] at hmFlatV
+  have hmFlatI : ((cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
+      cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
+      cell (t := i32) (itPtr + 8#64) it.reason ⋆ cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
+      cell64 (itPtr + 16#64) it.sepNx ⋆ cell64 (itPtr + 24#64) it.sepNy ⋆
+      cell64 (itPtr + 32#64) it.sepNz) ⋆
+      (BvhPairViewBody viewPtr pa pb sa sb nodesA nodesB surfsA surfsB ⋆
+       Fb64ArraySlot scrPtr 10 ⋆ R)) m := by
+    have hV' : BvhPairViewBody viewPtr pa pb sa sb nodesA nodesB surfsA surfsB mView := hView
+    have h0 := sep_iff.mpr ⟨mView, mRest1, hd1, hu1, hV',
+      sep_iff.mpr ⟨mIt, mRest2, hd2, hu2, hIt, hmRest2⟩⟩
+    fperm h0
+  exact ⟨pa, pb, sa, sb, ⟨hA56, hB56, hSA56, hSB56, hNa32, hNb32⟩,
+    ⟨loadVal_cell64 (by fperm hmFlatV), loadVal_cell64 (by fperm hmFlatV),
+     loadVal_cell64 (by fperm hmFlatV), loadVal_cell64 (by fperm hmFlatV),
+     loadVal_cell64 (by fperm hmFlatV), loadVal_cell64 (by fperm hmFlatV)⟩,
+    ⟨loadVal_cell32 (by fperm hmFlatI), loadVal_cell32 (by fperm hmFlatI),
+     loadVal_cell32 (by fperm hmFlatI)⟩, hmKeep⟩
+
+private def BvhNodePairFocus
+    (viewPtr itPtr sa sb scrPtr pA pB : BitVec 64)
+    (nodesA nodesB : List BvhNodeModel) (surfsA surfsB : List (Pt3 → CReal))
+    (it : DisjointItemModel) (R RestCore : Mem 64 → Prop) (m : Mem 64)
+    (hna : it.nodeA < nodesA.length) (hnb : it.nodeB < nodesB.length) : Prop :=
+  let nodA := nodesA[it.nodeA]'hna
+  let nodB := nodesB[it.nodeB]'hnb
+  (nodA.leftOrFirst < 2 ^ 32 ∧ nodA.rightOrCnt < 2 ^ 32 ∧
+   (∀ pt : Pt3, nodA.pointSet pt → InBox3 pt nodA.bbox.toBox3Rat) ∧
+   ((nodA.flags &&& 1#32) ≠ 0#32 → nodA.rightOrCnt = 1 → nodA.leftOrFirst < surfsA.length →
+     ∀ pt : Pt3, nodA.pointSet pt →
+       (surfsA.getD nodA.leftOrFirst (fun _ => (0 : CReal))) pt = (0 : CReal))) ∧
+  (nodB.leftOrFirst < 2 ^ 32 ∧ nodB.rightOrCnt < 2 ^ 32 ∧
+   (∀ pt : Pt3, nodB.pointSet pt → InBox3 pt nodB.bbox.toBox3Rat) ∧
+   ((nodB.flags &&& 1#32) ≠ 0#32 → nodB.rightOrCnt = 1 → nodB.leftOrFirst < surfsB.length →
+     ∀ pt : Pt3, nodB.pointSet pt →
+       (surfsB.getD nodB.leftOrFirst (fun _ => (0 : CReal))) pt = (0 : CReal))) ∧
+  (loadVal m i64 pA = some nodA.bbox.xmin_k ∧
+   loadVal m i64 (pA + 8#64) = some nodA.bbox.xmax_k ∧
+   loadVal m i64 (pA + 16#64) = some nodA.bbox.ymin_k ∧
+   loadVal m i64 (pA + 24#64) = some nodA.bbox.ymax_k ∧
+   loadVal m i64 (pA + 32#64) = some nodA.bbox.zmin_k ∧
+   loadVal m i64 (pA + 40#64) = some nodA.bbox.zmax_k) ∧
+  (loadVal m i64 pB = some nodB.bbox.xmin_k ∧
+   loadVal m i64 (pB + 8#64) = some nodB.bbox.xmax_k ∧
+   loadVal m i64 (pB + 16#64) = some nodB.bbox.ymin_k ∧
+   loadVal m i64 (pB + 24#64) = some nodB.bbox.ymax_k ∧
+   loadVal m i64 (pB + 32#64) = some nodB.bbox.zmin_k ∧
+   loadVal m i64 (pB + 40#64) = some nodB.bbox.zmax_k) ∧
+  (loadVal m i32 (pA + 48#64) = some (BitVec.ofNat 32 nodA.leftOrFirst) ∧
+   loadVal m i32 (pA + 52#64) = some (BitVec.ofNat 32 nodA.rightOrCnt) ∧
+   loadVal m i32 (pA + 56#64) = some nodA.flags ∧
+   loadVal m i32 (pB + 48#64) = some (BitVec.ofNat 32 nodB.leftOrFirst) ∧
+   loadVal m i32 (pB + 52#64) = some (BitVec.ofNat 32 nodB.rightOrCnt) ∧
+   loadVal m i32 (pB + 56#64) = some nodB.flags) ∧
+  (IvBox3RawAt pA nodA.bbox ⋆ IvBox3RawAt pB nodB.bbox ⋆
+   SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
+   Fb64ArraySlot scrPtr 10 ⋆ RestCore) m ∧
+  (∀ m',
+    (IvBox3RawAt pA nodA.bbox ⋆ IvBox3RawAt pB nodB.bbox ⋆
+     SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
+     Fb64ArraySlot scrPtr 10 ⋆ RestCore) m' →
+    (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
+     DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m')
 
 private theorem bvhNode_focus_pair
     {viewPtr itPtr pa pb sa sb scrPtr : BitVec 64}
@@ -294,231 +492,89 @@ private theorem bvhNode_focus_pair
     (hSA56 : surfsA.length < 2 ^ 56) (hSB56 : surfsB.length < 2 ^ 56)
     (hNa32 : it.nodeA < 2 ^ 32) (hNb32 : it.nodeB < 2 ^ 32)
     (hna : it.nodeA < nodesA.length) (hnb : it.nodeB < nodesB.length)
-    (hmRaw : (cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-       cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-       cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-       cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-       BvhNodeArrayAt pa surfsA nodesA ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆
-       SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
-       cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-       cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-       cell (t := i32) (itPtr + 8#64) it.reason ⋆
-       cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-       cell64 (itPtr + 16#64) it.sepNx ⋆
-       cell64 (itPtr + 24#64) it.sepNy ⋆
-       cell64 (itPtr + 32#64) it.sepNz ⋆
-       Fb64ArraySlot scrPtr 10 ⋆ R) m) :
-    let nodA := nodesA[it.nodeA]'hna
-    let nodB := nodesB[it.nodeB]'hnb
-    let pA := pa + BitVec.ofNat 64 (64 * it.nodeA)
-    let pB := pb + BitVec.ofNat 64 (64 * it.nodeB)
-    ∃ (padA padB : BitVec 32),
-      nodA.leftOrFirst < 2 ^ 32 ∧ nodA.rightOrCnt < 2 ^ 32 ∧
-      (∀ pt : Pt3, nodA.pointSet pt → InBox3 pt nodA.bbox.toBox3Rat) ∧
-      ((nodA.flags &&& 1#32) ≠ 0#32 → nodA.rightOrCnt = 1 → nodA.leftOrFirst < surfsA.length →
-        ∀ pt : Pt3, nodA.pointSet pt →
-          (surfsA.getD nodA.leftOrFirst (fun _ => (0 : CReal))) pt = (0 : CReal)) ∧
-      nodB.leftOrFirst < 2 ^ 32 ∧ nodB.rightOrCnt < 2 ^ 32 ∧
-      (∀ pt : Pt3, nodB.pointSet pt → InBox3 pt nodB.bbox.toBox3Rat) ∧
-      ((nodB.flags &&& 1#32) ≠ 0#32 → nodB.rightOrCnt = 1 → nodB.leftOrFirst < surfsB.length →
-        ∀ pt : Pt3, nodB.pointSet pt →
-          (surfsB.getD nodB.leftOrFirst (fun _ => (0 : CReal))) pt = (0 : CReal)) ∧
-      (IvBox3RawAt pA nodA.bbox ⋆
-       cell (t := i32) (pA + 48#64) (BitVec.ofNat 32 nodA.leftOrFirst) ⋆
-       cell (t := i32) (pA + 52#64) (BitVec.ofNat 32 nodA.rightOrCnt) ⋆
-       cell (t := i32) (pA + 56#64) nodA.flags ⋆
-       cell (t := i32) (pA + 60#64) padA ⋆
-       IvBox3RawAt pB nodB.bbox ⋆
-       cell (t := i32) (pB + 48#64) (BitVec.ofNat 32 nodB.leftOrFirst) ⋆
-       cell (t := i32) (pB + 52#64) (BitVec.ofNat 32 nodB.rightOrCnt) ⋆
-       cell (t := i32) (pB + 56#64) nodB.flags ⋆
-       cell (t := i32) (pB + 60#64) padB ⋆
-       SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
-       Fb64ArraySlot scrPtr 10 ⋆
-       (BvhNodeArrayAt pa surfsA (nodesA.take it.nodeA) ⋆
-        BvhNodeArrayAt (pa + BitVec.ofNat 64 (64 * (it.nodeA + 1))) surfsA
-          (nodesA.drop (it.nodeA + 1)) ⋆
-        BvhNodeArrayAt pb surfsB (nodesB.take it.nodeB) ⋆
-        BvhNodeArrayAt (pb + BitVec.ofNat 64 (64 * (it.nodeB + 1))) surfsB
-          (nodesB.drop (it.nodeB + 1)) ⋆
-        cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-        cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-        cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-        cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-        cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-        cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-        cell (t := i32) (itPtr + 8#64) it.reason ⋆
-        cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-        cell64 (itPtr + 16#64) it.sepNx ⋆
-        cell64 (itPtr + 24#64) it.sepNy ⋆
-        cell64 (itPtr + 32#64) it.sepNz ⋆ R)) m ∧
-      (∀ m',
-        (IvBox3RawAt pA nodA.bbox ⋆
-         cell (t := i32) (pA + 48#64) (BitVec.ofNat 32 nodA.leftOrFirst) ⋆
-         cell (t := i32) (pA + 52#64) (BitVec.ofNat 32 nodA.rightOrCnt) ⋆
-         cell (t := i32) (pA + 56#64) nodA.flags ⋆
-         cell (t := i32) (pA + 60#64) padA ⋆
-         IvBox3RawAt pB nodB.bbox ⋆
-         cell (t := i32) (pB + 48#64) (BitVec.ofNat 32 nodB.leftOrFirst) ⋆
-         cell (t := i32) (pB + 52#64) (BitVec.ofNat 32 nodB.rightOrCnt) ⋆
-         cell (t := i32) (pB + 56#64) nodB.flags ⋆
-         cell (t := i32) (pB + 60#64) padB ⋆
-         SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
-         Fb64ArraySlot scrPtr 10 ⋆
-         (BvhNodeArrayAt pa surfsA (nodesA.take it.nodeA) ⋆
-          BvhNodeArrayAt (pa + BitVec.ofNat 64 (64 * (it.nodeA + 1))) surfsA
-            (nodesA.drop (it.nodeA + 1)) ⋆
-          BvhNodeArrayAt pb surfsB (nodesB.take it.nodeB) ⋆
-          BvhNodeArrayAt (pb + BitVec.ofNat 64 (64 * (it.nodeB + 1))) surfsB
-            (nodesB.drop (it.nodeB + 1)) ⋆
-          cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-          cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-          cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-          cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-          cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-          cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-          cell (t := i32) (itPtr + 8#64) it.reason ⋆
-          cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-          cell64 (itPtr + 16#64) it.sepNx ⋆
-          cell64 (itPtr + 24#64) it.sepNy ⋆
-          cell64 (itPtr + 32#64) it.sepNz ⋆ R)) m' →
-        (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
-         DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m') := by
-  dsimp only
+    (hmUnp : (BvhPairViewBody viewPtr pa pb sa sb nodesA nodesB surfsA surfsB ⋆
+      DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m) :
+    ∃ RestCore, BvhNodePairFocus viewPtr itPtr sa sb scrPtr
+      (pa + BitVec.setWidth 64 (BitVec.ofNat 32 it.nodeA) * 64)
+      (pb + BitVec.setWidth 64 (BitVec.ofNat 32 it.nodeB) * 64)
+      nodesA nodesB surfsA surfsB it R RestCore m hna hnb := by
   have hsplitA := bvhNodeArrayAt_split (p := pa) (surfs := surfsA) nodesA it.nodeA hna
   have hsplitB := bvhNodeArrayAt_split (p := pb) (surfs := surfsB) nodesB it.nodeB hnb
   let nodA := nodesA[it.nodeA]'hna
   let nodB := nodesB[it.nodeB]'hnb
   let pA := pa + BitVec.ofNat 64 (64 * it.nodeA)
   let pB := pb + BitVec.ofNat 64 (64 * it.nodeB)
-  let RestCore : Mem 64 → Prop :=
+  let RestView : Mem 64 → Prop :=
+    BvhNodeArrayAt pa surfsA (nodesA.take it.nodeA) ⋆
+    BvhNodeArrayAt (pa + BitVec.ofNat 64 (64 * (it.nodeA + 1))) surfsA
+      (nodesA.drop (it.nodeA + 1)) ⋆
+    BvhNodeArrayAt pb surfsB (nodesB.take it.nodeB) ⋆
+    BvhNodeArrayAt (pb + BitVec.ofNat 64 (64 * (it.nodeB + 1))) surfsB
+      (nodesB.drop (it.nodeB + 1)) ⋆
+    cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
+    cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
+    cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
+    cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
+    DisjointItemAt itPtr it ⋆ R
+  let Rest0 : Mem 64 → Prop :=
     SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
-    Fb64ArraySlot scrPtr 10 ⋆
-    (BvhNodeArrayAt pa surfsA (nodesA.take it.nodeA) ⋆
-     BvhNodeArrayAt (pa + BitVec.ofNat 64 (64 * (it.nodeA + 1))) surfsA
-       (nodesA.drop (it.nodeA + 1)) ⋆
-     BvhNodeArrayAt pb surfsB (nodesB.take it.nodeB) ⋆
-     BvhNodeArrayAt (pb + BitVec.ofNat 64 (64 * (it.nodeB + 1))) surfsB
-       (nodesB.drop (it.nodeB + 1)) ⋆
-     cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-     cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-     cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-     cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-     cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-     cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-     cell (t := i32) (itPtr + 8#64) it.reason ⋆
-     cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-     cell64 (itPtr + 16#64) it.sepNx ⋆
-     cell64 (itPtr + 24#64) it.sepNy ⋆
-     cell64 (itPtr + 32#64) it.sepNz ⋆ R)
-  have hmAB : (BvhNodeAt pA nodA surfsA ⋆ (BvhNodeAt pB nodB surfsB ⋆ RestCore)) m := by
-    rw [hsplitA, hsplitB] at hmRaw; dsimp [RestCore]; fperm hmRaw
+    Fb64ArraySlot scrPtr 10 ⋆ RestView
+  have hmAB : (BvhNodeAt pA nodA surfsA ⋆ (BvhNodeAt pB nodB surfsB ⋆ Rest0)) m := by
+    dsimp [BvhPairViewBody] at hmUnp; rw [hsplitA, hsplitB] at hmUnp
+    dsimp [Rest0, RestView]; fperm hmUnp
   rcases sep_iff.mp hmAB with ⟨mA, mBR, hdA, huA, hNodA, hmBR⟩
   rcases sep_iff.mp hmBR with ⟨mB, mRest, hdB, huB, hNodB, hmRest⟩
   rcases hNodA with ⟨padA, hLA32, hRA32, hBoxA, hSurfA, hCellsA⟩
   rcases hNodB with ⟨padB, hLB32, hRB32, hBoxB, hSurfB, hCellsB⟩
-  refine ⟨padA, padB, hLA32, hRA32, hBoxA, hSurfA, hLB32, hRB32, hBoxB, hSurfB, ?_, ?_⟩
-  · have h0 : ((IvBox3RawAt pA nodA.bbox ⋆
-        cell (t := i32) (pA + 48#64) (BitVec.ofNat 32 nodA.leftOrFirst) ⋆
-        cell (t := i32) (pA + 52#64) (BitVec.ofNat 32 nodA.rightOrCnt) ⋆
-        cell (t := i32) (pA + 56#64) nodA.flags ⋆
-        cell (t := i32) (pA + 60#64) padA) ⋆
-      ((IvBox3RawAt pB nodB.bbox ⋆
-        cell (t := i32) (pB + 48#64) (BitVec.ofNat 32 nodB.leftOrFirst) ⋆
-        cell (t := i32) (pB + 52#64) (BitVec.ofNat 32 nodB.rightOrCnt) ⋆
-        cell (t := i32) (pB + 56#64) nodB.flags ⋆
-        cell (t := i32) (pB + 60#64) padB) ⋆ RestCore)) m :=
-      sep_iff.mpr ⟨mA, mBR, hdA, huA, hCellsA, sep_iff.mpr ⟨mB, mRest, hdB, huB, hCellsB, hmRest⟩⟩
-    dsimp [RestCore] at h0; fperm h0
+  let TailA : Mem 64 → Prop :=
+    cell (t := i32) (pA + 48#64) (BitVec.ofNat 32 nodA.leftOrFirst) ⋆
+    cell (t := i32) (pA + 52#64) (BitVec.ofNat 32 nodA.rightOrCnt) ⋆
+    cell (t := i32) (pA + 56#64) nodA.flags ⋆ cell (t := i32) (pA + 60#64) padA
+  let TailB : Mem 64 → Prop :=
+    cell (t := i32) (pB + 48#64) (BitVec.ofNat 32 nodB.leftOrFirst) ⋆
+    cell (t := i32) (pB + 52#64) (BitVec.ofNat 32 nodB.rightOrCnt) ⋆
+    cell (t := i32) (pB + 56#64) nodB.flags ⋆ cell (t := i32) (pB + 60#64) padB
+  have hmCells : ((IvBox3RawAt pA nodA.bbox ⋆ TailA) ⋆
+      ((IvBox3RawAt pB nodB.bbox ⋆ TailB) ⋆ Rest0)) m :=
+    sep_iff.mpr ⟨mA, mBR, hdA, huA, by dsimp [TailA]; fperm hCellsA,
+      sep_iff.mpr ⟨mB, mRest, hdB, huB, by dsimp [TailB]; fperm hCellsB, hmRest⟩⟩
+  have hFlatA : (TailA ⋆ (IvBox3RawAt pA nodA.bbox ⋆ IvBox3RawAt pB nodB.bbox ⋆
+      TailB ⋆ Rest0)) m := by fperm hmCells
+  have hFlatB : (TailB ⋆ (IvBox3RawAt pA nodA.bbox ⋆ IvBox3RawAt pB nodB.bbox ⋆
+      TailA ⋆ Rest0)) m := by fperm hmCells
+  dsimp [TailA] at hFlatA; dsimp [TailB] at hFlatB
+  refine ⟨TailA ⋆ TailB ⋆ RestView, ?_⟩
+  rw [bv64_ptr_mul_zext32 pa 64 64 it.nodeA hNa32 rfl,
+    bv64_ptr_mul_zext32 pb 64 64 it.nodeB hNb32 rfl]
+  refine ⟨⟨hLA32, hRA32, hBoxA, hSurfA⟩, ⟨hLB32, hRB32, hBoxB, hSurfB⟩,
+    ivBox3RawAt_loads (p := pA) (b := nodA.bbox) (m := m)
+      (R := TailA ⋆ IvBox3RawAt pB nodB.bbox ⋆ TailB ⋆ Rest0) (by fperm hmCells),
+    ivBox3RawAt_loads (p := pB) (b := nodB.bbox) (m := m)
+      (R := IvBox3RawAt pA nodA.bbox ⋆ TailA ⋆ TailB ⋆ Rest0) (by fperm hmCells),
+    ⟨loadVal_cell32 (by fperm hFlatA), loadVal_cell32 (by fperm hFlatA),
+     loadVal_cell32 (by fperm hFlatA), loadVal_cell32 (by fperm hFlatB),
+     loadVal_cell32 (by fperm hFlatB), loadVal_cell32 (by fperm hFlatB)⟩, ?_, ?_⟩
+  · dsimp [Rest0] at hmCells; fperm hmCells
   · intro m' hm'
-    have h1 : ((IvBox3RawAt pA nodA.bbox ⋆
-        cell (t := i32) (pA + 48#64) (BitVec.ofNat 32 nodA.leftOrFirst) ⋆
-        cell (t := i32) (pA + 52#64) (BitVec.ofNat 32 nodA.rightOrCnt) ⋆
-        cell (t := i32) (pA + 56#64) nodA.flags ⋆
-        cell (t := i32) (pA + 60#64) padA) ⋆
-      ((IvBox3RawAt pB nodB.bbox ⋆
-        cell (t := i32) (pB + 48#64) (BitVec.ofNat 32 nodB.leftOrFirst) ⋆
-        cell (t := i32) (pB + 52#64) (BitVec.ofNat 32 nodB.rightOrCnt) ⋆
-        cell (t := i32) (pB + 56#64) nodB.flags ⋆
-        cell (t := i32) (pB + 60#64) padB) ⋆ RestCore)) m' := by
-      dsimp [RestCore]; fperm hm'
+    have h1 : ((IvBox3RawAt pA nodA.bbox ⋆ TailA) ⋆
+        ((IvBox3RawAt pB nodB.bbox ⋆ TailB) ⋆ Rest0)) m' := by dsimp [Rest0]; fperm hm'
     rcases sep_iff.mp h1 with ⟨m1a, m1br, hd1a, hu1a, hcA', h1br⟩
     rcases sep_iff.mp h1br with ⟨m1b, m1r, hd1b, hu1b, hcB', hR'⟩
-    have hJoin : (BvhNodeAt pA nodA surfsA ⋆ (BvhNodeAt pB nodB surfsB ⋆ RestCore)) m' :=
-      sep_iff.mpr ⟨m1a, m1br, hd1a, hu1a, ⟨padA, hLA32, hRA32, hBoxA, hSurfA, hcA'⟩,
-        sep_iff.mpr ⟨m1b, m1r, hd1b, hu1b, ⟨padB, hLB32, hRB32, hBoxB, hSurfB, hcB'⟩, hR'⟩⟩
-    have hViewIt : ((cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-        cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-        cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-        cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-        BvhNodeArrayAt pa surfsA nodesA ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆
-        SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB) ⋆
-      ((cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-        cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-        cell (t := i32) (itPtr + 8#64) it.reason ⋆
-        cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-        cell64 (itPtr + 16#64) it.sepNx ⋆
-        cell64 (itPtr + 24#64) it.sepNy ⋆
-        cell64 (itPtr + 32#64) it.sepNz) ⋆
-      (Fb64ArraySlot scrPtr 10 ⋆ R))) m' := by
-      rw [hsplitA, hsplitB]; dsimp [RestCore] at hJoin; fperm hJoin
-    rcases sep_iff.mp hViewIt with ⟨mv, mr, hdv, huv, hvv, hmr⟩
-    rcases sep_iff.mp hmr with ⟨mi, msr, hdi, hui, hii, hmsr⟩
+    have hJoin : (BvhNodeAt pA nodA surfsA ⋆ (BvhNodeAt pB nodB surfsB ⋆ Rest0)) m' :=
+      sep_iff.mpr ⟨m1a, m1br, hd1a, hu1a,
+        ⟨padA, hLA32, hRA32, hBoxA, hSurfA, by dsimp [TailA] at hcA'; fperm hcA'⟩,
+        sep_iff.mpr ⟨m1b, m1r, hd1b, hu1b,
+          ⟨padB, hLB32, hRB32, hBoxB, hSurfB, by dsimp [TailB] at hcB'; fperm hcB'⟩, hR'⟩⟩
+    have hView : (BvhPairViewBody viewPtr pa pb sa sb nodesA nodesB surfsA surfsB ⋆
+        (DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R)) m' := by
+      dsimp [BvhPairViewBody]; rw [hsplitA, hsplitB]
+      dsimp [Rest0, RestView] at hJoin; fperm hJoin
+    rcases sep_iff.mp hView with ⟨mv, mr, hdv, huv, hvv, hmr⟩
     have hFin : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
-        (DisjointItemAt itPtr it ⋆ (Fb64ArraySlot scrPtr 10 ⋆ R))) m' :=
-      sep_iff.mpr ⟨mv, mr, hdv, huv, ⟨pa, pb, sa, sb, hA56, hB56, hSA56, hSB56, hvv⟩,
-        sep_iff.mpr ⟨mi, msr, hdi, hui, ⟨hNa32, hNb32, hii⟩, hmsr⟩⟩
+        (DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R)) m' :=
+      sep_iff.mpr ⟨mv, mr, hdv, huv, ⟨pa, pb, sa, sb, hA56, hB56, hSA56, hSB56, hvv⟩, hmr⟩
     fperm hFin
 
-private theorem unpack_disjoint_item_mem
-    {viewPtr itPtr scrPtr : BitVec 64}
-    {nodesA nodesB : List BvhNodeModel} {surfsA surfsB : List (Pt3 → CReal)}
-    {it : DisjointItemModel} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
-      DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m) :
-    ∃ (pa pb sa sb : BitVec 64),
-      nodesA.length < 2 ^ 56 ∧ nodesB.length < 2 ^ 56 ∧
-      surfsA.length < 2 ^ 56 ∧ surfsB.length < 2 ^ 56 ∧
-      it.nodeA < 2 ^ 32 ∧ it.nodeB < 2 ^ 32 ∧
-      (cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-       cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-       cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-       cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-       BvhNodeArrayAt pa surfsA nodesA ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆
-       SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
-       cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-       cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-       cell (t := i32) (itPtr + 8#64) it.reason ⋆
-       cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-       cell64 (itPtr + 16#64) it.sepNx ⋆
-       cell64 (itPtr + 24#64) it.sepNy ⋆
-       cell64 (itPtr + 32#64) it.sepNz ⋆
-       Fb64ArraySlot scrPtr 10 ⋆ R) m := by
-  have hmR : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
-      (DisjointItemAt itPtr it ⋆ (Fb64ArraySlot scrPtr 10 ⋆ R))) m := by fperm hm
-  rcases sep_iff.mp hmR with ⟨mView, mRest1, hd1, hu1, hV, hmRest1⟩
-  rcases sep_iff.mp hmRest1 with ⟨mIt, mRest2, hd2, hu2, hI, hmRest2⟩
-  rcases hV with ⟨pa, pb, sa, sb, hA56, hB56, hSA56, hSB56, hView⟩
-  rcases hI with ⟨hNa32, hNb32, hIt⟩
-  refine ⟨pa, pb, sa, sb, hA56, hB56, hSA56, hSB56, hNa32, hNb32, ?_⟩
-  have hmRaw : ((cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-      cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-      cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-      cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-      BvhNodeArrayAt pa surfsA nodesA ⋆ BvhNodeArrayAt pb surfsB nodesB ⋆
-      SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB) ⋆
-    ((cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-      cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-      cell (t := i32) (itPtr + 8#64) it.reason ⋆
-      cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-      cell64 (itPtr + 16#64) it.sepNx ⋆
-      cell64 (itPtr + 24#64) it.sepNy ⋆
-      cell64 (itPtr + 32#64) it.sepNz) ⋆
-    (Fb64ArraySlot scrPtr 10 ⋆ R))) m :=
-    sep_iff.mpr ⟨mView, mRest1, hd1, hu1, hView, sep_iff.mpr ⟨mIt, mRest2, hd2, hu2, hIt, hmRest2⟩⟩
-  fperm hmRaw
-
-set_option maxHeartbeats 800000 in
 public theorem brep_check_disjoint_item_wp (Γ : Env)
     (hBox : Γ.Has "brep_ivbox3_overlaps" brepIvBox3OverlapsSpec)
     (hImp : Γ.Has "brep_fb64_implicit_disjoint" brepFb64ImplicitDisjointSpec) :
@@ -528,326 +584,102 @@ public theorem brep_check_disjoint_item_wp (Γ : Env)
   rintro ⟨viewPtr, itPtr, nSurfsA, nSurfsB, scrPtr, ⟨⟩⟩ m Q X
     ⟨nodesA, nodesB, surfsA, surfsB, it, R, hSA, hSB, hm, hQ⟩
   unfold Func.wp brep_check_disjoint_item_body
+  have hQ6 : Q (6#64, ()) m :=
+    hQ 6#64 m (Or.inr rfl) (fun h => absurd h (by decide)) hm
   rcases unpack_disjoint_item_mem hm with
-    ⟨pa, pb, sa, sb, hA56, hB56, hSA56, hSB56, hNa32, hNb32, hmRaw⟩
-  have hptrA : pa + BitVec.zeroExtend 64 (BitVec.ofNat 32 it.nodeA) * (64 : BitVec 64) =
-      pa + BitVec.ofNat 64 (64 * it.nodeA) := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, bv32_zext64_toNat _ hNa32]; c0_grind
-  have hptrB : pb + BitVec.zeroExtend 64 (BitVec.ofNat 32 it.nodeB) * (64 : BitVec 64) =
-      pb + BitVec.ofNat 64 (64 * it.nodeB) := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, bv32_zext64_toNat _ hNb32]; c0_grind
-  sym =>
-    fsteps_nogrp
-    all_goals try (ftactic =>
-      first | exact Or.inr rfl | (intro h; exact absurd h (by decide)) | exact hm)
-    ftactic =>
-      have hna : it.nodeA < nodesA.length := by
-        have hcA : ¬ nodesA.length % 2 ^ 64 ≤ it.nodeA % 2 ^ 32 % 2 ^ 64 := by assumption
-        omega
-      have hnb : it.nodeB < nodesB.length := by
-        have hcB : ¬ nodesB.length % 2 ^ 64 ≤ it.nodeB % 2 ^ 32 % 2 ^ 64 := by assumption
-        omega
-      obtain ⟨padA, padB, hLA32, hRA32, hBoxA, hSurfA, hLB32, hRB32, hBoxB, hSurfB,
-        hmFlat, hPackBack⟩ :=
-        bvhNode_focus_pair hA56 hB56 hSA56 hSB56 hNa32 hNb32 hna hnb hmRaw
-      let nodA := nodesA[it.nodeA]'hna
-      let nodB := nodesB[it.nodeB]'hnb
-      let pA := pa + BitVec.ofNat 64 (64 * it.nodeA)
-      let pB := pb + BitVec.ofNat 64 (64 * it.nodeB)
-      let RestBox : Mem 64 → Prop :=
-        cell (t := i32) (pA + 48#64) (BitVec.ofNat 32 nodA.leftOrFirst) ⋆
-        cell (t := i32) (pA + 52#64) (BitVec.ofNat 32 nodA.rightOrCnt) ⋆
-        cell (t := i32) (pA + 56#64) nodA.flags ⋆ cell (t := i32) (pA + 60#64) padA ⋆
-        cell (t := i32) (pB + 48#64) (BitVec.ofNat 32 nodB.leftOrFirst) ⋆
-        cell (t := i32) (pB + 52#64) (BitVec.ofNat 32 nodB.rightOrCnt) ⋆
-        cell (t := i32) (pB + 56#64) nodB.flags ⋆ cell (t := i32) (pB + 60#64) padB ⋆
-        SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
-        Fb64ArraySlot scrPtr 10 ⋆
-        (BvhNodeArrayAt pa surfsA (nodesA.take it.nodeA) ⋆
-         BvhNodeArrayAt (pa + BitVec.ofNat 64 (64 * (it.nodeA + 1))) surfsA
-           (nodesA.drop (it.nodeA + 1)) ⋆
-         BvhNodeArrayAt pb surfsB (nodesB.take it.nodeB) ⋆
-         BvhNodeArrayAt (pb + BitVec.ofNat 64 (64 * (it.nodeB + 1))) surfsB
-           (nodesB.drop (it.nodeB + 1)) ⋆
-         cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-         cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-         cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-         cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-         cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-         cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-         cell (t := i32) (itPtr + 8#64) it.reason ⋆
-         cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-         cell64 (itPtr + 16#64) it.sepNx ⋆ cell64 (itPtr + 24#64) it.sepNy ⋆
-         cell64 (itPtr + 32#64) it.sepNz ⋆ R)
-      have hmPair : (IvBox3RawAt pA nodA.bbox ⋆ (IvBox3RawAt pB nodB.bbox ⋆ RestBox)) m := by
-        dsimp [RestBox]; fperm hmFlat
-      have ⟨⟨lAx0, lAx1, lAy0, lAy1, lAz0, lAz1⟩, ⟨lBx0, lBx1, lBy0, lBy1, lBz0, lBz1⟩⟩ :=
-        ivBox3RawAt_loads_pair hmPair
-      have hQ6 : Q (6#64, ()) m :=
-        hQ 6#64 m (Or.inr rfl) (fun h => absurd h (by decide)) hm
-      have hSaved : True → _ := fun _ => And.intro hm (And.intro hmFlat hPackBack)
-      clear hm hmRaw hmFlat hmPair hPackBack RestBox
-      rw [hptrA, hptrB]
-      apply wp_load64 lAx0; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64 lAx1
-      sym =>
-        fsteps_nogrp
-        all_goals try (ftactic => exact hQ6)
-        ftactic =>
-      have ⟨hAx0, hAx1, hAxLe⟩ := axis_wf_of_guards nodA.bbox.xmin_k nodA.bbox.xmax_k
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-      apply wp_load64 lAy0; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64 lAy1
-      sym =>
-        fsteps_nogrp
-        all_goals try (ftactic => exact hQ6)
-        ftactic =>
-      have ⟨hAy0, hAy1, hAyLe⟩ := axis_wf_of_guards nodA.bbox.ymin_k nodA.bbox.ymax_k
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-      apply wp_load64 lAz0; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64 lAz1
-      sym =>
-        fsteps_nogrp
-        all_goals try (ftactic => exact hQ6)
-        ftactic =>
-      have ⟨hAz0, hAz1, hAzLe⟩ := axis_wf_of_guards nodA.bbox.zmin_k nodA.bbox.zmax_k
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-      apply wp_load64 lBx0; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64 lBx1
-      sym =>
-        fsteps_nogrp
-        all_goals try (ftactic => exact hQ6)
-        ftactic =>
-      have ⟨hBx0, hBx1, hBxLe⟩ := axis_wf_of_guards nodB.bbox.xmin_k nodB.bbox.xmax_k
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-      apply wp_load64 lBy0; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64 lBy1
-      sym =>
-        fsteps_nogrp
-        all_goals try (ftactic => exact hQ6)
-        ftactic =>
-      have ⟨hBy0, hBy1, hByLe⟩ := axis_wf_of_guards nodB.bbox.ymin_k nodB.bbox.ymax_k
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-      apply wp_load64 lBz0; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64 lBz1
-      sym =>
-        fsteps_nogrp
-        all_goals try (ftactic => exact hQ6)
-        ftactic =>
-      have ⟨hBz0, hBz1, hBzLe⟩ := axis_wf_of_guards nodB.bbox.zmin_k nodB.bbox.zmax_k
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-      have hWfA : nodA.bbox.Wf := ⟨hAx0, hAx1, hAy0, hAy1, hAz0, hAz1, hAxLe, hAyLe, hAzLe⟩
-      have hWfB : nodB.bbox.Wf := ⟨hBx0, hBx1, hBy0, hBy1, hBz0, hBz1, hBxLe, hByLe, hBzLe⟩
-      obtain ⟨hm, hmFlat, hPackBack⟩ := hSaved trivial
-      sym =>
-        fsteps_nogrp
-        all_goals try (ftactic => exact hQ6)
-        · ftactic =>
-            -- reason == BREP_PRUNE_AABB (1)
-            let RestBoxes : Mem 64 → Prop :=
-              cell (t := i32) (pA + 48#64) (BitVec.ofNat 32 nodA.leftOrFirst) ⋆
-              cell (t := i32) (pA + 52#64) (BitVec.ofNat 32 nodA.rightOrCnt) ⋆
-              cell (t := i32) (pA + 56#64) nodA.flags ⋆ cell (t := i32) (pA + 60#64) padA ⋆
-              cell (t := i32) (pB + 48#64) (BitVec.ofNat 32 nodB.leftOrFirst) ⋆
-              cell (t := i32) (pB + 52#64) (BitVec.ofNat 32 nodB.rightOrCnt) ⋆
-              cell (t := i32) (pB + 56#64) nodB.flags ⋆ cell (t := i32) (pB + 60#64) padB ⋆
-              SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
-              Fb64ArraySlot scrPtr 10 ⋆
-              (BvhNodeArrayAt pa surfsA (nodesA.take it.nodeA) ⋆
-               BvhNodeArrayAt (pa + BitVec.ofNat 64 (64 * (it.nodeA + 1))) surfsA
-                 (nodesA.drop (it.nodeA + 1)) ⋆
-               BvhNodeArrayAt pb surfsB (nodesB.take it.nodeB) ⋆
-               BvhNodeArrayAt (pb + BitVec.ofNat 64 (64 * (it.nodeB + 1))) surfsB
-                 (nodesB.drop (it.nodeB + 1)) ⋆
-               cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-               cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-               cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-               cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-               cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-               cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-               cell (t := i32) (itPtr + 8#64) it.reason ⋆
-               cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-               cell64 (itPtr + 16#64) it.sepNx ⋆ cell64 (itPtr + 24#64) it.sepNy ⋆
-               cell64 (itPtr + 32#64) it.sepNz ⋆ R)
-            have hmBoxes : (IvBox3At pA nodA.bbox ⋆ IvBox3At pB nodB.bbox ⋆ RestBoxes) m := by
-              have h1 : (IvBox3RawAt pA nodA.bbox ⋆ (IvBox3RawAt pB nodB.bbox ⋆ RestBoxes)) m := by
-                dsimp [RestBoxes]; fperm hmFlat
-              have h2 := ivBox3At_of_raw hWfA h1
-              have h3 : (IvBox3RawAt pB nodB.bbox ⋆ (IvBox3At pA nodA.bbox ⋆ RestBoxes)) m := by
-                fperm h2
-              have h4 := ivBox3At_of_raw hWfB h3
-              fperm h4
-            apply wp_call_of_spec; apply hBox; dsimp only [vals, Arg.val]
-            refine ⟨nodA.bbox, nodB.bbox, RestBoxes, hmBoxes, ?_⟩
-            intro rc _ hDisjBox
-            sym =>
-              fsteps_nogrp
-              all_goals try (ftactic => exact hQ6)
-              ftactic =>
-                have hrc0 : rc = 0#64 := by assumption
-                exact hQ 1#64 m (Or.inl rfl)
-                  (fun _ => ⟨hna, hnb, hWfA, hWfB, fun pt hA hB =>
-                    hDisjBox hrc0 pt (hBoxA pt hA) (hBoxB pt hB)⟩) hm
-        · ftactic =>
-            -- reason == BREP_PRUNE_IMPLICIT_A (3)
-            have hLeafA : (nodA.flags &&& 1#32) ≠ 0#32 := by assumption
-            have hCntA1 : nodA.rightOrCnt = 1 := by
-              have hce : BitVec.ofNat 32 nodA.rightOrCnt = 1#32 := by assumption
-              have h1 := congrArg BitVec.toNat hce
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hRA32] at h1; exact h1
-            have hsaLt : nodA.leftOrFirst < surfsA.length := by
-              have hge : ¬ nSurfsA.toNat ≤ nodA.leftOrFirst % 2 ^ 32 % 2 ^ 64 := by assumption
-              have hLA' : nodA.leftOrFirst < 2 ^ 32 := hLA32
-              rw [Nat.mod_eq_of_lt hLA', Nat.mod_eq_of_lt (by omega), ← hSA] at hge; omega
-            have hsplitSA := surfProxyArrayAt_split (p := sa) surfsA nodA.leftOrFirst hsaLt
-            have hptrSA : sa + BitVec.zeroExtend 64
-                (BitVec.ofNat 32 nodA.leftOrFirst) * (224 : BitVec 64) =
-                sa + BitVec.ofNat 64 (224 * nodA.leftOrFirst) := by
-              congr 1; apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_mul, bv32_zext64_toNat _ hLA32]; c0_grind
-            let RestImpA : Mem 64 → Prop :=
-              SurfProxyArrayAt sa (surfsA.take nodA.leftOrFirst) ⋆
-              SurfProxyArrayAt (sa + BitVec.ofNat 64 (224 * (nodA.leftOrFirst + 1)))
-                (surfsA.drop (nodA.leftOrFirst + 1)) ⋆
-              IvBox3RawAt pA nodA.bbox ⋆
-              cell (t := i32) (pA + 48#64) (BitVec.ofNat 32 nodA.leftOrFirst) ⋆
-              cell (t := i32) (pA + 52#64) (BitVec.ofNat 32 nodA.rightOrCnt) ⋆
-              cell (t := i32) (pA + 56#64) nodA.flags ⋆ cell (t := i32) (pA + 60#64) padA ⋆
-              cell (t := i32) (pB + 48#64) (BitVec.ofNat 32 nodB.leftOrFirst) ⋆
-              cell (t := i32) (pB + 52#64) (BitVec.ofNat 32 nodB.rightOrCnt) ⋆
-              cell (t := i32) (pB + 56#64) nodB.flags ⋆ cell (t := i32) (pB + 60#64) padB ⋆
-              SurfProxyArrayAt sb surfsB ⋆
-              (BvhNodeArrayAt pa surfsA (nodesA.take it.nodeA) ⋆
-               BvhNodeArrayAt (pa + BitVec.ofNat 64 (64 * (it.nodeA + 1))) surfsA
-                 (nodesA.drop (it.nodeA + 1)) ⋆
-               BvhNodeArrayAt pb surfsB (nodesB.take it.nodeB) ⋆
-               BvhNodeArrayAt (pb + BitVec.ofNat 64 (64 * (it.nodeB + 1))) surfsB
-                 (nodesB.drop (it.nodeB + 1)) ⋆
-               cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-               cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-               cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-               cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-               cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-               cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-               cell (t := i32) (itPtr + 8#64) it.reason ⋆
-               cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-               cell64 (itPtr + 16#64) it.sepNx ⋆ cell64 (itPtr + 24#64) it.sepNy ⋆
-               cell64 (itPtr + 32#64) it.sepNz ⋆ R)
-            have hmImpA : (SurfProxyAt (sa + BitVec.ofNat 64 (224 * nodA.leftOrFirst))
-                (surfsA[nodA.leftOrFirst]'hsaLt) ⋆
-                IvBox3At pB nodB.bbox ⋆ Fb64ArraySlot scrPtr 10 ⋆ RestImpA) m := by
-              rw [hsplitSA] at hmFlat
-              have h1 : (IvBox3RawAt pB nodB.bbox ⋆
-                  (SurfProxyAt (sa + BitVec.ofNat 64 (224 * nodA.leftOrFirst))
-                    (surfsA[nodA.leftOrFirst]'hsaLt) ⋆ Fb64ArraySlot scrPtr 10 ⋆ RestImpA)) m := by
-                dsimp [RestImpA]; fperm hmFlat
-              have h2 := ivBox3At_of_raw hWfB h1; fperm h2
-            apply wp_call_of_spec; apply hImp; dsimp only [vals, Arg.val]
-            rw [hptrSA]
-            refine ⟨surfsA[nodA.leftOrFirst]'hsaLt, nodB.bbox, RestImpA, hmImpA, ?_⟩
-            intro rc m2 hrc hNonZero hm2
-            have hm2Back : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
-                DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m2 := by
-              apply hPackBack; rw [hsplitSA]
-              have h1 : (IvBox3At pB nodB.bbox ⋆
-                  (SurfProxyAt (sa + BitVec.ofNat 64 (224 * nodA.leftOrFirst))
-                    (surfsA[nodA.leftOrFirst]'hsaLt) ⋆ Fb64ArraySlot scrPtr 10 ⋆ RestImpA)) m2 := by
-                fperm hm2
-              have h2 := ivBox3RawAt_of_at h1; dsimp [RestImpA] at h2; fperm h2
-            rcases hrc with rfl | rfl
-            · sym =>
-                fsteps_nogrp
-                ftactic =>
-                  exact hQ 6#64 m2 (Or.inr rfl) (fun h => absurd h (by decide)) hm2Back
-            · sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine hQ 1#64 m2 (Or.inl rfl) (fun _ => ?_) hm2Back
-                  refine ⟨hna, hnb, hWfA, hWfB, fun pt hA hB => ?_⟩
-                  have hEq0 := hSurfA hLeafA hCntA1 hsaLt pt hA
-                  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hsaLt] at hEq0
-                  exact hNonZero rfl pt (hBoxB pt hB) hEq0
-        · ftactic =>
-            -- reason == BREP_PRUNE_IMPLICIT_B (4)
-            have hLeafB : (nodB.flags &&& 1#32) ≠ 0#32 := by assumption
-            have hCntB1 : nodB.rightOrCnt = 1 := by
-              have hce : BitVec.ofNat 32 nodB.rightOrCnt = 1#32 := by assumption
-              have h1 := congrArg BitVec.toNat hce
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hRB32] at h1; exact h1
-            have hsbLt : nodB.leftOrFirst < surfsB.length := by
-              have hge : ¬ nSurfsB.toNat ≤ nodB.leftOrFirst % 2 ^ 32 % 2 ^ 64 := by assumption
-              have hLB' : nodB.leftOrFirst < 2 ^ 32 := hLB32
-              rw [Nat.mod_eq_of_lt hLB', Nat.mod_eq_of_lt (by omega), ← hSB] at hge; omega
-            have hsplitSB := surfProxyArrayAt_split (p := sb) surfsB nodB.leftOrFirst hsbLt
-            have hptrSB : sb + BitVec.zeroExtend 64
-                (BitVec.ofNat 32 nodB.leftOrFirst) * (224 : BitVec 64) =
-                sb + BitVec.ofNat 64 (224 * nodB.leftOrFirst) := by
-              congr 1; apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_mul, bv32_zext64_toNat _ hLB32]; c0_grind
-            let RestImpB : Mem 64 → Prop :=
-              SurfProxyArrayAt sb (surfsB.take nodB.leftOrFirst) ⋆
-              SurfProxyArrayAt (sb + BitVec.ofNat 64 (224 * (nodB.leftOrFirst + 1)))
-                (surfsB.drop (nodB.leftOrFirst + 1)) ⋆
-              IvBox3RawAt pB nodB.bbox ⋆
-              cell (t := i32) (pA + 48#64) (BitVec.ofNat 32 nodA.leftOrFirst) ⋆
-              cell (t := i32) (pA + 52#64) (BitVec.ofNat 32 nodA.rightOrCnt) ⋆
-              cell (t := i32) (pA + 56#64) nodA.flags ⋆ cell (t := i32) (pA + 60#64) padA ⋆
-              cell (t := i32) (pB + 48#64) (BitVec.ofNat 32 nodB.leftOrFirst) ⋆
-              cell (t := i32) (pB + 52#64) (BitVec.ofNat 32 nodB.rightOrCnt) ⋆
-              cell (t := i32) (pB + 56#64) nodB.flags ⋆ cell (t := i32) (pB + 60#64) padB ⋆
-              SurfProxyArrayAt sa surfsA ⋆
-              (BvhNodeArrayAt pa surfsA (nodesA.take it.nodeA) ⋆
-               BvhNodeArrayAt (pa + BitVec.ofNat 64 (64 * (it.nodeA + 1))) surfsA
-                 (nodesA.drop (it.nodeA + 1)) ⋆
-               BvhNodeArrayAt pb surfsB (nodesB.take it.nodeB) ⋆
-               BvhNodeArrayAt (pb + BitVec.ofNat 64 (64 * (it.nodeB + 1))) surfsB
-                 (nodesB.drop (it.nodeB + 1)) ⋆
-               cell64 viewPtr pa ⋆ cell64 (viewPtr + 8#64) pb ⋆
-               cell64 (viewPtr + 16#64) sa ⋆ cell64 (viewPtr + 24#64) sb ⋆
-               cell64 (viewPtr + 32#64) (BitVec.ofNat 64 nodesA.length) ⋆
-               cell64 (viewPtr + 40#64) (BitVec.ofNat 64 nodesB.length) ⋆
-               cell (t := i32) itPtr (BitVec.ofNat 32 it.nodeA) ⋆
-               cell (t := i32) (itPtr + 4#64) (BitVec.ofNat 32 it.nodeB) ⋆
-               cell (t := i32) (itPtr + 8#64) it.reason ⋆
-               cell (t := i32) (itPtr + 12#64) it.meta32 ⋆
-               cell64 (itPtr + 16#64) it.sepNx ⋆ cell64 (itPtr + 24#64) it.sepNy ⋆
-               cell64 (itPtr + 32#64) it.sepNz ⋆ R)
-            have hmImpB : (SurfProxyAt (sb + BitVec.ofNat 64 (224 * nodB.leftOrFirst))
-                (surfsB[nodB.leftOrFirst]'hsbLt) ⋆
-                IvBox3At pA nodA.bbox ⋆ Fb64ArraySlot scrPtr 10 ⋆ RestImpB) m := by
-              rw [hsplitSB] at hmFlat
-              have h1 : (IvBox3RawAt pA nodA.bbox ⋆
-                  (SurfProxyAt (sb + BitVec.ofNat 64 (224 * nodB.leftOrFirst))
-                    (surfsB[nodB.leftOrFirst]'hsbLt) ⋆ Fb64ArraySlot scrPtr 10 ⋆ RestImpB)) m := by
-                dsimp [RestImpB]; fperm hmFlat
-              have h2 := ivBox3At_of_raw hWfA h1; fperm h2
-            apply wp_call_of_spec; apply hImp; dsimp only [vals, Arg.val]
-            rw [hptrSB]
-            refine ⟨surfsB[nodB.leftOrFirst]'hsbLt, nodA.bbox, RestImpB, hmImpB, ?_⟩
-            intro rc m2 hrc hNonZero hm2
-            have hm2Back : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
-                DisjointItemAt itPtr it ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m2 := by
-              apply hPackBack; rw [hsplitSB]
-              have h1 : (IvBox3At pA nodA.bbox ⋆
-                  (SurfProxyAt (sb + BitVec.ofNat 64 (224 * nodB.leftOrFirst))
-                    (surfsB[nodB.leftOrFirst]'hsbLt) ⋆ Fb64ArraySlot scrPtr 10 ⋆ RestImpB)) m2 := by
-                fperm hm2
-              have h2 := ivBox3RawAt_of_at h1; dsimp [RestImpB] at h2; fperm h2
-            rcases hrc with rfl | rfl
-            · sym =>
-                fsteps_nogrp
-                ftactic =>
-                  exact hQ 6#64 m2 (Or.inr rfl) (fun h => absurd h (by decide)) hm2Back
-            · sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine hQ 1#64 m2 (Or.inl rfl) (fun _ => ?_) hm2Back
-                  refine ⟨hna, hnb, hWfA, hWfB, fun pt hA hB => ?_⟩
-                  have hEq0 := hSurfB hLeafB hCntB1 hsbLt pt hB
-                  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hsbLt] at hEq0
-                  exact hNonZero rfl pt (hBoxA pt hA) hEq0
+    ⟨pa, pb, sa, sb, ⟨hA56, hB56, hSA56, hSB56, hNa32, hNb32⟩,
+     ⟨lViewPa, lViewPb, lViewSa, lViewSb, lViewNa, lViewNb⟩, ⟨lItNa, lItNb, lItRsn⟩, hmUnp⟩
+  fsteps_straight; apply wp_load32 lItNa
+  fsteps_straight; apply wp_load32 lItNb
+  fsteps_straight; apply wp_load64 lViewNa; fguard_ok hQ6 => hNaLtBv
+  fsteps_straight; apply wp_load64 lViewNb; fguard_ok hQ6 => hNbLtBv
+  fsteps_straight; apply wp_load64 lViewPa
+  fsteps_straight; apply wp_load64 lViewPb
+  have hna : it.nodeA < nodesA.length := zext32_lt_ofNat hNa32 hA56 hNaLtBv
+  have hnb : it.nodeB < nodesB.length := zext32_lt_ofNat hNb32 hB56 hNbLtBv
+  rcases bvhNode_focus_pair hA56 hB56 hSA56 hSB56 hNa32 hNb32 hna hnb hmUnp with
+    ⟨RestCore, ⟨hLA32, hRA32, hBoxA, hSurfA⟩, ⟨hLB32, hRB32, hBoxB, hSurfB⟩,
+     ⟨lAx0, lAx1, lAy0, lAy1, lAz0, lAz1⟩, ⟨lBx0, lBx1, lBy0, lBy1, lBz0, lBz1⟩,
+     ⟨lALeft, lARight, lAFlags, lBLeft, lBRight, lBFlags⟩, hmFlat, hPackBack⟩
+  let nodA := nodesA[it.nodeA]'hna
+  let nodB := nodesB[it.nodeB]'hnb
+  fsteps_straight; apply wp_load64 lAx0; fsteps_straight; apply wp_load64 lAx1
+  refine wp_axis_guard hQ6 fun ⟨hAx0, hAx1, hAxLe⟩ => ?_
+  fsteps_straight; apply wp_load64 lAy0; fsteps_straight; apply wp_load64 lAy1
+  refine wp_axis_guard hQ6 fun ⟨hAy0, hAy1, hAyLe⟩ => ?_
+  fsteps_straight; apply wp_load64 lAz0; fsteps_straight; apply wp_load64 lAz1
+  refine wp_axis_guard hQ6 fun ⟨hAz0, hAz1, hAzLe⟩ => ?_
+  fsteps_straight; apply wp_load64 lBx0; fsteps_straight; apply wp_load64 lBx1
+  refine wp_axis_guard hQ6 fun ⟨hBx0, hBx1, hBxLe⟩ => ?_
+  fsteps_straight; apply wp_load64 lBy0; fsteps_straight; apply wp_load64 lBy1
+  refine wp_axis_guard hQ6 fun ⟨hBy0, hBy1, hByLe⟩ => ?_
+  fsteps_straight; apply wp_load64 lBz0; fsteps_straight; apply wp_load64 lBz1
+  refine wp_axis_guard hQ6 fun ⟨hBz0, hBz1, hBzLe⟩ => ?_
+  have hWfA : nodA.bbox.Wf := ⟨hAx0, hAx1, hAy0, hAy1, hAz0, hAz1, hAxLe, hAyLe, hAzLe⟩
+  have hWfB : nodB.bbox.Wf := ⟨hBx0, hBx1, hBy0, hBy1, hBz0, hBz1, hBxLe, hByLe, hBzLe⟩
+  fsteps_straight; apply wp_load32 lItRsn
+  fguard_split _ =>
+    -- reason == BREP_PRUNE_AABB (1)
+    apply wp_call_of_spec; apply hBox; dsimp only [vals, Arg.val]
+    refine ⟨nodA.bbox, nodB.bbox,
+      SurfProxyArrayAt sa surfsA ⋆ SurfProxyArrayAt sb surfsB ⋆
+        Fb64ArraySlot scrPtr 10 ⋆ RestCore,
+      aabb_pack hWfA hWfB (by fperm hmFlat), ?_⟩
+    intro rc _ hDisjBox
+    fguard_split hrc0 =>
+      exact hQ 1#64 m (Or.inl rfl)
+        (fun _ => ⟨hna, hnb, hWfA, hWfB, fun pt hA hB =>
+          hDisjBox hrc0 pt (hBoxA pt hA) (hBoxB pt hB)⟩) hm
+    fsteps_straight; exact hQ6
+  fguard_split _ =>
+    -- reason == BREP_PRUNE_IMPLICIT_A (3)
+    apply wp_load32 lAFlags; fguard_ok hQ6 => hLeafA
+    fsteps_straight; apply wp_load32 lARight; fguard_ok hQ6 => hCntA1Bv
+    fsteps_straight; apply wp_load32 lALeft; fguard_ok hQ6 => hSaLtBv
+    have hCntA1 : nodA.rightOrCnt = 1 := bv32_ofNat_eq_nat hRA32 (by decide) hCntA1Bv
+    have hsaLt : nodA.leftOrFirst < surfsA.length := hSA ▸ zext32_lt_of_lt hLA32 hSaLtBv
+    obtain ⟨RestImp, hmImp, hUnImp⟩ := implicit_pack_zext32 hWfB hLA32 hsaLt
+      (Frame := IvBox3RawAt (pa + BitVec.setWidth 64 (BitVec.ofNat 32 it.nodeA) * 64) nodA.bbox ⋆
+        SurfProxyArrayAt sb surfsB ⋆ RestCore)
+      (by fperm hmFlat)
+    fsteps_straight; apply wp_load64 lViewSa; fsteps_straight
+    apply wp_call_of_spec; apply hImp; dsimp only [vals, Arg.val]
+    refine ⟨surfsA[nodA.leftOrFirst]'hsaLt, nodB.bbox, RestImp, hmImp, ?_⟩
+    intro rc m2 hrc hNonZero hm2
+    have hm2Back := hPackBack m2 (by have := hUnImp m2 hm2; fperm this)
+    rcases hrc with rfl | rfl
+    · fguard; fsteps_straight
+      exact hQ 6#64 m2 (Or.inr rfl) (fun h => absurd h (by decide)) hm2Back
+    · fguard; fsteps_straight
+      refine hQ 1#64 m2 (Or.inl rfl) (fun _ => ⟨hna, hnb, hWfA, hWfB, fun pt hA hB => ?_⟩) hm2Back
+      have hEq0 := hSurfA hLeafA hCntA1 hsaLt pt hA
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hsaLt] at hEq0
+      exact hNonZero rfl pt (hBoxB pt hB) hEq0
+  fguard_split _ =>
+    -- reason == BREP_PRUNE_IMPLICIT_B (4)
+    apply wp_load32 lBFlags; fguard_ok hQ6 => hLeafB
+    fsteps_straight; apply wp_load32 lBRight; fguard_ok hQ6 => hCntB1Bv
+    fsteps_straight; apply wp_load32 lBLeft; fguard_ok hQ6 => hSbLtBv
+    have hCntB1 : nodB.rightOrCnt = 1 := bv32_ofNat_eq_nat hRB32 (by decide) hCntB1Bv
+    have hsbLt : nodB.leftOrFirst < surfsB.length := hSB ▸ zext32_lt_of_lt hLB32 hSbLtBv
+    obtain ⟨RestImp, hmImp, hUnImp⟩ := implicit_pack_zext32 hWfA hLB32 hsbLt
+      (Frame := IvBox3RawAt (pb + BitVec.setWidth 64 (BitVec.ofNat 32 it.nodeB) * 64) nodB.bbox ⋆
+        SurfProxyArrayAt sa surfsA ⋆ RestCore)
+      (by fperm hmFlat)
+    fsteps_straight; apply wp_load64 lViewSb; fsteps_straight
+    apply wp_call_of_spec; apply hImp; dsimp only [vals, Arg.val]
+    refine ⟨surfsB[nodB.leftOrFirst]'hsbLt, nodA.bbox, RestImp, hmImp, ?_⟩
+    intro rc m2 hrc hNonZero hm2
+    have hm2Back := hPackBack m2 (by have := hUnImp m2 hm2; fperm this)
+    rcases hrc with rfl | rfl
+    · fguard; fsteps_straight
+      exact hQ 6#64 m2 (Or.inr rfl) (fun h => absurd h (by decide)) hm2Back
+    · fguard; fsteps_straight
+      refine hQ 1#64 m2 (Or.inl rfl) (fun _ => ⟨hna, hnb, hWfA, hWfB, fun pt hA hB => ?_⟩) hm2Back
+      have hEq0 := hSurfB hLeafB hCntB1 hsbLt pt hB
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hsbLt] at hEq0
+      exact hNonZero rfl pt (hBoxA pt hA) hEq0
+  fsteps_straight; exact hQ6
 
 #assert_std3 brep_check_disjoint_item_wp
 
@@ -862,98 +694,76 @@ public theorem brep_check_disjoint_items_all_wp (Γ : Env)
     ⟨nodesA, nodesB, surfsA, surfsB, items, mode, itemsPtr, nRays, raysPtr, mapPtr, g0, g1, R,
      hSA, hSB, hItLt, hm, hQ⟩
   unfold Func.wp brep_check_disjoint_items_all_body
-  sym =>
-    fsteps_nogrp
-    all_goals try (ftactic =>
-      first | exact Or.inr rfl | (intro h; exact absurd h (by decide)) | exact hm)
-    ftactic =>
-      have hNonEmpty : items ≠ [] := fun h0 => by
-        subst h0
-        have hc0 : BitVec.ofNat 64 ([] : List DisjointItemModel).length ≠ 0#64 := by assumption
-        exact hc0 rfl
-      have hPtrNe0 : itemsPtr ≠ 0#64 := by assumption
-      floop_inv
-        (inv := fun (i, ()) ml =>
-          i.toNat ≤ items.length ∧
-          (∀ (j : Nat) (hj : j < i.toNat) (hjL : j < items.length),
-            let it := items[j]'hjL
-            ∃ (ha : it.nodeA < nodesA.length) (hb : it.nodeB < nodesB.length),
-              (nodesA[it.nodeA]'ha).bbox.Wf ∧ (nodesB[it.nodeB]'hb).bbox.Wf ∧
-              SetDisjoint3 (nodesA[it.nodeA]'ha).pointSet (nodesB[it.nodeB]'hb).pointSet) ∧
-          (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
-           cell64 witPtr mode ⋆ cell64 (witPtr + 8#64) (BitVec.ofNat 64 items.length) ⋆
-           cell64 (witPtr + 16#64) itemsPtr ⋆ cell64 (witPtr + 24#64) nRays ⋆
-           cell64 (witPtr + 32#64) raysPtr ⋆ cell64 (witPtr + 40#64) mapPtr ⋆
-           cell64 (witPtr + 48#64) g0 ⋆ cell64 (witPtr + 56#64) g1 ⋆
-           DisjointItemArrayAt itemsPtr items ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) ml)
-        (μ := fun (i, ()) => items.length - i.toNat)
-      · fjump
-        exact ⟨Nat.zero_le _, fun j hj _ => by change j < 0 at hj; omega, hm⟩
-      · rename_i J ih hiLe hOkCur hmL
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hiLt : i.toNat < items.length := by
-                have hlt := hc
-                rw [Nat.mod_eq_of_lt (by omega)] at hlt
-                exact hlt
-              have hsplit := disjointItemArrayAt_split (p := itemsPtr) items i.toNat hiLt
-              have hptr : itemsPtr + i * (40 : BitVec 64) =
-                  itemsPtr + BitVec.ofNat 64 (40 * i.toNat) := by
-                congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-              have hmSplit : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
-                  DisjointItemAt (itemsPtr + i * (40 : BitVec 64)) (items[i.toNat]'hiLt) ⋆
-                  Fb64ArraySlot scrPtr 10 ⋆
-                  (DisjointItemArrayAt itemsPtr (items.take i.toNat) ⋆
-                   DisjointItemArrayAt (itemsPtr + BitVec.ofNat 64 (40 * (i.toNat + 1)))
-                     (items.drop (i.toNat + 1)) ⋆
-                   cell64 witPtr mode ⋆ cell64 (witPtr + 8#64) (BitVec.ofNat 64 items.length) ⋆
-                   cell64 (witPtr + 16#64) itemsPtr ⋆ cell64 (witPtr + 24#64) nRays ⋆
-                   cell64 (witPtr + 32#64) raysPtr ⋆ cell64 (witPtr + 40#64) mapPtr ⋆
-                   cell64 (witPtr + 48#64) g0 ⋆ cell64 (witPtr + 56#64) g1 ⋆ R)) J := by
-                rw [hptr]; rw [hsplit] at hmL; fperm hmL
-              apply wp_call_of_spec; apply hItem; dsimp only [vals, Arg.val]
-              refine ⟨nodesA, nodesB, surfsA, surfsB, items[i.toNat]'hiLt, _, hSA, hSB,
-                hmSplit, ?_⟩
-              intro rc m2 hrc hDisjI hm2
-              have hm2Back : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
-                  cell64 witPtr mode ⋆ cell64 (witPtr + 8#64) (BitVec.ofNat 64 items.length) ⋆
-                  cell64 (witPtr + 16#64) itemsPtr ⋆ cell64 (witPtr + 24#64) nRays ⋆
-                  cell64 (witPtr + 32#64) raysPtr ⋆ cell64 (witPtr + 40#64) mapPtr ⋆
-                  cell64 (witPtr + 48#64) g0 ⋆ cell64 (witPtr + 56#64) g1 ⋆
-                  DisjointItemArrayAt itemsPtr items ⋆ Fb64ArraySlot scrPtr 10 ⋆ R) m2 := by
-                rw [hsplit]; rw [hptr] at hm2; fperm hm2
-              rcases hrc with rfl | rfl
-              · have hDisjI' := hDisjI rfl
-                have hi1 : (i + 1).toNat = i.toNat + 1 := by
-                  change (i + 1#64).toNat = i.toNat + 1
-                  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt (by omega)]
-                sym =>
-                  fsteps_nogrp
-                  · ftactic => rw [hi1]; omega
-                  · ftactic =>
-                      refine ⟨by rw [hi1]; omega, fun j hj hjL => ?_, hm2Back⟩
-                      rw [hi1] at hj
-                      by_cases hjEq : j = i.toNat
-                      · subst hjEq; exact hDisjI'
-                      · exact hOkCur j (by omega) hjL
-              · sym =>
-                  fsteps_nogrp
-                  all_goals try (ftactic =>
-                    first | exact Or.inr rfl |
-                      (intro h; exact absurd h (by decide)) | exact hm2Back)
-          · ftactic => exact Or.inl rfl
-          · ftactic =>
-              have hiEq : i.toNat = items.length := by
-                have hge := hc
-                rw [Nat.mod_eq_of_lt (by omega)] at hge
-                omega
-              intro _
-              refine ⟨hNonEmpty, hPtrNe0, fun it hit => ?_⟩
-              obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hit
-              exact hOkCur j (by omega) hj
-          · ftactic => exact hmL
+  have hQ6 : Q (6#64, ()) m :=
+    hQ 6#64 m (Or.inr rfl) (fun h => absurd h (by decide)) hm
+  have lCnt : loadVal m i64 (witPtr + 8#64) = some (BitVec.ofNat 64 items.length) :=
+    loadVal_cell64 (by fperm hm)
+  have lItems : loadVal m i64 (witPtr + 16#64) = some itemsPtr :=
+    loadVal_cell64 (by fperm hm)
+  fsteps_straight; apply wp_load64 lCnt; fguard_ok hQ6 => hCntNe0
+  fsteps_straight; apply wp_load64 lItems; fguard_ok hQ6 => hPtrNe0
+  have hNonEmpty : items ≠ [] := fun h0 => by subst h0; exact hCntNe0 rfl
+  let Rwit : Mem 64 → Prop :=
+    cell64 witPtr mode ⋆ cell64 (witPtr + 8#64) (BitVec.ofNat 64 items.length) ⋆
+    cell64 (witPtr + 16#64) itemsPtr ⋆ cell64 (witPtr + 24#64) nRays ⋆
+    cell64 (witPtr + 32#64) raysPtr ⋆ cell64 (witPtr + 40#64) mapPtr ⋆
+    cell64 (witPtr + 48#64) g0 ⋆ cell64 (witPtr + 56#64) g1 ⋆ R
+  have hmLoop0 : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
+      DisjointItemArrayAt itemsPtr items ⋆ Fb64ArraySlot scrPtr 10 ⋆ Rwit) m := by
+    dsimp [Rwit]; fperm hm
+  have hIt64 : (BitVec.ofNat 64 items.length).toNat = items.length := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hItLt (by decide))]
+  fsteps_straight
+  floop_inv
+    (inv := fun (i, ()) ml =>
+      i.toNat ≤ items.length ∧
+      (∀ (j : Nat) (hj : j < i.toNat) (hjL : j < items.length),
+        let it := items[j]'hjL
+        ∃ (ha : it.nodeA < nodesA.length) (hb : it.nodeB < nodesB.length),
+          (nodesA[it.nodeA]'ha).bbox.Wf ∧ (nodesB[it.nodeB]'hb).bbox.Wf ∧
+          SetDisjoint3 (nodesA[it.nodeA]'ha).pointSet (nodesB[it.nodeB]'hb).pointSet) ∧
+      (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
+       DisjointItemArrayAt itemsPtr items ⋆ Fb64ArraySlot scrPtr 10 ⋆ Rwit) ml)
+    (μ := fun (i, ()) => items.length - i.toNat)
+  · fjump
+    exact ⟨Nat.zero_le _, fun _ hj _ => absurd hj (Nat.not_lt_zero _), hmLoop0⟩
+  · rename_i J ih hiLe hOkCur hmL
+    fguard => hiLtBv hiGeBv
+    · have hiLt : i.toNat < items.length := hIt64 ▸ hiLtBv
+      have hsplit := disjointItemArrayAt_split (p := itemsPtr) items i.toNat hiLt
+      have hptr := bv64_ptr_mul itemsPtr i 40 40 rfl
+      have hmSplit : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
+          DisjointItemAt (itemsPtr + i * (40 : BitVec 64)) (items[i.toNat]'hiLt) ⋆
+          Fb64ArraySlot scrPtr 10 ⋆
+          (DisjointItemArrayAt itemsPtr (items.take i.toNat) ⋆
+           DisjointItemArrayAt (itemsPtr + BitVec.ofNat 64 (40 * (i.toNat + 1)))
+             (items.drop (i.toNat + 1)) ⋆ Rwit)) J := by
+        rw [hptr]; rw [hsplit] at hmL; fperm hmL
+      fsteps_straight; apply wp_call_of_spec; apply hItem; dsimp only [vals, Arg.val]
+      refine ⟨nodesA, nodesB, surfsA, surfsB, items[i.toNat]'hiLt, _, hSA, hSB, hmSplit, ?_⟩
+      intro rc m2 hrc hDisjI hm2
+      have hm2Loop : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
+          DisjointItemArrayAt itemsPtr items ⋆ Fb64ArraySlot scrPtr 10 ⋆ Rwit) m2 := by
+        rw [hsplit]; rw [hptr] at hm2; fperm hm2
+      rcases hrc with rfl | rfl
+      · have hDisjI' := hDisjI rfl
+        have hi1 := bv64_add_one_toNat i hiLt (Nat.lt_trans hItLt (by decide))
+        fguard; fsteps_straight
+        refine ih _ _ (sub_succ_lt hi1 hiLt)
+          ⟨hi1 ▸ Nat.succ_le_of_lt hiLt, fun j hj hjL => ?_, hm2Loop⟩
+        dsimp only at hj; rw [hi1] at hj
+        by_cases hjEq : j = i.toNat
+        · subst hjEq; exact hDisjI'
+        · exact hOkCur j (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hj) hjEq) hjL
+      · fguard; fsteps_straight
+        exact hQ 6#64 m2 (Or.inr rfl) (fun h => absurd h (by decide))
+          (by dsimp [Rwit] at hm2Loop; fperm hm2Loop)
+    · fsteps_straight
+      have hiEq : i.toNat = items.length := Nat.le_antisymm hiLe (hIt64 ▸ hiGeBv)
+      refine hQ 1#64 J (Or.inl rfl) (fun _ => ⟨hNonEmpty, hPtrNe0, fun it hit => ?_⟩)
+        (by dsimp [Rwit] at hmL; fperm hmL)
+      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hit
+      exact hOkCur j (hiEq.symm ▸ hj) hj
 
 #assert_std3 brep_check_disjoint_items_all_wp
 
@@ -969,56 +779,84 @@ private theorem halfEdgeArrayAt_split {p : BitVec 64} :
   | h :: rest, 0, _ => by
       funext m; simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero,
         List.take_zero, List.drop_succ_cons, List.drop_zero, HalfEdgeArrayAt]
-      change (HalfEdgeAt p h ⋆ HalfEdgeArrayAt (p + 48#64) rest) m =
-        (HalfEdgeAt p h ⋆ (emp ⋆ HalfEdgeArrayAt (p + 48#64) rest)) m
       exact propext ⟨fun hx => by fperm hx, fun hx => by fperm hx⟩
   | h :: rest, i + 1, hi => by
       have ih := halfEdgeArrayAt_split (p := p + 48#64) rest i (Nat.lt_of_succ_lt_succ hi)
-      funext m
-      have h1 : p + 48#64 + BitVec.ofNat 64 (48 * i) = p + BitVec.ofNat 64 (48 * (i + 1)) := by
-        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-      have h2 : p + 48#64 + BitVec.ofNat 64 (48 * (i + 1)) =
-          p + BitVec.ofNat 64 (48 * (i + 1 + 1)) := by
-        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-      simp only [List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons]
-      change (HalfEdgeAt p h ⋆ HalfEdgeArrayAt (p + 48#64) rest) m =
-        (HalfEdgeAt (p + BitVec.ofNat 64 (48 * (i + 1))) (rest[i]'(Nat.lt_of_succ_lt_succ hi)) ⋆
-         ((HalfEdgeAt p h ⋆ HalfEdgeArrayAt (p + 48#64) (rest.take i)) ⋆
-          HalfEdgeArrayAt (p + BitVec.ofNat 64 (48 * (i + 1 + 1))) (rest.drop (i + 1)))) m
-      rw [ih, h1, h2]
+      funext m; simp only [List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons,
+        HalfEdgeArrayAt]
+      rw [ih, bv64_add_stride p 48 i, bv64_add_stride p 48 (i + 1)]
       exact propext ⟨fun hx => by fperm hx, fun hx => by fperm hx⟩
 
-private theorem halfEdgeArrayAt_loads {p : BitVec 64} {hs : List HalfEdgeRef}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (HalfEdgeArrayAt p hs ⋆ R) m) (k : BitVec 64) (hk : k.toNat < hs.length) :
-    let h := hs[k.toNat]'hk
-    let q := p + k * (48 : BitVec 64)
-    h.srcVert < 2 ^ 32 ∧ h.dstVert < 2 ^ 32 ∧
-    h.geomVertS < 2 ^ 32 ∧ h.geomVertD < 2 ^ 32 ∧
-    h.topoEdge < 2 ^ 32 ∧ h.geomCurve < 2 ^ 32 ∧ h.faceIdx < 2 ^ 32 ∧
-    h.twin < 2 ^ 32 ∧ h.next < 2 ^ 32 ∧ h.prev < 2 ^ 32 ∧
-    loadVal m i32 q = some (BitVec.ofNat 32 h.srcVert) ∧
+private theorem loadVal_array32 {p : BitVec 64} {vs : List (BitVec 32)} {R : Mem 64 → Prop}
+    {m : Mem 64} (h : (array (t := i32) p vs ⋆ R) m) (i : Nat) (hi : i < vs.length) :
+    loadVal m i32 (p + BitVec.ofNat 64 (4 * i)) = some (vs[i]'hi) :=
+  loadVal_array (t := i32) (by decide) hi h
+
+private def HalfEdgeLoads (m : Mem 64) (q : BitVec 64) (h : HalfEdgeRef) : Prop :=
+  ((h.srcVert < 2 ^ 32 ∧ h.dstVert < 2 ^ 32 ∧ h.geomVertS < 2 ^ 32 ∧
+    h.geomVertD < 2 ^ 32 ∧ h.topoEdge < 2 ^ 32) ∧
+   (h.geomCurve < 2 ^ 32 ∧ h.faceIdx < 2 ^ 32 ∧ h.twin < 2 ^ 32 ∧
+    h.next < 2 ^ 32 ∧ h.prev < 2 ^ 32)) ∧
+  ((loadVal m i32 q = some (BitVec.ofNat 32 h.srcVert) ∧
     loadVal m i32 (q + 4#64) = some (BitVec.ofNat 32 h.dstVert) ∧
     loadVal m i32 (q + 8#64) = some (BitVec.ofNat 32 h.geomVertS) ∧
     loadVal m i32 (q + 12#64) = some (BitVec.ofNat 32 h.geomVertD) ∧
     loadVal m i32 (q + 16#64) = some (BitVec.ofNat 32 h.topoEdge) ∧
-    loadVal m i32 (q + 20#64) = some (BitVec.ofNat 32 h.geomCurve) ∧
-    loadVal m i32 (q + 24#64) = some (BitVec.ofNat 32 h.faceIdx) ∧
+    loadVal m i32 (q + 20#64) = some (BitVec.ofNat 32 h.geomCurve)) ∧
+   (loadVal m i32 (q + 24#64) = some (BitVec.ofNat 32 h.faceIdx) ∧
     loadVal m i32 (q + 28#64) = some (BitVec.ofNat 32 h.twin) ∧
     loadVal m i32 (q + 32#64) = some (BitVec.ofNat 32 h.next) ∧
     loadVal m i32 (q + 36#64) = some (BitVec.ofNat 32 h.prev) ∧
-    loadVal m i32 (q + 40#64) = some (if h.isPoleEdge then 1#32 else 0#32) := by
-  dsimp only
-  have hptr : p + k * (48 : BitVec 64) = p + BitVec.ofNat 64 (48 * k.toNat) := by
-    congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-  rw [hptr]
+    loadVal m i32 (q + 40#64) = some (if h.isPoleEdge then 1#32 else 0#32)))
+
+section
+variable {m : Mem 64} {q : BitVec 64} {h : HalfEdgeRef}
+private theorem HalfEdgeLoads.src32 (x : HalfEdgeLoads m q h) : h.srcVert < 2 ^ 32 := x.1.1.1
+private theorem HalfEdgeLoads.dst32 (x : HalfEdgeLoads m q h) : h.dstVert < 2 ^ 32 := x.1.1.2.1
+private theorem HalfEdgeLoads.gvs32 (x : HalfEdgeLoads m q h) : h.geomVertS < 2 ^ 32 := x.1.1.2.2.1
+private theorem HalfEdgeLoads.gvd32 (x : HalfEdgeLoads m q h) : h.geomVertD < 2 ^ 32 :=
+  x.1.1.2.2.2.1
+private theorem HalfEdgeLoads.te32 (x : HalfEdgeLoads m q h) : h.topoEdge < 2 ^ 32 := x.1.1.2.2.2.2
+private theorem HalfEdgeLoads.gc32 (x : HalfEdgeLoads m q h) : h.geomCurve < 2 ^ 32 := x.1.2.1
+private theorem HalfEdgeLoads.fi32 (x : HalfEdgeLoads m q h) : h.faceIdx < 2 ^ 32 := x.1.2.2.1
+private theorem HalfEdgeLoads.tw32 (x : HalfEdgeLoads m q h) : h.twin < 2 ^ 32 := x.1.2.2.2.1
+private theorem HalfEdgeLoads.nx32 (x : HalfEdgeLoads m q h) : h.next < 2 ^ 32 := x.1.2.2.2.2.1
+private theorem HalfEdgeLoads.pr32 (x : HalfEdgeLoads m q h) : h.prev < 2 ^ 32 := x.1.2.2.2.2.2
+private theorem HalfEdgeLoads.ldSrc (x : HalfEdgeLoads m q h) :
+    loadVal m i32 q = some (BitVec.ofNat 32 h.srcVert) := x.2.1.1
+private theorem HalfEdgeLoads.ldDst (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 4#64) = some (BitVec.ofNat 32 h.dstVert) := x.2.1.2.1
+private theorem HalfEdgeLoads.ldGvs (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 8#64) = some (BitVec.ofNat 32 h.geomVertS) := x.2.1.2.2.1
+private theorem HalfEdgeLoads.ldGvd (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 12#64) = some (BitVec.ofNat 32 h.geomVertD) := x.2.1.2.2.2.1
+private theorem HalfEdgeLoads.ldTe (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 16#64) = some (BitVec.ofNat 32 h.topoEdge) := x.2.1.2.2.2.2.1
+private theorem HalfEdgeLoads.ldGc (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 20#64) = some (BitVec.ofNat 32 h.geomCurve) := x.2.1.2.2.2.2.2
+private theorem HalfEdgeLoads.ldFi (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 24#64) = some (BitVec.ofNat 32 h.faceIdx) := x.2.2.1
+private theorem HalfEdgeLoads.ldTw (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 28#64) = some (BitVec.ofNat 32 h.twin) := x.2.2.2.1
+private theorem HalfEdgeLoads.ldNx (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 32#64) = some (BitVec.ofNat 32 h.next) := x.2.2.2.2.1
+private theorem HalfEdgeLoads.ldPr (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 36#64) = some (BitVec.ofNat 32 h.prev) := x.2.2.2.2.2.1
+private theorem HalfEdgeLoads.ldPole (x : HalfEdgeLoads m q h) :
+    loadVal m i32 (q + 40#64) = some (if h.isPoleEdge then 1#32 else 0#32) := x.2.2.2.2.2.2
+end
+
+private theorem halfEdgeArrayAt_loads {p : BitVec 64} {hs : List HalfEdgeRef}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (HalfEdgeArrayAt p hs ⋆ R) m) (k : BitVec 64) (hk : k.toNat < hs.length) :
+    HalfEdgeLoads m (p + k * (48 : BitVec 64)) (hs[k.toNat]'hk) := by
+  rw [bv64_ptr_mul p k 48 48 rfl]
   let q := p + BitVec.ofNat 64 (48 * k.toNat)
   have hsp := halfEdgeArrayAt_split (p := p) hs k.toNat hk
   have hm1 : (HalfEdgeAt q (hs[k.toNat]'hk) ⋆
       (HalfEdgeArrayAt p (hs.take k.toNat) ⋆
        HalfEdgeArrayAt (p + BitVec.ofNat 64 (48 * (k.toNat + 1)))
-         (hs.drop (k.toNat + 1)) ⋆ R)) m := by
-    rw [hsp] at hm; fperm hm
+         (hs.drop (k.toNat + 1)) ⋆ R)) m := by rw [hsp] at hm; fperm hm
   rcases sep_iff.mp hm1 with ⟨mH, mR, hd, hu, hHe, hmR⟩
   rcases hHe with ⟨pad, hSrc, hDst, hGvs, hGvd, hTe, hGc, hFi, hTw, hNx, hPr, hArr⟩
   have harr : (array (t := i32) q
@@ -1030,32 +868,19 @@ private theorem halfEdgeArrayAt_loads {p : BitVec 64} {hs : List HalfEdgeRef}
       , if (hs[k.toNat]'hk).isPoleEdge then 1#32 else 0#32, pad ] ⋆
       (HalfEdgeArrayAt p (hs.take k.toNat) ⋆
        HalfEdgeArrayAt (p + BitVec.ofNat 64 (48 * (k.toNat + 1)))
-         (hs.drop (k.toNat + 1)) ⋆ R)) m :=
-    sep_iff.mpr ⟨mH, mR, hd, hu, hArr, hmR⟩
-  refine ⟨hSrc, hDst, hGvs, hGvd, hTe, hGc, hFi, hTw, hNx, hPr,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 0) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 1) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 2) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 3) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 4) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 5) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 6) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 7) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 8) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 9) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 10) (by decide) (by simp) harr
+         (hs.drop (k.toNat + 1)) ⋆ R)) m := sep_iff.mpr ⟨mH, mR, hd, hu, hArr, hmR⟩
+  exact ⟨⟨⟨hSrc, hDst, hGvs, hGvd, hTe⟩, ⟨hGc, hFi, hTw, hNx, hPr⟩⟩,
+    ⟨⟨by simpa [BitVec.add_zero] using loadVal_array32 harr 0 (by simp),
+      loadVal_array32 harr 1 (by simp), loadVal_array32 harr 2 (by simp),
+      loadVal_array32 harr 3 (by simp), loadVal_array32 harr 4 (by simp),
+      loadVal_array32 harr 5 (by simp)⟩,
+     ⟨loadVal_array32 harr 6 (by simp), loadVal_array32 harr 7 (by simp),
+      loadVal_array32 harr 8 (by simp), loadVal_array32 harr 9 (by simp),
+      loadVal_array32 harr 10 (by simp)⟩⟩⟩
+
+private theorem int_bmod64_of_bounds {x : Int} (hLo : -0x20000000 ≤ x) (hHi : x ≤ 0x20000000) :
+    x.bmod (2 ^ 64) = x :=
+  Int.bmod_eq_of_le (Int.le_trans (by decide) hLo) (Int.lt_of_le_of_lt hHi (by decide))
 
 private theorem euler_chi_toInt (nTv nTe nFaces nRings : BitVec 64)
     (h1 : nTv.toNat ≤ 0x0FFFFFFF) (h2 : nTe.toNat ≤ 0x0FFFFFFF)
@@ -1063,29 +888,27 @@ private theorem euler_chi_toInt (nTv nTe nFaces nRings : BitVec 64)
     ((nTv - nTe) + (nFaces - nRings)).toInt =
       Int.ofNat nTv.toNat - Int.ofNat nTe.toNat +
         Int.ofNat nFaces.toNat - Int.ofNat nRings.toNat := by
-  have h1i : nTv.toInt = (nTv.toNat : Int) := BitVec.toInt_eq_toNat_of_lt (by omega)
-  have h2i : nTe.toInt = (nTe.toNat : Int) := BitVec.toInt_eq_toNat_of_lt (by omega)
-  have h3i : nFaces.toInt = (nFaces.toNat : Int) := BitVec.toInt_eq_toNat_of_lt (by omega)
-  have h4i : nRings.toInt = (nRings.toNat : Int) := BitVec.toInt_eq_toNat_of_lt (by omega)
+  have h1i : nTv.toInt = (nTv.toNat : Int) :=
+    BitVec.toInt_eq_toNat_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 h1) (by decide))
+  have h2i : nTe.toInt = (nTe.toNat : Int) :=
+    BitVec.toInt_eq_toNat_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 h2) (by decide))
+  have h3i : nFaces.toInt = (nFaces.toNat : Int) :=
+    BitVec.toInt_eq_toNat_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 h3) (by decide))
+  have h4i : nRings.toInt = (nRings.toNat : Int) :=
+    BitVec.toInt_eq_toNat_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 h4) (by decide))
   have hsub1 : (nTv - nTe).toInt = (nTv.toNat : Int) - (nTe.toNat : Int) := by
-    rw [BitVec.toInt_sub, h1i, h2i, Int.bmod_def]
-    have hq : ((nTv.toNat : Int) - (nTe.toNat : Int)) % (2 ^ 64 : Int) =
-        if (nTe.toNat : Int) ≤ (nTv.toNat : Int) then (nTv.toNat : Int) - (nTe.toNat : Int)
-        else (nTv.toNat : Int) - (nTe.toNat : Int) + (2 ^ 64 : Int) := by
-      split <;> omega
-    split <;> omega
+    rw [BitVec.toInt_sub, h1i, h2i]
+    exact int_bmod64_of_bounds (by omega) (by omega)
   have hsub2 : (nFaces - nRings).toInt = (nFaces.toNat : Int) - (nRings.toNat : Int) := by
-    rw [BitVec.toInt_sub, h3i, h4i, Int.bmod_def]
-    split <;> omega
-  rw [BitVec.toInt_add, hsub1, hsub2, Int.bmod_def]
-  simp only [Int.ofNat_eq_natCast]
-  split <;> omega
+    rw [BitVec.toInt_sub, h3i, h4i]
+    exact int_bmod64_of_bounds (by omega) (by omega)
+  rw [BitVec.toInt_add, hsub1, hsub2, int_bmod64_of_bounds (by omega) (by omega)]
+  simp only [Int.ofNat_eq_natCast]; omega
 
-private theorem wp_load32 {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
-    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
+private theorem bv64_toInt_le_two {x : BitVec 64} (h : (2#64).slt x = false) : x.toInt ≤ 2 := by
+  rw [BitVec.slt, decide_eq_false_iff_not] at h
+  have h2 : (2#64 : BitVec 64).toInt = 2 := by decide
+  exact Int.not_lt.mp (h2 ▸ h)
 
 private theorem int_mod2_eq_zero_of_bv64_and1 (x : BitVec 64) (h : (x &&& 1#64) = 0#64) :
     x.toInt % 2 = 0 := by
@@ -1095,16 +918,10 @@ private theorem int_mod2_eq_zero_of_bv64_and1 (x : BitVec 64) (h : (x &&& 1#64) 
       show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.and_one_is_mod] at h1
     exact h1
   rw [BitVec.toInt_eq_toNat_cond]
-  split <;> omega
-
-private theorem bv32_ofNat_eq_iff {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) :
-    BitVec.ofNat 32 a = BitVec.ofNat 32 b ↔ a = b := by
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at h1
-    exact h1
-  · intro h; subst h; rfl
+  split
+  · exact_mod_cast hnat
+  · rw [Int.sub_emod, show ((2 ^ 64 : Nat) : Int) % 2 = 0 by decide, Int.sub_zero, Int.emod_emod]
+    exact_mod_cast hnat
 
 private theorem filter_take_succ_len_cc {α : Type} (p : α → Bool) (xs : List α)
     (i : Nat) (hi : i < xs.length) :
@@ -1136,23 +953,6 @@ private def HalfEdgeOk (s : SheetRef) (j : Nat) : Prop :=
       let hk := s.halfEdges.getD k d
       hk.isPoleEdge = false → hk.topoEdge ≠ h.topoEdge))
 
-private theorem bv32_zext64_eq_iff {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) :
-    BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.zeroExtend 64 (BitVec.ofNat 32 b) ↔
-      a = b := by
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    rw [bv32_zext64_toNat _ ha, bv32_zext64_toNat _ hb] at h1; exact h1
-  · intro h; subst h; rfl
-
-private theorem bv64_ne_zero_pos_cc {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat := by
-  have : x.toNat ≠ 0 := fun h0 => h (BitVec.eq_of_toNat_eq h0)
-  omega
-
-private theorem zext32_lt_of_not_le_cc {n : Nat} {lim : BitVec 64}
-    (hn : n < 2 ^ 32) (hc : ¬ lim.toNat ≤ n % 2 ^ 32 % 2 ^ 64) : n < lim.toNat := by
-  rw [Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)] at hc; omega
-
 private theorem bv32_bool_zext64_eq_zero {b : Bool}
     (h : BitVec.zeroExtend 64 (if b then 1#32 else 0#32) = 0#64) : b = false := by
   cases b
@@ -1165,14 +965,14 @@ private theorem bv32_bool_zext64_ne_zero {b : Bool}
   · exact absurd rfl h
   · rfl
 
-private theorem bv32_bool_eq_zero {b : Bool}
-    (h : (if b then 1#32 else 0#32) = 0#32) : b = false := by
+private theorem bv32_bool_eq_zero {b : Bool} (h : (if b then 1#32 else 0#32) = 0#32) :
+    b = false := by
   cases b
   · rfl
   · exact absurd h (by decide)
 
-private theorem bv32_bool_ne_zero {b : Bool}
-    (h : (if b then 1#32 else 0#32) ≠ 0#32) : b = true := by
+private theorem bv32_bool_ne_zero {b : Bool} (h : (if b then 1#32 else 0#32) ≠ 0#32) :
+    b = true := by
   cases b
   · exact absurd rfl h
   · rfl
@@ -1203,9 +1003,7 @@ private theorem halfEdgeOk_step_nonpole {s : SheetRef} {i : Nat} (hiLt : i < s.h
       let hk := s.halfEdges.getD k ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false⟩
       hk.isPoleEdge = false → hk.topoEdge ≠ hi.topoEdge) :
     HalfEdgeOk s i := by
-  subst hEqI hEqTw
-  unfold HalfEdgeOk
-  dsimp only
+  subst hEqI hEqTw; unfold HalfEdgeOk; dsimp only
   simp only [halfEdge_getD_eq s i hiLt, halfEdge_getD_eq s _ hNxLt,
     halfEdge_getD_eq s _ hPrLt, halfEdge_getD_eq s _ hTwLt]
   exact ⟨hSrcLt, hDstLt, hTeLt, hFiLt, hNxLt, hPrLt, hNxNe, hPrNe,
@@ -1228,16 +1026,13 @@ private theorem halfEdgeOk_step_pole {s : SheetRef} {i : Nat} (hiLt : i < s.half
     (hPoleTrue : hi.isPoleEdge = true)
     (hGvsEq : hi.geomVertS = hi.geomVertD) :
     HalfEdgeOk s i := by
-  subst hEqI
-  unfold HalfEdgeOk
-  dsimp only
+  subst hEqI; unfold HalfEdgeOk; dsimp only
   simp only [halfEdge_getD_eq s i hiLt, halfEdge_getD_eq s _ hNxLt, halfEdge_getD_eq s _ hPrLt]
   exact ⟨hSrcLt, hDstLt, hTeLt, hFiLt, hNxLt, hPrLt, hNxNe, hPrNe,
     hNxPrev, hPrNext, hNxSrc, hNxGvs, hNxFi,
     fun _ => hGvsEq,
     fun hf => absurd (hPoleTrue.symm.trans hf) (by decide)⟩
 
-set_option maxHeartbeats 1200000 in
 public theorem brep_check_sheet_topo_wp (Γ : Env) :
     ∀ xs m Q X, brepCheckSheetTopoSpec xs m Q X →
       Func.wp Γ brep_check_sheet_topo.body xs m Q X := by
@@ -1245,426 +1040,220 @@ public theorem brep_check_sheet_topo_wp (Γ : Env) :
   rintro ⟨hePtr, nHe, nTv, nTe, nFaces, nRings, ⟨⟩⟩ m Q X
     ⟨s, R, hLen, hLen56, hTv, hTe, hFac, hRng, hm, hQ⟩
   unfold Func.wp brep_check_sheet_topo_body
-  sym =>
-    fsteps_nogrp
-    all_goals try (ftactic =>
-      first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-    ftactic =>
-      have hHePos : 0 < s.halfEdges.length := by
-        have := bv64_ne_zero_pos_cc (x := nHe) (by assumption); omega
-      have hTvPos : 0 < s.numTopoVerts := by
-        have := bv64_ne_zero_pos_cc (x := nTv) (by assumption); omega
-      have hTePos : 0 < s.numTopoEdges := by
-        have := bv64_ne_zero_pos_cc (x := nTe) (by assumption); omega
-      have hFacPos : 0 < s.faces.length := by
-        have := bv64_ne_zero_pos_cc (x := nFaces) (by assumption); omega
-      have h536 : (536870911 : BitVec 64).toNat = 0x1FFFFFFF := rfl
-      have hHeLe : s.halfEdges.length ≤ 0x1FFFFFFF := by
-        have hc0 : ¬ (536870911 : BitVec 64).toNat < nHe.toNat := by assumption
-        omega
-      have h268 : (268435455 : BitVec 64).toNat = 268435455 := rfl
-      have hTvLe : nTv.toNat ≤ 0x0FFFFFFF := by
-        have hc1 : ¬ (268435455 : BitVec 64).toNat < nTv.toNat := by assumption
-        omega
-      have hTeLe : nTe.toNat ≤ 0x0FFFFFFF := by
-        have hc2 : ¬ (268435455 : BitVec 64).toNat < nTe.toNat := by assumption
-        omega
-      have hFacLe : nFaces.toNat ≤ 0x0FFFFFFF := by
-        have hc3 : ¬ (268435455 : BitVec 64).toNat < nFaces.toNat := by assumption
-        omega
-      have hRngLe : nRings.toNat ≤ 0x0FFFFFFF := by
-        have hc4 : ¬ (268435455 : BitVec 64).toNat < nRings.toNat := by assumption
-        omega
-      have hChiEq : ((nTv - nTe) + (nFaces - nRings)).toInt = s.eulerChar := by
-        unfold SheetRef.eulerChar
-        rw [hTv, hTe, hFac, hRng]
-        exact euler_chi_toInt nTv nTe nFaces nRings hTvLe hTeLe hFacLe hRngLe
-      have hChiLe2 : s.eulerChar ≤ 2 := by
-        rw [← hChiEq]
-        have hslt : (BitVec.ofNat 64 2).slt ((nTv - nTe) + (nFaces - nRings)) = false := by
-          assumption
-        rw [BitVec.slt, decide_eq_false_iff_not] at hslt
-        have h2i : (BitVec.ofNat 64 2).toInt = 2 := by decide
-        omega
-      have hChiEven : s.eulerChar % 2 = 0 := by
-        rw [← hChiEq]
-        exact int_mod2_eq_zero_of_bv64_and1 _ (by assumption)
-      floop_inv
-        (inv := fun (nonpole, i, ()) ml =>
-          ml = m ∧ i.toNat ≤ s.halfEdges.length ∧
-          nonpole.toNat =
-            ((s.halfEdges.take i.toNat).filter fun h => !h.isPoleEdge).length ∧
-          ∀ (j : Nat), j < i.toNat → HalfEdgeOk s j)
-        (μ := fun (_, i, ()) => s.halfEdges.length - i.toNat)
-      · fjump
-        exact ⟨rfl, Nat.zero_le _, rfl, fun j hj => by change j < 0 at hj; omega⟩
-      · rename_i ih hiLe hNpCur hOkCur
-        have hNpLeI : nonpole.toNat ≤ i.toNat := by
-          rw [hNpCur]
-          exact Nat.le_trans (List.length_filter_le _ _) (by rw [List.length_take]; omega)
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hiLt : i.toNat < s.halfEdges.length := by
-                have hlt : i.toNat < nHe.toNat := by assumption
-                omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by
-                change (i + 1#64).toNat = i.toNat + 1
-                rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-              have hNp1 : (nonpole + 1).toNat = nonpole.toNat + 1 := by
-                change (nonpole + 1#64).toNat = nonpole.toNat + 1
-                rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-              have hLdi := halfEdgeArrayAt_loads hm i hiLt
-              rcases hLdi with ⟨hiSrc32, hiDst32, hiGvs32, hiGvd32, hiTe32, hiGc32, hiFi32,
-                hiTw32, hiNx32, hiPr32,
-                hLdISrc, hLdIDst, hLdIGvs, hLdIGvd, hLdITe, hLdIGc, hLdIFi,
-                hLdITw, hLdINx, hLdIPr, hLdIPole⟩
-              let hi := s.halfEdges[i.toNat]'hiLt
-              apply wp_load32 hLdISrc; sym => fsteps_nogrp; ftactic =>
-              apply wp_load32 hLdIDst; sym => fsteps_nogrp; ftactic =>
-              apply wp_load32 hLdITe; sym => fsteps_nogrp; ftactic =>
-              apply wp_load32 hLdIFi
-              sym =>
-                fsteps_nogrp
-                all_goals try (ftactic =>
-                  first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                ftactic =>
-              have hSrcLt : hi.srcVert < s.numTopoVerts := by
-                rw [hTv]; exact zext32_lt_of_not_le_cc hiSrc32 (by assumption)
-              have hDstLt : hi.dstVert < s.numTopoVerts := by
-                rw [hTv]; exact zext32_lt_of_not_le_cc hiDst32 (by assumption)
-              have hTeLt : hi.topoEdge < s.numTopoEdges := by
-                rw [hTe]; exact zext32_lt_of_not_le_cc hiTe32 (by assumption)
-              have hFiLt : hi.faceIdx < s.faces.length := by
-                rw [hFac]; exact zext32_lt_of_not_le_cc hiFi32 (by assumption)
-              apply wp_load32 hLdINx; sym => fsteps_nogrp; ftactic =>
-              apply wp_load32 hLdIPr
-              sym =>
-                fsteps_nogrp
-                all_goals try (ftactic =>
-                  first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                ftactic =>
-              have hNxLt : hi.next < s.halfEdges.length := by
-                rw [hLen]; exact zext32_lt_of_not_le_cc hiNx32 (by assumption)
-              have hPrLt : hi.prev < s.halfEdges.length := by
-                rw [hLen]; exact zext32_lt_of_not_le_cc hiPr32 (by assumption)
-              let nxtBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.next)
-              let prvBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.prev)
-              have hNxToNat : nxtBv.toNat = hi.next := bv32_zext64_toNat _ hiNx32
-              have hPrToNat : prvBv.toNat = hi.prev := bv32_zext64_toNat _ hiPr32
-              have hNxNe : hi.next ≠ i.toNat := by
-                have hne : nxtBv ≠ i := by assumption
-                intro h; apply hne; apply BitVec.eq_of_toNat_eq; rw [hNxToNat]; exact h
-              have hPrNe : hi.prev ≠ i.toNat := by
-                have hne : prvBv ≠ i := by assumption
-                intro h; apply hne; apply BitVec.eq_of_toNat_eq; rw [hPrToNat]; exact h
-              have hLdNx := halfEdgeArrayAt_loads hm nxtBv (by rw [hNxToNat]; exact hNxLt)
-              have hLdPr := halfEdgeArrayAt_loads hm prvBv (by rw [hPrToNat]; exact hPrLt)
-              rcases hLdNx with ⟨hNxSrc32, _, hNxGvs32, _, _, _, hNxFi32, _, _, hNxPr32,
-                hLdNxSrc, _, hLdNxGvs, _, _, _, hLdNxFi, _, _, hLdNxPr, _⟩
-              rcases hLdPr with ⟨_, _, _, _, _, _, _, _, hPrNx32, _,
-                _, _, _, _, _, _, _, _, hLdPrNx, _, _⟩
-              apply wp_load32 hLdNxPr
-              sym =>
-                fsteps_nogrp
-                all_goals try (ftactic =>
-                  first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                ftactic =>
-              apply wp_load32 hLdPrNx
-              sym =>
-                fsteps_nogrp
-                all_goals try (ftactic =>
-                  first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                ftactic =>
-              apply wp_load32 hLdNxSrc
-              sym =>
-                fsteps_nogrp
-                all_goals try (ftactic =>
-                  first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                ftactic =>
-              apply wp_load32 hLdNxFi
-              sym =>
-                fsteps_nogrp
-                all_goals try (ftactic =>
-                  first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                ftactic =>
-              apply wp_load32 hLdNxGvs; sym => fsteps_nogrp; ftactic =>
-              apply wp_load32 hLdIGvd
-              sym =>
-                fsteps_nogrp
-                all_goals try (ftactic =>
-                  first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                ftactic =>
-              have hNxPrevEq : (s.halfEdges[hi.next]'hNxLt).prev = i.toNat := by
-                have heq : BitVec.zeroExtend 64
-                    (BitVec.ofNat 32
-                      (s.halfEdges[nxtBv.toNat]'(by rw [hNxToNat]; exact hNxLt)).prev) =
-                    i := by assumption
-                have h1 := congrArg BitVec.toNat heq
-                rw [bv32_zext64_toNat _ hNxPr32] at h1; simpa [hNxToNat] using h1
-              have hPrNextEq : (s.halfEdges[hi.prev]'hPrLt).next = i.toNat := by
-                have heq : BitVec.zeroExtend 64
-                    (BitVec.ofNat 32
-                      (s.halfEdges[prvBv.toNat]'(by rw [hPrToNat]; exact hPrLt)).next) =
-                    i := by assumption
-                have h1 := congrArg BitVec.toNat heq
-                rw [bv32_zext64_toNat _ hPrNx32] at h1; simpa [hPrToNat] using h1
-              have hNxSrcEq : (s.halfEdges[hi.next]'hNxLt).srcVert = hi.dstVert := by
-                have heq : BitVec.zeroExtend 64
-                    (BitVec.ofNat 32
-                      (s.halfEdges[nxtBv.toNat]'(by rw [hNxToNat]; exact hNxLt)).srcVert) =
-                    BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.dstVert) := by assumption
-                simpa [hNxToNat] using (bv32_zext64_eq_iff hNxSrc32 hiDst32).mp heq
-              have hNxFiEq : (s.halfEdges[hi.next]'hNxLt).faceIdx = hi.faceIdx := by
-                have heq : BitVec.zeroExtend 64
-                    (BitVec.ofNat 32
-                      (s.halfEdges[nxtBv.toNat]'(by rw [hNxToNat]; exact hNxLt)).faceIdx) =
-                    BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.faceIdx) := by assumption
-                simpa [hNxToNat] using (bv32_zext64_eq_iff hNxFi32 hiFi32).mp heq
-              have hNxGvsEq : (s.halfEdges[hi.next]'hNxLt).geomVertS = hi.geomVertD := by
-                have heq : BitVec.ofNat 32
-                    (s.halfEdges[nxtBv.toNat]'(by rw [hNxToNat]; exact hNxLt)).geomVertS =
-                    BitVec.ofNat 32 hi.geomVertD := by assumption
-                simpa [hNxToNat] using (bv32_ofNat_eq_iff hNxGvs32 hiGvd32).mp heq
-              apply wp_load32 hLdIPole
-              sym =>
-                fsteps_nogrp
-                all_goals try (ftactic =>
-                  first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                ftactic =>
-              sym =>
-                fsteps
-                · ftactic =>
-                    -- ip == 0ULL branch (non-pole)
-                    have hPoleFalse : hi.isPoleEdge = false :=
-                      bv32_bool_zext64_eq_zero (by assumption)
-                    apply wp_load32 hLdITw
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      ftactic =>
-                    have hTwLt : hi.twin < s.halfEdges.length := by
-                      rw [hLen]; exact zext32_lt_of_not_le_cc hiTw32 (by assumption)
-                    let twBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.twin)
-                    have hTwToNat : twBv.toNat = hi.twin := bv32_zext64_toNat _ hiTw32
-                    have hTwNe : hi.twin ≠ i.toNat := by
-                      have hne : twBv ≠ i := by assumption
-                      intro h; apply hne; apply BitVec.eq_of_toNat_eq; rw [hTwToNat]; exact h
-                    have hLdTw := halfEdgeArrayAt_loads hm twBv (by rw [hTwToNat]; exact hTwLt)
-                    rcases hLdTw with ⟨hTwSrc32, hTwDst32, hTwGvs32, hTwGvd32, hTwTe32, hTwGc32,
-                      _, hTwTw32, _, _,
-                      hLdTwSrc, hLdTwDst, hLdTwGvs, hLdTwGvd, hLdTwTe, hLdTwGc,
-                      _, hLdTwTw, _, _, hLdTwPole⟩
-                    let tw := s.halfEdges[twBv.toNat]'(by rw [hTwToNat]; exact hTwLt)
-                    apply wp_load32 hLdTwPole
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      ftactic =>
-                    apply wp_load32 hLdTwTw
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      ftactic =>
-                    apply wp_load32 hLdTwSrc
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      ftactic =>
-                    apply wp_load32 hLdTwDst
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      ftactic =>
-                    apply wp_load32 hLdTwGvs; sym => fsteps_nogrp; ftactic =>
-                    apply wp_load32 hLdIGvd
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      ftactic =>
-                    apply wp_load32 hLdTwGvd; sym => fsteps_nogrp; ftactic =>
-                    apply wp_load32 hLdIGvs
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      ftactic =>
-                    apply wp_load32 hLdTwTe
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      ftactic =>
-                    apply wp_load32 hLdTwGc; sym => fsteps_nogrp; ftactic =>
-                    apply wp_load32 hLdIGc
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      ftactic =>
-                    have hTwPole : tw.isPoleEdge = false := bv32_bool_eq_zero (by assumption)
-                    have hTwTwEq : tw.twin = i.toNat := by
-                      have heq : BitVec.zeroExtend 64 (BitVec.ofNat 32 tw.twin) = i := by assumption
-                      have h1 := congrArg BitVec.toNat heq
-                      rw [bv32_zext64_toNat _ hTwTw32] at h1; exact h1
-                    have hTwSrcEq : tw.srcVert = hi.dstVert :=
-                      (bv32_zext64_eq_iff hTwSrc32 hiDst32).mp (by assumption)
-                    have hTwDstEq : tw.dstVert = hi.srcVert :=
-                      (bv32_zext64_eq_iff hTwDst32 hiSrc32).mp (by assumption)
-                    have hTwGvsEq : tw.geomVertS = hi.geomVertD :=
-                      (bv32_ofNat_eq_iff hTwGvs32 hiGvd32).mp (by assumption)
-                    have hTwGvdEq : tw.geomVertD = hi.geomVertS :=
-                      (bv32_ofNat_eq_iff hTwGvd32 hiGvs32).mp (by assumption)
-                    have hTwTeEq : tw.topoEdge = hi.topoEdge :=
-                      (bv32_zext64_eq_iff hTwTe32 hiTe32).mp (by assumption)
-                    have hTwGcEq : tw.geomCurve = hi.geomCurve :=
-                      (bv32_ofNat_eq_iff hTwGc32 hiGc32).mp (by assumption)
-                    -- Inner scan: verify per-edge strict degree-2 manifoldness
-                    let dHe : HalfEdgeRef := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false⟩
-                    floop_inv
-                      (inv := fun (j, ()) ml =>
-                        ml = m ∧ j.toNat ≤ s.halfEdges.length ∧
-                        ∀ k : Nat, k < j.toNat → k ≠ i.toNat → k ≠ hi.twin →
-                          let hk := s.halfEdges.getD k dHe
-                          hk.isPoleEdge = false → hk.topoEdge ≠ hi.topoEdge)
-                      (μ := fun (j, ()) => s.halfEdges.length - j.toNat)
-                    · fjump
-                      exact ⟨rfl, Nat.zero_le _, fun k hk => by change k < 0 at hk; omega⟩
-                    · rename_i ihJ hjLe hUniqCur
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            have hjLt : j.toNat < s.halfEdges.length := by
-                              have hlt : j.toNat < nHe.toNat := by assumption
-                              omega
-                            have hj1 : (j + 1).toNat = j.toNat + 1 := by
-                              change (j + 1#64).toNat = j.toNat + 1
-                              rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                Nat.mod_eq_of_lt (by omega)]
-                            have hStepJ :
-                                (j.toNat ≠ i.toNat → j.toNat ≠ hi.twin →
-                                  (s.halfEdges[j.toNat]'hjLt).isPoleEdge = false →
-                                  (s.halfEdges[j.toNat]'hjLt).topoEdge ≠ hi.topoEdge) →
-                                (m = m ∧ (j + 1).toNat ≤ s.halfEdges.length ∧
-                                  ∀ k : Nat, k < (j + 1).toNat → k ≠ i.toNat → k ≠ hi.twin →
-                                    let hk := s.halfEdges.getD k dHe
-                                    hk.isPoleEdge = false → hk.topoEdge ≠ hi.topoEdge) := by
-                              intro hCur
-                              refine ⟨rfl, by rw [hj1]; omega, fun k hk hki hkt hkp => ?_⟩
-                              rw [hj1] at hk
-                              by_cases hkj : k = j.toNat
-                              · subst hkj
-                                rw [halfEdge_getD_eq s j.toNat hjLt] at hkp ⊢
-                                exact hCur hki hkt hkp
-                              · exact hUniqCur k (by omega) hki hkt hkp
-                            sym =>
-                              fsteps
-                              · ftactic =>
-                                  have hLdJ := halfEdgeArrayAt_loads hm j hjLt
-                                  rcases hLdJ with ⟨_, _, _, _, hjTe32, _, _, _, _, _,
-                                    _, _, _, _, hLdJTe, _, _, _, _, _, hLdJPole⟩
-                                  apply wp_load32 hLdJPole
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        apply wp_load32 hLdJTe
-                                        sym =>
-                                          fsteps_nogrp
-                                          all_goals try (ftactic =>
-                                            first | exact Or.inr rfl
-                                                  | (intro h; exact absurd h (by decide)))
-                                          · ftactic => rw [hj1]; omega
-                                          · ftactic =>
-                                              refine hStepJ fun _ _ _ heq => ?_
-                                              have hne : BitVec.zeroExtend 64 (BitVec.ofNat 32
-                                                  (s.halfEdges[j.toNat]'hjLt).topoEdge) ≠
-                                                  BitVec.zeroExtend 64
-                                                    (BitVec.ofNat 32 hi.topoEdge) := by assumption
-                                              exact hne ((bv32_zext64_eq_iff hjTe32 hiTe32).mpr heq)
-                                    · ftactic => rw [hj1]; omega
-                                    · ftactic =>
-                                        have hjp := bv32_bool_ne_zero (by assumption)
-                                        exact hStepJ fun _ _ hf =>
-                                          absurd (hjp.symm.trans hf) (by decide)
-                              · ftactic => rw [hj1]; omega
-                              · ftactic =>
-                                  have hjeq : j = twBv := by assumption
-                                  exact hStepJ fun _ hnt =>
-                                    absurd (by rw [← hTwToNat, ← hjeq]) hnt
-                              · ftactic => rw [hj1]; omega
-                              · ftactic =>
-                                  have hjeq : j = i := by assumption
-                                  exact hStepJ fun hni => absurd (congrArg BitVec.toNat hjeq) hni
-                        · ftactic => rw [hi1]; omega
-                        · ftactic =>
-                            have hjEnd : j.toNat = s.halfEdges.length := by
-                              have hge : ¬ j.toNat < nHe.toNat := by assumption
-                              omega
-                            refine ⟨rfl, by rw [hi1]; omega, ?_, fun k hk => ?_⟩
-                            · rw [hi1, hNp1, filter_take_succ_len_cc _ _ _ hiLt]
-                              change nonpole.toNat + 1 = _ + if !hi.isPoleEdge then 1 else 0
-                              rw [hPoleFalse, hNpCur]; simp
-                            · rw [hi1] at hk
-                              by_cases hkEq : k = i.toNat
-                              · subst hkEq
-                                exact halfEdgeOk_step_nonpole hiLt hi rfl hSrcLt hDstLt hTeLt
-                                  hFiLt hNxLt hPrLt hNxNe hPrNe hNxPrevEq hPrNextEq hNxSrcEq
-                                  hNxGvsEq hNxFiEq hPoleFalse hTwLt hTwNe tw
-                                  (by dsimp [tw]; simp [hTwToNat])
-                                  hTwPole hTwTwEq hTwSrcEq hTwDstEq hTwGvsEq hTwGvdEq hTwTeEq
-                                  hTwGcEq (fun k hk' => hUniqCur k (by omega))
-                              · exact hOkCur k (by omega)
-                · ftactic =>
-                    -- ip != 0ULL branch (pole)
-                    have hPoleTrue : hi.isPoleEdge = true :=
-                      bv32_bool_zext64_ne_zero (by assumption)
-                    apply wp_load32 hLdIGvs; sym => fsteps_nogrp; ftactic =>
-                    apply wp_load32 hLdIGvd
-                    sym =>
-                      fsteps_nogrp
-                      all_goals try (ftactic =>
-                        first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
-                      · ftactic => rw [hi1]; omega
-                      · ftactic =>
-                          have hGvsEq : hi.geomVertS = hi.geomVertD :=
-                            (bv32_ofNat_eq_iff hiGvs32 hiGvd32).mp (by assumption)
-                          refine ⟨rfl, by rw [hi1]; omega, ?_, fun k hk => ?_⟩
-                          · rw [hi1, filter_take_succ_len_cc _ _ _ hiLt]
-                            change nonpole.toNat = _ + if !hi.isPoleEdge then 1 else 0
-                            rw [hPoleTrue, hNpCur]; simp
-                          · rw [hi1] at hk
-                            by_cases hkEq : k = i.toNat
-                            · subst hkEq
-                              exact halfEdgeOk_step_pole hiLt hi rfl hSrcLt hDstLt hTeLt hFiLt
-                                hNxLt hPrLt hNxNe hPrNe hNxPrevEq hPrNextEq hNxSrcEq hNxGvsEq
-                                hNxFiEq hPoleTrue hGvsEq
-                            · exact hOkCur k (by omega)
-          · ftactic => exact Or.inr rfl
-          · ftactic => intro h; exact absurd h (by decide)
-          · ftactic => exact Or.inl rfl
-          · ftactic =>
-              intro _
-              have hiEq : i.toNat = s.halfEdges.length := by
-                have hge : ¬ i.toNat < nHe.toNat := by assumption
-                omega
-              have hNpEq : (s.halfEdges.filter fun h => !h.isPoleEdge).length =
-                  2 * s.numTopoEdges := by
-                have heq : nonpole = (2 : BitVec 64) * nTe := by assumption
-                have h1 := congrArg BitVec.toNat heq
-                rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl,
-                  Nat.mod_eq_of_lt (by omega)] at h1
-                rw [hNpCur, hiEq, List.take_length] at h1
-                rw [hTe]; exact h1
-              exact ⟨hHePos, hHeLe, hTvPos, hTePos, hFacPos, hNpEq,
-                fun j hj => hOkCur j (by omega), hChiLe2, hChiEven⟩
+  have hQ6 : Q (6#64, ()) m :=
+    hQ 6#64 (Or.inr rfl) (fun h => absurd h (by decide))
+  fguard_ok hQ6 => hHeNe0; fguard_ok hQ6 => hTvNe0
+  fguard_ok hQ6 => hTeNe0; fguard_ok hQ6 => hFacNe0
+  fguard_ok hQ6 => hHeLeBv; fguard_ok hQ6 => hTvLeBv; fguard_ok hQ6 => hTeLeBv
+  fguard_ok hQ6 => hFacLeBv; fguard_ok hQ6 => hRngLeBv
+  fguard_ok hQ6 => hChiLe2Bv; fguard_ok hQ6 => hChiAnd0
+  have hHePos : 0 < s.halfEdges.length := hLen ▸ bv64_ne_zero_pos hHeNe0
+  have hTvPos : 0 < s.numTopoVerts := hTv ▸ bv64_ne_zero_pos hTvNe0
+  have hTePos : 0 < s.numTopoEdges := hTe ▸ bv64_ne_zero_pos hTeNe0
+  have hFacPos : 0 < s.faces.length := hFac ▸ bv64_ne_zero_pos hFacNe0
+  have hHeLe : s.halfEdges.length ≤ 0x1FFFFFFF := hLen ▸ hHeLeBv
+  have hChiEq : ((nTv - nTe) + (nFaces - nRings)).toInt = s.eulerChar := by
+    unfold SheetRef.eulerChar; rw [hTv, hTe, hFac, hRng]
+    exact euler_chi_toInt nTv nTe nFaces nRings hTvLeBv hTeLeBv hFacLeBv hRngLeBv
+  have hChiLe2 : s.eulerChar ≤ 2 := hChiEq ▸ bv64_toInt_le_two hChiLe2Bv
+  have hChiEven : s.eulerChar % 2 = 0 := hChiEq ▸ int_mod2_eq_zero_of_bv64_and1 _ hChiAnd0
+  have hLen64 : s.halfEdges.length < 2 ^ 64 := Nat.lt_trans hLen56 (by decide)
+  fsteps_straight
+  floop_inv
+    (inv := fun (nonpole, i, ()) ml =>
+      ml = m ∧ i.toNat ≤ s.halfEdges.length ∧
+      nonpole.toNat =
+        ((s.halfEdges.take i.toNat).filter fun h => !h.isPoleEdge).length ∧
+      ∀ (j : Nat), j < i.toNat → HalfEdgeOk s j)
+    (μ := fun (_, i, ()) => s.halfEdges.length - i.toNat)
+  · fjump
+    exact ⟨rfl, Nat.zero_le _, rfl, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
+  · rename_i ih hiLe hNpCur hOkCur
+    fguard => hiLtBv hiGeBv
+    · have hiLt : i.toNat < s.halfEdges.length := hLen ▸ hiLtBv
+      have hNpLeI : nonpole.toNat ≤ i.toNat := hNpCur ▸
+        Nat.le_trans (List.length_filter_le _ _) (List.length_take_le _ _)
+      have hi1 := bv64_add_one_toNat i hiLt hLen64
+      have hNp1 := bv64_add_one_toNat nonpole (Nat.lt_of_le_of_lt hNpLeI hiLt) hLen64
+      have hI := halfEdgeArrayAt_loads hm i hiLt
+      let hi := s.halfEdges[i.toNat]'hiLt
+      fsteps_straight; apply wp_load32 hI.ldSrc
+      fsteps_straight; apply wp_load32 hI.ldDst
+      fsteps_straight; apply wp_load32 hI.ldTe
+      fsteps_straight; apply wp_load32 hI.ldFi
+      fguard_ok hQ6 => hSrcBv; fguard_ok hQ6 => hDstBv
+      fguard_ok hQ6 => hTeBv; fguard_ok hQ6 => hFiBv
+      have hSrcLt : hi.srcVert < s.numTopoVerts := hTv ▸ zext32_lt_of_lt hI.src32 hSrcBv
+      have hDstLt : hi.dstVert < s.numTopoVerts := hTv ▸ zext32_lt_of_lt hI.dst32 hDstBv
+      have hTeLt : hi.topoEdge < s.numTopoEdges := hTe ▸ zext32_lt_of_lt hI.te32 hTeBv
+      have hFiLt : hi.faceIdx < s.faces.length := hFac ▸ zext32_lt_of_lt hI.fi32 hFiBv
+      fsteps_straight; apply wp_load32 hI.ldNx
+      fsteps_straight; apply wp_load32 hI.ldPr
+      fguard_ok hQ6 => hNxLtBv; fguard_ok hQ6 => hPrLtBv
+      fguard_ok hQ6 => hNxNeBv; fguard_ok hQ6 => hPrNeBv
+      have hNxLt : hi.next < s.halfEdges.length := hLen ▸ zext32_lt_of_lt hI.nx32 hNxLtBv
+      have hPrLt : hi.prev < s.halfEdges.length := hLen ▸ zext32_lt_of_lt hI.pr32 hPrLtBv
+      let nxtBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.next)
+      let prvBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.prev)
+      have hNxToNat : nxtBv.toNat = hi.next := bv32_zext64_toNat _ hI.nx32
+      have hPrToNat : prvBv.toNat = hi.prev := bv32_zext64_toNat _ hI.pr32
+      have hNxNe : hi.next ≠ i.toNat := bv32_zext64_ne_bv64 hI.nx32 hNxNeBv
+      have hPrNe : hi.prev ≠ i.toNat := bv32_zext64_ne_bv64 hI.pr32 hPrNeBv
+      have hNx := halfEdgeArrayAt_loads hm nxtBv (hNxToNat ▸ hNxLt)
+      have hPr := halfEdgeArrayAt_loads hm prvBv (hPrToNat ▸ hPrLt)
+      fsteps_straight; apply wp_load32 hNx.ldPr; fguard_ok hQ6 => hNxPrBv
+      fsteps_straight; apply wp_load32 hPr.ldNx; fguard_ok hQ6 => hPrNxBv
+      fsteps_straight; apply wp_load32 hNx.ldSrc; fguard_ok hQ6 => hNxSrcBv
+      fsteps_straight; apply wp_load32 hNx.ldFi; fguard_ok hQ6 => hNxFiBv
+      fsteps_straight; apply wp_load32 hNx.ldGvs
+      fsteps_straight; apply wp_load32 hI.ldGvd; fguard_ok hQ6 => hNxGvsBv
+      have hNxPrevEq : (s.halfEdges[hi.next]'hNxLt).prev = i.toNat := by
+        simpa [hNxToNat] using bv32_zext64_eq_bv64 hNx.pr32 hNxPrBv
+      have hPrNextEq : (s.halfEdges[hi.prev]'hPrLt).next = i.toNat := by
+        simpa [hPrToNat] using bv32_zext64_eq_bv64 hPr.nx32 hPrNxBv
+      have hNxSrcEq : (s.halfEdges[hi.next]'hNxLt).srcVert = hi.dstVert := by
+        simpa [hNxToNat] using bv32_zext64_eq_nat hNx.src32 hI.dst32 hNxSrcBv
+      have hNxFiEq : (s.halfEdges[hi.next]'hNxLt).faceIdx = hi.faceIdx := by
+        simpa [hNxToNat] using bv32_zext64_eq_nat hNx.fi32 hI.fi32 hNxFiBv
+      have hNxGvsEq : (s.halfEdges[hi.next]'hNxLt).geomVertS = hi.geomVertD := by
+        simpa [hNxToNat] using bv32_ofNat_eq_nat hNx.gvs32 hI.gvd32 hNxGvsBv
+      fsteps_straight; apply wp_load32 hI.ldPole; fguard_ok hQ6 => _
+      clear hNx hPr hSrcBv hDstBv hTeBv hFiBv hNxLtBv hPrLtBv hNxNeBv hPrNeBv
+        hNxPrBv hPrNxBv hNxSrcBv hNxFiBv hNxGvsBv
+      fguard => hIp0 hIpNe0
+      · -- ip == 0ULL branch (non-pole)
+        have hPoleFalse : hi.isPoleEdge = false := bv32_bool_zext64_eq_zero hIp0
+        fsteps_straight; apply wp_load32 hI.ldTw
+        fguard_ok hQ6 => hTwLtBv; fguard_ok hQ6 => hTwNeBv
+        have hTwLt : hi.twin < s.halfEdges.length := hLen ▸ zext32_lt_of_lt hI.tw32 hTwLtBv
+        let twBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.twin)
+        have hTwToNat : twBv.toNat = hi.twin := bv32_zext64_toNat _ hI.tw32
+        have hTwNe : hi.twin ≠ i.toNat := bv32_zext64_ne_bv64 hI.tw32 hTwNeBv
+        have hTw := halfEdgeArrayAt_loads hm twBv (hTwToNat ▸ hTwLt)
+        let tw := s.halfEdges[twBv.toNat]'(hTwToNat ▸ hTwLt)
+        fsteps_straight; apply wp_load32 hTw.ldPole; fguard_ok hQ6 => hTwPoleBv
+        fsteps_straight; apply wp_load32 hTw.ldTw; fguard_ok hQ6 => hTwTwBv
+        fsteps_straight; apply wp_load32 hTw.ldSrc; fguard_ok hQ6 => hTwSrcBv
+        fsteps_straight; apply wp_load32 hTw.ldDst; fguard_ok hQ6 => hTwDstBv
+        fsteps_straight; apply wp_load32 hTw.ldGvs
+        fsteps_straight; apply wp_load32 hI.ldGvd; fguard_ok hQ6 => hTwGvsBv
+        fsteps_straight; apply wp_load32 hTw.ldGvd
+        fsteps_straight; apply wp_load32 hI.ldGvs; fguard_ok hQ6 => hTwGvdBv
+        fsteps_straight; apply wp_load32 hTw.ldTe; fguard_ok hQ6 => hTwTeBv
+        fsteps_straight; apply wp_load32 hTw.ldGc
+        fsteps_straight; apply wp_load32 hI.ldGc; fguard_ok hQ6 => hTwGcBv
+        have hTwPole : tw.isPoleEdge = false := bv32_bool_eq_zero hTwPoleBv
+        have hTwTwEq : tw.twin = i.toNat := bv32_zext64_eq_bv64 hTw.tw32 hTwTwBv
+        have hTwSrcEq : tw.srcVert = hi.dstVert := bv32_zext64_eq_nat hTw.src32 hI.dst32 hTwSrcBv
+        have hTwDstEq : tw.dstVert = hi.srcVert := bv32_zext64_eq_nat hTw.dst32 hI.src32 hTwDstBv
+        have hTwGvsEq : tw.geomVertS = hi.geomVertD := bv32_ofNat_eq_nat hTw.gvs32 hI.gvd32 hTwGvsBv
+        have hTwGvdEq : tw.geomVertD = hi.geomVertS := bv32_ofNat_eq_nat hTw.gvd32 hI.gvs32 hTwGvdBv
+        have hTwTeEq : tw.topoEdge = hi.topoEdge := bv32_zext64_eq_nat hTw.te32 hI.te32 hTwTeBv
+        have hTwGcEq : tw.geomCurve = hi.geomCurve := bv32_ofNat_eq_nat hTw.gc32 hI.gc32 hTwGcBv
+        clear hTw hTwPoleBv hTwTwBv hTwSrcBv hTwDstBv hTwGvsBv hTwGvdBv hTwTeBv hTwGcBv
+          hTwLtBv hTwNeBv
+        let dHe : HalfEdgeRef := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false⟩
+        fsteps_straight
+        floop_inv
+          (inv := fun (j, ()) ml =>
+            ml = m ∧ j.toNat ≤ s.halfEdges.length ∧
+            ∀ k : Nat, k < j.toNat → k ≠ i.toNat → k ≠ hi.twin →
+              let hk := s.halfEdges.getD k dHe
+              hk.isPoleEdge = false → hk.topoEdge ≠ hi.topoEdge)
+          (μ := fun (j, ()) => s.halfEdges.length - j.toNat)
+        · fjump
+          exact ⟨rfl, Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
+        · rename_i ihJ hjLe hUniqCur
+          fguard => hjLtBv hjGeBv
+          · have hjLt : j.toNat < s.halfEdges.length := hLen ▸ hjLtBv
+            have hj1 := bv64_add_one_toNat j hjLt hLen64
+            have hStepJ :
+                (j.toNat ≠ i.toNat → j.toNat ≠ hi.twin →
+                  (s.halfEdges[j.toNat]'hjLt).isPoleEdge = false →
+                  (s.halfEdges[j.toNat]'hjLt).topoEdge ≠ hi.topoEdge) →
+                (m = m ∧ (j + 1).toNat ≤ s.halfEdges.length ∧
+                  ∀ k : Nat, k < (j + 1).toNat → k ≠ i.toNat → k ≠ hi.twin →
+                    let hk := s.halfEdges.getD k dHe
+                    hk.isPoleEdge = false → hk.topoEdge ≠ hi.topoEdge) := by
+              intro hCur
+              refine ⟨rfl, hj1 ▸ Nat.succ_le_of_lt hjLt, fun k hk hki hkt hkp => ?_⟩
+              rw [hj1] at hk
+              by_cases hkj : k = j.toNat
+              · subst hkj
+                rw [halfEdge_getD_eq s j.toNat hjLt] at hkp ⊢
+                exact hCur hki hkt hkp
+              · exact hUniqCur k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkj) hki hkt hkp
+            fguard => hjNeI hjEqI
+            · fguard => hjNeTw hjEqTw
+              · have hJ := halfEdgeArrayAt_loads hm j hjLt
+                fsteps_straight; apply wp_load32 hJ.ldPole
+                fguard => hjPole0 hjPoleNe0
+                · fsteps_straight; apply wp_load32 hJ.ldTe
+                  fguard_ok hQ6 => hjTeNeBv
+                  fsteps_straight
+                  exact ihJ _ _ (sub_succ_lt hj1 hjLt) (hStepJ fun _ _ _ heq =>
+                    hjTeNeBv (by rw [heq]))
+                · fsteps_straight
+                  have hjp := bv32_bool_ne_zero hjPoleNe0
+                  exact ihJ _ _ (sub_succ_lt hj1 hjLt)
+                    (hStepJ fun _ _ hf => absurd (hjp.symm.trans hf) (by decide))
+              · fsteps_straight
+                exact ihJ _ _ (sub_succ_lt hj1 hjLt)
+                  (hStepJ fun _ hnt => absurd (by
+                    have h1 := congrArg BitVec.toNat hjEqTw
+                    rwa [bv32_zext64_toNat _ hI.tw32] at h1) hnt)
+            · fsteps_straight
+              exact ihJ _ _ (sub_succ_lt hj1 hjLt)
+                (hStepJ fun hni => absurd (congrArg BitVec.toNat hjEqI) hni)
+          · have hjEnd : j.toNat = s.halfEdges.length := Nat.le_antisymm hjLe (hLen ▸ hjGeBv)
+            fsteps_straight
+            refine ih _ _ (sub_succ_lt hi1 hiLt) ⟨rfl, hi1 ▸ Nat.succ_le_of_lt hiLt, ?_,
+              fun k hk => ?_⟩
+            · dsimp only; rw [hi1, hNp1, filter_take_succ_len_cc _ _ _ hiLt]
+              change nonpole.toNat + 1 = _ + if !hi.isPoleEdge then 1 else 0
+              rw [hPoleFalse, hNpCur]; simp
+            · dsimp only at hk; rw [hi1] at hk
+              by_cases hkEq : k = i.toNat
+              · subst hkEq
+                exact halfEdgeOk_step_nonpole hiLt hi rfl hSrcLt hDstLt hTeLt
+                  hFiLt hNxLt hPrLt hNxNe hPrNe hNxPrevEq hPrNextEq hNxSrcEq
+                  hNxGvsEq hNxFiEq hPoleFalse hTwLt hTwNe tw
+                  (by dsimp [tw]; simp [hTwToNat])
+                  hTwPole hTwTwEq hTwSrcEq hTwDstEq hTwGvsEq hTwGvdEq hTwTeEq
+                  hTwGcEq (fun k hk' => hUniqCur k (hjEnd.symm ▸ hk'))
+              · exact hOkCur k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkEq)
+      · -- ip != 0ULL branch (pole)
+        have hPoleTrue : hi.isPoleEdge = true := bv32_bool_zext64_ne_zero hIpNe0
+        fsteps_straight; apply wp_load32 hI.ldGvs
+        fsteps_straight; apply wp_load32 hI.ldGvd
+        fguard_ok hQ6 => hGvsEqBv
+        have hGvsEq : hi.geomVertS = hi.geomVertD := bv32_ofNat_eq_nat hI.gvs32 hI.gvd32 hGvsEqBv
+        fsteps_straight
+        refine ih _ _ (sub_succ_lt hi1 hiLt) ⟨rfl, hi1 ▸ Nat.succ_le_of_lt hiLt, ?_,
+          fun k hk => ?_⟩
+        · dsimp only; rw [hi1, filter_take_succ_len_cc _ _ _ hiLt]
+          change nonpole.toNat = _ + if !hi.isPoleEdge then 1 else 0
+          rw [hPoleTrue, hNpCur]; simp
+        · dsimp only at hk; rw [hi1] at hk
+          by_cases hkEq : k = i.toNat
+          · subst hkEq
+            exact halfEdgeOk_step_pole hiLt hi rfl hSrcLt hDstLt hTeLt hFiLt
+              hNxLt hPrLt hNxNe hPrNe hNxPrevEq hPrNextEq hNxSrcEq hNxGvsEq
+              hNxFiEq hPoleTrue hGvsEq
+          · exact hOkCur k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkEq)
+    · fguard_ok hQ6 => hNpEqBv
+      fsteps_straight
+      have hiEq : i.toNat = s.halfEdges.length := Nat.le_antisymm hiLe (hLen ▸ hiGeBv)
+      have hNpEq : (s.halfEdges.filter fun h => !h.isPoleEdge).length = 2 * s.numTopoEdges := by
+        have h1 := congrArg BitVec.toNat hNpEqBv
+        have h2TeLt : 2 * nTe.toNat < 2 ^ 64 :=
+          Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hTeLeBv) (by decide)
+        rw [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
+          Nat.mod_eq_of_lt h2TeLt, hNpCur, hiEq, List.take_length, ← hTe] at h1
+        exact h1
+      exact hQ 1#64 (Or.inl rfl) fun _ =>
+        ⟨hHePos, hHeLe, hTvPos, hTePos, hFacPos, hNpEq,
+         fun j hj => hOkCur j (hiEq.symm ▸ hj), hChiLe2, hChiEven⟩
 
 #assert_std3 brep_check_sheet_topo_wp
 
