@@ -81,10 +81,13 @@ watertight STEP AP214 / FreeCAD 1.1.3 round-trip verification.
      programs (`demo_bracket.c`, `demo_flange.c`, `demo_kissing_pipes.c`, `demo_tight_clearance.c`,
      plus v0.2 `theSolve`/`forEachSolve` queries via uniform pointer-stable `BqAlgPool`/`BqAlg`
      algebraic scalars) that include `query_runtime_helpers.h` and invoke the `bq_*` runtime bridge.
-4. **Dynamic $\mathbb{Q}(\sqrt{d})$ & Biquadratic Runtime + Exact Geometry Queries (`runtime/brep_exact_core.{h,c}`):**
+4. **Dynamic $\mathbb{Q}(\sqrt{d})$, Biquadratic, & Arbitrary Primitive $\mathbb{Q}(\theta)$ Runtime + Exact Geometry Queries (`runtime/brep_exact_core.{h,c}`):**
    - Extends the exact number-field kernel with arbitrary squarefree quadratic extensions
-     `BREP_NF_QUAD_D` ($\mathbb{Q}(\sqrt{d})$) and biquadratic composita `BREP_NF_BIQUAD`
-     (`nf_init_quad_d`, `nf_init_biquad`), exact primitives over arbitrary fields
+     `BREP_NF_QUAD_D` ($\mathbb{Q}(\sqrt{d})$), biquadratic composita `BREP_NF_BIQUAD`
+     (`nf_init_quad_d`, `nf_init_biquad`), and arbitrary real primitive fields `BREP_NF_PRIMITIVE = 6`
+     ($\mathbb{Q}[z]/(M(z))$, $\deg \le 16$, zero-overhead inline `c[4]` + heap `c_ext`, exact
+     `BrepBigInt minpoly_bi[17]`, `nf_init_primitive`, `nf_clear`, `nf_d5_reduce_factor`, and D5
+     dynamic splitting in `nfe_inv`/`nfe_div`/`nfe_sgn`), exact primitives over arbitrary fields
      (`brep_make_box_nf`, `brep_make_extruded_poly_z_nf`, `brep_make_cyl_z_nf_elem`,
      `brep_make_cone_z_nf_elem`), and exact topological queries (`brep_query_extreme_planar_face`,
      `brep_query_touch_line`, `brep_query_touch_face`).
@@ -157,7 +160,12 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
   unverified C11 algebraic solver (validated by Tier-2 exact algebraic unit tests, ASan/UBSan, and
   optional `--flint-vr` cross-check).
 - **C11 B-Rep Geometric Producer & Runtime Glue (`runtime/brep_exact_core.{h,c}`, `Query/runtime/query_runtime_helpers.h`):**
-  unverified C11 solid-modeling engine and header-only wrapper.
+  unverified C11 solid-modeling engine (including `BREP_NF_PRIMITIVE` degree-`<= 16` arithmetic and D5
+  splitting, validated by `test/test_nf_primitive.c`) and header-only wrapper.
+- **Python API & Localhost Browser CAD Studio (`Query/python/README.md`, `Query/studio/README.md`):**
+  unverified CadQuery-compatible Python/ctypes front-end, OCCT A/B benchmarks, and `127.0.0.1`-only
+  WebGL `#validRange` Studio delegating exact root isolation to `libflint_valid_range.a` and
+  geometry/STEP checks to the C11 runtime.
 - **Fail-Closed Runtime Guarantees:** Every CSG Boolean executed through `bq_csg_exec` is checked
   immediately by live verified x86-64 `brep_cert_check` (Cond 1–5; any violation fails closed with
   `BREP_ERR_CERT_FAIL`). Every finalized solid is additionally checked by live verified x86-64
@@ -186,6 +194,7 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
 - `runtime/flint_valid_range.{h,c}`, `runtime/build_flint_vr.py`: Optional symbol-isolated LeanQbe-verified FLINT CAS backend (`--flint-vr`).
 - `test/test_constraints_tier2.c`: Tier-2 unit tests for 2D constraint solving & 1D `#validRange`.
 - `test/test_query_core.c`: Tier-2 unit tests for dynamic $\mathbb{Q}(\sqrt{d})$/`BIQUAD` B-Rep primitives & contact queries (live verified x86-64).
+- `test/test_nf_primitive.c`: Tier-2 unit & stress tests (`147/147` PASS at `-O3` and ASan/UBSan/LSan) for `BREP_NF_PRIMITIVE` (`deg <= 16`), D5 dynamic splitting, `c_ext` lifecycle, and deg-4/deg-8 B-Rep Booleans.
 - `test/verify_step_freecad.py`: Tier-4 FreeCAD 1.1.3 / OpenCASCADE 7.9.2 STEP AP214 verifier.
 - `test/run_query_tests.sh`: Standalone all-tier verification runner (builds strictly under `/tmp/`).
 
