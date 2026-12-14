@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Definition
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_definition_dir
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates_dir
+public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers

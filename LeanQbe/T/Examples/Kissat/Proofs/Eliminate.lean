@@ -139,18 +139,33 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
     SpecTable.has_at hExt 2 rfl deleteBinarySpec_xfree
   have hRemBin : Γ.Has "kissat_remove_binary_watch" removeBinaryWatchSpec :=
     SpecTable.has_at hExt 3 rfl removeBinaryWatchSpec_xfree
-  have hHUpd := Spec.Eliminate.has_kissat_elim_heap_update hOwn
-  have hGPLit := Spec.Eliminate.has_kissat_generate_resolvent_pair_lit hOwn
-  have hBveFl := Spec.Eliminate.has_kissat_bve_flush_units_while_connected hOwn
-  have hCol := Spec.Eliminate.has_kissat_bve_collect_occurrences hOwn
-  have hBveWc := Spec.Eliminate.has_kissat_bve_weaken_clauses hOwn
-  have hCom := Spec.Eliminate.has_kissat_bve_commit_resolvents hOwn
-  have hNeed := Spec.Eliminate.has_kissat_bve_extend_need hOwn
-  have hWU := Spec.Eliminate.has_kissat_bve_weaken_unit hOwn
-  have hVar := Spec.Eliminate.has_kissat_eliminate_variable hOwn
-  have hHPop := Spec.Eliminate.has_kissat_elim_heap_pop hOwn
-  have hVars := Spec.Eliminate.has_kissat_eliminate_variables hOwn
-  have hCands := Spec.Eliminate.has_kissat_has_elim_candidates hOwn
+  have hHUpd : Γ.Has "kissat_elim_heap_update" Spec.Eliminate.elimHeapUpdateSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hGPLit :
+      Γ.Has "kissat_generate_resolvent_pair_lit" Spec.Eliminate.generateResolventPairLitSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hBveFl :
+      Γ.Has "kissat_bve_flush_units_while_connected"
+        Spec.Eliminate.bveFlushUnitsWhileConnectedSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hCol : Γ.Has "kissat_bve_collect_occurrences" Spec.Eliminate.bveCollectOccurrencesSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  have hBveWc : Γ.Has "kissat_bve_weaken_clauses" Spec.Eliminate.bveWeakenClausesSpec :=
+    SpecTable.has_at hOwn 4 rfl (by xfree)
+  have hCom : Γ.Has "kissat_bve_commit_resolvents" Spec.Eliminate.bveCommitResolventsSpec :=
+    SpecTable.has_at hOwn 5 rfl (by xfree)
+  have hNeed : Γ.Has "kissat_bve_extend_need" Spec.Eliminate.bveExtendNeedSpec :=
+    SpecTable.has_at hOwn 6 rfl (by xfree)
+  have hWU : Γ.Has "kissat_bve_weaken_unit" Spec.Eliminate.bveWeakenUnitSpec :=
+    SpecTable.has_at hOwn 7 rfl (by xfree)
+  have hVar : Γ.Has "kissat_eliminate_variable" Spec.Eliminate.eliminateVariableSpec :=
+    SpecTable.has_at hOwn 8 rfl (by xfree)
+  have hHPop : Γ.Has "kissat_elim_heap_pop" Spec.Eliminate.elimHeapPopSpec :=
+    SpecTable.has_at hOwn 9 rfl (by xfree)
+  have hVars : Γ.Has "kissat_eliminate_variables" Spec.Eliminate.eliminateVariablesSpec :=
+    SpecTable.has_at hOwn 10 rfl (by xfree)
+  have hCands : Γ.Has "kissat_has_elim_candidates" Spec.Eliminate.hasElimCandidatesSpec :=
+    SpecTable.has_at hOwn 11 rfl Spec.Eliminate.hasElimCandidatesSpec_xfree
   simp only [Src.Eliminate.fns, Spec.Eliminate.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_elim_heap_update_wp Γ hScore hUp hDown⟩
@@ -173,7 +188,11 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
       kissat_eliminate_wp Γ hDticks hNlog hMul hToU64 hScale hCands hEnter hFwdSub hResume hVars
         hCls hSetWm⟩
 
+public theorem specs_nodup : (Spec.Eliminate.specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : Spec.Eliminate.specs.all SpecEntry.noExit = true := rfl
+
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Eliminate.fns, Spec.Eliminate.specs, deps, specs_sigs, Spec.Eliminate.specs_noExit, cert⟩
+  ⟨Src.Eliminate.fns, Spec.Eliminate.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

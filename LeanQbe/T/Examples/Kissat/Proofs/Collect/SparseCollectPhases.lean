@@ -5,9 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectFlushHelpers
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches_range
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_clauses_to_end
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_clauses_range
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena

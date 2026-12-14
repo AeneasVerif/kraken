@@ -6,11 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2Helpers
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_assign
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_solve
+public import LeanQbe.T.Examples.Kissat.Spec.Definition
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.KittenScrOff
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.HeadRules

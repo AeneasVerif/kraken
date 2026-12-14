@@ -287,7 +287,7 @@ public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := b
   have hBacktrack : Γ.Has "kissat_backtrack" substBacktrackSpec :=
     SpecTable.has_at hExt 1 rfl substBacktrackSpec_xfree
   have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
-    SpecTable.has_at hCollect 4 rfl Spec.Collect.watchLargeClausesSpec_xfree
+    SpecTable.has_at hCollect 4 rfl (by xfree)
   have hProp := Spec.PropSearch.has_kissat_search_propagate hPropSearch
   have hFlushTrail := Spec.PropSearch.has_kissat_flush_trail hPropSearch
   have hGetWm4 := Spec.Float64.has_kissat_get_watermark4 hFloat64
