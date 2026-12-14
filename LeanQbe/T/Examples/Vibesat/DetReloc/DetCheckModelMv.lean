@@ -5,10 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetSeededWP
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_next_lit
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0

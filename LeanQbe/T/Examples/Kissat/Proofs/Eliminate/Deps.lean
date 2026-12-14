@@ -8,24 +8,18 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Definition
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Extend
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Forward
 public import LeanQbe.T.Examples.Kissat.Spec.Gates
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 

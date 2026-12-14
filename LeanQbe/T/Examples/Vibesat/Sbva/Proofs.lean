@@ -9,20 +9,11 @@ public import LeanQbe.T.Examples.Vibesat.Sbva.Src
 public import LeanQbe.T.Examples.Vibesat.Sbva.Spec
 public import LeanQbe.T.Examples.Vibesat.Sbva.ProofsVig
 public import LeanQbe.T.Examples.Vibesat.Sbva.ProofsTryLit
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_connect_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_up
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_down
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_pick_candidate
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_filter_row
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
-import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
+import LeanQbe.T.Examples.Kissat.Spec.Heap
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.Basic
@@ -430,8 +421,8 @@ public theorem cert (Γ : Env) (hDeps : Γ.Sat deps) (hSelf : Γ.Sat Spec.specs)
       (sat_at hDeps 10 rfl (by unfold extGet64Spec; xfree))
       (sat_at hDeps 11 rfl (by unfold extSet64Spec; xfree))⟩,
     ⟨⟨rfl, rfl, rfl⟩, vibesat_sbva_preprocess_wp Γ
-      (sat_at hDeps 12 rfl enterDenseModeExtendedSpec_xfree)
-      (sat_at hSelf 6 rfl factorSpec_xfree) (sat_at hDeps 13 rfl resumeSparseNosortSpec_xfree)⟩,
+      (sat_at hDeps 12 rfl (fun _ _ _ _ _ h => h))
+      (sat_at hSelf 6 rfl factorSpec_xfree) (sat_at hDeps 13 rfl (fun _ _ _ _ _ h => h))⟩,
     trivial⟩
 
 end LeanQbe.T.Examples.Vibesat.Sbva.Proofs

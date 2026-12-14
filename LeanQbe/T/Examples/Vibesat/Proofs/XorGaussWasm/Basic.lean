@@ -6,14 +6,13 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Proofs.Lib.XorF2
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_ternary
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 
 /-!
 # Shared Pure, Byte-Memory & `SearchPrepMem` Framing Helpers (`Proofs.XorGaussWasm.Basic`)

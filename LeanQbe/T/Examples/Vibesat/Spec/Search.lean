@@ -5,8 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_simplify
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_search
 public import LeanQbe.T.Examples.Vibesat.Spec.Lib.Wasm
 public import LeanQbe.T.Logic.CanonicalEnv
 
@@ -107,8 +105,9 @@ DIMACS input `bytes`, mutable caller workspace `region`, and optional `WasmMemIn
 @[expose] def specs : List SpecEntry :=
   [ ⟨"vibesat_preprocess_m6", [i64, i64], [i64], vibesatPreprocessSpec, true⟩
   , ⟨"vibesat_simplify_m6", [i64, .bool, .bool], [i64],
-      Kissat.Spec.Search.simplifySpec, true⟩
-  , ⟨"vibesat_search_m6", [i64], [i64], Kissat.Spec.Search.searchSpec, true⟩
+      fun (hp, do_probe, _, ()) m Q _ => SimplifySpecBody hp do_probe m Q, true⟩
+  , ⟨"vibesat_search_m6", [i64], [i64],
+      fun (hp, ()) m Q _ => SearchSpecBody hp m Q, true⟩
   , ⟨"vibesat_solve_bytes_wasm", [i64, i64, i64, i64, i64, i64], [i64],
       vibesatSolveBytesWasmSpec, true⟩
   , ⟨"vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64],

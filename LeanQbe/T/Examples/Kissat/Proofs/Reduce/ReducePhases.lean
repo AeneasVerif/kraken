@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
+public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Spec.Config.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps

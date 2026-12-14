@@ -11,14 +11,12 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Gates
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Substitute
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps

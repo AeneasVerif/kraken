@@ -78,7 +78,7 @@ public theorem cert : SegCert deps Src.Transitive.fns Spec.Transitive.specs := b
   have hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec EmpCtx) :=
     SpecTable.has_at hDeps 6 rfl (by unfold defragVectorsCtxSpec; xfree)
   have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
-    SpecTable.has_at hDeps 7 rfl Spec.PropSearch.flushTrailSpec_xfree
+    SpecTable.has_at hDeps 7 rfl (fun _ _ _ _ _ h => h)
   have hLess : Γ.Has "kissat_transitive_less" transitiveLessSpec :=
     SpecTable.has_at hOwn 1 rfl (by xfree)
   have hSort : Γ.Has "kissat_transitive_sort_candidates" transitiveSortCandidatesSpec :=

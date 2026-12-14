@@ -51,7 +51,7 @@ public theorem cert :
     SpecTable.has_at hSat 4 rfl (by xfree)
   have hHdr := Spec.Dimacs.has_kissat_parse_header hSat
   have hLit : Γ.Has "kissat_next_lit" kissatNextLitSpec :=
-    SpecTable.has_at hSat 6 rfl kissatNextLitSpec_xfree
+    SpecTable.has_at hSat 6 rfl (fun _ _ _ _ _ h => h)
   refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_is_ws_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_is_digit_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_skip_ws_comments_wp Γ hWs⟩,

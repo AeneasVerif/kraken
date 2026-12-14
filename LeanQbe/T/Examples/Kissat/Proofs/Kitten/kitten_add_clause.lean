@@ -5,9 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers

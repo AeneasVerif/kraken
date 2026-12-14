@@ -14,12 +14,9 @@ public import LeanQbe.T.Examples.Cec.Spec.ConeSim
 public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
+public import LeanQbe.T.Examples.Kissat.Spec.Search
 import LeanQbe.T.Examples.Cec.Proofs.Header
 import LeanQbe.T.Examples.Cec.Proofs.AigStrash
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat

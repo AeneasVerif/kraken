@@ -4,12 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_scan_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_pick_candidate
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_filter_row
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic

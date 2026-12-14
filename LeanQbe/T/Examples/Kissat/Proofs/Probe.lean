@@ -389,9 +389,9 @@ private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec
   , enterDenseCong := enterDenseCong_implies_call <|
       SpecTable.has_at hDense 3 rfl (by xfree)
   , enterDenseEx := enterDenseEx_implies_call <|
-      SpecTable.has_at hDense 2 rfl Spec.Dense.enterDenseModeExtendedSpec_xfree
+      SpecTable.has_at hDense 2 rfl (fun _ _ _ _ _ h => h)
   , resumeSparse := resumeSparse_implies_with <|
-      SpecTable.has_at hDense 5 rfl Spec.Dense.resumeSparseNosortSpec_xfree
+      SpecTable.has_at hDense 5 rfl (fun _ _ _ _ _ h => h)
   , transRed := transRed_implies_with <|
       SpecTable.has_at hTrans 3 rfl (by xfree)
   , nlogpown := SpecTable.has_at hF64 13 rfl (by xfree)

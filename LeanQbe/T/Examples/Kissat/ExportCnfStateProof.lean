@@ -15,7 +15,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena

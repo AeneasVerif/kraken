@@ -39,7 +39,7 @@ public theorem cert :
   have hUp : Γ.Has "kissat_bubble_up" bubbleUpSpec :=
     SpecTable.has_at hSat 0 rfl (by xfree)
   have hDown : Γ.Has "kissat_bubble_down" bubbleDownSpec :=
-    SpecTable.has_at hSat 1 rfl bubbleDownSpec_xfree
+    SpecTable.has_at hSat 1 rfl (fun _ _ _ _ _ h => h)
   refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_bubble_up_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_bubble_down_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_push_heap_wp Γ hUp⟩,

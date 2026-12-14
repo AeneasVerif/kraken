@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Cec.Spec.Core
 public import LeanQbe.T.Examples.Cec.Spec.Header
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes
+public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!

@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc

@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base

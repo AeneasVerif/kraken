@@ -14,7 +14,6 @@ public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb

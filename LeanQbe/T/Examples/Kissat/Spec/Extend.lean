@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend
 
 /-!
 # Canonical Upward-Only Specification Module for `Extend` (`Spec.Extend`)
@@ -23,6 +22,22 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T
 open Std.ExtHashMap
 open LeanQbe.T.Examples.Kissat.Spec
+
+/-- Small-footprint specification of `kissat_extend(h)`.
+Owns `FullHdr`, `values`, `flags`, and `extend_stk`; preserves `FullHdr`, `flags`, and
+`extend_stk`, updating only `values` with unchanged length. -/
+@[expose] def extendSpec : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (vals : List (BitVec 8)) (fl ext : List (BitVec 32))
+      (R : Mem 64 → Prop),
+      ExtendStackOk h vals fl ext ∧
+      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
+        array (t := i32) h.flags fl ⋆ array (t := i32) h.extend_stk ext ⋆ R) m ∧
+      ∀ (vals' : List (BitVec 8)) (m' : Mem 64),
+        vals'.length = vals.length →
+        (Eq (h.At hp) ⋆ array (t := i8) h.values vals' ⋆
+          array (t := i32) h.flags fl ⋆ array (t := i32) h.extend_stk ext ⋆ R) m' →
+        Q () m'
 
 /-- Small-footprint specification of `kissat_weaken_binary(h, blk_lit, other)`.
 Owns `FullHdr`, `values`, `level`, and `extend_stk`, updating only `extend_stk` (preserving
@@ -104,6 +119,6 @@ Owns `FullHdr`, `values`, and `extend_stk`; preserves `FullHdr` and `extend_stk`
 
 theorem has_kissat_extend {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_extend" extendSpec :=
-  Env.Sat.has h (List.mem_of_getElem? (rfl : specs[4]? = some _)) extendSpec_xfree
+  Env.Sat.has h (List.mem_of_getElem? (rfl : specs[4]? = some _)) (fun _ _ _ _ _ h => h)
 
 end LeanQbe.T.Examples.Kissat.Spec.Extend

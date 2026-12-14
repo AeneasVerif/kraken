@@ -103,9 +103,9 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
   have hFGD : Γ.Has "kissat_find_gates_dir" Spec.Definition.findGatesDirSpec :=
     SpecTable.has_at hDef 16 rfl (by xfree)
   have hDProp : Γ.Has "kissat_dense_propagate" Spec.Dense.densePropagateSpec :=
-    SpecTable.has_at hDn 8 rfl Spec.Dense.densePropagateSpec_xfree
+    SpecTable.has_at hDn 8 rfl (fun _ _ _ _ _ h => h)
   have hEnter : Γ.Has "kissat_enter_dense_mode_extended" Spec.Dense.enterDenseModeExtendedSpec :=
-    SpecTable.has_at hDn 2 rfl Spec.Dense.enterDenseModeExtendedSpec_xfree
+    SpecTable.has_at hDn 2 rfl (fun _ _ _ _ _ h => h)
   have hResume : Γ.Has "kissat_resume_sparse_mode" Spec.Dense.resumeSparseModeSpec :=
     SpecTable.has_at hDn 6 rfl (by xfree)
   have hWb : Γ.Has "kissat_weaken_binary" Spec.Extend.weakenBinarySpec :=
@@ -179,7 +179,7 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
   have hVars : Γ.Has "kissat_eliminate_variables" Spec.Eliminate.eliminateVariablesSpec :=
     SpecTable.has_at hOwn 10 rfl (by xfree)
   have hCands : Γ.Has "kissat_has_elim_candidates" Spec.Eliminate.hasElimCandidatesSpec :=
-    SpecTable.has_at hOwn 11 rfl Spec.Eliminate.hasElimCandidatesSpec_xfree
+    SpecTable.has_at hOwn 11 rfl (fun _ _ _ _ _ h => h)
   simp only [Src.Eliminate.fns, Spec.Eliminate.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_elim_heap_update_wp Γ hScore hUp hDown⟩

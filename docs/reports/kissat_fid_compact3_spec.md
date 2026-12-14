@@ -220,7 +220,7 @@ Every spec and proof obligation was audited directly against `LeanQbe/T/Examples
 
 | File | Spec Change? | Est. Proof Delta | Exact Obligation Details |
 |---|:---:|---:|---|
-| [Spec/Compact/kissat_compact.lean](../../LeanQbe/T/Examples/Kissat/Spec/Compact/kissat_compact.lean) | **None (`0` LOC)** | `0` LOC | Top-level `compactSpec` already allows `h'.cur_level.toNat ≤ h.cur_level.toNat` (`:52`)! Zero caller impact in `Reduce` or `Search`. |
+| [Spec/Compact.lean](../../LeanQbe/T/Examples/Kissat/Spec/Compact.lean) (`compactSpec`) | **None (`0` LOC)** | `0` LOC | Top-level `compactSpec` already allows `h'.cur_level.toNat ≤ h.cur_level.toNat` (`:52`)! Zero caller impact in `Reduce` or `Search`. |
 | [Spec/Collect.lean](../../LeanQbe/T/Examples/Kissat/Spec/Collect.lean) (`flushBinaryWatchesRangeSpec`) | **None (`0` LOC)** | `0` LOC | `flushBinaryWatchesRangeSpec` does not require binary-watch deduplication (`wsort` remains in `collectFlushArrs` for `kissat_defrag_vectors_impl`). |
 | [Proofs/Collect/kissat_flush_binary_watches_range.lean](../../LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_flush_binary_watches_range.lean) | — | **`~ -120` LOC** | Delete `flush_range_s0_wp` (`seen` init loop) and the `seen[ot] == l` branch; `else` branch directly steps `wstk[q] = w0; q = q + 1`. |
 | [Spec/Compact.lean](../../LeanQbe/T/Examples/Kissat/Spec/Compact.lean) (`compactVarsSpec`) | **None (`0` LOC)** | `0` LOC | `qsi'` is already universally quantified (`∀ tgt_asg bst_asg n_unass qsi'`) AND positive-level `0 < h.cur_level.toNat` postconditions (`:74-86`) are **already proved**! |

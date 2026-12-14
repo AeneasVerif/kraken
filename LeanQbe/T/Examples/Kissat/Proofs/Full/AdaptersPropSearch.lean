@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps

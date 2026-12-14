@@ -6,12 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Parse.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Parse
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_next_lit
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas

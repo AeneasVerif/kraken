@@ -6,8 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Decide
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

@@ -6,21 +6,16 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Part1
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Probe.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Probe
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Restart
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_switch_search_mode
 public import LeanQbe.T.Examples.Kissat.Spec.Parse
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Walk
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder
 public import LeanQbe.T.Examples.Kissat.Spec.Decide

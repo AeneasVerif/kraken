@@ -292,7 +292,7 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
   have p13 : Γ.Has "kissat_plain_rephase" Proofs.Search.rephaseSpec :=
     SpecTable.has_at hPlain 13 rfl (by unfold Proofs.Search.rephaseSpec; xfree)
   have p14 : Γ.Has "kissat_plain_simplify" Spec.Search.simplifySpec :=
-    SpecTable.has_at hPlain 14 rfl Spec.Search.simplifySpec_xfree
+    SpecTable.has_at hPlain 14 rfl (fun _ _ _ _ _ h => h)
   have p15 : Γ.Has "kissat_plain_deduce_uip" Spec.Deduce.deduceFirstUipSpec :=
     SpecTable.has_at hPlain 15 rfl (by unfold Spec.Deduce.deduceFirstUipSpec; xfree)
   have p16 : Γ.Has "kissat_plain_reduce" Spec.Reduce.reduceSpec :=
@@ -308,9 +308,9 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
   have p21 : Γ.Has "kissat_plain_analyze" Spec.Analyze.analyzeSpec :=
     SpecTable.has_at hPlain 21 rfl Spec.Analyze.analyzeSpec_xfree
   have p22 : Γ.Has "kissat_plain_preprocess" Spec.Search.preprocessSpec :=
-    SpecTable.has_at hPlain 22 rfl Spec.Search.preprocessSpec_xfree
+    SpecTable.has_at hPlain 22 rfl (fun _ _ _ _ _ h => h)
   have p23 : Γ.Has "kissat_plain_search" Spec.Search.searchSpec :=
-    SpecTable.has_at hPlain 23 rfl Spec.Search.searchSpec_xfree
+    SpecTable.has_at hPlain 23 rfl (fun _ _ _ _ _ h => h)
   have p24 : Γ.Has "kissat_plain_solve_bytes_seeded" Solver.solveBytesSeededDualSpec :=
     SpecTable.has_at hPlain 24 rfl
       (by unfold Solver.solveBytesSeededDualSpec Spec.Lib.FnContract.toSpec; xfree)
@@ -597,9 +597,9 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
     intro e he
     simp only [Spec.Search.dualSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl
-    · exact eff_of_has p22 Spec.Search.preprocessSpec_xfree
-    · exact eff_of_has p14 Spec.Search.simplifySpec_xfree
-    · exact eff_of_has p23 Spec.Search.searchSpec_xfree
+    · exact eff_of_has p22 (fun _ _ _ _ _ h => h)
+    · exact eff_of_has p14 (fun _ _ _ _ _ h => h)
+    · exact eff_of_has p23 (fun _ _ _ _ _ h => h)
     · exact eff_of_has p24
         (by unfold Solver.solveBytesSeededDualSpec Spec.Lib.FnContract.toSpec; xfree)
     · exact eff_of_has hSolveOrig
@@ -607,7 +607,7 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
   have hSCert := Proofs.Search.dualCert Γ' hSDeps' hSOwn'
   have wp23 := wp_renameFuncCalls
     (impl_of_tableImpl_at (f := Src.Search.kissat_search)
-      Spec.Search.searchSpec_xfree 2 hSCert rfl rfl)
+      (fun _ _ _ _ _ h => h) 2 hSCert rfl rfl)
   have wp24 := wp_renameFuncCalls
     (impl_of_tableImpl_at (f := Src.Search.kissat_solve_bytes_seeded)
       (by unfold Solver.solveBytesSeededDualSpec Spec.Lib.FnContract.toSpec; xfree)

@@ -74,17 +74,17 @@ public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := 
   have hNext := Spec.Arena.has_kissat_arena_next hDeps.left
   have hExt := hDeps.right
   have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec :=
-    SpecTable.has_at hExt 0 rfl Spec.Float64.f64uMulSpec_xfree
+    SpecTable.has_at hExt 0 rfl (fun _ _ _ _ _ h => h)
   have hDiv : Γ.Has "f64u_div" Spec.Float64.f64uDivSpec :=
     SpecTable.has_at hExt 1 rfl (by xfree)
   have hFrom : Γ.Has "f64u_from_u64" Spec.Float64.f64uFromU64Spec :=
-    SpecTable.has_at hExt 2 rfl Spec.Float64.f64uFromU64Spec_xfree
+    SpecTable.has_at hExt 2 rfl (fun _ _ _ _ _ h => h)
   have hTo : Γ.Has "f64u_to_u64" Spec.Float64.f64uToU64Spec :=
     SpecTable.has_at hExt 3 rfl (by xfree)
   have hPush : Γ.Has "kissat_push_watch" Dense.pushWatchSpec :=
     SpecTable.has_at hExt 4 rfl Dense.pushWatchSpec_xfree
   have hPushHeap : Γ.Has "kissat_push_heap" Spec.Heap.pushHeapSpec :=
-    SpecTable.has_at hExt 5 rfl Spec.Heap.pushHeapSpec_xfree
+    SpecTable.has_at hExt 5 rfl (fun _ _ _ _ _ h => h)
   have hDefrag : Γ.Has "kissat_defrag_vectors" Learn.defragVectorsSpec :=
     SpecTable.has_at hExt 6 rfl Learn.defragVectorsSpec_xfree
   have hFlushExt : Γ.Has "kissat_flush_trail" compactFlushSpec :=

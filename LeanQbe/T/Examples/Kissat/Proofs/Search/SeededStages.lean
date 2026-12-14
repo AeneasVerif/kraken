@@ -4,15 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_preprocess
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_search
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
+public import LeanQbe.T.Examples.Kissat.Spec.Search
+public import LeanQbe.T.Examples.Kissat.Spec.Extend
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 

@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryHelpers
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetInitImplWP
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetSeededWP
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.InternalFull
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.FullLeaf
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
@@ -393,7 +393,7 @@ public theorem fullEnv_has_zt2 : fullEnv.Has "kissat_zero_tables_part2" kissatZe
 
 public theorem fullEnv_has_fixed_bytes : fullEnv.Has "kissat_fixed_bytes" kissatFixedBytesSpec :=
   Env.Sat.has fullEnv_sat_internal (.tail _ (.tail _ List.mem_cons_self))
-    kissatFixedBytesSpec_xfree
+    (fun _ _ _ _ _ h => h)
 
 public theorem fullEnv_has_init_header : fullEnv.Has "kissat_init_header" kissatInitHeaderSpec :=
   Env.Sat.has fullEnv_sat_internal (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self))))

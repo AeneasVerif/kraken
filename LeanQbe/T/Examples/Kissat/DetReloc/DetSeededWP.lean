@@ -6,12 +6,12 @@ module
 
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryHelpers
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
+public import LeanQbe.T.Examples.Kissat.Spec.Extend
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SeededStages
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
