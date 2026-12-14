@@ -4,16 +4,23 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 import LeanQbe.T.Examples.BRep.Query.Ref.EmitC
 import LeanQbe.T.Examples.BRep.Query.Ref.Demos
+import LeanQbe.T.Examples.BRep.Query.Ref.DemosV02
 
 /-!
 Standalone zero-IR PHOAS-to-C11 emitter invoked via:
   `lake env lean --run scripts/EmitBRepQueryC.lean --out-dir <dir>`
 
-Emits the four canonical B-Rep Query demo C11 translation units:
+Emits all eight canonical B-Rep Query demo C11 translation units:
+  v0.1:
   * `demo_bracket.c` (with `#validRange` `(0, 20)`)
   * `demo_flange.c` (with dual `ℚ(√2)` & `ℚ(√5)` `forEachPoint2D` countersunk holes)
   * `demo_kissing_pipes.c` (with `theTouchLine` & `theTouchFace`)
   * `demo_tight_clearance.c` (exact `10⁻⁸` mm two-shell union)
+  v0.2:
+  * `demo_truss_3radical.c` (degree-8 `ℚ(√2, √3, √5)` 3-radical truss)
+  * `demo_apollonius_pocket.c` (exact 3-circle Apollonius pocket in `ℚ(√2)`)
+  * `demo_pentagon_flange.c` (degree-4 `ℚ(sin(2π/5))` regular pentagon flange)
+  * `demo_tripod_boss.c` (coupled 3D 3-sphere intersection tripod boss)
 -/
 
 open LeanQbe.T.Examples.BRep.Query.Ref
@@ -53,7 +60,14 @@ def main (args : List String) : IO UInt32 := do
       ("demo_tight_clearance.c",
         emitDemoFile "tight_clearance" tightClearanceDemo
           (probeIn? := some ⟨5, 5, 5⟩)
-          (probeOut? := some ⟨(10 : Rat) + halfEps, 5, 5⟩)) ]
+          (probeOut? := some ⟨(10 : Rat) + halfEps, 5, 5⟩)) ] ++
+    allDemosV02.map fun (name, prog) =>
+      let probes? := allDemosV02Probes.find? fun (n, _, _) => n == name
+      let (pin?, pout?) := match probes? with
+        | some (_, (ix, iy, iz), (ox, oy, oz)) =>
+          (some ⟨ix, iy, iz⟩, some ⟨ox, oy, oz⟩)
+        | none => (none, none)
+      (s!"demo_{name}.c", emitDemoFile name prog (probeIn? := pin?) (probeOut? := pout?))
   for (fname, content) in files do
     let path : System.FilePath := System.FilePath.mk outDir / fname
     IO.FS.writeFile path content

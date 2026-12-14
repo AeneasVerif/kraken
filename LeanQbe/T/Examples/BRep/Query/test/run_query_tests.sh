@@ -5,12 +5,17 @@
 # Standalone 4-Tier Verification Runner for LeanQbe/T/Examples/BRep/Query/:
 #   Tier 1: Optional Lean build (`--build-lean`) + direct C11 demo emission
 #           via `scripts/EmitBRepQueryC.lean`.
-#   Tier 2: Exact 2D constraint solver & 1D #validRange (`test_constraints_tier2.c`)
-#           + dynamic Q(sqrt d)/BIQUAD B-Rep core & contact queries (`test_query_core.c`)
-#           linked live against verified x86-64 `verified_brep_pure_gpr_full_x64.o`.
-#   Tier 3: All 4 emitted PHOAS C11 demos (`demo_bracket`, `demo_flange`,
-#           `demo_kissing_pipes`, `demo_tight_clearance`) with live verified x86-64
-#           `brep_cert_check` & `brep_x64_verify_mesh_out_watertight`.
+#   Tier 2: Exact 2D constraint solver & 1D #validRange (`test_constraints_tier2.c`),
+#           dynamic Q(sqrt d)/BIQUAD/PRIMITIVE B-Rep core (`test_query_core.c`,
+#           `test_nf_primitive.c`) linked live against verified x86-64
+#           `verified_brep_pure_gpr_full_x64.o`, plus 0-D GB/RUR solver
+#           (`test_flint_solve.c`) when `--flint-vr` is enabled.
+#   Tier 3: All 4 v0.1 emitted PHOAS C11 demos (`demo_bracket`, `demo_flange`,
+#           `demo_kissing_pipes`, `demo_tight_clearance`), plus all 4 flagship v0.2
+#           demos (`demo_truss_3radical`, `demo_apollonius_pocket`,
+#           `demo_pentagon_flange`, `demo_tripod_boss`) when `--flint-vr` is enabled,
+#           with live verified x86-64 `brep_cert_check`, RUR cert checks, &
+#           `brep_x64_verify_mesh_out_watertight`.
 #   Tier 4: Independent STEP AP214 watertightness verification
 #           (`brep_verify_step_watertight`) + real FreeCAD 1.1.3 / OpenCASCADE 7.9.2
 #           `verify_step_freecad.py` round-trip check when `freecadcmd` is available.
@@ -128,7 +133,7 @@ if [ "$USE_FLINT_VR" -eq 1 ]; then
   python3 -B "$QUERY_RUNTIME/build_flint_vr.py" \
     --out-archive "$FLINT_VR_LIB" \
     --opt-level 3
-  EXTRA_VR_CFLAGS+=(-DBREP_QUERY_USE_FLINT_VR)
+  EXTRA_VR_CFLAGS+=(-DBREP_QUERY_USE_FLINT_VR -DBREP_QUERY_USE_FLINT_SOLVE)
   EXTRA_VR_LIBS+=("$FLINT_VR_LIB")
 fi
 
@@ -150,12 +155,20 @@ if [ "$BUILD_LEAN" -eq 1 ]; then
     LeanQbe.T.Examples.BRep.Query.Ref.Semantics \
     LeanQbe.T.Examples.BRep.Query.Ref.EmitC \
     LeanQbe.T.Examples.BRep.Query.Ref.Demos \
-    LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples)
+    LeanQbe.T.Examples.BRep.Query.Ref.DemosV02 \
+    LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples \
+    LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02)
 fi
 
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepQueryC.lean --out-dir "$EMIT_DIR")
 
-DEMOS=(demo_bracket demo_flange demo_kissing_pipes demo_tight_clearance)
+V01_DEMOS=(demo_bracket demo_flange demo_kissing_pipes demo_tight_clearance)
+V02_DEMOS=(demo_truss_3radical demo_apollonius_pocket demo_pentagon_flange demo_tripod_boss)
+if [ "$USE_FLINT_VR" -eq 1 ]; then
+  DEMOS=("${V01_DEMOS[@]}" "${V02_DEMOS[@]}")
+else
+  DEMOS=("${V01_DEMOS[@]}")
+fi
 for demo in "${DEMOS[@]}"; do
   if [ ! -f "$EMIT_DIR/${demo}.c" ]; then
     echo "Missing emitted demo source: $EMIT_DIR/${demo}.c" >&2
@@ -192,7 +205,25 @@ gcc "${COMMON_CFLAGS[@]}" -DBREP_LINK_VERIFIED_X64 \
   -o "$BIN_DIR/test_query_core"
 "$BIN_DIR/test_query_core"
 
-echo "=== 5. Tier 3: Compiling & Running All 4 Emitted PHOAS C11 Demos (Live Verified x86-64) ==="
+gcc "${COMMON_CFLAGS[@]}" -DBREP_LINK_VERIFIED_X64 \
+  -I"$BREP_RUNTIME" -I"$QUERY_RUNTIME" \
+  "$SCRIPT_DIR/test_nf_primitive.c" \
+  "$OBJ_DIR/brep_exact_core.o" \
+  "$PURE_O" \
+  "${LINK_FLAGS[@]}" -lpthread -lm \
+  -o "$BIN_DIR/test_nf_primitive"
+"$BIN_DIR/test_nf_primitive"
+
+if [ "$USE_FLINT_VR" -eq 1 ]; then
+  gcc "${COMMON_CFLAGS[@]}" "${EXTRA_VR_CFLAGS[@]}" \
+    -I"$QUERY_RUNTIME" \
+    "$SCRIPT_DIR/test_flint_solve.c" \
+    "${EXTRA_VR_LIBS[@]}" "${LINK_FLAGS[@]}" -lm \
+    -o "$BIN_DIR/test_flint_solve"
+  "$BIN_DIR/test_flint_solve"
+fi
+
+echo "=== 5. Tier 3: Compiling & Running All ${#DEMOS[@]} Emitted PHOAS C11 Demos (Live Verified x86-64) ==="
 for demo in "${DEMOS[@]}"; do
   STEP_OUT="$STEP_DIR/${demo}.step"
   LOG_OUT="$LOG_DIR/${demo}.log"
