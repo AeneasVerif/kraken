@@ -148,6 +148,17 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
     `pentagon_flange` deg-4, `tripod_boss`) with exact `CReal` uniqueness, `theSolve` soundness,
     fail-closed ambiguity rejection (`without_rpos`/`without_zpos`), and `DecomposeSound`
     instantiations (`<= std3`, `0` `sorry`).
+  - `Query/Ref/ValidMap2D.lean` & `Query/Proofs/ValidMap2DProofs.lean` (`23/23` `#assert_std3`):
+    2D parametric CAD validity (`#validMap2D`) via bivariate integer polynomials `BivZPoly`,
+    Collins/McCallum projection (`bivLeadU`, `bivResU`, `bivDiscU`, `bivProjFactors`), constructive
+    2D rectangle sign invariance, `BarrierOk2D`, cylindrical certificate soundness
+    (`validMap2DCert_sound`), and end-to-end 2-parameter `pocket2DParamProg` (`<= std3`, `0` `sorry`).
+  - `Query/{Src,Spec,Proofs}/ValidMap2DCert*.lean` (`10/10` `#assert_std3`, FrameCalc V2.8):
+    pure-GPR Extended C0 2D cover-certificate verifier (`bq_check_vm2d_cell_bounds`,
+    `bq_check_vm2d_fiber_partition`, `bq_check_vm2d_cover_all`, LP64 `_Static_assert` structs,
+    `0` externs, `0` exits, `0` malloc) with closed `validMap2DCertMod_ok : ModuleOk` and
+    `validMap2DCertUnit : QbeUnit` ready for dual-arch `Amd64`/`Arm64` `byteSem` realization
+    (`<= std3`, `0` `sorry`).
 - **Kernel-Verified x86-64 Machine-Code Certifiers:**
   - `LeanQbe/T/Examples/BRep/Amd64/NativeBRepPureGprFull.lean` (`43` verified pure-GPR x86-64
     functions) and `NativeBRepExactRat.lean` (`47` verified arbitrary-precision `BigInt`/`BigRat`
@@ -196,8 +207,11 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
 - `Ref/EmitC.lean`: Zero-IR direct C11 emitter targeting `query_runtime_helpers.h` with uniform `BqAlgPool`/`BqAlg` algebraic scalars.
 - `Ref/Demos.lean`: Four end-to-end v0.1 parametric CAD demos (`Bracket`, `Flange`, `KissingPipes`, `TightClearance`).
 - `Ref/DemosV02.lean`: Four flagship v0.2 higher-degree algebraic CAD demos (`truss_3radical` deg-8, `apollonius_pocket`, `pentagon_flange` deg-4, `tripod_boss`).
+- `Ref/ValidMap2D.lean`: Pure-Lean `#validMap2D` bivariate polynomial, Collins/McCallum projection, and cylindrical cell model.
+- `Src/ValidMap2DCert.lean`, `Spec/ValidMap2DCert.lean`, `Proofs/ValidMap2DCertWp.lean`: Verified pure-GPR Extended C0 2D cover-certificate checker (`validMap2DCertUnit : QbeUnit`, `10/10` `#assert_std3`, FrameCalc V2.8).
 - `Proofs/QueryExamples.lean`: Tier-1 `wp`/`Wp` correctness proofs (`23/23` `#assert_std3`, `<= std3`, `0 sorry`).
 - `Proofs/QueryExamplesV02.lean`: Tier-1 v0.2 demo uniqueness, fail-closed ambiguity, and `DecomposeSound` proofs (`15/15` `#assert_std3`, `<= std3`, `0 sorry`).
+- `Proofs/ValidMap2DProofs.lean`: `#validMap2D` Collins/McCallum projection, 2D sign invariance, and cylindrical cell soundness proofs (`23/23` `#assert_std3`, `<= std3`, `0 sorry`).
 - `Proofs/DecomposeSound.lean`: Exact solution-set equivalence proofs for linear elimination & Dulmage–Mendelsohn decomposition (`19/19` `#assert_std3`, `<= std3`, `0 sorry`).
 - `Proofs/BarrierTheory.lean`: Constructive Sylvester–Bézout resultant, discriminant, and general `polyBoolFormula` barrier invariance over `CReal` (`34/34` `#assert_std3`, `<= std3`, `0 sorry`).
 - `runtime/constraints_solve.{h,c}`: Exact 2D $\mathbb{Q}(\sqrt{d})$ solver & 1D `#validRange` interval engine.
