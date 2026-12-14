@@ -1,9 +1,11 @@
 module
 
+import Kraken.Layout
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Native.Spec
 import LeanQbe.T.Native.Std3Guard
 import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
+meta import Kraken.Layout
 meta import Lean
 meta import Lean.Meta.Native
 meta import LeanQbe.T.Native.Std3Guard
@@ -81,12 +83,17 @@ private theorem localAttachWith_len (xs : List Nat) :
     (xs.attachWith (fun _ => True) (fun _ _ => trivial)).length = xs.length := by
   simp [List.attachWith]
 
+private def localUnresolvedLabel (s : String) : Int64 :=
+  Kraken.unresolvedLabel s
+
 -- 1. Top-level commands: positive cases
 #assert_std3 Nat.add_comm
 #assert_std3 List.length_append
 #assert_std3 ByteArray.toList
 #assert_std3 List.attachWith
 #assert_std3 Classical.em
+#assert_std3 Kraken.unresolvedLabel
+#assert_std3 localUnresolvedLabel
 #assert_std3 LeanQbe.T.Native.CodeImage.post_of_returns
 #assert_std3 LeanQbe.T.Examples.Native.Collatz.collatz_callSpec
 #assert_std3 (LeanQbe.T.Examples.Native.Collatz.collatz_callSpec (6 : UInt64) (8 : UInt64))
@@ -187,7 +194,15 @@ private def runAllLoopholeTests : MetaM Unit := do
   checkDeclStd3 ``localUtf8BytesLen_def
   checkDeclStd3 ``localByteArray_empty_toList
   checkDeclStd3 ``localAttachWith_len
+  checkDeclStd3 ``Kraken.unresolvedLabel
+  checkDeclStd3 ``localUnresolvedLabel
   checkDeclStd3 ``LeanQbe.T.Examples.Native.Collatz.collatz_callSpec
+  -- R146-P1-1: `Init` theorem stubs at `eI == 0` must still report their transitive std3 axioms
+  for (tag, nm) in [("r146_local_classical_axioms", ``localClassicalThm),
+      ("r146_classical_em_axioms", ``Classical.em)] do
+    let repCl ← auditDeclStd3 nm
+    assertTrue tag (repCl.isOk && repCl.axioms.contains ``propext &&
+      repCl.axioms.contains ``Classical.choice && repCl.axioms.contains ``Quot.sound)
   ensureStd3Closed (Expr.const ``mixHash [])
   ensureStd3Closed (Expr.const ``System.Platform.getNumBits [])
   ensureStd3Closed (Expr.const ``String.Internal.append [])
