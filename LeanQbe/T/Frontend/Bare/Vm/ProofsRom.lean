@@ -40,6 +40,10 @@ public theorem encodeRom_toList_length (r : BareRom) :
       24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size := by
   change (encodeRom r).size = _; rw [encodeRom_size]; rfl
 
+public theorem rom_fit_bounds {r : BareRom} (hfit : (encodeRom r).size < 2 ^ 60) :
+    24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size < 2 ^ 60 := by
+  simpa only [encodeRom_size, romByteSize] using hfit
+
 private theorem ba_append_assoc (a b c : ByteArray) : a ++ b ++ c = a ++ (b ++ c) :=
   ByteArray.append_assoc
 
@@ -439,6 +443,67 @@ public theorem call_rd_u64 {Γ : Env} {rs : List Ty} (hRD64 : Γ.Has "bare_rd_u6
     ⟨bs, R, hm, hoff ▸ hbd, hfit, fun _ hv' => by
       rw [hoff, hv, Option.some.injEq, Prod.mk.injEq] at hv'; exact hv'.1 ▸ hk⟩)
 
+public theorem wp_load_rom_opc {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {rom : BitVec 64} {off : Arg Val i64} {r : BareRom} {tid : Nat}
+    {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [i64] → Expr Val Cont rs}
+    (htid : tid < r.nodes.size) (hfit : (encodeRom r).size < 2 ^ 60)
+    (hm : (bytes rom (encodeRom r).data.toList ⋆ R) m)
+    (hoff : off.val = BitVec.ofNat 64 (24 + 16 * tid))
+    (hk : wp Γ Q X (k (BitVec.setWidth 64 (BitVec.ofNat 8 (r.nodes[tid]'htid).opc.toNat), ())) m) :
+    wp Γ Q X
+      (.let_ (Op.mk (.add i64) (Arg.var rom, off, ())) fun p =>
+       .load i8 (Arg.var p.fst) fun ld =>
+       .let_ (Op.mk (.zext 8 64) (Arg.var ld, ())) k) m := by
+  have hlen := encodeRom_toList_length r
+  have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
+  refine wp_load_u8_at rom (24 + 16 * tid) (by wnf_omega) (by wnf_omega) hm hoff ?_
+  rwa [encodeRom_node_opc r htid]
+
+public theorem wp_load_rom_flags {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {rom : BitVec 64} {no : Arg Val i64} {r : BareRom} {tid : Nat}
+    {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [i64] → Expr Val Cont rs}
+    (htid : tid < r.nodes.size) (hfit : (encodeRom r).size < 2 ^ 60)
+    (hm : (bytes rom (encodeRom r).data.toList ⋆ R) m)
+    (hoff : no.val + 1 = BitVec.ofNat 64 (24 + 16 * tid + 1))
+    (hk : wp Γ Q X
+      (k (BitVec.setWidth 64 (BitVec.ofNat 8 (r.nodes[tid]'htid).flags.toNat), ())) m) :
+    wp Γ Q X
+      (.let_ (Op.mk (.add i64) (no, Arg.imm 1, ())) fun p0 =>
+       .let_ (Op.mk (.add i64) (Arg.var rom, Arg.var p0.fst, ())) fun p =>
+       .load i8 (Arg.var p.fst) fun ld =>
+       .let_ (Op.mk (.zext 8 64) (Arg.var ld, ())) k) m := by
+  have hlen := encodeRom_toList_length r
+  have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
+  refine wp_load_u8_add rom (24 + 16 * tid + 1) (by wnf_omega) (by wnf_omega) hm hoff ?_
+  rwa [encodeRom_node_flags r htid]
+
+public theorem call_rom_tag_u64 {Γ : Env} {rs : List Ty} (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
+    {rom off : Val i64} {r : BareRom} {idx : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [i64] → Expr Val Cont rs} {Q : Post rs} {X : XPost}
+    (hm : (bytes rom (encodeRom r).data.toList ⋆ R) m) (hfit : (encodeRom r).size < 2 ^ 60)
+    (hidx : idx < r.tags.size) (hoff : off.toNat = 24 + 16 * r.nodes.size + 8 * idx)
+    (hk : wp Γ Q X (k ((r.tags[idx]'hidx).toBitVec, ())) m) :
+    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i64]) "bare_rd_u64"
+      (Arg.var rom, Arg.var off, ()) k) m := by
+  have hlen := encodeRom_toList_length r
+  have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
+  exact call_rd_u64 hRD64 hm hoff (by wnf_omega) hfitL
+    (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r hidx) hk
+
+public theorem call_rom_field_u32 {Γ : Env} {rs : List Ty} (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec)
+    {rom off : Val i64} {r : BareRom} {idx : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [i64] → Expr Val Cont rs} {Q : Post rs} {X : XPost}
+    (hm : (bytes rom (encodeRom r).data.toList ⋆ R) m) (hfit : (encodeRom r).size < 2 ^ 60)
+    (hidx : idx < r.fields.size)
+    (hoff : off.toNat = 24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * idx)
+    (hk : wp Γ Q X (k (BitVec.ofNat 64 (r.fields[idx]'hidx).toNat, ())) m) :
+    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i64]) "bare_rd_u32"
+      (Arg.var rom, Arg.var off, ()) k) m := by
+  have hlen := encodeRom_toList_length r
+  have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
+  exact call_rd_u32 hRD32 hm hoff (by wnf_omega) hfitL
+    (by rw [toBA_encodeRom]; exact encodeRom_field_u32 r hidx) hk
+
 /-! ## 3. Binary Search & Key-Node Predicates -/
 
 private theorem bv64_mid_toNat {lo hi : BitVec 64} (h : lo.toNat < hi.toNat) :
@@ -449,24 +514,10 @@ private theorem bv64_add_shl1_toNat {a b : BitVec 64} (h : a.toNat + 2 * b.toNat
     (a + (b <<< (1 : Nat))).toNat = a.toNat + 2 * b.toNat := by
   wnf_omega
 
-meta section
-
-macro "rom_off" : tactic => `(tactic| (
-  try dsimp only [Arg.val]
-  try (congr 1; apply BitVec.eq_of_toNat_eq)
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
-    BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow,
-    show (2 : Nat) ^ 1 = 2 from rfl, show (2 : Nat) ^ 2 = 4 from rfl,
-    show (2 : Nat) ^ 3 = 8 from rfl, show (2 : Nat) ^ 4 = 16 from rfl, Nat.reduceMod]
-  wnf_omega))
-
-end
-
 public theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, enumHasTagSpec xs m Q X → Func.wp Γ bare_enum_has_tag_body xs m Q X := by
   rintro ⟨rom, tagsBoff, off, cnt, tag, ⟨⟩⟩ mem Q X ⟨r, R, hm, hfit, htb, hbd, hQ⟩
-  have hlen := encodeRom_toList_length r
-  have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
+  have hfitB := rom_fit_bounds hfit
   unfold Func.wp bare_enum_has_tag_body
   c0_hsteps_nogrp_nobound
   refine wp_loop_inv (ts := [i64, i64])
@@ -476,7 +527,7 @@ public theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU
         romEnumSearch r.tags off.toNat (UInt64.ofBitVec tag) lo.toNat hi.toNat)
     (fun (lo, hi, ()) _ => hi.toNat - lo.toNat)
     (fun J hJ => ?_) (fun J (lo, hi, ()) ml hinv ih => ?_)
-  · c0_hstraight; exact hJ _ mem ⟨rfl, Nat.zero_le _, Nat.le_refl _, rfl⟩
+  · frecipe vmRet (hJ _ mem ⟨rfl, Nat.zero_le _, Nat.le_refl _, rfl⟩)
   · rcases hinv with ⟨rfl, hloHi, hhiCnt, hEq⟩
     c0_hsplit_nobound
     · have hloLt : lo.toNat < hi.toNat := hc; clear hc
@@ -484,10 +535,8 @@ public theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU
       have hmidEq : mid.toNat = lo.toNat + (hi.toNat - lo.toNat) / 2 := bv64_mid_toNat hloLt
       have hmidB : lo.toNat ≤ mid.toNat ∧ mid.toNat < hi.toNat := by rw [hmidEq]; wnf_omega
       have hidxLt : off.toNat + mid.toNat < r.tags.size := by wnf_omega
-      c0_hstraight
-      refine call_rd_u64 hRD64 hm
-        (n := 24 + 16 * r.nodes.size + 8 * (off.toNat + mid.toNat)) (by rom_off)
-        (by wnf_omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r hidxLt) ?_
+      c0_hsteps_nogrp_nobound
+      refine call_rom_tag_u64 hRD64 hm hfit hidxLt (by frecipe romOff) ?_
       have hunf : romEnumSearch r.tags off.toNat (UInt64.ofBitVec tag) lo.toNat hi.toNat =
           let v := r.tags[off.toNat + mid.toNat]'hidxLt
           if UInt64.ofBitVec tag == v then true
@@ -500,10 +549,10 @@ public theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU
       c0_hsplit_nobound
       · have htv : UInt64.ofBitVec tag = r.tags[off.toNat + mid.toNat]'hidxLt :=
           UInt64.eq_of_toBitVec_eq hc
-        clear hc; c0_hstraight
+        clear hc
         have ht : romEnumSearch r.tags off.toNat (UInt64.ofBitVec tag) 0 cnt.toNat = true := by
           rw [hEq, hunf]; simp only [htv, beq_self_eq_true, ↓reduceIte]
-        rw [ht] at hQ; exact hQ
+        frecipe vmRetRw ht hQ
       · have htv : UInt64.ofBitVec tag ≠ r.tags[off.toNat + mid.toNat]'hidxLt := fun h =>
           hc (congrArg UInt64.toBitVec h)
         clear hc
@@ -516,16 +565,15 @@ public theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU
           refine ih (mid + 1, hi, ()) ml (by dsimp only; rw [hm1]; wnf_omega)
             ⟨rfl, by rw [hm1]; wnf_omega, hhiCnt, ?_⟩
           rw [hEq, hunf, hm1]; simp only [beq_false_of_ne htv, Bool.false_eq_true, hge', ↓reduceIte]
-    · have hle : ¬ (lo.toNat < hi.toNat) := hc; clear hc; c0_hstraight
+    · have hle : ¬ (lo.toNat < hi.toNat) := hc; clear hc
       have hf : romEnumSearch r.tags off.toNat (UInt64.ofBitVec tag) 0 cnt.toNat = false := by
         rw [hEq]; unfold romEnumSearch; simp only [hle, ↓reduceDIte]
-      rw [hf] at hQ; exact hQ
+      frecipe vmRetRw hf hQ
 
 public theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, unionFindTagSpec xs m Q X → Func.wp Γ bare_union_find_tag_body xs m Q X := by
   rintro ⟨rom, tagsBoff, off, cnt, tag, ⟨⟩⟩ mem Q X ⟨r, R, hm, hfit, htb, hbd, hQ⟩
-  have hlen := encodeRom_toList_length r
-  have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
+  have hfitB := rom_fit_bounds hfit
   unfold Func.wp bare_union_find_tag_body
   c0_hsteps_nogrp_nobound
   refine wp_loop_inv (ts := [i64, i64])
@@ -535,7 +583,7 @@ public theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" r
         romUnionSearch r.tags off.toNat (UInt64.ofBitVec tag) lo.toNat hi.toNat)
     (fun (lo, hi, ()) _ => hi.toNat - lo.toNat)
     (fun J hJ => ?_) (fun J (lo, hi, ()) ml hinv ih => ?_)
-  · c0_hstraight; exact hJ _ mem ⟨rfl, Nat.zero_le _, Nat.le_refl _, rfl⟩
+  · frecipe vmRet (hJ _ mem ⟨rfl, Nat.zero_le _, Nat.le_refl _, rfl⟩)
   · rcases hinv with ⟨rfl, hloHi, hhiCnt, hEq⟩
     c0_hsplit_nobound
     · have hloLt : lo.toNat < hi.toNat := hc; clear hc
@@ -546,10 +594,9 @@ public theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" r
       have hidxEq : idx.toNat = off.toNat + 2 * mid.toNat :=
         bv64_add_shl1_toNat (by wnf_omega)
       have hidx1 : idx.toNat + 1 < r.tags.size := by wnf_omega
-      c0_hstraight
-      refine call_rd_u64 hRD64 hm
-        (n := 24 + 16 * r.nodes.size + 8 * idx.toNat) (by dsimp only [idx]; rom_off)
-        (by wnf_omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r (by wnf_omega)) ?_
+      c0_hsteps_nogrp_nobound
+      refine call_rom_tag_u64 hRD64 hm hfit (idx := idx.toNat) (by wnf_omega)
+        (by dsimp only [idx]; frecipe romOff) ?_
       have hunf : romUnionSearch r.tags off.toNat (UInt64.ofBitVec tag) lo.toNat hi.toNat =
           let v := r.tags[idx.toNat]'(by wnf_omega)
           if UInt64.ofBitVec tag == v then
@@ -564,11 +611,9 @@ public theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" r
       c0_hsplit_nobound
       · have htv : UInt64.ofBitVec tag = r.tags[idx.toNat]'(by wnf_omega) :=
           UInt64.eq_of_toBitVec_eq hc
-        clear hc; c0_hstraight
-        refine call_rd_u64 hRD64 hm
-          (n := 24 + 16 * r.nodes.size + 8 * (idx.toNat + 1)) (by dsimp only [idx]; rom_off)
-          (by wnf_omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r hidx1) ?_
-        c0_hstraight
+        clear hc; c0_hsteps_nogrp_nobound
+        refine call_rom_tag_u64 hRD64 hm hfit hidx1 (by dsimp only [idx]; frecipe romOff) ?_
+        c0_hsteps_nogrp_nobound
         have hsome : romUnionSearch r.tags off.toNat (UInt64.ofBitVec tag) 0 cnt.toNat =
             some ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat := by
           rw [hEq, hunf]; simp only [htv, beq_self_eq_true, ↓reduceIte]
@@ -590,28 +635,24 @@ public theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" r
           refine ih (mid + 1, hi, ()) ml (by dsimp only; rw [hm1]; wnf_omega)
             ⟨rfl, by rw [hm1]; wnf_omega, hhiCnt, ?_⟩
           rw [hEq, hunf, hm1]; simp only [beq_false_of_ne htv, Bool.false_eq_true, hge', ↓reduceIte]
-    · have hle : ¬ (lo.toNat < hi.toNat) := hc; clear hc; c0_hstraight
+    · have hle : ¬ (lo.toNat < hi.toNat) := hc; clear hc
       have hnone : romUnionSearch r.tags off.toNat (UInt64.ofBitVec tag) 0 cnt.toNat = none := by
         rw [hEq]; unfold romUnionSearch; simp only [hle, ↓reduceDIte]
-      rw [hnone] at hQ; exact hQ
+      frecipe vmRetRw hnone hQ
 
 public theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, nodeIsKeySpec xs m Q X → Func.wp Γ bare_node_is_key_body xs m Q X := by
   rintro ⟨rom, tid, ⟨⟩⟩ mem Q X ⟨r, R, hm, hfit, htid, hQ⟩
   have hlen := encodeRom_toList_length r
   have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
-  have h64 : (encodeRom r).data.toList.length ≤ 2 ^ 64 := by wnf_omega
   let nd := r.nodes[tid.toNat]'htid
-  have hopcByte : (encodeRom r).data.toList[24 + 16 * tid.toNat]'(by wnf_omega) = nd.opc :=
-    encodeRom_node_opc r htid
   have hret1 : nodeIsKeyB nd = true → Q (1#64, ()) mem :=
     fun h => by dsimp only [nd] at h; rw [h] at hQ; exact hQ
   have hret0 : nodeIsKeyB nd = false → Q (0#64, ()) mem :=
     fun h => by dsimp only [nd] at h; rw [h] at hQ; exact hQ
   unfold Func.wp bare_node_is_key_body
-  c0_hstraight
-  refine wp_load_u8 rom (24 + 16 * tid.toNat) (by wnf_omega) h64 hm (by rom_off) ?_
-  rw [hopcByte]
+  c0_hstep_nobound; c0_hstep_nobound
+  refine wp_load_rom_opc htid hfit hm (by frecipe romOff) ?_
   have hKeyOf : (nd.opc.toNat = 0 ∨ nd.opc.toNat = 1 ∨ nd.opc.toNat = 3 ∨
       nd.opc.toNat = 5 ∨ nd.opc.toNat = 7) → Q (1#64, ()) mem := fun h => by
     apply hret1; unfold nodeIsKeyB
@@ -622,37 +663,30 @@ public theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU6
     · simp [u8_eq_of_toNat (b := opStr) h]
     · simp [u8_eq_of_toNat (b := opEnum) h]
   c0_hsplit_nobound
-  · c0_hstraight; exact hKeyOf (Or.inl ((bv64_eq_iff_u8_toNat (k := 0) (by decide)).mp hc))
+  · frecipe vmRet (hKeyOf (Or.inl ((bv64_eq_iff_u8_toNat (k := 0) (by decide)).mp hc)))
   · have h0 := u8_ne_of_bv64_ne (k := 0) (by decide) hc; clear hc; c0_hsplit_nobound
-    · c0_hstraight
-      exact hKeyOf (Or.inr (Or.inl ((bv64_eq_iff_u8_toNat (k := 1) (by decide)).mp hc)))
+    · frecipe vmRet (hKeyOf (Or.inr (Or.inl ((bv64_eq_iff_u8_toNat (k := 1) (by decide)).mp hc))))
     · have h1 := u8_ne_of_bv64_ne (k := 1) (by decide) hc; clear hc; c0_hsplit_nobound
-      · c0_hstraight
-        exact hKeyOf (Or.inr (Or.inr (Or.inl ((bv64_eq_iff_u8_toNat (k := 3) (by decide)).mp hc))))
+      · frecipe vmRet (hKeyOf (Or.inr (Or.inr (Or.inl
+          ((bv64_eq_iff_u8_toNat (k := 3) (by decide)).mp hc)))))
       · have h3 := u8_ne_of_bv64_ne (k := 3) (by decide) hc; clear hc; c0_hsplit_nobound
-        · c0_hstraight
-          exact hKeyOf (Or.inr (Or.inr (Or.inr
-            (Or.inl ((bv64_eq_iff_u8_toNat (k := 5) (by decide)).mp hc)))))
+        · frecipe vmRet (hKeyOf (Or.inr (Or.inr (Or.inr
+            (Or.inl ((bv64_eq_iff_u8_toNat (k := 5) (by decide)).mp hc))))))
         · have h5 := u8_ne_of_bv64_ne (k := 5) (by decide) hc; clear hc; c0_hsplit_nobound
-          · c0_hstraight
-            exact hKeyOf (Or.inr (Or.inr (Or.inr
-              (Or.inr ((bv64_eq_iff_u8_toNat (k := 7) (by decide)).mp hc)))))
+          · frecipe vmRet (hKeyOf (Or.inr (Or.inr (Or.inr
+              (Or.inr ((bv64_eq_iff_u8_toNat (k := 7) (by decide)).mp hc))))))
           · have h7 := u8_ne_of_bv64_ne (k := 7) (by decide) hc; clear hc
             refine wp_unroll_group fun J2 hJ2 => ?_
             have hRetJ2 : nodeIsKeyB nd = false → J2 () mem := fun hf =>
-              hJ2 () mem (by c0_hstraight; exact hret0 hf)
+              hJ2 () mem (by frecipe vmRet (hret0 hf))
             clear hJ2
             c0_hsplit_nobound
             · have hopc2 : nd.opc = opFixed :=
                 u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 2) (by decide)).mp hc)
               clear hc
-              have hflByte : (encodeRom r).data.toList[24 + 16 * tid.toNat + 1]'(by wnf_omega) =
-                  nd.flags := encodeRom_node_flags r htid
-              c0_hstraight
-              refine wp_load_u8 rom (24 + 16 * tid.toNat + 1) (by wnf_omega) h64 hm (by rom_off) ?_
-              rw [hflByte]
-              c0_hstraight
-              refine call_rd_u64 hRD64 hm (n := 24 + 16 * tid.toNat + 8) (by rom_off)
+              refine wp_load_rom_flags htid hfit hm (by frecipe romOff) ?_
+              c0_hsteps_nogrp_nobound
+              refine call_rd_u64 hRD64 hm (n := 24 + 16 * tid.toNat + 8) (by frecipe romOff)
                 (by wnf_omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_node_b r htid) ?_
               refine wp_unroll_group fun Jf hJf => ?_
               have hFl01 : (nd.flags = fixedFlagUint ∨ nd.flags = fixedFlagSint) → Jf () mem :=
@@ -665,17 +699,15 @@ public theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU6
                   have hbNe : ∀ k : UInt64, nd.b.toBitVec ≠ k.toBitVec → nd.b ≠ k :=
                     fun _ h he => h (congrArg UInt64.toBitVec he)
                   c0_hsplit_nobound
-                  · c0_hstraight; exact hret1 (by unfold nodeIsKeyB; simp [hopc2, hflB, hbEq 1 hc])
+                  · frecipe vmRet (hret1 (by unfold nodeIsKeyB; simp [hopc2, hflB, hbEq 1 hc]))
                   · have h1'' := hbNe 1 hc; clear hc; c0_hsplit_nobound
-                    · c0_hstraight
-                      exact hret1 (by unfold nodeIsKeyB; simp [hopc2, hflB, hbEq 2 hc])
+                    · frecipe vmRet (hret1 (by unfold nodeIsKeyB; simp [hopc2, hflB, hbEq 2 hc]))
                     · have h2'' := hbNe 2 hc; clear hc; c0_hsplit_nobound
-                      · c0_hstraight
-                        exact hret1 (by unfold nodeIsKeyB; simp [hopc2, hflB, hbEq 4 hc])
+                      · frecipe vmRet (hret1 (by unfold nodeIsKeyB; simp [hopc2, hflB, hbEq 4 hc]))
                       · have h4'' := hbNe 4 hc; clear hc; c0_hsplit_nobound
-                        · c0_hstraight
-                          exact hret1 (by unfold nodeIsKeyB; simp [hopc2, hflB, hbEq 8 hc])
-                        · have h8'' := hbNe 8 hc; clear hc; c0_hstraight
+                        · frecipe vmRet (hret1
+                            (by unfold nodeIsKeyB; simp [hopc2, hflB, hbEq 8 hc]))
+                        · have h8'' := hbNe 8 hc; clear hc; c0_hsteps_nogrp_nobound
                           apply hRetJ2
                           unfold nodeIsKeyB; rw [hopc2]
                           simp [opUint, opInt, opBool, opStr, opEnum, opFixed,
@@ -683,14 +715,12 @@ public theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU6
                             beq_false_of_ne h4'', beq_false_of_ne h8'']
               clear hJf
               c0_hsplit_nobound
-              · c0_hstraight
-                exact hFl01 (Or.inl (u8_eq_of_toNat
-                  ((bv64_eq_iff_u8_toNat (k := 0) (by decide)).mp hc)))
+              · frecipe vmRet (hFl01 (Or.inl (u8_eq_of_toNat
+                  ((bv64_eq_iff_u8_toNat (k := 0) (by decide)).mp hc))))
               · have hnf0 := hc; clear hc; c0_hsplit_nobound
-                · c0_hstraight
-                  exact hFl01 (Or.inr (u8_eq_of_toNat
-                    ((bv64_eq_iff_u8_toNat (k := 1) (by decide)).mp hc)))
-                · have hnf1 := hc; clear hc; c0_hstraight
+                · frecipe vmRet (hFl01 (Or.inr (u8_eq_of_toNat
+                    ((bv64_eq_iff_u8_toNat (k := 1) (by decide)).mp hc))))
+                · have hnf1 := hc; clear hc; c0_hsteps_nogrp_nobound
                   apply hRetJ2
                   have hne0 : nd.flags ≠ fixedFlagUint := fun h =>
                     hnf0 ((bv64_eq_iff_u8_toNat (k := 0) (by decide)).mpr (by rw [h]; rfl))
@@ -699,7 +729,7 @@ public theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU6
                   unfold nodeIsKeyB; rw [hopc2]
                   simp [opUint, opInt, opBool, opStr, opEnum, opFixed,
                     beq_false_of_ne hne0, beq_false_of_ne hne1]
-            · have hn2 := hc; clear hc; c0_hstraight
+            · have hn2 := hc; clear hc; c0_hsteps_nogrp_nobound
               apply hRetJ2
               have hne2 : nd.opc ≠ opFixed := fun h =>
                 hn2 ((bv64_eq_iff_u8_toNat (k := 2) (by decide)).mpr (by rw [h]; rfl))
@@ -714,22 +744,20 @@ public theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU6
 public theorem bare_check_enum_tags_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, checkEnumTagsSpec xs m Q X → Func.wp Γ bare_check_enum_tags_body xs m Q X := by
   rintro ⟨rom, tagsBoff, off, cnt, ⟨⟩⟩ mem Q X ⟨r, R, hm, hfit, htb, hbd, hQ⟩
-  have hlen := encodeRom_toList_length r
-  have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
+  have hfitB := rom_fit_bounds hfit
   unfold Func.wp bare_check_enum_tags_body
   c0_hsplit_nobound
   · have hc0 : cnt.toNat = 0 := congrArg BitVec.toNat hc
-    clear hc; c0_hstraight
+    clear hc
     have hf : strictlySortedU64SliceB r.tags off.toNat cnt.toNat = false := by
       rw [hc0]; rfl
-    rw [hf] at hQ; exact hQ
+    frecipe vmRetRw hf hQ
   · have hcPos : 1 ≤ cnt.toNat := by
       have : cnt.toNat ≠ 0 := fun h => hc (BitVec.eq_of_toNat_eq h); wnf_omega
     clear hc
     have h0Lt : off.toNat < r.tags.size := by wnf_omega
-    c0_hstraight
-    refine call_rd_u64 hRD64 hm (n := 24 + 16 * r.nodes.size + 8 * off.toNat) (by rom_off)
-      (by wnf_omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r h0Lt) ?_
+    c0_hsteps_nogrp_nobound
+    refine call_rom_tag_u64 hRD64 hm hfit h0Lt (by frecipe romOff) ?_
     have hUnf0 : strictlySortedU64SliceB r.tags off.toNat cnt.toNat =
         strictlySortedU64SliceAux r.tags off.toNat (cnt.toNat - 1) (off.toNat + 1)
           (r.tags[off.toNat]'h0Lt) := by
@@ -748,15 +776,13 @@ public theorem bare_check_enum_tags_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" 
             (UInt64.ofBitVec prev))
       (fun (_, j, ()) _ => cnt.toNat - j.toNat)
       (fun J hJ => ?_) (fun J (prev, j, ()) ml hinv ih => ?_)
-    · c0_hstraight; exact hJ _ mem ⟨rfl, by decide, hcPos, hUnf0⟩
+    · frecipe vmRet (hJ _ mem ⟨rfl, by decide, hcPos, hUnf0⟩)
     · rcases hinv with ⟨rfl, hj1, hjLe, hEq⟩
       c0_hsplit_nobound
       · have hjLt : j.toNat < cnt.toNat := hc; clear hc
         have hjIdx : off.toNat + j.toNat < r.tags.size := by wnf_omega
-        c0_hstraight
-        refine call_rd_u64 hRD64 hm (n := 24 + 16 * r.nodes.size + 8 * (off.toNat + j.toNat))
-          (by rom_off)
-          (by wnf_omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r hjIdx) ?_
+        c0_hsteps_nogrp_nobound
+        refine call_rom_tag_u64 hRD64 hm hfit hjIdx (by frecipe romOff) ?_
         have hStep : strictlySortedU64SliceAux r.tags off.toNat (cnt.toNat - j.toNat)
               (off.toNat + j.toNat) (UInt64.ofBitVec prev) =
             (decide (UInt64.ofBitVec prev < r.tags[off.toNat + j.toNat]'hjIdx) &&
@@ -768,13 +794,13 @@ public theorem bare_check_enum_tags_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" 
         c0_hsplit_nobound
         · have hnotLt : ¬ (UInt64.ofBitVec prev < r.tags[off.toNat + j.toNat]'hjIdx) := by
             change ¬ (prev.toNat < _); wnf_omega
-          clear hc; c0_hstraight
+          clear hc
           have hf : strictlySortedU64SliceB r.tags off.toNat cnt.toNat = false := by
             rw [hEq, hStep]; simp only [hnotLt, decide_false, Bool.false_and]
-          rw [hf] at hQ; exact hQ
+          frecipe vmRetRw hf hQ
         · have hlt : UInt64.ofBitVec prev < r.tags[off.toNat + j.toNat]'hjIdx := by
             change prev.toNat < _; wnf_omega
-          clear hc; c0_hstraight
+          clear hc; c0_hsteps_nogrp_nobound
           have hj1' : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat (by wnf_omega)
           refine ih _ ml (by dsimp only; rw [hj1']; wnf_omega)
             ⟨rfl, by rw [hj1']; wnf_omega, by rw [hj1']; wnf_omega, ?_⟩
@@ -782,17 +808,16 @@ public theorem bare_check_enum_tags_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" 
             show off.toNat + (j.toNat + 1) = off.toNat + j.toNat + 1 by wnf_omega]
           simp only [hlt, decide_true, Bool.true_and]
       · have hjeq : j.toNat = cnt.toNat := by wnf_omega
-        clear hc; c0_hstraight
+        clear hc
         have ht : strictlySortedU64SliceB r.tags off.toNat cnt.toNat = true := by
           rw [hEq, hjeq, Nat.sub_self]; rfl
-        rw [ht] at hQ; exact hQ
+        frecipe vmRetRw ht hQ
 
 public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, checkUnionArmsSpec xs m Q X → Func.wp Γ bare_check_union_arms_body xs m Q X := by
   rintro ⟨rom, tagsBoff, off, cnt, tid, depths, ⟨⟩⟩ mem Q X
     ⟨r, ds, R, hm, hfit, htb, hbd, htidDs, hdsLen, hdsEq, hQ⟩
-  have hlen := encodeRom_toList_length r
-  have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
+  have hfitB := rom_fit_bounds hfit
   have hmR : (bytes rom (encodeRom r).data.toList ⋆ (array64 depths ds ⋆ R)) mem := by
     sep_frame hm using [imp_array64]
   have hmD : (array64 depths ds ⋆ (bytes rom (encodeRom r).data.toList ⋆ R)) mem := by
@@ -800,20 +825,18 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
   unfold Func.wp bare_check_union_arms_body
   c0_hsplit_nobound
   · have hc0 : cnt.toNat = 0 := congrArg BitVec.toNat hc
-    clear hc; c0_hstraight
+    clear hc
     have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by rw [hc0]; rfl
-    rw [hf] at hQ; exact hQ
+    frecipe vmRetRw hf hQ
   · have hcPos : 1 ≤ cnt.toNat := by
       have : cnt.toNat ≠ 0 := fun h => hc (BitVec.eq_of_toNat_eq h); wnf_omega
     clear hc
     have h0Lt : off.toNat < r.tags.size := by wnf_omega
     have h1Lt : off.toNat + 1 < r.tags.size := by wnf_omega
-    c0_hstraight
-    refine call_rd_u64 hRD64 hmR (n := 24 + 16 * r.nodes.size + 8 * off.toNat) (by rom_off)
-      (by wnf_omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r h0Lt) ?_
-    c0_hstraight
-    refine call_rd_u64 hRD64 hmR (n := 24 + 16 * r.nodes.size + 8 * (off.toNat + 1)) (by rom_off)
-      (by wnf_omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r h1Lt) ?_
+    c0_hsteps_nogrp_nobound
+    refine call_rom_tag_u64 hRD64 hmR hfit h0Lt (by frecipe romOff) ?_
+    c0_hsteps_nogrp_nobound
+    refine call_rom_tag_u64 hRD64 hmR hfit h1Lt (by frecipe romOff) ?_
     have hUnf0 : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat =
         ((r.tags[off.toNat + 1]'h1Lt >>> 32 == 0) &&
           (((r.tags[off.toNat + 1]'h1Lt &&& 0xFFFFFFFF).toNat < tid.toNat) &&
@@ -828,10 +851,10 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
     c0_hsplit_nobound
     · have hne0 : (r.tags[off.toNat + 1]'h1Lt >>> 32 == 0) = false :=
         beq_false_of_ne (fun h => hc (congrArg UInt64.toBitVec h))
-      clear hc; c0_hstraight
+      clear hc
       have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by
         rw [hUnf0, hne0]; rfl
-      rw [hf] at hQ; exact hQ
+      frecipe vmRetRw hf hQ
     · have hhi0 : (r.tags[off.toNat + 1]'h1Lt >>> 32 == 0) = true :=
         beq_iff_eq.mpr (UInt64.eq_of_toBitVec_eq hc)
       clear hc
@@ -840,18 +863,17 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
       c0_hsplit_nobound
       · have hnotLt : ¬ (((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat < tid.toNat) := by
           wnf_omega
-        clear hc; c0_hstraight
+        clear hc
         have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by
           rw [hUnf0, hhi0]; simp only [hnotLt, decide_false, Bool.false_and, Bool.true_and]
-        rw [hf] at hQ; exact hQ
+        frecipe vmRetRw hf hQ
       · have hat0Lt : ((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat < tid.toNat := by
           wnf_omega
         clear hc
         have hat0Ds : ((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat < ds.length := by
           wnf_omega
-        c0_hstraight
-        refine wp_load_u64 depths ((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat
-          hat0Ds hmD (by dsimp only [Arg.val]; congr 1; wnf_omega) ?_
+        refine wp_load_u64_idx depths ((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat
+          hat0Ds hmD (by dsimp only [Arg.val]; wnf_omega) ?_
         have hmd0 : (ds[((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat]'hat0Ds).toNat =
             maxUnionDepth r.nodes r.tags r.fields tid.toNat off.toNat 1 ∧
             maxUnionDepth r.nodes r.tags r.fields tid.toNat off.toNat 1 < 2 ^ 32 := by
@@ -875,7 +897,7 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
                 (UInt64.ofBitVec prev))
           (fun (_, _, j, ()) _ => cnt.toNat - j.toNat)
           (fun J hJ => ?_) (fun J (prev, md, j, ()) ml hinv ih => ?_)
-        · c0_hstraight
+        · c0_hsteps_nogrp_nobound
           refine hJ _ mem ⟨rfl, by decide, hcPos, hmd0.1, by rw [hmd0.1]; exact hmd0.2, ?_⟩
           rw [hUnf0, hhi0]; simp only [hat0Lt, decide_true, Bool.true_and]; rfl
         · rcases hinv with ⟨rfl, hj1, hjLe, hmdEq, hmdLt, hEq⟩
@@ -885,14 +907,12 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
             have hidxEq : idx.toNat = off.toNat + 2 * j.toNat :=
               bv64_add_shl1_toNat (by wnf_omega)
             have hidx1 : idx.toNat + 1 < r.tags.size := by wnf_omega
-            c0_hstraight
-            refine call_rd_u64 hRD64 hmR (n := 24 + 16 * r.nodes.size + 8 * idx.toNat)
-              (by dsimp only [idx]; rom_off) (by wnf_omega) hfitL
-              (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r (by wnf_omega)) ?_
-            c0_hstraight
-            refine call_rd_u64 hRD64 hmR (n := 24 + 16 * r.nodes.size + 8 * (idx.toNat + 1))
-              (by dsimp only [idx]; rom_off) (by wnf_omega) hfitL
-              (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r hidx1) ?_
+            c0_hsteps_nogrp_nobound
+            refine call_rom_tag_u64 hRD64 hmR hfit (idx := idx.toNat) (by wnf_omega)
+              (by dsimp only [idx]; frecipe romOff) ?_
+            c0_hsteps_nogrp_nobound
+            refine call_rom_tag_u64 hRD64 hmR hfit hidx1
+              (by dsimp only [idx]; frecipe romOff) ?_
             have hStep : unionArmsSliceAux r.tags tid.toNat (cnt.toNat - j.toNat)
                   (off.toNat + 2 * j.toNat) (UInt64.ofBitVec prev) =
                 (decide (UInt64.ofBitVec prev < r.tags[idx.toNat]'(by wnf_omega)) &&
@@ -913,19 +933,19 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
             c0_hsplit_nobound
             · have hnotLt : ¬ (UInt64.ofBitVec prev < r.tags[idx.toNat]'(by wnf_omega)) := by
                 change ¬ (prev.toNat < _); wnf_omega
-              clear hc; c0_hstraight
+              clear hc
               have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by
                 rw [hEq, hStep]; simp only [hnotLt, decide_false, Bool.false_and]
-              rw [hf] at hQ; exact hQ
+              frecipe vmRetRw hf hQ
             · have hltT : UInt64.ofBitVec prev < r.tags[idx.toNat]'(by wnf_omega) := by
                 change prev.toNat < _; wnf_omega
               clear hc; c0_hsplit_nobound
               · have hne0 : (r.tags[idx.toNat + 1]'hidx1 >>> 32 == 0) = false :=
                   beq_false_of_ne (fun h => hc (congrArg UInt64.toBitVec h))
-                clear hc; c0_hstraight
+                clear hc
                 have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by
                   rw [hEq, hStep, hne0]; simp only [Bool.false_and, Bool.and_false]
-                rw [hf] at hQ; exact hQ
+                frecipe vmRetRw hf hQ
               · have hhi0' : (r.tags[idx.toNat + 1]'hidx1 >>> 32 == 0) = true :=
                   beq_iff_eq.mpr (UInt64.eq_of_toBitVec_eq hc)
                 clear hc
@@ -934,12 +954,12 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
                 c0_hsplit_nobound
                 · have hnotLt : ¬ (((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat <
                       tid.toNat) := by wnf_omega
-                  clear hc; c0_hstraight
+                  clear hc
                   have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by
                     rw [hEq, hStep, hhi0']
                     simp only [hltT, decide_true, hnotLt, decide_false,
                       Bool.false_and, Bool.true_and]
-                  rw [hf] at hQ; exact hQ
+                  frecipe vmRetRw hf hQ
                 · have hatLt :
                       ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat < tid.toNat := by
                     wnf_omega
@@ -947,10 +967,9 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
                   have hatDs :
                       ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat < ds.length := by
                     wnf_omega
-                  c0_hstraight
-                  refine wp_load_u64 depths
+                  refine wp_load_u64_idx depths
                     ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat
-                    hatDs hmD (by dsimp only [Arg.val]; congr 1; wnf_omega) ?_
+                    hatDs hmD (by dsimp only [Arg.val]; wnf_omega) ?_
                   have hdSpec :
                       (ds[((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat]'hatDs).toNat =
                       nodeDepth r ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat ∧
@@ -976,7 +995,7 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
                       md'.toNat = max
                         (ds[((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat]'hatDs).toNat
                         md.toNat → Jm (md', ()) ml := fun md' hmd' => by
-                    refine hJm (md', ()) ml ?_; c0_hstraight
+                    refine hJm (md', ()) ml ?_; c0_hsteps_nogrp_nobound
                     refine ih _ ml (by dsimp only; rw [hj1']; wnf_omega)
                       ⟨rfl, by rw [hj1']; wnf_omega, by rw [hj1']; wnf_omega,
                         by rw [hj1', hmaxStep, hmd'], by wnf_omega, ?_⟩
@@ -984,10 +1003,10 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
                     simp only [hltT, decide_true, hhi0', hatLt, Bool.true_and]
                   clear hJm
                   c0_hsplit_nobound
-                  · c0_hstraight; exact hCont _ (by wnf_omega)
-                  · c0_hstraight; exact hCont md (by wnf_omega)
+                  · frecipe vmRet (hCont _ (by wnf_omega))
+                  · frecipe vmRet (hCont md (by wnf_omega))
           · have hjeq : j.toNat = cnt.toNat := by wnf_omega
-            clear hc; c0_hstraight
+            clear hc; c0_hsteps_nogrp_nobound
             have ht : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = true := by
               rw [hEq, hjeq, Nat.sub_self]; rfl
             have hret : 1 + md = BitVec.ofNat 64
@@ -1000,9 +1019,7 @@ public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u
       Func.wp Γ bare_check_struct_fields_body xs m Q X := by
   rintro ⟨rom, fieldsBoff, off, cnt, tid, depths, ⟨⟩⟩ mem Q X
     ⟨r, ds, R, hm, hfit, hfb, hbd, htidN, htidDs, hdsLen, hdsEq, hQ⟩
-  have hlen := encodeRom_toList_length r
-  have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
-  have h64 : (encodeRom r).data.toList.length ≤ 2 ^ 64 := by wnf_omega
+  have hfitB := rom_fit_bounds hfit
   have hmR : (bytes rom (encodeRom r).data.toList ⋆ (array64 depths ds ⋆ R)) mem := by
     sep_frame hm using [imp_array64]
   have hmD : (array64 depths ds ⋆ (bytes rom (encodeRom r).data.toList ⋆ R)) mem := by
@@ -1010,10 +1027,10 @@ public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u
   unfold Func.wp bare_check_struct_fields_body
   c0_hsplit_nobound
   · have hc0 : cnt.toNat = 0 := congrArg BitVec.toNat hc
-    clear hc; c0_hstraight
+    clear hc
     have hf : structFieldsSliceB r.fields r.nodes off.toNat cnt.toNat tid.toNat = false := by
       unfold structFieldsSliceB; rw [hc0]; rfl
-    rw [hf] at hQ; exact hQ
+    frecipe vmRetRw hf hQ
   · have hcPos : 1 ≤ cnt.toNat := by
       have : cnt.toNat ≠ 0 := fun h => hc (BitVec.eq_of_toNat_eq h); wnf_omega
     clear hc
@@ -1032,7 +1049,7 @@ public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u
             (off.toNat + j.toNat))
       (fun (_, j, ()) _ => cnt.toNat - j.toNat)
       (fun J hJ => ?_) (fun J (md, j, ()) ml hinv ih => ?_)
-    · c0_hstraight
+    · c0_hsteps_nogrp_nobound
       refine hJ _ mem ⟨rfl, Nat.zero_le _,
         by rw [show (0 : BitVec 64).toNat = 0 from rfl]; unfold maxStructDepth; rfl,
         by decide, ?_⟩
@@ -1041,11 +1058,8 @@ public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u
       c0_hsplit_nobound
       · have hjLt : j.toNat < cnt.toNat := hc; clear hc
         have hjIdx : off.toNat + j.toNat < r.fields.size := by wnf_omega
-        c0_hstraight
-        refine call_rd_u32 hRD32 hmR
-          (n := 24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * (off.toNat + j.toNat))
-          (by rom_off)
-          (by wnf_omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_field_u32 r hjIdx) ?_
+        c0_hsteps_nogrp_nobound
+        refine call_rom_field_u32 hRD32 hmR hfit hjIdx (by frecipe romOff) ?_
         have hftBv : (BitVec.ofNat 64 (r.fields[off.toNat + j.toNat]'hjIdx).toNat).toNat =
             (r.fields[off.toNat + j.toNat]'hjIdx).toNat := by wnf_omega
         have hStep : structFieldsSliceAux r.fields r.nodes tid.toNat (cnt.toNat - j.toNat)
@@ -1062,34 +1076,32 @@ public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u
           simp only [hjIdx, ↓reduceDIte]
         c0_hsplit_nobound
         · have hnotLt : ¬ ((r.fields[off.toNat + j.toNat]'hjIdx).toNat < tid.toNat) := by wnf_omega
-          clear hc; c0_hstraight
+          clear hc
           have hf : structFieldsSliceB r.fields r.nodes off.toNat cnt.toNat tid.toNat = false := by
             rw [hEq, hStep]; simp only [hnotLt, ↓reduceDIte]
-          rw [hf] at hQ; exact hQ
+          frecipe vmRetRw hf hQ
         · have hftLt : (r.fields[off.toNat + j.toNat]'hjIdx).toNat < tid.toNat := by wnf_omega
           clear hc
           have hftN : (r.fields[off.toNat + j.toNat]'hjIdx).toNat < r.nodes.size := by wnf_omega
           have hftDs : (r.fields[off.toNat + j.toNat]'hjIdx).toNat < ds.length := by wnf_omega
-          c0_hstraight
-          refine wp_load_u8 rom (24 + 16 * (r.fields[off.toNat + j.toNat]'hjIdx).toNat)
-            (by wnf_omega) h64 hmR (by rom_off) ?_
-          rw [encodeRom_node_opc r hftN]
+          c0_hstep_nobound; c0_hstep_nobound
+          refine wp_load_rom_opc hftN hfit hmR (by frecipe romOff) ?_
           c0_hsplit_nobound
           · have hv : (r.nodes[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftN).opc = opVoid :=
               u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 4) (by decide)).mp hc)
-            clear hc; c0_hstraight
+            clear hc
             have hf : structFieldsSliceB r.fields r.nodes off.toNat cnt.toNat tid.toNat =
                 false := by
               rw [hEq, hStep]; simp only [hftLt, hftN, ↓reduceDIte, hv, bne_self_eq_false,
                 Bool.false_and]
-            rw [hf] at hQ; exact hQ
+            frecipe vmRetRw hf hQ
           · have hnv : ((r.nodes[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftN).opc !=
                 opVoid) = true :=
               bne_iff_ne.mpr (fun h =>
                 hc ((bv64_eq_iff_u8_toNat (k := 4) (by decide)).mpr (by rw [h]; rfl)))
-            clear hc; c0_hstraight
-            refine wp_load_u64 depths (r.fields[off.toNat + j.toNat]'hjIdx).toNat
-              hftDs hmD (by dsimp only [Arg.val]; congr 1; wnf_omega) ?_
+            clear hc
+            refine wp_load_u64_idx depths (r.fields[off.toNat + j.toNat]'hjIdx).toNat
+              hftDs hmD (by dsimp only [Arg.val]; wnf_omega) ?_
             have hdSpec : (ds[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftDs).toNat =
                 nodeDepth r (r.fields[off.toNat + j.toNat]'hjIdx).toNat ∧
                 nodeDepth r (r.fields[off.toNat + j.toNat]'hjIdx).toNat < 2 ^ 32 := by
@@ -1107,7 +1119,7 @@ public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u
             have hCont : ∀ md' : BitVec 64,
                 md'.toNat = max (ds[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftDs).toNat
                   md.toNat → Jm (md', ()) ml := fun md' hmd' => by
-              refine hJm (md', ()) ml ?_; c0_hstraight
+              refine hJm (md', ()) ml ?_; c0_hsteps_nogrp_nobound
               refine ih _ ml (by dsimp only; rw [hj1']; wnf_omega)
                 ⟨rfl, by rw [hj1']; wnf_omega, by rw [hj1', hmaxStep, hmd'], by wnf_omega, ?_⟩
               rw [hEq, hStep, hj1',
@@ -1115,10 +1127,10 @@ public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u
               simp only [hftLt, hftN, ↓reduceDIte, hnv, Bool.true_and]
             clear hJm
             c0_hsplit_nobound
-            · c0_hstraight; exact hCont _ (by wnf_omega)
-            · c0_hstraight; exact hCont md (by wnf_omega)
+            · frecipe vmRet (hCont _ (by wnf_omega))
+            · frecipe vmRet (hCont md (by wnf_omega))
       · have hjeq : j.toNat = cnt.toNat := by wnf_omega
-        clear hc; c0_hstraight
+        clear hc; c0_hsteps_nogrp_nobound
         have ht : structFieldsSliceB r.fields r.nodes off.toNat cnt.toNat tid.toNat = true := by
           rw [hEq, hjeq, Nat.sub_self]; rfl
         have hret : 1 + md = BitVec.ofNat 64
