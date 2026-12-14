@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
@@ -212,13 +212,34 @@ private theorem order_relax_keep_inv {edges : List OrdEdge} {ds ds' : List (BitV
 
 /-! ## 2. WP Proofs (`order_zero`, `order_relax_pass`, `order_check_words`, `order_check_unsat`) -/
 
+local fc_simp_set! ordMapGetDSimp := [
+  distI, List.getD_eq_getElem?_getD, List.getElem?_map, Option.map_some, Option.getD_some
+]
+
+local fc_recipe! ord_load64 (idx addr hlt hm) := "
+  c0_hsteps_nogrp
+  refine wp_load_array64 (i := $idx) $addr $hlt (by fperm $hm) ?_
+"
+
+local fc_recipe! ord_err (h1 h2 err) := "
+  fbranch $h1 $h2
+  · c0_hsteps; exact $err
+"
+
+local fc_recipe! ord_call (h spec) := "
+  c0_hsteps_nogrp
+  apply wp_call_of_spec
+  apply $h
+  dsimp only [$spec, vals, Tup.map, Arg.val]
+"
+
 /-- `order_zero` satisfies `orderZeroSpec`. -/
 theorem order_zero_wp (Γ : Env) :
     ∀ xs m Q X, orderZeroSpec xs m Q X → Func.wp Γ order_zero_body xs m Q X := by
   rintro ⟨dist, n, ⟨⟩⟩ mem Q X ⟨ds, R, hm, hlen, hfit, hQ⟩
   change BitVec 64 at dist n
   unfold Func.wp order_zero_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (i, ()) ml => ∃ ds' : List (BitVec 64),
       ds'.length = ds.length ∧ i.toNat ≤ n.toNat ∧
@@ -237,7 +258,7 @@ theorem order_zero_wp (Γ : Env) :
       Common.bv64_add1_toNat i (Nat.lt_of_le_of_lt hlt_i (Nat.lt_trans
         (Nat.lt_of_le_of_lt hlen hfit) (by decide : 2 ^ 60 < 2 ^ 64)))
     have hlt : i.toNat < ds'.length := hdl ▸ Nat.lt_of_lt_of_le hlt_i hlen
-    c0_hstraight
+    c0_hsteps_nogrp
     refine wp_store_array64 (i := i.toNat) (Common.addr_mul8_var dist i) hlt hml
       fun ml1 hml1 => ?_
     c0_hsteps
@@ -261,7 +282,7 @@ theorem order_relax_pass_wp (Γ : Env) :
   let edges := decodeEdges es 0 nEdges.toNat
   have hedLen : edges.length = nEdges.toNat := decodeEdges_length es 0 nEdges.toNat
   unfold Func.wp order_relax_pass_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64])
     (fun (changed, e, ()) ml => ∃ ds' : List (BitVec 64),
       ds'.length = ds.length ∧ e.toNat ≤ nEdges.toNat ∧
@@ -301,13 +322,10 @@ theorem order_relax_pass_wp (Γ : Env) :
         Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_succ_self _) h2e_fit)]
     have h2e1_nat : (2#64 * e + 1#64).toNat = 2 * e.toNat + 1 := by
       rw [Common.bv64_add_toNat (2#64 * e) 1#64 (h2e_nat ▸ h2e_fit), h2e_nat]; rfl
-    c0_hstraight
-    refine wp_load_array64 (i := 2 * e.toNat)
-      (Common.addr_mul8 edgesPtr (2#64 * e) (2 * e.toNat) h2e_nat) h2e (by fperm hml) ?_
-    fbranch hc_u_bad hc_u'
-    · c0_hsteps; exact hfail2
-    fbranch hc_v_bad hc_v'
-    · c0_hsteps; exact hfail2
+    frecipe ord_load64 (2 * e.toNat) (Common.addr_mul8 edgesPtr (2#64 * e) (2 * e.toNat) h2e_nat)
+      h2e hml
+    frecipe ord_err hc_u_bad hc_u' hfail2
+    frecipe ord_err hc_v_bad hc_v' hfail2
     have hc_u : ¬ nVars.toNat ≤ (es[2 * e.toNat]'h2e &&& 4294967295#64).toNat :=
       Nat.not_le_of_gt hc_u'
     have hc_v : ¬ nVars.toNat ≤ (es[2 * e.toNat]'h2e >>> (32 : BitVec 64)).toNat :=
@@ -320,23 +338,16 @@ theorem order_relax_pass_wp (Γ : Env) :
     let v := uvW.toNat / 2 ^ 32
     have huv_u : (uvW &&& 4294967295#64).toNat = u := bv_and_mask32 uvW
     have huv_v : (uvW >>> (32 : BitVec 64)).toNat = v := bv_shr32 uvW
-    c0_hstraight
-    refine wp_load_array64 (i := 2 * e.toNat + 1)
-      (Common.addr_mul8 edgesPtr (2#64 * e + 1#64) (2 * e.toNat + 1) h2e1_nat)
-      h2e1 (by fperm hml) ?_
-    c0_hstraight
-    refine wp_load_array64 (i := v)
-      (Common.addr_mul8 distPtr (uvW >>> 32#64) v huv_v) hv_ds' (by fperm hml) ?_
-    c0_hstraight
-    refine wp_load_array64 (i := u)
-      (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) hu_ds' (by fperm hml) ?_
-    fbranch hovf_bad hnov'
-    · c0_hsteps; exact hfail2
+    frecipe ord_load64 (2 * e.toNat + 1)
+      (Common.addr_mul8 edgesPtr (2#64 * e + 1#64) (2 * e.toNat + 1) h2e1_nat) h2e1 hml
+    frecipe ord_load64 v (Common.addr_mul8 distPtr (uvW >>> 32#64) v huv_v) hv_ds' hml
+    frecipe ord_load64 u (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) hu_ds' hml
+    frecipe ord_err hovf_bad hnov' hfail2
     let s := ds'[v]'hv_ds' + kW
     have hs_toInt : s.toInt = distI ds' v + kW.toInt := by
       rw [distI, ← Common.getElem_eq_getD ds' 0#64 hv_ds' rfl]
       exact Common.bv64_add_no_ovf_toInt (ds'[v]'hv_ds') kW hnov'
-    c0_hstraight
+    c0_hsteps_nogrp
     fjoin_tup (fun (ch' : Tup Val [i64]) m' => ∃ ds'' : List (BitVec 64),
       ds''.length = ds.length ∧
       (array64 edgesPtr es ⋆ array64 distPtr ds'' ⋆ R) m' ∧
@@ -360,7 +371,7 @@ theorem order_relax_pass_wp (Γ : Env) :
         obtain ⟨hval', hall'', hmono', hrel', hch1'⟩ :=
           order_relax_upd_inv he_lt hu_lt hv_lt hu_ds' hed_eq hs_toInt hs_lt
             hval hall' hmono hrel
-        c0_hstraight
+        c0_hsteps_nogrp
         refine wp_store_array64 (i := u)
           (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) hu_ds'
           (by fperm hml) fun m1 hm1 => ?_
@@ -466,15 +477,13 @@ private theorem order_check_words_witness {pws wws' : List (BitVec 64)}
   · intro u hu t len w hlen pw
     have hu_w : u < wws'.length := Nat.lt_of_lt_of_le hu hwl_ge
     have hgd : (wws'.map BitVec.toInt).getD u 0 = distI wws' u := by
-      simp only [distI, List.getD_eq_getElem?_getD, List.getElem?_map,
-        List.getElem?_eq_getElem hu_w, Option.map_some, Option.getD_some]
+      fsimp [ordMapGetDSimp, List.getElem?_eq_getElem hu_w]
     rw [hgd]
     exact hbound u hu t len w (Nat.le_pred_of_lt hlen) pw
   · obtain ⟨e, he, t, len, dv, du, hw, hdu, hlt⟩ := hneg
     have hu_w : e.u < wws'.length := Nat.lt_of_lt_of_le (hval e he).1 hwl_ge
     have hgd : (wws'.map BitVec.toInt).getD e.u 0 = distI wws' e.u := by
-      simp only [distI, List.getD_eq_getElem?_getD, List.getElem?_map,
-        List.getElem?_eq_getElem hu_w, Option.map_some, Option.getD_some]
+      fsimp [ordMapGetDSimp, List.getElem?_eq_getElem hu_w]
     exact ⟨e, he, t, len, dv, du, hw, by rw [hgd]; exact hdu, hlt⟩
 
 private theorem order_relax_call {Γ : Env}
@@ -539,30 +548,21 @@ theorem order_check_words_wp (Γ : Env)
   change BitVec 64 at probPtr plenW workPtr wlenW
   have hret0 : Q (0#64, ()) mem := hQ 0#64 wws mem rfl hm (fun h => absurd h (by decide))
   unfold Func.wp order_check_words_body
-  fbranch hp2_bad hp2_ok
-  · c0_hsteps; exact hret0
+  frecipe ord_err hp2_bad hp2_ok hret0
   have hlen2 : 2 ≤ pws.length := hpl ▸ hp2_ok
   have h0lt : 0 < pws.length := Nat.lt_of_lt_of_le (by decide) hlen2
   have h1lt : 1 < pws.length := Nat.lt_of_lt_of_le (by decide) hlen2
   let nVarsBv : BitVec 64 := pws[0]'h0lt >>> (32 : BitVec 64)
   let nEdgesBv : BitVec 64 := pws[1]'h1lt
   have h1eq : nEdgesBv = pws.getD 1 0#64 := Common.getElem_eq_getD pws 0#64 h1lt rfl
-  c0_hstraight
-  refine wp_load_array64 (i := 0) (Common.addr_mul8_imm probPtr 0) h0lt (by fperm hm) ?_
-  fbranch hmagic_bad _hmagic_ok
-  · c0_hsteps; exact hret0
-  c0_hstraight
-  refine wp_load_array64 (i := 1) (Common.addr_mul8_imm probPtr 1) h1lt (by fperm hm) ?_
-  fbranch hnv0_bad hne0
-  · c0_hsteps; exact hret0
-  fbranch hnv_hi_bad hnv_le'
-  · c0_hsteps; exact hret0
-  fbranch hne_hi_bad hne_le'
-  · c0_hsteps; exact hret0
-  fbranch hpl_bad hpl_bv
-  · c0_hsteps; exact hret0
-  fbranch hwl_bad hwl_ge'
-  · c0_hsteps; exact hret0
+  frecipe ord_load64 0 (Common.addr_mul8_imm probPtr 0) h0lt hm
+  frecipe ord_err hmagic_bad _hmagic_ok hret0
+  frecipe ord_load64 1 (Common.addr_mul8_imm probPtr 1) h1lt hm
+  frecipe ord_err hnv0_bad hne0 hret0
+  frecipe ord_err hnv_hi_bad hnv_le' hret0
+  frecipe ord_err hne_hi_bad hne_le' hret0
+  frecipe ord_err hpl_bad hpl_bv hret0
+  frecipe ord_err hwl_bad hwl_ge' hret0
   have hnv_le_raw : ¬ (1048576 : BitVec 64).toNat < nVarsBv.toNat := Nat.not_lt_of_ge hnv_le'
   have hne_le_raw : ¬ (16777216 : BitVec 64).toNat < nEdgesBv.toNat := Nat.not_lt_of_ge hne_le'
   have hwl_raw : ¬ wlenW.toNat < nVarsBv.toNat := Nat.not_lt_of_ge hwl_ge'
@@ -573,10 +573,7 @@ theorem order_check_words_wp (Γ : Env)
   have hptr2 : probPtr + 2#64 * 8#64 = probPtr + BitVec.ofNat 64 (8 * 2) :=
     Common.addr_mul8 probPtr 2#64 2 rfl
   let edges := decodeEdges pws 2 nEdgesBv.toNat
-  c0_hstraight
-  apply wp_call_of_spec
-  apply hZero
-  dsimp only [orderZeroSpec, vals, Tup.map, Arg.val]
+  frecipe ord_call hZero orderZeroSpec
   refine ⟨wws, _, by fperm hm, hwl_ge,
     Nat.lt_trans hwfit (by decide), fun wws0 m0 hwl0 hzero0 hm0 => ?_⟩
   have hm0_split : (array64 probPtr (pws.take 2) ⋆
@@ -594,7 +591,7 @@ theorem order_check_words_wp (Γ : Env)
     | nil _ => rw [distI, hzero0 u hu]; exact Int.le_refl 0
     | cons _ _ => exact absurd hlen (Nat.not_le_of_gt (Nat.zero_lt_succ _))
   let rounds := nVarsBv - 1#64
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (r, ()) ml => ∃ wws' : List (BitVec 64),
       wws'.length = wws.length ∧ r.toNat ≤ rounds.toNat ∧
@@ -617,7 +614,7 @@ theorem order_check_words_wp (Γ : Env)
       Common.bv64_add1_toNat r (Nat.lt_of_le_of_lt hr_lt (Nat.lt_of_le_of_lt
         (hrounds ▸ Nat.sub_le _ _)
         (Nat.lt_of_le_of_lt hnv_le (by decide : 0x100000 < 2 ^ 64))))
-    c0_hstraight
+    c0_hsteps_nogrp
     refine order_relax_call hRelax hpfit hwfit' hpl_eq hnv_ge' hnv_le hall' hml
       fun st wws1 m1 hwl1 hm1 hst => ?_
     fbranch hst_ne1 hst1
@@ -632,7 +629,7 @@ theorem order_check_words_wp (Γ : Env)
       exact walk_bound_step hval hmono1 hrel1 hbound'
   · have hr_eq : r.toNat = nVarsBv.toNat - 1 :=
       Nat.le_antisymm (hrounds ▸ hrl) (hrounds ▸ hr_ge)
-    c0_hstraight
+    c0_hsteps_nogrp
     refine order_relax_call hRelax hpfit hwfit' hpl_eq hnv_ge' hnv_le hall' hml
       fun fin wws2 m2 hwl2 hm2 hfin => ?_
     fbranch hfin1 hfinNe1
@@ -681,10 +678,7 @@ public theorem order_check_unsat_bytes_wp (Γ : Env)
           (wb.drop (8 * wn)) ⋆ R)) mem := by
       rw [array64_eq_bytes probPtr pws hpws_64, array64_eq_bytes workPtr wws hwws_64, hpbEq, hwbEq]
       fperm hm
-    c0_hstraight
-    apply wp_call_of_spec
-    apply hWords
-    dsimp only [orderCheckWordsSpec, vals, Tup.map, Arg.val]
+    frecipe ord_call hWords orderCheckWordsSpec
     refine ⟨pws, wws, _, hm',
       by rw [Common.toNat_shr3_nat, hpl, hpws],
       by rw [Common.toNat_shr3_nat, hwl, hwws],

@@ -8,9 +8,7 @@ public import LeanQbe.T.Examples.GrindCheckers.CommRing.Bv64CheckProofs
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntOpsProofs
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntMulProofs
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntPowProofs
-public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntEvalStepProofs
-public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntEvalRpnProofs
-public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntEvalDiffProofs
+public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntEvalProofs
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntCheckProofs
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.FastInterp.AttestBridge
