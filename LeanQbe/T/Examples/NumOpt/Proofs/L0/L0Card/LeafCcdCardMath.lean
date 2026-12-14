@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.CompleteSpecs
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0RscAndCoercive
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafCcdMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafPrimalBound
@@ -175,68 +176,201 @@ theorem l0CardDriftBound_mono {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegi
   have hpowNN : 0 ≤ ratPow (1 + u64) t₁ := ratPow_nonneg (by have := u64_pos; grind) t₁
   exact rat_mul_le_mul hpowNN (Rat.mul_nonneg Rat.natCast_nonneg hnn) hp1 ht
 
+theorem cardMaxP_le_pow2Z14 {p : Nat} (hp : p ≤ l0CardMaxP) : (p : Rat) ≤ pow2Z 14 := by
+  unfold l0CardMaxP at hp
+  change _ ≤ pow2Z ((14 : Nat) : Int); rw [pow2Z_ofNat_eq 14]
+  exact Rat.natCast_le_natCast.mpr (by omega)
+
 theorem l0CardDriftBound_le_max {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
-    (hpM : p ≤ l0CardMaxP) {t : Nat} (ht : t ≤ l0CardMaxLeafIt * p) :
+    (hpM : p ≤ l0CardMaxP) {t : Nat} (ht : t ≤ 3 * p) :
     l0CardDriftBound R t ≤ l0CardDeltaRMax R := by
   have ht24 : t ≤ 2 ^ 24 := by
-    unfold l0CardMaxLeafIt at ht; unfold l0CardMaxP at hpM; omega
+    unfold l0CardMaxP at hpM; omega
   have hpow := ratPow_one_add_u64_le_two_24 ht24
   have hnn : 0 ≤ 8 * u64 * R.M_r + 2 * eta64 := by
     have := Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 8 * u64) R.M_r_nonneg
     have := eta64_pos; grind
   have htR : (t : Rat) ≤ 4096 * (p : Rat) := by
-    have h1 : (t : Rat) ≤ ((l0CardMaxLeafIt * p : Nat) : Rat) := Rat.natCast_le_natCast.mpr ht
+    have h1 : (t : Rat) ≤ ((4096 * p : Nat) : Rat) := Rat.natCast_le_natCast.mpr (by omega)
     rw [Rat.natCast_mul] at h1; exact h1
   have hterm := Rat.mul_le_mul_of_nonneg_right htR hnn
   have hpowNN : 0 ≤ ratPow (1 + u64) t := ratPow_nonneg (by have := u64_pos; grind) t
   have hm := rat_mul_le_mul hpowNN (Rat.mul_nonneg Rat.natCast_nonneg hnn) hpow hterm
   unfold l0CardDriftBound l0CardDeltaRMax; grind
 
-theorem l0_card_regime_pow2_bounds {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+theorem l0LeafDeltaR0_le_driftBound {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) :
+    l0LeafDeltaR0 R ≤ l0CardDriftBound R (2 * p) := by
+  have hpowGe1 : 1 ≤ ratPow (1 + u64) (2 * p) := by
+    have h := ratPow_mono_of_ge_one (by have := u64_pos; grind : 1 ≤ 1 + u64) (Nat.zero_le (2 * p))
+    rwa [ratPow_zero] at h
+  have hnn : 0 ≤ ((2 * p : Nat) : Rat) * (8 * u64 * R.M_r + 2 * eta64) := by
+    have := Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 8 * u64) R.M_r_nonneg
+    have := eta64_pos
+    exact Rat.mul_nonneg Rat.natCast_nonneg (by grind)
+  have hm := Rat.mul_le_mul_of_nonneg_right hpowGe1 hnn
+  have hcast : ((2 * p : Nat) : Rat) = 2 * (p : Rat) := by simp [Rat.natCast_mul]
+  have hpmr : 0 ≤ (p : Rat) * u64 * R.M_r :=
+    Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)) R.M_r_nonneg
+  unfold l0LeafDeltaR0 l0CardDriftBound; rw [hcast] at hm; grind
+
+/-- Self-contained `p ≤ 16384` (`2^14`) power-of-two regime envelope (replaces
+`l0_regime_pow2_bounds`
+which capped `p ≤ 4096`). -/
+theorem l0_card_base_pow2_bounds {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     (hpM : p ≤ l0CardMaxP) :
-    R.M_r ≤ pow2Z 413 ∧
-    l0CardDeltaRMax R ≤ pow2Z 389 ∧
-    l0CardMrHat R ≤ pow2Z 414 ∧
+    R.M_r ≤ pow2Z 415 ∧
+    l0LeafDeltaR0 R ≤ pow2Z 379 ∧
+    l0LeafDeltaRMax R ≤ pow2Z 382 ∧
+    l0LeafMrHat R ≤ pow2Z 416 ∧
     (n : Rat) * ratSq R.M_X ≤ pow2Z 420 ∧
     R.c_max ≤ pow2Z 421 ∧
     R.δ_col ≤ pow2Z 389 ∧
-    R.M_g ≤ pow2Z 634 ∧
-    l0CardDeltaDot R + l0CardDeltaDrift R + R.δ_diag ≤ pow2Z 619 ∧
-    l0CardDeltaC R ≤ pow2Z 621 ∧
-    R.M_g + l0CardDeltaC R ≤ pow2Z 635 := by
-  have hL0 := l0_regime_pow2_bounds R (by exact hpM)
-  have ⟨hMr413, _, _, _, hnMX2_420, hcmax421, hδcol389, hMg634, _, _, _⟩ := hL0
+    R.M_g ≤ pow2Z 636 ∧
+    R.δ_diag ≤ pow2Z 607 := by
   have hn20 : (n : Rat) ≤ pow2Z 20 := maxDim_le_pow2Z20 R.hDims.2.1
-  have hp12 : (p : Rat) ≤ pow2Z 12 := maxP_le_pow2Z12 (by exact hpM)
+  have hp14 : (p : Rat) ≤ pow2Z 14 := cardMaxP_le_pow2Z14 hpM
+  have hMx2 : ratSq R.M_X ≤ pow2Z 400 :=
+    pow2Z_mul_le R.hMX R.hMX R.hNoOverflow.1 R.hNoOverflow.1 (c := 400) (by omega)
+  have hnMx2 : (n : Rat) * ratSq R.M_X ≤ pow2Z 420 :=
+    pow2Z_mul_le Rat.natCast_nonneg (ratSq_nonneg _) hn20 hMx2 (c := 420) (by omega)
+  have hcmax421 : R.c_max ≤ pow2Z 421 := by
+    unfold BwenBoxRegime.c_max
+    exact pow2Z_sum_le hnMx2 R.hNoOverflow.2.2.2.2.1 (k := 420) (c := 421)
+      (by omega) (by omega) (by omega)
+  have hMxMb : R.M_X * R.M_β ≤ pow2Z 400 :=
+    pow2Z_mul_le R.hMX R.hMβ R.hNoOverflow.1 R.hNoOverflow.2.2.1 (c := 400) (by omega)
+  have hpMxMb : (p : Rat) * R.M_X * R.M_β ≤ pow2Z 414 := by
+    have h := pow2Z_mul_le Rat.natCast_nonneg (Rat.mul_nonneg R.hMX R.hMβ) hp14 hMxMb
+      (c := 414) (by omega)
+    grind
+  have hMr415 : R.M_r ≤ pow2Z 415 := by
+    unfold BwenBoxRegime.M_r
+    exact pow2Z_sum_le R.hNoOverflow.2.1 hpMxMb (k := 414) (c := 415) (by omega) (by omega)
+      (by omega)
+  have hpu : (p : Rat) * u64 ≤ pow2Z (-39) :=
+    pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt u64_pos) hp14 u64_le_pow2Z (c := -39) (by omega)
+  have hpuMr : (p : Rat) * u64 * R.M_r ≤ pow2Z 376 :=
+    pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)) R.M_r_nonneg hpu hMr415
+      (c := 376) (by omega)
+  have hpeta : (p : Rat) * eta64 ≤ pow2Z (-1061) :=
+    pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt eta64_pos) hp14 eta64_le_pow2Z
+      (c := -1061) (by omega)
+  have hδr0 : l0LeafDeltaR0 R ≤ pow2Z 379 := by
+    unfold l0LeafDeltaR0
+    have h1 : 4 * (p : Rat) * u64 * R.M_r ≤ pow2Z 378 := by
+      have hm := pow2Z_mul_le (by decide : (0 : Rat) ≤ 4)
+        (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)) R.M_r_nonneg)
+        (by rw [← pow2Z_2_eq]; exact Rat.le_refl) hpuMr (c := 378) (by omega)
+      grind
+    have h2 : 4 * (p : Rat) * eta64 ≤ pow2Z (-1059) := by
+      have hm := pow2Z_mul_le (by decide : (0 : Rat) ≤ 4)
+        (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt eta64_pos))
+        (by rw [← pow2Z_2_eq]; exact Rat.le_refl) hpeta (c := -1059) (by omega)
+      grind
+    exact pow2Z_sum_le h1 h2 (k := 378) (c := 379) (by omega) (by omega) (by omega)
+  have hδrMax : l0LeafDeltaRMax R ≤ pow2Z 382 := by
+    unfold l0LeafDeltaRMax
+    have h24 : (24 : Rat) ≤ pow2Z 5 := by rw [pow2Z_5_eq]; grind
+    have h12 : (12 : Rat) ≤ pow2Z 4 := by rw [pow2Z_4_eq]; grind
+    have h1 : 24 * (p : Rat) * u64 * R.M_r ≤ pow2Z 381 := by
+      have hm := pow2Z_mul_le (by decide : (0 : Rat) ≤ 24)
+        (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)) R.M_r_nonneg)
+        h24 hpuMr (c := 381) (by omega)
+      grind
+    have h2 : 12 * (p : Rat) * eta64 ≤ pow2Z (-1057) := by
+      have hm := pow2Z_mul_le (by decide : (0 : Rat) ≤ 12)
+        (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt eta64_pos))
+        h12 hpeta (c := -1057) (by omega)
+      grind
+    exact pow2Z_sum_le h1 h2 (k := 381) (c := 382) (by omega) (by omega) (by omega)
+  have hMrHat416 : l0LeafMrHat R ≤ pow2Z 416 := by
+    unfold l0LeafMrHat
+    exact pow2Z_sum_le hMr415 hδrMax (k := 415) (c := 416) (by omega) (by omega) (by omega)
   have hn2 : (n : Rat) * (n : Rat) ≤ pow2Z 40 :=
     pow2Z_mul_le Rat.natCast_nonneg Rat.natCast_nonneg hn20 hn20 (c := 40) (by omega)
-  have hpu : (p : Rat) * u64 ≤ pow2Z (-41) :=
-    pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt u64_pos) hp12 u64_le_pow2Z (c := -41) (by omega)
-  have hpuMr : (p : Rat) * u64 * R.M_r ≤ pow2Z 372 :=
-    pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)) R.M_r_nonneg hpu hMr413
-      (c := 372) (by omega)
+  have hδcol389 : R.δ_col ≤ pow2Z 389 := by
+    unfold BwenBoxRegime.δ_col
+    have h1 := pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt u64_pos) hn20 u64_le_pow2Z
+      (c := -33) (by omega)
+    have h2 := pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos))
+      (Rat.mul_nonneg Rat.natCast_nonneg (ratSq_nonneg _)) h1 hnMx2 (c := 387) (by omega)
+    have h3 := pow2Z_two_mul_le h2 (c := 388) (by omega)
+    have h3' : 2 * (n : Rat) * (n : Rat) * u64 * ratSq R.M_X ≤ pow2Z 388 := by grind
+    have h4 : 2 * (n : Rat) * eta64 ≤ pow2Z (-1054) := by
+      have ha := pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt eta64_pos) hn20 eta64_le_pow2Z
+        (c := -1055) (by omega)
+      have hb := pow2Z_two_mul_le ha (c := -1054) (by omega); grind
+    exact pow2Z_sum_le h3' h4 (k := 388) (c := 389) (by omega) (by omega) (by omega)
+  have hMg636 : R.M_g ≤ pow2Z 636 := by
+    unfold BwenBoxRegime.M_g
+    have h1 := pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg (ratSq_nonneg _)) R.hMβ
+      hnMx2 R.hNoOverflow.2.2.1 (c := 620) (by omega)
+    have h2a := pow2Z_mul_le Rat.natCast_nonneg R.hMX hn20 R.hNoOverflow.1 (c := 220) (by omega)
+    have h2 := pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg R.hMX) R.M_r_nonneg
+      h2a hMr415 (c := 635) (by omega)
+    exact pow2Z_sum_le h1 h2 (k := 635) (c := 636) (by omega) (by omega) (by omega)
+  have hδdiag607 : R.δ_diag ≤ pow2Z 607 := by
+    unfold BwenBoxRegime.δ_diag
+    have h1u : 1 + u64 ≤ 2 := by have := u64_le_half; grind
+    have h1 := Rat.mul_le_mul_of_nonneg_right h1u R.δ_col_nonneg
+    have h1' := Rat.le_trans h1 (pow2Z_two_mul_le hδcol389 (c := 390) (by omega))
+    have h2 := pow2Z_mul_le (Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 1 + u64)
+      R.δ_col_nonneg) R.hMβ h1' R.hNoOverflow.2.2.1 (c := 590) (by omega)
+    have h3a := pow2Z_mul_le (Rat.le_of_lt u64_pos)
+      (Rat.mul_nonneg Rat.natCast_nonneg (ratSq_nonneg _)) u64_le_pow2Z hnMx2 (c := 367) (by omega)
+    have h3 := pow2Z_mul_le (Rat.mul_nonneg (Rat.le_of_lt u64_pos)
+      (Rat.mul_nonneg Rat.natCast_nonneg (ratSq_nonneg _))) R.hMβ h3a R.hNoOverflow.2.2.1
+      (c := 567) (by omega)
+    have h3' : u64 * (n : Rat) * ratSq R.M_X * R.M_β ≤ pow2Z 567 := by grind
+    have h4 := pow2Z_sum_le h2 h3' (k := 590) (c := 591) (by omega) (by omega) (by omega)
+    exact pow2Z_sum_le h4 eta64_le_pow2Z (k := 591) (c := 607) (by omega) (by omega) (by omega)
+  exact ⟨hMr415, hδr0, hδrMax, hMrHat416, hnMx2, hcmax421, hδcol389, hMg636, hδdiag607⟩
+
+theorem l0_card_regime_pow2_bounds {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (hpM : p ≤ l0CardMaxP) :
+    R.M_r ≤ pow2Z 415 ∧
+    l0CardDeltaRMax R ≤ pow2Z 393 ∧
+    l0CardMrHat R ≤ pow2Z 416 ∧
+    (n : Rat) * ratSq R.M_X ≤ pow2Z 420 ∧
+    R.c_max ≤ pow2Z 421 ∧
+    R.δ_col ≤ pow2Z 389 ∧
+    R.M_g ≤ pow2Z 636 ∧
+    l0CardDeltaDot R + l0CardDeltaDrift R + R.δ_diag ≤ pow2Z 623 ∧
+    l0CardDeltaC R ≤ pow2Z 625 ∧
+    R.M_g + l0CardDeltaC R ≤ pow2Z 637 := by
+  have ⟨hMr415, _, _, _, hnMX2_420, hcmax421, hδcol389, hMg636, hδdiag⟩ :=
+    l0_card_base_pow2_bounds R hpM
+  have hn20 : (n : Rat) ≤ pow2Z 20 := maxDim_le_pow2Z20 R.hDims.2.1
+  have hp14 : (p : Rat) ≤ pow2Z 14 := cardMaxP_le_pow2Z14 hpM
+  have hn2 : (n : Rat) * (n : Rat) ≤ pow2Z 40 :=
+    pow2Z_mul_le Rat.natCast_nonneg Rat.natCast_nonneg hn20 hn20 (c := 40) (by omega)
+  have hpu : (p : Rat) * u64 ≤ pow2Z (-39) :=
+    pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt u64_pos) hp14 u64_le_pow2Z (c := -39) (by omega)
+  have hpuMr : (p : Rat) * u64 * R.M_r ≤ pow2Z 376 :=
+    pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)) R.M_r_nonneg hpu hMr415
+      (c := 376) (by omega)
   have h65536 : (65536 : Rat) = pow2Z 16 := by
     change _ = pow2Z ((16 : Nat) : Int); rw [pow2Z_ofNat_eq 16]; decide
   have h16384 : (16384 : Rat) = pow2Z 14 := by
     change _ = pow2Z ((14 : Nat) : Int); rw [pow2Z_ofNat_eq 14]; decide
-  have hδrm389 : l0CardDeltaRMax R ≤ pow2Z 389 := by
+  have hδrm393 : l0CardDeltaRMax R ≤ pow2Z 393 := by
     unfold l0CardDeltaRMax
-    have h1 : 65536 * (p : Rat) * u64 * R.M_r ≤ pow2Z 388 := by
+    have h1 : 65536 * (p : Rat) * u64 * R.M_r ≤ pow2Z 392 := by
       have hm := pow2Z_mul_le (by decide : (0 : Rat) ≤ 65536)
         (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)) R.M_r_nonneg)
-        (by rw [h65536]; exact Rat.le_refl) hpuMr (c := 388) (by omega)
+        (by rw [h65536]; exact Rat.le_refl) hpuMr (c := 392) (by omega)
       grind
-    have h2 : 16384 * (p : Rat) * eta64 ≤ pow2Z (-1049) := by
-      have hpeta := pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt eta64_pos) hp12 eta64_le_pow2Z
-        (c := -1063) (by omega)
+    have h2 : 16384 * (p : Rat) * eta64 ≤ pow2Z (-1047) := by
+      have hpeta := pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt eta64_pos) hp14 eta64_le_pow2Z
+        (c := -1061) (by omega)
       have hm := pow2Z_mul_le (by decide : (0 : Rat) ≤ 16384)
         (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt eta64_pos))
-        (by rw [h16384]; exact Rat.le_refl) hpeta (c := -1049) (by omega)
+        (by rw [h16384]; exact Rat.le_refl) hpeta (c := -1047) (by omega)
       grind
-    exact pow2Z_sum_le h1 h2 (k := 388) (c := 389) (by omega) (by omega) (by omega)
-  have hMrHat414 : l0CardMrHat R ≤ pow2Z 414 := by
+    exact pow2Z_sum_le h1 h2 (k := 392) (c := 393) (by omega) (by omega) (by omega)
+  have hMrHat416 : l0CardMrHat R ≤ pow2Z 416 := by
     unfold l0CardMrHat
-    exact pow2Z_sum_le hMr413 hδrm389 (k := 413) (c := 414) (by omega) (by omega) (by omega)
+    exact pow2Z_sum_le hMr415 hδrm393 (k := 415) (c := 416) (by omega) (by omega) (by omega)
   have hmrhNN : 0 ≤ l0CardMrHat R := by
     unfold l0CardMrHat l0CardDeltaRMax
     have h1 := Rat.mul_nonneg (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind :
@@ -244,22 +378,22 @@ theorem l0_card_regime_pow2_bounds {n p : Nat} {B : BwenProblem n p} (R : BwenBo
     have h2 := Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind :
       0 ≤ 16384 * (p : Rat)) (Rat.le_of_lt eta64_pos)
     have := R.M_r_nonneg; grind
-  have hδdot : l0CardDeltaDot R ≤ pow2Z 603 := by
+  have hδdot : l0CardDeltaDot R ≤ pow2Z 605 := by
     unfold l0CardDeltaDot
     have h1 := pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg Rat.natCast_nonneg)
       (Rat.le_of_lt u64_pos) hn2 u64_le_pow2Z (c := -13) (by omega)
     have h2 := pow2Z_mul_le (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg Rat.natCast_nonneg)
       (Rat.le_of_lt u64_pos)) R.hMX h1 R.hNoOverflow.1 (c := 187) (by omega)
     have h3 := pow2Z_mul_le (Rat.mul_nonneg (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg
-      Rat.natCast_nonneg) (Rat.le_of_lt u64_pos)) R.hMX) hmrhNN h2 hMrHat414 (c := 601) (by omega)
-    have h4 := pow2Z_two_mul_le h3 (c := 602) (by omega)
+      Rat.natCast_nonneg) (Rat.le_of_lt u64_pos)) R.hMX) hmrhNN h2 hMrHat416 (c := 603) (by omega)
+    have h4 := pow2Z_two_mul_le h3 (c := 604) (by omega)
     have h5 : 2 * (n : Rat) * eta64 ≤ pow2Z (-1054) := by
       have ha := pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt eta64_pos) hn20 eta64_le_pow2Z
         (c := -1055) (by omega)
       have hb := pow2Z_two_mul_le ha (c := -1054) (by omega); grind
-    have h4' : 2 * (n : Rat) * (n : Rat) * u64 * R.M_X * l0CardMrHat R ≤ pow2Z 602 := by grind
-    exact pow2Z_sum_le h4' h5 (k := 602) (c := 603) (by omega) (by omega) (by omega)
-  have hδdrift : l0CardDeltaDrift R ≤ pow2Z 609 := by
+    have h4' : 2 * (n : Rat) * (n : Rat) * u64 * R.M_X * l0CardMrHat R ≤ pow2Z 604 := by grind
+    exact pow2Z_sum_le h4' h5 (k := 604) (c := 605) (by omega) (by omega) (by omega)
+  have hδdrift : l0CardDeltaDrift R ≤ pow2Z 613 := by
     unfold l0CardDeltaDrift
     have h1 := pow2Z_mul_le Rat.natCast_nonneg R.hMX hn20 R.hNoOverflow.1 (c := 220) (by omega)
     have hδnn : 0 ≤ l0CardDeltaRMax R := by
@@ -268,29 +402,12 @@ theorem l0_card_regime_pow2_bounds {n p : Nat} {B : BwenProblem n p} (R : BwenBo
         0 ≤ 65536 * (p : Rat)) (Rat.le_of_lt u64_pos)) R.M_r_nonneg
       have hb := Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind :
         0 ≤ 16384 * (p : Rat)) (Rat.le_of_lt eta64_pos); grind
-    exact pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg R.hMX) hδnn h1 hδrm389
-      (c := 609) (by omega)
-  have hδdiag : R.δ_diag ≤ pow2Z 607 := by
-    have hsum := hL0.2.2.2.2.2.2.2.2.1
-    have hdNN : 0 ≤ l0LeafDeltaDot R := by
-      unfold l0LeafDeltaDot
-      have h1 := Rat.mul_nonneg (Rat.mul_nonneg (Rat.mul_nonneg (Rat.mul_nonneg
-        (by have := Rat.natCast_nonneg (a := n); grind : 0 ≤ 2 * (n : Rat))
-        (Rat.natCast_nonneg (a := n))) (Rat.le_of_lt u64_pos)) R.hMX) (l0LeafMrHat_nonneg R)
-      have h2 := Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); grind : 0 ≤ 2 * (n : Rat))
-        (Rat.le_of_lt eta64_pos); grind
-    have hdrNN : 0 ≤ l0LeafDeltaDrift R := by
-      unfold l0LeafDeltaDrift l0LeafDeltaRMax
-      have ha := Rat.mul_nonneg (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind :
-        0 ≤ 24 * (p : Rat)) (Rat.le_of_lt u64_pos)) R.M_r_nonneg
-      have hb := Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind :
-        0 ≤ 12 * (p : Rat)) (Rat.le_of_lt eta64_pos)
-      exact Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg R.hMX) (by grind)
-    grind
-  have hsum619 : l0CardDeltaDot R + l0CardDeltaDrift R + R.δ_diag ≤ pow2Z 619 := by
-    have h1 := pow2Z_sum_le hδdot hδdrift (k := 609) (c := 610) (by omega) (by omega) (by omega)
-    exact pow2Z_sum_le h1 hδdiag (k := 610) (c := 619) (by omega) (by omega) (by omega)
-  have hδc621 : l0CardDeltaC R ≤ pow2Z 621 := by
+    exact pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg R.hMX) hδnn h1 hδrm393
+      (c := 613) (by omega)
+  have hsum623 : l0CardDeltaDot R + l0CardDeltaDrift R + R.δ_diag ≤ pow2Z 623 := by
+    have h1 := pow2Z_sum_le hδdot hδdrift (k := 613) (c := 614) (by omega) (by omega) (by omega)
+    exact pow2Z_sum_le h1 hδdiag (k := 614) (c := 623) (by omega) (by omega) (by omega)
+  have hδc625 : l0CardDeltaC R ≤ pow2Z 625 := by
     unfold l0CardDeltaC
     have h1u : 1 + u64 ≤ 2 := by have := u64_le_half; grind
     have hsumNN : 0 ≤ l0CardDeltaDot R + l0CardDeltaDrift R + R.δ_diag := by
@@ -317,20 +434,20 @@ theorem l0_card_regime_pow2_bounds {n p : Nat} {B : BwenProblem n p} (R : BwenBo
         have := eta64_pos; grind
       grind
     have h1 := Rat.mul_le_mul_of_nonneg_right h1u hsumNN
-    have h1' := Rat.le_trans h1 (pow2Z_two_mul_le hsum619 (c := 620) (by omega))
-    have h2 := pow2Z_mul_le (Rat.le_of_lt u64_pos) R.M_g_nonneg u64_le_pow2Z hMg634
-      (c := 581) (by omega)
-    exact pow2Z_sum_le h1' h2 (k := 620) (c := 621) (by omega) (by omega) (by omega)
-  have hMgdc635 : R.M_g + l0CardDeltaC R ≤ pow2Z 635 :=
-    pow2Z_sum_le hMg634 hδc621 (k := 634) (c := 635) (by omega) (by omega) (by omega)
-  exact ⟨hMr413, hδrm389, hMrHat414, hnMX2_420, hcmax421, hδcol389, hMg634,
-    hsum619, hδc621, hMgdc635⟩
+    have h1' := Rat.le_trans h1 (pow2Z_two_mul_le hsum623 (c := 624) (by omega))
+    have h2 := pow2Z_mul_le (Rat.le_of_lt u64_pos) R.M_g_nonneg u64_le_pow2Z hMg636
+      (c := 583) (by omega)
+    exact pow2Z_sum_le h1' h2 (k := 624) (c := 625) (by omega) (by omega) (by omega)
+  have hMgdc637 : R.M_g + l0CardDeltaC R ≤ pow2Z 637 :=
+    pow2Z_sum_le hMg636 hδc625 (k := 636) (c := 637) (by omega) (by omega) (by omega)
+  exact ⟨hMr415, hδrm393, hMrHat416, hnMX2_420, hcmax421, hδcol389, hMg636,
+    hsum623, hδc625, hMgdc637⟩
 
 /-! ## 2. Multi-Sweep Coordinate Step (`curv`, `g`, `prox`, `delta`, `ad`) & Residual Update -/
 
 theorem l0_card_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     (hpM : p ≤ l0CardMaxP) (hρPos : 0 < R.ρMin) (hcMinEq : R.cMin = R.ρMin)
-    {t : Nat} (ht : t ≤ l0CardMaxLeafIt * p)
+    {t : Nat} (ht : t ≤ 3 * p)
     {β : RVec p} {rVec : RVec n} (j : Fin p)
     (hβBox : B.BoxFeas β)
     (hrDrift : ∀ i : Fin n, (rVec i - B.res β i).abs ≤ l0CardDriftBound R t)
@@ -534,7 +651,7 @@ theorem l0_card_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBox
     rw [hgEq]
     refine f64IsFinite_of_nearestOrOverflow_lt hgNO ?_
     exact pow2Z_le_lt_maxFinP
-      (Rat.le_trans hgSumAbs (pow2Z_sum_le hMg634 hsum619 (k := 634) (c := 635)
+      (Rat.le_trans hgSumAbs (pow2Z_sum_le hMg634 hsum619 (k := 636) (c := 637)
         (by omega) (by omega) (by omega))) (by omega)
   have hgRelErr := fadd_exact_subnormal_relErr hx2bF hxrF (hgEq ▸ hgF)
   rw [← hgEq] at hgRelErr
@@ -558,7 +675,7 @@ theorem l0_card_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBox
     have h2 : pow2Z (-200) = 2 * pow2Z (-201) := by rw [← pow2Z_add_one]; rfl
     grind
   have hdivFinOf : ∀ (numW : BitVec 64), f64IsFinite numW = true →
-      (f64ValRat numW).abs ≤ pow2Z 636 → f64IsFinite (f64Div numW curvW) = true :=
+      (f64ValRat numW).abs ≤ pow2Z 638 → f64IsFinite (f64Div numW curvW) = true :=
     fun numW hnumF hnumAbs => by
       have ⟨_, hdNO⟩ := fdiv_nearestOrOverflow hnumF hcurvF (by grind)
       refine f64IsFinite_of_nearestOrOverflow_lt hdNO ?_
@@ -577,8 +694,8 @@ theorem l0_card_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBox
         (rat_div_nonneg (by decide) hcurvPos) hnumAbs hinv
       have hdivEq : (f64ValRat numW).abs * (1 / f64ValRat curvW) =
           (f64ValRat numW).abs / f64ValRat curvW := by grind
-      have hpowEq : pow2Z 636 * (1 / pow2Z (-201)) = pow2Z 837 := by
-        have hp := pow2Z_add 837 (-201)
+      have hpowEq : pow2Z 638 * (1 / pow2Z (-201)) = pow2Z 839 := by
+        have hp := pow2Z_add 839 (-201)
         have hne : pow2Z (-201) ≠ 0 := by have := pow2Z_pos (-201); grind
         grind
       rw [hdivEq, hpowEq] at hmul; exact pow2Z_le_lt_maxFinP hmul (by omega)
@@ -601,7 +718,7 @@ theorem l0_card_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBox
         f64IsFinite_of_nearestOrOverflow_lt hnumNO
           (pow2Z_le_lt_maxFinP (Rat.le_trans hnumExAbs hMgdc635) (by omega))
       have hnumRelErr := fsub_exact_subnormal_relErr hgF hlpF hnumF
-      have hnumAbs636 : (f64ValRat (f64Sub gW lpW)).abs ≤ pow2Z 636 := by
+      have hnumAbs636 : (f64ValRat (f64Sub gW lpW)).abs ≤ pow2Z 638 := by
         have ht := rat_abs_add_le (f64ValRat (f64Sub gW lpW) - (f64ValRat gW - f64ValRat lpW))
           (f64ValRat gW - f64ValRat lpW)
         rw [show f64ValRat (f64Sub gW lpW) - (f64ValRat gW - f64ValRat lpW) +
@@ -609,7 +726,7 @@ theorem l0_card_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBox
         have h1u : 1 + u64 ≤ 2 := by have := u64_le_half; grind
         have := rat_mul_le_mul (by have := u64_pos; grind : 0 ≤ 1 + u64) (rat_abs_nonneg _)
           h1u (Rat.le_trans hnumExAbs hMgdc635)
-        have h636 : pow2Z 636 = 2 * pow2Z 635 := by rw [← pow2Z_add_one]; rfl
+        have h638 : pow2Z 638 = 2 * pow2Z 637 := by rw [← pow2Z_add_one]; rfl
         grind
       have ⟨hdNN, _⟩ := fdiv_nearestOrOverflow hnumF hcurvF (by grind)
       rw [hnumEq] at hdivRel
@@ -630,7 +747,7 @@ theorem l0_card_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBox
           f64IsFinite_of_nearestOrOverflow_lt hnumNO
             (pow2Z_le_lt_maxFinP (Rat.le_trans hnumExAbs hMgdc635) (by omega))
         have hnumRelErr := fadd_exact_subnormal_relErr hgF hlnF hnumF
-        have hnumAbs636 : (f64ValRat (f64Add gW lnW)).abs ≤ pow2Z 636 := by
+        have hnumAbs636 : (f64ValRat (f64Add gW lnW)).abs ≤ pow2Z 638 := by
           have ht := rat_abs_add_le (f64ValRat (f64Add gW lnW) - (f64ValRat gW + f64ValRat lnW))
             (f64ValRat gW + f64ValRat lnW)
           rw [show f64ValRat (f64Add gW lnW) - (f64ValRat gW + f64ValRat lnW) +
@@ -638,7 +755,7 @@ theorem l0_card_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBox
           have h1u : 1 + u64 ≤ 2 := by have := u64_le_half; grind
           have := rat_mul_le_mul (by have := u64_pos; grind : 0 ≤ 1 + u64) (rat_abs_nonneg _)
             h1u (Rat.le_trans hnumExAbs hMgdc635)
-          have h636 : pow2Z 636 = 2 * pow2Z 635 := by rw [← pow2Z_add_one]; rfl
+          have h638 : pow2Z 638 = 2 * pow2Z 637 := by rw [← pow2Z_add_one]; rfl
           grind
         have ⟨hdNN, _⟩ := fdiv_nearestOrOverflow hnumF hcurvF (by grind)
         rw [hnumEq] at hdivRel
@@ -744,7 +861,7 @@ theorem l0_card_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBox
 
 /-- Non-FMA residual ADD-update step `prod = delta * xj[i]; rNew = r[i] + prod`. -/
 theorem l0_card_res_add_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
-    (hpM : p ≤ l0CardMaxP) {t : Nat} (ht : t ≤ l0CardMaxLeafIt * p)
+    (hpM : p ≤ l0CardMaxP) {t : Nat} (ht : t ≤ 3 * p)
     {β : RVec p} (j : Fin p) (i : Fin n) (hβBox : B.BoxFeas β)
     {boldW bnewW deltaW xW rW prodW rNewW : BitVec 64}
     (hboldF : f64IsFinite boldW = true) (hboldV : f64ValRat boldW = β j)
@@ -845,10 +962,10 @@ theorem l0_card_res_add_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegim
       have hδrmNN : 0 ≤ l0CardDeltaRMax R :=
         Rat.le_trans (Rat.le_trans (rat_abs_nonneg _) hrDrift) hδLe
       unfold l0CardMrHat; have := R.M_r_nonneg; grind
-    have h415 := pow2Z_two_mul_le hMrHat414 (c := 415) (by omega)
+    have h417 := pow2Z_two_mul_le hMrHat414 (c := 417) (by omega)
     exact pow2Z_le_lt_maxFinP
-      (Rat.le_trans hmidAbs (pow2Z_sum_le (Rat.le_trans hMr2 h415) eta64_le_pow2Z
-        (k := 415) (c := 416) (by omega) (by omega) (by omega))) (by omega)
+      (Rat.le_trans hmidAbs (pow2Z_sum_le (Rat.le_trans hMr2 h417) eta64_le_pow2Z
+        (k := 417) (c := 418) (by omega) (by omega) (by omega))) (by omega)
   have hrAddRel := fadd_exact_subnormal_relErr hrF hpF (hrNewEq ▸ hrNewF)
   rw [← hrNewEq] at hrAddRel
   refine ⟨hpF, hrNewF, ?_⟩
@@ -983,7 +1100,274 @@ theorem l0_card_cycle_contraction {n p : Nat} {B : BwenProblem n p} (R : BwenBox
   unfold bwenCycleFactorQ l0CardECyc bwenCycleRatioC
   dsimp only [β', w, c] at hcon hEcycLe ⊢; grind
 
+/-! ## 3. Nonzero-Count RN-Even Refresh Lemmas (`p ≤ 16384` & Support-`K` Tight!) -/
+
+private theorem card_ratPow_ge_one (k : Nat) : 1 ≤ ratPow (1 + u64) k := by
+  have h := ratPow_mono_of_ge_one (by have := u64_pos; grind : 1 ≤ 1 + u64) (Nat.zero_le k)
+  rwa [ratPow_zero] at h
+
+private theorem card_ratPow_sub_one_ge_u64 {k : Nat} (hk : 1 ≤ k) :
+    u64 ≤ ratPow (1 + u64) k - 1 := by
+  obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+  have h1 := card_ratPow_ge_one k'
+  rw [ratPow_succ]
+  have := Rat.mul_le_mul_of_nonneg_left h1 (by have := u64_pos; grind : 0 ≤ 1 + u64); grind
+
+private theorem card_rangeSum_abs_le {p : Nat} (m : Nat) (f : Fin p → Rat) :
+    (rangeSum 0 m f).abs ≤ rangeSum 0 m (fun k => (f k).abs) := by
+  unfold rangeSum
+  refine Rat.le_trans (finSum_abs_le _) (finSum_le fun k => ?_)
+  split; exact Rat.le_refl; decide
+
+theorem card_refresh_step {p j cnt : Nat} {yi Mr : Rat} {xRow β : RVec p}
+    (hj : j < p) (hcntLe : cnt ≤ j) (hpM : p ≤ l0CardMaxP) (_hMrNN : 0 ≤ Mr)
+    (hMr421 : Mr ≤ pow2Z 421)
+    (hA1Le : yi.abs + rangeSum 0 (j + 1) (fun k => (xRow k * β k).abs) ≤ Mr)
+    {s xW bW prod s' : BitVec 64}
+    (hsF : f64IsFinite s = true)
+    (hsErr : (f64ValRat s - (yi - rangeSum 0 j (fun k => xRow k * β k))).abs ≤
+      (ratPow (1 + u64) (cnt + 1) - 1) * (yi.abs + rangeSum 0 j (fun k => (xRow k * β k).abs)) +
+        (cnt : Rat) * ratPow (1 + u64) cnt * eta64)
+    (hxF : f64IsFinite xW = true) (hxV : f64ValRat xW = xRow ⟨j, hj⟩)
+    (hbF : f64IsFinite bW = true) (hbV : f64ValRat bW = β ⟨j, hj⟩)
+    (hpRel : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d xW) (unpackFloat .d bW)) prod)
+    (hsRel : floatResultRel .d (UnpackedFloat.sub .binary64
+      (unpackFloat .d s) (unpackFloat .d prod)) s') :
+    f64IsFinite prod = true ∧ f64IsFinite s' = true ∧
+    (f64ValRat s' - (yi - rangeSum 0 (j + 1) (fun k => xRow k * β k))).abs ≤
+      (ratPow (1 + u64) (cnt + 2) - 1) *
+        (yi.abs + rangeSum 0 (j + 1) (fun k => (xRow k * β k).abs)) +
+        ((cnt + 1 : Nat) : Rat) * ratPow (1 + u64) (cnt + 1) * eta64 := by
+  let S0 := rangeSum 0 j (fun k => xRow k * β k)
+  let A0 := yi.abs + rangeSum 0 j (fun k => (xRow k * β k).abs)
+  let S1 := rangeSum 0 (j + 1) (fun k => xRow k * β k)
+  let A1 := yi.abs + rangeSum 0 (j + 1) (fun k => (xRow k * β k).abs)
+  have hSstep : S1 = S0 + xRow ⟨j, hj⟩ * β ⟨j, hj⟩ := rangeSum_step (Nat.zero_le _) hj _
+  have hAstep : A1 = A0 + (xRow ⟨j, hj⟩ * β ⟨j, hj⟩).abs := by
+    dsimp only [A1, A0]; rw [rangeSum_step (Nat.zero_le _) hj]; grind
+  have hA0nn : 0 ≤ A0 := by
+    dsimp only [A0]; unfold rangeSum
+    have := rat_abs_nonneg yi
+    have := finSum_nonneg (fun k : Fin p => show 0 ≤ (if 0 ≤ k.val ∧ k.val < j then
+      (xRow k * β k).abs else 0) by split; exact rat_abs_nonneg _; exact Rat.le_refl)
+    grind
+  have hA1nn : 0 ≤ A1 := by rw [hAstep]; have := rat_abs_nonneg (xRow ⟨j, hj⟩ * β ⟨j, hj⟩); grind
+  have htermLe : (xRow ⟨j, hj⟩ * β ⟨j, hj⟩).abs ≤ Mr := by grind
+  have ⟨hpNN, hpNO⟩ := fmul_nearestOrOverflow hxF hbF
+  have hpEq : prod = f64Mul xW bW := floatResultRel_eq_pack_of_res_not_nan hpRel hpNN
+  have hpF : f64IsFinite prod = true := by
+    rw [hpEq]; refine f64IsFinite_of_nearestOrOverflow_lt hpNO ?_
+    rw [hxV, hbV]; exact pow2Z_le_lt_maxFinP (Rat.le_trans htermLe hMr421) (by omega)
+  have hpMix : MixedRnErr u64 eta64 (xRow ⟨j, hj⟩ * β ⟨j, hj⟩) (f64ValRat prod) := by
+    rw [hpEq, ← hxV, ← hbV]; exact fmul_mixedRnErr hxF hbF (hpEq ▸ hpF)
+  unfold MixedRnErr at hpMix
+  have hc1Le : cnt + 1 ≤ 2 ^ 21 := by unfold l0CardMaxP at hpM; omega
+  have hpow1Le2 : ratPow (1 + u64) (cnt + 1) ≤ 2 := ratPow_one_add_u64_le_two hc1Le
+  have hpowLe2 : ratPow (1 + u64) cnt ≤ 2 := ratPow_one_add_u64_le_two (by omega)
+  have hpowGe1 : 1 ≤ ratPow (1 + u64) cnt := card_ratPow_ge_one cnt
+  have huLe : u64 ≤ ratPow (1 + u64) (cnt + 1) - 1 :=
+    card_ratPow_sub_one_ge_u64 (by omega)
+  have hmidErr : (f64ValRat s - f64ValRat prod - (yi - S1)).abs ≤
+      (ratPow (1 + u64) (cnt + 1) - 1) * A1 + ((cnt : Rat) * ratPow (1 + u64) cnt + 1) * eta64 := by
+    have htri := rat_abs_add_le (f64ValRat s - (yi - S0))
+      (-(f64ValRat prod - xRow ⟨j, hj⟩ * β ⟨j, hj⟩))
+    rw [rat_abs_neg, show f64ValRat s - (yi - S0) + -(f64ValRat prod - xRow ⟨j, hj⟩ * β ⟨j, hj⟩) =
+      f64ValRat s - f64ValRat prod - (yi - S1) by rw [hSstep]; grind] at htri
+    have hmul := Rat.mul_le_mul_of_nonneg_right huLe (rat_abs_nonneg (xRow ⟨j, hj⟩ * β ⟨j, hj⟩))
+    rw [hAstep]; grind
+  have hmidAbs : (f64ValRat s - f64ValRat prod).abs ≤
+      ratPow (1 + u64) (cnt + 1) * A1 + ((cnt : Rat) * ratPow (1 + u64) cnt + 1) * eta64 := by
+    have htri := rat_abs_add_le (f64ValRat s - f64ValRat prod - (yi - S1)) (yi - S1)
+    rw [show f64ValRat s - f64ValRat prod - (yi - S1) + (yi - S1) =
+      f64ValRat s - f64ValRat prod by grind] at htri
+    have hExAbs : (yi - S1).abs ≤ A1 := by
+      have ht2 := rat_abs_add_le yi (-S1)
+      rw [rat_abs_neg, show yi + -S1 = yi - S1 by grind] at ht2
+      have hS1a := card_rangeSum_abs_le (j + 1) (fun k => xRow k * β k)
+      dsimp only [S1, A1] at ht2 hS1a ⊢; grind
+    grind
+  have hc14 : (cnt : Rat) ≤ pow2Z 14 := cardMaxP_le_pow2Z14 (by omega)
+  have hcEta : ((cnt : Rat) * ratPow (1 + u64) cnt + 1) * eta64 ≤ pow2Z (-1058) := by
+    have h1 : (cnt : Rat) * ratPow (1 + u64) cnt ≤ 2 * pow2Z 14 := by
+      have := rat_mul_le_mul Rat.natCast_nonneg (by grind) hc14 hpowLe2; grind
+    have h2 : (cnt : Rat) * ratPow (1 + u64) cnt + 1 ≤ pow2Z 16 := by
+      have h15 : 2 * pow2Z 14 = pow2Z 15 := by rw [← pow2Z_add_one]; rfl
+      have h1le : (1 : Rat) ≤ pow2Z 15 := pow2Z_zero ▸ pow2Z_le_of_le (by omega)
+      have h16 : pow2Z 16 = 2 * pow2Z 15 := by rw [← pow2Z_add_one]; rfl
+      grind
+    have hnn : 0 ≤ (cnt : Rat) * ratPow (1 + u64) cnt + 1 := by
+      have := Rat.mul_nonneg (Rat.natCast_nonneg (a := cnt)) (by grind : 0 ≤ ratPow (1 + u64) cnt)
+      grind
+    exact pow2Z_mul_le hnn (Rat.le_of_lt eta64_pos) h2 eta64_le_pow2Z (c := -1058) (by omega)
+  have ⟨hs'NN, hs'NO⟩ := fsub_nearestOrOverflow hsF hpF
+  have hs'Eq : s' = f64Sub s prod := floatResultRel_eq_pack_of_res_not_nan hsRel hs'NN
+  have hs'F : f64IsFinite s' = true := by
+    rw [hs'Eq]; refine f64IsFinite_of_nearestOrOverflow_lt hs'NO ?_
+    have h1 : ratPow (1 + u64) (cnt + 1) * A1 ≤ pow2Z 422 := by
+      have := rat_mul_le_mul (by have := card_ratPow_ge_one (cnt + 1); grind) hA1nn
+        hpow1Le2 (Rat.le_trans hA1Le hMr421)
+      have h422 : pow2Z 422 = 2 * pow2Z 421 := by rw [← pow2Z_add_one]; rfl
+      grind
+    exact pow2Z_le_lt_maxFinP
+      (Rat.le_trans hmidAbs (pow2Z_sum_le h1 hcEta (k := 422) (c := 423)
+        (by omega) (by omega) (by omega))) (by omega)
+  have hsubRel : (f64ValRat s' - (f64ValRat s - f64ValRat prod)).abs ≤
+      u64 * (f64ValRat s - f64ValRat prod).abs := by
+    rw [hs'Eq]; exact fsub_exact_subnormal_relErr hsF hpF (hs'Eq ▸ hs'F)
+  refine ⟨hpF, hs'F, ?_⟩
+  change (f64ValRat s' - (yi - S1)).abs ≤ (ratPow (1 + u64) (cnt + 2) - 1) * A1 +
+    ((cnt + 1 : Nat) : Rat) * ratPow (1 + u64) (cnt + 1) * eta64
+  have htri := rat_abs_add_le (f64ValRat s' - (f64ValRat s - f64ValRat prod))
+    (f64ValRat s - f64ValRat prod - (yi - S1))
+  rw [show f64ValRat s' - (f64ValRat s - f64ValRat prod) +
+    (f64ValRat s - f64ValRat prod - (yi - S1)) = f64ValRat s' - (yi - S1) by grind] at htri
+  have hm := Rat.mul_le_mul_of_nonneg_left hmidAbs (Rat.le_of_lt u64_pos)
+  have hcast : ((cnt + 1 : Nat) : Rat) = (cnt : Rat) + 1 := by simp [Rat.natCast_add]
+  have h1le : (cnt : Rat) * ratPow (1 + u64) cnt + 1 ≤
+      ((cnt : Rat) + 1) * ratPow (1 + u64) cnt := by grind
+  have hetaStep := Rat.mul_le_mul_of_nonneg_right
+    (Rat.mul_le_mul_of_nonneg_left h1le (by have := u64_pos; grind : 0 ≤ 1 + u64))
+    (Rat.le_of_lt eta64_pos)
+  have hrp1 : ratPow (1 + u64) (cnt + 2) = (1 + u64) * ratPow (1 + u64) (cnt + 1) := by
+    rw [show cnt + 2 = (cnt + 1) + 1 by omega, ratPow_succ]
+  have hrp2 : ratPow (1 + u64) (cnt + 1) = (1 + u64) * ratPow (1 + u64) cnt := ratPow_succ _ _
+  have hmulA : (ratPow (1 + u64) (cnt + 1) - 1) * A1 + u64 * (ratPow (1 + u64) (cnt + 1) * A1) =
+      (ratPow (1 + u64) (cnt + 2) - 1) * A1 := by rw [hrp1]; grind
+  have hmulE : ((cnt : Rat) * ratPow (1 + u64) cnt + 1) * eta64 +
+      u64 * (((cnt : Rat) * ratPow (1 + u64) cnt + 1) * eta64) ≤
+      ((cnt + 1 : Nat) : Rat) * ratPow (1 + u64) (cnt + 1) * eta64 := by
+    rw [hrp2, hcast]; grind
+  grind
+
+theorem card_refresh_skip_cnt {p j cnt : Nat} {yi : Rat} {xRow β : RVec p}
+    (hj : j < p) (hβ0 : β ⟨j, hj⟩ = 0) {s : BitVec 64}
+    (hsErr : (f64ValRat s - (yi - rangeSum 0 j (fun k => xRow k * β k))).abs ≤
+      (ratPow (1 + u64) (cnt + 1) - 1) * (yi.abs + rangeSum 0 j (fun k => (xRow k * β k).abs)) +
+        (cnt : Rat) * ratPow (1 + u64) cnt * eta64) :
+    (f64ValRat s - (yi - rangeSum 0 (j + 1) (fun k => xRow k * β k))).abs ≤
+      (ratPow (1 + u64) (cnt + 1) - 1) *
+        (yi.abs + rangeSum 0 (j + 1) (fun k => (xRow k * β k).abs)) +
+        (cnt : Rat) * ratPow (1 + u64) cnt * eta64 := by
+  have hSstep : rangeSum 0 (j + 1) (fun k => xRow k * β k) =
+      rangeSum 0 j (fun k => xRow k * β k) := by
+    rw [rangeSum_step (Nat.zero_le _) hj, hβ0]; grind
+  have hAstep : rangeSum 0 (j + 1) (fun k => (xRow k * β k).abs) =
+      rangeSum 0 j (fun k => (xRow k * β k).abs) := by
+    rw [rangeSum_step (Nat.zero_le _) hj, hβ0]
+    have : (xRow ⟨j, hj⟩ * 0).abs = 0 := by rw [show xRow ⟨j, hj⟩ * 0 = 0 by grind]; decide
+    grind
+  rwa [hSstep, hAstep]
+
+theorem card_refresh_finish {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (hpM : p ≤ l0CardMaxP) {β : RVec p} (hβBox : B.BoxFeas β) (i : Fin n) {s : BitVec 64}
+    (hsErr : (f64ValRat s - (B.y i - rangeSum 0 p (fun k => B.X i k * β k))).abs ≤
+      (ratPow (1 + u64) (p + 1) - 1) *
+        ((B.y i).abs + rangeSum 0 p (fun k => (B.X i k * β k).abs)) +
+        (p : Rat) * ratPow (1 + u64) p * eta64) :
+    (f64ValRat s - B.res β i).abs ≤ l0LeafDeltaR0 R := by
+  have hfullS : rangeSum 0 p (fun k => B.X i k * β k) = B.matVec β i := by
+    unfold rangeSum BwenProblem.matVec; exact finSum_congr fun k => by simp [k.isLt]
+  have hfullA : rangeSum 0 p (fun k => (B.X i k * β k).abs) =
+      finSum (fun k => (B.X i k * β k).abs) := by
+    unfold rangeSum; exact finSum_congr fun k => by simp [k.isLt]
+  rw [hfullS, hfullA] at hsErr
+  have hALeMr : (B.y i).abs + finSum (fun k => (B.X i k * β k).abs) ≤ R.M_r := by
+    have hsum : finSum (fun k : Fin p => (B.X i k * β k).abs) ≤ (p : Rat) * R.M_X * R.M_β := by
+      have hc : (p : Rat) * R.M_X * R.M_β = (p : Rat) * (R.M_X * R.M_β) := by grind
+      rw [hc, ← finSum_const (n := p)]
+      refine finSum_le fun k => by
+        rw [rat_abs_mul]
+        exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (R.hX i k)
+          (R.boxFeas_abs_le hβBox k)
+    unfold BwenBoxRegime.M_r; have := R.hy i; grind
+  have hp1 := R.hDims.2.2.1
+  have hp21 : p + 1 ≤ 2 ^ 21 := by unfold l0CardMaxP at hpM; omega
+  have hpowSub := ratPow_one_add_u64_sub_one_le hp21
+  have hpowLe2 := ratPow_one_add_u64_le_two (show p ≤ 2 ^ 21 by omega)
+  have h2p1 : 2 * ((p + 1 : Nat) : Rat) * u64 ≤ 4 * (p : Rat) * u64 := by
+    have hpLe : ((p + 1 : Nat) : Rat) ≤ 2 * (p : Rat) := by
+      rw [Rat.natCast_add]
+      have : (1 : Rat) ≤ (p : Rat) := Rat.natCast_le_natCast.mpr hp1; grind
+    have := Rat.mul_le_mul_of_nonneg_right (Rat.mul_le_mul_of_nonneg_left hpLe
+      (by decide : (0 : Rat) ≤ 2)) (Rat.le_of_lt u64_pos)
+    grind
+  have hAnn : 0 ≤ (B.y i).abs + finSum (fun k => (B.X i k * β k).abs) := by
+    have := rat_abs_nonneg (B.y i)
+    have := finSum_nonneg (fun k : Fin p => rat_abs_nonneg (B.X i k * β k)); grind
+  have h1 := rat_mul_le_mul (by have := card_ratPow_ge_one (p + 1); grind) hAnn
+    (Rat.le_trans hpowSub h2p1) hALeMr
+  have h2 := Rat.mul_le_mul_of_nonneg_right
+    (Rat.mul_le_mul_of_nonneg_left hpowLe2 (Rat.natCast_nonneg (a := p))) (Rat.le_of_lt eta64_pos)
+  have hpEta : 0 ≤ (p : Rat) * eta64 :=
+    Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt eta64_pos)
+  unfold BwenProblem.res vecSub l0LeafDeltaR0; grind
+
+/-- Support-`K` row residual refresh finish (`|s - B.res β i| ≤ l0LeafDeltaR0K K`, ZERO `p`!). -/
+theorem card_refresh_finish_K {n p K cnt : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (hpM : p ≤ l0CardMaxP) (hKpos : 1 ≤ K) (hcntK : cnt ≤ K) (hKLeP : K ≤ p)
+    {β : RVec p} (hβBox : B.BoxFeas β) (hSupp : supportCount β ≤ K)
+    (i : Fin n) {s : BitVec 64}
+    (hsErr : (f64ValRat s - (B.y i - rangeSum 0 p (fun k => B.X i k * β k))).abs ≤
+      (ratPow (1 + u64) (cnt + 1) - 1) *
+        ((B.y i).abs + rangeSum 0 p (fun k => (B.X i k * β k).abs)) +
+        (cnt : Rat) * ratPow (1 + u64) cnt * eta64) :
+    (f64ValRat s - B.res β i).abs ≤ l0LeafDeltaR0K K R.M_y R.M_X R.M_β := by
+  have hfullS : rangeSum 0 p (fun k => B.X i k * β k) = B.matVec β i := by
+    unfold rangeSum BwenProblem.matVec; exact finSum_congr fun k => by simp [k.isLt]
+  have hfullA : rangeSum 0 p (fun k => (B.X i k * β k).abs) =
+      finSum (fun k => (B.X i k * β k).abs) := by
+    unfold rangeSum; exact finSum_congr fun k => by simp [k.isLt]
+  rw [hfullS, hfullA] at hsErr
+  have hALeMrK : (B.y i).abs + finSum (fun k => (B.X i k * β k).abs) ≤
+      l0LeafMrK K R.M_y R.M_X R.M_β := by
+    have hsum : finSum (fun k : Fin p => (B.X i k * β k).abs) ≤ (K : Rat) * R.M_X * R.M_β := by
+      have h1 := finSum_le (f := fun k : Fin p => (B.X i k * β k).abs)
+        (g := fun k : Fin p => if decide (β k ≠ 0) then R.M_X * R.M_β else 0) fun k => by
+          by_cases hz : β k = 0
+          · simp [hz]
+          · simp only [ne_eq, hz, not_false_eq_true, decide_true, ↓reduceIte]
+            rw [rat_abs_mul]
+            exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (R.hX i k)
+              (R.boxFeas_abs_le hβBox k)
+      rw [finSum_ite_bool_const] at h1
+      have hfc : finCount (fun k : Fin p => decide (β k ≠ 0)) = supportCount β := by
+        unfold supportCount
+        exact finCount_congr fun k => by by_cases h : β k = 0 <;> simp [h]
+      rw [hfc] at h1
+      have h2 := Rat.mul_le_mul_of_nonneg_right (Rat.natCast_le_natCast.mpr hSupp)
+        (Rat.mul_nonneg R.hMX R.hMβ)
+      grind
+    unfold l0LeafMrK; have := R.hy i; grind
+  have hc21 : cnt + 1 ≤ 2 ^ 21 := by unfold l0CardMaxP at hpM; omega
+  have hpowSub := ratPow_one_add_u64_sub_one_le hc21
+  have hpowLe2 := ratPow_one_add_u64_le_two (show cnt ≤ 2 ^ 21 by omega)
+  have h2c1 : 2 * ((cnt + 1 : Nat) : Rat) * u64 ≤ 4 * (K : Rat) * u64 := by
+    have hLe : ((cnt + 1 : Nat) : Rat) ≤ 2 * (K : Rat) := by
+      have : cnt + 1 ≤ 2 * K := by omega
+      have h1 : ((cnt + 1 : Nat) : Rat) ≤ ((2 * K : Nat) : Rat) := Rat.natCast_le_natCast.mpr this
+      rw [Rat.natCast_mul] at h1; exact h1
+    have := Rat.mul_le_mul_of_nonneg_right (Rat.mul_le_mul_of_nonneg_left hLe
+      (by decide : (0 : Rat) ≤ 2)) (Rat.le_of_lt u64_pos)
+    grind
+  have hAnn : 0 ≤ (B.y i).abs + finSum (fun k => (B.X i k * β k).abs) := by
+    have := rat_abs_nonneg (B.y i)
+    have := finSum_nonneg (fun k : Fin p => rat_abs_nonneg (B.X i k * β k)); grind
+  have h1 := rat_mul_le_mul (by have := card_ratPow_ge_one (cnt + 1); grind) hAnn
+    (Rat.le_trans hpowSub h2c1) hALeMrK
+  have hcLeK : (cnt : Rat) ≤ (K : Rat) := Rat.natCast_le_natCast.mpr hcntK
+  have h2 := Rat.mul_le_mul_of_nonneg_right
+    (rat_mul_le_mul Rat.natCast_nonneg (by have := card_ratPow_ge_one cnt; grind)
+      hcLeK hpowLe2) (Rat.le_of_lt eta64_pos)
+  have hKEta : 0 ≤ (K : Rat) * eta64 :=
+    Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt eta64_pos)
+  unfold BwenProblem.res vecSub l0LeafDeltaR0K; grind
+
 #assert_std3 l0CardDriftBound_le_max
+#assert_std3 l0_card_base_pow2_bounds
+#assert_std3 card_refresh_step
+#assert_std3 card_refresh_finish
+#assert_std3 card_refresh_finish_K
 #assert_std3 l0_card_regime_pow2_bounds
 #assert_std3 l0_card_coord_curv_g_prox
 #assert_std3 l0_card_res_add_step

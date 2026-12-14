@@ -590,6 +590,115 @@ void test_hostile_rejections(const OwnedProb &pr) {
   std::printf("  [PASS] all 11 hostile & edge-case tests\n");
 }
 
+void test_relaxed_completeness_regressions() {
+  /* 1. Pure BSS with rho = 0 (RSC mu_K > 0), both atMost and exact K=3 vs brute force */
+  auto p_rho0 = make_correlated_prob(20, 10, 404, 0.30, 0.00, 0.00, 0.00, -4.0, 4.0);
+  test_ext1_and_ext3_brute_force("Relaxed Pure BSS (rho=0) atMost K=3",
+                                 p_rho0, 3, false, 1, 1e-7, false, false);
+  test_ext1_and_ext3_brute_force("Relaxed Pure BSS (rho=0) exact  K=3",
+                                 p_rho0, 3, true,  1, 1e-7, false, false);
+  test_ext1_and_ext3_brute_force("Relaxed Pure BSS (rho=0) Top-5 atMost K=2",
+                                 p_rho0, 2, false, 5, 1e-7, false, false);
+
+  /* 2. Raised L0_CARD_MAX_LEAF_IT (> 4096): ill-conditioned 2-col rho=0 leaf requiring >4096 CCD sweeps */
+  {
+    OwnedProb ill;
+    ill.n = 2ULL;
+    ill.p = 2ULL;
+    /* Two nearly collinear columns: condition number ~ 2500 (rho = 0) */
+    ill.X = {1.0, 0.0,  1.0, 0.04};
+    ill.y = {1.0, 0.02};
+    ill.lam0 = {0.0, 0.0};
+    ill.lam_pos = {0.0, 0.0};
+    ill.lam_neg = {0.0, 0.0};
+    ill.rho = {0.0, 0.0};
+    ill.lo = {-10.0, -10.0};
+    ill.hi = {10.0, 10.0};
+    auto pb = ill.pack_bwn1();
+    u64 wl = bwen_l0_card_work_bytes(ill.n, ill.p, 1ULL, 0ULL);
+    std::vector<u8> work(wl, 0u);
+    /* With only 256 sweeps, gap cannot reach 1e-11; with 20000 sweeps (> 4096), it certifies! */
+    u64 flags_small = (1ULL << 8ULL) | L0_CARD_FLAG_EXACT | (256ULL << 16ULL);
+    auto cfg_small = pack_cfg(1e-11, 1000ULL, flags_small, 2ULL, ill.lam0);
+    u64 rc_small = bwen_l0_card_solve_arena(pb.data(), pb.size(),
+                                            cfg_small.data(), cfg_small.size(),
+                                            work.data(), wl);
+    expect(rc_small == 0ULL, "ill-conditioned rho=0 fails with only 256 sweeps");
+
+    u64 flags_big = (1ULL << 8ULL) | L0_CARD_FLAG_EXACT | (20000ULL << 16ULL);
+    auto cfg_big = pack_cfg(1e-11, 1000ULL, flags_big, 2ULL, ill.lam0);
+    u64 rc_big = bwen_l0_card_solve_arena(pb.data(), pb.size(),
+                                          cfg_big.data(), cfg_big.size(),
+                                          work.data(), wl);
+    expect(rc_big == 1ULL && bwen_rd_u64(work.data(), 48ULL) == 1ULL &&
+           iv_is_finite(bwen_rd_f64(work.data(), 8ULL)) &&
+           iv_is_finite(bwen_rd_f64(work.data(), 16ULL)),
+           "ill-conditioned rho=0 certifies with leaf_iters=20000 (> 4096)");
+    std::printf("  [PASS] Relaxed leaf_iters=20000 (>4096) ill-conditioned rho=0 certified\n");
+  }
+
+  /* 3. Raised L0_CARD_MAX_P = 16384: p = 16384, K = 1 Pure BSS (rho = 0) exact recovery + p = 16385 rejected */
+  {
+    const u64 n = 8ULL;
+    const u64 p = 16384ULL;
+    OwnedProb big;
+    big.n = n;
+    big.p = p;
+    big.X.resize(n * p);
+    big.y.resize(n, 0.0);
+    Rng rng(16384ULL);
+    for (u64 j = 0; j < p; ++j) {
+      f64 norm2 = 0.0;
+      for (u64 i = 0; i < n; ++i) {
+        f64 v = rng.normal();
+        big.X[j * n + i] = v;
+        norm2 += v * v;
+      }
+      f64 inv = 1.0 / std::sqrt(norm2);
+      for (u64 i = 0; i < n; ++i) { big.X[j * n + i] *= inv; }
+    }
+    /* Plant a strong clean 1-sparse signal at column j_star = 12345 (> 4096) */
+    const u64 j_star = 12345ULL;
+    for (u64 i = 0; i < n; ++i) { big.X[j_star * n + i] = (i == 0ULL) ? 1.0 : 0.0; }
+    for (u64 j = 0; j < p; ++j) {
+      if (j != j_star) { big.X[j * n + 0ULL] *= 0.05; }
+    }
+    big.y[0] = 3.5;
+    big.lam0.assign(p, 0.0);
+    big.lam_pos.assign(p, 0.0);
+    big.lam_neg.assign(p, 0.0);
+    big.rho.assign(p, 0.0);
+    big.lo.assign(p, -10.0);
+    big.hi.assign(p, 10.0);
+
+    u64 wl = bwen_l0_card_work_bytes(n, p, 1ULL, 0ULL);
+    expect(wl > 0ULL, "p=16384 work_bytes non-zero");
+    expect(bwen_l0_card_work_bytes(n, p + 1ULL, 1ULL, 0ULL) == 0ULL,
+           "p=16385 rejected by work_bytes");
+    auto pb = big.pack_bwn1();
+    /* Sub-optimal warm start at j_star=12345 triggers root screening across all 16,384 vars */
+    std::vector<f64> warm_b(p, 0.0);
+    warm_b[j_star] = 3.0;
+    std::vector<std::vector<f64>> warm_pool = {warm_b};
+    auto cfg = pack_cfg(1e-7, 2ULL * (p + 1ULL),
+                        (1ULL << 8ULL) | L0_CARD_FLAG_WARM_POOL, 1ULL, big.lam0, &warm_pool);
+    std::vector<u8> work(wl, 0u);
+    u64 rc = bwen_l0_card_solve_arena(pb.data(), pb.size(),
+                                      cfg.data(), cfg.size(),
+                                      work.data(), wl);
+    expect(rc == 1ULL && bwen_rd_u64(work.data(), 48ULL) == 1ULL,
+           "p=16384 K=1 Pure BSS (rho=0) certified");
+    f64 best_p = bwen_rd_f64(work.data(), 16ULL);
+    u64 nodes = bwen_rd_u64(work.data(), 40ULL);
+    u64 beta_off = BWEN_OUT_HDR_BYTES + 8ULL;
+    f64 b_star = bwen_rd_f64(work.data(), beta_off + j_star * 8ULL);
+    expect(best_p <= 1e-6 && std::fabs(b_star - 3.5) <= 1e-3,
+           "p=16384 recovered planted j_star=12345 with beta=3.5");
+    std::printf("  [PASS] Relaxed p=16384 K=1 Pure BSS (rho=0) certified in %llu nodes (beta[12345]=%.4f)\n",
+                (unsigned long long)nodes, b_star);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -622,6 +731,9 @@ int main() {
 
   /* Hostile rejections */
   test_hostile_rejections(p_enet);
+
+  /* Relaxed completeness regressions (rho=0 Pure BSS, leaf_iters>4096, p=16384) */
+  test_relaxed_completeness_regressions();
 
   std::printf("=== ALL TESTS PASSED ===\n");
   return 0;

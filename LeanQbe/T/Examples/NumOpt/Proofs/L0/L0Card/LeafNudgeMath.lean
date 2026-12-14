@@ -242,7 +242,7 @@ theorem l0_card_early_stop_dual_gap {n p : Nat} {B : BwenProblem n p} (R : BwenB
 private theorem rn_add_nonneg_tight {a b r : BitVec 64} {Bnd : Rat}
     (haF : f64IsFinite a = true) (hbF : f64IsFinite b = true)
     (ha0 : 0 ≤ f64ValRat a) (hb0 : 0 ≤ f64ValRat b)
-    (hle : f64ValRat a + f64ValRat b ≤ Bnd) (hB : Bnd ≤ pow2Z 640)
+    (hle : f64ValRat a + f64ValRat b ≤ Bnd) (hB : Bnd ≤ pow2Z 650)
     (hRel : floatResultRel .d (UnpackedFloat.add .binary64
       (unpackFloat .d a) (unpackFloat .d b)) r) :
     f64IsFinite r = true ∧ 0 ≤ f64ValRat r ∧
@@ -259,7 +259,7 @@ private theorem rn_add_nonneg_tight {a b r : BitVec 64} {Bnd : Rat}
   exact ⟨hrF, rn_fadd_nonneg haF hbF ha0 hb0 hrF hRel, by grind, by grind⟩
 
 private theorem nudge_sum4_bounds {axr lamM x2W rhoW s1W s2W s3W ljW : BitVec 64} {M : Rat}
-    (hMnn : 0 ≤ M) (hM637 : M ≤ pow2Z 637)
+    (hMnn : 0 ≤ M) (hM639 : M ≤ pow2Z 639)
     (haxrF : f64IsFinite axr = true) (haxrNN : 0 ≤ f64ValRat axr)
     (hlamMF : f64IsFinite lamM = true) (hlamMNN : 0 ≤ f64ValRat lamM)
     (hx2F : f64IsFinite x2W = true) (hx2NN : 0 ≤ f64ValRat x2W)
@@ -278,30 +278,31 @@ private theorem nudge_sum4_bounds {axr lamM x2W rhoW s1W s2W s3W ljW : BitVec 64
       f64ValRat ljW ∧
     f64ValRat ljW ≤ (17 / 16) * M := by
   have h1u2 : (1 + u64) ≤ 2 := by have := u64_le_half; grind
-  have hM638 := pow2Z_two_mul_le hM637 (c := 638) (by omega)
-  have hM639 := pow2Z_two_mul_le hM638 (c := 639) (by omega)
   have hM640 := pow2Z_two_mul_le hM639 (c := 640) (by omega)
+  have hM641 := pow2Z_two_mul_le hM640 (c := 641) (by omega)
+  have hM642 := pow2Z_two_mul_le hM641 (c := 642) (by omega)
   have ⟨hs1F, hs1NN, hs1Lo, hs1Hi⟩ := rn_add_nonneg_tight f64IsFinite_one haxrF
     (by rw [f64ValRat_one]; decide) haxrNN (by rw [f64ValRat_one]; grind)
-    (Rat.le_trans hM637 (pow2Z_le_of_le (by omega))) hs1Rel
+    (Rat.le_trans hM639 (pow2Z_le_of_le (by omega))) hs1Rel
   rw [f64ValRat_one] at hs1Lo hs1Hi
   have hs1Le2 : f64ValRat s1W ≤ 2 * (1 + f64ValRat axr) := by
     have := Rat.mul_le_mul_of_nonneg_right h1u2 (show 0 ≤ 1 + f64ValRat axr by grind); grind
   have ⟨hs2F, hs2NN, hs2Lo, hs2Hi⟩ := rn_add_nonneg_tight hs1F hlamMF hs1NN hlamMNN
     (by grind : f64ValRat s1W + f64ValRat lamM ≤ 2 * M)
-    (Rat.le_trans hM638 (pow2Z_le_of_le (by omega))) hs2Rel
+    (Rat.le_trans hM640 (pow2Z_le_of_le (by omega))) hs2Rel
   have hs2Le4 : f64ValRat s2W ≤ 4 * M := by
     have := Rat.mul_le_mul_of_nonneg_right h1u2 (show 0 ≤ f64ValRat s1W + f64ValRat lamM by grind)
     grind
-  have h5M : 5 * M ≤ pow2Z 640 := by
+  have h5M : 5 * M ≤ pow2Z 642 := by
     have : 5 * M ≤ 2 * (2 * (2 * M)) := by grind
-    exact Rat.le_trans this hM640
+    exact Rat.le_trans this hM642
   have ⟨hs3F, hs3NN, hs3Lo, hs3Hi⟩ := rn_add_nonneg_tight hs2F hx2F hs2NN hx2NN
-    (by grind : f64ValRat s2W + f64ValRat x2W ≤ 5 * M) h5M hs3Rel
+    (by grind : f64ValRat s2W + f64ValRat x2W ≤ 5 * M)
+    (Rat.le_trans h5M (pow2Z_le_of_le (by omega))) hs3Rel
   have hs3Le10 : f64ValRat s3W + f64ValRat rhoW ≤ 2 * (2 * (2 * (2 * M))) := by
     have := Rat.mul_le_mul_of_nonneg_right h1u2 (show 0 ≤ f64ValRat s2W + f64ValRat x2W by grind)
     grind
-  have h16M : 2 * (2 * (2 * (2 * M))) ≤ pow2Z 641 := pow2Z_two_mul_le hM640 (c := 641) (by omega)
+  have h16M : 2 * (2 * (2 * (2 * M))) ≤ pow2Z 643 := pow2Z_two_mul_le hM642 (c := 643) (by omega)
   have ⟨hljF, hljNN, hljLo, hljHi⟩ : f64IsFinite ljW = true ∧ 0 ≤ f64ValRat ljW ∧
       (1 - u64) * (f64ValRat s3W + f64ValRat rhoW) ≤ f64ValRat ljW ∧
       f64ValRat ljW ≤ (1 + u64) * (f64ValRat s3W + f64ValRat rhoW) := by
@@ -414,7 +415,7 @@ private theorem f64ValRat_abs_le_maxFinP_loc {x : BitVec 64} (hx : f64IsFinite x
 private theorem nudge_div_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     (hpM : p ≤ l0CardMaxP) {S : Rat} {ljW denomPW tolW denW scaledW : BitVec 64}
     (hS1 : 1 ≤ S) (hSLe : S ≤ (4 / 3) * l0CardNudgeLMax R)
-    (hM637 : (4 / 3) * l0CardNudgeLMax R ≤ pow2Z 637)
+    (hM639 : (4 / 3) * l0CardNudgeLMax R ≤ pow2Z 639)
     (hljF : f64IsFinite ljW = true) (hljNN : 0 ≤ f64ValRat ljW)
     (hljLo : (15 / 16) * S ≤ f64ValRat ljW)
     (hljHi : f64ValRat ljW ≤ (17 / 16) * ((4 / 3) * l0CardNudgeLMax R))
@@ -431,22 +432,22 @@ private theorem nudge_div_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxReg
   have hdenPPos : 0 < f64ValRat denomPW := by
     rw [hdenPV]; have : (0 : Rat) < ((p + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (Nat.succ_pos _)
     grind
-  have hdenP15 : f64ValRat denomPW ≤ pow2Z 15 := by
+  have hdenP17 : f64ValRat denomPW ≤ pow2Z 17 := by
     rw [hdenPV]
-    have hle : 4 * (p + 1) ≤ 2 ^ 15 := by unfold l0CardMaxP at hpM; omega
-    have hcast : ((4 * (p + 1) : Nat) : Rat) ≤ pow2Z 15 := by
-      change _ ≤ pow2Z ((15 : Nat) : Int); rw [pow2Z_ofNat_eq 15]
+    have hle : 4 * (p + 1) ≤ 2 ^ 17 := by unfold l0CardMaxP at hpM; omega
+    have hcast : ((4 * (p + 1) : Nat) : Rat) ≤ pow2Z 17 := by
+      change _ ≤ pow2Z ((17 : Nat) : Int); rw [pow2Z_ofNat_eq 17]
       exact Rat.natCast_le_natCast.mpr hle
     rw [Rat.natCast_mul] at hcast; grind
-  have hljLe638 : f64ValRat ljW ≤ pow2Z 638 := by
-    have h1 := pow2Z_two_mul_le hM637 (c := 638) (by omega); grind
+  have hljLe640 : f64ValRat ljW ≤ pow2Z 640 := by
+    have h1 := pow2Z_two_mul_le hM639 (c := 640) (by omega); grind
   have ⟨hdenNN, hdenNO⟩ := fmul_nearestOrOverflow hdenPF hljF
   have hdenEq : denW = f64Mul denomPW ljW := floatResultRel_eq_pack_of_res_not_nan hdenRel hdenNN
   have hdenF : f64IsFinite denW = true := by
     rw [hdenEq]; refine f64IsFinite_of_nearestOrOverflow_lt hdenNO ?_
     rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg (Rat.le_of_lt hdenPPos) hljNN)]
     exact pow2Z_le_lt_maxFinP
-      (pow2Z_mul_le (Rat.le_of_lt hdenPPos) hljNN hdenP15 hljLe638 (c := 653) (by omega)) (by omega)
+      (pow2Z_mul_le (Rat.le_of_lt hdenPPos) hljNN hdenP17 hljLe640 (c := 657) (by omega)) (by omega)
   have hdenMix := fmul_mixedRnErr hdenPF hljF (hdenEq ▸ hdenF)
   unfold MixedRnErr at hdenMix; rw [← hdenEq, rat_abs_eq (f64ValRat denomPW * f64ValRat ljW),
     ite_eq_left (Rat.mul_nonneg (Rat.le_of_lt hdenPPos) hljNN), rat_abs_le_iff] at hdenMix
@@ -639,10 +640,10 @@ theorem l0_card_nudge_coord_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxR
     ((B.corr β j).abs + max (B.lamPos j) (B.lamNeg j) + B.colSq j + B.rho j) *
         (f64ValRat bNew).abs ≤
       ((3 / 2) * f64ValRat tolW + 4 * l0CardNudgeErr R) / (4 * ((p + 1 : Nat) : Rat)) := by
-  have hL0 := l0_regime_pow2_bounds R (by exact hpM)
-  have ⟨_, _, _, hMrHat414, hnMX2_420, _, _, _, _, _, _⟩ := hL0
+  have hL0 := l0_card_base_pow2_bounds R hpM
+  have ⟨_, _, _, hMrHat416, hnMX2_420, _, _, _, _⟩ := hL0
   have hn20 : (n : Rat) ≤ pow2Z 20 := maxDim_le_pow2Z20 R.hDims.2.1
-  have hp12 : (p : Rat) ≤ pow2Z 12 := maxP_le_pow2Z12 (by exact hpM)
+  have hp14 : (p : Rat) ≤ pow2Z 14 := cardMaxP_le_pow2Z14 hpM
   let lamM := if fcmpLeaf .gt .d lpW lnW then lpW else lnW
   let axr := xrW &&& 0x7FFFFFFFFFFFFFFF#64
   rcases hlamM with ⟨hs1Rel, hs2Rel, hs3Rel, hljRel, hdenRel, hscRel⟩
@@ -763,27 +764,27 @@ theorem l0_card_nudge_coord_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxR
     have hm2 := Rat.mul_le_mul_of_nonneg_right h2nu
       (Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (ratSq_nonneg R.M_X))
     rw [rat_abs_le_iff] at hx2Err; grind
-  have hNudge636 : l0CardNudgeLMax R ≤ pow2Z 636 := by
+  have hNudge638 : l0CardNudgeLMax R ≤ pow2Z 638 := by
     unfold l0CardNudgeLMax
     have h1 := pow2Z_mul_le Rat.natCast_nonneg R.hMX hn20 R.hNoOverflow.1 (c := 220) (by omega)
     have h2 := pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg R.hMX) (l0LeafMrHat_nonneg R)
-      h1 hMrHat414 (c := 634) (by omega)
+      h1 hMrHat416 (c := 636) (by omega)
     have h3 : (1 : Rat) ≤ pow2Z 200 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
     have h4 := pow2Z_sum_le h3 R.hNoOverflow.2.2.2.1 (k := 200) (c := 201)
       (by omega) (by omega) (by omega)
     have h5 := pow2Z_sum_le hnMX2_420 R.hNoOverflow.2.2.2.2.1 (k := 420) (c := 421)
       (by omega) (by omega) (by omega)
     have h6 := pow2Z_sum_le h4 h5 (k := 421) (c := 422) (by omega) (by omega) (by omega)
-    have h7 := pow2Z_sum_le h2 h6 (k := 634) (c := 635) (by omega) (by omega) (by omega)
-    have h8 := pow2Z_le_of_le (show (635 : Int) ≤ 636 by omega); grind
+    have h7 := pow2Z_sum_le h2 h6 (k := 636) (c := 637) (by omega) (by omega) (by omega)
+    have h8 := pow2Z_le_of_le (show (637 : Int) ≤ 638 by omega); grind
   have h1sNN : 0 ≤ l0CardNudgeLMax R := by
     unfold l0CardNudgeLMax
     have := Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) R.hMX)
       (l0LeafMrHat_nonneg R)
     have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (ratSq_nonneg R.M_X)
     have := R.hMlam; have := R.hMρ; grind
-  have hM637 : (4 / 3) * l0CardNudgeLMax R ≤ pow2Z 637 := by
-    have h1 := pow2Z_two_mul_le hNudge636 (c := 637) (by omega); grind
+  have hM639 : (4 / 3) * l0CardNudgeLMax R ≤ pow2Z 639 := by
+    have h1 := pow2Z_two_mul_le hNudge638 (c := 639) (by omega); grind
   let S := 1 + f64ValRat axr + f64ValRat lamM + f64ValRat x2W + f64ValRat rhoW
   have hrawLe : S ≤ (4 / 3) * l0CardNudgeLMax R := by
     have hrhoLe : f64ValRat rhoW ≤ R.M_ρ := hrhoV ▸ R.hrhoHi j
@@ -793,11 +794,11 @@ theorem l0_card_nudge_coord_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxR
       Rat.mul_nonneg Rat.natCast_nonneg (ratSq_nonneg R.M_X)
     dsimp only [S]; unfold l0CardNudgeLMax; have := R.hMlam; have := R.hMρ; grind
   have ⟨hljF, hljNN, hljLo, hljHi⟩ := nudge_sum4_bounds (M := (4 / 3) * l0CardNudgeLMax R)
-    (by grind) hM637 haxrF haxrNN hlamMF hlamMNN hx2F hx2NN hrhoF hrhoNN hrawLe
+    (by grind) hM639 haxrF haxrNN hlamMF hlamMNN hx2F hx2NN hrhoF hrhoNN hrawLe
     hs1Rel hs2Rel hs3Rel hljRel
   have hljPos : 0 < f64ValRat ljW := by grind
   have ⟨hdenF, hdenPos, hscF, hscGeMin, hprodRaw⟩ := nudge_div_step R hpM (S := S)
-    (by dsimp only [S]; grind) hrawLe hM637 hljF hljNN hljLo hljHi hdenPF hdenPV htolF htolMin
+    (by dsimp only [S]; grind) hrawLe hM639 hljF hljNN hljLo hljHi hdenPF hdenPV htolF htolMin
     hdenRel hscRel
   -- Resolve `e0`, `e`, and `bNew`
   let e0 := if f64IsFinite scaledW && fcmpLeaf .lt .d scaledW 0x3D719799812DEA11#64
@@ -834,7 +835,7 @@ theorem l0_card_nudge_coord_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxR
   have heLeSc : f64ValRat e ≤ f64ValRat scaledW := heEq ▸ he0Bds.2.1
   have heLe39 : f64ValRat e ≤ pow2Z (-39) := heEq ▸ he0Bds.2.2
   have h1pLe1 : (p : Rat) * pow2Z (-39) ≤ 1 := by
-    have h1 := pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt (pow2Z_pos (-39))) hp12 Rat.le_refl
+    have h1 := pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt (pow2Z_pos (-39))) hp14 Rat.le_refl
       (c := 0) (by omega)
     rwa [pow2Z_zero] at h1
   have h39Le1 : pow2Z (-39) ≤ 1 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)

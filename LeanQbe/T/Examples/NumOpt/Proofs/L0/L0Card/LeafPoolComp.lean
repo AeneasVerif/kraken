@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.CompleteSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafDualMathComp
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafPrimalKComp
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
@@ -47,6 +48,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.CompleteSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafDualMathComp
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafPrimalKComp
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
@@ -65,8 +67,8 @@ public theorem bwen_l0_card_validate_prob_comp_wp (Γ : Env)
   have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
   have hPpMax : P.p ≤ l0CardMaxP := hl0.2.2.1
   have hng0 : ps.nGroups = 0#64 := BitVec.eq_of_toNat_eq (by rw [hPng, hl0.1]; rfl)
-  have hpLe4096 : ¬((4096 : BitVec 64).toNat < ps.p.toNat) := by
-    have : (4096 : BitVec 64).toNat = 4096 := rfl; unfold l0CardMaxP at hPpMax; omega
+  have hpLe16384 : ¬((16384 : BitVec 64).toNat < ps.p.toNat) := by
+    have : (16384 : BitVec 64).toNat = 16384 := rfl; unfold l0CardMaxP at hPpMax; omega
   have hXLen : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
   have hYLen : pb.yWs.length = P.n := hVal.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hLpL : pb.lpWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -157,186 +159,21 @@ public theorem bwen_l0_card_validate_prob_comp_wp (Γ : Env)
 
 public theorem bwen_l0_card_primal_upper_comp_wp (Γ : Env)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiCompSpec)
-    (hPrimal : Γ.Has "bwen_primal_upper" bwenPrimalUpperCompSpec) :
+    (hSubLo : Γ.Has "f64_sub_lo" f64SubLoCompSpec)
+    (hSubHi : Γ.Has "f64_sub_hi" f64SubHiCompSpec)
+    (hMulLo : Γ.Has "f64_mul_lo" f64MulLoCompSpec)
+    (hMulHi : Γ.Has "f64_mul_hi" f64MulHiCompSpec) :
     ∀ xs m Q X, bwenL0CardPrimalUpperCompSpec xs m Q X →
       Func.wp Γ bwen_l0_card_primal_upper_body xs m Q X := by
   rintro ⟨probPtr, lam0Ptr, betaPtr, work2nPtr, outPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, lam0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
       lam0Ws, betaWs, w2nWs, out0, R, hm, hVal, hl0, hReg, hlamLen, hbetaLen, hw2nLen,
       hlamVal, hBetaFin, hBoxB, hQ⟩
-  unfold Func.wp bwen_l0_card_primal_upper_body
-  let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
-  let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
-  let fL0 : Fin P.p → Rat := fun k => if β k = 0 then 0 else lam0 k
-  have hPp : ps.p.toNat = P.p := hVal.2.1
-  have hPpMax : P.p ≤ bwenMaxDim := P.hp.2
-  have hlamLenPs : lam0Ws.length = ps.p.toNat := by omega
-  have hbetaLenPs : betaWs.length = ps.p.toNat := by omega
-  have ⟨h8pu, hMl0120, hlamE120, hMfit862, hMreg622, hEp864⟩ :=
-    regime_primal_pow2 Rg hReg.2.2.1 hReg.2.2.2.1
-  have hfNN : ∀ k : Fin P.p, 0 ≤ fL0 k ∧ fL0 k ≤ M_lam0 := fun k => by
-    dsimp only [fL0]; split
-    · exact ⟨Rat.le_refl, hReg.2.2.1⟩
-    · exact ⟨(hl0.2.2.2 k).2.2, hReg.2.2.2.2 k⟩
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine head_wp_call (vs := (probPtr, betaPtr, work2nPtr, outPtr, ())) rfl
-        (hPrimal (probPtr, betaPtr, work2nPtr, outPtr, ()) mem _ X
-          ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Rg, betaWs, w2nWs, out0,
-            array64 lam0Ptr lam0Ws ⋆ R, sep_cast hm (by sep_perm),
-            hVal, hl0.1, hbetaLen, hw2nLen, hBetaFin, hBoxB,
-            fun w2nWs' out1 m1 hw2nL1 hm1 hP1F hPBox ⟨sβ, _, hUniObj⟩ hBLe hBUb => ?_⟩)
-      have hm1Exp :
-          (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho,
-              ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
-            array64 lam0Ptr lam0Ws ⋆ array64 betaPtr betaWs ⋆
-            array64 outPtr [out1.D_lo, out1.P_hi, out1.gap_hi, out1.rad_hi, out1.tmp_lo,
-              out1.tmp_hi, out1.certified, out1.screenedCount, out1.errCode] ⋆
-            (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-             array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-             array64 ps.pHi pb.hiWs ⋆
-             (if ps.nGroups = 0#64 then emp
-              else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
-                   array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-                   array64 ps.pGroupW pb.gWws) ⋆
-             array64 work2nPtr w2nWs' ⋆ R)) m1 := by
-        unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords
-          at hm1
-        exact sep_cast hm1 (by sep_perm)
-      clear hm1
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          refine wp_loop_inv_same (ts := [f64, i64])
-            (fun (l0Hi, j, ()) => j.toNat ≤ P.p ∧ f64IsFinite l0Hi = true ∧
-              rangeSum 0 j.toNat fL0 ≤ f64ValRat l0Hi ∧
-              f64ValRat l0Hi ≤ rangeSum 0 j.toNat fL0 +
-                (j.toNat : Rat) * (8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64))
-            (fun (_, j, ()) => P.p - j.toNat)
-            (fun Jt hJt => by
-              sym =>
-                fsteps
-                tactic =>
-                  have hz0 : f64ValRat (0 : BitVec 64) = 0 := f64ValRat_zero
-                  refine ⟨Nat.zero_le _, f64IsFinite_zero, ?_, ?_⟩
-                  · rw [hz0, show ((0 : BitVec 64)).toNat = 0 from rfl, rangeSum_zero_eq]
-                    exact Rat.le_refl
-                  · rw [hz0, show ((0 : BitVec 64)).toNat = 0 from rfl, rangeSum_zero_eq]
-                    simp; grind)
-            (fun Jt (l0Hi, j, ()) ⟨hjLe, hl0F, hl0Lo, hl0Hi⟩ ihT => ?_)
-          sym =>
-            fsteps_nogrp
-            · fstep
-              ftactic =>
-                have hjLt : j.toNat < P.p := by omega
-                have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hPpMax; omega)
-                let jF : Fin P.p := ⟨j.toNat, hjLt⟩
-                have hJstep : ∀ l0N : BitVec 64, f64IsFinite l0N = true →
-                    rangeSum 0 (j.toNat + 1) fL0 ≤ f64ValRat l0N →
-                    f64ValRat l0N ≤ rangeSum 0 (j.toNat + 1) fL0 +
-                      ((j.toNat + 1 : Nat) : Rat) * (8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64) →
-                    True ∧ J (l0N, ()) m1 := by
-                  intro l0N hF hLo hHi; refine ⟨trivial, hJ (l0N, ()) m1 ?_⟩; clear hJ
-                  sym =>
-                    fsteps_nogrp
-                    · tactic => rw [hj1]; omega
-                    · tactic => rw [hj1]; exact ⟨by omega, hF, hLo, hHi⟩
-                clear hJ
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hbetaE :=
-                        getElem_eq_getD betaWs 0#64 (show j.toNat < betaWs.length by omega) rfl
-                      have hlamE :=
-                        getElem_eq_getD lam0Ws 0#64 (show j.toNat < lam0Ws.length by omega) rfl
-                      have hbNe0 : β jF ≠ 0 := by
-                        dsimp only [β, jF]; rw [← hbetaE]
-                        exact (fcmpLeaf_ne_zero_iff (hbetaE ▸ hBetaFin jF)).mp (by assumption)
-                      have hlV : f64ValRat (lam0Ws[j.toNat]'(by omega)) = fL0 jF := by
-                        dsimp only [fL0]; rw [ite_eq_right hbNe0, hlamE]; exact (hlamVal jF).2
-                      have hSt := lam0_sum_hi_step hjLt h8pu hReg.2.2.1 hMl0120 hfNN hlV hl0Lo hl0Hi
-                      refine head_wp_call (vs := (l0Hi, lam0Ws[j.toNat]'(by omega), ())) rfl
-                        (hAddHi (l0Hi, lam0Ws[j.toNat]'(by omega), ()) m1 _ X
-                          ⟨hl0F, hlamE ▸ (hlamVal jF).1, hSt.1, fun l0N hl0NF hGe hLe => ?_⟩)
-                      have ⟨hNLo, hNHi⟩ := hSt.2 l0N hGe hLe
-                      exact (hJstep l0N hl0NF hNLo hNHi).2
-                  · tactic =>
-                      have hbetaE :=
-                        getElem_eq_getD betaWs 0#64 (show j.toNat < betaWs.length by omega) rfl
-                      have hb0 : β jF = 0 := by
-                        dsimp only [β, jF]; rw [← hbetaE]
-                        exact val_zero_of_not_ne (hbetaE ▸ hBetaFin jF) (by assumption)
-                      have hStep := rangeSum_step (p := P.p) (f := fL0) (Nat.zero_le j.toNat) hjLt
-                      have hf0 : fL0 jF = 0 := by dsimp only [fL0]; simp [hb0]
-                      have hErrNN : 0 ≤ 8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64 := by
-                        have ha := Rat.mul_nonneg (Rat.le_of_lt u64_pos)
-                          (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) hReg.2.2.1)
-                        have he := eta64_pos; grind
-                      have hJ1R := Rat.natCast_add j.toNat 1
-                      exact (hJstep l0Hi hl0F (by rw [hStep, hf0]; grind)
-                        (by rw [hStep, hf0]; grind)).2
-            · ftactic =>
-                have hjEq : j.toNat = P.p := by omega
-                rw [hjEq, rangeSum_full_eq] at hl0Lo hl0Hi
-                have ⟨hObjNN, hObjUb⟩ := bwen_obj_le_Mfit_Mreg Rg hBoxB
-                have hFl0NN : 0 ≤ finSum fL0 := finSum_nonneg fun k => (hfNN k).1
-                have hFl0Ub : finSum fL0 ≤ (P.p : Rat) * M_lam0 := by
-                  rw [← finSum_const (n := P.p)]; exact finSum_le fun k => (hfNN k).2
-                have hSumNN : 0 ≤ f64ValRat out1.P_hi + f64ValRat l0Hi := by grind
-                have hMtot : f64ValRat out1.P_hi + f64ValRat l0Hi ≤
-                    Rg.M_fit + Rg.M_reg + Rg.E_primal_hi + (P.p : Rat) * M_lam0 +
-                      (P.p : Rat) * (8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64) := by grind
-                have hSum880 : f64ValRat out1.P_hi + f64ValRat l0Hi ≤ pow2Z 880 := by
-                  have h220 : pow2Z 220 ≤ pow2Z 864 := pow2Z_le_of_le (by omega)
-                  have h622 : pow2Z 622 ≤ pow2Z 864 := pow2Z_le_of_le (by omega)
-                  have h862 : pow2Z 862 ≤ pow2Z 864 := pow2Z_le_of_le (by omega)
-                  have h867 : pow2Z 867 = 8 * pow2Z 864 := by
-                    rw [show (867 : Int) = ((3 : Nat) : Int) + 864 by omega, pow2Z_add,
-                      pow2Z_ofNat_eq 3]; grind
-                  have hle := pow2Z_le_of_le (show (867 : Int) ≤ 880 by omega)
-                  have hp864 := pow2Z_pos 864; grind
-                have hSum950 : (f64ValRat out1.P_hi + f64ValRat l0Hi).abs ≤ pow2Z 950 := by
-                  rw [rat_abs_eq, ite_eq_left hSumNN]
-                  exact Rat.le_trans hSum880 (pow2Z_le_of_le (by omega))
-                refine head_wp_call (vs := (out1.P_hi, l0Hi, ())) rfl
-                  (hAddHi (out1.P_hi, l0Hi, ()) m1 _ X
-                    ⟨hP1F, hl0F, hSum950, fun pHiNew hpHiF hGe hLe => ?_⟩)
-                have hNotBad := (f64IsFinite_iff_expMask pHiNew).mp hpHiF
-                sym =>
-                  fsteps_nogrp
-                  tactic =>
-                    have hObjEq := unifiedL0_obj_of_unifiedObj hl0 β sβ
-                    have hBobjEq : B.obj β = P.unifiedObj β sβ :=
-                      P.toBwenProblem_obj_eq loVal hiVal hlo hhi hcurv
-                        (fun g => Or.inl (hl0.2.1 g)) β sβ
-                    rw [rat_abs_eq, ite_eq_left hSumNN] at hLe
-                    have hm4 := Rat.mul_le_mul_of_nonneg_left hMtot
-                      (by have hu := u64_pos; grind : 0 ≤ 4 * u64)
-                    have hp890 : f64ValRat pHiNew ≤ pow2Z 890 := by
-                      have hm4' := Rat.mul_le_mul_of_nonneg_left hSum880
-                        (by have hu := u64_pos; grind : 0 ≤ 4 * u64)
-                      have hu4 : 4 * u64 ≤ 1 := by
-                        have hq := u64_mul_32_le_quarter; have hu := u64_pos; grind
-                      have h4u1 := Rat.mul_le_mul_of_nonneg_right hu4 (Rat.le_of_lt (pow2Z_pos 880))
-                      have h4e : 4 * eta64 ≤ pow2Z 880 := by
-                        have h : 4 * eta64 = pow2Z (-1073) := by
-                          unfold eta64
-                          rw [show (-1073 : Int) = ((2 : Nat) : Int) + (-1075) by omega,
-                            pow2Z_add, pow2Z_ofNat_eq 2]; grind
-                        rw [h]; exact pow2Z_le_of_le (by omega)
-                      have h882 : pow2Z 882 = 4 * pow2Z 880 := by
-                        rw [show (882 : Int) = ((2 : Nat) : Int) + 880 by omega, pow2Z_add,
-                          pow2Z_ofNat_eq 2]; grind
-                      have hle := pow2Z_le_of_le (show (882 : Int) ≤ 890 by omega)
-                      have hp880 := pow2Z_pos 880; grind
-                    refine hQ w2nWs' { out1 with P_hi := pHiNew } _ hw2nL1 ?_ hpHiF hPBox ?_ ?_
-                      hp890
-                    · unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem
-                        BwenCertOutStruct.toWords
-                      dsimp only; framecalc
-                    · dsimp only [fL0] at hl0Lo; grind
-                    · unfold l0CardPrimalFpErr; dsimp only [fL0] at hl0Hi; grind
+  exact bwen_l0_card_primal_upper_k_comp_wp Γ hAddHi hSubLo hSubHi hMulLo hMulHi Rg M_lam0 P.p
+    hm hVal hl0 (Nat.le_refl P.p) hReg.2.2.1 hReg.2.2.2.1 hReg.2.2.2.2
+    hlamLen hbetaLen hw2nLen hlamVal hBetaFin hBoxB (finCount_le_card _)
+    fun w2nWs' out' m' hw2nL hm' hpF hPBox hGe hp890 _ hLeCard =>
+      hQ w2nWs' out' m' hw2nL hm' hpF hPBox hGe hLeCard hp890
 
 /-! ## 3. `bwen_l0_card_pool_insert_m1_comp_wp` (`M = 1`) -/
 

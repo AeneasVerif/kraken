@@ -62,6 +62,9 @@ public theorem l0CardSolverCert :
   have hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec :=
     Env.Sat.has (e := ⟨"f64_sub_hi", [f64, f64], [f64], f64SubHiSpec, true⟩)
       hIv (by simp [iv64Specs]) (by xfree)
+  have hMulLo : Γ.Has "f64_mul_lo" f64MulLoSpec :=
+    Env.Sat.has (e := ⟨"f64_mul_lo", [f64, f64], [f64], f64MulLoSpec, true⟩)
+      hIv (by simp [iv64Specs]) (by xfree)
   have hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec :=
     Env.Sat.has (e := ⟨"f64_mul_hi", [f64, f64], [f64], f64MulHiSpec, true⟩)
       hIv (by simp [iv64Specs]) (by xfree)
@@ -161,7 +164,7 @@ public theorem l0CardSolverCert :
       hSat (by simp [l0CardSolverSpecs]) (by xfree)
   exact ⟨SpecEntry.Impl.of (bwen_l0_card_work_bytes_wp Γ),
     SpecEntry.Impl.of (bwen_l0_card_validate_prob_wp Γ hValidate),
-    SpecEntry.Impl.of (bwen_l0_card_primal_upper_wp Γ hAddHi hPrimal),
+    SpecEntry.Impl.of (bwen_l0_card_primal_upper_wp Γ hAddHi hSubLo hSubHi hMulLo hMulHi),
     SpecEntry.Impl.of (bwen_l0_card_pool_insert_wp Γ),
     SpecEntry.Impl.of (bwen_l0_card_try_close_leaf_wp Γ hSubHi),
     SpecEntry.Impl.of (bwen_l0_card_compute_conj_wp Γ hDot hCoord),

@@ -1358,7 +1358,7 @@ public theorem bwenL0CardWorkBytes_eq_of_valid {n p slots flags : Nat}
 
 public theorem bwenL0CardWorkBytes_lt {n p slots flags : Nat}
     (hn : n ≤ bwenMaxDim) (hp : p ≤ l0CardMaxP) (hs : slots ≤ l0CardMaxP) :
-    bwenL0CardWorkBytes n p slots flags < 2 ^ 30 := by
+    bwenL0CardWorkBytes n p slots flags < 2 ^ 32 := by
   unfold bwenL0CardWorkBytes bwenAlign8 bwenOutHdrBytes bwenMaxDim l0CardMaxP at *
   split
   · omega
@@ -1367,9 +1367,9 @@ public theorem bwenL0CardWorkBytes_lt {n p slots flags : Nat}
     · split
       · omega
       · dsimp only
-        have hsp : slots * p ≤ 4096 * 4096 := Nat.mul_le_mul hs hp
-        have hst : (p + 7) / 8 * 8 ≤ 4096 := by omega
-        have hst2 : (p + 2) * ((p + 7) / 8 * 8) ≤ 4098 * 4096 := Nat.mul_le_mul (by omega) hst
+        have hsp : slots * p ≤ 16384 * 16384 := Nat.mul_le_mul hs hp
+        have hst : (p + 7) / 8 * 8 ≤ 16384 := by omega
+        have hst2 : (p + 2) * ((p + 7) / 8 * 8) ≤ 16386 * 16384 := Nat.mul_le_mul (by omega) hst
         omega
 
 public theorem bwenL0CardWorkBytes_mod8 (n p slots flags : Nat) :

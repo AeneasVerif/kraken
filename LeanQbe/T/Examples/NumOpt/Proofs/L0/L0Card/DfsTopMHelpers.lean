@@ -356,7 +356,7 @@ public theorem array_i8_slot_split {base : BitVec 64} {sbs : List (BitVec 8)}
     congr 1; apply BitVec.eq_of_toNat_eq
     unfold l0CardMaxP at hpMax; unfold bwenAlign8 at hstr
     have hlt : sp * stride < 2 ^ 30 := by
-      have : sp * stride ≤ 4098 * 4104 := Nat.mul_le_mul (by omega) (by omega)
+      have : sp * stride ≤ 16386 * 16392 := Nat.mul_le_mul (by omega) (by omega)
       omega
     simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hspBV, hstrBV]
   rw [array_i8_split_at base sbs (sp * stride) h1,
@@ -398,7 +398,7 @@ public theorem array_i8_slot_rejoin {base : BitVec 64} {sbs c : List (BitVec 8)}
       List.getElem?_append_left (by omega)]
   · have hlt : (sp + 1) * stride < 2 ^ 30 := by
       unfold l0CardMaxP at hpMax; unfold bwenAlign8 at hstr
-      have : (sp + 1) * stride ≤ 4098 * 4104 := Nat.mul_le_mul (by omega) (by omega)
+      have : (sp + 1) * stride ≤ 16386 * 16392 := Nat.mul_le_mul (by omega) (by omega)
       omega
     have hsucc : sp * stride + stride = (sp + 1) * stride := (Nat.succ_mul sp stride).symm
     have haddr0 : base + BitVec.ofNat 64 (sp * stride) = base + spBV * strBV := by
@@ -436,7 +436,7 @@ public theorem array_i8_two_slots_split {base : BitVec 64} {sbs : List (BitVec 8
     (Nat.succ_mul (sp + 1) stride).symm
   have hlt1 : (sp + 2) * stride < 2 ^ 30 := by
     unfold l0CardMaxP at hpMax; unfold bwenAlign8 at hstr
-    have : (sp + 2) * stride ≤ 4098 * 4104 := Nat.mul_le_mul (by omega) (by omega)
+    have : (sp + 2) * stride ≤ 16386 * 16392 := Nat.mul_le_mul (by omega) (by omega)
     omega
   have haddr0 : base + BitVec.ofNat 64 (sp * stride) = base + spBV * strBV := by
     congr 1; apply BitVec.eq_of_toNat_eq
@@ -503,7 +503,7 @@ public theorem array_i8_two_slots_rejoin {base : BitVec 64} {sbs ca cb : List (B
       unfold l0CardMaxP at hpMax; bv_omega
     have hlt1 : (sp + 2) * stride < 2 ^ 30 := by
       unfold l0CardMaxP at hpMax; unfold bwenAlign8 at hstr
-      have : (sp + 2) * stride ≤ 4098 * 4104 := Nat.mul_le_mul (by omega) (by omega)
+      have : (sp + 2) * stride ≤ 16386 * 16392 := Nat.mul_le_mul (by omega) (by omega)
       omega
     have haddr0 : base + BitVec.ofNat 64 (sp * stride) = base + spBV * strBV := by
       congr 1; apply BitVec.eq_of_toNat_eq
