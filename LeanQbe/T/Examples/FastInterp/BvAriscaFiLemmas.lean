@@ -12,6 +12,9 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Bitblast+Arisca FastInterp Base-0 Wrapper Proofs (`FastInterp.BvAriscaFiLemmas`)
@@ -148,7 +151,7 @@ public theorem bv_arisca_solve_fi_wp (Γ : Env)
     intro hle_raw
     have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
     have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
-    have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := sep_cast hm (by ac_rfl)
+    have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := by fperm hm
     have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
     c0_hstraight
     refine ⟨readU64LE bs1 0, hld, ?_⟩
@@ -197,8 +200,7 @@ public theorem bv_arisca_solve_fi_wp (Γ : Env)
                 region (fiAlign64Bv po + wcap) (availNat - wcap.toNat) ⋆ Rframe) := by
             rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad,
               region_carve_split (Nat.le_of_lt hwlt) (by have := n.isLt; omega)]
-            dsimp only [Rframe, fiInnerInPtr]
-            ac_rfl
+            sep_perm [Rframe, fiInnerInPtr]
           have hm_in :
               (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
                 region (fiAlign64Bv po) wcap.toNat ⋆
@@ -307,11 +309,8 @@ private theorem bvAriscaFiSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
   refine ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
-    fiCanon_po_n_fit hfit, ?_, ?_⟩
-  · rw [hn]; exact sep_cast hm (by ac_rfl)
-  · intro r m' hpost hm'
-    rw [hn] at hm'
-    exact ⟨hpost, sep_cast hm' (by ac_rfl)⟩
+    fiCanon_po_n_fit hfit, by rw [hn]; fperm hm, fun _ _ hpost hm' => ?_⟩
+  rw [hn] at hm'; exact ⟨hpost, by fperm hm'⟩
 
 /-- Parametric canonical `FI6`-ready base-0 `Func.wp` for `bv_arisca_solve_fi` over any
 `(M, Γ)`. -/
@@ -397,5 +396,12 @@ public theorem bv_arisca_solve_fi_base0_detOutcome (pkg : AriscaWasmGuestPkg)
     (bvSolveBytesAriscaNativeExtern_sig_mem_closed pkg)
     (fun _ _ _ _ hsp => baClosedEnv_bvSolveBytesAriscaNative_of_spec pkg hsp)
     bs1 bs2 n hfit
+
+private theorem bvAriscaFiLemmas_std3_bundle : True := by
+  let _ := @bv_arisca_solve_fi_wp; let _ := @baClosedFiMod_moduleOk
+  let _ := @bv_arisca_solve_fi_base0_wp; let _ := @bv_arisca_solve_fi_base0_detOutcome
+  trivial
+
+#assert_std3 bvAriscaFiLemmas_std3_bundle
 
 end LeanQbe.T.Examples.FastInterp

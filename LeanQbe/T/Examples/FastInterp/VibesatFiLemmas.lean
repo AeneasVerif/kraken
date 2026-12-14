@@ -16,6 +16,9 @@ import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Vibesat FastInterp Base-0 Wrapper Proofs (`FastInterp.VibesatFiLemmas`)
@@ -197,7 +200,7 @@ public theorem vibesat_solve_fi_wp_pass (Γ : Env)
   intro hle_raw
   have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
   have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
-  have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := by fperm hm
   have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
   refine ⟨readU64LE bs1 0, hld, ?_⟩
   c0_hstraight
@@ -250,8 +253,7 @@ private theorem vibesat_solve_fi_wp_core (Γ : Env)
         region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆
         (bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R)) := by
     rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad]
-    unfold fiInnerInPtr
-    ac_rfl
+    sep_perm [fiInnerInPtr]
   have hm_in :
       (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
         region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆
@@ -260,6 +262,18 @@ private theorem vibesat_solve_fi_wp_core (Γ : Env)
   refine hCall bs1 po n _ m Q X h16 hbs_lt hpo_fit hpad hm_in fun r m' hpost hm' => ?_
   rw [← hmem_eq] at hm'
   exact hQ r m' hpost hm'
+
+private theorem vibesat_inner_bounds {bs1 : List UInt8} {po n : BitVec 64}
+    (h16 : 16 ≤ bs1.length) (hbs_lt : bs1.length < 2 ^ 64)
+    (hpo_fit : po.toNat + n.toNat < 2 ^ 64) (hpad : fiAlign64PadNat po.toNat ≤ n.toNat) :
+    (FiHdr.payload bs1).length = bs1.length - 16 ∧
+    fiInnerInPtr.toNat + (FiHdr.payload bs1).length < 2 ^ 64 ∧
+    (fiAlign64Bv po).toNat + (n.toNat - fiAlign64PadNat po.toNat) < 2 ^ 64 := by
+  have hle := (fiAlign64Bv_sub_le_iff hpo_fit).mpr hpad
+  have hin_len : (FiHdr.payload bs1).length = bs1.length - 16 := by simp [FiHdr.payload, fiHdrSize]
+  refine ⟨hin_len, ?_, ?_⟩
+  · rw [hin_len]; change 16 + (bs1.length - 16) < 2 ^ 64; omega
+  · rw [fiAlign64Bv_work_fit_of_le hpo_fit hle]; exact hpo_fit
 
 /-- UNSAT-only + `UnitUnsatForced` WP soundness for `vibesat_solve_fi` against ANY
 `P : KissatUnsatPkg` (e.g. `vibesatUnsatPkg`). -/
@@ -276,13 +290,7 @@ public theorem vibesat_solve_fi_wp (P : KissatUnsatPkg)
   · intro bs1' po' n' hbad
     refine ⟨Or.inl rfl, fun h => absurd h (by decide), fun h16 hpad _ => by omega⟩
   · intro bs1' po' n' R' m' Q' X' h16 hbs_lt' hpo_fit' hpad' hm' hQ'
-    have hle' := (fiAlign64Bv_sub_le_iff hpo_fit').mpr hpad'
-    have hin_len : (FiHdr.payload bs1').length = bs1'.length - 16 := by
-      simp [FiHdr.payload, fiHdrSize]
-    have hin_fit : fiInnerInPtr.toNat + (FiHdr.payload bs1').length < 2 ^ 64 := by
-      rw [hin_len]; change 16 + (bs1'.length - 16) < 2 ^ 64; omega
-    have hw_fit : (fiAlign64Bv po').toNat + (n'.toNat - fiAlign64PadNat po'.toNat) < 2 ^ 64 := by
-      rw [fiAlign64Bv_work_fit_of_le hpo_fit' hle']; exact hpo_fit'
+    obtain ⟨hin_len, hin_fit, hw_fit⟩ := vibesat_inner_bounds h16 hbs_lt' hpo_fit' hpad'
     refine hExt _ m' Q' X' ?_
     rw [← hEntry, ← hin_len]
     refine P.solve_intro hin_fit hw_fit hm' fun r m'' hdom h20 hunit hm'' => ?_
@@ -306,13 +314,7 @@ public theorem vibesat_solve_fi_dual_wp (P : KissatDualPkg)
     refine ⟨⟨Or.inl rfl, fun h => absurd h (by decide), fun h16 hpad _ => by omega⟩,
       fun h => absurd h (by decide)⟩
   · intro bs1' po' n' R' m' Q' X' h16 hbs_lt' hpo_fit' hpad' hm' hQ'
-    have hle' := (fiAlign64Bv_sub_le_iff hpo_fit').mpr hpad'
-    have hin_len : (FiHdr.payload bs1').length = bs1'.length - 16 := by
-      simp [FiHdr.payload, fiHdrSize]
-    have hin_fit : fiInnerInPtr.toNat + (FiHdr.payload bs1').length < 2 ^ 64 := by
-      rw [hin_len]; change 16 + (bs1'.length - 16) < 2 ^ 64; omega
-    have hw_fit : (fiAlign64Bv po').toNat + (n'.toNat - fiAlign64PadNat po'.toNat) < 2 ^ 64 := by
-      rw [fiAlign64Bv_work_fit_of_le hpo_fit' hle']; exact hpo_fit'
+    obtain ⟨hin_len, hin_fit, hw_fit⟩ := vibesat_inner_bounds h16 hbs_lt' hpo_fit' hpad'
     refine hExt _ m' Q' X' ?_
     rw [← hEntry, ← hin_len]
     refine P.solve_dual_intro hin_fit hw_fit hm' fun r m'' hdom h20 h10 hunit hm'' => ?_
@@ -420,11 +422,8 @@ private theorem vibesatFiDualSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
   refine ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
-    fiCanon_po_n_fit hfit, ?_, ?_⟩
-  · rw [hn]; exact sep_cast hm (by ac_rfl)
-  · intro r m' hpost hm'
-    rw [hn] at hm'
-    exact ⟨hpost, sep_cast hm' (by ac_rfl)⟩
+    fiCanon_po_n_fit hfit, by rw [hn]; fperm hm, fun _ _ hpost hm' => ?_⟩
+  rw [hn] at hm'; exact ⟨hpost, by fperm hm'⟩
 
 /-- Canonical `FI6`-ready base-0 `Func.wp` for `vibesat_solve_fi` over any closed
 `vibesatFiModOf (vibesatLinkedMod topoMod)` (`XPost := False`). -/
@@ -903,5 +902,16 @@ public theorem vibesatFiLinkedModOf_runFastInterpPackedRc_eq_detOutcome
   rw [heq]
   exact vibesatFiLinkedModOf_runFastInterpRc_eq_detOutcome hdec haux hacyc hwf hnm hmem hty hfEntry
     hdisj hFresh hc bs1 bs2 n hFit
+
+private theorem vibesatFiLemmas_std3_bundle : True := by
+  let _ := @vibesat_solve_fi_wp; let _ := @vibesat_solve_fi_dual_wp
+  let _ := @vibesatFiModOf_moduleOk; let _ := @vibesatFiModOfDual_moduleOk
+  let _ := @vibesatFiLinked_moduleOk; let _ := @vibesat_solve_fi_base0_wp
+  let _ := @vibesat_solve_fi_base0_detOutcome; let _ := @vibesatFi_spec6At
+  let _ := @vibesatFiLinkedModOf_moduleOk; let _ := @vibesatFiLinkedModOf_spec6At
+  let _ := @vibesatFiRecheckModel_sound
+  trivial
+
+#assert_std3 vibesatFiLemmas_std3_bundle
 
 end LeanQbe.T.Examples.FastInterp
