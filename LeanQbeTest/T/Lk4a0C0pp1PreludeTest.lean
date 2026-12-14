@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
+import LeanQbe.T.Examples.LeanKernel.Env.Inductive
 import LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 import LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 meta import Lean
@@ -40,6 +41,7 @@ meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
+meta import LeanQbe.T.Examples.LeanKernel.Env.Inductive
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 
@@ -142,19 +144,6 @@ extern \"C\" {
   u32 lk_env_contains(BiPool *pool, LkEnv *env, u64 nm);
   void lk_env_destroy(LkRuntime *rt, LkEnv *env);
   u64 lk4a0_cyclic_peel(LkRuntime *rt, u64 e, u32 fail);
-
-  /* Outlined reverse-order environment erase helper backing `ScopedAxiomDecls` and
-     `ScopedEnvRollback` (zero inline loop bloat in destructors!). */
-  void lk_env_erase_vec(LkRuntime *rt, BiPool *pool, LkEnv *env, LkIndObjVec *names) {
-    if ((u64)names == 0ULL || (u64)names->data == 0ULL) {
-      return;
-    }
-    u64 k = names->size;
-    while (k > 0ULL) {
-      k = k - 1ULL;
-      lk_env_erase(rt, pool, env, names->data[k]);
-    }
-  }
 }
 
 namespace lean {
@@ -649,9 +638,201 @@ expected<void, KernelErr> test_replace_expr_k3(BiPool *pool) {
     if (err_rep.has_value() || err_rep.error() != LK_ERR_OTHER) {
       return expected<void, KernelErr>::err(304u);
     }
+    /* Guard: callback returning `err(KERR_OK)` (`0u`) must terminate with `KERR_OOM` (no loop!) */
+    expected<expr, KernelErr> err_ok_rep = replace_expr(top_e.ref(),
+      [](bexpr cur, u64 off) -> expected<optional<expr>, KernelErr> {
+        (void)cur; (void)off;
+        return expected<optional<expr>, KernelErr>::err(KERR_OK);
+      }, false);
+    if (err_ok_rep.has_value() || err_ok_rep.error() != KERR_OOM) {
+      return expected<void, KernelErr>::err(306u);
+    }
   }
   if (__lk_rt->live_objs != live0) {
     return expected<void, KernelErr>::err(305u);
+  }
+  return expected<void, KernelErr>::ok();
+}
+
+} // namespace lean
+"
+
+private meta def lk4a0TestSrc3 : String := "
+namespace lean {
+
+/* Test 4: Null-handle view guards (P1-3), `lk_env_erase_vec(env == nullptr)` (P1-1),
+   and every previously pruned inline prelude / `lk_tc_c0pp1.hpp` method (P1-4). */
+expected<void, KernelErr> test_pruned_methods_and_null_guards(
+    LkTypeChecker *tc, BiPool *pool, LkEnv *env) {
+  u64 live0 = __lk_rt->live_objs;
+  {
+    /* P1-3: `blist(0ULL)` and `bname(0ULL)` must never deref null or invert predicates! */
+    blist bl0(0ULL);
+    if (!bl0.is_null() || bl0.is_cons() || bl0.is_nil()) {
+      return expected<void, KernelErr>::err(501u);
+    }
+    bname bn0(0ULL);
+    if (!bn0.is_null() || bn0.is_string() || bn0.is_numeral() || bn0.prefix().raw() != 0ULL) {
+      return expected<void, KernelErr>::err(502u);
+    }
+    /* P1-1: `lk_env_erase_vec` with `env == nullptr` or `names == nullptr` is a safe no-op */
+    u64 dummy_raw = c0_mheap_malloc(&__lk_rt->mh, 32ULL);
+    if (dummy_raw == 0ULL) { return expected<void, KernelErr>::err(KERR_OOM); }
+    LkIndObjVec *dummy_v = reinterpret_cast<LkIndObjVec *>(dummy_raw);
+    u64 *dummy_arr = reinterpret_cast<u64 *>(dummy_raw + 24ULL);
+    dummy_arr[0ULL] = lk_name_anon();
+    dummy_v->data = dummy_arr;
+    dummy_v->size = 1ULL;
+    dummy_v->cap = 1ULL;
+    lk_env_erase_vec(__lk_rt, pool, nullptr, dummy_v);
+    lk_env_erase_vec(__lk_rt, pool, env, nullptr);
+    c0_mheap_free(&__lk_rt->mh, dummy_raw);
+
+    /* P1-4a: `owned_obj` / `expr` copy-assign, self-copy-assign, move-assign, self-move-assign,
+       `reset_adopt`, and `reset_borrow` (incl. child-into-parent `e.reset_borrow(e.app_fn)`). */
+    TRY(expr a, mk_bvar_e(10ULL));
+    TRY(expr b, mk_bvar_e(20ULL));
+    a = b;
+    if (!is_eqp(a, b) || lk_unbox(a.ref().bvar_idx()) != 20ULL) {
+      return expected<void, KernelErr>::err(503u);
+    }
+    a = a;
+    if (lk_unbox(a.ref().bvar_idx()) != 20ULL) {
+      return expected<void, KernelErr>::err(504u);
+    }
+    TRY(expr c, mk_bvar_e(30ULL));
+    a = std::move(c);
+    if (lk_unbox(a.ref().bvar_idx()) != 30ULL || !c.is_scalar()) {
+      return expected<void, KernelErr>::err(505u);
+    }
+    a = std::move(a);
+    if (lk_unbox(a.ref().bvar_idx()) != 30ULL) {
+      return expected<void, KernelErr>::err(506u);
+    }
+    TRY(expr d, mk_bvar_e(40ULL));
+    a.reset_adopt(d.steal());
+    if (lk_unbox(a.ref().bvar_idx()) != 40ULL) {
+      return expected<void, KernelErr>::err(507u);
+    }
+    /* Child-into-parent `reset_borrow` must `lk_inc(child)` BEFORE `lk_dec(parent)`! */
+    TRY(expr ch0, mk_bvar_e(55ULL));
+    TRY(expr ch1, mk_bvar_e(56ULL));
+    TRY(expr parent, mk_app_e(std::move(ch0), std::move(ch1)));
+    parent.reset_borrow(parent.app_fn().raw());
+    if (!parent.is_bvar() || lk_unbox(parent.ref().bvar_idx()) != 55ULL) {
+      return expected<void, KernelErr>::err(508u);
+    }
+
+    /* P1-4b: `ExprPair` & `NamePair` move ctor, move assign, self-move-assign, setters, takes */
+    TRY(expr e1, mk_bvar_e(1ULL));
+    TRY(expr e2, mk_bvar_e(2ULL));
+    TRY(expr e3, mk_bvar_e(3ULL));
+    TRY(expr e4, mk_bvar_e(4ULL));
+    ExprPair ep1 = ExprPair::adopt_raw(e1.steal(), e2.steal());
+    ExprPair ep2(std::move(ep1));
+    ep2.set_first(std::move(e3));
+    ep2.set_second(std::move(e4));
+    TRY(expr e5, mk_bvar_e(5ULL));
+    TRY(expr e6, mk_bvar_e(6ULL));
+    ep2.set_both(std::move(e5), std::move(e6));
+    TRY(expr e7, mk_bvar_e(7ULL));
+    TRY(expr e8, mk_bvar_e(8ULL));
+    ep2.set_first_adopt(e7.steal());
+    ep2.set_second_adopt(e8.steal());
+    ep1 = std::move(ep2);
+    ep1 = std::move(ep1);
+    expr tf = ep1.take_first();
+    expr ts = ep1.take_second();
+    if (lk_unbox(tf.ref().bvar_idx()) != 7ULL || lk_unbox(ts.ref().bvar_idx()) != 8ULL) {
+      return expected<void, KernelErr>::err(509u);
+    }
+
+    TRY(name n1, mk_ascii_name(110u, 49u, 0u));
+    TRY(name n2, mk_ascii_name(110u, 50u, 0u));
+    TRY(name n3, mk_ascii_name(110u, 51u, 0u));
+    TRY(name n4, mk_ascii_name(110u, 52u, 0u));
+    NamePair np1 = NamePair::adopt_raw(n1.steal(), n2.steal());
+    NamePair np2(std::move(np1));
+    np2.set_first(std::move(n3));
+    np2.set_second(std::move(n4));
+    np1 = std::move(np2);
+    np1 = std::move(np1);
+    name nf = np1.take_first();
+    name ns = np1.take_second();
+    if (nf.is_anonymous() || ns.is_anonymous()) {
+      return expected<void, KernelErr>::err(510u);
+    }
+
+    /* P1-4c: `lk_tc_c0pp1.hpp` helpers (`tc_ensure_err`, `tc_fail_code`, `adopt_tc_level`,
+       `adopt_tc_res`, `adopt_tc_opt_res`, `tc_unfold_whnf_core`, `tc_try_unfold_whnf_core`). */
+    tc_ensure_err(tc, LK_ERR_FUN_EXPECTED);
+    if (tc->diag.err != LK_ERR_FUN_EXPECTED) {
+      return expected<void, KernelErr>::err(511u);
+    }
+    /* `adopt_tc_res` & `adopt_tc_opt_res` must release non-null `raw` when `diag.err != 0`! */
+    TRY(expr drop1, mk_bvar_e(91ULL));
+    expected<expr, KernelErr> ar_err = adopt_tc_res(tc, drop1.steal());
+    if (ar_err.has_value() || ar_err.error() != LK_ERR_FUN_EXPECTED) {
+      return expected<void, KernelErr>::err(512u);
+    }
+    TRY(expr drop2, mk_bvar_e(92ULL));
+    expected<optional<expr>, KernelErr> aor_err = adopt_tc_opt_res(tc, drop2.steal());
+    if (aor_err.has_value() || aor_err.error() != LK_ERR_FUN_EXPECTED) {
+      return expected<void, KernelErr>::err(513u);
+    }
+    lk_tc_clear_err(tc);
+    KernelErr fc = tc_fail_code(tc, LK_ERR_TYPE_EXPECTED);
+    if (fc != LK_ERR_TYPE_EXPECTED || tc->diag.err != LK_ERR_TYPE_EXPECTED) {
+      return expected<void, KernelErr>::err(514u);
+    }
+    lk_tc_clear_err(tc);
+    expected<level, KernelErr> lv_ok = adopt_tc_level(tc, lk_level_zero());
+    expected<level, KernelErr> lv_oom = adopt_tc_level(tc, 0ULL);
+    if (!lv_ok.has_value() || lv_oom.has_value() || lv_oom.error() != LK_ERR_OOM) {
+      return expected<void, KernelErr>::err(515u);
+    }
+    lk_tc_clear_err(tc);
+    expected<optional<expr>, KernelErr> aor_none = adopt_tc_opt_res(tc, 0ULL);
+    if (!aor_none.has_value()) {
+      return expected<void, KernelErr>::err(516u);
+    }
+    optional<expr> aor_none_v = std::move(aor_none).value();
+    if (aor_none_v.has_value()) {
+      return expected<void, KernelErr>::err(516u);
+    }
+    /* Real delta `defn` in `env` for `tc_unfold_whnf_core` & `tc_try_unfold_whnf_core` */
+    TRY(expr s0, adopt_expr_oom(lk_expr_mk_sort(__lk_rt, lk_level_zero())));
+    TRY(name nm_df, mk_ascii_name(100u, 101u, 102u));
+    TRY(obj cv_df, adopt_obj_oom(lk_cval_mk(
+      __lk_rt, nm_df.inc_raw(), lk_list_nil(), s0.inc_raw())));
+    TRY(obj dv_df, adopt_obj_oom(lk_defn_val_mk(
+      __lk_rt, cv_df.steal(), s0.inc_raw(),
+      lk_rh_mk_regular(__lk_rt, 1u), LK_SAFETY_SAFE, lk_list_nil())));
+    TRY(constant_info ci_df, adopt_cinfo_oom(lk_cinfo_mk_defn(__lk_rt, dv_df.steal())));
+    if (lk_env_add_const(__lk_rt, pool, env, ci_df.raw()) != LK_ENV_OK) {
+      return expected<void, KernelErr>::err(517u);
+    }
+    TRY(expr c_df, adopt_expr_oom(lk_expr_mk_const(__lk_rt, nm_df.inc_raw(), lk_list_nil())));
+    TRY(expr u1, tc_unfold_whnf_core(tc, c_df.ref()));
+    if (!u1.is_sort()) {
+      return expected<void, KernelErr>::err(518u);
+    }
+    TRY(optional<expr> u2_opt, tc_try_unfold_whnf_core(tc, c_df.ref()));
+    if (!u2_opt.has_value()) {
+      return expected<void, KernelErr>::err(519u);
+    }
+    expr u2_e = std::move(u2_opt).value();
+    if (!u2_e.is_sort()) {
+      return expected<void, KernelErr>::err(519u);
+    }
+    TRY(optional<expr> u3_opt, tc_try_unfold_whnf_core(tc, s0.ref()));
+    if (u3_opt.has_value()) {
+      return expected<void, KernelErr>::err(520u);
+    }
+    lk_env_erase(__lk_rt, pool, env, nm_df.raw());
+  }
+  if (__lk_rt->live_objs != live0) {
+    return expected<void, KernelErr>::err(521u);
   }
   return expected<void, KernelErr>::ok();
 }
@@ -676,6 +857,8 @@ extern \"C\" u64 lk4a0_full_self_test(u64 arena, u64 arena_len) {
   if (!r2.has_value()) { return static_cast<u64>(r2.error()); }
   expected<void, lean::KernelErr> r3 = lean::test_replace_expr_k3(pool);
   if (!r3.has_value()) { return static_cast<u64>(r3.error()); }
+  expected<void, lean::KernelErr> r4 = lean::test_pruned_methods_and_null_guards(tc, pool, env);
+  if (!r4.has_value()) { return static_cast<u64>(r4.error()); }
 
   /* Exercise mutually recursive `lk_c0pp1_cyclic!` entrypoint (both ok & error paths!) */
   u64 live_cyc0 = __lk_rt->live_objs;
@@ -710,7 +893,7 @@ extern \"C\" u64 lk4a0_full_self_test(u64 arena, u64 arena_len) {
 }
 "
 
-run_cmd elabLkC0pp1 `lk4a0Mod (lk4a0TestSrc1 ++ lk4a0TestSrc2)
+run_cmd elabLkC0pp1 `lk4a0Mod (lk4a0TestSrc1 ++ lk4a0TestSrc2 ++ lk4a0TestSrc3)
 
 /-! ## 2. Mutually Recursive `lk_c0pp1_cyclic!` Verification -/
 
@@ -757,9 +940,40 @@ extern \"C\" u64 lk4a0_cyclic_peel(LkRuntime *__lk_rt, u64 e, u32 fail) {
 #guard lk4a0CyclicMod_fns.all (fun f => f.as.length <= 6)
 
 private def lk4a0ClosedMod : LeanQbe.T.Module :=
-  { fns := lkTcEnginePureClosedMod.fns ++ lk4a0CyclicMod_fns ++ lk4a0Mod_fns
+  { fns := lkTcEnginePureClosedMod.fns ++ lkC0pp1Util_fns ++ lk4a0CyclicMod_fns ++ lk4a0Mod_fns
     externs := []
     exits := [] }
+
+-- P1-2 regression guard: `lk_c0pp1_prelude.hpp` + `lk_inductive.hpp` MUST compile cleanly in
+-- BOTH include orders under `contextParam` with `noStackAlloc = true` and `<= 6` param slots!
+#eval show Lean.Elab.Command.CommandElabM Unit from do
+  let hdrs := LeanQbe.T.Frontend.C0.c0HeaderExt.getState (← Lean.getEnv)
+  let mkProbe (inc1 inc2 : String) : String := s!"
+#include \"{inc1}\"
+#include \"{inc2}\"
+namespace lean \{
+expected<expr, KernelErr> ind_hdr_probe(bexpr e) \{
+  return expected<expr, KernelErr>::ok(e.to_owned());
+}
+}
+extern \"C\" u64 ind_hdr_probe_entry(LkRuntime *__lk_rt, u64 raw) \{
+  expected<lean::expr, lean::KernelErr> r = lean::ind_hdr_probe(lean::bexpr(raw));
+  if (!r.has_value()) \{ return 0ULL; }
+  lean::expr out = std::move(r).value();
+  return out.steal();
+}
+"
+  for (inc1, inc2) in [("lk_c0pp1_prelude.hpp", "lk_inductive.hpp"),
+                        ("lk_inductive.hpp", "lk_c0pp1_prelude.hpp")] do
+    match compileCpp0ToFns (mkProbe inc1 inc2) hdrs (pruneInline := true)
+        (contextParam? := some { name := "__lk_rt", tyStr := "LkRuntime *" }) with
+    | .error err => throwError "P1-2 include order ({inc1}, {inc2}) failed: {err}"
+    | .ok fns =>
+      for f in fns do
+        if !f.noStackAlloc then
+          throwError "P1-2 ({inc1}, {inc2}): {f.name} emitted stackalloc"
+        if f.as.length > 6 then
+          throwError "P1-2 ({inc1}, {inc2}): {f.name} has {f.as.length} > 6 params"
 
 #guard (lk4a0ClosedMod.fns.map Fn.name).eraseDups.length == lk4a0ClosedMod.fns.length
 #guard lk4a0ClosedMod.fns.all Fn.noStackAlloc

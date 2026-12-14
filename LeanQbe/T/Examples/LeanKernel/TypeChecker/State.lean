@@ -515,6 +515,8 @@ public:
 static_assert(sizeof(ScopedLparams) == 16ULL, \"ScopedLparams must be 16 bytes\");
 
 #ifndef LK_C0PP1_PRELUDE_HPP
+#define LK_SCOPED_OBJ_VEC_DEFINED
+#define LK_SCOPED_U64_VEC_DEFINED
 /* Heap-backed .sroa vector of RC-owned `LkObj` handles (0 stackalloc, automatic `lk_dec`!). */
 class ScopedObjVec {
 private:
@@ -701,9 +703,14 @@ static inline expected<level, KernelErr> adopt_tc_level(LkTypeChecker *tc, u64 r
 }
 
 static inline expected<expr, KernelErr> adopt_tc_res(LkTypeChecker *tc, u64 raw) {
+  if (tc->diag.err != LK_ERR_OK) {
+    if (raw != 0ULL) {
+      lk_dec(__lk_rt, raw);
+    }
+    return expected<expr, KernelErr>::err(tc->diag.err);
+  }
   if (raw == 0ULL) {
-    KernelErr code = (tc->diag.err != LK_ERR_OK) ? tc->diag.err : tc_fail_oom(tc);
-    return expected<expr, KernelErr>::err(code);
+    return expected<expr, KernelErr>::err(tc_fail_oom(tc));
   }
   return expected<expr, KernelErr>::ok(expr::adopt(raw));
 }
@@ -724,7 +731,8 @@ static inline expected<optional<expr>, KernelErr> adopt_tc_opt_res(
 
 static inline expected<void, KernelErr> tc_expect_guard(LkTypeChecker *tc, u32 guard_ok) {
   if (guard_ok == 0u) {
-    KernelErr code = (tc->diag.err != LK_ERR_OK) ? tc->diag.err : LK_ERR_DEEP_RECURSION;
+    KernelErr code = (tc->diag.err != LK_ERR_OK)
+      ? tc->diag.err : tc_fail_code(tc, LK_ERR_DEEP_RECURSION);
     return expected<void, KernelErr>::err(code);
   }
   return expected<void, KernelErr>::ok();
@@ -769,6 +777,9 @@ static inline expected<bool, KernelErr> tc_has_large_elim(LkTypeChecker *tc, bna
 
 /* ---- 3. `W4-2` `DefEq` `ExprPair` Unfold / Reduction Helpers (P1-8) ---- */
 
+/* Precondition: `lk_tc_is_delta(tc, e.raw()) != 0ULL` (otherwise `lk_tc_unfold_definition`
+   returns `0ULL` without setting `tc->diag.err`, which `adopt_tc_res` treats as `LK_ERR_OOM`).
+   Use `tc_try_unfold_whnf_core` when `e` may not be delta-reducible. */
 static inline expected<expr, KernelErr> tc_unfold_whnf_core(LkTypeChecker *tc, bexpr e) {
   u64 u = lk_tc_unfold_definition(tc, e.raw());
   TRY(expr unfolded, adopt_tc_res(tc, u));

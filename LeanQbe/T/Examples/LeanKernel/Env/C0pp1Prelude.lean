@@ -4,6 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Flat
+public import LeanQbe.T.Module
+public import LeanQbe.T.WP
 public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 public import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
@@ -19,6 +22,7 @@ public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
 public import LeanQbe.T.Frontend.C0.Cpp.Lower
 public import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Frontend.C0.Cpp.Elab
@@ -27,7 +31,8 @@ meta import Lean.Elab.Command
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
@@ -48,9 +53,9 @@ meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
 /-!
 # LeanKernel Wave 4a.0 `c0++1` (`contextParam`) Contract Freeze & Prelude (`Env/C0pp1Prelude`)
 
-Zero-function (`0` emitted kernel `Fn`s, `0` ISA imports, `0` `Accel/` imports, `0` `TypeChecker`
-imports) foundation header and elaboration macro module shared across all Wave 4a.1 shards
-(`W4-1`..`W4-4`):
+Architecture-free (`0` ISA imports, `0` `Accel/` imports, `0` `TypeChecker` imports, `<= std3`)
+foundation header, elaboration macro module, and 1-function outlined cleanup utility
+(`lkC0pp1Util_fns`: `lk_env_erase_vec`) shared across all Wave 4a.1 shards (`W4-1`..`W4-4`):
 1. **Elaboration Macros (`lk_c0pp1!`, `lk_c0pp1_cyclic!`, `elabLkC0pp1`)**:
    - Invokes `elabCpp0Module` with `forceExpose := true`, `emitWf := true`, `pruneInline := true`,
      and `contextParam? := some { name := "__lk_rt", tyStr := "LkRuntime *" }` (working around
@@ -82,6 +87,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 
+open LeanQbe.T
 open LeanQbe.T.Frontend.C0.Cpp
 
 -- Architecture, Accel, & TypeChecker isolation guard: 0 ISA / 0 Accel / 0 TypeChecker imports!
@@ -371,7 +377,7 @@ public:
   inline u64 inc_raw(void) const { lk_inc(m_obj); return m_obj; }
   inline bool is_null(void) const { return m_obj == 0ULL; }
   inline bool is_nil(void) const { return (m_obj & LK_SCALAR_MASK) != 0ULL; }
-  inline bool is_cons(void) const { return (m_obj & LK_SCALAR_MASK) == 0ULL; }
+  inline bool is_cons(void) const { return m_obj != 0ULL && (m_obj & LK_SCALAR_MASK) == 0ULL; }
   inline bobj head(void) const { return bobj(lk_list_head(m_obj)); }
   inline u64 head_raw(void) const { return lk_list_head(m_obj); }
   inline blist tail(void) const { return blist(lk_list_tail(m_obj)); }
@@ -391,17 +397,20 @@ public:
   inline bool is_null(void) const { return m_obj == 0ULL; }
   inline bool is_anonymous(void) const { return (m_obj & LK_SCALAR_MASK) != 0ULL; }
   inline bool is_string(void) const {
-    return (m_obj & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(m_obj) == LK_NAME_TAG_STR;
+    return m_obj != 0ULL && (m_obj & LK_SCALAR_MASK) == 0ULL &&
+           lk_obj_tag(m_obj) == LK_NAME_TAG_STR;
   }
   inline bool is_numeral(void) const {
-    return (m_obj & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(m_obj) == LK_NAME_TAG_NUM;
+    return m_obj != 0ULL && (m_obj & LK_SCALAR_MASK) == 0ULL &&
+           lk_obj_tag(m_obj) == LK_NAME_TAG_NUM;
   }
   inline u64 hash(void) const { return lk_name_hash(m_obj); }
   inline bool eq(BiPool *pool, bname other) const {
     return m_obj == other.m_obj || lk_name_eq(pool, m_obj, other.m_obj) != 0u;
   }
   inline bname prefix(void) const {
-    return ((m_obj & LK_SCALAR_MASK) != 0ULL) ? bname(m_obj) : bname(lk_ctor_get(m_obj, 0u));
+    return (m_obj == 0ULL || (m_obj & LK_SCALAR_MASK) != 0ULL)
+      ? bname(m_obj) : bname(lk_ctor_get(m_obj, 0u));
   }
   inline bobj str_part(void) const { return bobj(lk_ctor_get(m_obj, 1u)); }
   inline bname root(void) const { return bname(lk_name_get_root(m_obj)); }
@@ -1096,6 +1105,8 @@ public:
 static_assert(sizeof(ScopedLctxCtx) == 24ULL, \"ScopedLctxCtx must be 24B .sroa\");
 #endif
 
+#ifndef LK_SCOPED_OBJ_VEC_DEFINED
+#define LK_SCOPED_OBJ_VEC_DEFINED
 /* 24B (3-reg) heap-backed `.sroa` vector of RC-owned `LkObj` handles (0 m_rt, 0 inline loop). */
 class ScopedObjVec {
 private:
@@ -1153,7 +1164,10 @@ public:
 };
 
 static_assert(sizeof(ScopedObjVec) == 24ULL, \"ScopedObjVec must be 24B .sroa\");
+#endif
 
+#ifndef LK_SCOPED_U64_VEC_DEFINED
+#define LK_SCOPED_U64_VEC_DEFINED
 /* 24B (3-reg) heap-backed `.sroa` vector of borrowed app-spine `u64` args (0 m_rt). */
 class ScopedU64Vec {
 private:
@@ -1216,6 +1230,7 @@ public:
 };
 
 static_assert(sizeof(ScopedU64Vec) == 24ULL, \"ScopedU64Vec must be 24B .sroa\");
+#endif
 
 /* 24B (3-reg) `.sroa` guard for Lean issue 16649 temporary inductive `axInfo` decls:
    unconditionally erases every name in `m_names` on scope exit (normal or `TRY` error)
@@ -1315,7 +1330,7 @@ inline expected<expr, KernelErr> replace_expr(bexpr e, Fn fn, bool use_cache) {
       } else {
         expected<optional<expr>, KernelErr> fres = fn(bexpr(cur), off);
         if (!fres.has_value()) {
-          err_code = fres.error();
+          err_code = (fres.error() != KERR_OK) ? fres.error() : KERR_OOM;
         } else {
           optional<expr> fopt = std::move(fres).value();
           if (fopt.has_value()) {
@@ -1514,9 +1529,44 @@ inline expected<expr, KernelErr> replace_expr(bexpr e, Fn fn, bool use_cache) {
 #endif
 "
 
+lk_c0pp1! lkC0pp1UtilSrc "
+#include \"lk_c0pp1_prelude.hpp\"
+
+/* Canonical outlined reverse-order environment erase backing `ScopedAxiomDecls` &
+   `ScopedEnvRollback` (shared across `W4-3`, `W4-4`, `FullKernel`; zero inline dtor loops). */
+extern \"C\" void lk_env_erase_vec(
+    LkRuntime *rt, BiPool *pool, LkEnv *env, LkIndObjVec *names) {
+  if ((u64)env == 0ULL || (u64)names == 0ULL || (u64)names->data == 0ULL) {
+    return;
+  }
+  u64 k = names->size;
+  while (k > 0ULL) {
+    k = k - 1ULL;
+    lk_env_erase(rt, pool, env, names->data[k]);
+  }
+}
+"
+
+/-- Canonical 1-function `c0++1` prelude utility module (`lk_env_erase_vec`). -/
+@[expose] def lkC0pp1Util_fns : List Fn :=
+  lkC0pp1UtilSrc_fns
+
 end
 
--- Private compile-time self-check (0 emitted kernel `Fn`s in environment!):
+#guard lkC0pp1Util_fns.length == 1
+#guard lkC0pp1Util_fns.all Fn.noStackAlloc
+#guard lkC0pp1Util_fns.all (fun f => f.as.length <= 6)
+
+public section
+
+theorem lkC0pp1Util_fns_wf : ∀ f ∈ lkC0pp1Util_fns, f.Wf :=
+  lkC0pp1UtilSrc_fns_wf
+
+end
+
+#assert_std3 lkC0pp1Util_fns_wf
+
+-- Private compile-time self-check:
 -- verifies `sizeof`, `noStackAlloc`, `<= 6` param slots, and `TRY` lowering on `lk_c0pp1_prelude`.
 #eval show Lean.Elab.Command.CommandElabM Unit from do
   let hdrs := LeanQbe.T.Frontend.C0.c0HeaderExt.getState (← Lean.getEnv)
