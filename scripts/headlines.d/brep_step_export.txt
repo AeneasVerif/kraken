@@ -9,6 +9,7 @@ LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.geo
 LeanQbe.T.Examples.BRep.Proofs.StepExportWp LeanQbe.T.Examples.BRep.Proofs.brep_step_export_canonical_wp
 LeanQbe.T.Examples.BRep.Proofs.StepExportWp LeanQbe.T.Examples.BRep.Proofs.brepStepExportSegCert
 LeanQbe.T.Examples.BRep.Proofs.StepExportWp LeanQbe.T.Examples.BRep.Proofs.brep_step_export_canonical_soundness
+LeanQbe.T.Examples.BRep.Proofs.StepExportWp LeanQbe.T.Examples.BRep.Proofs.brep_step_export_canonical_complete
 LeanQbe.T.Examples.BRep.Proofs.StepExportUnit LeanQbe.T.Examples.BRep.Proofs.brepStepExportMod_ok
 LeanQbe.T.Examples.BRep.Proofs.StepExportUnit LeanQbe.T.Examples.BRep.Proofs.brepStepExportUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.brepStepExportReal

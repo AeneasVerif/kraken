@@ -712,7 +712,9 @@ writable `region`; otherwise `pos = stepOvf` and `[bufPtr, bufPtr + cap)` stays 
         (StepBufState bufPtr capBv.toNat pos' (emitted ++ stepFooterBytes) ⋆ R) m' →
         Q (pos', ()) m'
 
-/-- 13. `brep_step_validate_verts_edges(desc) -> {1, 6}` certifies `StepVertsEdgesValid`. -/
+/-- 13. `brep_step_validate_verts_edges(desc) -> {1, 6}` decides `StepVertsEdgesValid`
+(sound & complete: `rc = 1#64 → StepVertsEdgesValid sc` and `rc = 6#64 → ¬ StepVertsEdgesValid sc`).
+-/
 @[expose] public def brepStepValidateVertsEdgesSpec : Spec [i64] [i64] :=
   fun (descPtr, ()) m Q _ =>
     ∃ (sc : StepSceneModel) (R : Mem 64 → Prop),
@@ -720,9 +722,11 @@ writable `region`; otherwise `pos = stepOvf` and `[bufPtr, bufPtr + cap)` stays 
       ∀ (rc : BitVec 64),
         (rc = 1#64 ∨ rc = 6#64) →
         (rc = 1#64 → StepVertsEdgesValid sc) →
+        (rc = 6#64 → ¬ StepVertsEdgesValid sc) →
         Q (rc, ()) m
 
-/-- 14. `brep_step_validate_topo(desc) -> {1, 6}` certifies `StepTopoValid` given verts/edges. -/
+/-- 14. `brep_step_validate_topo(desc) -> {1, 6}` decides `StepTopoValid` given verts/edges
+(sound and complete: `rc = 1#64 → StepTopoValid sc` and `rc = 6#64 → ¬ StepTopoValid sc`). -/
 @[expose] public def brepStepValidateTopoSpec : Spec [i64] [i64] :=
   fun (descPtr, ()) m Q _ =>
     ∃ (sc : StepSceneModel) (R : Mem 64 → Prop),
@@ -731,9 +735,12 @@ writable `region`; otherwise `pos = stepOvf` and `[bufPtr, bufPtr + cap)` stays 
       ∀ (rc : BitVec 64),
         (rc = 1#64 ∨ rc = 6#64) →
         (rc = 1#64 → StepTopoValid sc) →
+        (rc = 6#64 → ¬ StepTopoValid sc) →
         Q (rc, ()) m
 
-/-- 15. `brep_step_validate_loops(desc) -> {1, 6}` certifies closed `EDGE_LOOP` chains. -/
+/-- 15. `brep_step_validate_loops(desc) -> {1, 6}` decides closed `EDGE_LOOP` chains
+(sound and complete: `rc = 1#64 → StepLoopsClosedValid sc` and
+`rc = 6#64 → ¬ StepLoopsClosedValid sc`). -/
 @[expose] public def brepStepValidateLoopsSpec : Spec [i64] [i64] :=
   fun (descPtr, ()) m Q _ =>
     ∃ (sc : StepSceneModel) (R : Mem 64 → Prop),
@@ -742,6 +749,7 @@ writable `region`; otherwise `pos = stepOvf` and `[bufPtr, bufPtr + cap)` stays 
       ∀ (rc : BitVec 64),
         (rc = 1#64 ∨ rc = 6#64) →
         (rc = 1#64 → StepLoopsClosedValid sc) →
+        (rc = 6#64 → ¬ StepLoopsClosedValid sc) →
         Q (rc, ()) m
 
 /-! ## 8. `Spec.XFree` Contracts — Tier D Per-Entity & Section Emitters (`16`–`28`) -/
@@ -930,6 +938,8 @@ writable `region`; otherwise `pos = stepOvf` and `[bufPtr, bufPtr + cap)` stays 
           (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆
             StepSceneAt descPtr sc ⋆ R) m') →
         (rc = 6#64 →
+          capBv.toNat ≤ stepMaxCap ∧
+          ¬ StepSceneValid sc ∧
           (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆
             StepSceneAt descPtr sc ⋆ R) m') →
         Q (rc, ()) m'

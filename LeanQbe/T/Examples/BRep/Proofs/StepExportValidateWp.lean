@@ -80,7 +80,32 @@ public theorem brep_step_validate_verts_edges_wp (Γ : Env) :
   sym =>
     fsteps_nogrp
     all_goals try (ftactic =>
-      first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
+      first
+      | exact Or.inr rfl
+      | (intro h; exact absurd h (by decide))
+      | (intro _ hV
+         rcases hV.1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _⟩
+         have hm : (0x0FFFFFFF : BitVec 64).toNat = stepMaxCount := rfl
+         first
+         | omega
+         | (have hc : BitVec.ofNat 64 sc.verts.length = 0 := by assumption
+            have h1 := congrArg BitVec.toNat hc
+            rw [bv64_ofNat_toNat_st (by omega)] at h1; change sc.verts.length = 0 at h1; omega)
+         | (have hc : BitVec.ofNat 64 sc.edges.length = 0 := by assumption
+            have h1 := congrArg BitVec.toNat hc
+            rw [bv64_ofNat_toNat_st (by omega)] at h1; change sc.edges.length = 0 at h1; omega)
+         | (have hc : BitVec.ofNat 64 sc.hes.length = 0 := by assumption
+            have h1 := congrArg BitVec.toNat hc
+            rw [bv64_ofNat_toNat_st (by omega)] at h1; change sc.hes.length = 0 at h1; omega)
+         | (have hc : BitVec.ofNat 64 sc.loops.length = 0 := by assumption
+            have h1 := congrArg BitVec.toNat hc
+            rw [bv64_ofNat_toNat_st (by omega)] at h1; change sc.loops.length = 0 at h1; omega)
+         | (have hc : BitVec.ofNat 64 sc.faces.length = 0 := by assumption
+            have h1 := congrArg BitVec.toNat hc
+            rw [bv64_ofNat_toNat_st (by omega)] at h1; change sc.faces.length = 0 at h1; omega)
+         | (have hc : BitVec.ofNat 64 sc.nSheets = 0 := by assumption
+            have h1 := congrArg BitVec.toNat hc
+            rw [bv64_ofNat_toNat_st hNs64] at h1; change sc.nSheets = 0 at h1; omega)))
     · ftactic =>
         have hCnts : StepCountsValid sc :=
           ⟨bv64_ne_zero_pos (by omega) (by assumption),
@@ -121,6 +146,13 @@ public theorem brep_step_validate_verts_edges_wp (Γ : Env) :
                       fsteps_nogrp
                       · ftactic => exact Or.inr rfl
                       · ftactic => intro h; exact absurd h (by decide)
+                      · ftactic =>
+                          intro _ hV
+                          have hEq := hV.2.1 i.toNat hiLt
+                          have hc : ¬ BitVec.ofNat 64 (sc.verts[i.toNat]'hiLt).geomVertId = i := by
+                            assumption
+                          apply hc; apply BitVec.eq_of_toNat_eq
+                          rw [bv64_ofNat_toNat_st hGid64, hEq]
                       · ftactic =>
                           have hi1 : (i + 1).toNat = i.toNat + 1 :=
                             bv64_add_toNat_st (by change i.toNat + 1 < 2 ^ 64; omega)
@@ -174,8 +206,32 @@ public theorem brep_step_validate_verts_edges_wp (Γ : Env) :
                                 sym =>
                                   fsteps_nogrp
                                   all_goals try (ftactic =>
-                                    first | exact Or.inr rfl |
-                                      (intro h; exact absurd h (by decide)))
+                                    first
+                                    | exact Or.inr rfl
+                                    | (intro h; exact absurd h (by decide))
+                                    | (intro _ hV
+                                       have hEv := hV.2.2 e.toNat heLt
+                                       dsimp only at hEv
+                                       first
+                                       | omega
+                                       | (have hc : ¬ BitVec.ofNat 64
+                                              (sc.edges[e.toNat]'heLt).geomEdgeId = e := by
+                                            assumption
+                                          apply hc; apply BitVec.eq_of_toNat_eq
+                                          rw [bv64_ofNat_toNat_st hEid64, hEv.1])
+                                       | (have hc : BitVec.setWidth 64 (BitVec.ofNat 32
+                                              (sc.edges[e.toNat]'heLt).vStart) =
+                                              BitVec.setWidth 64 (BitVec.ofNat 32
+                                              (sc.edges[e.toNat]'heLt).vEnd) := by assumption
+                                          have h1 := congrArg BitVec.toNat hc
+                                          rw [bv32_zext64_toNat_st _ hVs32,
+                                            bv32_zext64_toNat_st _ hVe32] at h1
+                                          exact hEv.2.2.2.1 h1)
+                                       | (have hc : BitVec.ofNat 64
+                                              (sc.edges[e.toNat]'heLt).lenUm = 0 := by assumption
+                                          have h1 := congrArg BitVec.toNat hc
+                                          rw [bv64_ofNat_toNat_st hLen64] at h1
+                                          change (sc.edges[e.toNat]'heLt).lenUm = 0 at h1; omega)))
                                   · ftactic =>
                                       have he1 : (e + 1).toNat = e.toNat + 1 :=
                                         bv64_add_toNat_st (by change e.toNat + 1 < 2 ^ 64; omega)
@@ -217,6 +273,7 @@ public theorem brep_step_validate_verts_edges_wp (Γ : Env) :
                                 intro _
                                 have hEndE : e.toNat = sc.edges.length := by omega
                                 exact ⟨hCnts, hAllV, fun k hk => hPrevE k (by omega) hk⟩
+                            · ftactic => intro h; exact absurd h (by decide)
 
 #assert_std3 brep_step_validate_verts_edges_wp
 
@@ -265,7 +322,14 @@ public theorem brep_step_validate_topo_wp (Γ : Env) :
               sym =>
                 fsteps_nogrp
                 all_goals try (ftactic =>
-                  first | exact Or.inr rfl | (intro hc; exact absurd hc (by decide)))
+                  first
+                  | exact Or.inr rfl
+                  | (intro hc; exact absurd hc (by decide))
+                  | (intro _ hT
+                     have hHv := hT.2.1 h.toNat hhLt
+                     dsimp only at hHv
+                     have h1 : (1 : BitVec 64).toNat = 1 := rfl
+                     omega))
                 · ftactic =>
                     have hh1 : (h + 1).toNat = h.toNat + 1 :=
                       bv64_add_toNat_st (by change h.toNat + 1 < 2 ^ 64; omega)
@@ -318,7 +382,15 @@ public theorem brep_step_validate_topo_wp (Γ : Env) :
                           sym =>
                             fsteps_nogrp
                             all_goals try (ftactic =>
-                              first | exact Or.inr rfl | (intro hc; exact absurd hc (by decide)))
+                              first
+                              | exact Or.inr rfl
+                              | (intro hc; exact absurd hc (by decide))
+                              | (intro _ hT
+                                 have hLv := hT.2.2.1 l.toNat hlLt
+                                 dsimp only at hLv
+                                 have h1 : (1 : BitVec 64).toNat = 1 := rfl
+                                 have h2 : (2 : BitVec 64).toNat = 2 := rfl
+                                 omega))
                             · ftactic =>
                                 have hl1 : (l + 1).toNat = l.toNat + 1 :=
                                   bv64_add_toNat_st (by change l.toNat + 1 < 2 ^ 64; omega)
@@ -382,8 +454,27 @@ public theorem brep_step_validate_topo_wp (Γ : Env) :
                                       sym =>
                                         fsteps_nogrp
                                         all_goals try (ftactic =>
-                                          first | exact Or.inr rfl |
-                                            (intro hc; exact absurd hc (by decide)))
+                                          first
+                                          | exact Or.inr rfl
+                                          | (intro hc; exact absurd hc (by decide))
+                                          | (intro _ hT
+                                             have hFv := hT.2.2.2 f.toNat hfLt
+                                             dsimp only at hFv
+                                             have h1 : (1 : BitVec 64).toNat = 1 := rfl
+                                             first
+                                             | omega
+                                             | (have hc : ¬ BitVec.setWidth 64 (BitVec.ofNat 32
+                                                    (sc.faces[f.toNat]'hfLt).faceId) = f := by
+                                                  assumption
+                                                apply hc; apply BitVec.eq_of_toNat_eq
+                                                rw [bv32_zext64_toNat_st _ hFid32, hFv.1])
+                                             | (have hc : BitVec.setWidth 64 (BitVec.ofNat 32
+                                                    (sc.faces[f.toNat]'hfLt).loopCnt) = 0 := by
+                                                  assumption
+                                                have h1 := congrArg BitVec.toNat hc
+                                                rw [bv32_zext64_toNat_st _ hLc32] at h1
+                                                change (sc.faces[f.toNat]'hfLt).loopCnt = 0 at h1
+                                                omega)))
                                         · ftactic =>
                                             have hf1 : (f + 1).toNat = f.toNat + 1 :=
                                               bv64_add_toNat_st
@@ -429,6 +520,7 @@ public theorem brep_step_validate_topo_wp (Γ : Env) :
                                       intro _
                                       have hEndF : f.toNat = sc.faces.length := by omega
                                       exact ⟨hVE, hAllH, hAllL, fun k hk => hPrevF k (by omega) hk⟩
+                                  · ftactic => intro h; exact absurd h (by decide)
 
 #assert_std3 brep_step_validate_topo_wp
 
@@ -586,6 +678,13 @@ public theorem brep_step_validate_loops_wp (Γ : Env) :
                                           · ftactic => exact Or.inr rfl
                                           · ftactic => intro hc; exact absurd hc (by decide)
                                           · ftactic =>
+                                              intro _ hCl
+                                              have hEq := hCl l.toNat hlLt k.toNat hkLt
+                                              dsimp only at hEq
+                                              have hc : end0 ≠ start1 := by assumption
+                                              apply hc; apply BitVec.eq_of_toNat_eq
+                                              rw [hEnd0Nat, hStart1Nat]; exact hEq
+                                          · ftactic =>
                                               change (sc.loops[l.toNat]'hlLt).heCnt -
                                                   (k + 1).toNat <
                                                 (sc.loops[l.toNat]'hlLt).heCnt - k.toNat
@@ -721,6 +820,7 @@ public theorem brep_step_validate_loops_wp (Γ : Env) :
               intro _
               have hlEnd : l.toNat = sc.loops.length := by omega
               exact fun j hj => hPrevL j (by omega) hj
+          · ftactic => intro h; exact absurd h (by decide)
 
 #assert_std3 brep_step_validate_loops_wp
 

@@ -480,7 +480,8 @@ static void test_canonical_cube(u8 **out_ref_buf, u64 *out_ref_len) {
     const StepEntity *ec = step_table_find(&tab, base_e + 4ULL * e + 3ULL);
     CHECK(ec != NULL && strcmp(ec->kind, "EDGE_CURVE") == 0);
     char want_ec[96];
-    snprintf(want_ec, sizeof(want_ec), "'ec_%" PRIu64 "',#%" PRIu64 ",#%" PRIu64 ",#%" PRIu64 ",.T.",
+    snprintf(want_ec, sizeof(want_ec),
+             "'ec_%" PRIu64 "',#%" PRIu64 ",#%" PRIu64 ",#%" PRIu64 ",.T.",
              e, (u64)(11ULL + 2ULL * sc.edges[e].v_start),
              (u64)(11ULL + 2ULL * sc.edges[e].v_end),
              (u64)(base_e + 4ULL * e + 2ULL));

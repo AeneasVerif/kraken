@@ -57,16 +57,18 @@ private theorem wp_call_validate_ve {Γ : Env} {rs : List Ty} {Q : Cont rs} {X :
     (hHas : Γ.Has "brep_step_validate_verts_edges" brepStepValidateVertsEdgesSpec)
     (hm : (StepSceneAt descPtr sc ⋆ R) m) (hDesc : aDesc.val = descPtr := by rfl)
     (hk : ∀ rc : BitVec 64, (rc = 1#64 ∨ rc = 6#64) → (rc = 1#64 → StepVertsEdgesValid sc) →
-      wp Γ Q X (k (rc, PUnit.unit)) m) :
+      (rc = 6#64 → ¬ StepVertsEdgesValid sc) → wp Γ Q X (k (rc, PUnit.unit)) m) :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64])
       "brep_step_validate_verts_edges" (aDesc, PUnit.unit) k) m := by
   refine ⟨fun (rc, _) m' =>
-      m' = m ∧ (rc = 1#64 ∨ rc = 6#64) ∧ (rc = 1#64 → StepVertsEdgesValid sc), X, ?_,
-    fun (rc, _) _ ⟨hm', hDisj, hOk⟩ => hm' ▸ hk rc hDisj hOk, fun _ _ _ _ hx => hx⟩
+      m' = m ∧ (rc = 1#64 ∨ rc = 6#64) ∧ (rc = 1#64 → StepVertsEdgesValid sc) ∧
+      (rc = 6#64 → ¬ StepVertsEdgesValid sc), X, ?_,
+    fun (rc, _) _ ⟨hm', hDisj, hOk, hFail⟩ => hm' ▸ hk rc hDisj hOk hFail,
+    fun _ _ _ _ hx => hx⟩
   apply hHas _ m _ X
   dsimp only [brepStepValidateVertsEdgesSpec, vals]
   rw [hDesc]
-  exact ⟨sc, R, hm, fun rc hD hO => ⟨rfl, hD, hO⟩⟩
+  exact ⟨sc, R, hm, fun rc hD hO hF => ⟨rfl, hD, hO, hF⟩⟩
 
 private theorem wp_call_validate_topo {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
     {aDesc : Arg Val i64} {descPtr : BitVec 64} {sc : StepSceneModel} {R : Mem 64 → Prop}
@@ -75,16 +77,18 @@ private theorem wp_call_validate_topo {Γ : Env} {rs : List Ty} {Q : Cont rs} {X
     (hVE : StepVertsEdgesValid sc)
     (hm : (StepSceneAt descPtr sc ⋆ R) m) (hDesc : aDesc.val = descPtr := by rfl)
     (hk : ∀ rc : BitVec 64, (rc = 1#64 ∨ rc = 6#64) → (rc = 1#64 → StepTopoValid sc) →
-      wp Γ Q X (k (rc, PUnit.unit)) m) :
+      (rc = 6#64 → ¬ StepTopoValid sc) → wp Γ Q X (k (rc, PUnit.unit)) m) :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64])
       "brep_step_validate_topo" (aDesc, PUnit.unit) k) m := by
   refine ⟨fun (rc, _) m' =>
-      m' = m ∧ (rc = 1#64 ∨ rc = 6#64) ∧ (rc = 1#64 → StepTopoValid sc), X, ?_,
-    fun (rc, _) _ ⟨hm', hDisj, hOk⟩ => hm' ▸ hk rc hDisj hOk, fun _ _ _ _ hx => hx⟩
+      m' = m ∧ (rc = 1#64 ∨ rc = 6#64) ∧ (rc = 1#64 → StepTopoValid sc) ∧
+      (rc = 6#64 → ¬ StepTopoValid sc), X, ?_,
+    fun (rc, _) _ ⟨hm', hDisj, hOk, hFail⟩ => hm' ▸ hk rc hDisj hOk hFail,
+    fun _ _ _ _ hx => hx⟩
   apply hHas _ m _ X
   dsimp only [brepStepValidateTopoSpec, vals]
   rw [hDesc]
-  exact ⟨sc, R, hVE, hm, fun rc hD hO => ⟨rfl, hD, hO⟩⟩
+  exact ⟨sc, R, hVE, hm, fun rc hD hO hF => ⟨rfl, hD, hO, hF⟩⟩
 
 private theorem wp_call_validate_loops {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
     {aDesc : Arg Val i64} {descPtr : BitVec 64} {sc : StepSceneModel} {R : Mem 64 → Prop}
@@ -93,16 +97,18 @@ private theorem wp_call_validate_loops {Γ : Env} {rs : List Ty} {Q : Cont rs} {
     (hTopo : StepTopoValid sc)
     (hm : (StepSceneAt descPtr sc ⋆ R) m) (hDesc : aDesc.val = descPtr := by rfl)
     (hk : ∀ rc : BitVec 64, (rc = 1#64 ∨ rc = 6#64) → (rc = 1#64 → StepLoopsClosedValid sc) →
-      wp Γ Q X (k (rc, PUnit.unit)) m) :
+      (rc = 6#64 → ¬ StepLoopsClosedValid sc) → wp Γ Q X (k (rc, PUnit.unit)) m) :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64])
       "brep_step_validate_loops" (aDesc, PUnit.unit) k) m := by
   refine ⟨fun (rc, _) m' =>
-      m' = m ∧ (rc = 1#64 ∨ rc = 6#64) ∧ (rc = 1#64 → StepLoopsClosedValid sc), X, ?_,
-    fun (rc, _) _ ⟨hm', hDisj, hOk⟩ => hm' ▸ hk rc hDisj hOk, fun _ _ _ _ hx => hx⟩
+      m' = m ∧ (rc = 1#64 ∨ rc = 6#64) ∧ (rc = 1#64 → StepLoopsClosedValid sc) ∧
+      (rc = 6#64 → ¬ StepLoopsClosedValid sc), X, ?_,
+    fun (rc, _) _ ⟨hm', hDisj, hOk, hFail⟩ => hm' ▸ hk rc hDisj hOk hFail,
+    fun _ _ _ _ hx => hx⟩
   apply hHas _ m _ X
   dsimp only [brepStepValidateLoopsSpec, vals]
   rw [hDesc]
-  exact ⟨sc, R, hTopo, hm, fun rc hD hO => ⟨rfl, hD, hO⟩⟩
+  exact ⟨sc, R, hTopo, hm, fun rc hD hO hF => ⟨rfl, hD, hO, hF⟩⟩
 
 private theorem wp_call_emit_hdr {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
     {aBuf aCap aPos : Arg Val i64} {buf cap pos : BitVec 64}
@@ -221,36 +227,45 @@ public theorem brep_step_export_canonical_wp (Γ : Env)
           have hm : (0x0FFFFFFFFFFFFFFF : BitVec 64).toNat = stepMaxCap := rfl; omega
         apply wp_call_validate_ve hValVE (by fperm hm0 : (StepSceneAt descPtr sc ⋆
             (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆ R)) m0)
-        intro rc1 _ hOk1
+        intro rc1 hD1 hOk1 hFail1
         sym =>
           fsteps_nogrp
           · ftactic => exact Or.inr (Or.inr rfl)
           · ftactic => intro h; exact absurd h (by decide)
           · ftactic => intro h; exact absurd h (by decide)
-          · ftactic => intro _; exact hm0
+          · ftactic =>
+              intro _
+              have hRc6 : rc1 = 6#64 := hD1.resolve_left (by assumption)
+              exact ⟨hCapLe, fun hSc => hFail1 hRc6 hSc.1.1, hm0⟩
           · ftactic =>
               have hVE : StepVertsEdgesValid sc := hOk1 (by assumption)
               apply wp_call_validate_topo hValTopo hVE (by fperm hm0 : (StepSceneAt descPtr sc ⋆
                   (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆ R)) m0)
-              intro rc2 _ hOk2
+              intro rc2 hD2 hOk2 hFail2
               sym =>
                 fsteps_nogrp
                 · ftactic => exact Or.inr (Or.inr rfl)
                 · ftactic => intro h; exact absurd h (by decide)
                 · ftactic => intro h; exact absurd h (by decide)
-                · ftactic => intro _; exact hm0
+                · ftactic =>
+                    intro _
+                    have hRc6 : rc2 = 6#64 := hD2.resolve_left (by assumption)
+                    exact ⟨hCapLe, fun hSc => hFail2 hRc6 hSc.1, hm0⟩
                 · ftactic =>
                     have hTopo : StepTopoValid sc := hOk2 (by assumption)
                     apply wp_call_validate_loops hValLoops hTopo
                       (by fperm hm0 : (StepSceneAt descPtr sc ⋆
                         (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆ R)) m0)
-                    intro rc3 _ hOk3
+                    intro rc3 hD3 hOk3 hFail3
                     sym =>
                       fsteps_nogrp
                       · ftactic => exact Or.inr (Or.inr rfl)
                       · ftactic => intro h; exact absurd h (by decide)
                       · ftactic => intro h; exact absurd h (by decide)
-                      · ftactic => intro _; exact hm0
+                      · ftactic =>
+                          intro _
+                          have hRc6 : rc3 = 6#64 := hD3.resolve_left (by assumption)
+                          exact ⟨hCapLe, fun hSc => hFail3 hRc6 hSc.2, hm0⟩
                       · ftactic =>
                           have hValid : StepSceneValid sc := ⟨hTopo, hOk3 (by assumption)⟩
                           have hmBuf0 : (StepBufState bufPtr capBv.toNat 0#64 [] ⋆
@@ -463,5 +478,57 @@ public theorem brep_step_export_canonical_soundness {sc : StepSceneModel} (hV : 
    fun l hl => stepSceneValid_closed_loops hV l hl⟩
 
 #assert_std3 brep_step_export_canonical_soundness
+
+/-- Completeness & anti-stub guarantee for `brepStepExportCanonicalSpec`:
+any return code `rc` satisfying the postcondition of `brep_step_export_canonical` is completely
+determined by `(StepSceneValid sc, cap, (stepExportBytes sc).length)` — excluding any stub
+that vacuously returns `6#64` (`BREP_ERR_CERT_FAIL`) or `0#64` (`BREP_ERR_OOM`)! -/
+public theorem brep_step_export_canonical_complete {sc : StepSceneModel} {cap : Nat}
+    {rc : BitVec 64}
+    (hRange : rc = 1#64 ∨ rc = 0#64 ∨ rc = 6#64)
+    (hOk : rc = 1#64 → StepSceneValid sc ∧ cap ≤ stepMaxCap ∧ (stepExportBytes sc).length ≤ cap)
+    (hOom : rc = 0#64 →
+      stepMaxCap < cap ∨ (StepSceneValid sc ∧ cap < (stepExportBytes sc).length))
+    (hFail : rc = 6#64 → cap ≤ stepMaxCap ∧ ¬ StepSceneValid sc) :
+    (rc = 1#64 ↔ StepSceneValid sc ∧ cap ≤ stepMaxCap ∧ (stepExportBytes sc).length ≤ cap) ∧
+    (rc = 6#64 ↔ cap ≤ stepMaxCap ∧ ¬ StepSceneValid sc) ∧
+    (StepSceneValid sc ∧ cap ≤ stepMaxCap →
+      rc ≠ 6#64 ∧
+      (rc = 1#64 ↔ (stepExportBytes sc).length ≤ cap) ∧
+      (rc = 0#64 ↔ cap < (stepExportBytes sc).length)) := by
+  have h1 : rc = 1#64 ↔
+      StepSceneValid sc ∧ cap ≤ stepMaxCap ∧ (stepExportBytes sc).length ≤ cap := by
+    refine ⟨hOk, fun ⟨hV, hCap, hLen⟩ => ?_⟩
+    rcases hRange with rfl | rfl | rfl
+    · rfl
+    · exfalso
+      rcases hOom rfl with hGt | ⟨_, hLt⟩ <;> omega
+    · exact absurd hV (hFail rfl).2
+  have h6 : rc = 6#64 ↔ cap ≤ stepMaxCap ∧ ¬ StepSceneValid sc := by
+    refine ⟨hFail, fun ⟨hCap, hNV⟩ => ?_⟩
+    rcases hRange with rfl | rfl | rfl
+    · exact absurd (hOk rfl).1 hNV
+    · exfalso
+      rcases hOom rfl with hGt | ⟨hV, _⟩
+      · omega
+      · exact hNV hV
+    · rfl
+  refine ⟨h1, h6, fun ⟨hV, hCap⟩ => ?_⟩
+  refine ⟨fun hEq => (h6.mp hEq).2 hV, ?_, ?_⟩
+  · constructor
+    · intro hEq; exact (h1.mp hEq).2.2
+    · intro hLe; exact h1.mpr ⟨hV, hCap, hLe⟩
+  · constructor
+    · intro hEq
+      rcases hOom hEq with hGt | ⟨_, hLt⟩
+      · omega
+      · exact hLt
+    · intro hLt
+      rcases hRange with rfl | rfl | rfl
+      · have := (h1.mp rfl).2.2; omega
+      · rfl
+      · exact absurd hV (h6.mp rfl).2
+
+#assert_std3 brep_step_export_canonical_complete
 
 end LeanQbe.T.Examples.BRep.Proofs
