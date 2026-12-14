@@ -4,6 +4,7 @@ public import LeanQbe.T.IselStepAttr
 public import LeanQbe.T.Amd64.Isel
 public import LeanQbe.T.Amd64.IselVec
 public import LeanQbe.T.Logic.BvBitTactics
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # SysV x64 `@[scoped isel_step]` Rules, `Reg64s`/`RegZmms` `@[scoped grind =]`, & `isel_x64_frame`
@@ -240,14 +241,19 @@ theorem fallsTo_movWI (w : Width) (s : MachineData) (rd rs : Reg64) :
       (· = { s with regs := s.regs.set64 rd (movWVal w (s.regs.get64 rs)) }) :=
   fallsTo_movW w s rd rs
 
+private theorem setWidth_up_up {a b c d : Nat} (h : b ≤ c) (x : BitVec a) :
+    ((x.setWidth b).setWidth c).setWidth d = (x.setWidth b).setWidth d := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth,
+    Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (Nat.two_pow_pos b))
+      (Nat.pow_le_pow_right (by decide) h))]
+
 @[scoped isel_step]
 theorem fallsTo_movzx8 (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (ins32 (.movzx (.reg (d rd)) (.reg (b8 rs)))) s
       (· = { s with regs := s.regs.set64 rd (((s.regs.get64 rs).setWidth 8).setWidth 64) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, BitVec.zeroExtend_eq_setWidth]
-  rw [show (((s.regs.get64 rs).setWidth 8).setWidth 32).setWidth 64 =
-      ((s.regs.get64 rs).setWidth 8).setWidth 64 by bv_bit_grind]
+  simp only [t_step_simp, BitVec.zeroExtend_eq_setWidth, setWidth_up_up (by decide : 8 ≤ 32)]
   exact hk _ rfl
 
 @[scoped isel_step]
@@ -255,9 +261,7 @@ theorem fallsTo_movzx16 (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (ins32 (.movzx (.reg (d rd)) (.reg (h16 rs)))) s
       (· = { s with regs := s.regs.set64 rd (((s.regs.get64 rs).setWidth 16).setWidth 64) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, BitVec.zeroExtend_eq_setWidth]
-  rw [show (((s.regs.get64 rs).setWidth 16).setWidth 32).setWidth 64 =
-      ((s.regs.get64 rs).setWidth 16).setWidth 64 by bv_bit_grind]
+  simp only [t_step_simp, BitVec.zeroExtend_eq_setWidth, setWidth_up_up (by decide : 16 ≤ 32)]
   exact hk _ rfl
 
 @[scoped isel_step]
@@ -369,14 +373,11 @@ theorem fallsTo_negW_z (w : Width) (s : MachineData) (rd : Reg64) :
   intro _ _ _ _ _ hk
   cases w <;> simp only [insW, regW, t_step_simp, Reg64s.set, StatusFlags.from_result] <;>
     refine hk _ ⟨_, _, ?_, ?_, rfl, rfl⟩
-  · exact setWidth_replaceLow (by decide) _ _
-  · exact fun h => by cases h
-  · exact setWidth_replaceLow (by decide) _ _
-  · exact fun h => by cases h
-  · simp [Width.bits]
-  · exact fun _ => by simp [Width.bits]
-  · rfl
-  · exact fun h => by cases h
+  all_goals first
+    | exact setWidth_replaceLow (by decide) _ _
+    | (intro h; cases h; simp [Width.bits]; done)
+    | (simp [Width.bits]; done)
+    | rfl
 
 theorem fallsTo_negW (w : Width) (s : MachineData) (rd : Reg64) :
     Directive.FallsTo (insW w (.neg (.reg (regW w rd)))) s (fun s' =>
@@ -491,22 +492,6 @@ theorem fallsTo_pshufd_reg (vd vs : RegMm) (c : Int64) (s : MachineData) :
   exact hk _ rfl
 
 @[scoped isel_step]
-theorem fallsTo_vpternlogd_128 (vd s2 s3 : RegMm) (c : Int64) (s : MachineData) :
-    Directive.FallsTo
-      (x64Avx128 (.vpternlogd (.avx (.xmm vd)) (.avx (.xmm s2)) (.avx (.xmm s3)) (.int64 c))) s
-      (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
-        (BitVec.ternaryLogic
-          ((s.zmms.get512 vd).setWidth 128)
-          ((s.zmms.get512 s2).setWidth 128)
-          ((s.zmms.get512 s3).setWidth 128) (c.toBitVec.setWidth 8))) }) := by
-  intro _ _ _ _ _ hk
-  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
-  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvx,
-    MachineData.setAvxReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
-    take_eq_setWidth]
-  exact hk _ rfl
-
-@[scoped isel_step]
 theorem fallsTo_vpternlogd_reg (w : SlotWidth) (vd s2 s3 : RegMm) (c : Int64) (s : MachineData) :
     Directive.FallsTo
       (x64Avx w (.vpternlogd (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w s2))
@@ -522,6 +507,17 @@ theorem fallsTo_vpternlogd_reg (w : SlotWidth) (vd s2 s3 : RegMm) (c : Int64) (s
     MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp!,
     take_eq_setWidth]
   exact hk _ rfl
+
+@[scoped isel_step]
+theorem fallsTo_vpternlogd_128 (vd s2 s3 : RegMm) (c : Int64) (s : MachineData) :
+    Directive.FallsTo
+      (x64Avx128 (.vpternlogd (.avx (.xmm vd)) (.avx (.xmm s2)) (.avx (.xmm s3)) (.int64 c))) s
+      (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
+        (BitVec.ternaryLogic
+          ((s.zmms.get512 vd).setWidth 128)
+          ((s.zmms.get512 s2).setWidth 128)
+          ((s.zmms.get512 s3).setWidth 128) (c.toBitVec.setWidth 8))) }) :=
+  fallsTo_vpternlogd_reg .w128 vd s2 s3 c s
 
 theorem x64_step_mov_cons [Host] {E : Int64 → MachineData → Prop}
     {rd rs : Reg64} {rest : List Directive} {s : MachineData} {Q : MachineData → Prop}
@@ -576,37 +572,32 @@ theorem fallsTo_or64_reg (rd rs : Reg64) (s : MachineData) :
 
 /-- Generalized x64 `Frame` discharger handling arbitrary `gClob`, `vClob`, and flag clobber masks
 (`maskAll`, `maskNone` / status equality, or `keepsFlags_of_bits`). -/
-macro "isel_x64_frame" : tactic =>
-  `(tactic| (
-    refine ⟨fun r hr => ?_, fun vr hvr => ?_, ?_⟩
-    · simp only [LeanQbe.T.Amd64.x64Scratch, LeanQbe.T.tupDstGprs, LeanQbe.T.tupFlatMap,
-        LeanQbe.T.PDst.gprs, List.mem_cons, List.mem_append,
-        List.not_mem_nil, or_false, not_or] at hr
-      try dsimp only [LeanQbe.T.Amd64.x64Mach]
-      first | done | rfl | grind | (cases r <;> first | rfl | (simp at hr; done))
-    · simp only [LeanQbe.T.Amd64.x64VecScratch, LeanQbe.T.tupDstVecs, LeanQbe.T.tupFlatMap,
-        LeanQbe.T.PDst.vecs, List.mem_cons, List.mem_append,
-        List.not_mem_nil, or_false, not_or] at hvr
-      try dsimp only [LeanQbe.T.Amd64.x64Mach]
-      repeat' first
-        | done
-        | rfl
-        | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_xmm_of_ne _ (by rintro rfl; simp at hvr)])
-        | (rw [LeanQbe.T.Amd64.RegZmms.get512_setLegacy_xmm_of_ne _ (by rintro rfl; simp at hvr)])
-        | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_avx_of_ne _ _ (by rintro rfl; simp at hvr)])
-        | (rw [LeanQbe.T.Amd64.RegZmms.get512_set512_of_ne _ (by rintro rfl; simp at hvr)])
-        | grind
-    · first
-      | exact LeanQbe.T.Amd64.updFlags_maskAll _ _
-      | exact LeanQbe.T.Amd64.updFlags_of_status_eq rfl _
-      | (apply LeanQbe.T.Amd64.updFlags_of_status_eq; assumption)
-      | assumption
-      | (apply LeanQbe.T.Amd64.keepsFlags_of_bits <;> intro _ <;>
-           first | rfl | assumption | grind)))
+fc_recipe! iselX64FrameR := "
+  refine ⟨fun r hr => ?_, fun vr hvr => ?_, ?_⟩
+  · simp only [LeanQbe.T.Amd64.x64Scratch, LeanQbe.T.tupDstGprs, LeanQbe.T.tupFlatMap,
+      LeanQbe.T.PDst.gprs, List.mem_cons, List.mem_append, List.not_mem_nil, or_false, not_or] at hr
+    try dsimp only [LeanQbe.T.Amd64.x64Mach]
+    first | done | rfl | grind | (cases r <;> first | rfl | (simp at hr; done))
+  · simp only [LeanQbe.T.Amd64.x64VecScratch, LeanQbe.T.tupDstVecs, LeanQbe.T.tupFlatMap,
+      LeanQbe.T.PDst.vecs, List.mem_cons, List.mem_append, List.not_mem_nil, or_false, not_or]
+      at hvr
+    try dsimp only [LeanQbe.T.Amd64.x64Mach]
+    repeat' first
+      | done | rfl
+      | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_xmm_of_ne _ (by rintro rfl; simp at hvr)])
+      | (rw [LeanQbe.T.Amd64.RegZmms.get512_setLegacy_xmm_of_ne _ (by rintro rfl; simp at hvr)])
+      | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_avx_of_ne _ _ (by rintro rfl; simp at hvr)])
+      | (rw [LeanQbe.T.Amd64.RegZmms.get512_set512_of_ne _ (by rintro rfl; simp at hvr)])
+      | grind
+  · first
+    | exact LeanQbe.T.Amd64.updFlags_maskAll _ _
+    | exact LeanQbe.T.Amd64.updFlags_of_status_eq rfl _
+    | (apply LeanQbe.T.Amd64.updFlags_of_status_eq; assumption)
+    | assumption
+    | (apply LeanQbe.T.Amd64.keepsFlags_of_bits <;> intro _ <;> first | rfl | assumption | grind)"
 
-/-- Discharge `x64Mach.Frame x64CondReads s s' gClob [] maskAll` goals from `isel_steps`. -/
-macro "isel_x64_frame_all" : tactic =>
-  `(tactic| isel_x64_frame)
+macro "isel_x64_frame" : tactic => `(tactic| frecipe LeanQbe.T.Amd64.IselStep.iselX64FrameR)
+macro "isel_x64_frame_all" : tactic => `(tactic| frecipe LeanQbe.T.Amd64.IselStep.iselX64FrameR)
 
 end IselStep
 
