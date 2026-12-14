@@ -13,19 +13,20 @@ public import LeanQbe.T.Examples.Crypto.ChaChaPoly.BoringSslProgram
 public import LeanQbe.T.Examples.Crypto.X25519.BoringSslProgram
 public import LeanQbe.T.Examples.Crypto.Sha512.Ctx
 public import LeanQbe.T.Examples.Crypto.Ed25519.Program
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.BoringSslProgram
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Decoupled Crypto-Primitive Function Slices for BoringSSL Shards (`S0..S8c`)
+# Decoupled Crypto-Primitive Function Slices for BoringSSL Shards (`S0..S8d`)
 
 Strictly architecture-free (`0` X64, `0` Arm64, `0` `BoringSsl.{Types..FullMod,Proofs*,Cert*}`
-imports, `<= std3`) partition of the 7 immutable BoringSSL cryptographic primitive modules
-(`HmacHkdf`, `Sha384`, `AesGcm`, `ChaChaPoly`, `X25519`, `Sha512`, `Ed25519`) into slices
-`s0_hkdf..s8c_edB` with precomputed X64 (`natExt0..natExt8c`) and Arm64 (`armExt0..armExt8c`)
-callee-bound tables.
+imports, `<= std3`) partition of the 8 immutable BoringSSL cryptographic primitive modules
+(`HmacHkdf`, `Sha384`, `AesGcm`, `ChaChaPoly`, `X25519`, `Sha512`, `Ed25519`, `P256Ecc`) into
+slices `s0_hkdf..s8d_p256` with precomputed X64 (`natExt0..natExt8d`) and Arm64
+(`armExt0..armExt8d`) callee-bound tables.
 -/
 
 set_option autoImplicit false
@@ -87,8 +88,9 @@ end
 @[expose] def s8_x25519 : List Fn := x25519BsslFns
 @[expose] def s8b_sha512_edA : List Fn := cryptoSha512ExtraFns ++ cryptoEd25519ExtraFns.take 10
 @[expose] def s8c_edB : List Fn := cryptoEd25519ExtraFns.drop 10
+@[expose] def s8d_p256 : List Fn := LeanQbe.T.Examples.FiatCrypto.P256Ecc.p256BsslFns
 
-/-! ## 2. X64 Crypto-Base Stack Bounds (`natBnd0..natBnd8c`, `natExt0..natExt8c`) -/
+/-! ## 2. X64 Crypto-Base Stack Bounds (`natBnd0..natBnd8d`, `natExt0..natExt8d`) -/
 
 @[expose] def natBnd0 : List Nat :=
   [0, 0, 0, 0, 0, 0, 0, 152, 216, 296, 216, 344, 392, 392, 344, 504, 536, 520, 520, 536]
@@ -112,6 +114,9 @@ end
   [0, 0, 0, 16, 0, 16, 312, 248, 264, 440, 344, 360, 520, 760, 632, 648, 648, 136]
 @[expose] def natBnd8c : List Nat :=
   [136, 664, 664, 360, 376, 152, 456, 776, 536, 152]
+@[expose] def natBnd8d : List Nat :=
+  [104, 72, 40, 40, 40, 24, 104, 184, 72, 200, 344, 472, 488, 168, 0, 0, 0, 472, 520, 520,
+   1448, 552, 1480]
 
 @[expose] def natExt0 : List (SigEntry × Nat) := []
 @[expose] def natExt1 : List (SigEntry × Nat) := extAfter s0_hkdf natBnd0 natExt0
@@ -125,8 +130,9 @@ end
 @[expose] def natExt9 : List (SigEntry × Nat) := extAfter s8_x25519 natBnd8 natExt8
 @[expose] def natExt8b : List (SigEntry × Nat) := extAfter s8b_sha512_edA natBnd8b natExt9
 @[expose] def natExt8c : List (SigEntry × Nat) := extAfter s8c_edB natBnd8c natExt8b
+@[expose] def natExt8d : List (SigEntry × Nat) := extAfter s8d_p256 natBnd8d natExt8c
 
-/-! ## 3. Arm64 Crypto-Base Stack Bounds (`armBnd0..armBnd8c`, `armExt0..armExt8c`) -/
+/-! ## 3. Arm64 Crypto-Base Stack Bounds (`armBnd0..armBnd8d`, `armExt0..armExt8d`) -/
 
 @[expose] def armBnd0 : List Nat :=
   [0, 0, 0, 0, 0, 0, 0, 80, 144, 224, 144, 272, 320, 320, 272, 432, 464, 448, 448, 464]
@@ -150,6 +156,9 @@ end
   [0, 0, 0, 16, 0, 16, 240, 176, 144, 320, 224, 256, 400, 560, 528, 544, 544, 48]
 @[expose] def armBnd8c : List Nat :=
   [64, 560, 560, 240, 272, 64, 336, 576, 416, 80]
+@[expose] def armBnd8d : List Nat :=
+  [32, 0, 0, 0, 0, 0, 32, 112, 32, 128, 272, 400, 416, 96, 0, 0, 0, 400, 448, 448, 1376,
+   480, 1408]
 
 @[expose] def armExt0 : List (SigEntry × Nat) := []
 @[expose] def armExt1 : List (SigEntry × Nat) := extAfter s0_hkdf armBnd0 armExt0
@@ -163,6 +172,7 @@ end
 @[expose] def armExt9 : List (SigEntry × Nat) := extAfter s8_x25519 armBnd8 armExt8
 @[expose] def armExt8b : List (SigEntry × Nat) := extAfter s8b_sha512_edA armBnd8b armExt9
 @[expose] def armExt8c : List (SigEntry × Nat) := extAfter s8c_edB armBnd8c armExt8b
+@[expose] def armExt8d : List (SigEntry × Nat) := extAfter s8d_p256 armBnd8d armExt8c
 
 /-! ## 4. Shared Split & Bound-Flattening Lemmas (`<= std3`) -/
 
