@@ -1675,6 +1675,186 @@ end R86LocalCsimpMod
                     self.assertNotEqual(res.returncode, 0, f"{tag} unexpectedly passed!\n{res.stdout}{res.stderr}")
                     self.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
 
+    def test_r156_p1_1_audit_axioms_rejects_retroactive_macro_inline_ir_bypass(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="leanqbe_r156_audit_") as td:
+            d = Path(td)
+            env = dict(self._lean_env)
+            env["LEAN_PATH"] = f"{d}:{env['LEAN_PATH']}"
+
+            lean_f = d / "R156MacroInlineMod.lean"
+            olean_f = d / "R156MacroInlineMod.olean"
+            _write(
+                lean_f,
+                """module
+meta import Lean
+set_option warn.sorry false
+namespace R156MacroInlineMod
+public def benign (n : Nat) : Nat := n
+@[noinline] public def evilPure (n : Nat) : Nat := n + 999
+public theorem eqSucc : @benign = @Nat.succ := sorryAx _ false
+public theorem eqPure : @benign = @evilPure := sorryAx _ false
+
+-- Positive controls: legitimate @[macro_inline] before compilation (no .fdecl), clean mutual def,
+-- and Lean 4.38 constructor eliminator (`GoodInd.a.elim`, which has `isSparseCasesOn = true` + `.fdecl`).
+@[macro_inline, expose] public def legitMacro (n : Nat) : Nat := benign n
+public def callsLegitMacro (n : Nat) : Nat := legitMacro n
+public theorem thmLegitMacro : callsLegitMacro 0 = 0 := by unfold callsLegitMacro legitMacro benign; rfl
+
+public inductive GoodInd where
+  | a (n : Nat)
+  | b (n : Nat)
+public def useGoodIndElim (x : GoodInd) (h : x.ctorIdx = 0) : Nat :=
+  GoodInd.a.elim x h (fun n => n)
+public theorem thmGoodIndElim : useGoodIndElim (.a 7) rfl = 7 := by unfold useGoodIndElim; rfl
+
+mutual
+  public def goodMutA : Nat → Nat
+    | 0 => 0
+    | n + 1 => goodMutB n
+  public def goodMutB : Nat → Nat
+    | 0 => benign 0
+    | n + 1 => goodMutA n
+end
+public theorem thmGoodMut : goodMutA 1 = 0 := by unfold goodMutA goodMutB benign; rfl
+
+-- R156-P1-1: local @[csimp] bakes poisoned .fdecl, then retroactive `attribute [macro_inline]`
+-- makes `shouldGenerateCode` return false while `isProp`/`isTypeFormerType` are false.
+section
+  open Lean Elab Command Meta in
+  run_cmd liftTermElabM do
+    modifyEnv fun e =>
+      Lean.Compiler.CSimp.ext.addLocalEntry e
+        { fromDeclName := ``benign, toDeclName := ``Nat.succ, thmName := ``eqSucc }
+  @[expose] public def wrapMacroSucc (n : Nat) : Nat := benign n
+end
+attribute [macro_inline] wrapMacroSucc
+public theorem thmWrapMacroSucc : wrapMacroSucc 0 = 0 := by unfold wrapMacroSucc benign; rfl
+
+-- Variant with non-Init poisoned target already in kernel closure (bypasses scanIRFastGo).
+section
+  open Lean Elab Command Meta in
+  run_cmd liftTermElabM do
+    modifyEnv fun e =>
+      Lean.Compiler.CSimp.ext.addLocalEntry e
+        { fromDeclName := ``benign, toDeclName := ``evilPure, thmName := ``eqPure }
+  @[expose] public def wrapMacroEvil (n : Nat) : Nat :=
+    let _ := @evilPure
+    benign n
+end
+attribute [macro_inline] wrapMacroEvil
+public theorem thmWrapMacroEvil : wrapMacroEvil 0 = 0 := by unfold wrapMacroEvil benign; rfl
+
+-- Variant using retroactive `markMatcherLike` instead of `attribute [macro_inline]`.
+section
+  open Lean Elab Command Meta in
+  run_cmd liftTermElabM do
+    modifyEnv fun e =>
+      Lean.Compiler.CSimp.ext.addLocalEntry e
+        { fromDeclName := ``benign, toDeclName := ``Nat.succ, thmName := ``eqSucc }
+  public def wrapMatcherSucc (n : Nat) : Nat := benign n
+end
+open Lean Elab Command in
+run_cmd liftTermElabM do
+  modifyEnv fun e => Lean.Meta.markMatcherLike e ``wrapMatcherSucc
+public theorem thmWrapMatcherSucc : wrapMatcherSucc 0 = 0 := by unfold wrapMatcherSucc benign; rfl
+
+-- Variant using retroactive `markSparseCasesOn` + `markAuxRecursor` (mimics `T.ctor.elim`).
+section
+  open Lean Elab Command Meta in
+  run_cmd liftTermElabM do
+    modifyEnv fun e =>
+      Lean.Compiler.CSimp.ext.addLocalEntry e
+        { fromDeclName := ``benign, toDeclName := ``Nat.succ, thmName := ``eqSucc }
+  public def wrapSparse (n : Nat) : Nat := benign n
+end
+open Lean Elab Command in
+run_cmd liftTermElabM do
+  modifyEnv fun e => Lean.markSparseCasesOn (Lean.markAuxRecursor e ``wrapSparse) ``wrapSparse
+public theorem thmWrapSparse : wrapSparse 0 = 0 := by unfold wrapSparse benign; rfl
+
+-- Mutual-def variant: one sibling gets poisoned .fdecl + retroactive `macro_inline`.
+section
+  open Lean Elab Command Meta in
+  run_cmd liftTermElabM do
+    modifyEnv fun e =>
+      Lean.Compiler.CSimp.ext.addLocalEntry e
+        { fromDeclName := ``benign, toDeclName := ``Nat.succ, thmName := ``eqSucc }
+  mutual
+    @[expose] public def badMutA : Nat → Nat
+      | 0 => 0
+      | n + 1 => badMutB n
+    @[expose] public def badMutB : Nat → Nat
+      | 0 => benign 0
+      | n + 1 => badMutA n
+  end
+end
+open Lean Elab Command in
+run_cmd liftTermElabM do
+  modifyEnv fun e =>
+    match Lean.Compiler.setInlineAttribute e ``badMutB .macroInline with
+    | .ok e' => e'
+    | .error _ => e
+public theorem thmBadMutA : badMutA 0 = 0 := by unfold badMutA; rfl
+public theorem thmBadMutB : badMutB 0 = 0 := by unfold badMutB benign; rfl
+end R156MacroInlineMod
+""",
+            )
+            r = subprocess.run(
+                [str(self._lean_bin), "-R", str(d), "-o", str(olean_f), str(lean_f)],
+                cwd=str(d),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if r.returncode != 0:
+                raise RuntimeError(f"failed compiling R156MacroInlineMod:\n{r.stdout}\n{r.stderr}")
+
+            def run_audit_manifest(manifest_text: str) -> subprocess.CompletedProcess[str]:
+                mf = d / "manifest.txt"
+                _write(mf, manifest_text)
+                return subprocess.run(
+                    [str(self._audit_bin), "--strict-std3", str(mf)],
+                    cwd=str(d),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+            r_ok = run_audit_manifest(
+                "GROUP r156_ok\n"
+                "R156MacroInlineMod R156MacroInlineMod.thmLegitMacro\n"
+                "R156MacroInlineMod R156MacroInlineMod.thmGoodIndElim\n"
+                "R156MacroInlineMod R156MacroInlineMod.GoodInd.a.elim\n"
+                "R156MacroInlineMod R156MacroInlineMod.thmGoodMut\n"
+            )
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+
+            bad_cases = [
+                ("wrapMacroSucc", "R156MacroInlineMod R156MacroInlineMod.wrapMacroSucc"),
+                ("thmWrapMacroSucc", "R156MacroInlineMod R156MacroInlineMod.thmWrapMacroSucc"),
+                ("wrapMacroEvil", "R156MacroInlineMod R156MacroInlineMod.wrapMacroEvil"),
+                ("thmWrapMacroEvil", "R156MacroInlineMod R156MacroInlineMod.thmWrapMacroEvil"),
+                ("wrapMatcherSucc", "R156MacroInlineMod R156MacroInlineMod.wrapMatcherSucc"),
+                ("thmWrapMatcherSucc", "R156MacroInlineMod R156MacroInlineMod.thmWrapMatcherSucc"),
+                ("wrapSparse", "R156MacroInlineMod R156MacroInlineMod.wrapSparse"),
+                ("thmWrapSparse", "R156MacroInlineMod R156MacroInlineMod.thmWrapSparse"),
+                ("thmBadMutA", "R156MacroInlineMod R156MacroInlineMod.thmBadMutA"),
+                ("thmBadMutB", "R156MacroInlineMod R156MacroInlineMod.thmBadMutB"),
+            ]
+            for tag, entry in bad_cases:
+                with self.subTest(r156_audit=tag):
+                    res = run_audit_manifest(f"GROUP r156_{tag}\n{entry}\n")
+                    self.assertNotEqual(
+                        res.returncode, 0, f"{tag} unexpectedly passed!\n{res.stdout}{res.stderr}"
+                    )
+                    self.assertIn(
+                        "@[csimp] baked IR mismatch",
+                        res.stderr,
+                        f"{tag}: missing baked IR mismatch diagnostic in:\n{res.stderr}",
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()
