@@ -547,6 +547,12 @@ bool extract_replicate_source_shell(const Document &doc, GroupReplicate &group, 
             fallback_reason = "range contains SolidModelOcc";
             return false;
         }
+        if (!sv->m_deferred_occ_ops.empty() && !sv->m_has_shell) {
+            if (has)
+                brep_shell_free(&acc);
+            fallback_reason = "range contains deferred OCCT ops";
+            return false;
+        }
         if (!sv->m_has_shell || sv->m_shell.n_faces == 0)
             continue;
         if (!has) {

@@ -1010,9 +1010,11 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_boolean(
         return nullptr;
     }
 
-    brep_common::copy_shell_identity(&mod->m_shell, &mod->m_shell_acc);
-    mod->m_has_shell = true;
-    if (!propagated_deferred.empty()) {
+    if (propagated_deferred.empty()) {
+        brep_common::copy_shell_identity(&mod->m_shell, &mod->m_shell_acc);
+        mod->m_has_shell = true;
+    }
+    else {
         mod->m_deferred_occ_ops = std::move(propagated_deferred);
         mod->m_stats.isolated_from_occ = true;
         mod->m_stats.commuted_occ_count = (uint32_t)mod->m_deferred_occ_ops.size();
