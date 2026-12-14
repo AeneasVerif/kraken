@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.AC.Program
 import LeanQbe.T.Examples.GrindCheckers.Common.GrindMergeSortKit
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
@@ -49,13 +49,34 @@ private theorem getElem_eq_of_drop_eq {α : Type} {xs ys : List α} {i : Nat}
 
 /-! ## 2. WP Proofs for Copy, Equality, Flatten, Erase0, EraseDup -/
 
+local fc_recipe! ac_load32 (idx addr hlt hm) := "
+  c0_hsteps_nogrp
+  refine wp_load_array (t := i32) (i := $idx) i32_bytes_le_pow64 $addr $hlt $hm ?_
+"
+
+local fc_recipe! ac_store32 (idx addr hlt hm m hm') := "
+  c0_hsteps_nogrp
+  refine wp_store_array (t := i32) (i := $idx) i32_bytes_le_pow64 $addr $hlt $hm fun $m $hm' => ?_
+  dsimp only [Arg.val] at $hm'
+"
+
+local fc_recipe! ac_store32_now (idx addr hlt hm m hm') := "
+  refine wp_store_array (t := i32) (i := $idx) i32_bytes_le_pow64 $addr $hlt $hm fun $m $hm' => ?_
+  dsimp only [Arg.val] at $hm'
+"
+
+local fc_recipe! ac_call := "
+  c0_hsteps_nogrp
+  apply wp_call_of_spec
+"
+
 /-- `ac_copy_u32` satisfies `copySpec`. -/
 public theorem ac_copy_u32_wp (Γ : Env) :
     ∀ xs m Q X, copySpec xs m Q X → Func.wp Γ ac_copy_u32_body xs m Q X := by
   rintro ⟨dst, src, n, ⟨⟩⟩ mem Q X ⟨ds, ss, R, hm, hnd, hns, hfd, hfs, hQ⟩
   change BitVec 64 at dst src n
   unfold Func.wp ac_copy_u32_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (i, ()) ml => ∃ ds' : List (BitVec 32),
       ds'.length = ds.length ∧ i.toNat ≤ n.toNat ∧
@@ -72,12 +93,8 @@ public theorem ac_copy_u32_wp (Γ : Env) :
   · have hiSs : i.toNat < ss.length := Nat.lt_of_lt_of_le hiLt hns
     have hiDs : i.toNat < ds'.length := hdl.symm ▸ Nat.lt_of_lt_of_le hiLt hnd
     have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_lt60 (Nat.lt_trans hiSs hfs)
-    c0_hstraight
-    refine wp_load_array (t := i32) (i := i.toNat) i32_bytes_le_pow64
-      (Common.addr_mul4 src i) hiSs (by fperm hml) ?_
-    refine wp_store_array (t := i32) (i := i.toNat) i32_bytes_le_pow64
-      (Common.addr_mul4 dst i) hiDs (by fperm hml) fun m1 hm1 => ?_
-    dsimp only [Arg.val] at hm1
+    frecipe ac_load32 i.toNat (Common.addr_mul4 src i) hiSs (by fperm hml)
+    frecipe ac_store32_now i.toNat (Common.addr_mul4 dst i) hiDs (by fperm hml) m1 hm1
     c0_hsteps
     refine ih (i + 1, ()) m1 (by dsimp only; rw [hi1]; exact Nat.sub_succ_lt_self _ _ hiLt)
       ⟨ds'.set i.toNat ss[i.toNat], by rw [List.length_set, hdl], hi1 ▸ hiLt, ?_, by fperm hm1⟩
@@ -96,7 +113,7 @@ public theorem ac_seq_eq_wp (Γ : Env) :
   fbranch hne heq
   · c0_hsteps; exact hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hlenNat : na.toNat = nb.toNat := congrArg BitVec.toNat heq
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (i, ()) ml => ml = mem ∧ i.toNat ≤ na.toNat ∧ as0.take i.toNat = bs0.take i.toNat)
     (fun (i, ()) _ => na.toNat - i.toNat)
@@ -108,12 +125,8 @@ public theorem ac_seq_eq_wp (Γ : Env) :
   · have hiA : i.toNat < as0.length := Nat.lt_of_lt_of_le hiLt hna
     have hiB : i.toNat < bs0.length := Nat.lt_of_lt_of_le (hlenNat ▸ hiLt) hnb
     have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_lt60 (Nat.lt_trans hiA hfa)
-    c0_hstraight
-    refine wp_load_array (t := i32) (i := i.toNat) i32_bytes_le_pow64
-      (Common.addr_mul4 a i) hiA (by fperm hm) ?_
-    c0_hstraight
-    refine wp_load_array (t := i32) (i := i.toNat) i32_bytes_le_pow64
-      (Common.addr_mul4 b i) hiB (by fperm hm) ?_
+    frecipe ac_load32 i.toNat (Common.addr_mul4 a i) hiA (by fperm hm)
+    frecipe ac_load32 i.toNat (Common.addr_mul4 b i) hiB (by fperm hm)
     fbranch _hne_i heq_i
     · c0_hsteps; exact hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
     c0_hsteps
@@ -133,7 +146,7 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
     ⟨ps, os, R, hm, htoks, hoffCap, hcapLen, hfp, hfo, hQ⟩
   change BitVec 64 at prob tokOff nToks out outOff outCap
   unfold Func.wp ac_flatten_rpn_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64, i64])
     (fun (i, depth, w, ()) ml => ∃ (os' : List (BitVec 32)) (vars : List (BitVec 32)),
       os'.length = os.length ∧ i.toNat ≤ nToks.toNat ∧
@@ -153,6 +166,8 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
   change BitVec 64 at i depth w
   rcases hi with ⟨os', vars, hol, hile, hdvl, hdil, hwEq, hwCap, hfold, htk, hml⟩
   clear hm
+  have hfail : Q (0xFFFFFFFFFFFFFFFF#64, ()) ml :=
+    hQ _ os' ml hol hml (fun h => absurd rfl h)
   fbranch hiLt hiGe
   · have hidxLt : tokOff.toNat + i.toNat < ps.length :=
       Nat.lt_of_lt_of_le (Nat.add_lt_add_left hiLt tokOff.toNat) htoks
@@ -160,10 +175,9 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
     have hi1 : (i + 1).toNat = i.toNat + 1 :=
       bv64_add1_lt60 (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hidx60)
     let tok := ps[tokOff.toNat + i.toNat]
-    c0_hstraight
-    refine wp_load_array (t := i32) (i := tokOff.toNat + i.toNat) i32_bytes_le_pow64
-      (Common.addr_add_mul4 prob tokOff i hidx60) hidxLt (by fperm hml) ?_
-    c0_hstraight
+    frecipe ac_load32 (tokOff.toNat + i.toNat) (Common.addr_add_mul4 prob tokOff i hidx60)
+      hidxLt (by fperm hml)
+    c0_hsteps_nogrp
     fjoin_tup (fun (depth', w', ()) m' => ∃ os'' vars' : List (BitVec 32),
       os''.length = os.length ∧
       depth'.toNat ≤ vars'.length ∧ depth'.toNat ≤ i.toNat + 1 ∧
@@ -182,17 +196,14 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
     · intro ⟨Jnx, ⟨⟩⟩ hJnx
       fbranch hltTokRaw hgeTokRaw
       · fbranch _hwBad hwLt
-        · c0_hsteps; exact hQ _ os' ml hol hml (fun h => absurd rfl h)
+        · c0_hsteps; exact hfail
         have hltTok : tok.toNat < 2147483648 := hltTokRaw
         have hwOs : w.toNat < os'.length := hol.symm ▸ Nat.lt_of_lt_of_le hwLt hcapLen
         have hw60 : w.toNat < 2 ^ 60 := Nat.lt_trans hwOs (hol ▸ hfo)
         have hw1 : (w + 1).toNat = w.toNat + 1 := bv64_add1_lt60 hw60
         have hd1 : (depth + 1).toNat = depth.toNat + 1 :=
           bv64_add1_lt60 (Nat.lt_of_le_of_lt hdil (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hidx60))
-        c0_hstraight
-        refine wp_store_array (t := i32) (i := w.toNat) i32_bytes_le_pow64
-          (Common.addr_mul4 out w) hwOs (by fperm hml) fun m1 hm1 => ?_
-        dsimp only [Arg.val] at hm1
+        frecipe ac_store32 w.toNat (Common.addr_mul4 out w) hwOs (by fperm hml) m1 hm1
         c0_hsteps
         refine hJnx (depth + 1, w + 1, ()) m1 ⟨os'.set w.toNat tok, vars ++ [tok],
           by rw [List.length_set, hol],
@@ -207,9 +218,9 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
           · contradiction
         · rw [hw1, take_set_succ _ _ _ hwOs, htk, List.append_assoc]
       · fbranch _htokBad htokEq
-        · c0_hsteps; exact hQ _ os' ml hol hml (fun h => absurd rfl h)
+        · c0_hsteps; exact hfail
         fbranch _hdBad hdGe2
-        · c0_hsteps; exact hQ _ os' ml hol hml (fun h => absurd rfl h)
+        · c0_hsteps; exact hfail
         c0_hsteps
         have hgeTok : ¬ tok.toNat < 2147483648 := Nat.not_lt_of_ge hgeTokRaw
         have hdSub : (depth - 1).toNat = depth.toNat - 1 :=
@@ -226,7 +237,7 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
         dsimp only [tok] at hgeTok htokB
         simp only [hgeTok, ↓reduceIte, htokB, hdGe2', decide_true, Bool.true_and, hdSub]
   · fbranch _hdBad hdEqRaw
-    · c0_hsteps; exact hQ _ os' ml hol hml (fun h => absurd rfl h)
+    · c0_hsteps; exact hfail
     c0_hsteps
     have hiEq : i.toNat = nToks.toNat := Nat.le_antisymm hile hiGe
     have hdEq : depth.toNat = 1 := congrArg BitVec.toNat hdEqRaw
@@ -242,7 +253,7 @@ public theorem ac_erase0_wp (Γ : Env) :
   rintro ⟨arr, n, ⟨⟩⟩ mem Q X ⟨as0, R, hm, hn1, hna, hfa, hQ⟩
   change BitVec 64 at arr n
   unfold Func.wp ac_erase0_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64])
     (fun (w, i, ()) ml => ∃ as' : List (BitVec 32),
       as'.length = as0.length ∧ w.toNat ≤ i.toNat ∧ i.toNat ≤ n.toNat ∧
@@ -265,10 +276,8 @@ public theorem ac_erase0_wp (Γ : Env) :
     have hw1 : (w + 1).toNat = w.toNat + 1 :=
       bv64_add1_lt60 (Nat.lt_trans (Nat.lt_of_le_of_lt hwi hiAs0) hfa)
     have helem : as'[i.toNat] = as0[i.toNat] := getElem_eq_of_drop_eq hdr hiAs' hiAs0
-    c0_hstraight
-    refine wp_load_array (t := i32) (i := i.toNat) i32_bytes_le_pow64
-      (Common.addr_mul4 arr i) hiAs' hml ?_
-    c0_hstraight
+    frecipe ac_load32 i.toNat (Common.addr_mul4 arr i) hiAs' hml
+    c0_hsteps_nogrp
     fjoin_tup (fun (w', ()) m' => ∃ as'' : List (BitVec 32),
       as''.length = as0.length ∧ w'.toNat ≤ i.toNat + 1 ∧
       as''.take w'.toNat = (as0.take (i.toNat + 1)).filter (· != 0#32) ∧
@@ -281,10 +290,7 @@ public theorem ac_erase0_wp (Γ : Env) :
         ⟨as'', hal', hi1 ▸ hwi', hi1 ▸ hiLt, hi1 ▸ htk', hi1 ▸ hdr', hml'⟩
     · intro ⟨Jnx, ⟨⟩⟩ hJnx
       fbranch hvNz hvZ
-      · c0_hstraight
-        refine wp_store_array (t := i32) (i := w.toNat) i32_bytes_le_pow64
-          (Common.addr_mul4 arr w) hwAs' hml fun m1 hm1 => ?_
-        dsimp only [Arg.val] at hm1
+      · frecipe ac_store32 w.toNat (Common.addr_mul4 arr w) hwAs' hml m1 hm1
         c0_hsteps
         have hbne : (as0[i.toNat] != 0#32) = true := bne_iff_ne.mpr (helem ▸ hvNz)
         refine hJnx (w + 1, ()) m1 ⟨as'.set w.toNat as'[i.toNat], by rw [List.length_set, hal],
@@ -308,10 +314,7 @@ public theorem ac_erase0_wp (Γ : Env) :
     fbranch hwZ hwNz
     · have hwEq : w.toNat = 0 := congrArg BitVec.toNat hwZ
       have h0len : 0 < as'.length := hal.symm ▸ Nat.lt_of_lt_of_le hn1 hna
-      c0_hstraight
-      refine wp_store_array (t := i32) (i := 0) i32_bytes_le_pow64
-        (addr_mul4_imm arr 0 (by decide)) h0len hml fun m1 hm1 => ?_
-      dsimp only [Arg.val] at hm1
+      frecipe ac_store32 0 (addr_mul4_imm arr 0 (by decide)) h0len hml m1 hm1
       c0_hsteps
       have hfEmpty : (as0.take n.toNat).filter (· != 0#32) = [] := by
         rw [← hiEq, ← htk, hwEq]; exact List.take_zero
@@ -368,10 +371,8 @@ public theorem ac_erase_dup_wp (Γ : Env) :
     · rfl
   have hn2 : 2 ≤ n.toNat := hnGt1
   have h0len : 0 < as0.length := Nat.lt_of_lt_of_le (by decide) (Nat.le_trans hn2 hna)
-  c0_hstraight
-  refine wp_load_array (t := i32) (i := 0) i32_bytes_le_pow64
-    (addr_mul4_imm arr 0 (by decide)) h0len hm ?_
-  c0_hstraight
+  frecipe ac_load32 0 (addr_mul4_imm arr 0 (by decide)) h0len hm
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64, i32])
     (fun (w, i, prev, ()) ml => ∃ as' : List (BitVec 32),
       as'.length = as0.length ∧ 1 ≤ w.toNat ∧ w.toNat ≤ i.toNat ∧
@@ -399,10 +400,8 @@ public theorem ac_erase_dup_wp (Γ : Env) :
     have hwNext : (w + 1).toNat = w.toNat + 1 :=
       bv64_add1_lt60 (Nat.lt_trans (Nat.lt_of_le_of_lt hwi hiAs0) hfa)
     have helem : as'[i.toNat] = as0[i.toNat] := getElem_eq_of_drop_eq hdr hiAs' hiAs0
-    c0_hstraight
-    refine wp_load_array (t := i32) (i := i.toNat) i32_bytes_le_pow64
-      (Common.addr_mul4 arr i) hiAs' hml ?_
-    c0_hstraight
+    frecipe ac_load32 i.toNat (Common.addr_mul4 arr i) hiAs' hml
+    c0_hsteps_nogrp
     fjoin_tup (fun (w', prev', ()) m' => ∃ as'' : List (BitVec 32),
       as''.length = as0.length ∧ 1 ≤ w'.toNat ∧ w'.toNat ≤ i.toNat + 1 ∧
       prev' = (dedupBv32 (as0.take (i.toNat + 1))).getLastD 0#32 ∧
@@ -417,10 +416,7 @@ public theorem ac_erase_dup_wp (Γ : Env) :
           hiNext ▸ hiLt, hiNext ▸ hprev', hiNext ▸ htk', hiNext ▸ hdr', hml'⟩
     · intro ⟨Jnx, ⟨⟩⟩ hJnx
       fbranch hcurNe hcurEq
-      · c0_hstraight
-        refine wp_store_array (t := i32) (i := w.toNat) i32_bytes_le_pow64
-          (Common.addr_mul4 arr w) hwAs' hml fun m1 hm1 => ?_
-        dsimp only [Arg.val] at hm1
+      · frecipe ac_store32 w.toNat (Common.addr_mul4 arr w) hwAs' hml m1 hm1
         c0_hsteps
         have hbeqF : (as0[i.toNat] == prev) = false := beq_false_of_ne (helem ▸ hcurNe)
         have hdedupStep : dedupBv32 (as0.take (i.toNat + 1)) =
@@ -494,7 +490,7 @@ public theorem ac_merge_run_wp (Γ : Env) :
     ⟨ss, ds, R, hm, hlomid, hmidhi, hhiss, hhids, hfss, hfds, hQ⟩
   change BitVec 64 at src dst lo mid hi
   unfold Func.wp ac_merge_run_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64, i64])
     (fun (p, q, o, ()) ml => ∃ ds' : List (BitVec 32),
       ds'.length = ds.length ∧ lo.toNat ≤ p.toNat ∧ p.toNat ≤ mid.toNat ∧
@@ -517,7 +513,7 @@ public theorem ac_merge_run_wp (Γ : Env) :
   change BitVec 64 at p q o
   rcases hi1 with ⟨ds', hdl, hlop, hpmid, hmidq, hqhi, hoEq, htkLo, hperm, hml⟩
   clear hm
-  c0_hstraight
+  c0_hsteps_nogrp
   fjoin_tup (fun (_ : Tup Val []) ml' => ml' = ml)
   · rintro _ ml' hmlEq; subst ml'
     exact ac_merge_run_tails Γ src dst lo mid hi p q o ss ds ds' R ml Q X
@@ -534,13 +530,9 @@ public theorem ac_merge_run_wp (Γ : Env) :
         have ho1 : (o + 1).toNat = o.toNat + 1 := bv64_add1_lt60 ho60
         have hp1 : (p + 1).toNat = p.toNat + 1 := bv64_add1_lt60 (Nat.lt_trans hpSs hfss)
         have hq1 : (q + 1).toNat = q.toNat + 1 := bv64_add1_lt60 (Nat.lt_trans hqSs hfss)
-        c0_hstraight
-        refine wp_load_array (t := i32) (i := p.toNat) i32_bytes_le_pow64
-          (Common.addr_mul4 src p) hpSs (by fperm hml) ?_
-        c0_hstraight
-        refine wp_load_array (t := i32) (i := q.toNat) i32_bytes_le_pow64
-          (Common.addr_mul4 src q) hqSs (by fperm hml) ?_
-        c0_hstraight
+        frecipe ac_load32 p.toNat (Common.addr_mul4 src p) hpSs (by fperm hml)
+        frecipe ac_load32 q.toNat (Common.addr_mul4 src q) hqSs (by fperm hml)
+        c0_hsteps_nogrp
         fjoin_tup (fun ((p', q', ()) : Tup Val [i64, i64]) m' => ∃ ds'' : List (BitVec 32),
           ds''.length = ds.length ∧ lo.toNat ≤ p'.toNat ∧ p'.toNat ≤ mid.toNat ∧
           mid.toNat ≤ q'.toNat ∧ q'.toNat ≤ hi.toNat ∧
@@ -561,10 +553,7 @@ public theorem ac_merge_run_wp (Γ : Env) :
             ⟨ds'', hdl', hlop', hpmid', hmidq', hqhi', hoEq', htk', hperm', hml'⟩
         · intro ⟨Jnx, ⟨⟩⟩ hJnx
           fbranch _hvpLe _hvpGt
-          · c0_hstraight
-            refine wp_store_array (t := i32) (i := o.toNat) i32_bytes_le_pow64
-              (Common.addr_mul4 dst o) hoDs (by fperm hml) fun m1 hm1 => ?_
-            dsimp only [Arg.val] at hm1
+          · frecipe ac_store32 o.toNat (Common.addr_mul4 dst o) hoDs (by fperm hml) m1 hm1
             c0_hsteps
             obtain ⟨htk', hperm'⟩ := listMerge_step_p hlop hpLt hmidq hqhi
               hhiss (hdl ▸ hhids) hoEq htkLo rfl hperm
@@ -573,10 +562,7 @@ public theorem ac_merge_run_wp (Γ : Env) :
               hp1 ▸ Nat.le_succ_of_le hlop, hp1 ▸ hpLt, hmidq, hqhi,
               by rw [ho1, hp1]; omega, htk', ho1 ▸ hp1 ▸ hperm',
               by rw [hp1]; omega, by fperm hm1⟩
-          · c0_hstraight
-            refine wp_store_array (t := i32) (i := o.toNat) i32_bytes_le_pow64
-              (Common.addr_mul4 dst o) hoDs (by fperm hml) fun m1 hm1 => ?_
-            dsimp only [Arg.val] at hm1
+          · frecipe ac_store32 o.toNat (Common.addr_mul4 dst o) hoDs (by fperm hml) m1 hm1
             c0_hsteps
             obtain ⟨htk', hperm'⟩ := listMerge_step_q hlop hpmid hmidq hqLt
               hhiss (hdl ▸ hhids) hoEq htkLo rfl hperm
@@ -595,7 +581,7 @@ public theorem ac_merge_pass_wp (Γ : Env) (hRun : Γ.Has "ac_merge_run" mergeRu
     ⟨ss, ds, R, hm, hw1, hwn, hnss, hnds, hfss, hfds, hQ⟩
   change BitVec 64 at src dst n width
   unfold Func.wp ac_merge_pass_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (lo, ()) ml => ∃ ds' : List (BitVec 32),
       ds'.length = ds.length ∧ lo.toNat ≤ n.toNat ∧
@@ -610,20 +596,19 @@ public theorem ac_merge_pass_wp (Γ : Env) (hRun : Γ.Has "ac_merge_run" mergeRu
   fbranch hloLt hge
   · have hn60 : n.toNat < 2 ^ 60 := Nat.lt_of_le_of_lt hnss hfss
     have hw60 : width.toNat < 2 ^ 60 := Nat.lt_trans hwn hn60
-    c0_hstraight
+    c0_hsteps_nogrp
     fjoin_tup (fun (mid, ()) m1 => m1 = ml ∧
       mid.toNat = min (lo.toNat + width.toNat) n.toNat ∧
       lo.toNat ≤ mid.toNat ∧ mid.toNat ≤ n.toNat)
     · rintro ⟨mid, ⟨⟩⟩ m1 ⟨hm1, hmidMin, hlomid, hmidn⟩; subst m1
       change BitVec 64 at mid
-      c0_hstraight
+      c0_hsteps_nogrp
       fjoin_tup (fun (hi', ()) m2 => m2 = ml ∧
         hi'.toNat = min (lo.toNat + 2 * width.toNat) n.toNat ∧
         mid.toNat ≤ hi'.toNat ∧ hi'.toNat ≤ n.toNat)
       · rintro ⟨hi', ⟨⟩⟩ m2 ⟨hm2, hhiMin, hmidhi, hhin⟩; subst m2
         change BitVec 64 at hi'
-        c0_hstraight
-        apply wp_call_of_spec
+        frecipe ac_call
         refine hRun _ ml _ X ⟨ss, ds', R, hml, hlomid, hmidhi,
           Nat.le_trans hhin hnss, Nat.le_trans hhin (hdl.symm ▸ hnds), hfss, hdl ▸ hfds,
           fun ds2 m3 hdl2 htk2 hperm2 hm3 => ?_⟩
@@ -661,7 +646,7 @@ public theorem ac_sort_u32_wp (Γ : Env)
     ∀ xs m Q X, sortSpec xs m Q X → Func.wp Γ ac_sort_u32_body xs m Q X := by
   rintro ⟨arr, tmp, n, ⟨⟩⟩ mem Q X ⟨as0, ts0, R, hm, hna, hnt, hfa, hft, hQ⟩
   unfold Func.wp ac_sort_u32_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (width, ()) ml => ∃ as' ts' : List (BitVec 32),
       as'.length = as0.length ∧ ts'.length = ts0.length ∧ 1 ≤ width.toNat ∧
@@ -674,14 +659,12 @@ public theorem ac_sort_u32_wp (Γ : Env)
   rcases hi with ⟨as', ts', hal, htl, hw1, hperm, hml⟩
   fbranch hwLtN hwGeN
   · have hn60 : n.toNat < 2 ^ 60 := Nat.lt_of_le_of_lt hna hfa
-    c0_hstraight
-    apply wp_call_of_spec
+    frecipe ac_call
     refine hPass _ ml _ X ⟨as', ts', R, hml, hw1, hwLtN,
       hal.symm ▸ hna, htl.symm ▸ hnt, hal ▸ hfa, htl ▸ hft,
       fun ts1 m1 htl1 hp1 hm1 => ?_⟩
     fbranch hw2LtN hw2GeN
-    · c0_hstraight
-      apply wp_call_of_spec
+    · frecipe ac_call
       refine hPass _ m1 _ X ⟨ts1, as', R, by fperm hm1,
         by dsimp only [Arg.val]; wnf_omega, hw2LtN,
         (htl1.trans htl).symm ▸ hnt, hal.symm ▸ hna, (htl1.trans htl) ▸ hft, hal ▸ hfa,
@@ -691,8 +674,7 @@ public theorem ac_sort_u32_wp (Γ : Env)
         (by dsimp only; wnf_omega)
         ⟨as2, ts1, hal2.trans hal, htl1.trans htl, by wnf_omega,
           hp2.trans (hp1.trans hperm), by fperm hm2⟩
-    · c0_hstraight
-      apply wp_call_of_spec
+    · frecipe ac_call
       refine hCopy _ m1 _ X ⟨as', ts1, R, hm1, hal.symm ▸ hna, (htl1.trans htl).symm ▸ hnt,
         hal ▸ hfa, (htl1.trans htl) ▸ hft, fun as2 m2 hal2 htk2 hm2 => ?_⟩
       c0_hsteps
@@ -719,21 +701,21 @@ public theorem ac_norm_seq_wp (Γ : Env)
     ∀ xs m Q X, normSeqSpec xs m Q X → Func.wp Γ ac_norm_seq_body xs m Q X := by
   rintro ⟨arr, tmp, n, flags, ⟨⟩⟩ mem Q X ⟨as0, ts0, R, hm, hn1, hna, hnt, hfa, hft, hQ⟩
   unfold Func.wp ac_norm_seq_body
-  c0_hstraight
+  c0_hsteps_nogrp
   fjoin_tup (fun (n1, ()) m1 => ∃ as1 : List (BitVec 32),
     as1.length = as0.length ∧ 1 ≤ n1.toNat ∧ n1.toNat ≤ n.toNat ∧
     as1.take n1.toNat =
       (if (flags &&& 4#32 != 0#32) then erase0Bv32 (as0.take n.toNat) else as0.take n.toNat) ∧
     (array (t := i32) arr as1 ⋆ array (t := i32) tmp ts0 ⋆ R) m1)
   · rintro ⟨n1, ⟨⟩⟩ m1 ⟨as1, hal1, hn1_ge, hn1_le, htk1, hm1⟩
-    c0_hstraight
+    c0_hsteps_nogrp
     fjoin_tup (fun (n2, ()) m2 => ∃ as2 ts2 : List (BitVec 32),
       n2 = n1 ∧ as2.length = as0.length ∧ ts2.length = ts0.length ∧
       (if (flags &&& 1#32 != 0#32) then List.Perm (as2.take n1.toNat) (as1.take n1.toNat)
         else as2.take n1.toNat = as1.take n1.toNat) ∧
       (array (t := i32) arr as2 ⋆ array (t := i32) tmp ts2 ⋆ R) m2)
     · rintro ⟨n2, ⟨⟩⟩ m2 ⟨as2, ts2, hn2, hal2, htl2, hp2, hm2⟩; subst n2
-      c0_hstraight
+      c0_hsteps_nogrp
       fjoin_tup (fun (n3, ()) m3 => ∃ as3 : List (BitVec 32),
         as3.length = as2.length ∧ 1 ≤ n3.toNat ∧ n3.toNat ≤ n1.toNat ∧
         as3.take n3.toNat = (if (flags &&& 2#32 != 0#32)
@@ -746,8 +728,7 @@ public theorem ac_norm_seq_wp (Γ : Env)
           ⟨as1.take n1.toNat, as2.take n1.toNat, htk1, hp2, htk3⟩ hm3
       · intro ⟨J3, ⟨⟩⟩ hJ3
         fbranch hfl2 hfl20
-        · c0_hstraight
-          apply wp_call_of_spec
+        · frecipe ac_call
           refine hDedup _ m2 _ X ⟨as2, array (t := i32) tmp ts2 ⋆ R, by fperm hm2,
             hn1_ge, Nat.le_trans hn1_le (hal2.symm ▸ hna), hal2 ▸ hfa,
             fun n3 as3 m3 hal3 hn3_ge hn3_le htk3 hm3 => ?_⟩
@@ -759,8 +740,7 @@ public theorem ac_norm_seq_wp (Γ : Env)
           rw [flag_bne_false (by decide) hfl20]; rfl
     · intro ⟨J2, ⟨⟩⟩ hJ2
       fbranch hfl1 hfl10
-      · c0_hstraight
-        apply wp_call_of_spec
+      · frecipe ac_call
         refine hSort _ m1 _ X ⟨as1, ts0, R, hm1,
           Nat.le_trans hn1_le (hal1.symm ▸ hna), Nat.le_trans hn1_le hnt, hal1 ▸ hfa, hft,
           fun as2 ts2 m2 hal2 htl2 hp2 hm2 => ?_⟩
@@ -772,8 +752,7 @@ public theorem ac_norm_seq_wp (Γ : Env)
         rw [flag_bne_false (by decide) hfl10]; rfl
   · intro ⟨J1, ⟨⟩⟩ hJ1
     fbranch hfl4 hfl40
-    · c0_hstraight
-      apply wp_call_of_spec
+    · frecipe ac_call
       refine hErase0 _ mem _ X ⟨as0, array (t := i32) tmp ts0 ⋆ R, by fperm hm, hn1, hna, hfa,
         fun n1 as1 m1 hal1 hn1_ge hn1_le htk1 hm1 => ?_⟩
       c0_hsteps

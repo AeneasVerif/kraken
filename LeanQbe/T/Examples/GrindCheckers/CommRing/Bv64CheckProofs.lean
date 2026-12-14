@@ -88,7 +88,7 @@ private theorem bv64_work_init_split {work : BitVec 64} {ws pk6 : List (BitVec 6
       array64 (work + BitVec.ofNat 64 (8 * (2048 + 6 * unit))) ix ⋆
       array64 (work + BitVec.ofNat 64 (8 * (2048 + 7 * unit))) ix2) ⋆
       (array64 (work + BitVec.ofNat 64 (8 * (2048 + 8 * unit))) tail ⋆ R)) m := by
-    simp only [Std.ExtHashMap.sep_assoc] at hm1 ⊢; exact hm1
+    fperm hm1
   have hwm : (Bv64WorkMem work unit hdr pool tmon tcoef tmpMon tmpCoef ix ix2 ⋆
       (array64 (work + BitVec.ofNat 64 (8 * (2048 + 8 * unit))) tail ⋆ R)) m := by
     rcases (sep_iff.mp ha) with ⟨m1, m2, hdisj, hunion, hm1', hm2'⟩
@@ -178,8 +178,7 @@ private theorem bv64_work_rejoin {work : BitVec 64} {unit wlen : Nat}
       array64 (work + BitVec.ofNat 64 (8 * (2048 + 7 * unit))) ix2) ⋆
       (array64 (work + BitVec.ofNat 64 (8 * (2048 + 8 * unit))) tail ⋆ R)) m :=
     sep_iff.mpr ⟨m1, m2, hdisj, hunion, hsep, hm2⟩
-  simp only [Std.ExtHashMap.sep_assoc] at htot ⊢
-  exact htot
+  fperm htot
 
 private theorem bv64_unit_of_wwords {wwords : BitVec 64} {wlen : Nat}
     (hwsL : wlen = wwords.toNat) (hw2560 : 2560 ≤ wlen) (hws58 : wlen < 2 ^ 58) :
@@ -226,7 +225,7 @@ private theorem bv64WorkMem_split_hptc_ro {work unit : BitVec 64}
   refine ⟨h1, h2, h3, h4,
     array64 (bv64PtrTmpMon work unit) tmpMon ⋆ array64 (bv64PtrTmpCoef work unit) tmpCoef ⋆
       array64 (bv64PtrIx work unit) ix ⋆ array64 (bv64PtrIx2 work unit) ix2 ⋆ R, ?_⟩
-  simp only [sep_assoc] at hsep ⊢; exact hsep
+  fperm hsep
 
 private theorem crp_bv64_check_cert_eq_wp (Γ : Env)
     (hEval : Γ.Has "crp_bv64_eval_rpn" bv64EvalRpnSpec)
