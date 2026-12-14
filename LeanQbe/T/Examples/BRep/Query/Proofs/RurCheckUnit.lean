@@ -49,6 +49,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Query.Proofs
 
+open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Native
 open LeanQbe.T.Std.BigNum
@@ -310,29 +311,68 @@ public theorem brepRurCheckMod_ok :
 @[expose] public def brepRurCheckUnit : QbeUnit :=
   ⟨brepRurCheckMod, brepRurCheckModEnv, brepRurCheckMod_ok⟩
 
-/-- End-to-end semantic corollary: any `rc = 1` witness produced by `brep_rur_check_root` under
-`brepRurCheckUnit` directly yields an exact real root `θ ∈ [F.lo, F.hi]` with
-`evalQPolyReal F.minPoly θ = 0` satisfying `Flint.Proofs.SatisfiesSemiAlg` over `RurMPoly` and
-`RurIneq`. -/
+/-- End-to-end closed-unit soundness theorem extracted directly from `brepRurCheckUnit.modOk`:
+evaluating `brep_rur_check_root.body` in the verified `339`-function environment
+`brepRurCheckUnit.env` satisfies `Func.wp`, and whenever it returns `rc = 1#64` (`BREP_RUR_OK`),
+the postcondition directly receives a certified `Flint.Proofs.RurCert` exact real root
+`θ ∈ [F.lo, F.hi]` with `evalQPolyReal F.minPoly θ = 0` and `SatisfiesSemiAlg` over `RurMPoly`
+and `RurIneq`. -/
 public theorem brepRurCheckUnit_root_sound_rurCert
-    {F : RurFieldModel} {eqs : List RurPolyModel} {ineqs : List RurIneqModel}
-    {coords : List FmpqPoly}
+    (qctxPtr nfPtr certPtr maxPrec : Val i64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
+    (st : PoolState) (ar : ArenaState) (scrPtr : BitVec 64) (scrCap : Nat)
+    (F : RurFieldModel) (eqs : List RurPolyModel) (ineqs : List RurIneqModel)
+    (coords : List FmpqPoly) (R : Mem 64 → Prop)
+    (hStWf : st.Wf) (hArWf : ar.Wf)
+    (hScrPos : 0 < scrPtr.toNat) (hScrFit : scrPtr.toNat + scrCap < 2 ^ 64)
     (hIso : RurFieldIsolates F)
-    (hBr : RurBracketOk F.minPoly F.lo F.hi)
-    (hEqs : ∀ fj ∈ eqs, rurPolyVarsOk coords.length fj ∧
-      ∃ q : FmpqPoly, qPolyDivremSpec q [] (rurComposePoly fj coords) F.minPoly)
-    (hIneqs : ∀ iq ∈ ineqs, rurPolyVarsOk coords.length iq.poly ∧
-      ∃ q r : FmpqPoly,
-        qPolyDivremSpec q r (rurComposePoly iq.poly coords) F.minPoly ∧
-        rurIneqKindHolds iq.kind (evalRatPolyCReal r F.theta)) :
-    ∃ θ : CReal,
-      CReal.ofRat F.lo ≤ θ ∧ θ ≤ CReal.ofRat F.hi ∧
-      evalQPolyReal F.minPoly θ = 0 ∧
-      SatisfiesSemiAlg
-        (rurEqsToRurCert coords.length eqs (fun fj h => (hEqs fj h).1))
-        (rurIneqsToRurCert coords.length ineqs (fun iq h => (hIneqs iq h).1))
-        (fun i => evalQPolyReal (rurCoordsToFn coords i) θ) :=
-  rur_check_root_sound_rurCert hIso hBr hEqs hIneqs
+    (hm : (QqbarCtxAt qctxPtr st ar scrPtr scrCap ⋆ BrepRurFieldAt st nfPtr F ⋆
+      BrepRurCertAt st certPtr eqs ineqs coords ⋆ R) m)
+    (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
+      (rc = 0#64 ∨ rc = 1#64 ∨ rc = 2#64 ∨ rc = 3#64) →
+      st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+      (rc = 1#64 →
+        ∃ (hEqVars : ∀ fj ∈ eqs, rurPolyVarsOk coords.length fj)
+          (hIqVars : ∀ iq ∈ ineqs, rurPolyVarsOk coords.length iq.poly)
+          (θ : CReal),
+          CReal.ofRat F.lo ≤ θ ∧ θ ≤ CReal.ofRat F.hi ∧
+          evalQPolyReal F.minPoly θ = 0 ∧
+          SatisfiesSemiAlg
+            (rurEqsToRurCert coords.length eqs hEqVars)
+            (rurIneqsToRurCert coords.length ineqs hIqVars)
+            (fun i => evalQPolyReal (rurCoordsToFn coords i) θ)) →
+      (QqbarCtxAt qctxPtr st' ar' scrPtr scrCap ⋆ BrepRurFieldAt st' nfPtr F ⋆
+       BrepRurCertAt st' certPtr eqs ineqs coords ⋆ R) m' →
+      Q (rc, ()) m') :
+    Func.wp brepRurCheckUnit.env brep_rur_check_root.body
+      (qctxPtr, nfPtr, certPtr, maxPrec, ()) m Q X := by
+  have hSplit : brepRurCheckUnit.mod.fns =
+      (flintQqbarRootsMod.fns ++
+        [brep_rur_br_cmp, brep_rur_eval_fmpq_poly_rat, brep_rur_check_ivt,
+         brep_rur_d5_decide, brep_rur_eval_sgn, brep_nf_prim_sgn,
+         brep_rur_mul_mod, brep_rur_pow_mod, brep_rur_compose_term_mod,
+         brep_rur_compose_poly_mod, brep_rur_check_eqs, brep_rur_check_ineqs]) ++
+      brep_rur_check_root :: [] := by
+    simp [brepRurCheckUnit, brepRurCheckMod, brepRurCheck_fns, List.append_assoc]
+  have hFnOk := brepRurCheckUnit.modOk.fnsOk _ brep_rur_check_root [] hSplit
+  have hndTbl : (brepRurCheckModSpecs.map SpecEntry.name).Nodup := by
+    rw [names_eq_of_sigs_eq brepRurCheckMod_sigs]
+    exact (List.nodup_append.mp brepRurCheckUnit.modOk.nodup).1
+  have hMem : (⟨"brep_rur_check_root", [i64, i64, i64, i64], [i64],
+      brepRurCheckRootSpec, false⟩ : SpecEntry) ∈ brepRurCheckModSpecs := by
+    simp [brepRurCheckModSpecs, brepRurCheckSpecs]
+  have hEnv : brepRurCheckUnit.env brep_rur_check_root.name brep_rur_check_root.as
+      brep_rur_check_root.rs (qctxPtr, nfPtr, certPtr, maxPrec, ()) m Q X := by
+    change Env.ofTable brepRurCheckModSpecs "brep_rur_check_root" [i64, i64, i64, i64] [i64]
+      (qctxPtr, nfPtr, certPtr, maxPrec, ()) m Q X
+    refine Env.ofTable_of_mem hMem hndTbl ?_
+    refine ⟨st, ar, scrPtr, scrCap, F, eqs, ineqs, coords, R,
+      hStWf, hArWf, hScrPos, hScrFit, hIso, hm, ?_⟩
+    intro rc st' ar' m' hRc hSt' hStExt hAr' hArExt hCert hm'
+    refine hQ rc st' ar' m' hRc hSt' hStExt hAr' hArExt (fun h1 => ?_) hm'
+    rcases hCert h1 with ⟨_, hBr, hEqs, hIneqs⟩
+    exact ⟨fun fj h => (hEqs fj h).1, fun iq h => (hIneqs iq h).1,
+      rur_check_root_sound_rurCert hIso hBr hEqs hIneqs⟩
+  exact hFnOk.2.2 (qctxPtr, nfPtr, certPtr, maxPrec, ()) m Q X hEnv
 
 /-! ## 3. `<= std3` Compile-Time Axiom Guards -/
 
