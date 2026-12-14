@@ -297,6 +297,7 @@ public import LeanQbe.T.Live
 public import LeanQbe.T.LiveW62
 public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.Logic.BitVec
+public import LeanQbe.T.Logic.BvBitCoreTactics
 public import LeanQbe.T.Logic.BvBitTactics
 public import LeanQbe.T.Logic.BvBits
 public import LeanQbe.T.Logic.BvBitsTactics

@@ -867,6 +867,12 @@ roots = []
 globs = ["LeanQbe.T.Logic.FrameCalc.WnfLemmas"]
 
 [[lean_lib]]
+name = "LeanQbeBvBitCore"
+roots = []
+globs = ["LeanQbe.T.Logic.BvBitCoreTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcWnf"
 roots = []
 globs = [
@@ -889,6 +895,11 @@ globs = [
 name = "LeanQbeLimbGrind"
 roots = []
 globs = ["LeanQbe.T.Logic.LimbGrind"]
+
+[[lean_lib]]
+name = "LeanQbeC0GrindLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.C0GrindLemmas"]
 
 [[lean_lib]]
 name = "LeanQbeLimbGrindTactics"
@@ -923,6 +934,12 @@ globs = [
   "LeanQbe.T.Logic.FrameCalc.Std.Store",
   "LeanQbe.T.Logic.FrameCalc.Std",
 ]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFcFieldsExt"
+roots = []
+globs = ["LeanQbe.T.Logic.FcFieldsExt"]
 precompileLibrary = true
 
 [[lean_lib]]

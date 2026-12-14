@@ -4,6 +4,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.Std
 public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 public import LeanQbe.T.Logic.MemLemmas
+public import LeanQbe.T.Logic.FcFieldsExt
 
 /-!
 # `framecalc` standard module: `C0`
@@ -421,6 +422,46 @@ theorem exists_words32 (k : Nat) (bs : List UInt8) (hlen : bs.length = 4 * k) :
 theorem exists_words64 (k : Nat) (bs : List UInt8) (hlen : bs.length = 8 * k) :
     ∃ ws : List (BitVec 64), ws.length = k ∧ bytes64 ws = bs :=
   exists_words64_flatMap k bs hlen
+
+/-- Injectivity of little-endian 64-bit word serialization (`bytesOf (t := i64)`). -/
+theorem bytesOf_i64_inj : ∀ {xs ys : List (BitVec 64)}, xs.length = ys.length →
+    bytesOf (t := i64) xs = bytesOf (t := i64) ys → xs = ys
+  | [], [], _, _ => rfl
+  | x :: xs, y :: ys, hlen, hEq => by
+    change Int.toBytes 8 x.toInt ++ bytesOf (t := i64) xs =
+      Int.toBytes 8 y.toInt ++ bytesOf (t := i64) ys at hEq
+    have hx8 := Int.toBytes_length 8 x.toInt; have hy8 := Int.toBytes_length 8 y.toInt
+    have hhd : Int.toBytes 8 x.toInt = Int.toBytes 8 y.toInt := by
+      have ht := congrArg (List.take 8) hEq
+      rwa [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega),
+        List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)] at ht
+    have htl : bytesOf (t := i64) xs = bytesOf (t := i64) ys := by
+      have hd := congrArg (List.drop 8) hEq
+      rwa [List.drop_append_of_le_length (by omega), List.drop_of_length_le (by omega),
+        List.drop_append_of_le_length (by omega), List.drop_of_length_le (by omega),
+        List.nil_append, List.nil_append] at hd
+    rw [← BitVec.ofInt_ofBytes_toBytes 64 8 rfl x, ← BitVec.ofInt_ofBytes_toBytes 64 8 rfl y, hhd,
+      bytesOf_i64_inj (by simp at hlen; exact hlen) htl]
+
+/-- Convert a `bytes p bs` chunk of length `8 * k` into `array64 p ws` with `bytesOf ws = bs`. -/
+theorem bytes_to_array64 {p : BitVec 64} {k : Nat} {bs : List UInt8}
+    (hk : 8 * k ≤ 2 ^ 64) (hlen : bs.length = 8 * k) :
+    ∃ ws : List (BitVec 64), ws.length = k ∧ bytesOf (t := i64) ws = bs ∧
+      bytes p bs = array64 p ws := by
+  have h1 : ∀ (a : BitVec 64) (ws : List (BitVec 64)), 8 * ws.length ≤ 2 ^ 64 →
+      bytes a (bytesOf (t := i64) ws) = array64 a ws := by
+    intro a ws; induction ws generalizing a with
+    | nil => intro _; exact bytes_nil a
+    | cons w ws ih =>
+      intro hle
+      have hsp := bytes_append_split a (Int.toBytes 8 w.toInt) (bytesOf (t := i64) ws) 8
+        (Int.toBytes_length 8 w.toInt)
+        (by rw [List.length_append, Int.toBytes_length, bytesOf_i64_length]; simp at hle; omega)
+      change bytes a (Int.toBytes 8 w.toInt ++ bytesOf (t := i64) ws) =
+        (cell64 a w ⋆ array64 (a + 8#64) ws)
+      rw [hsp, ← cell64_eq_bytes, ih (a + 8#64) (by simp at hle; omega)]
+  obtain ⟨ws, hwlen, hbytes⟩ := exists_words64 k bs hlen
+  exact ⟨ws, hwlen, hbytes, hbytes ▸ h1 p ws (hwlen ▸ hk)⟩
 
 attribute [scoped grind hom]
   bv32_setWidth64_toNat bv32_zeroExtend64_toNat BitVec.toNat_ofBool
