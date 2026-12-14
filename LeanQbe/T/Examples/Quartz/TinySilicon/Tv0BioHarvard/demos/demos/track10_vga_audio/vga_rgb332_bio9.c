@@ -1,19 +1,20 @@
 // =============================================================================
-// Track 10 Deliverable 1: Direct RGB332 VGA (320x240 @ 60 Hz) via BIO-9 + DAC_PWM
-// Target: TV0Bio-Harvard (Locked 1,259-FF Pass-5BC, 48.0 MHz, bootPort=2'b10)
+// Track 10 Deliverable 1: Direct RGB332 VGA (320x240 @ 60 Hz) via Pass-5D BIO-9 + BIO-11
+// Target: TV0Bio-Harvard (Locked 1,264-FF Pass-5D, 48.0 MHz, bootPort=2'b10)
 //
 // Pinout (bootPort=2'b10: 1-bit SPI Flash on uo_out[0,1,3] & ui_in[0]):
 //   uio[7:0]  = Direct 8-bit RGB332 resistor DAC (256 simultaneous colors:
 //               R[2:0]=uio[7:5], G[2:0]=uio[4:2], B[1:0]=uio[1:0]; strictly 0x00
 //               during all HSYNC, Back Porch, Front Porch, VFP, VSYNC, VBP!)
-//   uo_out[5] = HSYNC active-low via Pass-5C BIO-9 (bioOut[8])
-//   uo_out[7] = VSYNC active-low via HW DAC_PWM static rail (0x17FF=HIGH, 0x1400=LOW)
+//   uo_out[5] = HSYNC active-low via BIO-9 (bioOut[8])
+//   uo_out[7] = VSYNC active-low via native 1-cycle Pass-5D BIO-11 (bioOut[10],
+//               IO_CFG_BIO_HI_EN=1, dacPwmEn=0 — zero MMIO DAC_PWM_CFG writes!)
 //   uo_out[4] = HW UART TX (uoFunc=1; crt0 emits 0xAA on PASS)
 //
 // Real-Time VESA-Compatible Scanline Timing @ 48.0 MHz (0-cycle jitter!):
 //   - Scanline period: 1,536 cyc = 6 x 256 cyc = 32.000 us = 31.25 kHz (-0.69% vs VESA 31.47 kHz)
-//   - Locked via hardware QWAIT_ALIGN256 (x20=0x2) & QWAIT_ALIGN16 (x20=0x1) with clkEn=1
-//     continuously (avoiding WFE sleep so uo_out[7] DAC_PWM VSYNC NEVER glitches!).
+//   - Locked via hardware QWAIT_ALIGN256 (x20=0x2) & QWAIT_ALIGN16 (x20=0x1) with native
+//     1-cycle BIO-9 (HSYNC) + BIO-11 (VSYNC) writes via x21 (zero MMIO DAC_PWM writes!).
 //   - HSYNC LOW   :   184 cyc ( 3.833 us)
 //   - Back Porch  :    48 cyc ( 1.000 us, RGB332 == 0x00)
 //   - Active Video: 1,280 cyc (26.667 us):
@@ -80,9 +81,9 @@ static VgaCfg g_vga_cfg[2] = {
 // =============================================================================
 // Self-Warming 2-Pass Real-Time VGA Frame Engine (<= 512 B in .text.hot)
 //   a0 = &g_vga_cfg[0]
-//   Pass 0 (t2=0): bioMask=0, bioDir=0, bio9En=0, dacPwmEn=0 -> 100% silent
+//   Pass 0 (t2=0): bioMask=0, bioDir=0, bio9En=0, bioHiEn=0 -> 100% silent
 //                  on external pins, warms ALL .text.hot I-Cache lines!
-//   Pass 1 (t2=1): enables HSYNC(BIO-9)=1, VSYNC(DAC_PWM)=1, uio_oe=0xFF, and
+//   Pass 1 (t2=1): enables HSYNC(BIO-9)=1, VSYNC(BIO-11)=1, uio_oe=0xFF, and
 //                  renders all total_lines scanlines at exact 1,536 cyc/line
 //                  with 0-cycle jitter and ZERO Flash transactions!
 // =============================================================================
@@ -98,11 +99,11 @@ static void vga_render_frame(const VgaCfg *cfg __attribute__((unused))) {
     "sw    ra, 8(sp)\n"
 
     "mv    s0, a0\n"                    // s0 = &g_vga_cfg[0] (Pass 0 warm-up)
-    "lui   t0, 0x800\n"                 // t0 = MMIO_BASE (0x00800000)
     "li    t2, 0\n"                     // t2 = 0 (Pass 0: silent I-Cache warm-up)
 
     // --- Frame entry (re-entered for Pass 1 with ALL I-Cache lines resident!) ---
     ".Lframe_start:\n"
+    "li    t0, 0x400\n"                 // t0 = current BIO-11 VSYNC state (0x400=HIGH, 0x000=LOW)
     "lw    t1, 20(s0)\n"                // t1 = total_lines
     "li    s1, 0\n"                     // s1 = line = 0
     // Pre-sync to a 256-cycle boundary cleanly before line 0
@@ -118,34 +119,34 @@ static void vga_render_frame(const VgaCfg *cfg __attribute__((unused))) {
     // =========================================================================
     ".Lline_loop:\n"
     ".word 0x00200a13\n"                // QWAIT_ALIGN256 -> wake at 256*K
-    ".word 0x00000a93\n"                // addi x21, x0, 0 -> HSYNC=0, RGB=0x00 [EXACT T=0]
+    ".word 0x00028ab3\n"                // add x21, t0, x0 -> HSYNC=0, VSYNC=t0[10], RGB=0x00 [EXACT T=0]
 
-    // Check VSYNC start / end during first 15 cycles of HSYNC LOW
+    // Check VSYNC start / end during first cycles of HSYNC LOW (update t0 = BIO11_BIT or 0)
     "lw    a0, 12(s0)\n"                // [3 cyc] vsync_start
     "lw    a1, 16(s0)\n"                // [3 cyc] vsync_end
-    "li    a2, 0\n"                     // [1 cyc] 0 = no DAC_PWM change
     "bne   s1, a0, 1f\n"
-    "li    a2, 0x1400\n"                // DAC_PWM_MAKE(1, PWM1, 0x000) -> VSYNC=0
+    "li    t0, 0x000\n"                 // BIO-11 = 0 -> VSYNC active LOW!
     "1:\n"
     "bne   s1, a1, 2f\n"
-    "li    a2, 0x17FF\n"                // DAC_PWM_MAKE(1, PWM1, 0x3FF) -> VSYNC=1
+    "li    t0, 0x400\n"                 // BIO-11 = 1 -> VSYNC idle HIGH!
     "2:\n"
+    ".option rvc\n"
+    "c.nop; c.nop; c.nop; c.nop\n"      // 4 cyc (8B, 4B-aligned) -> strictly in [17..30]
+    ".option norvc\n"
     ".word 0x00100a13\n"                // QWAIT_ALIGN16 -> EXACT T=32!
-    "beqz  a2, 3f\n"
-    "sw    a2, 0x30(t0)\n"              // DAC_PWM_CFG update at EXACT T=33!
-    "3:\n"
-    // Wait from T ~ 34..36 to T ~ 164 (strictly in [161..175])
-    "li    a3, 42\n"
+    ".word 0x00028ab3\n"                // add x21, t0, x0 -> 1-cycle BIO-11 VSYNC update at EXACT T=32!
+    // Wait from T=33 to T=164 (strictly in [161..175])
+    "li    a3, 43\n"
     "4:\n"
     "addi  a3, a3, -1\n"
-    "bnez  a3, 4b\n"                    // 1 + 41*3 + 2 = 126 cyc -> T=162..164
+    "bnez  a3, 4b\n"                    // 1 + 42*3 + 2 = 129 cyc -> T=162..164
     ".word 0x00100a13\n"                // QWAIT_ALIGN16 -> EXACT T=176 (11*16)!
     // 8 cycles from T=176 wake -> HSYNC=1 at EXACT T=184!
     ".option rvc\n"
     "c.nop; c.nop; c.nop; c.nop\n"      // 4 cyc (8B, 4B-aligned)
     "c.nop; c.nop; c.nop; c.nop\n"      // 4 cyc (8B, 4B-aligned)
     ".option norvc\n"
-    ".word 0x10000a93\n"                // addi x21, x0, 0x100 -> HSYNC=1, RGB=0x00 [EXACT T=184]
+    ".word (0x100 << 20) | (5 << 15) | (6 << 12) | (21 << 7) | 0x13\n" // ori x21, t0, 0x100 -> HSYNC=1, VSYNC=t0[10], RGB=0x00 [EXACT T=184]
 
     // --- Back Porch (T = 184..231, 48 cyc) ---
     "lw    a0, 0(s0)\n"                 // [3 cyc -> T=187] active_lines
@@ -179,10 +180,10 @@ static void vga_render_frame(const VgaCfg *cfg __attribute__((unused))) {
     ".option norvc\n"
     ".Lz2_loop:\n"
     "addi  a2, a2, 1\n"                 // [T=231 on px 0; cyc 3 of prev px on loop!]
-    ".word (0x100 << 20) | (12 << 15) | (6 << 12) | (21 << 7) | 0x13\n" // ori x21, a2, 0x100 [EXACT T=232!]
+    ".word (0x500 << 20) | (12 << 15) | (6 << 12) | (21 << 7) | 0x13\n" // ori x21, a2, 0x500 (VSYNC=1, HSYNC=1) [EXACT T=232!]
     "bne   a2, a3, .Lz2_loop\n"         // [cyc 1..2 tk -> addi(3) -> ori(4) / cyc 1 nt -> nop(2) -> blank(4)!]
     "nop\n"                             // [cyc 2 of px 319]
-    ".word 0x10000a93\n"                // RGB=0x00, HSYNC=1 at EXACT T=1512!
+    ".word 0x50000a93\n"                // RGB=0x00, HSYNC=1, VSYNC=1 at EXACT T=1512!
     "j     .Lfront_porch\n"
 
     // --- Zone 0 (top 50%): 8 Crisp SMPTE RGB332 Color Bars (8 x 160 cyc = 1,280 cyc) ---
@@ -192,7 +193,7 @@ static void vga_render_frame(const VgaCfg *cfg __attribute__((unused))) {
     "addi  a4, a4, 1\n"                 // [T=230]
     ".Lz0_bar:\n"
     "nop\n"                             // [T=231 on bar 0; cyc 159 of prev bar on loop!]
-    ".word (0x100 << 20) | (12 << 15) | (6 << 12) | (21 << 7) | 0x13\n" // ori x21, a2, 0x100 [cyc 0]
+    ".word (0x500 << 20) | (12 << 15) | (6 << 12) | (21 << 7) | 0x13\n" // ori x21, a2, 0x500 (VSYNC=1, HSYNC=1) [cyc 0]
     "lbu   a2, 0(a4)\n"                 // [cyc 1..3, 3 cyc] preload next bar from D-TCM
     "addi  a4, a4, 1\n"                 // [cyc 4]
     "li    a3, 50\n"                    // [cyc 5]
@@ -202,7 +203,7 @@ static void vga_render_frame(const VgaCfg *cfg __attribute__((unused))) {
     "addi  a5, a5, -1\n"                // [cyc 156]
     "bnez  a5, .Lz0_bar\n"              // [cyc 157..158 tk -> nop(159) -> ori(160)! / cyc 157 nt -> nop(158) -> blank(160)!]
     "nop\n"                             // [cyc 158 of bar 7]
-    ".word 0x10000a93\n"                // RGB=0x00, HSYNC=1 at EXACT T=1512!
+    ".word 0x50000a93\n"                // RGB=0x00, HSYNC=1, VSYNC=1 at EXACT T=1512!
     "j     .Lfront_porch\n"
 
     // --- Zone 1 (middle 25%): 160 px @ 8 cyc/px (6.0 MHz) 2D XOR checkerboard + plasma ---
@@ -214,14 +215,14 @@ static void vga_render_frame(const VgaCfg *cfg __attribute__((unused))) {
     "li    a5, 160\n"                   // [T=230] 160 pixels @ 8 cyc/px = 1,280 cyc
     ".Lz1_loop:\n"
     "add   a2, a2, a3\n"                // [T=231 on px 0 (+0); cyc 7 of prev px on loop!]
-    ".word (0x100 << 20) | (12 << 15) | (6 << 12) | (21 << 7) | 0x13\n" // ori x21, a2, 0x100 [EXACT T=232!]
+    ".word (0x500 << 20) | (12 << 15) | (6 << 12) | (21 << 7) | 0x13\n" // ori x21, a2, 0x500 (VSYNC=1, HSYNC=1) [EXACT T=232!]
     "addi  a3, a3, 1\n"                 // [cyc 1] x++
     "slli  a4, a3, 1\n"                 // [cyc 2] 2*x
     "xor   a2, a4, a0\n"                // [cyc 3] 2D XOR pattern
     "addi  a5, a5, -1\n"                // [cyc 4] cnt--
     "bnez  a5, .Lz1_loop\n"             // [cyc 5..6 tk -> add(7) -> ori(8)! / cyc 5 nt -> nop(6) -> blank(8)!]
     "nop\n"                             // [cyc 6 of px 159]
-    ".word 0x10000a93\n"                // RGB=0x00, HSYNC=1 at EXACT T=1512!
+    ".word 0x50000a93\n"                // RGB=0x00, HSYNC=1, VSYNC=1 at EXACT T=1512!
     "j     .Lfront_porch\n"
 
     // --- Vertical Blanking Lines (VFP / VSYNC / VBP): RGB stays 0x00 all 1,536 cyc ---
@@ -247,11 +248,10 @@ static void vga_render_frame(const VgaCfg *cfg __attribute__((unused))) {
     "addi  s0, s0, 40\n"                // s0 -> &g_vga_cfg[1] (sizeof(VgaCfg) == 40)
     "li    a0, 0xFF\n"
     ".word (0 << 25) | (0 << 20) | (10 << 15) | (0 << 12) | (25 << 7) | 0x33\n" // bioMask = 0xFF
-    ".word 0x10000a93\n"                // bioOut = 0x100 (HSYNC=1, RGB=0x00)
-    "li    a1, 0x17FF\n"
-    "sw    a1, 0x30(t0)\n"              // DAC_PWM_CFG = VSYNC HIGH
+    ".word 0x50000a93\n"                // bioOut = 0x500 (VSYNC=1, HSYNC=1, RGB=0x00)
+    "lui   a1, 0x800\n"                 // a1 = MMIO_BASE (0x00800000)
     "lw    a2, 24(s0)\n"                // io_cfg_vga
-    "sw    a2, 0x24(t0)\n"              // IO_CFG = io_cfg_vga (uioBioEn=0xFF, dacPwmEn=1, bio9En=1)
+    "sw    a2, 0x24(a1)\n"              // IO_CFG = io_cfg_vga (uioBioEn=0xFF, bio9En=1, bioHiEn=1, dacPwmEn=0)
     ".option rvc\n"
     "c.nop; c.nop; c.nop; c.nop\n"      // settle HSYNC=1 & VSYNC=1 before raising uio_oe!
     ".option norvc\n"
@@ -269,20 +269,19 @@ static void vga_render_frame(const VgaCfg *cfg __attribute__((unused))) {
 }
 
 int main(void) {
-  // Verify bootPort == 2'b10 (1-bit SPI Flash freeing all uio[7:0] + BIO-9 + DAC_PWM)
+  // Verify bootPort == 2'b10 (1-bit SPI Flash freeing all uio[7:0] + BIO-9 + Pass-5D BIO-11)
   if (tv_boot_port() != 2u) return 1;
 
   // Prepare live IO_CFG in D-TCM: uoFunc=1 (UART TX on uo[4]), uioBioEn=0xFF (RGB332),
-  // dacPwmEn=1 (VSYNC on uo[7]), bio9En=1 (HSYNC on uo[5]).
-  g_vga_cfg[1].io_cfg_vga = io_cfg_make_ex(1u, 0xFFu, 0u, 0u, 1u, 1u, 0u, 0u);
+  // bio9En=1 (HSYNC on uo[5]), bioHiEn=1 (VSYNC on BIO-11 uo[7]), dacPwmEn=0!
+  g_vga_cfg[1].io_cfg_vga = io_cfg_make_p5d(1u, 0xFFu, 0u, 0u, 0u, 1u, 0u, 0u, 0u, 1u);
 
   // Silent initialization for Pass 0 I-Cache warm-up:
-  // bioMask=0, bioDir=0, IO_CFG has uioBioEn=0 / bio9En=0 / dacPwmEn=0!
+  // bioMask=0, bioDir=0, IO_CFG has uioBioEn=0 / bio9En=0 / bioHiEn=0!
   bio_set_mask(0x00u);
   bio_set_dir(0x00u);
-  bio_write(0x100u);
-  DAC_PWM_CFG = DAC_PWM_MAKE(1u, DAC_MODE_PWM1, 0x3FFu);
-  IO_CFG = io_cfg_make_ex(1u, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u);
+  bio_write(BIO11_BIT | BIO9_BIT);
+  IO_CFG = io_cfg_make_p5d(1u, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
 
   // Pause speculative next-line I-Cache prefetcher so Flash CS0# stays 100% quiet during Pass 1
   uint32_t qsaved = qspi_enter_realtime();
@@ -295,8 +294,7 @@ int main(void) {
 
   // Restore Flash prefetcher and keep RGB=0x00, HSYNC=1, VSYNC=1 cleanly before crt0 UART 0xAA
   qspi_exit_realtime(qsaved);
-  bio_write(0x100u);
-  DAC_PWM_CFG = DAC_PWM_MAKE(1u, DAC_MODE_PWM1, 0x3FFu);
+  bio_write(BIO11_BIT | BIO9_BIT);
   delay_cycles(8u);
   return 0;
 }

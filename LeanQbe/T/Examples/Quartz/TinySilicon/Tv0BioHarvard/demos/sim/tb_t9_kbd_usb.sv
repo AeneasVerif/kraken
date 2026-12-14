@@ -3,7 +3,7 @@
 // Track 9 Demo 2 TB: Deep-Sleep 4x3 Keyboard Matrix -> USB 1.1 HID Keyboard Bridge
 //   - 48.000 MHz clock -> EXACT 32.00 cycles / 1.5 Mbps Low-Speed USB bit
 //   - bootPort = 2'b10 (1-bit SPI Flash on uo[0,1,3]/ui[0], HW UART TX on uo[4])
-//   - uio[0] = USB D+ (tap -> ui_in[1]), uio[1] = USB D- (tap -> ui_in[2], 1.5k PU)
+//   - uio[0] = USB D+, uio[1] = USB D- (1.5k PU; Pass-5D edgeSrcUio=1 ZERO ui_in jumpers!)
 //   - 4x3 Diode-Isolated NKRO Matrix:
 //       Cols 0..2 = uio[4:2] (open-drain LOW), Col 3 = uo_out[5] (BIO-9 active-LOW!)
 //       Rows 0..2 = uio[7:5] (pull-ups, AON EXTI active-LOW wake inputs!)
@@ -78,7 +78,8 @@ module tb_t9_kbd_usb;
   wire [3:0] fl_sd_in    = {3'b000, uo_out[3]};
   wire [3:0] fl_sd_in_oe = 4'b0001;
 
-  wire [7:0] ui_in  = {2'b10, 1'b0, 1'b1, 1'b0, usb_dm, usb_dp, fl_sd_out[1]};
+  // Pass-5D ZERO-JUMPER proof: ui_in[5:1] = 5'b00000 (edgeSrcUio=1 on uio[1:0]!)
+  wire [7:0] ui_in  = {2'b10, 5'b00000, fl_sd_out[1]};
   wire [7:0] uio_in = {row2, row1, row0, ~col_low[2], ~col_low[1], ~col_low[0], usb_dm, usb_dp};
 
   qspi_flash_model u_flash (

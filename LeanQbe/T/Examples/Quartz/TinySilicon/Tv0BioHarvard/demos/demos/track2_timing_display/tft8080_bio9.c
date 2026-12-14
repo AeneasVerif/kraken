@@ -1,9 +1,9 @@
-// Track 2 Demo 4: 8-Bit Parallel Intel 8080 TFT/OLED Driver via Pass-5C BIO-9
+// Track 2 Demo 4: 8-Bit Parallel Intel 8080 TFT/OLED Driver via Pass-5D BIO-9 + BIO-11
 // Pinout (bootPort=10 1-bit SPI Flash frees ALL 8 uio[7:0]!, 48.0 MHz off-notch clock):
 //   uio[7:0]  = 8-bit parallel data bus D[7:0] (uioBioEn=0xFF, bioDir=0xFF)
-//   uo_out[5] = WR# active-low write strobe via dedicated 9th pin BIO-9 (bioOut[8])!
-//   uo_out[7] = D/C# (0=Command, 1=Data) via HW DAC_PWM mode 01 static rail:
-//               level=0x000 -> true 0% (0), level=0x3FF -> true 100% (1)!
+//   uo_out[5] = WR# active-low write strobe via dedicated BIO-9 (bioOut[8])!
+//   uo_out[7] = D/C# (0=Command, 1=Data) via native 1-cycle Pass-5D BIO-11 (bioOut[10],
+//               IO_CFG_BIO_HI_EN=1, dacPwmEn=0 — zero MMIO DAC_PWM_CFG writes!)
 //   uo_out[4] = HW UART TX (uoFunc=1, crt0 emits 0xAA on PASS)
 //   uo_out[0,1,3] / ui_in[0] = 1-bit SPI Flash (CS#, SCK, MOSI, MISO)
 //
@@ -19,10 +19,6 @@
 //   3. D/C#=0: 0x2C (RAMWR)  | D/C#=1: 32 RGB565 pixel bytes (16x2 window)
 #include "tv0bio.h"
 
-#define IO_CFG_DAC_PWM_EN  (1u << 22)
-#define DAC_PWM_DC_CMD     ((1u << 12) | (1u << 10) | 0x000u)  // HW PWM /1 -> exact 0 (CMD)
-#define DAC_PWM_DC_DATA    ((1u << 12) | (1u << 10) | 0x3FFu)  // HW PWM /1 -> exact 1 (DATA)
-
 // 16 RGB565 pixels = 32 bytes (8 x 32-bit words, 4B-aligned) in D-TCM (32 B static!)
 static uint32_t pixel_fb[8] = {
   // 8 primary/secondary color bars (big-endian RGB565 on ST7789 wire, little-endian word pack):
@@ -37,28 +33,31 @@ static uint32_t pixel_fb[8] = {
   0x79CE0842u   // 42 08, CE 79
 };
 
+// Single-cycle native Pass-5D BIO-11 (uo_out[7]) D/C# control — zero MMIO writes!
 static inline void tft_set_dc(uint32_t is_data) {
-  DAC_PWM_CFG = is_data ? DAC_PWM_DC_DATA : DAC_PWM_DC_CMD;
-  // Wait 2 cycles so registered DAC_PWM output settles on uo_out[7] before next WR#
-  __asm__ volatile("nop; nop" ::: "memory");
+  if (is_data) {
+    bio_set(BIO11_BIT);                      // D/C# = 1 (DATA), preserve WR# & D[7:0]
+  } else {
+    bio_clr(BIO9_BIT | BIO10_BIT | 0xFFu);   // D/C# = 0 (CMD),  preserve WR# & D[7:0]
+  }
 }
 
 // Clean single-byte strobe using SDK BIO-Light helpers (for commands & short params)
 static void tft_write_cmd(uint8_t cmd) {
   tft_set_dc(0u);
-  bio_write((uint32_t)cmd);   // D[7:0]=cmd, WR#(bioOut[8])=0
+  bio_write((uint32_t)cmd);             // D[7:0]=cmd, WR#(BIO-9)=0, D/C#(BIO-11)=0
 #ifdef TFT8080_SAFE_MUX
   __asm__ volatile("nop; nop; nop" ::: "memory"); // 4-cyc (83.3 ns @ 48 MHz) WR# LOW!
 #endif
-  bio_set(0x100u);            // WR#=1 while D[7:0] holds cmd
+  bio_set(BIO9_BIT);                    // WR#=1 while D[7:0] & D/C#=0 hold steady
 }
 
 static void tft_write_param(uint8_t val) {
-  bio_write((uint32_t)val);   // D[7:0]=val, WR#=0
+  bio_write(BIO11_BIT | (uint32_t)val); // D[7:0]=val, WR#(BIO-9)=0, D/C#(BIO-11)=1!
 #ifdef TFT8080_SAFE_MUX
   __asm__ volatile("nop; nop; nop" ::: "memory"); // 4-cyc (83.3 ns @ 48 MHz) WR# LOW!
 #endif
-  bio_set(0x100u);            // WR#=1 while D[7:0] holds val
+  bio_set(BIO9_BIT);                    // WR#=1 while D[7:0] & D/C#=1 hold steady
 }
 
 #ifndef TFT8080_SAFE_MUX
@@ -82,13 +81,14 @@ static void tft_blit_octets(const uint32_t *words, uint32_t noctets) {
     "zext.b a3, a3\n"           // 2B Zcb c.zext.b
     "zext.b a4, a4\n"           // 2B Zcb c.zext.b
     "addi %0, %0, 4\n"          // 2B c.addi -> pairs with zext.b a4!
-    ".word (0 << 25) | (0 << 20) | (12 << 15) | (0 << 12) | (21 << 7) | 0x33\n"
+    // ori x21, a{2..5}, 0x400 preserves BIO11_BIT (D/C#=1) while pulling WR#=0!
+    ".word (0x400 << 20) | (12 << 15) | (6 << 12) | (21 << 7) | 0x13\n"
     ".word (0 << 25) | (0 << 20) | (5  << 15) | (0 << 12) | (22 << 7) | 0x33\n"
-    ".word (0 << 25) | (0 << 20) | (13 << 15) | (0 << 12) | (21 << 7) | 0x33\n"
+    ".word (0x400 << 20) | (13 << 15) | (6 << 12) | (21 << 7) | 0x13\n"
     ".word (0 << 25) | (0 << 20) | (5  << 15) | (0 << 12) | (22 << 7) | 0x33\n"
-    ".word (0 << 25) | (0 << 20) | (14 << 15) | (0 << 12) | (21 << 7) | 0x33\n"
+    ".word (0x400 << 20) | (14 << 15) | (6 << 12) | (21 << 7) | 0x13\n"
     ".word (0 << 25) | (0 << 20) | (5  << 15) | (0 << 12) | (22 << 7) | 0x33\n"
-    ".word (0 << 25) | (0 << 20) | (15 << 15) | (0 << 12) | (21 << 7) | 0x33\n"
+    ".word (0x400 << 20) | (15 << 15) | (6 << 12) | (21 << 7) | 0x13\n"
     ".word (0 << 25) | (0 << 20) | (5  << 15) | (0 << 12) | (22 << 7) | 0x33\n"
     // --- Word 1 (bytes 4..7) ---
     "lw   a2, 0(%0)\n"          // 2B c.lw
@@ -100,13 +100,13 @@ static void tft_blit_octets(const uint32_t *words, uint32_t noctets) {
     "zext.b a3, a3\n"           // 2B
     "zext.b a4, a4\n"           // 2B
     "addi %1, %1, -1\n"         // 2B -> pairs with zext.b a4!
-    ".word (0 << 25) | (0 << 20) | (12 << 15) | (0 << 12) | (21 << 7) | 0x33\n"
+    ".word (0x400 << 20) | (12 << 15) | (6 << 12) | (21 << 7) | 0x13\n"
     ".word (0 << 25) | (0 << 20) | (5  << 15) | (0 << 12) | (22 << 7) | 0x33\n"
-    ".word (0 << 25) | (0 << 20) | (13 << 15) | (0 << 12) | (21 << 7) | 0x33\n"
+    ".word (0x400 << 20) | (13 << 15) | (6 << 12) | (21 << 7) | 0x13\n"
     ".word (0 << 25) | (0 << 20) | (5  << 15) | (0 << 12) | (22 << 7) | 0x33\n"
-    ".word (0 << 25) | (0 << 20) | (14 << 15) | (0 << 12) | (21 << 7) | 0x33\n"
+    ".word (0x400 << 20) | (14 << 15) | (6 << 12) | (21 << 7) | 0x13\n"
     ".word (0 << 25) | (0 << 20) | (5  << 15) | (0 << 12) | (22 << 7) | 0x33\n"
-    ".word (0 << 25) | (0 << 20) | (15 << 15) | (0 << 12) | (21 << 7) | 0x33\n"
+    ".word (0x400 << 20) | (15 << 15) | (6 << 12) | (21 << 7) | 0x13\n"
     ".word (0 << 25) | (0 << 20) | (5  << 15) | (0 << 12) | (22 << 7) | 0x33\n"
     "bnez %1, 1b\n"
     : "+r"(words), "+r"(noctets)
@@ -129,7 +129,8 @@ static void tft_blit_octets(const uint32_t *words, uint32_t noctets) {
     "1:\n"
     "lbu  a2, 0(%0)\n"
     "addi %0, %0, 1\n"          // pairs with c.lbu -> zero straddle on x21!
-    ".word (0 << 25) | (0 << 20) | (12 << 15) | (0 << 12) | (21 << 7) | 0x33\n"
+    // ori x21, a2, 0x400 preserves BIO11_BIT (D/C#=1) while pulling WR#=0!
+    ".word (0x400 << 20) | (12 << 15) | (6 << 12) | (21 << 7) | 0x13\n"
     "nop; nop; nop; nop\n"      // 4+ cycles (>= 83.3 ns @ 48 MHz) WR# LOW + setup!
     ".word (0 << 25) | (0 << 20) | (5  << 15) | (0 << 12) | (22 << 7) | 0x33\n"
     "addi %1, %1, -1\n"
@@ -146,14 +147,14 @@ int main(void) {
   if (tv_boot_port() != 2u) return 1;
 
   // Glitch-free 8080 bus initialization:
-  // 1. Pre-load WR# (bioOut[8]) = 1 and D/C# (DAC_PWM) = 0 while uio_oe = 0x00!
+  // 1. Pre-load WR# (BIO-9) = 1 and D/C# (BIO-11) = 0 while uio_oe = 0x00!
   bio_set_mask(0xFFu);
   bio_set_dir(0x00u);
-  bio_write(0x100u);            // WR# = 1 (idle HIGH), D[7:0] = 0x00
-  DAC_PWM_CFG = DAC_PWM_DC_CMD; // D/C# = 0 (Command)
+  bio_write(BIO9_BIT);          // WR# = 1 (idle HIGH), D/C# (BIO-11) = 0 (CMD), D[7:0] = 0x00
 
-  // 2. Route BIO[7:0] -> uio[7:0], BIO-9 -> uo_out[5], DAC_PWM -> uo_out[7], keep uoFunc=1
-  IO_CFG = io_cfg_make(1u, 0xFFu, 0u, 1u, 0u, 0u) | IO_CFG_DAC_PWM_EN;
+  // 2. Route BIO[7:0] -> uio[7:0], BIO-9 (WR#) -> uo_out[5], BIO-11 (D/C#) -> uo_out[7]
+  //    via Pass-5D IO_CFG_BIO_HI_EN (dacPwmEn=0: zero DAC_PWM_CFG MMIO writes!)
+  IO_CFG = io_cfg_make_p5d(1u, 0xFFu, 0u, 0u, 0u, 1u, 0u, 0u, 0u, 1u);
   delay_cycles(4u);             // WR# is now steady HIGH on uo_out[5] while uio_oe=0x00
 
   // 3. Pre-warm tft_blit_octets .text.hot line BEFORE asserting uio_oe=0xFF

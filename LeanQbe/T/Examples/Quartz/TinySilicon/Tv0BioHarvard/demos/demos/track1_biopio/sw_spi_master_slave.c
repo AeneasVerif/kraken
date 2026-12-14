@@ -1,11 +1,12 @@
 // =============================================================================
 // Track 1 Demo 2: Pure-Firmware 4-Mode SW SPI Master + SW SPI Slave (Modes 0..3)
 // =============================================================================
-// Hardware: Locked 1,259-FF TV0Bio-Harvard (Pass-5BC) @ 48.0 MHz, bootPort=2'b10
+// Hardware: Locked 1,264-FF TV0Bio-Harvard (Pass-5D) @ 48.0 MHz, bootPort=2'b10
 //           NO RAW_SPI hardware used — 100% BIO-Light firmware bit-banging!
-// Pinout:
-//   - Master mode (Part A): uio[0]=CS#, uio[1]=SCLK, uio[2]=MOSI, ui_in[1]=MISO
-//   - Slave mode  (Part B): ui_in[1]=SCLK, ui_in[2]=MOSI, ui_in[3]=CS#, uio[3]=MISO
+// Pinout (SINGLE 4-pin bidirectional SPI port on uio[3:0] — ZERO ui_in jumpers!):
+//   - Master mode (Part A): uio[0]=CS#, uio[1]=SCLK, uio[2]=MOSI, uio[3]=MISO
+//   - Slave mode  (Part B): uio[0]=CS#, uio[1]=SCLK, uio[2]=MOSI, uio[3]=MISO
+//                           (Pass-5D edgeSrcUio=1 locks QWAIT_UI_RISE/EDGE directly to uio[1:0]!)
 //   - Sync/Status:          uo_out[4] = HW UART TX (0x20..0x23 Part A, 0x30..0x33 Part B, 0xAA PASS)
 // I-Cache Layout (<= 512B .text.hot + <= 512B disjoint aligned Master function):
 //   - sw_spi_slave_xfer:  .text.hot (<= 512B), self-warming -> 0 Flash misses during CS#=0!
@@ -16,12 +17,12 @@
 #define SPI_M_CS          (1u << 0)
 #define SPI_M_SCLK        (1u << 1)
 #define SPI_M_MOSI        (1u << 2)
-#define SPI_M_MISO_UI_BIT 1u
+#define SPI_M_MISO_BIT    3u        // uio[3]
 
-#define SPI_S_SCLK_UI_MASK (1u << 1)
-#define SPI_S_MOSI_UI_BIT  2u
-#define SPI_S_CS_UI_MASK   (1u << 3)
-#define SPI_S_MISO_UIO     (1u << 3)
+#define SPI_S_CS_MASK     (1u << 0) // uio[0]
+#define SPI_S_SCLK_MASK   (1u << 1) // uio[1]
+#define SPI_S_MOSI_BIT    2u        // uio[2]
+#define SPI_S_MISO_UIO    (1u << 3) // uio[3]
 
 static uint8_t tx_buf[4];
 static uint8_t rx_buf[4];
@@ -72,7 +73,7 @@ static void sw_spi_master_xfer(const uint8_t *tx, uint8_t *rx, uint32_t len,
           bio_write(sclk_act | mosi);
           delay_cycles(hc);
           // Sample MISO at END of active half-period (absorbs 15-28 ns TT mux RT!)
-          uint32_t miso = (bio_read_ui() >> SPI_M_MISO_UI_BIT) & 1u;
+          uint32_t miso = (bio_read_in() >> SPI_M_MISO_BIT) & 1u;
           in_b = (in_b << 1) | miso;
           bio_write(sclk_idle | mosi);
         }
@@ -82,7 +83,7 @@ static void sw_spi_master_xfer(const uint8_t *tx, uint8_t *rx, uint32_t len,
           out_b <<= 1;
           bio_write(sclk_act | mosi);
           delay_cycles(hc);
-          uint32_t miso = (bio_read_ui() >> SPI_M_MISO_UI_BIT) & 1u;
+          uint32_t miso = (bio_read_in() >> SPI_M_MISO_BIT) & 1u;
           in_b = (in_b << 1) | miso;
           bio_write(sclk_idle | mosi);
           delay_cycles(hc);
@@ -123,10 +124,10 @@ static uint32_t sw_spi_slave_xfer(const uint8_t *tx, uint8_t *rx, uint32_t mode,
       bio_set_dir(0x00u);
     } else {
       uart_tx_byte(sync_marker);
-      while ((bio_read_ui() & SPI_S_CS_UI_MASK) != 0u) {}
+      while ((bio_read_in() & SPI_S_CS_MASK) != 0u) {}
     }
-    // Arm BOTH SCLK and CS# so an early CS# rising edge wakes QWAIT_UI_RISE & QWAIT_UI_EDGE!
-    wfe_arm_pin_wait(SPI_S_SCLK_UI_MASK | SPI_S_CS_UI_MASK);
+    // Arm BOTH uio[1] (SCLK) and uio[0] (CS#) via Pass-5D edgeSrcUio=1 (zero ui_in jumpers!)
+    wfe_arm_pin_wait(SPI_S_SCLK_MASK | SPI_S_CS_MASK);
 
     if (cpha == 0u) {
       bio_write(((cur_tx >> 15) & 1u) ? SPI_S_MISO_UIO : 0u);
@@ -136,18 +137,18 @@ static uint32_t sw_spi_slave_xfer(const uint8_t *tx, uint8_t *rx, uint32_t mode,
         uint32_t ui;
         if (live) {
           bio_qwait(lead_wait);
-          ui = bio_read_ui();
-          if (ui & SPI_S_CS_UI_MASK) break;
+          ui = bio_read_in();
+          if (ui & SPI_S_CS_MASK) break;
         } else {
-          ui = bio_read_ui();
+          ui = bio_read_in();
         }
-        uint32_t mosi = (ui >> SPI_S_MOSI_UI_BIT) & 1u;
+        uint32_t mosi = (ui >> SPI_S_MOSI_BIT) & 1u;
         in16 = (in16 << 1) | mosi;
         cur_tx <<= 1;
         uint32_t next_miso = ((cur_tx >> 15) & 1u) ? SPI_S_MISO_UIO : 0u;
         if (live) {
           bio_qwait(trail_wait);
-          if (bio_read_ui() & SPI_S_CS_UI_MASK) break;
+          if (bio_read_in() & SPI_S_CS_MASK) break;
         }
         bio_write(next_miso);
         bits_rx++;
@@ -160,7 +161,7 @@ static uint32_t sw_spi_slave_xfer(const uint8_t *tx, uint8_t *rx, uint32_t mode,
       for (uint32_t bit = 0; bit < 16u; bit++) {
         if (live) {
           bio_qwait(lead_wait);
-          if (bio_read_ui() & SPI_S_CS_UI_MASK) break;
+          if (bio_read_in() & SPI_S_CS_MASK) break;
         }
         bio_write(miso_out);
         cur_tx <<= 1;
@@ -168,12 +169,12 @@ static uint32_t sw_spi_slave_xfer(const uint8_t *tx, uint8_t *rx, uint32_t mode,
         uint32_t ui;
         if (live) {
           bio_qwait(trail_wait);
-          ui = bio_read_ui();
-          if (ui & SPI_S_CS_UI_MASK) break;
+          ui = bio_read_in();
+          if (ui & SPI_S_CS_MASK) break;
         } else {
-          ui = bio_read_ui();
+          ui = bio_read_in();
         }
-        uint32_t mosi = (ui >> SPI_S_MOSI_UI_BIT) & 1u;
+        uint32_t mosi = (ui >> SPI_S_MOSI_BIT) & 1u;
         in16 = (in16 << 1) | mosi;
         bits_rx++;
       }
@@ -183,7 +184,7 @@ static uint32_t sw_spi_slave_xfer(const uint8_t *tx, uint8_t *rx, uint32_t mode,
     rx[1] = (uint8_t)(in16 & 0xFFu);
 
     if (live) {
-      while ((bio_read_ui() & SPI_S_CS_UI_MASK) == 0u) {}
+      while ((bio_read_in() & SPI_S_CS_MASK) == 0u) {}
       bio_set_dir(0x00u);
     }
   }
@@ -191,8 +192,10 @@ static uint32_t sw_spi_slave_xfer(const uint8_t *tx, uint8_t *rx, uint32_t mode,
 }
 
 int main(void) {
-  IO_CFG = io_cfg_make(1u, 0x0Fu, 0u, 0u, 0u, 0u);
+  // Pass-5D: uioBioEn=0x0F (uio[3:0] = CS#/SCLK/MOSI/MISO), bioInSrc=1, edgeSrcUio=1!
+  IO_CFG = io_cfg_make_p5d(1u, 0x0Fu, 1u, 0u, 0u, 0u, 0u, 0u, 1u, 0u);
   bio_set_mask(0xFFu);
+  delay_cycles(8u); // Settle Pass-5D edgeSrcUio synchronizer
 
   // PART A: SW SPI Master across ALL 4 SPI Modes (0, 1, 2, 3) @ 1.50 MHz (48 MHz clk)
   uint8_t m_tx0[4] = {0xA5u, 0x5Au, 0x3Cu, 0xC3u};

@@ -8,7 +8,7 @@
 //   - bootPort = 2'b01 (ui_in[7:6] = 2'b01 static across reset!)
 //     * Quad Flash: cs_n = uo_out[0], sck = uo_out[1], sd[3:0] = uio[3:0]
 //     * Free BIO-Light: uio[7:4] (uio[4] = PS2_CLK, uio[5] = PS2_DATA open-drain)
-//     * Hardware edge-wait tap: ui_in[1] = wired-AND PS2_CLK
+//     * Pass-5D ZERO-JUMPER proof: ui_in[5:0] = 6'b000000 (QWAIT_UIO_HIGH + edgeSrcUio=1 on uio[4]!)
 //     * HW UART TX monitor: uo_out[4] (baudDiv = 8, expects 0xAA PASS)
 //   - Optional `ifdef USE_SDF` back-annotation hook for Post-GRT SDF GLS
 // =============================================================================
@@ -48,9 +48,8 @@ module tb_t9_ps2;
   wire ps2_clk_bus  = ~(dut_clk_low  | tb_clk_low);
   wire ps2_data_bus = ~(dut_data_low | tb_data_low);
 
-  // ui_in[7:6] = 2'b01 (Split Quad!), ui_in[5]=0 (no fault), ui_in[4]=1 (UART RX idle),
-  // ui_in[1] = wired-AND PS2_CLK (for QWAIT_UI_EDGE / QWAIT_UI_RISE!)
-  wire [7:0] ui_in  = {2'b01, 1'b0, 1'b1, 2'b00, ps2_clk_bus, 1'b0};
+  // ui_in[7:6] = 2'b01 (Split Quad!), ui_in[5:0] = 6'b000000 (Pass-5D ZERO-JUMPER proof!)
+  wire [7:0] ui_in  = {2'b01, 6'b000000};
   wire [7:0] uio_in = {2'b11, ps2_data_bus, ps2_clk_bus,
                        fl_sd_oe ? fl_sd_out : uio_out[3:0]};
 
