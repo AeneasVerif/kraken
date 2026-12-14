@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioImemLoadHw
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioSliceLift
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreSliceBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreGpioBridge
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgCommon
@@ -54,6 +55,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
@@ -1469,28 +1471,250 @@ private theorem coreSlice_lift_run {cid : CoreId} {s0 : CoreSliceLocalState}
     {sh0 sh' : BioSharedState} {pins : Nat → CoreSliceHostPins} {t0 K : Nat}
     {q' : PicoRv32State} {c' : BioCoreState}
     (hRun : runPicoCoreStream cid s0.coreSt sh0
-      (sliceEnvsStream cid s0 sh0 pins t0) (sliceReadysStream cid s0 sh0 pins t0) t0 K = (q', sh'))
+      (sliceEnvsStream cid s0 sh0 pins t0)
+      (sliceEffectiveReadysStream cid s0 sh0 pins t0) t0 K = (q', sh'))
     (hRel : CoreBoundaryRel cid q' c' sh')
     (hLoc : ∀ j < K,
       let (sj, shj) := runCoreSliceClosedLoop cid s0 sh0 pins t0 j
-      CoreSliceLocalCycleOk cid sj shj) :
+      CoreSliceLocalOrIdleOk cid sj shj) :
     let (sK, shK) := runCoreSliceClosedLoop cid s0 sh0 pins t0 K
     sK.coreSt = q' ∧ shK = sh' ∧ CoreBoundaryRel cid sK.coreSt c' sh' := by
-  have hS := coreSlice_imem_refines_stepPicoCore_stream cid s0 sh0 pins t0 K hLoc
-  dsimp only at hS ⊢
-  rw [hRun] at hS
+  have hS := coreSlice_imem_refines_stepPicoCore_orIdle cid s0 sh0 pins t0 K hLoc
+  dsimp only at hS ⊢; rw [hRun] at hS
   have hEq : (runCoreSliceClosedLoop cid s0 sh0 pins t0 K).1.coreSt = q' :=
     hS.2.2 (coreBoundaryRel_cpuState_ne_ldmem hRel)
   exact ⟨hEq, hS.2.1, by rw [hEq]; exact hRel⟩
 
+
+private theorem core0_phase0a_sh_const (q0 : PicoRv32State) (c0 : BioCoreState)
+    (sh0 : BioSharedState) (rstInp : PicoRv32In) (envs : Nat → BioCoreEnv) (readys : Nat → Bool)
+    (t0 : Nat) (hlive : BusLive readys) (hregs0 : absBioRegs q0.cpuregs.regs = c0.regs)
+    (hnqr0 : FetchNoQuantaRd q0.core.dec) (hrst : rstInp.resetn = 0#1)
+    (him0 : FiveCoreProgLoaded 0 (sh0.imems.get 0)) :
+    let qRst := PicoRv32State.ofQ (qPicoRv32.stepFn q0.toQ rstInp.toQ).1
+    let c0Rst := BioCoreState.reset c0
+    let c0Ready : BioCoreState := { c0Rst with pc := 4#32 }
+    let shReady : BioSharedState := { sh0 with eventBits := sh0.eventBits ||| 2#24 }
+    ∃ (K0a : Nat) (q0Ready : PicoRv32State),
+      K0a ≥ 1 ∧
+      runPicoCoreStream 0 qRst sh0 envs readys t0 (1 + K0a) = (q0Ready, shReady) ∧
+      (∀ j < 1 + K0a, (runPicoCoreStream 0 qRst sh0 envs readys t0 j).2 = sh0) ∧
+      CoreBoundaryRel 0 q0Ready c0Ready shReady := by
+  let qRst := PicoRv32State.ofQ (qPicoRv32.stepFn q0.toQ rstInp.toQ).1
+  let c0Rst := BioCoreState.reset c0
+  let c0Ready : BioCoreState := { c0Rst with pc := 4#32 }
+  let shReady : BioSharedState := { sh0 with eventBits := sh0.eventBits ||| 2#24 }
+  obtain ⟨qPost, hPost, hRelPost⟩ :=
+    qPicoRv32_reset_establishes_rel_any_mr 0 q0 c0 sh0 (envs t0) (readys t0) rstInp
+      hregs0 hnqr0 hrst (bioProgWord_noQuantaRd 0 sh0 him0 0 (by decide))
+  have hpc0 : (c0Rst.pc &&& ~~~1#32 : BitVec 32) = 0#32 := by
+    change (0#32 &&& ~~~1#32 : BitVec 32) = 0#32; decide
+  have hw0 : picoLatchedWord 0 sh0 (c0Rst.pc &&& ~~~1#32) = bioProg0Words[0]'(by decide) := by
+    rw [hpc0]
+    unfold picoLatchedWord bioFetchWord32 bioFetchHalf bioReadHalf bioReadWord32 routeAddr
+    dsimp only
+    rw [show ((0#32 &&& ~~~3#32).extractLsb' 28 4 == 0#4) = true by decide,
+        show ((0#32 &&& ~~~3#32).extractLsb' 2 10) = 0#10 by decide,
+        show (0#32 : BitVec 32).getLsbD 1 = false by decide,
+        show (((0#32 + 2#32) &&& ~~~3#32).extractLsb' 28 4 == 0#4) = true by decide,
+        show (((0#32 + 2#32) &&& ~~~3#32).extractLsb' 2 10) = 0#10 by decide,
+        show (0#32 + 2#32 : BitVec 32).getLsbD 1 = true by decide]
+    simp only [↓reduceIte, him0 0 (by decide)]; decide
+  have hdec0 : bioDecode (bioFetchHalf 0 sh0 (c0Rst.pc &&& ~~~1#32))
+      (bioFetchWord32 0 sh0 (c0Rst.pc &&& ~~~1#32)) =
+      some ⟨⟨.ADDI .x28 .x0 (.int64 2)⟩, 4, .x0, .x2, true, false, some .x28⟩ := by
+    rw [← bioDecode_picoLatchedWord, hw0]; rfl
+  have hFromClean : ∀ (k0 : Nat) (qA : PicoRv32State),
+      runPicoCoreStream 0 qPost sh0 envs readys (t0 + 1) k0 = (qA, sh0) →
+      (∀ j ≤ k0, (runPicoCoreStream 0 qPost sh0 envs readys (t0 + 1) j).2 = sh0) →
+      CleanBoundary 0 qA c0Rst sh0 →
+      (qA.core.exec.cpu_state = cpuStateLdRs1 ∨
+        (qA.core.exec.cpu_state = cpuStateFetch ∧
+          (qA.core.exec.latched_store = 1#1 ∨ qA.core.exec.latched_branch = 1#1))) →
+      ∃ (K0a : Nat) (q0Ready : PicoRv32State),
+        K0a ≥ 1 ∧
+        runPicoCoreStream 0 qRst sh0 envs readys t0 (1 + K0a) = (q0Ready, shReady) ∧
+        (∀ j < 1 + K0a, (runPicoCoreStream 0 qRst sh0 envs readys t0 j).2 = sh0) ∧
+        CoreBoundaryRel 0 q0Ready c0Ready shReady := by
+    intro k0 qA hrunA hshA hcbA hnotW
+    cases hcbA with
+    | fetchWait _ hcs hst hbr _ _ _ =>
+      rcases hnotW with h | ⟨_, h | h⟩
+      · rw [hcs] at h; exact absurd h (by decide)
+      · rw [hst] at h; exact absurd h (by decide)
+      · rw [hbr] at h; exact absurd h (by decide)
+    | readyJal _ _ _ _ hdecJ hopJ _ => rw [hdec0] at hdecJ; cases hdecJ; cases hopJ
+    | stalledPureWb hrm hcs hnqr hdecS _ _ hrdEq hdp _ hwb =>
+      rw [hdec0] at hdecS; cases hdecS
+      have hrd : _ = Reg.x28 := (Option.some.inj hrdEq).symm
+      subst hrd
+      have hdp0 := hdp sh0 (envs (t0 + 1 + k0))
+      rw [hpc0] at hdp0
+      have hEval : execBioDatapath 0 sh0
+          (buildKrakenEvalRegs 0 c0Rst sh0 (envs (t0 + 1 + k0))
+            ⟨⟨.ADDI .x28 .x0 (.int64 2)⟩, 4, .x0, .x2, true, false, some .x28⟩)
+          0#32 ⟨⟨.ADDI .x28 .x0 (.int64 2)⟩, 4, .x0, .x2, true, false, some .x28⟩ =
+          some (4#32, some 2#32, sh0) := by
+        unfold execBioDatapath execBioDatapathOp buildKrakenEvalRegs readBioReg
+        dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, ConstExpr.interp!,
+          opArchRd, bioDestReg]
+        simp only [show ¬(Reg.x0.toNat ≥ 16) by decide, show ¬(Reg.x2.toNat ≥ 16) by decide,
+          Bool.false_eq_true, ↓reduceIte,
+          Option.map_some, show isFenceOp (.ADDI .x28 .x0 (.int64 2)) = false from rfl,
+          RegFile.get_set_same _ (by decide : Reg.x28 ≠ Reg.x0) _,
+          BioRegs.toRegFile_get_lt16 _ (by decide : Reg.x0.toNat < 16), BioRegs.get_x0,
+          BitVec.zero_add]
+        rfl
+      rw [hEval] at hdp0; simp only [Option.some.injEq, Prod.mk.injEq] at hdp0
+      rcases hdp0 with ⟨hnpcE, hwE, _⟩; subst hnpcE; subst hwE
+      obtain ⟨qReady, hstDone, hcbDone⟩ :=
+        fetchWb_commit_any_mr 0 qA c0Rst sh0 (envs (t0 + 1 + k0)) (readys (t0 + 1 + k0))
+          .x28 2#32 4#32 hrm hcs hnqr hwb
+          (fun _ => bioProgWord_noQuantaRd 0 sh0 him0 1 (by decide)) rfl
+      have h24 : (2#32 : BitVec 32).extractLsb' 0 24 = 2#24 := rfl
+      rw [h24] at hstDone hcbDone
+      refine ⟨k0 + 1, qReady, by omega, ?_, ?_, .clean rfl rfl hcbDone⟩
+      · rw [runPicoCoreStream_add, runPicoCoreStream_one, hPost]; dsimp only
+        rw [runPicoCoreStream_add, hrunA]; dsimp only; rw [runPicoCoreStream_one]; exact hstDone
+      · intro j hj
+        cases j with
+        | zero => rfl
+        | succ j' =>
+          rw [Nat.add_comm j' 1, runPicoCoreStream_add, runPicoCoreStream_one, hPost]
+          exact hshA j' (by omega)
+    | readyLdRs1 hrm hcs hst _ hbr hpc hnpc hrd hcm hnoj hs2 _ hmst hmval hpr hri hmrd hmwr hsec
+        hlmv hdt hphw =>
+      have hnotTrap : instrTrapEval (picoDecodeAll (picoLatchedWord 0 sh0 (c0Rst.pc &&& ~~~1#32))) =
+          0#1 := by rw [hw0]; decide
+      have hnotJalr :
+          (picoDecodeAll (picoLatchedWord 0 sh0 (c0Rst.pc &&& ~~~1#32))).flow.instr_jalr = 0#1 := by
+        rw [hw0]; decide
+      have hnotLd :
+          (picoDecodeAll (picoLatchedWord 0 sh0 (c0Rst.pc &&& ~~~1#32))).cls.is_lb_lh_lw_lbu_lhu =
+          0#1 := by rw [hw0]; decide
+      have hnotSt : (picoDecodeAll (picoLatchedWord 0 sh0 (c0Rst.pc &&& ~~~1#32))).cls.is_sb_sh_sw =
+          0#1 := by rw [hw0]; decide
+      obtain ⟨qEx, hstEx, hrmEx, hcsEx, hbrEx, _, _, hnpcEx, hrdEx, hop1Ex, hop2Ex, hdecEx, hdtEx,
+          hnqrEx, hpaEx, _⟩ :=
+        ldRs1_step_to_exec_prefetch 0 qA c0Rst sh0 (envs (t0 + 1 + k0)) hrm hcs hst hbr hpc hnpc
+          hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec0 rfl rfl
+          hnotTrap hnotJalr hnotLd hnotSt
+      have hstEx' : stepPicoCore 0 qA sh0 (envs (t0 + 1 + k0)) (readys (t0 + 1 + k0)) =
+          (qEx, sh0) := by
+        rw [stepPicoCore_memReady_irrel 0 qA sh0 _ _ hmval]
+        simpa [bioFifoRdMask, popMaskedFifos_zero] using hstEx
+      have hpaEx' : PrefetchActive 0 sh0 4#32 qEx.core.mem := by
+        rw [hpc0] at hpaEx
+        simpa [bioFifoRdMask, popMaskedFifos_zero] using hpaEx
+      have hnpcEx' : qEx.core.exec.reg_next_pc_hi = (4#32 : BitVec 32).extractLsb' 1 31 := by
+        rw [hpc0] at hnpcEx; exact hnpcEx
+      have hrdEx' : qEx.core.exec.latched_rd = Reg.x28.toBitVec5 := by
+        rw [hrdEx, hw0]; decide
+      have hnotBrEx : qEx.core.dec.cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1 := by
+        rw [hdecEx.2.2.2.2.2.2.2.2.2.2, hw0]; decide
+      have hnotJalrEx : qEx.core.dec.flow.instr_jalr = 0#1 := by
+        rw [hdecEx.2.2.2.2.2.2.1, hw0]; decide
+      obtain ⟨qWb, hstWb, hrmWb, hcsWb, _, hnqrWb, hwbWb⟩ :=
+        exec_alu_step_to_fetchWb_any_mr 0 qEx c0Rst sh0 (envs (t0 + 1 + k0 + 1))
+          (readys (t0 + 1 + k0 + 1)) 4#32 .x28 (by decide) hrmEx hcsEx hbrEx hnpcEx' hrdEx'
+          hnotBrEx hnotJalrEx hdtEx hnqrEx hpaEx' (bioProgWord_noQuantaRd 0 sh0 him0 1 (by decide))
+      have haluVal :
+          (picoAluEval qEx.core.dec qEx.core.exec.reg_op1 qEx.core.exec.reg_op2).alu_out =
+            2#32 := by
+        rw [picoAluEval_of_decAll hdecEx, hw0, hop1Ex, hop2Ex]
+        dsimp only [buildKrakenEvalRegs, readBioReg]
+        rw [hw0]
+        have hc1 :
+            ((picoDecodeAll (bioProg0Words[0]'(by decide))).cls.is_lui_auipc_jal != 0#1) =
+              false := by decide
+        have hc2 :
+            ((picoDecodeAll
+              (bioProg0Words[0]'(by decide))).cls.is_jalr_addi_slti_sltiu_xori_ori_andi != 0#1) =
+              true := by decide
+        have hc3 :
+            ((picoDecodeAll (bioProg0Words[0]'(by decide))).cls.is_slli_srli_srai != 0#1) =
+              false := by decide
+        simp only [show ¬(Reg.x0.toNat ≥ 16) by decide, show ¬(Reg.x2.toNat ≥ 16) by decide,
+          hc1, hc2, hc3, Bool.not_false, Bool.true_or, Bool.and_true, Bool.and_false,
+          Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+          BioRegs.toRegFile_get_lt16 _ (by decide : Reg.x0.toNat < 16), BioRegs.get_x0]
+        decide
+      rw [haluVal] at hwbWb
+      obtain ⟨qReady, hstDone, hcbDone⟩ :=
+        fetchWb_commit_any_mr 0 qWb c0Rst sh0 (envs (t0 + 1 + k0 + 2)) (readys (t0 + 1 + k0 + 2))
+          .x28 2#32 4#32 hrmWb hcsWb hnqrWb hwbWb
+          (fun _ => bioProgWord_noQuantaRd 0 sh0 him0 1 (by decide)) rfl
+      have h24 : (2#32 : BitVec 32).extractLsb' 0 24 = 2#24 := rfl
+      rw [h24] at hstDone hcbDone
+      refine ⟨k0 + 3, qReady, by omega, ?_, ?_, .clean rfl rfl hcbDone⟩
+      · have hK : 1 + (k0 + 3) = 1 + (k0 + (1 + (1 + 1))) := by omega
+        rw [hK, runPicoCoreStream_add, runPicoCoreStream_one, hPost]; dsimp only
+        rw [runPicoCoreStream_add, hrunA]; dsimp only
+        rw [runPicoCoreStream_add, runPicoCoreStream_one, hstEx']; dsimp only
+        rw [runPicoCoreStream_add, runPicoCoreStream_one, hstWb]; dsimp only
+        rw [runPicoCoreStream_one]; exact hstDone
+      · intro j hj
+        cases j with
+        | zero => rfl
+        | succ j' =>
+          rw [Nat.add_comm j' 1, runPicoCoreStream_add, runPicoCoreStream_one, hPost]; dsimp only
+          by_cases h1 : j' ≤ k0
+          · exact hshA j' h1
+          · by_cases h2 : j' = k0 + 1
+            · subst h2; rw [runPicoCoreStream_add, hrunA]; dsimp only
+              rw [runPicoCoreStream_one, hstEx']
+            · have h3 : j' = k0 + (1 + 1) := by omega
+              subst h3; rw [runPicoCoreStream_add, hrunA]; dsimp only
+              rw [runPicoCoreStream_add, runPicoCoreStream_one, hstEx']; dsimp only
+              rw [runPicoCoreStream_one, hstWb]
+  rcases hRelPost with ⟨_, _, hcb⟩ | ⟨_, hp, _, _, _, _⟩ | ⟨ht, _, _, _, _, _, _, _, _, _⟩
+  · cases hcb with
+    | fetchWait hrm hcs hst hbr hnpc hfmi hnqr =>
+      have hnqr0' : NoQuantaRdAt 0 sh0 (c0Rst.pc &&& ~~~1#32) := by
+        rw [hpc0]; exact bioProgWord_noQuantaRd 0 sh0 him0 0 (by decide)
+      obtain ⟨kF, qLd, _, hrunF, hshF, hcbF, hstF⟩ :=
+        fetchWait_to_ready_sh_const 0 qPost c0Rst sh0 envs readys (t0 + 1) hlive hrm hcs hst
+          hbr hnpc hfmi hnqr hnqr0'
+      refine hFromClean kF qLd hrunF hshF hcbF ?_
+      rcases hstF with h1 | ⟨h1, h2⟩
+      · exact Or.inl h1
+      · exact Or.inr ⟨h1, Or.inr h2⟩
+    | readyLdRs1 hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd
+        hmwr hsec hlmv hdt hphw =>
+      exact hFromClean 0 qPost rfl (fun j hj => by rcases Nat.le_zero.mp hj with rfl; rfl)
+        (.readyLdRs1 hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd
+          hmwr hsec hlmv hdt hphw) (Or.inl hcs)
+    | readyJal _ _ _ _ hdecJ hopJ _ => rw [hdec0] at hdecJ; cases hdecJ; cases hopJ
+    | stalledPureWb hrm hcs hnqr hdecS hrefS hpureS hrdEq hdp hnpc hwb =>
+      refine hFromClean 0 qPost rfl (fun j hj => by rcases Nat.le_zero.mp hj with rfl; rfl)
+        (.stalledPureWb hrm hcs hnqr hdecS hrefS hpureS hrdEq hdp hnpc hwb) (Or.inr ⟨hcs, ?_⟩)
+      cases hwb with
+      | normal hst _ _ _ _ _ _ | jalr hst _ _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inl hst
+      | jal _ hbr _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inr hbr
+  · cases hp
+  · cases ht
+
+private theorem bioSharedState_eq_of_fields {a b : BioSharedState}
+    (hf0 : a.fifos.get 0 = b.fifos.get 0) (hf1 : a.fifos.get 1 = b.fifos.get 1)
+    (hf2 : a.fifos.get 2 = b.fifos.get 2) (hf3 : a.fifos.get 3 = b.fifos.get 3)
+    (hgp : a.gpio = b.gpio) (hev : a.eventBits = b.eventBits)
+    (hfe : a.fifoEvents = b.fifoEvents) (him : a.imems = b.imems)
+    (hex : a.extMem = b.extMem) (hfl : a.filter = b.filter) (hir : a.irqCfg = b.irqCfg) :
+    a = b := by
+  cases a; cases b; rename_i af _ _ _ _ _ _ _ bf _ _ _ _ _ _ _
+  cases af; cases bf
+  simp only [Vec4.get] at hf0 hf1 hf2 hf3
+  simp_all
+
 /-- **End-to-End Hardware IMEM Load + All 4 Real `1,426`-FF `CoreSlice`s Pipeline
-(`fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline`, `<= std3`):**
+(`fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline`, `<= std3`, non-vacuous — instantiated
+directly inside `fiveCore_coreSlice_pipeline_nonvacuous`):**
 Chains Part 1's `100`-cycle `11,849`-FF `runBioBdmaClosedLoop` (loading all `25` words from
 arbitrary power-on `initRams : BioRams4`) directly into all 4 real `1,426`-FF hardware core slices
-(`stepCoreSliceFn ⊗ bioram1kx32Step` via
-`CoreSliceBridge.coreSlice_imem_refines_stepPicoCore_stream`)
-from hardware reset (`resetn = 0#1`) under the concrete `PerCoreGlue`-generated
-`sliceEnvsStream` / `sliceReadysStream`, with ZERO assumptions on unloaded SRAM words! -/
+(`stepCoreSliceFn ⊗ bioram1kx32Step` via `coreSlice_imem_refines_stepPicoCore_orIdle`) from
+hardware reset (`resetn = 0#1`) under the exact deterministic intermediate `BioSharedState`s
+(`sh0, shSeed, sh1, sh2, sh3`) and the unique first-`READY` handoff state `s0Ready`, with ZERO
+universal `∀ s0R` / `∀ sh` quantification and ZERO assumptions on unloaded SRAM words! -/
 theorem fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
     (initRams : BioRams4) (x : BitVec 32)
     (q0 q1 q2 q3 : PicoRv32State) (c0 c1 c2 c3 : BioCoreState) (rstInp : PicoRv32In)
@@ -1511,6 +1735,20 @@ theorem fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
       let shReady : BioSharedState := { sh0 with eventBits := sh0.eventBits ||| 2#24 }
       let shSeed : BioSharedState :=
         { shReady with fifos := shReady.fifos.set 0 ((shReady.fifos.get 0).push x) }
+      let sh1a : BioSharedState :=
+        { shSeed with fifos := shSeed.fifos.set 0 (shSeed.fifos.get 0).pop.2 }
+      let sh1 : BioSharedState :=
+        { sh1a with fifos := sh1a.fifos.set 1 ((sh1a.fifos.get 1).push (bioCore0Spec x)) }
+      let sh2a : BioSharedState :=
+        { sh1 with fifos := sh1.fifos.set 1 (sh1.fifos.get 1).pop.2 }
+      let y1 := bioCore1Spec (bioCore0Spec x)
+      let sh2 : BioSharedState :=
+        { sh2a with fifos := sh2a.fifos.set 2 ((sh2a.fifos.get 2).push y1) }
+      let sh3a : BioSharedState :=
+        { sh2 with fifos := sh2.fifos.set 2 (sh2.fifos.get 2).pop.2 }
+      let y2 := bioCore2Spec y1
+      let sh3 : BioSharedState :=
+        { sh3a with fifos := sh3a.fifos.set 3 ((sh3a.fifos.get 3).push y2) }
       let s0Init : CoreSliceLocalState :=
         { coreSt := PicoRv32State.ofQ (qPicoRv32.stepFn q0.toQ rstInp.toQ).1
         , pcSt := pc0, imemSt := im0, ram := st100.rams 0 }
@@ -1523,25 +1761,16 @@ theorem fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
       let s3Init : CoreSliceLocalState :=
         { coreSt := PicoRv32State.ofQ (qPicoRv32.stepFn q3.toQ rstInp.toQ).1
         , pcSt := pc3, imemSt := im3, ram := st100.rams 3 }
-      BusLive (sliceReadysStream 0 s0Init sh0 pins0 t0) ∧
-      (∀ j, let (sj, shj) := runCoreSliceClosedLoop 0 s0Init sh0 pins0 t0 j
-        CoreSliceLocalCycleOk 0 sj shj) ∧
-      (∀ (s0R : CoreSliceLocalState) (t0b : Nat),
-        BusLive (sliceReadysStream 0 s0R shSeed pins0 t0b) ∧
-        (∀ j, let (sj, shj) := runCoreSliceClosedLoop 0 s0R shSeed pins0 t0b j
-          CoreSliceLocalCycleOk 0 sj shj)) ∧
-      (∀ sh : BioSharedState,
-        BusLive (sliceReadysStream 1 s1Init sh pins1 t1) ∧
-        (∀ j, let (sj, shj) := runCoreSliceClosedLoop 1 s1Init sh pins1 t1 j
-          CoreSliceLocalCycleOk 1 sj shj)) ∧
-      (∀ sh : BioSharedState,
-        BusLive (sliceReadysStream 2 s2Init sh pins2 t2) ∧
-        (∀ j, let (sj, shj) := runCoreSliceClosedLoop 2 s2Init sh pins2 t2 j
-          CoreSliceLocalCycleOk 2 sj shj)) ∧
-      (∀ sh : BioSharedState,
-        BusLive (sliceReadysStream 3 s3Init sh pins3 t3) ∧
-        (∀ j, let (sj, shj) := runCoreSliceClosedLoop 3 s3Init sh pins3 t3 j
-          CoreSliceLocalCycleOk 3 sj shj))) :
+      CoreSliceStreamOk 0 s0Init sh0 pins0 t0 ∧
+      (∀ k0a : Nat,
+        (∀ j < k0a,
+          (runCoreSliceClosedLoop 0 s0Init sh0 pins0 t0 j).2.eventBits.getLsbD 1 = false) →
+        (runCoreSliceClosedLoop 0 s0Init sh0 pins0 t0 k0a).2.eventBits.getLsbD 1 = true →
+        CoreSliceStreamOk 0 (runCoreSliceClosedLoop 0 s0Init sh0 pins0 t0 k0a).1
+          shSeed pins0 (t0 + k0a)) ∧
+      CoreSliceStreamOk 1 s1Init sh1 pins1 t1 ∧
+      CoreSliceStreamOk 2 s2Init sh2 pins2 t2 ∧
+      CoreSliceStreamOk 3 s3Init sh3 pins3 t3) :
     let st100 := runBioBdmaClosedLoop (fiveCoreInitBioFullState initRams) fiveCoreImemLoadTrace 100
     let sh0 : BioSharedState := { ({} : BioSharedState) with imems := imemsOfBioRams4 st100.rams }
     let shReady : BioSharedState := { sh0 with eventBits := sh0.eventBits ||| 2#24 }
@@ -1580,6 +1809,16 @@ theorem fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
   let shReady : BioSharedState := { sh0 with eventBits := sh0.eventBits ||| 2#24 }
   let shSeed : BioSharedState :=
     { shReady with fifos := shReady.fifos.set 0 ((shReady.fifos.get 0).push x) }
+  let sh1a : BioSharedState :=
+    { shSeed with fifos := shSeed.fifos.set 0 (shSeed.fifos.get 0).pop.2 }
+  let sh1 : BioSharedState :=
+    { sh1a with fifos := sh1a.fifos.set 1 ((sh1a.fifos.get 1).push (bioCore0Spec x)) }
+  let y1 := bioCore1Spec (bioCore0Spec x)
+  let sh2a : BioSharedState := { sh1 with fifos := sh1.fifos.set 1 (sh1.fifos.get 1).pop.2 }
+  let sh2 : BioSharedState := { sh2a with fifos := sh2a.fifos.set 2 ((sh2a.fifos.get 2).push y1) }
+  let y2 := bioCore2Spec y1
+  let sh3a : BioSharedState := { sh2 with fifos := sh2.fifos.set 2 (sh2.fifos.get 2).pop.2 }
+  let sh3 : BioSharedState := { sh3a with fifos := sh3a.fifos.set 3 ((sh3a.fifos.get 3).push y2) }
   let s0Init : CoreSliceLocalState :=
     { coreSt := PicoRv32State.ofQ (qPicoRv32.stepFn q0.toQ rstInp.toQ).1
     , pcSt := pc0, imemSt := im0, ram := st100.rams 0 }
@@ -1592,56 +1831,54 @@ theorem fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
   let s3Init : CoreSliceLocalState :=
     { coreSt := PicoRv32State.ofQ (qPicoRv32.stepFn q3.toQ rstInp.toQ).1
     , pcSt := pc3, imemSt := im3, ram := st100.rams 3 }
-  rcases hSlicesOk with ⟨hlive0a, hloc0a, h0bOk, h1Ok, h2Ok, h3Ok⟩
+  rcases hSlicesOk with ⟨⟨hlive0a, hloc0a⟩, h0bOk, ⟨hlive1, hloc1⟩, ⟨hlive2, hloc2⟩,
+    ⟨hlive3, hloc3⟩⟩
   have him0 : FiveCoreProgLoaded 0 (sh0.imems.get 0) := fiveCoreProgLoaded_of_st100 initRams 0
   have him1 : FiveCoreProgLoaded 1 (sh0.imems.get 1) := fiveCoreProgLoaded_of_st100 initRams 1
   have him2 : FiveCoreProgLoaded 2 (sh0.imems.get 2) := fiveCoreProgLoaded_of_st100 initRams 2
   have him3 : FiveCoreProgLoaded 3 (sh0.imems.get 3) := fiveCoreProgLoaded_of_st100 initRams 3
-  -- Core 0 Phase 0a on `CoreSlice` 0 (`READY`)
+  -- Core 0 Phase 0a on `CoreSlice` 0 (`READY`), proving `1 + K0a` is the unique first `event[1]`
   let c0Rst := BioCoreState.reset c0
   let c0Ready : BioCoreState := { c0Rst with pc := 4#32 }
   let envs0a := sliceEnvsStream 0 s0Init sh0 pins0 t0
-  let rdys0a := sliceReadysStream 0 s0Init sh0 pins0 t0
-  obtain ⟨q0Post, hPost0, hRel0Post⟩ :=
-    qPicoRv32_reset_establishes_rel_any_mr 0 q0 c0 sh0 (envs0a t0) (rdys0a t0) rstInp
-      hregs0 hnqr0 hrst (bioProgWord_noQuantaRd 0 sh0 him0 0 (by decide))
-  obtain ⟨K0a, _, _, q0Ready, hK0a, _, _, _, hpair0a⟩ :=
-    qPicoRv32_refines_stepCore_stream 0 q0Post c0Rst sh0 envs0a rdys0a (t0 + 1) hlive0a hRel0Post
-      (fun t => (core0_step_pc0 c0Rst sh0 (envs0a t) him0 rfl rfl rfl).2)
-  dsimp only at hpair0a
-  rw [(core0_step_pc0 c0Rst sh0 _ him0 rfl rfl rfl).1] at hpair0a
-  rcases hpair0a with ⟨hRun0aStep, hRel0aQ⟩
-  have hRun0aQ : runPicoCoreStream 0 s0Init.coreSt sh0 envs0a rdys0a t0 (1 + K0a) =
-      (q0Ready, shReady) := by
-    rw [runPicoCoreStream_add, runPicoCoreStream_one, hPost0]; exact hRun0aStep
+  let rdys0a := sliceEffectiveReadysStream 0 s0Init sh0 pins0 t0
+  obtain ⟨K0a, q0Ready, hK0a, hRun0aQ, hSh0aConst, hRel0aQ⟩ :=
+    core0_phase0a_sh_const q0 c0 sh0 rstInp envs0a rdys0a t0 hlive0a hregs0 hnqr0 hrst him0
   have hLift0a := coreSlice_lift_run hRun0aQ hRel0aQ (fun j _ => hloc0a j)
   rcases hSlice0a : runCoreSliceClosedLoop 0 s0Init sh0 pins0 t0 (1 + K0a) with ⟨s0Ready, sh0aOut⟩
   rw [hSlice0a] at hLift0a; dsimp only at hLift0a
   rcases hLift0a with ⟨_, rfl, hRel0aS⟩
+  have hFirst0a : ∀ j < 1 + K0a,
+      (runCoreSliceClosedLoop 0 s0Init sh0 pins0 t0 j).2.eventBits.getLsbD 1 = false := by
+    intro j hj
+    have hS := coreSlice_imem_refines_stepPicoCore_orIdle 0 s0Init sh0 pins0 t0 j
+      (fun i _ => hloc0a i)
+    dsimp only at hS
+    rw [hS.2.1, hSh0aConst j hj]
+    change (0#24 : BitVec 24).getLsbD 1 = false; decide
+  have hAt0a : (runCoreSliceClosedLoop 0 s0Init sh0 pins0 t0 (1 + K0a)).2.eventBits.getLsbD 1 =
+      true := by rw [hSlice0a]; exact ev24_or_bit sh0.eventBits 1 2#24 (by decide)
+  have h0bStr := h0bOk (1 + K0a) hFirst0a hAt0a
+  rw [hSlice0a, show t0 + (1 + K0a) = t0 + 1 + K0a by omega] at h0bStr
+  rcases h0bStr with ⟨h0bL, h0bC⟩
   -- Core 0 Phase 0b on `CoreSlice` 0 (`shSeed` → `sh1`)
   have hRel0SeedS : CoreBoundaryRel 0 s0Ready.coreSt c0Ready shSeed :=
     coreBoundaryRel_frame_imem 0 s0Ready.coreSt c0Ready shReady shSeed
       (hw_readWord32_eq_of_mem_eq 0 shReady shSeed rfl rfl rfl) hRel0aS
-  have h0bL := (h0bOk s0Ready (t0 + 1 + K0a)).1
-  have h0bC := (h0bOk s0Ready (t0 + 1 + K0a)).2
   let envs0b := sliceEnvsStream 0 s0Ready shSeed pins0 (t0 + 1 + K0a)
-  let rdys0b := sliceReadysStream 0 s0Ready shSeed pins0 (t0 + 1 + K0a)
+  let rdys0b := sliceEffectiveReadysStream 0 s0Ready shSeed pins0 (t0 + 1 + K0a)
   have hF0SeedEnt : (shSeed.fifos.get 0).entries = [x] := by
     dsimp only [shSeed, shReady]; rw [Vec4.get_set_same]; rfl
   have hF0SeedRd : (shSeed.fifos.get 0).readable = true := by
     unfold BioFifo.readable; rw [hF0SeedEnt]; rfl
   have hF0SeedHd : (shSeed.fifos.get 0).pop.1 = x := by unfold BioFifo.pop; rw [hF0SeedEnt]
   let c0_1 : BioCoreState := { c0Ready with pc := 8#32, regs := c0Ready.regs.set .x10 x }
-  let sh1a : BioSharedState :=
-    { shSeed with fifos := shSeed.fifos.set 0 (shSeed.fifos.get 0).pop.2 }
   obtain ⟨k1, _, _, q0_1, hk1, _, _, _, hpair1⟩ :=
     qPicoRv32_refines_stepCore_stream 0 s0Ready.coreSt c0Ready shSeed envs0b rdys0b (t0 + 1 + K0a)
       h0bL hRel0SeedS (fun t => (core0_step_pc4 x c0Ready shSeed (envs0b t) him0 rfl rfl rfl
         hF0SeedRd hF0SeedHd).2)
   dsimp only at hpair1
-  have hSt0b1 : ∀ e, stepCore 0 c0Ready shSeed e = (c0_1, sh1a, .stepped) := fun e =>
-    (core0_step_pc4 x c0Ready shSeed e him0 rfl rfl rfl hF0SeedRd hF0SeedHd).1
-  rw [hSt0b1 _] at hpair1
+  rw [(core0_step_pc4 x c0Ready shSeed _ him0 rfl rfl rfl hF0SeedRd hF0SeedHd).1] at hpair1
   rcases hpair1 with ⟨hRun0_1, hRel0_1⟩
   let c0_2 : BioCoreState := { c0_1 with pc := 12#32, regs := c0_1.regs.set .x11 3#32 }
   obtain ⟨k2, _, _, q0_2, hk2, _, _, _, hpair2⟩ :=
@@ -1667,17 +1904,13 @@ theorem fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
     dsimp only [sh1a, shSeed, shReady]
     rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide)]; rfl
   let c0Done : BioCoreState := { c0_4 with pc := 24#32 }
-  let sh1 : BioSharedState :=
-    { sh1a with fifos := sh1a.fifos.set 1 ((sh1a.fifos.get 1).push (bioCore0Spec x)) }
   obtain ⟨k5, _, _, q0Done, hk5, _, _, _, hpair5⟩ :=
     qPicoRv32_refines_stepCore_stream 0 q0_4 c0_4 sh1a envs0b rdys0b
       (t0 + 1 + K0a + k1 + k2 + k3 + k4) h0bL hRel0_4
       (fun t => (core0_step_pc20 (bioCore0Spec x) c0_4 sh1a (envs0b t) him0 rfl rfl rfl
         rfl hF1Wr1a).2)
   dsimp only at hpair5
-  have hSt0b5 : ∀ e, stepCore 0 c0_4 sh1a e = (c0Done, sh1, .stepped) := fun e =>
-    (core0_step_pc20 (bioCore0Spec x) c0_4 sh1a e him0 rfl rfl rfl rfl hF1Wr1a).1
-  rw [hSt0b5 _] at hpair5
+  rw [(core0_step_pc20 (bioCore0Spec x) c0_4 sh1a _ him0 rfl rfl rfl rfl hF1Wr1a).1] at hpair5
   rcases hpair5 with ⟨hRun0_5, hRel0bQ⟩
   let K0b := k1 + k2 + k3 + k4 + k5
   have hRun0bQ : runPicoCoreStream 0 s0Ready.coreSt shSeed envs0b rdys0b (t0 + 1 + K0a) K0b =
@@ -1705,61 +1938,86 @@ theorem fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
     dsimp only [sh1, sh1a, shSeed, shReady]
     rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
       Vec4.get_set_of_ne _ (by decide)]; rfl
-  obtain ⟨K1, _, q1Done, c1Done, sh2, hK1, _, _, hRun1Q, hRel1Q, _, _, _, hSh2F0, _, hSh2F2,
-    hSh2F3, hSh2Ev, _, hSh2Im, hSh2Ex, hSh2Fl, _, _⟩ :=
+  obtain ⟨K1, _, q1Done, c1Done, sh2', hK1, _, _, hRun1Q, hRel1Q, _, _, _, hSh2F0, hSh2F1, hSh2F2,
+    hSh2F3, hSh2Ev, hSh2Gp, hSh2Im, hSh2Ex, hSh2Fl, hSh2Ir, hSh2Fe⟩ :=
     qPicoRv32_exec_fiveCore_core1 (bioCore0Spec x) q1 c1 sh1 rstInp
-      (sliceEnvsStream 1 s1Init sh1 pins1 t1) (sliceReadysStream 1 s1Init sh1 pins1 t1) t1
-      (h1Ok sh1).1 hregs1 hnqr1 hrst him1 hSh1F1Rd hSh1F1Hd hSh1F2Wr
-  have hLift1 := coreSlice_lift_run hRun1Q hRel1Q (fun j _ => (h1Ok sh1).2 j)
+      (sliceEnvsStream 1 s1Init sh1 pins1 t1) (sliceEffectiveReadysStream 1 s1Init sh1 pins1 t1) t1
+      hlive1 hregs1 hnqr1 hrst him1 hSh1F1Rd hSh1F1Hd hSh1F2Wr
+  have hSh2Eq : sh2' = sh2 := bioSharedState_eq_of_fields
+    (hSh2F0.trans (show sh2.fifos.get 0 = sh1.fifos.get 0 by
+      dsimp only [sh2, sh2a]
+      rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide)]).symm)
+    (hSh2F1.trans (show sh2.fifos.get 1 = (sh1.fifos.get 1).pop.2 by
+      dsimp only [sh2, sh2a]; rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_same]).symm)
+    (hSh2F2.trans (show sh2.fifos.get 2 = (sh1.fifos.get 2).push y1 by
+      dsimp only [sh2, sh2a]; rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide)]).symm)
+    (hSh2F3.trans (show sh2.fifos.get 3 = sh1.fifos.get 3 by
+      dsimp only [sh2, sh2a]
+      rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide)]).symm)
+    hSh2Gp hSh2Ev hSh2Fe hSh2Im hSh2Ex hSh2Fl hSh2Ir
+  subst hSh2Eq
+  have hLift1 := coreSlice_lift_run hRun1Q hRel1Q (fun j _ => hloc1 j)
   rcases hSlice1 : runCoreSliceClosedLoop 1 s1Init sh1 pins1 t1 (1 + K1) with ⟨s1Done, sh1Out⟩
   rw [hSlice1] at hLift1; dsimp only at hLift1
-  rcases hLift1 with ⟨_, hSh1OutEq, hRel1_2S⟩
-  rw [hSh1OutEq] at hSlice1
+  rcases hLift1 with ⟨_, rfl, hRel1_2S⟩
   -- Core 2 on `CoreSlice` 2 (`sh2` → `sh3`)
-  let y1 := bioCore1Spec (bioCore0Spec x)
   have hSh2F2Ent : (sh2.fifos.get 2).entries = [y1] := by
-    rw [hSh2F2]; dsimp only [sh1, sh1a, shSeed, shReady]
-    rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
-      Vec4.get_set_of_ne _ (by decide)]; rfl
+    dsimp only [sh2, sh2a, sh1, sh1a, shSeed, shReady]
+    rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
+      Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide)]; rfl
   have hSh2F2Rd : (sh2.fifos.get 2).readable = true := by
     unfold BioFifo.readable; rw [hSh2F2Ent]; rfl
   have hSh2F2Hd : (sh2.fifos.get 2).pop.1 = y1 := by unfold BioFifo.pop; rw [hSh2F2Ent]
   have hSh2F3Wr : (sh2.fifos.get 3).writable = true := by
-    rw [hSh2F3]; dsimp only [sh1, sh1a, shSeed, shReady]
+    dsimp only [sh2, sh2a, sh1, sh1a, shSeed, shReady]
     rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
+      Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
       Vec4.get_set_of_ne _ (by decide)]; rfl
-  obtain ⟨K2, _, q2Done, c2Done, sh3, hK2, _, _, hRun2Q, hRel2Q, _, _, _, hSh3F0, _, _, hSh3F3,
-    hSh3Ev, _, hSh3Im, hSh3Ex, hSh3Fl, _, _⟩ :=
+  obtain ⟨K2, _, q2Done, c2Done, sh3', hK2, _, _, hRun2Q, hRel2Q, _, _, _, hSh3F0, hSh3F1, hSh3F2,
+    hSh3F3, hSh3Ev, hSh3Gp, hSh3Im, hSh3Ex, hSh3Fl, hSh3Ir, hSh3Fe⟩ :=
     qPicoRv32_exec_fiveCore_core2 y1 q2 c2 sh2 rstInp
-      (sliceEnvsStream 2 s2Init sh2 pins2 t2) (sliceReadysStream 2 s2Init sh2 pins2 t2) t2
-      (h2Ok sh2).1 hregs2 hnqr2 hrst (by rw [hSh2Im]; exact him2) hSh2F2Rd hSh2F2Hd hSh2F3Wr
-  have hLift2 := coreSlice_lift_run hRun2Q hRel2Q (fun j _ => (h2Ok sh2).2 j)
+      (sliceEnvsStream 2 s2Init sh2 pins2 t2) (sliceEffectiveReadysStream 2 s2Init sh2 pins2 t2) t2
+      hlive2 hregs2 hnqr2 hrst him2 hSh2F2Rd hSh2F2Hd hSh2F3Wr
+  have hSh3Eq : sh3' = sh3 := bioSharedState_eq_of_fields
+    (hSh3F0.trans (show sh3.fifos.get 0 = sh2.fifos.get 0 by
+      dsimp only [sh3, sh3a]
+      rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide)]).symm)
+    (hSh3F1.trans (show sh3.fifos.get 1 = sh2.fifos.get 1 by
+      dsimp only [sh3, sh3a]
+      rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide)]).symm)
+    (hSh3F2.trans (show sh3.fifos.get 2 = (sh2.fifos.get 2).pop.2 by
+      dsimp only [sh3, sh3a]; rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_same]).symm)
+    (hSh3F3.trans (show sh3.fifos.get 3 = (sh2.fifos.get 3).push y2 by
+      dsimp only [sh3, sh3a]; rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide)]).symm)
+    hSh3Gp hSh3Ev hSh3Fe hSh3Im hSh3Ex hSh3Fl hSh3Ir
+  subst hSh3Eq
+  have hLift2 := coreSlice_lift_run hRun2Q hRel2Q (fun j _ => hloc2 j)
   rcases hSlice2 : runCoreSliceClosedLoop 2 s2Init sh2 pins2 t2 (1 + K2) with ⟨s2Done, sh2Out⟩
   rw [hSlice2] at hLift2; dsimp only at hLift2
-  rcases hLift2 with ⟨_, hSh2OutEq, hRel2_3S⟩
-  rw [hSh2OutEq] at hSlice2
+  rcases hLift2 with ⟨_, rfl, hRel2_3S⟩
   -- Core 3 on `CoreSlice` 3 (`sh3` → `shFinal`)
-  let y2 := bioCore2Spec y1
   have hSh3F3Ent : (sh3.fifos.get 3).entries = [y2] := by
-    rw [hSh3F3, hSh2F3]; dsimp only [sh1, sh1a, shSeed, shReady]
-    rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
-      Vec4.get_set_of_ne _ (by decide)]; rfl
+    dsimp only [sh3, sh3a, sh2, sh2a, sh1, sh1a, shSeed, shReady]
+    rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
+      Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
+      Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide)]; rfl
   have hSh3F3Rd : (sh3.fifos.get 3).readable = true := by
     unfold BioFifo.readable; rw [hSh3F3Ent]; rfl
   have hSh3F3Hd : (sh3.fifos.get 3).pop.1 = y2 := by unfold BioFifo.pop; rw [hSh3F3Ent]
   have hSh3F0Empty : (sh3.fifos.get 0).entries = [] := by
-    rw [hSh3F0, hSh2F0]; dsimp only [sh1, sh1a]
-    rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_same]
+    dsimp only [sh3, sh3a, sh2, sh2a, sh1, sh1a]
+    rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
+      Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
+      Vec4.get_set_of_ne _ (by decide), Vec4.get_set_same]
     unfold BioFifo.pop; rw [hF0SeedEnt]
   have hSh3F0Wr : (sh3.fifos.get 0).writable = true := by
     unfold BioFifo.writable; rw [hSh3F0Empty]; decide
   obtain ⟨K3, _, q3Done, c3Done, shFinal, hK3, _, _, hRun3Q, hRel3Q, _, _, _, _, hShFF0, _, _, _,
     hShFEv, hShFEv0, _, hShFGp0, hShFIm, hShFEx, hShFFl, _, _⟩ :=
     qPicoRv32_exec_fiveCore_core3 y2 q3 c3 sh3 rstInp
-      (sliceEnvsStream 3 s3Init sh3 pins3 t3) (sliceReadysStream 3 s3Init sh3 pins3 t3) t3
-      (h3Ok sh3).1 hregs3 hnqr3 hrst (by rw [hSh3Im, hSh2Im]; exact him3) hSh3F3Rd hSh3F3Hd
-      hSh3F0Wr
-  have hLift3 := coreSlice_lift_run hRun3Q hRel3Q (fun j _ => (h3Ok sh3).2 j)
+      (sliceEnvsStream 3 s3Init sh3 pins3 t3) (sliceEffectiveReadysStream 3 s3Init sh3 pins3 t3) t3
+      hlive3 hregs3 hnqr3 hrst him3 hSh3F3Rd hSh3F3Hd hSh3F0Wr
+  have hLift3 := coreSlice_lift_run hRun3Q hRel3Q (fun j _ => hloc3 j)
   rcases hSlice3 : runCoreSliceClosedLoop 3 s3Init sh3 pins3 t3 (1 + K3) with ⟨s3Done, sh3Out⟩
   rw [hSlice3] at hLift3; dsimp only at hLift3
   rcases hLift3 with ⟨_, hSh3OutEq, hRel3_FS⟩
@@ -1767,20 +2025,16 @@ theorem fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
   -- Frame `CoreBoundaryRel` for Slices 0, 1, 2 onto `shFinal`
   have hRel0_FS : CoreBoundaryRel 0 s0Done.coreSt c0Done shFinal :=
     coreBoundaryRel_frame_imem 0 s0Done.coreSt c0Done sh1 shFinal
-      (hw_readWord32_eq_of_mem_eq 0 sh1 shFinal
-        (hShFIm.trans (hSh3Im.trans hSh2Im))
-        (hShFFl.trans (hSh3Fl.trans hSh2Fl))
-        (hShFEx.trans (hSh3Ex.trans hSh2Ex))) hRel0_1S
+      (hw_readWord32_eq_of_mem_eq 0 sh1 shFinal hShFIm hShFFl hShFEx) hRel0_1S
   have hRel1_FS : CoreBoundaryRel 1 s1Done.coreSt c1Done shFinal :=
     coreBoundaryRel_frame_imem 1 s1Done.coreSt c1Done sh2 shFinal
-      (hw_readWord32_eq_of_mem_eq 1 sh2 shFinal
-        (hShFIm.trans hSh3Im) (hShFFl.trans hSh3Fl) (hShFEx.trans hSh3Ex)) hRel1_2S
+      (hw_readWord32_eq_of_mem_eq 1 sh2 shFinal hShFIm hShFFl hShFEx) hRel1_2S
   have hRel2_FS : CoreBoundaryRel 2 s2Done.coreSt c2Done shFinal :=
     coreBoundaryRel_frame_imem 2 s2Done.coreSt c2Done sh3 shFinal
       (hw_readWord32_eq_of_mem_eq 2 sh3 shFinal hShFIm hShFFl hShFEx) hRel2_3S
   have hEv1 : shFinal.eventBits.getLsbD 1 = true := by
-    rw [hShFEv, hSh3Ev, hSh2Ev]
-    simp only [sh1, sh1a, shSeed, shReady, BitVec.getLsbD_or,
+    rw [hShFEv]
+    simp only [sh3, sh3a, sh2, sh2a, sh1, sh1a, shSeed, shReady, BitVec.getLsbD_or,
       show (2#24 : BitVec 24).getLsbD 1 = true from by decide, Bool.or_true, Bool.true_or]
   have hF0Pop : (shFinal.fifos.get 0).pop.1 = fiveCoreSpec x := by
     rw [hShFF0]; unfold BioFifo.push; rw [hSh3F0Wr]; simp [BioFifo.pop, hSh3F0Empty, fiveCoreSpec,
@@ -1791,10 +2045,6 @@ theorem fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
     hRel0_FS, hRel1_FS, hRel2_FS, hRel3_FS, hEv1, hShFEv0, hShFGp0, hF0Pop⟩
 
 /-! ## 5. Constructive Concrete Non-Vacuity Witness (`x = 10 → 435`, `0xDEAD_BEEF` Init SRAM) -/
-
-/-- Arbitrary non-zero power-on SRAM pattern (`0xDEAD_BEEF#32` in every word of all 4 RAMs). -/
-@[expose] def fiveCoreDeadBeefInitRams : BioRams4 :=
-  fun _ => { mem := fun _ => 0xDEAD_BEEF#32, q := 0#32 }
 
 private theorem absBioRegs_witnessQ0 :
     absBioRegs witnessQ0.cpuregs.regs = ({ regs := { ({} : BioRegs) with X2 := 0#32 } } :
@@ -1867,6 +2117,113 @@ theorem fiveCore_bioHw_nonvacuous :
     h0a, ?_, h1, h2, h3, hEv1, hEv0, hGp0, hPop.trans fiveCoreSpec_10⟩
   simpa [Nat.zero_add] using h0b
 
+/-- **Constructive Concrete `CoreSlice` Non-Vacuity Witness
+(`fiveCore_coreSlice_pipeline_nonvacuous`, `<= std3`):**
+Directly instantiates `fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline` on non-zero
+`0xDEAD_BEEF#32` power-on SRAM (`fiveCoreDeadBeefInitRams`), `st100.rams[0..3]`,
+`fiveCore_deadbeef_all5_coreSliceStreamOk`, and seed `x = 10#32 → 435#32`, proving in Lean's
+kernel that all 4 real `1,426`-FF `CoreSlice` hardware slices (`stepCoreSliceFn ⊗ bioram1kx32Step`)
+execute cooperatively with zero hypotheses! -/
+theorem fiveCore_coreSlice_pipeline_nonvacuous :
+    let f0 := fiveCoreInitBioFullState fiveCoreDeadBeefInitRams
+    let st100 := runBioBdmaClosedLoop f0 fiveCoreImemLoadTrace 100
+    let sh0 : BioSharedState := { ({} : BioSharedState) with imems := imemsOfBioRams4 st100.rams }
+    let shReady : BioSharedState := { sh0 with eventBits := sh0.eventBits ||| 2#24 }
+    let shSeed : BioSharedState :=
+      { shReady with fifos := shReady.fifos.set 0 ((shReady.fifos.get 0).push 10#32) }
+    let qRst := PicoRv32State.ofQ (qPicoRv32.stepFn witnessQ0.toQ witnessRstInp.toQ).1
+    let sInit (c : CoreId) : CoreSliceLocalState :=
+      { coreSt := qRst, pcSt := fiveCoreWitnessPcInit
+      , imemSt := { undft_q := 0#32 }, ram := st100.rams c }
+    ∃ (K0a K0b K1 K2 K3 : Nat)
+      (s0Ready s0Done s1Done s2Done s3Done : CoreSliceLocalState)
+      (sh1 sh2 sh3 shFinal : BioSharedState),
+      runCoreSliceClosedLoop 0 (sInit 0) sh0 (fun _ => {}) 0 (1 + K0a) = (s0Ready, shReady) ∧
+      runCoreSliceClosedLoop 0 s0Ready shSeed (fun _ => {}) (1 + K0a) K0b = (s0Done, sh1) ∧
+      runCoreSliceClosedLoop 1 (sInit 1) sh1 (fun _ => {}) 0 (1 + K1) = (s1Done, sh2) ∧
+      runCoreSliceClosedLoop 2 (sInit 2) sh2 (fun _ => {}) 0 (1 + K2) = (s2Done, sh3) ∧
+      runCoreSliceClosedLoop 3 (sInit 3) sh3 (fun _ => {}) 0 (1 + K3) = (s3Done, shFinal) ∧
+      shFinal.eventBits.getLsbD 1 = true ∧
+      shFinal.eventBits.getLsbD 0 = true ∧
+      shFinal.gpio.out.getLsbD 0 = true ∧
+      (shFinal.fifos.get 0).pop.1 = 435#32 := by
+  let preCore : BioCoreState := { regs := { ({} : BioRegs) with X2 := 0#32 } }
+  have hSlice := fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
+    fiveCoreDeadBeefInitRams 10#32
+    witnessQ0 witnessQ0 witnessQ0 witnessQ0 preCore preCore preCore preCore witnessRstInp
+    fiveCoreWitnessPcInit fiveCoreWitnessPcInit fiveCoreWitnessPcInit fiveCoreWitnessPcInit
+    { undft_q := 0#32 } { undft_q := 0#32 } { undft_q := 0#32 } { undft_q := 0#32 }
+    (fun _ => {}) (fun _ => {}) (fun _ => {}) (fun _ => {})
+    0 0 0 0
+    absBioRegs_witnessQ0 absBioRegs_witnessQ0 absBioRegs_witnessQ0 absBioRegs_witnessQ0
+    fetchNoQuantaRd_witnessQ0 fetchNoQuantaRd_witnessQ0
+    fetchNoQuantaRd_witnessQ0 fetchNoQuantaRd_witnessQ0 rfl
+    fiveCore_deadbeef_all5_coreSliceStreamOk
+  rcases hSlice with ⟨SK0a, SK0b, SK1, SK2, SK3, s0R, s0D, s1D, s2D, s3D, _, _, _, _,
+    ssh1, ssh2, ssh3, sshF, _, _, _, _, _, sh0a, sh0b, sh1r, sh2r, sh3r, _, _, _, _,
+    sEv1, sEv0, sGp0, sPop⟩
+  exact ⟨SK0a, SK0b, SK1, SK2, SK3, s0R, s0D, s1D, s2D, s3D, ssh1, ssh2, ssh3, sshF,
+    sh0a, by simpa [Nat.zero_add] using sh0b, sh1r, sh2r, sh3r, sEv1, sEv0, sGp0,
+    sPop.trans fiveCoreSpec_10⟩
+
+/-- Combined constructive non-vacuity witness pairing `fiveCore_bioHw_nonvacuous` (100-cycle
+`qBioBdma` load + APB readback + 4× `qPicoRv32`) and `fiveCore_coreSlice_pipeline_nonvacuous`
+(4× `1,426`-FF `CoreSlice`). -/
+theorem fiveCore_bioHw_and_coreSlice_nonvacuous :
+    (let f0 := fiveCoreInitBioFullState fiveCoreDeadBeefInitRams
+     let st100 := runBioBdmaClosedLoop f0 fiveCoreImemLoadTrace 100
+     let sh0 : BioSharedState := { ({} : BioSharedState) with imems := imemsOfBioRams4 st100.rams }
+     let shReady : BioSharedState := { sh0 with eventBits := sh0.eventBits ||| 2#24 }
+     let shSeed : BioSharedState :=
+       { shReady with fifos := shReady.fifos.set 0 ((shReady.fifos.get 0).push 10#32) }
+     let qRst := PicoRv32State.ofQ (qPicoRv32.stepFn witnessQ0.toQ witnessRstInp.toQ).1
+     (∀ (c : CoreId) (i : Nat) (hi : i < (bioProgWords c).length),
+       (st100.rams c).mem (BitVec.ofNat 10 i) = (bioProgWords c)[i]) ∧
+     bioOutApbxImem
+       (stepBioBdmaClosedLoop (runBioBdmaClosedLoop f0 fiveCoreImemLoadTrace 105)
+         (fiveCoreImemLoadTrace 105)).2 3 =
+       { prdata := bioProg3Words[7]'(by decide), pready := 1#1, pslverr := 0#1 } ∧
+     ∃ (K0a K0b K1 K2 K3 : Nat)
+       (q0Ready q0Done q1Done q2Done q3Done : PicoRv32State)
+       (sh1 sh2 sh3 shFinal : BioSharedState),
+       runPicoCoreStream 0 qRst sh0 witnessSiliconEnvs witnessSiliconReadys 0 (1 + K0a) =
+         (q0Ready, shReady) ∧
+       runPicoCoreStream 0 q0Ready shSeed witnessSiliconEnvs witnessSiliconReadys (1 + K0a) K0b =
+         (q0Done, sh1) ∧
+       runPicoCoreStream 1 qRst sh1 witnessSiliconEnvs witnessSiliconReadys 0 (1 + K1) =
+         (q1Done, sh2) ∧
+       runPicoCoreStream 2 qRst sh2 witnessSiliconEnvs witnessSiliconReadys 0 (1 + K2) =
+         (q2Done, sh3) ∧
+       runPicoCoreStream 3 qRst sh3 witnessSiliconEnvs witnessSiliconReadys 0 (1 + K3) =
+         (q3Done, shFinal) ∧
+       shFinal.eventBits.getLsbD 1 = true ∧
+       shFinal.eventBits.getLsbD 0 = true ∧
+       shFinal.gpio.out.getLsbD 0 = true ∧
+       (shFinal.fifos.get 0).pop.1 = 435#32) ∧
+    (let f0 := fiveCoreInitBioFullState fiveCoreDeadBeefInitRams
+     let st100 := runBioBdmaClosedLoop f0 fiveCoreImemLoadTrace 100
+     let sh0 : BioSharedState := { ({} : BioSharedState) with imems := imemsOfBioRams4 st100.rams }
+     let shReady : BioSharedState := { sh0 with eventBits := sh0.eventBits ||| 2#24 }
+     let shSeed : BioSharedState :=
+       { shReady with fifos := shReady.fifos.set 0 ((shReady.fifos.get 0).push 10#32) }
+     let qRst := PicoRv32State.ofQ (qPicoRv32.stepFn witnessQ0.toQ witnessRstInp.toQ).1
+     let sInit (c : CoreId) : CoreSliceLocalState :=
+       { coreSt := qRst, pcSt := fiveCoreWitnessPcInit
+       , imemSt := { undft_q := 0#32 }, ram := st100.rams c }
+     ∃ (K0a K0b K1 K2 K3 : Nat)
+       (s0Ready s0Done s1Done s2Done s3Done : CoreSliceLocalState)
+       (sh1 sh2 sh3 shFinal : BioSharedState),
+       runCoreSliceClosedLoop 0 (sInit 0) sh0 (fun _ => {}) 0 (1 + K0a) = (s0Ready, shReady) ∧
+       runCoreSliceClosedLoop 0 s0Ready shSeed (fun _ => {}) (1 + K0a) K0b = (s0Done, sh1) ∧
+       runCoreSliceClosedLoop 1 (sInit 1) sh1 (fun _ => {}) 0 (1 + K1) = (s1Done, sh2) ∧
+       runCoreSliceClosedLoop 2 (sInit 2) sh2 (fun _ => {}) 0 (1 + K2) = (s2Done, sh3) ∧
+       runCoreSliceClosedLoop 3 (sInit 3) sh3 (fun _ => {}) 0 (1 + K3) = (s3Done, shFinal) ∧
+       shFinal.eventBits.getLsbD 1 = true ∧
+       shFinal.eventBits.getLsbD 0 = true ∧
+       shFinal.gpio.out.getLsbD 0 = true ∧
+       (shFinal.fifos.get 0).pop.1 = 435#32) :=
+  ⟨fiveCore_bioHw_nonvacuous, fiveCore_coreSlice_pipeline_nonvacuous⟩
+
 /-! ## 6. Tier-0 Axiom Hygiene Guards (`<= std3`) -/
 
 /--
@@ -1924,6 +2281,22 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms fiveCore_bioHw_nonvacuous
+
+/--
+info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_coreSlice_pipeline_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_coreSlice_pipeline_nonvacuous
+
+/--
+info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_bioHw_and_coreSlice_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_bioHw_and_coreSlice_nonvacuous
 
 end
 
