@@ -198,9 +198,10 @@ extern \"C\" i32 bssl_cbs_get_u24_len_prefixed(CBS *cbs, CBS *out) {
   return bssl_cbs_get_bytes(cbs, out, static_cast<size_t>(n));
 }
 
-// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_init_fixed (L59-L80)
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_init_fixed (L59-L63)
 // -- intentional deviation [BSSL-DEV-009]: fixed-cap CBB (zero heap)
 extern \"C\" i32 bssl_cbb_init_fixed(CBB *cbb, u8 *buf, size_t cap) {
+  if (cbb == nullptr) return 0;
   bssl_memzero_u8(reinterpret_cast<u8 *>(cbb), 48ULL);
   cbb->child = nullptr;
   cbb->is_child = 0;
@@ -212,18 +213,138 @@ extern \"C\" i32 bssl_cbb_init_fixed(CBB *cbb, u8 *buf, size_t cap) {
   return 1;
 }
 
-// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:cbb_get_base (L130-L150)
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:cbb_get_base (L161-L166)
 static cbb_buffer_st *cbb_get_base(CBB *cbb) {
   if (cbb->is_child != 0) return cbb->u.child.base;
   return &cbb->u.base;
 }
 
-// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_bytes (L408-L435)
-// -- intentional deviation [BSSL-DEV-010]: no CBB child framing yet
-extern \"C\" i32 bssl_cbb_add_bytes(CBB *cbb, const u8 *data, size_t len) {
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:cbb_on_error (L168-L189)
+static void cbb_on_error(CBB *cbb) {
   cbb_buffer_st *base = cbb_get_base(cbb);
-  if (cbb->child != nullptr || base->error != 0u) return 0;
-  if (len > base->cap - base->len) {
+  if (base != nullptr) base->error = 1u;
+  cbb->child = nullptr;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_flush (L194-L286)
+// -- intentional deviation [BSSL-DEV-010]: encoders migrating to child CBB
+extern \"C\" i32 bssl_cbb_flush(CBB *cbb) {
+  if (cbb == nullptr) return 0;
+  cbb_buffer_st *base = cbb_get_base(cbb);
+  if (base == nullptr || base->error != 0u) return 0;
+  while (cbb->child != nullptr) {
+    CBB *parent = cbb;
+    CBB *cur = cbb->child;
+    while (cur->child != nullptr) {
+      parent = cur;
+      cur = cur->child;
+    }
+    if (cur->is_child == 0 || cur->u.child.base != base ||
+        cur->u.child.pending_is_asn1 != 0u) {
+      cbb_on_error(cbb);
+      return 0;
+    }
+    size_t offset = cur->u.child.offset;
+    size_t pend = static_cast<size_t>(cur->u.child.pending_len_len);
+    size_t child_start = offset + pend;
+    if (child_start < offset || base->len < child_start || base->cap < base->len) {
+      cbb_on_error(cbb);
+      return 0;
+    }
+    size_t len = base->len - child_start;
+    size_t rem = pend;
+    while (rem > 0ULL) {
+      rem = rem - 1ULL;
+      base->buf[offset + rem] = static_cast<u8>(len & 0xffULL);
+      len = len >> 8;
+    }
+    if (len != 0ULL) {
+      cbb_on_error(cbb);
+      return 0;
+    }
+    cur->u.child.base = nullptr;
+    parent->child = nullptr;
+  }
+  return 1;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc
+//   :CBB_discard_child (L504-L515)
+extern \"C\" void bssl_cbb_discard_child(CBB *cbb) {
+  if (cbb == nullptr) return;
+  cbb_buffer_st *base = cbb_get_base(cbb);
+  if (base == nullptr || base->error != 0u || cbb->child == nullptr) return;
+  if (cbb->child->is_child != 0) {
+    base->len = cbb->child->u.child.offset;
+  }
+  while (cbb->child != nullptr) {
+    CBB *parent = cbb;
+    CBB *cur = cbb->child;
+    while (cur->child != nullptr) {
+      parent = cur;
+      cur = cur->child;
+    }
+    if (cur->is_child != 0) cur->u.child.base = nullptr;
+    parent->child = nullptr;
+  }
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc
+//   :cbb_add_length_prefixed (L308-L339)
+static i32 cbb_add_length_prefixed(CBB *cbb, CBB *out_contents, u8 len_len) {
+  if (cbb == nullptr || out_contents == nullptr) return 0;
+  if (!bssl_cbb_flush(cbb)) return 0;
+  cbb_buffer_st *base = cbb_get_base(cbb);
+  if (base == nullptr || base->buf == nullptr) return 0;
+  size_t offset = base->len;
+  size_t n = static_cast<size_t>(len_len);
+  size_t newlen = offset + n;
+  if (newlen < offset || newlen > base->cap) {
+    base->error = 1u;
+    return 0;
+  }
+  bssl_memzero_u8(base->buf + offset, n);
+  base->len = newlen;
+  bssl_memzero_u8(reinterpret_cast<u8 *>(out_contents), 48ULL);
+  out_contents->child = nullptr;
+  out_contents->is_child = 1;
+  out_contents->u.child.base = base;
+  out_contents->u.child.offset = offset;
+  out_contents->u.child.pending_len_len = len_len;
+  out_contents->u.child.pending_is_asn1 = 0u;
+  cbb->child = out_contents;
+  return 1;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc
+//   :CBB_add_u8_length_prefixed (L341-L343)
+extern \"C\" i32 bssl_cbb_add_u8_length_prefixed(CBB *cbb, CBB *out_contents) {
+  return cbb_add_length_prefixed(cbb, out_contents, 1u);
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc
+//   :CBB_add_u16_length_prefixed (L345-L347)
+extern \"C\" i32 bssl_cbb_add_u16_length_prefixed(CBB *cbb, CBB *out_contents) {
+  return cbb_add_length_prefixed(cbb, out_contents, 2u);
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc
+//   :CBB_add_u24_length_prefixed (L349-L351)
+extern \"C\" i32 bssl_cbb_add_u24_length_prefixed(CBB *cbb, CBB *out_contents) {
+  return cbb_add_length_prefixed(cbb, out_contents, 3u);
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_bytes (L408-L435)
+extern \"C\" i32 bssl_cbb_add_bytes(CBB *cbb, const u8 *data, size_t len) {
+  if (cbb == nullptr) return 0;
+  if (!bssl_cbb_flush(cbb)) return 0;
+  cbb_buffer_st *base = cbb_get_base(cbb);
+  if (base == nullptr) return 0;
+  if (len > 0ULL && (data == nullptr || base->buf == nullptr)) {
+    base->error = 1u;
+    return 0;
+  }
+  if (base->len > base->cap || len > base->cap - base->len) {
     base->error = 1u;
     return 0;
   }
@@ -249,6 +370,12 @@ extern \"C\" i32 bssl_cbb_add_u16(CBB *cbb, u16 v) {
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_add_u24 (L481-L485)
 extern \"C\" i32 bssl_cbb_add_u24(CBB *cbb, u32 v) {
+  if (cbb == nullptr) return 0;
+  if (!bssl_cbb_flush(cbb)) return 0;
+  if (v > 0xffffffu) {
+    cbb_on_error(cbb);
+    return 0;
+  }
   u8 buf[3];
   buf[0] = static_cast<u8>((v >> 16) & 0xffu);
   buf[1] = static_cast<u8>((v >> 8) & 0xffu);
@@ -256,13 +383,13 @@ extern \"C\" i32 bssl_cbb_add_u24(CBB *cbb, u32 v) {
   return bssl_cbb_add_bytes(cbb, buf, 3ULL);
 }
 
-// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_finish (L134-L165)
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/bytestring/cbb.cc:CBB_finish (L134-L159)
 extern \"C\" i32 bssl_cbb_finish(CBB *cbb, u8 **out_data, size_t *out_len) {
-  if (cbb->is_child != 0 || cbb->child != nullptr || cbb->u.base.error != 0u) {
-    return 0;
-  }
-  *out_data = cbb->u.base.buf;
-  *out_len = cbb->u.base.len;
+  if (cbb == nullptr || cbb->is_child != 0) return 0;
+  if (!bssl_cbb_flush(cbb)) return 0;
+  if (out_data != nullptr) *out_data = cbb->u.base.buf;
+  if (out_len != nullptr) *out_len = cbb->u.base.len;
+  cbb->u.base.buf = nullptr;
   return 1;
 }
 "
@@ -287,6 +414,8 @@ void sha256_compress_blocks(u8 *st32, const u8 *data, u64 nblk, const u8 *k256, 
 void sha256_store_be(u8 *out32, const u8 *st32);
 u64 hkdf_expand_sha256_bssl(u8 *out_ws, u64 okm_len, const u8 *prk, u64 prk_len,
                             const u8 *info, u64 info_len);
+u64 hmac_sha256(u8 *out32, const u8 *key, u64 key_len,
+                const u8 *data, u64 data_len, u8 *work576);
 
 void sha512_init_k(u8 *k640);
 u64 bssl_sha384_init(u8 *ctx208);
@@ -294,6 +423,8 @@ u64 bssl_sha384_update(u8 *ctx208, const u8 *data, u64 len, const u8 *k640, u8 *
 u64 bssl_sha384_final(u8 *out48, u8 *ctx208, const u8 *k640, u8 *w128);
 u64 bssl_hkdf_expand_sha384(u8 *out_ws, u64 okm_len, const u8 *prk, u64 prk_len,
                             const u8 *info, u64 info_len);
+u64 hmac_sha384(u8 *out48, const u8 *key, u64 key_len,
+                const u8 *data, u64 data_len, u8 *work1152);
 
 u64 aes128_gcm_bssl_seal(u8 *out, const u8 *cfg52, const u8 *aad, u64 aad_len,
                          const u8 *pt, u64 pt_len);
@@ -794,44 +925,91 @@ extern \"C\" const BIO_METHOD *bssl_bio_s_mem() { return &k_bio_mem_method; }
 extern \"C\" i32 bssl_tls13_hkdf_expand_label(
     u8 *out, size_t out_len, const EVP_MD *md,
     const CRYPTO_IVEC *secret, const CRYPTO_IVEC *label, const CRYPTO_IVEC *hash) {
-  if (out_len > 255ULL || label->len > 249ULL || hash->len > 255ULL) return 0;
-  u8 info_buf[520];
-  size_t pos = 0ULL;
-  info_buf[0] = static_cast<u8>((out_len >> 8) & 0xffu);
-  info_buf[1] = static_cast<u8>(out_len & 0xffu);
-  info_buf[2] = static_cast<u8>(6ULL + label->len);
-  info_buf[3] = 0x74u;
-  info_buf[4] = 0x6cu;
-  info_buf[5] = 0x73u;
-  info_buf[6] = 0x31u;
-  info_buf[7] = 0x33u;
-  info_buf[8] = 0x20u;
-  pos = 9ULL;
-  if (label->len > 0ULL) {
-    bssl_memcpy_u8(&info_buf[pos], label->in, label->len);
-    pos = pos + label->len;
-  }
-  info_buf[pos] = static_cast<u8>(hash->len);
-  pos = pos + 1ULL;
-  if (hash->len > 0ULL) {
-    bssl_memcpy_u8(&info_buf[pos], hash->in, hash->len);
-    pos = pos + hash->len;
-  }
-
-  u8 ws[1680];
-  u64 rc = 0ULL;
-  if (md->md_size == 32u) {
-    rc = hkdf_expand_sha256_bssl(&ws[0], out_len, secret->in, secret->len, &info_buf[0], pos);
-  } else if (md->md_size == 48u) {
-    rc = bssl_hkdf_expand_sha384(&ws[0], out_len, secret->in, secret->len, &info_buf[0], pos);
-  } else {
-    bssl_memzero_u8(&info_buf[0], 520ULL);
+  if (md == nullptr || secret == nullptr || label == nullptr || hash == nullptr) return 0;
+  if (out == nullptr && out_len > 0ULL) return 0;
+  size_t hlen = 0ULL;
+  if (md->md_size == 32u) hlen = 32ULL;
+  else if (md->md_size == 48u) hlen = 48ULL;
+  else return 0;
+  if (out_len > 255ULL * hlen || label->len > 249ULL || hash->len > 255ULL) return 0;
+  if ((label->len > 0ULL && label->in == nullptr) ||
+      (hash->len > 0ULL && hash->in == nullptr) ||
+      (secret->len > 0ULL && secret->in == nullptr)) {
     return 0;
   }
-  if (rc == 1ULL) bssl_memcpy_u8(out, &ws[0], out_len);
-  bssl_memzero_u8(&ws[0], 1680ULL);
-  bssl_memzero_u8(&info_buf[0], 520ULL);
-  return static_cast<i32>(rc);
+  if (out_len == 0ULL) return 1;
+
+  u8 mac_in[576];
+  size_t base_off = 48ULL;
+  size_t pos = base_off;
+  mac_in[pos] = static_cast<u8>((out_len >> 8) & 0xffULL);
+  mac_in[pos + 1ULL] = static_cast<u8>(out_len & 0xffULL);
+  mac_in[pos + 2ULL] = static_cast<u8>(6ULL + label->len);
+  mac_in[pos + 3ULL] = 0x74u;
+  mac_in[pos + 4ULL] = 0x6cu;
+  mac_in[pos + 5ULL] = 0x73u;
+  mac_in[pos + 6ULL] = 0x31u;
+  mac_in[pos + 7ULL] = 0x33u;
+  mac_in[pos + 8ULL] = 0x20u;
+  pos = pos + 9ULL;
+  if (label->len > 0ULL) {
+    bssl_memcpy_u8(&mac_in[pos], label->in, label->len);
+    pos = pos + label->len;
+  }
+  mac_in[pos] = static_cast<u8>(hash->len & 0xffULL);
+  pos = pos + 1ULL;
+  if (hash->len > 0ULL) {
+    bssl_memcpy_u8(&mac_in[pos], hash->in, hash->len);
+    pos = pos + hash->len;
+  }
+  size_t info_len = pos - base_off;
+
+  u8 key_buf[128];
+  const u8 *sec_ptr = secret->in;
+  if (secret->len == 0ULL) {
+    sec_ptr = &key_buf[0];
+  } else if (secret->len <= 128ULL) {
+    bssl_memcpy_u8(&key_buf[0], secret->in, secret->len);
+    sec_ptr = &key_buf[0];
+  }
+
+  u8 tbuf[48];
+  u8 ws[1152];
+  size_t done = 0ULL;
+  u32 ctr = 1u;
+  i32 ok = 1;
+  while (done < out_len) {
+    const u8 *msg_ptr = &mac_in[base_off];
+    size_t msg_len = info_len + 1ULL;
+    if (ctr > 1u) {
+      size_t prev_off = base_off - hlen;
+      bssl_memcpy_u8(&mac_in[prev_off], &tbuf[0], hlen);
+      msg_ptr = &mac_in[prev_off];
+      msg_len = hlen + info_len + 1ULL;
+    }
+    mac_in[base_off + info_len] = static_cast<u8>(ctr & 0xffu);
+    u64 rc = 0ULL;
+    if (hlen == 32ULL) {
+      rc = hmac_sha256(&tbuf[0], sec_ptr, secret->len, msg_ptr, msg_len, &ws[0]);
+    } else {
+      rc = hmac_sha384(&tbuf[0], sec_ptr, secret->len, msg_ptr, msg_len, &ws[0]);
+    }
+    if (rc != 1ULL) {
+      ok = 0;
+      break;
+    }
+    size_t rem = out_len - done;
+    size_t take = (rem < hlen) ? rem : hlen;
+    bssl_memcpy_u8(out + done, &tbuf[0], take);
+    done = done + take;
+    ctr = ctr + 1u;
+  }
+  bssl_memzero_u8(&key_buf[0], 128ULL);
+  bssl_memzero_u8(&tbuf[0], 48ULL);
+  bssl_memzero_u8(&ws[0], 1152ULL);
+  bssl_memzero_u8(&mac_in[0], 576ULL);
+  if (ok == 0) bssl_memzero_u8(out, out_len);
+  return ok;
 }
 
 // ---- `SSL_TRANSCRIPT` (`ssl/ssl_transcript.cc`) ----
@@ -863,13 +1041,16 @@ extern \"C\" i32 bssl_transcript_update(SSL_TRANSCRIPT *tr, const u8 *data, size
   return 1;
 }
 
-// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_transcript.cc:InitHash (L43-L54)
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_transcript.cc:InitHash (L43-L64)
 extern \"C\" i32 bssl_transcript_init_hash(SSL_TRANSCRIPT *tr, u16 cipher_id) {
-  if (tr == nullptr || tr->error != 0u || tr->md != nullptr) return 0;
+  if (tr == nullptr || tr->error != 0u) return 0;
   if (cipher_id != 0x1301u && cipher_id != 0x1302u && cipher_id != 0x1303u) return 0;
   const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
+  if (tr->md != nullptr) {
+    return (tr->md == md && tr->active_hash_type == static_cast<u32>(cipher_id)) ? 1 : 0;
+  }
   tr->md = md;
-  tr->active_hash_type = md->md_size;
+  tr->active_hash_type = static_cast<u32>(cipher_id);
   md->init(tr->hash.raw);
   if (tr->buffer_len > 0ULL) {
     md->update(tr->hash.raw, tr->buffer, tr->buffer_len);
@@ -891,9 +1072,9 @@ extern \"C\" i32 bssl_transcript_get_hash(const SSL_TRANSCRIPT *tr, u8 *out, siz
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_transcript.cc
-//   :UpdateForHelloRetryRequest (L121-L140)
+//   :UpdateForHelloRetryRequest (L121-L139)
 extern \"C\" i32 bssl_transcript_update_for_hrr(SSL_TRANSCRIPT *tr) {
-  if (tr->error != 0u || tr->md == nullptr) return 0;
+  if (tr == nullptr || tr->error != 0u || tr->md == nullptr) return 0;
   u8 old_hash[48];
   size_t hlen = 0ULL;
   if (!bssl_transcript_get_hash(tr, old_hash, &hlen)) return 0;
@@ -906,6 +1087,10 @@ extern \"C\" i32 bssl_transcript_update_for_hrr(SSL_TRANSCRIPT *tr) {
   tr->md->update(tr->hash.raw, hdr, 4ULL);
   tr->md->update(tr->hash.raw, old_hash, hlen);
   bssl_memzero_u8(old_hash, 48ULL);
+  if (tr->buffer != nullptr && tr->buffer_len > 0ULL) {
+    bssl_memzero_u8(tr->buffer, tr->buffer_len);
+  }
+  tr->buffer_len = 0ULL;
   return 1;
 }
 "
