@@ -6,10 +6,12 @@ This document describes how [`LeanQbe/T/Examples/Quartz/Bao1x/`](README.md) and
 [`tier1/Bao1xNetlist/`](../../../../../tier1/Bao1xNetlist/README.md) model the taped-out Baochip-1x
 main SoC (`cram_axi`, `11,548` physical flip-flops across a 5-stage `RV32IMAC`+`Zkn`+`Sv32`
 `VexRiscvAxi4` core, AXI4 fabric, `18` cut SRAM macro wrappers, and dual-clock CSR peripherals) in
-Quartz, prove step-level equivalence to raw gate-level Verilog bytes (`vex-redacted-clean.v`) using
-`8` QBE-compiled, machine-checked x86-64 JIT images via `LeanQbe.Attest.runExec(Batch)` (without
-external CLI tools or an abstract `FrontEndLowering` hypothesis), and compose that equivalence into
-`LiveWholeChip.Live.baochip1x_silicon_verified` / `Live.silicon_correctness`.
+Quartz, prove single-step equivalence between `qBaochip1xSiliconWrap` and the elaborated silicon
+model `siliconStepOfElabWire` extracted from SHA-256-pinned `vex-redacted-clean.v` (paired with
+`VSP1` `ByteSpanNetlistSat`) using `8` QBE-compiled, machine-checked x86-64 JIT images via
+`LeanQbe.Attest.runExec(Batch)` (without external CLI tools or an abstract `FrontEndLowering`
+hypothesis), and compose that equivalence into `LiveWholeChip.Live.baochip1x_silicon_verified` /
+`Live.silicon_correctness`.
 
 For the separate BIO (`bio_bdma`, `11,849` FF) coprocessor verification effort, see
 [`Bio/README.md`](Bio/README.md).
@@ -28,7 +30,7 @@ verified x86-64 JIT images:
 flowchart TD
   NL["Raw Verilog Bytes: vex-redacted-clean.v (8.9 MB)<br/>SHA-256 pinned + 11,548 FFs, 5 clocks, 18 cut SRAMs"]
   CL["Bao1x/Netlist/{StdCells51,StdCellsSeq,CellLibAudit} + tier1 WrapperAudit<br/>6 SHA-256 digests + 114 TSMC cells + 12 in-kernel wrappers"]
-  VSP["NativeVerilogSpan (VSP1 9.3 MB)<br/>ByteSpanNetlistSat directly on raw Verilog bytes"]
+  VSP["NativeVerilogSpan (VSP1 9.3 MB)<br/>ByteSpanNetlistSat (byte-span partition + ELAG consistency)"]
   ELAG["NativeElabAig (ELAG + EMAP)<br/>siliconStepOfElabWire -> origProb.outs[*].2 (91,934 silicon gates)"]
 
   ARCH["Bao1x/Arch/* (36 files, <= std3)<br/>qBaochip1xSiliconWrap (11,548 FF, 5 clocks)"]
@@ -87,8 +89,9 @@ flowchart TD
 | **1. Lean 4 Kernel** | `Arch/`, `Verify/` (incl. `KrakenRefines` M3/`CT-2` & `EndToEnd` M4/`CT-3`), `Quartz/Backend/{ModularFlatten,WordAigNative}`, `Cec/{VerilogSpanNative,ElabAigNative,ShardCoverNative,MulCutNative}`, `Cec/Netlist/{ReactiveSemantics,RMapBijectivity,SiliconMiterBridge}`, `Netlist/{StdCells51,StdCellsSeq,CellLibAudit,QuartzWordCerts,SiliconMiterBao1x}`, `tier1/Bao1xNetlist/WholeAttest` | Trusted (standard Lean 4 kernel, `<= std3`) | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` (`333/333`, `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
 | **2. `8` Verified x86-64 JIT Images** | `NativeHmacHkdf`, `NativeVerilogSpan`, `NativeElabAig`, `NativeWordAig`, `NativeShardCover`, `NativeMulCut`, `Tier1.Host.CecX64`, `Tier1.Host.AriscaWasmX64` | Machine-checked QBE→x86-64 proofs + narrow `_native_obs` runtime execution axiom | Pinned image digests via `LeanQbe.Attest.runExec(Batch)`; `auditStd3PlusNativeObs` enforces `imgs == 8` and `<= std3` + pinned `_native_obs` (`112` positive obs, checked `>= 110`, plus `6` separate mutant obs). |
 | **3. Standard-Cell Library & Pinned Artifacts** | `Netlist/StdCells{51,Seq}.lean`, `Netlist/Cells/tsmc_seq_wrappers*.v`, `Netlist/CellLibAudit.lean`, `tier1/Bao1xNetlist/WrapperAudit.lean` | Auditable TCB (`~1,000` LOC Lean + `203` LOC Verilog) | Verified x86-64 `sha256HashProc` checks `4` files at build time (`vex-redacted-clean.v`, both wrapper `.v` files, `StdCells51.lean`); `13` `CellLibAudit` + `12/12` in-kernel `WrapperAudit` `RawNetlistReactiveRound` proofs. |
-| **4. Front-End Lowering Boundary** | No abstract `FrontEndLowering` parameter in `Baochip1xZeroGapCert` | Discharged via layers 1–3 | Closed by `QuartzWordCerts` + `WordAigNative` (left), `VerilogSpanNative` + `ElabAigNative` (right), `ShardCoverNative` + `MulCutNative` v2 (miter), and `SiliconMiterBridge` (composition). |
-| **5. Untrusted Alignment & Emitters** | `Netlist/WholeChipAlign.lean`, `ModEmit.lean`, `SiliconEmit.lean`, `ElabAigNative/Emit.lean`, `NativeWitnessEmit.lean` | Untrusted | Outputs checked fail-closed by kernel `Live.bijective_rmap_11548`, kernel `BoundaryAlign`, the `8` verified x86-64 JIT images, and `6/6` negative-control mutants (`rc = 10`). |
+| **4. Miter & `VSP1` Structural Checkers** | `QuartzWordCerts` + `WordAigNative`, `ElabAigNative`, `VerilogSpanNative`, `ShardCoverNative`, `MulCutNative` v2, `SiliconMiterBridge` | Verified via layers 1–2 (replaces abstract `FrontEndLowering` parameter) | Connects `qBaochip1xSiliconWrap.stepFn` to `siliconStepOfElabWire w` and verifies `VSP1` contiguous byte-span partitioning of `vex-redacted-clean.v` and `ELAG` structural consistency. |
+| **5. Netlist Elaborator (`nlBs → ElabAigWire`)** | `Cec/Netlist/{Parser,Hier,ClockTrace,Lower}`, `D-MB-CDN` async-clear override (`MB{2,4}SRLSDFCNQD`), `tieUndrivenModOutputs`, CTS clock aliasing, `ElabAigNative/Emit.lean` (`emitElabAigWitness`) | **Trusted (in TCB)** | `VSP1` (`ByteSpanNetlistSat`) checks byte-span partitioning and `ELAG` consistency, not Verilog cell semantics or port-to-net semantic binding in raw bytes; the elaborator therefore remains in the TCB (cross-checked against `qBaochip1xSiliconWrap` by CEC and ARiSCA). |
+| **6. Untrusted Alignment & Witness Emitters** | `Netlist/WholeChipAlign.lean`, `ModEmit.lean`, `SiliconEmit.lean`, `NativeWitnessEmit.lean` | Untrusted | Outputs checked fail-closed by kernel `Live.bijective_rmap_11548`, kernel `BoundaryAlign`, the `8` verified x86-64 JIT images, and `6/6` negative-control mutants (`rc = 10`). |
 
 ---
 
@@ -121,9 +124,12 @@ The silicon target is `cram_axi` inside `vex-redacted-clean.v` (`8.9 MB`, SHA-25
 - **`18` Cut `rdram*` SRAM Macros (`allowBlackboxOracle = false`):** Coupled closed-loop in
   `Baochip1xCorrectnessSpec` via `ChipRams18` across all `2,319` connected POs.
 - **Right-half check (`NativeVerilogSpan` + `NativeElabAig`):** `verilogSpanCheckProc` verifies
-  `VSP1` (`9.3 MB`) directly over the raw `vex-redacted-clean.v` bytes (`ByteSpanNetlistSat`),
-  `elabAigCheckProc` verifies the `ELAG` gate-level lowering (`11,548` FF, `91,934` silicon gates),
-  and `elabToMiterCheckProc` verifies the `EMAP` embedding into `origProb.outs[*].2`.
+  `VSP1` (`9.3 MB`) contiguous byte-span partitioning of the SHA-256-pinned `vex-redacted-clean.v`
+  bytes and `ELAG` structural/dead-net self-consistency (`ByteSpanNetlistSat`), `elabAigCheckProc`
+  verifies the `ELAG` gate-level lowering (`11,548` FF, `91,934` silicon gates), and
+  `elabToMiterCheckProc` verifies the `EMAP` embedding into `origProb.outs[*].2`. Because `VSP1`
+  does not parse Verilog cell semantics, the Lean netlist elaborator (`nlBs → w : ElabAigWire`)
+  remains in the TCB.
 
 ---
 
@@ -146,12 +152,18 @@ The silicon target is `cram_axi` inside `vex-redacted-clean.v` (`8.9 MB`, SHA-25
      `CoreUser` Hamming separation, Mailbox zero-RDW, CSR bridge AW/AR mutex, Ticktimer lockout,
      and 20-bank IrqArray), M4 (`Bao1xEndToEnd`, `9` `<= std3` theorems; `Live.silicon_runs_addMul32`
      and `Live.silicon_runs_sumArray32` instantiated directly), and `CT-2`/`CT-3`
-     (`Bao1xCtRefinesKraken` & `Bao1xCtEndToEnd`, `6` TCB-free constant-time theorems).
+     (`Bao1xCtRefinesKraken` & `Bao1xCtEndToEnd`, `6` `<= std3` constant-time theorems eliminating
+     `Kraken.RISCV` and the RV32 compiler from exported statements).
 
 ---
 
 ## 5. Assumptions and Limitations
 
+- **`VSP1` and netlist-elaborator TCB**: `VSP1` (`ByteSpanNetlistSat`) checks contiguous
+  byte-span partitioning of `vex-redacted-clean.v` and `ELAG` structural consistency rather than
+  parsing Verilog cell semantics; the Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`,
+  `Elab`, `D-MB-CDN` async-clear override, `tieUndrivenModOutputs`, CTS clock aliasing,
+  `emitElabAigWitness`) therefore remains in the TCB for `nlBs → w`.
 - **External SRAM arrays (`ChipRams18`)**: The `18` `rdram*` macros are cut at their macro pins and
   modeled by `Verify/SramModel.lean`; internal SRAM transistor arrays are not modeled.
 - **Functional pin ties (`SiliconFunctionalPins`)**: Equivalence assumes `testSe = 0`, `7` DFT/BIST

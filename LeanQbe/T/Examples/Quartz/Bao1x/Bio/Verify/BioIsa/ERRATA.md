@@ -100,9 +100,9 @@ The `BioMachine` specification follows the RTL truth recorded here.
   2. Because `word[24:20] = {pred[0], succ[3:0]}`, any `FENCE` with `pred[0] = 1` (the
      `W` bit set) places `decoded_rs2 ∈ 16..31`:
      - `word[24:20] ∈ 16..19` (e.g. `fence rw, w` = `0x0310000f`, `decoded_rs2 = 17`):
-       **spurious FIFO pop!**
-     - `word[24:20] == 20` (e.g. `fence w, o` = `0x0140000f`): **spurious quantum halt!**
-     - `word[24:20] == 30` (e.g. `fence w, ior` = `0x01e0000f`): **spurious event stall!**
+       spurious FIFO pop.
+     - `word[24:20] == 20` (e.g. `fence w, o` = `0x0140000f`): spurious quantum halt.
+     - `word[24:20] == 30` (e.g. `fence w, ior` = `0x01e0000f`): spurious event stall.
      (`fence iorw, iorw` = `0x0ff0000f` has `word[24:20] = 31 = x31` and `rd = rs1 = x0`,
      so it is a safe NOP.)
   3. If `rd ≠ x0` (non-canonical `FENCE`), `latched_store = 1` writes the undefined
@@ -138,9 +138,9 @@ The `BioMachine` specification follows the RTL truth recorded here.
 - **`BioMachine`:** Models `MUL*` with single-step operand reads and illegal
   instructions as immediate traps; Tier-1 `bioRefinableInstr` excludes `MUL*` with
   blocking FIFO (`x16..x19`) or event (`x30`) source operands (in addition to `x20`
-  via `!bioQuantaRd`), and Wave-2 refinement excludes illegal instructions with
-  blocking phantom operands via explicit preconditions (see Design Note in
-  `BioMachine.lean`).
+  via `!bioQuantaRd`), and single-core refinement (`CoreRefinesRel.StepPrecond`) excludes illegal
+  instructions with blocking phantom operands via explicit preconditions (`DeviceSafeIllegal`; see
+  E16 and the Design Note in `BioMachine.lean`).
 
 ---
 
@@ -209,10 +209,10 @@ The `BioMachine` specification follows the RTL truth recorded here.
      FIFO `a` on every `aclk` cycle.
   3. **E9.2b (FIFO read + `x30` event wait stall):** For the same reason (`select_rd`
      ungated by `~stall[j]`), if a single instruction reads BOTH a FIFO (`x16..x19`,
-     genuine or phantom) AND `x30` (e.g. `add a0, x16, x30`, `sw x16, 0(x30)`,
+     explicit or phantom) AND `x30` (e.g. `add a0, x16, x30`, `sw x16, 0(x30)`,
      `beq x16, x30, L`), and `x30` stalls (`stalling_for_event = 1`) while the FIFO is
      non-empty, `core_clk[j]` is gated off while `select_rd` asserts `regfifo_re[k] = 1`
-     on every `aclk`, draining the FIFO to empty!
+     on every `aclk`, draining the FIFO to empty.
   4. **E9.2c (`quanta_rd` + FIFO read/write stall):** Similarly, if `quanta_rd = 1`
      stalls a core while `mach_regfifo_rd` or `mach_regfifo_wr` is high, `select_rd`/
      `select_wr` keep firing every `aclk` cycle while waiting for `quantum[j]`.
@@ -220,8 +220,8 @@ The `BioMachine` specification follows the RTL truth recorded here.
      head word to all readers (documented at `ch02-00-bio-overview.md:131`).
 - **`BioMachine`:** Single-core interleaving models atomic sequential FIFO operations;
   `bioRefinableInstr` (Tier 1) explicitly excludes E9.2a, E9.2b (`noFifoAndEvent`), and
-  E9.2c (`!bioQuantaRd`), while E9.1 same-cycle multi-core write contention is a Wave-2
-  block-level refinement precondition.
+  E9.2c (`!bioQuantaRd`), while E9.1 same-cycle multi-core write contention would be a
+  precondition of four-core block-level refinement (currently unproved).
 
 ---
 
@@ -250,10 +250,10 @@ The `BioMachine` specification follows the RTL truth recorded here.
      (e.g. Core 0 sets bit 0 while Core 1 sets bit 1, or host `SFR_EVENT_SET`/`dmareq`
      coincides with a core `x28` write) — silicon selects only the highest-priority
      24-bit vector and **silently drops** all lower-priority writers' bits.
-- **`BioMachine`:** Models atomic sequential `x28`/`x29`/host event operations; Wave-2
-  whole-block refinement therefore requires at most one `event_set` writer and at most
-  one `event_clr` writer across `{host_p, core 0..3}` per `aclk` edge (see Design Note
-  in `BioMachine.lean`).
+- **`BioMachine`:** Models atomic sequential `x28`/`x29`/host event operations; four-core
+  whole-block refinement (currently unproved) would therefore require at most one `event_set`
+  writer and at most one `event_clr` writer across `{host_p, core 0..3}` per `aclk` edge (see
+  Design Note in `BioMachine.lean`).
 
 ---
 
@@ -262,7 +262,7 @@ The `BioMachine` specification follows the RTL truth recorded here.
 - **RTL:** `bio_bdma.sv:506,1342,1478,2544-2582`.
 - **Behaviour:**
   1. `peri_filter` (`bio_bdma.sv:1478`) connects `.disable_filter(disable_filter_mem)`
-     instead of `disable_filter_peri`! `SFR_CONFIG[6]` (`DISABLE_FILTER_PERI`) is
+     instead of `disable_filter_peri`. `SFR_CONFIG[6]` (`DISABLE_FILTER_PERI`) is
      unconnected in silicon; `SFR_CONFIG[7]` (`DISABLE_FILTER_MEM`) disables **both**
      `mem_filter` and `peri_filter`. (Confirmed independently by S8.)
   2. `axil_filter` does **not** drop out-of-range transactions or return `DECERR`/
@@ -301,9 +301,9 @@ The `BioMachine` specification follows the RTL truth recorded here.
      `s_ifaces[0].reg_inst` in `axil_crossbar_rd`, backpressure (`m_axil_rready = 1`,
      `s_axil_rvalid = 1`, `s_axil_rready = 0`) zeroes `s_axil_rdata_reg` and overwrites
      `s_axil_rvalid_reg` with `m_axil_rvalid`. Under normal single-outstanding
-     `picorv32_axi_adapter` reads while the owning core stays enabled, `s_axil_rready =
-     mem_valid && !mem_wstrb` stays `1` throughout the read, avoiding this backpressure
-     state; disabling a core mid-BDMA-read could expose it.
+     `picorv32_axi_adapter` reads while the owning core stays enabled,
+     `s_axil_rready = mem_valid && !mem_wstrb` stays `1` throughout the read, avoiding this
+     backpressure state; disabling a core mid-BDMA-read could expose it.
   4. `lib/axil_crossbar_{rd,wr}.v:299,339,357` (pipelined `DECERR` errata, confirmed
      by S6a): `int_axil_{r,b}ready` omits `!{r,b}_decerr` gating (so a pipelined mapped +
      unmapped `DECERR` pair can spuriously pop a mapped master's R/B response), and
@@ -324,7 +324,7 @@ The `BioMachine` specification follows the RTL truth recorded here.
      `< 0x1000_0000` wrap modulo 4 KiB into private RAM (`mem_addr[11:2]`); addresses
      `>= 0x1000_0000` route to BDMA for **both** data accesses and instruction fetches
      (`ext_addr_la` does not check `!mem_instr`).
-  2. Reset initializes `x2` (`sp`) to `STACKADDR = 0x0000_0FFF` (unaligned!) via
+  2. Reset initializes `x2` (`sp`) to `STACKADDR = 0x0000_0FFF` (unaligned) via
      `latched_store`, while `x1, x3..x15` have no reset (`bio_bdma.sv:2099`). Inside
      `picorv32_regs_bio`, `regs[0:14]` is indexed by `~addr[3:0]` so `x0` addresses
      out-of-bounds index `15` (reads `0`, write is a no-op; confirmed in all 4 netlist
