@@ -110,6 +110,16 @@ private def evalCondCode? (e : Expr) : Option CondCode :=
   | CondCode.le => some .le | CondCode.g  => some .g
   | _           => none
 
+private def evalZfCondOpt? (e : Expr) : Option (Option ZfCond) :=
+  match_expr e with
+  | Option.none _ => some none
+  | Option.some _ c =>
+    match_expr c with
+    | ZfCond.e  => some (some .e)
+    | ZfCond.ne => some (some .ne)
+    | _         => none
+  | _ => none
+
 -- ============================================================================
 -- Identifiers & Constant Expressions
 -- ============================================================================
@@ -811,6 +821,22 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
       modify ({ · with hasAddrReg := true })
       `(x64_instr| jcxz $lbl:x64_ident)
     | _ => failure
+  | Operation.loop _ condExpr _ =>
+    unless w? == some .W64 do failure
+    let some cond := evalZfCondOpt? condExpr | failure
+    let stem := match cond with | none => "loop" | some .e => "loope" | some .ne => "loopne"
+    let sfx ← match aw with
+      | .W64 => pure ""
+      | .W32 =>
+        modify ({ · with hasAddrReg := true })
+        pure "l"
+      | .W16 =>
+        modify ({ · with hasAddrReg := true })
+        pure "w"
+      | _ => failure
+    let op := mkSuffixed `x64_loop_op stem sfx
+    let lbl ← withNaryArg 2 delabIdent
+    `(x64_instr| $op:x64_loop_op $lbl:x64_ident)
   | Operation.nop _ lenExpr =>
     unless w? == some .W64 do failure
     let some len := evalNat? lenExpr | failure

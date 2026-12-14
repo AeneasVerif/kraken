@@ -67,7 +67,10 @@ def corpus : List String := [
   "cld", "std",
   -- control flow
   "foo:\n  jmp foo", "je foo", "jne .L1", "jb foo", "jae foo", "ja foo", "jbe foo",
-  "jl foo", "jle foo", "jrcxz foo", "jecxz foo", "jcxz foo", "call foo", "call %rax",
+  "jl foo", "jle foo", "jrcxz foo", "jecxz foo", "jcxz foo",
+  "loop foo", "loope foo", "loopne foo", "loopl foo", "loopel foo", "loopnel foo",
+  "loopw foo", "loopew foo", "loopnew foo",
+  "call foo", "call %rax",
   "jmp %rax",
   "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", ".align 16", ".align 16, 0x90",
   "a:\nb: ret\n\nc:",
@@ -141,6 +144,8 @@ run_meta do
 
 run_meta do
   assert! ← ["cmove %ax, %bx", "cmovzl %eax, %ebx", "cmovnew %ax, %bx", "cmovnel %eax, %ebx", "cmovneq %rax, %rbx"].allM roundtrips
+  assert! ← ["loopz foo", "loopnz foo", "loopq foo", "loopeq foo", "loopneq foo", "loopzl foo", "loopnzl foo",
+    "loopzw foo", "loopnzw foo", "addr32 loop foo", "addr32 loope foo", "addr32 loopne foo"].allM roundtrips
 
 -- Printed form is canonical AT&T.
 run_meta do

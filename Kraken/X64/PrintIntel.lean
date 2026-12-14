@@ -121,6 +121,9 @@ instance : ToString CondCode where toString
   | .o => "o" | .no => "no" | .c => "b" | .nc => "ae" | .z => "e" | .nz => "ne" | .be => "be" | .a => "a"
   | .s => "s" | .ns => "ns" | .p => "p" | .np => "np" | .l => "l" | .ge => "ge" | .le => "le" | .g => "g"
 
+instance : ToString ZfCond where toString
+  | .e => "e" | .ne => "ne"
+
 instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
   | .imm8 v => ToString.toString v
@@ -201,6 +204,9 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
   | .jrcxz l => match addr_w with | .W16 => s!"jcxz {l}" | .W32 => s!"jecxz {l}" | _ => s!"jrcxz {l}"
+  | .loop cond l =>
+    let pfx := match addr_w with | .W16 => "addr16 " | .W32 => "addr32 " | _ => ""
+    s!"{pfx}loop{cond.elim "" toString} {l}"
   | .jmp tgt => s!"jmp {tgt.toStr addr_w}"
   | .call tgt => s!"call {tgt.toStr addr_w}"
   | .ret => "ret"

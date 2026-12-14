@@ -134,6 +134,9 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
   | .jrcxz l => match aw with | .W16 => s!"jcxz {l}" | .W32 => s!"jecxz {l}" | _ => s!"jrcxz {l}"
+  | .loop cond l =>
+    let sfx := match aw with | .W16 => "w" | .W32 => "l" | _ => ""
+    s!"loop{cond.elim "" toString}{sfx} {l}"
   | .jmp t => s!"jmp {target aw t}"
   | .call t => s!"call {target aw t}"
   | .ret => "ret"
