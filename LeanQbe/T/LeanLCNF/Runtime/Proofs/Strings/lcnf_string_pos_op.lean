@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
@@ -28,6 +27,7 @@ import Kraken.Separation
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
@@ -39,10 +39,10 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "r2b_sext" : tactic => `(tactic| (
+local fc_recipe! r2b_sext := "
   try rw [show (BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64 = 1 from by decide]
-  try rw [show (BitVec.signExtend 64 1#32).toNat % 64 = 1 from by decide]))
-local macro "r2b_lets" : tactic => `(tactic| (
+  try rw [show (BitVec.signExtend 64 1#32).toNat % 64 = 1 from by decide]"
+local fc_recipe! r2b_lets := "
   try dsimp (config := { zeta := false }) only [Blocks.get_here, Blocks.get_there, vals]
   repeat (first
     | (rw [wp_let_add_eq]; dsimp only [lift2, Arg.val_var, Arg.val_imm])
@@ -62,14 +62,14 @@ local macro "r2b_lets" : tactic => `(tactic| (
          vals, Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
        try refine ⟨by decide, ?_⟩
        try dsimp (config := { zeta := false }) only)
-    | refine ⟨by decide, ?_⟩)))
-local macro "r2b_call" h:ident : tactic =>
-  `(tactic| (r2b_lets; refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_)))
-local macro "r2b_ret" : tactic => `(tactic| (
+    | refine ⟨by decide, ?_⟩)"
+local fc_recipe! r2b_call (h) :=
+  "frecipe r2b_lets; refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_)"
+local fc_recipe! r2b_ret := "
   try dsimp (config := { zeta := false }) only
-  r2b_lets
+  frecipe r2b_lets
   rw [wp_ret]
-  dsimp only [vals, Arg.val_var, Arg.val_imm]))
+  dsimp only [vals, Arg.val_var, Arg.val_imm]"
 
 /-! ## 1. Reusable Bit-Tag, Capacity, and `strPosOpVal` Lemmas -/
 
@@ -344,34 +344,34 @@ private theorem lcnf_string_pos_op0_wp {Γ : Env}
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
   obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (by fperm hm)
   unfold posOp0Expr
-  r2b_lets
+  frecipe r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · simp only [decide_eq_true_eq, show (1 : BitVec 64) = 1#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl] at hc
     have ha0 : (idxV &&& 1#64) = 0#64 := hc
-    r2b_ret
+    frecipe r2b_ret
     have hsp := hPost m hm
     rwa [strPosOpVal_op0, ite_eq_left ha0] at hsp
   · simp only [decide_eq_false_iff_not, show (1 : BitVec 64) = 1#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl] at hc
     have ha1 : (idxV &&& 1#64) ≠ 0#64 := hc
-    r2b_lets
-    r2b_sext
+    frecipe r2b_lets
+    frecipe r2b_sext
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hc => ?_, fun hc => ?_⟩
     · simp only [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
-      r2b_ret
+      frecipe r2b_ret
       have hsp := hPost m hm
       rwa [strPosOpVal_op0, ite_eq_right ha1, ite_eq_right (Nat.not_lt_of_le hc)] at hsp
     · simp only [BitVec.ule, decide_eq_false_iff_not, BitVec.toNat_ofNat] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
       have hlt : (idxV >>> 1).toNat < bs.length := Nat.lt_of_not_le hc
-      r2b_call hr2b_utf8_decode_cp
+      frecipe r2b_call hr2b_utf8_decode_cp
       dsimp only [r2bUtf8DecodeCpSpec, vals, Tup.map, Arg.val]
       refine ⟨bs, Rest, hszTo.symm, hmExp, ?_⟩
-      r2b_ret
+      frecipe r2b_ret
       have hsp := hPost m hm
       rwa [strPosOpVal_op0, ite_eq_right ha1, ite_eq_left hlt] at hsp
 
@@ -413,7 +413,7 @@ private theorem posOp1_mpz_loop1_wp {Γ : Env}
     subst mL; subst hjEq
     have hj64 : j < 2 ^ 64 := Nat.lt_of_le_of_lt hjLe hnl64
     have hjTo : (BitVec.ofNat 64 j).toNat = j := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hj64]
-    r2b_lets
+    frecipe r2b_lets
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hc => ?_, fun hc => ?_⟩
     · simp only [BitVec.ult, decide_eq_true_eq, hjTo, hnlTo] at hc
@@ -426,7 +426,7 @@ private theorem posOp1_mpz_loop1_wp {Γ : Env}
         ?_ ?_
       · intro _ ⟨ao1, ⟨⟩⟩ m1 ⟨hm1Eq, hao1⟩
         subst m1
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_jump]; dsimp only [vals, Arg.val_var]
         have hj1Eq : BitVec.ofNat 64 j + 1#64 = BitVec.ofNat 64 (j + 1) := by
           apply BitVec.eq_of_toNat_eq
@@ -440,10 +440,10 @@ private theorem posOp1_mpz_loop1_wp {Γ : Env}
           rw [hj1Eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hc hnl64)]
         rw [hjTo, hj1To]; omega
       · intro J1 hJ1
-        r2b_lets
+        frecipe r2b_lets
         refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ iObj.limbs[j]
           (by simpa [Arg.val_var, hjTo] using hld) ?_
-        r2b_lets
+        frecipe r2b_lets
         have hjXs : j < xs.length := by omega
         have hget : iObj.limbs[j]'(by omega) = xs[j] := by simp [hxs, List.getElem_take]
         rw [wp_jnz]; dsimp only [Arg.val_var]
@@ -532,7 +532,7 @@ private theorem posOp1_mpz_loop2_wp {Γ : Env}
     subst hjEq
     have hj64 : j < 2 ^ 64 := Nat.lt_of_le_of_lt hjLe hnl64
     have hjTo : (BitVec.ofNat 64 j).toNat = j := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hj64]
-    r2b_lets
+    frecipe r2b_lets
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hc => ?_, fun hc => ?_⟩
     · simp only [BitVec.ult, decide_eq_true_eq, hjTo, hnlTo] at hc
@@ -550,12 +550,12 @@ private theorem posOp1_mpz_loop2_wp {Γ : Env}
           Std.ExtHashMap.sep_assoc]
         exact hmL
       have hld := r2b_c0_load_array64_add16_mul8 (i := BitVec.ofNat 64 j) hmL' hjLimb
-      r2b_lets
+      frecipe r2b_lets
       refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ iObj.limbs[j]
         (by simpa only [Arg.val_var, Arg.val_imm, lift2, hjTo,
           show (16 : BitVec 64) = 16#64 from rfl, show (8 : BitVec 64) = 8#64 from rfl] using hld)
         ?_
-      r2b_lets
+      frecipe r2b_lets
       have hget : iObj.limbs[j]'(by omega) = xs[j]'(by omega) := by
         simp [hxs, List.getElem_take]
       let sumBV := iObj.limbs[j] + cBV
@@ -594,7 +594,7 @@ private theorem posOp1_mpz_loop2_wp {Γ : Env}
         ?_ ?_
       · intro _ ⟨c', ⟨⟩⟩ m3 ⟨hm3Eq, hAux'⟩
         subst m3
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_jump]; dsimp only [vals, Arg.val_var]
         have hj1Eq : BitVec.ofNat 64 j + 1#64 = BitVec.ofNat 64 (j + 1) := by
           apply BitVec.eq_of_toNat_eq
@@ -608,7 +608,7 @@ private theorem posOp1_mpz_loop2_wp {Γ : Env}
           rw [hj1Eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hc hnl64)]
         rw [hjTo, hj1To]; omega
       · intro J3 hJ3
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_jnz]; dsimp only [Arg.val_var]
         refine ⟨fun hne => ?_, fun heq => ?_⟩
         · simp only [decide_eq_true_eq] at hne
@@ -640,10 +640,10 @@ private theorem posOp1_mpz_loop2_wp {Γ : Env}
             cell64 iObj.addr iObj.header ⋆ cell64 (iObj.addr + 8#64) iObj.mpzMeta ⋆
             lcnfHeap (objs.eraseIdx k) ⋆ lcnfObjMem sObj ⋆ R))) mE) ?_ ?_
       · intro _ ⟨⟩ mE ⟨outXsF, hEqF, hmE⟩
-        r2b_ret
+        frecipe r2b_ret
         exact hpost outXsF mE hEqF hmE
       · intro Jexit hJexit
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_jnz]; dsimp only [Arg.val_var]
         refine ⟨fun hAO1 => ?_, fun hAO0 => ?_⟩
         · have hAll : xs.all (· == 0xffffffffffffffff#64) = true := by
@@ -655,7 +655,7 @@ private theorem posOp1_mpz_loop2_wp {Γ : Env}
           obtain ⟨hokL, hmStoreL⟩ :=
             r2b_c0_store_array64_add16_mul8 (a := out) (i := BitVec.ofNat 64 iObj.arrSize)
               1#64 hmL (by rw [hnlTo]; exact hOutLast)
-          r2b_lets
+          frecipe r2b_lets
           rw [wp_store]; dsimp only [Arg.val_var, Arg.val_imm]
           refine ⟨by simpa only [show (16 : BitVec 64) = 16#64 from rfl,
             show (8 : BitVec 64) = 8#64 from rfl, hnlTo] using hokL, ?_⟩
@@ -713,19 +713,19 @@ private theorem posOp1_mpz_wp {Γ : Env}
   have hnewLt64 : newLimbs.length < 2 ^ 64 := by rw [hnewLenEq]; split <;> omega
   have hnl64 : iObj.arrSize < 2 ^ 64 := by omega
   unfold posOp1MpzExpr
-  r2b_lets
+  frecipe r2b_lets
   have hldMeta := loadVal_cell64 (a := iObj.addr + 8#64) hmI
   refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ iObj.mpzMeta
     (by simpa only [Arg.val_var, Arg.val_imm, lift2,
       show (8 : BitVec 64) = 8#64 from rfl] using hldMeta) ?_
-  r2b_lets
+  frecipe r2b_lets
   rw [bv64_sext32_toNat]
   have hsh : iObj.mpzMeta >>> 32 = BitVec.ofNat 64 iObj.arrSize :=
     lcnfObjMem_mpz_meta_shift hiCanon
   rw [show (0 : BitVec 64) - 1 = 0xffffffffffffffff#64 from bv64_0_sub_1, hsh]
   refine posOp1_mpz_loop1_wp hiCanon rfl hmArr ?_
   dsimp only
-  r2b_lets
+  frecipe r2b_lets
   have haddEq :
       BitVec.ofNat 64 iObj.arrSize +
           (if xs.all (· == 0xffffffffffffffff#64) then 1#64 else 0#64) =
@@ -742,14 +742,14 @@ private theorem posOp1_mpz_wp {Γ : Env}
   dsimp only [mpzAllocPost] at halloc
   by_cases hbig : 33554429 < newLimbs.length
   · rw [ite_eq_left hbig] at halloc
-    r2b_call hr2b_alloc_mpz
+    frecipe r2b_call hr2b_alloc_mpz
     dsimp only [r2bAllocMpzSpec, vals, Tup.map, Arg.val]
     rw [hnewTo, ite_eq_right (by omega)]
     exact halloc
   · have hsmall : newLimbs.length ≤ 33554429 := Nat.not_lt.mp hbig
     rw [ite_eq_right hbig] at halloc
     rcases halloc with ⟨hneed, hkpost⟩
-    r2b_call hr2b_alloc_mpz
+    frecipe r2b_call hr2b_alloc_mpz
     dsimp only [r2bAllocMpzSpec, vals, Tup.map, Arg.val]
     rw [hnewTo, ite_eq_left ⟨Nat.le_refl _, hsmall⟩]
     refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hneed, by fperm hm,
@@ -812,7 +812,7 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
   have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := by fperm hm
   unfold posOp1Expr
-  r2b_lets
+  frecipe r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · simp only [decide_eq_true_eq, show (1 : BitVec 64) = 1#64 from rfl,
@@ -823,13 +823,13 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
   · simp only [decide_eq_false_iff_not, show (1 : BitVec 64) = 1#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl] at hc
     have ha1 : (idxV &&& 1#64) ≠ 0#64 := hc
-    r2b_lets
-    r2b_sext
+    frecipe r2b_lets
+    frecipe r2b_sext
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hc => ?_, fun hc => ?_⟩
     · simp only [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
-      r2b_lets
+      frecipe r2b_lets
       rw [wp_jnz]; dsimp only [Arg.val_var]
       refine ⟨fun hmax => ?_, fun hnotmax => ?_⟩
       · have hidxMax : idxV = 0xffffffffffffffff#64 :=
@@ -838,7 +838,7 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
         dsimp only [mpzAllocPost] at hPost
         rw [ite_eq_right (by decide)] at hPost
         rcases hPost with ⟨hneed, hkpost⟩
-        r2b_call hr2b_alloc_mpz
+        frecipe r2b_call hr2b_alloc_mpz
         dsimp only [r2bAllocMpzSpec, vals, Tup.map, Arg.val]
         rw [ite_eq_left (by decide)]
         refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hneed,
@@ -854,10 +854,10 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
           region_to_array64_sep (a := out + 16#64) (n := 1) (by decide) hmReg
         obtain ⟨hok, hmStore⟩ := r2b_c0_store_array64_add16_mul8 0x8000000000000000#64
           (i := 0#64) hmArr0 (by rw [hxs0Len]; decide)
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_store]; dsimp only [Arg.val_var, Arg.val_imm]
         refine ⟨by simpa using hok, ?_⟩
-        r2b_ret
+        frecipe r2b_ret
         have hxsEq : xs0.set 0 0x8000000000000000#64 = [0x8000000000000000#64] := by
           cases xs0 with
           | nil => simp at hxs0Len
@@ -888,7 +888,7 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
           apply hnotmax
           rw [heq]; decide
         rw [ite_eq_right (fun h => h.elim ha1 hnotMax)] at hPost
-        r2b_ret
+        frecipe r2b_ret
         have hlt263 := bv64_shr1_succ_lt_of_ne_max ha1 hnotMax
         have hbox :
             ((((idxV >>> 1) + 1#64) <<< BitVec.signExtend 64 1#32) ||| 1#64) =
@@ -918,10 +918,10 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
         exact Nat.not_lt.mpr (Nat.le_of_lt hlt') h2
       rw [ite_eq_right (fun h => h.elim ha1 hnotMax)] at hPost
       obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon hmS
-      r2b_call hr2b_utf8_decode_step
+      frecipe r2b_call hr2b_utf8_decode_step
       dsimp only [r2bUtf8DecodeStepSpec, vals, Tup.map, Arg.val]
       refine ⟨bs, Rest, hszTo.symm, hmExp, ?_⟩
-      r2b_ret
+      frecipe r2b_ret
       have hst := (utf8DecodeStepAt_pos hlt).2
       have hstLt : utf8DecodeStepAt bs (idxV >>> 1).toNat < 2 ^ 64 :=
         Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left _ _) hst) hsz64
@@ -955,31 +955,31 @@ private theorem lcnf_string_pos_op2_wp {Γ : Env}
   have hszLt := str_payload_lt_max sObj hcanon
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
   unfold posOp2Expr
-  r2b_lets
+  frecipe r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · simp only [decide_eq_true_eq, show (1 : BitVec 64) = 1#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl] at hc
     have ha0 : (idxV &&& 1#64) = 0#64 := hc
-    r2b_ret
+    frecipe r2b_ret
     have hsp := hPost m hm
     rwa [strPosOpVal_op2, ite_eq_left ha0] at hsp
   · simp only [decide_eq_false_iff_not, show (1 : BitVec 64) = 1#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl] at hc
     have ha1 : (idxV &&& 1#64) ≠ 0#64 := hc
-    r2b_lets
-    r2b_sext
+    frecipe r2b_lets
+    frecipe r2b_sext
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hc => ?_, fun hc => ?_⟩
     · simp only [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
-      r2b_ret
+      frecipe r2b_ret
       have hsp := hPost m hm
       rwa [strPosOpVal_op2, ite_eq_right ha1, ite_eq_right (Nat.not_lt_of_le hc)] at hsp
     · simp only [BitVec.ule, decide_eq_false_iff_not, BitVec.toNat_ofNat] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
       have hlt : (idxV >>> 1).toNat < bs.length := Nat.lt_of_not_le hc
-      r2b_ret
+      frecipe r2b_ret
       have hsp := hPost m hm
       rwa [strPosOpVal_op2, ite_eq_right ha1, ite_eq_left hlt] at hsp
 
@@ -1001,23 +1001,23 @@ private theorem posOp3_clamp_wp {Γ : Env}
     subst hbv; cases hm1Eq
     exact hk
   · intro J_out hJ_out
-    r2b_lets
+    frecipe r2b_lets
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hc => ?_, fun hc => ?_⟩
     · simp only [decide_eq_true_eq, show (1 : BitVec 64) = 1#64 from rfl,
         show (0 : BitVec 64) = 0#64 from rfl] at hc
       have ha1 : (v &&& 1#64) ≠ 0#64 := hc
-      r2b_lets
-      r2b_sext
+      frecipe r2b_lets
+      frecipe r2b_sext
       refine wp_unroll_group fun Js_1 hJs_1 => ?_
-      r2b_lets
+      frecipe r2b_lets
       rw [wp_jnz]; dsimp only [Arg.val_var]
       refine ⟨fun hc => ?_, fun hc => ?_⟩
       · simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt hsz64] at hc
         rw [wp_jump]; dsimp only [vals, Arg.val_var]
         apply hJs_1
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_jump]; dsimp only [vals, Arg.val_var]
         have hcEq : BitVec.ofNat 64 sz = BitVec.ofNat 64 c := by
           dsimp only [c, strPosClamp]
@@ -1028,7 +1028,7 @@ private theorem posOp3_clamp_wp {Γ : Env}
           Nat.mod_eq_of_lt hsz64] at hc
         rw [wp_jump]; dsimp only [vals, Arg.val_var]
         apply hJs_1
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_jump]; dsimp only [vals, Arg.val_var]
         have hle : (v >>> 1).toNat ≤ sz := Nat.not_lt.mp hc
         have hcEq : (v >>> 1) = BitVec.ofNat 64 c := by
@@ -1087,7 +1087,7 @@ private theorem posOp3_count_loop_wp {Γ : Env}
     have hpos64 : posN < 2 ^ 64 := Nat.lt_of_le_of_lt hpe he64
     have hposTo : (BitVec.ofNat 64 posN).toNat = posN := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpos64]
-    r2b_lets
+    frecipe r2b_lets
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hc => ?_, fun hc => ?_⟩
     · simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
@@ -1102,10 +1102,10 @@ private theorem posOp3_count_loop_wp {Γ : Env}
             strMaxCap_lt_pow64)
       have hnlen1 : (nlen + 1#64).toNat = nlen.toNat + 1 := by
         rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hnlenLt]
-      r2b_call hr2b_utf8_decode_step
+      frecipe r2b_call hr2b_utf8_decode_step
       dsimp only [r2bUtf8DecodeStepSpec, vals, Tup.map, Arg.val]
       refine ⟨bs.take e, Rest, by rw [htakeLen, heTo], hmSubE, ?_⟩
-      r2b_lets
+      frecipe r2b_lets
       rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
       have hposNext : posN + utf8DecodeStepAt (bs.take e) posN ≤ e := hstepPos.2
       have hposAdd : BitVec.ofNat 64 posN +
@@ -1158,13 +1158,13 @@ private theorem posOp3_empty_wp {Γ : Env}
       (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "r2b_str_alloc_cap"
         (Arg.var rt, Arg.imm 1, Arg.imm 0, Arg.imm 0, ()) fun p =>
       Expr.ret (Arg.var p.fst, ())) m := by
-  r2b_call hr2b_str_alloc_cap
+  frecipe r2b_call hr2b_str_alloc_cap
   dsimp only [r2bStrAllocCapSpec, vals, Tup.map, Arg.val]
   rw [show (0 : BitVec 64).toNat = 0 from rfl, show (1 : BitVec 64).toNat = 1 from rfl,
     ite_eq_left str_empty_valid]
   refine ⟨st, lcnfObjMem sObj ⋆ lcnfHeap objs ⋆ R, hav, by fperm hm,
     fun r st1 m1 hr0 hr8 hpr1 hrem1 _ hm1 => ?_⟩
-  r2b_ret
+  frecipe r2b_ret
   let rObj := mkStrObj r 1#32 1 [] 0
   have hcanR : StrCanon rObj :=
     mkStrObj_canon hr0 hr8 rc1_nonneg (Nat.le_refl _) str_one_le_max (Nat.two_pow_pos 64)
@@ -1243,7 +1243,7 @@ private theorem posOp3_alloc_copy_wp {Γ : Env}
   let sub := (bs.take e).drop b
   have hsubLen : sub.length = newSz := by
     simp [sub, bs, List.length_drop, List.length_take, Nat.min_eq_left heLe, newSz]
-  r2b_call hr2b_str_alloc_cap
+  frecipe r2b_call hr2b_str_alloc_cap
   dsimp only [r2bStrAllocCapSpec, vals, Tup.map, Arg.val]
   have hvalid : newSz < strMaxCap ∧ newSz < newSz + 1 ∧ newSz + 1 ≤ strMaxCap :=
     ⟨hnewLt, Nat.lt_succ_self _, hnew1LeMax⟩
@@ -1305,7 +1305,7 @@ private theorem posOp3_alloc_copy_wp {Γ : Env}
     rw [happ1, htakeB, happ2, hsubLen] at hmA
     dsimp only [restOuter]
     fperm hmA
-  r2b_call hr2_mem_copy_bytes
+  frecipe r2b_call hr2_mem_copy_bytes
   dsimp only [r2MemCopyBytesSpec, vals, Tup.map, Arg.val]
   try simp only [show (32 : BitVec 64) = 32#64 from rfl]
   refine ⟨sub, newSz, restOuter, by rw [hnewTo]; exact hsubLen, by rw [hnewTo]; exact Nat.le_refl _,
@@ -1334,7 +1334,7 @@ private theorem posOp3_alloc_copy_wp {Γ : Env}
       rw [happ1, htakeB, happ2, hsubLen]; fperm hm2
     rw [← List.append_assoc, ← hspSub] at hmJ0
     fperm hmJ0
-  r2b_ret
+  frecipe r2b_ret
   let rObj := mkStrObj dst 1#32 (sub.length + 1) sub (utf8CountFrom (bs.take e) b)
   have hsubMax : sub.length + 1 ≤ strMaxCap := by rw [hsubLen]; exact hnew1LeMax
   have hcanR : StrCanon rObj :=
@@ -1389,7 +1389,7 @@ private theorem posOp3_adjust_wp {Γ : Env}
   · intro _ ⟨bv, ev, ⟨⟩⟩ m1 ⟨hm1Eq, hbv, hev⟩
     subst hm1Eq; subst hbv; subst hev; exact hk
   · intro Jout hJout
-    r2b_lets
+    frecipe r2b_lets
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
     · simp only [BitVec.ult, decide_eq_true_eq] at hlt
@@ -1403,17 +1403,17 @@ private theorem posOp3_adjust_wp {Γ : Env}
           m1 = m ∧ xs1.1 = BitVec.ofNat 64 range.1 ∧ xs1.2.1 = BitVec.ofNat 64 range.2) ?_ ?_
       · intro _ ⟨bv1, ev1, ⟨⟩⟩ m1 ⟨hm1Eq, h1, h2⟩
         subst m1; subst h1; subst h2
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_jump]; dsimp only [vals, Arg.val_var]
         exact hJout (BitVec.ofNat 64 range.1, BitVec.ofNat 64 range.2, ()) m ⟨rfl, rfl, rfl⟩
       · intro J1 hJ1
         have hldb := r2b_c0_load_bytes_add32 hmExp (i := BitVec.ofNat 64 b0)
           (by rw [hbTo]; exact hbLtSz) (Nat.le_of_lt hsz64)
-        r2b_lets
+        frecipe r2b_lets
         refine FC.C0Stepper.wp_load_of _ _ _ i8 _ _ _ _
           (by simpa only [Arg.val_var, Arg.val_imm, lift2,
             show (32 : BitVec 64) = 32#64 from rfl, hbTo'] using hldb) ?_
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_jnz]; dsimp only [Arg.val_var]
         refine ⟨fun hcb => ?_, fun hncb => ?_⟩
         · have hbCont : isUtf8ContByte bs[b0]! = true := by
@@ -1447,11 +1447,11 @@ private theorem posOp3_adjust_wp {Γ : Env}
               range.1 = b0) ?_ ?_
           · intro _ ⟨ev2, ⟨⟩⟩ m2 ⟨hm2Eq, he2, hr1⟩
             subst m2; subst he2
-            r2b_lets
+            frecipe r2b_lets
             rw [wp_jump]; dsimp only [vals, Arg.val_var]
             exact hJ1 (BitVec.ofNat 64 b0, BitVec.ofNat 64 range.2, ()) m ⟨rfl, hr1.symm ▸ rfl, rfl⟩
           · intro J2 hJ2
-            r2b_lets
+            frecipe r2b_lets
             rw [wp_jnz]; dsimp only [Arg.val_var]
             refine ⟨fun heLt => ?_, fun heGe => ?_⟩
             · simp only [BitVec.ult, decide_eq_true_eq] at heLt
@@ -1463,17 +1463,17 @@ private theorem posOp3_adjust_wp {Γ : Env}
                   m3 = m ∧ xs3.1 = BitVec.ofNat 64 range.2 ∧ range.1 = b0) ?_ ?_
               · intro _ ⟨ev3, ⟨⟩⟩ m3 ⟨hm3Eq, he3, hr1⟩
                 subst m3; subst he3
-                r2b_lets
+                frecipe r2b_lets
                 rw [wp_jump]; dsimp only [vals, Arg.val_var]
                 exact hJ2 (BitVec.ofNat 64 range.2, ()) m ⟨rfl, rfl, hr1⟩
               · intro J3 hJ3
                 have hlde := r2b_c0_load_bytes_add32 hmExp (i := BitVec.ofNat 64 e0)
                   (by rw [heTo]; exact heLt') (Nat.le_of_lt hsz64)
-                r2b_lets
+                frecipe r2b_lets
                 refine FC.C0Stepper.wp_load_of _ _ _ i8 _ _ _ _
                   (by simpa only [Arg.val_var, Arg.val_imm, lift2,
                     show (32 : BitVec 64) = 32#64 from rfl, heTo'] using hlde) ?_
-                r2b_lets
+                frecipe r2b_lets
                 rw [wp_jnz]; dsimp only [Arg.val_var]
                 refine ⟨fun hce => ?_, fun hnce => ?_⟩
                 · have heCont : isUtf8ContByte bs[e0]! = true := by
@@ -1601,7 +1601,7 @@ private theorem lcnf_string_pos_op3_wp {Γ : Env}
   refine posOp3_clamp_wp hsz64 (posOp3_clamp_wp hsz64 ?_)
   refine posOp3_adjust_wp hcanon hmExp ?_
   unfold posOp3SliceExpr
-  r2b_lets
+  frecipe r2b_lets
   by_cases hbe : b < e
   · have hnotGe : (BitVec.ofNat 64 e).ule (BitVec.ofNat 64 b) = false := by
       rw [BitVec.ule, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
@@ -1629,7 +1629,7 @@ private theorem lcnf_string_pos_op3_wp {Γ : Env}
     rw [wp_jnz]; dsimp only [Arg.val_var]
     rw [hnotGe]
     refine ⟨fun hT => False.elim (Bool.false_ne_true hT), fun _ => ?_⟩
-    r2b_lets
+    frecipe r2b_lets
     rw [hnewSub]
     refine posOp3_count_loop_wp hr2b_utf8_decode_step hcanon hbe heLe hmSubE fun hcntLt => ?_
     have hav' : st.hasFree (strAllocBytes (((bs.take e).drop b).length + 1)) ∨
@@ -1668,37 +1668,37 @@ private theorem lcnf_string_pos_op4_wp {Γ : Env}
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
   obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (by fperm hm)
   unfold posOp4Expr
-  r2b_lets
+  frecipe r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · simp only [decide_eq_true_eq, show (1 : BitVec 64) = 1#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl] at hc
     have ha0 : (idxV &&& 1#64) = 0#64 := hc
-    r2b_ret
+    frecipe r2b_ret
     have hsp := hPost m hm
     rwa [strPosOpVal_op4, ite_eq_left ha0] at hsp
   · simp only [decide_eq_false_iff_not, show (1 : BitVec 64) = 1#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl] at hc
     have ha1 : (idxV &&& 1#64) ≠ 0#64 := hc
-    r2b_lets
-    r2b_sext
+    frecipe r2b_lets
+    frecipe r2b_sext
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hc => ?_, fun hc => ?_⟩
     · simp only [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
-      r2b_ret
+      frecipe r2b_ret
       have hsp := hPost m hm
       rwa [strPosOpVal_op4, ite_eq_right ha1, dite_eq_right (Nat.not_lt_of_le hc)] at hsp
     · simp only [BitVec.ule, decide_eq_false_iff_not, BitVec.toNat_ofNat] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
       have hlt : (idxV >>> 1).toNat < bs.length := Nat.lt_of_not_le hc
-      r2b_lets
+      frecipe r2b_lets
       try rw [show (32 : BitVec 64) = 32#64 from rfl]
       refine FC.C0Stepper.wp_load_of _ _ _ i8 _ _ _
         (BitVec.ofNat 8 bs[(idxV >>> 1).toNat].toNat)
         (by simpa only [Arg.val_var, lift2] using
           r2b_c0_load_bytes_add32 hmExp hlt (Nat.le_of_lt hsz64)) ?_
-      r2b_ret
+      frecipe r2b_ret
       have hspec := hPost m hm
       rw [strPosOpVal_op4, ite_eq_right ha1, dite_eq_left hlt] at hspec
       have hbvEq : BitVec.ofNat 8 bs[(idxV >>> 1).toNat].toNat =
@@ -1723,37 +1723,37 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
   obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon (by fperm hm)
   unfold posOp5Expr
-  r2b_lets
+  frecipe r2b_lets
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · simp only [decide_eq_true_eq, show (1 : BitVec 64) = 1#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl] at hc
     have ha0 : (idxV &&& 1#64) = 0#64 := hc
-    r2b_ret
+    frecipe r2b_ret
     have hsp := hPost m hm
     rwa [strPosOpVal_op5, ite_eq_left ha0] at hsp
   · simp only [decide_eq_false_iff_not, show (1 : BitVec 64) = 1#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl] at hc
     have ha1 : (idxV &&& 1#64) ≠ 0#64 := hc
-    r2b_lets
-    r2b_sext
+    frecipe r2b_lets
+    frecipe r2b_sext
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hc => ?_, fun hc => ?_⟩
     · simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
-      r2b_ret
+      frecipe r2b_ret
       have hsp := hPost m hm
       rwa [strPosOpVal_op5, ite_eq_right ha1, ite_eq_left hc] at hsp
     · simp only [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
       have hng : ¬ bs.length < (idxV >>> 1).toNat := hc
-      r2b_lets
+      frecipe r2b_lets
       rw [wp_jnz]; dsimp only [Arg.val_var]
       refine ⟨fun hc => ?_, fun hc => ?_⟩
       · simp only [decide_eq_true_eq] at hc
         have heq : (idxV >>> 1).toNat = bs.length := by
           have := congrArg BitVec.toNat hc; rwa [hszTo] at this
-        r2b_ret
+        frecipe r2b_ret
         have hnl : ¬ (idxV >>> 1).toNat < bs.length := by rw [heq]; exact Nat.lt_irrefl _
         have hsp := hPost m hm
         rwa [strPosOpVal_op5, ite_eq_right ha1, ite_eq_right hng, dite_eq_right hnl] at hsp
@@ -1762,13 +1762,13 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
           intro he; apply hc; rw [← hszTo] at he; wnf_omega
         have hlt : (idxV >>> 1).toNat < bs.length :=
           Nat.lt_of_le_of_ne (Nat.not_lt.mp hng) hne
-        r2b_lets
+        frecipe r2b_lets
         try rw [show (32 : BitVec 64) = 32#64 from rfl]
         refine FC.C0Stepper.wp_load_of _ _ _ i8 _ _ _
           (BitVec.ofNat 8 bs[(idxV >>> 1).toNat].toNat)
           (by simpa only [Arg.val_var, lift2] using
             r2b_c0_load_bytes_add32 hmExp hlt (Nat.le_of_lt hsz64)) ?_
-        r2b_lets
+        frecipe r2b_lets
         rw [wp_jnz]; dsimp only [Arg.val_var]
         refine ⟨fun hc => ?_, fun hc => ?_⟩
         · simp only [decide_eq_true_eq, show (192 : BitVec 64) = 192#64 from rfl,
@@ -1776,14 +1776,14 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
           have hmNe : (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) ≠ 0x80 := by
             intro h0; apply hc; apply BitVec.eq_of_toNat_eq
             rw [bv8_zext_mask_nat _ 0xc0 (by decide)]; exact h0
-          r2b_ret
+          frecipe r2b_ret
           have hsp := hPost m hm
           rwa [strPosOpVal_op5, ite_eq_right ha1, ite_eq_right hng, dite_eq_left hlt,
             ite_eq_left hmNe] at hsp
         · simp only [decide_eq_false_iff_not, Classical.not_not] at hc
           have hmEq : (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) = 0x80 :=
             (bv8_zext_mask_iff _ (192 : BitVec 64) (128 : BitVec 64)).mp hc
-          r2b_ret
+          frecipe r2b_ret
           have hsp := hPost m hm
           rw [strPosOpVal_op5, ite_eq_right ha1, ite_eq_right hng, dite_eq_left hlt,
             ite_eq_right (Classical.not_not.mpr hmEq)] at hsp
@@ -1818,7 +1818,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
       (BitVec.ofNat 64 ((strPayload sObj).length + 1))
       (by simpa only [Arg.val_var, Arg.val_imm, lift2,
         show (8 : BitVec 64) = 8#64 from rfl] using str_load_sz hcanon hmS) ?_
-  r2b_lets
+  frecipe r2b_lets
   try rw [h1bv] at *
   try rw [hszSub1] at *
   by_cases hop0 : op = 0#64
@@ -1831,7 +1831,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
     refine ⟨fun hT => False.elim (by
       simp only [decide_eq_true_eq, show (0 : BitVec 64) = 0#64 from rfl] at hT
       exact hop0 hT), fun _ => ?_⟩
-    r2b_lets
+    frecipe r2b_lets
     by_cases hop1 : op = 1#64
     · subst hop1
       dsimp only at hPost
@@ -1855,7 +1855,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
     · rw [wp_jnz]; dsimp only [Arg.val_var]
       refine ⟨fun hT => False.elim (by simp only [decide_eq_true_eq] at hT; exact hop1 hT),
         fun _ => ?_⟩
-      r2b_lets
+      frecipe r2b_lets
       by_cases hop2 : op = 2#64
       · subst hop2
         rw [ite_eq_right (fun h => absurd h.1 (by decide)),
@@ -1867,7 +1867,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
         refine ⟨fun hT => False.elim (by
           simp only [decide_eq_true_eq, show (2 : BitVec 64) = 2#64 from rfl] at hT
           exact hop2 hT), fun _ => ?_⟩
-        r2b_lets
+        frecipe r2b_lets
         by_cases hop3 : op = 3#64
         · subst hop3
           rw [ite_eq_right (fun h => absurd h.1 (by decide)),
@@ -1880,7 +1880,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
           refine ⟨fun hT => False.elim (by
             simp only [decide_eq_true_eq, show (3 : BitVec 64) = 3#64 from rfl] at hT
             exact hop3 hT), fun _ => ?_⟩
-          r2b_lets
+          frecipe r2b_lets
           by_cases hop4 : op = 4#64
           · subst hop4
             rw [ite_eq_right (fun h => absurd h.1 (by decide)),
@@ -1892,7 +1892,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
             refine ⟨fun hT => False.elim (by
               simp only [decide_eq_true_eq, show (4 : BitVec 64) = 4#64 from rfl] at hT
               exact hop4 hT), fun _ => ?_⟩
-            r2b_lets
+            frecipe r2b_lets
             by_cases hop5 : op = 5#64
             · subst hop5
               rw [ite_eq_right (fun h => absurd h.1 (by decide)),

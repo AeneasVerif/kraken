@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

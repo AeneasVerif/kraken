@@ -6,9 +6,10 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
@@ -27,34 +28,29 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "cp_dead" h:ident : tactic =>
-  `(tactic| {
-    exfalso
-    simp only [bv8_zext_mask_iff, BitVec.toNat_ofNat, $h:ident,
-      show (1 : BitVec 64).toNat = 1 from rfl, show (2 : BitVec 64).toNat = 2 from rfl,
-      show (3 : BitVec 64).toNat = 3 from rfl, show (128 : BitVec 64).toNat = 128 from rfl,
-      show (128#64 : BitVec 64).toNat = 128 from rfl, show (0 : BitVec 64).toNat = 0 from rfl,
-      show (0#64 : BitVec 64).toNat = 0 from rfl, show (224 : BitVec 64).toNat = 224 from rfl,
-      show (224#64 : BitVec 64).toNat = 224 from rfl, show (192 : BitVec 64).toNat = 192 from rfl,
-      show (192#64 : BitVec 64).toNat = 192 from rfl, show (240 : BitVec 64).toNat = 240 from rfl,
-      show (240#64 : BitVec 64).toNat = 240 from rfl, show (248 : BitVec 64).toNat = 248 from rfl,
-      show (248#64 : BitVec 64).toNat = 248 from rfl] at *
-    first | contradiction | grind | omega })
+local fc_recipe! cp_dead := "
+  exfalso
+  simp only [bv8_zext_mask_iff, BitVec.toNat_ofNat, hsubRaw,
+    show (1 : BitVec 64).toNat = 1 from rfl, show (2 : BitVec 64).toNat = 2 from rfl,
+    show (3 : BitVec 64).toNat = 3 from rfl, show (128 : BitVec 64).toNat = 128 from rfl,
+    show (128#64 : BitVec 64).toNat = 128 from rfl, show (0 : BitVec 64).toNat = 0 from rfl,
+    show (0#64 : BitVec 64).toNat = 0 from rfl, show (224 : BitVec 64).toNat = 224 from rfl,
+    show (224#64 : BitVec 64).toNat = 224 from rfl, show (192 : BitVec 64).toNat = 192 from rfl,
+    show (192#64 : BitVec 64).toNat = 192 from rfl, show (240 : BitVec 64).toNat = 240 from rfl,
+    show (240#64 : BitVec 64).toNat = 240 from rfl, show (248 : BitVec 64).toNat = 248 from rfl,
+    show (248#64 : BitVec 64).toNat = 248 from rfl] at *
+  first | contradiction | grind | omega"
 
-local macro "cp_ret0 " hld0:ident hsub:ident hQ:ident : tactic =>
-  `(tactic| {
-    sym =>
-      fsteps
-      all_goals tactic =>
-        first
-        | cp_dead $hsub
-        | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ $hld0 ?_
-           sym =>
-             fsteps
-             all_goals tactic =>
-               first
-               | cp_dead $hsub
-               | exact $hQ) })
+local fc_recipe! cp_ret0 := "
+  sym =>
+    fsteps
+    all_goals tactic =>
+      first
+      | frecipe cp_dead
+      | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld0 ?_
+         sym =>
+           fsteps
+           all_goals tactic => first | frecipe cp_dead | exact hQ)"
 
 private theorem bv8_zext_ofNat64 (b : UInt8) :
     BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) = BitVec.ofNat 64 b.toNat := by
@@ -125,19 +121,19 @@ private theorem decode_cp_2byte_wp (Γ : Env) {data sz idx : BitVec 64}
     fsteps
     all_goals tactic =>
       first
-      | cp_dead hsubRaw
+      | frecipe cp_dead
       | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld0 ?_
          sym =>
            fsteps
            all_goals tactic =>
              first
-             | cp_dead hsubRaw
+             | frecipe cp_dead
              | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld1 ?_
                 sym =>
                   fsteps
                   all_goals tactic =>
                     first
-                    | cp_dead hsubRaw
+                    | frecipe cp_dead
                     | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
                        simp only [hi1]
                        exact (bv8_decode2_eq bs[idx.toNat] bs[idx.toNat + 1]
@@ -170,25 +166,25 @@ private theorem decode_cp_3byte_wp (Γ : Env) {data sz idx : BitVec 64}
     fsteps
     all_goals tactic =>
       first
-      | cp_dead hsubRaw
+      | frecipe cp_dead
       | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld0 ?_
          sym =>
            fsteps
            all_goals tactic =>
              first
-             | cp_dead hsubRaw
+             | frecipe cp_dead
              | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld1 ?_
                 sym =>
                   fsteps
                   all_goals tactic =>
                     first
-                    | cp_dead hsubRaw
+                    | frecipe cp_dead
                     | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld2 ?_
                        sym =>
                          fsteps
                          all_goals tactic =>
                            first
-                           | cp_dead hsubRaw
+                           | frecipe cp_dead
                            | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
                               simp only [hi1, hi2]
                               have hdec := bv8_decode3_eq bs[idx.toNat] bs[idx.toNat + 1]
@@ -230,31 +226,31 @@ private theorem decode_cp_4byte_wp (Γ : Env) {data sz idx : BitVec 64}
     fsteps
     all_goals tactic =>
       first
-      | cp_dead hsubRaw
+      | frecipe cp_dead
       | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld0 ?_
          sym =>
            fsteps
            all_goals tactic =>
              first
-             | cp_dead hsubRaw
+             | frecipe cp_dead
              | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld1 ?_
                 sym =>
                   fsteps
                   all_goals tactic =>
                     first
-                    | cp_dead hsubRaw
+                    | frecipe cp_dead
                     | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld2 ?_
                        sym =>
                          fsteps
                          all_goals tactic =>
                            first
-                           | cp_dead hsubRaw
+                           | frecipe cp_dead
                            | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld3 ?_
                               sym =>
                                 fsteps
                                 all_goals tactic =>
                                   first
-                                  | cp_dead hsubRaw
+                                  | frecipe cp_dead
                                   | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
                                      simp only [hi1, hi2, hi3]
                                      have hdec := bv8_decode4_eq bs[idx.toNat]
@@ -301,13 +297,13 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
         fsteps
         all_goals tactic =>
           first
-          | cp_dead hsubRaw
+          | frecipe cp_dead
           | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld0 ?_
              sym =>
                fsteps
                all_goals tactic =>
                  first
-                 | cp_dead hsubRaw
+                 | frecipe cp_dead
                  | (rw [bv8_zext_setWidth64]; exact hQ))
     · have hc1 :
           (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 128#64) ≠ 0#64 :=
@@ -323,7 +319,7 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
         · simp only [h1, hb0, hlt1, ↓reduceIte] at hQ
           clear hm
           change LeanQbe.T.wp _ _ _ _ _
-          cp_ret0 hld0 hsubRaw hQ
+          frecipe cp_ret0
       · have hc2 :
             (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 224#64) ≠ 192#64 :=
           fun heq => hb0 ((bv8_zext_mask_iff _ _ _).mp heq)
@@ -339,7 +335,7 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
           · simp only [h1, hb0, hb3, hlt2, ↓reduceIte] at hQ
             clear hm
             change LeanQbe.T.wp _ _ _ _ _
-            cp_ret0 hld0 hsubRaw hQ
+            frecipe cp_ret0
         · have hc3 :
               (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 240#64) ≠ 224#64 :=
             fun heq => hb3 ((bv8_zext_mask_iff _ _ _).mp heq)
@@ -356,13 +352,13 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
             · simp only [h1, hb0, hb3, hb4, hlt3, ↓reduceIte] at hQ
               clear hm
               change LeanQbe.T.wp _ _ _ _ _
-              cp_ret0 hld0 hsubRaw hQ
+              frecipe cp_ret0
           · have hc4 :
                 (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 248#64) ≠ 240#64 :=
               fun heq => hb4 ((bv8_zext_mask_iff _ _ _).mp heq)
             simp only [h1, hb0, hb3, hb4, ↓reduceIte] at hQ
             clear hm
             change LeanQbe.T.wp _ _ _ _ _
-            cp_ret0 hld0 hsubRaw hQ
+            frecipe cp_ret0
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

@@ -2112,66 +2112,77 @@ public section
 namespace CpcWpKit
 
 /-- Short `CpcNodeRec` 16-byte length proof term (`Sub/Bvp1`, `Sub/BvpPoly`). -/
-scoped macro "rlen" : term => `(by rw [CpcNodeRec.toBytes_length]; decide)
+scoped fc_recipe! cpcRlenR := "rw [CpcNodeRec.toBytes_length]; decide"
+scoped macro "rlen" : term => `(by frecipe cpcRlenR)
 
 /-- Straight-line C0 stepper shorthand (`Sub/Art*`, `Sub/Bvp*`). -/
-scoped macro "c0s" : tactic => `(tactic| (try c0_hstraight))
-scoped macro "c0f" : tactic => `(tactic| c0_hfast_nobound)
-scoped macro "c0fg" : tactic => `(tactic| c0_hfast_nogrp_nobound)
+scoped fc_recipe! cpcS0R := "try c0_hstraight"
+scoped fc_recipe! cpcF0R := "c0_hfast_nobound"
+scoped fc_recipe! cpcFg0R := "c0_hfast_nogrp_nobound"
+scoped macro "c0s" : tactic => `(tactic| frecipe cpcS0R)
+scoped macro "c0f" : tactic => `(tactic| frecipe cpcF0R)
+scoped macro "c0fg" : tactic => `(tactic| frecipe cpcFg0R)
 
-scoped macro "c0_refine" t:term : tactic => `(tactic| (try c0_hstraight) <;> refine $t)
-scoped macro "c0_done" t:term : tactic => `(tactic| c0_hfast_nogrp_nobound <;> exact $t)
-scoped macro "srefine " e:term : tactic => `(tactic| ((try c0_hstraight); refine $e))
-scoped macro "sapply " e:term : tactic => `(tactic| ((try c0_hstraight); apply $e))
+scoped macro "c0_refine" t:term : tactic => `(tactic| frecipe cpcS0R <;> refine $t)
+scoped macro "c0_done" t:term : tactic => `(tactic| frecipe cpcFg0R <;> exact $t)
+scoped macro "srefine " e:term : tactic => `(tactic| (frecipe cpcS0R; refine $e))
+scoped macro "sapply " e:term : tactic => `(tactic| (frecipe cpcS0R; apply $e))
 
-scoped macro "c0call " h:ident : tactic =>
-  `(tactic| ((try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $h))
+scoped fc_recipe! cpcCallR (h) :=
+  "(try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $h"
+scoped macro "c0call " h:ident : tactic => `(tactic| frecipe cpcCallR $h:ident)
 
 /-- Guard-branch splitters discharging the error branch via `c0_hfast_nogrp_nobound`. -/
-scoped macro "jzr " e:term:max "," h:ident : tactic =>
-  `(tactic| refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) fun $h => ?_)
+scoped fc_recipe! cpcJzrR (e h) :=
+  "refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) fun $h => ?_"
+scoped fc_recipe! cpcJzrAnonR (e) :=
+  "refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) fun _ => ?_"
+scoped fc_recipe! cpcWjz0R (e k) :=
+  "refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) $k"
+scoped fc_recipe! cpcWjz0fR (e k) :=
+  "refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $e) $k"
+scoped fc_recipe! cpcGuardFR (ret h) := "
+  (try c0_hstraight) <;> refine wp_jnz_split'
+    (fun _ => by c0_hfast_nogrp_nobound <;> exact $ret) (fun $h => ?_)"
+scoped fc_recipe! cpcGuardTR (h ret) := "
+  (try c0_hstraight) <;> refine wp_jnz_split'
+    (fun $h => ?_) (fun _ => by c0_hfast_nogrp_nobound <;> exact $ret)"
+scoped fc_recipe! cpcJnzOrR (hJ hB body) := "
+  (try c0_hstraight) <;> refine wp_jnz_split'
+    (fun $hB => by c0_hfast_nogrp_nobound <;> exact $hJ $body) (fun _ => ?_)"
+scoped fc_recipe! cpcGuardRet0R (herr h) := "
+  first
+  | (c0_hstraight
+     refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $herr) (fun $h => ?_))
+  | refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $herr) (fun $h => ?_)"
+scoped fc_recipe! cpcGuardErrR (herr h) :=
+  "c0_hstraight; refine cpc_wp_jnz_err $herr fun $h => ?_"
+scoped fc_recipe! cpcCmpValR (h) :=
+  "have h_ := $h; dsimp [Arg.val, liftCmp, CmpOp.evalBool, CmpOp.evalBits] at h_; exact h_"
+scoped fc_recipe! cpcPeelExitR := "(try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound"
 
-scoped macro "jzr_ " e:term:max : tactic =>
-  `(tactic| refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) fun _ => ?_)
-
-scoped macro "wjz0 " e:term:max k:term:max : tactic =>
-  `(tactic| refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) $k)
-
-scoped macro "wjz0f " e:term:max k:term:max : tactic =>
-  `(tactic| refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $e) $k)
-
+scoped macro "jzr " e:term:max "," h:ident : tactic => `(tactic| frecipe cpcJzrR ($e) $h:ident)
+scoped macro "jzr_ " e:term:max : tactic => `(tactic| frecipe cpcJzrAnonR ($e))
+scoped macro "wjz0 " e:term:max k:term:max : tactic => `(tactic| frecipe cpcWjz0R ($e) ($k))
+scoped macro "wjz0f " e:term:max k:term:max : tactic => `(tactic| frecipe cpcWjz0fR ($e) ($k))
 scoped macro "c0_guard_f" ret:term "," h:ident : tactic =>
-  `(tactic| c0_refine wp_jnz_split' (fun _ => by c0_done $ret) (fun $h => ?_))
-
+  `(tactic| frecipe cpcGuardFR ($ret) $h:ident)
 scoped macro "c0_guard_t" h:ident "," ret:term : tactic =>
-  `(tactic| c0_refine wp_jnz_split' (fun $h => ?_) (fun _ => by c0_done $ret))
-
+  `(tactic| frecipe cpcGuardTR $h:ident ($ret))
 scoped macro "c0_jnz_or" hJ:ident "," hB:ident "," body:term : tactic =>
-  `(tactic| c0_refine wp_jnz_split' (fun $hB => by c0_done $hJ $body) (fun _ => ?_))
-
+  `(tactic| frecipe cpcJnzOrR $hJ:ident $hB:ident ($body))
 scoped macro "step_guard0" hret0:term "," h:ident : tactic =>
-  `(tactic| (try c0_hstraight) <;> refine wp_jnz_split'
-    (fun _ => by c0_hfast_nogrp_nobound; exact $hret0) (fun $h => ?_))
-
+  `(tactic| frecipe cpcGuardFR ($hret0) $h:ident)
 scoped macro "guard_ret0" herr:term:max h:ident : tactic =>
-  `(tactic| first
-    | (c0_hstraight
-       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $herr) (fun $h => ?_))
-    | refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $herr) (fun $h => ?_))
-
+  `(tactic| frecipe cpcGuardRet0R ($herr) $h:ident)
 scoped macro "guard_crp0" herr:term "," h:ident : tactic =>
-  `(tactic| (c0_hstraight; refine cpc_wp_jnz_err $herr fun $h => ?_))
-
+  `(tactic| frecipe cpcGuardErrR ($herr) $h:ident)
 scoped macro "guard_cs0" herr:term "," h:ident : tactic =>
-  `(tactic| (c0_hstraight; refine cpc_wp_jnz_err $herr fun $h => ?_))
-
-scoped macro "cmpVal " h:ident : tactic =>
-  `(tactic| (have h_ := $h; dsimp [Arg.val, liftCmp, CmpOp.evalBool, CmpOp.evalBits] at h_
-             exact h_))
-
+  `(tactic| frecipe cpcGuardErrR ($herr) $h:ident)
+scoped macro "cmpVal " h:ident : tactic => `(tactic| frecipe cpcCmpValR $h:ident)
 scoped macro "peel_p_group" P:term "," hJo:ident "," hJn:ident : tactic =>
   `(tactic| refine LeanQbe.T.wp_join_group $P
-    (fun _ xs mN hP => by (try dsimp only [Blocks.get]); c0_done $hJo xs mN hP) (fun _ $hJn => ?_))
+    (fun _ xs mN hP => by frecipe cpcPeelExitR <;> exact $hJo xs mN hP) (fun _ $hJn => ?_))
 
 /-- Unified 16-byte `CpcNodeRec` field loader (`a0` @ 0, `a1` @ 4, `op_ar` @ 8, `sort_id` @ 12). -/
 scoped fc_recipe! cpcStepNodeLoadR (nr hmNode) := "
@@ -2188,14 +2199,12 @@ scoped fc_recipe! cpcStepNodeLoadR (nr hmNode) := "
   | refine wp_load_bytes_off 12 rfl (by decide) $hmNode
       (by first | rfl | exact congrArg (_ + ·) rfl) (by rw [CpcNodeRec.toBytes_length $nr]; decide)
       (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_sort_id $nr) ?_"
-scoped macro "cpc_step_node_load" nr:term "," hmNode:term : tactic =>
-  `(tactic| frecipe cpcStepNodeLoadR ($nr) ($hmNode))
 scoped macro "step_node_load" nr:term "," hmNode:term : tactic =>
-  `(tactic| cpc_step_node_load $nr, $hmNode)
+  `(tactic| frecipe cpcStepNodeLoadR ($nr) ($hmNode))
 scoped macro "step_load_refine" nr:term "," hm:term "," t:term : tactic =>
-  `(tactic| cpc_step_node_load $nr, $hm <;> c0_refine $t)
+  `(tactic| frecipe cpcStepNodeLoadR ($nr) ($hm) <;> c0_refine $t)
 scoped macro "step_load_guard0" nr:term "," hm:term "," hret0:term "," h:ident : tactic =>
-  `(tactic| cpc_step_node_load $nr, $hm <;> step_guard0 $hret0, $h)
+  `(tactic| frecipe cpcStepNodeLoadR ($nr) ($hm) <;> frecipe cpcGuardFR ($hret0) $h:ident)
 
 /-- Unified 16-byte `CpcStepHdr` field loader. -/
 scoped fc_recipe! cpcStepStepHdrR (sh hm) := "
@@ -2212,10 +2221,10 @@ scoped fc_recipe! cpcStepStepHdrR (sh hm) := "
   | refine wp_load_bytes_off 12 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
       (by rw [CpcStepHdr.toBytes_length $sh]; decide)
       (by rw [CpcStepHdr.toBytes_length $sh]; decide) (CpcStepHdr.slice_n_arg $sh) ?_"
-scoped macro "cpc_step_step_hdr" sh:fcRecipeArg hm:term : tactic =>
+scoped macro "step_sh_cc" sh:fcRecipeArg hm:term : tactic =>
   `(tactic| frecipe cpcStepStepHdrR $sh ($hm))
-scoped macro "step_sh_cc" sh:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_step_hdr $sh $hm)
-scoped macro "step_sh_bb" sh:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_step_hdr $sh $hm)
+scoped macro "step_sh_bb" sh:fcRecipeArg hm:term : tactic =>
+  `(tactic| frecipe cpcStepStepHdrR $sh ($hm))
 
 /-- Unified 64-byte `CpcProbHdr` loader covering all 16 `u32` fields (`0..60`). -/
 scoped fc_recipe! cpcStepProbHdrR (ph hm) := "
@@ -2252,12 +2261,12 @@ scoped fc_recipe! cpcStepProbHdrR (ph hm) := "
       (by decide) (CpcProbHdr.slice_reserved2 $ph) ?_
   | refine wp_load_hdr64_u32 60 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
       (by decide) (CpcProbHdr.slice_reserved3 $ph) ?_"
-scoped macro "cpc_step_prob_hdr" ph:fcRecipeArg hm:term : tactic =>
+scoped macro "step_ph_cc" ph:fcRecipeArg hm:term : tactic =>
   `(tactic| frecipe cpcStepProbHdrR $ph ($hm))
-scoped macro "step_ph_cc" ph:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
-scoped macro "step_ph_bb" ph:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
+scoped macro "step_ph_bb" ph:fcRecipeArg hm:term : tactic =>
+  `(tactic| frecipe cpcStepProbHdrR $ph ($hm))
 scoped macro "step_prob_hdr6_ext" ph:fcRecipeArg hm:term : tactic =>
-  `(tactic| cpc_step_prob_hdr $ph $hm)
+  `(tactic| frecipe cpcStepProbHdrR $ph ($hm))
 
 /-- Unified 64-byte `CpcCertHdr` loader covering all 16 `u32` fields (`0..60`). -/
 scoped fc_recipe! cpcStepCertHdrR (ch hm) := "
@@ -2294,12 +2303,12 @@ scoped fc_recipe! cpcStepCertHdrR (ch hm) := "
       (by decide) (CpcCertHdr.slice_reserved2 $ch) ?_
   | refine wp_load_hdr64_u32 60 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
       (by decide) (CpcCertHdr.slice_reserved3 $ch) ?_"
-scoped macro "cpc_step_cert_hdr" ch:fcRecipeArg hm:term : tactic =>
+scoped macro "step_ch_cc" ch:fcRecipeArg hm:term : tactic =>
   `(tactic| frecipe cpcStepCertHdrR $ch ($hm))
-scoped macro "step_ch_cc" ch:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
-scoped macro "step_ch_bb" ch:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
+scoped macro "step_ch_bb" ch:fcRecipeArg hm:term : tactic =>
+  `(tactic| frecipe cpcStepCertHdrR $ch ($hm))
 scoped macro "step_cert_hdr5_ext" ch:fcRecipeArg hm:term : tactic =>
-  `(tactic| cpc_step_cert_hdr $ch $hm)
+  `(tactic| frecipe cpcStepCertHdrR $ch ($hm))
 
 /-- Unified 128-byte `CpcState` field loader & mutator covering all 21 fields (`0..124`). -/
 scoped fc_recipe! cpcStepStateLoadR (hm) := "
@@ -2341,61 +2350,19 @@ scoped fc_recipe! cpcStepStateLoadR (hm) := "
       (CpcState.slice_cur_depth _) ?_
   | refine wp_load_state_u32 124 $hm (congrArg (_ + ·) rfl) (by decide)
       (CpcState.slice_mark_epoch _) ?_"
-scoped macro "cpc_step_state_load" hm:term : tactic => `(tactic| frecipe cpcStepStateLoadR ($hm))
-scoped macro "step_st_arr" hm:term : tactic => `(tactic| cpc_step_state_load $hm)
-scoped macro "step_st_cc" hm:term : tactic => `(tactic| cpc_step_state_load $hm)
-scoped macro "step_st_bb" hm:term : tactic => `(tactic| cpc_step_state_load $hm)
+scoped fc_recipe! cpcStepStateU64R (off hmSt sl) := "
+  (try c0_hstraight) <;>
+    refine wp_load_state_u64 $off $hmSt (congrArg (_ + ·) rfl) (by decide) $sl ?_"
+scoped fc_recipe! cpcStepStateU32R (off hmSt sl) := "
+  (try c0_hstraight) <;>
+    refine wp_load_state_u32 $off $hmSt (congrArg (_ + ·) rfl) (by decide) $sl ?_"
+scoped macro "step_st_arr" hm:term : tactic => `(tactic| frecipe cpcStepStateLoadR ($hm))
+scoped macro "step_st_cc" hm:term : tactic => `(tactic| frecipe cpcStepStateLoadR ($hm))
+scoped macro "step_st_bb" hm:term : tactic => `(tactic| frecipe cpcStepStateLoadR ($hm))
 scoped macro "step_state_u64" off:num "," hmSt:ident "," sl:term : tactic =>
-  `(tactic| c0_refine wp_load_state_u64 $off $hmSt (congrArg (_ + ·) rfl) (by decide) $sl ?_)
+  `(tactic| frecipe cpcStepStateU64R $off:num $hmSt:ident ($sl))
 scoped macro "step_state_u32" off:num "," hmSt:ident "," sl:term : tactic =>
-  `(tactic| c0_refine wp_load_state_u32 $off $hmSt (congrArg (_ + ·) rfl) (by decide) $sl ?_)
-
-scoped fc_recipe! cpcStepStateStoreR (m hm) := "
-  (first
-  | refine wp_store_state_0 $hm rfl ?_
-  | refine wp_store_state_u64 8 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_in0_len_toBytes _ _) ?_
-  | refine wp_store_state_u64 16 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_cert_ptr_toBytes _ _) ?_
-  | refine wp_store_state_u64 24 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_cert_len_toBytes _ _) ?_
-  | refine wp_store_state_u64 32 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_work_ptr_toBytes _ _) ?_
-  | refine wp_store_state_u64 40 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_work_len_toBytes _ _) ?_
-  | refine wp_store_state_u64 48 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_fact_off_toBytes _ _) ?_
-  | refine wp_store_state_u64 56 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_scope_off_toBytes _ _) ?_
-  | refine wp_store_state_u64 64 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_mark_off_toBytes _ _) ?_
-  | refine wp_store_state_u64 72 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_scratch_off_toBytes _ _) ?_
-  | refine wp_store_state_u64 80 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_scratch_top_toBytes _ _) ?_
-  | refine wp_store_state_u32 88 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_n_sorts_toBytes _ _) ?_
-  | refine wp_store_state_u32 92 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_n_syms_toBytes _ _) ?_
-  | refine wp_store_state_u32 96 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_n_nodes_toBytes _ _) ?_
-  | refine wp_store_state_u32 100 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_total_sorts_toBytes _ _) ?_
-  | refine wp_store_state_u32 104 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_total_syms_toBytes _ _) ?_
-  | refine wp_store_state_u32 108 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_total_nodes_toBytes _ _) ?_
-  | refine wp_store_state_u32 112 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_n_steps_toBytes _ _) ?_
-  | refine wp_store_state_u32 116 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_max_depth_toBytes _ _) ?_
-  | refine wp_store_state_u32 120 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_cur_depth_toBytes _ _) ?_
-  | refine wp_store_state_u32 124 $hm (congrArg (_ + ·) rfl) (by decide)
-      (CpcState.set_mark_epoch_toBytes _ _) ?_)
-  clear $hm $m; intro $m $hm"
-scoped macro "cpc_step_state_store" m:fcRecipeArg hm:fcRecipeArg : tactic =>
-  `(tactic| frecipe cpcStepStateStoreR $m $hm)
+  `(tactic| frecipe cpcStepStateU32R $off:num $hmSt:ident ($sl))
 end CpcWpKit
 
 end

@@ -34,8 +34,6 @@ local notation "b64" => BitVec.ofNat 64
 local notation "B64" => BitVec 64
 local notation "Bytes" => List UInt8
 local notation "MPred" => Mem 64 → Prop
-local macro "EA(" bs:term ", " p:term ")" : term => `(Eq (($bs).At ($p)))
-local macro "co" : tactic => `(tactic| (clearexcept; omega))
 /-! ## 3. HARE-STD-3 Composed Hare + Verified Crypto Bridge & `ModuleOk.linkExits` Suite -/
 open LeanQbe.T.Examples.Crypto.Sha256 (H0 State.toLEBytes_length compressBytes padMessage
   chunkBlocks u64ToBEBytes sha256 sha256Digest wordToLEBytes)
@@ -225,8 +223,8 @@ private theorem vg0 {s a fs} {vs : Frontend.Hare.ValStruct ((s, a) :: fs)} :
     ValStruct.get vs Member.here = vs.1 := rfl
 private theorem vgS {x s t fs} {vs : Frontend.Hare.ValStruct ((s, t) :: fs)}
     (m : Member x fs) : ValStruct.get vs (Member.there m) = ValStruct.get vs.2 m := rfl
-local macro "unslice" : tactic =>
-  `(tactic| (dsimp only [sliceMems, List.map, applySlices]; repeat (first | erw [vgS] | erw [vg0])))
+local fc_recipe! unslice :=
+  "dsimp only [sliceMems, List.map, applySlices]; repeat (first | erw [vgS] | erw [vg0])"
 private theorem zero64_copy_set128 (tail : Bytes) (ht : tail.length < 64) :
     ((tail ++ List.replicate (64 - tail.length) 0).set tail.length 128) =
       tail ++ [128] ++ List.replicate (63 - tail.length) 0 := by
@@ -526,31 +524,34 @@ private def sha256CoreSpec : FnSpec shaCoreSig hareCryptoRes :=
           EA(work', work.dataAddr) ⋆ R) m' → Q retOkVal m')
         (if workBs.length < 192 then some errSmallBuf else if out0.length < 32 then some
           errSmallBuf else if 2305843009213693951 < msgBs.length then some errMsgTooLong else none)
-local macro "hvmem" : tactic => `(tactic| repeat (first
-  | exact List.Mem.head _ | refine List.Mem.tail _ ?_ | assumption))
-local macro "hwf" : tactic => `(tactic| (repeat (first
-  | exact .const (t := .void) () | exact .const _ | exact .var (by hvmem)
-  | refine withReqSlices_wf _ _ _ _ (by hvmem) _ _ (fun _ _ => ?_)
-  | refine hareForLoop_wf (by hvmem) _ _ (fun _ _ _ _ _ _ => ?_)
-  | exact hareZeroExpr_wf (by hvmem) (by hvmem)
-  | exact hareCopyExpr_wf (by hvmem) (by hvmem) (by hvmem) (by hvmem) (by hvmem)
-  | exact hareLe32ToBe4Expr_wf (by hvmem) (by hvmem)
-  | exact hareWriteU64BEExpr_wf (by hvmem) (by hvmem) (by hvmem)
-  | exact hareStoreConstExpr_wf (by hvmem) _ _
-  | exact sha256CompressBlockExpr_wf (by hvmem) (by hvmem) (by hvmem) (by hvmem) (by hvmem)
-  | exact retOk_wf | exact retErr_wf _ | refine .let_ ?_ (fun _ _ => ?_) | refine .if_ ?_ ?_ ?_
-  | refine .sliceLen ?_ | refine .sliceData ?_ | refine .sliceIndex ?_ ?_
-  | refine .sliceStore ?_ ?_ ?_ | refine .subslice ?_ ?_ ?_ | refine .deref ?_ | refine .ret ?_
-  | refine .binop _ ?_ ?_ | refine .cast _ ?_ | refine Frontend.Hare.Expr.tryProp_wf _ ?_
-  | refine .cons ?_ ?_ | exact .nil | intro _ | refine .call (by hvmem) ?_
-  | refine .defer_ (by exact hareZeroExpr_noRet _ _) (by exact hareZeroExpr_noRet _ _) ?_ ?_)))
+local fc_recipe! hvmem :=
+  "repeat (first | exact List.Mem.head _ | refine List.Mem.tail _ ?_ | assumption)"
+local fc_recipe! hwf := "
+  repeat (first
+    | exact .const (t := .void) () | exact .const _ | exact .var (by frecipe hvmem)
+    | refine withReqSlices_wf _ _ _ _ (by frecipe hvmem) _ _ (fun _ _ => ?_)
+    | refine hareForLoop_wf (by frecipe hvmem) _ _ (fun _ _ _ _ _ _ => ?_)
+    | exact hareZeroExpr_wf (by frecipe hvmem) (by frecipe hvmem)
+    | exact hareCopyExpr_wf (by frecipe hvmem) (by frecipe hvmem) (by frecipe hvmem)
+        (by frecipe hvmem) (by frecipe hvmem)
+    | exact hareLe32ToBe4Expr_wf (by frecipe hvmem) (by frecipe hvmem)
+    | exact hareWriteU64BEExpr_wf (by frecipe hvmem) (by frecipe hvmem) (by frecipe hvmem)
+    | exact hareStoreConstExpr_wf (by frecipe hvmem) _ _
+    | exact sha256CompressBlockExpr_wf (by frecipe hvmem) (by frecipe hvmem) (by frecipe hvmem)
+        (by frecipe hvmem) (by frecipe hvmem)
+    | exact retOk_wf | exact retErr_wf _ | refine .let_ ?_ (fun _ _ => ?_) | refine .if_ ?_ ?_ ?_
+    | refine .sliceLen ?_ | refine .sliceData ?_ | refine .sliceIndex ?_ ?_
+    | refine .sliceStore ?_ ?_ ?_ | refine .subslice ?_ ?_ ?_ | refine .deref ?_ | refine .ret ?_
+    | refine .binop _ ?_ ?_ | refine .cast _ ?_ | refine Frontend.Hare.Expr.tryProp_wf _ ?_
+    | refine .cons ?_ ?_ | exact .nil | intro _ | refine .call (by frecipe hvmem) ?_
+    | refine .defer_ (by exact hareZeroExpr_noRet _ _) (by exact hareZeroExpr_noRet _ _) ?_ ?_)"
 private theorem sha256CoreExpr_wf {V₁ V₂ L₁ L₂ F₁ F₂} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂}
     {Gf : FnCtx F₁ F₂} {c₁ : F₁ sha256CompressDecl.as sha256CompressDecl.r} {c₂ : F₂
     sha256CompressDecl.as sha256CompressDecl.r} {o₁ m₁ w₁ : V₁ (.slice .u8)} {o₂ m₂ w₂ : V₂ (.slice
     .u8)} (hc : ⟨(sha256CompressDecl.as, sha256CompressDecl.r), c₁, c₂⟩ ∈ Gf) (ho : ⟨.slice .u8,
     (o₁, o₂)⟩ ∈ Gv) (hm : ⟨.slice .u8, (m₁, m₂)⟩ ∈ Gv) (hw : ⟨.slice .u8, (w₁, w₂)⟩ ∈ Gv) : HWf
     Gv Gl Gf (sha256CoreExpr c₁ o₁ m₁ w₁) (sha256CoreExpr c₂ o₂ m₂ w₂) := by
-  dsimp only [sha256CoreExpr, sha256TailExpr]; hwf
+  dsimp only [sha256CoreExpr, sha256TailExpr]; frecipe hwf
 private theorem mul64_bv64 (k : Nat) (hk : 64 * k + 64 < 2 ^ 64) :
     (b64 k * 64#64).toNat = 64 * k ∧ (b64 k * 64#64 + 64#64).toNat = 64 * k + 64 :=
   have h1 : (b64 k * 64#64).toNat = 64 * k := by
@@ -817,7 +818,7 @@ private theorem mkSha256Body_wf {V₁ V₂ L₁ L₂ F₁ F₂} (exactOut : Bool
     {s₂ : F₂ shaCoreSig hareCryptoRes} {p₁ : V₁ (sha256ReqTy).ptr} {p₂ : V₂ (sha256ReqTy).ptr}
     (hs : ⟨(shaCoreSig, hareCryptoRes), s₁, s₂⟩ ∈ Gf) (hp : ⟨(sha256ReqTy).ptr, (p₁, p₂)⟩ ∈ Gv) :
     HWf Gv Gl Gf (mkSha256Body exactOut s₁ p₁) (mkSha256Body exactOut s₂ p₂) := by
-  cases exactOut <;> dsimp only [mkSha256Body] <;> hwf
+  cases exactOut <;> dsimp only [mkSha256Body] <;> frecipe hwf
 private theorem mkSha256_wp (exactOut : Bool) : ∀ args m Q A, sha256SliceSpec exactOut args m Q A →
     HWp(hareCryptoRes) [] Q Q A (mkSha256Body exactOut sha256CoreSpec args.1) m := by
   rintro ⟨p, ⟨⟩⟩ m Q A ⟨vs, out0, msgBs, workBs, R, hov, hmv, hmnw, hwv, hwnw, hm, hQ⟩
@@ -825,7 +826,7 @@ private theorem mkSha256_wp (exactOut : Bool) : ∀ args m Q A, sha256SliceSpec 
   refine withReqSlices_wp hareCryptoRes hareCryptoRes "sha256_req"
     ["out", "msg", "work"] (p := p) (vs := vs) (m := m) (R := EA(out0, vs.1.dataAddr) ⋆
       EA(msgBs, vs.2.1.dataAddr) ⋆ EA(workBs, vs.2.2.1.dataAddr) ⋆ R) (by fperm hm) _ ?_
-  unslice
+  frecipe unslice
   have doCall : ¬ (exactOut = true ∧ out0.length ≠ 32) → HWp(hareCryptoRes) [] Q Q A (.call
     sha256CoreSpec (.cons (.var vs.1) (.cons (.var vs.2.1) (.cons (.var vs.2.2.1) .nil)))) m := by
     intro hEx; dsimp only [Frontend.Hare.Expr.Wp, ExprList.Wp]
@@ -886,7 +887,7 @@ private theorem mkEdBytesBody_wf {V₁ V₂ L₁ L₂ F₁ F₂} (isPub : Bool) 
     V₁ (edReqTy).ptr} {p₂ : V₂ (edReqTy).ptr} (hf : ⟨(edBytesSig, .size), f₁, f₂⟩ ∈ Gf)
     (hp : ⟨(edReqTy).ptr, (p₁, p₂)⟩ ∈ Gv) :
     HWf Gv Gl Gf (mkEdBytesBody isPub f₁ p₁) (mkEdBytesBody isPub f₂ p₂) := by
-  dsimp only [mkEdBytesBody]; hwf
+  dsimp only [mkEdBytesBody]; frecipe hwf
 private theorem mkEdBytes_wp (isPub : Bool) : ∀ args m Q A, edBytesSliceSpec isPub args m Q A →
     HWp(hareCryptoRes) [] Q Q A (mkEdBytesBody isPub (if isPub then edDerivePubkeyHSpec else
       edScalarReduceHSpec) args.1) m := by
@@ -894,7 +895,7 @@ private theorem mkEdBytes_wp (isPub : Bool) : ∀ args m Q A, edBytesSliceSpec i
   dsimp only [edSA] at hm hQ; dsimp only [mkEdBytesBody]
   refine withReqSlices_wp hareCryptoRes hareCryptoRes "ed_req" ["out", "in"] (p := p) (vs := vs)
     (m := m) (R := EA(out0, vs.1.dataAddr) ⋆ EA(in0Bs, vs.2.1.dataAddr) ⋆ R) (by fperm hm) _ ?_
-  unslice
+  frecipe unslice
   refine hare_slice_ne_err errInvalidLen _ hiv (fun hne => by
       have hq := hQ m out0; simp only [errOr, hne, true_or, ↓reduceIte] at hq; exact hq)
     (fun hin => ?_) (by cases isPub <;> decide)
@@ -950,7 +951,7 @@ private theorem harePoly1305Body_wf {V₁ V₂ L₁ L₂ F₁ F₂} {Gv : VarCtx
     poly1305Decl.r} {p₁ p₂ : _} (hp : ⟨(polyReqTy).ptr, (p₁, p₂)⟩ ∈ Gv)
     (hpf : ⟨(poly1305Decl.as, poly1305Decl.r), pf₁, pf₂⟩ ∈ Gf) :
     HWf Gv Gl Gf (harePoly1305Body pf₁ p₁) (harePoly1305Body pf₂ p₂) := by
-  dsimp only [harePoly1305Body]; hwf
+  dsimp only [harePoly1305Body]; frecipe hwf
 private theorem hare_wipe_prefix0 {sub work : HVal (.slice .u8)} {k : Nat} {zBs workBs : Bytes}
     {R : MPred} {rv : HVal hareCryptoRes} {Q : HPost hareCryptoRes} {A : HAbortPost} {m : Mem 64}
     (hwv : SliceValid work workBs.length) (hsubv : SliceValid sub k) (hzL : zBs.length = k)
@@ -978,7 +979,7 @@ private theorem harePoly1305_wp : ∀ args m Q A, poly1305SliceSpec args m Q A �
     ["tag", "key", "msg", "work"] (p := p) (vs := vs) (m := m) (R := EA(tag0, vs.1.dataAddr) ⋆
       EA(keyBs, vs.2.1.dataAddr) ⋆ EA(msgBs, vs.2.2.1.dataAddr) ⋆
       EA(workBs, vs.2.2.2.1.dataAddr) ⋆ R) (by fperm hm) _ ?_
-  unslice
+  frecipe unslice
   refine hare_slice_lt_err errSmallBuf _ hwv (fun h => by
     have hq := hQ m tag0 workBs; simp only [errOr, h, ↓reduceIte] at hq; exact hq) fun hw => ?_
   refine hare_slice_ne_err errInvalidLen _ htv (fun hne => by
@@ -1097,7 +1098,7 @@ private theorem aeadCoreExpr_wf {V₁ V₂ L₁ L₂ F₁ F₂} (isSeal : Bool) 
     (hd : ⟨.slice .u8, (data₁, data₂)⟩ ∈ Gv) (hw : ⟨.slice .u8, (work₁, work₂)⟩ ∈ Gv) : HWf Gv Gl
     Gf (aeadCoreExpr isSeal af₁ kn₁ out₁ aad₁ data₁ work₁) (aeadCoreExpr isSeal af₂ kn₂ out₂ aad₂
     data₂ work₂) := by
-  cases isSeal <;> dsimp only [aeadCoreExpr, aeadTailExpr] <;> hwf
+  cases isSeal <;> dsimp only [aeadCoreExpr, aeadTailExpr] <;> frecipe hwf
 private theorem aeadCore_fin_wp (isSeal : Bool) {out ows work : HVal (.slice .u8)}
     {Q : HPost hareCryptoRes} {A : HAbortPost} {kn0 out0 aadBs dataBs workBs : Bytes} {R : MPred}
     {ptLen oNeedN wNeedN padN : Nat} {rc : B64} {m1 : Mem 64}
@@ -1428,7 +1429,7 @@ private theorem aeadOrSeedTail_wf {V₁ V₂ L₁ L₂ F₁ F₂} {Gv : VarCtx V
     HWf Gv Gl Gf (aeadOrSeedTail sc?₁ ac₁ o₁ k₁ n₁ a₁ d₁ w₁)
       (aeadOrSeedTail sc?₂ ac₂ o₂ k₂ n₂ a₂ d₂ w₂) := by
   rcases hsc with ⟨rfl, rfl⟩ | ⟨_, _, rfl, rfl, hs⟩ <;>
-    dsimp only [aeadOrSeedTail, Option.isSome] <;> hwf
+    dsimp only [aeadOrSeedTail, Option.isSome] <;> frecipe hwf
 private theorem mkAeadOrSeedBody_wf {V₁ V₂ L₁ L₂ F₁ F₂} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂}
     {Gf : FnCtx F₁ F₂} (sc?₁ : Option (F₁ shaCoreSig hareCryptoRes))
     (sc?₂ : Option (F₂ shaCoreSig hareCryptoRes)) {ac₁ : F₁ aeadCoreSig hareCryptoRes}
@@ -1441,13 +1442,13 @@ private theorem mkAeadOrSeedBody_wf {V₁ V₂ L₁ L₂ F₁ F₂} {Gv : VarCtx
   dsimp only [mkAeadOrSeedBody]
   refine withReqSlices_wf _ _ _ _ hp _ _ (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_)
   rcases hsc with ⟨rfl, rfl⟩ | ⟨s₁, s₂, rfl, rfl, hmem⟩
-  · refine .if_ (.binop _ (.sliceLen (.var (by hvmem))) (.const _)) (retErr_wf _) (.if_ (.binop _
-      (.sliceLen (.var (by hvmem))) (.const _)) (retErr_wf _) ?_)
-    exact aeadOrSeedTail_wf (Or.inl ⟨rfl, rfl⟩) hac (by hvmem) (by hvmem) (by hvmem) (by hvmem)
-      (by hvmem) (by hvmem)
-  · refine .if_ (.binop _ (.sliceLen (.var (by hvmem))) (.const _)) (retErr_wf _) ?_
-    exact aeadOrSeedTail_wf (Or.inr ⟨s₁, s₂, rfl, rfl, hmem⟩) hac (by hvmem) (by hvmem) (by hvmem)
-      (by hvmem) (by hvmem) (by hvmem)
+  · refine .if_ (.binop _ (.sliceLen (.var (by frecipe hvmem))) (.const _)) (retErr_wf _)
+      (.if_ (.binop _ (.sliceLen (.var (by frecipe hvmem))) (.const _)) (retErr_wf _) ?_)
+    exact aeadOrSeedTail_wf (Or.inl ⟨rfl, rfl⟩) hac (by frecipe hvmem) (by frecipe hvmem)
+      (by frecipe hvmem) (by frecipe hvmem) (by frecipe hvmem) (by frecipe hvmem)
+  · refine .if_ (.binop _ (.sliceLen (.var (by frecipe hvmem))) (.const _)) (retErr_wf _) ?_
+    exact aeadOrSeedTail_wf (Or.inr ⟨s₁, s₂, rfl, rfl, hmem⟩) hac (by frecipe hvmem)
+      (by frecipe hvmem) (by frecipe hvmem) (by frecipe hvmem) (by frecipe hvmem) (by frecipe hvmem)
 private theorem aead_wrep_seed (n : Nat) (xs : Bytes) :
     List.replicate 44 0 ++ (List.replicate n 0 ++ (List.replicate 192 0 ++ xs.drop 236).drop n) =
       List.replicate (max 236 (44 + n)) 0 ++ xs.drop (max 236 (44 + n)) := by
@@ -1674,7 +1675,7 @@ private theorem mkAeadOrSeed_wp (isSeed isSeal : Bool) : ∀ args m Q A,
       vs.1.dataAddr) ⋆ EA(keyBs, vs.2.1.dataAddr) ⋆ EA(nonceBs, vs.2.2.1.dataAddr) ⋆
       EA(aadBs, vs.2.2.2.1.dataAddr) ⋆ EA(dataBs, vs.2.2.2.2.1.dataAddr) ⋆
       EA(workBs, vs.2.2.2.2.2.1.dataAddr) ⋆ R) (by fperm hm) _ ?_
-  unslice
+  frecipe unslice
   refine hare_slice_ne_err errInvalidLen _ hnv (fun hne => by
     have hq := hQ; simp only [errOr, hne, ↓reduceIte] at hq; exact hq) fun hnon => ?_
   have doWork : (!isSeed = true → keyBs.length = 32) → HWp(hareCryptoRes) [] Q Q A
@@ -1740,8 +1741,9 @@ private theorem mkAeadOrSeed_wp (isSeed isSeal : Bool) : ∀ args m Q A,
       simp only [errOr, hnon, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Bool.not_false,
         Bool.true_and, hne] at hq; exact hq) fun hk => doWork (fun _ => hk)
   · dsimp only; exact doWork (fun h => absurd h Bool.false_ne_true)
-local macro "gfmem" : tactic => `(tactic| ((try dsimp only [Tup.zip]); repeat
-  (first | exact List.mem_cons_self | refine List.mem_cons_of_mem _ ?_)))
+local fc_recipe! gfmem := "
+  (try dsimp only [Tup.zip])
+  repeat (first | exact List.mem_cons_self | refine List.mem_cons_of_mem _ ?_)"
 @[expose] public def sha256Exts : List ExtDecl := [sha256CompressDecl]
 @[expose] public def chachaExts : List ExtDecl := [poly1305Decl, aeadSealDecl, aeadOpenDecl]
 @[expose] public def edExts : List ExtDecl := [edDerivePubkeyDecl, edScalarReduceDecl]
@@ -1794,37 +1796,46 @@ public def hareEd25519Mod : HareExtModule edExts [hsig edReqTy, hsig edReqTy] wh
     .letFn (as := [(edReqTy).ptr]) "hare_ed25519_pubkey" (fun (p, ()) => mkEdBytesBody true fPub p)
       fun pk => .letFn (as := [(edReqTy).ptr]) "hare_ed25519_scalar_reduce" (fun (p, ()) =>
       mkEdBytesBody false fRed p) fun sr => .export_ (s1, s2, fp, aS, aO, ss, so, pk, sr, ())
-local macro "wf1" t:term : tactic => `(tactic| refine .letFn _ (fun xs₁ xs₂ => by
-  rcases xs₁ with ⟨_, ⟨⟩⟩; rcases xs₂ with ⟨_, ⟨⟩⟩; refine $t ?_ ?_ <;> gfmem) fun _ _ => ?_)
-local macro "wf3" t:term : tactic => `(tactic| refine .letFn _ (fun xs₁ xs₂ => by
-  rcases xs₁ with ⟨_, _, _, ⟨⟩⟩; rcases xs₂ with ⟨_, _, _, ⟨⟩⟩
-  refine $t ?_ ?_ ?_ ?_ <;> gfmem) fun _ _ => ?_)
-local macro "wf5" t:term : tactic => `(tactic| refine .letFn _ (fun xs₁ xs₂ => by
-  rcases xs₁ with ⟨_, _, _, _, _, ⟨⟩⟩; rcases xs₂ with ⟨_, _, _, _, _, ⟨⟩⟩
-  refine $t ?_ ?_ ?_ ?_ ?_ ?_ <;> gfmem) fun _ _ => ?_)
+local fc_recipe! wf1 (t) := "
+  refine .letFn _ (fun xs₁ xs₂ => by
+    rcases xs₁ with ⟨_, ⟨⟩⟩; rcases xs₂ with ⟨_, ⟨⟩⟩; refine $t ?_ ?_ <;> frecipe gfmem)
+    fun _ _ => ?_"
+local fc_recipe! wf3 (t) := "
+  refine .letFn _ (fun xs₁ xs₂ => by
+    rcases xs₁ with ⟨_, _, _, ⟨⟩⟩; rcases xs₂ with ⟨_, _, _, ⟨⟩⟩
+    refine $t ?_ ?_ ?_ ?_ <;> frecipe gfmem) fun _ _ => ?_"
+local fc_recipe! wf5 (t) := "
+  refine .letFn _ (fun xs₁ xs₂ => by
+    rcases xs₁ with ⟨_, _, _, _, _, ⟨⟩⟩; rcases xs₂ with ⟨_, _, _, _, _, ⟨⟩⟩
+    refine $t ?_ ?_ ?_ ?_ ?_ ?_ <;> frecipe gfmem) fun _ _ => ?_"
 private theorem trC {α : Type} {f g : α → Type} {R : (a : α) → f a → g a → Prop} {a : α}
     {as : List α} {xs : Tup f (a :: as)} {ys : Tup g (a :: as)} (h : R a xs.1 ys.1)
     (hr : TRel R xs.2 ys.2) : TRel R xs ys := TRel.cons h hr
-local macro "gfcons" : tactic =>
-  `(tactic| (refine .export_ ?_; repeat (first | exact .nil | refine trC (by gfmem) ?_)))
+local fc_recipe! gfcons :=
+  "refine .export_ ?_; repeat (first | exact .nil | refine trC (by frecipe gfmem) ?_)"
 private theorem hareSha256Mod_wf : hareSha256Mod.Wf := by
-  intro _ _ _ _ _ _ _ _; wf3 sha256CoreExpr_wf; wf1 (mkSha256Body_wf true); gfcons
+  intro _ _ _ _ _ _ _ _
+  frecipe wf3 sha256CoreExpr_wf; frecipe wf1 (mkSha256Body_wf true); frecipe gfcons
 private theorem hareChaChaMod_wf : hareChaChaMod.Wf := by
   intro _ _ _ _ _ _ _ _
-  wf5 (aeadCoreExpr_wf true); wf5 (aeadCoreExpr_wf false); wf1 harePoly1305Body_wf
-  wf1 (mkAeadOrSeedBody_wf none none (Or.inl ⟨rfl, rfl⟩))
-  wf1 (mkAeadOrSeedBody_wf none none (Or.inl ⟨rfl, rfl⟩)); gfcons
+  frecipe wf5 (aeadCoreExpr_wf true); frecipe wf5 (aeadCoreExpr_wf false)
+  frecipe wf1 harePoly1305Body_wf
+  frecipe wf1 (mkAeadOrSeedBody_wf none none (Or.inl ⟨rfl, rfl⟩))
+  frecipe wf1 (mkAeadOrSeedBody_wf none none (Or.inl ⟨rfl, rfl⟩)); frecipe gfcons
 private theorem hareEd25519Mod_wf : hareEd25519Mod.Wf := by
-  intro _ _ _ _ _ _ _ _; wf1 (mkEdBytesBody_wf true); wf1 (mkEdBytesBody_wf false); gfcons
+  intro _ _ _ _ _ _ _ _
+  frecipe wf1 (mkEdBytesBody_wf true); frecipe wf1 (mkEdBytesBody_wf false); frecipe gfcons
 private theorem hareCryptoSuiteMod_wf : hareCryptoSuiteMod.Wf := by
   rintro _ _ _ _ _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩ ⟨_, _, _, _, _, _, ⟨⟩⟩
-  wf3 sha256CoreExpr_wf; wf5 (aeadCoreExpr_wf true); wf5 (aeadCoreExpr_wf false)
-  wf1 (mkSha256Body_wf true); wf1 (mkSha256Body_wf false); wf1 harePoly1305Body_wf
-  wf1 (mkAeadOrSeedBody_wf none none (Or.inl ⟨rfl, rfl⟩))
-  wf1 (mkAeadOrSeedBody_wf none none (Or.inl ⟨rfl, rfl⟩))
-  wf1 (mkAeadOrSeedBody_wf (some _) (some _) (Or.inr ⟨_, _, rfl, rfl, by gfmem⟩))
-  wf1 (mkAeadOrSeedBody_wf (some _) (some _) (Or.inr ⟨_, _, rfl, rfl, by gfmem⟩))
-  wf1 (mkEdBytesBody_wf true); wf1 (mkEdBytesBody_wf false); gfcons
+  frecipe wf3 sha256CoreExpr_wf; frecipe wf5 (aeadCoreExpr_wf true)
+  frecipe wf5 (aeadCoreExpr_wf false)
+  frecipe wf1 (mkSha256Body_wf true); frecipe wf1 (mkSha256Body_wf false)
+  frecipe wf1 harePoly1305Body_wf
+  frecipe wf1 (mkAeadOrSeedBody_wf none none (Or.inl ⟨rfl, rfl⟩))
+  frecipe wf1 (mkAeadOrSeedBody_wf none none (Or.inl ⟨rfl, rfl⟩))
+  frecipe wf1 (mkAeadOrSeedBody_wf (some _) (some _) (Or.inr ⟨_, _, rfl, rfl, by frecipe gfmem⟩))
+  frecipe wf1 (mkAeadOrSeedBody_wf (some _) (some _) (Or.inr ⟨_, _, rfl, rfl, by frecipe gfmem⟩))
+  frecipe wf1 (mkEdBytesBody_wf true); frecipe wf1 (mkEdBytesBody_wf false); frecipe gfcons
 public def hareSha256Fs : List AnyHareSpec :=
   [⟨"hare_sha256_core", shaCoreSig, hareCryptoRes, sha256CoreSpec⟩,
    ⟨"hare_sha256", [(sha256ReqTy).ptr], hareCryptoRes, sha256SliceSpec true⟩]

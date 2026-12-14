@@ -525,7 +525,9 @@ open LeanQbe.T.Frontend.Hare (HareTy IntTy BinOp UnOp CastOp HareCmp SliceVal No
   nullablePtrAddr evalIntCast evalShrExact shrWp unwind neverPost abortToXPost FnSpec FnOk HFn)
 open LeanQbe.T.Examples.Crypto.Sha256 (H0 State Word compressBytes chunkBlocks padMessage sha256
   sha256Digest u64ToBEBytes wordToBEBytes wordToLEBytes)
-local macro "co" : tactic => `(tactic| (clearexcept; omega))
+scoped fc_recipe! hcCoR := "clearexcept; omega"
+scoped macro "co" : tactic => `(tactic| frecipe hcCoR)
+scoped macro "EA(" bs:term ", " p:term ")" : term => `(Eq (($bs).At ($p)))
 
 /-! ### 5A. Shared Separation Helpers, Slice Structs, Loop Builders & External Specs -/
 public abbrev HExpr := Frontend.Hare.Expr
@@ -887,13 +889,14 @@ public theorem hareZeroExpr_wp {ret} {s : SliceVal} {n : BitVec 64} {bs : List U
   hareForLoop len fun iv =>
     .let_ (.sliceIndex (.var src) (.binop (.add .size) (.var sOff) (.var iv))) fun b =>
       .sliceStore (.var dst) (.binop (.add .size) (.var dOff) (.var iv)) (.var b)
-local macro "hvmem" : tactic => `(tactic| repeat (first
-  | assumption | exact List.mem_cons_self | refine List.mem_cons_of_mem _ ?_))
-local macro "hare_wf" : tactic => `(tactic| (repeat (first
-  | exact .const (t := .void) () | exact .const _ | exact .var (by hvmem)
-  | refine hareForLoop_wf (by hvmem) _ _ (fun _ _ _ _ _ _ => ?_)
-  | refine .let_ ?_ (fun _ _ => ?_) | refine .sliceIndex ?_ ?_ | refine .sliceStore ?_ ?_ ?_
-  | refine .binop _ ?_ ?_ | refine .cast _ ?_)))
+local fc_recipe! hvmem :=
+  "repeat (first | assumption | exact List.mem_cons_self | refine List.mem_cons_of_mem _ ?_)"
+local fc_recipe! hare_wf := "
+  repeat (first
+    | exact .const (t := .void) () | exact .const _ | exact .var (by frecipe hvmem)
+    | refine hareForLoop_wf (by frecipe hvmem) _ _ (fun _ _ _ _ _ _ => ?_)
+    | refine .let_ ?_ (fun _ _ => ?_) | refine .sliceIndex ?_ ?_ | refine .sliceStore ?_ ?_ ?_
+    | refine .binop _ ?_ ?_ | refine .cast _ ?_)"
 public theorem hareCopyExpr_wf {V₁ V₂ L₁ L₂ F₁ F₂} {ret : HareTy} {Gv : VarCtx V₁ V₂}
     {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂} {dst₁ src₁ : V₁ (.slice .u8)}
     {dst₂ src₂ : V₂ (.slice .u8)} {dOff₁ sOff₁ len₁ : V₁ .size} {dOff₂ sOff₂ len₂ : V₂ .size}
@@ -902,7 +905,7 @@ public theorem hareCopyExpr_wf {V₁ V₂ L₁ L₂ F₁ F₂} {ret : HareTy} {G
     (hl : ⟨.size, (len₁, len₂)⟩ ∈ Gv) :
     Frontend.Hare.Expr.Wf Gv Gl Gf (hareCopyExpr (ret := ret) dst₁ src₁ dOff₁ sOff₁ len₁)
       (hareCopyExpr (ret := ret) dst₂ src₂ dOff₂ sOff₂ len₂) := by
-  dsimp only [hareCopyExpr]; hare_wf
+  dsimp only [hareCopyExpr]; frecipe hare_wf
 public theorem hareCopyExpr_wp {ret} {dst src : SliceVal} {dOff sOff len : BitVec 64}
     {dstBs srcBs : List UInt8} {R : Mem 64 → Prop} {ds : List DeferWp} {Q : HPost .void}
     {PR : HPost ret} {A : HAbortPost} {m : Mem 64} (hdv : SliceValid dst dstBs.length)
@@ -1000,7 +1003,8 @@ public theorem hareWriteU64BEExpr_wf {V₁ V₂ L₁ L₂ F₁ F₂} {ret : Hare
     {off₁ v₁ : V₁ .size} {off₂ v₂ : V₂ .size} (hd : ⟨.slice .u8, (dst₁, dst₂)⟩ ∈ Gv)
     (hoff : ⟨.size, (off₁, off₂)⟩ ∈ Gv) (hv : ⟨.size, (v₁, v₂)⟩ ∈ Gv) :
     Frontend.Hare.Expr.Wf Gv Gl Gf (hareWriteU64BEExpr (ret := ret) dst₁ off₁ v₁)
-      (hareWriteU64BEExpr (ret := ret) dst₂ off₂ v₂) := by dsimp only [hareWriteU64BEExpr]; hare_wf
+      (hareWriteU64BEExpr (ret := ret) dst₂ off₂ v₂) := by
+  dsimp only [hareWriteU64BEExpr]; frecipe hare_wf
 private theorem u64ToBEBytes_len (n : Nat) : (u64ToBEBytes n).length = 8 := rfl
 private theorem st_toLEBytes_len (st : State) : st.toLEBytes.length = 32 := rfl
 private theorem st_toBEBytes_len (st : State) : st.toBEBytes.length = 32 := rfl
@@ -1074,7 +1078,8 @@ public theorem hareLe32ToBe4Expr_wf {V₁ V₂ L₁ L₂ F₁ F₂} {ret : HareT
     {dst₂ src₂ : V₂ (.slice .u8)} (hd : ⟨.slice .u8, (dst₁, dst₂)⟩ ∈ Gv)
     (hs : ⟨.slice .u8, (src₁, src₂)⟩ ∈ Gv) :
     Frontend.Hare.Expr.Wf Gv Gl Gf (hareLe32ToBe4Expr (ret := ret) dst₁ src₁)
-      (hareLe32ToBe4Expr (ret := ret) dst₂ src₂) := by dsimp only [hareLe32ToBe4Expr]; hare_wf
+      (hareLe32ToBe4Expr (ret := ret) dst₂ src₂) := by
+  dsimp only [hareLe32ToBe4Expr]; frecipe hare_wf
 private theorem state_word_be_get (st : State) (k j : Nat) (hk : k < 8) (hj : j < 4) :
     st.toLEBytes[4 * k + (3 - j)]! = st.toBEBytes[4 * k + j]! := by
   have hk8 : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by co

@@ -918,43 +918,114 @@ syntax "eval_pat_simp" : tactic
 syntax "rare_bind" ident (colGt (ident <|> num))* : tactic
 syntax "rare_prep" ident (colGt (ident <|> num))* : tactic
 
+fc_recipe! kitTheoryWfR := "rare_theory_wf"
+fc_recipe! kitDsimpCoreR := "rare_kit_simp core"
+fc_recipe! kitDsimpOpsR := "rare_kit_simp pure"
+fc_recipe! kitDsimpAtR (h) := "rare_kit_simp at $h pure"
+fc_recipe! kitFinAtR (h) := "rare_kit_simp at $h opt_none; first | done | cases $h"
+fc_recipe! kitEvalPatTreeR := "rare_kit_simp dec tree"
+fc_recipe! kitEvalPatSimpCoreR := "rare_kit_simp pure; try delta dynHolds at *"
+fc_recipe! kitEvalPatSimpR :=
+  "rare_kit_simp dec tree; rare_kit_simp pure; try delta dynHolds at *"
+
+fc_recipe! kitBindOptR (si idx s x hEval) := "
+  generalize _hReg : SemInst.terms $si $idx = _rv at *
+  rcases _rv with _ | ⟨$s, $x⟩
+  focus (
+    exfalso
+    rare_kit_simp at $hEval opt
+    first | done | cases $hEval)"
+
+fc_recipe! kitReqSortIntR (s x hEval) := "
+  by_cases _hs : $s = SmtSort.int
+  rotate_left
+  focus (
+    exfalso
+    have _hsSymm : ¬ (SmtSort.int = $s) := fun _h => _hs _h.symm
+    rare_kit_simp at $hEval collapse
+      with [asIntDyn?_ne_int _hs, castDynVal?_diff _hs, castDynVal?_diff _hsSymm]
+    first | done | cases $hEval)
+  subst _hs
+  try dsimp only [Value] at $x"
+
+fc_recipe! kitReqSortR (tgt s x hEval) := "
+  by_cases _hs : $s = $tgt
+  rotate_left
+  focus (
+    exfalso
+    have _hsSymm : ¬ ($tgt = $s) := fun _h => _hs _h.symm
+    rare_kit_simp at $hEval collapse with [castDynVal?_diff _hs, castDynVal?_diff _hsSymm]
+    first | done | cases $hEval)
+  subst _hs
+  try dsimp only [Value] at $x"
+
+fc_recipe! kitBindBvFirstR (s w x hEval) := "
+  rcases smtSort_bv_or_nonBv $s with ⟨$w, _hbvEq⟩ | _hnonBv
+  rotate_left
+  focus (
+    exfalso
+    rare_kit_simp at $hEval collapse
+      with [bvUnApp_of_isBv_false _ _hnonBv, bvBinApp_of_isBv_false _ _hnonBv]
+    first
+      | done
+      | (cases $hEval; done)
+      | (rare_kit_simp dec at $hEval bvunfold
+           with [bvUnApp_of_isBv_false _ _hnonBv, bvBinApp_of_isBv_false _ _hnonBv]
+         first | done | (cases $hEval; done)))
+  subst _hbvEq
+  try dsimp only [Value] at $x"
+
+fc_recipe! kitBindBvEqR (s w x hEval) := "
+  by_cases _hs : $s = SmtSort.bv $w
+  rotate_left
+  focus (
+    exfalso
+    have _hsSymm : ¬ (SmtSort.bv $w = $s) := fun h => _hs h.symm
+    first
+      | (rare_kit_simp at $hEval collapse with [castDynVal?_diff _hs, castDynVal?_diff _hsSymm]
+         first | done | (cases $hEval; done))
+      | (rcases smtSort_bv_or_nonBv $s with ⟨_wOther, _hbvO⟩ | _hnonBv
+         · subst _hbvO
+           rare_kit_simp at $hEval pure with [castDynVal?_diff _hs, castDynVal?_diff _hsSymm]
+           first | done | cases $hEval
+         · rare_kit_simp at $hEval pure with [castDynVal?_diff _hs, castDynVal?_diff _hsSymm,
+             bvUnApp_of_isBv_false _ _hnonBv, bvBinApp_of_isBv_false _ _hnonBv]
+           first | done | cases $hEval))
+  subst _hs
+  try dsimp only [Value] at $x"
+
+fc_recipe! kitPrepRwHeadR (si patH) := "
+  intro tm $si _ _ vL vR hL hR _
+  letI : RealField tm.R := tm.realField
+  have $patH := patDenotes_imp_evalSimplePat? (by decide) hL
+  have _eR := patDenotes_imp_evalSimplePat? (by decide) hR"
+fc_recipe! kitPrepRwTailR (patH) := "eval_pat_simp_core; rw [← $patH, ← _eR]"
+fc_recipe! kitPrepStepHeadR (si patH) := "
+  intro tm $si _ _ _ hc
+  letI : RealField tm.R := tm.realField
+  have $patH := patDenotes_imp_evalSimplePat? (by decide) hc"
+fc_recipe! kitPrepStepTailR (patH) := "eval_pat_simp_core; rw [← $patH]"
+
 meta def asId (s : Lean.TSyntax [`ident, `num]) : Lean.TSyntax `ident := ⟨s.raw⟩
 meta def asNm (s : Lean.TSyntax [`ident, `num]) : Lean.TSyntax `num := ⟨s.raw⟩
 
 meta def mkBindOptBody (si : Lean.TSyntax `ident) (idx : Lean.TSyntax `num)
-    (s x hEval : Lean.TSyntax `ident) : Lean.MacroM (Lean.TSyntax `tactic) := do
-  let sP ← `(Lean.Parser.Tactic.rcasesPatLo| $s:ident)
-  let xP ← `(Lean.Parser.Tactic.rcasesPatLo| $x:ident)
-  `(tactic| (
-    generalize _hReg : SemInst.terms $si $idx = _rv at *
-    rcases _rv with _ | ⟨$sP, $xP⟩
-    focus (
-      exfalso
-      rare_kit_simp at $hEval:ident opt
-      first | done | cases $hEval:ident)))
+    (s x hEval : Lean.TSyntax `ident) : Lean.MacroM (Lean.TSyntax `tactic) :=
+  `(tactic|
+    frecipe LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit.kitBindOptR
+      $si:ident $idx:num $s:ident $x:ident $hEval:ident)
 
 meta def mkReqSortBody (s x hEval : Lean.TSyntax `ident) (sortTag : Lean.Name) :
     Lean.MacroM (Lean.TSyntax `tactic) := do
-  let tgt ← if sortTag == `real then `(SmtSort.real)
-    else if sortTag == `bool then `(SmtSort.bool) else `(SmtSort.int)
-  let cDiff := Lean.mkCIdent ``castDynVal?_diff
-  let cAsInt := Lean.mkCIdent ``asIntDyn?_ne_int
-  let closeTac ←
-    if sortTag == `int then
-      `(tactic| rare_kit_simp at $hEval:ident collapse
-        with [$cAsInt _hs, $cDiff _hs, $cDiff _hsSymm])
-    else
-      `(tactic| rare_kit_simp at $hEval:ident collapse with [$cDiff _hs, $cDiff _hsSymm])
-  `(tactic| (
-    by_cases _hs : $s = $tgt
-    rotate_left
-    focus (
-      exfalso
-      have _hsSymm : ¬ ($tgt = $s) := fun _h => _hs _h.symm
-      $closeTac
-      first | done | cases $hEval:ident)
-    subst _hs
-    try dsimp only [Value] at $x:ident))
+  if sortTag == `int then
+    `(tactic|
+      frecipe LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit.kitReqSortIntR
+        $s:ident $x:ident $hEval:ident)
+  else
+    let tgt ← if sortTag == `real then `(ident| SmtSort.real) else `(ident| SmtSort.bool)
+    `(tactic|
+      frecipe LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit.kitReqSortR
+        $tgt:ident $s:ident $x:ident $hEval:ident)
 
 meta def mkBindEntries (si : Lean.TSyntax `ident)
     (entries : Array (Lean.Name × Lean.TSyntax `num × Lean.TSyntax `ident × Lean.TSyntax `ident)) :
@@ -971,56 +1042,23 @@ meta def mkBindEntries (si : Lean.TSyntax `ident)
     let hn := hE.getId
     if !seen.contains hn then
       seen := seen.push hn
-      tacs := tacs.push (← `(tactic| rare_kit_simp at $hE:ident pure))
+      tacs := tacs.push (← `(tactic| kit_dsimp_at $hE:ident))
   for k in [0:entries.size] do
     let (tag, _, x, hE) := entries[k]!
     tacs := tacs.push (← mkReqSortBody sNames[k]! x hE tag)
   `(tactic| ($[$tacs]*))
 
 meta def mkBindBvFirst (s w x hEval : Lean.TSyntax `ident) :
-    Lean.MacroM (Lean.TSyntax `tactic) := do
-  let wP ← `(Lean.Parser.Tactic.rcasesPatLo| $w:ident)
-  let cSplit := Lean.mkCIdent ``smtSort_bv_or_nonBv
-  let cBvUn := Lean.mkCIdent ``bvUnApp_of_isBv_false
-  let cBvBin := Lean.mkCIdent ``bvBinApp_of_isBv_false
-  `(tactic| (
-    rcases $cSplit $s:ident with ⟨$wP, _hbvEq⟩ | _hnonBv
-    rotate_left
-    focus (
-      exfalso
-      rare_kit_simp at $hEval:ident collapse with [$cBvUn _ _hnonBv, $cBvBin _ _hnonBv]
-      first
-        | done
-        | (cases $hEval:ident; done)
-        | (rare_kit_simp dec at $hEval:ident bvunfold with [$cBvUn _ _hnonBv, $cBvBin _ _hnonBv]
-           first | done | (cases $hEval:ident; done)))
-    subst _hbvEq
-    try dsimp only [Value] at $x:ident))
+    Lean.MacroM (Lean.TSyntax `tactic) :=
+  `(tactic|
+    frecipe LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit.kitBindBvFirstR
+      $s:ident $w:ident $x:ident $hEval:ident)
 
 meta def mkBindBvEq (s w x hEval : Lean.TSyntax `ident) :
-    Lean.MacroM (Lean.TSyntax `tactic) := do
-  let cDiff := Lean.mkCIdent ``castDynVal?_diff
-  let cSplit := Lean.mkCIdent ``smtSort_bv_or_nonBv
-  let cBvUn := Lean.mkCIdent ``bvUnApp_of_isBv_false
-  let cBvBin := Lean.mkCIdent ``bvBinApp_of_isBv_false
-  `(tactic| (
-    by_cases _hs : $s:ident = SmtSort.bv $w
-    rotate_left
-    focus (
-      exfalso
-      have _hsSymm : ¬ (SmtSort.bv $w = $s:ident) := fun h => _hs h.symm
-      first
-        | (rare_kit_simp at $hEval:ident collapse with [$cDiff _hs, $cDiff _hsSymm]
-           first | done | (cases $hEval:ident; done))
-        | (rcases $cSplit $s:ident with ⟨_wOther, _hbvO⟩ | _hnonBv
-           · subst _hbvO
-             rare_kit_simp at $hEval:ident pure with [$cDiff _hs, $cDiff _hsSymm]
-             first | done | cases $hEval:ident
-           · rare_kit_simp at $hEval:ident pure
-               with [$cDiff _hs, $cDiff _hsSymm, $cBvUn _ _hnonBv, $cBvBin _ _hnonBv]
-             first | done | cases $hEval:ident))
-    subst _hs
-    try dsimp only [Value] at $x:ident))
+    Lean.MacroM (Lean.TSyntax `tactic) :=
+  `(tactic|
+    frecipe LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit.kitBindBvEqR
+      $s:ident $w:ident $x:ident $hEval:ident)
 
 meta def mkBindBvList (si w hE : Lean.TSyntax `ident)
     (vars : Array (Lean.TSyntax `num × Lean.TSyntax `ident)) :
@@ -1031,7 +1069,7 @@ meta def mkBindBvList (si w hE : Lean.TSyntax `ident)
     let s := Lean.mkIdent (Lean.Name.mkSimple s!"_sb{k}")
     sNames := sNames.push s
     tacs := tacs.push (← mkBindOptBody si vars[k]!.1 s vars[k]!.2 hE)
-  tacs := tacs.push (← `(tactic| rare_kit_simp at $hE:ident pure))
+  tacs := tacs.push (← `(tactic| kit_dsimp_at $hE:ident))
   for k in [0:vars.size] do
     if k == 0 then tacs := tacs.push (← mkBindBvFirst sNames[k]! w vars[k]!.2 hE)
     else tacs := tacs.push (← mkBindBvEq sNames[k]! w vars[k]!.2 hE)
@@ -1041,59 +1079,46 @@ meta def mkPrepTac (si patH : Lean.TSyntax `ident) (isRw : Bool) (bindTac : Lean
     Lean.MacroM (Lean.TSyntax `tactic) :=
   if isRw then
     `(tactic| (
-      intro tm $si:ident _ _ vL vR hL hR _
-      letI : RealField tm.R := tm.realField
-      have $patH:ident := patDenotes_imp_evalSimplePat? (by decide) hL
-      have _eR := patDenotes_imp_evalSimplePat? (by decide) hR
+      frecipe LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit.kitPrepRwHeadR $si:ident $patH:ident
       $bindTac
-      eval_pat_simp_core; rw [← $patH:ident, ← _eR]))
+      frecipe LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit.kitPrepRwTailR $patH:ident))
   else
     `(tactic| (
-      intro tm $si:ident _ _ _ hc
-      letI : RealField tm.R := tm.realField
-      have $patH:ident := patDenotes_imp_evalSimplePat? (by decide) hc
+      frecipe LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit.kitPrepStepHeadR $si:ident $patH:ident
       $bindTac
-      eval_pat_simp_core; rw [← $patH:ident]))
+      frecipe LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit.kitPrepStepTailR $patH:ident))
 
 macro_rules
-  | `(tactic| kit_theory_wf) => `(tactic| rare_theory_wf)
-  | `(tactic| kit_dsimp_core) => `(tactic| rare_kit_simp core)
-  | `(tactic| kit_dsimp_ops) => `(tactic| rare_kit_simp pure)
-  | `(tactic| kit_dsimp_step_at $h:ident) => `(tactic| rare_kit_simp at $h:ident pure)
-  | `(tactic| kit_dsimp_at $h:ident) => `(tactic| rare_kit_simp at $h:ident pure)
-  | `(tactic| kit_fin_at $h:ident) =>
-      `(tactic| (rare_kit_simp at $h:ident opt_none; first | done | cases $h:ident))
-  | `(tactic| eval_pat_tree) => `(tactic| rare_kit_simp dec tree)
-  | `(tactic| eval_pat_simp_core) =>
-      `(tactic| (rare_kit_simp pure; try delta dynHolds at *))
-  | `(tactic| eval_pat_simp) => `(tactic| (eval_pat_tree; eval_pat_simp_core))
+  | `(tactic| kit_theory_wf) => `(tactic| frecipe kitTheoryWfR)
+  | `(tactic| kit_dsimp_core) => `(tactic| frecipe kitDsimpCoreR)
+  | `(tactic| kit_dsimp_ops) => `(tactic| frecipe kitDsimpOpsR)
+  | `(tactic| kit_dsimp_step_at $h:ident) => `(tactic| frecipe kitDsimpAtR $h:ident)
+  | `(tactic| kit_dsimp_at $h:ident) => `(tactic| frecipe kitDsimpAtR $h:ident)
+  | `(tactic| kit_fin_at $h:ident) => `(tactic| frecipe kitFinAtR $h:ident)
+  | `(tactic| eval_pat_tree) => `(tactic| frecipe kitEvalPatTreeR)
+  | `(tactic| eval_pat_simp_core) => `(tactic| frecipe kitEvalPatSimpCoreR)
+  | `(tactic| eval_pat_simp) => `(tactic| frecipe kitEvalPatSimpR)
 
-macro "kit_rewrite" n:ident ":" l:term "↦" r:term "by" t:tacticSeq : command =>
-  `(def $n : VerifiedRewriteRule :=
-      verifyRewriteRule (mkRewriteRule $l $r [] []) (by decide) (by kit_theory_wf) (by $t))
-macro "kit_rewrite" n:ident ":" l:term "↦" r:term "with" g:term "by" t:tacticSeq : command =>
-  `(def $n : VerifiedRewriteRule :=
-      verifyRewriteRule (mkRewriteRule $l $r [] $g) (by decide) (by kit_theory_wf) (by $t))
-macro "kit_rewrite" n:ident ":" p:term "⊢" l:term "↦" r:term "by" t:tacticSeq : command =>
-  `(def $n : VerifiedRewriteRule :=
-      verifyRewriteRule (mkRewriteRule $l $r $p []) (by decide) (by kit_theory_wf) (by $t))
 macro "kit_rewrite" n:ident ":" p:term "⊢" l:term "↦" r:term "with" g:term "by" t:tacticSeq :
     command =>
   `(def $n : VerifiedRewriteRule :=
       verifyRewriteRule (mkRewriteRule $l $r $p $g) (by decide) (by kit_theory_wf) (by $t))
+macro "kit_rewrite" n:ident ":" l:term "↦" r:term "by" t:tacticSeq : command =>
+  `(command| kit_rewrite $n : [] ⊢ $l ↦ $r with [] by $t)
+macro "kit_rewrite" n:ident ":" l:term "↦" r:term "with" g:term "by" t:tacticSeq : command =>
+  `(command| kit_rewrite $n : [] ⊢ $l ↦ $r with $g by $t)
+macro "kit_rewrite" n:ident ":" p:term "⊢" l:term "↦" r:term "by" t:tacticSeq : command =>
+  `(command| kit_rewrite $n : $p ⊢ $l ↦ $r with [] by $t)
 
-macro "kit_step" n:ident ":" c:term "by" t:tacticSeq : command =>
-  `(def $n : VerifiedRule :=
-      verifyRule (mkRule $c [] []) (by decide) (by kit_theory_wf) (by $t))
-macro "kit_step" n:ident ":" c:term "with" g:term "by" t:tacticSeq : command =>
-  `(def $n : VerifiedRule :=
-      verifyRule (mkRule $c [] $g) (by decide) (by kit_theory_wf) (by $t))
-macro "kit_step" n:ident ":" p:term "⊢" c:term "by" t:tacticSeq : command =>
-  `(def $n : VerifiedRule :=
-      verifyRule (mkRule $c $p []) (by decide) (by kit_theory_wf) (by $t))
 macro "kit_step" n:ident ":" p:term "⊢" c:term "with" g:term "by" t:tacticSeq : command =>
   `(def $n : VerifiedRule :=
       verifyRule (mkRule $c $p $g) (by decide) (by kit_theory_wf) (by $t))
+macro "kit_step" n:ident ":" c:term "by" t:tacticSeq : command =>
+  `(command| kit_step $n : [] ⊢ $c with [] by $t)
+macro "kit_step" n:ident ":" c:term "with" g:term "by" t:tacticSeq : command =>
+  `(command| kit_step $n : [] ⊢ $c with $g by $t)
+macro "kit_step" n:ident ":" p:term "⊢" c:term "by" t:tacticSeq : command =>
+  `(command| kit_step $n : $p ⊢ $c with [] by $t)
 
 meta def mkPairs (tag : Lean.Name) (hE : Lean.TSyntax `ident)
     (args : Lean.TSyntaxArray [`ident, `num]) (s e : Nat) :
@@ -1111,11 +1136,11 @@ macro_rules
       else if (m == `int || m == `real || m == `bool) && args.size == 3 then
         let hE := asId args[2]!
         let body ← mkReqSortBody (asId args[0]!) (asId args[1]!) hE m
-        `(tactic| (rare_kit_simp at $hE:ident pure; $body))
+        `(tactic| (kit_dsimp_at $hE:ident; $body))
       else if m == `bvFirst && args.size == 4 then
         let hE := asId args[3]!
         let body ← mkBindBvFirst (asId args[0]!) (asId args[1]!) (asId args[2]!) hE
-        `(tactic| (rare_kit_simp at $hE:ident pure; $body))
+        `(tactic| (kit_dsimp_at $hE:ident; $body))
       else if m == `bv && args.size == 4 then
         mkBindBvEq (asId args[0]!) (asId args[1]!) (asId args[2]!) (asId args[3]!)
       else if m == `multi && args.size >= 5 && (args.size - 1) % 4 == 0 then

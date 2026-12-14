@@ -119,40 +119,36 @@ private theorem u8_setWidth32_eq_nat {bs : List UInt8} {k c : Nat} (hk : k < bs.
     Nat.mod_eq_of_lt (by omega : (bs[k]'hk).toNat < 2 ^ 32)] at h
   exact h
 
-local macro "aig_hdr_num" del:num hPnum:ident hPch:ident aigBytes:ident nId:ident hm_b:ident
-    hfail:ident frameB:ident okX:ident pX:ident valX:ident okXc:ident pXc:ident hstep:ident :
-    grind =>
-  `(grind| (
-    fsteps
-    ftactic =>
-      refine wp_call_of_spec _ _ ($hPnum _ _ _ _
-        ⟨$aigBytes, $frameB, by dsimp only [vals, Arg.val]; omega, by omega, $hm_b, ?_⟩)
-      intro $okX $pX $valX h_num
-    fsteps
-    all_goals ftactic => try exact $hfail
-    ftactic =>
-      have hok_num : ($okX : Bool) = true := by c0_grind
-      dsimp (config := { failIfUnchanged := false }) only [vals, Arg.val] at h_num
-      obtain ⟨_, _, _, h_fn⟩ := h_num hok_num; clear hok_num h_num
-      refine wp_call_of_spec _ _ ($hPch _ _ _ _
-        ⟨$aigBytes, $frameB,
-          by dsimp (config := { failIfUnchanged := false }) only [vals, Arg.val]; omega,
-          by omega, $hm_b, ?_⟩)
-      intro $okXc $pXc ⟨hc_a, hc_b⟩
-    fstep
-    all_goals try (fstep; ftactic => exact $hfail)
-    ftactic =>
-      have hok_ch : ($okXc : Bool) = true := by c0_grind
-      dsimp (config := { failIfUnchanged := false }) only [vals, Arg.val] at hc_a hc_b
-      rcases pch_ok_extract (bs := $aigBytes) (n := $nId) (p := $pX) (p' := $pXc)
-          (c := BitVec.ofNat 8 $del)
-          (by rw [hok_ch] at hc_a hc_b; exact ⟨hc_a, hc_b⟩) with
-        ⟨hp_lt, hc_eq, -, hp_nat, hp_le⟩
-      have _ : BitVec.toNat $pXc ≤ List.length $aigBytes := by omega
-      have $hstep : ∀ {β} (fail : β) k, pnum $del fail ((toNatBytes $aigBytes).drop _) k =
-          k (BitVec.toNat $valX) ((toNatBytes $aigBytes).drop (BitVec.toNat $pXc)) :=
-        fun fail k => by simpa [hp_nat] using h_fn $del fail k hp_lt hc_eq
-      clear hc_a hc_b h_fn))
+local fc_grind_recipe! aig_hdr_num (del okX pX valX okXc pXc hstep) := "
+  fsteps
+  ftactic =>
+    refine wp_call_of_spec _ _ (hPnum _ _ _ _
+      ⟨aigBytes, frameBytes, by dsimp only [vals, Arg.val]; omega, by omega, hm_bytes, ?_⟩)
+    intro $okX $pX $valX h_num
+  fsteps
+  all_goals ftactic => try exact hfail0
+  ftactic =>
+    have hok_num : ($okX : Bool) = true := by c0_grind
+    dsimp (config := { failIfUnchanged := false }) only [vals, Arg.val] at h_num
+    obtain ⟨_, _, _, h_fn⟩ := h_num hok_num; clear hok_num h_num
+    refine wp_call_of_spec _ _ (hPch _ _ _ _
+      ⟨aigBytes, frameBytes,
+        by dsimp (config := { failIfUnchanged := false }) only [vals, Arg.val]; omega,
+        by omega, hm_bytes, ?_⟩)
+    intro $okXc $pXc ⟨hc_a, hc_b⟩
+  fstep
+  all_goals try (fstep; ftactic => exact hfail0)
+  ftactic =>
+    have hok_ch : ($okXc : Bool) = true := by c0_grind
+    dsimp (config := { failIfUnchanged := false }) only [vals, Arg.val] at hc_a hc_b
+    rcases pch_ok_extract (bs := aigBytes) (n := n) (p := $pX) (p' := $pXc)
+        (c := BitVec.ofNat 8 $del) (by rw [hok_ch] at hc_a hc_b; exact ⟨hc_a, hc_b⟩) with
+      ⟨hp_lt, hc_eq, -, hp_nat, hp_le⟩
+    have _ : BitVec.toNat $pXc ≤ List.length aigBytes := by omega
+    have $hstep : ∀ {β} (fail : β) k, pnum $del fail ((toNatBytes aigBytes).drop _) k =
+        k (BitVec.toNat $valX) ((toNatBytes aigBytes).drop (BitVec.toNat $pXc)) :=
+      fun fail k => by simpa [hp_nat] using h_fn $del fail k hp_lt hc_eq
+    clear hc_a hc_b h_fn"
 
 private c0_subexpr! parseAigHdrTailExpr from ar_parse_aig_body at
   [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
@@ -683,9 +679,9 @@ private theorem parse_aig_hdr_tail_wp (Γ : LeanQbe.T.Env)
   have hm_bytes : (bytes b aigBytes ⋆ frameBytes) m := by dsimp only [frameBytes]; framecalc
   delta parseAigHdrTailExpr
   sym =>
-    aig_hdr_num 32 hPnum hPch aigBytes n hm_bytes hfail0 frameBytes okL pL L okLc pLc hL_step
-    aig_hdr_num 32 hPnum hPch aigBytes n hm_bytes hfail0 frameBytes okO pO O okOc pOc hO_step
-    aig_hdr_num 10 hPnum hPch aigBytes n hm_bytes hfail0 frameBytes okA pA A okAc pAc hA_step
+    frecipe aig_hdr_num 32 okL pL L okLc pLc hL_step
+    frecipe aig_hdr_num 32 okO pO O okOc pOc hO_step
+    frecipe aig_hdr_num 10 okA pA A okAc pAc hA_step
     ftactic =>
       refine FC.Ext.wp_congr_expr rfl ?_
       exact parse_aig_aalloc_wp Γ hPnum hPch hPvar hAlloc
@@ -741,8 +737,8 @@ public theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
       let frameBytes : Mem 64 → Prop :=
         arCtxMem cx s ⋆ (region (s.w + 776#64) (s.wlen.toNat - 776) ⋆ R)
       have hm_bytes : (bytes b aigBytes ⋆ frameBytes) m := by dsimp only [frameBytes]; framecalc
-    aig_hdr_num 32 hPnum hPch aigBytes n hm_bytes hfail0 frameBytes okM pM M okMc pMc hM_step
-    aig_hdr_num 32 hPnum hPch aigBytes n hm_bytes hfail0 frameBytes okI pI I okIc pIc hI_step
+    frecipe aig_hdr_num 32 okM pM M okMc pMc hM_step
+    frecipe aig_hdr_num 32 okI pI I okIc pIc hI_step
     ftactic =>
       refine FC.Ext.wp_congr_expr rfl ?_
       refine parse_aig_hdr_tail_wp Γ hPnum hPch hPvar hAlloc
