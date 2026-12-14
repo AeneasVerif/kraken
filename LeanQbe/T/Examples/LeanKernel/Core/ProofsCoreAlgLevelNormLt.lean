@@ -247,35 +247,35 @@ private theorem lkLevelMemAt_ctorRank_lift {NatAt : BitVec 64 → Nat → Prop} 
   | succ _ =>
     rcases hu with ⟨hns, hdr, up, R, htag, _, hm, _⟩
     rw [ite_eq_right (by simp [hns])]
-    refine ⟨hdr, _, sep_eq_lift (by sep_ac hm :
+    refine ⟨hdr, _, sep_eq_lift (by fperm hm :
       (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         (cell64 (p + 8#64) up ⋆ cell64 (p + 16#64) _ ⋆ R)) mR) hF, ?_⟩
     rw [htag]; exact hQ
   | max _ _ =>
     rcases hu with ⟨hns, hdr, up, vp, R, htag, _, hm, _, _⟩
     rw [ite_eq_right (by simp [hns])]
-    refine ⟨hdr, _, sep_eq_lift (by sep_ac hm :
+    refine ⟨hdr, _, sep_eq_lift (by fperm hm :
       (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         (cell64 (p + 8#64) up ⋆ cell64 (p + 16#64) vp ⋆ cell64 (p + 24#64) _ ⋆ R)) mR) hF, ?_⟩
     rw [htag]; exact hQ
   | imax _ _ =>
     rcases hu with ⟨hns, hdr, up, vp, R, htag, _, hm, _, _⟩
     rw [ite_eq_right (by simp [hns])]
-    refine ⟨hdr, _, sep_eq_lift (by sep_ac hm :
+    refine ⟨hdr, _, sep_eq_lift (by fperm hm :
       (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         (cell64 (p + 8#64) up ⋆ cell64 (p + 16#64) vp ⋆ cell64 (p + 24#64) _ ⋆ R)) mR) hF, ?_⟩
     rw [htag]; exact hQ
   | param _ =>
     rcases hu with ⟨hns, hdr, np, R, htag, _, hm, _⟩
     rw [ite_eq_right (by simp [hns])]
-    refine ⟨hdr, _, sep_eq_lift (by sep_ac hm :
+    refine ⟨hdr, _, sep_eq_lift (by fperm hm :
       (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         (cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) _ ⋆ R)) mR) hF, ?_⟩
     rw [htag]; exact hQ
   | mvar _ =>
     rcases hu with ⟨hns, hdr, np, R, htag, _, hm, _⟩
     rw [ite_eq_right (by simp [hns])]
-    refine ⟨hdr, _, sep_eq_lift (by sep_ac hm :
+    refine ⟨hdr, _, sep_eq_lift (by fperm hm :
       (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         (cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) _ ⋆ R)) mR) hF, ?_⟩
     rw [htag]; exact hQ
@@ -405,7 +405,8 @@ theorem lk_level_norm_lt_wp (Γ : Env)
   rw [sep_emp] at hm1
   subst hka; subst hkb
   dsimp only [Blocks.get] at *
-  t_wp_unfold; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+  simp only [Blocks.get_here, wp_let_cmp_eq, wp_jnz, Arg.val]
+  refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
   have hfitA := lkLevelMemAt_getOffset_lt hLvlDet hla
   have hfitB := lkLevelMemAt_getOffset_lt hLvlDet hlb
   refine lk_level_strip_succ_wp Γ hTag hGet rfl hfitA hm1 hla fun pa hpa => ?_

@@ -535,7 +535,7 @@ private theorem lkExprEqCore_popLoop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       let G := MultiHeapInv rt regs (eqStkLive live0 psRaw psCap stk stkCap pb) ⋆ pb.mem ⋆ Eq mR
       obtain ⟨stI, xLast, hstEq, htSub, ha0, ha1, ha2, htot', hc0, hc1, hc2, hpopMem⟩ :=
         lkTriBufPopPrep (G := G) ht0 hwf.stLen htopLt hwf.totLen hwf.stkFit
-          (by unfold eqStkMem at hm1; dsimp only [G]; sep_ac hm1)
+          (by unfold eqStkMem at hm1; dsimp only [G]; fperm hm1)
       let tl' := Int.toBytes 8 xLast.w0.toInt ++ Int.toBytes 8 xLast.w1.toInt ++
         Int.toBytes 8 xLast.w2.toInt ++ tl
       have htSub' : (t - 1#64).toNat = stI.length := htSub
@@ -547,7 +547,7 @@ private theorem lkExprEqCore_popLoop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         fun y hy => hstMem y (by rw [hstEq]; exact List.mem_append_left _ hy)
       have hpopM : eqStkMem rt psRaw stk regs live0 psCap stkCap pb
           (bytes64 (lkTriWords stI) ++ tl') mR m1 := by
-        unfold eqStkMem; dsimp only [G] at hpopMem; sep_ac hpopMem
+        unfold eqStkMem; dsimp only [G] at hpopMem; fperm hpopMem
       rw [wp]; dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val]
       wp_ld3; refine load_cell64_step _ hc0 ha0 ?_
       wp_ld3; refine load_cell64_step _ hc1 ha1 ?_
@@ -562,11 +562,11 @@ private theorem lkExprEqCore_popLoop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         have hmemM := hstMem (.mark pa pb' ma mb) (by rw [hstEq]; simp)
         apply wp_call_of_spec; apply hIns; dsimp only [vals, Arg.val]
         refine eqPset_insert_step (R := bytes stk (bytes64 (lkTriWords stI) ++ tl') ⋆ Eq mR)
-          hwf'.pbWf (by unfold eqStkMem at hpopM; sep_ac hpopM)
+          hwf'.pbWf (by unfold eqStkMem at hpopM; fperm hpopM)
           fun r regs' pbN m2 hgeom' hpbWf' hm2 hr => ?_
         have hwfN := hwf'.withPset hgeom' hpbWf'
         have hm2' : eqStkMem rt psRaw stk regs' live0 psCap stkCap pbN
-            (bytes64 (lkTriWords stI) ++ tl') mR m2 := by unfold eqStkMem; sep_ac hm2
+            (bytes64 (lkTriWords stI) ++ tl') mR m2 := by unfold eqStkMem; fperm hm2
         wp_cmp
         rcases hr with rfl | ⟨rfl, _, hhas⟩ | ⟨rfl, hhas⟩
         · refine eq2_cmp_t rfl ?_
@@ -631,11 +631,11 @@ private theorem lkExprEqCore_const_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     refine eq2_wpGet hGet (by bv_omega) (pk2_1 hmA) (eqStkMem_R hAct.mem) ?_
     refine eq2_wpGet hGet (by bv_omega) (pk2_1 hmB) (eqStkMem_R hAct.mem) ?_
     refine eq2_wpLevelListEq hLLEq (F := bytes stk (bytes64 (lkTriWords st) ++ tail) ⋆ pb.mem)
-      (by have hm := hAct.mem; unfold eqStkMem at hm; sep_ac hm) hNatC husa husb
+      (by have hm := hAct.mem; unfold eqStkMem at hm; fperm hm) hNatC husa husb
       fun rL regs1 m1 hgeom1 hm1 hrL => ?_
     have hwf1 := hAct.wf.withGeom hgeom1
     have hm1' : eqStkMem rt psRaw stk regs1 live0 psCap stkCap pb
-        (bytes64 (lkTriWords st) ++ tail) mR m1 := by unfold eqStkMem; sep_ac hm1
+        (bytes64 (lkTriWords st) ++ tail) mR m1 := by unfold eqStkMem; fperm hm1
     wp_cmp
     rcases hrL with rfl | rfl
     · by_cases hus : usa == usb
@@ -655,11 +655,11 @@ private theorem lkExprEqCore_const_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         · refine eq2_cmp_t (bne_iff_ne.mpr hmemo) ?_
           apply wp_call_of_spec; apply hIns; dsimp only [vals, Arg.val]
           refine eqPset_insert_step (R := bytes stk (bytes64 (lkTriWords st) ++ tail) ⋆ Eq mR)
-            hwf1.pbWf (by unfold eqStkMem at hm1'; sep_ac hm1')
+            hwf1.pbWf (by unfold eqStkMem at hm1'; fperm hm1')
             fun rI regs2 pb2 m2 hgeom2 hpbWf2 hm2 hrI => ?_
           have hwf2 := hwf1.withPset hgeom2 hpbWf2
           have hm2' : eqStkMem rt psRaw stk regs2 live0 psCap stkCap pb2
-              (bytes64 (lkTriWords st) ++ tail) mR m2 := by unfold eqStkMem; sep_ac hm2
+              (bytes64 (lkTriWords st) ++ tail) mR m2 := by unfold eqStkMem; fperm hm2
           wp_cmp
           rcases hrI with rfl | ⟨rfl, _, hhas⟩ | ⟨rfl, hhas⟩
           · exact eq2_cmp_t rfl (hB 2#32 regs2 pb2 m2 (hwf2.toBrk (Or.inr rfl)) hm2')
@@ -878,7 +878,7 @@ private theorem lkExprEqCore_appSpine_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                           refine eqPset_contains_step
                             (R := MultiHeapInv rt regs' (eqStkLive live0 psRaw psCap stk' stkCap'
                               pb) ⋆ bytes stk' (bytes64 (lkTriWords stN) ++ tlM.drop 24) ⋆ Eq mR)
-                            hwfN.pbWf (by unfold eqStkMem at hm4; sep_ac hm4) fun rc hrc => ?_
+                            hwfN.pbWf (by unfold eqStkMem at hm4; fperm hm4) fun rc hrc => ?_
                           wp_cmp
                           rcases hrc with rfl | ⟨rfl, hhas⟩
                           · exact eq2_cmp_f (by decide) (hJsd 0#32 m4 ⟨rfl, Or.inl rfl⟩)
@@ -1211,11 +1211,11 @@ private theorem lkExprEqCore_mdata_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   refine eq2_wpGet hGet (by bv_omega) (pk2_0 hmA) (eqStkMem_R hAct.mem) ?_
   refine eq2_wpGet hGet (by bv_omega) (pk2_0 hmB) (eqStkMem_R hAct.mem) ?_
   refine eq2_wpMDataEq hMdEq (F := bytes stk (bytes64 (lkTriWords st) ++ tail) ⋆ pb.mem)
-    (by have hm := hAct.mem; unfold eqStkMem at hm; sep_ac hm) hNatC hIntC hma hmb
+    (by have hm := hAct.mem; unfold eqStkMem at hm; fperm hm) hNatC hIntC hma hmb
     fun rM regs1 m1 hgeom1 hm1 hrM => ?_
   have hwf1 := hAct.wf.withGeom hgeom1
   have hm1' : eqStkMem rt psRaw stk regs1 live0 psCap stkCap pb
-      (bytes64 (lkTriWords st) ++ tail) mR m1 := by unfold eqStkMem; sep_ac hm1
+      (bytes64 (lkTriWords st) ++ tail) mR m1 := by unfold eqStkMem; fperm hm1
   wp_cmp
   rcases hrM with rfl | rfl
   · by_cases hmd : lkMDataBeq mda mdb = true
@@ -1476,7 +1476,7 @@ private theorem lkExprEqCore_nonLeaf_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         refine eqPset_contains_step
           (R := MultiHeapInv rt regs (eqStkLive live0 psRaw psCap stk stkCap pb) ⋆
             bytes stk (bytes64 (lkTriWords st) ++ tail) ⋆ Eq mR)
-          hAct.wf.pbWf (by have hm := hAct.mem; unfold eqStkMem at hm; sep_ac hm) fun rc hrc => ?_
+          hAct.wf.pbWf (by have hm := hAct.mem; unfold eqStkMem at hm; fperm hm) fun rc hrc => ?_
         wp_cmp
         rcases hrc with rfl | ⟨rfl, hhas⟩
         · exact eq2_cmp_f (by decide) (hJ9 0#32 m ⟨rfl, Or.inl rfl⟩)
@@ -1648,11 +1648,11 @@ private theorem lkExprEqCore_loopStep_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                   refine eq2_wpGet hGet (by bv_omega) (pk1_0 hmB) (eqStkMem_R hAct.mem) ?_
                   refine eq2_wpLevelEq hLevEq
                     (F := bytes stk (bytes64 (lkTriWords st) ++ tail) ⋆ pb.mem)
-                    (by have hm := hAct.mem; unfold eqStkMem at hm; sep_ac hm) hNatC hua hub
+                    (by have hm := hAct.mem; unfold eqStkMem at hm; fperm hm) hNatC hua hub
                     fun rL regs1 m1 hgeom1 hm1 hrL => ?_
                   have hwf1 := hAct.wf.withGeom hgeom1
                   have hm1' : eqStkMem rt psRaw stk regs1 live0 psCap stkCap pb
-                      (bytes64 (lkTriWords st) ++ tail) mR m1 := by unfold eqStkMem; sep_ac hm1
+                      (bytes64 (lkTriWords st) ++ tail) mR m1 := by unfold eqStkMem; fperm hm1
                   have hAct1 : EqActive rt psRaw (compare_bi != 0#32) target NatAt IntAt regs0
                       live0 psCap mR cap stk top ca cb (.sort ua) (.sort ub) st regs1 stkCap pb
                       tail m1 :=
@@ -1846,23 +1846,23 @@ theorem lk_expr_eq_core_wp (Γ : Env)
                       · wp_cmp; refine eq2_cmp_f (beq_false_of_ne hps0) ?_
                         obtain ⟨e0, c0, l0, hm1h⟩ := eq2_region_to_psetHdr
                           (F := MultiHeapInv rt regs1 (AllocMap.insert live0 psRaw psCap) ⋆ Eq mR)
-                          hps24 (by omega) (by sep_ac hm1)
+                          hps24 (by omega) (by fperm hm1)
                         apply wp_call_of_spec; apply hPsetInit
                         dsimp only [vals, Arg.val, lkPsetInitSpec]
                         refine ⟨e0, c0, l0, MultiHeapInv rt regs1 (live0.insert psRaw psCap) ⋆
-                          region (psRaw + 24#64) (psCap - 24) ⋆ Eq mR, by sep_ac hm1h,
+                          region (psRaw + 24#64) (psCap - 24) ⋆ Eq mR, by fperm hm1h,
                           fun m2 hm2 => ?_⟩
                         rw [wp]; dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val]
                         apply wp_call_of_spec; apply hMalloc
                         dsimp only [vals, Arg.val, c0MheapMallocSpec]
                         refine ⟨regs1, AllocMap.insert live0 psRaw psCap,
                           lkPsetHdrMem psRaw 0#64 0#64 0#64 ⋆ region (psRaw + 24#64) (psCap - 24)
-                            ⋆ Eq mR, by sep_ac hm2, ?_⟩
+                            ⋆ Eq mR, by fperm hm2, ?_⟩
                         rintro stk0 m3 (⟨rfl, _, hm3⟩ | ⟨regs2, stkCap0, hgeom2, hstk0, _, hstkLe,
                           _, _, _, hstkFit, hliveStk0, hm3⟩)
                         · wp_cmp; refine eq2_cmp_t rfl ?_
                           exact eqPset_oom_cleanup hFree hPsetDest hgeom1 hps0 hlivePS hps24
-                            (by omega) (by sep_ac hm3) fun regs' m' hg hm' =>
+                            (by omega) (by fperm hm3) fun regs' m' hg hm' =>
                               hQ0 2#32 regs' m' hg hm' (Or.inr rfl)
                         · wp_cmp; refine eq2_cmp_f (beq_false_of_ne hstk0) ?_
                           have hnePS0 : stk0 ≠ psRaw := fun h => by
@@ -1870,7 +1870,7 @@ theorem lk_expr_eq_core_wp (Γ : Env)
                           have hliveStk : live0 stk0 = none := by
                             simpa [AllocMap.insert, hnePS0] using hliveStk0
                           obtain ⟨tail0, htail0Len, hm3b⟩ := region_sep_unpack
-                            (by sep_ac hm3 : (region stk0 stkCap0 ⋆
+                            (by fperm hm3 : (region stk0 stkCap0 ⋆
                               (MultiHeapInv rt regs2 ((AllocMap.insert live0 psRaw psCap).insert
                                 stk0 stkCap0) ⋆ lkPsetHdrMem psRaw 0#64 0#64 0#64 ⋆
                                region (psRaw + 24#64) (psCap - 24) ⋆ Eq mR)) m3)
@@ -1889,7 +1889,7 @@ theorem lk_expr_eq_core_wp (Γ : Env)
                               (bytes64 (lkTriWords []) ++ tail0) mR m3 := by
                             unfold eqStkMem eqStkLive EqPsetBuf.mem lkSlot24BufFoot
                             simp only [pb0, lkTriWords, bytes64, ↓reduceIte]
-                            sep_ac hm3b
+                            fperm hm3b
                           let p7 {α : Type _} (s : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 ×
                               BitVec 64 × BitVec 32 × BitVec 32 × α) :
                               Tup Val [i64, i64, i64, i64, i64, i32, i32] :=

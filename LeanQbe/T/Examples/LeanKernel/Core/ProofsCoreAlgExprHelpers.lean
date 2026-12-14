@@ -147,12 +147,12 @@ private theorem region3_to_cells8 {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem
   have ha2 : p + 1#64 + 1#64 = p + 2#64 := by rw [BitVec.add_assoc]; rfl
   rw [h1, show (3 - 1 : Nat) = 2 from rfl, h2, show (2 - 1 : Nat) = 1 from rfl, ha2] at hm
   obtain ⟨v0, hm0⟩ := region1_to_cell8 (p := p)
-    (F := region (p + 1#64) 1 ⋆ region (p + 2#64) 1 ⋆ F) (by sep_ac hm)
+    (F := region (p + 1#64) 1 ⋆ region (p + 2#64) 1 ⋆ F) (by fperm hm)
   obtain ⟨v1, hm1⟩ := region1_to_cell8 (p := p + 1#64)
-    (F := cell (t := i8) p v0 ⋆ region (p + 2#64) 1 ⋆ F) (by sep_ac hm0)
+    (F := cell (t := i8) p v0 ⋆ region (p + 2#64) 1 ⋆ F) (by fperm hm0)
   obtain ⟨v2, hm2⟩ := region1_to_cell8 (p := p + 2#64)
-    (F := cell (t := i8) p v0 ⋆ cell (t := i8) (p + 1#64) v1 ⋆ F) (by sep_ac hm1)
-  exact ⟨v0, v1, v2, by sep_ac hm2⟩
+    (F := cell (t := i8) p v0 ⋆ cell (t := i8) (p + 1#64) v1 ⋆ F) (by fperm hm1)
+  exact ⟨v0, v1, v2, by fperm hm2⟩
 
 private theorem region6_to_cells8 {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (region p 6 ⋆ F) m) :
@@ -163,14 +163,14 @@ private theorem region6_to_cells8 {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem
   have hsplit := region_split_at (p := p) (a := 3) (b := 6) (by decide) (by decide)
   rw [hsplit, show (6 - 3 : Nat) = 3 from rfl] at hm
   obtain ⟨v0, v1, v2, hm1⟩ := region3_to_cells8 (p := p)
-    (F := region (p + 3#64) 3 ⋆ F) (by sep_ac hm)
+    (F := region (p + 3#64) 3 ⋆ F) (by fperm hm)
   obtain ⟨v3, v4, v5, hm2⟩ := region3_to_cells8 (p := p + 3#64)
     (F := cell (t := i8) p v0 ⋆ cell (t := i8) (p + 1#64) v1 ⋆
-      cell (t := i8) (p + 2#64) v2 ⋆ F) (by sep_ac hm1)
+      cell (t := i8) (p + 2#64) v2 ⋆ F) (by fperm hm1)
   have ha4 : p + 3#64 + 1#64 = p + 4#64 := by rw [BitVec.add_assoc]; rfl
   have ha5 : p + 3#64 + 2#64 = p + 5#64 := by rw [BitVec.add_assoc]; rfl
   rw [ha4, ha5] at hm2
-  exact ⟨v0, v1, v2, v3, v4, v5, by sep_ac hm2⟩
+  exact ⟨v0, v1, v2, v3, v4, v5, by fperm hm2⟩
 
 private theorem bytes2_of_cells (p : BitVec 64) (b0 b1 : UInt8) :
     bytes p [b0, b1] =
@@ -316,7 +316,7 @@ theorem lk_lit_type_wp (Γ : Env)
                 cell64 (s + 8#64) 4#64 ⋆ cell64 (s + 16#64) 4#64 ⋆ cell64 (s + 24#64) 3#64 ⋆
                 region (s + 32#64) 3 ⋆ cell (t := i8) (s + 32#64 + 3#64) 0#8 ⋆
                 region (s + 36#64) (capS - 36) ⋆ R) m1 at hm1
-              sep_ac hm1
+              fperm hm1
             obtain ⟨v0, v1, v2, hm1'⟩ := region3_to_cells8 hm1s
             have hadd0 : s + 32#64 + 0#64 = s + 32#64 := BitVec.add_zero _
             clear hm1 hm1s
@@ -370,7 +370,7 @@ theorem lk_lit_type_wp (Γ : Env)
                 cell64 (s + 8#64) 7#64 ⋆ cell64 (s + 16#64) 7#64 ⋆ cell64 (s + 24#64) 6#64 ⋆
                 region (s + 32#64) 6 ⋆ cell (t := i8) (s + 32#64 + 6#64) 0#8 ⋆
                 region (s + 39#64) (capS - 39) ⋆ R) m1 at hm1
-              sep_ac hm1
+              fperm hm1
             obtain ⟨v0, v1, v2, v3, v4, v5, hm1'⟩ := region6_to_cells8 hm1s
             have hadd0 : s + 32#64 + 0#64 = s + 32#64 := BitVec.add_zero _
             clear hm1 hm1s
@@ -477,7 +477,7 @@ theorem lk_expr_mk_arrow_wp (Γ : Env)
         cell64 (s + 8#64) 2#64 ⋆ cell64 (s + 16#64) 2#64 ⋆ cell64 (s + 24#64) 1#64 ⋆
         region (s + 32#64) 1 ⋆ cell (t := i8) (s + 32#64 + 1#64) 0#8 ⋆
         region (s + 34#64) (capS - 34) ⋆ R) m1 at hm1
-      sep_ac hm1
+      fperm hm1
     obtain ⟨v0, hm1'⟩ := region1_to_cell8 hm1s
     clear hm1 hm1s
     sym =>
@@ -569,7 +569,7 @@ private theorem wp_str_byte_eq_step {Γ : Env}
   dsimp only [mkStrByteCheck]
   rcases hs with ⟨hl, F, hm⟩
   obtain ⟨R, hc⟩ := bytes_get_cell hk (by omega)
-    (F := cell64 (s + 8#64) (BitVec.ofNat 64 (bs.length + 1)) ⋆ F) (by sep_ac hm)
+    (F := cell64 (s + 8#64) (BitVec.ofNat 64 (bs.length + 1)) ⋆ F) (by fperm hm)
   apply wp_call_of_spec; apply hAt; dsimp only [vals, Arg.val, lkStringByteAtSpec]
   refine ⟨bs[k].toBitVec, R, hc, ?_⟩
   apply FC.Head.head_wp_cmp_eq rfl rfl
@@ -715,7 +715,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
         apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
         refine ⟨fp, LeanObjHdr.bytesRep.atPtr cur hdrE ⋆ cell64 (cur + 16#64) ap ⋆
           cell64 (cur + 24#64) (LkExpr.app fn arg).data ⋆ RE,
-          by rw [bv64_add_off0_h]; sep_ac hmE, ?_⟩
+          by rw [bv64_add_off0_h]; fperm hmE, ?_⟩
         apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val]
         refine lkExprMemAt_tag hfnMem ?_
         cases fn with
@@ -732,7 +732,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
               apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
               refine ⟨np, LeanObjHdr.bytesRep.atPtr fp hdrF ⋆ cell64 (fp + 16#64) usp ⋆
                 cell64 (fp + 24#64) (LkExpr.const nm us).data ⋆ RF,
-                by rw [bv64_add_off0_h]; sep_ac hmF, ?_⟩
+                by rw [bv64_add_off0_h]; fperm hmF, ?_⟩
               refine wp_join_state1 (α := BitVec 64) (t := i64) (fun r => r)
                 (fun r m' => cur = r ∧ m = m' ∧
                   lkExprConsumeTypeAnnotations (.app (.const nm us) arg) =
@@ -756,7 +756,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                       rw [ite_eq_right (by simp [hnsN])]
                       refine ⟨hdrN, cell64 (np + 8#64) pp ⋆ cell64 (np + 16#64) kp ⋆
                         cell64 (np + 24#64) (LkName.num pre k).hash ⋆ RN,
-                        by sep_ac hmN, ?_⟩
+                        by fperm hmN, ?_⟩
                       have hne1 : hdrN.tag.setWidth 32 ≠ 1#32 := by rw [htN]; decide
                       have hJ : J1 (cur, ()) m := hJ1 cur m ⟨rfl, rfl, rfl⟩
                       clear ih; sym => fsteps; tactic => exact hJ
@@ -771,7 +771,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                       rw [ite_eq_right (by simp [hnsN])]
                       refine ⟨hdrN, cell64 (np + 8#64) pp ⋆ cell64 (np + 16#64) sp ⋆
                         cell64 (np + 24#64) (LkName.str pre bs).hash ⋆ RN,
-                        by sep_ac hmN, ?_⟩
+                        by fperm hmN, ?_⟩
                       have heq1 : hdrN.tag.setWidth 32 = 1#32 := by rw [htN]; rfl
                       sym =>
                         fsteps_nogrp
@@ -781,7 +781,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                           refine ⟨pp, LeanObjHdr.bytesRep.atPtr np hdrN ⋆
                             cell64 (np + 16#64) sp ⋆
                             cell64 (np + 24#64) (LkName.str pre bs).hash ⋆ RN,
-                            by rw [bv64_add_off0_h]; sep_ac hmN, ?_⟩
+                            by rw [bv64_add_off0_h]; fperm hmN, ?_⟩
                           cases pre with
                           | anonymous =>
                             subst hpreMem
@@ -794,12 +794,12 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                                 refine ⟨sp, LeanObjHdr.bytesRep.atPtr np hdrN ⋆
                                   cell64 (np + 8#64) 1#64 ⋆
                                   cell64 (np + 24#64) (LkName.str .anonymous bs).hash ⋆ RN,
-                                  by rw [bv64_add_off1_h]; sep_ac hmN, ?_⟩
+                                  by rw [bv64_add_off1_h]; fperm hmN, ?_⟩
                                 apply wp_call_of_spec; apply hStrSz
                                 dsimp only [vals, Arg.val, lkStringSizeSpec]
                                 rcases hstrMem with ⟨hsl, Fs, hms⟩
                                 refine ⟨BitVec.ofNat 64 (bs.length + 1),
-                                  bytes (sp + 32#64) bs ⋆ Fs, by sep_ac hms, ?_⟩
+                                  bytes (sp + 32#64) bs ⋆ Fs, by fperm hms, ?_⟩
                                 have hstrFull : lkStringMemAt sp bs m := ⟨hsl, Fs, hms⟩
                                 refine wp_join_state0 (α := Unit)
                                   (fun _ m' => m = m' ∧ bs ≠ lkOutParamBytes) ?_ ?_
@@ -813,7 +813,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                                       cell64 (cur + 8#64) fp ⋆
                                       cell64 (cur + 24#64)
                                         (LkExpr.app (.const (.str .anonymous bs) us) arg).data ⋆
-                                      RE, by rw [bv64_add_off1_h]; sep_ac hmE, ?_⟩
+                                      RE, by rw [bv64_add_off1_h]; fperm hmE, ?_⟩
                                     have hstep : lkExprConsumeTypeAnnotations arg =
                                         lkExprConsumeTypeAnnotations le0 := by
                                       rw [← heq, hSemi]
@@ -844,7 +844,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                                     cell64 (cur + 8#64) fp ⋆
                                     cell64 (cur + 24#64)
                                       (LkExpr.app (.const (.str .anonymous bs) us) arg).data ⋆
-                                    RE, by rw [bv64_add_off1_h]; sep_ac hmE, ?_⟩
+                                    RE, by rw [bv64_add_off1_h]; fperm hmE, ?_⟩
                                   have hstep : lkExprConsumeTypeAnnotations arg =
                                       lkExprConsumeTypeAnnotations le0 := by
                                     rw [← heq, hOut]
@@ -879,7 +879,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
               apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
               refine ⟨ffp, LeanObjHdr.bytesRep.atPtr fp hdrF ⋆ cell64 (fp + 16#64) fap ⋆
                 cell64 (fp + 24#64) (LkExpr.app ff fa).data ⋆ RF,
-                by rw [bv64_add_off0_h]; sep_ac hmF, ?_⟩
+                by rw [bv64_add_off0_h]; fperm hmF, ?_⟩
               refine wp_join_state1 (α := BitVec 64) (t := i64) (fun r => r)
                 (fun r m' => cur = r ∧ m = m' ∧
                   lkExprConsumeTypeAnnotations (.app (.app ff fa) arg) =
@@ -901,7 +901,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                       refine ⟨np, LeanObjHdr.bytesRep.atPtr ffp hdrFF ⋆
                         cell64 (ffp + 16#64) usp ⋆
                         cell64 (ffp + 24#64) (LkExpr.const nm us).data ⋆ RFF,
-                        by rw [bv64_add_off0_h]; sep_ac hmFF, ?_⟩
+                        by rw [bv64_add_off0_h]; fperm hmFF, ?_⟩
                       refine wp_join_state1 (α := BitVec 64) (t := i64) (fun r => r)
                         (fun r m' => cur = r ∧ m = m' ∧
                           lkExprConsumeTypeAnnotations (.app (.app (.const nm us) fa) arg) =
@@ -926,7 +926,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                             rw [ite_eq_right (by simp [hnsN])]
                             refine ⟨hdrN, cell64 (np + 8#64) pp ⋆ cell64 (np + 16#64) kp ⋆
                               cell64 (np + 24#64) (LkName.num pre k).hash ⋆ RN,
-                              by sep_ac hmN, ?_⟩
+                              by fperm hmN, ?_⟩
                             have hne1 : hdrN.tag.setWidth 32 ≠ 1#32 := by rw [htN]; decide
                             have hJ : J2 (cur, ()) m := hJ2 cur m ⟨rfl, rfl, rfl⟩
                             clear ih; sym => fsteps; tactic => exact hJ
@@ -942,7 +942,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                             rw [ite_eq_right (by simp [hnsN])]
                             refine ⟨hdrN, cell64 (np + 8#64) pp ⋆ cell64 (np + 16#64) sp ⋆
                               cell64 (np + 24#64) (LkName.str pre bs).hash ⋆ RN,
-                              by sep_ac hmN, ?_⟩
+                              by fperm hmN, ?_⟩
                             have heq1 : hdrN.tag.setWidth 32 = 1#32 := by rw [htN]; rfl
                             sym =>
                               fsteps_nogrp
@@ -952,7 +952,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                                 refine ⟨pp, LeanObjHdr.bytesRep.atPtr np hdrN ⋆
                                   cell64 (np + 16#64) sp ⋆
                                   cell64 (np + 24#64) (LkName.str pre bs).hash ⋆ RN,
-                                  by rw [bv64_add_off0_h]; sep_ac hmN, ?_⟩
+                                  by rw [bv64_add_off0_h]; fperm hmN, ?_⟩
                                 cases pre with
                                 | anonymous =>
                                   subst hpreMem
@@ -965,12 +965,12 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                                       refine ⟨sp, LeanObjHdr.bytesRep.atPtr np hdrN ⋆
                                         cell64 (np + 8#64) 1#64 ⋆
                                         cell64 (np + 24#64) (LkName.str .anonymous bs).hash ⋆ RN,
-                                        by rw [bv64_add_off1_h]; sep_ac hmN, ?_⟩
+                                        by rw [bv64_add_off1_h]; fperm hmN, ?_⟩
                                       apply wp_call_of_spec; apply hStrSz
                                       dsimp only [vals, Arg.val, lkStringSizeSpec]
                                       rcases hstrMem with ⟨hsl, Fs, hms⟩
                                       refine ⟨BitVec.ofNat 64 (bs.length + 1),
-                                        bytes (sp + 32#64) bs ⋆ Fs, by sep_ac hms, ?_⟩
+                                        bytes (sp + 32#64) bs ⋆ Fs, by fperm hms, ?_⟩
                                       have hstrFull : lkStringMemAt sp bs m := ⟨hsl, Fs, hms⟩
                                       refine wp_join_state0 (α := Unit)
                                         (fun _ m' => m = m' ∧ bs ≠ lkOptParamBytes) ?_ ?_
@@ -984,7 +984,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                                             cell64 (fp + 8#64) ffp ⋆
                                             cell64 (fp + 24#64) (LkExpr.app
                                               (.const (.str .anonymous bs) us) fa).data ⋆
-                                            RF, by rw [bv64_add_off1_h]; sep_ac hmF, ?_⟩
+                                            RF, by rw [bv64_add_off1_h]; fperm hmF, ?_⟩
                                           have hstep : lkExprConsumeTypeAnnotations fa =
                                               lkExprConsumeTypeAnnotations le0 := by
                                             rw [← heq, hAuto]
@@ -1017,7 +1017,7 @@ theorem lk_expr_consume_type_annotations_wp (Γ : Env)
                                           cell64 (fp + 8#64) ffp ⋆
                                           cell64 (fp + 24#64)
                                             (LkExpr.app (.const (.str .anonymous bs) us) fa).data ⋆
-                                          RF, by rw [bv64_add_off1_h]; sep_ac hmF, ?_⟩
+                                          RF, by rw [bv64_add_off1_h]; fperm hmF, ?_⟩
                                         have hstep : lkExprConsumeTypeAnnotations fa =
                                             lkExprConsumeTypeAnnotations le0 := by
                                           rw [← heq, hOpt]
@@ -1256,13 +1256,14 @@ private theorem array64_to_region {base : BitVec 64} :
     simp only [array64, List.length_cons] at hfit hm ⊢
     have hfit' : xs.length * 8 ≤ 2 ^ 64 := by omega
     have hm1 : (region base 8 ⋆ (array64 (base + 8#64) xs ⋆ F)) m :=
-      sep_mono (P' := region base 8) (fun _ hx => cell_to_region hx) (by sep_ac hm)
-    have hm1' : (array64 (base + 8#64) xs ⋆ (region base 8 ⋆ F)) m := by sep_ac hm1
+      sep_mono (P' := region base 8) (fun _ hx => cell_to_region hx)
+        (by fperm hm : (cell64 base x ⋆ (array64 (base + 8#64) xs ⋆ F)) m)
+    have hm1' : (array64 (base + 8#64) xs ⋆ (region base 8 ⋆ F)) m := by fperm hm1
     have hm2 := array64_to_region (base := base + 8#64) (xs := xs) hfit' hm1'
     have hsp := region_split_at (p := base) (a := 8) (b := (xs.length + 1) * 8)
       (by omega) (by omega)
     rw [hsp, show (xs.length + 1) * 8 - 8 = xs.length * 8 by omega]
-    sep_ac hm2
+    fperm hm2
 
 private theorem loadVal_array64_at :
     ∀ {base : BitVec 64} {xs : List (BitVec 64)} {k : Nat} {F : Mem 64 → Prop} {m : Mem 64}
@@ -1270,7 +1271,7 @@ private theorem loadVal_array64_at :
       loadVal m i64 (base + BitVec.ofNat 64 (k * 8)) = some xs[k]
   | base, x :: xs, 0, F, m, _, hm => by
     simp only [array64, Nat.zero_mul, BitVec.add_zero, List.getElem_cons_zero] at hm ⊢
-    have hm' : (cell64 base x ⋆ (array64 (base + 8#64) xs ⋆ F)) m := by sep_ac hm
+    have hm' : (cell64 base x ⋆ (array64 (base + 8#64) xs ⋆ F)) m := by fperm hm
     exact loadVal_cell64 hm'
   | base, x :: xs, k + 1, F, m, hk, hm => by
     simp only [array64, List.getElem_cons_succ] at hm ⊢
@@ -1279,7 +1280,7 @@ private theorem loadVal_array64_at :
         (base + 8#64) + BitVec.ofNat 64 (k * 8) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 8 + k * 8 = (k + 1) * 8 by omega]
     rw [hadd]
-    have hm' : (array64 (base + 8#64) xs ⋆ (cell64 base x ⋆ F)) m := by sep_ac hm
+    have hm' : (array64 (base + 8#64) xs ⋆ (cell64 base x ⋆ F)) m := by fperm hm
     exact loadVal_array64_at (base := base + 8#64) hk' hm'
 
 private theorem region_split_last8 {base : BitVec 64} {k : Nat} {F : Mem 64 → Prop} {m : Mem 64}
@@ -1289,16 +1290,16 @@ private theorem region_split_last8 {base : BitVec 64} {k : Nat} {F : Mem 64 → 
   have hsp := region_split_at (p := base) (a := k * 8) (b := (k + 1) * 8) (by omega) hfit
   rw [hsp, show (k + 1) * 8 - k * 8 = 8 by omega] at hm
   have hmr : (region (base + BitVec.ofNat 64 (k * 8)) 8 ⋆ (region base (k * 8) ⋆ F)) m := by
-    sep_ac hm
+    fperm hm
   obtain ⟨old, hm'⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx) hmr)
   change (cell64 (base + BitVec.ofNat 64 (k * 8)) old ⋆ (region base (k * 8) ⋆ F)) m at hm'
-  exact ⟨old, by sep_ac hm'⟩
+  exact ⟨old, by fperm hm'⟩
 
 private theorem region_merge_cap {base : BitVec 64} {a cap : Nat} {F : Mem 64 → Prop} {m : Mem 64}
     (hle : a ≤ cap) (hfit : cap ≤ 2 ^ 64)
     (hm : (region base a ⋆ region (base + BitVec.ofNat 64 a) (cap - a) ⋆ F) m) :
     (region base cap ⋆ F) m := by
-  rw [region_split_at (p := base) (a := a) (b := cap) hle hfit]; sep_ac hm
+  rw [region_split_at (p := base) (a := a) (b := cap) hle hfit]; fperm hm
 
 private theorem bv64_mul8_eq (k : BitVec 64) : k * 8#64 = BitVec.ofNat 64 (k.toNat * 8) := by
   apply BitVec.eq_of_toNat_eq
@@ -1374,7 +1375,7 @@ private theorem cheapBeta_fold_loop_wp {Γ : Env}
     (fun st => W.Inv st.2.2.1 ext1) Ftail
     (fun _L hL => hL (0#64, headP, s1, headE) m3
       ⟨hst1, Nat.zero_le _, W.realE_mono hst1 hheadR, by simpa using hfoldEq⟩
-      (by dsimp only [Ftail, ext1]; sep_ac hm3))
+      (by dsimp only [Ftail, ext1]; fperm hm3))
     fun _L ⟨jBv, accP, sCur, accE⟩ m4 ⟨hstCur, hjLe, haccR, haccFold⟩ hm4 ih5 => ?_
   dsimp only [Blocks.get] at hstCur hjLe haccR haccFold hm4 ⊢
   by_cases hjLt : jBv.toNat < remBv.toNat
@@ -1384,7 +1385,7 @@ private theorem cheapBeta_fold_loop_wp {Γ : Env}
       rw [hjMul]
       have hm4a : (array64 raw tailPs ⋆ (W.Inv sCur ext1 ⋆
           region (raw + BitVec.ofNat 64 (remBv.toNat * 8)) (cap - remBv.toNat * 8) ⋆ F)) m4 := by
-        dsimp only [Ftail] at hm4; sep_ac hm4
+        dsimp only [Ftail] at hm4; fperm hm4
       exact loadVal_array64_at (by omega) hm4a
     have hargReal0 : W.RealE s0 (tailEs[jBv.toNat]'(by omega)) (tailPs[jBv.toNat]'(by omega)) :=
       lkListRel_getElem hfa (by omega) (by omega)
@@ -1399,7 +1400,7 @@ private theorem cheapBeta_fold_loop_wp {Γ : Env}
           rw [hjMul]
           have hm5a : (array64 raw tailPs ⋆ (W.Inv s2 ext1 ⋆
               region (raw + BitVec.ofNat 64 (remBv.toNat * 8)) (cap - remBv.toNat * 8) ⋆ F)) m5 :=
-            by dsimp only [Ftail] at hm5; sep_ac hm5
+            by dsimp only [Ftail] at hm5; fperm hm5
           exact loadVal_array64_at (by omega) hm5a
         have hst02 := W.step_trans hstCur hst2
         sym =>
@@ -1414,15 +1415,15 @@ private theorem cheapBeta_fold_loop_wp {Γ : Env}
             · clear ih5
               have hm6a : (array64 raw tailPs ⋆ (W.Inv s3 ext1 ⋆
                   region (raw + BitVec.ofNat 64 (remBv.toNat * 8)) (cap - remBv.toNat * 8) ⋆
-                  F)) m6 := by dsimp only [Ftail] at hm6; sep_ac hm6
+                  F)) m6 := by dsimp only [Ftail] at hm6; fperm hm6
               have hm6r1 := array64_to_region (base := raw) (xs := tailPs) (by omega) hm6a
               rw [hpsLen] at hm6r1
               have hm6r1' : (region raw (remBv.toNat * 8) ⋆
                   region (raw + BitVec.ofNat 64 (remBv.toNat * 8)) (cap - remBv.toNat * 8) ⋆
-                  (W.Inv s3 ext1 ⋆ F)) m6 := by sep_ac hm6r1
+                  (W.Inv s3 ext1 ⋆ F)) m6 := by fperm hm6r1
               have hm6r2 := region_merge_cap (base := raw) (a := remBv.toNat * 8) (cap := cap)
                 hcapLe (by omega) hm6r1'
-              have hm6r : (W.Inv s3 ext1 ⋆ region raw cap ⋆ F) m6 := by sep_ac hm6r2
+              have hm6r : (W.Inv s3 ext1 ⋆ region raw cap ⋆ F) m6 := by fperm hm6r2
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -1449,15 +1450,15 @@ private theorem cheapBeta_fold_loop_wp {Γ : Env}
     have haccFinal : accE = lkExprCheapBetaReduce le0 := by rw [← haccFold, hdropNil]; rfl
     have hm4a : (array64 raw tailPs ⋆ (W.Inv sCur ext1 ⋆
         region (raw + BitVec.ofNat 64 (remBv.toNat * 8)) (cap - remBv.toNat * 8) ⋆ F)) m4 := by
-      dsimp only [Ftail] at hm4; sep_ac hm4
+      dsimp only [Ftail] at hm4; fperm hm4
     have hm4r1 := array64_to_region (base := raw) (xs := tailPs) (by omega) hm4a
     rw [hpsLen] at hm4r1
     have hm4r1' : (region raw (remBv.toNat * 8) ⋆
         region (raw + BitVec.ofNat 64 (remBv.toNat * 8)) (cap - remBv.toNat * 8) ⋆
-        (W.Inv sCur ext1 ⋆ F)) m4 := by sep_ac hm4r1
+        (W.Inv sCur ext1 ⋆ F)) m4 := by fperm hm4r1
     have hm4r2 := region_merge_cap (base := raw) (a := remBv.toNat * 8) (cap := cap)
       hcapLe (by omega) hm4r1'
-    have hm4r : (W.Inv sCur ext1 ⋆ region raw cap ⋆ F) m4 := by sep_ac hm4r2
+    have hm4r : (W.Inv sCur ext1 ⋆ region raw cap ⋆ F) m4 := by fperm hm4r2
     clear ih5
     sym =>
       fsteps_nogrp
@@ -1531,7 +1532,7 @@ private theorem cheapBeta_fill_loop_wp {Γ : Env}
     region (raw + BitVec.ofNat 64 (remBv.toNat * 8)) (cap - remBv.toNat * 8) ⋆ F
   have hm1s : (W.Inv s0 ext1 ⋆ region raw (remBv.toNat * 8) ⋆ Frest) m1 := by
     have hsp := region_split_at (p := raw) (a := remBv.toNat * 8) (b := cap) hcapLe (by omega)
-    rw [hsp] at hm1; dsimp only [ext1, Frest]; sep_ac hm1
+    rw [hsp] at hm1; dsimp only [ext1, Frest]; fperm hm1
   refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × List (BitVec 64))
     (fun st => (st.1, st.2.1, ())) (fun st => st.2.1.toNat)
     (fun st => st.2.1.toNat ≤ remBv.toNat ∧
@@ -1543,7 +1544,7 @@ private theorem cheapBeta_fill_loop_wp {Γ : Env}
       ⟨Nat.le_refl _, by rw [Nat.sub_self]; simp only [lkExprAppStep]; exact hre0,
        by rw [show finalI + remBv.toNat = (lkExprAppArgs le0).length by omega,
             List.drop_eq_nil_of_le (Nat.le_refl _)]; trivial⟩
-      (by simp only [array64, sep_emp]; sep_ac hm1s))
+      (by simp only [array64, sep_emp]; fperm hm1s))
     fun _L ⟨curP, kBv, tailPs⟩ m2 ⟨hkLe, hcurPR, hfa⟩ hm2 ih4 => ?_
   dsimp only [Blocks.get] at hkLe hcurPR hfa hm2 ⊢
   by_cases hkPos : 0 < kBv.toNat
@@ -1556,7 +1557,7 @@ private theorem cheapBeta_fill_loop_wp {Γ : Env}
     rw [hstepEq] at hcurPR
     have hm2r : (region raw (((kBv - 1#64).toNat + 1) * 8) ⋆
         (W.Inv s0 ext1 ⋆ array64 (raw + BitVec.ofNat 64 (kBv.toNat * 8)) tailPs ⋆ Frest)) m2 := by
-      rw [show ((kBv - 1#64).toNat + 1) * 8 = kBv.toNat * 8 by omega]; sep_ac hm2
+      rw [show ((kBv - 1#64).toNat + 1) * 8 = kBv.toNat * 8 by omega]; fperm hm2
     obtain ⟨oldW, hm2'⟩ := region_split_last8 (by omega) hm2r
     have hmul8 : (kBv - 1#64) * 8#64 = BitVec.ofNat 64 ((kBv - 1#64).toNat * 8) :=
       bv64_mul8_eq (kBv - 1#64)
@@ -1566,7 +1567,7 @@ private theorem cheapBeta_fill_loop_wp {Γ : Env}
         apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val]
         have hm2w : (W.Inv s0 ext1 ⋆ (cell64 (raw + BitVec.ofNat 64 ((kBv - 1#64).toNat * 8))
             oldW ⋆ region raw ((kBv - 1#64).toNat * 8) ⋆
-            array64 (raw + BitVec.ofNat 64 (kBv.toNat * 8)) tailPs ⋆ Frest)) m2 := by sep_ac hm2'
+            array64 (raw + BitVec.ofNat 64 (kBv.toNat * 8)) tailPs ⋆ Frest)) m2 := by fperm hm2'
         clear hm2 hm2r hm2'
         refine E.expr_app_arg_ok hcurPR hm2w fun argP hargR => ?_
         rw [← hmul8] at hm2w
@@ -1578,7 +1579,7 @@ private theorem cheapBeta_fill_loop_wp {Γ : Env}
             have hm3w : (W.Inv s0 ext1 ⋆ (cell64 (raw + (kBv - 1#64) * 8#64) argP ⋆
                 region raw ((kBv - 1#64).toNat * 8) ⋆
                 array64 (raw + BitVec.ofNat 64 (kBv.toNat * 8)) tailPs ⋆ Frest)) m3 := by
-              sep_ac hm3
+              fperm hm3
             refine E.expr_app_fn_ok hcurPR hm3w fun fnP' hfnP' => ?_
             have hnextStep : lkExprAppStep le0 (remBv.toNat - (kBv - 1#64).toNat) = fStep := by
               rw [show remBv.toNat - (kBv - 1#64).toNat = (remBv.toNat - kBv.toNat) + 1 by omega]
@@ -1597,7 +1598,7 @@ private theorem cheapBeta_fill_loop_wp {Γ : Env}
             refine ih4 (fnP', kBv - 1#64, argP :: tailPs) m3
               (by dsimp only; rw [hkSub]; omega)
               ⟨by dsimp only; rw [hkSub]; omega, hnextStep ▸ hfnP', hdropEq ▸ ⟨hargR, hfa⟩⟩ ?_
-            dsimp only [array64]; rw [hadd8]; rw [hmul8] at hm3w; sep_ac hm3w
+            dsimp only [array64]; rw [hadd8]; rw [hmul8] at hm3w; fperm hm3w
   · have hugt : (0#64 : BitVec 64).ult kBv = false := by unfold BitVec.ult; simp [hkPos]
     have hk0 : kBv.toNat = 0 := by omega
     rw [hk0, Nat.add_zero] at hfa
@@ -1607,11 +1608,11 @@ private theorem cheapBeta_fill_loop_wp {Γ : Env}
       fsteps_nogrp
       ftactic =>
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-        have hm2w : (W.Inv s0 ext1 ⋆ (array64 raw tailPs ⋆ Frest)) m2 := by sep_ac hm2
+        have hm2w : (W.Inv s0 ext1 ⋆ (array64 raw tailPs ⋆ Frest)) m2 := by fperm hm2
         refine W.inc_ok (W.valid_of_realE hheadR) hm2w fun s1 m3 hst1 hm3 => ?_
         exact cheapBeta_fold_loop_wp (E := E) hFree hInc hMkApp hrawNe hrawNone hcapLe hcapLt
           (by omega) hst1 hheadR hfa (by rw [List.length_drop]; omega) hfoldEq
-          (by dsimp only [Frest] at hm3; sep_ac hm3) hQ
+          (by dsimp only [Frest] at hm3; fperm hm3) hQ
 
 private theorem cheapBeta_bvar_walk_wp {Γ : Env}
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)

@@ -461,54 +461,54 @@ theorem lkExprMemAt_hdr_data {NatAt : BitVec 64 → Nat → Prop}
   | bvar i =>
     rcases he with ⟨hns, _, hdr, ip, R, ht, ho, hm, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) ip ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth1]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth1]; fperm hm⟩
   | fvar id =>
     rcases he with ⟨hns, hdr, np, R, ht, ho, hm, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) np ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth1]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth1]; fperm hm⟩
   | mvar id =>
     rcases he with ⟨hns, hdr, np, R, ht, ho, hm, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) np ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth1]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth1]; fperm hm⟩
   | sort u =>
     rcases he with ⟨hns, hdr, up, R, ht, ho, hm, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) up ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth1]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth1]; fperm hm⟩
   | const nm us =>
     rcases he with ⟨hns, hdr, np, usp, R, ht, ho, hm, _, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) usp ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth2]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth2]; fperm hm⟩
   | app f a =>
     rcases he with ⟨hns, hdr, fp, ap, R, ht, ho, hm, _, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) fp ⋆ cell64 (p + 16#64) ap ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth2]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth2]; fperm hm⟩
   | lam nm ty body bi =>
     rcases he with ⟨hns, hdr, np, tp, bp, R, ht, ho, hm, _, _, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) bp ⋆
       cell (t := i8) (p + 40#64) bi.toU8 ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth3]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth3]; fperm hm⟩
   | forallE nm ty body bi =>
     rcases he with ⟨hns, hdr, np, tp, bp, R, ht, ho, hm, _, _, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) bp ⋆
       cell (t := i8) (p + 40#64) bi.toU8 ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth3]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth3]; fperm hm⟩
   | letE nm ty val body nondep =>
     rcases he with ⟨hns, hdr, np, tp, vp, bp, R, ht, ho, hm, _, _, _, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) vp ⋆
       cell64 (p + 32#64) bp ⋆ cell (t := i8) (p + 48#64) (if nondep then 1#8 else 0#8) ⋆ R,
-      by rw [ht]; rfl, by rw [ho, bv64_add_oth4]; sep_ac hm⟩
+      by rw [ht]; rfl, by rw [ho, bv64_add_oth4]; fperm hm⟩
   | lit l =>
     rcases he with ⟨hns, hdr, lp, R, ht, ho, hm, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) lp ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth1]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth1]; fperm hm⟩
   | mdata md e' =>
     rcases he with ⟨hns, hdr, mp, ep, R, ht, ho, hm, _, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) mp ⋆ cell64 (p + 16#64) ep ⋆ R, by rw [ht]; rfl,
-      by rw [ho, bv64_add_oth2]; sep_ac hm⟩
+      by rw [ho, bv64_add_oth2]; fperm hm⟩
   | proj sn idx e' =>
     rcases he with ⟨hns, hdr, sp, ip, ep, R, ht, ho, hm, _, _, _⟩
     exact ⟨hns, hdr, cell64 (p + 8#64) sp ⋆ cell64 (p + 16#64) ip ⋆ cell64 (p + 24#64) ep ⋆ R,
-      by rw [ht]; rfl, by rw [ho, bv64_add_oth3]; sep_ac hm⟩
+      by rw [ht]; rfl, by rw [ho, bv64_add_oth3]; fperm hm⟩
 
 theorem lkExprMemAt_tag_lift {NatAt : BitVec 64 → Nat → Prop}
     {IntAt : BitVec 64 → Int → Prop} {F : Mem 64 → Prop} {mR m' : Mem 64}
@@ -520,7 +520,7 @@ theorem lkExprMemAt_tag_lift {NatAt : BitVec 64 → Nat → Prop}
   obtain ⟨hns, hdr, R, ht, hm⟩ := lkExprMemAt_hdr_data he
   dsimp only [lkObjTagSpec]; rw [ite_eq_right (by simp [hns])]
   have hm1 : (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-      (cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data ⋆ R)) mR := by sep_ac hm
+      (cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data ⋆ R)) mR := by fperm hm
   refine ⟨hdr, _, sep_eq_lift hm1 hF, ?_⟩
   rw [ht]; exact hQ
 
@@ -534,9 +534,9 @@ theorem lkExprMemAt_data_lift {NatAt : BitVec 64 → Nat → Prop}
   obtain ⟨_, hdr, R, _, hm⟩ := lkExprMemAt_hdr_data he
   dsimp only [lkExprDataSpec]
   have hm1 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆
-      cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data) ⋆ R) mR := by sep_ac hm
+      cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data) ⋆ R) mR := by fperm hm
   have hm2 := sep_eq_lift hm1 hF
-  exact ⟨hdr, e.data, R ⋆ F, by sep_ac hm2, hQ⟩
+  exact ⟨hdr, e.data, R ⋆ F, by fperm hm2, hQ⟩
 
 theorem lkExprMemAt_hash_lift {NatAt : BitVec 64 → Nat → Prop}
     {IntAt : BitVec 64 → Int → Prop} {F : Mem 64 → Prop} {mR m' : Mem 64}
@@ -581,7 +581,7 @@ theorem lkExprMemAt_isExclusive_lift {NatAt : BitVec 64 → Nat → Prop}
   · rw [ite_eq_left hskip]; exact hQ 0#32 (Or.inl rfl)
   · rw [ite_eq_right hskip]
     have hm1 : (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        (cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data ⋆ R)) mR := by sep_ac hm
+        (cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data ⋆ R)) mR := by fperm hm
     refine ⟨hdr, _, sep_eq_lift hm1 hF, ?_⟩
     by_cases h1 : lkRcIsExcl hdr.rc = true
     · rw [ite_eq_left h1]; exact hQ 1#32 (Or.inr rfl)
@@ -598,7 +598,7 @@ theorem lkExprMemAt_isLikelyUnshared_lift {NatAt : BitVec 64 → Nat → Prop}
   dsimp only [lkIsLikelyUnsharedSpec]
   rw [ite_eq_right (by simp [hns])]
   have hm1 : (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-      (cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data ⋆ R)) mR := by sep_ac hm
+      (cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data ⋆ R)) mR := by fperm hm
   refine ⟨hdr, _, sep_eq_lift hm1 hF, ?_⟩
   by_cases h1 : hdr.rc = 1#32 ∨ hdr.rc = 4294967295#32
   · rw [ite_eq_left h1]; exact hQ 1#32 (Or.inr rfl)
@@ -650,7 +650,7 @@ theorem bytes64_split_word {base : BitVec 64} {ws : List (BitVec 64)} {tail : Li
       cell64 (base + BitVec.ofNat 64 (8 * k)) ws[k] := by
     rw [bytes64_singleton, ← ProofsCoreAlgLevel.cell64_eq_bytes]
   rw [hcell] at hm1
-  sep_ac hm1
+  fperm hm1
 
 private theorem list_set_take_drop {α : Type} :
     ∀ (ws : List α) (k : Nat) (v : α), k < ws.length →
@@ -692,7 +692,7 @@ theorem bytes64_merge_word {base : BitVec 64} {ws : List (BitVec 64)} {tail : Li
       cell64 (base + BitVec.ofNat 64 (8 * k)) v := by
     rw [bytes64_singleton, ← ProofsCoreAlgLevel.cell64_eq_bytes]
   rw [hcell]
-  sep_ac hm
+  fperm hm
 
 /-! ## 4. Parametric Allocating Runtime World (`LkCoreAllocWorld`) & `LkRepCacheBuf` -/
 
@@ -1124,7 +1124,7 @@ theorem lkRepCacheBuf_init {rt pool craw : BitVec 64} {σ : Type}
       (W.Inv s ext ⋆ cb.mem ⋆ F) m' → Q () m') :
     lkRepCacheInitSpec (craw, ()) m Q X := by
   dsimp only [lkRepCacheInitSpec]
-  refine ⟨W.Inv s ext ⋆ F, by sep_ac hm, fun m' hm' => ?_⟩
+  refine ⟨W.Inv s ext ⋆ F, by fperm hm, fun m' hm' => ?_⟩
   let cb0 : LkRepCacheBuf craw :=
     ⟨craw, 15#64, 0#64, List.replicate 16 ⟨0#64, 0#32, 0#32, 1#64⟩, 0⟩
   have hwf : cb0.Wf ext (W.RealE s) f := by
@@ -1140,7 +1140,7 @@ theorem lkRepCacheBuf_init {rt pool craw : BitVec 64} {σ : Type}
     unfold LkRepCacheBuf.mem
     dsimp only [cb0] at hcomb ⊢
     rw [ite_eq_left rfl]
-    sep_ac hcomb
+    fperm hcomb
   exact hQ cb0 m' rfl hwf hmem0
 
 private theorem lkRepProbeLookup_mem_hit :
@@ -1184,7 +1184,7 @@ theorem lkRepCacheBuf_lookup {rt pool craw key : BitVec 64} {off : BitVec 32} {�
     by_cases hinline : cb.es = craw
     · refine ⟨cb.es, cb.mask, cb.len, cb.slots, W.Inv s ext ⋆ F, hcap, hlt, ?_, ?_⟩
       · unfold LkRepCacheBuf.mem at hm; rw [ite_eq_left hinline] at hm
-        rw [hinline] at hm ⊢; sep_ac hm
+        rw [hinline] at hm ⊢; fperm hm
       · generalize hr : lkRepProbeLookup cb.slots cb.mask.toNat key off
           ((lkRepHash key off &&& cb.mask).toNat) cb.slots.length = r
         by_cases hr0 : r = 0#64
@@ -1200,7 +1200,7 @@ theorem lkRepCacheBuf_lookup {rt pool craw key : BitVec 64} {off : BitVec 32} {�
         W.Inv s ext ⋆ region craw 384 ⋆
           region (cb.es + BitVec.ofNat 64 (cb.slots.length * 24))
             (cb.spilledCap - cb.slots.length * 24) ⋆ F, hcap, hlt, ?_, ?_⟩
-      · unfold LkRepCacheBuf.mem at hm; rw [ite_eq_right hinline] at hm; sep_ac hm
+      · unfold LkRepCacheBuf.mem at hm; rw [ite_eq_right hinline] at hm; fperm hm
       · generalize hr : lkRepProbeLookup cb.slots cb.mask.toNat key off
           ((lkRepHash key off &&& cb.mask).toNat) cb.slots.length = r
         by_cases hr0 : r = 0#64

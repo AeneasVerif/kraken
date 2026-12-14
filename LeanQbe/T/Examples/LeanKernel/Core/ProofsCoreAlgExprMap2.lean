@@ -80,9 +80,9 @@ private theorem cell64_eq_of_mem_emap {p v1 v2 : BitVec 64} {F1 F2 : Mem 64 → 
 
 private theorem sep_eq_unpack {P F : Mem 64 → Prop} {mR m : Mem 64}
     (h1 : P mR) (h2 : (F ⋆ Eq mR) m) : (F ⋆ P) m := by
-  have h3 : (Eq mR ⋆ F) m := by sep_ac h2
+  have h3 : (Eq mR ⋆ F) m := by fperm h2
   have h4 : (P ⋆ F) m := sep_mono (fun _ h => h ▸ h1) h3
-  sep_ac h4
+  fperm h4
 
 private theorem lkStringMemAt_lift_emap {F : Mem 64 → Prop} {mR m' : Mem 64}
     (hF : (F ⋆ Eq mR) m') {p : BitVec 64} {s : List UInt8} (hs : lkStringMemAt p s mR) :
@@ -90,8 +90,8 @@ private theorem lkStringMemAt_lift_emap {F : Mem 64 → Prop} {mR m' : Mem 64}
   let ⟨hlen, R, hm⟩ := hs
   ⟨hlen, R ⋆ F, by
     have h1 := sep_eq_lift (P := cell64 (p + 8#64) (BitVec.ofNat 64 (s.length + 1)) ⋆
-      bytes (p + 32#64) s) (R0 := R) (by sep_ac hm) hF
-    sep_ac h1⟩
+      bytes (p + 32#64) s) (R0 := R) (by fperm hm) hF
+    fperm h1⟩
 
 private theorem lkLiteralMemAt_lift_emap {NatAt : BitVec 64 → Nat → Prop}
     {F : Mem 64 → Prop} {mR m' : Mem 64} (hF : (F ⋆ Eq mR) m')
@@ -102,14 +102,14 @@ private theorem lkLiteralMemAt_lift_emap {NatAt : BitVec 64 → Nat → Prop}
     rcases hl with ⟨hns, hdr, np, R, ht, hm, hn⟩
     exact ⟨hns, hdr, np, R ⋆ F, ht, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) np)
-        (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, hn⟩
+        (R0 := R) (by fperm hm) hF
+      fperm h1, hn⟩
   | strVal bs =>
     rcases hl with ⟨hns, hdr, sp, R, ht, hm, hs⟩
     exact ⟨hns, hdr, sp, R ⋆ F, ht, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) sp)
-        (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkStringMemAt_lift_emap hF hs⟩
+        (R0 := R) (by fperm hm) hF
+      fperm h1, lkStringMemAt_lift_emap hF hs⟩
 
 /-- Upward monotonicity of `lkExprMemAt` across disjoint frame extension `(F ⋆ Eq mR) m'`. -/
 theorem lkExprMemAt_lift_m {NatAt : BitVec 64 → Nat → Prop} {IntAt : BitVec 64 → Int → Prop}
@@ -119,74 +119,74 @@ theorem lkExprMemAt_lift_m {NatAt : BitVec 64 → Nat → Prop} {IntAt : BitVec 
   | .bvar i, p, ⟨hns, hlt, hdr, ip, R, ht, ho, hm, hna, hsc, hub⟩ =>
     ⟨hns, hlt, hdr, ip, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) ip ⋆
-        cell64 (p + 16#64) (LkExpr.bvar i).data) (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, hna, hsc, hub⟩
+        cell64 (p + 16#64) (LkExpr.bvar i).data) (R0 := R) (by fperm hm) hF
+      fperm h1, hna, hsc, hub⟩
   | .fvar id, p, ⟨hns, hdr, np, R, ht, ho, hm, hn⟩ =>
     ⟨hns, hdr, np, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) np ⋆
-        cell64 (p + 16#64) (LkExpr.fvar id).data) (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkNameMemAt_lift_m hF hn⟩
+        cell64 (p + 16#64) (LkExpr.fvar id).data) (R0 := R) (by fperm hm) hF
+      fperm h1, lkNameMemAt_lift_m hF hn⟩
   | .mvar id, p, ⟨hns, hdr, np, R, ht, ho, hm, hn⟩ =>
     ⟨hns, hdr, np, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) np ⋆
-        cell64 (p + 16#64) (LkExpr.mvar id).data) (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkNameMemAt_lift_m hF hn⟩
+        cell64 (p + 16#64) (LkExpr.mvar id).data) (R0 := R) (by fperm hm) hF
+      fperm h1, lkNameMemAt_lift_m hF hn⟩
   | .sort u, p, ⟨hns, hdr, up, R, ht, ho, hm, hu⟩ =>
     ⟨hns, hdr, up, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) up ⋆
-        cell64 (p + 16#64) (LkExpr.sort u).data) (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkLevelMemAt_lift_m hF hu⟩
+        cell64 (p + 16#64) (LkExpr.sort u).data) (R0 := R) (by fperm hm) hF
+      fperm h1, lkLevelMemAt_lift_m hF hu⟩
   | .const nm us, p, ⟨hns, hdr, np, usp, R, ht, ho, hm, hn, hus⟩ =>
     ⟨hns, hdr, np, usp, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) np ⋆
         cell64 (p + 16#64) usp ⋆ cell64 (p + 24#64) (LkExpr.const nm us).data)
-        (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkNameMemAt_lift_m hF hn, lkListLevelMemAt_lift_m hF hus⟩
+        (R0 := R) (by fperm hm) hF
+      fperm h1, lkNameMemAt_lift_m hF hn, lkListLevelMemAt_lift_m hF hus⟩
   | .app f a, p, ⟨hns, hdr, fp, ap, R, ht, ho, hm, hf, ha⟩ =>
     ⟨hns, hdr, fp, ap, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) fp ⋆
         cell64 (p + 16#64) ap ⋆ cell64 (p + 24#64) (LkExpr.app f a).data)
-        (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkExprMemAt_lift_m hF hf, lkExprMemAt_lift_m hF ha⟩
+        (R0 := R) (by fperm hm) hF
+      fperm h1, lkExprMemAt_lift_m hF hf, lkExprMemAt_lift_m hF ha⟩
   | .lam nm ty body bi, p, ⟨hns, hdr, np, tp, bp, R, ht, ho, hm, hn, hty, hb⟩ =>
     ⟨hns, hdr, np, tp, bp, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) np ⋆
         cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) bp ⋆
         cell64 (p + 32#64) (LkExpr.lam nm ty body bi).data ⋆
-        cell (t := i8) (p + 40#64) bi.toU8) (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkNameMemAt_lift_m hF hn, lkExprMemAt_lift_m hF hty, lkExprMemAt_lift_m hF hb⟩
+        cell (t := i8) (p + 40#64) bi.toU8) (R0 := R) (by fperm hm) hF
+      fperm h1, lkNameMemAt_lift_m hF hn, lkExprMemAt_lift_m hF hty, lkExprMemAt_lift_m hF hb⟩
   | .forallE nm ty body bi, p, ⟨hns, hdr, np, tp, bp, R, ht, ho, hm, hn, hty, hb⟩ =>
     ⟨hns, hdr, np, tp, bp, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) np ⋆
         cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) bp ⋆
         cell64 (p + 32#64) (LkExpr.forallE nm ty body bi).data ⋆
-        cell (t := i8) (p + 40#64) bi.toU8) (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkNameMemAt_lift_m hF hn, lkExprMemAt_lift_m hF hty, lkExprMemAt_lift_m hF hb⟩
+        cell (t := i8) (p + 40#64) bi.toU8) (R0 := R) (by fperm hm) hF
+      fperm h1, lkNameMemAt_lift_m hF hn, lkExprMemAt_lift_m hF hty, lkExprMemAt_lift_m hF hb⟩
   | .letE nm ty val body nondep, p, ⟨hns, hdr, np, tp, vp, bp, R, ht, ho, hm, hn, hty, hv, hb⟩ =>
     ⟨hns, hdr, np, tp, vp, bp, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) np ⋆
         cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) vp ⋆ cell64 (p + 32#64) bp ⋆
         cell64 (p + 40#64) (LkExpr.letE nm ty val body nondep).data ⋆
-        cell (t := i8) (p + 48#64) (if nondep then 1#8 else 0#8)) (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkNameMemAt_lift_m hF hn, lkExprMemAt_lift_m hF hty,
+        cell (t := i8) (p + 48#64) (if nondep then 1#8 else 0#8)) (R0 := R) (by fperm hm) hF
+      fperm h1, lkNameMemAt_lift_m hF hn, lkExprMemAt_lift_m hF hty,
       lkExprMemAt_lift_m hF hv, lkExprMemAt_lift_m hF hb⟩
   | .lit l, p, ⟨hns, hdr, lp, R, ht, ho, hm, hl⟩ =>
     ⟨hns, hdr, lp, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) lp ⋆
-        cell64 (p + 16#64) (LkExpr.lit l).data) (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkLiteralMemAt_lift_emap hF hl⟩
+        cell64 (p + 16#64) (LkExpr.lit l).data) (R0 := R) (by fperm hm) hF
+      fperm h1, lkLiteralMemAt_lift_emap hF hl⟩
   | .mdata md e', p, ⟨hns, hdr, mp, ep, R, ht, ho, hm, hmd, he'⟩ =>
     ⟨hns, hdr, mp, ep, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) mp ⋆
         cell64 (p + 16#64) ep ⋆ cell64 (p + 24#64) (LkExpr.mdata md e').data)
-        (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkMDataMemAt_lift_m hF hmd, lkExprMemAt_lift_m hF he'⟩
+        (R0 := R) (by fperm hm) hF
+      fperm h1, lkMDataMemAt_lift_m hF hmd, lkExprMemAt_lift_m hF he'⟩
   | .proj sn idx e', p, ⟨hns, hdr, sp, ip, ep, R, ht, ho, hm, hsn, hi, he'⟩ =>
     ⟨hns, hdr, sp, ip, ep, R ⋆ F, ht, ho, by
       have h1 := sep_eq_lift (P := LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) sp ⋆
         cell64 (p + 16#64) ip ⋆ cell64 (p + 24#64) ep ⋆
-        cell64 (p + 32#64) (LkExpr.proj sn idx e').data) (R0 := R) (by sep_ac hm) hF
-      sep_ac h1, lkNameMemAt_lift_m hF hsn, hi, lkExprMemAt_lift_m hF he'⟩
+        cell64 (p + 32#64) (LkExpr.proj sn idx e').data) (R0 := R) (by fperm hm) hF
+      fperm h1, lkNameMemAt_lift_m hF hsn, hi, lkExprMemAt_lift_m hF he'⟩
 
 theorem lkExprMapRehashSpec_mono {rt p newCap : BitVec 64} {m : Mem 64}
     {Q1 Q2 : Tup Val [i64] → Mem 64 → Prop} {X1 X2 : XPost}
@@ -264,7 +264,7 @@ theorem lk_expr_map_find_wp (Γ : Env)
   have hmHdr : (cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
       (lkExprMapBufFoot entries cap es allocCap ⋆ R ⋆ MultiHeapInv rt regs live)) m0 := by
     have h1 := sep_eq_unpack hmR hm0
-    unfold lkExprMapHdrMem at h1; sep_ac h1
+    unfold lkExprMapHdrMem at h1; fperm h1
   by_cases hcap0 : cap = 0#64
   · subst hcap0
     sym => fsteps; tactic =>
@@ -311,7 +311,7 @@ theorem lk_expr_map_find_wp (Γ : Env)
          region (entries + BitVec.ofNat 64 (cap.toNat * 24)) (allocCap - cap.toNat * 24) ⋆
          R ⋆ MultiHeapInv rt regsC live)) m1 := by
       have h1 := sep_eq_unpack hmR hm1
-      unfold lkExprMapBufFoot at h1; rw [ite_eq_right hent0] at h1; sep_ac h1
+      unfold lkExprMapBufFoot at h1; rw [ite_eq_right hent0] at h1; fperm h1
     obtain ⟨R', hslot, _⟩ := lkExprMapEntriesMem_focus_frame (m := m1) hidxB hm1Buf
     rw [bv64_mul24_eq idx (by omega)] at hslot
     unfold LkExprMapEntryVal.atPtr at hslot
@@ -371,7 +371,7 @@ theorem lk_expr_map_find_wp (Γ : Env)
                    region (entries + BitVec.ofNat 64 (cap.toNat * 24)) (allocCap - cap.toNat * 24) ⋆
                    R ⋆ MultiHeapInv rt regs2 live)) m2 := by
                 have h1 := sep_eq_unpack hmR hm2
-                unfold lkExprMapBufFoot at h1; rw [ite_eq_right hent0] at h1; sep_ac h1
+                unfold lkExprMapBufFoot at h1; rw [ite_eq_right hent0] at h1; fperm h1
               obtain ⟨R2, hslot2, _⟩ := lkExprMapEntriesMem_focus_frame (m := m2) hidxB hm2Buf
               rw [bv64_mul24_eq idx (by omega)] at hslot2
               unfold LkExprMapEntryVal.atPtr at hslot2
@@ -506,7 +506,7 @@ theorem lk_expr_map_insert_wp (Γ : Env)
   rintro ⟨rt, pool, p, key, val, ⟨⟩⟩ m0 Q X ⟨entries0, cap0, len0, R0, hm0, hbr0⟩
   dsimp only [Func.wp, lk_expr_map_insert, lk_expr_map_insert_body]
   have hm0Hdr : (cell64 p entries0 ⋆ cell64 (p + 8#64) cap0 ⋆ cell64 (p + 16#64) len0 ⋆ R0) m0 := by
-    unfold lkExprMapHdrMem at hm0; sep_ac hm0
+    unfold lkExprMapHdrMem at hm0; fperm hm0
   sym => fsteps_nogrp; ftactic =>
   refine wp_join_state1 (t := i64) (α := BitVec 64) (fun c => c)
     (fun capJ m1 =>
@@ -521,11 +521,11 @@ theorem lk_expr_map_insert_wp (Γ : Env)
     have hm1Hdr : (cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
         (lkExprMapBufFoot entries cap es allocCap ⋆ R ⋆ MultiHeapInv rt regs live)) m1 := by
       have h1 := sep_eq_unpack hmR hm1
-      unfold lkExprMapHdrMem at h1; sep_ac h1
+      unfold lkExprMapHdrMem at h1; fperm h1
     have hcapEq : capJ = cap := cell64_eq_of_mem_emap hcapCell
       (F2 := cell64 p entries ⋆ cell64 (p + 16#64) len ⋆
         lkExprMapBufFoot entries cap es allocCap ⋆ R ⋆ MultiHeapInv rt regs live)
-      (by sep_ac hm1Hdr)
+      (by fperm hm1Hdr)
     subst capJ
     let kh := lkDataHash kExpr.data
     let probeRes := lkExprMapProbeInsert keyOf es (cap - 1#64) kExpr kh
@@ -561,7 +561,7 @@ theorem lk_expr_map_insert_wp (Γ : Env)
       have hm2Buf : (lkExprMapEntriesMem entries es ⋆
           (lkExprMapHdrMem p entries cap len ⋆ tailR ⋆ R ⋆ MultiHeapInv rt regsC live)) m2 := by
         have h1 := sep_eq_unpack hmR hm2
-        unfold lkExprMapBufFoot at h1; rw [ite_eq_right hent0] at h1; dsimp only [tailR]; sep_ac h1
+        unfold lkExprMapBufFoot at h1; rw [ite_eq_right hent0] at h1; dsimp only [tailR]; fperm h1
       obtain ⟨R', hslot, _⟩ := lkExprMapEntriesMem_focus_frame (m := m2) hidxB hm2Buf
       rw [bv64_mul24_eq idx (by omega)] at hslot
       unfold LkExprMapEntryVal.atPtr at hslot
@@ -584,7 +584,7 @@ theorem lk_expr_map_insert_wp (Γ : Env)
             (cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
              tailR ⋆ R4)) m4 := by
           unfold lkExprMapHdrMem lkExprMapBufFoot at hm4
-          rw [ite_eq_right hent0] at hm4; dsimp only [tailR]; sep_ac hm4
+          rw [ite_eq_right hent0] at hm4; dsimp only [tailR]; fperm hm4
         obtain ⟨R4', hslot4, hClose4⟩ := lkExprMapEntriesMem_focus_frame (m := m4) hidxB hm4Buf
         rw [bv64_mul24_eq idx (by omega)] at hslot4 hClose4
         unfold LkExprMapEntryVal.atPtr at hslot4
@@ -593,10 +593,10 @@ theorem lk_expr_map_insert_wp (Γ : Env)
           rename_i hm5
           have hm5' := hClose4 (cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆
             cell64 (p + 16#64) (len + 1#64) ⋆ tailR ⋆ R4) ⟨key, val, kh, 1#32⟩ _
-            (by unfold LkExprMapEntryVal.atPtr; sep_ac hm5)
+            (by unfold LkExprMapEntryVal.atPtr; fperm hm5)
           apply hFin
           unfold lkExprMapHdrMem lkExprMapBufFoot; rw [ite_eq_right hent0]
-          dsimp only [tailR] at hm5'; sep_ac hm5'
+          dsimp only [tailR] at hm5'; fperm hm5'
       · rw [ite_eq_right hst0] at hprobe
         have hnext_fn : ∀ (regsN : List RegionEntry) (mN : Mem 64),
             SameRegionsGeom regs regsN →
@@ -642,7 +642,7 @@ theorem lk_expr_map_insert_wp (Γ : Env)
               have hm3Buf : (lkExprMapEntriesMem entries es ⋆
                   (lkExprMapHdrMem p entries cap len ⋆ tailR ⋆ R3)) m3 := by
                 unfold lkExprMapBufFoot at hm3
-                rw [ite_eq_right hent0] at hm3; dsimp only [tailR]; sep_ac hm3
+                rw [ite_eq_right hent0] at hm3; dsimp only [tailR]; fperm hm3
               obtain ⟨R3', hslot3, hClose3⟩ :=
                 lkExprMapEntriesMem_focus_frame (m := m3) hidxB hm3Buf
               rw [bv64_mul24_eq idx (by omega)] at hslot3 hClose3
@@ -651,7 +651,7 @@ theorem lk_expr_map_insert_wp (Γ : Env)
               sym => fsteps_nogrp; ftactic =>
               rename_i m4 hm4
               have hm4' := hClose3 (lkExprMapHdrMem p entries cap len ⋆ tailR ⋆ R3)
-                { ent with val := val } m4 (by unfold LkExprMapEntryVal.atPtr; sep_ac hm4)
+                { ent with val := val } m4 (by unfold LkExprMapEntryVal.atPtr; fperm hm4)
               have hm4Fin : (lkExprMapHdrMem p entries cap len ⋆
                   lkExprMapBufFoot entries cap
                     (es.set idx.toNat
@@ -659,7 +659,7 @@ theorem lk_expr_map_insert_wp (Γ : Env)
                     allocCap ⋆ R3) m4 := by
                 rw [getD_eq_getElem hidxB]
                 unfold lkExprMapBufFoot; rw [ite_eq_right hent0]
-                dsimp only [tailR] at hm4'; sep_ac hm4'
+                dsimp only [tailR] at hm4'; fperm hm4'
               apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
               refine lkDecCoreSpec_mono (hDecCont m4 hm4Fin) (fun _ m5 hQ5 => ?_)
               sym => fsteps; tactic => exact hQ5
@@ -714,7 +714,7 @@ theorem lk_expr_map_insert_wp (Γ : Env)
             (cell64 p entries ⋆ cell64 (p + 16#64) len ⋆
              lkExprMapBufFoot entries cap es allocCap ⋆ R ⋆ MultiHeapInv rt regs live)) m1 := by
           have h := sep_eq_unpack hmR hm1
-          unfold lkExprMapHdrMem at h; sep_ac h
+          unfold lkExprMapHdrMem at h; fperm h
         have hAfter1 : lkExprMapInsertAfterRehashSpec rt pool p key val m1 Q :=
           ⟨NatAt, IntAt, keyOf, kExpr, regs, live, entries, cap, len, es, allocCap,
             R, mR, hcap0, hent0, hesLen, hcapLt, hm1, hmR, hNatC, hIntC, hLevDet, hExprDet,
@@ -747,7 +747,7 @@ theorem lk_expr_map_insert_wp (Γ : Env)
               (cell64 p entries ⋆ cell64 (p + 16#64) len ⋆
                lkExprMapBufFoot entries cap es allocCap ⋆ R ⋆ MultiHeapInv rt regs live)) m1 := by
             have h := sep_eq_unpack hmR hm1
-            unfold lkExprMapHdrMem at h; sep_ac h
+            unfold lkExprMapHdrMem at h; fperm h
           have hAfter1 : lkExprMapInsertAfterRehashSpec rt pool p key val m1 Q :=
             ⟨NatAt, IntAt, keyOf, kExpr, regs, live, entries, cap, len, es, allocCap,
               R, mR, hcap0, hent0, hesLen, hcapLt, hm1, hmR, hNatC, hIntC, hLevDet, hExprDet,
@@ -757,7 +757,7 @@ theorem lk_expr_map_insert_wp (Γ : Env)
       · have hgrowF : cap0.ult ((len0 + 1#64) * 2#64) = false := Bool.eq_false_iff.mpr hgrow
         rw [ite_eq_right hgrow] at hbr0
         sym => fsteps; tactic =>
-          exact ⟨⟨cell64 p entries0 ⋆ cell64 (p + 16#64) len0 ⋆ R0, by sep_ac hm0Hdr⟩, hbr0⟩
+          exact ⟨⟨cell64 p entries0 ⋆ cell64 (p + 16#64) len0 ⋆ R0, by fperm hm0Hdr⟩, hbr0⟩
 
 /-! ## 4. `lk_expr_pset_contains_ordered` & `lk_expr_pset_contains` -/
 
@@ -832,7 +832,7 @@ theorem lk_expr_pset_contains_ordered_wp (Γ : Env)
   have hmHdr : (cell64 s entries ⋆ cell64 (s + 8#64) cap ⋆ cell64 (s + 16#64) len ⋆
       (lkExprPsetBufFoot entries cap es allocCap ⋆ R ⋆ MultiHeapInv rt regs live)) m0 := by
     have h1 := sep_eq_unpack hmR hm0
-    unfold lkExprPsetHdrMem at h1; sep_ac h1
+    unfold lkExprPsetHdrMem at h1; fperm h1
   by_cases hcap0 : cap = 0#64
   · subst hcap0
     sym => fsteps; tactic =>
@@ -882,7 +882,7 @@ theorem lk_expr_pset_contains_ordered_wp (Γ : Env)
     have hm1Buf : (lkExprPsetEntriesMem entries es ⋆
         (lkExprPsetHdrMem s entries cap len ⋆ tailR ⋆ R ⋆ MultiHeapInv rt regsC live)) m1 := by
       have h1 := sep_eq_unpack hmR hm1
-      unfold lkExprPsetBufFoot at h1; rw [ite_eq_right hent0] at h1; dsimp only [tailR]; sep_ac h1
+      unfold lkExprPsetBufFoot at h1; rw [ite_eq_right hent0] at h1; dsimp only [tailR]; fperm h1
     obtain ⟨R', hslot, _⟩ := lkExprPsetEntriesMem_focus_frame (m := m1) hidxB hm1Buf
     rw [bv64_mul32_eq idx (by omega)] at hslot
     unfold LkExprPairEntryVal.atPtr at hslot
@@ -936,7 +936,7 @@ theorem lk_expr_pset_contains_ordered_wp (Γ : Env)
                      MultiHeapInv rt regsA live)) mA := by
                   have h1 := sep_eq_unpack hmR hmA
                   unfold lkExprPsetBufFoot at h1; rw [ite_eq_right hent0] at h1
-                  dsimp only [tailR]; sep_ac h1
+                  dsimp only [tailR]; fperm h1
                 obtain ⟨RA', hslotA, _⟩ := lkExprPsetEntriesMem_focus_frame (m := mA) hidxB hmABuf
                 rw [bv64_mul32_eq idx (by omega)] at hslotA
                 unfold LkExprPairEntryVal.atPtr at hslotA
@@ -1259,7 +1259,7 @@ theorem lk_expr_pset_insert_wp (Γ : Env)
       hec, hes, hm0, hmR, hNatC, hIntC, hLevDet, hExprDet, htObj, huObj, hSlots, hOomCont, hBr⟩
   dsimp only [Func.wp, lk_expr_pset_insert, lk_expr_pset_insert_body]
   have hmR_F : ((lkExprPsetHdrMem s entries cap len ⋆
-      lkExprPsetBufFoot entries cap es allocCap) ⋆ Eq mObj) mR := by sep_ac hmR
+      lkExprPsetBufFoot entries cap es allocCap) ⋆ Eq mObj) mR := by fperm hmR
   have htMem : lkExprMemAt NatAt IntAt mR et t := lkExprMemAt_lift_m hmR_F htObj
   have huMem : lkExprMemAt NatAt IntAt mR eu u := lkExprMemAt_lift_m hmR_F huObj
   apply wp_call_of_spec; refine hCont _ _ _ _ ?_; dsimp only [vals, Arg.val, lkExprPsetContainsSpec]
@@ -1277,11 +1277,11 @@ theorem lk_expr_pset_insert_wp (Γ : Env)
       rcases hBr with ⟨hOomReh, hInsPost⟩
       have hm1Unp : (MultiHeapInv rt regs1 live ⋆ lkExprPsetHdrMem s entries cap len ⋆
           lkExprPsetBufFoot entries cap es allocCap ⋆ Eq mObj) m1 := by
-        have h := sep_eq_unpack hmR hm1; sep_ac h
+        have h := sep_eq_unpack hmR hm1; fperm h
       have hm1Hdr : (cell64 s entries ⋆ cell64 (s + 8#64) cap ⋆ cell64 (s + 16#64) len ⋆
           (MultiHeapInv rt regs1 live ⋆
            lkExprPsetBufFoot entries cap es allocCap ⋆ Eq mObj)) m1 := by
-        unfold lkExprPsetHdrMem at hm1Unp; sep_ac hm1Unp
+        unfold lkExprPsetHdrMem at hm1Unp; fperm hm1Unp
       sym => fsteps_nogrp; ftactic =>
       let JoinS := BitVec 64 × List RegionEntry × AllocMap × BitVec 64 ×
         List LkExprPairEntryVal × Nat
@@ -1297,11 +1297,11 @@ theorem lk_expr_pset_insert_wp (Γ : Env)
         have hPost1 := hInsPost regs2 live2 entries1 cap1 es1 allocCap1 m2
           ⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm2⟩
         have hm2Obj : ((MultiHeapInv rt regs2 live2 ⋆ lkExprPsetHdrMem s entries1 cap1 len ⋆
-            lkExprPsetBufFoot entries1 cap1 es1 allocCap1) ⋆ Eq mObj) m2 := by sep_ac hm2
+            lkExprPsetBufFoot entries1 cap1 es1 allocCap1) ⋆ Eq mObj) m2 := by fperm hm2
         have hm2Hdr : (cell64 s entries1 ⋆ cell64 (s + 8#64) cap1 ⋆ cell64 (s + 16#64) len ⋆
             (MultiHeapInv rt regs2 live2 ⋆ lkExprPsetBufFoot entries1 cap1 es1 allocCap1 ⋆
              Eq mObj)) m2 := by
-          unfold lkExprPsetHdrMem at hm2; sep_ac hm2
+          unfold lkExprPsetHdrMem at hm2; fperm hm2
         clear hm0 hm1 hm1Unp hm1Hdr hmR hmR_F
         apply wp_call_of_spec; refine hExprHash _ _ _ _ ?_; dsimp only [vals, Arg.val]
         refine lkExprMemAt_hash_lift hm2Obj htObj ?_
@@ -1379,7 +1379,7 @@ theorem lk_expr_pset_insert_wp (Γ : Env)
               (lkExprPsetHdrMem s entries1 cap1 len ⋆ tail1 ⋆
                MultiHeapInv rt regs2 live2 ⋆ Eq mObj)) m2 := by
             unfold lkExprPsetBufFoot at hm2; rw [ite_eq_right he1] at hm2
-            dsimp only [tail1]; sep_ac hm2
+            dsimp only [tail1]; fperm hm2
           obtain ⟨R', hslot, _⟩ := lkExprPsetEntriesMem_focus_frame (m := m2) hidxB hm2Buf
           rw [bv64_mul32_eq idx (by omega)] at hslot
           unfold LkExprPairEntryVal.atPtr at hslot
@@ -1403,7 +1403,7 @@ theorem lk_expr_pset_insert_wp (Γ : Env)
                 (cell64 s entries1 ⋆ cell64 (s + 8#64) cap1 ⋆ cell64 (s + 16#64) len ⋆
                  tail1 ⋆ MultiHeapInv rt regs2 live2 ⋆ R3)) m4 := by
               unfold lkExprPsetHdrMem lkExprPsetBufFoot at hm4
-              rw [ite_eq_right he1] at hm4; dsimp only [tail1]; sep_ac hm4
+              rw [ite_eq_right he1] at hm4; dsimp only [tail1]; fperm hm4
             obtain ⟨R4', hslot4, hClose4⟩ :=
               lkExprPsetEntriesMem_focus_frame (m := m4) hidxB hm4Buf
             rw [bv64_mul32_eq idx (by omega)] at hslot4 hClose4
@@ -1413,10 +1413,10 @@ theorem lk_expr_pset_insert_wp (Γ : Env)
               rename_i hm5
               have hm5' := hClose4 (cell64 s entries1 ⋆ cell64 (s + 8#64) cap1 ⋆
                 cell64 (s + 16#64) (len + 1#64) ⋆ tail1 ⋆ MultiHeapInv rt regs2 live2 ⋆ R3)
-                ⟨a, b, ha, hb, 1#64⟩ _ (by unfold LkExprPairEntryVal.atPtr; sep_ac hm5)
+                ⟨a, b, ha, hb, 1#64⟩ _ (by unfold LkExprPairEntryVal.atPtr; fperm hm5)
               apply hFin
               unfold lkExprPsetHdrMem lkExprPsetBufFoot; rw [ite_eq_right he1]
-              dsimp only [tail1] at hm5'; sep_ac hm5'
+              dsimp only [tail1] at hm5'; fperm hm5'
           · rw [ite_eq_right hst0] at hprobe
             have hnext := ih (((idx + 1#64) &&& (cap1 - 1#64)), step + 1#64)
               (by dsimp only; omega)
@@ -1448,7 +1448,7 @@ theorem lk_expr_pset_insert_wp (Γ : Env)
                 (cell64 s ne ⋆ cell64 (s + 16#64) len ⋆ MultiHeapInv rt regs2
                   (AllocMap.insert live ne newAllocCap) ⋆
                   lkExprPsetBufFoot ne 16#64 newEs newAllocCap ⋆ Eq mObj)) m2 := by
-              unfold lkExprPsetHdrMem at hm2; simp only [↓reduceIte] at hm2; sep_ac hm2
+              unfold lkExprPsetHdrMem at hm2; simp only [↓reduceIte] at hm2; fperm hm2
             sym => fsteps; tactic =>
               exact hJmain (16#64, regs2, AllocMap.insert live ne newAllocCap, ne, newEs,
                 newAllocCap) m2
@@ -1480,7 +1480,7 @@ theorem lk_expr_pset_insert_wp (Γ : Env)
                   (cell64 s ne ⋆ cell64 (s + 16#64) len ⋆ MultiHeapInv rt regs2
                     ((AllocMap.insert live ne newAllocCap).erase entries) ⋆
                     lkExprPsetBufFoot ne (cap <<< 1#64) newEs newAllocCap ⋆ Eq mObj)) m2 := by
-                unfold lkExprPsetHdrMem at hm2; rw [ite_eq_right he0] at hm2; sep_ac hm2
+                unfold lkExprPsetHdrMem at hm2; rw [ite_eq_right he0] at hm2; fperm hm2
               have hliveNew := allocMap_live_new (newCap := newAllocCap) hliveNone
                 (fun h => (hes h).2.2.2.2.2)
               rw [ite_eq_right he0] at hliveNew

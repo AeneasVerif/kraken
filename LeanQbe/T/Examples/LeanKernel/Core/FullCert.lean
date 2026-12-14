@@ -49,6 +49,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Logic.FrameCalc
 import Kraken.Separation
 
 /-!
@@ -1359,15 +1360,15 @@ theorem nv_lk_core_full_cert :
         (LeanObjHdr.bytesRep.atPtr pE hdr ⋆ (cell64 (pE + 8#64) 1#64 ⋆
          cell64 (pE + 16#64) ed)))))))) m0 := h0
     unfold lkExprMapHdrMem lkExprPsetHdrMem
-    sep_ac h1
+    fperm h1
   apply lk_expr_map_init_sound
   refine ⟨0#64, 0#64, 0#64, lkExprPsetHdrMem pS 0#64 0#64 0#64 ⋆
       LeanObjHdr.bytesRep.atPtr pE hdr ⋆ cell64 (pE + 8#64) 1#64 ⋆
-      cell64 (pE + 16#64) ed, by sep_ac hm0, fun m1 hm1 => ?_⟩
+      cell64 (pE + 16#64) ed, by fperm hm0, fun m1 hm1 => ?_⟩
   apply lk_expr_pset_init_sound
   refine ⟨0#64, 0#64, 0#64, lkExprMapHdrMem pM 0#64 0#64 0#64 ⋆
       LeanObjHdr.bytesRep.atPtr pE hdr ⋆ cell64 (pE + 8#64) 1#64 ⋆
-      cell64 (pE + 16#64) ed, by sep_ac hm1, fun m2 hm2 => ?_⟩
+      cell64 (pE + 16#64) ed, by fperm hm1, fun m2 hm2 => ?_⟩
   apply lk_string_list_eq_sound
   refine ⟨[], [], rfl, rfl, rfl, ?_⟩
   apply lk_preresolved_list_eq_sound
@@ -1377,7 +1378,7 @@ theorem nv_lk_core_full_cert :
   refine ⟨fun q n => q = 1#64 ∧ n = 0, fun _ _ => False, .bvar 0, ?_, fun res hres => ?_⟩
   · refine ⟨by decide, by decide, hdr, 1#64,
       lkExprPsetHdrMem pS 0#64 0#64 0#64 ⋆ lkExprMapHdrMem pM 0#64 0#64 0#64,
-      rfl, rfl, by sep_ac hm2, ⟨rfl, rfl⟩, by decide, by decide⟩
+      rfl, rfl, by fperm hm2, ⟨rfl, rfl⟩, by decide, by decide⟩
   · dsimp only [lkExprConsumeTypeAnnotations] at hres
     exact hres.1
 
@@ -1505,7 +1506,7 @@ theorem nv_lk_core_full_cert_world :
         (LeanObjHdr.bytesRep.atPtr pL hL ⋆ (cell64 (pL + 8#64) 1#64 ⋆
         (cell64 (pL + 16#64) lv1.data ⋆ (LeanObjHdr.bytesRep.atPtr pE hE ⋆
         (cell64 (pE + 8#64) pL ⋆ cell64 (pE + 16#64) e1.data))))))))) mP := h0
-    sep_ac h1
+    fperm h1
   let NatAt : BitVec 64 → Nat → Prop := fun q k => q = 1#64 ∧ k = 0
   let IntAt : BitVec 64 → Int → Prop := fun _ _ => False
   have hNatCompat : LkNatPairCompat NatAt mP := by
@@ -1531,20 +1532,20 @@ theorem nv_lk_core_full_cert_world :
       LeanObjHdr.bytesRep.atPtr pL hL ⋆ cell64 (pL + 8#64) 1#64 ⋆
       cell64 (pL + 16#64) lv1.data ⋆ LeanObjHdr.bytesRep.atPtr pE hE ⋆
       cell64 (pE + 8#64) pL ⋆ cell64 (pE + 16#64) e1.data,
-      rfl, rfl, by sep_ac hmP_split, rfl, ⟨rfl, rfl⟩, ?_, Or.inr (Or.inl (by decide))⟩
+      rfl, rfl, by fperm hmP_split, rfl, ⟨rfl, rfl⟩, ?_, Or.inr (Or.inl (by decide))⟩
     unfold lkNameNumHashPartAt; rw [ite_eq_left (by decide)]; decide
   have hRealL : W.RealL () lv1 pL :=
     ⟨by decide, by unfold LkLevel.DepthBounded LkLevel.structDepth lkLevelMaxDepth; decide,
       hL, 1#64, LeanObjHdr.bytesRep.atPtr pN hN ⋆ cell64 (pN + 8#64) 1#64 ⋆
       cell64 (pN + 16#64) 1#64 ⋆ cell64 (pN + 24#64) nm0.hash ⋆
       LeanObjHdr.bytesRep.atPtr pE hE ⋆ cell64 (pE + 8#64) pL ⋆ cell64 (pE + 16#64) e1.data,
-      rfl, rfl, rfl, by sep_ac hmP_split, rfl⟩
+      rfl, rfl, rfl, by fperm hmP_split, rfl⟩
   have hRealE : W.RealE () e1 pE :=
     ⟨by decide, by decide, hE, pL,
       LeanObjHdr.bytesRep.atPtr pN hN ⋆ cell64 (pN + 8#64) 1#64 ⋆
       cell64 (pN + 16#64) 1#64 ⋆ cell64 (pN + 24#64) nm0.hash ⋆
       LeanObjHdr.bytesRep.atPtr pL hL ⋆ cell64 (pL + 8#64) 1#64 ⋆ cell64 (pL + 16#64) lv1.data,
-      rfl, rfl, rfl, by sep_ac hmP_split, hRealL⟩
+      rfl, rfl, rfl, by fperm hmP_split, hRealL⟩
   have hBvrE : e1.BVarRangeBounded := by
     unfold LkExpr.BVarRangeBounded LkLevel.DepthBounded LkLevel.structDepth lkLevelMaxDepth; decide
   apply lk_rt_init_full_sound

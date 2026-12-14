@@ -204,10 +204,10 @@ theorem lkExprMapEntriesMem_focus :
         simp [Nat.add_mul, Nat.add_comm]
       rw [haddr] at hslot hClose
       refine ⟨e.atPtr base ⋆ R',
-        by have h := sep_iff.mpr ⟨m1, m2, hmu, hd, hm1, hslot⟩; sep_ac h,
+        by have h := sep_iff.mpr ⟨m1, m2, hmu, hd, hm1, hslot⟩; fperm h,
         fun e' m' hm' => ?_⟩
       obtain ⟨m1', m2', hmu', hd', hm1', hm2'⟩ :=
-        sep_iff.mp (by sep_ac hm' :
+        sep_iff.mp (by fperm hm' :
           (e.atPtr base ⋆ (e'.atPtr (base + BitVec.ofNat 64 ((i + 1) * 24)) ⋆ R')) m')
       exact sep_iff.mpr ⟨m1', m2', hmu', hd', hm1', hClose e' m2' hm2'⟩
 
@@ -272,10 +272,10 @@ theorem lkExprPsetEntriesMem_focus :
         simp [Nat.add_mul, Nat.add_comm]
       rw [haddr] at hslot hClose
       refine ⟨e.atPtr base ⋆ R',
-        by have h := sep_iff.mpr ⟨m1, m2, hmu, hd, hm1, hslot⟩; sep_ac h,
+        by have h := sep_iff.mpr ⟨m1, m2, hmu, hd, hm1, hslot⟩; fperm h,
         fun e' m' hm' => ?_⟩
       obtain ⟨m1', m2', hmu', hd', hm1', hm2'⟩ :=
-        sep_iff.mp (by sep_ac hm' :
+        sep_iff.mp (by fperm hm' :
           (e.atPtr base ⋆ (e'.atPtr (base + BitVec.ofNat 64 ((i + 1) * 32)) ⋆ R')) m')
       exact sep_iff.mpr ⟨m1', m2', hmu', hd', hm1', hClose e' m2' hm2'⟩
 
@@ -400,7 +400,7 @@ private theorem lkExprMapEntriesMem_focus_pref {es i : BitVec 64}
       lkExprMapEntriesMem (es + BitVec.ofNat 64 ((i.toNat + 1) * 24)) rest ⋆ Fc ⋆ F)) m := by
   rw [lkExprMapEntriesMem_append, hlen, lkExprMapEntriesMem, bv64_addr_off_add,
     show i.toNat * 24 + 24 = (i.toNat + 1) * 24 by omega, ← hmul] at hm
-  sep_ac hm
+  fperm hm
 
 private theorem lkExprMapEntriesMem_unfocus_pref {es i : BitVec 64}
     {pref rest : List LkExprMapEntryVal} {ent : LkExprMapEntryVal} {Fc F : Mem 64 → Prop}
@@ -412,7 +412,7 @@ private theorem lkExprMapEntriesMem_unfocus_pref {es i : BitVec 64}
     (lkExprMapEntriesMem es (pref ++ ent :: rest) ⋆ Fc ⋆ F) m := by
   rw [lkExprMapEntriesMem_append, hlen, lkExprMapEntriesMem, bv64_addr_off_add,
     show i.toNat * 24 + 24 = (i.toNat + 1) * 24 by omega, ← hmul]
-  sep_ac hm
+  fperm hm
 
 theorem lk_expr_map_clear_wp (Γ : Env)
     (hDec : Γ.Has "lk_dec" lkDecCoreSpec) :
@@ -423,14 +423,14 @@ theorem lk_expr_map_clear_wp (Γ : Env)
   by_cases hes0 : es = 0#64
   · rw [ite_eq_left hes0] at hbr; rcases hbr with ⟨hm, hQ⟩
     subst hes0; unfold lkExprMapHdrMem at hm
-    sym => fsteps; tactic => rename_i hm_end; unfold lkExprMapHdrMem; sep_ac hm_end
+    sym => fsteps; tactic => rename_i hm_end; unfold lkExprMapHdrMem; fperm hm_end
   · rw [ite_eq_right hes0] at hbr; rcases hbr with ⟨slots, hcap, hmul_lt, hm, hloop⟩
     have hm_init : (lkExprMapEntriesMem es
         ((slots.take 0).map lkExprMapClearEntry ++ slots.drop 0) ⋆ Fc ⋆ R) m := by
       dsimp only [Fc]; simpa using hm
     have hm_hdr : (cell64 p es ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
         (lkExprMapEntriesMem es slots ⋆ R)) m := by
-      dsimp only [Fc, lkExprMapHdrMem] at hm; sep_ac hm
+      dsimp only [Fc, lkExprMapHdrMem] at hm; fperm hm
     clear hm
     sym => fsteps_nogrp; ftactic =>
     refine wp_join_state0 (α := Unit)
@@ -439,7 +439,7 @@ theorem lk_expr_map_clear_wp (Γ : Env)
     · rintro _J _ m1 ⟨R1, hm1, hQ1⟩
       dsimp only [Blocks.get]; dsimp only [Fc, lkExprMapHdrMem] at hm1
       clear hm_init hm_hdr
-      sym => fsteps; tactic => rename_i hm_end; unfold lkExprMapHdrMem; sep_ac hm_end
+      sym => fsteps; tactic => rename_i hm_end; unfold lkExprMapHdrMem; fperm hm_end
     · intro J hJ
       let Qfin : Mem 64 → Prop := fun m1 =>
         ∃ R1 : Mem 64 → Prop,
@@ -570,7 +570,7 @@ theorem lk_expr_map_destroy_wp (Γ : Env)
       fsteps
       tactic =>
         rename_i hm_end
-        unfold lkExprMapHdrMem; sep_ac hm_end
+        unfold lkExprMapHdrMem; fperm hm_end
   · rw [ite_eq_right hes0] at hbr
     rcases hbr with ⟨slots, hcap, hmul_lt, hm, hloop⟩
     apply wp_call_of_spec; apply hClear; dsimp only [vals, Arg.val, lkExprMapClearSpec]
@@ -592,7 +592,7 @@ theorem lk_expr_map_destroy_wp (Γ : Env)
           fsteps
           tactic =>
             rename_i hm_end
-            unfold lkExprMapHdrMem; sep_ac hm_end
+            unfold lkExprMapHdrMem; fperm hm_end
 
 /-! ## 5. `lk_expr_pset_clear` & `lk_expr_pset_destroy` -/
 
@@ -668,7 +668,7 @@ private theorem lkExprPsetEntriesMem_focus_pref {es i : BitVec 64}
       lkExprPsetEntriesMem (es + BitVec.ofNat 64 ((i.toNat + 1) * 32)) rest ⋆ Fc ⋆ F)) m := by
   rw [lkExprPsetEntriesMem_append, hlen, lkExprPsetEntriesMem, bv64_addr_off_add,
     show i.toNat * 32 + 32 = (i.toNat + 1) * 32 by omega, ← hmul] at hm
-  sep_ac hm
+  fperm hm
 
 private theorem lkExprPsetEntriesMem_unfocus_pref {es i : BitVec 64}
     {pref rest : List LkExprPairEntryVal} {ent : LkExprPairEntryVal} {Fc F : Mem 64 → Prop}
@@ -680,7 +680,7 @@ private theorem lkExprPsetEntriesMem_unfocus_pref {es i : BitVec 64}
     (lkExprPsetEntriesMem es (pref ++ ent :: rest) ⋆ Fc ⋆ F) m := by
   rw [lkExprPsetEntriesMem_append, hlen, lkExprPsetEntriesMem, bv64_addr_off_add,
     show i.toNat * 32 + 32 = (i.toNat + 1) * 32 by omega, ← hmul]
-  sep_ac hm
+  fperm hm
 
 theorem lk_expr_pset_clear_wp (Γ : Env)
     (hDec : Γ.Has "lk_dec" lkDecCoreSpec) :
@@ -691,14 +691,14 @@ theorem lk_expr_pset_clear_wp (Γ : Env)
   by_cases hes0 : es = 0#64
   · rw [ite_eq_left hes0] at hbr; rcases hbr with ⟨hm, hQ⟩
     subst hes0; unfold lkExprPsetHdrMem at hm
-    sym => fsteps; tactic => rename_i hm_end; unfold lkExprPsetHdrMem; sep_ac hm_end
+    sym => fsteps; tactic => rename_i hm_end; unfold lkExprPsetHdrMem; fperm hm_end
   · rw [ite_eq_right hes0] at hbr; rcases hbr with ⟨slots, hcap, hmul_lt, hm, hloop⟩
     have hm_init : (lkExprPsetEntriesMem es
         ((slots.take 0).map lkExprPsetClearEntry ++ slots.drop 0) ⋆ Fc ⋆ R) m := by
       dsimp only [Fc]; simpa using hm
     have hm_hdr : (cell64 p es ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
         (lkExprPsetEntriesMem es slots ⋆ R)) m := by
-      dsimp only [Fc, lkExprPsetHdrMem] at hm; sep_ac hm
+      dsimp only [Fc, lkExprPsetHdrMem] at hm; fperm hm
     clear hm
     sym => fsteps_nogrp; ftactic =>
     refine wp_join_state0 (α := Unit)
@@ -707,7 +707,7 @@ theorem lk_expr_pset_clear_wp (Γ : Env)
     · rintro _J _ m1 ⟨R1, hm1, hQ1⟩
       dsimp only [Blocks.get]; dsimp only [Fc, lkExprPsetHdrMem] at hm1
       clear hm_init hm_hdr
-      sym => fsteps; tactic => rename_i hm_end; unfold lkExprPsetHdrMem; sep_ac hm_end
+      sym => fsteps; tactic => rename_i hm_end; unfold lkExprPsetHdrMem; fperm hm_end
     · intro J hJ
       let Qfin : Mem 64 → Prop := fun m1 =>
         ∃ R1 : Mem 64 → Prop,
@@ -838,7 +838,7 @@ theorem lk_expr_pset_destroy_wp (Γ : Env)
       fsteps
       tactic =>
         rename_i hm_end
-        unfold lkExprPsetHdrMem; sep_ac hm_end
+        unfold lkExprPsetHdrMem; fperm hm_end
   · rw [ite_eq_right hes0] at hbr
     rcases hbr with ⟨slots, hcap, hmul_lt, hm, hloop⟩
     apply wp_call_of_spec; apply hClear; dsimp only [vals, Arg.val, lkExprPsetClearSpec]
@@ -860,7 +860,7 @@ theorem lk_expr_pset_destroy_wp (Γ : Env)
           fsteps
           tactic =>
             rename_i hm_end
-            unfold lkExprPsetHdrMem; sep_ac hm_end
+            unfold lkExprPsetHdrMem; fperm hm_end
 
 /-! ## 6. Shared Rehash & Region Helpers -/
 
@@ -1026,23 +1026,23 @@ theorem region_to_lkExprMapEntriesMem :
           show cap - 8 - 8 - 4 - 4 = cap - 24 by omega]; ac_rfl
       rw [hsp] at hm
       obtain ⟨k, hm1⟩ := region8_to_cell64 (F := region (p + 8#64) 8 ⋆ region (p + 16#64) 4 ⋆
-        region (p + 20#64) 4 ⋆ region (p + 24#64) (cap - 24) ⋆ F) (by sep_ac hm)
+        region (p + 20#64) 4 ⋆ region (p + 24#64) (cap - 24) ⋆ F) (by fperm hm)
       obtain ⟨v, hm2⟩ := region8_to_cell64 (F := cell64 p k ⋆ region (p + 16#64) 4 ⋆
-        region (p + 20#64) 4 ⋆ region (p + 24#64) (cap - 24) ⋆ F) (by sep_ac hm1)
+        region (p + 20#64) 4 ⋆ region (p + 24#64) (cap - 24) ⋆ F) (by fperm hm1)
       obtain ⟨kh, hm3⟩ := region4_to_cell32 (F := cell64 p k ⋆ cell64 (p + 8#64) v ⋆
-        region (p + 20#64) 4 ⋆ region (p + 24#64) (cap - 24) ⋆ F) (by sep_ac hm2)
+        region (p + 20#64) 4 ⋆ region (p + 24#64) (cap - 24) ⋆ F) (by fperm hm2)
       obtain ⟨st, hm4⟩ := region4_to_cell32 (F := cell64 p k ⋆ cell64 (p + 8#64) v ⋆
-        cell (t := i32) (p + 16#64) kh ⋆ region (p + 24#64) (cap - 24) ⋆ F) (by sep_ac hm3)
+        cell (t := i32) (p + 16#64) kh ⋆ region (p + 24#64) (cap - 24) ⋆ F) (by fperm hm3)
       let e0 : LkExprMapEntryVal := ⟨k, v, kh, st⟩
       obtain ⟨es, hes_len, hm5⟩ := region_to_lkExprMapEntriesMem n (p + 24#64) (cap - 24)
         (e0.atPtr p ⋆ F) m (by omega) (by omega)
-        (by unfold LkExprMapEntryVal.atPtr e0; dsimp only; sep_ac hm4)
+        (by unfold LkExprMapEntryVal.atPtr e0; dsimp only; fperm hm4)
       refine ⟨e0 :: es, by simp [hes_len], ?_⟩
       rw [lkExprMapEntriesMem,
         show p + BitVec.ofNat 64 ((n + 1) * 24) = p + 24#64 + BitVec.ofNat 64 (n * 24) by
           rw [bv64_addr_off_add]; congr 1; apply BitVec.eq_of_toNat_eq
           simp [Nat.add_mul, Nat.add_comm],
-        show cap - (n + 1) * 24 = cap - 24 - n * 24 by omega]; sep_ac hm5
+        show cap - (n + 1) * 24 = cap - 24 - n * 24 by omega]; fperm hm5
 
 theorem lkExprMapEntriesMem_to_region :
     ∀ (p : BitVec 64) (es : List LkExprMapEntryVal) (F : Mem 64 → Prop) (m : Mem 64),
@@ -1059,13 +1059,13 @@ theorem lkExprMapEntriesMem_to_region :
             unfold LkExprMapEntryVal.atPtr at hx
             exact sep_mono2 (sep_mono2 (sep_mono2 (fun _ => cell64_to_region8)
               (fun _ => cell64_to_region8)) (fun _ => cell_to_region))
-              (fun _ => cell_to_region) _ hx) (by sep_ac hm)
+              (fun _ => cell_to_region) _ hx) (by fperm hm)
         rw [region_merge_off (n := 16) (by bv_omega) rfl (by decide),
           region_merge_off (n := 20) (by bv_omega) rfl (by decide),
           region_merge_off (n := 24) (by bv_omega) rfl (by decide)] at h1; exact h1
       have h2 := lkExprMapEntriesMem_to_region (p + 24#64) es (region p 24 ⋆ F) m
-        (by simp at hfit; omega) (by sep_ac hc)
-      have h3 : ((region p 24 ⋆ region (p + 24#64) (es.length * 24)) ⋆ F) m := by sep_ac h2
+        (by simp at hfit; omega) (by fperm hc)
+      have h3 : ((region p 24 ⋆ region (p + 24#64) (es.length * 24)) ⋆ F) m := by fperm h2
       rw [region_merge_off (n := (e :: es).length * 24) rfl (by simp; omega) hfit] at h3; exact h3
 
 theorem lkExprMapBuf_to_region {p cap : BitVec 64} {es : List LkExprMapEntryVal} {allocCap : Nat}
@@ -1075,11 +1075,11 @@ theorem lkExprMapBuf_to_region {p cap : BitVec 64} {es : List LkExprMapEntryVal}
   unfold lkExprMapBufFoot at hm; rw [ite_eq_right he0] at hm
   have h1 := lkExprMapEntriesMem_to_region p es
     (region (p + BitVec.ofNat 64 (cap.toNat * 24)) (allocCap - cap.toNat * 24) ⋆ F) m
-    (by omega) (by sep_ac hm)
+    (by omega) (by fperm hm)
   rw [hlen] at h1
   have h2 : ((region p (cap.toNat * 24) ⋆
       region (p + BitVec.ofNat 64 (cap.toNat * 24)) (allocCap - cap.toNat * 24)) ⋆ F) m := by
-    sep_ac h1
+    fperm h1
   rw [region_merge_off (n := allocCap) rfl (by omega) hfit] at h2; exact h2
 
 theorem region_to_lkExprPsetEntriesMem :
@@ -1108,29 +1108,29 @@ theorem region_to_lkExprPsetEntriesMem :
       rw [hsp] at hm
       obtain ⟨a, hm1⟩ := region8_to_cell64 (F := region (p + 8#64) 8 ⋆ region (p + 16#64) 4 ⋆
         region (p + 20#64) 4 ⋆ region (p + 24#64) 8 ⋆ region (p + 32#64) (cap - 32) ⋆ F)
-        (by sep_ac hm)
+        (by fperm hm)
       obtain ⟨b, hm2⟩ := region8_to_cell64 (F := cell64 p a ⋆ region (p + 16#64) 4 ⋆
         region (p + 20#64) 4 ⋆ region (p + 24#64) 8 ⋆ region (p + 32#64) (cap - 32) ⋆ F)
-        (by sep_ac hm1)
+        (by fperm hm1)
       obtain ⟨ha, hm3⟩ := region4_to_cell32 (F := cell64 p a ⋆ cell64 (p + 8#64) b ⋆
         region (p + 20#64) 4 ⋆ region (p + 24#64) 8 ⋆ region (p + 32#64) (cap - 32) ⋆ F)
-        (by sep_ac hm2)
+        (by fperm hm2)
       obtain ⟨hb, hm4⟩ := region4_to_cell32 (F := cell64 p a ⋆ cell64 (p + 8#64) b ⋆
         cell (t := i32) (p + 16#64) ha ⋆ region (p + 24#64) 8 ⋆
-        region (p + 32#64) (cap - 32) ⋆ F) (by sep_ac hm3)
+        region (p + 32#64) (cap - 32) ⋆ F) (by fperm hm3)
       obtain ⟨st, hm5⟩ := region8_to_cell64 (F := cell64 p a ⋆ cell64 (p + 8#64) b ⋆
         cell (t := i32) (p + 16#64) ha ⋆ cell (t := i32) (p + 20#64) hb ⋆
-        region (p + 32#64) (cap - 32) ⋆ F) (by sep_ac hm4)
+        region (p + 32#64) (cap - 32) ⋆ F) (by fperm hm4)
       let e0 : LkExprPairEntryVal := ⟨a, b, ha, hb, st⟩
       obtain ⟨es, hes_len, hm6⟩ := region_to_lkExprPsetEntriesMem n (p + 32#64) (cap - 32)
         (e0.atPtr p ⋆ F) m (by omega) (by omega)
-        (by unfold LkExprPairEntryVal.atPtr e0; dsimp only; sep_ac hm5)
+        (by unfold LkExprPairEntryVal.atPtr e0; dsimp only; fperm hm5)
       refine ⟨e0 :: es, by simp [hes_len], ?_⟩
       rw [lkExprPsetEntriesMem,
         show p + BitVec.ofNat 64 ((n + 1) * 32) = p + 32#64 + BitVec.ofNat 64 (n * 32) by
           rw [bv64_addr_off_add]; congr 1; apply BitVec.eq_of_toNat_eq
           simp [Nat.add_mul, Nat.add_comm],
-        show cap - (n + 1) * 32 = cap - 32 - n * 32 by omega]; sep_ac hm6
+        show cap - (n + 1) * 32 = cap - 32 - n * 32 by omega]; fperm hm6
 
 theorem lkExprPsetEntriesMem_to_region :
     ∀ (p : BitVec 64) (es : List LkExprPairEntryVal) (F : Mem 64 → Prop) (m : Mem 64),
@@ -1148,14 +1148,14 @@ theorem lkExprPsetEntriesMem_to_region :
             unfold LkExprPairEntryVal.atPtr at hx
             exact sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2 (fun _ => cell64_to_region8)
               (fun _ => cell64_to_region8)) (fun _ => cell_to_region))
-              (fun _ => cell_to_region)) (fun _ => cell64_to_region8) _ hx) (by sep_ac hm)
+              (fun _ => cell_to_region)) (fun _ => cell64_to_region8) _ hx) (by fperm hm)
         rw [region_merge_off (n := 16) (by bv_omega) rfl (by decide),
           region_merge_off (n := 20) (by bv_omega) rfl (by decide),
           region_merge_off (n := 24) (by bv_omega) rfl (by decide),
           region_merge_off (n := 32) (by bv_omega) rfl (by decide)] at h1; exact h1
       have h2 := lkExprPsetEntriesMem_to_region (p + 32#64) es (region p 32 ⋆ F) m
-        (by simp at hfit; omega) (by sep_ac hc)
-      have h3 : ((region p 32 ⋆ region (p + 32#64) (es.length * 32)) ⋆ F) m := by sep_ac h2
+        (by simp at hfit; omega) (by fperm hc)
+      have h3 : ((region p 32 ⋆ region (p + 32#64) (es.length * 32)) ⋆ F) m := by fperm h2
       rw [region_merge_off (n := (e :: es).length * 32) rfl (by simp; omega) hfit] at h3; exact h3
 
 theorem lkExprPsetBuf_to_region {p cap : BitVec 64} {es : List LkExprPairEntryVal} {allocCap : Nat}
@@ -1165,11 +1165,11 @@ theorem lkExprPsetBuf_to_region {p cap : BitVec 64} {es : List LkExprPairEntryVa
   unfold lkExprPsetBufFoot at hm; rw [ite_eq_right he0] at hm
   have h1 := lkExprPsetEntriesMem_to_region p es
     (region (p + BitVec.ofNat 64 (cap.toNat * 32)) (allocCap - cap.toNat * 32) ⋆ F) m
-    (by omega) (by sep_ac hm)
+    (by omega) (by fperm hm)
   rw [hlen] at h1
   have h2 : ((region p (cap.toNat * 32) ⋆
       region (p + BitVec.ofNat 64 (cap.toNat * 32)) (allocCap - cap.toNat * 32)) ⋆ F) m := by
-    sep_ac h1
+    fperm h1
   rw [region_merge_off (n := allocCap) rfl (by omega) hfit] at h2; exact h2
 
 /-! ## 7. `lk_expr_map_rehash` -/
@@ -1307,21 +1307,21 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
   let oldFoot := lkExprMapBufFoot entries cap es oldAllocCap; unfold lkExprMapHdrMem at hm
   by_cases hnc0 : newCap = 0#64
   · subst hnc0; sym => fsteps; tactic =>
-      exact Or.inl ⟨rfl, Or.inl rfl, by unfold lkExprMapHdrMem; sep_ac hm⟩
+      exact Or.inl ⟨rfl, Or.inl rfl, by unfold lkExprMapHdrMem; fperm hm⟩
   by_cases hpow : (newCap &&& (newCap - 1#64)) ≠ 0#64
   · sym => fsteps; tactic =>
-      exact Or.inl ⟨rfl, Or.inr (Or.inl hpow), by unfold lkExprMapHdrMem; sep_ac hm⟩
+      exact Or.inl ⟨rfl, Or.inr (Or.inl hpow), by unfold lkExprMapHdrMem; fperm hm⟩
   have hpow0 : (newCap &&& (newCap - 1#64)) = 0#64 := Classical.not_not.mp hpow
   by_cases hbig : 0x04000000 < newCap.toNat
   · have hugt : (0x04000000#64 : BitVec 64).ult newCap = true := by simp [BitVec.ult, hbig]
     sym => fsteps; tactic =>
-      exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inl hbig)), by unfold lkExprMapHdrMem; sep_ac hm⟩
+      exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inl hbig)), by unfold lkExprMapHdrMem; fperm hm⟩
   have hugt : (0x04000000#64 : BitVec 64).ult newCap = false := by simp [BitVec.ult, hbig]
   by_cases hle : newCap.toNat ≤ len.toNat
   · have hule : newCap.ule len = true := by simp [BitVec.ule, hle]
     sym => fsteps; tactic =>
       exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inl hle))),
-        by unfold lkExprMapHdrMem; sep_ac hm⟩
+        by unfold lkExprMapHdrMem; fperm hm⟩
   have hule : newCap.ule len = false := by simp [BitVec.ule, hle]
   have hnc_le : newCap.toNat ≤ 0x04000000 := by omega
   have hlen_lt : len.toNat < newCap.toNat := by omega
@@ -1330,12 +1330,12 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
   sym => fsteps_nogrp; ftactic =>
   apply wp_call_of_spec; refine hMalloc _ _ _ _ ?_; dsimp only [c0MheapMallocSpec, vals, Arg.val]
   refine ⟨regs, live, cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
-    oldFoot ⋆ R, by dsimp only [oldFoot]; sep_ac hm, fun raw m1 hres => ?_⟩
+    oldFoot ⋆ R, by dsimp only [oldFoot]; fperm hm, fun raw m1 hres => ?_⟩
   rcases hres with ⟨rfl, hoom, hm1⟩ |
     ⟨regs1, newAllocCap, hgeom1, hrawNe, hrawAl, hrawLe, _, _, _, hrawFit, hrawNone, hm1⟩
   · rw [hmul24] at hoom; sym => fsteps; tactic =>
       exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inr hoom))),
-        by unfold lkExprMapHdrMem; dsimp only [oldFoot] at hm1; sep_ac hm1⟩
+        by unfold lkExprMapHdrMem; dsimp only [oldFoot] at hm1; fperm hm1⟩
   rw [hmul24] at hrawLe
   let newTail := region (raw + BitVec.ofNat 64 (newCap.toNat * 24))
     (newAllocCap - newCap.toNat * 24)
@@ -1344,7 +1344,7 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
   obtain ⟨ne0, hne0_len, hm1a⟩ := region_to_lkExprMapEntriesMem newCap.toNat raw newAllocCap
     (MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆ cell64 p entries ⋆
      cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆ oldFoot ⋆ R)
-    m1 hrawLe (by omega) (by sep_ac hm1)
+    m1 hrawLe (by omega) (by fperm hm1)
   clear hm1 hm
   sym => fsteps_nogrp; ftactic =>
   refine wp_while_record (ts := [i64]) (α := BitVec 64 × List LkExprMapEntryVal)
@@ -1353,7 +1353,7 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
       ∀ j, j < st.1.toNat → st.2[j]? = some LkExprMapEntryVal.empty)
     (fun st => lkExprMapEntriesMem raw st.2) F1
     (fun _ hL => hL (0#64, ne0) m1 ⟨Nat.zero_le _, hne0_len, fun _ h => by simp at h⟩
-      (by dsimp only [F1, newTail]; sep_ac hm1a))
+      (by dsimp only [F1, newTail]; fperm hm1a))
     fun _ ⟨i, neCur⟩ m2 ⟨hile, hnelen, hall⟩ hm2 ih => ?_
   dsimp only [Blocks.get] at hile hnelen hall hm2 ⊢
   by_cases hilt : i.toNat < newCap.toNat
@@ -1369,7 +1369,7 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
           · subst hji; simp [hnelen, hilt]
           · rw [List.getElem?_set_ne (Ne.symm hji)]; exact hall j (by omega)⟩
         (hClose F1 LkExprMapEntryVal.empty _
-          (by unfold LkExprMapEntryVal.atPtr LkExprMapEntryVal.empty; sep_ac hm3))
+          (by unfold LkExprMapEntryVal.atPtr LkExprMapEntryVal.empty; fperm hm3))
   have hult : i.ult newCap = false := by simp [BitVec.ult, hilt]
   have hneEq := list_eq_replicate_of_all hnelen (fun j hj => hall j (by omega)); subst hneEq
   obtain ⟨hziL, hziC, hziS, hziM⟩ := emapRehashInitProps newCap.toNat; dsimp only [F1] at hm2
@@ -1392,14 +1392,14 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
       refine Or.inr ⟨rfl, hnc0, hpow0, hnc_le, hlen_lt, regsJ, raw, neJ, newAllocCap, hgeomJ,
         hrawNe, hrawAl, hrawNone, hrawLe, by omega, hlenJ, hcntJ, hstJ, hmemJ, ?_⟩
       unfold lkExprMapHdrMem lkExprMapBufFoot; rw [ite_eq_right hrawNe]
-      dsimp only [newTail] at hmEnd; sep_ac hmEnd
+      dsimp only [newTail] at hmEnd; fperm hmEnd
   by_cases he0 : entries = 0#64
   · subst he0; dsimp only [oldFoot, lkExprMapBufFoot] at hm2
     simp only [↓reduceIte, sep_emp] at hm2
     sym => fsteps; tactic =>
       refine ⟨regs1, _, hgeom1, hziL, hziC, hziS,
         fun k v kh => ⟨fun h => absurd h (hziM k v kh), fun ⟨hc, _⟩ => absurd rfl hc⟩, ?_⟩
-      simp only [↓reduceIte]; sep_ac hm2
+      simp only [↓reduceIte]; fperm hm2
   have ⟨hesLen, hcapLt, hcntLe, hcapLe, holdFit, hliveOld⟩ := hes he0
   sym => fsteps_nogrp; ftactic =>
   refine wp_while_record (ts := [i64]) (α := BitVec 64 × List LkExprMapEntryVal)
@@ -1409,7 +1409,7 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
     (fun _ hL => hL (0#64, _) m2
       ⟨Nat.zero_le _, hziL, by simp [hziC, lkExprMapCountUsed], hziS,
         fun k v kh => ⟨fun h => absurd h (hziM k v kh), fun ⟨_, he, _⟩ => by simp at he⟩⟩
-      (by dsimp only [F1]; sep_ac hm2))
+      (by dsimp only [F1]; fperm hm2))
     fun _ ⟨i, neC⟩ m3 ⟨hile, hnelen, hcnt, hst, hmem⟩ hm3 ih => ?_
   dsimp only [Blocks.get] at hile hnelen hcnt hst hmem hm3 ⊢
   by_cases hilt : i.toNat < cap.toNat
@@ -1424,7 +1424,7 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
         region (entries + BitVec.ofNat 64 (cap.toNat * 24)) (oldAllocCap - cap.toNat * 24) ⋆
         newTail ⋆ R)
       (by dsimp only [F1, oldFoot, lkExprMapBufFoot] at hm3
-          rw [ite_eq_right he0] at hm3; sep_ac hm3)
+          rw [ite_eq_right he0] at hm3; fperm hm3)
     rw [bv64_mul24_eq i (by omega)] at hslotOld hCloseOld
     unfold LkExprMapEntryVal.atPtr at hslotOld
     sym => fsteps_nogrp; ftactic =>
@@ -1458,7 +1458,7 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
         newTail ⋆ R
       obtain ⟨Rne, hslotNe, hCloseNe⟩ := lkExprMapEntriesMem_focus_frame (m := m3) hidxB
         (F := cur.atPtr (entries + i * 24#64) ⋆ Rold ⋆ FBase)
-        (by unfold LkExprMapEntryVal.atPtr; dsimp only [FBase]; sep_ac hslotOld)
+        (by unfold LkExprMapEntryVal.atPtr; dsimp only [FBase]; fperm hslotOld)
       rw [bv64_mul24_eq idx (by omega)] at hslotNe hCloseNe
       unfold LkExprMapEntryVal.atPtr at hslotNe
       have hslotBoth :
@@ -1470,7 +1470,7 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
            cell64 (entries + i * 24#64 + 8#64) cur.val ⋆
            cell (t := i32) (entries + i * 24#64 + 16#64) cur.keyHash ⋆
            cell (t := i32) (entries + i * 24#64 + 20#64) cur.state ⋆
-           (Rne ⋆ Rold ⋆ FBase)) m3 := by sep_ac hslotNe
+           (Rne ⋆ Rold ⋆ FBase)) m3 := by fperm hslotNe
       clear hslotNe hslotOld
       by_cases hst1 : (neC[idx.toNat]'hidxB).state = 1#32
       · have hdist := pow2_bv64_probe_dist_lt hnc0 hpow0 hnc_le heIdxLt hiltIdx
@@ -1487,11 +1487,11 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
           (by unfold LkExprMapEntryVal.atPtr; framecalc using hm4)
         have hm4'' := hCloseOld (lkExprMapEntriesMem raw
             (neC.set idx.toNat ⟨cur.key, cur.val, cur.keyHash, 1#32⟩) ⋆ FBase) cur _
-          (by sep_ac hm4')
+          (by fperm hm4')
         rw [List.set_getElem_self] at hm4''
         refine ⟨_, emapRehashInsertStep hnelen hiB hidxB hused hst1 hcnt hst hmem, ?_⟩
         dsimp only [F1, oldFoot, lkExprMapBufFoot, FBase] at hm4'' ⊢
-        rw [ite_eq_right he0]; sep_ac hm4''
+        rw [ite_eq_right he0]; fperm hm4''
     sym => fsteps; tactic =>
       obtain ⟨a, b⟩ := emapRehashSkipStep hiB hused hcnt hmem; exact ⟨neC, ⟨hnelen, a, hst, b⟩, hm3⟩
   have hult : i.ult cap = false := by simp [BitVec.ult, hilt]
@@ -1502,18 +1502,18 @@ theorem lk_expr_map_rehash_wp (Γ : Env)
   have hm3_reg := lkExprMapBuf_to_region he0 hesLen hcapLe holdFit
     (F := MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆ cell64 p entries ⋆
       cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆ lkExprMapEntriesMem raw neC ⋆ newTail ⋆ R)
-    (by dsimp only [F1, oldFoot] at hm3; sep_ac hm3)
+    (by dsimp only [F1, oldFoot] at hm3; fperm hm3)
   sym => fsteps; ftactic =>
   apply wp_call_of_spec; refine hFree _ _ _ _ ?_; dsimp only [c0MheapFreeSpec, vals, Arg.val]
   refine ⟨regs1, AllocMap.insert live raw newAllocCap, cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆
     cell64 (p + 16#64) len ⋆ lkExprMapEntriesMem raw neC ⋆ newTail ⋆ R, ?_⟩
   rw [ite_eq_right he0]
   refine ⟨oldAllocCap, by rw [AllocMap.insert_ne _ (Ne.symm hneEntries)]; exact hliveOld,
-    by sep_ac hm3_reg, fun regs2 m4 hgeom2 hm4 => ?_⟩
+    by fperm hm3_reg, fun regs2 m4 hgeom2 hm4 => ?_⟩
   sym => fsteps; tactic =>
     refine ⟨regs2, neC, sameRegionsGeom_trans hgeom1 hgeom2, hnelen, by simp [he0, hcnt], hst,
       fun k v kh => by simp [he0, hmem k v kh], ?_⟩
-    rw [ite_eq_right he0]; sep_ac hm4
+    rw [ite_eq_right he0]; fperm hm4
 
 /-! ## 8. `lk_expr_pset_rehash` -/
 
@@ -1657,21 +1657,21 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
   let oldFoot := lkExprPsetBufFoot entries cap es oldAllocCap; unfold lkExprPsetHdrMem at hm
   by_cases hnc0 : newCap = 0#64
   · subst hnc0; sym => fsteps; tactic =>
-      exact Or.inl ⟨rfl, Or.inl rfl, by unfold lkExprPsetHdrMem; sep_ac hm⟩
+      exact Or.inl ⟨rfl, Or.inl rfl, by unfold lkExprPsetHdrMem; fperm hm⟩
   by_cases hpow : (newCap &&& (newCap - 1#64)) ≠ 0#64
   · sym => fsteps; tactic =>
-      exact Or.inl ⟨rfl, Or.inr (Or.inl hpow), by unfold lkExprPsetHdrMem; sep_ac hm⟩
+      exact Or.inl ⟨rfl, Or.inr (Or.inl hpow), by unfold lkExprPsetHdrMem; fperm hm⟩
   have hpow0 : (newCap &&& (newCap - 1#64)) = 0#64 := Classical.not_not.mp hpow
   by_cases hbig : 0x04000000 < newCap.toNat
   · have hugt : (0x04000000#64 : BitVec 64).ult newCap = true := by simp [BitVec.ult, hbig]
     sym => fsteps; tactic =>
-      exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inl hbig)), by unfold lkExprPsetHdrMem; sep_ac hm⟩
+      exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inl hbig)), by unfold lkExprPsetHdrMem; fperm hm⟩
   have hugt : (0x04000000#64 : BitVec 64).ult newCap = false := by simp [BitVec.ult, hbig]
   by_cases hle : newCap.toNat ≤ len.toNat
   · have hule : newCap.ule len = true := by simp [BitVec.ule, hle]
     sym => fsteps; tactic =>
       exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inl hle))),
-        by unfold lkExprPsetHdrMem; sep_ac hm⟩
+        by unfold lkExprPsetHdrMem; fperm hm⟩
   have hule : newCap.ule len = false := by simp [BitVec.ule, hle]
   have hnc_le : newCap.toNat ≤ 0x04000000 := by omega
   have hlen_lt : len.toNat < newCap.toNat := by omega
@@ -1680,12 +1680,12 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
   sym => fsteps_nogrp; ftactic =>
   apply wp_call_of_spec; refine hMalloc _ _ _ _ ?_; dsimp only [c0MheapMallocSpec, vals, Arg.val]
   refine ⟨regs, live, cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
-    oldFoot ⋆ R, by dsimp only [oldFoot]; sep_ac hm, fun raw m1 hres => ?_⟩
+    oldFoot ⋆ R, by dsimp only [oldFoot]; fperm hm, fun raw m1 hres => ?_⟩
   rcases hres with ⟨rfl, hoom, hm1⟩ |
     ⟨regs1, newAllocCap, hgeom1, hrawNe, hrawAl, hrawLe, _, _, _, hrawFit, hrawNone, hm1⟩
   · rw [hmul32] at hoom; sym => fsteps; tactic =>
       exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inr hoom))),
-        by unfold lkExprPsetHdrMem; dsimp only [oldFoot] at hm1; sep_ac hm1⟩
+        by unfold lkExprPsetHdrMem; dsimp only [oldFoot] at hm1; fperm hm1⟩
   rw [hmul32] at hrawLe
   let newTail := region (raw + BitVec.ofNat 64 (newCap.toNat * 32))
     (newAllocCap - newCap.toNat * 32)
@@ -1694,7 +1694,7 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
   obtain ⟨ne0, hne0_len, hm1a⟩ := region_to_lkExprPsetEntriesMem newCap.toNat raw newAllocCap
     (MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆ cell64 p entries ⋆
      cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆ oldFoot ⋆ R)
-    m1 hrawLe (by omega) (by sep_ac hm1)
+    m1 hrawLe (by omega) (by fperm hm1)
   clear hm1 hm
   sym => fsteps_nogrp; ftactic =>
   refine wp_while_record (ts := [i64]) (α := BitVec 64 × List LkExprPairEntryVal)
@@ -1703,7 +1703,7 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
       ∀ j, j < st.1.toNat → st.2[j]? = some LkExprPairEntryVal.empty)
     (fun st => lkExprPsetEntriesMem raw st.2) F1
     (fun _ hL => hL (0#64, ne0) m1 ⟨Nat.zero_le _, hne0_len, fun _ h => by simp at h⟩
-      (by dsimp only [F1, newTail]; sep_ac hm1a))
+      (by dsimp only [F1, newTail]; fperm hm1a))
     fun _ ⟨i, neCur⟩ m2 ⟨hile, hnelen, hall⟩ hm2 ih => ?_
   dsimp only [Blocks.get] at hile hnelen hall hm2 ⊢
   by_cases hilt : i.toNat < newCap.toNat
@@ -1719,7 +1719,7 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
           · subst hji; simp [hnelen, hilt]
           · rw [List.getElem?_set_ne (Ne.symm hji)]; exact hall j (by omega)⟩
         (hClose F1 LkExprPairEntryVal.empty _
-          (by unfold LkExprPairEntryVal.atPtr LkExprPairEntryVal.empty; sep_ac hm3))
+          (by unfold LkExprPairEntryVal.atPtr LkExprPairEntryVal.empty; fperm hm3))
   have hult : i.ult newCap = false := by simp [BitVec.ult, hilt]
   have hneEq := list_eq_replicate_of_all hnelen (fun j hj => hall j (by omega)); subst hneEq
   obtain ⟨hziL, hziC, hziS, hziM⟩ := psetRehashInitProps newCap.toNat; dsimp only [F1] at hm2
@@ -1744,14 +1744,14 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
       refine Or.inr ⟨rfl, hnc0, hpow0, hnc_le, hlen_lt, regsJ, raw, neJ, newAllocCap, hgeomJ,
         hrawNe, hrawAl, hrawNone, hrawLe, by omega, hlenJ, hcntJ, hstJ, hmemJ, ?_⟩
       unfold lkExprPsetHdrMem lkExprPsetBufFoot; rw [ite_eq_right hrawNe]
-      dsimp only [newTail] at hmEnd; sep_ac hmEnd
+      dsimp only [newTail] at hmEnd; fperm hmEnd
   by_cases he0 : entries = 0#64
   · subst he0; dsimp only [oldFoot, lkExprPsetBufFoot] at hm2
     simp only [↓reduceIte, sep_emp] at hm2
     sym => fsteps; tactic =>
       refine ⟨regs1, _, hgeom1, hziL, hziC, hziS,
         fun a b ha hb => ⟨fun h => absurd h (hziM a b ha hb), fun ⟨hc, _⟩ => absurd rfl hc⟩, ?_⟩
-      simp only [↓reduceIte]; sep_ac hm2
+      simp only [↓reduceIte]; fperm hm2
   have ⟨hesLen, hcapLt, hcntLe, hcapLe, holdFit, hliveOld⟩ := hes he0
   sym => fsteps_nogrp; ftactic =>
   refine wp_while_record (ts := [i64]) (α := BitVec 64 × List LkExprPairEntryVal)
@@ -1761,7 +1761,7 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
     (fun _ hL => hL (0#64, _) m2
       ⟨Nat.zero_le _, hziL, by simp [hziC, lkExprPsetCountUsed], hziS,
         fun a b ha hb => ⟨fun h => absurd h (hziM a b ha hb), fun ⟨_, he, _⟩ => by simp at he⟩⟩
-      (by dsimp only [F1]; sep_ac hm2))
+      (by dsimp only [F1]; fperm hm2))
     fun _ ⟨i, neC⟩ m3 ⟨hile, hnelen, hcnt, hst, hmem⟩ hm3 ih => ?_
   dsimp only [Blocks.get] at hile hnelen hcnt hst hmem hm3 ⊢
   by_cases hilt : i.toNat < cap.toNat
@@ -1776,7 +1776,7 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
         region (entries + BitVec.ofNat 64 (cap.toNat * 32)) (oldAllocCap - cap.toNat * 32) ⋆
         newTail ⋆ R)
       (by dsimp only [F1, oldFoot, lkExprPsetBufFoot] at hm3
-          rw [ite_eq_right he0] at hm3; sep_ac hm3)
+          rw [ite_eq_right he0] at hm3; fperm hm3)
     rw [bv64_mul32_eq i (by omega)] at hslotOld hCloseOld
     unfold LkExprPairEntryVal.atPtr at hslotOld
     sym => fsteps_nogrp; ftactic =>
@@ -1810,7 +1810,7 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
         newTail ⋆ R
       obtain ⟨Rne, hslotNe, hCloseNe⟩ := lkExprPsetEntriesMem_focus_frame (m := m3) hidxB
         (F := cur.atPtr (entries + i * 32#64) ⋆ Rold ⋆ FBase)
-        (by unfold LkExprPairEntryVal.atPtr; dsimp only [FBase]; sep_ac hslotOld)
+        (by unfold LkExprPairEntryVal.atPtr; dsimp only [FBase]; fperm hslotOld)
       rw [bv64_mul32_eq idx (by omega)] at hslotNe hCloseNe
       unfold LkExprPairEntryVal.atPtr at hslotNe
       have hslotBoth :
@@ -1824,7 +1824,7 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
            cell (t := i32) (entries + i * 32#64 + 16#64) cur.ha ⋆
            cell (t := i32) (entries + i * 32#64 + 20#64) cur.hb ⋆
            cell64 (entries + i * 32#64 + 24#64) cur.state ⋆
-           (Rne ⋆ Rold ⋆ FBase)) m3 := by sep_ac hslotNe
+           (Rne ⋆ Rold ⋆ FBase)) m3 := by fperm hslotNe
       clear hslotNe hslotOld
       by_cases hst1 : (neC[idx.toNat]'hidxB).state = 1#64
       · have hdist := pow2_bv64_probe_dist_lt hnc0 hpow0 hnc_le heIdxLt hiltIdx
@@ -1841,11 +1841,11 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
           (by unfold LkExprPairEntryVal.atPtr; framecalc using hm4)
         have hm4'' := hCloseOld (lkExprPsetEntriesMem raw
             (neC.set idx.toNat ⟨cur.a, cur.b, cur.ha, cur.hb, 1#64⟩) ⋆ FBase) cur _
-          (by sep_ac hm4')
+          (by fperm hm4')
         rw [List.set_getElem_self] at hm4''
         refine ⟨_, psetRehashInsertStep hnelen hiB hidxB hused hst1 hcnt hst hmem, ?_⟩
         dsimp only [F1, oldFoot, lkExprPsetBufFoot, FBase] at hm4'' ⊢
-        rw [ite_eq_right he0]; sep_ac hm4''
+        rw [ite_eq_right he0]; fperm hm4''
     sym => fsteps; tactic =>
       obtain ⟨a, b⟩ := psetRehashSkipStep hiB hused hcnt hmem; exact ⟨neC, ⟨hnelen, a, hst, b⟩, hm3⟩
   have hult : i.ult cap = false := by simp [BitVec.ult, hilt]
@@ -1856,18 +1856,18 @@ theorem lk_expr_pset_rehash_wp (Γ : Env)
   have hm3_reg := lkExprPsetBuf_to_region he0 hesLen hcapLe holdFit
     (F := MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆ cell64 p entries ⋆
       cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆ lkExprPsetEntriesMem raw neC ⋆ newTail ⋆ R)
-    (by dsimp only [F1, oldFoot] at hm3; sep_ac hm3)
+    (by dsimp only [F1, oldFoot] at hm3; fperm hm3)
   sym => fsteps; ftactic =>
   apply wp_call_of_spec; refine hFree _ _ _ _ ?_; dsimp only [c0MheapFreeSpec, vals, Arg.val]
   refine ⟨regs1, AllocMap.insert live raw newAllocCap, cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆
     cell64 (p + 16#64) len ⋆ lkExprPsetEntriesMem raw neC ⋆ newTail ⋆ R, ?_⟩
   rw [ite_eq_right he0]
   refine ⟨oldAllocCap, by rw [AllocMap.insert_ne _ (Ne.symm hneEntries)]; exact hliveOld,
-    by sep_ac hm3_reg, fun regs2 m4 hgeom2 hm4 => ?_⟩
+    by fperm hm3_reg, fun regs2 m4 hgeom2 hm4 => ?_⟩
   sym => fsteps; tactic =>
     refine ⟨regs2, neC, sameRegionsGeom_trans hgeom1 hgeom2, hnelen, by simp [he0, hcnt], hst,
       fun a b ha hb => by simp [he0, hmem a b ha hb], ?_⟩
-    rw [ite_eq_right he0]; sep_ac hm4
+    rw [ite_eq_right he0]; fperm hm4
 
 end
 

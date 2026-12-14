@@ -308,6 +308,22 @@ private theorem lkExprApplyBetaAux_break {revArgs : List LkExpr} {pd z : Bool} {
 
 /-! ## 3. Small Factored WP Helpers (`optDec`, `optIncDec`) & `lk_expr_apply_beta_wp` -/
 
+local fc_simp_set! wpU := [
+  op1_eq_mk, op2_eq_mk, op3_eq_mk,
+  wp_let_copy_eq, wp_let_add_eq, wp_let_sub_eq, wp_let_mul_eq, wp_let_shl_eq, wp_let_lshr_eq,
+  wp_let_cmp_eq, wp_let_zext_eq, wp_let_trunc_eq, wp_load, wp_store, wp_jnz, wp_jump, wp_ret,
+  OpCode.eq, OpCode.ne, OpCode.ult, OpCode.ule, OpCode.ugt, OpCode.uge,
+  vals_nil, vals_cons, Arg.val_var, Arg.val_imm, Blocks.get_here, Blocks.get_there,
+  evalBits_eq_beq, evalBits_ne_bne, evalBits_ult_eq, evalBits_ule_eq,
+  evalBool_eq_beq, evalBool_ne_bne, evalBool_ult_eq, evalBool_ule_eq,
+  lift1, lift2, liftCmp, shl_three, cast_eq,
+  Bool.false_eq_true, Bool.true_eq_false, ite_true, ite_false,
+  true_and, and_true, false_implies, true_implies, Option.some.injEq, exists_eq_left',
+  decide_eq_true_eq, decide_eq_false_iff_not, beq_iff_eq, bne_iff_ne, ne_eq,
+  Bool.not_eq_true, beq_eq_false_iff_ne, bne_eq_false_iff_eq, beq_self_eq_true,
+  BitVec.reduceToNat, Nat.reduceMod, Nat.reduceLeDiff
+]
+
 private theorem wp_opt_dec {Γ : Env} {rt pool cur : BitVec 64} {curOwned : BitVec 32} {σ : Type}
     {W : LkBaseWorld rt pool σ} {s : σ} {ext : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} {body : Tup Val [] → Expr Val Cont [i64]}
@@ -322,7 +338,7 @@ private theorem wp_opt_dec {Γ : Env} {rt pool cur : BitVec 64} {curOwned : BitV
           (.jump Js.fst ())) m := by
   refine wp_join_state0 (α := σ) (fun sw mk => W.Step s sw ∧ (W.Inv sw ext ⋆ F) mk)
     (fun _ sw mk ⟨hst, hmk⟩ => hk sw mk hst hmk) fun J hJ => ?_
-  t_wp_unfold; by_cases h0 : curOwned = 0#32
+  fsimp [wpU]; by_cases h0 : curOwned = 0#32
   · exact ⟨fun h => absurd h0 h, fun _ => hJ s m ⟨W.step_refl _, hm⟩⟩
   · refine ⟨fun _ => ?_, fun h => absurd h h0⟩
     apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
@@ -344,7 +360,7 @@ private theorem wp_opt_inc_dec {Γ : Env} {rt pool cur ch : BitVec 64} {curOwned
           (.jump Js.fst ())) m := by
   refine wp_join_state0 (α := σ) (fun sw mk => W.Step s sw ∧ (W.Inv sw ext ⋆ F) mk)
     (fun _ sw mk ⟨hst, hmk⟩ => hk sw mk hst hmk) fun J hJ => ?_
-  t_wp_unfold; by_cases h0 : curOwned = 0#32
+  fsimp [wpU]; by_cases h0 : curOwned = 0#32
   · exact ⟨fun h => absurd h0 h, fun _ => hJ s m ⟨W.step_refl _, hm⟩⟩
   · refine ⟨fun _ => ?_, fun h => absurd h h0⟩
     apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
@@ -380,12 +396,12 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
       (r = 0#64 ∨ (r ≠ 0#64 ∧
         W.RealE s' (lkExprApplyBetaPure e0 argExprs (pd != 0#32) (zeta != 0#32)) r)) →
       Q (r, ()) m' := fun r s' m' hst hm' hr =>
-    hQ0 r s' m' hst (by dsimp only [Fa] at hm'; sep_ac hm') hr
-  t_wp_unfold; by_cases hn0 : n = 0#64
+    hQ0 r s' m' hst (by dsimp only [Fa] at hm'; fperm hm') hr
+  fsimp [wpU]; by_cases hn0 : n = 0#64
   · refine jnz_p hn0 ?_
     have hnil : argExprs = [] := List.eq_nil_of_length_eq_zero (by rw [hnLen, hn0]; rfl)
     apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-    refine W.inc_ok (W.valid_of_realE he0) (F := Fa) (by dsimp only [Fa]; sep_ac hm0)
+    refine W.inc_ok (W.valid_of_realE he0) (F := Fa) (by dsimp only [Fa]; fperm hm0)
       fun s1 m1 hst1 hm1 => hQ0' e0p s1 m1 hst1 hm1 ?_
     by_cases h0 : e0p = 0#64; exact Or.inl h0
     refine Or.inr ⟨h0, ?_⟩
@@ -419,7 +435,7 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
     · rintro _B ⟨cur, curOwned, i, sw, curE⟩ mB ⟨⟨hstB, hiLt, hcurR, hcurB, hauxEq⟩,
         hNoLam, hNoLet, hNoMd⟩ hmB
       rw [sep_emp] at hmB; dsimp only [Blocks.get, BetaSt.proj, LoopMem] at *
-      t_wp_unfold
+      fsimp [wpU]
       have hremN : (n - i).toNat = argExprs.length - i.toNat := by
         rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; omega), hnLen]
       have hremPos : 0 < (n - i).toNat := by omega
@@ -447,7 +463,7 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
                    (by rw [List.length_take_of_le (by omega)]; exact Nat.le_refl _)]
                  exact hacc0R⟩ (by rw [sep_emp]; exact hm1))
           fun _L2 ⟨acc, k, sk⟩ mk ⟨hstk, hkLe, hk0Ne, haccR⟩ hmk ih2 => ?_
-        rw [sep_emp] at hmk; dsimp only [Blocks.get] at hmk ⊢; t_wp_unfold
+        rw [sep_emp] at hmk; dsimp only [Blocks.get] at hmk ⊢; fsimp [wpU]
         by_cases hk0 : (0#64 : BitVec 64).ult k = true
         · refine jnz_t hk0 ?_
           have hkPos : 0 < k.toNat := by unfold BitVec.ult at hk0; simp at hk0; omega
@@ -459,7 +475,7 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
               some (argPtrs[(k - 1#64).toNat]'(by omega)) := by
             rw [show (8 : BitVec 64) = 8#64 from rfl, bv64_mul8_any]
             exact loadVal_array64 (R := W.Inv sk ext0 ⋆ F) (by omega)
-              (by dsimp only [Fa] at hmk; sep_ac hmk)
+              (by dsimp only [Fa] at hmk; fperm hmk)
           obtain ⟨haR, _⟩ := lkExprListRealBvr_getElem (lkExprListRealBvr_mono hstk hargsR)
             hkm1Lt (by omega)
           refine ⟨_, hld, ?_⟩
@@ -468,7 +484,7 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
           apply wp_call_of_spec; apply hMkApp; dsimp only [vals, Arg.val]
           refine ops.mk_app_ok (W.realE_mono hst12 haccR) (W.realE_mono hst12 haR) hm2
             fun acc' s3 m3 hst23 hm3 hres => ?_
-          t_wp_unfold; by_cases hacc0' : acc' = 0#64
+          fsimp [wpU]; by_cases hacc0' : acc' = 0#64
           · exact jnz_p hacc0' (hQ0T 0#64 s3 m3 (W.step_trans (W.step_trans hstk hst12) hst23)
               hm3 (Or.inl rfl))
           · refine jnz_np hacc0' ?_
@@ -492,7 +508,7 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
             (hQ0T acc sk mk hstk hmk (Or.inr ⟨hk0Ne hkZ, ?_⟩))
           rw [hkZ, show (0#64 : BitVec 64).toNat = 0 from rfl, List.drop_zero] at haccR
           rwa [htargetEq]
-      · intro Jacc hJacc; t_wp_unfold; by_cases hi0 : (0#64 : BitVec 64).ult i = true
+      · intro Jacc hJacc; fsimp [wpU]; by_cases hi0 : (0#64 : BitVec 64).ult i = true
         · refine jnz_t hi0 ?_
           have hiPos : 0 < i.toNat := by
             unfold BitVec.ult at hi0
@@ -504,12 +520,12 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
             argPtrs.drop (n - i).toNat, array64 revArgs (argPtrs.take (n - i).toNat) ⋆ F,
             hcurR, hcurB, lkExprListRealBvr_drop _ (lkExprListRealBvr_mono hstB hargsR),
             by rw [List.length_drop]; omega,
-            by dsimp only [Fa] at hmB; rw [hsp] at hmB; sep_ac hmB,
+            by dsimp only [Fa] at hmB; rw [hsp] at hmB; fperm hmB,
             fun acc s1 m1 hst1 hm1 hres => ?_⟩
           have hm1' : (W.Inv s1 ext0 ⋆ Fa) m1 := by
-            dsimp only [Fa]; rw [hsp]; sep_ac hm1
+            dsimp only [Fa]; rw [hsp]; fperm hm1
           refine wp_opt_dec hDec (W.valid_of_realE (W.realE_mono hst1 hcurR)) hm1'
-            fun s2 m2 hst2 hm2 => ?_; t_wp_unfold
+            fun s2 m2 hst2 hm2 => ?_; fsimp [wpU]
           by_cases hacc0 : acc = 0#64
           · exact jnz_p hacc0 (hQ0T 0#64 s2 m2 (W.step_trans (W.step_trans hstB hst1) hst2)
               hm2 (Or.inl rfl))
@@ -526,21 +542,21 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
               hJacc (cur, sw1) m1 ⟨hst1, hr1, hm1⟩) fun Jinc2 hJinc2 => ?_
           have hcurAcc : W.RealE sw acc0E cur := by
             dsimp only [acc0E]; rw [ite_eq_right (by omega)]; exact hcurR
-          t_wp_unfold; by_cases hco : curOwned = 0#32
+          fsimp [wpU]; by_cases hco : curOwned = 0#32
           · refine jnz_p hco ?_; apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
             exact W.inc_ok (W.valid_of_realE hcurR) hmB fun s1 m1 hst1 hm1 =>
               hJinc2 s1 m1 ⟨W.step_trans hstB hst1, W.realE_mono hst1 hcurAcc, hm1⟩
           · exact jnz_np hco (hJinc2 sw mB ⟨hstB, hcurAcc, hmB⟩)
     · rintro B _L ⟨cur, curOwned, i, sw, curE⟩ mL hB ih ⟨hstL, hiLt, hcurR, hcurB, hauxEq⟩ hmL
       rw [sep_emp] at hmL; dsimp only [Blocks.get, BetaSt.proj, LoopMem] at *
-      t_wp_unfold; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+      fsimp [wpU]; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
       apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val]
-      refine ops.expr_tag_ok hcurR hmL ?_; t_wp_unfold
+      refine ops.expr_tag_ok hcurR hmL ?_; fsimp [wpU]
       cases he : curE with
       | lam nm ty b bi =>
         rw [he] at hcurR hcurB hauxEq; dsimp only [lkExprTag]
         refine jnz_p rfl ?_; apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val]
-        refine ops.expr_lam_body_ok hcurR hmL fun bp hbR => ?_; t_wp_unfold
+        refine ops.expr_lam_body_ok hcurR hmL fun bp hbR => ?_; fsimp [wpU]
         have hi1N : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := by
           rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
             Nat.mod_eq_of_lt (by have := n.isLt; omega)]
@@ -549,7 +565,7 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
           have hlt1N : i.toNat + 1 < argExprs.length := by
             unfold BitVec.ult at hlt1; rw [hi1N, ← hnLen] at hlt1; simpa using hlt1
           refine wp_opt_inc_dec hInc hDec (W.valid_of_realE hbR) (W.valid_of_realE hcurR) hmL
-            fun s1 m1 hst1 hm1 => ?_; t_wp_unfold
+            fun s1 m1 hst1 hm1 => ?_; fsimp [wpU]
           have haux' : lkExprApplyBetaAux argExprs (pd != 0#32) (zeta != 0#32) b
               (i + (1 : BitVec 64)).toNat = target := by
             rw [← hauxEq]; conv => rhs; unfold lkExprApplyBetaAux
@@ -565,10 +581,10 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
           apply wp_call_of_spec; apply hInst
           dsimp only [vals, Arg.val, lkExprInstantiateSpec, LkInstArrSpec]
           refine ⟨pool, σ, W, ops, sw, ext0, b, argExprs, argPtrs, F, hbR, hcurB.2,
-            lkExprListRealBvr_mono hstL hargsR, hnLen, by dsimp only [Fa] at hmL; sep_ac hmL,
+            lkExprListRealBvr_mono hstL hargsR, hnLen, by dsimp only [Fa] at hmL; fperm hmL,
             fun out s1 m1 hst1 hm1 hres => ?_⟩
           refine wp_opt_dec hDec (W.valid_of_realE (W.realE_mono hst1 hcurR)) (F := Fa)
-            (by dsimp only [Fa]; sep_ac hm1) fun s2 m2 hst2 hm2 => ?_
+            (by dsimp only [Fa]; fperm hm1) fun s2 m2 hst2 hm2 => ?_
           refine hQ0T out s2 m2 (W.step_trans (W.step_trans hstL hst1) hst2) hm2 ?_
           rcases hres with rfl | ⟨ho0, hoR⟩; exact Or.inl rfl
           refine Or.inr ⟨ho0, ?_⟩
@@ -580,14 +596,14 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
         refine jnz_np (by decide) ?_
         refine wp_join_state0 (α := Unit) (fun _ ml => mL = ml ∧ (zeta != 0#32) = false)
           (fun _ _ _ ⟨hEq, hzF⟩ => by
-            subst hEq; t_wp_unfold; refine jnz_np (by decide) ?_
+            subst hEq; fsimp [wpU]; refine jnz_np (by decide) ?_
             exact hB ⟨cur, curOwned, i, sw, .letE nm ty val b nd⟩ mL
               ⟨⟨hstL, hiLt, hcurR, hcurB, hauxEq⟩, (fun _ _ _ _ h => by cases h),
                 (fun _ _ _ _ _ hzT _ _ => by rw [hzF] at hzT; cases hzT),
                 (fun _ _ _ h => by cases h)⟩
               (by rw [sep_emp]; exact hmL))
           fun Jm hJm => ?_
-        t_wp_unfold; refine jnz_p rfl ?_; by_cases hz0 : zeta = 0#32
+        fsimp [wpU]; refine jnz_p rfl ?_; by_cases hz0 : zeta = 0#32
         · exact ⟨fun h => absurd hz0 h, fun _ => hJm () mL ⟨rfl, by rw [hz0]; rfl⟩⟩
         · have hzT : (zeta != 0#32) = true := bne_iff_ne.mpr hz0
           refine ⟨fun _ => ?_, fun h => absurd h hz0⟩
@@ -601,7 +617,7 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
           refine ⟨pool, σ, W, ops, sw, ext0, b, val, Fa, hbR, hcurB.2.2, hvR, hcurB.2.1, hmL,
             fun next s1 m1 hst1 hm1 hres => ?_⟩
           refine wp_opt_dec hDec (W.valid_of_realE (W.realE_mono hst1 hcurR)) hm1
-            fun s2 m2 hst2 hm2 => ?_; t_wp_unfold
+            fun s2 m2 hst2 hm2 => ?_; fsimp [wpU]
           by_cases hnx0 : next = 0#64
           · exact jnz_p hnx0 (hQ0T 0#64 s2 m2 (W.step_trans (W.step_trans hstL hst1) hst2)
               hm2 (Or.inl rfl))
@@ -621,7 +637,7 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
         rw [he] at hcurR hcurB hauxEq; dsimp only [lkExprTag]
         refine jnz_np (by decide) ?_
         refine wp_join_state0 (α := Unit) (fun _ ml => mL = ml) (fun _ _ _ hEq => by
-          subst hEq; t_wp_unfold; refine jnz_p rfl ?_; by_cases hpd0 : pd = 0#32
+          subst hEq; fsimp [wpU]; refine jnz_p rfl ?_; by_cases hpd0 : pd = 0#32
           · refine jnz_p hpd0 ?_; apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val]
             refine ops.expr_mdata_expr_ok hcurR hmL fun inp hinR => ?_
             refine wp_opt_inc_dec hInc hDec (W.valid_of_realE hinR) (W.valid_of_realE hcurR) hmL
@@ -638,22 +654,22 @@ theorem lk_expr_apply_beta_wp (Γ : Env)
                 (fun _ _ _ _ _ _ _ h => by cases h),
                 (fun _ _ hpdF _ => by rw [bne_iff_ne.mpr hpd0] at hpdF; cases hpdF)⟩
               (by rw [sep_emp]; exact hmL)))
-          fun Jm hJm => by t_wp_unfold; exact jnz_np (by decide) (hJm () mL rfl)
+          fun Jm hJm => by fsimp [wpU]; exact jnz_np (by decide) (hJm () mL rfl)
       | _ =>
         rw [he] at hcurR hcurB hauxEq; dsimp only [lkExprTag]
         refine jnz_np (by decide) ?_
         refine wp_join_state0 (α := Unit) (fun _ ml => mL = ml) (fun _ _ _ hEq => by
-          subst hEq; t_wp_unfold; refine jnz_np (by decide) ?_
+          subst hEq; fsimp [wpU]; refine jnz_np (by decide) ?_
           exact hB ⟨cur, curOwned, i, sw, curE⟩ mL
             ⟨⟨hstL, hiLt, he ▸ hcurR, he ▸ hcurB, he ▸ hauxEq⟩,
               (fun _ _ _ _ h => by rw [he] at h; cases h),
               (fun _ _ _ _ _ _ _ h => by rw [he] at h; cases h),
               (fun _ _ _ h => by rw [he] at h; cases h)⟩
             (by rw [sep_emp]; exact hmL))
-          fun Jm hJm => by t_wp_unfold; exact jnz_np (by decide) (hJm () mL rfl)
+          fun Jm hJm => by fsimp [wpU]; exact jnz_np (by decide) (hJm () mL rfl)
     · intro _ _ _ hL
       exact hL ⟨e0p, 0#32, 0#64, s0, e0⟩ m0 ⟨W.step_refl _, hnPos, he0, hb0, rfl⟩
-        (by rw [sep_emp]; dsimp only [LoopMem, Fa]; sep_ac hm0)
+        (by rw [sep_emp]; dsimp only [LoopMem, Fa]; fperm hm0)
 
 end
 

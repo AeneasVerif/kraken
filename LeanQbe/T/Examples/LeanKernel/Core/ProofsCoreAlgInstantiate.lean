@@ -94,6 +94,23 @@ end
 
 /-! ## 2. Pure Shift, BitVec, & `AllocMap` Helpers -/
 
+local fc_simp_set! wpU := [
+  op1_eq_mk, op2_eq_mk, op3_eq_mk,
+  wp_let_copy_eq, wp_let_add_eq, wp_let_sub_eq, wp_let_mul_eq, wp_let_and_eq, wp_let_or_eq,
+  wp_let_shl_eq, wp_let_lshr_eq, wp_let_cmp_eq, wp_let_zext_eq, wp_let_trunc_eq,
+  wp_load, wp_store, wp_jnz, wp_jump, wp_ret,
+  OpCode.eq, OpCode.ne, OpCode.ult, OpCode.ule, OpCode.ugt, OpCode.uge,
+  vals_nil, vals_cons, Arg.val_var, Arg.val_imm, Blocks.get_here, Blocks.get_there,
+  evalBits_eq_beq, evalBits_ne_bne, evalBits_ult_eq, evalBits_ule_eq, evalBits_ugt_eq,
+  evalBits_uge_eq, evalBool_eq_beq, evalBool_ne_bne, evalBool_ult_eq, evalBool_ule_eq,
+  evalBool_ugt_eq, evalBool_uge_eq, lift1, lift2, liftCmp, shl_three, cast_eq,
+  Bool.false_eq_true, Bool.true_eq_false, ite_true, ite_false,
+  true_and, and_true, false_implies, true_implies, Option.some.injEq, exists_eq_left',
+  decide_eq_true_eq, decide_eq_false_iff_not, beq_iff_eq, bne_iff_ne, ne_eq,
+  Bool.not_eq_true, beq_eq_false_iff_ne, bne_eq_false_iff_eq, beq_self_eq_true,
+  BitVec.reduceToNat, Nat.reduceMod, Nat.reduceLeDiff
+]
+
 private theorem jnz_t {b : Bool} {P Q : Prop} (hb : b = true) (hp : P) :
     (b = true → P) ∧ (b = false → Q) := ⟨fun _ => hp, fun h => (by rw [hb] at h; cases h)⟩
 private theorem jnz_f {b : Bool} {P Q : Prop} (hb : b = false) (hq : Q) :
@@ -297,7 +314,7 @@ private theorem stk5_split_top {stk : BitVec 64} {fr : LkShiftFrame} {rest : Lis
     simp only [framesWords_rev_cons]
     rw [List.getElem_append_right (by rw [framesWords_length, List.length_reverse]; omega)]
     simp [framesWords_length, List.length_reverse]
-  rw [hval] at hsp; sep_ac hsp
+  rw [hval] at hsp; dsimp only; fperm hsp
 private theorem stk5_load_word {stk p : BitVec 64} {fr : LkShiftFrame} {rest : List LkShiftFrame}
     {tail : List UInt8} {F : Mem 64 → Prop} {m : Mem 64} {Q : BitVec 64 → Prop}
     (j : Nat) (v : BitVec 64) (hj : j < 5)
@@ -320,7 +337,7 @@ private theorem stk5_store_top {stk p v : BitVec 64} {fr fr' : LkShiftFrame}
   refine store_cell64_step _ v (stk5_split_top j hj hfit hm) haddr fun m' hm' => ?_
   have hmg := bytes64_merge_word (base := stk) (ws := framesWords (fr :: rest).reverse)
     (tail := tail) (F := F) (k := 5 * rest.length + j) (v := v) (by omega) (by omega)
-    (by sep_ac hm')
+    (by fperm hm')
   rw [show (framesWords (fr :: rest).reverse).set (5 * rest.length + j) v =
       framesWords (fr' :: rest).reverse from by
     rw [framesWords_rev_cons, framesWords_rev_cons,
@@ -653,7 +670,7 @@ private theorem region_craw_rejoin {A F : Mem 64 → Prop} {m : Mem 64}
     (hle : 408 ≤ crawCap) (hlt : crawCap < 2 ^ 64)
     (hm : (A ⋆ region craw 408 ⋆ (region (craw + 408#64) (crawCap - 408) ⋆ F)) m) :
     (A ⋆ region craw crawCap ⋆ F) m := by
-  rw [region_split_at (p := craw) (a := 408) (b := crawCap) hle (by omega)]; sep_ac hm
+  rw [region_split_at (p := craw) (a := 408) (b := crawCap) hle (by omega)]; fperm hm
 private theorem lkShiftLoopInv_set_oom {f : Nat → LkExpr → LkExpr} {st : LkShiftLoopSt σ craw}
     {sw' : σ} {res' : BitVec 64} (hinv : LkShiftLoopInv W s0 ext0 crawCap e0 f st)
     (hstep : W.Step st.stW sw') :
@@ -759,7 +776,7 @@ private theorem lk_shift_was_shared_join (env : LkShiftEnv Γ) (ops : LkExprWorl
   wp_join_state1 (t := i32) (α := BitVec 32) id (fun _ ml => m = ml)
     (fun _ ws _ h => h ▸ hbody ws) fun Jws hJws => by
       apply wp_call_of_spec; apply env.hUnsh; dsimp only [vals, Arg.val]
-      refine ops.expr_is_unshared_ok he hm fun b hb => ?_; t_wp_unfold
+      refine ops.expr_is_unshared_ok he hm fun b hb => ?_; fsimp [wpU]
       rcases hb with rfl | rfl
       · exact jnz_p rfl (hJws 1#32 m rfl)
       · exact jnz_np (by decide) (hJws 0#32 m rfl)
@@ -789,15 +806,15 @@ private theorem lk_shift_oom_dec_slot_wp (env : LkShiftEnv Γ) {st : LkShiftLoop
                 fun p4 => .load i64 (.var p4.fst) fun ld =>
                   .call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var ld, ())
                     fun _ => .jump J ()) (.jump J ())) m1 := by
-  t_wp_unfold; by_cases hge : (BitVec.ofNat 64 thr).ule (BitVec.ofNat 64 fr.st) = true
+  fsimp [wpU]; by_cases hge : (BitVec.ofNat 64 thr).ule (BitVec.ofNat 64 fr.st) = true
   · refine jnz_t hge ?_
     have haddr := bv64_word_off st.stk (tp - 1#64) j; rw [htpSub] at haddr
-    refine stk5_load_word j v hj hv hfitL (by sep_ac hm1 :
+    refine stk5_load_word j v hj hv hfitL (by fperm hm1 :
       (bytes st.stk _ ⋆ (W.Inv sw st.ext ⋆ st.cb.mem ⋆ F1)) m1) haddr ?_
     apply wp_call_of_spec; apply env.hDec; dsimp only [vals, Arg.val]
     exact W.dec_ok (hvOk hge)
-      (by sep_ac hm1 : (W.Inv sw st.ext ⋆ (st.cb.mem ⋆ bytes st.stk _ ⋆ F1)) m1)
-      fun _ sw' m' hstep hm' => hJ sw' m' ⟨W.step_trans hsw hstep, by sep_ac hm'⟩
+      (by fperm hm1 : (W.Inv sw st.ext ⋆ (st.cb.mem ⋆ bytes st.stk _ ⋆ F1)) m1)
+      fun _ sw' m' hstep hm' => hJ sw' m' ⟨W.step_trans hsw hstep, by fperm hm'⟩
   · exact jnz_f (Bool.eq_false_iff.mpr hge) (hJ sw m1 ⟨hsw, hm1⟩)
 
 private theorem lk_shift_after_loop_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps W)
@@ -829,10 +846,10 @@ private theorem lk_shift_after_loop_wp (env : LkShiftEnv Γ) (ops : LkExprWorldO
     apply wp_call_of_spec; apply env.hFree; dsimp only [vals, Arg.val]
     refine W.free_ok hstk0 hstkSome
       (bytes_to_region_sep (A := W.Inv sw' st.ext) (B := st.cb.mem ⋆ F2) hbsLen
-        (by sep_ac hm1)) fun m2 hm2 => ?_
+        (by fperm hm1)) fun m2 hm2 => ?_
     apply wp_call_of_spec; apply env.hRepDes; dsimp only [vals, Arg.val]
     refine ops.rep_cache_destroy_ok (F := F2) (lkRepCacheBuf_wf_step W hsw' hcbPres hcbWf)
-      (by sep_ac hm2 : (W.Inv sw' _ ⋆ st.cb.mem ⋆ F2) m2) fun s3 m3 hst23 hm3 => ?_
+      (by fperm hm2 : (W.Inv sw' _ ⋆ st.cb.mem ⋆ F2) m2) fun s3 m3 hst23 hm3 => ?_
     rw [show (if st.cb.es = craw then AllocMap.erase st.ext st.stk
         else AllocMap.erase (AllocMap.erase st.ext st.stk) st.cb.es) =
         AllocMap.insert ext0 craw crawCap from heraseBase] at hm3
@@ -880,7 +897,7 @@ private theorem lk_shift_after_loop_wp (env : LkShiftEnv Γ) (ops : LkExprWorldO
               fsteps_nogrp
               ftactic =>
                 refine stk5_load_word 2 (BitVec.ofNat 64 fr.st) (by decide) rfl hfitL
-                  (by sep_ac hm1 : (bytes st.stk _ ⋆ (W.Inv sw st.ext ⋆ st.cb.mem ⋆ F2)) m1)
+                  (by fperm hm1 : (bytes st.stk _ ⋆ (W.Inv sw st.ext ⋆ st.cb.mem ⋆ F2)) m1)
                   haddr2 ?_
                 let Pdec : σ → Mem 64 → Prop := fun swk mk => W.Step st.stW swk ∧
                   (W.Inv swk st.ext ⋆ st.cb.mem ⋆
@@ -916,7 +933,7 @@ private theorem lk_shift_inc_res_wp (env : LkShiftEnv Γ) {f : Nat → LkExpr �
     hJ { st with hasRes := 1#32, res := p, stW := sw' } m1
     (by dsimp only [LkShiftLoopSt.meas]; rw [hoom0, hhr0]
         have := lkExprDfsWork_ge2 st.topE; simp; omega)
-    (lkShiftLoopInv_set_res hinv hoom0 hst1 (W.realE_mono hst1 hp)) (by sep_ac hm1) rfl
+    (lkShiftLoopInv_set_res hinv hoom0 hst1 (W.realE_mono hst1 hp)) (by fperm hm1) rfl
 
 private theorem lk_shift_descent_bvar_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps W) {i : Nat}
     {B L Jc : Cont ShiftLoopTs} {Jd3 : Cont ShiftDescTs} {st : LkShiftLoopSt σ craw} {m : Mem 64}
@@ -932,19 +949,19 @@ private theorem lk_shift_descent_bvar_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
   rw [he] at hcurReal; unfold LkShiftLoopMem at hm; unfold ShiftDescContOk LkShiftLoopMem at hJd3
   have hm_w : (W.Inv st.stW st.ext ⋆
       (st.cb.mem ⋆ bytes st.stk (bytes64 (framesWords st.frames.reverse) ++ st.tail) ⋆ F1)) m := by
-    sep_ac hm
+    fperm hm
   dsimp only [shiftDescentTagBody, shiftDescentExpr, shiftIterExpr, shiftLoopRoot, kF, kLet, kCall,
     kJnzT, kJnzE, kGrpB0, kGrpE, lk_expr_shift_loose_bvars_core_body, Blocks.get,
     LkShiftLoopSt.proj]
   apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
-  refine ops.expr_bvar_idx_ok hcurReal hm_w fun ip _ hunb hiLt => ?_; t_wp_unfold
+  refine ops.expr_bvar_idx_ok hcurReal hm_w fun ip _ hunb hiLt => ?_; fsimp [wpU]
   refine wp_join_state1 (t := i64) (α := BitVec 64 × σ) Prod.fst
     (fun p m1 => W.Step st.stW p.2 ∧
       (W.Inv p.2 st.ext ⋆ st.cb.mem ⋆
         bytes st.stk (bytes64 (framesWords st.frames.reverse) ++ st.tail) ⋆ F1) m1 ∧
       (p.1 = 0#64 ∨ (p.1 ≠ 0#64 ∧ W.RealE p.2 (f st.topOff (.bvar i)) p.1))) ?_ ?_
   · rintro _Jb ⟨r, sw'⟩ m1 ⟨hst1, hm1, hr⟩
-    refine wp_fwd_join fun Jb2 hJb2 => ?_; t_wp_unfold; by_cases hr0 : r = 0#64
+    refine wp_fwd_join fun Jb2 hJb2 => ?_; fsimp [wpU]; by_cases hr0 : r = 0#64
     · exact jnz_p hr0 (hJb2 _ m1 (hJd3 { st with res := r, oom := 1#32, stW := sw' } m1
         (by dsimp only [LkShiftLoopSt.meas]; rw [hoom0, hhr0]; simp)
         (lkShiftLoopInv_set_oom hinv hst1) hm1 rfl))
@@ -969,9 +986,9 @@ private theorem lk_shift_descent_bvar_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
       apply wp_call_of_spec; apply env.hBox; dsimp only [vals, Arg.val, lkBoxSpec]
       apply wp_call_of_spec; apply env.hMkBVar; dsimp only [vals, Arg.val]
       refine mk_bvar_box_eq ops hv hidx hm_w fun r sw' m1 hst1 hm1 hr => ?_
-      rw [hfeq] at hr; exact hJr _ m1 (hJb (r, sw') m1 ⟨hst1, by sep_ac hm1, hr⟩)
-    t_wp_unfold; by_cases hl : isLower = 0#32
-    · refine ⟨fun h => absurd hl h, fun _ => wp_fwd_join fun Jr hJr => ?_⟩; t_wp_unfold
+      rw [hfeq] at hr; exact hJr _ m1 (hJb (r, sw') m1 ⟨hst1, by fperm hm1, hr⟩)
+    fsimp [wpU]; by_cases hl : isLower = 0#32
+    · refine ⟨fun h => absurd hl h, fun _ => wp_fwd_join fun Jr hJr => ?_⟩; fsimp [wpU]
       by_cases hdBig : (1048575#64 : BitVec 64).ule d = true
       · exact jnz_t hdBig (hJr _ m hoomJ)
       · have hdSm := Bool.eq_false_iff.mpr hdBig
@@ -991,7 +1008,7 @@ private theorem lk_shift_descent_bvar_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
             apply BitVec.eq_of_toNat_eq; change ((ip >>> (1 : BitVec 64)) + d).toNat = _
             rw [BitVec.toNat_add, hiv, BitVec.toNat_ofNat]) hsumLt
             (by dsimp only [f]; rw [← hoffEq, hbvarEq, ite_eq_left hl]))
-    · refine ⟨fun _ => wp_fwd_join fun Jr hJr => ?_, fun h => absurd h hl⟩; t_wp_unfold
+    · refine ⟨fun _ => wp_fwd_join fun Jr hJr => ?_, fun h => absurd h hl⟩; fsimp [wpU]
       by_cases hlt : (ip >>> (1 : BitVec 64)).ult d = true
       · exact jnz_t hlt (hJr _ m hoomJ)
       · have hge := Bool.eq_false_iff.mpr hlt
@@ -1043,13 +1060,13 @@ private theorem lk_shift_descent_push_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
       ⟨hstk0', hstkCraw', hstkNone', hbase', hcbWf', htopLt', hcapPos', hcapLe',
        hstkCapLe', hstkCapLt', hstkFit', htotLen', hm1⟩
     dsimp only [Blocks.get]; let frNew : LkShiftFrame := ⟨st.topE, st.cur, st.off, 0, 0#64, 0#64⟩
-    t_wp_unfold
+    fsimp [wpU]
     refine stk5_push_frame_step frNew (top := st.top) (tail := tl') hflen (by omega)
-      (by omega) (by sep_ac hm1 : (bytes stk' _ ⋆ (W.Inv st.stW ext' ⋆ st.cb.mem ⋆ F1)) m1)
+      (by omega) (by fperm hm1 : (bytes stk' _ ⋆ (W.Inv st.stW ext' ⋆ st.cb.mem ⋆ F1)) m1)
       fun m6 hm6 => ?_
     have hm6_w : (W.Inv st.stW ext' ⋆ (st.cb.mem ⋆
         bytes stk' (bytes64 (framesWords (frNew :: st.frames).reverse) ++ tl'.drop 40) ⋆ F1))
-        m6 := by sep_ac hm6
+        m6 := by fperm hm6
     have htop1 : (st.top + 1#64).toNat = st.top.toNat + 1 := by
       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
         Nat.mod_eq_of_lt (by omega)]
@@ -1066,7 +1083,7 @@ private theorem lk_shift_descent_push_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
       let stN : LkShiftLoopSt σ craw :=
         ⟨cap', stk', st.top + 1#64, chp, st.off, 0#32, st.res, 0#32, st.stW, ext',
           st.cb, stkCap', frNew :: st.frames, tl'.drop 40, ch, st.off.toNat⟩
-      rw [hhr0]; refine hJd3 stN m6 ?_ ?_ (by sep_ac hm6) rfl
+      rw [hhr0]; refine hJd3 stN m6 ?_ ?_ (by fperm hm6) rfl
       · simp only [stN, LkShiftLoopSt.meas, List.map_cons, lkExprStackWork, frNew]
         rw [hoom0, hhr0]; simp only [↓reduceIte]; omega
       · exact ⟨hstep0, hstk0', hstkCraw', hstkNone', hbase', hcbWf', by simp [stN, htop1, hflen],
@@ -1077,13 +1094,13 @@ private theorem lk_shift_descent_push_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
     refine wp_fwd_join fun Jc1 hJc1 => ?_
     cases he : st.topE with
     | app fn arg =>
-      rw [he] at hcurReal; dsimp only [lkExprTag]; t_wp_unfold; refine jnz_p rfl ?_
+      rw [he] at hcurReal; dsimp only [lkExprTag]; fsimp [wpU]; refine jnz_p rfl ?_
       apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
       exact ops.expr_app_fn_ok hcurReal hm6_w fun chp hchR =>
         hJc1 _ m6 (hfin fn chp hchR (by simp [frNew, LkShiftFrame.expectChild, he])
           (lkShift_push_work_lt _ _ (by rw [he])))
     | lam nm ty b bi | forallE nm ty b bi | letE nm ty val b nd =>
-      rw [he] at hcurReal; dsimp only [lkExprTag]; t_wp_unfold; refine jnz_np (by decide) ?_
+      rw [he] at hcurReal; dsimp only [lkExprTag]; fsimp [wpU]; refine jnz_np (by decide) ?_
       refine wp_fwd_join fun Jc2 hJc2 => wp_join_state0 (α := Unit) (fun _ ml => m6 = ml)
         (fun _ _ _ hmEq => by
           subst hmEq; apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
@@ -1095,13 +1112,13 @@ private theorem lk_shift_descent_push_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
                 | exact ops.expr_let_ty_ok hcurReal hm6_w hgo)
         fun Jb0 hJb0 => by sym => fsteps; tactic => exact hJb0 () m6 rfl
     | mdata md e' | proj sn idx e' =>
-      rw [he] at hcurReal; dsimp only [lkExprTag]; t_wp_unfold; refine jnz_np (by decide) ?_
+      rw [he] at hcurReal; dsimp only [lkExprTag]; fsimp [wpU]; refine jnz_np (by decide) ?_
       refine wp_fwd_join fun Jc2 hJc2 =>
         wp_join_state0 (α := Unit) (fun _ _ => False) (fun _ _ _ hf => False.elim hf) fun _ _ => ?_
       sym =>
         fsteps_nogrp
         ftactic =>
-          refine wp_fwd_join fun Jc3 hJc3 => ?_; t_wp_unfold
+          refine wp_fwd_join fun Jc3 hJc3 => ?_; fsimp [wpU]
           have hgo : ∀ chp, W.RealE st.stW e' chp → Jc3 (chp, ()) m6 := fun chp hchR =>
             hJc3 _ m6 (hJc2 _ m6 (hJc1 _ m6 (hfin e' chp hchR
               (by simp [frNew, LkShiftFrame.expectChild, he])
@@ -1112,7 +1129,7 @@ private theorem lk_shift_descent_push_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
           | (refine jnz_np (by decide) ?_; apply wp_call_of_spec; apply env.hGet
              dsimp only [vals, Arg.val]; exact ops.expr_proj_expr_ok hcurReal hm6_w hgo)
     | _ => rw [he] at hcomp; exact False.elim hcomp
-  · intro Jr hJr; t_wp_unfold; by_cases hfull : st.top = st.cap
+  · intro Jr hJr; fsimp [wpU]; by_cases hfull : st.top = st.cap
     · refine jnz_p hfull ?_
       obtain ⟨hncap, huleF, hnsz, hnszNe⟩ := bv64_shift_stack_realloc_arith hcapPos hcapLe
       have hoomStep : ∀ m1, (W.Inv st.stW st.ext ⋆ st.cb.mem ⋆
@@ -1132,12 +1149,12 @@ private theorem lk_shift_descent_push_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
         have hbsLen : (bytes64 (framesWords st.frames.reverse) ++ st.tail).length = st.stkCap := by
           rw [List.length_append, bytes64_length, framesWords_length, List.length_reverse]; omega
         apply wp_call_of_spec; apply env.hRealloc; dsimp only [vals, Arg.val]
-        refine W.realloc_ok hstkSome hbsLen hnszNe (by sep_ac hm :
+        refine W.realloc_ok hstkSome hbsLen hnszNe (by fperm hm :
             (W.Inv st.stW st.ext ⋆ bytes st.stk _ ⋆ (st.cb.mem ⋆ F1)) m) fun np m1 hresR => ?_
         rcases hresR with ⟨rfl, hm1⟩ | ⟨newCap, bs', hnp0, hnewLe, hnewLt, hnpFit,
           hnpNone, hbs'Len, hpre', hm1⟩
-        · t_wp_unfold; exact jnz_p rfl (hoomStep m1 (by sep_ac hm1))
-        · t_wp_unfold; refine jnz_np hnp0 ?_
+        · fsimp [wpU]; exact jnz_p rfl (hoomStep m1 (by fperm hm1))
+        · fsimp [wpU]; refine jnz_np hnp0 ?_
           obtain ⟨hnpCraw, hnpExt0, hcbPres', hbase'⟩ :=
             cacheBaseExt_realloc_stk (newCap := newCap) hstkCraw hstkNone hcbWf hbase hnpNone
           have hwsLen : (framesWords st.frames.reverse).length = 5 * st.frames.length := by
@@ -1154,7 +1171,7 @@ private theorem lk_shift_descent_push_wp (env : LkShiftEnv Γ) (ops : LkExprWorl
               newCap, bs'.drop (8 * (framesWords st.frames.reverse).length)) m1
             ⟨hnp0, hnpCraw, hnpExt0, hbase', lkRepCacheBuf_wf_step W (W.step_refl _) hcbPres' hcbWf,
               by rw [hncap]; omega, by rw [hncap]; omega, hncapLe, by rw [hncap]; exact hnewLe',
-              hnewLt, hnpFit, by rw [List.length_drop, hbs'Len, hwsLen]; omega, by sep_ac hm1⟩
+              hnewLt, hnpFit, by rw [List.length_drop, hbs'Len, hwsLen]; omega, by fperm hm1⟩
     · refine jnz_np hfull ?_; rw [hoom0]
       exact hJr (st.cap, st.stk, st.ext, st.stkCap, st.tail) m
         ⟨hstk0, hstkCraw, hstkNone, hbase, hcbWf,
@@ -1176,7 +1193,7 @@ private theorem lk_shift_descent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps 
   unfold LkShiftLoopMem at hm; unfold ShiftContOk LkShiftLoopMem at hL hJc
   have hm_w : (W.Inv st.stW st.ext ⋆
       (st.cb.mem ⋆ bytes st.stk (bytes64 (framesWords st.frames.reverse) ++ st.tail) ⋆ F1)) m := by
-    sep_ac hm
+    fperm hm
   have htopB := lkShiftFramesOk_topE_bounded hb0 hfrs
   have hoffLe : st.off.toNat ≤ st.frames.length := hoffEq ▸ lkShiftFramesOk_off_le hfrs
   have hoff32 : (st.off.setWidth 32).toNat = st.off.toNat := bv64_setWidth32_toNat (by omega)
@@ -1193,7 +1210,7 @@ private theorem lk_shift_descent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps 
       fun st' m' hmt hi' hm' hoff' => hJd _ m' (by
         dsimp only [wp, vals, Arg.val]; rw [← hoff']; exact hJc st' m' hmt hi' hm')
     apply wp_call_of_spec; apply env.hBvr; dsimp only [vals, Arg.val]
-    refine ops.expr_loose_bvar_range_ok hcurReal hm_w ?_; t_wp_unfold; rw [bv64_bvr_ule_eq]
+    refine ops.expr_loose_bvar_range_ok hcurReal hm_w ?_; fsimp [wpU]; rw [bv64_bvr_ule_eq]
     by_cases hsc : lkDataLooseBVarRange st.topE.data ≤ curS.toNat
     · refine jnz_t (decide_eq_true hsc) ?_
       have heq : f st.topOff st.topE = st.topE := by
@@ -1207,7 +1224,7 @@ private theorem lk_shift_descent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps 
         (fun hit m1 => m = m1 ∧
           (hit = 0#64 ∨ (hit ≠ 0#64 ∧ W.RealE st.stW (f st.topOff st.topE) hit))) ?_ ?_)
       · rintro _Jh hit _ ⟨rfl, hhit⟩
-        refine wp_fwd_join fun Jd2 hJd2 => ?_; t_wp_unfold; by_cases hhit0 : hit = 0#64
+        refine wp_fwd_join fun Jd2 hJd2 => ?_; fsimp [wpU]; by_cases hhit0 : hit = 0#64
         · refine ⟨fun h => absurd hhit0 h, fun _ => ?_⟩
           apply wp_call_of_spec; apply env.hTag; dsimp only [vals, Arg.val]
           refine ops.expr_tag_ok hcurReal hm_w (wp_fwd_join fun Jd3 hJd3 => ?_)
@@ -1237,14 +1254,14 @@ private theorem lk_shift_descent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps 
             (fun st' m' hmt hi' hm' ho => hJd2 _ m' (hJd' st' m' hmt hi' hm' ho)),
             fun h => absurd h hhit0⟩
       · intro Jh hJh; apply wp_call_of_spec; apply env.hUnsh; dsimp only [vals, Arg.val]
-        refine ops.expr_is_unshared_ok hcurReal hm_w fun b hb => ?_; t_wp_unfold
+        refine ops.expr_is_unshared_ok hcurReal hm_w fun b hb => ?_; fsimp [wpU]
         rcases hb with rfl | rfl
         · refine jnz_p rfl ?_; apply wp_call_of_spec; apply env.hRepLk; dsimp only [vals, Arg.val]
-          refine lkRepCacheBuf_lookup W hcbWf hcurReal (by sep_ac hm :
+          refine lkRepCacheBuf_lookup W hcbWf hcurReal (by fperm hm :
             (W.Inv st.stW st.ext ⋆ st.cb.mem ⋆ (bytes st.stk _ ⋆ F1)) m) fun r hr => ?_
           rw [hoff32, hoffEq] at hr; exact hJh r m ⟨rfl, hr⟩
         · exact jnz_np (by decide) (hJh 0#64 m ⟨rfl, Or.inl rfl⟩)
-  · intro Jcs hJcs; t_wp_unfold
+  · intro Jcs hJcs; fsimp [wpU]
     have hmaxSub : (0xFFFFFFFFFFFFFFFF#64 - s).toNat = 2 ^ 64 - 1 - s.toNat := by
       have := s.isLt
       rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change s.toNat ≤ 2 ^ 64 - 1; omega)]; rfl
@@ -1302,7 +1319,7 @@ private theorem lk_shift_post_upd_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps
     (hJa : ShiftAscContOk W s0 ext0 crawCap e0 f F1 st JaOut) :
     wp Γ Q X (postUpdGroupExpr rt craw fr st wasShared out JaOut) m1 := by
   have hcbWf1 := lkRepCacheBuf_wf_step W hstep1 (fun _ => rfl) hinv.2.2.2.2.2.1
-  unfold postUpdGroupExpr; refine wp_fwd_join fun Ju hJu => ?_; t_wp_unfold
+  unfold postUpdGroupExpr; refine wp_fwd_join fun Ju hJu => ?_; fsimp [wpU]
   have hmeasPop : ∀ (o' hr' : BitVec 32) (sw' : σ) (ext' : AllocMap) (cb' : LkRepCacheBuf craw)
       (r' : BitVec 64) (e' : LkExpr) (off' : Nat), hr' = 1#32 →
       ({ st with
@@ -1338,15 +1355,15 @@ private theorem lk_shift_post_upd_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps
         (hmeasPop st.oom 1#32 sw2 ext2 cb2 out fr.orig fr.foff.toNat rfl)
         (lkShiftLoopInv_pop_ok hinv hfrEq hoom0 (W.step_trans hstep1 hstep12) hbase2 hcbWf2
           (W.realE_mono hstep12 houtR)) hm2 rfl rfl
-    · intro J2 hJ2; t_wp_unfold; by_cases hws0 : wasShared = 0#32
+    · intro J2 hJ2; fsimp [wpU]; by_cases hws0 : wasShared = 0#32
       · exact ⟨fun h => absurd hws0 h, fun _ =>
           hJ2 (sw1, st.ext, st.cb) m1 ⟨W.step_refl _, rfl, hcbWf1, hm1⟩⟩
       · refine ⟨fun _ => ?_, fun h => absurd h hws0⟩
         apply wp_call_of_spec; apply env.hRepIns; dsimp only [vals, Arg.val]
         exact ops.rep_cache_insert_ok hcbWf1 hfrOrigR (hfoff32.symm ▸ houtR)
-          (by sep_ac hm1 : (W.Inv sw1 st.ext ⋆ st.cb.mem ⋆ (bytes st.stk _ ⋆ F1)) m1)
+          (by fperm hm1 : (W.Inv sw1 st.ext ⋆ st.cb.mem ⋆ (bytes st.stk _ ⋆ F1)) m1)
           fun _ sw2 ext2 cb2 m2 hst12 hext2 hcbWf2 hm2 =>
-            hJ2 (sw2, ext2, cb2) m2 ⟨hst12, cacheBaseExt_insert_pres hext2, hcbWf2, by sep_ac hm2⟩
+            hJ2 (sw2, ext2, cb2) m2 ⟨hst12, cacheBaseExt_insert_pres hext2, hcbWf2, by fperm hm2⟩
 
 private theorem lk_shift_ascent_prep {f : Nat → LkExpr → LkExpr} {st : LkShiftLoopSt σ craw}
     {fr : LkShiftFrame} {rest : List LkShiftFrame} {m : Mem 64}
@@ -1373,12 +1390,12 @@ private theorem lk_shift_ascent_prep {f : Nat → LkExpr → LkExpr} {st : LkShi
   have htopSub := (lkShift_pop_arith (fr := fr) hflen htotLen).1
   have hfoffLe := lkShiftFramesOk_off_le hrest
   have hm_w : (W.Inv st.stW st.ext ⋆ (st.cb.mem ⋆
-      bytes st.stk (bytes64 (framesWords (fr :: rest).reverse) ++ st.tail) ⋆ F1)) m := by sep_ac hm
+      bytes st.stk (bytes64 (framesWords (fr :: rest).reverse) ++ st.tail) ⋆ F1)) m := by fperm hm
   refine ⟨fun h => by have := congrArg BitVec.toNat h; change st.top.toNat = 0 at this; omega,
     by omega, hfrWf, hexp, hhr1Ok hhr1, bv64_setWidth32_toNat (by omega),
     by rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)],
     fun j _ => by have h := bv64_word_off st.stk (st.top - 1#64) j; rwa [htopSub] at h,
-    by sep_ac hm, hm_w, by rw [← bytes64_frames_pop]; exact hm_w⟩
+    by fperm hm, hm_w, by rw [← bytes64_frames_pop]; exact hm_w⟩
 
 private theorem lk_shift_adv_finish {f : Nat → LkExpr → LkExpr} {st : LkShiftLoopSt σ craw}
     {fr : LkShiftFrame} (fr2 : LkShiftFrame) {rest : List LkShiftFrame}
@@ -1403,7 +1420,7 @@ private theorem lk_shift_adv_finish {f : Nat → LkExpr → LkExpr} {st : LkShif
       show (1#32 : BitVec 32) ≠ 0#32 by decide, ↓reduceIte]; omega)
     (lkShiftLoopInv_advance hinv hfrEq hoom0 horigEq hfoffEq
       ⟨horigEq.symm ▸ horigpEq.symm ▸ hfrs.1.1, horigEq.symm ▸ hfrs.1.2.1, hfrStWf⟩ hexp2 hchR)
-    (by unfold LkShiftLoopMem; sep_ac hm1) rfl rfl
+    (by unfold LkShiftLoopMem; fperm hm1) rfl rfl
 
 private theorem lk_shift_ascent_bin_upd_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps W)
     {f : Nat → LkExpr → LkExpr} {st : LkShiftLoopSt σ craw} {fr : LkShiftFrame}
@@ -1459,7 +1476,7 @@ private theorem lk_shift_ascent_tail_wp (env : LkShiftEnv Γ) (ops : LkExprWorld
   dsimp only [LkShiftFrame.expectChild] at hexp; cases he : orig with
   | letE nm ty val b nd =>
     rw [he] at hexp horigR horigB hstWf; dsimp only [lkExprTag]
-    t_wp_unfold; refine jnz_p rfl (wp_fwd_join fun Ja3 hJa3 => ?_); t_wp_unfold
+    fsimp [wpU]; refine jnz_p rfl (wp_fwd_join fun Ja3 hJa3 => ?_); fsimp [wpU]
     rcases hstWf with rfl | ⟨rfl, hs3R⟩ | ⟨rfl, hs3R, hs4R⟩
     · simp only [↓reduceIte, Prod.mk.injEq] at hexp; rw [← hexp.1, ← hexp.2] at hresReal
       refine jnz_p rfl ?_; let fr2 : LkShiftFrame := ⟨orig, origp, foff, 1, st.res, s4⟩
@@ -1467,7 +1484,7 @@ private theorem lk_shift_ascent_tail_wp (env : LkShiftEnv Γ) (ops : LkExprWorld
         (fr1 := ⟨orig, origp, foff, 1, s3, s4⟩) (fr2 := fr2) 3 (by decide) rfl rfl hfitL hm_stk
         haddrJ fun m1 hm1 => ?_
       apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
-      refine ops.expr_let_val_ok horigR (by sep_ac hm1 :
+      refine ops.expr_let_val_ok horigR (by fperm hm1 :
         (W.Inv st.stW st.ext ⋆ (st.cb.mem ⋆ bytes st.stk _ ⋆ F1)) m1) fun valp hvalR =>
         lk_shift_adv_finish fr2 hinv hfrEq hoom0 hhr1 rfl rfl rfl
           (by simp only [fr2, he]; exact Or.inr (Or.inl ⟨rfl, hresReal⟩))
@@ -1476,15 +1493,15 @@ private theorem lk_shift_ascent_tail_wp (env : LkShiftEnv Γ) (ops : LkExprWorld
           fun st' m' hmt hi' hm' hc hs => hJa3 _ m' (hJa2 _ m' (hJa1 st' m' hmt hi' hm' hc hs))
     · simp only [Nat.one_ne_zero, ↓reduceIte, Prod.mk.injEq] at hexp
       rw [← hexp.1, ← hexp.2] at hresReal
-      refine jnz_np (by decide) (wp_fwd_join fun Ja4 hJa4 => ?_); t_wp_unfold; refine jnz_p rfl ?_
+      refine jnz_np (by decide) (wp_fwd_join fun Ja4 hJa4 => ?_); fsimp [wpU]; refine jnz_p rfl ?_
       let fr2 : LkShiftFrame := ⟨orig, origp, foff, 2, s3, st.res⟩
       refine stk5_adv_store2 (fr := ⟨orig, origp, foff, 1, s3, s4⟩)
         (fr1 := ⟨orig, origp, foff, 2, s3, s4⟩) (fr2 := fr2) 4 (by decide) rfl rfl hfitL hm_stk
         haddrJ fun m1 hm1 => ?_
       apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
-      refine ops.expr_let_body_ok horigR (by sep_ac hm1 :
+      refine ops.expr_let_body_ok horigR (by fperm hm1 :
         (W.Inv st.stW st.ext ⋆ (st.cb.mem ⋆ bytes st.stk _ ⋆ F1)) m1) fun bp hbR => ?_
-      t_wp_unfold; dsimp only at hfoff1
+      fsimp [wpU]; dsimp only at hfoff1
       exact lk_shift_adv_finish fr2 hinv hfrEq hoom0 hhr1 rfl rfl rfl
         (by simp only [fr2, he]; exact Or.inr (Or.inr ⟨rfl, hs3R, hresReal⟩))
         (by simp only [fr2, LkShiftFrame.expectChild, he, hfoff1, show (2 : Nat) ≠ 0 by decide,
@@ -1493,7 +1510,7 @@ private theorem lk_shift_ascent_tail_wp (env : LkShiftEnv Γ) (ops : LkExprWorld
           hJa4 _ m' (hJa3 _ m' (hJa2 _ m' (hJa1 st' m' hmt hi' hm' hc hs)))
     · simp only [show (2 : Nat) ≠ 0 by decide, show (2 : Nat) ≠ 1 by decide,
         ↓reduceIte, Prod.mk.injEq] at hexp; rw [← hexp.1, ← hexp.2] at hresReal
-      refine jnz_np (by decide) (wp_fwd_join fun Ja4 hJa4 => ?_); t_wp_unfold
+      refine jnz_np (by decide) (wp_fwd_join fun Ja4 hJa4 => ?_); fsimp [wpU]
       refine jnz_np (by decide) ?_
       refine stk5_load_word 3 s3 (by decide) rfl hfitL hm_stk (haddrJ 3 (by decide)) ?_
       refine stk5_load_word 4 s4 (by decide) rfl hfitL hm_stk (haddrJ 4 (by decide)) ?_
@@ -1503,25 +1520,25 @@ private theorem lk_shift_ascent_tail_wp (env : LkShiftEnv Γ) (ops : LkExprWorld
       rw [← (lkShiftBVarFn_ctors hd hsd).2.2.2.1 nm ty val b nd, ← he] at hout
       exact lk_shift_post_upd_wp env ops (fr := ⟨orig, origp, foff, 2, s3, s4⟩) (rest := rest)
         hinv hfrEq hoom0 hhr1 hst1 (by rw [he]; rfl) hfoff32
-        (by rw [he]; exact W.realE_mono hst1 horigR) hout (by sep_ac hm1)
+        (by rw [he]; exact W.realE_mono hst1 horigR) hout (by fperm hm1)
         fun st' m' hmt hi' hm' hc hs =>
           hJa4 _ m' (hJa3 _ m' (hJa2 _ m' (hJa1 st' m' hmt hi' hm' hc hs)))
   | mdata md e' | proj sn idx e' =>
     rw [he] at hexp horigR horigB hstWf; subst hstWf; simp only [Prod.mk.injEq] at hexp
-    rw [← hexp.1, ← hexp.2] at hresReal; dsimp only [lkExprTag]; t_wp_unfold
+    rw [← hexp.1, ← hexp.2] at hresReal; dsimp only [lkExprTag]; fsimp [wpU]
     refine jnz_np (by decide) (lk_shift_ascent_bin_upd_wp env ops
       (fr := ⟨orig, origp, foff, 0, s3, s4⟩) (rest := rest) (JaOut := Ja2) hinv hfrEq hoom0 hhr1
       (by rw [he]; rfl) hfoff32 (by rw [he]; exact horigR) hm_w (fun Jo hJo => by
-        t_wp_unfold; first
+        fsimp [wpU]; first
         | (refine jnz_p rfl ?_; apply wp_call_of_spec; apply env.hUpdMd; dsimp only [vals, Arg.val]
            refine ops.upd_mdata_ok horigR hresReal hm_pop fun out sw1 m1 hst1 hm1 hout => ?_
            rw [← (lkShiftBVarFn_ctors hd hsd).2.2.2.2.1 md e', ← he] at hout
-           exact hJo out sw1 m1 hst1 (by sep_ac hm1) hout)
+           exact hJo out sw1 m1 hst1 (by fperm hm1) hout)
         | (refine jnz_np (by decide) ?_; apply wp_call_of_spec; apply env.hUpdProj
            dsimp only [vals, Arg.val]
            refine ops.upd_proj_ok horigR hresReal hm_pop fun out sw1 m1 hst1 hm1 hout => ?_
            rw [← (lkShiftBVarFn_ctors hd hsd).2.2.2.2.2 sn idx e', ← he] at hout
-           exact hJo out sw1 m1 hst1 (by sep_ac hm1) hout))
+           exact hJo out sw1 m1 hst1 (by fperm hm1) hout))
       fun st' m' hmt hi' hm' hcp' hsk' => hJa2 _ m' (hJa1 st' m' hmt hi' hm' hcp' hsk'))
   | _ => rw [he] at htailC; exact False.elim htailC
 
@@ -1550,7 +1567,7 @@ private theorem lk_shift_ascent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps W
   | cons fr rest =>
     obtain ⟨htopNe0, hfitL, hfrWf, hexp, hresReal, hfoff32, hfoff1, haddrJ,
       hm_stk, hm_w, hm_pop⟩ := lk_shift_ascent_prep hinv hfrEq hoom0 hhr1 hm
-    refine jnz_f (beq_false_of_ne htopNe0) ?_; t_wp_unfold
+    refine jnz_f (beq_false_of_ne htopNe0) ?_; fsimp [wpU]
     refine stk5_load_word 0 fr.origp (by decide) rfl hfitL hm_stk
       (by simpa using haddrJ 0 (by decide)) ?_
     refine stk5_load_word 1 fr.foff (by decide) rfl hfitL hm_stk (haddrJ 1 (by decide)) ?_
@@ -1578,7 +1595,7 @@ private theorem lk_shift_ascent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps W
     · rcases fr with ⟨orig, origp, foff, fst, s3, s4⟩; rcases hfrWf with ⟨horigR, horigB, hstWf⟩
       dsimp only [LkShiftFrame.expectChild] at hexp he; rw [he] at hexp horigR horigB hstWf
       rw [show lkExprTag orig = 5#32 from by rw [he]; rfl]
-      t_wp_unfold; refine jnz_p rfl (wp_fwd_join fun Ja1 hJa1 => ?_); t_wp_unfold
+      fsimp [wpU]; refine jnz_p rfl (wp_fwd_join fun Ja1 hJa1 => ?_); fsimp [wpU]
       rcases hstWf with rfl | ⟨rfl, hs3R⟩
       · simp only [↓reduceIte, Prod.mk.injEq] at hexp; rw [← hexp.1, ← hexp.2] at hresReal
         refine jnz_p rfl ?_; let fr2 : LkShiftFrame := ⟨orig, origp, foff, 1, st.res, s4⟩
@@ -1586,7 +1603,7 @@ private theorem lk_shift_ascent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps W
           (fr1 := ⟨orig, origp, foff, 1, s3, s4⟩) (fr2 := fr2) 3 (by decide) rfl rfl hfitL hm_stk
           haddrJ fun m1 hm1 => ?_
         apply wp_call_of_spec; apply env.hGet; dsimp only [vals, Arg.val]
-        refine ops.expr_app_arg_ok horigR (by sep_ac hm1 :
+        refine ops.expr_app_arg_ok horigR (by fperm hm1 :
           (W.Inv st.stW st.ext ⋆ (st.cb.mem ⋆ bytes st.stk _ ⋆ F1)) m1) fun argp hargR =>
           lk_shift_adv_finish fr2 hinv hfrEq hoom0 hhr1 rfl rfl rfl
             (by simp only [fr2, he]; exact Or.inr ⟨rfl, hresReal⟩)
@@ -1601,17 +1618,17 @@ private theorem lk_shift_ascent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps W
         rw [← (lkShiftBVarFn_ctors hd hsd).1 fn arg, ← he] at hout
         exact lk_shift_post_upd_wp env ops (fr := ⟨orig, origp, foff, 1, s3, s4⟩)
           (rest := rest) hinv hfrEq hoom0 hhr1 hst1 (by rw [he]; rfl) hfoff32
-          (by rw [he]; exact W.realE_mono hst1 horigR) hout (by sep_ac hm1)
+          (by rw [he]; exact W.realE_mono hst1 horigR) hout (by fperm hm1)
           fun st' m' hmt hi' hm' hc hs => hJa1 _ m' (hJa' st' m' hmt hi' hm' hc hs)
     · rcases fr with ⟨orig, origp, foff, fst, s3, s4⟩; rcases hfrWf with ⟨horigR, horigB, hstWf⟩
       dsimp only [LkShiftFrame.expectChild] at hexp hlf
       rcases hlf with he | he <;>
         (rw [he] at hexp horigR horigB hstWf
          rw [show lkExprTag orig = _ from by rw [he]]; dsimp only [lkExprTag]
-         t_wp_unfold; refine jnz_np (by decide) (wp_fwd_join fun Ja1 hJa1 => ?_)
+         fsimp [wpU]; refine jnz_np (by decide) (wp_fwd_join fun Ja1 hJa1 => ?_)
          refine wp_join_state0 (α := Unit) (fun _ ml => m = ml)
            (fun _ _ _ hmEq => by
-             subst hmEq; refine wp_fwd_join fun Ja2 hJa2 => ?_; t_wp_unfold
+             subst hmEq; refine wp_fwd_join fun Ja2 hJa2 => ?_; fsimp [wpU]
              rcases hstWf with rfl | ⟨rfl, hs3R⟩
              · simp only [↓reduceIte, Prod.mk.injEq] at hexp; rw [← hexp.1, ← hexp.2] at hresReal
                refine jnz_p rfl ?_; let fr2 : LkShiftFrame := ⟨orig, origp, foff, 1, st.res, s4⟩
@@ -1631,7 +1648,7 @@ private theorem lk_shift_ascent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps W
                      hJa2 _ m' (hJa1 _ m' (hJa' st' m' hmt hi' hm' hc hs))
                have hm1_w : (W.Inv st.stW st.ext ⋆ (st.cb.mem ⋆
                    bytes st.stk (bytes64 (framesWords (fr2 :: rest).reverse) ++ st.tail) ⋆ F1))
-                   m1 := by sep_ac hm1
+                   m1 := by fperm hm1
                first | exact ops.expr_lam_body_ok horigR hm1_w hstepBody
                      | exact ops.expr_forall_body_ok horigR hm1_w hstepBody
              · simp only [Nat.one_ne_zero, ↓reduceIte, Prod.mk.injEq] at hexp
@@ -1640,19 +1657,19 @@ private theorem lk_shift_ascent_wp (env : LkShiftEnv Γ) (ops : LkExprWorldOps W
                refine lk_shift_ascent_bin_upd_wp env ops (fr := ⟨orig, origp, foff, 1, s3, s4⟩)
                  (rest := rest) (JaOut := Ja2) hinv hfrEq hoom0 hhr1 (by rw [he]; rfl) hfoff32
                  (by rw [he]; exact horigR) hm_w (fun Jo hJo => by
-                   t_wp_unfold; first
+                   fsimp [wpU]; first
                    | (refine jnz_p rfl ?_; apply wp_call_of_spec; apply env.hUpdLam
                       dsimp only [vals, Arg.val]
                       refine ops.upd_lam_ok horigR hs3R hresReal hm_pop
                         fun out sw1 m1 hst1 hm1 hout => ?_
                       rw [← (lkShiftBVarFn_ctors hd hsd).2.1 nm ty b bi, ← he] at hout
-                      exact hJo out sw1 m1 hst1 (by sep_ac hm1) hout)
+                      exact hJo out sw1 m1 hst1 (by fperm hm1) hout)
                    | (refine jnz_np (by decide) ?_; apply wp_call_of_spec; apply env.hUpdFor
                       dsimp only [vals, Arg.val]
                       refine ops.upd_forall_ok horigR hs3R hresReal hm_pop
                         fun out sw1 m1 hst1 hm1 hout => ?_
                       rw [← (lkShiftBVarFn_ctors hd hsd).2.2.1 nm ty b bi, ← he] at hout
-                      exact hJo out sw1 m1 hst1 (by sep_ac hm1) hout))
+                      exact hJo out sw1 m1 hst1 (by fperm hm1) hout))
                  fun st' m' hmt hi' hm' hc hs =>
                    hJa2 _ m' (hJa1 _ m' (hJa' st' m' hmt hi' hm' hc hs)))
            fun Jb0 hJb0 => by sym => fsteps; tactic => exact hJb0 () m rfl)
@@ -1713,7 +1730,7 @@ theorem lk_expr_shift_loose_bvars_core_wp (Γ : Env)
     by_cases h0 : e0p = 0#64
     · exact Or.inl h0
     · exact Or.inr ⟨h0, by rw [heq]; exact W.realE_mono hst1 he0⟩
-  t_wp_unfold; by_cases hd0 : d = 0#64
+  fsimp [wpU]; by_cases hd0 : d = 0#64
   · exact jnz_p hd0 (hscRet (by
       dsimp only [f]; rw [lkShiftBVarFn_zero, hd0]; exact lkShiftBVarFn_d0 s isLower e0))
   · have hdNe : d.toNat ≠ 0 := fun h => hd0 (BitVec.eq_of_toNat_eq h)
@@ -1721,27 +1738,27 @@ theorem lk_expr_shift_loose_bvars_core_wp (Γ : Env)
       (fun _ ml => m0 = ml ∧ (isLower ≠ 0#32 → d.toNat ≤ s.toNat)) ?_ ?_)
     · rintro _J0 _ _ ⟨rfl, hsd⟩
       apply wp_call_of_spec; apply hBvr; dsimp only [vals, Arg.val]
-      refine ops.expr_loose_bvar_range_ok he0 hm0 ?_; t_wp_unfold; rw [bv64_bvr_ule_eq]
+      refine ops.expr_loose_bvar_range_ok he0 hm0 ?_; fsimp [wpU]; rw [bv64_bvr_ule_eq]
       by_cases hle : lkDataLooseBVarRange e0.data ≤ s.toNat
       · exact jnz_t (decide_eq_true hle) (hscRet (lkShiftBVarFn_range_sc hb0 (by simpa using hle)))
       · refine jnz_f (decide_eq_false hle) ?_
         apply wp_call_of_spec; apply hMalloc; dsimp only [vals, Arg.val]
         refine W.malloc_ok hm0 fun craw m1 hresC => ?_
         rcases hresC with ⟨rfl, hm1⟩ | ⟨crawCap, hcraw0, hcrawLe, hcrawLt, _, hcrawNone, hm1⟩
-        · t_wp_unfold; exact jnz_p rfl (hQ0' 0#64 s0 m1 (W.step_refl _) hm1 (Or.inl rfl))
-        · t_wp_unfold; refine jnz_np hcraw0 ?_
+        · fsimp [wpU]; exact jnz_p rfl (hQ0' 0#64 s0 m1 (W.step_refl _) hm1 (Or.inl rfl))
+        · fsimp [wpU]; refine jnz_np hcraw0 ?_
           have hcrawLe' : 408 ≤ crawCap := by simpa using hcrawLe
           rw [region_split_at (p := craw) (a := 408) (b := crawCap) hcrawLe' (by omega)] at hm1
           let F1 := region (craw + 408#64) (crawCap - 408) ⋆ F
           apply wp_call_of_spec; apply hRepInit; dsimp only [vals, Arg.val]
           refine lkRepCacheBuf_init W (f := f) (F := F1) hcraw0
-            (by dsimp only [F1]; sep_ac hm1) fun cb0 m2 hcb0Es hcb0Wf hm2 => ?_
+            (by dsimp only [F1]; fperm hm1) fun cb0 m2 hcb0Es hcb0Wf hm2 => ?_
           apply wp_call_of_spec; apply hMalloc; dsimp only [vals, Arg.val]
-          refine W.malloc_ok (F := cb0.mem ⋆ F1) (by sep_ac hm2) fun sraw m3 hresS => ?_
+          refine W.malloc_ok (F := cb0.mem ⋆ F1) (by fperm hm2) fun sraw m3 hresS => ?_
           rcases hresS with ⟨rfl, hm3⟩ | ⟨stkCap, hsraw0, hstkLe, hstkLt, hstkFit, hstkNone1, hm3⟩
-          · t_wp_unfold; refine jnz_p rfl ?_
+          · fsimp [wpU]; refine jnz_p rfl ?_
             apply wp_call_of_spec; apply hRepDes; dsimp only [vals, Arg.val]
-            refine ops.rep_cache_destroy_ok (F := F1) hcb0Wf (by sep_ac hm3)
+            refine ops.rep_cache_destroy_ok (F := F1) hcb0Wf (by fperm hm3)
               fun s4 m4 hst04 hm4 => ?_
             rw [ite_eq_left hcb0Es] at hm4
             apply wp_call_of_spec; apply hFree; dsimp only [vals, Arg.val]
@@ -1749,12 +1766,12 @@ theorem lk_expr_shift_loose_bvars_core_wp (Γ : Env)
               (region_craw_rejoin hcrawLe' hcrawLt hm4) fun m5 hm5 => ?_
             rw [allocMap_erase_insert_self hcrawNone] at hm5
             exact hQ0' 0#64 s4 m5 hst04 hm5 (Or.inl rfl)
-          · t_wp_unfold; refine jnz_np hsraw0 ?_
+          · fsimp [wpU]; refine jnz_np hsraw0 ?_
             have hsrawCraw : sraw ≠ craw := fun h => by
               subst h; unfold AllocMap.insert at hstkNone1; simp at hstkNone1
             have hsrawNone0 : ext0 sraw = none := by
               unfold AllocMap.insert at hstkNone1; rwa [ite_eq_right hsrawCraw] at hstkNone1
-            obtain ⟨bs0, hbs0Len, hm3u⟩ := region_sep_unpack (by sep_ac hm3 :
+            obtain ⟨bs0, hbs0Len, hm3u⟩ := region_sep_unpack (by fperm hm3 :
               (region sraw stkCap ⋆ (W.Inv s0 _ ⋆ cb0.mem ⋆ F1)) m3)
             let st0 : LkShiftLoopSt σ craw :=
               ⟨32#64, sraw, 0#64, e0p, 0#64, 0#32, 0#64, 0#32, s0,
@@ -1801,8 +1818,8 @@ theorem lk_expr_shift_loose_bvars_core_wp (Γ : Env)
                   hstkLt, hstkFit, by simp [st0, hbs0Len], Or.inl rfl,
                   fun _ => ⟨Or.inl rfl, ⟨rfl, rfl⟩, fun _ => ⟨he0, rfl⟩, fun h => by cases h⟩⟩
                 (by rw [sep_emp]; unfold LkShiftLoopMem; dsimp only [st0, List.reverse_nil,
-                  framesWords, List.flatMap_nil, bytes64, List.nil_append]; sep_ac hm3u)
-    · intro J0 hJ0; t_wp_unfold; by_cases hl : isLower = 0#32
+                  framesWords, List.flatMap_nil, bytes64, List.nil_append]; fperm hm3u)
+    · intro J0 hJ0; fsimp [wpU]; by_cases hl : isLower = 0#32
       · exact ⟨fun h => absurd hl h, fun _ => hJ0 () m0 ⟨rfl, fun h => absurd hl h⟩⟩
       · refine ⟨fun _ => ?_, fun h => absurd h hl⟩; by_cases hlt : s.ult d = true
         · exact jnz_t hlt (hscRet (by

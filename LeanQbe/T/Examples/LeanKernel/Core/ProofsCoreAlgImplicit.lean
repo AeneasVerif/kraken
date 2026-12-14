@@ -173,7 +173,7 @@ theorem lkExprMemAt_forall_dom_lift {NatAt : BitVec 64 → Nat → Prop} {IntAt 
   rcases he with ⟨_, hdr, np, tp, bp, R, _, _, hm, _, ht, _⟩
   exact lkCtorGet_cell_lift (bv64_add_off1_l p) (R := LeanObjHdr.bytesRep.atPtr p hdr ⋆
     cell64 (p + 8#64) np ⋆ cell64 (p + 24#64) bp ⋆ cell64 (p + 32#64) _ ⋆
-    cell (t := i8) (p + 40#64) bi.toU8 ⋆ R) (by sep_ac hm) hF (hQ tp ht)
+    cell (t := i8) (p + 40#64) bi.toU8 ⋆ R) (by fperm hm) hF (hQ tp ht)
 theorem lkExprMemAt_forall_body_lift {NatAt : BitVec 64 → Nat → Prop} {IntAt : BitVec 64 → Int →
   Prop} {F : Mem 64 → Prop} {mR m' : Mem 64} (hF : (F ⋆ Eq mR) m') {nm : LkName} {ty body : LkExpr}
   {bi : LkBinderInfo} {p : BitVec 64} (he : lkExprMemAt NatAt IntAt mR (.forallE nm ty body bi) p)
@@ -182,7 +182,7 @@ theorem lkExprMemAt_forall_body_lift {NatAt : BitVec 64 → Nat → Prop} {IntAt
   rcases he with ⟨_, hdr, np, tp, bp, R, _, _, hm, _, _, hb⟩
   exact lkCtorGet_cell_lift (bv64_add_off2_c p) (R := LeanObjHdr.bytesRep.atPtr p hdr ⋆
     cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆ cell64 (p + 32#64) _ ⋆
-    cell (t := i8) (p + 40#64) bi.toU8 ⋆ R) (by sep_ac hm) hF (hQ bp hb)
+    cell (t := i8) (p + 40#64) bi.toU8 ⋆ R) (by fperm hm) hF (hQ bp hb)
 theorem lkExprMemAt_forall_bi_lift {NatAt : BitVec 64 → Nat → Prop}
     {IntAt : BitVec 64 → Int → Prop} {F : Mem 64 → Prop} {mR m' : Mem 64}
     (hF : (F ⋆ Eq mR) m') {nm : LkName} {ty body : LkExpr} {bi : LkBinderInfo} {p : BitVec 64}
@@ -194,9 +194,9 @@ theorem lkExprMemAt_forall_bi_lift {NatAt : BitVec 64 → Nat → Prop}
     htag)]
   have h1 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell (t := i8) (p + 40#64) bi.toU8) ⋆
       (cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) bp ⋆
-       cell64 (p + 32#64) (LkExpr.forallE nm ty body bi).data ⋆ R)) mR := by sep_ac hm
+       cell64 (p + 32#64) (LkExpr.forallE nm ty body bi).data ⋆ R)) mR := by fperm hm
   have h2 := sep_eq_lift h1 hF
-  exact ⟨bi.toU8, by sep_ac h2, hQ⟩
+  exact ⟨bi.toU8, by fperm h2, hQ⟩
 
 end
 
@@ -219,9 +219,9 @@ theorem bv64_ult_max_t {x : BitVec 64} (h : 0x01000000 < x.toNat) :
 theorem bv64_ult_max_f {x : BitVec 64} (h : ¬ 0x01000000 < x.toNat) :
     (0x01000000#64 : BitVec 64).ult x = false := by simp [BitVec.ult, h]
 theorem sep_swap12 {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ C)) m) :
-    (B ⋆ (A ⋆ C)) m := by sep_ac h
+    (B ⋆ (A ⋆ C)) m := by fperm h
 theorem sep_rot2 {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C) m) :
-    (B ⋆ (A ⋆ C)) m := by sep_ac h
+    (B ⋆ (A ⋆ C)) m := by fperm h
 section WpSteps
 variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
 theorem wp_cmp_eq32_true {a b : BitVec 32} {t e : Expr Val Cont rs} (h : a = b)
@@ -332,32 +332,32 @@ theorem lkRegion_to_psetHdr {p : BitVec 64} {cap : Nat} {F : Mem 64 → Prop} {m
   have st : ∀ {q : BitVec 64} {R : Mem 64 → Prop}, (region q 8 ⋆ R) m → ∃ v, (cell64 q v ⋆ R) m :=
     fun h => sep_ex_l.mp (sep_mono (P' := fun m' => ∃ v : BitVec 64, cell64 _ v m')
       (fun _ => region_to_cell_bits (b := 8)) h)
-  obtain ⟨e0, hm1⟩ := st (by sep_ac hm : (region p 8 ⋆ (region (p + 8#64) 8 ⋆
+  obtain ⟨e0, hm1⟩ := st (by fperm hm : (region p 8 ⋆ (region (p + 8#64) 8 ⋆
     region (p + 16#64) 8 ⋆ region (p + 24#64) (cap - 24) ⋆ F)) m)
-  obtain ⟨c0, hm2⟩ := st (by sep_ac hm1 : (region (p + 8#64) 8 ⋆ (cell64 p e0 ⋆
+  obtain ⟨c0, hm2⟩ := st (by fperm hm1 : (region (p + 8#64) 8 ⋆ (cell64 p e0 ⋆
     region (p + 16#64) 8 ⋆ region (p + 24#64) (cap - 24) ⋆ F)) m)
-  obtain ⟨l0, hm3⟩ := st (by sep_ac hm2 : (region (p + 16#64) 8 ⋆ (cell64 p e0 ⋆
+  obtain ⟨l0, hm3⟩ := st (by fperm hm2 : (region (p + 16#64) 8 ⋆ (cell64 p e0 ⋆
     cell64 (p + 8#64) c0 ⋆ region (p + 24#64) (cap - 24) ⋆ F)) m)
-  exact ⟨e0, c0, l0, by unfold lkPsetHdrMem; sep_ac hm3⟩
+  exact ⟨e0, c0, l0, by unfold lkPsetHdrMem; fperm hm3⟩
 theorem lkPsetHdr_to_region {p e0 c0 l0 : BitVec 64} {cap : Nat} {F : Mem 64 → Prop} {m : Mem 64}
     (hle : 24 ≤ cap) (hfit : cap ≤ 2 ^ 64)
     (hm : (lkPsetHdrMem p e0 c0 l0 ⋆ region (p + 24#64) (cap - 24) ⋆ F) m) : (region p cap ⋆ F) m :=
   by
   unfold lkPsetHdrMem at hm
-  have h1 := lkCell3_to_region24 (by sep_ac hm : ((cell64 p e0 ⋆ cell64 (p + 8#64) c0 ⋆
+  have h1 := lkCell3_to_region24 (by fperm hm : ((cell64 p e0 ⋆ cell64 (p + 8#64) c0 ⋆
     cell64 (p + 16#64) l0) ⋆ (region (p + 24#64) (cap - 24) ⋆ F)) m)
-  have h2 : ((region p 24 ⋆ region (p + 24#64) (cap - 24)) ⋆ F) m := by sep_ac h1
+  have h2 : ((region p 24 ⋆ region (p + 24#64) (cap - 24)) ⋆ F) m := by fperm h1
   rwa [region_merge_off (n := cap) rfl (by omega) hfit] at h2
 theorem lkSlot24Array_to_region_aux : ∀ (p : BitVec 64) (es : Slot24s) (F : Mem 64 → Prop) (m : Mem
   64), es.length * 24 ≤ 2 ^ 64 → (lkSlot24Array p es ⋆ F) m → (region p (es.length * 24) ⋆ F) m
   | _, [], _, _, _, hm => by simp [region_zero, lkSlot24Array] at hm ⊢; exact hm
   | p, e :: es, F, m, hfit, hm => by
       simp only [lkSlot24Array, lkSlot24Cell] at hm
-      have h1 := lkCell3_to_region24 (by sep_ac hm : ((cell64 p e.1 ⋆ cell64 (p + 8#64) e.2.1 ⋆
+      have h1 := lkCell3_to_region24 (by fperm hm : ((cell64 p e.1 ⋆ cell64 (p + 8#64) e.2.1 ⋆
         cell64 (p + 16#64) e.2.2) ⋆ (lkSlot24Array (p + 24#64) es ⋆ F)) m)
       have h2 := lkSlot24Array_to_region_aux (p + 24#64) es (region p 24 ⋆ F) m
-        (by simp at hfit; omega) (by sep_ac h1)
-      have h3 : ((region p 24 ⋆ region (p + 24#64) (es.length * 24)) ⋆ F) m := by sep_ac h2
+        (by simp at hfit; omega) (by fperm h1)
+      have h3 : ((region p 24 ⋆ region (p + 24#64) (es.length * 24)) ⋆ F) m := by fperm h2
       rwa [region_merge_off (n := (e :: es).length * 24) rfl (by simp; omega) hfit] at h3
 theorem lkSlot24Buf_to_region {p cap : BitVec 64} {es : Slot24s} {allocCap : Nat}
     {F : Mem 64 → Prop} {m : Mem 64} (he0 : p ≠ 0#64) (hlen : es.length = cap.toNat)
@@ -365,9 +365,9 @@ theorem lkSlot24Buf_to_region {p cap : BitVec 64} {es : Slot24s} {allocCap : Nat
     (hm : (lkSlot24BufFoot p cap es allocCap ⋆ F) m) : (region p allocCap ⋆ F) m := by
   unfold lkSlot24BufFoot at hm; rw [ite_eq_right he0] at hm
   have h1 := lkSlot24Array_to_region_aux p es (region (p + bv64 (cap.toNat * 24)) (allocCap -
-    cap.toNat * 24) ⋆ F) m (by omega) (by sep_ac hm)
+    cap.toNat * 24) ⋆ F) m (by omega) (by fperm hm)
   rw [hlen] at h1; have h2 : ((region p (cap.toNat * 24) ⋆ region (p + bv64 (cap.toNat * 24))
-    (allocCap - cap.toNat * 24)) ⋆ F) m := by sep_ac h1
+    (allocCap - cap.toNat * 24)) ⋆ F) m := by fperm h1
   rwa [region_merge_off (n := allocCap) rfl (by omega) hfit] at h2
 theorem allocMap_erase_insert_self (M : AllocMap) (p : BitVec 64) (c : Nat) (hnone : M p = none) :
     (amIns M p c).erase p = M := by
@@ -418,12 +418,12 @@ theorem lkPsetHdr_free_step {rt psRaw : BitVec 64} {regs : List RegionEntry} {li
   (amIns live0 psRaw psCap) ⋆ lkPsetHdrMem psRaw 0#64 0#64 0#64 ⋆ region (psRaw + 24#64) (psCap -
   24) ⋆ F ⋆ Eq mR) m) (hQ : ∀ regs' m', SRG regs regs' → (MHI rt regs' live0 ⋆ F ⋆ Eq mR) m' →
       Q () m') : c0MheapFreeSpec (rt, psRaw, ()) m Q X := by
-  have hmr := lkPsetHdr_to_region hps24 hpsLt (by sep_ac hm :
+  have hmr := lkPsetHdr_to_region hps24 hpsLt (by fperm hm :
     (lkPsetHdrMem psRaw 0#64 0#64 0#64 ⋆ region (psRaw + 24#64) (psCap - 24) ⋆
       (MHI rt regs (amIns live0 psRaw psCap) ⋆ F ⋆ Eq mR)) m)
   refine ⟨regs, amIns live0 psRaw psCap, F ⋆ Eq mR, ?_⟩; rw [ite_eq_right hps0]
-  refine ⟨psCap, by simp [AllocMap.insert], by sep_ac hmr, fun r' m' hg hm' =>
-    hQ r' m' hg (by rw [allocMap_erase_insert_self _ _ _ hlivePS] at hm'; sep_ac hm')⟩
+  refine ⟨psCap, by simp [AllocMap.insert], by fperm hmr, fun r' m' hg hm' =>
+    hQ r' m' hg (by rw [allocMap_erase_insert_self _ _ _ hlivePS] at hm'; fperm hm')⟩
 theorem lkPsetBuf_brk_wp {Γ : Env} (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec) (hDestroy : Γ.Has
   "lk_pset_destroy" lkPsetDestroySpec) {rt psRaw : BitVec 64} {target : Bool} {regs0 : List
   RegionEntry} {live0 : AllocMap} {psCap : Nat} {b : PsetBrkSt psRaw psCap} {F : Mem 64 → Prop} {mR
@@ -443,7 +443,7 @@ theorem lkPsetBuf_brk_wp {Γ : Env} (hFree : Γ.Has "c0_mheap_free" c0MheapFreeS
   call_spec hFree; dsimp only [c0MheapFreeSpec]
   refine ⟨regs, pLive live0 psRaw psCap stk stkCap pb, pb.mem ⋆ F ⋆ Eq mR, ?_⟩
   rw [ite_eq_right hstk0]
-  refine ⟨stkCap, psetStkLive_stk_some hwf, bytes_to_region_sep hlen (by sep_ac hm),
+  refine ⟨stkCap, psetStkLive_stk_some hwf, bytes_to_region_sep hlen (by fperm hm),
     fun regs1 m1 hgeom1 hm1 => ?_⟩
   rw [psetStkLive_erase_stk hnePS hliveStk hwf] at hm1; call_spec hDestroy
   dsimp only [lkPsetDestroySpec]
@@ -468,18 +468,18 @@ theorem lkPsetBuf_brk_wp {Γ : Env} (hFree : Γ.Has "c0_mheap_free" c0MheapFreeS
   · rw [ite_eq_left he] at hm1; refine ⟨regs1, amIns live0 psRaw psCap, pb.entries, pb.cap, pb.len,
       region (psRaw + 24#64) (psCap - 24) ⋆ F ⋆ Eq mR, ?_⟩
     rw [ite_eq_left he]; unfold PsetBuf.mem lkSlot24BufFoot at hm1; rw [ite_eq_left he] at hm1
-    exact ⟨by rw [← he]; sep_ac hm1, fun m2 hm2 => finishPS regs1 m2 (SameRegionsGeom.refl regs1)
-      (by sep_ac hm2)⟩
+    exact ⟨by rw [← he]; fperm hm1, fun m2 hm2 => finishPS regs1 m2 (SameRegionsGeom.refl regs1)
+      (by fperm hm2)⟩
   · rw [ite_eq_right he] at hm1; have hE := hwf.2.2.2.2.2 he; unfold PsetBuf.mem at hm1
-    have hm1r := lkSlot24Buf_to_region he hE.2.2.2.1 hE.2.2.2.2.2.1 hE.2.2.2.2.2.2 (by sep_ac hm1 :
+    have hm1r := lkSlot24Buf_to_region he hE.2.2.2.1 hE.2.2.2.2.2.1 hE.2.2.2.2.2.2 (by fperm hm1 :
       (lkSlot24BufFoot pb.entries pb.cap pb.es pb.allocCap ⋆ (MHI rt regs1 (amIns (amIns live0 psRaw
       psCap) pb.entries pb.allocCap) ⋆ lkPsetHdrMem psRaw pb.entries pb.cap pb.len ⋆ region (psRaw +
       24#64) (psCap - 24) ⋆ F ⋆ Eq mR)) m1)
     refine ⟨regs1, amIns (amIns live0 psRaw psCap) pb.entries pb.allocCap, pb.entries, pb.cap,
       pb.len, region (psRaw + 24#64) (psCap - 24) ⋆ F ⋆ Eq mR, ?_⟩; rw [ite_eq_right he]
-    refine ⟨pb.allocCap, by simp [AllocMap.insert], by sep_ac hm1r, fun r2 m2 hg2 hm2 => ?_⟩
+    refine ⟨pb.allocCap, by simp [AllocMap.insert], by fperm hm1r, fun r2 m2 hg2 hm2 => ?_⟩
     rw [allocMap_erase_insert_self _ _ _ (by simp [AllocMap.insert, hE.1, hE.2.2.1])] at hm2
-    exact finishPS r2 m2 hg2 (by sep_ac hm2)
+    exact finishPS r2 m2 hg2 (by fperm hm2)
 theorem lkPsetBuf_insert_step {rt psRaw stk a b : BitVec 64} {regs : List RegionEntry} {live0 :
   AllocMap} {psCap stkCap : Nat} {pb : PsetBuf psRaw psCap} {R : Mem 64 → Prop} {m : Mem 64} {Q :
   Post [i32]} {X : XPost} (hwf : pb.Wf live0 stk) (hm : (MHI rt regs (pLive live0 psRaw psCap stk
@@ -496,7 +496,7 @@ theorem lkPsetBuf_insert_step {rt psRaw stk a b : BitVec 64} {regs : List Region
     pb.allocCap, region (psRaw + 24#64) (psCap - 24) ⋆ R, hwf.2.2.1, fun he =>
       let hE := hwf.2.2.2.2.2 he
       ⟨hE.2.2.2.1, hwf.2.2.2.2.1, hE.2.2.2.2.1, hE.2.2.2.2.2.1, hE.2.2.2.2.2.2, hliveE he⟩,
-    by unfold PsetBuf.mem at hm; sep_ac hm, ?_⟩
+    by unfold PsetBuf.mem at hm; fperm hm, ?_⟩
   by_cases hhit : pb.entries ≠ 0#64 ∧ lkPsetProbeAux pb.es (pb.cap - 1#64) a b (lkHashPair a b &&&
     (pb.cap - 1#64)) pb.cap.toNat = true
   · rw [ite_eq_left hhit]; exact hQ 0#32 regs pb m (SameRegionsGeom.refl regs) hwf hm (Or.inr
@@ -504,7 +504,7 @@ theorem lkPsetBuf_insert_step {rt psRaw stk a b : BitVec 64} {regs : List Region
   rw [ite_eq_right hhit]
   rintro r m' (⟨rfl, _, hm'⟩ | ⟨regs1, live1, entries1, cap1, es1, allocCap1, hgeom1, he1, hc1,
     hes1, hcapLt1, hle1, hfit1, _, hcnt1, hmem1, hnoReh, hReh, hmatch⟩)
-  · exact hQ 2#32 regs pb m' (SameRegionsGeom.refl regs) hwf (by unfold PsetBuf.mem; sep_ac hm')
+  · exact hQ 2#32 regs pb m' (SameRegionsGeom.refl regs) hwf (by unfold PsetBuf.mem; fperm hm')
       (Or.inl rfl)
   have hBase : entries1 ≠ psRaw ∧ entries1 ≠ stk ∧ live0 entries1 = none ∧
       live1 = pLive live0 psRaw psCap stk stkCap ⟨entries1, cap1, pb.len, es1, allocCap1⟩ ∧
@@ -553,13 +553,13 @@ theorem lkPsetBuf_insert_step {rt psRaw stk a b : BitVec 64} {regs : List Region
   | none =>
     rw [hpr] at hmatch; rcases hmatch with ⟨rfl, hm'⟩
     exact hQ 2#32 regs1 pbN m' hgeom1 hwfN
-      (by rw [hlive1Eq] at hm'; unfold PsetBuf.mem; dsimp only [pbN]; sep_ac hm') (Or.inl rfl)
+      (by rw [hlive1Eq] at hm'; unfold PsetBuf.mem; dsimp only [pbN]; fperm hm') (Or.inl rfl)
   | some opt =>
     cases opt with
     | none =>
       rw [hpr] at hmatch; rcases hmatch with ⟨rfl, hm'⟩
       refine hQ 0#32 regs1 pbN m' hgeom1 hwfN
-        (by rw [hlive1Eq] at hm'; unfold PsetBuf.mem; dsimp only [pbN]; sep_ac hm')
+        (by rw [hlive1Eq] at hm'; unfold PsetBuf.mem; dsimp only [pbN]; fperm hm')
         (Or.inr (Or.inl ⟨rfl, (hmem1 a b).mp (lkPsetInsProbe_some_none_mem hpr), fun x y => by
           unfold PsetBuf.Has; dsimp only [pbN]; simp only [he1, ne_eq, not_false_eq_true, true_and]
           exact hmem1 x y⟩))
@@ -575,7 +575,7 @@ theorem lkPsetBuf_insert_step {rt psRaw stk a b : BitVec 64} {regs : List Region
       refine hQ 1#32 regs1 pb' m' hgeom1 ⟨hwf.1, hwf.2.1, ⟨fun h => absurd h he1,
           fun h => absurd h hc1⟩, by change (pb.len + 1#64).toNat ≤ cap1.toNat; rw [hl1]; omega,
           hcapLt1, fun _ => ⟨hnePS, hneStk, h0, by dsimp [pb']; simp [hes1], hcnt', hle1, hfit1⟩⟩
-        (by rw [hlive1Eq] at hm'; unfold PsetBuf.mem; dsimp only [pb']; sep_ac hm')
+        (by rw [hlive1Eq] at hm'; unfold PsetBuf.mem; dsimp only [pb']; fperm hm')
         (Or.inr (Or.inr ⟨rfl, fun x y => ?_⟩))
       unfold PsetBuf.Has; dsimp only [pb']; simp only [he1, ne_eq, not_false_eq_true, true_and]
       constructor
@@ -713,11 +713,11 @@ theorem lkPairBufPushPrep (hstlen : st.length = top.toNat) (htopLt : top.toNat <
     show 16 * st.length + 8 + 8 = 16 * (st.length + 1) by omega] at hsp0
   obtain ⟨v1, hsp2⟩ := sep_ex_l.mp (sep_mono (P' := fun m' => ∃ v : BitVec 64, cell64 (stk + bv64
     (16 * st.length + 8)) v m') (fun _ h => bytes8_to_cell64 (List.length_take_of_le htail8') h)
-    (by sep_ac hsp0 : (bytes (stk + bv64 (16 * st.length + 8)) ((tail.drop 8).take 8) ⋆ (cell64 (stk
+    (by fperm hsp0 : (bytes (stk + bv64 (16 * st.length + 8)) ((tail.drop 8).take 8) ⋆ (cell64 (stk
     + bv64 (16 * st.length)) v0 ⋆ bytes stk (bytes64 (lkPairWords st)) ⋆ bytes (stk + bv64 (16 *
     (st.length + 1))) (tail.drop 16) ⋆ G)) m))
   exact ⟨v0, v1, by rw [lkPairAddr0 stk top htopLt, hstlen],
-    by rw [lkPairAddr1 stk top htopLt, hstlen], by sep_ac hsp2⟩
+    by rw [lkPairAddr1 stk top htopLt, hstlen], by fperm hsp2⟩
 theorem lkPairBufPush1Step {pa : BitVec 64} {pbArg : Arg Val i64} {x : α} {Γ : Env} {rs : List Ty}
   {Q : Post rs} {X : XPost} (hstlen : st.length = top.toNat) (htopLt : top.toNat < 2 ^ 60) (htail16
   : 16 ≤ tail.length) (htotLen : 16 * st.length + tail.length = rawCap) (hfit : stk.toNat + rawCap <
@@ -735,7 +735,7 @@ theorem lkPairBufPush1Step {pa : BitVec 64} {pbArg : Arg Val i64} {x : α} {Γ :
   wp_op; wp_op; wp_op; wp_op
   refine store_cell64_step _ pbArg.val (sep_swap12 hm1) haddr1 fun m2 hm2 => ?_
   wp_op; exact hk m2 (by rw [lkPairBuf_eq stk pa pbArg.val x st (tail.drop 16)
-    (by rw [List.length_drop]; omega)]; sep_ac hm2)
+    (by rw [List.length_drop]; omega)]; fperm hm2)
 theorem lkPairBufPush1StepAdd {pa pb : BitVec 64} {x : α} {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   : XPost} (hstlen : st.length = top.toNat) (htopLt : top.toNat < 2 ^ 60) (htail16 : 16 ≤
   tail.length) (htotLen : 16 * st.length + tail.length = rawCap) (hfit : stk.toNat + rawCap < 2 ^
@@ -754,7 +754,7 @@ theorem lkPairBufPush1StepAdd {pa pb : BitVec 64} {x : α} {Γ : Env} {rs : List
   wp_op; wp_op; wp_op; wp_op; wp_op
   refine store_cell64_step _ (pb + 1#64) (sep_swap12 hm1) haddr1 fun m2 hm2 => ?_
   wp_op; exact hk m2 (by rw [lkPairBuf_eq stk pa (pb + 1#64) x st (tail.drop 16)
-    (by rw [List.length_drop]; omega)]; sep_ac hm2)
+    (by rw [List.length_drop]; omega)]; fperm hm2)
 end PairBuf
 theorem lkPsetBuf_oom_cleanup {Γ : Env} (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec) (hPsetDest :
   Γ.Has "lk_pset_destroy" lkPsetDestroySpec) {rt psRaw : BitVec 64} {regs0 regs1 : List RegionEntry}
@@ -769,8 +769,8 @@ theorem lkPsetBuf_oom_cleanup {Γ : Env} (hFree : Γ.Has "c0_mheap_free" c0Mheap
   call_spec hPsetDest; dsimp only [lkPsetDestroySpec]
   refine ⟨regs1, amIns live0 psRaw psCap, 0#64, 0#64, 0#64,
     region (psRaw + 24#64) (psCap - 24) ⋆ F ⋆ Eq mR, ?_⟩; simp only [↓reduceIte]
-  refine ⟨by sep_ac hm3, fun m4 hm4 => ?_⟩; call_spec hFree
-  exact lkPsetHdr_free_step hps0 hlivePS hps24 hpsLt (by sep_ac hm4)
+  refine ⟨by fperm hm3, fun m4 hm4 => ?_⟩; call_spec hFree
+  exact lkPsetHdr_free_step hps0 hlivePS hps24 hpsLt (by fperm hm4)
     fun regs3 m5 hgeom3 hm5 => hOom regs3 m5 (SameRegionsGeom.trans hgeom1 hgeom3) hm5
 theorem lkPsetBuf_stk_init_prep {rt psRaw raw : BitVec 64} {regs2 : List RegionEntry} {live0 :
   AllocMap} {psCap stkCap0 : Nat} {F : Mem 64 → Prop} {mR m3 : Mem 64} (hps24 : 24 ≤ psCap) (hpsLt :
@@ -793,11 +793,11 @@ theorem lkPsetBuf_stk_init_prep {rt psRaw raw : BitVec 64} {regs2 : List RegionE
       (MHI rt regs2 (pLive live0 psRaw psCap raw stkCap0 pb0) ⋆ pb0.mem ⋆ F ⋆ Eq mR)) m3 := by
     unfold pairBs pLive PsetBuf.mem lkSlot24BufFoot
     simp only [pb0, ↓reduceIte, lkPairWords, bytes64, List.flatMap_nil, List.nil_append, sep_emp]
-    sep_ac hm3r
+    fperm hm3r
   obtain ⟨v0, v1, _, _, hsp0⟩ := lkPairBufPushPrep (st := ([] : PairWork)) (top := 0#64)
     rfl (by decide) (by omega) (by simp [hbs0Len]) hstkFit hm3'
   exact ⟨hnePS, by simpa [AllocMap.insert, hnePS] using hliveStk1, hwf, bs0, v0, v1, hbs0Len,
-    by sep_ac hsp0⟩
+    by fperm hsp0⟩
 theorem lkPsetBuf_pop_step {rt psRaw cap stk top : BitVec 64} {regs0 regs : List RegionEntry} {live0
   : AllocMap} {psCap stkCap : Nat} {pb : PsetBuf psRaw psCap} {st : PairWork} {tail : List UInt8} {F
   : Mem 64 → Prop} {mR mL : Mem 64} (htopZ : top ≠ 0#64) (hwf : PsetStkWf regs0 regs live0 psRaw cap
@@ -830,7 +830,7 @@ theorem lkPsetBuf_pop_step {rt psRaw cap stk top : BitVec 64} {regs0 regs : List
     by rw [lkPairAddr1 stk (top - 1#64) (by rw [hsub]; omega), hsub],
     ⟨hwf.geom, hwf.stk0, hwf.nePS, hwf.liveStk, hwf.pbWf, hsub.symm, by rw [hsub]; omega,
       hwf.capPos, hcapLe, hwf.stkCapLe, by simp [Int.toBytes_length]; omega, hfit⟩,
-    by sep_ac hboth, hm_end⟩
+    by fperm hboth, hm_end⟩
 theorem lkPsetPairRealloc {Γ : Env} (hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec) {rt
   psRaw cap stk top : BitVec 64} {k : Nat} {oomArg : Arg Val i32} {regs0 regs1 : List RegionEntry}
   {live0 : AllocMap} {psCap stkCap : Nat} {pb1 : PsetBuf psRaw psCap} {stInit : PairWork} {tail1 :
@@ -886,13 +886,13 @@ theorem lkPsetPairRealloc {Γ : Env} (hRealloc : Γ.Has "c0_mheap_realloc" c0Mhe
     · refine ⟨fun ht => absurd (ht.symm.trans (bv64_ult_max_f hbig)) (by decide), fun _ => ?_⟩
       wp_op; call_spec hRealloc; dsimp only [c0MheapReallocSpec]; rw [ite_eq_right hwf.stk0]
       refine ⟨regs1, pLive live0 psRaw psCap stk stkCap pb1, pb1.mem ⋆ F ⋆ Eq mR, stkCap,
-        pairBs stInit tail1, psetStkLive_stk_some hwf.pbWf, hwf.bsLen, by sep_ac hm1, ?_⟩
+        pairBs stInit tail1, psetStkLive_stk_some hwf.pbWf, hwf.bsLen, by fperm hm1, ?_⟩
       split
       · rename_i hz; have h0 := congrArg BitVec.toNat hz
         change (ncap <<< (4 : BitVec 64)).toNat = 0 at h0; rw [hnewSz] at h0; omega
       · rintro np m2 (⟨rfl, _, hm2⟩ | ⟨regs2, newCap, bs', hgeom2, hnp0, _, hnewLe, _, _, _,
           hfit', hnoneNp, hbsLen', hpre', hm2⟩)
-        · fstep (by sep_ac hm2)
+        · fstep (by fperm hm2)
         · obtain ⟨hnePS', hliveNp, hpb1Wf', hliveEq⟩ :=
             psetStkLive_realloc hwf.nePS hwf.liveStk hwf.pbWf hnoneNp
           rw [hliveEq] at hm2
@@ -910,7 +910,7 @@ theorem lkPsetPairRealloc {Γ : Env} (hRealloc : Γ.Has "c0_mheap_realloc" c0Mhe
               by have := hwf.topLe; rw [hncap]; omega, by rw [hncap]; omega, by omega,
               by rw [hncap]; exact hnewLe',
               by rw [List.length_drop, hbsLen']; have := hwf.stLen; have := hwf.topLe; omega,
-              hfit'⟩ (by have := hwf.topLe; rw [hncap]; omega) (by sep_ac hm2)
+              hfit'⟩ (by have := hwf.topLe; rw [hncap]; omega) (by fperm hm2)
   · have hultF : cap.ult (top + bv64 k) = false := by unfold BitVec.ult; rw [htopK]; simp [hgrow]
     refine ⟨fun ht => absurd (ht.symm.trans hultF) (by decide), fun _ => ?_⟩
     rw [wp]; dsimp only [vals]; rw [hoom0]; exact hOk cap stk regs1 stkCap tail1 m1 hwf (by omega)
@@ -945,7 +945,7 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
   dsimp [lk_expr_has_loose_bvar]
   rintro ⟨rt, ep, idx, ⟨⟩⟩ m0 Q X ⟨NatAt, IntAt, e0, regs0, live0, F, mR, hm0, hdet, he0, hQ0⟩
   unfold Func.wp lk_expr_has_loose_bvar_body
-  have hm0R : ((MHI rt regs0 live0 ⋆ F) ⋆ Eq mR) m0 := by sep_ac hm0
+  have hm0R : ((MHI rt regs0 live0 ⋆ F) ⋆ Eq mR) m0 := by fperm hm0
   have ⟨hbvrLe0, hbvrEq0⟩ := lkExprMemAt_bvr_le he0
   call_spec hRange; refine lkExprMemAt_looseBVarRange_lift hm0R he0 ?_
   have hr0Nat : (bv64 (lkDataLooseBVarRange e0.data)).toNat = e0.structLooseBVarRange :=
@@ -959,20 +959,20 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
     unfold BitVec.ule; rw [hr0Nat]; simp [hshort0]
   sym => fsteps_nogrp; ftactic =>
   call_spec hMalloc; dsimp only [c0MheapMallocSpec]
-  refine ⟨regs0, live0, F ⋆ Eq mR, by sep_ac hm0, ?_⟩
+  refine ⟨regs0, live0, F ⋆ Eq mR, by fperm hm0, ?_⟩
   rintro psRaw m1 (⟨rfl, _, hm1⟩ | ⟨regs1, psCap, hgeom1, hps0, _, hpsGe, hpsLt, _, _, _,
     hlivePS, hm1⟩)
-  · fstep hQ0 2#32 regs0 m1 (SameRegionsGeom.refl regs0) (by sep_ac hm1) (Or.inr rfl)
+  · fstep hQ0 2#32 regs0 m1 (SameRegionsGeom.refl regs0) (by fperm hm1) (Or.inr rfl)
   have hps24 : 24 ≤ psCap := by simpa using hpsGe
   obtain ⟨eInit, cInit, lInit, hm1p⟩ := lkRegion_to_psetHdr hps24 (by omega) (sep_rot2 hm1)
   sym => fsteps_nogrp; ftactic =>
   call_spec hPsetInit; dsimp only [lkPsetInitSpec]
   refine ⟨eInit, cInit, lInit, region (psRaw + 24#64) (psCap - 24) ⋆
-    MHI rt regs1 (amIns live0 psRaw psCap) ⋆ F ⋆ Eq mR, by sep_ac hm1p, fun m2 hm2 => ?_⟩
+    MHI rt regs1 (amIns live0 psRaw psCap) ⋆ F ⋆ Eq mR, by fperm hm1p, fun m2 hm2 => ?_⟩
   sym => fsteps_nogrp; ftactic =>
   call_spec hMalloc; dsimp only [c0MheapMallocSpec]
   refine ⟨regs1, amIns live0 psRaw psCap, lkPsetHdrMem psRaw 0#64 0#64 0#64 ⋆
-    region (psRaw + 24#64) (psCap - 24) ⋆ F ⋆ Eq mR, by sep_ac hm2, ?_⟩
+    region (psRaw + 24#64) (psCap - 24) ⋆ F ⋆ Eq mR, by fperm hm2, ?_⟩
   rintro raw m3 (⟨rfl, _, hm3⟩ | ⟨regs2, stkCap0, hgeom2, hstk0, _, hstkGe, _, _, _, hstkFit,
     hliveStk1, hm3⟩)
   · sym => fsteps_nogrp; ftactic =>
@@ -987,7 +987,7 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
   rename_i m5 hm5; have hm5'' : psetStkMem rt psRaw raw regs2 live0 psCap stkCap0 pb0
       (pairBs [(ep, idx, e0)] (bs0.drop 16)) F mR m5 := by
     rw [show [(ep, idx, e0)] = [] ++ [(ep, idx, e0)] from rfl, lkPairBuf_eq raw ep idx e0 []
-      (bs0.drop 16) (by simp [List.length_drop]; omega)]; sep_ac hm5
+      (bs0.drop 16) (by simp [List.length_drop]; omega)]; fperm hm5
   clear hm0 hm0R hm1 hm1p hm2 hm5 hsp0a
   refine wp_while_record_break (β := PsetBrkSt psRaw psCap) (α := PsetLoopSt psRaw psCap)
     (fun b => (b.1, b.2.1, b.2.2.1, b.2.2.2.1, b.2.2.2.2.1, ()))
@@ -1020,7 +1020,7 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
     have hstInitM : ∀ x ∈ stInit, EMem NatAt IntAt mR x.2.2 x.1 :=
       fun x hx => hstMem x (List.mem_append_left _ hx)
     have hmL_R : ((MHI rt regs (pLive live0 psRaw psCap stk stkCap pb) ⋆
-        bytes stk (pairBs stInit tail1) ⋆ pb.mem ⋆ F) ⋆ Eq mR) mL := by sep_ac hmL_norm
+        bytes stk (pairBs stInit tail1) ⋆ pb.mem ⋆ F) ⋆ Eq mR) mL := by fperm hmL_norm
     have hmeasDrop : lkExprWorkSize stInit < lkExprWorkSize (stInit ++ [(curP, want, cur)]) := by
       rw [lkExprWorkSize_append]; simp only [lkExprWorkSize]; have := lkExprSize_pos cur; omega
     have mkBrk : ∀ {regs' pb' m'} (found' oom' : BitVec 32), PsetStkWf regs0 regs' live0 psRaw cap
@@ -1053,7 +1053,7 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
       rename_i bi; dsimp only [lkExprTag]; refine wp_cmp_eq32_true rfl ?_; call_spec hGet
       rcases hcurM with ⟨_, _, hdr, ip, R, _, _, hmB, _, hipSc, hipUnb⟩
       refine lkCtorGet_cell_lift (bv64_add_off0_l curP) (R := LeanObjHdr.bytesRep.atPtr curP hdr ⋆
-        cell64 (curP + 16#64) (LkExpr.bvar bi).data ⋆ R) (by sep_ac hmB) hmL_R ?_
+        cell64 (curP + 16#64) (LkExpr.bvar bi).data ⋆ R) (by fperm hmB) hmL_R ?_
       have hand1 : (ip &&& 1#64) ≠ 0#64 := (isTaggedScalar_iff_and1_ne ip).mp hipSc
       by_cases hbiEq : (ip >>> (1 : BitVec 64)) = want
       · have hbiNat : bi = want.toNat := by
@@ -1095,7 +1095,7 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
             ih (cap', stk', top', regs2, stkCap', pb2, st', tail'') m3 hmeas
               ⟨hwf3, hmem', hdag'⟩ (by rw [sep_emp]; exact hm3)) (fun Jt hJt => ?_)
         let G2 := MHI rt regs2 (pLive live0 psRaw psCap stk' stkCap' pb2) ⋆ pb2.mem ⋆ F ⋆ Eq mR
-        have hm2G : (bytes stk' (pairBs stInit tail') ⋆ G2) m2 := by dsimp only [G2]; sep_ac hm2
+        have hm2G : (bytes stk' (pairBs stInit tail') ⋆ G2) m2 := by dsimp only [G2]; fperm hm2
         have htop1 : (top - 1#64 + 1#64).toNat = stInit.length + 1 := by
           have := hwf2.capLe; rw [bv64_add1_toNat (by rw [htopSub]; omega), htopSub]
         have htop2 : (top - 1#64 + 1#64 + 1#64).toNat = stInit.length + 2 := by
@@ -1105,7 +1105,7 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
         have hLiftR : ∀ {stX : PairWork} {tailX : List UInt8} {mX : Mem 64},
             (bytes stk' (pairBs stX tailX) ⋆ G2) mX → ((MHI rt regs2 (pLive live0
               psRaw psCap stk' stkCap' pb2) ⋆ bytes stk' (pairBs stX tailX) ⋆ pb2.mem ⋆ F) ⋆ Eq mR)
-              mX := fun h => by dsimp only [G2] at h; sep_ac h
+              mX := fun h => by dsimp only [G2] at h; fperm h
         have mkPush : ∀ {top' ch tl' m'}, lkExprWorkSize ch < lkExprSize cur → stInit.length +
           ch.length = top'.toNat → top'.toNat ≤ cap'.toNat → 16 * (stInit.length + ch.length) +
           tl'.length = stkCap' → (∀ x ∈ ch, EMem NatAt IntAt mR x.2.2 x.1) → cur.hasLooseBVar
@@ -1120,7 +1120,7 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
                 by rw [List.length_append]; exact htl, hwf2.stkFit⟩,
                fun x hx => (List.mem_append.mp hx).elim (hstInitM x) (hmc x),
                lkDagWorkInv_expand hdet hdag hcurM heq hrk hpb2Has,
-               by dsimp only [G2] at hm'; sep_ac hm'⟩
+               by dsimp only [G2] at hm'; fperm hm'⟩
         have htl48 : 48 ≤ tail'.length := by have := hwf2.totLen; have := hwf2.stkCapLe; omega
         have mkPush1 : ∀ {p1 w1 e1 m'}, EMem NatAt IntAt mR e1 p1 → lkExprSize e1 < lkExprSize cur →
           cur.hasLooseBVar want.toNat = e1.hasLooseBVar w1.toNat → (bytes stk' (pairBs (stInit ++
@@ -1160,12 +1160,12 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
           rcases hcurM with ⟨_, hdr, fp, ap, R, _, _, hmA, hfM, haM⟩
           refine wp_cmp_eq32_true rfl ?_; call_spec hGet
           refine lkCtorGet_cell_lift (bv64_add_off1_l curP) (R := LeanObjHdr.bytesRep.atPtr curP
-            hdr ⋆ cell64 (curP + 8#64) fp ⋆ cell64 (curP + 24#64) _ ⋆ R) (by sep_ac hmA)
+            hdr ⋆ cell64 (curP + 8#64) fp ⋆ cell64 (curP + 24#64) _ ⋆ R) (by fperm hmA)
             (hLiftR hm2G) (lkPairBufPush1Step (x := a) htopSub.symm htLt60 (by omega) hwf2.totLen
               hwf2.stkFit hm2G fun m3 hm3 => ?_)
           call_spec hGet; refine lkCtorGet_cell_lift (bv64_add_off0_l curP) (R :=
             LeanObjHdr.bytesRep.atPtr curP hdr ⋆ cell64 (curP + 16#64) ap ⋆ cell64 (curP + 24#64) _
-            ⋆ R) (by sep_ac hmA) (hLiftR hm3) (lkPairBufPush1Step (top := top - 1#64 + 1#64)
+            ⋆ R) (by fperm hmA) (hLiftR hm3) (lkPairBufPush1Step (top := top - 1#64 + 1#64)
               (x := f) (by simp [htop1]) ht1Lt60 htl1 htot1' hwf2.stkFit hm3 fun m4 hm4 =>
               mkPush2 haM hfM (by simp [lkExprSize]; omega)
                 (by simp only [LkExpr.hasLooseBVar]; exact Bool.or_comm _ _) hm4)
@@ -1178,12 +1178,12 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
           subst m'; call_spec hGet
           refine lkCtorGet_cell_lift (bv64_add_off2_c curP) (R := LeanObjHdr.bytesRep.atPtr curP
             hdr ⋆ cell64 (curP + 8#64) np ⋆ cell64 (curP + 16#64) tp ⋆ cell64 (curP + 32#64) _ ⋆
-            cell (t := i8) (curP + 40#64) bi.toU8 ⋆ R) (by sep_ac hmB) (hLiftR hm2G)
+            cell (t := i8) (curP + 40#64) bi.toU8 ⋆ R) (by fperm hmB) (hLiftR hm2G)
             (lkPairBufPush1StepAdd (pb := want) (x := b) htopSub.symm htLt60 (by omega) hwf2.totLen
               hwf2.stkFit hm2G fun m3 hm3 => ?_)
           call_spec hGet; refine lkCtorGet_cell_lift (bv64_add_off1_l curP) (R :=
             LeanObjHdr.bytesRep.atPtr curP hdr ⋆ cell64 (curP + 8#64) np ⋆ cell64 (curP + 24#64) bp
-            ⋆ cell64 (curP + 32#64) _ ⋆ cell (t := i8) (curP + 40#64) bi.toU8 ⋆ R) (by sep_ac hmB)
+            ⋆ cell64 (curP + 32#64) _ ⋆ cell (t := i8) (curP + 40#64) bi.toU8 ⋆ R) (by fperm hmB)
             (hLiftR hm3) (lkPairBufPush1Step (top := top - 1#64 + 1#64) (x := ty) (by simp [htop1])
               ht1Lt60 htl1 htot1' hwf2.stkFit hm3 fun m4 hm4 => hJ1 _ m4 (mkPush2 hbM htM
                 (by simp [lkExprSize]; omega)
@@ -1197,17 +1197,17 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
           call_spec hGet; refine lkCtorGet_cell_lift (bv64_add_off3_c curP) (R :=
             LeanObjHdr.bytesRep.atPtr curP hdr ⋆ cell64 (curP + 8#64) np ⋆ cell64 (curP + 16#64) tp
             ⋆ cell64 (curP + 24#64) vp ⋆ cell64 (curP + 40#64) _ ⋆ cell (t := i8) (curP + 48#64) _
-            ⋆ R) (by sep_ac hmL0) (hLiftR hm2G) (lkPairBufPush1StepAdd (pb := want) (x := b)
+            ⋆ R) (by fperm hmL0) (hLiftR hm2G) (lkPairBufPush1StepAdd (pb := want) (x := b)
               htopSub.symm htLt60 (by omega) hwf2.totLen hwf2.stkFit hm2G fun m3 hm3 => ?_)
           call_spec hGet; refine lkCtorGet_cell_lift (bv64_add_off2_c curP) (R :=
             LeanObjHdr.bytesRep.atPtr curP hdr ⋆ cell64 (curP + 8#64) np ⋆ cell64 (curP + 16#64) tp
             ⋆ cell64 (curP + 32#64) bp ⋆ cell64 (curP + 40#64) _ ⋆ cell (t := i8) (curP + 48#64) _
-            ⋆ R) (by sep_ac hmL0) (hLiftR hm3) (lkPairBufPush1Step (top := top - 1#64 + 1#64)
+            ⋆ R) (by fperm hmL0) (hLiftR hm3) (lkPairBufPush1Step (top := top - 1#64 + 1#64)
               (x := val) (by simp [htop1]) ht1Lt60 htl1 htot1' hwf2.stkFit hm3 fun m4 hm4 => ?_)
           call_spec hGet; refine lkCtorGet_cell_lift (bv64_add_off1_l curP) (R :=
             LeanObjHdr.bytesRep.atPtr curP hdr ⋆ cell64 (curP + 8#64) np ⋆ cell64 (curP + 24#64) vp
             ⋆ cell64 (curP + 32#64) bp ⋆ cell64 (curP + 40#64) _ ⋆ cell (t := i8) (curP + 48#64) _
-            ⋆ R) (by sep_ac hmL0) (hLiftR hm4) (lkPairBufPush1Step (top := top - 1#64 + 1#64 + 1#64)
+            ⋆ R) (by fperm hmL0) (hLiftR hm4) (lkPairBufPush1Step (top := top - 1#64 + 1#64 + 1#64)
               (x := ty) (by simp [htop2]) (by have := hwf2.capLe; rw [htop2]; omega)
               (by simp [List.length_drop]; omega)
               (by have := hwf2.totLen; simp [List.length_drop]; omega) hwf2.stkFit hm4 fun m5 hm5 =>
@@ -1230,7 +1230,7 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
                 (wp_pass_i64 fun J3' hJ3' => wp_cmp_eq32_true rfl ?_))))
           call_spec hGet; refine lkCtorGet_cell_lift (bv64_add_off1_l curP) (R :=
             LeanObjHdr.bytesRep.atPtr curP hdr ⋆ cell64 (curP + 8#64) mp ⋆ cell64 (curP + 24#64) _
-            ⋆ R) (by sep_ac hmM) (hLiftR hm2G) (lkPairBufPush1Step (x := e') htopSub.symm htLt60
+            ⋆ R) (by fperm hmM) (hLiftR hm2G) (lkPairBufPush1Step (x := e') htopSub.symm htLt60
               (by omega) hwf2.totLen hwf2.stkFit hm2G fun m3 hm3 => hJ3' _ m3 (hJ2' _ m3 (hJ1 _ m3
                 (mkPush1 heM (by simp [lkExprSize]) rfl hm3))))
         | proj sn pi e' =>
@@ -1241,7 +1241,7 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
               (by decide) (wp_pass_i64 fun J4' hJ4' => wp_cmp_eq32_true rfl ?_)))))
           call_spec hGet; refine lkCtorGet_cell_lift (bv64_add_off2_c curP) (R :=
             LeanObjHdr.bytesRep.atPtr curP hdr ⋆ cell64 (curP + 8#64) sp ⋆ cell64 (curP + 16#64) ip
-            ⋆ cell64 (curP + 32#64) _ ⋆ R) (by sep_ac hmP) (hLiftR hm2G) (lkPairBufPush1Step
+            ⋆ cell64 (curP + 32#64) _ ⋆ R) (by fperm hmP) (hLiftR hm2G) (lkPairBufPush1Step
               (x := e') htopSub.symm htLt60 (by omega) hwf2.totLen hwf2.stkFit hm2G fun m3 hm3 =>
               hJ4' _ m3 (hJ3' _ m3 (hJ2' _ m3 (hJ1 _ m3
                 (mkPush1 heM (by simp [lkExprSize]) rfl hm3)))))
@@ -1253,15 +1253,15 @@ public theorem lk_expr_has_loose_bvar_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_
       rcases hunsh with rfl | rfl
       · refine wp_cmp_eq32_true rfl ?_; call_spec hPsetIns
         refine lkPsetBuf_insert_step hwf1.pbWf (R := bytes stk (pairBs stInit tail1) ⋆ F ⋆ Eq mR)
-          (by sep_ac hmL_norm) fun r regs1 pb1 m1 hgeom1 hpb1Wf hm1 hres => ?_
+          (by fperm hmL_norm) fun r regs1 pb1 m1 hgeom1 hpb1Wf hm1 hres => ?_
         have hwf01 := hwf1.upd (SameRegionsGeom.trans hwf1.geom hgeom1) hpb1Wf
         rcases hres with rfl | ⟨rfl, hhas, heqv⟩ | ⟨rfl, heqv⟩
-        · exact wp_cmp_eq32_true rfl (mkBrk 0#32 1#32 hwf01 (Or.inl (by decide)) (by sep_ac hm1))
+        · exact wp_cmp_eq32_true rfl (mkBrk 0#32 1#32 hwf01 (Or.inl (by decide)) (by fperm hm1))
         · exact wp_cmp_eq32_false (by decide) (wp_cmp_eq32_true rfl (ih (cap, stk, top - 1#64,
           regs1, stkCap, pb1, stInit, tail1) m1 hmeasDrop ⟨hwf01, hstInitM, lkDagWorkInv_skip_cached
-          hdag hcurM hhas heqv⟩ (by rw [sep_emp]; sep_ac hm1)))
+          hdag hcurM hhas heqv⟩ (by rw [sep_emp]; fperm hm1)))
         · exact wp_cmp_eq32_false (by decide) (wp_cmp_eq32_false (by decide)
-            (hJ2 (regs1, pb1) m1 ⟨hwf01, fun p v h => (heqv p v).mp h, by sep_ac hm1⟩))
+            (hJ2 (regs1, pb1) m1 ⟨hwf01, fun p v h => (heqv p v).mp h, by fperm hm1⟩))
       · exact wp_cmp_eq32_false (by decide) (hJ2 (regs, pb) mL
           ⟨hwf1, fun _ _ h => Or.inr h, hmL_norm⟩)
   · intro _ _ _ hL
@@ -1287,7 +1287,7 @@ public theorem lk_expr_is_arrow_wp (Γ : Env) (hTag : Γ.Has "lk_obj_tag" lkObjT
   dsimp [lk_expr_is_arrow]
   rintro ⟨rt, ep, ⟨⟩⟩ m Q X ⟨NatAt, IntAt, e, regs, live, F, mR, hm, hdet, he, hQ⟩
   unfold Func.wp lk_expr_is_arrow_body
-  have hmR : ((MHI rt regs live ⋆ F) ⋆ Eq mR) m := by sep_ac hm
+  have hmR : ((MHI rt regs live ⋆ F) ⋆ Eq mR) m := by fperm hm
   call_spec hTag; refine lkExprMemAt_tag_lift hmR he ?_
   cases e with
   | bvar _ | fvar _ | mvar _ | sort _ | const _ _ | app _ _
@@ -1360,20 +1360,20 @@ public theorem lk_has_loose_bvars_in_domain_wp (Γ : Env) (hMalloc : Γ.Has "c0_
   let strB := strict != 0#32; let pred : LkExpr → Nat → Bool := fun e v =>
     lkHasLooseBVarsInDomain e v strB
   call_spec hMalloc; dsimp only [c0MheapMallocSpec]
-  refine ⟨regs0, live0, F ⋆ Eq mR, by sep_ac hm0, ?_⟩
+  refine ⟨regs0, live0, F ⋆ Eq mR, by fperm hm0, ?_⟩
   rintro psRaw m1 (⟨rfl, _, hm1⟩ | ⟨regs1, psCap, hgeom1, hps0, _, hpsGe, hpsLt, _, _, _,
     hlivePS, hm1⟩)
-  · fstep hQ0 2#32 regs0 m1 (SameRegionsGeom.refl regs0) (by sep_ac hm1) (Or.inr rfl)
+  · fstep hQ0 2#32 regs0 m1 (SameRegionsGeom.refl regs0) (by fperm hm1) (Or.inr rfl)
   have hps24 : 24 ≤ psCap := by simpa using hpsGe
   obtain ⟨eInit, cInit, lInit, hm1p⟩ := lkRegion_to_psetHdr hps24 (by omega) (sep_rot2 hm1)
   sym => fsteps_nogrp; ftactic =>
   call_spec hPsetInit; dsimp only [lkPsetInitSpec]
   refine ⟨eInit, cInit, lInit, region (psRaw + 24#64) (psCap - 24) ⋆
-    MHI rt regs1 (amIns live0 psRaw psCap) ⋆ F ⋆ Eq mR, by sep_ac hm1p, fun m2 hm2 => ?_⟩
+    MHI rt regs1 (amIns live0 psRaw psCap) ⋆ F ⋆ Eq mR, by fperm hm1p, fun m2 hm2 => ?_⟩
   sym => fsteps_nogrp; ftactic =>
   call_spec hMalloc; dsimp only [c0MheapMallocSpec]
   refine ⟨regs1, amIns live0 psRaw psCap, lkPsetHdrMem psRaw 0#64 0#64 0#64 ⋆
-    region (psRaw + 24#64) (psCap - 24) ⋆ F ⋆ Eq mR, by sep_ac hm2, ?_⟩
+    region (psRaw + 24#64) (psCap - 24) ⋆ F ⋆ Eq mR, by fperm hm2, ?_⟩
   rintro raw m3 (⟨rfl, _, hm3⟩ | ⟨regs2, stkCap0, hgeom2, hstk0, _, hstkGe, _, _, _, hstkFit,
     hliveStk1, hm3⟩)
   · sym => fsteps_nogrp; ftactic =>
@@ -1388,7 +1388,7 @@ public theorem lk_has_loose_bvars_in_domain_wp (Γ : Env) (hMalloc : Γ.Has "c0_
   rename_i m5 hm5; have hm5'' : psetStkMem rt psRaw raw regs2 live0 psCap stkCap0 pb0
       (pairBs [(bp0, vidx0, b0)] (bs0.drop 16)) F mR m5 := by
     rw [show [(bp0, vidx0, b0)] = [] ++ [(bp0, vidx0, b0)] from rfl, lkPairBuf_eq raw bp0 vidx0 b0
-      [] (bs0.drop 16) (by simp [List.length_drop]; omega)]; sep_ac hm5
+      [] (bs0.drop 16) (by simp [List.length_drop]; omega)]; fperm hm5
   clear hm0 hm1 hm1p hm2 hm5 hsp0a
   refine wp_while_record_break (β := PsetBrkSt psRaw psCap) (α := PsetLoopSt psRaw psCap)
     (fun b => (b.1, b.2.1, b.2.2.1, b.2.2.2.1, b.2.2.2.2.1, ()))
@@ -1434,18 +1434,18 @@ public theorem lk_has_loose_bvars_in_domain_wp (Γ : Env) (hMalloc : Γ.Has "c0_
     clear hmL; sym => fsteps_nogrp; ftactic =>
     clear hpop; call_spec hPsetIns
     refine lkPsetBuf_insert_step hwf1.pbWf (R := bytes stk (pairBs stInit tail1) ⋆ F ⋆ Eq mR)
-      (by sep_ac hmL_norm) fun r regs1 pb1 m1 hgeom1 hpb1Wf hm1 hres => ?_
+      (by fperm hmL_norm) fun r regs1 pb1 m1 hgeom1 hpb1Wf hm1 hres => ?_
     have hwf01 := hwf1.upd (SameRegionsGeom.trans hwf1.geom hgeom1) hpb1Wf
     rcases hres with rfl | ⟨rfl, hhas, heqv⟩ | ⟨rfl, hpb1Eqv⟩
-    · exact wp_cmp_eq32_true rfl (mkBrk 0#32 1#32 hwf01 (Or.inl (by decide)) (by sep_ac hm1))
+    · exact wp_cmp_eq32_true rfl (mkBrk 0#32 1#32 hwf01 (Or.inl (by decide)) (by fperm hm1))
     · exact wp_cmp_eq32_false (by decide) (wp_cmp_eq32_true rfl (ih (cap, stk, top - 1#64, regs1,
       stkCap, pb1, stInit, tail1) m1 hmeasDrop ⟨hwf01, hstInitM, lkDagWorkInv_skip_cached hdag hcurM
-      hhas heqv⟩ (by rw [sep_emp]; sep_ac hm1)))
+      hhas heqv⟩ (by rw [sep_emp]; fperm hm1)))
     refine wp_cmp_eq32_false (by decide) (wp_cmp_eq32_false (by decide) ?_)
     have hm1_norm : psetStkMem rt psRaw stk regs1 live0 psCap stkCap pb1 (pairBs stInit tail1) F mR
-        m1 := by sep_ac hm1
+        m1 := by fperm hm1
     have hm1_R : ((MHI rt regs1 (pLive live0 psRaw psCap stk stkCap pb1) ⋆
-        bytes stk (pairBs stInit tail1) ⋆ pb1.mem ⋆ F) ⋆ Eq mR) m1 := by sep_ac hm1_norm
+        bytes stk (pairBs stInit tail1) ⋆ pb1.mem ⋆ F) ⋆ Eq mR) m1 := by fperm hm1_norm
     clear hmL_norm hm1; refine wp_join_state (ts := [i64, i64, i64, i32, i32])
       (α := BitVec 64 × BitVec 64 × BitVec 64 × List RegionEntry × Nat × PairWork × List UInt8)
       (fun s => (s.1, s.2.1, s.2.2.1, 0#32, 0#32, ()))
@@ -1465,13 +1465,13 @@ public theorem lk_has_loose_bvars_in_domain_wp (Γ : Env) (hMalloc : Γ.Has "c0_
       call_spec hGet; refine lkExprMemAt_forall_dom_lift hm1_R hcurM fun domP hdomM => ?_
       call_spec hGet; refine lkExprMemAt_forall_body_lift hm1_R hcurM fun bodyP hbodyM => ?_
       call_spec hHasBVar; refine ⟨NatAt, IntAt, dom, regs1, pLive live0 psRaw psCap stk stkCap pb1,
-        bytes stk (pairBs stInit tail1) ⋆ pb1.mem ⋆ F, mR, by sep_ac hm1_norm, hdet, hdomM,
+        bytes stk (pairBs stInit tail1) ⋆ pb1.mem ⋆ F, mR, by fperm hm1_norm, hdet, hdomM,
         fun h regs2 m2 hgeom2 hm2 hres => ?_⟩
       have hwf02 := hwf01.upd (SameRegionsGeom.trans hwf01.geom hgeom2) hwf01.pbWf
       have hm2_norm : psetStkMem rt psRaw stk regs2 live0 psCap stkCap pb1 (pairBs stInit tail1) F
-          mR m2 := by sep_ac hm2
+          mR m2 := by fperm hm2
       have hm2_R : ((MHI rt regs2 (pLive live0 psRaw psCap stk stkCap pb1) ⋆
-          bytes stk (pairBs stInit tail1) ⋆ pb1.mem ⋆ F) ⋆ Eq mR) m2 := by sep_ac hm2_norm
+          bytes stk (pairBs stInit tail1) ⋆ pb1.mem ⋆ F) ⋆ Eq mR) m2 := by fperm hm2_norm
       rcases hres with rfl | rfl
       · refine wp_cmp_eq32_false (by split <;> decide) ?_
         let pzVal : BitVec 32 := if dom.hasLooseBVar cv.toNat then 1#32 else 0#32
@@ -1492,7 +1492,7 @@ public theorem lk_has_loose_bvars_in_domain_wp (Γ : Env) (hMalloc : Γ.Has "c0_
             have htop2' : (top - 1#64 + 1#64 + 1#64).toNat = stInit.length + 2 := by
               have := hwf3.capLe; rw [bv64_add1_toNat (by rw [htop1]; omega), htop1]
             let G3 := MHI rt regs3 (pLive live0 psRaw psCap stk' stkCap' pb1) ⋆ pb1.mem ⋆ F ⋆ Eq mR
-            have hm3G : (bytes stk' (pairBs stInit tail') ⋆ G3) m3 := by dsimp only [G3]; sep_ac hm3
+            have hm3G : (bytes stk' (pairBs stInit tail') ⋆ G3) m3 := by dsimp only [G3]; fperm hm3
             have htl32 : 32 ≤ tail'.length := by have := hwf3.totLen; have := hwf3.stkCapLe; omega
             refine lkPairBufPush1StepAdd (pb := cv) (x := body) htopSub.symm
               (by have := hwf3.capLe; omega) (by omega) hwf3.totLen hwf3.stkFit hm3G
@@ -1529,7 +1529,7 @@ public theorem lk_has_loose_bvars_in_domain_wp (Γ : Env) (hMalloc : Γ.Has "c0_
                   (by dsimp only [pred]; conv => lhs; unfold lkHasLooseBVarsInDomain
                       simp [hdomB, hcv1])
                   (fun c hc => by simp at hc; subst hc; simp [lkForallDepth])
-                  (fun p v hp => (hpb1Eqv p v).mp hp), by dsimp only [G3] at hm4; sep_ac hm4⟩)
+                  (fun p v hp => (hpb1Eqv p v).mp hp), by dsimp only [G3] at hm4; fperm hm4⟩)
             · dsimp only [pzVal]; rw [hdomB]; simp only [↓reduceIte]
               have hbiNe' : (bi == .default) = false := beq_false_of_ne (hbiNe hdomB)
               refine wp_cmp_ne32_true (by decide) (lkPairBufPush1Step (top := top - 1#64 + 1#64)
@@ -1553,7 +1553,7 @@ public theorem lk_has_loose_bvars_in_domain_wp (Γ : Env) (hMalloc : Γ.Has "c0_
                          simp [hdomB, hbiNe', hcv1])
                      (fun c hc => by simp at hc; rcases hc with rfl | rfl <;> simp [lkForallDepth])
                      (fun p v hp => (hpb1Eqv p v).mp hp),
-                   by dsimp only [G3] at hm5; rw [List.append_assoc] at hm5; sep_ac hm5⟩)
+                   by dsimp only [G3] at hm5; rw [List.append_assoc] at hm5; fperm hm5⟩)
           · intro _ hJre; exact lkPsetPairRealloc hRealloc (k := 2) (by decide) rfl hwf02 hm2_norm
               (fun m' hm' => mkBrk 0#32 1#32 hwf02 (Or.inl (by decide)) hm')
               (fun c' s' r3 sc' t' m3 hwf3 h2 hm3 => hJre (c', s', r3, sc', t') m3 ⟨hwf3, h2, hm3⟩)
@@ -1584,11 +1584,11 @@ public theorem lk_has_loose_bvars_in_domain_wp (Γ : Env) (hMalloc : Γ.Has "c0_
       by_cases hstr0 : strict = 0#32
       · refine wp_cmp_eq32_true hstr0 ?_; call_spec hHasBVar
         refine ⟨NatAt, IntAt, cur, regs1, pLive live0 psRaw psCap stk stkCap pb1,
-          bytes stk (pairBs stInit tail1) ⋆ pb1.mem ⋆ F, mR, by sep_ac hm1_norm, hdet, hcurM,
+          bytes stk (pairBs stInit tail1) ⋆ pb1.mem ⋆ F, mR, by fperm hm1_norm, hdet, hcurM,
           fun h regs2 m2 hgeom2 hm2 hres => ?_⟩
         have hwf02 := hwf01.upd (SameRegionsGeom.trans hwf01.geom hgeom2) hwf01.pbWf
         have hm2_norm : psetStkMem rt psRaw stk regs2 live0 psCap stkCap pb1 (pairBs stInit tail1) F
-            mR m2 := by sep_ac hm2
+            mR m2 := by fperm hm2
         rcases hres with rfl | rfl
         · cases hbC : cur.hasLooseBVar cv.toNat
           · simp only [Bool.false_eq_true, ↓reduceIte]
@@ -1729,7 +1729,7 @@ theorem lkWorldPisPopPrep {pis cnt : BitVec 64} {rawCap : Nat} {items : List PiI
   simp only [List.length_map] at hsp
   have hm2 : (bytes pis (piBs init (Int.toBytes 8 it.ptr.toInt ++ tail)) ⋆ G) m := by
     unfold piBs; rw [bytes64_append, bytes64_singleton, List.append_assoc] at hm1; exact hm1
-  refine ⟨init, it, rfl, hsub, ?_, by simp [Int.toBytes_length]; omega, by sep_ac hsp, hm2⟩
+  refine ⟨init, it, rfl, hsub, ?_, by simp [Int.toBytes_length]; omega, by fperm hsp, hm2⟩
   congr 1; apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
 
@@ -1766,7 +1766,7 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
       simpa [show ((16 : BitVec 64) <<< (3 : BitVec 64)).toNat = 128 by decide] using hge0
     obtain ⟨bs0, hbs0Len, hm1b⟩ := region_sep_unpack (sep_rot2 hm1)
     have hm1' : (W.Inv s0 (amIns ext raw rawCap0) ⋆ bytes raw (piBs [] bs0) ⋆ F) m1 := by
-      simp only [piBs, List.map_nil, bytes64, List.flatMap_nil, List.nil_append]; sep_ac hm1b
+      simp only [piBs, List.map_nil, bytes64, List.flatMap_nil, List.nil_append]; fperm hm1b
     clear hm0 hm1 hm1b; sym => fsteps_nogrp; ftactic =>
     refine wp_while_record (α := BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × σ × Nat ×
         List PiItem × List UInt8 × LkExpr)
@@ -1787,7 +1787,7 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
       ⟨hst, haw, hcntNp, hitM, hcurM, hdepL, hrebL⟩ hmL ih
     rw [sep_emp] at hmL; dsimp only at hmL; simp only [Blocks.get]
     have hbsLen := piBs_length haw.htot; have hmL_inv : (W.Inv s (amIns ext pis rawCap) ⋆
-        (bytes pis (piBs items tail) ⋆ F)) mL := by sep_ac hmL
+        (bytes pis (piBs items tail) ⋆ F)) mL := by fperm hmL
     refine wp_join_state0 (α := Unit) (fun _ mB => mB = mL ∧
         lkRebuildPi strB items curE = lkExprInferImplicitN e0 num_params.toNat strB)
       (fun _ _ mB ⟨hmBE, hrebB⟩ => ?_) (fun _ hBrk => ?_)
@@ -1807,7 +1807,7 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
         (fun _ hL2 => hL2 (cnt, cur, sI, items, tail, curE) mI ⟨hstBI, haw.hlen,
           (by have := haw.hcntLe; have := haw.hcapLe; omega), haw.htot, fun it h =>
           W.realE_mono hstI (hitM it h), W.realE_mono hstI hcurM, hdepL, hrebB⟩
-          (by rw [sep_emp]; sep_ac hmI)) ?_
+          (by rw [sep_emp]; fperm hmI)) ?_
       rintro _L2 ⟨cnt2, acc, s2, items2, tail2, accE⟩ m2
         ⟨hst2, hlen2, hlt2, htot2, hit2, hacc2, hdep2, hreb2⟩ hm2 ih2
       rw [sep_emp] at hm2; dsimp only at hm2; simp only [Blocks.get]
@@ -1820,14 +1820,14 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
         have hp : 0 < cnt2.toNat := Nat.pos_of_ne_zero fun h => hcnt0 (BitVec.eq_of_toNat_eq h)
         simp [BitVec.ult, hp]
       obtain ⟨init, it, rfl, hsub, haddr2, htot3, hm2_pop, hm2_norm⟩ :=
-        lkWorldPisPopPrep hcnt0 hlen2 hlt2 htot2 haw.hfit (by sep_ac hm2 :
+        lkWorldPisPopPrep hcnt0 hlen2 hlt2 htot2 haw.hfit (by fperm hm2 :
           (bytes pis (piBs items2 tail2) ⋆ (W.Inv s2 (amIns ext pis rawCap) ⋆ F)) m2)
       have hitLast : W.RealE s2 (.forallE it.nm it.ty it.body it.bi) it.ptr := hit2 it (by simp)
       have hitInit : ∀ x ∈ init, W.RealE s2 (.forallE x.nm x.ty x.body x.bi) x.ptr :=
         fun x hx => hit2 x (List.mem_append_left _ hx)
       let tail3 := Int.toBytes 8 it.ptr.toInt ++ tail2
       have hm2' : (W.Inv s2 (amIns ext pis rawCap) ⋆ (bytes pis (piBs init tail3) ⋆ F)) m2 := by
-        sep_ac hm2_norm
+        fperm hm2_norm
       clear hm2; sym => fsteps_nogrp; ftactic =>
       clear hm2_pop; call_spec hBI; refine O.expr_binder_info_ok (Or.inr hitLast) hm2' ?_
       let nbiM : LkBinderInfo :=
@@ -1844,7 +1844,7 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
         have hst35 := W.step_trans hst34 hst5
         rcases hres with rfl | ⟨_, hacc'M⟩
         · sym => fsteps_nogrp; ftactic =>
-          exact lkWorldFreePis hFree haw.pis0 haw.hext (piBs_length htot3) (by sep_ac hm5)
+          exact lkWorldFreePis hFree haw.pis0 haw.hext (piBs_length htot3) (by fperm hm5)
             fun m6 hm6 => hQ0 0#64 s5 m6 (W.step_trans hst2 hst35) hm6 (Or.inl rfl)
         · have hreb3 : lkRebuildPi strB init (.forallE it.nm it.ty accE nbiM) =
               lkExprInferImplicitN e0 num_params.toNat strB := by
@@ -1855,7 +1855,7 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
           fstep ih2 (cnt2 - 1#64, acc', s5, init, tail3, .forallE it.nm it.ty accE nbiM) m5
             (by simp) ⟨W.step_trans hst2 hst35, hsub.symm, by rw [hsub]; simp at hlen2; omega,
               htot3, fun x hx => W.realE_mono hst35 (hitInit x hx), hacc'M, hdep3, hreb3⟩
-            (by rw [sep_emp]; sep_ac hm5)
+            (by rw [sep_emp]; fperm hm5)
       · by_cases hbi0 : it.bi = .default
         · refine wp_cmp_eq32_true ((lkBinderInfo_toU8_eq0_iff it.bi).mpr hbi0) ?_; call_spec hInDom
           refine hDom hacc2 (by change 0 + lkForallDepth accE < 2 ^ 64; omega) hm2'
@@ -1874,7 +1874,7 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
           · refine wp_cmp_eq32_true rfl ?_; call_spec hDec
             refine W.dec_ok (W.valid_mono hst3 (W.valid_of_realE hacc2)) hm3
               fun _ s4 m4 hst4 hm4 =>
-              lkWorldFreePis hFree haw.pis0 haw.hext (piBs_length htot3) (by sep_ac hm4)
+              lkWorldFreePis hFree haw.pis0 haw.hext (piBs_length htot3) (by fperm hm4)
                 fun m5 hm5 => hQ0 0#64 s4 m5 (W.step_trans hst2 (W.step_trans hst3 hst4)) hm5
                   (Or.inl rfl)
         · have hnbi : nbiM = it.bi := by simp [nbiM, hbi0]
@@ -1895,16 +1895,17 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
             have htl8 : 8 ≤ tail'.length := by
               have := haw'.hlen; have := haw'.htot; have := haw'.hcap8; omega
             obtain ⟨v0, haddr, hsp⟩ := lkWorldPisPushPrep haw'.hlen htl8 haw'.htot haw'.hfit
-              (by sep_ac hm2 : (bytes pis' (piBs items tail') ⋆
+              (by fperm hm2 : (bytes pis' (piBs items tail') ⋆
                 (W.Inv s (amIns ext pis' rawCap') ⋆ F)) m2)
-            t_wp_unfold; refine store_cell64_step _ cur hsp haddr fun m3 hm3 => ?_
+            simp only [Blocks.get_here, wp_let_mul_eq, wp_let_add_eq, wp_store, lift2, Arg.val]
+            refine store_cell64_step _ cur hsp haddr fun m3 hm3 => ?_
             let itNew : PiItem := ⟨cur, nm, ty, body, bi⟩
             have hm3' : (bytes pis' (piBs (items ++ [itNew]) (tail'.drop 8)) ⋆
                 (W.Inv s (amIns ext pis' rawCap') ⋆ F)) m3 := by
               have := haw'.htot; have := haw'.hfit
               unfold piBs; rw [List.map_append, List.map_singleton, lkWordBuf_eq pis' cur (items.map
                 PiItem.ptr) (tail'.drop 8) (by simp [List.length_drop]; omega)]
-              simp only [List.length_map]; sep_ac hm3
+              simp only [List.length_map]; fperm hm3
             have hcnt1 : (cnt + 1#64).toNat = cnt.toNat + 1 :=
               bv64_add1_toNat (by have := haw'.hcapLe; omega)
             wp_op; refine ⟨_, _, hGet _ _ _ _ ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
@@ -1922,7 +1923,7 @@ public theorem lk_expr_infer_implicit_n_wp (Γ : Env) (hMalloc : Γ.Has "c0_mhea
                 by have := haw'.htot; simp [List.length_drop]; omega, haw'.hfit⟩,
                 by rw [hcnt1]; omega, fun x hx => (List.mem_append.mp hx).elim (hitM x) (fun hR =>
                   by simp at hR; subst hR; exact hcurM), hbodyM,
-                by simp [lkForallDepth] at hdepL; omega, hreb'⟩ (by rw [sep_emp]; sep_ac hm3')
+                by simp [lkForallDepth] at hdepL; omega, hreb'⟩ (by rw [sep_emp]; fperm hm3')
           · intro _ hJgr
             by_cases hfull : cap = cnt
             · subst hfull; obtain ⟨hncap, huleF, hnewSz, hnewSzNe⟩ :=

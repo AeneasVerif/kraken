@@ -172,7 +172,7 @@ private theorem loadVal_bytes64_word {base : BitVec 64} {ws : List (BitVec 64)} 
     {F : Mem 64 → Prop} {m : Mem 64} {idx : Nat} (hidx : idx < ws.length)
     (hfit : 8 * ws.length + tail.length < 2 ^ 64) (hm : (bytes base (bytes64 ws ++ tail) ⋆ F) m) :
     loadVal m i64 (base + BitVec.ofNat 64 (8 * idx)) = some ws[idx] :=
-  loadVal_cell64 (by have h := bytes64_split_word hidx hfit hm; sep_ac h :
+  loadVal_cell64 (by have h := bytes64_split_word hidx hfit hm; fperm h :
     (cell64 (base + BitVec.ofNat 64 (8 * idx)) ws[idx] ⋆ (bytes base (bytes64 (ws.take idx)) ⋆
       bytes (base + BitVec.ofNat 64 (8 * (idx + 1))) (bytes64 (ws.drop (idx + 1)) ++ tail) ⋆ F)) m)
 private theorem wp_store_bytes64_push {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -183,7 +183,8 @@ private theorem wp_store_bytes64_push {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     (haddr : p = base + BitVec.ofNat 64 (8 * ws.length))
     (hk : ∀ m', (bytes base (bytes64 (ws ++ [a.val]) ++ tail.drop 8) ⋆ F) m' → wp Γ Q X k m') :
     wp Γ Q X (.store (t := i64) a (.var p) k) m := by
-  subst haddr; t_wp_unfold; obtain ⟨_, hsp⟩ := bytes_u64_push_split htail hfit hm
+  subst haddr; rw [wp_store, Arg.val_var]
+  obtain ⟨_, hsp⟩ := bytes_u64_push_split htail hfit hm
   obtain ⟨hok, hm'⟩ := store_cell64 a.val hsp
   exact ⟨hok, hk _ (bytes_u64_push_merge (by rw [List.length_drop]; omega) hm')⟩
 private theorem wp_store_bytes64_word {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -193,11 +194,11 @@ private theorem wp_store_bytes64_word {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     (hm : (bytes base (bytes64 ws ++ tail) ⋆ F) m) (haddr : p = base + BitVec.ofNat 64 (8 * idx))
     (hk : ∀ m', (bytes base (bytes64 (ws.set idx a.val) ++ tail) ⋆ F) m' → wp Γ Q X k m') :
     wp Γ Q X (.store (t := i64) a (.var p) k) m := by
-  subst haddr; t_wp_unfold
-  obtain ⟨hok, hm'⟩ := store_cell64 a.val (by have h := bytes64_split_word hidx hfit hm; sep_ac h :
+  subst haddr; rw [wp_store, Arg.val_var]
+  obtain ⟨hok, hm'⟩ := store_cell64 a.val (by have h := bytes64_split_word hidx hfit hm; fperm h :
     (cell64 (base + BitVec.ofNat 64 (8 * idx)) ws[idx] ⋆ (bytes base (bytes64 (ws.take idx)) ⋆
       bytes (base + BitVec.ofNat 64 (8 * (idx + 1))) (bytes64 (ws.drop (idx + 1)) ++ tail) ⋆ F)) m)
-  exact ⟨hok, hk _ (bytes64_merge_word hidx hfit (by sep_ac hm'))⟩
+  exact ⟨hok, hk _ (bytes64_merge_word hidx hfit (by fperm hm'))⟩
 private structure AbsFrame where
   origExpr : LkExpr
   origPtr : BitVec 64
@@ -574,6 +575,43 @@ private theorem wp_call' {as bs rs : List Ty} {f : Sym} {S : Spec as bs}
     (hs : S vs m (fun r m' => wp Γ Q' X (k r) m') X) (hvs : vals xs = vs := by rfl) :
     wp Γ Q' X (.call (as := as) (bs := bs) f xs k) m :=
   wp_call_of_spec xs k (h _ _ _ _ (hvs.symm ▸ hs))
+section WpStep
+variable {n : Nat} {a b : Arg Val (.bits n)} {t e : Expr Val Cont [i64]} {m : Mem 64}
+local notation "W " x => wp Γ Q X x m
+private abbrev eJnz (c : CmpOp) (a b : Arg Val (.bits n)) (t e : Expr Val Cont [i64]) :=
+  eCmp c (.bits n) a b fun p => .jnz (.var p.1) t e
+private theorem wp_cmp_t {c : CmpOp} (h : c.evalBits a.val b.val = true) (ht : W t) :
+    W (eJnz c a b t e) := by
+  rw [wp_let_cmp_eq, wp_jnz]; dsimp only [Arg.val, liftCmp, cast_eq]
+  exact ⟨fun _ => ht, fun hf => absurd (h.symm.trans hf) (by decide)⟩
+private theorem wp_cmp_f {c : CmpOp} (h : c.evalBits a.val b.val = false) (he : W e) :
+    W (eJnz c a b t e) := by
+  rw [wp_let_cmp_eq, wp_jnz]; dsimp only [Arg.val, liftCmp, cast_eq]
+  exact ⟨fun ht => absurd (h.symm.trans ht) (by decide), fun _ => he⟩
+private theorem wp_eq_t (h : a.val = b.val) (ht : W t) : W (eJnz .eq a b t e) :=
+  wp_cmp_t (by rw [evalBits_eq_beq]; exact beq_iff_eq.mpr h) ht
+private theorem wp_eq_f (h : a.val ≠ b.val) (he : W e) : W (eJnz .eq a b t e) :=
+  wp_cmp_f (by rw [evalBits_eq_beq]; exact beq_eq_false_iff_ne.mpr h) he
+private theorem wp_ne_t (h : a.val ≠ b.val) (ht : W t) : W (eJnz .ne a b t e) :=
+  wp_cmp_t (by rw [evalBits_ne_bne]; exact bne_iff_ne.mpr h) ht
+private theorem wp_ne_f (h : a.val = b.val) (he : W e) : W (eJnz .ne a b t e) :=
+  wp_cmp_f (by rw [evalBits_ne_bne]; exact bne_eq_false_iff_eq.mpr h) he
+private theorem wp_ugt_t (h : b.val.ult a.val = true) (ht : W t) : W (eJnz .ugt a b t e) :=
+  wp_cmp_t (by rwa [evalBits_ugt_eq]) ht
+private theorem wp_ugt_f (h : b.val.ult a.val = false) (he : W e) : W (eJnz .ugt a b t e) :=
+  wp_cmp_f (by rwa [evalBits_ugt_eq]) he
+private theorem wp_uge_t (h : b.val.ule a.val = true) (ht : W t) : W (eJnz .uge a b t e) :=
+  wp_cmp_t (by rwa [evalBits_uge_eq]) ht
+private theorem wp_uge_f (h : b.val.ule a.val = false) (he : W e) : W (eJnz .uge a b t e) :=
+  wp_cmp_f (by rwa [evalBits_uge_eq]) he
+variable {x y : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont [i64]}
+private theorem wp_add (h : W (k (x.val + y.val, ()))) : W (eBin (.add i64) x y k) := by
+  rw [wp_let_add_eq]; exact h
+private theorem wp_sub (h : W (k (x.val - y.val, ()))) : W (eBin (.sub i64) x y k) := by
+  rw [wp_let_sub_eq]; exact h
+private theorem wp_mul (h : W (k (x.val * y.val, ()))) : W (eBin (.mul i64) x y k) := by
+  rw [wp_let_mul_eq]; exact h
+end WpStep
 private abbrev eGet (p : BitVec 64) (i : BitVec 32)
     (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   .call (as := [i64, i32]) (bs := [i64]) "lk_ctor_get" (.var p, .imm i, ()) k
@@ -581,6 +619,10 @@ private abbrev eLoadSlot (stk fIdx off : BitVec 64)
     (k : BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   eBin (.add i64) (.var fIdx) (.imm off) fun p1 => eBin (.mul i64) (.var p1.1) (.imm 8) fun p2 =>
   eBin (.add i64) (.var stk) (.var p2.1) fun p3 => .load i64 (.var p3.1) k
+private theorem wp_load_slot {stk fIdx off v : BitVec 64} {k : BitVec 64 → Expr Val Cont [i64]}
+    {m : Mem 64} (hld : loadVal m i64 (stk + (fIdx + off) * 8) = some v)
+    (hk : wp Γ Q X (k v) m) : wp Γ Q X (eLoadSlot stk fIdx off k) m :=
+  wp_add (wp_mul (wp_add ⟨v, hld, hk⟩))
 private abbrev eStoreSlot (stk fIdx off : BitVec 64) (a : Arg Val i64)
     (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   eBin (.add i64) (.var fIdx) (.imm off) fun p1 => eBin (.mul i64) (.var p1.1) (.imm 8) fun p2 =>
@@ -623,15 +665,13 @@ private theorem abs_has_var_wp {e : BitVec 64} (W : LkBaseWorld rt pool σ) (E :
           eCmp .eq i32 (.var p3.1) (.imm 0) fun p4 => .jnz (.var p4.1) onNoVar (.jump JHas ()))
         (.jump JHas ())) m := by
   refine wp_call' hHasFVar (E.expr_has_fvar_ok he hm ?_); by_cases hfv : eE.structHasFVar = true
-  · rw [ite_eq_left hfv]; t_wp_unfold
-    exact ⟨fun h => absurd h (by decide), fun _ => hYes (Or.inl hfv)⟩
-  · have hfvF := Bool.eq_false_iff.mpr hfv; rw [ite_eq_right hfv]; t_wp_unfold
-    refine ⟨fun _ => wp_call' hHasEMVar (E.expr_has_expr_mvar_ok he hm ?_), fun h => absurd rfl h⟩
+  · rw [ite_eq_left hfv]; exact wp_eq_f (by decide) (hYes (Or.inl hfv))
+  · have hfvF := Bool.eq_false_iff.mpr hfv; rw [ite_eq_right hfv]
+    refine wp_eq_t rfl (wp_call' hHasEMVar (E.expr_has_expr_mvar_ok he hm ?_))
     by_cases hmv : eE.structHasExprMVar = true
-    · rw [ite_eq_left hmv]; t_wp_unfold
-      exact ⟨fun h => absurd h (by decide), fun _ => hYes (Or.inr hmv)⟩
-    · have hmvF := Bool.eq_false_iff.mpr hmv; rw [ite_eq_right hmv]; t_wp_unfold
-      exact ⟨fun _ => hNo hfvF hmvF, fun h => absurd rfl h⟩
+    · rw [ite_eq_left hmv]; exact wp_eq_f (by decide) (hYes (Or.inr hmv))
+    · have hmvF := Bool.eq_false_iff.mpr hmv; rw [ite_eq_right hmv]
+      exact wp_eq_t rfl (hNo hfvF hmvF)
 private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 64}
     {hasRes oom : BitVec 32} (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E : LkExprWorldOps W)
     {s0 : σ} {ext : AllocMap} {curE : LkExpr} {curName : LkName}
@@ -696,8 +736,8 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
   refine wp_call' hE.hGet ((show ∀ Q', (∀ curNm, W.RealN s0 curName curNm → Q' (curNm, ()) m0) →
       lkCtorGetSpec (cur, 0#32, ()) m0 Q' X from fun Q' hQ' => by
     rcases hleaf with ⟨hce, _⟩ | ⟨hce, _⟩
-    · exact E.expr_fvar_name_ok (hce ▸ hcurReal) (F := F0) (by dsimp only [F0]; sep_ac hm0) hQ'
-    · exact E.expr_mvar_name_ok (hce ▸ hcurReal) (F := F0) (by dsimp only [F0]; sep_ac hm0) hQ')
+    · exact E.expr_fvar_name_ok (hce ▸ hcurReal) (F := F0) (by dsimp only [F0]; fperm hm0) hQ'
+    · exact E.expr_mvar_name_ok (hce ▸ hcurReal) (F := F0) (by dsimp only [F0]; fperm hm0) hQ')
     _ fun curNm hnm => ?_)
   refine wp_while_record (ts := [i64, i64, i32]) (α := BitVec 64 × BitVec 64 × BitVec 32 × σ)
     (fun st => (st.1, st.2.1, st.2.2.1, ()))
@@ -709,7 +749,7 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
     (fun st => W.Inv st.2.2.2 ext) F0
     (fun _L hL => hL (res0, n, 0#32, s0) m0
       ⟨by omega, W.step_refl s0, Or.inl ⟨rfl, by rw [← hnLen, List.drop_length]; rfl⟩⟩
-      (by dsimp only [F0]; sep_ac hm0)) fun _L ⟨res, j, found, s⟩ m1 ⟨hjLe, hst, hinv⟩ hm1 ih => ?_
+      (by dsimp only [F0]; fperm hm0)) fun _L ⟨res, j, found, s⟩ m1 ⟨hjLe, hst, hinv⟩ hm1 ih => ?_
   dsimp only [Blocks.get] at hjLe hst hinv hm1 ⊢
   refine wp_join_state0 (α := Unit) (fun _ m' => m' = m1 ∧ (j = 0#64 ∨ found ≠ 0#32))
     (fun _J _ m' ⟨hmEq, hexit⟩ => by
@@ -719,25 +759,22 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
       · have hnone0 : sc substExprs 0 = none := by
           rcases hexit with rfl | hne; · simpa using hnone
           exact absurd rfl hne
-        t_wp_unfold; exact ⟨fun _ => wp_call' hE.hInc (W.inc_ok
+        exact wp_eq_t rfl (wp_call' hE.hInc (W.inc_ok
           (W.valid_mono hst (W.valid_of_realE hcurReal)) (F := F0) hm1 fun s'' m'' hst''
           hm'' => hJPost _ _ (hRes cur s'' m'' (W.step_trans hst hst'')
-            (by dsimp only [F0] at hm''; sep_ac hm'')
-            (by rw [habsLeaf, hnone0]; exact W.realE_mono (W.step_trans hst hst'') hcurReal))),
-          fun h => absurd rfl h⟩
-      · t_wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ =>
-          wp_join_group (fun p m'' => JPost (p.1, res, p.2.1, ()) m'') (fun _ _ _ h => h)
-            fun JFound hJFound => ?_⟩
+            (by dsimp only [F0] at hm''; fperm hm'')
+            (by rw [habsLeaf, hnone0]; exact W.realE_mono (W.step_trans hst hst'') hcurReal))))
+      · refine wp_eq_f (by dsimp only [Arg.val]; decide) (wp_join_group
+          (fun p m'' => JPost (p.1, res, p.2.1, ()) m'') (fun _ _ _ h => h) fun _ hJF => ?_)
         by_cases hr0 : res = 0#64
-        · t_wp_unfold; exact ⟨fun _ => hJFound _ _ (hJPost _ _
-            (hOom res s m' hst (by dsimp only [F0] at hm1; sep_ac hm1))), fun h => absurd hr0 h⟩
+        · exact wp_eq_t hr0 (hJF _ _ (hJPost _ _
+            (hOom res s m' hst (by dsimp only [F0] at hm1; fperm hm1))))
         · rcases hresBvr with hbad | hbvrReal; · exact absurd hbad hr0
-          t_wp_unfold; exact ⟨fun h => absurd h hr0, fun _ => hJFound _ _ (hJPost _ _
-            (hRes res s m' hst (by dsimp only [F0] at hm1; sep_ac hm1)
-              (by rw [habsLeaf, hsome]; exact hbvrReal)))⟩) (fun JExit hJExit => ?_)
+          exact wp_eq_f hr0 (hJF _ _ (hJPost _ _
+            (hRes res s m' hst (by dsimp only [F0] at hm1; fperm hm1)
+              (by rw [habsLeaf, hsome]; exact hbvrReal))))) (fun JExit hJExit => ?_)
   by_cases hj0 : j = 0#64
-  · subst hj0; t_wp_unfold; exact ⟨fun h => absurd h (by decide),
-      fun _ => hJExit () m1 ⟨rfl, Or.inl rfl⟩⟩
+  · subst hj0; exact wp_ugt_f (by dsimp only [Arg.val]; decide) (hJExit () m1 ⟨rfl, Or.inl rfl⟩)
   · have hjPos := bv64_pos_of_ne_zero hj0
     have hgt : (0 : BitVec 64).ult j = true := bv64_ult_t hjPos
     rcases hinv with ⟨rfl, hnone⟩ | ⟨rfl, hsome⟩
@@ -748,14 +785,13 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
         rw [show (j - 1 : BitVec 64) = j - 1#64 from rfl, show (8 : BitVec 64) = 8#64 from rfl,
           bv64_mul8_any]
         exact loadVal_array64 (R := W.Inv s ext ⋆ F) (by omega)
-          (by dsimp only [F0] at hm1; sep_ac hm1)
+          (by dsimp only [F0] at hm1; fperm hm1)
       have hsReal := lkExprListReal_getElem (lkExprListReal_mono hst hsubR) hj1Lt (by omega)
       have hstepScan := lkAbstractScan_drop_step off.toNat substExprs.length curE
         substExprs (j - 1#64).toNat hj1Lt
       dsimp only [sc] at hnone
       rw [show (j - 1#64).toNat + 1 = j.toNat by omega, hnone] at hstepScan
-      t_wp_unfold; refine ⟨fun _ => ⟨fun _ => ⟨_, hld, ?_⟩, fun h => absurd rfl h⟩,
-        fun h => absurd (hgt.symm.trans h) (by decide)⟩
+      refine wp_ugt_t hgt (wp_eq_t rfl (wp_sub (wp_mul (wp_add ⟨_, hld, ?_⟩))))
       refine wp_join_state (ts := [i64, i32]) (α := BitVec 64 × BitVec 32 × σ)
         (fun st => (st.1, st.2.1, ()))
         (fun st m2 => let (nres, nfound, s2) := st; W.Step s0 s2 ∧ (W.Inv s2 ext ⋆ F0) m2 ∧
@@ -778,7 +814,7 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
           all_goals first
             | exact Or.inl ⟨_, rfl, hce⟩ | exact Or.inr ⟨_, rfl, hce⟩
             | exact absurd htagEq (by decide)
-        t_wp_unfold; refine ⟨fun _ => wp_call' hE.hGet ((show ∀ Q', (∀ sNm sNmP, W.RealN s sNm sNmP
+        refine wp_eq_t htagEq (wp_call' hE.hGet ((show ∀ Q', (∀ sNm sNmP, W.RealN s sNm sNmP
             → ((substExprs[(j - 1#64).toNat] = .fvar sNm ∧ curE = .fvar curName) ∨
                (substExprs[(j - 1#64).toNat] = .mvar sNm ∧ curE = .mvar curName)) →
             Q' (sNmP, ()) m1) → lkCtorGetSpec _ m1 Q' X from fun Q' hQ' => by
@@ -787,8 +823,7 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
               hQ' sNm p hp (Or.inl ⟨hsE, hce⟩)
           · exact E.expr_mvar_name_ok (hsE ▸ hsReal) hm1 fun p hp =>
               hQ' sNm p hp (Or.inr ⟨hsE, hce⟩)) _ fun sNm sNmP hsNmP hpair =>
-          wp_call' hE.hNameEq (E.name_eq_ok hsNmP (W.realN_mono hst hnm) hm1 ?_)),
-          fun h => absurd htagEq h⟩
+          wp_call' hE.hNameEq (E.name_eq_ok hsNmP (W.realN_mono hst hnm) hm1 ?_)))
         by_cases hneq : (sNm == curName) = true
         · rw [ite_eq_left hneq]
           have hidxEq : sc (substExprs.drop (j - 1#64).toNat) (j - 1#64).toNat =
@@ -801,29 +836,28 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
             have hnj : (n - (j - 1#64)).toNat = n.toNat - (j - 1#64).toNat :=
               BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; omega)
             rw [bv64_sub1_toNat (by omega), hnj]; omega
-          t_wp_unfold; refine ⟨fun _ => wp_join_state (ts := [i64]) (α := BitVec 64 × σ)
-            (fun st => (st.1, ())) (fun st m2 => W.Step s0 st.2 ∧ (W.Inv st.2 ext ⋆ F0) m2 ∧
+          refine wp_ne_t (by decide) (wp_sub (wp_sub (wp_join_state (ts := [i64])
+            (α := BitVec 64 × σ) (fun st => (st.1, ()))
+            (fun st m2 => W.Step s0 st.2 ∧ (W.Inv st.2 ext ⋆ F0) m2 ∧
               (st.1 = 0#64 ∨
                 W.RealE st.2 (.bvar (off.toNat + substExprs.length - (j - 1#64).toNat - 1)) st.1))
             (fun _J ⟨r, s2⟩ m2 ⟨hst2, hm2, hr⟩ => hJIter (r, 1#32, s2) m2
               ⟨hst2, hm2, Or.inr ⟨rfl, _, lkAbstractScan_drop_some_aux _ _ _ _ 0 _ _
                 (by simpa using hidxEq), hr⟩⟩)
-            (fun JBvr hJBvr => ?_), fun h => by simp at h⟩
+            (fun JBvr hJBvr => ?_))))
           by_cases hoffBig : lkExprMaxBvr ≤ off.toNat
           · have huge1 : (1048575 : BitVec 64).ule off = true := bv64_ule_t hoffBig
-            t_wp_unfold; exact ⟨fun _ => hJBvr (0#64, s) m1 ⟨hst, hm1, Or.inl rfl⟩,
-              fun h => absurd (huge1.symm.trans h) (by decide)⟩
+            exact wp_uge_t huge1 (hJBvr (0#64, s) m1 ⟨hst, hm1, Or.inl rfl⟩)
           · have huge1 : (1048575 : BitVec 64).ule off = false := bv64_ule_f hoffBig
             have hrem : (1048575 - off : BitVec 64).toNat = lkExprMaxBvr - off.toNat := by
               unfold lkExprMaxBvr at hoffBig ⊢
               rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change off.toNat ≤ 1048575; omega)]
               rfl
-            t_wp_unfold; refine ⟨fun h => absurd (huge1.symm.trans h) (by decide), fun _ => ?_⟩
+            refine wp_uge_f huge1 (wp_sub ?_)
             by_cases hdelBig : lkExprMaxBvr - off.toNat ≤ ((n - (j - 1#64)) - 1#64).toNat
             · have huge2 : (1048575 - off : BitVec 64).ule ((n - (j - 1)) - 1) = true :=
                 bv64_ule_t (by rw [hrem]; exact hdelBig)
-              exact ⟨fun _ => hJBvr (0#64, s) m1 ⟨hst, hm1, Or.inl rfl⟩,
-                fun h => absurd (huge2.symm.trans h) (by decide)⟩
+              exact wp_uge_t huge2 (hJBvr (0#64, s) m1 ⟨hst, hm1, Or.inl rfl⟩)
             · have huge2 : (1048575 - off : BitVec 64).ule ((n - (j - 1)) - 1) = false :=
                 bv64_ule_f (by rw [hrem]; exact hdelBig)
               have hidxLt : off.toNat + substExprs.length - (j - 1#64).toNat - 1 <
@@ -833,8 +867,8 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
                 apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_add,
                   show ((n - (j - 1)) - 1 : BitVec 64) = (n - (j - 1#64)) - 1#64 from rfl,
                   hdelta, BitVec.toNat_ofNat]; unfold lkExprMaxBvr at hidxLt; omega
-              refine ⟨fun h => absurd (huge2.symm.trans h) (by decide), fun _ => ?_⟩
-              refine wp_call' hE.hBox ?_; dsimp only [vals, Arg.val, lkBoxSpec]
+              refine wp_uge_f huge2 (wp_add (wp_call' hE.hBox ?_))
+              dsimp only [vals, Arg.val, lkBoxSpec]
               refine wp_call' hE.hMkBVar ?_; dsimp only [vals, Arg.val]; rw [hsumEq]
               exact E.mk_bvar_ok hidxLt hm1 fun r s2 m2 hst2 hm2 hr =>
                 hJBvr (r, s2) m2 ⟨W.step_trans hst hst2, hm2,
@@ -845,18 +879,15 @@ private theorem abs_descent_leaf_wp {n subst cap stk top cur off res0 : BitVec 6
               rw [lkName_beq_comm]; exact Bool.eq_false_iff.mpr hneq
             rcases hpair with ⟨hsE, hce⟩ | ⟨hsE, hce⟩ <;>
               simp only [hsE, hce, hc, Bool.false_eq_true, ↓reduceIte]
-          t_wp_unfold; exact ⟨fun h => absurd rfl h,
-            fun _ => hJIter (res, 0#32, s) m1 ⟨hst, hm1, Or.inl ⟨rfl, hnone'⟩⟩⟩
+          exact wp_ne_f rfl (hJIter (res, 0#32, s) m1 ⟨hst, hm1, Or.inl ⟨rfl, hnone'⟩⟩)
       · have hnone' : sc (substExprs.drop (j - 1#64).toNat) (j - 1#64).toNat = none := by
           dsimp only [sc]; rw [hstepScan]; rcases hleaf with ⟨hce, ht⟩ | ⟨hce, ht⟩ <;>
             (rw [ht] at htagEq; cases hsE : substExprs[(j - 1#64).toNat] <;>
               simp only [hsE, hce, lkExprTag] at htagEq ⊢)
           all_goals first | rfl | exact absurd trivial htagEq
-        t_wp_unfold; exact ⟨fun h => absurd h htagEq,
-          fun _ => hJIter (res, 0#32, s) m1 ⟨hst, hm1, Or.inl ⟨rfl, hnone'⟩⟩⟩
-    · t_wp_unfold; exact ⟨fun _ => ⟨fun h => absurd h (by decide),
-        fun _ => hJExit () m1 ⟨rfl, Or.inr (by decide)⟩⟩,
-        fun h => absurd (hgt.symm.trans h) (by decide)⟩
+        exact wp_eq_f htagEq (hJIter (res, 0#32, s) m1 ⟨hst, hm1, Or.inl ⟨rfl, hnone'⟩⟩)
+    · exact wp_ugt_t hgt (wp_eq_f (by dsimp only [Arg.val]; decide)
+        (hJExit () m1 ⟨rfl, Or.inr (by decide)⟩))
 private theorem abs_was_shared_wp {orig : BitVec 64} (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ)
     (E : LkExprWorldOps W) {s : σ} {ext : AllocMap} {origE : LkExpr} {F : Mem 64 → Prop}
     {m : Mem 64} {body : Tup Val [i32] → Expr Val Cont [i64]} (horig : W.RealE s origE orig)
@@ -866,9 +897,9 @@ private theorem abs_was_shared_wp {orig : BitVec 64} (hE : AbsEnv Γ) (W : LkBas
   wp_join_state1 (t := i32) (α := BitVec 32) id (fun ws m' => m' = m ∧ (ws = 0#32 ∨ ws = 1#32))
     (fun _J ws m' ⟨hmEq, hws⟩ => hmEq ▸ hBody ws hws) (fun J hJ =>
       wp_call' hE.hUnshared (E.expr_is_unshared_ok horig hm fun b hb => by
-        rcases hb with rfl | rfl <;> t_wp_unfold
-        · exact ⟨fun _ => hJ 1#32 m ⟨rfl, Or.inr rfl⟩, fun h => absurd rfl h⟩
-        · exact ⟨fun h => absurd h (by decide), fun _ => hJ 0#32 m ⟨rfl, Or.inl rfl⟩⟩))
+        rcases hb with rfl | rfl
+        · exact wp_eq_t rfl (hJ 1#32 m ⟨rfl, Or.inr rfl⟩)
+        · exact wp_eq_f (by decide) (hJ 0#32 m ⟨rfl, Or.inl rfl⟩)))
 private theorem abs_after_update_wp {stk orig foff out oldRes : BitVec 64}
     {wasShared oldOom : BitVec 32} (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ)
     (E : LkExprWorldOps W) {s : σ} {ext0 : AllocMap} {crawCap stkCap : Nat}
@@ -897,24 +928,23 @@ private theorem abs_after_update_wp {stk orig foff out oldRes : BitVec 64}
     (fun _J ⟨nres, noom, s', cb'⟩ m' ⟨h1, h2, h3, h4, h5⟩ =>
       hBody nres noom s' cb' m' h1 h2 h3 h4 h5) (fun J hJ => ?_)
   rcases hout with rfl | ⟨houtNe, houtReal⟩
-  · t_wp_unfold; exact ⟨fun _ => hJ (oldRes, 1#32, s, cb) m
-      ⟨W.step_refl s, hextOk, hcbWf, hm, Or.inl rfl⟩, fun h => absurd rfl h⟩
-  · t_wp_unfold; refine ⟨fun h => absurd h houtNe, fun _ => wp_join_state0
+  · exact wp_eq_t rfl (hJ (oldRes, 1#32, s, cb) m
+      ⟨W.step_refl s, hextOk, hcbWf, hm, Or.inl rfl⟩)
+  · refine wp_eq_f houtNe (wp_join_state0
       (α := σ × LkRepCacheBuf craw) (fun st m' => let (s', cb') := st
         W.Step s s' ∧ AbsExtOk ext0 craw stk cb' ∧
         cb'.Wf (ext cb') (W.RealE s') (fun off x => x.abstractPure off subst) ∧
         (W.Inv s' (ext cb') ⋆ cb'.mem ⋆ F) m')
       (fun _J2 ⟨s', cb'⟩ m' ⟨h1, h2, h3, h4⟩ =>
         hJ (out, oldOom, s', cb') m' ⟨h1, h2, h3, h4, Or.inr ⟨rfl, W.realE_mono h1 houtReal⟩⟩)
-      (fun J2 hJ2 => ?_)⟩
+      (fun J2 hJ2 => ?_))
     by_cases hsh : wasShared = 0#32
-    · subst hsh; t_wp_unfold; exact ⟨fun h => absurd rfl h,
-        fun _ => hJ2 (s, cb) m ⟨W.step_refl s, hextOk, hcbWf, hm⟩⟩
+    · subst hsh; exact wp_ne_f rfl (hJ2 (s, cb) m ⟨W.step_refl s, hextOk, hcbWf, hm⟩)
     · have htrunc : (foff.setWidth 32).toNat = foff.toNat := by
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hfoff32]
-      t_wp_unfold; refine ⟨fun _ => wp_call' hE.hRepInsert (E.rep_cache_insert_ok hcbWf horig
-        (by rw [htrunc]; exact houtReal) hm fun _ s' ext' cb' m' hst' hupd hcbWf' hm' => ?_),
-        fun h => absurd h hsh⟩
+      refine wp_ne_t hsh ?_; rw [wp_let_trunc_eq]
+      refine wp_call' hE.hRepInsert (E.rep_cache_insert_ok hcbWf horig
+        (by rw [htrunc]; exact houtReal) hm fun _ s' ext' cb' m' hst' hupd hcbWf' hm' => ?_)
       obtain ⟨hextOk', hextEq⟩ := absExt_cache_insert hextOk hcbWf hcbWf' hupd
       rw [hextEq] at hcbWf' hm'; exact hJ2 (s', cb') m' ⟨hst', hextOk', hcbWf', hm'⟩
 private theorem abs_store2_wp {stk top res : BitVec 64} {init : List AbsFrame} {fr : AbsFrame}
@@ -1021,7 +1051,7 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
         show (1#32 : BitVec 32) = 0#32 ↔ False by decide]; omega)
       ⟨hstL, hextL, hcbWfL, hstk0L, hcapPosL, hcapLeL, htopEqL, htopLeL, hcapBytesL, hcapLtL,
         hfitL, htotLenL, hchainL, fun h => by dsimp only at h; exact absurd h (by decide)⟩
-      (by dsimp only [AbsLoopMem, ext] at hmO ⊢; sep_ac hmO)
+      (by dsimp only [AbsLoopMem, ext] at hmO ⊢; fperm hmO)
   refine wp_join_state (ts := [i64, i64, i32]) (α := BitVec 64 × BitVec 64 × Nat × List UInt8)
     (fun q => (q.1, q.2.1, st.oom, ())) (fun q m' => let (cap', stk', stkCap', tail') := q
       AbsExtOk ext0 craw stk' st.cb ∧
@@ -1034,23 +1064,21 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
       hcapBytes1, hcapLt1, hfit1, htotLen1, hm2⟩ => ?_) (fun J hJ => by
       by_cases hfull : st.top = st.cap
       · obtain ⟨hncap, hule, hmul, hne⟩ := abs_realloc_arith hcapPosL hcapLeL
-        t_wp_unfold; refine ⟨fun _ => ⟨fun h => absurd (hule.symm.trans h) (by decide),
-          fun _ => ?_⟩, fun h => absurd hfull h⟩
+        refine wp_eq_t hfull ?_; rw [wp_let_shl_eq]; dsimp only [Arg.val, lift2]
+        refine wp_cmp_f (by rw [evalBits_ule_eq]; exact hule) ?_
         by_cases hbig : 0x01000000 < 2 * st.cap.toNat
         · have hugt : (16777216 : BitVec 64).ult (st.cap <<< (1 : BitVec 64)) = true :=
             bv64_ult_t (by rw [hncap]; exact hbig)
-          exact ⟨fun _ => hOomStep mL (by dsimp only [ext]; sep_ac hmL),
-            fun h => absurd (hugt.symm.trans h) (by decide)⟩
+          exact wp_ugt_t hugt (hOomStep mL (by dsimp only [ext]; fperm hmL))
         · have hugt : (16777216 : BitVec 64).ult (st.cap <<< (1 : BitVec 64)) = false :=
             bv64_ult_f (by rw [hncap]; exact hbig)
           have hlenBs : (bytes64 (absFramesWords st.frames) ++ st.tail).length = st.stkCap := by
             rw [List.length_append, bytes64_length, absFramesWords_length]; omega
-          refine ⟨fun h => absurd (hugt.symm.trans h) (by decide), fun _ => wp_call' hE.hRealloc
-            (W.realloc_ok (F := st.cb.mem ⋆ F) (absExt_stk hextL) hlenBs hne (by sep_ac hmL) ?_)⟩
+          refine wp_ugt_f hugt (wp_mul (wp_call' hE.hRealloc
+            (W.realloc_ok (F := st.cb.mem ⋆ F) (absExt_stk hextL) hlenBs hne (by fperm hmL) ?_)))
           rintro np m1 (⟨rfl, hm1⟩ | ⟨newCap, bs', hnp0, hnewLe, hnewLt64, hfit', hnone, hbsLen',
             hpre, hm1⟩)
-          · t_wp_unfold; exact ⟨fun _ => hOomStep m1 (by dsimp only [ext]; sep_ac hm1),
-              fun h => absurd rfl h⟩
+          · exact wp_eq_t rfl (hOomStep m1 (by dsimp only [ext]; fperm hm1))
           · obtain ⟨hextOk', hextEq, hcbEq⟩ := absExt_realloc (crawCap := crawCap)
               (stkCap := st.stkCap) (newCap := newCap) hextL hnone
             rw [hextEq] at hm1
@@ -1064,17 +1092,17 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
               rw [← hwsLen]; exact bytes_u64_realloc_eq hpre (by omega)
                 (by rw [hwsLen]; change _ ≤ ((st.cap <<< (1 : BitVec 64)) * 40#64).toNat
                     rw [hmul]; omega)
-            t_wp_unfold; exact ⟨fun h => absurd h hnp0, fun _ =>
-              hJ (st.cap <<< (1 : BitVec 64), np, newCap, bs'.drop (40 * st.frames.length)) m1
-                ⟨hextOk', lkRepCacheBuf_wf_step W (W.step_refl st.s) hcbEq hcbWfL, hnp0, by omega,
-                  by omega, by omega, by rw [hncap]; exact hnewLe', hnewLt64, hfit',
-                  by rw [List.length_drop, hbsLen']; omega,
-                  by dsimp only [ext]; rw [← hbsEq]; sep_ac hm1⟩⟩
+            exact wp_eq_f hnp0 (hJ (st.cap <<< (1 : BitVec 64), np, newCap,
+              bs'.drop (40 * st.frames.length)) m1 ⟨hextOk', lkRepCacheBuf_wf_step W
+                (W.step_refl st.s) hcbEq hcbWfL, hnp0, by omega, by omega, by omega,
+                by rw [hncap]; exact hnewLe', hnewLt64, hfit',
+                by rw [List.length_drop, hbsLen']; omega,
+                by dsimp only [ext]; rw [← hbsEq]; fperm hm1⟩)
       · have htopLt : st.top.toNat < st.cap.toNat := by
           have : st.top.toNat ≠ st.cap.toNat := fun h => hfull (BitVec.eq_of_toNat_eq h); omega
-        t_wp_unfold; exact ⟨fun h => absurd h hfull, fun _ =>
-          hJ (st.cap, st.stk, st.stkCap, st.tail) mL ⟨hextL, hcbWfL, hstk0L, hcapPosL, hcapLeL,
-            htopLt, hcapBytesL, hcapLtL, hfitL, htotLenL, by dsimp only [ext]; sep_ac hmL⟩⟩)
+        exact wp_eq_f hfull (hJ (st.cap, st.stk, st.stkCap, st.tail) mL ⟨hextL, hcbWfL, hstk0L,
+          hcapPosL, hcapLeL, htopLt, hcapBytesL, hcapLtL, hfitL, htotLenL,
+          by dsimp only [ext]; fperm hmL⟩))
   dsimp only [Blocks.get]
   have hlen0 : (absFramesWords st.frames).length = 5 * st.top.toNat := by
     rw [absFramesWords_length, htopEqL]
@@ -1084,7 +1112,7 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
     fun r hr ws hw => by rw [abs_slot_addr stk' st.top r htopLt58 hr, hw]
   let Fp := W.Inv st.s (ext stk' stkCap') ⋆ st.cb.mem ⋆ F
   refine wp_store_bytes64_push (.var st.cur) (tail := tail') (F := Fp) (by omega)
-    (by rw [hlen0]; omega) (by dsimp only [Fp]; sep_ac hm2)
+    (by rw [hlen0]; omega) (by dsimp only [Fp]; fperm hm2)
     (by change stk' + st.top * 5 * 8 = _; have h := ha 0 (by omega) _ hlen0
         rwa [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at h)
     fun m3a hm3a => wp_store_bytes64_push (.var st.off) (F := Fp) (by rw [List.length_drop]; omega)
@@ -1111,7 +1139,7 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
         [0#64] = absFramesWords (st.frames ++ [newFr]) := by
       simp [absFramesWords, List.flatMap_append, AbsFrame.words, List.append_assoc, newFr]
     dsimp only [Arg.val] at hm3; have h0eq : (0 : BitVec 64) = 0#64 := rfl
-    simp only [h0eq, List.drop_drop] at hm3; rw [hwsEq] at hm3; dsimp only [Fp] at hm3; sep_ac hm3
+    simp only [h0eq, List.drop_drop] at hm3; rw [hwsEq] at hm3; dsimp only [Fp] at hm3; fperm hm3
   have htop1 := bv64_add1_toNat (x := st.top) (by omega)
   change wp Γ Q X (.group (sig := [[i64]]) _ _) m3
   refine wp_join_state1 (t := i64) (α := BitVec 64) id
@@ -1131,17 +1159,17 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
         ⟨hstL, hext1, hcbWf1, hstk01, hcapPos1, hcapLe1, by simp [htopEqL, htop1],
           by dsimp only; omega, hcapBytes1, hcapLt1, hfit1, by simp [List.length_drop]; omega,
           hchain', fun _ => by dsimp only; rw [ite_eq_left hhr0]; exact ⟨rfl, hchP⟩⟩
-        (by dsimp only [AbsLoopMem, ext] at hm3' ⊢; sep_ac hm3'))) (fun JCh hJCh => ?_)
+        (by dsimp only [AbsLoopMem, ext] at hm3' ⊢; fperm hm3'))) (fun JCh hJCh => ?_)
   cases hce : st.curE with
   | bvar _ | sort _ | const _ _ | lit _ =>
     simp [hce, LkExpr.structHasFVar, LkExpr.structHasExprMVar] at hhasVar
   | fvar _ => exact absurd (by rw [hce]; rfl) ht1
   | mvar _ => exact absurd (by rw [hce]; rfl) ht2
   | app f a =>
-    dsimp only [lkExprTag]; t_wp_unfold
-    exact ⟨fun _ => wp_call' hE.hGet (E.expr_app_fn_ok (hce ▸ hcurReal) hm3' fun fp hfp =>
+    dsimp only [lkExprTag]
+    exact wp_eq_t rfl (wp_call' hE.hGet (E.expr_app_fn_ok (hce ▸ hcurReal) hm3' fun fp hfp =>
       hJCh fp m3 ⟨rfl, f, hfp, by simp [hce, absExpectedChild], ⟨hcurReal, by simp [newFr, hce]⟩,
-        by simp [hce, lkExprFrameWork, lkExprDfsWork]; omega⟩), fun h => absurd rfl h⟩
+        by simp [hce, lkExprFrameWork, lkExprDfsWork]; omega⟩))
   | lam _ ty _ _ | forallE _ ty _ _ | letE _ ty _ _ _ =>
     have hgetDom : ∀ Q', (∀ tp, W.RealE st.s ty tp → Q' (tp, ()) m3) →
         lkCtorGetSpec (st.cur, 1#32, ()) m3 Q' X := fun Q' hQ' => by
@@ -1149,36 +1177,32 @@ private theorem abs_descent_compound_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt poo
         | exact E.expr_lam_dom_ok (hce ▸ hcurReal) hm3' hQ'
         | exact E.expr_forall_dom_ok (hce ▸ hcurReal) hm3' hQ'
         | exact E.expr_let_ty_ok (hce ▸ hcurReal) hm3' hQ'
-    dsimp only [lkExprTag]; t_wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ =>
-      wp_join_group JCh (fun _ _ _ h => h) fun JCh1 hJCh1 => wp_join_state0 (α := Unit)
-        (fun _ m' => m' = m3) (fun _ _ m' hmEq => hmEq ▸ wp_call' hE.hGet (hgetDom _ fun tp htp =>
-          hJCh1 _ _ (hJCh tp m3 ⟨rfl, ty, htp, by simp [hce, absExpectedChild],
-            ⟨hcurReal, by simp [newFr, hce]⟩,
-            by simp [hce, lkExprFrameWork, lkExprDfsWork]; omega⟩)))
-        fun JBind hJBind => by
-          t_wp_unfold; first
-            | exact ⟨fun _ => hJBind () m3 rfl, fun h => absurd rfl h⟩
-            | exact ⟨fun h => absurd h (by decide),
-                fun _ => ⟨fun _ => hJBind () m3 rfl, fun h => absurd rfl h⟩⟩
-            | exact ⟨fun h => absurd h (by decide), fun _ => ⟨fun h => absurd h (by decide),
-                fun _ => ⟨fun _ => hJBind () m3 rfl, fun h => absurd rfl h⟩⟩⟩⟩
+    dsimp only [lkExprTag]
+    refine wp_eq_f (by decide) (wp_join_group JCh (fun _ _ _ h => h) fun JCh1 hJCh1 =>
+      wp_join_state0 (α := Unit) (fun _ m' => m' = m3) (fun _ _ m' hmEq => hmEq ▸
+        wp_call' hE.hGet (hgetDom _ fun tp htp => hJCh1 _ _ (hJCh tp m3 ⟨rfl, ty, htp,
+          by simp [hce, absExpectedChild], ⟨hcurReal, by simp [newFr, hce]⟩,
+          by simp [hce, lkExprFrameWork, lkExprDfsWork]; omega⟩))) fun JBind hJBind => by
+        first
+          | exact wp_eq_t rfl (hJBind () m3 rfl)
+          | exact wp_eq_f (by decide) (wp_eq_t rfl (hJBind () m3 rfl))
+          | exact wp_eq_f (by decide) (wp_eq_f (by decide) (wp_eq_t rfl (hJBind () m3 rfl))))
   | mdata _ e' | proj _ _ e' =>
-    dsimp only [lkExprTag]; t_wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ =>
-      wp_join_group JCh (fun _ _ _ h => h) fun JCh1 hJCh1 => wp_join_state0 (α := Unit)
-        (fun _ _ => False) (fun _ _ _ h => h.elim) fun _ _ => by
-          t_wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ =>
-            ⟨fun h => absurd h (by decide), fun _ => ⟨fun h => absurd h (by decide), fun _ =>
-              wp_join_group JCh1 (fun _ _ _ h => h) fun JCh2 hJCh2 => by
-                t_wp_unfold; first
-                  | exact ⟨fun _ => wp_call' hE.hGet (E.expr_mdata_expr_ok (hce ▸ hcurReal) hm3'
-                      fun ep hep => hJCh2 _ _ (hJCh1 _ _ (hJCh ep m3 ⟨rfl, e', hep,
-                        by simp [hce, absExpectedChild], ⟨hcurReal, by simp [newFr, hce]⟩,
-                        by simp [hce, lkExprFrameWork, lkExprDfsWork]⟩))), fun h => absurd rfl h⟩
-                  | exact ⟨fun h => absurd h (by decide), fun _ => wp_call' hE.hGet
-                      (E.expr_proj_expr_ok (hce ▸ hcurReal) hm3' fun ep hep => hJCh2 _ _
-                        (hJCh1 _ _ (hJCh ep m3 ⟨rfl, e', hep, by simp [hce, absExpectedChild],
-                          ⟨hcurReal, by simp [newFr, hce]⟩,
-                          by simp [hce, lkExprFrameWork, lkExprDfsWork]⟩)))⟩⟩⟩⟩⟩
+    dsimp only [lkExprTag]
+    refine wp_eq_f (by decide) (wp_join_group JCh (fun _ _ _ h => h) fun JCh1 hJCh1 =>
+      wp_join_state0 (α := Unit) (fun _ _ => False) (fun _ _ _ h => h.elim) fun _ _ =>
+        wp_eq_f (by decide) (wp_eq_f (by decide) (wp_eq_f (by decide)
+          (wp_join_group JCh1 (fun _ _ _ h => h) fun JCh2 hJCh2 => by
+            first
+              | exact wp_eq_t rfl (wp_call' hE.hGet (E.expr_mdata_expr_ok (hce ▸ hcurReal) hm3'
+                  fun ep hep => hJCh2 _ _ (hJCh1 _ _ (hJCh ep m3 ⟨rfl, e', hep,
+                    by simp [hce, absExpectedChild], ⟨hcurReal, by simp [newFr, hce]⟩,
+                    by simp [hce, lkExprFrameWork, lkExprDfsWork]⟩))))
+              | exact wp_eq_f (by decide) (wp_call' hE.hGet
+                  (E.expr_proj_expr_ok (hce ▸ hcurReal) hm3' fun ep hep => hJCh2 _ _
+                    (hJCh1 _ _ (hJCh ep m3 ⟨rfl, e', hep, by simp [hce, absExpectedChild],
+                      ⟨hcurReal, by simp [newFr, hce]⟩,
+                      by simp [hce, lkExprFrameWork, lkExprDfsWork]⟩))))))))
 private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E : LkExprWorldOps W)
     {s0 : σ} {ext0 : AllocMap} {crawCap : Nat} {e0 : LkExpr} {substExprs : List LkExpr}
     {F : Mem 64 → Prop} {st : AbsLoopSt (craw := craw) σ} {init : List AbsFrame} {fr : AbsFrame}
@@ -1267,15 +1291,15 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
   let Fst := fBs fr ⋆ F; dsimp only [AbsLoopMem] at hmL
   obtain ⟨htopSub, hinitLen, htopSubLt, hfitWs, hldSlot⟩ := abs_top_frame_loads hfrEq htopEqL
     htopLeL hcapLeL hcapLtL htotLenL htop0 (F := W.Inv st.s (ext st.cb) ⋆ st.cb.mem ⋆ F)
-    (by dsimp only [ext]; sep_ac hmL)
+    (by dsimp only [ext]; fperm hmL)
   obtain ⟨hchainInit, hfoffLe, hfrSav, hexpCh⟩ :=
     (absChainFrom_snoc W 0 e0 0 init fr st.curE st.curOff).mp (hfrEq ▸ hchainL)
   have hfoff32 : fr.foff.toNat < 2 ^ 32 := by omega
   have hmL_snoc : (W.Inv st.s (ext st.cb) ⋆ fBs fr ⋆ st.cb.mem ⋆ F) mL := by
-    dsimp only [fBs, ext]; rw [← hfrEq]; sep_ac hmL
+    dsimp only [fBs, ext]; rw [← hfrEq]; fperm hmL
   have hld3 := hldSlot 3 (by omega); have hld4 := hldSlot 4 (by omega)
   refine wp_call' hE.hTag (E.expr_tag_ok hfrSav.1 (F := st.cb.mem ⋆ Fst)
-    (by dsimp only [Fst]; sep_ac hmL_snoc) ?_)
+    (by dsimp only [Fst]; fperm hmL_snoc) ?_)
   refine wp_join_group (fun p m' => JLoop (st.cap, st.stk, p.1, p.2.1, p.2.2.1, p.2.2.2.1,
     p.2.2.2.2.1, p.2.2.2.2.2.1, ()) m') (fun _ _ _ h => h) fun JAsc hJAsc => ?_
   have hPop : ∀ nres noom s' (cb' : LkRepCacheBuf craw) m', W.Step st.s s' →
@@ -1308,7 +1332,7 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
         absChainFrom_mono hst' hchainInit, fun ho0 => by
         rcases hres' with rfl | ⟨_, hre⟩; · dsimp only at ho0; exact absurd ho0 (by decide)
         dsimp only; rw [ite_eq_right hhr0]; exact hre⟩
-      (by dsimp only [AbsLoopMem]; sep_ac hm')))
+      (by dsimp only [AbsLoopMem]; fperm hm')))
   have hAdv : ∀ (fr' : AbsFrame) chE chP nextOff m', fr'.origExpr = fr.origExpr →
       fr'.foff = fr.foff → fr'.savedOk W st.s substExprs →
       absExpectedChild fr'.origExpr fr'.foff.toNat fr'.st = some (chE, nextOff.toNat) →
@@ -1327,7 +1351,7 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
       ⟨hstL, hextL, hcbWfL, hstk0L, hcapPosL, hcapLeL, by simp [hfrEq] at htopEqL ⊢; exact htopEqL,
         htopLeL, hcapBytesL, hcapLtL, hfitL, by simp [hfrEq] at htotLenL ⊢; exact htotLenL,
         hchain', fun _ => by dsimp only; rw [ite_eq_left rfl]; exact ⟨rfl, hchP⟩⟩
-      (by dsimp only [AbsLoopMem, fBs, ext] at hm' ⊢; sep_ac hm')))
+      (by dsimp only [AbsLoopMem, fBs, ext] at hm' ⊢; fperm hm')))
   have hSt2 : ∀ (st2 : Bool) {k : Expr Val Cont [i64]},
       (∀ m2, (fBs (if st2 then { fr with st := 2, w4 := st.res } else
         { fr with st := 1, w3 := st.res }) ⋆ (W.Inv st.s (ext st.cb) ⋆ st.cb.mem ⋆ F)) m2 →
@@ -1335,7 +1359,7 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
       wp Γ Q X (eStore2 st.stk ((st.top - 1) * 5) (if st2 then 2 else 1) (if st2 then 4 else 3)
         st.res k) mL := fun st2 _ hk =>
     abs_store2_wp st2 hinitLen htopSubLt hfitWs (F := W.Inv st.s (ext st.cb) ⋆ st.cb.mem ⋆ F)
-      (by dsimp only [fBs, ext] at hmL_snoc ⊢; sep_ac hmL_snoc) hk
+      (by dsimp only [fBs, ext] at hmL_snoc ⊢; fperm hmL_snoc) hk
   have hUpdPair : ∀ {JTgt : Cont [i64, i64, i64, i32, i64, i32]}
       {eDis : Tup Cont [[i64]] → Expr Val Cont [i64]}, (∀ p m', JAsc p m' → JTgt p m') →
       0 < lkExprFrameWork fr.origExpr fr.st → (∀ JOut : Cont [i64], (∀ out s1 m1, W.Step st.s s1 →
@@ -1346,7 +1370,7 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
         (fun pout => eAfterUpd rt craw fr.origPtr fr.foff pout.1 st.res pws.1 st.oom fun p =>
           .jump JTgt (.var (st.top - 1), .var st.cur, .var st.off, .var st.hasRes,
             .var p.1, .var p.2.1, ())) .nil) eDis) mL := fun hJT hfwPos hDis =>
-    abs_was_shared_wp hE W E (F := st.cb.mem ⋆ Fst) hfrSav.1 (by dsimp only [Fst]; sep_ac hmL_snoc)
+    abs_was_shared_wp hE W E (F := st.cb.mem ⋆ Fst) hfrSav.1 (by dsimp only [Fst]; fperm hmL_snoc)
       fun _ _ => wp_join_state (ts := [i64]) (α := BitVec 64 × σ) (fun p => (p.1, ()))
         (fun p m1 => W.Step st.s p.2 ∧ (W.Inv p.2 (ext st.cb) ⋆ st.cb.mem ⋆ Fst) m1 ∧ (p.1 = 0#64 ∨
           (p.1 ≠ 0#64 ∧ W.RealE p.2 (fr.origExpr.abstractPure fr.foff.toNat substExprs) p.1)))
@@ -1363,144 +1387,131 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
   by_cases htag5 : lkExprTag fr.origExpr = 5#32
   · cases hfrE : fr.origExpr <;> simp only [hfrE, lkExprTag] at htag5
     all_goals try (exact absurd htag5 (by decide))
-    rename_i f a; dsimp only [lkExprTag]; t_wp_unfold
-    refine ⟨fun _ => wp_join_group JAsc (fun _ _ _ h => h) fun JApp hJApp => ?_,
-      fun h => absurd rfl h⟩
+    rename_i f a; dsimp only [lkExprTag]
+    refine wp_eq_t rfl (wp_join_group JAsc (fun _ _ _ h => h) fun JApp hJApp => ?_)
     rcases hfrSt : fr.st with _ | _ | _
     · have hcur := hChReal (by rw [hfrE, hfrSt]; rfl)
-      t_wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
-      refine hSt2 false fun m2 hm2 => ?_
-      exact wp_call' hE.hGet (E.expr_app_arg_ok (hfrE ▸ hfrSav.1)
-        (F := fBs { fr with st := 1, w3 := st.res } ⋆ st.cb.mem ⋆ F)
-        (by dsimp only [fBs, ext] at hm2 ⊢; sep_ac hm2) fun ap hap =>
+      refine wp_eq_t rfl (hSt2 false fun m2 hm2 => wp_call' hE.hGet (E.expr_app_arg_ok
+        (hfrE ▸ hfrSav.1) (F := fBs { fr with st := 1, w3 := st.res } ⋆ st.cb.mem ⋆ F)
+        (by dsimp only [fBs, ext] at hm2 ⊢; fperm hm2) fun ap hap =>
         hJApp _ _ (hAdv { fr with st := 1, w3 := st.res } a ap fr.foff m2 rfl rfl
           ⟨hfrSav.1, by simp [hfrE, hcur]⟩ (by simp [hfrE, absExpectedChild]) hap
-          (by simp [hfrE, hfrSt, lkExprFrameWork]) hm2))
+          (by simp [hfrE, hfrSt, lkExprFrameWork]) hm2)))
     · have hcur := hChReal (by rw [hfrE, hfrSt]; rfl)
       have hw3 : W.RealE st.s (f.abstractPure fr.foff.toNat substExprs) fr.w3 := by
         simpa [hfrE, hfrSt] using hfrSav.2
-      t_wp_unfold; exact ⟨fun h => absurd h (by decide), fun _ => ⟨_, hld3,
-        abs_was_shared_wp hE W E (F := st.cb.mem ⋆ Fst) hfrSav.1
-          (by dsimp only [Fst]; sep_ac hmL_snoc) fun _ _ => wp_call' hE.hUpdApp
+      exact wp_eq_f (by decide) (wp_load_slot hld3 (wp_sub
+        (abs_was_shared_wp hE W E (F := st.cb.mem ⋆ Fst) hfrSav.1
+          (by dsimp only [Fst]; fperm hmL_snoc) fun _ _ => wp_call' hE.hUpdApp
             (E.upd_app_ok (hfrE ▸ hfrSav.1) hw3 hcur (F := st.cb.mem ⋆ Fst)
-              (by dsimp only [Fst]; sep_ac hmL_snoc) fun out s1 m1 hst1 hm1 hout =>
+              (by dsimp only [Fst]; fperm hmL_snoc) fun out s1 m1 hst1 hm1 hout =>
               abs_after_update_wp hE W E (F := Fst) hextL
                 (lkRepCacheBuf_wf_step W hst1 (fun _ => rfl) hcbWfL) hfoff32
-                (W.realE_mono hst1 hfrSav.1) (by rw [hfrE, hAppEq]; exact hout) (by sep_ac hm1)
+                (W.realE_mono hst1 hfrSav.1) (by rw [hfrE, hAppEq]; exact hout) (by fperm hm1)
                 fun nres noom s2 cb2 m2 hst2 hext2 hcbWf2 hm2 hres2 => hJApp _ _ (hPop nres noom s2
                   cb2 m2 (W.step_trans hst1 hst2) hext2 hcbWf2 hm2 hres2
-                  (by simp [hfrE, hfrSt, lkExprFrameWork])))⟩⟩
+                  (by simp [hfrE, hfrSt, lkExprFrameWork]))))))
     · have hbad := hfrSav.2; simp [hfrE, hfrSt] at hbad
-  · t_wp_unfold; refine ⟨fun h => absurd h htag5, fun _ => wp_join_group JAsc (fun _ _ _ h => h)
-      fun JAsc1 hJAsc1 => ?_⟩
+  · refine wp_eq_f htag5 (wp_join_group JAsc (fun _ _ _ h => h) fun JAsc1 hJAsc1 => ?_)
     refine wp_join_state0 (α := Unit) (fun _ m' => m' = mL ∧ ((∃ nm ty b bi,
         fr.origExpr = .lam nm ty b bi) ∨ (∃ nm ty b bi, fr.origExpr = .forallE nm ty b bi)))
       (fun _ _ m' ⟨hmEq, hbind⟩ => by
         subst hmEq; refine wp_join_group JAsc1 (fun _ _ _ h => h) fun JB hJB => ?_
         rcases hfrSt : fr.st with _ | _ | _
         · have hfoff1 := bv64_add1_toNat (x := fr.foff) (by omega)
-          t_wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
-          refine hSt2 false fun m2 hm2 => ?_
+          refine wp_eq_t rfl (hSt2 false fun m2 hm2 => ?_)
           rcases hbind with ⟨nm, ty, b, bi, hfe⟩ | ⟨nm, ty, b, bi, hfe⟩ <;>
             (have hcur := hChReal (by rw [hfe, hfrSt]; rfl)
              first
               | refine wp_call' hE.hGet (E.expr_lam_body_ok (hfe ▸ hfrSav.1)
                   (F := fBs { fr with st := 1, w3 := st.res } ⋆ st.cb.mem ⋆ F)
-                  (by dsimp only [fBs, ext] at hm2 ⊢; sep_ac hm2) fun bp hbp => ?_)
+                  (by dsimp only [fBs, ext] at hm2 ⊢; fperm hm2) fun bp hbp => ?_)
               | refine wp_call' hE.hGet (E.expr_forall_body_ok (hfe ▸ hfrSav.1)
                   (F := fBs { fr with st := 1, w3 := st.res } ⋆ st.cb.mem ⋆ F)
-                  (by dsimp only [fBs, ext] at hm2 ⊢; sep_ac hm2) fun bp hbp => ?_);
+                  (by dsimp only [fBs, ext] at hm2 ⊢; fperm hm2) fun bp hbp => ?_);
              exact hJB _ _ (hJAsc1 _ _ (hAdv { fr with st := 1, w3 := st.res } b bp
                (fr.foff + 1#64) m2 rfl rfl ⟨hfrSav.1, by simp [hfe, hcur]⟩
                (by rw [hfoff1]; simp [hfe, absExpectedChild]) hbp
                (by simp [hfe, hfrSt, lkExprFrameWork]) hm2)))
-        · t_wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ⟨_, hld3, ?_⟩⟩
-          refine hUpdPair (fun p m' h => hJB _ _ (hJAsc1 _ _ h))
+        · refine wp_eq_f (by decide) (wp_load_slot hld3 (wp_sub (hUpdPair
+            (fun p m' h => hJB _ _ (hJAsc1 _ _ h))
             (by rcases hbind with ⟨_, _, _, _, hfe⟩ | ⟨_, _, _, _, hfe⟩ <;>
-                  simp [hfe, hfrSt, lkExprFrameWork]) fun JOut hJOut => ?_
+                  simp [hfe, hfrSt, lkExprFrameWork]) fun JOut hJOut => ?_)))
           rcases hbind with ⟨nm, ty, b, bi, hfe⟩ | ⟨nm, ty, b, bi, hfe⟩
           · have hcur := hChReal (by rw [hfe, hfrSt]; rfl)
             have hw3 : W.RealE st.s (ty.abstractPure fr.foff.toNat substExprs) fr.w3 := by
               simpa [hfe, hfrSt] using hfrSav.2
-            rw [show lkExprTag fr.origExpr = 6#32 by rw [hfe]; rfl]; t_wp_unfold
-            exact ⟨fun _ => wp_call' hE.hUpdLam (E.upd_lam_ok (hfe ▸ hfrSav.1) hw3 hcur
-              (F := st.cb.mem ⋆ Fst) (by dsimp only [Fst]; sep_ac hmL_snoc)
+            rw [show lkExprTag fr.origExpr = 6#32 by rw [hfe]; rfl]
+            exact wp_eq_t rfl (wp_call' hE.hUpdLam (E.upd_lam_ok (hfe ▸ hfrSav.1) hw3 hcur
+              (F := st.cb.mem ⋆ Fst) (by dsimp only [Fst]; fperm hmL_snoc)
               fun out s1 m1 hst1 hm1 hout => hJOut out s1 m1 hst1
-                (by dsimp only [ext] at hm1 ⊢; sep_ac hm1) (by rw [hfe, hLamEq]; exact hout)),
-              fun h => absurd rfl h⟩
+                (by dsimp only [ext] at hm1 ⊢; fperm hm1) (by rw [hfe, hLamEq]; exact hout)))
           · have hcur := hChReal (by rw [hfe, hfrSt]; rfl)
             have hw3 : W.RealE st.s (ty.abstractPure fr.foff.toNat substExprs) fr.w3 := by
               simpa [hfe, hfrSt] using hfrSav.2
-            rw [show lkExprTag fr.origExpr = 7#32 by rw [hfe]; rfl]; t_wp_unfold
-            exact ⟨fun h => absurd h (by decide), fun _ => wp_call' hE.hUpdForall
+            rw [show lkExprTag fr.origExpr = 7#32 by rw [hfe]; rfl]
+            exact wp_eq_f (by decide) (wp_call' hE.hUpdForall
               (E.upd_forall_ok (hfe ▸ hfrSav.1) hw3 hcur (F := st.cb.mem ⋆ Fst)
-                (by dsimp only [Fst]; sep_ac hmL_snoc) fun out s1 m1 hst1 hm1 hout =>
-                hJOut out s1 m1 hst1 (by dsimp only [ext] at hm1 ⊢; sep_ac hm1)
-                  (by rw [hfe, hForallEq]; exact hout))⟩
+                (by dsimp only [Fst]; fperm hmL_snoc) fun out s1 m1 hst1 hm1 hout =>
+                hJOut out s1 m1 hst1 (by dsimp only [ext] at hm1 ⊢; fperm hm1)
+                  (by rw [hfe, hForallEq]; exact hout)))
         · have hbad := hfrSav.2
           rcases hbind with ⟨_, _, _, _, hfe⟩ | ⟨_, _, _, _, hfe⟩ <;> simp [hfe, hfrSt] at hbad)
       (fun JBind hJBind => ?_)
     by_cases htag6 : lkExprTag fr.origExpr = 6#32
     · cases hfrE : fr.origExpr <;> simp only [hfrE, lkExprTag] at htag6
       all_goals try (exact absurd htag6 (by decide))
-      dsimp only [lkExprTag]; t_wp_unfold
-      exact ⟨fun _ => hJBind () mL ⟨rfl, Or.inl ⟨_, _, _, _, hfrE⟩⟩, fun h => absurd rfl h⟩
+      dsimp only [lkExprTag]
+      exact wp_eq_t rfl (hJBind () mL ⟨rfl, Or.inl ⟨_, _, _, _, hfrE⟩⟩)
     · by_cases htag7 : lkExprTag fr.origExpr = 7#32
       · cases hfrE : fr.origExpr <;> simp only [hfrE, lkExprTag] at htag7
         all_goals try (exact absurd htag7 (by decide))
-        dsimp only [lkExprTag]; t_wp_unfold; exact ⟨fun h => absurd h (by decide),
-          fun _ => ⟨fun _ => hJBind () mL ⟨rfl, Or.inr ⟨_, _, _, _, hfrE⟩⟩, fun h => absurd rfl h⟩⟩
-      · t_wp_unfold; refine ⟨fun h => absurd h htag6, fun _ => ⟨fun h => absurd h htag7,
-          fun _ => wp_join_group JAsc1 (fun _ _ _ h => h) fun Js2 hJs2 => ?_⟩⟩
+        dsimp only [lkExprTag]
+        exact wp_eq_f (by decide) (wp_eq_t rfl (hJBind () mL ⟨rfl, Or.inr ⟨_, _, _, _, hfrE⟩⟩))
+      · refine wp_eq_f htag6 (wp_eq_f htag7 (wp_join_group JAsc1 (fun _ _ _ h => h)
+          fun Js2 hJs2 => ?_))
         by_cases htag8 : lkExprTag fr.origExpr = 8#32
         · cases hfrE : fr.origExpr <;> simp only [hfrE, lkExprTag] at htag8
           all_goals try (exact absurd htag8 (by decide))
-          rename_i nm ty val b nd; dsimp only [lkExprTag]; t_wp_unfold
-          refine ⟨fun _ => wp_join_group Js2 (fun _ _ _ h => h) fun JL1 hJL1 => ?_,
-            fun h => absurd rfl h⟩
+          rename_i nm ty val b nd; dsimp only [lkExprTag]
+          refine wp_eq_t rfl (wp_join_group Js2 (fun _ _ _ h => h) fun JL1 hJL1 => ?_)
           rcases hfrSt : fr.st with _ | _ | _ | _
           · have hcur := hChReal (by rw [hfrE, hfrSt]; rfl)
-            t_wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
-            refine hSt2 false fun m2 hm2 => ?_
-            exact wp_call' hE.hGet (E.expr_let_val_ok (hfrE ▸ hfrSav.1)
-              (F := fBs { fr with st := 1, w3 := st.res } ⋆ st.cb.mem ⋆ F)
-              (by dsimp only [fBs, ext] at hm2 ⊢; sep_ac hm2) fun vp hvp =>
+            refine wp_eq_t rfl (hSt2 false fun m2 hm2 => wp_call' hE.hGet (E.expr_let_val_ok
+              (hfrE ▸ hfrSav.1) (F := fBs { fr with st := 1, w3 := st.res } ⋆ st.cb.mem ⋆ F)
+              (by dsimp only [fBs, ext] at hm2 ⊢; fperm hm2) fun vp hvp =>
               hJL1 _ _ (hJs2 _ _ (hJAsc1 _ _ (hAdv { fr with st := 1, w3 := st.res } val vp fr.foff
                 m2 rfl rfl ⟨hfrSav.1, by simp [hfrE, hcur]⟩ (by simp [hfrE, absExpectedChild])
-                hvp (by simp [hfrE, hfrSt, lkExprFrameWork]; omega) hm2))))
+                hvp (by simp [hfrE, hfrSt, lkExprFrameWork]; omega) hm2)))))
           · have hcur := hChReal (by rw [hfrE, hfrSt]; rfl)
             have hw3 : W.RealE st.s (ty.abstractPure fr.foff.toNat substExprs) fr.w3 := by
               simpa [hfrE, hfrSt] using hfrSav.2
-            t_wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ =>
-              wp_join_group JL1 (fun _ _ _ h => h) fun JL2 hJL2 => ?_⟩
+            refine wp_eq_f (by decide) (wp_join_group JL1 (fun _ _ _ h => h) fun JL2 hJL2 => ?_)
             have hfoff1 := bv64_add1_toNat (x := fr.foff) (by omega)
-            t_wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
-            refine hSt2 true fun m2 hm2 => ?_
-            exact wp_call' hE.hGet (E.expr_let_body_ok (hfrE ▸ hfrSav.1)
-              (F := fBs { fr with st := 2, w4 := st.res } ⋆ st.cb.mem ⋆ F)
-              (by dsimp only [fBs, ext] at hm2 ⊢; sep_ac hm2) fun bp hbp =>
+            refine wp_eq_t rfl (hSt2 true fun m2 hm2 => wp_call' hE.hGet (E.expr_let_body_ok
+              (hfrE ▸ hfrSav.1) (F := fBs { fr with st := 2, w4 := st.res } ⋆ st.cb.mem ⋆ F)
+              (by dsimp only [fBs, ext] at hm2 ⊢; fperm hm2) fun bp hbp =>
               hJL2 _ _ (hJL1 _ _ (hJs2 _ _ (hJAsc1 _ _ (hAdv { fr with st := 2, w4 := st.res } b bp
                 (fr.foff + 1#64) m2 rfl rfl ⟨hfrSav.1, by simp [hfrE, hw3, hcur]⟩
                 (by rw [hfoff1]; simp [hfrE, absExpectedChild]) hbp
-                (by simp [hfrE, hfrSt, lkExprFrameWork]) hm2)))))
+                (by simp [hfrE, hfrSt, lkExprFrameWork]) hm2))))))
           · have hcur := hChReal (by rw [hfrE, hfrSt]; rfl)
             have hw34 : W.RealE st.s (ty.abstractPure fr.foff.toNat substExprs) fr.w3 ∧
                 W.RealE st.s (val.abstractPure fr.foff.toNat substExprs) fr.w4 := by
               simpa [hfrE, hfrSt] using hfrSav.2
-            t_wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ =>
-              wp_join_group JL1 (fun _ _ _ h => h) fun JL2 hJL2 => ?_⟩
-            t_wp_unfold; exact ⟨fun h => absurd h (by decide), fun _ => ⟨_, hld3, _, hld4,
-              abs_was_shared_wp hE W E (F := st.cb.mem ⋆ Fst) hfrSav.1
-                (by dsimp only [Fst]; sep_ac hmL_snoc) fun _ _ => wp_call' hE.hUpdLet
+            refine wp_eq_f (by decide) (wp_join_group JL1 (fun _ _ _ h => h) fun JL2 hJL2 => ?_)
+            exact wp_eq_f (by decide) (wp_load_slot hld3 (wp_load_slot hld4 (wp_sub
+              (abs_was_shared_wp hE W E (F := st.cb.mem ⋆ Fst) hfrSav.1
+                (by dsimp only [Fst]; fperm hmL_snoc) fun _ _ => wp_call' hE.hUpdLet
                   (E.upd_let_ok (hfrE ▸ hfrSav.1) hw34.1 hw34.2 hcur (F := st.cb.mem ⋆ Fst)
-                    (by dsimp only [Fst]; sep_ac hmL_snoc) fun out s1 m1 hst1 hm1 hout =>
+                    (by dsimp only [Fst]; fperm hmL_snoc) fun out s1 m1 hst1 hm1 hout =>
                     abs_after_update_wp hE W E (F := Fst) hextL
                       (lkRepCacheBuf_wf_step W hst1 (fun _ => rfl) hcbWfL) hfoff32
                       (W.realE_mono hst1 hfrSav.1) (by rw [hfrE, hLetEq]; exact hout)
-                      (by sep_ac hm1) fun nres noom s2 cb2 m2 hst2 hext2 hcbWf2 hm2 hres2 =>
+                      (by fperm hm1) fun nres noom s2 cb2 m2 hst2 hext2 hcbWf2 hm2 hres2 =>
                         hJL2 _ _ (hJL1 _ _ (hJs2 _ _ (hJAsc1 _ _ (hPop nres noom s2 cb2 m2
                           (W.step_trans hst1 hst2) hext2 hcbWf2 hm2 hres2
-                          (by simp [hfrE, hfrSt, lkExprFrameWork]))))))⟩⟩
+                          (by simp [hfrE, hfrSt, lkExprFrameWork]))))))))))
           · have hbad := hfrSav.2; simp [hfrE, hfrSt] at hbad
         · have hunary : (∃ md e', fr.origExpr = .mdata md e') ∨
               (∃ sn idx e', fr.origExpr = .proj sn idx e') := by
@@ -1510,27 +1521,25 @@ private theorem abs_ascent_wp (hE : AbsEnv Γ) (W : LkBaseWorld rt pool σ) (E :
               | exact absurd (by rw [hfrE]; rfl) htag5 | exact absurd (by rw [hfrE]; rfl) htag6
               | exact absurd (by rw [hfrE]; rfl) htag7 | exact absurd (by rw [hfrE]; rfl) htag8
               | (have hbad := hfrSav.2; simp [hfrE] at hbad)
-          t_wp_unfold; refine ⟨fun h => absurd h htag8, fun _ => ?_⟩
+          refine wp_eq_f htag8 (wp_sub ?_)
           rcases hfrSt : fr.st with _ | _
-          · change wp Γ Q X (eWasShared fr.origPtr _) mL
-            refine hUpdPair (fun p m' h => hJs2 _ _ (hJAsc1 _ _ h))
+          · refine hUpdPair (fun p m' h => hJs2 _ _ (hJAsc1 _ _ h))
               (by rcases hunary with ⟨_, _, hfe⟩ | ⟨_, _, _, hfe⟩ <;>
                     simp [hfe, hfrSt, lkExprFrameWork]) fun JOut hJOut => ?_
             rcases hunary with ⟨md, e', hfe⟩ | ⟨sn, idx, e', hfe⟩
             · have hcur := hChReal (by rw [hfe, hfrSt]; rfl)
-              rw [show lkExprTag fr.origExpr = 10#32 by rw [hfe]; rfl]; t_wp_unfold
-              exact ⟨fun _ => wp_call' hE.hUpdMData (E.upd_mdata_ok (hfe ▸ hfrSav.1) hcur
-                (F := st.cb.mem ⋆ Fst) (by dsimp only [Fst]; sep_ac hmL_snoc)
+              rw [show lkExprTag fr.origExpr = 10#32 by rw [hfe]; rfl]
+              exact wp_eq_t rfl (wp_call' hE.hUpdMData (E.upd_mdata_ok (hfe ▸ hfrSav.1) hcur
+                (F := st.cb.mem ⋆ Fst) (by dsimp only [Fst]; fperm hmL_snoc)
                 fun out s1 m1 hst1 hm1 hout => hJOut out s1 m1 hst1
-                  (by dsimp only [ext] at hm1 ⊢; sep_ac hm1) (by rw [hfe, hMDataEq]; exact hout)),
-                fun h => absurd rfl h⟩
+                  (by dsimp only [ext] at hm1 ⊢; fperm hm1) (by rw [hfe, hMDataEq]; exact hout)))
             · have hcur := hChReal (by rw [hfe, hfrSt]; rfl)
-              rw [show lkExprTag fr.origExpr = 11#32 by rw [hfe]; rfl]; t_wp_unfold
-              exact ⟨fun h => absurd h (by decide), fun _ => wp_call' hE.hUpdProj
+              rw [show lkExprTag fr.origExpr = 11#32 by rw [hfe]; rfl]
+              exact wp_eq_f (by decide) (wp_call' hE.hUpdProj
                 (E.upd_proj_ok (hfe ▸ hfrSav.1) hcur (F := st.cb.mem ⋆ Fst)
-                  (by dsimp only [Fst]; sep_ac hmL_snoc) fun out s1 m1 hst1 hm1 hout =>
-                  hJOut out s1 m1 hst1 (by dsimp only [ext] at hm1 ⊢; sep_ac hm1)
-                    (by rw [hfe, hProjEq]; exact hout))⟩
+                  (by dsimp only [Fst]; fperm hmL_snoc) fun out s1 m1 hst1 hm1 hout =>
+                  hJOut out s1 m1 hst1 (by dsimp only [ext] at hm1 ⊢; fperm hm1)
+                    (by rw [hfe, hProjEq]; exact hout)))
           · have hbad := hfrSav.2
             rcases hunary with ⟨_, _, hfe⟩ | ⟨_, _, _, hfe⟩ <;> simp [hfe, hfrSt] at hbad
 end SecHelpers
@@ -1565,47 +1574,45 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
   unfold Func.wp lk_expr_abstract_body
   refine wp_join_state0 (α := Unit) (fun _ m1 => m1 = m0 ∧ e0.abstractPure 0 substExprs = e0)
     (fun _J _ m1 ⟨hmEq, heq⟩ => hmEq ▸ wp_call' hInc (W.inc_ok (W.valid_of_realE he0)
-      (F := array64 subst substPtrs ⋆ F) (by sep_ac hm0) fun s1 m1 hst hm1 => by
+      (F := array64 subst substPtrs ⋆ F) (by fperm hm0) fun s1 m1 hst hm1 => by
       have hre : W.RealE s1 (e0.abstractPure 0 substExprs) e := heq.symm ▸ W.realE_mono hst he0
       by_cases hr0 : e = 0#64
-      · exact hQ0 e s1 m1 hst (by sep_ac hm1) (Or.inl hr0)
-      · exact hQ0 e s1 m1 hst (by sep_ac hm1) (Or.inr ⟨hr0, hre⟩))) (fun JSc hJSc => ?_)
+      · exact hQ0 e s1 m1 hst (by fperm hm1) (Or.inl hr0)
+      · exact hQ0 e s1 m1 hst (by fperm hm1) (Or.inr ⟨hr0, hre⟩))) (fun JSc hJSc => ?_)
   by_cases hn0 : n = 0#64
   · have hnil : substExprs = [] := List.eq_nil_of_length_eq_zero (by rw [hnLen, hn0]; rfl)
-    t_wp_unfold; exact ⟨fun _ => hJSc () m0 ⟨rfl, abstractPure_shortCircuit e0 0 _ (Or.inr hnil)⟩,
-      fun h => absurd hn0 h⟩
+    exact wp_eq_t hn0 (hJSc () m0 ⟨rfl, abstractPure_shortCircuit e0 0 _ (Or.inr hnil)⟩)
   · have hsubNe : substExprs ≠ [] := fun h => by
       subst h; simp at hnLen; exact hn0 (BitVec.eq_of_toNat_eq hnLen.symm)
-    t_wp_unfold; refine ⟨fun h => absurd h hn0, fun _ => ?_⟩
+    refine wp_eq_f hn0 ?_
     refine wp_join_state0 (α := Unit) (fun _ m1 => m1 = m0) (fun _J _ m1 hmEq => ?_)
       (fun JWork hJWork => abs_has_var_wp W E hHasFVar hHasEMVar he0
-        (F := array64 subst substPtrs ⋆ F) (by sep_ac hm0)
+        (F := array64 subst substPtrs ⋆ F) (by fperm hm0)
         (fun hfvF hmvF => hJSc () m0
           ⟨rfl, abstractPure_shortCircuit e0 0 substExprs (Or.inl ⟨hfvF, hmvF⟩)⟩)
         (fun _ => hJWork () m0 rfl))
     subst hmEq; refine wp_call' hMalloc (W.malloc_ok (F := array64 subst substPtrs ⋆ F)
-      (by sep_ac hm0) ?_)
+      (by fperm hm0) ?_)
     rintro craw m1 (⟨rfl, hm1⟩ | ⟨crawCap, hcraw0, hcrawLe, hcrawLt64, _, hcrawNone, hm1⟩)
-    · t_wp_unfold; exact ⟨fun _ => hQ0 0#64 s0 m1 (W.step_refl s0) (by sep_ac hm1) (Or.inl rfl),
-        fun h => absurd rfl h⟩
+    · exact wp_eq_t rfl (hQ0 0#64 s0 m1 (W.step_refl s0) (by fperm hm1) (Or.inl rfl))
     · have hcraw408 : 408 ≤ crawCap := hcrawLe
       have hspCraw := region_split_k (p := craw) hcraw408 (by omega); rw [hspCraw] at hm1
       let Frame := region (craw + 408#64) (crawCap - 408) ⋆ array64 subst substPtrs ⋆ F
-      t_wp_unfold; refine ⟨fun h => absurd h hcraw0, fun _ => ?_⟩
+      refine wp_eq_f hcraw0 ?_
       refine wp_call' hRepInit (lkRepCacheBuf_init W
         (f := fun off x => x.abstractPure off substExprs) hcraw0 (F := Frame)
-        (by dsimp only [Frame]; sep_ac hm1) fun cb0 m2 hcb0Es hcb0Wf hm2 => ?_)
-      refine wp_call' hMalloc (W.malloc_ok (F := cb0.mem ⋆ Frame) (by sep_ac hm2) ?_)
+        (by dsimp only [Frame]; fperm hm1) fun cb0 m2 hcb0Es hcb0Wf hm2 => ?_)
+      refine wp_call' hMalloc (W.malloc_ok (F := cb0.mem ⋆ Frame) (by fperm hm2) ?_)
       rintro sraw m3 (⟨rfl, hm3⟩ | ⟨stkCap0, hsraw0, hsrawLe, hsrawLt64, hsrawFit, hsrawNone, hm3⟩)
-      · t_wp_unfold; refine ⟨fun _ => wp_call' hRepDestroy (E.rep_cache_destroy_ok hcb0Wf
-          (F := Frame) (by sep_ac hm3) fun s1 m4 hst1 hm4 => ?_), fun h => absurd rfl h⟩
+      · refine wp_eq_t rfl (wp_call' hRepDestroy (E.rep_cache_destroy_ok hcb0Wf
+          (F := Frame) (by fperm hm3) fun s1 m4 hst1 hm4 => ?_))
         rw [ite_eq_left hcb0Es] at hm4
         have hm4' : (W.Inv s1 (AllocMap.insert ext0 craw crawCap) ⋆ region craw crawCap ⋆
             (array64 subst substPtrs ⋆ F)) m4 := by
-          rw [hspCraw]; dsimp only [Frame] at hm4; sep_ac hm4
+          rw [hspCraw]; dsimp only [Frame] at hm4; fperm hm4
         refine wp_call' hFree (W.free_ok hcraw0 (by simp [AllocMap.insert]) hm4' fun m5 hm5 => ?_)
         rw [allocMap_erase_insert_none hcrawNone] at hm5
-        exact hQ0 0#64 s1 m5 hst1 (by sep_ac hm5) (Or.inl rfl)
+        exact hQ0 0#64 s1 m5 hst1 (by fperm hm5) (Or.inl rfl)
       · have hsraw1280 : 1280 ≤ stkCap0 := hsrawLe
         have hsrawNeCraw : sraw ≠ craw := fun h => by
           rw [h] at hsrawNone; simp [AllocMap.insert] at hsrawNone
@@ -1616,12 +1623,12 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
         have hextEq0 : AllocMap.insert (AllocMap.insert ext0 craw crawCap) sraw stkCap0 =
             absExt ext0 craw crawCap sraw stkCap0 cb0 := by unfold absExt; rw [ite_eq_left hcb0Es]
         rw [hextEq0] at hm3
-        obtain ⟨bs0, hbs0Len, hm3b⟩ := region_sep_unpack (by sep_ac hm3 :
+        obtain ⟨bs0, hbs0Len, hm3b⟩ := region_sep_unpack (by fperm hm3 :
           (region sraw stkCap0 ⋆ (W.Inv s0 (absExt ext0 craw crawCap sraw stkCap0 cb0) ⋆
             cb0.mem ⋆ Frame)) m3)
         have hcb0Wf' := lkRepCacheBuf_wf_step W (ext' := absExt ext0 craw crawCap sraw stkCap0 cb0)
           (W.step_refl s0) (fun h => absurd hcb0Es h) hcb0Wf
-        t_wp_unfold; refine ⟨fun h => absurd h hsraw0, fun _ => ?_⟩
+        refine wp_eq_f hsraw0 ?_
         let stInit : AbsLoopSt (craw := craw) σ :=
           ⟨32#64, sraw, 0#64, e, 0#64, 0#32, 0#64, 0#32, s0, stkCap0, cb0, [], bs0, e0, 0⟩
         refine wp_while_record_break (brkTs := [i64, i64, i64, i64, i64, i32, i64, i32])
@@ -1637,7 +1644,7 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
               by dsimp [stInit]; exact hsraw1280, hsrawLt64, hsrawFit, by dsimp [stInit]; omega,
               ⟨rfl, rfl⟩, fun _ => by dsimp [stInit]; exact ⟨rfl, he0⟩⟩
             (by dsimp only [AbsLoopMem, stInit, absFramesWords, List.flatMap_nil, bytes64]
-                sep_ac hm3b))
+                fperm hm3b))
         · -- Post-loop OOM unwind + `free(stk)` + `rep_cache_destroy` + `free(craw)`
           rintro _B bst mB ⟨⟨hstB, hextB, hcbWfB, hstk0B, _, hcapLeB, htopEqB, htopLeB, _,
             hcapLtB, _, htotLenB, hchainB, hresOkB⟩, hDone⟩ hmB
@@ -1659,24 +1666,24 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
               have hlenBs : (bytes64 ws ++ bst.tail).length = bst.stkCap := by
                 rw [List.length_append, bytes64_length, absFramesWords_length]; omega
               have hmC_reg : (W.Inv sC extB ⋆ region bst.stk bst.stkCap ⋆
-                  (bst.cb.mem ⋆ Frame)) mC := bytes_to_region_sep hlenBs (by sep_ac hmC)
+                  (bst.cb.mem ⋆ Frame)) mC := bytes_to_region_sep hlenBs (by fperm hmC)
               refine wp_call' hFree (W.free_ok hstk0B (absExt_stk hextB) hmC_reg fun mD hmD =>
                 wp_call' hRepDestroy (E.rep_cache_destroy_ok
-                  (lkRepCacheBuf_wf_step W hstC hextCb hcbWfB) (F := Frame) (by sep_ac hmD)
+                  (lkRepCacheBuf_wf_step W hstC hextCb hcbWfB) (F := Frame) (by fperm hmD)
                   fun sD mE hstD hmE => ?_))
               have hmE' : (W.Inv sD (AllocMap.insert ext0 craw crawCap) ⋆ region craw crawCap ⋆
                   (array64 subst substPtrs ⋆ F)) mE := by
-                rw [hext2Eq] at hmE; rw [hspCraw]; dsimp only [Frame] at hmE; sep_ac hmE
+                rw [hext2Eq] at hmE; rw [hspCraw]; dsimp only [Frame] at hmE; fperm hmE
               refine wp_call' hFree (W.free_ok hcraw0 (by rw [← hext2Eq]; exact hcrawSome) hmE'
                 fun mF hmF => ?_)
               rw [show AllocMap.erase (AllocMap.insert ext0 craw crawCap) craw = ext0 by
                 rw [← hext2Eq]; exact hcrawErase] at hmF
               have hstTot := W.step_trans hstB (W.step_trans hstC hstD)
               rcases hfinC with rfl | hre
-              · exact hQ0 0#64 sD mF hstTot (by sep_ac hmF) (Or.inl rfl)
+              · exact hQ0 0#64 sD mF hstTot (by fperm hmF) (Or.inl rfl)
               · by_cases hr0 : finRes = 0#64
-                · exact hQ0 finRes sD mF hstTot (by sep_ac hmF) (Or.inl hr0)
-                · exact hQ0 finRes sD mF hstTot (by sep_ac hmF)
+                · exact hQ0 finRes sD mF hstTot (by fperm hmF) (Or.inl hr0)
+                · exact hQ0 finRes sD mF hstTot (by fperm hmF)
                     (Or.inr ⟨hr0, W.realE_mono hstD hre⟩))
             (fun JFin hJFin => ?_)
           by_cases hoom0 : bst.oom = 0#32
@@ -1685,9 +1692,9 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
             have hnil : bst.frames = [] :=
               List.eq_nil_of_length_eq_zero (by rw [htopEqB, htop0]; rfl)
             rw [hnil] at hchainB; rcases hchainB with ⟨hce, hco⟩; rw [hce, hco] at hreal
-            t_wp_unfold; exact ⟨fun h => absurd hoom0 h, fun _ => hJFin (bst.top, bst.res, bst.s)
-              mB ⟨W.step_refl bst.s, by dsimp only [extB, ws]; sep_ac hmB, Or.inr hreal⟩⟩
-          · t_wp_unfold; refine ⟨fun _ => ?_, fun h => absurd h hoom0⟩
+            exact wp_ne_f hoom0 (hJFin (bst.top, bst.res, bst.s)
+              mB ⟨W.step_refl bst.s, by dsimp only [extB, ws]; fperm hmB, Or.inr hreal⟩)
+          · refine wp_ne_t hoom0 ?_
             let Floop := bytes bst.stk (bytes64 ws ++ bst.tail) ⋆ bst.cb.mem ⋆ Frame
             have hdecIf : ∀ {st1 : σ} {m1 : Mem 64} {v thr slot : BitVec 64} {k : Nat}
                 {body : Tup Val [] → Expr Val Cont [i64]},
@@ -1706,21 +1713,17 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
                 (W.Inv st2 extB ⋆ Floop) m2) (fun _ st2 m2 ⟨h1, h2⟩ => hBody st2 m2 h1 h2)
                 fun J hJ => ?_
               by_cases hge : thr.ule v = true
-              · t_wp_unfold; exact ⟨fun _ => ⟨_, hld, wp_call' hDec (W.dec_ok (hval hge) hm1
-                  fun _ st2 m2 hs hm2 => hJ st2 m2 ⟨W.step_trans hst1 hs, hm2⟩)⟩,
-                  fun h => absurd (hge.symm.trans h) (by decide)⟩
-              · have hgeF := Bool.eq_false_iff.mpr hge; t_wp_unfold
-                exact ⟨fun h => absurd (hgeF.symm.trans h) (by decide),
-                  fun _ => hJ st1 m1 ⟨hst1, hm1⟩⟩
+              · exact wp_uge_t hge (wp_load_slot hld (wp_call' hDec (W.dec_ok (hval hge) hm1
+                  fun _ st2 m2 hs hm2 => hJ st2 m2 ⟨W.step_trans hst1 hs, hm2⟩)))
+              · exact wp_uge_f (Bool.eq_false_iff.mpr hge) (hJ st1 m1 ⟨hst1, hm1⟩)
             refine wp_while_record (ts := [i64]) (α := BitVec 64 × σ) (fun st => (st.1, ()))
               (fun st => st.1.toNat) (fun st => st.1.toNat ≤ bst.top.toNat ∧ W.Step bst.s st.2)
               (fun st => W.Inv st.2 extB) Floop (fun _L hL => hL (bst.top, bst.s) mB
-                ⟨Nat.le_refl _, W.step_refl bst.s⟩ (by dsimp only [Floop, extB, ws]; sep_ac hmB))
+                ⟨Nat.le_refl _, W.step_refl bst.s⟩ (by dsimp only [Floop, extB, ws]; fperm hmB))
               fun _L ⟨top, s⟩ m1 ⟨htopLe, hst⟩ hm1 ih => ?_
             dsimp only [Blocks.get] at htopLe hst hm1 ⊢; by_cases htop0 : top = 0#64
-            · subst htop0; t_wp_unfold; exact ⟨fun h => absurd h (by decide), fun _ =>
-                hJFin (0#64, 0#64, s) m1 ⟨hst, by dsimp only [Floop] at hm1; sep_ac hm1,
-                  Or.inl rfl⟩⟩
+            · subst htop0; exact wp_ugt_f (by decide) (hJFin (0#64, 0#64, s) m1
+                ⟨hst, by dsimp only [Floop] at hm1; fperm hm1, Or.inl rfl⟩)
             · have htopPos := bv64_pos_of_ne_zero htop0
               have hgt : (0 : BitVec 64).ult top = true := bv64_ult_t htopPos
               have hsub := bv64_sub1_toNat htopPos
@@ -1737,9 +1740,9 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
                   ← absFramesWords_getElem bst.frames _ r hkFr hr]
                 exact loadVal_bytes64_word (F := W.Inv st' extB ⋆ bst.cb.mem ⋆ Frame)
                   (by rw [absFramesWords_length]; omega)
-                  hfit (by dsimp only [Floop] at hm'; sep_ac hm')
-              t_wp_unfold; refine ⟨fun _ => ⟨_, hldSlot 2 (by omega) hm1, ?_⟩,
-                fun h => absurd (hgt.symm.trans h) (by decide)⟩
+                  hfit (by dsimp only [Floop] at hm'; fperm hm')
+              refine wp_ugt_t hgt (wp_sub (wp_mul (wp_load_slot (hldSlot 2 (by omega) hm1) ?_)))
+              dsimp only [Arg.val]
               rw [show (top - 1 : BitVec 64) = BitVec.ofNat 64 (top - 1#64).toNat from htopEqBv]
               refine hdecIf (slot := 3) hst hm1
                 ⟨_, by rw [← htopEqBv]; exact hldSlot 3 (by omega) hm1,
@@ -1751,8 +1754,7 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
                       ⟨by dsimp only; omega, hst2⟩ hm3
         · intro B L st mL hB ih hInvL hmL
           dsimp only [Blocks.get, AbsLoopSt.proj] at hmL ⊢; by_cases hoom0 : st.oom = 0#32
-          · t_wp_unfold; refine ⟨fun _ => wp_join_group L (fun _ _ _ h => h) fun JLoop hJLoop => ?_,
-              fun h => absurd hoom0 h⟩
+          · refine wp_eq_t hoom0 (wp_join_group L (fun _ _ _ h => h) fun JLoop hJLoop => ?_)
             by_cases hhr0 : st.hasRes = 0#32
             · have ⟨hstL, hextL, hcbWfL, hstk0L, hcapPosL, hcapLeL, htopEqL, htopLeL, hcapBytesL,
                 hcapLtL, hfitL, htotLenL, hchainL, hresOkL⟩ := hInvL
@@ -1764,9 +1766,9 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
               let ext := absExt ext0 craw crawCap st.stk st.stkCap st.cb
               let bStk := bytes st.stk (bytes64 (absFramesWords st.frames) ++ st.tail)
               let Fstk := bStk ⋆ st.cb.mem ⋆ Frame
-              t_wp_unfold; refine ⟨fun _ => wp_join_group (fun p m' => JLoop (p.1, p.2.1, p.2.2.1,
+              refine wp_eq_t hhr0 (wp_join_group (fun p m' => JLoop (p.1, p.2.1, p.2.2.1,
                 p.2.2.2.1, st.off, p.2.2.2.2.1, p.2.2.2.2.2.1, p.2.2.2.2.2.2.1, ()) m')
-                (fun _ _ _ h => h) fun JDesc hJDesc => ?_, fun h => absurd hhr0 h⟩
+                (fun _ _ _ h => h) fun JDesc hJDesc => ?_)
               have hStepRes : ∀ r s' m', W.Step st.s s' → (W.Inv s' ext ⋆ Fstk) m' →
                   W.RealE s' (st.curE.abstractPure st.curOff substExprs) r →
                   JDesc (st.cap, st.stk, st.top, st.cur, 1#32, r, st.oom, ()) m' := by
@@ -1778,14 +1780,14 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
                     hcbWfL, hstk0L, hcapPosL, hcapLeL, htopEqL, htopLeL, hcapBytesL, hcapLtL,
                     hfitL, htotLenL, absChainFrom_mono hst' hchainL, fun _ => by
                       dsimp only; rw [ite_eq_right (by decide)]; exact hre⟩
-                  (by dsimp only [AbsLoopMem, ext, Fstk, bStk] at hm' ⊢; sep_ac hm')))
+                  (by dsimp only [AbsLoopMem, ext, Fstk, bStk] at hm' ⊢; fperm hm')))
               refine wp_join_state0 (α := Unit) (fun _ m' => m' = mL ∧
                   (st.curE.structHasFVar = true ∨ st.curE.structHasExprMVar = true))
                 (fun _J _ m' ⟨hmEq, hhasVar⟩ => ?_)
                 (fun JNoSc hJNoSc => abs_has_var_wp W E hHasFVar hHasEMVar hcurReal (F := Fstk)
-                  (by dsimp only [Fstk, bStk]; sep_ac hmL)
+                  (by dsimp only [Fstk, bStk]; fperm hmL)
                   (fun hfvF hmvF => wp_call' hInc (W.inc_ok (W.valid_of_realE hcurReal)
-                    (F := Fstk) (by dsimp only [Fstk, bStk]; sep_ac hmL) fun s' m' hst' hm' =>
+                    (F := Fstk) (by dsimp only [Fstk, bStk]; fperm hmL) fun s' m' hst' hm' =>
                       hStepRes st.cur s' m' hst' (by dsimp only [ext]; exact hm')
                         (by rw [abstractPure_shortCircuit st.curE st.curOff _ (Or.inl ⟨hfvF, hmvF⟩)]
                             exact W.realE_mono hst' hcurReal)))
@@ -1796,22 +1798,21 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
                   (hit ≠ 0#64 ∧ W.RealE st.s (st.curE.abstractPure st.curOff substExprs) hit)))
                 (fun _J hit m'' ⟨hmEq2, hhit⟩ => ?_)
                 (fun JHit hJHit => wp_call' hUnshared (E.expr_is_unshared_ok hcurReal (F := Fstk)
-                  (by dsimp only [Fstk, bStk]; sep_ac hmL) fun b hb => by
-                    rcases hb with rfl | rfl <;> t_wp_unfold
-                    · refine ⟨fun _ => wp_call' hRepLookup (lkRepCacheBuf_lookup W hcbWfL hcurReal
-                        (F := bStk ⋆ Frame) (by dsimp only [bStk]; sep_ac hmL) fun r hr => ?_),
-                        fun h => absurd rfl h⟩
+                  (by dsimp only [Fstk, bStk]; fperm hmL) fun b hb => by
+                    rcases hb with rfl | rfl
+                    · refine wp_eq_t rfl ?_; rw [wp_let_trunc_eq]
+                      refine wp_call' hRepLookup (lkRepCacheBuf_lookup W hcbWfL hcurReal
+                        (F := bStk ⋆ Frame) (by dsimp only [bStk]; fperm hmL) fun r hr => ?_)
                       dsimp only [Arg.val] at hr
                       rw [show (st.off.setWidth 32).toNat = st.curOff by
                         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hoff32, hoffEq]] at hr
                       exact hJHit r m' ⟨rfl, hr⟩
-                    · exact ⟨fun h => absurd h (by decide),
-                        fun _ => hJHit 0#64 m' ⟨rfl, Or.inl rfl⟩⟩))
+                    · exact wp_eq_f (by decide) (hJHit 0#64 m' ⟨rfl, Or.inl rfl⟩)))
               subst hmEq2
               refine wp_join_group JDesc (fun _ _ _ h => h) fun JPostHit hJPostHit => ?_
               rcases hhit with rfl | ⟨hhitNe, hhitReal⟩
-              · t_wp_unfold; refine ⟨fun h => absurd rfl h, fun _ => wp_call' hTag
-                  (E.expr_tag_ok hcurReal (F := Fstk) (by dsimp only [Fstk, bStk]; sep_ac hmL) ?_)⟩
+              · refine wp_ne_f rfl (wp_call' hTag
+                  (E.expr_tag_ok hcurReal (F := Fstk) (by dsimp only [Fstk, bStk]; fperm hmL) ?_))
                 refine wp_join_group JPostHit (fun _ _ _ h => h) fun JPostLeaf hJPostLeaf => ?_
                 refine wp_join_state0 (α := LkName)
                   (fun nm m3 => m3 = m'' ∧ ((st.curE = .fvar nm ∧ lkExprTag st.curE = 1#32) ∨
@@ -1821,10 +1822,10 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
                     let Fscan := region (craw + 408#64) (crawCap - 408) ⋆ F ⋆ bStk ⋆ st.cb.mem
                     exact abs_descent_leaf_wp hE W E (F := Fscan) hsubNe hnLen hleaf hcurReal
                       (lkExprListReal_mono hstL hsubR)
-                      (by dsimp only [Fscan, bStk, Frame] at hmL ⊢; sep_ac hmL)
+                      (by dsimp only [Fscan, bStk, Frame] at hmL ⊢; fperm hmL)
                       (fun r s' m4 hst' hm4 hre => hJPostLeaf _ _ (hJPostHit _ _
                         (hStepRes r s' m4 hst'
-                          (by dsimp only [ext, Fstk, Fscan, Frame] at hm4 ⊢; sep_ac hm4)
+                          (by dsimp only [ext, Fstk, Fscan, Frame] at hm4 ⊢; fperm hm4)
                           (hoffEq ▸ hre))))
                       (fun r s' m4 hst' hm4 => hJPostLeaf _ _ (hJPostHit _ _ (hJDesc _ _ (hJLoop _ _
                         (ih { st with s := s', oom := 1#32, res := r } m4
@@ -1836,31 +1837,28 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
                             absChainFrom_mono hst' hchainL,
                             fun h => by dsimp only at h; exact absurd h (by decide)⟩
                           (by dsimp only [AbsLoopMem, Fscan, bStk, Frame] at hm4 ⊢
-                              sep_ac hm4))))))) (fun JLeaf hJLeaf => ?_)
+                              fperm hm4))))))) (fun JLeaf hJLeaf => ?_)
                 by_cases ht1 : lkExprTag st.curE = 1#32
                 · cases hcurE : st.curE <;> simp only [hcurE, lkExprTag] at ht1
                   all_goals try (exact absurd ht1 (by decide))
-                  dsimp only [lkExprTag]; t_wp_unfold
-                  exact ⟨fun _ => hJLeaf _ m'' ⟨rfl, Or.inl ⟨hcurE, by rw [hcurE]; rfl⟩⟩,
-                    fun h => absurd rfl h⟩
+                  dsimp only [lkExprTag]
+                  exact wp_eq_t rfl (hJLeaf _ m'' ⟨rfl, Or.inl ⟨hcurE, by rw [hcurE]; rfl⟩⟩)
                 · by_cases ht2 : lkExprTag st.curE = 2#32
                   · cases hcurE : st.curE <;> simp only [hcurE, lkExprTag] at ht2
                     all_goals try (exact absurd ht2 (by decide))
-                    dsimp only [lkExprTag]; t_wp_unfold
-                    exact ⟨fun h => absurd h (by decide), fun _ =>
-                      ⟨fun _ => hJLeaf _ m'' ⟨rfl, Or.inr ⟨hcurE, by rw [hcurE]; rfl⟩⟩,
-                        fun h => absurd rfl h⟩⟩
-                  · t_wp_unfold; exact ⟨fun h => absurd h ht1, fun _ => ⟨fun h => absurd h ht2,
-                      fun _ => abs_descent_compound_wp hE W E (F := Frame) hInvL hoom0 hhr0 hhasVar
-                        ht1 ht2 (by dsimp only [AbsLoopMem]; sep_ac hmL) ih
-                        (fun p m h => hJPostLeaf _ _ (hJPostHit _ _ (hJDesc _ _ (hJLoop _ _ h))))⟩⟩
-              · t_wp_unfold; exact ⟨fun _ => wp_call' hInc (W.inc_ok (W.valid_of_realE hhitReal)
-                  (F := Fstk) (by dsimp only [Fstk, bStk]; sep_ac hmL) fun s' m' hst' hm' =>
+                    dsimp only [lkExprTag]
+                    exact wp_eq_f (by decide)
+                      (wp_eq_t rfl (hJLeaf _ m'' ⟨rfl, Or.inr ⟨hcurE, by rw [hcurE]; rfl⟩⟩))
+                  · exact wp_eq_f ht1 (wp_eq_f ht2 (abs_descent_compound_wp hE W E (F := Frame)
+                      hInvL hoom0 hhr0 hhasVar ht1 ht2 (by dsimp only [AbsLoopMem]; fperm hmL) ih
+                      (fun p m h => hJPostLeaf _ _ (hJPostHit _ _ (hJDesc _ _ (hJLoop _ _ h))))))
+              · exact wp_ne_t hhitNe (wp_call' hInc (W.inc_ok (W.valid_of_realE hhitReal)
+                  (F := Fstk) (by dsimp only [Fstk, bStk]; fperm hmL) fun s' m' hst' hm' =>
                   hJPostHit _ _ (hStepRes hit s' m' hst' (by dsimp only [ext]; exact hm')
-                    (W.realE_mono hst' hhitReal))), fun h => absurd h hhitNe⟩
-            · t_wp_unfold; refine ⟨fun h => absurd h hhr0, fun _ => ?_⟩
+                    (W.realE_mono hst' hhitReal))))
+            · refine wp_eq_f hhr0 ?_
               by_cases htop0 : st.top = 0#64
-              · exact ⟨fun _ => hB st mL ⟨hInvL, Or.inr ⟨hhr0, htop0⟩⟩ hmL, fun h => absurd htop0 h⟩
+              · exact wp_eq_t htop0 (hB st mL ⟨hInvL, Or.inr ⟨hhr0, htop0⟩⟩ hmL)
               · have ⟨_, _, _, _, _, hcapLeL, htopEqL, htopLeL, _, hcapLtL, _, htotLenL, _, _⟩ :=
                   hInvL
                 have htopPos := bv64_pos_of_ne_zero htop0
@@ -1869,15 +1867,15 @@ theorem lk_expr_abstract_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0Mhe
                 obtain ⟨_, _, _, _, hldSlot⟩ := abs_top_frame_loads hfrEq htopEqL htopLeL hcapLeL
                   hcapLtL htotLenL htop0
                   (F := W.Inv st.s (absExt ext0 craw crawCap st.stk st.stkCap st.cb) ⋆
-                    st.cb.mem ⋆ Frame) (by dsimp only [AbsLoopMem] at hmL; sep_ac hmL)
+                    st.cb.mem ⋆ Frame) (by dsimp only [AbsLoopMem] at hmL; fperm hmL)
                 have hld0 : loadVal mL i64 (st.stk + (st.top - 1) * 5 * 8) = some fr.origPtr := by
                   have h := hldSlot 0 (by omega)
                   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at h; exact h
-                exact ⟨fun h => absurd h htop0, fun _ => ⟨_, hld0, _, hldSlot 1 (by omega), _,
-                  hldSlot 2 (by omega), abs_ascent_wp hE W E (F := Frame) hsubNe hInvL hoom0 hhr0
-                    htop0 hfrEq hmL ih hJLoop⟩⟩
-          · t_wp_unfold
-            exact ⟨fun h => absurd h hoom0, fun _ => hB st mL ⟨hInvL, Or.inl hoom0⟩ hmL⟩
+                exact wp_eq_f htop0 (wp_sub (wp_mul (wp_mul (wp_add ⟨_, hld0,
+                  wp_load_slot (hldSlot 1 (by omega)) (wp_load_slot (hldSlot 2 (by omega))
+                    (abs_ascent_wp hE W E (F := Frame) hsubNe hInvL hoom0 hhr0
+                      htop0 hfrEq hmL ih hJLoop))⟩))))
+          · exact wp_eq_f hoom0 (hB st mL ⟨hInvL, Or.inl hoom0⟩ hmL)
 /-! ## 5. Wrapper WP Proofs (`abstract1`, `abstract_range`, `abstract_array`) -/
 theorem lk_expr_abstract1_wp (Γ : Env)
     (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
@@ -1900,19 +1898,19 @@ theorem lk_expr_abstract1_wp (Γ : Env)
         · exact hQ0 e s1 m1 hst hm1 (Or.inr ⟨hr0, hre⟩))) (fun _ => hJAlloc () m0 rfl))
   subst hmEq; refine wp_call' hMalloc (W.malloc_ok hm0 ?_)
   rintro raw m1 (⟨rfl, hm1⟩ | ⟨cap, hraw0, hcapLe, hcapLt64, _, hrawNone, hm1⟩)
-  · t_wp_unfold; exact ⟨fun _ => hQ0 0#64 s0 m1 (W.step_refl s0) hm1 (Or.inl rfl),
-      fun h => absurd rfl h⟩
+  · exact wp_eq_t rfl (hQ0 0#64 s0 m1 (W.step_refl s0) hm1 (Or.inl rfl))
   · have hcap8 : 8 ≤ cap := hcapLe
     have hsp := region_split_k (p := raw) hcap8 (by omega); rw [hsp] at hm1
     obtain ⟨v0, hv0⟩ := sep_ex_l.mp (sep_mono (fun _ h => region_to_cell_bits (b := 8) h)
-      (by sep_ac hm1 : (region raw 8 ⋆ (W.Inv s0 (AllocMap.insert ext0 raw cap) ⋆
+      (by fperm hm1 : (region raw 8 ⋆ (W.Inv s0 (AllocMap.insert ext0 raw cap) ⋆
         region (raw + 8#64) (cap - 8) ⋆ F)) m1))
-    t_wp_unfold; refine ⟨fun h => absurd h hraw0, fun _ => ?_⟩
+    refine wp_eq_f hraw0 (wp_mul (wp_add ?_))
+    rw [wp_store]; dsimp only [Arg.val]
     rw [show raw + (0 : BitVec 64) * 8 = raw by change raw + 0#64 = raw; rw [BitVec.add_zero]]
     obtain ⟨hok, hm2⟩ := store_cell64 fv hv0; refine ⟨hok, wp_call' hAbs ?_⟩
     have hm2_arr : (W.Inv s0 (AllocMap.insert ext0 raw cap) ⋆ array64 raw [fv] ⋆
         (region (raw + 8#64) (cap - 8) ⋆ F)) (storeMem m1 i64 raw fv) := by
-      rw [show array64 raw [fv] = cell64 raw fv by simp [array64, sep_emp]]; sep_ac hm2
+      rw [show array64 raw [fv] = cell64 raw fv by simp [array64, sep_emp]]; fperm hm2
     dsimp only [vals, Arg.val, lkExprAbstractSpec]
     refine ⟨σ, W, E, s0, AllocMap.insert ext0 raw cap, e0, [fvExpr], [fv],
       region (raw + 8#64) (cap - 8) ⋆ F, he0, ⟨hfv0, trivial⟩, rfl, hm2_arr,
@@ -1920,7 +1918,7 @@ theorem lk_expr_abstract1_wp (Γ : Env)
     have hm3_reg : (W.Inv s1 (AllocMap.insert ext0 raw cap) ⋆ region raw cap ⋆ F) m3 := by
       rw [show array64 raw [fv] = bytes raw (Int.toBytes 8 fv.toInt) by
         simp [array64, sep_emp, ProofsCoreAlgLevel.cell64_eq_bytes]] at hm3
-      have h3r := bytes_to_region_sep (Int.toBytes_length 8 fv.toInt) hm3; rw [hsp]; sep_ac h3r
+      have h3r := bytes_to_region_sep (Int.toBytes_length 8 fv.toInt) hm3; rw [hsp]; fperm h3r
     refine wp_call' hFree (W.free_ok hraw0 (by simp [AllocMap.insert]) hm3_reg fun m4 hm4 => ?_)
     rw [allocMap_erase_insert_none hrawNone] at hm4; exact hQ0 r s1 m4 hst1 hm4 hr
 
@@ -1938,7 +1936,7 @@ theorem lk_expr_abstract_range_wp (Γ : Env) (hArrSz : Γ.Has "lk_array_size" lk
     exact Nat.le_refl _
   refine wp_call' hArrSz ?_; dsimp only [vals, Arg.val, lkArraySizeSpec]
   refine ⟨BitVec.ofNat 64 substExprs.length,
-    W.Inv s0 ext0 ⋆ array64 (substArr + 24#64) substPtrs ⋆ F, by sep_ac hm0, ?_⟩
+    W.Inv s0 ext0 ⋆ array64 (substArr + 24#64) substPtrs ⋆ F, by fperm hm0, ?_⟩
   refine wp_join_state1 (t := i64) (α := BitVec 64) id (fun cntBv m' => m' = m0 ∧ cntBv.toNat = cnt)
     (fun _J cntBv m' ⟨hmEq, hcntEq⟩ => by
       subst hmEq; have hspArr := array64_split_k (substArr + 24#64) substPtrs cnt (by omega)
@@ -1946,7 +1944,7 @@ theorem lk_expr_abstract_range_wp (Γ : Env) (hArrSz : Γ.Has "lk_array_size" lk
           (cell64 (substArr + 8#64) (BitVec.ofNat 64 substExprs.length) ⋆
            array64 (substArr + 24#64 + BitVec.ofNat 64 (8 * cnt))
              (substPtrs.drop cnt) ⋆ F)) m' := by rw [hspArr] at hm0; framecalc using hm0
-      t_wp_unfold; refine wp_call' hAbs ?_; dsimp only [vals, Arg.val, lkExprAbstractSpec]
+      refine wp_add (wp_call' hAbs ?_); dsimp only [vals, Arg.val, lkExprAbstractSpec]
       have h24 : substArr + (24 : BitVec 64) = substArr + 24#64 := rfl
       refine ⟨σ, W, E, s0, ext0, e0, substExprs.take cnt, substPtrs.take cnt,
         cell64 (substArr + 8#64) (BitVec.ofNat 64 substExprs.length) ⋆
@@ -1960,23 +1958,25 @@ theorem lk_expr_abstract_range_wp (Γ : Env) (hArrSz : Γ.Has "lk_array_size" lk
   by_cases hsc : isTaggedScalar nNat = true
   · have handNe : (nNat &&& 1#64) ≠ 0#64 := fun h => by
       have hf := (isTaggedScalar_false_iff_and1_eq nNat).mpr h; rw [hf] at hsc; cases hsc
-    t_wp_unfold; refine ⟨fun _ => wp_join_group JCall (fun _ _ _ h => h) fun JCl hJCl => ?_,
-      fun h => absurd h handNe⟩
+    rw [wp_let_and_eq]; dsimp only [Arg.val, lift2]; refine wp_ne_t handNe ?_
+    rw [wp_let_lshr_eq]; dsimp only [Arg.val, lift2]
+    refine wp_join_group JCall (fun _ _ _ h => h) fun JCl hJCl => ?_
     have hunb : nNat >>> (1 : BitVec 64) = lkUnbox nNat := rfl
     by_cases hlt : (lkUnbox nNat).toNat < substExprs.length
     · have hult : (nNat >>> (1 : BitVec 64)).ult (BitVec.ofNat 64 substExprs.length) = true :=
         bv64_ult_t (by rw [hunb, hszToNat]; exact hlt)
-      t_wp_unfold; exact ⟨fun _ => hJCl _ _ (hJCall (nNat >>> (1 : BitVec 64)) m0
-          ⟨rfl, by dsimp only [cnt]; rw [ite_eq_left hsc, hunb]; unfold Nat.min; omega⟩),
-        fun h => absurd (hult.symm.trans h) (by decide)⟩
+      exact wp_cmp_t (by rw [evalBits_ult_eq]; exact hult) (hJCl _ _
+        (hJCall (nNat >>> (1 : BitVec 64)) m0
+          ⟨rfl, by dsimp only [cnt]; rw [ite_eq_left hsc, hunb]; unfold Nat.min; omega⟩))
     · have hult : (nNat >>> (1 : BitVec 64)).ult (BitVec.ofNat 64 substExprs.length) = false :=
         bv64_ult_f (by rw [hunb, hszToNat]; exact hlt)
-      t_wp_unfold; exact ⟨fun h => absurd (hult.symm.trans h) (by decide),
-        fun _ => hJCl _ _ (hJCall (BitVec.ofNat 64 substExprs.length) m0
-          ⟨rfl, by dsimp only [cnt]; rw [ite_eq_left hsc, hszToNat]; unfold Nat.min; omega⟩)⟩
+      exact wp_cmp_f (by rw [evalBits_ult_eq]; exact hult) (hJCl _ _
+        (hJCall (BitVec.ofNat 64 substExprs.length) m0
+          ⟨rfl, by dsimp only [cnt]; rw [ite_eq_left hsc, hszToNat]; unfold Nat.min; omega⟩))
   · have hand0 := (isTaggedScalar_false_iff_and1_eq nNat).mp (Bool.eq_false_iff.mpr hsc)
-    t_wp_unfold; exact ⟨fun h => absurd hand0 h, fun _ => hJCall (BitVec.ofNat 64 substExprs.length)
-      m0 ⟨rfl, by dsimp only [cnt]; rw [ite_eq_right hsc, hszToNat]⟩⟩
+    rw [wp_let_and_eq]; dsimp only [Arg.val, lift2]
+    exact wp_ne_f hand0 (hJCall (BitVec.ofNat 64 substExprs.length)
+      m0 ⟨rfl, by dsimp only [cnt]; rw [ite_eq_right hsc, hszToNat]⟩)
 
 theorem lk_expr_abstract_array_wp (Γ : Env) (hArrSz : Γ.Has "lk_array_size" lkArraySizeSpec)
     (hAbs : Γ.Has "lk_expr_abstract" lkExprAbstractSpec) : ∀ xs m Q X, lkExprAbstractArraySpec xs m
@@ -1986,12 +1986,12 @@ theorem lk_expr_abstract_array_wp (Γ : Env) (hArrSz : Γ.Has "lk_array_size" lk
   unfold Func.wp lk_expr_abstract_array_body
   refine wp_call' hArrSz ?_; dsimp only [vals, Arg.val, lkArraySizeSpec]
   refine ⟨BitVec.ofNat 64 substExprs.length,
-    W.Inv s0 ext0 ⋆ array64 (substArr + 24#64) substPtrs ⋆ F, by sep_ac hm0, ?_⟩
-  t_wp_unfold; refine wp_call' hAbs ?_; dsimp only [vals, Arg.val, lkExprAbstractSpec]
+    W.Inv s0 ext0 ⋆ array64 (substArr + 24#64) substPtrs ⋆ F, by fperm hm0, ?_⟩
+  refine wp_add (wp_call' hAbs ?_); dsimp only [vals, Arg.val, lkExprAbstractSpec]
   exact ⟨σ, W, E, s0, ext0, e0, substExprs, substPtrs,
     cell64 (substArr + 8#64) (BitVec.ofNat 64 substExprs.length) ⋆ F, he0, hsubR,
-    by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlenLt], by sep_ac hm0,
-    fun r s1 m1 hst1 hm1 hr => hQ0 r s1 m1 hst1 (by sep_ac hm1) hr⟩
+    by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlenLt], by fperm hm0,
+    fun r s1 m1 hst1 hm1 hr => hQ0 r s1 m1 hst1 (by fperm hm1) hr⟩
 
 end
 

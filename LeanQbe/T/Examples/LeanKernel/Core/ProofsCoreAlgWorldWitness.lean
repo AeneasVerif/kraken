@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName2
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprEq2Base
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc
 import Kraken.Separation
 
 /-!
@@ -150,9 +151,9 @@ theorem bytesRep_hdr_persist_step {p : BitVec 64} {hdr : LeanObjHdr} {R Rest : M
   have hm1 : (LeanObjHdr.bytesRep.atPtr p hdr ⋆ (Eq mr ⋆ Rest)) m := by
     have h2 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ Eq mr) ⋆ Rest) m :=
       sep_mono (fun _ hx => hx ▸ h1) hm
-    sep_ac h2
+    fperm h2
   refine ⟨Eq mr ⋆ Rest, hm1, fun m' hm' => ?_⟩
-  have hm2 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ Eq mr) ⋆ Rest) m' := by sep_ac hm'
+  have hm2 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ Eq mr) ⋆ Rest) m' := by fperm hm'
   refine sep_mono (P' := Eq mP) (fun x hx => ?_) hm2
   obtain ⟨mh', mr', hu', _, hmh', hmr'⟩ := sep_iff.mp hx
   subst hmr'
@@ -218,16 +219,16 @@ theorem lkPersObjAt_dec {rt p : BitVec 64} {mP : Mem 64} {Rest : Mem 64 → Prop
 private theorem lkStringFullAt_to_memAt {o : BitVec 64} {bs : List UInt8} {ulen : BitVec 64}
     {m : Mem 64} (h : lkStringFullAt o bs ulen m) : lkStringMemAt o bs m :=
   let ⟨hl, F, hm⟩ := h
-  ⟨hl, cell64 (o + 24#64) ulen ⋆ F, by sep_ac hm⟩
+  ⟨hl, cell64 (o + 24#64) ulen ⋆ F, by fperm hm⟩
 
 private theorem lkStringFullAt_lift_m {o : BitVec 64} {bs : List UInt8} {ulen : BitVec 64}
     {F : Mem 64 → Prop} {mR m' : Mem 64} (hF : (F ⋆ Eq mR) m')
     (h : lkStringFullAt o bs ulen mR) : lkStringFullAt o bs ulen m' := by
   rcases h with ⟨hl, Fs, hm⟩
   have hm1 : ((cell64 (o + 8#64) (BitVec.ofNat 64 (bs.length + 1)) ⋆
-      cell64 (o + 24#64) ulen ⋆ bytes (o + 32#64) bs) ⋆ Fs) mR := by sep_ac hm
+      cell64 (o + 24#64) ulen ⋆ bytes (o + 32#64) bs) ⋆ Fs) mR := by fperm hm
   have hm2 := sep_eq_lift hm1 hF
-  exact ⟨hl, Fs ⋆ F, by sep_ac hm2⟩
+  exact ⟨hl, Fs ⋆ F, by fperm hm2⟩
 
 private theorem lkNameNumHashPartAt_lift_m {o nh : BitVec 64} {F : Mem 64 → Prop}
     {mR m' : Mem 64} (hF : (F ⋆ Eq mR) m') (h : lkNameNumHashPartAt o nh mR) :
@@ -241,9 +242,9 @@ private theorem lkNameNumHashPartAt_lift_m {o nh : BitVec 64} {F : Mem 64 → Pr
     by_cases h1 : msz = 1#32
     · rw [ite_eq_left h1] at hbr ⊢
       have hm1 : ((cell (t := i32) (o + 12#64) msz ⋆ cell64 (o + 16#64) md ⋆ cell64 md nh) ⋆
-          Fm) mR := by sep_ac hbr
+          Fm) mR := by fperm hbr
       have hm2 := sep_eq_lift hm1 hF
-      sep_ac hm2
+      fperm hm2
     · rw [ite_eq_right h1] at hbr ⊢
       exact ⟨sep_eq_lift hbr.1 hF, hbr.2⟩
 
@@ -262,11 +263,11 @@ theorem lkPersNameAt_pers {NatAt : BitVec 64 → Nat → Prop} {mP : Mem 64}
   | str _ _ =>
     rcases h with ⟨_, _, hdr, pp, sp, _, R, _, hrc, hm, _, _, _⟩
     exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) pp ⋆ cell64 (p + 16#64) sp ⋆
-      cell64 (p + 24#64) _ ⋆ R, hrc, by sep_ac hm⟩)
+      cell64 (p + 24#64) _ ⋆ R, hrc, by fperm hm⟩)
   | num _ _ =>
     rcases h with ⟨_, _, hdr, pp, kp, _, R, _, hrc, hm, _, _, _, _⟩
     exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) pp ⋆ cell64 (p + 16#64) kp ⋆
-      cell64 (p + 24#64) _ ⋆ R, hrc, by sep_ac hm⟩)
+      cell64 (p + 24#64) _ ⋆ R, hrc, by fperm hm⟩)
 
 /-- Persistent explicit `LkLevel` realization in `mP` (`.zero` / `.succ` chains with `m_rc = 0`). -/
 @[expose] def lkPersExpLevelAt (mP : Mem 64) : LkLevel → BitVec 64 → Prop
@@ -299,7 +300,7 @@ theorem lkPersExpLevelAt_pers {mP : Mem 64} {u : LkLevel} {p : BitVec 64}
   | zero => subst h; exact Or.inr (Or.inl (by decide))
   | succ _ =>
     rcases h with ⟨_, _, hdr, up, R, _, _, hrc, hm, _⟩
-    exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) up ⋆ cell64 (p + 16#64) _ ⋆ R, hrc, by sep_ac hm⟩)
+    exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) up ⋆ cell64 (p + 16#64) _ ⋆ R, hrc, by fperm hm⟩)
   | max _ _ | imax _ _ | param _ | mvar _ => exact h.elim
 
 theorem lkPersExpLevelAt_getLevelOffset_zero {mP : Mem 64} :
@@ -333,7 +334,7 @@ theorem lkPersListAt_pers {α : Type} {Elem : α → BitVec 64 → Prop} {mP : M
   | nil => subst h; exact Or.inr (Or.inl (by decide))
   | cons _ _ =>
     rcases h with ⟨_, hdr, hp, tp, R, _, hrc, hm, _, _⟩
-    exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) hp ⋆ cell64 (p + 16#64) tp ⋆ R, hrc, by sep_ac hm⟩)
+    exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) hp ⋆ cell64 (p + 16#64) tp ⋆ R, hrc, by fperm hm⟩)
 
 /-- Persistent `LkExpr` realization in `mP` (`m_rc = 0` on every node). -/
 @[expose] def lkPersExprAt (NatAt : BitVec 64 → Nat → Prop)
@@ -456,24 +457,24 @@ theorem lkPersExprAt_pers {NatAt : BitVec 64 → Nat → Prop}
   cases e with
   | bvar _ =>
     rcases h with ⟨_, _, _, hdr, ip, R, _, _, hrc, hm, _⟩
-    exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) ip ⋆ cell64 (p + 16#64) _ ⋆ R, hrc, by sep_ac hm⟩)
+    exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) ip ⋆ cell64 (p + 16#64) _ ⋆ R, hrc, by fperm hm⟩)
   | fvar _ | mvar _ | sort _ | lit _ =>
     rcases h with ⟨_, _, hdr, x, R, _, _, hrc, hm, _⟩
-    exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) _ ⋆ R, hrc, by sep_ac hm⟩)
+    exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) _ ⋆ R, hrc, by fperm hm⟩)
   | const _ _ | app _ _ =>
     rcases h with ⟨_, _, hdr, x, y, R, _, _, hrc, hm, _⟩
     exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) y ⋆
-      cell64 (p + 24#64) _ ⋆ R, hrc, by sep_ac hm⟩)
+      cell64 (p + 24#64) _ ⋆ R, hrc, by fperm hm⟩)
   | lam _ _ _ bi | forallE _ _ _ bi =>
     rcases h with ⟨_, _, hdr, x, y, z, R, _, _, hrc, hm, _⟩
     exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) y ⋆
       cell64 (p + 24#64) z ⋆ cell64 (p + 32#64) _ ⋆ cell (t := i8) (p + 40#64) bi.toU8 ⋆ R,
-      hrc, by sep_ac hm⟩)
+      hrc, by fperm hm⟩)
   | letE _ _ _ _ nd =>
     rcases h with ⟨_, _, hdr, x, y, z, w, R, _, _, hrc, hm, _⟩
     exact Or.inr (Or.inr ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) y ⋆
       cell64 (p + 24#64) z ⋆ cell64 (p + 32#64) w ⋆ cell64 (p + 40#64) _ ⋆
-      cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R, hrc, by sep_ac hm⟩)
+      cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R, hrc, by fperm hm⟩)
   | mdata _ _ | proj _ _ _ => exact h.elim
 
 /-! ## 3. Concrete Finite-`Mem 64` Inhabitants (`LkBaseWorld`, `Level`/`Expr`/`Name` Ops) -/
@@ -513,17 +514,17 @@ and `MultiHeapInv rt [] AllocMap.empty` (initialized by `lk_rt_init`). -/
     intro s ext sz F m Q X hm hQ
     obtain ⟨m1, m2, hu, hd, ⟨rfl, rm, hm1⟩, hm2⟩ := sep_iff.mp hm
     have hm' : (MultiHeapInv rt [] AllocMap.empty ⋆ (lkRtMetaMem rt rm ⋆ Eq mP ⋆ F)) m := by
-      have hc := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩; sep_ac hc
+      have hc := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩; fperm hc
     dsimp only [c0MheapMallocSpec]
     refine ⟨[], AllocMap.empty, lkRtMetaMem rt rm ⋆ Eq mP ⋆ F, hm', fun p m' hres => ?_⟩
     rcases hres with ⟨rfl, _, hm'⟩ | ⟨regs', cap, hgeom, _, _, _, _, _, _, _, _, hm'⟩
     · apply hQ 0#64 m' (Or.inl ⟨rfl, ?_⟩)
       have hsub : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP) ⋆ F) m' := by
-        sep_ac hm'
+        fperm hm'
       obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp hsub
       exact sep_iff.mpr ⟨ma, mb, hua, hda, ⟨rfl, rm, hma⟩, hmb⟩
     · exact False.elim (multiHeapInv_nil_insert_false
-        (F := region p cap ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F) hgeom (by sep_ac hm'))
+        (F := region p cap ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F) hgeom (by fperm hm'))
   realloc_ok := by
     intro s ext p oldCap bs nsz F m Q X hext _ _ hm _
     obtain ⟨_, _, _, _, hm1, _⟩ := sep_iff.mp hm
@@ -538,20 +539,20 @@ and `MultiHeapInv rt [] AllocMap.empty` (initialized by `lk_rt_init`). -/
     intro s ext p F m Q X hval hm hQ
     obtain ⟨m1, m2, hu, hd, ⟨rfl, rm, hm1⟩, hm2⟩ := sep_iff.mp hm
     have hm' : (Eq mP ⋆ (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F)) m := by
-      have hc := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩; sep_ac hc
+      have hc := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩; fperm hc
     exact lkPersObjAt_inc hval hm' fun m' hm1' => by
       have hsub : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP) ⋆ F) m' := by
-        sep_ac hm1'
+        fperm hm1'
       obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp hsub
       exact hQ () m' trivial (sep_iff.mpr ⟨ma, mb, hua, hda, ⟨rfl, rm, hma⟩, hmb⟩)
   dec_ok := by
     intro s ext p F m Q X hval hm hQ
     obtain ⟨m1, m2, hu, hd, ⟨rfl, rm, hm1⟩, hm2⟩ := sep_iff.mp hm
     have hm' : (Eq mP ⋆ (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F)) m := by
-      have hc := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩; sep_ac hc
+      have hc := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩; fperm hc
     exact lkPersObjAt_dec hval hm' fun r m' hm1' => by
       have hsub : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP) ⋆ F) m' := by
-        sep_ac hm1'
+        fperm hm1'
       obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp hsub
       exact hQ r () m' trivial (sep_iff.mpr ⟨ma, mb, hua, hda, ⟨rfl, rm, hma⟩, hmb⟩)
 
@@ -564,7 +565,7 @@ theorem inv_unpack_eq {rt pool : BitVec 64}
     ∃ rm : LkRtMeta, ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) m := by
   obtain ⟨m1, m2, hu, hd, ⟨rfl, rm, hm1⟩, hm2⟩ := sep_iff.mp hm
   have hc := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  exact ⟨rfl, rm, by sep_ac hc⟩
+  exact ⟨rfl, rm, by fperm hc⟩
 
 theorem inv_repack_eq {rt pool : BitVec 64}
     {NatAt : BitVec 64 → Nat → Prop} {IntAt : BitVec 64 → Int → Prop} {mP : Mem 64}
@@ -572,7 +573,7 @@ theorem inv_repack_eq {rt pool : BitVec 64}
     (hm : (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F) m) :
     ((lkPersistBaseWorld rt pool NatAt IntAt mP hExprDet).Inv () AllocMap.empty ⋆ F) m := by
   have hsub : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP) ⋆ F) m := by
-    sep_ac hm
+    fperm hm
   obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp hsub
   exact sep_iff.mpr ⟨ma, mb, hua, hda, ⟨rfl, rm, hma⟩, hmb⟩
 
@@ -586,10 +587,10 @@ theorem lkPersExpLevelAt_data {mP : Mem 64} {F : Mem 64 → Prop} {m : Mem 64}
     rcases hu with ⟨hns, _, hdr, up, R, _, hoth, _, hm, _⟩
     rw [ite_eq_right (by simp [hns])]
     have hm1 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 16#64) (LkLevel.succ u').data) ⋆
-        (cell64 (p + 8#64) up ⋆ R)) mP := by sep_ac hm
+        (cell64 (p + 8#64) up ⋆ R)) mP := by fperm hm
     have hm2 := sep_eq_lift hm1 hF
     refine ⟨hdr, cell64 (p + 8#64) up ⋆ R ⋆ F, ?_⟩
-    rw [hoth, bv64_add_oth1]; sep_ac hm2
+    rw [hoth, bv64_add_oth1]; fperm hm2
   | max _ _ | imax _ _ | param _ | mvar _ => exact hu.elim
 
 theorem lkPersNameAt_hash {NatAt : BitVec 64 → Nat → Prop} {mP : Mem 64}
@@ -603,14 +604,14 @@ theorem lkPersNameAt_hash {NatAt : BitVec 64 → Nat → Prop} {mP : Mem 64}
     rw [ite_eq_right (by simp [hns])]
     have hm1 : (cell64 (p + 24#64) (LkName.str pre bs).hash ⋆
         (LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) pp ⋆
-         cell64 (p + 16#64) sp ⋆ R)) mP := by sep_ac hm
+         cell64 (p + 16#64) sp ⋆ R)) mP := by fperm hm
     exact ⟨_, sep_eq_lift hm1 hF⟩
   | num pre k =>
     rcases hn with ⟨_, hns, hdr, pp, kp, _, R, _, _, hm, _, _, _, _⟩
     rw [ite_eq_right (by simp [hns])]
     have hm1 : (cell64 (p + 24#64) (LkName.num pre k).hash ⋆
         (LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) pp ⋆
-         cell64 (p + 16#64) kp ⋆ R)) mP := by sep_ac hm
+         cell64 (p + 16#64) kp ⋆ R)) mP := by fperm hm
     exact ⟨_, sep_eq_lift hm1 hF⟩
 
 theorem lkPersLevelList_data {mP : Mem 64} {F : Mem 64 → Prop} {m : Mem 64}
@@ -621,10 +622,10 @@ theorem lkPersLevelList_data {mP : Mem 64} {F : Mem 64 → Prop} {m : Mem 64}
   | u :: us, p, ⟨hns, hdr, hp, tp, R, _, _, hm, hu, htl⟩ => by
     unfold lkLevelListMemAt
     have hm1 : ((cell64 (p + 8#64) hp ⋆ cell64 (p + 16#64) tp) ⋆
-        (LeanObjHdr.bytesRep.atPtr p hdr ⋆ R)) mP := by sep_ac hm
+        (LeanObjHdr.bytesRep.atPtr p hdr ⋆ R)) mP := by fperm hm
     have hm2 := sep_eq_lift hm1 hF
     exact ⟨hns, hp, tp, LeanObjHdr.bytesRep.atPtr p hdr ⋆ R ⋆ F,
-      by sep_ac hm2, lkPersExpLevelAt_data hF hu, lkPersLevelList_data hF htl⟩
+      by fperm hm2, lkPersExpLevelAt_data hF hu, lkPersLevelList_data hF htl⟩
 
 theorem lkPersExpr_objData {NatAt : BitVec 64 → Nat → Prop}
     {IntAt : BitVec 64 → Int → Prop} {mP : Mem 64} {F : Mem 64 → Prop} {m : Mem 64}
@@ -633,9 +634,9 @@ theorem lkPersExpr_objData {NatAt : BitVec 64 → Nat → Prop}
     ∃ hdr : LeanObjHdr, lkExprObjDataAt p hdr e.data m := by
   obtain ⟨_, hdr, R, _, hmP⟩ := lkExprMemAt_hdr_data (lkPersExprAt_to_memAt he)
   have hm1 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆
-      cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data) ⋆ R) mP := by sep_ac hmP
+      cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) e.data) ⋆ R) mP := by fperm hmP
   have hm2 := sep_eq_lift hm1 hF
-  exact ⟨hdr, R ⋆ F, by sep_ac hm2⟩
+  exact ⟨hdr, R ⋆ F, by fperm hm2⟩
 
 theorem pers_dec_mheap {rt p : BitVec 64} {rm : LkRtMeta} {mP : Mem 64}
     {F : Mem 64 → Prop} {m : Mem 64} {Q : Tup Val [i32] → Mem 64 → Prop} {X : XPost}
@@ -645,7 +646,7 @@ theorem pers_dec_mheap {rt p : BitVec 64} {rm : LkRtMeta} {mP : Mem 64}
       Q (r, ()) m') :
     lkDecCoreSpec (rt, p, ()) m Q X :=
   lkPersObjAt_dec (Rest := MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F) hp
-    (by sep_ac hm) fun r m' hm' => hQ r m' (by sep_ac hm')
+    (by fperm hm) fun r m' hm' => hQ r m' (by fperm hm')
 
 theorem pers_inc_mheap {rt p : BitVec 64} {rm : LkRtMeta} {mP : Mem 64}
     {F : Mem 64 → Prop} {m : Mem 64} {Q : Tup Val [] → Mem 64 → Prop} {X : XPost}
@@ -655,7 +656,7 @@ theorem pers_inc_mheap {rt p : BitVec 64} {rm : LkRtMeta} {mP : Mem 64}
       Q () m') :
     lkIncSpec (p, ()) m Q X :=
   lkPersObjAt_inc (Rest := MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F) hp
-    (by sep_ac hm) fun m' hm' => hQ m' (by sep_ac hm')
+    (by fperm hm) fun m' hm' => hQ m' (by fperm hm')
 
 private theorem lkListMemAt_lift_m {α : Type} {E1 E2 : BitVec 64 → α → Prop}
     {F : Mem 64 → Prop} {mR m' : Mem 64} (hF : (F ⋆ Eq mR) m')
@@ -665,9 +666,9 @@ private theorem lkListMemAt_lift_m {α : Type} {E1 E2 : BitVec 64 → α → Pro
   | _ :: _, p, ⟨hns, hdr, hp, tp, R, ht, hm, hx, htl⟩ =>
     ⟨hns, hdr, hp, tp, R ⋆ F, ht, by
       have hm1 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) hp ⋆
-        cell64 (p + 16#64) tp) ⋆ R) mR := by sep_ac hm
+        cell64 (p + 16#64) tp) ⋆ R) mR := by fperm hm
       have hm2 := sep_eq_lift hm1 hF
-      sep_ac hm2, hE _ _ hx, lkListMemAt_lift_m hF hE htl⟩
+      fperm hm2, hE _ _ hx, lkListMemAt_lift_m hF hE htl⟩
 
 /-- Concrete finite-`Mem 64` inhabitant of `LkLevelWorldOps` over `lkPersistBaseWorld`. -/
 theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
@@ -732,7 +733,7 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     rcases hu with ⟨_, _, hdr, up, R, _, _, _, hmP, hu'⟩
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 8#64) up ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        cell64 (p + 16#64) (LkLevel.succ u).data ⋆ R)) mP := by sep_ac hmP
+        cell64 (p + 16#64) (LkLevel.succ u).data ⋆ R)) mP := by fperm hmP
     exact ⟨up, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ up hu'⟩
   level_max_lhs_ok h := h.elim
   level_max_rhs_ok h := h.elim
@@ -744,14 +745,14 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     obtain ⟨_, rm, hF⟩ := inv_unpack_eq hm
     rcases hus with ⟨_, hdr, hp, tp, R, _, _, hmP, hu, _⟩
     have hm1 : (cell64 (p + 8#64) hp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        cell64 (p + 16#64) tp ⋆ R)) mP := by sep_ac hmP
+        cell64 (p + 16#64) tp ⋆ R)) mP := by fperm hmP
     exact ⟨hp, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ hp hu⟩
   list_level_tl_ok := by
     intro s ext u us p F m Q X hus hm hQ
     obtain ⟨_, rm, hF⟩ := inv_unpack_eq hm
     rcases hus with ⟨_, hdr, hp, tp, R, _, _, hmP, _, htl⟩
     have hm1 : (cell64 (p + 16#64) tp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        cell64 (p + 8#64) hp ⋆ R)) mP := by sep_ac hmP
+        cell64 (p + 8#64) hp ⋆ R)) mP := by fperm hmP
     exact ⟨tp, _, by rw [add_off1]; exact sep_eq_lift hm1 hF, hQ tp htl⟩
   list_name_hd_ok h := nomatch h.1
   list_name_tl_ok h := nomatch h.1
@@ -772,11 +773,11 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     intro s ext u v up vp F m Q X hu hv hm hQ
     obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq hm
     obtain ⟨mA, mB, huM, hdM, hA, hB⟩ := sep_iff.mp
-      (by sep_ac hF : (MultiHeapInv rt [] AllocMap.empty ⋆
+      (by fperm hF : (MultiHeapInv rt [] AllocMap.empty ⋆
         (lkRtMetaMem rt rm ⋆ F ⋆ Eq mP)) m)
     have hmR : (MultiHeapInv rt [] AllocMap.empty ⋆ Eq mB) m :=
       sep_iff.mpr ⟨mA, mB, huM, hdM, hA, rfl⟩
-    have hFB : ((lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) mB := by sep_ac hB
+    have hFB : ((lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) mB := by fperm hB
     refine ⟨NatAt, u, v, [], AllocMap.empty, mB, hmR,
       lkNatPairCompat_lift_m hFB hNatCompat,
       lkLevelMemDet_of_nat_det (lkNatPairCompat_lift_m hFB hNatCompat).2,
@@ -788,17 +789,17 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     obtain ⟨ma', mb', hu', hd', hma', hmb'⟩ := sep_iff.mp hm'
     subst hmb'
     have hfull : (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F) m' := by
-      have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hB⟩; sep_ac hc
+      have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hB⟩; fperm hc
     exact hQ res m' (inv_repack_eq hfull) hres
   level_subsumes_ok := by
     intro s ext u v up vp F m Q X hu hv hm hQ
     obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq hm
     obtain ⟨mA, mB, huM, hdM, hA, hB⟩ := sep_iff.mp
-      (by sep_ac hF : (MultiHeapInv rt [] AllocMap.empty ⋆
+      (by fperm hF : (MultiHeapInv rt [] AllocMap.empty ⋆
         (lkRtMetaMem rt rm ⋆ F ⋆ Eq mP)) m)
     have hmR : (MultiHeapInv rt [] AllocMap.empty ⋆ Eq mB) m :=
       sep_iff.mpr ⟨mA, mB, huM, hdM, hA, rfl⟩
-    have hFB : ((lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) mB := by sep_ac hB
+    have hFB : ((lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) mB := by fperm hB
     have huL := lkPersExpLevelAt_to_memAt (NatAt := NatAt) hu
     have hvL := lkPersExpLevelAt_to_memAt (NatAt := NatAt) hv
     refine ⟨NatAt, u, v, [], AllocMap.empty, mB,
@@ -812,17 +813,17 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     obtain ⟨ma', mb', hu', hd', hma', hmb'⟩ := sep_iff.mp hm'
     subst hmb'
     have hfull : (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F) m' := by
-      have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hB⟩; sep_ac hc
+      have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hB⟩; fperm hc
     exact hQ res m' (inv_repack_eq hfull) hres
   level_is_never_zero_ok := by
     intro s ext u up F m Q X hu hm hQ
     obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq hm
     obtain ⟨mA, mB, huM, hdM, hA, hB⟩ := sep_iff.mp
-      (by sep_ac hF : (MultiHeapInv rt [] AllocMap.empty ⋆
+      (by fperm hF : (MultiHeapInv rt [] AllocMap.empty ⋆
         (lkRtMetaMem rt rm ⋆ F ⋆ Eq mP)) m)
     have hmR : (MultiHeapInv rt [] AllocMap.empty ⋆ Eq mB) m :=
       sep_iff.mpr ⟨mA, mB, huM, hdM, hA, rfl⟩
-    have hFB : ((lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) mB := by sep_ac hB
+    have hFB : ((lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) mB := by fperm hB
     refine ⟨NatAt, u, [], AllocMap.empty, mB, hmR,
       lkLevelMemAt_lift_m hFB (lkPersExpLevelAt_to_memAt hu),
       fun res regs' m' hgeom hm' hres => ?_⟩
@@ -831,7 +832,7 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     obtain ⟨ma', mb', hu', hd', hma', hmb'⟩ := sep_iff.mp hm'
     subst hmb'
     have hfull : (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F) m' := by
-      have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hB⟩; sep_ac hc
+      have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hB⟩; fperm hc
     exact hQ res m' (inv_repack_eq hfull) hres
   level_mk_succ_ok := by
     intro s ext u up F m Q X hu hm hQ
@@ -840,11 +841,11 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     refine ⟨u.data, lkPersExpLevelAt_data hF hu, ?_⟩
     by_cases hbig : lkLevelMaxDepth < lkLvlDataDepth u.data + 1
     · rw [ite_eq_left hbig]
-      exact pers_dec_mheap (lkPersExpLevelAt_pers hu) (by sep_ac hF) fun _ m1 hm1 =>
+      exact pers_dec_mheap (lkPersExpLevelAt_pers hu) (by fperm hF) fun _ m1 hm1 =>
         hQ 0#64 () m1 trivial (inv_repack_eq hm1) (Or.inl rfl)
     · rw [ite_eq_right hbig]
-      refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by sep_ac hF,
-        fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by sep_ac hm1) fun _ m2 hm2 =>
+      refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by fperm hF,
+        fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by fperm hm1) fun _ m2 hm2 =>
           hQ 0#64 () m2 trivial (inv_repack_eq hm2) (Or.inl rfl),
         fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
           False.elim (mh_nil_false_7 hgeom hm')⟩
@@ -855,12 +856,12 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     refine ⟨u.data, v.data, lkPersExpLevelAt_data hF hu, lkPersExpLevelAt_data hF hv, ?_⟩
     by_cases hbig : lkLevelMaxDepth < Nat.max (lkLvlDataDepth u.data) (lkLvlDataDepth v.data) + 1
     · rw [ite_eq_left hbig]
-      exact pers_dec_mheap (lkPersExpLevelAt_pers hu) (by sep_ac hF) fun _ m1 hm1 =>
+      exact pers_dec_mheap (lkPersExpLevelAt_pers hu) (by fperm hF) fun _ m1 hm1 =>
         pers_dec_mheap (lkPersExpLevelAt_pers hv) hm1 fun _ m2 hm2 =>
           hQ 0#64 () m2 trivial (inv_repack_eq hm2) (Or.inl rfl)
     · rw [ite_eq_right hbig]
-      refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by sep_ac hF,
-        fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by sep_ac hm1) fun _ m2 hm2 =>
+      refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by fperm hF,
+        fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by fperm hm1) fun _ m2 hm2 =>
           pers_dec_mheap (lkPersExpLevelAt_pers hv) hm2 fun _ m3 hm3 =>
             hQ 0#64 () m3 trivial (inv_repack_eq hm3) (Or.inl rfl),
         fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
@@ -872,12 +873,12 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     refine ⟨u.data, v.data, lkPersExpLevelAt_data hF hu, lkPersExpLevelAt_data hF hv, ?_⟩
     by_cases hbig : lkLevelMaxDepth < Nat.max (lkLvlDataDepth u.data) (lkLvlDataDepth v.data) + 1
     · rw [ite_eq_left hbig]
-      exact pers_dec_mheap (lkPersExpLevelAt_pers hu) (by sep_ac hF) fun _ m1 hm1 =>
+      exact pers_dec_mheap (lkPersExpLevelAt_pers hu) (by fperm hF) fun _ m1 hm1 =>
         pers_dec_mheap (lkPersExpLevelAt_pers hv) hm1 fun _ m2 hm2 =>
           hQ 0#64 () m2 trivial (inv_repack_eq hm2) (Or.inl rfl)
     · rw [ite_eq_right hbig]
-      refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by sep_ac hF,
-        fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by sep_ac hm1) fun _ m2 hm2 =>
+      refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by fperm hF,
+        fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by fperm hm1) fun _ m2 hm2 =>
           pers_dec_mheap (lkPersExpLevelAt_pers hv) hm2 fun _ m3 hm3 =>
             hQ 0#64 () m3 trivial (inv_repack_eq hm3) (Or.inl rfl),
         fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
@@ -886,8 +887,8 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     intro s ext nm np F m Q X hnm hm hQ
     obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq hm
     dsimp only [lkLevelMkParamSpec, lkLevelMkNameLeafSpec]
-    refine ⟨nm.hash, [], AllocMap.empty, rm, Eq mP ⋆ F, lkPersNameAt_hash hF hnm, by sep_ac hF,
-      fun m1 _ hm1 => pers_dec_mheap (lkPersNameAt_pers hnm) (by sep_ac hm1) fun _ m2 hm2 =>
+    refine ⟨nm.hash, [], AllocMap.empty, rm, Eq mP ⋆ F, lkPersNameAt_hash hF hnm, by fperm hF,
+      fun m1 _ hm1 => pers_dec_mheap (lkPersNameAt_pers hnm) (by fperm hm1) fun _ m2 hm2 =>
         hQ 0#64 () m2 trivial (inv_repack_eq hm2) (Or.inl rfl),
       fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
         False.elim (mh_nil_false_7 hgeom hm')⟩
@@ -895,8 +896,8 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     intro s ext u us up usp F m Q X hu hus hm hQ
     obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq hm
     dsimp only [lkListConsSpec]
-    refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by sep_ac hF,
-      fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by sep_ac hm1) fun _ m2 hm2 =>
+    refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by fperm hF,
+      fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by fperm hm1) fun _ m2 hm2 =>
         pers_dec_mheap (lkPersListAt_pers hus) hm2 fun _ m3 hm3 =>
           hQ 0#64 () m3 trivial (inv_repack_eq hm3) (Or.inl rfl),
       fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
@@ -916,11 +917,11 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
     lkLevelNormLtSpec (rt, pool, up, vp, ()) m Q X := by
   obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq hm
   obtain ⟨mA, mB, huM, hdM, hA, hB⟩ := sep_iff.mp
-    (by sep_ac hF : (MultiHeapInv rt [] AllocMap.empty ⋆
+    (by fperm hF : (MultiHeapInv rt [] AllocMap.empty ⋆
       (lkRtMetaMem rt rm ⋆ F ⋆ Eq mP)) m)
   have hmR : (MultiHeapInv rt [] AllocMap.empty ⋆ Eq mB) m :=
     sep_iff.mpr ⟨mA, mB, huM, hdM, hA, rfl⟩
-  have hFB : ((lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) mB := by sep_ac hB
+  have hFB : ((lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) mB := by fperm hB
   have hNC := lkNatPairCompat_lift_m hFB hNatCompat
   refine ⟨NatAt, u, v, [], AllocMap.empty, mB, hmR, hNC,
     lkNameMemDet_of_nat_det hNC.2, lkLevelMemDet_of_nat_det hNC.2,
@@ -932,7 +933,7 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
   obtain ⟨ma', mb', hu', hd', hma', hmb'⟩ := sep_iff.mp hm'
   subst hmb'
   have hfull : (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F) m' := by
-    have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hB⟩; sep_ac hc
+    have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hB⟩; fperm hc
   exact hQ res m' (inv_repack_eq hfull) hres
 
 /-- Concrete finite-`Mem 64` inhabitant of `LkNameWorldOps` over `lkPersistBaseWorld`. -/
@@ -968,14 +969,14 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
       rw [ite_eq_right (by simp [hns])]
       have hm1 : (LeanObjHdr.bytesRep.atPtr p hdr ⋆ (cell64 (p + 8#64) pp ⋆
           cell64 (p + 16#64) sp ⋆ cell64 (p + 24#64) (LkName.str pre bs).hash ⋆ R)) mP := by
-        sep_ac hmP
+        fperm hmP
       refine ⟨hdr, _, sep_eq_lift hm1 hF, ?_⟩; rw [ht]; exact hQ
     | num pre k =>
       rcases hnm with ⟨_, hns, hdr, pp, kp, _, R, ht, _, hmP, _⟩
       rw [ite_eq_right (by simp [hns])]
       have hm1 : (LeanObjHdr.bytesRep.atPtr p hdr ⋆ (cell64 (p + 8#64) pp ⋆
           cell64 (p + 16#64) kp ⋆ cell64 (p + 24#64) (LkName.num pre k).hash ⋆ R)) mP := by
-        sep_ac hmP
+        fperm hmP
       refine ⟨hdr, _, sep_eq_lift hm1 hF, ?_⟩; rw [ht]; exact hQ
   name_str_pre_ok := by
     intro s ext pre bs p F m Q X hnm hm hQ
@@ -984,7 +985,7 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 8#64) pp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 16#64) sp ⋆ cell64 (p + 24#64) (LkName.str pre bs).hash ⋆ R)) mP := by
-      sep_ac hmP
+      fperm hmP
     exact ⟨pp, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ pp hpre⟩
   name_str_val_ok := by
     intro s ext pre bs p F m Q X hnm hm hQ
@@ -993,7 +994,7 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 16#64) sp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) pp ⋆ cell64 (p + 24#64) (LkName.str pre bs).hash ⋆ R)) mP := by
-      sep_ac hmP
+      fperm hmP
     exact ⟨sp, _, by rw [add_off1]; exact sep_eq_lift hm1 hF, hQ sp ⟨⟨ulen, hs⟩, hsp⟩⟩
   name_num_pre_ok := by
     intro s ext pre k p F m Q X hnm hm hQ
@@ -1002,7 +1003,7 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 8#64) pp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 16#64) kp ⋆ cell64 (p + 24#64) (LkName.num pre k).hash ⋆ R)) mP := by
-      sep_ac hmP
+      fperm hmP
     exact ⟨pp, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ pp hpre⟩
   name_num_val_ok := by
     intro s ext pre k p F m Q X hnm hm hQ
@@ -1011,7 +1012,7 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 16#64) kp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) pp ⋆ cell64 (p + 24#64) (LkName.num pre k).hash ⋆ R)) mP := by
-      sep_ac hmP
+      fperm hmP
     exact ⟨kp, _, by rw [add_off1]; exact sep_eq_lift hm1 hF, hQ kp ⟨hk, ⟨nh, hnh⟩, hkp⟩⟩
   string_append_ok := by
     intro s ext bsA bsB pa pb F m Q X hA hB hm hQ
@@ -1019,10 +1020,10 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
     rcases hA.1 with ⟨ulenA, hSA⟩
     rcases hB.1 with ⟨ulenB, hSB⟩
     obtain ⟨mA, mB, huM, hdM, hAM, hBM⟩ := sep_iff.mp
-      (by sep_ac hF : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm) ⋆
+      (by fperm hF : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm) ⋆
         (F ⋆ Eq mP)) m)
     have hmR : (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mB) m := by
-      have hc := sep_iff.mpr ⟨mA, mB, huM, hdM, hAM, rfl⟩; sep_ac hc
+      have hc := sep_iff.mpr ⟨mA, mB, huM, hdM, hAM, rfl⟩; fperm hc
     have hSA' := lkStringFullAt_lift_m hBM hSA
     have hSB' := lkStringFullAt_lift_m hBM hSB
     dsimp only [lkStringAppendSpec]
@@ -1033,22 +1034,22 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
     · rw [ite_eq_right hov]
       rintro p m' (⟨rfl, _, hm'⟩ | ⟨regs', cap, hgeom, _, _, _, _, _, _, _, _, _, hm'⟩)
       · obtain ⟨ma', mb', hu', hd', hma', hmb'⟩ := sep_iff.mp
-          (by sep_ac hm' : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm) ⋆ Eq mB) m')
+          (by fperm hm' : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm) ⋆ Eq mB) m')
         subst hmb'
         have hfull : (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F) m' := by
-          have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hBM⟩; sep_ac hc
+          have hc := sep_iff.mpr ⟨ma', mB, hu', hd', hma', hBM⟩; fperm hc
         exact hQ 0#64 () m' trivial (inv_repack_eq hfull) (Or.inl rfl)
       · exact False.elim (multiHeapInv_nil_insert_false
-          (F := lkRtMetaMem rt _ ⋆ LkHeapObj.atPtr p _ ⋆ Eq mB) hgeom (by sep_ac hm'))
+          (F := lkRtMetaMem rt _ ⋆ LkHeapObj.atPtr p _ ⋆ Eq mB) hgeom (by fperm hm'))
   alloc_string_ok := by
     intro s ext sz ulen F m Q X hpos hle hm hQ
     obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq hm
     dsimp only [lkAllocStringSpec]
     have hcond : ¬ (sz.toNat = 0 ∨ sz.toNat < sz.toNat ∨ 0x10000000 < sz.toNat) := by omega
     rw [ite_eq_right hcond]
-    refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by sep_ac hF, fun p m' hres => ?_⟩
+    refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by fperm hF, fun p m' hres => ?_⟩
     rcases hres with ⟨rfl, _, hm'⟩ | ⟨regs', cap, hgeom, _, _, _, _, _, _, _, _, _, hm'⟩
-    · exact hQ 0#64 m' (Or.inl ⟨rfl, inv_repack_eq (by sep_ac hm')⟩)
+    · exact hQ 0#64 m' (Or.inl ⟨rfl, inv_repack_eq (by fperm hm')⟩)
     · exact False.elim (mh_nil_false_10 hgeom hm')
   name_mk_str_ok := by
     intro s ext pre bs pp sp F m Q X hpre hs hm hQ
@@ -1058,8 +1059,8 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
     have hSAt : lkStringMemAt sp bs m :=
       lkStringFullAt_to_memAt (lkStringFullAt_lift_m hF hSF)
     refine ⟨pre.hash, bs, [], AllocMap.empty, rm, Eq mP ⋆ F, lkPersNameAt_hash hF hpre, hSAt,
-      by sep_ac hF,
-      fun m1 _ hm1 => pers_dec_mheap (lkPersNameAt_pers hpre) (by sep_ac hm1) fun _ m2 hm2 =>
+      by fperm hF,
+      fun m1 _ hm1 => pers_dec_mheap (lkPersNameAt_pers hpre) (by fperm hm1) fun _ m2 hm2 =>
         pers_dec_mheap hs.2 hm2 fun _ m3 hm3 =>
           hQ 0#64 () m3 trivial (inv_repack_eq hm3) (Or.inl rfl),
       fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
@@ -1070,8 +1071,8 @@ theorem lkPersist_level_norm_lt_ok {rt pool : BitVec 64}
     dsimp only [lkNameMkNumSpec]
     rcases hk.2.1 with ⟨nh, hnh⟩
     refine ⟨pre.hash, nh, [], AllocMap.empty, rm, Eq mP ⋆ F, lkPersNameAt_hash hF hpre,
-      lkNameNumHashPartAt_lift_m hF hnh, by sep_ac hF,
-      fun m1 _ hm1 => pers_dec_mheap (lkPersNameAt_pers hpre) (by sep_ac hm1) fun _ m2 hm2 =>
+      lkNameNumHashPartAt_lift_m hF hnh, by fperm hF,
+      fun m1 _ hm1 => pers_dec_mheap (lkPersNameAt_pers hpre) (by fperm hm1) fun _ m2 hm2 =>
         pers_dec_mheap hk.2.2 hm2 fun _ m3 hm3 =>
           hQ 0#64 () m3 trivial (inv_repack_eq hm3) (Or.inl rfl),
       fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
@@ -1144,7 +1145,7 @@ theorem lkRtSlot_of_zero200 (rt : BitVec 64) :
       (cell64 (rt + 1552#64 + 8#64 + 8#64 + 8#64 + 8#64) 0#64 ⋆
       (cell64 (rt + 1552#64 + 8#64 + 8#64 + 8#64 + 8#64 + 8#64) 0#64 ⋆ emp)))))) = _
     rw [h60, h68, h76, h84, h92, sep_emp]
-    funext m'; exact propext ⟨fun h => by sep_ac h, fun h => by sep_ac h⟩
+    funext m'; exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
   rw [hrep1, hrep1, hrep6] at ha
   refine ⟨0#64, 0#64, 0#64, 0#64, 0#64, 0#64, ?_⟩
   have hsplit : ((cell64 rt 0#64 ⋆ cell64 (rt + 8#64) 0#64 ⋆
@@ -1154,12 +1155,12 @@ theorem lkRtSlot_of_zero200 (rt : BitVec 64) :
       (cell64 (rt + 1552#64) 0#64 ⋆ cell64 (rt + 1560#64) 0#64 ⋆
        cell64 (rt + 1568#64) 0#64 ⋆ cell64 (rt + 1576#64) 0#64 ⋆
        cell64 (rt + 1584#64) 0#64 ⋆ cell64 (rt + 1592#64) 0#64))
-      ((bytes64 (List.replicate 200 0#64)).At rt) := by sep_ac ha
+      ((bytes64 (List.replicate 200 0#64)).At rt) := by fperm ha
   have hms := sep_mono (P' := mheapSlot rt) (fun _ hx =>
     ⟨0#64, 0#64, List.replicate 64 0#64, List.replicate 64 0#64, List.replicate 64 0#64,
      by simp [mheapMaxRegions], by simp [mheapMaxRegions], by simp [mheapMaxRegions], hx⟩)
     hsplit
-  sep_ac hms
+  fperm hms
 
 end
 

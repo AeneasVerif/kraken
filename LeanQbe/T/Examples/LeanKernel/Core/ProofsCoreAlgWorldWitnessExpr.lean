@@ -150,14 +150,14 @@ private theorem lkRepEntriesMem_to_region_w {base : BitVec 64} {xs : List LkRepE
   | nil => simp only [lkRepEntriesMem, List.length_nil, Nat.zero_mul, region_zero] at hm ⊢; exact hm
   | cons x xs ih =>
     simp only [lkRepEntriesMem, List.length_cons] at hm hfit ⊢
-    have h1 := lkRepEntry_to_region24_w (F := lkRepEntriesMem (base + 24#64) xs ⋆ F) (by sep_ac hm)
-    have h2 := ih (base := base + 24#64) (F := region base 24 ⋆ F) (by omega) (by sep_ac h1)
+    have h1 := lkRepEntry_to_region24_w (F := lkRepEntriesMem (base + 24#64) xs ⋆ F) (by fperm hm)
+    have h2 := ih (base := base + 24#64) (F := region base 24 ⋆ F) (by omega) (by fperm h1)
     have hsp : region base ((xs.length + 1) * 24) =
         (region base 24 ⋆ region (base + 24#64) (xs.length * 24)) := by
       rw [region_split_at (a := 24) (by omega) (by omega)]
       have hsub : (xs.length + 1) * 24 - 24 = xs.length * 24 := by omega
       rw [hsub]
-    rw [hsp]; sep_ac h2
+    rw [hsp]; fperm h2
 
 private theorem lkRepInline_to_region408 {craw a b c : BitVec 64} {slots : List LkRepEntryVal}
     {F : Mem 64 → Prop} {m : Mem 64} (hlen : slots.length = 16)
@@ -220,9 +220,9 @@ private theorem lkRepDestroySlots_persist {rt es : BitVec 64} {rm : LkRtMeta} {m
     · rw [ite_eq_right hk0]
       have hv : lkPersObjAt mP ent.val := hall ent List.mem_cons_self hk0
       refine pers_dec_mheap (F := lkRepEntriesMem es (pref ++ ent :: tl) ⋆ Fc ⋆ F) hv
-        (by sep_ac hm) fun _ m1 hm1 => ?_
+        (by fperm hm) fun _ m1 hm1 => ?_
       refine ⟨MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F,
-        by sep_ac hm1, fun m2 hm2 => ?_⟩
+        by fperm hm1, fun m2 hm2 => ?_⟩
       have hsub := ih (pref ++ [⟨0#64, ent.offset, ent.pad, 1#64⟩]) m2
         (fun e he => hall e (List.mem_cons_of_mem _ he))
         (by simpa [List.append_assoc] using hm2)
@@ -248,7 +248,7 @@ private theorem persist_upd_app_ok {rt pool : BitVec 64}
   rcases horig with ⟨hne0, hns, hdr, ofn, oarg, R, ht, ho, hrc, hmP, hof, hoa⟩
   have hm1 : ((cell64 (orig + 8#64) ofn ⋆ cell64 (orig + 16#64) oarg) ⋆
       (LeanObjHdr.bytesRep.atPtr orig hdr ⋆ cell64 (orig + 24#64) (LkExpr.app f a).data ⋆
-       R)) mP := by sep_ac hmP
+       R)) mP := by fperm hmP
   have hm2 := sep_eq_lift hm1 hF
   dsimp only [lkExprUpdateAppSpec]
   refine ⟨ofn, oarg, LeanObjHdr.bytesRep.atPtr orig hdr ⋆
@@ -262,8 +262,8 @@ private theorem persist_upd_app_ok {rt pool : BitVec 64}
       (hsame.2 ▸ lkPersExprAt_to_memAt hoa)
     rcases hfeq with rfl; rcases haeq with rfl
     have hpersOrig : lkPersObjAt mP orig := Or.inr (Or.inr ⟨hdr, cell64 (orig + 8#64) ofn ⋆
-      cell64 (orig + 16#64) oarg ⋆ cell64 (orig + 24#64) _ ⋆ R, hrc, by sep_ac hmP⟩)
-    exact pers_dec_mheap (lkPersExprAt_pers hf') (by sep_ac hF) fun _ m1 hm1' =>
+      cell64 (orig + 16#64) oarg ⋆ cell64 (orig + 24#64) _ ⋆ R, hrc, by fperm hmP⟩)
+    exact pers_dec_mheap (lkPersExprAt_pers hf') (by fperm hF) fun _ m1 hm1' =>
       pers_dec_mheap (lkPersExprAt_pers ha') hm1' fun _ m2 hm2' =>
         pers_inc_mheap hpersOrig hm2' fun m3 hm3' =>
           hQ orig () m3 trivial (inv_repack_eq hm3')
@@ -273,8 +273,8 @@ private theorem persist_upd_app_ok {rt pool : BitVec 64}
     obtain ⟨aHdr, haD⟩ := lkPersExpr_objData hF ha'
     dsimp only [lkExprMkAppSpec]
     refine ⟨fHdr, aHdr, f'.data, a'.data, [], AllocMap.empty, rm, Eq mP ⋆ F, hfD, haD,
-      by sep_ac hF,
-      fun m1 _ hm1' => pers_dec_mheap (lkPersExprAt_pers hf') (by sep_ac hm1') fun _ m2 hm2' =>
+      by fperm hF,
+      fun m1 _ hm1' => pers_dec_mheap (lkPersExprAt_pers hf') (by fperm hm1') fun _ m2 hm2' =>
         pers_dec_mheap (lkPersExprAt_pers ha') hm2' fun _ m3 hm3' =>
           hQ 0#64 () m3 trivial (inv_repack_eq hm3') (Or.inl rfl),
       fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
@@ -300,7 +300,7 @@ private theorem persist_upd_lam_ok {rt pool : BitVec 64}
   have hm1 : ((cell64 (orig + 8#64) np ⋆ cell64 (orig + 16#64) oty ⋆
       cell64 (orig + 24#64) ob) ⋆ (LeanObjHdr.bytesRep.atPtr orig hdr ⋆
       cell64 (orig + 32#64) (LkExpr.lam nm ty b bi).data ⋆
-      cell (t := i8) (orig + 40#64) bi.toU8 ⋆ R)) mP := by sep_ac hmP
+      cell (t := i8) (orig + 40#64) bi.toU8 ⋆ R)) mP := by fperm hmP
   have hm2 := sep_eq_lift hm1 hF
   dsimp only [lkExprUpdateBinderSpec]
   refine ⟨np, oty, ob, LeanObjHdr.bytesRep.atPtr orig hdr ⋆
@@ -316,18 +316,18 @@ private theorem persist_upd_lam_ok {rt pool : BitVec 64}
     rcases hteq with rfl; rcases hbeq with rfl
     have hpersOrig : lkPersObjAt mP orig := lkPersExprAt_pers
       (e := .lam nm ty' b' bi) ⟨hne0, hns, hdr, np, oty, ob, R, ht, ho, hrc, hmP, hnm, hot, hob⟩
-    exact pers_dec_mheap (lkPersExprAt_pers ht') (by sep_ac hF) fun _ m1 hm1' =>
+    exact pers_dec_mheap (lkPersExprAt_pers ht') (by fperm hF) fun _ m1 hm1' =>
       pers_dec_mheap (lkPersExprAt_pers hb') hm1' fun _ m2 hm2' =>
         pers_inc_mheap hpersOrig hm2' fun m3 hm3' =>
           hQ orig () m3 trivial (inv_repack_eq hm3')
             (Or.inr ⟨hne0, ⟨hne0, hns, hdr, np, oty, ob, R, ht, ho, hrc, hmP, hnm, hot, hob⟩⟩)
   · rw [ite_eq_right hsame]
-    refine pers_inc_mheap (F := F) (lkPersNameAt_pers hnm) (by sep_ac hF) fun m1 hm1' => ?_
+    refine pers_inc_mheap (F := F) (lkPersNameAt_pers hnm) (by fperm hF) fun m1 hm1' => ?_
     have hF1 : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) m1 := by
       fperm hm1'
     have hm_bi : ((LeanObjHdr.bytesRep.atPtr orig hdr ⋆ cell (t := i8) (orig + 40#64) bi.toU8) ⋆
         (cell64 (orig + 8#64) np ⋆ cell64 (orig + 16#64) oty ⋆ cell64 (orig + 24#64) ob ⋆
-         cell64 (orig + 32#64) (LkExpr.lam nm ty b bi).data ⋆ R)) mP := by sep_ac hmP
+         cell64 (orig + 32#64) (LkExpr.lam nm ty b bi).data ⋆ R)) mP := by fperm hmP
     have hm_bi2 := sep_eq_lift hm_bi hF1
     refine ⟨hns, hdr, cell64 (orig + 8#64) np ⋆ cell64 (orig + 16#64) oty ⋆
       cell64 (orig + 24#64) ob ⋆ cell64 (orig + 32#64) (LkExpr.lam nm ty b bi).data ⋆ R ⋆
@@ -339,7 +339,7 @@ private theorem persist_upd_lam_ok {rt pool : BitVec 64}
     dsimp only [lkExprMkBinderSpec]
     refine ⟨tHdr, bHdr, ty'.data, b'.data, [], AllocMap.empty, rm, Eq mP ⋆ F, htD, hbD,
       by fperm hm1',
-      fun m2 _ hm2' => pers_dec_mheap (lkPersNameAt_pers hnm) (by sep_ac hm2') fun _ m3 hm3' =>
+      fun m2 _ hm2' => pers_dec_mheap (lkPersNameAt_pers hnm) (by fperm hm2') fun _ m3 hm3' =>
         pers_dec_mheap (lkPersExprAt_pers ht') hm3' fun _ m4 hm4' =>
           pers_dec_mheap (lkPersExprAt_pers hb') hm4' fun _ m5 hm5' =>
             hQ 0#64 () m5 trivial (inv_repack_eq hm5') (Or.inl rfl),
@@ -368,7 +368,7 @@ private theorem persist_upd_forall_ok {rt pool : BitVec 64}
   have hm1 : ((cell64 (orig + 8#64) np ⋆ cell64 (orig + 16#64) oty ⋆
       cell64 (orig + 24#64) ob) ⋆ (LeanObjHdr.bytesRep.atPtr orig hdr ⋆
       cell64 (orig + 32#64) (LkExpr.forallE nm ty b bi).data ⋆
-      cell (t := i8) (orig + 40#64) bi.toU8 ⋆ R)) mP := by sep_ac hmP
+      cell (t := i8) (orig + 40#64) bi.toU8 ⋆ R)) mP := by fperm hmP
   have hm2 := sep_eq_lift hm1 hF
   dsimp only [lkExprUpdateBinderSpec]
   refine ⟨np, oty, ob, LeanObjHdr.bytesRep.atPtr orig hdr ⋆
@@ -384,18 +384,18 @@ private theorem persist_upd_forall_ok {rt pool : BitVec 64}
     rcases hteq with rfl; rcases hbeq with rfl
     have hpersOrig : lkPersObjAt mP orig := lkPersExprAt_pers
       (e := .forallE nm ty' b' bi) ⟨hne0, hns, hdr, np, oty, ob, R, ht, ho, hrc, hmP, hnm, hot, hob⟩
-    exact pers_dec_mheap (lkPersExprAt_pers ht') (by sep_ac hF) fun _ m1 hm1' =>
+    exact pers_dec_mheap (lkPersExprAt_pers ht') (by fperm hF) fun _ m1 hm1' =>
       pers_dec_mheap (lkPersExprAt_pers hb') hm1' fun _ m2 hm2' =>
         pers_inc_mheap hpersOrig hm2' fun m3 hm3' =>
           hQ orig () m3 trivial (inv_repack_eq hm3')
             (Or.inr ⟨hne0, ⟨hne0, hns, hdr, np, oty, ob, R, ht, ho, hrc, hmP, hnm, hot, hob⟩⟩)
   · rw [ite_eq_right hsame]
-    refine pers_inc_mheap (F := F) (lkPersNameAt_pers hnm) (by sep_ac hF) fun m1 hm1' => ?_
+    refine pers_inc_mheap (F := F) (lkPersNameAt_pers hnm) (by fperm hF) fun m1 hm1' => ?_
     have hF1 : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) m1 := by
       fperm hm1'
     have hm_bi : ((LeanObjHdr.bytesRep.atPtr orig hdr ⋆ cell (t := i8) (orig + 40#64) bi.toU8) ⋆
         (cell64 (orig + 8#64) np ⋆ cell64 (orig + 16#64) oty ⋆ cell64 (orig + 24#64) ob ⋆
-         cell64 (orig + 32#64) (LkExpr.forallE nm ty b bi).data ⋆ R)) mP := by sep_ac hmP
+         cell64 (orig + 32#64) (LkExpr.forallE nm ty b bi).data ⋆ R)) mP := by fperm hmP
     have hm_bi2 := sep_eq_lift hm_bi hF1
     refine ⟨hns, hdr, cell64 (orig + 8#64) np ⋆ cell64 (orig + 16#64) oty ⋆
       cell64 (orig + 24#64) ob ⋆ cell64 (orig + 32#64) (LkExpr.forallE nm ty b bi).data ⋆ R ⋆
@@ -407,7 +407,7 @@ private theorem persist_upd_forall_ok {rt pool : BitVec 64}
     dsimp only [lkExprMkBinderSpec]
     refine ⟨tHdr, bHdr, ty'.data, b'.data, [], AllocMap.empty, rm, Eq mP ⋆ F, htD, hbD,
       by fperm hm1',
-      fun m2 _ hm2' => pers_dec_mheap (lkPersNameAt_pers hnm) (by sep_ac hm2') fun _ m3 hm3' =>
+      fun m2 _ hm2' => pers_dec_mheap (lkPersNameAt_pers hnm) (by fperm hm2') fun _ m3 hm3' =>
         pers_dec_mheap (lkPersExprAt_pers ht') hm3' fun _ m4 hm4' =>
           pers_dec_mheap (lkPersExprAt_pers hb') hm4' fun _ m5 hm5' =>
             hQ 0#64 () m5 trivial (inv_repack_eq hm5') (Or.inl rfl),
@@ -438,7 +438,7 @@ private theorem persist_upd_let_ok {rt pool : BitVec 64}
       cell64 (orig + 24#64) oval ⋆ cell64 (orig + 32#64) ob) ⋆
       (LeanObjHdr.bytesRep.atPtr orig hdr ⋆
       cell64 (orig + 40#64) (LkExpr.letE nm ty val b nd).data ⋆
-      cell (t := i8) (orig + 48#64) (if nd then 1#8 else 0#8) ⋆ R)) mP := by sep_ac hmP
+      cell (t := i8) (orig + 48#64) (if nd then 1#8 else 0#8) ⋆ R)) mP := by fperm hmP
   have hm2 := sep_eq_lift hm1 hF
   dsimp only [lkExprUpdateLetSpec]
   refine ⟨np, oty, oval, ob, LeanObjHdr.bytesRep.atPtr orig hdr ⋆
@@ -457,7 +457,7 @@ private theorem persist_upd_let_ok {rt pool : BitVec 64}
     have hpersOrig : lkPersObjAt mP orig := lkPersExprAt_pers
       (e := .letE nm ty' val' b' nd) ⟨hne0, hns, hdr, np, oty, oval, ob, R, ht, ho, hrc, hmP, hnm,
         hot, hov, hob⟩
-    exact pers_dec_mheap (lkPersExprAt_pers ht') (by sep_ac hF) fun _ m1 hm1' =>
+    exact pers_dec_mheap (lkPersExprAt_pers ht') (by fperm hF) fun _ m1 hm1' =>
       pers_dec_mheap (lkPersExprAt_pers hv') hm1' fun _ m2 hm2' =>
         pers_dec_mheap (lkPersExprAt_pers hb') hm2' fun _ m3 hm3' =>
           pers_inc_mheap hpersOrig hm3' fun m4 hm4' =>
@@ -465,14 +465,14 @@ private theorem persist_upd_let_ok {rt pool : BitVec 64}
               (Or.inr ⟨hne0, ⟨hne0, hns, hdr, np, oty, oval, ob, R, ht, ho, hrc, hmP, hnm,
                 hot, hov, hob⟩⟩)
   · rw [ite_eq_right hsame]
-    refine pers_inc_mheap (F := F) (lkPersNameAt_pers hnm) (by sep_ac hF) fun m1 hm1' => ?_
+    refine pers_inc_mheap (F := F) (lkPersNameAt_pers hnm) (by fperm hF) fun m1 hm1' => ?_
     have hF1 : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) m1 := by
       fperm hm1'
     have hm_nd : ((LeanObjHdr.bytesRep.atPtr orig hdr ⋆
         cell (t := i8) (orig + 48#64) (if nd then 1#8 else 0#8)) ⋆
         (cell64 (orig + 8#64) np ⋆ cell64 (orig + 16#64) oty ⋆
          cell64 (orig + 24#64) oval ⋆ cell64 (orig + 32#64) ob ⋆
-         cell64 (orig + 40#64) (LkExpr.letE nm ty val b nd).data ⋆ R)) mP := by sep_ac hmP
+         cell64 (orig + 40#64) (LkExpr.letE nm ty val b nd).data ⋆ R)) mP := by fperm hmP
     have hm_nd2 := sep_eq_lift hm_nd hF1
     refine ⟨hns, hdr, cell64 (orig + 8#64) np ⋆ cell64 (orig + 16#64) oty ⋆
       cell64 (orig + 24#64) oval ⋆ cell64 (orig + 32#64) ob ⋆
@@ -486,7 +486,7 @@ private theorem persist_upd_let_ok {rt pool : BitVec 64}
     dsimp only [lkExprMkLetSpec]
     refine ⟨tHdr, vHdr, bHdr, ty'.data, val'.data, b'.data, [], AllocMap.empty, rm, Eq mP ⋆ F,
       htD, hvD, hbD, by fperm hm1',
-      fun m2 _ hm2' => pers_dec_mheap (lkPersNameAt_pers hnm) (by sep_ac hm2') fun _ m3 hm3' =>
+      fun m2 _ hm2' => pers_dec_mheap (lkPersNameAt_pers hnm) (by fperm hm2') fun _ m3 hm3' =>
         pers_dec_mheap (lkPersExprAt_pers ht') hm3' fun _ m4 hm4' =>
           pers_dec_mheap (lkPersExprAt_pers hv') hm4' fun _ m5 hm5' =>
             pers_dec_mheap (lkPersExprAt_pers hb') hm5' fun _ m6 hm6' =>
@@ -515,7 +515,7 @@ private theorem persist_upd_binding_bi_ok {rt pool : BitVec 64}
   rcases horig with ⟨hne0, hns, hdr, np, oty, ob, R, ht, ho, hrc, hmP, hnm, hot, hob⟩
   have hm1 : ((LeanObjHdr.bytesRep.atPtr orig hdr ⋆ cell (t := i8) (orig + 40#64) bi.toU8 ⋆
       cell64 (orig + 8#64) np ⋆ cell64 (orig + 16#64) oty ⋆ cell64 (orig + 24#64) ob) ⋆
-      (cell64 (orig + 32#64) (LkExpr.forallE nm ty b bi).data ⋆ R)) mP := by sep_ac hmP
+      (cell64 (orig + 32#64) (LkExpr.forallE nm ty b bi).data ⋆ R)) mP := by fperm hmP
   have hm2 := sep_eq_lift hm1 hF
   dsimp only [lkExprUpdateBindingBiSpec]
   refine ⟨hns, hdr, bi.toU8, np, oty, ob,
@@ -536,13 +536,13 @@ private theorem persist_upd_binding_bi_ok {rt pool : BitVec 64}
     have hpersOrig : lkPersObjAt mP orig := lkPersExprAt_pers
       (e := .forallE nm ty' b' nbi) ⟨hne0, hns, hdr, np, oty, ob, R, ht, ho, hrc, hmP, hnm,
         hot, hob⟩
-    exact pers_dec_mheap (lkPersExprAt_pers ht') (by sep_ac hF) fun _ m1 hm1' =>
+    exact pers_dec_mheap (lkPersExprAt_pers ht') (by fperm hF) fun _ m1 hm1' =>
       pers_dec_mheap (lkPersExprAt_pers hb') hm1' fun _ m2 hm2' =>
         pers_inc_mheap hpersOrig hm2' fun m3 hm3' =>
           hQ orig () m3 trivial (inv_repack_eq hm3')
             (Or.inr ⟨hne0, ⟨hne0, hns, hdr, np, oty, ob, R, ht, ho, hrc, hmP, hnm, hot, hob⟩⟩)
   · rw [ite_eq_right hsame]
-    refine pers_inc_mheap (F := F) (lkPersNameAt_pers hnm) (by sep_ac hF) fun m1 hm1' => ?_
+    refine pers_inc_mheap (F := F) (lkPersNameAt_pers hnm) (by fperm hF) fun m1 hm1' => ?_
     have hF1 : ((MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F) ⋆ Eq mP) m1 := by
       fperm hm1'
     refine lkExprMemAt_tag_lift (e := .forallE nm ty b bi) hF1
@@ -554,7 +554,7 @@ private theorem persist_upd_binding_bi_ok {rt pool : BitVec 64}
     dsimp only [lkExprMkBinderSpec]
     refine ⟨tHdr, bHdr, ty'.data, b'.data, [], AllocMap.empty, rm, Eq mP ⋆ F, htD, hbD,
       by fperm hm1',
-      fun m2 _ hm2' => pers_dec_mheap (lkPersNameAt_pers hnm) (by sep_ac hm2') fun _ m3 hm3' =>
+      fun m2 _ hm2' => pers_dec_mheap (lkPersNameAt_pers hnm) (by fperm hm2') fun _ m3 hm3' =>
         pers_dec_mheap (lkPersExprAt_pers ht') hm3' fun _ m4 hm4' =>
           pers_dec_mheap (lkPersExprAt_pers hb') hm4' fun _ m5 hm5' =>
             hQ 0#64 () m5 trivial (inv_repack_eq hm5') (Or.inl rfl),
@@ -582,7 +582,7 @@ private theorem persist_rep_cache_insert_ok {rt pool : BitVec 64}
       ((lkPersistBaseWorld rt pool NatAt IntAt mP hExprDet).Inv s' ext' ⋆ cb'.mem ⋆ F) m' →
       Q (r, ()) m') :
     lkRepCacheInsertSpec (rt, craw, key, off, val, ()) m Q X := by
-  obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq (F := cb.mem ⋆ F) (by sep_ac hm)
+  obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq (F := cb.mem ⋆ F) (by fperm hm)
   have hinline : cb.es = craw := by
     by_cases h : cb.es = craw
     · exact h
@@ -591,14 +591,14 @@ private theorem persist_rep_cache_insert_ok {rt pool : BitVec 64}
   have hmCb : (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆
       lkRepEntriesMem craw cb.slots ⋆ cell64 (craw + 384#64) craw ⋆
       cell64 (craw + 392#64) cb.mask ⋆ cell64 (craw + 400#64) cb.len ⋆ F) m := by
-    unfold LkRepCacheBuf.mem at hF; rw [ite_eq_left hinline, hinline] at hF; sep_ac hF
+    unfold LkRepCacheBuf.mem at hF; rw [ite_eq_left hinline, hinline] at hF; fperm hF
   dsimp only [lkRepCacheInsertSpec]
   by_cases hk0 : key = 0#64
   · rw [ite_eq_left hk0]
     exact hQ 0#64 () AllocMap.empty cb m trivial (Or.inl ⟨rfl, rfl⟩) hwf hm
   · rw [ite_eq_right hk0]
     refine ⟨cb.mask, cb.len, MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆
-      lkRepEntriesMem craw cb.slots ⋆ cell64 (craw + 384#64) craw ⋆ F, by sep_ac hmCb, ?_⟩
+      lkRepEntriesMem craw cb.slots ⋆ cell64 (craw + 384#64) craw ⋆ F, by fperm hmCb, ?_⟩
     by_cases hgrow : (cb.mask + 1#64).ult ((cb.len + 1#64) * 2#64) = true
     · rw [ite_eq_left hgrow]
       dsimp only [lkRepCacheGrowSpec]
@@ -638,7 +638,7 @@ private theorem persist_rep_cache_insert_ok {rt pool : BitVec 64}
       rcases hwf with ⟨hcap, hpow, hge16, hleMax, hesNe, hlen16, _, hinv⟩
       refine ⟨craw, cb.mask, cb.len, cb.slots,
         MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F,
-        hcap, by omega, by sep_ac hmCb, ?_⟩
+        hcap, by omega, by fperm hmCb, ?_⟩
       generalize hp : lkRepProbeInsert cb.slots cb.mask.toNat key off
         ((lkRepHash key off &&& cb.mask).toNat) cb.slots.length = pr
       cases pr with
@@ -652,9 +652,9 @@ private theorem persist_rep_cache_insert_ok {rt pool : BitVec 64}
           refine pers_inc_mheap (F := lkRepEntriesMem craw cb.slots ⋆
               cell64 (craw + 384#64) craw ⋆ cell64 (craw + 392#64) cb.mask ⋆
               cell64 (craw + 400#64) cb.len ⋆ F)
-            (lkPersExprAt_pers hval) (by sep_ac hmCb) fun m1 hm1 => ?_
+            (lkPersExprAt_pers hval) (by fperm hmCb) fun m1 hm1 => ?_
           refine ⟨MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F,
-            by sep_ac hm1, fun m2 hm2 => ?_⟩
+            by fperm hm1, fun m2 hm2 => ?_⟩
           let cb' : LkRepCacheBuf craw :=
             ⟨craw, cb.mask, cb.len + 1#64, cb.slots.set idx ⟨key, off, 0#32, val⟩, 0⟩
           have hwf' : cb'.Wf AllocMap.empty (lkPersExprAt NatAt IntAt mP) f := by
@@ -681,15 +681,15 @@ private theorem persist_rep_cache_insert_ok {rt pool : BitVec 64}
           refine pers_inc_mheap (F := lkRepEntriesMem craw cb.slots ⋆
               cell64 (craw + 384#64) craw ⋆ cell64 (craw + 392#64) cb.mask ⋆
               cell64 (craw + 400#64) cb.len ⋆ F)
-            (lkPersExprAt_pers hval) (by sep_ac hmCb) fun m1 hm1 => ?_
+            (lkPersExprAt_pers hval) (by fperm hmCb) fun m1 hm1 => ?_
           refine ⟨MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F,
-            by sep_ac hm1, fun m2 hm2 => ?_⟩
+            by fperm hm1, fun m2 hm2 => ?_⟩
           let pad0 := (cb.slots[idx]?.map (·.pad)).getD 0#32
           let cb' : LkRepCacheBuf craw :=
             ⟨craw, cb.mask, cb.len, cb.slots.set idx ⟨key, off, pad0, val⟩, 0⟩
           refine pers_dec_mheap (F := lkRepEntriesMem craw cb'.slots ⋆
               cell64 (craw + 384#64) craw ⋆ cell64 (craw + 392#64) cb.mask ⋆
-              cell64 (craw + 400#64) cb.len ⋆ F) hpersOld (by sep_ac hm2) fun _ m3 hm3 => ?_
+              cell64 (craw + 400#64) cb.len ⋆ F) hpersOld (by fperm hm2) fun _ m3 hm3 => ?_
           have hwf' : cb'.Wf AllocMap.empty (lkPersExprAt NatAt IntAt mP) f := by
             refine ⟨by simp [cb', hcap], by simpa [cb'] using hpow, by simp [cb', hge16],
               by simp [cb', hleMax], show craw ≠ 0#64 from hinline ▸ hesNe,
@@ -720,7 +720,7 @@ private theorem persist_rep_cache_destroy_ok {rt pool : BitVec 64}
           (if cb.es = craw then ext else AllocMap.erase ext cb.es) ⋆
         region craw 408 ⋆ F) m' → Q () m') :
     lkRepCacheDestroySpec (rt, craw, ()) m Q X := by
-  obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq (F := cb.mem ⋆ F) (by sep_ac hm)
+  obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq (F := cb.mem ⋆ F) (by fperm hm)
   have hinline : cb.es = craw := by
     by_cases h : cb.es = craw
     · exact h
@@ -731,7 +731,7 @@ private theorem persist_rep_cache_destroy_ok {rt pool : BitVec 64}
       (cell64 (craw + 384#64) craw ⋆ cell64 (craw + 392#64) cb.mask ⋆
        cell64 (craw + 400#64) cb.len) ⋆
       (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F)) m := by
-    unfold LkRepCacheBuf.mem at hF; rw [ite_eq_left hinline, hinline] at hF; sep_ac hF
+    unfold LkRepCacheBuf.mem at hF; rw [ite_eq_left hinline, hinline] at hF; fperm hF
   dsimp only [lkRepCacheDestroySpec]
   refine ⟨craw, cb.mask, cb.len,
     MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F, ?_⟩
@@ -766,11 +766,11 @@ private theorem persist_rep_cache_destroy_ok {rt pool : BitVec 64}
   rw [ite_eq_left rfl]
   refine ⟨lkRepEntriesMem craw slots' ⋆
     MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F,
-    by sep_ac hm1, fun m2 hm2 => ?_⟩
+    by fperm hm1, fun m2 hm2 => ?_⟩
   have hreg : (region craw 408 ⋆
       (MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F)) m2 :=
     lkRepInline_to_region408 (by rw [hlen', List.length_nil, Nat.zero_add]; exact hlen16 hinline)
-      (by sep_ac hm2)
+      (by fperm hm2)
   have hinv2 : ((lkPersistBaseWorld rt pool NatAt IntAt mP hExprDet).Inv () AllocMap.empty ⋆
       (region craw 408 ⋆ F)) m2 := inv_repack_eq (by fperm hreg)
   rw [ite_eq_left hinline] at hQ
@@ -835,7 +835,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
       rw [ite_eq_left (Or.inl ht)]
       have hm1 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell (t := i8) (p + 40#64) bi.toU8) ⋆
           (cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) bp ⋆
-           cell64 (p + 32#64) (LkExpr.lam nm ty b bi).data ⋆ R)) mP := by sep_ac hmP
+           cell64 (p + 32#64) (LkExpr.lam nm ty b bi).data ⋆ R)) mP := by fperm hmP
       have hm2 := sep_eq_lift hm1 hF
       exact ⟨bi.toU8, by fperm hm2, hQ⟩
     · rcases hfor with ⟨_, hns, hdr, np, tp, bp, R, ht, _, _, hmP, _⟩
@@ -845,7 +845,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
       rw [ite_eq_left (Or.inr ht)]
       have hm1 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell (t := i8) (p + 40#64) bi.toU8) ⋆
           (cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) bp ⋆
-           cell64 (p + 32#64) (LkExpr.forallE nm ty b bi).data ⋆ R)) mP := by sep_ac hmP
+           cell64 (p + 32#64) (LkExpr.forallE nm ty b bi).data ⋆ R)) mP := by fperm hmP
       have hm2 := sep_eq_lift hm1 hF
       exact ⟨bi.toU8, by fperm hm2, hQ⟩
   expr_is_unshared_ok := by
@@ -860,7 +860,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     rcases he with ⟨_, _, hlt, hdr, ip, R, _, _, _, hmP, _, hsc, hub⟩
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 8#64) ip ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        cell64 (p + 16#64) (LkExpr.bvar i).data ⋆ R)) mP := by sep_ac hmP
+        cell64 (p + 16#64) (LkExpr.bvar i).data ⋆ R)) mP := by fperm hmP
     exact ⟨ip, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ ip hsc hub hlt⟩
   expr_fvar_name_ok := by
     intro s ext nm p F m Q X he hm hQ
@@ -868,7 +868,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     rcases he with ⟨_, _, hdr, np, R, _, _, _, hmP, hnm⟩
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 8#64) np ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        cell64 (p + 16#64) (LkExpr.fvar nm).data ⋆ R)) mP := by sep_ac hmP
+        cell64 (p + 16#64) (LkExpr.fvar nm).data ⋆ R)) mP := by fperm hmP
     exact ⟨np, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ np hnm⟩
   expr_mvar_name_ok := by
     intro s ext nm p F m Q X he hm hQ
@@ -876,7 +876,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     rcases he with ⟨_, _, hdr, np, R, _, _, _, hmP, hnm⟩
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 8#64) np ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        cell64 (p + 16#64) (LkExpr.mvar nm).data ⋆ R)) mP := by sep_ac hmP
+        cell64 (p + 16#64) (LkExpr.mvar nm).data ⋆ R)) mP := by fperm hmP
     exact ⟨np, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ np hnm⟩
   expr_sort_level_ok := by
     intro s ext u p F m Q X he hm hQ
@@ -884,7 +884,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     rcases he with ⟨_, _, hdr, up, R, _, _, _, hmP, hu⟩
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 8#64) up ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        cell64 (p + 16#64) (LkExpr.sort u).data ⋆ R)) mP := by sep_ac hmP
+        cell64 (p + 16#64) (LkExpr.sort u).data ⋆ R)) mP := by fperm hmP
     exact ⟨up, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ up hu⟩
   expr_const_name_ok := by
     intro s ext nm us p F m Q X he hm hQ
@@ -893,7 +893,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 8#64) np ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 16#64) usp ⋆ cell64 (p + 24#64) (LkExpr.const nm us).data ⋆ R)) mP := by
-      sep_ac hmP
+      fperm hmP
     exact ⟨np, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ np hnm⟩
   expr_const_levels_ok := by
     intro s ext nm us p F m Q X he hm hQ
@@ -902,7 +902,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 16#64) usp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) np ⋆ cell64 (p + 24#64) (LkExpr.const nm us).data ⋆ R)) mP := by
-      sep_ac hmP
+      fperm hmP
     exact ⟨usp, _, by rw [add_off1]; exact sep_eq_lift hm1 hF, hQ usp hus⟩
   expr_app_fn_ok := by
     intro s ext f a p F m Q X he hm hQ
@@ -910,7 +910,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     rcases he with ⟨_, _, hdr, fp, ap, R, _, _, _, hmP, hf, _⟩
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 8#64) fp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        cell64 (p + 16#64) ap ⋆ cell64 (p + 24#64) (LkExpr.app f a).data ⋆ R)) mP := by sep_ac hmP
+        cell64 (p + 16#64) ap ⋆ cell64 (p + 24#64) (LkExpr.app f a).data ⋆ R)) mP := by fperm hmP
     exact ⟨fp, _, by rw [add_off0]; exact sep_eq_lift hm1 hF, hQ fp hf⟩
   expr_app_arg_ok := by
     intro s ext f a p F m Q X he hm hQ
@@ -918,7 +918,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     rcases he with ⟨_, _, hdr, fp, ap, R, _, _, _, hmP, _, ha⟩
     dsimp only [lkCtorGetSpec]
     have hm1 : (cell64 (p + 16#64) ap ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
-        cell64 (p + 8#64) fp ⋆ cell64 (p + 24#64) (LkExpr.app f a).data ⋆ R)) mP := by sep_ac hmP
+        cell64 (p + 8#64) fp ⋆ cell64 (p + 24#64) (LkExpr.app f a).data ⋆ R)) mP := by fperm hmP
     exact ⟨ap, _, by rw [add_off1]; exact sep_eq_lift hm1 hF, hQ ap ha⟩
   expr_lam_dom_ok := by
     intro s ext nm ty b bi p F m Q X he hm hQ
@@ -928,7 +928,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     have hm1 : (cell64 (p + 16#64) tp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) np ⋆ cell64 (p + 24#64) bp ⋆
         cell64 (p + 32#64) (LkExpr.lam nm ty b bi).data ⋆
-        cell (t := i8) (p + 40#64) bi.toU8 ⋆ R)) mP := by sep_ac hmP
+        cell (t := i8) (p + 40#64) bi.toU8 ⋆ R)) mP := by fperm hmP
     exact ⟨tp, _, by rw [add_off1]; exact sep_eq_lift hm1 hF, hQ tp ht⟩
   expr_lam_body_ok := by
     intro s ext nm ty b bi p F m Q X he hm hQ
@@ -938,7 +938,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     have hm1 : (cell64 (p + 24#64) bp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆
         cell64 (p + 32#64) (LkExpr.lam nm ty b bi).data ⋆
-        cell (t := i8) (p + 40#64) bi.toU8 ⋆ R)) mP := by sep_ac hmP
+        cell (t := i8) (p + 40#64) bi.toU8 ⋆ R)) mP := by fperm hmP
     exact ⟨bp, _, by rw [add_off2]; exact sep_eq_lift hm1 hF, hQ bp hb⟩
   expr_forall_dom_ok := by
     intro s ext nm ty b bi p F m Q X he hm hQ
@@ -948,7 +948,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     have hm1 : (cell64 (p + 16#64) tp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) np ⋆ cell64 (p + 24#64) bp ⋆
         cell64 (p + 32#64) (LkExpr.forallE nm ty b bi).data ⋆
-        cell (t := i8) (p + 40#64) bi.toU8 ⋆ R)) mP := by sep_ac hmP
+        cell (t := i8) (p + 40#64) bi.toU8 ⋆ R)) mP := by fperm hmP
     exact ⟨tp, _, by rw [add_off1]; exact sep_eq_lift hm1 hF, hQ tp ht⟩
   expr_forall_body_ok := by
     intro s ext nm ty b bi p F m Q X he hm hQ
@@ -958,7 +958,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     have hm1 : (cell64 (p + 24#64) bp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆
         cell64 (p + 32#64) (LkExpr.forallE nm ty b bi).data ⋆
-        cell (t := i8) (p + 40#64) bi.toU8 ⋆ R)) mP := by sep_ac hmP
+        cell (t := i8) (p + 40#64) bi.toU8 ⋆ R)) mP := by fperm hmP
     exact ⟨bp, _, by rw [add_off2]; exact sep_eq_lift hm1 hF, hQ bp hb⟩
   expr_let_ty_ok := by
     intro s ext nm ty val b nd p F m Q X he hm hQ
@@ -968,7 +968,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     have hm1 : (cell64 (p + 16#64) tp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) np ⋆ cell64 (p + 24#64) vp ⋆ cell64 (p + 32#64) bp ⋆
         cell64 (p + 40#64) (LkExpr.letE nm ty val b nd).data ⋆
-        cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R)) mP := by sep_ac hmP
+        cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R)) mP := by fperm hmP
     exact ⟨tp, _, by rw [add_off1]; exact sep_eq_lift hm1 hF, hQ tp ht⟩
   expr_let_val_ok := by
     intro s ext nm ty val b nd p F m Q X he hm hQ
@@ -978,7 +978,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     have hm1 : (cell64 (p + 24#64) vp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆ cell64 (p + 32#64) bp ⋆
         cell64 (p + 40#64) (LkExpr.letE nm ty val b nd).data ⋆
-        cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R)) mP := by sep_ac hmP
+        cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R)) mP := by fperm hmP
     exact ⟨vp, _, by rw [add_off2]; exact sep_eq_lift hm1 hF, hQ vp hv⟩
   expr_let_body_ok := by
     intro s ext nm ty val b nd p F m Q X he hm hQ
@@ -988,7 +988,7 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     have hm1 : (cell64 (p + 32#64) bp ⋆ (LeanObjHdr.bytesRep.atPtr p hdr ⋆
         cell64 (p + 8#64) np ⋆ cell64 (p + 16#64) tp ⋆ cell64 (p + 24#64) vp ⋆
         cell64 (p + 40#64) (LkExpr.letE nm ty val b nd).data ⋆
-        cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R)) mP := by sep_ac hmP
+        cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R)) mP := by fperm hmP
     exact ⟨bp, _, by rw [add_off3]; exact sep_eq_lift hm1 hF, hQ bp hb⟩
   expr_mdata_expr_ok h := h.elim
   expr_proj_expr_ok h := h.elim
@@ -1038,9 +1038,9 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
           rw [BitVec.getLsbD_ofNat, htb]; rfl
       rw [hEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     rw [ite_eq_right (by rw [hsc]; decide), hub, ite_eq_right (by omega)]
-    refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by sep_ac hF, fun p m' hres => ?_⟩
+    refine ⟨[], AllocMap.empty, rm, Eq mP ⋆ F, by fperm hF, fun p m' hres => ?_⟩
     rcases hres with ⟨rfl, _, hm'⟩ | ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩
-    · exact hQ 0#64 () m' trivial (inv_repack_eq (by sep_ac hm')) (Or.inl rfl)
+    · exact hQ 0#64 () m' trivial (inv_repack_eq (by fperm hm')) (Or.inl rfl)
     · exact False.elim (mh_nil_false_7 hgeom hm')
   mk_app_ok := by
     intro s ext f a fp ap F m Q X hf ha hm hQ
@@ -1048,8 +1048,8 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     obtain ⟨fHdr, hfD⟩ := lkPersExpr_objData hF hf
     obtain ⟨aHdr, haD⟩ := lkPersExpr_objData hF ha
     dsimp only [lkExprMkAppSpec]
-    refine ⟨fHdr, aHdr, f.data, a.data, [], AllocMap.empty, rm, Eq mP ⋆ F, hfD, haD, by sep_ac hF,
-      fun m1 _ hm1 => pers_dec_mheap (lkPersExprAt_pers hf) (by sep_ac hm1) fun _ m2 hm2 =>
+    refine ⟨fHdr, aHdr, f.data, a.data, [], AllocMap.empty, rm, Eq mP ⋆ F, hfD, haD, by fperm hF,
+      fun m1 _ hm1 => pers_dec_mheap (lkPersExprAt_pers hf) (by fperm hm1) fun _ m2 hm2 =>
         pers_dec_mheap (lkPersExprAt_pers ha) hm2 fun _ m3 hm3 =>
           hQ 0#64 () m3 trivial (inv_repack_eq hm3) (Or.inl rfl),
       fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
@@ -1058,8 +1058,8 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     intro s ext u up F m Q X hu hm hQ
     obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq hm
     dsimp only [lkExprMkSortSpec]
-    refine ⟨u.data, [], AllocMap.empty, rm, Eq mP ⋆ F, lkPersExpLevelAt_data hF hu, by sep_ac hF,
-      fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by sep_ac hm1) fun _ m2 hm2 =>
+    refine ⟨u.data, [], AllocMap.empty, rm, Eq mP ⋆ F, lkPersExpLevelAt_data hF hu, by fperm hF,
+      fun m1 _ hm1 => pers_dec_mheap (lkPersExpLevelAt_pers hu) (by fperm hm1) fun _ m2 hm2 =>
         hQ 0#64 () m2 trivial (inv_repack_eq hm2) (Or.inl rfl),
       fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
         False.elim (mh_nil_false_7 hgeom hm')⟩
@@ -1068,8 +1068,8 @@ theorem lkPersistExprWorldOps (rt pool : BitVec 64)
     obtain ⟨rfl, rm, hF⟩ := inv_unpack_eq hm
     dsimp only [lkExprMkConstSpec]
     refine ⟨nm.hash, us.map LkLevel.data, [], AllocMap.empty, rm, Eq mP ⋆ F,
-      lkPersNameAt_hash hF hnm, lkPersLevelList_data hF hus, by sep_ac hF,
-      fun m1 _ hm1 => pers_dec_mheap (lkPersNameAt_pers hnm) (by sep_ac hm1) fun _ m2 hm2 =>
+      lkPersNameAt_hash hF hnm, lkPersLevelList_data hF hus, by fperm hF,
+      fun m1 _ hm1 => pers_dec_mheap (lkPersNameAt_pers hnm) (by fperm hm1) fun _ m2 hm2 =>
         pers_dec_mheap (lkPersListAt_pers hus) hm2 fun _ m3 hm3 =>
           hQ 0#64 () m3 trivial (inv_repack_eq hm3) (Or.inl rfl),
       fun p m' ⟨regs', cap, hgeom, _, _, _, _, _, _, hm'⟩ =>
@@ -1096,116 +1096,116 @@ private theorem w_c8_eq {p : BitVec 64} {v1 v2 : BitVec 8} {R1 R2 : Mem 64 → P
 
 private theorem w_c64_l2 {p v1 v2 : BitVec 64} {B1 B2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (cell64 p v1 ⋆ B1 ⋆ R1) m) (h2 : (cell64 p v2 ⋆ B2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (B1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (B2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (B1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (B2 ⋆ R2)) m)
 
 private theorem w_c64_2 {p v1 v2 : BitVec 64} {A1 A2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ cell64 p v1 ⋆ R1) m) (h2 : (A2 ⋆ cell64 p v2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ R2)) m)
 
 private theorem w_c64_2of3 {p v1 v2 : BitVec 64} {A1 B1 A2 B2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ cell64 p v1 ⋆ B1 ⋆ R1) m) (h2 : (A2 ⋆ cell64 p v2 ⋆ B2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ R2)) m)
 
 private theorem w_c64_3of3 {p v1 v2 : BitVec 64} {A1 B1 A2 B2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ B1 ⋆ cell64 p v1 ⋆ R1) m) (h2 : (A2 ⋆ B2 ⋆ cell64 p v2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ R2)) m)
 
 private theorem w_c64_2of4 {p v1 v2 : BitVec 64} {A1 B1 C1 A2 B2 C2 R1 R2 : Mem 64 → Prop}
     {m : Mem 64} (h1 : (A1 ⋆ cell64 p v1 ⋆ B1 ⋆ C1 ⋆ R1) m)
     (h2 : (A2 ⋆ cell64 p v2 ⋆ B2 ⋆ C2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ R2)) m)
 
 private theorem w_c64_3of4 {p v1 v2 : BitVec 64} {A1 B1 C1 A2 B2 C2 R1 R2 : Mem 64 → Prop}
     {m : Mem 64} (h1 : (A1 ⋆ B1 ⋆ cell64 p v1 ⋆ C1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ cell64 p v2 ⋆ C2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ R2)) m)
 
 private theorem w_c64_2of5 {p v1 v2 : BitVec 64} {A1 B1 C1 D1 A2 B2 C2 D2 R1 R2 : Mem 64 → Prop}
     {m : Mem 64} (h1 : (A1 ⋆ cell64 p v1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ R1) m)
     (h2 : (A2 ⋆ cell64 p v2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ R2)) m)
 
 private theorem w_c64_3of5 {p v1 v2 : BitVec 64} {A1 B1 C1 D1 A2 B2 C2 D2 R1 R2 : Mem 64 → Prop}
     {m : Mem 64} (h1 : (A1 ⋆ B1 ⋆ cell64 p v1 ⋆ C1 ⋆ D1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ cell64 p v2 ⋆ C2 ⋆ D2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ R2)) m)
 
 private theorem w_c64_4of5 {p v1 v2 : BitVec 64} {A1 B1 C1 D1 A2 B2 C2 D2 R1 R2 : Mem 64 → Prop}
     {m : Mem 64} (h1 : (A1 ⋆ B1 ⋆ C1 ⋆ cell64 p v1 ⋆ D1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ C2 ⋆ cell64 p v2 ⋆ D2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ R2)) m)
 
 private theorem w_c64_2of6 {p v1 v2 : BitVec 64}
     {A1 B1 C1 D1 E1 A2 B2 C2 D2 E2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ cell64 p v1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1) m)
     (h2 : (A2 ⋆ cell64 p v2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2)) m)
 
 private theorem w_c64_3of6 {p v1 v2 : BitVec 64}
     {A1 B1 C1 D1 E1 A2 B2 C2 D2 E2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ B1 ⋆ cell64 p v1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ cell64 p v2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2)) m)
 
 private theorem w_c64_4of6 {p v1 v2 : BitVec 64}
     {A1 B1 C1 D1 E1 A2 B2 C2 D2 E2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ B1 ⋆ C1 ⋆ cell64 p v1 ⋆ D1 ⋆ E1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ C2 ⋆ cell64 p v2 ⋆ D2 ⋆ E2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2)) m)
 
 private theorem w_c8_6of6 {p : BitVec 64} {v1 v2 : BitVec 8}
     {A1 B1 C1 D1 E1 A2 B2 C2 D2 E2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ cell (t := i8) p v1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ cell (t := i8) p v2 ⋆ R2) m) : v1 = v2 :=
-  w_c8_eq (by sep_ac h1 : (cell (t := i8) p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell (t := i8) p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2)) m)
+  w_c8_eq (by fperm h1 : (cell (t := i8) p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ R1)) m)
+    (by fperm h2 : (cell (t := i8) p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ R2)) m)
 
 private theorem w_c64_2of7 {p v1 v2 : BitVec 64}
     {A1 B1 C1 D1 E1 F1 A2 B2 C2 D2 E2 F2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ cell64 p v1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1) m)
     (h2 : (A2 ⋆ cell64 p v2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
 
 private theorem w_c64_3of7 {p v1 v2 : BitVec 64}
     {A1 B1 C1 D1 E1 F1 A2 B2 C2 D2 E2 F2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ B1 ⋆ cell64 p v1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ cell64 p v2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
 
 private theorem w_c64_4of7 {p v1 v2 : BitVec 64}
     {A1 B1 C1 D1 E1 F1 A2 B2 C2 D2 E2 F2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ B1 ⋆ C1 ⋆ cell64 p v1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ C2 ⋆ cell64 p v2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
 
 private theorem w_c64_5of7 {p v1 v2 : BitVec 64}
     {A1 B1 C1 D1 E1 F1 A2 B2 C2 D2 E2 F2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ cell64 p v1 ⋆ E1 ⋆ F1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ cell64 p v2 ⋆ E2 ⋆ F2 ⋆ R2) m) : v1 = v2 :=
-  w_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
+  w_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
 
 private theorem w_c8_7of7 {p : BitVec 64} {v1 v2 : BitVec 8}
     {A1 B1 C1 D1 E1 F1 A2 B2 C2 D2 E2 F2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ cell (t := i8) p v1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ cell (t := i8) p v2 ⋆ R2) m) : v1 = v2 :=
-  w_c8_eq (by sep_ac h1 : (cell (t := i8) p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell (t := i8) p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
+  w_c8_eq (by fperm h1 : (cell (t := i8) p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ D1 ⋆ E1 ⋆ F1 ⋆ R1)) m)
+    (by fperm h2 : (cell (t := i8) p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ D2 ⋆ E2 ⋆ F2 ⋆ R2)) m)
 
 private theorem w_hdr_tag_eq {p : BitVec 64} {h1 h2 : LeanObjHdr} {F1 F2 : Mem 64 → Prop}
     {m : Mem 64} (hm1 : (LeanObjHdr.bytesRep.atPtr p h1 ⋆ F1) m)
@@ -1229,9 +1229,9 @@ private theorem w_str_det {p : BitVec 64} {sa sb : List UInt8} {m : Mem 64}
     omega
   exact List.ext_getElem hlen fun _ hk1 hk2 => by
     obtain ⟨_, hc1⟩ := bytes_get_cell hk1 (by omega)
-      (F := cell64 (p + 8#64) (BitVec.ofNat 64 (sa.length + 1)) ⋆ F1) (by sep_ac hm1)
+      (F := cell64 (p + 8#64) (BitVec.ofNat 64 (sa.length + 1)) ⋆ F1) (by fperm hm1)
     obtain ⟨_, hc2⟩ := bytes_get_cell hk2 (by omega)
-      (F := cell64 (p + 8#64) (BitVec.ofNat 64 (sb.length + 1)) ⋆ F2) (by sep_ac hm2)
+      (F := cell64 (p + 8#64) (BitVec.ofNat 64 (sb.length + 1)) ⋆ F2) (by fperm hm2)
     exact UInt8.eq_of_toBitVec_eq (w_c8_eq hc1 hc2)
 
 private theorem w_list_det {α : Type} {Elem : BitVec 64 → α → Prop} {m : Mem 64}
@@ -1263,7 +1263,7 @@ private theorem w_lit_det {NatAt : BitVec 64 → Nat → Prop} {m : Mem 64}
     | strVal _ =>
       rcases h2 with ⟨_, h2', sp2, R2, ht2, hm2, _⟩
       have heq := w_hdr_tag_eq (F1 := cell64 (p + 8#64) np1 ⋆ R1)
-        (F2 := cell64 (p + 8#64) sp2 ⋆ R2) (by sep_ac hm1) (by sep_ac hm2)
+        (F2 := cell64 (p + 8#64) sp2 ⋆ R2) (by fperm hm1) (by fperm hm2)
       rw [ht1, ht2] at heq; exact absurd heq (by decide)
   | strVal s1 =>
     rcases h1 with ⟨_, h1', sp1, R1, ht1, hm1, hs1⟩
@@ -1271,7 +1271,7 @@ private theorem w_lit_det {NatAt : BitVec 64 → Nat → Prop} {m : Mem 64}
     | natVal _ =>
       rcases h2 with ⟨_, h2', np2, R2, ht2, hm2, _⟩
       have heq := w_hdr_tag_eq (F1 := cell64 (p + 8#64) sp1 ⋆ R1)
-        (F2 := cell64 (p + 8#64) np2 ⋆ R2) (by sep_ac hm1) (by sep_ac hm2)
+        (F2 := cell64 (p + 8#64) np2 ⋆ R2) (by fperm hm1) (by fperm hm2)
       rw [ht1, ht2] at heq; exact absurd heq (by decide)
     | strVal s2 =>
       rcases h2 with ⟨_, _, sp2, _, _, hm2, hs2⟩
@@ -1285,28 +1285,28 @@ private theorem w_expr_hdr {NatAt : BitVec 64 → Nat → Prop} {IntAt : BitVec 
   cases e with
   | bvar _ =>
     rcases he with ⟨_, _, hdr, ip, R, ht, _, hm, _⟩
-    exact ⟨hdr, cell64 (p + 8#64) ip ⋆ cell64 (p + 16#64) _ ⋆ R, by rw [ht]; rfl, by sep_ac hm⟩
+    exact ⟨hdr, cell64 (p + 8#64) ip ⋆ cell64 (p + 16#64) _ ⋆ R, by rw [ht]; rfl, by fperm hm⟩
   | fvar _ | mvar _ | sort _ | lit _ =>
     rcases he with ⟨_, hdr, x, R, ht, _, hm, _⟩
-    exact ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) _ ⋆ R, by rw [ht]; rfl, by sep_ac hm⟩
+    exact ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) _ ⋆ R, by rw [ht]; rfl, by fperm hm⟩
   | const _ _ | app _ _ | mdata _ _ =>
     rcases he with ⟨_, hdr, x, y, R, ht, _, hm, _⟩
     exact ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) y ⋆ cell64 (p + 24#64) _ ⋆ R,
-      by rw [ht]; rfl, by sep_ac hm⟩
+      by rw [ht]; rfl, by fperm hm⟩
   | lam _ _ _ bi | forallE _ _ _ bi =>
     rcases he with ⟨_, hdr, x, y, z, R, ht, _, hm, _⟩
     exact ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) y ⋆ cell64 (p + 24#64) z ⋆
       cell64 (p + 32#64) _ ⋆ cell (t := i8) (p + 40#64) bi.toU8 ⋆ R,
-      by rw [ht]; rfl, by sep_ac hm⟩
+      by rw [ht]; rfl, by fperm hm⟩
   | proj _ _ _ =>
     rcases he with ⟨_, hdr, x, y, z, R, ht, _, hm, _⟩
     exact ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) y ⋆ cell64 (p + 24#64) z ⋆
-      cell64 (p + 32#64) _ ⋆ R, by rw [ht]; rfl, by sep_ac hm⟩
+      cell64 (p + 32#64) _ ⋆ R, by rw [ht]; rfl, by fperm hm⟩
   | letE _ _ _ _ nd =>
     rcases he with ⟨_, hdr, x, y, z, w, R, ht, _, hm, _⟩
     exact ⟨hdr, cell64 (p + 8#64) x ⋆ cell64 (p + 16#64) y ⋆ cell64 (p + 24#64) z ⋆
       cell64 (p + 32#64) w ⋆ cell64 (p + 40#64) _ ⋆
-      cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R, by rw [ht]; rfl, by sep_ac hm⟩
+      cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8) ⋆ R, by rw [ht]; rfl, by fperm hm⟩
 
 /-- Any memory `m` with deterministic `NatAt` and no `tag = 10` (`Expr.mdata`) header satisfies
 `LkExprMemDet NatAt IntAt m`. -/
@@ -1442,7 +1442,7 @@ theorem lkExprMemDet_of_no_mdata {NatAt : BitVec 64 → Nat → Prop}
   | mdata _ _ _ =>
     rcases h1 with ⟨_, hdr, mp1, ep1, R1, ht, _, hm1, _⟩
     exact False.elim (hNoMdata p hdr (cell64 (p + 8#64) mp1 ⋆ cell64 (p + 16#64) ep1 ⋆
-      cell64 (p + 24#64) _ ⋆ R1) ht (by sep_ac hm1))
+      cell64 (p + 24#64) _ ⋆ R1) ht (by fperm hm1))
   | proj sn1 idx1 e1' ihe =>
     obtain ⟨_, _, ht1, hm1'⟩ := w_expr_hdr h1; obtain ⟨_, _, ht2, hm2'⟩ := w_expr_hdr h2
     have htag : lkExprTag (.proj sn1 idx1 e1') = lkExprTag e2 := by

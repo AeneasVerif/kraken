@@ -53,6 +53,23 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevelNormLt
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgCommon
 open scoped LeanQbe.T.FC
 
+local fc_simp_set! wpU := [
+  op1_eq_mk, op2_eq_mk, op3_eq_mk, wp_let_copy_eq, wp_let_add_eq, wp_let_sub_eq, wp_let_mul_eq,
+  wp_let_and_eq, wp_let_or_eq, wp_let_xor_eq, wp_let_not_eq, wp_let_shl_eq, wp_let_lshr_eq,
+  wp_let_cmp_eq, wp_let_select_eq, wp_let_zext_eq, wp_let_trunc_eq, wp_let_ofBool_eq,
+  wp_load, wp_store, wp_jnz, wp_jump, wp_ret,
+  OpCode.eq, OpCode.ne, OpCode.ult, OpCode.ule, OpCode.ugt, OpCode.uge,
+  vals_nil, vals_cons, Arg.val_var, Arg.val_imm, Blocks.get_here, Blocks.get_there,
+  evalBits_eq_beq, evalBits_ne_bne, evalBits_ult_eq, evalBits_ule_eq,
+  evalBits_ugt_eq, evalBits_uge_eq, evalBool_eq_beq, evalBool_ne_bne,
+  lift1, lift2, liftCmp, shl_three, cast_eq, ite_self,
+  Bool.false_or, Bool.or_false, Bool.true_and, Bool.and_true, Bool.not_true, Bool.not_false,
+  Bool.false_eq_true, Bool.true_eq_false, ite_true, ite_false, true_and, and_true,
+  false_implies, true_implies, Option.some.injEq, exists_eq_left', decide_eq_true_eq,
+  decide_eq_false_iff_not, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true,
+  beq_eq_false_iff_ne, bne_eq_false_iff_eq, beq_self_eq_true,
+  BitVec.reduceToNat, Nat.reduceMod, Nat.reduceLeDiff]
+
 public section
 
 /-! ## 1. Pure Model (`lkInsertSortedLex`, `lkSortLevelsLex`, `lkFinishMaxLex`) & World Preds -/
@@ -1144,12 +1161,12 @@ private theorem load_word_step {base idx : BitVec 64} {ws : List (BitVec 64)}
     (hQ : Q (ws[idx.toNat]'hk)) :
     ∃ x, loadVal m i64 (base + idx * 8#64) = some x ∧ Q x := by
   have hm0 : (bytes base (bytes64 ws ++ []) ⋆ (A ⋆ B)) m := by
-    rw [List.append_nil]; sep_ac hm
+    rw [List.append_nil]; fperm hm
   have hsp := bytes64_split_word (tail := []) hk (by simpa using hfit) hm0
   have hsp' : (cell64 (base + BitVec.ofNat 64 (8 * idx.toNat)) (ws[idx.toNat]'hk) ⋆
       (bytes base (bytes64 (ws.take idx.toNat)) ⋆
         bytes (base + BitVec.ofNat 64 (8 * (idx.toNat + 1)))
-          (bytes64 (ws.drop (idx.toNat + 1)) ++ []) ⋆ (A ⋆ B))) m := by sep_ac hsp
+          (bytes64 (ws.drop (idx.toNat + 1)) ++ []) ⋆ (A ⋆ B))) m := by fperm hsp
   have haddr : base + idx * 8#64 = base + BitVec.ofNat 64 (8 * idx.toNat) := by
     change base + idx * (8 : BitVec 64) = _
     rw [bv64_mul8_eq idx (by omega)]
@@ -1162,26 +1179,26 @@ private theorem store_word_step {base idx v : BitVec 64} {ws : List (BitVec 64)}
     (hQ : ∀ m', (A ⋆ bytes base (bytes64 (ws.set idx.toNat v)) ⋆ B) m' → Q m') :
     storeOk m i64 (base + idx * 8#64) ∧ Q (storeMem m i64 (base + idx * 8#64) v) := by
   have hm0 : (bytes base (bytes64 ws ++ []) ⋆ (A ⋆ B)) m := by
-    rw [List.append_nil]; sep_ac hm
+    rw [List.append_nil]; fperm hm
   have hsp := bytes64_split_word (tail := []) hk (by simpa using hfit) hm0
   have hsp' : (cell64 (base + BitVec.ofNat 64 (8 * idx.toNat)) (ws[idx.toNat]'hk) ⋆
       (bytes base (bytes64 (ws.take idx.toNat)) ⋆
         bytes (base + BitVec.ofNat 64 (8 * (idx.toNat + 1)))
-          (bytes64 (ws.drop (idx.toNat + 1)) ++ []) ⋆ (A ⋆ B))) m := by sep_ac hsp
+          (bytes64 (ws.drop (idx.toNat + 1)) ++ []) ⋆ (A ⋆ B))) m := by fperm hsp
   have haddr : base + idx * 8#64 = base + BitVec.ofNat 64 (8 * idx.toNat) := by
     change base + idx * (8 : BitVec 64) = _
     rw [bv64_mul8_eq idx (by omega)]
   refine store_cell64_step (base + BitVec.ofNat 64 (8 * idx.toNat)) v hsp' haddr fun m' hm' => ?_
   have hm1 := bytes64_merge_word (base := base) (ws := ws) (tail := []) (v := v) (F := A ⋆ B)
-    hk (by simpa using hfit) (by sep_ac hm')
+    hk (by simpa using hfit) (by fperm hm')
   rw [List.append_nil] at hm1
-  exact hQ m' (by sep_ac hm1)
+  exact hQ m' (by fperm hm1)
 
 private theorem sep_assoc3 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by sep_ac h
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by fperm h
 
 private theorem sep_unassoc3 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by sep_ac h
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by fperm h
 
 private theorem list_set_middle {α : Type} (l : List α) (x y : α) (r : List α) :
     (l ++ x :: r).set l.length y = l ++ y :: r := by
@@ -1289,7 +1306,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
   by_cases hstGe : n.toNat ≤ start.toNat
   · have hn0 : n.toNat = 0 := hgeZero hstGe
     have hlvlsNil : lvls = [] := List.eq_nil_of_length_eq_zero (by omega)
-    t_wp_unfold; refine jnz_t (bv64_ule_t hstGe) ?_
+    fsimp [wpU]; refine jnz_t (bv64_ule_t hstGe) ?_
     refine wpCall hAddOff ⟨pool, σ, W, ops, s0, ext, .zero,
       bytes lvlsPtr (bytes64 ptrsS) ⋆ F, sep_assoc3 hm1, ops.level_zero_ok s0,
       fun r s' m' hst hm' hr => ?_⟩
@@ -1300,7 +1317,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
     have hlvlsNe : lvls ≠ [] := fun h => by subst h; simp at hllen0; omega
     have hstartOff : extraK.toNat + (ys[start.toNat]'(by omega)).getOffset < 2 ^ 64 :=
       hysOff _ (List.getElem_mem (by omega))
-    t_wp_unfold; refine jnz_f (bv64_ule_f hstGe) ?_
+    fsimp [wpU]; refine jnz_f (bv64_ule_f hstGe) ?_
     refine load_word_step (idx := start) (by omega) hfitS hm1 ?_
     refine wpCall hGLOff <| ops.level_get_level_offset_ok (hysRealAt start.toNat hstLt)
       (sep_assoc3 hm1) fun prev0 hprev0 => ?_
@@ -1352,7 +1369,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
       have hidx1 := bv64_add1 (a := idx) (by omega)
       have hdropSplit : ys.drop idx.toNat = curLvl :: ys.drop (idx.toNat + 1) :=
         List.drop_eq_getElem_cons (by omega)
-      t_wp_unfold; refine jnz_t (bv64_ult_t hidxLt) ?_
+      fsimp [wpU]; refine jnz_t (bv64_ult_t hidxLt) ?_
       refine load_word_step (idx := idx) (by omega) hfitS hm2 ?_
       refine wpCall hGLOff <| ops.level_get_level_offset_ok
         (W.realL_mono hstS (hysRealAt idx.toNat hidxLt)) (sep_assoc3 hm2) fun curr hcurr => ?_
@@ -1362,7 +1379,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
         fun eq m3 hm3 heq => ?_
       have hm3' : (W.Inv s ext ⋆ bytes lvlsPtr (bytes64 ptrsS) ⋆ F) m3 := sep_unassoc3 hm3
       rcases heq with rfl | rfl
-      · t_wp_unfold
+      · fsimp [wpU]
         refine jnz_np (by split <;> decide) ?_
         refine wp_join_state (ts := [i64, i64, i64])
           (α := BitVec 64 × BitVec 64 × BitVec 64 × Option LkLevel × σ)
@@ -1379,7 +1396,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
             (W.Inv s' ext ⋆ bytes lvlsPtr (bytes64 ptrsS) ⋆ F) m4)
           ?_ ?_
         · rintro _ ⟨pr', prk', r', ao', s'⟩ m4 ⟨hst', hpr', hprk', hr', hfl', hm4⟩
-          dsimp only [Blocks.get]; t_wp_unfold
+          dsimp only [Blocks.get]; fsimp [wpU]
           exact ih4 (pr', prk', r', idx + 1#64, curLvl, ao', s') m4
             (by dsimp only; rw [hidx1]; omega)
             ⟨by rw [hidx1]; omega, by rw [hidx1]; omega, hst', hcurMem,
@@ -1393,7 +1410,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
               rw [beq_iff_eq] at hbe ⊢; exact hbe.symm
             have hbeEq : ys[idx.toNat].getLevelOffset = prevLvl.getLevelOffset :=
               beq_iff_eq.mp hbe
-            t_wp_unfold; simp only [hbeEq, ↓reduceIte]
+            fsimp [wpU]; simp only [hbeEq, ↓reduceIte]
             refine jnz_ne_t (by decide) ?_
             have hfl' : lkFoldOpt accOpt
                 ((lkDedupMaxArgs (curLvl :: ys.drop (idx.toNat + 1))).map
@@ -1407,7 +1424,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
               rw [beq_eq_false_iff_ne] at hbe ⊢; exact Ne.symm hbe
             have hbeNe : ys[idx.toNat].getLevelOffset ≠ prevLvl.getLevelOffset :=
               beq_eq_false_iff_ne.mp hbe
-            t_wp_unfold; simp only [hbeNe, ↓reduceIte]
+            fsimp [wpU]; simp only [hbeNe, ↓reduceIte]
             refine jnz_ne_f rfl ?_
             refine wpCall hAddOff ⟨pool, σ, W, ops, s, ext, prevLvl.getLevelOffset,
               bytes lvlsPtr (bytes64 ptrsS) ⋆ F, sep_assoc3 hm3', hprevReal,
@@ -1415,7 +1432,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
             have hst01 := W.step_trans hstS hst1
             have hm4' : (W.Inv s1 ext ⋆ bytes lvlsPtr (bytes64 ptrsS) ⋆ F) m4 := sep_unassoc3 hm4
             rcases hterm with rfl | ⟨hterm0, htermReal⟩
-            · clear ih4; t_wp_unfold
+            · clear ih4; fsimp [wpU]
               refine jnz_p rfl <| wpCall hDec <| W.dec_ok (W.valid_mono hst1 hresVal) hm4
                 fun _ s2 m5 hst2 hm5 =>
                 hFinishQ 0#64 s2 m5 (W.step_trans hst01 hst2) (sep_unassoc3 hm5) (Or.inl rfl)
@@ -1435,7 +1452,7 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
                     (fun x => x.addOffset extraK.toNat)) ≠ [] := by
                   intro h; exact lkDedupMaxArgs_ne_nil (by simp) (List.map_eq_nil_iff.mp h)
                 rwa [← lkFoldOpt_cons_ne_nil accOpt termLvl hne]
-              t_wp_unfold; refine jnz_np hterm0 ?_
+              fsimp [wpU]; refine jnz_np hterm0 ?_
               refine wp_join_state1 (t := i64) (α := BitVec 64 × σ) (fun st => st.1)
                 (fun st m5 =>
                   W.Step s1 st.2 ∧ lkOptMax accOpt termLvl ≠ .zero ∧
@@ -1449,41 +1466,41 @@ private theorem lk_level_finish_max_dedup_wp {Γ : Env}
               intro Jres hJres
               cases accOpt with
               | none =>
-                subst hresInv; t_wp_unfold
+                subst hresInv; fsimp [wpU]
                 exact jnz_p rfl (hJres (term, s1) m4 ⟨W.step_refl s1, htermNz, htermReal, hm4'⟩)
               | some a =>
                 rcases hresInv with ⟨haNz, haReal⟩
                 have hresNe1 : res ≠ 1#64 := fun h => haNz ((ops.level_zero_iff haReal).1.mp h)
-                t_wp_unfold; refine jnz_np hresNe1 ?_
+                fsimp [wpU]; refine jnz_np hresNe1 ?_
                 refine wpCall hMkMax <| ops.level_mk_max_raw_ok
                   (W.realL_mono hst1 haReal) htermReal hm4 fun r s2 m5 hst2 hm5 hres => ?_
                 rcases hres with rfl | ⟨hr0, hrReal⟩
-                · clear ih4; t_wp_unfold
+                · clear ih4; fsimp [wpU]
                   exact jnz_p rfl (hFinishQ 0#64 s2 m5 (W.step_trans hst01 hst2)
                     (sep_unassoc3 hm5) (Or.inl rfl))
-                · t_wp_unfold
+                · fsimp [wpU]
                   exact jnz_np hr0 (hJres (r, s2) m5
                     ⟨hst2, (fun h => by cases h), hrReal, sep_unassoc3 hm5⟩)
-      · clear ih4; t_wp_unfold
+      · clear ih4; fsimp [wpU]
         exact jnz_p rfl <| wpCall hDec <| W.dec_ok hresVal hm3 fun _ s1 m4 hst1 hm4 =>
           hFinishQ 0#64 s1 m4 (W.step_trans hstS hst1) (sep_unassoc3 hm4) (Or.inl rfl)
     · clear ih4
       have hdropNil : ys.drop idx.toNat = [] := List.drop_eq_nil_of_le (by omega)
       rw [hdropNil] at hfoldInv
       simp only [lkDedupMaxArgs, List.map_cons, List.map_nil, lkFoldOpt_singleton] at hfoldInv
-      t_wp_unfold; refine jnz_f (bv64_ult_f hidxLt) ?_
+      fsimp [wpU]; refine jnz_f (bv64_ult_f hidxLt) ?_
       refine wpCall hAddOff ⟨pool, σ, W, ops, s, ext, prevLvl.getLevelOffset,
         bytes lvlsPtr (bytes64 ptrsS) ⋆ F, sep_assoc3 hm2, hprevReal,
         fun lastTerm s1 m3 hst1 hm3 hlt => ?_⟩
       have hst01 := W.step_trans hstS hst1
       rcases hlt with rfl | ⟨hlt0, hltReal⟩
-      · t_wp_unfold
+      · fsimp [wpU]
         exact jnz_p rfl <| wpCall hDec <| W.dec_ok (W.valid_mono hst1 hresVal) hm3
           fun _ s2 m4 hst2 hm4 =>
           hFinishQ 0#64 s2 m4 (W.step_trans hst01 hst2) (sep_unassoc3 hm4) (Or.inl rfl)
       · dsimp only [Arg.val] at hltReal
         rw [htotK, lkLevel_addOffset_base_sum] at hltReal
-        t_wp_unfold; refine jnz_np hlt0 ?_
+        fsimp [wpU]; refine jnz_np hlt0 ?_
         cases accOpt with
         | none =>
           subst hresInv
@@ -1573,17 +1590,17 @@ private theorem lk_level_finish_max_post_sort_wp {Γ : Env}
       · intro Jstart hJstart
         cases sub with
         | true =>
-          t_wp_unfold; exact jnz_ne_t (by decide) (hJstart fn m1 ⟨rfl, by simp [startNat]⟩)
+          fsimp [wpU]; exact jnz_ne_t (by decide) (hJstart fn m1 ⟨rfl, by simp [startNat]⟩)
         | false =>
-          t_wp_unfold; refine jnz_ne_f rfl ?_
+          fsimp [wpU]; refine jnz_ne_f rfl ?_
           refine wp_join_state1 (t := i64) (α := BitVec 64) (fun x => x)
             (fun st m' => m1 = m' ∧ st.toNat = startNat)
             (fun _ st m' h => hJstart st m' h) fun Jst2 hJst2 => ?_
           by_cases hfnPos : 0 < fn.toNat
           · have hfnm1 := bv64_sub1 hfnPos
-            t_wp_unfold; refine jnz_t (bv64_ult_t (by change 0 < fn.toNat; omega)) ?_
+            fsimp [wpU]; refine jnz_t (bv64_ult_t (by change 0 < fn.toNat; omega)) ?_
             exact hJst2 (fn - 1#64) m1 ⟨rfl, by simp [startNat, hfnPos, hfnm1]⟩
-          · t_wp_unfold; refine jnz_f (bv64_ult_f (by change ¬ 0 < fn.toNat; omega)) ?_
+          · fsimp [wpU]; refine jnz_f (bv64_ult_f (by change ¬ 0 < fn.toNat; omega)) ?_
             exact hJst2 0#64 m1 ⟨rfl, by simp [startNat, hfnPos]⟩
     · intro Jsub hJsub
       by_cases hfnPos : 0 < fn.toNat
@@ -1591,7 +1608,7 @@ private theorem lk_level_finish_max_post_sort_wp {Γ : Env}
         have hfn1Off : extraK.toNat + (ys[fn.toNat - 1]'(by omega)).getOffset < 2 ^ 64 :=
           hysOff _ (List.getElem_mem (by omega))
         let maxExp := (ys[fn.toNat - 1]'(by omega)).getOffset
-        t_wp_unfold; refine jnz_t (bv64_ult_t (by change 0 < fn.toNat; omega)) ?_
+        fsimp [wpU]; refine jnz_t (bv64_ult_t (by change 0 < fn.toNat; omega)) ?_
         refine load_word_step (idx := fn - 1#64) (by omega) hfitS hm1 ?_
         refine wpCall hGOff <| ops.level_get_offset_ok
           (by simpa [hfnm1] using hysRealAt (fn.toNat - 1) (by omega)) (sep_assoc3 hm1)
@@ -1609,7 +1626,7 @@ private theorem lk_level_finish_max_post_sort_wp {Γ : Env}
         by_cases hsLt : sIdx.toNat < n.toNat
         · cases sb with
           | true =>
-            clear ihS; t_wp_unfold
+            clear ihS; fsimp [wpU]
             refine jnz_t (bv64_ult_t hsLt) (jnz_np (by decide) ?_)
             have hsubT : true = if hpos : 0 < fn.toNat then
                 (ys.drop fn.toNat).any (fun y => decide (y.getOffset ≥ maxExp)) else false := by
@@ -1622,13 +1639,13 @@ private theorem lk_level_finish_max_post_sort_wp {Γ : Env}
             have hdropS : ys.drop sIdx.toNat =
                 (ys[sIdx.toNat]'(by omega)) :: ys.drop (sIdx.toNat + 1) :=
               List.drop_eq_getElem_cons (by omega)
-            t_wp_unfold; refine jnz_t (bv64_ult_t hsLt) (jnz_p rfl ?_)
+            fsimp [wpU]; refine jnz_t (bv64_ult_t hsLt) (jnz_p rfl ?_)
             refine wp_join_state1 (t := i32) (α := Bool) (fun b => if b then 1#32 else 0#32)
               (fun sb' m' => m1 = m' ∧
                 (sb' || (ys.drop (sIdx.toNat + 1)).any (fun y => decide (y.getOffset ≥ maxExp))) =
                   (ys.drop fn.toNat).any (fun y => decide (y.getOffset ≥ maxExp)))
               (fun _ sb' _ ⟨rfl, hinv'⟩ => by
-                t_wp_unfold; dsimp only at hsGe hsLe
+                fsimp [wpU]; dsimp only at hsGe hsLe
                 exact ihS (sb', sIdx + 1#64) (by dsimp only; rw [hs1]; omega)
                   ⟨by dsimp only; rw [hs1]; omega, by dsimp only; rw [hs1]; omega,
                     by dsimp only; rw [hs1]; exact hinv'⟩)
@@ -1642,7 +1659,7 @@ private theorem lk_level_finish_max_post_sort_wp {Γ : Env}
                 bv64_ule_t (by
                   rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
                     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; exact hge)
-              t_wp_unfold; refine jnz_t hule ?_
+              fsimp [wpU]; refine jnz_t hule ?_
               exact hJsn true m1 ⟨rfl,
                 by rw [hdropS, List.any_cons] at hsInv; simpa [hge] using hsInv⟩
             · have hule : (BitVec.ofNat 64 maxExp).ule
@@ -1650,28 +1667,28 @@ private theorem lk_level_finish_max_post_sort_wp {Γ : Env}
                 bv64_ule_f (by
                   rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
                     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; exact hge)
-              t_wp_unfold; refine jnz_f hule ?_
+              fsimp [wpU]; refine jnz_f hule ?_
               exact hJsn false m1 ⟨rfl,
                 by rw [hdropS, List.any_cons] at hsInv; simpa [hge] using hsInv⟩
         · clear ihS
           have hdropNil : ys.drop sIdx.toNat = [] := List.drop_eq_nil_of_le (by omega)
-          t_wp_unfold; refine jnz_f (bv64_ult_f hsLt) ?_
+          fsimp [wpU]; refine jnz_f (bv64_ult_f hsLt) ?_
           have hsubEq' : sb = if hpos : 0 < fn.toNat then
               (ys.drop fn.toNat).any (fun y => decide (y.getOffset ≥ maxExp)) else false := by
             simp only [hfnPos, ↓reduceDIte]; simpa [hdropNil] using hsInv
           exact hJsub sb m1 ⟨rfl, hsubEq'⟩
-      · t_wp_unfold; refine jnz_f (bv64_ult_f (by change ¬ 0 < fn.toNat; omega)) ?_
+      · fsimp [wpU]; refine jnz_f (bv64_ult_f (by change ¬ 0 < fn.toNat; omega)) ?_
         exact hJsub false m1 ⟨rfl, by simp [hfnPos]⟩
   · intro Jaf hJaf
     by_cases hfnLt : fn.toNat < n.toNat
-    · t_wp_unfold; refine jnz_t (bv64_ult_t hfnLt) ?_
+    · fsimp [wpU]; refine jnz_t (bv64_ult_t hfnLt) ?_
       refine load_word_step (idx := fn) (by omega) hfitS hm1 ?_
       refine wpCall hGLOff <| ops.level_get_level_offset_ok (hysRealAt fn.toNat hfnLt)
         (sep_assoc3 hm1) fun bp hbp => ?_
       by_cases hbp1 : bp = 1#64
       · have hzero := (ops.level_zero_iff hbp).1.mp hbp1
         have hfn1 := bv64_add1 (a := fn) (by omega)
-        t_wp_unfold; refine jnz_p hbp1 ?_
+        fsimp [wpU]; refine jnz_p hbp1 ?_
         exact ihFn (fn + 1#64) (by rw [hfn1]; omega)
           ⟨by rw [hfn1]; omega, fun k hk hk2 => by
             rw [hfn1] at hk
@@ -1681,9 +1698,9 @@ private theorem lk_level_finish_max_post_sort_wp {Γ : Env}
               subst hkeq; exact hzero⟩
       · have hnz : (ys[fn.toNat]'(by omega)).getLevelOffset ≠ .zero := fun h =>
           hbp1 ((ops.level_zero_iff hbp).1.mpr h)
-        clear ihFn; t_wp_unfold
+        clear ihFn; fsimp [wpU]
         exact jnz_np hbp1 (hJaf () m1 ⟨rfl, fun _ => hnz⟩)
-    · clear ihFn; t_wp_unfold
+    · clear ihFn; fsimp [wpU]
       exact jnz_f (bv64_ult_f hfnLt) (hJaf () m1 ⟨rfl, fun h => absurd h hfnLt⟩)
 
 theorem lk_level_finish_max_wp (Γ : Env)
@@ -1723,7 +1740,7 @@ theorem lk_level_finish_max_wp (Γ : Env)
   have hfitCur : 8 * (cur.map Prod.snd).length < 2 ^ 64 := by rw [List.length_map, hcurLen]; omega
   by_cases hiLt : i.toNat < n.toNat
   · have hiCur : i.toNat < (cur.map Prod.snd).length := by rw [List.length_map]; omega
-    t_wp_unfold; refine jnz_t (bv64_ult_t hiLt) ?_
+    fsimp [wpU]; refine jnz_t (bv64_ult_t hiLt) ?_
     refine load_word_step hiCur hfitCur hm1 ?_
     rw [List.getElem_map]
     let keyPair := cur[i.toNat]'(by omega)
@@ -1786,7 +1803,7 @@ theorem lk_level_finish_max_wp (Γ : Env)
         rw [h1, show j.toNat = (pL.map Prod.snd).length by rw [List.length_map, hpLLen],
           list_set_middle]
         simp only [List.map_append, List.map_cons, List.append_assoc, List.cons_append]
-      t_wp_unfold
+      fsimp [wpU]
       refine store_word_step hjLt (by omega) hm2 fun m3 hm3 => ?_
       rw [hws2Set] at hm3
       have hi1 := bv64_add1 (a := i) (by omega)
@@ -1836,7 +1853,7 @@ theorem lk_level_finish_max_wp (Γ : Env)
         simp only [List.length_append, hpref0Len] at hlen; omega
       by_cases hj0 : j.toNat = 0
       · have hpLNil : pL = [] := List.eq_nil_of_length_eq_zero (by omega)
-        subst hpLNil; clear ih2; t_wp_unfold
+        subst hpLNil; clear ih2; fsimp [wpU]
         refine jnz_f (bv64_ult_f (by change ¬ 0 < j.toNat; omega)) ?_
         exact hJpost (j, [], pR, hole) m2 ⟨hpLLen, hLR, fun _ h => by simp at h, hAllGt, hm2⟩
       · have hjPos : 0 < j.toNat := Nat.pos_of_ne_zero hj0
@@ -1857,7 +1874,7 @@ theorem lk_level_finish_max_wp (Γ : Env)
             rw [hjm1, List.length_map, hpInitLen]
           simp only [h1, hidx, List.getElem_append_right (Nat.le_refl _), Nat.sub_self,
             List.getElem_cons_zero]
-        t_wp_unfold; refine jnz_t (bv64_ult_t (by change 0 < j.toNat; omega)) ?_
+        fsimp [wpU]; refine jnz_t (bv64_ult_t (by change 0 < j.toNat; omega)) ?_
         have hm2w : (W.Inv s0 ext ⋆ bytes lvlsPtr (bytes64 ws2) ⋆ F) m2 := hm2
         refine load_word_step (ws := ws2) (idx := j - 1#64) (by omega) (by omega) hm2w ?_
         rw [hws2Prev]
@@ -1867,7 +1884,7 @@ theorem lk_level_finish_max_wp (Γ : Env)
         rcases hlt with rfl | rfl
         · cases hcmp : lkLevelNormLtLex keyPair.1 prevPair.1 with
           | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]; clear ih2; t_wp_unfold
+            simp only [Bool.false_eq_true, ↓reduceIte]; clear ih2; fsimp [wpU]
             refine jnz_np (by decide) (jnz_p rfl ?_)
             have hprefSorted : LkSorted (pL.map Prod.fst) := by
               have hs : LkSorted (pref0.map Prod.fst) := by
@@ -1881,7 +1898,7 @@ theorem lk_level_finish_max_wp (Γ : Env)
                 simpa [hpLEq, List.map_append] using List.mem_map_of_mem (f := Prod.fst) he)
             exact hJpost (j, pL, pR, hole) m3 ⟨hpLLen, hLR, hAllLe, hAllGt, hm3'⟩
           | true =>
-            simp only [↓reduceIte]; t_wp_unfold
+            simp only [↓reduceIte]; fsimp [wpU]
             refine jnz_np (by decide) (jnz_np (by decide) ?_)
             refine load_word_step (ws := ws2) (idx := j - 1#64) (by omega) (by omega) hm3' ?_
             rw [hws2Prev]
@@ -1907,7 +1924,7 @@ theorem lk_level_finish_max_wp (Γ : Env)
                   · exact hcmp
                   · exact hAllGt e he'⟩
               (by rw [sep_emp]; exact hm4)
-        · clear ih2 ih1; t_wp_unfold
+        · clear ih2 ih1; fsimp [wpU]
           refine jnz_p rfl <| store_word_step (ws := ws2) (idx := j) (by omega) (by omega) hm3'
             fun m4 hm4 => ?_
           let curOom := pL ++ keyPair :: pR ++ suff0
@@ -1945,7 +1962,7 @@ theorem lk_level_finish_max_wp (Γ : Env)
       have h2 : ys[k]'(by omega) = (cur[k]'(by omega)).1 := by
         simp only [ys, ← hysEq, List.getElem_map]
       rw [h2]; simpa [ptrsS, List.getElem_map] using h1
-    t_wp_unfold; refine jnz_f (bv64_ult_f hiLt) ?_
+    fsimp [wpU]; refine jnz_f (bv64_ult_f hiLt) ?_
     exact lk_level_finish_max_post_sort_wp ops hDec hAddOff hEq hGLOff hGOff hMkMax
       hllen0 rfl hysLen hptrsSLen hfitCur (lkSortLevelsLex_sorted lvls)
       (fun u hu => hoff0 u (hysPerm.subset hu)) hysRealAt hm1

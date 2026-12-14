@@ -207,11 +207,11 @@ theorem lk_pset_insert_strong_wp (Γ : Env)
     by_cases he0 : entries = 0#64
     · have hc0 := hec.mp he0; subst he0; subst hc0
       dsimp only [foot, lkSlot24BufFoot] at hm
-      simp only [or_self, ↓reduceIte, sep_emp] at hm ⊢; sep_ac hm
+      simp only [or_self, ↓reduceIte, sep_emp] at hm ⊢; fperm hm
     have hc0 : cap ≠ 0#64 := fun h => he0 (hec.mpr h)
     have hne : ¬ (cap = 0#64 ∨ entries = 0#64) := fun h => h.elim hc0 he0
     dsimp only [foot, lkSlot24BufFoot] at hm
-    rw [ite_eq_right he0] at hm; rw [ite_eq_right hne, ite_eq_right he0]; sep_ac hm
+    rw [ite_eq_right he0] at hm; rw [ite_eq_right hne, ite_eq_right he0]; fperm hm
   sym => fsteps_nogrp; ftactic =>
   apply wp_call_of_spec; refine hCont _ _ _ _ ?_; dsimp only [lkPsetContainsSpec, vals, Arg.val]
   refine ⟨entries, cap, len, es, MultiHeapInv mh regs live ⋆ (if entries = 0#64 then emp else
@@ -262,7 +262,7 @@ theorem lk_pset_insert_strong_wp (Γ : Env)
         (allocCap1 - cap1.toNat * 24)
       obtain ⟨R', hslot, hClose⟩ := lkSlot24Array_focus_frame (m := m1) hidxB
         (F := MultiHeapInv mh regs1 live1 ⋆ cell64 s entries1 ⋆ cell64 (s + 8#64) cap1 ⋆
-          cell64 (s + 16#64) len ⋆ tail1 ⋆ R) (by dsimp only [tail1]; sep_ac hm1)
+          cell64 (s + 16#64) len ⋆ tail1 ⋆ R) (by dsimp only [tail1]; fperm hm1)
       rw [bv64_mul24_eq idx (by omega)] at hslot hClose; unfold lkSlot24Cell at hslot
       rw [show cap1.toNat - step.toNat = (cap1.toNat - (step.toNat + 1)) + 1 by omega] at hpr
       unfold lkPsetInsProbeAux at hpr; rw [getD_eq_getElem hidxB] at hpr
@@ -271,12 +271,12 @@ theorem lk_pset_insert_strong_wp (Γ : Env)
           rename_i hm2
           have hm2' := hClose (MultiHeapInv mh regs1 live1 ⋆ cell64 s entries1 ⋆
             cell64 (s + 8#64) cap1 ⋆ cell64 (s + 16#64) (len + 1#64) ⋆ tail1 ⋆ R) (a, b, 1#64) _
-            (by unfold lkSlot24Cell; sep_ac hm2)
+            (by unfold lkSlot24Cell; fperm hm2)
           exact Or.inr ⟨regs1, live1, entries1, cap1, es1, allocCap1, hgeom1, he1, hc1, hes1,
             hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, by
               rw [← hpr]; refine ⟨rfl, hilt, by rw [getD_eq_getElem hidxB]; exact hst0, ?_⟩
               unfold lkPsetHdrMem lkSlot24BufFoot
-              rw [ite_eq_right he1]; dsimp only [tail1] at hm2'; sep_ac hm2'⟩
+              rw [ite_eq_right he1]; dsimp only [tail1] at hm2'; fperm hm2'⟩
       simp only [hst0, ↓reduceIte] at hpr; sym => fsteps_nogrp; ftactic =>
       refine wp_join_group
         (fun _ mJ => mJ = m1 ∧ lkPsetInsProbeAux es1 (cap1 - 1#64) a b
@@ -295,7 +295,7 @@ theorem lk_pset_insert_strong_wp (Γ : Env)
               exact Or.inr ⟨regs1, live1, entries1, cap1, es1, allocCap1, hgeom1, he1, hc1, hes1,
                 hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, by
                   rw [← hpr]; refine ⟨rfl, ?_⟩
-                  unfold lkPsetHdrMem lkSlot24BufFoot; rw [ite_eq_right he1]; sep_ac hm1⟩
+                  unfold lkPsetHdrMem lkSlot24BufFoot; rw [ite_eq_right he1]; fperm hm1⟩
           · simp only [hst1, ha, hb, and_false, ↓reduceIte] at hpr
             sym => fsteps; tactic => exact ⟨rfl, hpr⟩
         · simp only [hst1, ha, false_and, and_false, ↓reduceIte] at hpr
@@ -307,12 +307,12 @@ theorem lk_pset_insert_strong_wp (Γ : Env)
       exact Or.inr ⟨regs1, live1, entries1, cap1, es1, allocCap1, hgeom1, he1, hc1, hes1, hcapLt1,
         hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, by
           rw [← hpr]; refine ⟨rfl, ?_⟩
-          unfold lkPsetHdrMem lkSlot24BufFoot; rw [ite_eq_right he1]; sep_ac hm1⟩
+          unfold lkPsetHdrMem lkSlot24BufFoot; rw [ite_eq_right he1]; fperm hm1⟩
   by_cases hc0 : cap = 0#64
   · subst hc0; sym => fsteps_nogrp; ftactic =>
     apply wp_call_of_spec; refine hRehash _ _ _ _ ?_; dsimp only [lkPsetRehashSpec, vals, Arg.val]
     refine ⟨regs, live, entries, 0#64, len, es, allocCap, R, hes,
-      by unfold lkPsetHdrMem; sep_ac hm, fun ok m1 hres => ?_⟩
+      by unfold lkPsetHdrMem; fperm hm, fun ok m1 hres => ?_⟩
     rcases hres with ⟨rfl, _, hm1⟩ |
       ⟨rfl, hnc0, _, _, hlenLt1, regs1, ne, newEs, newAllocCap,
        hgeom1, hneNe, _, hneNone, hle1, hfit1, hlen1, hcnt1, hst1, hmem1, hm1⟩
@@ -325,7 +325,7 @@ theorem lk_pset_insert_strong_wp (Γ : Env)
           AllocMap.insert_self live ne newAllocCap, hcnt1, hmem1,
           fun hc _ => absurd rfl hc,
           fun _ => ⟨hneNone, hlenLt1, hst1, by simp⟩,
-          by unfold lkPsetHdrMem; sep_ac hm1⟩
+          by unfold lkPsetHdrMem; fperm hm1⟩
   have he0 : entries ≠ 0#64 := fun h => hc0 (hec.mp h)
   sym => fsteps_nogrp; ftactic =>
   refine wp_join_group (fun xs mJ => Jmain xs mJ)
@@ -334,7 +334,7 @@ theorem lk_pset_insert_strong_wp (Γ : Env)
   · sym => fsteps_nogrp; ftactic =>
     apply wp_call_of_spec; refine hRehash _ _ _ _ ?_; dsimp only [lkPsetRehashSpec, vals, Arg.val]
     refine ⟨regs, live, entries, cap, len, es, allocCap, R, hes,
-      by unfold lkPsetHdrMem; sep_ac hm, fun ok m1 hres => ?_⟩
+      by unfold lkPsetHdrMem; fperm hm, fun ok m1 hres => ?_⟩
     rcases hres with ⟨rfl, _, hm1⟩ |
       ⟨rfl, hnc0, _, hncLe, hlenLt1, regs1, ne, newEs, newAllocCap,
        hgeom1, hneNe, _, hneNone, hle1, hfit1, hlen1, hcnt1, hst1, hmem1, hm1⟩
@@ -350,7 +350,7 @@ theorem lk_pset_insert_strong_wp (Γ : Env)
         ⟨hgeom1, hneNe, hnc0, hlen1, Nat.lt_of_le_of_lt hncLe (by decide), hle1, hfit1, hlive1,
           hcnt1, hmem1, fun _ hf => absurd (hgrow.symm.trans hf) (by decide),
           fun _ => ⟨hneNone, hlenLt1, hst1, by rw [ite_eq_right he0]⟩,
-          by unfold lkPsetHdrMem; sep_ac hm1⟩
+          by unfold lkPsetHdrMem; fperm hm1⟩
   have hgrowF : cap.ult ((len + 1#64) * 2#64) = false := Bool.eq_false_iff.mpr hgrow
   have ⟨hesLen, hcapLt, _, hle, hfit, hlive⟩ := hes he0; sym => fsteps; tactic =>
     exact hJmain (cap, regs, live, entries, es, allocCap) m
@@ -360,7 +360,7 @@ theorem lk_pset_insert_strong_wp (Γ : Env)
         fun h =>
           h.elim (fun h1 => absurd h1 hc0)
             (fun h2 => absurd (h2.symm.trans hgrowF) (by decide)),
-        by unfold lkPsetHdrMem; sep_ac hm⟩
+        by unfold lkPsetHdrMem; fperm hm⟩
 
 end
 

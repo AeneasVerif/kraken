@@ -247,39 +247,39 @@ private theorem eq2_c64_eq {p v1 v2 : BitVec 64} {R1 R2 : Mem 64 → Prop} {m : 
 
 private theorem eq2_c64_l2 {p v1 v2 : BitVec 64} {B1 B2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (cell64 p v1 ⋆ B1 ⋆ R1) m) (h2 : (cell64 p v2 ⋆ B2 ⋆ R2) m) : v1 = v2 :=
-  eq2_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (B1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (B2 ⋆ R2)) m)
+  eq2_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (B1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (B2 ⋆ R2)) m)
 
 private theorem eq2_c64_r1 {p v1 v2 : BitVec 64} {A1 A2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ cell64 p v1 ⋆ R1) m) (h2 : (A2 ⋆ cell64 p v2 ⋆ R2) m) : v1 = v2 :=
-  eq2_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ R2)) m)
+  eq2_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ R2)) m)
 
 private theorem eq2_c64_r2 {p v1 v2 : BitVec 64} {A1 B1 A2 B2 R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (A1 ⋆ cell64 p v1 ⋆ B1 ⋆ R1) m) (h2 : (A2 ⋆ cell64 p v2 ⋆ B2 ⋆ R2) m) : v1 = v2 :=
-  eq2_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ R2)) m)
+  eq2_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ R2)) m)
 
 private theorem eq2_c64_r3 {p v1 v2 : BitVec 64} {A1 B1 C1 A2 B2 C2 R1 R2 : Mem 64 → Prop}
     {m : Mem 64} (h1 : (A1 ⋆ cell64 p v1 ⋆ B1 ⋆ C1 ⋆ R1) m)
     (h2 : (A2 ⋆ cell64 p v2 ⋆ B2 ⋆ C2 ⋆ R2) m) : v1 = v2 :=
-  eq2_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ R2)) m)
+  eq2_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ R2)) m)
 
 private theorem eq2_c64_m2 {p v1 v2 : BitVec 64} {A1 B1 C1 A2 B2 C2 R1 R2 : Mem 64 → Prop}
     {m : Mem 64} (h1 : (A1 ⋆ B1 ⋆ cell64 p v1 ⋆ C1 ⋆ R1) m)
     (h2 : (A2 ⋆ B2 ⋆ cell64 p v2 ⋆ C2 ⋆ R2) m) : v1 = v2 :=
-  eq2_c64_eq (by sep_ac h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ R1)) m)
-    (by sep_ac h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ R2)) m)
+  eq2_c64_eq (by fperm h1 : (cell64 p v1 ⋆ (A1 ⋆ B1 ⋆ C1 ⋆ R1)) m)
+    (by fperm h2 : (cell64 p v2 ⋆ (A2 ⋆ B2 ⋆ C2 ⋆ R2)) m)
 
 private theorem eq2_sep_h2 {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ R) m) :
-    (A ⋆ (B ⋆ R)) m := by sep_ac h
+    (A ⋆ (B ⋆ R)) m := by fperm h
 
 private theorem eq2_sep_h3 {A B C R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C ⋆ R) m) :
-    (A ⋆ (B ⋆ C ⋆ R)) m := by sep_ac h
+    (A ⋆ (B ⋆ C ⋆ R)) m := by fperm h
 
 private theorem eq2_sep_h4 {A B C D R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C ⋆ D ⋆ R) m) :
-    (A ⋆ (B ⋆ C ⋆ D ⋆ R)) m := by sep_ac h
+    (A ⋆ (B ⋆ C ⋆ D ⋆ R)) m := by fperm h
 
 private theorem eq2_c8_eq {p : BitVec 64} {v1 v2 : BitVec 8} {R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (h1 : (cell (t := i8) p v1 ⋆ R1) m) (h2 : (cell (t := i8) p v2 ⋆ R2) m) : v1 = v2 :=
@@ -307,9 +307,9 @@ private theorem eq2_str_det {p : BitVec 64} {sa sb : List UInt8} {m : Mem 64}
     omega
   exact List.ext_getElem hlen fun _ hk1 hk2 => by
     obtain ⟨_, hc1⟩ := bytes_get_cell hk1 (by omega)
-      (F := cell64 (p + 8#64) (BitVec.ofNat 64 (sa.length + 1)) ⋆ F1) (by sep_ac hm1)
+      (F := cell64 (p + 8#64) (BitVec.ofNat 64 (sa.length + 1)) ⋆ F1) (by fperm hm1)
     obtain ⟨_, hc2⟩ := bytes_get_cell hk2 (by omega)
-      (F := cell64 (p + 8#64) (BitVec.ofNat 64 (sb.length + 1)) ⋆ F2) (by sep_ac hm2)
+      (F := cell64 (p + 8#64) (BitVec.ofNat 64 (sb.length + 1)) ⋆ F2) (by fperm hm2)
     exact UInt8.eq_of_toBitVec_eq (eq2_c8_eq hc1 hc2)
 
 private theorem eq2_str_lift {F : Mem 64 → Prop} {mR m' : Mem 64}
@@ -515,9 +515,9 @@ theorem eq2_wpBinderInfo {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   apply wp_call_of_spec; apply hBI; dsimp only [vals, Arg.val, lkExprBinderInfoSpec]
   refine ⟨hns, hdr, R ⋆ F, ?_⟩; rw [ite_eq_left htag]
   have hm1 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell (t := i8) (p + 40#64) bi.toU8) ⋆ R) mR := by
-    sep_ac hm
+    fperm hm
   have hm2 := sep_eq_lift hm1 hF
-  exact ⟨bi.toU8, by sep_ac hm2, hk⟩
+  exact ⟨bi.toU8, by fperm hm2, hk⟩
 
 theorem eq2_wpLetNondep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F R : Mem 64 → Prop} {mR m' : Mem 64} {p : BitVec 64} {hdr : LeanObjHdr}
@@ -531,9 +531,9 @@ theorem eq2_wpLetNondep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   apply wp_call_of_spec; apply hND; dsimp only [vals, Arg.val, lkExprLetNondepSpec]
   refine ⟨hns, hdr, R ⋆ F, ?_⟩; rw [ite_eq_left htag]
   have hm1 : ((LeanObjHdr.bytesRep.atPtr p hdr ⋆
-      cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8)) ⋆ R) mR := by sep_ac hm
+      cell (t := i8) (p + 48#64) (if nd then 1#8 else 0#8)) ⋆ R) mR := by fperm hm
   have hm2 := sep_eq_lift hm1 hF
-  exact ⟨if nd then 1#8 else 0#8, by sep_ac hm2, hk⟩
+  exact ⟨if nd then 1#8 else 0#8, by fperm hm2, hk⟩
 
 theorem eq2_wpNatBeq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {NatAt : BitVec 64 → Nat → Prop} {F : Mem 64 → Prop} {mR m' : Mem 64}
@@ -576,9 +576,9 @@ theorem eq2_wpLitEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) v ⋆ R) mR →
       (LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) v ⋆ (R ⋆ F)) m' :=
     fun {p v hdr R} hm => by
-      have h1 := sep_eq_lift (by sep_ac hm :
+      have h1 := sep_eq_lift (by fperm hm :
         ((LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) v) ⋆ R) mR) hF
-      sep_ac h1
+      fperm h1
   cases la with
   | natVal na =>
     rcases ha with ⟨hnsa, hdrA, npa, RA, hta, hmA, hna⟩
@@ -639,7 +639,7 @@ theorem eq2_wpLevelEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (res = (if ua == ub then 1#32 else 0#32) ∨ res = 2#32) → wp Γ Q X (k (res, ())) m') :
     wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i32]) "lk_level_eq"
       (Arg.var rt, Arg.var pool, Arg.var pa, Arg.var pb, ()) k) m := by
-  obtain ⟨mH, mR1, hmu, hd, hmH, hmR1⟩ := sep_iff.mp (by sep_ac hm :
+  obtain ⟨mH, mR1, hmu, hd, hmH, hmR1⟩ := sep_iff.mp (by fperm hm :
     (MultiHeapInv rt regs live ⋆ (F ⋆ Eq mR)) m)
   apply wp_call_of_spec; apply hLevEq; dsimp only [vals, Arg.val, lkLevelEqSpec]
   refine ⟨NatAt, ua, ub, regs, live, mR1, sep_iff.mpr ⟨mH, mR1, hmu, hd, hmH, rfl⟩,
@@ -647,8 +647,8 @@ theorem eq2_wpLevelEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     lkLevelMemAt_lift_m hmR1 ha, lkLevelMemAt_lift_m hmR1 hb, fun res regs' m' hg hm' hr => ?_⟩
   have hm'' : (MultiHeapInv rt regs' live ⋆ F ⋆ Eq mR) m' := by
     have h1 := sep_mono (P := Eq mR1) (Q := MultiHeapInv rt regs' live) (fun _ h => h ▸ hmR1)
-      (by sep_ac hm')
-    sep_ac h1
+      (by fperm hm')
+    fperm h1
   exact hk res regs' m' hg hm'' hr
 
 theorem eq2_wpLevelListEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -664,7 +664,7 @@ theorem eq2_wpLevelListEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (res = (if ua == ub then 1#32 else 0#32) ∨ res = 2#32) → wp Γ Q X (k (res, ())) m') :
     wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i32]) "lk_level_list_eq"
       (Arg.var rt, Arg.var pool, Arg.var pa, Arg.var pb, ()) k) m := by
-  obtain ⟨mH, mR1, hmu, hd, hmH, hmR1⟩ := sep_iff.mp (by sep_ac hm :
+  obtain ⟨mH, mR1, hmu, hd, hmH, hmR1⟩ := sep_iff.mp (by fperm hm :
     (MultiHeapInv rt regs live ⋆ (F ⋆ Eq mR)) m)
   apply wp_call_of_spec; apply hLLEq; dsimp only [vals, Arg.val, lkLevelListEqSpec]
   refine ⟨NatAt, ua, ub, regs, live, mR1, sep_iff.mpr ⟨mH, mR1, hmu, hd, hmH, rfl⟩,
@@ -673,8 +673,8 @@ theorem eq2_wpLevelListEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     fun res regs' m' hg hm' hr => ?_⟩
   have hm'' : (MultiHeapInv rt regs' live ⋆ F ⋆ Eq mR) m' := by
     have h1 := sep_mono (P := Eq mR1) (Q := MultiHeapInv rt regs' live) (fun _ h => h ▸ hmR1)
-      (by sep_ac hm')
-    sep_ac h1
+      (by fperm hm')
+    fperm h1
   exact hk res regs' m' hg hm'' hr
 
 theorem eq2_wpMDataEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -692,7 +692,7 @@ theorem eq2_wpMDataEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       wp Γ Q X (k (res, ())) m') :
     wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i32]) "lk_mdata_eq"
       (Arg.var rt, Arg.var pool, Arg.var pa, Arg.var pb, ()) k) m := by
-  obtain ⟨mH, mR1, hmu, hd, hmH, hmR1⟩ := sep_iff.mp (by sep_ac hm :
+  obtain ⟨mH, mR1, hmu, hd, hmH, hmR1⟩ := sep_iff.mp (by fperm hm :
     (MultiHeapInv rt regs live ⋆ (F ⋆ Eq mR)) m)
   apply wp_call_of_spec; apply hMdEq; dsimp only [vals, Arg.val, lkMDataEqSpec]
   refine ⟨NatAt, IntAt, mda, mdb, regs, live, mR1, sep_iff.mpr ⟨mH, mR1, hmu, hd, hmH, rfl⟩,
@@ -700,8 +700,8 @@ theorem eq2_wpMDataEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     lkMDataMemAt_lift_m hmR1 ha, lkMDataMemAt_lift_m hmR1 hb, fun res regs' m' hg hm' hr => ?_⟩
   have hm'' : (MultiHeapInv rt regs' live ⋆ F ⋆ Eq mR) m' := by
     have h1 := sep_mono (P := Eq mR1) (Q := MultiHeapInv rt regs' live) (fun _ h => h ▸ hmR1)
-      (by sep_ac hm')
-    sep_ac h1
+      (by fperm hm')
+    fperm h1
   exact hk res regs' m' hg hm'' hr
 
 /-! ## 3. `EqPsetBuf`, `eqStkLive`, `EqStkWf`, & `LkPtrPairSet` Operations -/
@@ -756,7 +756,7 @@ theorem eqStkMem_R {rt psRaw stk : BitVec 64} {regs : List RegionEntry}
     (hm : eqStkMem rt psRaw stk regs live0 psCap stkCap pb bs mR m) :
     ((MultiHeapInv rt regs (eqStkLive live0 psRaw psCap stk stkCap pb) ⋆
       bytes stk bs ⋆ pb.mem) ⋆ Eq mR) m := by
-  unfold eqStkMem at hm; sep_ac hm
+  unfold eqStkMem at hm; fperm hm
 
 structure EqStkWf (regs0 regs : List RegionEntry) (live0 : AllocMap)
     (psRaw cap stk top : BitVec 64) (psCap stkCap : Nat) (pb : EqPsetBuf psRaw psCap)
@@ -818,27 +818,27 @@ theorem eq2_region_to_psetHdr {p : BitVec 64} {cap : Nat} {F : Mem 64 → Prop} 
       show cap - 8 - 8 - 8 = cap - 24 by omega]; ac_rfl
   rw [hsp] at hm
   obtain ⟨e0, hm1⟩ := sep_ex_l.mp (sep_mono (P' := fun m' => ∃ v : BitVec 64, cell64 p v m')
-    (fun _ h => region_to_cell_bits (b := 8) h) (by sep_ac hm : (region p 8 ⋆
+    (fun _ h => region_to_cell_bits (b := 8) h) (by fperm hm : (region p 8 ⋆
       (region (p + 8#64) 8 ⋆ region (p + 16#64) 8 ⋆ region (p + 24#64) (cap - 24) ⋆ F)) m))
   obtain ⟨c0, hm2⟩ := sep_ex_l.mp (sep_mono
     (P' := fun m' => ∃ v : BitVec 64, cell64 (p + 8#64) v m')
-    (fun _ h => region_to_cell_bits (b := 8) h) (by sep_ac hm1 : (region (p + 8#64) 8 ⋆
+    (fun _ h => region_to_cell_bits (b := 8) h) (by fperm hm1 : (region (p + 8#64) 8 ⋆
       (cell64 p e0 ⋆ region (p + 16#64) 8 ⋆ region (p + 24#64) (cap - 24) ⋆ F)) m))
   obtain ⟨l0, hm3⟩ := sep_ex_l.mp (sep_mono
     (P' := fun m' => ∃ v : BitVec 64, cell64 (p + 16#64) v m')
-    (fun _ h => region_to_cell_bits (b := 8) h) (by sep_ac hm2 : (region (p + 16#64) 8 ⋆
+    (fun _ h => region_to_cell_bits (b := 8) h) (by fperm hm2 : (region (p + 16#64) 8 ⋆
       (cell64 p e0 ⋆ cell64 (p + 8#64) c0 ⋆ region (p + 24#64) (cap - 24) ⋆ F)) m))
-  exact ⟨e0, c0, l0, by unfold lkPsetHdrMem; sep_ac hm3⟩
+  exact ⟨e0, c0, l0, by unfold lkPsetHdrMem; fperm hm3⟩
 
 private theorem eq2_psetHdr_to_region {p e0 c0 l0 : BitVec 64} {cap : Nat} {F : Mem 64 → Prop}
     {m : Mem 64} (hle : 24 ≤ cap) (hfit : cap ≤ 2 ^ 64)
     (hm : (lkPsetHdrMem p e0 c0 l0 ⋆ region (p + 24#64) (cap - 24) ⋆ F) m) :
     (region p cap ⋆ F) m := by
   unfold lkPsetHdrMem at hm
-  have h1 := eq2_cell3_to_region24 (by sep_ac hm :
+  have h1 := eq2_cell3_to_region24 (by fperm hm :
     ((cell64 p e0 ⋆ cell64 (p + 8#64) c0 ⋆ cell64 (p + 16#64) l0) ⋆
       (region (p + 24#64) (cap - 24) ⋆ F)) m)
-  have h2 : ((region p 24 ⋆ region (p + 24#64) (cap - 24)) ⋆ F) m := by sep_ac h1
+  have h2 : ((region p 24 ⋆ region (p + 24#64) (cap - 24)) ⋆ F) m := by fperm h1
   rwa [region_merge_off (n := cap) rfl (by omega) hfit] at h2
 
 private theorem eq2_slot24Array_to_region :
@@ -849,12 +849,12 @@ private theorem eq2_slot24Array_to_region :
       simp only [List.length_nil, Nat.zero_mul, region_zero, lkSlot24Array] at hm ⊢; exact hm
   | p, e :: es, F, m, hfit, hm => by
       simp only [lkSlot24Array, lkSlot24Cell] at hm
-      have h1 := eq2_cell3_to_region24 (by sep_ac hm :
+      have h1 := eq2_cell3_to_region24 (by fperm hm :
         ((cell64 p e.1 ⋆ cell64 (p + 8#64) e.2.1 ⋆ cell64 (p + 16#64) e.2.2) ⋆
           (lkSlot24Array (p + 24#64) es ⋆ F)) m)
       have h2 := eq2_slot24Array_to_region (p + 24#64) es (region p 24 ⋆ F) m
-        (by simp at hfit; omega) (by sep_ac h1)
-      have h3 : ((region p 24 ⋆ region (p + 24#64) (es.length * 24)) ⋆ F) m := by sep_ac h2
+        (by simp at hfit; omega) (by fperm h1)
+      have h3 : ((region p 24 ⋆ region (p + 24#64) (es.length * 24)) ⋆ F) m := by fperm h2
       rwa [region_merge_off (n := (e :: es).length * 24) rfl (by simp; omega) hfit] at h3
 
 private theorem eq2_slot24Buf_to_region {p cap : BitVec 64}
@@ -865,11 +865,11 @@ private theorem eq2_slot24Buf_to_region {p cap : BitVec 64}
   unfold lkSlot24BufFoot at hm; rw [ite_eq_right he0] at hm
   have h1 := eq2_slot24Array_to_region p es
     (region (p + BitVec.ofNat 64 (cap.toNat * 24)) (allocCap - cap.toNat * 24) ⋆ F) m
-    (by omega) (by sep_ac hm)
+    (by omega) (by fperm hm)
   rw [hlen] at h1
   have h2 : ((region p (cap.toNat * 24) ⋆
       region (p + BitVec.ofNat 64 (cap.toNat * 24)) (allocCap - cap.toNat * 24)) ⋆ F) m := by
-    sep_ac h1
+    fperm h1
   rwa [region_merge_off (n := allocCap) rfl (by omega) hfit] at h2
 
 private theorem eq2_erase_insert_self (M : AllocMap) (p : BitVec 64) (c : Nat)
@@ -937,13 +937,13 @@ private theorem eqPsetHdr_free_step {rt psRaw : BitVec 64} {regs : List RegionEn
     (hQ : ∀ regs' m', SameRegionsGeom regs regs' →
       (MultiHeapInv rt regs' live0 ⋆ Eq mR) m' → Q () m') :
     c0MheapFreeSpec (rt, psRaw, ()) m Q X := by
-  have hmr := eq2_psetHdr_to_region hps24 hpsLt (by sep_ac hm :
+  have hmr := eq2_psetHdr_to_region hps24 hpsLt (by fperm hm :
     (lkPsetHdrMem psRaw 0#64 0#64 0#64 ⋆ region (psRaw + 24#64) (psCap - 24) ⋆
       (MultiHeapInv rt regs (AllocMap.insert live0 psRaw psCap) ⋆ Eq mR)) m)
   refine ⟨regs, AllocMap.insert live0 psRaw psCap, Eq mR, ?_⟩; rw [ite_eq_right hps0]
-  refine ⟨psCap, by simp [AllocMap.insert], by sep_ac hmr,
+  refine ⟨psCap, by simp [AllocMap.insert], by fperm hmr,
     fun regs' m' hgeom hm' => hQ regs' m' hgeom ?_⟩
-  rw [eq2_erase_insert_self _ _ _ hlivePS] at hm'; sep_ac hm'
+  rw [eq2_erase_insert_self _ _ _ hlivePS] at hm'; fperm hm'
 
 theorem eqPset_oom_cleanup {Γ : Env}
     (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec)
@@ -962,9 +962,9 @@ theorem eqPset_oom_cleanup {Γ : Env}
   apply wp_call_of_spec; apply hPsetDest; dsimp only [vals, Arg.val, lkPsetDestroySpec]
   refine ⟨regs1, AllocMap.insert live0 psRaw psCap, 0#64, 0#64, 0#64,
     region (psRaw + 24#64) (psCap - 24) ⋆ Eq mR, ?_⟩; simp only [↓reduceIte]
-  refine ⟨by sep_ac hm3, fun m4 hm4 => ?_⟩
+  refine ⟨by fperm hm3, fun m4 hm4 => ?_⟩
   apply wp_call_of_spec; apply hFree; dsimp only [vals, Arg.val]
-  exact eqPsetHdr_free_step hps0 hlivePS hps24 hpsLt (by sep_ac hm4)
+  exact eqPsetHdr_free_step hps0 hlivePS hps24 hpsLt (by fperm hm4)
     fun regs3 m5 hgeom3 hm5 => hOom regs3 m5 (SameRegionsGeom.trans hgeom1 hgeom3) hm5
 
 theorem eqPset_brk_wp {Γ : Env}
@@ -990,7 +990,7 @@ theorem eqPset_brk_wp {Γ : Env}
   refine ⟨regs, eqStkLive live0 psRaw psCap stk stkCap pb, pb.mem ⋆ Eq mR, ?_⟩
   rw [ite_eq_right hstk0]
   refine ⟨stkCap, eqStkLive_stk_some hwf,
-    bytes_to_region_sep hlen (by unfold eqStkMem at hm; sep_ac hm),
+    bytes_to_region_sep hlen (by unfold eqStkMem at hm; fperm hm),
     fun regs1 m1 hgeom1 hm1 => ?_⟩
   rw [eqStkLive_erase_stk hnePS hliveStk hwf] at hm1
   apply wp_call_of_spec; apply hDestroy; dsimp only [vals, Arg.val, lkPsetDestroySpec]
@@ -1008,11 +1008,11 @@ theorem eqPset_brk_wp {Γ : Env}
     refine ⟨regs1, AllocMap.insert live0 psRaw psCap, pb.entries, pb.cap, pb.len,
       region (psRaw + 24#64) (psCap - 24) ⋆ Eq mR, ?_⟩
     rw [ite_eq_left he]; unfold EqPsetBuf.mem lkSlot24BufFoot at hm1; rw [ite_eq_left he] at hm1
-    exact ⟨by rw [← he]; sep_ac hm1, fun m2 hm2 =>
-      finishPS regs1 m2 (SameRegionsGeom.refl regs1) (by sep_ac hm2)⟩
+    exact ⟨by rw [← he]; fperm hm1, fun m2 hm2 =>
+      finishPS regs1 m2 (SameRegionsGeom.refl regs1) (by fperm hm2)⟩
   · rw [ite_eq_right he] at hm1; have hE := hwf.2.2.2.2.2 he; unfold EqPsetBuf.mem at hm1
     have hm1r := eq2_slot24Buf_to_region he hE.2.2.2.1 hE.2.2.2.2.2.1 hE.2.2.2.2.2.2
-      (by sep_ac hm1 :
+      (by fperm hm1 :
       (lkSlot24BufFoot pb.entries pb.cap pb.es pb.allocCap ⋆
         (MultiHeapInv rt regs1 (AllocMap.insert (AllocMap.insert live0 psRaw psCap) pb.entries
           pb.allocCap) ⋆ lkPsetHdrMem psRaw pb.entries pb.cap pb.len ⋆
@@ -1020,9 +1020,9 @@ theorem eqPset_brk_wp {Γ : Env}
     refine ⟨regs1, AllocMap.insert (AllocMap.insert live0 psRaw psCap) pb.entries pb.allocCap,
       pb.entries, pb.cap, pb.len, region (psRaw + 24#64) (psCap - 24) ⋆ Eq mR, ?_⟩
     rw [ite_eq_right he]
-    refine ⟨pb.allocCap, by simp [AllocMap.insert], by sep_ac hm1r, fun regs2 m2 hgeom2 hm2 => ?_⟩
+    refine ⟨pb.allocCap, by simp [AllocMap.insert], by fperm hm1r, fun regs2 m2 hgeom2 hm2 => ?_⟩
     rw [eq2_erase_insert_self _ _ _ (by simp [AllocMap.insert, hE.1, hE.2.2.1])] at hm2
-    exact finishPS regs2 m2 hgeom2 (by sep_ac hm2)
+    exact finishPS regs2 m2 hgeom2 (by fperm hm2)
 
 theorem eqPset_contains_step {psRaw stk a b : BitVec 64} {live0 : AllocMap} {psCap : Nat}
     {pb : EqPsetBuf psRaw psCap} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]} {X : XPost}
@@ -1035,7 +1035,7 @@ theorem eqPset_contains_step {psRaw stk a b : BitVec 64} {live0 : AllocMap} {psC
     refine ⟨pb.entries, pb.cap, pb.len, pb.es, region (psRaw + 24#64) (psCap - 24) ⋆ R,
       fun h => absurd hc0 h, ?_, ?_⟩
     · unfold EqPsetBuf.mem lkSlot24BufFoot at hm
-      rw [ite_eq_left he0] at hm; rw [ite_eq_left (Or.inl hc0)]; sep_ac hm
+      rw [ite_eq_left he0] at hm; rw [ite_eq_left (Or.inl hc0)]; fperm hm
     · rw [ite_eq_left (Or.inl hc0)]; exact hQ 0#32 (Or.inl rfl)
   · have hc0 : pb.cap ≠ 0#64 := fun h => he0 (hwf.2.2.1.mpr h)
     have hne : ¬ (pb.cap = 0#64 ∨ pb.entries = 0#64) := fun h => h.elim hc0 he0
@@ -1045,7 +1045,7 @@ theorem eqPset_contains_step {psRaw stk a b : BitVec 64} {live0 : AllocMap} {psC
         (pb.allocCap - pb.cap.toNat * 24) ⋆ region (psRaw + 24#64) (psCap - 24) ⋆ R,
       fun _ _ => ⟨hE.2.2.2.1, hwf.2.2.2.2.1⟩, ?_, ?_⟩
     · unfold EqPsetBuf.mem lkSlot24BufFoot at hm
-      rw [ite_eq_right he0] at hm; rw [ite_eq_right hne]; sep_ac hm
+      rw [ite_eq_right he0] at hm; rw [ite_eq_right hne]; fperm hm
     · rw [ite_eq_right hne]
       cases hpr : lkPsetProbeAux pb.es (pb.cap - 1#64) a b
           (lkHashPair a b &&& (pb.cap - 1#64)) pb.cap.toNat with
@@ -1072,7 +1072,7 @@ theorem eqPset_insert_step {rt psRaw stk a b : BitVec 64}
     pb.allocCap, region (psRaw + 24#64) (psCap - 24) ⋆ R, hwf.2.2.1, fun he =>
       let hE := hwf.2.2.2.2.2 he
       ⟨hE.2.2.2.1, hwf.2.2.2.2.1, hE.2.2.2.2.1, hE.2.2.2.2.2.1, hE.2.2.2.2.2.2, hliveE he⟩,
-    by unfold EqPsetBuf.mem at hm; sep_ac hm, ?_⟩
+    by unfold EqPsetBuf.mem at hm; fperm hm, ?_⟩
   by_cases hhit : pb.entries ≠ 0#64 ∧
       lkPsetProbeAux pb.es (pb.cap - 1#64) a b (lkHashPair a b &&& (pb.cap - 1#64)) pb.cap.toNat =
         true
@@ -1084,7 +1084,7 @@ theorem eqPset_insert_step {rt psRaw stk a b : BitVec 64}
   rintro r m' (⟨rfl, _, hm'⟩ | ⟨regs1, live1, entries1, cap1, es1, allocCap1, hgeom1, he1, hc1,
     hes1, hcapLt1, hle1, hfit1, _, hcnt1, hmem1, hnoReh, hReh, hmatch⟩)
   · exact hQ 2#32 regs pb m' (SameRegionsGeom.refl regs) hwf
-      (by unfold EqPsetBuf.mem; sep_ac hm') (Or.inl rfl)
+      (by unfold EqPsetBuf.mem; fperm hm') (Or.inl rfl)
   have hBase : entries1 ≠ psRaw ∧ entries1 ≠ stk ∧ live0 entries1 = none ∧
       live1 = eqStkLive live0 psRaw psCap stk stkCap ⟨entries1, cap1, pb.len, es1, allocCap1⟩ ∧
       pb.len.toNat < cap1.toNat := by
@@ -1133,13 +1133,13 @@ theorem eqPset_insert_step {rt psRaw stk a b : BitVec 64}
   | none =>
     rw [hpr] at hmatch; rcases hmatch with ⟨rfl, hm'⟩
     exact hQ 2#32 regs1 pbN m' hgeom1 hwfN
-      (by rw [hlive1Eq] at hm'; unfold EqPsetBuf.mem; dsimp only [pbN]; sep_ac hm') (Or.inl rfl)
+      (by rw [hlive1Eq] at hm'; unfold EqPsetBuf.mem; dsimp only [pbN]; fperm hm') (Or.inl rfl)
   | some opt =>
     cases opt with
     | none =>
       rw [hpr] at hmatch; rcases hmatch with ⟨rfl, hm'⟩
       exact hQ 0#32 regs1 pbN m' hgeom1 hwfN
-        (by rw [hlive1Eq] at hm'; unfold EqPsetBuf.mem; dsimp only [pbN]; sep_ac hm')
+        (by rw [hlive1Eq] at hm'; unfold EqPsetBuf.mem; dsimp only [pbN]; fperm hm')
         (Or.inr (Or.inl ⟨rfl, (hmem1 a b).mp (lkPsetInsProbe_some_none_mem hpr), fun x y => by
           unfold EqPsetBuf.Has; dsimp only [pbN]
           simp only [he1, ne_eq, not_false_eq_true, true_and]
@@ -1157,7 +1157,7 @@ theorem eqPset_insert_step {rt psRaw stk a b : BitVec 64}
           ⟨fun h => absurd h he1, fun h => absurd h hc1⟩,
           by change (pb.len + 1#64).toNat ≤ cap1.toNat; rw [hl1]; omega, hcapLt1,
           fun _ => ⟨hnePS, hneStk, h0, by dsimp [pb']; simp [hes1], hcnt', hle1, hfit1⟩⟩
-        (by rw [hlive1Eq] at hm'; unfold EqPsetBuf.mem; dsimp only [pb']; sep_ac hm')
+        (by rw [hlive1Eq] at hm'; unfold EqPsetBuf.mem; dsimp only [pb']; fperm hm')
         (Or.inr (Or.inr ⟨rfl, fun x y => ?_⟩))
       unfold EqPsetBuf.Has; dsimp only [pb']; simp only [he1, ne_eq, not_false_eq_true, true_and]
       constructor
@@ -1320,7 +1320,7 @@ theorem lkTriBufPopPrep {stk top : BitVec 64} {rawCap : Nat}
     by rw [triAddr1 stk (top - (1 : BitVec 64)) (by rw [htopSub]; exact hstInitLt), htopSub],
     by rw [triAddr2 stk (top - (1 : BitVec 64)) (by rw [htopSub]; exact hstInitLt), htopSub],
     by simp only [List.length_append, Int.toBytes_length]; simp at htotLen; omega,
-    by sep_ac hboth, by sep_ac hboth, by sep_ac hboth, hm_end⟩
+    by fperm hboth, by fperm hboth, by fperm hboth, hm_end⟩
 
 theorem lkTriBufPushPrep {stk top : BitVec 64} {rawCap : Nat}
     {st : List LkEqItem} {tail : List UInt8} {G : Mem 64 → Prop} {m : Mem 64}
@@ -1350,7 +1350,7 @@ theorem lkTriBufPushPrep {stk top : BitVec 64} {rawCap : Nat}
     show 24 * st.length + 8 + 8 = 24 * st.length + 16 by omega] at hsp0
   obtain ⟨v1, hsp1⟩ := sep_ex_l.mp (sep_mono
     (P' := fun m' => ∃ v : BitVec 64, cell64 (stk + BitVec.ofNat 64 (24 * st.length + 8)) v m')
-    (fun _ h => bytes8_to_cell64 (List.length_take_of_le ht1) h) (by sep_ac hsp0 :
+    (fun _ h => bytes8_to_cell64 (List.length_take_of_le ht1) h) (by fperm hsp0 :
       (bytes (stk + BitVec.ofNat 64 (24 * st.length + 8)) ((tail.drop 8).take 8) ⋆
         (cell64 (stk + BitVec.ofNat 64 (24 * st.length)) v0 ⋆ bytes stk (bytes64 (lkTriWords st)) ⋆
          bytes (stk + BitVec.ofNat 64 (24 * st.length + 16)) (tail.drop 16) ⋆ G)) m))
@@ -1360,7 +1360,7 @@ theorem lkTriBufPushPrep {stk top : BitVec 64} {rawCap : Nat}
     show 24 * st.length + 16 + 8 = 24 * (st.length + 1) by omega] at hsp1
   obtain ⟨v2, hsp2⟩ := sep_ex_l.mp (sep_mono
     (P' := fun m' => ∃ v : BitVec 64, cell64 (stk + BitVec.ofNat 64 (24 * st.length + 16)) v m')
-    (fun _ h => bytes8_to_cell64 (List.length_take_of_le ht2) h) (by sep_ac hsp1 :
+    (fun _ h => bytes8_to_cell64 (List.length_take_of_le ht2) h) (by fperm hsp1 :
       (bytes (stk + BitVec.ofNat 64 (24 * st.length + 16)) ((tail.drop 16).take 8) ⋆
         (cell64 (stk + BitVec.ofNat 64 (24 * st.length)) v0 ⋆
          cell64 (stk + BitVec.ofNat 64 (24 * st.length + 8)) v1 ⋆
@@ -1368,7 +1368,7 @@ theorem lkTriBufPushPrep {stk top : BitVec 64} {rawCap : Nat}
          bytes (stk + BitVec.ofNat 64 (24 * (st.length + 1))) (tail.drop 24) ⋆ G)) m))
   exact ⟨v0, v1, v2, by rw [triAddr0 stk top htopLt, hstlen],
     by rw [triAddr1 stk top htopLt, hstlen], by rw [triAddr2 stk top htopLt, hstlen],
-    by sep_ac hsp2⟩
+    by fperm hsp2⟩
 
 theorem lkTriBufPushFinish {stk : BitVec 64} {rawCap : Nat} {x : LkEqItem}
     {st : List LkEqItem} {tail : List UInt8} {G : Mem 64 → Prop} {m : Mem 64}
@@ -1380,7 +1380,7 @@ theorem lkTriBufPushFinish {stk : BitVec 64} {rawCap : Nat} {x : LkEqItem}
       (bytes stk (bytes64 (lkTriWords st)) ⋆
        bytes (stk + BitVec.ofNat 64 (24 * (st.length + 1))) (tail.drop 24) ⋆ G)) m) :
     (bytes stk (bytes64 (lkTriWords (st ++ [x])) ++ tail.drop 24) ⋆ G) m := by
-  rw [lkTriBuf_eq stk x st (tail.drop 24) (by rw [List.length_drop]; omega)]; sep_ac hm
+  rw [lkTriBuf_eq stk x st (tail.drop 24) (by rw [List.length_drop]; omega)]; fperm hm
 
 abbrev eq2Op2 {rs : List Ty} (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
     (k : Tup Val [i64] → Expr Val Cont rs) : Expr Val Cont rs :=
@@ -1486,7 +1486,7 @@ theorem lkTriBufPushMarkStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (eq2PushMarkExpr stk top pa pb k) m := by
   obtain ⟨v0, v1, v2, ha0, ha1, ha2, hsp⟩ := lkTriBufPushPrep hstlen htopLt htail24 htotLen hfit hm
   dsimp only [eq2PushMarkExpr, eq2Op2]; eq2_op3; rw [wp]; dsimp only [vals, Arg.val]
-  refine store_cell64_step _ pa (by sep_ac hsp :
+  refine store_cell64_step _ pa (by fperm hsp :
     (cell64 (stk + BitVec.ofNat 64 (24 * st.length)) v0 ⋆
       (cell64 (stk + BitVec.ofNat 64 (24 * st.length + 8)) v1 ⋆
        cell64 (stk + BitVec.ofNat 64 (24 * st.length + 16)) v2 ⋆
@@ -1494,7 +1494,7 @@ theorem lkTriBufPushMarkStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
        bytes (stk + BitVec.ofNat 64 (24 * (st.length + 1))) (tail.drop 24) ⋆ G)) m)
     ha0 fun m1 hm1 => ?_
   eq2_op3; rw [wp]; dsimp only [vals, Arg.val]
-  refine store_cell64_step _ pb (by sep_ac hm1 :
+  refine store_cell64_step _ pb (by fperm hm1 :
     (cell64 (stk + BitVec.ofNat 64 (24 * st.length + 8)) v1 ⋆
       (cell64 (stk + BitVec.ofNat 64 (24 * st.length)) pa ⋆
        cell64 (stk + BitVec.ofNat 64 (24 * st.length + 16)) v2 ⋆
@@ -1502,7 +1502,7 @@ theorem lkTriBufPushMarkStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
        bytes (stk + BitVec.ofNat 64 (24 * (st.length + 1))) (tail.drop 24) ⋆ G)) m1)
     ha1 fun m2 hm2 => ?_
   eq2_op3; rw [wp]; dsimp only [vals, Arg.val]
-  refine store_cell64_step _ 1#64 (by sep_ac hm2 :
+  refine store_cell64_step _ 1#64 (by fperm hm2 :
     (cell64 (stk + BitVec.ofNat 64 (24 * st.length + 16)) v2 ⋆
       (cell64 (stk + BitVec.ofNat 64 (24 * st.length)) pa ⋆
        cell64 (stk + BitVec.ofNat 64 (24 * st.length + 8)) pb ⋆
@@ -1510,7 +1510,8 @@ theorem lkTriBufPushMarkStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
        bytes (stk + BitVec.ofNat 64 (24 * (st.length + 1))) (tail.drop 24) ⋆ G)) m2)
     ha2 fun m3 hm3 => ?_
   rw [wp]; dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val]
-  exact hk m3 (lkTriBufPushFinish (x := .mark pa pb ea eb) htail24 htotLen hfit (by sep_ac hm3))
+  exact hk m3 (lkTriBufPushFinish (x := .mark pa pb ea eb) htail24 htotLen hfit
+    (by dsimp only [LkEqItem.w0, LkEqItem.w1, LkEqItem.w2]; fperm hm3))
 
 /-- Executes the 3-word push of a child pair `(lk_ctor_get(ca, idx), lk_ctor_get(cb, idx), 0)`. -/
 theorem lkTriBufPushPairGetStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1536,11 +1537,11 @@ theorem lkTriBufPushPairGetStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   let G := MultiHeapInv rt regs (eqStkLive live0 psRaw psCap stk stkCap pb) ⋆ pb.mem ⋆ Eq mR
   obtain ⟨v0, v1, v2, ha0, ha1, ha2, hsp⟩ :=
     lkTriBufPushPrep (G := G) hstlen htopLt htail24 htotLen hfit
-      (by unfold eqStkMem at hm; dsimp only [G]; sep_ac hm)
+      (by unfold eqStkMem at hm; dsimp only [G]; fperm hm)
   dsimp only [eq2PushPairGetExpr, eq2Op2]; eq2_op3
   refine eq2_wpGet hGet hoffA hcA (eqStkMem_R hm) ?_
   rw [wp]; dsimp only [vals, Arg.val]
-  refine store_cell64_step _ va (by sep_ac hsp :
+  refine store_cell64_step _ va (by fperm hsp :
     (cell64 (stk + BitVec.ofNat 64 (24 * st.length)) v0 ⋆
       (cell64 (stk + BitVec.ofNat 64 (24 * st.length + 8)) v1 ⋆
        cell64 (stk + BitVec.ofNat 64 (24 * st.length + 16)) v2 ⋆
@@ -1554,10 +1555,10 @@ theorem lkTriBufPushPairGetStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       bytes stk (bytes64 (lkTriWords st)) ⋆
       bytes (stk + BitVec.ofNat 64 (24 * (st.length + 1))) (tail.drop 24) ⋆
       MultiHeapInv rt regs (eqStkLive live0 psRaw psCap stk stkCap pb) ⋆ pb.mem) ⋆ Eq mR) m1 := by
-    dsimp only [G] at hm1; sep_ac hm1
+    dsimp only [G] at hm1; fperm hm1
   refine eq2_wpGet hGet hoffB hcB hm1R ?_
   rw [wp]; dsimp only [vals, Arg.val]
-  refine store_cell64_step _ vb (by sep_ac hm1 :
+  refine store_cell64_step _ vb (by fperm hm1 :
     (cell64 (stk + BitVec.ofNat 64 (24 * st.length + 8)) v1 ⋆
       (cell64 (stk + BitVec.ofNat 64 (24 * st.length)) va ⋆
        cell64 (stk + BitVec.ofNat 64 (24 * st.length + 16)) v2 ⋆
@@ -1565,7 +1566,7 @@ theorem lkTriBufPushPairGetStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
        bytes (stk + BitVec.ofNat 64 (24 * (st.length + 1))) (tail.drop 24) ⋆ G)) m1)
     ha1 fun m2 hm2 => ?_
   eq2_op3; rw [wp]; dsimp only [vals, Arg.val]
-  refine store_cell64_step _ 0#64 (by sep_ac hm2 :
+  refine store_cell64_step _ 0#64 (by fperm hm2 :
     (cell64 (stk + BitVec.ofNat 64 (24 * st.length + 16)) v2 ⋆
       (cell64 (stk + BitVec.ofNat 64 (24 * st.length)) va ⋆
        cell64 (stk + BitVec.ofNat 64 (24 * st.length + 8)) vb ⋆
@@ -1574,8 +1575,8 @@ theorem lkTriBufPushPairGetStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     ha2 fun m3 hm3 => ?_
   rw [wp]; dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val]
   have hm3' := lkTriBufPushFinish (G := G) (x := .pair va vb ea eb) htail24 htotLen hfit
-    (by sep_ac hm3)
-  exact hk m3 (by unfold eqStkMem; dsimp only [G] at hm3'; sep_ac hm3')
+    (by dsimp only [LkEqItem.w0, LkEqItem.w1, LkEqItem.w2]; fperm hm3)
+  exact hk m3 (by unfold eqStkMem; dsimp only [G] at hm3'; fperm hm3')
 
 private theorem lkTriReallocArithK {cap : BitVec 64} {k : Nat}
     (hk : k ≤ 4) (hcapPos : 0 < cap.toNat) (hcapLe : cap.toNat ≤ 0x01000000) :
@@ -1626,11 +1627,11 @@ private theorem lkTriReallocCall {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   dsimp only [c0MheapReallocSpec]; rw [ite_eq_right hwf.stk0]
   refine ⟨regs1, eqStkLive live0 psRaw psCap stk stkCap pb, pb.mem ⋆ Eq mR, stkCap,
     bytes64 (lkTriWords st) ++ tail, eqStkLive_stk_some hwf.pbWf, hwf.bsLen,
-    by unfold eqStkMem at hm1; sep_ac hm1, ?_⟩
+    by unfold eqStkMem at hm1; fperm hm1, ?_⟩
   split; · rename_i hz; exact absurd hz hnewSzNe
   · rintro np m2 (⟨rfl, _, hm2⟩ | ⟨regs2, newCap, bs', hgeom2, hnp0, _, hnewLe, _, _, _,
       hfit', hnoneNp, hbsLen', hpre', hm2⟩)
-    · exact eq2_cmp_t (by decide) (hOom m2 (by unfold eqStkMem; sep_ac hm2))
+    · exact eq2_cmp_t (by decide) (hOom m2 (by unfold eqStkMem; fperm hm2))
     · obtain ⟨hnePS', hliveNp, hpbWf', hliveEq⟩ :=
         eqStkLive_realloc hwf.nePS hwf.liveStk hwf.pbWf hnoneNp
       rw [hliveEq] at hm2
@@ -1647,7 +1648,7 @@ private theorem lkTriReallocCall {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
           ⟨SameRegionsGeom.trans hwf.geom hgeom2, hnp0, hnePS', hliveNp, hpbWf', hwf.stLen,
             by omega, hncapPos, hncapLe, hnewLe',
             by rw [List.length_drop, hbsLen']; have := hwf.stLen; omega, hfit'⟩
-          hneedLe (by unfold eqStkMem; sep_ac hm2))
+          hneedLe (by unfold eqStkMem; fperm hm2))
 
 /-- 3-word stack realloc helper for `if (top + k > cap) { ncap = (cap << 1) + k; ... }`. -/
 theorem lkTriBufReallocAdd {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1761,40 +1762,40 @@ theorem lkTriBufReallocEq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
 /-! ## 5. Separation Field Pickers, Loop State, & Optional Memo-Push Helpers -/
 
 theorem pk1_0 {H C0 D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ D ⋆ R) m) : (C0 ⋆ (H ⋆ D ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ D ⋆ R) m) : (C0 ⋆ (H ⋆ D ⋆ R)) m := by fperm h
 theorem pk2_0 {H C0 C1 D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ C1 ⋆ D ⋆ R) m) : (C0 ⋆ (H ⋆ C1 ⋆ D ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ C1 ⋆ D ⋆ R) m) : (C0 ⋆ (H ⋆ C1 ⋆ D ⋆ R)) m := by fperm h
 theorem pk2_1 {H C0 C1 D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ C1 ⋆ D ⋆ R) m) : (C1 ⋆ (H ⋆ C0 ⋆ D ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ C1 ⋆ D ⋆ R) m) : (C1 ⋆ (H ⋆ C0 ⋆ D ⋆ R)) m := by fperm h
 theorem pk3_0 {H C0 C1 C2 D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ R) m) : (C0 ⋆ (H ⋆ C1 ⋆ C2 ⋆ D ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ R) m) : (C0 ⋆ (H ⋆ C1 ⋆ C2 ⋆ D ⋆ R)) m := by fperm h
 theorem pk3_1 {H C0 C1 C2 D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ R) m) : (C1 ⋆ (H ⋆ C0 ⋆ C2 ⋆ D ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ R) m) : (C1 ⋆ (H ⋆ C0 ⋆ C2 ⋆ D ⋆ R)) m := by fperm h
 theorem pk3_2 {H C0 C1 C2 D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ R) m) : (C2 ⋆ (H ⋆ C0 ⋆ C1 ⋆ D ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ R) m) : (C2 ⋆ (H ⋆ C0 ⋆ C1 ⋆ D ⋆ R)) m := by fperm h
 theorem pkB3_0 {H C0 C1 C2 D B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R) m) : (C0 ⋆ (H ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R) m) : (C0 ⋆ (H ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R)) m := by fperm h
 theorem pkB3_1 {H C0 C1 C2 D B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R) m) : (C1 ⋆ (H ⋆ C0 ⋆ C2 ⋆ D ⋆ B ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R) m) : (C1 ⋆ (H ⋆ C0 ⋆ C2 ⋆ D ⋆ B ⋆ R)) m := by fperm h
 theorem pkB3_2 {H C0 C1 C2 D B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R) m) : (C2 ⋆ (H ⋆ C0 ⋆ C1 ⋆ D ⋆ B ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R) m) : (C2 ⋆ (H ⋆ C0 ⋆ C1 ⋆ D ⋆ B ⋆ R)) m := by fperm h
 theorem pkB3_bi {H C0 C1 C2 D B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R) m) : (H ⋆ B ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ R)) m := by sep_ac h
+    (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R) m) : (H ⋆ B ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ R)) m := by fperm h
 theorem pkB4_0 {H C0 C1 C2 C3 D B R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ D ⋆ B ⋆ R) m) : (C0 ⋆ (H ⋆ C1 ⋆ C2 ⋆ C3 ⋆ D ⋆ B ⋆ R)) m := by
-  sep_ac h
+  fperm h
 theorem pkB4_1 {H C0 C1 C2 C3 D B R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ D ⋆ B ⋆ R) m) : (C1 ⋆ (H ⋆ C0 ⋆ C2 ⋆ C3 ⋆ D ⋆ B ⋆ R)) m := by
-  sep_ac h
+  fperm h
 theorem pkB4_2 {H C0 C1 C2 C3 D B R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ D ⋆ B ⋆ R) m) : (C2 ⋆ (H ⋆ C0 ⋆ C1 ⋆ C3 ⋆ D ⋆ B ⋆ R)) m := by
-  sep_ac h
+  fperm h
 theorem pkB4_3 {H C0 C1 C2 C3 D B R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ D ⋆ B ⋆ R) m) : (C3 ⋆ (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ D ⋆ B ⋆ R)) m := by
-  sep_ac h
+  fperm h
 theorem pkB4_nd {H C0 C1 C2 C3 D B R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ D ⋆ B ⋆ R) m) : (H ⋆ B ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ D ⋆ R)) m := by
-  sep_ac h
+  fperm h
 
 structure EqActive (rt psRaw : BitVec 64) (cmpBi target : Bool)
     (NatAt : BitVec 64 → Nat → Prop) (IntAt : BitVec 64 → Int → Prop)
@@ -1862,7 +1863,7 @@ theorem eq2OptPushMarkAdd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     let G := MultiHeapInv rt regs (eqStkLive live0 psRaw psCap stk stkCap pb) ⋆ pb.mem ⋆ Eq mR
     refine lkTriBufPushMarkStep (G := G) (ea := ea) (eb := eb)
       hwf.stLen htopLt htail24 hwf.totLen hwf.stkFit
-      (by unfold eqStkMem at hm; dsimp only [G]; sep_ac hm) fun m' hm' => ?_
+      (by unfold eqStkMem at hm; dsimp only [G]; fperm hm) fun m' hm' => ?_
     have htop1 : (top + 1#64).toNat = top.toNat + 1 := bv64_add1_toNat (by omega)
     have hwfM : EqStkWf regs0 regs live0 psRaw cap stk (top + 1#64) psCap stkCap pb
         (st ++ [.mark ca cb ea eb]) (tail.drop 24) :=
@@ -1871,7 +1872,7 @@ theorem eq2OptPushMarkAdd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
        by simp [List.length_drop]; have := hwf.totLen; omega, hwf.stkFit⟩
     exact hOk (top + 1#64) (st ++ [.mark ca cb ea eb]) (tail.drop 24) m' hwfM
       (by rw [htop1]; omega) (by simp [bne_iff_ne.mpr hm0])
-      (by unfold eqStkMem; dsimp only [G] at hm'; sep_ac hm')
+      (by unfold eqStkMem; dsimp only [G] at hm'; fperm hm')
 
 /-- Shared WP step for `if (memo != 0) { if (top == cap) realloc; pushMark(ca, cb); }`
 (used in `mdata` and `proj`). -/
@@ -1923,7 +1924,7 @@ theorem eq2OptPushMarkEq_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       let G := MultiHeapInv rt regs' (eqStkLive live0 psRaw psCap stk' stkCap' pb) ⋆ pb.mem ⋆ Eq mR
       refine lkTriBufPushMarkStep (G := G) (ea := ea) (eb := eb)
         hwf'.stLen htopLt htail24 hwf'.totLen hwf'.stkFit
-        (by unfold eqStkMem at hm3; dsimp only [G]; sep_ac hm3) fun m4 hm4 => ?_
+        (by unfold eqStkMem at hm3; dsimp only [G]; fperm hm3) fun m4 hm4 => ?_
       have htop1' : (top + 1#64).toNat = top.toNat + 1 := bv64_add1_toNat (by omega)
       have hwfM : EqStkWf regs0 regs' live0 psRaw cap' stk' (top + 1#64) psCap stkCap' pb
           (st ++ [.mark ca cb ea eb]) (tail'.drop 24) :=
@@ -1932,7 +1933,7 @@ theorem eq2OptPushMarkEq_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
          by simp [List.length_drop]; have := hwf'.totLen; omega, hwf'.stkFit⟩
       exact hOk cap' stk' (top + 1#64) (st ++ [.mark ca cb ea eb]) regs' stkCap' (tail'.drop 24) m4
         hwfM (by simp [bne_iff_ne.mpr hm0])
-        (by unfold eqStkMem; dsimp only [G] at hm4; sep_ac hm4)
+        (by unfold eqStkMem; dsimp only [G] at hm4; fperm hm4)
     · exact lkTriBufReallocEq hRealloc hwf hm hOom
         fun cap' stk' regs' stkCap' tail' m3 hwf' htop1 hm3 =>
           hJg (cap', stk', regs', stkCap', tail') m3 ⟨hwf', htop1, hm3⟩
