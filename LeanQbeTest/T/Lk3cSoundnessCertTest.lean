@@ -26,7 +26,7 @@ Leaf test module (`0` ISA imports, `<= std3`, `0` `sorry`, `0` custom axioms) au
    - concrete `Mem 64` WP execution witnesses across `Core.FullCert` (`nv_lk_core_full_cert_world`),
      `EngineWpState2`, `EngineWpCore2` (closed cyclic `Env.ofModuleRec lkTcCoreRecMod` +
      non-zero-fuel `nv_tc_whnf_sound_nonzero_fuel` + `nv_tc_is_def_eq_unit_like_sound`), and
-     `InductiveWp2Sound`/`InductiveWp3` (`nv_lk_ind_elim_only_at_zero_sound`,
+     `InductiveWp2Sound`/`InductiveWp3` (`nv_lk_ind_check_large_elim_sound`,
      `nv_lk_ind_wp_objvec_destroy`, `nv_lk_ind_init_k_target_sound`,
      `nv_lk_ind_state_destroy_nonzero_infos`, `nv_lk_ind_state_destroy_rollback`),
    - all `3` formal Mode-V gate refutations (`TypeChecker/MutationTest`) and `Elf64Sound`
@@ -142,10 +142,10 @@ open LeanQbe.T.Examples.LeanKernel.SoundnessCert
 #assert_std3 lk_ind_init_k_target_wp_sound
 #assert_std3 lk_ind_state_destroy_rollback_sound
 #assert_std3 lk_ind_check_positivity_wp_sound
-#assert_std3 lk_ind_elim_only_at_zero_wp_sound
+#assert_std3 lk_ind_check_large_elim_wp_sound
 #assert_std3 lk_ind_init_elim_level_wp_sound
 #assert_std3 lk_ind_check_no_nested_aux_wp_sound
-#assert_std3 nv_lk_ind_elim_only_at_zero_sound
+#assert_std3 nv_lk_ind_check_large_elim_sound
 #assert_std3 nv_lk_ind_wp_objvec_destroy
 #assert_std3 nv_lk_ind_init_k_target_sound
 #assert_std3 nv_lk_ind_state_destroy_nonzero_infos
@@ -176,9 +176,9 @@ and `InductiveWp3`! -/
 private theorem test_master_bundle_projections :
     lkCoreFullCertMod.fns.length = 236 ∧
     lkCoreFullCertMod.checkAcyclicTrie = true ∧
-    lkTcStateFullCertMod.fns.length = 322 ∧
+    lkTcStateFullCertMod.fns.length = 333 ∧
     lkTcCoreRecMod.fns.length = 34 ∧
-    lkIndWpCertMod.fns.length = 197 ∧
+    lkIndWpCertMod.fns.length = 199 ∧
     lkTcStateFullCertMod.checkAcyclicTrie = true ∧
     LinkRec.checkCyclic lkTcCoreRecMod = true ∧
     lkIndWpCertMod.checkAcyclicTrie = true := by
@@ -212,7 +212,7 @@ private theorem test_wave3_wp_nonvacuity (m : Mem 64) :
   let _ := @nv_tc_ensure_sort_concrete
   let _ := @nv_tc_is_def_eq_unit_like_sound
   let _ := @nv_tc_whnf_sound_nonzero_fuel
-  let _ := @nv_lk_ind_elim_only_at_zero_sound
+  let _ := @nv_lk_ind_check_large_elim_sound
   let _ := @nv_lk_ind_wp_objvec_destroy
   let _ := @nv_lk_ind_init_k_target_sound
   let _ := @nv_lk_ind_state_destroy_nonzero_infos

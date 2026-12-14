@@ -53,7 +53,7 @@ import Kraken.Separation
 
 Architecture-isolated (`0` ISA imports, `0` `Accel/` imports, `XPost := False`, `<= std3`, `0`
 `sorry`) Part 1 FrameCalc WP verification suite for `20` closed-module `Env/Inductive.lean` base
-and state helpers + Core-compatible `lk_env_erase_core_wp` (assembled into the `197`-function
+and state helpers + Core-compatible `lk_env_erase_core_wp` (assembled into the `199`-function
 closed `ModuleOk` certificate & combined with the `7` high-level validators in `InductiveWp2.lean`):
 - `lk_ind_objvec_destroy`, `lk_ind_objvec_push_owned`, `lk_ind_objvec_push_borrowed`,
   `lk_ind_vec_to_list`,

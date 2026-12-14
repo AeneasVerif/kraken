@@ -94,7 +94,7 @@ and `DefEq`. -/
   , lk_tc_is_def_eq_core_pre, lk_tc_is_def_eq_core_fallbacks, lk_tc_is_def_eq_core_post
   , lk_tc_is_def_eq_core, lk_tc_is_def_eq ]
 
-/-- Exact `76` external callee declarations referenced by `lkTcCoreRecFns`. -/
+/-- Exact `77` external callee declarations referenced by `lkTcCoreRecFns`. -/
 @[expose] def lkTcCoreRecExterns : List Extern :=
   let e := Extern.mk
   [ e "c0_mheap_malloc" t2 t1, e "c0_mheap_free" t2 [], e "lk_obj_tag" t1 [i32]
@@ -118,8 +118,9 @@ and `DefEq`. -/
   , e "lk_tc_to_proj_idx" t1 t1, e "lk_tc_is_nat_zero" t1 [i32], e "lk_tc_is_nat_succ" t2 t1
   , e "lk_tc_level_list_equiv" t3 [i32], e "lk_tc_check_level" t2 [i32]
   , e "lk_tc_check_nat_size" t2 [i32], e "lk_tc_unfold_definition" t2 t1
-  , e "lk_tc_get_first_cnstr" t2 t1, e "lk_tc_inductive_reduce_rec" t2ii t1
-  , e "lk_tc_reduce_proj_core" t4 t1, e "lk_tc_whnf_core" t2ii t1, e "lk_tc_reduce_nat" t2 t1
+  , e "lk_induct_val_ctors" t1 t1, e "lk_tc_inductive_reduce_rec" t2ii t1
+  , e "lk_tc_reduce_proj_core" t4 t1, e "lk_tc_whnf_core" t2ii t1
+  , e "lk_tc_whnf_core_cached" t2iii t1, e "lk_tc_reduce_nat" t2 t1
   , e "lk_tc_infer_lambda" t2i t1, e "lk_tc_infer_pi" t2i t1, e "lk_tc_infer_app" t2i t1
   , e "lk_tc_infer_let" t2i t1, e "lk_tc_infer_proj" t2i t1, e "lk_tc_quick_is_def_eq" t3 [i32]
   , e "lk_tc_try_eta_expansion_core" t3 [i32], e "lk_tc_try_eta_struct_core" t3 [i32]
@@ -210,7 +211,7 @@ callee environment `Γc`. -/
   | "lk_tc_reduce_recursor", [.bits 64, .bits 64, .bits 32, .bits 32], [.bits 64] =>
       lkTcReduceRecursorSpec Γc xs m Q X
   | "lk_tc_quot_reduce_rec", [.bits 64, .bits 64], [.bits 64] => lkTcQuotReduceRecSpec Γc xs m Q X
-  | "lk_tc_mk_nullary_cnstr", [.bits 64, .bits 64, .bits 64], [.bits 64] =>
+  | "lk_tc_mk_nullary_cnstr", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
       lkTcMkNullaryCnstrSpec Γc xs m Q X
   | "lk_tc_expr_pair_free", [.bits 64, .bits 64], [] => lkTcExprPairFreeSpec Γc xs m Q X
   | "lk_tc_is_def_eq_binding_finish", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
@@ -1059,7 +1060,8 @@ structure LkTcCoreWpCert : Prop where
 
 theorem lkTcCoreWpCert : LkTcCoreWpCert where
   cyclic_check := lkTcCoreRecMod_checkCyclic
-  rec_fns_count := rfl
+  rec_fns_count := by
+    simp only [lkTcCoreRecMod, lkTcCoreRecFns, List.length_cons, List.length_nil]
   rec_fns_wf := lkTcCoreRecMod_fns_wf
   module_rec_ok := lkTcCoreRecMod_moduleRecOk
   sound_rec := lkTcCoreRecMod_sound_rec

@@ -113,6 +113,7 @@ abbrev t4 : List Ty := [i64, i64, i64, i64]
 abbrev t5 : List Ty := [i64, i64, i64, i64, i64]
 abbrev t2i : List Ty := [i64, i64, i32]
 abbrev t2ii : List Ty := [i64, i64, i32, i32]
+abbrev t2iii : List Ty := [i64, i64, i32, i32, i32]
 
 abbrev cTag (Γc : Env) (e : BitVec 64) (k : BitVec 32 → Mem 64 → Prop) : Mem 64 → Prop :=
   cCall Γc "lk_obj_tag" t1 [i32] (e, ()) (fun r => k r.1)
@@ -132,6 +133,9 @@ abbrev cWhnf (Γc : Env) (tc e : BitVec 64) (k : BitVec 64 → Mem 64 → Prop) 
 abbrev cWhnfCore (Γc : Env) (tc e : BitVec 64) (cr cp : BitVec 32)
     (k : BitVec 64 → Mem 64 → Prop) : Mem 64 → Prop :=
   cCall Γc "lk_tc_whnf_core" t2ii t1 (tc, e, cr, cp, ()) (fun r => k r.1)
+abbrev cWhnfCoreCached (Γc : Env) (tc e : BitVec 64) (cr cp cache : BitVec 32)
+    (k : BitVec 64 → Mem 64 → Prop) : Mem 64 → Prop :=
+  cCall Γc "lk_tc_whnf_core_cached" t2iii t1 (tc, e, cr, cp, cache, ()) (fun r => k r.1)
 abbrev cInfer (Γc : Env) (tc e : BitVec 64) (k : BitVec 64 → Mem 64 → Prop) : Mem 64 → Prop :=
   cCall Γc "lk_tc_infer" t2 t1 (tc, e, ()) (fun r => k r.1)
 abbrev cInferCore (Γc : Env) (tc e : BitVec 64) (io : BitVec 32)
@@ -336,8 +340,8 @@ public section
         else cCall1 Γc "lk_apply_rev_args" [i64, i64, i64, i64] i64
           (rt, inst, revArgs, numArgs - mCnt, ()) (fun appE m3 =>
           if appE = 0#64 then cOom Γc tc (fun m' => Q (0#64, ()) m') m3
-          else cWhnfCore Γc tc appE cr cp (fun r => cDec Γc rt appE (fun m' => Q (r, ()) m')) m3)
-          m2)) m1
+          else cWhnfCoreCached Γc tc appE cr cp 0#32
+            (fun r => cDec Γc rt appE (fun m' => Q (r, ()) m')) m3) m2)) m1
     cGet Γc curF 2#32 (fun bd =>
     cTag Γc bd (fun t m1 =>
       if t = 6#32 then
@@ -552,7 +556,7 @@ theorem lk_tc_whnf_core_beta_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
         else cCall1 Γc "lk_apply_rev_args" [i64, i64, i64, i64] i64
           (rt, inst, revArgs, numArgs - mCnt, ()) (fun appE m3 =>
           if appE = 0#64 then cOom Γc tc (fun m' => Q (0#64, ()) m') m3
-          else cWhnfCore Γc tc appE cr cp (fun r =>
+          else cWhnfCoreCached Γc tc appE cr cp 0#32 (fun r =>
             cDec Γc rt appE (fun m' => Q (r, ()) m')) m3) m2)) m1) ?_ ?_
     · rintro _ ⟨⟩ m1 hf; dsimp only [Blocks.get]; cstep1 hsub hf body; sym => fsteps; ftactic =>
         cstep1 hsub hf inst; by_cases hi0 : inst = 0#64; · ciO hsub hf hi0
@@ -1196,8 +1200,8 @@ theorem lk_tc_check_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
           if qk ≠ 2#32 ∧ qk ≠ 3#32 then Q (0#64, ()) m2
           else lkTcQuotReduceBody Γc tc e (if qk = 2#32 then 5#64 else 4#64) Q m2)) m1)) m
 
-@[expose] def lkTcMkNullaryCnstrSpec (Γc : Env) : Spec [i64, i64, i64] [i64] :=
-  fun (tc, ty, numParams, ()) m Q _ =>
+@[expose] def lkTcMkNullaryCnstrSpec (Γc : Env) : Spec [i64, i64, i64, i64] [i64] :=
+  fun (tc, inductVal, ty, numParams, ()) m Q _ =>
     mTcRt tc (fun rt =>
     collectAppArgsSpec Γc rt ty (fun data sz d m1 =>
       let freeRet (r : BitVec 64) (m2 : Mem 64) : Prop :=
@@ -1205,10 +1209,10 @@ theorem lk_tc_check_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
       if d = 0#64 then cOom Γc tc (freeRet 0#64) m1
       else cTag Γc d (fun dt m2 =>
         if dt ≠ 4#32 then freeRet 0#64 m2
-        else cGet Γc d 0#32 (fun dNm =>
-          cCall1 Γc "lk_tc_get_first_cnstr" [i64, i64] i64 (tc, dNm, ()) (fun cn m3 =>
-            if cn = 0#64 then freeRet 0#64 m3
-            else cGet Γc d 1#32 (fun lvls =>
+        else cCall1 Γc "lk_induct_val_ctors" [i64] i64 (inductVal, ()) (fun ctors m3 =>
+          if (ctors &&& 1#64) ≠ 0#64 then freeRet 0#64 m3
+          else cCall1 Γc "lk_list_head" [i64] i64 (ctors, ()) (fun cn =>
+            cGet Γc d 1#32 (fun lvls =>
               cInc Γc cn (cInc Γc lvls (
               cCall1 Γc "lk_expr_mk_const" [i64, i64, i64] i64 (rt, cn, lvls, ()) (fun c m4 =>
                 if c = 0#64 then cOom Γc tc (freeRet 0#64) m4
@@ -1217,7 +1221,7 @@ theorem lk_tc_check_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
                   cCall1 Γc "lk_tc_mk_app_slice" [i64, i64, i64, i64, i64] i64
                     (rt, c, data, 0#64, cnt, ()) (fun r m5 =>
                     if r = 0#64 then cOom Γc tc (freeRet 0#64) m5
-                    else freeRet r m5) m4)))) m3)) m2) m1)) m
+                    else freeRet r m5) m4))))) m3) m2) m1)) m
 
 theorem lk_tc_reduce_recursor_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
     ∀ xs m Q X, lkTcReduceRecursorSpec Γc xs m Q X →
@@ -1299,7 +1303,7 @@ private theorem wp_collect_app_args {Γ Γc : Env} (hsub : EnvSub Γc Γ) {rs : 
 theorem lk_tc_mk_nullary_cnstr_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
     ∀ xs m Q X, lkTcMkNullaryCnstrSpec Γc xs m Q X →
       Func.wp Γ lk_tc_mk_nullary_cnstr.body xs m Q X := by
-  dsimp [lk_tc_mk_nullary_cnstr]; rintro ⟨tc, ty, numParams, ⟨⟩⟩ m Q X h
+  dsimp [lk_tc_mk_nullary_cnstr]; rintro ⟨tc, inductVal, ty, numParams, ⟨⟩⟩ m Q X h
   unfold Func.wp lk_tc_mk_nullary_cnstr_body; dsimp only [lkTcMkNullaryCnstrSpec] at h
   rcases h with ⟨st, R1, hm1, rt, R2, hm2, h⟩; sym => fsteps_nogrp; ftactic =>
     clear hm1 hm2
@@ -1310,9 +1314,12 @@ theorem lk_tc_mk_nullary_cnstr_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
     rw [ite_eq_right hd0] at h; sym => fsteps; ftactic =>
       cstep1 hsub h dt; by_cases hdt : dt ≠ 4#32; · rw [ite_eq_left hdt] at h; coom hsub h
       ciR h hdt; sym => fsteps; ftactic =>
-        cstep1 hsub h dNm; cstep1 hsub h cn; by_cases hcn : cn = 0#64; · ciO hsub h hcn
-        rw [ite_eq_right hcn] at h; sym => fsteps; ftactic =>
-          cstep1 hsub h lvls; cstep0 hsub h; cstep0 hsub h; cstep1 hsub h c
+        cstep1 hsub h ctors; by_cases hsc : (ctors &&& 1#64) ≠ 0#64
+        · rw [ite_eq_left hsc] at h; coom hsub h
+        rw [ite_eq_right hsc] at h
+        have hsc0 : (ctors &&& 1#64) = 0#64 := Decidable.of_not_not hsc
+        sym => fsteps; ftactic =>
+          cstep1 hsub h cn; cstep1 hsub h lvls; cstep0 hsub h; cstep0 hsub h; cstep1 hsub h c
           by_cases hc0 : c = 0#64
           · rw [ite_eq_left hc0] at h; subst hc0; sym => fsteps; ftactic =>
               cstep0 hsub h; cstep0 hsub h; sym => fsteps

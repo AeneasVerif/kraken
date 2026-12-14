@@ -649,6 +649,12 @@ u64 lk3a_test_up_import_obj(u64 arena, u64 arena_len) {
   if (lk_up_import_obj(rt, fbad) != 0ULL || rt->live_objs != 0ULL) {
     return 208ULL;
   }
+  /* 5. P0-A2: fail-closed when foreign ctor scalar_sz > LK_MAX_CTOR_SCALARS_SIZE (1023u) */
+  u64 fovf = lk3a_bump_alloc(fcur, 1040ULL);
+  *(u64 *)fovf = 1ULL | (1032ULL << 32ULL) | (0ULL << 48ULL) | (0ULL << 56ULL);
+  if (lk_up_import_obj(rt, fovf) != 0ULL || rt->live_objs != 0ULL) {
+    return 209ULL;
+  }
   lk_rt_destroy(rt);
   return 0ULL;
 }

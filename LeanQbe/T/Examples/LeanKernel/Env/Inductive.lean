@@ -225,20 +225,20 @@ struct LkIndState {
   u64           m_levels;
   u64           m_result_level;
   u32           m_is_not_zero;
-  u32           m_is_impredicative;
-  u32           m_has_large_elim;
   u32           m_K_target;
   u64           m_elim_level;
   u64           tmp_fvar;
   u64          *nindices;
-  u8           *m_has_projs;
-  u8           *m_has_eta;
   LkIndRecInfo *rec_infos;
   u64           rec_infos_len;
   LkIndObjVec   ind_types;
   LkIndObjVec   params;
   LkIndObjVec   ind_cnsts;
   LkIndObjVec   added_names;
+  u32           m_is_impredicative;
+  u32           m_has_large_elim;
+  u8           *m_has_projs;
+  u8           *m_has_eta;
 };
 
 extern \"C\" {

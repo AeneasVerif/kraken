@@ -53,13 +53,13 @@ axioms, `100% <= std3`) master certificate composing every verified layer of `Le
      (`lkAddDeclChecksCertMod_moduleOk` + `14/14` WPs + `lkEnvAdd*Pure_sound`),
      `Env.InductiveProofs` (`lkIndCoreCertMod_moduleOk` + `phase1_addInduct_sound` +
      `nested_addInduct_aux_sound`), `Env.InductiveWp`..`InductiveWp3`
-     (`lkIndWpCertMod_moduleOk` (`197`-fn) + `lkIndWpCert`, `29` newly WP-proved `Inductive.lean`
+     (`lkIndWpCertMod_moduleOk` (`199`-fn) + `lkIndWpCert`, `29` newly WP-proved `Inductive.lean`
      functions + `6` direct soundness bridges)
    - `TypeChecker.LocalCtxProofs` (`lkLocalCtxCertMod_moduleOk`), `TypeChecker.Cert`
      (`lkTcHelpersMod_moduleOk` + `lkTypeCheckerAccelCert`), `TypeChecker.MutationTest`
      (all 3 Mode-V gate refutations), `TypeChecker.EngineCert` (`lkTcStateCertMod_moduleOk` +
      `lkTypeCheckerEngineCert` + `lkTcEngine_modeV_topSpec_of_trExpr`),
-     `TypeChecker.EngineWpState`..`EngineWpState2` (`lkTcStateFullCertMod_moduleOk` (`322`-fn) +
+     `TypeChecker.EngineWpState`..`EngineWpState2` (`lkTcStateFullCertMod_moduleOk` (`333`-fn) +
      `lkTcStateFullWpCert`, `35/35 = 100%` zero-`callInd` `State.lean` WPs),
      `TypeChecker.EngineWpCore`..`EngineWpCore2` (`lkTcCoreRecMod_moduleRecOk` (`34`-fn cyclic) +
      `lkTcCoreWpCert`, `11` direct semantic CIC bridges)
