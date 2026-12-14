@@ -2,10 +2,12 @@
 # Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 # Released under Apache 2.0 license as described in the file LICENSE.
 """Build & test a symbol-isolated static archive `libflint_valid_range.a` from
-LeanQbe-verified FLINT C0 sources (`QqbarCert` + `Groebner`).
+LeanQbe-verified FLINT C0 sources (`QqbarCert` + `Groebner`) plus the
+`flint_valid_range` and `flint_solve` C11 runtimes.
 
-Uses `ld -r` + `objcopy --keep-global-symbols` so ONLY the 4 `flint_vr_*` API
-entrypoints are globally visible — guaranteeing ZERO symbol collision with
+Uses `ld -r` + `objcopy --keep-global-symbols` so ONLY the 10 public
+`flint_vr_*` + `flint_solve_*` + `flint_nf_*` API entrypoints are globally
+visible — guaranteeing ZERO symbol collision with
 `BRep/runtime/brep_exact_core.c`'s own `br_*`/`bi_*` helpers!
 """
 
@@ -40,6 +42,19 @@ EXPORTED_SYMS = [
     "flint_vr_isolate_poly_i64",
     "flint_vr_check_ideal_mem_i64",
     "flint_vr_buchberger_elim_i64",
+    "flint_solve_system",
+    "flint_solve_result_free",
+    "flint_nf_join_primitive",
+    "flint_nf_join_free",
+    "flint_nf_eval_sign",
+    "flint_solve_check_rur_cert",
+]
+
+SOLVE_C_SOURCES = [
+    "flint_solve_nf.c",
+    "flint_solve_gb.c",
+    "flint_solve_rur.c",
+    "flint_solve.c",
 ]
 
 
@@ -217,7 +232,8 @@ def main() -> int:
     ap.add_argument("--out-archive", type=Path, default=Path("/tmp/libflint_valid_range.a"))
     ap.add_argument("--opt-level", default="2", choices=["0", "1", "2", "3"])
     ap.add_argument("--san", action="store_true", help="Build and run with UBSan+ASan+LSan")
-    ap.add_argument("--test", action="store_true", help="Compile & run symbol-collision test")
+    ap.add_argument("--test", action="store_true", help="Compile & run symbol-collision + solve tests")
+    ap.add_argument("--test-solve", action="store_true", help="Compile & run test_flint_solve.c")
     args = ap.parse_args()
 
     repo_root = args.repo_root if args.repo_root is not None else detect_repo_root()
@@ -307,7 +323,21 @@ def main() -> int:
         )
         objs.append(str(vr_obj))
 
-        # Relocatable link + hide every internal symbol except flint_vr_*!
+        solve_flags = [
+            "-std=c11", opt_flag,
+            "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+            *san_flags,
+            f"-I{c0_h}", f"-I{td}", f"-I{SCRIPT_DIR}",
+        ]
+        for src_name in SOLVE_C_SOURCES:
+            sobj = td / f"{Path(src_name).stem}.o"
+            subprocess.run(
+                ["gcc", *solve_flags, "-c", str(SCRIPT_DIR / src_name), "-o", str(sobj)],
+                check=True,
+            )
+            objs.append(str(sobj))
+
+        # Relocatable link + hide every internal symbol except the 10 public entrypoints!
         merged_o = td / "flint_vr_merged.o"
         isolated_o = td / "flint_vr_isolated.o"
         keep_file = td / "keep_syms.txt"
@@ -318,7 +348,7 @@ def main() -> int:
             check=True,
         )
 
-        # Verify exported defined symbols are STRICTLY flint_vr_*
+        # Verify exported defined symbols are STRICTLY the 10 expected entrypoints
         nm_out = subprocess.run(
             ["nm", "--defined-only", "-g", str(isolated_o)],
             capture_output=True, text=True, check=True,
@@ -326,8 +356,9 @@ def main() -> int:
         exported = [line.split()[-1] for line in nm_out.splitlines() if line.strip()]
         print(f"Exported defined symbols ({len(exported)}): {exported}")
         bad = [s for s in exported if s not in EXPORTED_SYMS and not s.startswith("__asan") and not s.startswith("__ubsan")]
-        if bad:
-            raise RuntimeError(f"Unexpected exported symbols leaked: {bad}")
+        missing = [s for s in EXPORTED_SYMS if s not in exported]
+        if bad or missing:
+            raise RuntimeError(f"Exported symbol mismatch: leaked={bad}, missing={missing}")
 
         if args.out_archive.exists():
             args.out_archive.unlink()
@@ -345,6 +376,19 @@ def main() -> int:
                 check=True,
             )
             subprocess.run([str(texe)], check=True)
+
+        solve_test_src = SCRIPT_DIR.parent / "test" / "test_flint_solve.c"
+        if args.test_solve or (args.test and solve_test_src.is_file()):
+            if not solve_test_src.is_file():
+                raise RuntimeError(f"Missing solve test file: {solve_test_src}")
+            sexe = td / "test_flint_solve"
+            subprocess.run(
+                ["gcc", "-std=c11", opt_flag, "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+                 *san_flags, f"-I{SCRIPT_DIR}", str(solve_test_src), str(args.out_archive), "-lm",
+                 "-o", str(sexe)],
+                check=True,
+            )
+            subprocess.run([str(sexe)], check=True)
     return 0
 
 
