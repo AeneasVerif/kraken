@@ -13,6 +13,15 @@
 #   ./scripts/reproduce_all.sh --all      # Run every stage end-to-end
 set -euo pipefail
 
+_CLEANUP_DIRS=()
+_cleanup_tmpdirs() {
+  local d
+  for d in "${_CLEANUP_DIRS[@]:-}"; do
+    if [ -n "$d" ]; then rm -rf "$d"; fi
+  done
+}
+trap _cleanup_tmpdirs EXIT
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
@@ -147,17 +156,25 @@ ensure_osdi() {
   done
   local build_dir="${OSDI_DIR:-${TMPDIR:-/tmp}/tt27a_osdi_cache}"
   local ovaf=""
-  if command -v openvaf-r >/dev/null 2>&1; then ovaf="$(command -v openvaf-r)"
+  if [ -n "${OPENVAF:-}" ] && [ -x "$OPENVAF" ]; then ovaf="$OPENVAF"
+  elif command -v openvaf-r >/dev/null 2>&1; then ovaf="$(command -v openvaf-r)"
   elif command -v openvaf >/dev/null 2>&1; then ovaf="$(command -v openvaf)"
   elif [ -x "$HOME/.local/eda/openvaf/bin/openvaf-r" ]; then ovaf="$HOME/.local/eda/openvaf/bin/openvaf-r"
+  else
+    local cand
+    for cand in "$HOME"/.local/eda/openvaf/*/bin/openvaf-r "$HOME"/.local/eda/openvaf/*/bin/openvaf; do
+      if [ -x "$cand" ]; then ovaf="$cand"; break; fi
+    done
   fi
   if [ -n "$ovaf" ] && [ -d "$PDK5L/libs.tech/verilog-a" ]; then
     mkdir -p "$build_dir"
+    local ovaf_ld="${LD_LIBRARY_PATH:-}"
+    [ -d "$HOME/.mamba/envs/ams/lib" ] && ovaf_ld="$HOME/.mamba/envs/ams/lib${ovaf_ld:+:$ovaf_ld}"
     echo "[OSDI] Compiling missing .osdi models into $build_dir with $ovaf..."
     for va in psp103/psp103.va r3_cmc/r3_cmc.va cap_cmomi/cap_cmomi.va; do
       local src="$PDK5L/libs.tech/verilog-a/$va"
       local base="$(basename "$va" .va)"
-      [ -f "$build_dir/${base}.osdi" ] || "$ovaf" -o "$build_dir/${base}.osdi" "$src"
+      [ -f "$build_dir/${base}.osdi" ] || LD_LIBRARY_PATH="$ovaf_ld" "$ovaf" -D__NGSPICE__ -o "$build_dir/${base}.osdi" "$src"
     done
     export OSDI_DIR="$build_dir"
     return 0
@@ -233,7 +250,7 @@ run_pnr() {
   check_env
   local ov_dir
   ov_dir="$(mktemp -d "${TMPDIR:-/tmp}/tt27a_pdk_ov_XXXXXX")"
-  trap 'rm -rf "$ov_dir"' RETURN
+  _CLEANUP_DIRS+=("$ov_dir")
   build_temp_pdk_overlay "$ov_dir"
   local skip_steps=(-S Odb.CheckDesignAntennaProperties -S Magic.SpiceExtraction -S Checker.IllegalOverlap)
   run_eda librelane --manual-pdk --pdk ihp-sg13cmos5l --pdk-root "$ov_dir" \
@@ -257,7 +274,7 @@ run_layout() {
   check_env
   local rpt_dir
   rpt_dir="$(mktemp -d "${TMPDIR:-/tmp}/tt27a_layout_rpt_XXXXXX")"
-  trap 'rm -rf "$rpt_dir"' RETURN
+  _CLEANUP_DIRS+=("$rpt_dir")
   run_eda klayout -zz -r layout/build_sar_slice_hybrid.py
   run_eda klayout -zz -r layout/build_analog_support_hybrid.py
   run_eda klayout -zz -r layout/build_tt27a_top.py

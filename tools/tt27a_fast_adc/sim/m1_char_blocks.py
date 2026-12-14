@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Milestone 1A: Transistor-level characterization & all-device SOA audit of
-boot_sw_1v2, comp_dt_1v2, and cdac_split_13b_se on IHP SG13CMOS5L (ngspice-47).
+boot_sw_1v2, comp_dt_1v2, and cdac_split_12b_se on IHP SG13CMOS5L (ngspice-47).
 """
 from __future__ import annotations
 

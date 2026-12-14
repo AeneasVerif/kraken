@@ -5,14 +5,17 @@ create_clock -name ro_fast -period 2.0 [get_ports ro_fast]
 create_clock -name ext_clk -period 8.0 [get_ports ext_clk]
 
 # Generated ripple divider clocks (ro_d2 = ro_fast/2 = 250 MHz, ro_clk = ro_d2/2 = 125 MHz)
-set ro_d2_pin  [get_pins -quiet -of_objects [get_nets -quiet ro_d2]  -filter "direction == out"]
-set ro_clk_pin [get_pins -quiet -of_objects [get_nets -quiet ro_clk] -filter "direction == out"]
-if {[llength $ro_d2_pin] > 0} {
-    create_generated_clock -name ro_d2  -source [get_ports ro_fast] -divide_by 2 $ro_d2_pin
-    if {[llength $ro_clk_pin] > 0} {
-        create_generated_clock -name ro_clk -source $ro_d2_pin -divide_by 2 $ro_clk_pin
-    }
+# OpenSTA pin direction attribute is "output" (not "out"); fail loudly if divider pins are missing.
+set ro_d2_pin  [get_pins -of_objects [get_nets ro_d2]  -filter "direction == output"]
+set ro_clk_pin [get_pins -of_objects [get_nets ro_clk] -filter "direction == output"]
+if {[llength $ro_d2_pin] == 0} {
+    error "macro.sdc: ro_d2 driver pin not found (direction == output)"
 }
+if {[llength $ro_clk_pin] == 0} {
+    error "macro.sdc: ro_clk driver pin not found (direction == output)"
+}
+create_generated_clock -name ro_d2  -source [get_ports ro_fast] -divide_by 2 $ro_d2_pin
+create_generated_clock -name ro_clk -source $ro_d2_pin -divide_by 2 $ro_clk_pin
 
 set_clock_uncertainty -setup 0.15 [all_clocks]
 set_clock_uncertainty -hold  0.10 [all_clocks]

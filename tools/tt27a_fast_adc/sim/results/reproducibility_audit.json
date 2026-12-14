@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0-rev4-reproducibility-audit",
   "generator_script": "scripts/verify_reproducibility.py",
-  "elapsed_s": 6.02,
+  "elapsed_s": 5.83,
   "summary": {
     "total_checks": 9,
     "passed_checks": 9,
@@ -36,7 +36,7 @@
     "primary_jsons_zero_nan_and_all_pass_true": {
       "pass": true,
       "primary_json_count": 15,
-      "total_true_pass_flags_verified": 47,
+      "total_true_pass_flags_verified": 48,
       "parse_errors": [],
       "nan_inf_hits": [],
       "false_pass_flags": []
@@ -63,7 +63,7 @@
     "live_portability_smoke_quick": {
       "pass": true,
       "exit_code": 0,
-      "elapsed_s": 2.91,
+      "elapsed_s": 2.84,
       "output_tail": [
         "=== [QUICK 4/5] Live Host-SPI Co-Simulation Self-Test ===",
         "    \"ana_atest_sel\": 0,",
@@ -82,7 +82,7 @@
       "copied_staged_files": 63,
       "consistency_all_checks_pass": true,
       "exit_code": 0,
-      "elapsed_s": 2.95,
+      "elapsed_s": 2.81,
       "output_tail": [
         "=== [QUICK 4/5] Live Host-SPI Co-Simulation Self-Test ===",
         "    \"ana_atest_sel\": 0,",
@@ -190,9 +190,9 @@
       "nan_inf_count": 0
     },
     "sim/results/m4_rtl_pnr_gls_signoff.json": {
-      "bytes": 9747,
-      "sha256": "aad8a6c8321ea093f09257e5b03860f19e7cdbbb69b9cdabf292451a8351186a",
-      "true_pass_flags": 12,
+      "bytes": 11354,
+      "sha256": "3161809413b24fd4b848a7543f255b9ccbc18a5b829ebcf4b1d4f2f8a9b55e0b",
+      "true_pass_flags": 13,
       "false_pass_flags": 0,
       "nan_inf_count": 0
     },

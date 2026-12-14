@@ -75,7 +75,7 @@ module analog_support_dig (
     wire clk_pg = (~clk_m) & ena & ph_armed;
     assign clk_div4 = q1;
 
-    // Zero-overlap 12.5%-duty pulses with matched 8x output drivers (eliminates inter-slice duty/aperture skew!)
+    // Zero-overlap ~11-12.4%-duty pulses with matched 8x output drivers (Rev5: replace behavioral decode with structural matched gates for lower skew)
     wire ph0_raw = ((~q0 & ~q1) | mode_1x) & clk_pg;
     wire ph1_raw = ( q0 & ~q1 & ~mode_1x) & clk_pg;
     wire ph2_raw = ( q0 &  q1 & ~mode_1x) & clk_pg;
