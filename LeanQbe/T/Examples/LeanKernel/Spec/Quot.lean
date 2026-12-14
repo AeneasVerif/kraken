@@ -272,7 +272,12 @@ use `Sort (max 1 u)` canonically; the `*438` aliases remain definitionally equal
 
 /-- Extend `env` with the 4 Lean `4.38.0` `Quot` constants (`Quot : ... → Sort (max 1 u)`)
 and 2 computation rules. -/
-@[expose] def VEnv.addQuot438 (env : VEnv) : VEnv := env.addQuot
+@[expose] def VEnv.addQuot438 (env : VEnv) : VEnv :=
+  let e1 := env.addConstRaw vNameQuot ⟨1, vQuotType438⟩
+  let e2 := e1.addConstRaw vNameQuotMk ⟨1, vQuotMkType438⟩
+  let e3 := e2.addConstRaw vNameQuotLift ⟨2, vQuotLiftType438⟩
+  let e4 := e3.addConstRaw vNameQuotInd ⟨1, vQuotIndType438⟩
+  e4.addDefEqList [vQuotLiftDefEq, vQuotIndDefEq]
 
 theorem vQuotType438_wf : vQuotType438.WF 1 0 :=
   vQuotType_wf

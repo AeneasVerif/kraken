@@ -1043,7 +1043,7 @@ theorem lkAddDeclChecksCertMod_moduleOk :
 @[expose] def lkAddDeclChecksCertUnit : QbeUnit :=
   ⟨lkAddDeclChecksCertMod, lkAddDeclChecksCertEnv, lkAddDeclChecksCertMod_moduleOk⟩
 
-/-! ## 3. Spatial `LkAddDeclTcOps` (`56` B) & `Func.wpRoInd` Proofs (`8/8` `lkAddDeclCore_fns`) -/
+/-! ## 3. Spatial `LkAddDeclTcOps` (`56` B) & `Func.wpRoInd` Proofs (`23/23` `lkAddDeclCore_fns`) -/
 
 /-- Unconditional lift from `Func.wp` into `Func.wpRoInd ro Γ Ψ`. -/
 theorem func_wp_to_wpRoInd' {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}

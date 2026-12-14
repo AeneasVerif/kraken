@@ -62,7 +62,7 @@ C ABI & all `14` pinned `extern "C"` entrypoints:
   - `lk_check_name`, `lk_check_dup_univ_params`, `lk_check_no_mvar_no_fvar`,
     `lk_check_no_loose_bvars`, `lk_name_list_eq`, `lk_env_rollback_mutual`.
 - **`namespace lean::AddDeclTc` + 1:1 `c0++1` Admission & 7-Tag Dispatcher (`lkAddDeclCore`,
-  `8` `namespace lean` + `8` thin `extern "C"` wrappers = `16` fns, real 8B `callInd`)**:
+  `7` helpers + `8` `namespace lean` + `8` thin `extern "C"` wrappers = `23` fns, `callInd`)**:
   - `AddDeclTc` (`8B` `.regHandle`) encapsulates all `LkAddDeclTcOps *` callback & `err_buf`
     plumbing (zero `void *pool` casts or raw vtable checks inside `check_constant_val`,
     `check_val_has_type`, `add_axiom`, `add_defn`, `add_thm`, `add_opaque`, `add_mutual`,
@@ -767,7 +767,7 @@ extern \"C\" u32 lk_env_add_decl(
 }
 "
 
-/-- All `Env/AddDecl` `c0++1` functions (`6` checks + `16` core = `22` fns, `14` pinned C ABIs). -/
+/-- All `Env/AddDecl` `c0++1` functions (`6` checks + `23` core = `29` fns, `14` pinned C ABIs). -/
 @[expose] def lkAddDecl_fns : List Fn :=
   lkAddDeclChecks_fns ++ lkAddDeclCore_fns
 

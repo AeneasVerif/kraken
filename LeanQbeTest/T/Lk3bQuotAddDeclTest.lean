@@ -83,8 +83,8 @@ Arch- & `Accel`-isolated (`0` ISA imports, `0` `Accel/` imports, `<= std3`):
    - `lk3b_test_mutual_and_trust`: `add_mutual` (empty & `safe` ALWAYS rejected even with
      `check == 0` and `trust_level > 1024`, mismatched safety/lparams, intra-block dup name, valid
      mutual recursive pre-add, full transactional rollback on body fail),
-     `LK_BELIEVER_TRUST_LEVEL` (`1024` still checks, `1025` skips typecheck on `ax`/`defn`/
-     `thm`/`opaque` while never skipping `quot` or `mutual` empty/safe checks), zero leaks.
+      `P0-A1`/`P1-13` (`check` is always obeyed unconditionally even at `trust_level > 1024`,
+      while `check == 0` overwrites existing constants via `lk_env_set_const`), zero leaks.
 3. **Live `libleanshared.so` (`v4.38.0`) differential oracle**:
    - Loads real `Init.Prelude` + `Init.Data.Nat.Basic` via `l_Lean_initSearchPath` +
      `l_Lean_importModules`,
@@ -593,8 +593,8 @@ u64 lk3b_test_mutual_and_trust(u64 arena, u64 arena_len) {
   Lk3bMockCtx *mc = (Lk3bMockCtx *)(arena + 2432ULL);
   lk_rt_init(rt);
   if (lk_rt_add_region(rt, arena + 8192ULL, arena_len - 8192ULL) == 0ULL) { return 301ULL; }
-  lk_env_init(env, LK_BELIEVER_TRUST_LEVEL);       /* 1024: still checks! */
-  lk_env_init(env_hi, LK_BELIEVER_TRUST_LEVEL + 1u); /* 1025: believer skips typecheck! */
+  lk_env_init(env, LK_BELIEVER_TRUST_LEVEL);       /* 1024: obeys check unconditionally! */
+  lk_env_init(env_hi, LK_BELIEVER_TRUST_LEVEL + 1u); /* 1025: P0-A1 still obeys check! */
   lk3b_init_ops(ops, mc, rt);
   u64 nm_a = lk_quot_mk_name(rt, LK_NAME_ANON, LK_QNM_A);
   u64 nm_b = lk_quot_mk_name(rt, LK_NAME_ANON, LK_QNM_B);
