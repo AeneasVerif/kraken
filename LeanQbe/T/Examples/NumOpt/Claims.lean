@@ -5,6 +5,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proc
+public import LeanQbe.T.Examples.NumOpt.Proc.DualShard
+public import LeanQbe.T.Examples.NumOpt.Proc.DualShardAvx512
+public import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
+public import LeanQbe.T.Examples.NumOpt.Proc.L0CardCheckerAvx512
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardTreeBound
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0RscAndCoercive
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
 import LeanQbe.T.Native.Std3Guard
 import Init.Grind
@@ -427,6 +433,52 @@ public abbrev l0_card_global_opt_complete_arena :=
   @LeanQbe.T.Examples.NumOpt.l0_card_global_opt_complete_arena
 public abbrev l0_card_path_arena := @l0_card_path_sound_arena
 
+/-- Arch-free 1-pass fused AVX2 & EVEX-512 (`v8f64`) single-call and `T`-shard `WireShard`
+weak-duality & universal dual-sphere soundness (`0` concurrency axioms). -/
+public abbrev dual_shard_single_sound := @bwen_dual_shard_single_sound
+public abbrev dual_shard_reduce_sound := @bwen_dual_shard_reduce_sound
+public abbrev dual_shard_avx512_single_sound := @bwen_dual_shard_avx512_single_sound
+public abbrev dual_shard_avx512_reduce_sound := @bwen_dual_shard_avx512_reduce_sound
+
+/-- Arch-free batched `B_tile = 16` `FIXED0`-skipping `L0C1` proof-tree checker soundness
+(AVX2 & EVEX-512 `v8f64`: Best-`M` Rashomon, `M = 1` global optimality, and min-effect). -/
+public abbrev l0c1_checker_rashomon_sound := @l0_card_checker_rashomon_sound
+public abbrev l0c1_checker_global_opt_sound := @l0_card_checker_global_opt_sound
+public abbrev l0c1_checker_min_effect_rashomon_sound :=
+  @l0_card_checker_min_effect_rashomon_sound
+public abbrev l0c1_checker_avx512_rashomon_sound := @l0_card_checker_avx512_rashomon_sound
+public abbrev l0c1_checker_avx512_global_opt_sound := @l0_card_checker_avx512_global_opt_sound
+public abbrev l0c1_checker_avx512_min_effect_rashomon_sound :=
+  @l0_card_checker_avx512_min_effect_rashomon_sound
+
+/-- Arch-free `CR-1` combinatorial polynomial `2·binomSum(p,K)-1` & root-screened `p_surv` BnB
+termination, Pure-BSS (`ρ = 0`) RSC leaf dual-gap closure, and coercive leaf box bounds. -/
+public abbrev l0_card_bnb_root_terminates := @Spec.card_bnb_root_terminates_within_bound
+public abbrev l0_card_root_screen_terminates := @Spec.l0_card_root_screen_bound_and_terminates
+public abbrev l0_rsc_leaf_dual_gap_closes := @Spec.l0_rsc_leaf_ccd_dual_gap_closes
+public abbrev l0_coercive_l2_leaf_in_box_R := @Spec.l0_leaf_coercive_l2_in_box_R
+public abbrev l0_coercive_rsc_leaf_in_box_R := @Spec.l0_leaf_coercive_rsc_in_box_R
+
+/-- Arch-free `CR-2` `hRun`-free exact `ℓ₀` relaxed completeness (`ρ > 0`, `ρ = 0` finite-box,
+`ρ = 0` Pure BSS RSC, and coercive unbounded `[-∞, +∞]^p`). -/
+public abbrev l0_global_opt_relaxed_complete_arena :=
+  @l0_vsolv_global_opt_relaxed_complete_arena
+public abbrev l0_global_opt_rho0_box_complete_arena :=
+  @l0_vsolv_global_opt_rho0_box_complete_arena
+public abbrev l0_global_opt_rsc_complete_arena :=
+  @l0_vsolv_global_opt_rsc_complete_arena
+public abbrev l0_global_opt_coercive_unbounded_arena :=
+  @l0_vsolv_global_opt_coercive_unbounded_arena
+
+/-- Arch-free `CR-3` `hRun`-free exact `ℓ₀`-Card relaxed completeness (`p ≤ 16,384` polynomial
+`2·binomSum(p,K)-1` support-`K` budget & `ρ = 0` Pure BSS RSC). -/
+public abbrev l0_card_global_opt_relaxed_arena :=
+  @LeanQbe.T.Examples.NumOpt.l0_card_global_opt_relaxed_arena
+public abbrev l0_card_global_opt_polyK_arena :=
+  @LeanQbe.T.Examples.NumOpt.l0_card_global_opt_polyK_arena
+public abbrev l0_card_global_opt_rsc_pure_bss_arena :=
+  @LeanQbe.T.Examples.NumOpt.l0_card_global_opt_rsc_pure_bss_arena
+
 /-! ## 3. `#assert_std3` Kernel Axiom Guards -/
 
 #assert_std3 UnifiedProb.universal_dual_sphere
@@ -451,5 +503,27 @@ public abbrev l0_card_path_arena := @l0_card_path_sound_arena
 #assert_std3 l0_card_global_opt_arena
 #assert_std3 l0_card_global_opt_complete_arena
 #assert_std3 l0_card_path_arena
+#assert_std3 dual_shard_single_sound
+#assert_std3 dual_shard_reduce_sound
+#assert_std3 dual_shard_avx512_single_sound
+#assert_std3 dual_shard_avx512_reduce_sound
+#assert_std3 l0c1_checker_rashomon_sound
+#assert_std3 l0c1_checker_global_opt_sound
+#assert_std3 l0c1_checker_min_effect_rashomon_sound
+#assert_std3 l0c1_checker_avx512_rashomon_sound
+#assert_std3 l0c1_checker_avx512_global_opt_sound
+#assert_std3 l0c1_checker_avx512_min_effect_rashomon_sound
+#assert_std3 l0_card_bnb_root_terminates
+#assert_std3 l0_card_root_screen_terminates
+#assert_std3 l0_rsc_leaf_dual_gap_closes
+#assert_std3 l0_coercive_l2_leaf_in_box_R
+#assert_std3 l0_coercive_rsc_leaf_in_box_R
+#assert_std3 l0_global_opt_relaxed_complete_arena
+#assert_std3 l0_global_opt_rho0_box_complete_arena
+#assert_std3 l0_global_opt_rsc_complete_arena
+#assert_std3 l0_global_opt_coercive_unbounded_arena
+#assert_std3 l0_card_global_opt_relaxed_arena
+#assert_std3 l0_card_global_opt_polyK_arena
+#assert_std3 l0_card_global_opt_rsc_pure_bss_arena
 
 end LeanQbe.T.Examples.NumOpt.Claims
