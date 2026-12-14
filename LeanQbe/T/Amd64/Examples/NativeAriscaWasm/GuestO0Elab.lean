@@ -392,6 +392,11 @@ private def defFactToE : DefFact → Lean.Expr
   | .ofBoolVar w b => mkApp2 (Lean.mkConst ``DefFact.ofBoolVar) (mkNatLit w) (mkNatLit b)
   | .vecConst w c =>
     mkApp2 (Lean.mkConst ``DefFact.vecConst) (Lean.toExpr w) (Lean.toExpr c)
+  | .fcmpF64 o av? ai bv? bi =>
+    let natTy := Lean.mkConst ``Nat
+    mkApp5 (Lean.mkConst ``DefFact.fcmpF64) (fcmpOpToExpr o)
+      (optToE natTy mkNatLit av?) (Lean.toExpr ai)
+      (optToE natTy mkNatLit bv?) (Lean.toExpr bi)
 
 private def flagFactToE : FlagFact → Lean.Expr
   | .cmp w l r eqNe =>
@@ -627,7 +632,7 @@ private partial def proveExpr (env : LowerEnv) (plan : ExprPlan env.rs)
     mkAppN (Lean.mkConst ``lowerFlatExpr)
       #[env.rawIsaC, env.hC, env.extC, env.fnE, env.rsE, tfC,
         vdE, veE', leE', nvE, nlE, ipE, stE', ftE', fwdE', tgtsE',
-        nilTblE, Lean.mkConst ``Bool.false]
+        nilTblE, Lean.mkConst ``Bool.false, mkNatLit 0]
   match plan with
   | .leaf tf tfC =>
     let .ok (c, nv1, nl1, ip1) :=
@@ -836,7 +841,7 @@ private partial def proveBlocks (env : LowerEnv) {sig : List (List Ty)}
     mkAppN (Lean.mkConst ``lowerFlatBlocks)
       #[env.rawIsaC, env.hC, env.extC, env.fnE, env.rsE, sigE, bsC,
         mkNatLit lid, mkNatLit vd, veE, leE, mkNatLit nv, mkNatLit nl, mkNatLit ip,
-        defsE, vwE, ftE, fwdE, fwdTgtsE, nilTblE, Lean.mkConst ``Bool.false]
+        defsE, vwE, ftE, fwdE, fwdTgtsE, nilTblE, Lean.mkConst ``Bool.false, mkNatLit 0]
   match sig, plan with
   | _, .leaf bs bsC =>
     let .ok (c, nv1, nl1, ip1) :=
