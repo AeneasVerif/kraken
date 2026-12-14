@@ -31,11 +31,21 @@ def regOrZr {w} : RegOrZr w → String
   | .low .XZR .W32 => "wzr"
   | .low .XZR .W64 => "xzr"
 
+def gotEntry : GotEntry → String
+  | .got => "got" | .gottprel => "gottprel" | .tlsdesc => "tlsdesc"
+
+def addend (a : Int64) : String :=
+  if a > 0 then s!"+{a}" else if a < 0 then toString a else ""
+
 def constRaw : ConstExpr → String
   | .label l => l
   | .int64 i => toString i
   | .pg_hi21 e => s!":pg_hi21:{constRaw e}"
   | .lo12 e => s!":lo12:{constRaw e}"
+  | .got_entry e l => s!":{gotEntry e}:{l}"
+  | .got_entry_lo12 e l => s!":{gotEntry e}_lo12:{l}"
+  | .tprel_hi12 l a => s!":tprel_hi12:{l}{addend a}"
+  | .tprel_lo12_nc l a => s!":tprel_lo12_nc:{l}{addend a}"
   | .after_current_instruction => "."
   | .add a b => s!"({constRaw a} + {constRaw b})"
   | .sub a b => s!"({constRaw a} - {constRaw b})"
@@ -43,6 +53,12 @@ def constRaw : ConstExpr → String
 def const : ConstExpr → String
   | .int64 i => s!"#{i}"
   | e => constRaw e
+
+/-- A branch target. GNU as takes a GOT entry operator there only after `#` (for `b`, `bl` and
+    `b.cond`); the parser rejects it either way. -/
+def branchTarget : ConstExpr → String
+  | e@(.got_entry ..) => s!"#{constRaw e}"
+  | e => const e
 
 def immConst : ConstExpr → String
   | .int64 i => s!"#{i}"
@@ -70,6 +86,8 @@ def cond : CondCode → String
 
 def extOrImm : ExtOrImmReg → String
   | .ext { reg, ext := { type, amount } } => s!"{regOrZr reg.reg}, {extendType type} {extendAmount amount}"
+  -- GNU as always shifts `:tprel_hi12:`, so it prints `lsl #12` whatever the shift.
+  | .imm { imm := imm@(.tprel_hi12 ..), .. } => s!"{immConst imm}, lsl #12"
   | .imm { imm, shift := .S0 } => immConst imm
   | .imm { imm, shift := .S12 } => s!"{immConst imm}, lsl #12"
 
@@ -101,6 +119,7 @@ def addrOrLit : AddrOrLit → String
   | .addr a => addr a
   | .lit (.addr { label }) => label
   | .lit (.pool { expr }) => s!"={constRaw expr}"
+  | .lit (.got_entry e l) => s!":{gotEntry e}:{l}"
 
 def operation {w} (op : Operation w) : String :=
   let two (mn a b : String) := s!"{mn} {a}, {b}"
@@ -189,18 +208,18 @@ def operation {w} (op : Operation w) : String :=
   | .CCMN_imm s1 imm nzcv cc => four "ccmn" (regOrZr s1) s!"#{imm}" s!"#{nzcv}" (cond cc)
   | .ADR d t => two "adr" (regOrZr d) (const t)
   | .ADRP d t => two "adrp" (regOrZr d) (const t)
-  | .B t => s!"b {const t}"
-  | .B_cond cc t => s!"b.{cond cc} {const t}"
-  | .BL t => s!"bl {const t}"
+  | .B t => s!"b {branchTarget t}"
+  | .B_cond cc t => s!"b.{cond cc} {branchTarget t}"
+  | .BL t => s!"bl {branchTarget t}"
   | .BLR t => s!"blr {regOrZr t}"
   | .BR t => s!"br {regOrZr t}"
   | .RET t => if t == .X30 then "ret" else s!"ret {regOrZr t}"
   | .RETA .A => "retaa"
   | .RETA .B => "retab"
-  | .CBZ r t => two "cbz" (regOrZr r) (const t)
-  | .CBNZ r t => two "cbnz" (regOrZr r) (const t)
-  | .TBZ r b t => three "tbz" (regOrZr r) s!"#{b}" (const t)
-  | .TBNZ r b t => three "tbnz" (regOrZr r) s!"#{b}" (const t)
+  | .CBZ r t => two "cbz" (regOrZr r) (branchTarget t)
+  | .CBNZ r t => two "cbnz" (regOrZr r) (branchTarget t)
+  | .TBZ r b t => three "tbz" (regOrZr r) s!"#{b}" (branchTarget t)
+  | .TBNZ r b t => three "tbnz" (regOrZr r) s!"#{b}" (branchTarget t)
   | .NOP => "nop"
   | .PRFM op a => two "prfm" (toString op) (addr a)
   | .DMB op => s!"dmb {op}"

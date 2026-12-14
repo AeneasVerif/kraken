@@ -29,7 +29,7 @@ def aarch64Prog : Kraken.AArch64.Program := ⸨prog| mov x0, #42 ⸩
 
 section
 open Kraken.AArch64
-variable [PACFunction]
+variable [PACFunction] [SymbolResolver]
 
 example [WellFormedLayout aarch64Prog] :
     Kraken.AArch64.FragmentSpec aarch64Prog (fun _ => True) fun _ s' => s'.regs.X0 = 42 := by

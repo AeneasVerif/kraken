@@ -57,11 +57,16 @@ syntax "#"? aarch64_int : aarch64_imm
 /-- Antiquotation of an integer immediate (`Nat` or `Int64`, as the operand requires). -/
 syntax "#" "❰" term "❱" : aarch64_imm
 
-/-- AArch64 constant expression: integer immediate, relocation modifier applied to a label
-    (`:lo12:sym`, `#:pg_hi21:sym`), or symbol. -/
+/-- Addend of a relocation operator (`+12`, `-8`). -/
+declare_syntax_cat aarch64_addend
+syntax "+" num : aarch64_addend
+syntax "-" num : aarch64_addend
+
+/-- AArch64 constant expression: integer immediate, relocation operator applied to a label and an
+    optional addend (`:lo12:sym`, `#:pg_hi21:sym`, `:got:sym`, `:tprel_lo12_nc:sym+12`), or symbol. -/
 declare_syntax_cat aarch64_const
 syntax aarch64_imm : aarch64_const
-syntax "#"? ":" aarch64_ident ":" aarch64_label : aarch64_const
+syntax "#"? ":" aarch64_ident ":" aarch64_label (aarch64_addend)? : aarch64_const
 syntax aarch64_ident : aarch64_const
 /-- Antiquotation of a constant expression (`ConstExpr`, into which a `Label` is coerced). Where a
     register may also stand (a flexible source, `[Xn, ❰t❱]`), the parse is ambiguous and the elaborator
@@ -110,10 +115,11 @@ syntax "[" aarch64_reg ", " aarch64_reg (", " aarch64_modifier)? "]" : aarch64_m
 /-- Antiquotation of a memory operand (`AddrExpr`, or `UnscaledAddrExpr` for `ldur`/`stur`). -/
 syntax "❰" term "❱" : aarch64_mem
 
-/-- PC-relative load source: literal pool constant (`=expr`) or label. -/
+/-- PC-relative load source: literal pool constant (`=expr`), label, or GOT entry (`:got:sym`). -/
 declare_syntax_cat aarch64_lit
 syntax "=" aarch64_const : aarch64_lit
 syntax aarch64_ident : aarch64_lit
+syntax "#"? ":" aarch64_ident ":" aarch64_label (aarch64_addend)? : aarch64_lit
 
 /-- Load source operand: memory address or PC-relative literal. -/
 declare_syntax_cat aarch64_load_src

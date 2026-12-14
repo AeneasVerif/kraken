@@ -22,6 +22,9 @@ attribute [local instance] testPAC
 
 @[instance_reducible] private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩
 
+-- The other tests use no relocation operators.
+attribute [local instance] SymbolResolver.empty
+
 #guard (letI := known; ConstExpr.interp! (.add (.label "known") (.int64 4)) ⟨0, 5⟩) == 20
 
 #guard match (letI := known
@@ -30,6 +33,139 @@ attribute [local instance] testPAC
       (fun st => .done ⟨st, 4⟩) (fun a st => .done ⟨st, a⟩)) with
   | .done st => st.pc == 16
   | _ => false
+
+/-! The GOT and TLS operators read the values that the linker supplies from the `SymbolResolver`. -/
+
+/-- `foo`'s GOT entry at `0x1008`, `tv`'s at `0x2008` and its TLS descriptor at `0x2010`, and the
+offsets of `tv`, `tw` and `arr` from the thread pointer. -/
+@[instance_reducible] private def linked : SymbolResolver where
+  symbol?
+    | .gotEntry .got, "foo" => some 0x1008
+    | .gotEntry .gottprel, "tv" => some 0x2008
+    | .gotEntry .tlsdesc, "tv" => some 0x2010
+    | .tprel, "tv" => some 0x123456
+    | .tprel, "tw" => some 0x2468
+    | .tprel, "arr" => some 0x12ff8
+    | _, _ => none
+
+/-- Run `prog` from `main` to its end, from the state `data exe`, with the symbol values of `linked`. -/
+private def runLinked (prog : Program) (data : Executable → MachineData) : Option MachineData :=
+  let exe := Program.fakeLayout prog
+  letI := exe.labels
+  letI := linked
+  let done (st : MachineState) := st.pc == exe.addrOf prog.length
+  ((Executable.eval exe { data := data exe, pc := Kraken.label! "main" } done).map (·.data)).toOption
+
+-- `foo`'s GOT entry holds `0x1234`, and `tv`'s holds its offset from the thread pointer.
+private def gotData (_ : Executable) : MachineData :=
+  { dmem := Mem.storeInt (Mem.storeInt {} 0x1008 8 0x1234) 0x2008 8 0x123456, tpidrEL0 := 0x7000_0000 }
+
+-- `adrp` takes the page of a GOT entry, `adr` its address.
+#guard (runLinked ⸨prog| main: adrp x0, :got:foo ⸩ gotData).map (·.regs.X0) == some 0x1000
+#guard (runLinked ⸨prog| main: adrp x0, :tlsdesc:tv ⸩ gotData).map (·.regs.X0) == some 0x2000
+#guard (runLinked ⸨prog| main: adr x0, :tlsdesc:tv ⸩ gotData).map (·.regs.X0) == some 0x2010
+
+-- A GOT load, by page and offset or by a literal load.
+#guard (runLinked ⸨prog|
+  main:
+    adrp x0, :got:foo
+    ldr x0, [x0, :got_lo12:foo] ⸩ gotData).map (·.regs.X0) == some 0x1234
+#guard (runLinked ⸨prog| main: ldr x0, :got:foo ⸩ gotData).map (·.regs.X0) == some 0x1234
+
+-- Initial-exec TLS loads the offset of `tv` from its GOT entry.
+#guard (runLinked ⸨prog|
+  main:
+    adrp x0, :gottprel:tv
+    ldr x0, [x0, :gottprel_lo12:tv]
+    mrs x1, tpidr_el0
+    add x0, x1, x0 ⸩ gotData).map (·.regs.X0) == some 0x7012_3456
+#guard (runLinked ⸨prog|
+  main:
+    ldr x0, :gottprel:tv
+    mrs x1, tpidr_el0
+    add x0, x1, x0 ⸩ gotData).map (·.regs.X0) == some 0x7012_3456
+
+-- Local-exec TLS adds the offset of `tv` in two halves; `:tprel_hi12:` is shifted even without `lsl #12`.
+#guard (runLinked ⸨prog|
+  main:
+    mrs x1, tpidr_el0
+    add x0, x1, :tprel_hi12:tv, lsl #12
+    add x0, x0, :tprel_lo12_nc:tv ⸩ gotData).map (·.regs.X0) == some 0x7012_3456
+#guard (runLinked ⸨prog|
+  main:
+    mrs x1, tpidr_el0
+    add x0, x1, :tprel_hi12:tv
+    add x0, x0, :tprel_lo12_nc:tv ⸩ gotData).map (·.regs.X0) == some 0x7012_3456
+
+-- The addend enters the offset before it is split, so `0x12ff8 + 12` carries into the high half.
+#guard (runLinked ⸨prog|
+  main:
+    mrs x1, tpidr_el0
+    add x0, x1, :tprel_hi12:arr+12, lsl #12
+    add x0, x0, :tprel_lo12_nc:arr+12 ⸩ gotData).map (·.regs.X0) == some 0x7001_3004
+
+-- `add` keeps the shift written on `:tprel_lo12_nc:`.
+#guard (runLinked ⸨prog| main: add x0, x1, :tprel_lo12_nc:tv, lsl #12 ⸩ gotData).map (·.regs.X0) ==
+  some 0x45_6000
+
+-- A local-exec load of `tw`.
+#guard (runLinked ⸨prog|
+  main:
+    mrs x1, tpidr_el0
+    add x1, x1, :tprel_hi12:tw, lsl #12
+    ldr w0, [x1, :tprel_lo12_nc:tw] ⸩
+  fun _ => { dmem := Mem.storeInt {} 0x7000_2468 4 0xabcd, tpidrEL0 := 0x7000_0000 }).map
+    (·.regs.X0) == some 0xabcd
+
+/-- `tv`'s TLS descriptor at `0x2010` holds the address of `resolver`, which returns the descriptor's
+argument, the offset of `tv` (as glibc's `_dl_tlsdesc_return` does). -/
+private def tlsdescData (exe : Executable) : MachineData :=
+  letI := exe.labels
+  { dmem := Mem.storeInt (Mem.storeInt {} 0x2010 8 (Kraken.label! "resolver").toInt) 0x2018 8 0x123456,
+    tpidrEL0 := 0x7000_0000 }
+
+-- The TLS descriptor call sequences, unrelaxed: `blr x1` calls the descriptor's function.
+#guard (runLinked ⸨prog|
+  main:
+    adrp x0, :tlsdesc:tv
+    ldr x1, [x0, :tlsdesc_lo12:tv]
+    add x0, x0, :tlsdesc_lo12:tv
+    blr x1
+    mrs x1, tpidr_el0
+    add x0, x1, x0
+    b done
+  resolver:
+    ldr x0, [x0, #8]
+    ret
+  done: ⸩ tlsdescData).map (·.regs.X0) == some 0x7012_3456
+#guard (runLinked ⸨prog|
+  main:
+    ldr x1, :tlsdesc:tv
+    adr x0, :tlsdesc:tv
+    blr x1
+    mrs x1, tpidr_el0
+    add x0, x1, x0
+    b done
+  resolver:
+    ldr x0, [x0, #8]
+    ret
+  done: ⸩ tlsdescData).map (·.regs.X0) == some 0x7012_3456
+
+private def localExec : Program := ⸨prog|
+  mrs x1, tpidr_el0
+  add x0, x1, :tprel_hi12:tv, lsl #12
+  add x0, x0, :tprel_lo12_nc:tv ⸩
+
+-- A proof assumes what it needs about the values that the linker supplies.
+example [SymbolResolver] (h : symbol? .tprel "tv" = some 0x123456) [Kraken.WellFormedLayout localExec] :
+    FragmentSpec localExec (fun _ => True) fun s s' => s'.regs.X0 = s.tpidrEL0 + 0x123456 := by
+  intro s _
+  kprologue localExec with s
+  sym => kstep; tactic =>
+  refine .done _ ⟨rfl, ?_⟩
+  simp (config := { zetaDelta := true }) [h]
+  rw [UInt64.add_assoc]
+  rfl
 
 private partial def accessChecks :
     Effects → Option (List (Nat × Nat) × List (Nat × Nat))

@@ -66,6 +66,13 @@ def corpus : List String := [
   "ccmp x0, x1, #4, eq", "ccmp x0, #10, #2, ne", "ccmn w0, w1, #0, hs", "ccmn w0, #1, #0, lo",
   -- addressing, control flow, misc
   "adr x0, main", "adr x1, #4096", "adrp x0, main", "adrp x0, :pg_hi21:main",
+  "adrp x0, :got:foo", "ldr x0, [x0, :got_lo12:foo]", "str x1, [x0, :got_lo12:foo]", "ldr w0, :got:foo",
+  "add x0, x1, :tprel_hi12:tv, lsl #12", "add w0, w0, :tprel_lo12_nc:tv",
+  "add x0, x1, :tprel_hi12:arr+12, lsl #12", "add x0, x0, :tprel_lo12_nc:arr-4, lsl #12",
+  "ldrh w0, [x0, :tprel_lo12_nc:arr+2]", "add x0, x1, :lo12:main, lsl #12",
+  "adrp x0, :gottprel:tv", "ldr x0, [x0, :gottprel_lo12:tv]", "ldrsw x0, :gottprel:tv",
+  "adrp x0, :tlsdesc:tv", "ldr x1, [x0, :tlsdesc_lo12:tv]", "add x0, x0, :tlsdesc_lo12:tv",
+  "adr x0, :tlsdesc:tv", "ldr x1, :tlsdesc:tv", "prfm pldl1keep, [x0, :got_lo12:foo]",
   "b main", "b #16", "b.eq loop", "b.nv exit", "bl foo", "blr x16", "br x30", "ret", "ret x19", "retaa", "retab",
   "cbz x0, target", "cbnz w1, loop", "tbz x2, #5, label", "tbnz w3, #31, exit",
   "nop", ".align 4", ".align 4, 0", ".nop", ".nop 4", ".nops 8", ".nops 0",
@@ -90,6 +97,23 @@ run_meta do
 -- System register names parse in any case (Clang writes `TPIDR_EL0`) and print in lower case.
 run_meta do
   assert! print (← Meta.parse "mrs x0, TPIDR_EL0") == "mrs x0, tpidr_el0"
+
+-- `:tprel_hi12:` prints `lsl #12` even under shift `S0`, which GNU as cannot express.
+#guard print [.instr ⟨.W64, .ADD_e .X0 .X1 (.imm { imm := .tprel_hi12 "tv" 0, shift := .S0 })⟩] ==
+  "add x0, x1, :tprel_hi12:tv, lsl #12"
+
+-- `stripDirectives` keeps a label written with a space before its colon, even `.tlsdesccall :`, and
+-- drops the directive `.tlsdesccall` whatever its comment.
+run_meta do
+  let p ← Meta.parse (stripDirectives ".Ltarget :\nnop\n.tlsdesccall tv // note: marker\nb .Ltarget")
+  assert! print p == ".Ltarget:\nnop\nb .Ltarget"
+#guard stripDirectives ".quad 42 // note: value" == ".quad 42 // note: value"
+run_meta do
+  let p ← Meta.parse (stripDirectives "b .tlsdesccall\n.tlsdesccall :\nnop")
+  assert! print p == "b .tlsdesccall\n.tlsdesccall:\nnop"
+
+-- A GOT entry branch target prints with `#`, as GNU as requires for `b`, `bl` and `b.cond`.
+#guard print [.instr ⟨.W64, .B_cond .EQ (.got_entry .got "v")⟩] == "b.eq #:got:v"
 
 -- Every program in the hardware test corpus round-trips.
 run_meta do

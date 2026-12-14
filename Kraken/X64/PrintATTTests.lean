@@ -173,6 +173,15 @@ run_meta do
   let p ← Meta.parse "movq %rax, -16(%rbp,%rcx,8)\nfoo: imul $3, 8(%eax), %ebx\njne foo\nnop"
   assert! toATT p == "movq %rax, -16(%rbp,%rcx,8)\nfoo:\nimull $3, 8(%eax), %ebx\njne foo\nnop"
 
+-- `stripDirectives` keeps a label written with a space before its colon (even `.tlsdesccall :`), and
+-- a data directive with a colon in its comment.
+run_meta do
+  let p ← Meta.parse (stripDirectives ".Ltarget :\nnop\n.quad 42 # note: value\njmp .Ltarget")
+  assert! toATT p == ".Ltarget:\nnop\n.quad 42\njmp .Ltarget"
+run_meta do
+  let p ← Meta.parse (stripDirectives "jmp .tlsdesccall\n.tlsdesccall :\nnop")
+  assert! toATT p == "jmp .tlsdesccall\n.tlsdesccall:\nnop"
+
 -- Every program in the hardware test corpus round-trips.
 run_meta do
   for f in ← System.FilePath.readDir "Kraken/X64/Test/asm" do

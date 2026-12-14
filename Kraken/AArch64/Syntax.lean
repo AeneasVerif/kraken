@@ -111,6 +111,26 @@ attribute [coe] RegOrZr.low
 
 abbrev Label := String
 
+/-- The GOT entries that the linker allocates for a symbol `S` (AAELF64). -/
+inductive GotEntry
+  /-- `GDAT(S)`, which holds the address of `S` (`:got:`, `:got_lo12:`). -/
+  | got
+  /-- `GTPREL(S)`, which holds the offset of `S` from the thread pointer (`:gottprel:`,
+  `:gottprel_lo12:`). -/
+  | gottprel
+  /-- `GTLSDESC(S)`, the TLS descriptor of `S`: a function pointer and its argument
+  (`:tlsdesc:`, `:tlsdesc_lo12:`). -/
+  | tlsdesc
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+/-- A value that the linker or loader supplies for a symbol `S`, and the program layout does not
+determine (AAELF64): the address `G(e(S))` of one of its GOT entries `e`, or its offset `TPREL(S)`
+from the thread pointer. -/
+inductive SymModifier
+  | gotEntry (e : GotEntry)
+  | tprel
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 inductive ConstExpr
   | label (_ : Label)
   | int64 (_ : Int64)
@@ -118,6 +138,16 @@ inductive ConstExpr
   | add (_ _ : ConstExpr) | sub (_ _ : ConstExpr)
   | pg_hi21 (_ : ConstExpr)
   | lo12 (_ : ConstExpr)
+  /-- `:got:l`, `:gottprel:l` or `:tlsdesc:l`: the address `G(e(l))` of a GOT entry. `adrp` takes
+  its page, `adr` and the literal `ldr` the address. -/
+  | got_entry (e : GotEntry) (l : Label)
+  /-- `:got_lo12:l`, `:gottprel_lo12:l` or `:tlsdesc_lo12:l`: bits [11:0] of `G(e(l))`. -/
+  | got_entry_lo12 (e : GotEntry) (l : Label)
+  /-- `:tprel_hi12:l+addend`: bits [23:12] of `TPREL(l + addend)`. GNU as always encodes it with
+  `lsl #12`, so it belongs in an `ImmExpr` with shift `S12`, and the printer prints `lsl #12`. -/
+  | tprel_hi12 (l : Label) (addend : Int64)
+  /-- `:tprel_lo12_nc:l+addend`: bits [11:0] of `TPREL(l + addend)`. -/
+  | tprel_lo12_nc (l : Label) (addend : Int64)
   -- Careful adding operations here! Need to match overflow behavior of all
   -- assemblers we want compatibility with. We assume oversized literals error;
   -- clang and gcc seem to always use 64-bit arithmetic (MCValue has an int64).
@@ -313,6 +343,8 @@ attribute [coe] AddrOff.imm
 attribute [coe] AddrOff.reg
 
 inductive Literal | addr (_ : LitAddrExpr) | pool (_ : LitPoolExpr)
+  /-- `:got:l`, `:gottprel:l` or `:tlsdesc:l`: the GOT entry `G(e(l))`. -/
+  | got_entry (e : GotEntry) (l : Label)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 instance : Coe LitAddrExpr Literal where coe := .addr
 instance : Coe LitPoolExpr Literal where coe := .pool

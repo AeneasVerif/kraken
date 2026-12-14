@@ -26,7 +26,7 @@ public section
 
 namespace Examples.P256Beeu
 
-variable [PACFunction]
+variable [PACFunction] [SymbolResolver]
 
 /-- End-to-end functional correctness of BoringSSL's `beeu_mod_inverse_vartime` under AAPCS64.
 

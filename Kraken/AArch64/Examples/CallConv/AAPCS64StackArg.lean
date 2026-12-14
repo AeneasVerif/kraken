@@ -40,7 +40,7 @@ aapcs64_stack_arg:
   ldr x0, [sp]
   ret⸩
 
-variable [WellFormedLayout prog] [PACFunction]
+variable [WellFormedLayout prog] [PACFunction] [SymbolResolver]
 
 /-- Called with the 8-byte stack argument `bs` and no stack reservation, `aapcs64_stack_arg` returns
 it in `x0`. -/

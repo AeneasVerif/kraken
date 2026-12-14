@@ -416,7 +416,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
     let_expr gimmickId goalT' := goalT | return none
     let_expr Eventually _ trans post state := goalT' | return none
     -- Each architecture's `step1` has a `step_at` lemma in the same namespace, whose leading
-    -- arguments are those of `step1` before the executable (AArch64: the `PACFunction`).
+    -- arguments are those of `step1` before the executable (AArch64: the `PACFunction` and the
+    -- `SymbolResolver`).
     let .const (.str ns "step1") _ := trans.getAppFn | return none
     unless trans.getAppNumArgs ≥ 1 do return none
     let exe := trans.appArg!

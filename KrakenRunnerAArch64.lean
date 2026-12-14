@@ -15,10 +15,12 @@ Output:
 - Json formatted Machine state of Kraken after running the assembly.
 -/
 
+import Kraken.AArch64.LabelSet
 import Kraken.AArch64.Parser
 import Kraken.AArch64.Print
 import Kraken.AArch64.Semantics
 import Kraken.Fuzzer
+meta import Kraken.AArch64.LabelSet
 meta import Kraken.Fuzzer
 
 open Lean Kraken.Fuzzer Kraken.AArch64
@@ -72,11 +74,86 @@ def parseInitRegs (jsonStr : String) : Except String Reg64s := do
     X28 := getVal "x28", X29 := getVal "x29", X30 := getVal "x30", SP := getVal "sp" stackLocation
   }
 
+def modifierName : SymModifier → String
+  | .gotEntry .got => "got" | .gotEntry .gottprel => "gottprel" | .gotEntry .tlsdesc => "tlsdesc"
+  | .tprel => "tprel"
+
+def parseModifier? : String → Option SymModifier
+  | "got" => some (.gotEntry .got) | "gottprel" => some (.gotEntry .gottprel)
+  | "tlsdesc" => some (.gotEntry .tlsdesc) | "tprel" => some .tprel | _ => none
+
+/-- A decimal or `0x` hexadecimal integer, optionally negative, in the `Int64` range. -/
+def parseInt64? (s : String) : Option Int64 := do
+  let (neg, digits) := match s.toList with
+    | '-' :: ds => (true, ds)
+    | ds => (false, ds)
+  let n ← match digits with
+    | '0' :: 'x' :: hex@(_ :: _) => hex.foldlM (init := 0) fun n c => (16 * n + ·) <$> hexDigit? c
+    | dec => (String.ofList dec).toNat?
+  let i : Int := if neg then -n else n
+  if -2 ^ 63 ≤ i && i < 2 ^ 63 then some (.ofInt i) else none
+where
+  hexDigit? (c : Char) : Option Nat :=
+    if c.isDigit then some (c.toNat - '0'.toNat)
+    else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+    else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
+    else none
+
+/-- The symbol values that a test supplies for the linker, one per line
+    `# Resolved: <modifier> <symbol> = <value>` (e.g. `# Resolved: tprel tv = 0x1240`), where
+    `<modifier>` is `got`, `gottprel`, `tlsdesc` or `tprel` and `<value>` is read by `parseInt64?`.
+    Tokens are separated by whitespace (so indentation and a CRLF line ending are allowed). A
+    malformed line, or a second line for the same modifier and symbol, is an error. -/
+def parseResolved (asmCode : String) : Except String (List ((SymModifier × Label) × Int64)) := do
+  let mut resolved := []
+  for line in asmCode.splitOn "\n" do
+    let some rest := line.trimAsciiStart.toString.dropPrefix? "# Resolved:" | continue
+    let entry? := match rest.toString.splitToList Char.isWhitespace |>.filter (· ≠ "") with
+      | [m, l, "=", v] => (fun m v => ((m, l), v)) <$> parseModifier? m <*> parseInt64? v
+      | _ => none
+    let some entry := entry? | throw s!"invalid `# Resolved:` line: {line.trimAsciiEnd}"
+    if resolved.any (·.1 == entry.1) then
+      throw s!"second `# Resolved:` line for {modifierName entry.1.1} {entry.1.2}"
+    resolved := resolved ++ [entry]
+  return resolved
+
+/-- Check that the test supplies a value for each symbol that `prog` uses, and only for those. -/
+def checkResolved (prog : Program) (resolved : List ((SymModifier × Label) × Int64)) :
+    Except String Unit := do
+  for (m, l) in prog.usedSymbols do
+    unless resolved.any (·.1 == (m, l)) do throw s!"missing `# Resolved: {modifierName m} {l} = ...`"
+  for ((m, l), _) in resolved do
+    unless prog.usedSymbols.contains (m, l) do throw s!"unused `# Resolved:` line for {modifierName m} {l}"
+
+#guard (parseResolved "# Resolved: tprel tv = 4672\nmrs x1, tpidr_el0").toOption == some [((.tprel, "tv"), 4672)]
+#guard (parseResolved "# Resolved:\tgot  foo =\t0x1008\r\n").toOption == some [((.gotEntry .got, "foo"), 0x1008)]
+#guard (parseResolved "# Resolved: tprel tv = -16").toOption == some [((.tprel, "tv"), -16)]
+#guard (parseResolved "# Resolved: tprel tv = 9223372036854775807").toOption == some [((.tprel, "tv"), 0x7fffffffffffffff)]
+#guard (parseResolved "# Resolved: tprel tv = -9223372036854775808").toOption == some [((.tprel, "tv"), -0x8000000000000000)]
+#guard parseResolved "# Resolved: tprel tv = 9223372036854775808" matches .error _
+#guard parseResolved "# Resolved: tprel tv = 18446744073709551617" matches .error _
+#guard parseResolved "# Resolved: tprel tv = 0x" matches .error _
+#guard parseResolved "# Resolved: tprel tv = 12abc" matches .error _
+#guard parseResolved "# Resolved: tprel tv 4672" matches .error _
+#guard parseResolved "# Resolved: tprel_hi12 tv = 4672" matches .error _
+#guard parseResolved "# Resolved: tprel tv = 1\n# Resolved: tprel tv = 1" matches .error _
+#guard parseResolved "# Resolved: tprel tv = 1\n  # Resolved: tprel tv = 1" matches .error _
+#guard parseResolved " \t# Resolved: tprel tv = nonsense\nnop" matches .error _
+#guard (parseResolved "\t# Resolved: tprel tv = 1").toOption == some [((.tprel, "tv"), 1)]
+#guard parseResolved "# Resolved: tprel tv = 1\n# Resolved: gottprel tv = 1" matches .ok [_, _]
+#guard checkResolved ⸨prog| add x0, x1, :tprel_lo12_nc:tv ⸩ [] matches .error _
+#guard checkResolved ⸨prog| add x0, x1, :tprel_lo12_nc:tv ⸩ [((.tprel, "tv"), 1)] matches .ok ()
+#guard checkResolved ⸨prog| add x0, x1, :tprel_lo12_nc:tv ⸩ [((.tprel, "tv"), 1), ((.tprel, "tw"), 1)]
+  matches .error _
+
 def runKraken (asmCode : String) (initRegs : Reg64s := initData.regs)
     : IO (Except String MachineState) := do
   try
     let stripped := Kraken.Parser.stripDirectives (_start ++ ":\n" ++ asmCode ++ "\n" ++ _end ++ ":\n")
     let prog ← Kraken.AArch64.Parser.parse stripped
+    let resolved ← IO.ofExcept (parseResolved asmCode)
+    IO.ofExcept (checkResolved prog resolved)
+    let := ({ symbol? m l := resolved.lookup (m, l) } : SymbolResolver)
     let exe := Program.fakeLayout prog
     let some start := exe.labels.label? _start
       | return .error s!"Missing start label {_start}"
@@ -145,6 +222,7 @@ instance : Gen UnscaledAddrExpr := ⟨oneOf #[gen_ctors% UnscaledAddrExpr,
   return { base := .SP, imm := .int64 (.ofInt ((← nextNat 512) - 256)) }]⟩
 instance : Gen LitAddrExpr := ⟨gen_ctors% LitAddrExpr⟩
 instance : Gen LitPoolExpr := ⟨gen_ctors% LitPoolExpr⟩
+instance : Gen GotEntry := ⟨gen_ctors% GotEntry⟩
 instance : Gen Kraken.AArch64.Literal := ⟨gen_ctors% Kraken.AArch64.Literal⟩
 instance : Gen AddrOrLit := ⟨gen_ctors% AddrOrLit⟩
 instance : Gen ExtOrImmReg := ⟨gen_ctors% ExtOrImmReg⟩
@@ -183,6 +261,8 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
     let exe := Program.fakeLayout prog
     let := exe.labels
     let := PACFunction.unimplemented
+    -- The generated instructions use no relocation operators.
+    let := SymbolResolver.empty
     return exe.withAddresses.map fun d : Kraken.Addressable Directive =>
       { d with directive := fun s p h =>
           let e := d.directive.interp s p (fun s => .done ⟨s, p.upper⟩) (fun _ _ => .unimplemented "jump")

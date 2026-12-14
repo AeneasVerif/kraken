@@ -12,7 +12,7 @@ public section
 
 namespace Examples.AArch64.Straightline
 
-variable [PACFunction]
+variable [PACFunction] [SymbolResolver]
 
 def swap : Program := ⸨prog|
   eor x0, x0, x1
