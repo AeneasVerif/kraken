@@ -209,13 +209,28 @@ private theorem armMulwPost_wp {n : Nat} (isSigned : Bool) (hn64 : n ≤ 64)
     (.cons ⟨hn64, by simpa [Machine.PDstHolds, GprHolds, get_reg] using hhi⟩ .nil)⟩,
     hdm, armFrame_status_eq (fun r hr => hkeep r (by simpa [tupDstGprs, armScratch] using hr)) hst⟩
 
+private def xregOfIdx : Nat → XReg
+  | 0 => .X0 | 1 => .X1 | 2 => .X2 | 3 => .X3 | 4 => .X4 | 5 => .X5 | 6 => .X6 | 7 => .X7
+  | 8 => .X8 | 9 => .X9 | 10 => .X10 | 11 => .X11 | 12 => .X12 | 13 => .X13 | 14 => .X14
+  | 15 => .X15 | 16 => .X16 | 17 => .X17 | 18 => .X18 | 19 => .X19 | 20 => .X20 | 21 => .X21
+  | 22 => .X22 | 23 => .X23 | 24 => .X24 | 25 => .X25 | 26 => .X26 | 27 => .X27 | 28 => .X28
+  | 29 => .X29 | _ => .X30
+
+private theorem xregOfIdx_ctorIdx (x : XReg) : xregOfIdx x.ctorIdx = x := by cases x <;> rfl
+
 private theorem xreg_eq_of_bne_false {a b : XReg} (h : (a != b) = false) : a = b := by
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+  have h1 : (a == b) = true := by
+    cases h0 : (a == b)
+    · simp [bne, h0] at h
+    · rfl
+  have he : a.ctorIdx = b.ctorIdx := beq_iff_eq.mp h1
+  rw [← xregOfIdx_ctorIdx a, ← xregOfIdx_ctorIdx b, he]
 
-private theorem xreg_bne_self (x : XReg) : (x != x) = false := by cases x <;> rfl
+private theorem xreg_bne_self (x : XReg) : (x != x) = false := by
+  change (!(x.ctorIdx == x.ctorIdx)) = false; simp
 
-private theorem status_wr (s : MachineData) (r : XReg) (v : BitVec 64) :
-    (wr s r v).status = s.status := rfl
+private theorem none_ne_some {α : Type} {x : α} (h : (none : Option α) = some x) : False := by
+  cases h
 
 private theorem x16_ne_x17 : XReg.X16 ≠ XReg.X17 := by decide
 
@@ -239,17 +254,18 @@ private theorem armMulwOp_wp [Host] (isSigned : Bool) {n : Nat}
           ((PDst.gpr (.reg dlo) : PDst Reg Empty ArmCond (.bits n)), .gpr (.reg dhi), ()) ++
           armScratch)
         [] clob) (fun _ _ => False) s := by
-  dsimp only [armMulwOpIns] at hc; split at hc
-  · simp at hc
-  · rename_i hok
+  dsimp only [armMulwOpIns] at hc
+  by_cases hbad : (!(n == 32 || n == 64) || dlo == dhi) = true
+  · rw [ite_eq_left hbad] at hc; exact (none_ne_some hc).elim
+  · rw [ite_eq_right hbad] at hc
     have hneq : dlo ≠ dhi := fun h => by
-      subst h; have hd : (dlo == dlo) = true := by cases dlo <;> rfl
-      simp [hd] at hok
+      subst h; simp [show (dlo == dlo) = true from beq_self_eq_true dlo.ctorIdx] at hbad
     have hn' : n = 32 ∨ n = 64 := by
-      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_false', beq_iff_eq] at hok
-      exact hok.1
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_false', beq_iff_eq] at hbad
+      exact hbad.1
     have hn64 : n ≤ 64 := by rcases hn' with rfl | rfl <;> decide
     have ⟨hdlo16, _⟩ := xreg_ne_scratch_of_not_mem hd.1
+    clear hbad
     simp only [bind, Option.bind_eq_some_iff] at hc
     rcases hc with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, htail⟩
     have mulH_wp : ∀ (dst : XReg) (sx : MachineData),
@@ -280,9 +296,12 @@ private theorem armMulwOp_wp [Host] (isSigned : Bool) {n : Nat}
           (fun _ _ => False) sx := fun dst sx =>
       armDirFallsTo_wp fun {_} p next jmp Q hk => by
         simp only [t_step_simp, BitVec.add_zero, RegWidth.bits, MemWidth.bits]; exact hk _ rfl
+    have hrSplit : ∀ {r : Reg}, r ∉ (tupDstGprs (R := Reg) (V := Empty) (C := ArmCond)
+        (ts := [.bits n, .bits n]) (.gpr (.reg dlo), .gpr (.reg dhi), ()) ++ armScratch) →
+        r ≠ .reg dlo ∧ r ≠ .reg dhi ∧ r ∉ armScratch := fun hr => by simpa [tupDstGprs] using hr
     rcases hn' with rfl | rfl
     · simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at htail
-      rcases htail with ⟨rfl, rfl⟩
+      rcases htail with ⟨rfl, rfl⟩; clear mulH_wp mulL_wp
       simp only [List.append_assoc]; rw [← List.append_assoc ca cb, emitClean_append]
       refine armWp_append (armArgs2_wp hn64 hn64 ha hb hpa hpb hga hgb) ?_
       rintro s₂ ⟨hra, hrb, _, _, hd₂, hst₂, hfr₂⟩
@@ -318,50 +337,38 @@ private theorem armMulwOp_wp [Host] (isSigned : Bool) {n : Nat}
       · rw [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, Reg64s.getXReg_setXReg_same,
           UInt64.toBitVec_ofBitVec, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64)]
         cases isSigned <;> (first | exact umulw32_hi va vb | exact smulw32_hi va vb)
-      · have hr' : r ≠ .reg dlo ∧ r ≠ .reg dhi ∧ r ∉ armScratch := by simpa using hr
+      · have hr' := hrSplit hr
         rw [get_wr_of_ne _ dhi _ r hr'.2.1, get_wr_of_ne s₂ dlo _ r hr'.1]; exact hfr₂.1 r hr'.2.2
     · simp only [show (64 == 32) = false from rfl, Bool.false_eq_true, ↓reduceIte] at htail
-      split at htail
-      · rename_i hfreeH
-        rcases Option.some.inj htail with ⟨rfl, rfl⟩
-        have ⟨hne1, hne2⟩ : dhi ≠ ra ∧ dhi ≠ rb := by
-          simp only [Bool.and_eq_true] at hfreeH
-          exact ⟨fun h => by
-              subst h; exact Bool.noConfusion ((xreg_bne_self dhi).symm.trans hfreeH.1),
-            fun h => by
-              subst h; exact Bool.noConfusion ((xreg_bne_self dhi).symm.trans hfreeH.2)⟩
+      have hneOfBne : ∀ {x y : XReg}, (x != y) = true → x ≠ y := fun {x _} hxy heq => by
+        subst heq; exact Bool.noConfusion ((xreg_bne_self x).symm.trans hxy)
+      by_cases hfreeH : (dhi != ra && dhi != rb) = true
+      · rw [ite_eq_left hfreeH] at htail; rcases Option.some.inj htail with ⟨rfl, rfl⟩; clear htail
+        have ⟨h1, h2⟩ := Bool.and_eq_true _ _ |>.mp hfreeH; clear hfreeH
         simp only [List.append_assoc]; rw [← List.append_assoc ca cb, emitClean_append]
         refine armWp_append (armArgs2_wp hn64 hn64 ha hb hpa hpb hga hgb) ?_
         rintro s₂ ⟨hra, hrb, _, _, hd₂, hst₂, hfr₂⟩
-        simp only [emitClean_cons, emitClean_nil]
-        simp only [BitVec.setWidth_eq] at hra hrb
+        simp only [emitClean_cons, emitClean_nil]; simp only [BitVec.setWidth_eq] at hra hrb
         refine armWp_cons (mulH_wp dhi s₂) fun s₃ hs₃ => ?_
         refine armWp_mono (mulL_wp dlo s₃) fun s₄ hs₄ => ?_
         subst hs₄ hs₃
         refine armMulwPost_wp isSigned hn64 dlo dhi va vb ?_ ?_ hd₂ hst₂ fun r hr => ?_
         · rw [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
-            Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne1, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne2,
-            hra, hrb, BitVec.setWidth_eq]
+            Reg64s.getXReg_setXReg_of_ne _ _ _ _ (hneOfBne h1),
+            Reg64s.getXReg_setXReg_of_ne _ _ _ _ (hneOfBne h2), hra, hrb, BitVec.setWidth_eq]
         · rw [Reg64s.getXReg_setXReg_of_ne _ _ _ _ hneq, Reg64s.getXReg_setXReg_same,
-            UInt64.toBitVec_ofBitVec, hra, hrb, BitVec.setWidth_eq]
-          cases isSigned <;> rfl
-        · have hr' : r ≠ .reg dlo ∧ r ≠ .reg dhi ∧ r ∉ armScratch := by simpa using hr
-          rw [get_wr_of_ne _ dlo _ r hr'.1, get_wr_of_ne s₂ dhi _ r hr'.2.1]
-          exact hfr₂.1 r hr'.2.2
-      · split at htail
-        · rename_i hfreeL
-          rcases Option.some.inj htail with ⟨rfl, rfl⟩
-          have ⟨hne1, hne2⟩ : dlo ≠ ra ∧ dlo ≠ rb := by
-            simp only [Bool.and_eq_true] at hfreeL
-            exact ⟨fun h => by
-                subst h; exact Bool.noConfusion ((xreg_bne_self dlo).symm.trans hfreeL.1),
-              fun h => by
-                subst h; exact Bool.noConfusion ((xreg_bne_self dlo).symm.trans hfreeL.2)⟩
+            UInt64.toBitVec_ofBitVec, hra, hrb, BitVec.setWidth_eq]; cases isSigned <;> rfl
+        · have hr' := hrSplit hr
+          rw [get_wr_of_ne _ dlo _ r hr'.1, get_wr_of_ne s₂ dhi _ r hr'.2.1]; exact hfr₂.1 r hr'.2.2
+      · rw [ite_eq_right hfreeH] at htail
+        by_cases hfreeL : (dlo != ra && dlo != rb) = true
+        · rw [ite_eq_left hfreeL] at htail
+          rcases Option.some.inj htail with ⟨rfl, rfl⟩; clear htail hfreeH
+          have ⟨h1, h2⟩ := Bool.and_eq_true _ _ |>.mp hfreeL; clear hfreeL
           simp only [List.append_assoc]; rw [← List.append_assoc ca cb, emitClean_append]
           refine armWp_append (armArgs2_wp hn64 hn64 ha hb hpa hpb hga hgb) ?_
           rintro s₂ ⟨hra, hrb, _, _, hd₂, hst₂, hfr₂⟩
-          simp only [emitClean_cons, emitClean_nil]
-          simp only [BitVec.setWidth_eq] at hra hrb
+          simp only [emitClean_cons, emitClean_nil]; simp only [BitVec.setWidth_eq] at hra hrb
           refine armWp_cons (mulL_wp dlo s₂) fun s₃ hs₃ => ?_
           refine armWp_mono (mulH_wp dhi s₃) fun s₄ hs₄ => ?_
           subst hs₄ hs₃
@@ -369,27 +376,27 @@ private theorem armMulwOp_wp [Host] (isSigned : Bool) {n : Nat}
           · rw [Reg64s.getXReg_setXReg_of_ne _ _ _ _ hneq.symm, Reg64s.getXReg_setXReg_same,
               UInt64.toBitVec_ofBitVec, hra, hrb, BitVec.setWidth_eq]
           · rw [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
-              Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne1, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne2,
-              hra, hrb, BitVec.setWidth_eq]
+              Reg64s.getXReg_setXReg_of_ne _ _ _ _ (hneOfBne h1),
+              Reg64s.getXReg_setXReg_of_ne _ _ _ _ (hneOfBne h2), hra, hrb, BitVec.setWidth_eq]
             cases isSigned <;> rfl
-          · have hr' : r ≠ .reg dlo ∧ r ≠ .reg dhi ∧ r ∉ armScratch := by simpa using hr
+          · have hr' := hrSplit hr
             rw [get_wr_of_ne _ dhi _ r hr'.2.1, get_wr_of_ne s₂ dlo _ r hr'.1]
             exact hfr₂.1 r hr'.2.2
-        · rename_i hbusyH hbusyL
-          rcases Option.some.inj htail with ⟨rfl, rfl⟩
-          simp only [Bool.not_eq_true, Bool.and_eq_false_iff] at hbusyH hbusyL
-          simp only [List.append_assoc]; rw [← List.append_assoc ca cb, emitClean_append]
-          refine armWp_append (armArgs2_wp hn64 hn64 ha hb hpa hpb hga hgb) ?_
-          rintro s₂ ⟨hra, hrb, _, hneB, hd₂, hst₂, hfr₂⟩
-          simp only [emitClean_cons, emitClean_nil]
-          simp only [BitVec.setWidth_eq] at hra hrb
+        · rw [ite_eq_right hfreeL] at htail
+          rcases Option.some.inj htail with ⟨rfl, rfl⟩; clear htail
+          simp only [Bool.not_eq_true, Bool.and_eq_false_iff] at hfreeH hfreeL
           have hneA : .X16 ≠ ra := by
-            rcases hbusyH with h1 | h1 <;> rcases hbusyL with h2 | h2
+            rcases hfreeH with h1 | h1 <;> rcases hfreeL with h2 | h2
             · exact absurd ((xreg_eq_of_bne_false h2).trans (xreg_eq_of_bne_false h1).symm) hneq
             · exact fun h =>
                 (xreg_ne_scratch_of_not_mem hd.2).1 ((xreg_eq_of_bne_false h1).trans h.symm)
             · exact fun h => hdlo16 ((xreg_eq_of_bne_false h2).trans h.symm)
             · exact absurd ((xreg_eq_of_bne_false h2).trans (xreg_eq_of_bne_false h1).symm) hneq
+          clear hfreeH hfreeL
+          simp only [List.append_assoc]; rw [← List.append_assoc ca cb, emitClean_append]
+          refine armWp_append (armArgs2_wp hn64 hn64 ha hb hpa hpb hga hgb) ?_
+          rintro s₂ ⟨hra, hrb, _, hneB, hd₂, hst₂, hfr₂⟩
+          simp only [emitClean_cons, emitClean_nil]; simp only [BitVec.setWidth_eq] at hra hrb
           refine armWp_cons (mulH_wp .X16 s₂) fun s₃ hs₃ => ?_
           refine armWp_cons (mulL_wp dlo s₃) fun s₄ hs₄ => ?_
           refine armWp_mono (armMovRegDir_wp .W64 dhi .X16 s₄) fun s₅ hs₅ => ?_
@@ -403,7 +410,7 @@ private theorem armMulwOp_wp [Host] (isSigned : Bool) {n : Nat}
               Reg64s.getXReg_setXReg_of_ne _ _ _ _ hdlo16,
               Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, hra, hrb]
             cases isSigned <;> rfl
-          · have hr' : r ≠ .reg dlo ∧ r ≠ .reg dhi ∧ r ∉ armScratch := by simpa using hr
+          · have hr' := hrSplit hr
             rw [get_wr_of_ne _ dhi _ r hr'.2.1, get_wr_of_ne _ dlo _ r hr'.1,
               get_wr_of_ne s₂ .X16 _ r (ne_of_not_mem_armScratch hr'.2.2).1]
             exact hfr₂.1 r hr'.2.2
@@ -419,8 +426,8 @@ private theorem armAndsShiftMask_wp [Host] (w : RegWidth) (rc : XReg) {vc : BitV
     cases w <;> decide
   cases w <;>
     exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
-      simp only [t_step_simp, ConstExpr.interp!, armShiftMaskConst, RegWidth.bits, MemWidth.bits,
-        BitVec.setWidth_eq] at hrc hm hk ⊢
+      dsimp only [armShiftMaskConst] at hk ⊢
+      simp only [t_step_simp, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq] at hrc hm hk ⊢
       rw [hm, hrc]; exact hk _ ⟨_, rfl, by
         delta CondCode.interp; simpa [StatusFlags.from_result] using and_shiftMask_eq_zero vc⟩
 
@@ -684,6 +691,99 @@ private theorem armFunnelSubFirst_wp [Host] (w : RegWidth)
     get_wr_of_ne _ tOr _ r hro, get_wr_of_ne _ tNeg _ r hrn]
   exact hkeep r hr'.2
 
+private theorem armExtrDir_wp [Host] (isLeft : Bool) (w : RegWidth) (d ra rb : XReg)
+    (k : Nat) (hk : k < w.bits) (hne : isLeft = true → k ≠ 0)
+    (va vb : BitVec w.bits) {s s₂ : MachineData}
+    (hra : (s₂.regs.getXReg ra).toBitVec.setWidth w.bits = va)
+    (hrb : (s₂.regs.getXReg rb).toBitVec.setWidth w.bits = vb)
+    (hd₂ : s₂.dmem = s.dmem) (hfr₂ : armMach.Frame armCondReads s s₂ armScratch [] maskNone) :
+    _root_.Program.wp
+      [ins (.EXTR (zr d w) (zr ra w) (zr rb w) (if isLeft then w.bits - k else k))]
+      (fun s' =>
+        GprHoldsZ (armMach.getGpr s' (.reg d)) w.bits
+          (if isLeft then ((va ++ vb) <<< k).extractLsb' w.bits w.bits
+           else ((va ++ vb) >>> k).extractLsb' 0 w.bits) ∧
+        armMach.mem s' = armMach.mem s ∧
+        armMach.Frame armCondReads s s' (.reg d :: armScratch) [] maskNone)
+      (fun _ _ => False) s₂ := by
+  have hw64 : w.bits ≤ 64 := by cases w <;> decide
+  cases isLeft
+  · refine armWrDst_after_scratch hw64 d
+      (armDirFallsTo_wp
+        (Q := fun s' => s' = wr s₂ d ((((va ++ vb) >>> k).extractLsb' 0 w.bits).setWidth 64))
+        fun {_} p next jmp Q hq => by
+          cases w <;>
+            (simp only [Bool.false_eq_true, ↓reduceIte, t_step_simp, RegWidth.bits, MemWidth.bits,
+              BitVec.setWidth_eq] at hra hrb hk ⊢
+             rw [Nat.mod_eq_of_lt hk, hra, hrb,
+               evalEXTR_fshr (by first | exact Or.inl rfl | exact Or.inr rfl) va vb hk]
+             exact hq _ rfl)) hd₂ hfr₂
+      (by simp [BitVec.setWidth_setWidth_of_le _ hw64])
+      (fun hw => by cases w <;> cases hw; rfl)
+  · have hne0 : k ≠ 0 := hne rfl
+    have hnk : w.bits - k < w.bits := by omega
+    have hnk0 : w.bits - k ≠ 0 := by omega
+    have hsub : w.bits - (w.bits - k) = k := by omega
+    refine armWrDst_after_scratch hw64 d
+      (armDirFallsTo_wp
+        (Q := fun s' => s' = wr s₂ d ((((va ++ vb) <<< k).extractLsb' w.bits w.bits).setWidth 64))
+        fun {_} p next jmp Q hq => by
+          cases w <;>
+            (simp only [↓reduceIte, t_step_simp, RegWidth.bits, MemWidth.bits,
+              BitVec.setWidth_eq] at hra hrb hk hnk hnk0 hsub ⊢
+             rw [Nat.mod_eq_of_lt hnk, beq_false_of_ne hnk0,
+               ite_eq_right_of_eq_false _ _ (eq_false (by decide)),
+               hsub, hra, hrb,
+               evalEXTR_fshl (by first | exact Or.inl rfl | exact Or.inr rfl) va vb hk]
+             exact hq _ rfl)) hd₂ hfr₂
+      (by simp [BitVec.setWidth_setWidth_of_le _ hw64])
+      (fun hw => by cases w <;> cases hw; rfl)
+
+private def FunnelGoal [Host] (isLeft : Bool) {n : Nat} (d : XReg) (va vb vc : BitVec n)
+    (c : List Instr) (clob : FlagMask) (s : MachineData) : Prop :=
+  _root_.Program.wp (emitClean c) (fun s' =>
+    GprHoldsZ (armMach.getGpr s' (.reg d)) n
+      (if isLeft then ((va ++ vb) <<< (vc.toNat % n)).extractLsb' n n
+       else ((va ++ vb) >>> (vc.toNat % n)).extractLsb' 0 n) ∧
+    armMach.mem s' = armMach.mem s ∧
+    armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob) (fun _ _ => False) s
+
+private theorem armFunnelSubGprB_wp [Host] (isLeft : Bool) {n : Nat} (hn' : n = 32 ∨ n = 64)
+    (d ra xb rc : XReg) {va vb vc : BitVec n} {s s₂ : MachineData}
+    (hra : (s₂.regs.getXReg ra).toBitVec.setWidth n = va)
+    (hrb : (s₂.regs.getXReg xb).toBitVec.setWidth n = vb)
+    (hrc₂ : (s₂.regs.getXReg rc).toBitVec.setWidth n = vc)
+    (hneA : ra ≠ .X17) (hx17 : xb ≠ .X17) (hrcS : XRegOrSp.reg rc ∉ armScratch)
+    (hd₂ : s₂.dmem = s.dmem) (hkeep₂ : ∀ r, r ∉ armScratch → get s₂ r = get s r) :
+    let w := armWidthOf n
+    _root_.Program.wp (emitClean (if isLeft then
+      [armIselInsI (.ANDS_i (xzr w) (zr rc w) (armShiftMaskConst n)),
+       armIselInsI (.SUB_s (zr .X17 w) (xzr w) (sh rc)),
+       armIselInsI (.LSRV (zr .X17 w) (zr xb w) (zr .X17 w)),
+       armIselInsI (.LSLV (zr .X16 w) (zr ra w) (zr rc w)),
+       armIselInsI (.ORR_s (zr .X17 w) (zr .X16 w) (sh .X17)),
+       armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr .X17 w) .EQ)]
+    else
+      [armIselInsI (.ANDS_i (xzr w) (zr rc w) (armShiftMaskConst n)),
+       armIselInsI (.SUB_s (zr .X17 w) (xzr w) (sh rc)),
+       armIselInsI (.LSLV (zr .X17 w) (zr ra w) (zr .X17 w)),
+       armIselInsI (.LSRV (zr .X16 w) (zr xb w) (zr rc w)),
+       armIselInsI (.ORR_s (zr .X17 w) (zr .X16 w) (sh .X17)),
+       armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr .X17 w) .EQ)]))
+      (fun s' =>
+        GprHoldsZ (armMach.getGpr s' (.reg d)) n
+          (if isLeft then ((va ++ vb) <<< (vc.toNat % n)).extractLsb' n n
+           else ((va ++ vb) >>> (vc.toNat % n)).extractLsb' 0 n) ∧
+        armMach.mem s' = armMach.mem s ∧
+        armMach.Frame armCondReads s s' (.reg d :: armScratch) [] maskNZCV)
+      (fun _ _ => False) s₂ := by
+  simp only [emitClean_ite, emitClean_cons, emitClean_nil]
+  rcases hn' with rfl | rfl <;>
+    · have hsf := armFunnelSubFirst_wp _ isLeft d ra xb rc .X17 .X16 .X17 va vb vc
+        hra hrb hrc₂ (.inr rfl) (.inl rfl) (.inr rfl) x16_ne_x17 hneA.symm hx17.symm
+        (by cases isLeft; exact hx17.symm; exact hneA.symm) hrcS hd₂ hkeep₂
+      cases isLeft <;> exact hsf
+
 private theorem armFunnelOp_wp [Host] (isLeft : Bool) {n : Nat}
     (pa pb pc : PArg Reg Empty ArmCond (.bits n)) (d : XReg)
     {va vb vc : BitVec n} {c : List Instr} {clob : FlagMask} {s : MachineData}
@@ -693,20 +793,16 @@ private theorem armFunnelOp_wp [Host] (isLeft : Bool) {n : Nat}
     (hgc : ∀ r ∈ pc.gprs, r ∉ armScratch)
     (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb)
     (hpc : armMach.PArgHolds s (.bits n) pc vc) :
-    _root_.Program.wp (emitClean c) (fun s' =>
-      GprHoldsZ (armMach.getGpr s' (.reg d)) n
-        (if isLeft then ((va ++ vb) <<< (vc.toNat % n)).extractLsb' n n
-         else ((va ++ vb) >>> (vc.toNat % n)).extractLsb' 0 n) ∧
-      armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob) (fun _ _ => False) s := by
-  delta armFunnelOpIns at hc
+    FunnelGoal isLeft d va vb vc c clob s := by
+  dsimp only [armFunnelOpIns] at hc
   by_cases hok : (!(n == 32 || n == 64)) = true
-  · rw [ite_eq_left hok] at hc; cases hc
+  · rw [ite_eq_left hok] at hc; exact (none_ne_some hc).elim
   · rw [ite_eq_right hok] at hc
     have hn' : n = 32 ∨ n = 64 := by
       simpa only [Bool.not_eq_true, Bool.not_eq_false', Bool.or_eq_true, beq_iff_eq] using hok
     have hn64 : n ≤ 64 := by rcases hn' with rfl | rfl <;> decide
     have hn_pos : 0 < n := by rcases hn' with rfl | rfl <;> decide
+    clear hok
     simp only [bind, Option.bind_eq_some_iff] at hc
     rcases hc with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, htail⟩
     cases pc with
@@ -716,97 +812,54 @@ private theorem armFunnelOp_wp [Host] (isLeft : Bool) {n : Nat}
       cases isLeft
       · simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at htail
         rcases htail with ⟨rfl, rfl⟩
-        rw [emitClean_append, emitClean_cons, emitClean_nil]
+        dsimp only [FunnelGoal]; rw [emitClean_append, emitClean_cons, emitClean_nil]
         refine armWp_append (armArgs2_wp hn64 hn64 ha hb hpa hpb hga hgb) ?_
         rintro s₂ ⟨hra, hrb, _, _, hd₂, _, hfr₂⟩
         have hklt : cc.toNat % n < n := Nat.mod_lt _ hn_pos
         rcases hn' with rfl | rfl
-        · refine armWrDst_after_scratch hn64 d
-            (armDirFallsTo_wp
-              (Q := fun s' => s' = wr s₂ d
-                ((((va ++ vb) >>> (cc.toNat % 32)).extractLsb' 0 32).setWidth 64))
-              fun {_} p next jmp Q hk => by
-                rw [show armWidthOf 32 = .W32 from rfl]; simp only [t_step_simp]
-                dsimp only [RegWidth.bits, MemWidth.bits]
-                rw [Nat.mod_eq_of_lt hklt, hra, hrb, evalEXTR_fshr (Or.inl rfl) va vb hklt]
-                exact hk _ rfl) hd₂ hfr₂
-            (by simp) (fun _ => rfl)
-        · refine armWrDst_after_scratch hn64 d
-            (armDirFallsTo_wp
-              (Q := fun s' => s' = wr s₂ d (((va ++ vb) >>> (cc.toNat % 64)).extractLsb' 0 64))
-              fun {_} p next jmp Q hk => by
-                rw [show armWidthOf 64 = .W64 from rfl]; simp only [t_step_simp]
-                dsimp only [RegWidth.bits, MemWidth.bits]
-                simp only [BitVec.setWidth_eq] at hra hrb ⊢
-                rw [Nat.mod_eq_of_lt hklt, hra, hrb, evalEXTR_fshr (Or.inr rfl) va vb hklt]
-                exact hk _ rfl) hd₂ hfr₂
-            (by simp) (fun h => by cases h)
+        · exact armExtrDir_wp false .W32 d ra rb _ hklt (fun h => by cases h) va vb hra hrb hd₂ hfr₂
+        · exact armExtrDir_wp false .W64 d ra rb _ hklt (fun h => by cases h) va vb hra hrb hd₂ hfr₂
       · simp only [↓reduceIte] at htail
-        split at htail
-        · rename_i hk0; simp only [beq_iff_eq] at hk0
-          rcases Option.some.inj htail with ⟨rfl, rfl⟩
-          rw [emitClean_append, emitClean_cons, emitClean_nil]
+        by_cases hk0 : (cc.toNat % n == 0) = true
+        · rw [ite_eq_left hk0] at htail; simp only [beq_iff_eq] at hk0
+          rcases Option.some.inj htail with ⟨rfl, rfl⟩; clear htail
+          dsimp only [FunnelGoal]; rw [emitClean_append, emitClean_cons, emitClean_nil]
           refine armWp_append (armArgIn_wp hn64 ha hpa) ?_
           rintro s₁ ⟨hra, hd₁, _, hfr₁⟩
           have hfr₁' : armMach.Frame armCondReads s s₁ armScratch [] maskNone :=
-            hfr₁.weaken
-              (fun x hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-                subst hr; exact x16_mem_scratch)
-              (fun v => v.elim) rfl
+            hfr₁.weaken (fun x hr => by
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
+              subst hr; exact x16_mem_scratch) (fun v => v.elim) rfl
           refine armWrDst_after_scratch hn64 d (armMovRegDir_wp (armWidthOf n) d ra s₁)
             hd₁ hfr₁' ?_ ?_
           · rw [hk0, fshl_zero, BitVec.setWidth_setWidth_of_le _ hn64]
             rcases hn' with rfl | rfl
             · exact hra
-            · simp only [armWidthOf, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq] at hra ⊢
-              exact hra
+            · simpa [armWidthOf, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq] using hra
           · intro hn32; subst hn32
             rw [hk0, fshl_zero]; simpa [armWidthOf] using congrArg (BitVec.setWidth 64) hra
-        · rename_i hkn0; simp only [beq_iff_eq] at hkn0
-          rcases Option.some.inj htail with ⟨rfl, rfl⟩
-          rw [emitClean_append, emitClean_cons, emitClean_nil]
+        · rw [ite_eq_right hk0] at htail; simp only [beq_iff_eq] at hk0
+          rcases Option.some.inj htail with ⟨rfl, rfl⟩; clear htail
+          dsimp only [FunnelGoal]; rw [emitClean_append, emitClean_cons, emitClean_nil]
           refine armWp_append (armArgs2_wp hn64 hn64 ha hb hpa hpb hga hgb) ?_
           rintro s₂ ⟨hra, hrb, _, _, hd₂, _, hfr₂⟩
           have hklt : cc.toNat % n < n := Nat.mod_lt _ hn_pos
-          have hnk : n - cc.toNat % n < n := by omega
-          have hne0 : n - cc.toNat % n ≠ 0 := by omega
-          have hsub : n - (n - cc.toNat % n) = cc.toNat % n := by omega
           rcases hn' with rfl | rfl
-          · refine armWrDst_after_scratch hn64 d
-              (armDirFallsTo_wp
-                (Q := fun s' => s' = wr s₂ d
-                  ((((va ++ vb) <<< (cc.toNat % 32)).extractLsb' 32 32).setWidth 64))
-                fun {_} p next jmp Q hk => by
-                  rw [show armWidthOf 32 = .W32 from rfl]; simp only [t_step_simp]
-                  dsimp only [RegWidth.bits, MemWidth.bits]
-                  rw [Nat.mod_eq_of_lt hnk, beq_false_of_ne hne0,
-                    ite_eq_right_of_eq_false _ _ (eq_false (by decide)),
-                    hsub, hra, hrb, evalEXTR_fshl (Or.inl rfl) va vb hklt]; exact hk _ rfl) hd₂ hfr₂
-              (by simp) (fun _ => rfl)
-          · refine armWrDst_after_scratch hn64 d
-              (armDirFallsTo_wp
-                (Q := fun s' => s' = wr s₂ d (((va ++ vb) <<< (cc.toNat % 64)).extractLsb' 64 64))
-                fun {_} p next jmp Q hk => by
-                  rw [show armWidthOf 64 = .W64 from rfl]; simp only [t_step_simp]
-                  dsimp only [RegWidth.bits, MemWidth.bits]
-                  simp only [BitVec.setWidth_eq] at hra hrb ⊢
-                  rw [Nat.mod_eq_of_lt hnk, beq_false_of_ne hne0,
-                    ite_eq_right_of_eq_false _ _ (eq_false (by decide)),
-                    hsub, hra, hrb, evalEXTR_fshl (Or.inr rfl) va vb hklt]; exact hk _ rfl) hd₂ hfr₂
-              (by simp) (fun h => by cases h)
-    | gpr r => cases r with | SP => simp at htail | reg rc =>
-      rcases Option.some.inj htail with ⟨rfl, rfl⟩
+          · exact armExtrDir_wp true .W32 d ra rb _ hklt (fun _ => hk0) va vb hra hrb hd₂ hfr₂
+          · exact armExtrDir_wp true .W64 d ra rb _ hklt (fun _ => hk0) va vb hra hrb hd₂ hfr₂
+    | gpr r => cases r with | SP => exact (none_ne_some htail).elim | reg rc =>
+      rcases Option.some.inj htail with ⟨rfl, rfl⟩; clear htail
       have hrcS : XRegOrSp.reg rc ∉ armScratch := hgc (.reg rc) List.mem_cons_self
       have hrc0 : (s.regs.getXReg rc).toBitVec.setWidth n = vc := by
         simpa [Machine.PArgHolds, GprHolds, get_reg] using hpc.2
+      dsimp only [FunnelGoal]
       simp only [List.append_assoc]; rw [← List.append_assoc ca cb, emitClean_append]
       refine armWp_append (armArgs2_wp hn64 hn64 ha hb hpa hpb hga hgb) ?_
       rintro s₂ ⟨hra, hrb, hneA, _, hd₂, _, hfr₂⟩
       have hrc₂ : (s₂.regs.getXReg rc).toBitVec.setWidth n = vc := by
-        have h := hfr₂.1 (.reg rc) hrcS
-        simpa [get_reg] using (congrArg (BitVec.setWidth n) h).trans hrc0
+        simpa [get_reg] using (congrArg (BitVec.setWidth n) (hfr₂.1 (.reg rc) hrcS)).trans hrc0
       have hkeep₂ : ∀ r, r ∉ armScratch → get s₂ r = get s r := fun r hr => hfr₂.1 r hr
+      clear hfr₂ hrc0 hpc hgc hpa hpb hn_pos hn64
       cases pa with
       | vec vr => exact vr.elim
       | imm _ => cases pb with
@@ -817,16 +870,12 @@ private theorem armFunnelOp_wp [Host] (isLeft : Bool) {n : Nat}
           simp only [emitClean_ite, emitClean_cons, emitClean_nil]
           rcases hn' with rfl | rfl <;>
             exact armFunnelImmImm_wp _ isLeft d rc va vb vc hra hrb hrc₂ hd hrcS hd₂ hkeep₂
-        | gpr rb' => cases rb' with | SP => simp [armArgInIns, armArgInScr] at hb | reg x =>
-          simp only [armArgInIns, armArgInScr] at hb
-          rcases hb with ⟨rfl, rfl⟩
-          simp only [emitClean_ite, emitClean_cons, emitClean_nil]
-          have hx17 := (xreg_ne_scratch_of_not_mem (hgb (.reg x) List.mem_cons_self)).2
-          rcases hn' with rfl | rfl <;>
-            · have hsf := armFunnelSubFirst_wp _ isLeft d ra x rc .X17 .X16 .X17 va vb vc
-                hra hrb hrc₂ (.inr rfl) (.inl rfl) (.inr rfl) x16_ne_x17 hneA.symm hx17.symm
-                (by cases isLeft; exact hx17.symm; exact hneA.symm) hrcS hd₂ hkeep₂
-              cases isLeft <;> exact hsf
+        | gpr rb' => cases rb' with
+          | SP => simp [armArgInIns, armArgInScr] at hb
+          | reg xb =>
+            simp only [armArgInIns, armArgInScr] at hb; rcases Option.some.inj hb with ⟨_, rfl⟩
+            exact armFunnelSubGprB_wp isLeft hn' d ra xb rc hra hrb hrc₂ hneA
+              (xreg_ne_scratch_of_not_mem (hgb (.reg xb) List.mem_cons_self)).2 hrcS hd₂ hkeep₂
       | gpr ra' => cases ra' with
       | SP => simp [armArgInIns, armArgInScr] at ha
       | reg xa => cases pb with
@@ -838,10 +887,8 @@ private theorem armFunnelOp_wp [Host] (isLeft : Bool) {n : Nat}
           have ⟨hxa16, hxa17⟩ := xreg_ne_scratch_of_not_mem (hga (.reg xa) List.mem_cons_self)
           let tMain : XReg := if isLeft then .X16 else .X17
           let tOr : XReg := if isLeft then .X17 else .X16
-          have htMain : tMain = .X16 ∨ tMain = .X17 := by
-            cases isLeft; exact .inr rfl; exact .inl rfl
-          have htOr : tOr = .X16 ∨ tOr = .X17 := by
-            cases isLeft; exact .inl rfl; exact .inr rfl
+          have htMain : tMain = .X16 ∨ tMain = .X17 := by cases isLeft <;> simp [tMain]
+          have htOr : tOr = .X16 ∨ tOr = .X17 := by cases isLeft <;> simp [tOr]
           have hneMO : tMain ≠ tOr := by
             cases isLeft; exact x16_ne_x17.symm; exact x16_ne_x17
           rcases hn' with rfl | rfl <;>
@@ -849,16 +896,12 @@ private theorem armFunnelOp_wp [Host] (isLeft : Bool) {n : Nat}
                 hra hrb hrc₂ (.inl rfl) htMain htOr hneMO hxa16.symm x16_ne_x17
                 (by cases isLeft; exact x16_ne_x17; exact hxa17.symm) hrcS hd₂ hkeep₂
               cases isLeft <;> exact hsf
-        | gpr rb' => cases rb' with | SP => simp [armArgInIns, armArgInScr] at hb | reg xb =>
-          simp only [armArgInIns, armArgInScr] at hb
-          rcases hb with ⟨rfl, rfl⟩
-          simp only [emitClean_ite, emitClean_cons, emitClean_nil]
-          have hxb17 := (xreg_ne_scratch_of_not_mem (hgb (.reg xb) List.mem_cons_self)).2
-          rcases hn' with rfl | rfl <;>
-            · have hsf := armFunnelSubFirst_wp _ isLeft d ra xb rc .X17 .X16 .X17 va vb vc
-                hra hrb hrc₂ (.inr rfl) (.inl rfl) (.inr rfl) x16_ne_x17 hneA.symm hxb17.symm
-                (by cases isLeft; exact hxb17.symm; exact hneA.symm) hrcS hd₂ hkeep₂
-              cases isLeft <;> exact hsf
+        | gpr rb' => cases rb' with
+          | SP => simp [armArgInIns, armArgInScr] at hb
+          | reg xb =>
+            simp only [armArgInIns, armArgInScr] at hb; rcases Option.some.inj hb with ⟨_, rfl⟩
+            exact armFunnelSubGprB_wp isLeft hn' d ra xb rc hra hrb hrc₂ hneA
+              (xreg_ne_scratch_of_not_mem (hgb (.reg xb) List.mem_cons_self)).2 hrcS hd₂ hkeep₂
 
 /-! ## 2. Top-level `armOp_spec` and `armGprSpec` -/
 
@@ -921,35 +964,291 @@ private theorem armOp_bool_fallsTo {h : Host} {k : Nat} {sig : List Ty}
     (armWp_mono (armBoolOp_wp code pas r hc (dst1_gpr hdsts) hargs hrel hwp)
       fun _ ⟨hp, hm, hfr⟩ => ⟨⟨hp, hm⟩, hfr⟩)
 
-private theorem armOp_fallsTo_bits {h : Host} {k n : Nat} {d : XReg} {c : List Directive}
+private def ArmOpCoreGoal (h : Host) (k : Nat) (c : List Directive) (clob : FlagMask)
+    (s : MachineData) (post : MachineState → Prop) {rs : List Ty}
+    (dsts : Tup (PDst Reg Empty ArmCond) rs) (P : Tup Val rs → Prop) : Prop :=
+  armMach.FallsTo armCondReads h k c (tupDstGprs dsts ++ armScratch) [] clob s
+    (fun s' => (∃ rvs, P rvs ∧ TRel (armMach.PDstHolds s') dsts rvs ∧
+        (∀ {ht : rs = [.bits 32]} {d : XReg}, dsts = ht ▸ (.gpr (.reg d), ()) →
+          armMach.getGpr s' (.reg d) = (ht ▸ rvs).1.setWidth 64)) ∧
+      armMach.mem s' = armMach.mem s) post
+
+private theorem armOpCore_bits {h : Host} {k n : Nat} {d : XReg} {c : List Directive}
     {clob : FlagMask} {s : MachineData} {val : BitVec n} {P : Tup Val [.bits n] → Prop}
     {post : MachineState → Prop}
     (hwp : @Program.wp h c (fun s' =>
       GprHoldsZ (armMach.getGpr s' (.reg d)) n val ∧
       armMach.mem s' = armMach.mem s ∧
       armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob) (fun _ _ => False) s)
-    (hP : P (val, ())) :
-    armMach.FallsTo armCondReads h k c
-      (tupDstGprs (R := Reg) (V := Empty) (C := ArmCond) (ts := [.bits n]) (.gpr (.reg d), ()) ++
-        armScratch)
-      [] clob s (fun s' => (∃ rvs, P rvs ∧ TRel (armMach.PDstHolds s') (.gpr (.reg d), ()) rvs) ∧
-      armMach.mem s' = armMach.mem s) post :=
+    (hP : P (val, ())) : ArmOpCoreGoal h k c clob s post (.gpr (.reg d), ()) P :=
   armFallsTo_of_wp (armWp_mono hwp fun _ ⟨hg, hm, hfr⟩ =>
-    ⟨⟨⟨(val, ()), hP, .cons hg.holds .nil⟩, hm⟩, by simpa [tupDstGprs] using hfr⟩)
+    ⟨⟨⟨(val, ()), hP, .cons hg.holds .nil, fun {ht d'} hd => by
+      obtain rfl : n = 32 := Ty.bits.inj (List.cons.inj ht).1
+      cases ht; cases hd; exact hg.zero32⟩, hm⟩,
+      by simpa [tupDstGprs, tupFlatMap, PDst.gprs] using hfr⟩)
 
-private theorem armOp_zero32_fallsTo {h : Host} {k : Nat} {d : XReg} {c : List Directive}
-    {clob : FlagMask} {s : MachineData} {val : BitVec 32} {P : Tup Val [.bits 32] → Prop}
-    {post : MachineState → Prop}
-    (hwp : @Program.wp h c (fun s' =>
-      GprHoldsZ (armMach.getGpr s' (.reg d)) 32 val ∧
-      armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob) (fun _ _ => False) s)
-    (hP : P (val, ())) :
-    armMach.FallsTo armCondReads h k c (.reg d :: armScratch) [] clob s
-      (fun s' => (∃ rv : BitVec 32, P (rv, ()) ∧ armMach.getGpr s' (.reg d) = rv.setWidth 64) ∧
-        armMach.mem s' = armMach.mem s) post :=
-  armFallsTo_of_wp (armWp_mono hwp fun _ ⟨hg, hm, hfr⟩ =>
-    ⟨⟨⟨val, hP, hg.zero32⟩, hm⟩, hfr⟩)
+private theorem armOpCore_bool {h : Host} {k : Nat} {sig : List Ty}
+    {code : OpCode sig [.bool]} {pas : Tup (PArg Reg Empty ArmCond) sig}
+    {vs : Tup Val sig} {P : Tup Val [.bool] → Prop} {s : MachineData} {post : MachineState → Prop}
+    {r : XReg} {c : List Instr} {clob : FlagMask}
+    (hc : armBoolOpIns code pas r = some (c, clob))
+    (hdsts : ∀ x ∈ tupDstGprs (R := Reg) (V := Empty) (C := ArmCond) (ts := [.bool])
+      (.gpr (.reg r), ()), x ∉ armScratch)
+    (hargs : ∀ x ∈ tupArgGprs pas, x ∉ armScratch)
+    (hrel : TRel (armMach.PArgHolds s) pas vs) (hwp : code.wp vs P) :
+    ArmOpCoreGoal h k (emitClean c) clob s post (.gpr (.reg r), ()) P :=
+  (armOp_bool_fallsTo hc hdsts hargs hrel hwp).conseq fun _ ⟨⟨rvs, hp, htr⟩, hm⟩ _ =>
+    ⟨⟨rvs, hp, htr, fun {ht} => by cases ht⟩, hm⟩
+
+private theorem armOpIns_zext_le {m n : Nat} {pa : PArg Reg Empty ArmCond (.bits m)} {d : XReg}
+    {ci : List Instr} {clob : FlagMask} (hc : armZextOpIns m n pa d = some (ci, clob)) : m ≤ n := by
+  dsimp only [armZextOpIns] at hc
+  by_cases hok : (!([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n && Nat.ble m n)) = true
+  · rw [ite_eq_left hok] at hc; exact (none_ne_some hc).elim
+  · exact Nat.le_of_ble_eq_true (Bool.and_eq_true _ _ |>.mp (not_not_eq_true hok)).2
+
+private theorem armOpIns_sext_le {m n : Nat} {pa : PArg Reg Empty ArmCond (.bits m)} {d : XReg}
+    {ci : List Instr} {clob : FlagMask} (hc : armSextOpIns m n pa d = some (ci, clob)) : m ≤ n := by
+  dsimp only [armSextOpIns] at hc
+  by_cases hok : (!([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n && Nat.ble m n)) = true
+  · rw [ite_eq_left hok] at hc; exact (none_ne_some hc).elim
+  · exact Nat.le_of_ble_eq_true (Bool.and_eq_true _ _ |>.mp (not_not_eq_true hok)).2
+
+private theorem armOpIns_trunc_le {m n : Nat} {pa : PArg Reg Empty ArmCond (.bits m)} {d : XReg}
+    {ci : List Instr} {clob : FlagMask} (hc : armTruncOpIns m n pa d = some (ci, clob)) :
+    n ≤ m := by
+  dsimp only [armTruncOpIns] at hc
+  by_cases hok : (!([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n && Nat.ble n m)) = true
+  · rw [ite_eq_left hok] at hc; exact (none_ne_some hc).elim
+  · exact Nat.le_of_ble_eq_true (Bool.and_eq_true _ _ |>.mp (not_not_eq_true hok)).2
+
+local macro "arm_dst_ty" dsts:ident d:ident t:ident hc:ident : tactic =>
+  `(tactic| (rcases $dsts:ident with ⟨⟨$d:ident | _⟩ | vr | _, ⟨⟩⟩ <;>
+    first | exact vr.elim | exact (none_ne_some $hc:ident).elim
+          | (cases $t:ident <;> exact (none_ne_some $hc:ident).elim) | skip))
+
+local macro "arm_dst_bits" dsts:ident d:ident hc:ident : tactic =>
+  `(tactic| (rcases $dsts:ident with ⟨⟨$d:ident | _⟩ | vr, ⟨⟩⟩ <;>
+    first | exact vr.elim | exact (none_ne_some $hc:ident).elim | skip))
+
+private theorem armOp_core {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs}
+    {pas : Tup (PArg Reg Empty ArmCond) sig} {dsts : Tup (PDst Reg Empty ArmCond) rs}
+    {vh : VariantHint} {c : List Directive} {clob : FlagMask} {vs : Tup Val sig}
+    {P : Tup Val rs → Prop} {s : MachineData} {post : MachineState → Prop}
+    (hc_in : armOp code pas dsts vh = some (c, clob))
+    (hargs : ∀ r ∈ tupArgGprs pas, r ∉ armScratch)
+    (hdsts : ∀ r ∈ tupDstGprs dsts, r ∉ armScratch)
+    (hrel : TRel (armMach.PArgHolds s) pas vs) (hwp : code.wp vs P) :
+    ArmOpCoreGoal h k c clob s post dsts P := by
+  letI := h
+  obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in; clear hc_in
+  cases code with
+  | copy t | declassify t =>
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_ty dsts d t hc
+    cases t with
+    | bool => dsimp only [armOpIns] at hc; exact armOpCore_bool hc hdsts hargs hrel hwp
+    | bits n =>
+      rcases vs with ⟨va, ⟨⟩⟩; dsimp only [armOpIns] at hc
+      by_cases hn : [8, 16, 32, 64].contains n = true
+      · rw [ite_eq_left hn] at hc
+        simp only [List.contains_eq_mem, decide_eq_true_eq] at hn
+        exact armOpCore_bits (armCopyBits_wp hn d hc (trel1_inv hrel)) hwp
+      · rw [ite_eq_right hn] at hc; exact (none_ne_some hc).elim
+    | _ => exact (none_ne_some hc).elim
+  | «and» t | «or» t | xor t | add t | sub t | mul t =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_ty dsts d t hc
+    cases t with
+    | bool =>
+      first
+      | (dsimp only [armOpIns] at hc; exact armOpCore_bool hc hdsts hargs hrel hwp)
+      | exact (none_ne_some hc).elim
+    | bits n =>
+      rcases vs with ⟨va, vb, ⟨⟩⟩
+      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+      first
+      | exact armOpCore_bits (armWp_mono (armBinOpFlags_wp _ pa pb d vh hc hga hgb hpa hpb)
+          fun _ ⟨hg, hm, hfr, _⟩ => ⟨hg, hm, hfr⟩) hwp
+      | exact armOpCore_bits (armBinOp_wp _ pa pb d hc hga hgb hpa hpb) hwp
+    | _ => exact (none_ne_some hc).elim
+  | «not» t | neg t =>
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_ty dsts d t hc
+    cases t with
+    | bool =>
+      first
+      | (dsimp only [armOpIns] at hc; exact armOpCore_bool hc hdsts hargs hrel hwp)
+      | exact (none_ne_some hc).elim
+    | bits n =>
+      rcases vs with ⟨va, ⟨⟩⟩
+      first
+      | exact armOpCore_bits (armNotOp_wp pa d hc (trel1_inv hrel)) hwp
+      | exact armOpCore_bits (armNegOp_wp pa d hc (trel1_inv hrel)) hwp
+    | _ => exact (none_ne_some hc).elim
+  | bitcast t u htu =>
+    cases t with
+    | bits m =>
+      cases u with
+      | bits n =>
+        have hmn : m = n := htu; subst hmn
+        rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_bits dsts d hc
+        rcases vs with ⟨va, ⟨⟩⟩; dsimp only [armOpIns] at hc
+        by_cases hok : ([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains m) = true
+        · rw [ite_eq_left hok] at hc
+          simp only [Bool.and_self, List.contains_eq_mem, decide_eq_true_eq] at hok
+          exact armOpCore_bits (armCopyBits_wp hok d hc (trel1_inv hrel))
+            (by dsimp only [OpCode.wp, toBits, ofBits] at hwp; simpa using hwp)
+        · rw [ite_eq_right hok] at hc; exact (none_ne_some hc).elim
+      | _ => exact (none_ne_some hc).elim
+    | _ => exact (none_ne_some hc).elim
+  | zext _ _ | sext _ _ | trunc _ _ | ofBool _ =>
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_bits dsts d hc; rcases vs with ⟨va, ⟨⟩⟩
+    first
+    | exact armOpCore_bits (armZextOp_wp pa d hc (trel1_inv hrel) (armOpIns_zext_le hc)) hwp
+    | exact armOpCore_bits (armSextOp_wp pa d hc (trel1_inv hrel) (armOpIns_sext_le hc)) hwp
+    | exact armOpCore_bits (armTruncOp_wp pa d hc (trel1_inv hrel) (armOpIns_trunc_le hc)) hwp
+    | exact armOpCore_bits (armOfBoolOp_wp pa d hc (trel1_inv hrel)) hwp
+  | shl t | lshr t | ashr t | rotl t | rotr t =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_ty dsts d t hc
+    cases t with
+    | bits n =>
+      rcases vs with ⟨va, vb, ⟨⟩⟩
+      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+      first
+      | exact armOpCore_bits (armShiftOp_wp .shl pa pb d hc hga hgb hpa hpb) hwp
+      | exact armOpCore_bits (armShiftOp_wp .lshr pa pb d hc hga hgb hpa hpb) hwp
+      | exact armOpCore_bits (armShiftOp_wp .ashr pa pb d hc hga hgb hpa hpb) hwp
+      | exact armOpCore_bits (armRotOp_wp true pa pb d hc hga hgb hpa hpb) hwp
+      | exact armOpCore_bits (armRotOp_wp false pa pb d hc hga hgb hpa hpb) hwp
+    | _ => exact (none_ne_some hc).elim
+  | udiv _ =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_bits dsts d hc; rcases vs with ⟨va, vb, ⟨⟩⟩
+    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+    have hdiv := armDivRemOp_wp .udiv pa pb d hc (dst1_gpr hdsts) hga hgb hpa hpb
+    simp only [armDivEval, beq_false_of_ne hwp.1, Bool.false_eq_true, ↓reduceIte] at hdiv
+    exact armOpCore_bits hdiv hwp.2
+  | udiv0 _ =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_bits dsts d hc; rcases vs with ⟨va, vb, ⟨⟩⟩
+    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+    have hdiv := armDivRemOp_wp .udiv pa pb d hc (dst1_gpr hdsts) hga hgb hpa hpb
+    have heq : armDivEval .udiv va vb = if vb = 0 then 0 else va / vb := by
+      by_cases h : vb = 0 <;> simp [armDivEval, h]
+    exact armOpCore_bits (heq ▸ hdiv) hwp
+  | sdiv _ =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_bits dsts d hc; rcases vs with ⟨va, vb, ⟨⟩⟩
+    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+    have hb0 : vb ≠ 0 := by
+      dsimp only [OpCode.wp, sdivDefined] at hwp
+      simp only [Bool.and_eq_true, bne_iff_ne] at hwp; exact hwp.1.1
+    have hdiv := armDivRemOp_wp .sdiv pa pb d hc (dst1_gpr hdsts) hga hgb hpa hpb
+    simp only [armDivEval, beq_false_of_ne hb0, Bool.false_eq_true, ↓reduceIte] at hdiv
+    exact armOpCore_bits hdiv hwp.2
+  | sdiv0 _ =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_bits dsts d hc; rcases vs with ⟨va, vb, ⟨⟩⟩
+    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+    have hdiv := armDivRemOp_wp .sdiv pa pb d hc (dst1_gpr hdsts) hga hgb hpa hpb
+    have heq : armDivEval .sdiv va vb = if vb = 0 then 0 else va.sdiv vb := by
+      by_cases h : vb = 0 <;> simp [armDivEval, h]
+    exact armOpCore_bits (heq ▸ hdiv) hwp
+  | urem _ | srem _ =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_bits dsts d hc; rcases vs with ⟨va, vb, ⟨⟩⟩
+    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+    first
+    | exact armOpCore_bits (armDivRemOp_wp .urem pa pb d hc (dst1_gpr hdsts) hga hgb hpa hpb) hwp.2
+    | exact armOpCore_bits (armDivRemOp_wp .srem pa pb d hc (dst1_gpr hdsts) hga hgb hpa hpb) hwp.2
+  | urem0 _ | srem0 _ =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_bits dsts d hc; rcases vs with ⟨va, vb, ⟨⟩⟩
+    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+    first
+    | exact armOpCore_bits (armDivRemOp_wp .urem pa pb d hc (dst1_gpr hdsts) hga hgb hpa hpb) hwp
+    | exact armOpCore_bits (armDivRemOp_wp .srem pa pb d hc (dst1_gpr hdsts) hga hgb hpa hpb) hwp
+  | bswap t =>
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_ty dsts d t hc
+    cases t with
+    | bits n =>
+      rcases vs with ⟨va, ⟨⟩⟩; dsimp only [armOpIns] at hc
+      by_cases hok : (![16, 32, 64].contains n) = true
+      · rw [ite_eq_left hok] at hc; exact (none_ne_some hc).elim
+      · rw [ite_eq_right hok] at hc
+        have hm : n = 16 ∨ n = 32 ∨ n = 64 := by
+          simpa only [Bool.not_eq_true, Bool.not_eq_false', List.contains_eq_mem,
+            decide_eq_true_eq, List.mem_cons, List.not_mem_nil, or_false] using hok
+        rcases hm with rfl | rfl | rfl <;>
+          exact armOpCore_bits (armBswap_wp pa d hc (trel1_inv hrel)) hwp
+    | _ => exact (none_ne_some hc).elim
+  | clz _ | cls _ | rbit _ | ctz _ =>
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_bits dsts d hc; rcases vs with ⟨va, ⟨⟩⟩
+    refine armOpCore_bits ?_ hwp
+    first
+    | exact armBitOp_wp .clz pa d hc (trel1_inv hrel)
+    | exact armBitOp_wp .cls pa d hc (trel1_inv hrel)
+    | exact armBitOp_wp .rbit pa d hc (trel1_inv hrel)
+    | exact armBitOp_wp .ctz pa d hc (trel1_inv hrel)
+  | cmp o t _ hm =>
+    subst hm
+    cases t with
+    | bits _ =>
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩; rcases dsts with ⟨dst, ⟨⟩⟩
+      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+      exact armFallsTo_of_wp (armWp_mono (armCmpOp_wp o pa pb dst hc hga hgb hdsts hpa hpb)
+        fun _ ⟨hdst, _, hdm, hfr⟩ =>
+          ⟨⟨⟨(o.evalBits va vb, ()), hwp, .cons hdst .nil, fun {ht} => by cases ht⟩, hdm⟩, hfr⟩)
+    | _ => exact (none_ne_some hc).elim
+  | select t =>
+    rcases pas with ⟨pc, pa, pb, ⟨⟩⟩; arm_dst_ty dsts d t hc
+    cases t with
+    | bits _ =>
+      rcases vs with ⟨vc, va, vb, ⟨⟩⟩
+      have ⟨hpc, hpa, hpb⟩ := trel3_inv hrel; have ⟨hgc, hga, hgb⟩ := arg3_gprs hargs
+      exact armOpCore_bits (armSelectOp_wp pc pa pb d hc hga hgb hgc hpc hpa hpb) hwp
+    | _ => exact (none_ne_some hc).elim
+  | addc _ | subb _ =>
+    rcases pas with ⟨pa, pb, cin, ⟨⟩⟩; rcases vs with ⟨va, vb, vcin, ⟨⟩⟩
+    rcases dsts with ⟨⟨d | _⟩ | vr, cout, ⟨⟩⟩ <;>
+      first | exact vr.elim | exact (none_ne_some hc).elim | skip
+    have ⟨hpa, hpb, hpc⟩ := trel3_inv hrel; have ⟨hga, hgb, hgc⟩ := arg3_gprs hargs
+    first
+    | exact armFallsTo_of_wp
+        (armWp_mono (armAddcOp_wp pa pb cin d cout vh hc hga hgb hgc hpa hpb hpc)
+          fun _ ⟨⟨rvs, hr, htr⟩, hdm, hfr⟩ =>
+            ⟨⟨⟨rvs, hr ▸ hwp, htr, fun {ht} => by cases ht⟩, hdm⟩, hfr⟩)
+    | exact armFallsTo_of_wp
+        (armWp_mono (armSubbOp_wp pa pb cin d cout vh hc hga hgb hgc hpa hpb hpc)
+          fun _ ⟨⟨rvs, hr, htr⟩, hdm, hfr⟩ =>
+            ⟨⟨⟨rvs, hr ▸ hwp, htr, fun {ht} => by cases ht⟩, hdm⟩, hfr⟩)
+  | umulw _ | smulw _ =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+    rcases dsts with ⟨⟨dlo | _⟩ | vr, ⟨dhi | _⟩ | vr2, ⟨⟩⟩ <;>
+      first | exact vr.elim | exact vr2.elim | exact (none_ne_some hc).elim | skip
+    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+    have hd : XRegOrSp.reg dlo ∉ armScratch ∧ XRegOrSp.reg dhi ∉ armScratch :=
+      ⟨hdsts (.reg dlo) (by simp [tupDstGprs]), hdsts (.reg dhi) (by simp [tupDstGprs])⟩
+    have hmul := armMulwOp_wp _ pa pb dlo dhi hc hga hgb hd hpa hpb
+    first | simp only [Bool.false_eq_true, ↓reduceIte] at hmul | simp only [↓reduceIte] at hmul
+    exact armFallsTo_of_wp (armWp_mono hmul
+      fun _ ⟨⟨rvs, hr, htr⟩, hdm, hfr⟩ =>
+        ⟨⟨⟨rvs, hr ▸ hwp, htr, fun {ht} => by cases ht⟩, hdm⟩, hfr⟩)
+  | fshl _ | fshr _ =>
+    rcases pas with ⟨pa, pb, pc, ⟨⟩⟩; arm_dst_bits dsts d hc; rcases vs with ⟨va, vb, vc, ⟨⟩⟩
+    have ⟨hpa, hpb, hpc⟩ := trel3_inv hrel; have ⟨hga, hgb, hgc⟩ := arg3_gprs hargs
+    have hf := armFunnelOp_wp _ pa pb pc d hc (dst1_gpr hdsts) hga hgb hgc hpa hpb hpc
+    dsimp only [FunnelGoal] at hf
+    first | simp only [↓reduceIte] at hf | simp only [Bool.false_eq_true, ↓reduceIte] at hf
+    exact armOpCore_bits hf hwp
+  | prefetch hint =>
+    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨⟩
+    dsimp only [armOpIns] at hc
+    rcases Option.bind_eq_some_iff.mp hc with ⟨⟨ca, ra⟩, harg, hsome⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at hsome; rcases hsome with ⟨rfl, rfl⟩
+    refine armFallsTo_of_wp ?_
+    simp only [emitClean_append, emitClean_cons, emitClean_nil]
+    refine armWp_append (armArgIn_wp (by decide) harg (trel1_inv hrel)) ?_
+    rintro s1 ⟨_, hm1, _, hfr1⟩
+    refine _root_.Program.wp_singleton fun _ _ => ?_
+    simp only [t_step_simp]
+    refine Or.inl ⟨trivial, ⟨⟨(), hwp, .nil, fun {ht} => by cases ht⟩, hm1⟩, ?_⟩
+    exact hfr1.weaken (fun r hr => by
+      simp only [List.mem_singleton] at hr; subst hr
+      simp [tupDstGprs, armScratch]) (fun _ hf => hf) (by simp)
+  | _ => exact (none_ne_some hc).elim
 
 public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg Reg Empty ArmCond) sig} {dsts : Tup (PDst Reg Empty ArmCond) rs}
@@ -961,278 +1260,9 @@ public theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode
     (hrel : TRel (armMach.PArgHolds s) pas vs) (hwp : code.wp vs P) :
     armMach.FallsTo armCondReads h k c (tupDstGprs dsts ++ armScratch) [] clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (armMach.PDstHolds s') dsts rvs) ∧
-        armMach.mem s' = armMach.mem s)
-      post := by
-  letI := h
-  obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
-  cases code with
-  | copy t | declassify t =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    · (delta armOpIns at hc; try dsimp only at hc); exact armOp_bool_fallsTo hc hdsts hargs hrel hwp
-    · rename_i n
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      delta armOpIns at hc; dsimp only at hc
-      by_cases hn : [8, 16, 32, 64].contains n = true
-      · rw [ite_eq_left hn] at hc
-        simp only [List.contains_eq_mem, decide_eq_true_eq] at hn
-        exact armOp_fallsTo_bits (armCopyBits_wp hn _ hc (trel1_inv hrel)) hwp
-      · rw [ite_eq_right hn] at hc; cases hc
-  | «and» t | «or» t | xor t =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    · (delta armOpIns at hc; try dsimp only at hc); exact armOp_bool_fallsTo hc hdsts hargs hrel hwp
-    · (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      first
-      | exact armOp_fallsTo_bits (armWp_mono (armBinOpFlags_wp _ pa pb _ vh hc hga hgb hpa hpb)
-          fun _ ⟨hg, hm, hfr, _⟩ => ⟨hg, hm, hfr⟩) hwp
-      | exact armOp_fallsTo_bits (armBinOp_wp _ pa pb _ hc hga hgb hpa hpb) hwp
-  | add t | sub t | mul t =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    (delta armOpIns at hc; try dsimp only at hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    first
-    | exact armOp_fallsTo_bits (armWp_mono (armBinOpFlags_wp _ pa pb _ vh hc hga hgb hpa hpb)
-        fun _ ⟨hg, hm, hfr, _⟩ => ⟨hg, hm, hfr⟩) hwp
-    | exact armOp_fallsTo_bits (armBinOp_wp _ pa pb _ hc hga hgb hpa hpb) hwp
-  | «not» t =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    · (delta armOpIns at hc; try dsimp only at hc); exact armOp_bool_fallsTo hc hdsts hargs hrel hwp
-    · rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      exact armOp_fallsTo_bits (armNotOp_wp pa _ hc (trel1_inv hrel)) hwp
-  | bitcast t u htu =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try cases u
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rename_i m n; have hmn : m = n := htu; subst hmn
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    delta armOpIns at hc; dsimp only at hc
-    by_cases hok : ([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains m) = true
-    · rw [ite_eq_left hok] at hc
-      simp only [Bool.and_self, List.contains_eq_mem, decide_eq_true_eq] at hok
-      exact armOp_fallsTo_bits (armCopyBits_wp hok _ hc (trel1_inv hrel))
-        (by dsimp only [OpCode.wp, toBits, ofBits] at hwp; simpa using hwp)
-    · rw [ite_eq_right hok] at hc; cases hc
-  | zext m n | sext m n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try (delta armOpIns at hc; cases hc)
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    delta armOpIns at hc; dsimp only at hc
-    have hmn : m ≤ n := by
-      first | delta armZextOpIns at hc | delta armSextOpIns at hc
-      by_cases hok : (!([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n &&
-          Nat.ble m n)) = true
-      · rw [ite_eq_left hok] at hc; cases hc
-      · replace hok := not_not_eq_true hok
-        simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
-    first
-    | exact armOp_fallsTo_bits (armZextOp_wp pa _ hc (trel1_inv hrel) hmn) hwp
-    | exact armOp_fallsTo_bits (armSextOp_wp pa _ hc (trel1_inv hrel) hmn) hwp
-  | trunc m n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try (delta armOpIns at hc; cases hc)
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    delta armOpIns at hc; dsimp only at hc
-    have hnm : n ≤ m := by
-      delta armTruncOpIns at hc
-      by_cases hok : (!([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n &&
-          Nat.ble n m)) = true
-      · rw [ite_eq_left hok] at hc; cases hc
-      · replace hok := not_not_eq_true hok
-        simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
-    exact armOp_fallsTo_bits (armTruncOp_wp pa _ hc (trel1_inv hrel) hnm) hwp
-  | ofBool n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨b, ⟨⟩⟩
-    exact armOp_fallsTo_bits (armOfBoolOp_wp pa _ hc (trel1_inv hrel)) hwp
-  | shl t | lshr t | ashr t =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    (delta armOpIns at hc; try dsimp only at hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    exact armOp_fallsTo_bits (armShiftOp_wp _ pa pb _ hc hga hgb hpa hpb) hwp
-  | neg t =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    exact armOp_fallsTo_bits (armNegOp_wp pa _ hc (trel1_inv hrel)) hwp
-  | rotl t | rotr t =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    (delta armOpIns at hc; try dsimp only at hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    exact armOp_fallsTo_bits (armRotOp_wp _ pa pb _ hc hga hgb hpa hpb) hwp
-  | udiv n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    have hdiv := armDivRemOp_wp .udiv pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb
-    simp only [armDivEval, beq_false_of_ne hwp.1, Bool.false_eq_true, ↓reduceIte] at hdiv
-    exact armOp_fallsTo_bits hdiv hwp.2
-  | udiv0 n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    have hdiv := armDivRemOp_wp .udiv pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb
-    have heq : armDivEval .udiv va vb = if vb = 0 then 0 else va / vb := by
-      by_cases h : vb = 0 <;> simp [armDivEval, h]
-    exact armOp_fallsTo_bits (heq ▸ hdiv) hwp
-  | sdiv n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    have hb0 : vb ≠ 0 := by
-      dsimp only [OpCode.wp, sdivDefined] at hwp
-      simp only [Bool.and_eq_true, bne_iff_ne] at hwp; exact hwp.1.1
-    have hdiv := armDivRemOp_wp .sdiv pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb
-    simp only [armDivEval, beq_false_of_ne hb0, Bool.false_eq_true, ↓reduceIte] at hdiv
-    exact armOp_fallsTo_bits hdiv hwp.2
-  | sdiv0 n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    have hdiv := armDivRemOp_wp .sdiv pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb
-    have heq : armDivEval .sdiv va vb = if vb = 0 then 0 else va.sdiv vb := by
-      by_cases h : vb = 0 <;> simp [armDivEval, h]
-    exact armOp_fallsTo_bits (heq ▸ hdiv) hwp
-  | urem n | srem n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    first
-    | exact armOp_fallsTo_bits (armDivRemOp_wp .urem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb)
-        hwp.2
-    | exact armOp_fallsTo_bits (armDivRemOp_wp .srem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb)
-        hwp.2
-  | urem0 n | srem0 n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    first
-    | exact armOp_fallsTo_bits (armDivRemOp_wp .urem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb)
-        hwp
-    | exact armOp_fallsTo_bits (armDivRemOp_wp .srem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb)
-        hwp
-  | bswap t =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rename_i m
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-    delta armOpIns at hc; dsimp only at hc
-    by_cases hok : (![16, 32, 64].contains m) = true
-    · rw [ite_eq_left hok] at hc; cases hc
-    · rw [ite_eq_right hok] at hc
-      have hm : m = 16 ∨ m = 32 ∨ m = 64 := by
-        simpa only [Bool.not_eq_true, Bool.not_eq_false', List.contains_eq_mem, decide_eq_true_eq,
-          List.mem_cons, List.not_mem_nil, or_false] using hok
-      rcases hm with rfl | rfl | rfl <;>
-        exact armOp_fallsTo_bits (armBswap_wp pa _ hc (trel1_inv hrel)) hwp
-  | clz n | cls n | rbit n | ctz n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; (delta armOpIns at hc; try dsimp only at hc)
-    refine armOp_fallsTo_bits ?_ hwp
-    first
-    | exact armBitOp_wp .clz pa _ hc (trel1_inv hrel)
-    | exact armBitOp_wp .cls pa _ hc (trel1_inv hrel)
-    | exact armBitOp_wp .rbit pa _ hc (trel1_inv hrel)
-    | exact armBitOp_wp .ctz pa _ hc (trel1_inv hrel)
-  | cmp o t m hm =>
-    subst hm; cases t <;> try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩; rcases dsts with ⟨dst, ⟨⟩⟩
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    exact armFallsTo_of_wp (armWp_mono (armCmpOp_wp o pa pb dst hc hga hgb hdsts hpa hpb)
-      fun _ ⟨hdst, _, hdm, hfr⟩ => ⟨⟨⟨(o.evalBits va vb, ()), hwp, .cons hdst .nil⟩, hdm⟩, hfr⟩)
-  | select t =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
-    all_goals try cases t
-    all_goals try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases pas with ⟨pc, pa, pb, ⟨⟩⟩; rcases vs with ⟨vc, va, vb, ⟨⟩⟩
-    have ⟨hpc, hpa, hpb⟩ := trel3_inv hrel; have ⟨hgc, hga, hgb⟩ := arg3_gprs hargs
-    exact armOp_fallsTo_bits (armSelectOp_wp pc pa pb _ hc hga hgb hgc hpc hpa hpb) hwp
-  | addc n =>
-    rcases pas with ⟨pa, pb, cin, ⟨⟩⟩; rcases vs with ⟨va, vb, vcin, ⟨⟩⟩
-    rcases dsts with ⟨⟨r | _⟩ | _ | ⟨⟩, cout, ⟨⟩⟩ <;>
-      try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    have ⟨hpa, hpb, hpc⟩ := trel3_inv hrel; have ⟨hga, hgb, hgc⟩ := arg3_gprs hargs
-    exact armFallsTo_of_wp (armWp_mono (armAddcOp_wp pa pb cin _ cout vh hc hga hgb hgc hpa hpb hpc)
-      fun _ ⟨⟨rvs, hr, htr⟩, hdm, hfr⟩ => ⟨⟨⟨rvs, hr ▸ hwp, htr⟩, hdm⟩, hfr⟩)
-  | subb n =>
-    rcases pas with ⟨pa, pb, bin, ⟨⟩⟩; rcases vs with ⟨va, vb, vbin, ⟨⟩⟩
-    rcases dsts with ⟨⟨r | _⟩ | _ | ⟨⟩, bout, ⟨⟩⟩ <;>
-      try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    have ⟨hpa, hpb, hpc⟩ := trel3_inv hrel; have ⟨hga, hgb, hgc⟩ := arg3_gprs hargs
-    exact armFallsTo_of_wp (armWp_mono (armSubbOp_wp pa pb bin _ bout vh hc hga hgb hgc hpa hpb hpc)
-      fun _ ⟨⟨rvs, hr, htr⟩, hdm, hfr⟩ => ⟨⟨⟨rvs, hr ▸ hwp, htr⟩, hdm⟩, hfr⟩)
-  | umulw n | smulw n =>
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-    rcases dsts with ⟨⟨dlo | _⟩ | _ | ⟨⟩, d1, ⟨⟩⟩ <;>
-      try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    rcases d1 with ⟨dhi | _⟩ | _ | ⟨⟩ <;>
-      try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    (delta armOpIns at hc; try dsimp only at hc)
-    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    have hd : XRegOrSp.reg dlo ∉ armScratch ∧ XRegOrSp.reg dhi ∉ armScratch :=
-      ⟨hdsts (.reg dlo) (by simp [tupDstGprs]), hdsts (.reg dhi) (by simp [tupDstGprs])⟩
-    have hmul := armMulwOp_wp _ pa pb dlo dhi hc hga hgb hd hpa hpb
-    first | simp only [Bool.false_eq_true, ↓reduceIte] at hmul | simp only [↓reduceIte] at hmul
-    exact armFallsTo_of_wp (armWp_mono hmul
-      fun _ ⟨⟨rvs, hr, htr⟩, hdm, hfr⟩ => ⟨⟨⟨rvs, hr ▸ hwp, htr⟩, hdm⟩, hfr⟩)
-  | fshl n | fshr n =>
-    rcases dsts with ⟨⟨r | _⟩ | _ | ⟨⟩, ⟨⟩⟩ <;>
-      try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-    (delta armOpIns at hc; try dsimp only at hc)
-    rcases pas with ⟨pa, pb, pc, ⟨⟩⟩; rcases vs with ⟨va, vb, vc, ⟨⟩⟩
-    have ⟨hpa, hpb, hpc⟩ := trel3_inv hrel; have ⟨hga, hgb, hgc⟩ := arg3_gprs hargs
-    have hf := armFunnelOp_wp _ pa pb pc _ hc (dst1_gpr hdsts) hga hgb hgc hpa hpb hpc
-    first | simp only [↓reduceIte] at hf | simp only [Bool.false_eq_true, ↓reduceIte] at hf
-    exact armOp_fallsTo_bits hf hwp
-  | prefetch hint =>
-    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨⟩
-    (delta armOpIns at hc; try dsimp only at hc)
-    rcases Option.bind_eq_some_iff.mp hc with ⟨⟨ca, ra⟩, harg, hsome⟩
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsome
-    rcases hsome with ⟨rfl, rfl⟩
-    refine armFallsTo_of_wp ?_
-    simp only [emitClean_append, emitClean_cons, emitClean_nil]
-    refine armWp_append (armArgIn_wp (by decide) harg (trel1_inv hrel)) ?_
-    rintro s1 ⟨_, hm1, _, hfr1⟩
-    refine _root_.Program.wp_singleton fun _ _ => ?_
-    simp only [t_step_simp, Kraken.Effects.All]
-    refine Or.inl ⟨trivial, ⟨⟨(), hwp, .nil⟩, hm1⟩, ?_⟩
-    exact hfr1.weaken (fun r hr => by
-      simp only [List.mem_singleton] at hr; subst hr
-      simp [tupDstGprs, armScratch]) (fun _ hf => hf) (by simp)
-  | ternlog _ _ | popcnt _ | blend _ _ _ | mkpair _ _ | unpair _ _
-  | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
-  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
-  | extractLane _ _ _ | perm128 _ _ | permd _ _
-  | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
-  | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | vfcvt _ _ =>
-    (delta armOpIns at hc; try dsimp only at hc); cases hc
+        armMach.mem s' = armMach.mem s) post :=
+  (armOp_core hc_in hargs hdsts hrel hwp).conseq fun _ ⟨⟨rvs, hp, htr, _⟩, hm⟩ _ =>
+    ⟨⟨rvs, hp, htr⟩, hm⟩
 
 private theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode sig [.bits 32]}
     {pas : Tup (PArg Reg Empty ArmCond) sig} {dsts : Tup (PDst Reg Empty ArmCond) [.bits 32]}
@@ -1247,181 +1277,16 @@ private theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode
     armMach.FallsTo armCondReads h k c (rd :: armScratch) [] clob s
       (fun s' => (∃ rv : BitVec 32, P (rv, ()) ∧ armMach.getGpr s' rd = rv.setWidth 64) ∧
         armMach.mem s' = armMach.mem s) post := by
-  letI := h
   subst hdst
   cases rd with
   | SP => cases _hz
   | reg d =>
-    obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
-    have _ := hrd
-    cases code with
-    | copy _ | declassify _ =>
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      (delta armOpIns at hc; try dsimp only at hc)
-      exact armOp_zero32_fallsTo (armCopyBits_wp (by decide) d hc (trel1_inv hrel)) hwp
-    | bitcast t u htu =>
-      cases t <;> try ((delta armOpIns at hc; try dsimp only at hc); cases hc)
-      rename_i m
-      have hm : m = 32 := htu
-      subst hm
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      (delta armOpIns at hc; try dsimp only at hc)
-      exact armOp_zero32_fallsTo (armCopyBits_wp (by decide) d hc (trel1_inv hrel))
-        (by dsimp only [OpCode.wp, toBits, ofBits] at hwp; simpa using hwp)
-    | zext m _ =>
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      delta armOpIns at hc; dsimp only at hc
-      have hmn : m ≤ 32 := by
-        delta armZextOpIns at hc
-        by_cases hok : (!([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains 32 &&
-            Nat.ble m 32)) = true
-        · rw [ite_eq_left hok] at hc; cases hc
-        · replace hok := not_not_eq_true hok
-          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
-      exact armOp_zero32_fallsTo (armZextOp_wp pa d hc (trel1_inv hrel) hmn) hwp
-    | sext m _ =>
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      delta armOpIns at hc; dsimp only at hc
-      have hmn : m ≤ 32 := by
-        delta armSextOpIns at hc
-        by_cases hok : (!([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains 32 &&
-            Nat.ble m 32)) = true
-        · rw [ite_eq_left hok] at hc; cases hc
-        · replace hok := not_not_eq_true hok
-          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
-      exact armOp_zero32_fallsTo (armSextOp_wp pa d hc (trel1_inv hrel) hmn) hwp
-    | trunc m _ =>
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      delta armOpIns at hc; dsimp only at hc
-      have hnm : 32 ≤ m := by
-        delta armTruncOpIns at hc
-        by_cases hok : (!([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains 32 &&
-            Nat.ble 32 m)) = true
-        · rw [ite_eq_left hok] at hc; cases hc
-        · replace hok := not_not_eq_true hok
-          simp only [Bool.and_eq_true] at hok; exact Nat.le_of_ble_eq_true hok.2
-      exact armOp_zero32_fallsTo (armTruncOp_wp pa d hc (trel1_inv hrel) hnm) hwp
-    | ofBool _ =>
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨b, ⟨⟩⟩
-      (delta armOpIns at hc; try dsimp only at hc)
-      exact armOp_zero32_fallsTo (armOfBoolOp_wp pa d hc (trel1_inv hrel)) hwp
-    | «and» _ | «or» _ | xor _ | add _ | sub _ | mul _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      first
-      | exact armOp_zero32_fallsTo (armWp_mono (armBinOpFlags_wp _ pa pb d vh hc hga hgb hpa hpb)
-          fun _ ⟨hg, hm, hfr, _⟩ => ⟨hg, hm, hfr⟩) hwp
-      | exact armOp_zero32_fallsTo (armBinOp_wp _ pa pb d hc hga hgb hpa hpb) hwp
-    | «not» _ =>
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      (delta armOpIns at hc; try dsimp only at hc)
-      exact armOp_zero32_fallsTo (armNotOp_wp pa d hc (trel1_inv hrel)) hwp
-    | neg _ =>
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      (delta armOpIns at hc; try dsimp only at hc)
-      exact armOp_zero32_fallsTo (armNegOp_wp pa d hc (trel1_inv hrel)) hwp
-    | shl _ | lshr _ | ashr _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      exact armOp_zero32_fallsTo (armShiftOp_wp _ pa pb d hc hga hgb hpa hpb) hwp
-    | rotl _ | rotr _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      exact armOp_zero32_fallsTo (armRotOp_wp _ pa pb d hc hga hgb hpa hpb) hwp
-    | udiv _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      have hdiv := armDivRemOp_wp .udiv pa pb d hc hrd hga hgb hpa hpb
-      simp only [armDivEval, beq_false_of_ne hwp.1, Bool.false_eq_true, ↓reduceIte] at hdiv
-      exact armOp_zero32_fallsTo hdiv hwp.2
-    | udiv0 _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      have hdiv := armDivRemOp_wp .udiv pa pb d hc hrd hga hgb hpa hpb
-      have heq : armDivEval .udiv va vb = if vb = 0 then 0 else va / vb := by
-        by_cases h : vb = 0 <;> simp [armDivEval, h]
-      exact armOp_zero32_fallsTo (heq ▸ hdiv) hwp
-    | sdiv _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      have hb0 : vb ≠ 0 := by
-        dsimp only [OpCode.wp, sdivDefined] at hwp
-        simp only [Bool.and_eq_true, bne_iff_ne] at hwp; exact hwp.1.1
-      have hdiv := armDivRemOp_wp .sdiv pa pb d hc hrd hga hgb hpa hpb
-      simp only [armDivEval, beq_false_of_ne hb0, Bool.false_eq_true, ↓reduceIte] at hdiv
-      exact armOp_zero32_fallsTo hdiv hwp.2
-    | sdiv0 _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      have hdiv := armDivRemOp_wp .sdiv pa pb d hc hrd hga hgb hpa hpb
-      have heq : armDivEval .sdiv va vb = if vb = 0 then 0 else va.sdiv vb := by
-        by_cases h : vb = 0 <;> simp [armDivEval, h]
-      exact armOp_zero32_fallsTo (heq ▸ hdiv) hwp
-    | urem _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      exact armOp_zero32_fallsTo
-        (armDivRemOp_wp .urem pa pb d hc hrd hga hgb hpa hpb) hwp.2
-    | urem0 _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      exact armOp_zero32_fallsTo
-        (armDivRemOp_wp .urem pa pb d hc hrd hga hgb hpa hpb) hwp
-    | srem _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      exact armOp_zero32_fallsTo
-        (armDivRemOp_wp .srem pa pb d hc hrd hga hgb hpa hpb) hwp.2
-    | srem0 _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      exact armOp_zero32_fallsTo
-        (armDivRemOp_wp .srem pa pb d hc hrd hga hgb hpa hpb) hwp
-    | bswap _ =>
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      (delta armOpIns at hc; try dsimp only at hc)
-      exact armOp_zero32_fallsTo (armBswap_wp pa d hc (trel1_inv hrel)) hwp
-    | clz _ | cls _ | rbit _ | ctz _ =>
-      rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
-      (delta armOpIns at hc; try dsimp only at hc)
-      refine armOp_zero32_fallsTo ?_ hwp
-      first
-      | exact armBitOp_wp .clz pa d hc (trel1_inv hrel)
-      | exact armBitOp_wp .cls pa d hc (trel1_inv hrel)
-      | exact armBitOp_wp .rbit pa d hc (trel1_inv hrel)
-      | exact armBitOp_wp .ctz pa d hc (trel1_inv hrel)
-    | select _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pc, pa, pb, ⟨⟩⟩; rcases vs with ⟨vc, va, vb, ⟨⟩⟩
-      have ⟨hpc, hpa, hpb⟩ := trel3_inv hrel; have ⟨hgc, hga, hgb⟩ := arg3_gprs hargs
-      exact armOp_zero32_fallsTo (armSelectOp_wp pc pa pb d hc hga hgb hgc hpc hpa hpb) hwp
-    | fshl _ | fshr _ =>
-      (delta armOpIns at hc; try dsimp only at hc)
-      rcases pas with ⟨pa, pb, pc, ⟨⟩⟩; rcases vs with ⟨va, vb, vc, ⟨⟩⟩
-      have ⟨hpa, hpb, hpc⟩ := trel3_inv hrel; have ⟨hga, hgb, hgc⟩ := arg3_gprs hargs
-      have hf := armFunnelOp_wp _ pa pb pc d hc hrd hga hgb hgc hpa hpb hpc
-      first
-      | simp only [↓reduceIte] at hf
-      | simp only [Bool.false_eq_true, ↓reduceIte] at hf
-      exact armOp_zero32_fallsTo hf hwp
-    | cmp _ t _ hm =>
-      cases t <;> cases hm <;> (delta armOpIns at hc; try dsimp only at hc) <;> cases hc
-    | ternlog _ _ | popcnt _ | blend _ _ _ | shufd _ _ | shufb _ | alignr _ _
-    | pcmpMask _ _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _ | perm128 _ _ | permd _ _
-    | blendw _ _ | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _
-    | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | vfcvt _ _ =>
-      (delta armOpIns at hc; try dsimp only at hc); cases hc
+    have hdg : ∀ r ∈ tupDstGprs (R := Reg) (V := Empty) (C := ArmCond) (ts := [.bits 32])
+        (.gpr (.reg d), ()), r ∉ armScratch := fun r hr => by
+      simp only [tupDstGprs, tupFlatMap, PDst.gprs, List.append_nil, List.mem_singleton] at hr
+      subst hr; exact hrd
+    exact (armOp_core hc_in hargs hdg hrel hwp).conseq fun _ ⟨⟨⟨rv, ⟨⟩⟩, hp, _, hz⟩, hm⟩ _ =>
+      ⟨⟨rv, hp, hz (ht := rfl) rfl⟩, hm⟩
 
 /-! ## 2b. `armTestJcc_spec` (`CBZ`/`CBNZ`/`TBZ`/`TBNZ`) -/
 
@@ -1476,16 +1341,8 @@ public theorem armTestJcc_spec {h : Host} {k j : Nat} {neg : Bool} {n : Nat} {r 
   split at hcins; · simp at hcins
   rename_i hn_mem
   have hn_mem' : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 := by
-    simp only [Bool.not_eq_true'] at hn_mem
-    by_cases h8 : n = 8
-    · exact Or.inl h8
-    · by_cases h16 : n = 16
-      · exact Or.inr (Or.inl h16)
-      · by_cases h32 : n = 32
-        · exact Or.inr (Or.inr (Or.inl h32))
-        · by_cases h64 : n = 64
-          · exact Or.inr (Or.inr (Or.inr h64))
-          · exfalso; simp [h8, h16, h32, h64] at hn_mem
+    simpa only [Bool.not_eq_true, Bool.not_eq_false', List.contains_eq_mem, decide_eq_true_eq,
+      List.mem_cons, List.not_mem_nil, or_false] using hn_mem
   have hle64 : n ≤ 64 := by rcases hn_mem' with rfl | rfl | rfl | rfl <;> omega
   have hnw : n ≤ (armWidthOf n).bits := by rcases hn_mem' with rfl | rfl | rfl | rfl <;> decide
   cases r with
@@ -1535,7 +1392,7 @@ public theorem armTestJcc_spec {h : Host} {k j : Nat} {neg : Bool} {n : Nat} {r 
              else (s.regs.getXReg x).toBitVec.setWidth 32 == 0#32) := by
           rw [hv32]
           cases h0 : (v.setWidth 32 == 0#32) <;> cases neg <;>
-            simp only [↓reduceIte, Bool.false_eq_true, CmpOp.evalBits, bne, h0]
+            (dsimp only [CmpOp.evalBits, bne]; simp only [h0])
           · simp [beq_eq_false_iff_ne.mp (h32eq.trans h0)]
           · simp [beq_eq_false_iff_ne.mp (h32eq.trans h0)]
           · simp [beq_iff_eq.mp (h32eq.trans h0)]
@@ -1553,22 +1410,18 @@ public theorem armTestJcc_spec {h : Host} {k j : Nat} {neg : Bool} {n : Nat} {r 
             hk s (Machine.Frame.refl (M := armMach) armCondReads s armScratch [] maskNone) rfl
           have handAll : v &&& ~~~0#n = v := by
             apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+          have hev_of : ∀ (w : RegWidth) (hw : n = w.bits),
+              (if neg then CmpOp.ne else CmpOp.eq).evalBits (v &&& ~~~0#n) 0#n =
+              (if neg then (s.regs.getXReg x).toBitVec.setWidth w.bits != 0#w.bits
+               else (s.regs.getXReg x).toBitVec.setWidth w.bits == 0#w.bits) := by
+            rintro w rfl; rw [handAll, hvx]
+            cases neg <;> (dsimp only [CmpOp.evalBits]; rw [Bool.eq_iff_iff]; simp)
           rcases hn3264 with rfl | rfl
-          · rw [show armWidthOf 32 = .W32 from rfl] at hc
-            have hev : (if neg then CmpOp.ne else CmpOp.eq).evalBits (v &&& ~~~0#32) 0#32 =
-                (if neg then (s.regs.getXReg x).toBitVec.setWidth 32 != 0#32
-                 else (s.regs.getXReg x).toBitVec.setWidth 32 == 0#32) := by
-              rw [handAll, hvx]
-              cases neg <;> (rw [Bool.eq_iff_iff]; simp [CmpOp.evalBits])
-            refine eval_cbz_cbnz .W32 neg x l hc hl
+          · have hev := hev_of .W32 rfl
+            exact eval_cbz_cbnz .W32 neg x l hc hl
               ⟨fun ht => hrun.1 (hev.trans ht), fun hf => hrun.2 (hev.trans hf)⟩
-          · rw [show armWidthOf 64 = .W64 from rfl] at hc
-            have hev : (if neg then CmpOp.ne else CmpOp.eq).evalBits (v &&& ~~~0#64) 0#64 =
-                (if neg then (s.regs.getXReg x).toBitVec.setWidth 64 != 0#64
-                 else (s.regs.getXReg x).toBitVec.setWidth 64 == 0#64) := by
-              rw [handAll, hvx]
-              cases neg <;> (rw [Bool.eq_iff_iff]; simp [CmpOp.evalBits])
-            refine eval_cbz_cbnz .W64 neg x l hc hl
+          · have hev := hev_of .W64 rfl
+            exact eval_cbz_cbnz .W64 neg x l hc hl
               ⟨fun ht => hrun.1 (hev.trans ht), fun hf => hrun.2 (hev.trans hf)⟩
         · simp only [hfull, Bool.false_eq_true, ↓reduceIte] at hcins; cases hcins
     | some bit =>
@@ -1595,7 +1448,7 @@ public theorem armTestJcc_spec {h : Host} {k j : Nat} {neg : Bool} {n : Nat} {r 
         have h0 : (v &&& (1#n <<< bit) = 0#n) ↔ v.getLsbD bit = false := by
           rw [← beq_iff_eq, bv_and_singleBit_eq_zero hlt v]
           cases v.getLsbD bit <;> simp
-        cases hvb : v.getLsbD bit <;> cases neg <;> simp [CmpOp.evalBits, h0, hvb]
+        cases hvb : v.getLsbD bit <;> cases neg <;> (dsimp only [CmpOp.evalBits]; simp [h0, hvb])
       refine eval_tbz_tbnz (armWidthOf n) neg x bit l hbw hc hl
         ⟨fun ht => hrun.1 ?_, fun hf => hrun.2 ?_⟩
       · simpa [hev, hbit] using ht
@@ -1693,45 +1546,55 @@ private theorem armCmpMem_flags_spec_noWidth {h : Host} {k : Nat} {co : CmpOp} {
           (if lhsFirst then vb else va) false ∧
         armMach.mem s' = armMach.mem s) post := by
   have hfl' : armCmpMemFlagsOut co w pb pd = some lhsFirst := by
+    rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, _⟩
+    dsimp only [armCmpMemIns] at hci
+    rcases Option.map_eq_some_iff.mp hci with ⟨⟨ci', cl'', _, _⟩, hci, _⟩
+    dsimp only [armCmpMemAddrScrIns] at hci
     have hw : [8, 16, 32, 64].contains w = true := by
-      rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, _⟩
-      delta armCmpMemIns at hci
-      rcases Option.map_eq_some_iff.mp hci with ⟨⟨ci', cl'', _, _⟩, hci, _⟩
-      delta armCmpMemAddrScrIns at hci
-      split at hci
-      · cases hci
-      · exact not_not_eq_true ‹_›
+      by_cases hbad : (![8, 16, 32, 64].contains w) = true
+      · rw [ite_eq_left hbad] at hci; exact (none_ne_some hci).elim
+      · exact not_not_eq_true hbad
+    rw [ite_eq_right (by rw [hw]; decide)] at hci
     have hsp : pb ≠ .gpr .SP := by
       intro h; subst h
-      rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, _⟩
-      delta armCmpMemIns at hci
-      rcases Option.map_eq_some_iff.mp hci with ⟨⟨ci', cl'', _, _⟩, hci, _⟩
-      delta armCmpMemAddrScrIns at hci
-      split at hci; · cases hci
       rcases Option.bind_eq_some_iff.mp hci with ⟨sc', _, hci'⟩
-      split at hci'; · cases hci'
-      rcases Option.bind_eq_some_iff.mp hci' with ⟨⟨ci0, cl0⟩, htail, _⟩
-      delta armCmpMemTailIns at htail; dsimp +zetaHave only at htail
-      split at htail <;>
-        (rcases Option.bind_eq_some_iff.mp htail with ⟨ldDir, _, htail'⟩;
-         by_cases hsw : armCmpMemSwapped co pd = true
-         · rw [ite_eq_left hsw] at htail'
-           rcases Option.bind_eq_some_iff.mp htail' with ⟨_, hsq, _⟩
-           delta armCmpMemSwapSeq at hsq; cases hsq
-         · rw [ite_eq_right hsw] at htail'; cases htail')
+      by_cases hnv : (!armAddrValid sc' a) = true
+      · rw [ite_eq_left hnv] at hci'; exact (none_ne_some hci').elim
+      · rw [ite_eq_right hnv] at hci'
+        rcases Option.bind_eq_some_iff.mp hci' with ⟨⟨ci0, cl0⟩, htail, _⟩
+        dsimp only [armCmpMemTailIns] at htail
+        have htailBad : ∀ {ld : Option Instr},
+            (ld.bind fun ldDir =>
+              if armCmpMemSwapped co pd = true then
+                (armCmpMemSwapSeq (armIsSignedCmp co) w (.gpr .SP)).bind fun sq =>
+                  armCmpSeqFinish ((armSetupAddrScr2 [] none sc' a).1 ++ [ldDir] ++ sq)
+                    (armCmpCond co.swap) pd
+              else
+                (none : Option (List Instr)).bind fun cmpSeq =>
+                  armCmpSeqFinish ((armSetupAddrScr2 [] none sc' a).1 ++ [ldDir] ++ cmpSeq)
+                    (armCmpCond co) pd) = some (ci0, cl0) → False := fun ht => by
+          rcases Option.bind_eq_some_iff.mp ht with ⟨_, _, ht'⟩
+          by_cases hsw : armCmpMemSwapped co pd = true
+          · rw [ite_eq_left hsw] at ht'
+            rcases Option.bind_eq_some_iff.mp ht' with ⟨_, hsq, _⟩
+            exact none_ne_some hsq
+          · rw [ite_eq_right hsw] at ht'; exact none_ne_some ht'
+        by_cases hnar : ((w == 8 || w == 16) && armIsSignedCmp co) = true
+        · rw [ite_eq_left hnar] at htail; exact htailBad htail
+        · rw [ite_eq_right hnar] at htail; exact htailBad htail
     change armCmpMemFlagsOut? co pd = some lhsFirst at hfl
-    delta armCmpMemFlagsOut? at hfl
-    delta armCmpMemFlagsOut
+    dsimp only [armCmpMemFlagsOut?] at hfl
+    dsimp only [armCmpMemFlagsOut]
     have hsgnT : armIsSignedCmp co = true := by
       cases hs : armIsSignedCmp co
-      · rw [hs] at hfl; cases hfl
+      · rw [hs] at hfl; exact (none_ne_some hfl).elim
       · rfl
     rw [ite_eq_right (by rw [hsgnT]; decide)] at hfl
     simp only [hw, ↓reduceIte, Bool.false_eq_true, hsgnT, Bool.not_true, Bool.and_false]
     cases pd with
     | vec v => exact v.elim
     | gpr r => cases r with
-      | SP => cases hfl
+      | SP => exact (none_ne_some hfl).elim
       | reg _ =>
         cases pb with
         | vec v => exact v.elim
@@ -1787,47 +1650,45 @@ public theorem armMulAdd_spec {h : Host} {k w : Nat} {isSub : Bool} {rn rm ra rd
   have mkFr : ∀ v, armMach.Frame armCondReads s (wr s d v) (.reg d :: armScratch) [] maskNone :=
     fun v => ⟨fun r hr => get_wr_of_ne s d v r (fun e => hr (e ▸ List.mem_cons_self)),
       fun v => Empty.elim v, fun _ _ => rfl⟩
-  rcases hw with rfl | rfl <;> cases isSub
-  · rw [show armWidthOf 32 = .W32 from rfl]
-    simp only [emitClean_cons, emitClean_nil, Bool.false_eq_true, ↓reduceIte]
-    refine armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d ((va + vn * vm).setWidth 64))
+  have runMulAdd : ∀ (rw : RegWidth) (hrw : w = rw.bits),
+      _root_.Program.wp (emitClean [if isSub then
+          armIselInsI (.MSUB (zr d rw) (zr n rw) (zr m rw) (zr a rw))
+        else armIselInsI (.MADD (zr d rw) (zr n rw) (zr m rw) (zr a rw))])
+        (fun s' =>
+          (let res : BitVec w := if isSub then va - vn * vm else va + vn * vm
+           GprHolds (armMach.getGpr s' (.reg d)) (.bits w) res ∧
+           (w = 32 → armGpr.zeroUpper32MulAdd = true →
+             armMach.getGpr s' (.reg d) = res.setWidth 64) ∧
+           armMach.mem s' = armMach.mem s) ∧
+          armMach.Frame armCondReads s s' (.reg d :: armScratch) [] maskNone)
+        (fun _ _ => False) s := by
+    rintro rw rfl
+    have hw64 : rw.bits ≤ 64 := by cases rw <;> decide
+    have finish : ∀ (res : BitVec rw.bits) s', s' = wr s d (res.setWidth 64) →
+        (GprHolds (get s' (.reg d)) (.bits rw.bits) res ∧
+          (rw.bits = 32 → True → get s' (.reg d) = res.setWidth 64) ∧ s'.dmem = s.dmem) ∧
+        armMach.Frame armCondReads s s' (.reg d :: armScratch) [] maskNone := by
+      rintro res _ rfl
+      refine ⟨⟨⟨hw64, by cases rw <;> simp [get_wr_same, RegWidth.bits, MemWidth.bits]⟩,
+        fun h32 _ => by cases rw <;> (try cases h32); simp [get_wr_same], rfl⟩, mkFr _⟩
+    cases isSub
+    · simp only [emitClean_cons, emitClean_nil, Bool.false_eq_true, ↓reduceIte]
+      exact armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d ((va + vn * vm).setWidth 64))
         fun {_} p next jmp Q hk => by
-          simp only [t_step_simp, RegWidth.bits, MemWidth.bits, hgn, hgm, hga]
-          rw [BitVec.add_comm]; exact hk _ rfl) fun s' hs' => by
-      subst hs'
-      refine ⟨⟨⟨by decide, ?_⟩, fun _ _ => ?_, rfl⟩, mkFr _⟩
-      · simp [get_wr_same]
-      · simp [get_wr_same]
-  · rw [show armWidthOf 32 = .W32 from rfl]
-    simp only [emitClean_cons, emitClean_nil, ↓reduceIte]
-    refine armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d ((va - vn * vm).setWidth 64))
+          cases rw <;>
+            (simp only [t_step_simp, RegWidth.bits, MemWidth.bits,
+               BitVec.setWidth_eq] at hgn hgm hga ⊢
+             rw [hgn, hgm, hga, BitVec.add_comm]; exact hk _ rfl)) (finish (va + vn * vm))
+    · simp only [emitClean_cons, emitClean_nil, ↓reduceIte]
+      exact armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d ((va - vn * vm).setWidth 64))
         fun {_} p next jmp Q hk => by
-          simp only [t_step_simp, RegWidth.bits, MemWidth.bits, hgn, hgm, hga]
-          exact hk _ rfl) fun s' hs' => by
-      subst hs'
-      refine ⟨⟨⟨by decide, ?_⟩, fun _ _ => ?_, rfl⟩, mkFr _⟩
-      · simp [get_wr_same]
-      · simp [get_wr_same]
-  · rw [show armWidthOf 64 = .W64 from rfl]
-    simp only [emitClean_cons, emitClean_nil, Bool.false_eq_true, ↓reduceIte]
-    refine armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d (va + vn * vm))
-        fun {_} p next jmp Q hk => by
-          simp only [t_step_simp, RegWidth.bits, MemWidth.bits,
-            BitVec.setWidth_eq] at hgn hgm hga ⊢
-          rw [hgn, hgm, hga, BitVec.add_comm]; exact hk _ rfl) fun s' hs' => by
-      subst hs'
-      refine ⟨⟨⟨by decide, ?_⟩, fun h32 _ => absurd h32 (by decide), rfl⟩, mkFr _⟩
-      simp [get_wr_same]
-  · rw [show armWidthOf 64 = .W64 from rfl]
-    simp only [emitClean_cons, emitClean_nil, ↓reduceIte]
-    refine armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d (va - vn * vm))
-        fun {_} p next jmp Q hk => by
-          simp only [t_step_simp, RegWidth.bits, MemWidth.bits,
-            BitVec.setWidth_eq] at hgn hgm hga ⊢
-          rw [hgn, hgm, hga]; exact hk _ rfl) fun s' hs' => by
-      subst hs'
-      refine ⟨⟨⟨by decide, ?_⟩, fun h32 _ => absurd h32 (by decide), rfl⟩, mkFr _⟩
-      simp [get_wr_same]
+          cases rw <;>
+            (simp only [t_step_simp, RegWidth.bits, MemWidth.bits,
+               BitVec.setWidth_eq] at hgn hgm hga ⊢
+             rw [hgn, hgm, hga]; exact hk _ rfl)) (finish (va - vn * vm))
+  rcases hw with rfl | rfl
+  · exact runMulAdd .W32 rfl
+  · exact runMulAdd .W64 rfl
 
 private theorem armOfBitfieldOp_eval (op : BitfieldOp) {w : Nat} (x : BitVec w)
     (lsb width : Nat) :
@@ -1845,6 +1706,13 @@ private theorem armAluShift_eval (sh : AluShift) {w : Nat} (v : BitVec w) (k : N
     (armAluShift sh).eval v k = sh.eval v k := by
   cases sh <;> rfl
 
+private theorem armShiftInvAluHook_eq_some {w : Nat}
+    {code : OpCode [.bits w, .bits w] [.bits w]} {ra rb : Reg} {sh : AluShift} {n : Nat}
+    {rd : Reg} {c : List Directive} {clob : FlagMask}
+    (hc : armShiftInvAluHook w code ra rb sh n rd = some (c, clob)) :
+    armShiftedInvBitwise? w code ra rb (armAluShift sh) n rd = some (c, clob) := by
+  cases code with | or _ => exact hc | _ => exact (none_ne_some hc).elim
+
 private theorem armShiftInvAluHook_spec {fn h k w} {code : OpCode [.bits w, .bits w] [.bits w]}
     {ra rb : Reg} {sh : AluShift} {n : Nat} {rd : Reg} {c : List Directive} {clob : FlagMask}
     {va vb : BitVec w} {s : MachineData} {post : MachineState → Prop}
@@ -1860,8 +1728,7 @@ private theorem armShiftInvAluHook_spec {fn h k w} {code : OpCode [.bits w, .bit
           armMach.getGpr s' rd = res.setWidth 64)) ∧
         armMach.mem s' = armMach.mem s) post := by
   cases hf
-  have hc' : armShiftedInvBitwise? w code ra rb (armAluShift sh) n rd = some (c, clob) := by
-    cases code <;> first | cases hc | exact hc
+  have hc' := armShiftInvAluHook_eq_some hc
   rw [← armAluShift_eval sh vb n]
   by_cases hw32 : w = 32
   · subst hw32
@@ -2223,88 +2090,219 @@ public theorem armCmpZeroMemZextIdxJcc_nonpair {co n rb ri sc disp l c cl}
   obtain ⟨⟨_, _⟩, htail, rfl, rfl, -⟩ := h'
   exact armLoadTailIns_single_notMem hn htail
 
+private theorem pure16 {n : Nat} {ci : List Instr} (h : PureIns n ci) (hn : n ≤ 16 := by decide) :
+    PureIns 16 ci := PureIns.mono hn h
+
 private theorem armMulwOpIns_pure {isSigned n pa pb dlo dhi ci cl}
     (h : armMulwOpIns isSigned n pa pb dlo dhi = some (ci, cl)) : PureIns 11 ci := by
-  dsimp only [armMulwOpIns] at h; split at h; · cases h
-  cases isSigned <;> pure_ins h
+  dsimp only [armMulwOpIns] at h
+  by_cases hbad : (!(n == 32 || n == 64) || dlo == dhi) = true
+  · rw [ite_eq_left hbad] at h; exact (none_ne_some h).elim
+  · rw [ite_eq_right hbad] at h; clear hbad
+    rcases Option.bind_eq_some_iff.mp h with ⟨⟨ca, ra⟩, ha, h1⟩
+    rcases Option.bind_eq_some_iff.mp h1 with ⟨⟨cb, rb⟩, hb, ht⟩
+    have hca := armArgInIns_pure ha; have hcb := armArgInIns_pure hb
+    clear h h1 ha hb
+    have hmulH : ∀ dst, isPureInstr (if isSigned then
+        armIselInsI (.SMULH (zr dst .W64) (zr ra .W64) (zr rb .W64))
+        else armIselInsI (.UMULH (zr dst .W64) (zr ra .W64) (zr rb .W64))) = true := by
+      intro dst; cases isSigned <;> rfl
+    have hmul64 : isPureInstr (if isSigned then
+        armIselInsI (.SMADDL (zr dlo .W64) (zr ra .W32) (zr rb .W32) (xzr .W64))
+        else armIselInsI (.UMADDL (zr dlo .W64) (zr ra .W32) (zr rb .W32) (xzr .W64))) = true := by
+      cases isSigned <;> rfl
+    by_cases h32 : (n == 32) = true
+    · rw [ite_eq_left h32] at ht; rcases Option.some.inj ht with ⟨rfl, rfl⟩
+      exact PureIns.mono (by decide)
+        (PureIns.append (PureIns.append hca hcb) (PureIns.cons hmul64 (PureIns.single rfl)))
+    · rw [ite_eq_right h32] at ht
+      by_cases hH : (dhi != ra && dhi != rb) = true
+      · rw [ite_eq_left hH] at ht; rcases Option.some.inj ht with ⟨rfl, rfl⟩
+        exact PureIns.mono (by decide)
+          (PureIns.append (PureIns.append hca hcb) (PureIns.cons (hmulH dhi) (PureIns.single rfl)))
+      · rw [ite_eq_right hH] at ht
+        by_cases hL : (dlo != ra && dlo != rb) = true
+        · rw [ite_eq_left hL] at ht; rcases Option.some.inj ht with ⟨rfl, rfl⟩
+          exact PureIns.mono (by decide)
+            (PureIns.append (PureIns.append hca hcb)
+              (PureIns.cons rfl (PureIns.single (hmulH dhi))))
+        · rw [ite_eq_right hL] at ht; rcases Option.some.inj ht with ⟨rfl, rfl⟩
+          exact PureIns.mono (by decide)
+            (PureIns.append (PureIns.append hca hcb)
+              (PureIns.cons (hmulH .X16) (PureIns.cons rfl (PureIns.single rfl))))
+
+private theorem pure_list6 {i1 i2 i3 i4 i5 i6 : Instr}
+    (h1 : isPureInstr i1 = true := by rfl) (h2 : isPureInstr i2 = true := by rfl)
+    (h3 : isPureInstr i3 = true := by rfl) (h4 : isPureInstr i4 = true := by rfl)
+    (h5 : isPureInstr i5 = true := by rfl) (h6 : isPureInstr i6 = true := by rfl) :
+    PureIns 6 [i1, i2, i3, i4, i5, i6] :=
+  PureIns.cons h1 (PureIns.cons h2 (PureIns.cons h3 (PureIns.cons h4 (PureIns.cons h5
+    (PureIns.single h6)))))
 
 private theorem armFunnelOpIns_pure {isLeft n pa pb pc d ci cl}
     (h : armFunnelOpIns isLeft n pa pb pc d = some (ci, cl)) : PureIns 16 ci := by
-  delta armFunnelOpIns at h
-  split at h
-  · cases h
-  · cases pc <;> cases isLeft <;> try (apply empty_elim_pure; assumption)
-    all_goals try cases ‹Reg›
-    all_goals try (cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption))
-    all_goals pure_ins h
-
-macro_rules
-  | `(tactic| pure_ins_raw) => `(tactic| (
-      first
-      | (apply armBoolOpIns_pure; assumption)
-      | (apply armBinOpFlagsIns_pure; assumption)
-      | (apply armBinOpIns_pure; assumption)
-      | (apply armZextOpIns_pure; assumption)
-      | (apply armSextOpIns_pure; assumption)
-      | (apply armTruncOpIns_pure; assumption)
-      | (apply armOfBoolOpIns_pure; assumption)
-      | (apply armShiftOpIns_pure; assumption)
-      | (apply armRotOpIns_pure; assumption)
-      | (apply armDivRemOpIns_pure; assumption)
-      | (apply armCmpOpIns_pure; assumption)
-      | (apply armSelectOpIns_pure; assumption)
-      | (apply armAddcOpIns_pure; assumption)
-      | (apply armSubbOpIns_pure; assumption)
-      | (apply armMulwOpIns_pure; assumption)
-      | (apply armFunnelOpIns_pure; assumption)))
-
-local macro "arm_op_dst1" dsts:ident h:ident : tactic =>
-  `(tactic| (
-    rcases $dsts:ident with ⟨d, ⟨⟩⟩
-    cases d <;> try (apply empty_elim_pure; assumption)
-    all_goals try cases ‹Reg›
-    all_goals (try dsimp only at $h:ident); pure_ins $h:ident))
+  dsimp only [armFunnelOpIns] at h
+  by_cases hbad : (!(n == 32 || n == 64)) = true
+  · rw [ite_eq_left hbad] at h; exact (none_ne_some h).elim
+  · rw [ite_eq_right hbad] at h; clear hbad
+    rcases Option.bind_eq_some_iff.mp h with ⟨⟨ca, ra⟩, ha, h1⟩
+    rcases Option.bind_eq_some_iff.mp h1 with ⟨⟨cb, rb⟩, hb, ht⟩
+    have hca := armArgInIns_pure ha; have hcb := armArgInIns_pure hb
+    clear h h1 ha hb
+    cases pc with
+    | vec vr => exact vr.elim
+    | imm cc =>
+      cases isLeft
+      · rcases Option.some.inj ht with ⟨rfl, rfl⟩
+        exact pure16 (PureIns.append (PureIns.append hca hcb) (PureIns.single rfl))
+      · dsimp only at ht
+        by_cases hk0 : (cc.toNat % n == 0) = true
+        · rw [ite_eq_left hk0] at ht; rcases Option.some.inj ht with ⟨rfl, rfl⟩
+          exact pure16 (PureIns.append hca (PureIns.single rfl))
+        · rw [ite_eq_right hk0] at ht; rcases Option.some.inj ht with ⟨rfl, rfl⟩
+          exact pure16 (PureIns.append (PureIns.append hca hcb) (PureIns.single rfl))
+    | gpr r =>
+      cases r with
+      | SP => exact (none_ne_some ht).elim
+      | reg rc =>
+        rcases Option.some.inj ht with ⟨rfl, rfl⟩; clear ht
+        refine pure16 (PureIns.append (PureIns.append hca hcb) (n := 6) ?_)
+        cases pa with
+        | vec vr => exact vr.elim
+        | imm _ => cases pb with
+          | vec vr => exact vr.elim
+          | imm _ | gpr _ => cases isLeft <;> exact pure_list6
+        | gpr _ => cases pb with
+          | vec vr => exact vr.elim
+          | imm _ | gpr _ => cases isLeft <;> exact pure_list6
 
 private theorem armOpIns_pure {sig rs} {code : OpCode sig rs} {pas dsts vh ci cl}
     (h : armOpIns code pas dsts vh = some (ci, cl)) : PureIns 16 ci := by
   cases code with
-  | copy t | declassify t | and t | or t | xor t =>
-    cases t <;> (delta armOpIns at h; try dsimp only at h) <;> try cases h
-    all_goals arm_op_dst1 dsts h
+  | copy t | declassify t =>
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_ty dsts d t h
+    cases t with
+    | bool => dsimp only [armOpIns] at h; exact pure16 (armBoolOpIns_pure h)
+    | bits n =>
+      dsimp only [armOpIns] at h
+      by_cases hn : [8, 16, 32, 64].contains n = true
+      · rw [ite_eq_left hn] at h; exact pure16 (armCopyBitsIns_pure h)
+      · rw [ite_eq_right hn] at h; exact (none_ne_some h).elim
+    | _ => exact (none_ne_some h).elim
+  | and t | or t | xor t | add t | sub t | mul t =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_ty dsts d t h
+    cases t with
+    | bool =>
+      first
+      | (dsimp only [armOpIns] at h; exact pure16 (armBoolOpIns_pure h))
+      | exact (none_ne_some h).elim
+    | bits _ =>
+      dsimp only [armOpIns] at h
+      first | exact pure16 (armBinOpFlagsIns_pure h) | exact pure16 (armBinOpIns_pure h)
+    | _ => exact (none_ne_some h).elim
   | not t | neg t =>
-    cases t <;> (delta armOpIns at h; try dsimp only at h) <;> try cases h
-    all_goals
-      rcases pas with ⟨pa, ⟨⟩⟩; cases pa <;> try (apply empty_elim_pure; assumption)
-      all_goals try cases ‹Reg›
-      all_goals arm_op_dst1 dsts h
-  | bitcast t1 t2 _ =>
-    cases t1 <;> cases t2 <;> (delta armOpIns at h; try dsimp only at h) <;> try cases h
-    all_goals arm_op_dst1 dsts h
-  | zext _ _ | sext _ _ | trunc _ _ | ofBool _ | udiv _ | udiv0 _ | sdiv _ | sdiv0 _
-  | urem _ | urem0 _ | srem _ | srem0 _ | clz _ | cls _ | rbit _ | ctz _ | fshl _ | fshr _ =>
-    delta armOpIns at h; (try dsimp only at h); arm_op_dst1 dsts h
-  | add t | sub t | mul t | shl t | lshr t | ashr t | bswap t | select t =>
-    cases t <;> (delta armOpIns at h; try dsimp only at h) <;> try cases h
-    all_goals arm_op_dst1 dsts h
-  | rotl t | rotr t =>
-    cases t <;> (delta armOpIns at h; try dsimp only at h) <;> try cases h
-    rcases pas with ⟨_, _, ⟨⟩⟩; arm_op_dst1 dsts h
-  | cmp _ t1 _ ht =>
-    cases t1 <;> (delta armOpIns at h; try dsimp only at h) <;> try cases h
-    cases ht; (try dsimp only at h); pure_ins h
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_ty dsts d t h
+    cases t with
+    | bool =>
+      first
+      | (dsimp only [armOpIns] at h; exact pure16 (armBoolOpIns_pure h))
+      | exact (none_ne_some h).elim
+    | bits n =>
+      dsimp only [armOpIns] at h
+      by_cases hbad : (![8, 16, 32, 64].contains n) = true
+      · rw [ite_eq_left hbad] at h; exact (none_ne_some h).elim
+      · rw [ite_eq_right hbad] at h
+        cases pa with
+        | vec vr => exact vr.elim
+        | imm _ => rcases Option.some.inj h with ⟨rfl, rfl⟩; exact pure16 (armMovImmI_pure d _)
+        | gpr r => cases r with
+          | SP => exact (none_ne_some h).elim
+          | reg _ => rcases Option.some.inj h with ⟨rfl, rfl⟩; exact pure16 (PureIns.single rfl)
+    | _ => exact (none_ne_some h).elim
+  | bitcast t u _ =>
+    cases t with
+    | bits m =>
+      cases u with
+      | bits n =>
+        rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_bits dsts d h; dsimp only [armOpIns] at h
+        by_cases hok : ([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n) = true
+        · rw [ite_eq_left hok] at h; exact pure16 (armCopyBitsIns_pure h)
+        · rw [ite_eq_right hok] at h; exact (none_ne_some h).elim
+      | _ => exact (none_ne_some h).elim
+    | _ => exact (none_ne_some h).elim
+  | zext _ _ | sext _ _ | trunc _ _ | ofBool _ =>
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_bits dsts d h
+    first
+    | exact pure16 (armZextOpIns_pure h) | exact pure16 (armSextOpIns_pure h)
+    | exact pure16 (armTruncOpIns_pure h) | exact pure16 (armOfBoolOpIns_pure h)
+  | shl t | lshr t | ashr t | rotl t | rotr t =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_ty dsts d t h
+    cases t with
+    | bits _ =>
+      dsimp only [armOpIns] at h
+      first | exact pure16 (armShiftOpIns_pure h) | exact pure16 (armRotOpIns_pure h)
+    | _ => exact (none_ne_some h).elim
+  | udiv _ | udiv0 _ | sdiv _ | sdiv0 _ | urem _ | urem0 _ | srem _ | srem0 _ =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_bits dsts d h
+    dsimp only [armOpIns] at h; exact pure16 (armDivRemOpIns_pure h)
+  | bswap t =>
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_ty dsts d t h
+    cases t with
+    | bits n =>
+      dsimp only [armOpIns] at h
+      by_cases hbad : (![16, 32, 64].contains n) = true
+      · rw [ite_eq_left hbad] at h; exact (none_ne_some h).elim
+      · rw [ite_eq_right hbad] at h
+        rcases Option.bind_eq_some_iff.mp h with ⟨⟨ca, ra⟩, ha, hs⟩
+        rcases Option.some.inj hs with ⟨rfl, rfl⟩
+        have hdir : isPureInstr (if n == 16 then armIselInsI (.REV16 (zr d .W32) (zr ra .W32))
+            else if n == 32 then armIselInsI (.REV (zr d .W32) (zr ra .W32))
+            else armIselInsI (.REV (zr d .W64) (zr ra .W64))) = true := by
+          split <;> first | rfl | (split <;> rfl)
+        exact pure16 (PureIns.append (armArgInIns_pure ha) (PureIns.single hdir))
+    | _ => exact (none_ne_some h).elim
+  | clz n | cls n | rbit n | ctz n =>
+    rcases pas with ⟨pa, ⟨⟩⟩; arm_dst_bits dsts d h; dsimp only [armOpIns] at h
+    by_cases hbad : (!(n == 32 || n == 64)) = true
+    · rw [ite_eq_left hbad] at h; exact (none_ne_some h).elim
+    · rw [ite_eq_right hbad] at h
+      rcases Option.bind_eq_some_iff.mp h with ⟨⟨ca, ra⟩, ha, hs⟩
+      rcases Option.some.inj hs with ⟨rfl, rfl⟩
+      first
+      | exact pure16 (PureIns.append (armArgInIns_pure ha) (PureIns.single rfl))
+      | exact pure16 (PureIns.append (armArgInIns_pure ha) (PureIns.cons rfl (PureIns.single rfl)))
+  | cmp _ t _ hm =>
+    subst hm
+    cases t with
+    | bits _ =>
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨dst, ⟨⟩⟩
+      dsimp only [armOpIns] at h; exact pure16 (armCmpOpIns_pure h)
+    | _ => exact (none_ne_some h).elim
+  | select t =>
+    rcases pas with ⟨pc, pa, pb, ⟨⟩⟩; arm_dst_ty dsts d t h
+    cases t with
+    | bits _ => dsimp only [armOpIns] at h; exact pure16 (armSelectOpIns_pure h)
+    | _ => exact (none_ne_some h).elim
   | addc _ | subb _ =>
-    delta armOpIns at h; (try dsimp only at h)
-    rcases dsts with ⟨d, _, ⟨⟩⟩; cases d <;> try (apply empty_elim_pure; assumption)
-    cases ‹Reg› <;> (try dsimp only at h) <;> pure_ins h
+    rcases pas with ⟨pa, pb, cin, ⟨⟩⟩
+    rcases dsts with ⟨⟨d | _⟩ | vr, cout, ⟨⟩⟩ <;>
+      first | exact vr.elim | exact (none_ne_some h).elim | skip
+    dsimp only [armOpIns] at h
+    first | exact pure16 (armAddcOpIns_pure h) | exact pure16 (armSubbOpIns_pure h)
   | umulw _ | smulw _ =>
-    delta armOpIns at h; (try dsimp only at h)
-    rcases dsts with ⟨d1, d2, ⟨⟩⟩
-    cases d1 <;> cases d2 <;> try (apply empty_elim_pure; assumption)
-    cases ‹Reg› <;> cases ‹Reg› <;> (try dsimp only at h) <;> pure_ins h
+    rcases pas with ⟨pa, pb, ⟨⟩⟩
+    rcases dsts with ⟨⟨d1 | _⟩ | vr, ⟨d2 | _⟩ | vr2, ⟨⟩⟩ <;>
+      first | exact vr.elim | exact vr2.elim | exact (none_ne_some h).elim | skip
+    dsimp only [armOpIns] at h; exact pure16 (armMulwOpIns_pure h)
+  | fshl _ | fshr _ =>
+    rcases pas with ⟨pa, pb, pc, ⟨⟩⟩; arm_dst_bits dsts d h
+    dsimp only [armOpIns] at h; exact armFunnelOpIns_pure h
   | prefetch _ =>
-    delta armOpIns at h; rcases pas with ⟨_, ⟨⟩⟩; rcases dsts with ⟨⟩; (try dsimp only at h)
-    pure_ins h
-  | _ => delta armOpIns at h; cases h
+    rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨⟩
+    rcases Option.bind_eq_some_iff.mp h with ⟨⟨ca, ra⟩, ha, hs⟩
+    rcases Option.some.inj hs with ⟨rfl, rfl⟩
+    exact pure16 (PureIns.append (armArgInIns_pure ha) (PureIns.single rfl))
+  | _ => exact (none_ne_some h).elim
 
 private theorem armOpAddrScrFast?_pure {scr sa sig rs} {code : OpCode sig rs}
     {pas dsts vh res ci cl scr' sa'}
@@ -2312,26 +2310,32 @@ private theorem armOpAddrScrFast?_pure {scr sa sig rs} {code : OpCode sig rs}
     (h2 : res = some (ci, cl, scr', sa')) : PureB ci := by
   subst h2
   cases code with
-  | add t | sub t | mul t | and t | or t | xor t | select t =>
-    cases t <;> try cases h1
-    rcases dsts with ⟨d, ⟨⟩⟩; cases d with
-    | vec v => exact v.elim
-    | gpr r => cases r with
-      | SP => cases h1
-      | reg _ =>
-        rcases Option.map_eq_some_iff.mp (Option.some.inj h1) with ⟨⟨_, _, _⟩, ha, hb⟩
-        simp only [Prod.mk.injEq] at hb; rcases hb with ⟨rfl, _, _, _⟩
-        first
-        | exact (armBinOpFlagsScrIns_pure ha).emitClean
-        | exact (armBinOpScrIns_pure ha).emitClean
-        | exact (armSelectOpScrIns_pure ha).emitClean
+  | add t | sub t | and t | mul t | or t | xor t =>
+    cases t with
+    | bits _ =>
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; arm_dst_bits dsts d h1
+      rcases Option.map_eq_some_iff.mp (Option.some.inj h1) with ⟨⟨_, _, _⟩, ha, hb⟩
+      rcases Prod.mk.inj hb with ⟨rfl, _⟩
+      first
+      | exact (armBinOpFlagsScrIns_pure ha).emitClean
+      | exact (armBinOpScrIns_pure ha).emitClean
+    | _ => exact (none_ne_some h1).elim
+  | select t =>
+    cases t with
+    | bits _ =>
+      rcases pas with ⟨pc, pa, pb, ⟨⟩⟩; arm_dst_bits dsts d h1
+      rcases Option.map_eq_some_iff.mp (Option.some.inj h1) with ⟨⟨_, _, _⟩, ha, hb⟩
+      rcases Prod.mk.inj hb with ⟨rfl, _⟩; exact (armSelectOpScrIns_pure ha).emitClean
+    | _ => exact (none_ne_some h1).elim
   | cmp _ t1 _ ht =>
-    cases t1 <;> try cases h1
-    cases ht
-    rcases Option.map_eq_some_iff.mp (Option.some.inj h1) with ⟨⟨_, _, _⟩, ha, hb⟩
-    simp only [Prod.mk.injEq] at hb; rcases hb with ⟨rfl, _, _, _⟩
-    exact (armCmpOpScrIns_pure ha).emitClean
-  | _ => cases h1
+    subst ht
+    cases t1 with
+    | bits _ =>
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨dst, ⟨⟩⟩
+      rcases Option.map_eq_some_iff.mp (Option.some.inj h1) with ⟨⟨_, _, _⟩, ha, hb⟩
+      rcases Prod.mk.inj hb with ⟨rfl, _⟩; exact (armCmpOpScrIns_pure ha).emitClean
+    | _ => exact (none_ne_some h1).elim
+  | _ => exact (none_ne_some h1).elim
 
 public theorem armOpAddrScr_pureB {scr sa sig rs} {code : OpCode sig rs}
     {pas dsts vh ci cl scr' sa'}
@@ -2372,15 +2376,8 @@ public theorem armMulAdd_pureB {w : Nat} {isSub : Bool} {rn rm ra rd : Reg}
 
 public theorem armBitfieldHook_pureB {op : BitfieldOp} {w : Nat} {rn : Reg} {lsb width : Nat}
     {rd : Reg} {c : List Directive} {cl : FlagMask}
-    (h : armBitfieldHook op w rn lsb width rd = some (c, cl)) : PureB c := by
-  have hb := armBitfield?_pureB h
-  refine ⟨hb.1, fun d hd => ?_⟩
-  have h1 := hb.2 d hd
-  cases d with
-  | instr ins =>
-    rcases ins with ⟨_, oper⟩
-    cases oper <;> first | contradiction | rfl
-  | _ => cases h1
+    (h : armBitfieldHook op w rn lsb width rd = some (c, cl)) : PureB c :=
+  BitfieldPureB_imp_PureB (armBitfield?_pureB h)
 
 public theorem armSelectExtHook_pureB {isInv : Bool} {n : Nat} {pc : PArg Reg Empty ArmCond .bool}
     {ra rb : Reg} {opFirst : Bool} {rd : Reg} {c : List Directive} {cl : FlagMask}
@@ -2389,8 +2386,8 @@ public theorem armSelectExtHook_pureB {isInv : Bool} {n : Nat} {pc : PArg Reg Em
 
 public theorem armShiftInvAluHook_pureB {w : Nat} {code : OpCode [.bits w, .bits w] [.bits w]}
     {ra rb : Reg} {sh : AluShift} {n : Nat} {rd : Reg} {c : List Directive} {cl : FlagMask}
-    (h : armShiftInvAluHook w code ra rb sh n rd = some (c, cl)) : PureB c := by
-  cases code <;> first | cases h | exact armShiftedInvBitwise_pure h
+    (h : armShiftInvAluHook w code ra rb sh n rd = some (c, cl)) : PureB c :=
+  armShiftedInvBitwise_pure (armShiftInvAluHook_eq_some h)
 
 public theorem armShiftTest_pureB {neg : Bool} {w : Nat} {ra rb : Reg} {sh : AluShift} {n : Nat}
     {lhsShift : Bool} {pd : PDst Reg Empty ArmCond .bool} {c : List Directive} {cl : FlagMask}
