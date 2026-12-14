@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.0-combo-pcb-drc-report",
+  "board_name": "SiGeLink-Ultra 4-Site 2.0x2.0mm OpenMPW Combo Die COB Mezzanine",
+  "kicad_pcb_file": "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pcb",
+  "kicad_format_version": 20240108,
+  "board_dimensions_mm": [
+    75.0,
+    65.0
+  ],
+  "layer_count": 4,
+  "drc_tool": "built_in_kicad8_geometric_copper_drc (kicad-cli not installed on host)",
+  "rf_geometry_from_pcb_sim_3_mm": {
+    "cpwg_50ohm_w_mm": 0.483,
+    "cpwg_100ohm_diff_w_mm": 0.365,
+    "cpwg_100ohm_diff_s_mm": 0.25,
+    "gnd_via_fence_pitch_mm": 0.8,
+    "dc_block_0402_l2_antipad_mm": [
+      0.75,
+      0.65
+    ],
+    "k_conn_2p92_l2_antipad_mm": [
+      0.25,
+      0.5
+    ]
+  },
+  "drc_summary": {
+    "pcb_file_bytes": 97205,
+    "sexpr_balanced": true,
+    "duplicate_uuids": 0,
+    "footprint_count": 44,
+    "bom_expected_count": 44,
+    "net_count": 53,
+    "erc_expected_net_count": 53,
+    "segment_count": 493,
+    "via_count": 236,
+    "l2_antipad_count": 10,
+    "min_copper_clearance_mm": 0.15,
+    "clearance_violations_count": 0,
+    "clearance_violations_sample": [],
+    "min_trace_width_mm": 0.16,
+    "min_via_drill_mm": 0.2,
+    "min_via_annular_ring_mm": 0.125,
+    "min_board_edge_clearance_mm": 0.875,
+    "courtyard_overlaps": [],
+    "open_nets_count": 0,
+    "open_nets": [],
+    "rf_lengths_mm": {
+      "TXP_total_mm": 25.7579,
+      "TXN_total_mm": 25.7579,
+      "TX_delta_mm": 0.0,
+      "RXP_total_mm": 25.7579,
+      "RXN_total_mm": 25.7579,
+      "RX_delta_mm": 0.0,
+      "CAL_THRU_mm": 20.0
+    },
+    "site4_probe_keepout_box_mm": [
+      36.0,
+      26.0,
+      70.0,
+      60.0
+    ],
+    "min_tall_component_se_clearance_mm": 24.74,
+    "probe_keepout_intrusions": [],
+    "checks": {
+      "kicad8_sexpr_balanced_and_version_ok": true,
+      "file_size_le_100kib": true,
+      "zero_duplicate_uuids": true,
+      "bom_44_of_44_parity": true,
+      "netlist_53_of_53_parity": true,
+      "copper_100pct_connected_zero_opens": true,
+      "copper_clearance_ge_0p127mm_zero_shorts": true,
+      "min_trace_width_ge_0p127mm": true,
+      "via_drill_0p20_annular_0p125mm": true,
+      "board_edge_clearance_ge_0p30mm": true,
+      "zero_footprint_courtyard_overlaps": true,
+      "rf_diff_length_match_le_0p05mm": true,
+      "l2_antipads_verified_4dc_6k": true,
+      "site4_probe_keepout_ge_12mm_zero_intrusions": true
+    },
+    "pass": true
+  },
+  "drc_mutation_tests": {
+    "m1_copper_short_caught": true,
+    "m2_under_width_trace_caught": true,
+    "m3_rf_length_skew_caught": true,
+    "m4_probe_keepout_intrusion_caught": true,
+    "pass": true
+  },
+  "nan_count": 0,
+  "all_pass": true
+}

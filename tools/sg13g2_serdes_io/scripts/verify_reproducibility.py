@@ -61,6 +61,15 @@ PRIMARY_JSON_GENERATORS: dict[str, list[str]] = {
     "eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json": [
         "eval_pcb/gen_combo_adapter_kicad.py",
     ],
+    "eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json": [
+        "eval_pcb/gen_combo_pcb_layout.py",
+    ],
+    "sim/results/eval_pcb_sim_power_pdn.json": [
+        "eval_pcb/sim/verify_pcb_power_afe_pdn.py",
+    ],
+    "sim/results/eval_pcb_openems_launch.json": [
+        "eval_pcb/sim/run_openems_pcb_launch.py",
+    ],
     "sim/results/post_em_signoff.json": ["sim/verify_post_em_signoff.py"],
     "sim/results/tx_ffe_dac_signoff.json": ["sim/verify_tx_ffe_dac_signoff.py"],
     "sim/results/rev63_si_polish.json": ["sim/verify_rev63_si_polish.py"],
@@ -152,12 +161,17 @@ STAGING_FILES: list[str] = sorted(
             "eval_pcb/sigelink_eval_carrier/sheet_analog_frontend.kicad_sch",
             "eval_pcb/sigelink_eval_carrier/sheet_dut_host.kicad_sch",
             "eval_pcb/sigelink_eval_carrier/sigelink_eval_bom.csv",
-            # KiCad 8 4-Site OpenMPW Combo Die COB/RF adapter mezzanine
+            # KiCad 8 4-Site OpenMPW Combo Die COB/RF adapter mezzanine + PCB layout & PCB-SIM-1..4
             "eval_pcb/gen_combo_adapter_kicad.py",
+            "eval_pcb/gen_combo_pcb_layout.py",
+            "eval_pcb/sim/verify_pcb_power_afe_pdn.py",
+            "eval_pcb/sim/run_openems_pcb_launch.py",
+            "eval_pcb/sim/generate_pcb_fig8.py",
             "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pro",
             "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_sch",
             "eval_pcb/sigelink_combo_adapter/sheet_combo_die_and_rf.kicad_sch",
             "eval_pcb/sigelink_combo_adapter/sheet_combo_site3_power.kicad_sch",
+            "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pcb",
             "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter_bom.csv",
             # Portable docs
             "docs/sigelink_ultra_signoff_report.md",
@@ -491,9 +505,13 @@ def main() -> int:
         txt = p.read_text(errors="replace")
         hs = HOME_PATH_RE.findall(txt)
         uuid_scan_txt = txt
-        if rel.endswith((".kicad_sch", ".kicad_pro")):
+        if rel.endswith((".kicad_sch", ".kicad_pro", ".kicad_pcb")):
             uuid_scan_txt = KICAD_ELEM_UUID_RE.sub("", uuid_scan_txt)
-        elif rel in ("eval_pcb/gen_eval_kicad.py", "eval_pcb/gen_combo_adapter_kicad.py"):
+        elif rel in (
+            "eval_pcb/gen_eval_kicad.py",
+            "eval_pcb/gen_combo_adapter_kicad.py",
+            "eval_pcb/gen_combo_pcb_layout.py",
+        ):
             uuid_scan_txt = KICAD_NS_UUID_RE.sub("", uuid_scan_txt)
             uuid_scan_txt = KICAD_ELEM_UUID_RE.sub("", uuid_scan_txt)
         us = UUID_RE.findall(uuid_scan_txt)
