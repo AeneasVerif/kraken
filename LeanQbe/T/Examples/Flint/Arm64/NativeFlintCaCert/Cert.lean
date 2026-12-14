@@ -7,24 +7,15 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Flint.Build.CaCert.Flat
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg00
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg01
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg02
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg03
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg04
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg05
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg06
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg07
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg08
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg09
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Seg10
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.SBatch00
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.SBatch01
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module AAPCS64 Arm64 `LinkedCert` (`NativeFlintCaCert.Cert`)
 
 Assembles `flintCaCertArm64Cert : LinkedCert armTarget ... flintCaCertModule [] [] 0 2048`
-over all `45` functions from `11` parallel `Seg*` shards via
+over all `45` functions from `11` slices (`2` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `6` chunk-aligned slices (`ds0..ds5`).
 -/
 

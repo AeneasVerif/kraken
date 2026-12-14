@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Cert
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Meta
 
 /-!
-# Pass-2 Encode Shard 0/8 (Amd64 `NativeFlintQqbar`)
+# Pass-2 Encode Shard 0/1 (Amd64 `NativeFlintQqbar`)
 -/
 
 set_option autoImplicit false
@@ -26,5 +26,19 @@ open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
 x64_encode_shard enc0 := ds0 from flintQqbarMeta at 0
 x64_encode_shard enc1 := ds1 from flintQqbarMeta at 1
+x64_encode_shard enc2 := ds2 from flintQqbarMeta at 2
+x64_encode_shard enc3 := ds3 from flintQqbarMeta at 3
+x64_encode_shard enc4 := ds4 from flintQqbarMeta at 4
+x64_encode_shard enc5 := ds5 from flintQqbarMeta at 5
+x64_encode_shard enc6 := ds6 from flintQqbarMeta at 6
+x64_encode_shard enc7 := ds7 from flintQqbarMeta at 7
+x64_encode_shard enc8 := ds8 from flintQqbarMeta at 8
+x64_encode_shard enc9 := ds9 from flintQqbarMeta at 9
+x64_encode_shard enc10 := ds10 from flintQqbarMeta at 10
+x64_encode_shard enc11 := ds11 from flintQqbarMeta at 11
+x64_encode_shard enc12 := ds12 from flintQqbarMeta at 12
+x64_encode_shard enc13 := ds13 from flintQqbarMeta at 13
+x64_encode_shard enc14 := ds14 from flintQqbarMeta at 14
+x64_encode_shard enc15 := ds15 from flintQqbarMeta at 15
 
 end LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar

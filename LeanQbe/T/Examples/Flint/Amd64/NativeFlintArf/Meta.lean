@@ -7,15 +7,13 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Sk0
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Sk1
+import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Cert
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Sk0
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Sk1
+meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Cert
 
 /-!
-# Image Metadata & Label Table (Amd64 `NativeFlintArf`, `7` Shards)
+# Pass-1 Sketches & Global Image Metadata (Amd64 `NativeFlintArf`, `7` Shards)
 -/
 
 set_option autoImplicit false
@@ -24,10 +22,18 @@ namespace LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
+x64_sketch_shard sk0 := ds0
+x64_sketch_shard sk1 := ds1
+x64_sketch_shard sk2 := ds2
+x64_sketch_shard sk3 := ds3
+x64_sketch_shard sk4 := ds4
+x64_sketch_shard sk5 := ds5
+x64_sketch_shard sk6 := ds6
+
 x64_img_meta flintArfMeta := [sk0, sk1, sk2, sk3, sk4, sk5, sk6]
   exports
     ["arf_is_zero", "arf_is_finite", "arf_is_nan", "arf_set_fmpz", "arf_sgn", "arf_cmp",
       "arf_add_err", "arf_sub_err", "arf_mul_err", "arf_div_err", "arf_set_fmpq_err",
-      "arf_sqrt_err", "mag_cmp", "mag_isqrt_ceil"] deferSorted
+      "arf_sqrt_err", "mag_cmp", "mag_isqrt_ceil"] (sortSlices := 7)
 
 end LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf

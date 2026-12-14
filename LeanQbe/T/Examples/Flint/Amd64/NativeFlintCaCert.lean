@@ -13,12 +13,7 @@ public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Cert
 public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Meta
 public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Lit
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Sk0
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Sk1
 import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk0
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk1
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk2
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk3
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -27,9 +22,6 @@ meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Cert
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Meta
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Lit
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk0
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk1
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk2
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk3
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -37,7 +29,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
 * `flintCaCertX64Cert`: sharded SysV x86-64 `LinkedCert` over all `45` functions
-  of `flintCaCertUnit.mod` (`11` parallel `Seg*` shards).
+  of `flintCaCertUnit.mod` (`11` slices in `2` `SBatch*` batches).
 * `flintCaCertImg`: kernel-validated relocation-free code image assembled from `6`
   multi-file `ImageCheck` shards exporting `1` symbol(s).
 * `@[native_realization] flintCaCertReal : Realization byteSem flintCaCertUnit`
@@ -58,7 +50,6 @@ x64_chain_image flintCaCertImg := flintCaCertX64Cert.code
   from [ds0, ds1, ds2, ds3, ds4, ds5]
   with [chk0, chk1, chk2, chk3, chk4, chk5]
   using flintCaCertMeta
-  (sorted := flintCaCertMetaSorted)
   proof flintCaCertCode_eq_flatten
 
 public theorem flintCaCert_abiClean : abiClean flintCaCertX64Cert.code = true := by

@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Cert
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.Meta
 
 /-!
-# Pass-2 Encode Shard 0/2 (Arm64 `NativeFlintCaCert`)
+# Pass-2 Encode Shard 0/1 (Arm64 `NativeFlintCaCert`)
 -/
 
 set_option autoImplicit false
@@ -27,5 +27,8 @@ open LeanQbe.T.Arm64.AsmV2.ImageCheck
 arm64_encode_shard enc0 := ds0 from flintCaCertMeta at 0
 arm64_encode_shard enc1 := ds1 from flintCaCertMeta at 1
 arm64_encode_shard enc2 := ds2 from flintCaCertMeta at 2
+arm64_encode_shard enc3 := ds3 from flintCaCertMeta at 3
+arm64_encode_shard enc4 := ds4 from flintCaCertMeta at 4
+arm64_encode_shard enc5 := ds5 from flintCaCertMeta at 5
 
 end LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert
