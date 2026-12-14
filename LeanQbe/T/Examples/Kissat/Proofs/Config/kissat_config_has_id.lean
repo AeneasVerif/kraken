@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_has_id
+public import LeanQbe.T.Examples.Kissat.Spec.Config
 public import LeanQbe.T.Examples.Kissat.Src.Config
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc.Std.C0

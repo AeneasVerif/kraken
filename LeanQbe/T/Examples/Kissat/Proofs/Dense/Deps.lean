@@ -10,14 +10,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_flush_units
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_opts
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_cong
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_mode
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas

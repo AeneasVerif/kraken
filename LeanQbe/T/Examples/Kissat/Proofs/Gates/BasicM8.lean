@@ -6,16 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_equivalence_gate_dir
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_eliminate_variable_score
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_up
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_down
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_push
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_bve_elim_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_and_gate
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_bve_get_ternary_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_match_ternary_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_ite_gate_side
+public import LeanQbe.T.Examples.Kissat.Spec.Gates
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

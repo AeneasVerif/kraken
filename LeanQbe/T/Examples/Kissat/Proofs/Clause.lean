@@ -62,7 +62,8 @@ public theorem specs_noExit :
 /-- Canonical upward-only segment certificate for `Kissat.Src.Clause`. -/
 public theorem cert : SegCert deps fns Clause.specs := by
   intro Γ hDeps hRows
-  have hAlloc := Arena.has_kissat_allocate_clause hDeps.left
+  have hAlloc : Γ.Has "kissat_allocate_clause" Arena.allocClauseSpec :=
+    SpecTable.has_at hDeps.left 1 rfl (by xfree)
   have hExt := hDeps.right
   have hHasBin : Γ.Has "kissat_has_binary" hasBinSpec :=
     SpecTable.has_at hExt 0 rfl (by xfree)

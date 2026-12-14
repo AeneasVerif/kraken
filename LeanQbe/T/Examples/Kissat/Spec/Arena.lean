@@ -6,14 +6,13 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
-# Canonical Upward-Only Specification Hub for `Arena` (`Spec.Arena`)
+# Canonical Upward-Only Specification Module for `Arena` (`Spec.Arena`)
 
-Re-exports all per-function `Arena` contracts and defines `specs`, `specs_nodup`, `specs_noExit`,
-`mem_*`, and `has_*` (`0` `Src.*` imports).
+Coalesced specification module defining `Arena` contracts and `specs` matching
+`Src.Arena.fns` 1-to-1 (`0` `Src.*` / `Proof.*` imports, `1` protected-caller projection).
 -/
 
 set_option autoImplicit false
@@ -23,30 +22,31 @@ public section
 namespace LeanQbe.T.Examples.Kissat.Spec.Arena
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+
+/-- Small-footprint specification of `kissat_allocate_clause(h, sz, glue, red)`. -/
+@[expose] def allocClauseSpec : Spec [i64, i32, i32, .bool] [i64] :=
+  fun (hp, sz, glue, red, ()) m Q _ =>
+    ∃ (h : FullHdr) (ar : List (BitVec 32)) (R : Mem 64 → Prop),
+      ArenaOk h ar ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ R) m ∧
+      let a := h.arena_len.toNat
+      if h.arena_cap.toNat - a < 3 + sz.toNat then
+        Q (0xFFFFFFFF#64, ()) m
+      else
+        ∀ m',
+          (Eq ((h.set_arena_len (h.arena_len + 3#64 + sz.setWidth 64)).At hp) ⋆
+            array (t := i32) h.arena
+              (((ar.set a (arenaHdrWord glue red)).set (a + 1) 2#32).set (a + 2) sz) ⋆ R) m' →
+          Q (h.arena_len, ()) m'
 
 /-- Canonical `SpecEntry` table matching `Src.Arena.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
   [ ⟨"kissat_arena_next", [i64, i32], [i32], arenaNextSpec, true⟩
   , ⟨"kissat_allocate_clause", [i64, i32, i32, .bool], [i64], allocClauseSpec, true⟩ ]
 
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
-
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
-
-theorem mem_kissat_arena_next :
-    ⟨"kissat_arena_next", [i64, i32], [i32], arenaNextSpec, true⟩ ∈ specs :=
-  List.mem_cons_self
-
-theorem mem_kissat_allocate_clause :
-    ⟨"kissat_allocate_clause", [i64, i32, i32, .bool], [i64], allocClauseSpec, true⟩ ∈ specs :=
-  .tail _ List.mem_cons_self
-
 theorem has_kissat_arena_next {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_arena_next" arenaNextSpec :=
-  Env.Sat.has h mem_kissat_arena_next arenaNextSpec_xfree
-
-theorem has_kissat_allocate_clause {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_allocate_clause" allocClauseSpec :=
-  Env.Sat.has h mem_kissat_allocate_clause allocClauseSpec_xfree
+  Env.Sat.has h List.mem_cons_self arenaNextSpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Spec.Arena

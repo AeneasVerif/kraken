@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_down
+public import LeanQbe.T.Examples.Kissat.Spec.Gates
 public import LeanQbe.T.Examples.Kissat.Src.Eliminate
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

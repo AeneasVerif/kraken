@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_less
-public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_sort_candidates
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
 import LeanQbe.T.Examples.Kissat.Proofs.Transitive.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Transitive.SortHelpers

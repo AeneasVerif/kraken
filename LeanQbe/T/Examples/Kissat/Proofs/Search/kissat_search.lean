@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_search
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_simplify
 public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky
-public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
-public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Examples.Kissat.Src.Search

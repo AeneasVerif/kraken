@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
@@ -15,17 +15,13 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_weaken_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_weaken_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
+public import LeanQbe.T.Examples.Kissat.Spec.Extend
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_nlogpown
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_subsume_during_elimination
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_eliminate_variable_score
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_up
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_down
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_push
+public import LeanQbe.T.Examples.Kissat.Spec.Forward
+public import LeanQbe.T.Examples.Kissat.Spec.Gates
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark

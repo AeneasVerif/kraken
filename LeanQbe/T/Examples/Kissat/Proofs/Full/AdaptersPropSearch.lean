@@ -785,7 +785,7 @@ public theorem transitive_searchPropagate_le :
     ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hdw, har_nd, hcl0, hdm, hcx,
       hm, hQ⟩
   subst hcx
-  refine propSearch_core_le (R := R) Spec.Transitive.transReductionArrs_nodup (by decide) hm6
+  refine propSearch_core_le (R := R) (by decide) (by decide) hm6
     (propSearchHdrBounds_of_dense hb hcap.delayed_cap_lt) hl hw hdw har_nd hdm (by fperm hm) ?_
   intro r h' ext' vs' m' sp hl' hm'
   have hfr : Spec.Transitive.TransReductionFrame h h' :=

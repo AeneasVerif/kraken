@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Restart
 public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_switch_search_mode
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Limits

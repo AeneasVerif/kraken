@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.ArrContract
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas

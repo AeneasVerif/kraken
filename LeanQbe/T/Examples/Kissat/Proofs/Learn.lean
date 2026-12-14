@@ -49,12 +49,11 @@ public theorem specs_sigs :
   decide
 
 public theorem specs_nodup :
-    (Spec.Learn.specs.map SpecEntry.name).Nodup :=
-  Spec.Learn.specs_nodup
+    (Spec.Learn.specs.map SpecEntry.name).Nodup := by
+  decide
 
 public theorem specs_noExit :
-    Spec.Learn.specs.all SpecEntry.noExit = true :=
-  Spec.Learn.specs_noExit
+    Spec.Learn.specs.all SpecEntry.noExit = true := rfl
 
 public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
@@ -65,8 +64,10 @@ public theorem cert : SegCert deps Src.Learn.fns Spec.Learn.specs := by
   intro Γ hDeps hOwn
   have hReduce : Γ.Sat Spec.Reduce.specs := hDeps.left
   have hExt := hDeps.right
-  have hRed := Spec.Reduce.has_kissat_reduce hReduce
-  have hRedPurge := Spec.Reduce.has_kissat_reduce_purge hReduce
+  have hRed : Γ.Has "kissat_reduce" Spec.Reduce.reduceSpec :=
+    SpecTable.has_at hReduce 3 rfl Spec.Reduce.reduceSpec_xfree
+  have hRedPurge : Γ.Has "kissat_reduce_purge" Spec.Reduce.reducePurgeSpec :=
+    SpecTable.has_at hReduce 4 rfl (by xfree)
   have hBt : Γ.Has "kissat_backtrack_after_conflict" backtrackAfterConflictSpec :=
     SpecTable.has_at hExt 0 rfl backtrackAfterConflictSpec_xfree
   have hAsgn : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
@@ -79,8 +80,10 @@ public theorem cert : SegCert deps Src.Learn.fns Spec.Learn.specs := by
     SpecTable.has_at hExt 4 rfl unwatchLargeSpec_xfree
   have hAddCl : Γ.Has "kissat_new_clause" newClauseSpec :=
     SpecTable.has_at hExt 5 rfl newClauseSpec_xfree
-  have hDnl := has_kissat_determine_new_level hOwn
-  have hEsub := has_kissat_eagerly_subsume_last_learned hOwn
+  have hDnl : Γ.Has "kissat_determine_new_level" detNewLevelSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hEsub : Γ.Has "kissat_eagerly_subsume_last_learned" eagerSubsumeSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
   simp only [Src.Learn.fns, Spec.Learn.specs]
   refine ⟨?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_determine_new_level_wp Γ⟩

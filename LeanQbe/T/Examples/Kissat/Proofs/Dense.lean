@@ -96,9 +96,12 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
     SpecTable.has_at hExt 11 rfl flushBinaryWatchesSpec_xfree
   have hCollect : Γ.Has "kissat_sparse_collect" sparseCollectSpec :=
     SpecTable.has_at hExt 12 rfl sparseCollectSpec_xfree
-  have hOpts := Spec.Dense.has_kissat_enter_dense_mode_opts hOwn
-  have hLit := Spec.Dense.has_kissat_dense_propagate_literal hOwn
-  have hDenseProp := Spec.Dense.has_kissat_dense_propagate hOwn
+  have hOpts : Γ.Has "kissat_enter_dense_mode_opts" Spec.Dense.enterDenseModeOptsSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hLit : Γ.Has "kissat_dense_propagate_literal" Spec.Dense.densePropagateLiteralSpec :=
+    SpecTable.has_at hOwn 7 rfl (by xfree)
+  have hDenseProp : Γ.Has "kissat_dense_propagate" Spec.Dense.densePropagateSpec :=
+    SpecTable.has_at hOwn 8 rfl Spec.Dense.densePropagateSpec_xfree
   simp only [Src.Dense.fns, Spec.Dense.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_count_occurrences_wp Γ⟩

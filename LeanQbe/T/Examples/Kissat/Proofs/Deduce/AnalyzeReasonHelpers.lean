@@ -6,8 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Basic
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_reason
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_record_glue_used
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec

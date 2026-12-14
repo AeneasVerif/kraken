@@ -342,7 +342,7 @@ private theorem transRed_implies_with {Γ : Env}
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
   have ⟨F_cur, hspW⟩ := hsp
   have hcarve := probeMem_carve_sub transReductionArrs transReductionArrs_subset_probeArrs
-    transReductionArrs_nodup hp h ext vs (probeEmpFrame hp h ⋆ R) m (by rwa [sep_assoc] at hm)
+    (by decide) hp h ext vs (probeEmpFrame hp h ⋆ R) m (by rwa [sep_assoc] at hm)
   refine hTr (hp, tl, ()) m Q X ⟨h, F0, F_cur, ext, vs,
     ArrSet h (probeArrs.filter (· ∉ transReductionArrs)) vs ⋆ swpSchedRegion h ⋆
       probeEmpFrame hp h ⋆ R,
@@ -353,7 +353,7 @@ private theorem transRed_implies_with {Γ : Env}
   let vs'' := mergeArrVals transReductionArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
     have hm1 := probeMem_merge_sub transReductionArrs transReductionArrs_subset_probeArrs
-      transReductionArrs_nodup hp hfr'.hdr.cfg (Rest := probeEmpFrame hp h ⋆ R)
+      (by decide) hp hfr'.hdr.cfg (Rest := probeEmpFrame hp h ⋆ R)
       (by simpa only [sep_assoc] using hm')
     rw [← probeEmpFrame_ok hp h h' hfr'.hdr, sep_assoc]; exact hm1
   exact hQ r h' ext' vs'' m' hm6' hfr'.hdr.cfg
@@ -378,13 +378,16 @@ private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec
   , getWm := getWm_implies_probeWm (Spec.Tiers.has_kissat_get_watermark hTiers)
   , setWm := setWm_implies_probeWm (Spec.Tiers.has_kissat_set_watermark hTiers)
   , flushTrail := flushTrail_implies_with (Spec.PropSearch.has_kissat_flush_trail hPS)
-  , enterDense := enterDense_implies_call (Spec.Dense.has_kissat_enter_dense_mode hDense)
-  , enterDenseCong := enterDenseCong_implies_call
-      (Spec.Dense.has_kissat_enter_dense_mode_cong hDense)
-  , enterDenseEx := enterDenseEx_implies_call
-      (Spec.Dense.has_kissat_enter_dense_mode_extended hDense)
-  , resumeSparse := resumeSparse_implies_with (Spec.Dense.has_kissat_resume_sparse_nosort hDense)
-  , transRed := transRed_implies_with (Spec.Transitive.has_kissat_transitive_reduction hTrans)
+  , enterDense := enterDense_implies_call <|
+      SpecTable.has_at hDense 4 rfl (by xfree)
+  , enterDenseCong := enterDenseCong_implies_call <|
+      SpecTable.has_at hDense 3 rfl (by xfree)
+  , enterDenseEx := enterDenseEx_implies_call <|
+      SpecTable.has_at hDense 2 rfl Spec.Dense.enterDenseModeExtendedSpec_xfree
+  , resumeSparse := resumeSparse_implies_with <|
+      SpecTable.has_at hDense 5 rfl Spec.Dense.resumeSparseNosortSpec_xfree
+  , transRed := transRed_implies_with <|
+      SpecTable.has_at hTrans 3 rfl (by xfree)
   , nlogpown := Spec.Float64.has_kissat_nlogpown hF64
   , f64Mul := Spec.Float64.has_f64u_mul hF64
   , f64ToU64 := Spec.Float64.has_f64u_to_u64 hF64
