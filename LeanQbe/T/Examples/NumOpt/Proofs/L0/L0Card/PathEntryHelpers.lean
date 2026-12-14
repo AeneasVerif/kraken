@@ -472,9 +472,9 @@ public theorem array64_row_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
   have h2 : aBV.toNat * p + p ≤ ws.length := by
     rw [hlen, show aBV.toNat * p + p = (aBV.toNat + 1) * p from (Nat.succ_mul _ _).symm]
     exact Nat.mul_le_mul_right p ha
-  have hlt : aBV.toNat * p < 2 ^ 25 := by
+  have hlt : aBV.toNat * p < 2 ^ 29 := by
     unfold l0CardMaxP at hM hp
-    have := Nat.mul_le_mul (by omega : aBV.toNat ≤ 4096) hp; omega
+    have := Nat.mul_le_mul (by omega : aBV.toNat ≤ 16384) hp; omega
   have haddr : base + BitVec.ofNat 64 (8 * (aBV.toNat * p)) = base + aBV * pBV * 8#64 := by
     congr 1; apply BitVec.eq_of_toNat_eq
     unfold l0CardMaxP at hM hp
@@ -517,10 +517,10 @@ public theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 6
   have h3 : posBV.toNat * p + p ≤ ws.length := by
     rw [hlen, show posBV.toNat * p + p = (posBV.toNat + 1) * p from (Nat.succ_mul _ _).symm]
     exact Nat.mul_le_mul_right p hposM
-  have hlt : posBV.toNat * p < 2 ^ 25 := by
+  have hlt : posBV.toNat * p < 2 ^ 29 := by
     unfold l0CardMaxP at hM hp
-    have := Nat.mul_le_mul (by omega : posBV.toNat ≤ 4096) hp; omega
-  have hlt1 : (posBV.toNat - 1) * p < 2 ^ 25 := by
+    have := Nat.mul_le_mul (by omega : posBV.toNat ≤ 16384) hp; omega
+  have hlt1 : (posBV.toNat - 1) * p < 2 ^ 29 := by
     have := Nat.mul_le_mul_right p (Nat.sub_le posBV.toNat 1); omega
   have haddr_lo :
       base + BitVec.ofNat 64 (8 * ((posBV.toNat - 1) * p)) =
@@ -653,9 +653,9 @@ public theorem array64_take_adj_merge {base : BitVec 64} {ws : List (BitVec 64)}
     rw [hlen]; exact Nat.mul_le_mul_right p (by omega)
   have h2 : (idxBV.toNat - 1) * p + p = idxBV.toNat * p := by
     rw [← Nat.succ_mul, Nat.succ_eq_add_one, show idxBV.toNat - 1 + 1 = idxBV.toNat by omega]
-  have hlt1 : (idxBV.toNat - 1) * p < 2 ^ 25 := by
+  have hlt1 : (idxBV.toNat - 1) * p < 2 ^ 29 := by
     unfold l0CardMaxP at hQMax hpMax
-    have := Nat.mul_le_mul (by omega : idxBV.toNat - 1 ≤ 4096) hpMax; omega
+    have := Nat.mul_le_mul (by omega : idxBV.toNat - 1 ≤ 16384) hpMax; omega
   have haddr : base + BitVec.ofNat 64 (8 * ((idxBV.toNat - 1) * p)) =
       base + (idxBV - 1#64) * pBV * 8#64 := by
     congr 1; apply BitVec.eq_of_toNat_eq
@@ -999,8 +999,8 @@ public theorem l0_card_slab_offs_eq {workPtr nBV pBV slotsBV : BitVec 64}
   unfold bwenMaxDim at hnM; unfold l0CardMaxP at hpM hsM
   have hStrEq : ((pBV + 7) &&& ~~~7).toNat = bwenAlign8 pBV.toNat :=
     bwenAlign8_bv_eq pBV (by omega)
-  have hStrBnd : bwenAlign8 pBV.toNat ≤ 4104 := by unfold bwenAlign8; omega
-  have hsp : slotsBV.toNat * pBV.toNat ≤ 4096 * 4096 := Nat.mul_le_mul hsM hpM
+  have hStrBnd : bwenAlign8 pBV.toNat ≤ 16392 := by unfold bwenAlign8; omega
+  have hsp : slotsBV.toNat * pBV.toNat ≤ 16384 * 16384 := Nat.mul_le_mul hsM hpM
   have hS8 : (slotsBV * 8).toNat = slotsBV.toNat * 8 := by
     rw [BitVec.toNat_mul]; have h8 : (8 : BitVec 64).toNat = 8 := rfl
     rw [h8, Nat.mod_eq_of_lt (by omega)]
@@ -1022,9 +1022,9 @@ public theorem l0_card_slab_offs_eq {workPtr nBV pBV slotsBV : BitVec 64}
   have h104_bv : (104#64 : BitVec 64).toNat = 104 := rfl
   have h192_bv : (192#64 : BitVec 64).toNat = 192 := rfl
   have step : ∀ {x y : BitVec 64} {a b : Nat},
-      x.toNat = a → y.toNat = b → a + b < 2 ^ 30 → (x + y).toNat = a + b := by
+      x.toNat = a → y.toNat = b → a + b < 2 ^ 32 → (x + y).toNat = a + b := by
     intro x y a b hx hy h; rw [BitVec.toNat_add, hx, hy, Nat.mod_eq_of_lt (by omega)]
-  have mk : ∀ {x : BitVec 64} {a : Nat}, x.toNat = a → a < 2 ^ 30 →
+  have mk : ∀ {x : BitVec 64} {a : Nat}, x.toNat = a → a < 2 ^ 32 →
       workPtr + x = workPtr + BitVec.ofNat 64 a := by
     intro x a hx ha; congr 1; apply BitVec.eq_of_toNat_eq
     rw [hx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]

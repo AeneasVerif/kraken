@@ -64,7 +64,7 @@ private theorem array64_col_split_eq {pX : BitVec 64} {xWs : List (BitVec 64)}
     congr 1; apply BitVec.eq_of_toNat_eq
     unfold bwenMaxDim at hn; unfold l0CardMaxP at hp
     have hjn_lt : jBV.toNat * n < 2 ^ 35 := by
-      have : jBV.toNat * n ≤ 4096 * 1048576 := Nat.mul_le_mul (by omega) hn; omega
+      have : jBV.toNat * n ≤ 16384 * 1048576 := Nat.mul_le_mul (by omega) hn; omega
     simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hnEq]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     omega
@@ -137,10 +137,14 @@ private c0_subexpr! propNudgeCoordSub from propNudgeSub at
 private c0_subexpr! propPruneSub from propPhaseSub at
   [to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzF]
 
+private c0_subexpr! propLeafRefSub from propPhaseSub at
+  [to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzT,
+   to_group 1, entry, to_jnz 1, jnzT]
+
 private c0_subexpr! propCoordSub from propPhaseSub at
   [to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzT,
-   to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, entry, to_jnz 1, jnzT,
-   to_group 1]
+   to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, entry,
+   to_jnz 1, jnzT, to_group 1]
 
 private c0_subexpr! propCoordUpdSub from propCoordSub at
   [to_group 1, body 0, to_jnz 1, jnzF, to_group 1]
@@ -895,6 +899,107 @@ private theorem prop_prune_wp {Γ : Env} {Q : Post []} {X : XPost}
 
 /-! ## 6. Main Phase Loop (`prop_phase_wp`) & Entry (`bwen_l0_card_node_propose_wp`) -/
 
+private theorem prop_leaf_ref_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {probPtr lam0Ptr stPtr nBV pBV : BitVec 64} {Jref : Cont [i64, i64]}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
+    {lam0Ws bS tW rS : List (BitVec 64)} {curBs : List (BitVec 8)}
+    {st0 : BwenL0CardStateStruct} {R : Mem 64 → Prop} {mSw : Mem 64}
+    (hnBV : nBV = ps.n) (hpBV : pBV = ps.p)
+    (hVal : ValidatedProb ps pb P) (hL0Val : L0CardValidProb P lam0)
+    (hbSL : bS.length = P.p) (hrSL : rS.length = P.n)
+    (hmSw : PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bS tW rS R mSw)
+    (hAfter : ∀ (jR iR : BitVec 64) (rR : List (BitVec 64)) (mR : Mem 64),
+      rR.length = P.n →
+      PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bS tW rR R mR →
+      Jref (jR, iR, ()) mR) :
+    wp Γ Q X (propLeafRefSub probPtr stPtr nBV pBV (Jref, ())) mSw := by
+  subst hnBV hpBV
+  have hPn : ps.n.toNat = P.n := hVal.1
+  have hPp : ps.p.toNat = P.p := hVal.2.1
+  have hPnMax : P.n ≤ bwenMaxDim := P.hn.2
+  have hPpMax : P.p ≤ l0CardMaxP := hL0Val.2.2.1
+  have hXLen : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
+  have hYLen : pb.yWs.length = P.n := hVal.2.2.2.2.2.2.2.2.2.2.2.2.1
+  unfold propLeafRefSub
+  refine wp_loop_inv (ts := [i64])
+    (fun (iC, ()) mC =>
+      iC.toNat ≤ P.n ∧ ∃ rC : List (BitVec 64), rC.length = P.n ∧
+        PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bS tW rC R mC)
+    (fun (iC, ()) _ => P.n - iC.toNat)
+    (fun Jc hJc => by sym => fsteps; tactic => exact ⟨Nat.zero_le _, rS, hrSL, hmSw⟩)
+    (fun Jc (iC, ()) mC ⟨hiLe, rC, hrCL, hmC⟩ ihC => ?_)
+  unfold PropMem at hmC
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have hiLt : iC.toNat < P.n := by omega
+        have hi1 := bv64_add1_toNat iC (by unfold bwenMaxDim at hPnMax; omega)
+        rw [hi1]; omega
+    · tactic =>
+        have hiLt : iC.toNat < P.n := by omega
+        have hi1 := bv64_add1_toNat iC (by unfold bwenMaxDim at hPnMax; omega)
+        refine ⟨by rw [hi1]; omega, rC.set iC.toNat (pb.yWs[iC.toNat]'(by omega)),
+          by simp only [List.length_set]; exact hrCL, ?_⟩
+        unfold PropMem; framecalc
+    · ftactic =>
+        refine wp_loop_inv (ts := [i64, i64])
+          (fun (jR, _, ()) mR =>
+            jR.toNat ≤ P.p ∧ ∃ rR : List (BitVec 64), rR.length = P.n ∧
+              PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bS tW rR R mR)
+          (fun (jR, _, ()) _ => P.p - jR.toNat)
+          (fun Jr hJr => by sym => fsteps; tactic => exact ⟨Nat.zero_le _, rC, hrCL, hmC⟩)
+          (fun Jr (jR, iR, ()) mR ⟨hjLe, rR, hrRL, hmR⟩ ihR => ?_)
+        unfold PropMem at hmR
+        sym =>
+          fsteps_nogrp
+          · fstep
+            ftactic =>
+              have hjLt : jR.toNat < P.p := by omega
+              have hj1 := bv64_add1_toNat jR (by unfold l0CardMaxP at hPpMax; omega)
+              have hJcol : ∀ (iN : BitVec 64) (rN : List (BitVec 64)) (mN : Mem 64),
+                  rN.length = P.n →
+                  PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bS tW rN R mN →
+                  J (iN, ()) mN := fun iN rN mN hrNL hmN =>
+                hJ (iN, ()) mN (by
+                  sym =>
+                    fsteps_nogrp
+                    · tactic => rw [hj1]; omega
+                    · tactic => exact ⟨by rw [hj1]; omega, rN, hrNL, hmN⟩)
+              clear hJ
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hxColLen : ((pb.xWs.drop (jR.toNat * ps.n.toNat)).take ps.n.toNat).length =
+                        P.n := by rw [hPn]; exact col_take_len hXLen hjLt
+                    have hmSplit := (propMem_iff_colMem bS tW rR mR hVal hL0Val hjLt).mp hmR
+                    clear hmR
+                    refine wp_loop_inv (ts := [i64])
+                      (fun (iK, ()) mK =>
+                        iK.toNat ≤ P.n ∧ ∃ rK : List (BitVec 64), rK.length = P.n ∧
+                          PropColMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs jR bS tW rK R mK)
+                      (fun (iK, ()) _ => P.n - iK.toNat)
+                      (fun Jk hJk => by
+                        sym => fsteps; tactic => exact ⟨Nat.zero_le _, rR, hrRL, hmSplit⟩)
+                      (fun Jk (iK, ()) mK ⟨hiKLe, rK, hrKL, hmK⟩ ihK => ?_)
+                    unfold PropColMem at hmK
+                    sym =>
+                      fsteps_nogrp
+                      · tactic =>
+                          have hiKLt : iK.toNat < P.n := by omega
+                          have hiK1 := bv64_add1_toNat iK (by unfold bwenMaxDim at hPnMax; omega)
+                          rw [hiK1]; omega
+                      · tactic =>
+                          rename_i pk pk_h hpk hm'
+                          have hiKLt : iK.toNat < P.n := by omega
+                          have hiK1 := bv64_add1_toNat iK (by unfold bwenMaxDim at hPnMax; omega)
+                          exact ⟨by rw [hiK1]; omega, pk, by rw [hpk, hrKL],
+                            by unfold PropColMem; framecalc⟩
+                      · tactic =>
+                          exact hJcol iK rK mK hrKL
+                            ((propMem_iff_colMem bS tW rK mK hVal hL0Val hjLt).mpr hmK)
+                · tactic => exact hJcol iR rR mR hrRL hmR
+          · tactic => exact hAfter jR iR rR mR hrRL hmR
+
 private theorem prop_phase_wp {Γ : Env} {Q : Post []} {X : XPost}
     {probPtr lam0Ptr stPtr uBV nBV pBV kBV x1 x2 maxSw0BV nPhasesBV : BitVec 64}
     {tolBV : BitVec 64} {exactCard : Bool}
@@ -949,83 +1054,98 @@ private theorem prop_phase_wp {Γ : Env} {Q : Post []} {X : XPost}
             · rcases hinvSw with ⟨hswLe, bS, rS, hbSL, hrSL, hmSw⟩
               sym =>
                 fsteps_nogrp
-                · -- `sw < max_sw`: inner `j < p` loop `(j, i, max_delta)`
+                · -- `sw < max_sw`: optional leaf refresh (`if (u == 0)`), then inner `j < p` loop
+                  fstep
                   ftactic =>
                     have hswLt : swBV.toNat < maxSwBV.toNat := by omega
                     have hsw1 := bv64_add1_toNat swBV (by unfold l0CardMaxLeafIt at hMaxSwLe; omega)
-                    refine wp_loop_inv (ts := [i64, i64, f64])
-                      (fun (jBV, _, _, ()) mJ =>
-                        jBV.toNat ≤ P.p ∧
-                        ∃ (bJ rJ : List (BitVec 64)), bJ.length = P.p ∧ rJ.length = P.n ∧
-                          PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bJ tW rJ R mJ)
-                      (fun (jBV, _, _, ()) _ => P.p - jBV.toNat)
-                      (fun Jj hJj => ?_) (fun Jj (jBV, iJ, maxDBV, ()) mJ hinvJ ihJ => ?_)
-                    · sym => fsteps; tactic => exact ⟨Nat.zero_le _, bS, rS, hbSL, hrSL, hmSw⟩
-                    · rcases hinvJ with ⟨hjLe, bJ, rJ, hbJL, hrJL, hmJ⟩
-                      unfold PropMem at hmJ
-                      sym =>
-                        fsteps_nogrp
-                        · -- `j < p`: join for `bool active = ...`
-                          fstep
-                          ftactic =>
-                            have hjLt : jBV.toNat < P.p := by omega
-                            have hj1 := bv64_add1_toNat jBV (by unfold l0CardMaxP at hPpMax; omega)
-                            have hAfterActive : ∀ (act : BitVec 32), J (act, ()) mJ := by
-                              intro act; refine hJ (act, ()) mJ ?_; clear hJ
-                              sym =>
-                                fsteps_nogrp
-                                fstep
-                                ftactic =>
-                                  have hJiter : ∀ (iN mdN : BitVec 64) (bU rU : List (BitVec 64))
-                                    (mU : Mem 64),
-                                      bU.length = P.p → rU.length = P.n →
-                                      PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bU tW rU
-                                        R mU →
-                                      J (iN, mdN, ()) mU := by
-                                    intro iN mdN bU rU mU hbU hrU hmU
-                                    refine hJ (iN, mdN, ()) mU ?_; clear hJ
+                    have hAfterRef : ∀ (jR iR : BitVec 64) (rR : List (BitVec 64)) (mR : Mem 64),
+                        rR.length = P.n →
+                        PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bS tW rR R mR →
+                        J (jR, iR, ()) mR := by
+                      intro jR iR rR mR hrRL hmR
+                      refine hJ (jR, iR, ()) mR ?_; clear hJ
+                      refine wp_loop_inv (ts := [i64, i64, f64])
+                        (fun (jBV, _, _, ()) mJ =>
+                          jBV.toNat ≤ P.p ∧
+                          ∃ (bJ rJ : List (BitVec 64)), bJ.length = P.p ∧ rJ.length = P.n ∧
+                            PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bJ tW rJ R mJ)
+                        (fun (jBV, _, _, ()) _ => P.p - jBV.toNat)
+                        (fun Jj hJj => ?_) (fun Jj (jBV, iJ, maxDBV, ()) mJ hinvJ ihJ => ?_)
+                      · sym => fsteps; tactic => exact ⟨Nat.zero_le _, bS, rR, hbSL, hrRL, hmR⟩
+                      · rcases hinvJ with ⟨hjLe, bJ, rJ, hbJL, hrJL, hmJ⟩
+                        unfold PropMem at hmJ
+                        sym =>
+                          fsteps_nogrp
+                          · -- `j < p`: join for `bool active = ...`
+                            fstep
+                            ftactic =>
+                              have hjLt : jBV.toNat < P.p := by omega
+                              have hj1 :=
+                                bv64_add1_toNat jBV (by unfold l0CardMaxP at hPpMax; omega)
+                              have hAfterActive : ∀ (act : BitVec 32), J (act, ()) mJ := by
+                                intro act; refine hJ (act, ()) mJ ?_; clear hJ
+                                sym =>
+                                  fsteps_nogrp
+                                  fstep
+                                  ftactic =>
+                                    have hJiter : ∀ (iN mdN : BitVec 64) (bU rU : List (BitVec 64))
+                                      (mU : Mem 64),
+                                        bU.length = P.p → rU.length = P.n →
+                                        PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bU tW
+                                          rU R mU →
+                                        J (iN, mdN, ()) mU := by
+                                      intro iN mdN bU rU mU hbU hrU hmU
+                                      refine hJ (iN, mdN, ()) mU ?_; clear hJ
+                                      sym =>
+                                        fsteps_nogrp
+                                        · tactic => rw [hj1]; omega
+                                        · tactic =>
+                                            exact ⟨by rw [hj1]; omega, bU, rU, hbU, hrU, hmU⟩
+                                    have hKeepJ : J (iJ, maxDBV, ()) mJ :=
+                                      hJiter iJ maxDBV bJ rJ mJ hbJL hrJL hmJ
+                                    clear hJ
                                     sym =>
                                       fsteps_nogrp
-                                      · tactic => rw [hj1]; omega
-                                      · tactic => exact ⟨by rw [hj1]; omega, bU, rU, hbU, hrU, hmU⟩
-                                  have hKeepJ : J (iJ, maxDBV, ()) mJ :=
-                                    hJiter iJ maxDBV bJ rJ mJ hbJL hrJL hmJ
-                                  clear hJ
-                                  sym =>
-                                    fsteps_nogrp
-                                    · tactic =>
-                                        exact prop_coord_wp rfl rfl hVal hL0Val hlamLen hjLt hbJL
-                                          hrJL hmJ hJiter
-                                    · tactic => exact hKeepJ
-                            clear hJ
-                            sym =>
-                              fsteps_nogrp
-                              -- `phase != 0`: `s == FIXED1 || beta_cand[j] != 0.0`
-                              fstep
-                              ftactic =>
-                                have hAct2 : ∀ a2 : Bool, J (a2, ()) mJ := fun a2 =>
-                                  hJ (a2, ()) mJ (by sym => fsteps_nogrp)
-                                clear hJ
-                                sym => fsteps_nogrp
-                        · -- Exit `j < p` loop: `sw = sw + 1; if (max_delta < 1e-13) sw = max_sw;`
-                          fstep
-                          ftactic =>
-                            have hSwNext : ∀ swN : BitVec 64, swN.toNat ≤ maxSwBV.toNat →
-                                maxSwBV.toNat - swN.toNat < maxSwBV.toNat - swBV.toNat →
-                                J (swN, ()) mJ := by
-                              intro swN hle hlt
-                              refine hJ (swN, ()) mJ ?_; clear hJ
+                                      · tactic =>
+                                          exact prop_coord_wp rfl rfl hVal hL0Val hlamLen hjLt hbJL
+                                            hrJL hmJ hJiter
+                                      · tactic => exact hKeepJ
+                              clear hJ
                               sym =>
                                 fsteps_nogrp
-                                · tactic => exact hlt
-                                · tactic => exact ⟨hle, bJ, rJ, hbJL, hrJL, hmJ⟩
-                            clear hJ
-                            sym =>
-                              fsteps_nogrp
-                              · tactic => exact Nat.le_refl _
-                              · tactic => omega
-                              · tactic => rw [hsw1]; omega
-                              · tactic => rw [hsw1]; omega
+                                -- `phase != 0`: `s == FIXED1 || beta_cand[j] != 0.0`
+                                fstep
+                                ftactic =>
+                                  have hAct2 : ∀ a2 : Bool, J (a2, ()) mJ := fun a2 =>
+                                    hJ (a2, ()) mJ (by sym => fsteps_nogrp)
+                                  clear hJ
+                                  sym => fsteps_nogrp
+                          · -- Exit `j < p` loop: `sw = sw + 1; if (max_delta < 1e-13) sw = max_sw;`
+                            fstep
+                            ftactic =>
+                              have hSwNext : ∀ swN : BitVec 64, swN.toNat ≤ maxSwBV.toNat →
+                                  maxSwBV.toNat - swN.toNat < maxSwBV.toNat - swBV.toNat →
+                                  J (swN, ()) mJ := by
+                                intro swN hle hlt
+                                refine hJ (swN, ()) mJ ?_; clear hJ
+                                sym =>
+                                  fsteps_nogrp
+                                  · tactic => exact hlt
+                                  · tactic => exact ⟨hle, bJ, rJ, hbJL, hrJL, hmJ⟩
+                              clear hJ
+                              sym =>
+                                fsteps_nogrp
+                                · tactic => exact Nat.le_refl _
+                                · tactic => omega
+                                · tactic => rw [hsw1]; omega
+                                · tactic => rw [hsw1]; omega
+                    clear hJ
+                    sym =>
+                      fsteps_nogrp
+                      · tactic =>
+                          exact prop_leaf_ref_wp rfl rfl hVal hL0Val hbSL hrSL hmSw hAfterRef
+                      · tactic => exact hAfterRef jSw iSw rS mSw hrSL hmSw
                 · -- Exit `sw < max_sw` loop -> `prop_prune_wp`!
                   tactic =>
                     exact prop_prune_wp rfl rfl hVal hL0Val hassLen hbSL hrSL hmSw
@@ -1041,6 +1161,7 @@ private theorem prop_phase_wp {Γ : Env} {Q : Post []} {X : XPost}
         tactic =>
           exact prop_tail_wp rfl rfl hVal hL0Val hassLen hbPL htL hrPL hmP hQ
 
+set_option maxRecDepth 2000 in
 public theorem bwen_l0_card_node_propose_wp (Γ : Env) :
     ∀ xs m Q X, bwenL0CardNodeProposeSpec xs m Q X →
       Func.wp Γ bwen_l0_card_node_propose_body xs m Q X := by
@@ -1144,9 +1265,10 @@ public theorem bwen_l0_card_node_propose_wp (Γ : Env) :
                                     fsteps_nogrp
                                     · tactic => unfold l0CardMaxLeafIt; decide
                                     · tactic =>
-                                        have hle : ¬((4096 : BitVec 64).toNat < sw1.toNat) := by
-                                          assumption
-                                        have h4096 : (4096 : BitVec 64).toNat = 4096 := rfl
+                                        have hle : ¬((4294967296 : BitVec 64).toNat < sw1.toNat) :=
+                                          by assumption
+                                        have hmax : (4294967296 : BitVec 64).toNat = 4294967296 :=
+                                          rfl
                                         unfold l0CardMaxLeafIt; omega
                             clear hJ
                             sym => fsteps_nogrp

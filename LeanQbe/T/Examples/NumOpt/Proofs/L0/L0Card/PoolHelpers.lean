@@ -75,7 +75,7 @@ private theorem array64_row_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
   have haddr : base + BitVec.ofNat 64 (8 * (aBV.toNat * p)) = base + aBV * pBV * 8#64 := by
     congr 1; apply BitVec.eq_of_toNat_eq
     unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
-    have hlt : aBV.toNat * p < 2 ^ 20 := by
+    have hlt : aBV.toNat * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : aBV.toNat ≤ 64) hp; omega
     simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
@@ -85,7 +85,7 @@ private theorem array64_row_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
         base + BitVec.ofNat 64 (8 * (aBV.toNat * p + p)) := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
     unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
-    have hlt : aBV.toNat * p < 2 ^ 20 := by
+    have hlt : aBV.toNat * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : aBV.toNat ≤ 64) hp; omega
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
@@ -123,7 +123,7 @@ private theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 
         base + (posBV - 1#64) * pBV * 8#64 := by
     congr 1; apply BitVec.eq_of_toNat_eq
     unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
-    have hlt : (posBV.toNat - 1) * p < 2 ^ 20 := by
+    have hlt : (posBV.toNat - 1) * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hp; omega
     simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq, hpm1]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
@@ -133,9 +133,9 @@ private theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 
         base + posBV * pBV * 8#64 := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
     unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
-    have hlt1 : (posBV.toNat - 1) * p < 2 ^ 20 := by
+    have hlt1 : (posBV.toNat - 1) * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hp; omega
-    have hlt2 : posBV.toNat * p < 2 ^ 20 := by
+    have hlt2 : posBV.toNat * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : posBV.toNat ≤ 64) hp; omega
     simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
@@ -146,7 +146,7 @@ private theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 
         base + BitVec.ofNat 64 (8 * (posBV.toNat * p + p)) := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
     unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
-    have hlt : posBV.toNat * p < 2 ^ 20 := by
+    have hlt : posBV.toNat * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : posBV.toNat ≤ 64) hp; omega
     simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
@@ -973,7 +973,7 @@ private theorem pool_shift_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 st0.pPoolBeta + (posBV - 1#64) * pBV * 8#64 := by
                               congr 1; apply BitVec.eq_of_toNat_eq
                               unfold l0CardMaxM at hMM; unfold l0CardMaxP at hpM
-                              have hlt : (posBV.toNat - 1) * p < 2 ^ 20 := by
+                              have hlt : (posBV.toNat - 1) * p < 2 ^ 22 := by
                                 have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hpM
                                 dsimp only [p]; omega
                               have hpm1' : (posBV - 1#64).toNat = posBV.toNat - 1 := hpm1

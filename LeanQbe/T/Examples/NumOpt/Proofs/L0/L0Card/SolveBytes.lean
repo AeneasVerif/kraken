@@ -1186,7 +1186,7 @@ private theorem solve_post_slab_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       unfold l0CardMaxP at hpM; omega
     · simp only [↓reduceIte] at hcwsShape
       unfold l0CardMaxP at hpM; unfold l0CardMaxM at hMM
-      have hmul : warmCntBV.toNat * pBV.toNat ≤ 64 * 4096 := Nat.mul_le_mul (by omega) hpM
+      have hmul : warmCntBV.toNat * pBV.toNat ≤ 64 * 16384 := Nat.mul_le_mul (by omega) hpM
       omega
   let lam0Ws := (cws.drop 4).take p
   let warmBetaWs := cws.drop (5 + p)
@@ -1503,7 +1503,7 @@ private theorem solve_after_work_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     have h2 := congrArg BitVec.toNat hclEq
                     unfold l0CardMaxP at hpM; unfold l0CardMaxM at hMM
                     have hmul : (cws.getD (4 + pBV.toNat) 0#64).toNat * pBV.toNat ≤
-                        64 * 4096 := Nat.mul_le_mul (by omega) hpM
+                        64 * 16384 := Nat.mul_le_mul (by omega) hpM
                     simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat] at h2
                     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
                       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),

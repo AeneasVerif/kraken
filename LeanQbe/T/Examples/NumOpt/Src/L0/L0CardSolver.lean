@@ -22,7 +22,7 @@ zero `*Lemmas*` imports).
 Header digests:
 - `iv64.h@4a867aa4ae84`
 - `bwen_checker.h@f8fd47e4c7d2`
-- `bwen_l0_card_solver.h@1efd83872b1e`
+- `bwen_l0_card_solver.h@b7df59e8f6f4`
 -/
 
 set_option autoImplicit false

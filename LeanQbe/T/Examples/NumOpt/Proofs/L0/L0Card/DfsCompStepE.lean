@@ -54,7 +54,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 private theorem dfs_comp_push_finish {P : UnifiedProb} {lam0 : RVec P.p}
     {flags tol : BitVec 64} {st0 stA : BwenL0CardStateStruct} {sbA : L0CardBufs}
     {aOrig : Fin P.p → NodeState} {spCur bestJ : BitVec 64}
-    {ca cb : List (BitVec 8)} {va vb : BitVec 8} {sa sb : NodeState}
+    {ca cb : List (BitVec 8)} {va vb : BitVec 8} {sa sb : NodeState} {budgetCap : Nat}
     (hPpMax : P.p ≤ l0CardMaxP)
     (hStrBv : ((BitVec.ofNat 64 P.p + 7#64) &&& ~~~7#64).toNat = bwenAlign8 P.p)
     (hWfA : L0CardBufsWf P.n P.p 1 sbA)
@@ -77,7 +77,7 @@ private theorem dfs_comp_push_finish {P : UnifiedProb} {lam0 : RVec P.p}
     (hBudg : stA.nodesExplored.toNat +
       cardStackPotential st0.cardK.toNat
         (aOrig :: decodeStack P.p (bwenAlign8 P.p) sbA.stackBs spCur.toNat) ≤
-      cardTreeBound P.p st0.cardK.toNat + 1)
+      budgetCap + 1)
     (hMinOpen : DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbA
       (decodeAssign P.p sbA.curAssignBs ::
         decodeStack P.p (bwenAlign8 P.p) sbA.stackBs spCur.toNat))
@@ -96,7 +96,7 @@ private theorem dfs_comp_push_finish {P : UnifiedProb} {lam0 : RVec P.p}
     StackDepthInv (decodeStackSlot P.p stride sbs') (spCur + 2#64).toNat ∧
     stA.nodesExplored.toNat +
       cardStackPotential st0.cardK.toNat (decodeStack P.p stride sbs' (spCur + 2#64).toNat) ≤
-      cardTreeBound P.p st0.cardK.toNat ∧
+      budgetCap ∧
     DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbNext
       (decodeStack P.p stride sbNext.stackBs (spCur + 2#64).toNat) ∧
     UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -167,6 +167,7 @@ private theorem dfs_comp_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
     {lam0Ws : List (BitVec 64)} {st0 stA : BwenL0CardStateStruct}
     {sbA : L0CardBufs} {aOrig : Fin P.p → NodeState} {R : Mem 64 → Prop} {mA : Mem 64}
+    {budgetCap : Nat}
     (hVal : ValidatedProb ps pb P) (hL0Val : L0CardValidProb P lam0)
     (hpBV : pBV = ps.p) (hStrDef : strideBV = (ps.p + 7#64) &&& ~~~7#64)
     (hCapDef : stackCap = ps.p + 2#64)
@@ -177,7 +178,7 @@ private theorem dfs_comp_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       stA.nodesExplored.toNat +
         cardStackPotential st0.cardK.toNat
           (decodeStack P.p (bwenAlign8 P.p) sbA.stackBs spCur.toNat) ≤
-        cardTreeBound P.p st0.cardK.toNat ∧
+        budgetCap ∧
       DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbA
         (decodeStack P.p (bwenAlign8 P.p) sbA.stackBs spCur.toNat) ∧
       UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -195,7 +196,7 @@ private theorem dfs_comp_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       stA.nodesExplored.toNat +
         cardStackPotential st0.cardK.toNat
           (aOrig :: decodeStack P.p (bwenAlign8 P.p) sbA.stackBs spCur.toNat) ≤
-        cardTreeBound P.p st0.cardK.toNat + 1 ∧
+        budgetCap + 1 ∧
       DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbA
         (decodeAssign P.p sbA.curAssignBs ::
           decodeStack P.p (bwenAlign8 P.p) sbA.stackBs spCur.toNat) ∧
@@ -213,7 +214,7 @@ private theorem dfs_comp_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       stA.nodesExplored.toNat +
         cardStackPotential st0.cardK.toNat
           (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) ≤
-        cardTreeBound P.p st0.cardK.toNat →
+        budgetCap →
       DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbN'
         (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) →
       UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -242,7 +243,7 @@ private theorem dfs_comp_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           StackDepthInv (decodeStackSlot P.p stride sbN'.stackBs) spN.toNat →
           stA.nodesExplored.toNat +
             cardStackPotential st0.cardK.toNat (decodeStack P.p stride sbN'.stackBs spN.toNat) ≤
-            cardTreeBound P.p st0.cardK.toNat →
+            budgetCap →
           DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbN'
             (decodeStack P.p stride sbN'.stackBs spN.toNat) →
           UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -468,6 +469,7 @@ private theorem dfs_comp_stepE_leaf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
     {lam0Ws : List (BitVec 64)} {st0 stA : BwenL0CardStateStruct}
     {sbA : L0CardBufs} {aOrig : Fin P.p → NodeState} {R : Mem 64 → Prop} {mA : Mem 64}
+    {budgetCap : Nat}
     (hVal : ValidatedProb ps pb P) (hL0Val : L0CardValidProb P lam0)
     (hpBV : pBV = ps.p) (hStrDef : strideBV = (ps.p + 7#64) &&& ~~~7#64)
     (hCapDef : stackCap = ps.p + 2#64) (hPrF : pruned = false)
@@ -478,7 +480,7 @@ private theorem dfs_comp_stepE_leaf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hBudg : stA.nodesExplored.toNat +
       cardStackPotential st0.cardK.toNat
         (aOrig :: decodeStack P.p (bwenAlign8 P.p) sbA.stackBs sp1.toNat) ≤
-      cardTreeBound P.p st0.cardK.toNat + 1)
+      budgetCap + 1)
     (hWfA : L0CardBufsWf P.n P.p 1 sbA) (hPtA : L0CardPtEq stA st0)
     (hMinOpen : DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbA
       (decodeAssign P.p sbA.curAssignBs ::
@@ -498,7 +500,7 @@ private theorem dfs_comp_stepE_leaf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         stA.nodesExplored.toNat +
           cardStackPotential st0.cardK.toNat
             (decodeStack P.p (bwenAlign8 P.p) sbO.stackBs spO.toNat) ≤
-          cardTreeBound P.p st0.cardK.toNat ∧
+          budgetCap ∧
         DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbO
           (decodeStack P.p (bwenAlign8 P.p) sbO.stackBs spO.toNat) ∧
         UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -535,7 +537,7 @@ private theorem dfs_comp_stepE_leaf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             stA.nodesExplored.toNat +
               cardStackPotential st0.cardK.toNat
                 (decodeStack P.p stride sbO.stackBs spO.toNat) ≤
-              cardTreeBound P.p st0.cardK.toNat ∧
+              budgetCap ∧
             DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbO
               (decodeStack P.p stride sbO.stackBs spO.toNat) ∧
             UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -674,7 +676,7 @@ private theorem dfs_comp_stepE_leaf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hBudgN : stA.nodesExplored.toNat +
                       cardStackPotential st0.cardK.toNat
                         (decodeStack P.p stride sbs' (sp1 + 1#64).toNat) ≤
-                      cardTreeBound P.p st0.cardK.toNat := by
+                      budgetCap := by
                     rw [hDec1]
                     have hpot := cardStackPotential_repush_leaf_le st0.cardK.toNat
                       huOrig hkOrig huLeaf (decodeStack P.p stride sbA.stackBs sp1.toNat)
@@ -707,6 +709,7 @@ public theorem dfs_comp_stepE_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
     {lam0Ws : List (BitVec 64)} {st0 stA : BwenL0CardStateStruct}
     {sbA : L0CardBufs} {aOrig : Fin P.p → NodeState} {R : Mem 64 → Prop} {mA : Mem 64}
+    {budgetCap : Nat}
     (hVal : ValidatedProb ps pb P) (hL0Val : L0CardValidProb P lam0)
     (hpBV : pBV = ps.p) (hkBV : kBV = st0.cardK)
     (hStrDef : strideBV = (ps.p + 7#64) &&& ~~~7#64)
@@ -719,7 +722,7 @@ public theorem dfs_comp_stepE_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       stA.nodesExplored.toNat +
         cardStackPotential st0.cardK.toNat
           (decodeStack P.p (bwenAlign8 P.p) sbA.stackBs sp1.toNat) ≤
-        cardTreeBound P.p st0.cardK.toNat ∧
+        budgetCap ∧
       DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbA
         (decodeStack P.p (bwenAlign8 P.p) sbA.stackBs sp1.toNat) ∧
       UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -735,7 +738,7 @@ public theorem dfs_comp_stepE_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       stA.nodesExplored.toNat +
         cardStackPotential st0.cardK.toNat
           (aOrig :: decodeStack P.p (bwenAlign8 P.p) sbA.stackBs sp1.toNat) ≤
-        cardTreeBound P.p st0.cardK.toNat + 1 ∧
+        budgetCap + 1 ∧
       DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbA
         (decodeAssign P.p sbA.curAssignBs ::
           decodeStack P.p (bwenAlign8 P.p) sbA.stackBs sp1.toNat) ∧
@@ -753,7 +756,7 @@ public theorem dfs_comp_stepE_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       stA.nodesExplored.toNat +
         cardStackPotential st0.cardK.toNat
           (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) ≤
-        cardTreeBound P.p st0.cardK.toNat →
+        budgetCap →
       DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbN'
         (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) →
       UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -783,7 +786,7 @@ public theorem dfs_comp_stepE_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           StackDepthInv (decodeStackSlot P.p stride sbN'.stackBs) spN.toNat →
           stA.nodesExplored.toNat +
             cardStackPotential st0.cardK.toNat (decodeStack P.p stride sbN'.stackBs spN.toNat) ≤
-            cardTreeBound P.p st0.cardK.toNat →
+            budgetCap →
           DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbN'
             (decodeStack P.p stride sbN'.stackBs spN.toNat) →
           UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -980,7 +983,7 @@ public theorem dfs_comp_stepE_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hBudgPr : stA.nodesExplored.toNat +
                       cardStackPotential st0.cardK.toNat
                         (decodeStack P.p stride sbA.stackBs sp1.toNat) ≤
-                      cardTreeBound P.p st0.cardK.toNat := by
+                      budgetCap := by
                     have hpot := cardStackPotential_prune_le st0.cardK.toNat aOrig
                       (decodeStack P.p stride sbA.stackBs sp1.toNat)
                     dsimp only [stride] at hpot ⊢; omega
@@ -993,7 +996,7 @@ public theorem dfs_comp_stepE_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         stA.nodesExplored.toNat +
                           cardStackPotential st0.cardK.toNat
                             (decodeStack P.p stride sbO.stackBs spO.toNat) ≤
-                          cardTreeBound P.p st0.cardK.toNat ∧
+                          budgetCap ∧
                         DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stA sbO
                           (decodeStack P.p stride sbO.stackBs spO.toNat) ∧
                         UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1

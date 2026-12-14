@@ -43,14 +43,14 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 
 /-! ## 1. Constants, `ℓ₀`-Card / Top-`M` / Path Semantics on `UnifiedProb` -/
 
-def l0CardMaxP : Nat := 4096
+def l0CardMaxP : Nat := 16384
 def l0CardMaxM : Nat := 64
 def l0CardCfgHdrBytes : Nat := 32
 def l0CardDefNodes : Nat := 65536
 def l0CardDefLeafIt : Nat := 256
-def l0CardMaxLeafIt : Nat := 4096
+def l0CardMaxLeafIt : Nat := 4294967296
 
-/-- Valid `ℓ₀`-BWEN problem predicate on `UnifiedProb` (`ng = 0`, all blocks `.bwen`, `p ≤ 4096`,
+/-- Valid `ℓ₀`-BWEN problem predicate on `UnifiedProb` (`ng = 0`, all blocks `.bwen`, `p ≤ 16384`,
 `0 ∈ [lo, hi]`, `lam0 ≥ 0`; allows `lam0 = 0` pure Best Subset Selection!). -/
 def L0CardValidProb (P : UnifiedProb) (lam0 : RVec P.p) : Prop :=
   P.ng = 0 ∧ (∀ g : Fin P.effNg, P.gKind g = .bwen) ∧ P.p ≤ l0CardMaxP ∧

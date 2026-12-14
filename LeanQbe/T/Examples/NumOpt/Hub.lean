@@ -158,6 +158,8 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafDualComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafDualMathComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafNudgeMath
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafPoolComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafPrimalKComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafPrimalKMath
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafProposeComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafProposeCoordComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafProposeTailComp
@@ -166,6 +168,15 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.NodePropose
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.PathEntry
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.PathEntryHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.PoolHelpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedComplete
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedCoordMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedDualComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedDualMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedPolyKMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedProposeComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedRscMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedSpecs
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedTreeCoercive
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.SolveArenaComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.SolveArenaTailComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.SolveBytes
