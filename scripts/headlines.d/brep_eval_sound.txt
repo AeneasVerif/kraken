@@ -1,0 +1,16 @@
+# One per line: <module to import> <fully qualified constant>.
+# Certified v0.2 PHOAS Geometry Evaluator Soundness (BRep/Query/Proofs/EvalSound.lean,
+# 24/24 v0.1+v0.2 GExpr constructors incl. theSolve/forEachSolve, DecomposeSound,
+# ValidRangeBridge, and verified C0 ConstraintsSolveMath bridges; 31/31 #assert_std3, <= std3, 0 sorry).
+
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_sound_Wp
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_closed_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_param_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_param_rat_validAt
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_theSolve_decompose_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_forEachSolve_decompose_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_lineLineSolRat_thePoint2D_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_lineCircleSolRat_forEachPoint2D_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.eval_circleCircleSolRat_forEachPoint2D_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound LeanQbe.T.Examples.BRep.Query.Proofs.bracket_eval_validRange_open_0_20
