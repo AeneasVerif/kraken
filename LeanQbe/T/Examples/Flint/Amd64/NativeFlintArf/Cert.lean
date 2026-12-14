@@ -7,32 +7,15 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Flint.Build.Arf.Flat
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg00
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg01
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg02
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg03
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg04
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg05
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg06
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg07
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg08
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg09
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg10
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg11
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg12
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg13
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg14
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg15
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg16
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg17
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Seg18
+public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.SBatch00
+public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.SBatch01
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeFlintArf.Cert`)
 
 Assembles `flintArfX64Cert : LinkedCert x64Target ... flintArfMod [] [] 0 2048`
-over all `102` functions from `19` parallel `Seg*` shards via
+over all `102` functions from `19` slices (`2` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `7` chunk-aligned slices (`ds0..ds6`).
 -/
 

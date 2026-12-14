@@ -7,95 +7,21 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Flint.Build.Qqbar.Flat
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg00
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg01
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg02
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg03
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg04
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg05
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg06
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg07
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg08
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg09
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg10
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg11
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg12
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg13
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg14
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg15
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg16
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg17
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg18
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg19
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg20
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg21
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg22
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg23
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg24
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg25
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg26
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg27
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg28
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg29
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg30
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg31
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg32
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg33
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg34
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg35
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg36
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg37
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg38
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg39
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg40
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg41
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg42
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg43
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg44
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg45
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg46
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg47
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg48
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg49
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg50
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg51
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg52
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg53
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg54
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg55
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg56
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg57
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg58
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg59
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg60
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg61
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg62
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg63
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg64
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg65
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg66
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg67
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg68
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg69
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg70
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg71
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg72
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg73
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg74
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg75
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg76
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg77
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg78
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg79
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg80
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Seg81
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch00
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch01
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch02
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch03
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch04
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch05
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch06
+public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch07
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module AAPCS64 Arm64 `LinkedCert` (`NativeFlintQqbar.Cert`)
 
 Assembles `flintQqbarArm64Cert : LinkedCert armTarget ... flintQqbarMod [] [] 0 4096`
-over all `289` functions from `82` parallel `Seg*` shards via
+over all `289` functions from `82` slices (`8` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `16` chunk-aligned slices (`ds0..ds15`).
 -/
 

@@ -8,41 +8,11 @@ module
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Meta
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort0
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort1
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort2
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort3
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort4
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort5
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort6
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort7
 import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc0
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc1
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc2
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc3
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc4
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc5
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc6
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc7
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Meta
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort0
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort1
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort2
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort3
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort4
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort5
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort6
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sort7
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc0
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc1
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc2
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc3
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc4
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc5
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc6
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc7
 
 /-!
 # Pass-2 `Nat`-Literal Image Assembly (Amd64 `NativeFlintQqbar`)
@@ -53,9 +23,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
-
-x64_chain_sorted flintQqbarMetaSorted := flintQqbarMeta with
-  [sort0, sort1, sort2, sort3, sort4, sort5, sort6, sort7]
 
 x64_img_lit flintQqbarImg := flintQqbarMeta
   with

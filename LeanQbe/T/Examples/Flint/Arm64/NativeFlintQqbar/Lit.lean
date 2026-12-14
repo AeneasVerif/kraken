@@ -9,24 +9,10 @@ public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Meta
 import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc0
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc1
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc2
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc3
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc4
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc5
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc6
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc7
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Meta
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc0
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc1
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc2
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc3
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc4
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc5
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc6
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Enc7
 
 /-!
 # Pass-2 `ImageLit` Assembly (Arm64 `NativeFlintQqbar`)

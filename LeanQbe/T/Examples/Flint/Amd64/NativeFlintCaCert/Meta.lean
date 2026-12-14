@@ -7,15 +7,13 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Sk0
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Sk1
+import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Cert
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Sk0
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Sk1
+meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Cert
 
 /-!
-# Image Metadata & Label Table (Amd64 `NativeFlintCaCert`, `6` Shards)
+# Pass-1 Sketches & Global Image Metadata (Amd64 `NativeFlintCaCert`, `6` Shards)
 -/
 
 set_option autoImplicit false
@@ -24,7 +22,14 @@ namespace LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
+x64_sketch_shard sk0 := ds0
+x64_sketch_shard sk1 := ds1
+x64_sketch_shard sk2 := ds2
+x64_sketch_shard sk3 := ds3
+x64_sketch_shard sk4 := ds4
+x64_sketch_shard sk5 := ds5
+
 x64_img_meta flintCaCertMeta := [sk0, sk1, sk2, sk3, sk4, sk5]
-  exports ["flint_ca_cert_exec"] deferSorted
+  exports ["flint_ca_cert_exec"] (sortSlices := 6)
 
 end LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert

@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Cert
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Meta
 
 /-!
-# Pass-2 Encode Shard 0/2 (Arm64 `NativeFlintArf`)
+# Pass-2 Encode Shard 0/1 (Arm64 `NativeFlintArf`)
 -/
 
 set_option autoImplicit false
@@ -28,5 +28,8 @@ arm64_encode_shard enc0 := ds0 from flintArfMeta at 0
 arm64_encode_shard enc1 := ds1 from flintArfMeta at 1
 arm64_encode_shard enc2 := ds2 from flintArfMeta at 2
 arm64_encode_shard enc3 := ds3 from flintArfMeta at 3
+arm64_encode_shard enc4 := ds4 from flintArfMeta at 4
+arm64_encode_shard enc5 := ds5 from flintArfMeta at 5
+arm64_encode_shard enc6 := ds6 from flintArfMeta at 6
 
 end LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf

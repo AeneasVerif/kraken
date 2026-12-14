@@ -89,6 +89,20 @@ class TestGenNativeSharded(unittest.TestCase):
             "NativeFlintCaCert",
             "NativeFlintArf",
             "NativeFlintQqbar",
+        ):
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Arm64/{name}.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}/Bounds.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Arm64/{name}/Bounds.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}/SBatch00.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Arm64/{name}/SBatch00.lean", paths)
+            self.assertNotIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}/Seg00.lean", paths)
+            self.assertNotIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}/Sk0.lean", paths)
+            self.assertNotIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}/Sort0.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}/Cert.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Arm64/{name}/Cert.lean", paths)
+
+        for name in (
             "NativeFlintQqbarRoots",
             "NativeFlintCalcium",
         ):
@@ -215,16 +229,28 @@ class TestGenNativeSharded(unittest.TestCase):
         by_id = {t.id: t for t in targets}
 
         expected_sharding = {
-            "FlintCaCert": (6, 2, 2, 4, 2),
-            "FlintArf": (7, 2, 2, 4, 2),
-            "FlintQqbar": (16, 8, 8, 16, 8),
-            "FlintQqbarRoots": (16, 8, 8, 16, 8),
-            "FlintCalcium": (24, 12, 12, 24, 16),
+            "FlintCaCert": (6, 0, 1, 1, 0, 2, "live", True),
+            "FlintArf": (7, 0, 1, 1, 0, 2, "live", True),
+            "FlintQqbar": (16, 0, 1, 2, 0, 8, "live", True),
+            "FlintQqbarRoots": (16, 8, 8, 16, 8, 0, "precomputed", False),
+            "FlintCalcium": (24, 12, 12, 24, 16, 0, "precomputed", False),
         }
-        for tid, (n_img, sk, enc, chk, sort_sh) in expected_sharding.items():
+        for tid, (n_img, sk, enc, chk, sort_sh, n_sbatch, hmode, inl_sk) in expected_sharding.items():
             t = by_id[tid]
             self.assertEqual(len(t.image_groups), n_img, tid)
-            self.assertEqual((t.sk_files, t.enc_files, t.chk_files, t.x64_sort_shards), (sk, enc, chk, sort_sh), tid)
+            self.assertEqual(
+                (
+                    t.sk_files,
+                    t.enc_files,
+                    t.chk_files,
+                    t.x64_sort_shards,
+                    len(t.seg_batch_groups),
+                    t.hints_mode,
+                    t.inline_sk_into_meta,
+                ),
+                (sk, enc, chk, sort_sh, n_sbatch, hmode, inl_sk),
+                tid,
+            )
 
         # Verify heavy functions in FlintCalcium are isolated into 1-fn staged Seg* shards.
         calc = by_id["FlintCalcium"]
@@ -335,6 +361,94 @@ class TestGenNativeSharded(unittest.TestCase):
             self.assertNotIn("rcases hds", top_x64)
             cert_x64 = by_path["LeanQbe/T/Amd64/Examples/NativeInlineSort/Cert.lean"]
             self.assertNotIn("List.append_assoc", cert_x64)
+
+    def test_live_hints_coalesced_batches_and_inline_sk_modes(self) -> None:
+        weights = [60, 70, 240, 80, 175, 50, 50, 310]
+        with tempfile.TemporaryDirectory() as tmp:
+            mf = Path(tmp) / "coalesced.json"
+            mf.write_text(
+                json.dumps(
+                    {
+                        "kind": "dual_arch_native_sharded",
+                        "targets": [
+                            {
+                                "id": "CoalDemo",
+                                "enabled": True,
+                                "stem": "coalDemo",
+                                "build_ns": "LeanQbe.T.Examples.Flint.Build.CoalDemo",
+                                "native_name": "NativeCoalDemo",
+                                "src_mod": "LeanQbe.T.Examples.Flint.Src.Mag",
+                                "src_mod_sym": "flintMagMod",
+                                "unit_mod": "LeanQbe.T.Examples.Flint.Proofs.MagUnit",
+                                "unit_sym": "flintMagUnit",
+                                "fn_count": len(weights),
+                                "fn_weights": weights,
+                                "max_seg_dirs": 260,
+                                "heavy_fn_dirs": 200,
+                                "staged_fn_dirs": 170,
+                                "image_shards": 4,
+                                "multi_file_image": True,
+                                "hints_live": True,
+                                "legacy_hint_slices_arm64": [2],
+                                "seg_group_size": 3,
+                                "inline_sk_into_meta": True,
+                                "enc_files": 1,
+                                "chk_files": 2,
+                                "x64_sort_shards": 4,
+                                "x64_sort_files": 2,
+                                "exports": ["mag_cmp"],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            _, files = gns.build_plan(mf, Path(tmp))
+            by_path = dict(files)
+
+            # Bounds: Amd64 emits zero Hints literals; Arm64 emits only legacy slice 2.
+            x64_bounds = by_path["LeanQbe/T/Amd64/Examples/NativeCoalDemo/Bounds.lean"]
+            self.assertNotIn("allHints", x64_bounds)
+            self.assertNotIn("hints{idx}", x64_bounds)
+            arm_bounds = by_path["LeanQbe/T/Arm64/Examples/NativeCoalDemo/Bounds.lean"]
+            self.assertIn("meta import LeanQbe.T.Spill", arm_bounds)
+            self.assertIn("legacySlices", arm_bounds)
+
+            # SBatch* replaces Seg* and applies maxRecDepth only to staged slices.
+            self.assertIn("LeanQbe/T/Amd64/Examples/NativeCoalDemo/SBatch00.lean", by_path)
+            self.assertIn("LeanQbe/T/Amd64/Examples/NativeCoalDemo/SBatch01.lean", by_path)
+            self.assertNotIn("LeanQbe/T/Amd64/Examples/NativeCoalDemo/Seg00.lean", by_path)
+            x64_sb0 = by_path["LeanQbe/T/Amd64/Examples/NativeCoalDemo/SBatch00.lean"]
+            self.assertIn("meta import LeanQbe.T.MainHints", x64_sb0)
+            self.assertIn("(hints := live)", x64_sb0)
+            self.assertIn("set_option maxRecDepth 2048 in", x64_sb0)
+            arm_sbatches = (
+                by_path["LeanQbe/T/Arm64/Examples/NativeCoalDemo/SBatch00.lean"]
+                + by_path["LeanQbe/T/Arm64/Examples/NativeCoalDemo/SBatch01.lean"]
+            )
+            self.assertIn("(hints := hints2)", arm_sbatches)
+            self.assertIn("(hints := live)", arm_sbatches)
+
+            # inline_sk_into_meta retires Sk*, inlines sketches in Meta, moves abiClean to Chk*.
+            self.assertNotIn("LeanQbe/T/Amd64/Examples/NativeCoalDemo/Sk0.lean", by_path)
+            x64_meta = by_path["LeanQbe/T/Amd64/Examples/NativeCoalDemo/Meta.lean"]
+            self.assertIn("x64_sketch_shard sk0 := ds0", x64_meta)
+            x64_chk0 = by_path["LeanQbe/T/Amd64/Examples/NativeCoalDemo/Chk0.lean"]
+            self.assertIn("public theorem abiClean_ds0", x64_chk0)
+            self.assertIn("public theorem noBareRel_ds0", x64_chk0)
+            arm_chk0 = by_path["LeanQbe/T/Arm64/Examples/NativeCoalDemo/Chk0.lean"]
+            self.assertIn("public theorem noLitAddr_ds0", arm_chk0)
+
+            # x64_sort_files coalesces 4 sort shards into 2 Sort* files.
+            self.assertIn("LeanQbe/T/Amd64/Examples/NativeCoalDemo/Sort0.lean", by_path)
+            self.assertIn("LeanQbe/T/Amd64/Examples/NativeCoalDemo/Sort1.lean", by_path)
+            self.assertNotIn("LeanQbe/T/Amd64/Examples/NativeCoalDemo/Sort2.lean", by_path)
+            sort0 = by_path["LeanQbe/T/Amd64/Examples/NativeCoalDemo/Sort0.lean"]
+            self.assertIn("x64_sorted_shard sort0 := coalDemoMeta at 0 of 4", sort0)
+            self.assertIn("x64_sorted_shard sort1 := coalDemoMeta at 1 of 4", sort0)
+            lit = by_path["LeanQbe/T/Amd64/Examples/NativeCoalDemo/Lit.lean"]
+            self.assertIn("[sort0, sort1, sort2, sort3]", lit)
+            self.assertNotIn("Sort2", lit)
 
     def test_validation_rejects_bad_manifests_and_firewall_leaks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

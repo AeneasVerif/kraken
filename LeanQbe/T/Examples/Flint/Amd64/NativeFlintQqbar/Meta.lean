@@ -7,27 +7,13 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk0
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk1
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk2
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk3
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk4
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk5
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk6
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk7
+import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Cert
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk0
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk1
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk2
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk3
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk4
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk5
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk6
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk7
+meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Cert
 
 /-!
-# Image Metadata & Label Table (Amd64 `NativeFlintQqbar`, `16` Shards)
+# Pass-1 Sketches & Global Image Metadata (Amd64 `NativeFlintQqbar`, `16` Shards)
 -/
 
 set_option autoImplicit false
@@ -36,12 +22,29 @@ namespace LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
+x64_sketch_shard sk0 := ds0
+x64_sketch_shard sk1 := ds1
+x64_sketch_shard sk2 := ds2
+x64_sketch_shard sk3 := ds3
+x64_sketch_shard sk4 := ds4
+x64_sketch_shard sk5 := ds5
+x64_sketch_shard sk6 := ds6
+x64_sketch_shard sk7 := ds7
+x64_sketch_shard sk8 := ds8
+x64_sketch_shard sk9 := ds9
+x64_sketch_shard sk10 := ds10
+x64_sketch_shard sk11 := ds11
+x64_sketch_shard sk12 := ds12
+x64_sketch_shard sk13 := ds13
+x64_sketch_shard sk14 := ds14
+x64_sketch_shard sk15 := ds15
+
 x64_img_meta flintQqbarMeta :=
   [sk0, sk1, sk2, sk3, sk4, sk5, sk6, sk7, sk8, sk9, sk10, sk11, sk12, sk13, sk14, sk15]
   exports
     ["qqbar_add", "qqbar_sub", "qqbar_mul", "qqbar_div", "qqbar_pow_ui", "qqbar_abs",
       "qqbar_cmp_re", "qqbar_cmp_im", "qqbar_clamp_prec", "qqbar_u64_gcd", "qqbar_u64_isqrt",
       "qqbar_degree", "qqbar_is_rational", "qqbar_is_zero", "qqbar_is_one", "acb_is_finite",
-      "acb_is_zero", "acb_is_real"] deferSorted
+      "acb_is_zero", "acb_is_real"] (sortSlices := 16)
 
 end LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar
