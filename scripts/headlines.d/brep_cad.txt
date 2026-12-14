@@ -66,6 +66,12 @@ LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DProofs LeanQbe.T.Examples.BRep.Qu
 LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.validMap2DCertMod_ok
 LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertBridge LeanQbe.T.Examples.BRep.Query.Proofs.vm2d_cover_all_offgrid_validAt2D
 
+# Proof-Carrying RUR Root & D5 Number-Field Verifier (339-fn QbeUnit bridged to Flint.Proofs.RurCert)
+LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit LeanQbe.T.Examples.BRep.Query.Proofs.brepRurCheckSegCert
+LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit LeanQbe.T.Examples.BRep.Query.Proofs.brepRurCheckMod_ok
+LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit LeanQbe.T.Examples.BRep.Query.Proofs.brepRurCheckUnit
+LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit LeanQbe.T.Examples.BRep.Query.Proofs.brepRurCheckUnit_root_sound_rurCert
+
 # Closed dual-arch Amd64 + Arm64 byteSem realizations & lifted end-to-end soundness theorems
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.brepPureGprFullReal
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.brepPureGprFullReal
