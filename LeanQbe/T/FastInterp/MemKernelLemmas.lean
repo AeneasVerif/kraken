@@ -107,6 +107,54 @@ private theorem dite_some_eq {α β : Type} [DecidableEq α] (x : α) {c : α} {
   · rw [dite_eq_right_of_eq_false (eq_false hx)] at h; exact opt_none_ne_some h
 local macro "unp_g " x:ident h:ident : tactic =>
   `(tactic| (have hd := dite_some_eq $x $h; subst hd))
+local macro "unp_i " e:term " , " h:ident " , " hs:ident " , " p:term " , " w:term " => "
+    pat:rcasesPat " | " q:tactic : tactic =>
+  `(tactic| (
+    unp_slot $e as f_i at $h:ident
+    rcases $hs:ident : $e with _ | x <;> rw [$hs:ident] at $h:ident
+    · exact opt_none_ne_some $h:ident
+    by_cases hx : ($p : Instr → Prop) x; rotate_left
+    · have ho := opt_eq_some_isSome $h:ident; clear $h:ident $hs:ident
+      exfalso; cases x <;> first | exact hx $w | exact bool_false_ne_true ho
+    rcases hx with $pat; $q; unfold_op at $h:ident; clear f_i))
+private theorem nat_fit_k {base j r n k mSz : Nat} (hj : j + r = n) (hfit : base + n * k ≤ mSz) :
+    base + j * k + r * k ≤ mSz := by
+  rw [Nat.add_assoc, ← Nat.add_mul, hj]; exact hfit
+private theorem nat_j_lt_of_sum {j r n : Nat} (hj : j + (r + 1) = n) : j < n := by omega
+private theorem nat_j1_sum {j r n : Nat} (hj : j + (r + 1 + 1) = n) : j + 1 + (r + 1) = n := by
+  omega
+private theorem nat_add_lt_mem {off r k mSz : Nat} (h : off + (r + 1) * k ≤ mSz)
+    (d : Nat) (hd : d < k) : off + d < mSz := by
+  have : k ≤ (r + 1) * k := Nat.le_mul_of_pos_left k (Nat.succ_pos r); omega
+private theorem sc_usize_sub1 {rem : USize} {r : Nat} (h : rem.toNat = r + 1) :
+    (rem - 1).toNat = r := by
+  rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat]; omega),
+    usize_one_toNat, h]; exact Nat.add_sub_cancel r 1
+private theorem sc_usize_sub1_eq_zero {rem : USize} (h : rem.toNat = 1) : ((rem - 1) == 0) = true :=
+  beq_iff_eq.mpr (USize.toNat.inj (by rw [sc_usize_sub1 (r := 0) h]; rfl))
+private theorem usize_add_step_toNat {off kU : USize} {base j r n k mSz : Nat}
+    (hk : kU.toNat = k) (hoff : off.toNat = base + j * k) (hj : j + (r + 1) = n)
+    (hfit : base + n * k ≤ mSz) (hsz : mSz < USize.size) :
+    (off + kU).toNat = base + (j + 1) * k := by
+  have h1 : base + j * k + (r + 1) * k ≤ mSz := nat_fit_k hj hfit
+  have h2 : k ≤ (r + 1) * k := Nat.le_mul_of_pos_left k (Nat.succ_pos r)
+  have hsz2 : mSz < 2 ^ System.Platform.numBits := hsz
+  rw [USize.toNat_add, hoff, hk, Nat.mod_eq_of_lt (by omega), Nat.add_mul, Nat.one_mul,
+    Nat.add_assoc]
+private theorem usize_add4_lt {pa : USize} {mSz : Nat} (hpa : pa.toNat + 3 < mSz)
+    (hsz : mSz < USize.size) : (pa + 4).toNat = pa.toNat + 4 := by
+  have hsz2 : mSz < 2 ^ System.Platform.numBits := hsz
+  rw [USize.toNat_add, usize_four_toNat, Nat.mod_eq_of_lt (by omega)]
+private theorem sc_pc_add1 {P : Prog} {fn : FnInfo} {slice : Array Instr} {off : Nat} {pc : USize}
+    (hwf : Prog.wf P = true) (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
+      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hpc : pc.toNat = fn.entry.toNat + off) (hnext : off + 1 < slice.size) :
+    (pc + 1).toNat = fn.entry.toNat + (off + 1) := by
+  have hlt := (hcode (off + 1) hnext).1
+  rw [pc_add1_toNat hwf (by rw [hpc]; exact hlt), hpc, Nat.add_assoc]
+private theorem mem_not_in_w4 {pa off endU b : Nat}
+    (hd : pa + 4 ≤ off ∨ endU ≤ pa) (h1 : off + b < endU) :
+    ¬ (pa ≤ off + b ∧ off + b < pa + 4) := by omega
 private theorem inv_slots_agree_addr {ns : Nat} {w : MemWidth} {addr : MemAddrSpec}
     {wr : Array Bool} {hiA hiB : ByteArray} (hinv : memAddrInvariant addr wr ns = true)
     (hag : ∀ s : Slot, s.toNat < ns → wr.getD s.toNat false = false →
@@ -167,6 +215,72 @@ private structure IterPost (ns : Nat) (liveIn : Array (Array Bool)) (hdr exitOff
         (evalValSrcD valSrc hiStart)
         (by dsimp only [m1]; rw [storeWidthBA_size]; exact hfS)
         (by dsimp only [m1]; rw [storeWidthBA_size]; exact hmem0)
+private structure LoopData (P : Prog) (fn : FnInfo) (slice : Array Instr)
+    (desc : MemKernelDesc) (hiStart memStart : ByteArray)
+    (i0 dstIdx0 dstStart srcStart nU64 : UInt64) : Prop where
+  wf : Prog.wf P = true
+  code : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
+    P.code[fn.entry.toNat + k]? = slice[k]?
+  ns : fn.numSlots.toNat * 8 ≤ hiStart.size
+  hiS : hiStart.size < USize.size
+  memS : memStart.size < USize.size
+  dst0Eq : desc.sDstIdx? = none → dstIdx0 = i0
+  stepI : ∀ k, k < nU64.toNat →
+    stepMemIdx desc.idx32 (i0 + UInt64.ofNat k) = i0 + UInt64.ofNat (k + 1)
+  stepD : ∀ sO, desc.sDstIdx? = some sO → ∀ k, k < nU64.toNat →
+    stepMemIdx desc.idx32 (dstIdx0 + UInt64.ofNat k) = dstIdx0 + UInt64.ofNat (k + 1)
+  dElem : ∀ k, k < nU64.toNat →
+    evalAddrSlotD desc.width desc.dst hiStart
+        (memSub1 desc.dstIdxSub1 (dstIdx0 + UInt64.ofNat k)) =
+      dstStart + UInt64.ofNat (k * desc.width.bytes) ∧
+    (dstStart + UInt64.ofNat (k * desc.width.bytes)).toNat = dstStart.toNat + k * desc.width.bytes ∧
+    (dstStart + UInt64.ofNat (k * desc.width.bytes)).toUSize.toNat =
+      dstStart.toNat + k * desc.width.bytes ∧
+    dstStart.toNat + k * desc.width.bytes + desc.width.bytes ≤ memStart.size
+  sElem : ∀ src, MemOpHasSrc desc.op src → ∀ k, k < nU64.toNat →
+    evalAddrSlotD desc.width src hiStart (i0 + UInt64.ofNat k) =
+      srcStart + UInt64.ofNat (k * desc.width.bytes) ∧
+    (srcStart + UInt64.ofNat (k * desc.width.bytes)).toNat = srcStart.toNat + k * desc.width.bytes ∧
+    (srcStart + UInt64.ofNat (k * desc.width.bytes)).toUSize.toNat =
+      srcStart.toNat + k * desc.width.bytes ∧
+    srcStart.toNat + k * desc.width.bytes + desc.width.bytes ≤ memStart.size
+  fitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ memStart.size
+  fitS : ∀ src, MemOpHasSrc desc.op src →
+    srcStart.toNat + nU64.toNat * desc.width.bytes ≤ memStart.size
+private structure LoopPost (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
+    (desc : MemKernelDesc) (hiStart memStart : ByteArray)
+    (i0 dstIdx0 dstStart srcStart nU64 : UInt64) (hmemS : memStart.size < USize.size)
+    (fitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ memStart.size)
+    (fitS : ∀ src, MemOpHasSrc desc.op src →
+      srcStart.toNat + nU64.toNat * desc.width.bytes ≤ memStart.size)
+    (k rem : Nat) (hk : k + rem = nU64.toNat) (pc : USize) (hi mem : ByteArray)
+    (hmemSz : mem.size = memStart.size) : Prop where
+  res : ∃ (pcEnd : USize) (hiEnd memEnd : ByteArray),
+    pcEnd.toNat = fn.entry.toNat + desc.exitOff ∧ LocalSteps P pc hi mem pcEnd hiEnd memEnd ∧
+    hiEnd.size = hiStart.size ∧ memEnd.size = memStart.size ∧
+    getSlotD hiEnd desc.sIdx = i0 + UInt64.ofNat nU64.toNat ∧
+    (∀ sO, desc.sDstIdx? = some sO → getSlotD hiEnd sO = dstIdx0 + UInt64.ofNat nU64.toNat) ∧
+    (∀ sC cVal, desc.constFixup? = some (sC, cVal) → getSlotD hiEnd sC = cVal) ∧
+    (∀ s : Slot, s.toNat < fn.numSlots.toNat →
+      (liveIn.getD desc.exitOff #[]).getD s.toNat false = true → s ≠ desc.sIdx →
+      (∀ sO, desc.sDstIdx? = some sO → s ≠ sO) →
+      (∀ sC cVal, desc.constFixup? = some (sC, cVal) → s ≠ sC) →
+      getSlotD hiEnd s = getSlotD hiStart s) ∧
+    (∀ valSrc, desc.op = .memset valSrc →
+      memEnd = seqMemSetBA desc.width (evalValSrcD valSrc hiStart)
+        (dstStart.toNat + k * desc.width.bytes) rem mem (hmemSz.symm ▸ hmemS)
+        (by rw [hmemSz]; exact nat_fit_k hk fitD)) ∧
+    (∀ src (hOp : desc.op = .memcpy src),
+      memEnd = seqMemCpyBA desc.width (dstStart.toNat + k * desc.width.bytes)
+        (srcStart.toNat + k * desc.width.bytes) rem mem (hmemSz.symm ▸ hmemS)
+        (by rw [hmemSz]; exact nat_fit_k hk fitD)
+        (by rw [hmemSz]; exact nat_fit_k hk (fitS src (by rw [hOp]; rfl)))) ∧
+    (∀ src valSrc (hOp : desc.op = .copyFill src valSrc),
+      memEnd = seqMemCopyFillBA desc.width (evalValSrcD valSrc hiStart)
+        (dstStart.toNat + k * desc.width.bytes)
+        (srcStart.toNat + k * desc.width.bytes) rem mem (hmemSz.symm ▸ hmemS)
+        (by rw [hmemSz]; exact nat_fit_k hk fitD)
+        (by rw [hmemSz]; exact nat_fit_k hk (fitS src (by rw [hOp]; rfl))))
 private theorem iter_post_step {ns : Nat} {liveIn : Array (Array Bool)}
     {hdr bodyOff exitOff k : Nat} {sIdx : Slot} {lim : MemLim} {inclusive isRotated : Bool}
     {hCmp? : Option Slot} {stEnd : MemSymState} {desc : MemKernelDesc}
@@ -244,7 +358,7 @@ private theorem iter_post_step {ns : Nat} {liveIn : Array (Array Bool)}
     · exact absurd (UInt16.toNat.inj hi) hneI
     · exact absurd (UInt16.toNat.inj hvO) (hneO sO hO)
     · exact absurd (UInt16.toNat.inj hvC) (hneC sC cVal hC)
-    · rcases hlv with h1 | h2 <;> simp_all
+    · rcases hlv with h1 | h2; (· rw [hdH] at h1; cases h1); rw [hdE] at h2; cases h2
   · intro valSrc hOp
     rw [hOp] at heff; dsimp only [MemStoredEffect] at heff
     have hvEq : evalValSrcD valSrc hi0 = evalValSrcD valSrc hiStart := by
@@ -293,74 +407,6 @@ private theorem iter_post_step {ns : Nat} {liveIn : Array (Array Bool)}
           s2 (evalValSrcD valSrc hiStart) h2s' h2z := by
       rintro _ _ _ _ rfl rfl _ _ _ _ _ _ _ _; rfl
     exact ⟨hdUsz ▸ hfitM, hsUsz ▸ hfitS0, heff.trans (hcongrCF hdUsz hsUsz _ _ _ _ _ _ _ _)⟩
-private structure LoopData (P : Prog) (fn : FnInfo) (slice : Array Instr)
-    (desc : MemKernelDesc) (hiStart memStart : ByteArray)
-    (i0 dstIdx0 dstStart srcStart nU64 : UInt64) : Prop where
-  wf : Prog.wf P = true
-  code : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-    P.code[fn.entry.toNat + k]? = slice[k]?
-  ns : fn.numSlots.toNat * 8 ≤ hiStart.size
-  hiS : hiStart.size < USize.size
-  memS : memStart.size < USize.size
-  dst0Eq : desc.sDstIdx? = none → dstIdx0 = i0
-  stepI : ∀ k, k < nU64.toNat →
-    stepMemIdx desc.idx32 (i0 + UInt64.ofNat k) = i0 + UInt64.ofNat (k + 1)
-  stepD : ∀ sO, desc.sDstIdx? = some sO → ∀ k, k < nU64.toNat →
-    stepMemIdx desc.idx32 (dstIdx0 + UInt64.ofNat k) = dstIdx0 + UInt64.ofNat (k + 1)
-  dElem : ∀ k, k < nU64.toNat →
-    evalAddrSlotD desc.width desc.dst hiStart
-        (memSub1 desc.dstIdxSub1 (dstIdx0 + UInt64.ofNat k)) =
-      dstStart + UInt64.ofNat (k * desc.width.bytes) ∧
-    (dstStart + UInt64.ofNat (k * desc.width.bytes)).toNat = dstStart.toNat + k * desc.width.bytes ∧
-    (dstStart + UInt64.ofNat (k * desc.width.bytes)).toUSize.toNat =
-      dstStart.toNat + k * desc.width.bytes ∧
-    dstStart.toNat + k * desc.width.bytes + desc.width.bytes ≤ memStart.size
-  sElem : ∀ src, MemOpHasSrc desc.op src → ∀ k, k < nU64.toNat →
-    evalAddrSlotD desc.width src hiStart (i0 + UInt64.ofNat k) =
-      srcStart + UInt64.ofNat (k * desc.width.bytes) ∧
-    (srcStart + UInt64.ofNat (k * desc.width.bytes)).toNat = srcStart.toNat + k * desc.width.bytes ∧
-    (srcStart + UInt64.ofNat (k * desc.width.bytes)).toUSize.toNat =
-      srcStart.toNat + k * desc.width.bytes ∧
-    srcStart.toNat + k * desc.width.bytes + desc.width.bytes ≤ memStart.size
-  fitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ memStart.size
-  fitS : ∀ src, MemOpHasSrc desc.op src →
-    srcStart.toNat + nU64.toNat * desc.width.bytes ≤ memStart.size
-private structure LoopPost (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
-    (desc : MemKernelDesc) (hiStart memStart : ByteArray)
-    (i0 dstIdx0 dstStart srcStart nU64 : UInt64) (hmemS : memStart.size < USize.size)
-    (fitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ memStart.size)
-    (fitS : ∀ src, MemOpHasSrc desc.op src →
-      srcStart.toNat + nU64.toNat * desc.width.bytes ≤ memStart.size)
-    (k rem : Nat) (hk : k + rem = nU64.toNat) (pc : USize) (hi mem : ByteArray)
-    (hmemSz : mem.size = memStart.size) : Prop where
-  res : ∃ (pcEnd : USize) (hiEnd memEnd : ByteArray),
-    pcEnd.toNat = fn.entry.toNat + desc.exitOff ∧ LocalSteps P pc hi mem pcEnd hiEnd memEnd ∧
-    hiEnd.size = hiStart.size ∧ memEnd.size = memStart.size ∧
-    getSlotD hiEnd desc.sIdx = i0 + UInt64.ofNat nU64.toNat ∧
-    (∀ sO, desc.sDstIdx? = some sO → getSlotD hiEnd sO = dstIdx0 + UInt64.ofNat nU64.toNat) ∧
-    (∀ sC cVal, desc.constFixup? = some (sC, cVal) → getSlotD hiEnd sC = cVal) ∧
-    (∀ s : Slot, s.toNat < fn.numSlots.toNat →
-      (liveIn.getD desc.exitOff #[]).getD s.toNat false = true → s ≠ desc.sIdx →
-      (∀ sO, desc.sDstIdx? = some sO → s ≠ sO) →
-      (∀ sC cVal, desc.constFixup? = some (sC, cVal) → s ≠ sC) →
-      getSlotD hiEnd s = getSlotD hiStart s) ∧
-    (∀ valSrc, desc.op = .memset valSrc →
-      memEnd = seqMemSetBA desc.width (evalValSrcD valSrc hiStart)
-        (dstStart.toNat + k * desc.width.bytes) rem mem (hmemSz.symm ▸ hmemS)
-        (by rw [hmemSz]; have h := Nat.add_mul k rem desc.width.bytes; rw [hk] at h; omega)) ∧
-    (∀ src (hOp : desc.op = .memcpy src),
-      memEnd = seqMemCpyBA desc.width (dstStart.toNat + k * desc.width.bytes)
-        (srcStart.toNat + k * desc.width.bytes) rem mem (hmemSz.symm ▸ hmemS)
-        (by rw [hmemSz]; have h := Nat.add_mul k rem desc.width.bytes; rw [hk] at h; omega)
-        (by rw [hmemSz]; have := fitS src (by rw [hOp]; rfl)
-            have h := Nat.add_mul k rem desc.width.bytes; rw [hk] at h; omega)) ∧
-    (∀ src valSrc (hOp : desc.op = .copyFill src valSrc),
-      memEnd = seqMemCopyFillBA desc.width (evalValSrcD valSrc hiStart)
-        (dstStart.toNat + k * desc.width.bytes)
-        (srcStart.toNat + k * desc.width.bytes) rem mem (hmemSz.symm ▸ hmemS)
-        (by rw [hmemSz]; have h := Nat.add_mul k rem desc.width.bytes; rw [hk] at h; omega)
-        (by rw [hmemSz]; have := fitS src (by rw [hOp]; rfl)
-            have h := Nat.add_mul k rem desc.width.bytes; rw [hk] at h; omega))
 section LoopInd
 variable {P : Prog} {fn : FnInfo} {slice : Array Instr} {liveIn : Array (Array Bool)}
   {desc : MemKernelDesc} {hiStart memStart : ByteArray} {i0 dstIdx0 dstStart srcStart nU64 : UInt64}
@@ -913,32 +959,37 @@ private theorem sc4_indScatter4_loop {P : Prog} {fn : FnInfo}
         intro j hj srcOff rem hsOff hremN pcC hiC memC hhiC hmemC hpcC hIC hLC hSC hDC hVC hPrC
           hfitSC hckC
         have hbeqF : (rem == 0) = false := beq_false_of_ne fun h => by subst h; simp at hremN
-        have hmemCLt : memC.size < USize.size := by rw [hmemC]; exact hmem
+        have hmemCLt : memC.size < USize.size := hmemC ▸ hmem
         rw [memIndScatter4Check] at hckC; simp only [hbeqF, Bool.false_eq_true, ↓reduceDIte] at hckC
         split at hckC; rotate_left; cases hckC; rename_i hok
+        have hjLt : j < nU64.toNat := nat_j_lt_of_sum hj
+        have hsrc4 : srcOff.toNat + 3 < memC.size :=
+          nat_add_lt_mem (hremN ▸ hfitSC) 3 (by decide)
         have hsaEq : (getSlotD hi sSrc + (getSlotD hiC sIdx <<< 2)).toUSize = srcOff :=
-          USize.toNat.inj (by rw [hIC, hElemU j (by omega), hsOff])
+          USize.toNat.inj (by rw [hIC, hElemU j hjLt, hsOff])
         have hfitSA : (getSlotD hi sSrc + (getSlotD hiC sIdx <<< 2)).toUSize.toNat + 3 <
-            memC.size := by rw [hsaEq]; omega
+            memC.size := hsaEq.symm ▸ hsrc4
         have hkEq : ld4 memC (getSlotD hi sSrc + (getSlotD hiC sIdx <<< 2)).toUSize hfitSA hmemCLt =
-            ld4 memC srcOff (by omega) hmemCLt := ld4_off_congr hsaEq _ _
+            ld4 memC srcOff hsrc4 hmemCLt := ld4_off_congr hsaEq _ _
         have hpa := memScatterDstOk_fit hmem hok
         have hfitDA : (memScatterDstAddr (getSlotD hi sDst)
             (ld4 memC (getSlotD hi sSrc + (getSlotD hiC sIdx <<< 2)).toUSize hfitSA
-              hmemCLt)).toUSize.toNat + 3 < memC.size := by rw [hkEq, hpa.2]; omega
-        have hstepJ := (hstepI0 j (by omega)).2
-        have hadd1Eq := hadd1OfLt j (by omega)
+              hmemCLt)).toUSize.toNat + 3 < memC.size := by
+          have h0 : (memScatterDstAddr (getSlotD hi sDst)
+              (ld4 memC srcOff hsrc4 hmemCLt)).toUSize.toNat + 3 < memC.size := by
+            rw [hpa.2]; exact Nat.lt_of_lt_of_eq (Nat.lt_of_succ_le hpa.1) hmemC.symm
+          rwa [hkEq]
+        have hstepJ := (hstepI0 j hjLt).2
+        have hadd1Eq := hadd1OfLt j hjLt
         obtain ⟨pcN, hiN, hpcN, hst1, hszN, hIN, _, _, _, _, hFN, hPN⟩ :=
           hstep1 pcC hiC memC hhiC hmemCLt hpcC hLC hSC hDC hVC
             (by rw [hIC, hstepJ, hadd1Eq]) hfitSA hfitDA
         have hiEndJ : getSlotD hiC sIdx + 1 = iEnd := by
-          rw [hIC, hadd1Eq, show j + 1 = nU64.toNat by omega, hofNatEq, hiEndEq]
+          rw [hIC, hadd1Eq, hj, hofNatEq, hiEndEq]
         have hnlt : ¬ (getSlotD hiC sIdx + 1 < getSlotD hi sLim) := by
           rw [hiEndJ]; simpa [loopCond] using hcondF0
         simp only [hnlt, ↓reduceIte] at hpcN
-        have hrem1_0 : ((rem - 1) == 0) = true := beq_iff_eq.mpr (USize.toNat.inj (by
-          rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat]; omega),
-            usize_one_toNat, hremN]; rfl))
+        have hrem1_0 : ((rem - 1) == 0) = true := sc_usize_sub1_eq_zero hremN
         have hexecEq : memIndScatter4Exec mem.size.toUInt64 (getSlotD hi sDst) val0 srcOff rem memC
             hmemCLt (by rw [hmemC]) hfitSC =
             st4 memC (memScatterDstAddr (getSlotD hi sDst)
@@ -954,74 +1005,81 @@ private theorem sc4_indScatter4_loop {P : Prog} {fn : FnInfo}
         intro j hj srcOff rem hsOff hremN pcC hiC memC hhiC hmemC hpcC hIC hLC hSC hDC hVC hPrC
           hfitSC hckC
         have hbeqF : (rem == 0) = false := beq_false_of_ne fun h => by subst h; simp at hremN
-        have hmemCLt : memC.size < USize.size := by rw [hmemC]; exact hmem
+        have hmemCLt : memC.size < USize.size := hmemC ▸ hmem
         rw [memIndScatter4Check] at hckC; simp only [hbeqF, Bool.false_eq_true, ↓reduceDIte] at hckC
         split at hckC; rotate_left; cases hckC; rename_i hok
         split at hckC; rotate_left; cases hckC; rename_i hdisj
+        have hjLt : j < nU64.toNat := nat_j_lt_of_sum hj
+        have hsrc4 : srcOff.toNat + 3 < memC.size :=
+          nat_add_lt_mem (hremN ▸ hfitSC) 3 (by decide)
         have hsaEq : (getSlotD hi sSrc + (getSlotD hiC sIdx <<< 2)).toUSize = srcOff :=
-          USize.toNat.inj (by rw [hIC, hElemU j (by omega), hsOff])
+          USize.toNat.inj (by rw [hIC, hElemU j hjLt, hsOff])
         have hfitSA : (getSlotD hi sSrc + (getSlotD hiC sIdx <<< 2)).toUSize.toNat + 3 <
-            memC.size := by rw [hsaEq]; omega
+            memC.size := hsaEq.symm ▸ hsrc4
         have hkEq : ld4 memC (getSlotD hi sSrc + (getSlotD hiC sIdx <<< 2)).toUSize hfitSA hmemCLt =
-            ld4 memC srcOff (by omega) hmemCLt := ld4_off_congr hsaEq _ _
+            ld4 memC srcOff hsrc4 hmemCLt := ld4_off_congr hsaEq _ _
         have hpa := memScatterDstOk_fit hmem hok
         have hfitDA : (memScatterDstAddr (getSlotD hi sDst)
             (ld4 memC (getSlotD hi sSrc + (getSlotD hiC sIdx <<< 2)).toUSize hfitSA
-              hmemCLt)).toUSize.toNat + 3 < memC.size := by rw [hkEq, hpa.2]; omega
-        have hadd1Eq := hadd1OfLt j (by omega)
+              hmemCLt)).toUSize.toNat + 3 < memC.size := by
+          have h0 : (memScatterDstAddr (getSlotD hi sDst)
+              (ld4 memC srcOff hsrc4 hmemCLt)).toUSize.toNat + 3 < memC.size := by
+            rw [hpa.2]; exact Nat.lt_of_lt_of_eq (Nat.lt_of_succ_le hpa.1) hmemC.symm
+          rwa [hkEq]
+        have hadd1Eq := hadd1OfLt j hjLt
         obtain ⟨pcN, hiN, hpcN, hst1, hszN, hIN, hLN, hSN, hDN, hVN, _, hPN⟩ :=
           hstep1 pcC hiC memC hhiC hmemCLt hpcC hLC hSC hDC hVC
-            (by rw [hIC, (hstepI0 j (by omega)).2, hadd1Eq]) hfitSA hfitDA
+            (by rw [hIC, (hstepI0 j hjLt).2, hadd1Eq]) hfitSA hfitDA
         have hlt1 : getSlotD hiC sIdx + 1 < getSlotD hi sLim := by
-          rw [hIC, hadd1Eq]; simpa [loopCond] using hcondT0 j (by omega)
+          rw [hIC, hadd1Eq]; simpa [loopCond] using hcondT0 j (by have := hj; omega)
         simp only [hlt1, ↓reduceIte] at hpcN
-        let paU := (memScatterDstAddr (getSlotD hi sDst)
-          (ld4 memC srcOff (by omega) hmemCLt)).toUSize
-        have hpaFitC : paU.toNat + 3 < memC.size := by dsimp only [paU]; rw [hpa.2]; omega
+        let paU := (memScatterDstAddr (getSlotD hi sDst) (ld4 memC srcOff hsrc4 hmemCLt)).toUSize
+        have hpaFitC : paU.toNat + 3 < memC.size := by
+          dsimp only [paU]; rw [hpa.2]
+          exact Nat.lt_of_lt_of_eq (Nat.lt_of_succ_le hpa.1) hmemC.symm
         let memN := st4 memC paU val0 hpaFitC hmemCLt
         have hst1' : LocalSteps P pcC hiC memC pcN hiN memN := by
           rwa [st4_off_congr (by rw [hkEq]) hfitDA hpaFitC] at hst1
         have hmemNC : memN.size = memC.size := by
           unfold memN st4; exact ByteArray.size_usetUInt32LE ..
         have hmemN : memN.size = mem.size := hmemNC.trans hmemC
-        have hnextOff : (srcOff + 4).toNat = srcStart.toNat + (j + 1) * 4 := by
-          have hsz2 : mem.size < 2 ^ System.Platform.numBits := hmem
-          rw [USize.toNat_add, usize_four_toNat, Nat.mod_eq_of_lt (by omega), hsOff]; omega
-        have hsubN : (rem - 1).toNat = r' + 1 := by
-          rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat]; omega),
-            usize_one_toNat, hremN]; omega
-        have hpa4 : (paU + 4).toNat = paU.toNat + 4 := by
-          have hsz2 : mem.size < 2 ^ System.Platform.numBits := hmem
-          have : paU.toNat = (memScatterDstAddr (getSlotD hi sDst)
-            (ld4 memC srcOff (by omega) hmemCLt)).toNat := hpa.2
-          rw [USize.toNat_add, usize_four_toNat]; exact Nat.mod_eq_of_lt (by omega)
+        have hnextOff : (srcOff + 4).toNat = srcStart.toNat + (j + 1) * 4 :=
+          usize_add_step_toNat usize_four_toNat hsOff hj hfitS hmem
+        have hsubN : (rem - 1).toNat = r' + 1 := sc_usize_sub1 hremN
+        have hpa4 : (paU + 4).toNat = paU.toNat + 4 := usize_add4_lt hpaFitC hmemCLt
         have hdisjN : paU.toNat + 4 ≤ (srcOff + 4).toNat ∨ srcEndU.toNat ≤ paU.toNat := by
           change (decide (paU + 4 ≤ srcOff + 4) || decide (srcEndU ≤ paU)) = true at hdisj
           simp only [Bool.or_eq_true, decide_eq_true_eq, USize.le_iff_toNat_le] at hdisj
-          rcases hdisj with h | h <;> omega
+          rcases hdisj with h | h
+          · exact Or.inl (hpa4 ▸ h)
+          · exact Or.inr h
+        have hfitN_C : (srcOff + 4).toNat + (rem - 1).toNat * 4 ≤ memC.size := by
+          rw [hmemC, hnextOff, hsubN]; exact nat_fit_k (nat_j1_sum hj) hfitS
+        have hfitN_N : (srcOff + 4).toNat + (rem - 1).toNat * 4 ≤ memN.size :=
+          hmemNC.symm ▸ hfitN_C
         have hckN : memIndScatter4Check mem.size.toUInt64 (getSlotD hi sDst) (srcOff + 4) srcEndU
-            (rem - 1) memN (by rw [hmemN]; exact hmem) (by rw [hmemN, hnextOff, hsubN]; omega) =
-            true := by
-          rw [memIndScatter4Check_congr _ _ _ _ _ memN memC _ hmemCLt _
-            (by rw [hmemC, hnextOff, hsubN]; omega) fun b hb => by
+            (rem - 1) memN (hmemN ▸ hmem) hfitN_N = true := by
+          rw [memIndScatter4Check_congr _ _ _ _ _ memN memC _ hmemCLt _ hfitN_C fun b hb => by
               have hpaW4 : paU.toNat + MemWidth.w4.bytes ≤ memC.size := Nat.succ_le_of_lt hpaFitC
+              have hbEnd : (srcOff + 4).toNat + b < srcEndU.toNat := by
+                rw [hnextOff, hendNat]; rw [hsubN] at hb
+                exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb _)
+                  (nat_fit_k (nat_j1_sum hj) (Nat.le_refl _))
               have hjLt : (srcOff + 4).toNat + b <
                   (storeWidthBA .w4 memC paU val0 hpaW4 hmemCLt).size := by
-                rw [storeWidthBA_size]; omega
+                rw [storeWidthBA_size, hmemC]; exact Nat.lt_of_lt_of_le hbEnd (hendNat ▸ hfitS)
               change (storeWidthBA .w4 memC paU val0 hpaW4 hmemCLt)[(srcOff + 4).toNat + b]'hjLt = _
               rw [storeWidthBA_getElem]
-              exact ite_eq_right (by simp only [MemWidth.bytes]; omega)]
+              exact ite_eq_right (mem_not_in_w4 hdisjN hbEnd)]
           exact hckC
         obtain ⟨pcE, hiE, hpcE, hst2, hszE, hIE, hFE, hPE⟩ :=
-          ih (j + 1) (by omega) (srcOff + 4) (rem - 1) hnextOff hsubN pcN hiN memN hszN hmemN hpcN
-            (by rw [hIN, hIC, hadd1Eq]) hLN hSN hDN hVN
-            (fun s hs hlv hI hF => (hPN s hs hlv hI hF).trans (hPrC s hs hlv hI hF))
-            (by rw [hmemN, hnextOff, hsubN]; omega) hckN
+          ih (j + 1) (nat_j1_sum hj) (srcOff + 4) (rem - 1) hnextOff hsubN pcN hiN memN hszN hmemN
+            hpcN (by rw [hIN, hIC, hadd1Eq]) hLN hSN hDN hVN
+            (fun s hs hlv hI hF => (hPN s hs hlv hI hF).trans (hPrC s hs hlv hI hF)) hfitN_N hckN
         have hexecStep : memIndScatter4Exec mem.size.toUInt64 (getSlotD hi sDst) val0 srcOff rem
             memC hmemCLt (by rw [hmemC]) hfitSC =
             memIndScatter4Exec mem.size.toUInt64 (getSlotD hi sDst) val0 (srcOff + 4) (rem - 1)
-              memN (by rw [hmemN]; exact hmem) (by rw [hmemN])
-              (by rw [hmemN, hnextOff, hsubN]; omega) := by
+              memN (hmemN ▸ hmem) (by rw [hmemN]) hfitN_N := by
           conv => lhs; rw [memIndScatter4Exec]
           simp only [hbeqF, Bool.false_eq_true, ↓reduceDIte, hok]; rfl
         rw [hexecStep]
@@ -1184,36 +1242,14 @@ private theorem checkMemIndScatter4At_sound {P : Prog} {fn : FnInfo} {slice : Ar
   split at hchk
   · rename_i dA hfA0; cases Option.some.inj hchk
     have ⟨hst4, hfA⟩ := ite_eq_some_elim hfA0; clear hfA0
-    unp_slot slice[hdr]? as FA0 at hfA
-    rcases hs0 : slice[hdr]? with _ | i0 <;> rw [hs0] at hfA; · exact opt_none_ne_some hfA
-    let P0 : Instr → Prop := fun x => ∃ tmp sSrc sIdx d0 m0, x = .ld4x tmp sSrc sIdx d0 m0
-    by_cases hi0 : P0 i0; rotate_left
-    · have hok := opt_eq_some_isSome hfA; clear hfA hs0
-      exfalso; cases i0 <;> first | exact hi0 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi0 with ⟨tmp, sSrc, sIdx, d0, m0, rfl⟩; clear P0
-    unp_g d0 hfA; unp_g m0 hfA; unfold_op at hfA; clear FA0
-    unp_slot slice[hdr + 1]? as FA1 at hfA
-    rcases hs1 : slice[hdr + 1]? with _ | i1 <;> rw [hs1] at hfA; · exact opt_none_ne_some hfA
-    let P1 : Instr → Prop := fun x => ∃ sVal sDst tmp1 d1, x = .st4x sVal sDst tmp1 d1
-    by_cases hi1 : P1 i1; rotate_left
-    · have hok := opt_eq_some_isSome hfA; clear hfA hs1
-      exfalso; cases i1 <;> first | exact hi1 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi1 with ⟨sVal, sDst, tmp1, d1, rfl⟩; clear P1; unp_g d1 hfA; unfold_op at hfA; clear FA1
-    unp_slot slice[hdr + 2]? as FA2 at hfA
-    rcases hs2 : slice[hdr + 2]? with _ | i2 <;> rw [hs2] at hfA; · exact opt_none_ne_some hfA
-    let P2 : Instr → Prop := fun x => ∃ d2 s2 imm2 maskIdx, x = .addI d2 s2 imm2 maskIdx
-    by_cases hi2 : P2 i2; rotate_left
-    · have hok := opt_eq_some_isSome hfA; clear hfA hs2
-      exfalso; cases i2 <;> first | exact hi2 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi2 with ⟨d2, s2, imm2, maskIdx, rfl⟩; clear P2
-    unp_g imm2 hfA; unfold_op at hfA; clear FA2
-    unp_slot slice[hdr + 3]? as FA3 at hfA
-    rcases hs3 : slice[hdr + 3]? with _ | i3 <;> rw [hs3] at hfA; · exact opt_none_ne_some hfA
-    let P3 : Instr → Prop := fun x => ∃ ix3 sLim backPc, x = .jult ix3 sLim backPc
-    by_cases hi3 : P3 i3; rotate_left
-    · have hok := opt_eq_some_isSome hfA; clear hfA hs3
-      exfalso; cases i3 <;> first | exact hi3 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi3 with ⟨i3, sLim, backPc, rfl⟩; clear P3; unfold_op at hfA; clear FA3
+    unp_i slice[hdr]? , hfA , hs0 , (fun x => ∃ a b c d e, x = .ld4x a b c d e) ,
+      ⟨_, _, _, _, _, rfl⟩ => ⟨tmp, sSrc, sIdx, d0, m0, rfl⟩ | (unp_g d0 hfA; unp_g m0 hfA)
+    unp_i slice[hdr + 1]? , hfA , hs1 , (fun x => ∃ a b c d, x = .st4x a b c d) ,
+      ⟨_, _, _, _, rfl⟩ => ⟨sVal, sDst, tmp1, d1, rfl⟩ | unp_g d1 hfA
+    unp_i slice[hdr + 2]? , hfA , hs2 , (fun x => ∃ a b c d, x = .addI a b c d) ,
+      ⟨_, _, _, _, rfl⟩ => ⟨d2, s2, imm2, maskIdx, rfl⟩ | unp_g imm2 hfA
+    unp_i slice[hdr + 3]? , hfA , hs3 , (fun x => ∃ a b c, x = .jult a b c) ,
+      ⟨_, _, _, rfl⟩ => ⟨i3, sLim, backPc, rfl⟩ | skip
     generalize hidxDef : (if maskIdx == 0xffffffff then some true
       else if maskIdx == 0xffffffffffffffff then some false else none) = idx32? at hfA
     cases hidx32 : idx32? with
@@ -1263,9 +1299,9 @@ private theorem checkMemIndScatter4At_sound {P : Prog} {fn : FnInfo} {slice : Ar
           rw [← getSlotD_eq (slotOk_of_lt hns1 hValLt) hhi1Lt,
             getSlotD_set_ne okT hhiCLt hTVal.symm, hVC sVal rfl]
         rw [hv1]; congr 1; exact st4_congr _ haEq1 _ hfitDA hmemCLt
-      have hpc2 : (pcC + 1 + 1).toNat = fn.entry.toNat + (hdr + 2) := by
-        have := (hcode (hdr + 2) (by omega)).1
-        rw [pc_add1_toNat hwf (by omega), hpc1]; omega
+      have hpc2 : (pcC + 1 + 1).toNat = fn.entry.toNat + (hdr + 2) :=
+        sc_pc_add1 hwf hcode hpc1
+          (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide : 2 ≤ 4) hdr) hst4)
       let memN := st4 memC (memScatterDstAddr (getSlotD hi sDst) k).toUSize (getSlotD hi sVal)
         hfitDA hmemCLt
       have hmemNLt : memN.size < USize.size := by
@@ -1290,59 +1326,21 @@ private theorem checkMemIndScatter4At_sound {P : Prog} {fn : FnInfo} {slice : Ar
         (fun _ _ h => by cases h),
         fun s _ hlv hI _ => hpres s hI (fun h => by subst h; rw [hTmpEx] at hlv; cases hlv)⟩
   · have ⟨hst7, hchkB⟩ := ite_eq_some_elim hchk; clear hchk
-    unp_slot slice[hdr]? as FB0 at hchkB
-    rcases hs0 : slice[hdr]? with _ | i0 <;> rw [hs0] at hchkB; · exact opt_none_ne_some hchkB
-    let P0 : Instr → Prop := fun x => ∃ tmp sSrc sIdx d0 m0, x = .ld4x tmp sSrc sIdx d0 m0
-    by_cases hi0 : P0 i0; rotate_left
-    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs0
-      exfalso; cases i0 <;> first | exact hi0 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi0 with ⟨tmp, sSrc, sIdx, d0, m0, rfl⟩; clear P0
-    unp_g d0 hchkB; unp_g m0 hchkB; unfold_op at hchkB; clear FB0
-    unp_slot slice[hdr + 1]? as FB1 at hchkB
-    rcases hs1 : slice[hdr + 1]? with _ | i1 <;> rw [hs1] at hchkB; · exact opt_none_ne_some hchkB
-    let P1 : Instr → Prop := fun x => ∃ t1d t1s amt1 m1, x = .shlI t1d t1s amt1 m1
-    by_cases hi1 : P1 i1; rotate_left
-    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs1
-      exfalso; cases i1 <;> first | exact hi1 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi1 with ⟨t1d, t1s, amt1, m1, rfl⟩; clear P1
-    unp_g amt1 hchkB; unp_g m1 hchkB; unfold_op at hchkB; clear FB1
-    unp_slot slice[hdr + 2]? as FB2 at hchkB
-    rcases hs2 : slice[hdr + 2]? with _ | i2 <;> rw [hs2] at hchkB; · exact opt_none_ne_some hchkB
-    let P2 : Instr → Prop := fun x => ∃ t2d a2 b2 m2, x = .addM t2d a2 b2 m2
-    by_cases hi2 : P2 i2; rotate_left
-    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs2
-      exfalso; cases i2 <;> first | exact hi2 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi2 with ⟨t2d, a2, b2, m2, rfl⟩; clear P2; unp_g m2 hchkB; unfold_op at hchkB; clear FB2
-    unp_slot slice[hdr + 3]? as FB3 at hchkB
-    rcases hs3 : slice[hdr + 3]? with _ | i3 <;> rw [hs3] at hchkB; · exact opt_none_ne_some hchkB
-    let P3 : Instr → Prop := fun x => ∃ sC cVal, x = .movI sC cVal
-    by_cases hi3 : P3 i3; rotate_left
-    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs3
-      exfalso; cases i3 <;> first | exact hi3 ⟨_, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi3 with ⟨sC, cVal, rfl⟩; clear P3; unfold_op at hchkB; clear FB3
-    unp_slot slice[hdr + 4]? as FB4 at hchkB
-    rcases hs4 : slice[hdr + 4]? with _ | i4 <;> rw [hs4] at hchkB; · exact opt_none_ne_some hchkB
-    let P4 : Instr → Prop := fun x => ∃ sC4 t4, x = .st4 sC4 t4
-    by_cases hi4 : P4 i4; rotate_left
-    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs4
-      exfalso; cases i4 <;> first | exact hi4 ⟨_, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi4 with ⟨sC4, t4, rfl⟩; clear P4; unfold_op at hchkB; clear FB4
-    unp_slot slice[hdr + 5]? as FB5 at hchkB
-    rcases hs5 : slice[hdr + 5]? with _ | i5 <;> rw [hs5] at hchkB; · exact opt_none_ne_some hchkB
-    let P5 : Instr → Prop := fun x => ∃ d5 s5 imm5 maskIdx, x = .addI d5 s5 imm5 maskIdx
-    by_cases hi5 : P5 i5; rotate_left
-    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs5
-      exfalso; cases i5 <;> first | exact hi5 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi5 with ⟨d5, s5, imm5, maskIdx, rfl⟩; clear P5
-    unp_g imm5 hchkB; unfold_op at hchkB; clear FB5
-    unp_slot slice[hdr + 6]? as FB6 at hchkB
-    rcases hs6 : slice[hdr + 6]? with _ | i6 <;> rw [hs6] at hchkB; · exact opt_none_ne_some hchkB
-    let P6 : Instr → Prop := fun x => ∃ ix6 sLim backPc, x = .jult ix6 sLim backPc
-    by_cases hi6 : P6 i6; rotate_left
-    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs6
-      exfalso; cases i6 <;> first | exact hi6 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
-    rcases hi6 with ⟨i6, sLim, backPc, rfl⟩; clear P6
-    unfold_op at hchkB; clear FB6; try dsimp only at hchkB
+    unp_i slice[hdr]? , hchkB , hs0 , (fun x => ∃ a b c d e, x = .ld4x a b c d e) ,
+      ⟨_, _, _, _, _, rfl⟩ => ⟨tmp, sSrc, sIdx, d0, m0, rfl⟩ | (unp_g d0 hchkB; unp_g m0 hchkB)
+    unp_i slice[hdr + 1]? , hchkB , hs1 , (fun x => ∃ a b c d, x = .shlI a b c d) ,
+      ⟨_, _, _, _, rfl⟩ => ⟨t1d, t1s, amt1, m1, rfl⟩ | (unp_g amt1 hchkB; unp_g m1 hchkB)
+    unp_i slice[hdr + 2]? , hchkB , hs2 , (fun x => ∃ a b c d, x = .addM a b c d) ,
+      ⟨_, _, _, _, rfl⟩ => ⟨t2d, a2, b2, m2, rfl⟩ | unp_g m2 hchkB
+    unp_i slice[hdr + 3]? , hchkB , hs3 , (fun x => ∃ a b, x = .movI a b) ,
+      ⟨_, _, rfl⟩ => ⟨sC, cVal, rfl⟩ | skip
+    unp_i slice[hdr + 4]? , hchkB , hs4 , (fun x => ∃ a b, x = .st4 a b) ,
+      ⟨_, _, rfl⟩ => ⟨sC4, t4, rfl⟩ | skip
+    unp_i slice[hdr + 5]? , hchkB , hs5 , (fun x => ∃ a b c d, x = .addI a b c d) ,
+      ⟨_, _, _, _, rfl⟩ => ⟨d5, s5, imm5, maskIdx, rfl⟩ | unp_g imm5 hchkB
+    unp_i slice[hdr + 6]? , hchkB , hs6 , (fun x => ∃ a b c, x = .jult a b c) ,
+      ⟨_, _, _, rfl⟩ => ⟨i6, sLim, backPc, rfl⟩ | skip
+    try dsimp only at hchkB
     generalize hidxDef : (if maskIdx == 0xffffffff then some true
       else if maskIdx == 0xffffffffffffffff then some false else none) = idx32? at hchkB
     generalize hdstDef : (if a2 == tmp && b2 != tmp then some b2
@@ -1544,45 +1542,17 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
   generalize hhdr : desc.headerOff = hdr at hchk hpc
   unfold_op at hchk; dsimp only at hchk
   have ⟨hst5, hchkC⟩ := ite_eq_some_elim hchk; clear hchk
-  unp_slot slice[hdr]? as FC0 at hchkC
-  rcases hs0 : slice[hdr]? with _ | i0 <;> rw [hs0] at hchkC; · exact opt_none_ne_some hchkC
-  let P0 : Instr → Prop := fun x => ∃ t sIdx amt0 mask0, x = .shlI t sIdx amt0 mask0
-  by_cases hi0 : P0 i0; rotate_left
-  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs0
-    exfalso; cases i0 <;> first | exact hi0 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-  rcases hi0 with ⟨t, sIdx, a0, m0, rfl⟩; clear P0
-  unp_g a0 hchkC; unp_g m0 hchkC; unfold_op at hchkC; clear FC0
-  unp_slot slice[hdr + 1]? as FC1 at hchkC
-  rcases hs1 : slice[hdr + 1]? with _ | i1 <;> rw [hs1] at hchkC; · exact opt_none_ne_some hchkC
-  let P1 : Instr → Prop := fun x => ∃ b sSrc t1 disp1 m1, x = .ld1x b sSrc t1 disp1 m1
-  by_cases hi1 : P1 i1; rotate_left
-  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs1
-    exfalso; cases i1 <;> first | exact hi1 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-  rcases hi1 with ⟨b, sSrc, t1, d1, m1, rfl⟩; clear P1
-  unp_g d1 hchkC; unp_g m1 hchkC; unfold_op at hchkC; clear FC1
-  unp_slot slice[hdr + 2]? as FC2 at hchkC
-  rcases hs2 : slice[hdr + 2]? with _ | i2 <;> rw [hs2] at hchkC; · exact opt_none_ne_some hchkC
-  let P2 : Instr → Prop := fun x => ∃ b1 imm2 skipPc, x = .jeqI b1 imm2 skipPc
-  by_cases hi2 : P2 i2; rotate_left
-  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs2
-    exfalso; cases i2 <;> first | exact hi2 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
-  rcases hi2 with ⟨b1, imm2, skipPc, rfl⟩; clear P2; unp_g imm2 hchkC; unfold_op at hchkC; clear FC2
-  unp_slot slice[hdr + 3]? as FC3 at hchkC
-  rcases hs3 : slice[hdr + 3]? with _ | i3 <;> rw [hs3] at hchkC; · exact opt_none_ne_some hchkC
-  let P3 : Instr → Prop := fun x => ∃ b2 sDst sIdx1 disp3, x = .st1x b2 sDst sIdx1 disp3
-  by_cases hi3 : P3 i3; rotate_left
-  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs3
-    exfalso; cases i3 <;> first | exact hi3 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
-  rcases hi3 with ⟨b2, sDst, sIdx1, d3, rfl⟩; clear P3
-  unp_g d3 hchkC; unfold_op at hchkC; clear FC3
-  unp_slot slice[hdr + 4]? as FC4 at hchkC
-  rcases hs4 : slice[hdr + 4]? with _ | i4 <;> rw [hs4] at hchkC; · exact opt_none_ne_some hchkC
-  let P4 : Instr → Prop := fun x => ∃ sIdx2 sLim backPc, x = .incjlt sIdx2 sLim backPc
-  by_cases hi4 : P4 i4; rotate_left
-  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs4
-    exfalso; cases i4 <;> first | exact hi4 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
-  rcases hi4 with ⟨sIdx2, sLim, backPc, rfl⟩; clear P4
-  unfold_op at hchkC; clear FC4; try dsimp only at hchkC
+  unp_i slice[hdr]? , hchkC , hs0 , (fun x => ∃ a b c d, x = .shlI a b c d) ,
+    ⟨_, _, _, _, rfl⟩ => ⟨t, sIdx, a0, m0, rfl⟩ | (unp_g a0 hchkC; unp_g m0 hchkC)
+  unp_i slice[hdr + 1]? , hchkC , hs1 , (fun x => ∃ a b c d e, x = .ld1x a b c d e) ,
+    ⟨_, _, _, _, _, rfl⟩ => ⟨b, sSrc, t1, d1, m1, rfl⟩ | (unp_g d1 hchkC; unp_g m1 hchkC)
+  unp_i slice[hdr + 2]? , hchkC , hs2 , (fun x => ∃ a b c, x = .jeqI a b c) ,
+    ⟨_, _, _, rfl⟩ => ⟨b1, imm2, skipPc, rfl⟩ | unp_g imm2 hchkC
+  unp_i slice[hdr + 3]? , hchkC , hs3 , (fun x => ∃ a b c d, x = .st1x a b c d) ,
+    ⟨_, _, _, _, rfl⟩ => ⟨b2, sDst, sIdx1, d3, rfl⟩ | unp_g d3 hchkC
+  unp_i slice[hdr + 4]? , hchkC , hs4 , (fun x => ∃ a b c, x = .incjlt a b c) ,
+    ⟨_, _, _, rfl⟩ => ⟨sIdx2, sLim, backPc, rfl⟩ | skip
+  try dsimp only at hchkC
   have ⟨hc, hdescEq⟩ := ite_eq_some_elim hchkC; clear hchkC
   replace hdescEq := Option.some.inj hdescEq
   simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
@@ -1662,8 +1632,11 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
       (hLC : getSlotD hiC sLim = getSlotD hi sLim)
       (hSC : getSlotD hiC sSrc = getSlotD hi sSrc)
       (hDC : getSlotD hiC sDst = getSlotD hi sDst),
-      have hfitDC : dstOff.toNat < memC.size := by rw [hmemC, hdOff]; omega
-      have hfitSC : srcOff.toNat < memC.size := by rw [hmemC, hsOff]; omega
+      have hfitDC : dstOff.toNat < memC.size :=
+        hmemC.symm ▸ hdOff.symm ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj dstStart.toNat) hfitD
+      have hfitSC : srcOff.toNat < memC.size := by
+        rw [hmemC, hsOff]; exact Nat.lt_of_lt_of_le
+          (Nat.add_lt_add_left (Nat.mul_lt_mul_of_pos_right hj (by decide)) srcStart.toNat) hfitS
       let bv := memC.uget srcOff hfitSC
       let memN := if bv == 0 then memC else memC.uset dstOff bv hfitDC
       ∃ pcN hiN,
@@ -1678,8 +1651,11 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
     have hhiCLt : hiC.size < USize.size := hhiC ▸ hhi
     have hmemCLt : memC.size < USize.size := hmemC ▸ hmem
     have hnsC : fn.numSlots.toNat * 8 ≤ hiC.size := hhiC ▸ hns
-    have hfitDC : dstOff.toNat < memC.size := by rw [hmemC, hdOff]; omega
-    have hfitSC : srcOff.toNat < memC.size := by rw [hmemC, hsOff]; omega
+    have hfitDC : dstOff.toNat < memC.size :=
+      hmemC.symm ▸ hdOff.symm ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj dstStart.toNat) hfitD
+    have hfitSC : srcOff.toNat < memC.size := by
+      rw [hmemC, hsOff]; exact Nat.lt_of_lt_of_le
+        (Nat.add_lt_add_left (Nat.mul_lt_mul_of_pos_right hj (by decide)) srcStart.toNat) hfitS
     obtain ⟨hlt0, hcd0⟩ := code_at_pc hcode hpcC hs0
     have okTC := slotOk_of_lt hnsC hTLt; have okIC := slotOk_of_lt hnsC hIdxLt
     have st0 : LocalSteps P pcC hiC memC (pcC + 1)
@@ -1687,8 +1663,8 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
       refine .one hlt0 hmemCLt hhiCLt hcd0 rfl ⟨okTC, okIC⟩ ?_
       dsimp only [vmStep0, VM.stepSafeAux]
       rw [← getSlotD_eq okIC hhiCLt, show (1 : UInt8).toUInt64 = 1 from rfl, u64_and_all1]
-    have hpc1 : (pcC + 1).toNat = fn.entry.toNat + (hdr + 1) := by
-      have := (hcode (hdr + 1) (by omega)).1; rw [pc_add1_toNat hwf (by omega), hpcC]; omega
+    have hpc1 := sc_pc_add1 hwf hcode hpcC
+      (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide : 1 ≤ 5) hdr) hst5)
     obtain ⟨hi1, hhi1Def⟩ : ∃ x, x = Frame.set hiC t (getSlotD hiC sIdx <<< 1) okTC hhiCLt :=
       ⟨_, rfl⟩
     rw [← hhi1Def] at st0
@@ -1717,8 +1693,8 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
       refine .one hlt1 hmemCLt hhi1Lt hcd1 rfl
         ⟨okB1, okSrc1, okT1, fun _ _ _ => by rw [haS1]; exact hfitSC⟩ ?_
       dsimp only [vmStep0, VM.stepSafeAux]; rw [hmask1]
-    have hpc2 : (pcC + 1 + 1).toNat = fn.entry.toNat + (hdr + 2) := by
-      have := (hcode (hdr + 2) (by omega)).1; rw [pc_add1_toNat hwf (by omega), hpc1]; omega
+    have hpc2 := sc_pc_add1 hwf hcode hpc1
+      (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide : 2 ≤ 5) hdr) hst5)
     obtain ⟨hi2, hhi2Def⟩ :
         ∃ x, x = Frame.set hi1 b (memC.uget srcOff hfitSC).toUInt64 okB1 hhi1Lt := ⟨_, rfl⟩
     rw [← hhi2Def] at st1
@@ -1751,11 +1727,11 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
            else memC.uset dstOff (memC.uget srcOff hfitSC) hfitDC) := by
       by_cases hbz : (memC.uget srcOff hfitSC == 0) = true
       · simp only [hbz, ↓reduceIte] at st2 ⊢
-        exact ⟨skipPc.toUSize, by rw [UInt32.toNat_toUSize]; omega, (st0.trans st1).trans st2⟩
+        exact ⟨skipPc.toUSize, UInt32.toNat_toUSize skipPc ▸ hSkip, (st0.trans st1).trans st2⟩
       · have hbzF : (memC.uget srcOff hfitSC == 0) = false := Bool.eq_false_iff.mpr hbz
         simp only [hbzF, Bool.false_eq_true, ↓reduceIte] at st2 ⊢
-        have hpc3 : (pcC + 1 + 1 + 1).toNat = fn.entry.toNat + (hdr + 3) := by
-          have := (hcode (hdr + 3) (by omega)).1; rw [pc_add1_toNat hwf (by omega), hpc2]; omega
+        have hpc3 := sc_pc_add1 hwf hcode hpc2
+          (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide : 3 ≤ 5) hdr) hst5)
         obtain ⟨hlt3, hcd3⟩ := code_at_pc hcode hpc3 hs3
         have okDst2 := slotOk_of_lt hns2 hDstLt; have okIdx2 := slotOk_of_lt hns2 hIdxLt
         have haD2 : (Frame.get hi2 sDst okDst2 hhi2Lt + Frame.get hi2 sIdx okIdx2 hhi2Lt +
@@ -1777,8 +1753,8 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
               memC.uset o1 v p1 = memC.uset o2 v p2 := by
             intro _ _ ho _ _ _; subst ho; rfl
           exact this _ _ haD2 _ hfitDC _
-        have hpc4 : (pcC + 1 + 1 + 1 + 1).toNat = fn.entry.toNat + (hdr + 4) := by
-          have := (hcode (hdr + 4) (by omega)).1; rw [pc_add1_toNat hwf (by omega), hpc3]; omega
+        have hpc4 := sc_pc_add1 hwf hcode hpc3
+          (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide : 4 ≤ 5) hdr) hst5)
         exact ⟨pcC + 1 + 1 + 1 + 1, hpc4, ((st0.trans st1).trans st2).trans st3⟩
     obtain ⟨pc4, hpc4, stTo4⟩ := hAt4
     let memN := if memC.uget srcOff hfitSC == 0 then memC
@@ -1795,8 +1771,7 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
       dsimp only [vmStep0, VM.stepSafeAux]
       rw [Frame.get_set_other hi2 sIdx sLim _ hILim okI2 okL2 hhi2Lt,
         ← getSlotD_eq okI2 hhi2Lt, ← getSlotD_eq okL2 hhi2Lt, h2I, h2L]
-    have hpc5 : (pc4 + 1).toNat = fn.entry.toNat + (hdr + 5) := by
-      have := (hcode (hdr + 5) hst5).1; rw [pc_add1_toNat hwf (by omega), hpc4]; omega
+    have hpc5 := sc_pc_add1 hwf hcode hpc4 hst5
     obtain ⟨hi3, hhi3Def⟩ :
         ∃ x, x = Frame.set hi2 sIdx (getSlotD hiC sIdx + 1) okI2 hhi2Lt := ⟨_, rfl⟩
     rw [← hhi3Def] at st4I
@@ -1833,20 +1808,21 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
       intro j hj dstOff srcOff rem hdOff hsOff hremN pcC hiC memC hhiC hmemC hpcC
         hIC hLC hSC hDC hPrC hfitDC hfitSC
       have hbeqF : (rem == 0) = false := beq_false_of_ne fun h => by subst h; simp at hremN
-      have hadd1Eq := hadd1OfLt j (by omega)
+      have hjLt : j < nU64.toNat := nat_j_lt_of_sum hj
+      have hadd1Eq := hadd1OfLt j hjLt
       obtain ⟨pcN, hiN, hpcN, hst1, hszN, hIN, _, _, _, hPN⟩ :=
-        hStep1 j (by omega) dstOff srcOff hdOff hsOff pcC hiC memC hhiC hmemC hpcC hIC hLC hSC hDC
-      have hiEndJ : getSlotD hiC sIdx + 1 = iEnd := by
-        rw [hIC, hadd1Eq, show j + 1 = nU64.toNat by omega, hofNatEq, hiEndEq]
+        hStep1 j hjLt dstOff srcOff hdOff hsOff pcC hiC memC hhiC hmemC hpcC hIC hLC hSC hDC
+      have hiEndJ : getSlotD hiC sIdx + 1 = iEnd := by rw [hIC, hadd1Eq, hj, hofNatEq, hiEndEq]
       have hnlt : ¬ (getSlotD hiC sIdx + 1 < getSlotD hi sLim) := by
         rw [hiEndJ]; simpa [loopCond] using hcondF0
       simp only [hnlt, ↓reduceIte] at hpcN
-      have hrem1_0 : ((rem - 1) == 0) = true := beq_iff_eq.mpr (USize.toNat.inj (by
-        rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat]; omega),
-          usize_one_toNat, hremN]; rfl))
+      have hrem1_0 : ((rem - 1) == 0) = true := sc_usize_sub1_eq_zero hremN
+      have hS0 : srcOff.toNat < memC.size := nat_add_lt_mem (hremN ▸ hfitSC) 0 (by decide)
+      have hD0 : dstOff.toNat < memC.size :=
+        nat_add_lt_mem (k := 1) (by simpa [hremN] using hfitDC) 0 (by decide)
       have hexecEq : memCondCopy1S2Exec dstOff srcOff rem memC (hmemC ▸ hmem) hfitDC hfitSC =
-          (if memC.uget srcOff (by omega) == 0 then memC
-           else memC.uset dstOff (memC.uget srcOff (by omega)) (by omega)) := by
+          (if memC.uget srcOff hS0 == 0 then memC
+           else memC.uset dstOff (memC.uget srcOff hS0) hD0) := by
         rw [memCondCopy1S2Exec]; simp only [hbeqF, Bool.false_eq_true, ↓reduceDIte]
         rw [memCondCopy1S2Exec]; simp only [hrem1_0, ↓reduceDIte]
       rw [hexecEq]
@@ -1856,34 +1832,40 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
       intro j hj dstOff srcOff rem hdOff hsOff hremN pcC hiC memC hhiC hmemC hpcC
         hIC hLC hSC hDC hPrC hfitDC hfitSC
       have hbeqF : (rem == 0) = false := beq_false_of_ne fun h => by subst h; simp at hremN
-      have hadd1Eq := hadd1OfLt j (by omega)
+      have hjLt : j < nU64.toNat := nat_j_lt_of_sum hj
+      have hadd1Eq := hadd1OfLt j hjLt
       obtain ⟨pcN, hiN, hpcN, hst1, hszN, hIN, hLN, hSN, hDN, hPN⟩ :=
-        hStep1 j (by omega) dstOff srcOff hdOff hsOff pcC hiC memC hhiC hmemC hpcC hIC hLC hSC hDC
+        hStep1 j hjLt dstOff srcOff hdOff hsOff pcC hiC memC hhiC hmemC hpcC hIC hLC hSC hDC
       have hlt1 : getSlotD hiC sIdx + 1 < getSlotD hi sLim := by
-        rw [hIC, hadd1Eq]; simpa [loopCond] using hcondT0 j (by omega)
+        rw [hIC, hadd1Eq]; simpa [loopCond] using hcondT0 j (by have := hj; omega)
       simp only [hlt1, ↓reduceIte] at hpcN
-      let memN := if memC.uget srcOff (by rw [hmemC, hsOff]; omega) == 0 then memC
-        else memC.uset dstOff (memC.uget srcOff (by rw [hmemC, hsOff]; omega))
-          (by rw [hmemC, hdOff]; omega)
+      have hS0 : srcOff.toNat < memC.size := nat_add_lt_mem (hremN ▸ hfitSC) 0 (by decide)
+      have hD0 : dstOff.toNat < memC.size :=
+        nat_add_lt_mem (k := 1) (by simpa [hremN] using hfitDC) 0 (by decide)
+      let memN := if memC.uget srcOff hS0 == 0 then memC
+        else memC.uset dstOff (memC.uget srcOff hS0) hD0
       have hmemN : memN.size = mem.size :=
         (by dsimp only [memN]; split; rfl; exact Array.size_uset _ :
           memN.size = memC.size) |>.trans hmemC
-      have hsz2 : mem.size < 2 ^ System.Platform.numBits := hmem
       have hnextD : (dstOff + 1).toNat = dstStart.toNat + (j + 1) := by
-        rw [USize.toNat_add, usize_one_toNat, Nat.mod_eq_of_lt (by omega), hdOff]; omega
-      have hnextS : (srcOff + 2).toNat = srcStart.toNat + (j + 1) * 2 := by
-        rw [USize.toNat_add, usize_two_toNat, Nat.mod_eq_of_lt (by omega), hsOff]; omega
-      have hsubN : (rem - 1).toNat = r' + 1 := by
-        rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat]; omega),
-          usize_one_toNat, hremN]; omega
+        simpa [Nat.mul_one] using usize_add_step_toNat (k := 1) usize_one_toNat
+          (by simpa [Nat.mul_one] using hdOff) hj (by simpa [Nat.mul_one] using hfitD) hmem
+      have hnextS : (srcOff + 2).toNat = srcStart.toNat + (j + 1) * 2 :=
+        usize_add_step_toNat usize_two_toNat hsOff hj hfitS hmem
+      have hsubN : (rem - 1).toNat = r' + 1 := sc_usize_sub1 hremN
+      have hfitDN : (dstOff + 1).toNat + (rem - 1).toNat ≤ memN.size := by
+        rw [hmemN, hnextD, hsubN]
+        have hf1 : dstStart.toNat + nU64.toNat * 1 ≤ mem.size := by simpa [Nat.mul_one] using hfitD
+        simpa [Nat.mul_one] using nat_fit_k (k := 1) (nat_j1_sum hj) hf1
+      have hfitSN : (srcOff + 2).toNat + (rem - 1).toNat * 2 ≤ memN.size := by
+        rw [hmemN, hnextS, hsubN]; exact nat_fit_k (nat_j1_sum hj) hfitS
       obtain ⟨pcE, hiE, hpcE, hst2, hszE, hIE, hPE⟩ :=
-        ih (j + 1) (by omega) (dstOff + 1) (srcOff + 2) (rem - 1) hnextD hnextS hsubN
+        ih (j + 1) (nat_j1_sum hj) (dstOff + 1) (srcOff + 2) (rem - 1) hnextD hnextS hsubN
           pcN hiN memN hszN hmemN hpcN (by rw [hIN, hIC, hadd1Eq]) hLN hSN hDN
-          (fun s hI hT hB => (hPN s hI hT hB).trans (hPrC s hI hT hB))
-          (by rw [hmemN, hnextD, hsubN]; omega) (by rw [hmemN, hnextS, hsubN]; omega)
+          (fun s hI hT hB => (hPN s hI hT hB).trans (hPrC s hI hT hB)) hfitDN hfitSN
       have hexecStep : memCondCopy1S2Exec dstOff srcOff rem memC (hmemC ▸ hmem) hfitDC hfitSC =
           memCondCopy1S2Exec (dstOff + 1) (srcOff + 2) (rem - 1) memN (hmemN ▸ hmem)
-            (by rw [hmemN, hnextD, hsubN]; omega) (by rw [hmemN, hnextS, hsubN]; omega) := by
+            hfitDN hfitSN := by
         conv => lhs; rw [memCondCopy1S2Exec]
         simp only [hbeqF, Bool.false_eq_true, ↓reduceDIte]; rfl
       rw [hexecStep]
