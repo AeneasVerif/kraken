@@ -600,7 +600,7 @@ def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
         ("Site 3 Physical & RC-PEX (2)", "combo_site3_signoff, site3_unchained_signoff", "PASS", C_PINK, f"TM2 VCO; 32G {s3_tx32_mv:.1f}mV; {s3_slew_x:.2f}× slew; {s3_dcc_x:.1f}× DCC; SS/FF"),
         ("Site 4 Cal & TLP Coupons (1)", "site4_coupons_signoff (7/7 passive/TLP coupons)", "PASS", C_GREEN, "0 sg13g2_maximal DRC; strict LVS MATCH; >=674µm VCO"),
         ("Sites 1 & 2 Hardened (5)", "optb_hardened, opta_ldo, tt_canary, tt_top, tt_pex", "PASS", C_GREEN, "OptB 6/6 SS125; OptA 12/12 PM>=83.5°; 0 DRC/LVS"),
-        ("Carrier + Combo Adapter (2)", "eval_pcb_and_bringup, combo_adapter_erc_report", "PASS", C_GREEN, "0/77 + 0/53 1-pin; 4/4 mut; 1,010 live SPI xfers"),
+        ("Carrier + Combo Adapter (2)", "eval_pcb_and_bringup, combo_adapter_erc_report", "PASS", C_GREEN, f"0/{erc_pcb['parsed_nets_total']} + 0/{cadp_erc['strict_netlist_erc']['total_nets']} 1-pin; 4/4 mut; 1,010 live SPI xfers"),
         ("Strict-OCV Digital PnR (1)", "rtl_gls_pnr_signoff + Site 3 OCV (3 active cores)", "PASS", C_GREEN, f"250ps/±5% 0 vio (S3 {s3_ss_fmax:.1f} MHz); 3/3 SDF GLS"),
         ("3D EM & Coupling (2)", "openems_3d_em_signoff, openems_coil_coupling", "PASS", C_GREEN, "5 structs <=0.75µm; TM2 Rp 717Ω, TM1 394/268Ω"),
         ("Consistency & Repro (1+1)", "doc_rtl_cdl_consistency, reproducibility_audit", "PASS", C_GREEN, f"{doc_con['summary']['passed_checks']}/{doc_con['summary']['total_checks']} ({mut_c}/{mut_t} mut); Clone {repro['summary']['passed_checks']}/{repro['summary']['total_checks']}"),
@@ -729,9 +729,9 @@ def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
          "OptB (0x22C4), Site 2 OptA (0x22C2), Site 3 Unchained (0x22C8: TM2 VCO + 100µm GSSG +\n"
          "tx_slew_cap2_1v2 + dcc_hr_1v2), & Site 4 (7 passive/TLP coupons). IHP OpenMPW-only scope."),
         ("2. Companion KiCad 8 Eval Carrier + Combo Mezzanine & Multi-Site CLI", C_CYAN,
-         "Carrier (129 BOM, 0/77 1-pin nets) docks Combo Mezzanine (44 BOM, $231.60, 0/53 1-pin,\n"
-         "4/4 ERC muts, bounded Site 3 VCC_S3 <=1.317V, 40 GHz K-conns + COB keepout). Bring-up\n"
-         "CLI verifies 1,010 live IverilogPipeTransport SPI xfers across 0x22C4/0x22C2/0x22C8."),
+         f"Carrier ({erc_pcb['bom_line_items']} BOM, 0/{erc_pcb['parsed_nets_total']} 1-pin nets) docks Combo Mezzanine ({cadp_erc['bom_line_items']} BOM, ${cadp_erc['bom_total_usd']:.2f}, 0/{cadp_erc['strict_netlist_erc']['total_nets']} 1-pin,\n"
+         "4/4 ERC muts, 4-decade+1Ω/100nF PDN, bounded VCC_S3 <=1.317V, 40G K-conns + COB keepout).\n"
+         "Bring-up CLI verifies 1,010 live IverilogPipeTransport SPI xfers across 0x22C4/0x22C2/0x22C8."),
         ("3. Archived Exploratory Full-Die MPW Study (Not Pursued for Tapeout)", C_AMBER,
          "sigelink_ultra_mpw_top (14.08 mm², 0x5A3C) & flagship schematic SPICE suite remain\n"
          "archived honestly as an exploratory study (uncompacted MPW RC-PEX baseline: R_term_eff=\n"
