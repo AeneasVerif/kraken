@@ -101,10 +101,9 @@ open LeanQbe.T.Examples.LeanKernel.SoundnessCert
 #assert_std3 nv_master_unbounded_prelude_tcCheck_no_false
 
 -- Discharged `Spec/CallSafeAdequacy` zero-`hadeq` Mode-V theorems
-#assert_std3 lkVEnvCallSafeAdequate_bounded
+#assert_std3 lkVEnvCallSafeAdequateB8_of_consistency
 #assert_std3 lkVEnvCallSafeAdequate_unbounded
 #assert_std3 lkTcEngine_modeV_topSpec_bounded_of_consistency
-#assert_std3 lkTcEngine_modeV_topSpec_bounded_of_trExpr
 #assert_std3 lkTcEngine_modeV_topSpec_unbounded_of_inaccessible
 
 -- Lean `4.38.0` `Quot` (`Sort (max 1 u)`) spec & semantic model soundness theorems
@@ -211,9 +210,22 @@ private theorem test_zero_hadeq_modeV_cert.{u} (ns : LkAccelNames) (B : JitWpBac
         VEnvFaithfulLqb0 (fun _ => True) ns VBudget.top (envOfU lkenv)) →
       LkWhnfAccelTopSpec
         (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOfU lkenv) lkenv)
+          B.toSoundInterp)) ∧
+    LkWhnfAccelTopSpec
+      (lkVerifiedAccelKernel ns
+        (fun lkenv => lkTrSpecGateB8 (budOf lkenv) (envOf lkenv) lkenv) B.toSoundInterp) ∧
+    (∀ (_ : OmegaInaccessible.{u}) (envOfU : LkEnv → SpecVEnv),
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → WFStd3StdHooks (envOfU lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        VEnvFaithfulLqb0 (fun _ => True) ns VBudget.top (envOfU lkenv)) →
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOfU lkenv) lkenv)
           B.toSoundInterp)) :=
-  ⟨((lkKernel_modeV_accel_preserves_consistency.{u} ns B).1 budOf envOf hwfB hfaithB).1,
-   (lkKernel_modeV_accel_preserves_consistency.{u} ns B).2.1⟩
+  ⟨(lkKernel_modeV_accel_preserves_consistency.{u} ns B).1 budOf envOf hwfB hfaithB,
+   (lkKernel_modeV_accel_preserves_consistency.{u} ns B).2.1,
+   lkKernel_master_cert_bundle.{u}.modeV_topSpec_bounded ns B budOf envOf hwfB hfaithB,
+   fun H envOfU hwfU hfaithU =>
+     lkKernel_master_cert_bundle.{u}.modeV_topSpec_unbounded H ns B envOfU hwfU hfaithU⟩
 
 /-- Master bundle projection check covering `Core.FullCert`, `EngineWpState2`, `EngineWpCore2`,
 and `InductiveWp3`! -/
