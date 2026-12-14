@@ -140,14 +140,14 @@ theorem guest_flats_eq : allCerts.map GuestFnCert.flat = guestTopoFlatFns := by
 
 private theorem guest_entry_ok : (guestChainAcc #[] allCerts)[309]? =
     some (("arisca_wasm_solve_aig", [i64, i64, i32, i32, i32], [i32, i64, i32]),
-      6288) := by
+      6224) := by
   t_kernel_rfl
 
 set_option maxRecDepth 2048 in
 theorem guestX64_wasm_fnSpec (h : _root_.Host) (k_g : Nat)
     (hc_g : guestX64Code.IsInfixAt h.prog k_g) (hu : x64Target.LabelsUnique h) :
     x64Target.FnSpec h "arisca_wasm_solve_aig" wasmI32x3GuestSpec 30720 0 :=
-  guestX64_wasm_fnSpec_of_certs allCerts allExtIdxs 309 6288 (by decide)
+  guestX64_wasm_fnSpec_of_certs allCerts allExtIdxs 309 6224 (by decide)
     guest_chain_ok guest_flats_eq guest_entry_ok h k_g hc_g hu
 
 end LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestAll

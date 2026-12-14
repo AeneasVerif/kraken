@@ -13,8 +13,9 @@ import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.OracleH3
+meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Bounds
 
 /-! # Amd64 Host Cert Shard H3 (`ArtSolver` + `bv_solve_bytes_arisca_native`, `5` fns) -/
 
@@ -27,20 +28,21 @@ namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH3
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Build
+open LeanQbe.T.Amd64.Examples.NativeAriscaWasm
 open scoped LeanQbe.T
 
 set_option maxRecDepth 2048 in
 seg_cert! sArt x64Target x64Layout x64LegalTarget x64LabelClean
   bvAriscaFlatMod.fns
-  (hints := LeanQbe.T.Amd64.Examples.NativeAriscaWasm.OracleH3.hints.take 4)
-  (ext := LeanQbe.T.Amd64.Examples.NativeAriscaWasm.OracleH3.ext)
+  (hints := live)
+  (ext := Bounds.extH2)
   (chunkSize := 1) (maxDirs := 600) (maxBound := 32768) (pruneExt := true) (staged := true)
 
 set_option maxRecDepth 2048 in
 seg_cert! sNat x64Target x64Layout x64LegalTarget x64LabelClean
   artSolverNativeFns
-  (hints := LeanQbe.T.Amd64.Examples.NativeAriscaWasm.OracleH3.hints.drop 4)
-  (ext := LeanQbe.T.Amd64.Examples.NativeAriscaWasm.OracleH3.ext_bv_solve_bytes_arisca_native)
+  (hints := live)
+  (ext := Bounds.extH3)
   (chunkSize := 1) (maxDirs := 600) (maxBound := 32768) (pruneExt := true) (staged := true)
 
 @[expose] noncomputable def seg : SegChunks x64Target x64LegalTarget [] 0 32768 :=

@@ -21,38 +21,6 @@ import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check4
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check5
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check6
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check7
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check8
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check9
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check10
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check11
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check12
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check13
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check14
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check15
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check16
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check17
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check18
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check19
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check20
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check21
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check22
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check23
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check24
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check25
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check26
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check27
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check28
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check29
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check30
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check31
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check32
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check33
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check34
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check35
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check36
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check37
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check38
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check39
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
@@ -69,38 +37,6 @@ meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check4
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check5
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check6
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check7
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check8
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check9
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check10
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check11
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check12
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check13
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check14
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check15
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check16
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check17
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check18
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check19
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check20
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check21
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check22
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check23
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check24
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check25
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check26
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check27
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check28
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check29
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check30
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check31
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check32
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check33
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check34
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check35
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check36
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check37
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check38
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Check39
 
 /-!
 # Closed x86-64 Realization of `shippedAriscaWasmUnit` (`NativeAriscaWasm`)
