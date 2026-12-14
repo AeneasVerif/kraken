@@ -18,7 +18,8 @@ benchmark adapter requiring no GTK4 or OpenCASCADE dependencies.
 
 | Path | License | Purpose |
 |------|---------|---------|
-| `verified_brep/solid_model_verified.{hpp,cpp}` | Apache-2.0 | Live `SolidModelVerified : public SolidModel` backend for full Dune 3D (Extrude, Lathe, Booleans, STL, exact `GeomVert`-ID AP214 STEP, and lazy analytical `BrepShell -> TopoDS_Shape` OCCT interop bridge). |
+| `verified_brep/brep_adapter_common.hpp` | Apache-2.0 | Shared C++20 helpers for arbitrary `BrepNumField` lifecycle, ISO 10303-214 AP214 STEP root product-structure export, and `TopoName`-stabilized `m_edges` (TNP R02). |
+| `verified_brep/solid_model_verified.{hpp,cpp}`, `verified_brep/solid_model_verified_internal.hpp`, `verified_brep/solid_model_verified_profiles.cpp`, `verified_brep/solid_model_verified_topo.cpp`, `verified_brep/solid_model_verified_occ.cpp` | Apache-2.0 | Modularized live `SolidModelVerified : public SolidModel` backend for full Dune 3D (single-shot multi-loop `brep_make_extrude_general_rat`, mixed Line+`EntityArc2D` extrusion, general polygon+arc `GroupLathe` & partial `GroupRevolve`, native `GroupLinearArray`, native `GroupMirrorHV` (`det = -1`), shared face-workplane exact algebraic frames, Booleans, STL, complete AP214 STEP, `TopoName`-stabilized `m_edges`, and lazy analytical `BrepShell -> TopoDS_Shape` OCCT interop bridge). |
 | `verified_brep/dune3d_verified_doc_test.cpp` | Apache-2.0 | End-to-end real `.d3ddoc` verification & head-to-head (`DUNE3D_VERIFIED_BREP=1` vs `0`) test harness built inside Dune 3D's Meson graph. |
 | `dune3d_verified_brep.patch` | GPL-3.0-or-later | Minimal 12-file diff against pinned upstream Dune 3D commit `8f740a5e87e36f5bf8fe68d38216506c0feec7f1`. |
 | `build_dune3d.sh` | Apache-2.0 | Reproducible staging + Meson/Ninja builder for `dune3d` and `dune3d_verified_doc_test`. |
@@ -75,6 +76,7 @@ JOBS=8 \
 `build_dune3d.sh` never mutates `DUNE3D_DIR` in place: it stages a clean copy
 under `$BUILD_DIR/dune3d_src`, applies `dune3d_verified_brep.patch`, copies
 `runtime/brep_exact_core.{h,c}`, `runtime/brep_tier0_proto.h`,
+`runtime/brep_profiles.{h,c}` + `runtime/brep_profiles_*.inc`,
 `verified_brep/*`, and the two verified SysV x86-64 object files
 (`verified_brep_pure_gpr_full_x64.o` and `verified_brep_exact_rat_x64.o`), and
 compiles both `dune3d` and `dune3d_verified_doc_test` via Meson + Ninja.
@@ -93,13 +95,14 @@ DUNE3D_VERIFIED_BREP=1 /tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d
 DUNE3D_VERIFIED_BREP=0 /tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d
 ```
 
-When `DUNE3D_VERIFIED_BREP` is unset or non-zero (`1`), supported `GroupExtrude`,
-`GroupLathe`, and `GroupSolidModelOperation` features execute on
-`SolidModelVerified` with live 5-part `brep_cert_check` certification and live
-kernel-verified x86-64 machine code calls; unsupported features fall back
-transparently to `SolidModelOcc` with an `OCC_FALLBACK (...)` document log
-entry. Setting `DUNE3D_VERIFIED_BREP=0` (or `false`) forces upstream OCCT for
-every feature.
+When `DUNE3D_VERIFIED_BREP` is unset or non-zero (`1`), supported `GroupExtrude`
+(polygons, circles, and `EntityArc2D` multi-loop sketches), `GroupLathe`,
+`GroupRevolve`, `GroupLinearArray`, `GroupMirrorHV`, and
+`GroupSolidModelOperation` features execute on `SolidModelVerified` with live
+5-part `brep_cert_check` certification and live kernel-verified x86-64 machine
+code calls; unsupported features fall back transparently to `SolidModelOcc` with
+an `OCC_FALLBACK (...)` document log entry. Setting `DUNE3D_VERIFIED_BREP=0` (or
+`false`) forces upstream OCCT for every feature.
 
 ### Real `.d3ddoc` End-to-End Verification Suite
 ```bash
@@ -117,9 +120,17 @@ and verifies real `.d3ddoc` documents across:
 5. **Test 4:** OCCT interop bridge — verified Extrude+Bore feeding downstream OCCT
    `GroupFillet`, `GroupChamfer`, `GroupLinearArray`, and `SolidModel::export_projections`
    (HLR SVG), checking `BRepCheck_Analyzer::IsValid()` and analytical volumes.
-6. **Test 5:** Head-to-head A/B reload of all `.d3ddoc` fixtures under
+6. **Test 5:** Head-to-head A/B reload of `.d3ddoc` fixtures under
    `DUNE3D_VERIFIED_BREP=1` vs `0` (verifying volume agreement `< 1e-4`, `0` naked
    edges, and `> 0` live verified x86-64 calls).
+7. **Tests 6a/6b:** Shared face-workplane exact algebraic frames on axis-aligned
+   and oblique 45° beveled faces in `Q(sqrt(2))` (`0` coplanar epsilon gap).
+8. **Test 7:** Edge-level TNP R02 survival across upstream dimension edits and
+   inserted holes/pockets, keeping downstream `GroupFillet` attached.
+9. **Tests 8–11:** `EntityArc2D` multi-loop `GroupExtrude`, general polygon+arc
+   `GroupLathe` & partial `GroupRevolve` (`SINGLE` + `OFFSET_SYMMETRIC`), native
+   `GroupLinearArray`, and native `GroupMirrorHV` (`det = -1`, single & flush
+   `m_include_source = true`), all verified against OCCT and AP214 STEP round-trip.
 
 ---
 
@@ -192,7 +203,11 @@ whenever `DUNE3D_DIR` is set.
 
 See [`LICENSE`](LICENSE) in this directory:
 - **Apache-2.0:** All clean-room files (`solid_model_verified.{hpp,cpp}`,
+  `verified_brep/brep_adapter_common.hpp`,
   `verified_brep/solid_model_verified.{hpp,cpp}`,
+  `verified_brep/solid_model_verified_internal.hpp`,
+  `verified_brep/solid_model_verified_topo.cpp`,
+  `verified_brep/solid_model_verified_occ.cpp`,
   `verified_brep/dune3d_verified_doc_test.cpp`, `build_dune3d.sh`, `Makefile`,
   `README.md`).
 - **GPL-3.0-or-later:** `dune3d_verified_brep.patch` (diff against upstream
