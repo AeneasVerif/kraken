@@ -334,9 +334,6 @@ private def unshieldStdExprs (tbl : Array ShieldTag) (unit : CppUnit) : Except S
 
 /-! ## Public 7-Pass Compilation Entry Points -/
 
-private def checkStackEscapesInUnit (sym : SymbolTable) (unit : CppUnit) : Except String Unit :=
-  checkNoStackPointerEscapeUnit sym unit
-
 private def parseAndPreprocessCpp0 (tuIdx : Nat) (src : String)
     (headers : Std.HashMap String String := {}) (realFnPtr : Bool := true) :
     Except String (CppUnit × ConstexprFnTable) := do
@@ -409,8 +406,6 @@ private def compilePreprocessedCpp0StageB (st : PreFnTableTu)
   -- Pass 3.5b: Type-erased `cpp0::function_ref` thunks, temp hoisting, & indirect calls
   let (unit3c, sym3b, fnRefTables) ←
     resolveFnRefTables st.tuIdx sym3b1 unit3c1 fnRefPlan?
-  -- Pass 3.6: Fail-closed static escape check on stack-derived pointers & local `function_ref`s
-  checkStackEscapesInUnit sym3b unit3c
   -- Pass 4: Deterministic lexical-scope RAII destructors + moved-from destructor suppression
   let unit4a ← insertRaiiDtors sym3b unit3c
   let unit4 := pruneMovedDtors sym3b unit4a

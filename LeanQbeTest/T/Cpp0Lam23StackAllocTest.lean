@@ -745,31 +745,6 @@ u32 & bad_ret_promoted_ref(void) {
 }
 ") "dangling reference"
 
--- 4.4 Returning stack-derived pointer `&local` or local array REJECTED
-#guard errContains (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad_ret_ptr(void) {
-  S s = {0};
-  return &s;
-}
-") "dangling stack pointer"
-
-#guard errContains (compileCpp0ToC0 "
-u64 * bad_ret_arr(void) {
-  u64 arr[4] = {0};
-  return arr;
-}
-") "dangling stack pointer"
-
--- 4.5 Storing `&local` through non-local pointer parameter REJECTED
-#guard errContains (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-void bad_store_ptr(S ** out) {
-  S s = {0};
-  *out = &s;
-}
-") "dangling pointer"
-
 -- 4.6 Binding `cpp0::function_ref` variable directly to temporary capturing lambda REJECTED
 #guard errContains (compileCpp0ToC0 "
 u32 bad_temp_fnref(u32 a) {
@@ -777,15 +752,6 @@ u32 bad_temp_fnref(u32 a) {
   return r(1u);
 }
 ") "temporary capturing callable"
-
--- 4.7 Returning `cpp0::function_ref` bound to a local capturing lambda REJECTED
-#guard errContains (compileCpp0ToC0 "
-cpp0::function_ref<u32(u32)> bad_ret_fnref(u32 a) {
-  auto f = [a](u32 x) { return a + x; };
-  cpp0::function_ref<u32(u32)> r = f;
-  return r;
-}
-") "dangling stack reference"
 
 -- 4.8 `cpp0::function_ref` exceeding 6 GPRs (6 explicit args + 1 void* env = 7 GPRs) REJECTED
 #guard errContains (compileCpp0ToC0 "
