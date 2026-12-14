@@ -16,7 +16,7 @@ public import Kraken.Separation
 import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.BytesUnaligned
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
@@ -749,34 +749,25 @@ public theorem fiWrap5FuelBody_wp_pass {callee : Sym} (Γ : Env)
   have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs_lt]
   unfold Func.wp fiWrap5FuelBody
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun hlt => by c0_hstraight; exact hEarly (Or.inl hlt)) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
-  refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-    (fun hgt => by
-      c0_hstraight
-      have hbad : n.toNat < fiAlign64PadNat po.toNat := by
-        have hiff := fiAlign64Bv_sub_le_iff hpo_fit; omega
-      exact hEarly (Or.inr hbad)) ?_
-  intro hle_raw
-  have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
+  fguard_split hlt, hge16 => exact hEarly (Or.inl (by rwa [hlen1] at hlt))
+  have h16 : 16 ≤ bs1.length := by rwa [hlen1] at hge16
+  fguard_split hgt, hle =>
+    change n.toNat < (fiAlign64Bv po - po).toNat at hgt
+    have hiff := fiAlign64Bv_sub_le_iff hpo_fit
+    exact hEarly (Or.inr (by omega))
+  change (fiAlign64Bv po - po).toNat ≤ n.toNat at hle
   have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
   have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := by fperm hm
   have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
   refine ⟨readU64LE bs1 0, hld, ?_⟩
-  c0_hstraight
+  fsteps_straight
   have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
   have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
     bv64_sub16_ofNat h16 hbs_lt
   have harg_cap : n - (fiAlign64Bv po - po) =
       BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) :=
     bv64_sub_pad_of_le hpo_fit hle
-  refine ⟨Q, X, ?_, fun ⟨r, ⟨⟩⟩ m' hq => by c0_hstraight; exact hq, fun _ _ _ _ h => h⟩
+  refine ⟨Q, X, ?_, fun ⟨r, ⟨⟩⟩ m' hq => by fsteps_straight; exact hq, fun _ _ _ _ h => h⟩
   dsimp only [Arg.val]
   change Γ callee [i64, i64, i64, i64, i64] [i64]
     ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64,
@@ -915,22 +906,13 @@ private theorem fiWrap6Body_wp_pass {callee : Sym} (Γ : Env)
   have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs_lt]
   unfold Func.wp fiWrap6Body
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun hlt => by c0_hstraight; exact hEarly (Or.inl hlt)) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
-  refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-    (fun hgt => by
-      c0_hstraight
-      have hbad : n.toNat < fiAlign64PadNat po.toNat := by
-        have hiff := fiAlign64Bv_sub_le_iff hpo_fit; omega
-      exact hEarly (Or.inr hbad)) ?_
-  intro hle_raw
-  have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
+  fguard_split hlt, hge16 => exact hEarly (Or.inl (by rwa [hlen1] at hlt))
+  have h16 : 16 ≤ bs1.length := by rwa [hlen1] at hge16
+  fguard_split hgt, hle =>
+    change n.toNat < (fiAlign64Bv po - po).toNat at hgt
+    have hiff := fiAlign64Bv_sub_le_iff hpo_fit
+    exact hEarly (Or.inr (by omega))
+  change (fiAlign64Bv po - po).toNat ≤ n.toNat at hle
   have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
   have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
   have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
@@ -938,7 +920,7 @@ private theorem fiWrap6Body_wp_pass {callee : Sym} (Γ : Env)
   have harg_cap : n - (fiAlign64Bv po - po) =
       BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) :=
     bv64_sub_pad_of_le hpo_fit hle
-  refine ⟨Q, X, ?_, fun ⟨r, ⟨⟩⟩ m' hq => by c0_hstraight; exact hq, fun _ _ _ _ h => h⟩
+  refine ⟨Q, X, ?_, fun ⟨r, ⟨⟩⟩ m' hq => by fsteps_straight; exact hq, fun _ _ _ _ h => h⟩
   dsimp only [Arg.val]
   change Γ callee [i64, i64, i64, i64, i64, i64] [i64]
     ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64, p2, len2,
