@@ -96,125 +96,131 @@ class _PybAlgHandle(ctypes.Structure):
 _BOUND_LIB_IDS: set[int] = set()
 
 
+def _bind_v02_lib(lib: ctypes.CDLL) -> None:
+    c_vp = ctypes.c_void_p
+    c_u32 = ctypes.c_uint32
+    c_i32 = ctypes.c_int32
+    c_sz = ctypes.c_size_t
+    c_cp = ctypes.c_char_p
+    c_dbl = ctypes.c_double
+    p_u32 = ctypes.POINTER(c_u32)
+    p_i32 = ctypes.POINTER(c_i32)
+    p_dbl = ctypes.POINTER(c_dbl)
+    p_cp = ctypes.POINTER(c_cp)
+    p_term = ctypes.POINTER(_PybSolveTerm)
+    p_alg = ctypes.POINTER(_PybAlgHandle)
+
+    lib.pyb_shell_minpoly_str.argtypes = [c_vp, c_cp, c_sz]
+    lib.pyb_shell_minpoly_str.restype = c_i32
+
+    if int(lib.pyb_capabilities()) & _CAP_FLINT_SOLVE:
+        lib.pyb_flint_solve_system.argtypes = [
+            c_u32, c_u32,
+            p_term, c_u32, p_u32, p_u32, c_u32,
+            p_term, c_u32, p_u32, p_u32, p_i32, c_u32,
+            p_i32,
+        ]
+        lib.pyb_flint_solve_system.restype = c_vp
+        lib.pyb_solve_res_free.argtypes = [c_vp]
+        lib.pyb_solve_res_free.restype = None
+        lib.pyb_solve_res_summary.argtypes = [c_vp, p_u32, p_i32, p_u32, p_i32]
+        lib.pyb_solve_res_summary.restype = c_i32
+        lib.pyb_solve_res_root_info.argtypes = [c_vp, c_u32, p_u32, p_u32, p_i32, p_dbl]
+        lib.pyb_solve_res_root_info.restype = c_i32
+        lib.pyb_solve_res_root_minpoly.argtypes = [c_vp, c_u32, c_u32, c_cp, c_sz, c_cp, c_sz]
+        lib.pyb_solve_res_root_minpoly.restype = c_i32
+        lib.pyb_solve_res_root_minpoly_str.argtypes = [c_vp, c_u32, c_cp, c_sz]
+        lib.pyb_solve_res_root_minpoly_str.restype = c_i32
+        lib.pyb_solve_res_root_bracket.argtypes = [c_vp, c_u32, c_i32, c_cp, c_sz, c_cp, c_sz]
+        lib.pyb_solve_res_root_bracket.restype = c_i32
+        lib.pyb_solve_res_root_coord.argtypes = [
+            c_vp, c_u32, c_u32, c_u32, c_cp, c_sz, c_cp, c_sz
+        ]
+        lib.pyb_solve_res_root_coord.restype = c_i32
+        lib.pyb_solve_res_root_approx.argtypes = [c_vp, c_u32, c_u32, p_dbl]
+        lib.pyb_solve_res_root_approx.restype = c_i32
+
+        lib.pyb_flint_nf_join_primitive.argtypes = [
+            c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
+            c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
+            p_i32,
+        ]
+        lib.pyb_flint_nf_join_primitive.restype = c_vp
+        lib.pyb_nf_join_free.argtypes = [c_vp]
+        lib.pyb_nf_join_free.restype = None
+        lib.pyb_nf_join_info.argtypes = [c_vp, p_u32, p_dbl, c_cp, c_sz]
+        lib.pyb_nf_join_info.restype = c_i32
+        lib.pyb_nf_join_minpoly.argtypes = [c_vp, c_u32, c_cp, c_sz, c_cp, c_sz]
+        lib.pyb_nf_join_minpoly.restype = c_i32
+        lib.pyb_nf_join_bracket.argtypes = [c_vp, c_i32, c_cp, c_sz, c_cp, c_sz]
+        lib.pyb_nf_join_bracket.restype = c_i32
+        lib.pyb_nf_join_embed.argtypes = [c_vp, c_i32, c_u32, c_cp, c_sz, c_cp, c_sz]
+        lib.pyb_nf_join_embed.restype = c_i32
+
+        lib.pyb_flint_nf_eval_sign.argtypes = [
+            c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
+            p_cp, p_cp, c_u32, p_i32,
+        ]
+        lib.pyb_flint_nf_eval_sign.restype = c_i32
+
+        lib.pyb_flint_solve_check_rur_cert.argtypes = [
+            c_u32, c_u32,
+            p_term, c_u32, p_u32, p_u32, c_u32,
+            p_term, c_u32, p_u32, p_u32, p_i32, c_u32,
+            c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
+            p_cp, p_cp, c_u32,
+        ]
+        lib.pyb_flint_solve_check_rur_cert.restype = c_i32
+
+        lib.pyb_alg_pool_new.argtypes = []
+        lib.pyb_alg_pool_new.restype = c_vp
+        lib.pyb_alg_pool_free.argtypes = [c_vp]
+        lib.pyb_alg_pool_free.restype = None
+        lib.pyb_alg_from_rat_str.argtypes = [c_vp, c_cp, c_cp, p_alg]
+        lib.pyb_alg_from_rat_str.restype = c_i32
+        lib.pyb_alg_from_solve_root_var.argtypes = [c_vp, c_vp, c_u32, c_u32, p_alg]
+        lib.pyb_alg_from_solve_root_var.restype = c_i32
+        lib.pyb_alg_add.argtypes = [c_vp, _PybAlgHandle, _PybAlgHandle, p_alg]
+        lib.pyb_alg_add.restype = c_i32
+        lib.pyb_alg_sub.argtypes = [c_vp, _PybAlgHandle, _PybAlgHandle, p_alg]
+        lib.pyb_alg_sub.restype = c_i32
+        lib.pyb_alg_mul.argtypes = [c_vp, _PybAlgHandle, _PybAlgHandle, p_alg]
+        lib.pyb_alg_mul.restype = c_i32
+        lib.pyb_alg_neg.argtypes = [c_vp, _PybAlgHandle, p_alg]
+        lib.pyb_alg_neg.restype = c_i32
+        lib.pyb_alg_div.argtypes = [c_vp, _PybAlgHandle, _PybAlgHandle, p_alg]
+        lib.pyb_alg_div.restype = c_i32
+        lib.pyb_alg_sqrt.argtypes = [c_vp, _PybAlgHandle, p_alg]
+        lib.pyb_alg_sqrt.restype = c_i32
+        lib.pyb_alg_sgn.argtypes = [c_vp, _PybAlgHandle, p_i32]
+        lib.pyb_alg_sgn.restype = c_i32
+        lib.pyb_alg_to_double.argtypes = [c_vp, _PybAlgHandle, p_dbl]
+        lib.pyb_alg_to_double.restype = c_i32
+        lib.pyb_alg_field_info.argtypes = [c_vp, _PybAlgHandle, p_u32, p_u32, c_cp, c_sz]
+        lib.pyb_alg_field_info.restype = c_i32
+
+        lib.pyb_make_box3_alg.argtypes = [c_vp] + [_PybAlgHandle] * 6
+        lib.pyb_make_box3_alg.restype = c_vp
+        lib.pyb_make_cyl_z_alg.argtypes = [c_vp] + [_PybAlgHandle] * 5
+        lib.pyb_make_cyl_z_alg.restype = c_vp
+        lib.pyb_make_cone_z_alg.argtypes = [c_vp] + [_PybAlgHandle] * 6
+        lib.pyb_make_cone_z_alg.restype = c_vp
+        lib.pyb_make_sphere_alg.argtypes = [c_vp] + [_PybAlgHandle] * 4
+        lib.pyb_make_sphere_alg.restype = c_vp
+        lib.pyb_make_extrude_poly_z_alg.argtypes = [
+            c_vp, p_alg, p_alg, c_u32, _PybAlgHandle, _PybAlgHandle
+        ]
+        lib.pyb_make_extrude_poly_z_alg.restype = c_vp
+
+
 def _get_v02_lib(*, require_solve: bool = True) -> ctypes.CDLL:
     lib = pq._get_lib()
     lid = id(lib)
     if lid not in _BOUND_LIB_IDS:
-        c_vp = ctypes.c_void_p
-        c_u32 = ctypes.c_uint32
-        c_i32 = ctypes.c_int32
-        c_sz = ctypes.c_size_t
-        c_cp = ctypes.c_char_p
-        c_dbl = ctypes.c_double
-        p_u32 = ctypes.POINTER(c_u32)
-        p_i32 = ctypes.POINTER(c_i32)
-        p_dbl = ctypes.POINTER(c_dbl)
-        p_cp = ctypes.POINTER(c_cp)
-        p_term = ctypes.POINTER(_PybSolveTerm)
-        p_alg = ctypes.POINTER(_PybAlgHandle)
-
-        lib.pyb_shell_minpoly_str.argtypes = [c_vp, c_cp, c_sz]
-        lib.pyb_shell_minpoly_str.restype = c_i32
-
-        if int(lib.pyb_capabilities()) & _CAP_FLINT_SOLVE:
-            lib.pyb_flint_solve_system.argtypes = [
-                c_u32, c_u32,
-                p_term, c_u32, p_u32, p_u32, c_u32,
-                p_term, c_u32, p_u32, p_u32, p_i32, c_u32,
-                p_i32,
-            ]
-            lib.pyb_flint_solve_system.restype = c_vp
-            lib.pyb_solve_res_free.argtypes = [c_vp]
-            lib.pyb_solve_res_free.restype = None
-            lib.pyb_solve_res_summary.argtypes = [c_vp, p_u32, p_i32, p_u32, p_i32]
-            lib.pyb_solve_res_summary.restype = c_i32
-            lib.pyb_solve_res_root_info.argtypes = [c_vp, c_u32, p_u32, p_u32, p_i32, p_dbl]
-            lib.pyb_solve_res_root_info.restype = c_i32
-            lib.pyb_solve_res_root_minpoly.argtypes = [c_vp, c_u32, c_u32, c_cp, c_sz, c_cp, c_sz]
-            lib.pyb_solve_res_root_minpoly.restype = c_i32
-            lib.pyb_solve_res_root_minpoly_str.argtypes = [c_vp, c_u32, c_cp, c_sz]
-            lib.pyb_solve_res_root_minpoly_str.restype = c_i32
-            lib.pyb_solve_res_root_bracket.argtypes = [c_vp, c_u32, c_i32, c_cp, c_sz, c_cp, c_sz]
-            lib.pyb_solve_res_root_bracket.restype = c_i32
-            lib.pyb_solve_res_root_coord.argtypes = [
-                c_vp, c_u32, c_u32, c_u32, c_cp, c_sz, c_cp, c_sz
-            ]
-            lib.pyb_solve_res_root_coord.restype = c_i32
-            lib.pyb_solve_res_root_approx.argtypes = [c_vp, c_u32, c_u32, p_dbl]
-            lib.pyb_solve_res_root_approx.restype = c_i32
-
-            lib.pyb_flint_nf_join_primitive.argtypes = [
-                c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
-                c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
-                p_i32,
-            ]
-            lib.pyb_flint_nf_join_primitive.restype = c_vp
-            lib.pyb_nf_join_free.argtypes = [c_vp]
-            lib.pyb_nf_join_free.restype = None
-            lib.pyb_nf_join_info.argtypes = [c_vp, p_u32, p_dbl, c_cp, c_sz]
-            lib.pyb_nf_join_info.restype = c_i32
-            lib.pyb_nf_join_minpoly.argtypes = [c_vp, c_u32, c_cp, c_sz, c_cp, c_sz]
-            lib.pyb_nf_join_minpoly.restype = c_i32
-            lib.pyb_nf_join_bracket.argtypes = [c_vp, c_i32, c_cp, c_sz, c_cp, c_sz]
-            lib.pyb_nf_join_bracket.restype = c_i32
-            lib.pyb_nf_join_embed.argtypes = [c_vp, c_i32, c_u32, c_cp, c_sz, c_cp, c_sz]
-            lib.pyb_nf_join_embed.restype = c_i32
-
-            lib.pyb_flint_nf_eval_sign.argtypes = [
-                c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
-                p_cp, p_cp, c_u32, p_i32,
-            ]
-            lib.pyb_flint_nf_eval_sign.restype = c_i32
-
-            lib.pyb_flint_solve_check_rur_cert.argtypes = [
-                c_u32, c_u32,
-                p_term, c_u32, p_u32, p_u32, c_u32,
-                p_term, c_u32, p_u32, p_u32, p_i32, c_u32,
-                c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
-                p_cp, p_cp, c_u32,
-            ]
-            lib.pyb_flint_solve_check_rur_cert.restype = c_i32
-
-            lib.pyb_alg_pool_new.argtypes = []
-            lib.pyb_alg_pool_new.restype = c_vp
-            lib.pyb_alg_pool_free.argtypes = [c_vp]
-            lib.pyb_alg_pool_free.restype = None
-            lib.pyb_alg_from_rat_str.argtypes = [c_vp, c_cp, c_cp, p_alg]
-            lib.pyb_alg_from_rat_str.restype = c_i32
-            lib.pyb_alg_from_solve_root_var.argtypes = [c_vp, c_vp, c_u32, c_u32, p_alg]
-            lib.pyb_alg_from_solve_root_var.restype = c_i32
-            lib.pyb_alg_add.argtypes = [c_vp, _PybAlgHandle, _PybAlgHandle, p_alg]
-            lib.pyb_alg_add.restype = c_i32
-            lib.pyb_alg_sub.argtypes = [c_vp, _PybAlgHandle, _PybAlgHandle, p_alg]
-            lib.pyb_alg_sub.restype = c_i32
-            lib.pyb_alg_mul.argtypes = [c_vp, _PybAlgHandle, _PybAlgHandle, p_alg]
-            lib.pyb_alg_mul.restype = c_i32
-            lib.pyb_alg_neg.argtypes = [c_vp, _PybAlgHandle, p_alg]
-            lib.pyb_alg_neg.restype = c_i32
-            lib.pyb_alg_div.argtypes = [c_vp, _PybAlgHandle, _PybAlgHandle, p_alg]
-            lib.pyb_alg_div.restype = c_i32
-            lib.pyb_alg_sqrt.argtypes = [c_vp, _PybAlgHandle, p_alg]
-            lib.pyb_alg_sqrt.restype = c_i32
-            lib.pyb_alg_sgn.argtypes = [c_vp, _PybAlgHandle, p_i32]
-            lib.pyb_alg_sgn.restype = c_i32
-            lib.pyb_alg_to_double.argtypes = [c_vp, _PybAlgHandle, p_dbl]
-            lib.pyb_alg_to_double.restype = c_i32
-            lib.pyb_alg_field_info.argtypes = [c_vp, _PybAlgHandle, p_u32, p_u32, c_cp, c_sz]
-            lib.pyb_alg_field_info.restype = c_i32
-
-            lib.pyb_make_box3_alg.argtypes = [c_vp] + [_PybAlgHandle] * 6
-            lib.pyb_make_box3_alg.restype = c_vp
-            lib.pyb_make_cyl_z_alg.argtypes = [c_vp] + [_PybAlgHandle] * 5
-            lib.pyb_make_cyl_z_alg.restype = c_vp
-            lib.pyb_make_cone_z_alg.argtypes = [c_vp] + [_PybAlgHandle] * 6
-            lib.pyb_make_cone_z_alg.restype = c_vp
-            lib.pyb_make_sphere_alg.argtypes = [c_vp] + [_PybAlgHandle] * 4
-            lib.pyb_make_sphere_alg.restype = c_vp
-            lib.pyb_make_extrude_poly_z_alg.argtypes = [
-                c_vp, p_alg, p_alg, c_u32, _PybAlgHandle, _PybAlgHandle
-            ]
-            lib.pyb_make_extrude_poly_z_alg.restype = c_vp
-        _BOUND_LIB_IDS.add(lid)
+        with pq._LIB_LOCK:
+            if lid not in _BOUND_LIB_IDS:
+                _bind_v02_lib(lib)
+                _BOUND_LIB_IDS.add(lid)
 
     if require_solve and not (int(lib.pyb_capabilities()) & _CAP_FLINT_SOLVE):
         raise RuntimeError("flint_solve archive is not linked into bridge library")

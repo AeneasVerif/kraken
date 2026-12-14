@@ -466,15 +466,16 @@ class StudioServer(ThreadingHTTPServer):
     def known_model_ids(self) -> frozenset[str]:
         if self._known_model_ids is None:
             with self.backend_lock:
-                models = self.backend.list_models()
-            self._known_model_ids = frozenset(
-                str(m["id"]) for m in models if isinstance(m, dict) and "id" in m
-            )
-            self._model_categories = {
-                str(m["id"]): str(m.get("category", "v0.1"))
-                for m in models
-                if isinstance(m, dict) and "id" in m
-            }
+                if self._known_model_ids is None:
+                    models = self.backend.list_models()
+                    self._model_categories = {
+                        str(m["id"]): str(m.get("category", "v0.1"))
+                        for m in models
+                        if isinstance(m, dict) and "id" in m
+                    }
+                    self._known_model_ids = frozenset(
+                        str(m["id"]) for m in models if isinstance(m, dict) and "id" in m
+                    )
         return self._known_model_ids
 
     def model_category(self, model_id: str) -> str:

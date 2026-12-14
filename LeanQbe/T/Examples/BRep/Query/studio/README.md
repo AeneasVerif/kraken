@@ -56,9 +56,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B LeanQbe/T/Examples/BRep/Query/studio/test_s
 Models are discovered dynamically from `../python/demos.py` (which integrates `demos_v02.py`):
 
 #### v0.2 General 0-D Semi-Algebraic Demos (`Query/Ref/DemosV02.lean`, `flint_solve` + `BREP_NF_PRIMITIVE`)
-1. `truss_3radical` — **3-Radical Truss** (`Q(sqrt(2), sqrt(3), sqrt(5))`, **deg 8**, `M(z) = z^8 - 40z^6 + 352z^4 - 960z^2 + 576`, `p` = bore radius, default `2`, `#validRange` `(0, 7/2)`).
+1. `truss_3radical` — **3-Radical Truss** (`Q(sqrt(2), sqrt(3), sqrt(5))`, **deg 8**, `M(z) = z^8 - 40z^6 + 352z^4 - 960z^2 + 576`, `p` = Boss Elevation Offset, default `2`, `#validRange` `(0, 7/2)`).
 2. `apollonius_pocket` — **Apollonius 3-Tangent Pocket** (`Q(sqrt(2))`, **deg 2**, 3-circle external tangency with `r > 0` branch guard, `p` = pocket floor thickness, default `3`, `#validRange` `(0, 8)`).
-3. `pentagon_flange` — **Exact Regular Pentagon Flange** (`Q(sin(2*pi/5))`, **deg 4**, `M(z) = 16z^4 - 20z^2 + 5`, extruded 5-gon minus central bore & 5 bolt holes, `p` = bolt-circle radius, default `14`, `#validRange` `(8, 18)`).
+3. `pentagon_flange` — **Exact Regular Pentagon Flange** (`Q(sin(2*pi/5))`, **deg 4**, `M(z) = 16z^4 - 20z^2 + 5`, stepped regular 5-gon flange unioned with concentric 5-gon hub minus central bore, `p` = Hub Circumradius, default `14`, `#validRange` `(8, 18)`).
 4. `tripod_boss` — **Coupled 3D Tripod Boss** (`Q(sqrt(2))`, **deg 2**, 3-sphere intersection `(12, 13, 8*sqrt(2))` driving pillar + spherical cap + coaxial bore, `p` = spherical cap radius, default `5`, `#validRange` `(3, 7)`).
 
 #### v0.1 Quadratic / Contact Demos (`Query/Ref/Demos.lean`)

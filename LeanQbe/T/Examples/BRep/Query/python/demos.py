@@ -649,6 +649,6 @@ def build_model(
         "extra_invariants": extra,
     }
     if is_v02:
-        meta["rur_certified"] = bool(extra.get("rur_certified", True))
+        meta["rur_certified"] = bool(extra.get("rur_certified", False))
         meta["d5_splitting"] = True
     return solid, meta
