@@ -1569,7 +1569,7 @@ public theorem col_step_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   tf3.getD (80 + tBV.toNat) 0#64 := by
                 rw [List.getElem_set_ne (by omega)]
                 exact getElem_eq_getD tf3 0#64 (by rw [htf3L]; omega) (by omega)
-              rw [h80] at h1
+              simp only [‹_ = tf3.set (tBV.toNat + 64) flNew›, h80] at h1
               by_cases hcd : l0c1HasCompDist st0.flags = true
               · rw [ite_eq_left hcd]; simp only [hAst2, ↓reduceIte]
                 have hm3 := hLeafCur.2.2.2.2.2.2.2.2.2.2.2
