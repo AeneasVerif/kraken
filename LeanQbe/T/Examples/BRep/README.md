@@ -40,10 +40,18 @@ geometric producer/driver**:
   11. `TopoName` (`4` fns, closed `brepTopoNameUnit`): total provenance order, collision-free
       sortedness, `toponame_bsearch_tnp_immune` (FreeCAD/SolveSpace/Dune 3D TNP immunity), and
       Boolean lineage parity.
-- **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
+  12. `NumFieldPrim` (`10` fns, additive closed `brepNumFieldPrimUnit`, `Src/NumFieldPrim.lean`,
+      `Spec/NumFieldPrim.lean`, `Proofs/NumFieldPrim{Math,Wp,Unit}.lean`, `58` `#assert_std3`):
+      arbitrary-degree `1 <= deg <= 16` squarefree primitive number fields $\mathbb{Q}[z]/(M(z))$
+      with D5 dynamic-splitting exact inverse (`brep_nfp_d5_inv`) and exact sign (`brep_nfp_d5_sgn`)
+      over verified FLINT `fmpq_poly`/`qqbar`/`arb`/`acb` (zero uncertified float filters; FrameCalc
+      V2.8 `framecalc.check true`).
+- **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,NumFieldPrimUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
   - `brepPureGprFullUnit`: **43** pure-GPR functions (`0` externs, `0` exits, `0` malloc).
   - `brepExactRatUnit`: **47** arbitrary-precision functions (`40` `Std.BigNum` `BigInt`/`BigRat`/`QDelta`
     + `7` `BigRat` B-Rep geometry & pool-transfer functions; zero symbol overlap with `brepPureGprFullUnit`).
+  - `brepNumFieldPrimUnit`: **336** functions (`326` `flintQqbarRootsMod` + `10` `brepNumFieldPrim_fns`,
+    `0` externs, `0` exits, `Module.checkAcyclicTrie = true`, closed `brepNumFieldPrimMod_ok : ModuleOk`).
   - `brepSubsetAUnit`: **404** functions (`326` `flintQqbarRootsMod` + `78` B-Rep).
   - `brepFullUnit`: **580** functions (`491` `flintCalciumModule` + `11` `flintGroebner_fns` + `78` B-Rep).
   - `GroebnerSet3Bridge`: lifts `Flint.Proofs.GroebnerBRepBridge` L3 Nullstellensatz disjointness and
