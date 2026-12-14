@@ -1231,10 +1231,20 @@ private def runLcnfPasses (inP outP : Lean.Compiler.LCNF.Purity)
     st := ⟨_, ds'⟩
   return st.1.withAssertPurity outP fun h => h ▸ st.2
 
-private def compileToIRDirect (declNames : Array Name) : CoreM (Array Name × Array IR.Decl) :=
+private def shouldRecompileFdecl (env : Environment) (c : Name) : CoreM Bool := do
+  if ← Lean.Compiler.LCNF.shouldGenerateCode c then return true
+  if !Lean.isSparseCasesOn env c || Lean.Compiler.hasMacroInlineAttribute env c ||
+      Lean.isCasesOnRecursor env c then return false
+  let some (.defnInfo dv) := env.find? c | return false
+  return !(← (Meta.isProp dv.type <||> Meta.isTypeFormerType dv.type).run') &&
+    !(← Lean.Meta.isMatcher c) && !(← Lean.Meta.isMatcherLike c)
+
+private def compileToIRDirect (declNames : Array Name) (forceNames : List Name := []) :
+    CoreM (Array IR.Decl) :=
   Lean.Compiler.LCNF.CompilerM.run <| withAtLeastMaxRecDepth 8192 do
-    let declNames ← declNames.filterM (Lean.Compiler.LCNF.shouldGenerateCode ·)
-    if declNames.isEmpty then return (#[], #[])
+    let declNames ← declNames.filterM fun a =>
+      if forceNames.contains a then pure true else Lean.Compiler.LCNF.shouldGenerateCode a
+    if declNames.isEmpty then return #[]
     let decls ← declNames.mapM Lean.Compiler.LCNF.toDecl
     let decls := Lean.Compiler.LCNF.markRecDecls decls
     let mgr := Lean.Compiler.LCNF.builtinPassManager
@@ -1248,7 +1258,7 @@ private def compileToIRDirect (declNames : Array Name) : CoreM (Array Name × Ar
         let scc ← runLcnfPasses .impure .impure mgr.impurePasses scc
         IR.toIR scc
       out := out ++ irDs
-    return (declNames, out)
+    return out
 
 private def isCompilerAuxSuffix (s : String) : Bool :=
   s == "_redArg" || s == "_boxed" || s.startsWith "_lam_" || s.startsWith "_closed_" ||
@@ -1293,35 +1303,32 @@ private def normAllDecls (c : Name) (dv : DefinitionVal) : List Name :=
 private def compileAndCheckOne (env cleanEnv : Environment) (trustedStd : Std.HashSet Name)
     (dv : DefinitionVal) (c : Name) : IO (Except String Bool) := do
   let allDecls := normAllDecls c dv
+  let recompDecls := allDecls.filter fun a => (isRecompilableDef env trustedStd a).isSome
   let workEnv := match env.getModuleIdxFor? c with
     | some mIdx =>
       let e1 := stripExtModAux Lean.Compiler.LCNF.impureSigExt (·.name) cleanEnv mIdx allDecls
       let e2 := stripExtModAux Lean.Compiler.LCNF.monoExt (·.name) e1 mIdx allDecls
       stripExtModAux Lean.Compiler.LCNF.baseExt (·.name) e2 mIdx allDecls
     | none => cleanEnv
-  let runIn (e : Environment) (opts : Options) :
-      IO (Option (Array Name × Std.HashMap Name IR.Decl)) := do
+  let runIn (e : Environment) (opts : Options) : IO (Option (Std.HashMap Name IR.Decl)) := do
     let ctx : Core.Context := { fileName := "<audit-ir>", fileMap := default, options := opts }
     let st : Core.State := { env := e }
-    let (res?, _) ← (Core.CoreM.toIO (ctx := ctx) (s := st)) do
-      if !(← Lean.Compiler.LCNF.shouldGenerateCode c) then
-        let irrel ← (Meta.isProp dv.type <||> Meta.isTypeFormerType dv.type).run'
-        return if irrel then some (#[c], #[]) else none
-      return some (← compileToIRDirect allDecls.toArray)
-    return res?.map fun (gen, ds) =>
-      (gen, ds.foldl (init := ({} : Std.HashMap Name IR.Decl)) fun acc d => acc.insert d.name d)
-  let checkMap (gen : Array Name) (newMap : Std.HashMap Name IR.Decl) : Bool :=
-    newMap.contains c && gen.all fun a =>
-      if (isRecompilableDef env trustedStd a).isSome then
-        newMap.contains a && irDeclTopEq env newMap a
-      else true
+    let (ds?, _) ← (Core.CoreM.toIO (ctx := ctx) (s := st)) <| withAtLeastMaxRecDepth 8192 do
+      -- Recompile `recompDecls` (incl. `T.ctor.elim`); fail closed on `[macro_inline]`/matchers.
+      if !(← recompDecls.allM (shouldRecompileFdecl e ·)) then return none
+      return some (← compileToIRDirect allDecls.toArray recompDecls)
+    return ds?.map fun ds =>
+      ds.foldl (init := ({} : Std.HashMap Name IR.Decl)) fun acc d => acc.insert d.name d
+  let checkMap (newMap : Std.HashMap Name IR.Decl) : Bool :=
+    newMap.contains c && recompDecls.all fun a =>
+      newMap.contains a && irDeclTopEq env newMap a
   try
     match ← runIn workEnv {} with
-    | none => return .ok true
-    | some (g1, m1) =>
-      if checkMap g1 m1 then return .ok true
-      if let some (g2, m2) ← runIn workEnv (Lean.Compiler.LCNF.compiler.small.set {} 0) then
-        if checkMap g2 m2 then return .ok true
+    | none => return .ok false
+    | some m1 =>
+      if checkMap m1 then return .ok true
+      if let some m2 ← runIn workEnv (Lean.Compiler.LCNF.compiler.small.set {} 0) then
+        if checkMap m2 then return .ok true
       return .ok false
   catch e =>
     return .error (toString e)
