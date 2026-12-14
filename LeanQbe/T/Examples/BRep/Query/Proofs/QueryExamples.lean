@@ -27,7 +27,10 @@ Zero-Mathlib (`<= std3`, `0` `sorry`, `[M4]`-clean) metatheory and demo verifica
 for the first-order PHOAS geometry query language:
 * `wp_mono` & `wp_iff_Wp`: monotonicity of `wp` and exact equivalence `wp e Q ↔ Wp e Q`.
 * Positive & negative `thePoint2D` soundness (`thePoint2D_unique_sound`,
-  `thePoint2D_ambiguous_unsat`, `thePoint2D_inconsistent_unsat`).
+  `thePoint2D_ambiguous_unsat`, `thePoint2D_inconsistent_unsat`) and v0.2 general 0-D
+  semi-algebraic `theSolve` / `forEachSolve` soundness & fail-closed theorems
+  (`theSolve_unique_sound`, `theSolve_ambiguous_unsat`, `theSolve_inconsistent_unsat`,
+  `forEachSolve_sound`, `theSolve_linear_2d_unique`, `theSolve_posdim_line_unsat`).
 * `forEachPoint2D` 2-point circle-line soundness (`forEachPoint2D_circle_line_two_pts`).
 * Subspace topology separation (`emptyInterior3_planeZ0`, `regularize_planeZ0_empty`,
   `regularizeIn_planeZ0_square_preserved`, `touchSet_stacked_boxes_planeZ0`).
@@ -111,6 +114,14 @@ mutual
       exact ⟨pts, hnd, hmem,
         seqWp_mono (fun p _ _ hi hs => wp_mono_aux (body p) hi hs) pts
           (fun sets hs => himpl (regUnionList sets) hs) hseq⟩
+    | .theSolve _ kCont, _, _, himpl, h => by
+      rcases h with ⟨xs, hxs, huniq, hk⟩
+      exact ⟨xs, hxs, huniq, wp_mono_aux (kCont xs) himpl hk⟩
+    | .forEachSolve _ body, _, _, himpl, h => by
+      rcases h with ⟨sols, hnd, hmem, hseq⟩
+      exact ⟨sols, hnd, hmem,
+        seqWp_mono (fun xs _ _ hi hs => wp_mono_aux (body xs) hi hs) sols
+          (fun sets hs => himpl (regUnionList sets) hs) hseq⟩
     | .theTouchLine a b k, _, _, himpl, h =>
       wp_mono_aux a (fun A hA => wp_mono_aux b (fun B hB =>
         let ⟨seg, htl, huniq, hk⟩ := hB
@@ -148,6 +159,16 @@ private theorem seqWp_to_WpForEach
   | p :: ps, Q, h =>
     .cons (hbody p _ h) fun S hS =>
       seqWp_to_WpForEach hbody ps (fun Ss => Q (S :: Ss)) hS
+
+private theorem seqWp_to_WpForEachSolve {k : Nat}
+    {body : (gVecR k).denote → GExpr GTy.denote .set}
+    (hbody : ∀ xs R, wp (body xs) R → Wp (body xs) R) :
+    ∀ (sols : List (gVecR k).denote) (Q : List Set3 → Prop),
+      seqWp (fun xs R => wp (body xs) R) sols Q → WpForEachSolve sols body Q
+  | [], _, h => .nil h
+  | xs :: xss, Q, h =>
+    .cons (hbody xs _ h) fun S hS =>
+      seqWp_to_WpForEachSolve hbody xss (fun Ss => Q (S :: Ss)) hS
 
 mutual
   private theorem wp_to_Wp {t : GTy} :
@@ -191,6 +212,13 @@ mutual
       rcases h with ⟨pts, hnd, hmem, hseq⟩
       exact .forEachPoint2D pts hnd hmem
         (seqWp_to_WpForEach (fun p R hr => wp_to_Wp (body p) R hr) pts _ hseq)
+    | .theSolve _ kCont, _, h => by
+      rcases h with ⟨xs, hxs, huniq, hk⟩
+      exact .theSolve xs hxs huniq (wp_to_Wp (kCont xs) _ hk)
+    | .forEachSolve _ body, _, h => by
+      rcases h with ⟨sols, hnd, hmem, hseq⟩
+      exact .forEachSolve sols hnd hmem
+        (seqWp_to_WpForEachSolve (fun xs R hr => wp_to_Wp (body xs) R hr) sols _ hseq)
     | .theTouchLine a b k, _, h =>
       .theTouchLine (wp_to_Wp a _ h) (fun _ hA => wp_to_Wp b _ hA)
         (fun _ _ _ ⟨seg, htl, huniq, _⟩ => ⟨seg, htl, huniq⟩)
@@ -258,6 +286,9 @@ mutual
     | _, _, _, .thePoint2D p hp huniq hk => ⟨p, hp, huniq, Wp_to_wp hk⟩
     | _, _, _, .forEachPoint2D pts hnd hmem hfe =>
       ⟨pts, hnd, hmem, WpForEach_to_seqWp hfe⟩
+    | _, _, _, .theSolve xs hxs huniq hk => ⟨xs, hxs, huniq, Wp_to_wp hk⟩
+    | _, _, _, .forEachSolve sols hnd hmem hfe =>
+      ⟨sols, hnd, hmem, WpForEachSolve_to_seqWp hfe⟩
     | _, _, _, @Wp.theTouchLine a b _ _ _ _ _ ha hb hex hk =>
       wp_mono a (fun A hA =>
         wp_mono b (fun B hB =>
@@ -293,6 +324,15 @@ mutual
     | _, _, _, .nil h => h
     | _, _, _, @WpForEach.cons p _ body _ _ hp hps =>
       wp_mono (body p) (fun S hS => WpForEach_to_seqWp (hps S hS)) (Wp_to_wp hp)
+
+  private theorem WpForEachSolve_to_seqWp :
+      ∀ {k : Nat} {sols : List (gVecR k).denote}
+        {body : (gVecR k).denote → GExpr GTy.denote .set}
+        {Q : List Set3 → Prop},
+        WpForEachSolve sols body Q → seqWp (fun xs R => wp (body xs) R) sols Q
+    | _, _, _, _, .nil h => h
+    | _, _, _, _, @WpForEachSolve.cons _ xs _ body _ _ hxs hxss =>
+      wp_mono (body xs) (fun S hS => WpForEachSolve_to_seqWp (hxss S hS)) (Wp_to_wp hxs)
 end
 
 /-- Exact equivalence between recursive `wp` and strictly-positive inductive `Wp`. -/
@@ -429,6 +469,162 @@ public theorem forEachPoint2D_circle_line_two_pts
   · intro q
     rw [circle20_lineY0_char q]
     simp [p1, p2]
+
+/-! ## 2b. General 0-D Polynomial System (`theSolve` / `forEachSolve`) Soundness -/
+
+/-- Positive `theSolve` soundness: when `sys` holds uniquely at `xs0`,
+`wp (.theSolve sys kCont) Q` is equivalent to `wp (kCont xs0) Q`. -/
+public theorem theSolve_unique_sound {k : Nat} {b : GTy}
+    (sys : PolySystem GTy.denote k) (xs0 : (gVecR k).denote)
+    (huniq : ∀ ys : (gVecR k).denote, sys.holds ys ↔ ys = xs0)
+    (kCont : (gVecR k).denote → GExpr GTy.denote b) (Q : b.denote → Prop) :
+    wp (.theSolve sys kCont) Q ↔ wp (kCont xs0) Q := by
+  constructor
+  · rintro ⟨xs, hxs, _, hk⟩
+    have heq : xs = xs0 := (huniq xs).mp hxs
+    rwa [heq] at hk
+  · intro hk
+    exact ⟨xs0, (huniq xs0).mpr rfl, fun ys hys => (huniq ys).mp hys, hk⟩
+
+/-- Fail-closed ambiguity for `theSolve`: if `sys` admits two distinct solutions `xs1 ≠ xs2`,
+then `theSolve sys kCont` fails closed (`¬ wp (.theSolve sys kCont) Q`). -/
+public theorem theSolve_ambiguous_unsat {k : Nat} {b : GTy}
+    (sys : PolySystem GTy.denote k) (xs1 xs2 : (gVecR k).denote)
+    (h1 : sys.holds xs1) (h2 : sys.holds xs2) (hne : xs1 ≠ xs2)
+    (kCont : (gVecR k).denote → GExpr GTy.denote b) (Q : b.denote → Prop) :
+    ¬ wp (.theSolve sys kCont) Q := by
+  rintro ⟨xs, _, huniq, _⟩
+  exact hne ((huniq xs1 h1).trans (huniq xs2 h2).symm)
+
+/-- Fail-closed inconsistency for `theSolve`: if `sys` has no solution, then `theSolve`
+fails closed (`¬ wp (.theSolve sys kCont) Q`). -/
+public theorem theSolve_inconsistent_unsat {k : Nat} {b : GTy}
+    (sys : PolySystem GTy.denote k)
+    (hunsat : ∀ xs : (gVecR k).denote, ¬ sys.holds xs)
+    (kCont : (gVecR k).denote → GExpr GTy.denote b) (Q : b.denote → Prop) :
+    ¬ wp (.theSolve sys kCont) Q := by
+  rintro ⟨xs, hxs, _, _⟩
+  exact hunsat xs hxs
+
+/-- General `forEachSolve` soundness: any `Nodup` complete enumeration `sols` of
+`sys.holds` lifts body `wp` sequencing directly to `wp (.forEachSolve sys body) Q`. -/
+public theorem forEachSolve_sound {k : Nat}
+    (sys : PolySystem GTy.denote k) (sols : List (gVecR k).denote)
+    (hnd : sols.Nodup)
+    (hmem : ∀ xs : (gVecR k).denote, xs ∈ sols ↔ sys.holds xs)
+    (body : (gVecR k).denote → GExpr GTy.denote .set) (Q : Set3 → Prop)
+    (hseq : seqWp (fun xs R => wp (body xs) R) sols
+      (fun sets => Q (regUnionList sets))) :
+    wp (.forEachSolve sys body) Q :=
+  ⟨sols, hnd, hmem, hseq⟩
+
+/-- Concrete v0.2 `theSolve` witness: `x_0 - 3 = 0 ∧ x_1 - 4 = 0 ∧ x_0 > 0` holds uniquely
+at `(3, (4, ()))`. -/
+public theorem theSolve_linear_2d_unique {b : GTy}
+    (kCont : (gVecR 2).denote → GExpr GTy.denote b) (Q : b.denote → Prop) :
+    let ix : Fin 2 := ⟨0, Nat.zero_lt_succ 1⟩
+    let iy : Fin 2 := ⟨1, Nat.lt_succ_self 1⟩
+    let sys : PolySystem GTy.denote 2 :=
+      { eqs := [polySub (polyVar ix) (polyRat 3), polySub (polyVar iy) (polyRat 4)]
+        ineqs := [⟨polyVar ix, .gt⟩] }
+    wp (.theSolve sys kCont) Q ↔
+      wp (kCont (CReal.ofRat 3, (CReal.ofRat 4, PUnit.unit))) Q := by
+  intro ix iy sys
+  have h1 : CReal.ofRat 1 = (1 : CReal) := rfl
+  apply theSolve_unique_sound sys (CReal.ofRat 3, (CReal.ofRat 4, PUnit.unit))
+  intro ys
+  rcases ys with ⟨y0, y1, u⟩
+  cases u
+  constructor
+  · rintro ⟨_, heqs, _⟩
+    have h0 := heqs (polySub (polyVar ix) (polyRat 3)) (by simp [sys])
+    have h1' := heqs (polySub (polyVar iy) (polyRat 4)) (by simp [sys])
+    simp only [ix, iy, polySub, polyNeg, polyVar, polyRat, polyConst, List.map_cons,
+      List.map_nil, List.cons_append, List.nil_append, PolyExpr.eval, PolyTerm.eval,
+      monomialEval, cRealPow, vecRGet, RealExpr.eval, h1] at h0 h1'
+    have hy0 : y0 = CReal.ofRat 3 := by grind
+    have hy1 : y1 = CReal.ofRat 4 := by grind
+    rw [hy0, hy1]
+  · intro heq
+    rw [heq]
+    refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
+    · intro eq heq'
+      simp only [sys, List.mem_cons, List.not_mem_nil, or_false] at heq'
+      rcases heq' with rfl | rfl <;>
+        · intro t ht
+          simp only [polySub, polyNeg, polyVar, polyRat, polyConst, List.map_cons,
+            List.map_nil, List.cons_append, List.nil_append, List.mem_cons,
+            List.not_mem_nil, or_false] at ht
+          rcases ht with rfl | rfl <;> trivial
+    · intro iq hiq
+      simp only [sys, List.mem_cons, List.not_mem_nil, or_false] at hiq
+      rcases hiq with rfl
+      intro t ht
+      simp only [polyVar, List.mem_cons, List.not_mem_nil, or_false] at ht
+      rcases ht with rfl
+      trivial
+    · intro eq heq'
+      simp only [sys, List.mem_cons, List.not_mem_nil, or_false] at heq'
+      rcases heq' with rfl | rfl <;>
+        · simp only [ix, iy, polySub, polyNeg, polyVar, polyRat, polyConst, List.map_cons,
+            List.map_nil, List.cons_append, List.nil_append, PolyExpr.eval, PolyTerm.eval,
+            monomialEval, cRealPow, vecRGet, RealExpr.eval, h1]
+          grind
+    · intro iq hiq
+      simp only [sys, List.mem_cons, List.not_mem_nil, or_false] at hiq
+      rcases hiq with rfl
+      refine ⟨?_, ?_⟩
+      · intro t ht
+        simp only [polyVar, List.mem_cons, List.not_mem_nil, or_false] at ht
+        rcases ht with rfl
+        trivial
+      · simp only [ix, IneqKind.holds, polyVar, PolyExpr.eval, PolyTerm.eval,
+          monomialEval, cRealPow, vecRGet, RealExpr.eval, h1]
+        grind
+
+/-- Concrete fail-closed test for underconstrained / positive-dimensional systems:
+`x_0 - x_1 = 0` in 2 unknowns admits both `(0, 0)` and `(1, 1)`, so `theSolve` fails closed. -/
+public theorem theSolve_posdim_line_unsat {b : GTy}
+    (kCont : (gVecR 2).denote → GExpr GTy.denote b) (Q : b.denote → Prop) :
+    let ix : Fin 2 := ⟨0, Nat.zero_lt_succ 1⟩
+    let iy : Fin 2 := ⟨1, Nat.lt_succ_self 1⟩
+    let sys : PolySystem GTy.denote 2 :=
+      { eqs := [polySub (polyVar ix) (polyVar iy)], ineqs := [] }
+    ¬ wp (.theSolve sys kCont) Q := by
+  intro ix iy sys
+  have h1 : CReal.ofRat 1 = (1 : CReal) := rfl
+  have hwd : sys.WellDefined := by
+    refine ⟨?_, by simp [sys]⟩
+    intro eq heq
+    simp only [sys, List.mem_cons, List.not_mem_nil, or_false] at heq
+    rcases heq with rfl
+    intro t ht
+    simp only [polySub, polyNeg, polyVar, List.map_cons, List.map_nil, List.cons_append,
+      List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl <;> trivial
+  have h0 : sys.holds ((0 : CReal), ((0 : CReal), PUnit.unit)) := by
+    refine ⟨hwd, ?_, by simp [sys]⟩
+    intro eq heq
+    simp only [sys, List.mem_cons, List.not_mem_nil, or_false] at heq
+    rcases heq with rfl
+    simp only [ix, iy, polySub, polyNeg, polyVar, List.map_cons, List.map_nil,
+      List.cons_append, List.nil_append, PolyExpr.eval, PolyTerm.eval,
+      monomialEval, cRealPow, vecRGet, RealExpr.eval, h1]
+    grind
+  have h1' : sys.holds ((1 : CReal), ((1 : CReal), PUnit.unit)) := by
+    refine ⟨hwd, ?_, by simp [sys]⟩
+    intro eq heq
+    simp only [sys, List.mem_cons, List.not_mem_nil, or_false] at heq
+    rcases heq with rfl
+    simp only [ix, iy, polySub, polyNeg, polyVar, List.map_cons, List.map_nil,
+      List.cons_append, List.nil_append, PolyExpr.eval, PolyTerm.eval,
+      monomialEval, cRealPow, vecRGet, RealExpr.eval, h1]
+    grind
+  have hne : ((0 : CReal), ((0 : CReal), PUnit.unit)) ≠
+      ((1 : CReal), ((1 : CReal), PUnit.unit)) := by
+    intro h
+    exact CReal.one_ne_zero (congrArg Prod.fst h).symm
+  exact theSolve_ambiguous_unsat sys _ _ h0 h1' hne kCont Q
 
 /-! ## 3. Subspace Topology (`RegularizeIn` & `TouchSet`) vs. 3D `Regularize` -/
 
@@ -953,6 +1149,12 @@ public theorem bracket_invalid_at_20 :
 #assert_std3 thePoint2D_ambiguous_unsat
 #assert_std3 thePoint2D_inconsistent_unsat
 #assert_std3 forEachPoint2D_circle_line_two_pts
+#assert_std3 theSolve_unique_sound
+#assert_std3 theSolve_ambiguous_unsat
+#assert_std3 theSolve_inconsistent_unsat
+#assert_std3 forEachSolve_sound
+#assert_std3 theSolve_linear_2d_unique
+#assert_std3 theSolve_posdim_line_unsat
 #assert_std3 emptyInterior3_planeZ0
 #assert_std3 regularize_planeZ0_empty
 #assert_std3 regularizeIn_planeZ0_square_preserved

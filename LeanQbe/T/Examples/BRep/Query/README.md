@@ -52,25 +52,35 @@ watertight STEP AP214 / FreeCAD 1.1.3 round-trip verification.
 1. **First-Order PHOAS Syntax (`Query/Ref/Syntax.lean`):**
    - Strictly first-order 4-constructor type universe `GTy` (`real`, `unit`, `pair`, `set` — intentionally
      omitting `arrow` so weakest-precondition `Wp` stays strictly positive), with definitional aliases
-     `gPt2`, `gPt3`, `gSet3`, `gFrame`, and `gLineSeg`.
+     `gPt2`, `gPt3`, `gSet3`, `gFrame`, `gLineSeg`, and `gVecR k` (exact `k`-tuple of reals).
    - Exact algebraic scalar AST `RealExpr V` (rationals, PHOAS bindings, projections, ring ops,
-     domain-guarded `sqrt`) and coordinate-free 2D predicates `Pred2D V` / `Constraint2D V`
-     (`lineEq`, `circleEq`, `leftOf`, `rightOf`, `between`, `sameSide`, `halfspace{Gt,Ge,Lt,Le}`).
+     domain-guarded `sqrt`), coordinate-free 2D predicates `Pred2D V` / `Constraint2D V`
+     (`lineEq`, `circleEq`, `leftOf`, `rightOf`, `between`, `sameSide`, `halfspace{Gt,Ge,Lt,Le}`),
+     and v0.2 general 0-D semi-algebraic polynomial systems `PolyTerm`/`PolyExpr`/`IneqKind`/
+     `SemiAlgIneq`/`PolySystem` with pure CAD combinators (`polyVar`, `polyConst`, `polyAdd`,
+     `polySub`, `polyMul`, `polySq`, `distSq2D`, `distSq3D`, `tangentCircleCircleEq`,
+     `orient2dPoly`, `orient3dPoly`, `inCirclePoly`, and `Pred2D` translations).
    - Core term language `GExpr V t` covering primitives (`box3`, `cylZ`, `coneZ`, `sphere`,
-     `extrudePolyZ`), exact regularized CSG (`csg`, `unionAll`), fail-closed 2D algebraic queries
-     (`thePoint2D`, `forEachPoint2D`), topological contact queries (`theTouchLine`, `theTouchFace`,
-     `topFace`), and parameterized 1D validity descriptors (`ValidRangeQuery`).
-2. **Exact Point-Set Semantics & Weakest Preconditions (`Query/Ref/Semantics.lean`):**
-   - Interprets `GExpr` over `BRep.Ref.Set3` (Requicha regularized point sets over `CReal³`) with
-     subspace regularization `RegularizeIn` and contact sets `TouchSet` for codimension-1/2 face
-     and line queries (`theTouchFace`, `theTouchLine`, `topFace`).
-   - Fail-closed `wp`/`Wp` semantics: `thePoint2D`, `theTouchLine`, `theTouchFace`, and `topFace`
-     require existence and uniqueness of the witness (rejecting under-constrained or degenerate
-     configurations at the specification level).
+     `extrudePolyZ`), exact regularized CSG (`csg`, `unionAll`), fail-closed 2D and general `k`-D
+     algebraic queries (`thePoint2D`, `forEachPoint2D`, `theSolve`, `forEachSolve`), topological
+     contact queries (`theTouchLine`, `theTouchFace`, `topFace`), and parameterized 1D validity
+     descriptors (`ValidRangeQuery`).
+2. **Exact Point-Set Semantics, Weakest Preconditions, & Structural Decomposition (`Query/Ref/{Semantics,Decompose}.lean`):**
+   - `Semantics.lean` interprets `GExpr` over `BRep.Ref.Set3` (Requicha regularized point sets over
+     `CReal³`) with subspace regularization `RegularizeIn`, contact sets `TouchSet`, and exact
+     polynomial-system evaluation `PolyExpr.eval` / `PolySystem.holds`.
+   - Fail-closed `wp`/`Wp` semantics: `thePoint2D`, `theSolve`, `theTouchLine`, `theTouchFace`, and
+     `topFace` require existence and uniqueness of the witness (rejecting under-constrained,
+     ambiguous, or positive-dimensional configurations at the specification level); `forEachSolve`
+     requires a finite `Nodup` complete solution list.
+   - `Decompose.lean` (`531` LOC, `[P-Ref]`-pure) performs linear variable elimination, Kuhn
+     bipartite matching, and Kosaraju SCC Dulmage–Mendelsohn block-triangular decomposition on
+     `PolySystem` instances.
 3. **Zero-IR Direct C11 Emission (`Query/Ref/EmitC.lean`, `Query/Ref/Demos.lean`, `scripts/EmitBRepQueryC.lean`):**
    - Lowers closed PHOAS programs directly to clean, readable `-std=c11 -Wall -Wextra -Werror` C11
-     programs (`demo_bracket.c`, `demo_flange.c`, `demo_kissing_pipes.c`, `demo_tight_clearance.c`)
-     that include `query_runtime_helpers.h` and invoke the `bq_*` runtime bridge.
+     programs (`demo_bracket.c`, `demo_flange.c`, `demo_kissing_pipes.c`, `demo_tight_clearance.c`,
+     plus v0.2 `theSolve`/`forEachSolve` queries via uniform pointer-stable `BqAlgPool`/`BqAlg`
+     algebraic scalars) that include `query_runtime_helpers.h` and invoke the `bq_*` runtime bridge.
 4. **Dynamic $\mathbb{Q}(\sqrt{d})$ & Biquadratic Runtime + Exact Geometry Queries (`runtime/brep_exact_core.{h,c}`):**
    - Extends the exact number-field kernel with arbitrary squarefree quadratic extensions
      `BREP_NF_QUAD_D` ($\mathbb{Q}(\sqrt{d})$) and biquadratic composita `BREP_NF_BIQUAD`
@@ -108,10 +118,23 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
 
 ### A. Formally Verified Components (`<= std3`, `0 sorry`, `0 admit`, `0 native_decide`, `0 bv_decide`, `0` Mathlib)
 - **Tier-1 PHOAS Specification & Proofs:**
-  - `Query/Ref/Syntax.lean` and `Query/Ref/Semantics.lean`: pure mathematical specification of
-    `GTy`, `GExpr`, `RegularizeIn`, `TouchSet`, and strictly-positive `wp`/`Wp` over `BRep.Ref.Set3`.
-  - `Query/Proofs/QueryExamples.lean`: end-to-end Tier-1 weakest-precondition proofs of the
-    canonical query demos and algebraic properties, audited `<= std3` with zero `sorry`.
+  - `Query/Ref/Syntax.lean`, `Query/Ref/Semantics.lean`, and `Query/Ref/Decompose.lean`: pure
+    mathematical specification of `GTy`, `PolySystem`, `GExpr` (`theSolve`/`forEachSolve`),
+    `RegularizeIn`, `TouchSet`, strictly-positive `wp`/`Wp` over `BRep.Ref.Set3`, and pure-Lean
+    linear-elimination / Dulmage–Mendelsohn block-triangular decomposition.
+  - `Query/Proofs/QueryExamples.lean` (`23/23` `#assert_std3`): end-to-end Tier-1
+    weakest-precondition proofs covering all 17 v0.1 canonical demo/algebraic theorems plus 6 v0.2
+    `theSolve`/`forEachSolve` monotonicity, equivalence, and fail-closed uniqueness theorems,
+    audited `<= std3` with zero `sorry`.
+  - `Query/Proofs/DecomposeSound.lean` (`19/19` `#assert_std3`): exact solution-set equivalence
+    `decompose_sound` (`sys.holds xs ↔ decompPlanHolds (decomposeSystem sys) xs`),
+    `wp_theSolve_decompose_iff`, and `wp_forEachSolve_decompose_iff` covering linear elimination
+    and Dulmage–Mendelsohn block-triangular decomposition (`<= std3`, `0` `sorry`).
+  - `Query/Proofs/BarrierTheory.lean` (`34/34` `#assert_std3`): constructive Sylvester–Bézout
+    resultant identity (`paramResultant_bezout`), common-root separation, discriminant multiplicity
+    avoidance, general `polyBoolFormula` sign invariance on barrier-free intervals, and
+    unconditional `BarrierOk` for parametric linear and quadratic constraint families over `CReal`
+    (`<= std3`, `0` `sorry`).
 - **Kernel-Verified x86-64 Machine-Code Certifiers:**
   - `LeanQbe/T/Examples/BRep/Amd64/NativeBRepPureGprFull.lean` (`43` verified pure-GPR x86-64
     functions) and `NativeBRepExactRat.lean` (`47` verified arbitrary-precision `BigInt`/`BigRat`
@@ -143,11 +166,14 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
 
 ## 3. Directory Layout
 
-- `Ref/Syntax.lean`: First-order PHOAS `GTy`, `RealExpr`, `Pred2D`, `GExpr`, `ValidRangeQuery`.
-- `Ref/Semantics.lean`: `BRep.Ref.Set3` denotation, `RegularizeIn`, `TouchSet`, fail-closed `wp`/`Wp`.
-- `Ref/EmitC.lean`: Zero-IR direct C11 emitter targeting `query_runtime_helpers.h`.
+- `Ref/Syntax.lean`: First-order PHOAS `GTy`, `RealExpr`, `Pred2D`, `PolySystem`, `GExpr` (`theSolve`/`forEachSolve`), CAD combinators, `ValidRangeQuery`.
+- `Ref/Semantics.lean`: `BRep.Ref.Set3` denotation, `RegularizeIn`, `TouchSet`, `PolySystem.holds`, fail-closed `wp`/`Wp`.
+- `Ref/Decompose.lean`: Pure-Lean linear elimination + Kuhn bipartite matching + Kosaraju SCC Dulmage–Mendelsohn block-triangular decomposer.
+- `Ref/EmitC.lean`: Zero-IR direct C11 emitter targeting `query_runtime_helpers.h` with uniform `BqAlgPool`/`BqAlg` algebraic scalars.
 - `Ref/Demos.lean`: Four end-to-end parametric CAD demos (`Bracket`, `Flange`, `KissingPipes`, `TightClearance`).
-- `Proofs/QueryExamples.lean`: Tier-1 `wp`/`Wp` correctness proofs (`<= std3`, `0 sorry`).
+- `Proofs/QueryExamples.lean`: Tier-1 `wp`/`Wp` correctness proofs (`23/23` `#assert_std3`, `<= std3`, `0 sorry`).
+- `Proofs/DecomposeSound.lean`: Exact solution-set equivalence proofs for linear elimination & Dulmage–Mendelsohn decomposition (`19/19` `#assert_std3`, `<= std3`, `0 sorry`).
+- `Proofs/BarrierTheory.lean`: Constructive Sylvester–Bézout resultant, discriminant, and general `polyBoolFormula` barrier invariance over `CReal` (`34/34` `#assert_std3`, `<= std3`, `0 sorry`).
 - `runtime/constraints_solve.{h,c}`: Exact 2D $\mathbb{Q}(\sqrt{d})$ solver & 1D `#validRange` interval engine.
 - `runtime/query_runtime_helpers.h`: Clean header-only C11 glue bridging emitted demos, `constraints_solve.h`, and `brep_exact_core.h`.
 - `runtime/flint_valid_range.{h,c}`, `runtime/build_flint_vr.py`: Optional symbol-isolated LeanQbe-verified FLINT CAS backend (`--flint-vr`).

@@ -15,8 +15,10 @@ Zero-Mathlib, `[P-Ref]`-pure (`0` theorems, `0` tactics, `0` C0/Spec/Proof impor
 point-set semantics for the first-order PHOAS geometry query language:
 * `GTy.denote`: exact interpretation into `CReal`, `PUnit`, `×`, and `Set3`
   (with literal Leibniz equality on `CReal` and `Pt3`, and `SetEq3` on `.set`).
-* Guarded `RealExpr.eval` / `RealExpr.WellDefined` and exact 2D predicate
-  satisfaction `Pred2D.holds` (`orient2d`, circles, lines, halfspaces).
+* Guarded `RealExpr.eval` / `RealExpr.WellDefined`, exact 2D predicate
+  satisfaction `Pred2D.holds` (`orient2d`, circles, lines, halfspaces), and general
+  0-D semi-algebraic polynomial system evaluation `PolyTerm`/`PolyExpr`/`SemiAlgIneq`/
+  `PolySystem` over `gVecR.denote k`.
 * Exact primitive 3D point sets (`BoxSet3Real`, `CylZSet3`, `ConeZSet3`,
   `SphereSet3`, `ExtrudePolyZSet3`).
 * Subspace topology (`InteriorIn`, `ClosureIn`, `RegularizeIn`, `TouchSet`) over
@@ -130,6 +132,78 @@ def Pred2D.holds (c : Pred2D GTy.denote) (pt : CReal × CReal) : Prop :=
 /-- Simultaneous satisfaction of all 2D predicates in `cs` at `pt`. -/
 def Pred2D.allHolds (cs : List (Pred2D GTy.denote)) (pt : CReal × CReal) : Prop :=
   ∀ c ∈ cs, c.holds pt
+
+/-! ## 1b. General 0-D Semi-Algebraic Polynomial System Semantics (v0.2) -/
+
+/-- Denotation alias for `gVecR k` (`PUnit` for `0`, `CReal × gVecR.denote k` for `k + 1`),
+definitionally equal to `(gVecR k).denote`. -/
+abbrev gVecR.denote (k : Nat) : Type := (gVecR k).denote
+
+/-- Project the `i`-th real coordinate from a `gVecR.denote k` tuple. -/
+def vecRGet : {k : Nat} → (gVecR k).denote → Fin k → CReal
+  | 0, _, i => Fin.elim0 i
+  | _ + 1, (x, _), ⟨0, _⟩ => x
+  | _ + 1, (_, rest), ⟨i + 1, hi⟩ => vecRGet rest ⟨i, Nat.lt_of_succ_lt_succ hi⟩
+
+/-- Build a `gVecR.denote k` tuple from a coordinate function `Fin k → CReal`. -/
+def vecRBuild : {k : Nat} → (Fin k → CReal) → (gVecR k).denote
+  | 0, _ => PUnit.unit
+  | _ + 1, f => (f ⟨0, Nat.zero_lt_succ _⟩, vecRBuild fun i => f i.succ)
+
+/-- Exact natural-number exponentiation over `CReal` via repeated multiplication. -/
+def cRealPow (x : CReal) : Nat → CReal
+  | 0 => (1 : CReal)
+  | n + 1 => x * cRealPow x n
+
+/-- Exact evaluation of a monomial exponent list `∏ (i, e) ∈ exps, (vecRGet xs i)^e`. -/
+def monomialEval {k : Nat} (exps : List (Fin k × Nat)) (xs : (gVecR k).denote) : CReal :=
+  match exps with
+  | [] => (1 : CReal)
+  | (i, e) :: rest => cRealPow (vecRGet xs i) e * monomialEval rest xs
+
+/-- Domain guard for a polynomial term: its coefficient expression is well-defined. -/
+def PolyTerm.WellDefined {k : Nat} (t : PolyTerm GTy.denote k) : Prop :=
+  t.coeff.WellDefined
+
+/-- Domain guard for a multivariate polynomial expression. -/
+def PolyExpr.WellDefined {k : Nat} (p : PolyExpr GTy.denote k) : Prop :=
+  ∀ t ∈ p, t.WellDefined
+
+/-- Domain guard for a semi-algebraic inequality. -/
+def SemiAlgIneq.WellDefined {k : Nat} (iq : SemiAlgIneq GTy.denote k) : Prop :=
+  PolyExpr.WellDefined iq.poly
+
+/-- Domain guard for a polynomial system: every equation and inequality is well-defined. -/
+def PolySystem.WellDefined {k : Nat} (sys : PolySystem GTy.denote k) : Prop :=
+  (∀ eq ∈ sys.eqs, PolyExpr.WellDefined eq) ∧
+  (∀ iq ∈ sys.ineqs, iq.WellDefined)
+
+/-- Exact evaluation of a single polynomial term `t.coeff.eval * ∏ x_i^e`. -/
+def PolyTerm.eval {k : Nat} (t : PolyTerm GTy.denote k) (xs : (gVecR k).denote) : CReal :=
+  t.coeff.eval * monomialEval t.exps xs
+
+/-- Exact evaluation of a multivariate polynomial `∑ t ∈ p, t.eval xs`. -/
+def PolyExpr.eval {k : Nat} : PolyExpr GTy.denote k → (gVecR k).denote → CReal
+  | [], _ => (0 : CReal)
+  | t :: rest, xs => t.eval xs + PolyExpr.eval rest xs
+
+/-- Sign predicate for a semi-algebraic inequality kind on a real value `v : CReal`. -/
+def IneqKind.holds : IneqKind → CReal → Prop
+  | .gt, v => (0 : CReal) < v
+  | .ge, v => (0 : CReal) ≤ v
+  | .ne, v => v ≠ (0 : CReal)
+
+/-- Exact satisfaction of a single semi-algebraic inequality at `xs`. -/
+def SemiAlgIneq.holds {k : Nat} (iq : SemiAlgIneq GTy.denote k)
+    (xs : (gVecR k).denote) : Prop :=
+  iq.WellDefined ∧ iq.kind.holds (PolyExpr.eval iq.poly xs)
+
+/-- Exact satisfaction of a general 0-D semi-algebraic polynomial system at `xs`. -/
+def PolySystem.holds {k : Nat} (sys : PolySystem GTy.denote k)
+    (xs : (gVecR k).denote) : Prop :=
+  sys.WellDefined ∧
+  (∀ eq ∈ sys.eqs, PolyExpr.eval eq xs = (0 : CReal)) ∧
+  (∀ iq ∈ sys.ineqs, iq.holds xs)
 
 /-! ## 2. Exact 3D Primitive Solid Point Sets (`Set3`) -/
 
@@ -344,6 +418,16 @@ mutual
         pts.Nodup ∧
         (∀ p : CReal × CReal, p ∈ pts ↔ Pred2D.allHolds cs p) ∧
         seqWp (fun p R => wp (body p) R) pts (fun sets => Q (regUnionList sets))
+    | .theSolve (k := k) sys kCont, Q =>
+      ∃ xs : (gVecR k).denote,
+        sys.holds xs ∧
+        (∀ ys : (gVecR k).denote, sys.holds ys → ys = xs) ∧
+        wp (kCont xs) Q
+    | .forEachSolve (k := k) sys body, Q =>
+      ∃ sols : List (gVecR k).denote,
+        sols.Nodup ∧
+        (∀ xs : (gVecR k).denote, xs ∈ sols ↔ sys.holds xs) ∧
+        seqWp (fun xs R => wp (body xs) R) sols (fun sets => Q (regUnionList sets))
     | .theTouchLine a b k, Q =>
       wp a (fun A => wp b (fun B =>
         ∃ seg : Pt3 × Pt3,
@@ -457,6 +541,20 @@ mutual
         (∀ p : CReal × CReal, p ∈ pts ↔ Pred2D.allHolds cs p) →
         WpForEach pts body (fun sets => Q (regUnionList sets)) →
         Wp (.forEachPoint2D cs body) Q
+    | theSolve {k : Nat} {b : GTy} {sys : PolySystem GTy.denote k}
+        {kCont : (gVecR k).denote → GExpr GTy.denote b} {Q : b.denote → Prop}
+        (xs : (gVecR k).denote) :
+        sys.holds xs →
+        (∀ ys : (gVecR k).denote, sys.holds ys → ys = xs) →
+        Wp (kCont xs) Q →
+        Wp (.theSolve sys kCont) Q
+    | forEachSolve {k : Nat} {sys : PolySystem GTy.denote k}
+        {body : (gVecR k).denote → GExpr GTy.denote .set} {Q : Set3 → Prop}
+        (sols : List (gVecR k).denote) :
+        sols.Nodup →
+        (∀ xs : (gVecR k).denote, xs ∈ sols ↔ sys.holds xs) →
+        WpForEachSolve sols body (fun sets => Q (regUnionList sets)) →
+        Wp (.forEachSolve sys body) Q
     | theTouchLine {a b : GExpr GTy.denote .set} {c : GTy}
         {k : Pt3 × Pt3 → GExpr GTy.denote c}
         {RA : Set3 → Prop} {RB : Set3 → Set3 → Prop} {Q : c.denote → Prop} :
@@ -514,6 +612,20 @@ mutual
         Wp (body p) R →
         (∀ S : Set3, R S → WpForEach ps body (fun Ss => Q (S :: Ss))) →
         WpForEach (p :: ps) body Q
+
+  /-- Inductive tuple-list sequencer for `Wp (.forEachSolve sys body) Q`. -/
+  inductive WpForEachSolve :
+      {k : Nat} → List (gVecR k).denote → ((gVecR k).denote → GExpr GTy.denote .set) →
+      (List Set3 → Prop) → Prop where
+    | nil {k : Nat} {body : (gVecR k).denote → GExpr GTy.denote .set}
+        {Q : List Set3 → Prop} :
+        Q [] → WpForEachSolve (k := k) [] body Q
+    | cons {k : Nat} {xs : (gVecR k).denote} {xss : List (gVecR k).denote}
+        {body : (gVecR k).denote → GExpr GTy.denote .set}
+        {R : Set3 → Prop} {Q : List Set3 → Prop} :
+        Wp (body xs) R →
+        (∀ S : Set3, R S → WpForEachSolve xss body (fun Ss => Q (S :: Ss))) →
+        WpForEachSolve (xs :: xss) body Q
 end
 
 /-! ## 5. Parameterized 1D Validity Domain (`ValidAt`, `ValidDomain`, `BarrierOk`) -/
