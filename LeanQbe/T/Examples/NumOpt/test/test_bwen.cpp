@@ -1853,6 +1853,179 @@ static void test_s3a_validate_avx2_and_gram4x4() {
          "S3-A 4x4 blocked active-face Gram SGL certifies to 1e-10");
 }
 
+static void test_ct2_group_sgl_screen_and_cached_gram() {
+  /* 1. Scale-normalized tolerance helper & opt-in BWEN_FLAG_SCALE_TOL contract */
+  {
+    f64 y_small[4] = {0.5, -0.5, 0.25, 0.25}; /* 0.5 * ||y||^2 = 0.3125 <= 1 */
+    f64 y_large[4] = {6.0, -4.0, 2.0, -2.0};  /* 0.5 * ||y||^2 = 30.0 > 1 */
+    EXPECT(bwen_scale_norm_tol(y_small, 4ULL, 1e-10) == 1e-10,
+           "C-T2: scale_norm_tol preserves raw tol when 0.5||y||^2 <= 1");
+    EXPECT(std::fabs(bwen_scale_norm_tol(y_large, 4ULL, 1e-10) - 3e-9) < 1e-18,
+           "C-T2: scale_norm_tol scales by 0.5||y||^2 when > 1");
+    TestProb tp;
+    tp.init_basic(32, 20, 9501ULL);
+    for (u64 i = 0; i < tp.n; ++i) { tp.y[i] *= 10.0; }
+    f64 lmax = tp.max_xty();
+    tp.lam_pos.assign(tp.p, 0.25 * lmax);
+    tp.lam_neg.assign(tp.p, 0.25 * lmax);
+    std::vector<u8> pb = tp.pack_bytes();
+    f64 eff = bwen_scale_norm_tol(tp.y.data(), tp.n, 1e-10);
+    EXPECT(eff > 1e-10, "C-T2: scaled y produces eff_tol > raw tol");
+    std::vector<u8> aux_raw(24ULL, 0u), aux_sc(24ULL, 0u);
+    bwen_wr_f64(aux_raw.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux_raw.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux_raw.data(), 16ULL, 5ULL);
+    bwen_wr_f64(aux_sc.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux_sc.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux_sc.data(), 16ULL, 5ULL | BWEN_FLAG_SCALE_TOL);
+    std::vector<u8> sw1(bwen_solver_work_bytes(tp.n, tp.p, 0ULL, 5u), 0u);
+    std::vector<u8> sw2(bwen_solver_work_bytes(tp.n, tp.p, 0ULL, 5u), 0u);
+    u64 ok1 = bwen_solve_and_check_bytes(pb.data(), pb.size(), aux_raw.data(), aux_raw.size(),
+                                         sw1.data(), sw1.size());
+    u64 ok2 = bwen_solve_and_check_bytes(pb.data(), pb.size(), aux_sc.data(), aux_sc.size(),
+                                         sw2.data(), sw2.size());
+    EXPECT(ok1 == 1ULL && bwen_rd_f64(sw1.data(), 24ULL) <= 1e-10,
+           "C-T2: default raw tol contract stays <= 1e-10");
+    EXPECT(ok2 == 1ULL && bwen_rd_f64(sw2.data(), 24ULL) <= eff,
+           "C-T2: BWEN_FLAG_SCALE_TOL certifies <= eff_tol");
+  }
+
+  /* 2. Correlated Group-Lasso: cached G_g Jacobi-Newton + Ndiaye group screen + parity */
+  {
+    TestProb tp;
+    tp.init_basic(80, 200, 9502ULL);
+    for (u64 i = 0; i < tp.n; ++i) {
+      for (u64 g = 0; g < 40ULL; ++g) {
+        f64 base = tp.X[(g * 5ULL) * tp.n + i];
+        for (u64 k = 1; k < 5ULL; ++k) {
+          tp.X[(g * 5ULL + k) * tp.n + i] =
+              0.92 * base + 0.39 * tp.X[(g * 5ULL + k) * tp.n + i];
+        }
+      }
+    }
+    tp.n_groups = 40ULL;
+    tp.group_ptr.resize(41);
+    for (u64 g = 0; g <= 40ULL; ++g) { tp.group_ptr[g] = static_cast<u32>(g * 5ULL); }
+    tp.group_kind.assign(40, BWEN_KIND_GROUP_SGL);
+    f64 lmax = tp.max_xty();
+    tp.group_w.assign(40, 0.55 * lmax);
+    tp.lam_pos.assign(200, 0.0);
+    tp.lam_neg.assign(200, 0.0);
+    std::vector<u8> pb = tp.pack_bytes();
+    std::vector<u8> aux_aa(24ULL, 0u), aux_mo(24ULL, 0u);
+    bwen_wr_f64(aux_aa.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux_aa.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux_aa.data(), 16ULL, 5ULL);
+    bwen_wr_f64(aux_mo.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux_mo.data(), 8ULL, 10000ULL);
+    bwen_wr_u64(aux_mo.data(), 16ULL, 0ULL);
+    std::vector<u8> sw_aa(bwen_solver_work_bytes(80, 200, 40ULL, 5u), 0u);
+    std::vector<u8> sw_mo(bwen_solver_work_bytes(80, 200, 40ULL, 0u), 0u);
+    u64 ok_aa = bwen_solve_and_check_bytes(pb.data(), pb.size(), aux_aa.data(), aux_aa.size(),
+                                           sw_aa.data(), sw_aa.size());
+    u64 ok_mo = bwen_solve_and_check_bytes(pb.data(), pb.size(), aux_mo.data(), aux_mo.size(),
+                                           sw_mo.data(), sw_mo.size());
+    f64 p_aa = bwen_rd_f64(sw_aa.data(), 16ULL);
+    f64 p_mo = bwen_rd_f64(sw_mo.data(), 16ULL);
+    u64 scr_aa = bwen_rd_u64(sw_aa.data(), 40ULL);
+    EXPECT(ok_aa == 1ULL && ok_mo == 1ULL && std::fabs(p_aa - p_mo) < 1e-8,
+           "C-T2: correlated Group-Lasso cached Jacobi-Newton matches monotone P_hi");
+    EXPECT(scr_aa >= 100ULL,
+           "C-T2: correlated Group-Lasso Ndiaye screening drops >= 50% coords");
+  }
+
+  /* 3. Correlated SGL (dg=10 & dg=20): Gram-FISTA + fixed SGL WS-gap bisection + cert */
+  {
+    TestProb tp;
+    tp.init_basic(90, 200, 9503ULL);
+    for (u64 i = 0; i < tp.n; ++i) {
+      for (u64 g = 0; g < 18ULL; ++g) {
+        u64 g0 = (g < 16ULL) ? (g * 10ULL) : (160ULL + (g - 16ULL) * 20ULL);
+        u64 dg = (g < 16ULL) ? 10ULL : 20ULL;
+        f64 base = tp.X[g0 * tp.n + i];
+        for (u64 k = 1; k < dg; ++k) {
+          tp.X[(g0 + k) * tp.n + i] = 0.90 * base + 0.43 * tp.X[(g0 + k) * tp.n + i];
+        }
+      }
+    }
+    tp.n_groups = 18ULL;
+    tp.group_ptr.resize(19);
+    for (u64 g = 0; g <= 16ULL; ++g) { tp.group_ptr[g] = static_cast<u32>(g * 10ULL); }
+    tp.group_ptr[17] = 180u;
+    tp.group_ptr[18] = 200u;
+    tp.group_kind.assign(18, BWEN_KIND_GROUP_SGL);
+    f64 lmax = tp.max_xty();
+    tp.group_w.assign(18, 0.35 * lmax);
+    tp.lam_pos.assign(200, 0.15 * lmax);
+    tp.lam_neg.assign(200, 0.15 * lmax);
+    std::vector<u8> pb = tp.pack_bytes();
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+    std::vector<u8> sw(bwen_solver_work_bytes(90, 200, 18ULL, 5u), 0u);
+    u64 ok = bwen_solve_and_check_bytes(pb.data(), pb.size(), aux.data(), aux.size(),
+                                        sw.data(), sw.size());
+    EXPECT(ok == 1ULL && bwen_rd_f64(sw.data(), 24ULL) <= 1e-10,
+           "C-T2: correlated SGL (dg=10 & dg=20) Gram-FISTA certifies <= 1e-10");
+    /* Independent Stage-2 bwen_check_bytes verification */
+    std::vector<u8> cbuf(16ULL + (200ULL + 90ULL) * 8ULL, 0u);
+    bwen_wr_f64(cbuf.data(), 0ULL, 1e-10);
+    bwen_wr_u64(cbuf.data(), 8ULL, 1ULL);
+    std::memcpy(cbuf.data() + 16ULL, sw.data() + BWEN_OUT_HDR_BYTES, (200ULL + 90ULL) * 8ULL);
+    std::vector<u8> cw(bwen_check_work_bytes(90ULL), 0u);
+    u64 cok = bwen_check_bytes(pb.data(), pb.size(), cbuf.data(), cbuf.size(),
+                               cw.data(), cw.size());
+    EXPECT(cok == 1ULL && bwen_rd_f64(cw.data(), 24ULL) <= 1e-10,
+           "C-T2: independent Stage-2 checker certifies SGL solution");
+  }
+
+  /* 4. R2 P1-4: dg = 20 zero-row-sum (contrast-coded/demeaned) SGL group */
+  {
+    TestProb tp;
+    tp.init_basic(120, 60, 9504ULL);
+    /* Make every 20-col group strictly zero-row-sum: G_g * (1,...,1) == 0! */
+    for (u64 g = 0; g < 3ULL; ++g) {
+      u64 g0 = g * 20ULL;
+      for (u64 i = 0; i < tp.n; ++i) {
+        f64 mean = 0.0;
+        for (u64 k = 0; k < 20ULL; ++k) { mean += tp.X[(g0 + k) * tp.n + i]; }
+        mean /= 20.0;
+        for (u64 k = 0; k < 20ULL; ++k) { tp.X[(g0 + k) * tp.n + i] -= mean; }
+      }
+    }
+    for (u64 i = 0; i < tp.n; ++i) {
+      tp.y[i] = 2.0 * tp.X[0 * tp.n + i] - 1.5 * tp.X[1 * tp.n + i] + 0.1 * tp.y[i];
+    }
+    tp.n_groups = 3ULL;
+    tp.group_ptr = {0u, 20u, 40u, 60u};
+    tp.group_kind.assign(3, BWEN_KIND_GROUP_SGL);
+    f64 lmax = tp.max_xty();
+    tp.group_w.assign(3, 0.25 * lmax);
+    tp.lam_pos.assign(60, 0.10 * lmax);
+    tp.lam_neg.assign(60, 0.10 * lmax);
+    std::vector<u8> pb = tp.pack_bytes();
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+    std::vector<u8> sw(bwen_solver_work_bytes(120, 60, 3ULL, 5u), 0u);
+    u64 ok = bwen_solve_and_check_bytes(pb.data(), pb.size(), aux.data(), aux.size(),
+                                        sw.data(), sw.size());
+    EXPECT(ok == 1ULL && bwen_rd_f64(sw.data(), 24ULL) <= 1e-10,
+           "R2 P1-4: dg=20 zero-row-sum SGL group solves & certifies <= 1e-10");
+    std::vector<u8> cbuf(16ULL + (60ULL + 120ULL) * 8ULL, 0u);
+    bwen_wr_f64(cbuf.data(), 0ULL, 1e-10);
+    bwen_wr_u64(cbuf.data(), 8ULL, 1ULL);
+    std::memcpy(cbuf.data() + 16ULL, sw.data() + BWEN_OUT_HDR_BYTES, (60ULL + 120ULL) * 8ULL);
+    std::vector<u8> cw(bwen_check_work_bytes(120ULL), 0u);
+    u64 cok = bwen_check_bytes(pb.data(), pb.size(), cbuf.data(), cbuf.size(),
+                               cw.data(), cw.size());
+    EXPECT(cok == 1ULL && bwen_rd_f64(cw.data(), 24ULL) <= 1e-10,
+           "R2 P1-4: Stage-2 checker certifies dg=20 zero-row-sum SGL");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -1886,6 +2059,7 @@ int main() {
   RUN_TEST(test_r100_p1_7_pzc_alpha_th_bounds);
   RUN_TEST(test_rf1_stage1_b1_regressions);
   RUN_TEST(test_s3a_validate_avx2_and_gram4x4);
+  RUN_TEST(test_ct2_group_sgl_screen_and_cached_gram);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;

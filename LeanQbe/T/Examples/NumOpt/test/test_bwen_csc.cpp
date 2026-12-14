@@ -785,6 +785,135 @@ static void test_rf1_csc_regressions() {
   }
 }
 
+static void test_12a_extrap_enet_csc_screen() {
+  /* 1. #12A: Sparse Elastic-Net (rho > 0) CSC screening + dense parity */
+  {
+    u64 n = 80ULL, p = 240ULL;
+    Rng rng(121201ULL);
+    std::vector<f64> X(n * p, 0.0), y(n, 0.0);
+    for (u64 j = 0; j < p; ++j) {
+      for (u64 i = 0; i < n; ++i) {
+        if ((rng.next_u64() % 10ULL) == 0ULL) {
+          X[j * n + i] = rng.normal() / std::sqrt(static_cast<f64>(n));
+        }
+      }
+    }
+    for (u64 i = 0; i < n; ++i) {
+      y[i] = 2.0 * X[0 * n + i] - 1.5 * X[3 * n + i] + 1.2 * X[7 * n + i] + 0.05 * rng.normal();
+    }
+    f64 lmax = 0.0;
+    for (u64 j = 0; j < p; ++j) {
+      f64 d = 0.0;
+      for (u64 i = 0; i < n; ++i) { d += X[j * n + i] * y[i]; }
+      if (std::fabs(d) > lmax) { lmax = std::fabs(d); }
+    }
+    std::vector<f64> lp(p, 0.35 * lmax), ln(p, 0.35 * lmax), rho(p, 0.25);
+    std::vector<f64> lo(p, iv_ninf()), hi(p, iv_pinf());
+    auto b1 = pack_bwn1(n, p, 0ULL, X, y, lp, ln, rho, lo, hi, {}, {}, {});
+    auto b2 = bwn1_to_bwn2(b1);
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+    std::vector<u8> w1(bwen_solver_work_bytes(n, p, 0ULL, 5u), 0u);
+    std::vector<u8> w2(bwen2_solver_work_bytes(n, p, 0ULL), 0u);
+    u64 ok1 = bwen_solve_and_check_bytes(b1.data(), b1.size(), aux.data(), aux.size(),
+                                         w1.data(), w1.size());
+    u64 ok2 = bwen2_solve_and_check_bytes(b2.data(), b2.size(), aux.data(), aux.size(),
+                                          w2.data(), w2.size());
+    f64 p1 = bwen_rd_f64(w1.data(), 16ULL);
+    f64 p2 = bwen_rd_f64(w2.data(), 16ULL);
+    u64 scr2 = bwen_rd_u64(w2.data(), 40ULL);
+    EXPECT(ok1 == 1ULL && ok2 == 1ULL && std::fabs(p1 - p2) < 1e-9,
+           "#12A: sparse Elastic-Net (rho>0) CSC matches dense P_hi");
+    EXPECT(scr2 >= 100ULL,
+           "#12A: sparse Elastic-Net (rho>0) Gap-Safe screens >= 100/240 cols");
+  }
+
+  /* 2. #12A: Extrapolated dual screening on correlated sparse LASSO + scale-tol flag */
+  {
+    u64 n = 90ULL, p = 280ULL;
+    Rng rng(121202ULL);
+    std::vector<f64> X(n * p, 0.0), y(n, 0.0);
+    for (u64 j = 0; j < p; ++j) {
+      for (u64 i = 0; i < n; ++i) {
+        if ((rng.next_u64() % 12ULL) == 0ULL) {
+          X[j * n + i] = rng.normal() / std::sqrt(static_cast<f64>(n));
+        }
+      }
+    }
+    for (u64 i = 0; i < n; ++i) {
+      y[i] = 15.0 * X[1 * n + i] - 12.0 * X[5 * n + i] + 10.0 * X[9 * n + i] + 0.5 * rng.normal();
+    }
+    f64 lmax = 0.0;
+    for (u64 j = 0; j < p; ++j) {
+      f64 d = 0.0;
+      for (u64 i = 0; i < n; ++i) { d += X[j * n + i] * y[i]; }
+      if (std::fabs(d) > lmax) { lmax = std::fabs(d); }
+    }
+    f64 eff_tol = bwen_scale_norm_tol(y.data(), n, 1e-10);
+    EXPECT(eff_tol > 1e-10, "#12A: scaled y gives eff_tol > 1e-10");
+    std::vector<f64> lp(p, 0.25 * lmax), ln(p, 0.25 * lmax), rho(p, 0.0);
+    std::vector<f64> lo(p, iv_ninf()), hi(p, iv_pinf());
+    auto b1 = pack_bwn1(n, p, 0ULL, X, y, lp, ln, rho, lo, hi, {}, {}, {});
+    auto b2 = bwn1_to_bwn2(b1);
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL | BWEN_FLAG_SCALE_TOL);
+    std::vector<u8> w2(bwen2_solver_work_bytes(n, p, 0ULL), 0u);
+    u64 ok2 = bwen2_solve_and_check_bytes(b2.data(), b2.size(), aux.data(), aux.size(),
+                                          w2.data(), w2.size());
+    EXPECT(ok2 == 1ULL && bwen_rd_f64(w2.data(), 24ULL) <= eff_tol,
+           "#12A: correlated sparse LASSO + BWEN_FLAG_SCALE_TOL certifies <= eff_tol");
+    EXPECT(bwen_rd_u64(w2.data(), 40ULL) >= 150ULL,
+           "#12A: correlated sparse LASSO Gap-Safe screens >= 150/280 cols");
+  }
+
+  /* 3. R2 P1-3: Nonnegative one-sided box CSC LASSO (lo=0, hi=+Inf) screening */
+  {
+    u64 n = 80ULL, p = 200ULL;
+    Rng rng(121203ULL);
+    std::vector<f64> X(n * p, 0.0), y(n, 0.0);
+    for (u64 j = 0; j < p; ++j) {
+      for (u64 i = 0; i < n; ++i) {
+        if ((rng.next_u64() % 10ULL) == 0ULL) {
+          X[j * n + i] = rng.normal() / std::sqrt(static_cast<f64>(n));
+        }
+      }
+    }
+    for (u64 i = 0; i < n; ++i) {
+      y[i] = 2.0 * X[0 * n + i] + 1.5 * X[2 * n + i] + 0.05 * rng.normal();
+    }
+    f64 lmax = 0.0;
+    for (u64 j = 0; j < p; ++j) {
+      f64 d = 0.0;
+      for (u64 i = 0; i < n; ++i) { d += X[j * n + i] * y[i]; }
+      if (d > lmax) { lmax = d; }
+    }
+    std::vector<f64> lp(p, 0.30 * lmax), ln(p, 0.0), rho(p, 0.0);
+    std::vector<f64> lo(p, 0.0), hi(p, iv_pinf());
+    auto b1 = pack_bwn1(n, p, 0ULL, X, y, lp, ln, rho, lo, hi, {}, {}, {});
+    auto b2 = bwn1_to_bwn2(b1);
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+    std::vector<u8> w1(bwen_solver_work_bytes(n, p, 0ULL, 5u), 0u);
+    std::vector<u8> w2(bwen2_solver_work_bytes(n, p, 0ULL), 0u);
+    u64 ok1 = bwen_solve_and_check_bytes(b1.data(), b1.size(), aux.data(), aux.size(),
+                                         w1.data(), w1.size());
+    u64 ok2 = bwen2_solve_and_check_bytes(b2.data(), b2.size(), aux.data(), aux.size(),
+                                          w2.data(), w2.size());
+    f64 p1 = bwen_rd_f64(w1.data(), 16ULL);
+    f64 p2 = bwen_rd_f64(w2.data(), 16ULL);
+    EXPECT(ok1 == 1ULL && ok2 == 1ULL && std::fabs(p1 - p2) < 1e-9,
+           "R2 P1-3: nonnegative CSC LASSO certifies & matches dense P_hi");
+    EXPECT(bwen_rd_u64(w2.data(), 40ULL) >= 100ULL,
+           "R2 P1-3: nonnegative CSC LASSO screens negatively correlated cols");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -793,6 +922,7 @@ int main() {
   RUN_TEST(test_hostile_malformed_bwn2);
   RUN_TEST(test_live_sparse_benchmark);
   RUN_TEST(test_rf1_csc_regressions);
+  RUN_TEST(test_12a_extrap_enet_csc_screen);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;
