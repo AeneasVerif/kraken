@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0El0psTricks
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardChecker
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardSpecs
@@ -14,18 +15,19 @@ import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 
 /-!
-# `NumOpt.Proofs.L0CardChecker.Specs`: Hoisted Canonical Specs for `bwen_l0_card_checker.h` (`37`
+# `NumOpt.Proofs.L0CardChecker.Specs`: Hoisted Canonical Specs for `bwen_l0_card_checker.h` (`42`
 Fns)
 
 Decouples all parallel `Proofs/L0/L0CardChecker/*` leaf modules by hosting:
 1. `L0C1` wire constants, `L0C1Node` / `L0C1NodeConsistent` / `L0C1Feas` / `L0C1TileLeaf` /
-   4-clause `L0C1PoolInv` (open DFS stack + pending `B_tile = 16` dual tile).
+   4-clause `L0C1PoolInv` (open DFS stack + pending `B_tile = 16` dual tile) + `CachedDualBound` /
+   `EvalCjTopPost` / `McPrepCutsPost` (`EL0PS-1/2/4`).
 2. Exact SysV LP64 struct layouts (`BwenL0C1ProbStruct`, `BwenL0C1OutStruct`,
 `BwenL0C1StateStruct`),
    `L0C1ProbBufs/Mem`, `L0C1Bufs/Wf/StateMem`, `ValidatedL0C1Prob`, `l0c1WorkBytes`, and
    `BwenL0CardCheckerBytesWitness`.
-3. Canonical `Spec` definitions for all `19` `bwen_l0_card_checker.h` functions on top of
-   `iv64Specs` (`18` fns, `37` total), plus `bwenL0CardCheckerFns_eq` and `O(1)` capability
+3. Canonical `Spec` definitions for all `24` `bwen_l0_card_checker.h` functions on top of
+   `iv64Specs` (`18` fns, `42` total), plus `bwenL0CardCheckerFns_eq` and `O(1)` capability
    extractors.
 -/
 
@@ -959,6 +961,193 @@ def l0c1CheckDualTileSpec : Spec [i64, i64, i64, i64, f64] [.bool] :=
             lf.cut - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit) →
         Q (ok, ()) m'
 
+/-- Abstract cached dual lower bound stored in `(fitBit, cjWs)` for node `nd`:
+covers BOTH single-cut `OP_SCREEN` (`T = 1, w_0 = 1`) AND Kelley multi-cut `OP_MULTICUT_*`
+(`T ≤ 16, w_t = m_t / 2^48, ∑ w_t = 1`), and is monotonically preserved across every
+`OP_SCREEN` / `OP_RESCREEN_MU` / `OP_MULTICUT_SCREEN` refinement (which only adds `FIXED0`)! -/
+def CachedDualBound (P : UnifiedProb) (lam0 : RVec P.p) (nd : L0C1Node P.p)
+    (fitBit : BitVec 64) (cjWs : List (BitVec 64)) : Prop :=
+  f64IsFinite fitBit = true ∧
+  (∀ j : Fin P.p, nd.raw j ≠ 1#8 → f64IsFinite (cjWs.getD j.val 0#64) = true) ∧
+  ∀ β : RVec P.p, P.BoxFeas β → (∀ j : Fin P.p, nd.raw j = 1#8 → β j = 0) →
+    f64ValRat fitBit -
+      finSum (fun j : Fin P.p =>
+        if β j ≠ 0 then f64ValRat (cjWs.getD j.val 0#64) - lam0 j else 0) ≤
+      unifiedL0Obj P lam0 β
+
+/-- Exact postcondition of `l0c1_eval_cj_top` at stack top `nd` (`st0.sp > 0`, `pool_len = M`):
+packages finite `(d_lo, gap_hi, mu)`, cached `UNDEC` excesses `tmpBeta[j]`, cluster maxima
+`tileClG[c]`, `MUST_PICK` maxima `tileMpMax[g]`, and the outward-rounded dual inequality! -/
+def EvalCjTopPost (P : UnifiedProb) (lam0 : RVec P.p) (flags : BitVec 64)
+    (nComps K M : Nat) (compId : Fin P.p → Nat) (nd : L0C1Node P.p)
+    (poolPHiWs : List (BitVec 64)) (fitBit muB dLoBit : BitVec 64)
+    (tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs : List (BitVec 64)) : Prop :=
+  let C : Fin P.p → Rat := fun j => f64ValRat (cjWs.getD j.val 0#64)
+  let D : Fin P.p → Rat := fun j => f64ValRat (tmpBetaWs.getD j.val 0#64)
+  let clG : Nat → Rat := fun c => f64ValRat (clgWs.getD c 0#64)
+  let mpMax : Fin 64 → Rat := fun g => f64ValRat (mmaxWs.getD g.val 0#64)
+  let k1 := finCount (fun j : Fin P.p => nd.raw j == 2#8)
+  let mu := f64ValRat muB
+  let gapBit := tfWs.getD 1 0#64
+  f64IsFinite dLoBit = true ∧
+  f64IsFinite gapBit = true ∧ 0 ≤ f64ValRat gapBit ∧
+  f64ValRat (poolPHiWs.getD (M - 1) 0#64) - f64ValRat dLoBit ≤ f64ValRat gapBit ∧
+  tfWs.getD 0 0#64 = fitBit ∧ tfWs.getD 2 0#64 = muB ∧
+  k1 ≤ K ∧
+  (∀ j : Fin P.p, nd.raw j ≠ 1#8 → f64IsFinite (cjWs.getD j.val 0#64) = true) ∧
+  (∀ j : Fin P.p, nd.raw j = 0#8 →
+    f64IsFinite (tmpBetaWs.getD j.val 0#64) = true ∧ 0 ≤ D j ∧ C j - lam0 j - mu ≤ D j) ∧
+  (∀ g : Fin 64, (((nd.mm >>> g.val) &&& 1#64) == 1#64) = true →
+    0 < (mcntWs.getD g.val 0#64).toNat ∧
+    f64IsFinite (mmaxWs.getD g.val 0#64) = true ∧
+    ∀ j : Fin P.p, nd.raw j = BitVec.ofNat 8 (3 + g.val) → C j - lam0 j ≤ mpMax g) ∧
+  (l0c1HasCompDist flags = true →
+    ∀ c : Nat, c < nComps →
+      f64IsFinite (clgWs.getD c 0#64) = true ∧ 0 ≤ clG c ∧
+      ∀ j : Fin P.p, compId j = c → nd.raw j = 0#8 → D j ≤ clG c) ∧
+  f64ValRat dLoBit ≤ f64ValRat fitBit - ((K - k1 : Nat) : Rat) * mu +
+    finSum (fun j : Fin P.p => if nd.raw j = 2#8 then lam0 j else 0) +
+    finSum (fun g : Fin 64 =>
+      if (((nd.mm >>> g.val) &&& 1#64) == 1#64) then max 0 (mu - mpMax g) else 0) -
+    (if l0c1HasCompDist flags then
+      finSum (fun j : Fin P.p => if nd.raw j = 2#8 then C j else 0) +
+      finSum (fun c : Fin nComps => clG c.val) +
+      finSum (fun g : Fin 64 =>
+        if (((nd.mm >>> g.val) &&& 1#64) == 1#64) then max 0 (mpMax g - mu) else 0)
+    else
+      finSum (fun j : Fin P.p =>
+        if nd.raw j = 1#8 then 0
+        else if nd.raw j = 2#8 then C j
+        else if nd.raw j = 0#8 then D j
+        else max 0 (C j - lam0 j - mu)))
+
+/-- Postcondition of `l0c1_mc_prep_cuts`: `T ∈ [1, 16]` cuts with exact `2^48` dyadic simplex
+weights `w_t = m_t / 2^48` (`finSum w = 1`), `tileF64Ws[0] ≤ kelleyDataFit P.y w θ`, and
+per-cut Cauchy-Schwarz radii `tileF64Ws[48 + t]`! -/
+def McPrepCutsPost (P : UnifiedProb) (T : Nat) (nCoeffHi : BitVec 64)
+    (tileThetaWs tileF64Ws : List (BitVec 64)) : Prop :=
+  1 ≤ T ∧ T ≤ l0c1TileB ∧
+  let w : Fin T → Rat := fun t => f64ValRat (tileF64Ws.getD (64 + t.val) 0#64)
+  let θ : Fin T → RVec P.n := fun t i =>
+    f64ValRat (tileThetaWs.getD (t.val * P.n + i.val) 0#64)
+  (∀ t : Fin T,
+    f64IsFinite (tileF64Ws.getD (64 + t.val) 0#64) = true ∧ 0 ≤ w t ∧
+    f64IsFinite (tileF64Ws.getD (48 + t.val) 0#64) = true ∧
+    0 ≤ f64ValRat (tileF64Ws.getD (48 + t.val) 0#64) ∧
+    (∀ i : Fin P.n, f64IsFinite (tileThetaWs.getD (t.val * P.n + i.val) 0#64) = true) ∧
+    ∃ tau_hi : BitVec 64,
+      f64IsFinite tau_hi = true ∧ 0 ≤ f64ValRat tau_hi ∧
+      normSq (θ t) ≤ ratSq (f64ValRat tau_hi) ∧
+      f64ValRat nCoeffHi * f64ValRat tau_hi ≤
+        f64ValRat (tileF64Ws.getD (48 + t.val) 0#64)) ∧
+  finSum w = 1 ∧
+  f64IsFinite (tileF64Ws.getD 0 0#64) = true ∧
+  f64ValRat (tileF64Ws.getD 0 0#64) ≤ kelleyDataFit P.y w θ
+
+def l0c1EvalCjTopSpec : Spec [i64, i64, i64, f64, i64] [.bool] :=
+  fun (probPtr, lam0Ptr, compPtr, muB, stPtr, ()) m Q _ =>
+    ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
+      (lam0Ws compWs : List (BitVec 64))
+      (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (R : Mem 64 → Prop),
+      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) m ∧
+      L0C1DualRo st0.flags lam0Ptr compPtr lam0Ws compWs R ∧
+      ValidatedL0C1Prob ps pb P ∧
+      lam0Ws.length = P.p ∧ (l0c1HasCompDist st0.flags = true → compWs.length = P.p) ∧
+      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
+      st0.stride.toNat = bwenAlign8 P.p ∧ st0.cardK.toNat ≤ P.p ∧
+      1 ≤ st0.poolM.toNat ∧ st0.poolM.toNat ≤ l0c1MaxM ∧
+      st0.poolLen = st0.poolM ∧ 1 ≤ st0.sp.toNat ∧ st0.sp.toNat ≤ st0.maxDepth.toNat ∧
+      st0.maxDepth.toNat ≤ P.p + 2 ∧
+      f64IsFinite muB = true ∧ 0 ≤ f64ValRat muB ∧
+      f64IsFinite (sb0.tileF64Ws.getD 0 0#64) = true ∧
+      f64IsFinite (sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64) = true ∧
+      (let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+       let compId : Fin P.p → Nat := fun k =>
+         if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+       let ndTop := decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
+         (st0.sp.toNat - 1)
+       L0C1ValidProb P lam0 st0.flags st0.nComps.toNat compId ∧
+       (∀ k : Fin P.p, f64IsFinite (lam0Ws.getD k.val 0#64) = true) ∧
+       L0C1NodeWf st0.flags compId ndTop) ∧
+      ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
+        L0C1PtEq st' st0 →
+        st'.poolLen = st0.poolLen → st'.sp = st0.sp → st'.tileCnt = st0.tileCnt →
+        st'.curPos = st0.curPos → st'.leavesChecked = st0.leavesChecked →
+        st'.minDLo = st0.minDLo →
+        sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
+        sb'.colNormHiWs = sb0.colNormHiWs → sb'.colNormOkBs = sb0.colNormOkBs →
+        sb'.stackAssignBs = sb0.stackAssignBs → sb'.stackMmWs = sb0.stackMmWs →
+        sb'.cjWs = sb0.cjWs →
+        L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+        (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+        (ok = true →
+          let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+          let compId : Fin P.p → Nat := fun k =>
+            if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+          let ndTop := decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
+            (st0.sp.toNat - 1)
+          EvalCjTopPost P lam0 st0.flags st0.nComps.toNat st0.cardK.toNat st0.poolM.toNat
+            compId ndTop sb0.poolPHiWs (sb0.tileF64Ws.getD 0 0#64) muB st'.cert.D_lo
+            sb'.tileF64Ws sb'.tileClGWs sb'.tileMpMaxWs sb'.tileMpCntWs sb'.cjWs sb'.tmpBetaWs) →
+        Q (ok, ()) m'
+
+def l0c1ApplyScreenOpsSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
+  fun (pBV, lam0Ptr, compPtr, fixIdxPtr, nFixBV, stPtr, ()) m Q _ =>
+    ∃ (P : UnifiedProb) (lam0Ws compWs fixWs : List (BitVec 64))
+      (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (tol : Rat) (R : Mem 64 → Prop),
+      (L0C1StateMem stPtr st0 sb0 ⋆ R) m ∧
+      L0C1CertRo st0.flags lam0Ptr compPtr fixIdxPtr lam0Ws compWs fixWs R ∧
+      pBV.toNat = P.p ∧ 1 ≤ P.p ∧ P.p ≤ l0c1MaxP ∧
+      lam0Ws.length = P.p ∧ (l0c1HasCompDist st0.flags = true → compWs.length = P.p) ∧
+      nFixBV.toNat ≤ fixWs.length ∧ nFixBV.toNat ≤ 2 * P.p ∧
+      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
+      st0.stride.toNat = bwenAlign8 P.p ∧ st0.cardK.toNat ≤ P.p ∧
+      1 ≤ st0.poolM.toNat ∧ st0.poolM.toNat ≤ l0c1MaxM ∧
+      st0.poolLen = st0.poolM ∧ 1 ≤ st0.sp.toNat ∧ st0.sp.toNat ≤ st0.maxDepth.toNat ∧
+      st0.maxDepth.toNat ≤ P.p + 2 ∧ st0.tileCnt = 0#64 ∧ 0 ≤ tol ∧
+      f64IsFinite (sb0.tileF64Ws.getD 2 0#64) = true ∧
+      0 ≤ f64ValRat (sb0.tileF64Ws.getD 2 0#64) ∧
+      (let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+       let compId : Fin P.p → Nat := fun k =>
+         if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+       let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
+       let stack := decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
+         st0.sp.toNat
+       let ndTop := decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
+         (st0.sp.toNat - 1)
+       L0C1ValidProb P lam0 st0.flags st0.nComps.toNat compId ∧
+       (∀ k : Fin P.p, f64IsFinite (lam0Ws.getD k.val 0#64) = true) ∧
+       L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
+         st0.poolM.toNat pool tol stack [] ∧
+       CachedDualBound P lam0 ndTop (sb0.tileF64Ws.getD 0 0#64) sb0.cjWs ∧
+       EvalCjTopPost P lam0 st0.flags st0.nComps.toNat st0.cardK.toNat st0.poolM.toNat
+         compId ndTop sb0.poolPHiWs (sb0.tileF64Ws.getD 0 0#64) (sb0.tileF64Ws.getD 2 0#64)
+         st0.cert.D_lo sb0.tileF64Ws sb0.tileClGWs sb0.tileMpMaxWs sb0.tileMpCntWs
+         sb0.cjWs sb0.tmpBetaWs) ∧
+      ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
+        L0C1PtEq st' st0 →
+        st'.poolLen = st0.poolLen → st'.sp = st0.sp → st'.tileCnt = 0#64 →
+        st'.curPos = st0.curPos → st'.leavesChecked = st0.leavesChecked →
+        st'.minDLo = st0.minDLo →
+        sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
+        sb'.colNormHiWs = sb0.colNormHiWs → sb'.colNormOkBs = sb0.colNormOkBs →
+        sb'.tileF64Ws = sb0.tileF64Ws → sb'.cjWs = sb0.cjWs →
+        L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+        (L0C1StateMem stPtr st' sb' ⋆ R) m' →
+        (ok = true →
+          let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+          let compId : Fin P.p → Nat := fun k =>
+            if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+          let pool := decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat
+          let stack' := decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
+            st'.sp.toNat
+          let ndTop' := decodeL0C1Node P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
+            (st'.sp.toNat - 1)
+          L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
+            st0.poolM.toNat pool tol stack' [] ∧
+          CachedDualBound P lam0 ndTop' (sb'.tileF64Ws.getD 0 0#64) sb'.cjWs) →
+        Q (ok, ()) m'
+
 def l0c1ScreenTopSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
   fun (probPtr, lam0Ptr, compPtr, certWPtr, clenW, stPtr, ()) m Q _ =>
     ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
@@ -968,7 +1157,8 @@ def l0c1ScreenTopSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
       L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R ∧
       ValidatedL0C1Prob ps pb P ∧
       lam0Ws.length = P.p ∧ (l0c1HasCompDist st0.flags = true → compWs.length = P.p) ∧
-      clenW.toNat = certWs.length ∧ certWs.length < 2 ^ 58 ∧ st0.curPos.toNat ≤ clenW.toNat ∧
+      clenW.toNat = certWs.length ∧ certWs.length < 2 ^ 58 ∧
+      1 ≤ st0.curPos.toNat ∧ st0.curPos.toNat ≤ clenW.toNat ∧
       L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
       st0.stride.toNat = bwenAlign8 P.p ∧ st0.cardK.toNat ≤ P.p ∧
       1 ≤ st0.poolM.toNat ∧ st0.poolM.toNat ≤ l0c1MaxM ∧
@@ -987,16 +1177,20 @@ def l0c1ScreenTopSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
        let stack := decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
          st0.sp.toNat
        L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-         st0.poolM.toNat pool tol stack []) ∧
+         st0.poolM.toNat pool tol stack [] ∧
+       (certWs.getD (st0.curPos.toNat - 1) 0#64 = 12#64 → 0 < st0.sp.toNat →
+         CachedDualBound P lam0
+           (decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
+           (sb0.tileF64Ws.getD 0 0#64) sb0.cjWs)) ∧
       ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
         L0C1PtEq st' st0 →
         st'.poolLen = st0.poolLen → st'.sp = st0.sp → st'.tileCnt = 0#64 →
         st'.leavesChecked = st0.leavesChecked → st'.minDLo = st0.minDLo →
         sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
-        sb'.stackMmWs = sb0.stackMmWs →
         L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
         (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
         (ok = true →
+          0 < st'.sp.toNat ∧
           st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
           ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
           let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
@@ -1006,7 +1200,126 @@ def l0c1ScreenTopSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
           let stack' := decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
             st'.sp.toNat
           L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-            st0.poolM.toNat pool tol stack' []) →
+            st0.poolM.toNat pool tol stack' [] ∧
+          CachedDualBound P lam0
+            (decodeL0C1Node P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs (st'.sp.toNat - 1))
+            (sb'.tileF64Ws.getD 0 0#64) sb'.cjWs) →
+        Q (ok, ()) m'
+
+def l0c1McPrepCutsSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
+  fun (probPtr, wIntsPtr, thWordsPtr, tBV, stPtr, ()) m Q _ =>
+    ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
+      (wIntWs thWs : List (BitVec 64))
+      (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (R : Mem 64 → Prop),
+      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) m ∧
+      (∀ mR, R mR →
+        (∃ Rw, (array64 wIntsPtr wIntWs ⋆ Rw) mR) ∧
+        (∃ Rt, (array64 thWordsPtr thWs ⋆ Rt) mR)) ∧
+      ValidatedL0C1Prob ps pb P ∧
+      1 ≤ tBV.toNat ∧ tBV.toNat ≤ l0c1TileB ∧
+      wIntWs.length = tBV.toNat ∧ thWs.length = tBV.toNat * P.n ∧
+      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
+      CsConstsOk P.n st0.nCoeffHi st0.etaN ∧
+      ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
+        L0C1PtEq st' st0 →
+        st'.poolLen = st0.poolLen → st'.sp = st0.sp → st'.tileCnt = st0.tileCnt →
+        st'.curPos = st0.curPos → st'.leavesChecked = st0.leavesChecked →
+        st'.minDLo = st0.minDLo →
+        sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
+        sb'.colNormHiWs = sb0.colNormHiWs → sb'.colNormOkBs = sb0.colNormOkBs →
+        sb'.stackAssignBs = sb0.stackAssignBs → sb'.stackMmWs = sb0.stackMmWs →
+        L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+        (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+        (ok = true → McPrepCutsPost P tBV.toNat st0.nCoeffHi sb'.tileThetaWs sb'.tileF64Ws) →
+        Q (ok, ()) m'
+
+def l0c1McFillCjSpec : Spec [i64, i64, i64] [.bool] :=
+  fun (probPtr, tBV, stPtr, ()) m Q _ =>
+    ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
+      (lam0 : RVec P.p) (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (R : Mem 64 → Prop),
+      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) m ∧
+      ValidatedL0C1Prob ps pb P ∧
+      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
+      st0.stride.toNat = bwenAlign8 P.p ∧
+      1 ≤ st0.sp.toNat ∧ st0.sp.toNat ≤ st0.maxDepth.toNat ∧ st0.maxDepth.toNat ≤ P.p + 2 ∧
+      CsConstsOk P.n st0.nCoeffHi st0.etaN ∧
+      ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs ∧
+      McPrepCutsPost P tBV.toNat st0.nCoeffHi sb0.tileThetaWs sb0.tileF64Ws ∧
+      ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
+        L0C1PtEq st' st0 →
+        st'.poolLen = st0.poolLen → st'.sp = st0.sp → st'.tileCnt = st0.tileCnt →
+        st'.curPos = st0.curPos → st'.leavesChecked = st0.leavesChecked →
+        st'.minDLo = st0.minDLo →
+        sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
+        sb'.stackAssignBs = sb0.stackAssignBs → sb'.stackMmWs = sb0.stackMmWs →
+        sb'.tileF64Ws.getD 0 0#64 = sb0.tileF64Ws.getD 0 0#64 →
+        L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+        (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+        (ok = true →
+          ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
+          CachedDualBound P lam0
+            (decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
+            (sb'.tileF64Ws.getD 0 0#64) sb'.cjWs) →
+        Q (ok, ()) m'
+
+def l0c1StepMulticutSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
+  fun (probPtr, lam0Ptr, compPtr, certWPtr, clenW, stPtr, ()) m Q _ =>
+    ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
+      (lam0Ws compWs certWs : List (BitVec 64))
+      (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (R : Mem 64 → Prop),
+      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) m ∧
+      L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R ∧
+      ValidatedL0C1Prob ps pb P ∧
+      lam0Ws.length = P.p ∧ (l0c1HasCompDist st0.flags = true → compWs.length = P.p) ∧
+      clenW.toNat = certWs.length ∧ l0c1HdrWords ≤ certWs.length ∧ certWs.length < 2 ^ 58 ∧
+      st0.curPos.toNat ≤ clenW.toNat ∧
+      f64IsFinite (certWs.getD 2 0#64) = true ∧ 0 ≤ f64ValRat (certWs.getD 2 0#64) ∧
+      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
+      st0.stride.toNat = bwenAlign8 P.p ∧ st0.cardK.toNat ≤ P.p ∧
+      1 ≤ st0.poolM.toNat ∧ st0.poolM.toNat ≤ l0c1MaxM ∧
+      st0.poolLen.toNat ≤ st0.poolM.toNat ∧ st0.sp.toNat ≤ st0.maxDepth.toNat ∧
+      st0.maxDepth.toNat ≤ P.p + 2 ∧ st0.tileCnt = 0#64 ∧
+      (st0.leavesChecked.toNat > 0 → f64IsFinite st0.minDLo = true) ∧
+      st0.leavesChecked.toNat + 1 < 2 ^ 60 ∧
+      CsConstsOk P.n st0.nCoeffHi st0.etaN ∧
+      ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs ∧
+      PoolWordsFinite P.p st0.poolLen.toNat sb0.poolPHiWs sb0.poolBetaWs ∧
+      (let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+       let compId : Fin P.p → Nat := fun k =>
+         if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+       L0C1ValidProb P lam0 st0.flags st0.nComps.toNat compId ∧
+       (∀ k : Fin P.p, f64IsFinite (lam0Ws.getD k.val 0#64) = true) ∧
+       let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
+       let stack := decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
+         st0.sp.toNat
+       L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
+         st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack []) ∧
+      ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
+        L0C1PtEq st' st0 →
+        st'.poolLen = st0.poolLen → st'.tileCnt = 0#64 →
+        st'.sp.toNat ≤ st0.maxDepth.toNat →
+        sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
+        L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+        (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+        (ok = true →
+          st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+          ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
+          st'.leavesChecked.toNat ≤ st0.leavesChecked.toNat + 1 ∧
+          (st'.leavesChecked.toNat > 0 → f64IsFinite st'.minDLo = true) ∧
+          let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+          let compId : Fin P.p → Nat := fun k =>
+            if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+          let pool := decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat
+          let stack' := decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
+            st'.sp.toNat
+          L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
+            st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] ∧
+          (certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64 →
+            0 < st'.sp.toNat ∧
+            CachedDualBound P lam0
+              (decodeL0C1Node P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
+                (st'.sp.toNat - 1))
+              (sb'.tileF64Ws.getD 0 0#64) sb'.cjWs)) →
         Q (ok, ()) m'
 
 /-- Shared step contract for stack-transforming opcodes (`OP_BRANCH`, `OP_SOS1_*`, `OP_INFEAS`,
@@ -1244,7 +1557,9 @@ def l0CardCheckerFns : List Fn :=
   [l0c1_prob_bytes_size, l0c1_parse_prob_bytes, l0c1_work_bytes, l0c1_validate_prob,
    l0c1_half_conj_hi, l0c1_coord_conj_hi, l0c1_sparse_primal_upper, l0c1_pool_insert,
    l0c1_dot4_tile, l0c1_tile_prep, l0c1_tile_col_step, l0c1_check_dual_tile,
-   l0c1_screen_top, l0c1_step_branch, l0c1_step_sos1, l0c1_step_infeas_collapse,
+   l0c1_eval_cj_top, l0c1_apply_screen_ops, l0c1_screen_top,
+   l0c1_mc_prep_cuts, l0c1_mc_fill_cj, l0c1_step_multicut,
+   l0c1_step_branch, l0c1_step_sos1, l0c1_step_infeas_collapse,
    l0c1_step_buffer_leaf, l0c1_replay_stream, bwen_l0_card_check_bytes]
 
 def l0CardCheckerSpecs : List SpecEntry :=
@@ -1261,7 +1576,13 @@ def l0CardCheckerSpecs : List SpecEntry :=
    ⟨"l0c1_tile_prep", [i64, i64], [.bool], l0c1TilePrepSpec, true⟩,
    ⟨"l0c1_tile_col_step", [i64, i64, i64, i64, i64, i64], [.bool], l0c1TileColStepSpec, true⟩,
    ⟨"l0c1_check_dual_tile", [i64, i64, i64, i64, f64], [.bool], l0c1CheckDualTileSpec, true⟩,
+   ⟨"l0c1_eval_cj_top", [i64, i64, i64, f64, i64], [.bool], l0c1EvalCjTopSpec, true⟩,
+   ⟨"l0c1_apply_screen_ops", [i64, i64, i64, i64, i64, i64], [.bool],
+     l0c1ApplyScreenOpsSpec, true⟩,
    ⟨"l0c1_screen_top", [i64, i64, i64, i64, i64, i64], [.bool], l0c1ScreenTopSpec, true⟩,
+   ⟨"l0c1_mc_prep_cuts", [i64, i64, i64, i64, i64], [.bool], l0c1McPrepCutsSpec, true⟩,
+   ⟨"l0c1_mc_fill_cj", [i64, i64, i64], [.bool], l0c1McFillCjSpec, true⟩,
+   ⟨"l0c1_step_multicut", [i64, i64, i64, i64, i64, i64], [.bool], l0c1StepMulticutSpec, true⟩,
    ⟨"l0c1_step_branch", [i64, i64, i64, i64, i64], [.bool], l0c1StepBranchSpec, true⟩,
    ⟨"l0c1_step_sos1", [i64, i64, i64, i64, i64, i64], [.bool], l0c1StepSos1Spec, true⟩,
    ⟨"l0c1_step_infeas_collapse", [i64, i64, i64], [.bool], l0c1StepInfeasCollapseSpec, true⟩,

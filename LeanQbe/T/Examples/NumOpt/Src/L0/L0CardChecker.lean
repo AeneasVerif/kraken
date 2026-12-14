@@ -13,10 +13,11 @@ meta import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 # `NumOpt.Src.L0CardChecker`: Elaborated C0 IR for Batched `B_tile = 16` `L0C1` Proof-Tree Checker
 
 Elaborates the dual-compiled C0++/C++17 verified Stage-2 batched `B_tile = 16` `FIXED0`-skipping
-`L0C1` proof-tree checker (`bwen_l0_card_checker.h`, `19` functions on top of `iv64.h`, `37`
-functions total) directly from disk into kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the
-exit-free module `bwenL0CardCheckerMod` (`<= std3`, zero `*Lemmas*` imports).
-Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_checker.h@5e9b932e4f54`.
+`L0C1` proof-tree checker (`bwen_l0_card_checker.h`, `24` functions on top of `iv64.h`, `42`
+functions total, including `EL0PS-1/2/4` `FIX1`/`MP_COMP`/`MP_DOM0`, `OP_RESCREEN_MU`, and 1-pass
+`OP_MULTICUT_{PRUNE,SCREEN}`) directly from disk into kernel `LeanQbe.T.Fn` definitions, `fns_wf`,
+and the exit-free module `bwenL0CardCheckerMod` (`<= std3`, zero `*Lemmas*` imports).
+Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_checker.h@68c68270dc6a`.
 -/
 
 set_option autoImplicit false

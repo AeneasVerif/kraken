@@ -2,7 +2,7 @@
 #define LEANQBE_NUMOPT_BWEN_L0_CARD_FAST_CORE_H
 
 /*
- * bwen_l0_card_fast_core.h - Part 2 of 4 for Stage-1 fast exact L0-Card / Path / Top-M:
+ * bwen_l0_card_fast_core.h - Part 2 of 7 for Stage-1 fast exact L0-Card / Path / Top-M:
  *   Gram cache + Residual-space working-set CD & gradient for p > 2048 (0 LRU Gram misses!),
  *   Cholesky active-set QP, perspective CD sweeps, fast dual evaluation (with MUST_PICK),
  *   and dual certification with Celer/Anderson 1-step dual extrapolation.
@@ -1330,70 +1330,6 @@ BWEN_FN f64 l0c_eval_fast_dual(L0CardState *st, const u8 *assign, u64 r_rem,
   *mu_out = mu_opt;
   *alpha_out = alpha;
   return d1;
-}
-
-BWEN_FN bool l0c_certify_node_dual(L0CardState *st, const u8 *assign, u64 r_rem,
-                                   f64 mu, f64 alpha, u64 ws_len) {
-  f64 cutoff = st->cutoff_P_hi;
-  f64 tol_eff = l0c_tol_eff(st, cutoff);
-  if (st->full_gram != 0ULL && st->emit_enabled == 0ULL &&
-      l0c_gram_dual_lower(st, assign, r_rem, mu, alpha)) {
-    if (st->cert.D_lo > st->ev_D_lo) { st->ev_D_lo = st->cert.D_lo; }
-    f64 gap_hi = f64_sub_hi(cutoff, st->cert.D_lo);
-    if (iv_is_finite(gap_hi) && gap_hi <= tol_eff) { return true; }
-  }
-  l0c_build_residual(st, ws_len);
-  u64 n = st->prob->n;
-  u64 i = 0ULL;
-#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || (defined(__AVX2__) && defined(__FMA__))
-  if (n >= 16ULL) {
-    v4f64 va = c0_v4f64_splat(alpha);
-    u64 n4 = n & ~3ULL;
-    while (i < n4) {
-      c0_v4f64_storeu(st->theta_buf + i, c0_v4f64_mul(va, c0_v4f64_loadu(st->r_buf + i)));
-      i = i + 4ULL;
-    }
-  }
-#endif
-  while (i < n) { st->theta_buf[i] = alpha * st->r_buf[i]; i = i + 1ULL; }
-  if (bwen_l0_card_fast_node_dual_lower(st, assign, st->theta_buf, r_rem, mu)) {
-    st->cert_mu = mu;
-    if (st->cert.D_lo > st->ev_D_lo) { st->ev_D_lo = st->cert.D_lo; }
-    f64 gap_hi = f64_sub_hi(cutoff, st->cert.D_lo);
-    if (iv_is_finite(gap_hi) && gap_hi <= tol_eff) { return true; }
-  }
-  /* Celer/Anderson 1-step secant dual extrapolation when primary dual is close to pruning */
-  if (st->r_prev_valid != 0ULL && iv_is_finite(st->cert.D_lo) &&
-      st->pool_len == st->pool_m && iv_is_finite(cutoff)) {
-    f64 gap_cur = cutoff - st->cert.D_lo;
-    if (gap_cur > tol_eff && gap_cur < 0.05 * (1.0 + iv_abs(cutoff))) {
-      f64 d_save = st->cert.D_lo;
-      f64 *th_ex = st->work_2n;
-      f64 w = 0.35;
-      i = 0ULL;
-      while (i < n) {
-        th_ex[i] = alpha * ((1.0 + w) * st->r_buf[i] - w * st->r_prev[i]);
-        i = i + 1ULL;
-      }
-      if (bwen_l0_card_fast_node_dual_lower(st, assign, th_ex, r_rem, mu)) {
-        if (st->cert.D_lo > d_save) {
-          i = 0ULL;
-          while (i < n) { st->theta_buf[i] = th_ex[i]; i = i + 1ULL; }
-          st->dot_cache_hash = l0c_hash_vec(st->theta_buf, n);
-          if (st->cert.D_lo > st->ev_D_lo) { st->ev_D_lo = st->cert.D_lo; }
-          f64 gap_ex = f64_sub_hi(cutoff, st->cert.D_lo);
-          if (iv_is_finite(gap_ex) && gap_ex <= tol_eff) { return true; }
-        } else {
-          st->cert.D_lo = d_save;
-          st->dot_cache_valid = 0ULL;
-        }
-      } else {
-        st->cert.D_lo = d_save;
-        st->dot_cache_valid = 0ULL;
-      }
-    }
-  }
-  return false;
 }
 
 #endif /* LEANQBE_NUMOPT_BWEN_L0_CARD_FAST_CORE_H */
