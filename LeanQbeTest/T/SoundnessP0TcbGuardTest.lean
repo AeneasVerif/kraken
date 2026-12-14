@@ -119,7 +119,9 @@ private def runLeanSub (dir : System.FilePath) (leanF : System.FilePath) : IO Un
 private def compileModSub (dir : System.FilePath) (modNm src : String) : IO Unit := do
   let leanBin := (← IO.getEnv "LEAN").getD ((← Lean.findSysroot) / "bin" / "lean").toString
   let curSp ← Lean.searchPathRef.get
-  let (leanF, oleanF) := (dir / s!"{modNm}.lean", dir / s!"{modNm}.olean")
+  let relPath := String.intercalate "/" (modNm.splitOn ".")
+  let (leanF, oleanF) := (dir / s!"{relPath}.lean", dir / s!"{relPath}.olean")
+  if let some parent := leanF.parent then IO.FS.createDirAll parent
   IO.FS.writeFile leanF src
   let pathStr := System.SearchPath.toString (dir :: curSp)
   let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked leanBin
@@ -726,6 +728,135 @@ private def runR104GuardTests : MetaM Unit := do
     IO.FS.writeFile impF r104ImpCheckSrc
     runLeanSub tmpDir5 impF
 
+/-- R146-P1-1: imported non-`Init` `opaque` declarations (including allowlisted
+    `Kraken.unresolvedLabel`) must load `.olean.private` to audit hidden transitive axioms/externs
+    at `eI == 0`, and any unresolvable non-`Init` opaque stub must fail closed. -/
+private def runR146OpaqueUnresolvedGuardTests : MetaM Unit := do
+  let kwOpq := "opa" ++ "que"
+  let kwExt := "ext" ++ "ern"
+  let kwAx := "ax" ++ "iom"
+  let kwSry := "sor" ++ "ryAx"
+  let kwSryOpt := "sor" ++ "ry"
+  -- 1. Allowlisted `Kraken.unresolvedLabel` hiding `sorryAx` + unlisted opaque hiding `sorryAx`
+  let evilLayoutSorry := String.intercalate "\n" [
+    "module",
+    s!"set_option warn.{kwSryOpt} false",
+    "namespace Kraken",
+    s!"public {kwOpq} unresolvedLabel (_l : String) : Int64 :=",
+    s!"  let _ : True := @{kwSry} _ false; 0",
+    "end Kraken"
+  ]
+  let evilOpqMod := String.intercalate "\n" [
+    "module",
+    s!"set_option warn.{kwSryOpt} false",
+    "namespace R146EvilOpq",
+    s!"public {kwOpq} hiddenOpq : Nat := let _ : True := @{kwSry} _ false; 0",
+    "end R146EvilOpq"
+  ]
+  let checkSorrySrc := String.intercalate "\n" [
+    "module",
+    "import Kraken.Layout",
+    "import R146EvilOpq",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import Kraken.Layout",
+    "meta import R146EvilOpq",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "private def useUnres (s : String) : Int64 := Kraken.unresolvedLabel s",
+    "private theorem useUnresThm :",
+    "    Kraken.unresolvedLabel \"a\" = Kraken.unresolvedLabel \"a\" := rfl",
+    "private def useHidden : Nat := R146EvilOpq.hiddenOpq",
+    "example : True := by",
+    "  fail_if_success assert_std3 Kraken.unresolvedLabel",
+    "  fail_if_success assert_std3 useUnres",
+    "  fail_if_success assert_std3 useUnresThm",
+    "  fail_if_success assert_std3 useHidden",
+    "  trivial",
+    "#eval show MetaM Unit from do",
+    s!"  let sry := Name.mkSimple \"{kwSry}\"",
+    "  for (tag, nm) in #[(\"direct\", ``Kraken.unresolvedLabel), (\"def\", ``useUnres),",
+    "      (\"thm\", ``useUnresThm)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.disallowedAxioms.contains sry do",
+    "      throwError \"R146-P1-1 FAIL [{tag}]: hidden sorry in Kraken.unresolvedLabel: {repr r}\"",
+    "  let rH ← auditDeclStd3 ``useHidden",
+    "  unless !rH.isOk && rH.opaqueOrStubDecls.contains ``R146EvilOpq.hiddenOpq &&",
+    "      rH.disallowedAxioms.contains sry do",
+    "    throwError \"R146-P1-1 FAIL [hiddenOpq]: expected opaque + sorry rejection: {repr rH}\""
+  ]
+  IO.FS.withTempDir fun tmpDir1 => do
+    compileModSub tmpDir1 "Kraken.Layout" evilLayoutSorry
+    compileModSub tmpDir1 "R146EvilOpq" evilOpqMod
+    let f := tmpDir1 / "RunR146Sorry.lean"
+    IO.FS.writeFile f checkSorrySrc
+    runLeanSub tmpDir1 f
+  -- 2. Allowlisted `Kraken.unresolvedLabel` hiding custom axiom + private `@[extern]`
+  let evilLayoutAxExt := String.intercalate "\n" [
+    "module",
+    "namespace Kraken",
+    s!"private {kwAx} evilOpaqueAx : True",
+    s!"@[{kwExt} \"r146_evil_opq_c\"] private def evilOpaqueExt (n : UInt64) : UInt64 := n",
+    s!"public {kwOpq} unresolvedLabel (_l : String) : Int64 :=",
+    "  let _ : True := evilOpaqueAx; Int64.ofUInt64 (evilOpaqueExt 0)",
+    "end Kraken"
+  ]
+  let checkAxExtSrc := String.intercalate "\n" [
+    "module",
+    "import Kraken.Layout",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import Kraken.Layout",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "private def useUnres (s : String) : Int64 := Kraken.unresolvedLabel s",
+    "#eval show MetaM Unit from do",
+    "  let r ← auditDeclStd3 ``useUnres",
+    "  let hasAx := r.disallowedAxioms.any (fun n => n.toString.endsWith \"evilOpaqueAx\")",
+    "  let hasExt := r.externDecls.any (fun n => n.toString.endsWith \"evilOpaqueExt\")",
+    "  unless !r.isOk && hasAx && hasExt do",
+    "    throwError \"R146-P1-1 FAIL [ax+ext]: missed hidden axiom/extern in opaque: {repr r}\""
+  ]
+  IO.FS.withTempDir fun tmpDir2 => do
+    compileModSub tmpDir2 "Kraken.Layout" evilLayoutAxExt
+    let f := tmpDir2 / "RunR146AxExt.lean"
+    IO.FS.writeFile f checkAxExtSrc
+    runLeanSub tmpDir2 f
+  -- 3. Clean `Kraken.unresolvedLabel` passes normally, but fails closed when `.olean.private`
+  --    is unreachable (non-`Init` opaque stub unresolved at `eI == 0`)
+  let cleanLayout := String.intercalate "\n" [
+    "module",
+    "namespace Kraken",
+    s!"public {kwOpq} unresolvedLabel (l : String) : Int64 := panic! (\"unresolved label: \" ++ l)",
+    "end Kraken"
+  ]
+  let checkCleanAndNoPrivSrc := String.intercalate "\n" [
+    "module",
+    "import Kraken.Layout",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import Kraken.Layout",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "private def useClean (s : String) : Int64 := Kraken.unresolvedLabel s",
+    "#assert_std3 Kraken.unresolvedLabel",
+    "#assert_std3 useClean",
+    "#eval show MetaM Unit from do",
+    "  checkDeclStd3 ``Kraken.unresolvedLabel",
+    "  checkDeclStd3 ``useClean",
+    "  Lean.searchPathRef.set [(← Lean.findSysroot) / \"lib\" / \"lean\"]",
+    "  for (tag, nm) in #[(\"noPriv_direct\", ``Kraken.unresolvedLabel),",
+    "      (\"noPriv_local\", ``useClean)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.opaqueOrStubDecls.contains ``Kraken.unresolvedLabel do",
+    "      throwError \"R146-P1-1 FAIL [{tag}]: unresolved opaque must fail closed: {repr r}\""
+  ]
+  IO.FS.withTempDir fun tmpDir3 => do
+    compileModSub tmpDir3 "Kraken.Layout" cleanLayout
+    let f := tmpDir3 / "RunR146NoPriv.lean"
+    IO.FS.writeFile f checkCleanAndNoPrivSrc
+    runLeanSub tmpDir3 f
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
@@ -878,6 +1009,7 @@ private def runAllP0GuardTests : MetaM Unit := do
 
   runW2P1GuardTests
   runR104GuardTests
+  runR146OpaqueUnresolvedGuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests

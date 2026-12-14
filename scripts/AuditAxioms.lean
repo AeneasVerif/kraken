@@ -46,8 +46,8 @@ private instance : MonadEnv AuditReadM where
   getEnv := read
   modifyEnv _ := pure ()
 
-@[noinline] private def collectAxiomsEnv (env : Environment) (c : Name) : Array Name :=
-  ((Lean.collectAxiomsCore c : AuditReadM Lean.CollectedAxioms).run env).axioms
+@[noinline] private def collectAxiomsEnv (env : Environment) (c : Name) : Lean.CollectedAxioms :=
+  (Lean.collectAxiomsCore c : AuditReadM Lean.CollectedAxioms).run env
 
 private def hexChar (n : Nat) : Char :=
   if n < 10 then Char.ofNat ('0'.toNat + n) else Char.ofNat ('a'.toNat + (n - 10))
@@ -420,7 +420,8 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
       if isPartialDef then
         (errs.push s!"partial decl {c} (from {root})", acc.needsPriv)
       else if isOp then
-        if !isTrustedOpaque initMods env true c ci then
+        if (ci.isAxiom && !isInitModule initMods env c) ||
+            !isTrustedOpaque initMods env true c ci then
           (errs.push s!"partial/opaque decl {c} (from {root})", acc.needsPriv)
         else (errs, acc.needsPriv)
       else if isDefStub then
@@ -468,11 +469,15 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
             if !csimpOk then
               (es.push s!"@[csimp] {c} -> {ent.toDeclName} via {ent.thmName} (from {root})", true)
             else (es, csErr)
+          let csRes := collectAxiomsEnv env ent.thmName
           let (es, csErr) :=
-            (collectAxiomsEnv env ent.thmName).foldl (init := (es, csErr)) fun (es2, ce2) ax =>
+            csRes.axioms.foldl (init := (es, csErr)) fun (es2, ce2) ax =>
               if !allowedStd3Axioms.contains ax then
                 (es2.push s!"disallowed @[csimp] axiom {ax} via {ent.thmName} (from {root})", true)
               else (es2, ce2)
+          let (es, csErr) :=
+            csRes.unresolved.foldl (init := (es, csErr)) fun (es2, _) u =>
+              (es2.push s!"unresolved @[csimp] constant {u} via {ent.thmName} (from {root})", true)
           let s := if vis.contains ent.thmName then s else s.push ent.thmName
           let s := if vis.contains ent.toDeclName then s else s.push ent.toDeclName
           (s, es, csErr)
@@ -1432,10 +1437,14 @@ private def verifyAttestObsAxiomType (qEnv : Environment) (trustedStd initMods :
     (st0 st : ObsVerifyState) : IO ObsVerifyState := do
   let errsBefore := st.errs.size
   let stAfter ← typeRoots.foldlM (init := st) fun acc c => do
-    let errs1 := (collectAxiomsEnv qEnv c).foldl (init := acc.errs) fun es cax =>
+    let axRes := collectAxiomsEnv qEnv c
+    let errs1 := axRes.axioms.foldl (init := acc.errs) fun es cax =>
       if allowedStd3Axioms.contains cax then es
       else es.push (s!"observation axiom {ax} type depends on non-std3 axiom " ++
         s!"{cax} via {c} (from {thmLabel})")
+    let errs1 := axRes.unresolved.foldl (init := errs1) fun es u =>
+      es.push (s!"observation axiom {ax} type depends on unresolved constant " ++
+        s!"{u} via {c} (from {thmLabel})")
     let (vis', errs', np) ← checkPurityIO qEnv trustedStd initMods csimpMap
       isPriv allowDeferPriv c acc.vis errs1
     let tagged := tagObsErrs ax thmLabel errs' errs1.size errs1
@@ -1531,14 +1540,16 @@ private structure AuditPassResult where
 private def auditResolvedConst (qEnv : Environment) (trustedStd initMods : Std.HashSet Name)
     (csimpMap : AuditCSimpMap) (isPriv allowDeferPriv : Bool) (tier : AuditTier)
     (thmLabel : String) (resolvedNm : Name) (st0 : ObsVerifyState) : IO ObsVerifyState := do
-  let axs := collectAxiomsEnv qEnv resolvedNm
-  let st1 ← axs.foldlM (init := st0) fun st ax => do
+  let axRes := collectAxiomsEnv qEnv resolvedNm
+  let st1 ← axRes.axioms.foldlM (init := st0) fun st ax => do
     if allowedStd3Axioms.contains ax then pure st
     else
       match tier with
       | .std3 => pure { st with errs := st.errs.push s!"disallowed axiom {ax} (from {thmLabel})" }
       | .attestObs =>
         verifyAttestObsAxiom qEnv trustedStd initMods csimpMap isPriv allowDeferPriv thmLabel ax st
+  let st1 := axRes.unresolved.foldl (init := st1) fun st u =>
+    { st with errs := st.errs.push s!"unresolved constant {u} in axiom closure (from {thmLabel})" }
   let (vis', errs', np) ← checkPurityIO qEnv trustedStd initMods csimpMap
     isPriv allowDeferPriv resolvedNm st1.vis st1.errs
   return { st1 with vis := vis', errs := errs', needsPriv := st1.needsPriv || np }
