@@ -1272,6 +1272,7 @@ public def lowerBoringContainers (sym : SymbolTable) (unit0 : CppUnit) :
     nsUsings := sym.nsUsings.toList.foldl (fun m (k, v) => m.insert k v) sym2.nsUsings
     fnEnclosingNs := mergedFnNs
     fnScopeUsings := mergedFnUs
+    contextParam := sym.contextParam
   }
   pure (resolvedUnit, sym', st.reg)
 

@@ -61,10 +61,24 @@ public structure CheckCtx : Type where
   frozenLocals : Std.HashMap String String := {}
   addrTakenLocals : Std.HashSet String := {}
   promoteScalarAddr : Bool := true
+  allowContextParam : Bool := true
   deriving Inhabited
 
 public def CheckCtx.lookupLocal (ctx : CheckCtx) (nm : String) : Option LocalVarInfo :=
-  ctx.locals.find? (·.name == nm)
+  match ctx.locals.find? (·.name == nm) with
+  | some lv => some lv
+  | none =>
+    if ctx.allowContextParam then
+      match ctx.sym.contextParam with
+      | some (ctxNm, ctxTy) =>
+        if nm == ctxNm then
+          some {
+            name := ctxNm, ty := { ctxTy with isConst := true }
+            isLVal := true, isMemBacked := false, isParam := true
+          }
+        else none
+      | none => none
+    else none
 
 public def CheckCtx.pushLocal (ctx : CheckCtx) (lv : LocalVarInfo) : CheckCtx :=
   { ctx with locals := lv :: ctx.locals }

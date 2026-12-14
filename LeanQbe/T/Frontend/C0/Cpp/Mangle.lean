@@ -283,6 +283,7 @@ public structure SymbolTable : Type where
   outOfLineCtors : Std.HashSet String := {}
   outOfLineDtors : Std.HashSet String := {}
   realFnPtr : Bool := true
+  contextParam : Option (String × QualType) := none
   deriving Inhabited
 
 /-! ## Inheritance, Member Access & Shared Type Compatibility Helpers -/

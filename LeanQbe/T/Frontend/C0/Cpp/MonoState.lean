@@ -201,6 +201,7 @@ public structure MonoState where
   pendingClasses : List (List String × CppDecl) := []
   pendingFns : List (List String × CppDecl) := []
   emittedClassDecls : Std.HashMap String ClassDecl := {}
+  contextParam : Option (String × QualType) := none
   deriving Inhabited
 
 public abbrev MonoM := StateT MonoState (Except String)
@@ -1103,7 +1104,10 @@ public partial def inferMiniExprTy (st : MonoState) (curNs : List String) (using
           else none
         fldHit.orElse fun () => lookupClassConstInHierarchy? st clsCanon nm
       fromCls.orElse fun () =>
-        (st.toConstEvalScope curNs usings).lookupSizeofSym? none [nm] false
+        (st.toConstEvalScope curNs usings).lookupSizeofSym? none [nm] false |>.orElse fun () =>
+          match st.contextParam with
+          | some (ctxNm, ctxTy) => if nm == ctxNm then some ctxTy else none
+          | none => none
   | .qualVar path isG => lookupQualVarMini st curNs usings path isG
   | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _ => some ty
   | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ | .sizeofPack _ =>
@@ -1965,6 +1969,8 @@ public def desugarLambdaArgInMono (curNs : List String) (usings : ScopeUsings) (
     if p.name.isSome then paramBound := paramBound.insert pnm
     namedPs := namedPs ++ [{ p with name := some pnm }]
   let mut expBound := paramBound
+  if let some (ctxNm, _) := st0.contextParam then
+    expBound := expBound.insert ctxNm
   let mut hasExpThis := false
   for c in caps do
     match c with
