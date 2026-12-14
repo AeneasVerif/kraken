@@ -19,14 +19,23 @@
 
 #include "work_sizing.h"
 
+#define KISSAT_CFG_ID_DEFAULT 0ULL
+#define KISSAT_CFG_ID_PLAIN   1ULL
+
 extern uint64_t kissat_solve_bytes(const uint8_t *cnf_ptr, uint64_t cnf_len,
                                    uint8_t *work_ptr, uint64_t work_len, uint64_t fuel);
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+extern uint64_t kissat_solve_bytes_cfg(const uint8_t *cnf_ptr, uint64_t cnf_len,
+                                       uint8_t *work_ptr, uint64_t work_len, uint64_t fuel,
+                                       uint64_t cfg_id);
 
 static int usage(const char *msg) {
   if (msg) fprintf(stderr, "kissat-leanqbe: %s\n", msg);
   fprintf(stderr,
-          "usage: kissat-leanqbe [--work-mb <MB>] [--fuel <N>] [-n|--no-model] [--stats]"
-          " <input.cnf | ->\n");
+          "usage: kissat-leanqbe [--plain|--default] [--work-mb <MB>] [--fuel <N>]"
+          " [-n|--no-model] [--stats] <input.cnf | ->\n");
   return 1;
 }
 
@@ -148,14 +157,12 @@ static void emit_cli_stats(
     if (work->len >= pad) {
       const uint8_t *p = work->ptr + pad;
       size_t avail = work->len - pad;
-#if !defined(KISSAT_CLI_PLAIN_LAYOUT) || !KISSAT_CLI_PLAIN_LAYOUT
       if (avail >= 288u * 8u && kissat_read_hdr_u64(p, 0u) == KISSAT_M6_HDR_MAGIC) {
         decisions = kissat_read_hdr_u64(p, 1u) & UINT64_C(0x00FFFFFFFFFFFFFF);
         bigbig = ((kissat_read_hdr_u64(p, 25u) >> 32) >> 1) & 1ULL;
         p += 288u * 8u;
         avail -= 288u * 8u;
       }
-#endif
       if (avail >= 6u * 8u) {
         arena_cap = kissat_read_hdr_u64(p, 4u);
         wcap = kissat_read_hdr_u64(p, 5u);
@@ -189,6 +196,11 @@ static void emit_cli_stats(
 
 int main(int argc, char **argv) {
   uint64_t work_mb = KISSAT_WORK_DEFAULT_MB, fuel = 1000000000000000ULL;
+#if defined(KISSAT_CLI_DEFAULT_PLAIN) && KISSAT_CLI_DEFAULT_PLAIN
+  uint64_t cfg_id = KISSAT_CFG_ID_PLAIN;
+#else
+  uint64_t cfg_id = KISSAT_CFG_ID_DEFAULT;
+#endif
   int no_model = 0;
   int print_stats = 0;
   const char *path = NULL;
@@ -196,6 +208,10 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) { usage(NULL); return 0; }
     if (!strcmp(argv[i], "-n") || !strcmp(argv[i], "--no-model")) {
       no_model = 1;
+    } else if (!strcmp(argv[i], "--plain")) {
+      cfg_id = KISSAT_CFG_ID_PLAIN;
+    } else if (!strcmp(argv[i], "--default")) {
+      cfg_id = KISSAT_CFG_ID_DEFAULT;
     } else if (!strcmp(argv[i], "--stats")) {
       print_stats = 1;
     } else if (!strcmp(argv[i], "--work-mb")) {
@@ -218,6 +234,10 @@ int main(int argc, char **argv) {
   if (getrlimit(RLIMIT_STACK, &rl) != 0 ||
       (rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < 65536)) {
     fprintf(stderr, "kissat-leanqbe: insufficient RLIMIT_STACK (< 65536 B)\n");
+    return 1;
+  }
+  if (cfg_id != KISSAT_CFG_ID_DEFAULT && !kissat_solve_bytes_cfg) {
+    fprintf(stderr, "kissat-leanqbe: --plain requires kissat_solve_bytes_cfg in solver image\n");
     return 1;
   }
   FILE *f = strcmp(path, "-") ? fopen(path, "rb") : stdin;
@@ -243,7 +263,11 @@ int main(int argc, char **argv) {
       fprintf(stderr, "kissat-leanqbe: out of memory\n");
       return 1;
     }
-    r = kissat_solve_bytes(cnf.ptr, cnf_len, work.ptr, work_len, fuel);
+    if (cfg_id == KISSAT_CFG_ID_DEFAULT) {
+      r = kissat_solve_bytes(cnf.ptr, cnf_len, work.ptr, work_len, fuel);
+    } else {
+      r = kissat_solve_bytes_cfg(cnf.ptr, cnf_len, work.ptr, work_len, fuel, cfg_id);
+    }
     if (!kissat_work_failed_oom(work.ptr, work_len, r)) break;
     size_t next_len = kissat_next_work_bytes(work_len, max_work_len);
     if (next_len == 0u) break;
@@ -286,7 +310,6 @@ int main(int argc, char **argv) {
       return 1;
     }
     const uint64_t *hdr = (const uint64_t *)(work.ptr + pad);
-#if !defined(KISSAT_CLI_PLAIN_LAYOUT) || !KISSAT_CLI_PLAIN_LAYOUT
     if (work_len - pad >= 8ULL && hdr[0] == 0x4D36484452455831ULL) {
       /* FullM6Hdr ("M6HDREX1"): FullHdr starts at word 288 (2304 bytes). */
       if (work_len - pad < 288ULL * 8ULL) {
@@ -298,7 +321,6 @@ int main(int argc, char **argv) {
       pad += 288ULL * 8ULL;
       hdr += 288;
     }
-#endif
     if (work_len - pad < 72ULL) {
       unmap_guarded(&work);
       unmap_guarded(&cnf);

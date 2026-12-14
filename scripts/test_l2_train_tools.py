@@ -61,7 +61,7 @@ def _build_lane_base_repo(repo: Path) -> str:
         "module\nimport LeanQbe.T.IL\n", encoding="utf-8"
     )
     (repo / "LeanQbe" / "T" / "Amd64").mkdir(parents=True)
-    (repo / "LeanQbe" / "T" / "Amd64" / "KissatPlainCert1.lean").write_text(
+    (repo / "LeanQbe" / "T" / "Amd64" / "KissatFidelityCert1.lean").write_text(
         "module\nimport LeanQbe.T.Examples.Kissat.FullFidelityStep7\n",
         encoding="utf-8",
     )
@@ -966,7 +966,7 @@ class TestMergeTrain(unittest.TestCase):
             _git(repo, "checkout", "-b", "cert_slice_heavy", base_sha)
             _commit_file(
                 repo,
-                "LeanQbe/T/Amd64/KissatPlainCert1.lean",
+                "LeanQbe/T/Amd64/KissatFidelityCert1.lean",
                 "module\n-- slice\n",
                 "cert slice",
             )
@@ -1032,7 +1032,7 @@ class TestMergeTrain(unittest.TestCase):
                 base_sha,
                 "disjoint_lean_leaf",
                 changed_files=["LeanQbe/T/Leaf.lean"],
-                rdeps_mods=["LeanQbe.T.Leaf", "LeanQbe.T.Amd64.KissatPlainCert2"],
+                rdeps_mods=["LeanQbe.T.Leaf", "LeanQbe.T.Amd64.KissatFidelityCert2"],
             )
             self.assertEqual(cert_dep["lane"], "core_heavy")
 

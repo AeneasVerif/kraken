@@ -562,13 +562,13 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
             ),
             "LeanQbe/Claims/Core/AtLimit.lean": boundary_file,
             "LeanQbe/Claims/X64/Summary.lean": (
-                "import LeanQbe.T.Amd64.KissatPlain\n"
+                "import LeanQbe.T.Amd64.KissatPlainMode\n"
                 "section KeyDefinitions\nend KeyDefinitions\n"
                 "theorem x64_ok [Host] : True := trivial\n"
                 "#guard_msgs (whitespace := lax) in\n#print axioms x64_ok\n"
             ),
             "LeanQbe/Claims/Arm64/Summary.lean": (
-                "import LeanQbe.T.Arm64.KissatPlain\n"
+                "import LeanQbe.T.Arm64.KissatPlainMode\n"
                 "section KeyDefinitions\nend KeyDefinitions\n"
                 "theorem arm_ok [Host] : True := trivial\n"
                 "#guard_msgs in #print axioms arm_ok\n"

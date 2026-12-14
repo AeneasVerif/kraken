@@ -57,7 +57,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "$TARGET" in
-  plain|src-full|srcfull|fidelity-src|fidelity|fid) ;;
+  plain|plain-mode|fidelity-cfg|src-full|srcfull|fidelity-src|fidelity|fid) ;;
   *) echo "ERROR: unsupported --target '$TARGET'" >&2; exit 2 ;;
 esac
 
@@ -109,13 +109,11 @@ if [ "$STRICT_UB" = "1" ]; then
 else
   C0_FLAGS=(-std=c99 "$OPT_LEVEL" -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror)
 fi
-# Plain's C0 has one unparenthesized `a || b && c` (clang -Wlogical-op-parentheses,
-# gcc -Wparentheses); fidelity/opt targets stay warning-free without it.
-if [ "$TARGET" = plain ]; then C0_FLAGS+=(-Wno-parentheses); fi
-case "$TARGET" in
-  src-full|srcfull|fidelity-src|fidelity|fid) C0_FLAGS+=(-Wno-unused-variable) ;;
-esac
+C0_FLAGS+=(-Wno-unused-variable)
 MAIN_FLAGS=(-std=c99 "$OPT_LEVEL" -Wall -Wextra -Werror)
+if [ "$TARGET" = plain ] || [ "$TARGET" = plain-mode ]; then
+  MAIN_FLAGS+=(-DKISSAT_BENCH_DEFAULT_PLAIN=1)
+fi
 
 if [ "$SPLIT_MODE" -eq 0 ]; then
   C_SRC="$OUT_DIR/${TARGET}_direct.c"

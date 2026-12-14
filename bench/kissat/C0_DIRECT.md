@@ -15,7 +15,8 @@ elaboration, `LeanQbe.T.Module`, `PrintCpp`, and `clang++`.
      plans (`List (Sym × List Fn)`: `[("anchor", <List Fn>), ...]`, named plans, `++`).
    - Evaluates `Src.Full.kissatFns` (`418` functions, default
      `--target fidelity`, aliases `fid`, `src-full`, `srcfull`, `fidelity-src`) or
-     `Plain.plainFns` (`59` functions, `--target plain`) in exact topological splice order.
+     `Src.PlainMode.kissatCfgFns` (`462` functions = `Full` + `Config` + `PlainMode`,
+     `--target plain` / `plain-mode` / `fidelity-cfg`) in exact topological splice order.
    - Supports `--check-fns <file|lean|csv>` to assert 1-to-1 ordered name parity.
    - Supports `--split-dir <dir>` to emit a shared `kissat_common.h`, one `src_<Stem>.c`
      per Kissat C0 source file (keeping per-block `#define` scoping inside each TU so

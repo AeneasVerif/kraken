@@ -328,7 +328,7 @@ between `.s` and `obj-certified` (`92,541` / `82,976` at `4f358198b`).
   *(Tier-1 AArch64 QEMU is skipped when `qemu-aarch64` is absent.)*
 - **`AsmV2` parity:** `Amd64AsmV2Test` verifies verbatim containment of all `296` Intel XED blocks
   in `third_party/xed-v2026.08.23/dgen/all-dec-instructions.txt` plus `objdump`/`llvm-objdump`
-  disassembly (`KissatPlain`, `Bitblast+ARiSCA`, `LratBytes`); `Arm64AsmV2Test` checks `100%`
+  disassembly (`KissatFidelity`, `Bitblast+ARiSCA`, `LratBytes`); `Arm64AsmV2Test` checks `100%`
   byte-for-byte parity vs. `aarch64-linux-gnu-as` & `llvm-objdump` across all `armXmlTable` rows
   and `8,935` compiled insns (`7,991` across `16` programs + `944` `RelaxChoices` NOP-padded; [`docs/details_and_claims.md`](../../docs/details_and_claims.md)).
 

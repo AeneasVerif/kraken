@@ -254,7 +254,7 @@ class TestSelectTests(unittest.TestCase):
                     "LeanQbe/T/Examples/Kissat/Proof/Dimacs/Cert.lean",
                     "LeanQbe/T/Examples/Kissat/Proofs/Watch/wp.lean",
                     "LeanQbe/T/OptLemmas.lean",
-                    "LeanQbe/T/Amd64/KissatPlainCert1.lean",
+                    "LeanQbe/T/Amd64/KissatPlainMode.lean",
                     "LeanQbeTest/T/Smoke.lean",
                     "LeanQbeTest/T/KissatC0Test.lean",
                 ]
@@ -284,7 +284,7 @@ class TestSelectTests(unittest.TestCase):
             ["python3 -B ./bench/kissat/check_fidelity_sentinels.py --tier1 --asan-smoke"],
         )
         self.assertEqual(
-            st.select_suites(["LeanQbe/T/Examples/Kissat/Plain.lean"]),
+            st.select_suites(["LeanQbe/T/Examples/Kissat/Dimacs.lean"]),
             ["./test/kissat/run.sh"],
         )
         self.assertEqual(
@@ -615,7 +615,7 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         cases = {
             f"{pfx}Src.Full": f"{pfx}BaseHub",
             f"{pfx}Proof.Dimacs.Cert": f"{pfx}BaseHub",
-            f"{pfx}Plain": f"{pfx}BaseHub",
+            f"{pfx}Src.PlainMode": f"{pfx}BaseHub",
             f"{pfx}Core": f"{pfx}BaseHub",
             f"{pfx}Build.Inl.Full": f"{pfx}BaseHub",
             f"{pfx}Build.Oracle.Float64": f"{pfx}BaseHub",

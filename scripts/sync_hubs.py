@@ -113,7 +113,7 @@ HUB_DOCSTRINGS: dict[str, str] = {
     ),
     "LeanQbe.T.Examples.Kissat.BaseHub": (
         "/-!\nSubsystem hub re-exporting Kissat Src, Proof, Ref, Build, "
-        "Dimacs, Plain,\nSolver, and ExportCnf modules.\n-/"
+        "Dimacs,\nSolver, and ExportCnf modules.\n-/"
     ),
 }
 

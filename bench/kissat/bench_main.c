@@ -11,6 +11,12 @@
 extern uint64_t kissat_solve_bytes(
     const uint8_t *cnf_ptr, uint64_t cnf_len,
     uint8_t *work_ptr, uint64_t work_len, uint64_t fuel);
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+extern uint64_t kissat_solve_bytes_cfg(
+    const uint8_t *cnf_ptr, uint64_t cnf_len,
+    uint8_t *work_ptr, uint64_t work_len, uint64_t fuel, uint64_t cfg_id);
 
 /* FullHdr layout (144 u64 words = 1152 bytes, LeanQbe/T/Examples/Kissat/Src/Header.lean:120-154).
  * Note: M2 (FullFastSched / FullFast) aliases hdr[140] (fwd_sub_cnt) -> last_probe_ticks
@@ -368,6 +374,11 @@ int main(int argc, char **argv) {
   int full_tel = 0;
   int ext_tel = 0;
   int m2_alias = 0;
+#if defined(KISSAT_BENCH_DEFAULT_PLAIN) && KISSAT_BENCH_DEFAULT_PLAIN
+  uint64_t cfg_id = 1ULL;
+#else
+  uint64_t cfg_id = 0ULL;
+#endif
   int poison_work = 0;
   int adaptive_work = 0;
   size_t force_init_mb = 0;
@@ -400,6 +411,12 @@ int main(int argc, char **argv) {
       argi++;
     } else if (strcmp(argv[argi], "--m2") == 0) {
       m2_alias = 1;
+      argi++;
+    } else if (strcmp(argv[argi], "--plain") == 0) {
+      cfg_id = 1ULL;
+      argi++;
+    } else if (strcmp(argv[argi], "--default") == 0) {
+      cfg_id = 0ULL;
       argi++;
     } else if (strcmp(argv[argi], "--poison-work") == 0) {
       poison_work = 1;
@@ -475,7 +492,15 @@ int main(int argc, char **argv) {
           : alloc_guarded(NULL, work_len, 1);
       uint8_t *w_mid = (uint8_t *)gw.base + pg;
       if (poison_work && work_len > 0) memset(gw.ptr, 0xA5, work_len);
-      got = kissat_solve_bytes(gc.ptr, cnf_len, gw.ptr, work_len, fuel);
+      if (cfg_id == 0ULL) {
+        got = kissat_solve_bytes(gc.ptr, cnf_len, gw.ptr, work_len, fuel);
+      } else {
+        if (!kissat_solve_bytes_cfg) {
+          fprintf(stderr, "FAIL %s: kissat_solve_bytes_cfg not linked\n", path);
+          return 1;
+        }
+        got = kissat_solve_bytes_cfg(gc.ptr, cnf_len, gw.ptr, work_len, fuel, cfg_id);
+      }
       if (got != 0ULL && got != 10ULL && got != 20ULL) {
         fprintf(stderr, "FAIL %s: invalid status=%llu\n", path, (unsigned long long)got);
         return 1;

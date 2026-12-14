@@ -35,16 +35,17 @@ STRICT_SAN="-fsanitize=undefined,address,signed-integer-overflow,shift -fno-sani
 echo "== 1. Build Lean targets & emit PrintC C99 + Kissat corpus artifacts =="
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   timeout 600 lake build --wfail LeanQbe.T.PrintC LeanQbe.T.Frontend.C0 \
+    LeanQbe.T.Examples.Kissat.Src.PlainMode \
     LeanQbeTest.T.C0Test LeanQbeTest.T.PrintCTest LeanQbeTest.T.KissatC0Test \
     LeanQbeTest.T.XedSpecD0Test LeanQbeTest.T.XedDbD1Test
 fi
 cat > "$OUT/emit_kissat_printc.lean" <<'EOF'
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Examples.Kissat.Src.PlainMode
 import LeanQbe.T.PrintC
-open LeanQbe.T LeanQbe.T.Examples.Kissat.Plain
+open LeanQbe.T LeanQbe.T.Examples.Kissat.Src.PlainMode
 def main (args : List String) : IO UInt32 := do
   let out := args.headD "/tmp"
-  match PrintC.ppTModule plainModule, PrintC.ppTHeader plainModule with
+  match PrintC.ppTModule kissatCfgModule, PrintC.ppTHeader kissatCfgModule with
   | .ok csrc, .ok hsrc =>
     IO.FS.writeFile s!"{out}/kissat_printc.c" csrc
     IO.FS.writeFile s!"{out}/kissat_printc.h" hsrc

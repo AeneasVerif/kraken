@@ -125,6 +125,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Lucky
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Parse
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Parse.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.PlainMode
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Probe
 public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch
 public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
@@ -249,7 +250,6 @@ public import LeanQbe.T.Examples.Kissat.ExportCnfStateProof
 public import LeanQbe.T.Examples.Kissat.ExportCnfStatePure
 public import LeanQbe.T.Examples.Kissat.ExportCnfSummary
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
-public import LeanQbe.T.Examples.Kissat.KissatPlainCertCommon
 public import LeanQbe.T.Examples.Kissat.NvCdcl.FullNvCdcl
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Input
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard1
@@ -273,37 +273,6 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.UTblLeaf3
 public import LeanQbe.T.Examples.Kissat.NvCdcl.UTblLeaf4
 public import LeanQbe.T.Examples.Kissat.NvCdcl.UTblLeaf5
 public import LeanQbe.T.Examples.Kissat.NvCdcl.UTblLeaf6
-public import LeanQbe.T.Examples.Kissat.Plain
-public import LeanQbe.T.Examples.Kissat.Plain1
-public import LeanQbe.T.Examples.Kissat.PlainAnalyzeLemmas
-public import LeanQbe.T.Examples.Kissat.PlainAnalyzeLemmas1
-public import LeanQbe.T.Examples.Kissat.PlainArena
-public import LeanQbe.T.Examples.Kissat.PlainArena1
-public import LeanQbe.T.Examples.Kissat.PlainFlat
-public import LeanQbe.T.Examples.Kissat.PlainHeurLemmas
-public import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
-public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas
-public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas1
-public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas2
-public import LeanQbe.T.Examples.Kissat.PlainLemmas
-public import LeanQbe.T.Examples.Kissat.PlainMinLemmas
-public import LeanQbe.T.Examples.Kissat.PlainMinLemmas1
-public import LeanQbe.T.Examples.Kissat.PlainMinLemmas2
-public import LeanQbe.T.Examples.Kissat.PlainMinLemmas3
-public import LeanQbe.T.Examples.Kissat.PlainMinLemmas4
-public import LeanQbe.T.Examples.Kissat.PlainPropLemmas
-public import LeanQbe.T.Examples.Kissat.PlainPropLemmas1
-public import LeanQbe.T.Examples.Kissat.PlainReduceLemmas
-public import LeanQbe.T.Examples.Kissat.PlainReduceLemmas1
-public import LeanQbe.T.Examples.Kissat.PlainReduceLemmas2
-public import LeanQbe.T.Examples.Kissat.PlainReduceLemmas3
-public import LeanQbe.T.Examples.Kissat.PlainReduceLemmas4
-public import LeanQbe.T.Examples.Kissat.PlainSearchLemmas
-public import LeanQbe.T.Examples.Kissat.PlainSearchLemmas1
-public import LeanQbe.T.Examples.Kissat.PlainSpec
-public import LeanQbe.T.Examples.Kissat.PlainSpec1
-public import LeanQbe.T.Examples.Kissat.PlainSpec2
-public import LeanQbe.T.Examples.Kissat.PlainStepTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.AnalyzeCoreSteps
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Basic
@@ -907,6 +876,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_parse_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_parse_dimacs_body
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_parse_dimacs_body_impl
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_tumble_finish
+public import LeanQbe.T.Examples.Kissat.Proofs.PlainMode
+public import LeanQbe.T.Examples.Kissat.Proofs.PlainMode.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.PlainMode.kissat_solve_bytes_cfg
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
@@ -1535,6 +1507,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body
 public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_tumble_finish
+public import LeanQbe.T.Examples.Kissat.Spec.PlainMode
+public import LeanQbe.T.Examples.Kissat.Spec.PlainMode.Base
+public import LeanQbe.T.Examples.Kissat.Spec.PlainMode.kissat_solve_bytes_cfg
 public import LeanQbe.T.Examples.Kissat.Spec.Probe
 public import LeanQbe.T.Examples.Kissat.Spec.Probe.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe
@@ -1724,6 +1699,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Limits
 public import LeanQbe.T.Examples.Kissat.Src.Lucky
 public import LeanQbe.T.Examples.Kissat.Src.Minimize
 public import LeanQbe.T.Examples.Kissat.Src.Parse
+public import LeanQbe.T.Examples.Kissat.Src.PlainMode
 public import LeanQbe.T.Examples.Kissat.Src.Probe
 public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Examples.Kissat.Src.Reduce
@@ -1741,6 +1717,6 @@ public import LeanQbe.T.Examples.Kissat.Src.Watch
 set_option autoImplicit false
 
 /-!
-Subsystem hub re-exporting Kissat Src, Proof, Ref, Build, Dimacs, Plain,
+Subsystem hub re-exporting Kissat Src, Proof, Ref, Build, Dimacs,
 Solver, and ExportCnf modules.
 -/

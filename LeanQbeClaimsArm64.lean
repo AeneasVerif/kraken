@@ -8,7 +8,6 @@ public import LeanQbe.Claims.Arm64.AsmV2
 public import LeanQbe.Claims.Arm64.ByteSem
 public import LeanQbe.Claims.Arm64.KissatFidelity
 public import LeanQbe.Claims.Arm64.KissatFidelityNv
-public import LeanQbe.Claims.Arm64.KissatPlain
 public import LeanQbe.Claims.Arm64.Bitblast
 public import LeanQbe.Claims.Arm64.BitblastArisca
 public import LeanQbe.Claims.Arm64.BitblastKb

@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.MemLemmas
 Strictly architecture-free (`0` `Amd64`/`Arm64`/`Kraken.X64`/`Kraken.AArch64` imports, `0`
 `Kissat` imports, `0` `MainHints`/`Spill`/`Live` imports, `<= std3`) foundation unifying the 10
 duplicated `*CertCommon.lean` bridges across `Arisca`, `Cec` (`CecCertCommon`, `Bmc`, `FrontDoor`,
-`FrontDoor19`, `Witness`), `Kissat` (`CertParamCommon`, `CertParamDual`, `KissatPlainCertCommon`),
+`FrontDoor19`, `Witness`), `Kissat` (`CertParamCommon`, `CertParamDual`),
 and `LeanLCNF` (`LcnfC0CertCommon`, `LcnfC0DemoCertCommon`):
 
 1. **Balanced slice-tree & `LinkedCert` metadata/bound bridges** (`slice_drop_take_add`,

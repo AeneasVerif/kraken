@@ -12,7 +12,7 @@ and `<1s` dual-arch (`Amd64` + `Arm64`) parity/drift verification across:
   5. `kissat-detreloc`     : `Kissat/DetReloc/{Check01..12,All}.lean` (`inferBlockHints` +
                              symbol-keyed entry wrappers, `0` positional `fns[i]` indices)
   6. `downstream`          : dual-arch `GenOracle` targets (`arisca` + `Ext`, `bitblast`, `cec`,
-                             `cec-art`, `cec-frontdoor`, `vibesat`, `lcnf-c0`, `kissat-plain`)
+                             `cec-art`, `cec-frontdoor`, `vibesat`, `lcnf-c0`)
 
 Usage examples:
   # Fast (<1s) dual-arch structural, CrossOracle, DetReloc, and byte-exact KissatFidelityObj check:
@@ -96,7 +96,6 @@ DOWNSTREAM_TARGETS: tuple[str, ...] = (
     "cec-frontdoor",
     "vibesat",
     "lcnf-c0",
-    "kissat-plain",
 )
 
 ARCH_TO_SCRIPT: dict[str, str] = {

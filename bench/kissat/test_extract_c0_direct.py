@@ -57,8 +57,14 @@ class ExtractC0DirectTest(unittest.TestCase):
         self.assertEqual(len(src_fns), 418)
         self.assertEqual(src_fns[0]["name"], "f64u_msb64")
         self.assertEqual(src_fns[-1]["name"], "kissat_solve_bytes")
-        plain_fns, _, _, _ = ext.load_fns_for_target(KDIR, "plain")
-        self.assertEqual(len(plain_fns), 59)
+        plain_fns, plain_mod, plain_ns, plain_sym = ext.load_fns_for_target(KDIR, "plain")
+        self.assertEqual(
+            (plain_mod, plain_ns, plain_sym),
+            ("Src.PlainMode", "Src.PlainMode", "kissatCfgFns"),
+        )
+        self.assertEqual(len(plain_fns), 462)
+        self.assertEqual(plain_fns[-2]["name"], "kissat_solve_bytes_plain")
+        self.assertEqual(plain_fns[-1]["name"], "kissat_solve_bytes_cfg")
 
     def test_split_dir_stability_mtime_and_stale_cleanup(self):
         fns, _, _, sym = ext.load_fns_for_target(KDIR, "src-full")

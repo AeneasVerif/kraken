@@ -35,8 +35,8 @@ open Build.Common.CertParamCommon Build.Common.CertParamDual
 theorem legalSigAll : LegalSigAll armLegalTarget kissatModule.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-- Exact AAPCS64 AArch64 stack bound (`1600` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
-theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1600 :=
+/-- Exact AAPCS64 AArch64 stack bound (`1664` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
+theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1664 :=
   (fullCert.bound_eq_chunk (SegChunks.mem_allChunks
     (List.getElem_mem (l := Build.Arm64.Search.cert.part1.chunks) (n := 1) (by decide))
     (List.mem_of_getElem? (rfl : allSegChunks[280]? = some _))) (by decide)).trans rfl

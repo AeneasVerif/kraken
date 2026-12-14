@@ -729,7 +729,7 @@ if [ "${CHECK_TIMES:-0}" = "1" ]; then
     [ -f "$rel" ] && echo "$rel" >>"$TMP/timed.txt"
   done
   for arch in "${cand_arches[@]}"; do
-    for mod in LratBytes KissatPlainCert1 KissatPlainCert KissatPlain \
+    for mod in LratBytes KissatPlainMode \
         KissatFidelityParam BitblastFidelityParam; do
       [ -f "LeanQbe/T/$arch/$mod.lean" ] && echo "LeanQbe/T/$arch/$mod.lean" >>"$TMP/timed.txt"
     done

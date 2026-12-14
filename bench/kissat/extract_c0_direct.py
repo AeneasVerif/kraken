@@ -163,10 +163,11 @@ def load_kissat(kdir):
                     pairs = rename_maps[rc]
                     break
             if base is not None:
-                code = base["text"]
+                bi = base["text"].index("{")
+                hdr, btxt = base["text"][:bi], base["text"][bi:]
                 for old, new in pairs:
-                    code = re.sub(rf"\b{re.escape(old)}(?=\s*\()", new, code)
-                body_map[f"{ns}.{bname}"] = {**base, "text": code}
+                    btxt = re.sub(rf"\b{re.escape(old)}(?=\s*\()", new, btxt)
+                body_map[f"{ns}.{bname}"] = {**base, "text": hdr + btxt}
     alias_defs = []
     for _, txt, opens in files:
         for m in (*fn_re.finditer(txt), *fn_rec_re.finditer(txt)):
@@ -594,7 +595,9 @@ def check_fns(fns, spec, root, imp_mod, open_ns, sym):
 
 
 BASE_TARGET_SPECS = {
-    "plain": ("Plain", "Plain", "plainFns"),
+    "plain": ("Src.PlainMode", "Src.PlainMode", "kissatCfgFns"),
+    "plain-mode": ("Src.PlainMode", "Src.PlainMode", "kissatCfgFns"),
+    "fidelity-cfg": ("Src.PlainMode", "Src.PlainMode", "kissatCfgFns"),
     "src-full": ("Src.Full", "Src.Full", "kissatFns"),
     "srcfull": ("Src.Full", "Src.Full", "kissatFns"),
     "fidelity-src": ("Src.Full", "Src.Full", "kissatFns"),
@@ -603,7 +606,8 @@ BASE_TARGET_SPECS = {
 }
 
 ALL_TARGET_CHOICES = [
-    "plain", "src-full", "srcfull", "fidelity-src", "fidelity", "fid",
+    "plain", "plain-mode", "fidelity-cfg",
+    "src-full", "srcfull", "fidelity-src", "fidelity", "fid",
 ]
 
 
