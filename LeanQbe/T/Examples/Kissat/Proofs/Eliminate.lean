@@ -112,9 +112,11 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
     SpecTable.has_at hEx 0 rfl (by xfree)
   have hWc : Γ.Has "kissat_weaken_clause" Spec.Extend.weakenClauseSpec :=
     SpecTable.has_at hEx 1 rfl (by xfree)
-  have hMul := Spec.Float64.has_f64u_mul hFl64
-  have hToU64 := Spec.Float64.has_f64u_to_u64 hFl64
-  have hNlog := Spec.Float64.has_kissat_nlogpown hFl64
+  have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec := SpecTable.has_at hFl64 5 rfl (by xfree)
+  have hToU64 : Γ.Has "f64u_to_u64" Spec.Float64.f64uToU64Spec :=
+    SpecTable.has_at hFl64 9 rfl (by xfree)
+  have hNlog : Γ.Has "kissat_nlogpown" Spec.Float64.kissatNlogpownSpec :=
+    SpecTable.has_at hFl64 13 rfl (by xfree)
   have hFwdSub : Γ.Has "kissat_forward_subsume_during_elimination"
       Spec.Forward.forwardSubsumeDuringEliminationSpec :=
     SpecTable.has_at hFwd 7 rfl (by xfree)
@@ -136,7 +138,11 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
     SpecTable.has_at hLim 13 rfl (by xfree)
   have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
     SpecTable.has_at hLim 14 rfl (by xfree)
-  have hSetWm := Spec.Tiers.has_kissat_set_watermark hTi
+  have hSetWm : Γ.Has "kissat_set_watermark" Spec.Tiers.setWatermarkSpec :=
+    SpecTable.has_at hTi 14 rfl (by
+      rintro ⟨_, k, _, ⟨⟩⟩ _ _ _ _ hwm
+      by_cases hk : k.toNat < 8 <;>
+        simpa [Spec.Tiers.setWatermarkSpec, Spec.Tiers.wmSetSpec, hk] using hwm)
   have hRemBinW : Γ.Has "kissat_remove_binary_watch" Spec.Watch.removeBinaryWatchSpec :=
     SpecTable.has_at hWa 10 rfl (by xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=

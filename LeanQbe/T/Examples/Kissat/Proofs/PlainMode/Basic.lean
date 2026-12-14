@@ -6,13 +6,12 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.PlainMode
 public import LeanQbe.T.Examples.Kissat.Spec.PlainMode.kissat_solve_bytes_cfg
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_extend_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compacting
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
+public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Spec.Learn
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_set_watermark4
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Config
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_simplify
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_preprocess

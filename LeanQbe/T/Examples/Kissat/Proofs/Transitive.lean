@@ -64,7 +64,7 @@ public theorem deps_nodup :
 public theorem cert : SegCert deps Src.Transitive.fns Spec.Transitive.specs := by
   intro Γ hDeps hOwn
   have hTicks : Γ.Has "kissat_add_ticks" Spec.Tiers.addTicksSpec :=
-    SpecTable.has_at hDeps 0 rfl Spec.Tiers.addTicksSpec_xfree
+    SpecTable.has_at hDeps 0 rfl (by unfold Spec.Tiers.addTicksSpec; xfree)
   have hDel : Γ.Has "kissat_remove_binary_watch" (removeBinWatchCtxSpec EmpCtx) :=
     SpecTable.has_at hDeps 1 rfl (by unfold removeBinWatchCtxSpec; xfree)
   have hAu : Γ.Has "kissat_assign_unit" (assignUnitCtxSpec EmpCtx) :=

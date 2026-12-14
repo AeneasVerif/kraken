@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Factor.CommitAllocHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

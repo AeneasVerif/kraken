@@ -7,14 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_assign_map
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_record_extend
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_binaries
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_arena
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_variables
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_queue
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_heap
+public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Logic.CanonicalEnv

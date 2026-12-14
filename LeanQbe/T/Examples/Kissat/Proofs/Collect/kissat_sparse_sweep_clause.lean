@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Src.Collect
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic

@@ -4,12 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_inv_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_sub
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_fresh_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

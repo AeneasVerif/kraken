@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_without_updating_phases
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Deps

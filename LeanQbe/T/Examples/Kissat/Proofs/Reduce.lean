@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Reduce
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -82,7 +82,8 @@ public theorem cert : SegCert deps Src.Reduce.fns Spec.Reduce.specs := by
   have hCompact : Γ.Sat Spec.Compact.specs := hDeps.left.right
   have hExt := hDeps.right
   have hNext := has_kissat_arena_next hArena
-  have hCmpNeed := has_kissat_compacting hCompact
+  have hCmpNeed : Γ.Has "kissat_compacting" Spec.Compact.compactNeededSpec :=
+    SpecTable.has_at hCompact 0 rfl (by xfree)
   have hCmp := has_kissat_compact hCompact
   have hMark : Γ.Has "kissat_mark_reason_clauses" Spec.Collect.markReasonsSpec :=
     SpecTable.has_at hExt 0 rfl (by xfree)

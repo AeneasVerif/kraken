@@ -624,7 +624,7 @@ public theorem cert : SegCert ([] : List SpecEntry) Src.Float64.fns Spec.Float64
   have hAddSlow : Γ.Has "f64u_add_slow" f64uAddSlowSpec := SpecTable.has_at hOwn 2 rfl (by xfree)
   have hAdd : Γ.Has "f64u_add" f64uAddSpec := SpecTable.has_at hOwn 3 rfl (by xfree)
   have hSub : Γ.Has "f64u_sub" f64uSubSpec := SpecTable.has_at hOwn 4 rfl (by xfree)
-  have hMul := Spec.Float64.has_f64u_mul hOwn
+  have hMul : Γ.Has "f64u_mul" f64uMulSpec := SpecTable.has_at hOwn 5 rfl (by xfree)
   have hFrom : Γ.Has "f64u_from_u64" f64uFromU64Spec := SpecTable.has_at hOwn 8 rfl (by xfree)
   have hMul128 : Γ.Has "u64_mul128" u64Mul128Spec := SpecTable.has_at hOwn 10 rfl (by xfree)
   have hLog : Γ.Has "f64u_log10_u64" f64uLog10U64Spec := SpecTable.has_at hOwn 12 rfl (by xfree)

@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet

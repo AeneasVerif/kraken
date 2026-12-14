@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.DenseUnitsHelpers

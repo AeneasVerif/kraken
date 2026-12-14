@@ -56,7 +56,8 @@ public theorem cert : SegCert deps Src.Reorder.fns Spec.Reorder.specs := by
   intro Γ hdeps hrows
   have hAdd : Γ.Has "f64u_add" Spec.Float64.f64uAddSpec :=
     SpecTable.has_at hdeps.left.left.left 3 rfl (by xfree)
-  have hMul := Spec.Float64.has_f64u_mul hdeps.left.left.left
+  have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec :=
+    SpecTable.has_at hdeps.left.left.left 5 rfl (by xfree)
   have hArenaNext := Spec.Arena.has_kissat_arena_next hdeps.left.left.right
   have hRescale : Γ.Has "kissat_rescale_scores" rescaleScoresSpec :=
     SpecTable.has_at hdeps.left.right 0 rfl rescaleScoresSpec_xfree

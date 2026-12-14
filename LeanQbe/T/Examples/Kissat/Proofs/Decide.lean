@@ -64,8 +64,9 @@ public theorem cert : SegCert deps Src.Decide.fns Spec.Decide.specs := by
   have hTi : Γ.Sat Spec.Tiers.specs := by sat_proj hdeps
   have hLog10 : Γ.Has "f64u_log10_u64" Spec.Float64.f64uLog10U64Spec :=
     SpecTable.has_at hF64 12 rfl (by xfree)
-  have hMul := has_f64u_mul hF64
-  have hToU64 := has_f64u_to_u64 hF64
+  have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec := SpecTable.has_at hF64 5 rfl (by xfree)
+  have hToU64 : Γ.Has "f64u_to_u64" Spec.Float64.f64uToU64Spec :=
+    SpecTable.has_at hF64 9 rfl (by xfree)
   have hLcg : Γ.Has "kissat_lcg_next" lcgNextSpec := SpecTable.has_at hLim 10 rfl (by xfree)
   have hGet64 : Γ.Has "kissat_ext_get64" extGet64Spec := SpecTable.has_at hLim 11 rfl (by xfree)
   have hSet64 : Γ.Has "kissat_ext_set64" extSet64Spec := SpecTable.has_at hLim 12 rfl (by xfree)

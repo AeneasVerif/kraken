@@ -5,11 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_search_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_ignore
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_beyond_conflicts
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_flush_trail
+public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.Basic

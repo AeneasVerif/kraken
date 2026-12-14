@@ -264,7 +264,7 @@ theorem fnEntryDemo_relocCheckEntry :
 
 /-- End-to-end `Fn.relocCheckEntry_sound` instantiation (ZERO `GoodPair` hypothesis!):
 returns bit-for-bit identical `i64` across ANY two valid placements `ρ₁, ρ₂`. -/
-theorem fnEntryDemo_reloc_any_valid {Γ : Env} {M : Module}
+theorem fnEntryDemo_reloc_any_valid {Γ : Env} {M : Module} [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     (hfn : fnEntryDemo ∈ M.fns)
     {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement synthCfg3 ρ₁) (hV₂ : ValidPlacement synthCfg3 ρ₂)
@@ -305,7 +305,7 @@ theorem initCarve_pure_sanity (hd : FullHdr) (hdr_addr δ_in δ_data : BitVec 64
 
 /-- Exercise `CalleeBoundaryReloc.union` combining `kissat_init_ptrs_calleeBoundary` and
 `kissat_init_arenas_calleeBoundary` cleanly (ZERO `Kissat.Proof.*` imports). -/
-theorem initCarve_union_boundary {Γ : Env} {M : Module}
+theorem initCarve_union_boundary {Γ : Env} {M : Module} [ModuleNoStackAlloc M]
     (hM : ModuleOk Γ M) (hext : M.externs = [])
     (hSpecPtrs : ∀ xs m Q X,
       Γ "kissat_init_ptrs" [i64, i64, i64] [] xs m Q X ↔ kissatInitPtrsSpec xs m Q X)

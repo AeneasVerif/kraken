@@ -371,13 +371,19 @@ private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec
   have hF64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
   have hLim : Γ.Sat Spec.Limits.specs := by sat_proj hDeps
   { probeDt := probeDt_implies_hPres <| SpecTable.has_at hOwn 0 rfl (by xfree)
-  , delaying := delaying_implies_hPres (Spec.Tiers.has_kissat_delaying hTiers)
-  , reduceDelay := reduceDelay_implies_hPres (Spec.Tiers.has_kissat_reduce_delay hTiers)
-  , bumpDelay := bumpDelay_implies_hPres (Spec.Tiers.has_kissat_bump_delay hTiers)
+  , delaying := delaying_implies_hPres <| SpecTable.has_at hTiers 10 rfl (by xfree)
+  , reduceDelay := reduceDelay_implies_hPres <| SpecTable.has_at hTiers 12 rfl (by xfree)
+  , bumpDelay := bumpDelay_implies_hPres <| SpecTable.has_at hTiers 11 rfl (by xfree)
   , extGet64 := extGet64_implies_hPres <| SpecTable.has_at hLim 11 rfl (by xfree)
-  , getWm := getWm_implies_probeWm (Spec.Tiers.has_kissat_get_watermark hTiers)
-  , setWm := setWm_implies_probeWm (Spec.Tiers.has_kissat_set_watermark hTiers)
-  , flushTrail := flushTrail_implies_with (Spec.PropSearch.has_kissat_flush_trail hPS)
+  , getWm := getWm_implies_probeWm <| SpecTable.has_at hTiers 13 rfl (by
+      rintro ⟨_, k, ⟨⟩⟩ _ _ _ _ hwm
+      by_cases hk : k.toNat < 8 <;>
+        simpa [Spec.Tiers.getWatermarkSpec, Spec.Tiers.wmGetSpec, hk] using hwm)
+  , setWm := setWm_implies_probeWm <| SpecTable.has_at hTiers 14 rfl (by
+      rintro ⟨_, k, _, ⟨⟩⟩ _ _ _ _ hwm
+      by_cases hk : k.toNat < 8 <;>
+        simpa [Spec.Tiers.setWatermarkSpec, Spec.Tiers.wmSetSpec, hk] using hwm)
+  , flushTrail := flushTrail_implies_with <| SpecTable.has_at hPS 6 rfl (by xfree)
   , enterDense := enterDense_implies_call <|
       SpecTable.has_at hDense 4 rfl (by xfree)
   , enterDenseCong := enterDenseCong_implies_call <|
@@ -388,9 +394,9 @@ private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec
       SpecTable.has_at hDense 5 rfl Spec.Dense.resumeSparseNosortSpec_xfree
   , transRed := transRed_implies_with <|
       SpecTable.has_at hTrans 3 rfl (by xfree)
-  , nlogpown := Spec.Float64.has_kissat_nlogpown hF64
-  , f64Mul := Spec.Float64.has_f64u_mul hF64
-  , f64ToU64 := Spec.Float64.has_f64u_to_u64 hF64
+  , nlogpown := SpecTable.has_at hF64 13 rfl (by xfree)
+  , f64Mul := SpecTable.has_at hF64 5 rfl (by xfree)
+  , f64ToU64 := SpecTable.has_at hF64 9 rfl (by xfree)
   , scaleDeltaProbe := scaleDelta_implies_with <| SpecTable.has_at hLim 3 rfl (by xfree)
   , classify := SpecTable.has_at hDeps.right 0 rfl (classifySpecWith_xfree probeEmpFrame)
   , congruence := SpecTable.has_at hDeps.right 1 rfl
@@ -413,7 +419,10 @@ public theorem cert : SegCert deps Src.Probe.fns Spec.Probe.specs := by
   simp only [Src.Probe.fns, Spec.Probe.specs]
   refine ⟨?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_probe_delta_ticks_wp Γ (Spec.Tiers.has_kissat_get_watermark hTiers)⟩
+      kissat_probe_delta_ticks_wp Γ (SpecTable.has_at hTiers 13 rfl (by
+        rintro ⟨_, k, ⟨⟩⟩ _ _ _ _ hwm
+        by_cases hk : k.toNat < 8 <;>
+          simpa [Spec.Tiers.getWatermarkSpec, Spec.Tiers.wmGetSpec, hk] using hwm))⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_probe_wp Γ pdeps⟩
 
 @[expose] public def subsysCert : SubsystemCert :=

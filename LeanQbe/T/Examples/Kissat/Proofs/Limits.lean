@@ -61,8 +61,9 @@ public theorem cert : SegCert Spec.Float64.specs Src.Limits.fns Spec.Limits.spec
     SpecTable.has_at hdeps 3 rfl (by xfree)
   have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
     SpecTable.has_at hdeps 4 rfl (by xfree)
-  have hMul := Spec.Float64.has_f64u_mul hdeps
-  have hToU64 := Spec.Float64.has_f64u_to_u64 hdeps
+  have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec := SpecTable.has_at hdeps 5 rfl (by xfree)
+  have hToU64 : Γ.Has "f64u_to_u64" Spec.Float64.f64uToU64Spec :=
+    SpecTable.has_at hdeps 9 rfl (by xfree)
   have hLog10 : Γ.Has "f64u_log10_u64" Spec.Float64.f64uLog10U64Spec :=
     SpecTable.has_at hdeps 12 rfl (by xfree)
   have hMax : Γ.Has "kissat_max_u64" maxU64Spec := SpecTable.has_at hrows 8 rfl (by xfree)

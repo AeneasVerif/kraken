@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Config
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Src.Config
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
@@ -55,9 +54,9 @@ public theorem specs_noExit :
 public theorem cert : SegCert deps Src.Config.fns Spec.Config.specs := by
   intro Γ hdeps hrows
   have hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec :=
-    SpecTable.has_at hdeps 0 rfl wmGetSpec_xfree
+    SpecTable.has_at hdeps 0 rfl (by unfold wmGetSpec; xfree)
   have hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec :=
-    SpecTable.has_at hdeps 1 rfl wmSetSpec_xfree
+    SpecTable.has_at hdeps 1 rfl (by unfold wmSetSpec; xfree)
   have hGet : Γ.Has "kissat_config_get" configGetSpec :=
     SpecTable.has_at hrows 5 rfl (by xfree)
   have hDef : Γ.Has "kissat_config_default" (configPresetSetSpec cfgDefault) :=

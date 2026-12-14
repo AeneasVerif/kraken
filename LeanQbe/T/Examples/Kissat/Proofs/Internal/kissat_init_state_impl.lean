@@ -6,14 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_extend_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_scratch_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_arenas
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_header
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part1
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part2
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_state_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
