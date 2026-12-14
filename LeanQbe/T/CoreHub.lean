@@ -335,6 +335,8 @@ public import LeanQbe.T.Logic.FrameCalc.HeadLet
 public import LeanQbe.T.Logic.FrameCalc.HeadOpRules
 public import LeanQbe.T.Logic.FrameCalc.HeadRules
 public import LeanQbe.T.Logic.FrameCalc.Heap
+public import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
+public import LeanQbe.T.Logic.FrameCalc.HypFrameTactics
 public import LeanQbe.T.Logic.FrameCalc.KStep
 public import LeanQbe.T.Logic.FrameCalc.Lemmas
 public import LeanQbe.T.Logic.FrameCalc.Match

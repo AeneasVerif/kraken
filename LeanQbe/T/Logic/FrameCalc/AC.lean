@@ -570,19 +570,24 @@ private def withBoundedHeartbeatsBool (budget : Nat) (x : MetaM Bool) : MetaM Bo
     else c.maxHeartbeats - min c.maxHeartbeats (cur - c.initHeartbeats)
   let cap := min rem budget
   if cap == 0 then return false
-  try
-    withTheReader Core.Context
-      (fun ctx => { ctx with initHeartbeats := cur, maxHeartbeats := cap }) x
-  catch e =>
-    restoreState saved
-    if e.isMaxHeartbeat then return false
-    throw e
+  tryCatchRuntimeEx
+    (withTheReader Core.Context
+      (fun ctx => { ctx with initHeartbeats := cur, maxHeartbeats := cap }) x)
+    (fun e => do
+      restoreState saved
+      if e.isMaxHeartbeat || e.isMaxRecDepth then return false
+      let msg ← e.toMessageData.toString
+      if (msg.splitOn "maximum number of heartbeats").length > 1 then return false
+      throw e)
 
 /-- Head-locked argument-by-argument defeq check between two spatial atoms sharing the exact same
 `whnfRZeta` head and arity. Never unfolds the spatial predicate head itself (nor any `Mem → Prop`
-sub-argument at `.default` transparency); only pure value arguments (e.g. `id (id pk)` vs `pk`,
-`(Ws6.lens …).set` vs `Ws6.set`) may use a heartbeat-bounded `.default` check. -/
-private def sameHeadArgsDefEqBounded? (li rj : Expr) (argBudget : Nat := 25000) : MetaM Bool := do
+sub-argument at `.default` transparency, recursing structurally on nested `Mem → Prop` wrappers
+like `WithDom` / `OptDom` up to `depth`); only pure value arguments (e.g. `id (id pk)` vs `pk`,
+`BitVec.toNat 1` vs `1`, `(Ws6.lens …).set` vs `Ws6.set`) may use a heartbeat-bounded `.default`
+check. -/
+private partial def sameHeadArgsDefEqBounded? (li rj : Expr) (argBudget : Nat := 10000)
+    (depth : Nat := 4) : MetaM Bool := do
   let lW := (← whnfRZeta li).cleanupAnnotations.headBeta
   let rW := (← whnfRZeta rj).cleanupAnnotations.headBeta
   let fnL := lW.getAppFn
@@ -600,7 +605,10 @@ private def sameHeadArgsDefEqBounded? (li rj : Expr) (argBudget : Nat := 25000) 
     if a == b then continue
     if ← withNewMCtxDepth (withReducibleZeta (isDefEq a b)) then continue
     if ← withNewMCtxDepth (withReducibleInstancesZeta (isDefEq a b)) then continue
-    if ← isHeapPredTyQuick (← inferType a) then return false
+    if ← isHeapPredTyQuick (← inferType a) then
+      if depth == 0 then return false
+      unless ← sameHeadArgsDefEqBounded? a b argBudget (depth - 1) do return false
+      continue
     let ok ← withBoundedHeartbeatsBool argBudget (withNewMCtxDepth (withDefault (isDefEq a b)))
     unless ok do return false
   return true
@@ -616,7 +624,9 @@ private def sameHeadArgsDefEqBounded? (li rj : Expr) (argBudget : Nat := 25000) 
 
 Never executes unbounded `.default`-transparency `isDefEq` on spatial predicates. -/
 def matchAtomsCore (L R : Array Expr) (skipRIdx? : Option Nat := none)
-    (allowTargetMVars : Bool := false) : MetaM AtomMatchResult := do
+    (allowTargetMVars : Bool := false)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) :
+    MetaM AtomMatchResult := do
   let nL := L.size
   let nR := R.size
   let mut usedL := Array.replicate nL false
@@ -681,7 +691,26 @@ def matchAtomsCore (L R : Array Expr) (skipRIdx? : Option Nat := none)
     (usedL, matched, unmatchedCount)
   let st2 ← runGroundTier false
     (fun li rj => withNewMCtxDepth (withReducibleInstancesZeta (isDefEq li rj))) st1
-  let st3 ← runGroundTier true sameHeadArgsDefEqBounded? st2
+  (usedL, matched, unmatchedCount) := st2
+  -- Tier 1c-fast: optional extra ground atom matcher (e.g. `FastPropBv` affine pointer congruence)
+  if unmatchedCount > 0 then
+    if let some extraMatch := extraAtomMatch? then
+      for j in [:nR] do
+        if skipRIdx? == some j || matched[j]!.isSome then continue
+        let rj ← instantiateMVars R[j]!
+        if rj.hasExprMVar then continue
+        for i in [:nL] do
+          if usedL[i]! then continue
+          let saved ← saveState
+          if let some eqPf ← extraMatch L[i]! rj then
+            usedL := usedL.set! i true
+            matched := matched.set! j (some (i, eqPf))
+            unmatchedCount := unmatchedCount - 1
+            break
+          else
+            restoreState saved
+  -- Tier 1d: head-locked bounded default-defeq fallback for pure value args
+  let st3 ← runGroundTier true sameHeadArgsDefEqBounded? (usedL, matched, unmatchedCount)
   (usedL, matched, unmatchedCount) := st3
   if unmatchedCount == 0 || !allowTargetMVars then
     return { matched, usedL }
@@ -696,30 +725,51 @@ def matchAtomsCore (L R : Array Expr) (skipRIdx? : Option Nat := none)
       let rj ← instantiateMVars R[j]!
       if ← isBareFrameMVar rj then continue
       let keyR ← atomHeadKey rj
-      let mut cand? : Option Nat := none
+      let mut cand? : Option (Nat × UInt8) := none -- 0=redZeta, 1=redInstZeta, 2=extra
       let mut ambig := false
       for i in [:nL] do
         if usedL[i]! then continue
-        unless hkL[i]!.get!.compatible keyR do continue
-        let saved ← saveState
-        let ok ← withReducibleZeta (isDefEq L[i]! rj)
-        restoreState saved
-        if ok then
-          if cand?.isSome then
-            ambig := true
-            break
-          cand? := some i
+        let mut mode? : Option UInt8 := none
+        if hkL[i]!.get!.compatible keyR then
+          let s0 ← saveState
+          let ok0 ← withReducibleZeta (isDefEq L[i]! rj)
+          restoreState s0
+          if ok0 then mode? := some 0
+          else
+            let s1 ← saveState
+            let ok1 ← withReducibleInstancesZeta (isDefEq L[i]! rj)
+            restoreState s1
+            if ok1 then mode? := some 1
+        if mode?.isNone then
+          if let some extraMatch := extraAtomMatch? then
+            let s2 ← saveState
+            let ok2 := (← extraMatch L[i]! rj).isSome
+            restoreState s2
+            if ok2 then mode? := some 2
+        if let some m := mode? then
+          if cand?.isSome then ambig := true; break
+          cand? := some (i, m)
       if !ambig then
-        if let some i := cand? then
+        if let some (i, mode) := cand? then
           let li := L[i]!
-          if ← withReducibleZeta (isDefEq li rj) then
-            let rj' ← instantiateMVars rj
-            usedL := usedL.set! i true
-            let eqPf ← if li == rj' then pure none
-              else pure (some (← mkExpectedTypeHint (← mkEqRefl rj') (← mkEq li rj')))
-            matched := matched.set! j (some (i, eqPf))
-            unmatchedCount := unmatchedCount - 1
-            progress := true
+          if mode == 2 then
+            if let some extraMatch := extraAtomMatch? then
+              if let some eqPf ← extraMatch li rj then
+                usedL := usedL.set! i true
+                matched := matched.set! j (some (i, eqPf))
+                unmatchedCount := unmatchedCount - 1
+                progress := true
+          else
+            let ok ← if mode == 0 then withReducibleZeta (isDefEq li rj)
+              else withReducibleInstancesZeta (isDefEq li rj)
+            if ok then
+              let rj' ← instantiateMVars rj
+              usedL := usedL.set! i true
+              let eqPf ← if li == rj' then pure none
+                else pure (some (← mkExpectedTypeHint (← mkEqRefl rj') (← mkEq li rj')))
+              matched := matched.set! j (some (i, eqPf))
+              unmatchedCount := unmatchedCount - 1
+              progress := true
   return { matched, usedL }
 
 /-! ## Structured permutation mismatch diagnostics -/
@@ -826,7 +876,9 @@ def SepCtx.provePermEqWithDiag? (sc : SepCtx) (lhs rhs : Expr)
     (unfoldConsts : Array Name := #[])
     (unfoldLets : Array FVarId := #[])
     (allowFrameMVar : Bool := false)
-    (computeDiag : Bool := true) : MetaM (Except PermDiag Pf) := do
+    (computeDiag : Bool := true)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) :
+    MetaM (Except PermDiag Pf) := do
   let lhs0 ← instantiateMVars lhs
   let rhs0 ← instantiateMVars rhs
   if lhs0 == rhs0 then return .ok none
@@ -865,7 +917,7 @@ def SepCtx.provePermEqWithDiag? (sc : SepCtx) (lhs rhs : Expr)
         restoreState saved
         return .error {}
       -- Compute partial match only to produce helpful diagnostics if this is the final pass
-      let res ← matchAtomsCore L R none false
+      let res ← matchAtomsCore L R none false extraAtomMatch?
       let mut unL := #[]
       for i in [:L.size] do if !res.usedL[i]! then unL := unL.push L[i]!
       let mut unR := #[]
@@ -873,7 +925,7 @@ def SepCtx.provePermEqWithDiag? (sc : SepCtx) (lhs rhs : Expr)
       let heads ← collectOpaqueHeads (unL ++ unR)
       restoreState saved
       return .error { unmatchedL := unL, unmatchedR := unR, opaqueHeads := heads }
-    let res ← matchAtomsCore L R frameIdx? (allowTargetMVars := allowFrameMVar)
+    let res ← matchAtomsCore L R frameIdx? (allowTargetMVars := allowFrameMVar) extraAtomMatch?
     -- Check if every non-frame target atom matched
     let mut unR := #[]
     for j in [:R.size] do
@@ -900,7 +952,7 @@ def SepCtx.provePermEqWithDiag? (sc : SepCtx) (lhs rhs : Expr)
       let rhsUInst ← instantiateMVars rhsU
       let (R2, rtR2, _) ← if reducibleMode then reflectSepTreeReducible sc rhsUInst #[]
         else reflectSepTree sc rhsUInst #[]
-      let res2 ← matchAtomsCore L R2 none false
+      let res2 ← matchAtomsCore L R2 none false extraAtomMatch?
       if L.size != R2.size || res2.matched.any Option.isNone then
         restoreState saved
         return .error { unmatchedL := unL, unmatchedR := #[fMVar] }
@@ -929,9 +981,10 @@ def SepCtx.provePermEqWithDiag? (sc : SepCtx) (lhs rhs : Expr)
 /-- Prove `lhs = rhs` as an AC permutation over `⋆` and `emp` in `O(N)`. -/
 def SepCtx.provePermEq? (sc : SepCtx) (lhs rhs : Expr) (allowReducible : Bool := true)
     (unfoldConsts : Array Name := #[]) (unfoldLets : Array FVarId := #[])
-    (allowFrameMVar : Bool := false) : MetaM (Option Pf) := do
+    (allowFrameMVar : Bool := false)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) : MetaM (Option Pf) := do
   match ← sc.provePermEqWithDiag? lhs rhs allowReducible unfoldConsts unfoldLets allowFrameMVar
-      (computeDiag := false) with
+      (computeDiag := false) extraAtomMatch? with
   | .ok pf => return some pf
   | .error _ => return none
 
