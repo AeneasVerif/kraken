@@ -1353,6 +1353,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel6Base
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevelNormLt
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName2
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgNameHyg
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgPset
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgReplace
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitness

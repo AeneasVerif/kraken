@@ -306,12 +306,142 @@ inductive LkName where
   | .str pre s => .str (a.appendCore pre) s
   | .num pre n => .num (a.appendCore pre) n
 
-/-- Append UTF-8 suffix bytes onto the leaf string component (or create a `.str` leaf),
-matching `Name.appendAfter` on non-macro-scoped names (`Init/Meta/Defs.lean:316-320`). -/
-@[expose] def LkName.appendAfter (n : LkName) (suf : List UInt8) : LkName :=
+/-- ASCII bytes of `"_hyg"` (`[95, 104, 121, 103]`). -/
+@[expose] def lkHygBytes : List UInt8 := [95, 104, 121, 103]
+
+/-- ASCII bytes of `"_@"` (`[95, 64]`). -/
+@[expose] def lkMacroAtBytes : List UInt8 := [95, 64]
+
+/-- Exact upstream `Lean.Name.hasMacroScopes` (`Init/Prelude.lean:5809-5812`). -/
+@[expose] def LkName.hasMacroScopes : LkName → Bool
+  | .str _ s => s == lkHygBytes
+  | .num p _ => p.hasMacroScopes
+  | .anonymous => false
+
+/-- Auxiliary strip for `LkName.eraseMacroScopes` (`Init/Prelude.lean:5814-5819`). -/
+@[expose] def LkName.eraseMacroScopesAux : LkName → LkName
+  | .str p s => if s == lkMacroAtBytes then p else p.eraseMacroScopesAux
+  | .num p _ => p.eraseMacroScopesAux
+  | .anonymous => .anonymous
+
+/-- Exact upstream `Lean.Name.eraseMacroScopes` (`Init/Prelude.lean:5822-5825`). -/
+@[expose] def LkName.eraseMacroScopes (n : LkName) : LkName :=
+  if n.hasMacroScopes then n.eraseMacroScopesAux else n
+
+/-- Pure model of upstream `Lean.MacroScopesView` (`Init/Prelude.lean:5845-5855`). -/
+structure LkMacroScopesView where
+  name     : LkName
+  imported : LkName
+  ctx      : LkName
+  scopes   : List Nat
+  deriving DecidableEq, Repr
+
+@[expose] def LkMacroScopesView.default : LkMacroScopesView :=
+  { name := .anonymous, imported := .anonymous, ctx := .anonymous, scopes := [] }
+
+/-- Exact upstream `Lean.MacroScopesView.review` (`Init/Prelude.lean:5860-5865`). -/
+@[expose] def LkMacroScopesView.review (view : LkMacroScopesView) : LkName :=
+  match view.scopes with
+  | [] => view.name
+  | _ :: _ =>
+    let base := LkName.str
+      (((LkName.str view.name lkMacroAtBytes).appendCore view.imported).appendCore view.ctx)
+      lkHygBytes
+    view.scopes.foldl LkName.num base
+
+/-- Exact upstream `assembleParts` (`Init/Prelude.lean:5867-5871`). -/
+@[expose] def lkAssembleParts : List LkName → LkName → LkName
+  | [], acc => acc
+  | .str _ s :: ps, acc => lkAssembleParts ps (.str acc s)
+  | .num _ n :: ps, acc => lkAssembleParts ps (.num acc n)
+  | .anonymous :: _, _ => .anonymous
+
+/-- Exact upstream `extractImported` (`Init/Prelude.lean:5873-5879`). -/
+@[expose] def lkExtractImported (scps : List Nat) (mainModule : LkName) :
+    LkName → List LkName → LkMacroScopesView
+  | n@(.str p str), parts =>
+    if str == lkMacroAtBytes then
+      { name := p, ctx := mainModule, imported := lkAssembleParts parts .anonymous, scopes := scps }
+    else
+      lkExtractImported scps mainModule p (n :: parts)
+  | n@(.num p _), parts => lkExtractImported scps mainModule p (n :: parts)
+  | .anonymous, _ => LkMacroScopesView.default
+
+/-- Exact upstream `extractMainModule` (`Init/Prelude.lean:5881-5887`). -/
+@[expose] def lkExtractMainModule (scps : List Nat) :
+    LkName → List LkName → LkMacroScopesView
+  | n@(.str p str), parts =>
+    if str == lkMacroAtBytes then
+      { name := p, ctx := lkAssembleParts parts .anonymous, imported := .anonymous, scopes := scps }
+    else
+      lkExtractMainModule scps p (n :: parts)
+  | n@(.num _ _), acc =>
+    lkExtractImported scps (lkAssembleParts acc .anonymous) n []
+  | .anonymous, _ => LkMacroScopesView.default
+
+/-- Exact upstream `extractMacroScopesAux` (`Init/Prelude.lean:5889-5892`). -/
+@[expose] def lkExtractMacroScopesAux : LkName → List Nat → LkMacroScopesView
+  | .num p scp, acc => lkExtractMacroScopesAux p (scp :: acc)
+  | .str p _, acc => lkExtractMainModule acc p []
+  | .anonymous, _ => LkMacroScopesView.default
+
+/-- Exact upstream `Lean.extractMacroScopes` (`Init/Prelude.lean:5898-5901`). -/
+@[expose] def LkName.extractMacroScopes (n : LkName) : LkMacroScopesView :=
+  if n.hasMacroScopes then lkExtractMacroScopesAux n []
+  else { name := n, scopes := [], imported := .anonymous, ctx := .anonymous }
+
+/-- Exact upstream `Lean.Name.modifyBase` (`Init/Meta/Defs.lean:309-314`). -/
+@[expose] def LkName.modifyBase (n : LkName) (f : LkName → LkName) : LkName :=
+  if n.hasMacroScopes then
+    let view := n.extractMacroScopes
+    { view with name := f view.name }.review
+  else
+    f n
+
+/-- Exact upstream macro-scope-aware `Lean.Name.append` (`Init/Prelude.lean:5928-5938`). -/
+@[expose] def LkName.append (a b : LkName) : LkName :=
+  match a.hasMacroScopes, b.hasMacroScopes with
+  | true, true => .anonymous
+  | true, false =>
+    let view := a.extractMacroScopes
+    { view with name := view.name.appendCore b }.review
+  | false, true =>
+    let view := b.extractMacroScopes
+    { view with name := a.appendCore view.name }.review
+  | false, false => a.appendCore b
+
+/-- Unhygienic leaf-string suffix append (core operation inside `LkName.appendAfter`). -/
+@[expose] def LkName.appendAfterCore (n : LkName) (suf : List UInt8) : LkName :=
   match n with
   | .str pre s => .str pre (s ++ suf)
   | _ => .str n suf
+
+/-- Exact upstream macro-scope-aware `Lean.Name.appendAfter` (`Init/Meta/Defs.lean:316-320`). -/
+@[expose] def LkName.appendAfter (n : LkName) (suf : List UInt8) : LkName :=
+  n.modifyBase (fun base => base.appendAfterCore suf)
+
+/-- Rightmost `.str pre "_@"` ancestor node of `n`, or `none` if absent. -/
+@[expose] def lkNameFindMacroAt : LkName → Option LkName
+  | .anonymous => none
+  | n@(.str pre s) => if s == lkMacroAtBytes then some n else lkNameFindMacroAt pre
+  | .num pre _ => lkNameFindMacroAt pre
+
+/-- Suffix of `n` from its rightmost `.str _ "_@"` component inclusive through the leaf
+(or all of `n` if no `_@` component exists), matching `lk_name_reattach_macro_scopes`. -/
+@[expose] def lkNameMacroSuffix : LkName → LkName
+  | .anonymous => .anonymous
+  | .str pre s =>
+    if s == lkMacroAtBytes then .str .anonymous s else .str (lkNameMacroSuffix pre) s
+  | .num pre k => .num (lkNameMacroSuffix pre) k
+
+/-- Exact upstream `Lean.Name.replacePrefix` / C++ `name::replace_prefix`
+(`Init/Meta/Defs.lean:293-297`, `src/util/name.cpp:199-211`). -/
+@[expose] def LkName.replacePrefix (n queryP newP : LkName) : LkName :=
+  if n == queryP then newP
+  else match n with
+  | .anonymous => .anonymous
+  | .str p s => .str (p.replacePrefix queryP newP) s
+  | .num p k => .num (p.replacePrefix queryP newP) k
 
 inductive LkLevel where
   | zero

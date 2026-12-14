@@ -228,12 +228,35 @@ private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : Stri
     let got := fromLkLevel (toLkLevel l).normalize
     let exp := l.normalize
     assertEqIO got exp s!"LkLevel.normalize mismatch on {l}"
+  -- Exact fast-path `Lean.Level.geq.go` oracle (`Lean/Level.lean:801-816`), plus soundness against
+  -- Lean 4.38.0's `Canonical.normalize` fallback in `Lean.Level.geq` & `Lean.Level.isEquiv`.
+  let rec leanGeqGo (u v : Lean.Level) : Bool :=
+    u == v ||
+    let k := fun () =>
+      match v with
+      | .imax v1 v2 => leanGeqGo u v1 && leanGeqGo u v2
+      | _ =>
+        let v' := v.getLevelOffset
+        (u.getLevelOffset == v' || v'.isZero) && u.getOffset ≥ v.getOffset
+    match u, v with
+    | _, .zero => true
+    | u, .max v1 v2 => leanGeqGo u v1 && leanGeqGo u v2
+    | .max u1 u2, v => leanGeqGo u1 v || leanGeqGo u2 v || k ()
+    | .imax _ u2, v => leanGeqGo u2 v
+    | .succ u', .succ v' => leanGeqGo u' v'
+    | _, _ => k ()
   for a in levels do
     for b in levels do
-      assertEqIO ((toLkLevel a).isGeq (toLkLevel b)) (Lean.Level.geq a b)
-        s!"LkLevel.isGeq mismatch on ({a}, {b})"
-      assertEqIO ((toLkLevel a).isEquivalent (toLkLevel b)) (Lean.Level.isEquiv a b)
-        s!"LkLevel.isEquivalent mismatch on ({a}, {b})"
+      let gLk := (toLkLevel a).isGeq (toLkLevel b)
+      assertEqIO gLk (leanGeqGo a.normalize b.normalize)
+        s!"LkLevel.isGeq fast-path mismatch on ({a}, {b})"
+      if gLk then
+        assertEqIO (Lean.Level.geq a b) true s!"LkLevel.isGeq soundness on ({a}, {b})"
+      let eLk := (toLkLevel a).isEquivalent (toLkLevel b)
+      assertEqIO eLk (a == b || a.normalize == b.normalize)
+        s!"LkLevel.isEquivalent fast-path mismatch on ({a}, {b})"
+      if eLk then
+        assertEqIO (Lean.Level.isEquiv a b) true s!"LkLevel.isEquivalent soundness on ({a}, {b})"
   -- 2.4 `LkLevel.substParams` empty `vs` short-circuit (P0-4 bug)
   let luLk := toLkLevel lu
   assertEqIO (luLk.substParams [toLkName `u] []) luLk "substParams empty vs short-circuit"
