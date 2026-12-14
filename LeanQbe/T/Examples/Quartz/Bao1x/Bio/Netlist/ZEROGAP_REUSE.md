@@ -229,7 +229,7 @@ BIO files: `Bio/Netlist/BioZeroGapCore.lean` (`2,485` LOC), `BioZeroGapTransfer.
 | **3. Left Half** | `ModularFlatten`, `WordAigNative/*`, `QuartzWordCerts/Codec` (`717` LOC) | `62`-fn `baochip1xModWordPkg` | `59`-fn `bioBdmaModWordPkg` in `BioWholeBlockShards` (`1,153` LOC) |
 | **4. Align & Shard** | `RMapBuilder`, `PackedPerm16k` (`<= 16,384`), `NativeWitnessEmit` | `WholeChipAlign` (`1,474` LOC), `48` shards, `6` mutants | `BioWholeBlockAlign` (`1,410` LOC), `47` shards, `mut_po_irq0` mutant |
 | **5. Miter & Solvers** | `ShardCoverNative`, `MulCutNative` v2, `MulCutAigBridge`, `CecCore`, `Layer4Core`, `JitCecCore` | `1` cut shard (`4` `16×16` `AriscaWasmX64` lanes) | `1` grouped cut shard (`mul_rd_ff_256`: `4` `33×33→64` lanes via `8` `AriscaCheckX64` `spec = 1` calls + `CecX64` shell) |
-| **6. Composition & Live** | `SiliconMiterBridge` (`656` LOC), `ZeroGapSlice` (`1,059` LOC), `ZeroGapGeneric` (`391` LOC) | `ZeroGapCore` (`1,373` LOC), `SiliconMiterBao1x`, `WholeAttest`, `ZeroGapBridge`, `LiveWholeChip` | `BioZeroGapCore` (`2,485` LOC), `BioZeroGapTransfer` (`265` LOC), `BioLiveWholeBlockCec` (`20.8 s`, `926 MiB` RSS), `BioLiveWholeBlock` (`1,803` LOC, `111` `_native_obs`, `8` images, ~`378 s` phase sum) |
+| **6. Composition & Live** | `SiliconMiterBridge` (`656` LOC), `ZeroGapSlice` (`1,059` LOC), `ZeroGapGeneric` (`391` LOC) | `ZeroGapCore` (`1,373` LOC), `SiliconMiterBao1x`, `WholeAttest`, `ZeroGapBridge`, `LiveWholeChip` | `BioZeroGapCore` (`2,485` LOC), `BioZeroGapTransfer` (`265` LOC), `BioLiveWholeBlockCec` (`20.8 s`, `926 MiB` RSS), `BioLiveWholeBlock` (`1,803` LOC, `111` `_native_obs`, `8` images, `282.5 s` across Phases 1–4) |
 
 ---
 
@@ -331,7 +331,7 @@ empirical facts about where synthesis crosses module boundaries:
 | Proof reuse across 4× replicated blocks | `0×` (all 931 netlist submods uniquified) | Quartz side: `4×` (`ModularFlatten`); CEC: sharded | Quartz side: `4×`; CEC: sharded |
 | Cross-boundary CTS/ICG (38 mods) & scan (169 mods) | Requires extending `Hier` to multi-clock, parent-ICG contracts, depth-4, and blackboxes | Resolved by `Hier.flattenDesign` + `ClockTrace` | Resolved in Wave 3; locally tied/aliased in Wave 2 |
 | New verified x86-64 JIT images required | Yes (new hierarchical compose checker) | None (reuses all 8 existing images) | None |
-| Whole-block scale risk | Unproven at 69k cells / 932 modules | Previously demonstrated on `cram_axi` (`11,548` FFs); BIO is `11,849` FFs (+2.6%) | Demonstrated in `BioLiveWholeBlock` (`111` `_native_obs`, ~`378 s` phase sum) and `bio_live_whole_block_cec` (`20.8 s`, `926 MiB` RSS) |
+| Whole-block scale risk | Unproven at 69k cells / 932 modules | Previously demonstrated on `cram_axi` (`11,548` FFs); BIO is `11,849` FFs (+2.6%) | Demonstrated in `BioLiveWholeBlock` (`111` `_native_obs`, `282.5 s` across Phases 1–4) and `bio_live_whole_block_cec` (`20.8 s`, `926 MiB` RSS) |
 | Fast leaf debugging during Wave 2 | Strong | Slower without Wave-2 leaf checks | Strong (Wave 2 Batch 1 + Batch 2 leaf CEC; Wave 3 flat miter) |
 
 ### 3.5 Risk Resolution Summary
@@ -352,10 +352,11 @@ empirical facts about where synthesis crosses module boundaries:
    11,849` bijection (`PackedPerm16k.checkPermBijective 11849 = true`) with per-bit `invBit` masks.
 4. **Tier-1 `MetaM` memory / kernel heartbeat budget:**
    Handled via `SizedBytes` slicing and `addCheckedThm` factorization in `BioLiveWholeBlock.lean`;
-   the live run completed across all `47/47` shards (`imgs=8, flat=0`, ~`378 s` phase sum: `sha`
-   `58.3 s`, `gold` `20.7 s`, `elabVsp` `16.1 s`, `prep` `190.1 s`, `bound` `6.3 s`, `cover`
-   `15.6 s`, `mulCut` `2.2 s`, `cec` `63.2 s`, `arisca` `5.1 s`), while the standalone `IO` runner
-   `bio_live_whole_block_cec` ran in `20.8 s` with `926 MiB` peak RSS.
+   the live run completed across all `47/47` shards (`imgs=8, flat=0`, `282.5 s` across Phases
+   1–4: `prep = 190.1 s` cumulative over Phases 1–3 including `sha = 58.3 s`, `gold = 20.7 s`,
+   `elabVsp = 16.1 s`; plus `bound = 6.3 s`, `cover = 15.6 s`, `mulCut = 2.2 s`, `cec = 63.2 s`,
+   `arisca = 5.1 s`; Phase 5 unlogged), while the standalone `IO` runner `bio_live_whole_block_cec`
+   ran in `20.8 s` with `926 MiB` peak RSS.
 
 ---
 

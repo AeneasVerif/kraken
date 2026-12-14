@@ -83,7 +83,7 @@ external files and must never be committed to git.
    its leaf trace-equivalence theorems remain conditional on a `cecPost` hypothesis (and set
    `runInterpCheck := false` for `pio_divider0` at compile time, relying on `bio_live_leaf_cec`).
 6. **Recorded live timings (commit `b63afdca9`):**
-   - `Bao1xBioLiveWholeBlock` (`47/47` unconditional, `0` `hMulCut`, `sramtrm[2:0]` free, `imgs=8, flat=0`, `111` `_native_obs`): `sha = 58.3 s`, `gold = 20.7 s`, `elabVsp = 16.1 s`, `prep = 190.1 s`, `bound = 6.3 s`, `cover = 15.6 s`, `mulCut = 2.2 s`, `cec = 63.2 s`, `arisca = 5.1 s` (about `378 s` across those phases).
+   - `Bao1xBioLiveWholeBlock` (`47/47` unconditional, `0` `hMulCut`, `sramtrm[2:0]` free, `imgs=8, flat=0`, `111` `_native_obs`): `282.5 s` across Phases 1–4 (`prep = 190.1 s` cumulative over Phases 1–3 including `sha = 58.3 s`, `gold = 20.7 s`, `elabVsp = 16.1 s`; plus `bound = 6.3 s`, `cover = 15.6 s`, `mulCut = 2.2 s`, `cec = 63.2 s`, `arisca = 5.1 s`; Phase 5 unlogged).
    - `bio_live_whole_block_cec` (`47/47` shards + `135/135` bridge tie-offs + `47/47` ShardCover + `mut_po_irq0` `rc = 10`): `20.8 s` total, `926 MiB` peak RSS (`46/46` non-mul `12.3 s`; Shard 47 `mulCut = 1/1`, `MCL1 = 1`, `shellCEC = 20`, `ARiSCA = 8/8` `rc = 20` in `1.39 s`).
    - `Bao1xBioMulAriscaLive` (`5/5` cores `rc = 20` + 1-bit mutant `rc = 0 != 20`, `imgs=2, flat=0`): `69.7 s`.
    - `Bao1xBioLiveLeafThm` (`BioLivePioDividerThm`): in-process `sha256HashProc` (`1` `_native_obs` on `9,992,158` B) + conditional `<= std3` `_of_cecPost` theorems.
