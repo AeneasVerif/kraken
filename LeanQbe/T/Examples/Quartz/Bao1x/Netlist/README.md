@@ -71,7 +71,7 @@ Supporting assets in this directory:
      that the extracted `ElabNetlist` matches the Verilog gate semantics of the raw bytes.
      Therefore, the Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`, `Elab`, `D-MB-CDN`
      async-clear override on `MB{2,4}SRLSDFCNQD`, `tieUndrivenModOutputs`, CTS clock aliasing,
-     `emitElabAigWitness`) remains in the TCB, along with Lean's 4 kernel, the narrow `_native_obs`
+     `emitElabAigWitness`) remains in the TCB, along with Lean 4's kernel, the narrow `_native_obs`
      runtime execution axiom for the `8` QBE-verified x86-64 images, the `114`-entry `tsmcLib`
      primitive definitions (`StdCells51.lean`, `StdCellsSeq.lean`), and the external behavioral SRAM
      and functional-pin assumptions below.
