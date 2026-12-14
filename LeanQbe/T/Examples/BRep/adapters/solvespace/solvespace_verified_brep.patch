@@ -53,10 +53,10 @@ index c3d2267..275ba5e 100644
          set(GIT_COMMIT_HASH ${HEAD_REF} PARENT_SCOPE)
      endif()
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 9574a5b..b81e148 100644
+index 9574a5b..d18aa07 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -173,6 +173,54 @@ if(ENABLE_GUI OR ENABLE_CLI)
+@@ -173,6 +173,56 @@ if(ENABLE_GUI OR ENABLE_CLI)
      target_link_libraries(solvespace-core PRIVATE slvs-solver)
      target_link_libraries(solvespace-core PUBLIC slvs_deps)
 
@@ -95,7 +95,9 @@ index 9574a5b..b81e148 100644
 +
 +        target_sources(solvespace-core PRIVATE
 +            verified_brep/cag_bridge.cpp
-+            verified_brep/cag_sketch_builders.cpp)
++            verified_brep/cag_sketch_builders.cpp
++            verified_brep/cag_sketch_gear_twist.cpp
++            verified_brep/cag_sketch_r06_r08.cpp)
 +        target_include_directories(solvespace-core PUBLIC
 +            ${CMAKE_CURRENT_SOURCE_DIR}/verified_brep)
 +        target_compile_definitions(solvespace-core PUBLIC
@@ -111,7 +113,7 @@ index 9574a5b..b81e148 100644
      # solvespace translations
 
      if(HAVE_GETTEXT)
-@@ -471,7 +519,7 @@ target_include_directories(solvespace-headless
+@@ -471,7 +521,7 @@ target_include_directories(solvespace-headless
      PUBLIC ${EIGEN3_INCLUDE_DIRS})
 
  target_link_libraries(solvespace-headless
@@ -248,7 +250,7 @@ index 7e80436..1554754 100644
      displayOutlines.Clear();
      impMesh.Clear();
 diff --git a/src/groupmesh.cpp b/src/groupmesh.cpp
-index 4498699..9877cd4 100644
+index 4498699..67a57ea 100644
 --- a/src/groupmesh.cpp
 +++ b/src/groupmesh.cpp
 @@ -6,6 +6,9 @@
@@ -261,7 +263,7 @@ index 4498699..9877cd4 100644
 
  namespace SolveSpace {
 
-@@ -210,6 +213,117 @@ void Group::GenerateForBoolean(T *prevs, T *thiss, T *outs, Group::CombineAs how
+@@ -210,6 +213,125 @@ void Group::GenerateForBoolean(T *prevs, T *thiss, T *outs, Group::CombineAs how
      }
  }
 
@@ -350,7 +352,15 @@ index 4498699..9877cd4 100644
 +        std::string reason = !thisBrep
 +            ? (verifiedBuildFallback.empty() ? "unsupported_group" : verifiedBuildFallback)
 +            : "prev_group_not_verified";
-+        verifiedStatus = "FALLBACK (" + reason + ")";
++        if(reason.rfind("FAIL_CLOSED_", 0) == 0) {
++            verifiedStatus = "FAIL_CLOSED (" + reason.substr(12) + ")";
++        } else if(reason == "FAIL_CLOSED") {
++            verifiedStatus = "FAIL_CLOSED";
++        } else if(reason.rfind("FAIL_CLOSED", 0) == 0) {
++            verifiedStatus = reason;
++        } else {
++            verifiedStatus = "FALLBACK (" + reason + ")";
++        }
 +    }
 +
 +    // Graceful upstream SShell fallback
@@ -379,7 +389,7 @@ index 4498699..9877cd4 100644
  bool Group::GenerateShellAndMesh(Sketch *sketch) {
      bool prevBooleanFailed = booleanFailed;
      bool booleanChanged = false;
-@@ -221,6 +329,13 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -221,6 +343,13 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
      thisMesh.Clear();
      runningShell.Clear();
      runningMesh.Clear();
@@ -393,7 +403,7 @@ index 4498699..9877cd4 100644
 
      // Don't attempt a lathe or extrusion unless the source section is good:
      // planar and not self-intersecting.
-@@ -241,6 +356,17 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -241,6 +370,17 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
              if(!IsForcedToMesh(sketch)) {
                  GenerateForStepAndRepeat<SShell>(sketch, &(srcg->thisShell), &thisShell,
                                                   srcg->meshCombine);
@@ -411,7 +421,7 @@ index 4498699..9877cd4 100644
              } else {
                  SMesh prevm = {};
                  prevm.MakeFromCopyOf(&srcg->thisMesh);
-@@ -261,6 +387,13 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -261,6 +401,13 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
 
          SBezierLoopSetSet *sblss = &(src->bezierLoops);
          SBezierLoopSet *sbls;
@@ -425,7 +435,7 @@ index 4498699..9877cd4 100644
          for(sbls = sblss->l.First(); sbls; sbls = sblss->l.NextAfter(sbls)) {
              int is = thisShell.surface.n;
              // Extrude this outer contour (plus its inner contours, if present)
-@@ -316,6 +449,33 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -316,6 +463,33 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
                      }
                  }
              }
@@ -459,7 +469,7 @@ index 4498699..9877cd4 100644
          }
      } else if(type == Type::LATHE && haveSrc) {
          Group *src = sketch->GetGroup(opA);
-@@ -329,6 +489,18 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -329,6 +503,18 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
          for(sbls = sblss->l.First(); sbls; sbls = sblss->l.NextAfter(sbls)) {
              thisShell.MakeFromRevolutionOf(sbls, pt, axis, color, sketch, this);
          }
@@ -478,7 +488,7 @@ index 4498699..9877cd4 100644
      } else if(type == Type::REVOLVE && haveSrc) {
          Group *src    = sketch->GetGroup(opA);
          double anglef = sketch->GetParam(h.param(3))->val * 4; // why the 4 is needed?
-@@ -352,6 +524,18 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -352,6 +538,18 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
                  thisShell.MakeFromRevolutionOf(sbls, pt, axis, color, sketch, this);
              }
          }
@@ -497,7 +507,30 @@ index 4498699..9877cd4 100644
      } else if(type == Type::HELIX && haveSrc) {
          Group *src    = sketch->GetGroup(opA);
          double anglef = sketch->GetParam(h.param(3))->val * 4; // why the 4 is needed?
-@@ -392,9 +576,16 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -374,6 +572,22 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+             thisShell.MakeFromHelicalRevolutionOf(sbls, pt, axis, color, sketch, this,
+                                                   angles, anglef, dists, distf);
+         }
++#ifdef ENABLE_VERIFIED_BREP
++        if(SS.useVerifiedBrep && !IsForcedToMesh(sketch)) {
++            if(sblss->l.n == 0) {
++                verifiedBuildFallback = "helix_empty_sketch";
++            } else if(CagGetExtensionHooks().helix_check != nullptr) {
++                std::string reason;
++                thisBrep = CagGetExtensionHooks().helix_check(
++                    *sblss, pt, axis, angles, anglef, dists, distf, this, true, sketch, &reason);
++                if(!thisBrep) {
++                    verifiedBuildFallback = reason.empty() ? "FAIL_CLOSED_TRANSCENDENTAL_HELIX" : reason;
++                }
++            } else {
++                verifiedBuildFallback = "FAIL_CLOSED_TRANSCENDENTAL_HELIX";
++            }
++        }
++#endif
+     } else if(type == Type::LINKED) {
+         // The imported shell or mesh are copied over, with the appropriate
+         // transformation applied. We also must remap the face entities.
+@@ -392,9 +606,16 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
 
          thisShell.MakeFromTransformationOf(&impShell, offset, q, scale);
          thisShell.RemapFaces(this, 0);
@@ -515,7 +548,7 @@ index 4498699..9877cd4 100644
          thisShell.MergeCoincidentSurfaces();
      }
 
-@@ -406,10 +597,20 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -406,10 +627,20 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
 
      if(!IsForcedToMesh(sketch)) {
          SShell *prevs = &(prevg->runningShell);
@@ -538,7 +571,7 @@ index 4498699..9877cd4 100644
              runningShell.MergeCoincidentSurfaces();
          }
 
-@@ -423,7 +624,20 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -423,7 +654,20 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
          thism = {};
 
          prevm.MakeFromCopyOf(&(prevg->runningMesh));
@@ -560,7 +593,7 @@ index 4498699..9877cd4 100644
 
          thism.MakeFromCopyOf(&thisMesh);
          thisShell.TriangulateInto(&thism);
-@@ -482,22 +696,60 @@ void Group::GenerateDisplayItems() {
+@@ -482,22 +726,60 @@ void Group::GenerateDisplayItems() {
              // We do contribute new solid model, so we have to triangulate the
              // shell, and edge-find the mesh.
              displayMesh.Clear();
@@ -705,10 +738,10 @@ index b91f81b..58b631e 100644
      bool     turntableNav;
      bool     immediatelyEditDimension;
 diff --git a/src/textscreens.cpp b/src/textscreens.cpp
-index b242095..523a028 100644
+index b242095..345a600 100644
 --- a/src/textscreens.cpp
 +++ b/src/textscreens.cpp
-@@ -131,6 +131,15 @@ void TextWindow::ShowListOfGroups() {
+@@ -131,6 +131,17 @@ void TextWindow::ShowListOfGroups() {
          if(g->forceToMesh || g->IsTriangleMeshAssembly()) {
              suffix = " (∆)";
          }
@@ -716,6 +749,8 @@ index b242095..523a028 100644
 +        if(!g->verifiedStatus.empty()) {
 +            if(g->verifiedStatus.rfind("VERIFIED", 0) == 0) {
 +                suffix += " [V]";
++            } else if(g->verifiedStatus.rfind("FAIL_CLOSED", 0) == 0) {
++                suffix += " [X]";
 +            } else if(g->verifiedStatus.rfind("FALLBACK", 0) == 0) {
 +                suffix += " [F]";
 +            }
@@ -724,7 +759,7 @@ index b242095..523a028 100644
 
          bool ref = (g->h == Group::HGROUP_REFERENCES);
          Printf(false,
-@@ -774,6 +783,17 @@ void TextWindow::ShowGroupInfo() {
+@@ -774,6 +785,18 @@ void TextWindow::ShowGroupInfo() {
          Printf(false, " (model already forced to triangle mesh)");
      }
 
@@ -734,8 +769,9 @@ index b242095..523a028 100644
 +        SS.useVerifiedBrep ? CHECK_TRUE : CHECK_FALSE);
 +    if(!g->verifiedStatus.empty()) {
 +        bool isVer = (g->verifiedStatus.rfind("VERIFIED", 0) == 0);
++        bool isFc  = (g->verifiedStatus.rfind("FAIL_CLOSED", 0) == 0);
 +        Printf(false, "   %FtB-Rep:%E %Fp%s%E",
-+            isVer ? 's' : 'm', g->verifiedStatus.c_str());
++            isVer ? 's' : (isFc ? 'x' : 'm'), g->verifiedStatus.c_str());
 +    }
 +#endif
 +

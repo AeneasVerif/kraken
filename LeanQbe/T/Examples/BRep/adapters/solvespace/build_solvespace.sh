@@ -21,6 +21,11 @@
 
 set -euo pipefail
 
+if [ "$(uname -m)" != "x86_64" ]; then
+    echo "ERROR: build_solvespace.sh links SysV x86-64 verified B-Rep objects and requires x86_64 (got $(uname -m))." >&2
+    exit 2
+fi
+
 PINNED_SHA="01c8e8832613d4ab7574dd0628e64bd4512e4d55"
 UPSTREAM_URL="https://github.com/solvespace/solvespace.git"
 
@@ -119,19 +124,37 @@ else
     git -C "$SRC_DIR" apply "$PATCH_FILE"
 fi
 
-mkdir -p "$SRC_DIR/src/verified_brep" "$SRC_DIR/studio" "$SRC_DIR/studio/demos"
+mkdir -p "$SRC_DIR/src/verified_brep" "$SRC_DIR/studio" "$SRC_DIR/studio/demos" "$SRC_DIR/studio/fixtures"
 for f in brep_exact_core.h brep_exact_core.c brep_tier0_proto.h; do
     cp "$RUNTIME_DIR/$f" "$SRC_DIR/src/verified_brep/$f"
 done
 for f in cag_bridge.h cag_bridge.cpp \
+         cag_rat_patch.h \
          cag_sketch_builders.h cag_sketch_builders.cpp \
          cag_sketch_internal.h cag_sketch_extrude.inc \
-         cag_sketch_lathe.inc cag_sketch_transforms.inc; do
+         cag_sketch_lathe.inc cag_sketch_transforms.inc \
+         cag_sketch_gear_twist.h cag_sketch_gear_twist.cpp \
+         cag_sketch_r06_r08.h cag_sketch_r06_r08.cpp \
+         cag_sketch_r06_lathe.inc cag_sketch_r07_arrange.inc \
+         cag_sketch_r08_coinc_hourglass.inc; do
     cp "$ADAPTER_DIR/$f" "$SRC_DIR/src/verified_brep/$f"
 done
 cp "$ADAPTER_DIR/studio/slvs_studio_worker.cpp" "$SRC_DIR/studio/slvs_studio_worker.cpp"
 cp "$ADAPTER_DIR/studio/slvs_web_studio.py" "$SRC_DIR/studio/slvs_web_studio.py"
 chmod +x "$SRC_DIR/studio/slvs_web_studio.py"
+if [[ -d "$ADAPTER_DIR/studio/fixtures" ]]; then
+    shopt -s nullglob
+    FIXTURE_TXT=("$ADAPTER_DIR/studio/fixtures/"*.slvs.txt)
+    shopt -u nullglob
+    if [[ ${#FIXTURE_TXT[@]} -eq 0 ]]; then
+        echo "ERROR: No .slvs.txt fixtures found in $ADAPTER_DIR/studio/fixtures" >&2
+        exit 1
+    fi
+    for src_txt in "${FIXTURE_TXT[@]}"; do
+        base="$(basename "$src_txt" .txt)"
+        { printf '\xb1\xb2\xb3'; cat "$src_txt"; } > "$SRC_DIR/studio/fixtures/$base"
+    done
+fi
 cp "$ADAPTER_DIR/verified_interactive_test.cpp" "$SRC_DIR/test/verified_interactive_test.cpp"
 
 echo "=== [4/5] Configuring SolveSpace with CMake + Ninja (-DENABLE_VERIFIED_BREP=ON) ==="
