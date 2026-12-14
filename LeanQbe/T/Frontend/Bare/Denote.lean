@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Frontend.Bare.Wf
 public import LeanQbe.T.Frontend.Bare.Utf8
 public import LeanQbe.T.Frontend.Bare.Varint
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # BARE (`draft-devault-bare-15`) Wire Denotation, Codec & Soundness (`Frontend.Bare.Denote`)
@@ -520,44 +521,39 @@ private theorem dite_false_eq_true {P : Prop} [Decidable P] {f : P → Bool}
   · rw [dite_eq_left hp] at h; exact ⟨hp, h⟩
   · rw [dite_eq_right hp] at h; exact Bool.noConfusion h
 
-local macro "elim_beq1 " elimFn:ident b:ident h:ident " => " k:tactic : tactic =>
-  `(tactic| (
-    have _hc := (dite_false_eq_true (by unfold beqBareValCore at $h:ident; exact $h:ident)).1
-    revert $h:ident
-    refine $elimFn:ident $b:ident _hc fun _y $h:ident => ?_
-    obtain ⟨_hc2, $h:ident⟩ :=
-      dite_false_eq_true (by unfold beqBareValCore at $h:ident; exact $h:ident)
-    rw [Subsingleton.elim _hc2 rfl] at $h:ident
-    dsimp only at $h:ident
-    $k))
+local fc_recipe! eb1 (elimFn b h) :=
+  "have _hc := (dite_false_eq_true (by unfold beqBareValCore at $h; exact $h)).1; \
+   revert $h; refine $elimFn $b _hc fun _y $h => ?_; \
+   obtain ⟨_hc2, $h⟩ := dite_false_eq_true (by unfold beqBareValCore at $h; exact $h); \
+   rw [Subsingleton.elim _hc2 rfl] at $h; dsimp only at $h"
 
 mutual
   private theorem bareVal_eq_of_beq_aux (a b : BareVal)
       (h : beqBareValCore a b = true) : a = b := by
     cases a
-    case uint => elim_beq1 BareVal.uint.elim b h => rw [beq_iff_eq.mp h]
-    case int => elim_beq1 BareVal.int.elim b h => rw [beq_iff_eq.mp h]
-    case u8 => elim_beq1 BareVal.u8.elim b h => rw [beq_iff_eq.mp h]
-    case u16 => elim_beq1 BareVal.u16.elim b h => rw [beq_iff_eq.mp h]
-    case u32 => elim_beq1 BareVal.u32.elim b h => rw [beq_iff_eq.mp h]
-    case u64 => elim_beq1 BareVal.u64.elim b h => rw [beq_iff_eq.mp h]
-    case i8 => elim_beq1 BareVal.i8.elim b h => rw [beq_iff_eq.mp h]
-    case i16 => elim_beq1 BareVal.i16.elim b h => rw [beq_iff_eq.mp h]
-    case i32 => elim_beq1 BareVal.i32.elim b h => rw [beq_iff_eq.mp h]
-    case i64 => elim_beq1 BareVal.i64.elim b h => rw [beq_iff_eq.mp h]
-    case f32 => elim_beq1 BareVal.f32.elim b h => rw [beq_iff_eq.mp h]
-    case f64 => elim_beq1 BareVal.f64.elim b h => rw [beq_iff_eq.mp h]
-    case bool => elim_beq1 BareVal.bool.elim b h => rw [beq_iff_eq.mp h]
-    case str => elim_beq1 BareVal.str.elim b h => rw [beq_iff_eq.mp h]
-    case data => elim_beq1 BareVal.data.elim b h => rw [(byteArray_beq_iff _ _).mp h]
+    case uint => frecipe eb1 BareVal.uint.elim b h; rw [beq_iff_eq.mp h]
+    case int => frecipe eb1 BareVal.int.elim b h; rw [beq_iff_eq.mp h]
+    case u8 => frecipe eb1 BareVal.u8.elim b h; rw [beq_iff_eq.mp h]
+    case u16 => frecipe eb1 BareVal.u16.elim b h; rw [beq_iff_eq.mp h]
+    case u32 => frecipe eb1 BareVal.u32.elim b h; rw [beq_iff_eq.mp h]
+    case u64 => frecipe eb1 BareVal.u64.elim b h; rw [beq_iff_eq.mp h]
+    case i8 => frecipe eb1 BareVal.i8.elim b h; rw [beq_iff_eq.mp h]
+    case i16 => frecipe eb1 BareVal.i16.elim b h; rw [beq_iff_eq.mp h]
+    case i32 => frecipe eb1 BareVal.i32.elim b h; rw [beq_iff_eq.mp h]
+    case i64 => frecipe eb1 BareVal.i64.elim b h; rw [beq_iff_eq.mp h]
+    case f32 => frecipe eb1 BareVal.f32.elim b h; rw [beq_iff_eq.mp h]
+    case f64 => frecipe eb1 BareVal.f64.elim b h; rw [beq_iff_eq.mp h]
+    case bool => frecipe eb1 BareVal.bool.elim b h; rw [beq_iff_eq.mp h]
+    case str => frecipe eb1 BareVal.str.elim b h; rw [beq_iff_eq.mp h]
+    case data => frecipe eb1 BareVal.data.elim b h; rw [(byteArray_beq_iff _ _).mp h]
     case void => unfold beqBareValCore at h; exact BareVal.void.elim b (of_decide_eq_true h) rfl
-    case enum => elim_beq1 BareVal.enum.elim b h => rw [beq_iff_eq.mp h]
+    case enum => frecipe eb1 BareVal.enum.elim b h; rw [beq_iff_eq.mp h]
     case optional =>
-      elim_beq1 BareVal.optional.elim b h => exact congrArg BareVal.optional (opt_eq_of_beq _ _ h)
+      frecipe eb1 BareVal.optional.elim b h; exact congrArg BareVal.optional (opt_eq_of_beq _ _ h)
     case list =>
-      elim_beq1 BareVal.list.elim b h => exact congrArg BareVal.list (list_eq_of_beq _ _ h)
+      frecipe eb1 BareVal.list.elim b h; exact congrArg BareVal.list (list_eq_of_beq _ _ h)
     case map =>
-      elim_beq1 BareVal.map.elim b h => exact congrArg BareVal.map (pairs_eq_of_beq _ _ h)
+      frecipe eb1 BareVal.map.elim b h; exact congrArg BareVal.map (pairs_eq_of_beq _ _ h)
     case union ta pa =>
       have _hc := (dite_false_eq_true (by unfold beqBareValCore at h; exact h)).1
       revert h
@@ -567,7 +563,7 @@ mutual
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1, bareVal_eq_of_beq_aux pa pb h.2]
     case struct =>
-      elim_beq1 BareVal.struct.elim b h => exact congrArg BareVal.struct (list_eq_of_beq _ _ h)
+      frecipe eb1 BareVal.struct.elim b h; exact congrArg BareVal.struct (list_eq_of_beq _ _ h)
   termination_by sizeOf a
 
   private theorem opt_eq_of_beq (oa ob : Option BareVal) (h : beqOptCore oa ob = true) :
@@ -710,27 +706,19 @@ private theorem eq_some_of_ne_none {α : Type} {o : Option α} (h : o ≠ none) 
   | none => exact False.elim (h rfl)
   | some x => exact ⟨x, rfl⟩
 
-local macro "peel_some " e:term " => " pat:Lean.Parser.Tactic.rcasesPatLo
-    " at " h:ident " : " hd:ident : tactic =>
-  `(tactic| (
-    obtain ⟨$pat, $hd:ident⟩ : ∃ p, $e = some p :=
-      eq_some_of_ne_none fun _h0 => by rw [_h0] at $h:ident; exact none_ne_some $h:ident
-    rw [$hd:ident] at $h:ident
-    try dsimp only at $h:ident))
+local fc_recipe! peelSome (e pat h hd) :=
+  "obtain ⟨$pat, $hd⟩ : ∃ p, ($e) = some p := \
+     (eq_some_of_ne_none fun _h0 => by rw [_h0] at $h; exact none_ne_some $h); \
+   rw [$hd] at $h; try dsimp only at $h"
 
 private theorem dite_rfl_true {n : Nat} {f : n = n → Bool} (h : f rfl = true) :
     (if hp : n = n then f hp else false) = true :=
   (dite_eq_left rfl).trans h
 
-local macro "elim_wf1 " elimFn:ident v:ident h:ident " => " k:tactic : tactic =>
-  `(tactic| (
-    obtain ⟨_hc0, $h:ident⟩ := dite_false_eq_true $h:ident
-    have _hc1 := _hc0
-    revert _hc0 $h:ident
-    refine $elimFn:ident $v:ident _hc1 fun _x _hc2 $h:ident => ?_
-    rw [Subsingleton.elim _hc2 rfl] at $h:ident
-    dsimp only at $h:ident
-    $k))
+local fc_recipe! elimWf1 (elimFn v h) :=
+  "obtain ⟨_hc0, $h⟩ := dite_false_eq_true $h; have _hc1 := _hc0; revert _hc0 $h; \
+   refine $elimFn $v _hc1 fun _x _hc2 $h => ?_; \
+   rw [Subsingleton.elim _hc2 rfl] at $h; dsimp only at $h"
 
 private theorem valKeyB_cases {k : KeyTy} {v : BareVal} (h : valKeyB k v = true) :
     match k with
@@ -759,8 +747,8 @@ private theorem valKeyB_cases {k : KeyTy} {v : BareVal} (h : valKeyB k v = true)
   case i32 => exact BareVal.i32.elim v (of_decide_eq_true h) fun x => ⟨x, rfl⟩
   case i64 => exact BareVal.i64.elim v (of_decide_eq_true h) fun x => ⟨x, rfl⟩
   case bool => exact BareVal.bool.elim v (of_decide_eq_true h) fun x => ⟨x, rfl⟩
-  case str => elim_wf1 BareVal.str.elim v h => exact ⟨_, rfl, of_decide_eq_true h⟩
-  case enum => elim_wf1 BareVal.enum.elim v h => exact ⟨_, rfl, h⟩
+  case str => frecipe elimWf1 BareVal.str.elim v h; exact ⟨_, rfl, of_decide_eq_true h⟩
+  case enum => frecipe elimWf1 BareVal.enum.elim v h; exact ⟨_, rfl, h⟩
 
 /-- Well-typed key encoding is strictly nonempty (`≥ 1` octet). -/
 public theorem encodeKey_size_pos {k : KeyTy} {v : BareVal} (h : valKeyB k v = true) :
@@ -783,14 +771,10 @@ public theorem encodeKey_size_pos {k : KeyTy} {v : BareVal} (h : valKeyB k v = t
       encodeI8, encodeI16, encodeI32, encodeI64]
     rw [encodeFixedLE_size]; decide
 
-local macro "rt_fixed" thm:ident : tactic =>
-  `(tactic|
-    (dsimp only [decodeKeyAt, encodeKey]
-     simp only [BareVal.ctorIdx, ↓reduceDIte]
-     rw [$thm:ident]
-     dsimp only [Option.map, encodeU8, encodeU16, encodeU32, encodeU64,
-       encodeI8, encodeI16, encodeI32, encodeI64]
-     rw [encodeFixedLE_size]))
+local fc_recipe! rtFixed (thm) :=
+  "dsimp only [decodeKeyAt, encodeKey]; simp only [BareVal.ctorIdx, ↓reduceDIte]; rw [$thm]; \
+   dsimp only [Option.map, encodeU8, encodeU16, encodeU32, encodeU64, encodeI8, encodeI16, \
+     encodeI32, encodeI64]; rw [encodeFixedLE_size]"
 
 /-- Round-trip of key decoding right after arbitrary prefix `bs0` and suffix `bs1`. -/
 public theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valKeyB k v = true)
@@ -807,14 +791,14 @@ public theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valK
     rcases hk with ⟨_, rfl⟩
     dsimp only [decodeKeyAt, encodeKey]; simp only [BareVal.ctorIdx, ↓reduceDIte]
     rw [decodeIntAt_encodeInt_append]; rfl
-  case u8 => rcases hk with ⟨_, rfl⟩; rt_fixed decodeU8At_encodeU8_append
-  case u16 => rcases hk with ⟨_, rfl⟩; rt_fixed decodeU16At_encodeU16_append
-  case u32 => rcases hk with ⟨_, rfl⟩; rt_fixed decodeU32At_encodeU32_append
-  case u64 => rcases hk with ⟨_, rfl⟩; rt_fixed decodeU64At_encodeU64_append
-  case i8 => rcases hk with ⟨_, rfl⟩; rt_fixed decodeI8At_encodeI8_append
-  case i16 => rcases hk with ⟨_, rfl⟩; rt_fixed decodeI16At_encodeI16_append
-  case i32 => rcases hk with ⟨_, rfl⟩; rt_fixed decodeI32At_encodeI32_append
-  case i64 => rcases hk with ⟨_, rfl⟩; rt_fixed decodeI64At_encodeI64_append
+  case u8 => rcases hk with ⟨_, rfl⟩; frecipe rtFixed decodeU8At_encodeU8_append
+  case u16 => rcases hk with ⟨_, rfl⟩; frecipe rtFixed decodeU16At_encodeU16_append
+  case u32 => rcases hk with ⟨_, rfl⟩; frecipe rtFixed decodeU32At_encodeU32_append
+  case u64 => rcases hk with ⟨_, rfl⟩; frecipe rtFixed decodeU64At_encodeU64_append
+  case i8 => rcases hk with ⟨_, rfl⟩; frecipe rtFixed decodeI8At_encodeI8_append
+  case i16 => rcases hk with ⟨_, rfl⟩; frecipe rtFixed decodeI16At_encodeI16_append
+  case i32 => rcases hk with ⟨_, rfl⟩; frecipe rtFixed decodeI32At_encodeI32_append
+  case i64 => rcases hk with ⟨_, rfl⟩; frecipe rtFixed decodeI64At_encodeI64_append
   case bool =>
     rcases hk with ⟨b, rfl⟩
     cases b
@@ -850,10 +834,9 @@ public theorem decodeKeyAt_encodeKey_append {k : KeyTy} {v : BareVal} (hv : valK
     dsimp only [decodeKeyAt, encodeKey]; simp only [BareVal.ctorIdx, ↓reduceDIte]
     rw [decodeUintAt_encodeUint_append tag bs0 bs1]; dsimp only; rw [ite_eq_left htag]
 
-local macro "canon_fixed" thm:ident h:ident : tactic =>
-  `(tactic|
-    (rcases wrap_canon_fixed (by decide) $thm:ident $h:ident with ⟨_, hvEq, h1, h2, hex⟩
-     subst hvEq; exact ⟨rfl, h1, h2, hex⟩))
+local fc_recipe! canonFixed (thm h) :=
+  "rcases wrap_canon_fixed (by decide) $thm $h with ⟨_, hvEq, h1, h2, hex⟩; \
+   subst hvEq; exact ⟨rfl, h1, h2, hex⟩"
 
 /-- Canonicality of `decodeKeyAt`: guarantees well-typedness, bounds, and exact slice. -/
 public theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos : Nat}
@@ -867,14 +850,14 @@ public theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos
   case int =>
     rcases wrap_canon encodeInt_of_decodeIntAt h with ⟨x, rfl, h1, h2, hex⟩
     exact ⟨rfl, h1, h2, hex⟩
-  case u8 => canon_fixed encodeU8_of_decodeU8At h
-  case u16 => canon_fixed encodeU16_of_decodeU16At h
-  case u32 => canon_fixed encodeU32_of_decodeU32At h
-  case u64 => canon_fixed encodeU64_of_decodeU64At h
-  case i8 => canon_fixed encodeI8_of_decodeI8At h
-  case i16 => canon_fixed encodeI16_of_decodeI16At h
-  case i32 => canon_fixed encodeI32_of_decodeI32At h
-  case i64 => canon_fixed encodeI64_of_decodeI64At h
+  case u8 => frecipe canonFixed encodeU8_of_decodeU8At h
+  case u16 => frecipe canonFixed encodeU16_of_decodeU16At h
+  case u32 => frecipe canonFixed encodeU32_of_decodeU32At h
+  case u64 => frecipe canonFixed encodeU64_of_decodeU64At h
+  case i8 => frecipe canonFixed encodeI8_of_decodeI8At h
+  case i16 => frecipe canonFixed encodeI16_of_decodeI16At h
+  case i32 => frecipe canonFixed encodeI32_of_decodeI32At h
+  case i64 => frecipe canonFixed encodeI64_of_decodeI64At h
   case bool =>
     by_cases hpos : pos < bs.size
     · simp only [hpos, ↓reduceDIte] at h; by_cases h0 : bs[pos] = 0
@@ -892,9 +875,9 @@ public theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos
           exact False.elim (none_ne_some h)
     · simp only [hpos, ↓reduceDIte] at h; exact False.elim (none_ne_some h)
   case str =>
-    peel_some decodeUintAt bs pos => ⟨len, dataPos⟩ at h : hd
+    frecipe peelSome (decodeUintAt bs pos) ⟨len, dataPos⟩ h hd
     obtain ⟨hbd, h⟩ := ite_none_some h
-    peel_some String.fromUTF8? (bs.extract dataPos (dataPos + len.toNat)) => s at h : hutf
+    frecipe peelSome (String.fromUTF8? (bs.extract dataPos (dataPos + len.toNat))) s h hutf
     simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
     rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexLen⟩
     have hutfEq := toUTF8_of_fromUTF8? hutf
@@ -909,7 +892,7 @@ public theorem encodeKey_of_decodeKeyAt {k : KeyTy} {bs : ByteArray} {pos endPos
     rw [ByteArray.extract_eq_extract_append_extract dataPos (by omega) (by omega),
       hexLen, ← hutfEq, hsz', hlen_eq]
   case enum vs =>
-    peel_some decodeUintAt bs pos => ⟨tag, ep⟩ at h : hd
+    frecipe peelSome (decodeUintAt bs pos) ⟨tag, ep⟩ h hd
     obtain ⟨hany, h⟩ := ite_none_some h
     simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
     rcases encodeUint_of_decodeUintAt hd with ⟨hlt, hle, hex⟩
@@ -1031,8 +1014,8 @@ private theorem valWfB_cases {t : ResolvedTy} {v : BareVal} (h : WellTyped t v) 
     dsimp only; rw [valWfB.eq_def] at h; exact BareVal.void.elim v (of_decide_eq_true h) rfl
   case data len? =>
     cases len? <;> (dsimp only; rw [valWfB.eq_def] at h; dsimp only at h)
-    · elim_wf1 BareVal.data.elim v h => exact ⟨_, rfl, of_decide_eq_true h⟩
-    · elim_wf1 BareVal.data.elim v h => exact ⟨_, rfl, beq_iff_eq.mp h⟩
+    · frecipe elimWf1 BareVal.data.elim v h; exact ⟨_, rfl, of_decide_eq_true h⟩
+    · frecipe elimWf1 BareVal.data.elim v h; exact ⟨_, rfl, beq_iff_eq.mp h⟩
   case optional inner =>
     dsimp only; rw [valWfB.eq_def] at h; dsimp only at h
     obtain ⟨_hc0, h⟩ := dite_false_eq_true h
@@ -1044,14 +1027,14 @@ private theorem valWfB_cases {t : ResolvedTy} {v : BareVal} (h : WellTyped t v) 
     · exact Or.inr ⟨_, rfl, h⟩
   case list elem len? =>
     cases len? <;> (dsimp only; rw [valWfB.eq_def] at h; dsimp only at h)
-    · elim_wf1 BareVal.list.elim v h =>
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨_, rfl, h.1, h.2⟩
-    · elim_wf1 BareVal.list.elim v h =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at h; exact ⟨_, rfl, h.1, h.2⟩
+    · frecipe elimWf1 BareVal.list.elim v h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨_, rfl, h.1, h.2⟩
+    · frecipe elimWf1 BareVal.list.elim v h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h; exact ⟨_, rfl, h.1, h.2⟩
   case map key val =>
     dsimp only; rw [valWfB.eq_def] at h; dsimp only at h
-    elim_wf1 BareVal.map.elim v h =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨_, rfl, h.1.1, h.1.2, h.2⟩
+    frecipe elimWf1 BareVal.map.elim v h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨_, rfl, h.1.1, h.1.2, h.2⟩
   case union arms =>
     dsimp only; rw [valWfB.eq_def] at h; dsimp only at h
     obtain ⟨_hc0, h⟩ := dite_false_eq_true h
@@ -1060,7 +1043,7 @@ private theorem valWfB_cases {t : ResolvedTy} {v : BareVal} (h : WellTyped t v) 
     rw [Subsingleton.elim _hc2 rfl] at h; exact ⟨tag, p, rfl, h⟩
   case struct fields =>
     dsimp only; rw [valWfB.eq_def] at h; dsimp only at h
-    elim_wf1 BareVal.struct.elim v h => exact ⟨_, rfl, h⟩
+    frecipe elimWf1 BareVal.struct.elim v h; exact ⟨_, rfl, h⟩
 
 /-! ### Full `ResolvedTy` Lower Bounds, Round-Trip & Canonicality -/
 
@@ -1497,7 +1480,7 @@ mutual
         by unfold encode; exact hex⟩
     | .data none =>
       unfold decodeAt at h
-      peel_some decodeUintAt bs pos => ⟨len, dataPos⟩ at h : hd
+      frecipe peelSome (decodeUintAt bs pos) ⟨len, dataPos⟩ h hd
       obtain ⟨hbd, h⟩ := ite_none_some h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexLen⟩
@@ -1541,7 +1524,7 @@ mutual
         · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte] at h
           by_cases h1 : bs[pos] = 1
           · simp only [beq_iff_eq.mpr h1, ↓reduceIte] at h
-            peel_some decodeAt inner bs (pos + 1) => ⟨x, ep⟩ at h : hdec
+            frecipe peelSome (decodeAt inner bs (pos + 1)) ⟨x, ep⟩ h hdec
             simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
             rcases encode_of_decodeAt_aux inner bs (pos + 1) _ _ hinner_wf hdec with
               ⟨hxwt, hle1, hle2, hex⟩
@@ -1557,9 +1540,9 @@ mutual
       unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
       unfold decodeAt at h
-      peel_some decodeUintAt bs pos => ⟨cnt, itemsPos⟩ at h : hd
+      frecipe peelSome (decodeUintAt bs pos) ⟨cnt, itemsPos⟩ h hd
       obtain ⟨_, h⟩ := ite_none_some h
-      peel_some decodeListAt elem cnt.toNat bs itemsPos => ⟨xs, ep⟩ at h : hdec
+      frecipe peelSome (decodeListAt elem cnt.toNat bs itemsPos) ⟨xs, ep⟩ h hdec
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
       rcases encode_of_decodeListAt elem bs cnt.toNat itemsPos _ _ hwf.1.2 hdec with
@@ -1580,7 +1563,7 @@ mutual
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
       unfold decodeAt at h
       obtain ⟨_, h⟩ := ite_none_some h
-      peel_some decodeListAt elem n.toNat bs pos => ⟨xs, ep⟩ at h : hdec
+      frecipe peelSome (decodeListAt elem n.toNat bs pos) ⟨xs, ep⟩ h hdec
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeListAt elem bs n.toNat pos _ _ hwf.1.2 hdec with
         ⟨hxs_len, hxs_wt, hpos1, hle1, hexList⟩
@@ -1592,9 +1575,9 @@ mutual
       unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
       simp only [Bool.and_eq_true] at hwf
       unfold decodeAt at h
-      peel_some decodeUintAt bs pos => ⟨cnt, itemsPos⟩ at h : hd
+      frecipe peelSome (decodeUintAt bs pos) ⟨cnt, itemsPos⟩ h hd
       obtain ⟨_, h⟩ := ite_none_some h
-      peel_some decodeMapAt key val cnt.toNat bs itemsPos => ⟨kvs, ep⟩ at h : hdec
+      frecipe peelSome (decodeMapAt key val cnt.toNat bs itemsPos) ⟨kvs, ep⟩ h hdec
       obtain ⟨hnodup, h⟩ := ite_none_some h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
@@ -1616,7 +1599,7 @@ mutual
       unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfUnionArmsB at hwf
       simp only [Bool.and_eq_true] at hwf
       unfold decodeAt at h
-      peel_some decodeUintAt bs pos => ⟨tag, armPos⟩ at h : hd
+      frecipe peelSome (decodeUintAt bs pos) ⟨tag, armPos⟩ h hd
       rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexTag⟩
       rcases encode_of_decodeUnionArms tag arms bs armPos endPos v hwf.2 h with
         ⟨payload, rfl, hwtU, hpos1, hle1, hexArm⟩
@@ -1628,7 +1611,7 @@ mutual
       unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfStructFieldsB at hwf
       simp only [Bool.and_eq_true] at hwf
       unfold decodeAt at h
-      peel_some decodeStructFields fields bs pos => ⟨vs, ep⟩ at h : hdec
+      frecipe peelSome (decodeStructFields fields bs pos) ⟨vs, ep⟩ h hdec
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeStructFields fields bs pos _ _ hwf.2 hdec with
         ⟨hwtS, h1, h2, hexS⟩
@@ -1650,8 +1633,8 @@ mutual
         by unfold encode.encodeList; simp⟩
     | k + 1 =>
       unfold decodeListAt at h
-      peel_some decodeAt elem bs pos => ⟨x, mid⟩ at h : hx
-      peel_some decodeListAt elem k bs mid => ⟨tl, ep⟩ at h : hxs
+      frecipe peelSome (decodeAt elem bs pos) ⟨x, mid⟩ h hx
+      frecipe peelSome (decodeListAt elem k bs mid) ⟨tl, ep⟩ h hxs
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeAt_aux elem bs pos _ _ hwf hx with ⟨hxwt, h1, _, hexX⟩
       rcases encode_of_decodeListAt elem bs k _ _ _ hwf hxs with
@@ -1676,9 +1659,9 @@ mutual
         by unfold encode.encodeMap; simp⟩
     | k + 1 =>
       unfold decodeMapAt at h
-      peel_some decodeKeyAt key bs pos => ⟨kv, mid1⟩ at h : hk
-      peel_some decodeAt val bs mid1 => ⟨vv, mid2⟩ at h : hv
-      peel_some decodeMapAt key val k bs mid2 => ⟨rest, ep⟩ at h : hrest
+      frecipe peelSome (decodeKeyAt key bs pos) ⟨kv, mid1⟩ h hk
+      frecipe peelSome (decodeAt val bs mid1) ⟨vv, mid2⟩ h hv
+      frecipe peelSome (decodeMapAt key val k bs mid2) ⟨rest, ep⟩ h hrest
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encodeKey_of_decodeKeyAt hk with ⟨hkwt, hlt1, _, hexK⟩
       rcases encode_of_decodeAt_aux val bs _ _ _ hwf hv with ⟨hvwt, h2, _, hexV⟩
@@ -1706,7 +1689,7 @@ mutual
       unfold decodeUnionArms at h; by_cases hteq : t = tag
       · have hbeq : (t == tag) = true := beq_iff_eq.mpr hteq
         simp only [hbeq, ↓reduceIte] at h
-        peel_some decodeAt ty bs pos => ⟨payload, ep⟩ at h : hdec
+        frecipe peelSome (decodeAt ty bs pos) ⟨payload, ep⟩ h hdec
         simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
         rcases encode_of_decodeAt_aux ty bs pos _ _ hwf.1 hdec with ⟨hwt, hpos1, hle, hex⟩
         unfold WellTyped at hwt
@@ -1743,8 +1726,8 @@ mutual
       unfold ResolvedTy.wfB.wfFieldList at hwf
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
       unfold decodeStructFields at h
-      peel_some decodeAt ft bs pos => ⟨v1, mid⟩ at h : hv
-      peel_some decodeStructFields rest bs mid => ⟨vst, ep⟩ at h : hvs
+      frecipe peelSome (decodeAt ft bs pos) ⟨v1, mid⟩ h hv
+      frecipe peelSome (decodeStructFields rest bs mid) ⟨vst, ep⟩ h hvs
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeAt_aux ft bs pos _ _ hwf.1.2 hv with ⟨hwt1, h1, _, hex1⟩
       rcases encode_of_decodeStructFields rest bs _ _ _ hwf.2 hvs with
@@ -1775,7 +1758,7 @@ public theorem decode_encode_inj {t : ResolvedTy} {v1 v2 : BareVal}
 public theorem encode_of_decodeExact {t : ResolvedTy} {bs : ByteArray} {v : BareVal}
     (hwf : t.Wf) (h : decodeExact t bs = some v) : WellTyped t v ∧ encode t v = bs := by
   dsimp only [decodeExact] at h
-  peel_some decodeAt t bs 0 => ⟨v0, ep⟩ at h : hdec
+  frecipe peelSome (decodeAt t bs 0) ⟨v0, ep⟩ h hdec
   obtain ⟨hbeq, h⟩ := ite_none_some h
   have heq : ep = bs.size := beq_iff_eq.mp hbeq
   rcases encode_of_decodeAt t bs 0 _ _ hwf hdec with ⟨hwt, _, _, hex⟩

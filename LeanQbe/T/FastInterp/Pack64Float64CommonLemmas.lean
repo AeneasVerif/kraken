@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Pack64Float64
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # Shared `Float64` Canonical Template Proof Helpers (`Pack64Float64CommonLemmas`)
@@ -419,143 +420,87 @@ public theorem f64uMulHeadCanon_size (t0 t1 t5 t7 t25 t32 : UInt32) :
 
 public section
 
-syntax "f64_lt_size" : tactic
-macro_rules
-  | `(tactic| f64_lt_size) =>
-    `(tactic| (
-      try simp only [f64uMsb64CanonRB64_size, f64uRoundPackCanonRB64_size,
-        f64uAddSlowCanonRB64_size, f64uAddCanon0RB64_size, f64uMulCanon0RB64_size,
-        f64uRoundPackHeadCanon_size, f64uAddSlowHeadCanon_size,
-        f64uAddHeadCanon_size, f64uMulHeadCanon_size]
-      decide))
+fc_recipe! f64LtSizeR := "(try simp only [f64uMsb64CanonRB64_size, f64uRoundPackCanonRB64_size, \
+  f64uAddSlowCanonRB64_size, f64uAddCanon0RB64_size, f64uMulCanon0RB64_size, \
+  f64uRoundPackHeadCanon_size, f64uAddSlowHeadCanon_size, f64uAddHeadCanon_size, \
+  f64uMulHeadCanon_size]); decide"
 
-syntax "f64_step1 " ident num : tactic
-macro_rules
-  | `(tactic| f64_step1 $hseg $i) =>
-    `(tactic| (
-      apply avm_returns_at $hseg $i (by f64_lt_size)
-      { (conv => lhs; arg 2; whnf)
-        (conv =>
-          lhs
-          first
-            | rw [avm_dstep_const]
-            | rw [avm_dstep_un]
-            | rw [avm_dstep_bin]
-            | rw [avm_dstep_binI]
-            | rw [avm_dstep_tern]
-          simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10,
-            u8_1, u8_2, u8_3, u8_4, u8_8, u8_16, u8_23, u8_26, u8_32, u8_52, evalCmp_0, evalCmp_1,
-            evalCmp_2, evalCmp_5, ite_prop01_bne0, ite_prop01_eq0, ite01_bne0, ite01_eq0,
-            decide_eq_true_eq, f64_and_m64, f64_shl_mod64, f64_shr_mod64, List.getD_cons_zero,
-            List.getD_cons_succ, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc,
-            Nat.reduceAdd])
-        try rfl }))
+fc_recipe! f64StepBodyR := "(conv => lhs; arg 2; whnf); \
+  (conv => lhs; (first | rw [avm_dstep_const] | rw [avm_dstep_un] | rw [avm_dstep_bin] \
+    | rw [avm_dstep_binI] | rw [avm_dstep_tern]); \
+    simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10, \
+      u8_1, u8_2, u8_3, u8_4, u8_8, u8_16, u8_23, u8_26, u8_32, u8_52, evalCmp_0, evalCmp_1, \
+      evalCmp_2, evalCmp_5, ite_prop01_bne0, ite_prop01_eq0, ite01_bne0, ite01_eq0, \
+      decide_eq_true_eq, f64_and_m64, f64_shl_mod64, f64_shr_mod64, List.getD_cons_zero, \
+      List.getD_cons_succ, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc, \
+      Nat.reduceAdd]); try rfl"
 
-syntax "f64_step " ident num+ : tactic
-macro_rules
-  | `(tactic| f64_step $hseg $is:num*) => do
-    let tacs ← is.mapM fun i => `(tactic| f64_step1 $hseg $i)
-    `(tactic| ($[$tacs];*))
+fc_recipe! f64BrBodyR (hb hs) := "(conv => lhs; arg 2; whnf); \
+  (conv => lhs; (first | rw [avm_dstep_br_none] | rw [avm_dstep_br_some] \
+    | rw [avm_dstep_brc] | rw [avm_dstep_brcI]); \
+    simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10, \
+      u64_1_ne_0, u64_0_ne_0, u64_1_eq_0, u64_0_eq_0, ite_prop01_bne0, ite_prop01_eq0, \
+      ite01_bne0, ite01_eq0, decide_eq_true_eq, Bool.not_true, Bool.not_false, \
+      Bool.false_eq_true, ↓reduceIte, List.getD_cons_zero, List.getD_cons_succ, Nat.add_assoc, \
+      Nat.reduceAdd, $hs]; \
+    try (arg 1; arg 1; tactic => (apply u32_add_ofNat; \
+      exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (by frecipe f64LtSizeR) _) $hb))); try rfl"
 
-syntax "f64_br " ident num ident " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
-macro_rules
-  | `(tactic| f64_br $hseg $i $hb [ $hs,* ]) =>
-    `(tactic| (
-      apply avm_returns_at $hseg $i (by f64_lt_size)
-      { (conv => lhs; arg 2; whnf)
-        (conv =>
-          lhs
-          first
-            | rw [avm_dstep_br_none]
-            | rw [avm_dstep_br_some]
-            | rw [avm_dstep_brc]
-            | rw [avm_dstep_brcI]
-          simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10,
-            u64_1_ne_0, u64_0_ne_0, u64_1_eq_0, u64_0_eq_0, ite_prop01_bne0, ite_prop01_eq0,
-            ite01_bne0, ite01_eq0, decide_eq_true_eq, Bool.not_true, Bool.not_false,
-            Bool.false_eq_true, ↓reduceIte, List.getD_cons_zero, List.getD_cons_succ, Nat.add_assoc,
-            Nat.reduceAdd, $hs,*]
-          try (
-            arg 1; arg 1
-            tactic =>
-              apply u32_add_ofNat
-              exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (by f64_lt_size) _) $hb))
-        try rfl }))
+fc_recipe! f64RetBodyR := "(conv => lhs; simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, \
+  u16_6, u16_7, u16_8, u16_9, u16_10, List.getD_cons_zero, List.getD_cons_succ]); try rfl"
 
-syntax "f64_ret " ident num : tactic
-macro_rules
-  | `(tactic| f64_ret $hseg $i) =>
-    `(tactic| (
-      apply avm_ret_at $hseg $i (by f64_lt_size) rfl
-      conv =>
-        lhs
-        simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9,
-          u16_10, List.getD_cons_zero, List.getD_cons_succ]
-      try rfl))
+fc_recipe! f64ApplyAtR (hseg i) := "apply avm_returns_at $hseg $i (by frecipe f64LtSizeR)"
+fc_recipe! f64ApplyAtGeR (hseg i) :=
+  "apply avm_returns_at_ge $hseg $i (by frecipe f64LtSizeR) (by decide)"
+fc_recipe! f64RetR (hseg i) :=
+  "apply avm_ret_at $hseg $i (by frecipe f64LtSizeR) rfl; frecipe f64RetBodyR"
+fc_recipe! f64RetGeR (hseg i) :=
+  "apply avm_ret_at_ge $hseg $i (by frecipe f64LtSizeR) (by decide) rfl; frecipe f64RetBodyR"
 
-syntax "f64_step1_ge " ident num : tactic
-macro_rules
-  | `(tactic| f64_step1_ge $hseg $i) =>
-    `(tactic| (
-      apply avm_returns_at_ge $hseg $i (by f64_lt_size) (by decide)
-      { (conv => lhs; arg 2; whnf)
-        (conv =>
-          lhs
-          first
-            | rw [avm_dstep_const]
-            | rw [avm_dstep_un]
-            | rw [avm_dstep_bin]
-            | rw [avm_dstep_binI]
-            | rw [avm_dstep_tern]
-          simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10,
-            u8_1, u8_2, u8_3, u8_4, u8_8, u8_16, u8_23, u8_26, u8_32, u8_52, evalCmp_0, evalCmp_1,
-            evalCmp_2, evalCmp_5, ite_prop01_bne0, ite_prop01_eq0, ite01_bne0, ite01_eq0,
-            decide_eq_true_eq, f64_and_m64, f64_shl_mod64, f64_shr_mod64, List.getD_cons_zero,
-            List.getD_cons_succ, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc,
-            Nat.reduceAdd])
-        try rfl }))
+syntax (name := f64LtSizeTac) "f64_lt_size" : tactic
+syntax (name := f64Step1Tac) "f64_step1 " ident num : tactic
+syntax (name := f64StepTac) "f64_step " ident num+ : tactic
+syntax (name := f64BrTac) "f64_br " ident num ident " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
+syntax (name := f64RetTac) "f64_ret " ident num : tactic
+syntax (name := f64Step1GeTac) "f64_step1_ge " ident num : tactic
+syntax (name := f64StepGeTac) "f64_step_ge " ident num+ : tactic
+syntax (name := f64BrGeTac)
+  "f64_br_ge " ident num ident " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
+syntax (name := f64RetGeTac) "f64_ret_ge " ident num : tactic
 
-syntax "f64_step_ge " ident num+ : tactic
-macro_rules
-  | `(tactic| f64_step_ge $hseg $is:num*) => do
-    let tacs ← is.mapM fun i => `(tactic| f64_step1_ge $hseg $i)
-    `(tactic| ($[$tacs];*))
+end
 
-syntax "f64_br_ge " ident num ident " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
-macro_rules
-  | `(tactic| f64_br_ge $hseg $i $hb [ $hs,* ]) =>
-    `(tactic| (
-      apply avm_returns_at_ge $hseg $i (by f64_lt_size) (by decide)
-      { (conv => lhs; arg 2; whnf)
-        (conv =>
-          lhs
-          first
-            | rw [avm_dstep_br_none]
-            | rw [avm_dstep_br_some]
-            | rw [avm_dstep_brc]
-            | rw [avm_dstep_brcI]
-          simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10,
-            u64_1_ne_0, u64_0_ne_0, u64_1_eq_0, u64_0_eq_0, ite_prop01_bne0, ite_prop01_eq0,
-            ite01_bne0, ite01_eq0, decide_eq_true_eq, Bool.not_true, Bool.not_false,
-            Bool.false_eq_true, ↓reduceIte, List.getD_cons_zero, List.getD_cons_succ, Nat.add_assoc,
-            Nat.reduceAdd, $hs,*]
-          try (
-            arg 1; arg 1
-            tactic =>
-              apply u32_add_ofNat
-              exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (by f64_lt_size) _) $hb))
-        try rfl }))
+meta section
+open Lean Elab Tactic
 
-syntax "f64_ret_ge " ident num : tactic
-macro_rules
-  | `(tactic| f64_ret_ge $hseg $i) =>
-    `(tactic| (
-      apply avm_ret_at_ge $hseg $i (by f64_lt_size) (by decide) rfl
-      conv =>
-        lhs
-        simp only [u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9,
-          u16_10, List.getD_cons_zero, List.getD_cons_succ]
-      try rfl))
+private def f64RunR (nm : Name) (args : Array Syntax := #[]) : TacticM Unit :=
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (mkIdent (`LeanQbe.T.FastInterp ++ nm)) args
+
+private def f64RunFocus (appNm bodyNm : Name) (appArgs bodyArgs : Array Syntax) : TacticM Unit := do
+  f64RunR appNm appArgs
+  let g :: tail ← getGoals | return
+  setGoals [g]; f64RunR bodyNm bodyArgs
+  setGoals ((← getGoals) ++ tail)
+
+private def f64BrHsArg (sep : Syntax) : Syntax :=
+  if sep.getSepArgs.isEmpty then mkIdent ``Nat.reduceAdd
+  else match sep.reprint with | some s => .atom .none s.trimAscii.toString | none => sep
+
+@[tactic f64LtSizeTac] public def evalF64LtSize : Tactic := fun _ => f64RunR `f64LtSizeR
+@[tactic f64Step1Tac] public def evalF64Step1 : Tactic := fun s =>
+  f64RunFocus `f64ApplyAtR `f64StepBodyR #[s[1], s[2]] #[]
+@[tactic f64StepTac] public def evalF64Step : Tactic := fun s => do
+  for i in s[2].getArgs do f64RunFocus `f64ApplyAtR `f64StepBodyR #[s[1], i] #[]
+@[tactic f64BrTac] public def evalF64Br : Tactic := fun s =>
+  f64RunFocus `f64ApplyAtR `f64BrBodyR #[s[1], s[2]] #[s[3], f64BrHsArg s[5]]
+@[tactic f64RetTac] public def evalF64Ret : Tactic := fun s => f64RunR `f64RetR #[s[1], s[2]]
+@[tactic f64Step1GeTac] public def evalF64Step1Ge : Tactic := fun s =>
+  f64RunFocus `f64ApplyAtGeR `f64StepBodyR #[s[1], s[2]] #[]
+@[tactic f64StepGeTac] public def evalF64StepGe : Tactic := fun s => do
+  for i in s[2].getArgs do f64RunFocus `f64ApplyAtGeR `f64StepBodyR #[s[1], i] #[]
+@[tactic f64BrGeTac] public def evalF64BrGe : Tactic := fun s =>
+  f64RunFocus `f64ApplyAtGeR `f64BrBodyR #[s[1], s[2]] #[s[3], f64BrHsArg s[5]]
+@[tactic f64RetGeTac] public def evalF64RetGe : Tactic := fun s => f64RunR `f64RetGeR #[s[1], s[2]]
 
 end
 
