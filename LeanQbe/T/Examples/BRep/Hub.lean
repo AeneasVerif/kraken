@@ -24,6 +24,8 @@ public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges
 public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeRays
 public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeUv
 public import LeanQbe.T.Examples.BRep.Proofs.MasterSoundness
+public import LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertMath
+public import LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertWp
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldMath
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimMath
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimUnit
@@ -68,6 +70,7 @@ public import LeanQbe.T.Examples.BRep.Query.Spec.ValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Query.Src.ValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Ref.BivPoly
 public import LeanQbe.T.Examples.BRep.Ref.Geom
+public import LeanQbe.T.Examples.BRep.Ref.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Ref.PointInFace
 public import LeanQbe.T.Examples.BRep.Ref.Set3
 public import LeanQbe.T.Examples.BRep.Ref.ShellExport
@@ -77,6 +80,7 @@ public import LeanQbe.T.Examples.BRep.Ref.UvArrange
 public import LeanQbe.T.Examples.BRep.Spec.BivPoly
 public import LeanQbe.T.Examples.BRep.Spec.CertCheck
 public import LeanQbe.T.Examples.BRep.Spec.CertCheckV2
+public import LeanQbe.T.Examples.BRep.Spec.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Spec.NumField
 public import LeanQbe.T.Examples.BRep.Spec.NumFieldPrim
 public import LeanQbe.T.Examples.BRep.Spec.PointInFace
@@ -94,6 +98,7 @@ public import LeanQbe.T.Examples.BRep.Src.ExactRat
 public import LeanQbe.T.Examples.BRep.Src.FullModule
 public import LeanQbe.T.Examples.BRep.Src.Header
 public import LeanQbe.T.Examples.BRep.Src.HeaderElab
+public import LeanQbe.T.Examples.BRep.Src.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Src.NumField
 public import LeanQbe.T.Examples.BRep.Src.NumFieldPrim
 public import LeanQbe.T.Examples.BRep.Src.PointInFace
