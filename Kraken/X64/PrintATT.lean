@@ -163,6 +163,8 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .pxor d x => two "pxor" d x
   | .psll n d c => s!"psll{laneSuffix n} {avxCount aw c}, {avxRm aw d}"
   | .psrl n d c => s!"psrl{laneSuffix n} {avxCount aw c}, {avxRm aw d}"
+  | .punpckl n d x => two s!"punpckl{unpackSuffix n}" d x
+  | .punpckh n d x => two s!"punpckh{unpackSuffix n}" d x
   | .pshufd d x i => s!"pshufd ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .palignr d x i => s!"palignr ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .pblendw d x i => s!"pblendw ${const i}, {avxRm aw x}, {avxRm aw d}"
@@ -189,6 +191,9 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpandn d a b => s!"vpandn {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpor d a b => s!"vpor {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpxor d a b => s!"vpxor {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpunpckl n d a b => s!"vpunpckl{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpunpckh n d a b => s!"vpunpckh{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vperm2i128 d a b i => s!"vperm2i128 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op
