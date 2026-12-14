@@ -44,8 +44,6 @@ public structure LocalVarInfo : Type where
   isMemBacked : Bool := false
   isParam : Bool := false
   pointsToLocal : Bool := false
-  pointsToConstTable : Bool := false
-  fromConstPtrInt : Bool := false
   constexprVal : Option Int := none
   deriving Repr, BEq, Inhabited
 
@@ -132,7 +130,6 @@ public structure TypedExpr : Type where
   ty : QualType
   isLVal : Bool := false
   isMemBacked : Bool := false
-  fromConstPtrInt : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Recursive sub-expression checker passed into `ResolveHooks` callbacks. -/
@@ -472,74 +469,11 @@ public def checkValueAssignMoveCopy (sym : SymbolTable) (dstTy : QualType) (op? 
           if (ci.isMoveOnly || needsDtor) && !ci.hasMoveAssign then
             throw s!"{ctxDesc}: move assignment is deleted or unavailable for '{cls}'"
 
-private def derivedAddedFieldsHaveWritableOrInt (sym : SymbolTable)
-    (subCls baseCls : String) : Bool :=
-  match sym.classes.get? subCls with
-  | none => true
-  | some ci =>
-    let addedClss := (subCls :: ci.ancestors).takeWhile (· != baseCls)
-    addedClss.any fun cNm =>
-      match sym.classes.get? cNm with
-      | none => true
-      | some aci =>
-        aci.fields.any fun f =>
-          f.name != "__base" && (f.isMutable || qualTypeHasWritableOrInt sym f.ty)
-
-private def sameOrUpcastConstCompat (sym : SymbolTable) (isReinterpret : Bool)
-    (s t : QualType) : Bool :=
-  let sTy := unwrapUnscopedEnum sym s.ty
-  let tTy := unwrapUnscopedEnum sym t.ty
-  if sTy == tTy then true
-  else if isReinterpret then false
-  else match cppClassOfType? sym sTy, cppClassOfType? sym tTy with
-    | some sc, some tc =>
-      isDerivedFrom sym sc tc ||
-      (isDerivedFrom sym tc sc && !qualTypeHasMutableField sym t &&
-        !(qualTypeHasConstPointee sym s &&
-          derivedAddedFieldsHaveWritableOrInt sym tc sc))
-    | _, _ => false
-
-private partial def checkConstToNestedPtr (sym : SymbolTable) (src : QualType) (tgtIn : QualType)
-    (kind : String) : Except String Unit := do
-  if !tgtIn.isConst then
-    throw (s!"{kind}: cannot cast const pointer to {repr src} into pointer to " ++
-      s!"non-const pointer target {repr tgtIn}")
-  if qualTypeHasMutableOrPtrToMutable sym tgtIn then
-    throw (s!"{kind}: cannot cast const pointer to {repr src} into nested pointer to " ++
-      s!"{repr tgtIn} containing a 'mutable' field")
-  if let .ptr t2 := tgtIn.ty then
-    checkConstToNestedPtr sym src t2 kind
-
-private partial def checkPtrMutableCastCompat (sym : SymbolTable) (isReinterpret : Bool)
-    (s t : QualType) (kind : String) : Except String Unit := do
-  match s.ty, t.ty with
-  | .ptr s2, .ptr t2 =>
-    checkPtrMutableCastCompat sym isReinterpret s2 t2 kind
-  | _, .ptr t2 =>
-    if s.isConst then
-      checkConstToNestedPtr sym s t2 kind
-    else if qualTypeHasConstPointee sym s &&
-        (!t2.isConst || qualTypeHasMutableOrPtrToMutable sym t2) then
-      throw (s!"{kind}: cannot cast pointer to {repr s} containing a 'const' pointee " ++
-        s!"into pointer to writable target {repr t2}")
-  | _, _ =>
-    if s.isConst && qualTypeHasMutableOrPtrToMutable sym t &&
-        !sameOrUpcastConstCompat sym isReinterpret s t then
-      throw (s!"{kind}: cannot cast const pointer to {repr s} into pointer to " ++
-        s!"{repr t} containing a 'mutable' or writable field")
-    if qualTypeHasConstPointee sym s && qualTypeHasWritableOrInt sym t &&
-        !sameOrUpcastConstCompat sym isReinterpret s t then
-      throw (s!"{kind}: cannot cast pointer to {repr s} containing a 'const' pointee " ++
-        s!"into unrelated pointer to {repr t} containing writable or integer fields")
-
 /-- Verify that `src` can initialize/assign/pass into a target of type `target`. -/
 public partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
     (ctxDesc : String) (abiOverride? : Option RefAbi := none)
-    (enclosingCls? : Option String := none) (allowConstPtrInt : Bool := false) :
+    (enclosingCls? : Option String := none) :
     Except String Unit := do
-  if src.fromConstPtrInt && !allowConstPtrInt then
-    throw (s!"{ctxDesc}: cannot pass, store, or return integer derived from 'const' " ++
-      "pointer (breaks immutable safety)")
   let srcVal := src.ty.stripRef
   let srcTy := unwrapUnscopedEnum sym srcVal.ty
   let tgtTy := unwrapUnscopedEnum sym target.ty
@@ -603,7 +537,6 @@ public partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (sr
     | .nullptrTy => pure ()
     | .ptr srcInner =>
       checkPtrConstCompat srcInner tgtInner ctxDesc
-      checkPtrMutableCastCompat sym false srcInner tgtInner ctxDesc
       let sBase := stripNestedPtrConst sym srcInner.ty
       let tBase := stripNestedPtrConst sym tgtInner.ty
       let upOk := match cppClassOfType? sym sBase, cppClassOfType? sym tBase with
@@ -614,7 +547,6 @@ public partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (sr
     | .array elemInner _ =>
       let effElem := qualTypePropagateConst srcVal.isConst elemInner
       checkPtrConstCompat effElem tgtInner ctxDesc
-      checkPtrMutableCastCompat sym false effElem tgtInner ctxDesc
       let sBase := stripNestedPtrConst sym elemInner.ty
       let tBase := stripNestedPtrConst sym tgtInner.ty
       if tBase != .void && sBase != tBase then
@@ -655,7 +587,7 @@ stateless lambdas, overloaded function symbols, reference upcast `.__base` proje
 null-safe pointer upcast casts for strict C99 compatibility). -/
 public def coerceAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
     (ctxDesc : String) (abiOverride? : Option RefAbi := none)
-    (enclosingCls? : Option String := none) (allowConstPtrInt : Bool := false) :
+    (enclosingCls? : Option String := none) :
     Except String CppExpr := do
   match target.ty with
   | .fnPtr retTy paramTys =>
@@ -665,7 +597,7 @@ public def coerceAssignCompat (sym : SymbolTable) (target : QualType) (src : Typ
       if let .fnPtr retTy paramTys := inner.ty then
         if abiOverride?.getD (refAbiOf sym true false inner.ty) == .valueReg then
           return ← tryCoerceToFnPtr sym retTy paramTys src ctxDesc enclosingCls?
-    checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls? false
+    checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls?
     let srcTy := unwrapUnscopedEnum sym src.ty.stripRef.ty
     let innerTy := unwrapUnscopedEnum sym inner.ty
     if inner.isConst && abiOverride?.getD (refAbiOf sym true false inner.ty) == .valueReg then
@@ -680,7 +612,7 @@ public def coerceAssignCompat (sym : SymbolTable) (target : QualType) (src : Typ
         return projectExprToBase sym src.expr sc tc
     pure src.expr
   | .ptr tgtInner =>
-    checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls? false
+    checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls?
     let srcTy := unwrapUnscopedEnum sym src.ty.stripRef.ty
     if let .ptr srcInner := srcTy then
       let sBase := stripNestedPtrConst sym srcInner.ty
@@ -692,7 +624,7 @@ public def coerceAssignCompat (sym : SymbolTable) (target : QualType) (src : Typ
   | _ =>
     if let some (frCls, frRet, frPs) := lookupFnRefSig? sym target then
       return ← tryCoerceToFnRef sym frCls frRet frPs src ctxDesc enclosingCls?
-    checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls? allowConstPtrInt
+    checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls?
     pure src.expr
 
 public def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
@@ -704,7 +636,6 @@ public def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : 
   match srcTy, tgtTy with
   | .ptr srcIn, .ptr tgtIn =>
     checkPtrConstCompat srcIn tgtIn kind
-    checkPtrMutableCastCompat sym isReinterpret srcIn tgtIn kind
     if !isReinterpret && kind == "static_cast" then
       let sb := unwrapUnscopedEnum sym srcIn.ty
       let tb := unwrapUnscopedEnum sym tgtIn.ty
@@ -717,7 +648,6 @@ public def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : 
   | .array elemIn _, .ptr tgtIn =>
     let effElem := qualTypePropagateConst srcVal.isConst elemIn
     checkPtrConstCompat effElem tgtIn kind
-    checkPtrMutableCastCompat sym isReinterpret effElem tgtIn kind
     if !isReinterpret && kind == "static_cast" then
       let sb := unwrapUnscopedEnum sym effElem.ty
       let tb := unwrapUnscopedEnum sym tgtIn.ty
@@ -730,20 +660,9 @@ public def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : 
   | _, .ref tgtIn | _, .rvalRef tgtIn =>
     if srcVal.isConst && !tgtIn.isConst then
       throw s!"{kind}: cannot cast const object to non-const reference"
-    if srcVal.isConst && qualTypeHasMutableOrPtrToMutable sym tgtIn &&
-        !sameOrUpcastConstCompat sym isReinterpret srcVal tgtIn then
-      throw (s!"{kind}: cannot cast const object of {repr srcVal} to reference to " ++
-        s!"{repr tgtIn} containing a 'mutable' or writable field")
-    if qualTypeHasConstPointee sym srcVal && qualTypeHasWritableOrInt sym tgtIn &&
-        !sameOrUpcastConstCompat sym isReinterpret srcVal tgtIn then
-      throw (s!"{kind}: cannot cast object of {repr srcVal} containing a 'const' pointee " ++
-        s!"to unrelated reference to {repr tgtIn} containing writable or integer fields")
     match srcTy, unwrapUnscopedEnum sym tgtIn.ty with
     | .ptr s2, .ptr t2 =>
       checkPtrConstCompat s2 t2 kind
-      checkPtrMutableCastCompat sym isReinterpret s2 t2 kind
-    | _, .ptr t2 =>
-      if srcVal.isConst then checkConstToNestedPtr sym srcVal t2 kind
     | _, _ => pure ()
   | .nullptrTy, .ptr _ => pure ()
   | .nullptrTy, .fnPtr _ _ =>

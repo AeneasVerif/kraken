@@ -1315,12 +1315,6 @@ private partial def resolveBoringSpecialExpr (reg : BoringRegistry) (ctx : Check
   | .stdCall "__cpp_ivec_moved" [] [v] =>
     let tv ← chk ctx v
     pure (some { expr := .stdCall "__cpp_ivec_moved" [] [tv.expr], ty := QualType.plain .void })
-  | .stdCall "__cpp_ivec_idx_chk" [] [idxE] =>
-    let ti ← chk ctx idxE
-    if ti.fromConstPtrInt then
-      throw ("cannot index container with integer derived from 'const' pointer " ++
-        "(breaks immutable safety)")
-    pure (some { expr := ti.expr, ty := ti.ty })
   | .stdCall "__cpp_to_span" [] [rngRaw] =>
     let trng ← chk ctx rngRaw
     let some (clsNm, bkind) := lookupBoringClass? reg ctx.sym trng.ty | return none
@@ -1471,9 +1465,6 @@ private def resolveContainerIndexMut (reg : BoringRegistry) (ctx : CheckCtx)
   if ta.ty.stripRef.isConst || elemIsConst then
     throw s!"cannot modify element of const '{ppQualType ta.ty}'"
   let ti ← chk ctx idx
-  if ta.fromConstPtrInt || ti.fromConstPtrInt then
-    throw ("cannot index container with integer derived from 'const' pointer " ++
-      "(breaks immutable safety)")
   if !isIntScalarTy ti.ty.stripRef.ty then
     throw "container subscript index must be an integer type"
   let idxCast := CppExpr.cast (QualType.plain CppType.u64) ti.expr
@@ -1603,8 +1594,6 @@ private def resolveSpanSlice? (ctx : CheckCtx) (elem : QualType) (spE : CppExpr)
   let u64t := QualType.plain CppType.u64
   let spTy := QualType.plain (.span elem)
   let chkInt (te : TypedExpr) (lbl : String) : Except String CppExpr := do
-    if te.fromConstPtrInt then
-      throw s!"{lbl}: cannot use integer derived from 'const' pointer (breaks immutable safety)"
     if !isIntScalarTy (unwrapUnscopedEnum ctx.sym te.ty.stripRef.ty) then
       throw s!"{lbl} must be an integer type"
     pure (.cast u64t te.expr)
@@ -1756,21 +1745,14 @@ public partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
         return ← mkPtrDeref (if effConst then "__cat_ptr" else "__at_ptr") [.intLit 0 .ull true]
       | "back", [] => return ← mkPtrDeref (if effConst then "__cback_ptr" else "__back_ptr") []
       | "last", [cnt] =>
-        if recv.fromConstPtrInt || cnt.fromConstPtrInt then
-          throw ("cannot call Array::last with integer or receiver derived from 'const' " ++
-            "pointer (breaks immutable safety)")
         if !isIntScalarTy (unwrapUnscopedEnum ctx.sym cnt.ty.stripRef.ty) then
           throw "Array::last count must be an integer type"
         let lNm := if effConst then "__clast" else "__last"
         let some [lMi] := ci.methods.get? lNm | return none
         let cntCast := CppExpr.cast (QualType.plain CppType.u64) cnt.expr
         return some { expr := mkCall lMi.mangledName [cntCast],
-                      ty := QualType.plain (.span spElem),
-                      fromConstPtrInt := recv.fromConstPtrInt || cnt.fromConstPtrInt }
+                      ty := QualType.plain (.span spElem) }
       | _, _ =>
-        if recv.fromConstPtrInt then
-          throw ("cannot slice Array with receiver derived from 'const' pointer " ++
-            "(breaks immutable safety)")
         let some spTe := mkContainerSpanCall ci recv.expr elem isArrow effConst | return none
         return ← resolveSpanSlice? ctx spElem spTe.expr meth targs true
     | .inplaceVec elem _ =>
@@ -1847,9 +1829,6 @@ public partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
     pure none
 
   resolveIndex := fun ctx ta ti => do
-    if ta.fromConstPtrInt || ti.fromConstPtrInt then
-      throw ("cannot index container with integer derived from 'const' pointer " ++
-        "(breaks immutable safety)")
     let some (clsNm, bkind) := lookupBoringClass? reg ctx.sym ta.ty | return none
     let some ci := ctx.sym.classes.get? clsNm | return none
     if !isIntScalarTy ti.ty.stripRef.ty then
