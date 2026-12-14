@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Arm64.IselPair
 public import LeanQbe.T.CleanCode
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # AArch64 Shared Purity & Non-Pairing Predicates (`Arm64.IselPure`)
@@ -22,9 +23,9 @@ Leaf module (importing only `Arm64.IselPair` and `CleanCode`) providing:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Arm64
+
+@[expose] public section
 
 open LeanQbe.T
 
@@ -208,45 +209,35 @@ theorem ex_peel_pure {α : Type _} {P : α → Prop} {Q : Prop}
 theorem and_peel_pure {A B Q : Prop} (h : A ∧ B) (hk : A → B → Q) : Q :=
   hk h.1 h.2
 
-syntax "pure_instr" : tactic
-macro_rules
-  | `(tactic| pure_instr) => `(tactic| (
-      first
-      | rfl
-      | assumption
-      | (split <;> pure_instr)))
+syntax (name := pureInstrTac) "pure_instr" : tactic
+syntax (name := pureInsRawTac) "pure_ins_raw" : tactic
+syntax (name := pureInsTac) "pure_ins" (colGt ident)? : tactic
 
-syntax "pure_ins_raw" : tactic
-macro_rules
-  | `(tactic| pure_ins_raw) => `(tactic| (
-      first
-      | exact PureIns.nil (n := 0)
-      | assumption
-      | (apply PureIns.single; pure_instr)
-      | (apply PureIns.cons; pure_instr; pure_ins_raw)
-      | (apply PureIns.append <;> pure_ins_raw)))
+fc_recipe! pureInstrR := "first | rfl | assumption | (split <;> pure_instr)"
+fc_recipe! pureInsRawR := "first | exact PureIns.nil (n := 0) | assumption \
+  | (apply PureIns.single; pure_instr) | (apply PureIns.cons; pure_instr; pure_ins_raw) \
+  | (apply PureIns.append <;> pure_ins_raw)"
+fc_recipe! pureIns0R := "(try dsimp only [Prod.fst, Prod.snd] at *); \
+  first | (apply empty_elim_pure; assumption) | contradiction \
+        | (apply PureIns.of_bound; pure_ins_raw; omega) | (split <;> pure_ins)"
+fc_recipe! pureIns1R (h) := "(try dsimp only [Prod.fst, Prod.snd] at *); \
+  repeat' (first | (apply empty_elim_pure; assumption) | contradiction \
+    | (apply PureIns.of_bound; pure_ins_raw; omega) | (subst $h; pure_ins) \
+    | (apply ex_peel_pure $h; intro _ $h) \
+    | (apply and_peel_pure $h; intro h_eq $h; try subst h_eq) \
+    | (simp only [Bind.bind, Option.bind, Option.bind_eq_some_iff, Option.map_eq_some_iff, \
+         Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at $h) \
+    | (split at $h) | (split <;> pure_ins $h))"
+end
 
-syntax "pure_ins" (colGt ident)? : tactic
-macro_rules
-  | `(tactic| pure_ins) => `(tactic| (
-      try dsimp only [Prod.fst, Prod.snd] at *
-      first
-      | (apply empty_elim_pure; assumption)
-      | contradiction
-      | (apply PureIns.of_bound; pure_ins_raw; omega)
-      | (split <;> pure_ins)))
-  | `(tactic| pure_ins $h:ident) => `(tactic| (
-      try dsimp only [Prod.fst, Prod.snd] at *
-      repeat' (first
-        | (apply empty_elim_pure; assumption)
-        | contradiction
-        | (apply PureIns.of_bound; pure_ins_raw; omega)
-        | (subst $h; pure_ins)
-        | (apply ex_peel_pure $h; intro _ $h)
-        | (apply and_peel_pure $h; intro h_eq $h; try subst h_eq)
-        | (simp only [Bind.bind, Option.bind, Option.bind_eq_some_iff, Option.map_eq_some_iff,
-             Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at $h:ident)
-        | (split at $h:ident)
-        | (split <;> pure_ins $h:ident))))
+meta section
+open Lean Elab Tactic
+private def runPureRecipe (nm : Name) (args : Array Syntax := #[]) : TacticM Unit :=
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (mkIdent (`LeanQbe.T.Arm64 ++ nm)) args
+@[tactic pureInstrTac] public def evalPureInstr : Tactic := fun _ => runPureRecipe `pureInstrR
+@[tactic pureInsRawTac] public def evalPureInsRaw : Tactic := fun _ => runPureRecipe `pureInsRawR
+@[tactic pureInsTac] public def evalPureIns : Tactic := fun s =>
+  if s[1].isNone then runPureRecipe `pureIns0R else runPureRecipe `pureIns1R #[s[1][0]]
+end
 
 end LeanQbe.T.Arm64

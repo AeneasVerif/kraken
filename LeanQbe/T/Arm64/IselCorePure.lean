@@ -21,9 +21,9 @@ proofs for the `A2-CORE` emitters:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Arm64
+
+public section
 
 open LeanQbe.T
 
@@ -567,40 +567,46 @@ theorem armArgInZrIns_pure_fst {n : Nat} {tmp : XReg} {w : RegWidth}
 theorem armExtCmpInstrI_pure (rw : RegWidth) (baseR extR : XReg) (e : ArmExtType)
     (amt : ExtendAmount) : isPureInstr (armExtCmpInstrI rw baseR extR e amt) = true := rfl
 
-macro_rules
-  | `(tactic| pure_instr) => `(tactic| (
-      first
-      | rfl
-      | assumption
-      | exact armCset64I_pure _ _
-      | exact armExt32I_pure _ _ _ _
-      | exact armBinDirI_pure _ _ _ _ _
-      | exact armBinDirFlagsI_pure _ _ _ _ _
-      | exact armExtCmpInstrI_pure _ _ _ _ _
-      | (apply armLogicImmFlagsDirI_pure; assumption)
-      | (apply armAddSubImmI?_pure; assumption)
-      | (apply armAddSubImmFlagsI?_pure; assumption)
-      | (apply armLogicImmDirI_pure; assumption)
-      | (apply armLoadDirI_pure <;> assumption)
-      | (apply armStoreDirI_pure <;> assumption)
-      | (apply armLoadSextDirI_pure <;> assumption)
-      | (apply armCcmpImm5?_pure; assumption)
-      | (generalize armWidthOf _ = rw; cases rw <;> rfl)))
+fc_recipe! pureInstrArmWidthR := "generalize armWidthOf _ = rw; cases rw <;> rfl"
+end
 
-macro_rules
-  | `(tactic| pure_ins_raw) => `(tactic| (
-      first
-      | exact armMovImmI_pure _ _
-      | exact armMovImmScr_pure _ _ _
-      | (apply armArgInIns_pure; assumption)
-      | (apply armArgInIns_pure_fst; assumption)
-      | (apply armArgInZrIns_pure; assumption)
-      | (apply armArgInZrIns_pure_fst; assumption)
-      | (apply armArgInScr_pure; assumption)
-      | (apply armArgInScr_pure_fst; assumption)
-      | (apply armBoolArgInIns_pure; assumption)
-      | (apply armBoolArgInIns_pure_fst; assumption)
-      | (apply armCmpImmIns?_pure; assumption)))
+meta section
+open Lean Elab Tactic
+
+private def tryCoreApplyAssump (thms : List Name) : TacticM Bool := do
+  let g :: tail ← getGoals | return false
+  for nm in thms do
+    let s ← saveState
+    try
+      for sg in ← g.apply (mkConst nm) do unless ← sg.isAssigned do sg.assumption
+      setGoals tail; return true
+    catch _ => restoreState s
+  return false
+
+private def pureInsRawOf (thms : List Name) : Tactic := fun _ => do
+  unless ← tryCoreApplyAssump thms do failure
+
+private def pureInstrCoreLemmas : List Name := [
+  ``armCset64I_pure, ``armExt32I_pure, ``armBinDirI_pure, ``armBinDirFlagsI_pure,
+  ``armExtCmpInstrI_pure, ``armLogicImmFlagsDirI_pure, ``armAddSubImmI?_pure,
+  ``armAddSubImmFlagsI?_pure, ``armLogicImmDirI_pure, ``armLoadDirI_pure,
+  ``armStoreDirI_pure, ``armLoadSextDirI_pure, ``armCcmpImm5?_pure]
+
+@[tactic pureInstrTac] public def evalPureInstrCore : Tactic := fun _ => do
+  let g :: tail ← getGoals | throwNoGoalsToBeSolved
+  let s ← saveState
+  try g.refl; setGoals tail; return catch _ => restoreState s
+  try g.assumption; setGoals tail; return catch _ => restoreState s
+  if ← tryCoreApplyAssump pureInstrCoreLemmas then return
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (mkIdent `LeanQbe.T.Arm64.pureInstrArmWidthR) #[]
+
+@[tactic pureInsRawTac] public def evalPureInsRawCore1 : Tactic := pureInsRawOf [
+  ``armMovImmI_pure, ``armMovImmScr_pure, ``armArgInIns_pure, ``armArgInIns_pure_fst,
+  ``armArgInZrIns_pure, ``armArgInZrIns_pure_fst, ``armArgInScr_pure, ``armArgInScr_pure_fst,
+  ``armBoolArgInIns_pure, ``armBoolArgInIns_pure_fst, ``armCmpImmIns?_pure]
+end
+
+public section
 
 private theorem armStoreValInScr_pure {scr : List (Reg × BitVec 64)} {t : Ty}
     {pa : PArg Reg Empty ArmCond t} {is : List Instr} {rx : XRegOrXzr}
@@ -841,8 +847,8 @@ private theorem armMulRegImmScrIns_pure (scr : List (Reg × BitVec 64)) {n : Nat
     PureIns 5 (armMulRegImmScrIns scr w d r imm).1 := by
   dsimp only [armMulRegImmScrIns]; pure_ins
 
-macro_rules
-  | `(tactic| pure_ins_raw) => `(tactic| exact armMulRegImmScrIns_pure _ _ _ _ _)
+@[local tactic pureInsRawTac] private meta def evalPureInsRawMul : Lean.Elab.Tactic.Tactic :=
+  pureInsRawOf [``armMulRegImmScrIns_pure]
 
 private theorem armBinOpScr_logicImm_pure {scr : List (Reg × BitVec 64)} {k : ArmBinK}
     {n : Nat} {tmp rx : XReg} {imm : BitVec n} {d : XReg}
@@ -1041,10 +1047,8 @@ theorem armZeroCmpIns?_pure {o n rx dst ci cl}
   all_goals try cases ‹Reg›
   all_goals pure_ins h
 
-macro_rules
-  | `(tactic| pure_ins_raw) => `(tactic| (
-      first
-      | (apply armZeroCmpIns?_pure; assumption)
-      | (apply armCopyBitsIns_pure; assumption)))
+@[tactic pureInsRawTac] public meta def evalPureInsRawCore2 : Lean.Elab.Tactic.Tactic :=
+  pureInsRawOf [``armZeroCmpIns?_pure, ``armCopyBitsIns_pure]
+end
 
 end LeanQbe.T.Arm64

@@ -33,58 +33,43 @@ meta section
 
 open Lean Meta Elab Tactic
 
+private def scalarCarriers : List Name :=
+  [``Nat, ``Int, ``Bool, ``BitVec, ``Fin, ``UInt8, ``UInt16, ``UInt32, ``UInt64, ``USize]
+
 private def isScalarCarrier (α0 : Lean.Expr) : MetaM Bool := do
-  let check (α : Lean.Expr) : Bool :=
-    let fn := α.consumeMData.getAppFn
-    fn.isConstOf ``Nat || fn.isConstOf ``Int || fn.isConstOf ``Bool ||
-    fn.isConstOf ``BitVec || fn.isConstOf ``Fin || fn.isConstOf ``UInt8 ||
-    fn.isConstOf ``UInt16 || fn.isConstOf ``UInt32 || fn.isConstOf ``UInt64 ||
-    fn.isConstOf ``USize
-  if check α0 then return true
-  return check (← whnfR α0)
+  let check (α : Lean.Expr) := scalarCarriers.any α.consumeMData.getAppFn.isConstOf
+  if check α0 then return true else return check (← whnfR α0)
 
 private partial def isScalarProp (e0 : Lean.Expr) (fuel : Nat := 24) : MetaM Bool := do
   if fuel == 0 then return false
   let check (e : Lean.Expr) : MetaM (Option Bool) := do
     let e := e.consumeMData
-    if e.isConstOf ``False || e.isConstOf ``True then return some true
-    if e.isAppOfArity ``Not 1 then
-      return some (← isScalarProp (e.getArg! 0) (fuel - 1))
+    if e.isConstOf ``False || e.isConstOf ``True ||
+        e.isAppOfArity ``Nat.lt 2 || e.isAppOfArity ``Nat.le 2 then return some true
+    if e.isAppOfArity ``Not 1 then return some (← isScalarProp (e.getArg! 0) (fuel - 1))
     if e.isAppOfArity ``And 2 || e.isAppOfArity ``Or 2 || e.isAppOfArity ``Iff 2 then
-      if !(← isScalarProp (e.getArg! 0) (fuel - 1)) then return some false
-      return some (← isScalarProp (e.getArg! 1) (fuel - 1))
-    if e.isAppOfArity ``Eq 3 || e.isAppOfArity ``Ne 3 then
+      return some ((← isScalarProp (e.getArg! 0) (fuel - 1)) &&
+        (← isScalarProp (e.getArg! 1) (fuel - 1)))
+    if e.isAppOfArity ``Eq 3 || e.isAppOfArity ``Ne 3 || e.isAppOfArity ``LT.lt 4 ||
+        e.isAppOfArity ``LE.le 4 || e.isAppOfArity ``GT.gt 4 || e.isAppOfArity ``GE.ge 4 then
       return some (← isScalarCarrier (e.getArg! 0))
-    if e.isAppOfArity ``LT.lt 4 || e.isAppOfArity ``LE.le 4 ||
-        e.isAppOfArity ``GT.gt 4 || e.isAppOfArity ``GE.ge 4 then
-      return some (← isScalarCarrier (e.getArg! 0))
-    if e.isAppOfArity ``Nat.lt 2 || e.isAppOfArity ``Nat.le 2 then
-      return some true
     if let .forallE _ dom body _ := e then
       if body.hasLooseBVars then return some false
-      if !(← isScalarProp dom (fuel - 1)) then return some false
-      return some (← isScalarProp body (fuel - 1))
+      return some ((← isScalarProp dom (fuel - 1)) && (← isScalarProp body (fuel - 1)))
     return none
   if let some res ← check e0 then return res
   let eW ← whnfR e0
-  if eW != e0 then
-    if let some res ← check eW then return res
+  if eW != e0 then if let some res ← check eW then return res
   return false
 
 private partial def collectScalarConjuncts (ty proof : Lean.Expr) (depth : Nat := 6) :
     MetaM (Array (Lean.Expr × Lean.Expr)) := do
   if depth == 0 then return #[]
-  if ← isScalarProp ty then
-    return #[(ty, proof)]
+  if ← isScalarProp ty then return #[(ty, proof)]
   let tyC := ty.consumeMData
   if tyC.isAppOfArity ``And 2 then
-    let lTy := tyC.getArg! 0
-    let rTy := tyC.getArg! 1
-    let lPf ← mkAppM ``And.left #[proof]
-    let rPf ← mkAppM ``And.right #[proof]
-    let lArr ← collectScalarConjuncts lTy lPf (depth - 1)
-    let rArr ← collectScalarConjuncts rTy rPf (depth - 1)
-    return lArr ++ rArr
+    return (← collectScalarConjuncts (tyC.getArg! 0) (← mkAppM ``And.left #[proof]) (depth - 1)) ++
+      (← collectScalarConjuncts (tyC.getArg! 1) (← mkAppM ``And.right #[proof]) (depth - 1))
   return #[]
 
 private partial def collectFVars (e : Lean.Expr) (acc : FVarIdSet) : FVarIdSet :=
@@ -193,40 +178,43 @@ public def natAndMaskSimprocImpl : Simp.Simproc := fun e => do
   let eqTy ← mkEq e rhs
   return .visit { expr := rhs, proof? := some (← mkExpectedTypeHint pf eqTy) }
 
+private def kbvFallbackConsts : List Name := [
+  ``BitVec.ushiftRight_eq', ``BitVec.shiftLeft_eq',
+  ``BitVec.toNat_ushiftRight, ``BitVec.toNat_shiftLeft, ``BitVec.toNat_and,
+  ``Nat.shiftRight_eq_div_pow, ``Nat.shiftLeft_eq,
+  ``LeanQbe.T.bv_toNat_and_two_pow_sub_one, ``Nat.and_two_pow_sub_one_eq_mod
+]
+
+private def runBitvecSimpWildcard (extraConsts : List Name := [])
+    (extraSimprocs : List Name := []) : TacticM Unit := do
+  let mut thms ← Elab.Tactic.Omega.bitvec_to_nat.getTheorems
+  for c in extraConsts do thms ← thms.addConst c
+  let mut sps : Simp.Simprocs := {}
+  if let some pExt ← Simp.getSimprocExtension? `bitvec_to_nat then sps ← pExt.getSimprocs
+  for sp in extraSimprocs do sps ← sps.add sp true
+  let ctx ← Simp.mkContext (config := { failIfUnchanged := false, implicitDefEqProofs := false })
+    (simpTheorems := #[thms])
+  try let _ ← simpLocation ctx #[sps] none .wildcard catch _ => pure ()
+
+private def tryCloseKbv (tac : TacticM Unit) : TacticM Bool := do
+  let saved ← saveState
+  try tac; if (← getUnsolvedGoals).isEmpty then return true else restoreState saved; return false
+  catch _ => restoreState saved; return false
+
 public def evalKbvOmegaImpl (maskSimproc : Name) : TacticM Unit := do
-  let g0 ← introLeadingLets (← getMainGoal)
-  let g1 ← pruneToScalarGoal g0
+  let g1 ← pruneToScalarGoal (← introLeadingLets (← getMainGoal))
   replaceMainGoal [g1]
-  let tgt ← g1.withContext (instantiateMVars (← g1.getType))
-  if isFastWnfTarget tgt then
-    let saved ← saveState
-    try
-      evalTactic (← `(tactic| wnf_omega))
-      if (← getUnsolvedGoals).isEmpty then return
-      restoreState saved
-    catch _ =>
-      restoreState saved
-  let saved2 ← saveState
-  try
-    evalTactic (← `(tactic|
-      ((try simp -implicitDefEqProofs only [bitvec_to_nat] at *); omega)))
-    if (← getUnsolvedGoals).isEmpty then return
-    restoreState saved2
-  catch _ =>
-    restoreState saved2
-  let spIdent := mkIdent maskSimproc
-  evalTactic (← `(tactic| (try dsimp only at *)))
+  if isFastWnfTarget (← g1.withContext (instantiateMVars (← g1.getType))) then
+    if ← tryCloseKbv (FC.Wnf.evalTacWnfOmega
+        (mkNode ``FC.Wnf.tacWnfOmega #[mkAtom "wnf_omega", mkNullNode])) then return
+  if ← tryCloseKbv (do
+      runBitvecSimpWildcard; if !(← getUnsolvedGoals).isEmpty then Elab.Tactic.Omega.omegaDefault)
+    then return
+  let dCtx ← Simp.mkContext (config := { failIfUnchanged := false })
+  try dsimpLocation dCtx #[] .wildcard catch _ => pure ()
   if (← getUnsolvedGoals).isEmpty then return
-  evalTactic (← `(tactic| (try simp -implicitDefEqProofs only [
-    BitVec.ushiftRight_eq', BitVec.shiftLeft_eq',
-    BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, BitVec.toNat_and,
-    Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq,
-    LeanQbe.T.bv_toNat_and_two_pow_sub_one, Nat.and_two_pow_sub_one_eq_mod,
-    $spIdent:ident, Nat.reduceMod, Nat.reducePow, bitvec_to_nat] at *)))
-  let remGoals ← getUnsolvedGoals
-  for g in remGoals do
-    setGoals [g]
-    evalTactic (← `(tactic| omega))
+  runBitvecSimpWildcard kbvFallbackConsts [maskSimproc, `Nat.reduceMod, `Nat.reducePow]
+  for g in ← getUnsolvedGoals do setGoals [g]; Elab.Tactic.Omega.omegaDefault
   setGoals []
 
 public def evalGrindKbvOmegaImpl (maskSimproc : Name) :
