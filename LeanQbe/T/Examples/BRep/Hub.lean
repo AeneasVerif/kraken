@@ -42,6 +42,12 @@ public import LeanQbe.T.Examples.BRep.Proofs.TopoNameWp
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeMath
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeWp
+public import LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples
+public import LeanQbe.T.Examples.BRep.Query.Proofs.ValidRangeBridge
+public import LeanQbe.T.Examples.BRep.Query.Ref.Demos
+public import LeanQbe.T.Examples.BRep.Query.Ref.EmitC
+public import LeanQbe.T.Examples.BRep.Query.Ref.Semantics
+public import LeanQbe.T.Examples.BRep.Query.Ref.Syntax
 public import LeanQbe.T.Examples.BRep.Ref.BivPoly
 public import LeanQbe.T.Examples.BRep.Ref.Geom
 public import LeanQbe.T.Examples.BRep.Ref.PointInFace

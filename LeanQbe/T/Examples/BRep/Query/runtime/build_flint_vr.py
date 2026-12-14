@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
+"""Build & test a symbol-isolated static archive `libflint_valid_range.a` from
+LeanQbe-verified FLINT C0 sources (`QqbarCert` + `Groebner`).
+
+Uses `ld -r` + `objcopy --keep-global-symbols` so ONLY the 4 `flint_vr_*` API
+entrypoints are globally visible — guaranteeing ZERO symbol collision with
+`BRep/runtime/brep_exact_core.c`'s own `br_*`/`bi_*` helpers!
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+
+
+def detect_repo_root() -> Path:
+    r = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=str(SCRIPT_DIR),
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode == 0 and r.stdout.strip():
+        return Path(r.stdout.strip())
+    for p in SCRIPT_DIR.parents:
+        if (p / "LeanQbe" / "T" / "Examples" / "Flint" / "Src").is_dir():
+            return p
+    return Path.cwd()
+
+EXPORTED_SYMS = [
+    "flint_vr_isolate_factors_i64",
+    "flint_vr_isolate_poly_i64",
+    "flint_vr_check_ideal_mem_i64",
+    "flint_vr_buchberger_elim_i64",
+]
+
+
+def extract_c0_str(path: Path, marker: str) -> str:
+    txt = path.read_text(encoding="utf-8")
+    idx = txt.find(marker)
+    if idx < 0:
+        raise RuntimeError(f"Marker {marker!r} not found in {path}")
+    q = txt.find('"', idx + len(marker))
+    if q < 0:
+        raise RuntimeError(f"Opening quote not found after {marker!r} in {path}")
+    i = q + 1
+    out: list[str] = []
+    while i < len(txt):
+        c = txt[i]
+        if c == "\\" and i + 1 < len(txt):
+            nxt = txt[i + 1]
+            if nxt == '"':
+                out.append('"')
+                i += 2
+                continue
+            if nxt == "\\":
+                out.append("\\")
+                i += 2
+                continue
+            if nxt == "n":
+                out.append("\n")
+                i += 2
+                continue
+        if c == '"':
+            return "".join(out)
+        out.append(c)
+        i += 1
+    raise RuntimeError(f"Unterminated string after {marker!r} in {path}")
+
+
+def extract_bn_prims(path: Path) -> str:
+    src = extract_c0_str(path, "rt_r1_c0! rtR1 ")
+    names = [
+        "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed",
+        "bn_cmp", "bn_add", "bn_add_one", "bn_sub", "bn_mul", "bn_divmod",
+    ]
+    out: list[str] = []
+    for nm in names:
+        m = re.search(rf"^(?:u64|i64|void)\s+{nm}\s*\([^)]*\)\s*\{{", src, re.M)
+        if not m:
+            raise RuntimeError(f"Function {nm} not found in {path}")
+        start = m.start()
+        depth = 0
+        j = m.end() - 1
+        while j < len(src):
+            if src[j] == "{":
+                depth += 1
+            elif src[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    out.append(src[start : j + 1])
+                    break
+            j += 1
+    return "\n\n".join(out)
+
+
+TEST_C = r"""
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdint.h>
+#include "flint_valid_range.h"
+
+/* Deliberately define colliding symbols matching brep_exact_core.h to prove ZERO linker clash! */
+int br_cmp(const void *a, const void *b) { return (a < b) ? -1 : (a > b); }
+void br_add(void *o, const void *a, const void *b) { (void)o; (void)a; (void)b; }
+void br_sub(void *o, const void *a, const void *b) { (void)o; (void)a; (void)b; }
+void br_mul(void *o, const void *a, const void *b) { (void)o; (void)a; (void)b; }
+void br_div(void *o, const void *a, const void *b) { (void)o; (void)a; (void)b; }
+int br_is_zero(const void *a) { return a == NULL; }
+
+int main(void) {
+  /* Use colliding stubs so linker retains them */
+  assert(br_cmp((const void *)1, (const void *)2) == -1);
+  assert(br_is_zero(NULL) == 1);
+  br_add(NULL, NULL, NULL);
+  br_sub(NULL, NULL, NULL);
+  br_mul(NULL, NULL, NULL);
+  br_div(NULL, NULL, NULL);
+
+  /* Test 1: Multi-factor merge + dedup + close irrational roots:
+   *   B0(p) = (p^2 - 2)           -> +-sqrt(2) ~= +-1.41421356
+   *   B1(p) = (p^2 - 3)           -> +-sqrt(3) ~= +-1.73205081
+   *   B2(p) = (2p - 3) * (p^2-2)  -> 3/2 = 1.5 AND duplicate +-sqrt(2)
+   *   B3(p) = 1000000*p - 1500001 -> 1.500001 (1e-6 close to 1.5!)
+   * Expected 6 strictly ascending roots:
+   *   -sqrt(3) < -sqrt(2) < sqrt(2) < 3/2 < 1.500001 < sqrt(3)
+   * and 7 strictly interleaving exact rational samples! */
+  const int64_t f0[] = {-2, 0, 1};
+  const int64_t f1[] = {-3, 0, 1};
+  const int64_t f2[] = {6, -4, -3, 2}; /* (2p - 3)(p^2 - 2) = 2p^3 - 3p^2 - 4p + 6 */
+  const int64_t f3[] = {-1500001, 1000000};
+  const FlintVrPolyI64 facs[4] = {
+    {f0, 2}, {f1, 2}, {f2, 3}, {f3, 1}
+  };
+  FlintVrRoot roots[16];
+  FlintVrRat samples[17];
+  FlintVrResult res = { roots, 16, 0, samples, 0 };
+  int rc = flint_vr_isolate_factors_i64(facs, 4, &res);
+  assert(rc == FLINT_VR_OK);
+  assert(res.n_roots == 6);
+  assert(res.n_samples == 7);
+
+  /* Verify duplicate root factor masks: +-sqrt(2) hit BOTH f0 (bit 0) and f2 (bit 2) => 0x5 */
+  assert(roots[0].factor_mask == (1ULL << 1)); /* -sqrt(3) */
+  assert(roots[1].factor_mask == ((1ULL << 0) | (1ULL << 2))); /* -sqrt(2) */
+  assert(roots[2].factor_mask == ((1ULL << 0) | (1ULL << 2))); /* +sqrt(2) */
+  assert(roots[3].factor_mask == (1ULL << 2) && roots[3].is_exact_rat == 1);
+  assert(roots[3].lo.exact_i64 == 1 && roots[3].lo.num == 3 && roots[3].lo.den == 2);
+  assert(roots[4].factor_mask == (1ULL << 3) && roots[4].is_exact_rat == 1);
+  assert(roots[4].lo.exact_i64 == 1 && roots[4].lo.num == 1500001 && roots[4].lo.den == 1000000);
+  assert(roots[5].factor_mask == (1ULL << 1)); /* +sqrt(3) */
+
+  /* Verify strict interleaving: samples[0] < lo_0 <= hi_0 < samples[1] < ... < samples[6] */
+  for (size_t i = 0; i < res.n_roots; i++) {
+    assert(samples[i].exact_i64 == 1);
+    assert(samples[i].approx < roots[i].lo.approx);
+    assert(roots[i].lo.approx <= roots[i].hi.approx);
+    assert(roots[i].hi.approx < samples[i + 1].approx);
+  }
+  assert(samples[res.n_roots].exact_i64 == 1);
+  printf("PASS Test 1 (multi-factor merge + dedup + 1e-6 separation): 6 roots, 7 exact samples\n");
+
+  /* Test 2: Zero-root positive polynomial p^2 + 1 -> 0 roots, 1 sample (0/1) */
+  const int64_t pos_p[] = {1, 0, 1};
+  rc = flint_vr_isolate_poly_i64(pos_p, 2, &res);
+  assert(rc == FLINT_VR_OK && res.n_roots == 0 && res.n_samples == 1);
+  assert(samples[0].exact_i64 == 1 && samples[0].num == 0 && samples[0].den == 1);
+  printf("PASS Test 2 (positive poly p^2+1): 0 roots, sample=0/1\n");
+
+  /* Test 3: Buchberger elimination for 1D tangency border polynomial:
+   * Circle x^2 + y^2 - 25 = 0 vs line x - p = 0 vs tangency Jacobian y = 0 -> B(p) = p^2 - 25! */
+  const FlintVrTerm circ_t[] = {{1,{2,0,0,0}}, {1,{0,2,0,0}}, {-25,{0,0,0,0}}};
+  const FlintVrTerm line_t[] = {{1,{1,0,0,0}}, {-1,{0,0,1,0}}};
+  const FlintVrTerm tang_t[] = {{1,{0,1,0,0}}};
+  const FlintVrMpolyI64 in_g[3] = {{circ_t, 3}, {line_t, 2}, {tang_t, 1}};
+  int64_t uni[8] = {0};
+  FlintVrGbInfo info;
+  rc = flint_vr_buchberger_elim_i64(3, in_g, 3, NULL, uni, 7, &info);
+  assert(rc == FLINT_VR_OK && info.is_unit_ideal == 0 && info.has_uni_poly == 1 && info.uni_deg == 2);
+  /* Isolate extracted B(p) = p^2 - 25 -> exact roots {-5, +5} */
+  rc = flint_vr_isolate_poly_i64(uni, info.uni_deg, &res);
+  assert(rc == FLINT_VR_OK && res.n_roots == 2);
+  assert(roots[0].lo.num == -5 && roots[0].lo.den == 1);
+  assert(roots[1].lo.num ==  5 && roots[1].lo.den == 1);
+  printf("PASS Test 3 (Buchberger lex elimination -> QqbarCert): B(p)=p^2-25 -> roots={-5,+5}\n");
+
+  /* Test 4: L3 ideal disjointness certificate via flint_vr_check_ideal_mem_i64 */
+  const FlintVrTerm s1_t[] = {{1,{2,0,0,0}}, {1,{0,2,0,0}}, {-9,{0,0,0,0}}};
+  const FlintVrTerm s2_t[] = {{1,{2,0,0,0}}, {1,{0,2,0,0}}, {-25,{0,0,0,0}}};
+  const FlintVrTerm one_t[] = {{1,{0,0,0,0}}};
+  const FlintVrTerm m1_t[] = {{-1,{0,0,0,0}}};
+  const FlintVrMpolyI64 gens4[2] = {{s1_t, 3}, {s2_t, 3}};
+  const FlintVrMpolyI64 qs4[2] = {{one_t, 1}, {m1_t, 1}};
+  const FlintVrMpolyI64 tgt4 = {one_t, 1};
+  assert(flint_vr_check_ideal_mem_i64(3, &tgt4, gens4, qs4, 2, 16) == FLINT_VR_OK);
+  assert(flint_vr_check_ideal_mem_i64(3, &tgt4, gens4, qs4, 2, 15) == FLINT_VR_REJECT);
+  printf("PASS Test 4 (L3 ideal disjointness cert + tamper reject)\n");
+
+  printf("=== ALL 4/4 FLINT_VR SYMBOL-ISOLATED TESTS PASSED (0 LINKER CLASHES) ===\n");
+  return 0;
+}
+"""
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo-root", type=Path, default=None)
+    ap.add_argument("--out-archive", type=Path, default=Path("/tmp/libflint_valid_range.a"))
+    ap.add_argument("--opt-level", default="2", choices=["0", "1", "2", "3"])
+    ap.add_argument("--san", action="store_true", help="Build and run with UBSan+ASan+LSan")
+    ap.add_argument("--test", action="store_true", help="Compile & run symbol-collision test")
+    args = ap.parse_args()
+
+    repo_root = args.repo_root if args.repo_root is not None else detect_repo_root()
+    opt_flag = f"-O{args.opt_level}"
+    flint_src = repo_root / "LeanQbe" / "T" / "Examples" / "Flint" / "Src"
+    bignum_src = repo_root / "LeanQbe" / "T" / "Std" / "BigNum" / "Src"
+    lcnf_bn = repo_root / "LeanQbe" / "T" / "LeanLCNF" / "LcnfC0BigNum.lean"
+    c0_h = repo_root / "LeanQbe" / "T" / "Frontend" / "C0"
+
+    with tempfile.TemporaryDirectory(prefix="flint_vr_") as tmp:
+        td = Path(tmp)
+        headers = [
+            ("c0_std_bignum.h", bignum_src / "BigInt.lean", 'c0_header! "c0_std_bignum.h" '),
+            ("flint_types.h", flint_src / "Header.lean", 'c0_header! "flint_types.h" '),
+            ("flint_poly_types.h", flint_src / "PolyHeader.lean",
+             'c0_header! "flint_poly_types.h" '),
+            ("flint_arb_types.h", flint_src / "ArbHeader.lean",
+             'c0_header! "flint_arb_types.h" '),
+            ("flint_qqbar_types.h", flint_src / "QqbarHeader.lean",
+             'c0_header! "flint_qqbar_types.h" '),
+        ]
+        for hname, path, marker in headers:
+            (td / hname).write_text(extract_c0_str(path, marker), encoding="utf-8")
+
+        bn_c = td / "bignum.c"
+        bn_c.write_text(
+            '#include "c0.h"\n#include "c0_std_bignum.h"\n'
+            + extract_bn_prims(lcnf_bn) + "\n"
+            + extract_c0_str(bignum_src / "BigInt.lean", "bi_c0! biCore ").replace(
+                '#include "c0_std_bignum.h"', ""
+            ) + "\n"
+            + extract_c0_str(bignum_src / "BigRat.lean", "br_c0! brCore ").replace(
+                '#include "c0_std_bignum.h"', ""
+            ) + "\n",
+            encoding="utf-8",
+        )
+
+        san_flags = [
+            "-fsanitize=undefined,address,signed-integer-overflow,shift",
+            "-fno-sanitize-recover=all",
+        ] if args.san else []
+        strict_flags = [
+            "-std=c11", opt_flag,
+            "-Wall", "-Wextra", "-Werror", "-Wpedantic", "-Wno-unused-but-set-variable",
+            *san_flags,
+            f"-I{c0_h}", f"-I{td}", f"-I{SCRIPT_DIR}",
+        ]
+
+        flint_units = [
+            ("Mag", "flint_c0! flintMag "),
+            ("Arf", "flint_c0! flintArf "),
+            ("Arb", "flint_c0! flintArb "),
+            ("Acb", "flint_c0! flintAcb "),
+            ("FmpzPoly", "flint_c0! flintFmpzPoly "),
+            ("FmpqPoly", "flint_c0! flintFmpqPoly "),
+            ("FmpqMat", "flint_c0! flintFmpqMat "),
+            ("FmpzMpoly", "flint_c0! flintFmpzMpoly "),
+            ("Groebner", "flint_c0! flintGroebner "),
+            ("Qqbar", "flint_c0! flintQqbar "),
+            ("QqbarRoots", "flint_c0! flintQqbarRoots "),
+            ("QqbarCert", "flint_c0! flintQqbarCert "),
+        ]
+        objs: list[str] = []
+        for unit, marker in flint_units:
+            cf = td / f"{unit}.c"
+            obj = td / f"{unit}.o"
+            cf.write_text(
+                '#include "c0.h"\n' + extract_c0_str(flint_src / f"{unit}.lean", marker) + "\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["gcc", *strict_flags, "-c", str(cf), "-o", str(obj)], check=True)
+            objs.append(str(obj))
+
+        bn_obj = td / "bignum.o"
+        bn_san = ["-fsanitize=undefined,address", "-fno-sanitize-recover=all"] if args.san else []
+        subprocess.run(
+            ["gcc", "-std=c11", opt_flag, *bn_san, f"-I{c0_h}", f"-I{td}",
+             "-c", str(bn_c), "-o", str(bn_obj)],
+            check=True,
+        )
+        objs.append(str(bn_obj))
+
+        vr_obj = td / "flint_valid_range.o"
+        subprocess.run(
+            ["gcc", *strict_flags, "-c", str(SCRIPT_DIR / "flint_valid_range.c"), "-o", str(vr_obj)],
+            check=True,
+        )
+        objs.append(str(vr_obj))
+
+        # Relocatable link + hide every internal symbol except flint_vr_*!
+        merged_o = td / "flint_vr_merged.o"
+        isolated_o = td / "flint_vr_isolated.o"
+        keep_file = td / "keep_syms.txt"
+        keep_file.write_text("\n".join(EXPORTED_SYMS) + "\n", encoding="utf-8")
+        subprocess.run(["ld", "-r", *objs, "-o", str(merged_o)], check=True)
+        subprocess.run(
+            ["objcopy", f"--keep-global-symbols={keep_file}", str(merged_o), str(isolated_o)],
+            check=True,
+        )
+
+        # Verify exported defined symbols are STRICTLY flint_vr_*
+        nm_out = subprocess.run(
+            ["nm", "--defined-only", "-g", str(isolated_o)],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        exported = [line.split()[-1] for line in nm_out.splitlines() if line.strip()]
+        print(f"Exported defined symbols ({len(exported)}): {exported}")
+        bad = [s for s in exported if s not in EXPORTED_SYMS and not s.startswith("__asan") and not s.startswith("__ubsan")]
+        if bad:
+            raise RuntimeError(f"Unexpected exported symbols leaked: {bad}")
+
+        if args.out_archive.exists():
+            args.out_archive.unlink()
+        subprocess.run(["ar", "rcs", str(args.out_archive), str(isolated_o)], check=True)
+        print(f"Built symbol-isolated archive: {args.out_archive}")
+
+        if args.test:
+            tf = td / "test_vr.c"
+            tf.write_text(TEST_C, encoding="utf-8")
+            texe = td / "test_vr"
+            subprocess.run(
+                ["gcc", "-std=c11", opt_flag, "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+                 *san_flags, f"-I{SCRIPT_DIR}", str(tf), str(args.out_archive), "-lm",
+                 "-o", str(texe)],
+                check=True,
+            )
+            subprocess.run([str(texe)], check=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
