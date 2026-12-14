@@ -215,3 +215,9 @@ public theorem bn_mul_sqr_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
       · exact hJ4 () m rfl
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+
+namespace LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+
+public theorem bnMulSpec_xfree : LeanQbe.T.Spec.XFree bnMulSpec := by xfree
+
+end LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum

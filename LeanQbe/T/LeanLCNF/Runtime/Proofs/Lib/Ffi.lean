@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Cells
@@ -72,6 +73,83 @@ public theorem FfiResOkCanon.wf {o : LcnfObj} {val : BitVec 64}
   refine ⟨h0, h8, by simp [hrc], by omega, by omega, by omega,
     by rw [htb]; decide, by rw [htb]; decide, by rw [htb], ?_⟩
   simp [ht, closureTag, arrayTag, sarrayTag, stringTag, mpzTag, hf, ho, hs, hcs]
+
+public theorem bv64_and_not7_toNat (x : BitVec 64) :
+    (x &&& 0xfffffffffffffff8#64).toNat = (x.toNat / 8) * 8 := by
+  have hbits : x &&& 0xfffffffffffffff8#64 = (x >>> 3) <<< 3 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
+    have hm : (0xfffffffffffffff8#64 : BitVec 64).getLsbD i = decide (3 ≤ i) := by
+      revert i; decide
+    rw [hm]
+    by_cases h3 : i < 3
+    · have hnot : ¬ (3 ≤ i) := by omega
+      simp [h3, hnot]
+    · have h3le : 3 ≤ i := by omega
+      simp [h3le, hi, h3]
+  rw [hbits, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 from rfl]
+  have hx := x.isLt
+  have hlt : x.toNat / 8 * 8 < 2 ^ 64 := by omega
+  rw [Nat.mod_eq_of_lt hlt]
+
+public theorem ffiCarveWend_props (sEnd : BitVec 64) :
+    (ffiCarveWend sEnd).toNat ≤ sEnd.toNat ∧
+    (ffiCarveWend sEnd).toNat % 8 = 0 ∧
+    sEnd.toNat - (ffiCarveWend sEnd).toNat < 8 := by
+  unfold ffiCarveWend
+  rw [bv64_and_not7_toNat]
+  omega
+
+public theorem ffiCarveWptr_props {st : RtC0State} {reqBytes : BitVec 64}
+    (hok : ffiCarveOk st reqBytes) :
+    let wend := ffiCarveWend st.hdr.s_end
+    let wcap := ffiCarveWcap reqBytes
+    let wptr := ffiCarveWptr st reqBytes
+    8 ≤ wcap ∧ wcap % 8 = 0 ∧ wcap < 2 ^ 64 ∧
+    wptr.toNat = wend.toNat - wcap ∧
+    st.hdr.s_cur.toNat ≤ wptr.toNat ∧
+    wptr ≠ 0#64 ∧ wptr.toNat % 8 = 0 ∧
+    st.hdr.s_cur + BitVec.ofNat 64 (wptr.toNat - st.hdr.s_cur.toNat) = wptr ∧
+    wptr + BitVec.ofNat 64 wcap = wend := by
+  rcases hok with ⟨hnz, hhi, hcurLe, hwcapLe⟩
+  have hreqPos : 0 < reqBytes.toNat := Nat.pos_of_ne_zero fun h0 =>
+    hnz (BitVec.eq_of_toNat_eq h0)
+  have hwcapLo : 8 ≤ ffiCarveWcap reqBytes := by unfold ffiCarveWcap align8; omega
+  have hwcapMod : ffiCarveWcap reqBytes % 8 = 0 := by unfold ffiCarveWcap align8; omega
+  have hwcapLt : ffiCarveWcap reqBytes < 2 ^ 64 := by unfold ffiCarveWcap align8; omega
+  have hwendProps := ffiCarveWend_props st.hdr.s_end
+  have hwcapLeWend : ffiCarveWcap reqBytes ≤ (ffiCarveWend st.hdr.s_end).toNat := by omega
+  have hbvLe : BitVec.ofNat 64 (ffiCarveWcap reqBytes) ≤ ffiCarveWend st.hdr.s_end := by
+    rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwcapLt]
+    exact hwcapLeWend
+  have hwptrNat : (ffiCarveWptr st reqBytes).toNat =
+      (ffiCarveWend st.hdr.s_end).toNat - ffiCarveWcap reqBytes := by
+    unfold ffiCarveWptr
+    rw [BitVec.toNat_sub_of_le hbvLe, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwcapLt]
+  have hcurLeWptr : st.hdr.s_cur.toNat ≤ (ffiCarveWptr st reqBytes).toNat := by omega
+  have hcurPos : 0 < st.hdr.s_cur.toNat := Nat.pos_of_ne_zero fun h0 =>
+    st.curNz (BitVec.eq_of_toNat_eq h0)
+  have hwptrNz : ffiCarveWptr st reqBytes ≠ 0#64 := fun h0 => by
+    have := congrArg BitVec.toNat h0
+    simp only [BitVec.toNat_ofNat, Nat.zero_mod] at this
+    omega
+  have hwptrMod : (ffiCarveWptr st reqBytes).toNat % 8 = 0 := by
+    rw [hwptrNat]; omega
+  have hadd1 : st.hdr.s_cur +
+      BitVec.ofNat 64 ((ffiCarveWptr st reqBytes).toNat - st.hdr.s_cur.toNat) =
+      ffiCarveWptr st reqBytes := by
+    apply BitVec.eq_of_toNat_eq
+    have hwlt := (ffiCarveWptr st reqBytes).isLt
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)]
+    omega
+  have hadd2 : ffiCarveWptr st reqBytes + BitVec.ofNat 64 (ffiCarveWcap reqBytes) =
+      ffiCarveWend st.hdr.s_end := by
+    unfold ffiCarveWptr
+    bv_omega
+  exact ⟨hwcapLo, hwcapMod, hwcapLt, hwptrNat, hcurLeWptr, hwptrNz, hwptrMod, hadd1, hadd2⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 

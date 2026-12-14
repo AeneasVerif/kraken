@@ -36,6 +36,27 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
+private theorem has_at {Γ : Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {f : Sym} {as bs : List Ty} {S : Spec as bs}
+    (he : ts[i]? = some ⟨f, as, bs, S, false⟩) :
+    Γ.Has f S :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? he) rfl
+
+private theorem specs_xfree : ∀ e ∈ Spec.Ffi.specs, e.spec.XFree := by
+  intro e he
+  simp only [Spec.Ffi.specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl <;> xfree
+
+private theorem has_at_xfree {Γ : Env} (h : Γ.Sat Spec.Ffi.specs) (i : Nat)
+    {e : SpecEntry} (he : Spec.Ffi.specs[i]? = some e) :
+    Γ.Has e.name e.spec :=
+  Env.Sat.has h (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
+
+private theorem allSpecs_nodup :
+    (Runtime.Spec.Ffi.allSpecs.map SpecEntry.name).Nodup :=
+  listNodup_nodup (by decide)
+
 /-- Signature list of `Spec.Ffi.specs` matches `ffiMod.fns` 1-to-1. -/
 public theorem specs_sigs :
     Spec.Ffi.specs.map SpecEntry.sig = ffiMod.fns.map Fn.sig := rfl
@@ -44,17 +65,17 @@ public theorem specs_sigs :
 public theorem cert :
     SegCert Spec.Ffi.externSpecs ffiMod.fns Spec.Ffi.specs := by
   intro Γ hExt hOwn
-  have hAlloc := Spec.Ffi.has_lcnf_alloc hExt
-  have hCopy := Spec.Ffi.has_r2_mem_copy_bytes hExt
-  have hBaLen := Spec.Ffi.has_lcnf_ffi_ba_len hOwn
-  have hMkOk := Spec.Ffi.has_lcnf_ffi_mk_ok hOwn
-  have hBaOfBytes := Spec.Ffi.has_lcnf_ffi_ba_of_bytes hOwn
-  have hBaWrapOk := Spec.Ffi.has_lcnf_ffi_ba_wrap_ok hOwn
-  have hSent := Spec.Ffi.has_lcnf_ffi_sentinel_byte_idx hOwn
-  have hNatBytesLen := Spec.Ffi.has_lcnf_ffi_nat_bytes_len hOwn
-  have hNatBytesPtr := Spec.Ffi.has_lcnf_ffi_nat_bytes_ptr hOwn
-  have hNatOfBytes := Spec.Ffi.has_lcnf_ffi_nat_of_bytes hOwn
-  have hNatWrapOk := Spec.Ffi.has_lcnf_ffi_nat_wrap_ok hOwn
+  have hAlloc := has_at hExt 0 rfl
+  have hCopy := has_at hExt 1 rfl
+  have hBaLen := has_at_xfree hOwn 4 rfl
+  have hMkOk := has_at_xfree hOwn 5 rfl
+  have hBaOfBytes := has_at_xfree hOwn 6 rfl
+  have hBaWrapOk := has_at_xfree hOwn 7 rfl
+  have hSent := has_at_xfree hOwn 8 rfl
+  have hNatBytesLen := has_at_xfree hOwn 9 rfl
+  have hNatBytesPtr := has_at_xfree hOwn 10 rfl
+  have hNatOfBytes := has_at_xfree hOwn 11 rfl
+  have hNatWrapOk := has_at_xfree hOwn 12 rfl
   exact segRow (lcnf_ffi_get_end_wp Γ) <| segRow (lcnf_ffi_carve_scratch_wp Γ) <|
     segRow (lcnf_ffi_restore_scratch_wp Γ) <| segRow (lcnf_ffi_ba_ptr_wp Γ) <|
     segRow (lcnf_ffi_ba_len_wp Γ) <| segRow (lcnf_ffi_mk_ok_wp Γ hAlloc) <|
@@ -72,15 +93,15 @@ public abbrev ffiEnv : Env := Env.ofTable Runtime.Spec.Ffi.allSpecs
 
 /-- `ffiEnv` satisfies all `17` rows of `Runtime.Spec.Ffi.allSpecs`. -/
 public theorem ffiEnv_sat_all : ffiEnv.Sat Runtime.Spec.Ffi.allSpecs :=
-  Env.Sat.ofTable_self Runtime.Spec.Ffi.allSpecs_nodup
+  Env.Sat.ofTable_self allSpecs_nodup
 
 /-- `ffiEnv` satisfies all `15` own FFI specification rows. -/
 public theorem ffiEnv_sat : ffiEnv.Sat Runtime.Spec.Ffi.specs :=
-  segEnv_sat Runtime.Spec.Ffi.allSpecs_nodup
+  segEnv_sat allSpecs_nodup
 
 /-- `ffiEnv` satisfies the `2` R0/R2 extern rows required by `ffiMod`. -/
 public theorem ffiEnv_sat_extern : ffiEnv.Sat Runtime.Spec.Ffi.externSpecs :=
-  segEnv_sat_extern Runtime.Spec.Ffi.allSpecs_nodup
+  segEnv_sat_extern allSpecs_nodup
 
 /-- Every function in `ffiMod` is well-formed (`AllFns Fn.Wf`). -/
 public theorem ffiMod_allFns_wf : AllFns Fn.Wf ffiMod.fns :=
@@ -89,7 +110,7 @@ public theorem ffiMod_allFns_wf : AllFns Fn.Wf ffiMod.fns :=
 /-- Row-by-row `TableImpl` for `ffiMod` under canonical `ffiEnv`. -/
 public theorem ffiMod_tableImpl :
     TableImpl ffiEnv ffiMod.fns Runtime.Spec.Ffi.allSpecs :=
-  segMod_tableImpl cert Runtime.Spec.Ffi.allSpecs_nodup
+  segMod_tableImpl cert allSpecs_nodup
 
 /-- Whole-module soundness proof for `ffiMod` under canonical `ffiEnv`. -/
 public theorem ffiMod_moduleOk : ModuleOk ffiEnv ffiMod :=
@@ -201,12 +222,12 @@ public theorem ffiEnv_le_rtC0WithFfiEnv :
       or_false] at he
     rcases he with h | h <;> cases h
     · have hspec : Runtime.Spec.Rt.lcnfAllocRemSpec xs m Q X :=
-        ofTable_mem_spec_of_nodup Runtime.Spec.Ffi.allSpecs_nodup
-          (List.mem_append_right _ Runtime.Spec.Ffi.mem_lcnf_alloc) hffi
+        ofTable_mem_spec_of_nodup allSpecs_nodup
+          (List.mem_append_right _ (List.mem_of_getElem? (i := 0) rfl)) hffi
       exact ⟨by decide, rtC0CoreEnv_lcnf_alloc_rem hspec⟩
     · have hspec : r2MemCopyBytesSpec xs m Q X :=
-        ofTable_mem_spec_of_nodup Runtime.Spec.Ffi.allSpecs_nodup
-          (List.mem_append_right _ Runtime.Spec.Ffi.mem_r2_mem_copy_bytes) hffi
+        ofTable_mem_spec_of_nodup allSpecs_nodup
+          (List.mem_append_right _ (List.mem_of_getElem? (i := 1) rfl)) hffi
       refine ⟨by decide, ?_⟩
       exact Runtime.Spec.Containers.has_r2_mem_copy_bytes
         rtC0CoreEnv_sat_containers _ _ _ _ hspec
@@ -271,88 +292,88 @@ private theorem ffi_sound_in_withFfi {fn : Fn} (hfn : fn ∈ ffiMod.fns)
 public theorem lcnf_ffi_get_end_sound :
     ∀ xs m Q X, ffiGetEndSpec xs m Q X → Func.wp rtC0WithFfiEnv lcnf_ffi_get_end.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_get_end (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_get_end ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 0 rfl)
 
 public theorem lcnf_ffi_carve_scratch_sound :
     ∀ xs m Q X, ffiCarveScratchSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_carve_scratch.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_carve_scratch (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_carve_scratch ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 1 rfl)
 
 public theorem lcnf_ffi_restore_scratch_sound :
     ∀ xs m Q X, ffiRestoreScratchSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_restore_scratch.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_restore_scratch (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_restore_scratch ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 2 rfl)
 
 public theorem lcnf_ffi_ba_ptr_sound :
     ∀ xs m Q X, ffiBaPtrSpec xs m Q X → Func.wp rtC0WithFfiEnv lcnf_ffi_ba_ptr.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_ba_ptr (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_ba_ptr ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 3 rfl)
 
 public theorem lcnf_ffi_ba_len_sound :
     ∀ xs m Q X, ffiBaLenSpec xs m Q X → Func.wp rtC0WithFfiEnv lcnf_ffi_ba_len.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_ba_len (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_ba_len ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 4 rfl)
 
 public theorem lcnf_ffi_mk_ok_sound :
     ∀ xs m Q X, ffiMkOkSpec xs m Q X → Func.wp rtC0WithFfiEnv lcnf_ffi_mk_ok.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_mk_ok (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_mk_ok ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 5 rfl)
 
 public theorem lcnf_ffi_ba_of_bytes_sound :
     ∀ xs m Q X, ffiBaOfBytesSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_ba_of_bytes.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_ba_of_bytes (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_ba_of_bytes ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 6 rfl)
 
 public theorem lcnf_ffi_ba_wrap_ok_sound :
     ∀ xs m Q X, ffiBaWrapOkSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_ba_wrap_ok.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_ba_wrap_ok (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_ba_wrap_ok ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 7 rfl)
 
 public theorem lcnf_ffi_sentinel_byte_idx_sound :
     ∀ xs m Q X, ffiSentinelByteIdxSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_sentinel_byte_idx.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_sentinel_byte_idx (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_sentinel_byte_idx ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 8 rfl)
 
 public theorem lcnf_ffi_nat_bytes_len_sound :
     ∀ xs m Q X, ffiNatBytesLenSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_nat_bytes_len.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_nat_bytes_len (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_nat_bytes_len ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 9 rfl)
 
 public theorem lcnf_ffi_nat_bytes_ptr_sound :
     ∀ xs m Q X, ffiNatBytesPtrSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_nat_bytes_ptr.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_nat_bytes_ptr (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_nat_bytes_ptr ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 10 rfl)
 
 public theorem lcnf_ffi_nat_of_bytes_sound :
     ∀ xs m Q X, ffiNatOfBytesSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_nat_of_bytes.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_nat_of_bytes (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_nat_of_bytes ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 11 rfl)
 
 public theorem lcnf_ffi_nat_wrap_ok_sound :
     ∀ xs m Q X, ffiNatWrapOkSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_nat_wrap_ok.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_nat_wrap_ok (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_nat_wrap_ok ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 12 rfl)
 
 public theorem lcnf_ffi_ba_to_nat_s_sound :
     ∀ xs m Q X, ffiBaToNatSSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_ba_to_nat_s.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_ba_to_nat_s (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_ba_to_nat_s ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 13 rfl)
 
 public theorem lcnf_ffi_nat_s_to_ba_sound :
     ∀ xs m Q X, ffiNatSToBaSpec xs m Q X →
       Func.wp rtC0WithFfiEnv lcnf_ffi_nat_s_to_ba.body xs m Q X :=
   @ffi_sound_in_withFfi lcnf_ffi_nat_s_to_ba (by simp [ffiMod, lcnfFfi_fns]) _
-    (has_lcnf_ffi_nat_s_to_ba ffiEnv_sat)
+    (has_at_xfree ffiEnv_sat 14 rfl)
 
 /-- Concrete `Mem 64` NV 1 (`XPost := False`): scratch carve, BA wrap, and reclaim. -/
 public theorem nv_ffi_carve_ba_reclaim :

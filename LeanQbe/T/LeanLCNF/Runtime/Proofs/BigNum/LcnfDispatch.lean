@@ -714,7 +714,7 @@ public theorem lcnf_int_op_wp (Γ : Env)
     simp only [hop, ↓reduceIte] at hOp
     refine wp_call_of_spec (Arg.var rt, Arg.var op, Arg.var a, ()) _ (hConv _ _ _ _ ?_)
     dsimp only [vals, Arg.val]; rw [hQeq]
-    exact lcnfIntConvSpec_xfree _ _ _ _ _ hOp
+    exact (by xfree : Spec.XFree lcnfIntConvSpec) _ _ _ _ _ hOp
   · sym =>
       fsteps_nogrp
       · ftactic => exact ⟨rfl, mem_of_bv 1 ‹_›⟩
@@ -733,7 +733,7 @@ public theorem lcnf_int_op_wp (Γ : Env)
             refine wp_call_of_spec (as := [i64, i64, i64, i64])
               (Arg.var rt, Arg.var op, Arg.var a, Arg.var b, ()) _ ?_
             dsimp only [vals, Arg.val]; rw [hQeq]
-            exact hAddSub _ _ _ _ (lcnfIntAddSubCmpSpec_xfree _ _ _ _ _ hOp)
+            exact hAddSub _ _ _ _ ((by xfree : Spec.XFree lcnfIntAddSubCmpSpec) _ _ _ _ _ hOp)
           · sym =>
               fsteps_nogrp
               · ftactic => exact ⟨rfl, mem_of_bv 4 ‹_›⟩
@@ -748,7 +748,8 @@ public theorem lcnf_int_op_wp (Γ : Env)
                       refine wp_call_of_spec (as := [i64, i64, i64, i64])
                         (Arg.var rt, Arg.var op, Arg.var a, Arg.var b, ()) _ ?_
                       dsimp only [vals, Arg.val]; rw [hQeq]
-                      exact hMulDiv _ _ _ _ (lcnfIntMulDivSpec_xfree _ _ _ _ _ hOp)
+                      exact hMulDiv _ _ _ _
+                        ((by xfree : Spec.XFree lcnfIntMulDivSpec) _ _ _ _ _ hOp)
                     · sym =>
                         fsteps_nogrp
                         · ftactic => exact ⟨rfl, mem_of_bv 6 ‹_›⟩

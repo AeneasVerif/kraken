@@ -4,13 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 
 /-!
 # Compatibility Weakening for `lcnf_alloc` (`Runtime.Spec.Lib.AllocCompat`)
 
-Provides the non-progress-tracking `lcnfAllocSpec` used by R0/R1 callers; the weakening lemmas
-`lcnfAllocSpec_to_rem` / `lcnfAllocSpec_le_rem` live in `Runtime.Spec.Rt`.
+Provides the non-progress-tracking `lcnfAllocSpec` used by R0/R1 callers.
 -/
 
 set_option autoImplicit false
@@ -34,8 +33,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
       p ≠ 0#64 → p.toNat % 8 = 0 →
       st'.PreservesMeta st → st'.rem ≤ st.rem →
       (rtC0Inv rt st' ⋆ region p bytes ⋆ R) m' → Q (p, ()) m'
-
-theorem lcnfAllocSpec_xfree : Spec.XFree lcnfAllocSpec := by xfree
 
 end LeanQbe.T.LeanLCNF.Runtime.Spec.Lib
 

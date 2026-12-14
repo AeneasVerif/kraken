@@ -184,11 +184,11 @@ public import LeanQbe.T.LeanLCNF.Runtime.SoftFloat.Proofs
 public import LeanQbe.T.LeanLCNF.Runtime.SoftFloat.Spec
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.AllocCompat
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.NatAllocCompat
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Sem.Closures
 public import LeanQbe.T.LeanLCNF.Sem.ClosuresAux

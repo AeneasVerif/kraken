@@ -173,8 +173,6 @@ Examples/Kissat/Spec/Search: Base=14 kissat_preprocess kissat_search kissat_simp
   kissat_solve_bytes kissat_solve_bytes_seeded
 Examples/Kissat/Spec/Tiers: Base=2
 Examples/Kissat/Spec/Watch: Base=3
-LeanLCNF/Runtime/Spec: BigNum=117 Containers=70 Ffi=60 Rt=22 Strings=71
-LeanLCNF/Runtime/Spec/Lib: AllocCompat=2 NatAllocCompat=2
 """
 
 

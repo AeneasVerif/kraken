@@ -374,7 +374,8 @@ theorem f3Delta_extsEnv_le (progEnv : Env) :
       (by decide : "lcnf_ffi_ba_len" ∉ f3KernelMod.fns.map Fn.name)
       (by decide : "lcnf_ffi_ba_len" ∈ rtWithFfiFnNames)]
     apply ffiEnv_le_rtC0WithFfiEnv
-    refine ⟨by decide, has_lcnf_ffi_ba_len ffiEnv_sat _ _ _ _ ?_⟩
+    refine ⟨by decide,
+      Env.Sat.has ffiEnv_sat (List.mem_of_getElem? (i := 4) rfl) (by xfree) _ _ _ _ ?_⟩
     refine ⟨σ.objs[idx], _, haddr, hcan, hmemObj, hm'⟩
   · rw [f3Delta_addK (matchesSym_cases hmatch)] at hcall
     have hasEq : as = [i64] := ha.symm
@@ -426,7 +427,8 @@ theorem f3Delta_extsEnv_le (progEnv : Env) :
       (by decide : "lcnf_ffi_get_end" ∉ f3KernelMod.fns.map Fn.name)
       (by decide : "lcnf_ffi_get_end" ∈ rtWithFfiFnNames)]
     apply ffiEnv_le_rtC0WithFfiEnv
-    refine ⟨by decide, has_lcnf_ffi_get_end ffiEnv_sat _ _ _ _ ?_⟩
+    refine ⟨by decide,
+      Env.Sat.has ffiEnv_sat (List.mem_of_getElem? (i := 0) rfl) (by xfree) _ _ _ _ ?_⟩
     refine ⟨σ.st, _, hmemRt, ?_⟩
     simpa [Word.i64] using hQ m hinv hmem
   · rw [f3Delta_restoreScratch (matchesSym_cases hmatch)] at hcall
@@ -464,7 +466,8 @@ theorem f3Delta_extsEnv_le (progEnv : Env) :
       (by decide : "lcnf_ffi_restore_scratch" ∉ f3KernelMod.fns.map Fn.name)
       (by decide : "lcnf_ffi_restore_scratch" ∈ rtWithFfiFnNames)]
     apply ffiEnv_le_rtC0WithFfiEnv
-    refine ⟨by decide, has_lcnf_ffi_restore_scratch ffiEnv_sat _ _ _ _ ?_⟩
+    refine ⟨by decide,
+      Env.Sat.has ffiEnv_sat (List.mem_of_getElem? (i := 2) rfl) (by xfree) _ _ _ _ ?_⟩
     refine ⟨σ.st, σ.st.hdr.s_end, σ.st.hdr.s_end, 0, 0, _,
       rfl, by simp, rfl, by simp [hsavedEq], hmemScr, ?_⟩
     intro stRestored m' hpmExcept hEnd hRem hmemRestored
