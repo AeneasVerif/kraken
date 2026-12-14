@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.BivPolySubresHelpers
 public import LeanQbe.T.Examples.BRep.Proofs.BivPolyWallWp
 public import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 public import LeanQbe.T.Examples.BRep.Proofs.CallSpecs
+public import LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath
 public import LeanQbe.T.Examples.BRep.Proofs.CertCheckV2MapsWp
 public import LeanQbe.T.Examples.BRep.Proofs.CertCheckV2Unit
 public import LeanQbe.T.Examples.BRep.Proofs.CertCheckV2Wp

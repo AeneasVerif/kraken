@@ -353,10 +353,8 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_extrude(
 
     const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
     const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid);
-    if (last_solid && !last_v) {
-        fallback_reason = "previous body solid is SolidModelOcc";
-        return nullptr;
-    }
+    /* Non-cascading fallback isolation (Fix #3): proceed to build & certify feature m_shell even when
+     * last_solid is SolidModelOcc, then commute past disjoint OCC deltas or re-ingest analytical shapes! */
 
     const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_wrkpl);
     const glm::dvec3 wu = glm::normalize(glm::rotate(wrkpl.m_normal, glm::dvec3(1, 0, 0)));
@@ -612,62 +610,8 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_extrude(
         return nullptr;
     }
 
-    auto mod = std::make_shared<SolidModelVerified>();
-    mod->m_shell = feature_sh;
-    mod->m_has_shell = true;
-    mod->m_stats.used_multiloop_extrude = used_multiloop;
-    mod->m_stats.used_shared_face_frame = frame.is_shared_face;
-
-    /* Combine with previous solid model in the same body */
-    if (!last_v) {
-        brep_common::copy_shell_identity(&mod->m_shell_acc, &mod->m_shell);
-        mod->m_has_acc = true;
-        auto tc0 = std::chrono::steady_clock::now();
-        bool topo_ok = verified_detail::verify_shell_sheets_x64(ctx, mod->m_shell_acc);
-        auto tc1 = std::chrono::steady_clock::now();
-        mod->m_stats.cert_ms = std::chrono::duration<double, std::milli>(tc1 - tc0).count();
-        mod->m_stats.x64_sheet_topo_ok = topo_ok;
-        mod->m_stats.cert_rc = topo_ok ? (int)BREP_OK : (int)BREP_ERR_CERT_FAIL;
-        if (!topo_ok) {
-            fallback_reason = "x64 sheet topology check failed";
-            return nullptr;
-        }
-    }
-    else {
-        BrepBoolWitness wit{};
-        brep_witness_init(&wit);
-        u64 op_code = verified_detail::op_to_brep(group.get_operation());
-        u64 rc = brep_boolean_exec(&ctx, &mod->m_shell_acc, &wit, &last_v->m_shell_acc, &mod->m_shell, op_code);
-        mod->m_has_acc = true;
-
-        BrepCertReport rep{};
-        auto tc0 = std::chrono::steady_clock::now();
-        u64 crc = (rc == BREP_OK)
-                          ? brep_cert_check(&ctx, &rep, &wit, &mod->m_shell_acc, &last_v->m_shell_acc, &mod->m_shell)
-                          : BREP_ERR_CERT_FAIL;
-        auto tc1 = std::chrono::steady_clock::now();
-
-        mod->m_stats.cert_ms = std::chrono::duration<double, std::milli>(tc1 - tc0).count();
-        mod->m_stats.cert_rc = (int)crc;
-        mod->m_stats.wit_kind = (int)wit.kind;
-        mod->m_stats.x64_sheet_topo_ok = (crc == BREP_OK);
-        brep_witness_free(&wit);
-
-        if (rc != BREP_OK || crc != BREP_OK || mod->m_shell_acc.n_faces == 0) {
-            fallback_reason = rep.fail_reason[0] ? rep.fail_reason : "verified boolean cert failed";
-            return nullptr;
-        }
-    }
-
-    auto t1 = std::chrono::steady_clock::now();
-    mod->m_stats.elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-    mod->finish(doc, group, ctx);
-
-    if (!mod->m_stats.x64_watertight_ok || mod->m_stats.naked_edges != 0) {
-        fallback_reason = "exported mesh watertightness check failed";
-        return nullptr;
-    }
-    return mod;
+    return verified_detail::finalize_feature_model(doc, group, group.get_operation(), feature_sh, ctx, t0,
+                                                   used_multiloop, frame.is_shared_face, fallback_reason);
 }
 
 std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_lathe(
@@ -677,10 +621,8 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_lathe(
 
     const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
     const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid);
-    if (last_solid && !last_v) {
-        fallback_reason = "previous body solid is SolidModelOcc";
-        return nullptr;
-    }
+    /* Non-cascading fallback isolation (Fix #3): proceed to build & certify feature m_shell even when
+     * last_solid is SolidModelOcc, then commute past disjoint OCC deltas or re-ingest analytical shapes! */
 
     const glm::dvec3 axis_origin = doc.get_point(group.m_origin);
     auto odir = group.get_direction(doc);
@@ -987,57 +929,8 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_lathe(
         return nullptr;
     }
 
-    auto mod = std::make_shared<SolidModelVerified>();
-    mod->m_shell = world_sh;
-    mod->m_has_shell = true;
-    mod->m_stats.used_shared_face_frame = used_shared_frame;
-
-    if (!last_v) {
-        brep_common::copy_shell_identity(&mod->m_shell_acc, &mod->m_shell);
-        mod->m_has_acc = true;
-        auto tc0 = std::chrono::steady_clock::now();
-        bool topo_ok = verified_detail::verify_shell_sheets_x64(ctx, mod->m_shell_acc);
-        auto tc1 = std::chrono::steady_clock::now();
-        mod->m_stats.cert_ms = std::chrono::duration<double, std::milli>(tc1 - tc0).count();
-        mod->m_stats.x64_sheet_topo_ok = topo_ok;
-        mod->m_stats.cert_rc = topo_ok ? (int)BREP_OK : (int)BREP_ERR_CERT_FAIL;
-        if (!topo_ok) {
-            fallback_reason = "x64 sheet topology check failed";
-            return nullptr;
-        }
-    }
-    else {
-        BrepBoolWitness wit{};
-        brep_witness_init(&wit);
-        u64 op_code = verified_detail::op_to_brep(group.get_operation());
-        u64 rc = brep_boolean_exec(&ctx, &mod->m_shell_acc, &wit, &last_v->m_shell_acc, &mod->m_shell, op_code);
-        mod->m_has_acc = true;
-        BrepCertReport rep{};
-        auto tc0 = std::chrono::steady_clock::now();
-        u64 crc = (rc == BREP_OK)
-                          ? brep_cert_check(&ctx, &rep, &wit, &mod->m_shell_acc, &last_v->m_shell_acc, &mod->m_shell)
-                          : BREP_ERR_CERT_FAIL;
-        auto tc1 = std::chrono::steady_clock::now();
-        mod->m_stats.cert_ms = std::chrono::duration<double, std::milli>(tc1 - tc0).count();
-        mod->m_stats.cert_rc = (int)crc;
-        mod->m_stats.wit_kind = (int)wit.kind;
-        mod->m_stats.x64_sheet_topo_ok = (crc == BREP_OK);
-        brep_witness_free(&wit);
-        if (rc != BREP_OK || crc != BREP_OK || mod->m_shell_acc.n_faces == 0) {
-            fallback_reason = rep.fail_reason[0] ? rep.fail_reason : "verified lathe boolean failed";
-            return nullptr;
-        }
-    }
-
-    auto t1 = std::chrono::steady_clock::now();
-    mod->m_stats.elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-    mod->finish(doc, group, ctx);
-
-    if (!mod->m_stats.x64_watertight_ok || mod->m_stats.naked_edges != 0) {
-        fallback_reason = "lathe mesh watertightness check failed";
-        return nullptr;
-    }
-    return mod;
+    return verified_detail::finalize_feature_model(doc, group, group.get_operation(), world_sh, ctx, t0, false,
+                                                   used_shared_frame, fallback_reason);
 }
 
 std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_boolean(
@@ -1047,6 +940,41 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_boolean(
     if (!arg.m_has_acc || !tool.m_has_acc) {
         fallback_reason = "missing verified shell";
         return nullptr;
+    }
+
+    /* Audit & propagate any deferred OCCT ops fail-closed (INTERSECTION or any overlap falls back cleanly to OCC) */
+    std::vector<DeferredOccOp> propagated_deferred;
+    if (!arg.m_deferred_occ_ops.empty() || !tool.m_deferred_occ_ops.empty()) {
+        if (!verified_detail::is_commutable_op(group.m_operation)) {
+            fallback_reason = "boolean INTERSECTION with deferred OCCT ops";
+            return nullptr;
+        }
+        if (group.m_operation == IGroupSolidModel::Operation::DIFFERENCE && !tool.m_deferred_occ_ops.empty()) {
+            fallback_reason = "boolean DIFFERENCE tool carries deferred OCCT ops";
+            return nullptr;
+        }
+        for (const auto &da : arg.m_deferred_occ_ops) {
+            if (!verified_detail::is_commutable_op(da.op) || da.shape.IsNull()
+                || !shell_occ_bbox_disjoint(tool.m_shell_acc, da.shape, 1e-4)) {
+                fallback_reason = "boolean tool overlaps argument deferred OCCT op";
+                return nullptr;
+            }
+            for (const auto &dt : tool.m_deferred_occ_ops) {
+                if (dt.shape.IsNull() || !occ_shapes_bbox_disjoint(da.shape, dt.shape, 1e-4)) {
+                    fallback_reason = "boolean argument and tool deferred OCCT ops overlap";
+                    return nullptr;
+                }
+            }
+            propagated_deferred.push_back(da);
+        }
+        for (const auto &dt : tool.m_deferred_occ_ops) {
+            if (!verified_detail::is_commutable_op(dt.op) || dt.shape.IsNull()
+                || !shell_occ_bbox_disjoint(arg.m_shell_acc, dt.shape, 1e-4)) {
+                fallback_reason = "boolean argument overlaps tool deferred OCCT op";
+                return nullptr;
+            }
+            propagated_deferred.push_back(dt);
+        }
     }
 
     BrepCtx ctx{};
@@ -1082,11 +1010,22 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_boolean(
         return nullptr;
     }
 
-    brep_common::copy_shell_identity(&mod->m_shell, &mod->m_shell_acc);
-    mod->m_has_shell = true;
+    if (propagated_deferred.empty()) {
+        brep_common::copy_shell_identity(&mod->m_shell, &mod->m_shell_acc);
+        mod->m_has_shell = true;
+    }
+    else {
+        mod->m_deferred_occ_ops = std::move(propagated_deferred);
+        mod->m_stats.isolated_from_occ = true;
+        mod->m_stats.commuted_occ_count = (uint32_t)mod->m_deferred_occ_ops.size();
+    }
 
     mod->finish(doc, group, ctx);
-    if (!mod->m_stats.x64_watertight_ok || mod->m_stats.naked_edges != 0) {
+    if (!mod->m_stats.deferred_replay_ok) {
+        fallback_reason = "boolean deferred OCCT replay failed";
+        return nullptr;
+    }
+    if (!mod->m_stats.x64_watertight_ok || (mod->m_deferred_occ_ops.empty() && mod->m_stats.naked_edges != 0)) {
         fallback_reason = "boolean mesh watertightness check failed";
         return nullptr;
     }
@@ -1297,6 +1236,8 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::create_revolve_torus(
 std::shared_ptr<SolidModelVerified> SolidModelVerified::create_boolean(
         IGroupSolidModel::Operation op, const SolidModelVerified &arg, const SolidModelVerified &tool, BrepCtx &ctx)
 {
+    if (!arg.m_deferred_occ_ops.empty() || !tool.m_deferred_occ_ops.empty())
+        return nullptr;
     auto mod = std::make_shared<SolidModelVerified>();
     BrepBoolWitness wit{};
     brep_witness_init(&wit);

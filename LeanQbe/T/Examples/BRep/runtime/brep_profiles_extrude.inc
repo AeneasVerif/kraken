@@ -74,6 +74,294 @@ void brep_prof_seg_set_arc_rat(BrepProfSeg2D *seg,
     seg->face_entity = face_entity;
 }
 
+/* Exact bounded continued-fraction rational approximant: returns best rational p/q
+ * with 1 <= q <= max_den without ever falling through to 53-bit IEEE-754 dyadic blowup! */
+static void prof_snap_cf_bounded(BrepBigRat *r, double d, i64 max_den) {
+    if (!isfinite(d) || fabs(d) <= 1e-15) {
+        br_set_i64(r, 0, 1);
+        return;
+    }
+    double ad = fabs(d);
+    bool neg = (d < 0.0);
+    i64 md = (max_den > 0) ? max_den : 1LL;
+    i64 p0 = 0, q0 = 1, p1 = 1, q1 = 0;
+    double x = ad;
+    i64 best_p = 0, best_q = 1;
+    double best_err = ad;
+    for (int iter = 0; iter < 64; iter++) {
+        double fl = floor(x);
+        if (fl > 4.5e18) break;
+        i64 a = (i64)fl;
+        __int128 p2_128 = (__int128)a * (__int128)p1 + (__int128)p0;
+        __int128 q2_128 = (__int128)a * (__int128)q1 + (__int128)q0;
+        if (q2_128 > (__int128)md || p2_128 > (__int128)4500000000000000000LL) {
+            if (q1 > 0 && q0 <= md) {
+                i64 a_max = (md - q0) / q1;
+                if (a_max > 0) {
+                    __int128 ps = (__int128)a_max * (__int128)p1 + (__int128)p0;
+                    __int128 qs = (__int128)a_max * (__int128)q1 + (__int128)q0;
+                    if (qs <= (__int128)md && ps <= (__int128)4500000000000000000LL) {
+                        double err = fabs(ad - (double)ps / (double)qs);
+                        if (err < best_err) { best_err = err; best_p = (i64)ps; best_q = (i64)qs; }
+                    }
+                }
+            }
+            break;
+        }
+        i64 p2 = (i64)p2_128, q2 = (i64)q2_128;
+        double err = fabs(ad - (double)p2 / (double)q2);
+        if (err < best_err) { best_err = err; best_p = p2; best_q = q2; }
+        if (best_err <= 1e-13) break;
+        p0 = p1; q0 = q1; p1 = p2; q1 = q2;
+        double rem = x - fl;
+        if (rem <= 1e-15) break;
+        x = 1.0 / rem;
+    }
+    br_set_i64(r, neg ? -best_p : best_p, best_q);
+}
+
+/* Exact pole-free Cayley / rational stereographic unit vector snap:
+ * Maps nonzero 2D direction (dx, dy) to an exact rational point (c, s) in Q^2
+ * satisfying c^2 + s^2 === 1 identically, with half-angle tangent |t| <= 1
+ * (reflecting across the origin when dx < 0 to avoid the 180-deg pole!).
+ * Cap md_t <= 2048 keeps 1 + t^2 <= 2*2048^2 = 8.39e6 so quadratic SSI polynomials
+ * stay strictly below 2^53 double-precision cancellation thresholds! */
+static bool prof_cayley_unit_vec_f64(BrepBigRat *cos_out, BrepBigRat *sin_out,
+                                     double dx, double dy, i64 max_den_t, double tol) {
+    double r = hypot(dx, dy);
+    if (!isfinite(r) || r <= 1e-15) return false;
+    double eps = (tol > 0.0) ? tol : 1e-9;
+
+    /* Exact cardinal-axis fast path (0, 90, 180, 270 deg) */
+    if (fabs(dy) <= eps * r) {
+        br_set_i64(cos_out, (dx >= 0.0) ? 1 : -1, 1);
+        br_set_i64(sin_out, 0, 1);
+        return true;
+    }
+    if (fabs(dx) <= eps * r) {
+        br_set_i64(cos_out, 0, 1);
+        br_set_i64(sin_out, (dy >= 0.0) ? 1 : -1, 1);
+        return true;
+    }
+
+    i64 md_t = (max_den_t > 0 && max_den_t < 2048LL) ? max_den_t : 2048LL;
+    bool flip = (dx < 0.0);
+    double ax = flip ? -dx : dx;
+    double ay = flip ? -dy : dy;
+    /* ax >= 0 => half-angle tangent t = ay / (r + ax) lies strictly in [-1, 1]! */
+    double tf = ay / (r + ax);
+
+    BrepBigRat tq, t2, one, two, num_c, num_s, den;
+    br_init(&tq); br_init(&t2); br_init(&one); br_init(&two);
+    br_init(&num_c); br_init(&num_s); br_init(&den);
+    br_set_i64(&one, 1, 1);
+    br_set_i64(&two, 2, 1);
+    prof_snap_cf_bounded(&tq, tf, md_t);
+
+    br_mul(&t2, &tq, &tq);
+    br_add(&den, &one, &t2);
+    br_sub(&num_c, &one, &t2);
+    br_mul(&num_s, &two, &tq);
+    br_div(cos_out, &num_c, &den);
+    br_div(sin_out, &num_s, &den);
+    if (flip) {
+        prof_br_neg(cos_out, cos_out);
+        prof_br_neg(sin_out, sin_out);
+    }
+
+    br_clear(&tq); br_clear(&t2); br_clear(&one); br_clear(&two);
+    br_clear(&num_c); br_clear(&num_s); br_clear(&den);
+    return true;
+}
+
+static i64 prof_safe_radius_max_den(double r_approx, i64 max_den) {
+    i64 cap = (max_den > 0 && max_den < 100000LL) ? max_den : 100000LL;
+    if (r_approx > 1.0) {
+        double lim = 2000000000.0 / (r_approx + 1.0);
+        if (lim < (double)cap) cap = (i64)lim;
+    }
+    if (cap < 1LL) cap = 1LL;
+    return cap;
+}
+
+bool brep_prof_snap_arc_cayley_f64(BrepProfSeg2D *seg,
+                                   double u0, double v0,
+                                   double u1, double v1,
+                                   double cu, double cv,
+                                   bool ccw, u64 face_entity,
+                                   i64 max_den, double tol) {
+    if (!seg || !isfinite(u0) || !isfinite(v0) || !isfinite(u1) || !isfinite(v1) ||
+        !isfinite(cu) || !isfinite(cv)) {
+        return false;
+    }
+    double r0 = hypot(u0 - cu, v0 - cv);
+    double r1 = hypot(u1 - cu, v1 - cv);
+    double r_avg = 0.5 * (r0 + r1);
+    if (!isfinite(r_avg) || r_avg <= 1e-12) return false;
+    if (hypot(u1 - u0, v1 - v0) <= 1e-12 * fmax(1.0, r_avg)) return false;
+
+    double eps = (tol > 0.0) ? tol : 1e-9;
+    if (fabs(r0 - r1) > eps * fmax(1.0, r_avg)) return false;
+
+    i64 md_c = (max_den > 0 && max_den < 100000LL) ? max_den : 100000LL;
+    i64 md_r = prof_safe_radius_max_den(r_avg, max_den);
+    i64 md_t = (max_den > 0 && max_den < 2048LL) ? max_den : 2048LL;
+
+    BrepBigRat cu_q, cv_q, u0_q, v0_q, u1_q, v1_q, r_rat, c0, s0, c1, s1, tmp;
+    br_init(&cu_q); br_init(&cv_q); br_init(&u0_q); br_init(&v0_q); br_init(&u1_q); br_init(&v1_q);
+    br_init(&r_rat); br_init(&c0); br_init(&s0); br_init(&c1); br_init(&s1); br_init(&tmp);
+
+    br_snap_from_double(&cu_q, cu, md_c, eps);
+    br_snap_from_double(&cv_q, cv, md_c, eps);
+    br_snap_from_double(&r_rat, r_avg, md_r, eps);
+
+    bool ok = (prof_br_sgn(&r_rat) > 0) &&
+              prof_cayley_unit_vec_f64(&c0, &s0, u0 - cu, v0 - cv, md_t, eps) &&
+              prof_cayley_unit_vec_f64(&c1, &s1, u1 - cu, v1 - cv, md_t, eps);
+    if (ok && br_cmp(&c0, &c1) == 0 && br_cmp(&s0, &s1) == 0) {
+        ok = false; /* reject collapsed snapped arc */
+    }
+    if (ok) {
+        br_mul(&tmp, &r_rat, &c0); br_add(&u0_q, &cu_q, &tmp);
+        br_mul(&tmp, &r_rat, &s0); br_add(&v0_q, &cv_q, &tmp);
+        br_mul(&tmp, &r_rat, &c1); br_add(&u1_q, &cu_q, &tmp);
+        br_mul(&tmp, &r_rat, &s1); br_add(&v1_q, &cv_q, &tmp);
+        if (br_cmp(&u0_q, &u1_q) == 0 && br_cmp(&v0_q, &v1_q) == 0) {
+            ok = false;
+        }
+    }
+    if (ok) {
+        double d0 = hypot(br_to_double(&u0_q) - u0, br_to_double(&v0_q) - v0);
+        double d1 = hypot(br_to_double(&u1_q) - u1, br_to_double(&v1_q) - v1);
+        double dc = hypot(br_to_double(&cu_q) - cu, br_to_double(&cv_q) - cv);
+        double snap_tol = fmax(eps, 6e-4) * fmax(1.0, r_avg);
+        if (!isfinite(d0) || !isfinite(d1) || !isfinite(dc) ||
+            d0 > snap_tol || d1 > snap_tol || dc > snap_tol) {
+            ok = false;
+        }
+    }
+    if (ok) {
+        seg->kind = BREP_PROF_SEG_ARC;
+        seg->ccw = ccw;
+        seg->face_entity = face_entity;
+        br_copy(&seg->cu, &cu_q); br_copy(&seg->cv, &cv_q);
+        br_copy(&seg->u0, &u0_q); br_copy(&seg->v0, &v0_q);
+        br_copy(&seg->u1, &u1_q); br_copy(&seg->v1, &v1_q);
+    }
+
+    br_clear(&cu_q); br_clear(&cv_q); br_clear(&u0_q); br_clear(&v0_q); br_clear(&u1_q); br_clear(&v1_q);
+    br_clear(&r_rat); br_clear(&c0); br_clear(&s0); br_clear(&c1); br_clear(&s1); br_clear(&tmp);
+    return ok;
+}
+
+bool brep_prof_snap_arc_anchored_start_f64(BrepProfSeg2D *seg,
+                                           const BrepBigRat *u0_exact,
+                                           const BrepBigRat *v0_exact,
+                                           double u1, double v1,
+                                           double cu, double cv,
+                                           bool ccw, u64 face_entity,
+                                           i64 max_den, double tol) {
+    if (!seg || !u0_exact || !v0_exact ||
+        !isfinite(u1) || !isfinite(v1) || !isfinite(cu) || !isfinite(cv)) {
+        return false;
+    }
+    double u0_d = br_to_double(u0_exact);
+    double v0_d = br_to_double(v0_exact);
+    if (!isfinite(u0_d) || !isfinite(v0_d)) return false;
+    double r0 = hypot(u0_d - cu, v0_d - cv);
+    double r1 = hypot(u1 - cu, v1 - cv);
+    double r_avg = 0.5 * (r0 + r1);
+    if (!isfinite(r_avg) || r_avg <= 1e-12) return false;
+    if (hypot(u1 - u0_d, v1 - v0_d) <= 1e-12 * fmax(1.0, r_avg)) return false;
+
+    double eps = (tol > 0.0) ? tol : 1e-9;
+    if (fabs(r0 - r1) > eps * fmax(1.0, r_avg)) return false;
+
+    i64 md_r = prof_safe_radius_max_den(r_avg, max_den);
+    i64 md_t = (max_den > 0 && max_den < 2048LL) ? max_den : 2048LL;
+
+    BrepBigRat cu_q, cv_q, u1_q, v1_q, r_rat, e0x, e0y, e1x, e1y, sx, sy, tmp;
+    br_init(&cu_q); br_init(&cv_q); br_init(&u1_q); br_init(&v1_q);
+    br_init(&r_rat); br_init(&e0x); br_init(&e0y); br_init(&e1x); br_init(&e1y);
+    br_init(&sx); br_init(&sy); br_init(&tmp);
+    br_snap_from_double(&r_rat, r_avg, md_r, eps);
+
+    /* Direction from P0 toward C: C = P0 + R*e0 => |P0 - C|^2 === R^2 identically! */
+    bool ok = (prof_br_sgn(&r_rat) > 0) &&
+              prof_cayley_unit_vec_f64(&e0x, &e0y, cu - u0_d, cv - v0_d, md_t, eps);
+    if (ok) {
+        br_mul(&tmp, &r_rat, &e0x); br_add(&cu_q, u0_exact, &tmp);
+        br_mul(&tmp, &r_rat, &e0y); br_add(&cv_q, v0_exact, &tmp);
+        double cu_snapped = br_to_double(&cu_q);
+        double cv_snapped = br_to_double(&cv_q);
+        ok = prof_cayley_unit_vec_f64(&e1x, &e1y, u1 - cu_snapped, v1 - cv_snapped, md_t, eps);
+    }
+    if (ok) {
+        /* Reject collapsed arc P1 == P0 <=> e0 + e1 == (0, 0)! */
+        br_add(&sx, &e0x, &e1x);
+        br_add(&sy, &e0y, &e1y);
+        if (br_is_zero(&sx) && br_is_zero(&sy)) {
+            ok = false;
+        }
+    }
+    if (ok) {
+        br_mul(&tmp, &r_rat, &e1x); br_add(&u1_q, &cu_q, &tmp);
+        br_mul(&tmp, &r_rat, &e1y); br_add(&v1_q, &cv_q, &tmp);
+        if (br_cmp(&u1_q, u0_exact) == 0 && br_cmp(&v1_q, v0_exact) == 0) {
+            ok = false;
+        }
+    }
+    if (ok) {
+        double d1 = hypot(br_to_double(&u1_q) - u1, br_to_double(&v1_q) - v1);
+        double dc = hypot(br_to_double(&cu_q) - cu, br_to_double(&cv_q) - cv);
+        double snap_tol = fmax(eps, 6e-4) * fmax(1.0, r_avg);
+        if (!isfinite(d1) || !isfinite(dc) || d1 > snap_tol || dc > snap_tol) {
+            ok = false;
+        }
+    }
+    if (ok) {
+        seg->kind = BREP_PROF_SEG_ARC;
+        seg->ccw = ccw;
+        seg->face_entity = face_entity;
+        br_copy(&seg->u0, u0_exact);
+        br_copy(&seg->v0, v0_exact);
+        br_copy(&seg->cu, &cu_q);
+        br_copy(&seg->cv, &cv_q);
+        br_copy(&seg->u1, &u1_q);
+        br_copy(&seg->v1, &v1_q);
+    }
+
+    br_clear(&cu_q); br_clear(&cv_q); br_clear(&u1_q); br_clear(&v1_q);
+    br_clear(&r_rat); br_clear(&e0x); br_clear(&e0y); br_clear(&e1x); br_clear(&e1y);
+    br_clear(&sx); br_clear(&sy); br_clear(&tmp);
+    return ok;
+}
+
+bool brep_prof_sew_loop_segments(BrepProfSeg2D *segs, u32 n_segs) {
+    if (!segs || n_segs == 0u) return false;
+    for (u32 i = 0; i < n_segs; i++) {
+        if (segs[i].kind != BREP_PROF_SEG_ARC) continue;
+        u32 prev = (i + n_segs - 1u) % n_segs;
+        u32 next = (i + 1u) % n_segs;
+        if (segs[prev].kind == BREP_PROF_SEG_LINE) {
+            br_copy(&segs[prev].u1, &segs[i].u0);
+            br_copy(&segs[prev].v1, &segs[i].v0);
+        }
+        if (segs[next].kind == BREP_PROF_SEG_LINE) {
+            br_copy(&segs[next].u0, &segs[i].u1);
+            br_copy(&segs[next].v0, &segs[i].v1);
+        }
+    }
+    for (u32 i = 0; i < n_segs; i++) {
+        u32 next = (i + 1u) % n_segs;
+        if (br_cmp(&segs[i].u1, &segs[next].u0) != 0 ||
+            br_cmp(&segs[i].v1, &segs[next].v0) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool brep_prof_snap_arc_f64(BrepProfSeg2D *seg,
                             double u0, double v0,
                             double u1, double v1,
@@ -84,59 +372,65 @@ bool brep_prof_snap_arc_f64(BrepProfSeg2D *seg,
         !isfinite(cu) || !isfinite(cv)) {
         return false;
     }
+    double r0 = hypot(u0 - cu, v0 - cv);
+    double r1 = hypot(u1 - cu, v1 - cv);
+    double r_avg = 0.5 * (r0 + r1);
+    if (!isfinite(r_avg) || r_avg <= 1e-12) return false;
+    if (hypot(u1 - u0, v1 - v0) <= 1e-12 * fmax(1.0, r_avg)) return false;
+
     i64 md = (max_den > 0) ? max_den : 1000000LL;
     double t = (tol > 0.0) ? tol : 1e-9;
+    if (fabs(r0 - r1) > t * fmax(1.0, r_avg)) return false;
 
-    seg->kind = BREP_PROF_SEG_ARC;
-    br_snap_from_double(&seg->u0, u0, md, t);
-    br_snap_from_double(&seg->v0, v0, md, t);
-    br_snap_from_double(&seg->u1, u1, md, t);
-    br_snap_from_double(&seg->v1, v1, md, t);
-    br_snap_from_double(&seg->cu, cu, md, t);
-    br_snap_from_double(&seg->cv, cv, md, t);
-    seg->ccw = ccw;
-    seg->face_entity = face_entity;
+    BrepBigRat u0_q, v0_q, u1_q, v1_q, cu_q, cv_q;
+    br_init(&u0_q); br_init(&v0_q); br_init(&u1_q); br_init(&v1_q); br_init(&cu_q); br_init(&cv_q);
+    br_snap_from_double(&u0_q, u0, md, t);
+    br_snap_from_double(&v0_q, v0, md, t);
+    br_snap_from_double(&u1_q, u1, md, t);
+    br_snap_from_double(&v1_q, v1, md, t);
+    br_snap_from_double(&cu_q, cu, md, t);
+    br_snap_from_double(&cv_q, cv, md, t);
 
     /* Check exact equidistance |P0 - C|^2 == |P1 - C|^2 */
     BrepBigRat dx0, dy0, dx1, dy1, r0sq, r1sq, t1, t2;
     br_init(&dx0); br_init(&dy0); br_init(&dx1); br_init(&dy1);
     br_init(&r0sq); br_init(&r1sq); br_init(&t1); br_init(&t2);
-    br_sub(&dx0, &seg->u0, &seg->cu); br_sub(&dy0, &seg->v0, &seg->cv);
-    br_sub(&dx1, &seg->u1, &seg->cu); br_sub(&dy1, &seg->v1, &seg->cv);
+    br_sub(&dx0, &u0_q, &cu_q); br_sub(&dy0, &v0_q, &cv_q);
+    br_sub(&dx1, &u1_q, &cu_q); br_sub(&dy1, &v1_q, &cv_q);
     br_mul(&t1, &dx0, &dx0); br_mul(&t2, &dy0, &dy0); br_add(&r0sq, &t1, &t2);
     br_mul(&t1, &dx1, &dx1); br_mul(&t2, &dy1, &dy1); br_add(&r1sq, &t1, &t2);
 
-    bool ok = true;
-    if (br_cmp(&r0sq, &r1sq) != 0) {
+    bool ok = !(br_cmp(&u0_q, &u1_q) == 0 && br_cmp(&v0_q, &v1_q) == 0);
+    if (ok && br_cmp(&r0sq, &r1sq) != 0) {
         /* Project C onto exact rational perpendicular bisector of P0 and P1!
-         * Keeps P0 and P1 untouched so adjacent loop segments remain bit-identically closed. */
+         * Keeps P0 and P1 untouched when this already yields a pure-Q radius (sf_d == 1). */
         BrepBigRat du, dv, len2, mu, mv, half, nx, ny, cmx, cmy, dot, alpha, cnew_u, cnew_v;
         br_init(&du); br_init(&dv); br_init(&len2); br_init(&mu); br_init(&mv);
         br_init(&half); br_init(&nx); br_init(&ny); br_init(&cmx); br_init(&cmy);
         br_init(&dot); br_init(&alpha); br_init(&cnew_u); br_init(&cnew_v);
         br_set_i64(&half, 1, 2);
 
-        br_sub(&du, &seg->u1, &seg->u0);
-        br_sub(&dv, &seg->v1, &seg->v0);
+        br_sub(&du, &u1_q, &u0_q);
+        br_sub(&dv, &v1_q, &v0_q);
         br_mul(&t1, &du, &du); br_mul(&t2, &dv, &dv); br_add(&len2, &t1, &t2);
         if (prof_br_sgn(&len2) <= 0) {
             ok = false;
         } else {
-            br_add(&mu, &seg->u0, &seg->u1); br_mul(&mu, &mu, &half);
-            br_add(&mv, &seg->v0, &seg->v1); br_mul(&mv, &mv, &half);
+            br_add(&mu, &u0_q, &u1_q); br_mul(&mu, &mu, &half);
+            br_add(&mv, &v0_q, &v1_q); br_mul(&mv, &mv, &half);
             prof_br_neg(&nx, &dv);
             br_copy(&ny, &du);
-            br_sub(&cmx, &seg->cu, &mu);
-            br_sub(&cmy, &seg->cv, &mv);
+            br_sub(&cmx, &cu_q, &mu);
+            br_sub(&cmy, &cv_q, &mv);
             br_mul(&t1, &cmx, &nx); br_mul(&t2, &cmy, &ny); br_add(&dot, &t1, &t2);
             br_div(&alpha, &dot, &len2);
             br_mul(&t1, &alpha, &nx); br_add(&cnew_u, &mu, &t1);
             br_mul(&t2, &alpha, &ny); br_add(&cnew_v, &mv, &t2);
 
-            br_copy(&seg->cu, &cnew_u);
-            br_copy(&seg->cv, &cnew_v);
+            br_copy(&cu_q, &cnew_u);
+            br_copy(&cv_q, &cnew_v);
 
-            br_sub(&dx0, &seg->u0, &seg->cu); br_sub(&dy0, &seg->v0, &seg->cv);
+            br_sub(&dx0, &u0_q, &cu_q); br_sub(&dy0, &v0_q, &cv_q);
             br_mul(&t1, &dx0, &dx0); br_mul(&t2, &dy0, &dy0); br_add(&r0sq, &t1, &t2);
         }
         br_clear(&du); br_clear(&dv); br_clear(&len2); br_clear(&mu); br_clear(&mv);
@@ -144,11 +438,42 @@ bool brep_prof_snap_arc_f64(BrepProfSeg2D *seg,
         br_clear(&dot); br_clear(&alpha); br_clear(&cnew_u); br_clear(&cnew_v);
     }
 
-    if (ok && prof_br_sgn(&r0sq) <= 0) ok = false;
+    /* Verify whether r0sq decomposes cleanly into pure Q (sf_d == 1) without >64-bit blowup.
+     * For arbitrary non-90-deg circular arcs (30, 37, 45, 60, 120 deg), independent snapping
+     * makes r0sq non-square or >64-bit -> switch cleanly to Cayley stereographic arc snapping! */
+    bool pure_q_ok = false;
+    if (ok && prof_br_sgn(&r0sq) > 0) {
+        double d0 = hypot(br_to_double(&u0_q) - u0, br_to_double(&v0_q) - v0);
+        double d1 = hypot(br_to_double(&u1_q) - u1, br_to_double(&v1_q) - v1);
+        double dc = hypot(br_to_double(&cu_q) - cu, br_to_double(&cv_q) - cv);
+        double snap_tol = fmax(t, 6e-4) * fmax(1.0, r_avg);
+        if (isfinite(d0) && isfinite(d1) && isfinite(dc) &&
+            d0 <= snap_tol && d1 <= snap_tol && dc <= snap_tol) {
+            BrepBigRat coeff;
+            u64 sf_d = 0ULL;
+            br_init(&coeff);
+            if (prof_rat_sqrt_decompose(&r0sq, &coeff, &sf_d) && sf_d == 1ULL) {
+                pure_q_ok = true;
+            }
+            br_clear(&coeff);
+        }
+    }
 
+    if (pure_q_ok) {
+        seg->kind = BREP_PROF_SEG_ARC;
+        seg->ccw = ccw;
+        seg->face_entity = face_entity;
+        br_copy(&seg->u0, &u0_q); br_copy(&seg->v0, &v0_q);
+        br_copy(&seg->u1, &u1_q); br_copy(&seg->v1, &v1_q);
+        br_copy(&seg->cu, &cu_q); br_copy(&seg->cv, &cv_q);
+    }
+
+    br_clear(&u0_q); br_clear(&v0_q); br_clear(&u1_q); br_clear(&v1_q); br_clear(&cu_q); br_clear(&cv_q);
     br_clear(&dx0); br_clear(&dy0); br_clear(&dx1); br_clear(&dy1);
     br_clear(&r0sq); br_clear(&r1sq); br_clear(&t1); br_clear(&t2);
-    return ok;
+
+    if (pure_q_ok) return true;
+    return brep_prof_snap_arc_cayley_f64(seg, u0, v0, u1, v1, cu, cv, ccw, face_entity, md, t);
 }
 
 void brep_prof_loop_init(BrepProfLoop2D *loop, BrepProfLoopKind kind, bool is_hole) {
@@ -316,6 +641,10 @@ static u64 prof_normalize_loops(const BrepProfLoop2D *in_loops, u32 n_loops,
                     }
                 } else {
                     has_curved = true;
+                    if (br_cmp(&s0->u0, &s0->u1) == 0 && br_cmp(&s0->v0, &s0->v1) == 0) {
+                        rc = BREP_ERR_DEGENERATE;
+                        break;
+                    }
                     br_sub(&dx0, &s0->u0, &s0->cu); br_sub(&dy0, &s0->v0, &s0->cv);
                     br_sub(&dx1, &s0->u1, &s0->cu); br_sub(&dy1, &s0->v1, &s0->cv);
                     br_mul(&t1, &dx0, &dx0); br_mul(&t2, &dy0, &dy0); br_add(&r0sq, &t1, &t2);

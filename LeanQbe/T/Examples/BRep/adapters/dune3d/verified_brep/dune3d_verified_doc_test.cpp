@@ -29,9 +29,13 @@
  *  11. Native `GroupMirrorVertical`/`Horizontal` (`det = -1`, `m_include_source = false` & flush `true`, A/B vs OCCT!)
  *  12. Native Arbitrary-n `GroupPolarArray` (`BREP_NF_PRIMITIVE` deg=4/6: n=5 pentagonal bolt circle,
  *      n=7 overlapping 7-spoke hub certified UNION, n=9 nonagonal array — A/B vs OCCT + AP214 STEP!)
+ *  13. Live Non-Cascading Fallback Isolation (Tier 1/2/3), ResolvedPredecessor Rule-of-Five,
+ *      INTERSECTION fail-closed, conservative curved-surface AABB overlap, hardened Tier 3
+ *      re-ingestion (convexity/cap-normal/single-solid), and wrap-around [ARC0, LINE1, ARC2] Cayley loops!
  */
 #include "document/document.hpp"
 #include "document/entity/entity_arc2d.hpp"
+#include "document/entity/entity_bezier2d.hpp"
 #include "document/entity/entity_circle2d.hpp"
 #include "document/entity/entity_line2d.hpp"
 #include "document/entity/entity_workplane.hpp"
@@ -50,6 +54,7 @@
 #include "document/solid_model/solid_model_occ.hpp"
 #include "document/solid_model/verified_brep/brep_adapter_common.hpp"
 #include "document/solid_model/verified_brep/solid_model_verified.hpp"
+#include "document/solid_model/verified_brep/solid_model_verified_internal.hpp"
 #include "logger/logger.hpp"
 #include "nlohmann/json.hpp"
 #include "preferences/preferences.hpp"
@@ -57,11 +62,19 @@
 #include "util/util.hpp"
 #include <glibmm.h>
 
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
 #include <STEPControl_Reader.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS_Compound.hxx>
+#include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
 #include <glm/gtc/quaternion.hpp>
 
 #include <chrono>
@@ -74,6 +87,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -139,6 +153,18 @@ void add_arc(Document &doc, const UUID &group_uu, const UUID &wrkpl_uu, glm::dve
     a.m_from = from;
     a.m_to = to;
     a.m_center = center;
+}
+
+void add_bezier(Document &doc, const UUID &group_uu, const UUID &wrkpl_uu, glm::dvec2 p1, glm::dvec2 p2, glm::dvec2 c1,
+                glm::dvec2 c2)
+{
+    auto &b = doc.add_entity<EntityBezier2D>(UUID::random());
+    b.m_group = group_uu;
+    b.m_wrkpl = wrkpl_uu;
+    b.m_p1 = p1;
+    b.m_p2 = p2;
+    b.m_c1 = c1;
+    b.m_c2 = c2;
 }
 
 double compute_faces_signed_volume(const face::Faces &faces)
@@ -1616,6 +1642,8 @@ int main(int argc, char **argv)
                   "Test12d OCCT interop bridge valid (BRepCheck OK)");
         }
     }
+
+#include "dune3d_verified_doc_test_isolation.inc"
 
     std::cout << "\n=== TOTAL LIVE VERIFIED x86-64 CALLS: " << SolidModelVerified::total_verified_x64_calls()
               << " ===\n";

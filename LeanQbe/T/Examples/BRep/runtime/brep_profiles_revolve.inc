@@ -87,6 +87,57 @@ bool brep_revolve_angle_from_deg(BrepRevolveAngle *ang, double deg,
     return true;
 }
 
+bool brep_revolve_angle_cayley_from_deg(BrepRevolveAngle *ang, double deg,
+                                        i64 max_den, double tol) {
+    if (!ang || !isfinite(deg) || deg <= 1e-12) return false;
+    if (deg >= 360.0 - 1e-9) {
+        ang->kind = BREP_REVOLVE_FULL_360;
+        ang->deg_mul_15 = 24;
+        ang->q_quads = 0u;
+        br_set_i64(&ang->t_rem, 0, 1);
+        return true;
+    }
+    u32 q = (u32)(deg / 90.0);
+    if (q > 3u) q = 3u;
+    double rem_deg = deg - 90.0 * (double)q;
+    if (rem_deg < 1e-12) {
+        if (q == 0u) return false;
+        ang->kind = BREP_REVOLVE_CAYLEY_Q;
+        ang->deg_mul_15 = 0;
+        ang->q_quads = q;
+        br_set_i64(&ang->t_rem, 0, 1);
+        return true;
+    }
+    const double pi = 3.14159265358979323846;
+    double t_f = tan(0.5 * rem_deg * pi / 180.0);
+    i64 md = (max_den > 0 && max_den < 16384LL) ? max_den : 16384LL;
+    double snap_tol = (tol > 0.0) ? tol : 1e-9;
+    br_snap_from_double(&ang->t_rem, t_f, md, snap_tol);
+
+    BrepBigRat zero, one;
+    br_init(&zero); br_init(&one);
+    br_set_i64(&zero, 0, 1); br_set_i64(&one, 1, 1);
+    if (br_cmp(&ang->t_rem, &zero) < 0) br_set_i64(&ang->t_rem, 0, 1);
+    if (br_cmp(&ang->t_rem, &one) >= 0) {
+        q++;
+        br_set_i64(&ang->t_rem, 0, 1);
+    }
+    br_clear(&zero); br_clear(&one);
+
+    if (q >= 4u) {
+        ang->kind = BREP_REVOLVE_FULL_360;
+        ang->deg_mul_15 = 24;
+        ang->q_quads = 0u;
+        br_set_i64(&ang->t_rem, 0, 1);
+        return true;
+    }
+    if (q == 0u && br_is_zero(&ang->t_rem)) return false;
+    ang->kind = BREP_REVOLVE_CAYLEY_Q;
+    ang->deg_mul_15 = 0;
+    ang->q_quads = q;
+    return true;
+}
+
 /* ============================================================================
  * Internal Sweep Quadrants & Horizontal Disk / Annulus / Sector Builder
  * ============================================================================ */

@@ -110,6 +110,17 @@ if command -v freecadcmd >/dev/null 2>&1; then
   freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" "$BUILD_DIR/minkowski_step/manifest.json"
 fi
 
+echo "=== 4c2. Running 4-part 3D-printed assembly benchmark (40 features, live verified x86-64) ==="
+mkdir -p "$BUILD_DIR/assembly4_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/brep_4part_assembly_test.c" "$BUILD_DIR/brep_profiles.o" "$BUILD_DIR/brep_minkowski.o" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" \
+  -o "$BUILD_DIR/brep_4part_assembly_test" -lm
+"$BUILD_DIR/brep_4part_assembly_test" --step-dir "$BUILD_DIR/assembly4_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" "$BUILD_DIR/assembly4_step/manifest.json"
+fi
+
 echo "=== 4d. Running standalone SolveSpace R05-R08 + R03 torture suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/solvespace" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" r05_r08_test
 "$BUILD_DIR/solvespace_r05_r08_test" --step-dir "$BUILD_DIR/r05_r08_step"

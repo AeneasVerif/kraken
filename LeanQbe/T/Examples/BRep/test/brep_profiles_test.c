@@ -1814,6 +1814,82 @@ static void test_polar_array(BrepCtx *ctx, const char *out_dir) {
         nf_clear_field(&nf2);
     }
 
+    /* T7.8 [P1-1]: Cayley rational arc snap fail-closed hardening (collapsed, radial mismatch, drift, non-mutation) */
+    {
+        BrepProfSeg2D seg;
+        brep_prof_seg_init(&seg);
+        brep_prof_seg_set_arc_i64(&seg, 1, 2, 3, 4, 7, 9, true, 777ULL);
+
+        /* 1. Collapsed arc (P0 == P1) rejected in both direct and Cayley snappers, leaving seg unmutated */
+        bool c1 = brep_prof_snap_arc_f64(&seg, 5.0, 0.0, 5.0, 0.0, 0.0, 0.0, true, 1ULL, 1000000LL, 1e-9);
+        bool c2 = brep_prof_snap_arc_cayley_f64(&seg, 5.0, 0.0, 5.0, 0.0, 0.0, 0.0, true, 1ULL, 1000000LL, 1e-9);
+
+        /* 2. Collapsed arc after snapping (micro-angle 1e-8 rad at md=8192 collapses c0==c1, s0==s1) */
+        bool c3 = brep_prof_snap_arc_cayley_f64(&seg, 10.0, 0.0, 10.0 * cos(1e-8), 10.0 * sin(1e-8),
+                                                0.0, 0.0, true, 1ULL, 1000000LL, 1e-9);
+
+        /* 3. Radial mismatch |r0 - r1| > tol * max(1, r) rejected cleanly without mutating seg->cu/cv */
+        bool r1 = brep_prof_snap_arc_cayley_f64(&seg, 5.0, 0.0, 0.0, 5.2, 0.0, 0.0, true, 1ULL, 1000000LL, 1e-6);
+        bool r2 = brep_prof_snap_arc_f64(&seg, 5.0, 0.0, 0.0, 5.2, 0.0, 0.0, true, 1ULL, 1000000LL, 1e-6);
+
+        /* 4. Post-snap drift exceeding snap_tol (tiny max_den=2 on 37-deg arc) rejected cleanly without mutating seg */
+        double a37 = 37.0 * 3.14159265358979323846 / 180.0;
+        bool d1 = brep_prof_snap_arc_cayley_f64(&seg, 10.0, 0.0, 10.0 * cos(a37), 10.0 * sin(a37),
+                                                0.0, 0.0, true, 1ULL, 2LL, 1e-9);
+
+        /* 5. Anchored-start collapsed arc (e0 + e1 == 0 / P1 == P0) & radial mismatch rejected cleanly */
+        BrepBigRat u0a, v0a;
+        br_init(&u0a); br_init(&v0a);
+        br_set_i64(&u0a, 5, 1); br_set_i64(&v0a, 0, 1);
+        bool a_col = brep_prof_snap_arc_anchored_start_f64(&seg, &u0a, &v0a, 5.0, 0.0, 0.0, 0.0,
+                                                           true, 1ULL, 1000000LL, 1e-9);
+        bool a_rad = brep_prof_snap_arc_anchored_start_f64(&seg, &u0a, &v0a, 0.0, 5.5, 0.0, 0.0,
+                                                           true, 1ULL, 1000000LL, 1e-6);
+        br_clear(&u0a); br_clear(&v0a);
+
+        /* Verify seg sentinel values remained 100% unmutated across ALL failed calls! */
+        BrepBigRat s7, s9;
+        br_init(&s7); br_init(&s9);
+        br_set_i64(&s7, 7, 1); br_set_i64(&s9, 9, 1);
+        bool unmutated = (br_cmp(&seg.cu, &s7) == 0 && br_cmp(&seg.cv, &s9) == 0 && seg.face_entity == 777ULL);
+        br_clear(&s7); br_clear(&s9);
+
+        /* 6. Direct collapsed arc (u0==u1, v0==v1) rejected inside prof_normalize_loops (BREP_ERR_DEGENERATE) */
+        BrepProfSeg2D bad_arc;
+        brep_prof_seg_init(&bad_arc);
+        brep_prof_seg_set_arc_i64(&bad_arc, 5, 0, 5, 0, 0, 0, true, 1ULL);
+        BrepProfLoop2D bad_lp;
+        brep_prof_loop_init(&bad_lp, BREP_PROF_LOOP_SEGMENTS, false);
+        bad_lp.n_segs = 1u; bad_lp.segs = &bad_arc;
+        BrepBigRat o[3], uv[3], vv[3], nv[3], tb[3], tt[3];
+        for (int c = 0; c < 3; c++) {
+            br_init(&o[c]); br_init(&uv[c]); br_init(&vv[c]); br_init(&nv[c]); br_init(&tb[c]); br_init(&tt[c]);
+        }
+        br_set_i64(&uv[0], 1, 1); br_set_i64(&vv[1], 1, 1); br_set_i64(&nv[2], 1, 1); br_set_i64(&tt[2], 5, 1);
+        BrepShell bad_sh; memset(&bad_sh, 0, sizeof(bad_sh));
+        u64 norm_rc = brep_make_extrude_profile_rat(&bad_sh, o, uv, vv, nv, tb, tt, &bad_lp, 1u, 1ULL, 2ULL, 0, 1);
+        brep_shell_free(&bad_sh);
+        for (int c = 0; c < 3; c++) {
+            br_clear(&o[c]); br_clear(&uv[c]); br_clear(&vv[c]); br_clear(&nv[c]); br_clear(&tb[c]); br_clear(&tt[c]);
+        }
+        brep_prof_loop_clear(&bad_lp);
+        brep_prof_seg_clear(&bad_arc);
+
+        /* 7. Positive high-precision Cayley snap at md_t=2048 (37 deg, R=10 -> pure Q, drift < 5e-4!) */
+        bool ok_pos = brep_prof_snap_arc_cayley_f64(&seg, 10.0, 0.0, 10.0 * cos(a37), 10.0 * sin(a37),
+                                                    0.0, 0.0, true, 888ULL, 1000000LL, 1e-9);
+        double pos_drift = hypot(br_to_double(&seg.u1) - 10.0 * cos(a37), br_to_double(&seg.v1) - 10.0 * sin(a37));
+        brep_prof_seg_clear(&seg);
+
+        bool ok = (!c1 && !c2 && !c3 && !r1 && !r2 && !d1 && !a_col && !a_rad && unmutated &&
+                   norm_rc == BREP_ERR_DEGENERATE && ok_pos && pos_drift < 5e-4);
+        char det[160];
+        snprintf(det, sizeof(det), "col=%d/%d/%d rad=%d/%d dr=%d anc=%d/%d unmut=%d norm=%llu pos=%d(%.2e)",
+                 (int)c1, (int)c2, (int)c3, (int)r1, (int)r2, (int)d1, (int)a_col, (int)a_rad,
+                 (int)unmutated, (unsigned long long)norm_rc, (int)ok_pos, pos_drift);
+        record_result("T7.8 [P1-1] Cayley arc snap negative guards & md_t=2048 accuracy", ok, det);
+    }
+
     for (int c = 0; c < 3; c++) { br_clear(&ax_o[c]); br_clear(&ax_z[c]); }
 }
 
