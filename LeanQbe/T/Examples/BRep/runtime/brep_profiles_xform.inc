@@ -365,13 +365,26 @@ static void prof_ra_mirror_1_minus(BrepRealAlg *dst, const BrepNumField *nf, con
 /* Transform BrepRealAlg under u' = (1 - u) / (1 + u) */
 static void prof_ra_mirror_mobius(BrepRealAlg *dst, const BrepNumField *nf, const BrepRealAlg *src) {
     dst->is_nf = src->is_nf;
-    prof_nfe_mobius(&dst->val, nf, &src->val);
+    if (src->is_nf) {
+        prof_nfe_mobius(&dst->val, nf, &src->val);
+        br_set_i64(&dst->lo, 0, 1);
+        br_set_i64(&dst->hi, 0, 1);
+        dst->sgn_lo = 0;
+        dst->sgn_hi = 0;
+        if (dst->poly) {
+            prof_p1_clear(dst->poly);
+            free(dst->poly);
+            dst->poly = NULL;
+        }
+        return;
+    }
+    nfe_set_i64(&dst->val, nf->deg, 0, 1);
     prof_br_mobius(&dst->lo, &src->hi);
     prof_br_mobius(&dst->hi, &src->lo);
     dst->sgn_lo = src->sgn_hi;
     dst->sgn_hi = src->sgn_lo;
 
-    if (!src->is_nf && src->poly) {
+    if (src->poly) {
         if (!dst->poly) {
             dst->poly = (BrepPoly1 *)prof_xcalloc(1, sizeof(BrepPoly1));
             prof_p1_init(dst->poly);
@@ -644,6 +657,21 @@ u64 brep_make_mirror_plane_nf(BrepCtx *ctx,
                                 }
                             }
                             prof_p2_clear(&lin);
+                        } else if (se->curve_g) {
+                            /* Preserve & transform exact implicit equation (e.g. irrational latitude P(v)=0
+                             * or meridian P(u)=0 on CONE/SPHERE/TORUS!) so downstream uv_arrange_face
+                             * retains the exact trim curve after Mirror(det=-1)! */
+                            de->curve_g = (BrepPoly2 *)prof_xcalloc(1, sizeof(BrepPoly2));
+                            prof_p2_mirror_u_mobius(de->curve_g, nf, se->curve_g);
+                        } else if (horiz && !de->v0.is_nf && de->v0.poly &&
+                                   de->v0.poly->deg >= 1 && de->v0.poly->deg <= BREP_POLY2_MAX_V) {
+                            de->curve_g = (BrepPoly2 *)prof_xcalloc(1, sizeof(BrepPoly2));
+                            prof_p2_init(de->curve_g);
+                            prof_p2_ensure(de->curve_g, 0, de->v0.poly->deg, d);
+                            for (i32 pk = 0; pk <= de->v0.poly->deg; pk++) {
+                                nfe_copy(&de->curve_g->c[0][pk], &de->v0.poly->c[pk]);
+                            }
+                            prof_p2_norm(de->curve_g);
                         }
                     } else if (se->kind == BREP_UV_SEG_ALG) {
                         if (se->curve_g) {
