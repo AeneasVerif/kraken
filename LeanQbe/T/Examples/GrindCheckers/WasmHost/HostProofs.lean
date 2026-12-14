@@ -752,42 +752,20 @@ private theorem grind_wasm_host_stores
       cell64 (memBase + 16384#64) vLen ⋆ R_rest) m := by
     dsimp only [R_rest, R_tail, R_outer, R_pab] at hm_wasm ⊢
     framecalc using hm_wasm
-  have ha0 : workPtr + 0#64 * 8#64 = workPtr := by simp
-  have ha1 : workPtr + 1#64 * 8#64 = workPtr + 8#64 := by simp
-  have ha2 : workPtr + 2#64 * 8#64 = workPtr + 16#64 := by simp
-  have hmb : workPtr + 32#64 = memBase := rfl
-  have ha3 : memBase + 1016#64 + 0#64 * 8#64 = memBase + 1016#64 := by simp
-  have ha4 : memBase + 16384#64 + 0#64 * 8#64 = memBase + 16384#64 := by simp
-  obtain ⟨hok0, hm0⟩ := store_cell64 memBase
-    (by framecalc using hm_cells : (cell64 workPtr v0 ⋆ _) m)
-  obtain ⟨hok1, hm1⟩ := store_cell64 wasmCapBv
-    (by framecalc using hm0 : (cell64 (workPtr + 8#64) v1 ⋆ _)
-      (storeMem m i64 workPtr memBase))
-  obtain ⟨hok2, hm2⟩ := store_cell64 wasmCapBv
-    (by framecalc using hm1 : (cell64 (workPtr + 16#64) v2 ⋆ _)
-      (storeMem (storeMem m i64 workPtr memBase) i64 (workPtr + 8#64) wasmCapBv))
-  obtain ⟨hok3, hm3⟩ := store_cell64 0#64
-    (by framecalc using hm2 : (cell64 (memBase + 1016#64) vInit ⋆ _)
-      (storeMem (storeMem (storeMem m i64 workPtr memBase) i64
-        (workPtr + 8#64) wasmCapBv) i64 (workPtr + 16#64) wasmCapBv))
-  obtain ⟨hok4, hm4⟩ := store_cell64 probLen
-    (by framecalc using hm3 : (cell64 (memBase + 16384#64) vLen ⋆ _)
-      (storeMem (storeMem (storeMem (storeMem m i64 workPtr memBase) i64
-        (workPtr + 8#64) wasmCapBv) i64 (workPtr + 16#64) wasmCapBv) i64
-        (memBase + 1016#64) 0#64))
-  t_wp_unfold
-  rw [hmb, ha0, ha1, ha2, ha3, ha4]
-  refine ⟨hok0, hok1, hok2, hok3, hok4, ?_⟩
-  intro Jloop hJloop
-  refine grind_wasm_host_copy_loop Γ Q X probPtr probLen workPtr
-    memBase wasmCapBv pb R_tail Jloop _ hJloop hplen hplt hwm_split ?_
-    pb.length 0#64 _ (by simp)
-    (by dsimp only [R_rest, R_tail] at hm4 ⊢; framecalc using hm4)
-  intro ml hInv
-  exact grind_wasm_host_else Γ PostProp Q X hGuest hChecker
-    probPtr probLen auxPtr workPtr memBase availBv wasmCapBv
-    certOffBv maxCertBv fuel pb ab wChk wb R ml
-    hplen hplt hwlt hwl131 rfl havail hwcLe hwcCap hcoLt hwChkLen hInv hQ
+  sym =>
+    fsteps_nogrp
+    tactic =>
+      rename_i m4 _ _ _ _ hm4
+      intro Jloop hJloop
+      refine grind_wasm_host_copy_loop Γ Q X probPtr probLen workPtr
+        memBase wasmCapBv pb R_tail Jloop _ hJloop hplen hplt hwm_split ?_
+        pb.length 0#64 _ (by simp)
+        (by dsimp only [R_rest, R_tail] at hm4 ⊢; framecalc using hm4)
+      intro ml hInv
+      exact grind_wasm_host_else Γ PostProp Q X hGuest hChecker
+        probPtr probLen auxPtr workPtr memBase availBv wasmCapBv
+        certOffBv maxCertBv fuel pb ab wChk wb R ml
+        hplen hplt hwlt hwl131 rfl havail hwcLe hwcCap hcoLt hwChkLen hInv hQ
 
 /-- **One-time polymorphic FrameCalc WP soundness theorem** for `grind_wasm_solve_and_check_bytes`
 (`<= std3`, `0` sorry): works for ANY `PostProp : List UInt8 → Prop`, ANY `wasmI32x3GuestSpec`
@@ -804,78 +782,77 @@ public theorem grind_wasm_host_wp (Γ : Env) (PostProp : List UInt8 → Prop)
   unfold Func.wp grind_wasm_solve_and_check_bytes_body
   have hRet0 : Q (0#64, ()) m :=
     hQ 0#64 wb m rfl hm (fun h => absurd h (by decide))
-  t_wp_unfold
-  refine ⟨fun _ => hRet0, fun hpl_le => ?_⟩
-  have hwl131 : 131104 ≤ wb.length := by
-    simp only [BitVec.ult, decide_eq_false_iff_not] at hpl_le
-    wnf_omega
-  let availBv : BitVec 64 := workLen - 32#64
-  have h32 : (32#64 : BitVec 64).toNat = 32 := rfl
-  have havail : availBv.toNat = wb.length - 32 := by
-    dsimp only [availBv]
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hwlen, h32]; omega)), hwlen, h32]
-  let rawCapBv : BitVec 64 := (availBv - (availBv >>> 2#64)) &&& 0xFFFFFFFFFFFF0000#64
-  have hrawLe : rawCapBv.toNat ≤ wb.length - 32 := havail ▸ bv64_raw_cap_le availBv
-  fjoin_same (fun (wasmCapBv, ()) =>
-    wasmCapBv.toNat ≤ wb.length - 32 ∧ wasmCapBv.toNat ≤ 0x40000000)
-  · rename_i Jcap hwcLe hwcCap
-    t_wp_unfold
-    refine ⟨fun _ => hRet0, fun hco_lt => ⟨fun _ => hRet0, fun hmc_ge =>
-      ⟨fun _ => hRet0, fun hc_co => ⟨fun _ => hRet0, fun _ => ?_⟩⟩⟩⟩
-    have hwc131 : 131072 ≤ wasmCapBv.toNat := by
-      simp only [BitVec.ult, decide_eq_false_iff_not] at hco_lt
-      wnf_omega
-    have hplCap : pb.length ≤ wasmCapBv.toNat - 16512 := by
-      simp only [BitVec.ult, decide_eq_false_iff_not] at hmc_ge
-      wnf_omega
-    let probEndBv : BitVec 64 := 16392#64 + probLen
-    have hprobEnd : probEndBv.toNat = 16392 + pb.length := by
-      dsimp only [probEndBv]
-      rw [BitVec.toNat_add, show (16392#64 : BitVec 64).toNat = 16392 from rfl, hplen,
-        Nat.mod_eq_of_lt (by omega)]
-    let certOffBv : BitVec 64 := (probEndBv + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64
-    have hcertOff : certOffBv.toNat = align8 (16392 + pb.length) := by
-      have hnot7 : (0xFFFFFFFFFFFFFFF8#64 : BitVec 64) = ~~~7#64 := by decide
-      dsimp only [certOffBv]
-      rw [hnot7, bv64_align8_toNat _ (by rw [hprobEnd]; unfold align8; omega), hprobEnd]
-    have hcoLt : certOffBv.toNat < wasmCapBv.toNat := by
-      simp only [BitVec.ule, decide_eq_false_iff_not] at hc_co
-      dsimp only [certOffBv, probEndBv]
-      wnf_omega
-    let remWasmBv : BitVec 64 := wasmCapBv - certOffBv
-    have hremWasm : remWasmBv.toNat = wasmCapBv.toNat - certOffBv.toNat := by
-      dsimp only [remWasmBv]; rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega))]
-    let maxCertBv : BitVec 64 := (remWasmBv >>> 2#64) &&& 0xFFFFFFFFFFFFFFF8#64
-    have hmaxCertLe : maxCertBv.toNat ≤ wasmCapBv.toNat - certOffBv.toNat :=
-      hremWasm ▸ bv64_shr2_and_not7_le remWasmBv
-    fjoin_same
-    · rename_i Js fuel
-      exact grind_wasm_host_stores Γ PostProp Q X hGuest hChecker
-        probPtr probLen auxPtr workPtr availBv wasmCapBv certOffBv maxCertBv fuel
-        pb ab wb R m hm hplen hplt hwlt hwl131 havail hwcLe hwcCap hwc131 hplCap
-        hcoLt hQ
-    · sym => fsteps_nogrp
-  · have hraw_eq : rawCapBv.toNat =
-        workLen.toNat - 32 - (workLen.toNat - 32) / 4 &&& 18446744073709486080 := by
-      dsimp only [rawCapBv, availBv]
-      have hw32 : (workLen - 32#64).toNat = workLen.toNat - 32 := by wnf_omega
-      have hsh : ((workLen - 32#64) >>> 2#64).toNat = (workLen.toNat - 32) / 4 := by
-        rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-          show (2#64 : BitVec 64).toNat = 2 from rfl, hw32]
-      have hle : (workLen.toNat - 32) / 4 ≤ workLen.toNat - 32 := Nat.div_le_self _ _
-      rw [BitVec.toNat_and,
-        BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hw32, hsh]; exact hle)), hw32, hsh]
-      rfl
-    sym =>
-      fsteps_nogrp
-      · tactic =>
-          rename_i hc
-          rw [← hraw_eq] at hc
-          exact ⟨le_trans (le_of_lt hc) hrawLe, by decide⟩
-      · tactic =>
-          rename_i hc
-          rw [← hraw_eq] at hc
-          exact ⟨hrawLe, show rawCapBv.toNat ≤ 1073741824 from hc⟩
+  sym =>
+    fsteps_nogrp
+    · tactic => exact hRet0
+    · tactic =>
+        have hwl131 : 131104 ≤ wb.length := by wnf_omega
+        let availBv : BitVec 64 := workLen - 32#64
+        have h32 : (32#64 : BitVec 64).toNat = 32 := rfl
+        have havail : availBv.toNat = wb.length - 32 := by
+          dsimp only [availBv]
+          rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hwlen, h32]; omega)), hwlen, h32]
+        let rawCapBv : BitVec 64 := (availBv - (availBv >>> 2#64)) &&& 0xFFFFFFFFFFFF0000#64
+        have hrawLe : rawCapBv.toNat ≤ wb.length - 32 := havail ▸ bv64_raw_cap_le availBv
+        fjoin_same (fun (wasmCapBv, ()) =>
+          wasmCapBv.toNat ≤ wb.length - 32 ∧ wasmCapBv.toNat ≤ 0x40000000)
+        · rename_i Jcap hwcLe hwcCap
+          sym =>
+            fsteps_nogrp
+            · tactic => exact hRet0
+            · tactic => exact hRet0
+            · tactic => exact hRet0
+            · tactic => exact hRet0
+            · tactic =>
+                have hwc131 : 131072 ≤ wasmCapBv.toNat := by wnf_omega
+                have hplCap : pb.length ≤ wasmCapBv.toNat - 16512 := by wnf_omega
+                let probEndBv : BitVec 64 := 16392#64 + probLen
+                have hprobEnd : probEndBv.toNat = 16392 + pb.length := by
+                  dsimp only [probEndBv]
+                  rw [BitVec.toNat_add, show (16392#64 : BitVec 64).toNat = 16392 from rfl, hplen,
+                    Nat.mod_eq_of_lt (by omega)]
+                let certOffBv : BitVec 64 := (probEndBv + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64
+                have hcertOff : certOffBv.toNat = align8 (16392 + pb.length) := by
+                  have hnot7 : (0xFFFFFFFFFFFFFFF8#64 : BitVec 64) = ~~~7#64 := by decide
+                  dsimp only [certOffBv]
+                  rw [hnot7, bv64_align8_toNat _ (by rw [hprobEnd]; unfold align8; omega), hprobEnd]
+                have hcoLt : certOffBv.toNat < wasmCapBv.toNat := by
+                  dsimp only [certOffBv, probEndBv]
+                  wnf_omega
+                let remWasmBv : BitVec 64 := wasmCapBv - certOffBv
+                have hremWasm : remWasmBv.toNat = wasmCapBv.toNat - certOffBv.toNat := by
+                  dsimp only [remWasmBv]; rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega))]
+                let maxCertBv : BitVec 64 := (remWasmBv >>> 2#64) &&& 0xFFFFFFFFFFFFFFF8#64
+                have hmaxCertLe : maxCertBv.toNat ≤ wasmCapBv.toNat - certOffBv.toNat :=
+                  hremWasm ▸ bv64_shr2_and_not7_le remWasmBv
+                fjoin_same
+                · rename_i Js fuel
+                  exact grind_wasm_host_stores Γ PostProp Q X hGuest hChecker
+                    probPtr probLen auxPtr workPtr availBv wasmCapBv certOffBv maxCertBv fuel
+                    pb ab wb R m hm hplen hplt hwlt hwl131 havail hwcLe hwcCap hwc131 hplCap
+                    hcoLt hQ
+                · sym => fsteps_nogrp
+        · have hraw_eq : rawCapBv.toNat =
+              workLen.toNat - 32 - (workLen.toNat - 32) / 4 &&& 18446744073709486080 := by
+            dsimp only [rawCapBv, availBv]
+            have hw32 : (workLen - 32#64).toNat = workLen.toNat - 32 := by wnf_omega
+            have hsh : ((workLen - 32#64) >>> 2#64).toNat = (workLen.toNat - 32) / 4 := by
+              rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+                show (2#64 : BitVec 64).toNat = 2 from rfl, hw32]
+            have hle : (workLen.toNat - 32) / 4 ≤ workLen.toNat - 32 := Nat.div_le_self _ _
+            rw [BitVec.toNat_and,
+              BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hw32, hsh]; exact hle)), hw32, hsh]
+            rfl
+          sym =>
+            fsteps_nogrp
+            · tactic =>
+                rename_i hc
+                rw [← hraw_eq] at hc
+                exact ⟨le_trans (le_of_lt hc) hrawLe, by decide⟩
+            · tactic =>
+                rename_i hc
+                rw [← hraw_eq] at hc
+                exact ⟨hrawLe, show rawCapBv.toNat ≤ 1073741824 from hc⟩
 
 /-! ## 4. `ModuleOk` for `mkGrindWasmHostMod` -/
 

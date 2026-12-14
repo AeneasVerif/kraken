@@ -6,6 +6,8 @@ public import LeanQbe.T.Logic.Bytes
 import Kraken.Mem
 import LeanQbe.T.AbiLemmas
 import LeanQbe.T.ZeroPeelLemmas1
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import Kraken.Mem
 
 /-!
@@ -925,7 +927,6 @@ public theorem frameSpec_spec : FrameSpec mach frameIsa Cond.reads framePreds wh
   toFramePreds := framePreds
   spec := frameSpec_spec
 
-open ProofUtil in
 theorem storeWords_region (ws : List (BitVec 64)) :
     ∀ (a : BitVec 64) (m : Mem 64) (G : Mem 64 → Prop), 8 * ws.length ≤ 2 ^ 64 →
       (region a (8 * ws.length) ⋆ G) m → (array64 a ws ⋆ G) (storeWords memOps m a ws) := by
@@ -939,15 +940,12 @@ theorem storeWords_region (ws : List (BitVec 64)) :
     have e : 8 * (w :: ws).length = 8 + 8 * ws.length := by simp; omega
     rw [e, region_split (by omega), sep_assoc] at h
     have h2 := store_region8 w h
-    have h3 : (region (a + BitVec.ofNat 64 8) (8 * ws.length) ⋆ (cell64 a w ⋆ G))
-        (storeMem m i64 a w) := sep_ac h2
-    have h4 := ih _ _ _ (by simp at hl; omega) h3
+    have h4 := ih _ _ (cell64 a w ⋆ G) (by simp at hl; omega) (by fperm h2)
     show ((cell64 a w ⋆ array64 (a + BitVec.ofNat 64 8) ws) ⋆ G)
       (storeWords memOps (storeMemG memOps m i64 a w) (a + BitVec.ofNat 64 8) ws)
     rw [storeMemG_memOps]
-    exact sep_ac h4
+    fperm h4
 
-open ProofUtil in
 theorem loadWords_array64 (ws : List (BitVec 64)) :
     ∀ (a : BitVec 64) (m : Mem 64) (G : Mem 64 → Prop),
       (array64 a ws ⋆ G) m → loadWords memOps m a ws.length = some ws := by
@@ -958,10 +956,10 @@ theorem loadWords_array64 (ws : List (BitVec 64)) :
     have h1 : (cell64 a w ⋆ (array64 (a + 8) ws ⋆ G)) m := by
       rw [array64_cons, sep_assoc] at h; exact h
     have hl := loadVal_cell64 h1
-    have h2 : (array64 (a + 8) ws ⋆ (cell64 a w ⋆ G)) m := sep_ac h1
     show (loadValG memOps m i64 a).bind
       (fun w => (loadWords memOps m (a + 8) ws.length).map (w :: ·)) = some (w :: ws)
-    rw [loadValG_memOps, hl, Option.bind_some, ih _ _ _ h2, Option.map_some]
+    rw [loadValG_memOps, hl, Option.bind_some, ih _ _ (cell64 a w ⋆ G) (by fperm h1),
+      Option.map_some]
 
 theorem getLsbD_packWords (ws : List (BitVec 64)) :
     ∀ i, i < 512 → (packWords ws).getLsbD i = (ws.getD (i / 64) 0).getLsbD (i % 64) := by

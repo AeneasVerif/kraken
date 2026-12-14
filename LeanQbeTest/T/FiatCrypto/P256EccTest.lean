@@ -10,6 +10,8 @@ import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -268,13 +270,8 @@ private theorem p256Ecc_fastinterp_eq_spec {P : Prog}
   have hrc : (runFastInterp (p256EccVerified6 hc) sBA ptBA 768 hPre hFit).1.toBitVec = 1#64 :=
     hiff.mpr ⟨hhl, hpl, rfl, hx, hy⟩
   have htake : outBs.take 64 = p256ScalarMulBytes sBA.data.toList ptBA.data.toList := hval hrc
-  have hmOut' : (Eq (outBs.At (FastInterp.po sBA.size ptBA.size)) ⋆
-      (Eq (sBA.data.toList.At FastInterp.p1) ⋆
-        Eq (ptBA.data.toList.At (FastInterp.p2 sBA.data.toList.length)) ⋆ emp)) m' := by
-    have hl1 : sBA.data.toList.length = sBA.size := Array.length_toList
-    have hl2 : ptBA.data.toList.length = ptBA.size := Array.length_toList
-    rw [← hl1, ← hl2]; exact sep_ac hmOut
-  have hload := loadBytes_sep_At (by rw [houtLen]; decide) hmOut'
+  have hload := loadBytes_sep_At (a := FastInterp.po sBA.size ptBA.size) (by rw [houtLen]; decide)
+    (by simp only [Array.length_toList] at hmOut; fperm hmOut)
   rw [houtLen] at hload
   have houtEq := extractOut_of_loadBytes href (by omega) (by omega) hload
   refine ⟨UInt64.eq_of_toBitVec_eq hrc, ?_, hPacked⟩
@@ -657,7 +654,7 @@ run_meta do
       ``LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP256Ecc.p256Ecc_arm64_spec,
       ``LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256Ecc.p256Ecc_x64_exists_returns,
       ``LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP256Ecc.p256Ecc_arm64_exists_returns] do
-    for ax in ← Lean.collectAxioms thm do
+    for ax in (← Lean.collectAxiomsCore thm).axioms do
       unless allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom outside std3: {ax}"
 

@@ -10,6 +10,8 @@ import LeanQbe.T.Std.Containers.GenContainers
 import LeanQbe.T.Std.Alloc.Src.Header
 import LeanQbe.T.Std.Alloc.Src.PageBuddy
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Crypto.ChaChaPoly.Program
 meta import LeanQbe.T.Examples.Crypto.ChaChaPoly.Spec
@@ -41,7 +43,6 @@ namespace LeanQbeTest.T.SoundnessP0CryptoGenMapTest
 
 open LeanQbe.T
 open LeanQbe.T.SemExt
-open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.ChaChaPoly
 open LeanQbe.T.Std.Containers
 open LeanQbe.T.Std.Alloc.Src.PageBuddy
@@ -81,6 +82,10 @@ private def pOpenSample : AeadOpenPub :=
 #guard (aeadSealLeak pSealSample).length == 1957
 #guard (aeadOpenLeak pOpenSample).length == 2045
 
+private theorem eq_At_region_imp {a : BitVec 64} {bs : List UInt8} {n : Nat}
+    (h : bs.length = n) : ∀ m, Eq (bs.At a) m → region a n m :=
+  fun _ hm => ⟨bs, h, hm.symm⟩
+
 private theorem split3_At_region (a : BitVec 64)
     (b0 b1 b2 bTail : List UInt8) (n0 n1 n2 nTail : Nat)
     (h0 : b0.length = n0) (h1 : b1.length = n1) (h2 : b2.length = n2)
@@ -95,16 +100,9 @@ private theorem split3_At_region (a : BitVec 64)
   rw [eq_append_At (h := by simp [List.length_append, h0, h1, h2, hTail]; omega)] at hm
   rw [eq_append_At (h := by simp [List.length_append, h0, h1, h2]; omega)] at hm
   rw [eq_append_At (h := by simp [h0, h1]; omega)] at hm
-  have hm' : (Eq (b0.At a) ⋆ (Eq (b1.At a1) ⋆ Eq (b2.At a2) ⋆ Eq (bTail.At aTail))) m := by
-    simpa [a1, a2, aTail, h0, h1, h2, List.length_append, BitVec.ofNat_add, BitVec.add_assoc] using
-      (sep_ac hm : (Eq (b0.At a) ⋆ (Eq (b1.At (a + BitVec.ofNat 64 b0.length)) ⋆
-        Eq (b2.At (a + BitVec.ofNat 64 (b0 ++ b1).length)) ⋆
-        Eq (bTail.At (a + BitVec.ofNat 64 (b0 ++ b1 ++ b2).length)))) m)
-  have hr0 := eq_At_to_region h0 hm'
-  have hm1 : (Eq (b1.At a1) ⋆ (region a n0 ⋆ Eq (b2.At a2) ⋆ Eq (bTail.At aTail))) m := sep_ac hr0
-  have hr1 := eq_At_to_region h1 hm1
-  have hm2 : (Eq (b2.At a2) ⋆ (region a n0 ⋆ region a1 n1 ⋆ Eq (bTail.At aTail))) m := sep_ac hr1
-  exact sep_ac (eq_At_to_region h2 hm2)
+  simp only [a1, a2, aTail, h0, h1, h2, List.length_append, BitVec.ofNat_add, BitVec.add_assoc]
+    at hm ⊢
+  sep_frame hm using [eq_At_region_imp h0, eq_At_region_imp h1, eq_At_region_imp h2]
 
 private theorem split4_At_region (a : BitVec 64)
     (b0 b1 b2 b3 bTail : List UInt8) (n0 n1 n2 n3 nTail : Nat)
@@ -122,24 +120,10 @@ private theorem split4_At_region (a : BitVec 64)
   rw [eq_append_At (h := by simp [List.length_append, h0, h1, h2, h3]; omega)] at hm
   rw [eq_append_At (h := by simp [List.length_append, h0, h1, h2]; omega)] at hm
   rw [eq_append_At (h := by simp [h0, h1]; omega)] at hm
-  have hm' : (Eq (b0.At a) ⋆
-      (Eq (b1.At a1) ⋆ Eq (b2.At a2) ⋆ Eq (b3.At a3) ⋆ Eq (bTail.At aTail))) m := by
-    simpa [a1, a2, a3, aTail, h0, h1, h2, h3, List.length_append,
-      BitVec.ofNat_add, BitVec.add_assoc] using
-      (sep_ac hm : (Eq (b0.At a) ⋆ (Eq (b1.At (a + BitVec.ofNat 64 b0.length)) ⋆
-        Eq (b2.At (a + BitVec.ofNat 64 (b0 ++ b1).length)) ⋆
-        Eq (b3.At (a + BitVec.ofNat 64 (b0 ++ b1 ++ b2).length)) ⋆
-        Eq (bTail.At (a + BitVec.ofNat 64 (b0 ++ b1 ++ b2 ++ b3).length)))) m)
-  have hr0 := eq_At_to_region h0 hm'
-  have hm1 : (Eq (b1.At a1) ⋆
-      (region a n0 ⋆ Eq (b2.At a2) ⋆ Eq (b3.At a3) ⋆ Eq (bTail.At aTail))) m := sep_ac hr0
-  have hr1 := eq_At_to_region h1 hm1
-  have hm2 : (Eq (b2.At a2) ⋆
-      (region a n0 ⋆ region a1 n1 ⋆ Eq (b3.At a3) ⋆ Eq (bTail.At aTail))) m := sep_ac hr1
-  have hr2 := eq_At_to_region h2 hm2
-  have hm3 : (Eq (b3.At a3) ⋆
-      (region a n0 ⋆ region a1 n1 ⋆ region a2 n2 ⋆ Eq (bTail.At aTail))) m := sep_ac hr2
-  exact sep_ac (eq_At_to_region h3 hm3)
+  simp only [a1, a2, a3, aTail, h0, h1, h2, h3, List.length_append, BitVec.ofNat_add,
+    BitVec.add_assoc] at hm ⊢
+  sep_frame hm using [eq_At_region_imp h0, eq_At_region_imp h1, eq_At_region_imp h2,
+    eq_At_region_imp h3]
 
 /-- Non-vacuous concrete `Mem 64` CT witness instantiating `chacha20Block_isCT`. -/
 theorem chacha20Block_concrete_ct_witness (ctr : BitVec 32) :

@@ -9,8 +9,6 @@ import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.IrPrepassLemmas
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Native.Collatz
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Notation
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Entry
@@ -123,15 +121,12 @@ private theorem collatzFi_wp (Γ : Env)
       Γ "collatz_check" [i64, i64] [i64] xs m Q X) :
     ∀ xs m Q X, collatzFiSpec xs m Q X → Func.wp Γ collatzFiFn.body xs m Q X := by
   rintro ⟨_, len1, _, len2, _, _, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp collatzFiFn
-  c0_hstraight
+  dsimp only [Func.wp, collatzFiFn, wp, vals, Arg.val]
   refine ⟨fun rs m' =>
       m' = m ∧ (rs.1 = 1#64 → collatzReachesOne len2.toNat len1.toNat),
     X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · change Γ "collatz_check" [i64, i64] [i64] (len1, len2, ()) m _ X
-    exact hExt (len1, len2, ()) m _ X (fun rc h => ⟨rfl, h⟩)
+  · exact hExt (len1, len2, ()) m _ X (fun rc h => ⟨rfl, h⟩)
   · rintro ⟨rc, ⟨⟩⟩ m' ⟨rfl, h⟩
-    c0_hstraight
     exact hQ rc h
 
 private theorem collatzFiMod_ok : ModuleOk collatzFiEnv collatzFiMod := by
@@ -242,18 +237,13 @@ private theorem scaleMod_ok : ModuleOk scaleEnv scaleMod := by
     simp only [scaleMod, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl
     · rcases xs with ⟨x, ⟨⟩⟩
-      unfold Func.wp scale4Fn
-      t_wp_unfold
       exact hc
     · rcases xs with ⟨p1, l1, p2, l2, po, n, ⟨⟩⟩
-      unfold Func.wp scaleEntryFn
-      c0_hstraight
+      dsimp only [Func.wp, scaleEntryFn, wp, Op.wp, OpCode.wp, vals, Arg.val, lift2]
       refine ⟨fun rs m' => m' = m ∧ rs.1 = l1 * 4#64, X, ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
       rintro ⟨a, ⟨⟩⟩ m1 ⟨rfl, rfl⟩
-      c0_hstraight
       refine ⟨fun rs m' => m' = m1 ∧ rs.1 = l2 * 4#64, X, ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
       rintro ⟨b, ⟨⟩⟩ m2 ⟨rfl, rfl⟩
-      c0_hstraight
       exact hc
 
 private theorem scaleEntry_mem : scaleEntryFn ∈ scaleMod.fns := by

@@ -134,25 +134,18 @@ theorem call0_wf : Fn.Wf call0Fn := by t_wf_reify
 theorem call1_wf : Fn.Wf call1Fn := by t_wf_reify
 
 theorem inc_wp (Γ : Env) :
-    ∀ a m Q X, incSpec a m Q X → Func.wp Γ incFn.body a m Q X := by
-  rintro ⟨x, ⟨⟩⟩ m Q X hQ
-  dsimp only [Func.wp, incFn]
-  t_wp_unfold
-  exact hQ
+    ∀ a m Q X, incSpec a m Q X → Func.wp Γ incFn.body a m Q X :=
+  fun ⟨_, ⟨⟩⟩ _ _ _ hQ => hQ
 
 theorem mode0_wp (Γ : Env) :
     ∀ a m Q X, mode0Spec a m Q X → Func.wp Γ modeFn.body a m Q X := by
   rintro ⟨md, x, ⟨⟩⟩ m Q X ⟨rfl, hQ⟩
-  dsimp only [Func.wp, modeFn]
-  t_wp_unfold
-  exact hQ
+  exact ⟨fun _ => hQ, fun hc => by cases hc⟩
 
 theorem mode1_wp (Γ : Env) :
     ∀ a m Q X, mode1Spec a m Q X → Func.wp Γ modeFn.body a m Q X := by
   rintro ⟨md, x, ⟨⟩⟩ m Q X ⟨hne, hQ⟩
-  dsimp only [Func.wp, modeFn]
-  t_wp_unfold
-  exact ⟨fun h => absurd h hne, fun _ => hQ⟩
+  exact ⟨fun h => absurd (of_decide_eq_true h) hne, fun _ => hQ⟩
 
 theorem mode_wp (Γ : Env) :
     ∀ a m Q X, modeSpec a m Q X → Func.wp Γ modeFn.body a m Q X :=

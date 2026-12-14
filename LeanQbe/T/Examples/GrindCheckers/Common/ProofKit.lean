@@ -662,12 +662,10 @@ theorem callSpec_of_region_wp {U : QbeUnit} {fn : Sym} {workLen : Nat}
   refine QbeCallSpec.ofBuf2Work (body := body) hmem hdomImp ?_
   intro ins hdom hi p0 p1 ps R m h0 h1 hw hm
   unfold maxNativeArenaBytes at h0 h1 hw
-  have hm1 : (Eq ((List.replicate workLen 0).At ps) ⋆
-      (bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ R)) m := sep_ac hm
-  have hm2 : (region ps workLen ⋆ (bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ R)) m :=
-    sep_mono (fun _ h => ⟨List.replicate workLen 0, List.length_replicate, h.symm⟩) hm1
+  have hreg : ∀ f, Eq ((List.replicate workLen (0 : UInt8)).At ps) f → region ps workLen f :=
+    fun _ h => ⟨List.replicate workLen 0, List.length_replicate, h.symm⟩
   have hmReg : (bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ region ps workLen ⋆ R) m := by
-    fperm hm2
+    dsimp only [bytes]; sep_frame hm using [hreg]
   exact hwp hdom hi p0 p1 ps R m
     (toNat_ofNat_lt64 (by omega))
     (toNat_ofNat_lt64 (by omega))
@@ -713,7 +711,7 @@ theorem callSpec_buf2Out_of_bytes3_wp {U : QbeUnit} {fn : Sym} {workLen : Nat}
   refine wp_mono (fun vs m' ⟨wb', hwbL, hmOut, hp⟩ => ?_)
     (fun _ _ _ _ h => h) (body Val Cont _) m htr
   dsimp only [bytes] at hmOut ⊢
-  exact ⟨wb', Eq (ins[0].At p0) ⋆ Eq (ins[1].At p1) ⋆ R, hwbL, sep_ac hmOut, hp⟩
+  exact ⟨wb', Eq (ins[0].At p0) ⋆ Eq (ins[1].At p1) ⋆ R, hwbL, by fperm hmOut, hp⟩
 
 end
 

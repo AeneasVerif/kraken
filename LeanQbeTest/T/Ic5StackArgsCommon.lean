@@ -10,6 +10,8 @@ public import LeanQbe.T.Main
 public import LeanQbe.T.Rodata
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Arch-Free BoringSSL Stack-Args & CallTable Fixtures (`IC-5a`)
@@ -511,11 +513,8 @@ private theorem load_from_4 {m : Mem 64} {ro : RoState} {a b c d : BitVec 64}
     loadVal (roLoadMem ro.mem m) i64 b = some vb ∧
     loadVal (roLoadMem ro.mem m) i64 c = some vc ∧
     loadVal (roLoadMem ro.mem m) i64 d = some vd := by
-  have h1 : (cell64 a va ⋆ ((cell64 b vb ⋆ cell64 c vc ⋆ cell64 d vd) ⋆ R)) m := by sep_ac hm
-  have h2 : (cell64 b vb ⋆ ((cell64 a va ⋆ cell64 c vc ⋆ cell64 d vd) ⋆ R)) m := by sep_ac hm
-  have h3 : (cell64 c vc ⋆ ((cell64 a va ⋆ cell64 b vb ⋆ cell64 d vd) ⋆ R)) m := by sep_ac hm
-  have h4 : (cell64 d vd ⋆ ((cell64 a va ⋆ cell64 b vb ⋆ cell64 c vc) ⋆ R)) m := by sep_ac hm
-  exact ⟨loadVal_ro_cell64 h1, loadVal_ro_cell64 h2, loadVal_ro_cell64 h3, loadVal_ro_cell64 h4⟩
+  exact ⟨loadVal_ro_cell64 (by fperm hm), loadVal_ro_cell64 (by fperm hm),
+    loadVal_ro_cell64 (by fperm hm), loadVal_ro_cell64 (by fperm hm)⟩
 
 private theorem store3_cell64 {m : Mem 64} {a b c : BitVec 64}
     {v1 v2 v3 w1 w2 w3 : BitVec 64} {R : Mem 64 → Prop}
@@ -525,22 +524,10 @@ private theorem store3_cell64 {m : Mem 64} {a b c : BitVec 64}
     storeOk (storeMem (storeMem m i64 a w1) i64 b w2) i64 c ∧
     ((cell64 a w1 ⋆ cell64 b w2 ⋆ cell64 c w3) ⋆ R)
       (storeMem (storeMem (storeMem m i64 a w1) i64 b w2) i64 c w3) := by
-  have h1 : (cell64 a v1 ⋆ (cell64 b v2 ⋆ cell64 c v3 ⋆ R)) m := by sep_ac hm
-  obtain ⟨hs1, hm1⟩ := store_cell64 w1 h1
-  have h2 : (cell64 b v2 ⋆ (cell64 a w1 ⋆ cell64 c v3 ⋆ R)) (storeMem m i64 a w1) := by sep_ac hm1
-  obtain ⟨hs2, hm2⟩ := store_cell64 w2 h2
-  have h3 : (cell64 c v3 ⋆ (cell64 a w1 ⋆ cell64 b w2 ⋆ R))
-      (storeMem (storeMem m i64 a w1) i64 b w2) := by sep_ac hm2
-  obtain ⟨hs3, hm3⟩ := store_cell64 w3 h3
-  exact ⟨hs1, hs2, hs3, by sep_ac hm3⟩
-
-private theorem sep_group7 (a b c d e f g F : Mem 64 → Prop) :
-    (a ⋆ b ⋆ c ⋆ d ⋆ e ⋆ f ⋆ g ⋆ F) = (((a ⋆ b ⋆ c) ⋆ (d ⋆ e ⋆ f ⋆ g)) ⋆ F) := by
-  simp only [sep_assoc]
-
-private theorem sep_group5 (a b c d e F : Mem 64 → Prop) :
-    (a ⋆ b ⋆ c ⋆ d ⋆ e ⋆ F) = ((a ⋆ (b ⋆ c ⋆ d ⋆ e)) ⋆ F) := by
-  simp only [sep_assoc]
+  obtain ⟨hs1, hm1⟩ := store_cell64 (a := a) (v0 := v1) w1 (by fperm hm)
+  obtain ⟨hs2, hm2⟩ := store_cell64 (a := b) (v0 := v2) w2 (by fperm hm1)
+  obtain ⟨hs3, hm3⟩ := store_cell64 (a := c) (v0 := v3) w3 (by fperm hm2)
+  exact ⟨hs1, hs2, hs3, by fperm hm3⟩
 
 private theorem wpRo_load64 {ro : RoState} {Γ : Env} {rs : List Ty} {a v : BitVec 64}
     {k : Val i64 → Expr Val Cont rs} {m : Mem 64} {Q : Post rs} {X : XPost}
@@ -565,10 +552,8 @@ private theorem bsslAeadSealScatterBody_wpRo (isChacha : Bool) (ro : RoState) (�
     ⟨vOut, vTag, vLen, wNonce, wIn, wExtra, wAd, F, hm, hQ⟩
   let pOut := cell64 out vOut ⋆ cell64 outTag vTag ⋆ cell64 outTagLen vLen
   let pIn := cell64 nonce wNonce ⋆ cell64 inBuf wIn ⋆ cell64 extraIn wExtra ⋆ cell64 ad wAd
-  have hmGrp : ((pOut ⋆ pIn) ⋆ F) m := by
-    dsimp only [pOut, pIn]; rwa [sep_group7] at hm
-  have hmIn : (pIn ⋆ (pOut ⋆ F)) m := by sep_ac hmGrp
-  have hmOut : (pOut ⋆ (pIn ⋆ F)) m := by sep_ac hmGrp
+  have hmIn : (pIn ⋆ (pOut ⋆ F)) m := by fperm hm
+  have hmOut : (pOut ⋆ (pIn ⋆ F)) m := by fperm hm
   obtain ⟨hN, hI, hE, hA⟩ := load_from_4 (ro := ro) hmIn
   let ct := sealScatterCt wNonce wIn wExtra inLen extraInLen
   dsimp only [Func.wpRo, bsslAeadSealScatterBody]
@@ -581,14 +566,14 @@ private theorem bsslAeadSealScatterBody_wpRo (isChacha : Bool) (ro : RoState) (�
       wAd adLen nonceLen maxOutTagLen ctx
     obtain ⟨hs1, hs2, hs3, hm3⟩ := store3_cell64 (w1 := ct) (w2 := tag) (w3 := 16#64) hmOut
     refine wpRo_store64 hs1 (wpRo_store64 hs2 (wpRo_store64 hs3 ?_))
-    exact hQ _ (by rw [sep_group7]; exact sep_cast hm3 (sep_assoc _ _ _).symm)
+    exact hQ _ (sep_cast hm3 (by sep_perm))
   · dsimp only [↓reduceIte]
     refine wpRo_xor64 ?_
     let tag := sealScatterTag true wNonce wIn wExtra inLen extraInLen
       wAd adLen nonceLen maxOutTagLen ctx
     obtain ⟨hs1, hs2, hs3, hm3⟩ := store3_cell64 (w1 := ct) (w2 := tag) (w3 := 16#64) hmOut
     refine wpRo_store64 hs1 (wpRo_store64 hs2 (wpRo_store64 hs3 ?_))
-    exact hQ _ (by rw [sep_group7]; exact sep_cast hm3 (sep_assoc _ _ _).symm)
+    exact hQ _ (sep_cast hm3 (by sep_perm))
 
 private theorem bsslAeadOpenGatherBody_wpRo (isChacha : Bool) (ro : RoState) (Γ : Env) :
     ∀ xs m Q X, openGatherSpec isChacha xs m Q X →
@@ -596,10 +581,8 @@ private theorem bsslAeadOpenGatherBody_wpRo (isChacha : Bool) (ro : RoState) (Γ
   rintro ⟨ctx, out, nonce, nonceLen, inBuf, inLen, inTag, inTagLen, ad, adLen, ⟨⟩⟩ m Q X
     ⟨vOut, wNonce, wIn, wTag, wAd, F, hm, hQ⟩
   let pIn := cell64 nonce wNonce ⋆ cell64 inBuf wIn ⋆ cell64 inTag wTag ⋆ cell64 ad wAd
-  have hmGrp : ((cell64 out vOut ⋆ pIn) ⋆ F) m := by
-    dsimp only [pIn]; rwa [sep_group5] at hm
-  have hmIn : (pIn ⋆ (cell64 out vOut ⋆ F)) m := by sep_ac hmGrp
-  have hmOut : (cell64 out vOut ⋆ (pIn ⋆ F)) m := by sep_ac hmGrp
+  have hmIn : (pIn ⋆ (cell64 out vOut ⋆ F)) m := by fperm hm
+  have hmOut : (cell64 out vOut ⋆ (pIn ⋆ F)) m := by fperm hm
   obtain ⟨hN, hI, hT, hA⟩ := load_from_4 (ro := ro) hmIn
   let pt := openGatherPt wNonce wIn inLen nonceLen
   obtain ⟨hs1, hm1⟩ := store_cell64 pt hmOut
@@ -609,27 +592,20 @@ private theorem bsslAeadOpenGatherBody_wpRo (isChacha : Bool) (ro : RoState) (Γ
   cases isChacha
   · dsimp only [Bool.false_eq_true, ↓reduceIte]
     refine wpRo_store64 hs1 (wpRo_xor64 ?_)
-    exact hQ _ (by rw [sep_group5]; exact sep_cast hm1 (sep_assoc _ _ _).symm)
+    exact hQ _ (sep_cast hm1 (by sep_perm))
   · dsimp only [↓reduceIte]
     refine wpRo_xor64 (wpRo_store64 hs1 (wpRo_xor64 ?_))
-    exact hQ _ (by rw [sep_group5]; exact sep_cast hm1 (sep_assoc _ _ _).symm)
+    exact hQ _ (sep_cast hm1 (by sep_perm))
 
 private theorem bsslEcMethodMulBody_wpRo (isP384 : Bool) (ro : RoState) (Γ : Env) :
     ∀ xs m Q X, ecMethodMulSpec isP384 xs m Q X →
       Func.wpRo ro Γ (bsslEcMethodMulBody isP384) xs m Q X := by
   rintro ⟨thisVtable, group, r, gScalar, p, pScalar, ctx, ⟨⟩⟩ m Q X ⟨vR, wp, F, hm, hQ⟩
-  have hP : (cell64 p wp ⋆ (cell64 r vR ⋆ F)) m := by sep_ac hm
-  have hm0 : (cell64 r vR ⋆ (cell64 p wp ⋆ F)) m := by sep_ac hm
+  obtain ⟨hs1, hm1⟩ := store_cell64 (a := r) (v0 := vR)
+    (ecMethodMulRes isP384 wp pScalar gScalar group ctx thisVtable) (by fperm hm)
   cases isP384 <;>
-    dsimp only [Func.wpRo, bsslEcMethodMulBody, wpRo, Op.wp, OpCode.wp, vals, Arg.val, lift2]
-  · refine ⟨wp, loadVal_ro_cell64 hP, ?_⟩
-    obtain ⟨hs1, hm1⟩ := store_cell64
-      (ecMethodMulRes false wp pScalar gScalar group ctx thisVtable) hm0
-    exact ⟨hs1, hQ _ (by sep_ac hm1)⟩
-  · refine ⟨wp, loadVal_ro_cell64 hP, ?_⟩
-    obtain ⟨hs1, hm1⟩ := store_cell64
-      (ecMethodMulRes true wp pScalar gScalar group ctx thisVtable) hm0
-    exact ⟨hs1, hQ _ (by sep_ac hm1)⟩
+    dsimp only [Func.wpRo, bsslEcMethodMulBody, wpRo, Op.wp, OpCode.wp, vals, Arg.val, lift2] <;>
+    exact ⟨wp, loadVal_ro_cell64 (by fperm hm), hs1, hQ _ (sep_cast hm1 (by sep_perm))⟩
 
 public theorem bsslAeadSealScatterDispatch_wpRo (ro : RoState) :
     ∀ xs m Q X, ic5Env "bssl_aead_seal_scatter_dispatch" sealScatterSig [i64] xs m Q X →
