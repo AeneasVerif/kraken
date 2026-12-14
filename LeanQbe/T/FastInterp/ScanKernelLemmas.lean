@@ -103,6 +103,45 @@ private def ScanU8WsIterContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array
             (liveIn.getD desc.nonWsOff #[]).getD u false = true →
             s1.frame.getD u 0 = s.frame.getD u 0))
 
+private def WsFormBTailSpec (e st : Nat) (slice : Array Instr) (sP t8 : Slot)
+    (i6 : Instr) (nonWsOff : Nat) : Prop :=
+  (∃ backPc : UInt32, i6 = .jnz t8 backPc ∧ 0 < st ∧ backPc.toNat = e + (st - 1) ∧
+    slice[st - 1]? = some (.addI sP sP 1 0xffffffffffffffff) ∧ nonWsOff = st + 7) ∨
+  (∃ nonWsPc backPc : UInt32, i6 = .jeqI t8 0 nonWsPc ∧ e ≤ nonWsPc.toNat ∧ st + 8 < slice.size ∧
+    slice[st + 7]? = some (.addI sP sP 1 0xffffffffffffffff) ∧
+    slice[st + 8]? = some (.jmp backPc) ∧ backPc.toNat = e + st ∧ nonWsOff = nonWsPc.toNat - e)
+
+private theorem sc_lt_add {a b c d : Nat} (h : a + b < c) (hd : Nat.ble d b = true := by rfl) :
+    a + d < c := Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_of_ble_eq_true hd) a) h
+private theorem sc_lt_add1 {a b c d : Nat} (h : a + b < c)
+    (hd : Nat.ble (d + 1) b = true := by rfl) : a + d + 1 < c :=
+  Nat.lt_of_le_of_lt (Nat.add_assoc a d 1 ▸ Nat.add_le_add_left (Nat.le_of_ble_eq_true hd) a) h
+private theorem sc_dite_some {P : Prop} [Decidable P] {α : Type} {f : P → Option α} {x : α}
+    (h : (if hp : P then f hp else none) = some x) : ∃ hp : P, f hp = some x :=
+  if hp : P then ⟨hp, by rwa [dite_eq_left hp] at h⟩ else by rw [dite_eq_right hp] at h; cases h
+private theorem sc_set_opaque {hi0 hi : ByteArray} {ns : Nat} {s : Slot} {v : UInt64}
+    (hsz : hi0.size = hi.size) (hhi : hi.size < USize.size) (hns : ns * 8 ≤ hi.size)
+    (hs : Frame.SlotOk hi0 s) :
+    ∃ hi', hi' = Frame.set hi0 s v hs (hsz ▸ hhi) ∧ hi'.size = hi.size ∧
+      hi'.size < USize.size ∧ ns * 8 ≤ hi'.size ∧
+      ∀ t, getSlotD hi' t = if t = s then v else getSlotD hi0 t := by
+  obtain ⟨hi', h1, h2, h3⟩ := setSlot_opaque (v := v) hs (hsz ▸ hhi)
+  exact ⟨hi', h1, h2.trans hsz, (h2.trans hsz) ▸ hhi, (h2.trans hsz) ▸ hns, h3⟩
+private theorem sc_comm_ok {hi : ByteArray} {a b x y : Slot}
+    (hm : indCommArg? a b x = some y) (hx : Frame.SlotOk hi x) (hy : Frame.SlotOk hi y) :
+    Frame.SlotOk hi a ∧ Frame.SlotOk hi b := by
+  rcases indCommArg?_spec hm with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩; exact ⟨hx, hy⟩; exact ⟨hy, hx⟩
+private theorem sc_watchCount_dec {base lim i : UInt64} {memSz m : Nat} {b : Bool}
+    (hsz : memSz < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ memSz) (hlt : i < lim)
+    (hle : lim.toNat - i.toNat ≤ m + 1) :
+    lim.toNat - (if b then i + 1 else i + 2).toNat ≤ m := by
+  have husz : USize.size ≤ 2 ^ 64 := USize.size_le; have hltN : i.toNat < lim.toNat := hlt
+  have h1 : (i + 1).toNat = i.toNat + 1 := by
+    rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl]; exact Nat.mod_eq_of_lt (by omega)
+  have h2 : (i + 2).toNat = i.toNat + 2 := by
+    rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl]; exact Nat.mod_eq_of_lt (by omega)
+  cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+
 private theorem step_ws_pred {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {st : Nat} {sC t5 t6 t7 t8 a b : Slot} {sh1 sh2 : UInt8} {s : AVM.State} {ns : Nat}
     (hcode : ∀ k, k < slice.size → P.code[fn.entry.toNat + k]? = slice[k]?)
@@ -363,7 +402,8 @@ private theorem checkScanU8WsFormAAt_contract {P : Prog} {fn : FnInfo} {slice : 
                 (liveIn.getD (eofPc.toNat - fn.entry.toNat) #[]).getD t.toNat false = false →
                 (liveIn.getD (st + 8) #[]).getD t.toNat false = false → u ≠ t.toNat := by
               intro t h1t h2t heq
-              rcases huLive with hl | hl <;> (rw [heq] at hl; simp_all)
+              rcases huLive with hl | hl; (· rw [heq, h1t] at hl; cases hl)
+              rw [heq, h2t] at hl; cases hl
             rw [frameSet_getD_ne _ _ _ huP]
             exact (hpres7 u (neOfD t5 ht5Eof ht5Nw) (neOfD t6 ht6Eof ht6Nw)
               (neOfD t7 ht7Eof ht7Nw) (neOfD t8 ht8Eof ht8Nw)).trans
@@ -385,14 +425,6 @@ private theorem checkScanU8WsFormAAt_contract {P : Prog} {fn : FnInfo} {slice : 
                 u ≠ t.toNat := fun t hd heq => by rw [heq, hd] at huLive; cases huLive
             exact (hpres7 u (neOfD t5 ht5Nw) (neOfD t6 ht6Nw)
               (neOfD t7 ht7Nw) (neOfD t8 ht8Nw)).trans (hpres3 u (huC sC rfl) (huP1 sP1 rfl))
-
-private def WsFormBTailSpec (e st : Nat) (slice : Array Instr) (sP t8 : Slot)
-    (i6 : Instr) (nonWsOff : Nat) : Prop :=
-  (∃ backPc : UInt32, i6 = .jnz t8 backPc ∧ 0 < st ∧ backPc.toNat = e + (st - 1) ∧
-    slice[st - 1]? = some (.addI sP sP 1 0xffffffffffffffff) ∧ nonWsOff = st + 7) ∨
-  (∃ nonWsPc backPc : UInt32, i6 = .jeqI t8 0 nonWsPc ∧ e ≤ nonWsPc.toNat ∧ st + 8 < slice.size ∧
-    slice[st + 7]? = some (.addI sP sP 1 0xffffffffffffffff) ∧
-    slice[st + 8]? = some (.jmp backPc) ∧ backPc.toNat = e + st ∧ nonWsOff = nonWsPc.toNat - e)
 
 private theorem opt_none_some_bind {α β : Type} {o : Option α} {f : α → Option β} {d : β}
     (h : (match o with | none => none | some v => f v) = some d) :
@@ -580,7 +612,8 @@ private theorem checkScanU8WsFormBAt_contract {P : Prog} {fn : FnInfo} {slice : 
                   (liveIn.getD (eofPc.toNat - fn.entry.toNat) #[]).getD t.toNat false = false →
                   (liveIn.getD (st + 7) #[]).getD t.toNat false = false → u ≠ t.toNat := by
                 intro t h1t h2t heq
-                rcases huLive with hl | hl <;> (rw [heq] at hl; simp_all)
+                rcases huLive with hl | hl; (· rw [heq, h1t] at hl; cases hl)
+                rw [heq, h2t] at hl; cases hl
               rw [frameSet_getD_ne _ _ _ huP]
               exact hpres6All u (neOfD sC hCEof hCNw) (neOfD t5 ht5Eof ht5Nw)
                 (neOfD t6 ht6Eof ht6Nw) (neOfD t7 ht7Eof ht7Nw) (neOfD t8 ht8Eof ht8Nw)
@@ -634,7 +667,8 @@ private theorem checkScanU8WsFormBAt_contract {P : Prog} {fn : FnInfo} {slice : 
                   (liveIn.getD (nonWsPc.toNat - fn.entry.toNat) #[]).getD t.toNat false = false →
                   u ≠ t.toNat := by
                 intro t h1t h2t heq
-                rcases huLive with hl | hl <;> (rw [heq] at hl; simp_all)
+                rcases huLive with hl | hl; (· rw [heq, h1t] at hl; cases hl)
+                rw [heq, h2t] at hl; cases hl
               rw [frameSet_getD_ne _ _ _ huP]
               exact hpres6All u (neOfD sC hCEof hCNw) (neOfD t5 ht5Eof ht5Nw)
                 (neOfD t6 ht6Eof ht6Nw) (neOfD t7 ht7Eof ht7Nw) (neOfD t8 ht8Eof ht8Nw)
@@ -785,8 +819,9 @@ private theorem scanU8Ws_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array
           have hloopN : scanU8WsLoopMem64 (AVM.frameGet s.frame desc.sEnd) s.mem m
               (AVM.frameGet s.frame desc.sP + 1) c (AVM.frameGet s.frame desc.sP + 1) = none := by
             cases htl : scanU8WsLoopMem64 (AVM.frameGet s.frame desc.sEnd) s.mem m
-                (AVM.frameGet s.frame desc.sP + 1) c (AVM.frameGet s.frame desc.sP + 1) <;>
-              simp_all
+                (AVM.frameGet s.frame desc.sP + 1) c (AVM.frameGet s.frame desc.sP + 1) with
+            | none => rfl
+            | some _ => rw [htl] at hnone; cases hnone
           have hnone1 : execScanU8WsAVM desc fn.entry.toNat s1 = none := by
             unfold execScanU8WsAVM; dsimp only
             have hN' := hRel.1.mp hloopN
@@ -1948,74 +1983,52 @@ public theorem checkIndU32U32CountAt_local {P : Prog} {fn : FnInfo} {slice : Arr
           intro pcC hiC hszC hpcC hLC hB1C hO1C hBndC hB2C hO2C hle hitR iR accR hrun
           obtain ⟨hhiC, hnsC⟩ := indMeta hszC hhi hns
           conv at hrun => lhs; unfold indU32U32CountCore
-          dsimp only at hrun; split at hrun; rotate_left; cases hrun; rename_i h1
-          have ok0 := slotOk_of_lt hnsC ht0Lt; have okIC := slotOk_of_lt hnsC hIdxLt
-          have okO1C := slotOk_of_lt hnsC hO1Lt
-          have okA0 : Frame.SlotOk hiC a0 := by
-            rcases indCommArg?_spec hmO1 with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ <;> assumption
-          have okB0 : Frame.SlotOk hiC b0 := by
-            rcases indCommArg?_spec hmO1 with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ <;> assumption
-          obtain ⟨st0, hpc1⟩ := ind_step_addM hwf hcode hs0 hpcC (by omega) hsz hhiC ok0 okA0 okB0
+          dsimp only at hrun; obtain ⟨h1, hrun⟩ := sc_dite_some hrun
+          have ok0 := slotOk_of_lt hnsC ht0Lt
+          have ⟨okA0, okB0⟩ := sc_comm_ok hmO1 (slotOk_of_lt hnsC hIdxLt) (slotOk_of_lt hnsC hO1Lt)
+          obtain ⟨st0, hpc1⟩ := ind_step_addM hwf hcode hs0 hpcC (sc_lt_add hst4) hsz hhiC ok0
+            okA0 okB0
           have hAdd0 : getSlotD hiC a0 + getSlotD hiC b0 = getSlotD hi sOff1 + getSlotD hiC sIdx :=
             by rcases indCommArg?_spec hmO1 with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ <;>
                simp [hO1C, UInt64.add_comm]
           rw [hAdd0] at st0
-          let hi1 := Frame.set hiC t0 (getSlotD hi sOff1 + getSlotD hiC sIdx) ok0 hhiC
-          have hsz1 : hi1.size = hi.size := (Frame.set_size ..).trans hszC
-          obtain ⟨hhi1, hns1⟩ := indMeta hsz1 hhi hns
-          have ok1 := slotOk_of_lt hns1 ht1Lt
+          obtain ⟨hi1, h1eq, hsz1, hhi1, hns1, hg1⟩ :=
+            sc_set_opaque (v := getSlotD hi sOff1 + getSlotD hiC sIdx) hszC hhi hns ok0
+          rw [← h1eq] at st0; clear h1eq; have ok1 := slotOk_of_lt hns1 ht1Lt
           have hB1_1 : getSlotD hi1 sBase1 = getSlotD hi sBase1 := by
-            rw [getSlotD_set_ne ok0 hhiC ht0B1, hB1C]
+            rw [hg1, ite_eq_right ht0B1, hB1C]
+          have h1_0 : getSlotD hi1 t0 = getSlotD hi sOff1 + getSlotD hiC sIdx := by
+            rw [hg1, ite_eq_left rfl]
           have hfit1 : (indU32Addr (getSlotD hi1 sBase1) (getSlotD hi1 t0)).toUSize.toNat + 3 <
-              mem.size := by rw [hB1_1, getSlotD_set_same ok0 hhiC]; exact indAddr4Ok_lt hsz h1
-          obtain ⟨st1, hpc2⟩ := ind_step_ld4x hwf hcode hs1 hpc1 (by omega) hsz hhi1 ok1
+              mem.size := by rw [hB1_1, h1_0]; exact indAddr4Ok_lt hsz h1
+          obtain ⟨st1, hpc2⟩ := ind_step_ld4x hwf hcode hs1 hpc1 (sc_lt_add1 hst4) hsz hhi1 ok1
             (slotOk_of_lt hns1 hB1Lt) (slotOk_of_lt hns1 ht0Lt) hfit1
           let c := ld4 mem (indU32Addr (getSlotD hi sBase1)
             (getSlotD hi sOff1 + getSlotD hiC sIdx)).toUSize (indAddr4Ok_lt hsz h1) hsz
           have hld1Eq : ld4 mem (indU32Addr (getSlotD hi1 sBase1) (getSlotD hi1 t0)).toUSize
-              hfit1 hsz = c := ld4_off_congr (by rw [hB1_1, getSlotD_set_same ok0 hhiC]) hfit1 _
-          rw [hld1Eq] at st1; let hi2 := Frame.set hi1 t1 c ok1 hhi1
-          have hsz2 : hi2.size = hi.size := (Frame.set_size ..).trans hsz1
-          obtain ⟨hhi2, hns2⟩ := indMeta hsz2 hhi hns
-          obtain ⟨st2, hpc3⟩ := ind_step_jult hwf hcode hs2 hpc2 (by omega) hsz hhi2
+              hfit1 hsz = c := ld4_off_congr (by rw [hB1_1, h1_0]) hfit1 _
+          rw [hld1Eq] at st1
+          obtain ⟨hi2, h2eq, hsz2, hhi2, hns2, hg2⟩ := sc_set_opaque (v := c) hsz1 hhi hns ok1
+          rw [← h2eq] at st1; clear h2eq
+          obtain ⟨st2, hpc3⟩ := ind_step_jult hwf hcode hs2 hpc2 (sc_lt_add1 hst4) hsz hhi2
             (slotOk_of_lt hns2 ht1Lt) (slotOk_of_lt hns2 hBndLt)
-          have h2_1 : getSlotD hi2 t1 = c := getSlotD_set_same ok1 hhi1
-          have h2_Bnd : getSlotD hi2 sBound = getSlotD hi sBound := by
-            rw [getSlotD_set_ne ok1 hhi1 ht1Bnd, getSlotD_set_ne ok0 hhiC ht0Bnd, hBndC]
-          rw [h2_1, h2_Bnd] at st2
+          have h2_1 : getSlotD hi2 t1 = c := (hg2 t1).trans (ite_eq_left rfl)
           have hpres2 : ∀ s : Slot, s ≠ t0 → s ≠ t1 → getSlotD hi2 s = getSlotD hiC s :=
-            fun s h0 h1' => by rw [getSlotD_set_ne ok1 hhi1 h1', getSlotD_set_ne ok0 hhiC h0]
+            fun s h0 h1' => by rw [hg2, ite_eq_right h1', hg1, ite_eq_right h0]
+          rw [h2_1, (hpres2 sBound ht0Bnd ht1Bnd).trans hBndC] at st2
           by_cases hcLt : c < getSlotD hi sBound
           · simp only [hcLt, ↓reduceIte] at st2
             have hcLt' : ld4 mem (indU32Addr (getSlotD hi sBase1)
                 (getSlotD hi sOff1 + getSlotD hiC sIdx)).toUSize (indAddr4Ok_lt hsz h1) hsz <
                 getSlotD hi sBound := hcLt
             simp only [hcLt', ↓reduceIte] at hrun
-            by_cases h2 : indAddr4Ok mem.size.toUInt64
-                (indU32Addr (getSlotD hi sBase2) (getSlotD hi sOff2 + c)) = true
-            rotate_left
-            · have h2' : ¬(indAddr4Ok mem.size.toUInt64 (indU32Addr (getSlotD hi sBase2)
-                  (getSlotD hi sOff2 + ld4 mem (indU32Addr (getSlotD hi sBase1)
-                    (getSlotD hi sOff1 + getSlotD hiC sIdx)).toUSize (indAddr4Ok_lt hsz h1) hsz)) =
-                  true) := h2
-              simp only [h2'] at hrun; cases hrun
-            have h2' : indAddr4Ok mem.size.toUInt64 (indU32Addr (getSlotD hi sBase2)
-                (getSlotD hi sOff2 + ld4 mem (indU32Addr (getSlotD hi sBase1)
-                  (getSlotD hi sOff1 + getSlotD hiC sIdx)).toUSize (indAddr4Ok_lt hsz h1) hsz)) =
-                true := h2
-            simp only [h2', ↓reduceDIte] at hrun
-            by_cases hnw : getSlotD hiC sIdx < 0xffffffffffffffff; rotate_left
-            · simp only [hnw, ↓reduceDIte] at hrun; cases hrun
-            simp only [hnw, ↓reduceDIte] at hrun
+            obtain ⟨h2, hrun⟩ := sc_dite_some hrun
+            obtain ⟨hnw, hrun⟩ := sc_dite_some hrun
             have hpcHit : hitPc.toUSize.toNat = fn.entry.toNat + (hitPc.toNat - fn.entry.toNat) :=
-              by rw [UInt32.toNat_toUSize]; omega
-            have ok2_2 := slotOk_of_lt hns2 ht2Lt; have ok1_2 := slotOk_of_lt hns2 ht1Lt
-            have okO2_2 := slotOk_of_lt hns2 hO2Lt
-            have okA2 : Frame.SlotOk hi2 a2 := by
-              rcases indCommArg?_spec hmO2 with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ <;> assumption
-            have okB2 : Frame.SlotOk hi2 b2 := by
-              rcases indCommArg?_spec hmO2 with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ <;> assumption
-            obtain ⟨sth0, hpcH1⟩ := ind_step_addM hwf hcode hh0 hpcHit (by omega) hsz hhi2
+              UInt32.toNat_toUSize hitPc ▸ (Nat.add_sub_of_le hHitLe).symm
+            have ok2_2 := slotOk_of_lt hns2 ht2Lt
+            have ⟨okA2, okB2⟩ := sc_comm_ok hmO2 (slotOk_of_lt hns2 ht1Lt) (slotOk_of_lt hns2 hO2Lt)
+            obtain ⟨sth0, hpcH1⟩ := ind_step_addM hwf hcode hh0 hpcHit (sc_lt_add hHit6) hsz hhi2
               ok2_2 okA2 okB2
             have h2_O2 : getSlotD hi2 sOff2 = getSlotD hi sOff2 :=
               (hpres2 sOff2 ht0O2 ht1O2).trans hO2C
@@ -2024,78 +2037,72 @@ public theorem checkIndU32U32CountAt_local {P : Prog} {fn : FnInfo} {slice : Arr
               · rw [h2_1, h2_O2, UInt64.add_comm]
               · rw [h2_1, h2_O2]
             rw [hAdd2] at sth0
-            let hi3 := Frame.set hi2 t2 (getSlotD hi sOff2 + c) ok2_2 hhi2
-            have hsz3 : hi3.size = hi.size := (Frame.set_size ..).trans hsz2
-            obtain ⟨hhi3, hns3⟩ := indMeta hsz3 hhi hns
-            have ok3_3 := slotOk_of_lt hns3 ht3Lt
+            obtain ⟨hi3, h3eq, hsz3, hhi3, hns3, hg3⟩ :=
+              sc_set_opaque (v := getSlotD hi sOff2 + c) hsz2 hhi hns ok2_2
+            rw [← h3eq] at sth0; clear h3eq; have ok3_3 := slotOk_of_lt hns3 ht3Lt
             have h3_B2 : getSlotD hi3 sBase2 = getSlotD hi sBase2 := by
-              rw [getSlotD_set_ne ok2_2 hhi2 ht2B2, hpres2 sBase2 ht0B2 ht1B2, hB2C]
+              rw [hg3, ite_eq_right ht2B2, hpres2 sBase2 ht0B2 ht1B2, hB2C]
+            have h3_2 : getSlotD hi3 t2 = getSlotD hi sOff2 + c := (hg3 t2).trans (ite_eq_left rfl)
             have hfit2 : (indU32Addr (getSlotD hi3 sBase2) (getSlotD hi3 t2)).toUSize.toNat + 3 <
-                mem.size := by rw [h3_B2, getSlotD_set_same ok2_2 hhi2]; exact indAddr4Ok_lt hsz h2
-            obtain ⟨sth1, hpcH2⟩ := ind_step_ld4x hwf hcode hh1 hpcH1 (by omega) hsz hhi3 ok3_3
-              (slotOk_of_lt hns3 hB2Lt) (slotOk_of_lt hns3 ht2Lt) hfit2
+                mem.size := by rw [h3_B2, h3_2]; exact indAddr4Ok_lt hsz h2
+            obtain ⟨sth1, hpcH2⟩ := ind_step_ld4x hwf hcode hh1 hpcH1 (sc_lt_add1 hHit6) hsz hhi3
+              ok3_3 (slotOk_of_lt hns3 hB2Lt) (slotOk_of_lt hns3 ht2Lt) hfit2
             let w := ld4 mem (indU32Addr (getSlotD hi sBase2) (getSlotD hi sOff2 + c)).toUSize
               (indAddr4Ok_lt hsz h2) hsz
-            rw [ld4_off_congr (by rw [h3_B2, getSlotD_set_same ok2_2 hhi2]) hfit2
-              (indAddr4Ok_lt hsz h2)] at sth1
-            let hi4 := Frame.set hi3 t3 w ok3_3 hhi3
-            have hsz4 : hi4.size = hi.size := (Frame.set_size ..).trans hsz3
-            obtain ⟨hhi4, hns4⟩ := indMeta hsz4 hhi hns
-            have ok4_4 := slotOk_of_lt hns4 ht4Lt
-            obtain ⟨sth2, hpcH3⟩ := ind_step_cmpI hwf hcode hh2 hpcH2 (by omega) hsz hhi4
+            rw [ld4_off_congr (by rw [h3_B2, h3_2]) hfit2 (indAddr4Ok_lt hsz h2)] at sth1
+            obtain ⟨hi4, h4eq, hsz4, hhi4, hns4, hg4⟩ := sc_set_opaque (v := w) hsz3 hhi hns ok3_3
+            rw [← h4eq] at sth1; clear h4eq; have ok4_4 := slotOk_of_lt hns4 ht4Lt
+            obtain ⟨sth2, hpcH3⟩ := ind_step_cmpI hwf hcode hh2 hpcH2 (sc_lt_add1 hHit6) hsz hhi4
               ok4_4 (slotOk_of_lt hns4 ht3Lt)
-            rw [getSlotD_set_same ok3_3 hhi3, ind_vmEvalCmp_eq0] at sth2
+            rw [hg4, ite_eq_left rfl, ind_vmEvalCmp_eq0] at sth2
             let cmpV := if w == imm then (1 : UInt64) else 0
-            let hi5 := Frame.set hi4 t4 cmpV ok4_4 hhi4
-            have hsz5 : hi5.size = hi.size := (Frame.set_size ..).trans hsz4
-            obtain ⟨hhi5, hns5⟩ := indMeta hsz5 hhi hns
-            have ok5_5 := slotOk_of_lt hns5 ht5Lt
-            obtain ⟨sth3, hpcH4⟩ := ind_step_addI hwf hcode hh3 hpcH3 (by omega) hsz hhi5
+            obtain ⟨hi5, h5eq, hsz5, hhi5, hns5, hg5⟩ :=
+              sc_set_opaque (v := cmpV) hsz4 hhi hns ok4_4
+            rw [← h5eq] at sth2; clear h5eq; have ok5_5 := slotOk_of_lt hns5 ht5Lt
+            obtain ⟨sth3, hpcH4⟩ := ind_step_addI hwf hcode hh3 hpcH3 (sc_lt_add1 hHit6) hsz hhi5
               ok5_5 (slotOk_of_lt hns5 hAccLt)
             have h5_Acc : getSlotD hi5 sAcc = getSlotD hiC sAcc := by
-              rw [getSlotD_set_ne ok4_4 hhi4 ht4A, getSlotD_set_ne ok3_3 hhi3 ht3A,
-                getSlotD_set_ne ok2_2 hhi2 ht2A, hpres2 sAcc ht0A ht1A]
+              rw [hg5, ite_eq_right ht4A, hg4, ite_eq_right ht3A, hg3, ite_eq_right ht2A,
+                hpres2 sAcc ht0A ht1A]
             rw [h5_Acc] at sth3
-            let hi6 := Frame.set hi5 t5 ((getSlotD hiC sAcc + 1) &&& maskAcc) ok5_5 hhi5
-            have hsz6 : hi6.size = hi.size := (Frame.set_size ..).trans hsz5
-            obtain ⟨hhi6, hns6⟩ := indMeta hsz6 hhi hns
-            have okAcc_6 := slotOk_of_lt hns6 hAccLt
-            obtain ⟨sth4, hpcH5⟩ := ind_step_select hwf hcode hh4 hpcH4 (by omega) hsz hhi6
+            obtain ⟨hi6, h6eq, hsz6, hhi6, hns6, hg6⟩ :=
+              sc_set_opaque (v := (getSlotD hiC sAcc + 1) &&& maskAcc) hsz5 hhi hns ok5_5
+            rw [← h6eq] at sth3; clear h6eq; have okAcc_6 := slotOk_of_lt hns6 hAccLt
+            obtain ⟨sth4, hpcH5⟩ := ind_step_select hwf hcode hh4 hpcH4 (sc_lt_add1 hHit6) hsz hhi6
               okAcc_6 (slotOk_of_lt hns6 ht4Lt) (slotOk_of_lt hns6 ht5Lt) okAcc_6
             have h6_4 : getSlotD hi6 t4 = cmpV := by
-              rw [getSlotD_set_ne ok5_5 hhi5 ht54.symm, getSlotD_set_same ok4_4 hhi4]
+              rw [hg6, ite_eq_right ht54.symm, hg5, ite_eq_left rfl]
             have h6_Acc : getSlotD hi6 sAcc = getSlotD hiC sAcc := by
-              rw [getSlotD_set_ne ok5_5 hhi5 ht5A, h5_Acc]
+              rw [hg6, ite_eq_right ht5A, h5_Acc]
             have hSelV : (if getSlotD hi6 t4 != 0 then getSlotD hi6 t5 else getSlotD hi6 sAcc) =
                 if w == imm then (getSlotD hiC sAcc + 1) &&& maskAcc else getSlotD hiC sAcc := by
-              rw [h6_4, getSlotD_set_same ok5_5 hhi5, h6_Acc]
+              rw [h6_4, hg6, ite_eq_left rfl, h6_Acc]
               dsimp only [cmpV]; by_cases h : (w == imm) = true <;> simp [h]
             rw [hSelV] at sth4
             let acc1 := if w == imm then (getSlotD hiC sAcc + 1) &&& maskAcc else getSlotD hiC sAcc
-            let hi7 := Frame.set hi6 sAcc acc1 okAcc_6 hhi6
-            have hsz7 : hi7.size = hi.size := (Frame.set_size ..).trans hsz6
-            obtain ⟨hhi7, hns7⟩ := indMeta hsz7 hhi hns
-            have okIdx_7 := slotOk_of_lt hns7 hIdxLt
-            obtain ⟨sth5, hpcH6⟩ := ind_step_incjlt hwf hcode hh5 hpcH5 (by omega) hsz hhi7
+            obtain ⟨hi7, h7eq, hsz7, hhi7, hns7, hg7⟩ :=
+              sc_set_opaque (v := acc1) hsz6 hhi hns okAcc_6
+            rw [← h7eq] at sth4; clear h7eq; have okIdx_7 := slotOk_of_lt hns7 hIdxLt
+            obtain ⟨sth5, hpcH6⟩ := ind_step_incjlt hwf hcode hh5 hpcH5 hHit6 hsz hhi7
               okIdx_7 (slotOk_of_lt hns7 hLimLt) hILim
             have hpres7 : ∀ s : Slot, s ≠ sAcc → s ≠ t0 → s ≠ t1 → s ≠ t2 → s ≠ t3 →
                 s ≠ t4 → s ≠ t5 → getSlotD hi7 s = getSlotD hiC s :=
               fun s hA h0 h1' h2' h3 h4 h5 => by
-                rw [getSlotD_set_ne okAcc_6 hhi6 hA, getSlotD_set_ne ok5_5 hhi5 h5,
-                  getSlotD_set_ne ok4_4 hhi4 h4, getSlotD_set_ne ok3_3 hhi3 h3,
-                  getSlotD_set_ne ok2_2 hhi2 h2', hpres2 s h0 h1']
-            have h7Idx := hpres7 sIdx hIAcc ht0I ht1I ht2I ht3I ht4I ht5I
-            have h7Lim := (hpres7 sLim hLimAcc ht0L ht1L ht2L ht3L ht4L ht5L).trans hLC
-            rw [h7Idx, h7Lim] at sth5
-            let hi8 := Frame.set hi7 sIdx (getSlotD hiC sIdx + 1) okIdx_7 hhi7
-            have hsz8 : hi8.size = hi.size := (Frame.set_size ..).trans hsz7
-            have h8Idx : getSlotD hi8 sIdx = getSlotD hiC sIdx + 1 := getSlotD_set_same okIdx_7 hhi7
+                rw [hg7, ite_eq_right hA, hg6, ite_eq_right h5, hg5, ite_eq_right h4,
+                  hg4, ite_eq_right h3, hg3, ite_eq_right h2', hpres2 s h0 h1']
+            rw [hpres7 sIdx hIAcc ht0I ht1I ht2I ht3I ht4I ht5I,
+              (hpres7 sLim hLimAcc ht0L ht1L ht2L ht3L ht4L ht5L).trans hLC] at sth5
+            obtain ⟨hi8, h8eq, hsz8, _, _, hg8⟩ :=
+              sc_set_opaque (v := getSlotD hiC sIdx + 1) hsz7 hhi hns okIdx_7
+            rw [← h8eq] at sth5; clear h8eq
+            have h8Idx : getSlotD hi8 sIdx = getSlotD hiC sIdx + 1 :=
+              (hg8 sIdx).trans (ite_eq_left rfl)
             have h8Acc : getSlotD hi8 sAcc = acc1 := by
-              rw [getSlotD_set_ne okIdx_7 hhi7 hIAcc.symm, getSlotD_set_same okAcc_6 hhi6]
+              rw [hg8, ite_eq_right hIAcc.symm, hg7, ite_eq_left rfl]
             have hpres8 : ∀ s : Slot, s ≠ sIdx → s ≠ sAcc → s ≠ t0 → s ≠ t1 → s ≠ t2 → s ≠ t3 →
                 s ≠ t4 → s ≠ t5 → getSlotD hi8 s = getSlotD hiC s :=
               fun s hI hA h0 h1' h2' h3 h4 h5 => by
-                rw [getSlotD_set_ne okIdx_7 hhi7 hI, hpres7 s hA h0 h1' h2' h3 h4 h5]
+                rw [hg8, ite_eq_right hI, hpres7 s hA h0 h1' h2' h3 h4 h5]
             have hAllHit : LocalSteps P pcC hiC mem
                 (if getSlotD hiC sIdx + 1 < getSlotD hi sLim then backPc2.toUSize
                  else hitPc.toUSize + 1 + 1 + 1 + 1 + 1 + 1) hi8 mem :=
@@ -2131,22 +2138,18 @@ public theorem checkIndU32U32CountAt_local {P : Prog} {fn : FnInfo} {slice : Arr
                 (getSlotD hi sOff1 + getSlotD hiC sIdx)).toUSize (indAddr4Ok_lt hsz h1) hsz <
                 getSlotD hi sBound) := hcLt
             simp only [hcLt', ↓reduceIte] at hrun
-            by_cases hnw : getSlotD hiC sIdx < 0xffffffffffffffff
-            rotate_left
-            · simp only [hnw, ↓reduceDIte] at hrun; cases hrun
-            simp only [hnw, ↓reduceDIte] at hrun
+            obtain ⟨hnw, hrun⟩ := sc_dite_some hrun
             have okIdx_2 := slotOk_of_lt hns2 hIdxLt
-            obtain ⟨st3, hpc4⟩ := ind_step_incjlt hwf hcode hs3 hpc3 (by omega) hsz hhi2
+            obtain ⟨st3, hpc4⟩ := ind_step_incjlt hwf hcode hs3 hpc3 hst4 hsz hhi2
               okIdx_2 (slotOk_of_lt hns2 hLimLt) hILim
-            have h2Idx := hpres2 sIdx ht0I ht1I
-            have h2Lim := (hpres2 sLim ht0L ht1L).trans hLC
-            rw [h2Idx, h2Lim] at st3
-            let hi3 := Frame.set hi2 sIdx (getSlotD hiC sIdx + 1) okIdx_2 hhi2
-            have hsz3 : hi3.size = hi.size := (Frame.set_size ..).trans hsz2
-            have h3Idx : getSlotD hi3 sIdx = getSlotD hiC sIdx + 1 := getSlotD_set_same okIdx_2 hhi2
+            rw [hpres2 sIdx ht0I ht1I, (hpres2 sLim ht0L ht1L).trans hLC] at st3
+            obtain ⟨hi3, h3eq, hsz3, _, _, hg3⟩ :=
+              sc_set_opaque (v := getSlotD hiC sIdx + 1) hsz2 hhi hns okIdx_2
+            rw [← h3eq] at st3; clear h3eq
+            have h3Idx : getSlotD hi3 sIdx = getSlotD hiC sIdx + 1 :=
+              (hg3 sIdx).trans (ite_eq_left rfl)
             have hpres3 : ∀ s : Slot, s ≠ sIdx → s ≠ t0 → s ≠ t1 → getSlotD hi3 s =
-              getSlotD hiC s :=
-              fun s hI h0 h1' => by rw [getSlotD_set_ne okIdx_2 hhi2 hI, hpres2 s h0 h1']
+              getSlotD hiC s := fun s hI h0 h1' => by rw [hg3, ite_eq_right hI, hpres2 s h0 h1']
             have h3Acc : getSlotD hi3 sAcc = getSlotD hiC sAcc :=
               hpres3 sAcc hIAcc.symm ht0A ht1A
             by_cases hlt1 : getSlotD hiC sIdx + 1 < getSlotD hi sLim
@@ -2311,90 +2314,68 @@ public theorem checkIndWatchCountAt_local {P : Prog} {fn : FnInfo} {slice : Arra
       have ⟨hhiC, hnsC⟩ := indMeta hszC hhi hns
       have hfitC : (indU32Addr (getSlotD hiC sBase) (getSlotD hiC sIdx)).toUSize.toNat + 3 <
           mem.size := by rw [hBC, hIC]; exact indWatchAddr4_ok hfit hsz hltC
-      obtain ⟨st0, hpc1⟩ := ind_step_ld4x hwf hcode hs0 hpcC (by omega) hsz hhiC
-        (indOk hnsC ht0Lt) (indOk hnsC hBaseLt) (indOk hnsC hIdxLt) hfitC
-      let hi1 := Frame.set hiC t0 (ld4 mem (indU32Addr (getSlotD hiC sBase)
-        (getSlotD hiC sIdx)).toUSize hfitC hsz) (indOk hnsC ht0Lt) hhiC
-      have hsz1 : hi1.size = hi.size := (Frame.set_size ..).trans hszC
-      have ⟨hhi1, hns1⟩ := indMeta hsz1 hhi hns
-      obtain ⟨st1, hpc2⟩ := ind_step_andI hwf hcode hs1 hpc1 (by omega) hsz hhi1
-        (indOk hns1 ht1Lt) (indOk hns1 ht0Lt)
-      let hi2 := Frame.set hi1 t1 (getSlotD hi1 t0 &&& maskBit) (indOk hns1 ht1Lt) hhi1
-      have hsz2 : hi2.size = hi.size := (Frame.set_size ..).trans hsz1
-      have ⟨hhi2, hns2⟩ := indMeta hsz2 hhi hns
-      obtain ⟨st2, hpc3⟩ := ind_step_cmpI_ne0 hwf hcode hs2 hpc2 (by omega) hsz hhi2
-        (indOk hns2 ht2Lt) (indOk hns2 ht1Lt)
-      let hi3 := Frame.set hi2 t2 (if getSlotD hi2 t1 != 0 then 1 else 0) (indOk hns2 ht2Lt) hhi2
-      have hsz3 : hi3.size = hi.size := (Frame.set_size ..).trans hsz2
-      have ⟨hhi3, hns3⟩ := indMeta hsz3 hhi hns
-      obtain ⟨st3, hpc4⟩ := ind_step_addI hwf hcode hs3 hpc3 (by omega) hsz hhi3
-        (indOk hns3 ht3Lt) (indOk hns3 hIdxLt)
-      let hi4 := Frame.set hi3 t3 ((getSlotD hi3 sIdx + 1) &&& 0xffffffffffffffff)
-        (indOk hns3 ht3Lt) hhi3
-      have hsz4 : hi4.size = hi.size := (Frame.set_size ..).trans hsz3
-      have ⟨hhi4, hns4⟩ := indMeta hsz4 hhi hns
-      obtain ⟨st4, hpc5⟩ := ind_step_addI hwf hcode hs4 hpc4 (by omega) hsz hhi4
-        (indOk hns4 ht4Lt) (indOk hns4 hIdxLt)
-      let hi5 := Frame.set hi4 t4 ((getSlotD hi4 sIdx + 2) &&& 0xffffffffffffffff)
-        (indOk hns4 ht4Lt) hhi4
-      have hsz5 : hi5.size = hi.size := (Frame.set_size ..).trans hsz4
-      have ⟨hhi5, hns5⟩ := indMeta hsz5 hhi hns
-      obtain ⟨st5, hpc6⟩ := ind_step_select hwf hcode hs5 hpc5 (by omega) hsz hhi5
-        (indOk hns5 hIdxLt) (indOk hns5 ht2Lt) (indOk hns5 ht3Lt) (indOk hns5 ht4Lt)
-      let hi6 := Frame.set hi5 sIdx (if getSlotD hi5 t2 != 0 then getSlotD hi5 t3 else
-        getSlotD hi5 t4) (indOk hns5 hIdxLt) hhi5
-      have hsz6 : hi6.size = hi.size := (Frame.set_size ..).trans hsz5
-      have ⟨hhi6, hns6⟩ := indMeta hsz6 hhi hns
-      obtain ⟨st6, hpc7⟩ := ind_step_addI hwf hcode hs6 hpc6 (by omega) hsz hhi6
-        (indOk hns6 hCntLt) (indOk hns6 hCntLt)
-      let hi7 := Frame.set hi6 sCnt ((getSlotD hi6 sCnt + 1) &&& maskCnt) (indOk hns6 hCntLt) hhi6
-      have hsz7 : hi7.size = hi.size := (Frame.set_size ..).trans hsz6
-      have ⟨hhi7, hns7⟩ := indMeta hsz7 hhi hns
-      obtain ⟨st7, hpc8⟩ := sc_step_jult hwf hcode hs7 hpc7 (by omega) hsz hhi7
-        (indOk hns7 hIdxLt) (indOk hns7 hLimLt)
       let w := ld4 mem (indU32Addr base i).toUSize (indWatchAddr4_ok hfit hsz hltC) hsz
       let i' := if (w &&& maskBit) != 0 then i + 1 else i + 2; let cnt' := (cnt + 1) &&& maskCnt
-      have hwEq : ld4 mem (indU32Addr (getSlotD hiC sBase) (getSlotD hiC sIdx)).toUSize hfitC hsz =
-          w := ld4_off_congr (by rw [hBC, hIC]) hfitC (indWatchAddr4_ok hfit hsz hltC)
+      obtain ⟨st0, hpc1⟩ := ind_step_ld4x hwf hcode hs0 hpcC (sc_lt_add hst8) hsz hhiC
+        (indOk hnsC ht0Lt) (indOk hnsC hBaseLt) (indOk hnsC hIdxLt) hfitC
+      rw [ld4_off_congr (by rw [hBC, hIC]) hfitC (indWatchAddr4_ok hfit hsz hltC)] at st0
+      obtain ⟨hi1, h1eq, hsz1, hhi1, hns1, hg1⟩ :=
+        sc_set_opaque (v := w) hszC hhi hns (indOk hnsC ht0Lt)
+      rw [← h1eq] at st0; clear h1eq
+      obtain ⟨st1, hpc2⟩ := ind_step_andI hwf hcode hs1 hpc1 (sc_lt_add1 hst8) hsz hhi1
+        (indOk hns1 ht1Lt) (indOk hns1 ht0Lt)
+      rw [hg1, ite_eq_left rfl] at st1
+      obtain ⟨hi2, h2eq, hsz2, hhi2, hns2, hg2⟩ :=
+        sc_set_opaque (v := w &&& maskBit) hsz1 hhi hns (indOk hns1 ht1Lt)
+      rw [← h2eq] at st1; clear h2eq
+      obtain ⟨st2, hpc3⟩ := ind_step_cmpI_ne0 hwf hcode hs2 hpc2 (sc_lt_add1 hst8) hsz hhi2
+        (indOk hns2 ht2Lt) (indOk hns2 ht1Lt)
+      rw [hg2, ite_eq_left rfl] at st2
+      let v2 : UInt64 := if (w &&& maskBit) != 0 then 1 else 0
+      obtain ⟨hi3, h3eq, hsz3, hhi3, hns3, hg3⟩ :=
+        sc_set_opaque (v := v2) hsz2 hhi hns (indOk hns2 ht2Lt)
+      rw [← h3eq] at st2; clear h3eq
+      obtain ⟨st3, hpc4⟩ := ind_step_addI hwf hcode hs3 hpc3 (sc_lt_add1 hst8) hsz hhi3
+        (indOk hns3 ht3Lt) (indOk hns3 hIdxLt)
       have h3Idx : getSlotD hi3 sIdx = i := by
-        dsimp only [hi3, hi2, hi1]; rw [getSlotD_set_ne (indOk hns2 ht2Lt) hhi2 ht2I,
-          getSlotD_set_ne (indOk hns1 ht1Lt) hhi1 ht1I,
-          getSlotD_set_ne (indOk hnsC ht0Lt) hhiC ht0I, hIC]
-      have h4Idx : getSlotD hi4 sIdx = i := by
-        dsimp only [hi4]; rw [getSlotD_set_ne (indOk hns3 ht3Lt) hhi3 ht3I, h3Idx]
+        rw [hg3, ite_eq_right ht2I, hg2, ite_eq_right ht1I, hg1, ite_eq_right ht0I, hIC]
+      rw [h3Idx, ind_u64_and_allOnes] at st3
+      obtain ⟨hi4, h4eq, hsz4, hhi4, hns4, hg4⟩ :=
+        sc_set_opaque (v := i + 1) hsz3 hhi hns (indOk hns3 ht3Lt)
+      rw [← h4eq] at st3; clear h4eq
+      obtain ⟨st4, hpc5⟩ := ind_step_addI hwf hcode hs4 hpc4 (sc_lt_add1 hst8) hsz hhi4
+        (indOk hns4 ht4Lt) (indOk hns4 hIdxLt)
+      rw [hg4, ite_eq_right ht3I, h3Idx, ind_u64_and_allOnes] at st4
+      obtain ⟨hi5, h5eq, hsz5, hhi5, hns5, hg5⟩ :=
+        sc_set_opaque (v := i + 2) hsz4 hhi hns (indOk hns4 ht4Lt)
+      rw [← h5eq] at st4; clear h5eq
+      obtain ⟨st5, hpc6⟩ := ind_step_select hwf hcode hs5 hpc5 (sc_lt_add1 hst8) hsz hhi5
+        (indOk hns5 hIdxLt) (indOk hns5 ht2Lt) (indOk hns5 ht3Lt) (indOk hns5 ht4Lt)
       have h5t2 : (getSlotD hi5 t2 != 0) = ((w &&& maskBit) != 0) := by
-        dsimp only [hi5, hi4, hi3, hi2, hi1]
-        rw [getSlotD_set_ne (indOk hns4 ht4Lt) hhi4 ht42.symm,
-          getSlotD_set_ne (indOk hns3 ht3Lt) hhi3 ht32.symm,
-          getSlotD_set_same (indOk hns2 ht2Lt) hhi2, getSlotD_set_same (indOk hns1 ht1Lt) hhi1,
-          getSlotD_set_same (indOk hnsC ht0Lt) hhiC, hwEq]
-        by_cases hb : ((w &&& maskBit) != 0) = true <;> simp [hb]
-      have h5t3 : getSlotD hi5 t3 = i + 1 := by
-        dsimp only [hi5, hi4]; rw [getSlotD_set_ne (indOk hns4 ht4Lt) hhi4 ht43.symm,
-          getSlotD_set_same (indOk hns3 ht3Lt) hhi3, h3Idx, ind_u64_and_allOnes]
-      have h5t4 : getSlotD hi5 t4 = i + 2 := by
-        dsimp only [hi5]; rw [getSlotD_set_same (indOk hns4 ht4Lt) hhi4, h4Idx, ind_u64_and_allOnes]
-      have h6Idx : getSlotD hi6 sIdx = i' := by
-        dsimp only [hi6]; rw [getSlotD_set_same (indOk hns5 hIdxLt) hhi5, h5t2, h5t3, h5t4]
+        rw [hg5, ite_eq_right ht42.symm, hg4, ite_eq_right ht32.symm, hg3, ite_eq_left rfl]
+        dsimp only [v2]; by_cases hb : ((w &&& maskBit) != 0) = true <;> simp [hb]
+      rw [h5t2, hg5, ite_eq_right ht43.symm, hg4, ite_eq_left rfl, hg5, ite_eq_left rfl] at st5
+      obtain ⟨hi6, h6eq, hsz6, hhi6, hns6, hg6⟩ :=
+        sc_set_opaque (v := i') hsz5 hhi hns (indOk hns5 hIdxLt)
+      rw [← h6eq] at st5; clear h6eq
+      obtain ⟨st6, hpc7⟩ := ind_step_addI hwf hcode hs6 hpc6 (sc_lt_add1 hst8) hsz hhi6
+        (indOk hns6 hCntLt) (indOk hns6 hCntLt)
       have h6Cnt : getSlotD hi6 sCnt = cnt := by
-        dsimp only [hi6, hi5, hi4, hi3, hi2, hi1]
-        rw [getSlotD_set_ne (indOk hns5 hIdxLt) hhi5 hICnt.symm,
-          getSlotD_set_ne (indOk hns4 ht4Lt) hhi4 ht4C.symm,
-          getSlotD_set_ne (indOk hns3 ht3Lt) hhi3 ht3C,
-          getSlotD_set_ne (indOk hns2 ht2Lt) hhi2 ht2C,
-          getSlotD_set_ne (indOk hns1 ht1Lt) hhi1 ht1C,
-          getSlotD_set_ne (indOk hnsC ht0Lt) hhiC ht0C, hCC]
+        rw [hg6, ite_eq_right hICnt.symm, hg5, ite_eq_right ht4C.symm, hg4, ite_eq_right ht3C,
+          hg3, ite_eq_right ht2C, hg2, ite_eq_right ht1C, hg1, ite_eq_right ht0C, hCC]
+      rw [h6Cnt] at st6
+      obtain ⟨hi7, h7eq, hsz7, hhi7, hns7, hg7⟩ :=
+        sc_set_opaque (v := cnt') hsz6 hhi hns (indOk hns6 hCntLt)
+      rw [← h7eq] at st6; clear h7eq
+      obtain ⟨st7, hpc8⟩ := sc_step_jult hwf hcode hs7 hpc7 hst8 hsz hhi7
+        (indOk hns7 hIdxLt) (indOk hns7 hLimLt)
       have h7Idx : getSlotD hi7 sIdx = i' := by
-        dsimp only [hi7]; rw [getSlotD_set_ne (indOk hns6 hCntLt) hhi6 hICnt, h6Idx]
-      have h7Cnt : getSlotD hi7 sCnt = cnt' := by
-        dsimp only [hi7]; rw [getSlotD_set_same (indOk hns6 hCntLt) hhi6, h6Cnt]
+        rw [hg7, ite_eq_right hICnt, hg6, ite_eq_left rfl]
+      have h7Cnt : getSlotD hi7 sCnt = cnt' := (hg7 sCnt).trans (ite_eq_left rfl)
       have h7Pres : ∀ s : Slot, s ≠ sIdx → s ≠ sCnt → s ≠ t0 → s ≠ t1 → s ≠ t2 → s ≠ t3 →
           s ≠ t4 → getSlotD hi7 s = getSlotD hiC s := fun s hI hC h0 h1 h2 h3 h4 => by
-        dsimp only [hi7, hi6, hi5, hi4, hi3, hi2, hi1]
-        rw [getSlotD_set_ne (indOk hns6 hCntLt) hhi6 hC,
-          getSlotD_set_ne (indOk hns5 hIdxLt) hhi5 hI, getSlotD_set_ne (indOk hns4 ht4Lt) hhi4 h4,
-          getSlotD_set_ne (indOk hns3 ht3Lt) hhi3 h3, getSlotD_set_ne (indOk hns2 ht2Lt) hhi2 h2,
-          getSlotD_set_ne (indOk hns1 ht1Lt) hhi1 h1, getSlotD_set_ne (indOk hnsC ht0Lt) hhiC h0]
+        rw [hg7, ite_eq_right hC, hg6, ite_eq_right hI, hg5, ite_eq_right h4, hg4, ite_eq_right h3,
+          hg3, ite_eq_right h2, hg2, ite_eq_right h1, hg1, ite_eq_right h0]
       have h7Lim : getSlotD hi7 sLim = lim :=
         (h7Pres sLim hILim.symm hLimCnt ht0L ht1L ht2L ht3L ht4L.symm).trans hLC
       have h7Base : getSlotD hi7 sBase = base :=
@@ -2406,19 +2387,9 @@ public theorem checkIndWatchCountAt_local {P : Prog} {fn : FnInfo} {slice : Arra
         okIdx okCnt i cnt hltC
       dsimp only at hUnf ⊢; rw [hUnf]; by_cases hlt' : i' < lim
       · simp only [hlt', ↓reduceIte] at hsteps1
-        have hdec : lim.toNat - i'.toNat ≤ m := by
-          have husz : USize.size ≤ 2 ^ 64 := USize.size_le; have hltN : i.toNat < lim.toNat := hltC
-          have hlimB : lim.toNat * 4 ≤ mem.size := by omega
-          have h1 : (i + 1).toNat = i.toNat + 1 := by
-            rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl]
-            exact Nat.mod_eq_of_lt (by omega)
-          have h2 : (i + 2).toNat = i.toNat + 2 := by
-            rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl]
-            exact Nat.mod_eq_of_lt (by omega)
-          dsimp only [i']; split <;> omega
         obtain ⟨pcE, hiE, hpcE, hsteps2, hszE, hIE, hCE, hPE⟩ :=
           ih backPc.toUSize hi7 i' cnt' hsz7 (by rw [UInt32.toNat_toUSize]; exact hBackEq)
-            h7Idx h7Cnt h7Lim h7Base hlt' hdec
+            h7Idx h7Cnt h7Lim h7Base hlt' (sc_watchCount_dec hsz hfit hltC hle)
         exact ⟨pcE, hiE, hpcE, hsteps1.trans hsteps2, hszE, hIE, hCE,
           fun s hI hC h0 h1 h2 h3 h4 => (hPE s hI hC h0 h1 h2 h3 h4).trans
             (h7Pres s hI hC h0 h1 h2 h3 h4)⟩
