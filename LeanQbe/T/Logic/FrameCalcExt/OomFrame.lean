@@ -21,6 +21,7 @@ meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalcExt.MonoPool
+meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
 # OOM `{0, 1}` Fallible Calls, `fmono`, `HeadMem`, & Contiguous `MemRange` Merges (`OomFrame`)
@@ -946,18 +947,17 @@ def upgradeAllMonoHyps (g : MVarId) (target? : Option Lean.Expr := none)
 - Otherwise upgrades all `MonoHeap`-registered hypotheses across `⋆`-chains in the local context
   (or the specific hypothesis `at h`, optionally `to s'`). -/
 @[tactic tacFmono] public def evalTacFmono : Tactic := fun stx => do
-  let `(tactic| fmono $[to $tgtStx]? $[at $hStx]?) := stx | throwUnsupportedSyntax
+  let tgtStx : Option Term := if stx[1].isNone then none else some ⟨stx[1][1]⟩
+  let hStx : Option Ident := if stx[2].isNone then none else some ⟨stx[2][1]⟩
   let g ← getMainGoal
   -- If no `to` / `at` modifiers, first try closing a pure monotone goal directly
   if tgtStx.isNone && hStx.isNone then
     let ty ← g.withContext do instantiateMVars (← g.getType)
     if let some pf ← g.withContext (solveFmonoPureGoal? ty) then
-      g.assign pf
-      replaceMainGoal []
-      return
+      g.assign pf; replaceMainGoal []; return
     let s ← saveState
     try
-      evalTactic (← `(tactic| pool_mono))
+      evalTacPoolMono Syntax.missing
       if (← getUnsolvedGoals).isEmpty then return
       s.restore
     catch _ => s.restore
@@ -1008,66 +1008,33 @@ private def isRc01Disj (e : Lean.Expr) : MetaM Bool := do
 the dead branch (whose condition is contradictory for the known `rc ∈ {0, 1}`) and returning the
 single surviving branch goal. -/
 private def stepOomJnzDeadBranch (g0 : MVarId) : TacticM MVarId := do
-  let mut g := g0
-  let mut ty ← g.withContext do return (← instantiateMVars (← g.getType)).consumeMData.headBeta
-  let mut fuel : Nat := 32
-  while fuel > 0 && ty.isAppOfArity ``LeanQbe.T.wp 6 do
-    fuel := fuel - 1
-    let wpArgs := ty.getAppArgs
-    let e ← g.withContext (FC.Head.whnfHeadExpr wpArgs[4]!)
-    if e.isAppOfArity ``LeanQbe.T.Expr.let_ 6 then
-      let s ← saveState
-      match ← g.withContext (FC.Head.stepLetHead g wpArgs (e.getArg! 4) (e.getArg! 5)) with
-      | some [gNext] =>
-        g := gNext
-        ty ← g.withContext do return (← instantiateMVars (← g.getType)).consumeMData.headBeta
-      | _ => s.restore; break
-    else
-      break
-  let (gT, gF) ←
-    if ty.isAppOfArity ``LeanQbe.T.wp 6 then
-      let wpArgs := ty.getAppArgs
-      let e ← g.withContext (FC.Head.whnfHeadExpr wpArgs[4]!)
-      if e.isAppOfArity ``LeanQbe.T.Expr.jnz 6 then
-        let Γ := wpArgs[0]!; let rs := wpArgs[1]!; let Q := wpArgs[2]!
-        let X := wpArgs[3]!; let m := wpArgs[5]!
-        let c := e.getArg! 3; let e1 := e.getArg! 4; let e2 := e.getArg! 5
-        let vc := FC.Head.reduceArgVal (Lean.mkConst ``LeanQbe.T.Ty.bool) c
-        g.withContext <| FC.Head.assignHead2 g ``FC.Head.head_wp_jnz
-          #[Γ, rs, Q, X, m, c, vc, e1, e2, FC.Head.mkRefl0 (Lean.mkConst ``Bool) vc]
-      else
-        setGoals [g]
-        try evalTactic (← `(tactic| wp_unfold)) catch _ => pure ()
-        let g' ← getMainGoal
-        match ← g'.apply (mkConst ``And.intro) with
-        | [a, b] => pure (a, b)
-        | _ => throwError "fcall_oom: expected `Expr.jnz` after OOM call"
-    else
-      match ← g.apply (mkConst ``And.intro) with
-      | [a, b] => pure (a, b)
-      | _ => throwError "fcall_oom: expected `Expr.jnz` or `(_ → _) ∧ (_ → _)` after OOM call"
+  let (gT, gF) ← stepLetsToJnzSplit g0 "fcall_oom"
   -- Try closing `gT` as dead branch; if closed, return `gF` (after introing its trivial hyp)
-  let tryCloseDead (gd : MVarId) : TacticM Bool := do
+  let tryCloseDead (gd : MVarId) : MetaM Bool := do
     let s ← saveState
     try
-      setGoals [gd]
-      evalTactic (← `(tactic| (intro h; first
-        | exact Bool.noConfusion h
-        | exact absurd rfl h
-        | exact absurd h (by decide)
-        | (simp at h))))
-      if (← getUnsolvedGoals).isEmpty then return true
-      s.restore; return false
-    catch _ =>
-      s.restore; return false
-  if ← tryCloseDead gT then
-    let (hFv, gLive) ← gF.intro1P
-    let gLive ← try gLive.clear hFv catch _ => pure gLive
-    return gLive
-  if ← tryCloseDead gF then
-    let (hFv, gLive) ← gT.intro1P
-    let gLive ← try gLive.clear hFv catch _ => pure gLive
-    return gLive
+      let (hFv, gd1) ← gd.intro1
+      if ← gd1.contradictionCore {} then return true
+      let okDec ← gd1.withContext do
+        try
+          let hTy ← instantiateMVars (← hFv.getType)
+          let some pNeg ← FC.Head.proveClosedDecide? (mkApp (mkConst ``Not) hTy) | return false
+          gd1.assign (← mkAppOptM ``absurd
+            #[some hTy, some (← gd1.getType), some (.fvar hFv), some pNeg])
+          return true
+        catch _ => return false
+      if okDec then return true
+      let ctx ← gd1.withContext do
+        Simp.mkContext (config := { failIfUnchanged := false })
+          (simpTheorems := #[← getSimpTheorems]) (congrTheorems := ← getSimpCongrTheorems)
+      if (← gd1.withContext (simpGoal gd1 ctx #[← Simp.getSimprocs]
+          (simplifyTarget := false) (fvarIdsToSimp := #[hFv]))).1.isNone then return true
+    catch _ => pure ()
+    s.restore; return false
+  let introClear (gArm : MVarId) : MetaM MVarId := do
+    let (hFv, gLive) ← gArm.intro1P; try gLive.clear hFv catch _ => pure gLive
+  if ← tryCloseDead gT then return ← introClear gF
+  if ← tryCloseDead gF then return ← introClear gT
   throwError "fcall_oom: neither `jnz` branch was dead after substituting `rc ∈ \{0, 1}`"
 
 /-- Specialize newly introduced guarded postconditions `0#64 = 0#64 → P` / `1#64 = 1#64 → P`
@@ -1128,8 +1095,11 @@ discharge the dead `jnz` branches in both cases, specialize the `{0, 1}` postcon
 all `MonoHeap` hypotheses via `fmono`, optionally discharge the `rc = 0#64` cleanup goal via
 `on_fail`, and leave the cleanup (if not closed) and `rc = 1#64` continuation goals. -/
 @[tactic tacFcallOom] public def evalTacFcallOom : Tactic := fun stx => do
-  let `(tactic| fcall_oom $specStx $[=> $ids*]? $[using $uStx]? $[on_fail $failTac]?) := stx
-    | throwUnsupportedSyntax
+  let specStx : Term := ⟨stx[1]⟩
+  let ids : Option (Array Ident) :=
+    if stx[2].isNone then none else some (stx[2][1].getArgs.map (⟨·⟩))
+  let uStx : Option Term := if stx[3].isNone then none else some ⟨stx[3][1]⟩
+  let failTac : Option Syntax := if stx[4].isNone then none else some stx[4][1]
   let g0 ← getMainGoal
   let preFVars : FVarIdSet :=
     (← g0.getDecl).lctx.foldl (fun s d => s.insert d.fvarId) {}
@@ -1183,14 +1153,7 @@ all `MonoHeap` hypotheses via `fmono`, optionally discharge the `rc = 0#64` clea
       | some (z, _) => pure z
       | none => throwError "fcall_oom: unexpected branch hypothesis `{eqTy}`"
     -- Substitute `rc = 0#64` / `rc = 1#64`
-    gB ← try
-        pure (← substCore gB eqFv (symm := false) (tryToSkip := false)).2
-      catch _ =>
-        setGoals [gB]
-        let eqName ← gB.withContext do pure (← eqFv.getDecl).userName
-        let eqId := mkIdent eqName
-        try evalTactic (← `(tactic| subst $eqId)) catch _ => pure ()
-        getMainGoal
+    gB ← try Meta.subst gB eqFv catch _ => pure gB
     -- Step `if (rc == 0ULL)` and discharge the dead branch
     gB ← stepOomJnzDeadBranch gB
     -- Specialize `{0, 1}` postcondition implications
@@ -1275,7 +1238,7 @@ private partial def extractDomMemTree? (P : Lean.Expr) :
 `⋆`-chain in hypothesis `h` (or all spatial hypotheses if `at h` is omitted) into a single
 head `DomMem (fun k => D1 k ∨ D2 k ∨ ...)` in `O(tree size)`. -/
 @[tactic tacFdomMerge] public def evalTacFdomMerge : Tactic := fun stx => do
-  let `(tactic| fdom_merge $[at $hStx]?) := stx | throwUnsupportedSyntax
+  let hStx : Option Ident := if stx[1].isNone then none else some ⟨stx[1][1]⟩
   let g ← getMainGoal
   let hyps : Array FVarId ← g.withContext do
     match hStx with

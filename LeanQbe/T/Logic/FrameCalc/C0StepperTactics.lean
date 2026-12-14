@@ -1394,15 +1394,13 @@ private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
   if ty0.isAppOf ``LeanQbe.T.Func.wpRo && ty0.getAppNumArgs ≥ 5 then
     let parent := (← g.mvarId.getDecl).lctx
     if let some c := (ty0.getArg! 4).consumeMData.getAppFn.constName? then
-      let gs ← Tactic.run g.mvarId (evalTactic (← `(tactic|
-        unfold LeanQbe.T.Func.wpRo $(mkIdent c):ident)))
-      return .stepped (← childGoals g parent gs)
+      let m1 ← Meta.unfoldTarget g.mvarId ``LeanQbe.T.Func.wpRo
+      return .stepped (← childGoals g parent [← Meta.unfoldTarget m1 c])
   if ty0.isAppOf ``LeanQbe.T.Func.wpRoInd && ty0.getAppNumArgs ≥ 6 then
     let parent := (← g.mvarId.getDecl).lctx
     if let some c := (ty0.getArg! 5).consumeMData.getAppFn.constName? then
-      let gs ← Tactic.run g.mvarId (evalTactic (← `(tactic|
-        unfold LeanQbe.T.Func.wpRoInd $(mkIdent c):ident)))
-      return .stepped (← childGoals g parent gs)
+      let m1 ← Meta.unfoldTarget g.mvarId ``LeanQbe.T.Func.wpRoInd
+      return .stepped (← childGoals g parent [← Meta.unfoldTarget m1 c])
   -- SLRO `wpRo` / `wpRoInd` stepping (active when `WpRoHeadRules` is imported)
   if (← getEnv).contains `FC.Head.head_wpRo_roAddr then
     let roMatch? ← g.mvarId.withContext do
@@ -2288,11 +2286,13 @@ public def runFguardOkImpl (herrStx : Term) (hOk? : Option Ident) : TacticM Unit
   setGoals [armT]
   FC.HeadCore.runFstepsStraight false 10000
   let hcTName ← (← getMainGoal).withContext do return (← hcTId.getDecl).userName
-  let hcTIdent := mkIdent hcTName
-  evalTactic (← `(tactic| first
-    | exact $herrStx
-    | exact ($herrStx) $hcTIdent
-    | apply $herrStx))
+  let tryExact (t : Syntax) : TacticM Bool := do
+    let s ← saveState
+    try closeMainGoalUsing `exact fun type _ => elabTermEnsuringType t type; return true
+    catch _ => s.restore; return false
+  unless ← tryExact herrStx do
+    unless ← tryExact (Syntax.mkApp herrStx #[mkIdent hcTName]) do
+      evalApplyLikeTactic (fun g e => g.apply e (term? := some m!"`{e}`")) herrStx
   let errRem ← getUnsolvedGoals
   -- Normalize false (ok) branch
   let (armF, hcFId, hcFTy) ← introAndNormArm h2 hOk?

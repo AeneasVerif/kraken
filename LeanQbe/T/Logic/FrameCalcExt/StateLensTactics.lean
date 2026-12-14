@@ -722,9 +722,11 @@ private def unfocusExplicitState (atoms : Array Lean.Expr) (restIdx : Nat)
     used := used.set! idx true; idxs := idxs.push idx; fullEqs := fullEqs.push pf
   let hAgr ← if let some p ← proveAgreeOutsideMeta? ι σ decInst L hidden s₀ sExpr then pure p else
     let mAgr ← mkFreshExprMVar (← optApp ``Ws.AgreeOutside #[ι, σ, decInst, L, hidden, s₀, sExpr])
-    let gs ← Tactic.run mAgr.mvarId! (evalTactic (← `(tactic|
-      intro k hk hnin; simp_all only [SetLens.get_set_self, SetLens.get_set_ne];
-      try cases k <;> simp_all)))
+    let gs ← Tactic.run mAgr.mvarId! <| FC.Head.evalTacticStr
+      "intro k hk hnin; \
+       simp_all only [LeanQbe.T.FC.Ext.SetLens.get_set_self, \
+         LeanQbe.T.FC.Ext.SetLens.get_set_ne]; \
+       try cases k <;> simp_all"
     unless gs.isEmpty do throwError "unfocus_slice: cannot prove `AgreeOutside`"
     instantiateMVars mAgr
   return (sExpr, idxs, fullEqs, hAgr)
