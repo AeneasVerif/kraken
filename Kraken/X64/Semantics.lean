@@ -192,23 +192,6 @@ def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms :=
 def BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
   w.take address_size.address_size.bits
 
-def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
-  Float32.ofBits (UInt32.ofBitVec v)
-
-def Float32.toBitVec (f : Float32) : BitVec 32 :=
-  UInt32.toBitVec (Float32.toBits f)
-
-/-- An SSE single-precision operation on one lane: a NaN operand propagates (quieted, the first
-operand winning), and an invalid operation gives the default NaN ("QNaN floating-point
-indefinite"). In binary32, `0x400000` is bit 22, the most significant fraction bit, which makes a
-NaN quiet; `0xffc00000` (sign set, exponent all ones, fraction `100…0`) is the default NaN.
-Lean's `Float32` can't express this: its logical model has a single NaN (all NaNs are equal), so
-every NaN result reads back as `0x7fc00000`. -/
-def sseBinOp (op : Float32 → Float32 → Float32) (a b : BitVec 32) : BitVec 32 :=
-  if a.toFloat32.isNaN then a ||| 0x400000#32
-  else if b.toFloat32.isNaN then b ||| 0x400000#32
-  else let r := op a.toFloat32 b.toFloat32; if r.isNaN then 0xffc00000#32 else r.toBitVec
-
 structure StatusFlags where
   cf : Bool
   pf : Bool
@@ -909,15 +892,15 @@ match i with
   | .vmovdqa dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvx dst val p (checkAlign := true) next)
-  -- TODO: MXCSR
+  -- Packed floating point, in the default environment (round to nearest even, exceptions masked)
   | .subps dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (sseBinOp (· - ·)) b a) p next))
+      s.setAvxLegacy dst (BitVec.packedBinOp .W32 X86Float.F32.sub b a) p next))
   | .addps dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (sseBinOp (· + ·)) b a) p next))
+      s.setAvxLegacy dst (BitVec.packedBinOp .W32 X86Float.F32.add b a) p next))
   -- Legacy SSE memory operands must be 16-byte aligned, except for `movdqu`.
   | .movdqu dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
   | .movdqa dst src =>

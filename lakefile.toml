@@ -29,9 +29,7 @@ name = "att2intel"
 root = "Att2Intel"
 supportInterpreter = true
 
-# kim-em/lean-hardware-float (formerly lean-x86-float) at a commit before its Lake package was
-# renamed from `x86float` to `hardwarefloat`, so it is still required as `x86float`.
 [[require]]
-name = "x86float"
+name = "hardwarefloat"
 git = "https://github.com/kim-em/lean-hardware-float"
-rev = "6e4f0bc525ceb0993ae1547918fce7fba4172388"
+rev = "e6127d1711bcf0aa3670c49ac69412977098314d"
