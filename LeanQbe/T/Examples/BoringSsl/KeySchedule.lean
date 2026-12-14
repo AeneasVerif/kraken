@@ -38,7 +38,7 @@ open LeanQbe.T.Examples.BoringSsl.LibCrypto
 
 public section
 
-run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_hs_prim) "
+cpp0_rodata! (wf := true, real_fnptr := true, expose := true) bssl_hs_prim "
 #include \"bssl_tls13.hpp\"
 
 extern \"C\" {
@@ -106,9 +106,9 @@ extern \"C\" i32 bssl_hs_expand_empty(u16 cipher_id, u8 *out, size_t out_len,
   hsh_v.len = 0ULL;
   return bssl_tls13_hkdf_expand_label(out, out_len, md, &sec_v, &lbl_v, &hsh_v);
 }
-" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+"
 
-run_cmd (LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `bssl_hs_enc) "
+cpp0_rodata! (wf := true, real_fnptr := true, expose := true) bssl_hs_enc "
 #include \"bssl_tls13.hpp\"
 
 extern \"C\" {
@@ -334,7 +334,7 @@ extern \"C\" void bssl_tls13_fail_closed(SSL_HANDSHAKE *hs, u32 alert) {
   bssl_aead_ctx_cleanup(&hs->read_aead);
   bssl_aead_ctx_cleanup(&hs->write_aead);
 }
-" (forceExpose := true) (emitWf := true) (realFnPtr := true))
+"
 
 public theorem bssl_hs_enc_no_callTables :
     bsslModNoCallTables bssl_hs_prim_module = true ∧

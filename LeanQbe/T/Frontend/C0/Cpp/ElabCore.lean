@@ -44,6 +44,7 @@ public structure Cpp0DeclOptsCfg : Type where
   balancedSwitch : Bool := true
   cyclic : Bool := false
   forceCompact : Bool := false
+  forceExpose : Bool := false
   realFnPtr : Bool := true
   deriving Repr, BEq, Inhabited
 

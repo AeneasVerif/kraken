@@ -13,6 +13,7 @@ public import LeanQbe.T.WPGen
 public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.SemExt.CT
+public import LeanQbe.T.CT.SmoothCTAlloc
 public import LeanQbe.T.RodataLemmas
 public import LeanQbe.T.MainLinkGen
 public import LeanQbe.T.Logic.MemLemmas
@@ -20,7 +21,10 @@ public import LeanQbe.T.Examples.BoringSsl.Types
 public import LeanQbe.T.Examples.BoringSsl.LibCrypto
 public import LeanQbe.T.Examples.BoringSsl.Record
 public import LeanQbe.T.Examples.BoringSsl.KeySchedule
+public import LeanQbe.T.Examples.BoringSsl.Asymmetric
 public import LeanQbe.T.Examples.BoringSsl.Handshake
+public import LeanQbe.T.Examples.BoringSsl.WireTransport
+public import LeanQbe.T.Examples.BoringSsl.ServerHandshake
 public import LeanQbe.T.Examples.BoringSsl.FullMod
 public import LeanQbe.T.Examples.BoringSsl.ProofsCore
 import LeanQbe.T.Native.Std3Guard
@@ -56,7 +60,10 @@ open LeanQbe.T.Examples.BoringSsl.Types
 open LeanQbe.T.Examples.BoringSsl.LibCrypto
 open LeanQbe.T.Examples.BoringSsl.Record
 open LeanQbe.T.Examples.BoringSsl.KeySchedule
+open LeanQbe.T.Examples.BoringSsl.Asymmetric
 open LeanQbe.T.Examples.BoringSsl.Handshake
+open LeanQbe.T.Examples.BoringSsl.WireTransport
+open LeanQbe.T.Examples.BoringSsl.ServerHandshake
 open LeanQbe.T.Examples.BoringSsl.FullMod
 open LeanQbe.T.Examples.BoringSsl.ProofsCore
 
@@ -129,7 +136,7 @@ private theorem loadVal_bits_mem_only (p : BitVec 64) (bs : List UInt8)
   have hbv := loadVal_toBytes_bits hle hm2
   rw [hbv, BitVec.ofInt_toInt]
 
-private theorem loadVal_bits_mem_off (ro : RoState) (p : BitVec 64) (bs : List UInt8)
+public theorem loadVal_bits_mem_off (ro : RoState) (p : BitVec 64) (bs : List UInt8)
     (len off w : Nat) (v : BitVec w) (R : Mem 64 → Prop) (m : Mem 64)
     (hbw : 8 * (Ty.bits w).bytes = w) (hpos : 0 < (Ty.bits w).bytes)
     (hlen : bs.length = len) (hfit : off + (Ty.bits w).bytes ≤ len) (hmax : len < 2 ^ 64)
@@ -150,7 +157,7 @@ private theorem loadVal_bits_ro_off (ro : RoState) (p : BitVec 64) (bs : List UI
   loadVal_roLoadMem_of_ro hdisj
     (loadVal_bits_mem_only p bs len off w v R_ro ro.mem hbw hpos hlen hfit hmax hslice hro)
 
-private theorem storeOk_u32_mem_off (p : BitVec 64) (bs : List UInt8)
+public theorem storeOk_u32_mem_off (p : BitVec 64) (bs : List UInt8)
     (len off : Nat) (v0 : BitVec 32) (R : Mem 64 → Prop) (m : Mem 64)
     (hlen : bs.length = len) (hfit : off + 4 ≤ len) (hmax : len < 2 ^ 64)
     (hslice : (bs.drop off).take 4 = Int.toBytes 4 v0.toInt)
@@ -510,6 +517,26 @@ public theorem bssl_hs_fsm_doit :
     bssl_hs_fsm_fns.all fnIsDoitSafe = true := by
   t_kernel_rfl
 
+public theorem bssl_asym_doit :
+    bssl_asym_fns.all fnIsDoitSafe = true := by
+  t_kernel_rfl
+
+public theorem bssl_wire_doit :
+    bssl_wire_fns.all fnIsDoitSafe = true := by
+  t_kernel_rfl
+
+public theorem bssl_srv_ch_doit :
+    bssl_srv_ch_fns.all fnIsDoitSafe = true := by
+  t_kernel_rfl
+
+public theorem bssl_srv_flight_doit :
+    bssl_srv_flight_fns.all fnIsDoitSafe = true := by
+  t_kernel_rfl
+
+public theorem bssl_srv_fsm_doit :
+    bssl_srv_fsm_fns.all fnIsDoitSafe = true := by
+  t_kernel_rfl
+
 public theorem bsslC0ppFns_doit :
     bsslC0ppFns.all fnIsDoitSafe = true := by
   have h1 := bssl_lc_core_doit
@@ -517,9 +544,14 @@ public theorem bsslC0ppFns_doit :
   have h3 := bssl_rec_doit
   have h4 := bssl_hs_prim_doit
   have h5 := bssl_hs_enc_doit
-  have h6 := bssl_hs_fsm_doit
+  have h6 := bssl_asym_doit
+  have h7 := bssl_hs_fsm_doit
+  have h8 := bssl_wire_doit
+  have h9 := bssl_srv_ch_doit
+  have h10 := bssl_srv_flight_doit
+  have h11 := bssl_srv_fsm_doit
   simp only [bsslC0ppFns, List.all_append, Bool.and_eq_true]
-  exact ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
+  exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩
 
 private def bsslBaseFiltered : Env :=
   fun nm as rs xs m Q X =>
@@ -742,6 +774,11 @@ public theorem bssl_x509_short_reject_nonvacuous (ro : RoState) (Γ : Env) (Ψ :
 #assert_std3 bssl_hs_prim_doit
 #assert_std3 bssl_hs_enc_doit
 #assert_std3 bssl_hs_fsm_doit
+#assert_std3 bssl_asym_doit
+#assert_std3 bssl_wire_doit
+#assert_std3 bssl_srv_ch_doit
+#assert_std3 bssl_srv_flight_doit
+#assert_std3 bssl_srv_fsm_doit
 #assert_std3 bsslC0ppFns_doit
 #assert_std3 bsslTls13FullMod_ok
 #assert_std3 bssl_hs_methods_nonvacuous

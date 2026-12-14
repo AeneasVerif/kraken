@@ -1,0 +1,363 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.IL
+public import LeanQbe.T.Flat
+public import LeanQbe.T.Module
+public import LeanQbe.T.Rodata
+public import LeanQbe.T.Examples.BoringSsl.Types
+public import LeanQbe.T.Examples.BoringSsl.LibCrypto
+import LeanQbe.T.Frontend.C0.Cpp.Elab
+import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.BoringSsl.Types
+meta import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# Upstream BoringSSL RFC 8032 Ed25519 Sign/Verify & X.509 DER SPKI (`BoringSsl.Asymmetric`)
+
+Composes the formally verified `Sha512` (`SHA512_Init`/`Update`/`Final`) and `Ed25519`
+(`ed25519_*_bytes`) kernels to provide:
+- Strict canonical scalar check (`S < L`), `bssl_ed25519_verify`, and `bssl_ed25519_sign`
+  (`RFC 8032 §§5.1.6-5.1.7`, matching BoringSSL `ED25519_verify` / `ED25519_sign`).
+- Strict ASN.1 DER TLV parser (`bssl_der_get_tlv`) and X.509 v3 `Certificate` SPKI
+  extractor + signature verifier (`bssl_x509_extract_ed25519_cert`) for OID `1.3.101.112`.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.BoringSsl.Asymmetric
+
+open LeanQbe.T
+open LeanQbe.T.Examples.BoringSsl.LibCrypto
+
+public section
+
+cpp0_rodata! (wf := true, real_fnptr := true, expose := true) bssl_asym "
+#include \"bssl_tls13.hpp\"
+
+extern \"C\" {
+void bssl_memcpy_u8(u8 *dst, const u8 *src, size_t n);
+void bssl_memzero_u8(u8 *dst, size_t n);
+u64 bssl_ct_memeq(const u8 *a, const u8 *b, size_t n);
+void bssl_cbs_init(CBS *cbs, const u8 *data, size_t len);
+i32 bssl_cbs_get_u8(CBS *cbs, u8 *out);
+i32 bssl_cbs_get_bytes(CBS *cbs, CBS *out, size_t n);
+void sha512_init_k(u8 *k640);
+i32 SHA512_Init(u8 *sha208);
+i32 SHA512_Update(u8 *sha208, const u8 *data, size_t len, const u64 *k640, u64 *w128);
+i32 SHA512_Final(u8 *out64, u8 *sha208, const u64 *k640, u64 *w128);
+u64 ed25519_point_decode_bytes(const u8 *pin, u64 lin, const u8 *u0, u64 l0,
+                               u8 *pout, u64 lout);
+u64 ed25519_encode_point_bytes(const u8 *pin, u64 lin, const u8 *u0, u64 l0,
+                               u8 *pout, u64 lout);
+u64 ed25519_point_add_bytes(const u8 *p0, u64 l0, const u8 *p1, u64 l1,
+                            u8 *pout, u64 lout);
+u64 ed25519_scalarmult_bytes(const u8 *ps, u64 ls, const u8 *pt, u64 lt,
+                             u8 *pout, u64 lout);
+u64 ed25519_scalarmult_base_bytes(const u8 *ps, u64 ls, const u8 *u0, u64 l0,
+                                  u8 *pout, u64 lout);
+u64 ed25519_derive_pubkey_bytes(const u8 *ph, u64 lh, const u8 *u0, u64 l0,
+                                u8 *pout, u64 lout);
+u64 ed25519_scalar_reduce_bytes(const u8 *pin, u64 lin, const u8 *u0, u64 l0,
+                                u8 *pout, u64 lout);
+u64 ed25519_scalar_muladd_bytes(const u8 *pa, u64 la, const u8 *pbc, u64 lbc,
+                                u8 *pout, u64 lout);
+}
+
+static u64 asym_load_u64_le(const u8 *p) {
+  u64 v = 0ULL;
+  for (size_t i = 0ULL; i < 8ULL; i++) {
+    v = v | (static_cast<u64>(p[i]) << (i * 8ULL));
+  }
+  return v;
+}
+
+extern \"C\" i32 bssl_ed25519_scalar_is_canonical(const u8 *s32) {
+  u64 s0 = asym_load_u64_le(s32);
+  u64 s1 = asym_load_u64_le(s32 + 8);
+  u64 s2 = asym_load_u64_le(s32 + 16);
+  u64 s3 = asym_load_u64_le(s32 + 24);
+  u64 l0 = 0x5812631a5cf5d3edULL;
+  u64 l1 = 0x14def9dea2f79cd6ULL;
+  u64 l2 = 0x0000000000000000ULL;
+  u64 l3 = 0x1000000000000000ULL;
+  if (s3 != l3) return (s3 < l3) ? 1 : 0;
+  if (s2 != l2) return (s2 < l2) ? 1 : 0;
+  if (s1 != l1) return (s1 < l1) ? 1 : 0;
+  return (s0 < l0) ? 1 : 0;
+}
+
+static i32 asym_sha512_3part(u8 *out64, const CRYPTO_IVEC *vecs) {
+  u64 k512[80];
+  u64 w128[16];
+  u8 sha_ctx[208];
+  sha512_init_k(reinterpret_cast<u8 *>(&k512[0]));
+  if (SHA512_Init(&sha_ctx[0]) == 0) return 0;
+  for (size_t i = 0ULL; i < 3ULL; i++) {
+    if (vecs[i].len > 0ULL &&
+        SHA512_Update(&sha_ctx[0], vecs[i].in, vecs[i].len, &k512[0], &w128[0]) == 0) {
+      return 0;
+    }
+  }
+  u8 out_loc[64];
+  i32 rc = SHA512_Final(&out_loc[0], &sha_ctx[0], &k512[0], &w128[0]);
+  if (rc != 0) bssl_memcpy_u8(out64, &out_loc[0], 64ULL);
+  bssl_memzero_u8(&out_loc[0], 64ULL);
+  bssl_memzero_u8(reinterpret_cast<u8 *>(&k512[0]), 640ULL);
+  bssl_memzero_u8(reinterpret_cast<u8 *>(&w128[0]), 128ULL);
+  bssl_memzero_u8(&sha_ctx[0], 208ULL);
+  return rc;
+}
+
+extern \"C\" i32 bssl_ed25519_verify(const u8 *pub32, const u8 *msg,
+                                     size_t msg_len, const u8 *sig64) {
+  if (pub32 == nullptr || sig64 == nullptr) return 0;
+  if (msg_len > 0ULL && msg == nullptr) return 0;
+  if (bssl_ed25519_scalar_is_canonical(sig64 + 32) == 0) return 0;
+  u8 a_ext[128];
+  u8 r_ext[128];
+  u8 ka_ext[128];
+  u8 rhs_ext[128];
+  u8 h64[64];
+  u8 k32[32];
+  u8 lhs_enc[32];
+  u8 rhs_enc[32];
+  u8 dummy = 0u;
+  if (ed25519_point_decode_bytes(pub32, 32ULL, &dummy, 0ULL, &a_ext[0], 128ULL) != 1ULL) {
+    return 0;
+  }
+  if (ed25519_point_decode_bytes(sig64, 32ULL, &dummy, 0ULL, &r_ext[0], 128ULL) != 1ULL) {
+    return 0;
+  }
+  CRYPTO_IVEC hv[3];
+  hv[0].in = sig64; hv[0].len = 32ULL;
+  hv[1].in = pub32; hv[1].len = 32ULL;
+  hv[2].in = msg; hv[2].len = msg_len;
+  if (asym_sha512_3part(&h64[0], &hv[0]) == 0) return 0;
+  if (ed25519_scalar_reduce_bytes(&h64[0], 64ULL, &dummy, 0ULL, &k32[0], 32ULL) != 1ULL) {
+    return 0;
+  }
+  if (ed25519_scalarmult_base_bytes(sig64 + 32, 32ULL, &dummy, 0ULL,
+                                    &lhs_enc[0], 32ULL) != 1ULL) {
+    return 0;
+  }
+  if (ed25519_scalarmult_bytes(&k32[0], 32ULL, &a_ext[0], 128ULL, &ka_ext[0], 128ULL) != 1ULL) {
+    return 0;
+  }
+  if (ed25519_point_add_bytes(&r_ext[0], 128ULL, &ka_ext[0], 128ULL,
+                              &rhs_ext[0], 128ULL) != 1ULL) {
+    return 0;
+  }
+  if (ed25519_encode_point_bytes(&rhs_ext[0], 128ULL, &dummy, 0ULL,
+                                 &rhs_enc[0], 32ULL) != 1ULL) {
+    return 0;
+  }
+  u64 eq = bssl_ct_memeq(&lhs_enc[0], &rhs_enc[0], 32ULL);
+  return (eq == 1ULL) ? 1 : 0;
+}
+
+extern \"C\" i32 bssl_ed25519_sign(const u8 *priv_seed32, const u8 *msg,
+                                   size_t msg_len, u8 *out_sig64) {
+  if (priv_seed32 == nullptr || out_sig64 == nullptr) return 0;
+  if (msg_len > 0ULL && msg == nullptr) return 0;
+  u8 az[64];
+  u8 a32[32];
+  u8 pub32[32];
+  u8 r_hash[64];
+  u8 r32[32];
+  u8 k_hash[64];
+  u8 bc64[64];
+  u8 dummy = 0u;
+  CRYPTO_IVEC azv[3];
+  azv[0].in = priv_seed32; azv[0].len = 32ULL;
+  azv[1].in = &dummy; azv[1].len = 0ULL;
+  azv[2].in = &dummy; azv[2].len = 0ULL;
+  if (asym_sha512_3part(&az[0], &azv[0]) == 0) {
+    bssl_memzero_u8(&az[0], 64ULL);
+    return 0;
+  }
+  bssl_memcpy_u8(&a32[0], &az[0], 32ULL);
+  a32[0] = a32[0] & 0xf8u;
+  a32[31] = (a32[31] & 0x7fu) | 0x40u;
+  if (ed25519_derive_pubkey_bytes(&az[0], 32ULL, &dummy, 0ULL, &pub32[0], 32ULL) != 1ULL) {
+    bssl_memzero_u8(&az[0], 64ULL);
+    bssl_memzero_u8(&a32[0], 32ULL);
+    return 0;
+  }
+  u8 sig_r[32];
+  u8 sig_s[32];
+  CRYPTO_IVEC rv[3];
+  rv[0].in = &az[32]; rv[0].len = 32ULL;
+  rv[1].in = msg; rv[1].len = msg_len;
+  rv[2].in = &dummy; rv[2].len = 0ULL;
+  if (asym_sha512_3part(&r_hash[0], &rv[0]) == 0 ||
+      ed25519_scalar_reduce_bytes(&r_hash[0], 64ULL, &dummy, 0ULL, &r32[0], 32ULL) != 1ULL ||
+      ed25519_scalarmult_base_bytes(&r32[0], 32ULL, &dummy, 0ULL, &sig_r[0], 32ULL) != 1ULL) {
+    bssl_memzero_u8(&az[0], 64ULL);
+    bssl_memzero_u8(&a32[0], 32ULL);
+    bssl_memzero_u8(&r_hash[0], 64ULL);
+    bssl_memzero_u8(&r32[0], 32ULL);
+    bssl_memzero_u8(&sig_r[0], 32ULL);
+    return 0;
+  }
+  CRYPTO_IVEC kv[3];
+  kv[0].in = &sig_r[0]; kv[0].len = 32ULL;
+  kv[1].in = &pub32[0]; kv[1].len = 32ULL;
+  kv[2].in = msg; kv[2].len = msg_len;
+  if (asym_sha512_3part(&k_hash[0], &kv[0]) == 0) {
+    bssl_memzero_u8(&az[0], 64ULL);
+    bssl_memzero_u8(&a32[0], 32ULL);
+    bssl_memzero_u8(&r_hash[0], 64ULL);
+    bssl_memzero_u8(&r32[0], 32ULL);
+    bssl_memzero_u8(&sig_r[0], 32ULL);
+    return 0;
+  }
+  bssl_memcpy_u8(&bc64[0], &a32[0], 32ULL);
+  bssl_memcpy_u8(&bc64[32], &r32[0], 32ULL);
+  u8 k32[32];
+  if (ed25519_scalar_reduce_bytes(&k_hash[0], 64ULL, &dummy, 0ULL, &k32[0], 32ULL) != 1ULL ||
+      ed25519_scalar_muladd_bytes(&k32[0], 32ULL, &bc64[0], 64ULL,
+                                  &sig_s[0], 32ULL) != 1ULL) {
+    bssl_memzero_u8(&az[0], 64ULL);
+    bssl_memzero_u8(&a32[0], 32ULL);
+    bssl_memzero_u8(&r_hash[0], 64ULL);
+    bssl_memzero_u8(&r32[0], 32ULL);
+    bssl_memzero_u8(&bc64[0], 64ULL);
+    bssl_memzero_u8(&k32[0], 32ULL);
+    bssl_memzero_u8(&sig_r[0], 32ULL);
+    bssl_memzero_u8(&sig_s[0], 32ULL);
+    return 0;
+  }
+  bssl_memcpy_u8(out_sig64, &sig_r[0], 32ULL);
+  bssl_memcpy_u8(out_sig64 + 32, &sig_s[0], 32ULL);
+  bssl_memzero_u8(&sig_r[0], 32ULL);
+  bssl_memzero_u8(&sig_s[0], 32ULL);
+  bssl_memzero_u8(&az[0], 64ULL);
+  bssl_memzero_u8(&a32[0], 32ULL);
+  bssl_memzero_u8(&r_hash[0], 64ULL);
+  bssl_memzero_u8(&r32[0], 32ULL);
+  bssl_memzero_u8(&bc64[0], 64ULL);
+  bssl_memzero_u8(&k32[0], 32ULL);
+  return 1;
+}
+
+// ---- Strict ASN.1 DER TLV & X.509 v3 Ed25519 SPKI Parser ----
+extern \"C\" i32 bssl_der_get_tlv(CBS *cbs, u8 expected_tag, CBS *out) {
+  if (cbs->len < 2ULL || cbs->data[0] != expected_tag) return 0;
+  u8 len0 = cbs->data[1];
+  size_t hdr = 2ULL;
+  size_t len = 0ULL;
+  if (len0 < 0x80u) {
+    len = static_cast<size_t>(len0);
+  } else if (len0 == 0x81u) {
+    if (cbs->len < 3ULL || cbs->data[2] < 0x80u) return 0;
+    len = static_cast<size_t>(cbs->data[2]);
+    hdr = 3ULL;
+  } else if (len0 == 0x82u) {
+    if (cbs->len < 4ULL) return 0;
+    len = (static_cast<size_t>(cbs->data[2]) << 8) | static_cast<size_t>(cbs->data[3]);
+    if (len < 256ULL) return 0;
+    hdr = 4ULL;
+  } else {
+    return 0;
+  }
+  if (cbs->len - hdr < len) return 0;
+  out->data = cbs->data + hdr;
+  out->len = len;
+  cbs->data = cbs->data + hdr + len;
+  cbs->len = cbs->len - (hdr + len);
+  return 1;
+}
+
+static i32 asym_is_ed25519_alg_seq(CBS alg) {
+  CBS oid;
+  if (!bssl_der_get_tlv(&alg, 0x06u, &oid)) return 0;
+  if (alg.len != 0ULL) return 0;
+  if (oid.len != 3ULL) return 0;
+  if (oid.data[0] != 0x2bu || oid.data[1] != 0x65u || oid.data[2] != 0x70u) return 0;
+  return 1;
+}
+
+extern \"C\" i32 bssl_x509_extract_ed25519_cert(const u8 *cert_der, size_t cert_len,
+                                                size_t *out_tbs_off, size_t *out_tbs_len,
+                                                u8 *out_pub32, size_t *out_sig_off) {
+  if (cert_der == nullptr || out_pub32 == nullptr || out_tbs_off == nullptr ||
+      out_tbs_len == nullptr || out_sig_off == nullptr) {
+    return 0;
+  }
+  CBS root;
+  CBS cert_seq;
+  CBS tbs;
+  CBS sig_alg;
+  CBS sig_bits;
+  bssl_cbs_init(&root, cert_der, cert_len);
+  if (!bssl_der_get_tlv(&root, 0x30u, &cert_seq) || root.len != 0ULL) return 0;
+  if (cert_seq.len > cert_len) return 0;
+  size_t tbs_off = cert_len - cert_seq.len;
+  if (!bssl_der_get_tlv(&cert_seq, 0x30u, &tbs)) return 0;
+  size_t tbs_end = cert_len - cert_seq.len;
+  if (tbs_end <= tbs_off) return 0;
+  *out_tbs_off = tbs_off;
+  *out_tbs_len = tbs_end - tbs_off;
+  if (!bssl_der_get_tlv(&cert_seq, 0x30u, &sig_alg)) return 0;
+  if (!asym_is_ed25519_alg_seq(sig_alg)) return 0;
+  if (!bssl_der_get_tlv(&cert_seq, 0x03u, &sig_bits) || cert_seq.len != 0ULL) return 0;
+  if (sig_bits.len != 65ULL || sig_bits.data[0] != 0u || cert_len < 64ULL) return 0;
+  *out_sig_off = cert_len - 64ULL;
+
+  CBS skip;
+  if (tbs.len > 0ULL && tbs.data[0] == 0xa0u) {
+    if (!bssl_der_get_tlv(&tbs, 0xa0u, &skip)) return 0;
+  }
+  if (!bssl_der_get_tlv(&tbs, 0x02u, &skip)) return 0;
+  if (!bssl_der_get_tlv(&tbs, 0x30u, &skip)) return 0;
+  if (!bssl_der_get_tlv(&tbs, 0x30u, &skip)) return 0;
+  if (!bssl_der_get_tlv(&tbs, 0x30u, &skip)) return 0;
+  if (!bssl_der_get_tlv(&tbs, 0x30u, &skip)) return 0;
+
+  CBS spki;
+  CBS spki_alg;
+  CBS pk_bits;
+  if (!bssl_der_get_tlv(&tbs, 0x30u, &spki)) return 0;
+  if (!bssl_der_get_tlv(&spki, 0x30u, &spki_alg)) return 0;
+  if (!asym_is_ed25519_alg_seq(spki_alg)) return 0;
+  if (!bssl_der_get_tlv(&spki, 0x03u, &pk_bits) || spki.len != 0ULL) return 0;
+  if (pk_bits.len != 33ULL || pk_bits.data[0] != 0u) return 0;
+  bssl_memcpy_u8(out_pub32, pk_bits.data + 1, 32ULL);
+  return 1;
+}
+
+extern \"C\" i32 bssl_x509_verify_ed25519_der(const u8 *cert_der, size_t cert_len,
+                                              const u8 *trusted_ca_pk32,
+                                              u8 *out_pub32) {
+  size_t tbs_off = 0ULL;
+  size_t tbs_len = 0ULL;
+  size_t sig_off = 0ULL;
+  if (!bssl_x509_extract_ed25519_cert(cert_der, cert_len, &tbs_off, &tbs_len,
+                                      out_pub32, &sig_off)) {
+    return 0;
+  }
+  const u8 *verify_pk = (trusted_ca_pk32 != nullptr) ? trusted_ca_pk32 : out_pub32;
+  if (!bssl_ed25519_verify(verify_pk, cert_der + tbs_off, tbs_len, cert_der + sig_off)) {
+    bssl_memzero_u8(out_pub32, 32ULL);
+    return 0;
+  }
+  return 1;
+}
+"
+
+public theorem bssl_asym_no_callTables :
+    bsslModNoCallTables bssl_asym_module = true := by
+  t_kernel_rfl
+
+#assert_std3 bssl_asym_no_callTables
+
+end
+
+end LeanQbe.T.Examples.BoringSsl.Asymmetric

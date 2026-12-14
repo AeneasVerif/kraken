@@ -106,12 +106,12 @@ def sslAdCertificateRequired : UInt8 := 116
 def kHelloRetryRequest : List UInt8 :=
   HmacHkdf.hexToBytes "cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c"
 
-/-- RFC 8446 §4.1.3 TLS 1.2 & TLS 1.1 downgrade sentinels (`tls13_both.cc:50-53`). -/
+/-- RFC 8446 §4.1.3 TLS 1.2 & TLS 1.1/prior downgrade sentinels (`tls13_both.cc:50-53`). -/
 def kTls12DowngradeRandom : List UInt8 :=
-  [0x44, 0x4f, 0x57, 0x4e, 0x47, 0x52, 0x44, 0x00]
-
-def kTls13DowngradeRandom : List UInt8 :=
   [0x44, 0x4f, 0x57, 0x4e, 0x47, 0x52, 0x44, 0x01]
+
+def kTls11DowngradeRandom : List UInt8 :=
+  [0x44, 0x4f, 0x57, 0x4e, 0x47, 0x52, 0x44, 0x00]
 
 /-- Upstream `enum ssl_hs_wait_t` (`ssl/internal.h:1691-1708`). -/
 inductive SslHsWait
@@ -393,7 +393,7 @@ theorem certVerifySigInput_length (isServer : Bool) (h : Tls13Hash) (th : List U
 /-- Check RFC 8446 §4.1.3 TLS 1.2/1.1 downgrade sentinels in `ServerHello.random[24..32)`. -/
 def hasTls13DowngradeSentinel (serverRandom : List UInt8) : Bool :=
   let tail := serverRandom.drop 24
-  tail == kTls12DowngradeRandom || tail == kTls13DowngradeRandom
+  tail == kTls12DowngradeRandom || tail == kTls11DowngradeRandom
 
 /-- Parsed `ServerHello` body matching `parse_server_hello_tls13` (`tls13_client.cc:108-134`). -/
 structure ParsedServerHello where
@@ -607,15 +607,139 @@ theorem ssl_fail_closed_zeroizes (st : HandshakeSpecState) (alert : UInt8) (ks :
     subst hks
     exact ⟨rfl, rfl, zeroizeKs_allZero k0⟩
 
+/-- Upstream `ssl/tls13_server.cc` `enum server_hs_state_t` (`BSSL-M4`). -/
+inductive ServerHsState
+  | srvReadClientHello
+  | srvReadClientHelloAfterHrr
+  | srvSendServerHello
+  | srvSendServerFlight
+  | srvReadClientFinished
+  | srvDone
+  | srvDead
+  deriving DecidableEq, Repr
+
+/-- Pure specification state for the BoringSSL TLS 1.3 server handshake (`tls13_server.cc`). -/
+structure ServerHandshakeSpecState where
+  srvState : ServerHsState
+  wait : SslHsWait
+  lastAlert : UInt8
+  hrrSent : Bool
+  finishedVerified : Bool
+  cipher? : Option Tls13Cipher
+  sessionId : List UInt8
+  transcript : BoringTranscript
+  ks : Option Tls13KsState
+  deriving DecidableEq, Repr
+
+def srvFailClosed (st : ServerHandshakeSpecState) (alert : UInt8) : ServerHandshakeSpecState :=
+  { st with
+    srvState := .srvDead
+    wait := .hsError
+    lastAlert := alert
+    ks := st.ks.map zeroizeKs }
+
+inductive ServerHsEvent
+  | clientHello (raw : List UInt8) (sessionId : List UInt8) (cipherId : UInt16)
+      (hasX25519KeyShare : Bool) (sharedSecret : List UInt8) (shRaw : List UInt8)
+  | hrrSent (hrrRaw : List UInt8)
+  | clientFinished (raw verifyData : List UInt8)
+  deriving DecidableEq, Repr
+
+/-- Pure `tls13_server.cc` transition relation preserving absorbing `srvDead`. -/
+def tls13ServerStep (st : ServerHandshakeSpecState) (ev : ServerHsEvent) :
+    ServerHandshakeSpecState :=
+  if st.srvState == .srvDead then st
+  else match st.srvState, ev with
+  | .srvReadClientHello, .clientHello chRaw sid cid hasKs shared shRaw =>
+    match cipherFromId? cid with
+    | none => srvFailClosed st sslAdHandshakeFailure
+    | some c =>
+      let tr0 := st.transcript.initHash c.hash |>.update chRaw
+      if !hasKs then
+        match tr0.updateForHrr with
+        | none => srvFailClosed st sslAdInternalError
+        | some trH =>
+          { st with
+            srvState := .srvReadClientHelloAfterHrr
+            wait := .hsOk
+            hrrSent := true
+            cipher? := some c
+            sessionId := sid
+            transcript := trH.update shRaw }
+      else
+        let tr1 := tr0.update shRaw
+        match tr1.getHash with
+        | none => srvFailClosed st sslAdInternalError
+        | some hsh =>
+          let ks1 := ksAdvance (ksInit c none) shared
+          { st with
+            srvState := .srvReadClientFinished
+            wait := .hsReadMessage
+            cipher? := some c
+            sessionId := sid
+            transcript := tr1
+            ks := some (ksDeriveHandshake ks1 hsh) }
+  | .srvReadClientHelloAfterHrr, .clientHello ch2Raw _ cid hasKs shared shRaw =>
+    if !hasKs then srvFailClosed st sslAdIllegalParameter
+    else match st.cipher?, cipherFromId? cid with
+    | some c0, some c =>
+      if c0 != c then srvFailClosed st sslAdIllegalParameter
+      else
+        let tr1 := (st.transcript.update ch2Raw).update shRaw
+        match tr1.getHash with
+        | none => srvFailClosed st sslAdInternalError
+        | some hsh =>
+          let ks1 := ksAdvance (ksInit c none) shared
+          { st with
+            srvState := .srvReadClientFinished
+            wait := .hsReadMessage
+            transcript := tr1
+            ks := some (ksDeriveHandshake ks1 hsh) }
+    | _, _ => srvFailClosed st sslAdIllegalParameter
+  | .srvReadClientFinished, .clientFinished raw verifyData =>
+    match st.cipher?, st.ks, st.transcript.getHash with
+    | some c, some ks, some th =>
+      let finKey := hkdfExpandLabel c.hash ks.clientHsSecret labelFinished [] c.hash.digestLen
+      let expected := tls13FinishedVerifyData c.hash finKey th
+      if verifyData != expected then srvFailClosed st sslAdDecryptError
+      else
+        { st with
+          srvState := .srvDone
+          wait := .hsOk
+          finishedVerified := true
+          transcript := st.transcript.update raw }
+    | _, _, _ => srvFailClosed st sslAdInternalError
+  | _, _ => srvFailClosed st sslAdUnexpectedMessage
+
+/-- `srvDead` absorbing theorem for the TLS 1.3 server state machine. -/
+theorem srv_dead_absorbing (st : ServerHandshakeSpecState) (ev : ServerHsEvent)
+    (hdead : st.srvState = .srvDead) :
+    tls13ServerStep st ev = st := by
+  simp [tls13ServerStep, hdead]
+
+/-- Fail-closed secret zeroization theorem for `tls13_server.cc`. -/
+theorem srv_fail_closed_zeroizes (st : ServerHandshakeSpecState) (alert : UInt8)
+    (ks : Tls13KsState) (hks : (srvFailClosed st alert).ks = some ks) :
+    (srvFailClosed st alert).srvState = .srvDead ∧
+    (srvFailClosed st alert).wait = .hsError ∧
+    ksAllZero ks := by
+  dsimp only [srvFailClosed] at hks ⊢
+  cases h : st.ks with
+  | none => simp [h] at hks
+  | some k0 =>
+    simp [h] at hks
+    subst hks
+    exact ⟨rfl, rfl, zeroizeKs_allZero k0⟩
+
 /-! ## 5. Kernel-Verified (`by decide`) & Executable (`#guard`) BoringSSL / RFC 8446 KATs -/
 
 /-- RFC 8446 §4.1.3 downgrade sentinel rejection check (`by decide`). -/
 theorem kat_downgrade_sentinel_rejected :
     let rand12 := List.replicate 24 (0x11 : UInt8) ++ kTls12DowngradeRandom
-    let rand13 := List.replicate 24 (0x22 : UInt8) ++ kTls13DowngradeRandom
+    let rand11 := List.replicate 24 (0x22 : UInt8) ++ kTls11DowngradeRandom
     let randOk := List.replicate 32 (0x33 : UInt8)
     hasTls13DowngradeSentinel rand12 = true ∧
-    hasTls13DowngradeSentinel rand13 = true ∧
+    hasTls13DowngradeSentinel rand11 = true ∧
     hasTls13DowngradeSentinel randOk = false := by
   decide
 

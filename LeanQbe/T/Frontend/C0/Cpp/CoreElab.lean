@@ -408,6 +408,7 @@ meta def parseCpp0OptsCfg (opts? : Option Syntax) : CommandElabM Cpp0DeclOptsCfg
     | `balancedSwitch => pure { cfg with balancedSwitch := b }
     | `cyclic => pure { cfg with cyclic := b }
     | `compact => pure { cfg with forceCompact := b }
+    | `expose => pure { cfg with forceExpose := b }
     | `real_fnptr =>
       if !b then
         throwErrorAt k ("cpp0 option 'real_fnptr := false' is retired in Phase FN-4; " ++

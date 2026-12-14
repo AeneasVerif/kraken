@@ -2383,7 +2383,7 @@ private meta def elabCpp0RodataDriver (modPrefix? : Option Name) (src : String)
   if let some filter? := recordBytesFilter? then
     elabC0RecordBytes filter? (emitC0StructsOnly tu)
     emitCpp0RecordF64Markers tu filter?
-  elabCpp0RodataTU modPrefix? tu preRes [] false true true
+  elabCpp0RodataTU modPrefix? tu preRes [] cfg.forceExpose true true
     cfg.emitWf cfg.pruneInline cfg.flattenElseIf cfg.balancedSwitch cfg.cyclic
     (realFnPtr := cfg.realFnPtr)
 

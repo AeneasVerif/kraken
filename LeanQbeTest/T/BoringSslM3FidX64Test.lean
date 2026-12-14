@@ -30,12 +30,18 @@ import LeanQbeTest.T.BoringSslStages.X64S5
 import LeanQbeTest.T.BoringSslStages.X64S6
 import LeanQbeTest.T.BoringSslStages.X64S7
 import LeanQbeTest.T.BoringSslStages.X64S8
+import LeanQbeTest.T.BoringSslStages.X64S8b
+import LeanQbeTest.T.BoringSslStages.X64S8c
 import LeanQbeTest.T.BoringSslStages.X64S9
 import LeanQbeTest.T.BoringSslStages.X64S10
 import LeanQbeTest.T.BoringSslStages.X64S11
 import LeanQbeTest.T.BoringSslStages.X64S12
+import LeanQbeTest.T.BoringSslStages.X64S12b
 import LeanQbeTest.T.BoringSslStages.X64S13
 import LeanQbeTest.T.BoringSslStages.X64S14
+import LeanQbeTest.T.BoringSslStages.X64S15
+import LeanQbeTest.T.BoringSslStages.X64S16
+import LeanQbeTest.T.BoringSslStages.X64S17
 meta import Lean
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Amd64.Targ
@@ -59,12 +65,18 @@ meta import LeanQbeTest.T.BoringSslStages.X64S5
 meta import LeanQbeTest.T.BoringSslStages.X64S6
 meta import LeanQbeTest.T.BoringSslStages.X64S7
 meta import LeanQbeTest.T.BoringSslStages.X64S8
+meta import LeanQbeTest.T.BoringSslStages.X64S8b
+meta import LeanQbeTest.T.BoringSslStages.X64S8c
 meta import LeanQbeTest.T.BoringSslStages.X64S9
 meta import LeanQbeTest.T.BoringSslStages.X64S10
 meta import LeanQbeTest.T.BoringSslStages.X64S11
 meta import LeanQbeTest.T.BoringSslStages.X64S12
+meta import LeanQbeTest.T.BoringSslStages.X64S12b
 meta import LeanQbeTest.T.BoringSslStages.X64S13
 meta import LeanQbeTest.T.BoringSslStages.X64S14
+meta import LeanQbeTest.T.BoringSslStages.X64S15
+meta import LeanQbeTest.T.BoringSslStages.X64S16
+meta import LeanQbeTest.T.BoringSslStages.X64S17
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -112,8 +124,10 @@ end
 
 private noncomputable def x64Chunks : List (CompiledChunkGen x64Target bsslNativeCtx [] 0) :=
   [ X64S0.chunk, X64S1.chunk, X64S2.chunk, X64S3.chunk, X64S4.chunk
-  , X64S5.chunk, X64S6.chunk, X64S7.chunk, X64S8.chunk, X64S9.chunk
-  , X64S10.chunk, X64S11.chunk, X64S12.chunk, X64S13.chunk, X64S14.chunk ]
+  , X64S5.chunk, X64S6.chunk, X64S7.chunk, X64S8.chunk, X64S8b.chunk
+  , X64S8c.chunk, X64S9.chunk, X64S10.chunk, X64S11.chunk, X64S12.chunk
+  , X64S12b.chunk, X64S13.chunk, X64S14.chunk, X64S15.chunk, X64S16.chunk
+  , X64S17.chunk ]
 
 private theorem x64Bssl_linkOk : checkLinkListGenAux [] x64Chunks = true := by
   t_kernel_rfl
@@ -129,8 +143,10 @@ private noncomputable def x64BsslCert :
 
 private def x64BsslCode : List _root_.Directive :=
   [ X64S0.code, X64S1.code, X64S2.code, X64S3.code, X64S4.code
-  , X64S5.code, X64S6.code, X64S7.code, X64S8.code, X64S9.code
-  , X64S10.code, X64S11.code, X64S12.code, X64S13.code, X64S14.code ].flatten
+  , X64S5.code, X64S6.code, X64S7.code, X64S8.code, X64S8b.code
+  , X64S8c.code, X64S9.code, X64S10.code, X64S11.code, X64S12.code
+  , X64S12b.code, X64S13.code, X64S14.code, X64S15.code, X64S16.code
+  , X64S17.code ].flatten
 
 private theorem linkList_fnCode_all {T : Target} {ctx : CompileCtx}
     {exits : List Sym} {nX : Nat} (P : List T.Directive → Bool)
@@ -179,7 +195,7 @@ private theorem x64Bssl_bounds_targets :
   dsimp only [x64Chunks] at hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact X64S0.bounds_targets_ok
   · exact X64S1.bounds_targets_ok
   · exact X64S2.bounds_targets_ok
@@ -189,12 +205,18 @@ private theorem x64Bssl_bounds_targets :
   · exact X64S6.bounds_targets_ok
   · exact X64S7.bounds_targets_ok
   · exact X64S8.bounds_targets_ok
+  · exact X64S8b.bounds_targets_ok
+  · exact X64S8c.bounds_targets_ok
   · exact X64S9.bounds_targets_ok
   · exact X64S10.bounds_targets_ok
   · exact X64S11.bounds_targets_ok
   · exact X64S12.bounds_targets_ok
+  · exact X64S12b.bounds_targets_ok
   · exact X64S13.bounds_targets_ok
   · exact X64S14.bounds_targets_ok
+  · exact X64S15.bounds_targets_ok
+  · exact X64S16.bounds_targets_ok
+  · exact X64S17.bounds_targets_ok
 
 private theorem x64Bssl_bounds_ef :
     bsslTargetsBounded ["bssl_tls13_expect_flight"]
@@ -217,7 +239,7 @@ private theorem x64Bssl_abiClean : abiClean x64BsslCert.code = true := by
   dsimp only [x64Chunks] at hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact X64S0.abiClean_ok
   · exact X64S1.abiClean_ok
   · exact X64S2.abiClean_ok
@@ -227,12 +249,18 @@ private theorem x64Bssl_abiClean : abiClean x64BsslCert.code = true := by
   · exact X64S6.abiClean_ok
   · exact X64S7.abiClean_ok
   · exact X64S8.abiClean_ok
+  · exact X64S8b.abiClean_ok
+  · exact X64S8c.abiClean_ok
   · exact X64S9.abiClean_ok
   · exact X64S10.abiClean_ok
   · exact X64S11.abiClean_ok
   · exact X64S12.abiClean_ok
+  · exact X64S12b.abiClean_ok
   · exact X64S13.abiClean_ok
   · exact X64S14.abiClean_ok
+  · exact X64S15.abiClean_ok
+  · exact X64S16.abiClean_ok
+  · exact X64S17.abiClean_ok
 
 private theorem x64Bssl_noBareRel : noBareRelLabelProg x64BsslCert.code = true := by
   show noBareRelLabelProg x64BsslCert.compiled.fnCode = true
@@ -241,7 +269,7 @@ private theorem x64Bssl_noBareRel : noBareRelLabelProg x64BsslCert.code = true :
   dsimp only [x64Chunks] at hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact X64S0.relClean_ok
   · exact X64S1.relClean_ok
   · exact X64S2.relClean_ok
@@ -251,12 +279,18 @@ private theorem x64Bssl_noBareRel : noBareRelLabelProg x64BsslCert.code = true :
   · exact X64S6.relClean_ok
   · exact X64S7.relClean_ok
   · exact X64S8.relClean_ok
+  · exact X64S8b.relClean_ok
+  · exact X64S8c.relClean_ok
   · exact X64S9.relClean_ok
   · exact X64S10.relClean_ok
   · exact X64S11.relClean_ok
   · exact X64S12.relClean_ok
+  · exact X64S12b.relClean_ok
   · exact X64S13.relClean_ok
   · exact X64S14.relClean_ok
+  · exact X64S15.relClean_ok
+  · exact X64S16.relClean_ok
+  · exact X64S17.relClean_ok
 
 private def x64Exports : List Sym :=
   bsslTls13NativeMod.fns.map Fn.name
@@ -276,6 +310,7 @@ theorem x64_bssl_relro_props :
     let rels := bsslTls13NativeMod.rodata.flatMap RodataDef.relocs
     rels.any (fun r => r.target == "bssl_tls13_expect_flight") &&
     rels.any (fun r => r.target == "bssl_tls13_client_step") &&
+    rels.any (fun r => r.target == "bssl_tls13_server_fin_step") &&
     rels.any (fun r => r.target == "bssl_x509_verify_peer_cert") = true := by
   decide
 
@@ -301,7 +336,8 @@ private noncomputable def x64BsslRealization {img : RoCodeImage} (hbuilt : x64Bs
 private theorem mem_nat_ctMemeq : bsslCtMemeqFn ∈ bsslTls13NativeMod.fns := by
   simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
     List.mem_append]
-  left; right; left; simp [bssl_lc_core_fns, bsslCtMemeqFn]
+  left; right; left; left; left; left; left; left; left; left; left; left
+  simp [bssl_lc_core_fns, bsslCtMemeqFn]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 private theorem mem_nat_expect : bsslNativeExpectFlightFn ∈ bsslTls13NativeMod.fns := by
@@ -392,6 +428,8 @@ private def x64BsslElfReadyBool : Bool :=
     r.sym == "bssl_tls13_expect_flight" && r.kind == .x86_64Abs64) &&
   x64BsslElfInput.dataRelRoRelocs.any (fun r =>
     r.sym == "bssl_tls13_client_step" && r.kind == .x86_64Abs64) &&
+  x64BsslElfInput.dataRelRoRelocs.any (fun r =>
+    r.sym == "bssl_tls13_server_fin_step" && r.kind == .x86_64Abs64) &&
   (serializeElf64 x64BsslElfInput).isOk
 
 #guard x64BsslElfReadyBool
@@ -415,6 +453,213 @@ private def runCmdChecked (label : String) (cmd : String) (args : Array String) 
 private def hasSub (hay needle : String) : Bool :=
   (hay.splitOn needle).length > 1
 
+private def x64OsslInteropDeclsC : String := "
+#include <stdint.h>
+#include <string.h>
+#include <openssl/ssl.h>
+#include <openssl/evp.h>
+#include <openssl/x509.h>
+#include <openssl/rand.h>
+extern uint64_t bssl_ct_memeq(const uint8_t *, const uint8_t *, uint64_t);
+extern uint64_t bssl_native_expect_flight(uint8_t *);
+extern uint64_t bssl_native_expect_flight_fnaddr(uint8_t *);
+extern uint64_t bssl_native_expect_flight_ind(uint8_t *, uint8_t *);
+extern int64_t bssl_native_hs_probe(const uint8_t *, uint8_t *, uint64_t *);
+extern int32_t bssl_x509_verify_ed25519_der(const uint8_t *, size_t, const uint8_t *, uint8_t *);
+extern int32_t bssl_ssl_handshake_init(uint8_t *, uint16_t, uint8_t *, size_t,
+                                       const uint8_t *, size_t);
+extern int32_t bssl_tls13_build_client_hello_rec(uint8_t *, const uint8_t *, size_t,
+                                                 uint8_t *, size_t *, size_t);
+extern int32_t bssl_tls13_client_recv_record(uint8_t *, const uint8_t *, size_t,
+                                             uint8_t *, size_t *);
+extern int32_t bssl_tls13_app_send_record(uint8_t *, const uint8_t *, size_t,
+                                          uint8_t *, size_t *);
+extern int32_t bssl_tls13_send_key_update(uint8_t *, uint8_t, uint8_t *, size_t *);
+extern int32_t bssl_tls13_app_recv_record(uint8_t *, const uint8_t *, size_t,
+                                          uint8_t *, size_t *);
+extern int32_t bssl_tls13_server_init(uint8_t *, uint8_t *, size_t,
+                                      uint8_t *, size_t, const uint8_t *);
+extern int32_t bssl_tls13_server_step(uint8_t *, const uint8_t *, size_t,
+                                      uint8_t *, size_t *);
+static void wr_ptr(uint8_t *p, const void *v) { memcpy(p, &v, 8); }
+static uint32_t rd_u32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static void wr_u64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
+static size_t drain_bio(BIO *b, uint8_t *out, size_t cap) {
+  size_t tot = 0;
+  for (;;) {
+    int p = BIO_pending(b);
+    if (p <= 0) break;
+    if (tot + (size_t)p > cap) return (size_t)-1;
+    int r = BIO_read(b, out + tot, p);
+    if (r <= 0) break;
+    tot += (size_t)r;
+  }
+  return tot;
+}
+static int mk_ed25519_cert(EVP_PKEY **opk, X509 **ox, uint8_t *der, size_t *dl,
+                           uint8_t seed[32], uint8_t pub[32]) {
+  if (RAND_bytes(seed, 32) != 1) return 0;
+  EVP_PKEY *pk = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, seed, 32);
+  size_t pl = 32;
+  if (!pk || EVP_PKEY_get_raw_public_key(pk, pub, &pl) != 1 || pl != 32) return 0;
+  X509 *x = X509_new();
+  if (!x) return 0;
+  X509_set_version(x, 2);
+  ASN1_INTEGER_set(X509_get_serialNumber(x), 1);
+  X509_gmtime_adj(X509_getm_notBefore(x), -60);
+  X509_gmtime_adj(X509_getm_notAfter(x), 86400);
+  X509_set_pubkey(x, pk);
+  X509_NAME *nm = X509_get_subject_name(x);
+  const unsigned char *cn = (const unsigned char *)\"bssl.test\";
+  X509_NAME_add_entry_by_txt(nm, \"CN\", MBSTRING_ASC, cn, -1, -1, 0);
+  X509_set_issuer_name(x, nm);
+  if (X509_sign(x, pk, NULL) <= 0) return 0;
+  int n = i2d_X509(x, NULL);
+  if (n <= 0 || (size_t)n > 1024) return 0;
+  unsigned char *dp = der;
+  if (i2d_X509(x, &dp) != n) return 0;
+  *dl = (size_t)n;
+  uint8_t epub[32];
+  if (bssl_x509_verify_ed25519_der(der, *dl, NULL, epub) != 1) return 0;
+  if (memcmp(epub, pub, 32) != 0) return 0;
+  *opk = pk; *ox = x;
+  return 1;
+}
+"
+
+private def x64OsslInteropTestsC : String := "
+static int test_qbe_cli_ossl_srv(EVP_PKEY *pk, X509 *x, const char *suite, int tickets) {
+  SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
+  if (!ctx) return 10;
+  SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
+  SSL_CTX_set_max_proto_version(ctx, TLS1_3_VERSION);
+  if (SSL_CTX_set1_groups_list(ctx, \"X25519\") != 1) return 11;
+  if (SSL_CTX_set_ciphersuites(ctx, suite) != 1) return 12;
+  if (SSL_CTX_use_certificate(ctx, x) != 1 || SSL_CTX_use_PrivateKey(ctx, pk) != 1) return 13;
+  SSL_CTX_set_num_tickets(ctx, (size_t)tickets);
+  SSL *s = SSL_new(ctx);
+  BIO *rb = BIO_new(BIO_s_mem()), *wb = BIO_new(BIO_s_mem());
+  SSL_set_bio(s, rb, wb);
+  uint8_t hs[2248], tr[4096], wk[4096], ch[1024], wire[16384], cfin[512], app[1024], pt[1024];
+  memset(hs, 0, sizeof(hs));
+  if (bssl_ssl_handshake_init(hs, 0x1302u, tr, sizeof(tr), NULL, 0) != 1) return 14;
+  wr_ptr(hs + 2232, wk); wr_u64(hs + 2240, sizeof(wk));
+  if (RAND_bytes(hs + 2104, 32) != 1 || RAND_bytes(hs + 2040, 32) != 1) return 15;
+  size_t ch_len = 0, cfin_len = 0;
+  if (bssl_tls13_build_client_hello_rec(hs, NULL, 0, ch, &ch_len, sizeof(ch)) != 1) return 16;
+  BIO_write(rb, ch, (int)ch_len);
+  if (SSL_accept(s) > 0) return 17;
+  size_t wlen = drain_bio(wb, wire, sizeof(wire)), pos = 0;
+  while (pos < wlen) {
+    size_t rl = 5 + (((size_t)wire[pos + 3] << 8) | wire[pos + 4]), ol = 0;
+    if (bssl_tls13_client_recv_record(hs, wire + pos, rl, cfin, &ol) < 0) return 18;
+    if (ol > 0) cfin_len = ol;
+    pos += rl;
+  }
+  if (rd_u32(hs) != 14u || cfin_len == 0) return 19;
+  BIO_write(rb, cfin, (int)cfin_len);
+  if (SSL_accept(s) != 1) return 20;
+  wlen = drain_bio(wb, wire, sizeof(wire)); pos = 0;
+  while (pos < wlen) {
+    size_t rl = 5 + (((size_t)wire[pos + 3] << 8) | wire[pos + 4]), ol = 0;
+    if (bssl_tls13_app_recv_record(hs, wire + pos, rl, pt, &ol) < 0) return 21;
+    pos += rl;
+  }
+  const uint8_t m1[] = \"qbe-cli-to-ossl365\"; size_t rl = 0, pl = 0;
+  if (bssl_tls13_app_send_record(hs, m1, sizeof(m1) - 1, app, &rl) != 1) return 22;
+  BIO_write(rb, app, (int)rl);
+  if (SSL_read(s, pt, sizeof(pt)) != (int)(sizeof(m1) - 1) ||
+      memcmp(pt, m1, sizeof(m1) - 1) != 0) return 23;
+  const uint8_t m2[] = \"ossl365-to-qbe-cli\";
+  if (SSL_write(s, m2, (int)(sizeof(m2) - 1)) != (int)(sizeof(m2) - 1)) return 24;
+  wlen = drain_bio(wb, wire, sizeof(wire));
+  if (bssl_tls13_app_recv_record(hs, wire, wlen, pt, &pl) != 1 ||
+      pl != sizeof(m2) - 1 || memcmp(pt, m2, pl) != 0) return 25;
+  if (SSL_key_update(s, SSL_KEY_UPDATE_REQUESTED) != 1 || SSL_do_handshake(s) != 1) return 26;
+  wlen = drain_bio(wb, wire, sizeof(wire)); pos = 0;
+  while (pos < wlen) {
+    size_t krl = 5 + (((size_t)wire[pos + 3] << 8) | wire[pos + 4]), ol = 0;
+    int arc = bssl_tls13_app_recv_record(hs, wire + pos, krl, app, &ol);
+    if (arc < 0) return 27;
+    if (arc == 2 && ol > 0) BIO_write(rb, app, (int)ol);
+    pos += krl;
+  }
+  const uint8_t m3[] = \"post-ku-ossl\";
+  if (bssl_tls13_app_send_record(hs, m3, sizeof(m3) - 1, app, &rl) != 1) return 28;
+  BIO_write(rb, app, (int)rl);
+  if (SSL_read(s, pt, sizeof(pt)) != (int)(sizeof(m3) - 1) ||
+      memcmp(pt, m3, sizeof(m3) - 1) != 0) return 29;
+  if (SSL_write(s, m3, (int)(sizeof(m3) - 1)) != (int)(sizeof(m3) - 1)) return 30;
+  wlen = drain_bio(wb, wire, sizeof(wire));
+  uint8_t bad[1024]; memcpy(bad, wire, wlen); bad[wlen - 3] ^= 0x55u;
+  if (bssl_tls13_app_recv_record(hs, wire, wlen, pt, &pl) != 1 ||
+      pl != sizeof(m3) - 1 || memcmp(pt, m3, pl) != 0) return 31;
+  if (bssl_tls13_app_recv_record(hs, bad, wlen, pt, &pl) != -20 || hs[23] != 1u) return 32;
+  SSL_free(s); SSL_CTX_free(ctx);
+  return 0;
+}
+static int test_ossl_cli_qbe_srv(X509 *x, const uint8_t *der, size_t dl,
+                                 const uint8_t seed[32], const uint8_t pub[32],
+                                 const char *suite, const char *grps) {
+  SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
+  if (!ctx) return 40;
+  SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
+  SSL_CTX_set_max_proto_version(ctx, TLS1_3_VERSION);
+  if (SSL_CTX_set1_groups_list(ctx, grps) != 1) return 41;
+  if (SSL_CTX_set_ciphersuites(ctx, suite) != 1) return 42;
+  X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx), x);
+  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+  SSL *c = SSL_new(ctx);
+  BIO *rb = BIO_new(BIO_s_mem()), *wb = BIO_new(BIO_s_mem());
+  SSL_set_bio(c, rb, wb);
+  uint8_t srv[2376], cred[80], tr[4096], wk[4096], wire[16384], out[16384], pt[1024];
+  memset(cred, 0, sizeof(cred));
+  wr_ptr(cred, der); wr_u64(cred + 8, (uint64_t)dl);
+  memcpy(cred + 16, seed, 32); memcpy(cred + 48, pub, 32);
+  if (bssl_tls13_server_init(srv, tr, sizeof(tr), wk, sizeof(wk), cred) != 1) return 43;
+  if (RAND_bytes(srv + 2104, 32) != 1 || RAND_bytes(srv + 2072, 32) != 1) return 44;
+  for (int rnd = 0; rnd < 4 && rd_u32(srv + 2344) != 5u; rnd++) {
+    int crc = SSL_connect(c);
+    size_t wlen = drain_bio(wb, wire, sizeof(wire)), pos = 0;
+    while (pos < wlen) {
+      size_t rl = 5 + (((size_t)wire[pos + 3] << 8) | wire[pos + 4]), ol = 0;
+      int src = bssl_tls13_server_step(srv, wire + pos, rl, out, &ol);
+      if (src < 0) return 45 + rnd;
+      if (ol > 0) BIO_write(rb, out, (int)ol);
+      pos += rl;
+    }
+    if (crc == 1 && rd_u32(srv + 2344) == 5u) break;
+  }
+  if (SSL_is_init_finished(c) != 1 || rd_u32(srv + 2344) != 5u) return 50;
+  const uint8_t m1[] = \"ossl365-cli-to-qbe-srv\"; size_t rl = 0, pl = 0;
+  if (SSL_write(c, m1, (int)(sizeof(m1) - 1)) != (int)(sizeof(m1) - 1)) return 51;
+  size_t wlen = drain_bio(wb, wire, sizeof(wire));
+  if (bssl_tls13_app_recv_record(srv, wire, wlen, pt, &pl) != 1 ||
+      pl != sizeof(m1) - 1 || memcmp(pt, m1, pl) != 0) return 52;
+  const uint8_t m2[] = \"qbe-srv-to-ossl365-cli\";
+  if (bssl_tls13_app_send_record(srv, m2, sizeof(m2) - 1, out, &rl) != 1) return 53;
+  BIO_write(rb, out, (int)rl);
+  if (SSL_read(c, pt, sizeof(pt)) != (int)(sizeof(m2) - 1) ||
+      memcmp(pt, m2, sizeof(m2) - 1) != 0) return 54;
+  if (bssl_tls13_send_key_update(srv, 1u, out, &rl) != 1) return 55;
+  BIO_write(rb, out, (int)rl);
+  if (SSL_write(c, m1, (int)(sizeof(m1) - 1)) != (int)(sizeof(m1) - 1)) return 56;
+  wlen = drain_bio(wb, wire, sizeof(wire));
+  for (size_t p = 0; p < wlen; ) {
+    size_t krl = 5 + (((size_t)wire[p + 3] << 8) | wire[p + 4]); pl = 0;
+    int arc = bssl_tls13_app_recv_record(srv, wire + p, krl, pt, &pl);
+    if (arc < 0) return 57;
+    if (arc == 1 && (pl != sizeof(m1) - 1 || memcmp(pt, m1, pl) != 0)) return 58;
+    p += krl;
+  }
+  uint8_t bad[1024]; memcpy(bad, out, rl); bad[rl - 3] ^= 0x33u;
+  BIO_write(rb, bad, (int)rl);
+  if (SSL_read(c, pt, sizeof(pt)) > 0) return 59;
+  SSL_free(c); SSL_CTX_free(ctx);
+  return 0;
+}
+"
+
 #eval show IO Unit from do
   let elf ← match serializeElf64 x64BsslElfInput with
     | .ok b => pure b
@@ -430,16 +675,11 @@ private def hasSub (hay needle : String) : Bool :=
         throw <| IO.userError s!"readelf -SW missing '{pat}':\n{secOut}"
     let relOut ← runCmdChecked "readelf -rW" "readelf" #["-rW", objP.toString]
     for pat in [".rela.data.rel.ro", "R_X86_64_64", "bssl_tls13_expect_flight",
-        "bssl_tls13_client_step", "k_bssl_tls13_method__ro_bytes"] do
+        "bssl_tls13_client_step", "bssl_tls13_server_fin_step",
+        "k_bssl_tls13_method__ro_bytes", "k_bssl_tls13_server_method__ro_bytes"] do
       if !hasSub relOut pat then
         throw <| IO.userError s!"readelf -rW missing '{pat}':\n{relOut}"
-    let cDrv := "#include <stdint.h>\n" ++
-      "#include <string.h>\n" ++
-      "extern uint64_t bssl_ct_memeq(const uint8_t *, const uint8_t *, uint64_t);\n" ++
-      "extern uint64_t bssl_native_expect_flight(uint8_t *);\n" ++
-      "extern uint64_t bssl_native_expect_flight_fnaddr(uint8_t *);\n" ++
-      "extern uint64_t bssl_native_expect_flight_ind(uint8_t *, uint8_t *);\n" ++
-      "extern int64_t bssl_native_hs_probe(const uint8_t *, uint8_t *, uint64_t *);\n" ++
+    let cMain :=
       "int main(void) {\n" ++
       "  uint8_t a[4] = {1,2,3,4}, b[4] = {1,2,3,4}, c[4] = {1,2,9,4};\n" ++
       "  if (bssl_ct_memeq(a, b, 4) != 1ULL) return 1;\n" ++
@@ -457,14 +697,34 @@ private def hasSub (hay needle : String) : Bool :=
       "  if (bssl_native_hs_probe(cfg_ok, scr, &out_len) != 1) return 7;\n" ++
       "  memset(scr, 0, sizeof(scr));\n" ++
       "  if (bssl_native_hs_probe(cfg_dead, scr, &out_len) != -80) return 8;\n" ++
+      "  EVP_PKEY *pk = NULL; X509 *x = NULL;\n" ++
+      "  uint8_t der[1024], seed[32], pub[32]; size_t dl = 0;\n" ++
+      "  if (!mk_ed25519_cert(&pk, &x, der, &dl, seed, pub)) return 9;\n" ++
+      "  int r = test_qbe_cli_ossl_srv(pk, x, \"TLS_AES_256_GCM_SHA384\", 1);\n" ++
+      "  if (r != 0) return r;\n" ++
+      "  r = test_qbe_cli_ossl_srv(pk, x, \"TLS_AES_128_GCM_SHA256\", 0);\n" ++
+      "  if (r != 0) return r;\n" ++
+      "  r = test_qbe_cli_ossl_srv(pk, x, \"TLS_CHACHA20_POLY1305_SHA256\", 0);\n" ++
+      "  if (r != 0) return r;\n" ++
+      "  r = test_ossl_cli_qbe_srv(x, der, dl, seed, pub,\n" ++
+      "      \"TLS_AES_256_GCM_SHA384\", \"X25519\");\n" ++
+      "  if (r != 0) return r;\n" ++
+      "  r = test_ossl_cli_qbe_srv(x, der, dl, seed, pub,\n" ++
+      "      \"TLS_AES_128_GCM_SHA256\", \"P-256:X25519\");\n" ++
+      "  if (r != 0) return r;\n" ++
+      "  r = test_ossl_cli_qbe_srv(x, der, dl, seed, pub,\n" ++
+      "      \"TLS_CHACHA20_POLY1305_SHA256\", \"X25519\");\n" ++
+      "  if (r != 0) return r;\n" ++
+      "  X509_free(x); EVP_PKEY_free(pk);\n" ++
       "  return 0;\n" ++
       "}\n"
     let cP := dir / "bssl_drv.c"
-    IO.FS.writeFile cP cDrv
+    IO.FS.writeFile cP (x64OsslInteropDeclsC ++ x64OsslInteropTestsC ++ cMain)
     for (tag, pieFlags) in [("nopie", #["-no-pie"]), ("pie", #["-fPIE", "-pie"])] do
       let exeP := dir / s!"bssl_{tag}"
       let _ ← runCmdChecked s!"link ({tag})" cc
-        (pieFlags ++ #["-O2", cP.toString, objP.toString, "-o", exeP.toString])
+        (pieFlags ++ #["-O2", cP.toString, objP.toString, "-lssl", "-lcrypto", "-o",
+          exeP.toString])
       let dynOut ← runCmdChecked s!"readelf -d ({tag})" "readelf" #["-d", exeP.toString]
       if hasSub dynOut "TEXTREL" then
         throw <| IO.userError s!"unexpected TEXTREL in {tag}:\n{dynOut}"

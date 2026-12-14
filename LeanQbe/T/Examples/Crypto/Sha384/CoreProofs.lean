@@ -495,7 +495,7 @@ private theorem wp_zeroU64K {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
       List.replicate (8 * (i + 1)) 0 ++ bs.drop (8 * (i + 1)) := by
     rw [list_chunk8_replace _ _ _ _ List.length_replicate, ← replicate_add, List.drop_drop]
     congr 2 <;> omega
-  rw [hstep] at hst; rw [bv64_toNat_ofNat_lt hlt264, bv64_add1_eq hlt264]
+  rw [hstep] at hst; rw [Spec.bv64_toNat_ofNat_lt hlt264, bv64_add1_eq hlt264]
   exact ⟨hst.1, ih (i + 1) _ (by omega) ⟨by omega, hst.2⟩⟩
 private theorem wp_copyBytesK {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {R : Mem 64 → Prop}
     (dst src n : BitVec 64) (cont : Expr Val Cont rs) (dbs sbs : List UInt8) (m : Mem 64) (hd :
@@ -565,7 +565,7 @@ private theorem wp_compressW_loop_tail {Γ : Env} {rs : List Ty} {Q : Post rs} {
   subst hc; refine wp_sha512Round1K _ _ _ _ _ _ _ _ _ _ _ ?_
   t_wp_unfold; rw [hwt, bv64_add1_eq (Nat.lt_trans hi (by omega))]
   have hult := bv64_ult_iff (i := i + 1) (c := BitVec.ofNat 64 limit) (by omega)
-  rw [bv64_toNat_ofNat_lt (by omega : limit < 2 ^ 64)] at hult
+  rw [Spec.bv64_toNat_ofNat_lt (by omega : limit < 2 ^ 64)] at hult
   exact ⟨fun h => hlt (hult.1 h), fun h => by
     have heq : i + 1 = limit := by have := hult.2 h; omega
     exact heq ▸ hge heq⟩
@@ -642,7 +642,7 @@ public theorem sha512CompressW_wp (Γ : Env) :
           wptr (i := i) (k := 1) (by omega)), _, hwld ((i + 9) % 16) (hmod16 _) (bv64_ring_addr
           wptr (i := i) (k := 9) (by omega)), _, hwld ((i + 14) % 16) (hmod16 _) (bv64_ring_addr
           wptr (i := i) (k := 14) (by omega)), ?_⟩
-        rw [ha0, hwnext_val, bv64_toNat_ofNat_lt hlt264]
+        rw [ha0, hwnext_val, Spec.bv64_toNat_ofNat_lt hlt264]
         refine ⟨hst_w.1, _, load_array64_step kptr (kptr + BitVec.ofNat 64 (8 * i)) k512Words i rfl
           (by rw [k512Words_length]; exact hi80) hm_k2, ?_⟩
         have hm_next : (array64 st s.toList ⋆ bytes blk bs ⋆ array64 kptr k512Words ⋆
@@ -682,7 +682,7 @@ public theorem sha512CompressW_wp (Γ : Env) :
         (by rw [hws_len]; exact hi16) (sep_ac hml)
       have hm_k2 : (array64 kptr k512Words ⋆ (array64 wptr (ws.set i (b.get i)) ⋆ (array64 st
           s.toList ⋆ bytes blk bs ⋆ R))) (storeMem ml i64 _ (b.get i)) := sep_ac hst_w.2
-      rw [bv64_toNat_ofNat_lt hlt264]; refine ⟨rwv, hld_b, ?_⟩; rw [hbw_eq]
+      rw [Spec.bv64_toNat_ofNat_lt hlt264]; refine ⟨rwv, hld_b, ?_⟩; rw [hbw_eq]
       refine ⟨hst_w.1, _, load_array64_step kptr (kptr + BitVec.ofNat 64 (8 * i)) k512Words i rfl
         (by rw [k512Words_length]; omega) hm_k2, ?_⟩
       have hws_next : ∀ k, k < i + 1 → ∀ hk16 : k < 16,
@@ -929,7 +929,7 @@ public theorem sha384StoreBe_wp (Γ : Env) :
         (((s.toList.take 6).take i).flatMap u64ToBytesBE ++ outBs.drop (8 * i)).length = 48 := by
       rw [List.length_append, flatMap_u64ToBytesBE_length, List.length_take, List.length_take,
         List.length_drop, hsl, ho_len]; omega
-    rw [bv64_toNat_ofNat_lt hlt264]; refine ⟨s.toList[i]'(by omega), load_array64_step st _
+    rw [Spec.bv64_toNat_ofNat_lt hlt264]; refine ⟨s.toList[i]'(by omega), load_array64_step st _
       s.toList i rfl (by omega) (R := bytes out _ ⋆ R) (sep_ac hml), ?_⟩
     have hst := store_bytes_u64_be (base := out) (off := 8 * i) (s.toList[i]'(by omega)) (bs :=
       ((s.toList.take 6).take i).flatMap u64ToBytesBE ++ outBs.drop (8 * i)) (R := array64 st
@@ -1115,7 +1115,7 @@ public theorem sha384XorPad128_wp (Γ : Env) :
         (off := 8 * i) pad (R := R) (by rw [hcur_len]; omega) (by rw [hs]; omega)
         (by rw [hcur_len]; decide) (by rw [hs]; decide) hml with ⟨v, hld, hok, hml'⟩
     rw [list_xorPad_prefix_step dbs sbs pad i hs hlt] at hml'
-    rw [bv64_toNat_ofNat_lt hlt264, bv64_add1_eq hlt264]
+    rw [Spec.bv64_toNat_ofNat_lt hlt264, bv64_add1_eq hlt264]
     exact ⟨v, hld, hok, ih (i + 1) _ (by omega) ⟨by omega, hml'⟩⟩
   · obtain rfl : i = 16 := by
       have := hult.2 hc; rw [show (16 : BitVec 64).toNat = 16 from rfl] at this; omega
