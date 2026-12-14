@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_check_bytes
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterCommon
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.ParseAiger

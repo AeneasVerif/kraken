@@ -10,7 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.ArchClaimBundle
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Cec.Src.Module
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_check_bytes
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv

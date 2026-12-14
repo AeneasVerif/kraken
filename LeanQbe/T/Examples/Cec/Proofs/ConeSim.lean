@@ -6,10 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Cec.Src.ConeSim
 public import LeanQbe.T.Examples.Cec.Spec.ConeSim
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_subst_lit
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_read_cone
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_clear_local
+public import LeanQbe.T.Examples.Cec.Spec.Header
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_sim_cut_word
 import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_sim_map_cut_cone
 import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_sim_chunk

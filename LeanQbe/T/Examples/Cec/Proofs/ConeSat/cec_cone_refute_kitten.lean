@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_cone_refute_kitten
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_fill_gate_lits
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve

@@ -4,10 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_re_strash
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_subst_lit
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_mk_and
+public import LeanQbe.T.Examples.Cec.Spec.ArtBridge
+public import LeanQbe.T.Examples.Cec.Spec.Header
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Src.ArtBridge
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
 import LeanQbe.T.Examples.Cec.Proofs.AigStrash.StrashLemmas

@@ -6,10 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_subst_lit
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_read_cone
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_aig_xor
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_aig_or
+public import LeanQbe.T.Examples.Cec.Spec.Header
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars

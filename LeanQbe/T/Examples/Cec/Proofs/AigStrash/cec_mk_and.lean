@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Cec.Src.AigStrash
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_mk_and
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
 import LeanQbe.T.Examples.Cec.Proofs.AigStrash.StrashLemmas
 import LeanQbe.T.Logic.FrameCalc.WnfTactics

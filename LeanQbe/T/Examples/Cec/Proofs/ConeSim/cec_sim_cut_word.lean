@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_sim_cut_word
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim
 public import LeanQbe.T.Examples.Cec.Src.ConeSim
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
