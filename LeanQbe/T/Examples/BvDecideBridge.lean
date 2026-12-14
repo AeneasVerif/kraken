@@ -6,6 +6,7 @@ public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
+public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.RefTheorems
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.SeparationMem

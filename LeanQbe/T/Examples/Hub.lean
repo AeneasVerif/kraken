@@ -236,6 +236,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.RefTheorems
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
