@@ -563,6 +563,7 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Seg09
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Sk0
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Sk1
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfilesCert
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Cert
