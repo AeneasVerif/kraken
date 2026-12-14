@@ -1,6 +1,8 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.Perceus1
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Perceus Tier-P → Tier-H Soundness: Nat & UInt Primitive Simulations (`PerceusPrims1`)
@@ -38,13 +40,12 @@ public theorem boxNat_and1_eq_one (n : Nat) :
 
 public theorem boxNat_pair_and1_ne_zero (a b : Nat) :
     (BitVec.ofNat 64 (2 * a + 1) &&& BitVec.ofNat 64 (2 * b + 1) &&& 1#64 == 0#64) = false := by
-  rw [beq_eq_false_iff_ne]
-  intro h
-  have h0 := congrArg (fun x : BitVec 64 => x.toNat.testBit 0) h
-  simp only [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.testBit_and,
-    Nat.testBit_mod_two_pow, show (0 : Nat) < 64 by decide, decide_true, Bool.true_and,
-    Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64)] at h0
-  revert h0; simp [Nat.testBit_zero]
+  rw [beq_eq_false_iff_ne]; intro h
+  have h0 := congrArg (·.getLsbD 0) h
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_ofNat, show (0 : Nat) < 64 by decide,
+    decide_true, Bool.true_and, Nat.testBit_zero, show (2 * a + 1) % 2 = 1 by omega,
+    show (2 * b + 1) % 2 = 1 by omega] at h0
+  cases h0
 
 @[simp] private theorem boxNat_testBit_zero (n : Nat) : (2 * n + 1).testBit 0 = true := by
   simp [Nat.testBit]
@@ -55,77 +56,19 @@ public theorem boxNat_pair_and1_ne_zero (a b : Nat) :
 
 public theorem bv64_tagged_ofNat64 (x : BitVec 64) :
     x <<< 1 ||| 1#64 = BitVec.ofNat 64 (2 * x.toNat + 1) := by
-  apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i
-  simp only [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-    Nat.testBit_or, Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft]
-  by_cases hi : i < 64
-  · cases i with
-    | zero => simp [Nat.testBit_zero]
-    | succ m => simp [hi, Nat.testBit_succ, BitVec.testBit_toNat]
-  · simp [hi]
+  rw [← BitVec.add_eq_or_of_and_eq_zero _ _ (by wnf_bv)]; wnf_omega
 
 public theorem boxNat_add_eq {a b : Nat} (hs : a + b < 2 ^ 63) :
     let av := BitVec.ofNat 64 (2 * a + 1)
     let bv := BitVec.ofNat 64 (2 * b + 1)
     av - 1#64 + bv = BitVec.ofNat 64 (2 * (a + b) + 1) ∧ ¬(av - 1#64 + bv < bv) := by
-  intro av bv
-  have ha64 : 2 * a + 1 < 2 ^ 64 := by omega
-  have hb64 : 2 * b + 1 < 2 ^ 64 := by omega
-  have hab64 : 2 * (a + b) + 1 < 2 ^ 64 := by omega
-  have h1le : (1#64 : BitVec 64) ≤ av := by
-    simp only [av, BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha64]
-    omega
-  have hsub : (av - 1#64).toNat = 2 * a := by
-    simp only [av, BitVec.toNat_sub_of_le h1le, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha64]
-    omega
-  have hadd_nat : (av - 1#64 + bv).toNat = 2 * (a + b) + 1 := by
-    simp only [bv, BitVec.toNat_add, hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb64,
-      Nat.mod_eq_of_lt (by omega : 2 * a + (2 * b + 1) < 2 ^ 64)]
-    omega
-  refine ⟨BitVec.eq_of_toNat_eq (by
-    simp only [hadd_nat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hab64]), ?_⟩
-  simp only [bv, BitVec.lt_def, hadd_nat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb64]
-  omega
+  wnf_bv
 
 private theorem boxNat_sub_eq {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     let av := BitVec.ofNat 64 (2 * a + 1)
     let bv := BitVec.ofNat 64 (2 * b + 1)
     (if av < bv then 1#64 else av - bv + 1#64) = BitVec.ofNat 64 (2 * (a - b) + 1) := by
-  intro av bv
-  have ha64 : 2 * a + 1 < 2 ^ 64 := by omega
-  have hb64 : 2 * b + 1 < 2 ^ 64 := by omega
-  have hlt_iff : av < bv ↔ a < b := by
-    simp only [av, bv, BitVec.lt_def, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt ha64, Nat.mod_eq_of_lt hb64]
-    omega
-  by_cases h : a < b
-  · rw [ite_eq_left (hlt_iff.mpr h), show a - b = 0 by omega]
-  · rw [ite_eq_right (mt hlt_iff.mp h)]
-    have hba : b ≤ a := Nat.not_lt.mp h
-    have hle : bv ≤ av := by
-      simp only [av, bv, BitVec.le_def, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt ha64, Nat.mod_eq_of_lt hb64]
-      clear av bv hlt_iff h ha hb ha64 hb64; omega
-    apply BitVec.eq_of_toNat_eq
-    simp only [av, bv, BitVec.toNat_add, BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt ha64, Nat.mod_eq_of_lt hb64,
-      Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 2 * a + 1 - (2 * b + 1) + 1 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 2 * (a - b) + 1 < 2 ^ 64)]
-    clear av bv hlt_iff hle ha hb ha64 hb64 h; omega
-
-private theorem boxNat_pred_sub_eq {av : Nat} (hav1 : 1 ≤ av) (hav63 : av < 2 ^ 63) :
-    BitVec.ofNat 64 (2 * av + 1) - 2#64 = BitVec.ofNat 64 (2 * (av - 1) + 1) := by
-  have ha64 : 2 * av + 1 < 2 ^ 64 := by omega
-  have h2le : (2#64 : BitVec 64) ≤ BitVec.ofNat 64 (2 * av + 1) := by
-    simp only [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha64,
-      Nat.mod_eq_of_lt (by decide : 2 < 2 ^ 64)]
-    clear hav63 ha64; omega
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_sub_of_le h2le, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt ha64, Nat.mod_eq_of_lt (by decide : 2 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 2 * (av - 1) + 1 < 2 ^ 64)]
-  clear hav63 ha64 h2le; omega
+  wnf_bv
 
 private theorem boxNat_shiftRight_eq (a b : Nat) (ha : a < 2 ^ 63) :
     (if b < 63 then BitVec.ofNat 64 (2 * a + 1) >>> (b + 1) <<< 1 ||| 1#64 else 1#64) =
@@ -405,14 +348,13 @@ public theorem primNatP_bin_nat {op : String} {pa pb pv_res : PVal}
   | none => rw [ht] at hp; cases hp
   | some tag =>
     rw [ht] at hp; dsimp only [Option.bind] at hp
+    have hfalse : primNatOpP tag [pa, pb] = none → False := fun h => by rw [h] at hp; cases hp
     cases pa with
     | nat av =>
       cases pb with
       | nat bv => exact ⟨av, bv, rfl, rfl⟩
-      | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-        cases tag <;> cases hp
-    | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-      cases tag <;> cases hp
+      | _ => exact False.elim (hfalse (by cases tag <;> rfl))
+    | _ => exact False.elim (hfalse (by cases tag <;> rfl))
 
 private theorem hNatPrimWp_of_fast {rt : BitVec 64} {op : String} {a b : BitVec 64}
     {w : Word} {code resW : Nat} {isBits : Bool} {K : HPost} {X : HXPost} {σ : HState}
@@ -515,8 +457,7 @@ public theorem primNatP_sim_fast {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       obtain ⟨tya, hnsa, hrepa⟩ := argNonSc_rep_of hvar
         ((List.all_eq_true.mp has_all) a List.mem_cons_self) (hlive a List.mem_cons_self) h1p h1h
       rw [valRep_nat_small_word hnsa hsafe hrepa]
-      have hodd : (BitVec.ofNat 64 (2 * av + 1) &&& 1#64 != 0#64) = true := by
-        rw [boxNat_and1_eq_one]; decide
+      have hodd : (BitVec.ofNat 64 (2 * av + 1) &&& 1#64 != 0#64) = true := by wnf_bv
       change (if (BitVec.ofNat 64 (2 * av + 1) &&& 1#64 != 0#64) = true then
           K (Word.i64 (if BitVec.ofNat 64 (2 * av + 1) = 1#64 then 1#64
             else BitVec.ofNat 64 (2 * av + 1) - 2#64)) σ
@@ -524,13 +465,7 @@ public theorem primNatP_sim_fast {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       rw [ite_eq_left hodd]
       have hres_eq : (if BitVec.ofNat 64 (2 * av + 1) = 1#64 then 1#64
           else BitVec.ofNat 64 (2 * av + 1) - 2#64) = BitVec.ofNat 64 (2 * (av - 1) + 1) := by
-        by_cases h0 : av = 0
-        · subst h0; simp
-        · have hne : BitVec.ofNat 64 (2 * av + 1) ≠ 1#64 := fun heq => by
-            have ht := congrArg BitVec.toNat heq
-            simp only [BitVec.toNat_ofNat] at ht; omega
-          simp only [hne, ↓reduceIte]
-          exact boxNat_pred_sub_eq (by omega) hsafe
+        wnf_bv
       rw [hres_eq]
       change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
       have hrv := retValRep_small_nat hretwf (by omega : av - 1 < 2 ^ 63) (objs := σ.objs)
@@ -567,17 +502,12 @@ public theorem primNatP_sim_fast {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     have hpair := boxNat_pair_and1_ne_zero av bv
     have hxa := boxNat_rshift1_toNat ha63
     have hyb := boxNat_rshift1_toNat hb63
-    have hav2 : (BitVec.ofNat 64 (2 * av + 1)).toNat = 2 * av + 1 := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hbv2 : (BitVec.ofNat 64 (2 * bv + 1)).toNat = 2 * bv + 1 := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hc_eq : (BitVec.ofNat 64 (2 * av + 1) = BitVec.ofNat 64 (2 * bv + 1)) ↔
-        (av = bv) := ⟨fun h => by have := congrArg BitVec.toNat h; rw [hav2, hbv2] at this; omega,
-      fun h => by subst h; rfl⟩
+        (av = bv) := by wnf_bv
     have hc_lt : (BitVec.ofNat 64 (2 * av + 1) < BitVec.ofNat 64 (2 * bv + 1)) ↔
-        (av < bv) := by simp only [BitVec.lt_def, hav2, hbv2]; omega
+        (av < bv) := by wnf_bv
     have hc_le : (BitVec.ofNat 64 (2 * av + 1) ≤ BitVec.ofNat 64 (2 * bv + 1)) ↔
-        (av ≤ bv) := by simp only [BitVec.le_def, hav2, hbv2]; omega
+        (av ≤ bv) := by wnf_bv
     have hcmp_step : ∀ {p : Bool},
         (if p = true then 1#8 else 0#8) = (if b : p = true then 1#8 else 0#8) := fun {_} => rfl
     have hrt_cmp : (op = "decEq" ∨ op = "beq" ∨ op = "decLt" ∨ op = "blt" ∨
@@ -1017,35 +947,37 @@ private theorem uintOpGroup_of_wf {op : String} {n : Nat}
   | some tag =>
     rw [ht] at hw
     have hs := parseUintOp?_str ht
-    rcases n with _ | _ | _ | _
-    · cases tag <;> cases hw
-    · cases tag <;> try (cases hw; done)
-      · exact .unary (Or.inl hs) rfl
-      · exact .unary (Or.inr (Or.inl hs)) rfl
-      · exact .ofNat hs rfl
-      · exact .ofNatLT hs (Or.inl rfl)
-      · exact .ofBitVec hs rfl
-      · exact .toConv hs rfl
-      · exact .unary (Or.inr (Or.inr (Or.inl hs))) rfl
-      · exact .unary (Or.inr (Or.inr (Or.inr (Or.inl hs)))) rfl
-      · exact .unary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hs))))) rfl
-      · exact .unary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hs))))) rfl
-    · cases tag <;> try (cases hw; done)
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; subst hs; simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; rcases hs with rfl | rfl <;> simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; rcases hs with rfl | rfl <;> simp) rfl
-      · exact .binary (by dsimp only [uintOpStr] at hs; rcases hs with rfl | rfl <;> simp) rfl
-      · exact .ofNatLT hs (Or.inr rfl)
-    · cases tag <;> cases hw
+    have hbin : ∀ (p : Prop), p → n = 2 →
+        (p → op = "add" ∨ op = "sub" ∨ op = "mul" ∨ op = "land" ∨ op = "lor" ∨ op = "xor" ∨
+          op = "shiftLeft" ∨ op = "shiftRight" ∨ op = "div" ∨ op = "mod" ∨ op = "decEq" ∨
+          op = "beq" ∨ op = "decLt" ∨ op = "blt" ∨ op = "decLe" ∨ op = "ble") →
+        UIntOpGroup op n := fun _ hp hn f => .binary (f hp) hn
+    cases tag with
+    | repr | toFloat => cases hw
+    | fromNat => rcases n with _ | _ | _ <;> first | exact .ofNat hs rfl | cases hw
+    | ofNatLT =>
+      rcases n with _ | _ | _ | _ <;>
+        first | exact .ofNatLT hs (Or.inl rfl) | exact .ofNatLT hs (Or.inr rfl) | cases hw
+    | ofBitVec => rcases n with _ | _ | _ <;> first | exact .ofBitVec hs rfl | cases hw
+    | toNat => rcases n with _ | _ | _ <;> first | exact .toConv hs rfl | cases hw
+    | complement => rcases n with _ | _ | _ <;> first | exact .unary (Or.inl hs) rfl | cases hw
+    | neg => rcases n with _ | _ | _ <;> first | exact .unary (Or.inr (Or.inl hs)) rfl | cases hw
+    | toUInt8 =>
+      rcases n with _ | _ | _ <;> first | exact .unary (Or.inr (Or.inr (Or.inl hs))) rfl | cases hw
+    | toUInt16 =>
+      rcases n with _ | _ | _ <;>
+        first | exact .unary (Or.inr (Or.inr (Or.inr (Or.inl hs)))) rfl | cases hw
+    | toUInt32 =>
+      rcases n with _ | _ | _ <;>
+        first | exact .unary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hs))))) rfl | cases hw
+    | toUInt64 =>
+      rcases n with _ | _ | _ <;>
+        first | exact .unary (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hs))))) rfl | cases hw
+    | add | sub | mul | land | lor | xor | shiftLeft | shiftRight | div | mod |
+      decEq | decLt | decLe =>
+      rcases n with _ | _ | _ | _ <;> try (cases hw; done)
+      exact hbin _ hs rfl fun h => by
+        dsimp only [uintOpStr] at h; rcases h with rfl | rfl <;> simp
 
 private theorem primWf_uint_cases {name ty op : String} {w n : Nat}
     (hsplit : splitDot name = [ty, op]) (hw : uintWidth? ty = some w)
@@ -1124,47 +1056,74 @@ public theorem perceusPrimWf_all_cases {name : String} {n : Nat}
       | none => rw [ht] at hwf; cases hwf
       | some tag =>
         rw [ht] at hwf; have hs := parseArrayOp?_str ht
-        rcases n with _ | _ | _ | _ | _ | _ <;> (cases tag <;> try (cases hwf; done))
-        · dsimp only [arrayOpStr] at hs; rw [hs] at hfs
-          exact .arrSize (splitDot_inj (hfs.trans rfl)) rfl
-        · dsimp only [arrayOpStr] at hs; rw [hs] at hfs
-          exact .arrUsize (splitDot_inj (hfs.trans rfl)) rfl
-        · dsimp only [arrayOpStr] at hs; rw [hs] at hfs
-          exact .arrGetB (splitDot_inj (hfs.trans rfl)) rfl
-        · dsimp only [arrayOpStr] at hs; rw [hs] at hfs
-          exact .arrPm (splitDot_inj (hfs.trans rfl)) rfl
+        cases tag with
+        | size =>
+          dsimp only [arrayOpStr] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ | _ <;>
+            first | exact .arrSize (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | usize =>
+          dsimp only [arrayOpStr] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ | _ <;>
+            first | exact .arrUsize (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | getBangBorrowed =>
+          dsimp only [arrayOpStr] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ | _ | _ | _ <;>
+            first | exact .arrGetB (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | propagateMark =>
+          dsimp only [arrayOpStr] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ | _ | _ | _ <;>
+            first | exact .arrPm (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | _ => cases hwf
     | byteArray op =>
       dsimp only [primFamilySpec] at hfs; dsimp only at hwf
       cases ht : parseByteArrayOp? op with
       | none => rw [ht] at hwf; cases hwf
       | some tag =>
         rw [ht] at hwf; have hs := parseByteArrayOp?_str ht
-        rcases n with _ | _ | _ | _ | _ <;> (cases tag <;> try (cases hwf; done))
-        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
-          exact .baSize (splitDot_inj (hfs.trans rfl)) rfl
-        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
-          exact .baUsize (splitDot_inj (hfs.trans rfl)) rfl
-        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
-          exact .baGetBang (splitDot_inj (hfs.trans rfl)) rfl
-        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
-          exact .baPm (splitDot_inj (hfs.trans rfl)) rfl
-        · dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
-          exact .baGet (splitDot_inj (hfs.trans rfl)) rfl
+        cases tag with
+        | size =>
+          dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ <;>
+            first | exact .baSize (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | usize =>
+          dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ <;>
+            first | exact .baUsize (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | getBang =>
+          dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ | _ <;>
+            first | exact .baGetBang (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | get =>
+          dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ | _ | _ <;>
+            first | exact .baGet (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | propagateMark =>
+          dsimp only [byteArrayOpStr] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ | _ <;>
+            first | exact .baPm (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | _ => cases hwf
     | string rest =>
       dsimp only [primFamilySpec] at hfs; dsimp only at hwf
       cases ht : parseStringOp? rest with
       | none => rw [ht] at hwf; cases hwf
       | some tag =>
         rw [ht] at hwf; have hs := parseStringOp?_phase1_str ht
-        rcases n with _ | _ | _ | _ <;> (cases tag <;> try (cases hwf; done))
-        · dsimp only [stringOpPhase1Str] at hs
+        cases tag with
+        | length =>
+          dsimp only [stringOpPhase1Str] at hs
+          rcases n with _ | _ | _ <;> try (cases hwf; done)
           rcases hs with rfl | rfl
           · exact .strLen (splitDot_inj (hfs.trans rfl)) rfl
           · exact .strIntLen (splitDot_inj (hfs.trans rfl)) rfl
-        · dsimp only [stringOpPhase1Str] at hs; rw [hs] at hfs
-          exact .strUtf8 (splitDot_inj (hfs.trans rfl)) rfl
-        · dsimp only [stringOpPhase1Str] at hs; rw [hs] at hfs
-          exact .strPm (splitDot_inj (hfs.trans rfl)) rfl
+        | utf8ByteSize =>
+          dsimp only [stringOpPhase1Str] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ <;>
+            first | exact .strUtf8 (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | propagateMark =>
+          dsimp only [stringOpPhase1Str] at hs; rw [hs] at hfs
+          rcases n with _ | _ | _ | _ <;>
+            first | exact .strPm (splitDot_inj (hfs.trans rfl)) rfl | cases hwf
+        | _ => cases hwf
 
 private theorem primArgsWf_uint1 {ctx : RcCtx} {name ty op : String} {w : Nat} {a : LcArg}
     (hsplit : splitDot name = [ty, op]) (hw : uintWidth? ty = some w)
@@ -1518,10 +1477,7 @@ public theorem primUintP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       rw [BitVec.toNat_setWidth,
         Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le bv.isLt (Nat.pow_le_pow_right (by decide) hle))]
     have hfast : (decide (w < 64) || (BitVec.setWidth 64 bv) >>> 63 == 0#64) = true := by
-      have hrs : (BitVec.setWidth 64 bv) >>> 63 = 0#64 := by
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_ushiftRight, hsw, Nat.shiftRight_eq_div_pow]
-        exact Nat.div_eq_of_lt hlt63
+      have hrs : (BitVec.setWidth 64 bv) >>> 63 = 0#64 := by wnf_omega
       simp [hrs]
     have htagged :
         BitVec.setWidth 64 bv <<< 1 ||| 1#64 = BitVec.ofNat 64 (2 * bv.toNat + 1) := by
