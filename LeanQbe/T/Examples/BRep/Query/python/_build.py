@@ -16,11 +16,14 @@
 
 Compiles:
   1. A symbol-isolated `-fPIC` static archive `libflint_vr_pic_<hash>.a` from
-     LeanQbe-verified FLINT C0 sources (`QqbarCert` + `Groebner`) using
-     `ld -r` + `objcopy --keep-global-symbols` keeping ONLY the 4 `flint_vr_*`
-     entrypoints (guaranteeing zero `bi_*`/`br_*` symbol collisions).
+     LeanQbe-verified FLINT C0 sources (`QqbarCert` + `Groebner`) plus the
+     `flint_valid_range` and `flint_solve` C11 runtimes using `ld -r` +
+     `objcopy --keep-global-symbols`, keeping ONLY the 10 public entrypoints
+     (4 `flint_vr_*` + 6 `flint_solve_*`/`flint_nf_*`, or 4 when `flint_solve`
+     sources are absent) — guaranteeing zero `bi_*`/`br_*` symbol collisions.
   2. The shared library `libpybrep_bridge_<hash>.so` linking `brep_exact_core.c`,
-     `constraints_solve.c`, `pybrep_bridge.c`, and `libflint_vr_pic_<hash>.a`.
+     `constraints_solve.c`, `pybrep_bridge.c`, `pybrep_bridge_v02.c`, and
+     `libflint_vr_pic_<hash>.a`.
 
 All build intermediates and outputs live strictly under a UID-scoped cache
 directory (`Path(tempfile.gettempdir()) / f"pybrep_query_cache_{os.getuid()}"`,
@@ -48,14 +51,32 @@ BREP_DIR = QUERY_DIR.parent
 BREP_RUNTIME_DIR = BREP_DIR / "runtime"
 
 CACHE_DIR = Path(tempfile.gettempdir()) / f"pybrep_query_cache_{os.getuid()}"
-BUILD_SCHEMA_VERSION = "pybrep_bridge_v1"
+BUILD_SCHEMA_VERSION = "pybrep_bridge_v2"
 MAX_COMPILE_WORKERS = 4
 
-FLINT_EXPORTED_SYMS = (
+FLINT_VR_EXPORTED_SYMS = (
     "flint_vr_isolate_factors_i64",
     "flint_vr_isolate_poly_i64",
     "flint_vr_check_ideal_mem_i64",
     "flint_vr_buchberger_elim_i64",
+)
+
+FLINT_SOLVE_EXPORTED_SYMS = (
+    "flint_solve_system",
+    "flint_solve_result_free",
+    "flint_nf_join_primitive",
+    "flint_nf_join_free",
+    "flint_nf_eval_sign",
+    "flint_solve_check_rur_cert",
+)
+
+FLINT_EXPORTED_SYMS = FLINT_VR_EXPORTED_SYMS + FLINT_SOLVE_EXPORTED_SYMS
+
+FLINT_SOLVE_C_SOURCES = (
+    "flint_solve_nf.c",
+    "flint_solve_gb.c",
+    "flint_solve_rur.c",
+    "flint_solve.c",
 )
 
 FLINT_HEADERS = (
@@ -92,6 +113,12 @@ def detect_repo_root() -> Path:
     return BREP_DIR.parents[3]
 
 
+def has_flint_solve_sources() -> bool:
+    """Return True iff `flint_solve.h`, `flint_solve_internal.h`, and all 4 C sources exist."""
+    needed = ["flint_solve.h", "flint_solve_internal.h", *FLINT_SOLVE_C_SOURCES]
+    return all((QUERY_RUNTIME_DIR / name).is_file() for name in needed)
+
+
 def _ensure_secure_cache_dir(target: Path, repo_root: Path) -> Path:
     """Validate and create a UID-owned `0o700` non-symlink cache directory outside `repo_root`."""
     uid = os.getuid()
@@ -114,7 +141,6 @@ def _ensure_secure_cache_dir(target: Path, repo_root: Path) -> Path:
             raise ValueError(f"Refusing cache directory inside repository tree: {target}")
         return resolved
 
-    # Validate non-existent path is outside the repo tree before creating it.
     candidate_resolved = target.resolve()
     if candidate_resolved == repo_resolved or candidate_resolved.is_relative_to(repo_resolved):
         raise ValueError(f"Refusing cache directory inside repository tree: {target}")
@@ -183,7 +209,7 @@ def _run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return proc
 
 
-def _flint_source_paths(repo_root: Path) -> list[Path]:
+def _flint_source_paths(repo_root: Path, include_solve: bool) -> list[Path]:
     flint_src = repo_root / "LeanQbe" / "T" / "Examples" / "Flint" / "Src"
     bignum_src = repo_root / "LeanQbe" / "T" / "Std" / "BigNum" / "Src"
     lcnf_bn = repo_root / "LeanQbe" / "T" / "LeanLCNF" / "LcnfC0BigNum.lean"
@@ -198,6 +224,11 @@ def _flint_source_paths(repo_root: Path) -> list[Path]:
         QUERY_RUNTIME_DIR / "flint_valid_range.c",
         QUERY_RUNTIME_DIR / "build_flint_vr.py",
     ]
+    if include_solve:
+        paths.append(QUERY_RUNTIME_DIR / "flint_solve.h")
+        paths.append(QUERY_RUNTIME_DIR / "flint_solve_internal.h")
+        for src_name in FLINT_SOLVE_C_SOURCES:
+            paths.append(QUERY_RUNTIME_DIR / src_name)
     for _, kind, fname, _ in FLINT_HEADERS:
         if kind == "flint":
             paths.append(flint_src / fname)
@@ -210,8 +241,11 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
     """Build or return cached symbol-isolated `-fPIC` `libflint_vr_pic_<hash>.a`."""
     repo_root = detect_repo_root()
     cache_dir = resolve_cache_dir(repo_root)
-    src_paths = _flint_source_paths(repo_root)
-    flint_hash = _hash_files("flint_vr_pic_O2", src_paths)
+    include_solve = has_flint_solve_sources()
+    exported_syms = FLINT_EXPORTED_SYMS if include_solve else FLINT_VR_EXPORTED_SYMS
+    tag = "flint_vr_solve_pic_O2" if include_solve else "flint_vr_pic_O2"
+    src_paths = _flint_source_paths(repo_root, include_solve=include_solve)
+    flint_hash = _hash_files(tag, src_paths)
 
     archive_path = cache_dir / f"libflint_vr_pic_{flint_hash}.a"
     if archive_path.is_file() and not force:
@@ -303,6 +337,35 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
             )
         )
 
+        if include_solve:
+            solve_flags = [
+                "-std=c11",
+                "-O2",
+                "-fPIC",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-Wpedantic",
+                f"-I{c0_h_dir}",
+                f"-I{tmp_dir}",
+                f"-I{QUERY_RUNTIME_DIR}",
+            ]
+            for src_name in FLINT_SOLVE_C_SOURCES:
+                sobj = tmp_dir / f"{Path(src_name).stem}.o"
+                compile_jobs.append(
+                    (
+                        [
+                            "gcc",
+                            *solve_flags,
+                            "-c",
+                            str(QUERY_RUNTIME_DIR / src_name),
+                            "-o",
+                            str(sobj),
+                        ],
+                        sobj,
+                    )
+                )
+
         with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_COMPILE_WORKERS) as pool:
             futs = [pool.submit(_run_cmd, cmd) for cmd, _ in compile_jobs]
             for fut in futs:
@@ -312,7 +375,7 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
         merged_o = tmp_dir / "flint_vr_merged.o"
         isolated_o = tmp_dir / "flint_vr_isolated.o"
         keep_file = tmp_dir / "keep_syms.txt"
-        keep_file.write_text("\n".join(FLINT_EXPORTED_SYMS) + "\n", encoding="utf-8")
+        keep_file.write_text("\n".join(exported_syms) + "\n", encoding="utf-8")
 
         _run_cmd(["ld", "-r", *objs, "-o", str(merged_o)])
         _run_cmd(
@@ -326,9 +389,12 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
 
         nm_res = _run_cmd(["nm", "--defined-only", "-g", str(isolated_o)])
         exported = [line.split()[-1] for line in nm_res.stdout.splitlines() if line.strip()]
-        bad = [s for s in exported if s not in FLINT_EXPORTED_SYMS]
-        if bad:
-            raise RuntimeError(f"Unexpected symbols leaked from FLINT PIC archive: {bad}")
+        bad = [s for s in exported if s not in exported_syms]
+        missing = [s for s in exported_syms if s not in exported]
+        if bad or missing:
+            raise RuntimeError(
+                f"FLINT PIC archive symbol isolation mismatch: leaked={bad}, missing={missing}"
+            )
 
         tmp_archive = cache_dir / f".libflint_vr_pic_{flint_hash}.{os.getpid()}.tmp.a"
         if tmp_archive.exists():
@@ -357,6 +423,7 @@ def ensure_bridge_library(
                     "cache_dir": str(override_path.parent),
                     "bridge_hash": "override",
                     "flint_vr_enabled": True,
+                    "flint_solve_enabled": True,
                     "flint_archive": None,
                     "cache_hit": True,
                 }
@@ -369,9 +436,14 @@ def ensure_bridge_library(
     cache_dir = resolve_cache_dir()
     flint_archive: Path | None = None
     flint_tag = "no_flint_vr"
+    use_flint_solve = False
     if use_flint_vr:
         flint_archive, flint_hash = ensure_flint_vr_pic_archive(force=force)
-        flint_tag = f"flint_vr_{flint_hash}"
+        use_flint_solve = has_flint_solve_sources()
+        flint_tag = f"flint_vr_{'solve_' if use_flint_solve else ''}{flint_hash}"
+
+    v02_bridge_c = PYTHON_DIR / "pybrep_bridge_v02.c"
+    has_v02_c = v02_bridge_c.is_file()
 
     bridge_sources = [
         BREP_RUNTIME_DIR / "brep_tier0_proto.h",
@@ -383,6 +455,11 @@ def ensure_bridge_library(
         QUERY_RUNTIME_DIR / "flint_valid_range.h",
         PYTHON_DIR / "pybrep_bridge.c",
     ]
+    if use_flint_solve:
+        bridge_sources.append(QUERY_RUNTIME_DIR / "flint_solve.h")
+    if has_v02_c:
+        bridge_sources.append(v02_bridge_c)
+
     bridge_hash = _hash_files(flint_tag, bridge_sources)
     so_path = cache_dir / f"libpybrep_bridge_{bridge_hash}.so"
 
@@ -393,6 +470,7 @@ def ensure_bridge_library(
             "cache_dir": str(cache_dir),
             "bridge_hash": bridge_hash,
             "flint_vr_enabled": bool(use_flint_vr),
+            "flint_solve_enabled": bool(use_flint_solve),
             "flint_archive": str(flint_archive) if flint_archive is not None else None,
             "cache_hit": bool(so_path.is_file() and not force),
         }
@@ -404,11 +482,17 @@ def ensure_bridge_library(
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"pybrep_so_{bridge_hash}_", dir=str(cache_dir)))
     try:
         vr_defs = ["-DBREP_QUERY_USE_FLINT_VR"] if use_flint_vr else []
+        if use_flint_solve:
+            vr_defs.append("-DPYBREP_HAVE_FLINT_SOLVE")
+            vr_defs.append("-DBQ_HAS_FLINT_SOLVE=1")
+        else:
+            vr_defs.append("-DBQ_HAS_FLINT_SOLVE=0")
         inc_flags = [f"-I{BREP_RUNTIME_DIR}", f"-I{QUERY_RUNTIME_DIR}"]
 
         core_o = tmp_dir / "brep_exact_core.o"
         cs_o = tmp_dir / "constraints_solve.o"
         br_o = tmp_dir / "pybrep_bridge.o"
+        br_v02_o = tmp_dir / "pybrep_bridge_v02.o"
 
         compile_jobs = [
             [
@@ -456,6 +540,24 @@ def ensure_bridge_library(
                 str(br_o),
             ],
         ]
+        if has_v02_c:
+            compile_jobs.append(
+                [
+                    "gcc",
+                    "-std=c11",
+                    "-O2",
+                    "-fPIC",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    *vr_defs,
+                    *inc_flags,
+                    "-c",
+                    str(v02_bridge_c),
+                    "-o",
+                    str(br_v02_o),
+                ]
+            )
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_COMPILE_WORKERS) as pool:
             futs = [pool.submit(_run_cmd, cmd) for cmd in compile_jobs]
@@ -471,6 +573,8 @@ def ensure_bridge_library(
             str(cs_o),
             str(br_o),
         ]
+        if has_v02_c:
+            link_cmd.append(str(br_v02_o))
         if flint_archive is not None:
             link_cmd.append(str(flint_archive))
         link_cmd.extend(["-lpthread", "-lm", "-o", str(tmp_so)])

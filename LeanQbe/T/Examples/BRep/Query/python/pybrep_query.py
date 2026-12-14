@@ -435,6 +435,8 @@ def _bind_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
 
     lib.pyb_capabilities.argtypes = []
     lib.pyb_capabilities.restype = c_u32
+    lib.pyb_max_field_deg.argtypes = []
+    lib.pyb_max_field_deg.restype = c_u32
 
     lib.pyb_ctx_new.argtypes = []
     lib.pyb_ctx_new.restype = c_vp
@@ -1357,6 +1359,7 @@ def backend_info() -> dict[str, Any]:
     """Return active backend capabilities and compiled library metadata."""
     lib = _get_lib()
     caps = int(lib.pyb_capabilities())
+    max_deg = int(lib.pyb_max_field_deg())
     info = _build.get_build_info()
     return {
         "capabilities": caps,
@@ -1364,6 +1367,7 @@ def backend_info() -> dict[str, Any]:
         "flint_vr_active": bool(caps & _CAP_FLINT_VR),
         "flint_solve_active": bool(caps & _CAP_FLINT_SOLVE),
         "nf_primitive_active": bool(caps & _CAP_NF_PRIMITIVE),
+        "max_field_deg": max_deg,
         "so_path": info.get("so_path"),
         "flint_archive": info.get("flint_archive"),
         "cache_dir": info.get("cache_dir"),
@@ -1372,9 +1376,9 @@ def backend_info() -> dict[str, Any]:
     }
 
 
-def solve_poly_system(*args: Any, **kwargs: Any) -> Any:
-    """Wave-2 general 0-D semi-algebraic polynomial system solver (stub)."""
-    raise NotImplementedError("Awaiting Gate 1 flint_solve archive")
+def solve_poly_system(sys_obj: Any) -> Any:
+    """General 0-D semi-algebraic polynomial system solver (delegates to `solve_v02`)."""
+    return flint_solve_system(sys_obj)
 
 
 # ============================================================================
@@ -1696,6 +1700,10 @@ class Solid:
             exact_vol=float(st.exact_vol),
             bbox=tuple(float(st.bbox[i]) for i in range(6)),  # type: ignore[arg-type]
         )
+
+    def minpoly_str(self) -> str:
+        """Return the exact primitive minimal polynomial `M(z)` of this solid's field."""
+        return shell_minpoly_str(self)
 
     def to_mesh(self, segs_per_quad: int = 16) -> MeshData:
         lib = _get_lib()
@@ -2165,3 +2173,98 @@ class Workplane:
 
     def export_step(self, path: str | os.PathLike[str]) -> StepReport:
         return self.val().export_step(path)
+
+    def minpoly_str(self) -> str:
+        return self.val().minpoly_str()
+
+
+try:
+    from .solve_v02 import (  # noqa: E402
+        FLINT_SOLVE_DEG_EXCEEDED,
+        FLINT_SOLVE_MAX_DEG,
+        FLINT_SOLVE_MAX_VARS,
+        FLINT_SOLVE_OK,
+        FLINT_SOLVE_POS_DIM,
+        FLINT_SOLVE_REJECT,
+        INEQ_GE,
+        INEQ_GT,
+        INEQ_NE,
+        AlgField,
+        AlgPool,
+        AlgScalar,
+        DegreeExceededError,
+        NfJoinResult,
+        PolyExpr,
+        PolyIneq,
+        PolySystem,
+        PolyTerm,
+        PositiveDimError,
+        SolveResult,
+        SolveRoot,
+        dist_sq_2d,
+        dist_sq_3d,
+        flint_nf_eval_sign,
+        flint_nf_join_primitive,
+        flint_solve_check_rur_cert,
+        flint_solve_system,
+        for_each_solve,
+        make_box3_alg,
+        make_cone_z_alg,
+        make_cyl_z_alg,
+        make_extrude_poly_z_alg,
+        make_sphere_alg,
+        poly_add,
+        poly_const,
+        poly_mul,
+        poly_sq,
+        poly_sub,
+        poly_var,
+        shell_minpoly_str,
+        tangent_circle_circle_eq,
+        the_solve,
+    )
+except ImportError:
+    from solve_v02 import (  # type: ignore[no-redef]  # noqa: E402
+        FLINT_SOLVE_DEG_EXCEEDED,
+        FLINT_SOLVE_MAX_DEG,
+        FLINT_SOLVE_MAX_VARS,
+        FLINT_SOLVE_OK,
+        FLINT_SOLVE_POS_DIM,
+        FLINT_SOLVE_REJECT,
+        INEQ_GE,
+        INEQ_GT,
+        INEQ_NE,
+        AlgField,
+        AlgPool,
+        AlgScalar,
+        DegreeExceededError,
+        NfJoinResult,
+        PolyExpr,
+        PolyIneq,
+        PolySystem,
+        PolyTerm,
+        PositiveDimError,
+        SolveResult,
+        SolveRoot,
+        dist_sq_2d,
+        dist_sq_3d,
+        flint_nf_eval_sign,
+        flint_nf_join_primitive,
+        flint_solve_check_rur_cert,
+        flint_solve_system,
+        for_each_solve,
+        make_box3_alg,
+        make_cone_z_alg,
+        make_cyl_z_alg,
+        make_extrude_poly_z_alg,
+        make_sphere_alg,
+        poly_add,
+        poly_const,
+        poly_mul,
+        poly_sq,
+        poly_sub,
+        poly_var,
+        shell_minpoly_str,
+        tangent_circle_circle_eq,
+        the_solve,
+    )
