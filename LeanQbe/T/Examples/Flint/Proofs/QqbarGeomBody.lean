@@ -54,55 +54,40 @@ theorem region_carve_hull_frame {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 6
        by
   have hm' : (region p (24 + 24) ⋆ region (p + 48#64) (32 + 32) ⋆ R) m := hm
   rw [region_split (by decide)] at hm'
-  have ha0 := sep_mono (P' := ArfSlot p) (fun _ h => region24_to_arfSlot h)
-    (by framecalc using hm' : (region p 24 ⋆ _) m)
-  have ha1 := sep_mono (P' := ArfSlot (p + 24#64)) (fun _ h => region24_to_arfSlot h)
-    (by framecalc using ha0 : (region (p + 24#64) 24 ⋆ _) m)
-  have ha2 : (region (p + 48#64) (32 + 32) ⋆ (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ R)) m := by
-    framecalc using ha1
+  fsep_apply! [region24_to_arfSlot] at hm'
+  have ha2 : (region (p + 48#64) (32 + 32) ⋆ (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ R)) m := fperm% hm'
   rw [region_split (by decide)] at ha2
-  have hm0 := region_split_two_mag (by framecalc using ha2 : (region (p + 48#64) 32 ⋆ _) m)
+  have hm0 := region_split_two_mag (fperm% ha2 : (region (p + 48#64) 32 ⋆ _) m)
   have hm1 := region_split_two_mag
     (by rw [show p + 48#64 + 32#64 = p + 80#64 by rw [BitVec.add_assoc]; rfl] at hm0
-        framecalc using hm0 : (region (p + 80#64) 32 ⋆ _) m)
+        fperm hm0 : (region (p + 80#64) 32 ⋆ _) m)
   rw [show p + 48#64 + 16#64 = p + 64#64 by rw [BitVec.add_assoc]; rfl,
       show p + 80#64 + 16#64 = p + 96#64 by rw [BitVec.add_assoc]; rfl] at hm1
-  framecalc using hm1
+  fperm hm1
 
 theorem region_collapse_hull_frame {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆
       MagSlot (p + 48#64) ⋆ MagSlot (p + 64#64) ⋆ MagSlot (p + 80#64) ⋆ MagSlot (p + 96#64) ⋆
         R) m) :
     (region p 112 ⋆ R) m := by
-  have r0 := sep_mono (P' := region p 24) (fun _ h => arfSlot_to_region24 h)
-    (by framecalc using hm : (ArfSlot p ⋆ _) m)
-  have r1 := sep_mono (P' := region (p + 24#64) 24) (fun _ h => arfSlot_to_region24 h)
-    (by framecalc using r0 : (ArfSlot (p + 24#64) ⋆ _) m)
-  have r2 := sep_mono (P' := region (p + 48#64) 16) (fun _ h => magSlot_to_region16 h)
-    (by framecalc using r1 : (MagSlot (p + 48#64) ⋆ _) m)
-  have r3 := sep_mono (P' := region (p + 64#64) 16) (fun _ h => magSlot_to_region16 h)
-    (by framecalc using r2 : (MagSlot (p + 64#64) ⋆ _) m)
-  have r4 := sep_mono (P' := region (p + 80#64) 16) (fun _ h => magSlot_to_region16 h)
-    (by framecalc using r3 : (MagSlot (p + 80#64) ⋆ _) m)
-  have r5 := sep_mono (P' := region (p + 96#64) 16) (fun _ h => magSlot_to_region16 h)
-    (by framecalc using r4 : (MagSlot (p + 96#64) ⋆ _) m)
+  fsep_apply! [arfSlot_to_region24, magSlot_to_region16] at hm
   have m1 := region_merge_step (m := m) (a := 24) (b := 24) (by decide)
-    (by framecalc using r5 : (region p 24 ⋆ region (p + 24#64) 24 ⋆ _) m)
+    (fperm% hm : (region p 24 ⋆ region (p + 24#64) 24 ⋆ _) m)
   have hp64 : p + 48#64 + 16#64 = p + 64#64 := by rw [BitVec.add_assoc]; rfl
   have hp96 : p + 80#64 + 16#64 = p + 96#64 := by rw [BitVec.add_assoc]; rfl
   have hp80 : p + 48#64 + 32#64 = p + 80#64 := by rw [BitVec.add_assoc]; rfl
   rw [← hp64] at m1
   have m2 := region_merge_step (m := m) (a := 16) (b := 16) (by decide)
-    (by framecalc using m1 : (region (p + 48#64) 16 ⋆ region (p + 48#64 + 16#64) 16 ⋆ _) m)
+    (fperm% m1 : (region (p + 48#64) 16 ⋆ region (p + 48#64 + 16#64) 16 ⋆ _) m)
   rw [← hp96] at m2
   have m3 := region_merge_step (m := m) (a := 16) (b := 16) (by decide)
-    (by framecalc using m2 : (region (p + 80#64) 16 ⋆ region (p + 80#64 + 16#64) 16 ⋆ _) m)
+    (fperm% m2 : (region (p + 80#64) 16 ⋆ region (p + 80#64 + 16#64) 16 ⋆ _) m)
   rw [← hp80] at m3
   have m4 := region_merge_step (m := m) (a := 32) (b := 32) (by decide)
-    (by framecalc using m3 : (region (p + 48#64) 32 ⋆ region (p + 48#64 + 32#64) 32 ⋆ _) m)
+    (fperm% m3 : (region (p + 48#64) 32 ⋆ region (p + 48#64 + 32#64) 32 ⋆ _) m)
   have m5 := region_merge_step (m := m) (a := 48) (b := 64) (by decide)
-    (by framecalc using m4 : (region p 48 ⋆ region (p + 48#64) 64 ⋆ _) m)
-  framecalc using m5
+    (fperm% m4 : (region p 48 ⋆ region (p + 48#64) 64 ⋆ _) m)
+  fperm m5
 
 theorem arb_hull_finish_sound {bx by_ : RatBall} {sm dm : ArfVal}
     {es ed v1 v2 v3 es2 m0 m1 m2 : Option Rat} {br1 br2 : RatBall}
@@ -282,14 +267,14 @@ theorem arb_pack_mid_mag_auto {st : PoolState} {p : BitVec 64} {q : Rat} {vRad :
       (ArbAt st p v ⋆ R) m :=
   arb_pack_mid_mag (fun r hr =>
     magAt_val_nonneg (p := p + 24#64) (m := m) (R := ArfAt st p (.finite q) ⋆ R)
-    (by rw [← hr]; framecalc using hm)) hm
+    (by rw [← hr]; fperm hm)) hm
 
 theorem arfAt_load_special_finite {st : PoolState} {p : BitVec 64} {v : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (ArfAt st p v ⋆ R) m) :
     ∃ spec : BitVec 64, loadVal m i64 (p + 16#64) = some spec ∧
       (spec = 0#64 → ∃ q : Rat, v = .finite q) := by
   obtain ⟨mant, exp, spec, hwf, hc⟩ := arfAt_unpack h
-  refine ⟨spec, loadVal_cell64 (by framecalc using hc), fun h0 => ?_⟩
+  refine ⟨spec, loadVal_cell64 (fperm% hc), fun h0 => ?_⟩
   subst h0
   cases v with
   | finite q => exact ⟨q, rfl⟩
@@ -300,45 +285,45 @@ theorem arfAt_load_special_finite {st : PoolState} {p : BitVec 64} {v : ArfVal}
 theorem arf_ne_arf_arf {st : PoolState} {p q : BitVec 64} {vp vq : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (ArfAt st p vp ⋆ ArfAt st q vq ⋆ R) m) : p ≠ q := by
   intro heq; subst heq
-  obtain ⟨_, _, _, _, h1⟩ := arfAt_unpack (by framecalc using h : (ArfAt st p vp ⋆ _) m)
-  obtain ⟨_, _, _, _, h2⟩ :=
-    arfAt_unpack (by framecalc using h1 : (ArfAt st p vq ⋆ (cell64 p _ ⋆ _)) m)
-  exact cell64_sep_ne (by framecalc using h2 : (cell64 p _ ⋆ cell64 p _ ⋆ _) m) rfl
+  obtain ⟨w1, _, _, _, h1⟩ := arfAt_unpack (fperm% h : (ArfAt st p vp ⋆ _) m)
+  obtain ⟨w2, _, _, _, h2⟩ :=
+    arfAt_unpack (fperm% h1 : (ArfAt st p vq ⋆ (cell64 p w1 ⋆ _)) m)
+  exact cell64_sep_ne (fperm% h2 : (cell64 p w1 ⋆ cell64 p w2 ⋆ _) m) rfl
 
 theorem arf_ne_slot_arf {st : PoolState} {p q : BitVec 64} {vq : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (ArfSlot p ⋆ ArfAt st q vq ⋆ R) m) : p ≠ q := by
   intro heq; subst heq
-  obtain ⟨_, _, _, h1⟩ := arfSlot_unpack (by framecalc using h : (ArfSlot p ⋆ _) m)
-  obtain ⟨_, _, _, _, h2⟩ :=
-    arfAt_unpack (by framecalc using h1 : (ArfAt st p vq ⋆ (cell64 p _ ⋆ _)) m)
-  exact cell64_sep_ne (by framecalc using h2 : (cell64 p _ ⋆ cell64 p _ ⋆ _) m) rfl
+  obtain ⟨w1, _, _, h1⟩ := arfSlot_unpack (fperm% h : (ArfSlot p ⋆ _) m)
+  obtain ⟨w2, _, _, _, h2⟩ :=
+    arfAt_unpack (fperm% h1 : (ArfAt st p vq ⋆ (cell64 p w1 ⋆ _)) m)
+  exact cell64_sep_ne (fperm% h2 : (cell64 p w1 ⋆ cell64 p w2 ⋆ _) m) rfl
 
 theorem arf_ne_arbSlot_arfSlot {p q : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (ArbSlot p ⋆ ArfSlot q ⋆ R) m) : p ≠ q := by
   intro heq; subst heq
-  have h0 := q_arbSlot_unpack (by framecalc using h : (ArbSlot p ⋆ _) m)
-  obtain ⟨_, _, _, h1⟩ := arfSlot_unpack (by framecalc using h0 : (ArfSlot p ⋆ _) m)
-  obtain ⟨_, _, _, h2⟩ := arfSlot_unpack (by framecalc using h1 : (ArfSlot p ⋆ (cell64 p _ ⋆ _)) m)
-  exact cell64_sep_ne (by framecalc using h2 : (cell64 p _ ⋆ cell64 p _ ⋆ _) m) rfl
+  have h0 := q_arbSlot_unpack (fperm% h : (ArbSlot p ⋆ _) m)
+  obtain ⟨w1, _, _, h1⟩ := arfSlot_unpack (fperm% h0 : (ArfSlot p ⋆ _) m)
+  obtain ⟨w2, _, _, h2⟩ := arfSlot_unpack (fperm% h1 : (ArfSlot p ⋆ (cell64 p w1 ⋆ _)) m)
+  exact cell64_sep_ne (fperm% h2 : (cell64 p w1 ⋆ cell64 p w2 ⋆ _) m) rfl
 
 theorem arf_ne_slot_slot {p q : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (ArfSlot p ⋆ ArfSlot q ⋆ R) m) : p ≠ q := by
   intro heq; subst heq
-  obtain ⟨_, _, _, h1⟩ := arfSlot_unpack (by framecalc using h : (ArfSlot p ⋆ _) m)
-  obtain ⟨_, _, _, h2⟩ := arfSlot_unpack (by framecalc using h1 : (ArfSlot p ⋆ (cell64 p _ ⋆ _)) m)
-  exact cell64_sep_ne (by framecalc using h2 : (cell64 p _ ⋆ cell64 p _ ⋆ _) m) rfl
+  obtain ⟨w1, _, _, h1⟩ := arfSlot_unpack (fperm% h : (ArfSlot p ⋆ _) m)
+  obtain ⟨w2, _, _, h2⟩ := arfSlot_unpack (fperm% h1 : (ArfSlot p ⋆ (cell64 p w1 ⋆ _)) m)
+  exact cell64_sep_ne (fperm% h2 : (cell64 p w1 ⋆ cell64 p w2 ⋆ _) m) rfl
 
 theorem arfCmpPair_of_disj {st : PoolState} {p q : BitVec 64} {vp vq : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (ArfAt st p vp ⋆ ArfAt st q vq ⋆ R) m) :
     p ≠ q ∧ (ArfCmpPair st p q vp vq ⋆ R) m := by
   have hne := arf_ne_arf_arf h
   refine ⟨hne, ?_⟩
-  unfold ArfCmpPair; simp only [hne, ↓reduceIte]; framecalc using h
+  unfold ArfCmpPair; simp only [hne, ↓reduceIte]; fperm h
 
 theorem arfCmpPair_to_disj {st : PoolState} {p q : BitVec 64} {vp vq : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hne : p ≠ q) (h : (ArfCmpPair st p q vp vq ⋆ R) m) :
     (ArfAt st p vp ⋆ ArfAt st q vq ⋆ R) m := by
-  unfold ArfCmpPair at h; simp only [hne, ↓reduceIte] at h; framecalc using h
+  unfold ArfCmpPair at h; simp only [hne, ↓reduceIte] at h; fperm h
 
 
 @[expose] def IntersectJoinInv (ctx pool resPtr xPtr yPtr scrPtr : BitVec 64) (scrCap : Nat)
@@ -370,9 +355,9 @@ theorem intersect_mk_fail0 {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCa
   refine ⟨st3, used, .indet, Or.inl rfl, hwf3, PoolState.Extends.refl st3, hle,
     fun h => absurd h (by decide), fun _ => ?_⟩
   have ha := acbCtxPtrs_to_arbCtx (m := mF) hsb.1 hsb.2.1 hsb.2.2
-    (by framecalc using hmF :
+    (fperm% hmF :
       (AcbCtxPtrs ctx pool st3 (scrPtr + BitVec.ofNat 64 used) (scrCap - used) ⋆ _) mF)
-  framecalc using ha
+  fperm ha
 
 theorem intersect_ptr_offsets {aw mw scrPtr : BitVec 64}
     (haw : aw = scrPtr) (hmw : mw = scrPtr + 192#64) :
@@ -411,41 +396,35 @@ theorem intersect_merge360 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (region p 192 ⋆ region (p + 192#64) 128 ⋆ region (p + 320#64) 40 ⋆ R) m) :
     (region p 360 ⋆ R) m := by
   have h1 := region_merge_step (m := m) (a := 192) (b := 128) (by decide)
-    (by framecalc using h : (region p 192 ⋆ region (p + 192#64) 128 ⋆ _) m)
+    (fperm% h : (region p 192 ⋆ region (p + 192#64) 128 ⋆ _) m)
   have h2 := region_merge_step (m := m) (a := 320) (b := 40) (by decide)
-    (by framecalc using h1 : (region p 320 ⋆ region (p + 320#64) 40 ⋆ _) m)
-  framecalc using h2
+    (fperm% h1 : (region p 320 ⋆ region (p + 320#64) 40 ⋆ _) m)
+  fperm h2
 
 theorem intersect_split_a01 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (region p 360 ⋆ R) m) :
     (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ region (p + 48#64) 312 ⋆ R) m := by
   have h1 : (region p (48 + 312) ⋆ R) m := h
   rw [region_split (by decide)] at h1
-  have h2 : (region p (24 + 24) ⋆ (region (p + 48#64) 312 ⋆ R)) m := by framecalc using h1
+  have h2 : (region p (24 + 24) ⋆ (region (p + 48#64) 312 ⋆ R)) m := fperm% h1
   rw [region_split (by decide)] at h2
-  have s0 := sep_mono (P' := ArfSlot p) (fun _ x => region24_to_arfSlot x)
-    (by framecalc using h2 : (region p 24 ⋆ _) m)
-  have s1 := sep_mono (P' := ArfSlot (p + 24#64)) (fun _ x => region24_to_arfSlot x)
-    (by framecalc using s0 : (region (p + 24#64) 24 ⋆ _) m)
-  framecalc using s1
+  fsep_apply! [region24_to_arfSlot] at h2
+  fperm h2
 
 theorem intersect_merge_a01 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ R) m) : (region p 48 ⋆ R) m := by
-  have r0 := sep_mono (P' := region p 24) (fun _ x => arfSlot_to_region24 x)
-    (by framecalc using h : (ArfSlot p ⋆ _) m)
-  have r1 := sep_mono (P' := region (p + 24#64) 24) (fun _ x => arfSlot_to_region24 x)
-    (by framecalc using r0 : (ArfSlot (p + 24#64) ⋆ _) m)
+  fsep_apply! [arfSlot_to_region24] at h
   have m1 := region_merge_step (m := m) (a := 24) (b := 24) (by decide)
-    (by framecalc using r1 : (region p 24 ⋆ region (p + 24#64) 24 ⋆ _) m)
-  framecalc using m1
+    (fperm% h : (region p 24 ⋆ region (p + 24#64) 24 ⋆ _) m)
+  fperm m1
 
 theorem intersect_merge_a01_312 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ region (p + 48#64) 312 ⋆ R) m) :
     (region p 360 ⋆ R) m := by
-  have h1 := intersect_merge_a01 (by framecalc using h : (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ _) m)
+  have h1 := intersect_merge_a01 (fperm% h : (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ _) m)
   have h2 := region_merge_step (m := m) (a := 48) (b := 312) (by decide)
-    (by framecalc using h1 : (region p 48 ⋆ region (p + 48#64) 312 ⋆ _) m)
-  framecalc using h2
+    (fperm% h1 : (region p 48 ⋆ region (p + 48#64) 312 ⋆ _) m)
+  fperm h2
 
 theorem intersect_split_b {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (region (p + 48#64) 312 ⋆ R) m) :
@@ -456,50 +435,38 @@ theorem intersect_split_b {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   have h1 : (region (p + 48#64) (96 + 216) ⋆ R) m := h
   rw [region_split (by decide),
       show p + 48#64 + 96#64 = p + 144#64 by rw [BitVec.add_assoc]; rfl] at h1
-  have h2 : (region (p + 144#64) (48 + 168) ⋆ (region (p + 48#64) 96 ⋆ R)) m := by
-    framecalc using h1
+  have h2 : (region (p + 144#64) (48 + 168) ⋆ (region (p + 48#64) 96 ⋆ R)) m := fperm% h1
   rw [region_split (by decide),
       show p + 144#64 + 48#64 = p + 192#64 by rw [BitVec.add_assoc]; rfl] at h2
   have h3 :
-    (region (p + 192#64) (64 + 104) ⋆ (region (p + 48#64) 96 ⋆ region (p + 144#64) 48 ⋆ R)) m := by
-    framecalc using h2
+    (region (p + 192#64) (64 + 104) ⋆ (region (p + 48#64) 96 ⋆ region (p + 144#64) 48 ⋆ R)) m :=
+    fperm% h2
   rw [region_split (by decide),
       show p + 192#64 + 64#64 = p + 256#64 by rw [BitVec.add_assoc]; rfl] at h3
   have ha : (region (p + 48#64) (48 + 48) ⋆ (region (p + 144#64) 48 ⋆ region (p + 192#64) 64 ⋆
-      region (p + 256#64) 104 ⋆ R)) m := by framecalc using h3
+      region (p + 256#64) 104 ⋆ R)) m := fperm% h3
   rw [region_split (by decide),
       show p + 48#64 + 48#64 = p + 96#64 by rw [BitVec.add_assoc]; rfl] at ha
   have ha0 : (region (p + 48#64) (24 + 24) ⋆ (region (p + 96#64) 48 ⋆ region (p + 144#64) 48 ⋆
-      region (p + 192#64) 64 ⋆ region (p + 256#64) 104 ⋆ R)) m := by framecalc using ha
+      region (p + 192#64) 64 ⋆ region (p + 256#64) 104 ⋆ R)) m := fperm% ha
   rw [region_split (by decide),
       show p + 48#64 + 24#64 = p + 72#64 by rw [BitVec.add_assoc]; rfl] at ha0
   have ha1 : (region (p + 96#64) (24 + 24) ⋆ (region (p + 48#64) 24 ⋆ region (p + 72#64) 24 ⋆
-      region (p + 144#64) 48 ⋆ region (p + 192#64) 64 ⋆ region (p + 256#64) 104 ⋆ R)) m := by
-        framecalc using ha0
+      region (p + 144#64) 48 ⋆ region (p + 192#64) 64 ⋆ region (p + 256#64) 104 ⋆ R)) m :=
+        fperm% ha0
   rw [region_split (by decide),
       show p + 96#64 + 24#64 = p + 120#64 by rw [BitVec.add_assoc]; rfl] at ha1
-  have a2 :=
-    sep_mono (P' := ArfSlot (p + 48#64)) (fun _ x =>
-      region24_to_arfSlot x) (by framecalc using ha1 : (region (p + 48#64) 24 ⋆ _) m)
-  have a3 :=
-    sep_mono (P' := ArfSlot (p + 72#64)) (fun _ x =>
-      region24_to_arfSlot x) (by framecalc using a2 : (region (p + 72#64) 24 ⋆ _) m)
-  have a4 :=
-    sep_mono (P' := ArfSlot (p + 96#64)) (fun _ x =>
-      region24_to_arfSlot x) (by framecalc using a3 : (region (p + 96#64) 24 ⋆ _) m)
-  have a5 :=
-    sep_mono (P' := ArfSlot (p + 120#64)) (fun _ x =>
-      region24_to_arfSlot x) (by framecalc using a4 : (region (p + 120#64) 24 ⋆ _) m)
+  fsep_apply! [region24_to_arfSlot] at ha1
   have hm : (region (p + 192#64) (32 + 32) ⋆ (ArfSlot (p + 48#64) ⋆ ArfSlot (p + 72#64) ⋆
       ArfSlot (p + 96#64) ⋆ ArfSlot (p + 120#64) ⋆ region (p + 144#64) 48 ⋆
-      region (p + 256#64) 104 ⋆ R)) m := by framecalc using a5
+      region (p + 256#64) 104 ⋆ R)) m := fperm% ha1
   rw [region_split (by decide),
       show p + 192#64 + 32#64 = p + 224#64 by rw [BitVec.add_assoc]; rfl] at hm
-  have m0 := region_split_two_mag (by framecalc using hm : (region (p + 192#64) 32 ⋆ _) m)
-  have m1 := region_split_two_mag (by framecalc using m0 : (region (p + 224#64) 32 ⋆ _) m)
+  have m0 := region_split_two_mag (fperm% hm : (region (p + 192#64) 32 ⋆ _) m)
+  have m1 := region_split_two_mag (fperm% m0 : (region (p + 224#64) 32 ⋆ _) m)
   rw [show p + 192#64 + 16#64 = p + 208#64 by rw [BitVec.add_assoc]; rfl,
       show p + 224#64 + 16#64 = p + 240#64 by rw [BitVec.add_assoc]; rfl] at m1
-  framecalc using m1
+  fperm m1
 
 theorem intersect_merge_a05 {p loM loO hiM hiO : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -510,72 +477,50 @@ theorem intersect_merge_a05 {p loM loO hiM hiO : BitVec 64}
   have hs : (region p 48 ⋆ ArfSlot (p + 48#64) ⋆ ArfSlot (p + 72#64) ⋆
       ArfSlot (p + 96#64) ⋆ ArfSlot (p + 120#64) ⋆ R) m := by
     rcases hLo with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases hHi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-      framecalc using h
-  have r2 :=
-    sep_mono (P' := region (p + 48#64) 24) (fun _ x =>
-      arfSlot_to_region24 x) (by framecalc using hs : (ArfSlot (p + 48#64) ⋆ _) m)
-  have r3 :=
-    sep_mono (P' := region (p + 72#64) 24) (fun _ x =>
-      arfSlot_to_region24 x) (by framecalc using r2 : (ArfSlot (p + 72#64) ⋆ _) m)
-  have r4 :=
-    sep_mono (P' := region (p + 96#64) 24) (fun _ x =>
-      arfSlot_to_region24 x) (by framecalc using r3 : (ArfSlot (p + 96#64) ⋆ _) m)
-  have r5 :=
-    sep_mono (P' := region (p + 120#64) 24) (fun _ x =>
-      arfSlot_to_region24 x) (by framecalc using r4 : (ArfSlot (p + 120#64) ⋆ _) m)
+      fperm h
+  fsep_apply! [arfSlot_to_region24] at hs
   have u1 :=
     region_merge_step (m := m) (a := 48) (b :=
-      24) (by decide) (by framecalc using r5 : (region p 48 ⋆ region (p + 48#64) 24 ⋆ _) m)
+      24) (by decide) (fperm% hs : (region p 48 ⋆ region (p + 48#64) 24 ⋆ _) m)
   have u2 :=
     region_merge_step (m := m) (a := 72) (b :=
-      24) (by decide) (by framecalc using u1 : (region p 72 ⋆ region (p + 72#64) 24 ⋆ _) m)
+      24) (by decide) (fperm% u1 : (region p 72 ⋆ region (p + 72#64) 24 ⋆ _) m)
   have u3 :=
     region_merge_step (m := m) (a := 96) (b :=
-      24) (by decide) (by framecalc using u2 : (region p 96 ⋆ region (p + 96#64) 24 ⋆ _) m)
+      24) (by decide) (fperm% u2 : (region p 96 ⋆ region (p + 96#64) 24 ⋆ _) m)
   have u4 :=
     region_merge_step (m := m) (a := 120) (b :=
-      24) (by decide) (by framecalc using u3 : (region p 120 ⋆ region (p + 120#64) 24 ⋆ _) m)
-  framecalc using u4
+      24) (by decide) (fperm% u3 : (region p 120 ⋆ region (p + 120#64) 24 ⋆ _) m)
+  fperm u4
 
 theorem intersect_collapse_b {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ ArfSlot (p + 48#64) ⋆ ArfSlot (p + 72#64) ⋆
       ArfSlot (p + 96#64) ⋆ ArfSlot (p + 120#64) ⋆ region (p + 144#64) 48 ⋆
       MagSlot (p + 192#64) ⋆ MagSlot (p + 208#64) ⋆ MagSlot (p + 224#64) ⋆ MagSlot (p + 240#64) ⋆
       region (p + 256#64) 104 ⋆ R) m) : (region p 360 ⋆ R) m := by
-  have a01 := intersect_merge_a01 (by framecalc using h : (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ _) m)
+  have a01 := intersect_merge_a01 (fperm% h : (ArfSlot p ⋆ ArfSlot (p + 24#64) ⋆ _) m)
   have a05 := intersect_merge_a05 (p := p) (Or.inl ⟨rfl, rfl⟩) (Or.inl ⟨rfl, rfl⟩)
-    (by framecalc using a01 : (region p 48 ⋆ ArfSlot (p + 48#64) ⋆ ArfSlot (p + 72#64) ⋆
+    (fperm% a01 : (region p 48 ⋆ ArfSlot (p + 48#64) ⋆ ArfSlot (p + 72#64) ⋆
       ArfSlot (p + 96#64) ⋆ ArfSlot (p + 120#64) ⋆ _) m)
   have a192 := region_merge_step (m := m) (a := 144) (b := 48) (by decide)
-    (by framecalc using a05 : (region p 144 ⋆ region (p + 144#64) 48 ⋆ _) m)
-  have m0 :=
-    sep_mono (P' := region (p + 192#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using a192 : (MagSlot (p + 192#64) ⋆ _) m)
-  have m1 :=
-    sep_mono (P' := region (p + 208#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using m0 : (MagSlot (p + 208#64) ⋆ _) m)
-  have m2 :=
-    sep_mono (P' := region (p + 224#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using m1 : (MagSlot (p + 224#64) ⋆ _) m)
-  have m3 :=
-    sep_mono (P' := region (p + 240#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using m2 : (MagSlot (p + 240#64) ⋆ _) m)
+    (fperm% a05 : (region p 144 ⋆ region (p + 144#64) 48 ⋆ _) m)
+  fsep_apply! [magSlot_to_region16] at a192
   have u1 :=
     region_merge_step (m := m) (a := 192) (b :=
-      16) (by decide) (by framecalc using m3 : (region p 192 ⋆ region (p + 192#64) 16 ⋆ _) m)
+      16) (by decide) (fperm% a192 : (region p 192 ⋆ region (p + 192#64) 16 ⋆ _) m)
   have u2 :=
     region_merge_step (m := m) (a := 208) (b :=
-      16) (by decide) (by framecalc using u1 : (region p 208 ⋆ region (p + 208#64) 16 ⋆ _) m)
+      16) (by decide) (fperm% u1 : (region p 208 ⋆ region (p + 208#64) 16 ⋆ _) m)
   have u3 :=
     region_merge_step (m := m) (a := 224) (b :=
-      16) (by decide) (by framecalc using u2 : (region p 224 ⋆ region (p + 224#64) 16 ⋆ _) m)
+      16) (by decide) (fperm% u2 : (region p 224 ⋆ region (p + 224#64) 16 ⋆ _) m)
   have u4 :=
     region_merge_step (m := m) (a := 240) (b :=
-      16) (by decide) (by framecalc using u3 : (region p 240 ⋆ region (p + 240#64) 16 ⋆ _) m)
+      16) (by decide) (fperm% u3 : (region p 240 ⋆ region (p + 240#64) 16 ⋆ _) m)
   have u5 :=
     region_merge_step (m := m) (a := 256) (b :=
-      104) (by decide) (by framecalc using u4 : (region p 256 ⋆ region (p + 256#64) 104 ⋆ _) m)
-  framecalc using u5
+      104) (by decide) (fperm% u4 : (region p 256 ⋆ region (p + 256#64) 104 ⋆ _) m)
+  fperm u5
 
 theorem intersect_split_m45 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (region (p + 256#64) 104 ⋆ R) m) :
@@ -583,35 +528,19 @@ theorem intersect_split_m45 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   have h1 : (region (p + 256#64) (32 + 72) ⋆ R) m := h
   rw [region_split (by decide),
       show p + 256#64 + 32#64 = p + 288#64 by rw [BitVec.add_assoc]; rfl] at h1
-  have h2 := region_split_two_mag (by framecalc using h1 : (region (p + 256#64) 32 ⋆ _) m)
+  have h2 := region_split_two_mag (fperm% h1 : (region (p + 256#64) 32 ⋆ _) m)
   rw [show p + 256#64 + 16#64 = p + 272#64 by rw [BitVec.add_assoc]; rfl] at h2
-  framecalc using h2
+  fperm h2
 
 theorem intersect_merge_m123 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (MagSlot (p + 208#64) ⋆ MagSlot (p + 224#64) ⋆ MagSlot (p + 240#64) ⋆ R) m) :
     (region (p + 208#64) 48 ⋆ R) m := by
-  have r1 :=
-    sep_mono (P' := region (p + 208#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using h : (MagSlot (p + 208#64) ⋆ _) m)
-  have r2 :=
-    sep_mono (P' := region (p + 224#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using r1 : (MagSlot (p + 224#64) ⋆ _) m)
-  have r3 :=
-    sep_mono (P' := region (p + 240#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using r2 : (MagSlot (p + 240#64) ⋆ _) m)
-  have h224 : p + 208#64 + 16#64 = p + 224#64 := by rw [BitVec.add_assoc]; rfl
-  have h240 : p + 208#64 + 32#64 = p + 240#64 := by rw [BitVec.add_assoc]; rfl
-  rw [← h224] at r3
-  have u1 :=
-    region_merge_step (m := m) (a := 16) (b :=
-      16) (by decide) (by framecalc using r3 :
-        (region (p + 208#64) 16 ⋆ region (p + 208#64 + 16#64) 16 ⋆ _) m)
-  rw [← h240] at u1
-  have u2 :=
-    region_merge_step (m := m) (a := 32) (b :=
-      16) (by decide) (by framecalc using u1 :
-        (region (p + 208#64) 32 ⋆ region (p + 208#64 + 32#64) 16 ⋆ _) m)
-  framecalc using u2
+  fsep_apply! [magSlot_to_region16] at h
+  have u1 := region_merge_step (m := m) (a := 16) (b := 16) (by decide)
+    (fperm!% h : (region (p + 208#64) 16 ⋆ region (p + 208#64 + 16#64) 16 ⋆ _) m)
+  have u2 := region_merge_step (m := m) (a := 32) (b := 16) (by decide)
+    (fperm!% u1 : (region (p + 208#64) 32 ⋆ region (p + 208#64 + 32#64) 16 ⋆ _) m)
+  fperm u2
 
 theorem intersect_split_c {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (region (p + 144#64) 48 ⋆ region (p + 288#64) 72 ⋆ R) m) :
@@ -620,83 +549,55 @@ theorem intersect_split_c {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   have ha : (region (p + 144#64) (24 + 24) ⋆ region (p + 288#64) 72 ⋆ R) m := h
   rw [region_split (by decide),
       show p + 144#64 + 24#64 = p + 168#64 by rw [BitVec.add_assoc]; rfl] at ha
-  have a6 :=
-    sep_mono (P' := ArfSlot (p + 144#64)) (fun _ x =>
-      region24_to_arfSlot x) (by framecalc using ha : (region (p + 144#64) 24 ⋆ _) m)
-  have a7 :=
-    sep_mono (P' := ArfSlot (p + 168#64)) (fun _ x =>
-      region24_to_arfSlot x) (by framecalc using a6 : (region (p + 168#64) 24 ⋆ _) m)
+  fsep_apply! [region24_to_arfSlot] at ha
   have hm : (region (p + 288#64) (32 + 40) ⋆ (ArfSlot (p + 144#64) ⋆ ArfSlot (p + 168#64) ⋆ R)) m :=
-    by
-    framecalc using a7
+    fperm% ha
   rw [region_split (by decide),
       show p + 288#64 + 32#64 = p + 320#64 by rw [BitVec.add_assoc]; rfl] at hm
-  have m67 := region_split_two_mag (by framecalc using hm : (region (p + 288#64) 32 ⋆ _) m)
+  have m67 := region_split_two_mag (fperm% hm : (region (p + 288#64) 32 ⋆ _) m)
   rw [show p + 288#64 + 16#64 = p + 304#64 by rw [BitVec.add_assoc]; rfl] at m67
-  have c :=
-    sep_mono (P' := ArbSlot (p + 320#64)) (fun _ x =>
-      q_region40_to_arbSlot x) (by framecalc using m67 : (region (p + 320#64) 40 ⋆ _) m)
-  framecalc using c
+  fsep_apply [q_region40_to_arbSlot] at m67
+  fperm m67
 
 theorem intersect_collapse_d {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (region p 144 ⋆ ArfSlot (p + 144#64) ⋆ ArfSlot (p + 168#64) ⋆
       MagSlot (p + 192#64) ⋆ region (p + 208#64) 48 ⋆ MagSlot (p + 256#64) ⋆
       MagSlot (p + 272#64) ⋆ MagSlot (p + 288#64) ⋆ MagSlot (p + 304#64) ⋆ R) m) :
     (region p 320 ⋆ R) m := by
-  have r6 :=
-    sep_mono (P' := region (p + 144#64) 24) (fun _ x =>
-      arfSlot_to_region24 x) (by framecalc using h : (ArfSlot (p + 144#64) ⋆ _) m)
-  have r7 :=
-    sep_mono (P' := region (p + 168#64) 24) (fun _ x =>
-      arfSlot_to_region24 x) (by framecalc using r6 : (ArfSlot (p + 168#64) ⋆ _) m)
-  have m0 :=
-    sep_mono (P' := region (p + 192#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using r7 : (MagSlot (p + 192#64) ⋆ _) m)
-  have m4 :=
-    sep_mono (P' := region (p + 256#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using m0 : (MagSlot (p + 256#64) ⋆ _) m)
-  have m5 :=
-    sep_mono (P' := region (p + 272#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using m4 : (MagSlot (p + 272#64) ⋆ _) m)
-  have m6 :=
-    sep_mono (P' := region (p + 288#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using m5 : (MagSlot (p + 288#64) ⋆ _) m)
-  have m7 :=
-    sep_mono (P' := region (p + 304#64) 16) (fun _ x =>
-      magSlot_to_region16 x) (by framecalc using m6 : (MagSlot (p + 304#64) ⋆ _) m)
+  fsep_apply! [arfSlot_to_region24, magSlot_to_region16] at h
   have u1 :=
     region_merge_step (m := m) (a := 144) (b :=
-      24) (by decide) (by framecalc using m7 : (region p 144 ⋆ region (p + 144#64) 24 ⋆ _) m)
+      24) (by decide) (fperm% h : (region p 144 ⋆ region (p + 144#64) 24 ⋆ _) m)
   have u2 :=
     region_merge_step (m := m) (a := 168) (b :=
-      24) (by decide) (by framecalc using u1 : (region p 168 ⋆ region (p + 168#64) 24 ⋆ _) m)
+      24) (by decide) (fperm% u1 : (region p 168 ⋆ region (p + 168#64) 24 ⋆ _) m)
   have u3 :=
     region_merge_step (m := m) (a := 192) (b :=
-      16) (by decide) (by framecalc using u2 : (region p 192 ⋆ region (p + 192#64) 16 ⋆ _) m)
+      16) (by decide) (fperm% u2 : (region p 192 ⋆ region (p + 192#64) 16 ⋆ _) m)
   have u4 :=
     region_merge_step (m := m) (a := 208) (b :=
-      48) (by decide) (by framecalc using u3 : (region p 208 ⋆ region (p + 208#64) 48 ⋆ _) m)
+      48) (by decide) (fperm% u3 : (region p 208 ⋆ region (p + 208#64) 48 ⋆ _) m)
   have u5 :=
     region_merge_step (m := m) (a := 256) (b :=
-      16) (by decide) (by framecalc using u4 : (region p 256 ⋆ region (p + 256#64) 16 ⋆ _) m)
+      16) (by decide) (fperm% u4 : (region p 256 ⋆ region (p + 256#64) 16 ⋆ _) m)
   have u6 :=
     region_merge_step (m := m) (a := 272) (b :=
-      16) (by decide) (by framecalc using u5 : (region p 272 ⋆ region (p + 272#64) 16 ⋆ _) m)
+      16) (by decide) (fperm% u5 : (region p 272 ⋆ region (p + 272#64) 16 ⋆ _) m)
   have u7 :=
     region_merge_step (m := m) (a := 288) (b :=
-      16) (by decide) (by framecalc using u6 : (region p 288 ⋆ region (p + 288#64) 16 ⋆ _) m)
+      16) (by decide) (fperm% u6 : (region p 288 ⋆ region (p + 288#64) 16 ⋆ _) m)
   have u8 :=
     region_merge_step (m := m) (a := 304) (b :=
-      16) (by decide) (by framecalc using u7 : (region p 304 ⋆ region (p + 304#64) 16 ⋆ _) m)
-  framecalc using u8
+      16) (by decide) (fperm% u7 : (region p 304 ⋆ region (p + 304#64) 16 ⋆ _) m)
+  fperm u8
 
 theorem intersect_merge_320_40 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (region p 320 ⋆ ArbSlot (p + 320#64) ⋆ R) m) : (region p 360 ⋆ R) m := by
   have r := sep_mono (P' := region (p + 320#64) 40) (fun _ x => q_arbSlot_to_region40 x)
-    (by framecalc using h : (ArbSlot (p + 320#64) ⋆ _) m)
+    (fperm% h : (ArbSlot (p + 320#64) ⋆ _) m)
   have u := region_merge_step (m := m) (a := 320) (b := 40) (by decide)
-    (by framecalc using r : (region p 320 ⋆ region (p + 320#64) 40 ⋆ _) m)
-  framecalc using u
+    (fperm% r : (region p 320 ⋆ region (p + 320#64) 40 ⋆ _) m)
+  fperm u
 
 theorem intersect_collapse_c0 {p loM loO hiM hiO : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -707,16 +608,16 @@ theorem intersect_collapse_c0 {p loM loO hiM hiO : BitVec 64}
       MagSlot (p + 256#64) ⋆ MagSlot (p + 272#64) ⋆ region (p + 288#64) 72 ⋆ R) m) :
     (region p 360 ⋆ R) m := by
   have h1 := intersect_merge_a05 hLo hHi
-    (by framecalc using h :
+    (fperm% h :
       (region p 48 ⋆ ArfSlot loM ⋆ ArfSlot loO ⋆ ArfSlot hiM ⋆ ArfSlot hiO ⋆ _) m)
   have h2 :=
-    intersect_split_c (by framecalc using h1 :
+    intersect_split_c (fperm% h1 :
       (region (p + 144#64) 48 ⋆ region (p + 288#64) 72 ⋆ _) m)
-  have h3 := intersect_collapse_d (by framecalc using h2 :
+  have h3 := intersect_collapse_d (fperm% h2 :
     (region p 144 ⋆ ArfSlot (p + 144#64) ⋆ ArfSlot (p + 168#64) ⋆ MagSlot (p + 192#64) ⋆
      region (p + 208#64) 48 ⋆ MagSlot (p + 256#64) ⋆ MagSlot (p + 272#64) ⋆
      MagSlot (p + 288#64) ⋆ MagSlot (p + 304#64) ⋆ _) m)
-  exact intersect_merge_320_40 (by framecalc using h3 : (region p 320 ⋆ ArbSlot (p + 320#64) ⋆ _) m)
+  exact intersect_merge_320_40 (fperm% h3 : (region p 320 ⋆ ArbSlot (p + 320#64) ⋆ _) m)
 
 theorem intersect_repack_xy {st : PoolState} {xPtr yPtr : BitVec 64} {bx by_ : RatBall}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -724,12 +625,12 @@ theorem intersect_repack_xy {st : PoolState} {xPtr yPtr : BitVec 64} {bx by_ : R
       ArfAt st yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m) :
     (ArbAt st xPtr (.ball bx) ⋆ ArbAt st yPtr (.ball by_) ⋆ R) m := by
   have hx := q_arbAt_pack (v := .ball bx) ⟨rfl, rfl⟩
-    (by framecalc using h :
+    (fperm% h :
       (ArfAt st xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆ _) m)
   have hy := q_arbAt_pack (v := .ball by_) ⟨rfl, rfl⟩
-    (by framecalc using hx :
+    (fperm% hx :
       (ArfAt st yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ _) m)
-  framecalc using hy
+  fperm hy
 
 theorem intersect_b_ne {st : PoolState} {p xPtr yPtr : BitVec 64} {bx by_ : RatBall}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -741,16 +642,16 @@ theorem intersect_b_ne {st : PoolState} {p xPtr yPtr : BitVec 64} {bx by_ : RatB
     (p + 72#64 ≠ yPtr) ∧ (p + 72#64 ≠ p + 24#64) ∧ (yPtr ≠ p + 24#64) ∧
     (p + 96#64 ≠ xPtr) ∧ (p + 96#64 ≠ p) ∧
     (p + 120#64 ≠ yPtr) ∧ (p + 120#64 ≠ p + 24#64) :=
-  ⟨arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 48#64) ⋆ ArfAt st xPtr _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 48#64) ⋆ ArfAt st p _ ⋆ _) m),
-   arf_ne_arf_arf (by framecalc using h : (ArfAt st xPtr _ ⋆ ArfAt st p _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 72#64) ⋆ ArfAt st yPtr _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 72#64) ⋆ ArfAt st (p + 24#64) _ ⋆ _) m),
-   arf_ne_arf_arf (by framecalc using h : (ArfAt st yPtr _ ⋆ ArfAt st (p + 24#64) _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 96#64) ⋆ ArfAt st xPtr _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 96#64) ⋆ ArfAt st p _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 120#64) ⋆ ArfAt st yPtr _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 120#64) ⋆ ArfAt st (p + 24#64) _ ⋆ _) m)⟩
+  ⟨arf_ne_slot_arf (fperm% h : (ArfSlot (p + 48#64) ⋆ ArfAt st xPtr _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 48#64) ⋆ ArfAt st p _ ⋆ _) m),
+   arf_ne_arf_arf (fperm% h : (ArfAt st xPtr _ ⋆ ArfAt st p _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 72#64) ⋆ ArfAt st yPtr _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 72#64) ⋆ ArfAt st (p + 24#64) _ ⋆ _) m),
+   arf_ne_arf_arf (fperm% h : (ArfAt st yPtr _ ⋆ ArfAt st (p + 24#64) _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 96#64) ⋆ ArfAt st xPtr _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 96#64) ⋆ ArfAt st p _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 120#64) ⋆ ArfAt st yPtr _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 120#64) ⋆ ArfAt st (p + 24#64) _ ⋆ _) m)⟩
 
 theorem intersect_c_ne {st : PoolState} {p loM hiM : BitVec 64} {vLo vHi : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -758,11 +659,11 @@ theorem intersect_c_ne {st : PoolState} {p loM hiM : BitVec 64} {vLo vHi : ArfVa
       ArfSlot (p + 144#64) ⋆ ArfSlot (p + 168#64) ⋆ R) m) :
     (p + 144#64 ≠ loM) ∧ (p + 144#64 ≠ hiM) ∧ (loM ≠ hiM) ∧
     (p + 168#64 ≠ hiM) ∧ (p + 168#64 ≠ loM) :=
-  ⟨arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 144#64) ⋆ ArfAt st loM _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 144#64) ⋆ ArfAt st hiM _ ⋆ _) m),
-   arf_ne_arf_arf (by framecalc using h : (ArfAt st loM _ ⋆ ArfAt st hiM _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 168#64) ⋆ ArfAt st hiM _ ⋆ _) m),
-   arf_ne_slot_arf (by framecalc using h : (ArfSlot (p + 168#64) ⋆ ArfAt st loM _ ⋆ _) m)⟩
+  ⟨arf_ne_slot_arf (fperm% h : (ArfSlot (p + 144#64) ⋆ ArfAt st loM _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 144#64) ⋆ ArfAt st hiM _ ⋆ _) m),
+   arf_ne_arf_arf (fperm% h : (ArfAt st loM _ ⋆ ArfAt st hiM _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 168#64) ⋆ ArfAt st hiM _ ⋆ _) m),
+   arf_ne_slot_arf (fperm% h : (ArfSlot (p + 168#64) ⋆ ArfAt st loM _ ⋆ _) m)⟩
 
 theorem intersect_best_mag {st : PoolState} {bestP xPtr yPtr : BitVec 64}
     {bx by_ : RatBall} {R : Mem 64 → Prop} {m : Mem 64}
@@ -772,14 +673,14 @@ theorem intersect_best_mag {st : PoolState} {bestP xPtr yPtr : BitVec 64}
       loadVal m i64 (bestP + 24#64 + 8#64) = some be := by
   rcases hBest with h | h <;> rw [h]
   · obtain ⟨_, _, _, hU⟩ :=
-      q_arbAt_unpack (by framecalc using hm : (ArbAt st xPtr (.ball bx) ⋆ _) m)
+      q_arbAt_unpack (fperm% hm : (ArbAt st xPtr (.ball bx) ⋆ _) m)
     obtain ⟨bm, be, hw, _, h0, h1⟩ :=
-      magAt_load_pair (by framecalc using hU : (MagAt (xPtr + 24#64) _ ⋆ _) m)
+      magAt_load_pair (fperm% hU : (MagAt (xPtr + 24#64) _ ⋆ _) m)
     exact ⟨bm, be, hw, h0, h1⟩
   · obtain ⟨_, _, _, hU⟩ :=
-      q_arbAt_unpack (by framecalc using hm : (ArbAt st yPtr (.ball by_) ⋆ _) m)
+      q_arbAt_unpack (fperm% hm : (ArbAt st yPtr (.ball by_) ⋆ _) m)
     obtain ⟨bm, be, hw, _, h0, h1⟩ :=
-      magAt_load_pair (by framecalc using hU : (MagAt (yPtr + 24#64) _ ⋆ _) m)
+      magAt_load_pair (fperm% hU : (MagAt (yPtr + 24#64) _ ⋆ _) m)
     exact ⟨bm, be, hw, h0, h1⟩
 
 @[expose] def IntersectLoInv (ctx pool resPtr xPtr yPtr scrPtr : BitVec 64) (scrCap : Nat)
@@ -829,17 +730,11 @@ theorem intersect_m25_drop {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCa
     (ArbCtxPtrs ctx pool st11 (scrPtr + 360#64) (scrCap - 360) ⋆ ArbSlot resPtr ⋆
      ArbAt st11 xPtr (.ball bx) ⋆ ArbAt st11 yPtr (.ball by_) ⋆
      ArbAt st11 (scrPtr + 320#64) vC ⋆ region scrPtr 320 ⋆ R) mD := by
-  have hm := intersect_merge_m123 (p := scrPtr) (m := mD) (by framecalc using hD)
-  have h1 := intersect_repack_xy (m := mD) (by framecalc using hm)
-  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st11 (scrPtr + 144#64) vSum ⋆ _) mD)
-  have h3 := arfAt_to_slot_sepQ (by framecalc using h2 : (ArfAt st11 (scrPtr + 168#64) vDif ⋆ _) mD)
-  have h4 := magAt_to_slot_sepQ (by framecalc using h3 : (MagAt (scrPtr + 192#64) v5 ⋆ _) mD)
-  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 256#64) eLo ⋆ _) mD)
-  have h6 := magAt_to_slot_sepQ (by framecalc using h5 : (MagAt (scrPtr + 272#64) eHi ⋆ _) mD)
-  have h7 := magAt_to_slot_sepQ (by framecalc using h6 : (MagAt (scrPtr + 288#64) v3 ⋆ _) mD)
-  have h8 := magAt_to_slot_sepQ (by framecalc using h7 : (MagAt (scrPtr + 304#64) eDif ⋆ _) mD)
-  have h9 := intersect_collapse_d (p := scrPtr) (m := mD) (by framecalc using h8)
-  framecalc using h9
+  fsep_apply [intersect_merge_m123 (p := scrPtr),
+    intersect_repack_xy (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)] at hD
+  fsep_apply! [arfAt_to_slot_sepQ, magAt_to_slot_sepQ] at hD
+  fsep_apply [intersect_collapse_d (p := scrPtr)] at hD
+  fperm hD
 
 @[expose] def HullJoinInv (ctx pool resPtr xPtr yPtr scrPtr : BitVec 64) (scrCap : Nat) (st :
   PoolState)
@@ -879,14 +774,14 @@ theorem hull_join_body {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : 
   rcases h01 with rfl | rfl
   · have hm0 := h0 rfl
     obtain ⟨hok1, hok2, hmR⟩ := arbCtxPtrs_restore_region (pool := pool) (st := stJ) (m := mJ)
-      hcap58 hscrPos hscrFit hleU (by framecalc using hm0)
+      hcap58 hscrPos hscrFit hleU (fperm% hm0)
     exact ⟨hok1, hok2, (hQ 0#64 stJ .indet _ (Or.inl rfl) hwfJ hExtJ).2 rfl
-      (by rw [hvx, hvy]; framecalc using hmR)⟩
+      (by rw [hvx, hvy]; fperm hmR)⟩
   · obtain ⟨hbx, hby, hmJ⟩ := h1 rfl
     obtain ⟨hok1, hok2, hmR⟩ := arbCtxPtrs_restore_region (pool := pool) (st := stJ) (m := mJ)
-      hcap58 hscrPos hscrFit hleU (by framecalc using hmJ)
+      hcap58 hscrPos hscrFit hleU (fperm% hmJ)
     exact ⟨hok1, hok2, (hQ 1#64 stJ vJ _ (Or.inr rfl) hwfJ hExtJ).1 rfl
-      (by rw [hvx]; exact hbx) (by rw [hvy]; exact hby) (by rw [hvx, hvy]; framecalc using hmR)⟩
+      (by rw [hvx]; exact hbx) (by rw [hvy]; exact hby) (by rw [hvx, hvy]; fperm hmR)⟩
 
 theorem hull_mw_oom0_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st : PoolState} {bx by_ : RatBall} {R : Mem 64 → Prop} {m2 : Mem 64}
@@ -897,9 +792,9 @@ theorem hull_mw_oom0_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap
     HullJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st bx by_ R 0#64 m2 :=
   ⟨st, 0, .indet, Or.inl rfl, hwf, PoolState.Extends.refl st, Nat.zero_le _,
     fun h => absurd h (by decide), fun _ => by
-      have h0 := acbCtxPtrs_to_arbCtx (m := m2) hcap58 hscrPos hscrFit (by framecalc using hm2)
+      have h0 := acbCtxPtrs_to_arbCtx (m := m2) hcap58 hscrPos hscrFit (fperm% hm2)
       rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, Nat.sub_zero, region_zero]
-      framecalc using h0⟩
+      fperm h0⟩
 
 theorem hull_mw_oom_sub_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap used : Nat}
     {st : PoolState} {bx by_ : RatBall} {R : Mem 64 → Prop} {m2 : Mem 64}
@@ -912,8 +807,8 @@ theorem hull_mw_oom_sub_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scr
   have hb := arbCtxPtrs_sub_bounds hcap58 hscrPos hscrFit hle
   refine ⟨st, used, .indet, Or.inl rfl, hwf, PoolState.Extends.refl st, hle,
     fun h => absurd h (by decide), fun _ => by
-      have h0 := acbCtxPtrs_to_arbCtx (m := m2) hb.1 hb.2.1 hb.2.2 (by framecalc using hm2)
-      framecalc using h0⟩
+      have h0 := acbCtxPtrs_to_arbCtx (m := m2) hb.1 hb.2.1 hb.2.2 (fperm% hm2)
+      fperm h0⟩
 
 theorem hull_post_collapse {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st st2 : PoolState} {bx by_ : RatBall} {vB : ArbVal} {sm dm : ArfVal}
@@ -928,26 +823,26 @@ theorem hull_post_collapse {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCa
       ArfAt st2 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) mB) :
     HullJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st bx by_ R 1#64 mB := by
   have hxP := q_arbAt_pack (v := .ball bx) ⟨rfl, rfl⟩
-    (by framecalc using hmB :
+    (fperm% hmB :
       (ArfAt st2 xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆ _) mB)
   have hyP := q_arbAt_pack (v := .ball by_) ⟨rfl, rfl⟩
-    (by framecalc using hxP :
+    (fperm% hxP :
       (ArfAt st2 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ _) mB)
   have hreg112 := region_collapse_hull_frame (p := scrPtr) (m := mB)
-    (by have s0 := arfAt_to_slot_sepQ (by framecalc using hyP : (ArfAt st2 scrPtr sm ⋆ _) mB)
+    (by have s0 := arfAt_to_slot_sepQ (fperm% hyP : (ArfAt st2 scrPtr sm ⋆ _) mB)
         have s1 := arfAt_to_slot_sepQ
-          (by framecalc using s0 : (ArfAt st2 (scrPtr + 24#64) dm ⋆ _) mB)
+          (fperm% s0 : (ArfAt st2 (scrPtr + 24#64) dm ⋆ _) mB)
         have s2 := magAt_to_slot_sepQ
-          (by framecalc using s1 : (MagAt (scrPtr + 48#64) es2 ⋆ _) mB)
+          (fperm% s1 : (MagAt (scrPtr + 48#64) es2 ⋆ _) mB)
         have s3 := magAt_to_slot_sepQ
-          (by framecalc using s2 : (MagAt (scrPtr + 64#64) ed ⋆ _) mB)
+          (fperm% s2 : (MagAt (scrPtr + 64#64) ed ⋆ _) mB)
         have s4 := magAt_to_slot_sepQ
-          (by framecalc using s3 : (MagAt (scrPtr + 80#64) v3 ⋆ _) mB)
+          (fperm% s3 : (MagAt (scrPtr + 80#64) v3 ⋆ _) mB)
         have s5 := magAt_to_slot_sepQ
-          (by framecalc using s4 : (MagAt (scrPtr + 96#64) m2v ⋆ _) mB)
-        framecalc using s5)
+          (fperm% s4 : (MagAt (scrPtr + 96#64) m2v ⋆ _) mB)
+        fperm s5)
   exact ⟨st2, 112, vB, Or.inr rfl, hwf2, hExt12, h112Le, fun _ => ⟨hbxB, hbyB,
-    by framecalc using hreg112⟩, fun h => absurd h (by decide)⟩
+    fperm% hreg112⟩, fun h => absurd h (by decide)⟩
 
 theorem hull_arf_fail2_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st st1 st2 : PoolState} {bx by_ : RatBall} {sm : ArfVal} {es : Option Rat}
@@ -960,20 +855,20 @@ theorem hull_arf_fail2_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrC
       ArfAt st2 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m4) :
     HullJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st bx by_ R 0#64 m4 := by
   have hxP := q_arbAt_pack (v := .ball bx) ⟨rfl, rfl⟩
-    (by framecalc using hm4 :
+    (fperm% hm4 :
       (ArfAt st2 xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆ _) m4)
   have hyP := q_arbAt_pack (v := .ball by_) ⟨rfl, rfl⟩
-    (by framecalc using hxP :
+    (fperm% hxP :
       (ArfAt st2 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ _) m4)
   have hreg112 := region_collapse_hull_frame (m := m4)
     (by have s0a := sep_mono (P' := ArfAt st2 scrPtr sm) (fun _ h => ArfAt.mono hExt2 h)
-          (by framecalc using hyP : (ArfAt st1 scrPtr sm ⋆ _) m4)
-        have s0 := arfAt_to_slot_sepQ (by framecalc using s0a : (ArfAt st2 scrPtr sm ⋆ _) m4)
+          (fperm% hyP : (ArfAt st1 scrPtr sm ⋆ _) m4)
+        have s0 := arfAt_to_slot_sepQ (fperm% s0a : (ArfAt st2 scrPtr sm ⋆ _) m4)
         have s2 := magAt_to_slot_sepQ
-          (by framecalc using s0 : (MagAt (scrPtr + 48#64) es ⋆ _) m4)
-        framecalc using s2)
+          (fperm% s0 : (MagAt (scrPtr + 48#64) es ⋆ _) m4)
+        fperm s2)
   exact ⟨st2, 112, .indet, Or.inl rfl, hwf2, hExt12, h112Le, fun h => absurd h (by decide),
-    fun _ => by framecalc using hreg112⟩
+    fun _ => fperm% hreg112⟩
 
 theorem hull_arf_fail1_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st st1 : PoolState} {bx by_ : RatBall} {R : Mem 64 → Prop} {m3 : Mem 64}
@@ -985,14 +880,14 @@ theorem hull_arf_fail1_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrC
       ArfAt st1 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m3) :
     HullJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st bx by_ R 0#64 m3 := by
   have hxP := q_arbAt_pack (v := .ball bx) ⟨rfl, rfl⟩
-    (by framecalc using hm3 :
+    (fperm% hm3 :
       (ArfAt st1 xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆ _) m3)
   have hyP := q_arbAt_pack (v := .ball by_) ⟨rfl, rfl⟩
-    (by framecalc using hxP :
+    (fperm% hxP :
       (ArfAt st1 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ _) m3)
-  have hreg112 := region_collapse_hull_frame (m := m3) (by framecalc using hyP)
+  have hreg112 := region_collapse_hull_frame (m := m3) (fperm% hyP)
   exact ⟨st1, 112, .indet, Or.inl rfl, hwf1, hExt1, h112Le, fun h => absurd h (by decide),
-    fun _ => by framecalc using hreg112⟩
+    fun _ => fperm% hreg112⟩
 
 theorem intersect_join_body {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st st3 : PoolState} {vx vy : ArbVal} {bx by_ : RatBall} {R : Mem 64 → Prop} {Q : Post [i64]}
@@ -1018,15 +913,15 @@ theorem intersect_join_body {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrC
   rcases h01 with rfl | rfl
   · have hm0 := h0 rfl
     obtain ⟨hok1, hok2, hmR⟩ := arbCtxPtrs_restore_region (pool := pool) (st := stJ) (m := mJ)
-      hcap58 hscrPos hscrFit hleU (by framecalc using hm0)
+      hcap58 hscrPos hscrFit hleU (fperm% hm0)
     exact ⟨hok1, hok2, (hQ 0#64 stJ .indet _ (Or.inl rfl) hwfJ hExtF).2 rfl
-      (by rw [hvx, hvy]; framecalc using hmR)⟩
+      (by rw [hvx, hvy]; fperm hmR)⟩
   · obtain ⟨hSnd, hFinJ, hmJ⟩ := h1 rfl
     obtain ⟨hok1, hok2, hmR⟩ := arbCtxPtrs_restore_region (pool := pool) (st := stJ) (m := mJ)
-      hcap58 hscrPos hscrFit hleU (by framecalc using hmJ)
+      hcap58 hscrPos hscrFit hleU (fperm% hmJ)
     exact ⟨hok1, hok2, (hQ 1#64 stJ vJ _ (Or.inr rfl) hwfJ hExtF).1 rfl
       (by intro r hrx hry; rw [hvx] at hrx; rw [hvy] at hry; exact hSnd r hrx hry)
-      (fun _ => hFinJ) (by rw [hvx, hvy]; framecalc using hmR)⟩
+      (fun _ => hFinJ) (by rw [hvx, hvy]; fperm hmR)⟩
 
 theorem intersect_oom_step {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64}
     {scrCap u1 u2 : Nat} {st3 : PoolState} {bx by_ : RatBall} {R : Mem 64 → Prop} {m6 : Mem 64}
@@ -1051,9 +946,9 @@ theorem intersect_oom_step {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64}
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
     have hsub : scrCap - u1 - u2 = scrCap - (u1 + u2) := by omega
     have hreg := region_merge_step (m := m6) (a := u1) (b := u2) (by omega)
-      (by framecalc using hm6 : (region scrPtr u1 ⋆ region (scrPtr + BitVec.ofNat 64 u1) u2 ⋆ _) m6)
-    rw [hadd, hsub] at hreg; framecalc using hreg
-  exact hFail (u1 + u2) m6 hle (by framecalc using hm')
+      (fperm% hm6 : (region scrPtr u1 ⋆ region (scrPtr + BitVec.ofNat 64 u1) u2 ⋆ _) m6)
+    rw [hadd, hsub] at hreg; fperm hreg
+  exact hFail (u1 + u2) m6 hle (fperm% hm')
 
 theorem intersect_fb_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st3 st4 : PoolState} {bx by_ : RatBall} {R : Mem 64 → Prop} {m7 : Mem 64}
@@ -1066,17 +961,11 @@ theorem intersect_fb_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap
       ArfAt st3 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m7) :
     (ArbCtxPtrs ctx pool st4 (scrPtr + 360#64) (scrCap - 360) ⋆ region scrPtr 360 ⋆
       ArbSlot resPtr ⋆ ArbAt st4 xPtr (.ball bx) ⋆ ArbAt st4 yPtr (.ball by_) ⋆ R) m7 := by
-  have h1 := intersect_merge_a01_312 (p := scrPtr) (m := m7) (by framecalc using hm7)
-  have hx := sep_mono (P' := ArfAt st4 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExt4 h)
-    (by framecalc using h1 : (ArfAt st3 xPtr (.finite bx.mid) ⋆ _) m7)
-  have hy := sep_mono (P' := ArfAt st4 yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExt4 h)
-    (by framecalc using hx : (ArfAt st3 yPtr (.finite by_.mid) ⋆ _) m7)
-  have hxy := intersect_repack_xy (m := m7) (by framecalc using hy)
-  unfold AcbCtxPtrs at hxy
-  have hctx := acbCtxPtrs_to_arbCtx (m := m7) hs3.1 hs3.2.1 hs3.2.2
-    (by unfold AcbCtxPtrs; framecalc using hxy :
-      (AcbCtxPtrs ctx pool st4 (scrPtr + 360#64) (scrCap - 360) ⋆ _) m7)
-  framecalc using hctx
+  fsep_apply [intersect_merge_a01_312 (p := scrPtr)] at hm7
+  fsep_apply! [ArfAt.mono hExt4] at hm7
+  fsep_apply [intersect_repack_xy (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_),
+    acbCtxPtrs_to_arbCtx hs3.1 hs3.2.1 hs3.2.2] at hm7
+  fperm hm7
 
 theorem intersect_fail_6_pack {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO : BitVec 64}
     {scrCap : Nat} {st3 stHi st10 st11 : PoolState} {bx by_ : RatBall}
@@ -1096,26 +985,14 @@ theorem intersect_fail_6_pack {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO 
       ArfAt stHi xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt stHi yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m16) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m16 := by
-  have h1 := arfAt_to_slot_sepQ (by framecalc using hm16 : (ArfAt st11 loM vLo ⋆ _) m16)
-  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st11 hiM vHi ⋆ _) m16)
-  have h3 := intersect_merge_a05 (p := scrPtr) (m := m16) hLoSlots hHiSlots (by framecalc using h2)
-  have h4 := arfAt_to_slot_sepQ
-    (by framecalc using h3 : (ArfAt st10 (scrPtr + 144#64) vSum ⋆ _) m16)
-  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 256#64) eLo ⋆ _) m16)
-  have h6 := magAt_to_slot_sepQ (by framecalc using h5 : (MagAt (scrPtr + 272#64) eHi ⋆ _) m16)
-  have h7 := magAt_to_slot_sepQ (by framecalc using h6 : (MagAt (scrPtr + 288#64) eSum ⋆ _) m16)
-  have hm123 := intersect_merge_m123 (p := scrPtr) (m := m16)
-    (by framecalc using h7 : (MagSlot (scrPtr + 208#64) ⋆ MagSlot (scrPtr + 224#64) ⋆
-      MagSlot (scrPtr + 240#64) ⋆ _) m16)
-  have h8 := intersect_collapse_d (p := scrPtr) (m := m16) (by framecalc using hm123)
-  have h9 := intersect_merge_320_40 (p := scrPtr) (m := m16) (by framecalc using h8)
-  have hx := sep_mono (P' := ArfAt st11 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExtHi11 h)
-    (by framecalc using h9 : (ArfAt stHi xPtr (.finite bx.mid) ⋆ _) m16)
-  have hy := sep_mono (P' := ArfAt st11 yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExtHi11 h)
-    (by framecalc using hx : (ArfAt stHi yPtr (.finite by_.mid) ⋆ _) m16)
-  have hxy := intersect_repack_xy (m := m16) (by framecalc using hy)
+  fsep_apply! [ArfAt.mono hExtHi11] at hm16
+  fsep_apply [intersect_repack_xy (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)] at hm16
+  fsep_apply! [arfAt_to_slot_sepQ, magAt_to_slot_sepQ] at hm16
+  fsep_apply [intersect_merge_a05 (p := scrPtr) hLoSlots hHiSlots,
+    intersect_merge_m123 (p := scrPtr), intersect_collapse_d (p := scrPtr),
+    intersect_merge_320_40 (p := scrPtr)] at hm16
   exact ⟨st11, 360, .indet, Or.inl rfl, hwf11, PoolState.Extends.trans hExt3Hi hExtHi11, h360Le,
-    fun h => absurd h (by decide), fun _ => by framecalc using hxy⟩
+    fun h => absurd h (by decide), fun _ => fperm% hm16⟩
 
 theorem intersect_fail_5_pack {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO : BitVec 64}
     {scrCap : Nat} {st3 stHi st10 : PoolState} {bx by_ : RatBall} {vLo vHi : ArfVal}
@@ -1135,23 +1012,14 @@ theorem intersect_fail_5_pack {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO 
       ArfAt stHi xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt stHi yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m15) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m15 := by
-  have h1 := arfAt_to_slot_sepQ (by framecalc using hm15 : (ArfAt st10 loM vLo ⋆ _) m15)
-  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st10 hiM vHi ⋆ _) m15)
-  have h3 := intersect_merge_a05 (p := scrPtr) (m := m15) hLoSlots hHiSlots (by framecalc using h2)
-  have h4 := magAt_to_slot_sepQ (by framecalc using h3 : (MagAt (scrPtr + 256#64) eLo ⋆ _) m15)
-  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 272#64) eHi ⋆ _) m15)
-  have hm123 := intersect_merge_m123 (p := scrPtr) (m := m15)
-    (by framecalc using h5 : (MagSlot (scrPtr + 208#64) ⋆ MagSlot (scrPtr + 224#64) ⋆
-      MagSlot (scrPtr + 240#64) ⋆ _) m15)
-  have h6 := intersect_collapse_d (p := scrPtr) (m := m15) (by framecalc using hm123)
-  have h7 := intersect_merge_320_40 (p := scrPtr) (m := m15) (by framecalc using h6)
-  have hx := sep_mono (P' := ArfAt st10 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExt10 h)
-    (by framecalc using h7 : (ArfAt stHi xPtr (.finite bx.mid) ⋆ _) m15)
-  have hy := sep_mono (P' := ArfAt st10 yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExt10 h)
-    (by framecalc using hx : (ArfAt stHi yPtr (.finite by_.mid) ⋆ _) m15)
-  have hxy := intersect_repack_xy (m := m15) (by framecalc using hy)
+  fsep_apply! [ArfAt.mono hExt10] at hm15
+  fsep_apply [intersect_repack_xy (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)] at hm15
+  fsep_apply! [arfAt_to_slot_sepQ, magAt_to_slot_sepQ] at hm15
+  fsep_apply [intersect_merge_a05 (p := scrPtr) hLoSlots hHiSlots,
+    intersect_merge_m123 (p := scrPtr), intersect_collapse_d (p := scrPtr),
+    intersect_merge_320_40 (p := scrPtr)] at hm15
   exact ⟨st10, 360, .indet, Or.inl rfl, hwf10, PoolState.Extends.trans hExt3Hi hExt10, h360Le,
-    fun h => absurd h (by decide), fun _ => by framecalc using hxy⟩
+    fun h => absurd h (by decide), fun _ => fperm% hm15⟩
 
 theorem intersect_fail_c0_pack {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO : BitVec 64}
     {scrCap : Nat} {st3 stHi : PoolState} {bx by_ : RatBall} {vLo vHi : ArfVal}
@@ -1169,18 +1037,12 @@ theorem intersect_fail_c0_pack {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO
       ArfAt stHi xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt stHi yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m14) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m14 := by
-  have h1 := arfAt_to_slot_sepQ (by framecalc using hm14 : (ArfAt stHi loM vLo ⋆ _) m14)
-  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt stHi hiM vHi ⋆ _) m14)
-  have h3 := magAt_to_slot_sepQ (by framecalc using h2 : (MagAt (scrPtr + 256#64) eLo ⋆ _) m14)
-  have h4 := magAt_to_slot_sepQ (by framecalc using h3 : (MagAt (scrPtr + 272#64) eHi ⋆ _) m14)
-  have hm123 := intersect_merge_m123 (p := scrPtr) (m := m14)
-    (by framecalc using h4 : (MagSlot (scrPtr + 208#64) ⋆ MagSlot (scrPtr + 224#64) ⋆
-      MagSlot (scrPtr + 240#64) ⋆ _) m14)
-  have h5 := intersect_collapse_c0 (p := scrPtr) (m := m14) hLoSlots hHiSlots
-    (by framecalc using hm123)
-  have hxy := intersect_repack_xy (m := m14) (by framecalc using h5)
+  fsep_apply [intersect_repack_xy (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)] at hm14
+  fsep_apply! [arfAt_to_slot_sepQ, magAt_to_slot_sepQ] at hm14
+  fsep_apply [intersect_merge_m123 (p := scrPtr),
+    intersect_collapse_c0 (p := scrPtr) hLoSlots hHiSlots] at hm14
   exact ⟨stHi, 360, .indet, Or.inl rfl, hwfHi, hExt3Hi, h360Le,
-    fun h => absurd h (by decide), fun _ => by framecalc using hxy⟩
+    fun h => absurd h (by decide), fun _ => fperm% hm14⟩
 
 theorem intersect_fail_4_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st3 st6 st7 st8 st9 : PoolState} {bx by_ : RatBall} {vLx vLy vHx : ArfVal}
@@ -1195,22 +1057,12 @@ theorem intersect_fail_4_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {sc
       ArfAt st8 xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt st9 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m12) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m12 := by
-  have h0 :=
-    arfAt_to_slot_sepQ (by framecalc using hm12 : (ArfAt st8 scrPtr (.finite bx.rad) ⋆ _) m12)
-  have h1 := arfAt_to_slot_sepQ
-    (by framecalc using h0 : (ArfAt st9 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m12)
-  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m12)
-  have h3 := arfAt_to_slot_sepQ (by framecalc using h2 : (ArfAt st7 (scrPtr + 72#64) vLy ⋆ _) m12)
-  have h4 := arfAt_to_slot_sepQ (by framecalc using h3 : (ArfAt st8 (scrPtr + 96#64) vHx ⋆ _) m12)
-  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 192#64) eLx ⋆ _) m12)
-  have h6 := magAt_to_slot_sepQ (by framecalc using h5 : (MagAt (scrPtr + 208#64) eLy ⋆ _) m12)
-  have h7 := magAt_to_slot_sepQ (by framecalc using h6 : (MagAt (scrPtr + 224#64) eHx ⋆ _) m12)
-  have h8 := intersect_collapse_b (p := scrPtr) (m := m12) (by framecalc using h7)
-  have hx := sep_mono (P' := ArfAt st9 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExt9 h)
-    (by framecalc using h8 : (ArfAt st8 xPtr (.finite bx.mid) ⋆ _) m12)
-  have hxy := intersect_repack_xy (m := m12) (by framecalc using hx)
+  fsep_apply [ArfAt.mono hExt9 (p := xPtr),
+    intersect_repack_xy (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)] at hm12
+  fsep_apply! [arfAt_to_slot_sepQ, magAt_to_slot_sepQ] at hm12
+  fsep_apply [intersect_collapse_b (p := scrPtr)] at hm12
   exact ⟨st9, 360, .indet, Or.inl rfl, hwf9, hExt39, h360Le,
-    fun h => absurd h (by decide), fun _ => by framecalc using hxy⟩
+    fun h => absurd h (by decide), fun _ => fperm% hm12⟩
 
 theorem intersect_fail_3_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st3 st6 st7 st8 : PoolState} {bx by_ : RatBall} {vLx vLy : ArfVal}
@@ -1225,20 +1077,12 @@ theorem intersect_fail_3_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {sc
       ArfAt st8 xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt st7 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m11) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m11 := by
-  have h0 :=
-    arfAt_to_slot_sepQ (by framecalc using hm11 : (ArfAt st8 scrPtr (.finite bx.rad) ⋆ _) m11)
-  have h1 := arfAt_to_slot_sepQ
-    (by framecalc using h0 : (ArfAt st7 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m11)
-  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m11)
-  have h3 := arfAt_to_slot_sepQ (by framecalc using h2 : (ArfAt st7 (scrPtr + 72#64) vLy ⋆ _) m11)
-  have h4 := magAt_to_slot_sepQ (by framecalc using h3 : (MagAt (scrPtr + 192#64) eLx ⋆ _) m11)
-  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 208#64) eLy ⋆ _) m11)
-  have h6 := intersect_collapse_b (p := scrPtr) (m := m11) (by framecalc using h5)
-  have hy := sep_mono (P' := ArfAt st8 yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExt8 h)
-    (by framecalc using h6 : (ArfAt st7 yPtr (.finite by_.mid) ⋆ _) m11)
-  have hxy := intersect_repack_xy (m := m11) (by framecalc using hy)
+  fsep_apply [ArfAt.mono hExt8 (p := yPtr),
+    intersect_repack_xy (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)] at hm11
+  fsep_apply! [arfAt_to_slot_sepQ, magAt_to_slot_sepQ] at hm11
+  fsep_apply [intersect_collapse_b (p := scrPtr)] at hm11
   exact ⟨st8, 360, .indet, Or.inl rfl, hwf8, hExt38, h360Le,
-    fun h => absurd h (by decide), fun _ => by framecalc using hxy⟩
+    fun h => absurd h (by decide), fun _ => fperm% hm11⟩
 
 theorem intersect_fail_2_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st3 st6 st7 : PoolState} {bx by_ : RatBall} {vLx : ArfVal} {eLx : Option Rat}
@@ -1253,18 +1097,12 @@ theorem intersect_fail_2_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {sc
       ArfAt st6 xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt st7 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m10) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m10 := by
-  have h0 :=
-    arfAt_to_slot_sepQ (by framecalc using hm10 : (ArfAt st6 scrPtr (.finite bx.rad) ⋆ _) m10)
-  have h1 := arfAt_to_slot_sepQ
-    (by framecalc using h0 : (ArfAt st7 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m10)
-  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m10)
-  have h3 := magAt_to_slot_sepQ (by framecalc using h2 : (MagAt (scrPtr + 192#64) eLx ⋆ _) m10)
-  have h4 := intersect_collapse_b (p := scrPtr) (m := m10) (by framecalc using h3)
-  have hx := sep_mono (P' := ArfAt st7 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExt7 h)
-    (by framecalc using h4 : (ArfAt st6 xPtr (.finite bx.mid) ⋆ _) m10)
-  have hxy := intersect_repack_xy (m := m10) (by framecalc using hx)
+  fsep_apply [ArfAt.mono hExt7 (p := xPtr),
+    intersect_repack_xy (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)] at hm10
+  fsep_apply! [arfAt_to_slot_sepQ, magAt_to_slot_sepQ] at hm10
+  fsep_apply [intersect_collapse_b (p := scrPtr)] at hm10
   exact ⟨st7, 360, .indet, Or.inl rfl, hwf7, hExt37, h360Le,
-    fun h => absurd h (by decide), fun _ => by framecalc using hxy⟩
+    fun h => absurd h (by decide), fun _ => fperm% hm10⟩
 
 theorem intersect_fail_1_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {st3 st5 st6 : PoolState} {bx by_ : RatBall} {R : Mem 64 → Prop} {m9 : Mem 64}
@@ -1278,16 +1116,12 @@ theorem intersect_fail_1_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {sc
       ArfAt st6 xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt st5 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m9) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m9 := by
-  have h0 := arfAt_to_slot_sepQ
-    (by framecalc using hm9 : (ArfAt st6 scrPtr (.finite bx.rad) ⋆ _) m9)
-  have h1 := arfAt_to_slot_sepQ
-    (by framecalc using h0 : (ArfAt st5 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m9)
-  have h2 := intersect_collapse_b (p := scrPtr) (m := m9) (by framecalc using h1)
-  have hy := sep_mono (P' := ArfAt st6 yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExt6 h)
-    (by framecalc using h2 : (ArfAt st5 yPtr (.finite by_.mid) ⋆ _) m9)
-  have hxy := intersect_repack_xy (m := m9) (by framecalc using hy)
+  fsep_apply [ArfAt.mono hExt6 (p := yPtr),
+    intersect_repack_xy (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)] at hm9
+  fsep_apply! [arfAt_to_slot_sepQ] at hm9
+  fsep_apply [intersect_collapse_b (p := scrPtr)] at hm9
   exact ⟨st6, 360, .indet, Or.inl rfl, hwf6, hExt36, h360Le,
-    fun h => absurd h (by decide), fun _ => by framecalc using hxy⟩
+    fun h => absurd h (by decide), fun _ => fperm% hm9⟩
 
 theorem intersect_lo_cmp_wp {rs : List Ty} {Γ : Env}
     (hArfCmp : Γ.Has "arf_cmp" arfCmpOomSpec)
@@ -1316,43 +1150,36 @@ theorem intersect_lo_cmp_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "arf_cmp"
       (Arg.var pool, Arg.var a2, Arg.var a3, ()) k) m12 := by
   obtain ⟨_, _, _, ha12⟩ := arbCtxPtrs_to_acbCtx
-    (by framecalc using hm12 : (ArbCtxPtrs ctx pool st9 _ _ ⋆ _) m12)
-  have h23 := arfCmpPair_of_disj (by unfold AcbCtxPtrs at ha12; framecalc using ha12 :
+    (fperm% hm12 : (ArbCtxPtrs ctx pool st9 _ _ ⋆ _) m12)
+  have h23 := arfCmpPair_of_disj (by unfold AcbCtxPtrs at ha12; fperm ha12 :
     (ArfAt st9 (scrPtr + 48#64) vLx ⋆ ArfAt st9 (scrPtr + 72#64) vLy ⋆ _) m12)
   have hcmp23 := h23.2
   refine wp_call_spec hArfCmp ?_; dsimp only [vals, Arg.val]
-  refine ⟨st9, vLx, vLy, _, hwf9, by rw [ha2, ha3]; framecalc using hcmp23,
+  refine ⟨st9, vLx, vLy, _, hwf9, by rw [ha2, ha3]; fperm hcmp23,
     fun rcC stLo mLo hwfLo hExtLo _ hmLo => ?_⟩
-  have hmLoD := arfCmpPair_to_disj h23.1 (by rw [ha2, ha3] at hmLo; framecalc using hmLo :
+  have hmLoD := arfCmpPair_to_disj h23.1 (by rw [ha2, ha3] at hmLo; fperm hmLo :
     (ArfCmpPair stLo (scrPtr + 48#64) (scrPtr + 72#64) vLx vLy ⋆ _) mLo)
-  have hA := acbCtxPtrs_to_arbCtx (m := mLo) hs3.1 hs3.2.1 hs3.2.2
-    (by unfold AcbCtxPtrs; framecalc using hmLoD :
+  have hE := acbCtxPtrs_to_arbCtx (m := mLo) hs3.1 hs3.2.1 hs3.2.2
+    (by unfold AcbCtxPtrs; fperm hmLoD :
       (AcbCtxPtrs ctx pool stLo (scrPtr + 360#64) (scrCap - 360) ⋆ _) mLo)
-  have hB := sep_mono (P' := ArfAt stLo xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExtLo h)
-    (by framecalc using hA : (ArfAt st9 xPtr (.finite bx.mid) ⋆ _) mLo)
-  have hC := sep_mono (P' := ArfAt stLo yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExtLo h)
-    (by framecalc using hB : (ArfAt st9 yPtr (.finite by_.mid) ⋆ _) mLo)
-  have hD := sep_mono (P' := ArfAt stLo (scrPtr + 96#64) vHx) (fun _ h => ArfAt.mono hExtLo h)
-    (by framecalc using hC : (ArfAt st9 (scrPtr + 96#64) vHx ⋆ _) mLo)
-  have hE := sep_mono (P' := ArfAt stLo (scrPtr + 120#64) vHy) (fun _ h => ArfAt.mono hExtLo h)
-    (by framecalc using hD : (ArfAt st9 (scrPtr + 120#64) vHy ⋆ _) mLo)
+  fsep_apply! [ArfAt.mono hExtLo] at hE
   by_cases hge : rcC.toInt ≥ 0
   · have hDrop := arfAt_to_slot_sepQ
-      (by framecalc using hE : (ArfAt stLo (scrPtr + 72#64) vLy ⋆ _) mLo)
+      (fperm% hE : (ArfAt stLo (scrPtr + 72#64) vLy ⋆ _) mLo)
     have h48 := intersect_merge_a01 (p := scrPtr) (m := mLo)
-      (by framecalc using hDrop : (ArfSlot scrPtr ⋆ ArfSlot (scrPtr + 24#64) ⋆ _) mLo)
+      (fperm% hDrop : (ArfSlot scrPtr ⋆ ArfSlot (scrPtr + 24#64) ⋆ _) mLo)
     exact hCont rcC stLo a2 (scrPtr + 72#64) vLx mLo
       ⟨stLo, scrPtr + 72#64, vLx, hwfLo, hExtLo, Or.inl ⟨ha2, rfl, rfl⟩,
-        by rw [ha2]; framecalc using h48⟩
+        by rw [ha2]; fperm h48⟩
       (fun _ => rfl) (fun hlt => absurd hge (by omega))
   · have hlt : rcC.toInt < 0 := by omega
     have hDrop := arfAt_to_slot_sepQ
-      (by framecalc using hE : (ArfAt stLo (scrPtr + 48#64) vLx ⋆ _) mLo)
+      (fperm% hE : (ArfAt stLo (scrPtr + 48#64) vLx ⋆ _) mLo)
     have h48 := intersect_merge_a01 (p := scrPtr) (m := mLo)
-      (by framecalc using hDrop : (ArfSlot scrPtr ⋆ ArfSlot (scrPtr + 24#64) ⋆ _) mLo)
+      (fperm% hDrop : (ArfSlot scrPtr ⋆ ArfSlot (scrPtr + 24#64) ⋆ _) mLo)
     exact hCont rcC stLo a3 (scrPtr + 48#64) vLy mLo
       ⟨stLo, scrPtr + 48#64, vLy, hwfLo, hExtLo, Or.inr ⟨ha3, rfl, rfl⟩,
-        by rw [ha3]; framecalc using h48⟩
+        by rw [ha3]; fperm h48⟩
       (fun h => absurd h (by omega)) (fun _ => rfl)
 
 theorem intersect_hi_cmp_wp {rs : List Ty} {Γ : Env}
@@ -1381,37 +1208,32 @@ theorem intersect_hi_cmp_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "arf_cmp"
       (Arg.var pool, Arg.var a4, Arg.var a5, ()) k) mLo := by
   obtain ⟨_, _, _, haLo⟩ := arbCtxPtrs_to_acbCtx
-    (by framecalc using hmLo : (ArbCtxPtrs ctx pool stLo _ _ ⋆ _) mLo)
-  have h45 := arfCmpPair_of_disj (by unfold AcbCtxPtrs at haLo; framecalc using haLo :
+    (fperm% hmLo : (ArbCtxPtrs ctx pool stLo _ _ ⋆ _) mLo)
+  have h45 := arfCmpPair_of_disj (by unfold AcbCtxPtrs at haLo; fperm haLo :
     (ArfAt stLo (scrPtr + 96#64) vHx ⋆ ArfAt stLo (scrPtr + 120#64) vHy ⋆ _) mLo)
   have hcmp45 := h45.2
   refine wp_call_spec hArfCmp ?_; dsimp only [vals, Arg.val]
-  refine ⟨stLo, vHx, vHy, _, hwfLo, by rw [ha4, ha5]; framecalc using hcmp45,
+  refine ⟨stLo, vHx, vHy, _, hwfLo, by rw [ha4, ha5]; fperm hcmp45,
     fun rcC stHi mHi hwfHi hExtHi _ hmHi => ?_⟩
-  have hmHiD := arfCmpPair_to_disj h45.1 (by rw [ha4, ha5] at hmHi; framecalc using hmHi :
+  have hmHiD := arfCmpPair_to_disj h45.1 (by rw [ha4, ha5] at hmHi; fperm hmHi :
     (ArfCmpPair stHi (scrPtr + 96#64) (scrPtr + 120#64) vHx vHy ⋆ _) mHi)
-  have hA := acbCtxPtrs_to_arbCtx (m := mHi) hs3.1 hs3.2.1 hs3.2.2
-    (by unfold AcbCtxPtrs; framecalc using hmHiD :
+  have hD := acbCtxPtrs_to_arbCtx (m := mHi) hs3.1 hs3.2.1 hs3.2.2
+    (by unfold AcbCtxPtrs; fperm hmHiD :
       (AcbCtxPtrs ctx pool stHi (scrPtr + 360#64) (scrCap - 360) ⋆ _) mHi)
-  have hB := sep_mono (P' := ArfAt stHi xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExtHi h)
-    (by framecalc using hA : (ArfAt stLo xPtr (.finite bx.mid) ⋆ _) mHi)
-  have hC := sep_mono (P' := ArfAt stHi yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExtHi h)
-    (by framecalc using hB : (ArfAt stLo yPtr (.finite by_.mid) ⋆ _) mHi)
-  have hD := sep_mono (P' := ArfAt stHi loM vLo) (fun _ h => ArfAt.mono hExtHi h)
-    (by framecalc using hC : (ArfAt stLo loM vLo ⋆ _) mHi)
+  fsep_apply! [ArfAt.mono hExtHi] at hD
   by_cases hle : rcC.toInt ≤ 0
   · have hDrop := arfAt_to_slot_sepQ
-      (by framecalc using hD : (ArfAt stHi (scrPtr + 120#64) vHy ⋆ _) mHi)
+      (fperm% hD : (ArfAt stHi (scrPtr + 120#64) vHy ⋆ _) mHi)
     exact hCont rcC stHi a4 (scrPtr + 120#64) vHx mHi
       ⟨stHi, scrPtr + 120#64, vHx, hwfHi, hExtHi, Or.inl ⟨ha4, rfl, rfl⟩,
-        by rw [ha4]; framecalc using hDrop⟩
+        by rw [ha4]; fperm hDrop⟩
       (fun _ => rfl) (fun hgt => absurd hle (by omega))
   · have hgt : rcC.toInt > 0 := by omega
     have hDrop := arfAt_to_slot_sepQ
-      (by framecalc using hD : (ArfAt stHi (scrPtr + 96#64) vHx ⋆ _) mHi)
+      (fperm% hD : (ArfAt stHi (scrPtr + 96#64) vHx ⋆ _) mHi)
     exact hCont rcC stHi a5 (scrPtr + 96#64) vHy mHi
       ⟨stHi, scrPtr + 96#64, vHy, hwfHi, hExtHi, Or.inr ⟨ha5, rfl, rfl⟩,
-        by rw [ha5]; framecalc using hDrop⟩
+        by rw [ha5]; fperm hDrop⟩
       (fun h => absurd h (by omega)) (fun _ => rfl)
 
 theorem intersect_phase_b_prep {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
@@ -1438,20 +1260,9 @@ theorem intersect_phase_b_prep {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {s
      (scrPtr + 96#64 ≠ xPtr) ∧ (scrPtr + 96#64 ≠ scrPtr) ∧
      (scrPtr + 120#64 ≠ yPtr) ∧ (scrPtr + 120#64 ≠ scrPtr + 24#64)) := by
   have hExt35 := PoolState.Extends.trans hExt4 hExt5
-  have hm8a := sep_mono (P' := ArfAt st5 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExt35 h)
-    (by framecalc using hm8 : (ArfAt st3 xPtr (.finite bx.mid) ⋆ _) m8)
-  have hm8b := sep_mono (P' := ArfAt st5 yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExt35 h)
-    (by framecalc using hm8a : (ArfAt st3 yPtr (.finite by_.mid) ⋆ _) m8)
-  have hm8c := sep_mono (P' := ArfAt st5 scrPtr (.finite bx.rad)) (fun _ h => ArfAt.mono hExt5 h)
-    (by framecalc using hm8b : (ArfAt st4 scrPtr (.finite bx.rad) ⋆ _) m8)
-  have hm8s := intersect_split_b (p := scrPtr) (m := m8)
-    (by framecalc using hm8c : (region (scrPtr + 48#64) 312 ⋆ _) m8)
-  unfold AcbCtxPtrs at hm8s
-  have hm8ctx := acbCtxPtrs_to_arbCtx (m := m8) hs3.1 hs3.2.1 hs3.2.2
-    (by unfold AcbCtxPtrs; framecalc using hm8s :
-      (AcbCtxPtrs ctx pool st5 (scrPtr + 360#64) (scrCap - 360) ⋆ _) m8)
-  exact ⟨by framecalc using hm8ctx, intersect_b_ne (p := scrPtr) (m :=
-    m8) (by framecalc using hm8ctx)⟩
+  fsep_apply! [ArfAt.mono hExt35, ArfAt.mono hExt5] at hm8
+  fsep_apply [intersect_split_b (p := scrPtr), acbCtxPtrs_to_arbCtx hs3.1 hs3.2.1 hs3.2.2] at hm8
+  exact ⟨fperm% hm8, intersect_b_ne (p := scrPtr) (m := m8) (fperm% hm8)⟩
 
 theorem intersect_choose_set_cand {rs : List Ty} {Γ : Env}
     (hArbSet : Γ.Has "arb_set" arbSetFullSpec)
@@ -1473,18 +1284,18 @@ theorem intersect_choose_set_cand {rs : List Ty} {Γ : Env}
   refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
   refine ⟨st11, vCand2, _, hwf11, by
     rw [hcandEq]
-    exact (q_arbUnaryPre_of_disj (by framecalc using hmC :
+    exact (q_arbUnaryPre_of_disj (fperm% hmC :
       (ArbSlot resPtr ⋆ ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ _) mC)).2,
     fun mF hmF => ?_⟩
   rw [hcandEq] at hmF
   have hR := q_arbUnaryRest_of_disj hneRC
-    (by framecalc using hmF : (ArbUnaryRest st11 resPtr (scrPtr + 320#64) vCand2 ⋆ _) mF)
+    (fperm% hmF : (ArbUnaryRest st11 resPtr (scrPtr + 320#64) vCand2 ⋆ _) mF)
   have hS := intersect_merge_320_40 (p := scrPtr) (m := mF) (by
     have s := q_arbAt_to_slot_sep
-      (by framecalc using hR : (ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ _) mF)
-    framecalc using s)
+      (fperm% hR : (ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ _) mF)
+    fperm s)
   exact hAfter mF ⟨st11, 360, vCand2, Or.inr rfl, hwf11, hExt311, h360Le,
-    fun _ => ⟨hSndC, hC2Fin, by framecalc using hS⟩, fun h => absurd h (by decide)⟩
+    fun _ => ⟨hSndC, hC2Fin, fperm% hS⟩, fun h => absurd h (by decide)⟩
 
 theorem intersect_choose_set_ball {rs : List Ty} {Γ : Env}
     (hArbSet : Γ.Has "arb_set" arbSetFullSpec)
@@ -1506,30 +1317,30 @@ theorem intersect_choose_set_ball {rs : List Ty} {Γ : Env}
   rcases hBest with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
     refine ⟨st11, .ball bp, _, hwf11,
-      (q_arbUnaryPre_of_disj (by framecalc using hmC :
+      (q_arbUnaryPre_of_disj (fperm% hmC :
         (ArbSlot resPtr ⋆ ArbAt st11 pPtr (.ball bp) ⋆ _) mC)).2,
       fun mF hmF => ?_⟩
     have hR := q_arbUnaryRest_of_disj hdisjRP
-      (by framecalc using hmF : (ArbUnaryRest st11 resPtr pPtr (.ball bp) ⋆ _) mF)
+      (fperm% hmF : (ArbUnaryRest st11 resPtr pPtr (.ball bp) ⋆ _) mF)
     have hS := intersect_merge_320_40 (p := scrPtr) (m := mF) (by
       have s := q_arbAt_to_slot_sep
-        (by framecalc using hR : (ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ _) mF)
-      framecalc using s)
+        (fperm% hR : (ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ _) mF)
+      fperm s)
     exact hAfter mF ⟨st11, 360, .ball bp, Or.inr rfl, hwf11, hExt311, h360Le,
-      fun _ => ⟨hSndB, rfl, by framecalc using hS⟩, fun h => absurd h (by decide)⟩
+      fun _ => ⟨hSndB, rfl, fperm% hS⟩, fun h => absurd h (by decide)⟩
   · refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
     refine ⟨st11, .ball bp, _, hwf11,
-      (q_arbUnaryPre_of_disj (by framecalc using hmC :
+      (q_arbUnaryPre_of_disj (fperm% hmC :
         (ArbSlot resPtr ⋆ ArbAt st11 pPtr (.ball bp) ⋆ _) mC)).2,
       fun mF hmF => ?_⟩
     have hR := q_arbUnaryRest_of_disj hdisjRP
-      (by framecalc using hmF : (ArbUnaryRest st11 resPtr pPtr (.ball bp) ⋆ _) mF)
+      (fperm% hmF : (ArbUnaryRest st11 resPtr pPtr (.ball bp) ⋆ _) mF)
     have hS := intersect_merge_320_40 (p := scrPtr) (m := mF) (by
       have s := q_arbAt_to_slot_sep
-        (by framecalc using hR : (ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ _) mF)
-      framecalc using s)
+        (fperm% hR : (ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ _) mF)
+      fperm s)
     exact hAfter mF ⟨st11, 360, .ball bp, Or.inr rfl, hwf11, hExt311, h360Le,
-      fun _ => ⟨hSndB, rfl, by framecalc using hS⟩, fun h => absurd h (by decide)⟩
+      fun _ => ⟨hSndB, rfl, fperm% hS⟩, fun h => absurd h (by decide)⟩
 
 theorem intersect_ret_arb_set {rs : List Ty} {Γ : Env}
     (hArbSet : Γ.Has "arb_set" arbSetFullSpec)
@@ -1545,12 +1356,12 @@ theorem intersect_ret_arb_set {rs : List Ty} {Γ : Env}
       (Arg.var resPtr, Arg.var srcPtr, ()) (fun _ => k)) m := by
   refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
   refine ⟨st, vsrc, _, hwf,
-    (q_arbUnaryPre_of_disj (by framecalc using hm :
+    (q_arbUnaryPre_of_disj (fperm% hm :
       (ArbSlot resPtr ⋆ ArbAt st srcPtr vsrc ⋆ _) m)).2,
     fun m1 hm1 => ?_⟩
   have h := q_arbUnaryRest_of_disj hdisj
-    (by framecalc using hm1 : (ArbUnaryRest st resPtr srcPtr vsrc ⋆ _) m1)
-  exact hAfter m1 (by framecalc using h)
+    (fperm% hm1 : (ArbUnaryRest st resPtr srcPtr vsrc ⋆ _) m1)
+  exact hAfter m1 (fperm% h)
 
 theorem intersect_fb_prep {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
     {stF : PoolState} {bx by_ : RatBall} {R : Mem 64 → Prop} {mF : Mem 64}
@@ -1561,13 +1372,13 @@ theorem intersect_fb_prep {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap
       loadVal mF i64 (yPtr + 24#64) = some rym ∧ loadVal mF i64 (yPtr + 24#64 + 8#64) = some rye ∧
       (some rxe ≠ none) := by
   obtain ⟨_, _, ⟨rfl, rfl⟩, hxF⟩ := q_arbAt_unpack
-    (by framecalc using hmF : (ArbAt stF xPtr (.ball bx) ⋆ _) mF)
+    (fperm% hmF : (ArbAt stF xPtr (.ball bx) ⋆ _) mF)
   obtain ⟨_, _, ⟨rfl, rfl⟩, hyF⟩ := q_arbAt_unpack
-    (by framecalc using hxF : (ArbAt stF yPtr (.ball by_) ⋆ _) mF)
+    (fperm% hxF : (ArbAt stF yPtr (.ball by_) ⋆ _) mF)
   obtain ⟨rxm, rxe, hwrx, _, hlx0, hlx1⟩ := magAt_load_pair
-    (by framecalc using hyF : (MagAt (xPtr + 24#64) (some bx.rad) ⋆ _) mF)
+    (fperm% hyF : (MagAt (xPtr + 24#64) (some bx.rad) ⋆ _) mF)
   obtain ⟨rym, rye, hwry, _, hly0, hly1⟩ := magAt_load_pair
-    (by framecalc using hyF : (MagAt (yPtr + 24#64) (some by_.rad) ⋆ _) mF)
+    (fperm% hyF : (MagAt (yPtr + 24#64) (some by_.rad) ⋆ _) mF)
   exact ⟨rxm, rxe, rym, rye, hwrx, hwry, hlx0, hlx1, hly0, hly1, by simp⟩
 
 theorem intersect_b4_to_cmp_prep {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCap : Nat}
@@ -1595,21 +1406,11 @@ theorem intersect_b4_to_cmp_prep {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} 
       region (scrPtr + 256#64) 104 ⋆ R) m12 := by
   have hExt59 := PoolState.Extends.trans hExt6 (PoolState.Extends.trans hExt7
     (PoolState.Extends.trans hExt8 hExt9))
-  have h12s0 := arfAt_to_slot_sepQ
-    (by framecalc using hm12 : (ArfAt st8 scrPtr (.finite bx.rad) ⋆ _) m12)
-  have h12s1 := arfAt_to_slot_sepQ
-    (by framecalc using h12s0 : (ArfAt st9 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m12)
-  have h12x := sep_mono (P' := ArfAt st9 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExt9 h)
-    (by framecalc using h12s1 : (ArfAt st8 xPtr (.finite bx.mid) ⋆ _) m12)
-  have h12a2 := sep_mono (P' := ArfAt st9 (scrPtr + 48#64) vLx)
-    (fun _ h => ArfAt.mono (PoolState.Extends.trans hExt7 (PoolState.Extends.trans hExt8 hExt9)) h)
-    (by framecalc using h12x : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m12)
-  have h12a3 := sep_mono (P' := ArfAt st9 (scrPtr + 72#64) vLy)
-    (fun _ h => ArfAt.mono (PoolState.Extends.trans hExt8 hExt9) h)
-    (by framecalc using h12a2 : (ArfAt st7 (scrPtr + 72#64) vLy ⋆ _) m12)
-  have h12a4 := sep_mono (P' := ArfAt st9 (scrPtr + 96#64) vHx) (fun _ h => ArfAt.mono hExt9 h)
-    (by framecalc using h12a3 : (ArfAt st8 (scrPtr + 96#64) vHx ⋆ _) m12)
-  exact ⟨hExt59, by framecalc using h12a4⟩
+  fsep_apply [arfAt_to_slot_sepQ (p := scrPtr), arfAt_to_slot_sepQ (p := scrPtr + 24#64)] at hm12
+  fsep_apply! [ArfAt.mono hExt9,
+    ArfAt.mono (PoolState.Extends.trans hExt7 (PoolState.Extends.trans hExt8 hExt9)),
+    ArfAt.mono (PoolState.Extends.trans hExt8 hExt9)] at hm12
+  exact ⟨hExt59, fperm% hm12⟩
 
 theorem intersect_c_finish_prep {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO : BitVec 64}
     {scrCap : Nat} {st3 stHi st10 st11 : PoolState} {bx by_ : RatBall}
@@ -1639,22 +1440,13 @@ theorem intersect_c_finish_prep {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hi
       ArfSlot (scrPtr + 320#64) ⋆ MagSlot (scrPtr + 320#64 + 24#64) ⋆ R) m16 := by
   have hExtHi11 := PoolState.Extends.trans hExt10 hExt11
   have hExt311 := PoolState.Extends.trans hExt3Hi hExtHi11
-  have hm16a := arfAt_to_slot_sepQ (by framecalc using hm16 : (ArfAt st11 loM vLo ⋆ _) m16)
-  have hm16b := arfAt_to_slot_sepQ (by framecalc using hm16a : (ArfAt st11 hiM vHi ⋆ _) m16)
-  have hm16c := intersect_merge_a05 (p := scrPtr) (m := m16) hLoSlots hHiSlots
-    (by framecalc using hm16b)
-  have hm16x := sep_mono (P' := ArfAt st11 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExtHi11 h)
-    (by framecalc using hm16c : (ArfAt stHi xPtr (.finite bx.mid) ⋆ _) m16)
-  have hm16y :=
-    sep_mono (P' := ArfAt st11 yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExtHi11 h)
-    (by framecalc using hm16x : (ArfAt stHi yPtr (.finite by_.mid) ⋆ _) m16)
-  have hm16s := sep_mono (P' := ArfAt st11 (scrPtr + 144#64) vSum)
-    (fun _ h => ArfAt.mono hExt11 h)
-    (by framecalc using hm16y : (ArfAt st10 (scrPtr + 144#64) vSum ⋆ _) m16)
-  have hcandU := q_arbSlot_unpack (by framecalc using hm16s : (ArbSlot (scrPtr + 320#64) ⋆ _) m16)
-  have hneCA6 := arf_ne_slot_arf (by framecalc using hcandU :
+  fsep_apply [arfAt_to_slot_sepQ (p := loM), arfAt_to_slot_sepQ (p := hiM),
+    intersect_merge_a05 (p := scrPtr) hLoSlots hHiSlots] at hm16
+  fsep_apply! [ArfAt.mono hExtHi11, ArfAt.mono hExt11] at hm16
+  have hcandU := q_arbSlot_unpack (fperm% hm16 : (ArbSlot (scrPtr + 320#64) ⋆ _) m16)
+  have hneCA6 := arf_ne_slot_arf (fperm% hcandU :
     (ArfSlot (scrPtr + 320#64) ⋆ ArfAt st11 (scrPtr + 144#64) vSum ⋆ _) m16)
-  exact ⟨hExt311, hneCA6, by framecalc using hcandU⟩
+  exact ⟨hExt311, hneCA6, fperm% hcandU⟩
 
 theorem intersect_mag_max_wp {rs : List Ty} {Γ : Env}
     (hMagMax : Γ.Has "mag_max" magMaxSpec)
@@ -1666,14 +1458,14 @@ theorem intersect_mag_max_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := []) "mag_max"
       (Arg.var dst, Arg.var a, Arg.var b, ()) (fun _ => k)) m := by
   obtain ⟨am, ae, hwa, hva, ha0, ha1⟩ :=
-    magAt_load_pair (by framecalc using hm : (MagAt a va ⋆ _) m)
+    magAt_load_pair (fperm% hm : (MagAt a va ⋆ _) m)
   obtain ⟨bm, be, hwb, hvb, hb0, hb1⟩ :=
-    magAt_load_pair (by framecalc using hm : (MagAt b vb ⋆ _) m)
+    magAt_load_pair (fperm% hm : (MagAt b vb ⋆ _) m)
   refine wp_call_spec hMagMax ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, bm, be, _, ha0, ha1, hb0, hb1, hwa, hwb,
-    by framecalc using hm, fun res m' h1 h2 _ hm' => ?_⟩
+    fperm% hm, fun res m' h1 h2 _ hm' => ?_⟩
   rw [hva] at h1; rw [hvb] at h2
-  exact hCont res m' h1 h2 (by framecalc using hm')
+  exact hCont res m' h1 h2 (fperm% hm')
 
 theorem intersect_mag_add_self_wp {rs : List Ty} {Γ : Env}
     (hMagAdd : Γ.Has "mag_add" magAddSpec)
@@ -1685,14 +1477,14 @@ theorem intersect_mag_add_self_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := []) "mag_add"
       (Arg.var dst, Arg.var dst, Arg.var b, ()) (fun _ => k)) m := by
   obtain ⟨am, ae, hwa, hva, ha0, ha1⟩ :=
-    magAt_load_pair (by framecalc using hm : (MagAt dst va ⋆ _) m)
+    magAt_load_pair (fperm% hm : (MagAt dst va ⋆ _) m)
   obtain ⟨bm, be, hwb, hvb, hb0, hb1⟩ :=
-    magAt_load_pair (by framecalc using hm : (MagAt b vb ⋆ _) m)
+    magAt_load_pair (fperm% hm : (MagAt b vb ⋆ _) m)
   refine wp_call_spec hMagAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, bm, be, _, ha0, ha1, hb0, hb1, hwa, hwb,
-    magAt_to_slot_sepQ (by framecalc using hm : (MagAt dst va ⋆ _) m), fun res m' h1 hm' => ?_⟩
+    magAt_to_slot_sepQ (fperm% hm : (MagAt dst va ⋆ _) m), fun res m' h1 hm' => ?_⟩
   rw [hva, hvb] at h1
-  exact hCont res m' h1 (by framecalc using hm')
+  exact hCont res m' h1 (fperm% hm')
 
 theorem intersect_mag_add_dst_wp {rs : List Ty} {Γ : Env}
     (hMagAdd : Γ.Has "mag_add" magAddSpec)
@@ -1704,14 +1496,14 @@ theorem intersect_mag_add_dst_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := []) "mag_add"
       (Arg.var dst, Arg.var a, Arg.var b, ()) (fun _ => k)) m := by
   obtain ⟨am, ae, hwa, hva, ha0, ha1⟩ :=
-    magAt_load_pair (by framecalc using hm : (MagAt a va ⋆ _) m)
+    magAt_load_pair (fperm% hm : (MagAt a va ⋆ _) m)
   obtain ⟨bm, be, hwb, hvb, hb0, hb1⟩ :=
-    magAt_load_pair (by framecalc using hm : (MagAt b vb ⋆ _) m)
+    magAt_load_pair (fperm% hm : (MagAt b vb ⋆ _) m)
   refine wp_call_spec hMagAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, bm, be, _, ha0, ha1, hb0, hb1, hwa, hwb,
-    by framecalc using hm, fun res m' h1 hm' => ?_⟩
+    fperm% hm, fun res m' h1 hm' => ?_⟩
   rw [hva, hvb] at h1
-  exact hCont res m' h1 (by framecalc using hm')
+  exact hCont res m' h1 (fperm% hm')
 
 theorem intersect_mag_mul2_wp {rs : List Ty} {Γ : Env}
     (hMagMul2 : Γ.Has "mag_mul_2exp_si" magMul2ExpSiSpec)
@@ -1723,12 +1515,12 @@ theorem intersect_mag_mul2_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := []) "mag_mul_2exp_si"
       (Arg.var dst, Arg.var dst, Arg.imm e, ()) (fun _ => k)) m := by
   obtain ⟨am, ae, hwa, hva, ha0, ha1⟩ :=
-    magAt_load_pair (by framecalc using hm : (MagAt dst va ⋆ _) m)
+    magAt_load_pair (fperm% hm : (MagAt dst va ⋆ _) m)
   refine wp_call_spec hMagMul2 ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, _, ha0, ha1, hwa,
-    magAt_to_slot_sepQ (by framecalc using hm : (MagAt dst va ⋆ _) m), fun res m' h1 hm' => ?_⟩
+    magAt_to_slot_sepQ (fperm% hm : (MagAt dst va ⋆ _) m), fun res m' h1 hm' => ?_⟩
   rw [hva] at h1
-  exact hCont res m' h1 (by framecalc using hm')
+  exact hCont res m' h1 (fperm% hm')
 
 theorem intersect_arf_sub_wp {rs : List Ty} {Γ : Env}
     (hArfSub : Γ.Has "arf_sub_err" arfSubErrOomSpec)
@@ -1753,15 +1545,15 @@ theorem intersect_arf_sub_wp {rs : List Ty} {Γ : Env}
       (Arg.var ctx, Arg.var dst, Arg.var magDst, Arg.var a, Arg.var b, wpArg, ()) k) m := by
   refine wp_call_spec hArfSub ?_; dsimp only [vals, Arg.val]
   refine ⟨pool, scrPtr, st, scrCap, va, vb, _, hwf,
-    by unfold ArfBinPre; simp only [hne.1, hne.2.1, hne.2.2, ↓reduceIte]; framecalc using hm,
+    by unfold ArfBinPre; simp only [hne.1, hne.2.1, hne.2.2, ↓reduceIte]; fperm hm,
     fun rc st' vRes eRes m' h01 hwf' hExt' => ⟨fun h1 hDif hm' => ?_, fun h0 hm' => ?_⟩⟩
   · subst h1; unfold ArfBinRest at hm'; simp only [hne.1, hne.2.1, hne.2.2, ↓reduceIte] at hm'
     exact hCont 1#64 st' vRes eRes m' hwf' hExt'
-      (fun _ => ⟨hDif qa qb hqa hqb trivial, by framecalc using hm'⟩)
+      (fun _ => ⟨hDif qa qb hqa hqb trivial, fperm% hm'⟩)
       (fun h => absurd h (by decide))
   · subst h0; unfold ArfBinRest at hm'; simp only [hne.1, hne.2.1, hne.2.2, ↓reduceIte] at hm'
     exact hCont 0#64 st' vRes eRes m' hwf' hExt'
-      (fun h => absurd rfl h) (fun _ => by framecalc using hm')
+      (fun h => absurd rfl h) (fun _ => fperm% hm')
 
 theorem intersect_arf_add_wp {rs : List Ty} {Γ : Env}
     (hArfAdd : Γ.Has "arf_add_err" arfAddErrOomSpec)
@@ -1786,24 +1578,24 @@ theorem intersect_arf_add_wp {rs : List Ty} {Γ : Env}
       (Arg.var ctx, Arg.var dst, Arg.var magDst, Arg.var a, Arg.var b, wpArg, ()) k) m := by
   refine wp_call_spec hArfAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨pool, scrPtr, st, scrCap, va, vb, _, hwf,
-    by unfold ArfBinPre; simp only [hne.1, hne.2.1, hne.2.2, ↓reduceIte]; framecalc using hm,
+    by unfold ArfBinPre; simp only [hne.1, hne.2.1, hne.2.2, ↓reduceIte]; fperm hm,
     fun rc st' vRes eRes m' h01 hwf' hExt' => ⟨fun h1 hSum hm' => ?_, fun h0 hm' => ?_⟩⟩
   · subst h1; unfold ArfBinRest at hm'; simp only [hne.1, hne.2.1, hne.2.2, ↓reduceIte] at hm'
     exact hCont 1#64 st' vRes eRes m' hwf' hExt'
-      (fun _ => ⟨hSum qa qb hqa hqb trivial, by framecalc using hm'⟩)
+      (fun _ => ⟨hSum qa qb hqa hqb trivial, fperm% hm'⟩)
       (fun h => absurd h (by decide))
   · subst h0; unfold ArfBinRest at hm'; simp only [hne.1, hne.2.1, hne.2.2, ↓reduceIte] at hm'
     exact hCont 0#64 st' vRes eRes m' hwf' hExt'
-      (fun h => absurd rfl h) (fun _ => by framecalc using hm')
+      (fun h => absurd rfl h) (fun _ => fperm% hm')
 
 theorem intersect_choose_ne {st : PoolState} {resPtr scrPtr : BitVec 64} {vCand2 : ArbVal}
     {R : Mem 64 → Prop} {mC : Mem 64}
     (hmC : (ArbSlot resPtr ⋆ ArbAt st (scrPtr + 320#64) vCand2 ⋆ R) mC) :
     resPtr ≠ scrPtr + 320#64 := by
   have h :=
-    q_arbAt_to_slot_sep (by framecalc using hmC : (ArbAt st (scrPtr + 320#64) vCand2 ⋆ _) mC)
-  have h' := q_arbSlot_unpack (by framecalc using h : (ArbSlot (scrPtr + 320#64) ⋆ _) mC)
-  exact arf_ne_arbSlot_arfSlot (by framecalc using h' :
+    q_arbAt_to_slot_sep (fperm% hmC : (ArbAt st (scrPtr + 320#64) vCand2 ⋆ _) mC)
+  have h' := q_arbSlot_unpack (fperm% h : (ArbSlot (scrPtr + 320#64) ⋆ _) mC)
+  exact arf_ne_arbSlot_arfSlot (fperm% h' :
     (ArbSlot resPtr ⋆ ArfSlot (scrPtr + 320#64) ⋆ _) mC)
 
 theorem intersect_choose_best_cmp_wp {rs : List Ty} {Γ : Env}
@@ -1817,13 +1609,13 @@ theorem intersect_choose_best_cmp_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i64]) "mag_cmp"
       (Arg.var rxPtr, Arg.var ryPtr, ()) k) mC := by
   obtain ⟨_, _, ⟨rfl, rfl⟩, hxC⟩ := q_arbAt_unpack
-    (by framecalc using hmC : (ArbAt st xPtr (.ball bx) ⋆ _) mC)
+    (fperm% hmC : (ArbAt st xPtr (.ball bx) ⋆ _) mC)
   obtain ⟨_, _, ⟨rfl, rfl⟩, hyC⟩ := q_arbAt_unpack
-    (by framecalc using hxC : (ArbAt st yPtr (.ball by_) ⋆ _) mC)
+    (fperm% hxC : (ArbAt st yPtr (.ball by_) ⋆ _) mC)
   obtain ⟨rxm, rxe, hwrx, _, hlx0, hlx1⟩ := magAt_load_pair
-    (by framecalc using hyC : (MagAt (xPtr + 24#64) (some bx.rad) ⋆ _) mC)
+    (fperm% hyC : (MagAt (xPtr + 24#64) (some bx.rad) ⋆ _) mC)
   obtain ⟨rym, rye, hwry, _, hly0, hly1⟩ := magAt_load_pair
-    (by framecalc using hyC : (MagAt (yPtr + 24#64) (some by_.rad) ⋆ _) mC)
+    (fperm% hyC : (MagAt (yPtr + 24#64) (some by_.rad) ⋆ _) mC)
   refine wp_call_spec hMagCmp ?_; dsimp only [vals, Arg.val]
   exact ⟨rxm, rxe, rym, rye, by rw [hrx]; exact hlx0, by rw [hrx]; exact hlx1,
     by rw [hry]; exact hly0, by rw [hry]; exact hly1, hwrx, hwry, hCont _⟩
@@ -1838,7 +1630,7 @@ theorem intersect_choose_cand_cmp_wp {rs : List Ty} {Γ : Env}
     (hCont : wp Γ Q X (k (if vCand2.isFinite = true then 1#64 else 0#64, ())) mC) :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "arb_is_finite" (Arg.var cand, ()) k) mC := by
   refine wp_call_spec hArbFin ?_; dsimp only [vals, Arg.val]
-  exact ⟨st11, vCand2, hwf11, q_arbReads_of_arbAt (by rw [hcandEq]; framecalc using hmC), hCont⟩
+  exact ⟨st11, vCand2, hwf11, q_arbReads_of_arbAt (by rw [hcandEq]; fperm hmC), hCont⟩
 
 theorem intersect_cand_cmp_rad_wp {rs : List Ty} {Γ : Env}
     (hMagCmp : Γ.Has "mag_cmp" magCmpSpec)
@@ -1853,10 +1645,10 @@ theorem intersect_cand_cmp_rad_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i64]) "mag_cmp"
       (Arg.var cRad, Arg.var bRad, ()) k) mC := by
   obtain ⟨_, rvC, _, hCU⟩ := q_arbAt_unpack
-    (by framecalc using hmC : (ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ _) mC)
+    (fperm% hmC : (ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ _) mC)
   obtain ⟨cm, ce, hwc, _, hlc0, hlc1⟩ := magAt_load_pair
-    (by framecalc using hCU : (MagAt (scrPtr + 320#64 + 24#64) rvC ⋆ _) mC)
-  obtain ⟨bm, be, hwb, hlb0, hlb1⟩ := intersect_best_mag (m := mC) hBestXY (by framecalc using hmC)
+    (fperm% hCU : (MagAt (scrPtr + 320#64 + 24#64) rvC ⋆ _) mC)
+  obtain ⟨bm, be, hwb, hlb0, hlb1⟩ := intersect_best_mag (m := mC) hBestXY (fperm% hmC)
   refine wp_call_spec hMagCmp ?_; dsimp only [vals, Arg.val]
   exact ⟨cm, ce, bm, be, by rw [hcRad, hcandEq]; exact hlc0, by rw [hcRad, hcandEq]; exact hlc1,
     by rw [hbRad]; exact hlb0, by rw [hbRad]; exact hlb1, hwc, hwb, hCont _⟩
@@ -1886,24 +1678,24 @@ theorem intersect_cand_mul2_wp {rs : List Ty} {Γ : Env}
     cases vSum with
     | finite _ => exact ⟨rfl, rfl⟩
     | posInf | negInf | nan => exact Or.inl (fun _ h => by cases h)
-  have hm18p := q_arbAt_pack (m := m18) (v := vCand0) hrelC0 (by framecalc using hm18)
+  have hm18p := q_arbAt_pack (m := m18) (v := vCand0) hrelC0 (fperm% hm18)
   refine wp_call_spec hArbMul2 ?_; dsimp only [vals, Arg.val]
   refine ⟨st11, vCand0, _, hwf11,
-    by rw [hcandEq]; unfold ArbUnaryPre; simp only [↓reduceIte]; framecalc using hm18p,
+    by rw [hcandEq]; unfold ArbUnaryPre; simp only [↓reduceIte]; fperm hm18p,
     fun vCand1 m19 _ hMulFin hMulMid hm19 => ?_⟩
   unfold ArbUnaryRest at hm19; simp only [↓reduceIte] at hm19; rw [hcandEq] at hm19
   exact hCont vCand1 m19 hMulFin (fun bx0 hb bc1 hbc => hMulMid bx0 bc1 hb hbc)
-    (by framecalc using hm19)
+    (fperm% hm19)
 
 theorem intersect_phase_b_mono2 {st st' : PoolState} {p1 p2 : BitVec 64} {v1 v2 : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hExt : st.Extends st')
     (hm : (ArfAt st p1 v1 ⋆ ArfAt st p2 v2 ⋆ R) m) :
     (ArfAt st' p1 v1 ⋆ ArfAt st' p2 v2 ⋆ R) m := by
   have ha := sep_mono (P' := ArfAt st' p1 v1) (fun _ h => ArfAt.mono hExt h)
-    (by framecalc using hm : (ArfAt st p1 v1 ⋆ _) m)
+    (fperm% hm : (ArfAt st p1 v1 ⋆ _) m)
   have hb := sep_mono (P' := ArfAt st' p2 v2) (fun _ h => ArfAt.mono hExt h)
-    (by framecalc using ha : (ArfAt st p2 v2 ⋆ _) m)
-  framecalc using hb
+    (fperm% ha : (ArfAt st p2 v2 ⋆ _) m)
+  fperm hb
 
 theorem intersect_oom_cand_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} (cand : BitVec 64)
     {scrCap u1 : Nat} {st3 : PoolState} {bx by_ : RatBall} {R R' : Mem 64 → Prop} {m6 : Mem 64}
@@ -1943,13 +1735,13 @@ theorem intersect_oom_cand_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} (
   · have hm6' := sep_mono (P' := region scrPtr u1 ⋆ BiPool.At pool st3 ⋆ ArbSlot resPtr ⋆
       ArbAt st3 xPtr (.ball bx) ⋆ ArbAt st3 yPtr (.ball by_) ⋆ R) hR'
       ((congrFun (sep_comm _ R') m6).mp hm6)
-    exact hFail u1 m6 hu1 (by unfold AcbCtxPtrs; framecalc using hm6')
+    exact hFail u1 m6 hu1 (by unfold AcbCtxPtrs; fperm hm6')
   · rw [h40Al] at h40Le hm6
     have hm6' := sep_mono (P' := region scrPtr u1 ⋆ BiPool.At pool st3 ⋆ ArbSlot resPtr ⋆
       ArbAt st3 xPtr (.ball bx) ⋆ ArbAt st3 yPtr (.ball by_) ⋆ R) hR'
       ((congrFun (sep_comm _ R') m6).mp hm6)
     exact intersect_oom_step (u1 := u1) (u2 := 40) hcap58 hscrPos hscrFit hwf3
-      (by omega) rfl hFail (by unfold AcbCtxPtrs; framecalc using hm6')
+      (by omega) rfl hFail (by unfold AcbCtxPtrs; fperm hm6')
 
 theorem intersect_oom_cand0_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} (cand : BitVec 64)
     {scrCap : Nat} {st3 : PoolState} {bx by_ : RatBall} {R R' : Mem 64 → Prop} {m6 : Mem 64}
@@ -1991,12 +1783,12 @@ theorem intersect_oom_cand0_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} 
     exact hFail 0 m6 (Nat.zero_le _) (by
       unfold AcbCtxPtrs
       rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, Nat.sub_zero, region_zero]
-      framecalc using hm6')
+      fperm hm6')
   · rw [h40Al] at h40Le hm6
     have hm6' := sep_mono (P' := BiPool.At pool st3 ⋆ ArbSlot resPtr ⋆
       ArbAt st3 xPtr (.ball bx) ⋆ ArbAt st3 yPtr (.ball by_) ⋆ R) hR'
       ((congrFun (sep_comm _ R') m6).mp hm6)
-    exact hFail 40 m6 h40Le (by unfold AcbCtxPtrs; framecalc using hm6')
+    exact hFail 40 m6 h40Le (by unfold AcbCtxPtrs; fperm hm6')
 
 theorem intersect_arb_con_wp {rs : List Ty} {Γ : Env}
     (hArbCon : Γ.Has "qqbar_arb_contains" qqbarArbContainsSpec)
@@ -2011,13 +1803,13 @@ theorem intersect_arb_con_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "qqbar_arb_contains"
       (Arg.var ctx, Arg.var xPtr, Arg.var yPtr, ()) k) m := by
   have hc := q_arbCmpPair_of_disj
-    (by framecalc using hm : (ArbAt st xPtr vx ⋆ ArbAt st yPtr vy ⋆ _) m)
+    (fperm% hm : (ArbAt st xPtr vx ⋆ ArbAt st yPtr vy ⋆ _) m)
   refine wp_call_spec hArbCon ?_; dsimp only [vals, Arg.val]
-  refine ⟨pool, scrPtr, scrCap, st, vx, vy, _, hwf, by framecalc using hc,
+  refine ⟨pool, scrPtr, scrCap, st, vx, vy, _, hwf, fperm% hc,
     fun rc st' m' _ hwf' hExt' _ hm' => ?_⟩
   have hmd := q_arbCmpPair_to_disj hne
-    (by framecalc using hm' : (ArbCmpPair st' xPtr yPtr vx vy ⋆ _) m')
-  exact hCont rc st' m' hwf' hExt' (by framecalc using hmd)
+    (fperm% hm' : (ArbCmpPair st' xPtr yPtr vx vy ⋆ _) m')
+  exact hCont rc st' m' hwf' hExt' (fperm% hmd)
 
 theorem intersect_arb_ovl_wp {rs : List Ty} {Γ : Env}
     (hArbOvl : Γ.Has "arb_overlaps" arbOverlapsFullSpec)
@@ -2032,13 +1824,13 @@ theorem intersect_arb_ovl_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "arb_overlaps"
       (Arg.var ctx, Arg.var xPtr, Arg.var yPtr, ()) k) m := by
   have hc := q_arbCmpPair_of_disj
-    (by framecalc using hm : (ArbAt st xPtr vx ⋆ ArbAt st yPtr vy ⋆ _) m)
+    (fperm% hm : (ArbAt st xPtr vx ⋆ ArbAt st yPtr vy ⋆ _) m)
   refine wp_call_spec hArbOvl ?_; dsimp only [vals, Arg.val]
-  refine ⟨pool, scrPtr, st, scrCap, vx, vy, _, hwf, by framecalc using hc,
+  refine ⟨pool, scrPtr, st, scrCap, vx, vy, _, hwf, fperm% hc,
     fun rc st' m' _ hwf' hExt' _ hm' => ?_⟩
   have hmd := q_arbCmpPair_to_disj hne
-    (by framecalc using hm' : (ArbCmpPair st' xPtr yPtr vx vy ⋆ _) m')
-  exact hCont rc st' m' hwf' hExt' (by framecalc using hmd)
+    (fperm% hm' : (ArbCmpPair st' xPtr yPtr vx vy ⋆ _) m')
+  exact hCont rc st' m' hwf' hExt' (fperm% hmd)
 
 theorem intersect_arf_set_mag_wp {rs : List Ty} {Γ : Env}
     (hArfSetMag : Γ.Has "qqbar_arf_set_mag" qqbarArfSetMagSpec)
@@ -2053,14 +1845,14 @@ theorem intersect_arf_set_mag_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "qqbar_arf_set_mag"
       (Arg.var pool, Arg.var dst, Arg.var src, ()) k) m := by
   refine wp_call_spec hArfSetMag ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, some rad, _, hwf, by framecalc using hm,
+  refine ⟨st, some rad, _, hwf, fperm% hm,
     fun rc st' m' _ hwf' hExt' => ⟨fun h1 r hr hm' => ?_, fun h0 hm' => ?_⟩⟩
   · subst h1; cases hr
-    exact hCont 1#64 st' m' hwf' hExt' (fun _ => by framecalc using hm')
+    exact hCont 1#64 st' m' hwf' hExt' (fun _ => fperm% hm')
       (fun h => absurd h (by decide))
   · subst h0
     exact hCont 0#64 st' m' hwf' hExt' (fun h => absurd rfl h)
-      (fun _ => by framecalc using hm')
+      (fun _ => fperm% hm')
 
 theorem intersect_al_consts :
     ((((if (8 * 24 : BitVec 64).toNat = 0 then 8 else (8 * 24 : BitVec 64).toNat) + 7) / 8) * 8 =
@@ -2076,12 +1868,12 @@ theorem intersect_init_unpack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {sc
       ArbAt st xPtr vx ⋆ ArbAt st yPtr vy ⋆ R) m) :
     (resPtr ≠ xPtr) ∧ (resPtr ≠ yPtr) ∧ (xPtr ≠ yPtr) := by
   have h1 :=
-    (q_arbUnaryPre_of_disj (by framecalc using hm : (ArbSlot resPtr ⋆ ArbAt st xPtr vx ⋆ _) m)).1
+    (q_arbUnaryPre_of_disj (fperm% hm : (ArbSlot resPtr ⋆ ArbAt st xPtr vx ⋆ _) m)).1
   have h2 :=
-    (q_arbUnaryPre_of_disj (by framecalc using hm : (ArbSlot resPtr ⋆ ArbAt st yPtr vy ⋆ _) m)).1
-  obtain ⟨_, _, _, ha⟩ := q_arbAt_unpack (by framecalc using hm : (ArbAt st xPtr vx ⋆ _) m)
-  obtain ⟨_, _, _, hb⟩ := q_arbAt_unpack (by framecalc using ha : (ArbAt st yPtr vy ⋆ _) m)
-  exact ⟨h1, h2, arf_ne_arf_arf (by framecalc using hb : (ArfAt st xPtr _ ⋆ ArfAt st yPtr _ ⋆ _) m)⟩
+    (q_arbUnaryPre_of_disj (fperm% hm : (ArbSlot resPtr ⋆ ArbAt st yPtr vy ⋆ _) m)).1
+  obtain ⟨_, _, _, ha⟩ := q_arbAt_unpack (fperm% hm : (ArbAt st xPtr vx ⋆ _) m)
+  obtain ⟨_, _, _, hb⟩ := q_arbAt_unpack (fperm% ha : (ArbAt st yPtr vy ⋆ _) m)
+  exact ⟨h1, h2, arf_ne_arf_arf (fperm% hb : (ArfAt st xPtr _ ⋆ ArfAt st yPtr _ ⋆ _) m)⟩
 
 theorem intersect_m14_collapse {p : BitVec 64} {eLx eLy eHx eHy : Option Rat}
     {R : Mem 64 → Prop} {m14 : Mem 64}
@@ -2089,11 +1881,11 @@ theorem intersect_m14_collapse {p : BitVec 64} {eLx eLy eHx eHy : Option Rat}
       MagAt (p + 224#64) eHx ⋆ MagAt (p + 240#64) eHy ⋆ R) m14) :
     (MagSlot (p + 192#64) ⋆ MagSlot (p + 208#64) ⋆ MagSlot (p + 224#64) ⋆
       MagSlot (p + 240#64) ⋆ R) m14 := by
-  have s := magAt_to_slot_sepQ (by framecalc using hm14 : (MagAt (p + 192#64) eLx ⋆ _) m14)
-  have s := magAt_to_slot_sepQ (by framecalc using s : (MagAt (p + 208#64) eLy ⋆ _) m14)
-  have s := magAt_to_slot_sepQ (by framecalc using s : (MagAt (p + 224#64) eHx ⋆ _) m14)
-  have s := magAt_to_slot_sepQ (by framecalc using s : (MagAt (p + 240#64) eHy ⋆ _) m14)
-  framecalc using s
+  have s := magAt_to_slot_sepQ (fperm% hm14 : (MagAt (p + 192#64) eLx ⋆ _) m14)
+  have s := magAt_to_slot_sepQ (fperm% s : (MagAt (p + 208#64) eLy ⋆ _) m14)
+  have s := magAt_to_slot_sepQ (fperm% s : (MagAt (p + 224#64) eHx ⋆ _) m14)
+  have s := magAt_to_slot_sepQ (fperm% s : (MagAt (p + 240#64) eHy ⋆ _) m14)
+  fperm s
 
 theorem intersect_cand_arf_set_wp {rs : List Ty} {Γ : Env}
     (hArfSet : Γ.Has "arf_set" arfSetAliasSpec)
@@ -2109,10 +1901,10 @@ theorem intersect_cand_arf_set_wp {rs : List Ty} {Γ : Env}
       (Arg.var cand, Arg.var a6, ()) (fun _ => k)) m16 := by
   refine wp_call_spec hArfSet ?_; dsimp only [vals, Arg.val]
   refine ⟨st11, vSum, _, hwf11,
-    by rw [hcandEq, ha6]; unfold ArfUnaryPre; simp only [hneCA6, ↓reduceIte]; framecalc using hm16,
+    by rw [hcandEq, ha6]; unfold ArfUnaryPre; simp only [hneCA6, ↓reduceIte]; fperm hm16,
     fun m17 hm17 => ?_⟩
   unfold ArfUnaryRest at hm17; rw [hcandEq, ha6] at hm17; simp only [hneCA6, ↓reduceIte] at hm17
-  exact hCont m17 (by framecalc using hm17)
+  exact hCont m17 (fperm% hm17)
 
 theorem intersect_arf_get_mag_wp {rs : List Ty} {Γ : Env}
     (hArfGetMag : Γ.Has "arf_get_mag" arfGetMagReadsSpec)
@@ -2131,26 +1923,26 @@ theorem intersect_arf_get_mag_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := []) "arf_get_mag"
       (Arg.var pool, Arg.var mw, Arg.var a7, ()) (fun _ => k)) m19 := by
   refine wp_call_spec hArfGetMag ?_; dsimp only [vals, Arg.val]
-  refine ⟨st11, vDif, _, hwf11, arfReads_of_arfAt (by rw [ha7]; framecalc using hm19),
+  refine ⟨st11, vDif, _, hwf11, arfReads_of_arfAt (by rw [ha7]; fperm hm19),
     by obtain ⟨_, _, _, ha⟩ := arbCtxPtrs_to_acbCtx
-         (by framecalc using hm19 : (ArbCtxPtrs ctx pool st11 _ _ ⋆ _) m19)
-       unfold AcbCtxPtrs at ha; rw [hmwEq]; framecalc using ha,
+         (fperm% hm19 : (ArbCtxPtrs ctx pool st11 _ _ ⋆ _) m19)
+       unfold AcbCtxPtrs at ha; rw [hmwEq]; fperm ha,
     fun v0 m20 hv0 _ hm20 => ?_⟩
   rw [hmwEq] at hm20
   have hctx := acbCtxPtrs_to_arbCtx (m := m20) hs3.1 hs3.2.1 hs3.2.2
-    (by unfold AcbCtxPtrs; framecalc using hm20 :
+    (by unfold AcbCtxPtrs; fperm hm20 :
       (AcbCtxPtrs ctx pool st11 (scrPtr + 360#64) (scrCap - 360) ⋆ _) m20)
-  exact hCont v0 m20 hv0 (by framecalc using hctx)
+  exact hCont v0 m20 hv0 (fperm% hctx)
 
 theorem intersect_cand_unpack_rad {scrPtr : BitVec 64} {st11 : PoolState} {bc1 : RatBall}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (ArbAt st11 (scrPtr + 320#64) (.ball bc1) ⋆ R) m) :
     (ArfAt st11 (scrPtr + 320#64) (.finite bc1.mid) ⋆ MagSlot (scrPtr + 320#64 + 24#64) ⋆ R) m := by
   obtain ⟨_, _, ⟨rfl, rfl⟩, hU⟩ :=
-    q_arbAt_unpack (by framecalc using hm : (ArbAt st11 (scrPtr + 320#64) (.ball bc1) ⋆ _) m)
+    q_arbAt_unpack (fperm% hm : (ArbAt st11 (scrPtr + 320#64) (.ball bc1) ⋆ _) m)
   have hS := magAt_to_slot_sepQ
-    (by framecalc using hU : (MagAt (scrPtr + 320#64 + 24#64) (some bc1.rad) ⋆ _) m)
-  framecalc using hS
+    (fperm% hU : (MagAt (scrPtr + 320#64 + 24#64) (some bc1.rad) ⋆ _) m)
+  fperm hS
 
 end
 
