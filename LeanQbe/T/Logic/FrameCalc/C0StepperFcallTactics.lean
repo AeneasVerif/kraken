@@ -13,6 +13,7 @@ public meta import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 public meta import LeanQbe.T.Logic.FrameCalc.C0StepperRoTactics
 public meta import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
+meta import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
 
 /-!
 # `framecalc` Callee Auto-Framing & `fcall` Tactics (`C0StepperFcallTactics`)
@@ -49,9 +50,23 @@ private def resolveCalleeHyp (Γ f : Expr) : MetaM Expr := do
     let names := MessageData.joinSep (cands.toList.map (m!"{·.1}")) ", "
     throwError "fcall: multiple callee hypotheses for {f} ({names}); pass one with `fcall h`"
 
+/-- Expand temporary `let _fcQ := contLam` inside a continuation goal and clear `_fcQ` so users
+see the original `wp` continuation without duplicating `contLam` across `Exists`/`And` intros. -/
+private def unfoldFcallQ (cg : MVarId) (qFv : FVarId) (contLam : Expr) : MetaM MVarId := do
+  let qVar := Expr.fvar qFv
+  let cg1 ← cg.withContext do
+    let ty0 ← instantiateMVars (← cg.getType)
+    let ty1 := (ty0.replace fun e => if e == qVar then some contLam else none).headBeta
+    let ty2 ← Meta.transform ty1 (pre := fun e => do
+      if e.isApp && e.getAppFn.isLambda then
+        return .visit e.headBeta
+      return .continue)
+    if ty2 != ty0 then cg.replaceTargetDefEq ty2 else pure cg
+  cg1.tryClear qFv
+
 private def stepCallSite (g : MVarId) (args : Array Expr) (callExpr : Expr)
     (hSpec : Expr) (roPsi? : Option (Expr × Option Expr) := none) :
-    Sym.SymM (MVarId × List MVarId × Expr) := g.withContext do
+    Sym.SymM (MVarId × List MVarId × Expr × FVarId × Expr) := do
   let (Γ, rs, Q, X, m) := match roPsi? with
     | none => (args[0]!, args[1]!, args[2]!, args[3]!, args[5]!)
     | some (_, none) => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
@@ -62,43 +77,46 @@ private def stepCallSite (g : MVarId) (args : Array Expr) (callExpr : Expr)
   let cargs := callExpr.getArg! 6
   let k := callExpr.getArg! 7
   let hint := callExpr.getArg! 8
-  let valsRaw := mkApp2 (mkConst ``LeanQbe.T.vals) as cargs
-  let vs ← normC0Term valsRaw
-  let hvs ← mkExpectedTypeHint (← mkEqRefl vs) (← mkEq valsRaw vs)
-  let contLam ← withLocalDeclD `r (mkApp3 (mkConst ``LeanQbe.T.Tup)
-      (mkConst ``LeanQbe.T.Ty) (mkConst ``LeanQbe.T.Val) bs) fun r => do
-    let mTy ← inferType m
-    withLocalDeclD `m' mTy fun m' => do
-      let body := match roPsi? with
-        | none => mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k r).headBeta m'
-        | some (ro, none) =>
-          mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k r).headBeta, m']
-        | some (ro, some Ψ) =>
-          mkAppN (mkConst ``LeanQbe.T.wpRoInd) #[ro, Γ, Ψ, rs, Q, X, (mkApp k r).headBeta, m']
-      mkLambdaFVars #[r, m'] body
-  let mv ← mkFreshExprSyntheticOpaqueMVar (mkAppN Γ #[f, as, bs, vs, m, contLam, X])
-  let (pf, headC) ← match roPsi? with
-    | none =>
-      pure (← mkAppOptM ``FC.Head.head_wp_call
-        #[some Γ, some rs, some Q, some X, some m, some as, some bs, some hint, some f,
-          some cargs, some vs, some k, some hvs, some mv],
-        mkConst ``LeanQbe.T.wp)
-    | some (ro, none) =>
-      pure (← mkAppOptM `FC.Head.head_wpRo_call
-        #[some ro, some Γ, some rs, some Q, some X, some m, some as, some bs, some hint, some f,
-          some cargs, some vs, some k, some hvs, some mv],
-        mkConst ``LeanQbe.T.wpRo)
-    | some (ro, some Ψ) =>
-      pure (← mkAppOptM `FC.Head.head_wpRoInd_call
-        #[some ro, some Γ, some Ψ, some rs, some Q, some X, some m, some as, some bs, some hint,
-          some f, some cargs, some vs, some k, some hvs, some mv],
-        mkConst ``LeanQbe.T.wpRoInd)
-  g.assign pf
-  let gCall := mv.mvarId!
-  let subgoals ← gCall.apply hSpec
-  let subgoals ← subgoals.filterM fun sg => return !(← sg.isAssigned)
-  let some gSpec := subgoals.head? | throwError "fcall: spec lemma left no spec goal"
-  return (gSpec, subgoals.tail, headC)
+  let (vs, hvs, contLam, contTy) ← g.withContext do
+    let valsRaw := mkApp2 (mkConst ``LeanQbe.T.vals) as cargs
+    let vs ← normC0Term valsRaw
+    let hvs ← mkExpectedTypeHint (← mkEqRefl vs) (← mkEq valsRaw vs)
+    let contLam ← withLocalDeclD `r (mkApp3 (mkConst ``LeanQbe.T.Tup)
+        (mkConst ``LeanQbe.T.Ty) (mkConst ``LeanQbe.T.Val) bs) fun r => do
+      let mTy ← inferType m
+      withLocalDeclD `m' mTy fun m' => do
+        let body := match roPsi? with
+          | none => mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k r).headBeta m'
+          | some (ro, none) =>
+            mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k r).headBeta, m']
+          | some (ro, some Ψ) =>
+            mkAppN (mkConst ``LeanQbe.T.wpRoInd) #[ro, Γ, Ψ, rs, Q, X, (mkApp k r).headBeta, m']
+        mkLambdaFVars #[r, m'] body
+    pure (vs, hvs, contLam, ← inferType contLam)
+  let gDef ← g.define `_fcQ contTy contLam
+  let (qFv, g1) ← gDef.intro1P
+  let qVar := Expr.fvar qFv
+  g1.withContext do
+    let mv ← mkFreshExprSyntheticOpaqueMVar (mkAppN Γ #[f, as, bs, vs, m, qVar, X])
+    let pf ← match roPsi? with
+      | none =>
+        mkAppOptM ``FC.Head.head_wp_call
+          #[some Γ, some rs, some Q, some X, some m, some as, some bs, some hint, some f,
+            some cargs, some vs, some k, some hvs, some mv]
+      | some (ro, none) =>
+        mkAppOptM `FC.Head.head_wpRo_call
+          #[some ro, some Γ, some rs, some Q, some X, some m, some as, some bs, some hint, some f,
+            some cargs, some vs, some k, some hvs, some mv]
+      | some (ro, some Ψ) =>
+        mkAppOptM `FC.Head.head_wpRoInd_call
+          #[some ro, some Γ, some Ψ, some rs, some Q, some X, some m, some as, some bs, some hint,
+            some f, some cargs, some vs, some k, some hvs, some mv]
+    g1.assign pf
+    let gCall := mv.mvarId!
+    let subgoals ← gCall.apply hSpec
+    let subgoals ← subgoals.filterM fun sg => return !(← sg.isAssigned)
+    let some gSpec := subgoals.head? | throwError "fcall: spec lemma left no spec goal"
+    return (gSpec, subgoals.tail, qVar, qFv, contLam)
 
 private def resolveTableHyp (Γ tbl : Expr) : MetaM Expr := do
   let mut cands : Array (Name × Expr) := #[]
@@ -453,13 +471,17 @@ private def normCallSpecGoal (gSpec : MVarId) (v2 : Bool := false) : Sym.SymM MV
   return curG
 
 private partial def isCallCont (postHead : Expr) (ty : Expr) : MetaM Bool := do
-  let ty ← whnfR (ty.cleanupAnnotations.headBeta)
+  let ty0 := ty.cleanupAnnotations.headBeta
+  if ty0.getAppFn == postHead then return true
+  let ty ← whnfR ty0
   if ty.isForall then
     forallTelescopeReducing ty fun _ body => isCallCont postHead body
   else if ty.isAppOfArity ``ite 5 || ty.isAppOfArity ``dite 5 then
     let t := ty.getArg! 3
     let e := ty.getArg! 4
     return (← isCallCont postHead t) || (← isCallCont postHead e)
+  else if ty.isAppOfArity ``And 2 then
+    return (← isCallCont postHead (ty.getArg! 0)) || (← isCallCont postHead (ty.getArg! 1))
   else
     let fn := ty.getAppFn
     if fn.isConstOf ``LeanQbe.T.wp || fn.isConstOf ``LeanQbe.T.wpRo ||
@@ -469,6 +491,8 @@ private partial def isCallCont (postHead : Expr) (ty : Expr) : MetaM Bool := do
 private partial def peelCallSpec (postHead : Expr) (ty : Expr) :
     FC.GrindContextM Expr := FC.withCtx do
   let ty := (← instantiateMVars ty).cleanupAnnotations
+  if ty.headBeta.getAppFn == postHead then
+    return ← FC.newCont ty.headBeta
   let ty' ← whnfR ty
   match_expr ty' with
   | Exists α p =>
@@ -866,11 +890,13 @@ private def repackPostHeap (g : Meta.Grind.Goal) (parent : LocalContext)
         cur := { cur with mvarId := mHidden }
   return cur
 
-private def finishFcallGoal (g : Meta.Grind.Goal) (parent : LocalContext)
+private def finishFcallGoalPass (g : Meta.Grind.Goal) (parent : LocalContext)
     (gSpec : MVarId) (extraGoals : List MVarId) (postHead : Expr) (using? : Option Expr)
-    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext)) (v2 : Bool) :
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext))
+    (v2 : Bool) (normSpecV2 : Bool)
+    (qInfo? : Option (FVarId × Expr) := none) :
     GrindTacticM (List Meta.Grind.Goal) := do
-  let gSpec ← Elab.Tactic.Grind.liftGrindM (normCallSpecGoal gSpec v2)
+  let gSpec ← Elab.Tactic.Grind.liftGrindM (normCallSpecGoal gSpec normSpecV2)
   let (gSpec, focusTokens) ← (← FC.preHeapFocusHookRef.get) gSpec
   let using? := match using? with
     | some (.fvar uid) =>
@@ -927,7 +953,10 @@ private def finishFcallGoal (g : Meta.Grind.Goal) (parent : LocalContext)
   let contGoals := gs.take nConts
   let pureGoals := gs.drop nConts
   let finalConts ← contGoals.mapM fun cg => do
-    let cg ← tryResolveIteGoal cg
+    let mUnfQ ← match qInfo? with
+      | some (qFv, contLam) => unfoldFcallQ cg.mvarId qFv contLam
+      | none => pure cg.mvarId
+    let cg ← tryResolveIteGoal { cg with mvarId := mUnfQ }
     let (_, m1) ← cg.mvarId.intros
     let cg1 ← childGoal g parent m1
     let cg2 ← repackPostHeap cg1 parent savedSteps v2 carves
@@ -935,8 +964,36 @@ private def finishFcallGoal (g : Meta.Grind.Goal) (parent : LocalContext)
       return cg2
     let mUnf ← (← FC.postHeapUnfocusHookRef.get) cg2.mvarId parent focusTokens
     return { cg2 with mvarId := mUnf }
+  let pureGoals ← match qInfo? with
+    | some (qFv, _) =>
+      pureGoals.mapM fun pg => return { pg with mvarId := ← pg.mvarId.tryClear qFv }
+    | none => pure pureGoals
+  let extraGoals ← match qInfo? with
+    | some (qFv, _) => extraGoals.mapM (·.tryClear qFv)
+    | none => pure extraGoals
   let extraGrindGoals ← extraGoals.mapM (childGoal g parent)
   return finalConts ++ pureGoals ++ extraGrindGoals
+
+/-- Two-pass `v2` finishing: try folded spec matching FIRST (`normSpecV2 := false`) so folded
+`@ [framecalc]` predicates (`bvHdrMem`, `HeapMem`, `QqbarCtxPtrs`) are preserved in both pre and
+post when already matching; only run `normCallSpecProp` (`*Mem` unfolding) if Pass 1 fails. -/
+private def finishFcallGoal (g : Meta.Grind.Goal) (parent : LocalContext)
+    (gSpec : MVarId) (extraGoals : List MVarId) (postHead : Expr) (using? : Option Expr)
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext)) (v2 : Bool)
+    (qInfo? : Option (FVarId × Expr) := none) :
+    GrindTacticM (List Meta.Grind.Goal) := do
+  if !v2 then
+    return ← finishFcallGoalPass g parent gSpec extraGoals postHead using? pendingDecls?
+      false false qInfo?
+  let saved ← saveState
+  try
+    finishFcallGoalPass g parent gSpec extraGoals postHead using? pendingDecls?
+      true false qInfo?
+  catch e =>
+    if e.isInterrupt then throw e
+    restoreState saved
+    finishFcallGoalPass g parent gSpec extraGoals postHead using? pendingDecls?
+      true true qInfo?
 
 public def runFcallGoalImpl (g : Meta.Grind.Goal) (spec? : Option Expr) (using? : Option Expr)
     (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
@@ -953,9 +1010,10 @@ public def runFcallGoalImpl (g : Meta.Grind.Goal) (spec? : Option Expr) (using? 
   let Γ := if roPsi?.isSome then args[1]! else args[0]!
   let hSpec ← g.mvarId.withContext do
     match spec? with | some h => pure h | none => resolveCalleeHyp Γ (callExpr.getArg! 3)
-  let (gSpec, extraGoals, postHead) ← Elab.Tactic.Grind.liftGrindM <|
+  let (gSpec, extraGoals, postHead, qFv, contLam) ← Elab.Tactic.Grind.liftGrindM <|
     stepCallSite g.mvarId args callExpr hSpec roPsi?
   finishFcallGoal g parent gSpec extraGoals postHead using? pendingDecls? v2
+    (qInfo? := some (qFv, contLam))
 
 public def runFcallTblGoalImpl (g : Meta.Grind.Goal) (tblSpec? : Option Expr)
     (using? : Option Expr)
@@ -999,31 +1057,653 @@ public def runFcallIndGoalImpl (g : Meta.Grind.Goal) (spec? : Option Expr)
     stepCallIndSite g.mvarId args callExpr hSpec (fun e => normC0Term e)
   finishFcallGoal g parent gSpec extraGoals postHead using? pendingDecls? v2
 
+/-! ## Pure-`MetaM` `O(N)` `SepCtx` Fast Path & Integrated `OomFrame` `{0, 1}` Handling -/
+
+/-- Optional hook invoked on each `{0, 1}` OOM continuation branch after dead-branch pruning
+(e.g. `OomFrame.upgradeAllMonoHyps`). -/
+public initialize fcallOomPostHookRef : IO.Ref (MVarId → MetaM MVarId) ←
+  IO.mkRef pure
+
+private def withBoundedFcallHeartbeats {α : Type} (budget : Nat) (x : MetaM α) :
+    MetaM (Option α) := do
+  let saved ← saveState
+  let cur ← IO.getNumHeartbeats
+  let c ← readThe Core.Context
+  let budgetRaw := budget * 1000
+  let rem := if c.maxHeartbeats == 0 then budgetRaw
+    else c.maxHeartbeats - min c.maxHeartbeats (cur - c.initHeartbeats)
+  let cap := min rem budgetRaw
+  if cap == 0 then return none
+  try
+    some <$> withTheReader Core.Context
+      (fun ctx => { ctx with initHeartbeats := cur, maxHeartbeats := cap }) x
+  catch e =>
+    restoreState saved
+    if e.isInterrupt then throw e
+    return none
+
+/-- Pure-`MetaM` step of `wp`/`wpRo`/`wpRoInd` `.call` via `head_wp*_call` (ZERO `SymM`),
+sharing the continuation behind `let _fcQ := contLam` so `Exists`/`And` peeling never duplicates
+the remaining `wp` AST. -/
+private def stepCallSitePure (g : MVarId) (args : Array Expr) (callExpr : Expr)
+    (hSpec : Expr) (roPsi? : Option (Expr × Option Expr) := none) :
+    MetaM (MVarId × List MVarId × Expr × FVarId × Expr) := do
+  let (Γ, rs, Q, X, m) := match roPsi? with
+    | none => (args[0]!, args[1]!, args[2]!, args[3]!, args[5]!)
+    | some (_, none) => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
+    | some (_, some _) => (args[1]!, args[3]!, args[4]!, args[5]!, args[7]!)
+  let f := callExpr.getArg! 3
+  let as := callExpr.getArg! 4
+  let bs := callExpr.getArg! 5
+  let cargs := callExpr.getArg! 6
+  let k := callExpr.getArg! 7
+  let hint := callExpr.getArg! 8
+  let (vs, hvs, contLam, contTy) ← g.withContext do
+    let valsRaw := mkApp2 (mkConst ``LeanQbe.T.vals) as cargs
+    let vs := FC.Head.reduceSmall valsRaw
+    let hvs ← mkExpectedTypeHint (← mkEqRefl vs) (← mkEq valsRaw vs)
+    let contLam ← withLocalDeclD `r (mkApp3 (mkConst ``LeanQbe.T.Tup)
+        (mkConst ``LeanQbe.T.Ty) (mkConst ``LeanQbe.T.Val) bs) fun r => do
+      let mTy ← inferType m
+      withLocalDeclD `m' mTy fun m' => do
+        let body := match roPsi? with
+          | none => mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k r).headBeta m'
+          | some (ro, none) =>
+            mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k r).headBeta, m']
+          | some (ro, some Ψ) =>
+            mkAppN (mkConst ``LeanQbe.T.wpRoInd) #[ro, Γ, Ψ, rs, Q, X, (mkApp k r).headBeta, m']
+        mkLambdaFVars #[r, m'] body
+    pure (vs, hvs, contLam, ← inferType contLam)
+  let gDef ← g.define `_fcQ contTy contLam
+  let (qFv, g1) ← gDef.intro1P
+  let qVar := Expr.fvar qFv
+  g1.withContext do
+    let mv ← mkFreshExprSyntheticOpaqueMVar (mkAppN Γ #[f, as, bs, vs, m, qVar, X])
+    let pf ← match roPsi? with
+      | none =>
+        mkAppOptM ``FC.Head.head_wp_call
+          #[some Γ, some rs, some Q, some X, some m, some as, some bs, some hint, some f,
+            some cargs, some vs, some k, some hvs, some mv]
+      | some (ro, none) =>
+        mkAppOptM `FC.Head.head_wpRo_call
+          #[some ro, some Γ, some rs, some Q, some X, some m, some as, some bs, some hint, some f,
+            some cargs, some vs, some k, some hvs, some mv]
+      | some (ro, some Ψ) =>
+        mkAppOptM `FC.Head.head_wpRoInd_call
+          #[some ro, some Γ, some Ψ, some rs, some Q, some X, some m, some as, some bs, some hint,
+            some f, some cargs, some vs, some k, some hvs, some mv]
+    g1.assign pf
+    let gCall := mv.mvarId!
+    let subgoals ← gCall.apply hSpec
+    let subgoals ← subgoals.filterM fun sg => return !(← sg.isAssigned)
+    let some gSpec := subgoals.head? | throwError "fcall: spec lemma left no spec goal"
+    return (gSpec, subgoals.tail, qVar, qFv, contLam)
+
+private partial def peelCallSpecPure (postHead : Expr) (ty : Expr)
+    (contsRef spatialRef pureRef : IO.Ref (Array MVarId)) : MetaM Expr := do
+  let ty := (← instantiateMVars ty).cleanupAnnotations
+  if ty.headBeta.getAppFn == postHead then
+    let m ← mkFreshExprSyntheticOpaqueMVar ty.headBeta
+    contsRef.modify (·.push m.mvarId!)
+    return m
+  let ty' ← whnfR ty
+  match_expr ty' with
+  | Exists α p =>
+    let n := match p with | .lam n .. => n | _ => `w
+    let w ← mkFreshExprMVar α .natural n
+    let body ← peelCallSpecPure postHead (mkApp p w).headBeta contsRef spatialRef pureRef
+    let u ← getLevel α
+    return mkApp4 (mkConst ``Exists.intro [u]) α p w body
+  | And a b =>
+    let pa ← peelCallSpecPure postHead a contsRef spatialRef pureRef
+    let pb ← peelCallSpecPure postHead b contsRef spatialRef pureRef
+    return mkApp4 (mkConst ``And.intro) a b pa pb
+  | _ =>
+    if ← isCallCont postHead ty' then
+      let m ← mkFreshExprSyntheticOpaqueMVar ty'
+      contsRef.modify (·.push m.mvarId!)
+      return m
+    if (← FC.spatialView? ty').isSome then
+      let m ← mkFreshExprSyntheticOpaqueMVar ty'
+      spatialRef.modify (·.push m.mvarId!)
+      return m
+    let m ← mkFreshExprSyntheticOpaqueMVar ty'
+    pureRef.modify (·.push m.mvarId!)
+    return m
+
+private def checkSepFastKernelIfEnabled (g : MVarId) (pf tgt : Expr) : MetaM Unit := do
+  unless FC.framecalc.check.get (← getOptions) do return
+  g.withContext do
+    let pf ← instantiateMVars pf
+    let tgt ← instantiateMVars tgt
+    if !pf.hasMVar && !tgt.hasMVar then
+      let env ← getEnv
+      let lctx ← instantiateLCtxMVars (← getLCtx)
+      match Lean.Kernel.check env lctx pf with
+      | .error e =>
+        throwError "fcall (SepCtx fast path) G1: kernel rejected proof\n\
+          {e.toMessageData (← getOptions)}"
+      | .ok ty =>
+        unless Lean.Kernel.isDefEqGuarded env lctx ty tgt do
+          throwError "fcall (SepCtx fast path) G1: type mismatch"
+
+/-- Try solving a spatial call precondition `gt` purely via `O(N)` `AC.lean` `SepCtx` permutation
+(ZERO `Meta.Grind` spinup). Returns `(solved, unfoldedTarget, didPerm)`. -/
+private def solveSpatialTaskViaSepCtx? (gt : MVarId) (using? : Option Expr) (v2 : Bool) :
+    MetaM (Bool × Bool × Bool) := gt.withContext do
+  let tgt0 ← instantiateMVars (← gt.getType)
+  let some (tgtPred0, mem) ← FC.spatialView? tgt0.cleanupAnnotations | return (false, false, false)
+  let memTy ← inferType mem
+  let sc ← FC.mkSepCtx memTy
+  -- Collect candidate spatial hypotheses on `mem`
+  let mut cands : Array (Expr × Expr × Expr) := #[]
+  if let some u := using? then
+    let uTy := (← instantiateMVars (← inferType u)).cleanupAnnotations
+    if let some (uPred, uMem) ← FC.spatialView? uTy then
+      if uMem == mem || (← withNewMCtxDepth (withReducible (isDefEq uMem mem))) then
+        cands := cands.push (u, uPred, uMem)
+  else
+    for d? in (← getLCtx).decls.toArray.reverse do
+      let some d := d? | continue
+      if d.isImplementationDetail || d.isAuxDecl then continue
+      let dTy := (← instantiateMVars d.type).cleanupAnnotations
+      if let some (dPred, dMem) ← FC.spatialView? dTy then
+        if dMem == mem || (← withNewMCtxDepth (withReducible (isDefEq dMem mem))) then
+          cands := cands.push (d.toExpr, dPred, dMem)
+  if cands.isEmpty then return (false, false, false)
+  let tryMatch (hPf srcPred tgtPred : Expr) (hSrcEq? hTgtEq? : Option Expr) :
+      MetaM (Option Bool) := do
+    let saved ← saveState
+    try
+      match ← sc.provePermEq? srcPred tgtPred (allowReducible := true) (allowFrameMVar := true) with
+      | none => restoreState saved; return none
+      | some permEq? =>
+        let eqAll? ← FC.pTrans hSrcEq? (← FC.pTrans permEq? (← FC.pSymm hTgtEq?))
+        let pf0 ← FC.castHeap hPf eqAll? mem
+        let tgtInst ← instantiateMVars tgt0
+        let pf ← mkExpectedTypeHint pf0 tgtInst
+        checkSepFastKernelIfEnabled gt pf tgtInst
+        gt.assign pf
+        return some eqAll?.isSome
+    catch _ =>
+      restoreState saved
+      return none
+  -- Pass 1: raw `SepCtx` match (preserves folded structs like `QqbarCtxPtrs`, `cpcBufs`)
+  for (hPf, srcPred, _) in cands do
+    if let some didPerm ← tryMatch hPf srcPred tgtPred0 none none then
+      return (true, false, didPerm)
+  if !v2 then return (false, false, false)
+  -- Pass 2: unfold non-protected wrapper(s) in `tgtPred0` (e.g. `FlintPolyCtxPtrs`, `OuterPairMem`)
+  let (tgtPred1, hTgt1?) ← normSpatialPred 4 tgtPred0
+  if hTgt1?.isSome then
+    for (hPf, srcPred, _) in cands do
+      if let some didPerm ← tryMatch hPf srcPred tgtPred1 none hTgt1? then
+        return (true, true, didPerm)
+  -- Pass 3: unfold non-protected wrapper(s) in `srcPred` (e.g. `bnScrMem`, `bnGcdScrMem`)
+  for (hPf, srcPred, _) in cands do
+    let (srcPred1, hSrc1?) ← normSpatialPred 2 srcPred
+    if hSrc1?.isSome then
+      if let some didPerm ← tryMatch hPf srcPred1 tgtPred1 hSrc1? hTgt1? then
+        return (true, hTgt1?.isSome, didPerm)
+      if hTgt1?.isSome then
+        if let some didPerm ← tryMatch hPf srcPred1 tgtPred0 hSrc1? none then
+          return (true, false, didPerm)
+  return (false, false, false)
+
+private partial def tryClosePureTaskFast (m : MVarId) (fuel : Nat := 8) : MetaM Bool := do
+  if ← m.isAssigned then return true
+  let saved ← saveState
+  let ok ← m.withContext do
+    let ty0 ← instantiateMVars (← m.getType)
+    let ty := ty0.cleanupAnnotations.headBeta
+    if ty.hasExprMVar then
+      -- Match unique non-spatial Prop hypothesis in `lctx` (resolves existential witnesses!)
+      let mut cand? : Option LocalDecl := none
+      let mut ambig := false
+      for d in lctxDecls (← getLCtx) do
+        if d.isAuxDecl then continue
+        let dTy ← instantiateMVars d.type
+        if dTy.hasExprMVar || !(← isProp dTy) || (← FC.isSpatialHyp dTy) then continue
+        let sProbe ← saveState
+        let hit ← withReducible (isDefEq dTy ty)
+        restoreState sProbe
+        if hit then
+          if cand?.isSome then ambig := true; break
+          cand? := some d
+      if !ambig then
+        if let some d := cand? then
+          if ← withReducible (isDefEq (← instantiateMVars d.type) ty) then
+            m.assign d.toExpr; return true
+      return false
+    -- Ground pure goal closers (all pure MetaM, ZERO Meta.Grind!)
+    if ← withReducibleAndInstances m.assumptionCore then return true
+    if (← observing? (withReducibleAndInstances m.refl)).isSome then return true
+    if ty.isConstOf ``True then
+      m.assign (mkConst ``True.intro); return true
+    if fuel > 0 && ty.isAppOfArity ``And 2 then
+      let a := ty.getArg! 0; let b := ty.getArg! 1
+      let m1 ← mkFreshExprSyntheticOpaqueMVar a
+      let m2 ← mkFreshExprSyntheticOpaqueMVar b
+      if (← tryClosePureTaskFast m1.mvarId! (fuel - 1)) &&
+         (← tryClosePureTaskFast m2.mvarId! (fuel - 1)) then
+        m.assign (mkApp4 (mkConst ``And.intro) a b m1 m2); return true
+    if let some pf ← proveClosedDecideKernel? ty then
+      m.assign pf; return true
+    if ← FC.Wnf.tryCloseGoalTier1 m then return true
+    -- Bounded pure `Wnf.runOmegaWithBounds` (15k heartbeats, ZERO Meta.Grind)
+    let isArith := ty.eq?.isSome || ty.isAppOfArity ``Ne 3 ||
+      ty.isAppOfArity ``LT.lt 4 || ty.isAppOfArity ``LE.le 4 ||
+      ty.isAppOfArity ``GT.gt 4 || ty.isAppOfArity ``GE.ge 4
+    if isArith then
+      let okOm ← withBoundedFcallHeartbeats 15000 do
+        FC.Wnf.runOmegaWithBounds m
+        return true
+      if okOm.isSome && (← m.isAssigned) then return true
+    return false
+  unless ok do restoreState saved
+  return ok
+
+/-- Pure-`MetaM` normalization of `Val (.bits n) → BitVec n` + `FC.Head.reduceSmall` on newly
+introduced local declarations (no `SymM` / `Meta.Grind` spinup). -/
+private def normNewDeclsPure (m0 : MVarId) (parent : LocalContext) : MetaM MVarId := do
+  let mut m := m0
+  for d in lctxDecls (← m.getDecl).lctx do
+    if parent.contains d.fvarId then continue
+    let ty ← m.withContext do instantiateMVars d.type
+    let ty1 := FC.Head.reduceSmall ty
+    let ty2 ← m.withContext do
+      Meta.transform ty1 (pre := fun e => do
+        if e.isAppOfArity ``LeanQbe.T.Val 1 && !e.appArg!.hasLooseBVars then
+          let t ← withReducible (whnf e.appArg!)
+          if t.isAppOfArity ``LeanQbe.T.Ty.bits 1 then
+            return .done (mkApp (mkConst ``BitVec) t.appArg!)
+        return .continue)
+    if ty2 != ty then
+      if ← m.withContext (withNewMCtxDepth (withDefault (isDefEq ty2 ty))) then
+        m ← m.replaceLocalDeclDefEq d.fvarId ty2
+  return m
+
+/-- Resolve a top-level `ite` continuation goal purely from `lctx` without `Meta.Grind`. -/
+private def tryResolveItePure (m : MVarId) : MetaM MVarId := m.withContext do
+  let ty := (← instantiateMVars (← m.getType)).cleanupAnnotations
+  unless ty.isAppOfArity ``ite 5 do return m
+  let α := ty.getArg! 0; let cond := ty.getArg! 1; let dec := ty.getArg! 2
+  let tBranch := ty.getArg! 3; let eBranch := ty.getArg! 4
+  let mPos ← mkFreshExprSyntheticOpaqueMVar cond
+  if ← tryClosePureTaskFast mPos.mvarId! then
+    let eq ← mkAppOptM ``fc_ite_pos
+      #[some α, some cond, some dec, some tBranch, some eBranch, some mPos]
+    return ← m.replaceTargetEq tBranch eq
+  let mNeg ← mkFreshExprSyntheticOpaqueMVar (mkNot cond)
+  if ← tryClosePureTaskFast mNeg.mvarId! then
+    let eq ← mkAppOptM ``fc_ite_neg
+      #[some α, some cond, some dec, some tBranch, some eBranch, some mNeg]
+    return ← m.replaceTargetEq eBranch eq
+  return m
+
+/-- Pure-`MetaM` `O(N)` `SepCtx` fast path for `fcall` / `fcall!` BEFORE spinning up `Meta.Grind`.
+Returns `some goals` if all spatial preconditions matched via `AC.lean` `SepCtx` and all
+existential metavariables were resolved; otherwise restores state and returns `none` for full
+`Meta.Grind` fallback. -/
+private def tryFcallSepCtxFastPath? (g0 : MVarId) (spec? : Option Expr) (using? : Option Expr)
+    (v2 : Bool) : TacticM (Option (List MVarId)) := do
+  let saved ← saveState
+  try
+    let (args, callExpr, roPsi?) ← g0.withContext do
+      if let some (ra, ce) ← wpRoIndHead? g0 then pure (ra, ce, some (ra[0]!, some ra[2]!))
+      else if let some (ra, ce) ← wpRoHead? g0 then pure (ra, ce, some (ra[0]!, none))
+      else if let some (wa, ce) ← wpHead? g0 then pure (wa, ce, none)
+      else throwError "not wp"
+    unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 9 do
+      restoreState saved; return none
+    let parent := (← g0.getDecl).lctx
+    let Γ := if roPsi?.isSome then args[1]! else args[0]!
+    let hSpec ← g0.withContext do
+      match spec? with | some h => pure h | none => resolveCalleeHyp Γ (callExpr.getArg! 3)
+    let (gSpec0, extraGoals, postHead, qFv, contLam) ←
+      stepCallSitePure g0 args callExpr hSpec roPsi?
+    let gSpec ← gSpec0.withContext do
+      let ty0 ← instantiateMVars (← gSpec0.getType)
+      let ty1 := FC.Head.reduceSmall (← unfoldSpecHead ty0)
+      let ty2 := FC.Head.reduceSmall (← unfoldSpecHead ty1)
+      if ty2 != ty0 then gSpec0.replaceTargetDefEq ty2 else pure gSpec0
+    let contsRef ← IO.mkRef (#[] : Array MVarId)
+    let spatialRef ← IO.mkRef (#[] : Array MVarId)
+    let pureRef ← IO.mkRef (#[] : Array MVarId)
+    let sk ← gSpec.withContext do
+      peelCallSpecPure postHead (← instantiateMVars (← gSpec.getType)) contsRef spatialRef pureRef
+    gSpec.assign sk
+    let conts ← contsRef.get
+    let spatials ← spatialRef.get
+    let pures ← pureRef.get
+    if conts.isEmpty then
+      restoreState saved; return none
+    -- Solve non-spatial mvar-resolving pure tasks first if any
+    for p in pures do
+      let pTy ← p.withContext do instantiateMVars (← p.getType)
+      if pTy.hasExprMVar then
+        let mut overlapsSpatial := false
+        let pMVs ← p.withContext (getMVarsNoDelayed pTy)
+        for gt in spatials do
+          let gtMVs ← gt.withContext (getMVarsNoDelayed (← instantiateMVars (← gt.getType)))
+          if pMVs.any gtMVs.contains then overlapsSpatial := true; break
+        if !overlapsSpatial then
+          discard <| tryClosePureTaskFast p
+    -- Solve EVERY spatial precondition via `O(N)` `SepCtx` (ZERO `Meta.Grind`!)
+    let mut didUnfoldTgt := false
+    let mut didPerm := false
+    for gt in spatials do
+      let (ok, unf, perm) ← solveSpatialTaskViaSepCtx? gt using? v2
+      unless ok do
+        restoreState saved; return none
+      didUnfoldTgt := didUnfoldTgt || unf
+      didPerm := didPerm || perm
+    -- Close pure preconditions (2 passes in case one resolves a remaining mvar)
+    for _ in [:2] do
+      let mut progressed := false
+      for p in pures do
+        if ← p.isAssigned then continue
+        if ← tryClosePureTaskFast p then progressed := true
+      unless progressed do break
+    -- Collect remaining pure goals; if ANY pure precondition was not closed purely, fall back
+    -- to `Meta.Grind` so arithmetic/congruence pure preconditions are discharged identically.
+    for p in pures do
+      if ← p.isAssigned then continue
+      restoreState saved; return none
+    -- Also check continuations don't contain unresolved non-Prop mvars from failed peeling
+    for cg in conts do
+      let cTy ← cg.withContext do instantiateMVars (← cg.getType)
+      if cTy.hasExprMVar then
+        restoreState saved; return none
+    -- Intro and normalize continuations purely in `MetaM`
+    let mut finalConts : List MVarId := []
+    for cg in conts do
+      let cg0 ← unfoldFcallQ cg qFv contLam
+      let cg1 ← tryResolveItePure cg0
+      -- Fall back to full `normCallSpecGoal` + `Meta.Grind` if continuation is an unresolved
+      -- `ite`/`dite` or starts with a `let` binder (which `Sym.dsimp` zeta-reduces).
+      let needFallback ← cg1.withContext do
+        let t := (← instantiateMVars (← cg1.getType)).cleanupAnnotations
+        return t.isAppOfArity ``ite 5 || t.isAppOfArity ``dite 5 || t.isLet
+      if needFallback then
+        restoreState saved; return none
+      let (_, cg2) ← cg1.intros
+      let cg3 ← normNewDeclsPure cg2 parent
+      let cg4 ← splitNew cg3 parent
+      let mut cg5 := cg4
+      if didUnfoldTgt || didPerm then
+        for d in lctxDecls (← cg5.getDecl).lctx do
+          if parent.contains d.fvarId || d.isLet then continue
+          let isSp ← cg5.withContext do
+            return (← FC.spatialView? (← instantiateMVars d.type).cleanupAnnotations).isSome
+          unless isSp do continue
+          let mut unfolded := false
+          if didUnfoldTgt then
+            let unfRes? ← cg5.withContext do
+              let dTy := (← instantiateMVars d.type).cleanupAnnotations
+              let some (pPred, dMem) ← FC.spatialView? dTy | return none
+              let (pPred', hP?) ← normSpatialPred 4 pPred
+              let some hP := hP? | return none
+              let newTy := mkApp pPred' dMem
+              let newPf ← FC.castHeap d.toExpr (some hP) dMem
+              return some (newTy, newPf)
+            if let some (newTy, newPf) := unfRes? then
+              let gAss ← cg5.assert `hm newTy newPf
+              let (_, gInt) ← gAss.intro1P
+              cg5 ← gInt.tryClear d.fvarId
+              unfolded := true
+          if !unfolded && didPerm && d.userName.hasMacroScopes then
+            -- Match `repackPostHeap`'s accessible `hm` naming when `SepCtx` permuted/reassociated
+            -- the heap (preserves `rename_i` counts & `framecalc using hm` in `fcall!` callers).
+            cg5 ← cg5.rename d.fvarId `hm
+      let cg6 ← FC.Head.normStoppedGoal cg5
+      finalConts := finalConts ++ [cg6]
+    let extraGoals ← extraGoals.mapM (·.tryClear qFv)
+    return some (finalConts ++ extraGoals)
+  catch e =>
+    restoreState saved
+    if e.isInterrupt then throw e
+    return none
+
+/-! ### Integrated `{0, 1}` OOM Call Postprocessing (`OomFrame` Style A & Style B) -/
+
+private def isBv64LitFcall (e : Expr) (n : Nat) : MetaM Bool := do
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``BitVec.ofNat 2 then
+    if let some v ← Meta.getNatValue? (e.getArg! 1) then return v == n
+  if e.isAppOfArity ``OfNat.ofNat 3 then
+    let ty ← whnfR (e.getArg! 0)
+    if ty.isAppOfArity ``BitVec 1 then
+      if let some v ← Meta.getNatValue? (e.getArg! 1) then return v == n
+  return false
+
+private def matchRcEq01Fcall? (e : Expr) : MetaM (Option (Bool × Expr)) := do
+  let some (_, lhs, rhs) := e.cleanupAnnotations.eq? | return none
+  if ← isBv64LitFcall rhs 0 then return some (true, lhs)
+  if ← isBv64LitFcall lhs 0 then return some (true, rhs)
+  if ← isBv64LitFcall rhs 1 then return some (false, lhs)
+  if ← isBv64LitFcall lhs 1 then return some (false, rhs)
+  return none
+
+private def isRc01DisjFcall (e : Expr) : MetaM Bool := do
+  let e := e.cleanupAnnotations
+  if !e.isAppOfArity ``Or 2 then return false
+  let some (b1, r1) ← matchRcEq01Fcall? (e.getArg! 0) | return false
+  let some (b2, r2) ← matchRcEq01Fcall? (e.getArg! 1) | return false
+  if b1 == b2 then return false
+  withNewMCtxDepth (isDefEq r1 r2)
+
+private def specializeOomPostHypsFcall (g0 : MVarId) (preFVars : FVarIdSet) : MetaM MVarId := do
+  let mut g := g0
+  let candFVs : Array FVarId ← g.withContext do
+    let mut arr : Array FVarId := #[]
+    for d in (← getLCtx) do
+      if d.isImplementationDetail || preFVars.contains d.fvarId then continue
+      arr := arr.push d.fvarId
+    pure arr
+  for fv in candFVs do
+    let act? ← g.withContext do
+      let some d := (← getLCtx).find? fv | return none
+      let tyW := (← instantiateMVars d.type).cleanupAnnotations
+      if tyW.isAppOfArity ``And 2 then
+        let t1 := (tyW.getArg! 0).cleanupAnnotations
+        let t2 := (tyW.getArg! 1).cleanupAnnotations
+        if let .forallE _ dom1 _ _ := t1 then
+          if let some (_, l, r) := dom1.cleanupAnnotations.eq? then
+            if ← withNewMCtxDepth (isDefEq l r) then
+              let lhsPf := mkApp3 (mkConst ``And.left) (tyW.getArg! 0) (tyW.getArg! 1) (.fvar fv)
+              let pf := mkApp lhsPf (← mkEqRefl l)
+              return some (d.userName, ← inferType pf, pf)
+        if let .forallE _ dom2 _ _ := t2 then
+          if let some (_, l, r) := dom2.cleanupAnnotations.eq? then
+            if ← withNewMCtxDepth (isDefEq l r) then
+              let rhsPf := mkApp3 (mkConst ``And.right) (tyW.getArg! 0) (tyW.getArg! 1) (.fvar fv)
+              let pf := mkApp rhsPf (← mkEqRefl l)
+              return some (d.userName, ← inferType pf, pf)
+      if let .forallE _ dom _ _ := tyW then
+        if let some (_, l, r) := dom.cleanupAnnotations.eq? then
+          if ← withNewMCtxDepth (isDefEq l r) then
+            let pf := mkApp (.fvar fv) (← mkEqRefl l)
+            return some (d.userName, ← inferType pf, pf)
+      return none
+    if let some (nm, pfTy, pf) := act? then
+      let gAss ← g.assert nm pfTy pf
+      let (newFv, gInt) ← gAss.intro1P
+      g ← try gInt.clear fv catch _ => pure gInt
+      let tyW ← g.withContext do instantiateMVars (← newFv.getDecl).type
+      if tyW.isAppOfArity ``And 2 then
+        let gs ← g.cases newFv
+        if let some sg := gs[0]? then g := sg.mvarId
+  return g
+
+private def substEqFVarSafe (g : MVarId) (eqFv : FVarId) : TacticM MVarId := do
+  try
+    return (← substCore g eqFv (symm := false) (tryToSkip := false)).2
+  catch _ =>
+    try
+      return (← substCore g eqFv (symm := true) (tryToSkip := false)).2
+    catch _ =>
+      return g
+
+/-- Integrated `OomFrame` `{0, 1}` fallible-call postprocessor for `fcall!`:
+- **Style A** (e.g. FLINT): continuation target is `(rc = 1#64 → … → wp …) ∧ (rc = 0#64 → … → wp …)`
+  (or `(scnt = 0#64 → …) ∧ (scnt ≠ 0#64 → …)`): splits `And`, intros & substitutes `rc`, prunes
+  dead `jnz` arms in `O(1)` via `stepOomGuardPrune?`, runs `fcallOomPostHookRef`, and discharges
+  the failure branch with `onFail?` if provided.
+- **Style B** (e.g. `OomFrame` / `Cpc`): newly introduced `rc = 0#64 ∨ rc = 1#64` hyp when
+  `onFail?` is provided: splits the disjunction, substitutes `rc`, prunes dead `jnz` arms,
+  specializes `{0, 1}` implications, runs `fcallOomPostHookRef`, and discharges the `0#64` branch
+  with `onFail?`. -/
+private def applyFcallOomPost (gCont : MVarId) (preFVars : FVarIdSet)
+    (onFail? : Option (TSyntax ``Parser.Tactic.tacticSeq)) : TacticM (List MVarId) := do
+  let postHook ← fcallOomPostHookRef.get
+  let tgtW ← gCont.withContext do return (← instantiateMVars (← gCont.getType)).cleanupAnnotations
+  -- Style A: continuation target is `And a b`
+  if tgtW.isAppOfArity ``And 2 then
+    let a := tgtW.getArg! 0; let b := tgtW.getArg! 1
+    let isContPair ← gCont.withContext do
+      return (← isCallCont (mkConst ``LeanQbe.T.wp) a) &&
+        (← isCallCont (mkConst ``LeanQbe.T.wp) b)
+    if isContPair then
+      let [g1, g2] ← gCont.apply (mkConst ``And.intro) | return [gCont]
+      let processStyleABranch (gB0 : MVarId) : TacticM (MVarId × Option Bool) := do
+        let parentB := (← gB0.getDecl).lctx
+        let (newIds, gB1) ← gB0.intros
+        let mut gB := gB1
+        let mut isZero? : Option Bool := none
+        for fid in newIds do
+          let eqInfo? ← gB.withContext do
+            let some d := (← getLCtx).find? fid | return none
+            let dTy ← instantiateMVars d.type
+            match ← matchRcEq01Fcall? dTy with
+            | some (z, rcE) => return some (z, rcE.isFVar)
+            | none =>
+              if let some (_, la, ra) := unwrapNe? dTy then
+                if (← isBv64LitFcall ra 0) || (← isBv64LitFcall la 0) then
+                  return some (false, false)
+              return none
+          if let some (z, canSubst) := eqInfo? then
+            if isZero?.isNone then isZero? := some z
+            if canSubst then
+              gB ← substEqFVarSafe gB fid
+        if let some gPruned ← stepOomGuardPrune? gB then
+          gB := gPruned
+        gB ← splitNew gB parentB
+        gB ← postHook gB
+        gB ← FC.Head.normStoppedGoal gB
+        return (gB, isZero?)
+      let (b1, z1?) ← processStyleABranch g1
+      let (b2, z2?) ← processStyleABranch g2
+      match onFail? with
+      | none => return [b1, b2]
+      | some failTac =>
+        let (gFail, gOk) := match z1?, z2? with
+          | some true, _ => (b1, b2)
+          | _, some true => (b2, b1)
+          | some false, _ => (b2, b1)
+          | _, some false => (b1, b2)
+          | _, _ => (b2, b1)
+        setGoals [gFail]
+        evalTactic failTac
+        let failRem ← getUnsolvedGoals
+        return failRem ++ [gOk]
+  -- Style B: `on_fail` supplied with a newly introduced `rc = 0#64 ∨ rc = 1#64` hypothesis
+  let some failTac := onFail? | return [gCont]
+  let h01Fv? : Option FVarId ← gCont.withContext do
+    for d in (← getLCtx).decls.toArray.reverse do
+      let some d := d | continue
+      if d.isImplementationDetail || preFVars.contains d.fvarId then continue
+      if ← isRc01DisjFcall (← instantiateMVars d.type) then
+        return some d.fvarId
+    return none
+  let some h01Fv := h01Fv?
+    | throwError
+        "fcall! (on_fail): could not find `\{0, 1}` return disjunction or Style-A branch pair"
+  let subgoals ← gCont.cases h01Fv
+  if subgoals.size != 2 then
+    throwError "fcall! (on_fail): splitting `rc = 0#64 ∨ rc = 1#64` did not produce 2 goals"
+  let mut gZero? : Option MVarId := none
+  let mut gOne? : Option MVarId := none
+  for sg in subgoals do
+    let mut gB := sg.mvarId
+    let eqFv := sg.fields[0]!.fvarId!
+    let isZero ← gB.withContext do
+      match ← matchRcEq01Fcall? (← instantiateMVars (← eqFv.getDecl).type) with
+      | some (z, _) => pure z
+      | none => throwError "fcall! (on_fail): unexpected branch hypothesis"
+    gB ← substEqFVarSafe gB eqFv
+    if let some gPruned ← stepOomGuardPrune? gB then
+      gB := gPruned
+    gB ← specializeOomPostHypsFcall gB preFVars
+    gB ← postHook gB
+    gB ← FC.Head.normStoppedGoal gB
+    if isZero then gZero? := some gB else gOne? := some gB
+  let some gZero := gZero? | throwError "fcall! (on_fail): missing `rc = 0#64` branch"
+  let some gOne := gOne? | throwError "fcall! (on_fail): missing `rc = 1#64` branch"
+  setGoals [gZero]
+  evalTactic failTac
+  let failRem ← getUnsolvedGoals
+  return failRem ++ [gOne]
+
 public def runGrindFcallImpl (h u : Option Term) (v2 : Bool)
-    (tbl : Bool := false) (ind : Bool := false) :
+    (tbl : Bool := false) (ind : Bool := false)
+    (onFail? : Option (TSyntax ``Parser.Tactic.tacticSeq) := none)
+    (explicitV2 : Bool := false) :
     GrindTacticM Unit := do
   let g ← Elab.Tactic.Grind.getMainGoal
+  let parent := (← g.mvarId.getDecl).lctx
+  let preFVars : FVarIdSet := parent.foldl (fun s d => s.insert d.fvarId) {}
   let spec? ← g.mvarId.withContext do h.mapM (FC.elabUsing ·)
   let using? ← g.mvarId.withContext do u.mapM (FC.elabUsing ·)
   let res ← if ind then runFcallIndGoalImpl g spec? using? (v2 := v2)
             else if tbl then runFcallTblGoalImpl g spec? using? (v2 := v2)
             else runFcallGoalImpl g spec? using? (v2 := v2)
+  if onFail?.isSome || explicitV2 then
+    if let some firstG := res.head? then
+      let rest := res.tail
+      let postMs ← Tactic.run firstG.mvarId do
+        setGoals (← applyFcallOomPost (← getMainGoal) preFVars onFail?)
+      let postGs ← postMs.mapM (childGoal g parent)
+      Elab.Tactic.Grind.replaceMainGoal (postGs ++ rest)
+      return
   Elab.Tactic.Grind.replaceMainGoal res
 
 public def runTacFcallImpl (h u : Option Term) (v2 : Bool)
-    (tbl : Bool := false) (ind : Bool := false) :
+    (tbl : Bool := false) (ind : Bool := false)
+    (onFail? : Option (TSyntax ``Parser.Tactic.tacticSeq) := none)
+    (explicitV2 : Bool := false) :
     TacticM Unit := do
-  let g ← getMainGoal
+  let gs0 ← getUnsolvedGoals
+  let some g := gs0.head? | throwNoGoalsToBeSolved
+  let restGoals := gs0.tail
   let decl ← g.getDecl
+  let preFVars : FVarIdSet := decl.lctx.foldl (fun s d => s.insert d.fvarId) {}
   let spec? ← g.withContext do h.mapM (FC.elabUsing ·)
   let using? ← g.withContext do u.mapM (FC.elabUsing ·)
-  let p := some (decl.lctx, decl.localInstances, {})
-  let residual ← FC.runIsolated g fun eg => do
-    let gs ← if ind then runFcallIndGoalImpl { eg with mvarId := g } spec? using? p v2
-             else if tbl then runFcallTblGoalImpl { eg with mvarId := g } spec? using? p v2
-             else runFcallGoalImpl { eg with mvarId := g } spec? using? p v2
-    return gs.map (·.mvarId)
-  replaceMainGoal residual
+  -- Tier-0 pure-`MetaM` `O(N)` `SepCtx` fast path for `fcall!` BEFORE spinning up `Meta.Grind`!
+  let residual ←
+    if explicitV2 && !tbl && !ind then
+      match ← tryFcallSepCtxFastPath? g spec? using? v2 with
+      | some gs => pure gs
+      | none =>
+        let p := some (decl.lctx, decl.localInstances, {})
+        FC.runIsolated g fun eg => do
+          let gs ← runFcallGoalImpl { eg with mvarId := g } spec? using? p v2
+          return gs.map (·.mvarId)
+    else
+      let p := some (decl.lctx, decl.localInstances, {})
+      FC.runIsolated g fun eg => do
+        let gs ← if ind then runFcallIndGoalImpl { eg with mvarId := g } spec? using? p v2
+                 else if tbl then runFcallTblGoalImpl { eg with mvarId := g } spec? using? p v2
+                 else runFcallGoalImpl { eg with mvarId := g } spec? using? p v2
+        return gs.map (·.mvarId)
+  if onFail?.isSome || explicitV2 then
+    if let some firstM := residual.head? then
+      let rest := residual.tail
+      let postMs ← applyFcallOomPost firstM preFVars onFail?
+      setGoals (postMs ++ rest ++ restGoals)
+      return
+  setGoals (residual ++ restGoals)
 
 end FC.C0Stepper
 
