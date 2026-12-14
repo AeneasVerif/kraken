@@ -1367,7 +1367,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
                                         dsimp only [newCap] at hm5 ⊢; fperm hm5⟩
 
 /-- Pure linear-probe outcome for `lk_rep_cache_insert` (`none` = table full, `some (idx, none)`
-= empty slot at `idx`, `some (idx, some oldVal)` = overwrite existing slot at `idx`). -/
+= empty slot at `idx`, `some (idx, some oldVal)` = existing entry at `idx` kept unchanged). -/
 @[expose] def lkRepProbeInsert (slots : List LkRepEntryVal) (mask : Nat)
     (key : BitVec 64) (off : BitVec 32) (idx : Nat) : Nat → Option (Nat × Option (BitVec 64))
   | 0 => none
@@ -1381,7 +1381,7 @@ theorem lk_rep_cache_grow_wp (Γ : Env)
 
 /-- Post-growth probe & insert specification for `lk_rep_cache_insert` on a table `(es, mask, len,
 slots)` of size `cap = mask + 1`. -/
-@[expose] def lkRepInsertAfterGrowSpec (rt c key : BitVec 64) (off : BitVec 32) (val : BitVec 64)
+@[expose] def lkRepInsertAfterGrowSpec (_rt c key : BitVec 64) (off : BitVec 32) (val : BitVec 64)
     (m : Mem 64) (Q : Tup Val [i64] → Mem 64 → Prop) : Prop :=
   ∃ (es mask len : BitVec 64) (slots : List LkRepEntryVal) (R : Mem 64 → Prop),
     mask.toNat + 1 = slots.length ∧
@@ -1403,23 +1403,12 @@ slots)` of size `cap = mask + 1`. -/
                lkRepEntriesMem es (slots.set idx ⟨key, off, 0#32, val⟩) ⋆ R1) m2 →
               Q (1#64, ()) m2)
         (fun _ _ _ _ => False)
-    | some (idx, some oldV) =>
-      lkIncSpec (val, ()) m
-        (fun _ m1 =>
-          ∃ R1 : Mem 64 → Prop,
-            (cell64 (c + 384#64) es ⋆ cell64 (c + 392#64) mask ⋆ cell64 (c + 400#64) len ⋆
-             lkRepEntriesMem es slots ⋆ R1) m1 ∧
-            ∀ m2,
-              (cell64 (c + 384#64) es ⋆ cell64 (c + 392#64) mask ⋆ cell64 (c + 400#64) len ⋆
-               lkRepEntriesMem es
-                 (slots.set idx ⟨key, off, (slots[idx]?.map (·.pad)).getD 0#32, val⟩) ⋆ R1) m2 →
-              lkDecCoreSpec (rt, oldV, ()) m2
-                (fun _ m3 => Q (1#64, ()) m3) (fun _ _ _ _ => False))
-        (fun _ _ _ _ => False)
+    | some (_, some _) =>
+      Q (1#64, ()) m
 
 /-- Full WP specification of `lk_rep_cache_insert(rt, c, key, off, val)`: handles `key == 0`,
 automatic load-factor growth via `lk_rep_cache_grow`, empty-slot insertion (`lk_inc(val)` +
-`len + 1`), duplicate-key overwrite (`lk_inc` + `lk_dec`), and full-table fallback. -/
+`len + 1`), duplicate-key keep-first (`replace_fn.h:85-86`), and full-table fallback. -/
 @[expose] def lkRepCacheInsertSpec : Spec [i64, i64, i64, i32, i64] [i64] :=
   fun (rt, c, key, off, val, ()) m Q _ =>
     if key = 0#64 then
@@ -1453,7 +1442,7 @@ private theorem lkRepCacheGrowSpec_mono {mh c : BitVec 64} {m : Mem 64}
 
 theorem lk_rep_cache_insert_wp (Γ : Env)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
-    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (_hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hHash : Γ.Has "lk_rep_hash" lkRepHashSpec)
     (hGrow : Γ.Has "lk_rep_cache_grow" lkRepCacheGrowSpec) :
     ∀ xs m Q X, lkRepCacheInsertSpec xs m Q X →
@@ -1567,6 +1556,7 @@ theorem lk_rep_cache_insert_wp (Γ : Env)
                       · rw [ite_eq_left hmatch] at hprobe_eq
                         dsimp only [idx0] at hprobe_eq
                         rw [← hprobe_eq] at hres
+                        dsimp only at hres
                         rcases hmatch with ⟨hekeq, heoeq⟩
                         clear ih hm1
                         sym =>
@@ -1574,51 +1564,7 @@ theorem lk_rep_cache_insert_wp (Γ : Env)
                           ftactic =>
                             refine wp_join_state0 (α := Unit) (fun _ _ => False)
                               (fun _ _ _ hf => False.elim hf) (fun _ _ => ?_)
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
-                                refine lkIncSpec_mono hres (fun _ m3 ⟨R1, hm3, hcont⟩ => ?_)
-                                have hsp3 : (ent.atPtr (es + idx * 24#64) ⋆
-                                    (lkRepEntriesMem es (slots.take idx.toNat) ⋆
-                                     lkRepEntriesMem (es + BitVec.ofNat 64 ((idx.toNat + 1) * 24))
-                                       (slots.drop (idx.toNat + 1)) ⋆
-                                     cell64 (c + 384#64) es ⋆ cell64 (c + 392#64) mask ⋆
-                                     cell64 (c + 400#64) len ⋆ R1)) m3 := by
-                                  have ht := hm3
-                                  rw [lkRepEntriesMem_split_at es slots idx.toNat hidx_lt,
-                                    ← hmul] at ht
-                                  fperm ht
-                                unfold LkRepEntryVal.atPtr at hsp3
-                                clear hm3 hsp
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
-                                    rename_i m4 hm4
-                                    let pad0 := (slots[idx.toNat]?.map (·.pad)).getD 0#32
-                                    have hm4' :
-                                        (cell64 (c + 384#64) es ⋆ cell64 (c + 392#64) mask ⋆
-                                         cell64 (c + 400#64) len ⋆
-                                         lkRepEntriesMem es
-                                           (slots.set idx.toNat ⟨key, off, pad0, val⟩) ⋆
-                                         R1) m4 := by
-                                      have hset_eq :
-                                          slots.set idx.toNat ⟨key, off, pad0, val⟩ =
-                                          slots.take idx.toNat ++
-                                          ⟨key, off, pad0, val⟩ :: slots.drop (idx.toNat + 1) :=
-                                        list_set_eq_take_cons_drop _ _ _ hidx_lt
-                                      have hpad_eq : pad0 = ent.pad := by
-                                        dsimp only [pad0]; rw [hget]; rfl
-                                      rw [hset_eq, hpad_eq, lkRepEntriesMem_append_local,
-                                        List.length_take_of_le (by omega), lkRepEntriesMem,
-                                        addr_off_add, show idx.toNat * 24 + 24 =
-                                          (idx.toNat + 1) * 24 by omega, ← hmul]
-                                      unfold LkRepEntryVal.atPtr; dsimp only
-                                      rw [← hekeq, ← heoeq]
-                                      fperm hm4
-                                    apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                                    refine lkDecCoreSpec_mono (hcont m4 hm4') (fun _ m5 hQ5 => ?_)
-                                    sym => fsteps
+                            sym => fsteps
                       · rw [ite_eq_right hmatch] at hprobe_eq
                         have hstep1 : (step + 1#64).toNat = step.toNat + 1 := by
                           rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,

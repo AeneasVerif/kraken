@@ -1394,7 +1394,8 @@ the cache-put contract `putS` (`lkCpp0WhnfCachePutGroundSpec` vs
 `lkCpp0WhnfCachePutGroundAllocSpec`). Enforces:
 1. Env/version sync check (`lkWhnfCtxSyncAt ctx synced m`) BEFORE `lk_whnf_cache_lookup`,
    failing safe to `fallback_cb` on mismatch so stale cache hits cannot occur!
-2. `ctx->last_err != LK_WHNF_ERR_OK` OOM abort after `accel_cb` returns `0#64`. -/
+2. `ctx->last_err != LK_WHNF_ERR_OK` fail-closed abort checked BEFORE `accel_r != 0#64`
+   (releasing any non-null `accel_r` via `decS` with zero RC leak). -/
 @[expose] def lkCpp0WhnfAccelSpecCore (Ψ : CodeSpecEnv)
     (decS : Spec [i64, i64] [i32])
     (putS : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Post [i64] → Prop) :
@@ -1412,25 +1413,32 @@ the cache-put contract `putS` (`lkCpp0WhnfCachePutGroundSpec` vs
       let afterLookup (mA : Mem 64) : Prop :=
         lkCpp0TryReduceAccelSpecGen Ψ decS (rt, ctx, hooks, e, ()) mA
           (fun (accelR, ()) mB =>
-            if accelR ≠ 0#64 then
-              if ctx = 0#64 then
-                Q (accelR, ()) mB
+            let afterErr : Prop :=
+              if accelR ≠ 0#64 then
+                if ctx = 0#64 then
+                  Q (accelR, ()) mB
+                else
+                  ∃ (ucB : BitVec 32) (RcB : Mem 64 → Prop),
+                    (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
+                    if ucB = 0#32 then
+                      Q (accelR, ()) mB
+                    else
+                      putS rt (ctx + 8#64) e accelR mB (fun _ mC => Q (accelR, ()) mC)
               else
-                ∃ (ucB : BitVec 32) (RcB : Mem 64 → Prop),
-                  (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
-                  if ucB = 0#32 then
-                    Q (accelR, ()) mB
-                  else
-                    putS rt (ctx + 8#64) e accelR mB (fun _ mC => Q (accelR, ()) mC)
-            else if ctx = 0#64 then
-              runFallback mB
+                runFallback mB
+            if ctx = 0#64 then
+              afterErr
             else
               ∃ (errB : BitVec 32) (ReB : Mem 64 → Prop),
                 (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
                 if errB ≠ 0#32 then
-                  Q (0#64, ()) mB
+                  if accelR ≠ 0#64 then
+                    decS (rt, accelR, ()) mB (fun _ mC => Q (0#64, ()) mC)
+                      (fun _ _ _ _ => False)
+                  else
+                    Q (0#64, ()) mB
                 else
-                  runFallback mB)
+                  afterErr)
           (fun _ _ _ _ => False)
       if ctx = 0#64 then
         afterLookup m

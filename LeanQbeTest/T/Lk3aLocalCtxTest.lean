@@ -250,6 +250,7 @@ extern \"C\" {
   u32 lk_lctx_is_let_fvar(LkLocalCtx *lctx, u64 e);
   u64 lk_lctx_get_let_value(LkLocalCtx *lctx, u64 e);
   u64 lk_lctx_whnf_fvar(LkLocalCtx *lctx, u64 e);
+  u32 lk_lctx_validate_fvars(LkLocalCtx *lctx, u64 num, u64 *fvars);
   u64 lk_lctx_mk_lambda(LkRuntime *rt, LkLocalCtx *lctx, u64 num, u64 *fvars,
       u64 body, u32 remove_dead_let);
   u64 lk_lctx_mk_pi(LkRuntime *rt, LkLocalCtx *lctx, u64 num, u64 *fvars,
@@ -571,16 +572,53 @@ extern \"C\" u64 lk3a_test_mk_binding(u64 arena, u64 arena_len) {
   }
   lk_dec(rt, id0);
 
-  /* Case 4: malformed `fvars` (null / scalar / non-FVar) rejected BEFORE `lk_expr_abstract` */
+  /* Case 4 (P1-9): `lk_lctx_validate_fvars` distinguishes unknown/malformed fvars (`0u`) from
+     valid fvars (`1u`), and `mk_binding` rejects them before allocating! */
+  fvs[0ULL] = fvX; fvs[1ULL] = fvD; fvs[2ULL] = fvZ;
+  if (lk_lctx_validate_fvars(lctx, 3ULL, fvs) != 1u) {
+    return 113ULL;
+  }
+  if (lk_lctx_validate_fvars(lctx, 0ULL, (u64 *)0ULL) != 1u) {
+    return 114ULL;
+  }
+  if (lk_lctx_validate_fvars((LkLocalCtx *)0ULL, 0ULL, (u64 *)0ULL) != 0u) {
+    return 115ULL;
+  }
+  if (lk_lctx_validate_fvars(lctx, 1ULL, (u64 *)0ULL) != 0u) {
+    return 116ULL;
+  }
+  u64 nUnk = mk_nm1(rt, 0x55u);
+  lk_inc(nUnk);
+  u64 fvUnk = lk_expr_mk_fvar(rt, nUnk);
+  fvs[0ULL] = fvX; fvs[1ULL] = fvUnk;
+  if (lk_lctx_validate_fvars(lctx, 2ULL, fvs) != 0u) {
+    return 117ULL;
+  }
+  if (lk_lctx_mk_lambda(rt, lctx, 2ULL, fvs, fvX, 1u) != 0ULL) {
+    return 118ULL;
+  }
+  if (lk_lctx_mk_pi(rt, lctx, 2ULL, fvs, fvX, 0u) != 0ULL) {
+    return 119ULL;
+  }
+  lk_dec(rt, fvUnk); lk_dec(rt, nUnk);
   fvs[0ULL] = 0ULL;
+  if (lk_lctx_validate_fvars(lctx, 1ULL, fvs) != 0u) {
+    return 120ULL;
+  }
   if (lk_lctx_mk_lambda(rt, lctx, 1ULL, fvs, fvX, 1u) != 0ULL) {
     return 110ULL;
   }
   fvs[0ULL] = lk_box(0ULL);
+  if (lk_lctx_validate_fvars(lctx, 1ULL, fvs) != 0u) {
+    return 121ULL;
+  }
   if (lk_lctx_mk_lambda(rt, lctx, 1ULL, fvs, fvX, 1u) != 0ULL) {
     return 111ULL;
   }
   fvs[0ULL] = s0;
+  if (lk_lctx_validate_fvars(lctx, 1ULL, fvs) != 0u) {
+    return 122ULL;
+  }
   if (lk_lctx_mk_lambda(rt, lctx, 1ULL, fvs, fvX, 1u) != 0ULL) {
     return 112ULL;
   }
@@ -740,9 +778,15 @@ private def lk3aC99AsanDriver : String :=
   "static uint64_t test_accel_cb(uint64_t rt, uint64_t ctx, uint64_t e, uint64_t cb_ctx) {\n" ++
   "  (void)rt; (void)e; (void)cb_ctx;\n" ++
   "  g_cb_calls++;\n" ++
-  "  if (g_oom_mode != 0ULL) {\n" ++
+  "  if (g_oom_mode == 1ULL) {\n" ++
   "    *(uint32_t *)(uintptr_t)(ctx + 64ULL) = 1u; /* LK_WHNF_ERR_OOM */\n" ++
   "    return 0ULL;\n" ++
+  "  }\n" ++
+  "  if (g_oom_mode == 2ULL) {\n" ++
+  "    /* P1-5b: callback sets last_err != 0 AND returns a non-null owned expr! */\n" ++
+  "    *(uint32_t *)(uintptr_t)(ctx + 64ULL) = 1u;\n" ++
+  "    lk_inc(g_ret_obj);\n" ++
+  "    return g_ret_obj;\n" ++
   "  }\n" ++
   "  lk_inc(g_ret_obj);\n" ++
   "  return g_ret_obj;\n" ++
@@ -807,6 +851,21 @@ private def lk3aC99AsanDriver : String :=
   "      (uint64_t)(uintptr_t)&test_fb_cb, 0ULL);\n" ++
   "  if (r4 != 0ULL || g_fb_calls != 1ULL ||\n" ++
   "      *(uint64_t *)(uintptr_t)(hooks + 32ULL) != misses_before) return 10;\n" ++
+  "  /* 6. P1-5b: last_err != 0 with non-null accel_r MUST fail closed & lk_dec(accel_r)! */\n" ++
+  "  *(uint32_t *)(uintptr_t)(ctx + 64ULL) = 0u;\n" ++
+  "  g_oom_mode = 2ULL;\n" ++
+  "  uint64_t r5 = lk_cpp0_whnf_accel(rt, ctx, hooks, appE,\n" ++
+  "      (uint64_t)(uintptr_t)&test_fb_cb, 0ULL);\n" ++
+  "  if (r5 != 0ULL || g_fb_calls != 1ULL || *(uint32_t *)(uintptr_t)(ctx + 64ULL) == 0u) {\n" ++
+  "    return 12;\n" ++
+  "  }\n" ++
+  "  *(uint32_t *)(uintptr_t)(ctx + 64ULL) = 0u;\n" ++
+  "  uint64_t r6 = lk_cpp0_whnf_core_accel(rt, ctx, hooks, appE,\n" ++
+  "      (uint64_t)(uintptr_t)&test_fb_cb, 0ULL);\n" ++
+  "  if (r6 != 0ULL || g_fb_calls != 1ULL || *(uint32_t *)(uintptr_t)(ctx + 64ULL) == 0u) {\n" ++
+  "    return 13;\n" ++
+  "  }\n" ++
+  "  g_oom_mode = 0ULL;\n" ++
   "  /* Cleanup cache & objects -> verify 0 leaked heap objects */\n" ++
   "  uint64_t es_ptr = *(uint64_t *)(uintptr_t)(ctx + 8ULL);\n" ++
   "  uint64_t cap = *(uint64_t *)(uintptr_t)(ctx + 16ULL);\n" ++
@@ -873,9 +932,13 @@ private def lk3aC99AsanDriver : String :=
 #assert_std3 lkNgenAt_injective
 #assert_std3 lkLctxMkBindingPure_deadLet_single
 #assert_std3 lkLctxMkBindingPure_liveLet_single
+#assert_std3 lkLctxMkBindingPure_none_of_not_valid
 #assert_std3 lkLocalCtxCertMod_checkAcyclicTrie
 #assert_std3 lkLocalCtxCertMod_moduleOk
 #assert_std3 lkLocalCtxCertUnit
+#assert_std3 lkLocalCtxValidateCertMod_checkAcyclicTrie
+#assert_std3 lkLocalCtxValidateCertMod_moduleOk
+#assert_std3 lk_lctx_validate_fvars_wp
 #assert_std3 poly_eq_constSafeStd3
 #assert_std3 poly_exists_constSafeStd3
 #assert_std3 poly_prod_constSafeStd3

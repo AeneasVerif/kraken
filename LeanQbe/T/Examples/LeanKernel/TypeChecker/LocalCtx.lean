@@ -134,6 +134,10 @@ cpp0_header! "lk_local_ctx.hpp" "
 #define LK_LCTX_BIND_LAMBDA           1u
 #define LK_LCTX_BIND_REMOVE_DEAD_LET  2u
 
+#define LK_LCTX_ERR_OK                0u
+#define LK_LCTX_ERR_UNKNOWN_FVAR      1u
+#define LK_LCTX_ERR_OOM               2u
+
 extern \"C\" {
   u64 lk_box(u64 n);
   u32 lk_ctor_get_uint8(u64 o, u32 off);
@@ -602,6 +606,31 @@ extern \"C\" u64 lk_lctx_whnf_fvar(LkLocalCtx *lctx, u64 e) {
   return v;
 }
 
+/* Validate that every entry `fvars[0..num-1]` is a valid `Expr.fvar` declared in `lctx`
+   (`P1-9`). Returns `1u` if valid (including `num == 0`), `0u` on null `lctx`, null `fvars`
+   (when `num > 0`), malformed entry, or unknown free variable. Callers of
+   `lk_lctx_mk_binding` / `lk_lctx_mk_lambda` / `lk_lctx_mk_pi` can distinguish unknown-fvar
+   (`0u`) from OOM (`1u` when `mk_binding` returns `0ULL`) with zero ABI churn. */
+extern \"C\" u32 lk_lctx_validate_fvars(LkLocalCtx *lctx, u64 num, u64 *fvars) {
+  if ((u64)lctx == 0ULL) {
+    return 0u;
+  }
+  if (num == 0ULL) {
+    return 1u;
+  }
+  if ((u64)fvars == 0ULL) {
+    return 0u;
+  }
+  u64 k = 0ULL;
+  while (k < num) {
+    if (lk_lctx_find_decl_fvar(lctx, fvars[k]) == 0ULL) {
+      return 0u;
+    }
+    k = k + 1ULL;
+  }
+  return 1u;
+}
+
 /* Upstream `local_ctx::mk_binding<is_lambda>` (`local_ctx.cpp:66-98`):
    abstracts `body` over `fvars[0..num-1]`, walks `i = num - 1` down to `0`, handles `ldecl`
    with `remove_dead_let` (`!remove_dead_let || has_loose_bvar(r, 0)` else
@@ -612,18 +641,10 @@ extern \"C\" u64 lk_lctx_mk_binding(
   if ((u64)lctx == 0ULL || body == 0ULL) {
     return 0ULL;
   }
-  if (num != 0ULL && (u64)fvars == 0ULL) {
+  /* Pre-validate every `fvars[0..num-1]` in `lctx` before invoking `lk_expr_abstract` so
+     malformed or unknown free variables fail closed without allocating. */
+  if (lk_lctx_validate_fvars(lctx, num, fvars) == 0u) {
     return 0ULL;
-  }
-  /* Pre-validate every `fvars[0..num-1]` before invoking `lk_expr_abstract` so malformed
-     null/scalar/non-`FVar` entries fail closed without dereferencing inside `abstract`. */
-  u64 k = 0ULL;
-  while (k < num) {
-    u64 fv = fvars[k];
-    if (fv == 0ULL || lk_is_scalar(fv) != 0u || lk_obj_tag(fv) != LK_EXPR_FVAR) {
-      return 0ULL;
-    }
-    k = k + 1ULL;
   }
   u32 is_lambda = flags & LK_LCTX_BIND_LAMBDA;
   u32 remove_dead_let = flags & LK_LCTX_BIND_REMOVE_DEAD_LET;
@@ -715,15 +736,15 @@ extern \"C\" u64 lk_lctx_mk_pi(
 @[expose] def lkLocalCtxCore_fns : List Fn :=
   lkLocalCtxCoreSrc_fns
 
-/-- Extended lookup / `whnf_fvar` / `mk_binding` subset (`10` functions). -/
+/-- Extended lookup / `whnf_fvar` / `validate_fvars` / `mk_binding` subset (`11` functions). -/
 @[expose] def lkLocalCtxOps_fns : List Fn :=
   lkLocalCtxOpsSrc_fns
 
-/-- All `33` C++0 `LocalCtx` & `NameGenerator` functions. -/
+/-- All `34` C++0 `LocalCtx` & `NameGenerator` functions. -/
 @[expose] def lkLocalCtx_fns : List Fn :=
   lkLocalCtxCore_fns ++ lkLocalCtxOps_fns
 
-/-- Closed acyclic module combining `lkCoreFullMod` + all `33` `LocalCtx` / `NameGen` functions. -/
+/-- Closed acyclic module combining `lkCoreFullMod` + all `34` `LocalCtx` / `NameGen` functions. -/
 @[expose] def lkLocalCtxFullMod : LeanQbe.T.Module :=
   { fns := lkCoreFullMod.fns ++ lkLocalCtx_fns
     externs := []
@@ -732,8 +753,8 @@ extern \"C\" u64 lk_lctx_mk_pi(
 end
 
 #guard lkLocalCtxCore_fns.length == 23
-#guard lkLocalCtxOps_fns.length == 10
-#guard lkLocalCtx_fns.length == 33
+#guard lkLocalCtxOps_fns.length == 11
+#guard lkLocalCtx_fns.length == 34
 #guard lkLocalCtx_fns.all (fun f => f.as.length <= 6)
 #guard (lkLocalCtxFullMod.fns.map Fn.name).eraseDups.length == lkLocalCtxFullMod.fns.length
 #guard lkLocalCtxFullMod.checkAcyclicTrie == true
@@ -928,10 +949,78 @@ abbrev LkLocalCtxModel : Type := List LkLocalDeclModel
         lkLctxMkBindingLoop lctx isLambda removeDeadLet fvars i r'
     | _ => none
 
+/-- Pure `lk_lctx_validate_fvars`: `true` iff every entry is an `Expr.fvar` declared in `lctx`. -/
+@[expose] def lkLctxValidateFvarsPure (lctx : LkLocalCtxModel) (fvars : List LkExpr) : Bool :=
+  fvars.all fun
+    | .fvar fid => (lkLctxFindPure lctx fid).isSome
+    | _ => false
+
 /-- Pure `local_ctx::mk_binding` (`local_ctx.cpp:66-98`). -/
 @[expose] def lkLctxMkBindingPure (lctx : LkLocalCtxModel) (isLambda removeDeadLet : Bool)
     (fvars : List LkExpr) (body : LkExpr) : Option LkExpr :=
   lkLctxMkBindingLoop lctx isLambda removeDeadLet fvars fvars.length (body.abstractPure 0 fvars)
+
+private theorem lkLctxMkBindingLoop_none_of_bad (lctx : LkLocalCtxModel)
+    (isLambda removeDeadLet : Bool) (fvars : List LkExpr) :
+    ∀ (k : Nat) (r : LkExpr),
+      (∃ j < k, match fvars[j]? with
+        | some (.fvar fid) => lkLctxFindPure lctx fid = none
+        | _ => True) →
+      lkLctxMkBindingLoop lctx isLambda removeDeadLet fvars k r = none
+  | 0, _, ⟨_, hlt, _⟩ => by omega
+  | k + 1, r, ⟨j, hlt, hbad⟩ => by
+    unfold lkLctxMkBindingLoop
+    by_cases hjk : j = k
+    · subst hjk
+      cases hget : fvars[j]? with
+      | none => rfl
+      | some e =>
+        rw [hget] at hbad
+        cases e with
+        | fvar fid =>
+          dsimp only at hbad
+          simp [hbad]
+        | _ => rfl
+    · have hjlt : j < k := by omega
+      cases hget : fvars[k]? with
+      | none => rfl
+      | some e =>
+        cases e with
+        | fvar fid =>
+          cases hfind : lkLctxFindPure lctx fid with
+          | none => simp [hfind]
+          | some d =>
+            cases d with
+            | cdecl idx fid' uname dtype bi =>
+              simp only [hfind]
+              exact lkLctxMkBindingLoop_none_of_bad lctx isLambda removeDeadLet fvars k _
+                ⟨j, hjlt, hbad⟩
+            | ldecl idx fid' uname dtype dval =>
+              simp only [hfind]
+              split <;>
+                exact lkLctxMkBindingLoop_none_of_bad lctx isLambda removeDeadLet fvars k _
+                  ⟨j, hjlt, hbad⟩
+        | _ => rfl
+
+/-- If `lkLctxValidateFvarsPure lctx fvars = false`, then `lkLctxMkBindingPure` returns `none`. -/
+theorem lkLctxMkBindingPure_none_of_not_valid (lctx : LkLocalCtxModel)
+    (isLambda removeDeadLet : Bool) (fvars : List LkExpr) (body : LkExpr)
+    (hinv : lkLctxValidateFvarsPure lctx fvars = false) :
+    lkLctxMkBindingPure lctx isLambda removeDeadLet fvars body = none := by
+  unfold lkLctxValidateFvarsPure at hinv
+  rw [List.all_eq_false] at hinv
+  rcases hinv with ⟨e, hmem, hnot⟩
+  obtain ⟨j, hj, hget⟩ := List.getElem_of_mem hmem
+  apply lkLctxMkBindingLoop_none_of_bad
+  refine ⟨j, hj, ?_⟩
+  rw [List.getElem?_eq_getElem hj, hget]
+  cases e with
+  | fvar fid =>
+    dsimp only at hnot ⊢
+    cases hfind : lkLctxFindPure lctx fid with
+    | none => rfl
+    | some _ => simp [hfind] at hnot
+  | _ => trivial
 
 /-- Single dead `let` removal theorem: if `body` does not mention `x`, then
 `mk_binding (removeDeadLet := true) [fvar x] body` drops the dead `let` completely and returns
@@ -968,6 +1057,7 @@ private theorem lkLocalCtx_std3_bundle : True := by
   let _ := @lkNgenAt_injective
   let _ := @lkLctxMkBindingPure_deadLet_single
   let _ := @lkLctxMkBindingPure_liveLet_single
+  let _ := @lkLctxMkBindingPure_none_of_not_valid
   trivial
 
 #assert_std3 lkLocalCtx_std3_bundle

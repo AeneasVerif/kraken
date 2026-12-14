@@ -52,6 +52,7 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName
 open LeanQbe.T.Examples.LeanKernel.Core.Cert
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 open scoped LeanQbe.T.FC
@@ -1775,12 +1776,598 @@ module. -/
 @[expose] def lkLocalCtxCertUnit : QbeUnit :=
   ⟨lkLocalCtxCertMod, lkLocalCtxCertEnv, lkLocalCtxCertMod_moduleOk⟩
 
+/-! ## 5. Lookup & Unknown-FVar Validation WP Proofs (`P1-9`, `lkLocalCtxValidateCertMod`) -/
+
+/-- Logical record for one persistent cons-node in an `LkLocalCtx` list. -/
+structure LkLctxNode where
+  declPtr   : BitVec 64
+  hashVal   : BitVec 64
+  fvarIdPtr : BitVec 64
+  fvarName  : LkName
+
+/-- Read-only memory predicate describing the persistent cons-chain of `LkLocalCtx` from `cur`. -/
+@[expose] def lkLctxChainAt (NatAt : BitVec 64 → Nat → Prop) (m : Mem 64) :
+    List LkLctxNode → BitVec 64 → Prop
+  | [], cur => cur = 0#64 ∨ isTaggedScalar cur = true
+  | nd :: rest, cur =>
+    cur ≠ 0#64 ∧ isTaggedScalar cur = false ∧
+    (∃ R1, (cell64 (cur + 24#64) nd.hashVal ⋆ R1) m) ∧
+    (∃ R2, (cell64 (cur + 8#64) nd.declPtr ⋆ R2) m) ∧
+    (∃ R3, (cell64 (nd.declPtr + 16#64) nd.fvarIdPtr ⋆ R3) m) ∧
+    lkNameMemAt NatAt m nd.fvarName nd.fvarIdPtr ∧
+    ∃ (nxt : BitVec 64) (R4 : Mem 64 → Prop),
+      (cell64 (cur + 16#64) nxt ⋆ R4) m ∧ lkLctxChainAt NatAt m rest nxt
+
+/-- Pure hash-gated linear lookup matching `lk_lctx_find_decl` (`LocalCtx.lean:541-558`). -/
+@[expose] def lkLctxChainLookup (h : BitVec 64) (target : LkName) : List LkLctxNode → BitVec 64
+  | [] => 0#64
+  | nd :: rest =>
+    if nd.hashVal = h then
+      if nd.fvarName == target then nd.declPtr else lkLctxChainLookup h target rest
+    else lkLctxChainLookup h target rest
+
+/-- Semantic bridge: when every node caches `nd.hashVal = nd.fvarName.hash` and has a non-null
+declaration pointer, `lkLctxChainLookup target.hash target nodes ≠ 0#64` iff `target` appears in
+`nodes`! -/
+theorem lkLctxChainLookup_ne_zero_iff (target : LkName) :
+    ∀ (nodes : List LkLctxNode),
+      (∀ nd ∈ nodes, nd.hashVal = nd.fvarName.hash ∧ nd.declPtr ≠ 0#64) →
+      (lkLctxChainLookup target.hash target nodes ≠ 0#64 ↔
+        ∃ nd ∈ nodes, nd.fvarName = target)
+  | [], _ => by simp [lkLctxChainLookup]
+  | nd :: rest, hall => by
+    have hnd := hall nd List.mem_cons_self
+    have hrest : ∀ x ∈ rest, x.hashVal = x.fvarName.hash ∧ x.declPtr ≠ 0#64 :=
+      fun x hx => hall x (List.mem_cons_of_mem _ hx)
+    have ih := lkLctxChainLookup_ne_zero_iff target rest hrest
+    unfold lkLctxChainLookup
+    by_cases hheq : nd.hashVal = target.hash
+    · rw [ite_eq_left hheq]
+      by_cases hneq : nd.fvarName = target
+      · have hbeq : (nd.fvarName == target) = true := beq_iff_eq.mpr hneq
+        rw [ite_eq_left hbeq]
+        exact ⟨fun _ => ⟨nd, List.mem_cons_self, hneq⟩, fun _ => hnd.2⟩
+      · have hbeq : (nd.fvarName == target) = false := beq_false_of_ne hneq
+        rw [ite_eq_right (by simp [hbeq]), ih]
+        constructor
+        · rintro ⟨x, hx, hxn⟩; exact ⟨x, List.mem_cons_of_mem _ hx, hxn⟩
+        · rintro ⟨x, hx, hxn⟩
+          rcases List.mem_cons.mp hx with rfl | hxt
+          · exact absurd hxn hneq
+          · exact ⟨x, hxt, hxn⟩
+    · rw [ite_eq_right hheq, ih]
+      have hneq : nd.fvarName ≠ target := fun heq => hheq (hnd.1.trans (congrArg LkName.hash heq))
+      constructor
+      · rintro ⟨x, hx, hxn⟩; exact ⟨x, List.mem_cons_of_mem _ hx, hxn⟩
+      · rintro ⟨x, hx, hxn⟩
+        rcases List.mem_cons.mp hx with rfl | hxt
+        · exact absurd hxn hneq
+        · exact ⟨x, hxt, hxn⟩
+
+/-- Read-only WP specification of `lk_lctx_find_decl(lctx, fvar_name)`. -/
+@[expose] def lkLctxFindDeclSpec : Spec [i64, i64] [i64] :=
+  fun (lctx, fvarName, ()) m Q _ =>
+    if lctx = 0#64 ∨ fvarName = 0#64 then
+      Q (0#64, ()) m
+    else
+      ∃ (NatAt : BitVec 64 → Nat → Prop) (target : LkName)
+        (head numIdx pool : BitVec 64) (nodes : List LkLctxNode) (Rctx : Mem 64 → Prop),
+        LkNatPairCompat NatAt m ∧ LkNameMemDet NatAt m ∧
+        lkNameMemAt NatAt m target fvarName ∧
+        (lkLocalCtxMem lctx head numIdx pool ⋆ Rctx) m ∧
+        lkLctxChainAt NatAt m nodes head ∧
+        Q (lkLctxChainLookup target.hash target nodes, ()) m
+
+/-- Read-only WP specification of `lk_lctx_find_decl_fvar(lctx, e)`. -/
+@[expose] def lkLctxFindDeclFvarSpec : Spec [i64, i64] [i64] :=
+  fun (lctx, e, ()) m Q _ =>
+    if lctx = 0#64 ∨ e = 0#64 ∨ isTaggedScalar e = true then
+      Q (0#64, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (Rh : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr e hdr ⋆ Rh) m ∧
+        if hdr.tag ≠ 1#8 then
+          Q (0#64, ()) m
+        else
+          ∃ (fid : BitVec 64) (Rf : Mem 64 → Prop),
+            (cell64 (e + 8#64) fid ⋆ Rf) m ∧
+            lkLctxFindDeclSpec (lctx, fid, ()) m Q (fun _ _ _ _ => False)
+
+/-- Read-only per-element validation continuation for `lk_lctx_validate_fvars`. -/
+@[expose] def lkLctxValidateFvarsList (lctx : BitVec 64) :
+    List (BitVec 64) → Mem 64 → Post [i32] → Prop
+  | [], m, Q => Q (1#32, ()) m
+  | fv :: rest, m, Q =>
+    lkLctxFindDeclFvarSpec (lctx, fv, ()) m
+      (fun (d, ()) m1 =>
+        if d = 0#64 then Q (0#32, ()) m1
+        else lkLctxValidateFvarsList lctx rest m1 Q)
+      (fun _ _ _ _ => False)
+
+/-- Full read-only WP specification of `lk_lctx_validate_fvars(lctx, num, fvars)` (`P1-9`). -/
+@[expose] def lkLctxValidateFvarsSpec : Spec [i64, i64, i64] [i32] :=
+  fun (lctx, num, fvars, ()) m Q _ =>
+    if lctx = 0#64 then Q (0#32, ()) m
+    else if num = 0#64 then Q (1#32, ()) m
+    else if fvars = 0#64 then Q (0#32, ()) m
+    else
+      ∃ (fvPtrs : List (BitVec 64)) (Rf : Mem 64 → Prop),
+        fvPtrs.length = num.toNat ∧
+        fvPtrs.length * 8 < 2 ^ 64 ∧
+        (array64 fvars fvPtrs ⋆ Rf) m ∧
+        lkLctxValidateFvarsList lctx fvPtrs m Q
+
+end
+
+private theorem lkNameMemAt_hash_spec {NatAt : BitVec 64 → Nat → Prop} {m : Mem 64}
+    {n : LkName} {p : BitVec 64} (h : lkNameMemAt NatAt m n p)
+    {Q : Tup Val [i64] → Mem 64 → Prop} {X : XPost}
+    (hQ : Q (n.hash, ()) m) :
+    lkNameHashSpec (p, ()) m Q X := by
+  dsimp only [lkNameHashSpec]
+  cases n with
+  | anonymous =>
+    subst h; rw [ite_eq_left (by decide : isTaggedScalar 1#64 = true)]; exact hQ
+  | str pre s =>
+    rcases h with ⟨hns, hdr, pp, sp, R, _, hm, _, _⟩
+    rw [ite_eq_right (by simp [hns])]
+    exact ⟨(LkName.str pre s).hash,
+      LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) pp ⋆ cell64 (p + 16#64) sp ⋆ R,
+      by fperm hm, hQ⟩
+  | num pre k =>
+    rcases h with ⟨hns, hdr, pp, np, R, _, hm, _, _⟩
+    rw [ite_eq_right (by simp [hns])]
+    exact ⟨(LkName.num pre k).hash,
+      LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) pp ⋆ cell64 (p + 16#64) np ⋆ R,
+      by fperm hm, hQ⟩
+
+private theorem lkLctxFindDeclSpec_mono {lctx fid : BitVec 64} {m : Mem 64}
+    {Q1 Q2 : Post [i64]} {X1 X2 : XPost}
+    (h : lkLctxFindDeclSpec (lctx, fid, ()) m Q1 X1)
+    (himp : ∀ r m', Q1 r m' → Q2 r m') :
+    lkLctxFindDeclSpec (lctx, fid, ()) m Q2 X2 := by
+  dsimp only [lkLctxFindDeclSpec] at h ⊢
+  by_cases h0 : lctx = 0#64 ∨ fid = 0#64
+  · rw [ite_eq_left h0] at h ⊢; exact himp _ _ h
+  · rw [ite_eq_right h0] at h ⊢
+    rcases h with ⟨NatAt, target, head, numIdx, pool, nodes, Rctx, h1, h2, h3, h4, h5, hq⟩
+    exact ⟨NatAt, target, head, numIdx, pool, nodes, Rctx, h1, h2, h3, h4, h5, himp _ _ hq⟩
+
+private theorem lkLctxFindDeclFvarSpec_mono {lctx e : BitVec 64} {m : Mem 64}
+    {Q1 Q2 : Post [i64]} {X1 X2 : XPost}
+    (h : lkLctxFindDeclFvarSpec (lctx, e, ()) m Q1 X1)
+    (himp : ∀ r m', Q1 r m' → Q2 r m') :
+    lkLctxFindDeclFvarSpec (lctx, e, ()) m Q2 X2 := by
+  dsimp only [lkLctxFindDeclFvarSpec] at h ⊢
+  by_cases h0 : lctx = 0#64 ∨ e = 0#64 ∨ isTaggedScalar e = true
+  · rw [ite_eq_left h0] at h ⊢; exact himp _ _ h
+  · rw [ite_eq_right h0] at h ⊢
+    rcases h with ⟨hdr, Rh, hm, hbr⟩
+    refine ⟨hdr, Rh, hm, ?_⟩
+    by_cases ht : hdr.tag ≠ 1#8
+    · rw [ite_eq_left ht] at hbr ⊢; exact himp _ _ hbr
+    · rw [ite_eq_right ht] at hbr ⊢
+      rcases hbr with ⟨fid, Rf, hmf, hfd⟩
+      exact ⟨fid, Rf, hmf, lkLctxFindDeclSpec_mono hfd himp⟩
+
+private theorem lkLctxFindDeclFvarSpec_readOnly {lctx e : BitVec 64} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (h : lkLctxFindDeclFvarSpec (lctx, e, ()) m Q X) :
+    lkLctxFindDeclFvarSpec (lctx, e, ()) m (fun r m' => m' = m ∧ Q r m') X := by
+  dsimp only [lkLctxFindDeclFvarSpec] at h ⊢
+  by_cases h0 : lctx = 0#64 ∨ e = 0#64 ∨ isTaggedScalar e = true
+  · rw [ite_eq_left h0] at h ⊢; exact ⟨rfl, h⟩
+  · rw [ite_eq_right h0] at h ⊢
+    rcases h with ⟨hdr, Rh, hm, hbr⟩
+    refine ⟨hdr, Rh, hm, ?_⟩
+    by_cases ht : hdr.tag ≠ 1#8
+    · rw [ite_eq_left ht] at hbr ⊢; exact ⟨rfl, hbr⟩
+    · rw [ite_eq_right ht] at hbr ⊢
+      rcases hbr with ⟨fid, Rf, hmf, hfd⟩
+      refine ⟨fid, Rf, hmf, ?_⟩
+      dsimp only [lkLctxFindDeclSpec] at hfd ⊢
+      by_cases h1 : lctx = 0#64 ∨ fid = 0#64
+      · rw [ite_eq_left h1] at hfd ⊢; exact ⟨rfl, hfd⟩
+      · rw [ite_eq_right h1] at hfd ⊢
+        rcases hfd with ⟨NatAt, target, head, numIdx, pool, nodes, Rctx, h1', h2, h3, h4, h5, hq⟩
+        exact ⟨NatAt, target, head, numIdx, pool, nodes, Rctx, h1', h2, h3, h4, h5, rfl, hq⟩
+
+public section
+
+theorem lk_lctx_find_decl_wp (Γ : Env)
+    (hScal : Γ.Has "lk_is_scalar" lkIsScalarSpec)
+    (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
+    (hGetU64 : Γ.Has "lk_ctor_get_uint64" lkCtorGetU64Spec)
+    (hNameHash : Γ.Has "lk_name_hash" lkNameHashSpec)
+    (hNameEq : Γ.Has "lk_name_eq" lkNameEqSpec) :
+    ∀ xs m Q X, lkLctxFindDeclSpec xs m Q X →
+      Func.wp Γ lk_lctx_find_decl.body xs m Q X := by
+  dsimp [lk_lctx_find_decl]
+  rintro ⟨lctx, fvarName, ⟨⟩⟩ m Q X hspec
+  unfold Func.wp lk_lctx_find_decl_body
+  dsimp only [lkLctxFindDeclSpec] at hspec
+  by_cases h0 : lctx = 0#64 ∨ fvarName = 0#64
+  · rw [ite_eq_left h0] at hspec
+    rcases h0 with rfl | rfl
+    · sym => fsteps
+    · by_cases hl0 : lctx = 0#64
+      · subst hl0; sym => fsteps
+      · sym => fsteps
+  · rw [ite_eq_right h0] at hspec
+    have hlNe : lctx ≠ 0#64 := fun h => h0 (Or.inl h)
+    have hfNe : fvarName ≠ 0#64 := fun h => h0 (Or.inr h)
+    rcases hspec with
+      ⟨NatAt, target, head, numIdx, pool, nodes0, Rctx, hCompat, hDet, hTarg, hmCtx, hChain0, hQ0⟩
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_of_spec; apply hNameHash; dsimp only [vals, Arg.val]
+        refine lkNameMemAt_hash_spec hTarg ?_
+        unfold lkLocalCtxMem at hmCtx
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            let res0 := lkLctxChainLookup target.hash target nodes0
+            refine wp_while_record (ts := [i64]) (α := BitVec 64 × List LkLctxNode)
+              (fun st => (st.1, ())) (fun st => st.2.length)
+              (fun st => lkLctxChainAt NatAt m st.2 st.1 ∧
+                lkLctxChainLookup target.hash target st.2 = res0)
+              (fun _ => Eq m) emp
+              (fun _L hL => hL (head, nodes0) m ⟨hChain0, rfl⟩ (by rw [sep_emp]))
+              fun _L st m1 ⟨hChain, hResEq⟩ hm1 ih => ?_
+            rcases st with ⟨cur, nodes⟩
+            rw [sep_emp] at hm1; subst hm1
+            dsimp only [Blocks.get] at hChain hResEq ⊢
+            cases nodes with
+            | nil =>
+              dsimp only [lkLctxChainLookup] at hResEq
+              have hQnil : Q (0#64, ()) m := by rw [hResEq]; exact hQ0
+              dsimp only [lkLctxChainAt] at hChain
+              clear ih hQ0
+              rcases hChain with rfl | hsc
+              · sym => fsteps
+              · by_cases hc0 : cur = 0#64
+                · subst hc0; sym => fsteps
+                · sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      apply wp_call_of_spec; apply hScal
+                      dsimp only [vals, Arg.val, lkIsScalarSpec]
+                      rw [ite_eq_left hsc]
+                      sym => fsteps
+            | cons nd rest =>
+              rcases hChain with ⟨hcNe, hscF, ⟨R1, hmH⟩, ⟨R2, hmD⟩, ⟨R3, hmFid⟩, hNm,
+                nxt, R4, hmNxt, hChainRest⟩
+              have hscNe : isTaggedScalar cur ≠ true := by rw [hscF]; decide
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  apply wp_call_of_spec; apply hScal
+                  dsimp only [vals, Arg.val, lkIsScalarSpec]
+                  rw [ite_eq_right hscNe]
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      intro Jnext hJnext
+                      have hGoNext : lkLctxChainLookup target.hash target rest = res0 →
+                          Jnext.1 () m := fun hResRest => by
+                        apply hJnext.1 () m
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            apply wp_call_of_spec; apply hGet
+                            dsimp only [vals, Arg.val, lkCtorGetSpec]
+                            have ha1 : cur + 8#64 + ((1 : BitVec 32).setWidth 64 <<< 3) =
+                                cur + 16#64 := by
+                              rw [BitVec.add_assoc]; rfl
+                            refine ⟨nxt, R4, by rw [ha1]; exact hmNxt, ?_⟩
+                            exact ih (nxt, rest) m (by simp) ⟨hChainRest, hResRest⟩
+                              (by rw [sep_emp])
+                      clear hJnext ih
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          apply wp_call_of_spec; apply hGetU64
+                          dsimp only [vals, Arg.val, lkCtorGetU64Spec]
+                          have haH : cur + 8#64 + (16 : BitVec 32).setWidth 64 =
+                              cur + 24#64 := by
+                            rw [BitVec.add_assoc]; rfl
+                          refine ⟨nd.hashVal, R1, by rw [haH]; exact hmH, ?_⟩
+                          dsimp only [lkLctxChainLookup] at hResEq
+                          by_cases hheq : nd.hashVal = target.hash
+                          · rw [ite_eq_left hheq] at hResEq
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                apply wp_call_of_spec; apply hGet
+                                dsimp only [vals, Arg.val, lkCtorGetSpec]
+                                have ha0 : cur + 8#64 + ((0 : BitVec 32).setWidth 64 <<< 3) =
+                                    cur + 8#64 := by
+                                  rw [show ((0 : BitVec 32).setWidth 64 <<< 3) = 0#64 from rfl,
+                                    BitVec.add_zero]
+                                refine ⟨nd.declPtr, R2, by rw [ha0]; exact hmD, ?_⟩
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    apply wp_call_of_spec; apply hGet
+                                    dsimp only [vals, Arg.val, lkCtorGetSpec]
+                                    have haD1 :
+                                        nd.declPtr + 8#64 + ((1 : BitVec 32).setWidth 64 <<< 3) =
+                                        nd.declPtr + 16#64 := by
+                                      rw [BitVec.add_assoc]; rfl
+                                    refine ⟨nd.fvarIdPtr, R3, by rw [haD1]; exact hmFid, ?_⟩
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        apply wp_call_of_spec; apply hNameEq
+                                        dsimp only [vals, Arg.val, lkNameEqSpec]
+                                        refine ⟨NatAt, nd.fvarName, target,
+                                          hCompat, hDet, hNm, hTarg, ?_⟩
+                                        by_cases hneq : (nd.fvarName == target) = true
+                                        · rw [ite_eq_left hneq] at hResEq ⊢
+                                          have hQd : Q (nd.declPtr, ()) m := by
+                                            rw [hResEq]; exact hQ0
+                                          clear hGoNext hQ0
+                                          sym => fsteps
+                                        · rw [ite_eq_right hneq] at hResEq ⊢
+                                          sym => fsteps; tactic => exact hGoNext hResEq
+                          · rw [ite_eq_right hheq] at hResEq
+                            sym => fsteps; tactic => exact hGoNext hResEq
+
+theorem lk_lctx_find_decl_fvar_wp (Γ : Env)
+    (hScal : Γ.Has "lk_is_scalar" lkIsScalarSpec)
+    (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
+    (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
+    (hFind : Γ.Has "lk_lctx_find_decl" lkLctxFindDeclSpec) :
+    ∀ xs m Q X, lkLctxFindDeclFvarSpec xs m Q X →
+      Func.wp Γ lk_lctx_find_decl_fvar.body xs m Q X := by
+  dsimp [lk_lctx_find_decl_fvar]
+  rintro ⟨lctx, e, ⟨⟩⟩ m Q X hspec
+  unfold Func.wp lk_lctx_find_decl_fvar_body
+  dsimp only [lkLctxFindDeclFvarSpec] at hspec
+  by_cases hbad : lctx = 0#64 ∨ e = 0#64 ∨ isTaggedScalar e = true
+  · rw [ite_eq_left hbad] at hspec
+    rcases hbad with rfl | rfl | hsc
+    · sym => fsteps
+    · by_cases hl0 : lctx = 0#64
+      · subst hl0; sym => fsteps
+      · sym => fsteps
+    · by_cases hl0 : lctx = 0#64
+      · subst hl0; sym => fsteps
+      · by_cases he0 : e = 0#64
+        · subst he0; sym => fsteps
+        · sym =>
+            fsteps_nogrp
+            ftactic =>
+              apply wp_call_of_spec; apply hScal; dsimp only [vals, Arg.val, lkIsScalarSpec]
+              rw [ite_eq_left hsc]
+              sym => fsteps
+  · rw [ite_eq_right hbad] at hspec
+    have hlNe : lctx ≠ 0#64 := fun h => hbad (Or.inl h)
+    have heNe : e ≠ 0#64 := fun h => hbad (Or.inr (Or.inl h))
+    have hscNe : isTaggedScalar e ≠ true := fun h => hbad (Or.inr (Or.inr h))
+    rcases hspec with ⟨hdr, Rh, hmH, hbr⟩
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_of_spec; apply hScal; dsimp only [vals, Arg.val, lkIsScalarSpec]
+        rw [ite_eq_right hscNe]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]
+            rw [ite_eq_right hscNe]
+            refine ⟨hdr, Rh, hmH, ?_⟩
+            by_cases ht : hdr.tag ≠ 1#8
+            · rw [ite_eq_left ht] at hbr
+              have ht32 : hdr.tag.setWidth 32 ≠ 1#32 := fun he =>
+                ht (BitVec.eq_of_toNat_eq (by
+                  have h1 := congrArg BitVec.toNat he
+                  have hlt := hdr.tag.isLt
+                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)] at h1
+                  exact h1))
+              sym => fsteps
+            · rw [ite_eq_right ht] at hbr
+              have ht1 : hdr.tag = 1#8 := Classical.byContradiction fun h => ht h
+              have ht32 : hdr.tag.setWidth 32 = 1#32 := by rw [ht1]; rfl
+              rcases hbr with ⟨fid, Rf, hmF, hfd⟩
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
+                  have ha0 : e + 8#64 + ((0 : BitVec 32).setWidth 64 <<< 3) = e + 8#64 := by
+                    rw [show ((0 : BitVec 32).setWidth 64 <<< 3) = 0#64 from rfl,
+                      BitVec.add_zero]
+                  refine ⟨fid, Rf, by rw [ha0]; exact hmF, ?_⟩
+                  apply wp_call_of_spec; apply hFind; dsimp only [vals, Arg.val]
+                  exact lkLctxFindDeclSpec_mono hfd fun (r, ()) m' hq => hq
+
+theorem lk_lctx_validate_fvars_wp (Γ : Env)
+    (hFindFvar : Γ.Has "lk_lctx_find_decl_fvar" lkLctxFindDeclFvarSpec) :
+    ∀ xs m Q X, lkLctxValidateFvarsSpec xs m Q X →
+      Func.wp Γ lk_lctx_validate_fvars.body xs m Q X := by
+  dsimp [lk_lctx_validate_fvars]
+  rintro ⟨lctx, num, fvars, ⟨⟩⟩ m Q X hspec
+  unfold Func.wp lk_lctx_validate_fvars_body
+  dsimp only [lkLctxValidateFvarsSpec] at hspec
+  by_cases hl0 : lctx = 0#64
+  · rw [ite_eq_left hl0] at hspec; subst hl0; sym => fsteps
+  · rw [ite_eq_right hl0] at hspec
+    by_cases hn0 : num = 0#64
+    · rw [ite_eq_left hn0] at hspec; subst hn0; sym => fsteps
+    · rw [ite_eq_right hn0] at hspec
+      by_cases hf0 : fvars = 0#64
+      · rw [ite_eq_left hf0] at hspec; subst hf0; sym => fsteps
+      · rw [ite_eq_right hf0] at hspec
+        rcases hspec with ⟨fvPtrs, Rf, hlen, hmul_lt, hmArr, hlist0⟩
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_while_record (ts := [i64]) (α := BitVec 64)
+              (fun k => (k, ())) (fun k => fvPtrs.length - k.toNat)
+              (fun k => k.toNat ≤ fvPtrs.length ∧
+                lkLctxValidateFvarsList lctx (fvPtrs.drop k.toNat) m Q)
+              (fun _ => Eq m) emp
+              (fun _L hL => hL 0#64 m ⟨Nat.zero_le _, by simpa using hlist0⟩ (by rw [sep_emp]))
+              fun _L k m1 ⟨hk_le, hlist⟩ hm1 ih => ?_
+            rw [sep_emp] at hm1; subst hm1
+            dsimp only [Blocks.get] at hk_le hlist ⊢
+            by_cases hk_lt : k.toNat < fvPtrs.length
+            · have hult : k.ult num = true := by
+                unfold BitVec.ult; rw [← hlen]; simp [hk_lt]
+              have hdrop : fvPtrs.drop k.toNat = fvPtrs[k.toNat] :: fvPtrs.drop (k.toNat + 1) :=
+                List.drop_eq_getElem_cons hk_lt
+              rw [hdrop] at hlist
+              dsimp only [lkLctxValidateFvarsList] at hlist
+              have hmul : k * 8#64 = BitVec.ofNat 64 (8 * k.toNat) := by
+                apply BitVec.eq_of_toNat_eq
+                rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
+                  BitVec.toNat_ofNat, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+              have hcell := hmArr
+              rw [array64_focus fvars fvPtrs hk_lt, ← hmul, sep_assoc] at hcell
+              clear hmArr
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  apply wp_call_of_spec; apply hFindFvar; dsimp only [vals, Arg.val]
+                  refine lkLctxFindDeclFvarSpec_mono (lkLctxFindDeclFvarSpec_readOnly hlist)
+                    fun (d, ()) m2 ⟨hm2eq, hbr⟩ => ?_
+                  subst hm2eq
+                  by_cases hd0 : d = 0#64
+                  · rw [ite_eq_left hd0] at hbr; subst hd0; clear ih; sym => fsteps
+                  · rw [ite_eq_right hd0] at hbr
+                    have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
+                      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                        Nat.mod_eq_of_lt (by omega)]
+                    have hih_next : _L (k + 1#64, ()) m2 :=
+                      ih (k + 1#64) m2 (by rw [hk1]; omega)
+                        ⟨by rw [hk1]; omega, by rw [hk1]; exact hbr⟩ (by rw [sep_emp])
+                    clear ih
+                    sym => fsteps
+            · have hult : k.ult num = false := by
+                unfold BitVec.ult; rw [← hlen]; simp [hk_lt]
+              have hdrop_nil : fvPtrs.drop k.toNat = [] :=
+                List.drop_eq_nil_iff.mpr (by omega)
+              rw [hdrop_nil] at hlist
+              dsimp only [lkLctxValidateFvarsList] at hlist
+              clear ih
+              sym => fsteps
+
+@[expose] def lkLocalCtxValidateOwn_fns : List Fn :=
+  [lk_lctx_find_decl, lk_lctx_find_decl_fvar, lk_lctx_validate_fvars]
+
+@[expose] def lkLocalCtxValidateOwnSpecs : List SpecEntry :=
+  [ ⟨"lk_lctx_find_decl", [i64, i64], [i64], lkLctxFindDeclSpec, false⟩
+  , ⟨"lk_lctx_find_decl_fvar", [i64, i64], [i64], lkLctxFindDeclFvarSpec, false⟩
+  , ⟨"lk_lctx_validate_fvars", [i64, i64, i64], [i32], lkLctxValidateFvarsSpec, false⟩ ]
+
+@[expose] def lkLocalCtxValidateCertSpecs : List SpecEntry :=
+  lkLocalCtxCertSpecs ++ lkLocalCtxValidateOwnSpecs
+
+/-- Closed acyclic `154`-function module (`151` `lkLocalCtxCertMod` + `lk_lctx_find_decl`,
+`lk_lctx_find_decl_fvar`, `lk_lctx_validate_fvars`). -/
+@[expose] def lkLocalCtxValidateCertMod : LeanQbe.T.Module :=
+  { fns := lkLocalCtxCertMod.fns ++ lkLocalCtxValidateOwn_fns
+    externs := []
+    exits := [] }
+
+abbrev lkLocalCtxValidateCertEnv : Env :=
+  Env.ofTable lkLocalCtxValidateCertSpecs
+
+theorem lkLocalCtxValidateCertMod_checkAcyclicTrie :
+    lkLocalCtxValidateCertMod.checkAcyclicTrie = true := by
+  t_kernel_rfl
+
+theorem lkLocalCtxValidateCertSpecs_sigs :
+    lkLocalCtxValidateCertSpecs.map SpecEntry.sig = lkLocalCtxValidateCertMod.fns.map Fn.sig := by
+  simp only [lkLocalCtxValidateCertSpecs, lkLocalCtxValidateCertMod, List.map_append]
+  rw [lkLocalCtxCertSpecs_sigs]
+  rfl
+
+theorem lkLocalCtxValidateCert :
+    SegCert [] lkLocalCtxValidateCertMod.fns lkLocalCtxValidateCertSpecs := by
+  intro Γ _ hAll
+  obtain ⟨hBase, hVal⟩ := sat_append_split hAll
+  have hBaseImpl := lkLocalCtxCert Γ (Env.Sat.nil Γ) hBase
+  obtain ⟨hCore, _⟩ := sat_append_split hBase
+  have hObj : ∀ {nm : Sym} {as bs : List Ty} {S : Spec as bs},
+      ⟨nm, as, bs, S, false⟩ ∈ lkCoreLeanObjSpecs → Γ.Has nm S := fun hm =>
+    has_of_sat_mem hCore (by
+      dsimp only [lkCoreCertSpecs]
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_right _ hm))))
+  have hNL : ∀ {nm : Sym} {as bs : List Ty} {S : Spec as bs},
+      ⟨nm, as, bs, S, false⟩ ∈ lkCoreNameLevelSpecs → Γ.Has nm S := fun hm =>
+    has_of_sat_mem hCore (by
+      dsimp only [lkCoreCertSpecs]
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hm)))
+  have hAlg : ∀ {nm : Sym} {as bs : List Ty} {S : Spec as bs},
+      ⟨nm, as, bs, S, false⟩ ∈ lkCoreStrUpdatersSpecs → Γ.Has nm S := fun hm =>
+    has_of_sat_mem hCore (by
+      dsimp only [lkCoreCertSpecs]
+      exact List.mem_append_right _ hm)
+  have hScal : Γ.Has "lk_is_scalar" lkIsScalarSpec := hObj (by
+    dsimp only [lkCoreLeanObjSpecs]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hTag : Γ.Has "lk_obj_tag" lkObjTagSpec := hObj (by
+    dsimp only [lkCoreLeanObjSpecs]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec := hObj (by
+    dsimp only [lkCoreLeanObjSpecs]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hGetU64 : Γ.Has "lk_ctor_get_uint64" lkCtorGetU64Spec := hObj (by
+    dsimp only [lkCoreLeanObjSpecs]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hNameHash : Γ.Has "lk_name_hash" lkNameHashSpec := hNL (by
+    dsimp only [lkCoreNameLevelSpecs]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hNameEq : Γ.Has "lk_name_eq" lkNameEqSpec := hAlg (by
+    dsimp only [lkCoreStrUpdatersSpecs]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hFind : Γ.Has "lk_lctx_find_decl" lkLctxFindDeclSpec := has_of_sat_mem hVal (by
+    dsimp only [lkLocalCtxValidateOwnSpecs]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hFindFvar : Γ.Has "lk_lctx_find_decl_fvar" lkLctxFindDeclFvarSpec := has_of_sat_mem hVal (by
+    dsimp only [lkLocalCtxValidateOwnSpecs]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hValImpl : TableImpl Γ lkLocalCtxValidateOwn_fns lkLocalCtxValidateOwnSpecs := by
+    simp only [TableImpl, lkLocalCtxValidateOwn_fns, lkLocalCtxValidateOwnSpecs]
+    exact ⟨⟨⟨rfl, rfl, rfl⟩, lk_lctx_find_decl_wp Γ hScal hGet hGetU64 hNameHash hNameEq⟩,
+      ⟨⟨rfl, rfl, rfl⟩, lk_lctx_find_decl_fvar_wp Γ hScal hTag hGet hFind⟩,
+      ⟨⟨rfl, rfl, rfl⟩, lk_lctx_validate_fvars_wp Γ hFindFvar⟩,
+      trivial⟩
+  have hlenBase : lkLocalCtxCertMod.fns.length = lkLocalCtxCertSpecs.length := by
+    have h := congrArg List.length lkLocalCtxCertSpecs_sigs
+    simp only [List.length_map] at h
+    exact h.symm
+  exact tableImpl_append hlenBase hBaseImpl hValImpl
+
+theorem lkLocalCtxValidateCertMod_allFns_wf : AllFns Fn.Wf lkLocalCtxValidateCertMod.fns := by
+  refine allFns_append lkLocalCtxCertMod_allFns_wf ?_
+  exact ⟨lk_lctx_find_decl_wf, lk_lctx_find_decl_fvar_wf, lk_lctx_validate_fvars_wf, trivial⟩
+
+/-- **Closed `154`-function whole-module soundness proof covering `lk_lctx_find_decl`,
+`lk_lctx_find_decl_fvar`, and `lk_lctx_validate_fvars` (`P1-9`, `<= std3`)!** -/
+theorem lkLocalCtxValidateCertMod_moduleOk :
+    ModuleOk lkLocalCtxValidateCertEnv lkLocalCtxValidateCertMod :=
+  ModuleOk.ofCanonicalTrie lkLocalCtxValidateCertMod_checkAcyclicTrie
+    lkLocalCtxValidateCertMod_allFns_wf
+    (by have h := congrArg (List.map Prod.fst) lkLocalCtxValidateCertSpecs_sigs
+        simpa only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using h)
+    (fun Γ hOwn => lkLocalCtxValidateCert Γ (Env.Sat.nil Γ) hOwn)
+
 end
 
 private theorem lkLocalCtxProofs_std3_bundle : True := by
   let _ := @lkLocalCtxCertMod_checkAcyclicTrie
   let _ := @lkLocalCtxCertMod_moduleOk
   let _ := @lkLocalCtxCertUnit
+  let _ := @lkLctxChainLookup_ne_zero_iff
+  let _ := @lk_lctx_find_decl_wp
+  let _ := @lk_lctx_find_decl_fvar_wp
+  let _ := @lk_lctx_validate_fvars_wp
+  let _ := @lkLocalCtxValidateCertMod_checkAcyclicTrie
+  let _ := @lkLocalCtxValidateCertMod_moduleOk
   trivial
 
 #assert_std3 lkLocalCtxProofs_std3_bundle
