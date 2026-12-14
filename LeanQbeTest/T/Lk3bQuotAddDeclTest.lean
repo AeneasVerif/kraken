@@ -83,18 +83,18 @@ Arch- & `Accel`-isolated (`0` ISA imports, `0` `Accel/` imports, `<= std3`):
    - `lk3b_test_mutual_and_trust`: `add_mutual` (empty & `safe` ALWAYS rejected even with
      `check == 0` and `trust_level > 1024`, mismatched safety/lparams, intra-block dup name, valid
      mutual recursive pre-add, full transactional rollback on body fail),
-     `LK_BELIEVER_TRUST_LEVEL` (`1024` still checks, `1025` skips typecheck on `ax`/`defn`/
-     `thm`/`opaque` while never skipping `quot` or `mutual` empty/safe checks), zero leaks.
-3. **Live `libleanshared.so` (`v4.37.0`) differential oracle**:
+      `P0-A1`/`P1-13` (`check` is always obeyed unconditionally even at `trust_level > 1024`,
+      while `check == 0` overwrites existing constants via `lk_env_set_const`), zero leaks.
+3. **Live `libleanshared.so` (`v4.38.0`) differential oracle**:
    - Loads real `Init.Prelude` + `Init.Data.Nat.Basic` via `l_Lean_initSearchPath` +
      `l_Lean_importModules`,
    - Runs `lk_env_add_quot` on real `Init.Prelude` `Eq`/`Eq.refl` and verifies bit-exact equality
-     of all 4 `Quot*` constants against live `Init.Prelude` using BOTH `lean_expr_eqv` AND
-     `lean_expr_equal` (exact binder names AND binder infos!),
+     of all 4 `Quot*` constants (incl. `P0-B3` `Quot : ... → Sort (max 1 u)`) against live
+     `Init.Prelude` using BOTH `lean_expr_eqv` AND `lean_expr_equal`,
    - Wires `LkAddDeclTcOps` directly to live `lean_kernel_check`, `lean_kernel_whnf`, and
      `lean_kernel_is_def_eq` to replay real `Init.Prelude` + `Init.Data.Nat.Basic` declarations
-     (`ax`, `defn`, `thm`, `opaque`, `mutual`, `quot`) + hostile negative tests against live
-     `l_Lean_Environment_addDeclCore`, asserting `rt->live_objs == 0ULL`.
+     (`ax`, `defn`, `thm`, `opaque`, `mutual`, `quot`) + `P1-13` `check == 0` overwrite + hostile
+     negative tests against live `l_Lean_Environment_addDeclCore`, asserting `live_objs == 0ULL`.
 4. **`#assert_std3` axiom audit** on all `Env/QuotProofs` & `Env/AddDeclProofs` theorems.
 -/
 
@@ -196,9 +196,11 @@ extern void lk_rt_destroy(LkRuntime *rt);
 extern u64 lk_box(u64 n);
 extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
+extern u32 lk_obj_tag(u64 o);
 extern u64 lk_ctor_get(u64 o, u32 i);
 extern u64 lk_list_cons(LkRuntime *rt, u64 hd, u64 tl);
 extern u64 lk_list_length(u64 xs);
+extern u64 lk_level_mk_one(LkRuntime *rt);
 extern u64 lk_level_mk_param(LkRuntime *rt, u64 nm);
 extern u64 lk_level_mk_mvar(LkRuntime *rt, u64 nm);
 extern u64 lk_expr_mk_bvar(LkRuntime *rt, u64 idx);
@@ -459,6 +461,15 @@ u64 lk3b_test_quot(u64 arena, u64 arena_len) {
       lk_expr_binder_info(lk_ctor_get(ty_l, 2u)) != LK_BI_IMPLICIT) { return 118ULL; }
   if (lk_expr_binder_info(ty_i) != LK_BI_IMPLICIT ||
       lk_expr_binder_info(lk_ctor_get(ty_i, 2u)) != LK_BI_IMPLICIT) { return 119ULL; }
+  /* P0-B3 (Lean 4.38.0): Quot result sort MUST be `Sort (max 1 u)`! */
+  u64 q_res = lk_ctor_get(lk_ctor_get(ty_q, 2u), 2u);
+  if (lk_obj_tag(q_res) != 3u) { return 120ULL; }
+  u64 q_lvl = lk_ctor_get(q_res, 0u);
+  if (lk_obj_tag(q_lvl) != LK_LEVEL_TAG_MAX) { return 121ULL; }
+  u64 q_lhs = lk_ctor_get(q_lvl, 0u);
+  u64 q_rhs = lk_ctor_get(q_lvl, 1u);
+  if (lk_obj_tag(q_lhs) != LK_LEVEL_TAG_SUCC || lk_ctor_get(q_lhs, 0u) != LK_LEVEL_ZERO ||
+      lk_obj_tag(q_rhs) != LK_LEVEL_TAG_PARAM) { return 122ULL; }
   (void)lk_dec(rt, nm_i); (void)lk_dec(rt, nm_l); (void)lk_dec(rt, nm_mk);
   (void)lk_dec(rt, nm_q); (void)lk_dec(rt, prop); (void)lk_dec(rt, nm_eq);
   lk_env_destroy(rt, env);
@@ -582,8 +593,8 @@ u64 lk3b_test_mutual_and_trust(u64 arena, u64 arena_len) {
   Lk3bMockCtx *mc = (Lk3bMockCtx *)(arena + 2432ULL);
   lk_rt_init(rt);
   if (lk_rt_add_region(rt, arena + 8192ULL, arena_len - 8192ULL) == 0ULL) { return 301ULL; }
-  lk_env_init(env, LK_BELIEVER_TRUST_LEVEL);       /* 1024: still checks! */
-  lk_env_init(env_hi, LK_BELIEVER_TRUST_LEVEL + 1u); /* 1025: believer skips typecheck! */
+  lk_env_init(env, LK_BELIEVER_TRUST_LEVEL);       /* 1024: obeys check unconditionally! */
+  lk_env_init(env_hi, LK_BELIEVER_TRUST_LEVEL + 1u); /* 1025: P0-A1 still obeys check! */
   lk3b_init_ops(ops, mc, rt);
   u64 nm_a = lk_quot_mk_name(rt, LK_NAME_ANON, LK_QNM_A);
   u64 nm_b = lk_quot_mk_name(rt, LK_NAME_ANON, LK_QNM_B);
@@ -625,14 +636,18 @@ u64 lk3b_test_mutual_and_trust(u64 arena, u64 arena_len) {
   }
   if (lk_env_contains((BiPool *)0, env, nm_a) != 0u ||
       lk_env_contains((BiPool *)0, env, nm_b) != 0u) { return 306ULL; }
-  /* 4. Valid 2-member mutual succeeds! */
+  /* 4. Valid 2-member mutual succeeds; P1-13 check==0 overwrites existing mutual! */
   mc->fail_defeq_on_call = 0u;
   if (lk_env_add_decl(rt, (void *)0, env, d_mut, 1u, ops) != LK_ERR_OK) { return 307ULL; }
   if (lk_env_contains((BiPool *)0, env, nm_a) != 1u ||
       lk_env_contains((BiPool *)0, env, nm_b) != 1u) { return 308ULL; }
+  if (lk_env_add_decl(rt, (void *)0, env, d_mut, 1u, ops) != LK_ERR_ALREADY_DECLARED) {
+    return 316ULL;
+  }
+  if (lk_env_add_decl(rt, (void *)0, env, d_mut, 0u, ops) != LK_ERR_OK) { return 317ULL; }
   (void)lk_dec(rt, d_mut);
-  /* 5. P0-A1 soundness: `lk_env_add_decl` ALWAYS obeys `check` unconditionally even at
-   * trust_level = 1025 (> 1024); ONLY `check == 0u` skips checking! */
+  /* 5. P0-A1 soundness + P1-13 overwrite: `check` is always obeyed unconditionally;
+   * `check == 0u` overwrites existing constants via `lk_env_set_const`! */
   mc->fail_check = LK_ERR_TYPE_EXPECTED;
   mc->check_calls = 0u;
   lk_inc(nm_u); lk_inc(prop);
@@ -647,6 +662,34 @@ u64 lk3b_test_mutual_and_trust(u64 arena, u64 arena_len) {
   mc->check_calls = 0u;
   if (lk_env_add_decl(rt, (void *)0, env_hi, d_ax, 0u, ops) != LK_ERR_OK) { return 314ULL; }
   if (mc->check_calls != 0u || lk_env_contains((BiPool *)0, env_hi, nm_u) != 1u) { return 315ULL; }
+  /* P1-13: re-add same name `nm_u` with Type 0 under check=1 (rejected) vs check=0 (overwrites) */
+  u64 type0 = lk_expr_mk_sort(rt, lk_level_mk_one(rt));
+  lk_inc(nm_u); lk_inc(type0);
+  u64 d_ax2 = lk_decl_mk_ax(rt, lk_ax_val_mk(rt, lk_cval_mk(rt, nm_u, LK_LIST_NIL, type0), 0u));
+  mc->fail_check = 0u;
+  if (lk_env_add_decl(rt, (void *)0, env_hi, d_ax2, 1u, ops) != LK_ERR_ALREADY_DECLARED) {
+    return 318ULL;
+  }
+  if (lk_env_add_decl(rt, (void *)0, env_hi, d_ax2, 0u, ops) != LK_ERR_OK) { return 319ULL; }
+  if (lk_env_find((BiPool *)0, env_hi, nm_u) != d_ax2) { return 320ULL; }
+  /* Also verify check=0 overwrite for defn, thm, opaque! */
+  lk_inc(nm_u); lk_inc(type0); lk_inc(prop);
+  u64 d_def2 = lk_decl_mk_defn(rt, lk_defn_val_mk(rt, lk_cval_mk(rt, nm_u, LK_LIST_NIL, type0),
+    prop, LK_RH_OPAQUE, LK_SAFETY_SAFE, LK_LIST_NIL));
+  if (lk_env_add_decl(rt, (void *)0, env_hi, d_def2, 0u, ops) != LK_ERR_OK ||
+      lk_env_find((BiPool *)0, env_hi, nm_u) != d_def2) { return 321ULL; }
+  lk_inc(nm_u); lk_inc(prop); lk_inc(prop);
+  u64 d_thm2 = lk_decl_mk_thm(rt, lk_thm_val_mk(rt, lk_cval_mk(rt, nm_u, LK_LIST_NIL, prop),
+    prop, LK_LIST_NIL));
+  if (lk_env_add_decl(rt, (void *)0, env_hi, d_thm2, 0u, ops) != LK_ERR_OK ||
+      lk_env_find((BiPool *)0, env_hi, nm_u) != d_thm2) { return 322ULL; }
+  lk_inc(nm_u); lk_inc(prop); lk_inc(prop);
+  u64 d_op2 = lk_decl_mk_opaque(rt, lk_opaque_val_mk(rt, lk_cval_mk(rt, nm_u, LK_LIST_NIL, prop),
+    prop, LK_LIST_NIL, 0u));
+  if (lk_env_add_decl(rt, (void *)0, env_hi, d_op2, 0u, ops) != LK_ERR_OK ||
+      lk_env_find((BiPool *)0, env_hi, nm_u) != d_op2) { return 323ULL; }
+  (void)lk_dec(rt, d_op2); (void)lk_dec(rt, d_thm2); (void)lk_dec(rt, d_def2);
+  (void)lk_dec(rt, d_ax2); (void)lk_dec(rt, type0);
   /* Even at trust_level=1025, LK_DECL_QUOT STILL enforces Eq validation! */
   if (lk_env_add_decl(rt, (void *)0, env_hi, LK_DECL_QUOT, 1u, ops) != LK_ERR_UNKNOWN_CONSTANT) {
     return 313ULL;
@@ -891,8 +934,9 @@ private def lk3bLiveOracleDriver (sysroot : String) : String :=
   "  if (lean_obj_tag(lr0) != 1) return 91;\n" ++
   "  lean_dec(lr0);\n" ++
   "  if (lk_env_add_decl(rt, pool, env, p2u(dThmOk), 1u, ops) != 0u) return 92;\n" ++
-  "  /* Duplicate name rejected by lk_env_add_decl */\n" ++
+  "  /* Duplicate rejected (check=1), overwritten (check=0, P1-13) */\n" ++
   "  if (lk_env_add_decl(rt, pool, env, p2u(dThmOk), 1u, ops) != 2u) return 93;\n" ++
+  "  if (lk_env_add_decl(rt, pool, env, p2u(dThmOk), 0u, ops) != 0u) return 104;\n" ++
   "  /* Non-Prop theorem rejected by BOTH live Lean AND lk_env_add_decl (12) */\n" ++
   "  lean_object *cv1 = lean_alloc_ctor(0, 3, 0);\n" ++
   "  lean_ctor_set(cv1, 0, nBadThm); lean_ctor_set(cv1, 1, lean_box(0));\n" ++
@@ -1035,6 +1079,7 @@ private def runLk3bFastSuite (fused : Bool) : IO Unit := do
 #assert_std3 lkQuotMod_checkAcyclic
 #assert_std3 lkQuotBuildCertMod_moduleOk
 #assert_std3 lkEnvAddQuotPure_sound_trEnv
+#assert_std3 lean__env_add_quot_wp
 #assert_std3 lk_env_add_quot_wp
 #assert_std3 lkAddDeclMod_checkAcyclic
 #assert_std3 lkAddDeclChecksCertMod_moduleOk
@@ -1043,6 +1088,7 @@ private def runLk3bFastSuite (fused : Bool) : IO Unit := do
 #assert_std3 lkEnvAddThmPure_sound
 #assert_std3 lkEnvAddOpaquePure_sound
 #assert_std3 lkEnvAddMutualPure_rejects_empty_and_safe
+#assert_std3 lean__env_store_const_wp
 #assert_std3 lk_env_add_decl_wp
 
 end LeanQbeTest.T.Lk3bQuotAddDeclTest

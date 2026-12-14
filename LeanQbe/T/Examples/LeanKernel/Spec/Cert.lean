@@ -1554,10 +1554,12 @@ theorem nv_quot_sound_wfStd3 : VEnv.WFStd3 envPreludeQuotSound := by
       VEnv.HasType.bvar (.succ (.succ .zero))
     have h1 := VEnv.IsDefEq.appDF hr (VEnv.HasType.bvar (.succ .zero))
     exact VEnv.IsDefEq.appDF h1 (VEnv.HasType.bvar .zero)
-  have hEq5 : envPrelude.HasType 1 Γ5 (.const vNameEq [.param 0]) vEqType := by
-    have h := VEnv.HasType.const (env := envPrelude) (U := 1) (Γ := Γ5)
-      (ls := VLevel.params 1) hEqC rfl (VLevel.params_wf 1)
-    rwa [VExpr.instL_id vEqType_wf.1] at h
+  have hEq5 : envPrelude.HasType 1 Γ5 (.const vNameEq [.max (.succ .zero) (.param 0)])
+      (vEqType.instL [.max (.succ .zero) (.param 0)]) :=
+    VEnv.HasType.const (env := envPrelude) (U := 1) (Γ := Γ5)
+      (ls := [.max (.succ .zero) (.param 0)]) hEqC rfl (fun l hl => by
+        simp only [List.mem_singleton] at hl; subst hl
+        exact ⟨trivial, Nat.zero_lt_one⟩)
   have hQuot5 : envPrelude.HasType 1 Γ5 (.const vNameQuot [.param 0]) vQuotType := by
     have h := VEnv.HasType.const (env := envPrelude) (U := 1) (Γ := Γ5)
       (ls := VLevel.params 1) hQuotC rfl (VLevel.params_wf 1)
@@ -1576,7 +1578,8 @@ theorem nv_quot_sound_wfStd3 : VEnv.WFStd3 envPreludeQuotSound := by
   have hB5 : envPrelude.HasType 1 Γ5 (.bvar 1) (.bvar 4) :=
     VEnv.HasType.bvar (.succ .zero)
   have hQuotTy5 : envPrelude.HasType 1 Γ5
-      (VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3]) (.sort (.param 0)) :=
+      (VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3])
+      (.sort (.max (.succ .zero) (.param 0))) :=
     VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF hQuot5 hAlpha5) hR5
   have hMkA5 : envPrelude.HasType 1 Γ5
       (VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 2])
@@ -1587,7 +1590,7 @@ theorem nv_quot_sound_wfStd3 : VEnv.WFStd3 envPreludeQuotSound := by
       (VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3]) :=
     VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF hQuotMk5 hAlpha5) hR5) hB5
   have hBody5 : envPrelude.HasType 1 Γ5
-      (VExpr.apps (.const vNameEq [.param 0])
+      (VExpr.apps (.const vNameEq [.max (.succ .zero) (.param 0)])
         [VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3],
          VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 2],
          VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 1]])

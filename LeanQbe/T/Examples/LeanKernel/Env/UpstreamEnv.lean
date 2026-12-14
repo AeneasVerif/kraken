@@ -80,7 +80,7 @@ c0_header! "lk_upstream_env.h" "
 #ifndef LK_UPSTREAM_ENV_H
 #define LK_UPSTREAM_ENV_H
 
-/* Lean 4.37.0 Kernel.Environment / EnvironmentHeader / ConstMap LP64 layout constants */
+/* Lean 4.38.0 (6cb9bf8b09) Kernel.Environment / EnvironmentHeader / ConstMap LP64 layout */
 #define LK_UP_ENV_CONSTANTS_IDX    0u
 #define LK_UP_ENV_HEADER_IDX       7u
 #define LK_UP_ENV_QUOT_INIT_OFF    64u
@@ -100,10 +100,14 @@ c0_header! "lk_upstream_env.h" "
 #define LK_UP_PHM_MASK             31ULL
 #define LK_UP_PHM_MAX_DEPTH        14u
 
-/* Distinct fail-closed sentinel returned by `lk_up_itree_find*` / `lk_up_env_find` when
- * encountering an unforced `ImportedTree.lazy` thunk (`m_value == 0ULL`). Invalid as a
- * tagged scalar (bit 0 = 0) and invalid as an 8-byte aligned Lean object pointer. */
+/* Distinct fail-closed sentinels returned by `lk_up_itree_find*` / `lk_up_env_find*`:
+ * - `LK_UP_FIND_UNFORCED` (2): unforced `ImportedTree.lazy` thunk (`m_value == 0ULL`) or
+ *   non-persistent `map₂` entry on read-only `lk_up_env_find`.
+ * - `LK_UP_FIND_NONPERSISTENT` (4): non-persistent `map₂` entry on `lk_up_env_find_rt`
+ *   triggering on-demand `lk_up_import_obj` + `LkEnv` caching in `lk_env_find_rt`.
+ * Both are invalid as tagged scalars (bit 0 = 0) and invalid as 8B-aligned Lean objects. */
 #define LK_UP_FIND_UNFORCED        2ULL
+#define LK_UP_FIND_NONPERSISTENT   4ULL
 
 /* ImportedTree / ConstTrie / Option tags */
 #define LK_UP_ITREE_MOD            0u
@@ -153,7 +157,7 @@ u64 lk_up_name_hash(u64 n) {
   return lk_ctor_get_uint64(n, LK_NAME_HASH_OFF);
 }
 
-u32 lk_up_name_last_part_eq(u64 a, u64 b) {
+u32 lk_up_name_last_part_eq(BiPool *pool, u64 a, u64 b) {
   if (a == b) {
     return 1u;
   }
@@ -172,13 +176,13 @@ u32 lk_up_name_last_part_eq(u64 a, u64 b) {
     return lk_string_eq(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
   }
   if (ta == LK_NAME_TAG_NUM) {
-    return (lk_nat_beq((BiPool *)0, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u)) != 0ULL) ? 1u : 0u;
+    return (lk_nat_beq(pool, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u)) != 0ULL) ? 1u : 0u;
   }
   return 0u;
 }
 
-/* Exact read-only Lean 4.37.0 PersistentHashMap.findAux (32-way HAMT, unboxed Node root). */
-u64 lk_up_phashmap_find(u64 root, u64 name) {
+/* Exact read-only Lean 4.38.0 PersistentHashMap.findAux (32-way HAMT, unboxed Node root). */
+u64 lk_up_phashmap_find(BiPool *pool, u64 root, u64 name) {
   if (name == 0ULL) {
     return 0ULL;
   }
@@ -207,7 +211,7 @@ u64 lk_up_phashmap_find(u64 root, u64 name) {
       u32 etag = lk_obj_tag(entry);
       if (etag == LK_UP_PHM_ENTRY_VAL) {
         u64 ek = lk_ctor_get(entry, 0u);
-        if (ek != 0ULL && lk_name_eq((BiPool *)0, ek, name) != 0u) {
+        if (ek != 0ULL && lk_name_eq(pool, ek, name) != 0u) {
           return lk_ctor_get(entry, 1u);
         }
         return 0ULL;
@@ -236,7 +240,7 @@ u64 lk_up_phashmap_find(u64 root, u64 name) {
       u64 i = 0ULL;
       while (i < ks->m_size) {
         u64 ek = ks->m_data[i];
-        if (ek != 0ULL && lk_name_eq((BiPool *)0, ek, name) != 0u) {
+        if (ek != 0ULL && lk_name_eq(pool, ek, name) != 0u) {
           return vs->m_data[i];
         }
         i = i + 1ULL;
@@ -263,8 +267,8 @@ u64 lk_up_trie_elem_key(u64 elem, u32 is_itree) {
   return lk_ctor_get(elem, 0u);
 }
 
-/* Exact lower-bound binary search + hash-run scan matching Lean 4.37.0 ConstTrie.findChildIdx?. */
-u64 lk_up_trie_find_child(u64 arr_o, u64 target, u32 is_itree) {
+/* Exact lower-bound binary search + hash-run scan matching Lean 4.38.0 ConstTrie.findChildIdx?. */
+u64 lk_up_trie_find_child(BiPool *pool, u64 arr_o, u64 target, u32 is_itree) {
   if (lk_up_is_ptr(arr_o) == 0u || lk_obj_tag(arr_o) != LK_TAG_ARRAY) {
     return 0ULL;
   }
@@ -292,7 +296,7 @@ u64 lk_up_trie_find_child(u64 arr_o, u64 target, u32 is_itree) {
     if (lk_up_name_hash(ck) != h) {
       return 0ULL;
     }
-    if (lk_up_name_last_part_eq(ck, target) != 0u) {
+    if (lk_up_name_last_part_eq(pool, ck, target) != 0u) {
       return elem;
     }
     j = j + 1ULL;
@@ -300,7 +304,7 @@ u64 lk_up_trie_find_child(u64 arr_o, u64 target, u32 is_itree) {
   return 0ULL;
 }
 
-u64 lk_up_ctrie_find(u64 tr, u64 *path, u64 idx) {
+u64 lk_up_ctrie_find(BiPool *pool, u64 tr, u64 *path, u64 idx) {
   while (1u) {
     if (lk_up_is_ptr(tr) == 0u) {
       return 0ULL;
@@ -316,7 +320,7 @@ u64 lk_up_ctrie_find(u64 tr, u64 *path, u64 idx) {
       if (idx == 0ULL) {
         return 0ULL;
       }
-      u64 next_tr = lk_up_trie_find_child(lk_ctor_get(tr, 1u), path[idx - 1ULL], 0u);
+      u64 next_tr = lk_up_trie_find_child(pool, lk_ctor_get(tr, 1u), path[idx - 1ULL], 0u);
       if (next_tr == 0ULL) {
         return 0ULL;
       }
@@ -326,7 +330,7 @@ u64 lk_up_ctrie_find(u64 tr, u64 *path, u64 idx) {
       if (idx == 0ULL) {
         return lk_ctor_get(tr, 1u);
       }
-      u64 next_tr = lk_up_trie_find_child(lk_ctor_get(tr, 2u), path[idx - 1ULL], 0u);
+      u64 next_tr = lk_up_trie_find_child(pool, lk_ctor_get(tr, 2u), path[idx - 1ULL], 0u);
       if (next_tr == 0ULL) {
         return 0ULL;
       }
@@ -340,14 +344,14 @@ u64 lk_up_ctrie_find(u64 tr, u64 *path, u64 idx) {
 }
 
 /* Strictly read-only ImportedTree.findValAux: fails closed on unforced Thunk (m_value == 0). */
-u64 lk_up_itree_find(u64 tree, u64 *path, u64 idx) {
+u64 lk_up_itree_find(BiPool *pool, u64 tree, u64 *path, u64 idx) {
   while (1u) {
     if (lk_up_is_ptr(tree) == 0u) {
       return 0ULL;
     }
     u32 tag = lk_obj_tag(tree);
     if (tag == LK_UP_ITREE_MOD) {
-      return lk_up_ctrie_find(lk_ctor_get(tree, 1u), path, idx);
+      return lk_up_ctrie_find(pool, lk_ctor_get(tree, 1u), path, idx);
     }
     if (tag == LK_UP_ITREE_MERGED || tag == LK_UP_ITREE_LAZY) {
       if (idx == 0ULL) {
@@ -373,7 +377,7 @@ u64 lk_up_itree_find(u64 tree, u64 *path, u64 idx) {
         }
         cs = forced;
       }
-      u64 next_t = lk_up_trie_find_child(cs, path[idx - 1ULL], 1u);
+      u64 next_t = lk_up_trie_find_child(pool, cs, path[idx - 1ULL], 1u);
       if (next_t == 0ULL) {
         return 0ULL;
       }
@@ -399,7 +403,7 @@ u64 lk_up_name_ancestor(u64 name, u64 steps) {
   return cur;
 }
 
-u64 lk_up_ctrie_find_noalloc(u64 tr, u64 name, u64 idx) {
+u64 lk_up_ctrie_find_noalloc(BiPool *pool, u64 tr, u64 name, u64 idx) {
   while (1u) {
     if (lk_up_is_ptr(tr) == 0u) {
       return 0ULL;
@@ -416,7 +420,7 @@ u64 lk_up_ctrie_find_noalloc(u64 tr, u64 name, u64 idx) {
         return 0ULL;
       }
       u64 comp = lk_up_name_ancestor(name, idx - 1ULL);
-      u64 next_tr = lk_up_trie_find_child(lk_ctor_get(tr, 1u), comp, 0u);
+      u64 next_tr = lk_up_trie_find_child(pool, lk_ctor_get(tr, 1u), comp, 0u);
       if (next_tr == 0ULL) {
         return 0ULL;
       }
@@ -427,7 +431,7 @@ u64 lk_up_ctrie_find_noalloc(u64 tr, u64 name, u64 idx) {
         return lk_ctor_get(tr, 1u);
       }
       u64 comp = lk_up_name_ancestor(name, idx - 1ULL);
-      u64 next_tr = lk_up_trie_find_child(lk_ctor_get(tr, 2u), comp, 0u);
+      u64 next_tr = lk_up_trie_find_child(pool, lk_ctor_get(tr, 2u), comp, 0u);
       if (next_tr == 0ULL) {
         return 0ULL;
       }
@@ -440,14 +444,14 @@ u64 lk_up_ctrie_find_noalloc(u64 tr, u64 name, u64 idx) {
   return 0ULL;
 }
 
-u64 lk_up_itree_find_noalloc(u64 tree, u64 name, u64 idx) {
+u64 lk_up_itree_find_noalloc(BiPool *pool, u64 tree, u64 name, u64 idx) {
   while (1u) {
     if (lk_up_is_ptr(tree) == 0u) {
       return 0ULL;
     }
     u32 tag = lk_obj_tag(tree);
     if (tag == LK_UP_ITREE_MOD) {
-      return lk_up_ctrie_find_noalloc(lk_ctor_get(tree, 1u), name, idx);
+      return lk_up_ctrie_find_noalloc(pool, lk_ctor_get(tree, 1u), name, idx);
     }
     if (tag == LK_UP_ITREE_MERGED || tag == LK_UP_ITREE_LAZY) {
       if (idx == 0ULL) {
@@ -474,7 +478,7 @@ u64 lk_up_itree_find_noalloc(u64 tree, u64 name, u64 idx) {
         cs = forced;
       }
       u64 comp = lk_up_name_ancestor(name, idx - 1ULL);
-      u64 next_t = lk_up_trie_find_child(cs, comp, 1u);
+      u64 next_t = lk_up_trie_find_child(pool, cs, comp, 1u);
       if (next_t == 0ULL) {
         return 0ULL;
       }
@@ -488,6 +492,8 @@ u64 lk_up_itree_find_noalloc(u64 tree, u64 name, u64 idx) {
 }
 
 /* Read-only Kernel.Environment lookup: checks local map2 BEFORE imported map1.tree.
+ * Enforces `m_rc == 0` persistence guard on `map₂` (failing closed with `LK_UP_FIND_UNFORCED`
+ * on non-persistent foreign heap entries so callers never mix mimalloc & C0MultiHeap RC!).
  * Uses a growable C0MultiHeap path buffer when rt != NULL (no 64-component depth limit!),
  * with an unlimited-depth zero-alloc fallback when rt == NULL or malloc fails. */
 u64 lk_up_env_find(LkRuntime *rt, u64 kenv, u64 name) {
@@ -499,9 +505,12 @@ u64 lk_up_env_find(LkRuntime *rt, u64 kenv, u64 name) {
     return 0ULL;
   }
   u64 local_root = lk_ctor_get(cmap, LK_UP_CMAP_LOCAL_IDX);
-  u64 loc = lk_up_phashmap_find(local_root, name);
+  u64 loc = lk_up_phashmap_find((BiPool *)0, local_root, name);
   if (loc != 0ULL) {
-    return loc;
+    if (lk_up_is_ptr(loc) != 0u && ((*(u64 *)loc) & 0xFFFFFFFFULL) == 0ULL) {
+      return loc;
+    }
+    return LK_UP_FIND_UNFORCED;
   }
   u64 iconsts = lk_ctor_get(cmap, LK_UP_CMAP_IMPORTED_IDX);
   if (lk_up_is_ptr(iconsts) == 0u) {
@@ -512,7 +521,7 @@ u64 lk_up_env_find(LkRuntime *rt, u64 kenv, u64 name) {
     return 0ULL;
   }
   if (name == LK_NAME_ANON) {
-    return lk_up_itree_find(tree, (u64 *)0ULL, 0ULL);
+    return lk_up_itree_find((BiPool *)0, tree, (u64 *)0ULL, 0ULL);
   }
   if ((u64)rt != 0ULL) {
     u64 cap = 16ULL;
@@ -546,7 +555,7 @@ u64 lk_up_env_find(LkRuntime *rt, u64 kenv, u64 name) {
         cur = lk_ctor_get(cur, 0u);
       }
       if (ok == 1u) {
-        u64 found = lk_up_itree_find(tree, buf, depth);
+        u64 found = lk_up_itree_find((BiPool *)0, tree, buf, depth);
         c0_mheap_free(&rt->mh, (u64)buf);
         return found;
       }
@@ -565,7 +574,7 @@ u64 lk_up_env_find(LkRuntime *rt, u64 kenv, u64 name) {
     depth2 = depth2 + 1ULL;
     cur2 = lk_ctor_get(cur2, 0u);
   }
-  return lk_up_itree_find_noalloc(tree, name, depth2);
+  return lk_up_itree_find_noalloc((BiPool *)0, tree, name, depth2);
 }
 
 u32 lk_up_env_is_quot_init(u64 kenv) {
@@ -589,7 +598,9 @@ u32 lk_up_env_trust_level(u64 kenv) {
 
 lk_c0! lkUpEnvImport "
 #include \"c0_growable_alloc.h\"
+#include \"c0_std_bignum.h\"
 #include \"lk_lean_obj.h\"
+#include \"lk_name.h\"
 #include \"lk_hash_map.h\"
 #include \"lk_upstream_env.h\"
 
@@ -611,11 +622,14 @@ extern void lk_array_set(u64 o, u64 i, u64 v);
 extern u64 lk_alloc_sarray(LkRuntime *rt, u32 elem_sz, u64 sz, u64 cap);
 extern u32 lk_sarray_elem_size(u64 o);
 extern u64 lk_alloc_string(LkRuntime *rt, u64 sz, u64 cap, u64 utf8_len);
-extern u64 lk_alloc_mpz_limbs(LkRuntime *rt, u64 *src, u64 nlimbs);
 extern void lk_hmap_init(LkHashMap *m);
 extern void lk_hmap_destroy(C0MultiHeap *mh, LkHashMap *m);
 extern u64 lk_hmap_get_or(LkHashMap *m, u64 key, u64 dflt);
 extern u64 lk_hmap_insert(C0MultiHeap *mh, LkHashMap *m, u64 key, u64 val);
+extern u32 lk_up_is_ptr(u64 o);
+extern u64 lk_up_phashmap_find(BiPool *pool, u64 root, u64 name);
+extern u64 lk_up_itree_find(BiPool *pool, u64 tree, u64 *path, u64 idx);
+extern u64 lk_up_itree_find_noalloc(BiPool *pool, u64 tree, u64 name, u64 idx);
 
 u32 lk_up_node_has_children(u64 o) {
   if (o == 0ULL || (o & LK_SCALAR_MASK) != 0ULL) {
@@ -705,19 +719,51 @@ u64 lk_up_import_alloc_shell(LkRuntime *rt, u64 src) {
     return dst;
   }
   if (tag == LK_TAG_MPZ) {
+    /* P1-12: support signed LeanMPZ (both positive and negative `mp_size`, e.g. DataValue.ofInt),
+     * preserving exact `mp_size` sign, `mp_alloc = |mp_size|`, and all limbs. */
     LkMpz *sm = (LkMpz *)src;
     i32 ms = sm->mp_size;
     if (ms == 0) {
       return 1ULL;
     }
-    if (ms < 0 || sm->mp_alloc < ms || (u64)sm->mp_d == 0ULL) {
+    i32 abs_ms = ms;
+    if (ms < 0) {
+      if (ms < -0x0FFFFFFF) {
+        return 0ULL;
+      }
+      abs_ms = 0 - ms;
+    }
+    if (abs_ms > 0x0FFFFFFF || sm->mp_alloc < abs_ms || (u64)sm->mp_d == 0ULL) {
       return 0ULL;
     }
-    u64 nlimbs = (u64)(u32)ms;
+    u64 nlimbs = (u64)(u32)abs_ms;
     if (sm->mp_d[nlimbs - 1ULL] == 0ULL) {
       return 0ULL;
     }
-    return lk_alloc_mpz_limbs(rt, sm->mp_d, nlimbs);
+    u64 lp = c0_mheap_malloc(&rt->mh, nlimbs << 3ULL);
+    if (lp == 0ULL) {
+      return 0ULL;
+    }
+    u64 zp = c0_mheap_malloc(&rt->mh, 24ULL);
+    if (zp == 0ULL) {
+      c0_mheap_free(&rt->mh, lp);
+      return 0ULL;
+    }
+    u64 *dl = (u64 *)lp;
+    u64 *sl = sm->mp_d;
+    u64 i = 0ULL;
+    while (i < nlimbs) {
+      dl[i] = sl[i];
+      i = i + 1ULL;
+    }
+    *(u64 *)zp = 1ULL | (24ULL << 32ULL) | (((u64)LK_TAG_MPZ) << 56ULL);
+    LkMpz *zm = (LkMpz *)zp;
+    zm->mp_alloc = abs_ms;
+    zm->mp_size = ms;
+    zm->mp_d = dl;
+    rt->live_objs = rt->live_objs + 1ULL;
+    rt->live_mpz_limbs = rt->live_mpz_limbs + 1ULL;
+    return zp;
   }
   return 0ULL;
 }
@@ -838,9 +884,107 @@ u64 lk_up_import_obj(LkRuntime *rt, u64 foreign_o) {
   }
   return root_local;
 }
+
+/* Raw `map₂` lookup threading `BiPool *` (used by `lk_env_find_rt` for on-demand import). */
+u64 lk_up_env_find_map2_raw(BiPool *pool, u64 kenv, u64 name) {
+  if (lk_up_is_ptr(kenv) == 0u || name == 0ULL) {
+    return 0ULL;
+  }
+  u64 cmap = lk_ctor_get(kenv, LK_UP_ENV_CONSTANTS_IDX);
+  if (lk_up_is_ptr(cmap) == 0u) {
+    return 0ULL;
+  }
+  return lk_up_phashmap_find(pool, lk_ctor_get(cmap, LK_UP_CMAP_LOCAL_IDX), name);
+}
+
+/* P1-11: `LkRuntime *` + `BiPool *` threaded `Kernel.Environment` lookup:
+ * - Zero `(BiPool *)0` calls on big-`Nat` `Name.num`.
+ * - Growable O(d) `C0MultiHeap` path buffer when `rt != NULL`.
+ * - Enforces `lk_is_persistent` on `map₂`, returning `LK_UP_FIND_NONPERSISTENT` (4ULL)
+ *   for non-persistent foreign heap entries so `lk_env_find_rt` can import & cache on demand. */
+u64 lk_up_env_find_rt(LkRuntime *rt, BiPool *pool, u64 kenv, u64 name) {
+  if (lk_up_is_ptr(kenv) == 0u || name == 0ULL) {
+    return 0ULL;
+  }
+  u64 cmap = lk_ctor_get(kenv, LK_UP_ENV_CONSTANTS_IDX);
+  if (lk_up_is_ptr(cmap) == 0u) {
+    return 0ULL;
+  }
+  u64 local_root = lk_ctor_get(cmap, LK_UP_CMAP_LOCAL_IDX);
+  u64 loc = lk_up_phashmap_find(pool, local_root, name);
+  if (loc != 0ULL) {
+    if (lk_is_persistent(loc) != 0u) {
+      return loc;
+    }
+    return LK_UP_FIND_NONPERSISTENT;
+  }
+  u64 iconsts = lk_ctor_get(cmap, LK_UP_CMAP_IMPORTED_IDX);
+  if (lk_up_is_ptr(iconsts) == 0u) {
+    return 0ULL;
+  }
+  u64 tree = lk_ctor_get(iconsts, LK_UP_ICONSTS_TREE_IDX);
+  if (lk_up_is_ptr(tree) == 0u) {
+    return 0ULL;
+  }
+  if (name == LK_NAME_ANON) {
+    return lk_up_itree_find(pool, tree, (u64 *)0ULL, 0ULL);
+  }
+  if ((u64)rt != 0ULL) {
+    u64 cap = 16ULL;
+    u64 raw = c0_mheap_malloc(&rt->mh, cap << 3ULL);
+    if (raw != 0ULL) {
+      u64 *buf = (u64 *)raw;
+      u64 depth = 0ULL;
+      u64 cur = name;
+      u32 ok = 1u;
+      while (cur != LK_NAME_ANON) {
+        if (lk_up_is_ptr(cur) == 0u) {
+          ok = 0u;
+          break;
+        }
+        if (depth == cap) {
+          u64 ncap = cap << 1ULL;
+          if (ncap <= cap || ncap > 0x01000000ULL) {
+            ok = 2u;
+            break;
+          }
+          u64 np = c0_mheap_realloc(&rt->mh, (u64)buf, ncap << 3ULL);
+          if (np == 0ULL) {
+            ok = 2u;
+            break;
+          }
+          buf = (u64 *)np;
+          cap = ncap;
+        }
+        buf[depth] = cur;
+        depth = depth + 1ULL;
+        cur = lk_ctor_get(cur, 0u);
+      }
+      if (ok == 1u) {
+        u64 found = lk_up_itree_find(pool, tree, buf, depth);
+        c0_mheap_free(&rt->mh, (u64)buf);
+        return found;
+      }
+      c0_mheap_free(&rt->mh, (u64)buf);
+      if (ok == 0u) {
+        return 0ULL;
+      }
+    }
+  }
+  u64 depth2 = 0ULL;
+  u64 cur2 = name;
+  while (cur2 != LK_NAME_ANON) {
+    if (lk_up_is_ptr(cur2) == 0u) {
+      return 0ULL;
+    }
+    depth2 = depth2 + 1ULL;
+    cur2 = lk_ctor_get(cur2, 0u);
+  }
+  return lk_up_itree_find_noalloc(pool, tree, name, depth2);
+}
 "
 
-/-- All upstream `Kernel.Environment` bridge & ingress copier C0 functions (`17` fns). -/
+/-- All upstream `Kernel.Environment` bridge & ingress copier C0 functions (`19` fns). -/
 @[expose] def lkUpstreamEnv_fns : List Fn :=
   lkUpEnvLookup_fns ++ lkUpEnvImport_fns
 
@@ -854,8 +998,8 @@ u64 lk_up_import_obj(LkRuntime *rt, u64 foreign_o) {
 end
 
 #guard lkUpEnvLookup_fns.length == 14
-#guard lkUpEnvImport_fns.length == 3
-#guard lkUpstreamEnv_fns.length == 17
+#guard lkUpEnvImport_fns.length == 5
+#guard lkUpstreamEnv_fns.length == 19
 #guard (lkUpstreamEnvMod.fns.map Fn.name).eraseDups.length == lkUpstreamEnvMod.fns.length
 #guard lkUpstreamEnvMod.checkAcyclicTrie == true
 #guard lkUpstreamEnv_fns.all (fun f => f.as.length <= 4)
@@ -887,10 +1031,12 @@ theorem lkUpEnvLookup_fns_wf : ∀ f ∈ lkUpEnvLookup_fns, f.Wf := by
 theorem lkUpEnvImport_fns_wf : ∀ f ∈ lkUpEnvImport_fns, f.Wf := by
   intro f hf
   simp only [lkUpEnvImport_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl
   · exact lk_up_node_has_children_wf
   · exact lk_up_import_alloc_shell_wf
   · exact lk_up_import_obj_wf
+  · exact lk_up_env_find_map2_raw_wf
+  · exact lk_up_env_find_rt_wf
 
 theorem lkUpstreamEnv_fns_wf : ∀ f ∈ lkUpstreamEnv_fns, f.Wf := by
   intro f hf
