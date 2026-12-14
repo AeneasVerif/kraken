@@ -9,6 +9,7 @@ import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
 import LeanQbe.T.RodataLemmas
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -45,9 +46,38 @@ open LeanQbe.T.Examples.BoringSsl.Handshake
 open LeanQbe.T.Examples.BoringSsl.WireTransport
 open LeanQbe.T.Examples.BoringSsl.ServerHandshake
 open LeanQbe.T.Examples.BoringSsl.FullMod
-open LeanQbe.T.Examples.BoringSsl.ProofsHandshake
 open LeanQbe.T.Examples.BoringSsl.Cert
 open scoped LeanQbe.T.FC
+
+private theorem bssl_tls13_protocol_method_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (mPtr : BitVec 64) (haddr : ro.addr "k_bssl_tls13_method__ro_bytes" = some mPtr)
+    (m : Mem 64) (Q : Post [i64]) (X : XPost) (hQ : Q (mPtr, ()) m) :
+    Func.wpRoInd ro Γ Ψ bssl_tls13_protocol_method_body () m Q X := by
+  dsimp only [Func.wpRoInd, bssl_tls13_protocol_method_body, wpRoInd, vals, Arg.val]
+  exact ⟨mPtr, haddr, hQ⟩
+
+private theorem bssl_default_x509_method_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (xPtr : BitVec 64) (haddr : ro.addr "k_bssl_x509_method__ro_bytes" = some xPtr)
+    (m : Mem 64) (Q : Post [i64]) (X : XPost) (hQ : Q (xPtr, ()) m) :
+    Func.wpRoInd ro Γ Ψ bssl_default_x509_method_body () m Q X := by
+  dsimp only [Func.wpRoInd, bssl_default_x509_method_body, wpRoInd, vals, Arg.val]
+  exact ⟨xPtr, haddr, hQ⟩
+
+private theorem bssl_x509_verify_peer_cert_reject_short_wp (ro : RoState) (Γ : Env)
+    (Ψ : CodeSpecEnv) (hsPtr msgPtr len : BitVec 64) (m : Mem 64) (hshort : len.toNat < 10)
+    (Q : Post [i32]) (X : XPost) (hQ : Q (0#32, ()) m) :
+    Func.wpRoInd ro Γ Ψ bssl_x509_verify_peer_cert_body (hsPtr, msgPtr, len, ()) m Q X := by
+  unfold Func.wpRoInd bssl_x509_verify_peer_cert_body
+  refine FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_jnz rfl ?_ ?_)
+  · intro _; exact hQ
+  · intro _
+    refine FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_jnz rfl ?_ ?_)
+    · intro _; exact hQ
+    · intro hfalse
+      dsimp only [vals, Arg.val, liftCmp, CmpOp.evalBits] at hfalse
+      simp only [BitVec.ult, decide_eq_false_iff_not] at hfalse
+      have h10 : (10 : BitVec 64).toNat = 10 := rfl
+      omega
 
 private theorem u64ToLeBytes_len (v : BitVec 64) : (u64ToLeBytes v).length = 8 := rfl
 
@@ -358,79 +388,62 @@ private def pfxFull : List Fn :=
 /-- Shared suffix after `bssl_hs_fsm_fns` inside `bsslTls13NativeMod.fns`. -/
 private def sfxFull : List Fn :=
   bssl_wire_fns ++ bssl_srv_ch_fns ++ bssl_srv_flight_fns ++
-  bssl_srv_fsm_fns ++ [bsslNativeExpectFlightFn, bsslNativeExpectFlightIndFn,
-    bsslNativeExpectFnAddrFn, bsslNativeHsProbeFn]
+  bssl_srv_fsm_fns ++ bsslNativeWrapperFns
 
 private theorem native_eq_pfx_hs_sfx :
     bsslTls13NativeMod.fns = pfxFull ++ bssl_hs_fsm_fns ++ sfxFull := by
   simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
     pfxFull, sfxFull, List.append_assoc]
 
+private theorem native_split_hs_at (k : Nat) (f : Fn)
+    (h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take k ++ f :: bssl_hs_fsm_fns.drop (k + 1)) :
+    bsslTls13NativeMod.fns =
+      (pfxFull ++ bssl_hs_fsm_fns.take k) ++ f :: (bssl_hs_fsm_fns.drop (k + 1) ++ sfxFull) := by
+  rw [native_eq_pfx_hs_sfx]
+  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
+  simpa only [List.append_assoc, List.cons_append] using h0
+
 private theorem native_split_pm :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 29) ++ bsslTls13ProtocolMethodFn ::
-      (bssl_hs_fsm_fns.drop 30 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 29 ++ bssl_tls13_protocol_method ::
-      bssl_hs_fsm_fns.drop 30 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 42) ++ bsslTls13ProtocolMethodFn ::
+      (bssl_hs_fsm_fns.drop 43 ++ sfxFull) :=
+  native_split_hs_at 42 bsslTls13ProtocolMethodFn
+    (by dsimp only [bsslTls13ProtocolMethodFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_hsrun :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 33) ++ bsslSslRunHandshakeFn ::
-      (bssl_hs_fsm_fns.drop 34 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 33 ++ bssl_ssl_run_handshake ::
-      bssl_hs_fsm_fns.drop 34 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 47) ++ bsslSslRunHandshakeFn ::
+      (bssl_hs_fsm_fns.drop 48 ++ sfxFull) :=
+  native_split_hs_at 47 bsslSslRunHandshakeFn
+    (by dsimp only [bsslSslRunHandshakeFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_hsexp :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 32) ++ bsslHsExpectFlightFn ::
-      (bssl_hs_fsm_fns.drop 33 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 32 ++ hs_expect_flight ::
-      bssl_hs_fsm_fns.drop 33 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 46) ++ bsslHsExpectFlightFn ::
+      (bssl_hs_fsm_fns.drop 47 ++ sfxFull) :=
+  native_split_hs_at 46 bsslHsExpectFlightFn
+    (by dsimp only [bsslHsExpectFlightFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_ef :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 28) ++ bsslExpectFlightFn ::
-      (bssl_hs_fsm_fns.drop 29 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 28 ++ bssl_tls13_expect_flight ::
-      bssl_hs_fsm_fns.drop 29 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 41) ++ bsslExpectFlightFn ::
+      (bssl_hs_fsm_fns.drop 42 ++ sfxFull) :=
+  native_split_hs_at 41 bsslExpectFlightFn
+    (by dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_xm :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 30) ++ bsslDefaultX509MethodFn ::
-      (bssl_hs_fsm_fns.drop 31 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 30 ++ bssl_default_x509_method ::
-      bssl_hs_fsm_fns.drop 31 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 43) ++ bsslDefaultX509MethodFn ::
+      (bssl_hs_fsm_fns.drop 44 ++ sfxFull) :=
+  native_split_hs_at 43 bsslDefaultX509MethodFn
+    (by dsimp only [bsslDefaultX509MethodFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_vp :
     bsslTls13NativeMod.fns =
       (pfxFull ++ bssl_hs_fsm_fns.take 6) ++ bsslX509VerifyPeerCertFn ::
-      (bssl_hs_fsm_fns.drop 7 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 6 ++ bssl_x509_verify_peer_cert ::
-      bssl_hs_fsm_fns.drop 7 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (bssl_hs_fsm_fns.drop 7 ++ sfxFull) :=
+  native_split_hs_at 6 bsslX509VerifyPeerCertFn
+    (by dsimp only [bsslX509VerifyPeerCertFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem certNativeArenaDom_65536_to_max {abi : NativeAbi} {ins : NativeInputs}
     (h : nativeArenaDom abi 65536 ins = true) :
@@ -439,11 +452,11 @@ private theorem certNativeArenaDom_65536_to_max {abi : NativeAbi} {ins : NativeI
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
   exact ⟨h.1, Nat.le_trans h.2 (by unfold maxNativeArenaBytes; decide)⟩
 
-private theorem hhsexp_mem_hsrun : bsslHsExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 33 := by
+private theorem hhsexp_mem_hsrun : bsslHsExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 47 := by
   apply List.mem_append_right; dsimp only [bsslHsExpectFlightFn, bssl_hs_fsm_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
-private theorem hef_mem_hsexp : bsslExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 32 := by
+private theorem hef_mem_hsexp : bsslExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 46 := by
   apply List.mem_append_right; dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 

@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.BoringSsl.DirectCtx
-public import LeanQbe.T.Examples.BoringSsl.ProofsHandshake
+public import LeanQbe.T.Examples.BoringSsl.FullMod
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Base
+public import LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
 public import LeanQbe.T.MainCertGen
 public import LeanQbe.T.Native.RealizeRoCommon
 public import LeanQbe.T.Native.Spec
@@ -58,8 +60,8 @@ open LeanQbe.T.Examples.BoringSsl.Record
 open LeanQbe.T.Examples.BoringSsl.KeySchedule
 open LeanQbe.T.Examples.BoringSsl.Handshake
 open LeanQbe.T.Examples.BoringSsl.FullMod
-open LeanQbe.T.Examples.BoringSsl.ProofsCore
-open LeanQbe.T.Examples.BoringSsl.ProofsHandshake
+open LeanQbe.T.Examples.BoringSsl.Proofs.Base
+open LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
 open scoped LeanQbe.T.FC
 
 export LeanQbe.T.Examples.BoringSsl.DirectCtx (bsslIndBudget bsslDirectCtx bsslTargetsBounded)
@@ -140,6 +142,51 @@ public abbrev bsslX509VerifyPeerCertFn : Fn := bssl_x509_verify_peer_cert
                           (.ret (.imm (BitVec.ofInt 64 (-80)), ())))
                   (.let_ (op1 (.sext 32 64) (.var r)) fun (s, ()) => .ret (.var s, ())))))
 
+/-- Copy `src[0..n)` into `scr[0..n)` and zeroize via `bssl_memzero_u8`, returning `1#64`. -/
+@[expose] public def bsslNativeMemzeroU8Body : Func [i64, i64, i64] [i64] :=
+  fun _ _ (srcPtr, n, scrPtr, ()) =>
+    .call "bssl_memcpy_u8" (as := [i64, i64, i64]) (bs := [])
+      (.var scrPtr, .var srcPtr, .var n, ()) fun () =>
+    .call "bssl_memzero_u8" (as := [i64, i64]) (bs := [])
+      (.var scrPtr, .var n, ()) fun () =>
+    .ret (.imm 1#64, ())
+
+/-- Copy `src[0..n)` into `scr[0..n)` and apply `bssl_ct_zero_mask(scr, n, *keepPtr)`. -/
+@[expose] public def bsslNativeCtZeroMaskBody : Func [i64, i64, i64, i64] [i64] :=
+  fun _ _ (srcPtr, n, keepPtr, scrPtr, ()) =>
+    .load i8 (.var keepPtr) fun k8 =>
+    .let_ (op1 (.zext 8 64) (.var k8)) fun (k64, ()) =>
+    .call "bssl_memcpy_u8" (as := [i64, i64, i64]) (bs := [])
+      (.var scrPtr, .var srcPtr, .var n, ()) fun () =>
+    .call "bssl_ct_zero_mask" (as := [i64, i64, i64]) (bs := [])
+      (.var scrPtr, .var n, .var k64, ()) fun () =>
+    .ret (.var k64, ())
+
+/-- Load 64-bit `seq` from `seqPtr` and invoke `rec_build_nonce(outPtr, fixedPtr, seq)`. -/
+@[expose] public def bsslNativeRecBuildNonceBody : Func [i64, i64, i64] [i64] :=
+  fun _ _ (fixedPtr, seqPtr, outPtr, ()) =>
+    .load i64 (.var seqPtr) fun seq =>
+    .call "rec_build_nonce" (as := [i64, i64, i64]) (bs := [])
+      (.var outPtr, .var fixedPtr, .var seq, ()) fun () =>
+    .ret (.imm 1#64, ())
+
+/-- Load 16-bit `cipher_id` from `cidPtr` and return `zext 32 64 (ks_valid_cipher(cid))`. -/
+@[expose] public def bsslNativeKsValidCipherBody : Func [i64] [i64] :=
+  fun _ _ (cidPtr, ()) =>
+    .load i16 (.var cidPtr) fun cid =>
+    .call "ks_valid_cipher" (as := [i16]) (bs := [i32]) (.var cid, ()) fun (r, ()) =>
+    .let_ (op1 (.zext 32 64) (.var r)) fun (z, ()) => .ret (.var z, ())
+
+/-- Load 16-bit `cipher_id` from `cidPtr` and invoke `bssl_hs_hkdf_extract`, zero-extending rc. -/
+@[expose] public def bsslNativeHsHkdfExtractBody :
+    Func [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun _ _ (cidPtr, outPtr, secPtr, secLen, saltPtr, saltLen, ()) =>
+    .load i16 (.var cidPtr) fun cid =>
+    .call "bssl_hs_hkdf_extract" (as := [i16, i64, i64, i64, i64, i64]) (bs := [i32])
+      (.var cid, .var outPtr, .var secPtr, .var secLen, .var saltPtr, .var saltLen, ())
+      fun (r, ()) =>
+    .let_ (op1 (.zext 32 64) (.var r)) fun (z, ()) => .ret (.var z, ())
+
 @[expose] public def bsslNativeExpectFlightFn : Fn :=
   ⟨"bssl_native_expect_flight", [i64], [i64], bsslNativeExpectFlightBody⟩
 
@@ -152,11 +199,33 @@ public abbrev bsslX509VerifyPeerCertFn : Fn := bssl_x509_verify_peer_cert
 @[expose] public def bsslNativeHsProbeFn : Fn :=
   ⟨"bssl_native_hs_probe", [i64, i64, i64], [i64], bsslNativeHsProbeBody⟩
 
+@[expose] public def bsslNativeMemzeroU8Fn : Fn :=
+  ⟨"bssl_native_memzero_u8", [i64, i64, i64], [i64], bsslNativeMemzeroU8Body⟩
+
+@[expose] public def bsslNativeCtZeroMaskFn : Fn :=
+  ⟨"bssl_native_ct_zero_mask", [i64, i64, i64, i64], [i64], bsslNativeCtZeroMaskBody⟩
+
+@[expose] public def bsslNativeRecBuildNonceFn : Fn :=
+  ⟨"bssl_native_rec_build_nonce", [i64, i64, i64], [i64], bsslNativeRecBuildNonceBody⟩
+
+@[expose] public def bsslNativeKsValidCipherFn : Fn :=
+  ⟨"bssl_native_ks_valid_cipher", [i64], [i64], bsslNativeKsValidCipherBody⟩
+
+@[expose] public def bsslNativeHsHkdfExtractFn : Fn :=
+  ⟨"bssl_native_hs_hkdf_extract", [i64, i64, i64, i64, i64, i64], [i64],
+   bsslNativeHsHkdfExtractBody⟩
+
+/-- Shared list of `[i64]` native ABI wrappers appended to `bsslTls13FullMod.fns`. -/
+@[expose] public def bsslNativeWrapperFns : List Fn :=
+  [ bsslNativeExpectFlightFn, bsslNativeExpectFlightIndFn,
+    bsslNativeExpectFnAddrFn, bsslNativeHsProbeFn,
+    bsslNativeMemzeroU8Fn, bsslNativeCtZeroMaskFn,
+    bsslNativeRecBuildNonceFn, bsslNativeKsValidCipherFn,
+    bsslNativeHsHkdfExtractFn ]
+
 /-- Full BoringSSL TLS 1.3 + `.data.rel.ro` module extended with `[i64]` native ABI entrypoints. -/
 @[expose] public def bsslTls13NativeMod : Module :=
-  { fns := bsslTls13FullMod.fns ++
-      [bsslNativeExpectFlightFn, bsslNativeExpectFlightIndFn,
-       bsslNativeExpectFnAddrFn, bsslNativeHsProbeFn]
+  { fns := bsslTls13FullMod.fns ++ bsslNativeWrapperFns
     rodata := bsslTls13FullMod.rodata }
 
 /-- Shared `DirectCertGen` compilation context for `bsslTls13NativeMod` (`= bsslDirectCtx`). -/
@@ -166,6 +235,11 @@ public theorem bsslNativeExpectFlight_wf : bsslNativeExpectFlightFn.Wf := by t_w
 public theorem bsslNativeExpectFlightInd_wf : bsslNativeExpectFlightIndFn.Wf := by t_wf_reify
 public theorem bsslNativeExpectFnAddr_wf : bsslNativeExpectFnAddrFn.Wf := by t_wf_reify
 public theorem bsslNativeHsProbe_wf : bsslNativeHsProbeFn.Wf := by t_wf_reify
+public theorem bsslNativeMemzeroU8_wf : bsslNativeMemzeroU8Fn.Wf := by t_wf_reify
+public theorem bsslNativeCtZeroMask_wf : bsslNativeCtZeroMaskFn.Wf := by t_wf_reify
+public theorem bsslNativeRecBuildNonce_wf : bsslNativeRecBuildNonceFn.Wf := by t_wf_reify
+public theorem bsslNativeKsValidCipher_wf : bsslNativeKsValidCipherFn.Wf := by t_wf_reify
+public theorem bsslNativeHsHkdfExtract_wf : bsslNativeHsHkdfExtractFn.Wf := by t_wf_reify
 
 /-! ## 2. Module Well-Formedness, `callsOk`, `roOk`, and Kernel Checker Audits -/
 
@@ -417,7 +491,7 @@ private theorem exprHasIndSig_mem_fnIndSigs (fn : Fn) (as bs : List Ty)
   List.mem_eraseDups.mpr (exprHasIndSig_mem_collect _ as bs h)
 
 mutual
-private theorem wpRoInd_agree_of_callsOk {ro : RoState} {Γ Γ' : Env} {Ψ Ψ' : CodeSpecEnv}
+public theorem wpRoInd_agree_of_callsOk {ro : RoState} {Γ Γ' : Env} {Ψ Ψ' : CodeSpecEnv}
     {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : Ctx Val (fun _ => Unit)} {D : Ctx Cont (fun _ => Unit)}
@@ -878,85 +952,38 @@ private theorem hs_fsm_mem_full {g : Fn} (hg : g ∈ bssl_hs_fsm_fns) :
   simp only [bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns, List.mem_append]
   exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr hg)))))
 
+private theorem bsslNativeWrapperFns_callsOk :
+    Module.checkFnsCallsOk [] [] (bsslTls13FullMod.fns.map Fn.sig) bsslNativeWrapperFns = true := by
+  t_kernel_rfl
+
+private theorem bsslNativeWrapperFns_wf : ∀ fn ∈ bsslNativeWrapperFns, fn.Wf := by
+  intro fn hmem
+  simp only [bsslNativeWrapperFns, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact bsslNativeExpectFlight_wf
+  · exact bsslNativeExpectFlightInd_wf
+  · exact bsslNativeExpectFnAddr_wf
+  · exact bsslNativeHsProbe_wf
+  · exact bsslNativeMemzeroU8_wf
+  · exact bsslNativeCtZeroMask_wf
+  · exact bsslNativeRecBuildNonce_wf
+  · exact bsslNativeKsValidCipher_wf
+  · exact bsslNativeHsHkdfExtract_wf
+
 private theorem bsslTls13NativeMod_wf_calls :
     ∀ pre f post, bsslTls13NativeMod.fns = pre ++ f :: post →
       f.Wf ∧ f.callsOk (pre.map Fn.sig) [] := by
   intro pre f post hsp
-  have hfull_eq : bsslTls13NativeMod.fns = bsslTls13FullMod.fns ++
-      [bsslNativeExpectFlightFn, bsslNativeExpectFlightIndFn,
-       bsslNativeExpectFnAddrFn, bsslNativeHsProbeFn] := rfl
+  have hfull_eq : bsslTls13NativeMod.fns = bsslTls13FullMod.fns ++ bsslNativeWrapperFns := rfl
   rw [hfull_eq] at hsp
   by_cases hlt : pre.length < bsslTls13FullMod.fns.length
   · obtain ⟨post₀, hsp₀⟩ := list_append_split_left hsp hlt
     obtain ⟨hwf, hcalls, _⟩ := bsslTls13FullMod_calls_ro_wf_ok pre f post₀ hsp₀
     exact ⟨hwf, hcalls⟩
   · obtain ⟨rem, rfl, hsuf⟩ := list_append_split_right hsp (Nat.le_of_not_lt hlt)
-    have hm_expect : ("bssl_tls13_expect_flight", [i64], [i32]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslExpectFlightFn) (by
-        dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    have hm_hsexp : ("hs_expect_flight", [i64], [i32]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslHsExpectFlightFn) (by
-        dsimp only [bsslHsExpectFlightFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    have hm_pm : ("bssl_tls13_protocol_method", [], [i64]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslTls13ProtocolMethodFn) (by
-        dsimp only [bsslTls13ProtocolMethodFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    have hm_hsrun : ("bssl_ssl_run_handshake", [i64, i64, i64, i64, i64], [i32]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslSslRunHandshakeFn) (by
-        dsimp only [bsslSslRunHandshakeFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    have hm_xm : ("bssl_default_x509_method", [], [i64]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslDefaultX509MethodFn) (by
-        dsimp only [bsslDefaultX509MethodFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    cases rem with
-    | nil =>
-      simp only [List.nil_append, List.cons.injEq] at hsuf
-      rcases hsuf with ⟨hfn, _⟩
-      subst hfn
-      refine ⟨bsslNativeExpectFlight_wf, ?_⟩
-      simp only [Fn.callsOk, Expr.callsOk, bsslNativeExpectFlightFn, bsslNativeExpectFlightBody,
-        List.map_append]
-      exact ⟨List.mem_append_left _ hm_expect, trivial⟩
-    | cons r1 rs1 =>
-      cases rs1 with
-      | nil =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at hsuf
-        rcases hsuf with ⟨_, hfn, _⟩
-        subst hfn
-        refine ⟨bsslNativeExpectFlightInd_wf, ?_⟩
-        simp only [Fn.callsOk, Expr.callsOk, bsslNativeExpectFlightIndFn,
-          bsslNativeExpectFlightIndBody, List.map_append]
-        exact ⟨List.mem_append_left _ hm_pm, List.mem_append_left _ hm_hsexp, trivial⟩
-      | cons r2 rs2 =>
-        cases rs2 with
-        | nil =>
-          simp only [List.cons_append, List.nil_append, List.cons.injEq] at hsuf
-          rcases hsuf with ⟨_, _, hfn, _⟩
-          subst hfn
-          refine ⟨bsslNativeExpectFnAddr_wf, ?_⟩
-          simp [Fn.callsOk, Expr.callsOk, bsslNativeExpectFnAddrFn, bsslNativeExpectFnAddrBody]
-        | cons r3 rs3 =>
-          cases rs3 with
-          | nil =>
-            simp only [List.cons_append, List.nil_append, List.cons.injEq] at hsuf
-            rcases hsuf with ⟨_, _, _, hfn, _⟩
-            subst hfn
-            refine ⟨bsslNativeHsProbe_wf, ?_⟩
-            simp only [Fn.callsOk, Expr.callsOk, bsslNativeHsProbeFn, bsslNativeHsProbeBody,
-              List.map_append]
-            exact ⟨List.mem_append_left _ hm_pm, List.mem_append_left _ hm_hsrun,
-              ⟨List.mem_append_left _ hm_xm, trivial, trivial⟩, trivial⟩
-          | cons _ _ =>
-            have hlen := congrArg List.length hsuf
-            simp at hlen
+    have hc := Module.checkFnsCallsOk_ok [] [] bsslTls13FullMod.fns bsslNativeWrapperFns
+      rem f post bsslNativeWrapperFns_callsOk hsuf
+    exact ⟨bsslNativeWrapperFns_wf f (hsuf ▸ by simp), by simpa [List.map_append] using hc⟩
 
 public theorem bsslTls13NativeMod_indPostSigDisjoint :
     moduleIndPostSigDisjointTargets (addrTakenSyms bsslTls13NativeMod)
@@ -1226,13 +1253,15 @@ private theorem bsslCtMemeq_callSpec_gen (M : Module) (targets : List Sym) (indB
           have hwp := bssl_ct_memeq_wp ro (bsslStratEnv M indBudget bounds ro)
             (stratifiedCodeSpecTargets M (bsslStratEnv M indBudget bounds) targets
               indBudget bounds ro)
-            b0.1 b1.1 b0.2 b1.2 _ _ m hlen_eq hlenLt hm1 hm2
+            (b0.1, b1.1, BitVec.ofNat 64 b0.2.length, ()) m
             (fun r m' => ∃ outs, ArenaReadsOuts m' [] bsslCtMemeqAbi.outs outs ∧
               bsslCtMemeqPost ins ⟨r.1, outs⟩)
             (fun _ _ _ _ => False)
-            ⟨#[], ⟨rfl, fun _ hj => by simp [bsslCtMemeqAbi] at hj⟩, by
-              simp only [bsslCtMemeqPost, Array.getElem?_eq_getElem hlt0,
-                Array.getElem?_eq_getElem hlt1, ← hb0, ← hb1, true_and]⟩
+            ⟨b0.2, b1.2, _, _, by simp [Nat.mod_eq_of_lt hlenLt],
+              by rw [← hlen_eq]; simp [Nat.mod_eq_of_lt hlenLt], hm1, hm2,
+              ⟨#[], ⟨rfl, fun _ hj => by simp [bsslCtMemeqAbi] at hj⟩, by
+                simp only [bsslCtMemeqPost, Array.getElem?_eq_getElem hlt0,
+                  Array.getElem?_eq_getElem hlt1, ← hb0, ← hb1, true_and]⟩⟩
           exact hwp
 
 public theorem bsslCtMemeq_native_callSpec (indBudget : Nat) (bounds : List (Sym × Nat)) :
@@ -1245,7 +1274,7 @@ public theorem bsslCtMemeq_native_callSpec (indBudget : Nat) (bounds : List (Sym
   bsslCtMemeq_callSpec_gen bsslTls13NativeMod (addrTakenSyms bsslTls13NativeMod)
     indBudget bounds (by
     simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
-      List.mem_append, List.mem_cons]
+      List.mem_append]
     left; right; left; simp [bssl_lc_core_fns, bsslCtMemeqFn]
     repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
 
@@ -1491,6 +1520,12 @@ public theorem bsslExpectFlightFnAddr_wp (M : Module) (targets : List Sym) (indB
 #assert_std3 bsslNativeExpectFlightInd_wf
 #assert_std3 bsslNativeExpectFnAddr_wf
 #assert_std3 bsslNativeHsProbe_wf
+#assert_std3 bsslNativeMemzeroU8_wf
+#assert_std3 bsslNativeCtZeroMask_wf
+#assert_std3 bsslNativeRecBuildNonce_wf
+#assert_std3 bsslNativeKsValidCipher_wf
+#assert_std3 bsslNativeHsHkdfExtract_wf
+#assert_std3 wpRoInd_agree_of_callsOk
 #assert_std3 bsslTls13NativeMod_allNamesNodup
 #assert_std3 bsslTls13NativeMod_rodataWf
 #assert_std3 bsslTls13NativeMod_noCallTables

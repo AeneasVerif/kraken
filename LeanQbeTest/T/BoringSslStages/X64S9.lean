@@ -41,7 +41,7 @@ open Lean LeanQbeTest.T.Common.AxiomAudit in
 end
 
 @[expose] def fns : List Fn := nat_s9
-@[expose] def extIn : List (SigEntry × Nat) := natExt8c
+@[expose] def extIn : List (SigEntry × Nat) := natExt8d
 
 set_option maxRecDepth 32768 in
 @[expose] def hints : List x64Isa.Hints :=
@@ -49,11 +49,11 @@ set_option maxRecDepth 32768 in
     let hs := nat_s9.map fun f => Spill.hints x64Isa f []
     return Lean.toExpr hs
 
-set_option maxRecDepth 262144 in
+set_option maxRecDepth 98304 in
 @[expose] def raw : List _root_.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux bsslDirectCtx x64Isa x64Isa.frame.raBytes
-        natExt8c [] 0 nat_s9 hints with
+        natExt8d [] 0 nat_s9 hints with
     | .ok p => return Lean.toExpr p
     | .error e => throwError "X64S9 compile failed: {e}"
 
@@ -83,6 +83,8 @@ theorem bounds_targets_ok : bsslTargetsBounded
     ["bssl_tls13_expect_flight", "bssl_x509_verify_peer_cert"] bsslIndBudget bounds = true := by
   t_kernel_rfl
 
+#assert_std3 direct_eq
+#assert_std3 bounds_le
 #assert_std3 chunk
 #assert_std3 abiClean_ok
 #assert_std3 relClean_ok
