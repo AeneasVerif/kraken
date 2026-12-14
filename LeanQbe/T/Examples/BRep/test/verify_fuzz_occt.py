@@ -64,15 +64,34 @@ def _import_freecad():
         return FreeCAD, Part
 
 
-def _extract_args(argv: List[str]) -> List[str]:
+def _parse_args(argv: List[str]) -> Tuple[List[str], bool, bool]:
     base = os.path.basename(__file__)
     start = 1
     for i, tok in enumerate(argv):
         if os.path.basename(tok) == base:
             start = i + 1
             break
-    out = [t for t in argv[start:] if t not in ("--pass", "--")]
-    return out
+    pos: List[str] = []
+    include_bugs = False
+    show_help = False
+    for t in argv[start:]:
+        if t in ("--pass", "--"):
+            continue
+        if t == "--include-bugs":
+            include_bugs = True
+        elif t in ("-h", "--help"):
+            show_help = True
+        elif t.startswith("-"):
+            raise ValueError(f"Unknown option: {t}")
+        else:
+            pos.append(t)
+    return pos, include_bugs, show_help
+
+
+def _json_opt_float(v: Optional[float]) -> Optional[float]:
+    if v is None or not math.isfinite(v):
+        return None
+    return v
 
 
 _BOP_HEADER_LINES = {"BOP check found the following errors:"}
@@ -183,16 +202,20 @@ def _try_native_occt_csg(freecad_mod: Any, part_mod: Any, trace_path: str) -> Tu
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    args = _extract_args(sys.argv if argv is None else argv)
-    if not args or args[0] in ("-h", "--help"):
-        print("Usage: freecadcmd verify_fuzz_occt.py --pass <occt_manifest.json> [occt_report.json]")
+    try:
+        pos, include_bugs, show_help = _parse_args(sys.argv if argv is None else argv)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
         return 2
+    if show_help or not pos or len(pos) > 2:
+        print("Usage: freecadcmd verify_fuzz_occt.py --pass [--include-bugs] <occt_manifest.json> [occt_report.json]")
+        return 0 if show_help else 2
 
-    manifest_path = args[0]
-    report_path = args[1] if len(args) > 1 else os.path.join(
+    manifest_path = pos[0]
+    report_path = pos[1] if len(pos) > 1 else os.path.join(
         os.path.dirname(os.path.abspath(manifest_path)), "occt_report.json"
     )
-    only_verified = "--include-bugs" not in args
+    only_verified = not include_bugs
 
     with open(manifest_path, "r", encoding="utf-8") as fh:
         manifest = json.load(fh)
@@ -218,7 +241,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         checked += 1
         name = c["name"]
         spath = c["step_path"]
-        exp_vol = float(c.get("exact_vol", 0.0))
+        raw_exp_vol = c.get("exact_vol")
+        exp_vol = float(raw_exp_vol) if raw_exp_vol is not None else float("nan")
         has_curved = bool(c.get("has_curved", False))
         tpath = c.get("trace_path", "")
 
@@ -228,7 +252,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "fuzzer_class": cls,
             "step_path": spath,
             "trace_path": tpath,
-            "exact_vol": exp_vol,
+            "exact_vol": _json_opt_float(exp_vol),
             "has_curved": has_curved,
             "verdict": "OCCT_OK",
             "reasons": [],
@@ -267,7 +291,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 rec["occt_shells"] = n_shells
                 rec["occt_solids"] = n_solids
                 rec["occt_closed"] = n_closed
-                rec["occt_vol"] = vol
+                rec["occt_vol"] = _json_opt_float(vol)
                 rec["brep_check"] = brep_msg
                 rec["bop_check"] = bop_msg
 
@@ -283,21 +307,29 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if not bop_ok and not (has_curved and bop_chord_only):
                     rec["reasons"].append(f"BOPCheck={bop_msg}")
 
-                vol_tol = max(0.03 * abs(exp_vol), 0.5) if has_curved else max(0.005 * abs(exp_vol), 0.05)
-                if not math.isfinite(vol) or abs(vol - exp_vol) > vol_tol:
-                    rec["reasons"].append(f"Vol mismatch: occt={vol:.4f} vs leanqbe={exp_vol:.4f}")
+                if not math.isfinite(exp_vol) or exp_vol <= 0.0:
+                    rec["reasons"].append(f"Non-positive/non-finite LeanQbe exact_vol={exp_vol}")
+                if not math.isfinite(vol) or vol <= 0.0:
+                    rec["reasons"].append(f"Non-positive/non-finite OCCT vol={vol}")
+                elif math.isfinite(exp_vol) and exp_vol > 0.0:
+                    vol_tol = max(0.03 * abs(exp_vol), 0.5) if has_curved else max(0.005 * abs(exp_vol), 0.05)
+                    if abs(vol - exp_vol) > vol_tol:
+                        rec["reasons"].append(f"Vol mismatch: occt={vol:.4f} vs leanqbe={exp_vol:.4f}")
 
                 # Independent native OCCT CSG cross-check when applicable
                 nst, nvol = _try_native_occt_csg(freecad_mod, part_mod, tpath)
                 rec["native_occt_status"] = nst
                 if nst == "OK" and nvol is not None:
                     native_checked += 1
-                    rec["native_occt_vol"] = nvol
-                    ntol = max(0.03 * max(abs(exp_vol), abs(nvol)), 0.5) if has_curved else max(0.005 * max(abs(exp_vol), abs(nvol)), 0.05)
-                    if abs(nvol - exp_vol) <= ntol:
-                        native_match += 1
-                    else:
-                        rec["reasons"].append(f"Native OCCT CSG vol diff: native={nvol:.4f} vs leanqbe={exp_vol:.4f}")
+                    rec["native_occt_vol"] = _json_opt_float(nvol)
+                    if not math.isfinite(nvol) or nvol <= 0.0:
+                        rec["reasons"].append(f"Non-positive/non-finite native OCCT vol={nvol}")
+                    elif math.isfinite(exp_vol) and exp_vol > 0.0:
+                        ntol = max(0.03 * max(abs(exp_vol), abs(nvol)), 0.5) if has_curved else max(0.005 * max(abs(exp_vol), abs(nvol)), 0.05)
+                        if abs(nvol - exp_vol) <= ntol:
+                            native_match += 1
+                        else:
+                            rec["reasons"].append(f"Native OCCT CSG vol diff: native={nvol:.4f} vs leanqbe={exp_vol:.4f}")
                 elif nst.startswith("OCCT_NATIVE_"):
                     native_occt_fail += 1
 
@@ -323,7 +355,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "results": results,
     }
     with open(report_path, "w", encoding="utf-8") as fh:
-        json.dump(summary, fh, indent=2)
+        json.dump(summary, fh, indent=2, allow_nan=False)
         fh.write("\n")
 
     print(
@@ -332,6 +364,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"Native OCCT CSG: {native_match}/{native_checked} match ({native_occt_fail} upstream OCCT fails) ==="
     )
     print(f"  Report JSON -> {report_path}")
+    if checked == 0:
+        print("FAIL: 0 STEP cases checked (vacuous pass rejected)", file=sys.stderr)
+        return 1
     return 0 if mismatch_cnt == 0 else 1
 
 

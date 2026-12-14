@@ -268,6 +268,17 @@ def minimize_trace(
                 if verbose:
                     print(f"[ddmin] Intermediate ddmin -> {len(best['steps'])} steps")
 
+        # Also try dropping trailing steps when fail_step < 0 (e.g., TIMEOUT_HANG/CRASH)
+        while int(best_meta.get("fail_step", -1)) < 0 and len(best["steps"]) > 1:
+            cand = copy.deepcopy(best)
+            cand["steps"] = best["steps"][:-1]
+            if reproduces(cand):
+                best = cand
+                if verbose:
+                    print(f"[ddmin] Dropped trailing step (fail_step<0) -> {len(best['steps'])} steps")
+            else:
+                break
+
         # Also try dropping every single step individually (in case failing op is step 0!)
         if len(best["steps"]) == 2:
             cand1 = copy.deepcopy(best)
@@ -394,11 +405,19 @@ def minimize_trace(
         return best, stats
 
 
+def _sanitize_c_comment(text: Any) -> str:
+    """Escape comment terminators and control newlines for safe C /* ... */ comments."""
+    s = str(text or "").replace("\r", " ").replace("\n", " ")
+    while "*/" in s:
+        s = s.replace("*/", "* /")
+    return s
+
+
 def emit_c11_reproducer(trace: Dict[str, Any]) -> str:
     """Emit a standalone, compilable C11 reproducer snippet for a minimized trace."""
     seed = trace.get("seed", 0)
-    cls = trace.get("classification", "UNKNOWN")
-    reason = trace.get("fail_reason", "")
+    cls = _sanitize_c_comment(trace.get("classification", "UNKNOWN"))
+    reason = _sanitize_c_comment(trace.get("fail_reason", ""))
     steps = trace.get("steps", [])
 
     lines: List[str] = [
@@ -415,25 +434,321 @@ def emit_c11_reproducer(trace: Dict[str, Any]) -> str:
         " *     -ILeanQbe/T/Examples/BRep/runtime -ILeanQbe/T/Examples/BRep/test \\",
         " *     <this_file.c> /tmp/phase2_fuzz/obj/brep_exact_core.o \\",
         " *     /tmp/phase2_fuzz/obj/brep_profiles.o /tmp/phase2_fuzz/obj/brep_minkowski.o \\",
-        " *     /tmp/phase2_fuzz/verified_brep_pure_gpr_full_x64.o -o /tmp/phase2_fuzz/repro -lm",
+        " *     /tmp/phase2_fuzz/bin/verified_brep_pure_gpr_full_x64.o -o /tmp/phase2_fuzz/repro -lm",
         " */",
         "#define _POSIX_C_SOURCE 200809L",
         '#include "brep_stateful_fuzzer_ir.h"',
+        "",
+        "static bool repro_is_fail_closed_rc(u64 rc) {",
+        "    return (rc == BREP_ERR_UNSUPPORTED || rc == BREP_ERR_DEGENERATE ||",
+        "            rc == BREP_ERR_BUDGET || rc == BREP_ERR_CAPACITY);",
+        "}",
+        "",
+        "static bool repro_shell_has_curved(const BrepShell *sh) {",
+        "    for (u32 i = 0; i < sh->n_surfs; i++) {",
+        "        if (sh->surfs[i].kind != BREP_SURF_PLANE) return true;",
+        "    }",
+        "    return false;",
+        "}",
+        "",
+        "static bool repro_pt_same_mt(const double a[3], const double b[3]) {",
+        "    double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];",
+        "    return (dx * dx + dy * dy + dz * dz) < 1e-22;",
+        "}",
+        "",
+        "static u32 repro_count_mt_piercings(const BrepMeshOut *m, u32 max_tris) {",
+        "    u32 n = m->n_tris;",
+        "    if (n == 0u || n > max_tris) return 0u;",
+        "    typedef struct { double x0, x1, y0, y1, z0, z1; } Box;",
+        "    Box *boxes = (Box *)malloc((size_t)n * sizeof(Box));",
+        "    if (!boxes) return 0u;",
+        "    for (u32 i = 0; i < n; i++) {",
+        "        const BrepTri *t = &m->tris[i];",
+        "        double x0 = fmin(t->a[0], fmin(t->b[0], t->c[0]));",
+        "        double x1 = fmax(t->a[0], fmax(t->b[0], t->c[0]));",
+        "        double y0 = fmin(t->a[1], fmin(t->b[1], t->c[1]));",
+        "        double y1 = fmax(t->a[1], fmax(t->b[1], t->c[1]));",
+        "        double z0 = fmin(t->a[2], fmin(t->b[2], t->c[2]));",
+        "        double z1 = fmax(t->a[2], fmax(t->b[2], t->c[2]));",
+        "        boxes[i] = (Box){ x0 - 1e-9, x1 + 1e-9, y0 - 1e-9, y1 + 1e-9, z0 - 1e-9, z1 + 1e-9 };",
+        "    }",
+        "    u32 hits = 0u;",
+        "    for (u32 i = 0; i < n && hits == 0u; i++) {",
+        "        const Box bi = boxes[i];",
+        "        const BrepTri *ti = &m->tris[i];",
+        "        const double *v[3] = { ti->a, ti->b, ti->c };",
+        "        for (u32 j = 0; j < n && hits == 0u; j++) {",
+        "            if (i == j) continue;",
+        "            const Box bj = boxes[j];",
+        "            if (bi.x1 < bj.x0 || bj.x1 < bi.x0 ||",
+        "                bi.y1 < bj.y0 || bj.y1 < bi.y0 ||",
+        "                bi.z1 < bj.z0 || bj.z1 < bi.z0) continue;",
+        "            const BrepTri *tj = &m->tris[j];",
+        "            double e1[3] = { tj->b[0] - tj->a[0], tj->b[1] - tj->a[1], tj->b[2] - tj->a[2] };",
+        "            double e2[3] = { tj->c[0] - tj->a[0], tj->c[1] - tj->a[1], tj->c[2] - tj->a[2] };",
+        "            double e1m = sqrt(e1[0]*e1[0] + e1[1]*e1[1] + e1[2]*e1[2]);",
+        "            double e2m = sqrt(e2[0]*e2[0] + e2[1]*e2[1] + e2[2]*e2[2]);",
+        "            for (int e = 0; e < 3; e++) {",
+        "                const double *p0 = v[e], *p1 = v[(e + 1) % 3];",
+        "                if (repro_pt_same_mt(p0, tj->a) || repro_pt_same_mt(p0, tj->b) || repro_pt_same_mt(p0, tj->c) ||",
+        "                    repro_pt_same_mt(p1, tj->a) || repro_pt_same_mt(p1, tj->b) || repro_pt_same_mt(p1, tj->c)) continue;",
+        "                double dir[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] };",
+        "                double dm = sqrt(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);",
+        "                double h[3] = { dir[1]*e2[2] - dir[2]*e2[1], dir[2]*e2[0] - dir[0]*e2[2], dir[0]*e2[1] - dir[1]*e2[0] };",
+        "                double a = e1[0]*h[0] + e1[1]*h[1] + e1[2]*h[2];",
+        "                if (fabs(a) < 1e-11 * e1m * e2m * dm + 1e-16) continue;",
+        "                double f = 1.0 / a;",
+        "                double s[3] = { p0[0] - tj->a[0], p0[1] - tj->a[1], p0[2] - tj->a[2] };",
+        "                double u = f * (s[0]*h[0] + s[1]*h[1] + s[2]*h[2]);",
+        "                if (u <= 1e-9 || u >= 1.0 - 1e-9) continue;",
+        "                double q[3] = { s[1]*e1[2] - s[2]*e1[1], s[2]*e1[0] - s[0]*e1[2], s[0]*e1[1] - s[1]*e1[0] };",
+        "                double vv = f * (dir[0]*q[0] + dir[1]*q[1] + dir[2]*q[2]);",
+        "                if (vv <= 1e-9 || u + vv >= 1.0 - 1e-9) continue;",
+        "                double t = f * (e2[0]*q[0] + e2[1]*q[1] + e2[2]*q[2]);",
+        "                if (t > 1e-9 && t < 1.0 - 1e-9) { hits++; break; }",
+        "            }",
+        "        }",
+        "    }",
+        "    free(boxes);",
+        "    return hits;",
+        "}",
+        "",
+        "static bool verify_sheet_topo_x64(BrepCtx *ctx, const BrepShell *sh, char *err, size_t esz) {",
+        "    if (sh->n_sheets == 0u) {",
+        "        if (sh->n_faces == 0u) return true;",
+        '        snprintf(err, esz, "sheet_topo fail: n_sheets=0 but n_faces=%u", sh->n_faces);',
+        "        return false;",
+        "    }",
+        "    for (u32 i = 0; i < sh->n_surfs; i++) {",
+        "        if (!sh->surfs[i].certified) {",
+        '            snprintf(err, esz, "surf %u (kind=%d) uncertified", i, (int)sh->surfs[i].kind);',
+        "            return false;",
+        "        }",
+        "    }",
+        "    for (u32 s = 0; s < sh->n_sheets; s++) {",
+        "        i32 chi = sh->sheets[s].euler_chi;",
+        "        if (chi > 2 || (chi & 1) != 0) {",
+        '            snprintf(err, esz, "sheet %u invalid Euler chi=%d", s, chi);',
+        "            return false;",
+        "        }",
+        "        u32 n_he_s = 0u, l_tv = 0u, l_te = 0u, l_fa = 0u;",
+        "        u32 *he_loc = (u32 *)malloc((sh->n_hes ? sh->n_hes : 1u) * sizeof(u32));",
+        "        u32 *tv_loc = (u32 *)malloc((sh->n_tverts ? sh->n_tverts : 1u) * sizeof(u32));",
+        "        u32 *te_loc = (u32 *)malloc((sh->n_tedges ? sh->n_tedges : 1u) * sizeof(u32));",
+        "        u32 *fa_loc = (u32 *)malloc((sh->n_faces ? sh->n_faces : 1u) * sizeof(u32));",
+        "        if (!he_loc || !tv_loc || !te_loc || !fa_loc) {",
+        "            free(he_loc); free(tv_loc); free(te_loc); free(fa_loc);",
+        '            snprintf(err, esz, "OOM in verify_sheet_topo_x64");',
+        "            return false;",
+        "        }",
+        "        for (u32 i = 0; i < sh->n_hes; i++) he_loc[i] = UINT32_MAX;",
+        "        for (u32 i = 0; i < sh->n_tverts; i++) tv_loc[i] = UINT32_MAX;",
+        "        for (u32 i = 0; i < sh->n_tedges; i++) te_loc[i] = UINT32_MAX;",
+        "        for (u32 i = 0; i < sh->n_faces; i++) fa_loc[i] = UINT32_MAX;",
+        "        for (u32 f = 0; f < sh->n_faces; f++) if (sh->faces[f].sheet_id == s) fa_loc[f] = l_fa++;",
+        "        for (u32 h = 0; h < sh->n_hes; h++) {",
+        "            u32 f = sh->hes[h].face_id;",
+        "            if (f < sh->n_faces && fa_loc[f] != UINT32_MAX) he_loc[h] = n_he_s++;",
+        "        }",
+        "        for (u32 v = 0; v < sh->n_tverts; v++) if (sh->tverts[v].sheet_id == s) tv_loc[v] = l_tv++;",
+        "        for (u32 e = 0; e < sh->n_tedges; e++) {",
+        "            u32 h0 = sh->tedges[e].he0;",
+        "            if (h0 < sh->n_hes && he_loc[h0] != UINT32_MAX) te_loc[e] = l_te++;",
+        "        }",
+        "        BrepX64HalfEdge *shes = (BrepX64HalfEdge *)calloc(n_he_s ? n_he_s : 1u, sizeof(BrepX64HalfEdge));",
+        "        if (!shes) {",
+        "            free(he_loc); free(tv_loc); free(te_loc); free(fa_loc);",
+        '            snprintf(err, esz, "OOM BrepX64HalfEdge");',
+        "            return false;",
+        "        }",
+        "        for (u32 h = 0; h < sh->n_hes; h++) {",
+        "            u32 lh = he_loc[h];",
+        "            if (lh == UINT32_MAX) continue;",
+        "            const BrepHalfEdge *src = &sh->hes[h];",
+        "            shes[lh] = (BrepX64HalfEdge){",
+        "                (src->src_topo_vert < sh->n_tverts) ? tv_loc[src->src_topo_vert] : UINT32_MAX,",
+        "                (src->dst_topo_vert < sh->n_tverts) ? tv_loc[src->dst_topo_vert] : UINT32_MAX,",
+        "                src->src_geom_vert, src->dst_geom_vert,",
+        "                (src->topo_edge_id < sh->n_tedges) ? te_loc[src->topo_edge_id] : UINT32_MAX,",
+        "                src->geom_curve_id,",
+        "                (src->face_id < sh->n_faces) ? fa_loc[src->face_id] : UINT32_MAX,",
+        "                (src->twin_he < sh->n_hes) ? he_loc[src->twin_he] : UINT32_MAX,",
+        "                (src->next_he < sh->n_hes) ? he_loc[src->next_he] : UINT32_MAX,",
+        "                (src->prev_he < sh->n_hes) ? he_loc[src->prev_he] : UINT32_MAX,",
+        "                src->is_pole ? 1u : 0u, 0u",
+        "            };",
+        "        }",
+        "        u64 rc = BREP_OK;",
+        "#ifdef BREP_LINK_VERIFIED_X64",
+        "        rc = leanqbe_brep_check_sheet_topo(",
+        "            shes, (u64)n_he_s, (u64)l_tv, (u64)l_te, (u64)l_fa, (u64)sh->sheets[s].n_hole_rings);",
+        "        brep_x64_stats_record(ctx, BREP_X64_FN_CHECK_SHEET_TOPO, BREP_X64_MOD_CERT_COND1);",
+        "#else",
+        "        (void)ctx;",
+        "        if (n_he_s == 0u) rc = BREP_ERR_CERT_FAIL;",
+        "        for (u32 h = 0; h < n_he_s && rc == BREP_OK; h++) {",
+        "            if (shes[h].is_pole) continue;",
+        "            u32 tw = shes[h].twin;",
+        "            if (tw >= n_he_s || tw == h || shes[tw].twin != h) rc = BREP_ERR_CERT_FAIL;",
+        "        }",
+        "#endif",
+        "        free(shes); free(he_loc); free(tv_loc); free(te_loc); free(fa_loc);",
+        "        if (rc != BREP_OK) {",
+        '            snprintf(err, esz, "x64_sheet_topo fail on sheet %u (H=%u V=%u E=%u F=%u R=%u)",',
+        "                     s, n_he_s, l_tv, l_te, l_fa, sh->sheets[s].n_hole_rings);",
+        "            return false;",
+        "        }",
+        "    }",
+        "    return true;",
+        "}",
+        "",
+        "static bool repro_verify_step(BrepCtx *ctx, const BrepShell *sh,",
+        "                              bool is_bool, const BrepBoolWitness *wit,",
+        "                              const BrepShell *shA, const BrepShell *shB,",
+        "                              OpKind op, double vol_a, double vol_b,",
+        "                              double *vol_out, char *err, size_t esz) {",
+        "    *vol_out = 0.0;",
+        "    if (is_bool && wit && shA && shB) {",
+        "        BrepCertReport crep;",
+        "        memset(&crep, 0, sizeof(crep));",
+        "        u64 crc = brep_cert_check(ctx, &crep, wit, sh, shA, shB);",
+        "        if (crc != BREP_OK ||",
+        "            !crep.cond1_uv_partition_ok || !crep.cond2_cross_disjoint_ok ||",
+        "            !crep.cond3_selection_bijection_ok || !crep.cond4_manifold_embedded_ok ||",
+        "            !crep.cond5_infinity_orient_ok) {",
+        '            snprintf(err, esz, "brep_cert_check rc=%s (%.180s)",',
+        '                     rc_name(crc), crep.fail_reason[0] ? crep.fail_reason : "cond_fail");',
+        "            return false;",
+        "        }",
+        "#ifdef BREP_LINK_VERIFIED_X64",
+        "        if (!crep.verified_x64_active) {",
+        '            snprintf(err, esz, "verified_x64_active=false");',
+        "            return false;",
+        "        }",
+        "#endif",
+        "    }",
+        "    if (!verify_sheet_topo_x64(ctx, sh, err, esz)) return false;",
+        "    double vsh = brep_shell_exact_volume(sh);",
+        "    *vol_out = vsh;",
+        "    if (!isfinite(vsh)) {",
+        '        snprintf(err, esz, "exact_volume is non-finite");',
+        "        return false;",
+        "    }",
+        "    if (sh->n_faces == 0u) {",
+        "        if (sh->n_sheets != 0u || fabs(vsh) > 1e-9) {",
+        '            snprintf(err, esz, "empty faces but sheets=%u vol=%.6g", sh->n_sheets, vsh);',
+        "            return false;",
+        "        }",
+        "        bool forbid_empty =",
+        "            (op == OP_INIT) ||",
+        "            (op == OP_UNION && (vol_a > 0.0 || vol_b > 0.0)) ||",
+        "            (op == OP_MIRROR) || (op == OP_POLAR_ARRAY) ||",
+        "            (op == OP_LINEAR_ARRAY) || (op == OP_TRANSFORM) ||",
+        "            (op == OP_MINK_DILATE) || (op == OP_MINK_CLOSE);",
+        "        if (forbid_empty) {",
+        '            snprintf(err, esz, "unexpected empty output shell for %s", op_name(op));',
+        "            return false;",
+        "        }",
+        "        if (is_bool && (op == OP_DIFF || op == OP_RDIFF) &&",
+        "            vol_a >= 0.0 && vol_b >= 0.0 && (vol_a > 0.0 || vol_b > 0.0)) {",
+        "            bool curved = repro_shell_has_curved(sh) || (shA && repro_shell_has_curved(shA)) || (shB && repro_shell_has_curved(shB));",
+        "            double vtol = curved ? fmax(0.08 * (vol_a + vol_b), 1.0) : fmax(1e-3 * (vol_a + vol_b), 1e-2);",
+        "            double lo = (op == OP_DIFF) ? (fmax(0.0, vol_a - vol_b) - vtol) : (fmax(0.0, vol_b - vol_a) - vtol);",
+        "            if (0.0 < lo) {",
+        '                snprintf(err, esz, "%s empty output violates vol monotonicity: V=0 < %.4f",',
+        '                         (op == OP_DIFF) ? "DIFF" : "RDIFF", lo);',
+        "                return false;",
+        "            }",
+        "        }",
+        "        return true;",
+        "    }",
+        "    if (vsh <= 0.0) {",
+        '        snprintf(err, esz, "non-positive exact_volume=%.6g (F=%u S=%u)", vsh, sh->n_faces, sh->n_sheets);',
+        "        return false;",
+        "    }",
+        "    BrepMeshOut mesh;",
+        "    brep_mesh_init(&mesh);",
+        "    u64 mrc = brep_export_mesh(ctx, &mesh, sh, 8u, 0ULL);",
+        "    if (mrc != BREP_OK || mesh.n_tris == 0u) {",
+        '        snprintf(err, esz, "brep_export_mesh failed rc=%s tris=%u", rc_name(mrc), mesh.n_tris);',
+        "        brep_mesh_free(&mesh);",
+        "        return false;",
+        "    }",
+        "    u64 wrc = brep_x64_verify_mesh_out_watertight(ctx, &mesh);",
+        "    if (wrc != BREP_OK) {",
+        '        snprintf(err, esz, "x64_mesh_watertight failed rc=%s (F=%u T=%u)", rc_name(wrc), sh->n_faces, mesh.n_tris);',
+        "        brep_mesh_free(&mesh);",
+        "        return false;",
+        "    }",
+        "    double vm = brep_mesh_signed_volume(&mesh);",
+        "    if (!isfinite(vm) || vm <= 0.0) {",
+        '        snprintf(err, esz, "non-positive mesh_volume=%.6g (exact=%.6g)", vm, vsh);',
+        "        brep_mesh_free(&mesh);",
+        "        return false;",
+        "    }",
+        "    bool curved = repro_shell_has_curved(sh) || (shA && repro_shell_has_curved(shA)) || (shB && repro_shell_has_curved(shB));",
+        "    double mv_tol = curved ? fmax(0.20 * fabs(vsh), 1.0) : fmax(0.01 * fabs(vsh), 1e-2);",
+        "    if (fabs(vm - vsh) > mv_tol) {",
+        '        snprintf(err, esz, "mesh/exact volume mismatch (mesh=%.4f exact=%.4f)", vm, vsh);',
+        "        brep_mesh_free(&mesh);",
+        "        return false;",
+        "    }",
+        "    if (!curved && mesh.n_tris <= 600u) {",
+        "        u32 hits = repro_count_mt_piercings(&mesh, 600u);",
+        "        if (hits > 0u) {",
+        '            snprintf(err, esz, "planar Moller-Trumbore self-intersection (%u piercing(s))", hits);',
+        "            brep_mesh_free(&mesh);",
+        "            return false;",
+        "        }",
+        "    }",
+        "    brep_mesh_free(&mesh);",
+        "    if (is_bool && vol_a > 0.0 && vol_b > 0.0) {",
+        "        double vtol = curved ? fmax(0.08 * (vol_a + vol_b), 1.0) : fmax(1e-3 * (vol_a + vol_b), 1e-2);",
+        "        if (op == OP_UNION) {",
+        "            double lo = fmax(vol_a, vol_b) - vtol, hi = vol_a + vol_b + vtol;",
+        "            if (vsh < lo || vsh > hi) {",
+        '                snprintf(err, esz, "UNION vol monotonicity violation: V=%.4f not in [%.4f, %.4f]", vsh, lo, hi);',
+        "                return false;",
+        "            }",
+        "        } else if (op == OP_INTERSECT) {",
+        "            double hi = fmin(vol_a, vol_b) + vtol;",
+        "            if (vsh > hi) {",
+        '                snprintf(err, esz, "INTERSECT vol monotonicity violation: V=%.4f > %.4f", vsh, hi);',
+        "                return false;",
+        "            }",
+        "        } else if (op == OP_DIFF) {",
+        "            double lo = fmax(0.0, vol_a - vol_b) - vtol, hi = vol_a + vtol;",
+        "            if (vsh < lo || vsh > hi) {",
+        '                snprintf(err, esz, "DIFF vol monotonicity violation: V=%.4f not in [%.4f, %.4f]", vsh, lo, hi);',
+        "                return false;",
+        "            }",
+        "        } else if (op == OP_RDIFF) {",
+        "            double lo = fmax(0.0, vol_b - vol_a) - vtol, hi = vol_b + vtol;",
+        "            if (vsh < lo || vsh > hi) {",
+        '                snprintf(err, esz, "RDIFF vol monotonicity violation: V=%.4f not in [%.4f, %.4f]", vsh, lo, hi);',
+        "                return false;",
+        "            }",
+        "        }",
+        "    }",
+        "    return true;",
+        "}",
         "",
         "int main(void) {",
         "    BrepCtx ctx;",
         "    brep_ctx_init(&ctx, 0ULL);",
         "    BrepShell acc;",
         "    memset(&acc, 0, sizeof(acc));",
+        "    double acc_vol = 0.0;",
         "    u64 rc = BREP_OK;",
         "",
     ]
 
     for idx, st in enumerate(steps):
         op = st.get("op", "init")
-        bias = st.get("bias", "general_overlap")
+        bias = _sanitize_c_comment(st.get("bias", "general_overlap"))
         sp = st.get("shape", {})
-        lines.append(f"    /* Step {idx}: op={op} bias={bias} shape={sp.get('kind', 'box')} */")
+        kind = _sanitize_c_comment(sp.get("kind", "box"))
+        lines.append(f"    /* Step {idx}: op={_sanitize_c_comment(op)} bias={bias} shape={kind} */")
         lines.append("    {")
         lines.append("        ShapeSpec sp;")
         lines.append("        init_shape_defaults(&sp);")
@@ -451,14 +766,28 @@ def emit_c11_reproducer(trace: Dict[str, Any]) -> str:
             f"sp.rot_mode = {int(sp.get('rot_mode', 0))}; "
             f"sp.rot_deg15 = {int(sp.get('rot_deg15', 0))};"
         )
+        lines.append('        char oerr[256] = "";')
+        lines.append("        double v_sh = 0.0;")
 
         if idx == 0 or op == "init":
-            lines.append("        rc = build_shape(&sp, &acc);")
+            lines.append("        BrepShell next; memset(&next, 0, sizeof(next));")
+            lines.append("        rc = build_shape(&sp, &next);")
             lines.append(
                 f'        printf("step {idx} init -> rc=%s F=%u S=%u vol=%.6f\\n", '
-                "rc_name(rc), acc.n_faces, acc.n_sheets, brep_shell_exact_volume(&acc));"
+                "rc_name(rc), next.n_faces, next.n_sheets, brep_shell_exact_volume(&next));"
             )
-            lines.append("        if (rc != BREP_OK) { brep_shell_free(&acc); return 1; }")
+            lines.append(
+                "        if (rc != BREP_OK) { brep_shell_free(&next); brep_shell_free(&acc); "
+                "return repro_is_fail_closed_rc(rc) ? 1 : 10; }"
+            )
+            lines.append(
+                "        if (!repro_verify_step(&ctx, &next, false, NULL, NULL, NULL, OP_INIT, "
+                "0.0, 0.0, &v_sh, oerr, sizeof(oerr))) {"
+            )
+            lines.append(f'            fprintf(stderr, "step {idx} init ORACLE FAIL: %s\\n", oerr);')
+            lines.append("            brep_shell_free(&next); brep_shell_free(&acc); return 10;")
+            lines.append("        }")
+            lines.append("        brep_shell_free(&acc); acc = next; acc_vol = v_sh;")
         elif op in ("union", "intersect", "diff", "rdiff"):
             bflag = {
                 "union": "BREP_OP_UNION",
@@ -466,30 +795,51 @@ def emit_c11_reproducer(trace: Dict[str, Any]) -> str:
                 "diff": "BREP_OP_DIFFERENCE",
                 "rdiff": "BREP_OP_DIFFERENCE",
             }[op]
+            op_enum = {
+                "union": "OP_UNION",
+                "intersect": "OP_INTERSECT",
+                "diff": "OP_DIFF",
+                "rdiff": "OP_RDIFF",
+            }[op]
+            lines.append("        if (acc.n_faces == 0u) { brep_shell_free(&acc); return 0; }")
             lines.append("        BrepShell rhs, next; memset(&rhs, 0, sizeof(rhs)); memset(&next, 0, sizeof(next));")
             lines.append("        rc = build_shape(&sp, &rhs);")
-            lines.append("        if (rc != BREP_OK) { brep_shell_free(&rhs); brep_shell_free(&acc); return 1; }")
+            lines.append(
+                "        if (rc != BREP_OK) { brep_shell_free(&rhs); brep_shell_free(&acc); "
+                "return repro_is_fail_closed_rc(rc) ? 1 : 10; }"
+            )
+            lines.append("        double rhs_vol = 0.0;")
+            lines.append(
+                "        if (!repro_verify_step(&ctx, &rhs, false, NULL, NULL, NULL, OP_INIT, "
+                "0.0, 0.0, &rhs_vol, oerr, sizeof(oerr))) {"
+            )
+            lines.append(f'            fprintf(stderr, "step {idx} rhs ORACLE FAIL: %s\\n", oerr);')
+            lines.append("            brep_shell_free(&rhs); brep_shell_free(&acc); return 10;")
+            lines.append("        }")
             lines.append("        BrepBoolWitness wit; brep_witness_init(&wit);")
             if op == "rdiff":
-                lines.append(f"        rc = brep_boolean_exec(&ctx, &next, &wit, &rhs, &acc, {bflag});")
+                lines.append("        const BrepShell *a_ptr = &rhs, *b_ptr = &acc;")
             else:
-                lines.append(f"        rc = brep_boolean_exec(&ctx, &next, &wit, &acc, &rhs, {bflag});")
-            lines.append("        BrepCertReport crep; memset(&crep, 0, sizeof(crep));")
-            if op == "rdiff":
-                lines.append("        u64 crc = (rc == BREP_OK) ? brep_cert_check(&ctx, &crep, &wit, &next, &rhs, &acc) : rc;")
-            else:
-                lines.append("        u64 crc = (rc == BREP_OK) ? brep_cert_check(&ctx, &crep, &wit, &next, &acc, &rhs) : rc;")
-            lines.append("        BrepMeshOut mesh; brep_mesh_init(&mesh);")
-            lines.append("        u64 mrc = (rc == BREP_OK && next.n_faces > 0u) ? brep_export_mesh(&ctx, &mesh, &next, 8u, 0ULL) : BREP_OK;")
-            lines.append("        u64 wrc = (mrc == BREP_OK && mesh.n_tris > 0u) ? brep_x64_verify_mesh_out_watertight(&ctx, &mesh) : mrc;")
+                lines.append("        const BrepShell *a_ptr = &acc, *b_ptr = &rhs;")
+            lines.append(f"        rc = brep_boolean_exec(&ctx, &next, &wit, a_ptr, b_ptr, {bflag});")
             lines.append(
-                f'        printf("step {idx} {op} -> exec=%s cert=%s(%s) wt=%s F=%u S=%u vol=%.6f\\n", '
-                "rc_name(rc), rc_name(crc), crep.fail_reason, rc_name(wrc), "
-                "next.n_faces, next.n_sheets, brep_shell_exact_volume(&next));"
+                f'        printf("step {idx} {op} -> exec=%s F=%u S=%u vol=%.6f\\n", '
+                "rc_name(rc), next.n_faces, next.n_sheets, brep_shell_exact_volume(&next));"
             )
-            lines.append("        brep_mesh_free(&mesh); brep_witness_free(&wit); brep_shell_free(&rhs);")
-            lines.append("        brep_shell_free(&acc); acc = next;")
-            lines.append("        if (rc != BREP_OK || crc != BREP_OK || wrc != BREP_OK) { brep_shell_free(&acc); return 10; }")
+            lines.append("        if (rc != BREP_OK) {")
+            lines.append("            brep_witness_free(&wit); brep_shell_free(&next); brep_shell_free(&rhs); brep_shell_free(&acc);")
+            lines.append("            return repro_is_fail_closed_rc(rc) ? 1 : 10;")
+            lines.append("        }")
+            lines.append(
+                f"        bool ok = repro_verify_step(&ctx, &next, true, &wit, a_ptr, b_ptr, {op_enum}, "
+                "acc_vol, rhs_vol, &v_sh, oerr, sizeof(oerr));"
+            )
+            lines.append("        brep_witness_free(&wit); brep_shell_free(&rhs);")
+            lines.append("        brep_shell_free(&acc); acc = next; acc_vol = v_sh;")
+            lines.append("        if (!ok) {")
+            lines.append(f'            fprintf(stderr, "step {idx} {op} ORACLE FAIL: %s\\n", oerr);')
+            lines.append("            brep_shell_free(&acc); return 10;")
+            lines.append("        }")
         else:
             p = st.get("p", [[0, 1], [0, 1], [0, 1]])
             n = st.get("n", [[1, 1], [0, 1], [0, 1]])
@@ -497,47 +847,78 @@ def emit_c11_reproducer(trace: Dict[str, Any]) -> str:
             cnt = int(st.get("count", 2))
             fl = int(st.get("flags", 0))
             inc = "true" if st.get("include_orig") else "false"
+            op_enum = {
+                "mirror": "OP_MIRROR",
+                "polar_array": "OP_POLAR_ARRAY",
+                "linear_array": "OP_LINEAR_ARRAY",
+                "transform": "OP_TRANSFORM",
+                "mink_dilate": "OP_MINK_DILATE",
+                "mink_open": "OP_MINK_OPEN",
+                "mink_close": "OP_MINK_CLOSE",
+                "mink_shell": "OP_MINK_SHELL",
+            }.get(op, "OP_TRANSFORM")
+            lines.append("        if (acc.n_faces == 0u) { brep_shell_free(&acc); return 0; }")
             lines.append("        BrepShell next; memset(&next, 0, sizeof(next));")
-            lines.append(
-                f"        BrepBigRat p[3] = {{ br_from_rv(rv_mk({p[0][0]}LL,{p[0][1]}LL)), "
-                f"br_from_rv(rv_mk({p[1][0]}LL,{p[1][1]}LL)), br_from_rv(rv_mk({p[2][0]}LL,{p[2][1]}LL)) }};"
-            )
-            lines.append(
-                f"        BrepBigRat n[3] = {{ br_from_rv(rv_mk({n[0][0]}LL,{n[0][1]}LL)), "
-                f"br_from_rv(rv_mk({n[1][0]}LL,{n[1][1]}LL)), br_from_rv(rv_mk({n[2][0]}LL,{n[2][1]}LL)) }};"
-            )
-            lines.append(f"        BrepBigRat pr = br_from_rv(rv_mk({param[0]}LL, {param[1]}LL));")
-            lines.append("        BrepMinkowskiReport mrep; memset(&mrep, 0, sizeof(mrep));")
-            if op == "mirror":
-                lines.append(f"        rc = brep_make_mirror_plane_rat(&ctx, &next, &acc, p, n, {inc}, {fl}ULL);")
-            elif op == "polar_array":
-                lines.append(f"        rc = brep_make_polar_array_n_rat(&ctx, &next, &acc, p, n, {cnt}u, {fl}ULL);")
+            if op in ("mirror", "polar_array"):
+                lines.append(
+                    f"        BrepBigRat p[3] = {{ br_from_rv(rv_mk({int(p[0][0])}LL,{int(p[0][1])}LL)), "
+                    f"br_from_rv(rv_mk({int(p[1][0])}LL,{int(p[1][1])}LL)), br_from_rv(rv_mk({int(p[2][0])}LL,{int(p[2][1])}LL)) }};"
+                )
+                lines.append(
+                    f"        BrepBigRat n[3] = {{ br_from_rv(rv_mk({int(n[0][0])}LL,{int(n[0][1])}LL)), "
+                    f"br_from_rv(rv_mk({int(n[1][0])}LL,{int(n[1][1])}LL)), br_from_rv(rv_mk({int(n[2][0])}LL,{int(n[2][1])}LL)) }};"
+                )
+                if op == "mirror":
+                    lines.append(f"        rc = brep_make_mirror_plane_rat(&ctx, &next, &acc, p, n, {inc}, {fl}ULL);")
+                else:
+                    lines.append(f"        rc = brep_make_polar_array_n_rat(&ctx, &next, &acc, p, n, {cnt}u, {fl}ULL);")
+                lines.append("        for (int c = 0; c < 3; c++) { br_clear(&p[c]); br_clear(&n[c]); }")
             elif op == "linear_array":
+                lines.append(
+                    f"        BrepBigRat p[3] = {{ br_from_rv(rv_mk({int(p[0][0])}LL,{int(p[0][1])}LL)), "
+                    f"br_from_rv(rv_mk({int(p[1][0])}LL,{int(p[1][1])}LL)), br_from_rv(rv_mk({int(p[2][0])}LL,{int(p[2][1])}LL)) }};"
+                )
                 lines.append(f"        rc = brep_make_linear_array_rat(&ctx, &next, &acc, {cnt}u, p, {fl}ULL);")
-            elif op == "mink_dilate":
-                lines.append("        rc = brep_minkowski_dilate_rat(&ctx, &next, &acc, pr, &mrep);")
-            elif op == "mink_open":
-                lines.append("        rc = brep_minkowski_open_rat(&ctx, &next, &acc, pr, &mrep);")
-            elif op == "mink_close":
-                lines.append("        rc = brep_minkowski_close_rat(&ctx, &next, &acc, pr, &mrep);")
-            elif op == "mink_shell":
-                lines.append(f"        rc = brep_minkowski_shell_rat(&ctx, &next, &acc, pr, (BrepMinkShellOpenFace){fl}, &mrep);")
+                lines.append("        for (int c = 0; c < 3; c++) br_clear(&p[c]);")
+            elif op in ("mink_dilate", "mink_open", "mink_close", "mink_shell"):
+                lines.append(f"        BrepBigRat pr = br_from_rv(rv_mk({int(param[0])}LL, {int(param[1])}LL));")
+                lines.append("        BrepMinkowskiReport mrep; memset(&mrep, 0, sizeof(mrep));")
+                if op == "mink_dilate":
+                    lines.append("        rc = brep_minkowski_dilate_rat(&ctx, &next, &acc, pr, &mrep);")
+                elif op == "mink_open":
+                    lines.append("        rc = brep_minkowski_open_rat(&ctx, &next, &acc, pr, &mrep);")
+                elif op == "mink_close":
+                    lines.append("        rc = brep_minkowski_close_rat(&ctx, &next, &acc, pr, &mrep);")
+                else:
+                    lines.append(f"        rc = brep_minkowski_shell_rat(&ctx, &next, &acc, pr, (BrepMinkShellOpenFace){fl}, &mrep);")
+                lines.append("        br_clear(&pr);")
             else:
-                lines.append("        RatVal tr[3] = { rv_mk(0,1), rv_mk(0,1), rv_mk(0,1) };")
+                lines.append(
+                    f"        RatVal tr[3] = {{ rv_mk({int(p[0][0])}LL,{int(p[0][1])}LL), "
+                    f"rv_mk({int(p[1][0])}LL,{int(p[1][1])}LL), rv_mk({int(p[2][0])}LL,{int(p[2][1])}LL) }};"
+                )
                 lines.append("        rc = apply_rigid_xform(&next, &acc, sp.rot_axis, sp.rot_mode, sp.rot_deg15, sp.cayley_t, tr, sp.field);")
-            lines.append("        for (int c = 0; c < 3; c++) { br_clear(&p[c]); br_clear(&n[c]); } br_clear(&pr);")
-            lines.append("        BrepMeshOut mesh; brep_mesh_init(&mesh);")
-            lines.append("        u64 mrc = (rc == BREP_OK && next.n_faces > 0u) ? brep_export_mesh(&ctx, &mesh, &next, 8u, 0ULL) : BREP_OK;")
-            lines.append("        u64 wrc = (mrc == BREP_OK && mesh.n_tris > 0u) ? brep_x64_verify_mesh_out_watertight(&ctx, &mesh) : mrc;")
             lines.append(
-                f'        printf("step {idx} {op} -> rc=%s wt=%s F=%u S=%u vol=%.6f\\n", '
-                "rc_name(rc), rc_name(wrc), next.n_faces, next.n_sheets, brep_shell_exact_volume(&next));"
+                f'        printf("step {idx} {op} -> rc=%s F=%u S=%u vol=%.6f\\n", '
+                "rc_name(rc), next.n_faces, next.n_sheets, brep_shell_exact_volume(&next));"
             )
-            lines.append("        brep_mesh_free(&mesh); brep_shell_free(&acc); acc = next;")
-            lines.append("        if (rc != BREP_OK || wrc != BREP_OK) { brep_shell_free(&acc); return 10; }")
+            lines.append("        if (rc != BREP_OK) {")
+            lines.append("            brep_shell_free(&next); brep_shell_free(&acc);")
+            lines.append("            return repro_is_fail_closed_rc(rc) ? 1 : 10;")
+            lines.append("        }")
+            lines.append(
+                f"        bool ok = repro_verify_step(&ctx, &next, false, NULL, NULL, NULL, {op_enum}, "
+                "acc_vol, 0.0, &v_sh, oerr, sizeof(oerr));"
+            )
+            lines.append("        brep_shell_free(&acc); acc = next; acc_vol = v_sh;")
+            lines.append("        if (!ok) {")
+            lines.append(f'            fprintf(stderr, "step {idx} {op} ORACLE FAIL: %s\\n", oerr);')
+            lines.append("            brep_shell_free(&acc); return 10;")
+            lines.append("        }")
         lines.append("    }")
         lines.append("")
 
+    lines.append("    (void)acc_vol;")
     lines.append("    brep_shell_free(&acc);")
     lines.append("    return 0;")
     lines.append("}")
@@ -550,7 +931,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("trace", help="Path to failing seed trace JSON")
     ap.add_argument(
         "--fuzzer",
-        default="/tmp/phase2_fuzz/brep_stateful_fuzzer_x64",
+        default="/tmp/phase2_fuzz/bin/brep_stateful_fuzzer_x64",
         help="Path to compiled brep_stateful_fuzzer binary",
     )
     ap.add_argument("--out-json", default="", help="Output path for minimized trace JSON")

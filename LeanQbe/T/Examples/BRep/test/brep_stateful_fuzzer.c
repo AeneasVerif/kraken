@@ -27,7 +27,11 @@
  * 5. Exact Oracle: x64 CertCheck + SheetTopo + MeshWatertight + Volume + MT
  * ============================================================================ */
 static bool verify_sheet_topo_x64(BrepCtx *ctx, const BrepShell *sh, char *err, size_t esz) {
-    if (sh->n_sheets == 0u) return (sh->n_faces == 0u);
+    if (sh->n_sheets == 0u) {
+        if (sh->n_faces == 0u) return true;
+        snprintf(err, esz, "sheet_topo fail: n_sheets=0 but n_faces=%u", sh->n_faces);
+        return false;
+    }
     for (u32 i = 0; i < sh->n_surfs; i++) {
         if (!sh->surfs[i].certified) {
             snprintf(err, esz, "surf %u (kind=%d) uncertified", i, (int)sh->surfs[i].kind);
@@ -245,6 +249,30 @@ static bool verify_shell_step(BrepCtx *ctx, const BrepShell *sh,
         if (sh->n_sheets != 0u || fabs(vsh) > 1e-9) {
             snprintf(err, esz, "empty faces but sheets=%u vol=%.6g", sh->n_sheets, vsh);
             return false;
+        }
+        bool forbid_empty =
+            (op == OP_INIT) ||
+            (op == OP_UNION && (vol_a > 0.0 || vol_b > 0.0)) ||
+            (op == OP_MIRROR) || (op == OP_POLAR_ARRAY) ||
+            (op == OP_LINEAR_ARRAY) || (op == OP_TRANSFORM) ||
+            (op == OP_MINK_DILATE) || (op == OP_MINK_CLOSE);
+        if (forbid_empty) {
+            snprintf(err, esz, "unexpected empty output shell for %s (vol_a=%.4f vol_b=%.4f)",
+                     op_name(op), vol_a, vol_b);
+            return false;
+        }
+        if (is_bool && (op == OP_DIFF || op == OP_RDIFF) &&
+            vol_a >= 0.0 && vol_b >= 0.0 && (vol_a > 0.0 || vol_b > 0.0)) {
+            bool curved = shell_has_curved(sh) || (shA && shell_has_curved(shA)) || (shB && shell_has_curved(shB));
+            double vtol = curved ? fmax(0.08 * (vol_a + vol_b), 1.0) : fmax(1e-3 * (vol_a + vol_b), 1e-2);
+            double lo = (op == OP_DIFF)
+                            ? (fmax(0.0, vol_a - vol_b) - vtol)
+                            : (fmax(0.0, vol_b - vol_a) - vtol);
+            if (0.0 < lo) {
+                snprintf(err, esz, "%s empty output violates vol monotonicity: V=0.0000 < %.4f",
+                         (op == OP_DIFF) ? "DIFF" : "RDIFF", lo);
+                return false;
+            }
         }
         return true;
     }
@@ -838,6 +866,7 @@ static void execute_program_inproc(const FuzzProgram *prog, bool export_step_on_
             brep_shell_free(&acc);
             acc = next;
             acc_vol = v_sh;
+            res->exact_vol = v_sh; res->mesh_vol = v_m; res->n_tris = n_tr;
             continue;
         }
 
@@ -915,6 +944,7 @@ static void execute_program_inproc(const FuzzProgram *prog, bool export_step_on_
             brep_shell_free(&acc);
             acc = next;
             acc_vol = v_sh;
+            res->exact_vol = v_sh; res->mesh_vol = v_m; res->n_tris = n_tr;
             continue;
         }
 
@@ -975,6 +1005,7 @@ static void execute_program_inproc(const FuzzProgram *prog, bool export_step_on_
         brep_shell_free(&acc);
         acc = next;
         acc_vol = v_sh;
+        res->exact_vol = v_sh; res->mesh_vol = v_m; res->n_tris = n_tr;
     }
 
     /* Record final shell summary & optionally export AP214 STEP */
@@ -983,7 +1014,9 @@ static void execute_program_inproc(const FuzzProgram *prog, bool export_step_on_
     res->has_curved = shell_has_curved(&acc);
     res->chi_sum = 0;
     for (u32 s = 0; s < acc.n_sheets; s++) res->chi_sum += acc.sheets[s].euler_chi;
-    if (res->exact_vol == 0.0 && acc.n_faces > 0u) res->exact_vol = brep_shell_exact_volume(&acc);
+    if (res->cls != CLS_CERT_CAUGHT_BUG && res->exact_vol == 0.0 && acc.n_faces > 0u) {
+        res->exact_vol = brep_shell_exact_volume(&acc);
+    }
     res->x64_stats = ctx.x64_stats;
 
     bool should_step = (step_path_opt && step_path_opt[0] && acc.n_faces > 0u) &&
@@ -1002,117 +1035,42 @@ static void execute_program_inproc(const FuzzProgram *prog, bool export_step_on_
     brep_shell_free(&acc);
 }
 
-/* Fork-isolated runner with hard wall-clock timeout (protects against hangs & SIGSEGV) */
-static void execute_program_isolated(const FuzzProgram *prog, u32 timeout_sec,
-                                     bool export_step_on_ok, const char *step_path_opt,
-                                     SeedResult *res) {
-    if (timeout_sec == 0u) {
-        execute_program_inproc(prog, export_step_on_ok, step_path_opt, res);
-        return;
-    }
-    int pfd[2];
-    if (pipe(pfd) != 0) {
-        execute_program_inproc(prog, export_step_on_ok, step_path_opt, res);
-        return;
-    }
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(pfd[0]); close(pfd[1]);
-        execute_program_inproc(prog, export_step_on_ok, step_path_opt, res);
-        return;
-    }
-    if (pid == 0) {
-        close(pfd[0]);
-        SeedResult child_res;
-        execute_program_inproc(prog, export_step_on_ok, step_path_opt, &child_res);
-        ssize_t wr = write(pfd[1], &child_res, sizeof(child_res));
-        (void)wr;
-        close(pfd[1]);
-        _exit(0);
-    }
-    close(pfd[1]);
-
-    struct timespec t0, now;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
-    int wstatus = 0;
-    bool exited = false;
-    for (;;) {
-        pid_t r = waitpid(pid, &wstatus, WNOHANG);
-        if (r == pid) { exited = true; break; }
-        if (r < 0) break;
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        double elapsed = (double)(now.tv_sec - t0.tv_sec) + 1e-9 * (double)(now.tv_nsec - t0.tv_nsec);
-        if (elapsed >= (double)timeout_sec) {
-            kill(pid, SIGKILL);
-            (void)waitpid(pid, &wstatus, 0);
-            break;
+static bool write_all(int fd, const void *buf, size_t len) {
+    const unsigned char *p = (const unsigned char *)buf;
+    size_t sent = 0u;
+    while (sent < len) {
+        ssize_t n = write(fd, p + sent, len - sent);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return false;
         }
-        struct timespec sl = { 0, 5000000L }; /* 5 ms */
-        nanosleep(&sl, NULL);
+        if (n == 0) return false;
+        sent += (size_t)n;
     }
-
-    memset(res, 0, sizeof(*res));
-    res->seed = prog->seed;
-    res->fail_step = -1;
-    for (u32 i = 0; i < prog->n_steps; i++) {
-        res->bias_mask |= (1u << (u32)prog->steps[i].bias);
-        res->op_mask   |= (1u << (u32)prog->steps[i].op);
-        res->last_bias = (u32)prog->steps[i].bias;
-        res->last_op   = (u32)prog->steps[i].op;
-        ShapeKind sk = prog->steps[i].shape.kind;
-        if (sk == SHAPE_BOX || sk == SHAPE_WEDGE) res->surf_mask |= (1u << BREP_SURF_PLANE);
-        else if (sk == SHAPE_CYL || sk == SHAPE_PROFILE_ARC) res->surf_mask |= (1u << BREP_SURF_CYLINDER);
-        else if (sk == SHAPE_CONE) res->surf_mask |= (1u << BREP_SURF_CONE);
-        else if (sk == SHAPE_SPHERE) res->surf_mask |= (1u << BREP_SURF_SPHERE);
-        else if (sk == SHAPE_TORUS || sk == SHAPE_REVOLVE) res->surf_mask |= (1u << BREP_SURF_TORUS);
-        else if (sk == SHAPE_ROUNDED_BOX || sk == SHAPE_CAPSULE) res->surf_mask |= (1u << BREP_SURF_CYLINDER) | (1u << BREP_SURF_SPHERE);
-    }
-
-    if (!exited) {
-        close(pfd[0]);
-        res->cls = CLS_TIMEOUT_HANG;
-        snprintf(res->fail_reason, sizeof(res->fail_reason),
-                 "seed exceeded %us timeout (hang/blowup)", timeout_sec);
-        return;
-    }
-    if (WIFSIGNALED(wstatus)) {
-        close(pfd[0]);
-        res->cls = CLS_CRASH_ASAN;
-        snprintf(res->fail_reason, sizeof(res->fail_reason),
-                 "killed by signal %d", WTERMSIG(wstatus));
-        return;
-    }
-    if (!WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0) {
-        close(pfd[0]);
-        res->cls = CLS_CRASH_ASAN;
-        snprintf(res->fail_reason, sizeof(res->fail_reason),
-                 "abnormal child exit %d", WIFEXITED(wstatus) ? WEXITSTATUS(wstatus) : -1);
-        return;
-    }
-
-    size_t got = 0u;
-    unsigned char *dst = (unsigned char *)res;
-    while (got < sizeof(*res)) {
-        ssize_t n = read(pfd[0], dst + got, sizeof(*res) - got);
-        if (n <= 0) break;
-        got += (size_t)n;
-    }
-    close(pfd[0]);
-    if (got != sizeof(*res)) {
-        res->cls = CLS_CRASH_ASAN;
-        snprintf(res->fail_reason, sizeof(res->fail_reason), "truncated IPC result (%zu bytes)", got);
-    }
+    return true;
 }
 
-/* ============================================================================
- * 9. CLI & Campaign Driver
- * ============================================================================ */
-static void cov_bump(CovCell *c, SeedClass cls) {
-    if (cls == CLS_VERIFIED_OK) c->verified_ok++;
-    else if (cls == CLS_FAIL_CLOSED_UNSUPPORTED) c->fail_closed++;
-    else if (cls == CLS_CERT_CAUGHT_BUG) c->cert_bug++;
-    else if (cls == CLS_TIMEOUT_HANG) c->timeout_hang++;
-    else c->crash_asan++;
+static size_t read_all(int fd, void *buf, size_t len) {
+    unsigned char *p = (unsigned char *)buf;
+    size_t got = 0u;
+    while (got < len) {
+        ssize_t n = read(fd, p + got, len - got);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) break;
+        got += (size_t)n;
+    }
+    return got;
+}
+
+static pid_t waitpid_retry(pid_t pid, int *status, int options) {
+    pid_t r;
+    do {
+        r = waitpid(pid, status, options);
+    } while (r < 0 && errno == EINTR);
+    return r;
 }
 
 static void fill_prog_fallback_masks(const FuzzProgram *prog, SeedResult *res) {
@@ -1129,6 +1087,121 @@ static void fill_prog_fallback_masks(const FuzzProgram *prog, SeedResult *res) {
         else if (sk == SHAPE_TORUS || sk == SHAPE_REVOLVE) res->surf_mask |= (1u << BREP_SURF_TORUS);
         else if (sk == SHAPE_ROUNDED_BOX || sk == SHAPE_CAPSULE) res->surf_mask |= (1u << BREP_SURF_CYLINDER) | (1u << BREP_SURF_SPHERE);
     }
+}
+
+/* Fork-isolated runner with hard wall-clock timeout (protects against hangs & SIGSEGV) */
+static void execute_program_isolated(const FuzzProgram *prog, u32 timeout_sec,
+                                     bool export_step_on_ok, const char *step_path_opt,
+                                     SeedResult *res) {
+    if (timeout_sec == 0u) {
+        execute_program_inproc(prog, export_step_on_ok, step_path_opt, res);
+        return;
+    }
+    int pfd[2];
+    if (pipe(pfd) != 0) {
+        execute_program_inproc(prog, export_step_on_ok, step_path_opt, res);
+        return;
+    }
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pfd[0]); close(pfd[1]);
+        execute_program_inproc(prog, export_step_on_ok, step_path_opt, res);
+        return;
+    }
+    if (pid == 0) {
+        close(pfd[0]);
+        SeedResult child_res;
+        execute_program_inproc(prog, export_step_on_ok, step_path_opt, &child_res);
+        (void)write_all(pfd[1], &child_res, sizeof(child_res));
+        close(pfd[1]);
+        _exit(0);
+    }
+    close(pfd[1]);
+
+    struct timespec t0, now;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    int wstatus = 0;
+    bool exited = false;
+    int wait_err = 0;
+    for (;;) {
+        pid_t r = waitpid_retry(pid, &wstatus, WNOHANG);
+        if (r == pid) { exited = true; break; }
+        if (r < 0) {
+            wait_err = errno;
+            kill(pid, SIGKILL);
+            (void)waitpid_retry(pid, &wstatus, 0);
+            break;
+        }
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        double elapsed = (double)(now.tv_sec - t0.tv_sec) + 1e-9 * (double)(now.tv_nsec - t0.tv_nsec);
+        if (elapsed >= (double)timeout_sec) {
+            kill(pid, SIGKILL);
+            (void)waitpid_retry(pid, &wstatus, 0);
+            break;
+        }
+        struct timespec sl = { 0, 5000000L }; /* 5 ms */
+        nanosleep(&sl, NULL);
+    }
+
+    memset(res, 0, sizeof(*res));
+    res->seed = prog->seed;
+    res->fail_step = -1;
+    fill_prog_fallback_masks(prog, res);
+
+    if (!exited) {
+        close(pfd[0]);
+        if (wait_err != 0) {
+            res->last_rc = UINT64_MAX;
+            res->cls = CLS_CRASH_ASAN;
+            snprintf(res->fail_reason, sizeof(res->fail_reason),
+                     "waitpid failed (errno=%d)", wait_err);
+        } else {
+            res->last_rc = BREP_ERR_BUDGET;
+            res->cls = CLS_TIMEOUT_HANG;
+            snprintf(res->fail_reason, sizeof(res->fail_reason),
+                     "seed exceeded %us timeout (hang/blowup)", timeout_sec);
+        }
+        return;
+    }
+    if (WIFSIGNALED(wstatus)) {
+        close(pfd[0]);
+        res->last_rc = UINT64_MAX;
+        res->cls = CLS_CRASH_ASAN;
+        snprintf(res->fail_reason, sizeof(res->fail_reason),
+                 "killed by signal %d", WTERMSIG(wstatus));
+        return;
+    }
+    if (!WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0) {
+        close(pfd[0]);
+        res->last_rc = UINT64_MAX;
+        res->cls = CLS_CRASH_ASAN;
+        snprintf(res->fail_reason, sizeof(res->fail_reason),
+                 "abnormal child exit %d", WIFEXITED(wstatus) ? WEXITSTATUS(wstatus) : -1);
+        return;
+    }
+
+    SeedResult pipe_res;
+    size_t got = read_all(pfd[0], &pipe_res, sizeof(pipe_res));
+    close(pfd[0]);
+    if (got == sizeof(pipe_res)) {
+        *res = pipe_res;
+    } else {
+        res->last_rc = UINT64_MAX;
+        res->cls = CLS_CRASH_ASAN;
+        snprintf(res->fail_reason, sizeof(res->fail_reason), "truncated IPC result (%zu bytes)", got);
+    }
+}
+
+/* ============================================================================
+ * 9. CLI & Campaign Driver
+ * ============================================================================ */
+static void cov_bump(CovCell *c, SeedClass cls) {
+    if (cls == CLS_VERIFIED_OK) c->verified_ok++;
+    else if (cls == CLS_FAIL_CLOSED_UNSUPPORTED) c->fail_closed++;
+    else if (cls == CLS_CERT_CAUGHT_BUG) c->cert_bug++;
+    else if (cls == CLS_TIMEOUT_HANG) c->timeout_hang++;
+    else c->crash_asan++;
 }
 
 typedef struct {
@@ -1210,11 +1283,15 @@ int main(int argc, char **argv) {
         }
         execute_program_isolated(&prog, rto, true, spath[0] ? spath : NULL, &res);
         printf("REPLAY_RESULT_JSON: {\"seed\":%llu,\"classification\":\"%s\",\"fail_step\":%d,"
-               "\"last_rc\":\"%s\",\"n_faces\":%u,\"n_sheets\":%u,\"chi_sum\":%d,"
-               "\"exact_vol\":%.9g,\"mesh_vol\":%.9g,\"step_exported\":%s,\"fail_reason\":",
+               "\"last_rc\":\"%s\",\"n_faces\":%u,\"n_sheets\":%u,\"n_tris\":%u,\"chi_sum\":%d,"
+               "\"exact_vol\":",
                (unsigned long long)res.seed, class_name(res.cls), res.fail_step,
-               rc_name(res.last_rc), res.n_faces, res.n_sheets, res.chi_sum,
-               res.exact_vol, res.mesh_vol, res.step_exported ? "true" : "false");
+               rc_name(res.last_rc), res.n_faces, res.n_sheets, res.n_tris, res.chi_sum);
+        fprint_json_opt_dbl(stdout, res.exact_vol, "%.9g");
+        printf(",\"mesh_vol\":");
+        fprint_json_opt_dbl(stdout, res.mesh_vol, "%.9g");
+        printf(",\"step_exported\":%s,\"fail_reason\":",
+               res.step_exported ? "true" : "false");
         fprint_json_str(stdout, res.fail_reason);
         printf("}\n");
         if (res.cls == CLS_CERT_CAUGHT_BUG) return 10;
@@ -1254,6 +1331,7 @@ int main(int argc, char **argv) {
     } else {
         WorkerSlot slots[32];
         memset(slots, 0, sizeof(slots));
+        for (u32 s = 0; s < 32u; s++) slots[s].fd = -1;
         u32 next_idx = 0u, active_cnt = 0u;
         while (next_idx < n_seeds || active_cnt > 0u) {
             while (active_cnt < jobs && next_idx < n_seeds) {
@@ -1261,19 +1339,33 @@ int main(int argc, char **argv) {
                 while (slot_i < jobs && slots[slot_i].active) slot_i++;
                 if (slot_i >= jobs) break;
                 int pfd[2];
-                if (pipe(pfd) != 0) break;
+                if (pipe(pfd) != 0) {
+                    if (active_cnt > 0u) break; /* reap an active worker to free FDs first */
+                    u32 idx = next_idx++;
+                    u64 seed = seed_start + (u64)idx;
+                    bool sample_step = (step_every > 0u) && ((idx % step_every) == 0u);
+                    char spath[384];
+                    snprintf(spath, sizeof(spath), "%.340s/seed_%llu.step", step_dir, (unsigned long long)seed);
+                    fprintf(stderr, "WARN: pipe() failed (errno=%d); running seed %llu in-process\n",
+                            errno, (unsigned long long)seed);
+                    execute_program_inproc(&progs[idx], sample_step, spath, &results[idx]);
+                    continue;
+                }
                 u32 idx = next_idx++;
                 u64 seed = seed_start + (u64)idx;
                 bool sample_step = (step_every > 0u) && ((idx % step_every) == 0u);
                 char spath[384];
                 snprintf(spath, sizeof(spath), "%.340s/seed_%llu.step", step_dir, (unsigned long long)seed);
+                fflush(NULL);
                 pid_t pid = fork();
                 if (pid == 0) {
                     close(pfd[0]);
+                    for (u32 s = 0; s < jobs; s++) {
+                        if (slots[s].active && slots[s].fd >= 0) close(slots[s].fd);
+                    }
                     SeedResult cres;
                     execute_program_inproc(&progs[idx], sample_step, spath, &cres);
-                    ssize_t wr = write(pfd[1], &cres, sizeof(cres));
-                    (void)wr;
+                    (void)write_all(pfd[1], &cres, sizeof(cres));
                     close(pfd[1]);
                     _exit(0);
                 } else if (pid > 0) {
@@ -1295,7 +1387,7 @@ int main(int argc, char **argv) {
             for (u32 s = 0; s < jobs; s++) {
                 if (!slots[s].active) continue;
                 int wstatus = 0;
-                pid_t r = waitpid(slots[s].pid, &wstatus, WNOHANG);
+                pid_t r = waitpid_retry(slots[s].pid, &wstatus, WNOHANG);
                 if (r == slots[s].pid) {
                     u32 idx = slots[s].idx;
                     SeedResult *dst = &results[idx];
@@ -1304,29 +1396,49 @@ int main(int argc, char **argv) {
                     dst->fail_step = -1;
                     if (WIFSIGNALED(wstatus)) {
                         fill_prog_fallback_masks(&progs[idx], dst);
+                        dst->last_rc = UINT64_MAX;
                         dst->cls = CLS_CRASH_ASAN;
                         snprintf(dst->fail_reason, sizeof(dst->fail_reason),
                                  "killed by signal %d", WTERMSIG(wstatus));
                     } else if (!WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0) {
                         fill_prog_fallback_masks(&progs[idx], dst);
+                        dst->last_rc = UINT64_MAX;
                         dst->cls = CLS_CRASH_ASAN;
                         snprintf(dst->fail_reason, sizeof(dst->fail_reason),
                                  "abnormal child exit %d", WIFEXITED(wstatus) ? WEXITSTATUS(wstatus) : -1);
                     } else {
-                        size_t got = 0u;
-                        unsigned char *buf = (unsigned char *)dst;
-                        while (got < sizeof(*dst)) {
-                            ssize_t nr = read(slots[s].fd, buf + got, sizeof(*dst) - got);
-                            if (nr <= 0) break;
-                            got += (size_t)nr;
-                        }
-                        if (got != sizeof(*dst)) {
+                        SeedResult pipe_res;
+                        size_t got = read_all(slots[s].fd, &pipe_res, sizeof(pipe_res));
+                        if (got == sizeof(pipe_res)) {
+                            *dst = pipe_res;
+                        } else {
                             fill_prog_fallback_masks(&progs[idx], dst);
+                            dst->last_rc = UINT64_MAX;
                             dst->cls = CLS_CRASH_ASAN;
                             snprintf(dst->fail_reason, sizeof(dst->fail_reason), "truncated IPC (%zu B)", got);
                         }
                     }
                     close(slots[s].fd);
+                    slots[s].fd = -1;
+                    slots[s].active = false;
+                    active_cnt--;
+                    any_reaped = true;
+                } else if (r < 0) {
+                    int werr = errno;
+                    kill(slots[s].pid, SIGKILL);
+                    (void)waitpid_retry(slots[s].pid, &wstatus, 0);
+                    close(slots[s].fd);
+                    slots[s].fd = -1;
+                    u32 idx = slots[s].idx;
+                    SeedResult *dst = &results[idx];
+                    memset(dst, 0, sizeof(*dst));
+                    dst->seed = progs[idx].seed;
+                    dst->fail_step = -1;
+                    dst->last_rc = UINT64_MAX;
+                    fill_prog_fallback_masks(&progs[idx], dst);
+                    dst->cls = CLS_CRASH_ASAN;
+                    snprintf(dst->fail_reason, sizeof(dst->fail_reason),
+                             "waitpid failed (errno=%d)", werr);
                     slots[s].active = false;
                     active_cnt--;
                     any_reaped = true;
@@ -1335,13 +1447,15 @@ int main(int argc, char **argv) {
                                 + 1e-9 * (double)(now.tv_nsec - slots[s].t0.tv_nsec);
                     if (el >= (double)timeout_sec) {
                         kill(slots[s].pid, SIGKILL);
-                        (void)waitpid(slots[s].pid, &wstatus, 0);
+                        (void)waitpid_retry(slots[s].pid, &wstatus, 0);
                         close(slots[s].fd);
+                        slots[s].fd = -1;
                         u32 idx = slots[s].idx;
                         SeedResult *dst = &results[idx];
                         memset(dst, 0, sizeof(*dst));
                         dst->seed = progs[idx].seed;
                         dst->fail_step = -1;
+                        dst->last_rc = BREP_ERR_BUDGET;
                         fill_prog_fallback_masks(&progs[idx], dst);
                         dst->cls = CLS_TIMEOUT_HANG;
                         snprintf(dst->fail_reason, sizeof(dst->fail_reason),
@@ -1430,9 +1544,12 @@ int main(int argc, char **argv) {
             fprint_json_str(mfp, res->step_path);
             fprintf(mfp, ", \"trace_path\": ");
             fprint_json_str(mfp, res->trace_path);
-            fprintf(mfp, ", \"expected_shells\": %u, \"exact_vol\": %.12f, \"mesh_vol\": %.12f, "
-                         "\"has_curved\": %s, \"surf_mask\": %u, \"bias_mask\": %u}",
-                    res->n_sheets, res->exact_vol, res->mesh_vol,
+            fprintf(mfp, ", \"expected_shells\": %u, \"n_tris\": %u, \"exact_vol\": ",
+                    res->n_sheets, res->n_tris);
+            fprint_json_opt_dbl(mfp, res->exact_vol, "%.12f");
+            fprintf(mfp, ", \"mesh_vol\": ");
+            fprint_json_opt_dbl(mfp, res->mesh_vol, "%.12f");
+            fprintf(mfp, ", \"has_curved\": %s, \"surf_mask\": %u, \"bias_mask\": %u}",
                     res->has_curved ? "true" : "false", res->surf_mask, res->bias_mask);
             n_manifest++;
         }
@@ -1462,7 +1579,7 @@ int main(int argc, char **argv) {
     if (sfp) {
         fprintf(sfp, "{\n");
         fprintf(sfp, "  \"seed_start\": %llu, \"seeds\": %u, \"jobs\": %u, \"elapsed_sec\": %.3f,\n",
-                (unsigned long long)seed_start, n_seeds, jobs, elapsed);
+                (unsigned long long)seed_start, n_seeds, jobs, json_safe_dbl(elapsed));
         fprintf(sfp, "  \"counts\": {\"VERIFIED_OK\": %u, \"FAIL_CLOSED_UNSUPPORTED\": %u, "
                      "\"CERT_CAUGHT_PRODUCER_BUG\": %u, \"TIMEOUT_HANG\": %u, \"CRASH_ASAN\": %u},\n",
                 cnt_ok, cnt_fc, cnt_bug, cnt_to, cnt_crash);

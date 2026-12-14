@@ -30,6 +30,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BREP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$BREP_ROOT/../../../.." && pwd)"
 
+_cleanup_ci() {
+  rm -rf "$SCRIPT_DIR/__pycache__"
+}
+trap _cleanup_ci EXIT
+
 OUT_DIR="${OUT_DIR:-/tmp/phase2_fuzz}"
 SEED_START=1
 SEEDS=120
@@ -72,17 +77,20 @@ FUZZ_DIR="$OUT_DIR/fuzz"
 mkdir -p "$OBJ_DIR" "$BIN_DIR" "$FUZZ_DIR"
 
 echo "=== [1/7] Resolving live kernel-verified SysV x86-64 object ==="
-PURE_O="$OUT_DIR/verified_brep_pure_gpr_full_x64.o"
-if [ -n "$X64_OBJ_ARG" ] && [ -f "$X64_OBJ_ARG" ]; then
-  cp "$X64_OBJ_ARG" "$PURE_O"
+PURE_O="$BIN_DIR/verified_brep_pure_gpr_full_x64.o"
+if [ -n "$X64_OBJ_ARG" ]; then
+  if [ ! -f "$X64_OBJ_ARG" ]; then
+    echo "ERROR: --x64-obj not found: $X64_OBJ_ARG" >&2
+    exit 2
+  fi
+  if [ "$(realpath "$X64_OBJ_ARG")" != "$(realpath -m "$PURE_O")" ]; then
+    cp "$X64_OBJ_ARG" "$PURE_O"
+  fi
   echo "  Reused x64 object from --x64-obj -> $PURE_O"
 elif [ -f "$PURE_O" ]; then
   echo "  Reused cached x64 object -> $PURE_O"
-elif [ -f "/tmp/cad_tracker_fix/verified_brep_pure_gpr_full_x64.o" ]; then
-  cp "/tmp/cad_tracker_fix/verified_brep_pure_gpr_full_x64.o" "$PURE_O"
-  echo "  Reused /tmp/cad_tracker_fix/verified_brep_pure_gpr_full_x64.o -> $PURE_O"
 else
-  PURE_S="$OUT_DIR/verified_brep_pure_gpr_full_x64.S"
+  PURE_S="$BIN_DIR/verified_brep_pure_gpr_full_x64.S"
   echo "  Emitting via lake env lean --run scripts/EmitBRepAsm.lean..."
   (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$PURE_S")
   gcc -c "$PURE_S" -o "$PURE_O"
@@ -131,6 +139,7 @@ if [ "$SKIP_REGRESSIONS" -eq 0 ]; then
 
   if [ -f "$SCRIPT_DIR/occt_hlr_regressions_test.c" ]; then
     echo "--- 3d. occt_hlr_regressions_test ---"
+    mkdir -p "$OUT_DIR/occt_hlr_step"
     gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
       "$SCRIPT_DIR/occt_hlr_regressions_test.c" \
       "$OBJ_DIR/brep_profiles.o" "$OBJ_DIR/brep_minkowski.o" "$OBJ_DIR/brep_exact_core.o" "$PURE_O" \
@@ -158,15 +167,29 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
 # Build ASan + UBSan + LSan instrumented fuzzer (linked with verified x64 object)
 ASAN_OBJ="$OUT_DIR/obj_asan"
 mkdir -p "$ASAN_OBJ"
-ASAN_CFLAGS="-std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I$BREP_ROOT/runtime -DBREP_LINK_VERIFIED_X64"
+ASAN_CFLAGS=(
+  -std=c11 -O2 -g -Wall -Wextra -Werror
+  -fsanitize=address,undefined -fno-omit-frame-pointer
+  "-I$BREP_ROOT/runtime" -DBREP_LINK_VERIFIED_X64
+)
 for src in brep_exact_core brep_profiles brep_minkowski; do
-  if [ ! -f "$ASAN_OBJ/${src}.o" ] || [ "$BREP_ROOT/runtime/${src}.c" -nt "$ASAN_OBJ/${src}.o" ]; then
-    # shellcheck disable=SC2086
-    gcc $ASAN_CFLAGS -c "$BREP_ROOT/runtime/${src}.c" -o "$ASAN_OBJ/${src}.o"
+  obj="$ASAN_OBJ/${src}.o"
+  need_rebuild=0
+  if [ ! -f "$obj" ] || [ "$BREP_ROOT/runtime/${src}.c" -nt "$obj" ]; then
+    need_rebuild=1
+  else
+    for hdr in "$BREP_ROOT/runtime"/*.h; do
+      if [ -f "$hdr" ] && [ "$hdr" -nt "$obj" ]; then
+        need_rebuild=1
+        break
+      fi
+    done
+  fi
+  if [ "$need_rebuild" -eq 1 ]; then
+    gcc "${ASAN_CFLAGS[@]}" -c "$BREP_ROOT/runtime/${src}.c" -o "$obj"
   fi
 done
-# shellcheck disable=SC2086
-gcc $ASAN_CFLAGS "$SCRIPT_DIR/brep_stateful_fuzzer.c" \
+gcc "${ASAN_CFLAGS[@]}" "$SCRIPT_DIR/brep_stateful_fuzzer.c" \
   "$ASAN_OBJ/brep_exact_core.o" "$ASAN_OBJ/brep_profiles.o" "$ASAN_OBJ/brep_minkowski.o" "$PURE_O" \
   -o "$FUZZ_ASAN" -lm
 
@@ -184,6 +207,7 @@ mkdir -p "$FUZZ_DIR"
 
 echo "=== [6/7] Running ASan + UBSan + LSan Replay Gate (detect_leaks=1) ==="
 ASAN_TESTED=0
+ASAN_TIMEOUTS=0
 ASAN_FAILS=0
 # Collect up to ASAN_REPLAY_LIMIT saved traces (both VERIFIED_OK and CERT_CAUGHT_PRODUCER_BUG, skipping TIMEOUT_HANG)
 mapfile -t ASAN_TRACES < <(python3 -B - "$FUZZ_DIR/summary.json" "$FUZZ_DIR/occt_manifest.json" "$ASAN_REPLAY_LIMIT" <<'PY'
@@ -218,12 +242,15 @@ for tp in "${ASAN_TRACES[@]}"; do
   UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
     timeout 30 "$FUZZ_ASAN" --replay "$tp" --out-dir "" --timeout-sec 0 >/dev/null || rc=$?
   # rc==0 (OK/fail-closed), rc==10 (CERT_CAUGHT_PRODUCER_BUG), rc==124 (timeout under slow ASan) are non-memory failures
-  if [ "$rc" -ne 0 ] && [ "$rc" -ne 10 ] && [ "$rc" -ne 124 ]; then
+  if [ "$rc" -eq 124 ]; then
+    echo "[ASAN/UBSAN TIMEOUT] trace=$tp rc=124 (exceeded 30s under ASan)" >&2
+    ASAN_TIMEOUTS=$((ASAN_TIMEOUTS + 1))
+  elif [ "$rc" -ne 0 ] && [ "$rc" -ne 10 ]; then
     echo "[ASAN/UBSAN FAIL] trace=$tp rc=$rc" >&2
     ASAN_FAILS=$((ASAN_FAILS + 1))
   fi
 done
-echo "  ASan+UBSan+LSan Replay Summary: $ASAN_TESTED traces checked, $ASAN_FAILS memory/UB violations"
+echo "  ASan+UBSan+LSan Replay Summary: $ASAN_TESTED traces checked, $ASAN_TIMEOUTS timeouts, $ASAN_FAILS memory/UB violations"
 if [ "$ASAN_FAILS" -ne 0 ]; then
   exit 1
 fi
@@ -267,7 +294,13 @@ if [ -n "$FIRST_BUG_TRACE" ]; then
     "$OUT_DIR/min_smoke/smoke.min.c" \
     "$OBJ_DIR/brep_exact_core.o" "$OBJ_DIR/brep_profiles.o" "$OBJ_DIR/brep_minkowski.o" "$PURE_O" \
     -o "$OUT_DIR/min_smoke/smoke_repro" -lm
-  echo "  Minimized standalone C11 reproducer compiled cleanly (-Wall -Wextra -Werror)!"
+  SMOKE_RC=0
+  timeout "$((TIMEOUT_SEC + 4))" "$OUT_DIR/min_smoke/smoke_repro" || SMOKE_RC=$?
+  if [ "$SMOKE_RC" -ne 10 ]; then
+    echo "FAIL: minimized smoke_repro exited rc=$SMOKE_RC (expected 10 to reproduce failure)" >&2
+    exit 1
+  fi
+  echo "  Minimized standalone C11 reproducer compiled cleanly (-Wall -Wextra -Werror) and reproduced failure (rc=$SMOKE_RC)!"
 fi
 
 echo "=== ANTI-SURPRISE CI COMPLETE (artifacts in $OUT_DIR) ==="

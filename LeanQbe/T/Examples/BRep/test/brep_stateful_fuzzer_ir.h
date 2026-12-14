@@ -278,7 +278,15 @@ static inline i64 rng_i64(Rng *r, i64 lo, i64 hi) {
 
 static inline RatVal rv_mk(i64 n, i64 d) {
     if (d == 0) d = 1;
-    if (d < 0) { n = -n; d = -d; }
+    if (d < 0) {
+        if (d == INT64_MIN) {
+            n = -(n / 2);
+            d = -(d / 2);
+        } else {
+            n = (n == INT64_MIN) ? INT64_MAX : -n;
+            d = -d;
+        }
+    }
     return (RatVal){ n, d };
 }
 
@@ -304,6 +312,7 @@ static inline BrepBigRat br_from_rv(RatVal v) {
 }
 
 static inline void ensure_dir_p(const char *path) {
+    if (!path || !path[0]) return;
     char tmp[512];
     snprintf(tmp, sizeof(tmp), "%s", path);
     for (char *p = tmp + 1; *p; p++) {
@@ -612,8 +621,8 @@ static inline u64 build_shape(const ShapeSpec *sp, BrepShell *out) {
             if (rc == BREP_OK) {
                 RatVal tr[3] = { sp->x0, sp->y0, sp->z0 };
                 rc = apply_rigid_xform(&raw, &t0, 0, 0, 0, rv_mk(0, 1), tr, sp->field);
-                brep_shell_free(&t0);
             }
+            brep_shell_free(&t0);
             break;
         }
         case SHAPE_WEDGE: {
@@ -966,6 +975,15 @@ static inline void fprint_json_str(FILE *fp, const char *s) {
     fputc('"', fp);
 }
 
+static inline double json_safe_dbl(double v) {
+    return isfinite(v) ? v : 0.0;
+}
+
+static inline void fprint_json_opt_dbl(FILE *fp, double v, const char *fmt) {
+    if (isfinite(v)) fprintf(fp, fmt, v);
+    else fputs("null", fp);
+}
+
 static inline void fprint_rv(FILE *fp, RatVal v) {
     fprintf(fp, "[%lld,%lld]", (long long)v.num, (long long)(v.den ? v.den : 1));
 }
@@ -997,7 +1015,7 @@ static inline bool write_trace_json(const char *path, const FuzzProgram *prog, c
         fprintf(fp, ", \"r1\": "); fprint_rv(fp, sp->r1);
         fprintf(fp, ", \"arc_deg\": %.12g, \"f64_eps\": %.12g, \"use_f64\": %s, "
                     "\"rot_axis\": %d, \"rot_mode\": %d, \"rot_deg15\": %d, \"cayley_t\": ",
-                sp->arc_deg, sp->f64_eps, sp->use_f64 ? "true" : "false",
+                json_safe_dbl(sp->arc_deg), json_safe_dbl(sp->f64_eps), sp->use_f64 ? "true" : "false",
                 sp->rot_axis, sp->rot_mode, sp->rot_deg15);
         fprint_rv(fp, sp->cayley_t);
         fprintf(fp, "},\n");
@@ -1064,6 +1082,18 @@ static inline bool j_i64(JCur *c, i64 *out) {
     return true;
 }
 
+static inline bool j_u64(JCur *c, u64 *out) {
+    j_ws(c);
+    if (*c->p == '-' || *c->p == '\0') return false;
+    char *end = NULL;
+    errno = 0;
+    unsigned long long v = strtoull(c->p, &end, 10);
+    if (end == c->p || errno == ERANGE) return false;
+    c->p = end;
+    *out = (u64)v;
+    return true;
+}
+
 static inline bool j_bool(JCur *c, bool *out) {
     j_ws(c);
     if (strncmp(c->p, "true", 4) == 0) { c->p += 4; *out = true; return true; }
@@ -1071,39 +1101,48 @@ static inline bool j_bool(JCur *c, bool *out) {
     return false;
 }
 
-static inline bool j_skip(JCur *c);
+#define FUZZ_JSON_MAX_DEPTH 64u
 
-static inline bool j_skip_arr(JCur *c) {
+static inline bool j_skip_d(JCur *c, u32 depth);
+
+static inline bool j_skip_arr_d(JCur *c, u32 depth) {
+    if (depth >= FUZZ_JSON_MAX_DEPTH) return false;
     if (!j_eat(c, '[')) return false;
     if (j_eat(c, ']')) return true;
     for (;;) {
-        if (!j_skip(c)) return false;
+        if (!j_skip_d(c, depth + 1u)) return false;
         if (j_eat(c, ']')) return true;
         if (!j_eat(c, ',')) return false;
     }
 }
 
-static inline bool j_skip_obj(JCur *c) {
+static inline bool j_skip_obj_d(JCur *c, u32 depth) {
+    if (depth >= FUZZ_JSON_MAX_DEPTH) return false;
     if (!j_eat(c, '{')) return false;
     if (j_eat(c, '}')) return true;
     char key[128];
     for (;;) {
-        if (!j_str(c, key, sizeof(key)) || !j_eat(c, ':') || !j_skip(c)) return false;
+        if (!j_str(c, key, sizeof(key)) || !j_eat(c, ':') || !j_skip_d(c, depth + 1u)) return false;
         if (j_eat(c, '}')) return true;
         if (!j_eat(c, ',')) return false;
     }
 }
 
-static inline bool j_skip(JCur *c) {
+static inline bool j_skip_d(JCur *c, u32 depth) {
+    if (depth > FUZZ_JSON_MAX_DEPTH) return false;
     j_ws(c);
     if (*c->p == '"') { char tmp[256]; return j_str(c, tmp, sizeof(tmp)); }
-    if (*c->p == '{') return j_skip_obj(c);
-    if (*c->p == '[') return j_skip_arr(c);
+    if (*c->p == '{') return j_skip_obj_d(c, depth);
+    if (*c->p == '[') return j_skip_arr_d(c, depth);
     if (strncmp(c->p, "true", 4) == 0) { c->p += 4; return true; }
     if (strncmp(c->p, "false", 5) == 0) { c->p += 5; return true; }
     if (strncmp(c->p, "null", 4) == 0) { c->p += 4; return true; }
     double d = 0.0;
     return j_num(c, &d);
+}
+
+static inline bool j_skip(JCur *c) {
+    return j_skip_d(c, 0u);
 }
 
 static inline bool j_rv(JCur *c, RatVal *v) {
@@ -1200,7 +1239,7 @@ static inline bool load_trace_json(const char *path, FuzzProgram *prog) {
         ok = j_str(&cur, key, sizeof(key)) && j_eat(&cur, ':');
         if (!ok) break;
         if (strcmp(key, "seed") == 0) {
-            i64 v = 0; ok = j_i64(&cur, &v); prog->seed = (u64)v;
+            u64 v = 0ULL; ok = j_u64(&cur, &v); prog->seed = v;
         } else if (strcmp(key, "steps") == 0) {
             ok = j_eat(&cur, '[');
             if (ok && !j_eat(&cur, ']')) {

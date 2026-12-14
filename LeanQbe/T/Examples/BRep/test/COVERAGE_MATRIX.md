@@ -21,19 +21,38 @@ Phase 2 Anti-Surprise CI toolchain:
 | **`brep_profiles_test`** (live x86-64) | **`48 / 48` PASS** (`0` FAIL) | `7,705` live verified x86-64 calls across `35 / 43` distinct symbols |
 | **`brep_minkowski_test`** + OCCT 7.9.2 | **`31 / 31` PASS**, **`21 / 21` STEP PASS** | `12,858` live verified x86-64 calls (`29 / 43` symbols); strict `BRepCheck=OK` + `BOPCheck=OK` |
 | **`cad_tracker_regressions_test`** (`T44–T59`) + OCCT 7.9.2 | **`16 / 16` PASS** (`23 / 23` sub-checks), **`3 / 3` `BUG01–03` caught**, **`22 / 22` STEP PASS** | `11,124` live verified x86-64 calls (`38 / 43` symbols) |
-| **600-Seed Stateful Degeneracy-Biased Fuzz Campaign** (`seeds 1..600`, 2–6 steps/seed, 16 workers, `82.27s`) | **`299` `VERIFIED_OK`** · **`76` `FAIL_CLOSED_UNSUPPORTED`** · **`109` `CERT_CAUGHT_PRODUCER_BUG`** · **`116` `TIMEOUT_HANG`** · **`0` `CRASH/ASAN`** | **`431,063`** live verified x86-64 calls (`35 / 43` symbols: `tier0=259658, cond1=4043, certv2=3013, pif=18623, uv=110077, export=35649`) |
-| **ASan + UBSan + LSan Replay Gate** (`ASAN_OPTIONS=detect_leaks=1`) | **`40 / 40` PASS** (`0` leaks, `0` UB, `0` heap/stack errors) | 20 `VERIFIED_OK` traces + 20 `CERT_CAUGHT_PRODUCER_BUG` error-cleanup paths replayed in-process |
-| **OCCT 7.9.2 / FreeCAD 1.1.3 Differential Oracle** (`verify_fuzz_occt.py`) | **`42 / 43` strict `OCCT_OK`** (`43 / 43` `BRepCheck=OK` & exact volume); **`1` `OCCT_DIFF_MISMATCH`** (`seed_223`); **`8 / 8` Native OCCT CSG match** | `100%` `BRepCheck=OK` & volume agreement on all sampled verified STEP files; `seed_223` is a 1D tangent-line 2-solid pinch (`err=5.3e-10`) |
-| **Automated Delta-Minimizer** (`minimize_csg_repro.py`) | **`18 / 18` distinct bug/hang classes minimized cleanly** | All `18 / 18` emitted standalone `.min.c` reproducers compile with `-std=c11 -Wall -Wextra -Werror` |
-
-> **Trust Boundary Takeaway:** Across `600` adversarial multi-step seeds (`~2,400` stateful ops) and
-> `40` ASan/UBSan/LSan replays, the runtime suffered **`0` crashes, `0` memory leaks, and `0` UB**.
-> Every single topological or meshing producer defect (`109` seeds across Cond 1, 3, 4, 5 and mesh
-> watertightness) was caught **fail-closed** by the formally verified LeanQbe x86-64 checkers.
+| **600-Seed Stateful Degeneracy-Biased Fuzz Campaign** (`seeds 1..600`, 2–6 steps/seed, 16 workers, `82.27s`, **uninstrumented** fork-isolated) | **`299` `VERIFIED_OK`** · **`76` `FAIL_CLOSED_UNSUPPORTED`** · **`109` `CERT_CAUGHT_PRODUCER_BUG`** · **`116` `TIMEOUT_HANG`** · **`0` `CRASH/ASAN`** | **`431,063`** live verified x86-64 calls (`35 / 43` symbols in `verified_brep_pure_gpr_full_x64.o`: `tier0=259658, cond1=4043, certv2=3013, pif=18623, uv=110077, export=35649`) |
+| **ASan + UBSan + LSan Replay Gate** (`40`-seed sample, `ASAN_OPTIONS=detect_leaks=1`) | **`40 / 40` PASS** (`0` leaks, `0` UB, `0` heap/stack errors) | Sampled `20` `VERIFIED_OK` + `20` `CERT_CAUGHT_PRODUCER_BUG` traces replayed in-process (`FAIL_CLOSED_UNSUPPORTED` & `TIMEOUT_HANG` seeds not in this sample) |
+| **OCCT 7.9.2 / FreeCAD 1.1.3 Differential Oracle** (`verify_fuzz_occt.py`, external unverified oracle) | **`42 / 43` strict `OCCT_OK`** (`43 / 43` `BRepCheck=OK` & exact volume); **`1` `OCCT_DIFF_MISMATCH`** (`seed_223`); **`8 / 8` Native OCCT CSG match** | `100%` `BRepCheck=OK` & volume agreement on all sampled verified STEP files; `seed_223` is a 1D tangent-line 2-solid pinch (`err=5.3e-10`) |
+| **Automated Delta-Minimizer** (`minimize_csg_repro.py`) | **`18` minimized seeds** across **`16` table rows** (`14` minimized bug/hang classes + `1` unminimized OCCT diff row = **`15` distinct classes / `17` total rows**) | All `18 / 18` emitted standalone `.min.c` reproducers compile with `-std=c11 -Wall -Wextra -Werror` and match fuzzer oracle checks |
 
 ---
 
-## 2. Surface × Contact Coverage Matrix (600-Seed Live Campaign)
+## 2. Explicit Verified-vs-Unverified Trust Boundary & Coverage Gaps
+
+To avoid conflating formally proved guarantees with empirical testing, the Phase 2 stack separates cleanly into three trust layers and explicit empirical boundaries:
+
+1. **Formally Verified Lean→x86-64 Machine Code (`verified_brep_pure_gpr_full_x64.o`):**
+   - Only the `43` exported SysV x86-64 pure-GPR leaf functions emitted from `NativeBRepPureGprFull` (`scripts/EmitBRepAsm.lean`) carry kernel-checked Lean proofs (`tier0`, `cert_cond1`, `cert_v2`, `point_in_face`, `uv_arrange`, `shell_export`).
+   - The 600-seed fuzz campaign exercised **`35 / 43`** of these symbols across **`431,063`** live calls (and `cad_tracker_regressions_test` exercised **`38 / 43`**).
+2. **Unverified C11 Runtime, Certification Orchestration & Fuzzer Oracle:**
+   - The C11 runtime and harness (`brep_exact_core.c`, `brep_profiles.c`, `brep_minkowski.c`, `brep_stateful_fuzzer.c`) — including outer `brep_cert_check` orchestration/marshaling, arbitrary-precision bignum & algebraic number-field arithmetic, SSI solvers, Boolean face splitting/selection producers, `brep_export_mesh`, AP214 STEP export, Moller-Trumbore self-intersection checks, and volume monotonicity checks — are **unverified C11** validated empirically, not formally proved.
+   - Producer defects (`109` seeds) are caught fail-closed by the combined C11 orchestration + live verified x86-64 leaf checkers (`brep_cert_check`, `leanqbe_brep_check_sheet_topo`, `brep_x64_verify_mesh_out_watertight`).
+3. **External Unverified Differential Oracle (`OCCT 7.9.2` / `FreeCAD 1.1.3`):**
+   - Used strictly as an empirical third-party cross-check for AP214 STEP ingestion (`BRepCheck`, `BOPCheck`) and independent volume comparison on pure-`Q` primitive chains; OCCT/FreeCAD is neither formally verified nor authoritative over exact arithmetic.
+4. **Instrumentation Scope (`600` Uninstrumented Seeds vs. `40`-Seed ASan/UBSan/LSan Sample):**
+   - The full `600`-seed campaign ran **uninstrumented** under fork isolation (`0` fatal signals/crashes); uninstrumented runs do not prove absence of UB or memory leaks across all `600` seeds.
+   - `ASan + UBSan + LSan` (`detect_leaks=1:halt_on_error=1`) covered a **`40`-seed replay sample** (`20` `VERIFIED_OK` + `20` `CERT_CAUGHT_PRODUCER_BUG`, `0` violations).
+   - **`FAIL_CLOSED_UNSUPPORTED` (`76` seeds)** and **`TIMEOUT_HANG` (`116` seeds)** were **not** exercised in the `40`-seed ASan/UBSan/LSan sample (and `TIMEOUT_HANG` seeds are skipped in the bounded 30s ASan replay gate, with any slow ASan `rc=124` timeouts logged explicitly).
+5. **Known Coverage Gaps:**
+   - **`HYPERBOLOID`:** Covered in unit/mirror regression suites (`T4`), **not** generated in the random stateful CSG fuzzer pool (`0` seeds).
+   - **`rdiff` (`OP_RDIFF`):** Supported in the IR, executor, oracle, minimizer, and replay codec, but **not** emitted by `generate_program()` (`0` seeds in the 600-seed campaign).
+   - **`transform` (`OP_TRANSFORM`):** Supported in the IR, executor, oracle, minimizer, and replay codec, but **not** emitted as a standalone step by `generate_program()` (`0` seeds; rotations are currently exercised via `ShapeSpec.rot_*` during shape construction).
+   - **`TIMEOUT_HANG` (`116 / 600` seeds, `19.3%`):** High timeout rate on curved/algebraic chains (e.g., `Q(sqrt(3))` polar arrays and degree-4 torus SSI) masks deeper downstream states and excludes timed-out seeds from OCCT STEP diffing and ASan replay.
+
+---
+
+## 3. Surface × Contact Coverage Matrix (600-Seed Live Campaign)
 
 Cell format: **`OK / FC / BUG / TO`** = (`VERIFIED_OK` / `FAIL_CLOSED_UNSUPPORTED` / `CERT_CAUGHT_PRODUCER_BUG` / `TIMEOUT_HANG`), with **`0` `CRASH/ASAN`** in every cell. Note that multi-step seeds touch multiple surfaces and contact biases, so totals reflect seed participation in each cell.
 
@@ -48,17 +67,19 @@ Cell format: **`OK / FC / BUG / TO`** = (`VERIFIED_OK` / `FAIL_CLOSED_UNSUPPORTE
 
 ---
 
-## 3. Operation × Verification Contract Matrix
+## 4. Operation × Verification Contract Matrix
 
 | Operation | Seeds Exercised | `VERIFIED_OK` | `FAIL_CLOSED_UNSUPPORTED` | `CERT_CAUGHT_PRODUCER_BUG` | `TIMEOUT_HANG` | `CRASH/ASAN` | Contract Classification |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`init`** (10 shape families) | `600` | `299` | `76` | `109` | `116` | `0` | **Verified-OK / Fail-Closed-Certified** (0 init-only oracle failures; invalid float-snap arcs fail closed cleanly) |
 | **`union`** (Boolean `A U B`) | `358` | `162` | `41` | `67` | `88` | `0` | **Verified-OK** with active producer bugs (`FUZZ-B01/B06/B07`) caught fail-closed |
 | **`diff`** (Boolean `A \ B`) | `423` | `204` | `38` | `81` | `100` | `0` | **Verified-OK** with active producer bugs (`FUZZ-B01..B05, B08..B10`) caught fail-closed |
+| **`rdiff`** (Boolean `B \ A`) | `0` | `0` | `0` | `0` | `0` | `0` | **Known Gap (not generated):** Supported in IR/executor/oracle/replay, not yet emitted by `generate_program()` |
 | **`intersect`** (Boolean `A ^ B`) | `160` | `88` | `16` | `19` | `37` | `0` | **Verified-OK** with curved/cross-field Cond4 & mesh bugs caught fail-closed |
 | **`mirror`** (Householder `det=-1`) | `75` | `34` | `7` | `10` | `24` | `0` | **Verified-OK** standalone (`48/48`); post-mirror curved UV (`FUZZ-B10`) & `include_orig=true` (`FUZZ-B12b`) caught fail-closed |
 | **`polar_array`** (cyclotomic `n=2..6`) | `41` | `11` | `2` | `10` | `18` | `0` | **Self-Catches `BREP_ERR_CERT_FAIL`** (`FUZZ-B12a`) & hangs on overlapping curved `n=3` (`FUZZ-H01`) |
 | **`linear_array`** (`n=2..3`) | `32` | `15` | `4` | `4` | `9` | `0` | **Verified-OK** (`T3.1–3.4`); planar odd-triangle mesh bug (`FUZZ-B11`) caught by x86-64 watertight check |
+| **`transform`** (standalone rigid xform) | `0` | `0` | `0` | `0` | `0` | `0` | **Known Gap (not generated):** Supported in IR/executor/oracle/replay, not yet emitted as a standalone step by `generate_program()` |
 | **`mink_dilate`** (`A (+) B_r`) | `11` | `2` | `8` | `0` | `1` | `0` | **Fail-Closed-Certified** (`0` bugs; unsupported non-polyhedral inputs refuse cleanly) |
 | **`mink_open`** (`(A (-) B_r) (+) B_r`) | `9` | `2` | `7` | `0` | `0` | `0` | **Fail-Closed-Certified** (`0` bugs, `0` timeouts; non-rectilinear inputs refuse cleanly) |
 | **`mink_close`** (`(A (+) B_r) (-) B_r`) | `9` | `6` | `0` | `0` | `3` | `0` | **Verified-OK** (`0` bugs; 3 timeouts on complex non-convex notch inputs) |
@@ -66,11 +87,16 @@ Cell format: **`OK / FC / BUG / TO`** = (`VERIFIED_OK` / `FAIL_CLOSED_UNSUPPORTE
 
 ---
 
-## 4. Top Delta-Minimized Bugs Discovered (`FUZZ-B01..B12`, `FUZZ-H01..H02`, `FUZZ-OCCT01`)
+## 5. Top Delta-Minimized Bugs Discovered (`FUZZ-B01..B12`, `FUZZ-H01..H02`, `FUZZ-OCCT01`)
 
-Every bug below was **automatically delta-minimized** by `minimize_csg_repro.py` from the live
-600-seed campaign, verified to preserve its exact failure signature on `--replay`, and verified to
-emit a standalone C11 reproducer that compiles cleanly under `-std=c11 -Wall -Wextra -Werror`.
+This catalog records **`18` minimized seeds** grouped into **`16` minimized table rows** (`FUZZ-B01`
+and `FUZZ-B10` each list two distinct minimized seeds: `seed_16`/`seed_38` and `seed_112`/`seed_446`)
+covering **`14` minimized bug/hang classes** (`FUZZ-B01..B12` with `B12` subdivided into `B12a–c`,
+plus `FUZZ-H01..H02`), alongside **`1` unminimized OCCT differential finding** (`FUZZ-OCCT01`,
+`seed_223`) — **`15` top-level finding classes / `17` rows total**. Every minimized seed below was
+automatically delta-minimized by `minimize_csg_repro.py` from the live 600-seed campaign, verified to
+preserve its exact failure signature on `--replay`, and verified to emit a standalone C11 reproducer
+that compiles cleanly under `-std=c11 -Wall -Wextra -Werror`.
 
 ### A. Combinatorial & Topology Producer Bugs (Caught Fail-Closed by Verified x86-64 `brep_cert_check`)
 
@@ -100,13 +126,13 @@ emit a standalone C11 reproducer that compiles cleanly under `-std=c11 -Wall -We
 | **`FUZZ-B12a`** | `seed_29` (`6 -> 3`) | `6x` | `ProfArc(rounded rect [-1,8]x[-4,8]x[0,1], r=4) ^ Box([-1,4]x[0,4]x[0,1]) -> PolarArray(origin=(1,0,0), n=4)` | `polar_array rc=BREP_ERR_CERT_FAIL` | Internal Boolean union cert-check inside `brep_make_polar_array_n_rat` catches self-overlapping 90°-rotated arc faces fail-closed. |
 | **`FUZZ-B12b`** | `seed_156` (`5 -> 3`) | `2x` | `CylZ((0,0), r=4999/1000, z=[0,1]) \ Box([0,1]x[-3,0]x[0,1]) -> Mirror(2x-y=0, include_orig=true)` | `mirror rc=BREP_ERR_CERT_FAIL` | Internal union of `src U mirror(src)` across oblique plane `2x-y=0` with `r=4.999` cylinder fails cert-check fail-closed. |
 | **`FUZZ-B12c`** | `seed_349` (`4 -> 4`) | `1x` | `(Box([-1,4]x[0,4]x[0,1]) \ Box([0,1/1000]x[0,4]x[0,1])) -> PolarArray(n=2) -> MinkShell(t=1/2, open=-Z)` | `mink_shell rc=BREP_ERR_CERT_FAIL` | Thin-wall shelling on multi-component `1e-3 mm` slit-separated polar array triggers internal cert failure fail-closed. |
-| **`FUZZ-H01`** | `seed_14` (`5 -> 3`) | Part of `116x` timeouts | `ProfArc(rounded rect [0,5]x[0,5]x[0,1], r=2) -> PolarArray(n=3, Z-axis)` (`Q(sqrt(3))`) | `TIMEOUT_HANG` (`> 4s`) | Sequential certified union of overlapping rounded-corner cylinders in `Q(sqrt(3))` explodes exact bignum/SSI runtime (related to `BUG04` unguarded rational polynomial GCD). |
+| **`FUZZ-H01`** | `seed_14` (`5 -> 3`; hangs on step 1) | Part of `116x` timeouts | `ProfArc(rounded rect [0,5]x[0,5]x[0,1], r=2) -> PolarArray(n=3, Z-axis) [-> U Box([0,1]^3) unreached step 2]` (`Q(sqrt(3))`) | `TIMEOUT_HANG` (`> 4s`) | Sequential certified union of overlapping rounded-corner cylinders in `Q(sqrt(3))` explodes exact bignum/SSI runtime on step 1 (`PolarArray(n=3)` alone already exceeds 4s; trailing step 2 `U Box([0,1]^3)` was retained in the 3-step trace because `fail_step == -1` on timeouts; related to `BUG04` unguarded rational polynomial GCD). |
 | **`FUZZ-H02`** | `seed_6` (`4 -> 3`) | Part of `116x` timeouts | `Torus((0,0,0), R=2, r=2) \ ProfArc(concave scallop [-5,5]x[0,2]x[0,1]) ^ CayleyY(t=2, Box([0,1]^3))` | `TIMEOUT_HANG` (`> 4s`) | Horn-torus (`R == r`) × curved cylinder + oblique plane degree-4 algebraic SSI blows past 4s budget. |
 | **`FUZZ-OCCT01`** | `seed_223` (`3 steps`) | `1 / 43` STEP checked | `CylZ((0,2), r=8, z=[0,14], phase=75deg) \ TrapezoidWedge \ CylZ((6,2), r=2, z=[0,14])` | `OCCT_DIFF_MISMATCH` (`BOPAlgo SelfIntersect`; `BRepCheck=OK`, `Vol err=5.3e-10`) | Internally tangent `r=2` cylinder at `x=6` kisses outer `r=8` cylinder along 1D vertical tangent line `(8,2,[0,14])`, splitting solid into 2 valid closed solids kissing on a 1D edge (same class as `T46b`; exact volume matches to 10 digits). |
 
 ---
 
-## 5. How to Run Anti-Surprise CI & Reproduce Any Finding
+## 6. How to Run Anti-Surprise CI & Reproduce Any Finding
 
 All build outputs, traces, STEP files, and reports go strictly under `/tmp/phase2_fuzz/` (zero repo dirt):
 
