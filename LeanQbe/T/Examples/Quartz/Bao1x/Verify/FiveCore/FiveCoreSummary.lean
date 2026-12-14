@@ -14,18 +14,19 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioImemLoa
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioHardwareBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Handoff
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreSiliconBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreFromBoot0Entry
 
 /-!
 # Baochip-1x 5-Core End-to-End Formal Verification — Public Auditor Entrypoint
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreSummary`)
 
-Thin single-import public auditor entrypoint re-exporting all `10` Baochip-1x FiveCore modules
+Thin single-import public auditor entrypoint re-exporting all `11` Baochip-1x FiveCore modules
 (`AmbaBus`, `FiveCoreSpec`, `FiveCoreBioCoreProofs`, `FiveCoreBioIsaProof`,
 `FiveCoreVexStage1Step`, `FiveCoreVexStage1Proof`, `FiveCoreBioImemLoadHw`,
-`FiveCoreBioHardwareBridge`, `FiveCoreBoot0Handoff`, `FiveCoreSiliconBridge`) and proving the
-zero-hypothesis end-to-end non-vacuity witness **`fiveCore_demo_nonvacuous`** strictly `<= std3`
-(`[propext, Classical.choice, Quot.sound]`, zero `sorry`/`native_decide`/`bv_decide`/`axiom`/
-`unsafe`).
+`FiveCoreBioHardwareBridge`, `FiveCoreBoot0Handoff`, `FiveCoreSiliconBridge`,
+`FiveCoreFromBoot0Entry`) and proving the zero-hypothesis end-to-end non-vacuity witness
+**`fiveCore_demo_nonvacuous`** strictly `<= std3` (`[propext, Classical.choice, Quot.sound]`, zero
+`sorry`/`native_decide`/`bv_decide`/`axiom`/`unsafe`).
 
 ## Headline Verification Pillars Re-Exported
 1. **Conservative Asynchronous AMBA Bus (`AmbaBus`, `FiveCoreSpec`):**
@@ -56,6 +57,12 @@ zero-hypothesis end-to-end non-vacuity witness **`fiveCore_demo_nonvacuous`** st
    - `fiveCore_dual_silicon_ff_count`, `fiveCore_bioSilicon_loads_all_4_programs`,
      `fiveCore_bioSilicon_imemLoad_and_all4_cores`, `fiveCore_dual_silicon_transfer`,
      `fiveCore_dual_silicon_self_nonvacuous`.
+7. **Unified Entry From First `boot0` Instruction `pc = 0x6000_0000` Onwards
+   (`FiveCoreFromBoot0Entry`):**
+   - `fiveCoreSteps_of_boot0Steps_nonBio`, `boot0Peripherals_disjoint_bioM0`,
+     `boot0Step_pc_is_pc64`, `boot0FromEntry_boot0Steps`, `fiveCore_from_boot0_entry_endToEnd`,
+     `fiveCore_from_boot0_entry_dual_silicon`, `fiveCore_boot0_entry_to_coreUser_nonBio`,
+     `fiveCore_from_boot0_entry_nonvacuous`.
 -/
 
 set_option autoImplicit false
@@ -275,5 +282,29 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms fiveCore_dual_silicon_self_nonvacuous
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_entry_endToEnd'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_from_boot0_entry_endToEnd
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_entry_dual_silicon'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_from_boot0_entry_dual_silicon
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_boot0_entry_to_coreUser_nonBio'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_boot0_entry_to_coreUser_nonBio
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_entry_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_from_boot0_entry_nonvacuous
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore

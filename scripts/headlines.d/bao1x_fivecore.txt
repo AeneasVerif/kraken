@@ -1,14 +1,14 @@
 # One per line: <module to import> <fully qualified constant>.
 # Baochip-1x 5-Core (VexRiscv + 4 BIO PicoRV32 cores) end-to-end <= std3 headline theorems.
-# Covers all 11 FiveCore modules (AmbaBus, FiveCoreSpec, FiveCoreBioCoreProofs,
+# Covers all 12 FiveCore modules (AmbaBus, FiveCoreSpec, FiveCoreBioCoreProofs,
 # FiveCoreBioIsaProof, FiveCoreVexStage1Step, FiveCoreVexStage1Proof, FiveCoreBioImemLoadHw,
-# FiveCoreBioHardwareBridge, FiveCoreBoot0Handoff, FiveCoreSiliconBridge, FiveCoreSummary).
-# Note: top-level theorems whose proof closure touches Boot0ImageData/Baochip1x executable CAFs
-# (fiveCore_vexStage1_m0_pins_bridge, fiveCoreConcreteDmem_layout,
-# fiveCore_boot0_jumpTo_all5Cores_endToEnd, fiveCore_boot0_handoff_witness_10,
-# fiveCore_dual_silicon_transfer, fiveCore_dual_silicon_self_nonvacuous, fiveCore_demo_nonvacuous)
-# are additionally verified strictly [propext, Classical.choice, Quot.sound] via in-file
-# `#guard_msgs (whitespace := lax) in #print axioms` guards in each module.
+# FiveCoreBioHardwareBridge, FiveCoreBoot0Handoff, FiveCoreSiliconBridge, FiveCoreFromBoot0Entry,
+# FiveCoreSummary).
+# Note: theorems referencing upstream Baochip1x @[csimp] step functions
+# (fiveCore_dual_silicon_transfer, fiveCore_dual_silicon_self_nonvacuous,
+# fiveCore_from_boot0_entry_dual_silicon, fiveCore_from_boot0_entry_nonvacuous,
+# fiveCore_demo_nonvacuous) are verified strictly [propext, Classical.choice, Quot.sound] via
+# in-file `#guard_msgs (whitespace := lax) in #print axioms` guards in each module.
 
 # 1. Conservative Asynchronous AMBA Bus (AmbaBus)
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.AmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.canonicalBusAssumptionList_count
@@ -79,8 +79,16 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Handoff LeanQbe.T.E
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Handoff LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.bao1xBoot0_jumpTo_exec_exact
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Handoff LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_boot0_handoff_safety
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Handoff LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_rustEntry_to_fiveCore_safety
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Handoff LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_boot0_jumpTo_all5Cores_core
 
-# 8. Dual-Silicon Transfer Bridge & Public Auditor Entrypoint (FiveCoreSiliconBridge, FiveCoreSummary)
+# 8. Dual-Silicon Transfer, Unified Boot0-Entry (pc = 0x6000_0000), & Summary Entrypoint
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreSiliconBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_bioSilicon_loads_all_4_programs
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreSiliconBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_bioSilicon_imemLoad_and_all4_cores
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreSiliconBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreBioSelfStep_bioSiliconStepEquiv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreFromBoot0Entry LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreSteps_of_boot0Steps_nonBio
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreFromBoot0Entry LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.boot0Peripherals_disjoint_bioM0
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreFromBoot0Entry LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.boot0Step_pc_is_pc64
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreFromBoot0Entry LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.boot0FromEntry_boot0Steps
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreFromBoot0Entry LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_entry_endToEnd
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreFromBoot0Entry LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_boot0_entry_to_coreUser_nonBio
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreSummary LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_bus_and_firmware_certified
