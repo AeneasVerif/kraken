@@ -1,4 +1,4 @@
-# Baochip-1x BIO Tier-0 Zero-Gap Silicon Miter Bridge Core (`BioZeroGapCore`, `<= std3`)
+# Baochip-1x BIO Tier-0 Silicon Miter Composition & L2<->L6 Seam Core (`BioZeroGapCore` + `BioZeroGapTransfer`, `<= std3`)
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bioNetlistSha256Bytes_length
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bioBdmaQuartzPkgSb_eq_of_fast
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bioBdmaQuartzPkgSb_eq_of_fnLits
@@ -8,6 +8,11 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Qu
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bio_zero_gap_live
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bio_zero_gap_live_of_mulCut
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bio_zero_gap_live_with_aigCuts
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.checkCombAigerWf_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bvp1_unsat_of_encodeAigPair_evalComb_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bvp1_unsat_of_ariscaSpec1_fast
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.permuteAigPis_evalComb
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bvp1_unsat_of_ariscaSpec1_perm_fast
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bioMwwHdr_of_split
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bioMwwStOff_of_words
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bioMwwRootInPi_of_slice
@@ -16,3 +21,8 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Qu
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bioMwwRmap_of_slice
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bioEmapPiBnd_of_slice
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore.bioEmapFlop_of_slice
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer.bioOut_size_eq_1297
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer.bioZeroGapCert_to_stepEquiv
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer.bioZeroGapCert_inherits_all_top_props
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer.bioZeroGapCert_inherits_top_props
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer.bioZeroGapCert_self_seam_check

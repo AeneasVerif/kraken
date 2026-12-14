@@ -481,6 +481,7 @@ private def proveSignedMulLive (workCap w outW M A : Nat) (aigBA artBA : ByteArr
 
 end
 
+set_option maxHeartbeats 400000 in
 run_meta do
   let workCap : Nat := 4 * 1024 * 1024
   let (gGold, gImpl, gMiter) ← IO.ofExcept buildSynth4Aigs

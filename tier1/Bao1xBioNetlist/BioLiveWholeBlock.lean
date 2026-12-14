@@ -9,20 +9,31 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice
 public import LeanQbe.T.Examples.Cec.Netlist.ZeroGapGeneric
+public import LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Cert
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
+public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
+public import LeanQbe.T.Examples.Cec.Seq.AigerEncode
+public import LeanQbe.T.Examples.Cec.Seq.AigToBvp1
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound
 public import LeanQbe.T.Examples.Native.CecProc
+public import LeanQbe.T.Examples.Native.AriscaCheck
 import Tier1.Host.CecX64
-import Tier1.Host.X64
+import Tier1.Host.AriscaCheckX64
+import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
+import LeanQbe.T.Amd64.Examples.NativeElabAig
+import LeanQbe.T.Amd64.Examples.NativeWordAig
+import LeanQbe.T.Amd64.Examples.NativeShardCover
+import LeanQbe.T.Amd64.Examples.NativeMulCut
 meta import Lean
 meta import LeanQbeAttest
 meta import Tier1.PostKit
@@ -34,39 +45,51 @@ meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer
 meta import Tier1.Host.CecX64
-meta import Tier1.Host.X64
+meta import Tier1.Host.AriscaCheckX64
+meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
+meta import LeanQbe.T.Amd64.Examples.NativeElabAig
+meta import LeanQbe.T.Amd64.Examples.NativeWordAig
+meta import LeanQbe.T.Amd64.Examples.NativeShardCover
+meta import LeanQbe.T.Amd64.Examples.NativeMulCut
 meta import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 meta import LeanQbe.T.Examples.Cec.ElabAigNative.Emit
 meta import LeanQbe.T.Examples.Cec.VerilogSpanNative.Cert
 meta import LeanQbe.T.Examples.Cec.VerilogSpanNative.SiliconEmit
 meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
+meta import LeanQbe.T.Examples.Cec.MulCutNative.Cert
 meta import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert
 meta import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound
 meta import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModEmit
 meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
 meta import LeanQbe.T.Examples.Native.CecProc
+meta import LeanQbe.T.Examples.Native.AriscaCheck
 meta import LeanQbe.T.Examples.Cec.Seq.Aiger
+meta import LeanQbe.T.Examples.Cec.Seq.AigerEncode
+meta import LeanQbe.T.Examples.Cec.Seq.AigToBvp1
 meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 meta import LeanQbe.T.Examples.Cec.Netlist.RMapBuilder
+meta import LeanQbe.T.Examples.Cec.Netlist.SeqBridge
 meta import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 meta import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
+meta import LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge
 meta import LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Live-Silicon Zero-Gap Whole-Block Baochip-1x BIO (`11,849` FF + `1,297` PO) Ground Theorem Builder
+# Live-Silicon Whole-Block Baochip-1x BIO (`11,849` FF + `1,297` PO) Ground Theorem Builder
 (`BioLiveWholeBlock`)
 
 Opt-in live-silicon whole-block theorem module (NOT in `defaultTargets` in `tier1/lakefile.toml`
 so CI builds netlist-free placeholder targets without external silicon files).
 
 When built with `BAOCHIP_BIO_NETLIST_DIR` pointing at fabricated `bio_netlist_redacted.v`
-(`9,992,158` B, SHA-256 `1e563262…04c7ef`), executes **`6` verified x86-64 JIT images**
+(`9,992,158` B, SHA-256 `1e563262…04c7ef`), executes **`8` verified x86-64 JIT images**
 in-process (`NativeHmacHkdf`, `NativeVerilogSpan`, `NativeElabAig`, `NativeWordAig`,
-`NativeShardCover`, `Tier1.Host.CecX64`) with zero external CLI binaries:
+`NativeShardCover`, `NativeMulCut`, `Tier1.Host.CecX64`, `Tier1.Host.AriscaCheckX64`):
 1. **`NativeHmacHkdf` (`sha256HashProc` × `1`):** fail-closed SHA-256 verification of
    `bio_netlist_redacted.v` against `BioArtifacts.bioNetlistSha256`.
 2. **Kernel `BijectiveRMap 11849` (`RMapBijectivity.PackedPerm16k`):** proves
@@ -74,21 +97,42 @@ in-process (`NativeHmacHkdf`, `NativeVerilogSpan`, `NativeElabAig`, `NativeWordA
    (`<= std3`, `0` `_native_obs`).
 3. **`NativeWordAig` (`modWordToMiterCheckProc` × `1`):** verifies the `59`-module
    `BioWholeBlockShards.bioBdmaModWordPkg` against the left half of `origCec2BA` (`13,146`
-   outputs = `11,849` FFs + `1,297` POs).
+   outputs = `11,849` FFs + `1,297` POs; `3` DFT/BIST ties `test_se`/`cmatpg`/`cmbist`,
+   disconnected `sramtrm[2:0]` unconstrained).
 4. **`NativeElabAig` (`elabAigCheckProc` × `1` + `elabToMiterCheckProc` × `1`):** verifies the
    `11,849`-FF `ELAG` v1 lowering and `EMAP` right-half linkage into `origCec2BA`.
 5. **`NativeVerilogSpan` (`verilogSpanCheckProc` × `1`):** certifies `VSP1` raw Verilog byte-span
    satisfaction directly over SHA-256-pinned `bio_netlist_redacted.v`.
 6. **`NativeShardCover` (`trimWitnessProc` × `47` + `maskCoverProc` × `1`):** certifies every
    COI-trimmed `CEC2` shard and `13,146 / 13,146` output coverage.
-7. **`Tier1.Host.CecX64` (`cecProc` × `46` non-mul shards `rc = 20` + `1` `po_bridge_tieoffs_135`
-   `rc = 20` + `1` negative-control mutant `mut_po_irq0` `rc = 10` SAT):** discharges `46 / 47`
-   whole-block shards (`11,593` FFs + `1,297` POs = `12,890 / 13,146` outputs = `98.1%`) plus all
-   `135` functional `peri_axi2ahb` constant tie-offs.
-8. Invokes `BioZeroGapCore.bio_zero_gap_live_of_mulCut` to declare
-   `Live.bio_silicon_verified_of_mulCut` (`<= std3` + `99` `_native_obs` ONLY), parameterized by
-   ONLY the single explicit `mul_rd_ff_256` (`256` FFs) `MiterEquiv` hypothesis — ready for direct
-   closure with W3-B's `MulCutAigBridge` + `NativeAriscaCheck.ariscaReal`!
+7. **`Tier1.Host.CecX64` (`cecProc` × `46` non-mul shards + `1` `mul_rd_256_shell` + `1` standalone
+   `po_bridge_tieoffs_135` `rc = 20` + `1` negative-control mutant `mut_po_irq0` `rc = 10` SAT):**
+   discharges all `46` non-mul whole-block shards (`12,890` outs) and the `256`-output multiplier
+   enable-chain shell.
+8. **`NativeMulCut` (`aigCutSubstCheckProc` × `2` + `mulCutLinkCheckProc` `MCL1` × `1`) +
+   `Tier1.Host.AriscaCheckX64` (`ariscaProc` × `8`, `spec = 1`, `64 MiB` workspace):** closes
+   Shard 47 (`mul_rd_ff_256`, `4 × 64 = 256` multiplier `rd` flops) unconditionally via
+   `BioZeroGapCore.bvp1_unsat_of_ariscaSpec1_fast` and `ZeroGapGeneric.LiveMulCutSbBundle`
+   (scratch ART v1.5 certificates generated on demand by an untrusted external `arisca_runner`
+   into `$BIO_MUL_CERT_DIR` / `$TMPDIR` and checked in-process by verified `ariscaProc`).
+9. Invokes `BioZeroGapCore.bio_zero_gap_live`,
+   `BioZeroGapTransfer.bioZeroGapCert_inherits_all_top_props`, and
+   `BioZeroGapTransfer.bioZeroGapCert_inherits_top_props` to declare explicit, source-typed,
+   unconditional `Live.bio_silicon_verified`,
+   `Live.bio_silicon_inherits_all_top_props : BioSiliconAllTopProps BioFunctionalPins
+   Live.siliconStep Live.bijective_rmap_11849 Live.invBit` (all 11 lifted `TopDatasheetLift` +
+   `TopImemLoadLift` properties), and compatibility alias `Live.bio_silicon_inherits_top_props`
+   (`47 / 47` shards = `13,146 / 13,146` outputs, `<= std3` + `111` `_native_obs` ONLY, zero
+   `hMulCut` hypothesis).
+
+## Explicit TCB & Standalone Theorem Scope
+- See `BioZeroGapCore.lean` for the complete BIO TCB ledger (`VSP1` syntactic span check leaves
+  `BioElab`/`BioCells` in the TCB; `D-MB-CDN` async override on `3,348` FFs;
+  `tieUndrivenBioModOutputs`; CTS aliasing; `385` non-Quartz harness zero-ties; `CM7AAB_DW_640` cut;
+  `4 × bioram1kx32` behavioral RAM models; functional-mode `BioFunctionalPins` with `cmatpg = 0`).
+- `Live.po_bridge_tieoffs_135_unsat_post` is a **standalone** verified x86-64 `cecProc`
+  postcondition (`rc = 20#64`) over the COI-trimmed 135-output `peri_axi2ahb` functional tie-off
+  miter constructed directly from `gImplRaw`; it is not linked via `EMAP` into `BioZeroGapCert`.
 -/
 
 set_option autoImplicit false
@@ -104,15 +148,20 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Crypto.HmacHkdf
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Cec.Seq.AigToBvp1
 open LeanQbe.T.Examples.Cec.ElabAigNative
 open LeanQbe.T.Examples.Cec.VerilogSpanNative
 open LeanQbe.T.Examples.Cec.ShardCoverNative
+open LeanQbe.T.Examples.Cec.MulCutNative
 open LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 open LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice
 open LeanQbe.T.Examples.Cec.Netlist.ZeroGapGeneric
+open LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge
 open LeanQbe.T.Examples.Native.CecProc
+open LeanQbe.T.Examples.Native.AriscaCheck
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Cec.Netlist.RMapBuilder
+open LeanQbe.T.Examples.Cec.Netlist.SeqBridge
 open LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 open LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 open LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
@@ -125,6 +174,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapTransfer
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top
 open Layer4Core
 open JitCecCore
@@ -148,18 +198,6 @@ theorem bioSha256Digest_eq_of_runExecPost (msgSb outSb : SizedBytes) (rc : BitVe
   rw [hO0, hI0] at hEq
   exact hEq.symm.trans hOut
 
-/-- Extract `TopSiliconTransfer.BioSiliconStepEquiv` directly from `BioZeroGapCert` (`<= std3`). -/
-theorem bioSiliconStep_of_cert
-    {nlBs vspWitBs : List UInt8}
-    {w : ElabAigWire} {poMap : Array Nat} {hFlopSz : w.nFlop = BioBdmaState.qtype.size}
-    {encodePhysPi : BioBdmaSiliconWrapIn.qtype.interp → Bits w.nPi}
-    {rmap : Fin BioBdmaState.qtype.size → Fin BioBdmaState.qtype.size}
-    {invBit : Fin BioBdmaState.qtype.size → Bool}
-    (hCert : BioZeroGapCert nlBs vspWitBs w poMap hFlopSz encodePhysPi rmap invBit) :
-    BioSiliconStepEquiv BioFunctionalPins BioBdmaOut.qtype.pack
-      (siliconStepOfElabWire w poMap hFlopSz encodePhysPi) rmap invBit :=
-  hCert.2.2.1
-
 end
 
 /-! ## 1. Low-Level `MetaM` Proof & `SizedBytes` Slicing Helpers -/
@@ -167,6 +205,7 @@ end
 meta section
 
 private def cecWorkCapBio : Nat := 0x8000000
+private def ariscaWorkCapBio : Nat := 64 * 1024 * 1024
 private def maskCoverCapBio : Nat := 16384
 private def liveNs : Name := `Bao1xBioNetlist.BioLiveWholeBlock.Live
 
@@ -217,11 +256,270 @@ private def mkSbConcat3Eq (a b c full : Lean.Expr) : Lean.Expr :=
       mkDefEqRefl (mkConst ``SizedBytes)
         (mkApp2 (mkConst ``sbConcatFast) a (mkApp2 (mkConst ``sbConcatFast) b c)) full]
 
+private def mkSbConcatListEq (bsE full : Lean.Expr) : Lean.Expr :=
+  mkAppN (mkConst ``sbConcatList_eq_of_fast)
+    #[bsE, full, mkAllBltLen bsE,
+      mkDefEqRefl (mkConst ``SizedBytes) (mkApp (mkConst ``sbConcatListFast) bsE) full]
+
 private def mkSbConcatAndListEq (a bsE full : Lean.Expr) : Lean.Expr :=
   mkAppN (mkConst ``sbConcat_sbConcatList_eq_of_fast)
     #[a, bsE, full, mkBltLen a, mkAllBltLen bsE,
       mkDefEqRefl (mkConst ``SizedBytes)
         (mkApp2 (mkConst ``sbConcatFast) a (mkApp (mkConst ``sbConcatListFast) bsE)) full]
+
+private def mkChunkedListExpr (ty : Lean.Expr) (elems : Array Lean.Expr)
+    (chunkSz : Nat := 256) : Lean.Expr :=
+  let nilE := mkApp (mkConst ``List.nil [.zero]) ty
+  let consC := mkApp (mkConst ``List.cons [.zero]) ty
+  let appC := mkApp (mkConst ``List.append [.zero]) ty
+  let n := elems.size
+  let nChunks := (n + chunkSz - 1) / chunkSz
+  let rec buildChunks (ci : Nat) : Lean.Expr :=
+    if ci ≥ nChunks then nilE
+    else
+      let lo := ci * chunkSz
+      let hi := min n (lo + chunkSz)
+      let chunk := Id.run do
+        let mut acc := nilE
+        for off in [0:(hi - lo)] do
+          let idx := hi - 1 - off
+          acc := mkApp2 consC elems[idx]! acc
+        return acc
+      if ci + 1 ≥ nChunks then chunk
+      else mkApp2 appC chunk (buildChunks (ci + 1))
+  termination_by nChunks - ci
+  buildChunks 0
+
+private def mkCombAigerSeqExpr (g : AigerSeq) : MetaM Lean.Expr := do
+  let u32Ty := mkConst ``UInt32
+  let pairTy ← mkAppM ``Prod #[u32Ty, u32Ty]
+  let lrTy := mkConst ``LatchReset
+  let mkU32 (v : UInt32) : Lean.Expr := mkApp (mkConst ``UInt32.ofNat) (mkNatLit v.toNat)
+  let mkArr (ty : Lean.Expr) (es : Array Lean.Expr) : Lean.Expr :=
+    mkApp2 (mkConst ``Array.mk [.zero]) ty (mkChunkedListExpr ty es)
+  let emptyU32 := mkArr u32Ty #[]
+  let emptyLr := mkArr lrTy #[]
+  let outsE := mkArr u32Ty (g.outs.map mkU32)
+  let andsE := mkArr pairTy (g.ands.map fun (a, b) =>
+    mkApp4 (mkConst ``Prod.mk [.zero, .zero]) u32Ty u32Ty (mkU32 a) (mkU32 b))
+  return mkAppN (mkConst ``AigerSeq.mk)
+    #[ mkNatLit g.I, mkNatLit g.L, mkNatLit g.O, mkNatLit g.A
+     , emptyU32, emptyLr, outsE, andsE ]
+
+private def peelIteWithElse (g : AigerSeq) (lit qLit : UInt32) : Option (UInt32 × UInt32) := do
+  if (lit &&& 1) != 1 then none
+  let base := g.I + g.L + 1
+  let v := (lit >>> 1).toNat
+  if v < base then none
+  let (na, nb) := g.ands.getD (v - base) (0, 0)
+  if (na &&& 1) != 1 || (nb &&& 1) != 1 then none
+  let va := (na >>> 1).toNat; let vb := (nb >>> 1).toNat
+  if va < base || vb < base then none
+  let (a1, a2) := g.ands.getD (va - base) (0, 0)
+  let (b1, b2) := g.ands.getD (vb - base) (0, 0)
+  let matchPair (x1 x2 y1 y2 : UInt32) : Option (UInt32 × UInt32) :=
+    match if x1 == qLit then some x2 else if x2 == qLit then some x1 else none with
+    | none => none
+    | some nc =>
+      let c := nc ^^^ 1
+      if y1 == c then some (c, y2) else if y2 == c then some (c, y1) else none
+  matchPair a1 a2 b1 b2 <|> matchPair b1 b2 a1 a2
+
+private partial def peelGoldEnableChain (g : AigerSeq) (lit qLit : UInt32)
+    (acc : Array UInt32 := #[]) : Array UInt32 × UInt32 :=
+  match peelIteWithElse g lit qLit with
+  | some (c, t) => peelGoldEnableChain g t qLit (acc.push c)
+  | none => (acc, lit)
+
+private def buildBioGoldMulShellAndLanes (gGold : AigerSeq) (mulGoldIdxs : Array Nat) :
+    Except String (AigerSeq × AigerSeq) := do
+  let nCut := mulGoldIdxs.size
+  if nCut != 256 then .error s!"expected 256 BIO mul_rd latches, got {nCut}"
+  let mut enChains : Array (Array UInt32) := Array.mkEmpty nCut
+  let mut dLits : Array UInt32 := Array.mkEmpty nCut
+  for k in [0:nCut] do
+    let gIdx := mulGoldIdxs[k]!
+    let (ens, dLit) := peelGoldEnableChain gGold (gGold.latchNext.getD gIdx 0)
+      (UInt32.ofNat (2 * (gGold.I + 1 + gIdx)))
+    if ens.isEmpty then .error s!"failed to peel enable ITE on BIO mul_rd latch #{k}"
+    enChains := enChains.push ens; dLits := dLits.push dLit
+  let newI := gGold.I + nCut
+  let shiftLit (l : UInt32) : UInt32 :=
+    let v := (l >>> 1).toNat
+    if v ≤ gGold.I then l else UInt32.ofNat (2 * (v + nCut)) ^^^ (l &&& 1)
+  let mut newAnds : Array (UInt32 × UInt32) := gGold.ands.map fun (a, b) =>
+    let a' := shiftLit a; let b' := shiftLit b; if a' ≤ b' then (a', b') else (b', a')
+  let emitAnd (ands : Array (UInt32 × UInt32)) (a b : UInt32) :=
+    if a == 0 || b == 0 || a == (b ^^^ 1) then (ands, (0 : UInt32))
+    else if a == 1 then (ands, b)
+    else if b == 1 || a == b then (ands, a)
+    else
+      let outLit := UInt32.ofNat (2 * (newI + gGold.L + 1 + ands.size))
+      (ands.push (if a ≤ b then (a, b) else (b, a)), outLit)
+  let emitIte (ands : Array (UInt32 × UInt32)) (c t f : UInt32) :=
+    let (a1, ct) := emitAnd ands c t; let (a2, ncf) := emitAnd a1 (c ^^^ 1) f
+    let (a3, nd) := emitAnd a2 (ct ^^^ 1) (ncf ^^^ 1); (a3, nd ^^^ 1)
+  let mut newLatchNext := gGold.latchNext.map shiftLit
+  for k in [0:nCut] do
+    let gIdx := mulGoldIdxs[k]!; let qSh := UInt32.ofNat (2 * (newI + 1 + gIdx))
+    let mut cur := UInt32.ofNat (2 * (gGold.I + k + 1)); let ens := enChains[k]!
+    for idxRev in [0:ens.size] do
+      let (ands', iteL) := emitIte newAnds (shiftLit ens[ens.size - 1 - idxRev]!) cur qSh
+      newAnds := ands'; cur := iteL
+    newLatchNext := newLatchNext.set! gIdx cur
+  .ok ({ I := newI, L := gGold.L, O := gGold.O, A := newAnds.size
+       , latchNext := newLatchNext, latchReset := gGold.latchReset
+       , outs := gGold.outs.map shiftLit, ands := newAnds }
+      , { gGold with O := nCut, outs := dLits })
+
+private def buildBioImplMulShellAndLanes (lowered : LoweredBioModule) (gGoldI gGoldO : Nat)
+    (implPiToGoldPi goldPoToImplPo : Array (Option Nat))
+    (mulImplIdxs : Array Nat) (fullRMap : RMap) : Except String (AigerSeq × AigerSeq) := do
+  let nCut := mulImplIdxs.size
+  if nCut != 256 then .error s!"expected 256 BIO mul_rd impl flops, got {nCut}"
+  let nl := lowered.elabNet; let baseNet := nl.numNets
+  let mut newPiIds := nl.piIds; let mut newFlops := nl.flops
+  let mut lanePoSigs : Array NetSig := Array.mkEmpty nCut; let mut shellPiMap := implPiToGoldPi
+  for k in [0:nCut] do
+    let u := mulImplIdxs[k]!
+    match fullRMap.entries.getD u .free with
+    | .goldBit _ false => pure ()
+    | other => .error s!"unexpected BIO mul_rd RMap #{k}: {repr other}"
+    let f := nl.flops[u]!
+    lanePoSigs := lanePoSigs.push f.dSig
+    newPiIds := newPiIds.push (baseNet + k)
+    newFlops := newFlops.set! u { f with dSig := .net (baseNet + k) }
+    shellPiMap := shellPiMap.push (some (gGoldI + k))
+  let nlShell : ElabNetlist :=
+    { nl with numNets := baseNet + nCut, piIds := newPiIds, flops := newFlops }
+  if !SiliconAlign.fastCheckElabWf nlShell then .error "fastCheckElabWf failed on BIO nlShell"
+  let some gShRaw := fastElabToAigerSeq nlShell | .error "fastElabToAigerSeq failed on BIO nlShell"
+  let gSh ← remapImplAigerToGoldIo gShRaw (gGoldI + nCut) gGoldO shellPiMap goldPoToImplPo
+    lowered.piBitKeysMsb lowered.domains.size
+  let nlLanes : ElabNetlist := { nl with poSigs := lanePoSigs }
+  if !SiliconAlign.fastCheckElabWf nlLanes then .error "fastCheckElabWf failed on BIO nlLanes"
+  let some gLnRaw := fastElabToAigerSeq nlLanes | .error "fastElabToAigerSeq failed on BIO nlLanes"
+  let gLn ← remapImplAigerToGoldIo gLnRaw gGoldI nCut implPiToGoldPi ((Array.range nCut).map some)
+    lowered.piBitKeysMsb lowered.domains.size
+  .ok (gSh, gLn)
+
+private def mkNatArrExpr (ns : Array Nat) : Lean.Expr :=
+  let natTy := mkConst ``Nat
+  mkApp2 (mkConst ``Array.mk [.zero]) natTy (mkChunkedListExpr natTy (ns.map mkNatLit))
+
+private def evalCombU64 (g : AigerSeq) (piBits : Array Bool) : UInt64 := Id.run do
+  let nI := g.I
+  let mut vals : Array Bool := Array.replicate (nI + 1 + g.ands.size) false
+  for i in [0:nI] do
+    vals := vals.set! (i + 1) (piBits.getD i false)
+  for idx in [0:g.ands.size] do
+    let (a, b) := g.ands[idx]!
+    let va := vals.getD (a >>> 1).toNat false ^^ ((a &&& 1) == 1)
+    let vb := vals.getD (b >>> 1).toNat false ^^ ((b &&& 1) == 1)
+    vals := vals.set! (nI + 1 + idx) (va && vb)
+  let mut out : UInt64 := 0
+  for j in [0:g.outs.size] do
+    let l := g.outs[j]!
+    if vals.getD (l >>> 1).toNat false ^^ ((l &&& 1) == 1) then
+      out := out ||| ((1 : UInt64) <<< j.toUInt64)
+  return out
+
+private def findMul33PiPerm (g : AigerSeq) : Except String (Array Nat × Array Nat) := do
+  if g.I != 66 || g.O != 64 then
+    .error s!"findMul33PiPerm: expected 66->64, got {g.I}->{g.O}"
+  let evalPair (i j : Nat) : UInt64 :=
+    let bs := (Array.replicate 66 false).set! i true |>.set! j true
+    evalCombU64 g bs
+  let mut b0A? : Option Nat := none
+  let mut b0B? : Option Nat := none
+  for i in [0:66] do
+    if b0A?.isSome then break
+    for j in [i+1:66] do
+      if evalPair i j == 1 then
+        b0A? := some i; b0B? := some j; break
+  let (some b0A, some b0B) := (b0A?, b0B?)
+    | .error "findMul33PiPerm: could not locate bit-0 pair (product = 1)"
+  let probeOp (unitPi : Nat) : Except String (Array Nat) := do
+    let mut bits : Array Nat := Array.replicate 33 0
+    let mut seen : Array Bool := Array.replicate 33 false
+    for j in [0:66] do
+      let v := evalPair unitPi j
+      if v == 0xffffffff00000000 then
+        bits := bits.set! 32 j; seen := seen.set! 32 true
+      else if v != 0 && (v &&& (v - 1)) == 0 then
+        let mut pos := 0
+        for k in [0:32] do
+          if v == ((1 : UInt64) <<< k.toUInt64) then pos := k; break
+        if v == ((1 : UInt64) <<< pos.toUInt64) then
+          bits := bits.set! pos j; seen := seen.set! pos true
+    unless seen.all id do .error "findMul33PiPerm: incomplete 33-bit operand probe"
+    .ok bits
+  let opA ← probeOp b0B
+  let opB ← probeOp b0A
+  let fwd := opA ++ opB
+  let mut inv : Array Nat := Array.replicate 66 0
+  let mut used : Array Bool := Array.replicate 66 false
+  for c in [0:66] do
+    let old := fwd[c]!
+    if old >= 66 || used[old]! then .error "findMul33PiPerm: non-bijective PI permutation"
+    used := used.set! old true
+    inv := inv.set! old c
+  .ok (fwd, inv)
+
+private def resolveAriscaRunner : IO String := do
+  if let some p ← IO.getEnv "BIO_ARISCA_RUNNER" then
+    if !p.isEmpty then
+      unless ← (System.FilePath.mk p).pathExists do
+        throw <| IO.userError s!"BioLiveWholeBlock: BIO_ARISCA_RUNNER=`{p}` does not exist"
+      return p
+  for cand in ([ "tools/arisca/arisca_runner", "../tools/arisca/arisca_runner"
+               , "native/arisca_runner", "../native/arisca_runner" ] : List System.FilePath) do
+    if ← cand.pathExists then return cand.toString
+  let out ← IO.Process.output { cmd := "sh", args := #["-c", "command -v arisca_runner"] }
+  let found := out.stdout.trimAscii.toString
+  if out.exitCode == 0 && !found.isEmpty then return found
+  throw <| IO.userError
+    "BioLiveWholeBlock: set BIO_ARISCA_RUNNER or BIO_MUL_CERT_DIR to close Shard 47"
+
+private def resolveCertDir : IO System.FilePath := do
+  if let some p ← IO.getEnv "BIO_MUL_CERT_DIR" then
+    if !p.isEmpty then return p
+  let tmpBase := match ← IO.getEnv "TMPDIR" with
+    | some t => if t.isEmpty then "/tmp" else t
+    | none => "/tmp"
+  return (System.FilePath.mk tmpBase) / "bio_w3_wholeblock_mul_certs"
+
+private def ensureScratchSpec1Cert (certDir : System.FilePath) (tag : String) (cone : AigerSeq) :
+    IO (ByteArray × ByteArray) := do
+  IO.FS.createDirAll certDir
+  let aigBA := ByteArray.mk (encodeAigerSeq cone).toArray
+  let aigPath := certDir / s!"{tag}.aig"
+  let artPath := certDir / s!"{tag}_s1.art"
+  let mut needGen := !(← artPath.pathExists)
+  if !needGen then
+    if ← aigPath.pathExists then
+      let prev ← IO.FS.readBinFile aigPath
+      if prev != aigBA then needGen := true
+    else needGen := true
+  if needGen then
+    IO.FS.writeBinFile aigPath aigBA
+    let runner ← resolveAriscaRunner
+    let out ← IO.Process.output
+      { cmd := runner
+      , args := #["--aig", aigPath.toString, "--spec", "1", "--art-out", artPath.toString] }
+    unless out.exitCode == 0 do
+      throw <| IO.userError s!"arisca_runner failed on {tag} (rc={out.exitCode}): {out.stderr}"
+  let artBA ← IO.FS.readBinFile artPath
+  return (aigBA, artBA)
+
+private def wordsToByteArrayLE (ws : List Nat) : ByteArray := Id.run do
+  let mut out := ByteArray.emptyWithCapacity (4 * ws.length)
+  for w in ws do
+    out := out.push (UInt8.ofNat (w &&& 0xFF))
+    out := out.push (UInt8.ofNat ((w >>> 8) &&& 0xFF))
+    out := out.push (UInt8.ofNat ((w >>> 16) &&& 0xFF))
+    out := out.push (UInt8.ofNat ((w >>> 24) &&& 0xFF))
+  return out
 
 private def mkPackedPermExpr (p : PackedPerm16k) : Lean.Expr :=
   mkAppN (mkConst ``PackedPerm16k.mk)
@@ -339,28 +637,55 @@ private structure Phase2State where
   hVspPost   : Lean.Expr
   tElabAig   : Nat
 
+private structure MulLaneData where
+  gGold   : AigerSeq
+  gImpl   : AigerSeq
+  gGoldP  : AigerSeq
+  gImplP  : AigerSeq
+  fwdPerm : Array Nat
+  invPerm : Array Nat
+  gAigBA  : ByteArray
+  gArtBA  : ByteArray
+  iAigBA  : ByteArray
+  iArtBA  : ByteArray
+  bvpBA   : ByteArray
+
 private structure Phase3State where
-  gGold      : AigerSeq
-  pkgBA      : ByteArray
-  mwwBA      : ByteArray
-  emapBA     : ByteArray
-  bundle     : FullMiterTrimBundle
-  hSh47      : bundle.shards.size = 47
-  brTieTw    : TrimShardWitness
-  mutTw      : TrimShardWitness
-  mutHintsBA : ByteArray
-  tGoldMs    : Nat
-  tPrep      : Nat
+  gGold        : AigerSeq
+  pkgBA        : ByteArray
+  mwwBA        : ByteArray
+  emapBA       : ByteArray
+  bundle       : FullMiterTrimBundle
+  hSh47        : bundle.shards.size = 47
+  shellTw      : TrimShardWitness
+  goldCutBA    : ByteArray
+  implCutBA    : ByteArray
+  cutsAndSubBA : ByteArray
+  bvpLanesBA   : ByteArray
+  linkWitBA    : ByteArray
+  mulLanes     : Array MulLaneData
+  brTieTw      : TrimShardWitness
+  mutTw        : TrimShardWitness
+  mutHintsBA   : ByteArray
+  tGoldMs      : Nat
+  tPrep        : Nat
 
 private structure Phase4State where
-  hModWordPost : Lean.Expr
-  hEmapPost    : Lean.Expr
-  trimPrfs     : Array Lean.Expr
-  hCoverPost   : Lean.Expr
-  cecPrfs      : Array Lean.Expr
-  tBound       : Nat
-  tCover       : Nat
-  tCec         : Nat
+  hModWordPost  : Lean.Expr
+  hEmapPost     : Lean.Expr
+  trimPrfs      : Array Lean.Expr
+  hCoverPost    : Lean.Expr
+  hGoldCutPost  : Lean.Expr
+  hImplCutPost  : Lean.Expr
+  hMulLinkPost  : Lean.Expr
+  cecPrfs       : Array Lean.Expr
+  hShellCecPost : Lean.Expr
+  arPostPrfs    : Array Lean.Expr
+  tBound        : Nat
+  tCover        : Nat
+  tMulCut       : Nat
+  tCec          : Nat
+  tAr           : Nat
 
 /-- Phase 1: Fail-closed locate + verified x86-64 SHA-256 attestation of `bio_netlist_redacted.v`.
 -/
@@ -414,7 +739,10 @@ private def phase2ElabAndAttestFrontend (st1 : Phase1State) : MetaM Phase2State 
   if !poAl.unexpectedImplPos.isEmpty || poAl.mappedGoldPoCount != 1297 ||
       poAl.bridgeFuncTieOffs.size != 135 || poAl.excludedBridgeNonFuncCount != 31 then
     throwError "BioLiveWholeBlock: PO/bridge tie-off alignment check failed"
-  let fullRMap : RMap := { rmBase with piConsts := piAl.goldPiConsts }
+  let funcTies := piAl.goldPiConsts.filter fun (k, _) => k == 1031 || k == 1032 || k == 1038
+  unless funcTies.length == 3 do
+    throwError "BioLiveWholeBlock: expected 3 DFT/BIST ties, got {funcTies.length}"
+  let fullRMap : RMap := { rmBase with piConsts := funcTies }
   unless checkBijectivePermRMap fullRMap 11849 do
     throwError "BioLiveWholeBlock: checkBijectivePermRMap(11849) failed"
   let (rmapC, bijC, rmapFwdC, rmapInvC, rmapChkC) ←
@@ -478,6 +806,52 @@ private def phase3PrepareWitnesses (st1 : Phase1State) (st2 : Phase2State) : Met
   have hSh47 : bundle.shards.size = 47 := by simpa using hSh
   let (_, emapBA) ← IO.ofExcept <| emitElabToMiterWitnessFromRemapBA
     st2.elagWire gImpl bundle.origProb gGold.I st2.piAl.implPiToGoldPi st2.fullRMap poMap gGold.A
+  -- Prepare Shard 47 (`mul_rd_ff_256`, 4 x 64 = 256 FFs): MulCut v2 + shell + 4 ARiSCA lanes
+  let mut mulGoldIdxs : Array Nat := Array.mkEmpty 256
+  for c in [0:4] do
+    let idxs ← IO.ofExcept <|
+      selectPathRangeIndices BioBdmaState.qtype ["cores", toString c, "pcpi_mul", "rd"]
+    mulGoldIdxs := mulGoldIdxs ++ idxs
+  let mulImplIdxs ← IO.ofExcept <| goldLatchesToImplLatches st2.fullRMap 11849 mulGoldIdxs
+  let (gGoldShell, gGoldLanes) ← IO.ofExcept <| buildBioGoldMulShellAndLanes gGold mulGoldIdxs
+  let (gImplShell, gImplLanes) ← IO.ofExcept <|
+    buildBioImplMulShellAndLanes st2.lowered gGold.I gGold.O
+      st2.piAl.implPiToGoldPi st2.poAl.goldPoToImplPo mulImplIdxs st2.fullRMap
+  let mul47Tw := bundle.shards[46]'(by rw [hSh47]; decide)
+  let (pG, goldCutBA, pI, implCutBA) ← IO.ofExcept <|
+    NativeWitnessEmit.buildMulCutWitnessOnSubProb gGold gImpl gGoldShell gGoldLanes
+      gImplShell gImplLanes st2.fullRMap mulImplIdxs mul47Tw.subProb
+  let (shellOrigProb, shellOutsArr, shellLatchOutIdx) ←
+    IO.ofExcept <| NativeWitnessEmit.fastBuildStepMiterProb gGoldShell gImplShell st2.fullRMap
+  let shellOutIdxs := mulImplIdxs.filterMap fun u => shellLatchOutIdx.getD u none
+  let shellTw ← IO.ofExcept <|
+    trimCecProbShard "mul_rd_256_shell" shellOrigProb shellOutsArr shellOutIdxs
+  let certDir ← resolveCertDir
+  let mut bvpBatch : Array ByteArray := Array.mkEmpty 4
+  let mut laneSlices : Array (Nat × Nat) := Array.mkEmpty 4
+  let mut mulLanes : Array MulLaneData := Array.mkEmpty 4
+  for c in [0:4] do
+    let lo := 64 * c
+    laneSlices := laneSlices.push (lo, 64)
+    let lanePoIdxs := (Array.range 64).map (· + lo)
+    let lSp ← IO.ofExcept <| slicePairCoiComb gGoldLanes gImplLanes st2.fullRMap #[] lanePoIdxs
+    if lSp.gGold.I != 66 || lSp.gImpl.I != 66 || lSp.gGold.O != 64 || lSp.gImpl.O != 64 then
+      throwError "BioLiveWholeBlock: unexpected mul lane {c} dims"
+    let some ws := encodeAigPairToBvp1 lSp.gGold lSp.gImpl
+      | throwError "BioLiveWholeBlock: encodeAigPairToBvp1 failed on mul lane {c}"
+    let bvpBA := wordsToByteArrayLE ws
+    bvpBatch := bvpBatch.push bvpBA
+    let (fwdPerm, invPerm) ← IO.ofExcept <| findMul33PiPerm lSp.gGold
+    let gGoldP := permuteAigPis invPerm lSp.gGold
+    let gImplP := permuteAigPis invPerm lSp.gImpl
+    let (gAigBA, gArtBA) ← ensureScratchSpec1Cert certDir s!"wb_gold_mul{c}_p" gGoldP
+    let (iAigBA, iArtBA) ← ensureScratchSpec1Cert certDir s!"wb_impl_mul{c}_p" gImplP
+    mulLanes := mulLanes.push
+      { gGold := lSp.gGold, gImpl := lSp.gImpl, gGoldP, gImplP, fwdPerm, invPerm
+      , gAigBA, gArtBA, iAigBA, iArtBA, bvpBA }
+  let (cutsAndSubBA, bvpLanesBA, linkWitBA) ← IO.ofExcept <|
+    NativeWitnessEmit.buildMulCutLinkWitness gGold gImpl gGoldLanes gImplLanes st2.fullRMap
+      mul47Tw shellTw pG pI goldCutBA implCutBA laneSlices bvpBatch
   let brTieProb ← IO.ofExcept <|
     buildBridgeTieOffCecProb st2.gImplRaw st2.poAl.bridgeFuncTieOffs
   let brTieOuts := brTieProb.outs.toArray
@@ -492,13 +866,16 @@ private def phase3PrepareWitnesses (st1 : Phase1State) (st2 : Phase2State) : Met
   let some mutHintsBA := findMutantCexHints mutTw.subProb
     | throwError "BioLiveWholeBlock: could not find CEX hint for mut_po_irq0"
   let tPrep := (← IO.monoMsNow) - st1.t0
-  IO.println s!"  [Phase 3] Gold W2AG (A={gGold.A}) + 47 shards + EMAP + mut OK ({tPrep} ms)"
+  IO.println <| s!"  [Phase 3] Gold W2AG (A={gGold.A}) + 47 shards + MulCut + EMAP + mut OK " ++
+    s!"({tPrep} ms)"
   return {
-    gGold, pkgBA, mwwBA, emapBA, bundle, hSh47, brTieTw, mutTw, mutHintsBA, tGoldMs, tPrep
+    gGold, pkgBA, mwwBA, emapBA, bundle, hSh47, shellTw, goldCutBA, implCutBA,
+    cutsAndSubBA, bvpLanesBA, linkWitBA, mulLanes, brTieTw, mutTw, mutHintsBA, tGoldMs, tPrep
   }
 
 /-- Phase 4: Execute verified x86-64 JIT checkers (`MWW1`, `EMAP`, `47 × trimWitnessProc`,
-`maskCoverProc`, `46 × cecProc rc=20` + `po_bridge_tieoffs_135 rc=20` + `mut_po_irq0 rc=10`). -/
+`maskCoverProc`, `2 × aigCutSubstCheckProc`, `mulCutLinkCheckProc`, `46 × non-mul + 1 × shell +
+1 × bridge tie-offs + 1 × mutant cecProc`, `8 × ariscaProc`). -/
 private def phase4RunJitChecks (st2 : Phase2State) (st3 : Phase3State) : MetaM Phase4State := do
   let tBound0 ← IO.monoMsNow
   let (mwRes, hModWordPost) ← LeanQbe.Attest.runExec
@@ -524,9 +901,22 @@ private def phase4RunJitChecks (st2 : Phase2State) (st3 : Phase3State) : MetaM P
   unless covRes.rc == 1 do
     throwError "BioLiveWholeBlock: maskCoverProc returned rc={covRes.rc} (expected 1)"
   let tCover := (← IO.monoMsNow) - tCover0
+  let tCut0 ← IO.monoMsNow
+  let cutResults ← LeanQbe.Attest.runExecBatch (mkConst ``aigCutSubstCheckProc)
+    #[#[st3.goldCutBA], #[st3.implCutBA]] {}
+  for i in [0:2] do
+    unless (cutResults[i]!).1.rc == 1 do
+      throwError "BioLiveWholeBlock: aigCutSubstCheckProc {i} rc={(cutResults[i]!).1.rc}"
+  let hGoldCutPost := (cutResults[0]!).2
+  let hImplCutPost := (cutResults[1]!).2
+  let (linkRes, hMulLinkPost) ← LeanQbe.Attest.runExec
+    (mkConst ``mulCutLinkCheckProc) #[st3.cutsAndSubBA, st3.bvpLanesBA, st3.linkWitBA] {}
+  unless linkRes.rc == 1 do
+    throwError "BioLiveWholeBlock: mulCutLinkCheckProc returned rc={linkRes.rc} (expected 1)"
+  let tMulCut := (← IO.monoMsNow) - tCut0
   let tCec0 ← IO.monoMsNow
-  let mut cecBatch : Array (Array ByteArray) := Array.mkEmpty 48
-  let mut cecWant : Array UInt64 := Array.mkEmpty 48
+  let mut cecBatch : Array (Array ByteArray) := Array.mkEmpty 49
+  let mut cecWant : Array UInt64 := Array.mkEmpty 49
   for i in [0:46] do
     if hlt : i < st3.bundle.shards.size then
       cecBatch := cecBatch.push #[(st3.bundle.shards[i]'hlt).subCec2BA, ByteArray.empty]
@@ -535,18 +925,37 @@ private def phase4RunJitChecks (st2 : Phase2State) (st3 : Phase3State) : MetaM P
   cecWant := cecWant.push 20
   cecBatch := cecBatch.push #[st3.mutTw.subCec2BA, st3.mutHintsBA]
   cecWant := cecWant.push 10
+  cecBatch := cecBatch.push #[st3.shellTw.subCec2BA, ByteArray.empty]
+  cecWant := cecWant.push 20
   let cecProcE := mkApp (mkConst ``cecProc) (mkNatLit cecWorkCapBio)
   let cecResults ← LeanQbe.Attest.runExecBatch cecProcE cecBatch {}
   let mut cecPrfs : Array Lean.Expr := Array.mkEmpty 48
-  for i in [0:48] do
+  for i in [0:49] do
     let got := (cecResults[i]!).1.rc; let want := cecWant[i]!
     unless got == want do
       throwError "BioLiveWholeBlock: cecProc item {i} returned rc={got} (expected {want})"
-    cecPrfs := cecPrfs.push (cecResults[i]!).2
+    if i < 48 then cecPrfs := cecPrfs.push (cecResults[i]!).2
+  let hShellCecPost := (cecResults[48]!).2
   let tCec := (← IO.monoMsNow) - tCec0
-  IO.println s!"  [Phase 4] JIT checks OK: bound={tBound}ms cover={tCover}ms cec={tCec}ms"
+  let tAr0 ← IO.monoMsNow
+  let mut arBatch : Array (Array ByteArray) := Array.mkEmpty 8
+  for lane in st3.mulLanes do
+    arBatch := arBatch.push #[lane.gAigBA, lane.gArtBA]
+    arBatch := arBatch.push #[lane.iAigBA, lane.iArtBA]
+  let arProcE := mkApp (mkConst ``ariscaProc) (mkNatLit ariscaWorkCapBio)
+  let arResults ← LeanQbe.Attest.runExecBatch arProcE arBatch {}
+  let mut arPostPrfs : Array Lean.Expr := Array.mkEmpty 8
+  for i in [0:8] do
+    let got := (arResults[i]!).1.rc
+    unless got == 20 do
+      throwError "BioLiveWholeBlock: ariscaProc item {i} returned rc={got} (expected 20)"
+    arPostPrfs := arPostPrfs.push (arResults[i]!).2
+  let tAr := (← IO.monoMsNow) - tAr0
+  IO.println <| s!"  [Phase 4] JIT checks OK: bound={tBound}ms cover={tCover}ms " ++
+    s!"mulCut={tMulCut}ms cec={tCec}ms arisca={tAr}ms"
   return {
-    hModWordPost, hEmapPost, trimPrfs, hCoverPost, cecPrfs, tBound, tCover, tCec
+    hModWordPost, hEmapPost, trimPrfs, hCoverPost, hGoldCutPost, hImplCutPost, hMulLinkPost,
+    cecPrfs, hShellCecPost, arPostPrfs, tBound, tCover, tMulCut, tCec, tAr
   }
 
 /-! ## 3. Phase 5: Symbolic `SizedBytes` Slice Assembly & Ground Theorem Declaration -/
@@ -1021,9 +1430,148 @@ private def buildBioBoundaryProofs (ns : Name) (st2 : Phase2State) (st3 : Phase3
   return { hWordHdr, hEmapDims, hOrigAVal, hMwwInPi, hMwwInSt, hEmapPiBnd, hEmapFlop
          , hRmapAgree, hPoIdxEq }
 
-/-- Phase 5: Assemble `SizedBytes` boundary proofs and declare
-`Live.bio_silicon_verified_of_mulCut`, `Live.po_bridge_tieoffs_135_unsat_post`, and
-`Live.mut_po_irq0_sat_post`. -/
+/-- Assemble the `LiveMulCutSbBundle` for Shard 47 (`mul_rd_ff_256`, `4 × 64 = 256` FFs) via
+verified x86-64 `aigCutSubstCheckProc` × `2` + `mulCutLinkCheckProc` `MCL1` + shell `cecProc` +
+`ariscaProc` (`spec = 1`) × `8` + `BioZeroGapCore.bvp1_unsat_of_ariscaSpec1_fast`. -/
+private def buildBioMulCutBundle (ns : Name) (st3 : Phase3State) (st4 : Phase4State)
+    (mulTriple mulSubSb : Lean.Expr) : MetaM Lean.Expr := do
+  let sbTy := mkConst ``SizedBytes
+  let natTy := mkConst ``Nat
+  let boolTy := mkConst ``Bool
+  let u32Ty := mkConst ``UInt32
+  let optSbTy := mkApp (mkConst ``Option [.zero]) sbTy
+  let p32 := mkNatLit (2 ^ 32)
+  let mkLenLt (sbE : Lean.Expr) : MetaM Lean.Expr := do
+    mkDecideProof (← mkLt (mkApp (mkConst ``SizedBytes.len) sbE) p32)
+  let (gCutSbs, oG) ← destructNativePost st4.hGoldCutPost 1
+  let (iCutSbs, oI) ← destructNativePost st4.hImplCutPost 1
+  let (lnkSbs, oL) ← destructNativePost st4.hMulLinkPost 3
+  let (shSbs, oShell) ← destructNativePost st4.hShellCecPost 2
+  let goldCutSb := gCutSbs[0]!; let implCutSb := iCutSbs[0]!
+  let cutsAndSubSb := lnkSbs[0]!; let bvpLanesSb := lnkSbs[1]!; let linkWitSb := lnkSbs[2]!
+  let shellSb := shSbs[0]!; let shellHintsSb := shSbs[1]!
+  let oneU32 ← mkNumeral u32Ty 1
+  let mut bvpSbs : Array Lean.Expr := Array.mkEmpty 4
+  let mut laneUnsatPrfs : Array Lean.Expr := Array.mkEmpty 4
+  for c in [0:4] do
+    let some lane := st3.mulLanes[c]? | throwError "BioLiveWholeBlock: missing mulLane {c}"
+    let gGoldNm := ns ++ Name.mkSimple s!"_mulGoldCone_{c}"
+    let gImplNm := ns ++ Name.mkSimple s!"_mulImplCone_{c}"
+    let gGoldPNm := ns ++ Name.mkSimple s!"_mulGoldPerm_{c}"
+    let gImplPNm := ns ++ Name.mkSimple s!"_mulImplPerm_{c}"
+    let fwdNm := ns ++ Name.mkSimple s!"_mulFwdPerm_{c}"
+    let invNm := ns ++ Name.mkSimple s!"_mulInvPerm_{c}"
+    let natArrTy := mkApp (mkConst ``Array [.zero]) natTy
+    addDecl <| .defnDecl
+      { name := gGoldNm, levelParams := [], type := mkConst ``AigerSeq
+      , value := ← mkCombAigerSeqExpr lane.gGold, hints := .regular 0, safety := .safe }
+    addDecl <| .defnDecl
+      { name := gImplNm, levelParams := [], type := mkConst ``AigerSeq
+      , value := ← mkCombAigerSeqExpr lane.gImpl, hints := .regular 0, safety := .safe }
+    addDecl <| .defnDecl
+      { name := gGoldPNm, levelParams := [], type := mkConst ``AigerSeq
+      , value := ← mkCombAigerSeqExpr lane.gGoldP, hints := .regular 0, safety := .safe }
+    addDecl <| .defnDecl
+      { name := gImplPNm, levelParams := [], type := mkConst ``AigerSeq
+      , value := ← mkCombAigerSeqExpr lane.gImplP, hints := .regular 0, safety := .safe }
+    addDecl <| .defnDecl
+      { name := fwdNm, levelParams := [], type := natArrTy
+      , value := mkNatArrExpr lane.fwdPerm, hints := .regular 0, safety := .safe }
+    addDecl <| .defnDecl
+      { name := invNm, levelParams := [], type := natArrTy
+      , value := mkNatArrExpr lane.invPerm, hints := .regular 0, safety := .safe }
+    let gGoldC := mkConst gGoldNm; let gImplC := mkConst gImplNm
+    let gGoldPC := mkConst gGoldPNm; let gImplPC := mkConst gImplPNm
+    let fwdC := mkConst fwdNm; let invC := mkConst invNm
+    let hPostG := st4.arPostPrfs[2 * c]!
+    let hPostI := st4.arPostPrfs[2 * c + 1]!
+    let (arGSbs, oArG) ← destructNativePost hPostG 2
+    let (arISbs, oArI) ← destructNativePost hPostI 2
+    let aigSbG := arGSbs[0]!; let artSbG := arGSbs[1]!
+    let aigSbI := arISbs[0]!; let artSbI := arISbs[1]!
+    let bvpSb := mkSbLit lane.bvpBA
+    bvpSbs := bvpSbs.push bvpSb
+    let hWfG := mkDefEqRefl boolTy (mkApp (mkConst ``checkCombAigerWf) gGoldC) (mkConst ``Bool.true)
+    let hWfI := mkDefEqRefl boolTy (mkApp (mkConst ``checkCombAigerWf) gImplC) (mkConst ``Bool.true)
+    let hWfGp := mkDefEqRefl boolTy
+      (mkApp (mkConst ``checkCombAigerWf) gGoldPC) (mkConst ``Bool.true)
+    let hWfIp := mkDefEqRefl boolTy
+      (mkApp (mkConst ``checkCombAigerWf) gImplPC) (mkConst ``Bool.true)
+    let hEqGp := mkDefEqRefl boolTy
+      (mkApp3 (mkConst ``checkPermuteAigPis) invC gGoldC gGoldPC) (mkConst ``Bool.true)
+    let hEqIp := mkDefEqRefl boolTy
+      (mkApp3 (mkConst ``checkPermuteAigPis) invC gImplC gImplPC) (mkConst ``Bool.true)
+    let hPermChk := mkDefEqRefl boolTy
+      (mkApp3 (mkConst ``checkPiPermInv) (mkApp (mkConst ``AigerSeq.I) gGoldC) fwdC invC)
+      (mkConst ``Bool.true)
+    let hIEq := mkDefEqRefl natTy
+      (mkApp (mkConst ``AigerSeq.I) gGoldC) (mkApp (mkConst ``AigerSeq.I) gImplC)
+    let hOEq := mkDefEqRefl natTy
+      (mkApp (mkConst ``AigerSeq.O) gGoldC) (mkApp (mkConst ``AigerSeq.O) gImplC)
+    let hOLt ← mkDecideProof (← mkLt (mkApp (mkConst ``AigerSeq.O) gGoldC) p32)
+    let hEncG := mkDefEqRefl sbTy (mkApp (mkConst ``encodeAigerSeqSizedFast) gGoldPC) aigSbG
+    let hEncI := mkDefEqRefl sbTy (mkApp (mkConst ``encodeAigerSeqSizedFast) gImplPC) aigSbI
+    let hEncBvp := mkDefEqRefl optSbTy
+      (mkApp2 (mkConst ``encodeAigPairToBvp1SbFast) gGoldC gImplC)
+      (mkApp2 (mkConst ``Option.some [.zero]) sbTy bvpSb)
+    let hArtLenG ← mkDecideProof (← mkLe (mkNatLit 12) (mkApp (mkConst ``SizedBytes.len) artSbG))
+    let hArtLenI ← mkDecideProof (← mkLe (mkNatLit 12) (mkApp (mkConst ``SizedBytes.len) artSbI))
+    let hSpecG := mkDefEqRefl u32Ty (mkApp2 (mkConst ``sbWord32) artSbG (mkNatLit 2)) oneU32
+    let hSpecI := mkDefEqRefl u32Ty (mkApp2 (mkConst ``sbWord32) artSbI (mkNatLit 2)) oneU32
+    let lanePrf ← addCheckedThm ns s!"mulLaneUnsat_{c}" <|
+      mkAppN (mkConst ``bvp1_unsat_of_ariscaSpec1_perm_fast)
+        #[ mkNatLit ariscaWorkCapBio, mkNatLit ariscaWorkCapBio
+         , gGoldC, gImplC, gGoldPC, gImplPC, fwdC, invC
+         , aigSbG, artSbG, aigSbI, artSbI, bvpSb, oArG, oArI
+         , hWfG, hWfI, hWfGp, hWfIp, hEqGp, hEqIp, hPermChk
+         , hIEq, hOEq, hOLt
+         , mkBltLen aigSbG, mkBltLen aigSbI, mkBltLen bvpSb
+         , hEncG, hEncI, hEncBvp, hArtLenG, hArtLenI, hSpecG, hSpecI, hPostG, hPostI ]
+    laneUnsatPrfs := laneUnsatPrfs.push lanePrf
+  let (arListE, hAriscaAll) ← buildListForallGen sbTy bvpSbs laneUnsatPrfs fun sbF => do
+    withLocalDeclD `prog (mkConst ``BVProgInit.BVLogicalExpr) fun pF => do
+      let parseTy ← mkEq
+        (mkApp (mkConst ``BVProgInit.parse) (mkApp (mkConst ``SizedBytes.toList) sbF))
+        (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``BVProgInit.BVLogicalExpr) pF)
+      mkForallFVars #[pF] (mkForall `hP .default parseTy
+        (mkApp (mkConst ``BVProgInit.BVLogicalExpr.Unsat) pF))
+  let hAriscaAll ← addCheckedThm ns "mulAriscaAll" hAriscaAll
+  let arVLPrfs ← bvpSbs.mapM fun sbE => do
+    mkAppM ``And.intro #[mkSbValidProof sbE, ← mkLenLt sbE]
+  let (_, hArVLAll) ← buildListForallGen sbTy bvpSbs arVLPrfs fun sbF => do
+    mkAppM ``And #[mkApp (mkConst ``SizedBytes.Valid) sbF,
+      ← mkLt (mkApp (mkConst ``SizedBytes.len) sbF) p32]
+  let hBufLens ← addCheckedThm ns "mulBufLens" <| ← mkAppM ``And.intro #[← mkLenLt mulSubSb,
+    ← mkAppM ``And.intro #[← mkLenLt shellSb,
+      ← mkAppM ``And.intro #[← mkLenLt goldCutSb,
+        ← mkAppM ``And.intro #[← mkLenLt implCutSb, hArVLAll]]]]
+  let hCutsValid ← addCheckedThm ns "mulCutsValid" <| ← mkAppM ``And.intro
+    #[mkSbValidProof mulSubSb,
+      ← mkAppM ``And.intro #[mkSbValidProof shellSb,
+        ← mkAppM ``And.intro #[mkSbValidProof goldCutSb, mkSbValidProof implCutSb]]]
+  let cutsListE := [mulSubSb, shellSb, goldCutSb, implCutSb].foldr
+    (fun e acc => mkApp3 (mkConst ``List.cons [.zero]) sbTy e acc)
+    (mkApp (mkConst ``List.nil [.zero]) sbTy)
+  let hCutsFrame ← addCheckedThm ns "mulCutsFrame" <|
+    mkSbConcatListEq (mkApp (mkConst ``frameSbList) cutsListE) cutsAndSubSb
+  let hLanesFrame ← addCheckedThm ns "mulLanesFrame" <|
+    mkSbConcatListEq (mkApp (mkConst ``frameSbList) arListE) bvpLanesSb
+  let hShellEquiv ← addCheckedThm ns "mulShellEquiv" <|
+    mkAppN (mkConst ``miterEquiv_of_cecRunExecPost)
+      #[mkNatLit cecWorkCapBio, shellSb, shellHintsSb, oShell, st4.hShellCecPost]
+  let bundleVal := mkAppN (mkConst ``LiveMulCutSbBundle.mk)
+    #[ mulTriple, goldCutSb, implCutSb, shellSb, cutsAndSubSb, bvpLanesSb, linkWitSb, arListE
+     , oG, oI, oL, hBufLens, hCutsValid, hCutsFrame, hLanesFrame
+     , st4.hGoldCutPost, st4.hImplCutPost, st4.hMulLinkPost, hShellEquiv, hAriscaAll ]
+  let bNm := ns ++ `_mulRd256_bundle
+  addDecl <| .defnDecl
+    { name := bNm, levelParams := [], type := mkConst ``LiveMulCutSbBundle
+    , value := bundleVal, hints := .abbrev, safety := .safe }
+  return mkConst bNm
+
+/-- Phase 5: Assemble `SizedBytes` boundary + Shard 47 `LiveMulCutSbBundle` proofs and declare
+unconditional `Live.bio_silicon_verified`, explicit `Live.bio_silicon_inherits_top_props`,
+standalone `Live.po_bridge_tieoffs_135_unsat_post`, and `Live.mut_po_irq0_sat_post`. -/
 private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
     (st3 : Phase3State) (st4 : Phase4State) : MetaM Unit := do
   let natTy := mkConst ``Nat
@@ -1053,6 +1601,7 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
   let elabC := elabSbs[0]!; let emapC := emapSbs[2]!
   let nlC := vspSbs[0]!; let vspC := vspSbs[2]!
   let nlSbC := mkConst (liveNs ++ `bioNetlist_bytes)
+  let elabSbC := mkConst (liveNs ++ `elabAigWire_bytes)
   let hNlEq := mkDefEqRefl (mkConst ``SizedBytes) nlSbC nlC
   let hBioShaRawC := mkConst (liveNs ++ `bioNetlist_sha256_verified)
   let shaLam := mkLambda `s .default (mkConst ``SizedBytes)
@@ -1067,80 +1616,130 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
   IO.println "  [Phase 5b] shard proofs (47 trims + 46 CEC + cover) OK"
   let bp ← buildBioBoundaryProofs liveNs st2 st3 invMaskC origC wordWitC emapC sp
   IO.println "  [Phase 5c] boundary slice proofs (MWW1 + EMAP) OK"
+  let mulBundleC ← buildBioMulCutBundle liveNs st3 st4 sp.mulTriple sp.mulSubSb
+  IO.println "  [Phase 5d] Shard 47 MulCut + MCL1 + shell + 4x ARiSCA kernel proofs OK"
   let emapBytesNm := liveNs ++ `emap_bytes
   let vspBytesNm := liveNs ++ `vsp_bytes
-  let mulRdBytesNm := liveNs ++ `mulRd256_cec2_bytes
   addDecl <| .defnDecl
     { name := emapBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := emapC
     , hints := .regular 0, safety := .safe }
   addDecl <| .defnDecl
     { name := vspBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := vspC
     , hints := .regular 0, safety := .safe }
+  let cutListE := mkApp3 (mkConst ``List.cons [.zero]) (mkConst ``LiveMulCutSbBundle)
+    mulBundleC (mkApp (mkConst ``List.nil [.zero]) (mkConst ``LiveMulCutSbBundle))
+  let exVal := mkAppN (mkConst ``bio_zero_gap_live)
+    #[ mkNatLit maskCoverCapBio, st2.rmapC, invBitC, st2.bijC
+     , nlC, elabC, pkgC, origC, emapC, vspC, wordWitC, coverSb
+     , hPkgEq
+     , sp.origHdr20Sb, sp.origBodySb
+     , mkNatLit st3.bundle.nOrigOuts, mkNatLit st3.bundle.totalCoverEntries
+     , sp.nonMulListE, cutListE
+     , oW, oE, oM, oV, oCov
+     , sp.hOrigHdrV, sp.hOrigBodyV, sp.hOrigSplit, sp.hOrigHdrLen, sp.hOrigOutEq
+     , sp.hOutValid, sp.hAlign, sp.hOrigIdxLen, sp.hTrimAll, sp.hEntEq, sp.hCovSplit
+     , st4.hCoverPost, sp.hNonMulAll
+     , st4.hModWordPost, bp.hWordHdr, st2.hElabPost, st4.hEmapPost, st2.hVspPost, hBioShaC
+     , bp.hEmapDims, bp.hOrigAVal, bp.hMwwInPi, bp.hMwwInSt, bp.hEmapPiBnd, bp.hEmapFlop
+     , bp.hRmapAgree, bp.hPoIdxEq ]
+  let exNm := liveNs ++ `zeroGap_exists
+  let exTy ← withLocalDeclD `w (mkConst ``ElabAigWire) fun wF =>
+    withLocalDeclD `emap (mkConst ``ElabToMiterMap) fun eF => do
+      let flEq ← mkEq (mkApp (mkConst ``ElabAigWire.nFlop) wF) stateSzE
+      withLocalDeclD `hFlopSz flEq fun hFlF => do
+        let p1 ← mkEq (mkApp (mkConst ``parseElabAigWire)
+            (mkApp (mkConst ``SizedBytes.toList) elabSbC))
+          (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``ElabAigWire) wF)
+        let p2 ← mkEq (mkApp (mkConst ``parseElabToMiterMap)
+            (mkApp (mkConst ``SizedBytes.toList) (mkConst emapBytesNm)))
+          (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``ElabToMiterMap) eF)
+        let encPi := mkApp3 (mkConst ``encodePhysPiOfEmap)
+          (mkConst ``BioBdmaSiliconWrapIn.qtype)
+          (mkApp (mkConst ``ElabToMiterMap.piMap) eF)
+          (mkApp (mkConst ``ElabAigWire.nPi) wF)
+        let cert := mkAppN (mkConst ``BioZeroGapCert)
+          #[ mkApp (mkConst ``SizedBytes.toList) nlSbC
+           , mkApp (mkConst ``SizedBytes.toList) (mkConst vspBytesNm)
+           , wF, mkApp (mkConst ``ElabToMiterMap.poMap) eF
+           , hFlF, encPi, st2.rmapC, invBitC ]
+        let inner ← mkAppM ``And #[p1, ← mkAppM ``And #[p2, cert]]
+        let ex3 ← mkAppM ``Exists #[← mkLambdaFVars #[hFlF] inner]
+        let ex2 ← mkAppM ``Exists #[← mkLambdaFVars #[eF] ex3]
+        mkAppM ``Exists #[← mkLambdaFVars #[wF] ex2]
+  addDecl <| .thmDecl { name := exNm, levelParams := [], type := exTy, value := exVal }
+  let exC := mkConst exNm
+  let wNm := liveNs ++ `siliconWire
   addDecl <| .defnDecl
-    { name := mulRdBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := sp.mulSubSb
-    , hints := .regular 0, safety := .safe }
-  let mulCutHypTy ← withLocalDeclD `subProb (mkConst ``CecProb) fun pF => do
-    let parseTy ← mkEq
-      (mkApp (mkConst ``parseCecProb) (mkApp (mkConst ``SizedBytes.toList) (mkConst mulRdBytesNm)))
-      (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``CecProb) pF)
-    mkForallFVars #[pF] (mkForall `hSub .default parseTy
-      (mkApp (mkConst ``MiterEquiv) (mkApp (mkConst ``CecProb.toMiter) pF)))
-  let mainVal ← withLocalDeclD `hMulCut mulCutHypTy fun hMulF => do
-    let body := mkAppN (mkConst ``bio_zero_gap_live_of_mulCut)
-      #[ mkNatLit maskCoverCapBio, st2.rmapC, invBitC, st2.bijC
-       , nlC, elabC, pkgC, origC, emapC, vspC, wordWitC, coverSb
-       , hPkgEq
-       , sp.origHdr20Sb, sp.origBodySb
-       , mkNatLit st3.bundle.nOrigOuts, mkNatLit st3.bundle.totalCoverEntries
-       , sp.nonMulListE, sp.mulTriple
-       , oW, oE, oM, oV, oCov
-       , sp.hOrigHdrV, sp.hOrigBodyV, sp.hOrigSplit, sp.hOrigHdrLen, sp.hOrigOutEq
-       , sp.hOutValid, sp.hAlign, sp.hOrigIdxLen, sp.hTrimAll, sp.hEntEq, sp.hCovSplit
-       , st4.hCoverPost, sp.hNonMulAll
-       , st4.hModWordPost, bp.hWordHdr, st2.hElabPost, st4.hEmapPost, st2.hVspPost, hBioShaC
-       , bp.hEmapDims, bp.hOrigAVal, bp.hMwwInPi, bp.hMwwInSt, bp.hEmapPiBnd, bp.hEmapFlop
-       , bp.hRmapAgree, bp.hPoIdxEq, hMulF ]
-    mkLambdaFVars #[hMulF] body
-  let mainTy ← withLocalDeclD `hMulCut mulCutHypTy fun _ => do
-    let conc ← withLocalDeclD `w (mkConst ``ElabAigWire) fun wF =>
-      withLocalDeclD `emap (mkConst ``ElabToMiterMap) fun eF => do
-        let flEq ← mkEq (mkApp (mkConst ``ElabAigWire.nFlop) wF) stateSzE
-        withLocalDeclD `hFlopSz flEq fun hFlF => do
-          let p1 ← mkEq (mkApp (mkConst ``parseElabAigWire)
-              (mkApp (mkConst ``SizedBytes.toList) (mkConst (liveNs ++ `elabAigWire_bytes))))
-            (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``ElabAigWire) wF)
-          let p2 ← mkEq (mkApp (mkConst ``parseElabToMiterMap)
-              (mkApp (mkConst ``SizedBytes.toList) (mkConst emapBytesNm)))
-            (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``ElabToMiterMap) eF)
-          let encPi := mkApp3 (mkConst ``encodePhysPiOfEmap)
-            (mkConst ``BioBdmaSiliconWrapIn.qtype)
-            (mkApp (mkConst ``ElabToMiterMap.piMap) eF)
-            (mkApp (mkConst ``ElabAigWire.nPi) wF)
-          let cert := mkAppN (mkConst ``BioZeroGapCert)
-            #[ mkApp (mkConst ``SizedBytes.toList) nlSbC
-             , mkApp (mkConst ``SizedBytes.toList) (mkConst vspBytesNm)
-             , wF, mkApp (mkConst ``ElabToMiterMap.poMap) eF
-             , hFlF, encPi, st2.rmapC, invBitC ]
-          let inner ← mkAppM ``And #[p1, ← mkAppM ``And #[p2, cert]]
-          let ex3 ← mkAppM ``Exists #[← mkLambdaFVars #[hFlF] inner]
-          let ex2 ← mkAppM ``Exists #[← mkLambdaFVars #[eF] ex3]
-          mkAppM ``Exists #[← mkLambdaFVars #[wF] ex2]
-    pure <| mkForall `hMulCut .default mulCutHypTy conc
+    { name := wNm, levelParams := [], type := mkConst ``ElabAigWire
+    , value := ← mkAppM ``Classical.choose #[exC], hints := .regular 0, safety := .safe }
+  let exS1 ← mkAppM ``Classical.choose_spec #[exC]
+  let emapNm := liveNs ++ `siliconEmap
+  addDecl <| .defnDecl
+    { name := emapNm, levelParams := [], type := mkConst ``ElabToMiterMap
+    , value := ← mkAppM ``Classical.choose #[exS1], hints := .regular 0, safety := .safe }
+  let exS2 ← mkAppM ``Classical.choose_spec #[exS1]
+  let hFlopNm := liveNs ++ `siliconWire_nFlop
+  let hFlopTy ← mkEq (mkApp (mkConst ``ElabAigWire.nFlop) (mkConst wNm)) stateSzE
   addDecl <| .thmDecl
-    { name := liveNs ++ `bio_silicon_verified_of_mulCut, levelParams := []
-    , type := mainTy, value := mainVal }
-  let topVal ← withLocalDeclD `hMulCut mulCutHypTy fun hMulF => do
-    let ex := mkApp (mkConst (liveNs ++ `bio_silicon_verified_of_mulCut)) hMulF
-    let exS1 ← mkAppM ``Classical.choose_spec #[ex]
-    let exS2 ← mkAppM ``Classical.choose_spec #[exS1]
-    let exS3 ← mkAppM ``Classical.choose_spec #[exS2]
-    let certPrf ← mkAppM ``And.right #[← mkAppM ``And.right #[exS3]]
-    let hStepPrf ← mkAppM ``bioSiliconStep_of_cert #[certPrf]
-    let topPrf ← mkAppM ``siliconStep_inherits_top_props #[st2.bijC, hStepPrf]
-    mkLambdaFVars #[hMulF] topPrf
+    { name := hFlopNm, levelParams := [], type := hFlopTy
+    , value := ← mkAppM ``Classical.choose #[exS2] }
+  let exS3 ← mkAppM ``Classical.choose_spec #[exS2]
+  let wParseTy ← mkEq (mkApp (mkConst ``parseElabAigWire)
+      (mkApp (mkConst ``SizedBytes.toList) elabSbC))
+    (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``ElabAigWire) (mkConst wNm))
   addDecl <| .thmDecl
-    { name := liveNs ++ `bio_silicon_inherits_top_props_of_mulCut, levelParams := []
-    , type := ← inferType topVal, value := topVal }
+    { name := liveNs ++ `siliconWire_parse, levelParams := [], type := wParseTy
+    , value := ← mkAppM ``And.left #[exS3] }
+  let eParseTy ← mkEq (mkApp (mkConst ``parseElabToMiterMap)
+      (mkApp (mkConst ``SizedBytes.toList) (mkConst emapBytesNm)))
+    (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``ElabToMiterMap) (mkConst emapNm))
+  addDecl <| .thmDecl
+    { name := liveNs ++ `siliconEmap_parse, levelParams := [], type := eParseTy
+    , value := ← mkAppM ``And.left #[← mkAppM ``And.right #[exS3]] }
+  let encNm := liveNs ++ `siliconEncodePhysPi
+  let encVal := mkApp3 (mkConst ``encodePhysPiOfEmap)
+    (mkConst ``BioBdmaSiliconWrapIn.qtype)
+    (mkApp (mkConst ``ElabToMiterMap.piMap) (mkConst emapNm))
+    (mkApp (mkConst ``ElabAigWire.nPi) (mkConst wNm))
+  addDecl <| .defnDecl
+    { name := encNm, levelParams := [], type := ← inferType encVal
+    , value := encVal, hints := .abbrev, safety := .safe }
+  let stepNm := liveNs ++ `siliconStep
+  let stepVal := mkAppN (mkConst ``siliconStepOfElabWire)
+    #[ mkConst ``BioBdmaSiliconWrapIn.qtype, mkConst ``BioBdmaState.qtype, mkNatLit 1297
+     , mkConst wNm, mkApp (mkConst ``ElabToMiterMap.poMap) (mkConst emapNm)
+     , mkConst hFlopNm, mkConst encNm ]
+  addDecl <| .defnDecl
+    { name := stepNm, levelParams := [], type := ← inferType stepVal
+    , value := stepVal, hints := .abbrev, safety := .safe }
+  let certNm := liveNs ++ `bio_silicon_verified
+  let certTy := mkAppN (mkConst ``BioZeroGapCert)
+    #[ mkApp (mkConst ``SizedBytes.toList) nlSbC
+     , mkApp (mkConst ``SizedBytes.toList) (mkConst vspBytesNm)
+     , mkConst wNm, mkApp (mkConst ``ElabToMiterMap.poMap) (mkConst emapNm)
+     , mkConst hFlopNm, mkConst encNm, st2.rmapC, invBitC ]
+  let certVal ← mkAppM ``And.right #[← mkAppM ``And.right #[exS3]]
+  addDecl <| .thmDecl { name := certNm, levelParams := [], type := certTy, value := certVal }
+  let allTopNm := liveNs ++ `bio_silicon_inherits_all_top_props
+  let allTopTy := mkApp5 (mkConst ``BioSiliconAllTopProps)
+    (mkConst ``BioFunctionalPins) (mkConst stepNm) st2.rmapC st2.bijC invBitC
+  let allTopVal := mkAppN (mkConst ``bioZeroGapCert_inherits_all_top_props)
+    #[ mkApp (mkConst ``SizedBytes.toList) nlSbC
+     , mkApp (mkConst ``SizedBytes.toList) (mkConst vspBytesNm)
+     , mkConst wNm, mkApp (mkConst ``ElabToMiterMap.poMap) (mkConst emapNm)
+     , mkConst hFlopNm, mkConst encNm, st2.rmapC, invBitC
+     , st2.bijC, mkConst certNm ]
+  addDecl <| .thmDecl { name := allTopNm, levelParams := [], type := allTopTy, value := allTopVal }
+  let topNm := liveNs ++ `bio_silicon_inherits_top_props
+  let topTy := mkApp4 (mkConst ``BioSiliconTopProps)
+    (mkConst stepNm) st2.rmapC invBitC st2.bijC
+  let topVal := mkAppN (mkConst ``bioZeroGapCert_inherits_top_props)
+    #[ mkApp (mkConst ``SizedBytes.toList) nlSbC
+     , mkApp (mkConst ``SizedBytes.toList) (mkConst vspBytesNm)
+     , mkConst wNm, mkApp (mkConst ``ElabToMiterMap.poMap) (mkConst emapNm)
+     , mkConst hFlopNm, mkConst encNm, st2.rmapC, invBitC
+     , st2.bijC, mkConst certNm ]
+  addDecl <| .thmDecl { name := topNm, levelParams := [], type := topTy, value := topVal }
   let hBrTie := st4.cecPrfs[46]!
   addDecl <| .thmDecl
     { name := liveNs ++ `po_bridge_tieoffs_135_unsat_post, levelParams := []
@@ -1150,15 +1749,15 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
     { name := liveNs ++ `mut_po_irq0_sat_post, levelParams := []
     , type := ← inferType hMut, value := hMut }
   let imgs ← LeanQbe.Attest.loadedImages; let fms ← LeanQbe.Attest.loadedFlatModules
-  IO.println <| s!"BioLiveWholeBlock ZERO-GAP OK: 11,849/11,849 FF + 1,297 POs " ++
-    s!"(46/47 shards = 12,890/13,146 outs + 135 bridge tie-offs rc=20 + mut_po_irq0 rc=10; " ++
-    s!"only mul_rd_ff_256 hypothesis open), imgs={imgs}, flat={fms}, sha={st1.tSha}ms, " ++
-    s!"gold={st3.tGoldMs}ms, elabVsp={st2.tElabAig}ms, prep={st3.tPrep}ms, " ++
-    s!"bound={st4.tBound}ms, cover={st4.tCover}ms, cec={st4.tCec}ms"
+  IO.println <| s!"BioLiveWholeBlock WHOLE-BLOCK OK: 11,849/11,849 FF + 1,297 POs " ++
+    s!"(47/47 shards = 13,146/13,146 outs + standalone 135 bridge tie-offs rc=20 + " ++
+    s!"mut_po_irq0 rc=10), imgs={imgs}, flat={fms}, sha={st1.tSha}ms, gold={st3.tGoldMs}ms, " ++
+    s!"elabVsp={st2.tElabAig}ms, prep={st3.tPrep}ms, bound={st4.tBound}ms, " ++
+    s!"cover={st4.tCover}ms, mulCut={st4.tMulCut}ms, cec={st4.tCec}ms, arisca={st4.tAr}ms"
 
 end
 
-/-! ## 4. Live Zero-Gap Ground Attestation & Strict Axiom Audit -/
+/-! ## 4. Live Ground Attestation & Strict Axiom Audit -/
 
 public section
 set_option maxHeartbeats 8000000 in
@@ -1173,29 +1772,32 @@ end
 #print axioms Live.bijective_rmap_11849
 #print axioms Live.bioNetlist_sha256_verified
 #print axioms Live.elab_aig_11849_verified
-#print axioms Live.bio_silicon_verified_of_mulCut
-#print axioms Live.bio_silicon_inherits_top_props_of_mulCut
+#print axioms Live.bio_silicon_verified
+#print axioms Live.bio_silicon_inherits_all_top_props
+#print axioms Live.bio_silicon_inherits_top_props
 #print axioms Live.po_bridge_tieoffs_135_unsat_post
 #print axioms Live.mut_po_irq0_sat_post
 
 run_meta do
   let imgs ← LeanQbe.Attest.loadedImages; let fms ← LeanQbe.Attest.loadedFlatModules
-  unless imgs == 6 || (imgs == 0 && fms == 6) do
-    let msg := s!"BioLiveWholeBlock: expected 6 loaded images " ++
-      s!"(sha256+vsp+elabAig+wordAig+shardCover+cec), got ({imgs},{fms})"
+  unless imgs == 8 || (imgs == 0 && fms == 8) do
+    let msg := s!"BioLiveWholeBlock: expected 8 loaded images " ++
+      s!"(sha256+vsp+elabAig+wordAig+shardCover+mulCut+cec+arisca), got ({imgs},{fms})"
     throwError "{msg}"
   let bijAxs ← collectAxioms ``Live.bijective_rmap_11849
   for ax in bijAxs do
     unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
       throwError "BioLiveWholeBlock: Live.bijective_rmap_11849 has non-std3 axiom {ax}"
   auditStd3PlusNativeObs
-    [``Live.bio_silicon_verified_of_mulCut, ``Live.bio_silicon_inherits_top_props_of_mulCut] 99
+    [ ``Live.bio_silicon_verified
+    , ``Live.bio_silicon_inherits_all_top_props
+    , ``Live.bio_silicon_inherits_top_props ] 111
   auditStd3PlusNativeObs
     [ ``Live.bioNetlist_sha256_verified
     , ``Live.elab_aig_11849_verified
     , ``Live.po_bridge_tieoffs_135_unsat_post
     , ``Live.mut_po_irq0_sat_post ] 1
-  IO.println <| s!"BioLiveWholeBlock ZERO-GAP AXIOM AUDIT OK: imgs={imgs}, flat={fms}, " ++
-    "kernel_bijective_rmap=std3, 99_obs_ground_thm, std3_plus_obs=true"
+  IO.println <| s!"BioLiveWholeBlock AXIOM AUDIT OK: imgs={imgs}, flat={fms}, " ++
+    "kernel_bijective_rmap=std3, 111_obs_47_of_47_ground_thm, std3_plus_obs=true"
 
 end Bao1xBioNetlist.BioLiveWholeBlock
