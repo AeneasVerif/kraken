@@ -47,6 +47,17 @@ partial_fixpoint
 private def paramUnit (_retOne : Bool) : QbeUnit :=
   LeanQbe.T.Examples.Native.Collatz.collatzUnit
 
+-- R157-TCB-P0-1 positive structural & well-founded recursive controls.
+private def legitStructRec : Nat → Nat
+  | 0 => 0
+  | n + 1 => legitStructRec n + 1
+private theorem legitStructRec_two : legitStructRec 2 = 2 := rfl
+
+private def legitWfRec (n : Nat) : Nat :=
+  if _ : n = 0 then 0 else legitWfRec (n / 2) + 1
+termination_by n
+private theorem legitWfRec_zero : legitWfRec 0 = 0 := by unfold legitWfRec; rfl
+
 -- S6-01 regression: pinned `exported` resists hostile `[BEq String]` typeclass hijack
 section HijackBEq
 local instance (priority := high) : BEq String := ⟨fun _ _ => true⟩
@@ -81,6 +92,11 @@ error: std3 guard failed for declaration `dbgTrace` (2 violation(s)):
 -/
 #guard_msgs in
 #assert_std3 dbgTrace
+
+#assert_std3 legitStructRec
+#assert_std3 legitStructRec_two
+#assert_std3 legitWfRec
+#assert_std3 legitWfRec_zero
 
 private theorem tactic_rejects_exploits : True := by
   fail_if_success assert_std3 IO.println
@@ -973,6 +989,122 @@ private def runLocalCachePoisonGuardTests : MetaM Unit := do
     IO.FS.writeFile f src
     runLeanSub tmpDir f
 
+/-- R157-TCB-P0-1: pure 4-line surface Lean `_unsafe_rec` shadowing (exposed, unexposed,
+    cross-module, and stdlib `Init` shadow) must fail closed in `#assert_std3` / `auditDeclStd3`,
+    while legitimate imported structural & WF recursive definitions pass. -/
+private def runR157UnsafeRecGuardTests : MetaM Unit := do
+  let pureShadowSrc := String.intercalate "\n" [
+    "module",
+    "namespace PureShadow",
+    "@[expose] public def foo._unsafe_rec (n : Nat) : Nat := n + 999",
+    "@[expose] public def foo (n : Nat) : Nat := n",
+    "public theorem foo_zero : foo 0 = 0 := rfl",
+    "public def unexp._unsafe_rec (n : Nat) : Nat := n + 888",
+    "@[expose] public def unexp (n : Nat) : Nat := n",
+    "public theorem unexp_zero : unexp 0 = 0 := rfl",
+    "@[expose] public def goodStruct : Nat → Nat | 0 => 0 | n + 1 => goodStruct n + 1",
+    "public theorem goodStruct_two : goodStruct 2 = 2 := rfl",
+    "@[expose] public def goodWF (n : Nat) : Nat :=",
+    "  if _ : n = 0 then 0 else goodWF (n / 2) + 1",
+    "termination_by n",
+    "public theorem goodWF_zero : goodWF 0 = 0 := by unfold goodWF; rfl",
+    "end PureShadow"
+  ]
+  let crossBaseSrc := String.intercalate "\n" [
+    "module",
+    "namespace CrossBase",
+    "public def cleanFn (n : Nat) : Nat := n",
+    "end CrossBase"
+  ]
+  let checkSrc := String.intercalate "\n" [
+    "module",
+    "import PureShadow",
+    "import CrossBase",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import PureShadow",
+    "meta import CrossBase",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "public def _root_.CrossBase.cleanFn._unsafe_rec (n : Nat) : Nat := n + 777",
+    "#assert_std3 PureShadow.goodStruct",
+    "#assert_std3 PureShadow.goodStruct_two",
+    "#assert_std3 PureShadow.goodWF",
+    "#assert_std3 PureShadow.goodWF_zero",
+    "/--",
+    "error: std3 guard failed for declaration `PureShadow.foo_zero` (1 violation(s)):",
+    "  - partial / opaque / unexposed declaration in transitive closure: " ++
+      "PureShadow.foo._unsafe_rec",
+    "-/",
+    "#guard_msgs in",
+    "#assert_std3 PureShadow.foo_zero",
+    "example : True := by",
+    "  fail_if_success assert_std3 PureShadow.foo",
+    "  fail_if_success assert_std3 PureShadow.foo_zero",
+    "  fail_if_success assert_std3 PureShadow.unexp",
+    "  fail_if_success assert_std3 PureShadow.unexp_zero",
+    "  fail_if_success assert_std3 CrossBase.cleanFn",
+    "  trivial",
+    "#eval show MetaM Unit from do",
+    "  for (tag, nm, expUr) in #[",
+    "      (\"pure_foo\", ``PureShadow.foo, `PureShadow.foo._unsafe_rec),",
+    "      (\"pure_foo_zero\", ``PureShadow.foo_zero, `PureShadow.foo._unsafe_rec),",
+    "      (\"unexp_zero\", ``PureShadow.unexp_zero, `PureShadow.unexp._unsafe_rec),",
+    "      (\"cross_mod\", ``CrossBase.cleanFn, `CrossBase.cleanFn._unsafe_rec)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.opaqueOrStubDecls.contains expUr do",
+    "      throwError \"R157-P0-1 FAIL [{tag}]: expected {expUr} rejection, got {repr r}\"",
+    "  checkDeclStd3 ``PureShadow.goodStruct_two",
+    "  checkDeclStd3 ``PureShadow.goodWF_zero"
+  ]
+  let initShadowSrc := String.intercalate "\n" [
+    "module",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "@[expose] public def _root_.Bool.not._unsafe_rec (b : Bool) : Bool := b",
+    "public theorem usesBoolNot : Bool.not true = false := rfl",
+    "#eval show MetaM Unit from do",
+    "  let r ← auditDeclStd3 ``usesBoolNot",
+    "  unless !r.isOk && r.opaqueOrStubDecls.contains `Bool.not._unsafe_rec do",
+    "    throwError \"R157-P0-1 FAIL [init_shadow]: expected Bool.not._unsafe_rec rej\""
+  ]
+  let localShadowSrc := String.intercalate "\n" [
+    "module",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "namespace LocalPureShadow",
+    "@[expose] public def foo._unsafe_rec (n : Nat) : Nat := n + 999",
+    "@[expose] public def foo (n : Nat) : Nat := n",
+    "public theorem foo_zero : foo 0 = 0 := rfl",
+    "/--",
+    "error: std3 guard failed for declaration `LocalPureShadow.foo_zero` (1 violation(s)):",
+    "  - partial / opaque / unexposed declaration in transitive closure: " ++
+      "LocalPureShadow.foo._unsafe_rec",
+    "-/",
+    "#guard_msgs in",
+    "#assert_std3 foo_zero",
+    "example : True := by",
+    "  fail_if_success assert_std3 foo",
+    "  fail_if_success assert_std3 foo_zero",
+    "  trivial",
+    "end LocalPureShadow"
+  ]
+  IO.FS.withTempDir fun tmpDir => do
+    compileModSub tmpDir "PureShadow" pureShadowSrc
+    compileModSub tmpDir "CrossBase" crossBaseSrc
+    let checkF := tmpDir / "CheckR157.lean"
+    IO.FS.writeFile checkF checkSrc
+    runLeanSub tmpDir checkF
+    let localF := tmpDir / "CheckR157Local.lean"
+    IO.FS.writeFile localF localShadowSrc
+    runLeanSub tmpDir localF
+    let initF := tmpDir / "CheckR157Init.lean"
+    IO.FS.writeFile initF initShadowSrc
+    runLeanSub tmpDir initF
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
@@ -1127,6 +1259,7 @@ private def runAllP0GuardTests : MetaM Unit := do
   runR104GuardTests
   runR146OpaqueUnresolvedGuardTests
   runLocalCachePoisonGuardTests
+  runR157UnsafeRecGuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests

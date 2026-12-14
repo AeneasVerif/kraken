@@ -29,7 +29,7 @@ local macro "isImpureInitDecl%" : term => `(fun (c : Name) => #[``dbgTrace,``dbg
   ``dbgStackTrace,``dbgTraceVal,``dbgTraceIfShared,``withIsExclusive,``withIsExclusiveUnsafe,
   ``Lean.Order.fix].contains c || #[`ShareCommon,`IO,`ST,`EIO,`BaseIO,`Task].contains c.getRoot)
 local macro "isPanicLeaf%" : term =>
-  `(fun (d : Name) => #[``panicCore,``panic,``panicWithPos,``panicWithPosWithDecl].contains d)
+  `(#[``panicCore,``panic,``panicWithPos,``panicWithPosWithDecl].contains)
 local macro "isPartialPanicSiteName%" : term => `(fun (iI : Name → Bool) (m? : Name → Option Name)
     (c : Name) => let isB := (match c with | .str (.str _ p) "_f" | .str (.str _ p) "_sunfold" => p
                                            | .str _ s => s | _ => "").endsWith "!"
@@ -38,18 +38,18 @@ local macro "isPartialPanicSiteName%" : term => `(fun (iI : Name → Bool) (m? :
     (#[``List.get!Internal, .str ``List.get!Internal "_f", ``outOfBounds,
   ``String.Slice.Pos.sliceOrPanic].contains c || ((m == `Init.GetElem || p "Init.Data.") && isB))))
 local macro "isTrustedMetaName%" : term => `(fun (m? : Name → Option Name) (isR isU isS : Bool)
-    (c : Name) => !isR && !isU && ((isS && (match c with
-      | .str _ s => s == "_autoParam" || s.startsWith "_auto_" | _ => false)) ||
+    (c : Name) => !isR && !isU && ((isS && match c with
+      | .str _ s => s == "_autoParam" || s.startsWith "_auto_" | _ => false) ||
     (#[`gimmickId,`gimmick,`gimmickInv].contains c && m? c == some `Kraken.Tactics)))
 local macro "isTrustedOpaqueName%" : term => `(fun (iI : Name → Bool) (m? : Name → Option Name)
     (wf uR ext : Bool) (c : Name) => let p m d := ((Name.mkSimple "_private" ++ m).num 0) ++ d
-  let (wfM, itM) := (`Init.WFExtrinsicFix, `Init.Data.Iterators.Basic)
-  (wf && !ext && m? c == some wfM && iI wfM && #[p wfM `WellFounded.opaqueFix, p wfM
-    `WellFounded.opaqueFix₂,``WellFounded.opaqueFix₃].contains c) || (!uR && if !ext then
-    (c==`Kraken.unresolvedLabel&&m? c==some `Kraken.Layout) || (c==``Lean.opaqueId&&(m? c).any iI)
-    || (c==p itM `Std.Internal.idOpaque&&m? c==some itM&&iI itM) else (m? c).any fun m => iI m &&
-  ((m==`Init.Prelude && #[``mixHash,``mixHash32,``String.hash,``System.Platform.getNumBits].contains
-    c) || (m==`Init.Data.ByteArray.Basic&&c==``ByteArray.hash) || (m==`Init.Data.String.Bootstrap &&
+  let (wfM, itM) := (`Init.WFExtrinsicFix, `Init.Data.Iterators.Basic); (wf && !ext && m? c == some
+    wfM && iI wfM && #[p wfM `WellFounded.opaqueFix, p wfM `WellFounded.opaqueFix₂,
+    ``WellFounded.opaqueFix₃].contains c) || (!uR && if !ext then (c==`Kraken.unresolvedLabel &&
+    m? c==some `Kraken.Layout) || (c==``Lean.opaqueId&&(m? c).any iI) || (c==p itM
+    `Std.Internal.idOpaque&&m? c==some itM&&iI itM) else (m? c).any fun m => iI m && ((m==
+    `Init.Prelude && #[``mixHash,``mixHash32,``String.hash,``System.Platform.getNumBits].contains c)
+    || (m==`Init.Data.ByteArray.Basic&&c==``ByteArray.hash) || (m==`Init.Data.String.Bootstrap &&
     #[`String.Internal,`Substring.Raw.Internal,`String.Pos.Raw.Internal].contains
     (match (c : Name) with | .str q _ | .num q _ => q | _ => .anonymous)))))
 local macro "classifySpecialImpl%" : term => `(fun (iI : Name → Bool) (m? : Name → Option Name) c
@@ -57,12 +57,12 @@ local macro "classifySpecialImpl%" : term => `(fun (iI : Name → Bool) (m? : Na
   let (wM, lM, bP) := (`Init.WFExtrinsicFix,`Init.Data.List.Attach,`Std.Tactic.BVDecide)
   let bvT := #[`var,`const,`extract,`bin,`un,`append,`replicate,`shiftLeft,`shiftRight,`casesOn,
     `arithShiftRight].map (bP++`BVExpr++·) ++ #[`literal,`const,`not,`gate,`ite,`casesOn].map
-    (bP++`BVLogicalExpr++·); let inM m := #[c, imp].all (m? · == some m)
-  if c == ``List.attachWith && imp == p lM `List.attachWithImpl && iI lM && inM lM then 1
-  else if iI wM && inM wM && #[(``WellFounded.extrinsicFix, p wM `WellFounded.opaqueFix),
-    (``WellFounded.extrinsicFix₂, p wM `WellFounded.opaqueFix₂), (``WellFounded.extrinsicFix₃,
-    ``WellFounded.opaqueFix₃)].contains (c, imp) then 2 else if bvT.contains c &&
-    imp == Name.str c "_override" && inM (bP ++ `Bitblast.BVExpr.Basic) then (3 : UInt8) else 0)
+    (bP++`BVLogicalExpr++·); let inM m := #[c, imp].all (m? · == some m); if c == ``List.attachWith
+    && imp == p lM `List.attachWithImpl && iI lM && inM lM then 1 else if iI wM && inM wM &&
+    #[(``WellFounded.extrinsicFix, p wM `WellFounded.opaqueFix), (``WellFounded.extrinsicFix₂, p wM
+    `WellFounded.opaqueFix₂), (``WellFounded.extrinsicFix₃, ``WellFounded.opaqueFix₃)].contains
+    (c, imp) then 2 else if bvT.contains c && imp == Name.str c "_override" &&
+    inM (bP ++ `Bitblast.BVExpr.Basic) then (3 : UInt8) else 0)
 
 public section
 def allowedStd3Axioms : Array Name := allowedStd3Axioms%
@@ -111,8 +111,8 @@ private def getBase (e : Env) (sp : List System.FilePath) : IO (NS × PCS) := ba
   let k := impKey e sp; if let some (ck, bd) ← get then if ck == k then return bd
   let mut (s, q) := (({} : NS), if (e.getModuleIdx? `Init).isSome then #[`Init] else #[])
   while !q.isEmpty do
-    let m := q.back!; q := q.pop; if s.contains m then continue
-    s := s.insert m; if let some d := (e.getModuleIdx? m).bind (e.header.moduleData[·]?) then
+    let m := q.back!; q := q.pop; if s.contains m then continue else s := s.insert m
+    if let some d := (e.getModuleIdx? m).bind (e.header.moduleData[·]?) then
       for imp in d.imports do if !s.contains imp.module then q := q.push imp.module
   let bd := (s, modCS e); set (some (k, bd)); return bd
 private initialize privCache : Mutex (List System.FilePath × Nat × PS) ← Mutex.new ([], 0, #[])
@@ -154,9 +154,9 @@ private def resolveN (e : Env) (iI : NS) (ps : PS) eI c :=
   ((privMod? c).filter (e.getModuleIdx? · |>.isSome)).elim (pure (ps, none)) fun m =>
     (fun (ps', s?) => (ps', Option.bind s? fun (i, p) => fP i p)) <$> getPriv e ps m
 
-private def isTrOp (s : NS) (e : Env) (wf : Bool) c (ci : CInfo) := !ci.isUnsafe &&
-  (getImplementedBy? e c).isNone && isTrustedOpaqueName% s.contains (modOf? e) wf
-    (e.contains (c ++ `_unsafe_rec)) (isExtern e c) c
+private def isTrOp (s : NS) (e : Env) wf c (ci : CInfo) := !ci.isUnsafe && (getImplementedBy? e
+  c).isNone && isTrustedOpaqueName% s.contains (modOf? e) wf (e.contains (c++`_unsafe_rec))
+  (isExtern e c) c
 private def isTrInitIB (iI : NS) (pe : Env) (ce : KEnv) (cfg : Std3Config) c imp (ci : CInfo) :=
   cfg.allowInitRuntime && !ci.isUnsafe && !isOp pe c ci && !isImpureInitDecl% c && isInitM iI pe c
   && go 32 imp (({} : NS).insert c) where go : Nat → Name → NS → Bool
@@ -179,26 +179,25 @@ private def isCtorIdxImpl (pe : Env) (ce : KEnv) (c imp : Name) (ci : CInfo) := 
       as[i]! == .bvar (n + p - i)) && (List.range n).all (fun j => as[p+1+j]! == .bvar (n - j)) &&
     (List.range k).all (fun i => (iv.ctors[i]?.bind ce.find?).any fun
       | .ctorInfo v => peelLams v.numFields as[ar+1+i]! == some (.lit (.natVal i)) | _ => false) &&
-    !isExtern pe imp && (getImplementedBy? pe imp).isNone && iv2.levelParams == lp &&
-    iv2.type == cv.type && iv2.safety == .unsafe && iv2.hints == .opaque &&
-    tf == ``getObjTagNat && indTy.getAppFn.constName? == some ind
+    !isExtern pe imp && (getImplementedBy? pe imp).isNone && iv2.levelParams == lp && iv2.type ==
+    cv.type && iv2.safety == .unsafe && iv2.hints == .opaque && tf == ``getObjTagNat &&
+    indTy.getAppFn.constName? == some ind
 private def isExtraImpl (iI : NS) (pe : Env) (ce : KEnv) (cfg : Std3Config) c imp (ci : CInfo) :=
   isCtorIdxImpl pe ce c imp ci || (cfg.allowInitRuntime && !ci.isUnsafe && !isExtern pe c &&
   !isOp pe c ci && !isExtern pe imp && (getImplementedBy? pe imp).isNone &&
   match classifySpecialImpl% iI.contains (modOf? pe) c imp, ce.find? imp with
-  | 1, _ => true | 2, some v => !v.isUnsafe | 3, some (.defnInfo v) =>
-    v.levelParams == ci.levelParams && v.type == ci.type | _, _ => false)
+  | 1, _ => true | 2, some v => !v.isUnsafe
+  | 3, some (.defnInfo v) => v.levelParams == ci.levelParams && v.type == ci.type | _, _ => false)
 
-private def fKO (o : Options) (x : Kernel.Exception) : BaseIO String := (x.toMessageData o).toString
 private def hasULP (lp : List Name) (e : Expr) :=
   e.hasLevelParam && (collectLevelParams {} e).params.any (!lp.contains ·)
-private def chkKVO o (e : Env) x (exp? : Option Expr := none) (tg := "")
-    (mm := "type is not defeq to expected type") (cE := true) := match Kernel.check e {} x with
-  | .error ex => (fun s => (none, some s!"{tg}{s}")) <$> fKO o ex
-  | .ok kt => match exp?.map fun ep => if cE then Kernel.check e {} ep |>.bind fun _ =>
-      Kernel.isDefEq e {} kt ep else Kernel.isDefEq e {} kt ep with
-    | none => pure (some kt, none) | some (.error ex) => (some kt, some ·) <$> fKO o ex
-    | some (.ok ok) => pure (some kt, if ok then none else some mm)
+private def chkKVO o (e : Env) x (exp? : Option Expr := none) (tg := "") (cE := true)
+    (mm := "type is not defeq to expected type") := match Kernel.check e {} x with
+  | .error ex => (fun s => (none, some s!"{tg}{s}")) <$> (ex.toMessageData o).toString
+  | .ok kt => match exp?.map fun ep => (if cE then Kernel.check e {} ep *> Kernel.isDefEq e {} kt ep
+      else Kernel.isDefEq e {} kt ep) with
+    | none => pure (some kt, none) | some (.ok ok) => pure (some kt, if ok then none else some mm)
+    | some (.error ex) => (some kt, some ·) <$> (ex.toMessageData o).toString
 def importStamp? (e : Environment) : IO (Option ImportStamp) := do
   let pe := e.setExporting false; let (iS, eS, cS) := (implementedByAttr.ext.getState pe,
     externAttr.ext.getState pe, CSimp.ext.ext.getState pe)
@@ -209,9 +208,9 @@ private def irCalls (b : IR.FnBody) : Array Name := Id.run do
   let mut (s, o) := (#[b], (#[] : Array Name)); while !s.isEmpty do match s.back! with
     | .vdecl _ _ (.fap f _) n | .vdecl _ _ (.pap f _) n => s := s.pop.push n; o := pU o f
     | .jdecl _ _ v n => s := s.pop.push n |>.push v
-    | .case _ _ _ a => s := a.foldl (·.push ·.body) s.pop
-    | .vdecl _ _ _ n | .set _ _ _ n | .setTag _ _ n | .uset _ _ _ n | .sset _ _ _ _ _ n
-    | .inc _ _ _ _ n | .dec _ _ _ _ n | .del _ n => s := s.pop.push n | _ => s := s.pop
+    | .case _ _ _ a => s := a.foldl (·.push ·.body) s.pop | .vdecl _ _ _ n | .set _ _ _ n
+    | .setTag _ _ n | .uset _ _ _ n | .sset _ _ _ _ _ n | .inc _ _ _ _ n | .dec _ _ _ _ n
+    | .del _ n => s := s.pop.push n | _ => s := s.pop
   return o
 
 private def chkDeclsK (pe : Env) (ds : Array (Name × CInfo)) (chkC : Bool) := show CoreM _ from do
@@ -220,13 +219,12 @@ private def chkDeclsK (pe : Env) (ds : Array (Name × CInfo)) (chkC : Bool) := s
       if v matches .inductInfo _ | .ctorInfo _ | .recInfo _ then m else m.insert c v
     let mut cl : HashMap Name UInt8 := {}; for (r, _) in lm do if cl[r]?.isNone then
       let mut stk := #[(r, false)]; while !stk.isEmpty do
-        let (n, dn) := stk.back!; stk := stk.pop
-        if dn then cl := cl.insert n 2
+        let (n, dn) := stk.back!; stk := stk.pop; if dn then cl := cl.insert n 2
         else if cl[n]? == some 1 then return some s!"cyclic local declaration: {n}"
         else if cl[n]?.isNone then
           cl := cl.insert n 1; stk := stk.push (n, true); let ci := lm[n]!
           let f d (s : Array _) := if lm.contains d && cl[d]? != some 2 then s.push (d,false) else s
-          let s1 := ci.type.foldConsts stk f; stk := (ci.value? true).elim s1 (·.foldConsts s1 f)
+          let t := ci.type.foldConsts stk f; stk := (ci.value? true).elim t (·.foldConsts t f)
   let (o, badE) := (← getOptions, fun lp (e : Expr) => e.hasFVar || e.hasMVar || e.hasLevelMVar ||
     hasULP lp e); let todo := ds.filter fun (_, v) => !v.isUnsafe && !isPart v
   let idx ← Mutex.new (0 : Nat); let tks ← (Array.range (min todo.size 12)).mapM fun _ =>
@@ -235,13 +233,12 @@ private def chkDeclsK (pe : Env) (ds : Array (Name × CInfo)) (chkC : Bool) := s
         let j ← idx.atomically do let k ← get; set (k + 1); pure k
         let some (c, u) := todo[j]? | break
         let lp := u.levelParams; e? ← if lp.eraseDups != lp || badE lp u.type then pure (some
-          s!"invalid level params or non-closed type in {c}") else
-          match Kernel.check pe {} u.type |>.bind (Kernel.whnf pe {}) with
-          | .error ex => pure (some s!"{c}: {← fKO o ex}")
+          s!"bad level/type in {c}") else match Kernel.check pe {} u.type >>= Kernel.whnf pe {} with
+          | .error ex => pure (some s!"{c}: {← (ex.toMessageData o).toString}")
           | .ok (.sort l) => if (u matches .thmInfo _) && l.normalize != .zero then pure (some
               s!"theorem {c} not Prop") else if let some v := u.value? true then (if badE lp v then
               pure (some s!"non-closed value in {c}") else (·.2) <$> chkKVO o pe v u.type s!"{c}: "
-                s!"{c} type mismatch" false) else pure none
+                false s!"{c} type mismatch") else pure none
           | .ok _ => pure (some s!"{c} type is not a Sort")
       return e? : BaseIO _)
   for tk in tks do if let some err := tk.get then return some err
@@ -270,8 +267,8 @@ private partial def compExpr (dI : Nat) (g : IO.Ref (HashMap (Nat × Expr) Bool)
   let (gM, lM) := (← g.get, ← l.get); if let some r := (e.constName?.bind fun n => gM[(dI, e)]?.map
     fun k => (if k then ({} : NS).insert n else {}, {})) <|> lM[e]? then return r
   let (go, ck) := (compExpr dI g l, fun (m : MetaM Bool) => try m catch _ => pure false)
-  let mS {α} [BEq α] [Hashable α] (a b : HashSet α) :=
-    if a.size < b.size then a.fold (·.insert ·) b else b.fold (·.insert ·) a
+  let mS {α} [BEq α] [Hashable α] (a b : HashSet α) := if a.size < b.size then
+    a.fold (·.insert ·) b else b.fold (·.insert ·) a
   let (mrg, fA) := (fun (a b : NS × HashSet FVarId) => (mS a.1 b.1, mS a.2 b.2), fun (xs : Array
     Expr) => xs.foldlM (init := ({}, {})) fun a x => (fun b => (mS a.1 b.1, mS a.2 b.2)) <$> go x)
   let pR (ev : Env) i (s : Expr) := let s := s.headBeta; (s.getAppFn.constName?.bind ev.find?).bind
@@ -326,8 +323,8 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : PS)
                   (privatePrefix? cal).isSome then some cal else (some (irOwn cC cal)).filter isPI
             match t? with | some t => if !okI t then cnd := cnd.push (t, cal, `ir_baked_override)
                           | none => if !iV.contains cal then stk := stk.push cal
-        | some (.extern ..) =>
-          let w := irOwn cC f; if f != o && !okI w then cnd := cnd.push (w, f, `ir_baked_extern)
+        | some (.extern ..) => let w := irOwn cC f; if f != o && !okI w then
+            cnd := cnd.push (w, f, `ir_baked_extern)
         | none => if f != o then cs := pU cs (o, f, `ir_baked_override)
       if cnd.isEmpty then continue
       let mut (cV, cS, qI) : NS × Array Name × Nat := (({} : NS).insert o, #[o], 0)
@@ -349,20 +346,19 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : PS)
           cs := pU cs (o, cal, tag)
     return cs
   if nw <= 1 then runSl c0 rs else ((Array.range nw).mapM fun k => BaseIO.asTask do
-    ((runSl #[] (rs.extract (k*sz) (min rs.size ((k+1)*sz)))).toIO ctx { env := pe }).toBaseIO)
-    >>= (·.foldlM (init := c0) fun cs tk => match tk.get with
+    ((runSl #[] (rs.extract (k*sz) (min rs.size ((k+1)*sz)))).toIO ctx { env := pe }).toBaseIO) >>=
+    (·.foldlM (init := c0) fun cs tk => match tk.get with
       | .ok (a, _) => pure (a.foldl pU cs) | .error ex => throwError "{ex}")
 private def axWalk (e : Env) (s : Name) (v0 a0 : NS) (u0 : Array Name) := Id.run do
   let ce := e.checked.get; let mut (v, q, a, u) := (v0, #[s], a0, u0); while !q.isEmpty do
-    let d := q.back!; q := q.pop; if v.contains d then continue
-    v := v.insert d; if let some ci := ce.find? d then
+    let d := q.back!; q := q.pop; if v.contains d then continue else v := v.insert d
+    if let some ci := ce.find? d then
       if ci.isAxiom && (e.getModuleIdxFor? d).isSome && getOriginalConstKind? e d != some (cK ci)
         then u := pU u d else if ci.isAxiom then a := a.insert d
-      let p x (r : Array Name) := if v.contains x then r else r.push x
-      let t := ci.type.foldConsts q p; let t := (ci.value? true).elim t (·.foldConsts t p)
+      let p x (r : Array Name) := if v.contains x then r else r.push x; let s1 := ci.type.foldConsts
+        q p; let t := (ci.value? true).elim s1 (·.foldConsts s1 p)
       q := match ci with | .inductInfo iv => iv.ctors.foldl (fun r x => p x r) t | _ => t
   (v, a, u)
-
 private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {}) :=
   withoutExporting <| Core.withCurrHeartbeats <| withTheReader Core.Context
     (fun c => {c with maxHeartbeats := max c.maxHeartbeats 2000000000}) <| show CoreM _ from do
@@ -375,8 +371,8 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {})
     if isMarkedMeta pe r || (privatePrefix? r).isSome then s.erase (0, r) else s
   let mut (axs, nI, locs, stk, irs, mis, met, uns, opq, ext, ib, cs, aV) := (({} : NS), #[], #[],
     roots.map (0, ·), #[], #[], #[], #[], #[], #[], #[], #[], ({} : HashMap Nat NS))
-  let recI (a : Array (Nat × Name)) i n :=
-    if (i > 0 || (pe.getModuleIdxFor? n).isSome) && !vI.contains (i, n) then a.push (i, n) else a
+  let recI (a : Array (Nat × Name)) i n := if (i > 0 || (pe.getModuleIdxFor? n).isSome) &&
+    !vI.contains (i, n) then a.push (i, n) else a
   while !stk.isEmpty do
     let (eI, c) := stk.back!; stk := stk.pop; if vis.contains (eI, c) then continue
     Core.checkSystem "assert_std3"; if vis.size > 4000000 then throwError "std3: >4M nodes"
@@ -412,25 +408,38 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {})
         let csH := #[allC, cCS].foldl (init := (csM.find? c).elim #[] (#[·])) fun h m =>
           (m[c]?.getD #[]).foldl (fun a p => if a.any (·.thmName==p.thmName) then a else a.push p) h
         let idx n := if cI > 0 && (cC.find? n).isNone then 0 else cI; for e in csH do
-          let (t, d) := (e.thmName, e.toDeclName); let (tI, dI) := (idx t, idx d)
-          if !(al && iM && !isImpureInitDecl% d && isInitM iI (if tI==0 then pe else cE) t &&
-            isInitM iI (if dI==0 then pe else cE) d) then cs := pU cs (c, d, t)
-          stk := pK (pK stk tI t) dI d
+          let (t, d) := (e.thmName, e.toDeclName); let (tI, dI) := (idx t, idx d); stk := pK (pK stk
+            tI t) dI d; if !(al && iM && !isImpureInitDecl% d && isInitM iI (if tI==0 then pe else
+            cE) t && isInitM iI (if dI==0 then pe else cE) d) then cs := pU cs (c, d, t)
       let skP := al && isPartialPanicSiteName% iI.contains (modOf? cE) c
+      let ur := c ++ `_unsafe_rec; let (uC?, uP?) := (cC.find? ur, pe.checked.get.find? ur)
+      let sm (e : Env) := e.getModuleIdxFor? ur == e.getModuleIdxFor? c
+      if let some uci := uC? <|> uP? then
+        let okU := uC?.isSome && !(cI > 0 && uP?.isSome && ((pe.getModuleIdxFor? ur).isNone ||
+          !sm pe)) && ((iM && sm cE) || match ci, uci with
+          | .defnInfo dv, .defnInfo uv => dv.safety == .safe && uv.safety == .partial && uv.hints ==
+            .opaque && sm cE && uv.levelParams == dv.levelParams && uv.type == dv.type && uv.all ==
+            dv.all.map (·++`_unsafe_rec) && !isExtern cE ur && !isMarkedMeta cE ur &&
+            (getImplementedBy? cE ur).isNone && ((Elab.Structural.eqnInfoExt.find? cE c).isSome ||
+            (Elab.WF.eqnInfoExt.find? cE c).isSome)
+          | _, _ => false)
+        if !okU then opq := (if opq.contains c then opq else pU opq ur) else if !iM then
+          if let .defnInfo uv := uci then stk := uv.value.foldConsts stk fun d s =>
+            if (skP && isPanicLeaf% d) || uv.all.contains d then s else pK s cI d
       let sT := ci.type.foldConsts stk (fun d s => pK s cI d); stk := (ci.value? true).elim sT
         (·.foldConsts sT fun d s => if skP && isPanicLeaf% d then s else pK s cI d)
       stk := (match ci with | .defnInfo v | .recInfo v => v.all | .ctorInfo v => [v.induct]
                             | .inductInfo v => v.all ++ v.ctors | _ => []).foldl (pK · cI) stk
-  let (cs', kE?) := (← checkIRRoots cfg pe iI ps cs irs, ← chkDeclsK pe locs true)
-  let axA := axs.toArray.qsort Name.lt; return ((⟨axA, axA.filter (!allowedStd3Axioms%.contains ·),
-    uns, ext, met, opq, mis, ib, cs', #[], #[], false, false, false, kE?⟩ : Std3Report), nI)
+  let (axA, kE?) := (axs.toArray.qsort Name.lt, ← chkDeclsK pe locs true); return ((⟨axA,
+    axA.filter (!allowedStd3Axioms%.contains ·), uns, ext, met, opq, mis, ib, ← checkIRRoots cfg pe
+    iI ps cs irs, #[], #[], false, false, false, kE?⟩ : Std3Report), nI)
 
 private def mkReport (r : Std3Report) (fv : Array String) (hM hLM hLP : Bool) kE? := Id.run do
   let (tc, tr) := (" in transitive closure", " declaration in transitive closure: ")
-  let mut v := #[]; for (b, m) in #[(!fv.isEmpty, s!"local hypothesis / section variable (FVar): "++
-    ", ".intercalate fv.toList),(hM,"unresolved expression metavariable (MVar)"),(hLM,"unresolved"
-    ++" universe level metavariable (LevelMVar)"), (hLP, "unbound universe level parameter "++
-    "(Level.param)")] do if b then v := v.push m
+  let mut v := #[]; for (b, m) in #[(!fv.isEmpty, "local hypothesis / section variable (FVar): " ++
+    ", ".intercalate fv.toList), (hM, "unresolved expression metavariable (MVar)"), (hLM,
+    "unresolved universe level metavariable (LevelMVar)"), (hLP,
+    "unbound universe level parameter (Level.param)")] do if b then v := v.push m
   for (xs, p) in #[(r.missingDecls,"unknown / unchecked constant: "),(r.disallowedAxioms,
     "disallowed axiom outside std3: "),(r.unsafeDecls,"unsafe"++tr),(r.metaDecls,"meta"++tr),
     (r.opaqueOrStubDecls,"partial / opaque / unexposed"++tr),(r.externDecls,"@[extern]"++tr)] do
@@ -441,8 +450,8 @@ private def mkReport (r : Std3Report) (fv : Array String) (hM hLM hLP : Bool) kE
            hasMVar := hM, hasLevelMVar := hLM, hasLevelParam := hLP, kernelError? := kE? }
 private def trustRep? (e : Env) : CoreM (Option Std3Report) := do
   return (if debug.skipKernelTC.get (← getOptions) then some "debug.skipKernelTC enabled" else if
-    ![0,1024,1025].contains e.header.trustLevel then some "unexpected trustLevel" else none).map fun
-    s => { kernelError? := some s, violations := #[s!"kernel trust failed: {s}"] }
+    ![0,1024,1025].contains e.header.trustLevel then some "unexpected trustLevel" else none).map
+    fun s => { kernelError? := some s, violations := #[s!"kernel trust failed: {s}"] }
 private def chkRep {m} [Monad m] [MonadError m] (l : String) (r : Std3Report) : m Unit :=
   unless r.isOk do throwError "{r.formatErrors l}"
 private def auditExprCore (h : Expr) (e? : Option Expr) cfg vI := show MetaM _ from do
@@ -453,8 +462,9 @@ private def auditExprCore (h : Expr) (e? : Option Expr) cfg vI := show MetaM _ f
     x).fvarIds.foldl (fun a f => pU a ((lc.find? f).elim s!"<fvar {f.name}>"
     (s!"{·.userName} ({f.name})"))) a
   let f g := g h || eT?.any g || e?.any g; let (hM, hLM, hLP) := (f (·.hasMVar), f (·.hasLevelMVar),
-    f (·.hasLevelParam)); let (kT?, kE?) ← if fv.isEmpty && !(hM||hLM||hLP) then
-    chkKVO (← getOptions) pe h e? else pure (none, none)
+    f (·.hasLevelParam))
+  let (kT?, kE?) ← if fv.isEmpty && !(hM||hLM||hLP) then chkKVO (← getOptions) pe h e?
+    else pure (none, none)
   let (sc, nI) ← scanClosure (#[eT?, kT?, e?].foldl (· ++ ·.elim #[] Expr.getUsedConstants)
     h.getUsedConstants) cfg vI
   return (mkReport sc fv hM hLM (hLP || kT?.any (·.hasLevelParam)) (kE? <|> sc.kernelError?), nI)
@@ -466,30 +476,29 @@ private initialize impCache : Mutex (Option (ImportStamp × Std3Config × Vis)) 
 private def updImp (k? : Option ImportStamp) (c : Std3Config) (a : Array (Nat × Name) := #[]) :
     IO Vis := k?.elim (pure {}) fun k => impCache.atomically do
   let v0 := match ← get with | some (k0, c0, v) => if k0 == k && c0 == c then v else {} | _ => {}
-  let v1 := a.foldl (·.insert ·) v0; if !a.isEmpty then set (some (k, c, v1))
-  return v1
+  let v1 := a.foldl (·.insert ·) v0; if a.isEmpty then pure v1 else set (some (k, c, v1)) *> pure v1
 structure Std3Session where private mk ::
   private cfg : Std3Config := {}
   private stamp : Option ImportStamp := none
   private seen : Vis := {} deriving Inhabited
 def ensureStd3ClosedOfTypeIn (s : Std3Session) h e (c : Std3Config := {}) := show MetaM _ from do
   let k? ← importStamp? (← getEnv); let ini0 ← updImp k? c
-  let okS := !s.seen.isEmpty && s.cfg == c && s.stamp == k?
-  let (r, a) ← auditExprCore h (some e) c (if okS then s.seen.fold (·.insert ·) ini0 else ini0)
-  chkRep "typed expression" r; let j? ← if k?.isSome then importStamp? (← getEnv) else pure none
-  let sn ← if a.isEmpty && j? == k? then pure (if okS then s.seen.fold (·.insert ·) ini0 else ini0)
-    else updImp j? c a
+  let sn0 := if !s.seen.isEmpty && s.cfg == c && s.stamp == k? then s.seen.fold (·.insert ·) ini0
+    else ini0
+  let (r, a) ← auditExprCore h (some e) c sn0; chkRep "typed expression" r
+  let j? ← if k?.isSome then importStamp? (← getEnv) else pure none
+  let sn ← if a.isEmpty && j? == k? then pure sn0 else updImp j? c a
   return ({ cfg := c, stamp := j?, seen := if j?.isSome then sn else {} } : Std3Session)
 private def auditDeclCore (d : Name) (c : Std3Config := {}) (vI : Vis := {}) := show CoreM _ from do
   let pe := (← getEnv).setExporting false; if let some r ← trustRep? pe then return (r, #[])
-  let some ci := pe.checked.get.find? d | return (
-    { missingDecls := #[d], violations := #[s!"unknown declaration: {d}"] }, #[])
+  let some ci := pe.checked.get.find? d | return ({ missingDecls := #[d], violations :=
+    #[s!"unknown declaration: {d}"] }, #[])
   let has (f : Expr → Bool) := f ci.type || (ci.value? true).any f; let (hF, hM, hLM, hLP) :=
     (has (·.hasFVar), has (·.hasMVar), has (·.hasLevelMVar), has (hasULP ci.levelParams))
-  let kE? ← if !(hF||hM||hLM||hLP)&&(pe.getModuleIdxFor? d).isSome then
-    chkDeclsK pe #[(d, ci)] false else pure none
-  let (sc, nI) ← scanClosure #[d] c vI; return (mkReport sc (if hF then
-    #["<fvar in declaration>"] else #[]) hM hLM hLP (kE? <|> sc.kernelError?), nI)
+  let kE? ← if !(hF||hM||hLM||hLP)&&(pe.getModuleIdxFor? d).isSome then chkDeclsK pe #[(d,ci)] false
+    else pure none
+  let (sc, nI) ← scanClosure #[d] c vI; return (mkReport sc (if hF then #["<fvar in declaration>"]
+    else #[]) hM hLM hLP (kE? <|> sc.kernelError?), nI)
 def auditDeclStd3 (d : Name) (c : Std3Config := {}) := (·.1) <$> auditDeclCore d c
 def checkDeclStd3 (d : Name) (c : Std3Config := {}) : CoreM Unit := do
   let (pe, ik?) := ((← getEnv).setExporting false, ← importStamp? (← getEnv))
