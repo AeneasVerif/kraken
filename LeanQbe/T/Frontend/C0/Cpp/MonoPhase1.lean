@@ -42,13 +42,6 @@ public def hasAnyPackParam (params : List TemplateParam) : Bool :=
 public def stripTopValueConst (qt : QualType) : QualType :=
   if qt.isAnyRef then qt else { qt with isConst := false }
 
-def sameTmplParamKind : TemplateParam → TemplateParam → Bool
-  | .typeParam _ _, .typeParam _ _ => true
-  | .nonTypeParam t1 _ _, .nonTypeParam t2 _ _ => stripTopValueConst t1 == stripTopValueConst t2
-  | .typePackParam _, .typePackParam _ => true
-  | .nonTypePackParam t1 _, .nonTypePackParam t2 _ => stripTopValueConst t1 == stripTopValueConst t2
-  | _, _ => false
-
 public def mkDeduceScope (st : MonoState) (defNs : List String)
     (defUsings : ScopeUsings) : DeduceScope :=
   {
@@ -259,13 +252,6 @@ def sameFnTmplSigIn (st : MonoState) (ns1 : List String) (u1 : ScopeUsings)
         canonQualEq (alphaCanonParamTy st ns1 u1 aEnv1 aNames1 a.ty)
                     (alphaCanonParamTy st ns2 u2 aEnv2 aNames2 b.ty)
 
-def sameRawFnTmplSig (ps1 ps2 : List TemplateParam) (fd1 fd2 : FnDecl) : Bool :=
-  ps1.length == ps2.length &&
-  (ps1.zip ps2).all (fun (a, b) => sameTmplParamKind a b) &&
-  fd1.params.length == fd2.params.length &&
-  (fd1.params.zip fd2.params).all fun (a, b) =>
-    stripTopValueConst a.ty == stripTopValueConst b.ty
-
 def sameMethodSigWith (resolveTy : QualType → QualType) (e m : MethodDecl) : Bool :=
   e.name == m.name && e.isConst == m.isConst &&
   e.params.length == m.params.length &&
@@ -372,44 +358,6 @@ public def mergeOolMethodNormalizedWithScope (resInCls resInOol : QualType → Q
       isInline := true, isConstexpr := fdSub.isConstexpr, pragmas := fdSub.pragmas
     }
     nextMs := nextMs ++ [(added, omDefNs, omDefUsings)]
-  pure nextMs
-
-/-- Merge an out-of-line method definition `fdSub` into a class method list using pre-normalized
-parameter signatures for exact overload + `const` matching. -/
-def mergeOolMethodNormalized (resInCls resInOol : QualType → QualType)
-    (normClsMs : List (MethodDecl × List ParamDecl)) (fdSub : FnDecl)
-    (normOolPs : List ParamDecl) : Except String (List MethodDecl) := do
-  let mut matched := false
-  let mut nextMs : List MethodDecl := []
-  for (m, mPs) in normClsMs do
-    let sigOk := m.name == fdSub.name && m.isConst == fdSub.isConstMethod &&
-      mPs.length == normOolPs.length &&
-      (mPs.zip normOolPs).all fun (a, b) =>
-        canonQualEq (stripTopValueConst (resInCls a.ty)) (stripTopValueConst (resInOol b.ty))
-    if !matched && sigOk then
-      if m.body.isSome && fdSub.body.isSome then
-        throw s!"duplicate definition of template class method '{m.name}'"
-      matched := true
-      let mergedPs := (m.params.zip fdSub.params).map fun (op, fp) => {
-        fp with
-        name := fp.name.orElse (fun () => op.name)
-        defaultVal := op.defaultVal.orElse (fun () => fp.defaultVal)
-      }
-      nextMs := nextMs ++ [{
-        m with
-        retTy := fdSub.retTy, params := mergedPs, body := fdSub.body.orElse (fun () => m.body)
-        isInline := true, isConst := m.isConst || fdSub.isConstMethod
-        isConstexpr := m.isConstexpr || fdSub.isConstexpr
-        pragmas := m.pragmas ++ fdSub.pragmas
-      }]
-    else
-      nextMs := nextMs ++ [m]
-  if !matched then
-    nextMs := nextMs ++ [{
-      name := fdSub.name, retTy := fdSub.retTy, params := fdSub.params, body := fdSub.body
-      access := .public_, isConst := fdSub.isConstMethod, isStatic := fdSub.isStatic
-      isInline := true, isConstexpr := fdSub.isConstexpr, pragmas := fdSub.pragmas
-    }]
   pure nextMs
 
 public def mkClassMiniEnv (defNs : List String) (localName : String) (isUnion : Bool)
@@ -534,32 +482,11 @@ public def inheritBaseClassPruneScope (st : MonoState) (curNs : List String) (us
     | some bc => classPruneScopeOfCanon st bc
     | none => {}
 
-def classConstLocsAt (st : MonoState) (curNs : List String) (usings : ScopeUsings)
-    (qc : List String) : Std.HashMap String (QualType × Int) :=
-  match resolveClassNameCanon? st curNs usings (QualType.plain (.named qc false)) with
-  | some clsCanon => classConstLocsOfCanon st clsCanon
-  | none => {}
-
 public def classPruneScopeAt (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (qc : List String) : PruneScope :=
   match resolveClassNameCanon? st curNs usings (QualType.plain (.named qc false)) with
   | some clsCanon => classPruneScopeOfCanon st clsCanon
   | none => {}
-
-def eraseParamsFromConstLocs (locs : Std.HashMap String (QualType × Int))
-    (ps : List ParamDecl) : Std.HashMap String (QualType × Int) :=
-  ps.foldl (fun m p => match p.name with | some nm => m.erase nm | none => m) locs
-
-def eraseFieldsFromConstLocs (locs : Std.HashMap String (QualType × Int))
-    (flds : List CppFieldDecl) : Std.HashMap String (QualType × Int) :=
-  flds.foldl (fun m f => match f.name with | some nm => m.erase nm | none => m) locs
-
-def miniEnvOfConstLocs (locs : Std.HashMap String (QualType × Int))
-    (encCls? : Option String := none) : MiniTypeEnv :=
-  {
-    locals := locs.toList.foldl (fun m (k, (qt, _)) => m.insert k qt) {}
-    enclosingClass? := encCls?
-  }
 
 public def recordClassConstInState (defNs : List String) (localName canonName cName : String)
     (evalTy : QualType) (nv : Int) : MonoM Unit := do

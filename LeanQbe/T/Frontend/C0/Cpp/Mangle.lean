@@ -1173,10 +1173,6 @@ private def addNsEntry {Î± : Type} (m : Std.HashMap String (Std.HashMap String Î
   let sub := m.getD nsKey {}
   m.insert nsKey (sub.insert k v)
 
-private def resolveNamespacePath (curNs : List String) (path : List String)
-    (isGlobal : Bool) : List String :=
-  if isGlobal then path else curNs ++ path
-
 private def collectConstTableDecl (curNs : List String) (td : CppConstTableDecl) :
     CollectM Unit := do
   let nsKey := manglePath curNs

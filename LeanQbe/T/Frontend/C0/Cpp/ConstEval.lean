@@ -261,10 +261,6 @@ public def checkNttpEnumCompat (paramEnum? argEnum? : Option (String × Bool)) :
     throw s!"cannot convert scoped enum '{aCanon}' to integral non-type template parameter"
   | none, some (_, false) | none, none => pure ()
 
-/-- Normalize integer constant `v` to the width and signedness of `qt` under `env`. -/
-def normalizeConstForTy (env : ConstEvalEnv) (qt : QualType) (v : Int) : Int :=
-  normalizeConstForTyCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v none env.realFnPtr
-
 /-- Construct a typed literal/cast expression for constant `v` given alias & enum hooks. -/
 public partial def mkTypedConstExprCore (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
@@ -431,11 +427,6 @@ public partial def constQualTypeToC0TypeCore (layoutEnv : LayoutEnv)
     | other => throw s!"cannot compute layout for unresolved type {repr other}"
   go qt
 
-/-- Convert a resolved `QualType` to `C0Type` for SysV LP64 layout queries under `env`. -/
-def constQualTypeToC0Type (env : ConstEvalEnv) (qt : QualType) : Except String C0Type :=
-  constQualTypeToC0TypeCore env.layoutEnv (resolveConstAlias env) (lookupConstEnumBase? env) qt
-    (realFnPtr := env.realFnPtr)
-
 /-- Compute SysV LP64 `(size, align)` of `qt` under `scope`. -/
 def evalTypeSizeAlignCore (scope : ConstEvalScope) (qt : QualType)
     (fnNs? : Option (List String) := none) : Except String (Nat × Nat) := do
@@ -461,19 +452,6 @@ def evalFieldOffsetCore (scope : ConstEvalScope) (qt : QualType) (fld : String)
       return off
     pfx := s!"{pfx}.__base"
   fieldByteOffset scope.layoutEnv c0ty fld
-
-/-- Compute SysV LP64 `(size, align)` of `qt` under `env`. -/
-def evalTypeSizeAlign (env : ConstEvalEnv) (qt : QualType) : Except String (Nat × Nat) := do
-  let c0ty ← constQualTypeToC0Type env qt
-  typeSizeAlign env.layoutEnv c0ty
-
-/-- Compute byte offset of field `fld` inside aggregate type `qt` under `env`. -/
-def evalFieldOffset (env : ConstEvalEnv) (qt : QualType) (fld : String) : Except String Nat :=
-  evalFieldOffsetCore
-    { layoutEnv := env.layoutEnv
-      resolveAlias := resolveConstAlias env
-      lookupEnumBase := lookupConstEnumBase? env
-      realFnPtr := env.realFnPtr } qt fld
 
 /-- Compute and register SysV LP64 layout for concrete aggregate `canonName` with explicit
 header fields (`__base` / `__vtag`) and scope-aware type/enum/aggregate resolution. -/
@@ -504,19 +482,6 @@ public def ConstEvalEnv.registerClassLayoutWith (env : ConstEvalEnv) (canonName 
     else
       { env.layoutEnv with structs := env.layoutEnv.structs.insert canonName lay }
   return { env with layoutEnv := le }
-
-/-- Compute and register SysV LP64 layout for concrete `ClassDecl` `cd` under `canonName`. -/
-def ConstEvalEnv.registerClassLayout (env : ConstEvalEnv) (canonName : String)
-    (cd : ClassDecl) : ConstEvalEnv :=
-  if cd.isForwardDecl || cd.baseClass.isSome || !cd.bases.isEmpty then env
-  else
-    let isPoly :=
-      cd.methods.any (fun m => m.isVirtual || m.isOverride || m.isFinal || m.isPureVirtual) ||
-      (cd.dtor.map (fun d => d.isVirtual || d.isOverride || d.isFinal || d.isPureVirtual)
-        |>.getD false)
-    let hdr := if isPoly then [{ name := some "__vtag", ty := .u32 }] else []
-    env.registerClassLayoutWith canonName cd.isUnion hdr cd.fields
-      (resolveConstAlias env) (lookupConstEnumBase? env) (fun _ => none)
 
 private def constIntOfEnvQualType (env : ConstEvalEnv) (qt : QualType) (v : Int) : ConstInt :=
   constIntOfQualTypeCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v none env.realFnPtr
@@ -1344,24 +1309,12 @@ public def evalConstTypedWithTypedLocals (env : ConstEvalEnv)
     m.insert k (constIntOfEnvQualType env qt v)) ({} : Std.HashMap String ConstInt)
   evalConstTypedWithScope env.toScope [] none locs fuel e
 
-/-- Evaluate an integer/boolean constant expression under `env` with typed locals. -/
-def evalConstIntWithTypedLocals (env : ConstEvalEnv)
-    (typedLocals : Std.HashMap String (QualType × Int) := {})
-    (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
-  pure (← evalConstTypedWithTypedLocals env typedLocals fuel e).val
-
 /-- Evaluate a compile-time integer/boolean constant expression under `env`. -/
 public def evalConstInt (env : ConstEvalEnv) (locals : Std.HashMap String Int := {})
     (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
   let typedLocs := locals.toList.foldl (fun m (k, v) =>
     m.insert k (constIntOfLit v .none true)) ({} : Std.HashMap String ConstInt)
   pure (← evalConstTypedWithScope env.toScope [] none typedLocs fuel e).val
-
-/-- Evaluate `e` as a non-negative compile-time `Nat` dimension/capacity. -/
-def evalConstNat (env : ConstEvalEnv) (e : CppExpr) (fuel : Nat := 2048) : Except String Nat := do
-  let v ← evalConstInt env {} fuel e
-  if v >= 0 then pure v.toNat
-  else throw s!"negative compile-time dimension ({v})"
 
 /-! ## Intrinsic C++17 Type Traits (`std::is_*_v`, `cpp0::is_*_v`, `is_*::value`) -/
 

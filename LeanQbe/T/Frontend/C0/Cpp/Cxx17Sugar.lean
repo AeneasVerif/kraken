@@ -635,18 +635,6 @@ public def preprocessCxx17PostMono (unit1 : CppUnit) (realFnPtr : Bool := true) 
   let (decls4, _) := foldPreMangleDecls ceFns [] {} u3.decls realFnPtr
   pure ({ decls := decls4 }, ceFns)
 
-/-- Pre-Mangle C++17 desugaring pipeline:
-1. Anonymous namespaces `namespace { ... }` -> per-TU internal `static` symbols,
-2. Nested class/enum/alias flattening (`C::Sub`),
-3. Single public inheritance & inheriting constructors (`using Base::Base;`),
-4. Early `constexpr` function folding in constant declarations & enumerators. -/
-def preprocessCxx17 (src : String) (tuIdx : Nat := 0) (unit0 : CppUnit)
-    (realFnPtr : Bool := true) :
-    Except String (CppUnit × ConstexprFnTable) := do
-  let anonName := mkAnonNsName src tuIdx
-  let u1 := desugarAnonNamespaces anonName unit0
-  preprocessCxx17PostMono u1 realFnPtr
-
 /-! ## 5. Post-Mangle `if constexpr` Dead-Branch Pruning & `static_assert` Checking -/
 
 mutual

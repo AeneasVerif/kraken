@@ -58,10 +58,6 @@ private def regHandleClassOfQual? (sym : SymbolTable) (qt : QualType) :
       | none => none
     | _ => none
 
-/-- Extract `(clsCanon, ci)` iff `qt` is a non-reference `.regHandle` RAII class. -/
-def isRegHandleRaiiLeaf? (sym : SymbolTable) (qt : QualType) : Option (String × ClassInfo) :=
-  regHandleClassOfQual? sym qt
-
 private partial def stdRaiiShapeAux? (sym : SymbolTable) (qt : QualType) :
     Option StdRaiiShape :=
   if qt.isAnyRef then none

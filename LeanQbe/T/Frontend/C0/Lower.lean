@@ -138,10 +138,6 @@ private def tryEvalConstIdx (ctx : LowerCtx) (env : LocalEnv) (e : Expr) :
     let e' ← resolveExprCasts ctx.layout e
     pure (some (← evalConstIntExpr ctx.layout ctx.enums e'))
 
-private def isAddressableLocalType : C0Type → Bool
-  | .tuple _ | .void => false
-  | _ => true
-
 private def expandRetC0Tys (env : LayoutEnv) (rRet : C0Type) : Except String (List C0Type) := do
   match ← resolveType env rRet with
   | .void => pure []
