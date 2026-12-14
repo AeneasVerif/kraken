@@ -485,6 +485,7 @@ structure ClockTraceReport where
   asyncResetCount : Nat
   syncResetCount : Nat
   noResetCount : Nat
+  asyncPresetCount : Nat := 0
 
 /-- Mismatch diagnostic when comparing two flip-flops' reset or clock disciplines. -/
 structure FlopKindMismatch where
@@ -543,6 +544,7 @@ deriving instance Repr, Inhabited for TracedFlop, ClockTraceReport, FlopKindMism
   let mut nAsync := 0
   let mut nSync := 0
   let mut nNone := 0
+  let mut nAsyncPreset := 0
   for inst in m.insts do
     match lib.lookup inst.cellType with
     | none => .error s!"unknown cell type `{inst.cellType}` on instance `{inst.instName}`"
@@ -613,10 +615,11 @@ deriving instance Repr, Inhabited for TracedFlop, ClockTraceReport, FlopKindMism
                 requirePortSignal decls inst.instName inst.conns sc.siPin sc.siBit
                   (spec.pinWidth sc.siPin)
             .ok (some (seOrig.rootReset, seOrig.pol, siSig))
-        match lane.rst.kind with
-        | .async => nAsync := nAsync + 1
-        | .sync => nSync := nSync + 1
-        | .none => nNone := nNone + 1
+        nAsync := nAsync + if lane.rst.kind == .async then 1 else 0
+        nSync := nSync + if lane.rst.kind == .sync then 1 else 0
+        nNone := nNone +
+          if lane.rst.kind == .none && lane.preset.kind == .none then 1 else 0
+        nAsyncPreset := nAsyncPreset + if lane.preset.kind == .async then 1 else 0
         let tf : TracedFlop :=
           { instName := inst.instName
           , cellType := inst.cellType
@@ -641,7 +644,8 @@ deriving instance Repr, Inhabited for TracedFlop, ClockTraceReport, FlopKindMism
     , flops := traced.toList
     , asyncResetCount := nAsync
     , syncResetCount := nSync
-    , noResetCount := nNone }
+    , noResetCount := nNone
+    , asyncPresetCount := nAsyncPreset }
 
 /-- Compare two traced flops for clock polarity and async-vs-sync reset compatibility. -/
 def checkFlopKindCompat (gold impl : TracedFlop) : Except FlopKindMismatch Unit :=

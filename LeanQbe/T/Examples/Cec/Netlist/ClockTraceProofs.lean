@@ -972,15 +972,6 @@ private theorem match_pair_rst_ok {α : Type} {kind : ResetKind} {pin : Option S
     (∃ p, kind ≠ .none ∧ pin = some p ∧ e3 p = .ok r) := by
   cases kind <;> cases pin <;> simp at h ⊢ <;> exact h
 
-private theorem match_rstKind_ok {α : Type} {kind : ResetKind}
-    {e1 e2 e3 : Except String α} {r : α}
-    (h : (match kind with | .async => e1 | .sync => e2 | .none => e3) = .ok r) :
-    e1 = .ok r ∨ e2 = .ok r ∨ e3 = .ok r := by
-  cases kind with
-  | async => exact Or.inl h
-  | sync => exact Or.inr (Or.inl h)
-  | none => exact Or.inr (Or.inr h)
-
 private theorem step_qnPin {R : Type} {decls : NetDeclTable} {inst : CellInst}
     {lane : DffLaneSpec} {w : String → Nat} {k : Option NetBit → Except String R} {r : R}
     (h : (have __do_jp := k;
@@ -1145,7 +1136,7 @@ theorem clockTrace_sound (m : NetlistModule) (lib : CellLib) (report : ClockTrac
   simp only [Except.ok.injEq] at hRet
   subst hRet
   let Inv := fun (s : Std.HashMap NetBit ClockOrigin × Std.HashMap NetBit ResetOrigin ×
-      Array TracedFlop × Nat × Nat × Nat) =>
+      Array TracedFlop × Nat × Nat × Nat × Nat) =>
     ClockCacheSound drvMap s.1 ∧ ResetCacheSound drvMap s.2.1 ∧
       ∀ tf ∈ s.2.2.1.toList, TracedFlopSound m lib drvMap tf
   have hInv : Inv sFinal := by
@@ -1173,7 +1164,7 @@ theorem clockTrace_sound (m : NetlistModule) (lib : CellLib) (report : ClockTrac
         simp only [pure, Except.pure, Except.ok.injEq] at hDone
         subst hDone
         let LInv := fun (ls : Std.HashMap NetBit ResetOrigin × Array TracedFlop ×
-            Nat × Nat × Nat × Nat × Option NetBit) =>
+            Nat × Nat × Nat × Nat × Nat × Option NetBit) =>
           ResetCacheSound drvMap ls.1 ∧
             ∀ tf ∈ ls.2.1.toList, TracedFlopSound m lib drvMap tf
         have hLInv : LInv lFinal := by
@@ -1187,32 +1178,30 @@ theorem clockTrace_sound (m : NetlistModule) (lib : CellLib) (report : ClockTrac
           obtain ⟨ownEn, hOwnEn, hLStep⟩ := step_ownEn hLStep
           let mkYield (rc : Std.HashMap NetBit ResetOrigin)
               (rN pN : Option (Signal × ActivePol × Bool))
-              (sN : Option (Signal × ActivePol × Signal)) (nA nS nN : Nat) : Except String _ :=
+              (sN : Option (Signal × ActivePol × Signal)) : Except String _ :=
             pure (ForInStep.yield (rc, ls.2.1.push
               { instName := inst.instName, cellType := inst.cellType
-              , laneIdx := ls.2.2.2.2.2.1, rootClock := clkOrig.rootClock
+              , laneIdx := ls.2.2.2.2.2.2.1, rootClock := clkOrig.rootClock
               , polarity := clkOrig.polarity, effEnables := clkOrig.enables ++ ownEn
               , resetKind := lane.rst.kind, resetNet := rN, dSig := dSig
               , qBit := qBit, qnBit := qnBit, presetKind := lane.preset.kind
               , presetNet := pN, scanNet := sN },
-              nA, nS, nN, ls.2.2.2.2.2.1 + 1, some qBit))
-          let finishKind (rc : Std.HashMap NetBit ResetOrigin)
-              (rN pN : Option (Signal × ActivePol × Bool))
-              (sN : Option (Signal × ActivePol × Signal)) : Except String _ :=
-            match lane.rst.kind with
-            | .async => mkYield rc rN pN sN (ls.2.2.1 + 1) ls.2.2.2.1 ls.2.2.2.2.1
-            | .sync => mkYield rc rN pN sN ls.2.2.1 (ls.2.2.2.1 + 1) ls.2.2.2.2.1
-            | .none => mkYield rc rN pN sN ls.2.2.1 ls.2.2.2.1 (ls.2.2.2.2.1 + 1)
+              ls.2.2.1 + if lane.rst.kind == .async then 1 else 0,
+              ls.2.2.2.1 + if lane.rst.kind == .sync then 1 else 0,
+              ls.2.2.2.2.1 +
+                if lane.rst.kind == .none && lane.preset.kind == .none then 1 else 0,
+              ls.2.2.2.2.2.1 + if lane.preset.kind == .async then 1 else 0,
+              ls.2.2.2.2.2.2.1 + 1, some qBit))
           have hYield : ∀ (resetNet? presetNet? : Option (Signal × ActivePol × Bool))
               (scanNet? : Option (Signal × ActivePol × Signal))
-              (rc3 : Std.HashMap NetBit ResetOrigin) (nA nS nN : Nat),
+              (rc3 : Std.HashMap NetBit ResetOrigin),
               ResetCacheSound drvMap rc3 →
               TracedResetSpecSound (buildDeclTable m) drvMap inst lane.rst resetNet? →
               TracedResetSpecSound (buildDeclTable m) drvMap inst lane.preset presetNet? →
               TracedScanSpecSound (buildDeclTable m) drvMap inst spec lane.scan scanNet? →
-              mkYield rc3 resetNet? presetNet? scanNet? nA nS nN = Except.ok lStep →
+              mkYield rc3 resetNet? presetNet? scanNet? = Except.ok lStep →
               forInStepInv LInv lStep := by
-            intro resetNet? presetNet? scanNet? rc3 nA nS nN hRC3 hRstS hPreS hScS hEq
+            intro resetNet? presetNet? scanNet? rc3 hRC3 hRstS hPreS hScS hEq
             simp only [mkYield, pure, Except.pure, Except.ok.injEq] at hEq
             subst hEq
             refine ⟨hRC3, fun tf htf => ?_⟩
@@ -1231,32 +1220,32 @@ theorem clockTrace_sound (m : NetlistModule) (lib : CellLib) (report : ClockTrac
               (match lane.scan with
                | none =>
                  (Except.ok none : Except String (Option (Signal × ActivePol × Signal))) >>=
-                   fun scanNet? => finishKind rc2 resetNet? presetNet? scanNet?
+                   fun scanNet? => mkYield rc2 resetNet? presetNet? scanNet?
                | some sc =>
                  requirePortSignal (buildDeclTable m) inst.instName inst.conns sc.sePin >>=
                    fun seSig =>
                      traceResetCached drvMap (drvMap.size + 2) rc2 seSig sc.sePol >>= fun __x =>
                        if sc.siPrevLane = true then
-                         match ls.2.2.2.2.2.2 with
+                         match ls.2.2.2.2.2.2.2 with
                          | some pq =>
                            (Except.ok (.net pq) : Except String Signal) >>= fun siSig =>
                              (Except.ok (some (__x.1.rootReset, __x.1.pol, siSig)) :
                                Except String (Option (Signal × ActivePol × Signal))) >>=
-                               fun scanNet? => finishKind __x.2 resetNet? presetNet? scanNet?
+                               fun scanNet? => mkYield __x.2 resetNet? presetNet? scanNet?
                          | none =>
                            (Except.error
-                             s!"flop `{inst.instName}` lane {ls.2.2.2.2.2.1}: \
+                             s!"flop `{inst.instName}` lane {ls.2.2.2.2.2.2.1}: \
 siPrevLane has no prior lane" :
                              Except String Signal) >>= fun siSig =>
                              (Except.ok (some (__x.1.rootReset, __x.1.pol, siSig)) :
                                Except String (Option (Signal × ActivePol × Signal))) >>=
-                               fun scanNet? => finishKind __x.2 resetNet? presetNet? scanNet?
+                               fun scanNet? => mkYield __x.2 resetNet? presetNet? scanNet?
                        else
                          requirePortSignal (buildDeclTable m) inst.instName inst.conns
                            sc.siPin sc.siBit (spec.pinWidth sc.siPin) >>= fun siSig =>
                            (Except.ok (some (__x.1.rootReset, __x.1.pol, siSig)) :
                              Except String (Option (Signal × ActivePol × Signal))) >>=
-                             fun scanNet? => finishKind __x.2 resetNet? presetNet? scanNet?) =
+                             fun scanNet? => mkYield __x.2 resetNet? presetNet? scanNet?) =
                 Except.ok lStep →
               forInStepInv LInv lStep := by
             intro resetNet? presetNet? rc2 hRC2 hRstS hPreS hScRun
@@ -1266,8 +1255,7 @@ siPrevLane has no prior lane" :
               obtain ⟨scanNet?, hSN, hKind⟩ := except_bind_eq_ok hScRun; cases hSN
               have hScS : TracedScanSpecSound (buildDeclTable m) drvMap inst spec lane.scan none :=
                 fun _ => by simp [hScM]
-              rcases match_rstKind_ok hKind with h1 | h2 | h3 <;>
-                exact hYield _ _ _ _ _ _ _ hRC2 hRstS hPreS hScS ‹_›
+              exact hYield _ _ _ _ hRC2 hRstS hPreS hScS hKind
             | some sc =>
               simp only [hScM] at hScRun
               obtain ⟨seSig, hSeReq, hScRun⟩ := except_bind_eq_ok hScRun
@@ -1275,7 +1263,7 @@ siPrevLane has no prior lane" :
               obtain ⟨hRC3, hSeSnd⟩ := traceResetCached_sound hRC2 hSeTr
               by_cases hPrev : sc.siPrevLane = true
               · simp only [hPrev, ↓reduceIte] at hScRun
-                cases hPq : ls.2.2.2.2.2.2 with
+                cases hPq : ls.2.2.2.2.2.2.2 with
                 | none =>
                   simp only [hPq] at hScRun
                   obtain ⟨_, hErr, _⟩ := except_bind_eq_ok hScRun; cases hErr
@@ -1287,8 +1275,7 @@ siPrevLane has no prior lane" :
                       (some (seOrig.rootReset, seOrig.pol, .net pq)) := by
                     intro env; simp only [hScM, hPrev, ↓reduceIte]
                     exact ⟨⟨pq, rfl⟩, seSig, hSeReq, hSeSnd env⟩
-                  rcases match_rstKind_ok hKind with h1 | h2 | h3 <;>
-                    exact hYield _ _ _ _ _ _ _ hRC3 hRstS hPreS hScS ‹_›
+                  exact hYield _ _ _ _ hRC3 hRstS hPreS hScS hKind
               · simp only [hPrev] at hScRun
                 obtain ⟨siSig, hSiReq, hScRun⟩ := except_bind_eq_ok hScRun
                 obtain ⟨scanNet?, hSN, hKind⟩ := except_bind_eq_ok hScRun; cases hSN
@@ -1296,8 +1283,7 @@ siPrevLane has no prior lane" :
                     (some (seOrig.rootReset, seOrig.pol, siSig)) := by
                   intro env; simp only [hScM, hPrev]
                   exact ⟨hSiReq, seSig, hSeReq, hSeSnd env⟩
-                rcases match_rstKind_ok hKind with h1 | h2 | h3 <;>
-                  exact hYield _ _ _ _ _ _ _ hRC3 hRstS hPreS hScS ‹_›
+                exact hYield _ _ _ _ hRC3 hRstS hPreS hScS hKind
           rcases match_pair_rst_ok hLStep with
             ⟨hRK, hLStep⟩ | ⟨_, _, hLStep⟩ | ⟨rPin, hRK, hRP, hLStep⟩
           · obtain ⟨resetNet?, hRN, hLStep⟩ := except_bind_eq_ok hLStep; cases hRN
