@@ -162,6 +162,15 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
     dual-arch SysV x86-64 (`Amd64`) + AAPCS64 (`Arm64`) `Realization byteSem` machine-code
     certificates, and the formal `Nat` order-key → `CReal²` soundness bridge
     (`vm2d_cover_all_sound_creal2`, `vm2d_cover_all_offgrid_validAt2D`, `<= std3`, `0` `sorry`).
+  - `Query/{Src,Spec}/RurCheck.lean` & `Query/Proofs/RurCheck{Math,SignWp,D5Wp,Wp,Unit}.lean`
+    (`110` `#assert_std3` guards — `105/105` `public theorem`s + `5` unit defs, FrameCalc V2.8):
+    `13` pure-GPR Extended C0 functions (`brep_rur_check_root`, `brep_nf_prim_sgn` with squarefree
+    D5 dynamic splitting, `brep_rur_check_ivt`, `brep_rur_compose_poly_mod`, LP64 `_Static_assert`
+    structs, `0` malloc, `0` recursion) composed with FLINT's `326`-fn `flintQqbarRootsMod` into
+    the closed `339`-fn `brepRurCheckMod_ok : ModuleOk` + `brepRurCheckUnit : QbeUnit` (`0`
+    externs, `0` exits, acyclic, dual-arch `Amd64`+`Arm64` `byteSem` ready), bridged end-to-end
+    through `Func.wp brepRurCheckUnit.env brep_rur_check_root.body` to `Flint/Proofs/RurCert.lean`
+    via `brepRurCheckUnit_root_sound_rurCert` (`<= std3`, `0` `sorry`).
 - **Kernel-Verified x86-64 Machine-Code Certifiers:**
   - `LeanQbe/T/Examples/BRep/Amd64/NativeBRepPureGprFull.lean` (`43` verified pure-GPR x86-64
     functions) and `NativeBRepExactRat.lean` (`47` verified arbitrary-precision `BigInt`/`BigRat`
@@ -174,9 +183,15 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
     `fmpz_poly`, `fmpq_poly`, `fmpq_mat`, `arb`/`acb`, `qqbar`, `qqbar_roots_fmpz_poly_real_cert`)
     is LeanQbe-verified C0, and the mathematical RUR certificate soundness/finiteness/completeness
     theorems are formally proved in `Flint/Proofs/RurCert.lean` (`63/63` `#assert_std3`, `<= std3`,
-    `0 sorry`). The C11 orchestration layer (`flint_solve*.c`: Buchberger, Rouillier trace RUR
-    driver, LLL minpoly shrinking, and C11 `flint_solve_check_rur_cert`) is unverified C11
-    (validated under strict `-O2` ASan/UBSan/LSan + `-O3` via `test/test_flint_solve.c`).
+    `0 sorry`). The verified Extended C0 RUR checker (`brepRurCheckUnit`, `339` fns, `110`
+    `#assert_std3` guards) lifts untrusted Buchberger/RUR computation out of the soundness TCB at
+    the LeanQbe `QbeUnit` level (`brepRurCheckUnit_root_sound_rurCert` via
+    `Func.wp brepRurCheckUnit.env brep_rur_check_root.body`), whereas the C11 orchestration and
+    marshaling layer (`flint_solve*.c`: Buchberger, Rouillier trace RUR driver, LLL minpoly
+    shrinking, and the C11 counterpart `flint_solve_check_rur_cert` currently linked into
+    `libflint_valid_range.a`) remains unverified C11 until native codegen of `brepRurCheckUnit` is
+    wired into the archive (validated under strict `-O2` ASan/UBSan/LSan + `-O3` via
+    `test/test_flint_solve.c`).
 
 ### B. Unverified Components (Checked Fail-Closed at Runtime)
 - **Direct C11 Emitter (`Query/Ref/EmitC.lean`, `scripts/EmitBRepQueryC.lean`):** unverified pretty-printer
@@ -191,6 +206,11 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
   unverified CadQuery-compatible Python/ctypes front-end, OCCT A/B benchmarks, and `127.0.0.1`-only
   WebGL `#validRange` Studio delegating exact root isolation to `libflint_valid_range.a` and
   geometry/STEP checks to the C11 runtime.
+- **Verified RUR Checker Caller Preconditions (`RurCheck` / `brepRurCheckUnit`):**
+  `brepRurCheckRootSpec` and `brepRurCheckUnit_root_sound_rurCert` assume `RurFieldAlgebraWf F`,
+  `QqbarIsoAt` for `nf->theta`, and `RurFieldIsolates F` as caller preconditions on the input
+  `BrepRurField` (dischargeable inside the same `339`-fn `brepRurCheckUnit` via verified
+  `qqbar_roots_fmpq_poly_real_cert`).
 - **#validMap2D Producer Witness Assumptions (`ValidMap2DCert` / `ValidMap2DCertBridge`):**
   Pure-GPR Extended C0 `ValidMap2DCert` formally verifies the combinatorial/order-key cylindrical
   partition and cover invariants (`u_lo < u_sample < u_hi`, contiguous slabs, `fiber_idx`,
@@ -220,6 +240,7 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
 - `Ref/DemosV02.lean`: Four flagship v0.2 higher-degree algebraic CAD demos (`truss_3radical` deg-8, `apollonius_pocket`, `pentagon_flange` deg-4, `tripod_boss`).
 - `Ref/ValidMap2D.lean`: Pure-Lean `#validMap2D` bivariate polynomial, Collins/McCallum projection, and cylindrical cell model.
 - `Src/ValidMap2DCert.lean`, `Spec/ValidMap2DCert.lean`, `Proofs/ValidMap2DCertWp.lean`, `Proofs/ValidMap2DCertBridge.lean`: Verified pure-GPR Extended C0 2D cover-certificate checker (`validMap2DCertUnit : QbeUnit`, `10/10` `#assert_std3`, FrameCalc V2.8) and formal `Nat` order-key → `CReal²` soundness bridge (`7/7` `#assert_std3`).
+- `Src/RurCheck.lean`, `Spec/RurCheck.lean`, `Proofs/RurCheck{Math,SignWp,D5Wp,Wp,Unit}.lean`: Verified Extended C0 RUR root checker & D5 primitive-field sign evaluator (`13` pure-GPR fns composed into closed `339`-fn `brepRurCheckUnit : QbeUnit`, `110` `#assert_std3` guards, FrameCalc V2.8, bridged end-to-end via `Func.wp` to `Flint/Proofs/RurCert.lean`).
 - `Proofs/QueryExamples.lean`: Tier-1 `wp`/`Wp` correctness proofs (`23/23` `#assert_std3`, `<= std3`, `0 sorry`).
 - `Proofs/QueryExamplesV02.lean`: Tier-1 v0.2 demo uniqueness, fail-closed ambiguity, and `DecomposeSound` proofs (`15/15` `#assert_std3`, `<= std3`, `0 sorry`).
 - `Proofs/ValidMap2DProofs.lean`: `#validMap2D` Collins/McCallum projection, 2D sign invariance, and cylindrical cell soundness proofs (`23/23` `#assert_std3`, `<= std3`, `0 sorry`).
@@ -270,6 +291,10 @@ X64_OBJ_DIR=/tmp/leanqbe_brep_build \
 # Build & test flint_vr (4/4) + flint_solve (9/9) (-O3 or --san ASan/UBSan/LSan)
 python3 LeanQbe/T/Examples/BRep/Query/runtime/build_flint_vr.py \
   --out-archive /tmp/libflint_valid_range.a --opt-level 3 --test
+
+# Build the verified Extended C0 RUR checker QbeUnit (339 fns, 110 #assert_std3 guards)
+scripts/build_bounded.sh --stop-beam -j 2 -m 24G -t 600 --wfail \
+  LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit
 ```
 
 ### Standalone Tier-4 FreeCAD STEP Verification

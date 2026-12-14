@@ -76,6 +76,11 @@ public import LeanQbe.T.Examples.BRep.Query.Proofs.EvalSound
 public import LeanQbe.T.Examples.BRep.Query.Proofs.EvalSoundWitness
 public import LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples
 public import LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02
+public import LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckD5Wp
+public import LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckMath
+public import LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckSignWp
+public import LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit
+public import LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckWp
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertBridge
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertWp
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DProofs
@@ -88,8 +93,10 @@ public import LeanQbe.T.Examples.BRep.Query.Ref.Semantics
 public import LeanQbe.T.Examples.BRep.Query.Ref.Syntax
 public import LeanQbe.T.Examples.BRep.Query.Ref.ValidMap2D
 public import LeanQbe.T.Examples.BRep.Query.Spec.ConstraintsSolve
+public import LeanQbe.T.Examples.BRep.Query.Spec.RurCheck
 public import LeanQbe.T.Examples.BRep.Query.Spec.ValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Query.Src.ConstraintsSolve
+public import LeanQbe.T.Examples.BRep.Query.Src.RurCheck
 public import LeanQbe.T.Examples.BRep.Query.Src.ValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Ref.BezierCert
 public import LeanQbe.T.Examples.BRep.Ref.BivPoly
