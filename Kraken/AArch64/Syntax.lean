@@ -392,6 +392,15 @@ instance : ToString BarrierOp where
     | .oshst => "oshst"
     | .oshld => "oshld"
 
+/-- The system registers that Kraken models (as `mrs` sources). -/
+inductive SysReg
+  /-- EL0 read/write software thread ID register (the thread pointer on Linux). -/
+  | TPIDR_EL0
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+instance : ToString SysReg where
+  toString | .TPIDR_EL0 => "tpidr_el0"
+
 inductive Operation : RegWidth → Type
   -- Loads and Stores.
   | LDR {w} (dst : RegOrZr w) (src : AddrOrLit) : Operation w
@@ -518,6 +527,9 @@ inductive Operation : RegWidth → Type
   | DMB (op : BarrierOp) : Operation .W64
   | DSB (op : BarrierOp) : Operation .W64
   | ISB : Operation .W64
+  --
+  -- System register access.
+  | MRS (dst : RegOrZr .W64) (sysreg : SysReg) : Operation .W64
   --
   -- Exception generation.
   | BRK (imm : BitVec 16) : Operation .W64

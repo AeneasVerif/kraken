@@ -70,6 +70,7 @@ def corpus : List String := [
   "cbz x0, target", "cbnz w1, loop", "tbz x2, #5, label", "tbnz w3, #31, exit",
   "nop", ".align 4", ".align 4, 0", ".nop", ".nop 4", ".nops 8", ".nops 0",
   "dmb sy", "dmb ishld", "dsb ish", "dsb oshst", "isb", "brk #0", "brk #1000", "udf #65535",
+  "mrs x0, tpidr_el0", "mrs xzr, tpidr_el0",
   "prfm pldl1keep, [sp]", "prfm pldl2strm, [x1, #64]", "prfm plil3keep, [x0, :lo12:sym]",
   "prfm pstl1keep, [x0, x2, lsl #3]", "prfm pstl2strm, [x0, x2, sxtx #0]",
   "prfm pldl3strm, [x0, w2, uxtw #3]", "prfm plil1strm, [x0, w2, sxtw #3]",
@@ -84,6 +85,10 @@ def corpus : List String := [
 run_meta do
   let p ← Meta.parse "ldr x0, [sp, #0]\nfoo: cmp x1, x2\nbne foo\nret lr"
   assert! print p == "ldr x0, [sp]\nfoo:\nsubs xzr, x1, x2\nb.ne foo\nret"
+
+-- System register names parse in any case (Clang writes `TPIDR_EL0`) and print in lower case.
+run_meta do
+  assert! print (← Meta.parse "mrs x0, TPIDR_EL0") == "mrs x0, tpidr_el0"
 
 -- Every program in the hardware test corpus round-trips.
 run_meta do

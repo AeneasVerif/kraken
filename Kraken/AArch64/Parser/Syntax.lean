@@ -194,6 +194,13 @@ declare_syntax_cat aarch64_barrier (behavior := both)
 syntax_affixed (suffixes := barrier_op) : aarch64_barrier
 syntax "❰" term "❱" : aarch64_barrier
 
+/-- System register operand of `mrs`. -/
+declare_syntax_cat aarch64_sysreg (behavior := both)
+/-- A system register name, in any case (GNU `as` accepts both `tpidr_el0` and `TPIDR_EL0`). -/
+syntax aarch64_ident : aarch64_sysreg
+/-- Antiquotation of a system register (`SysReg`). -/
+syntax "❰" term "❱" : aarch64_sysreg
+
 -- ============================================================================
 -- Instruction Suffix Sets & Mnemonic Categories
 -- ============================================================================
@@ -497,6 +504,8 @@ syntax withPosition(&"prfm" ppSpace lineEq aarch64_prfop ", " lineEq aarch64_mem
 syntax withPosition(&"dmb" ppSpace lineEq aarch64_barrier) : aarch64_instr
 syntax withPosition(&"dsb" ppSpace lineEq aarch64_barrier) : aarch64_instr
 syntax &"isb" : aarch64_instr
+/-- Move from system register (`Xt ← sysreg`). -/
+syntax withPosition(&"mrs" ppSpace lineEq aarch64_reg ", " lineEq aarch64_sysreg) : aarch64_instr
 /-- Breakpoint: generates a Breakpoint Instruction exception (`#imm16`). -/
 syntax withPosition(&"brk" ppSpace lineEq aarch64_imm) : aarch64_instr
 /-- Permanently undefined: generates an Undefined Instruction exception (`#imm16`). -/

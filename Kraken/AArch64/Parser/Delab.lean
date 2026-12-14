@@ -285,6 +285,13 @@ def delabBarrierOp : DelabM (TSyntax `aarch64_barrier) := do
     let t ← delab
     annotateStx (← `(aarch64_barrier| ❰ $t ❱))
 
+def delabSysReg : DelabM (TSyntax `aarch64_sysreg) := do
+  match_expr ← getExpr with
+  | SysReg.TPIDR_EL0 => annotateStx (← `(aarch64_sysreg| $(mkIdentStx "tpidr_el0"):aarch64_ident))
+  | _ =>
+    let t ← delab
+    annotateStx (← `(aarch64_sysreg| ❰ $t ❱))
+
 def delabPrefetchOp : DelabM (TSyntax `aarch64_prfop) := do
   if let some op := evalPrefetchOp? (← getExpr) then
     annotateStx (mkSuffixed `aarch64_prfop "" (toString op))
@@ -937,6 +944,10 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
   | Operation.ISB =>
     unless w? == some .W64 do failure
     `(aarch64_instr| isb)
+  | Operation.MRS _ _ =>
+    let rt ← withNaryArg 0 delabRegOrZr
+    let r ← withNaryArg 1 delabSysReg
+    `(aarch64_instr| mrs $rt:aarch64_reg, $r:aarch64_sysreg)
   | Operation.BRK _ =>
     let i ← withNaryArg 0 delabImmBitVec
     `(aarch64_instr| brk $i:aarch64_imm)

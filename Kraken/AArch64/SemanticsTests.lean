@@ -165,3 +165,17 @@ Instruction exception. -/
     Operation.interp (w := .W64) (.UDF 0) ⟨0, 4⟩ {} (fun st => .done ⟨st, 4⟩) (fun a st => .done ⟨st, a⟩)) with
   | .invalid_opcode => true
   | _ => false
+
+/-! `mrs` reads `TPIDR_EL0` into a 64-bit register, and discards it when the destination is `xzr`. -/
+
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Operation.interp (w := .W64) (.MRS .X3 .TPIDR_EL0) ⟨0, 4⟩ { tpidrEL0 := 0xfedcba9876543210 }
+      (fun st => .done ⟨st, 4⟩) (fun a st => .done ⟨st, a⟩)) with
+  | .done st => st.data.regs.X3 == 0xfedcba9876543210
+  | _ => false
+
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Operation.interp (w := .W64) (.MRS .XZR .TPIDR_EL0) ⟨0, 4⟩ { tpidrEL0 := 7 }
+      (fun st => .done ⟨st, 4⟩) (fun a st => .done ⟨st, a⟩)) with
+  | .done st => st.data == { tpidrEL0 := 7 }
+  | _ => false

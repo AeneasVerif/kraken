@@ -145,6 +145,7 @@ structure StatusFlags where
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
   status : StatusFlags := .mk false false false false
+  tpidrEL0 : UInt64 := 0
   dmem : DataMem := ∅
   deriving Repr, BEq, DecidableEq
 
@@ -909,6 +910,7 @@ set_option maxHeartbeats 1000000
   -- A barrier orders a thread's accesses as other observers see them (`DMB`, `DSB`) or
   -- refetches its instructions (`ISB`); on one thread it does nothing, like `PRFM`.
   | .DMB _ | .DSB _ | .ISB => next s
+  | .MRS dst .TPIDR_EL0 => s.setRegOrZr dst s.tpidrEL0.toBitVec next
   | .BRK imm => .breakpoint imm
   | .UDF _ => .invalid_opcode
 
