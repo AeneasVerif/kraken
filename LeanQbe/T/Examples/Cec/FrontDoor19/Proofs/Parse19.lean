@@ -27,7 +27,6 @@ Proves `fd19_hdr_tail_wp`, `fd19_hdr_field_wp`, `fd19_parse_hdr_wp`, `fd19_skip_
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs

@@ -19,6 +19,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Proofs.BvLink
 public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 import LeanQbe.T.NvKit.InterpPin
+import LeanQbe.T.Examples.Cec.KissatSigs
 import LeanQbe.T.Examples.Cec.PlanLinkHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
@@ -64,6 +65,7 @@ open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
+open LeanQbe.T.Examples.Cec.KissatSigs
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.Module
 open LeanQbe.T.Examples.Cec.Src.ArtBridge
@@ -89,28 +91,22 @@ open LeanQbe.T.NvKit
         ∃ (ha : as = [i32, i32]) (hr : bs = [i32]),
           cecBvHashPairSpec (ha ▸ xs) m (hr ▸ Q) X)
 
-theorem bvHashPairFn_mem_baHost : bvHashPairFn ∈ baHostMod.fns :=
+private theorem bvHashPairFn_mem_baHost : bvHashPairFn ∈ baHostMod.fns :=
   List.mem_of_getElem? (rfl : baHostMod.fns[51]? = some bvHashPairFn)
 
-theorem baFullEnvX_of_baFullEnv {f : Sym} {as bs : List Ty}
-    {xs : Tup Val as} {m : Mem 64} {Q : Post bs} {X : XPost}
-    (h : Bitblast.Proofs.AriscaFull.baFullEnv f as bs xs m Q X) :
-    baFullEnvX f as bs xs m Q X :=
-  Or.inl h
-
-theorem baFullEnvX_bv_hash_pair {xs : Tup Val [i32, i32]} {m : Mem 64}
+private theorem baFullEnvX_bv_hash_pair {xs : Tup Val [i32, i32]} {m : Mem 64}
     {Q : Post [i32]} {X : XPost} (h : cecBvHashPairSpec xs m Q X) :
     baFullEnvX "bv_hash_pair" [i32, i32] [i32] xs m Q X :=
   Or.inr ⟨rfl, rfl, rfl, h⟩
 
-theorem baFullEnvX_row_at (i : Nat) (e : SpecEntry)
+private theorem baFullEnvX_row_at (i : Nat) (e : SpecEntry)
     (hi : Bitblast.Proofs.AriscaFull.baFullSpecTable[i]? = some e := by rfl)
     (hno : ∀ xs m Q X, e.spec xs m Q X → e.eff xs m Q X := by
       intro _ _ _ _ h; exact h) :
     ∀ xs m Q X, e.spec xs m Q X → baFullEnvX e.name e.as e.rs xs m Q X :=
   fun xs m Q X h => Or.inl (Bitblast.Proofs.AriscaFull.baFullEnv_row_at i e hi hno xs m Q X h)
 
-theorem baFullEnvX_noExit :
+private theorem baFullEnvX_noExit :
     ∀ f as bs xs m Q X X',
       baFullEnvX f as bs xs m Q X → baFullEnvX f as bs xs m Q X' := by
   intro f as bs xs m Q X X' h
@@ -118,8 +114,7 @@ theorem baFullEnvX_noExit :
   · exact Or.inl (Bitblast.Proofs.AriscaFull.baFullEnv_noExit f as bs xs m Q X X' hba)
   · exact Or.inr ⟨hnm, ha, hr, cecBvHashPairSpec_xfree _ m _ X X' hh⟩
 
-/-- `ModuleOk` for `baHostMod` (`114` fns + `wasmGuestExtern`) under `baFullEnvX`. -/
-theorem baHostModX_moduleOk : ModuleOk baFullEnvX baHostMod := by
+private theorem baHostModX_moduleOk : ModuleOk baFullEnvX baHostMod := by
   have hnd : (baHostMod.fns.map Fn.name).Nodup :=
     (List.nodup_append.mp Bitblast.Proofs.AriscaFull.baHostMod_ok.nodup).1
   refine ModuleOk.extend_env Bitblast.Proofs.AriscaFull.baHostMod_ok
@@ -196,13 +191,7 @@ declared extern `wasmGuestExtern` delegates to `Γguest`. -/
 @[expose] def cecHybPlanExecEnv (Γguest : Env) : Env :=
   cecHybExecEnvOf (kissatModule.inlinePlan fullPlan) Γguest
 
-/-! ## 3. Name Disjointness & Extern Signature Resolution (`13` Externs + `u64_mul128`) -/
-
-private def isBvName (s : String) : Bool :=
-  match s.toByteArray.data.toList with
-  | b0 :: b1 :: b2 :: _ =>
-    b0.toBitVec.toNat == 98 && b1.toBitVec.toNat == 118 && b2.toBitVec.toNat == 95
-  | _ => false
+/-! ## 3. Name Disjointness & Extern Signature Resolution (`Cec.KissatSigs`) -/
 
 private def isArName (s : String) : Bool :=
   match s.toByteArray.data.toList with
@@ -227,13 +216,6 @@ private def isExactU64Mul128 (s : String) : Bool :=
 
 private def isBaName (s : String) : Bool :=
   isBvName s || isArName s || isExactU64Mul128 s
-
-private def isCecName (s : String) : Bool :=
-  match s.toByteArray.data.toList with
-  | b0 :: b1 :: b2 :: b3 :: _ =>
-    b0.toBitVec.toNat == 99 && b1.toBitVec.toNat == 101 &&
-    b2.toBitVec.toNat == 99 && b3.toBitVec.toNat == 95
-  | _ => false
 
 private theorem baHost_all_ba_not_cec :
     baHostMod.names.all (fun s => isBaName s && !isCecName s) = true := by
@@ -291,10 +273,6 @@ private theorem cecHyb_disj_baHost :
   rw [h1] at h2
   cases h2.2
 
-private theorem mem_fn_sig_of_getElem? {fs : List Fn} {i : Nat} {fn : Fn}
-    (h : fs[i]? = some fn) : fn.sig ∈ fs.map Fn.sig :=
-  List.mem_map.mpr ⟨fn, List.mem_of_getElem? h, rfl⟩
-
 private theorem sig_ba_hash_pair :
     ("bv_hash_pair", [i32, i32], [i32]) ∈ baHostMod.fns.map Fn.sig :=
   List.mem_map.mpr ⟨bvHashPairFn, bvHashPairFn_mem_baHost, rfl⟩
@@ -338,80 +316,11 @@ private theorem sig_ba_arisca_aig :
       some ⟨"arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64],
         Arisca.WasmFull.arisca_full_solve_and_check_aig_body⟩)
 
-private theorem mem_kissatFns_of_internal {fn : Fn} (h : fn ∈ Kissat.Src.Internal.fns) :
-    fn ∈ kissatModule.fns := by
-  rw [kissatModule_fns]
-  unfold kissatFns
-  iterate 30 apply List.mem_append_left
-  exact List.mem_append_right _ h
-
-private theorem mem_kissatFns_of_kitten {fn : Fn} (h : fn ∈ Kissat.Src.Kitten.fns) :
-    fn ∈ kissatModule.fns := by
-  rw [kissatModule_fns]
-  unfold kissatFns
-  iterate 10 apply List.mem_append_left
-  exact List.mem_append_right _ h
-
-private theorem sig_k_init_ws :
-    ("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64],
-        Kissat.Src.Internal.kissat_init_workspace_body⟩,
-     mem_kissatFns_of_internal (List.mem_of_getElem? (rfl : Kissat.Src.Internal.fns[11]? = _)),
-     rfl⟩
-
-private theorem sig_k_kitten_max_vars :
-    ("kitten_max_vars", [i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kitten_max_vars", [i64], [i64], Kissat.Src.Kitten.kitten_max_vars_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[0]? = _)),
-     rfl⟩
-
-private theorem sig_k_kitten_init :
-    ("kitten_init", [i64, i32], []) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kitten_init", [i64, i32], [], Kissat.Src.Kitten.kitten_init_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[2]? = _)),
-     rfl⟩
-
-private theorem sig_k_kitten_add_clause :
-    ("kitten_add_clause", [i64, i64, i32], [.bool]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kitten_add_clause", [i64, i64, i32], [.bool], Kissat.Src.Kitten.kitten_add_clause_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[5]? = _)),
-     rfl⟩
-
-private theorem sig_k_kitten_solve :
-    ("kitten_solve", [i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kitten_solve", [i64, i64], [i64], Kissat.Src.Kitten.kitten_solve_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[14]? = _)),
-     rfl⟩
-
-private theorem sig_k_solve_bytes :
-    ("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr ⟨fullSolveBytesFn, fullSolveBytesFn_mem, rfl⟩
-
 private theorem sig_ba_u64_mul128 :
     ("u64_mul128", [i64, i64], [i64, i64]) ∈ baHostMod.fns.map Fn.sig :=
   mem_fn_sig_of_getElem?
     (rfl : baHostMod.fns[3]? =
       some ⟨"u64_mul128", [i64, i64], [i64, i64], Arisca.Src.Header.u64_mul128_body⟩)
-
-private theorem sig_k_u64_mul128 :
-    ("u64_mul128", [i64, i64], [i64, i64]) ∈ kissatModule.fns.map Fn.sig := by
-  have hmem : Kissat.Src.Float64.u64_mul128 ∈ kissatModule.fns := by
-    rw [kissatModule_fns]
-    unfold kissatFns
-    iterate 40 apply List.mem_append_left
-    exact List.mem_of_getElem? (i := 10) rfl
-  exact List.mem_map.mpr ⟨Kissat.Src.Float64.u64_mul128, hmem, rfl⟩
-
-private theorem names_eq_of_fnSigs_eq {K : Module}
-    (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
-    K.fns.map Fn.name = kissatModule.fns.map Fn.name := by
-  have := congrArg (List.map Prod.fst) hSigs
-  simpa [List.map_map, Function.comp_def, Fn.sig] using this
 
 /-! ## 4. Parametric & Concrete `ModuleOk` Theorems -/
 
@@ -470,8 +379,7 @@ private theorem filter_split_exists {α : Type _} (p : α → Bool) :
         exact ⟨x :: pre, post, by rw [hxs]; rfl,
           by rw [List.filter_cons, hx]; simp only [↓reduceIte, h.1, hpre]⟩
 
-/-- Deduplicating `u64_mul128` out of `K` preserves `ModuleOk Kissat.Proofs.Full.fullEnv`. -/
-theorem kissatNoMul128_moduleOk (K : Module)
+private theorem kissatNoMul128_moduleOk (K : Module)
     (hOk : ModuleOk Kissat.Proofs.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
     ModuleOk Kissat.Proofs.Full.fullEnv (kissatNoMul128ModOf K) := by
@@ -512,9 +420,7 @@ theorem kissatNoMul128_moduleOk (K : Module)
       rw [← hpre']
       exact List.mem_map_of_mem (List.mem_filter.mpr ⟨hgPre, bne_iff_ne.mpr hnm⟩)
 
-/-- Step 1: Link `(baHostMod, baFullEnvX)` with `(kissatNoMul128ModOf K, fullEnv)`,
-discharging the deduplicated `u64_mul128` extern via ARiSCA's exact `u64Mul128Spec`. -/
-theorem cecBaK_moduleOk (K : Module)
+private theorem cecBaK_moduleOk (K : Module)
     (hOk : ModuleOk Kissat.Proofs.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
     ModuleOk (cecBaKEnvOf K) (cecBaKModOf K) := by
@@ -694,20 +600,6 @@ theorem cecHybLinkedEnvOf_cecCheckBytesHybridSpec (K : Module)
         cecCheckBytesHybridSpec, true⟩
       rfl (fun _ _ _ _ hs => hs) xs m Q X h)
 
-theorem cecHybLinkedEnvOf_has_wasmGuest (K : Module) :
-    (cecHybLinkedEnvOf K).Has "arisca_wasm_solve_aig" wasmSolveAigSpec := by
-  intro xs m Q X h
-  have hsigBa : wasmGuestExtern.sig ∈ baHostMod.sigs :=
-    List.mem_append_right _ List.mem_cons_self
-  have hsigBaK : wasmGuestExtern.sig ∈ (cecBaKModOf K).sigs :=
-    List.mem_append_right _ List.mem_cons_self
-  exact Env.linkUnion_inl hsigBaK
-    (Env.linkUnion_inl hsigBa
-      (baFullEnvX_row_at 114
-        ⟨"arisca_wasm_solve_aig", [i64, i64, i32, i32, i32], [i32, i64, i32],
-          wasmSolveAigSpec, true⟩
-        rfl (fun _ _ _ _ hs => hs) xs m Q X h))
-
 /-! ## 5. Guest-Parameterized `Env.semScc` Bridge & Linked Soundness -/
 
 private theorem cecHybLinkedEnvOf_elim_wasmGuest {K : Module}
@@ -814,9 +706,7 @@ private theorem sccStep_wp_of_mem {M : Module} (hnd : M.namesNodup) (Γext : Env
     exact absurd (congrArg Prod.fst hsig).symm
       (hdisj fn.name (List.mem_map_of_mem hfn) ex.name (List.mem_map_of_mem hex))
 
-/-- Parametric guest-parameterized linked WP soundness for `cec_check_bytes_hybrid` under
-`cecHybExecEnvOf K Γguest` (`XPost := False`). -/
-theorem cec_check_bytes_hybrid_linked_sound_of (K : Module)
+private theorem cec_check_bytes_hybrid_linked_sound_of (K : Module)
     (hOk : ModuleOk Kissat.Proofs.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig)
     (Γguest : Env)
@@ -927,38 +817,6 @@ theorem cec_check_bytes_hybrid_planLinked_sound
   simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil] at hs
   exact hs
 
-/-- Companion `Env.ofModule` linked soundness for `cec_check_bytes_hybrid` under
-`Env.ofModule cecHybLinkedMod cecHybLinkedEnv` (`0` `ModuleOk` hypotheses, `XPost := False`). -/
-theorem cec_check_bytes_hybrid_ofModule_sound
-    (probPtr probLen hintsPtr hintsLen vmCtx hdPtr : BitVec 64)
-    (d : CecHybDescState) (probBs hintsBs workBs : List UInt8)
-    (memBase memCap : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64) (Q : Post [i64])
-    (hplen : probBs.length = probLen.toNat)
-    (hhlen : hintsBs.length = hintsLen.toNat)
-    (hwlen : workBs.length = d.work_cap.toNat)
-    (hm : (cecHybDescMem hdPtr d ⋆ bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆
-      bytesMem d.work_ptr workBs ⋆ region d.ar_work_ptr d.ar_work_cap.toNat ⋆
-      cecWasmMem vmCtx memBase memCap ⋆ R) m)
-    (hQ : ∀ (res : BitVec 64) (workBs' : List UInt8) (m' : Mem 64),
-      workBs'.length = d.work_cap.toNat →
-      (res = cecAccept64 ∨ res = cecSat64 ∨ res = cecReject64) →
-      (res = cecAccept64 → ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter) →
-      (res = cecSat64 → ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterNonEquiv p.toMiter) →
-      (cecHybDescMem hdPtr d ⋆ bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆
-        bytesMem d.work_ptr workBs' ⋆ region d.ar_work_ptr d.ar_work_cap.toNat ⋆
-        cecWasmMem vmCtx memBase memCap ⋆ R) m' →
-      Q (res, ()) m') :
-    Func.wp (Env.ofModule cecHybLinkedMod cecHybLinkedEnv)
-      Src.ArtBridge.cec_check_bytes_hybrid_body
-      (probPtr, probLen, hintsPtr, hintsLen, vmCtx, hdPtr, ()) m Q (fun _ _ _ _ => False) := by
-  have hMod := cecHybLinked_moduleOk.ofModule
-  have hmem := cecCheckBytesHybridFn_mem_linked kissatModule
-  have hsig : cecCheckBytesHybridFn.sig ∈ cecHybLinkedMod.sigs :=
-    List.mem_append_left _ (List.mem_map_of_mem hmem)
-  exact hMod.wp_mem hmem
-    ⟨hsig, cecHybLinkedEnvOf_cecCheckBytesHybridSpec kissatModule
-      ⟨d, probBs, hintsBs, workBs, memBase, memCap, R, hplen, hhlen, hwlen, hm, hQ⟩⟩
-
 /-! ## 6. Concrete `768`-Byte Hybrid `Mem 64` Non-Vacuity Slabs (`NV-0` & `NV-1`) -/
 
 @[expose] def nvHybDescPtr : BitVec 64 := 0x12B8#64
@@ -1054,8 +912,7 @@ private theorem nvHybVmBytes_sep (f : Mem 64) (hf : Eq (nvHybVmBytes.At nvHybVmC
   rw [hrz]
   simpa only [Std.ExtHashMap.sep_emp, sep_assoc] using hf
 
-/-- `nvHybMem` discharges the full separation-logic precondition of `cecCheckBytesHybridSpec`. -/
-theorem nvHybMem_sep :
+private theorem nvHybMem_sep :
     (cecHybDescMem nvHybDescPtr nvHybDesc ⋆ bytesMem nvProbPtr nvProbBs ⋆
       bytesMem nvHintsPtr [] ⋆ bytesMem nvHybDesc.work_ptr nvWorkBs ⋆
       region nvHybDesc.ar_work_ptr nvHybDesc.ar_work_cap.toNat ⋆
@@ -1103,8 +960,7 @@ theorem nvHybMem_sep :
     ac_rfl
   exact heq ▸ hm1
 
-/-- `nvHybCexMem` discharges the full separation-logic precondition of `cecCheckBytesHybridSpec`. -/
-theorem nvHybCexMem_sep :
+private theorem nvHybCexMem_sep :
     (cecHybDescMem nvHybDescPtr nvHybDesc ⋆ bytesMem nvProbPtr nvBadProbBs ⋆
       bytesMem nvHintsPtr nvCexHintsBs ⋆ bytesMem nvHybDesc.work_ptr nvWorkBs ⋆
       region nvHybDesc.ar_work_ptr nvHybDesc.ar_work_cap.toNat ⋆
@@ -1351,11 +1207,6 @@ private theorem cecHybFlatTbl_sound_exec (Γguest : Env) :
   tblSound_of_wp cecHybModule_wf fun _ hfn _ _ _ _ hG =>
     sccStep_wp_of_mem cecHybLinked_moduleOk.nodup Γguest (List.mem_append_right _ hfn) hG
 
-private theorem cecHybFlatTbl_sound_ofModule :
-    TblSound (Env.ofModule cecHybLinkedMod cecHybLinkedEnv) cecHybFlatTbl :=
-  tblSound_of_wp cecHybModule_wf fun _ hfn _ _ _ _ hG =>
-    cecHybLinked_moduleOk.ofModule.wp_mem (List.mem_append_right _ hfn) hG
-
 private theorem hybrid_nv_accept_of_tblSound {Γ : Env} (htbl : TblSound Γ cecHybFlatTbl) :
     ∀ (Q : Post [i64]),
       Func.wp Γ Src.ArtBridge.cec_check_bytes_hybrid_body
@@ -1421,27 +1272,6 @@ theorem cec_check_bytes_hybrid_nv_cex (Γguest : Env) :
         Q (fun _ _ _ _ => False) →
       ∃ m' : Mem 64, Q (cecSat64, ()) m' :=
   hybrid_nv_cex_of_tblSound (cecHybFlatTbl_sound_exec Γguest)
-
-/-- Companion `Env.ofModule` hybrid accept `NV-1` (`ret = 20#64`, `0` `ModuleOk` hypotheses). -/
-theorem cec_check_bytes_hybrid_ofModule_nv_accept :
-    ∀ (Q : Post [i64]),
-      Func.wp (Env.ofModule cecHybLinkedMod cecHybLinkedEnv)
-        Src.ArtBridge.cec_check_bytes_hybrid_body
-        (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvHybVmCtx, nvHybDescPtr, ()) nvHybMem
-        Q (fun _ _ _ _ => False) →
-      ∃ m' : Mem 64, Q (cecAccept64, ()) m' :=
-  hybrid_nv_accept_of_tblSound cecHybFlatTbl_sound_ofModule
-
-/-- Companion `Env.ofModule` hybrid counterexample `NV-1` (`ret = 10#64`, `0` `ModuleOk`
-hypotheses). -/
-theorem cec_check_bytes_hybrid_ofModule_nv_cex :
-    ∀ (Q : Post [i64]),
-      Func.wp (Env.ofModule cecHybLinkedMod cecHybLinkedEnv)
-        Src.ArtBridge.cec_check_bytes_hybrid_body
-        (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvHybVmCtx, nvHybDescPtr, ()) nvHybCexMem
-        Q (fun _ _ _ _ => False) →
-      ∃ m' : Mem 64, Q (cecSat64, ()) m' :=
-  hybrid_nv_cex_of_tblSound cecHybFlatTbl_sound_ofModule
 
 /-- Concrete `nvHybMem` precondition discharge for `cec_check_bytes_hybrid_linked_sound`
 (`0` `ModuleOk` hypotheses). -/

@@ -39,7 +39,6 @@ and composes `cecFd19Reducer_moduleOk`, `cecFd19Pair_moduleOk`,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Full
