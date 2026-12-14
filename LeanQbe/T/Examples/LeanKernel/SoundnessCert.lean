@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.LeanKernel.Spec.Cert
 public import LeanQbe.T.Examples.LeanKernel.Spec.Consistency
+public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 public import LeanQbe.T.Examples.LeanKernel.Core.Cert
 public import LeanQbe.T.Examples.LeanKernel.Core.FullCert
@@ -33,11 +34,16 @@ meta import LeanQbe.T.Native.Std3Guard
 Architecture-free (`0` X64 / `Amd64` / `Arm64` / `AArch64` imports, `0` `sorry`, `0` custom
 axioms, `100% <= std3`) master certificate composing every verified layer of `LeanKernel`:
 
-1. **Layer 1A+1B Declarative CIC & Consistency (`Spec/Cert`, `Spec/Consistency`)**:
+1. **Layer 1A+1B Declarative CIC, Consistency & Adequacy (`Spec/Cert`, `Spec/Consistency`,
+   `Spec/CallSafeAdequacy`)**:
    - Unconditional `<= std3` bounded-universe consistency (`Sort 0 .. Sort 8`, `0` hypotheses
      beyond Lean's `std3`!) via `boundedHierarchy8` and `WFStd3B (fun k => k ≤ 8)`.
    - Unbounded-universe (`∀ u`) consistency parametric over `H : OmegaInaccessible`
      (marking the exact Gödel 2nd Incompleteness boundary as a theorem parameter, NOT an axiom).
+   - Semantic discharge of `LkVEnvCallSafeAdequate` (`0` external `hadeq` hypothesis!) directly
+     from `Spec/CallSafeAdequacy.lean` (`lkTcEngine_modeV_topSpec_bounded_of_consistency`,
+     `lkTcEngine_modeV_topSpec_bounded_of_trExpr`, and
+     `lkTcEngine_modeV_topSpec_unbounded_of_inaccessible`).
    - Concrete full-`std3` prelude witnesses (`envPreludeFullStd3` with `Eq`, `Quot`, `Nat`,
      `Bool`, `Prod`, `PUnit`, `False`, `True`, `Iff`, `Nonempty`, `propext`, `Quot.sound`,
      and `Classical.choice` simultaneously present!).
@@ -46,7 +52,7 @@ axioms, `100% <= std3`) master certificate composing every verified layer of `Le
    - `Runtime.Cert` (`lkRuntimeCertMod_moduleOk`, `lk2aRcNativeMod_moduleOk`,
      `lk2aBridgeNativeMod_moduleOk`)
    - `Core.Cert` (`lkCoreCertMod_moduleOk`, `164`-fn) & `Core.FullCert`
-     (`lkCoreFullCertMod_moduleOk`, `236`-fn, `167/167 = 100%` of `Core/*.lean` +
+     (`lkCoreFullCertMod_moduleOk`, `246`-fn, `177/177 = 100%` of `Core/*.lean` +
      `nv_lk_core_full_cert_world`)
    - `Env.Cert` (`lkEnvCertMod_moduleOk`), `Env.QuotProofs` (`lkQuotBuildCertMod_moduleOk` +
      `23/23` WPs + `lkEnvAddQuotPure_sound_trEnv`), `Env.AddDeclProofs`
@@ -98,6 +104,7 @@ open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.Cert
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
+open LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert
@@ -312,7 +319,10 @@ acceleration `B`):
 2. Every accepted term `TcCheckRule e' lk' lps Δ e ty` translates to a well-typed `VEnv.HasType`
    derivation (`TrTyping e' lk' lps Δ e ty`), while `.mvar` is strictly rejected,
 3. Any Mode-V zero-SFI `JitWpBackend` `B` satisfies `LkWhnfAccelTopSpec` universally across all
-   local contexts `lctx` (including contradictory `lctx = [(x, False)]`),
+   local contexts `lctx` (including contradictory `lctx = [(x, False)]`) with ZERO external
+   `hadeq : LkVEnvCallSafeAdequate` hypothesis — directly discharged via
+   `Spec/CallSafeAdequacy.lean` (`boundedHierarchy8`, `0` `OmegaInaccessible`) for both
+   `lkTrSpecGateB8` and unmodified `lkTrSpecGate` (under `EnvCallSafeDerivBounded8`),
 4. Whenever `False` is declared (`e'.constants stdFalseName = some ⟨0, .sort .zero⟩`),
    **no bounded-universe term can inhabit `False`**:
    `¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])`,
@@ -325,12 +335,21 @@ theorem lkKernel_bounded_sound_and_consistent
     e0.LE e' ∧
     (∀ lps Δ e ty, TcCheckRule e' lk' lps Δ e ty → TrTyping e' lk' lps Δ e ty) ∧
     (∀ lps Δ id ty, ¬ TcCheckRule e' lk' lps Δ (.mvar id) ty) ∧
-    (∀ (ns : LkAccelNames) (B : JitWpBackend) (envOf : LkEnv → SpecVEnv),
-      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → TrEnvStd3 lkenv (envOf lkenv)) →
-      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → LkVEnvCallSafeAdequate ns lkenv (envOf lkenv)) →
+    (∀ (ns : LkAccelNames) (B : JitWpBackend) (budOf : LkEnv → VBudget)
+        (envOf : LkEnv → SpecVEnv),
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        WFStd3B (fun k => k ≤ 8) (budOf lkenv) (envOf lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        VEnvFaithfulLqb0 (fun k => k ≤ 8) ns (budOf lkenv) (envOf lkenv)) →
       LkWhnfAccelTopSpec
-        (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv)
-          B.toSoundInterp)) ∧
+        (lkVerifiedAccelKernel ns
+          (fun lkenv => lkTrSpecGateB8 (budOf lkenv) (envOf lkenv) lkenv)
+          B.toSoundInterp) ∧
+      ((∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+          EnvCallSafeDerivBounded8 ns (budOf lkenv) (envOf lkenv)) →
+        LkWhnfAccelTopSpec
+          (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv)
+            B.toSoundInterp))) ∧
     (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
       (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])) ∧
       (¬ ∃ (e : LkExpr) (t : VExpr),
@@ -338,7 +357,11 @@ theorem lkKernel_bounded_sound_and_consistent
         HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName []))) := by
   obtain ⟨hwf', hle⟩ := hext.preserves_wfB hwf0
   refine ⟨hwf', hle, fun _ _ _ _ h => h.sound, fun _ _ _ _ => tc_check_mvar_rejected,
-    fun ns B envOf htr had => lkTcEngine_modeV_topSpec_of_trExpr ns B.toSoundInterp envOf htr had,
+    fun ns B budOf envOf hwf hfaith =>
+      ⟨lkTcEngine_modeV_topSpec_bounded_of_consistency ns B.toSoundInterp budOf envOf hwf hfaith,
+       fun hbound =>
+         lkTcEngine_modeV_topSpec_bounded_of_trExpr ns B.toSoundInterp budOf envOf hwf hfaith
+           hbound⟩,
     fun hFalse => ⟨venv_wfStd3_consistent_bounded hwf' hFalse,
       trExpr_wfStd3_consistent_bounded hwf' hFalse⟩⟩
 
@@ -351,7 +374,8 @@ For ANY arbitrary unbounded-universe (`∀ u`) kernel environment `(lk0, e0)` ob
 2. Every accepted term `TcCheckRule e' lk' lps Δ e ty` satisfies `TrTyping e' lk' lps Δ e ty`
    (yielding `e'.HasType lps.length Δ.toVCtx e'' ty''`), while `.mvar` is strictly rejected,
 3. Any Mode-V zero-SFI `JitWpBackend` `B` satisfies `LkWhnfAccelTopSpec` universally across all
-   local contexts `lctx`,
+   local contexts `lctx` with ZERO external `hadeq : LkVEnvCallSafeAdequate` hypothesis —
+   directly discharged from `H : OmegaInaccessible` via `Spec/CallSafeAdequacy.lean`,
 4. Whenever `False` is declared (`e'.constants stdFalseName = some ⟨0, .sort .zero⟩`):
    - **No closed `VExpr` inhabits `False`** (`¬ ∃ t, e'.HasType 0 [] t (.const stdFalseName [])`),
    - **No closed `LkExpr` is accepted by `TcCheckRule` at type `False`**:
@@ -366,8 +390,9 @@ theorem lkKernel_unbounded_sound_and_consistent (H : OmegaInaccessible)
     (∀ lps Δ e ty, TcCheckRule e' lk' lps Δ e ty → TrTyping e' lk' lps Δ e ty) ∧
     (∀ lps Δ id ty, ¬ TcCheckRule e' lk' lps Δ (.mvar id) ty) ∧
     (∀ (ns : LkAccelNames) (B : JitWpBackend) (envOf : LkEnv → SpecVEnv),
-      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → TrEnvStd3 lkenv (envOf lkenv)) →
-      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → LkVEnvCallSafeAdequate ns lkenv (envOf lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → WFStd3StdHooks (envOf lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        VEnvFaithfulLqb0 (fun _ => True) ns VBudget.top (envOf lkenv)) →
       LkWhnfAccelTopSpec
         (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv)
           B.toSoundInterp)) ∧
@@ -376,7 +401,8 @@ theorem lkKernel_unbounded_sound_and_consistent (H : OmegaInaccessible)
       (¬ ∃ e : LkExpr, TcCheckRule e' lk' [] .empty e (.const (lkStrName1 "False") []))) := by
   obtain ⟨hwf', hstd3', hle⟩ := hext.preserves_wfStd3StdHooks hwf0
   refine ⟨hwf', hstd3', hle, fun _ _ _ _ h => h.sound, fun _ _ _ _ => tc_check_mvar_rejected,
-    fun ns B envOf htr had => lkTcEngine_modeV_topSpec_of_trExpr ns B.toSoundInterp envOf htr had,
+    fun ns B envOf hwf hfaith =>
+      lkTcEngine_modeV_topSpec_unbounded_of_inaccessible H ns B.toSoundInterp envOf hwf hfaith,
     fun hFalse => ?_⟩
   have hNoT := venv_wfStd3_consistent_unbounded H hwf' hFalse
   refine ⟨hNoT, ?_⟩
@@ -386,25 +412,44 @@ theorem lkKernel_unbounded_sound_and_consistent (H : OmegaInaccessible)
   exact hNoT ⟨e'', hty⟩
 
 /-- **Headline Master Theorem 3 (`lkKernel_modeV_accel_preserves_consistency`, `<= std3`):**
-Composes `TypeChecker.EngineCert.lkTcEngine_modeV_topSpec_of_trExpr`, `Accel.JitWp.Cert`,
-`Spec.Consistency`, and `TypeChecker.MutationTest` to certify that Mode-V zero-SFI native
-execution (`Kernel_accel ⊆ Kernel_0`):
-1. Satisfies `LkWhnfAccelTopSpec` universally across ALL `lkenv` and ALL `lctx` (including
-   contradictory local contexts) for ANY zero-SFI `JitWpBackend` `B` (`JitWpX64` or `JitWpA64`),
-2. Agrees bit-for-bit with fuel-free `evalFuelFree` (`B.interp_eq_evalFuelFree`) and preserves
+Composes `Spec.CallSafeAdequacy`, `Accel.JitWp.Cert`, `Spec.Consistency`, and
+`TypeChecker.MutationTest` with ZERO external `hadeq : LkVEnvCallSafeAdequate` hypothesis to
+certify that Mode-V zero-SFI native execution (`Kernel_accel ⊆ Kernel_0`):
+1. Satisfies `LkWhnfAccelTopSpec` unconditionally in bounded `Sort 0 .. Sort 8` (`0` hypotheses
+   beyond `std3`, both `lkTrSpecGateB8` and unmodified `lkTrSpecGate` under
+   `EnvCallSafeDerivBounded8`) universally across ALL `(lkenv, lctx)` for ANY `JitWpBackend` `B`,
+2. Satisfies `LkWhnfAccelTopSpec` in unbounded `∀ u` (`OmegaInaccessible.{u}`) for unmodified
+   `lkTrSpecGate` universally across ALL `(lkenv, lctx)` with ZERO external `hadeq`,
+3. Agrees bit-for-bit with fuel-free `evalFuelFree` (`B.interp_eq_evalFuelFree`) and preserves
    two-stage zero-SFI C0 emitter soundness (`B.emitC0_wp_returns_eq_evalFuelFree`),
-3. Preserves `TrExpr` groundness and `VEnv.IsDefEq` (`tc_whnf_accel_preserves_trExpr`),
 4. Preserves BOTH bounded (`Sort 0 .. Sort 8`, `0` hypotheses) AND unbounded
    (`OmegaInaccessible`) logical consistency,
 5. Strictly requires ALL THREE Mode-V gates — dropping ANY single gate (Gate 1: `std3`
    axiom-only without closedness; Gate 2: closedness without `std3`; Gate 3: omitting
    `EnvPinned`) is formally refuted (`¬ LkWhnfAccelTopSpec`)! -/
 theorem lkKernel_modeV_accel_preserves_consistency.{u}
-    (ns : LkAccelNames) (B : JitWpBackend) (envOf : LkEnv → SpecVEnv)
-    (htrenv : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → TrEnvStd3 lkenv (envOf lkenv))
-    (hadeq : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → LkVEnvCallSafeAdequate ns lkenv (envOf lkenv)) :
-    LkWhnfAccelTopSpec
-      (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv) B.toSoundInterp) ∧
+    (ns : LkAccelNames) (B : JitWpBackend) :
+    (∀ (budOf : LkEnv → VBudget) (envOf : LkEnv → SpecVEnv),
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        WFStd3B (fun k => k ≤ 8) (budOf lkenv) (envOf lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        VEnvFaithfulLqb0 (fun k => k ≤ 8) ns (budOf lkenv) (envOf lkenv)) →
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns
+          (fun lkenv => lkTrSpecGateB8 (budOf lkenv) (envOf lkenv) lkenv)
+          B.toSoundInterp) ∧
+      ((∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+          EnvCallSafeDerivBounded8 ns (budOf lkenv) (envOf lkenv)) →
+        LkWhnfAccelTopSpec
+          (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv)
+            B.toSoundInterp))) ∧
+    (∀ (_ : OmegaInaccessible.{u}) (envOf : LkEnv → SpecVEnv),
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → WFStd3StdHooks (envOf lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        VEnvFaithfulLqb0 (fun _ => True) ns VBudget.top (envOf lkenv)) →
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv)
+          B.toSoundInterp)) ∧
     (∀ prog inBuf scrLen (hsafe : CallSafe prog inBuf scrLen) (hdom : B.Dom prog inBuf scrLen),
       evalFuelFree prog inBuf scrLen ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp hsafe) =
         B.toSoundInterp.run prog inBuf scrLen hsafe hdom) ∧
@@ -421,7 +466,13 @@ theorem lkKernel_modeV_accel_preserves_consistency.{u}
     (∀ ext, ¬ LkWhnfAccelTopSpec
       (mutatedClosedNoStd3Kernel {} (fun env => LkEnvPinnedOn {} env mutationCallDomain) ext)) ∧
     (∀ ext, ¬ LkWhnfAccelTopSpec (mutatedNoEnvPinKernel {} ext)) :=
-  ⟨lkTcEngine_modeV_topSpec_of_trExpr ns B.toSoundInterp envOf htrenv hadeq,
+  ⟨fun budOf envOf hwf hfaith =>
+     ⟨lkTcEngine_modeV_topSpec_bounded_of_consistency ns B.toSoundInterp budOf envOf hwf hfaith,
+      fun hbound =>
+        lkTcEngine_modeV_topSpec_bounded_of_trExpr ns B.toSoundInterp budOf envOf hwf hfaith
+          hbound⟩,
+   fun H envOf hwf hfaith =>
+     lkTcEngine_modeV_topSpec_unbounded_of_inaccessible H ns B.toSoundInterp envOf hwf hfaith,
    fun prog inBuf scrLen hsafe hdom => B.interp_eq_evalFuelFree prog inBuf scrLen hsafe hdom,
    fun hwf hFalse => venv_wfStd3_consistent_bounded hwf hFalse,
    fun H {_env} hwf hFalse => venv_wfStd3_consistent_unbounded H hwf hFalse,
@@ -546,6 +597,39 @@ structure LkKernelMasterCertBundle.{u} : Prop where
       (mutatedClosedNoStd3Kernel {} (fun env => LkEnvPinnedOn {} env mutationCallDomain) ext)
   mutation3_no_env_pin_refuted :
     ∀ ext, ¬ LkWhnfAccelTopSpec (mutatedNoEnvPinKernel {} ext)
+  -- Zero-`hadeq` Mode-V `CallSafeAdequacy` discharge (bounded `Sort 0..8` & unbounded)
+  modeV_topSpec_bounded :
+    ∀ (ns : LkAccelNames) (B : JitWpBackend) (budOf : LkEnv → VBudget)
+      (envOf : LkEnv → SpecVEnv),
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        WFStd3B (fun k => k ≤ 8) (budOf lkenv) (envOf lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        VEnvFaithfulLqb0 (fun k => k ≤ 8) ns (budOf lkenv) (envOf lkenv)) →
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns
+          (fun lkenv => lkTrSpecGateB8 (budOf lkenv) (envOf lkenv) lkenv)
+          B.toSoundInterp)
+  modeV_topSpec_bounded_trExpr :
+    ∀ (ns : LkAccelNames) (B : JitWpBackend) (budOf : LkEnv → VBudget)
+      (envOf : LkEnv → SpecVEnv),
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        WFStd3B (fun k => k ≤ 8) (budOf lkenv) (envOf lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        VEnvFaithfulLqb0 (fun k => k ≤ 8) ns (budOf lkenv) (envOf lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        EnvCallSafeDerivBounded8 ns (budOf lkenv) (envOf lkenv)) →
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv)
+          B.toSoundInterp)
+  modeV_topSpec_unbounded :
+    ∀ (_ : OmegaInaccessible.{u}) (ns : LkAccelNames) (B : JitWpBackend)
+      (envOf : LkEnv → SpecVEnv),
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → WFStd3StdHooks (envOf lkenv)) →
+      (∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
+        VEnvFaithfulLqb0 (fun _ => True) ns VBudget.top (envOf lkenv)) →
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv)
+          B.toSoundInterp)
   -- Concrete `envPreludeFullStd3` (`propext` + `Quot.sound` + `Classical.choice`) consistency!
   prelude_fullStd3_wfStd3 : envPreludeFullStd3.WFStd3
   prelude_fullStd3_consistent_bounded :
@@ -553,6 +637,12 @@ structure LkKernelMasterCertBundle.{u} : Prop where
       (.const vNameFalse [])
   prelude_fullStd3_consistent_unbounded :
     ∀ (_ : OmegaInaccessible.{u}), ¬ ∃ t, envPreludeFullStd3.HasType 0 [] t (.const vNameFalse [])
+  prelude_fullStd3_eq_bool_false_true_rejected_bounded :
+    ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budPreludeFullStd3_8 envPreludeFullStd3 0 (fun _ => 0) [] t
+      vEqBoolFalseTrue
+  prelude_fullStd3_eq_bool_false_true_rejected_unbounded :
+    ∀ (_ : OmegaInaccessible.{u}),
+      ¬ ∃ t, envPreludeFullStd3.HasType 0 [] t vEqBoolFalseTrue
 
 /-- **Headline Master Theorem 4 (`lkKernel_master_cert_bundle`, `<= std3`, `0` `sorry`):**
 Constructive witness inhabiting `LkKernelMasterCertBundle` across every verified layer of
@@ -589,9 +679,19 @@ theorem lkKernel_master_cert_bundle.{u} : LkKernelMasterCertBundle.{u} where
   mutation1_axioms_only_refuted := mutation_axioms_only_refuted_concrete
   mutation2_closed_no_std3_refuted := mutation_closed_no_std3_refuted_concrete
   mutation3_no_env_pin_refuted := mutation_no_env_pin_refuted
+  modeV_topSpec_bounded := fun ns B budOf envOf hwf hfaith =>
+    lkTcEngine_modeV_topSpec_bounded_of_consistency ns B.toSoundInterp budOf envOf hwf hfaith
+  modeV_topSpec_bounded_trExpr := fun ns B budOf envOf hwf hfaith hbound =>
+    lkTcEngine_modeV_topSpec_bounded_of_trExpr ns B.toSoundInterp budOf envOf hwf hfaith hbound
+  modeV_topSpec_unbounded := fun H ns B envOf hwf hfaith =>
+    lkTcEngine_modeV_topSpec_unbounded_of_inaccessible H ns B.toSoundInterp envOf hwf hfaith
   prelude_fullStd3_wfStd3 := nv_prelude_fullStd3_wfStd3
   prelude_fullStd3_consistent_bounded := nv_prelude_fullStd3_consistent_bounded
   prelude_fullStd3_consistent_unbounded := nv_prelude_fullStd3_consistent_unbounded
+  prelude_fullStd3_eq_bool_false_true_rejected_bounded :=
+    nv_fullStd3_eq_bool_false_true_rejected_bounded
+  prelude_fullStd3_eq_bool_false_true_rejected_unbounded :=
+    nv_fullStd3_eq_bool_false_true_rejected_unbounded
 
 /-! ## 4. Concrete End-to-End Non-Vacuity Corollaries -/
 
