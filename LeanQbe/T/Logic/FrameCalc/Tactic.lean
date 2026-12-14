@@ -516,7 +516,7 @@ syntax (name := grindFoldPk) "fold_pk" (ppSpace Parser.Tactic.location)? : grind
 /-- Transparency-guarded memory comparison: never triggers default-transparency `isDefEq`.
 When `allowAssignTarget := true` and `mem` is an assignable metavariable (e.g. `{m}` in
 `probe_step_facts ... (by fperm hm)`), assigns `mem := hMem` safely. -/
-private def sameMemSafe? (m1 m2 : Expr) (allowAssignTarget : Bool := false) : MetaM Bool := do
+def sameMemSafe? (m1 m2 : Expr) (allowAssignTarget : Bool := false) : MetaM Bool := do
   let m1 ← instantiateMVars m1
   let m2 ← instantiateMVars m2
   if m1 == m2 then return true
@@ -529,7 +529,7 @@ private def sameMemSafe? (m1 m2 : Expr) (allowAssignTarget : Bool := false) : Me
 
 /-- Wrap `pf` in `mkExpectedTypeHint` only when its inferred type is not already syntactically
 equal to `tgt`, avoiding duplicate copies of large goal expressions in `.olean.private`. -/
-private def ensureExpectedType (pf tgt : Expr) : MetaM Expr := do
+def ensureExpectedType (pf tgt : Expr) : MetaM Expr := do
   let tgt ← instantiateMVars tgt
   if (← instantiateMVars (← inferType pf)) == tgt then return pf
   mkExpectedTypeHint pf tgt
@@ -542,7 +542,7 @@ private def castHeapMem (hPf pPred hMem mem : Expr) : MetaM Expr := do
 
 /-- Resolve `[d1, d2, ...]` explicit unfold targets: local `let` bindings become `FVarId`s,
 global constants become `Name`s. -/
-private def elabUnfoldTargets (ids : Array Ident) : TermElabM (Array Name × Array FVarId) := do
+def elabUnfoldTargets (ids : Array Ident) : TermElabM (Array Name × Array FVarId) := do
   let mut consts : Array Name := #[]
   let mut lets : Array FVarId := #[]
   let lctx ← getLCtx
@@ -563,7 +563,9 @@ private def elabUnfoldTargets (ids : Array Ident) : TermElabM (Array Name × Arr
 returning structured mismatch diagnostics on failure. -/
 partial def proveSepPermExprWithDiag? (tgt0 : Expr)
     (unfoldConsts : Array Name := #[]) (unfoldLets : Array FVarId := #[])
-    (allowFrameMVar : Bool := true) : MetaM (Except (Option PermDiag) Expr) := do
+    (allowFrameMVar : Bool := true)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) :
+    MetaM (Except (Option PermDiag) Expr) := do
   let tgt := (← instantiateMVars tgt0).cleanupAnnotations
   if let some (eqTy, lhs, rhs) := tgt.eq? then
     let eqTyW ← whnfR eqTy
@@ -571,7 +573,7 @@ partial def proveSepPermExprWithDiag? (tgt0 : Expr)
       if !body.hasLooseBVars && body.isProp && (← isMemTy memTy) then
         let sc ← mkSepCtx memTy
         match ← sc.provePermEqWithDiag? lhs rhs (allowReducible := true)
-            unfoldConsts unfoldLets allowFrameMVar with
+            unfoldConsts unfoldLets allowFrameMVar (extraAtomMatch? := extraAtomMatch?) with
         | .ok pf? =>
           let pf ← pGet pf? (← instantiateMVars lhs)
           return .ok (← ensureExpectedType pf tgt0)
@@ -580,7 +582,7 @@ partial def proveSepPermExprWithDiag? (tgt0 : Expr)
       if ← sameMemSafe? mL mR then
         let sc ← mkSepCtx (← inferType mL)
         match ← sc.provePermEqWithDiag? pL pR (allowReducible := true)
-            unfoldConsts unfoldLets allowFrameMVar with
+            unfoldConsts unfoldLets allowFrameMVar (extraAtomMatch? := extraAtomMatch?) with
         | .ok pf? =>
           let hPQ ← pGet pf? (← instantiateMVars pL)
           let hApp ←
@@ -590,7 +592,8 @@ partial def proveSepPermExprWithDiag? (tgt0 : Expr)
         | .error diag => return .error (some diag)
   if tgt.isAppOfArity ``Iff 2 then
     let propEq ← mkEq (tgt.getArg! 0) (tgt.getArg! 1)
-    match ← proveSepPermExprWithDiag? propEq unfoldConsts unfoldLets allowFrameMVar with
+    match ← proveSepPermExprWithDiag? propEq unfoldConsts unfoldLets allowFrameMVar
+        extraAtomMatch? with
     | .ok hEq =>
       return .ok (← ensureExpectedType (← mkAppM ``iff_of_eq #[hEq]) tgt0)
     | .error d => return .error d
@@ -604,66 +607,72 @@ partial def proveSepPermExpr? (tgt0 : Expr)
   | .ok pf => return some pf
   | .error _ => return none
 
-private def checkSepPermKernelIfEnabled (label : String) (g : MVarId) (pf tgt : Expr) :
-    MetaM Unit := do
+def checkKernelPfIfEnabled (label : String) (pf tgt : Expr) : MetaM Unit := do
   unless framecalc.check.get (← getOptions) do return
-  g.withContext do
-    let pf ← instantiateMVars pf
-    let tgt ← instantiateMVars tgt
-    if !pf.hasMVar && !tgt.hasMVar then
-      let env ← getEnv
-      let lctx ← instantiateLCtxMVars (← getLCtx)
-      match Lean.Kernel.check env lctx pf with
-      | .error e =>
-        throwError "{label} G1: kernel rejected proof\n{e.toMessageData (← getOptions)}"
-      | .ok ty =>
-        unless Lean.Kernel.isDefEqGuarded env lctx ty tgt do
-          throwError "{label} G1: proof of{indentExpr ty}\nclaimed as{indentExpr tgt}"
+  let pf ← instantiateMVars pf
+  let tgt ← instantiateMVars tgt
+  if !pf.hasMVar && !tgt.hasMVar then
+    let env ← getEnv
+    let lctx ← instantiateLCtxMVars (← getLCtx)
+    match Lean.Kernel.check env lctx pf with
+    | .error e =>
+      throwError "{label} G1: kernel rejected proof\n{e.toMessageData (← getOptions)}"
+    | .ok ty =>
+      unless Lean.Kernel.isDefEqGuarded env lctx ty tgt do
+        throwError "{label} G1: proof of{indentExpr ty}\nclaimed as{indentExpr tgt}"
+
+def checkSepPermKernelIfEnabled (label : String) (g : MVarId) (pf tgt : Expr) :
+    MetaM Unit :=
+  g.withContext (checkKernelPfIfEnabled label pf tgt)
 
 def runSepPermGoalCore (g : MVarId) (unfoldConsts : Array Name := #[])
-    (unfoldLets : Array FVarId := #[]) : MetaM Unit := g.withContext do
+    (unfoldLets : Array FVarId := #[])
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
+    (label : String := "sep_perm") : MetaM Unit := g.withContext do
   let tgt0 ← instantiateMVars (← g.getType)
-  match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true) with
+  match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true)
+      extraAtomMatch? with
   | .ok pf =>
     let tgtInst ← instantiateMVars tgt0
-    checkSepPermKernelIfEnabled "sep_perm" g pf tgtInst
+    checkSepPermKernelIfEnabled label g pf tgtInst
     g.assign pf
   | .error (some diag) =>
-    throwError "sep_perm: goal is not a `⋆`-permutation equality (reducible transparency):\
-      {indentExpr tgt0}{formatPermDiag diag "sep_perm"}"
+    throwError "{label}: goal is not a `⋆`-permutation equality (reducible transparency):\
+      {indentExpr tgt0}{formatPermDiag diag label}"
   | .error none =>
-    throwError "sep_perm: goal is not a `⋆`-permutation equality:{indentExpr tgt0}"
+    throwError "{label}: goal is not a `⋆`-permutation equality:{indentExpr tgt0}"
 
 def runSepPermGoal (g : MVarId) : MetaM Unit :=
   runSepPermGoalCore g
 
-def runSepPermGoalStx (g : MVarId) (unfoldIds : Array Ident := #[]) : TermElabM Unit :=
+def runSepPermGoalStx (g : MVarId) (unfoldIds : Array Ident := #[])
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
+    (label : String := "sep_perm") : TermElabM Unit :=
   g.withContext do
     let (consts, lets) ← elabUnfoldTargets unfoldIds
-    runSepPermGoalCore g consts lets
+    runSepPermGoalCore g consts lets extraAtomMatch? label
 
-/-- Solve spatial target `qPred mem` from either an explicit hypothesis term or context search
+/-- Solve spatial target `qPred mem` from either an explicit proof term or context search
 using `O(N)` kernel-safe reflective permutation (with optional partial frame `?F`). -/
-private def solveFpermSpatial (tgt0 qPred mem : Expr) (hStx? : Option Term)
-    (unfoldConsts : Array Name) (unfoldLets : Array FVarId) : TermElabM Expr := do
+def solveFpermSpatialExpr (label : String) (tgt0 qPred mem : Expr)
+    (hPf? : Option (Expr × String)) (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) : MetaM Expr := do
   let sc ← mkSepCtx (← inferType mem)
-  if let some hStx := hStx? then
-    let hPf ← elabUsing hStx
+  if let some (hPf, hDesc) := hPf? then
     let hTy := (← instantiateMVars (← inferType hPf)).cleanupAnnotations
     let some (pPred, hMem) ← spatialView? hTy
-      | throwError "fperm: `{hStx}` is not a spatial fact:{indentExpr hTy}"
+      | throwError "{label}: `{hDesc}` is not a spatial fact:{indentExpr hTy}"
     unless ← sameMemSafe? hMem mem (allowAssignTarget := true) do
-      throwError "fperm: memory `{hMem}` of `{hStx}` does not match goal memory `{mem}`"
+      throwError "{label}: memory `{hMem}` of `{hDesc}` does not match goal memory `{mem}`"
     let mem ← instantiateMVars mem
     match ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
-        unfoldConsts unfoldLets (allowFrameMVar := true) with
+        unfoldConsts unfoldLets (allowFrameMVar := true) (extraAtomMatch? := extraAtomMatch?) with
     | .ok eq? =>
       let hPfM ← castHeapMem hPf pPred hMem mem
       ensureExpectedType (← castHeap hPfM eq? mem) tgt0
     | .error diag =>
-      let hHint := (toString hStx.raw.prettyPrint).trimAscii.toString
-      throwError "fperm: `{hStx}` is not a `⋆`-permutation of goal (reducible transparency):\
-        {formatPermDiag diag "fperm" hHint}"
+      throwError "{label}: `{hDesc}` is not a `⋆`-permutation of goal:\
+        {formatPermDiag diag label hDesc}"
   else
     let mut firstSameMem? : Option (LocalDecl × Expr) := none
     for d? in (← getLCtx).decls.toList.reverse do
@@ -672,41 +681,38 @@ private def solveFpermSpatial (tgt0 qPred mem : Expr) (hStx? : Option Term)
       let dTy := (← instantiateMVars d.type).cleanupAnnotations
       let some (pPred, dMem) ← spatialView? dTy | continue
       unless ← sameMemSafe? dMem mem do continue
-      if firstSameMem?.isNone then
-        firstSameMem? := some (d, pPred)
+      if firstSameMem?.isNone then firstSameMem? := some (d, pPred)
       let saved ← saveState
       match ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
-          unfoldConsts unfoldLets (allowFrameMVar := true) (computeDiag := false) with
+          unfoldConsts unfoldLets (allowFrameMVar := true) (computeDiag := false)
+          (extraAtomMatch? := extraAtomMatch?) with
       | .ok eq? =>
         let hPfM ← castHeapMem d.toExpr pPred dMem mem
         return ← ensureExpectedType (← castHeap hPfM eq? mem) tgt0
-      | .error _ =>
-        restoreState saved
+      | .error _ => restoreState saved
     if let some (d, pPred) := firstSameMem? then
       if let .error diag ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
-          unfoldConsts unfoldLets (allowFrameMVar := true) (computeDiag := true) then
-        throwError "fperm: no spatial hypothesis in context matches{indentExpr tgt0}\n\
+          unfoldConsts unfoldLets (allowFrameMVar := true) (computeDiag := true)
+          (extraAtomMatch? := extraAtomMatch?) then
+        throwError "{label}: no spatial hypothesis in context matches{indentExpr tgt0}\n\
           closest hypothesis `{d.userName}` mismatch:\
-          {formatPermDiag diag "fperm" d.userName.toString}"
-    throwError "fperm: no spatial hypothesis in context is a `⋆`-permutation of{indentExpr tgt0}"
+          {formatPermDiag diag label d.userName.toString}"
+    throwError "{label}: no spatial hypothesis in context is a `⋆`-permutation of{indentExpr tgt0}"
 
-def runFpermGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array Ident := #[]) :
-    TermElabM Unit := g.withContext do
-  let (unfoldConsts, unfoldLets) ← elabUnfoldTargets unfoldIds
-  let tgt0 ← instantiateMVars (← g.getType)
+/-- Solve `Q m`, `m =*> Q`, `∃ F, (Q ⋆ F) m`, or `P = Q` via `O(N)` `SepTree` permutation. -/
+def solveFpermTargetExpr (label : String) (tgt0 : Expr) (hPf? : Option (Expr × String))
+    (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) : MetaM Expr := do
+  let tgt0 ← instantiateMVars tgt0
   let tgt := tgt0.cleanupAnnotations
-  if hStx?.isNone then
-    match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true) with
-    | .ok pf =>
-      let tgtInst ← instantiateMVars tgt0
-      checkSepPermKernelIfEnabled "fperm" g pf tgtInst
-      g.assign pf
-      return
+  if hPf?.isNone then
+    match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true)
+        extraAtomMatch? with
+    | .ok pf => return pf
     | .error (some diag) =>
-      throwError "fperm: equality goal is not a `⋆`-permutation (reducible transparency):\
-        {indentExpr tgt0}{formatPermDiag diag "fperm"}"
+      throwError "{label}: equality goal is not a `⋆`-permutation:{indentExpr tgt0}\
+        {formatPermDiag diag label}"
     | .error none => pure ()
-  -- Containment `m =*> P` (`∃ F, (P ⋆ F) m`)
   if tgt.isAppOf ``LeanQbe.T.FC.contains && tgt.getAppNumArgs ≥ 2 then
     let args := tgt.getAppArgs
     let mem := args[args.size - 2]!
@@ -714,14 +720,9 @@ def runFpermGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array Ident := 
     let sc ← mkSepCtx (← inferType mem)
     let fMV ← mkFreshExprMVar sc.predTy (userName := `F)
     let sepPred := sc.mkSep pPred fMV
-    let sepTgt := mkApp sepPred mem
-    let pfSep ← solveFpermSpatial sepTgt sepPred mem hStx? unfoldConsts unfoldLets
-    let pf ← mkExpectedTypeHint (← mkAppM ``LeanQbe.T.FC.contains_of_sep #[pfSep])
-      (← instantiateMVars tgt0)
-    checkSepPermKernelIfEnabled "fperm" g pf (← instantiateMVars tgt0)
-    g.assign pf
-    return
-  -- Existential frame `∃ F : Mem → Prop, (Q ⋆ F) m`
+    let pfSep ← solveFpermSpatialExpr label (mkApp sepPred mem) sepPred mem hPf?
+      unfoldConsts unfoldLets extraAtomMatch?
+    return ← ensureExpectedType (← mkAppM ``LeanQbe.T.FC.contains_of_sep #[pfSep]) tgt0
   if tgt.isAppOfArity ``Exists 2 then
     let α := tgt.getArg! 0
     let p := tgt.getArg! 1
@@ -729,18 +730,25 @@ def runFpermGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array Ident := 
       let fMV ← mkFreshExprMVar α (userName := `F)
       let body := (mkApp p fMV).headBeta
       if let some (qPred, mem) ← spatialView? body.cleanupAnnotations then
-        let pfBody ← solveFpermSpatial body qPred mem hStx? unfoldConsts unfoldLets
+        let pfBody ← solveFpermSpatialExpr label body qPred mem hPf?
+          unfoldConsts unfoldLets extraAtomMatch?
         let u ← getLevel α
-        let pf ← mkExpectedTypeHint
-          (mkApp4 (mkConst ``Exists.intro [u]) α p (← instantiateMVars fMV) pfBody)
-          (← instantiateMVars tgt0)
-        checkSepPermKernelIfEnabled "fperm" g pf (← instantiateMVars tgt0)
-        g.assign pf
-        return
+        return ← ensureExpectedType
+          (mkApp4 (mkConst ``Exists.intro [u]) α p (← instantiateMVars fMV) pfBody) tgt0
   let some (qPred, mem) ← spatialView? tgt
-    | throwError "fperm: expected spatial goal `Q m`, got{indentExpr tgt0}"
-  let pf ← solveFpermSpatial tgt0 qPred mem hStx? unfoldConsts unfoldLets
-  checkSepPermKernelIfEnabled "fperm" g pf (← instantiateMVars tgt0)
+    | throwError "{label}: expected spatial goal `Q m`, got{indentExpr tgt0}"
+  solveFpermSpatialExpr label tgt0 qPred mem hPf? unfoldConsts unfoldLets extraAtomMatch?
+
+def runFpermGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array Ident := #[])
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
+    (label : String := "fperm") : TermElabM Unit := g.withContext do
+  let (unfoldConsts, unfoldLets) ← elabUnfoldTargets unfoldIds
+  let hPf? ← hStx?.mapM fun hStx => do
+    let pf ← elabUsing hStx
+    return (← instantiateMVars pf, (toString hStx.raw.prettyPrint).trimAscii.toString)
+  let tgt0 ← instantiateMVars (← g.getType)
+  let pf ← solveFpermTargetExpr label tgt0 hPf? unfoldConsts unfoldLets extraAtomMatch?
+  checkSepPermKernelIfEnabled label g pf (← instantiateMVars tgt0)
   g.assign pf
 
 /-! ### Framing & `sep_mono` generalization (`sep_frame`) -/

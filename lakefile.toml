@@ -981,6 +981,8 @@ precompileLibrary = true
 name = "LeanQbeFrameCalc"
 roots = []
 globs = [
+  "LeanQbe.T.Logic.FrameCalc.HypFrameTactics",
+  "LeanQbe.T.Logic.FrameCalc.HypFrameSyntax",
   "LeanQbe.T.Logic.FrameCalc.FcFields",
   "LeanQbe.T.Logic.FrameCalc",
 ]
