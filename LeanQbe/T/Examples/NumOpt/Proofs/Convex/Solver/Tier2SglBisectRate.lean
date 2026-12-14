@@ -314,7 +314,7 @@ private theorem probMem_col_slice {probPtr j : BitVec 64} {ps : BwenProbStruct}
     (if ps.nGroups = 0#64 then emp
      else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
           array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by ac_rfl)⟩
+          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by fperm)⟩
 
 @[expose] public def OpaqueFrame (P : Mem 64 → Prop) : Mem 64 → Prop := P
 
@@ -342,8 +342,8 @@ private theorem bwenVsolvStateMem_split_sgl (stPtr : BitVec 64) (st : BwenVsolvS
        cell64 (stPtr + 120#64) st.pR ⋆ cell64 (stPtr + 128#64) st.pWork2n ⋆
        cell64 (stPtr + 136#64) st.pBetaPrev ⋆ cell64 (stPtr + 144#64) st.pBetaTmp ⋆
        cell64 (stPtr + 152#64) st.pRTmp ⋆ cell64 (stPtr + 160#64) st.iters) := by
-    simp only [array64, sep_emp, BitVec.add_assoc]; ac_rfl
-  rw [h12]; ac_rfl
+    simp only [array64, sep_emp, BitVec.add_assoc]; fperm
+  rw [h12]; fperm
 
 @[expose] public def SglMem (probPtr stPtr : BitVec 64) (ps : BwenProbStruct) (pb : ProbBufs)
     (st : BwenVsolvStateStruct) (sb : VsolvBufs) (betaWs rWs betaTmpWs : List (BitVec 64))
@@ -381,7 +381,7 @@ public theorem sgl_view_hdr {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {p
         VsolvStateMem stPtr st
           { sb with betaWs := betaWs, rWs := rWs, betaTmpWs := betaTmpWs } ⋆ R)) m := by
   unfold SglMem ProbMem BwenProbMem BwenProbStruct.toWords at hm
-  unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame; exact sep_cast hm (by fperm)
 
 private theorem sgl_view_grp_pos {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs betaTmpWs : List (BitVec 64)}
@@ -398,7 +398,7 @@ private theorem sgl_view_grp_pos {probPtr stPtr : BitVec 64} {ps : BwenProbStruc
           { sb with betaWs := betaWs, rWs := rWs, betaTmpWs := betaTmpWs } ⋆ R)) m := by
   unfold SglMem ProbMem BwenProbMem BwenProbStruct.toWords at hm
   simp only [hne, ↓reduceIte] at hm
-  unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame; exact sep_cast hm (by fperm)
 
 public theorem sgl_view_grad (g0 : BitVec 64) {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -420,7 +420,7 @@ public theorem sgl_view_grad (g0 : BitVec 64) {probPtr stPtr : BitVec 64} {ps : 
   rw [bwenVsolvStateMem_split_sgl] at hm
   rw [array64_split_at st.pBetaTmp betaTmpWs g0.toNat (by omega)] at hm
   rw [betaTmp_addr_eq st.pBetaTmp g0 hg0 hpM]
-  unfold OpaqueFrame SglGradTail; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame SglGradTail; exact sep_cast hm (by fperm)
 
 public theorem sgl_of_grad (g0 : BitVec 64) {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -442,7 +442,7 @@ public theorem sgl_of_grad (g0 : BitVec 64) {probPtr stPtr : BitVec 64} {ps : Bw
   unfold OpaqueFrame SglGradTail at hm
   unfold SglMem ProbMem BwenProbMem BwenProbStruct.toWords VsolvStateMem
   rw [bwenVsolvStateMem_split_sgl, array64_append, hpreL, ← betaTmp_addr_eq st.pBetaTmp g0 hg0 hpM]
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 public theorem dot_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
@@ -476,7 +476,7 @@ public theorem dot_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   · intro mR hmR
     refine ⟨probMem_col_slice
         (R := VsolvStateMem stPtr st { sb with betaWs, rWs, betaTmpWs } ⋆ R)
-        (by unfold SglMem at hmR; exact sep_cast hmR (by ac_rfl)) hVal hj, ?_⟩
+        (by unfold SglMem at hmR; exact sep_cast hmR (by fperm)) hVal hj, ?_⟩
     unfold SglMem VsolvStateMem at hmR
     exact ⟨ProbMem probPtr ps pb ⋆ BwenVsolvStateMem stPtr st ⋆
       array64 st.pBeta betaWs ⋆ array64 st.pTheta sb.thetaWs ⋆
@@ -484,7 +484,7 @@ public theorem dot_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆
       array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
       array64 st.pBetaTmp betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R,
-      sep_cast hmR (by ac_rfl)⟩
+      sep_cast hmR (by fperm)⟩
   · simp [List.length_take, List.length_drop, hPn]; omega
   · omega
   · unfold bwenMaxDim at hnM; omega
@@ -566,7 +566,7 @@ public theorem axpy_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [col_addr_eq hVal hj]
     unfold SglMem ProbMem VsolvStateMem at hm
     rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n hfit] at hm
-    dsimp only [Rrest]; exact sep_cast hm (by ac_rfl)
+    dsimp only [Rrest]; exact sep_cast hm (by fperm)
   refine head_wp_call hargs ?_
   refine hAxpy _ m _ X ⟨rWs, (pb.xWs.drop (j.toNat * P.n)).take P.n, Rrest, hmAx,
     by omega, by simp [List.length_take, List.length_drop, hPn]; omega,
@@ -575,7 +575,7 @@ public theorem axpy_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [col_addr_eq hVal hj] at hm'
     unfold SglMem ProbMem VsolvStateMem
     rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n hfit]
-    dsimp only [Rrest] at hm'; exact sep_cast hm' (by ac_rfl)
+    dsimp only [Rrest] at hm'; exact sep_cast hm' (by fperm)
   refine hk rWs' m' (by omega) hmRe fun i hsF hrF => ?_
   have h1 := hfma ⟨i.val, hPn.symm ▸ i.isLt⟩ hsF
     (by rw [colSlice_getD hfit i]; exact (hX i ⟨j.toNat, hj⟩).1) hrF
@@ -1282,7 +1282,6 @@ private def BisectOuterInv (P : UnifiedProb) (gF : Fin P.effNg) (pb : ProbBufs)
     BisectPre P gF Reg lg tHi betaWs gradWs Lg aEx bEx →
     SglBisectInv Reg gF pb lg (pb.gWws.getD gF.val 0#64) tHi betaWs gradWs aEx bEx loT hiT bi
 
-set_option maxHeartbeats 300000 in
 /-- `bwen_vsolv_sgl_bisect_t` satisfies `bwenVsolvSglBisectTRateSpec` (`<= std3`). -/
 public theorem bwen_vsolv_sgl_bisect_t_rate_wp (Γ : Env) :
     ∀ xs m Q X, bwenVsolvSglBisectTRateSpec xs m Q X →
@@ -1422,7 +1421,7 @@ public theorem bwen_vsolv_sgl_bisect_t_rate_wp (Γ : Env) :
                           exact ⟨f64IsFinite_zero, by grind, Rat.le_refl, by grind,
                             by grind, by grind, fun c h1 h2 => by omega⟩
                     · rcases hinv2 with ⟨hg0j, hjg1, hIn⟩
-                      have hsub : (j - g0).toNat = j.toNat - g0.toNat := by bv_omega
+                      have hsub : (j - g0).toNat = j.toNat - g0.toNat := by wnf_omega
                       sym =>
                         fsteps_nogrp
                         · -- Inner loop body (`j < g1`)
@@ -1523,11 +1522,11 @@ public theorem bwen_vsolv_sgl_bisect_t_rate_wp (Γ : Env) :
                                           by simp only [hf, Bool.false_eq_true, ↓reduceIte]; rfl⟩
                                 · peel_blocks; sym =>
                                     fsteps
-                                    · tactic => bv_omega
+                                    · tactic => wnf_omega
                                     · tactic =>
                                         rcases hUpd with ⟨rt, hrtRel, hloU, hhiU⟩
-                                        refine ⟨rfl, by bv_omega, ?_⟩
-                                        have hbi1 : (bi + 1).toNat = bi.toNat + 1 := by bv_omega
+                                        refine ⟨rfl, by wnf_omega, ?_⟩
+                                        have hbi1 : (bi + 1).toNat = bi.toNat + 1 := by wnf_omega
                                         rw [hbi1]
                                         exact bisect_outer_step_pure gF pb hInvL hgwEq
                                           hsumRel htmRel hnotLe hnotGe hIn hrtRel ⟨hloU, hhiU⟩
@@ -1557,7 +1556,7 @@ public theorem bwen_vsolv_sgl_bisect_t_rate_wp (Γ : Env) :
                     exact ⟨hI, Or.inr (Or.inr (Or.inr hle0))⟩
                 · -- `!(bi < 52u)` -> break
                   tactic =>
-                    have hbi52 : bi.toNat = 52 := by bv_omega
+                    have hbi52 : bi.toNat = 52 := by wnf_omega
                     exact ⟨rfl, fun Reg Lg aEx bEx hPre =>
                       ⟨hInvL Reg Lg aEx bEx hPre, Or.inl hbi52⟩⟩
             · -- Outer loop entry

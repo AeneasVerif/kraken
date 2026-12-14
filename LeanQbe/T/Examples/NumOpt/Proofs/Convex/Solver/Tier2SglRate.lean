@@ -934,7 +934,6 @@ private c0_subexpr! sglMainSub from bwen_vsolv_update_group_sgl_body at
 private c0_subexpr! sglLoop2Sub from sglMainSub at
   [to_jnz, jnzT, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0]
 
-set_option maxHeartbeats 250000 in
 private theorem sgl_loop2_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {probPtr stPtr g0 g1 gw lg scale tStar : BitVec 64} {unif : Bool}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} (gF : Fin P.effNg)
@@ -1295,7 +1294,7 @@ private theorem sgl_loop2_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                               List.length_take_of_le (hbtLL.symm ▸ hg0Le)
                             have hm3S : SglMem probPtr stPtr ps pb st sb pk r2
                                 (btL.take g0.toNat ++ btL.drop g0.toNat) R m3 :=
-                              sgl_of_grad g0 (sep_cast hm3 (by ac_rfl)) hpreL hg0Le hpM
+                              sgl_of_grad g0 (sep_cast hm3 (by fperm)) hpreL hg0Le hpM
                             rw [List.take_append_drop] at hm3S
                             refine axpy_sgl_wp hAxpy rfl hm3S hVal hj2p hr2L
                               fun r3 m4 hr3L hm4 hFma => ?_
@@ -1743,7 +1742,7 @@ private theorem sgl_main_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                                                 List.length_take_of_le (hbtLL.symm ▸ hg0Le)
                                               have hm1S : SglMem probPtr stPtr ps pb st sb sb.betaWs
                                                   sb.rWs (btL.take g0.toNat ++ pk) R m1 :=
-                                                sgl_of_grad g0 (sep_cast hm1 (by ac_rfl))
+                                                sgl_of_grad g0 (sep_cast hm1 (by fperm))
                                                   hpreL hg0Le hpM
                                               have hGradUpd : ∀ k : Nat,
                                                   (btL.take g0.toNat ++ pk).getD k 0#64 =
@@ -1903,7 +1902,6 @@ private theorem sgl_main_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
         exact hQsgl 0#64 sb.betaWs sb.rWs sb.betaTmpWs mem hbL hrL hbtL hm0
           (sgl_guard_nonfin_imp hgltEff hLgG hgwPos (by assumption))
 
-set_option maxHeartbeats 150000 in
 /-- `bwen_vsolv_update_group_sgl` satisfies `bwenVsolvUpdateGroupSglRateSpec` (`<= std3`). -/
 public theorem bwen_vsolv_update_group_sgl_rate_wp (Γ : Env)
     (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
@@ -2060,7 +2058,7 @@ public theorem bwen_vsolv_update_group_sgl_rate_wp (Γ : Env)
                                   have hm1S : SglMem probPtr stPtr ps pb st sb pk sb.rWs
                                       (sb.betaTmpWs.take g0.toNat ++ sb.betaTmpWs.drop g0.toNat)
                                       R m1 :=
-                                    sgl_of_grad g0 (sep_cast hm1 (by ac_rfl)) hpreL hg0Le hpM
+                                    sgl_of_grad g0 (sep_cast hm1 (by fperm)) hpreL hg0Le hpM
                                   rw [List.take_append_drop] at hm1S
                                   refine axpy_sgl_wp hAxpy rfl hm1S hVal hg0p hrL
                                     fun rWs' m2 hrL' hm2 hFma => ?_

@@ -1159,9 +1159,9 @@ private theorem puMem_split_tmp {probPtr betaPtr work2nPtr aPtr outPtr : BitVec 
               array64 ps.pGroupW pb.gWws) ⋆
         array64 betaPtr betaWs ⋆ R)) m := by
     unfold PuMem at hm; unfold BwenCertOutMem BwenCertOutStruct.toWords
-    exact sep_cast hm (by ac_rfl)
+    exact sep_cast hm (by fperm)
   rw [bwenCertOutMem_split_tmp] at hm1
-  exact sep_cast hm1 (by ac_rfl)
+  exact sep_cast hm1 (by fperm)
 
 private theorem puMem_join_tmp {probPtr betaPtr work2nPtr aPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {betaWs rWs aWs : List (BitVec 64)}
@@ -1195,23 +1195,23 @@ private theorem puMem_join_tmp {probPtr betaPtr work2nPtr aPtr outPtr : BitVec 6
               array64 ps.pGroupW pb.gWws) ⋆
         array64 betaPtr betaWs ⋆ R)) m := by
     rw [← bwenCertOutMem_join_tmp outPtr outS lo' hi']
-    exact sep_cast hm (by ac_rfl)
+    exact sep_cast hm (by fperm)
   unfold BwenCertOutMem BwenCertOutStruct.toWords at hm1
-  unfold PuMem; exact sep_cast hm1 (by ac_rfl)
+  unfold PuMem; exact sep_cast hm1 (by fperm)
 
 private theorem puMem_view_r_a {work2nPtr aPtr : BitVec 64} {rWs aWs : List (BitVec 64)}
     {Rest : Mem 64 → Prop} {m : Mem 64}
     (hm : (array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ Rest) m) :
     (∃ Ra, (array64 work2nPtr rWs ⋆ Ra) m) ∧ (∃ Rb, (array64 aPtr aWs ⋆ Rb) m) :=
-  ⟨⟨array64 aPtr aWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩,
-   ⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩⟩
+  ⟨⟨array64 aPtr aWs ⋆ Rest, sep_cast hm (by fperm)⟩,
+   ⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by fperm)⟩⟩
 
 private theorem puMem_view_a_a {work2nPtr aPtr : BitVec 64} {rWs aWs : List (BitVec 64)}
     {Rest : Mem 64 → Prop} {m : Mem 64}
     (hm : (array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ Rest) m) :
     (∃ Ra, (array64 aPtr aWs ⋆ Ra) m) ∧ (∃ Rb, (array64 aPtr aWs ⋆ Rb) m) :=
-  ⟨⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩,
-   ⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩⟩
+  ⟨⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by fperm)⟩,
+   ⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by fperm)⟩⟩
 
 private theorem pu_normSq_dim {n n' : Nat} (heq : n' = n) (ws : List (BitVec 64)) :
     normSq (fun i : Fin n' => f64ValRat (ws.getD i.val 0#64)) =
@@ -1661,7 +1661,6 @@ private theorem pu_fit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                       (by grind) hcross2 herr2Le (by grind)
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem pu_col_tier1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {work2nPtr aPtr xjPtr n bj : BitVec 64}
     {P : UnifiedProb} {β : RVec P.p} {j nnz : Nat}
@@ -1728,7 +1727,7 @@ private theorem pu_col_tier1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             rw [← hpr1, ← hpa1] at hS1
             exact ⟨by omega, by omega, pr1, pa1,
               (show (k + 16#64).toNat = k.toNat + 8 + 8 by omega) ▸ hS1,
-              sep_cast hmFin (by ac_rfl)⟩
+              sep_cast hmFin (by fperm)⟩
         · ftactic =>
             refine wp_loop_inv_mu (ts := [i64])
               (fun (k, ()) m3b =>
@@ -1762,12 +1761,11 @@ private theorem pu_col_tier1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hS0 := primalResColInnerInv_stepVec (d := 3) hjLt3 (by omega) hxjWsL hCol2
                     hxjGet hgbj (lane_splatV8 bj) hp0 hr0 ha0
                   rw [← hpr0, ← hpa0] at hS0
-                  exact ⟨by omega, by omega, pr0, pa0, hk8.symm ▸ hS0, sep_cast hmFin (by ac_rfl)⟩
+                  exact ⟨by omega, by omega, pr0, pa0, hk8.symm ▸ hS0, sep_cast hmFin (by fperm)⟩
               · tactic =>
                   exact hJtail k rW2 aW2 m3b (by omega) hCol2 hm3b
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem pu_col_tier2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {work2nPtr aPtr xjPtr n bj : BitVec 64}
     {P : UnifiedProb} {β : RVec P.p} {j nnz : Nat}
@@ -1834,7 +1832,7 @@ private theorem pu_col_tier2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             rw [← hpr1, ← hpa1] at hS1
             exact ⟨by omega, by omega, pr1, pa1,
               (show (k + 8#64).toNat = k.toNat + 4 + 4 by omega) ▸ hS1,
-              sep_cast hmFin (by ac_rfl)⟩
+              sep_cast hmFin (by fperm)⟩
         · ftactic =>
             refine wp_loop_inv_mu (ts := [i64])
               (fun (k, ()) m3b =>
@@ -1868,12 +1866,11 @@ private theorem pu_col_tier2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hS0 := primalResColInnerInv_stepVec (d := 2) hjLt3 (by omega) hxjWsL hCol2
                     hxjGet hgbj (lane_splatV4 bj) hp0 hr0 ha0
                   rw [← hpr0, ← hpa0] at hS0
-                  exact ⟨by omega, by omega, pr0, pa0, hk4.symm ▸ hS0, sep_cast hmFin (by ac_rfl)⟩
+                  exact ⟨by omega, by omega, pr0, pa0, hk4.symm ▸ hS0, sep_cast hmFin (by fperm)⟩
               · tactic =>
                   exact hJtail k rW2 aW2 m3b (by omega) hCol2 hm3b
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem pu_col_tier3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {work2nPtr aPtr xjPtr n bj : BitVec 64}
     {P : UnifiedProb} {β : RVec P.p} {j nnz : Nat}
@@ -1933,7 +1930,7 @@ private theorem pu_col_tier3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 k.toNat) hk3))
               (hxjGet (k.toNat + 3) hk3) hgbj hp0 hp1 hp2 hp3
               hpr0 hpr1 hpr2 hpr3 hpa0 hpa1 hpa2 hpa3 hr0 hr1 hr2 hr3 ha0 ha1 ha2 ha3
-            exact ⟨hk4Le, hk4Mod, pr3, pa3, hk4.symm ▸ hStep4, sep_cast hmFin (by ac_rfl)⟩
+            exact ⟨hk4Le, hk4Mod, pr3, pa3, hk4.symm ▸ hStep4, sep_cast hmFin (by fperm)⟩
         · tactic =>
             exact hJtail k rW aW m3a (by omega) hCol hm3a
 
@@ -1998,7 +1995,7 @@ private theorem pu_res_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         ps.pGroupKind, ps.pGroupW] ⋆
       array64 ps.pX pb.xWs ⋆ array64 betaPtr betaWs ⋆
       array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ R_l3) ml := by
-    dsimp only [PuMem] at hml; rw [hRl3Def]; exact sep_cast hml (by dsimp only [grpMem]; ac_rfl)
+    dsimp only [PuMem] at hml; rw [hRl3Def]; exact sep_cast hml (by dsimp only [grpMem]; fperm)
   clear hml
   refine wp_loop_inv_mu (ts := [i64, i64])
     (fun (j3, nnz, ()) m3 =>
@@ -2081,7 +2078,7 @@ private theorem pu_res_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     Rxj ⋆ array64 betaPtr betaWs ⋆ R_l3) := ⟨_, rfl⟩
               have hmIn0 : (array64 (ps.pX + (j3 * ps.n) * 8#64) xjWs ⋆
                   array64 work2nPtr rWs3 ⋆ array64 aPtr aWs3 ⋆ R_in) m3 := by
-                rw [hSliceEq] at hm3; rw [hRinDef]; exact sep_cast hm3 (by ac_rfl)
+                rw [hSliceEq] at hm3; rw [hRinDef]; exact sep_cast hm3 (by fperm)
               clear hm3
               generalize hxjPtrDef :
                 ps.pX + (j3 * ps.n) * 8#64 = xjPtr at hSliceEq hmIn0 ⊢
@@ -2139,7 +2136,7 @@ private theorem pu_res_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             have hStep1 := primalResColInnerInv_step1 hjLt3 hktLt hColT
                               (hxjGet kt.toNat hktLt) hgbj hpk hrk hak
                             subst hpr hpa
-                            exact ⟨hkt1Le, _, _, hkt1.symm ▸ hStep1, sep_cast hmFin (by ac_rfl)⟩
+                            exact ⟨hkt1Le, _, _, hkt1.symm ▸ hStep1, sep_cast hmFin (by fperm)⟩
                         -- Exit Loop 3b (`kt = P.n`): rejoin outer Loop 3!
                         tactic =>
                           have hktNot : ¬kt.toNat < P.n := hPn ▸ (by assumption)
@@ -2151,7 +2148,7 @@ private theorem pu_res_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                               array64 ps.pX pb.xWs ⋆ array64 betaPtr betaWs ⋆
                               array64 work2nPtr rWt ⋆ array64 aPtr aWt ⋆ R_l3) m3b := by
                             rw [hSliceEq]; rw [hRinDef] at hm3b
-                            exact sep_cast hm3b (by ac_rfl)
+                            exact sep_cast hm3b (by fperm)
                           exact hJcolOk (nnz + 1#64) rWt aWt m3b (hnnz1.symm ▸ hDone) hmBack
                 clear hJ
                 sym =>
@@ -2201,7 +2198,7 @@ private theorem pu_res_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       have hj3Eq : j3.toNat = P.p := by omega
       have hOutFull : PrimalResOuterInv P β P.p nnz.toNat rWs3 aWs3 := hj3Eq ▸ hOut3
       have hm4 : PuMem probPtr betaPtr work2nPtr aPtr outPtr ps pb betaWs rWs3 aWs3 out0 R m3 := by
-        rw [hRl3Def] at hm3; dsimp only [PuMem]; exact sep_cast hm3 (by dsimp only [grpMem]; ac_rfl)
+        rw [hRl3Def] at hm3; dsimp only [PuMem]; exact sep_cast hm3 (by dsimp only [grpMem]; fperm)
       dsimp only
       fsplit_wp (pu_fit_wp hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm hVal0 hbetaL hBetaFin
         hBoxFeas hOutFull hm4 hRetFalse hRetTrue)
@@ -2240,7 +2237,7 @@ public theorem bwen_primal_upper_wp (Γ : Env)
     unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords at hm
     rw [array64_split_at work2nPtr w2nWs P.n (by omega),
       (addr_mul8 work2nPtr ps.n P.n hPn).symm] at hm
-    dsimp only [PuMem]; exact sep_cast hm (by dsimp only [rWs0, aWs0]; ac_rfl)
+    dsimp only [PuMem]; exact sep_cast hm (by dsimp only [rWs0, aWs0]; fperm)
   clear hm
   dsimp only [PuMem] at hmUnf0
   sym =>
@@ -2262,7 +2259,7 @@ public theorem bwen_primal_upper_wp (Γ : Env)
         unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords
         dsimp only [PuMem] at hm'
         rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-        exact sep_cast hm' (by ac_rfl)
+        exact sep_cast hm' (by fperm)
       have hRetTrue : ∀ (rWs aWs : List (BitVec 64)) (outS : BwenCertOutStruct)
           (pHi : BitVec 64) (m' : Mem 64),
           rWs.length = P.n → aWs.length = P.n →
@@ -2279,7 +2276,7 @@ public theorem bwen_primal_upper_wp (Γ : Env)
         unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords
         dsimp only [PuMem] at hm'
         rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-        exact sep_cast hm' (by ac_rfl)
+        exact sep_cast hm' (by fperm)
       -- Loop 1: verify finiteness + box feasibility of `beta[0..p)`
       refine wp_loop_inv_same (ts := [i64])
         (fun (j, ()) => j.toNat ≤ P.p ∧
@@ -2348,7 +2345,7 @@ public theorem bwen_primal_upper_wp (Γ : Env)
           have hmL2 : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
                 ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
               array64 ps.pY pb.yWs ⋆ array64 work2nPtr rWs0 ⋆ array64 aPtr aWs0 ⋆ R_l2) mem := by
-            rw [hRl2Def]; exact sep_cast hmUnf (by dsimp only [grpMem]; ac_rfl)
+            rw [hRl2Def]; exact sep_cast hmUnf (by dsimp only [grpMem]; fperm)
           clear hmUnf
           refine wp_loop_inv_mu (ts := [i64])
             (fun (i, ()) ml => i.toNat ≤ P.n ∧
@@ -2398,7 +2395,7 @@ public theorem bwen_primal_upper_wp (Γ : Env)
               have hmlP : PuMem probPtr betaPtr work2nPtr aPtr outPtr ps pb betaWs rWs aWs
                   out0 R ml := by
                 rw [hRl2Def] at hml; dsimp only [PuMem]
-                exact sep_cast hml (by dsimp only [grpMem]; ac_rfl)
+                exact sep_cast hml (by dsimp only [grpMem]; fperm)
               dsimp only
               fsplit_wp (pu_res_wp hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm hVal0 hbetaL
                 hBetaFin hBoxFeas hInitAll hmlP hRetFalse hRetTrue)

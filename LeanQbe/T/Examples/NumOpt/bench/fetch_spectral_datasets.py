@@ -1,24 +1,22 @@
 #!/usr/bin/env python3
-"""Deterministic fetcher and builder for NumOpt Beer-Lambert EM spectral benchmark suites.
+"""Deterministic Voigt synthetic-catalog benchmark generator for NumOpt Beer-Lambert EM suites.
 
-Populates gitignored `bench/.cache/` with standardized spectral basis matrices, `BWN1` wire
+Populates gitignored `bench/.cache/` with deterministic, non-negative Voigt/Lorentzian spectral
+basis matrices whose band dimensions, compound-cluster structures, and physical noise regimes
+mirror the 16-band EM catalog documented in `SPECTRAL_CATALOG.md`, together with `BWN1` wire
 files, compound-cluster maps (`*.comp.bin`), task TSV manifests (`tasks_quick.tsv` /
 `tasks_288.tsv`, `noisy_tasks_quick.tsv` / `noisy_tasks_270.tsv`), and `manifest.sha256`.
 
-Modes:
-  --quick      Fast 3-band subset (12 Ext1/2/3 tasks + 6 multi-noise tasks, < 1 s).
-  --full       Full 16-band EM catalog + merged + wide tiers (288 tasks + 270 noisy tasks).
-  --synthetic  Force 100% offline deterministic Beer-Lambert Voigt/Lorentzian synthesis
-               (used automatically when primary-source endpoints are unreachable or offline).
-  --verify-sha256  Verify every cached artifact against `bench/.cache/manifest.sha256`.
+Note: This standalone in-repo script always synthesizes deterministic Voigt/Lorentzian bases
+offline so `reproduce_all.sh` has zero external network dependencies and requires no multi-MB
+primary-source downloads. It does NOT download or parse raw JPL/HITRAN/NIST/ECOSTRESS files
+(see `SPECTRAL_CATALOG.md` for primary public spectral archive DOIs and provenance).
 
-Primary public spectral endpoints (see `SPECTRAL_CATALOG.md` for full DOIs & provenance):
-  - NASA/JPL Molecular Catalog: https://spec.jpl.nasa.gov/ftp/pub/catalog/
-  - HITRAN2020 LBL API:         https://hitran.org/lbl/api
-  - NIST WebBook JCAMP-DX:      https://webbook.nist.gov/cgi/cbook.cgi
-  - NASA/JPL ECOSTRESS:         https://speclib.jpl.nasa.gov/
-  - NIST SRD 126 XCOM:          https://physics.nist.gov/PhysRefData/Xcom/html/xcom1.html
-  - FPbase / PhotochemCAD / OpenSpecy / MPI-Mainz / CXRO / OMLC / RIKEN THz / IAEA ENSDF
+Modes:
+  --quick          Fast 3-band subset (9 Ext1/2/3 tasks + 6 multi-noise tasks, < 1 s).
+  --full           Full 16-band + merged + wide synthetic catalog mirror.
+  --synthetic      Explicit opt-in flag (always active; retained for CLI compatibility).
+  --verify-sha256  Verify every cached artifact against `bench/.cache/manifest.sha256`.
 """
 
 from __future__ import annotations
@@ -30,8 +28,6 @@ import math
 import random
 import struct
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 BWEN_WIRE_MAGIC = 0x314E5742  # "BWN1" little-endian
@@ -77,9 +73,6 @@ FULL_WIDE_BANDS: list[tuple[str, str, int, int, int, str]] = [
     ("scaled_mid_ir_openspecy_full", "wide", 450, 320, 160, "calib_mismatch"),
 ]
 
-PRIMARY_PROBE_URL = "https://spec.jpl.nasa.gov/ftp/pub/catalog/catdir.cat"
-
-
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
@@ -89,15 +82,6 @@ def sha256_file(path: Path) -> str:
                 break
             h.update(chunk)
     return h.hexdigest()
-
-
-def probe_online(timeout: float = 3.0) -> bool:
-    try:
-        req = urllib.request.Request(PRIMARY_PROBE_URL, method="HEAD")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return 200 <= resp.status < 400
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return False
 
 
 def synthesize_voigt_basis(
@@ -226,10 +210,10 @@ def simulate_noisy_y(
     return y_obs, clean_norm, eff_snr
 
 
-def build_suite(cache_dir: Path, full: bool, force_synthetic: bool) -> dict[str, str]:
-    online = False if force_synthetic else probe_online()
+def build_suite(cache_dir: Path, full: bool, force_synthetic: bool = True) -> dict[str, str]:
+    _ = force_synthetic  # Always synthesizes deterministic Voigt/Lorentzian bases offline
     mode_lbl = "full" if full else "quick"
-    source_lbl = "synthetic-offline" if (force_synthetic or not online) else "catalog-verified-synthetic"
+    source_lbl = "voigt-synthetic"
     print(f"[fetch_spectral_datasets] mode={mode_lbl} source={source_lbl} cache={cache_dir}")
 
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -416,11 +400,17 @@ def verify_manifest(cache_dir: Path) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Fetch/build NumOpt spectral benchmark cache.")
+    ap = argparse.ArgumentParser(
+        description="Deterministic Voigt synthetic-catalog generator for NumOpt spectral benchmarks."
+    )
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--quick", action="store_true", help="Build fast 3-band quick suite (default).")
-    mode.add_argument("--full", action="store_true", help="Build full multi-band benchmark suite.")
-    ap.add_argument("--synthetic", action="store_true", help="Force offline Beer-Lambert synthesis.")
+    mode.add_argument("--full", action="store_true", help="Build full multi-band synthetic catalog mirror.")
+    ap.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="Offline Voigt synthesis (always active; retained for CLI compatibility).",
+    )
     ap.add_argument("--verify-sha256", action="store_true", help="Verify cached manifest.sha256.")
     ap.add_argument(
         "--cache-dir",

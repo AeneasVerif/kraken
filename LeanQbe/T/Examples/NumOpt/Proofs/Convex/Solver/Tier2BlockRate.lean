@@ -638,7 +638,7 @@ private theorem vsolv_view_hdrs {probPtr stPtr : BitVec 64} {ps : BwenProbStruct
   unfold ProbMem BwenProbMem BwenProbStruct.toWords VsolvStateMem BwenVsolvStateMem
     BwenVsolvStateStruct.toWords BwenCertOutStruct.toWords at hm
   simp only [List.cons_append, List.nil_append] at hm
-  unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame; exact sep_cast hm (by fperm)
 
 private theorem vsolv_view_grp_kind {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -655,7 +655,7 @@ private theorem vsolv_view_grp_kind {probPtr stPtr : BitVec 64} {ps : BwenProbSt
         VsolvStateMem stPtr st sb ⋆ R)) m := by
   unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
   simp only [hne, ↓reduceIte] at hm
-  unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame; exact sep_cast hm (by fperm)
 
 private theorem vsolv_ccd_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -668,7 +668,7 @@ private theorem vsolv_ccd_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruct
         array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
         array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs ⋆
         array64 st.pRTmp sb.rTmpWs ⋆ R)) m := by
-  unfold VsolvStateMem at hm; exact sep_cast hm (by ac_rfl)
+  unfold VsolvStateMem at hm; exact sep_cast hm (by fperm)
 
 private theorem vsolv_ccd_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -682,7 +682,7 @@ private theorem vsolv_ccd_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
         array64 st.pRTmp sb.rTmpWs ⋆ R)) m) :
     (ProbMem probPtr ps pb ⋆
       VsolvStateMem stPtr st { sb with betaWs := betaWs', rWs := rWs' } ⋆ R) m := by
-  unfold VsolvStateMem; exact sep_cast hm (by ac_rfl)
+  unfold VsolvStateMem; exact sep_cast hm (by fperm)
 
 private theorem vsolv_refr_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -694,7 +694,7 @@ private theorem vsolv_refr_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruc
         array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆
         array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
         array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R)) m := by
-  unfold VsolvStateMem at hm; exact sep_cast hm (by ac_rfl)
+  unfold VsolvStateMem at hm; exact sep_cast hm (by fperm)
 
 private theorem vsolv_refr_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -706,7 +706,7 @@ private theorem vsolv_refr_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct
         array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
         array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R)) m) :
     (ProbMem probPtr ps pb ⋆ VsolvStateMem stPtr st { sb with rWs := rWs' } ⋆ R) m := by
-  unfold VsolvStateMem; exact sep_cast hm (by ac_rfl)
+  unfold VsolvStateMem; exact sep_cast hm (by fperm)
 
 private theorem decodeBlockKind_cases {k : BitVec 32} {bk : BlockKind}
     (h : decodeBlockKind k.toNat = some bk) :

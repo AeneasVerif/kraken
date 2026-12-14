@@ -191,7 +191,7 @@ private theorem mk_validate_spec {probPtr cfgPtr stPtr : BitVec 64}
     bwenValidateProbSpec (probPtr, ()) m Q X :=
   ⟨fun h0 => absurd h0 hpNe, fun _ =>
     ⟨ps, pb, BwenVsolvCfgMem cfgPtr cfg ⋆ VsolvStateMem stPtr st sb ⋆ R,
-      sep_cast hm (by unfold FullMem; ac_rfl), hLens, hCont⟩⟩
+      sep_cast hm (by unfold FullMem; fperm), hLens, hCont⟩⟩
 
 private theorem mk_preNorm_spec {probPtr cfgPtr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -211,12 +211,12 @@ private theorem mk_preNorm_spec {probPtr cfgPtr stPtr : BitVec 64}
       Q (ok, ()) m') :
     bwenVsolvPrecomputeNormsSpec (probPtr, stPtr, ()) m Q X := by
   refine ⟨ps, pb, P, st, sb, BwenVsolvCfgMem cfgPtr cfg ⋆ R,
-    sep_cast hm (by unfold FullMem; ac_rfl), hVal, hWf,
+    sep_cast hm (by unfold FullMem; fperm), hVal, hWf,
     fun ok st' sb' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hit _ _ _ _
         hb1 hb2 hb3 hb4 hb5 hb6 hb7 hb8 hWf' hm' hComp hSound =>
       hCont ok st' sb' m' ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ hit
         hb1 hb2 hb3 hb4 hb5 hb6 hb7 hb8 hWf'
-        (sep_cast hm' (by unfold FullMem; ac_rfl)) hComp hSound⟩
+        (sep_cast hm' (by unfold FullMem; fperm)) hComp hSound⟩
 
 private theorem mk_safeStart_spec {probPtr cfgPtr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -267,10 +267,10 @@ private theorem mk_monoBlk_spec {probPtr cfgPtr stPtr : BitVec 64}
       Q (md, ()) m') :
     bwenVsolvMonotoneBlockCycleSpecFor P CycleRel (probPtr, stPtr, ()) m Q X :=
   ⟨ps, pb, st, sb, BwenVsolvCfgMem cfgPtr cfg ⋆ R,
-    sep_cast hm (by unfold FullMem; ac_rfl), hVal, hWf,
+    sep_cast hm (by unfold FullMem; fperm), hVal, hWf,
     fun md sb' m' h1 h2 h3 h4 h5 h6 h7 h8 hWf' hm' hRel =>
       hCont md sb' m' h1 h2 h3 h4 h5 h6 h7 h8 hWf'
-        (sep_cast hm' (by unfold FullMem; ac_rfl)) hRel⟩
+        (sep_cast hm' (by unfold FullMem; fperm)) hRel⟩
 
 private c0_subexpr! solveCorePostPreNormSub from bwen_vsolv_solve_core_body at
   [to_group 1, entry,

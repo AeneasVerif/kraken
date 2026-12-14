@@ -107,7 +107,7 @@ private theorem epilogue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hmEpOpen : (array64 workPtr zeroOutHdr ⋆ array64 stPtrWork (stWords stF) ⋆
       OpaqueFrame (ProbMem probPtrWork psP pbP ⋆ RprobTail ⋆ BwenVsolvCfgMem cfgPtrWork cfgW ⋆
         OpaqueFrame RstF ⋆ Rtail ⋆ bytes auxPtr ab ⋆ R)) mEp := by
-    rw [hStF] at hmEp; unfold OpaqueFrame; exact sep_cast hmEp (by ac_rfl)
+    rw [hStF] at hmEp; unfold OpaqueFrame; exact sep_cast hmEp (by fperm [OpaqueFrame])
   dsimp only [zeroOutHdr, stWords] at hmEpOpen
   clear hmEp
   cases fcF <;> (
@@ -170,7 +170,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         OpaqueFrame (ProbMem probPtrWork psP pbP ⋆ BwenVsolvCfgMem cfgPtrWork cfgW ⋆
           OpaqueFrame Rtr0 ⋆ TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
       rw [hTr0 sb6.thetaWs rtL] at hml; unfold OpaqueFrame stWords
-      exact sep_cast hml (by ac_rfl)
+      exact sep_cast hml (by fperm [OpaqueFrame])
     dsimp only [stWords] at hmlO; clear hml
     have hth6L : sb6.thetaWs.length = psP.n.toNat := hwf6P.2.1
     sym =>
@@ -195,7 +195,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hm6bP : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
               st4 sb6b R RprobTail Rtail ml := by
             rw [hTr0 sb6.thetaWs rtL]; unfold OpaqueFrame at hmlO
-            exact sep_cast hmlO (by ac_rfl)
+            exact sep_cast hmlO (by fperm [OpaqueFrame])
           clear hmlO
           obtain ⟨_, hm6Rd⟩ := vsolv_open_st_rd hm6bP; dsimp only [stWords] at hm6Rd
           sym =>
@@ -206,7 +206,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hm6Rf : (ProbMem probPtrWork psP pbP ⋆ array64 st4.pBeta sb6b.betaWs ⋆
                   array64 st4.pR sb6b.rWs ⋆ (Rrf ⋆ BwenVsolvCfgMem cfgPtrWork cfgW ⋆
                     TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
-                rw [hRf sb6b.rWs] at hm6bP; exact sep_cast hm6bP (by ac_rfl)
+                rw [hRf sb6b.rWs] at hm6bP; exact sep_cast hm6bP (by fperm)
               refine head_wp_call (vs := (probPtrWork, st4.pBeta, st4.pR, ())) rfl
                 (hRefr (probPtrWork, st4.pBeta, st4.pR, ()) ml _ X
                   ⟨psP, pbP, P, sb6b.betaWs, sb6b.rWs, _, hm6Rf, hVal, hwf6b.1,
@@ -218,7 +218,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                  hwf6b.2.2.2.2.2.2.2.2.2.1, hwf6b.2.2.2.2.2.2.2.2.2.2⟩
               have hm7P : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
                   st4 sb7 R RprobTail Rtail m7 := by
-                rw [hRf rWs1]; exact sep_cast hm7 (by ac_rfl)
+                rw [hRf rWs1]; exact sep_cast hm7 (by fperm)
               clear hm7
               sym =>
                 fsteps_nogrp
@@ -241,7 +241,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     · sym =>
                         fsteps
                         tactic =>
-                          refine hJs2 jExit _ ⟨stR, sbR, hptrsR, hwfRP, sep_cast hmR (by ac_rfl),
+                          refine hJs2 jExit _ ⟨stR, sbR, hptrsR, hwfRP, sep_cast hmR (by fperm),
                             fun _ => ⟨P, hVal, hCertR rfl⟩,
                             fun _ => hConvCert sbR.betaWs _ _ _ (hCertR rfl)⟩
                     obtain ⟨Rrb, hRb⟩ := vsolv_split_rollback stPtrWork stR sbR
@@ -278,7 +278,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 BwenVsolvCfgMem cfgPtrWork cfgW ⋆ OpaqueFrame Rrb ⋆
                                 TailMem workPtr auxPtr ab R RprobTail Rtail)) mlB := by
                             rw [hRb bL, hbpR] at hmlB; unfold OpaqueFrame stWords
-                            exact sep_cast hmlB (by ac_rfl)
+                            exact sep_cast hmlB (by fperm [OpaqueFrame])
                           dsimp only [stWords] at hmlO; clear hmlB
                           sym =>
                             fsteps_nogrp
@@ -317,7 +317,8 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 have hmlRb : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork
                                     ab psP pbP cfgW stR sbRb R RprobTail Rtail mlB := by
                                   rw [hRb sb2.betaWs, hbpR]; unfold OpaqueFrame at hmlO
-                                  dsimp only [sbRb] at *; exact sep_cast hmlO (by ac_rfl)
+                                  dsimp only [sbRb] at *
+                                  exact sep_cast hmlO (by fperm [OpaqueFrame])
                                 clear hmlO
                                 let Rtr2 : Mem 64 → Prop :=
                                   array64 stR.pBeta sbRb.betaWs ⋆
@@ -337,7 +338,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                       array64 stR.pTheta thWs' ⋆ array64 stR.pRTmp rTmpWs' ⋆
                                       OpaqueFrame Rtr2) := fun c' thWs' rTmpWs' => by
                                   unfold VsolvStateMem OpaqueFrame stWords
-                                  rw [vsolv_st_words_eq]; dsimp only [Rtr2]; ac_rfl
+                                  rw [vsolv_st_words_eq]; dsimp only [Rtr2]; fperm
                                 -- Loop C: restore `st->theta[0..n)` from `st->r_tmp`
                                 refine wp_loop_inv (ts := [i64])
                                   (fun (i2, ()) mlC => i2.toNat ≤ psP.n.toNat ∧
@@ -358,7 +359,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         TailMem workPtr auxPtr ab R RprobTail Rtail)) mlC := by
                                     rw [hTr2 stR.cert thL sbRb.rTmpWs] at hmlC
                                     unfold OpaqueFrame stWords
-                                    exact sep_cast hmlC (by ac_rfl)
+                                    exact sep_cast hmlC (by fperm [OpaqueFrame])
                                   dsimp only [stWords] at hmlCO; clear hmlC
                                   have hrtRbL : sbRb.rTmpWs.length = psP.n.toNat :=
                                     hwfRP.2.2.2.2.2.2.2.2.2.2
@@ -406,7 +407,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             BwenCertOutMem stPtrWork st4.cert ⋆
                             (Rrs ⋆ BwenVsolvCfgMem cfgPtrWork cfgW ⋆
                               TailMem workPtr auxPtr ab R RprobTail Rtail)) m7 := by
-                          rw [hRs sb7.thetaWs st4.cert] at hm7P; exact sep_cast hm7P (by ac_rfl)
+                          rw [hRs sb7.thetaWs st4.cert] at hm7P; exact sep_cast hm7P (by fperm)
                         refine head_wp_call
                           (vs := (probPtrWork, st4.pBeta, st4.pR, st4.pTheta, stPtrWork, ())) rfl
                           (hRescale (probPtrWork, st4.pBeta, st4.pR, st4.pTheta, stPtrWork, ()) m7
@@ -422,7 +423,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                            hwf7.2.2.2.2.2.2.2.2.2.2⟩
                         have hm8P : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP
                             pbP cfgW st5 sb8 R RprobTail Rtail m8 := by
-                          rw [hRs th1 out5]; exact sep_cast hm8 (by ac_rfl)
+                          rw [hRs th1 out5]; exact sep_cast hm8 (by fperm)
                         clear hm8
                         cases okR
                         · sym =>
@@ -444,7 +445,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   BwenVsolvCfgMem cfgPtrWork cfgW ⋆
                                   TailMem workPtr auxPtr ab R RprobTail Rtail)) m8 := by
                               rw [hCc2 sb8.w2nWs st5.cert] at hm8P
-                              exact sep_cast hm8P (by ac_rfl)
+                              exact sep_cast hm8P (by fperm)
                             refine head_wp_call
                               (vs := (probPtrWork, st5.pBeta, st5.pTheta, cfgW.tol, st5.pWork2n,
                                 stPtrWork, ())) rfl
@@ -465,7 +466,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               tactic =>
                                 refine ⟨st6, sb9, hptrs2, hwf9, hbp6, ?_,
                                   fun h1 => (hokC2 h1).2.2.2.2.2⟩
-                                rw [hCc2 w2n2 out6]; exact sep_cast hm9 (by ac_rfl)
+                                rw [hCc2 w2n2 out6]; exact sep_cast hm9 (by fperm)
 
 public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
@@ -504,7 +505,7 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (fun _ mEp hEp => hEpQ mEp hEp) (fun Jep hJep => ?_)
       have hPostInit : PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP
           cfgW R RprobTail Rtail fc m3 :=
-        ⟨st2, sb2, hptrs2, hwf2, sep_cast hm3 (by ac_rfl), hok2, hconv2⟩
+        ⟨st2, sb2, hptrs2, hwf2, sep_cast hm3 (by fperm), hok2, hconv2⟩
       cases fc
       · sym => fsteps; tactic => exact hPostInit
       obtain ⟨P, hVal, hwCore⟩ := hok2 rfl
@@ -531,7 +532,7 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             array (t := i8) st2.pScreen sb2.scrBs ⋆ OpaqueFrame Rst3 ⋆ Rtail ⋆
             bytes auxPtr ab ⋆ R)) m3 := by
         rw [bwenVsolvCfgMem_eq_cells, hSt3] at hm3
-        unfold OpaqueFrame stWords; exact sep_cast hm3 (by ac_rfl)
+        unfold OpaqueFrame stWords; exact sep_cast hm3 (by fperm [OpaqueFrame])
       dsimp only [stWords] at hm3Open
       sym =>
         fsteps_nogrp
@@ -570,7 +571,8 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         OpaqueFrame (ProbMem probPtrWork psP pbP ⋆
                           BwenVsolvCfgMem cfgPtrWork cfgW ⋆ OpaqueFrame Rst3 ⋆
                           TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
-                      rw [hSt3] at hml; unfold OpaqueFrame stWords; exact sep_cast hml (by ac_rfl)
+                      rw [hSt3] at hml; unfold OpaqueFrame stWords
+                      exact sep_cast hml (by fperm [OpaqueFrame])
                     dsimp only [stWords] at hmlO; clear hml
                     have hsb2L : sb2.betaWs.length = psP.p.toNat := hwf2.1
                     sym =>
@@ -609,7 +611,8 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             { sb2 with betaPrevWs := sb2.betaWs, scrBs := scrBs }
                           have hml3 : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork
                               ab psP pbP cfgW st2 sb3 R RprobTail Rtail ml := by
-                            rw [hSt3]; unfold OpaqueFrame at hmlO; exact sep_cast hmlO (by ac_rfl)
+                            rw [hSt3]; unfold OpaqueFrame at hmlO
+                            exact sep_cast hmlO (by fperm [OpaqueFrame])
                           clear hmlO; obtain ⟨_, hm3Rd⟩ := vsolv_open_st_rd hml3
                           dsimp only [stWords] at hm3Rd
                           sym =>
@@ -625,7 +628,7 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                     BwenVsolvCfgMem cfgPtrWork cfgW ⋆
                                     TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
                                 rw [hScr sb3.scrBs st2.cert] at hml3
-                                exact sep_cast hml3 (by ac_rfl)
+                                exact sep_cast hml3 (by fperm)
                               refine head_wp_call
                                 (vs := (probPtrWork, st2.pTheta, st2.pColNormHi, st2.pScreen,
                                   stPtrWork, ())) rfl
@@ -647,7 +650,7 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   VsolvStateMem stPtrWork st3 sb4 ⋆
                                   (BwenVsolvCfgMem cfgPtrWork cfgW ⋆
                                     TailMem workPtr auxPtr ab R RprobTail Rtail)) m4 := by
-                                rw [hScr scrBs4 out3]; exact sep_cast hm4 (by ac_rfl)
+                                rw [hScr scrBs4 out3]; exact sep_cast hm4 (by fperm)
                               clear hm4
                               sym =>
                                 fsteps_nogrp
@@ -672,7 +675,7 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                     sym =>
                                       fsteps
                                       tactic =>
-                                        refine ⟨st3, sb5, hptrs2, hwf5P, sep_cast hm5 (by ac_rfl),
+                                        refine ⟨st3, sb5, hptrs2, hwf5P, sep_cast hm5 (by fperm),
                                           ?_, ?_⟩
                                         · intro _; refine ⟨P, hVal, ?_⟩
                                           dsimp only [st3]; rw [hb5E, hDlo3, hPhi3, hGap3]
@@ -705,7 +708,7 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                 TailMem workPtr auxPtr ab R RprobTail Rtail))
                                               m5 := by
                                             rw [hCc1 sb5.w2nWs st3.cert] at hm5
-                                            exact sep_cast hm5 (by ac_rfl)
+                                            exact sep_cast hm5 (by fperm)
                                           refine head_wp_call
                                             (vs := (probPtrWork, st3.pBeta, st3.pTheta, cfgW.tol,
                                               st3.pWork2n, stPtrWork, ())) rfl
@@ -726,7 +729,7 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                           have hm6P : CfgSt workPtr auxPtr probPtrWork cfgPtrWork
                                               stPtrWork ab psP pbP cfgW st4 sb6 R RprobTail Rtail
                                               m6 := by
-                                            rw [hCc1 w2n1 out4]; exact sep_cast hm6 (by ac_rfl)
+                                            rw [hCc1 w2n1 out4]; exact sep_cast hm6 (by fperm)
                                           clear hm6
                                           cases okC1
                                           · sym =>
@@ -747,7 +750,7 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                     psP.nGroups.toNat st4 sb6 := by
                                                   rwa [hPn, hPp, hPng]
                                                 refine ⟨st4, sb6, hptrs2, hwf6P,
-                                                  sep_cast hm6P (by ac_rfl),
+                                                  sep_cast hm6P (by fperm),
                                                   fun _ => ⟨P, hVal, hwC1⟩,
                                                   fun _ => hConvCert sb6.betaWs _ _ _ hwC1⟩
                                 }

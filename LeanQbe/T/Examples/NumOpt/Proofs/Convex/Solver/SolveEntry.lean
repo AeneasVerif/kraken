@@ -80,7 +80,6 @@ private c0_subexpr_slice! entryParseSlice from bwen_verified_solve_arena_body at
    to_call "bwen_vsolv_work_bytes", callSkip 1, to_jnz 2, jnzF] cut
   [k at [to_call "bwen_vsolv_parse_prob_arena", callSkip 1, to_jnz 1, jnzT]]
 
-set_option maxHeartbeats 400000 in
 private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hProbSz : Γ.Has "bwen_prob_bytes_size" bwenProbBytesSizeSpec)
     (hWorkBytes : Γ.Has "bwen_vsolv_work_bytes" bwenVsolvWorkBytesSpec)
@@ -139,7 +138,7 @@ private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       wws.getD 4 0#64, wws.getD 5 0#64, wws.getD 6 0#64, wws.getD 7 0#64, ?_⟩
     rw [← hwwsB, ← array64_eq_bytes workPtr wws h8wws,
       array64_split_at workPtr wws 8 hwwsGe8, list_take8_eq wws hwwsGe8] at hm
-    unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+    unfold OpaqueFrame; exact sep_cast hm (by fperm)
   clear hm
   sym =>
     fsteps_nogrp
@@ -155,7 +154,7 @@ private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m' := by
           intro m' hm' hno
           refine rejoin_w8_ret0_gen hQ hwwsL hw8 hwb60 hwwsGe8 ?_ hno
-          unfold OpaqueFrame at hm'; dsimp only [zeroOutHdr]; exact sep_cast hm' (by ac_rfl)
+          unfold OpaqueFrame at hm'; dsimp only [zeroOutHdr]; exact sep_cast hm' (by fperm)
         by_cases hAuxBad : alen ≠ 0#64 ∧ (alen &&& 7#64) ≠ 0#64
         · rcases hAuxBad with ⟨haNe, hAuxAl⟩
           have haPos : (0#64 : BitVec 64) < alen := by
@@ -226,7 +225,7 @@ private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             OpaqueFrame (array64 (probPtr + 64#64) (pws0.drop 8) ⋆ bytes auxPtr ab ⋆
               array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ R)) m0 := by
             unfold OpaqueFrame at hm0 ⊢; rw [hSpP0] at hm0
-            dsimp only [nW, pW, ngW]; exact sep_cast hm0 (by ac_rfl)
+            dsimp only [nW, pW, ngW]; exact sep_cast hm0 (by fperm)
           clear hm0
           sym =>
             fsteps
@@ -236,11 +235,11 @@ private theorem entry_slice1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   pws0.getD 5 0#64, pws0.getD 6 0#64, pws0.getD 7 0#64] ⋆
                 array64 (probPtr + 64#64) (pws0.drop 8) ⋆ bytes auxPtr ab ⋆
                 array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ R) m0 := by
-                unfold OpaqueFrame at hmP8O; exact sep_cast hmP8O (by ac_rfl)
+                unfold OpaqueFrame at hmP8O; exact sep_cast hmP8O (by fperm)
               clear hmP8O
               have hRet0P8 : NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m0 :=
                 rejoin_w8_ret0_gen hQ hwwsL hw8 hwb60 hwwsGe8
-                  (by rw [hSpP0]; exact sep_cast hmP8 (by ac_rfl))
+                  (by rw [hSpP0]; exact sep_cast hmP8 (by fperm))
               refine head_wp_call (vs := (nW, pW, ngW, ())) rfl
                 (hProbSz (nW, pW, ngW, ()) _ _ X ?_)
               dsimp only [bwenProbBytesSizeSpec]
@@ -396,9 +395,9 @@ private theorem entry_parse_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           rw [← array64_eq_bytes workPtr wwsZ (by omega), array64_append]; rfl
         have hmZ : (bytes workPtr (bytes64 wwsZ) ⋆
             (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m0 := by
-          rw [← hcomb, hSpP0]; exact sep_cast hmP8 (by ac_rfl)
+          rw [← hcomb, hSpP0]; exact sep_cast hmP8 (by fperm)
         rw [hPDef, hCDef, hSDef]
-        exact sep_cast (sep_mono hSlabFwd hmZ) (by ac_rfl)
+        exact sep_cast (sep_mono hSlabFwd hmZ) (by fperm)
       clear hmP8 hPtrsBv hSlabFwd
       refine head_wp_call (vs := (probPtr, plen, probPtrWork, ()))
         (by simp only [vals, Arg.val, hProbAddrEq])
@@ -410,7 +409,7 @@ private theorem entry_parse_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           fsteps
           tactic =>
             refine rejoin_slab_ret0_gen hQ hwwsZ8 (hwf0 st0) hSlabRevRaw
-              (by rw [hPDef, hCDef, hSDef] at hm1; exact sep_cast hm1 (by ac_rfl))
+              (by rw [hPDef, hCDef, hSDef] at hm1; exact sep_cast hm1 (by fperm))
               fun hwNW _ _ hpAl' _ pws' P hbp' hdec' _ => ?_
             have hPneW : probPtrWork ≠ 0#64 :=
               hPDef ▸ (vsolv_slab_ptrs_ne_zero hn1 hnM hp1 hpM hngP hwGeNeed hwNW).1
@@ -551,7 +550,6 @@ private theorem and7_right_of_or_e (a b : BitVec 64) (h : ((a ||| b) &&& 7#64) =
   simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_zero] at hi' ⊢
   cases hb : b[i] <;> cases h7 : (7#64 : BitVec 64)[i] <;> simp_all
 
-set_option maxHeartbeats 600000 in
 /-- Thin C/ABI wrapper `bwen_vsolv_solve_and_check_bytes` WP proof (`<= std3`), delegating to
 `bwen_verified_solve_arena` after checking `NULL` and 8-byte pointer alignment. -/
 public theorem bwen_vsolv_solve_and_check_bytes_wp (Γ : Env)
@@ -615,8 +613,8 @@ public theorem bwen_vsolv_solve_and_check_bytes_wp (Γ : Env)
       (fun h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb =>
         False.elim (hno h1 h2 h3 h4 h5 h6 h7 pws P hbp hdec hwb))
     have hm1 : ((array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8)) ⋆
-        (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m' := sep_cast hm' (by ac_rfl)
-    rw [hcomb] at hm1; exact sep_cast hm1 (by ac_rfl)
+        (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m' := sep_cast hm' (by fperm)
+    rw [hcomb] at hm1; exact sep_cast hm1 (by fperm)
   obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, hmSplit⟩ :
       ∃ (w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64),
         (array64 workPtr [w0, w1, w2, w3, w4, w5, w6, w7] ⋆
@@ -626,7 +624,7 @@ public theorem bwen_vsolv_solve_and_check_bytes_wp (Γ : Env)
       wws.getD 4 0#64, wws.getD 5 0#64, wws.getD 6 0#64, wws.getD 7 0#64, ?_⟩
     rw [← hwwsB, ← array64_eq_bytes workPtr wws h8wws,
       array64_split_at workPtr wws 8 hwwsGe8, list_take8_eq wws hwwsGe8] at hm
-    unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+    unfold OpaqueFrame; exact sep_cast hm (by fperm)
   have hZeroRet :
       (workPtr ≠ 0#64 → probPtr ≠ 0#64 →
         workPtr.toNat + wb.length < 2 ^ 64 → probPtr.toNat + pb.length < 2 ^ 64 →
@@ -639,7 +637,7 @@ public theorem bwen_vsolv_solve_and_check_bytes_wp (Γ : Env)
           OpaqueFrame (bytes probPtr pb ⋆ bytes auxPtr ab ⋆
             array64 (workPtr + 64#64) (wws.drop 8) ⋆ R)) m' →
         Q (0#64, ()) m' := fun hno m' hm' => by
-    unfold OpaqueFrame at hm'; exact hRet0W8 m' (sep_cast hm' (by ac_rfl)) hno
+    unfold OpaqueFrame at hm'; exact hRet0W8 m' (sep_cast hm' (by fperm)) hno
   clear hRet0Unz hRet0W8
   by_cases hp0 : probPtr = 0#64
   · clear hm; subst hp0

@@ -53,8 +53,8 @@ private theorem bwenCertOutMem_split_tmp (p : BitVec 64) (s : BwenCertOutStruct)
       ((cell64 (p + 32#64) s.tmp_lo ⋆
         (cell64 (p + 32#64 + 8#64) s.tmp_hi ⋆ emp)) ⋆
        array64 (p + 48#64) [s.certified, s.screenedCount, s.errCode])) = _
-  rw [show p + 32#64 + 8#64 = p + 40#64 by bv_omega, sep_emp]
-  ac_rfl
+  rw [show p + 32#64 + 8#64 = p + 40#64 by wnf_omega, sep_emp]
+  fperm
 
 private def setErrDlo (s : BwenCertOutStruct) (e d : BitVec 64) : BwenCertOutStruct :=
   { s with D_lo := d, errCode := e }
@@ -130,7 +130,7 @@ public theorem bwen_dual_lower_wp (Γ : Env)
     intro outS m0
     unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords
     dsimp only [Rprob, Rbeta]
-    constructor <;> intro h <;> exact sep_cast h (by ac_rfl)
+    constructor <;> intro h <;> exact sep_cast h (by fperm)
   have hm0 := (hProbEq out0 mem).mp hm
   clear hm
   have hRetErr : ∀ (outS : BwenCertOutStruct) (e d : BitVec 64) (m0 : Mem 64),
@@ -196,7 +196,7 @@ public theorem bwen_dual_lower_wp (Γ : Env)
                        [out0.certified, out0.screenedCount, out0.errCode]) ⋆ R)) mem := by
                 have hm := (hProbEq out0 mem).mpr hm0
                 rw [bwenCertOutMem_split_tmp] at hm
-                exact sep_cast hm (by ac_rfl)
+                exact sep_cast hm (by fperm)
               have hYT : ∀ mR,
                   (ProbMem probPtr ps pb ⋆ Rbeta ⋆ array64 thetaPtr thetaWs ⋆
                     (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
@@ -209,7 +209,7 @@ public theorem bwen_dual_lower_wp (Γ : Env)
                     (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
                      array64 (outPtr + 48#64)
                        [out0.certified, out0.screenedCount, out0.errCode]) ⋆ R,
-                  sep_cast hmR (by ac_rfl)⟩⟩
+                  sep_cast hmR (by fperm)⟩⟩
                 unfold ProbMem at hmR
                 exact ⟨BwenProbMem probPtr ps ⋆ array64 ps.pX pb.xWs ⋆
                     array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
@@ -222,7 +222,7 @@ public theorem bwen_dual_lower_wp (Γ : Env)
                     (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
                      array64 (outPtr + 48#64)
                        [out0.certified, out0.screenedCount, out0.errCode]) ⋆ R,
-                  sep_cast hmR (by ac_rfl)⟩
+                  sep_cast hmR (by fperm)⟩
               refine head_wp_call
                 (vs := (ps.pY, thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ())) rfl
                 (hDot (ps.pY, thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ()) mem _ X
@@ -232,7 +232,7 @@ public theorem bwen_dual_lower_wp (Γ : Env)
               let out1 : BwenCertOutStruct := { out0 with tmp_lo := lo1, tmp_hi := hi1 }
               have hm1Exp := (hProbEq out1 m1).mp (by
                 rw [bwenCertOutMem_split_tmp]
-                exact sep_cast hm1 (by ac_rfl))
+                exact sep_cast hm1 (by fperm))
               clear hm1
               cases okDot
               · sym =>
@@ -256,7 +256,7 @@ public theorem bwen_dual_lower_wp (Γ : Env)
                            [out1.certified, out1.screenedCount, out1.errCode]) ⋆ R)) m1 := by
                     have hm1' := (hProbEq out1 m1).mpr hm1Exp
                     rw [bwenCertOutMem_split_tmp] at hm1'
-                    exact sep_cast hm1' (by ac_rfl)
+                    exact sep_cast hm1' (by fperm)
                   refine head_wp_call
                     (vs := (thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ())) rfl
                     (hNorm (thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ()) m1 _ X
@@ -266,7 +266,7 @@ public theorem bwen_dual_lower_wp (Γ : Env)
                   let out2 : BwenCertOutStruct := { out1 with tmp_lo := lo2, tmp_hi := hi2 }
                   have hm2Exp := (hProbEq out2 m2).mp (by
                     rw [bwenCertOutMem_split_tmp]
-                    exact sep_cast hm2 (by ac_rfl))
+                    exact sep_cast hm2 (by fperm))
                   clear hm2
                   cases okNorm
                   · sym =>

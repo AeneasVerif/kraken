@@ -154,7 +154,7 @@ private theorem bwenCertOutMem_split_tmp (outPtr : BitVec 64) (s : BwenCertOutSt
   have hpair : array64 (outPtr + 32#64) [s.tmp_lo, s.tmp_hi] =
       (cell64 (outPtr + 32#64) s.tmp_lo ⋆ cell64 (outPtr + 40#64) s.tmp_hi) := by
     simp only [array64, sep_emp, BitVec.add_assoc]; rfl
-  rw [hpair]; ac_rfl
+  rw [hpair]; fperm
 
 private theorem bwenCertOutMem_join_tmp (outPtr : BitVec 64) (s : BwenCertOutStruct)
     (lo' hi' : BitVec 64) :
@@ -196,7 +196,7 @@ private theorem probMem_col_slice {probPtr j : BitVec 64} {ps : BwenProbStruct}
     (if ps.nGroups = 0#64 then emp
      else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
           array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by ac_rfl)⟩
+          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by fperm)⟩
 
 /-- Opaque untouched-heap tail for `bwen_sgl_bisect_alpha` loops (5 atoms in `framecalc`). -/
 private def SglRest (ps : BwenProbStruct) (pb : ProbBufs)
@@ -226,7 +226,7 @@ private theorem sglFlat_of_mem {probPtr thetaPtr outPtr : BitVec 64} {ps : BwenP
     SglFlat probPtr thetaPtr outPtr ps pb thetaWs outL R m := by
   unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords at hm
   unfold SglFlat SglRest
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 private theorem mem_of_sglFlat {probPtr thetaPtr outPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {thetaWs : List (BitVec 64)} {outL : BwenCertOutStruct}
@@ -235,7 +235,7 @@ private theorem mem_of_sglFlat {probPtr thetaPtr outPtr : BitVec 64} {ps : BwenP
     (ProbMem probPtr ps pb ⋆ array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R) m := by
   unfold SglFlat SglRest at hm
   unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 private def GrpPosRest (ps : BwenProbStruct) (pb : ProbBufs) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
@@ -256,7 +256,7 @@ private theorem sglFlat_split_grp_pos {probPtr thetaPtr outPtr : BitVec 64} {ps 
   unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
   unfold GrpPosRest
   simp only [hne, ↓reduceIte] at hm
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 private theorem iv_dot_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDot : Γ.Has "iv_dot_f64" ivDotF64Spec)
@@ -283,7 +283,7 @@ private theorem iv_dot_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   have hmDot : (cell64 (outPtr + 32#64) out0.tmp_lo ⋆ cell64 (outPtr + 40#64) out0.tmp_hi ⋆
       (ProbMem probPtr ps pb ⋆ array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr out0 ⋆ R)) m := by
     rw [bwenCertOutMem_split_tmp] at hm
-    exact sep_cast hm (by ac_rfl)
+    exact sep_cast hm (by fperm)
   refine head_wp_call hargs ?_
   refine hDot _ m _ X ⟨(pb.xWs.drop (j.toNat * P.n)).take P.n, thetaWs,
     out0.tmp_lo, out0.tmp_hi,
@@ -291,8 +291,8 @@ private theorem iv_dot_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     hmDot, ?_, ?_, ?_, ?_, ?_⟩
   · intro mR hmR
     exact ⟨probMem_col_slice (R := array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr out0 ⋆ R)
-        (sep_cast hmR (by ac_rfl)) hVal hj,
-      ⟨ProbMem probPtr ps pb ⋆ BwenCertOutRest outPtr out0 ⋆ R, sep_cast hmR (by ac_rfl)⟩⟩
+        (sep_cast hmR (by fperm)) hVal hj,
+      ⟨ProbMem probPtr ps pb ⋆ BwenCertOutRest outPtr out0 ⋆ R, sep_cast hmR (by fperm)⟩⟩
   · simp [List.length_take, List.length_drop, hPn]; omega
   · omega
   · unfold bwenMaxDim at hnM; omega
@@ -300,7 +300,7 @@ private theorem iv_dot_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     have hmRe : (ProbMem probPtr ps pb ⋆ array64 thetaPtr thetaWs ⋆
         BwenCertOutMem outPtr { out0 with tmp_lo := lo', tmp_hi := hi' } ⋆ R) m' := by
       rw [← bwenCertOutMem_join_tmp outPtr out0 lo' hi']
-      exact sep_cast hm' (by ac_rfl)
+      exact sep_cast hm' (by fperm)
     exact hk ok { out0 with tmp_lo := lo', tmp_hi := hi' } m' (sglFlat_of_mem hmRe)
 
 /-! ## 2. FrameCalc WP Proofs for `bwen_sgl_term_sq` & `bwen_sgl_bisect_alpha` -/
@@ -550,8 +550,8 @@ public theorem bwen_sgl_bisect_alpha_wp (Γ : Env)
                                                 · -- Loop 4 exit (`!(j4 < g1)`)
                                                   fjoin_same
                                                   · fsteps
-                                                    · tactic => bv_omega
-                                                    · tactic => exact ⟨by bv_omega, out4, hf4⟩
+                                                    · tactic => wnf_omega
+                                                    · tactic => exact ⟨by wnf_omega, out4, hf4⟩
                                                   · fcall hSqrtHi
                                                     fsteps
                                         · tactic => exact ⟨out3, hf3⟩

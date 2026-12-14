@@ -101,7 +101,7 @@ private theorem vsolv_view_hdrs {probPtr stPtr : BitVec 64} {ps : BwenProbStruct
   unfold ProbMem BwenProbMem BwenProbStruct.toWords VsolvStateMem BwenVsolvStateMem
     BwenVsolvStateStruct.toWords BwenCertOutStruct.toWords at hm
   simp only [List.cons_append, List.nil_append] at hm
-  unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame; exact sep_cast hm (by fperm)
 
 private theorem vsolv_view_grp_kind {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -118,7 +118,7 @@ private theorem vsolv_view_grp_kind {probPtr stPtr : BitVec 64} {ps : BwenProbSt
         VsolvStateMem stPtr st sb ⋆ R)) m := by
   unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
   simp only [hne, ↓reduceIte] at hm
-  unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame; exact sep_cast hm (by fperm)
 
 private theorem vsolv_ccd_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -131,7 +131,7 @@ private theorem vsolv_ccd_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruct
         array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
         array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs ⋆
         array64 st.pRTmp sb.rTmpWs ⋆ R)) m := by
-  unfold VsolvStateMem at hm; exact sep_cast hm (by ac_rfl)
+  unfold VsolvStateMem at hm; exact sep_cast hm (by fperm)
 
 private theorem vsolv_ccd_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -145,7 +145,7 @@ private theorem vsolv_ccd_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
         array64 st.pRTmp sb.rTmpWs ⋆ R)) m) :
     (ProbMem probPtr ps pb ⋆
       VsolvStateMem stPtr st { sb with betaWs := betaWs', rWs := rWs' } ⋆ R) m := by
-  unfold VsolvStateMem; exact sep_cast hm (by ac_rfl)
+  unfold VsolvStateMem; exact sep_cast hm (by fperm)
 
 private theorem vsolv_refr_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -157,7 +157,7 @@ private theorem vsolv_refr_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruc
         array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆
         array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
         array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R)) m := by
-  unfold VsolvStateMem at hm; exact sep_cast hm (by ac_rfl)
+  unfold VsolvStateMem at hm; exact sep_cast hm (by fperm)
 
 private theorem vsolv_refr_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -169,7 +169,7 @@ private theorem vsolv_refr_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct
         array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
         array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R)) m) :
     (ProbMem probPtr ps pb ⋆ VsolvStateMem stPtr st { sb with rWs := rWs' } ⋆ R) m := by
-  unfold VsolvStateMem; exact sep_cast hm (by ac_rfl)
+  unfold VsolvStateMem; exact sep_cast hm (by fperm)
 
 private def PinsRest (ps : BwenProbStruct) (pb : ProbBufs)
     (st : BwenVsolvStateStruct) (sb : VsolvBufs) (rWsL : List (BitVec 64))
@@ -204,7 +204,7 @@ private theorem pins_view_open {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
   unfold ProbMem BwenProbMem BwenProbStruct.toWords VsolvStateMem BwenVsolvStateMem
     BwenVsolvStateStruct.toWords BwenCertOutStruct.toWords at hm
   simp only [List.cons_append, List.nil_append] at hm
-  unfold OpaqueFrame PinsRest; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame PinsRest; exact sep_cast hm (by fperm)
 
 private theorem pins_view_close {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -225,7 +225,7 @@ private theorem pins_view_close {probPtr stPtr : BitVec 64} {ps : BwenProbStruct
   unfold ProbMem BwenProbMem BwenProbStruct.toWords VsolvStateMem BwenVsolvStateMem
     BwenVsolvStateStruct.toWords BwenCertOutStruct.toWords
   simp only [List.cons_append, List.nil_append]
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 private def PinsAxpyRest (probPtr stPtr j : BitVec 64) (ps : BwenProbStruct) (pb : ProbBufs)
     (P : UnifiedProb) (st : BwenVsolvStateStruct) (sb : VsolvBufs) (betaWsL : List (BitVec 64))
@@ -259,7 +259,7 @@ private theorem pins_axpy_open {probPtr stPtr j : BitVec 64} {ps : BwenProbStruc
   rw [col_addr_eq hVal hj]
   unfold ProbMem VsolvStateMem at hm
   rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n (col_fit hVal hj)] at hm
-  unfold PinsAxpyRest; exact sep_cast hm (by ac_rfl)
+  unfold PinsAxpyRest; exact sep_cast hm (by fperm)
 
 private theorem pins_axpy_from_view {probPtr stPtr j : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {P : UnifiedProb} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -279,7 +279,7 @@ private theorem pins_axpy_from_view {probPtr stPtr j : BitVec 64} {ps : BwenProb
     (array64 st.pR rWsL ⋆
       array64 (ps.pX + j * ps.n * 8#64) ((pb.xWs.drop (j.toNat * P.n)).take P.n) ⋆
       PinsAxpyRest probPtr stPtr j ps pb P st sb betaWsL R) m :=
-  pins_axpy_open hVal hj (pins_view_close (sep_cast hm (by ac_rfl)))
+  pins_axpy_open hVal hj (pins_view_close (sep_cast hm (by fperm)))
 
 private theorem pins_axpy_close {probPtr stPtr j : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {P : UnifiedProb} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -294,7 +294,7 @@ private theorem pins_axpy_close {probPtr stPtr j : BitVec 64} {ps : BwenProbStru
   unfold PinsAxpyRest at hm
   unfold ProbMem VsolvStateMem
   rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n (col_fit hVal hj)]
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 /-! ## 2. `bwen_vsolv_monotone_block_cycle_wp` -/
 
