@@ -13,12 +13,17 @@ import LeanQbeTest.T.Lk3aTypeCheckerArm64S4
 import LeanQbeTest.T.Lk3aTypeCheckerArm64S5
 import LeanQbeTest.T.Lk3aTypeCheckerArm64S6
 import LeanQbeTest.T.Lk3aTypeCheckerArm64S7
+import LeanQbeTest.T.Lk3aTypeCheckerArm64S8
+import LeanQbeTest.T.Lk3aTypeCheckerArm64S9
+import LeanQbeTest.T.Lk3aTypeCheckerArm64S10
+import LeanQbeTest.T.Lk3aTypeCheckerArm64S11
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertMeta
 meta import LeanQbe.T.MainCertInlineMeta
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
+meta import LeanQbeTest.T.Lk3aTypeCheckerStaged
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -27,12 +32,12 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Strictly AArch64 isolated leaf test (`0` `public import`, `0` Amd64/`Kraken.X64` imports,
 `<= std3`, `0` `sorry`, `0` `maxHeartbeats`):
 1. Runs compile-time arch-isolation guard (`checkEnvNoX64`).
-2. Assembles all `101` kernel-verified C++0 `TypeChecker` functions (`45` acyclic singletons + `1`
-   `56`-function mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) from parallel shards
-   `Lk3aTypeCheckerArm64S0..S7` and `Lk3aTypeCheckerArm64Plan` into the closed `LinkedCertSccTables`
-   (`lkTcArm64SccCert`).
+2. Assembles all `137` kernel-verified C++0/`c0++1` `TypeChecker` functions (`81` acyclic
+   singletons + `1` `56`-function mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) from
+   parallel shards `Lk3aTypeCheckerArm64S0..S11` and `Lk3aTypeCheckerArm64Plan` into the closed
+   `LinkedCertSccTables` (`lkTcArm64SccCert`).
 3. Proves end-to-end AAPCS64 AArch64 host linking (`armTarget.Defined` + `armTarget.FnSpec` with
-   verified stack bound `≤ 131072`, `65536` for the cyclic SCC) for ALL `101` `TypeChecker`
+   verified stack bound `≤ 131072`, `65536` for the cyclic SCC) for ALL `137` `TypeChecker`
    functions via `LinkedCertSccTables.fnSpec_linked`, plus strict `<= std3` axiom audit!
 -/
 
@@ -47,27 +52,24 @@ open LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
 -- Arch-isolation guard: zero X64 / Amd64 imports
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk3aTypeCheckerArm64Test"
 
-local instance : PostPairOkTables armTarget where
-  label_mem _ := PostPairOk.label_mem (T := armTarget)
-  lowerFn_tables_correct _ := armPostPair_lowerFn_tables_correct
-
-/-! ## 1. Whole-Module `LinkedCertSccTables` Assembly from Shards `S0..S7` -/
+/-! ## 1. Whole-Module `LinkedCertSccTables` Assembly from Shards `S0..S11` -/
 
 run_cmd do
   let ns ← Lean.getCurrNamespace
   let planNs := `LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
-  let shardNs (k : Nat) : Lean.Name :=
+  let shardNs (fi : Nat) : Lean.Name :=
+    let k := LeanQbeTest.T.Lk3aTypeCheckerStaged.tcShardOf fi
     `LeanQbeTest.T ++ Lean.Name.mkSimple s!"Lk3aTypeCheckerArm64S{k}"
   let tys := mkCertTypes
   let fnTy := tys.fnTy
   let bfnTy := Lean.mkConst ``LeanQbe.T.BudgetFn
   let listFnTy := tys.listFnTy
-  let targE := Lean.mkConst ``armTarget
-  let isaE := Lean.mkConst ``armIsa
-  let layoutE := Lean.mkConst ``armLayout
+  let targE := Lean.mkConst ``lkTcArm64Target
+  let isaE := Lean.mkConst ``lkTcArm64Isa
+  let layoutE := Lean.mkConst ``lkTcArm64Layout
   let ltE := Lean.mkConst ``armLegalTarget
-  let clE := Lean.mkConst ``armLabelClean
-  let raE := Lean.mkNatLit armTarget.frame.raBytes
+  let clE := Lean.mkConst ``lkTcArm64LabelClean
+  let raE := Lean.mkNatLit lkTcArm64Target.frame.raBytes
   let maxBE := Lean.mkNatLit 131072
   let exitsE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) tys.symTy
   let nXE := Lean.mkNatLit 0
@@ -97,7 +99,7 @@ run_cmd do
       let hintsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_hints"))
       let codeE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_code"))
       let bndsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_bnds"))
-      let cmE := Lean.mkConst (shardNs (fi % 8) ++ Lean.Name.mkSimple (pfxS ++ "_cm"))
+      let cmE := Lean.mkConst (shardNs fi ++ Lean.Name.mkSimple (pfxS ++ "_cm"))
       let metaNm := ns ++ Lean.Name.mkSimple s!"lkTcArm64_c{ci}_meta"
       let compNm := ns ++ Lean.Name.mkSimple s!"lkTcArm64_c{ci}_comp"
       let compE ← Lean.Elab.Command.liftCoreM do
@@ -130,7 +132,7 @@ run_cmd do
         let fnsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_fns"))
         let hintsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_hints"))
         let codeE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_code"))
-        let cmE := Lean.mkConst (shardNs (fi % 8) ++ Lean.Name.mkSimple (pfxS ++ "_cm"))
+        let cmE := Lean.mkConst (shardNs fi ++ Lean.Name.mkSimple (pfxS ++ "_cm"))
         let subNm := ns ++ Lean.Name.mkSimple s!"lkTcArm64_c{ci}_l{li}_sub"
         Lean.Elab.Command.liftCoreM do
           let auxEq :=
@@ -242,9 +244,10 @@ run_cmd do
         Lean.mkConst fnsEqNm, Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm]
     addCertDef (ns ++ `lkTcArm64SccCert) certTy certVal false
 
-/-! ## 2. Verified AAPCS64 AArch64 Host Linking Theorems (`ALL 101` Functions, `<= std3`) -/
+/-! ## 2. Verified AAPCS64 AArch64 Host Linking Theorems (`ALL 137` Functions, `<= std3`) -/
 
-theorem lkTcArm64BudgetMod_len : lkTcArm64BudgetMod.fns.length = 101 := rfl
+theorem lkTcArm64BudgetMod_len : lkTcArm64BudgetMod.fns.length = 137 := by
+  t_kernel_rfl
 
 private theorem lkTcArm64BudgetMod_wf : ∀ f ∈ lkTcArm64BudgetMod.toModule.fns, f.Wf := by
   intro f hf
@@ -275,15 +278,29 @@ private theorem lkTcArm64_disj_ext :
   rw [h2] at h1
   cases h1
 
-/-- Verified AAPCS64 AArch64 `TypeChecker` chunk partition: all `101` functions (`45` acyclic
+/-- Verified AAPCS64 AArch64 `TypeChecker` chunk partition: all `137` functions (`81` acyclic
 singletons + `56`-fn mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) with every
 stack bound `≤ 131072`. -/
 theorem lk3a_tc_arm64_budget_bound (nm : Sym) :
     lkTcArm64SccCert.bound nm ≤ 131072 :=
   lkTcArm64SccCert.bound_le_max nm
 
+private theorem lkTcArm64Target_fnSpec_iff {host : armTarget.mach.Host} {sym : Sym}
+    {as bs : List Ty} {spec : Spec as bs} {n nX : Nat} :
+    lkTcArm64Target.FnSpec host sym spec n nX ↔ armTarget.FnSpec host sym spec n nX := by
+  have hsig : ∀ (ts : List Ty) (gs : List armIsa.Reg) (vs : List armIsa.VReg),
+      lkTcArm64Isa.assignSig ts gs vs = armIsa.assignSig ts gs vs := by
+    intro ts gs vs
+    induction ts generalizing gs vs with
+    | nil => rfl
+    | cons t ts ih => cases t <;> cases gs <;> cases vs <;> simp [Isa.assignSig, ih]
+  unfold Target.FnSpec Target.FnSpecGen Target.FnSpecAtStep Target.ArgsIn Target.Entry
+    Target.Exit Target.Restored Target.RetsIn Target.Defined Isa.assignArgs Isa.assignRets
+  dsimp only [lkTcArm64Target, lkTcArm64Isa, armTarget] at hsig ⊢
+  simp only [hsig]
+
 /-- End-to-end verified AAPCS64 AArch64 host linking (`armTarget.Defined` + `armTarget.FnSpec`) for
-ALL `101` Lean 4.38.0 `TypeChecker` functions (`lk_tc_whnf_core`, `lk_tc_whnf`,
+ALL `137` Lean 4.38.0 `TypeChecker` functions (`lk_tc_whnf_core`, `lk_tc_whnf`,
 `lk_tc_reduce_recursor`, `lk_tc_infer_type_core`, `lk_tc_infer`, `lk_tc_check`,
 `lk_tc_is_def_eq_core`, `lk_tc_is_def_eq`, etc.)! -/
 theorem lk3a_tc_arm64_all_fnSpec (Γ₀ : Env)
@@ -297,9 +314,15 @@ theorem lk3a_tc_arm64_all_fnSpec (Γ₀ : Env)
       (legalEnv armLegalTarget
         (Env.onlyFn f (lkTcArm64SccCert.sem Γ₀))
         f.name (armLegalTarget.legalSig f.as) (armLegalTarget.legalSig f.rs))
-      (lkTcArm64SccCert.bound f.name) 0 :=
-  lkTcArm64SccCert.fnSpec_linked Γ₀ lkTcArm64ExtSigs_nodup lkTcArm64_disj_ext
-    lkTcArm64BudgetMod_wf hext lkTcArm64ExtBounds_uniq (Target.TablesOk_nil armTarget _) hf
+      (lkTcArm64SccCert.bound f.name) 0 := by
+  have hext' : ∀ p ∈ lkTcArm64ExtBounds,
+      lkTcArm64Target.FnSpec lkTcArm64SccCert.host p.1.1
+        (legalEnv armLegalTarget
+          (Env.restrict Γ₀ lkTcArm64ExtSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 0 :=
+    fun p hp => lkTcArm64Target_fnSpec_iff.mpr (hext p hp)
+  have hres := lkTcArm64SccCert.fnSpec_linked Γ₀ lkTcArm64ExtSigs_nodup lkTcArm64_disj_ext
+    lkTcArm64BudgetMod_wf hext' lkTcArm64ExtBounds_uniq (Target.TablesOk_nil lkTcArm64Target _) hf
+  exact ⟨hres.1, lkTcArm64Target_fnSpec_iff.mp hres.2⟩
 
 /-! ## 3. Strict `<= std3` Axiom Audit -/
 

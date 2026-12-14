@@ -22,7 +22,7 @@ meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 
 /-!
-# Closed Certificate for Lean 4.37.0 `TypeChecker` (`TypeChecker/EngineCert`)
+# Closed Certificate for Lean 4.38.0 `TypeChecker` (`TypeChecker/EngineCert`)
 
 Architecture-free (`0` ISA imports, `XPost := False`, `<= std3`, `0` `sorry`, `0` `maxHeartbeats`)
 closed whole-module and declarative CIC soundness certificate for `LK-3a.3`:
@@ -34,8 +34,8 @@ closed whole-module and declarative CIC soundness certificate for `LK-3a.3`:
    - Exact `lkTcStateCertMod_checkAcyclicTrie` (`t_kernel_rfl`) and closed
      `lkTcStateCertMod_moduleOk : ModuleOk lkTcStateCertEnv lkTcStateCertMod`!
 2. **Closed Cyclic `TypeChecker` Well-Formedness & SCC Partition Certificate**:
-   - `lkTcEngineNoAccel_fns_wf` (all `99` zero-`stackalloc` functions well-formed) +
-     `lkTcEngineSccMod_checkSccOrder` (`45` acyclic singleton SCCs + `1` `54`-fn cyclic
+   - `lkTcEngineNoAccel_fns_wf` (all `137` zero-`stackalloc` functions well-formed) +
+     `lkTcEngineSccMod_checkSccOrder` (`81` acyclic singleton SCCs + `1` `56`-fn cyclic
      `whnf ↔ recursor ↔ infer ↔ defeq` SCC).
 3. **End-to-End Mode-V `AccelHook` + `TrExpr` Arbitrary-`lctx` Soundness
    (`lkTcEngine_modeV_topSpec_of_trExpr`)**:
@@ -257,7 +257,7 @@ theorem lkTcEngine_modeV_topSpec_of_trExpr (ns : LkAccelNames) (I : SoundInterp)
 
 /-- Closed architecture-free master certificate bundling:
 1. `160`-fn `ModuleOk` for `TypeChecker/State` + `LocalCtx` + `Core` + `Runtime`,
-2. All `99` cyclic `TypeChecker` engine functions well-formed (`Fn.Wf`),
+2. All `137` cyclic `TypeChecker` engine functions well-formed (`Fn.Wf`),
 3. Verified Tarjan SCC partition (`checkModuleSccOrder lkTcEngineSccMod`),
 4. Full declarative CIC soundness of `TcCheckRule` (`TcCheckRule.sound`). -/
 structure LkTypeCheckerEngineCert : Prop where

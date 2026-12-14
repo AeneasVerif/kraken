@@ -1,0 +1,22 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
+meta import LeanQbeTest.T.Lk3aTypeCheckerArm64Fast
+
+/-! AAPCS64 AArch64 `TypeChecker` staged kernel-check shard `9/12`. -/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbeTest.T.Lk3aTypeCheckerArm64S9
+
+open LeanQbeTest.T.Lk3aTypeCheckerArm64Fast
+
+run_cmd emitTcArm64ShardFast 9
+
+end LeanQbeTest.T.Lk3aTypeCheckerArm64S9

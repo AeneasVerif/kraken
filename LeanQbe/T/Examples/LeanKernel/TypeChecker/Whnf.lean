@@ -35,9 +35,10 @@ meta import LeanQbe.T.Native.Std3Guard
 
 100% architecture-free (`0` ISA imports, `0` `Accel/` imports, `<= std3`) 1:1 `c0++1` port of
 Lean `4.38.0` (`6cb9bf8b09`) `type_checker::{ensure_sort_core, ensure_pi_core, ensure_sort,
-ensure_pi, ensure_type, is_prop, whnf_fvar, reduce_proj_core, reduce_proj, whnf_core,
-whnf_core_cached, reduce_bin_nat_op, reduce_pow, reduce_shiftLeft, reduce_bin_nat_pred,
-reduce_nat, whnf}` (`src/kernel/type_checker.cpp:62-83, 364-375, 399-550, 606-742`):
+ensure_type, is_prop, whnf_fvar, reduce_proj_core, reduce_proj, whnf_core, whnf_core_cached,
+reduce_bin_nat_op, reduce_pow, reduce_shiftLeft, reduce_bin_nat_pred, reduce_nat, whnf}` plus
+local ABI convenience alias `ensure_pi` (`src/kernel/type_checker.h:67, 160` &
+`src/kernel/type_checker.cpp:62-83, 364-375, 399-550, 606-742`):
 - **`tc_whnf_core_cached` / `tc_whnf_core`** (P1-3, P1-4): unified 1:1 `whnf_core_cached` merging
   `app` and multi-lambda $\beta$-reduction, running `lk_tc_sync_env(tc)` before `whnf_core_cache`
   lookup, passing `cache = false` on the 5 upstream tail-reduction calls, and caching in
@@ -550,7 +551,8 @@ expected<expr, KernelErr> tc_ensure_sort(LkTypeChecker *tc, bexpr e, bexpr s) {
   return tc_ensure_sort_core(tc, e, s);
 }
 
-/* Upstream: src/kernel/type_checker.h:67 @ 6cb9bf8b09 (type_checker::ensure_pi) [DIV-EXN] */
+/* Local ABI convenience alias mirroring `ensure_sort` (calls `ensure_pi_core` at
+   `src/kernel/type_checker.h:67` / `src/kernel/type_checker.cpp:74-83` @ 6cb9bf8b09) [DIV-EXN] */
 expected<expr, KernelErr> tc_ensure_pi(LkTypeChecker *tc, bexpr e, bexpr s) {
   return tc_ensure_pi_core(tc, e, s);
 }

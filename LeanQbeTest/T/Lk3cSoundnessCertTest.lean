@@ -135,7 +135,7 @@ open LeanQbe.T.Examples.LeanKernel.SoundnessCert
 #assert_std3 lkTcCoreWpCert
 #assert_std3 lk_tc_infer_sound_trTyping
 #assert_std3 lk_tc_check_sound_trTyping
-#assert_std3 lk_tc_infer_type_dispatch_mvar_rejected
+#assert_std3 lk_tc_infer_type_core_mvar_rejected
 #assert_std3 lk_tc_ensure_sort_sound_hasType
 #assert_std3 lk_tc_ensure_type_sound_hasType
 #assert_std3 lk_tc_is_prop_sound_prop
@@ -233,7 +233,7 @@ private theorem test_master_bundle_projections :
     lkCoreFullCertMod.fns.length = 246 ∧
     lkCoreFullCertMod.checkAcyclicTrie = true ∧
     lkTcStateFullCertMod.fns.length = 333 ∧
-    lkTcCoreRecMod.fns.length = 34 ∧
+    lkTcCoreRecMod.fns.length = 54 ∧
     lkIndWpCertMod.fns.length = 199 ∧
     lkTcStateFullCertMod.checkAcyclicTrie = true ∧
     LinkRec.checkCyclic lkTcCoreRecMod = true ∧
