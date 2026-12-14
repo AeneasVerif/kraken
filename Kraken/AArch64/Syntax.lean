@@ -392,6 +392,18 @@ instance : ToString BarrierOp where
     | .oshst => "oshst"
     | .oshld => "oshld"
 
+/-- Pointer authentication key for instruction addresses (`APIAKey_EL1` or `APIBKey_EL1`). -/
+inductive PACKey | A | B
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+/-- Branch types a `bti` landing pad accepts: `c` is compatible with BTYPE 00, 01 and 10 (`blr`, and
+`br x16` or `br x17`), `j` with BTYPE 00, 01 and 11 (`br`), and `jc` with every BTYPE. -/
+inductive BTITargets | C | J | JC
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+instance : ToString BTITargets where
+  toString | .C => "c" | .J => "j" | .JC => "jc"
+
 /-- The system registers that Kraken models (as `mrs` sources). -/
 inductive SysReg
   /-- EL0 read/write software thread ID register (the thread pointer on Linux). -/
@@ -527,6 +539,12 @@ inductive Operation : RegWidth → Type
   | DMB (op : BarrierOp) : Operation .W64
   | DSB (op : BarrierOp) : Operation .W64
   | ISB : Operation .W64
+  --
+  -- Hints: branch target identification and pointer authentication of `x30` with `sp` as modifier
+  -- (`paciasp`/`pacibsp` sign, `autiasp`/`autibsp` authenticate).
+  | BTI (targets : Option BTITargets) : Operation .W64  -- `none`: bare `bti`, compatible only with BTYPE 00
+  | PACISP (key : PACKey) : Operation .W64
+  | AUTISP (key : PACKey) : Operation .W64
   --
   -- System register access.
   | MRS (dst : RegOrZr .W64) (sysreg : SysReg) : Operation .W64

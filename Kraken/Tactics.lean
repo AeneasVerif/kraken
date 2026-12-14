@@ -415,10 +415,11 @@ partial def evalSymKStep : Grind.GrindTactic :=
     let goalT ← goal.withContext do instantiateMVars (← goal.mvarId.getType)
     let_expr gimmickId goalT' := goalT | return none
     let_expr Eventually _ trans post state := goalT' | return none
-    -- Each architecture's `step1` has a `step_at` lemma in the same namespace.
+    -- Each architecture's `step1` has a `step_at` lemma in the same namespace, whose leading
+    -- arguments are those of `step1` before the executable (AArch64: the `PACFunction`).
     let .const (.str ns "step1") _ := trans.getAppFn | return none
-    unless trans.getAppNumArgs == 1 do return none
-    let exe := trans.getArg! 0
+    unless trans.getAppNumArgs ≥ 1 do return none
+    let exe := trans.appArg!
     let_expr Kraken.Layout.apply _ _ p _ := exe | return none
     let_expr Kraken.MachineState.mk _ s pc := state | return none
     let_expr Kraken.Executable.addrOf _ _ pcExe kExpr := pc | return none
@@ -436,7 +437,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
       let hdType ← mkEq getElemExpr someD
       let hdProof ← mkExpectedTypeHint (← mkEqRefl someD) hdType
       let stepFn ← mkAppOptM (.str ns "step_at")
-        #[some p, none, some (mkNatLit k), some d, some hdProof, some post, some s]
+        (trans.getAppArgs.pop.map some ++
+          #[some p, none, some (mkNatLit k), some d, some hdProof, some post, some s])
       let .forallE _ hType _ _ ← inferType stepFn | throwError "kstep: unexpected step_at type"
       let hType' ← Grind.liftSymM <| Sym.preprocessExpr hType
       let mvarNew ← mkFreshExprMVar hType'

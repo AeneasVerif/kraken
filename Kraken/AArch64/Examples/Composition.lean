@@ -9,6 +9,8 @@ open Kraken.AArch64 Kraken.AArch64.Parser
 
 namespace Examples.AArch64.Composition
 
+variable [PACFunction]
+
 def inc : Program := ⸨prog|
   add x0, x0, #1⸩
 

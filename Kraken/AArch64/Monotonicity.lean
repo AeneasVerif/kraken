@@ -89,10 +89,10 @@ theorem AddrOrLit.interpLoad_mono {w : MemWidth} (expr : AddrOrLit)
   | addr a => exact AddrExpr.interpLoad_mono hL a hb s p ret
   | lit l => exact Literal.interpLoad_mono hL l hb s p ret
 
-theorem Operation.interp_mono {w : RegWidth} (i : Operation w)
+theorem Operation.interp_mono [PACFunction] {w : RegWidth} (i : Operation w)
     (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
-    @Operation.interp L₁ w i p s next jmp = @Operation.interp L₂ w i p s next jmp := by
+    @Operation.interp L₁ _ w i p s next jmp = @Operation.interp L₂ _ w i p s next jmp := by
   cases i with
   | ADR _ target | ADRP _ target =>
     cases target <;>
@@ -107,25 +107,25 @@ theorem Operation.interp_mono {w : RegWidth} (i : Operation w)
          AddrExpr.interpStore_mono hL, UnscaledAddrExpr.interpLoad_mono hL,
          UnscaledAddrExpr.interpStore_mono hL, AddrOrLit.interpLoad_mono hL]
 
-theorem Instr.interp_mono (i : Instr) (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome)
+theorem Instr.interp_mono [PACFunction] (i : Instr) (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) :
-    @Instr.interp L₁ i s p next jmp = @Instr.interp L₂ i s p next jmp := by
+    @Instr.interp L₁ _ i s p next jmp = @Instr.interp L₂ _ i s p next jmp := by
   simp only [Instr.interp, Operation.interp_mono hL i.operation hb]
 
-theorem Directive.interp_mono (d : Directive) (hb : ∀ l ∈ d.usedLabels, (L₁.label? l).isSome)
+theorem Directive.interp_mono [PACFunction] (d : Directive) (hb : ∀ l ∈ d.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) :
-    @Directive.interp L₁ d s p next jmp = @Directive.interp L₂ d s p next jmp := by
+    @Directive.interp L₁ _ d s p next jmp = @Directive.interp L₂ _ d s p next jmp := by
   cases d with
   | instr i => exact Instr.interp_mono hL i hb s p next jmp
   | _ => rfl
 
 public
-theorem Directives.interp_mono (ds : List (Kraken.Sized Directive))
+theorem Directives.interp_mono [PACFunction] (ds : List (Kraken.Sized Directive))
     (hb : ∀ c ∈ ds, ∀ l ∈ c.directive.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (pc : Int64) (ret : Int64 → MachineData → Effects) :
-    @Directives.interp L₁ ds s pc ret = @Directives.interp L₂ ds s pc ret := by
+    @Directives.interp L₁ _ ds s pc ret = @Directives.interp L₂ _ ds s pc ret := by
   induction ds generalizing s pc with
   | nil => rfl
   | cons c ds ih =>

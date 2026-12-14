@@ -99,6 +99,7 @@ def handleEffects (ds : IncrementerState) (es : Effects)
   | .gp_unaligned addr w => .error s!"#GP: Memory op at {repr addr} did not have mandatory alignment of {w}"
   | .unaligned_sp sp => .error s!"SP={sp} (is not 16-byte aligned)"
   | .breakpoint imm => .error s!"Breakpoint instruction (immediate {imm.toNat})"
+  | .pac_fail => .error "Pointer authentication failure"
   | .divide_error => .error "#DE: Divide error"
   | .invalid_opcode => .error "#UD: Invalid opcode"
   | .require_read_access _ cont => handleEffects ds (cont ()) ok

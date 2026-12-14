@@ -1749,6 +1749,16 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     mkInstr (mkApp (mkConst ``Operation.DSB) (← elabBarrierOp op))
   | `(aarch64_instr| isb) =>
     mkClosedInstr .ISB
+  | `(aarch64_instr| bti $[$t?:aarch64_bti_targets]?) =>
+    mkClosedInstr (.BTI (← t?.mapM fun t => match t with
+      | `(aarch64_bti_targets| c)  => pure .C
+      | `(aarch64_bti_targets| j)  => pure .J
+      | `(aarch64_bti_targets| jc) => pure .JC
+      | _ => throwError "invalid bti targets"))
+  | `(aarch64_instr| paciasp) => mkClosedInstr (.PACISP .A)
+  | `(aarch64_instr| pacibsp) => mkClosedInstr (.PACISP .B)
+  | `(aarch64_instr| autiasp) => mkClosedInstr (.AUTISP .A)
+  | `(aarch64_instr| autibsp) => mkClosedInstr (.AUTISP .B)
   | `(aarch64_instr| mrs $rt:aarch64_reg, $r:aarch64_sysreg) =>
     setOperandWidth (toExpr RegWidth.W64)
     let rt ← elabRegOrZr rt

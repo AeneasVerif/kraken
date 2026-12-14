@@ -70,6 +70,7 @@ def corpus : List String := [
   "cbz x0, target", "cbnz w1, loop", "tbz x2, #5, label", "tbnz w3, #31, exit",
   "nop", ".align 4", ".align 4, 0", ".nop", ".nop 4", ".nops 8", ".nops 0",
   "dmb sy", "dmb ishld", "dsb ish", "dsb oshst", "isb", "brk #0", "brk #1000", "udf #65535",
+  "bti", "bti c", "bti j", "bti jc", "paciasp", "pacibsp", "autiasp", "autibsp",
   "mrs x0, tpidr_el0", "mrs xzr, tpidr_el0",
   "prfm pldl1keep, [sp]", "prfm pldl2strm, [x1, #64]", "prfm plil3keep, [x0, :lo12:sym]",
   "prfm pstl1keep, [x0, x2, lsl #3]", "prfm pstl2strm, [x0, x2, sxtx #0]",
