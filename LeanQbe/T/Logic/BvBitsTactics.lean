@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Logic.BvBits
 meta import LeanQbe.T.Logic.BvBits
+public meta import LeanQbe.T.Logic.BvBitCoreTactics
 
 /-!
 # `BvBits` Meta Tactic Engine (`LeanQbe.T.Logic.BvBitsTactics`)
@@ -19,127 +20,18 @@ set_option autoImplicit false
 namespace LeanQbe.T.BvBits
 
 public meta section
-open Lean Meta Elab Tactic
+open Lean Meta Elab Tactic LeanQbe.T.BvBitCore
 
-private partial def evalClosedBvLit? (e : Lean.Expr) (fuel : Nat := 16) :
-    MetaM (Option (Nat × Nat)) := do
-  if fuel == 0 then return none
-  let e := e.consumeMData
-  if e.isAppOfArity ``BitVec.ofNat 2 then
-    let some w ← Meta.getNatValue? (e.getArg! 0) | return none
-    unless w ≤ 64 do return none
-    let some n ← Meta.getNatValue? (e.getArg! 1) | return none
-    return some (w, n % 2 ^ w)
-  if e.isAppOfArity ``OfNat.ofNat 3 then
-    let ty ← whnfR (e.getArg! 0)
-    if ty.isAppOfArity ``BitVec 1 then
-      let some w ← Meta.getNatValue? ty.appArg! | return none
-      unless w ≤ 64 do return none
-      let some n ← Meta.getNatValue? (e.getArg! 1) | return none
-      return some (w, n % 2 ^ w)
-  for (fnNm, tyNm, w) in #[(``UInt8.toBitVec, ``UInt8, 8), (``UInt16.toBitVec, ``UInt16, 16),
-      (``UInt32.toBitVec, ``UInt32, 32), (``UInt64.toBitVec, ``UInt64, 64)] do
-    if e.isAppOfArity fnNm 1 then
-      let u := e.appArg!.consumeMData
-      if u.isAppOfArity ``OfNat.ofNat 3 then
-        if (← whnfR (u.getArg! 0)).isConstOf tyNm then
-          if let some n ← Meta.getNatValue? (u.getArg! 1) then return some (w, n % 2 ^ w)
-      if u.isAppOfArity (tyNm ++ `ofNat) 1 then
-        if let some n ← Meta.getNatValue? u.appArg! then return some (w, n % 2 ^ w)
-  if e.isAppOfArity ``BitVec.allOnes 1 then
-    let some w ← Meta.getNatValue? e.appArg! | return none
-    unless w ≤ 64 do return none
-    return some (w, 2 ^ w - 1)
-  if e.isAppOfArity ``Complement.complement 3 then
-    let some (w, v) ← evalClosedBvLit? (e.getArg! 2) (fuel - 1) | return none
-    return some (w, (2 ^ w - 1) - v)
-  let evalBin (op : Nat → Nat → Nat) : MetaM (Option (Nat × Nat)) := do
-    let some (w1, v1) ← evalClosedBvLit? (e.getArg! 4) (fuel - 1) | return none
-    let some (w2, v2) ← evalClosedBvLit? (e.getArg! 5) (fuel - 1) | return none
-    return if w1 == w2 then some (w1, op v1 v2) else none
-  if e.isAppOfArity ``HAnd.hAnd 6 then return ← evalBin (· &&& ·)
-  if e.isAppOfArity ``HOr.hOr 6 then return ← evalBin (· ||| ·)
-  if e.isAppOfArity ``HXor.hXor 6 then return ← evalBin (· ^^^ ·)
-  if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 || e.isAppOfArity ``HShiftRight.hShiftRight 6 then
-    let some (w, v) ← evalClosedBvLit? (e.getArg! 4) (fuel - 1) | return none
-    let k? ← match ← Meta.getNatValue? (e.getArg! 5) with
-      | some k => pure (some k)
-      | none => pure ((← evalClosedBvLit? (e.getArg! 5) (fuel - 1)).map (·.2))
-    let some k := k? | return none
-    let res :=
-      if k ≥ w then 0
-      else if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 then (v <<< k) % 2 ^ w else v >>> k
-    return some (w, res)
-  return none
+private def bvBitsCoreLemmas : BitCoreLemmas :=
+  { litZero := ``bv_getLsbD_lit_zero, litAllOnes := ``bv_getLsbD_lit_allOnes
+    litBit := ``bv_getLsbD_lit_bit, litLow := ``bv_getLsbD_lit_low
+    litRange := ``bv_getLsbD_lit_range, litOr := ``bv_getLsbD_lit_or
+    bndLtPow := ``bv_getLsbD_false_of_toNat_lt_two_pow
+    bndLtBle := ``bv_getLsbD_false_of_toNat_lt_ble
+    bndLeBle := ``bv_getLsbD_false_of_toNat_le_ble }
 
-private def bitRuns (w v : Nat) : List (Nat × Nat) := Id.run do
-  let mut runs : List (Nat × Nat) := []
-  let mut i : Nat := 0
-  while i < w do
-    if v.testBit i then
-      let lo := i
-      while i < w && v.testBit i do i := i + 1
-      runs := runs ++ [(lo, i - lo)]
-    else i := i + 1
-  return runs
-
-simproc_decl bvBitsLitGetLsbDSimproc (BitVec.getLsbD _ _) := fun e => do
-  if e.hasLooseBVars || !e.isAppOfArity ``BitVec.getLsbD 3 then return .continue
-  let (wE, xE, jE) := (e.getArg! 0, e.getArg! 1, e.getArg! 2)
-  let some w ← Meta.getNatValue? wE | return .continue
-  unless w ≤ 64 do return .continue
-  let some (wx, v) ← evalClosedBvLit? xE | return .continue
-  unless wx == w do return .continue
-  let tRefl := mkEqRefl (mkConst ``Bool.true)
-  match bitRuns w v with
-  | [] =>
-    unless ← withDefault (isDefEq xE (mkApp2 (mkConst ``BitVec.ofNat) wE (mkNatLit 0))) do
-      return .continue
-    let prf := mkApp4 (mkConst ``bv_getLsbD_lit_zero) wE xE (← mkEqRefl xE) jE
-    return .done { expr := mkConst ``Bool.false, proof? := some prf }
-  | [(0, len)] =>
-    if len == w then
-      unless ← withDefault (isDefEq xE (mkApp (mkConst ``BitVec.allOnes) wE)) do return .continue
-      let rhs ← mkDecide (← mkAppM ``LT.lt #[jE, wE])
-      let prf := mkApp4 (mkConst ``bv_getLsbD_lit_allOnes) wE xE (← mkEqRefl xE) jE
-      return .done { expr := rhs, proof? := some prf }
-    let lenE := mkNatLit len
-    unless ← withDefault (isDefEq xE (mkApp2 (mkConst ``BitVec.ofNat) wE (mkNatLit (2 ^ len - 1))))
-      do return .continue
-    let rhs ← mkDecide (← mkAppM ``LT.lt #[jE, lenE])
-    let prf := mkAppN (mkConst ``bv_getLsbD_lit_low) #[wE, lenE, xE, ← mkEqRefl xE, ← tRefl, jE]
-    return .done { expr := rhs, proof? := some prf }
-  | [(k, 1)] =>
-    let kE := mkNatLit k
-    unless ← withDefault (isDefEq xE (mkApp2 (mkConst ``BitVec.ofNat) wE (mkNatLit (2 ^ k)))) do
-      return .continue
-    let rhs ← mkDecide (← mkEq jE kE)
-    let prf := mkAppN (mkConst ``bv_getLsbD_lit_bit) #[wE, kE, xE, ← mkEqRefl xE, ← tRefl, jE]
-    return .done { expr := rhs, proof? := some prf }
-  | [(lo, len)] =>
-    let (loE, lenE) := (mkNatLit lo, mkNatLit len)
-    unless ← withDefault (isDefEq xE
-        (mkApp2 (mkConst ``BitVec.ofNat) wE (mkNatLit ((2 ^ len - 1) <<< lo)))) do
-      return .continue
-    let hiE ← mkAppM ``HAdd.hAdd #[loE, lenE]
-    let prop ← mkAppM ``And #[← mkAppM ``LE.le #[loE, jE], ← mkAppM ``LT.lt #[jE, hiE]]
-    let rhs ← mkDecide prop
-    let prf := mkAppN (mkConst ``bv_getLsbD_lit_range)
-      #[wE, loE, lenE, xE, ← mkEqRefl xE, ← tRefl, jE]
-    return .done { expr := rhs, proof? := some prf }
-  | (lo, len) :: _ =>
-    if (bitRuns w v).length > 16 then return .continue
-    let headVal := (2 ^ len - 1) <<< lo
-    let tailVal := v ^^^ headVal
-    let (aNat, bNat) := (mkNatLit headVal, mkNatLit tailVal)
-    let aE := mkApp2 (mkConst ``BitVec.ofNat) wE aNat
-    let bE := mkApp2 (mkConst ``BitVec.ofNat) wE bNat
-    let targetBv := mkApp2 (mkConst ``BitVec.ofNat) wE (← mkAppM ``HOr.hOr #[aNat, bNat])
-    unless ← withDefault (isDefEq xE targetBv) do return .continue
-    let rhs := mkApp2 (mkConst ``Bool.or)
-      (mkApp3 (mkConst ``BitVec.getLsbD) wE aE jE) (mkApp3 (mkConst ``BitVec.getLsbD) wE bE jE)
-    let prf := mkAppN (mkConst ``bv_getLsbD_lit_or) #[wE, aNat, bNat, xE, ← mkEqRefl xE, jE]
-    return .visit { expr := rhs, proof? := some prf }
+simproc_decl bvBitsLitGetLsbDSimproc (BitVec.getLsbD _ _) :=
+  bvLitGetLsbDSimprocCore bvBitsCoreLemmas (unfoldDefs := false)
 
 private def findLaneBoundHyp? (rE : Lean.Expr) : MetaM (Option Lean.Expr) := do
   if !rE.isFVar then return none
@@ -164,198 +56,97 @@ private def asConstAddFVar? (e : Lean.Expr) : MetaM (Option (Nat × Lean.Expr ×
 simproc_decl bvBitsLaneArithSimproc (_) := fun e => do
   if e.hasLooseBVars then return .continue
   let e0 := e.consumeMData
+  let mkDone (rhs prf : Lean.Expr) : Simp.Step := .done { expr := rhs, proof? := some prf }
   if (e0.isAppOfArity ``HAdd.hAdd 6 || e0.isAppOfArity ``HMul.hMul 6 ||
-      e0.isAppOfArity ``HSub.hSub 6) &&
-      (e0.getArg! 0).isConstOf ``Nat && (e0.getArg! 1).isConstOf ``Nat &&
-      (e0.getArg! 2).isConstOf ``Nat then
+      e0.isAppOfArity ``HSub.hSub 6) && (e0.getArg! 0).isConstOf ``Nat &&
+      (e0.getArg! 1).isConstOf ``Nat && (e0.getArg! 2).isConstOf ``Nat then
     if let some a ← Meta.getNatValue? (e0.getArg! 4) then
       if let some b ← Meta.getNatValue? (e0.getArg! 5) then
         if a ≤ 65536 && b ≤ 65536 then
-          let res :=
-            if e0.isAppOfArity ``HAdd.hAdd 6 then a + b
-            else if e0.isAppOfArity ``HMul.hMul 6 then a * b
-            else a - b
-          let lit := mkNatLit res
+          let lit := mkNatLit (if e0.isAppOfArity ``HAdd.hAdd 6 then a + b
+            else if e0.isAppOfArity ``HMul.hMul 6 then a * b else a - b)
           if lit != e0 then
-            if ← withDefault (isDefEq e lit) then
-              return .done { expr := lit, proof? := some (← mkEqRefl e) }
+            if ← withDefault (isDefEq e lit) then return mkDone lit (← mkEqRefl e)
   if e0.isAppOfArity ``HAdd.hAdd 6 && (e0.getArg! 0).isConstOf ``Nat then
     let aE := e0.getArg! 4
     if let some a ← Meta.getNatValue? aE then
       if let some (b, bE, rE) ← asConstAddFVar? (e0.getArg! 5) then
         let kE := mkNatLit (a + b)
-        let rhs ← mkAppM ``HAdd.hAdd #[kE, rE]
-        let prf := mkAppN (mkConst ``lane_add_assoc_lit) #[aE, bE, rE, kE, ← mkEqRefl kE]
-        return .done { expr := rhs, proof? := some prf }
+        return mkDone (← mkAppM ``HAdd.hAdd #[kE, rE])
+          (mkAppN (mkConst ``lane_add_assoc_lit) #[aE, bE, rE, kE, ← mkEqRefl kE])
   if e0.isAppOfArity ``HSub.hSub 6 && (e0.getArg! 0).isConstOf ``Nat then
-    let lhs := (e0.getArg! 4).consumeMData
-    let dE := e0.getArg! 5
+    let (lhs, dE) := ((e0.getArg! 4).consumeMData, e0.getArg! 5)
     if let some d ← Meta.getNatValue? dE then
       if lhs.isFVar && 8 ≤ d then
-        if let some hrPrf ← findLaneBoundHyp? lhs then
-          let prf := mkApp4 (mkConst ``lane_sub_zero) lhs dE hrPrf
-            (← mkEqRefl (mkConst ``Bool.true))
-          return .done { expr := mkNatLit 0, proof? := some prf }
+        if let some hr ← findLaneBoundHyp? lhs then
+          return mkDone (mkNatLit 0)
+            (mkApp4 (mkConst ``lane_sub_zero) lhs dE hr (← mkEqRefl (mkConst ``Bool.true)))
       if let some (c, cE, rE) ← asConstAddFVar? lhs then
         if d == c then
           if ← withDefault (isDefEq cE dE) then
-            let prf := mkApp2 (mkConst ``Nat.add_sub_cancel_left) dE rE
-            return .done { expr := rE, proof? := some prf }
+            return mkDone rE (mkApp2 (mkConst ``Nat.add_sub_cancel_left) dE rE)
         else if d < c then
           let kE := mkNatLit (c - d)
           if ← withDefault (isDefEq (← mkAppM ``HAdd.hAdd #[dE, kE]) cE) then
-            let rhs ← mkAppM ``HAdd.hAdd #[kE, rE]
-            let prf := mkAppN (mkConst ``lane_add_sub) #[cE, rE, dE, kE, ← mkEqRefl cE]
-            return .done { expr := rhs, proof? := some prf }
+            return mkDone (← mkAppM ``HAdd.hAdd #[kE, rE])
+              (mkAppN (mkConst ``lane_add_sub) #[cE, rE, dE, kE, ← mkEqRefl cE])
         else if c + 8 ≤ d then
-          if let some hrPrf ← findLaneBoundHyp? rE then
-            let prf := mkAppN (mkConst ``lane_add_sub_zero)
-              #[cE, rE, dE, hrPrf, ← mkEqRefl (mkConst ``Bool.true)]
-            return .done { expr := mkNatLit 0, proof? := some prf }
+          if let some hr ← findLaneBoundHyp? rE then
+            return mkDone (mkNatLit 0) (mkAppN (mkConst ``lane_add_sub_zero)
+              #[cE, rE, dE, hr, ← mkEqRefl (mkConst ``Bool.true)])
   if (e0.isAppOfArity ``HDiv.hDiv 6 || e0.isAppOfArity ``HMod.hMod 6) &&
       (e0.getArg! 0).isConstOf ``Nat then
     if (← Meta.getNatValue? (e0.getArg! 5)) == some 8 then
-      let lhs := (e0.getArg! 4).consumeMData
+      let isDiv := e0.isAppOfArity ``HDiv.hDiv 6; let lhs := (e0.getArg! 4).consumeMData
       if lhs.isFVar then
-        if let some hrPrf ← findLaneBoundHyp? lhs then
-          if e0.isAppOfArity ``HDiv.hDiv 6 then
-            let prf := mkApp3 (mkConst ``Nat.div_eq_of_lt) lhs (mkNatLit 8) hrPrf
-            return .done { expr := mkNatLit 0, proof? := some prf }
-          else
-            let prf := mkApp3 (mkConst ``Nat.mod_eq_of_lt) lhs (mkNatLit 8) hrPrf
-            return .done { expr := lhs, proof? := some prf }
+        if let some hr ← findLaneBoundHyp? lhs then
+          return if isDiv then
+            mkDone (mkNatLit 0) (mkApp3 (mkConst ``Nat.div_eq_of_lt) lhs (mkNatLit 8) hr)
+          else mkDone lhs (mkApp3 (mkConst ``Nat.mod_eq_of_lt) lhs (mkNatLit 8) hr)
       if let some (c, cE, rE) ← asConstAddFVar? lhs then
         if c % 8 == 0 then
-          if let some hrPrf ← findLaneBoundHyp? rE then
-            let qE := mkNatLit (c / 8)
-            let hq ← mkEqRefl cE
-            if e0.isAppOfArity ``HDiv.hDiv 6 then
-              let prf := mkAppN (mkConst ``lane_add_div8) #[cE, rE, qE, hrPrf, hq]
-              return .done { expr := qE, proof? := some prf }
-            else
-              let prf := mkAppN (mkConst ``lane_add_mod8) #[cE, rE, qE, hrPrf, hq]
-              return .done { expr := rE, proof? := some prf }
+          if let some hr ← findLaneBoundHyp? rE then
+            let qE := mkNatLit (c / 8); let hq ← mkEqRefl cE
+            return if isDiv then mkDone qE (mkAppN (mkConst ``lane_add_div8) #[cE, rE, qE, hr, hq])
+              else mkDone rE (mkAppN (mkConst ``lane_add_mod8) #[cE, rE, qE, hr, hq])
   if e0.isAppOfArity ``decide 2 then
-    let p := (e0.getArg! 0).consumeMData
-    let tRefl ← mkEqRefl (mkConst ``Bool.true)
+    let p := (e0.getArg! 0).consumeMData; let tRefl ← mkEqRefl (mkConst ``Bool.true)
+    let bT := mkConst ``Bool.true; let bF := mkConst ``Bool.false
     if p.isAppOfArity ``LT.lt 4 && (p.getArg! 0).isConstOf ``Nat then
-      let lhs := (p.getArg! 2).consumeMData
-      let mE := p.getArg! 3
+      let (lhs, mE) := ((p.getArg! 2).consumeMData, p.getArg! 3)
       if let some m ← Meta.getNatValue? mE then
         if lhs.isFVar && 8 ≤ m then
-          if let some hrPrf ← findLaneBoundHyp? lhs then
-            let prf := mkApp4 (mkConst ``lane_decide_lt_true) lhs mE hrPrf tRefl
-            return .done { expr := mkConst ``Bool.true, proof? := some prf }
+          if let some hr ← findLaneBoundHyp? lhs then
+            return mkDone bT (mkApp4 (mkConst ``lane_decide_lt_true) lhs mE hr tRefl)
         if let some (c, cE, rE) ← asConstAddFVar? lhs then
           if m ≤ c then
-            let prf := mkApp4 (mkConst ``lane_decide_add_lt_false) cE rE mE tRefl
-            return .done { expr := mkConst ``Bool.false, proof? := some prf }
+            return mkDone bF (mkApp4 (mkConst ``lane_decide_add_lt_false) cE rE mE tRefl)
           if c + 8 ≤ m then
-            if let some hrPrf ← findLaneBoundHyp? rE then
-              let prf := mkAppN (mkConst ``lane_decide_add_lt_true) #[cE, rE, mE, hrPrf, tRefl]
-              return .done { expr := mkConst ``Bool.true, proof? := some prf }
+            if let some hr ← findLaneBoundHyp? rE then
+              return mkDone bT (mkAppN (mkConst ``lane_decide_add_lt_true) #[cE, rE, mE, hr, tRefl])
     if p.isAppOfArity ``LE.le 4 && (p.getArg! 0).isConstOf ``Nat then
-      let lE := p.getArg! 2
-      let rhs := (p.getArg! 3).consumeMData
+      let (lE, rhs) := (p.getArg! 2, (p.getArg! 3).consumeMData)
       if let some l ← Meta.getNatValue? lE then
         if rhs.isFVar && 8 ≤ l then
-          if let some hrPrf ← findLaneBoundHyp? rhs then
-            let prf := mkApp4 (mkConst ``lane_decide_le_false) lE rhs hrPrf tRefl
-            return .done { expr := mkConst ``Bool.false, proof? := some prf }
+          if let some hr ← findLaneBoundHyp? rhs then
+            return mkDone bF (mkApp4 (mkConst ``lane_decide_le_false) lE rhs hr tRefl)
         if let some (c, cE, rE) ← asConstAddFVar? rhs then
           if l ≤ c then
-            let prf := mkApp4 (mkConst ``lane_decide_le_add_true) lE cE rE tRefl
-            return .done { expr := mkConst ``Bool.true, proof? := some prf }
+            return mkDone bT (mkApp4 (mkConst ``lane_decide_le_add_true) lE cE rE tRefl)
           if c + 8 ≤ l then
-            if let some hrPrf ← findLaneBoundHyp? rE then
-              let prf := mkAppN (mkConst ``lane_decide_le_add_false) #[lE, cE, rE, hrPrf, tRefl]
-              return .done { expr := mkConst ``Bool.false, proof? := some prf }
+            if let some hr ← findLaneBoundHyp? rE then
+              return mkDone bF
+                (mkAppN (mkConst ``lane_decide_le_add_false) #[lE, cE, rE, hr, tRefl])
   return .continue
 
 end
 
 meta section
 
-open Lean Meta Elab Tactic
-
-private def isHeavySpatialOrAstConst (nm : Name) : Bool :=
-  match nm with
-  | `Mem | `Std.ExtHashMap | `Std.ExtHashMap.sep | `Std.ExtHashMap.emp
-  | `Std.ExtHashMap.union | `Std.ExtHashMap.inter | `List.At
-  | `LeanQbe.T.cell | `LeanQbe.T.cell64 | `LeanQbe.T.array | `LeanQbe.T.array64
-  | `LeanQbe.T.bytes | `LeanQbe.T.region | `LeanQbe.T.loadVal | `LeanQbe.T.storeMem
-  | `LeanQbe.T.storeOk | `LeanQbe.T.wp | `LeanQbe.T.Func.wp | `LeanQbe.T.Func.spec
-  | `LeanQbe.T.Closed | `LeanQbe.T.Op.wp | `LeanQbe.T.Op | `LeanQbe.T.Expr
-  | `LeanQbe.T.Blocks | `LeanQbe.T.Func | `LeanQbe.T.Fn | `LeanQbe.T.Module
-  | `LeanQbe.T.Env | `LeanQbe.T.TableImpl | `LeanQbe.T.Spec | `LeanQbe.T.Post
-  | `LeanQbe.T.XPost | `LeanQbe.T.Cont => true
-  | _ =>
-    (`LeanQbe.T.SepTree).isPrefixOf nm || (`LeanQbe.T.SlabChain).isPrefixOf nm ||
-    (`LeanQbe.T.SlabSeg).isPrefixOf nm || (`LeanQbe.T.Frontend.C0).isPrefixOf nm
-
-private partial def collectExprFVars (e : Lean.Expr) (acc : FVarIdSet) : FVarIdSet :=
-  if !e.hasFVar then acc else
-  match e with
-  | .fvar fid => acc.insert fid
-  | .app f a => collectExprFVars a (collectExprFVars f acc)
-  | .lam _ t b _ | .forallE _ t b _ => collectExprFVars b (collectExprFVars t acc)
-  | .letE _ t v b _ => collectExprFVars b (collectExprFVars v (collectExprFVars t acc))
-  | .mdata _ b | .proj _ _ b => collectExprFVars b acc
-  | _ => acc
-
-private partial def exprMentionsAnyFVar (e : Lean.Expr) (fvars : FVarIdSet) : Bool :=
-  if !e.hasFVar then false else
-  match e with
-  | .fvar fid => fvars.contains fid
-  | .app f a => exprMentionsAnyFVar f fvars || exprMentionsAnyFVar a fvars
-  | .lam _ t b _ | .forallE _ t b _ => exprMentionsAnyFVar t fvars || exprMentionsAnyFVar b fvars
-  | .letE _ t v b _ =>
-    exprMentionsAnyFVar t fvars || exprMentionsAnyFVar v fvars || exprMentionsAnyFVar b fvars
-  | .mdata _ b | .proj _ _ b => exprMentionsAnyFVar b fvars
-  | _ => false
-
-private def exprHasHeavy (heavy : FVarIdSet) (e : Lean.Expr) : Bool :=
-  (e.find? fun
-    | .const nm _ => isHeavySpatialOrAstConst nm
-    | .fvar fid => heavy.contains fid
-    | _ => false).isSome
-
-private def depClosure (lctx : LocalContext) (seeds : FVarIdSet) : FVarIdSet := Id.run do
-  let mut closed := seeds
-  let mut stack := seeds.toArray
-  while !stack.isEmpty do
-    let some fid := stack.back? | break
-    stack := stack.pop
-    if let some d := lctx.find? fid then
-      let s0 := match d.value? with | some v => collectExprFVars v {} | none => {}
-      for f in collectExprFVars d.type s0 do
-        if !closed.contains f then
-          closed := closed.insert f; stack := stack.push f
-  return closed
+open Lean Meta Elab Tactic LeanQbe.T.BvBitCore
 
 private def pruneHeavyGoal (mvar : MVarId) : MetaM MVarId :=
-  mvar.withContext do
-    let lctx ← getLCtx
-    let mut heavy : FVarIdSet := {}
-    for d in lctx do
-      if !d.isImplementationDetail then
-        let ty ← instantiateMVars d.type
-        let valHeavy ← match d.value? with
-          | some v => pure (exprHasHeavy heavy (← instantiateMVars v))
-          | none => pure false
-        if exprHasHeavy heavy ty || valHeavy then
-          heavy := heavy.insert d.fvarId
-    let mut seeds := collectExprFVars (← instantiateMVars (← mvar.getType)) {}
-    for d in lctx do
-      if !d.isImplementationDetail && !heavy.contains d.fvarId then
-        if (← isProp d.type) || d.binderInfo == .instImplicit then
-          seeds := seeds.insert d.fvarId
-    let keep := depClosure lctx seeds
-    let mut toClear : Array FVarId := #[]
-    for d in lctx do
-      if !d.isImplementationDetail && !keep.contains d.fvarId then
-        toClear := toClear.push d.fvarId
-    if toClear.isEmpty then return mvar else mvar.tryClearMany toClear
+  pruneHeavyGoalCore mvar (checkWhnfR := false)
 
 private def collectConnectedPropHyps (mvar : MVarId) : MetaM (Array FVarId) :=
   mvar.withContext do
@@ -365,7 +156,7 @@ private def collectConnectedPropHyps (mvar : MVarId) : MetaM (Array FVarId) :=
     for d in lctx do
       if !d.isImplementationDetail then
         let ty ← instantiateMVars d.type
-        if exprHasHeavy heavy ty then heavy := heavy.insert d.fvarId
+        if exprHasHeavy (fun _ => false) heavy ty then heavy := heavy.insert d.fvarId
         else if ← isProp ty then cands := cands.push d
     let mut selected : FVarIdSet := {}
     let mut relFVars := collectExprFVars (← instantiateMVars (← mvar.getType)) {}
@@ -423,110 +214,17 @@ private def runClearExceptImpl (explicitHyps : Option (Array (TSyntax `term))) :
   let `(tactic| clearexcept [ $hs,* ]) := stx | throwUnsupportedSyntax
   runClearExceptImpl (some hs.getElems)
 
-private def unwrapEq? (e : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr)) := do
-  let e := (← instantiateMVars e).consumeMData
-  if let some r := e.eq? then return some r
-  return (← whnfR e).consumeMData.eq?
-
-private def asBvToNat? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
-  let e := e.consumeMData
-  if e.isAppOfArity ``BitVec.toNat 2 then some (e.getArg! 0, e.getArg! 1)
-  else if e.isAppOfArity ``UInt8.toNat 1 then
-    some (mkNatLit 8, mkApp (mkConst ``UInt8.toBitVec) e.appArg!)
-  else if e.isAppOfArity ``UInt16.toNat 1 then
-    some (mkNatLit 16, mkApp (mkConst ``UInt16.toBitVec) e.appArg!)
-  else if e.isAppOfArity ``UInt32.toNat 1 then
-    some (mkNatLit 32, mkApp (mkConst ``UInt32.toBitVec) e.appArg!)
-  else if e.isAppOfArity ``UInt64.toNat 1 then
-    some (mkNatLit 64, mkApp (mkConst ``UInt64.toBitVec) e.appArg!)
-  else none
-
-private def tryExtractUpperBitBound (hExpr ty : Lean.Expr) : MetaM (Option Lean.Expr) := do
-  let ty := ty.consumeMData
-  let mkLt (lhs rhs hPrf : Lean.Expr) : MetaM (Option Lean.Expr) := do
-    let some (wE, xE) := asBvToNat? lhs | return none
-    let rhsC := rhs.consumeMData
-    if rhsC.isAppOfArity ``HPow.hPow 6 then
-      if (← Meta.getNatValue? (rhsC.getArg! 4)) == some 2 then
-        return some (mkApp4 (mkConst ``bv_getLsbD_false_of_toNat_lt_two_pow)
-          wE (rhsC.getArg! 5) xE hPrf)
-    if let some b ← Meta.getNatValue? rhsC then
-      if 0 < b && b ≤ 2 ^ 64 then
-        let kE := mkNatLit (if b ≤ 1 then 0 else Nat.log2 (b - 1) + 1)
-        return some (mkAppN (mkConst ``bv_getLsbD_false_of_toNat_lt_ble)
-          #[wE, rhs, kE, xE, hPrf, ← mkEqRefl (mkConst ``Bool.true)])
-    return none
-  let mkLe (lhs rhs hPrf : Lean.Expr) : MetaM (Option Lean.Expr) := do
-    let some (wE, xE) := asBvToNat? lhs | return none
-    if let some b ← Meta.getNatValue? rhs.consumeMData then
-      if b < 2 ^ 64 then
-        let kE := mkNatLit (if b == 0 then 0 else Nat.log2 b + 1)
-        return some (mkAppN (mkConst ``bv_getLsbD_false_of_toNat_le_ble)
-          #[wE, rhs, kE, xE, hPrf, ← mkEqRefl (mkConst ``Bool.true)])
-    return none
-  if ty.isAppOfArity ``LT.lt 4 && (ty.getArg! 0).isConstOf ``Nat then
-    return ← mkLt (ty.getArg! 2) (ty.getArg! 3) hExpr
-  if ty.isAppOfArity ``LE.le 4 && (ty.getArg! 0).isConstOf ``Nat then
-    return ← mkLe (ty.getArg! 2) (ty.getArg! 3) hExpr
-  return none
-
 private def injectBitHyps (mvar : MVarId) : MetaM (MVarId × Array FVarId) :=
-  mvar.withContext do
-    let decls := (← getLCtx).decls.toArray.filterMap id
-    let mut cur := mvar
-    let mut eqFVars : Array FVarId := #[]
-    let mut idx : Nat := 0
-    for d in decls do
-      if d.isImplementationDetail then continue
-      let ty ← cur.withContext do instantiateMVars d.type
-      if let some (α, lhs, rhs) ← cur.withContext (unwrapEq? ty) then
-        let αR ← cur.withContext do whnfR α
-        if αR.isAppOfArity ``BitVec 1 && !(lhs.isFVar && rhs.isFVar) && lhs != rhs then
-          let wE := αR.appArg!
-          let bitEqTy ← cur.withContext do
-            withLocalDeclD `_j (mkConst ``Nat) fun j => do
-              mkForallFVars #[j] (← mkEq (mkApp3 (mkConst ``BitVec.getLsbD) wE lhs j)
-                (mkApp3 (mkConst ``BitVec.getLsbD) wE rhs j))
-          let bitEqPrf ← cur.withContext do
-            withLocalDeclD `_j (mkConst ``Nat) fun j => do
-              let f ← withLocalDeclD `_z α fun z =>
-                mkLambdaFVars #[z] (mkApp3 (mkConst ``BitVec.getLsbD) wE z j)
-              mkLambdaFVars #[j] (← mkCongrArg f d.toExpr)
-          let nm := Name.mkSimple s!"_bvbits_eq_{idx}"
-          cur ← cur.assert nm bitEqTy bitEqPrf
-          let (fid, cur') ← cur.intro1P
-          cur := cur'; eqFVars := eqFVars.push fid; idx := idx + 1
-          continue
-      if let some prf ← cur.withContext (tryExtractUpperBitBound d.toExpr ty) then
-        let nm := Name.mkSimple s!"_bvbits_bnd_{idx}"
-        cur ← cur.assert nm (← cur.withContext (inferType prf)) prf
-        let (_, cur') ← cur.intro1P
-        cur := cur'; idx := idx + 1
-    return (cur, eqFVars)
+  injectBitHypsCore bvBitsCoreLemmas "_bvbits" mvar
 
-private def bitNormBaseConsts : Array Name := #[
-  ``BitVec.zeroExtend_eq_setWidth, ``BitVec.truncate_eq_setWidth,
-  ``LeanQbe.T.BvHom.extractLsb'_zero_eq_setWidth,
-  ``BitVec.getLsbD_zero, ``BitVec.getLsbD_allOnes, ``BitVec.getLsbD_ofBool,
-  ``BitVec.getLsbD_and, ``BitVec.getLsbD_or, ``BitVec.getLsbD_xor, ``BitVec.getLsbD_not,
-  ``BitVec.getLsbD_setWidth, ``BitVec.getLsbD_signExtend,
-  ``BitVec.getLsbD_extractLsb', ``BitVec.getLsbD_extractLsb,
-  ``BitVec.getLsbD_append, ``BitVec.getLsbD_cast,
-  ``BitVec.getLsbD_rotateLeft, ``BitVec.getLsbD_rotateRight,
-  ``BitVec.getLsbD_reverse, ``BitVec.getLsbD_replicate, ``BitVec.getLsbD_cons,
-  ``BitVec.getLsbD_shiftLeft, ``BitVec.getLsbD_ushiftRight, ``BitVec.getLsbD_sshiftRight,
-  ``BitVec.msb_eq_getLsbD_last, ``BitVec.getLsbD_ofNat,
-  ``Nat.testBit_and, ``Nat.testBit_or, ``Nat.testBit_xor,
-  ``Nat.testBit_shiftLeft, ``Nat.testBit_shiftRight,
-  ``Nat.testBit_two_pow_sub_one, ``Nat.testBit_mod_two_pow, ``Nat.testBit_two_pow,
-  ``LeanQbe.T.bv_cast_getLsbD, ``LeanQbe.T.bv_getLsbD_ofNat_toNat,
-  ``LeanQbe.T.bv_getLsbD_ofNat_two_pow, ``LeanQbe.T.bv_getLsbD_ofNat_two_pow_sub_one,
-  ``Bool.and_true, ``Bool.true_and, ``Bool.and_false, ``Bool.false_and,
-  ``Bool.or_true, ``Bool.true_or, ``Bool.or_false, ``Bool.false_or,
-  ``Bool.not_true, ``Bool.not_false,
-  ``Nat.add_zero, ``Nat.zero_add, ``Nat.sub_zero, ``Nat.mul_zero, ``Nat.zero_mul,
-  ``Nat.sub_self, ``Nat.not_lt_zero, ``Nat.zero_le, ``decide_true, ``decide_false
-]
+private def bitNormBaseConsts : Array Name :=
+  bitGetLsbDCommonConsts ++ #[
+    ``LeanQbe.T.BvHom.extractLsb'_zero_eq_setWidth,
+    ``BitVec.getLsbD_rotateLeft, ``BitVec.getLsbD_rotateRight,
+    ``BitVec.getLsbD_reverse, ``BitVec.getLsbD_replicate, ``BitVec.getLsbD_cons,
+    ``LeanQbe.T.bv_cast_getLsbD, ``LeanQbe.T.bv_getLsbD_ofNat_toNat,
+    ``LeanQbe.T.bv_getLsbD_ofNat_two_pow, ``LeanQbe.T.bv_getLsbD_ofNat_two_pow_sub_one
+  ]
 
 private def runBitNormOnCurrent (extra : Array (TSyntax `Lean.Parser.Tactic.simpLemma))
     (hypFVars : Array FVarId) (useLaneSimproc : Bool := false) : TacticM Unit := do
@@ -563,71 +261,14 @@ private def tryCloseTac (tac : TacticM Unit) : TacticM Bool := do
     tac
     if (← getUnsolvedGoals).isEmpty then return true
     s.restore; return false
-  catch _ =>
-    s.restore; return false
-
-private partial def collectMaskWitnessBits (w : Nat) (e : Lean.Expr)
-    (acc : Array Nat) : MetaM (Array Nat) := do
-  let e := e.consumeMData
-  if let some (wx, v) ← evalClosedBvLit? e then
-    if wx == w then
-      let mut out := acc
-      for (lo, len) in bitRuns w v do
-        if lo < w && !out.contains lo then out := out.push lo
-        if lo + len < w && !out.contains (lo + len) then out := out.push (lo + len)
-      return out
-  match e with
-  | .app f a => collectMaskWitnessBits w a (← collectMaskWitnessBits w f acc)
-  | _ => return acc
+  catch _ => s.restore; return false
 
 private def tryCloseBvNe (extra : Array (TSyntax `Lean.Parser.Tactic.simpLemma)) :
     TacticM Bool :=
   tryCloseTac do
-    let g ← getMainGoal
-    let tgt := (← g.withContext (instantiateMVars (← g.getType))).consumeMData
-    let nePair? ← g.withContext do
-      if tgt.isAppOfArity ``Ne 3 then
-        return some (tgt.getArg! 0, tgt.getArg! 1, tgt.getArg! 2)
-      if let some inner := tgt.not? then return ← unwrapEq? inner
-      return none
-    let some (α, _, _) := nePair? | failure
-    let αR ← g.withContext (whnfR α)
-    let (hFid, g1) ← g.intro1P
-    let mut cur := g1
-    let mut extraFVars : Array FVarId := #[]
-    if αR.isAppOfArity ``BitVec 1 then
-      if let some w ← Meta.getNatValue? αR.appArg! then
-        if 0 < w && w ≤ 64 then
-          let hDecl ← cur.withContext hFid.getDecl
-          if let some (_, lhs, rhs) ← cur.withContext (unwrapEq? hDecl.type) then
-            let mut bits : Array Nat := #[0, w - 1]
-            bits ← cur.withContext (collectMaskWitnessBits w lhs bits)
-            bits ← cur.withContext (collectMaskWitnessBits w rhs bits)
-            for i in [:bits.size] do
-              let b := bits[i]!
-              if b < w then
-                let jE := mkNatLit b
-                let prfBit ← cur.withContext do
-                  let f ← withLocalDeclD `_z αR fun z =>
-                    mkLambdaFVars #[z] (mkApp3 (mkConst ``BitVec.getLsbD) αR.appArg! z jE)
-                  mkCongrArg f hDecl.toExpr
-                let nm := Name.mkSimple s!"_bvbits_ne_{i}"
-                cur ← cur.assert nm (← cur.withContext (inferType prfBit)) prfBit
-                let (fid, cur') ← cur.intro1P
-                cur := cur'; extraFVars := extraFVars.push fid
-    let (g2, eqFVars) ← injectBitHyps cur
-    replaceMainGoal [g2]
-    runBitNormOnCurrent extra (eqFVars ++ extraFVars)
+    let some (g2, hyps) ← prepBvNeGoal bvBitsCoreLemmas "_bvbits" (← getMainGoal) | failure
+    replaceMainGoal [g2]; runBitNormOnCurrent extra hyps
     evalTactic (← `(tactic| grind (hom := true)))
-
-private def exprHasBitwiseOp (e : Lean.Expr) : Bool :=
-  (e.find? fun
-    | .const nm _ =>
-      nm == ``HAnd.hAnd || nm == ``HOr.hOr || nm == ``HXor.hXor ||
-      nm == ``Complement.complement || nm == ``HShiftLeft.hShiftLeft ||
-      nm == ``HShiftRight.hShiftRight || nm == ``BitVec.extractLsb' ||
-      nm == ``BitVec.extractLsb || nm == ``BitVec.append
-    | _ => false).isSome
 
 private def tryReducibleRefl : TacticM Bool := do
   if (← getUnsolvedGoals).isEmpty then return true
@@ -635,9 +276,7 @@ private def tryReducibleRefl : TacticM Bool := do
   let some (_, lhs, rhs) ← g.withContext (unwrapEq? (← g.getType)) | return false
   if ← g.withContext (withoutModifyingState (withReducible (isDefEq lhs rhs))) then
     if ← g.withContext (withReducible (isDefEq lhs rhs)) then
-      g.assign (← g.withContext (mkEqRefl lhs))
-      replaceMainGoal []
-      return true
+      g.assign (← g.withContext (mkEqRefl lhs)); replaceMainGoal []; return true
   return false
 
 private def exprPrefersByteLanes (e : Lean.Expr) : Bool :=
@@ -651,53 +290,34 @@ private def exprPrefersByteLanes (e : Lean.Expr) : Bool :=
 
 private def tryByteLanes (laneThm : Name)
     (extra : Array (TSyntax `Lean.Parser.Tactic.simpLemma)) : TacticM Bool :=
+  let closeLeaf (g : MVarId) (eqFVars : Array FVarId) : TacticM Unit := do
+    setGoals [g]; runBitNormOnCurrent extra eqFVars true
+    if !(← getUnsolvedGoals).isEmpty then
+      if !(← tryReducibleRefl) then evalTactic (← `(tactic| first | omega | grind (hom := true)))
   tryCloseTac do
     let (gH, eqFVars) ← injectBitHyps (← getMainGoal)
     let [gExt] ← gH.apply (mkConst ``BitVec.eq_of_getLsbD_eq) | failure
-    let laneSubgoals ← gExt.apply (mkConst laneThm)
-    setGoals laneSubgoals
-    for lg in laneSubgoals do
-      setGoals [lg]
-      let (_, lg1) ← lg.intro1P
-      let (_, lg2) ← lg1.intro1P
-      setGoals [lg2]
-      runBitNormOnCurrent extra eqFVars true
-      if !(← getUnsolvedGoals).isEmpty then
-        if !(← tryReducibleRefl) then
-          evalTactic (← `(tactic| first | omega | grind (hom := true)))
+    for lg in ← gExt.apply (mkConst laneThm) do
+      let (_, lg1) ← lg.intro1P; let (_, lg2) ← lg1.intro1P; closeLeaf lg2 eqFVars
     setGoals []
 
 private def tryDirectBitExt (extra : Array (TSyntax `Lean.Parser.Tactic.simpLemma)) :
     TacticM Bool :=
   tryCloseTac do
-    let (gH, eqFVars) ← injectBitHyps (← getMainGoal)
-    let [gExt] ← gH.apply (mkConst ``BitVec.eq_of_getLsbD_eq) | failure
-    let (_, g1) ← gExt.intro1P
-    let (_, g2) ← g1.intro1P
-    replaceMainGoal [g2]
-    runBitNormOnCurrent extra eqFVars true
+    let some (g2, eqFVars) ← prepBitExtGoal bvBitsCoreLemmas "_bvbits" (← getMainGoal) | failure
+    replaceMainGoal [g2]; runBitNormOnCurrent extra eqFVars true
     if !(← getUnsolvedGoals).isEmpty then
-      if !(← tryReducibleRefl) then
-        evalTactic (← `(tactic| first | omega | grind (hom := true)))
+      if !(← tryReducibleRefl) then evalTactic (← `(tactic| first | omega | grind (hom := true)))
 
-private def uintOmegaConsts : Array Name := #[
-  ``u8_eq_iff, ``u16_eq_iff, ``u32_eq_iff, ``u64_eq_iff,
-  ``u8_ofNat_lit_toNat, ``u16_ofNat_lit_toNat, ``u32_ofNat_lit_toNat, ``u64_ofNat_lit_toNat,
-  ``UInt8.toNat_ofNat', ``UInt16.toNat_ofNat', ``UInt32.toNat_ofNat', ``UInt64.toNat_ofNat',
-  ``UInt8.le_iff_toNat_le, ``UInt16.le_iff_toNat_le,
-  ``UInt32.le_iff_toNat_le, ``UInt64.le_iff_toNat_le,
-  ``UInt8.lt_iff_toNat_lt, ``UInt16.lt_iff_toNat_lt,
-  ``UInt32.lt_iff_toNat_lt, ``UInt64.lt_iff_toNat_lt,
-  ``UInt8.toNat_zero, ``UInt16.toNat_zero, ``UInt32.toNat_zero, ``UInt64.toNat_zero,
-  ``UInt8.toNat_add, ``UInt16.toNat_add, ``UInt32.toNat_add, ``UInt64.toNat_add,
-  ``UInt8.toNat_sub, ``UInt16.toNat_sub, ``UInt32.toNat_sub, ``UInt64.toNat_sub,
-  ``UInt8.toNat_mul, ``UInt16.toNat_mul, ``UInt32.toNat_mul, ``UInt64.toNat_mul,
-  ``UInt8.toNat_div, ``UInt16.toNat_div, ``UInt32.toNat_div, ``UInt64.toNat_div,
-  ``UInt8.toNat_mod, ``UInt16.toNat_mod, ``UInt32.toNat_mod, ``UInt64.toNat_mod,
-  ``UInt8.toNat_toUInt16, ``UInt8.toNat_toUInt32, ``UInt8.toNat_toUInt64,
-  ``UInt16.toNat_toUInt32, ``UInt16.toNat_toUInt64,
-  ``UInt32.toNat_toUInt64, ``UInt64.toNat_toUInt32
-]
+private def uintOmegaConsts : List Name :=
+  let uArith (u : Name) : List Name :=
+    [`toNat_ofNat', `le_iff_toNat_le, `lt_iff_toNat_lt, `toNat_zero, `toNat_add, `toNat_sub,
+      `toNat_mul, `toNat_div, `toNat_mod].map (u ++ ·)
+  [``u8_eq_iff, ``u16_eq_iff, ``u32_eq_iff, ``u64_eq_iff, ``u8_ofNat_lit_toNat,
+    ``u16_ofNat_lit_toNat, ``u32_ofNat_lit_toNat, ``u64_ofNat_lit_toNat, ``UInt8.toNat_toUInt16,
+    ``UInt8.toNat_toUInt32, ``UInt8.toNat_toUInt64, ``UInt16.toNat_toUInt32,
+    ``UInt16.toNat_toUInt64, ``UInt32.toNat_toUInt64, ``UInt64.toNat_toUInt32] ++
+  uArith ``UInt8 ++ uArith ``UInt16 ++ uArith ``UInt32 ++ uArith ``UInt64
 
 private def exprMentionsUInt (e : Lean.Expr) : Bool :=
   (e.find? fun
@@ -730,41 +350,27 @@ private def tryUIntArithOmega : TacticM Bool :=
   tryCloseTac do
     let mut g ← getMainGoal
     let (uItems, propHyps) ← g.withContext do
-      let mut items ← collectLeafUIntTerms (← g.getType) {}
-      let mut hyps : Array FVarId := #[]
+      let mut items ← collectLeafUIntTerms (← g.getType) {}; let mut hyps : Array FVarId := #[]
       for d in ← getLCtx do
-        if !d.isImplementationDetail then
-          if ← isProp d.type then
-            hyps := hyps.push d.fvarId
-            items ← collectLeafUIntTerms d.type items
+        if !d.isImplementationDetail && (← isProp d.type) then
+          hyps := hyps.push d.fvarId; items ← collectLeafUIntTerms d.type items
       pure (items, hyps)
     let mut idx : Nat := 0
     for (tyNm, xE) in uItems do
-      let ltThm :=
-        if tyNm == ``UInt8 then ``UInt8.toNat_lt
-        else if tyNm == ``UInt16 then ``UInt16.toNat_lt
-        else if tyNm == ``UInt32 then ``UInt32.toNat_lt
-        else ``UInt64.toNat_lt
+      let ltThm := tyNm ++ `toNat_lt
       let prf := mkApp (mkConst ltThm) xE
-      let bTy ← g.withContext (inferType prf)
-      g ← g.assert (Name.mkSimple s!"_u_bnd_{idx}") bTy prf
-      let (_, g') ← g.intro1P
-      g := g'; idx := idx + 1
+      g ← g.assert (Name.mkSimple s!"_u_bnd_{idx}") (← g.withContext (inferType prf)) prf
+      g := (← g.intro1P).2; idx := idx + 1
     let res? ← g.withContext do
       let mut thms : SimpTheorems := {}
-      for c in uintOmegaConsts do
-        thms ← thms.addConst c
-      let ctx ← Simp.mkContext
-        (config := { failIfUnchanged := false, maxSteps := 100000 })
+      for c in uintOmegaConsts do thms ← thms.addConst c
+      let ctx ← Simp.mkContext (config := { failIfUnchanged := false, maxSteps := 100000 })
         (simpTheorems := #[thms])
       let live ← propHyps.filterM fun fid => return (← fid.findDecl?).isSome
-      let (r?, _) ← simpGoal g ctx #[] (simplifyTarget := true) (fvarIdsToSimp := live)
-      return r?
+      return (← simpGoal g ctx #[] (simplifyTarget := true) (fvarIdsToSimp := live)).1
     match res? with
     | none => replaceMainGoal []
-    | some (_, g') =>
-      replaceMainGoal [g']
-      evalTactic (← `(tactic| omega))
+    | some (_, g') => replaceMainGoal [g']; evalTactic (← `(tactic| omega))
 
 private def exprMentionsBvCmpBool (e : Lean.Expr) : Bool :=
   (e.find? fun
@@ -805,38 +411,25 @@ private partial def solveSingleBvGoal (extra : Array (TSyntax `Lean.Parser.Tacti
       setGoals tail; return
     if exprMentionsUInt tgtPruned then
       if ← tryUIntArithOmega then setGoals tail; return
-  let gCur ← getMainGoal
-  if let some (α, _, _) ← gCur.withContext (unwrapEq? (← gCur.getType)) then
-    let αR ← gCur.withContext (whnfR α)
-    let uEq? :=
-      if αR.isConstOf ``UInt8 then some ``UInt8.eq_of_toBitVec_eq
-      else if αR.isConstOf ``UInt16 then some ``UInt16.eq_of_toBitVec_eq
-      else if αR.isConstOf ``UInt32 then some ``UInt32.eq_of_toBitVec_eq
-      else if αR.isConstOf ``UInt64 then some ``UInt64.eq_of_toBitVec_eq
-      else none
-    if let some uEq := uEq? then
-      if let [g1] ← gCur.apply (mkConst uEq) then
-        replaceMainGoal [g1]
-  let gBv ← getMainGoal
+  let mut gBv ← getMainGoal
+  if let some (α, _, _) ← gBv.withContext (unwrapEq? (← gBv.getType)) then
+    let αR ← gBv.withContext (whnfR α)
+    if let some uEq := uintEqOfToBitVec? αR then
+      if let [g1] ← gBv.apply (mkConst uEq) then replaceMainGoal [g1]; gBv := g1
   if let some (α, _, _) ← gBv.withContext (unwrapEq? (← gBv.getType)) then
     let αR ← gBv.withContext (whnfR α)
     if αR.isAppOfArity ``BitVec 1 then
-      let wOpt ← gBv.withContext (Meta.getNatValue? αR.appArg!)
-      let laneThm? := match wOpt with
-        | some 16 => some ``nat_byte_lanes_16
-        | some 24 => some ``nat_byte_lanes_24
-        | some 32 => some ``nat_byte_lanes_32
-        | some 64 => some ``nat_byte_lanes_64
-        | _ => none
-      let preferLanes := exprPrefersByteLanes (← gBv.withContext (instantiateMVars (← gBv.getType)))
-      if preferLanes then
-        if let some laneThm := laneThm? then
-          if ← tryByteLanes laneThm extra then setGoals tail; return
+      let laneThm? := match ← gBv.withContext (Meta.getNatValue? αR.appArg!) with
+        | some 16 => some ``nat_byte_lanes_16 | some 24 => some ``nat_byte_lanes_24
+        | some 32 => some ``nat_byte_lanes_32 | some 64 => some ``nat_byte_lanes_64 | _ => none
+      let prefer := exprPrefersByteLanes (← gBv.withContext (instantiateMVars (← gBv.getType)))
+      let runLanes := match laneThm? with | some t => tryByteLanes t extra | none => pure false
+      if prefer then
+        if ← runLanes then setGoals tail; return
         if ← tryDirectBitExt extra then setGoals tail; return
       else
         if ← tryDirectBitExt extra then setGoals tail; return
-        if let some laneThm := laneThm? then
-          if ← tryByteLanes laneThm extra then setGoals tail; return
+        if ← runLanes then setGoals tail; return
   if ← tryCloseBvNe extra then setGoals tail; return
   evalTactic (← `(tactic| first | bv_omega | omega | grind (hom := true)))
   let rem ← getUnsolvedGoals

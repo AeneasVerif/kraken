@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.FrameCalc.WnfAttr
+public import LeanQbe.T.Logic.C0GrindLemmas
 meta import LeanQbe.T.Logic.FrameCalc.WnfAttr
 
 /-!
@@ -48,9 +49,36 @@ attribute [wnf]
 
 attribute [wnf_ext]
   BitVec.toNat_or BitVec.toNat_xor BitVec.truncate_eq_setWidth
+  BitVec.zeroExtend_eq_setWidth BitVec.toNat_ofInt
   BitVec.toNat_cast UInt8.toNat_toBitVec UInt8.toNat_ofBitVec
+  UInt8.toBitVec_ofBitVec UInt16.toBitVec_ofBitVec
+  UInt32.toBitVec_ofBitVec UInt64.toBitVec_ofBitVec
   UInt8.toNat_or UInt8.toNat_xor UInt16.toNat_or UInt16.toNat_xor
   UInt32.toNat_or UInt32.toNat_xor UInt64.toNat_or UInt64.toNat_xor
+
+@[wnf] theorem toNat_zeroExtend {v w : Nat} (x : BitVec v) :
+    (x.zeroExtend w).toNat = x.toNat % 2 ^ w :=
+  BitVec.toNat_setWidth w x
+
+@[wnf] theorem toNat_extractLsb'_eq {w : Nat} (x : BitVec w) (s len : Nat) :
+    (x.extractLsb' s len).toNat = (x.toNat / 2 ^ s) % 2 ^ len := by
+  simp [BitVec.extractLsb', Nat.shiftRight_eq_div_pow]
+
+@[wnf] theorem toNat_append_eq {m n : Nat} (a : BitVec m) (b : BitVec n) :
+    (a ++ b).toNat = 2 ^ n * a.toNat + b.toNat := by
+  rw [BitVec.toNat_append, Nat.shiftLeft_eq, Nat.mul_comm]
+  exact nat_or_eq_add_of_mod_lt (Nat.mul_mod_right (2 ^ n) a.toNat) b.isLt
+
+@[wnf] theorem int64_toUInt64_toNat (x : BitVec 64) :
+    (Int64.ofBitVec x).toUInt64.toNat = x.toNat := rfl
+
+@[wnf] theorem int64_toBitVec_ofBitVec (x : BitVec 64) :
+    (Int64.ofBitVec x).toBitVec = x :=
+  Int64.toBitVec_ofBitVec x
+
+@[wnf] theorem bv_toInt_zero {w : Nat} : (0#w : BitVec w).toInt = 0 := BitVec.toInt_zero
+@[wnf] theorem bv_toInt_one {w : Nat} : (1#w : BitVec w).toInt = (1 : Int).bmod (2 ^ w) := by
+  change (BitVec.ofNat w 1).toInt = _; exact BitVec.toInt_ofNat 1
 
 @[wnf] theorem uint8_toNat_sub (a b : UInt8) :
     (a - b).toNat = (2 ^ 8 - b.toNat + a.toNat) % 2 ^ 8 :=
@@ -158,6 +186,10 @@ attribute [wnf_ext]
     rw [BitVec.toNat_neg, BitVec.toNat_ofNat]
   rw [← hneg, ← BitVec.toNat_and, toNat_and_neg_two_pow]
 
+@[wnf_bit] theorem nat_and_neg_two_pow {w : Nat} (x : BitVec w) (k : Nat) :
+    x.toNat &&& (2 ^ w - 2 ^ k) = x.toNat - x.toNat % 2 ^ k :=
+  nat_and_high_mask x.isLt rfl
+
 @[wnf_bit] theorem nat_xor_one_div_two (a : Nat) : (a ^^^ 1) / 2 = a / 2 := by
   simpa using Nat.xor_div_two_pow (a := a) (b := 1) (n := 1)
 
@@ -258,6 +290,25 @@ attribute [wnf_ext]
 @[wnf] theorem not_bool_eq_false (b : Bool) : ((!b) = false) = (b = true) := by
   cases b <;> decide
 
+@[wnf] theorem not_prop_bool_eq_true (b : Bool) : (¬ (b = true)) = (b = false) := by
+  cases b <;> decide
+@[wnf] theorem not_prop_bool_eq_false (b : Bool) : (¬ (b = false)) = (b = true) := by
+  cases b <;> decide
+@[wnf] theorem bne_eq_true_iff {α : Type} [BEq α] [LawfulBEq α] (x y : α) :
+    ((x != y) = true) = (x ≠ y) := propext bne_iff_ne
+@[wnf] theorem bne_eq_false_iff {α : Type} [BEq α] [LawfulBEq α] (x y : α) :
+    ((x != y) = false) = (x = y) := by simp
+@[wnf_bit] theorem nat_and_two_pow_sub_one (a k : Nat) : a &&& (2 ^ k - 1) = a % 2 ^ k :=
+  Nat.and_two_pow_sub_one_eq_mod a k
+@[wnf_bit] theorem nat_and_two_pow_sub_one_comm (a k : Nat) : (2 ^ k - 1) &&& a = a % 2 ^ k := by
+  rw [Nat.and_comm]; exact Nat.and_two_pow_sub_one_eq_mod a k
+@[wnf_bit] theorem bv_getLsbD_zero_eq_false {w : Nat} (x : BitVec w) :
+    (x.getLsbD 0 = false) = (x.toNat % 2 = 0) := by
+  rw [BitVec.getLsbD, Nat.testBit_zero, propext decide_eq_false_iff_not]; exact propext (by omega)
+@[wnf_bit] theorem bv_getLsbD_zero_eq_true {w : Nat} (x : BitVec w) :
+    (x.getLsbD 0 = true) = (x.toNat % 2 = 1) := by
+  rw [BitVec.getLsbD, Nat.testBit_zero, decide_eq_true_eq]
+
 @[wnf] theorem beq_bv_eq_true {w : Nat} (x y : BitVec w) : ((x == y) = true) = (x = y) :=
   propext beq_iff_eq
 
@@ -331,6 +382,13 @@ attribute [wnf_ext]
 @[wnf_wrap] theorem toInt_signExtend_of_le {w v : Nat} (x : BitVec w) (h : w ≤ v) :
     (x.signExtend v).toInt = x.toInt :=
   BitVec.toInt_signExtend_of_le h
+
+@[wnf_wrap] theorem two_pow_mod_wrap {s w : Nat} (hs : s < w) : 2 ^ s % 2 ^ w = 2 ^ s :=
+  Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hs)
+
+@[wnf_wrap] theorem sub_one_two_pow_wrap {s w : Nat} (hs : s < w) :
+    (2 ^ w - 1 + 2 ^ s) % 2 ^ w = 2 ^ s - 1 :=
+  sub_wrap_elim (Nat.two_pow_pos s) (Nat.pow_lt_pow_right (by decide) hs)
 
 @[wnf_wrap] theorem nat_mul_div_cancel_left {c t : Nat} (hc : 0 < c) : c * t / c = t :=
   Nat.mul_div_cancel_left t hc
@@ -550,6 +608,75 @@ theorem int_mul_bounds {a b la ha lb hb lo hi : Int}
       · exact Int.le_trans hb1 (Int.le_trans (Int.mul_le_mul_of_nonneg_right h2 hlb0) hh3)
       · exact Int.le_trans hb1 (Int.le_trans (Int.mul_le_mul_of_nonpos_right h1 (by omega)) hh1)
 
+
+/-! ## V2.10 Tier-0 Modular `ofNat` Ring, Tier-3 `BvBitCore`, & Pure Byte-Codec Lemmas -/
+
+theorem bool_eq_of_iff {a b : Bool} (h : a = true ↔ b = true) : a = b := Bool.eq_iff_iff.mpr h
+theorem int_ofNat_natAbs (z : Int) : Int.ofNat z.natAbs = if 0 ≤ z then z else -z := by
+  rw [Int.ofNat_eq_natCast]; omega
+theorem natCast_int_eq (n : Nat) : NatCast.natCast (R := Int) n = (n : Int) := rfl
+theorem bv_ofNat_add {w : Nat} (a b : Nat) :
+    BitVec.ofNat w a + BitVec.ofNat w b = BitVec.ofNat w (a + b) := (BitVec.ofNat_add a b).symm
+theorem bv_ofNat_mul {w : Nat} (a b : Nat) :
+    BitVec.ofNat w a * BitVec.ofNat w b = BitVec.ofNat w (a * b) := (BitVec.ofNat_mul a b).symm
+theorem bv_ofNat_shl_nat {w : Nat} (a n : Nat) :
+    BitVec.ofNat w a <<< n = BitVec.ofNat w (2 ^ n * a) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
+    Nat.mul_comm, Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
+theorem bv_ofNat_shl_bv {w w' : Nat} (a : Nat) (s : BitVec w') :
+    BitVec.ofNat w a <<< s = BitVec.ofNat w (2 ^ s.toNat * a) := by
+  rw [BitVec.shiftLeft_eq']; exact bv_ofNat_shl_nat a s.toNat
+theorem bv_setWidth_eq_ofNat {v w : Nat} (x : BitVec v) :
+    BitVec.setWidth w x = BitVec.ofNat w x.toNat :=
+  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat])
+theorem bv_zeroExtend_eq_ofNat {v w : Nat} (x : BitVec v) :
+    BitVec.zeroExtend w x = BitVec.ofNat w x.toNat := bv_setWidth_eq_ofNat x
+theorem bv_truncate_eq_ofNat {v w : Nat} (x : BitVec v) :
+    BitVec.truncate w x = BitVec.ofNat w x.toNat := bv_setWidth_eq_ofNat x
+theorem bv_ofNat_toNat_eq {w : Nat} (x : BitVec w) : x = BitVec.ofNat w x.toNat :=
+  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
+theorem bv_add_cancel_left {w : Nat} (c a b : BitVec w) (h : a = b) : c + a = c + b :=
+  congrArg (c + ·) h
+theorem toBytes_bitVec_eq_nat {w n : Nat} (hwn : w = 8 * n) (v : BitVec w) :
+    Int.toBytes n v.toInt = Int.toBytes n (v.toNat : Int) := by
+  rw [← Int.toBytes_emod n v.toInt, ← Int.toBytes_emod n (v.toNat : Int)]; congr 1
+  simp only [Int.take, ← hwn]
+  have hv : (v.toNat : Int) < (2 : Int) ^ w := by exact_mod_cast v.isLt
+  have hcast : ((2 ^ w : Nat) : Int) = (2 : Int) ^ w := by simp
+  have h1 : v.toInt % (2 : Int) ^ w = (v.toNat : Int) := by
+    rw [BitVec.toInt_eq_toNat_bmod, Int.bmod_def, hcast, Int.emod_eq_of_lt (by omega) hv]; split
+    · exact Int.emod_eq_of_lt (by omega) hv
+    · rw [show (v.toNat : Int) - (2 : Int) ^ w = (v.toNat : Int) + (-1) * (2 : Int) ^ w by omega,
+        Int.add_mul_emod_self_right, Int.emod_eq_of_lt (by omega) hv]
+  rw [h1, Int.emod_eq_of_lt (by omega) hv]
+theorem toBytes_getElem_toBitVec {w n k : Nat} (hwn : w = 8 * n) (v : BitVec w) (hk : k < n) :
+    ((Int.toBytes n v.toInt)[k]'(by rw [Int.toBytes_length]; exact hk)).toBitVec =
+      v.extractLsb' (8 * k) 8 := by
+  have hnat : ∀ (m x j : Nat) (hj : j < m),
+      ((Int.toBytes m (x : Int))[j]'(by rw [Int.toBytes_length]; exact hj)).toBitVec =
+        BitVec.ofNat 8 (x / 2 ^ (8 * j)) := by
+    intro m; induction m with
+    | zero => intro _ _ hj; omega
+    | succ m ih =>
+      intro x j hj; cases j with
+      | zero =>
+        apply BitVec.eq_of_toNat_eq
+        change ((((x : Int) % 256).toNat.toUInt8).toBitVec).toNat = (BitVec.ofNat 8 (x / 1)).toNat
+        rw [show ((x : Int) % 256).toNat = x % 256 by omega, BitVec.toNat_ofNat, Nat.div_one]
+        change (x % 256) % 2 ^ 8 = x % 2 ^ 8; rw [show (2 ^ 8 : Nat) = 256 from rfl, Nat.mod_mod]
+      | succ j' =>
+        have hrec := ih (x / 256) j' (by omega)
+        simp only [Int.toBytes, List.getElem_cons_succ,
+          show (x : Int) / 256 = ((x / 256 : Nat) : Int) from rfl] at hrec ⊢
+        rw [hrec]; apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat]
+        rw [show 2 ^ (8 * (j' + 1)) = 256 * 2 ^ (8 * j') by
+          rw [show 8 * (j' + 1) = 8 + 8 * j' by omega, Nat.pow_add], ← Nat.div_div_eq_div_mul]
+  have hget : ((Int.toBytes n v.toInt)[k]'(by rw [Int.toBytes_length]; exact hk)) =
+      ((Int.toBytes n (v.toNat : Int))[k]'(by rw [Int.toBytes_length]; exact hk)) := by
+    congr 1; exact toBytes_bitVec_eq_nat hwn v
+  rw [hget, hnat n v.toNat k hk]
+  exact BitVec.eq_of_toNat_eq (by rw [toNat_extractLsb'_eq, BitVec.toNat_ofNat])
 
 end LeanQbe.T.FC.Wnf
 
