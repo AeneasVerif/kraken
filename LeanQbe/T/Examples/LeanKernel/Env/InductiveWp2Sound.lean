@@ -165,14 +165,15 @@ theorem lk_ind_init_elim_level_wp_sound (Γ : Env)
 /-- **Honest `Func.wp` Soundness Bridge (`lk_ind_check_positivity` → `VInductDecl.IsPosField`)**:
 Composes `lk_ind_check_positivity_wp` with `lkIndCheckPositivityPure_sound`. -/
 theorem lk_ind_check_positivity_wp_sound (Γ : Env)
-    (S_whnf : Spec [i64, i64] [i64]) (hWhnfM : SpecMono S_whnf)
+    (S_whnf : Spec [i64, i64, i64] [Ty.bool, i64, i32]) (hWhnfM : SpecMono S_whnf)
     (S_hasOcc : Spec [i64, i64] [i32]) (hOccM : SpecMono S_hasOcc)
     (S_mkLoc : Spec [i64, i64] [i64]) (hMkLocM : SpecMono S_mkLoc)
     (S_inst1 : Spec [i64, i64, i64] [i64]) (hInstM : SpecMono S_inst1)
     (S_validApp : Spec [i64, i64] [i64]) (hValM : SpecMono S_validApp)
     (hInc : Γ.Has "lk_inc" lkIncSpec) (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec) (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
-    (hWhnf : Γ.Has "lk_ind_tc_whnf" S_whnf) (hOcc : Γ.Has "lk_ind_has_ind_occ" S_hasOcc)
+    (hWhnf : Γ.Has "lean__add_inductive_fn__whnf" S_whnf)
+    (hOcc : Γ.Has "lk_ind_has_ind_occ" S_hasOcc)
     (hMkLoc : Γ.Has "lk_ind_mk_local_decl_for" S_mkLoc)
     (hInst : Γ.Has "lk_expr_instantiate1" S_inst1)
     (hVal : Γ.Has "lk_ind_is_valid_ind_app" S_validApp)
@@ -202,10 +203,11 @@ theorem lk_ind_check_positivity_wp_sound (Γ : Env)
     | zero => intro _ _ h; exact False.elim h
     | succ f ih =>
       intro cur m0 hL
-      refine lkCps_mono hWhnfM hL fun ⟨w, ⟨⟩⟩ m1 h1 => ?_; dsimp only at h1 ⊢
-      by_cases hw : w = 0#64
-      · rw [ite_eq_left hw] at h1 ⊢; exact lkIndPosExit_mono h1 (hNe0 (by decide))
-      rw [ite_eq_right hw] at h1 ⊢
+      refine lkCps_mono hWhnfM hL fun ⟨ok, w, err, ⟨⟩⟩ m1 h1 => ?_; dsimp only at h1 ⊢
+      by_cases hok : ok = false
+      · rw [ite_eq_left hok] at h1 ⊢
+        exact ⟨h1.1, lkIndPosExit_mono h1.2 (hNe0 h1.1)⟩
+      rw [ite_eq_right hok] at h1 ⊢
       refine lkCps_mono lkDecCoreSpec_mono h1 fun _ m2 h2 => ?_
       refine lkCps_mono hOccM (hOccSound w m2 _ h2) fun ⟨ho, ⟨⟩⟩ m3 ⟨h3, hHo0⟩ => ?_
       dsimp only at h3 ⊢
