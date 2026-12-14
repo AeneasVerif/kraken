@@ -6,29 +6,57 @@ FreeCAD 1.1.3 / OpenCASCADE BRepCheck + BOPCheck + Analytical Volume Verifier
 for the CAD Issue-Tracker Regression Suite (T44-T59).
 
 Usage (manifest JSON):
-  /usr/bin/freecadcmd verify_cad_tracker_freecad.py --pass --manifest /tmp/cad_tracker_step/manifest.json
-  /usr/bin/freecadcmd verify_cad_tracker_freecad.py /tmp/cad_tracker_step/manifest.json
-  CAD_TRACKER_STEP_MANIFEST=/tmp/cad_tracker_step/manifest.json \
+  PYTHONDONTWRITEBYTECODE=1 /usr/bin/freecadcmd verify_cad_tracker_freecad.py --pass --manifest /tmp/cad_tracker_step/manifest.json
+  PYTHONDONTWRITEBYTECODE=1 /usr/bin/freecadcmd verify_cad_tracker_freecad.py /tmp/cad_tracker_step/manifest.json
+  PYTHONDONTWRITEBYTECODE=1 CAD_TRACKER_STEP_MANIFEST=/tmp/cad_tracker_step/manifest.json \
     /usr/bin/freecadcmd verify_cad_tracker_freecad.py
 
 Usage (single STEP file):
-  /usr/bin/freecadcmd verify_cad_tracker_freecad.py <step_path> <expected_shells> <min_vol> <max_vol>
+  PYTHONDONTWRITEBYTECODE=1 /usr/bin/freecadcmd verify_cad_tracker_freecad.py <step_path> <expected_shells> <min_vol> <max_vol>
 
 Exits 0 iff every exported AP214 STEP file:
   1. Loads cleanly via Part.read(path) into a non-null shape with Faces > 0;
-  2. Has all shells closed and shell/solid count matching expected_shells;
+  2. Has all shells closed, exact shell count == expected_shells, and Solids >= 1;
   3. Passes OCCT BRepCheck_Analyzer (shape.isValid() and shape.check(False) == OK);
-  4. Passes OCCT BOPAlgo_ArgumentAnalyzer (shape.check(True) == OK);
+  4. Passes OCCT BOPAlgo_ArgumentAnalyzer (shape.check(True) == OK), subject to manifest flags:
+       - require_bop_check (default true): enforces BOPCheck (set false only for documented
+         boundary cases such as sub-sagitta gap T45b and 0D pinch vertex T46b, which still
+         enforce BRepCheck=OK, exact shell count, closedness, and volume).
+       - allow_polyline_c0 (default false): for curved-edge STEP files exported with
+         piecewise-linear POLYLINE edges, permits ONLY OCCT's expected chord-approximation
+         notices ("Error in Edge: BOPAlgo GeomAbs_C0", "Error in Edge: BOPAlgo_InvalidCurveOnSurface",
+         and "Error in Face: BOPAlgo_InvalidCurveOnSurface") while failing closed on any
+         SelfIntersect or unexpected/unrecognized OCCT error line.
   5. Matches the closed-form analytical volume within [min_vol, max_vol].
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import os
 import sys
 from typing import Any
+
+
+def _honor_dont_write_bytecode() -> None:
+    """Honor PYTHONDONTWRITEBYTECODE even under embedded freecadcmd (which ignores it at startup)."""
+    if not os.environ.get("PYTHONDONTWRITEBYTECODE"):
+        return
+    sys.dont_write_bytecode = True
+    try:
+        pyc_path = importlib.util.cache_from_source(os.path.abspath(__file__))
+        if os.path.isfile(pyc_path):
+            os.remove(pyc_path)
+        pycache_dir = os.path.dirname(pyc_path)
+        if os.path.basename(pycache_dir) == "__pycache__" and os.path.isdir(pycache_dir):
+            os.rmdir(pycache_dir)
+    except OSError:
+        pass
+
+
+_honor_dont_write_bytecode()
 
 
 def _ensure_freecad_part():
@@ -51,7 +79,7 @@ def _ensure_freecad_part():
         except ImportError as exc:
             print(
                 f"[FAIL] Could not import FreeCAD/Part ({exc}). "
-                "Invoke with /usr/bin/freecadcmd verify_cad_tracker_freecad.py ...",
+                "Invoke with PYTHONDONTWRITEBYTECODE=1 /usr/bin/freecadcmd verify_cad_tracker_freecad.py ...",
                 file=sys.stderr,
             )
             return None, None
@@ -136,9 +164,9 @@ def parse_cases(args: list[str]) -> tuple[list[dict[str, Any]] | None, str | Non
     if not args or args[0] in ("-h", "--help"):
         return None, (
             "Usage:\n"
-            "  freecadcmd verify_cad_tracker_freecad.py <step_path> <expected_shells> <min_vol> <max_vol>\n"
-            "  freecadcmd verify_cad_tracker_freecad.py --pass --manifest <manifest.json>\n"
-            "  freecadcmd verify_cad_tracker_freecad.py <manifest.json>"
+            "  PYTHONDONTWRITEBYTECODE=1 freecadcmd verify_cad_tracker_freecad.py <step_path> <expected_shells> <min_vol> <max_vol>\n"
+            "  PYTHONDONTWRITEBYTECODE=1 freecadcmd verify_cad_tracker_freecad.py --pass --manifest <manifest.json>\n"
+            "  PYTHONDONTWRITEBYTECODE=1 freecadcmd verify_cad_tracker_freecad.py <manifest.json>"
         )
 
     if args[0] == "--manifest":
@@ -173,11 +201,17 @@ def parse_cases(args: list[str]) -> tuple[list[dict[str, Any]] | None, str | Non
                 "max_vol": max_vol,
                 "require_closed": True,
                 "require_bop_check": True,
+                "allow_polyline_c0": False,
                 "note": "",
             }
         ], None
 
     return None, f"Unexpected arguments: {args!r}"
+
+
+_BOP_HEADER_LINES = {
+    "BOP check found the following errors:",
+}
 
 
 def _run_check(shape: Any, run_bop: bool) -> tuple[bool, str, set[str]]:
@@ -190,8 +224,14 @@ def _run_check(shape: Any, run_bop: bool) -> tuple[bool, str, set[str]]:
         err_classes: set[str] = set()
         for line in raw.splitlines():
             s = line.strip()
+            if not s or s in _BOP_HEADER_LINES:
+                continue
             if s.startswith("Error in "):
                 err_classes.add(s)
+            else:
+                err_classes.add(f"UNEXPECTED:{s}")
+        if not err_classes:
+            err_classes.add("UNEXPECTED:<empty>")
         msg = " ".join(raw.split())
         if len(msg) > 180:
             msg = msg[:177] + "..."
@@ -267,8 +307,10 @@ def verify_one_step(part_mod: Any, case: dict[str, Any]) -> bool:
         errors.append("missing ADVANCED_BREP_SHAPE_REPRESENTATION")
     if n_faces <= 0:
         errors.append("len(Faces)==0")
-    if max(n_solids, n_shells) < exp_shells:
-        errors.append(f"Solids={n_solids}/Shells={n_shells} < expected_shells={exp_shells}")
+    if n_shells != exp_shells:
+        errors.append(f"Shells={n_shells} != expected_shells={exp_shells}")
+    if n_solids < 1:
+        errors.append(f"Solids={n_solids} < 1")
     if require_closed and (n_shells == 0 or n_closed < n_shells):
         errors.append(f"open shells ({n_closed}/{n_shells} closed)")
     if not is_valid or not brep_ok:

@@ -82,9 +82,21 @@ static void record_manifest(SuiteState *st, const char *id, const char *step_pat
 }
 
 static void fprint_json_escaped(FILE *fp, const char *s) {
-    for (const char *p = s; *p; p++) {
-        if (*p == '\\' || *p == '"') fputc('\\', fp);
-        fputc(*p, fp);
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == '\\' || *p == '"') {
+            fputc('\\', fp);
+            fputc(*p, fp);
+        } else if (*p == '\n') {
+            fputs("\\n", fp);
+        } else if (*p == '\r') {
+            fputs("\\r", fp);
+        } else if (*p == '\t') {
+            fputs("\\t", fp);
+        } else if (*p < 0x20u) {
+            fprintf(fp, "\\u%04x", (unsigned)*p);
+        } else {
+            fputc(*p, fp);
+        }
     }
 }
 
@@ -99,10 +111,12 @@ static int write_manifest_json(const SuiteState *st) {
         double min_v = e->exp_vol - e->vol_tol;
         double max_v = e->exp_vol + e->vol_tol;
         if (min_v < 0.0) min_v = 0.0;
+        fprintf(fp, "    {\n      \"name\": \"");
+        fprint_json_escaped(fp, e->id);
+        fprintf(fp, "\",\n      \"step_path\": \"");
+        fprint_json_escaped(fp, e->step_path);
         fprintf(fp,
-                "    {\n"
-                "      \"name\": \"%s\",\n"
-                "      \"step_path\": \"%s\",\n"
+                "\",\n"
                 "      \"expected_shells\": %u,\n"
                 "      \"expected_vol\": %.12f,\n"
                 "      \"min_vol\": %.12f,\n"
@@ -111,7 +125,7 @@ static int write_manifest_json(const SuiteState *st) {
                 "      \"require_bop_check\": %s,\n"
                 "      \"allow_polyline_c0\": %s,\n"
                 "      \"note\": \"",
-                e->id, e->step_path, e->exp_shells, e->exp_vol, min_v, max_v,
+                e->exp_shells, e->exp_vol, min_v, max_v,
                 e->require_bop ? "true" : "false",
                 e->allow_polyline_c0 ? "true" : "false");
         fprint_json_escaped(fp, e->note);
@@ -606,8 +620,11 @@ static bool verify_nonempty_result(SuiteState *st, const char *id, const char *d
               (erc == BREP_OK) && (vrc == BREP_OK) && ap214_ok;
 
     if (ap214_ok) {
+        double manifest_vol_tol = allow_poly_c0
+                                      ? fmax(0.015 * fabs(exp_vol), 0.25)
+                                      : fmax(rel_tol * fabs(exp_vol), 1e-2);
         record_manifest(st, id, step_path, exp_freecad_shells, exp_vol,
-                        fmax(0.015 * fabs(exp_vol), 0.25), require_bop, allow_poly_c0, desc);
+                        manifest_vol_tol, require_bop, allow_poly_c0, desc);
     }
 
     if (ok) {
@@ -633,6 +650,7 @@ static bool verify_nonempty_result(SuiteState *st, const char *id, const char *d
 static bool exec_step_checked(BrepCtx *ctx, BrepShell *out,
                               const BrepShell *a, const BrepShell *b, u64 op,
                               const char *tag) {
+    memset(out, 0, sizeof(*out));
     BrepBoolWitness wit;
     brep_witness_init(&wit);
     u64 rc = brep_boolean_exec(ctx, out, &wit, a, b, op);
@@ -643,6 +661,7 @@ static bool exec_step_checked(BrepCtx *ctx, BrepShell *out,
     if (rc != BREP_OK || crc != BREP_OK) {
         fprintf(stderr, "  [INTERMEDIATE FAIL] %s: exec=%llu cert=%llu (%s)\n",
                 tag, (unsigned long long)rc, (unsigned long long)crc, rep.fail_reason);
+        brep_shell_free(out);
         return false;
     }
     return true;
@@ -657,7 +676,7 @@ static bool run_T44(SuiteState *st) {
     bool ok_a = false, ok_b = false;
     /* T44a: Box([0,10]^3) \ Box([0,10]^3) -> empty shell, BREP_OK cert! */
     {
-        BrepShell a, b, c;
+        BrepShell a = {0}, b = {0}, c = {0};
         BrepBoolWitness wit;
         BrepCertReport rep;
         brep_witness_init(&wit);
@@ -681,7 +700,7 @@ static bool run_T44(SuiteState *st) {
     }
     /* T44b: OpenSCAD 5073 — Box([-25,25]^3) \ CylZ((0,0), r=20, z=[0,25]) flush top cap */
     {
-        BrepShell a, b, c;
+        BrepShell a = {0}, b = {0}, c = {0};
         BrepBoolWitness wit;
         brep_witness_init(&wit);
         brep_make_box_i64(&a, -25, -25, -25, 25, 25, 25);
@@ -709,7 +728,7 @@ static bool run_T44(SuiteState *st) {
  * ============================================================================ */
 static bool run_T45_gap(SuiteState *st, const char *id, const char *desc,
                         i64 r_num, i64 r_den, bool require_bop) {
-    BrepShell sq, cyl_cut, oc, cyl_in, thin_gap, slab, res;
+    BrepShell sq = {0}, cyl_cut = {0}, oc = {0}, cyl_in = {0}, thin_gap = {0}, slab = {0}, res = {0};
     BrepBoolWitness wit;
     brep_witness_init(&wit);
 
@@ -734,16 +753,13 @@ static bool run_T45_gap(SuiteState *st, const char *id, const char *desc,
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] %-6s | exec failed rc=%llu\n", id, (unsigned long long)rc);
         }
-        brep_shell_free(&res);
     } else {
         st->n_sub_fail++;
     }
     brep_witness_free(&wit);
-    brep_shell_free(&sq); brep_shell_free(&cyl_cut);
-    if (s1) brep_shell_free(&oc);
-    brep_shell_free(&cyl_in);
-    if (s2) brep_shell_free(&thin_gap);
-    brep_shell_free(&slab);
+    brep_shell_free(&sq); brep_shell_free(&cyl_cut); brep_shell_free(&oc);
+    brep_shell_free(&cyl_in); brep_shell_free(&thin_gap);
+    brep_shell_free(&slab); brep_shell_free(&res);
     return ok;
 }
 
@@ -762,7 +778,7 @@ static bool run_T46(SuiteState *st) {
     bool ok_a = false, ok_b = false;
     /* T46a: [0,10]^3 UNION [10,20]x[10,20]x[0,10] sharing 1D line x=10, y=10 */
     {
-        BrepShell a, b, c;
+        BrepShell a = {0}, b = {0}, c = {0};
         BrepBoolWitness wit;
         brep_witness_init(&wit);
         brep_make_box_i64(&a, 0, 0, 0, 10, 10, 10);
@@ -782,7 +798,7 @@ static bool run_T46(SuiteState *st) {
     }
     /* T46b: [0,10]^3 UNION [10,20]^3 kissing at single 0D pinch vertex (10,10,10) */
     {
-        BrepShell a, b, c;
+        BrepShell a = {0}, b = {0}, c = {0};
         BrepBoolWitness wit;
         brep_witness_init(&wit);
         brep_make_box_i64(&a, 0, 0, 0, 10, 10, 10);
@@ -807,7 +823,7 @@ static bool run_T46(SuiteState *st) {
  * T47: Manifold boolean_test.cpp — Level-1 Menger Sponge (Genus 5, chi = -8)
  * ============================================================================ */
 static bool run_T47(SuiteState *st) {
-    BrepShell cube, tx, ty, tz, s1, s2, res;
+    BrepShell cube = {0}, tx = {0}, ty = {0}, tz = {0}, s1 = {0}, s2 = {0}, res = {0};
     BrepBoolWitness wit;
     brep_witness_init(&wit);
     brep_make_box_i64(&cube, 0, 0, 0, 30, 30, 30);
@@ -828,14 +844,12 @@ static bool run_T47(SuiteState *st) {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T47    | exec failed rc=%llu\n", (unsigned long long)rc);
         }
-        brep_shell_free(&res);
     } else {
         st->n_sub_fail++;
     }
     brep_witness_free(&wit);
     brep_shell_free(&cube); brep_shell_free(&tx); brep_shell_free(&ty); brep_shell_free(&tz);
-    if (ok1) brep_shell_free(&s1);
-    if (ok2) brep_shell_free(&s2);
+    brep_shell_free(&s1); brep_shell_free(&s2); brep_shell_free(&res);
     return ok;
 }
 
@@ -855,7 +869,7 @@ static bool run_T48_order(SuiteState *st, bool rev, const char *id, const char *
         {  0, 20, 0, 10, 30, 20 }, /* corner NW tower */
         {  0, 10, 0, 10, 20, 10 }  /* west wall */
     };
-    BrepShell acc, next, cur;
+    BrepShell acc = {0}, next = {0}, cur = {0};
     int first_i = rev ? 7 : 0;
     brep_make_box_i64(&acc, boxes[first_i][0], boxes[first_i][1], boxes[first_i][2],
                       boxes[first_i][3], boxes[first_i][4], boxes[first_i][5]);
@@ -872,6 +886,7 @@ static bool run_T48_order(SuiteState *st, bool rev, const char *id, const char *
             return false;
         }
         acc = next;
+        memset(&next, 0, sizeof(next));
     }
 
     int last_i = rev ? 0 : 7;
@@ -893,7 +908,7 @@ static bool run_T48_order(SuiteState *st, bool rev, const char *id, const char *
     brep_witness_free(&wit);
     brep_shell_free(&cur);
     brep_shell_free(&acc);
-    if (rc == BREP_OK) brep_shell_free(&next);
+    brep_shell_free(&next);
     return ok;
 }
 
@@ -915,7 +930,7 @@ static bool run_T48(SuiteState *st) {
  *      Exact rational Cayley t1 = 1/10, t2 = 100001/1000000 (~2e-6 rad diff!)
  * ============================================================================ */
 static bool run_T49(SuiteState *st) {
-    BrepShell b0, raw, b1, b2, u01, res;
+    BrepShell b0 = {0}, raw = {0}, b1 = {0}, b2 = {0}, u01 = {0}, res = {0};
     BrepNumField nfq;
     nf_init_field(&nfq, BREP_NF_Q);
 
@@ -949,15 +964,13 @@ static bool run_T49(SuiteState *st) {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T49    | exec failed rc=%llu\n", (unsigned long long)rc);
         }
-        brep_shell_free(&res);
     } else {
         st->n_sub_fail++;
     }
     brep_witness_free(&wit);
     brep_shell_free(&b0); brep_shell_free(&raw);
-    if (r1 == BREP_OK) brep_shell_free(&b1);
-    if (r2 == BREP_OK) brep_shell_free(&b2);
-    if (ok1) brep_shell_free(&u01);
+    brep_shell_free(&b1); brep_shell_free(&b2);
+    brep_shell_free(&u01); brep_shell_free(&res);
     br_clear(&t1); br_clear(&t2);
     nfe_clear(&c1); nfe_clear(&s1); nfe_clear(&c2); nfe_clear(&s2);
     nf_clear(&nfq);
@@ -968,7 +981,7 @@ static bool run_T49(SuiteState *st) {
  * T50: FreeCAD issue 33893 — Multi-Island Coplanar Perimeter Pockets (genus=1)
  * ============================================================================ */
 static bool run_T50(SuiteState *st) {
-    BrepShell base, p1, p2, p3, s1, s2, res;
+    BrepShell base = {0}, p1 = {0}, p2 = {0}, p3 = {0}, s1 = {0}, s2 = {0}, res = {0};
     BrepBoolWitness wit;
     brep_witness_init(&wit);
 
@@ -990,14 +1003,12 @@ static bool run_T50(SuiteState *st) {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T50    | exec failed rc=%llu\n", (unsigned long long)rc);
         }
-        brep_shell_free(&res);
     } else {
         st->n_sub_fail++;
     }
     brep_witness_free(&wit);
     brep_shell_free(&base); brep_shell_free(&p1); brep_shell_free(&p2); brep_shell_free(&p3);
-    if (ok1) brep_shell_free(&s1);
-    if (ok2) brep_shell_free(&s2);
+    brep_shell_free(&s1); brep_shell_free(&s2); brep_shell_free(&res);
     return ok;
 }
 
@@ -1005,7 +1016,7 @@ static bool run_T50(SuiteState *st) {
  * T51: SolveSpace issue 1452 — Pure-Orthogonal 4-Box Coplanar Extrusion Chain
  * ============================================================================ */
 static bool run_T51(SuiteState *st) {
-    BrepShell a, b, c, d, s1, s2, res;
+    BrepShell a = {0}, b = {0}, c = {0}, d = {0}, s1 = {0}, s2 = {0}, res = {0};
     BrepBoolWitness wit;
     brep_witness_init(&wit);
 
@@ -1027,14 +1038,12 @@ static bool run_T51(SuiteState *st) {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T51    | exec failed rc=%llu\n", (unsigned long long)rc);
         }
-        brep_shell_free(&res);
     } else {
         st->n_sub_fail++;
     }
     brep_witness_free(&wit);
     brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_shell_free(&d);
-    if (ok1) brep_shell_free(&s1);
-    if (ok2) brep_shell_free(&s2);
+    brep_shell_free(&s1); brep_shell_free(&s2); brep_shell_free(&res);
     return ok;
 }
 
@@ -1051,7 +1060,7 @@ static bool run_T52(SuiteState *st) {
     nfe_init(&c45, 2u); nfe_init(&s45, 2u);
     brep_exact_angle_trig(BREP_NF_SQRT2, 3, &c45, &s45);
 
-    BrepShell a, b, inter, diff;
+    BrepShell a = {0}, b = {0}, inter = {0}, diff = {0};
     brep_make_box_i64(&a, -10, -10, 0, 10, 10, 10);
     u64 rrot = rotate_z_field(&b, &a, &nf2, &c45, &s45);
 
@@ -1065,7 +1074,6 @@ static bool run_T52(SuiteState *st) {
             ok_a = verify_nonempty_result(st, "T52a", "Blender T67744 45deg coplanar cubes INTER",
                                           &a, &b, &inter, &w1, 1u, 2,
                                           exp_inter, 1e-4, 8u, true, false, 1u);
-            brep_shell_free(&inter);
         } else {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T52a   | exec failed rc=%llu\n", (unsigned long long)rc1);
@@ -1076,17 +1084,16 @@ static bool run_T52(SuiteState *st) {
             ok_b = verify_nonempty_result(st, "T52b", "Blender T67744 45deg coplanar cubes DIFF S=4",
                                           &a, &b, &diff, &w2, 4u, 8,
                                           exp_diff, 1e-4, 8u, true, false, 4u);
-            brep_shell_free(&diff);
         } else {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T52b   | exec failed rc=%llu\n", (unsigned long long)rc2);
         }
         brep_witness_free(&w1); brep_witness_free(&w2);
-        brep_shell_free(&b);
     } else {
         st->n_sub_fail += 2u;
     }
-    brep_shell_free(&a);
+    brep_shell_free(&a); brep_shell_free(&b);
+    brep_shell_free(&inter); brep_shell_free(&diff);
     nfe_clear(&c45); nfe_clear(&s45);
     nf_clear(&nf2);
     return ok_a && ok_b;
@@ -1132,7 +1139,7 @@ static bool run_T53(SuiteState *st) {
         nfe_copy(&ck, &nck); nfe_copy(&sk, &nsk);
     }
 
-    BrepShell acc, spoke0, spoke_k, next, bore, res;
+    BrepShell acc = {0}, spoke0 = {0}, spoke_k = {0}, next = {0}, bore = {0}, res = {0};
     brep_make_extruded_poly_z_nf(&acc, &nf5, px, py, 5u, &z0, &z1);
     brep_make_box_i64(&spoke0, -3, 0, 0, 3, 20, 8);
     brep_make_box_i64(&bore, -3, -3, 0, 3, 3, 8);
@@ -1143,13 +1150,17 @@ static bool run_T53(SuiteState *st) {
     for (int k = 0; k < 5 && chain_ok; k++) {
         u64 rrot = rotate_z_field(&spoke_k, &spoke0, &nf5, &ck, &sk);
         if (rrot != BREP_OK) {
+            brep_shell_free(&spoke_k);
             chain_ok = false;
             break;
         }
         chain_ok = exec_step_checked(&st->ctx, &next, &acc, &spoke_k, BREP_OP_UNION, "T53.spoke");
         brep_shell_free(&spoke_k);
         brep_shell_free(&acc);
-        if (chain_ok) acc = next;
+        if (chain_ok) {
+            acc = next;
+            memset(&next, 0, sizeof(next));
+        }
 
         /* Advance (ck, sk) *= (c1, s1) */
         nfe_mul(&t1, &nf5, &ck, &c1); nfe_mul(&t2, &nf5, &sk, &s1); nfe_sub(&nck, &nf5, &t1, &t2);
@@ -1168,17 +1179,16 @@ static bool run_T53(SuiteState *st) {
             ok = verify_nonempty_result(st, "T53", "NF_PRIMITIVE deg4 5-fold 72deg star flange",
                                         &acc, &bore, &res, &wit, 1u, 0,
                                         exp_vol, 1e-4, 8u, true, false, 1u);
-            brep_shell_free(&res);
         } else {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T53    | exec failed rc=%llu\n", (unsigned long long)rc);
         }
-        brep_shell_free(&acc);
     } else {
         st->n_sub_fail++;
     }
     brep_witness_free(&wit);
-    brep_shell_free(&spoke0); brep_shell_free(&bore);
+    brep_shell_free(&res); brep_shell_free(&acc); brep_shell_free(&next);
+    brep_shell_free(&spoke_k); brep_shell_free(&spoke0); brep_shell_free(&bore);
     for (int k = 0; k < 5; k++) { nfe_clear(&px[k]); nfe_clear(&py[k]); }
     nfe_clear(&s1); nfe_clear(&c1); nfe_clear(&ck); nfe_clear(&sk);
     nfe_clear(&nck); nfe_clear(&nsk); nfe_clear(&t1); nfe_clear(&t2);
@@ -1193,7 +1203,7 @@ static bool run_T53(SuiteState *st) {
  *      (See BUG02 below for apex-pinch Viviani cx=5, r=5 live x64 watertight catch!)
  * ============================================================================ */
 static bool run_T54(SuiteState *st) {
-    BrepShell cone, cyl, res;
+    BrepShell cone = {0}, cyl = {0}, res = {0};
     BrepBoolWitness wit;
     brep_witness_init(&wit);
     make_cone_r(&cone, 0, 1, 0, 1, 0, 1, 20, 1, 10, 1);
@@ -1206,13 +1216,12 @@ static bool run_T54(SuiteState *st) {
         ok = verify_nonempty_result(st, "T54", "OCCT 1854 +X seam tangent Cone\\Cyl(6,r=4)",
                                     &cone, &cyl, &res, &wit, 1u, 2,
                                     exp_vol, 8e-3, 16u, true, true, 1u);
-        brep_shell_free(&res);
     } else {
         st->n_sub_fail++;
         fprintf(stderr, "[FAIL] T54    | exec failed rc=%llu\n", (unsigned long long)rc);
     }
     brep_witness_free(&wit);
-    brep_shell_free(&cone); brep_shell_free(&cyl);
+    brep_shell_free(&cone); brep_shell_free(&cyl); brep_shell_free(&res);
     return ok;
 }
 
@@ -1225,7 +1234,7 @@ static bool run_T55(SuiteState *st) {
     bool ok_a = false, ok_b = false;
     /* T55a: G1-tangent teardrop along exact Pythagorean latitude circle z=9, r=12 */
     {
-        BrepShell sph, cone, res;
+        BrepShell sph = {0}, cone = {0}, res = {0};
         BrepBoolWitness wit;
         brep_witness_init(&wit);
         make_sphere_r(&sph, 0, 1, 0, 1, 0, 1, 15, 1);
@@ -1235,17 +1244,16 @@ static bool run_T55(SuiteState *st) {
             ok_a = verify_nonempty_result(st, "T55a", "Truck 5 G1-tangent double-root Sph U Cone",
                                           &sph, &cone, &res, &wit, 1u, 2,
                                           4800.0 * M_PI, 3e-3, 16u, true, true, 1u);
-            brep_shell_free(&res);
         } else {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T55a   | exec failed rc=%llu\n", (unsigned long long)rc);
         }
         brep_witness_free(&wit);
-        brep_shell_free(&sph); brep_shell_free(&cone);
+        brep_shell_free(&sph); brep_shell_free(&cone); brep_shell_free(&res);
     }
     /* T55b: Spherical sector cut with cone apex at sphere center (0,0,0) */
     {
-        BrepShell sph, cone, res;
+        BrepShell sph = {0}, cone = {0}, res = {0};
         BrepBoolWitness wit;
         brep_witness_init(&wit);
         make_sphere_r(&sph, 0, 1, 0, 1, 0, 1, 10, 1);
@@ -1255,13 +1263,12 @@ static bool run_T55(SuiteState *st) {
             ok_b = verify_nonempty_result(st, "T55b", "Truck 5 spherical sector Sph \\ Cone(apex=0)",
                                           &sph, &cone, &res, &wit, 1u, 2,
                                           1200.0 * M_PI, 3e-3, 16u, true, true, 1u);
-            brep_shell_free(&res);
         } else {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T55b   | exec failed rc=%llu\n", (unsigned long long)rc);
         }
         brep_witness_free(&wit);
-        brep_shell_free(&sph); brep_shell_free(&cone);
+        brep_shell_free(&sph); brep_shell_free(&cone); brep_shell_free(&res);
     }
     return ok_a && ok_b;
 }
@@ -1271,7 +1278,7 @@ static bool run_T55(SuiteState *st) {
  *      Stepped Coaxial Counterbore + Eccentric Internally-Tangent Side Bore
  * ============================================================================ */
 static bool run_T56(SuiteState *st) {
-    BrepShell blk, bore, cbore, side, s1, s2, res;
+    BrepShell blk = {0}, bore = {0}, cbore = {0}, side = {0}, s1 = {0}, s2 = {0}, res = {0};
     BrepBoolWitness wit;
     brep_witness_init(&wit);
 
@@ -1290,7 +1297,6 @@ static bool run_T56(SuiteState *st) {
             ok = verify_nonempty_result(st, "T56", "CQ 2080/OCCT 1701 stepped cbore+tangent bore",
                                         &s2, &side, &res, &wit, 1u, 0,
                                         exp_vol, 3e-3, 16u, true, true, 1u);
-            brep_shell_free(&res);
         } else {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T56    | exec failed rc=%llu\n", (unsigned long long)rc);
@@ -1300,8 +1306,7 @@ static bool run_T56(SuiteState *st) {
     }
     brep_witness_free(&wit);
     brep_shell_free(&blk); brep_shell_free(&bore); brep_shell_free(&cbore); brep_shell_free(&side);
-    if (ok1) brep_shell_free(&s1);
-    if (ok2) brep_shell_free(&s2);
+    brep_shell_free(&s1); brep_shell_free(&s2); brep_shell_free(&res);
     return ok;
 }
 
@@ -1315,7 +1320,7 @@ static bool run_T57(SuiteState *st) {
     bool ok_a = false, ok_b = false;
     /* T57a: Box([-10,10]^3) \ RotY(30deg, CylZ(0, r=3)) -> exact Cavalieri vol = 8000 - 120*sqrt(3)*pi */
     {
-        BrepShell box, cyl_z, cyl_30, res;
+        BrepShell box = {0}, cyl_z = {0}, cyl_30 = {0}, res = {0};
         BrepBoolWitness wit;
         brep_witness_init(&wit);
         brep_make_box_i64(&box, -10, -10, -10, 10, 10, 10);
@@ -1328,21 +1333,20 @@ static bool run_T57(SuiteState *st) {
                 ok_a = verify_nonempty_result(st, "T57a", "Fornjot 494 oblique 30deg Cyl\\Box Q(sqrt3)",
                                               &box, &cyl_30, &res, &wit, 1u, 0,
                                               exp_vol, 3e-3, 16u, true, true, 1u);
-                brep_shell_free(&res);
             } else {
                 st->n_sub_fail++;
                 fprintf(stderr, "[FAIL] T57a   | exec failed rc=%llu\n", (unsigned long long)rc);
             }
-            brep_shell_free(&cyl_30);
         } else {
             st->n_sub_fail++;
         }
         brep_witness_free(&wit);
         brep_shell_free(&box); brep_shell_free(&cyl_z);
+        brep_shell_free(&cyl_30); brep_shell_free(&res);
     }
     /* T57b: BRL-CAD CSG rounded cube Box([-10,10]^3) INTERSECT Sphere((0,0,0), R=12) */
     {
-        BrepShell box, sph, res;
+        BrepShell box = {0}, sph = {0}, res = {0};
         BrepBoolWitness wit;
         brep_witness_init(&wit);
         brep_make_box_i64(&box, -10, -10, -10, 10, 10, 10);
@@ -1353,13 +1357,12 @@ static bool run_T57(SuiteState *st) {
             ok_b = verify_nonempty_result(st, "T57b", "BRL-CAD CSG rounded cube (Box ^ Sphere)",
                                           &box, &sph, &res, &wit, 1u, 2,
                                           exp_vol, 6e-3, 16u, true, true, 1u);
-            brep_shell_free(&res);
         } else {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T57b   | exec failed rc=%llu\n", (unsigned long long)rc);
         }
         brep_witness_free(&wit);
-        brep_shell_free(&box); brep_shell_free(&sph);
+        brep_shell_free(&box); brep_shell_free(&sph); brep_shell_free(&res);
     }
     return ok_a && ok_b;
 }
@@ -1369,7 +1372,7 @@ static bool run_T57(SuiteState *st) {
  *      Coplanar equatorial torus groove creating concentric inner disk island!
  * ============================================================================ */
 static bool run_T58(SuiteState *st) {
-    BrepShell box, tor, res;
+    BrepShell box = {0}, tor = {0}, res = {0};
     BrepBoolWitness wit;
     brep_witness_init(&wit);
 
@@ -1383,13 +1386,12 @@ static bool run_T58(SuiteState *st) {
         ok = verify_nonempty_result(st, "T58", "Truck 65/91 torus-punched cube (O-ring island)",
                                     &box, &tor, &res, &wit, 1u, 2,
                                     exp_vol, 3e-3, 16u, true, true, 1u);
-        brep_shell_free(&res);
     } else {
         st->n_sub_fail++;
         fprintf(stderr, "[FAIL] T58    | exec failed rc=%llu\n", (unsigned long long)rc);
     }
     brep_witness_free(&wit);
-    brep_shell_free(&box); brep_shell_free(&tor);
+    brep_shell_free(&box); brep_shell_free(&tor); brep_shell_free(&res);
     return ok;
 }
 
@@ -1411,7 +1413,7 @@ static bool probe_q(BrepCtx *ctx, const BrepShell *sh,
 }
 
 static bool run_T59(SuiteState *st) {
-    BrepShell outer, cav_box, cav_sph, s1, res;
+    BrepShell outer = {0}, cav_box = {0}, cav_sph = {0}, s1 = {0}, res = {0};
     BrepBoolWitness wit;
     brep_witness_init(&wit);
 
@@ -1436,23 +1438,72 @@ static bool run_T59(SuiteState *st) {
             bool p_septum = probe_q(&st->ctx, &res, 10, 1,  10, 1, 10, 1, 1);   /* (10,10,10) IN 0.02mm wall */
             bool p_cav2   = probe_q(&st->ctx, &res, 15, 1,  10, 1, 10, 1, 0);   /* (15,10,10) OUT in cav2 */
 
-            /* Exercise live x86-64 TopoName sortedness + bsearch on outer + cavity face provenance */
-            BrepX64TopoName tnames[3] = {
-                { 1u, 0u, (u32)BREP_SURF_PLANE,  0u, 0u, 1u, 0u, 0u },
-                { 2u, 2u, (u32)BREP_SURF_PLANE,  0u, 0u, 0u, 0u, 6u },
-                { 3u, 3u, (u32)BREP_SURF_SPHERE, 0u, 0u, 0u, 0u, 12u }
-            };
-            u64 sort_rc = brep_x64_toponame_map_check_sorted(&st->ctx, tnames, 3ULL);
-            BrepX64TopoName key = { 3u, 3u, (u32)BREP_SURF_SPHERE, 0u, 0u, 0u, 0u, 0u };
-            u64 found = brep_x64_toponame_bsearch(&st->ctx, tnames, 3ULL, &key);
-            bool tnp_ok = (sort_rc == BREP_OK && found == 2ULL);
+            /* Derive all 20 TopoName entries directly from res.faces & verify live x86-64 cmp/sorted/bsearch */
+            bool tnp_ok = (res.n_faces == 20u);
+            if (tnp_ok) {
+                BrepX64TopoName tnames[20];
+                u32 n_outer_f = 0u, n_cav_box_f = 0u, n_cav_sph_f = 0u;
+                for (u32 f = 0; f < res.n_faces; f++) {
+                    const BrepFace *fa = &res.faces[f];
+                    if (fa->surf_id >= res.n_surfs || fa->sheet_id >= res.n_sheets) {
+                        tnp_ok = false;
+                        break;
+                    }
+                    const BrepSurf *su = &res.surfs[fa->surf_id];
+                    bool is_cav = res.sheets[fa->sheet_id].is_cavity;
+                    u32 creator = 0u, tool = 0u;
+                    if (!is_cav && su->kind == BREP_SURF_PLANE) {
+                        creator = 1u; tool = 0u; n_outer_f++;
+                    } else if (is_cav && su->kind == BREP_SURF_PLANE) {
+                        creator = 2u; tool = 2u; n_cav_box_f++;
+                    } else if (is_cav && su->kind == BREP_SURF_SPHERE) {
+                        creator = 3u; tool = 3u; n_cav_sph_f++;
+                    } else {
+                        tnp_ok = false;
+                        break;
+                    }
+                    tnames[f] = (BrepX64TopoName){
+                        creator,
+                        tool,
+                        (u32)su->kind,
+                        fa->origin_face,
+                        0u,
+                        (fa->orient > 0) ? 1u : 0u,
+                        0u,
+                        f
+                    };
+                }
+                if (tnp_ok && n_outer_f == 6u && n_cav_box_f == 6u && n_cav_sph_f == 8u) {
+                    for (u32 i = 1u; i < 20u; i++) {
+                        BrepX64TopoName cur = tnames[i];
+                        i32 j = (i32)i - 1;
+                        while (j >= 0 && brep_x64_toponame_cmp(&st->ctx, &tnames[j], &cur) == 2ULL) {
+                            tnames[j + 1] = tnames[j];
+                            j--;
+                        }
+                        tnames[j + 1] = cur;
+                    }
+                    u64 sort_rc = brep_x64_toponame_map_check_sorted(&st->ctx, tnames, 20ULL);
+                    tnp_ok = (sort_rc == BREP_OK);
+                    for (u32 i = 0u; i < 20u && tnp_ok; i++) {
+                        BrepX64TopoName key = tnames[i];
+                        key.entity_idx = 0u;
+                        u64 found = brep_x64_toponame_bsearch(&st->ctx, tnames, 20ULL, &key);
+                        if (found != (u64)i || tnames[found].entity_idx >= res.n_faces ||
+                            (u32)res.surfs[res.faces[tnames[found].entity_idx].surf_id].kind != tnames[found].surf_kind) {
+                            tnp_ok = false;
+                        }
+                    }
+                } else {
+                    tnp_ok = false;
+                }
+            }
 
             if (!p_wall || !p_cav1 || !p_septum || !p_cav2 || !tnp_ok) {
-                fprintf(stderr, "  [FAIL] T59 extras: wall=%d cav1=%d septum=%d cav2=%d tnp=%d\n",
-                        p_wall, p_cav1, p_septum, p_cav2, tnp_ok);
+                fprintf(stderr, "  [FAIL] T59 extras: F=%u wall=%d cav1=%d septum=%d cav2=%d tnp=%d\n",
+                        res.n_faces, p_wall, p_cav1, p_septum, p_cav2, tnp_ok);
             }
             ok = base_ok && p_wall && p_cav1 && p_septum && p_cav2 && tnp_ok;
-            brep_shell_free(&res);
         } else {
             st->n_sub_fail++;
             fprintf(stderr, "[FAIL] T59    | exec failed rc=%llu\n", (unsigned long long)rc);
@@ -1462,7 +1513,7 @@ static bool run_T59(SuiteState *st) {
     }
     brep_witness_free(&wit);
     brep_shell_free(&outer); brep_shell_free(&cav_box); brep_shell_free(&cav_sph);
-    if (ok1) brep_shell_free(&s1);
+    brep_shell_free(&s1); brep_shell_free(&res);
     return ok;
 }
 
@@ -1474,59 +1525,75 @@ static bool run_T59(SuiteState *st) {
  *  is documented with full gdb trace in CAD_TRACKER_REGRESSIONS.md.)
  * ============================================================================ */
 static void run_known_bugs_fail_closed(SuiteState *st) {
+#ifdef BREP_LINK_VERIFIED_X64
+    const char *checker_tag = "x64";
+#else
+    const char *checker_tag = "c11";
+#endif
     printf("----------------------------------------------------------------------------------------------------\n");
     printf("  Live Fail-Closed Catch Checks on Discovered brep_exact_core.c Bugs (BUG01-BUG03)\n");
     printf("----------------------------------------------------------------------------------------------------\n");
 
     /* BUG01: OpenSCAD 4679 exact 1e-5 mm thin gap -> naked HEs caught fail-closed by brep_cert_check! */
     {
-        BrepShell sq, cc, oc, ci, tg, slab, res;
+        BrepShell sq = {0}, cc = {0}, oc = {0}, ci = {0}, tg = {0}, slab = {0}, res = {0};
         BrepBoolWitness w1, w2, w3;
         brep_witness_init(&w1); brep_witness_init(&w2); brep_witness_init(&w3);
         make_box_r(&sq, 0, 1, 0, 1, -11, 20, 4, 1, 4, 1, 11, 20);
         make_cyl_r(&cc, 0, 1, 0, 1, -6, 10, 6, 10, 2, 1);
-        brep_boolean_exec(&st->ctx, &oc, &w1, &sq, &cc, BREP_OP_DIFFERENCE);
+        u64 rc1 = brep_boolean_exec(&st->ctx, &oc, &w1, &sq, &cc, BREP_OP_DIFFERENCE);
         make_cyl_r(&ci, 0, 1, 0, 1, -11, 20, 11, 20, 199999, 100000);
-        brep_boolean_exec(&st->ctx, &tg, &w2, &oc, &ci, BREP_OP_UNION);
+        u64 rc2 = (rc1 == BREP_OK) ? brep_boolean_exec(&st->ctx, &tg, &w2, &oc, &ci, BREP_OP_UNION) : rc1;
         make_box_r(&slab, -5, 1, -5, 1, -1, 2, 5, 1, 5, 1, 1, 2);
-        brep_boolean_exec(&st->ctx, &res, &w3, &slab, &tg, BREP_OP_DIFFERENCE);
+        u64 rc3 = (rc2 == BREP_OK) ? brep_boolean_exec(&st->ctx, &res, &w3, &slab, &tg, BREP_OP_DIFFERENCE) : rc2;
         BrepCertReport rep; memset(&rep, 0, sizeof(rep));
-        u64 crc = brep_cert_check(&st->ctx, &rep, &w3, &res, &slab, &tg);
+        u64 crc = (rc3 == BREP_OK) ? brep_cert_check(&st->ctx, &rep, &w3, &res, &slab, &tg) : BREP_OK;
         char terr[128] = "";
-        bool topo_ok = verify_sheet_topo_x64(&st->ctx, &res, terr, sizeof(terr));
-        bool caught = (crc == BREP_ERR_CERT_FAIL && !topo_ok);
+        bool topo_ok = (rc3 == BREP_OK) ? verify_sheet_topo_x64(&st->ctx, &res, terr, sizeof(terr)) : true;
+        bool x64_ok = true;
+#ifdef BREP_LINK_VERIFIED_X64
+        x64_ok = rep.verified_x64_active;
+#endif
+        bool caught = (rc1 == BREP_OK && rc2 == BREP_OK && rc3 == BREP_OK &&
+                       res.n_faces > 0u && x64_ok &&
+                       crc == BREP_ERR_CERT_FAIL && !topo_ok);
         if (caught) {
             st->n_bug_caught++;
-            printf("[CAUGHT] BUG01 | OpenSCAD 4679 1e-5mm thin gap -> cert=FAIL (%s) & x64 sheet_topo=FAIL\n",
-                   rep.fail_reason);
+            printf("[CAUGHT] BUG01 | OpenSCAD 4679 1e-5mm thin gap -> cert=FAIL (%s) & %s sheet_topo=FAIL\n",
+                   rep.fail_reason, checker_tag);
         } else {
             st->n_bug_missed++;
-            fprintf(stderr, "[NOTE]   BUG01 | Unexpectedly passed or changed: crc=%llu topo=%d (fix landed?)\n",
-                    (unsigned long long)crc, topo_ok ? 1 : 0);
+            fprintf(stderr, "[NOTE]   BUG01 | Unexpectedly passed or changed: rc=%llu/%llu/%llu F=%u x64=%d crc=%llu topo=%d (fix landed?)\n",
+                    (unsigned long long)rc1, (unsigned long long)rc2, (unsigned long long)rc3,
+                    res.n_faces, x64_ok ? 1 : 0, (unsigned long long)crc, topo_ok ? 1 : 0);
         }
         brep_witness_free(&w1); brep_witness_free(&w2); brep_witness_free(&w3);
         brep_shell_free(&sq); brep_shell_free(&cc); brep_shell_free(&oc);
         brep_shell_free(&ci); brep_shell_free(&tg); brep_shell_free(&slab); brep_shell_free(&res);
     }
 
-    /* BUG02: OCCT 1854 Viviani Cone \ Cyl((5,0), r=5) kissing apex -> x64 check_mesh_watertight catches! */
+    /* BUG02: OCCT 1854 Viviani Cone \ Cyl((5,0), r=5) kissing apex -> check_mesh_watertight catches! */
     {
-        BrepShell cone, cyl, res;
+        BrepShell cone = {0}, cyl = {0}, res = {0};
         BrepBoolWitness wit; brep_witness_init(&wit);
         make_cone_r(&cone, 0, 1, 0, 1, 0, 1, 20, 1, 10, 1);
         make_cyl_r(&cyl, 5, 1, 0, 1, 0, 1, 20, 1, 5, 1);
-        brep_boolean_exec(&st->ctx, &res, &wit, &cone, &cyl, BREP_OP_DIFFERENCE);
+        u64 rc = brep_boolean_exec(&st->ctx, &res, &wit, &cone, &cyl, BREP_OP_DIFFERENCE);
         BrepMeshOut m; brep_mesh_init(&m);
-        brep_export_mesh(&st->ctx, &m, &res, 16u, 0ULL);
-        u64 wrc = brep_x64_verify_mesh_out_watertight(&st->ctx, &m);
-        bool caught = (wrc == BREP_ERR_CERT_FAIL);
+        u64 mrc = (rc == BREP_OK) ? brep_export_mesh(&st->ctx, &m, &res, 16u, 0ULL) : rc;
+        u64 wrc = (rc == BREP_OK && mrc == BREP_OK && m.n_tris > 0u)
+                      ? brep_x64_verify_mesh_out_watertight(&st->ctx, &m)
+                      : BREP_OK;
+        bool caught = (rc == BREP_OK && mrc == BREP_OK && m.n_tris > 0u &&
+                       wrc == BREP_ERR_CERT_FAIL);
         if (caught) {
             st->n_bug_caught++;
-            printf("[CAUGHT] BUG02 | OCCT 1854 Viviani apex-pinch Cone\\Cyl(5,r=5) -> x64 check_mesh_watertight=FAIL\n");
+            printf("[CAUGHT] BUG02 | OCCT 1854 Viviani apex-pinch Cone\\Cyl(5,r=5) -> %s check_mesh_watertight=FAIL\n",
+                   checker_tag);
         } else {
             st->n_bug_missed++;
-            fprintf(stderr, "[NOTE]   BUG02 | Unexpectedly watertight wrc=%llu (fix landed?)\n",
-                    (unsigned long long)wrc);
+            fprintf(stderr, "[NOTE]   BUG02 | Unexpectedly watertight or aborted: rc=%llu mrc=%llu tris=%u wrc=%llu (fix landed?)\n",
+                    (unsigned long long)rc, (unsigned long long)mrc, m.n_tris, (unsigned long long)wrc);
         }
         brep_mesh_free(&m); brep_witness_free(&wit);
         brep_shell_free(&cone); brep_shell_free(&cyl); brep_shell_free(&res);
@@ -1534,25 +1601,32 @@ static void run_known_bugs_fail_closed(SuiteState *st) {
 
     /* BUG03: Fornjot 494 / BRL-CAD Sphere(12) \ ObliqueCyl45(r=2) -> sphere UV slit caught fail-closed! */
     {
-        BrepShell sph, cyl_z, cyl_45, res;
+        BrepShell sph = {0}, cyl_z = {0}, cyl_45 = {0}, res = {0};
         BrepBoolWitness wit; brep_witness_init(&wit);
         make_sphere_r(&sph, 0, 1, 0, 1, 0, 1, 12, 1);
         make_cyl_r(&cyl_z, 0, 1, 0, 1, -20, 1, 20, 1, 2, 1);
-        rotate_y_angle(&cyl_45, &cyl_z, BREP_NF_SQRT2, 3);
-        brep_boolean_exec(&st->ctx, &res, &wit, &sph, &cyl_45, BREP_OP_DIFFERENCE);
+        u64 rrot = rotate_y_angle(&cyl_45, &cyl_z, BREP_NF_SQRT2, 3);
+        u64 rc = (rrot == BREP_OK) ? brep_boolean_exec(&st->ctx, &res, &wit, &sph, &cyl_45, BREP_OP_DIFFERENCE) : rrot;
         BrepCertReport rep; memset(&rep, 0, sizeof(rep));
-        u64 crc = brep_cert_check(&st->ctx, &rep, &wit, &res, &sph, &cyl_45);
+        u64 crc = (rc == BREP_OK) ? brep_cert_check(&st->ctx, &rep, &wit, &res, &sph, &cyl_45) : BREP_OK;
         char terr[128] = "";
-        bool topo_ok = verify_sheet_topo_x64(&st->ctx, &res, terr, sizeof(terr));
-        bool caught = (crc == BREP_ERR_CERT_FAIL && !topo_ok);
+        bool topo_ok = (rc == BREP_OK) ? verify_sheet_topo_x64(&st->ctx, &res, terr, sizeof(terr)) : true;
+        bool x64_ok = true;
+#ifdef BREP_LINK_VERIFIED_X64
+        x64_ok = rep.verified_x64_active;
+#endif
+        bool caught = (rrot == BREP_OK && rc == BREP_OK &&
+                       res.n_faces > 0u && x64_ok &&
+                       crc == BREP_ERR_CERT_FAIL && !topo_ok);
         if (caught) {
             st->n_bug_caught++;
-            printf("[CAUGHT] BUG03 | Sphere(12) \\ ObliqueCyl45(r=2) -> cert=FAIL (%s) & x64 sheet_topo=FAIL\n",
-                   rep.fail_reason);
+            printf("[CAUGHT] BUG03 | Sphere(12) \\ ObliqueCyl45(r=2) -> cert=FAIL (%s) & %s sheet_topo=FAIL\n",
+                   rep.fail_reason, checker_tag);
         } else {
             st->n_bug_missed++;
-            fprintf(stderr, "[NOTE]   BUG03 | Unexpectedly passed crc=%llu topo=%d (fix landed?)\n",
-                    (unsigned long long)crc, topo_ok ? 1 : 0);
+            fprintf(stderr, "[NOTE]   BUG03 | Unexpectedly passed or changed: rrot=%llu rc=%llu F=%u x64=%d crc=%llu topo=%d (fix landed?)\n",
+                    (unsigned long long)rrot, (unsigned long long)rc, res.n_faces,
+                    x64_ok ? 1 : 0, (unsigned long long)crc, topo_ok ? 1 : 0);
         }
         brep_witness_free(&wit);
         brep_shell_free(&sph); brep_shell_free(&cyl_z); brep_shell_free(&cyl_45); brep_shell_free(&res);

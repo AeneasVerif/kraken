@@ -23,9 +23,9 @@ performance hang (`BUG04`)** exposing genuine bugs uncovered in the unverified C
 
 | Verification Gate | Result | Highlights |
 | :--- | :--- | :--- |
-| **Live Kernel-Verified SysV x86-64** (`-std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64`) | **`16 / 16` PASS** (`23 / 23` sub-checks, `0` FAIL) | **`11,086`** live calls across **`37 / 43`** distinct verified `NativeBRepPureGprFull` symbols (`tier0=5832, cond1=100, certv2=165, pif=852, uv=3697, export=438, topo=2`); `0` naked edges; `0` Möller–Trumbore self-intersections. |
+| **Live Kernel-Verified SysV x86-64** (`-std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64`) | **`16 / 16` PASS** (`23 / 23` sub-checks, `0` FAIL) | **`11,124`** live calls across **`38 / 43`** distinct verified `NativeBRepPureGprFull` symbols (`tier0=5832, cond1=100, certv2=165, pif=852, uv=3697, export=438, topo=40`); `0` naked edges; `0` Möller–Trumbore self-intersections. |
 | **Live Fail-Closed Bug Catches** (`BUG01–BUG03`) | **`3 / 3` CAUGHT FAIL-CLOSED** | Verified x86-64 `brep_cert_check`, `leanqbe_brep_check_sheet_topo`, and `leanqbe_brep_check_mesh_watertight` reject all 3 unverified C11 producer defects fail-closed (`BREP_ERR_CERT_FAIL`). |
-| **FreeCAD 1.1.3 / OCCT 7.9.2 STEP Verifier** (`verify_cad_tracker_freecad.py`) | **`22 / 22` PASS** (`BRepCheck=OK` on `22 / 22`) | `10 / 10` planar/algebraic models pass **strict `BOPCheck=OK`** (`0` errors, volume rel err `0.00` to `2.58e-11`); `10 / 10` curved models pass **`BRepCheck=OK` + `0` `SelfIntersect`** (`C0-POLYLINE` chord note only); `T45b` & `T46b` pass `BRepCheck=OK` (documented boundary notes below). |
+| **FreeCAD 1.1.3 / OCCT 7.9.2 STEP Verifier** (`verify_cad_tracker_freecad.py`) | **`22 / 22` PASS** (`BRepCheck=OK` on `22 / 22`) | `10 / 10` planar/algebraic models pass **strict `BOPCheck=OK`** (`0` errors, volume rel err `0.00` to `2.58e-11`); `10 / 10` curved models pass **`BRepCheck=OK` + `0` `SelfIntersect`** (`BOPAlgo GeomAbs_C0` / `BOPAlgo_InvalidCurveOnSurface` chord notices only); `T45b` & `T46b` pass `BRepCheck=OK` (documented boundary notes below). |
 | **ASan + UBSan + LSan** (`-O2 -g -fsanitize=address,undefined`, `detect_leaks=1`) | **`16 / 16` PASS** (`23 / 23` sub-checks, `3 / 3` catches) | **`0` leaks, `0` undefined behavior, `0` heap/stack violations** (verified both with and without `-DBREP_LINK_VERIFIED_X64`). |
 | **Pure C11 Fallback** (`-std=c11 -O3 -Wall -Wextra -Werror`, no x86-64 flag) | **`16 / 16` PASS** (`23 / 23` sub-checks, `3 / 3` catches) | Clean zero-warning compilation and full parity without verified assembly linkage. |
 
@@ -129,13 +129,19 @@ checkers catch them fail-closed** rather than silently emitting corrupt solids:
   `BUG02` also highlights that combinatorial `brep_cert_check` does not substitute for `leanqbe_brep_check_mesh_watertight`
   on pole-pinched curved triangulations; both MUST be enforced together.
 - **STEP AP214 Export & OCCT `BOPCheck` Scope:** `brep_export_step` writes curved edges as piecewise-linear
-  `POLYLINE` entities (`GeomAbs_C0`). Consequently, all 10 planar/algebraic STEP files pass strict OCCT
-  `BRepCheck=OK` **and** strict `BOPCheck=OK` (`0` errors), whereas curved-edge STEP files pass `BRepCheck=OK`
-  and `0` `BOPAlgo SelfIntersect` while emitting OCCT's expected `C0-POLYLINE` continuity notices (and on
-  sub-sagitta gap `T45b` = `1e-4 mm`, OCCT's `~0.036 mm` `POLYLINE` edge tolerance exceeds the gap). The test
-  harness appends standard ISO-10303-21 AP214 root representation entities (including `BREP_WITH_VOIDS` +
-  `ORIENTED_CLOSED_SHELL` for multi-cavity enclosures like `T59`) after verifying raw `brep_export_step` output
-  with `brep_verify_step_watertight`.
+  `POLYLINE` entities (`GeomAbs_C0`) whose chords approximate the exact analytic quadric/torus trim curves.
+  Consequently, all 10 planar/algebraic STEP files (manifest flags `require_bop_check=true`, `allow_polyline_c0=false`)
+  pass strict OCCT `BRepCheck=OK` **and** strict `BOPCheck=OK` (`0` errors), with tight planar manifest volume
+  tolerances (`max(rel_tol * |exp_vol|, 1e-2)`). Curved-edge STEP files (`require_bop_check=true`,
+  `allow_polyline_c0=true`) pass `BRepCheck=OK` and `0` `BOPAlgo SelfIntersect` while permitting ONLY OCCT's expected
+  `BOPAlgo GeomAbs_C0` and `BOPAlgo_InvalidCurveOnSurface` (Edge/Face) chord-approximation notices;
+  `verify_cad_tracker_freecad.py` records any unexpected non-header/non-`"Error in "` lines so `_POLYLINE_C0_ALLOWED`
+  fails closed on unfamiliar OCCT errors. Two documented boundary cases set `require_bop_check=false` (while still
+  enforcing `BRepCheck=OK`, exact shell count `len(Shells) == expected_shells`, `len(Solids) >= 1`, closedness, and
+  volume): `T45b` (sub-sagitta gap `1e-4 mm`, below OCCT's `~0.036 mm` `POLYLINE` edge tolerance) and `T46b` (0D pinch
+  vertex shared by two compound cubes). The test harness appends standard ISO-10303-21 AP214 root representation
+  entities (including `BREP_WITH_VOIDS` + `ORIENTED_CLOSED_SHELL` for multi-cavity enclosures like `T59`) after
+  verifying raw `brep_export_step` output with `brep_verify_step_watertight`.
 
 ---
 
@@ -166,7 +172,7 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 \
 /tmp/cad_tracker_x64/cad_tracker_regressions_x64 --step-dir /tmp/cad_tracker_step
 
 # 3. Validate all 22 exported AP214 STEP models in FreeCAD 1.1.3 / OCCT
-/usr/bin/freecadcmd LeanQbe/T/Examples/BRep/test/verify_cad_tracker_freecad.py \
+PYTHONDONTWRITEBYTECODE=1 /usr/bin/freecadcmd LeanQbe/T/Examples/BRep/test/verify_cad_tracker_freecad.py \
   --pass --manifest /tmp/cad_tracker_step/manifest.json
 
 # 4. Run under ASan + UBSan + LSan (0 leaks, 0 UB)
