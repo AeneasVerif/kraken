@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioIsaProo
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreVexStage1Proof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # End-to-End 5-Core `boot0 → Vex Stage-1 → AmbaBus → 4 BIO Cores → Vex Readback` Composition
@@ -24,11 +25,16 @@ and Wave 2B (`FiveCoreVexStage1Proof`) into the complete 5-core Baochip-1x ISA h
      `fiveCore_bioSystem_reaches_ready_and_done`.
 2. **Unified 5-Core M2 Memory & Concrete States:**
    - `fiveCoreConcreteDmem (x : BitVec 32)`: places `bao1x-boot0.img` (`93,296` B) at
-     `BOOT0_START = 0x6000_0000`, `vexStage1Bytes` (`284` B) at `BOOT1_START = 0x6002_0000`,
-     2 MiB zeroed Main SRAM at `[SRAM_BASE, SRAM_TOP)`, and little-endian `x` at
-     `FIVE_CORE_SEED_ADDR = 0x6101_0000`, with all M0/M1 addresses unmapped.
-   - `fiveCoreConcreteDmem_layout`: satisfies `Bao1xMmioMemLayout`, `SramMapped`,
-     `FiveCoreMemLayout`, and `memLoadU32 _ FIVE_CORE_SEED_ADDR x`.
+     `BOOT0_START = 0x6000_0000`, `vexStage1Bytes` (`1,056` B = `768` B `SignatureInFlash` header +
+     `47` RV32IM instructions + `25` BIO `.rodata` words) at `BOOT1_START = 0x6002_0000`,
+     little-endian `x` in M2 RRAM at `FIVE_CORE_SEED_ADDR = 0x6002_0500` (survives `_start`'s
+     2 MiB SRAM zeroing!), unrevoked zeroed OWC bank `[ONEWAY_START, ONEWAY_START + 0x1000)`,
+     and 2 MiB zeroed Main SRAM at `[SRAM_BASE, SRAM_TOP)`, with all M0/M1 addresses unmapped.
+   - `fiveCoreConcreteDmem_layout`, `fiveCoreMemLayout_has_sigHeader`,
+     `fiveCoreConcreteDmem_owc_zero`, `fiveCoreConcreteDmem_keyNotRevoked`,
+     `fiveCoreConcreteDmem_imageAccepted_acceptAll`: satisfy `Bao1xMmioMemLayout`, `SramMapped`,
+     `FiveCoreMemLayout`, `MemHasSigHeader ... BOOT1_START vexStage1SigHeader`, `KeyNotRevoked`,
+     and `ImageAcceptedUnderKey acceptAllSigOracle`!
    - `fiveCoreConcreteJumpState (x : BitVec 32)`: concrete `PC_JUMP_TO_ENTRY` (`0x6000_6a54`)
      state backed by `fiveCoreConcreteDmem x`.
 3. **End-to-End 5-Core Composition & Concrete Adversarial Non-Vacuity Witness:**
@@ -420,6 +426,101 @@ private theorem storeBytes_byteArray_loadU32LE (m : Mem 32) (base : BitVec 32)
   unfold FiveCore.readU32LE
   simp only [h0, h1, h2, h3, ↓reduceDIte]
 
+private theorem storeBytes_m2_preserves_boot0_sram {m : Mem 32} {base : BitVec 32}
+    {bs : List UInt8}
+    (hLay : Bao1xMmioMemLayout m) (hSram : SramMapped m)
+    (hLo : BOOT0_START.toNat + bao1xBoot0Size ≤ base.toNat)
+    (hHi : base.toNat + bs.length ≤ SRAM_BASE.toNat) :
+    Bao1xMmioMemLayout (Mem.storeBytes m base bs) ∧ SramMapped (Mem.storeBytes m base bs) := by
+  have hB0 : BOOT0_START.toNat = 0x6000_0000 := by decide
+  have hRomSz : bao1xBoot0Size = 93296 := rfl
+  have hSramLo : SRAM_BASE.toNat = 0x6100_0000 := by decide
+  have hSramHi : SRAM_TOP.toNat = 0x6120_0000 := by decide
+  have hRomDisj : ∀ (off w : Nat), off + w ≤ bao1xBoot0Size →
+      Mem.loadInt (Mem.storeBytes m base bs) (BOOT0_START + BitVec.ofNat 32 off) w =
+        Mem.loadInt m (BOOT0_START + BitVec.ofNat 32 off) w := by
+    intro off w hw
+    apply loadInt_storeBytes_disjoint_local (by omega)
+    intro i hi j hj hEq
+    have hN := congrArg BitVec.toNat hEq
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, bv32_add_ofNat_toNat (by omega),
+        bv32_add_ofNat_toNat (by omega)] at hN
+    omega
+  refine ⟨⟨?_,
+    fun off h => by rw [hRomDisj off 1 (by omega)]; exact hLay.2.1 off h,
+    fun off h => by rw [hRomDisj off 2 h]; exact hLay.2.2.1 off h,
+    fun off h => by rw [hRomDisj off 4 h]; exact hLay.2.2.2 off h⟩, ?_⟩
+  · intro a hAp wBytes hw
+    have hNotM2 := aperture_m0_m1_not_m2 hAp
+    have h1 := hLay.1 a hAp 1 (by decide)
+    have hNone0 : m.get? a = none := by
+      rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def] at h1
+      simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero, List.mapM_cons,
+        id_eq, List.mapM_nil, Option.pure_def, Option.bind_eq_bind] at h1
+      cases hg : m.get? a with
+      | none => rfl
+      | some _ => rw [hg] at h1; simp at h1
+    have hNone1 : (Mem.storeBytes m base bs).get? a = none := by
+      rw [storeBytes_get?_outside (by omega) (fun j hj hEq => by
+        have hN := congrArg BitVec.toNat hEq
+        rw [bv32_add_ofNat_toNat (by omega)] at hN; omega)]
+      exact hNone0
+    cases wBytes with
+    | zero => omega
+    | succ _ =>
+      rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def, List.range_succ_eq_map]
+      simp only [List.map_cons, BitVec.add_zero, hNone1, List.mapM_cons, id_eq,
+        Option.bind_eq_bind]; rfl
+  · intro a hLoA hHiA
+    rw [storeBytes_get?_outside (by omega) (fun j hj hEq => by
+      have hN := congrArg BitVec.toNat hEq
+      rw [bv32_add_ofNat_toNat (by omega)] at hN; omega)]
+    exact hSram a hLoA hHiA
+
+private theorem memLoadU8_zero_of_loadU32_zero {dmem : Mem 32} {addr : BitVec 32}
+    (h : Mem.loadInt dmem addr 4 = some 0) (k : Nat) (hk : k < 4) :
+    memLoadU8 dmem (addr + BitVec.ofNat 32 k) 0#8 := by
+  rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def] at h
+  simp only [List.range_succ, List.range_zero, List.nil_append, List.map_append,
+    List.map_cons, List.map_nil, List.mapM_append, List.mapM_cons, List.mapM_nil,
+    id_eq, Option.pure_def, Option.bind_eq_bind] at h
+  cases h0 : dmem.get? (addr + BitVec.ofNat 32 0) with
+  | none => rw [h0] at h; simp at h
+  | some b0 =>
+    cases h1 : dmem.get? (addr + BitVec.ofNat 32 1) with
+    | none => rw [h0, h1] at h; simp at h
+    | some b1 =>
+      cases h2 : dmem.get? (addr + BitVec.ofNat 32 2) with
+      | none => rw [h0, h1, h2] at h; simp at h
+      | some b2 =>
+        cases h3 : dmem.get? (addr + BitVec.ofNat 32 3) with
+        | none => rw [h0, h1, h2, h3] at h; simp at h
+        | some b3 =>
+          rw [h0, h1, h2, h3] at h
+          simp only [Option.bind_some, Option.map_some, Option.some.injEq,
+            List.cons_append, List.nil_append, Int.ofBytes, List.foldr_cons, List.foldr_nil,
+            Int.zero_mul, Int.zero_add] at h
+          have hb0lt := b0.toNat_lt; have hb1lt := b1.toNat_lt
+          have hb2lt := b2.toNat_lt; have hb3lt := b3.toNat_lt
+          have hZ : ∀ b : UInt8, b.toNat = 0 → b = 0 := fun ⟨v⟩ hv =>
+            congrArg UInt8.ofBitVec (BitVec.eq_of_toNat_eq hv)
+          have hb0 : b0 = 0 := hZ b0 (by omega)
+          have hb1 : b1 = 0 := hZ b1 (by omega)
+          have hb2 : b2 = 0 := hZ b2 (by omega)
+          have hb3 : b3 = 0 := hZ b3 (by omega)
+          have hGet : dmem.get? (addr + BitVec.ofNat 32 k) = some 0 := by
+            match k, hk with
+            | 0, _ => rw [h0, hb0]
+            | 1, _ => rw [h1, hb1]
+            | 2, _ => rw [h2, hb2]
+            | 3, _ => rw [h3, hb3]
+          unfold memLoadU8
+          rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
+          simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero,
+            hGet, List.mapM_cons, List.mapM_nil, id_eq, Option.pure_def,
+            Option.bind_eq_bind, Option.bind_some, Option.map_some]
+          rfl
+
 /-! ## 2. Unified 5-Core M2 Memory & Concrete Adversarial States (`@[expose] public`) -/
 
 @[expose] public section
@@ -444,14 +545,19 @@ def fiveCoreConcreteEnv : MmioEnv 32 where
 
 /-- Unified 5-core Baochip-1x M2 memory (`fiveCoreConcreteDmem x`):
 - `bao1x-boot0.img` (`93,296` B) at `BOOT0_START = 0x6000_0000`,
-- `vexStage1Bytes` (`284` B) at `BOOT1_START = 0x6002_0000`,
-- 2 MiB zeroed Main SRAM at `[SRAM_BASE, SRAM_TOP)`,
-- Little-endian 32-bit seed `x` at `FIVE_CORE_SEED_ADDR = 0x6101_0000`,
+- `vexStage1Bytes` (`1,056` B = `768` B `SignatureInFlash` header + `47` RV32IM instructions +
+  `25` BIO `.rodata` words) at `BOOT1_START = 0x6002_0000`,
+- Little-endian 32-bit seed `x` in M2 RRAM at `FIVE_CORE_SEED_ADDR = 0x6002_0500` (survives
+  `_start`'s 2 MiB SRAM-zeroing loop!),
+- Unrevoked zeroed 4 KiB OWC bank `[ONEWAY_START, ONEWAY_START + 0x1000)` (`128` OWC slots),
+- 2 MiB zeroed Main SRAM at `[SRAM_BASE, SRAM_TOP)` (including `FIVE_CORE_RESULT_ADDR`),
 - All M0 (`0x4000_0000..0x5FFF_FFFF`) and M1 (`0xE000_0000..0xEFFF_FFFF`) addresses unmapped. -/
 def fiveCoreConcreteDmem (x : BitVec 32) : Mem 32 :=
   Mem.storeInt
-    (Mem.storeBytes fiveCoreBoot0BaseDmem BOOT1_START
-      (List.ofFn fun i : Fin vexStage1Bytes.size => vexStage1Bytes.get i.val i.isLt))
+    (Mem.storeBytes
+      (Mem.storeBytes fiveCoreBoot0BaseDmem BOOT1_START
+        (List.ofFn fun i : Fin vexStage1Bytes.size => vexStage1Bytes.get i.val i.isLt))
+      ONEWAY_START (List.replicate 4096 0))
     FIVE_CORE_SEED_ADDR 4 x.toInt
 
 /-- Concrete `MmioState 32` at `PC_JUMP_TO_ENTRY` (`0x6000_6a54`) carrying masked `BOOT1_START`,
@@ -493,6 +599,14 @@ def fiveCoreAdvBusInit : AmbaBusState where
 /-- Adversarial dirty post-reset `BioSystem` with all 4 IMEMs filled with `0xDEAD_BEEF`. -/
 def fiveCoreAdvBioInit : BioSystem :=
   { BioSystem.init with shared := { BioSystem.init.shared with imems := fiveCoreAdvInitRams } }
+
+/-- Non-SRAM memory equivalence (`NonSramEq d1 d2`): every byte strictly outside Main SRAM
+`[SRAM_BASE, SRAM_TOP)` (`0x6100_0000..0x6120_0000`) — including `bao1x-boot0.img`, `vexStage1Bytes`
+with its `768`-byte `SignatureInFlash` header, M2 RRAM seed `FIVE_CORE_SEED_ADDR = 0x6002_0500`,
+and all `128` OWC slots `[ONEWAY_START, ONEWAY2_START)` — is identical in `d1` and `d2`. -/
+def NonSramEq (d1 d2 : Mem 32) : Prop :=
+  ∀ a : BitVec 32, ¬(SRAM_BASE.toNat ≤ a.toNat ∧ a.toNat < SRAM_TOP.toNat) →
+    d2.get? a = d1.get? a
 
 end -- @[expose] public section
 
@@ -614,12 +728,59 @@ theorem fiveCoreAdvImem_readWord (w : BitVec 10) :
   unfold WordMem.readWord fiveCoreAdvImem
   rw [list_lookup_map_const_local _ w 0xDEAD_BEEF#32 hMem]
 
+/-- **Universal `SignatureInFlash` Header Membership (`fiveCoreMemLayout_has_sigHeader`):**
+Every memory satisfying `FiveCoreMemLayout dmem x` (including `fiveCoreConcreteDmem x` AND any
+post-`_start` / post-`boot0` memory preserving M2 RRAM!) maps the genuine `768`-byte
+`vexStage1SigHeader` at `BOOT1_START = 0x6002_0000` (`MemHasSigHeader`). -/
+theorem fiveCoreMemLayout_has_sigHeader {dmem : Mem 32} {x : BitVec 32}
+    (hL : FiveCoreMemLayout dmem x) :
+    MemHasSigHeader dmem BOOT1_START vexStage1SigHeader := by
+  have hSz : vexStage1Bytes.size = 1056 := vexStage1_partition_and_rodata_exact.2.2.2.1
+  have hV := vexStage1_sigHeader_valid
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro i hi
+    have hExt : (vexStage1SigHeader.signature.extractLsb' (8 * i) 8) = 0#8 := by
+      apply BitVec.eq_of_getLsbD_eq; intro k hk
+      simp [vexStage1SigHeader]
+    rw [hExt]
+    have hWord0 := hL.2.1 (0x04 + 4 * (i / 4)) (by omega)
+    rw [hV.2.1 ⟨i / 4, by omega⟩] at hWord0
+    have hAddrEq : BOOT1_START + 0x04#32 + BitVec.ofNat 32 i =
+        BOOT1_START + BitVec.ofNat 32 (0x04 + 4 * (i / 4)) + BitVec.ofNat 32 (i % 4) := by
+      have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [hAddrEq]
+    exact memLoadU8_zero_of_loadU32_zero hWord0 (i % 4) (by omega)
+  · unfold memLoadU32
+    rw [show BOOT1_START + 0x44#32 = BOOT1_START + BitVec.ofNat 32 0x44 from rfl,
+        hL.2.1 0x44 (by omega), hV.2.2.1]
+  · unfold memLoadU32
+    rw [show BOOT1_START + 0x84#32 = BOOT1_START + BitVec.ofNat 32 0x84 from rfl,
+        hL.2.1 0x84 (by omega), hV.2.2.2.1]
+  · unfold memLoadU32
+    rw [show BOOT1_START + 0x88#32 = BOOT1_START + BitVec.ofNat 32 0x88 from rfl,
+        hL.2.1 0x88 (by omega), hV.2.2.2.2.1]
+  · unfold memLoadU32
+    rw [show BOOT1_START + 0x8c#32 = BOOT1_START + BitVec.ofNat 32 0x8c from rfl,
+        hL.2.1 0x8c (by omega), hV.2.2.2.2.2.1]
+  · unfold memLoadU32
+    rw [show BOOT1_START + 0x90#32 = BOOT1_START + BitVec.ofNat 32 0x90 from rfl,
+        hL.2.1 0x90 (by omega), hV.2.2.2.2.2.2.1]
+  · unfold memLoadU32
+    rw [show BOOT1_START + 0x94#32 = BOOT1_START + BitVec.ofNat 32 0x94 from rfl,
+        hL.2.1 0x94 (by omega), hV.2.2.2.2.2.2.2.1]
+  · unfold memLoadU32
+    rw [show BOOT1_START + 0x98#32 = BOOT1_START + BitVec.ofNat 32 0x98 from rfl,
+        hL.2.1 0x98 (by omega), hV.2.2.2.2.2.2.2.2.1]
+
 /-- **Unified 5-Core M2 Memory Certificate (`fiveCoreConcreteDmem_layout`):**
 For ANY symbolic seed `x : BitVec 32`, `fiveCoreConcreteDmem x` simultaneously satisfies:
 1. `Boot0.Bao1xMmioMemLayout` (`bao1x-boot0.img` exact at `0x6000_0000`, M0 & M1 unmapped),
 2. `Boot0.SramMapped` (full 2 MiB Main SRAM `[0x6100_0000, 0x6120_0000)` mapped),
-3. `FiveCoreMemLayout _ x` (`vexStage1Bytes` at `0x6002_0000`, seed `x` at `0x6101_0000`, result
-   slot `0x6101_0004` mapped & writable), and
+3. `FiveCoreMemLayout _ x` (`1,056`-byte `vexStage1Bytes` with genuine `768`-byte
+   `SignatureInFlash` header at `0x6002_0000`, RRAM seed `x` at `0x6002_0500`, result slot
+   `0x6101_0004` mapped & writable), and
 4. `memLoadU32 (fiveCoreConcreteDmem x) FIVE_CORE_SEED_ADDR x`. -/
 theorem fiveCoreConcreteDmem_layout (x : BitVec 32) :
     Boot0.Bao1xMmioMemLayout (fiveCoreConcreteDmem x) ∧
@@ -630,78 +791,48 @@ theorem fiveCoreConcreteDmem_layout (x : BitVec 32) :
   have hBoot0Sram : SramMapped fiveCoreBoot0BaseDmem := boot0BaseDmem_sramMapped_local
   let m1 : Mem 32 :=
     Mem.storeBytes fiveCoreBoot0BaseDmem BOOT1_START (byteArrayToListFn vexStage1Bytes)
-  have hSz : vexStage1Bytes.size = 284 := vexStage1_partition_and_rodata_exact.2.2.2.1
-  have hLen : (byteArrayToListFn vexStage1Bytes).length = 284 := by
+  let m2 : Mem 32 := Mem.storeBytes m1 ONEWAY_START (List.replicate 4096 0)
+  have hSz : vexStage1Bytes.size = 1056 := vexStage1_partition_and_rodata_exact.2.2.2.1
+  have hLen : (byteArrayToListFn vexStage1Bytes).length = 1056 := by
     rw [byteArrayToListFn_len, hSz]
+  have hOwcLen : (List.replicate 4096 (0 : UInt8)).length = 4096 := List.length_replicate
   have hB0 : BOOT0_START.toNat = 0x6000_0000 := by decide
   have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
+  have hOwc : ONEWAY_START.toNat = 0x603d_a000 := by decide
   have hRomSz : bao1xBoot0Size = 93296 := rfl
   have hSramLo : SRAM_BASE.toNat = 0x6100_0000 := by decide
-  have hSramHi : SRAM_TOP.toNat = 0x6120_0000 := by decide
-  have hSeed : FIVE_CORE_SEED_ADDR.toNat = 0x6101_0000 := by decide
-  have hSeedSpan : InSramSpan FIVE_CORE_SEED_ADDR 4 := by
-    unfold InSramSpan FIVE_CORE_SEED_ADDR SRAM_BASE SRAM_TOP; decide
-  -- Step 1: `m1` preserves `Bao1xMmioMemLayout` and `SramMapped`.
-  have hM1Lay : Bao1xMmioMemLayout m1 := by
-    have hRomDisj : ∀ (off w : Nat), off + w ≤ bao1xBoot0Size →
-        Mem.loadInt m1 (BOOT0_START + BitVec.ofNat 32 off) w =
-          Mem.loadInt fiveCoreBoot0BaseDmem (BOOT0_START + BitVec.ofNat 32 off) w := by
-      intro off w hw
-      apply loadInt_storeBytes_disjoint_local (by omega)
-      intro i hi j hj hEq
-      have hN := congrArg BitVec.toNat hEq
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add, bv32_add_ofNat_toNat (by omega),
-          bv32_add_ofNat_toNat (by omega)] at hN
-      omega
-    refine ⟨?_,
-      fun off h => by rw [hRomDisj off 1 (by omega)]; exact hBoot0Lay.2.1 off h,
-      fun off h => by rw [hRomDisj off 2 h]; exact hBoot0Lay.2.2.1 off h,
-      fun off h => by rw [hRomDisj off 4 h]; exact hBoot0Lay.2.2.2 off h⟩
-    intro a hAp wBytes hw
-    have hNotM2 := aperture_m0_m1_not_m2 hAp
-    have h1 := hBoot0Lay.1 a hAp 1 (by decide)
-    have hNone0 : fiveCoreBoot0BaseDmem.get? a = none := by
-      rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def] at h1
-      simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero, List.mapM_cons,
-        id_eq, List.mapM_nil, Option.pure_def, Option.bind_eq_bind] at h1
-      cases hg : fiveCoreBoot0BaseDmem.get? a with
-      | none => rfl
-      | some _ => rw [hg] at h1; simp at h1
-    have hNone1 : m1.get? a = none := by
-      rw [storeBytes_get?_outside (by omega) (fun j hj hEq => by
-        have hN := congrArg BitVec.toNat hEq
-        rw [bv32_add_ofNat_toNat (by omega)] at hN; omega)]
-      exact hNone0
-    cases wBytes with
-    | zero => omega
-    | succ _ =>
-      rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def, List.range_succ_eq_map]
-      simp only [List.map_cons, BitVec.add_zero, hNone1, List.mapM_cons, id_eq,
-        Option.bind_eq_bind]; rfl
-  have hM1Sram : SramMapped m1 := by
-    intro a hLo hHi
-    rw [storeBytes_get?_outside (by omega) (fun j hj hEq => by
-      have hN := congrArg BitVec.toNat hEq
-      rw [bv32_add_ofNat_toNat (by omega)] at hN; omega)]
-    exact hBoot0Sram a hLo hHi
-  -- Step 2: `m1` maps every 4-byte window of `vexStage1Bytes` at `BOOT1_START`.
-  have hM1Stage1 : ∀ off, off + 4 ≤ vexStage1Bytes.size →
-      Mem.loadInt m1 (BOOT1_START + BitVec.ofNat 32 off) 4 =
-        some ((FiveCore.readU32LE vexStage1Bytes off).toNat : Int) := fun off hoff =>
-    storeBytes_byteArray_loadU32LE fiveCoreBoot0BaseDmem BOOT1_START vexStage1Bytes
-      (by omega) off hoff
-  -- Step 3: Storing seed `x` at `FIVE_CORE_SEED_ADDR` preserves everything and sets seed = `x`.
-  have hLay : Bao1xMmioMemLayout (fiveCoreConcreteDmem x) :=
-    sram_storeInt_preserves_layout hM1Lay hSeedSpan x.toInt
-  have hSram : SramMapped (fiveCoreConcreteDmem x) :=
-    sram_storeInt_preserves_sramMapped hM1Sram FIVE_CORE_SEED_ADDR 4 (by decide) x.toInt
+  have hSeed : FIVE_CORE_SEED_ADDR.toNat = 0x6002_0500 := by decide
+  -- Step 1: `m1` (`vexStage1Bytes`), `m2` (zero OWC bank), and `fiveCoreConcreteDmem x` (RRAM seed)
+  -- all lie in `[BOOT0_START + bao1xBoot0Size, SRAM_BASE)`, preserving `Bao1xMmioMemLayout` & SRAM.
+  have ⟨hM1Lay, hM1Sram⟩ : Bao1xMmioMemLayout m1 ∧ SramMapped m1 :=
+    storeBytes_m2_preserves_boot0_sram hBoot0Lay hBoot0Sram
+      (by omega) (by rw [hLen]; omega)
+  have ⟨hM2Lay, hM2Sram⟩ : Bao1xMmioMemLayout m2 ∧ SramMapped m2 :=
+    storeBytes_m2_preserves_boot0_sram hM1Lay hM1Sram
+      (by omega) (by rw [hOwcLen]; omega)
+  have hDef : fiveCoreConcreteDmem x =
+      Mem.storeBytes m2 FIVE_CORE_SEED_ADDR (Int.toBytes 4 x.toInt) := by
+    unfold fiveCoreConcreteDmem; rw [LeanQbe.T.mem_storeInt_def]
+  have ⟨hLay, hSram⟩ : Bao1xMmioMemLayout (fiveCoreConcreteDmem x) ∧
+      SramMapped (fiveCoreConcreteDmem x) := by
+    rw [hDef]
+    exact storeBytes_m2_preserves_boot0_sram hM2Lay hM2Sram
+      (by omega) (by rw [Int.toBytes_length]; omega)
+  -- Step 2: `vexStage1Bytes` at `BOOT1_START` survives both the OWC write and the RRAM seed write.
   have hStage1 : ∀ off, off + 4 ≤ vexStage1Bytes.size →
       Mem.loadInt (fiveCoreConcreteDmem x) (BOOT1_START + BitVec.ofNat 32 off) 4 =
         some ((FiveCore.readU32LE vexStage1Bytes off).toNat : Int) := by
     intro off hoff
     unfold fiveCoreConcreteDmem
     rw [loadInt_storeInt_disjoint_by_pred (by decide)]
-    · exact hM1Stage1 off hoff
+    · rw [loadInt_storeBytes_disjoint_local (by rw [hOwcLen]; omega)]
+      · exact storeBytes_byteArray_loadU32LE fiveCoreBoot0BaseDmem BOOT1_START vexStage1Bytes
+          (by omega) off hoff
+      · intro i hi j hj hEq
+        have hN := congrArg BitVec.toNat hEq
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add, bv32_add_ofNat_toNat (by omega),
+            bv32_add_ofNat_toNat (by rw [hOwcLen] at hj; omega)] at hN
+        rw [hOwcLen] at hj; omega
     · intro i hi j hj hEq
       have hN := congrArg BitVec.toNat hEq
       rw [BitVec.add_assoc, ← BitVec.ofNat_add, bv32_add_ofNat_toNat (by omega),
@@ -716,7 +847,278 @@ theorem fiveCoreConcreteDmem_layout (x : BitVec 32) :
       (by unfold InSramSpan FIVE_CORE_RESULT_ADDR SRAM_BASE SRAM_TOP; decide)
   exact ⟨hLay, hSram, ⟨hLay, hStage1, hSeedLoad, hResMapped⟩, hSeedLoad⟩
 
-/-! ## 5. Exact 8-Step `v0.10.0` `boot0::jump_to` & End-to-End 5-Core Composition Theorems -/
+/-- Every One-Way Counter slot `idx < 128` in `fiveCoreConcreteDmem x` reads `0#32` (unrevoked
+pubkeys, zero ARB floor, primary `BOOT1_START` boot order, non-developer mode). -/
+theorem fiveCoreConcreteDmem_owc_zero (x : BitVec 32) (idx : Nat) (hIdx : idx < 128) :
+    memLoadU32 (fiveCoreConcreteDmem x) (owcAddr idx) 0#32 := by
+  have hOwc : ONEWAY_START.toNat = 0x603d_a000 := by decide
+  have hSeed : FIVE_CORE_SEED_ADDR.toNat = 0x6002_0500 := by decide
+  have hOwcLen : (List.replicate 4096 (0 : UInt8)).length = 4096 := List.length_replicate
+  unfold memLoadU32 fiveCoreConcreteDmem owcAddr OWC_STRIDE_BYTES
+  rw [loadInt_storeInt_disjoint_by_pred (by decide)]
+  · have hGet : ∀ (k : Nat) (hk : k < 4),
+        (Mem.storeBytes
+          (Mem.storeBytes fiveCoreBoot0BaseDmem BOOT1_START
+            (List.ofFn fun i : Fin vexStage1Bytes.size => vexStage1Bytes.get i.val i.isLt))
+          ONEWAY_START (List.replicate 4096 0)).get?
+          (ONEWAY_START + BitVec.ofNat 32 (32 * idx) + BitVec.ofNat 32 k) = some 0 := by
+      intro k hk
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+      have hIn : 32 * idx + k < (List.replicate 4096 (0 : UInt8)).length := by rw [hOwcLen]; omega
+      rw [storeBytes_get?_inside (by rw [hOwcLen]; omega) hIn, List.getElem_replicate]
+    have hB : Mem.loadBytes
+        (Mem.storeBytes
+          (Mem.storeBytes fiveCoreBoot0BaseDmem BOOT1_START
+            (List.ofFn fun i : Fin vexStage1Bytes.size => vexStage1Bytes.get i.val i.isLt))
+          ONEWAY_START (List.replicate 4096 0))
+        (ONEWAY_START + BitVec.ofNat 32 (32 * idx)) 4 = some [0, 0, 0, 0] :=
+      mem_loadBytes_eq_some_of_get?_local (bs := [0, 0, 0, 0]) (fun i hi => by
+        have hlt : i < 4 := by simpa using hi
+        match i, hlt with
+        | 0, _ => exact hGet 0 (by decide)
+        | 1, _ => exact hGet 1 (by decide)
+        | 2, _ => exact hGet 2 (by decide)
+        | 3, _ => exact hGet 3 (by decide))
+    rw [LeanQbe.T.mem_loadInt_def, hB]; rfl
+  · intro i hi j hj hEq
+    have hN := congrArg BitVec.toNat hEq
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, bv32_add_ofNat_toNat (by omega),
+        bv32_add_ofNat_toNat (by omega)] at hN
+    omega
+
+/-- All `4` burned-in `boot0` public key slots (`bao1`, `bao2`, `beta`, `dev `) are unrevoked
+in `fiveCoreConcreteDmem x` (`KeyNotRevoked`). -/
+theorem fiveCoreConcreteDmem_keyNotRevoked (x : BitVec 32) (k : Fin 4) :
+    KeyNotRevoked (fiveCoreConcreteDmem x) k :=
+  ⟨fiveCoreConcreteDmem_owc_zero x (OWC_BOOT0_REV_BASE + k.val)
+      (by have := k.isLt; unfold OWC_BOOT0_REV_BASE; omega),
+   fiveCoreConcreteDmem_owc_zero x (OWC_BOOT0_REV_DUPE_BASE + k.val)
+      (by have := k.isLt; unfold OWC_BOOT0_REV_DUPE_BASE; omega)⟩
+
+/-- `vexStage1SigHeader` at `BOOT1_START` in `fiveCoreConcreteDmem x` satisfies the complete
+`ImageAcceptedUnderKey acceptAllSigOracle` predicate for every burned-in root key slot `k`. -/
+theorem fiveCoreConcreteDmem_imageAccepted_acceptAll (x : BitVec 32) (k : Fin 4) :
+    ImageAcceptedUnderKey acceptAllSigOracle (fiveCoreConcreteDmem x)
+      BOOT1_START vexStage1SigHeader k := by
+  have hV := vexStage1_sigHeader_valid
+  exact ⟨hV.2.2.2.2.2.2.2.2.2.2.1, hV.2.2.2.2.2.2.2.2.2.2.2.1, hV.2.2.2.2.2.2.2.2.2.1,
+    hV.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, bao1xBoot0_header_and_pubkeys_exact.2.2.2.2.2.2.2.2.2.1 k,
+    fiveCoreConcreteDmem_keyNotRevoked x k, trivial, trivial⟩
+
+theorem nonSramEq_refl (d : Mem 32) : NonSramEq d d := fun _ _ => rfl
+
+theorem nonSramEq_trans {d1 d2 d3 : Mem 32}
+    (h12 : NonSramEq d1 d2) (h23 : NonSramEq d2 d3) : NonSramEq d1 d3 :=
+  fun a h => (h23 a h).trans (h12 a h)
+
+theorem nonSramEq_storeInt_sram {d : Mem 32} {addr : BitVec 32} {n : Nat}
+    (hSpan : InSramSpan addr n) (v : Int) : NonSramEq d (Mem.storeInt d addr n v) := by
+  intro a hOut
+  have hn : n ≤ 2 ^ 32 := by have := sram_top_lt_pow32; have := hSpan.2; omega
+  rw [LeanQbe.T.mem_storeInt_def]
+  apply storeBytes_get?_outside (by rw [Int.toBytes_length]; exact hn)
+  intro j hj hEq; rw [Int.toBytes_length] at hj
+  have hN := congrArg BitVec.toNat hEq
+  rw [bv32_add_ofNat_toNat (by have := sram_top_lt_pow32; have := hSpan.2; omega)] at hN
+  have := hSpan.1; have := hSpan.2; omega
+
+theorem nonSramEq_loadInt {d1 d2 : Mem 32} (hEq : NonSramEq d1 d2)
+    {addr : BitVec 32} {w : Nat}
+    (hOut : ∀ i < w, ¬(SRAM_BASE.toNat ≤ (addr + BitVec.ofNat 32 i).toNat ∧
+      (addr + BitVec.ofNat 32 i).toNat < SRAM_TOP.toNat)) :
+    Mem.loadInt d2 addr w = Mem.loadInt d1 addr w := by
+  rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadInt_def]; congr 1
+  rw [LeanQbe.T.mem_loadBytes_def, LeanQbe.T.mem_loadBytes_def]; congr 1
+  apply List.map_congr_left; intro i hi
+  exact hEq _ (hOut i (List.mem_range.mp hi))
+
+/-- **Non-SRAM Framing Preservation (`nonSramEq_preserves_fiveCore_and_owc`):**
+Any SRAM-only transformation (`NonSramEq d1 d2`, e.g., `_start`'s 2 MiB SRAM-zeroing loop and
+`Coreuser::set` stack traffic!) preserves `FiveCoreMemLayout`, M2 RRAM seed `FIVE_CORE_SEED_ADDR`,
+the genuine `768`-byte `SignatureInFlash` header `vexStage1SigHeader` at `BOOT1_START`, and all
+`128` One-Way Counter slots `[ONEWAY_START, ONEWAY2_START)` bit-for-bit untouched! -/
+theorem nonSramEq_preserves_fiveCore_and_owc {d1 d2 : Mem 32} {x : BitVec 32}
+    (hEq : NonSramEq d1 d2) (hLay2 : Bao1xMmioMemLayout d2) (hSram2 : SramMapped d2)
+    (hFc1 : FiveCoreMemLayout d1 x) :
+    FiveCoreMemLayout d2 x ∧
+    memLoadU32 d2 FIVE_CORE_SEED_ADDR x ∧
+    MemHasSigHeader d2 BOOT1_START vexStage1SigHeader ∧
+    (∀ idx < 128, ∀ v, memLoadU32 d1 (owcAddr idx) v → memLoadU32 d2 (owcAddr idx) v) := by
+  have hSz : vexStage1Bytes.size = 1056 := vexStage1_partition_and_rodata_exact.2.2.2.1
+  have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
+  have hSeed : FIVE_CORE_SEED_ADDR.toNat = 0x6002_0500 := by decide
+  have hOwc : ONEWAY_START.toNat = 0x603d_a000 := by decide
+  have hSramLo : SRAM_BASE.toNat = 0x6100_0000 := by decide
+  have hStage1 : ∀ off, off + 4 ≤ vexStage1Bytes.size →
+      Mem.loadInt d2 (BOOT1_START + BitVec.ofNat 32 off) 4 =
+        some ((FiveCore.readU32LE vexStage1Bytes off).toNat : Int) := by
+    intro off hoff
+    rw [nonSramEq_loadInt hEq (fun i hi hIn => by
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, bv32_add_ofNat_toNat (by omega)] at hIn; omega)]
+    exact hFc1.2.1 off hoff
+  have hSeed2 : memLoadU32 d2 FIVE_CORE_SEED_ADDR x := by
+    unfold memLoadU32
+    rw [nonSramEq_loadInt hEq (fun i hi hIn => by
+      rw [bv32_add_ofNat_toNat (by omega)] at hIn; omega)]
+    exact hFc1.2.2.1
+  have hRes2 : ∃ r0 : Int, Mem.loadInt d2 FIVE_CORE_RESULT_ADDR 4 = some r0 :=
+    sram_loadInt_isSome hSram2
+      (by unfold InSramSpan FIVE_CORE_RESULT_ADDR SRAM_BASE SRAM_TOP; decide)
+  have hFc2 : FiveCoreMemLayout d2 x := ⟨hLay2, hStage1, hSeed2, hRes2⟩
+  refine ⟨hFc2, hSeed2, fiveCoreMemLayout_has_sigHeader hFc2, fun idx hidx v hv => ?_⟩
+  unfold memLoadU32 at hv ⊢
+  rw [nonSramEq_loadInt hEq (fun i hi hIn => by
+    have hOA : (owcAddr idx).toNat = ONEWAY_START.toNat + 32 * idx := by
+      unfold owcAddr OWC_STRIDE_BYTES; rw [bv32_add_ofNat_toNat (by omega)]
+    rw [bv32_add_ofNat_toNat (by omega)] at hIn; omega)]
+  exact hv
+
+end -- public section (M2 memory)
+
+private theorem sram_sep_word4 {dmem : Mem 32} {addr : BitVec 32}
+    (hSram : SramMapped dmem) (hSpan : InSramSpan addr 4) :
+    ∃ (bs : List UInt8) (R : Mem 32 → Prop),
+      bs.length = 4 ∧ dmem =⋆ Eq (bs.At addr) ⋆ R := by
+  have hTop := sram_top_lt_pow32
+  have h0 : addr.toNat + 0 < 2 ^ 32 := by have := hSpan.2; omega
+  have h1 : addr.toNat + 1 < 2 ^ 32 := by have := hSpan.2; omega
+  have h2 : addr.toNat + 2 < 2 ^ 32 := by have := hSpan.2; omega
+  have h3 : addr.toNat + 3 < 2 ^ 32 := by have := hSpan.2; omega
+  obtain ⟨b0, hb0⟩ := hSram (addr + BitVec.ofNat 32 0)
+    (by rw [bv32_add_ofNat_toNat h0]; exact hSpan.1)
+    (by rw [bv32_add_ofNat_toNat h0]; have := hSpan.2; omega)
+  obtain ⟨b1, hb1⟩ := hSram (addr + BitVec.ofNat 32 1)
+    (by rw [bv32_add_ofNat_toNat h1]; have := hSpan.1; omega)
+    (by rw [bv32_add_ofNat_toNat h1]; have := hSpan.2; omega)
+  obtain ⟨b2, hb2⟩ := hSram (addr + BitVec.ofNat 32 2)
+    (by rw [bv32_add_ofNat_toNat h2]; have := hSpan.1; omega)
+    (by rw [bv32_add_ofNat_toNat h2]; have := hSpan.2; omega)
+  obtain ⟨b3, hb3⟩ := hSram (addr + BitVec.ofNat 32 3)
+    (by rw [bv32_add_ofNat_toNat h3]; have := hSpan.1; omega)
+    (by rw [bv32_add_ofNat_toNat h3]; have := hSpan.2; omega)
+  let bs : List UInt8 := [b0, b1, b2, b3]
+  let m1 : Mem 32 := bs.At addr
+  let m2 : Mem 32 :=
+    (((dmem.erase addr).erase (addr + 1#32)).erase (addr + 2#32)).erase (addr + 3#32)
+  have hAt : ∀ k : BitVec 32,
+      m1[k]? = if (k - addr).toNat < 4 then bs[(k - addr).toNat]? else none :=
+    fun k => by
+      dsimp only [m1]
+      rw [get?_At bs addr k (by simp [bs])]
+      by_cases hlt : (k - addr).toNat < 4
+      · rw [ite_eq_left hlt]
+      · rw [ite_eq_right hlt, List.getElem?_eq_none (show bs.length ≤ (k - addr).toNat by
+          have hbl : bs.length = 4 := rfl; omega)]
+  have hKeyEq : ∀ k : BitVec 32, (k - addr).toNat < 4 ↔
+      k = addr ∨ k = addr + 1#32 ∨ k = addr + 2#32 ∨ k = addr + 3#32 := by
+    intro k; constructor
+    · intro hlt
+      have hSub : addr + BitVec.ofNat 32 (k - addr).toNat = k := by
+        have hEq : BitVec.ofNat 32 (k - addr).toNat = k - addr :=
+          BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt (k - addr).isLt)
+        rw [hEq, BitVec.add_comm, BitVec.sub_add_cancel]
+      have h0123 : (k - addr).toNat = 0 ∨ (k - addr).toNat = 1 ∨
+          (k - addr).toNat = 2 ∨ (k - addr).toNat = 3 := by omega
+      rcases h0123 with hc | hc | hc | hc
+      · left; rw [← hSub, hc]; simp
+      · right; left; rw [← hSub, hc]
+      · right; right; left; rw [← hSub, hc]
+      · right; right; right; rw [← hSub, hc]
+    · rintro (rfl | rfl | rfl | rfl)
+      · rw [BitVec.sub_self]; decide
+      · rw [BitVec.add_comm, BitVec.add_sub_cancel]; decide
+      · rw [BitVec.add_comm, BitVec.add_sub_cancel]; decide
+      · rw [BitVec.add_comm, BitVec.add_sub_cancel]; decide
+  have hM2None : ∀ k : BitVec 32, (k - addr).toNat < 4 → m2[k]? = none := by
+    intro k hlt
+    rcases (hKeyEq k).mp hlt with rfl | rfl | rfl | rfl
+    · simp [m2]
+    · simp [m2]
+    · simp [m2]
+    · simp [m2]
+  have hM2Out : ∀ k : BitVec 32, ¬((k - addr).toNat < 4) → m2[k]? = dmem[k]? := by
+    intro k hOut
+    have hNe : k ≠ addr ∧ k ≠ addr + 1#32 ∧ k ≠ addr + 2#32 ∧ k ≠ addr + 3#32 := by
+      refine ⟨fun h => hOut ((hKeyEq k).mpr (Or.inl h)),
+        fun h => hOut ((hKeyEq k).mpr (Or.inr (Or.inl h))),
+        fun h => hOut ((hKeyEq k).mpr (Or.inr (Or.inr (Or.inl h)))),
+        fun h => hOut ((hKeyEq k).mpr (Or.inr (Or.inr (Or.inr h))))⟩
+    simp [m2, Std.ExtHashMap.getElem?_erase, beq_false_of_ne hNe.1.symm,
+      beq_false_of_ne hNe.2.1.symm, beq_false_of_ne hNe.2.2.1.symm,
+      beq_false_of_ne hNe.2.2.2.symm]
+  have hUnion : m1.union m2 = dmem := by
+    apply Std.ExtHashMap.ext_getElem?; intro k
+    rw [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union, hAt k]
+    by_cases hlt : (k - addr).toNat < 4
+    · rw [ite_eq_left hlt, hM2None k hlt]
+      rcases (hKeyEq k).mp hlt with rfl | rfl | rfl | rfl
+      · have hs : (k - k).toNat = 0 := by rw [BitVec.sub_self]; rfl
+        rw [hs]; simpa [bs, Std.ExtHashMap.get?_eq_getElem?] using hb0.symm
+      · have hs : (addr + 1#32 - addr).toNat = 1 := by
+          rw [BitVec.add_comm, BitVec.add_sub_cancel]; rfl
+        rw [hs]; simpa [bs, Std.ExtHashMap.get?_eq_getElem?] using hb1.symm
+      · have hs : (addr + 2#32 - addr).toNat = 2 := by
+          rw [BitVec.add_comm, BitVec.add_sub_cancel]; rfl
+        rw [hs]; simpa [bs, Std.ExtHashMap.get?_eq_getElem?] using hb2.symm
+      · have hs : (addr + 3#32 - addr).toNat = 3 := by
+          rw [BitVec.add_comm, BitVec.add_sub_cancel]; rfl
+        rw [hs]; simpa [bs, Std.ExtHashMap.get?_eq_getElem?] using hb3.symm
+    · rw [ite_eq_right hlt, hM2Out k hlt]; simp
+  have hInter : m1.inter m2 = ∅ := by
+    apply Std.ExtHashMap.ext_getElem?; intro k
+    rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.getElem?_inter, hAt k]
+    by_cases hlt : (k - addr).toNat < 4
+    · have hNm : ¬(k ∈ m2) := fun hm => by
+        have h := Std.ExtHashMap.getElem?_eq_some_getElem (h' := hm)
+        rw [hM2None k hlt] at h; cases h
+      simp [hNm]
+    · rw [ite_eq_right hlt]; simp
+  refine ⟨bs, Eq m2, rfl, LeanQbe.T.sep_iff.mpr ⟨m1, m2, hUnion, hInter, rfl, rfl⟩⟩
+
+private theorem sram_store_preserves_fiveCore {dmem : Mem 32} {x : BitVec 32}
+    {addr : BitVec 32} (hSpan : InSramSpan addr 4)
+    (hNeRes : ∀ i < 4, ∀ j < 4,
+      FIVE_CORE_RESULT_ADDR + BitVec.ofNat 32 i ≠ addr + BitVec.ofNat 32 j)
+    (hFc : FiveCoreMemLayout dmem x) (hSram : SramMapped dmem) (v : Int) :
+    FiveCoreMemLayout (Mem.storeInt dmem addr 4 v) x ∧
+    Bao1xMmioMemLayout (Mem.storeInt dmem addr 4 v) ∧
+    SramMapped (Mem.storeInt dmem addr 4 v) := by
+  have hLay' := sram_storeInt_preserves_layout hFc.1 hSpan v
+  have hSram' := sram_storeInt_preserves_sramMapped hSram addr 4 (by decide) v
+  have hSz : vexStage1Bytes.size = 1056 := vexStage1_partition_and_rodata_exact.2.2.2.1
+  have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
+  have hSeed : FIVE_CORE_SEED_ADDR.toNat = 0x6002_0500 := by decide
+  have hSramLo : SRAM_BASE.toNat = 0x6100_0000 := by decide
+  have hTop := sram_top_lt_pow32
+  have hStage1' : ∀ off, off + 4 ≤ vexStage1Bytes.size →
+      Mem.loadInt (Mem.storeInt dmem addr 4 v) (BOOT1_START + BitVec.ofNat 32 off) 4 =
+        some ((FiveCore.readU32LE vexStage1Bytes off).toNat : Int) := by
+    intro off hoff
+    rw [loadInt_storeInt_disjoint_by_pred (by decide)]
+    · exact hFc.2.1 off hoff
+    · intro i hi j hj hEq
+      have hN := congrArg BitVec.toNat hEq
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, bv32_add_ofNat_toNat (by omega),
+          bv32_add_ofNat_toNat (by have := hSpan.2; omega)] at hN
+      have := hSpan.1; omega
+  have hSeed' : Mem.loadInt (Mem.storeInt dmem addr 4 v) FIVE_CORE_SEED_ADDR 4 =
+      some (x.toNat : Int) := by
+    rw [loadInt_storeInt_disjoint_by_pred (by decide)]
+    · exact hFc.2.2.1
+    · intro i hi j hj hEq
+      have hN := congrArg BitVec.toNat hEq
+      rw [bv32_add_ofNat_toNat (by omega),
+          bv32_add_ofNat_toNat (by have := hSpan.2; omega)] at hN
+      have := hSpan.1; omega
+  have hRes' : ∃ r0 : Int, Mem.loadInt (Mem.storeInt dmem addr 4 v) FIVE_CORE_RESULT_ADDR 4 =
+      some r0 := by
+    rw [loadInt_storeInt_disjoint_by_pred (by decide) hNeRes]
+    exact hFc.2.2.2
+  exact ⟨⟨hLay', hStage1', hSeed', hRes'⟩, hLay', hSram'⟩
+
+public section
+
+/-! ## 5. Exact 8-Step `v0.10.0` `boot0::jump_to`, Header/Gate Soundness & End-to-End Composition -/
 
 /-- **Exact 8-Step `v0.10.0` `boot0::jump_to` Execution (`bao1xBoot0_jumpTo_exec_exact`):**
 Executes the exact `8` instructions of `bao1x-boot0.img`'s `jump_to` (`0x6000_6a54..0x6000_6a68:
@@ -810,6 +1212,331 @@ theorem bao1xBoot0_jumpTo_exec_exact (env : MmioEnv 32) (st : MmioState 32)
     hPc8, ⟨hTgt, by unfold pc32; rw [hPc8, pc32_pc64], hA0, hA1⟩,
     hD8.trans (hD7.trans (hD6.trans (hD5.trans (hD4.trans (hD3.trans (hD2.trans hD1)))))),
     hL8.trans (hL7.trans (hL6.trans (hL5.trans (hL4.trans (hL3.trans (hL2.trans hL1))))))⟩
+
+/-- **Complete `v0.10.0` `boot0` Header & Machine-Code Gate Verification on 5-Core Memory
+(`fiveCore_boot0_header_and_gates_sound`, `<= std3`):**
+For ANY `env`, ANY seed `x : BitVec 32`, ANY memory `dmem` satisfying `Bao1xMmioMemLayout`,
+`SramMapped`, `FiveCoreMemLayout dmem x`, and zeroed OWC bank (`∀ idx < 128, memLoadU32 dmem
+(owcAddr idx) 0#32`) — instantiated both on `fiveCoreConcreteDmem x` AND on post-`_start` /
+post-2-MiB-SRAM-zero / post-`Coreuser::set` memory `stCu.mach.data.dmem` — proves constructively:
+1. `MemHasSigHeader dmem BOOT1_START vexStage1SigHeader`, `∀ k, KeyNotRevoked dmem k`, and
+   `∀ k, ImageAcceptedUnderKey acceptAllSigOracle dmem BOOT1_START vexStage1SigHeader k`,
+2. Direct real-binary `Boot0Steps` execution on `dmem` of ALL `8` non-crypto `validate_image` &
+   `rust_entry` machine-code gates of `v0.10.0` `bao1x-boot0.img`:
+   - Gate 2 (`sigMagic`: `0x6000_a692 → 0x6000_a6ae`, `10` steps),
+   - Gate 3 (`version`: `0x6000_a6d0 → 0x6000_a6da`, `3` steps),
+   - Gate 4a (`funcCode_loop` against `secCfgBoot0ToBoot1`: `0x6000_a838 → 0x6000_a846`),
+   - Gate 5b (`revocation_check_exact`: `138` steps `0x6000_aa94 → 0x6000_ab96`, `revA = revB = 0`),
+   - Gate 5e (`aadLenMax`: `0x6000_b4ce → 0x6000_b4d6`, `2` steps),
+   - Gate 6 (`jumpTable_safe`: `0x6000_b82c → 0x6000_b8c2`, selects `owcAddr OWC_BOOT1_ARB` = `0`),
+   - Gate R4 (`rustEntry_bootOrder_select`: `9` steps `0x6000_592a → 0x6000_5aa6`, selects `BOOT1`),
+   - Gate R8 (`rustEntry_skipDisable_and_jumpTo`: `10` steps `0x6000_6a44 → 0x6000_6a68`),
+3. Zero-state-patching continuation from Gate R8's `JumpedToBoot1 stBoot1 BOOT1_START` through the
+   `0x6002_0000: jal x0, +0x300` trampoline → `47`-instruction Vex Stage-1 → `AmbaBus` → all `4`
+   BIO cores → `VEX_DONE_PC` (`a0 = SRAM[0x6101_0004] = fiveCoreSpec x`, safety + reachability)! -/
+theorem fiveCore_boot0_header_and_gates_sound
+    (env : MmioEnv 32) (x : BitVec 32) (dmem : Mem 32)
+    (initRams : Vec4 Imem) (initLatch : BitVec 32) (initPclkSnap : PclkSnap)
+    (hLay : Bao1xMmioMemLayout dmem)
+    (hSram : SramMapped dmem)
+    (hFc : FiveCoreMemLayout dmem x)
+    (hOwc : ∀ idx < 128, memLoadU32 dmem (owcAddr idx) 0#32) :
+    let bus0 : AmbaBusState :=
+      { wq := [], next := 0, pclkCtrlEn := 0#4,
+        pclkSnap := initPclkSnap, imemLatch := initLatch, restartActive := 0#4 }
+    let bio0 : BioSystem :=
+      { BioSystem.init with shared := { BioSystem.init.shared with imems := initRams } }
+    let mkSt := fun (pc : BitVec 32) (regs : RegFile 32) (dm : Mem 32) =>
+      ({ mach := ⟨{ regs := regs, dmem := dm, csrs := ({} : CsrFile 32) }, pc64 pc⟩
+       , mmioLog := [], tick := 0 } : MmioState 32)
+    -- 1. `SignatureInFlash` header + unrevoked OWC + oracle acceptance
+    (MemHasSigHeader dmem BOOT1_START vexStage1SigHeader ∧
+     (∀ k : Fin 4, KeyNotRevoked dmem k) ∧
+     (∀ k : Fin 4, ImageAcceptedUnderKey acceptAllSigOracle dmem
+        BOOT1_START vexStage1SigHeader k)) ∧
+    -- 2. Direct real-binary `Boot0Steps` execution of all `7` `validate_image` & `bootOrder` gates
+    (∃ stMag, Boot0Steps env 10
+        (mkSt 0x6000_a692#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dmem) stMag ∧
+      pc32 stMag = 0x6000_a6ae#32) ∧
+    (∃ stVer, Boot0Steps env 3
+        (mkSt 0x6000_a6d0#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dmem) stVer ∧
+      pc32 stVer = 0x6000_a6da#32) ∧
+    (∃ nFc stFc, Boot0Steps env nFc
+        (mkSt 0x6000_a838#32
+          (((({} : RegFile 32).set .t0 secCfgBoot0ToBoot1.fcPtr).set
+            .a1 vexStage1SigHeader.functionCode).set .a4 8#32) dmem) stFc ∧
+      pc32 stFc = 0x6000_a846#32) ∧
+    (let spRev : BitVec 32 := 0x6110_0000#32
+     let dmemRev := Mem.storeInt dmem (spRev + 400#32) 4 0
+     ∃ stRev, Boot0Steps env 138
+        (mkSt 0x6000_aa94#32
+          (((({} : RegFile 32).set .sp spRev).set
+            .s6 (BitVec.ofNat 32 OWC_BOOT0_REV_BASE)).set .s10 ONEWAY_START) dmemRev) stRev ∧
+      stRev.mach.pc = pc64 0x6000_ab96#32 ∧
+      stRev.mach.data.regs.get .a0 = 0#32 ∧ stRev.mach.data.regs.get .s0 = 0#32) ∧
+    (∃ stAad, Boot0Steps env 2
+        (mkSt 0x6000_b4ce#32 (({} : RegFile 32).set .a2 vexStage1SigHeader.aadLen) dmem) stAad ∧
+      pc32 stAad = 0x6000_b4d6#32) ∧
+    (∃ stJt kArb stArb,
+      Boot0Steps env 14
+        (mkSt 0x6000_b82c#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dmem) stJt ∧
+      Boot0Steps env kArb stJt stArb ∧
+      pc32 stArb = 0x6000_b8c2#32 ∧
+      stArb.mach.data.regs.get .s0 = owcAddr OWC_BOOT1_ARB ∧
+      memLoadU32 dmem (owcAddr OWC_BOOT1_ARB) 0#32 ∧
+      (0#32 : BitVec 32).toNat ≤ vexStage1SigHeader.antiRollback.toNat) ∧
+    (∃ stOrd, Boot0Steps env 9
+        (mkSt 0x6000_592a#32 (({} : RegFile 32).set .s7 ONEWAY2_START) dmem) stOrd ∧
+      pc32 stOrd = 0x6000_5aa6#32) ∧
+    -- 3. Gate R8 (`skipDisable_and_jumpTo`, 10 steps) -> `jal +0x300` -> all 5 cores -> `VEX_DONE`
+    (let spSkip : BitVec 32 := 0x6110_0000#32
+     let tag0 := (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag
+     let dmemSkip := Mem.storeInt dmem (spSkip + 24#32) 4 0
+     let stSkip := mkSt 0x6000_6a44#32
+       (((({} : RegFile 32).set .sp spSkip).set .s3 (BOOT1_START ^^^ tag0)).set .s4 tag0) dmemSkip
+     ∃ stBoot1,
+       Boot0Steps env 10 stSkip stBoot1 ∧
+       FiveCoreSteps env (stSkip, bus0, bio0) (stBoot1, bus0, bio0) ∧
+       stBoot1.mach.pc = pc64 BOOT1_START ∧
+       JumpedToBoot1 stBoot1 BOOT1_START ∧
+       (∃ fcDone : FiveCoreState,
+         FiveCoreSteps env (stSkip, bus0, bio0) fcDone ∧
+         fcDone.1.mach.pc = pc64 VEX_DONE_PC ∧
+         fcDone.1.mach.data.regs.get .a0 = fiveCoreSpec x ∧
+         memLoadU32 fcDone.1.mach.data.dmem FIVE_CORE_RESULT_ADDR (fiveCoreSpec x)) ∧
+       (∀ fc : FiveCoreState,
+         FiveCoreSteps env (stBoot1, bus0, bio0) fc →
+         fc.1.mach.pc = pc64 VEX_DONE_PC →
+         fc.1.mach.data.regs.get .a0 = fiveCoreSpec x ∧
+         memLoadU32 fc.1.mach.data.dmem FIVE_CORE_RESULT_ADDR (fiveCoreSpec x))) := by
+  intro bus0 bio0 mkSt
+  have hHdr : MemHasSigHeader dmem BOOT1_START vexStage1SigHeader :=
+    fiveCoreMemLayout_has_sigHeader hFc
+  have hNoRev : ∀ k : Fin 4, KeyNotRevoked dmem k := fun k =>
+    ⟨hOwc (OWC_BOOT0_REV_BASE + k.val) (by have := k.isLt; unfold OWC_BOOT0_REV_BASE; omega),
+     hOwc (OWC_BOOT0_REV_DUPE_BASE + k.val)
+       (by have := k.isLt; unfold OWC_BOOT0_REV_DUPE_BASE; omega)⟩
+  have hAcc : ∀ k : Fin 4,
+      ImageAcceptedUnderKey acceptAllSigOracle dmem BOOT1_START vexStage1SigHeader k := by
+    intro k; have hV := vexStage1_sigHeader_valid
+    exact ⟨hV.2.2.2.2.2.2.2.2.2.2.1, hV.2.2.2.2.2.2.2.2.2.2.2.1, hV.2.2.2.2.2.2.2.2.2.1,
+      hV.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, bao1xBoot0_header_and_pubkeys_exact.2.2.2.2.2.2.2.2.2.1 k,
+      hNoRev k, trivial, trivial⟩
+  have hSpHdr : (BOOT1_START - 48#32) + 48#32 = BOOT1_START := by decide
+  -- Gate 2 (`sigMagic`)
+  obtain ⟨stMag, hMagSt, _, _, hMagIff, _⟩ :=
+    bao1xBoot0_validateImage_sigMagic_gate env
+      (mkSt 0x6000_a692#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dmem)
+      (BOOT1_START - 48#32) vexStage1SigHeader rfl
+      (by dsimp only [mkSt]; exact RegFile.get_set_same _ (by decide) _)
+      (by decide) (by decide) (by dsimp only [mkSt]; rw [hSpHdr]; exact hHdr)
+  have hMagPass : pc32 stMag = 0x6000_a6ae#32 :=
+    hMagIff.mpr ⟨vexStage1_sigHeader_valid.2.2.2.2.2.2.2.2.2.2.1,
+      vexStage1_sigHeader_valid.2.2.2.2.2.2.2.2.2.2.2.1⟩
+  -- Gate 3 (`version`)
+  obtain ⟨stVer, hVerSt, _, _, hVerIff, _⟩ :=
+    bao1xBoot0_validateImage_version_gate env
+      (mkSt 0x6000_a6d0#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dmem)
+      (BOOT1_START - 48#32) vexStage1SigHeader rfl
+      (by dsimp only [mkSt]; exact RegFile.get_set_same _ (by decide) _)
+      (by decide) (by dsimp only [mkSt]; rw [hSpHdr]; exact hHdr)
+  have hVerPass : pc32 stVer = 0x6000_a6da#32 :=
+    hVerIff.mpr vexStage1_sigHeader_valid.2.2.2.2.2.2.2.2.2.1
+  -- Gate 4a (`funcCode_loop` against `secCfgBoot0ToBoot1`)
+  let fcVals : Fin 2 → BitVec 32 := fun j => if j.val = 0 then 2#32 else 3#32
+  have hFcLoads : ∀ j : Fin 2,
+      memLoadU32 dmem (secCfgBoot0ToBoot1.fcPtr + BitVec.ofNat 32 (4 * j.val)) (fcVals j) := by
+    intro ⟨j, hj⟩
+    match j, hj with
+    | 0, _ =>
+      have hRom := boot0_rom_loadU32 hLay 0x14dbc (by unfold bao1xBoot0Size; decide)
+      rw [bao1xBoot0_secConfigs_exact.2.2.2.2.2.2.2.2.2.2.2.1] at hRom
+      simpa [fcVals, show secCfgBoot0ToBoot1.fcPtr + BitVec.ofNat 32 0 =
+        BOOT0_START + BitVec.ofNat 32 0x14dbc by decide] using hRom
+    | 1, _ =>
+      have hRom := boot0_rom_loadU32 hLay 0x14dc0 (by unfold bao1xBoot0Size; decide)
+      rw [bao1xBoot0_secConfigs_exact.2.2.2.2.2.2.2.2.2.2.2.2.1] at hRom
+      simpa [fcVals, show secCfgBoot0ToBoot1.fcPtr + BitVec.ofNat 32 4 =
+        BOOT0_START + BitVec.ofNat 32 0x14dc0 by decide] using hRom
+  obtain ⟨nFc, stFc, hFcSt, _, _, hFcIff, _, _⟩ :=
+    bao1xBoot0_validateImage_funcCode_loop env 2
+      (mkSt 0x6000_a838#32
+        (((({} : RegFile 32).set .t0 secCfgBoot0ToBoot1.fcPtr).set
+          .a1 vexStage1SigHeader.functionCode).set .a4 8#32) dmem)
+      secCfgBoot0ToBoot1.fcPtr vexStage1SigHeader.functionCode fcVals (by decide) rfl
+      (by dsimp only [mkSt]; rw [RegFile.get_set_of_ne _ (by decide),
+            RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
+      (by dsimp only [mkSt]; rw [RegFile.get_set_of_ne _ (by decide),
+            RegFile.get_set_same _ (by decide)])
+      (by dsimp only [mkSt]; rw [RegFile.get_set_same _ (by decide)])
+      (fun j => by revert j; decide)
+      hFcLoads
+  have hFcPass : pc32 stFc = 0x6000_a846#32 := hFcIff.mpr ⟨⟨0, by decide⟩, rfl⟩
+  -- Gate 5b (`revocation_check_exact`: 138 steps on `dmemRev` for slot `0`)
+  let spRev : BitVec 32 := 0x6110_0000#32
+  let dmemRev : Mem 32 := Mem.storeInt dmem (spRev + 400#32) 4 0
+  have hSramRev : SramMapped dmemRev :=
+    sram_storeInt_preserves_sramMapped hSram (spRev + 400#32) 4 (by decide) 0
+  obtain ⟨bSlot, Rslot, hSlotLen, hSlotSep⟩ :=
+    sram_sep_word4 (addr := spRev + 404#32) hSramRev
+      (by unfold InSramSpan spRev SRAM_BASE SRAM_TOP; decide)
+  have hRevK : memLoadU32 dmemRev (spRev + 400#32) (BitVec.ofNat 32 0) := by
+    unfold memLoadU32 dmemRev
+    rw [mem_loadInt_storeInt_self (by decide)]; decide
+  have hRevOwc : ∀ idx < 128, memLoadU32 dmemRev (owcAddr idx) 0#32 := by
+    intro idx hidx; unfold memLoadU32 dmemRev
+    rw [loadInt_storeInt_disjoint_by_pred (by decide)]
+    · exact hOwc idx hidx
+    · intro i hi j hj hEq
+      have hN := congrArg BitVec.toNat hEq
+      have hO : ONEWAY_START.toNat = 0x603d_a000 := by decide
+      have hSp400 : (spRev + 400#32).toNat = 0x6110_0190 := by decide
+      have hOA : (owcAddr idx).toNat = ONEWAY_START.toNat + 32 * idx := by
+        unfold owcAddr OWC_STRIDE_BYTES; rw [bv32_add_ofNat_toNat (by omega)]
+      rw [bv32_add_ofNat_toNat (by omega), bv32_add_ofNat_toNat (by omega)] at hN; omega
+  obtain ⟨stRev, hRevSt, hRevPc, _, _, hRevA0, hRevS0, _⟩ :=
+    bao1xBoot0_revocation_check_exact env
+      (mkSt 0x6000_aa94#32
+        (((({} : RegFile 32).set .sp spRev).set
+          .s6 (BitVec.ofNat 32 OWC_BOOT0_REV_BASE)).set .s10 ONEWAY_START) dmemRev)
+      spRev ⟨0, by decide⟩ 0#32 0#32 bSlot Rslot rfl
+      (by dsimp only [mkSt]; rw [RegFile.get_set_of_ne _ (by decide),
+            RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
+      (by dsimp only [mkSt]; rw [RegFile.get_set_of_ne _ (by decide),
+            RegFile.get_set_same _ (by decide)])
+      (by dsimp only [mkSt]; rw [RegFile.get_set_same _ (by decide)])
+      (by decide) (by decide) hRevK hSlotSep hSlotLen
+      (hRevOwc (OWC_BOOT0_REV_BASE + 0) (by unfold OWC_BOOT0_REV_BASE; decide))
+      (hRevOwc (OWC_BOOT0_REV_DUPE_BASE + 0) (by unfold OWC_BOOT0_REV_DUPE_BASE; decide))
+  have hSat0 : rvSatAddRepeat 0#32 4 0#32 = 0#32 := by decide
+  rw [hSat0] at hRevA0 hRevS0
+  -- Gate 5e (`aadLenMax`)
+  obtain ⟨stAad, hAadSt, _, _, hAadIff, _⟩ :=
+    bao1xBoot0_validateImage_aadLenMax_gate env
+      (mkSt 0x6000_b4ce#32 (({} : RegFile 32).set .a2 vexStage1SigHeader.aadLen) dmem)
+      vexStage1SigHeader.aadLen rfl
+      (by dsimp only [mkSt]; exact RegFile.get_set_same _ (by decide) _)
+  have hAadPass : pc32 stAad = 0x6000_b4d6#32 := hAadIff.mpr (by decide)
+  -- Gate 6 (`jumpTable_safe`: `fc = 2` -> `OWC_BOOT1_ARB`)
+  have hFcAt196 : memLoadU32 dmem ((BOOT1_START - 48#32) + 196#32) (BitVec.ofNat 32 2) := by
+    rw [show (BOOT1_START - 48#32) + 196#32 = BOOT1_START + 0x94#32 by decide]
+    exact hHdr.functionCode
+  obtain ⟨stJt, hJtSt, _, _, _, _, _, hArbEx⟩ :=
+    bao1xBoot0_validateImage_jumpTable_safe env
+      (mkSt 0x6000_b82c#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dmem)
+      (BOOT1_START - 48#32) ⟨2, by decide⟩ hLay rfl
+      (by dsimp only [mkSt]; exact RegFile.get_set_same _ (by decide) _)
+      (by decide) hFcAt196
+  obtain ⟨kArb, stArb, hArbSt, _, _, hArbPc, hArbS0⟩ := hArbEx
+  -- Gate R4 (`rust_entry` `AltBootCoding` boot-order `0x6000_592a..0x6000_5942`, OWC #82 = 0)
+  have hOwc82 : memLoadU32 dmem (ONEWAY2_START + (-1472 : Int64).toBitVec.setWidth 32) 0#32 := by
+    rw [show ONEWAY2_START + (-1472 : Int64).toBitVec.setWidth 32 = owcAddr OWC_ALT_BOOT_CODING by
+      decide]
+    exact hOwc OWC_ALT_BOOT_CODING (by unfold OWC_ALT_BOOT_CODING; decide)
+  obtain ⟨o1, ho1, hOP1, hOR1, hOD1, _⟩ := step_lw_m2 (env := env)
+    (st := mkSt 0x6000_592a#32 (({} : RegFile 32).set .s7 ONEWAY2_START) dmem) (v := 0#32) rfl
+    (by dsimp only [mkSt]; rw [RegFile.get_set_same _ (by decide)]; decide)
+    (by dsimp only [mkSt]; rw [RegFile.get_set_same _ (by decide)]; exact hOwc82)
+    (by decide : boot0FetchDecode 0x6000_592a#32 = some (4, ⟨.LW .a0 ⟨.s7, .int64 (-1472)⟩⟩))
+  obtain ⟨o2, ho2, hOP2, hOR2, hOD2, _⟩ := step_andi (pc64_rw hOP1 (by decide))
+    (by rw [hOR1, rget_eq (by decide)])
+    (by decide : boot0FetchDecode 0x6000_592e#32 = some (2, ⟨.ANDI .a0 .a0 (.int64 1)⟩))
+  obtain ⟨o3, ho3, hOP3, hOR3, hOD3, _⟩ := step_slli (pc64_rw hOP2 (by decide)) (by decide)
+    (by rw [hOR2, rget_eq (by decide)])
+    (by decide : boot0FetchDecode 0x6000_5930#32 = some (2, ⟨.SLLI .a0 .a0 2⟩))
+  obtain ⟨o4, ho4, hOP4, hOR4, hOD4, _⟩ := step_lui (pc64_rw hOP3 (by decide))
+    (by decide : boot0FetchDecode 0x6000_5932#32 = some (4, ⟨.LUI .a1 (.int64 0x60015)⟩))
+  obtain ⟨o5, ho5, hOP5, hOR5, hOD5, _⟩ := step_addi (pc64_rw hOP4 (by decide))
+    (by rw [hOR4, rget_eq (by decide)])
+    (by decide : boot0FetchDecode 0x6000_5936#32 = some (4, ⟨.ADDI .a1 .a1 (.int64 (-572))⟩))
+  obtain ⟨o6, ho6, hOP6, hOR6, hOD6, _⟩ := step_add (pc64_rw hOP5 (by decide))
+    (by rw [hOR5, rget_ne (by decide), hOR4, rget_ne (by decide), hOR3, rget_eq (by decide)])
+    (by rw [hOR5, rget_eq (by decide)])
+    (by decide : boot0FetchDecode 0x6000_593a#32 = some (2, ⟨.ADD .a0 .a0 .a1⟩))
+  have hLut0 : memLoadU32 o6.mach.data.dmem
+      (o6.mach.data.regs.get .a0 + (0 : Int64).toBitVec.setWidth 32) 0#32 := by
+    rw [hOD6, hOD5, hOD4, hOD3, hOD2, hOD1, hOR6, rget_eq (by decide)]
+    have hA : (((0#32 &&& (1 : Int64).toBitVec.setWidth 32) <<< 2) +
+        (((0x60015 : Int64).toBitVec.setWidth 32 <<< 12) +
+          (-572 : Int64).toBitVec.setWidth 32)) + (0 : Int64).toBitVec.setWidth 32 =
+        BOOT0_START + BitVec.ofNat 32 0x14dc4 := by decide
+    rw [hA]
+    have hRom := boot0_rom_loadU32 hLay 0x14dc4 (by unfold bao1xBoot0Size; decide)
+    rw [bao1xBoot0_rustEntry_sites_exact.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hRom
+    exact hRom
+  obtain ⟨o7, ho7, hOP7, hOR7, _, _⟩ := step_lw_m2 (v := 0#32) (pc64_rw hOP6 (by decide))
+    (by rw [hOR6, rget_eq (by decide)]; decide) hLut0
+    (by decide : boot0FetchDecode 0x6000_593c#32 = some (2, ⟨.LW .a0 ⟨.a0, .int64 0⟩⟩))
+  obtain ⟨o8, ho8, hOP8, hOR8, _, _⟩ := step_addi (pc64_rw hOP7 (by decide)) (rfl : _ = _)
+    (by decide : boot0FetchDecode 0x6000_593e#32 = some (4, ⟨.ADDI .s3 .sp (.int64 1172)⟩))
+  obtain ⟨stOrd, ho9, hOP9, _, _, _⟩ := step_beq (pc64_rw hOP8 (by decide))
+    (by rw [hOR8, rget_ne (by decide), hOR7, rget_eq (by decide)]) (RegFile.get_x0 _) (by decide)
+    (by decide : boot0FetchDecode 0x6000_5942#32 = some (4, ⟨.BEQ .a0 .x0 (.int64 356)⟩))
+  have hOrdSt : Boot0Steps env 9
+      (mkSt 0x6000_592a#32 (({} : RegFile 32).set .s7 ONEWAY2_START) dmem) stOrd :=
+    .step ho1 (.step ho2 (.step ho3 (.step ho4 (.step ho5 (.step ho6
+      (.step ho7 (.step ho8 (.step ho9 (.refl _)))))))))
+  have hOrdPass : pc32 stOrd = 0x6000_5aa6#32 := by unfold pc32; rw [hOP9, pc32_pc64]; decide
+  -- Gate R8 (`skipDisable_and_jumpTo`, 10 steps) -> `jal x0, +0x300` -> 5 cores -> `VEX_DONE_PC`
+  let spSkip : BitVec 32 := 0x6110_0000#32
+  let tag0 := (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag
+  let dmemSkip := Mem.storeInt dmem (spSkip + 24#32) 4 0
+  let stSkip := mkSt 0x6000_6a44#32
+    (((({} : RegFile 32).set .sp spSkip).set .s3 (BOOT1_START ^^^ tag0)).set .s4 tag0) dmemSkip
+  have ⟨hFcSkip, _, _⟩ := sram_store_preserves_fiveCore (addr := spSkip + 24#32)
+    (by unfold InSramSpan spSkip SRAM_BASE SRAM_TOP; decide)
+    (fun i hi j hj hEq => by
+      have hN := congrArg BitVec.toNat hEq
+      have hR : FIVE_CORE_RESULT_ADDR.toNat = 0x6101_0004 := by decide
+      have hS : (spSkip + 24#32).toNat = 0x6110_0018 := by decide
+      rw [bv32_add_ofNat_toNat (by omega), bv32_add_ofNat_toNat (by omega)] at hN; omega)
+    hFc hSram 0
+  have hFlag0 : memLoadU32 dmemSkip (spSkip + 24#32) 0#32 := by
+    unfold memLoadU32 dmemSkip; rw [mem_loadInt_storeInt_self (by decide)]; decide
+  -- Exact 2-step skip branch + 8-step `jump_to` gives `dmem`, `mmioLog`, and `pc64 BOOT1_START`
+  obtain ⟨s1, h1, hP1, hR1, hD1, hL1⟩ := step_lw_m2 (env := env) (st := stSkip) (v := 0#32) rfl
+    (by dsimp only [stSkip, mkSt]; rw [RegFile.get_set_of_ne _ (by decide),
+          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]; decide)
+    (by dsimp only [stSkip, mkSt]; rw [RegFile.get_set_of_ne _ (by decide),
+          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]; exact hFlag0)
+    (by decide : boot0FetchDecode 0x6000_6a44#32 = some (2, ⟨.LW .a0 ⟨.sp, .int64 24⟩⟩))
+  obtain ⟨s2, h2, hP2, hR2, hD2, hL2⟩ := step_beq (pc64_rw hP1 (by decide))
+    (by rw [hR1, rget_eq (by decide)]) (RegFile.get_x0 _) (by decide)
+    (by decide : boot0FetchDecode 0x6000_6a46#32 = some (2, ⟨.BEQ .a0 .x0 (.int64 14)⟩))
+  obtain ⟨stBoot1, hJmp8, hPcB1, hJmpB1, hDB1, hLB1⟩ :=
+    bao1xBoot0_jumpTo_exec_exact env s2 BOOT1_START tag0 (Or.inl rfl)
+      (by simpa using pc64_rw hP2 (by decide))
+      (by rw [hR2, hR1, rget_ne (by decide)]; dsimp only [stSkip, mkSt]
+          rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
+      (by rw [hR2, hR1, rget_ne (by decide)]; dsimp only [stSkip, mkSt]
+          rw [RegFile.get_set_same _ (by decide)])
+  have hSkip10 : Boot0Steps env 10 stSkip stBoot1 := .step h1 (.step h2 hJmp8)
+  have hLogEq : stBoot1.mmioLog = stSkip.mmioLog := (hLB1.trans hL2).trans hL1
+  have hFcSkipToB1 : FiveCoreSteps env (stSkip, bus0, bio0) (stBoot1, bus0, bio0) :=
+    fiveCoreSteps_of_boot0Steps hSkip10 (fun pfx hPfx ev hev => by
+      have hLen := congrArg List.length (hLogEq.symm.trans hPfx)
+      rw [List.length_append] at hLen
+      have hNil : pfx = [] := List.eq_nil_of_length_eq_zero (by omega)
+      rw [hNil] at hev; cases hev)
+  have hFcB1 : FiveCoreMemLayout stBoot1.mach.data.dmem x := by
+    rw [hDB1, hD2, hD1]; exact hFcSkip
+  have hStage1Init : FiveCoreStage1Init initRams x (stBoot1, bus0, bio0) :=
+    ⟨hJmpB1, hFcB1, ⟨rfl, rfl, rfl⟩, rfl⟩
+  obtain ⟨fcDone, hRunS1, hDonePc, hA0, hRes, _⟩ :=
+    fiveCore_vexStage1_reaches_done (env := env) hStage1Init hPcB1 (fiveCoreBioProgressWitness x)
+  exact ⟨⟨hHdr, hNoRev, hAcc⟩,
+    ⟨stMag, hMagSt, hMagPass⟩,
+    ⟨stVer, hVerSt, hVerPass⟩,
+    ⟨nFc, stFc, hFcSt, hFcPass⟩,
+    ⟨stRev, hRevSt, hRevPc, hRevA0, hRevS0⟩,
+    ⟨stAad, hAadSt, hAadPass⟩,
+    ⟨stJt, kArb, stArb, hJtSt, hArbSt, hArbPc, hArbS0,
+      hOwc OWC_BOOT1_ARB (by unfold OWC_BOOT1_ARB; decide), by decide⟩,
+    ⟨stOrd, hOrdSt, hOrdPass⟩,
+    ⟨stBoot1, hSkip10, hFcSkipToB1, hPcB1, hJmpB1,
+      ⟨fcDone, hFcSkipToB1.trans hRunS1, hDonePc, hA0, hRes⟩,
+      fun fc hSt hD => (fiveCore_vexStage1_safety (fiveCoreBioPipelineContract x)
+        hStage1Init hSt).2 hD⟩⟩
 
 /-- **Universal `boot0 → 5-Core` Handoff Safety Theorem (`fiveCore_boot0_handoff_safety`):**
 From ANY `JumpedToBoot1 stBoot1 BOOT1_START` state (with `FiveCoreMemLayout`, seed `x` at
@@ -1134,10 +1861,46 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreBioProgressWitness
 
 /-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreMemLayout_has_sigHeader'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreMemLayout_has_sigHeader
+
+/-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_layout'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_layout
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_owc_zero'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_owc_zero
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_keyNotRevoked'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_keyNotRevoked
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_imageAccepted_acceptAll'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCoreConcreteDmem_imageAccepted_acceptAll
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.nonSramEq_preserves_fiveCore_and_owc'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms nonSramEq_preserves_fiveCore_and_owc
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_boot0_header_and_gates_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_boot0_header_and_gates_sound
 
 /-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.bao1xBoot0_jumpTo_exec_exact'

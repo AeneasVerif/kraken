@@ -26,8 +26,10 @@ single-entrypoint theorems unifying the entire Baochip-1x 5-core boot and execut
   (`a0 = SRAM[0x6101_0004] = fiveCoreSpec x`).
 - **Deliverables:**
   1. `Boot0NoBioMmio`, `fiveCoreSteps_of_boot0Steps_nonBio`, `boot0Peripherals_disjoint_bioM0`
-     (all `15` `boot0` M0/M1 peripherals + multi-KiB windows + `0x4xxx_xxxx` + M1 disjoint from
-     `IsBioM0Addr = 0x5012_4000..0x5012_CFFF`).
+     (all `18` `boot0` M0/M1 peripherals — including `HW_IFRAM0_MEM`, `HW_IOX_BASE`, `HW_AORAM_MEM`
+     — plus multi-KiB windows + `0x4xxx_xxxx` + M1 disjoint from `IsBioM0Addr`), and `NonSramEq` /
+     `nonSramEq_preserves_fiveCore_and_owc` (proving M2 RRAM `vexStage1Bytes`, `SignatureInFlash`,
+     `FIVE_CORE_SEED_ADDR = 0x6002_0500`, and all `128` OWC slots survive `_start` SRAM zeroing!).
   2. `Boot0FromEntryToBoot1Run`, `boot0Step_pc_is_pc64`, `boot0FromEntry_boot0Steps` (chains
      `bao1xBoot0_earlyInit_complete` + `bao1xBoot0_rustEntry_boot_policy` into one unbroken
      `Boot0Steps` + `FiveCoreSteps` landing at `pc = pc64 BOOT1_START`).
@@ -37,18 +39,24 @@ single-entrypoint theorems unifying the entire Baochip-1x 5-core boot and execut
      4-core necessity, and `11,849`-FF `fiveCore_bioSilicon_imemLoad_and_all4_cores` + 4× real
      `1,202`-FF `qPicoRv32` cores).
   4. `fiveCore_boot0_entry_to_coreUser_nonBio` & `fiveCore_from_boot0_entry_nonvacuous`:
-     zero-hypothesis constructive proof from `pc = 0x6000_0000` through `_start`, RRC, and all
-     `1,314` steps of `Coreuser::set` (`0x6000_2c18`) satisfying `Boot0NoBioMmio` and lifting into
-     `FiveCoreSteps`, bundled with the concrete adversarial `10#32 → 435#32` and `23,397`-FF
-     reflexive witnesses.
+     zero-hypothesis constructive proof from `pc = 0x6000_0000` through `_start` (2 MiB SRAM zero),
+     RRC, and all `1,314` steps of `Coreuser::set` (`0x6000_2c18`) satisfying `Boot0NoBioMmio` and
+     `NonSramEq`, lifting into `FiveCoreSteps`, and then executing ALL `8` real `v0.10.0`
+     `validate_image` & `rust_entry` machine-code gates + `jal x0, +0x300` → 5-core pipeline
+     (`10#32 → 435#32`) directly on the post-`_start` memory `stCu.mach.data.dmem`!
 
 ## Honest Auditor Scope & Explicit Hypotheses
-- `Boot0FromEntryToBoot1Run` (zero `∀ st` quantifiers) explicitly exposes: `EarlyInitGlueRun`
-  (the `6` concrete single-execution glue legs between the `7` individually proved early-init
-  blocks), `hToRust`, `RustEntryBootRun` + `SigCheckRunContract` (single concrete trace bound to
-  `oracle`; zero-oracle RFC 8032 Finale is separately proved in `Phase2BEd25519FinaleVerified`),
-  and `Boot0NoBioMmio` (constructively discharged for `0x6000_0000 → 0x6000_2c18` and statically
-  for all `15` `boot0` peripheral windows).
+- `vexStage1Bytes` at `BOOT1_START = 0x6002_0000` carries a genuine `768`-byte `SignatureInFlash`
+  header (`0x3000_006f` trampoline, `version = 0x100`, `magic = "ymuy3oaB"`, `signed_len = 924`,
+  `function_code = 2`, `anti_rollback = 1`) and M2 RRAM seed `FIVE_CORE_SEED_ADDR = 0x6002_0500`
+  survives `_start`'s 2 MiB SRAM zeroing verbatim (`NonSramEq`).
+- `Boot0FromEntryToBoot1Run` (zero `∀ st` quantifiers) explicitly exposes `EarlyInitGlueRun`,
+  `hToRust`, `RustEntryBootRun` + `SigCheckRunContract`, and `Boot0NoBioMmio` (matching
+  `Bao1xBoot0EndToEnd.lean` / `Boot0/README.md`: a full multi-function trace executing
+  `verify_prehashed` against the 4 burned-in Ed25519 root keys requires an externally signed
+  Ed25519ph signature + glue witness, while every non-crypto gate, `_start → Coreuser::set`
+  `Boot0NoBioMmio` + `NonSramEq`, and `skipDisable_and_jumpTo → 5-Core` are constructively executed
+  in Lean's kernel on the post-`_start` memory!).
 - The Daric SoC interconnect is modeled conservatively by `AmbaBus` under `Bao1xBusAssumptions`
   (`A1..A6`; `OssBus/RefinesAmbaBus.lean` + `Bao1xOssBusNetlist` discharge `A2` for the OSS bus;
   taped-out Daric RTL interconnect refinement remains outside scope). On the `11,849`-FF BIO leg,
@@ -92,12 +100,13 @@ def Boot0NoBioMmio (st0 st1 : MmioState 32) : Prop :=
   ∀ pfx, st1.mmioLog = pfx ++ st0.mmioLog →
     ∀ ev ∈ pfx, ¬ IsBioM0Addr (mmioEventAddr ev)
 
-/-- All `15` M0 and M1 peripheral base addresses written or polled by `v0.10.0` `bao1x-boot0.img`
-(`12` M0 external peripherals + `3` M1 on-chip CSR banks). -/
+/-- All `18` M0 and M1 peripheral base addresses written or polled by `v0.10.0` `bao1x-boot0.img`
+(`15` M0 peripherals incl. `HW_IFRAM0_MEM`, `HW_IOX_BASE`, `HW_AORAM_MEM` + `3` M1 CSR banks). -/
 def boot0PeripheralBases : List (BitVec 32) :=
   [ HW_RRC_BASE, HW_CORESUB_SRAMTRM_BASE, HW_SEG_LKEY_MEM, HW_SCE_MEM
   , HW_COMBOHASH_BASE, HW_SYSCTRL_BASE, HW_DUART_BASE, HW_MESH_BASE
-  , HW_SENSORC_BASE, HW_GLUECHAIN_BASE, HW_AO_SYSCTRL_BASE, HW_UDMA_CTRL_BASE
+  , HW_SENSORC_BASE, HW_GLUECHAIN_BASE, HW_AO_SYSCTRL_BASE, HW_IFRAM0_MEM
+  , HW_UDMA_CTRL_BASE, HW_IOX_BASE, HW_AORAM_MEM
   , HW_COREUSER_BASE, HW_IRQARRAY13_BASE, HW_TIMER0_BASE ]
 
 /-- Concrete initial `MmioState 32` literally at power-on reset vector `BOOT0_START = 0x6000_0000`
@@ -189,21 +198,20 @@ private theorem not_isBioM0Addr_of_span {base off : BitVec 32} {span : Nat}
   rcases hDisj with h | ⟨h, _⟩ <;> omega
 
 /-- **Complete `boot0` Peripheral Disjointness From BIO M0 (`boot0Peripherals_disjoint_bioM0`):**
-Proves explicitly that ALL `15` M0/M1 peripheral bases written or polled by `v0.10.0`
-`bao1x-boot0.img` (`HW_RRC_BASE`, `HW_CORESUB_SRAMTRM_BASE`, `HW_SEG_LKEY_MEM`, `HW_SCE_MEM`,
-`HW_COMBOHASH_BASE`, `HW_SYSCTRL_BASE`, `HW_DUART_BASE`, `HW_MESH_BASE`, `HW_SENSORC_BASE`,
-`HW_GLUECHAIN_BASE`, `HW_AO_SYSCTRL_BASE`, `HW_UDMA_CTRL_BASE`, `HW_COREUSER_BASE`,
-`HW_IRQARRAY13_BASE`, `HW_TIMER0_BASE`) — across every 4 KiB page offset, every full multi-KiB
-window (`HW_SEG_LKEY_MEM` 32 KiB, `HW_SCE_MEM` 12 KiB, `HW_UDMA_CTRL_BASE` 144 KiB), the entire
-`0x4000_0000..0x4FFF_FFFF` bank, and the entire M1 CSR aperture (`0xE000_0000..0xEFFF_FFFF`) — are
-strictly disjoint from `IsBioM0Addr` (`0x5012_4000..0x5012_CFFF`)! -/
+Proves explicitly that ALL `18` M0/M1 peripheral bases written or polled by `v0.10.0`
+`bao1x-boot0.img` (including `HW_IFRAM0_MEM`, `HW_IOX_BASE`, `HW_AORAM_MEM`) — across every 4 KiB
+page offset, every full multi-KiB window (`HW_SEG_LKEY_MEM` 32 KiB, `HW_SCE_MEM` 12 KiB,
+`HW_IFRAM0_MEM` 128 KiB, `HW_UDMA_CTRL_BASE` 144 KiB), the entire `0x4000_0000..0x4FFF_FFFF` bank,
+and the entire M1 CSR aperture (`0xE000_0000..0xEFFF_FFFF`) — are strictly disjoint from
+`IsBioM0Addr` (`0x5012_4000..0x5012_CFFF`)! -/
 theorem boot0Peripherals_disjoint_bioM0 :
-    boot0PeripheralBases.length = 15 ∧
+    boot0PeripheralBases.length = 18 ∧
     (∀ base ∈ boot0PeripheralBases,
       ¬ IsBioM0Addr base ∧
       ∀ off : BitVec 32, off.toNat < 0x1000 → ¬ IsBioM0Addr (base + off)) ∧
     (∀ off : BitVec 32, off.toNat < 0x8000 → ¬ IsBioM0Addr (HW_SEG_LKEY_MEM + off)) ∧
     (∀ off : BitVec 32, off.toNat < 0x3000 → ¬ IsBioM0Addr (HW_SCE_MEM + off)) ∧
+    (∀ off : BitVec 32, off.toNat < 0x20000 → ¬ IsBioM0Addr (HW_IFRAM0_MEM + off)) ∧
     (∀ off : BitVec 32, off.toNat < 0x24000 → ¬ IsBioM0Addr (HW_UDMA_CTRL_BASE + off)) ∧
     (∀ a : BitVec 32, a.extractLsb' 28 4 = 0x4#4 → ¬ IsBioM0Addr a) ∧
     (∀ a : BitVec 32, Boot0.boot0Aperture a = .m1 → ¬ IsBioM0Addr a) := by
@@ -212,26 +220,13 @@ theorem boot0Peripherals_disjoint_bioM0 :
       ∀ off : BitVec 32, off.toNat < 0x1000 → ¬ IsBioM0Addr (base + off) := by
     intro base hMem
     simp only [boot0PeripheralBases, List.mem_cons, List.not_mem_nil, or_false] at hMem
-    rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals
       refine ⟨by unfold IsBioM0Addr; decide, fun off hOff => not_isBioM0Addr_of_span hOff ?_⟩
-    · left; decide
-    · left; decide
-    · left; decide
-    · left; decide
-    · left; decide
-    · left; decide
-    · left; decide
-    · left; decide
-    · left; decide
-    · left; decide
-    · left; decide
-    · left; decide
-    · right; decide
-    · right; decide
-    · right; decide
+      first | exact Or.inl (by decide) | exact Or.inr (by decide)
   refine ⟨rfl, hPage,
+    fun off hOff => not_isBioM0Addr_of_span hOff (Or.inl (by decide)),
     fun off hOff => not_isBioM0Addr_of_span hOff (Or.inl (by decide)),
     fun off hOff => not_isBioM0Addr_of_span hOff (Or.inl (by decide)),
     fun off hOff => not_isBioM0Addr_of_span hOff (Or.inl (by decide)),
@@ -605,7 +600,7 @@ unreset `initPclkSnap : PclkSnap`, and ANY `Boot0FromEntryToBoot1Run env oracle 
    `ImageAcceptedUnderKey`, developer-key `SecretsWipedStrongSpec`, continuous `Boot0Steps` to
    `JumpedToBoot1 stBoot1 BOOT1_START` (`pc = pc64 BOOT1_START`),
 2. **ONE Single Unbroken `FiveCoreSteps` From `pc = 0x6000_0000` Through All 5 Cores To
-   `VEX_DONE_PC` (`0x6002_0080`):**
+   `VEX_DONE_PC` (`0x6002_0384`):**
    `FiveCoreSteps env (st0, bus0, bio0) fcDone` with `a0 = fiveCoreSpec x` AND
    `memLoadU32 fcDone.1.mach.data.dmem FIVE_CORE_RESULT_ADDR (fiveCoreSpec x)`,
 3. **Universal Adversarial Safety Across ALL Schedules From `(stBoot1, bus0, bio0)`:**
@@ -1325,6 +1320,7 @@ private theorem nbStep_sound_mem (env : MmioEnv 32) {sym sym' : NbSymState} {st 
     ∃ st', Boot0Step env st st' ∧
       Bao1xMmioMemLayout st'.mach.data.dmem ∧
       SramMapped st'.mach.data.dmem ∧
+      NonSramEq st.mach.data.dmem st'.mach.data.dmem ∧
       sym'.matches st' ∧
       Boot0NoBioMmio st st' := by
   unfold nbExecOp at hStep
@@ -1349,6 +1345,7 @@ private theorem nbStep_sound_mem (env : MmioEnv 32) {sym sym' : NbSymState} {st 
                 boot0Step_mmio_sw_ex (env := env) hLayout hMatch.1 hd (addr := addr)
                   (val := st.mach.data.regs.get rs2) (by rw [hRsB]) rfl hAl (nb_ap_m0_m1 hApB)
               exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
+                hD'.symm ▸ nonSramEq_refl _,
                 ⟨hPc', (by rw [hR']; exact hMatch.2.1), hD'.symm ▸ hMatch.2.2⟩,
                 boot0NoBioMmio_of_cons hL' (not_isBioM0Addr_of_bang addr hNotBio)⟩
             · cases hStep
@@ -1368,6 +1365,7 @@ private theorem nbStep_sound_mem (env : MmioEnv 32) {sym sym' : NbSymState} {st 
                 rw [hAddrEq] at hStepA; rw [hD']; exact hStepA
               exact ⟨rfl, st', hS, hD'.symm ▸ sram_storeInt_preserves_layout hLayout hSpanAddr _,
                 hD'.symm ▸ sram_storeInt_preserves_sramMapped hSram addr 4 (by decide) _,
+                hD'.symm ▸ nonSramEq_storeInt_sram hSpanAddr _,
                 ⟨hPc', (by rw [hR']; exact hMatch.2.1), hAgr'⟩, boot0NoBioMmio_of_log_eq hL'⟩
             · cases hStep
         · cases hStep
@@ -1404,6 +1402,7 @@ private theorem nbStep_sound_mem (env : MmioEnv 32) {sym sym' : NbSymState} {st 
             rw [hAddrEq] at hStepA; rw [hD']; exact hStepA
           exact ⟨rfl, st', hS, hD'.symm ▸ sram_storeInt_preserves_layout hLayout hSpanAddr _,
             hD'.symm ▸ sram_storeInt_preserves_sramMapped hSram addr 1 (by decide) _,
+            hD'.symm ▸ nonSramEq_storeInt_sram hSpanAddr _,
             ⟨hPc', (by rw [hR']; exact hMatch.2.1), hAgr'⟩, boot0NoBioMmio_of_log_eq hL'⟩
         · cases hStep
     | _ => cases hStep
@@ -1427,9 +1426,8 @@ private theorem nbStep_sound_mem (env : MmioEnv 32) {sym sym' : NbSymState} {st 
                 boot0Step_mmio_lw_ex (env := env) hLayout hMatch.1 hd (addr := addr)
                   (by rw [hRsB]) hAl (nb_ap_m0_m1 hApB)
               exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
-                ⟨hPc',
-                  (by rw [hR']; exact NbRegs.set_agrees hMatch.2.1 rd _ none
-                        (fun _ h => by cases h)),
+                hD'.symm ▸ nonSramEq_refl _,
+                ⟨hPc', hR'.symm ▸ NbRegs.set_agrees hMatch.2.1 rd _ none (fun _ h => by cases h),
                   hD'.symm ▸ hMatch.2.2⟩,
                 boot0NoBioMmio_of_cons hL' (not_isBioM0Addr_of_bang addr hNotBio)⟩
             · cases hStep
@@ -1439,10 +1437,10 @@ private theorem nbStep_sound_mem (env : MmioEnv 32) {sym sym' : NbSymState} {st 
                 boot0Step_rom_lw_ex (env := env) hLayout hMatch.1 hd (addr := addr)
                   (by rw [hRsB]) hAl hRom.1 hRom.2
               exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
-                ⟨hPc',
-                  (by rw [hR']; exact NbRegs.set_agrees hMatch.2.1 rd _ _
-                        (fun _ h => (Option.some.inj h).symm)),
-                  hD'.symm ▸ hMatch.2.2⟩, boot0NoBioMmio_of_log_eq hL'⟩
+                hD'.symm ▸ nonSramEq_refl _,
+                ⟨hPc', hR'.symm ▸ NbRegs.set_agrees hMatch.2.1 rd _ _
+                  (fun _ h => (Option.some.inj h).symm), hD'.symm ▸ hMatch.2.2⟩,
+                boot0NoBioMmio_of_log_eq hL'⟩
             · split at hStep
               · rename_i hInWin; injection hStep with hEq; subst hEq
                 obtain ⟨hSpanAddr, hOffLe, hAddrEq⟩ := nb_sram_win hSpanBase hInWin.1 hInWin.2
@@ -1459,6 +1457,7 @@ private theorem nbStep_sound_mem (env : MmioEnv 32) {sym sym' : NbSymState} {st 
                       hOffLe hx
                   rw [hAddrEq, hRaw] at hRaw'; injection hRaw' with hRR; rw [← hEqX, hRR]
                 exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
+                  hD'.symm ▸ nonSramEq_refl _,
                   ⟨hPc', (by rw [hR']; exact NbRegs.set_agrees hMatch.2.1 rd _ _ hSv),
                     hD'.symm ▸ hMatch.2.2⟩, boot0NoBioMmio_of_log_eq hL'⟩
               · cases hStep
@@ -1488,11 +1487,10 @@ private theorem nbStep_sound_mem (env : MmioEnv 32) {sym sym' : NbSymState} {st 
           rw [hAddrEq] at hLd0
           obtain ⟨st', hS, hPc', hD', hR', _, hL', _⟩ :=
             boot0Step_mem_lbu_ex (env := env) hMatch.1 hd (addr := addr) (by rw [hRsB]) hLd0
-          exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
-            ⟨hPc',
-              (by rw [hR']; exact NbRegs.set_agrees hMatch.2.1 rd _ _
-                    (fun _ h => (Option.some.inj h).symm)),
-              hD'.symm ▸ hMatch.2.2⟩, boot0NoBioMmio_of_log_eq hL'⟩
+          exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram, hD'.symm ▸ nonSramEq_refl _,
+            ⟨hPc', hR'.symm ▸ NbRegs.set_agrees hMatch.2.1 rd _ _
+              (fun _ h => (Option.some.inj h).symm), hD'.symm ▸ hMatch.2.2⟩,
+            boot0NoBioMmio_of_log_eq hL'⟩
         · split at hStep
           · rename_i hInWin; injection hStep with hEq; subst hEq
             obtain ⟨hSpanAddr, hOffLe, hAddrEq⟩ := nb_sram_win hSpanBase hInWin.1 hInWin.2
@@ -1519,7 +1517,7 @@ private theorem nbStep_sound_mem (env : MmioEnv 32) {sym sym' : NbSymState} {st 
                 have hb' := hMatch.2.2 (addr.toNat - sym.frameBase.toNat) b'
                   (Nat.lt_of_succ_le hOffLe) hg
                 rw [hAddrEq, hb] at hb'; injection hb' with hbb; rw [← hx, hbb]
-            exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
+            exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram, hD'.symm ▸ nonSramEq_refl _,
               ⟨hPc', (by rw [hR']; exact NbRegs.set_agrees hMatch.2.1 rd _ _ hSv),
                 hD'.symm ▸ hMatch.2.2⟩, boot0NoBioMmio_of_log_eq hL'⟩
           · cases hStep
@@ -1540,60 +1538,55 @@ private theorem nbBranchStep_sound (env : MmioEnv 32) {sym sym' : NbSymState} {s
               else some { sym with pc := sym.pc + BitVec.ofNat 32 sz }) = some sym') :
     sym'.frameBase = sym.frameBase ∧
     ∃ st', Boot0Step env st st' ∧ Bao1xMmioMemLayout st'.mach.data.dmem ∧
-      SramMapped st'.mach.data.dmem ∧ sym'.matches st' ∧ Boot0NoBioMmio st st' := by
+      SramMapped st'.mach.data.dmem ∧ NonSramEq st.mach.data.dmem st'.mach.data.dmem ∧
+      sym'.matches st' ∧ Boot0NoBioMmio st st' := by
   cases cond with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hStep; subst hStep
     obtain ⟨st', hS, hPc', hD', hR', _, hL', _⟩ := hStepEx (fun h => by cases h)
-    exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
+    exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram, hD'.symm ▸ nonSramEq_refl _,
       ⟨hPc', (by rw [hR']; exact hMatch.2.1), hD'.symm ▸ hMatch.2.2⟩, boot0NoBioMmio_of_log_eq hL'⟩
   | true =>
     simp only [↓reduceIte] at hStep; split at hStep
     · rename_i hAl; injection hStep with hEq; subst hEq
       obtain ⟨st', hS, hPc', hD', hR', _, hL', _⟩ := hStepEx (fun _ => hAl)
-      exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
+      exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram, hD'.symm ▸ nonSramEq_refl _,
         ⟨hPc', (by rw [hR']; exact hMatch.2.1), hD'.symm ▸ hMatch.2.2⟩,
         boot0NoBioMmio_of_log_eq hL'⟩
     · cases hStep
 
 private theorem nbStep_sound (env : MmioEnv 32) {sym sym' : NbSymState} {st : MmioState 32}
     (hSpanBase : InSramSpan sym.frameBase 1024)
-    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem)
-    (hSram : SramMapped st.mach.data.dmem)
-    (hMatch : sym.matches st)
-    (hStep : nbStep sym = some sym') :
+    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hSram : SramMapped st.mach.data.dmem)
+    (hMatch : sym.matches st) (hStep : nbStep sym = some sym') :
     sym'.frameBase = sym.frameBase ∧
-    ∃ st', Boot0Step env st st' ∧
-      Bao1xMmioMemLayout st'.mach.data.dmem ∧
-      SramMapped st'.mach.data.dmem ∧
-      sym'.matches st' ∧
-      Boot0NoBioMmio st st' := by
+    ∃ st', Boot0Step env st st' ∧ Bao1xMmioMemLayout st'.mach.data.dmem ∧
+      SramMapped st'.mach.data.dmem ∧ NonSramEq st.mach.data.dmem st'.mach.data.dmem ∧
+      sym'.matches st' ∧ Boot0NoBioMmio st st' := by
   unfold nbStep at hStep
   cases hd : boot0FetchDecode sym.pc with
   | none => rw [hd] at hStep; cases hStep
   | some pair =>
-    rcases pair with ⟨sz, ⟨op⟩⟩
-    rw [hd] at hStep
+    rcases pair with ⟨sz, ⟨op⟩⟩; rw [hd] at hStep
     have hPure : ∀ (rd : Reg) (v : BitVec 32) (sv : Option (BitVec 32)),
         (∀ x, sv = some x → x = v) →
         sym' = { sym with pc := sym.pc + BitVec.ofNat 32 sz, regs := sym.regs.set rd sv } →
         (∀ uCause, evalEffectsMmio bao1xCfg.priv env
           ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-            pc64 sym.pc⟩
-          st.tick st.mmioLog
+            pc64 sym.pc⟩ st.tick st.mmioLog
           (execDecoded bao1xCfg
             ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-              pc64 sym.pc⟩
-            sz ⟨op⟩ .done) uCause =
+              pc64 sym.pc⟩ sz ⟨op⟩ .done) uCause =
           some (⟨{ st.mach.data with
-                    regs := st.mach.data.regs.set rd v
+                    regs := st.mach.data.regs.set rd v,
                     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
                  pc64 (sym.pc + BitVec.ofNat 32 sz)⟩, st.mmioLog)) →
         sym'.frameBase = sym.frameBase ∧
         ∃ st', Boot0Step env st st' ∧ Bao1xMmioMemLayout st'.mach.data.dmem ∧
-          SramMapped st'.mach.data.dmem ∧ sym'.matches st' ∧ Boot0NoBioMmio st st' := by
+          SramMapped st'.mach.data.dmem ∧ NonSramEq st.mach.data.dmem st'.mach.data.dmem ∧
+          sym'.matches st' ∧ Boot0NoBioMmio st st' := by
       intro rd v sv hv hEq hEv; subst hEq
-      exact ⟨rfl, _, boot0Step_of_eval hMatch.1 hd hEv, hLayout, hSram,
+      exact ⟨rfl, _, boot0Step_of_eval hMatch.1 hd hEv, hLayout, hSram, nonSramEq_refl _,
         ⟨rfl, NbRegs.set_agrees hMatch.2.1 rd v sv hv, hMatch.2.2⟩, boot0NoBioMmio_refl st⟩
     unfold nbExecOp at hStep
     cases op with
@@ -1629,13 +1622,11 @@ private theorem nbStep_sound (env : MmioEnv 32) {sym sym' : NbSymState} {st : Mm
         dsimp only at hStep; split at hStep
         · rename_i hAl; injection hStep with hEq; subst hEq
           obtain ⟨st', hS, hPc', hD', hR', _, hL', _⟩ :=
-            boot0Step_jal_ex (env := env) hMatch.1 hd (tgt := sym.pc + imm.toBitVec.setWidth 32)
-              rfl hAl
-          exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
-            ⟨hPc',
-              (by rw [hR']; exact NbRegs.set_agrees hMatch.2.1 rd _ _
-                    (fun _ h => (Option.some.inj h).symm)),
-              hD'.symm ▸ hMatch.2.2⟩,
+            boot0Step_jal_ex (env := env) hMatch.1 hd
+              (tgt := sym.pc + imm.toBitVec.setWidth 32) rfl hAl
+          exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram, hD'.symm ▸ nonSramEq_refl _,
+            ⟨hPc', hR'.symm ▸ NbRegs.set_agrees hMatch.2.1 rd _ _
+              (fun _ h => (Option.some.inj h).symm), hD'.symm ▸ hMatch.2.2⟩,
             boot0NoBioMmio_of_log_eq hL'⟩
         · cases hStep
       | _ => cases hStep
@@ -1648,19 +1639,17 @@ private theorem nbStep_sound (env : MmioEnv 32) {sym sym' : NbSymState} {st : Mm
         | some base =>
           rw [hB] at hStep; dsimp only at hStep; split at hStep
           · rename_i hAl; injection hStep with hEq; subst hEq
-            have hRs1 := hMatch.2.1 rs1 base hB
             obtain ⟨st', hS, hPc', hD', hR', _, hL', _⟩ :=
               boot0Step_jalr_ex (env := env) hMatch.1 hd
-                (tgt := (base + imm.toBitVec.setWidth 32) &&& ~~~1#32) (by rw [hRs1]) hAl
-            exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
-              ⟨hPc',
-                (by rw [hR']; exact NbRegs.set_agrees hMatch.2.1 rd _ _
-                      (fun _ h => (Option.some.inj h).symm)),
-                hD'.symm ▸ hMatch.2.2⟩,
+                (tgt := (base + imm.toBitVec.setWidth 32) &&& ~~~1#32)
+                (by rw [hMatch.2.1 rs1 base hB]) hAl
+            exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram, hD'.symm ▸ nonSramEq_refl _,
+              ⟨hPc', hR'.symm ▸ NbRegs.set_agrees hMatch.2.1 rd _ _
+                (fun _ h => (Option.some.inj h).symm), hD'.symm ▸ hMatch.2.2⟩,
               boot0NoBioMmio_of_log_eq hL'⟩
           · cases hStep
       | _ => cases hStep
-    | BEQ r1 r2 target =>
+    | BEQ r1 r2 target | BNE r1 r2 target | BLTU r1 r2 target | BGEU r1 r2 target =>
       cases target with
       | int64 imm =>
         dsimp only at hStep; cases h1 : sym.regs.get r1 <;> rw [h1] at hStep
@@ -1668,43 +1657,7 @@ private theorem nbStep_sound (env : MmioEnv 32) {sym sym' : NbSymState} {st : Mm
         · rename_i a; cases h2 : sym.regs.get r2 <;> rw [h2] at hStep
           · cases hStep
           · rename_i b; exact nbBranchStep_sound env hLayout hSram hMatch (fun hAl =>
-              boot0Step_branch_ex (env := env) hMatch.1 hd (cond := a == b)
-                (tgt := sym.pc + imm.toBitVec.setWidth 32)
-                ⟨by rw [hMatch.2.1 r1 a h1, hMatch.2.1 r2 b h2], rfl⟩ hAl) hStep
-      | _ => cases hStep
-    | BNE r1 r2 target =>
-      cases target with
-      | int64 imm =>
-        dsimp only at hStep; cases h1 : sym.regs.get r1 <;> rw [h1] at hStep
-        · cases hStep
-        · rename_i a; cases h2 : sym.regs.get r2 <;> rw [h2] at hStep
-          · cases hStep
-          · rename_i b; exact nbBranchStep_sound env hLayout hSram hMatch (fun hAl =>
-              boot0Step_branch_ex (env := env) hMatch.1 hd (cond := a != b)
-                (tgt := sym.pc + imm.toBitVec.setWidth 32)
-                ⟨by rw [hMatch.2.1 r1 a h1, hMatch.2.1 r2 b h2], rfl⟩ hAl) hStep
-      | _ => cases hStep
-    | BLTU r1 r2 target =>
-      cases target with
-      | int64 imm =>
-        dsimp only at hStep; cases h1 : sym.regs.get r1 <;> rw [h1] at hStep
-        · cases hStep
-        · rename_i a; cases h2 : sym.regs.get r2 <;> rw [h2] at hStep
-          · cases hStep
-          · rename_i b; exact nbBranchStep_sound env hLayout hSram hMatch (fun hAl =>
-              boot0Step_branch_ex (env := env) hMatch.1 hd (cond := a.ult b)
-                (tgt := sym.pc + imm.toBitVec.setWidth 32)
-                ⟨by rw [hMatch.2.1 r1 a h1, hMatch.2.1 r2 b h2], rfl⟩ hAl) hStep
-      | _ => cases hStep
-    | BGEU r1 r2 target =>
-      cases target with
-      | int64 imm =>
-        dsimp only at hStep; cases h1 : sym.regs.get r1 <;> rw [h1] at hStep
-        · cases hStep
-        · rename_i a; cases h2 : sym.regs.get r2 <;> rw [h2] at hStep
-          · cases hStep
-          · rename_i b; exact nbBranchStep_sound env hLayout hSram hMatch (fun hAl =>
-              boot0Step_branch_ex (env := env) hMatch.1 hd (cond := !a.ult b)
+              boot0Step_branch_ex (env := env) hMatch.1 hd
                 (tgt := sym.pc + imm.toBitVec.setWidth 32)
                 ⟨by rw [hMatch.2.1 r1 a h1, hMatch.2.1 r2 b h2], rfl⟩ hAl) hStep
       | _ => cases hStep
@@ -1738,10 +1691,8 @@ private theorem nbStep_sound (env : MmioEnv 32) {sym sym' : NbSymState} {st : Mm
       · rename_i hTr; injection hStep with hEq; subst hEq
         obtain ⟨st', hS, hPc', hD', hR', _, hL', _⟩ :=
           boot0Step_csrrw_ex (env := env) hMatch.1 hd hTr
-        exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram,
-          ⟨hPc',
-            (by rw [hR']; exact NbRegs.set_agrees hMatch.2.1 rd _ none
-                  (fun _ h => by cases h)),
+        exact ⟨rfl, st', hS, hD'.symm ▸ hLayout, hD'.symm ▸ hSram, hD'.symm ▸ nonSramEq_refl _,
+          ⟨hPc', hR'.symm ▸ NbRegs.set_agrees hMatch.2.1 rd _ none (fun _ h => by cases h),
             hD'.symm ▸ hMatch.2.2⟩, boot0NoBioMmio_of_log_eq hL'⟩
       · cases hStep
     | SW _ _ | SB _ _ | LW _ _ | LBU _ _ =>
@@ -1750,49 +1701,47 @@ private theorem nbStep_sound (env : MmioEnv 32) {sym sym' : NbSymState} {st : Mm
 
 private theorem nbStepsFast_sound (env : MmioEnv 32) :
     ∀ (fuel n : Nat) {sym sym' : NbSymState} {st : MmioState 32},
-      InSramSpan sym.frameBase 1024 →
-      Bao1xMmioMemLayout st.mach.data.dmem →
-      SramMapped st.mach.data.dmem →
-      sym.matches st →
+      InSramSpan sym.frameBase 1024 → Bao1xMmioMemLayout st.mach.data.dmem →
+      SramMapped st.mach.data.dmem → sym.matches st →
       nbStepsFast fuel n sym = some sym' →
       sym'.frameBase = sym.frameBase ∧
-      ∃ st', Boot0Steps env n st st' ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧
-        SramMapped st'.mach.data.dmem ∧
-        sym'.matches st' ∧
-        Boot0NoBioMmio st st'
+      ∃ st', Boot0Steps env n st st' ∧ Bao1xMmioMemLayout st'.mach.data.dmem ∧
+        SramMapped st'.mach.data.dmem ∧ NonSramEq st.mach.data.dmem st'.mach.data.dmem ∧
+        sym'.matches st' ∧ Boot0NoBioMmio st st'
   | 0, n, sym, sym', st, _, hLayout, hSram, hMatch, hSteps => by
     unfold nbStepsFast at hSteps
     by_cases h0 : (n == 0) = true
     · have hn0 : n = 0 := beq_iff_eq.mp h0; subst hn0
       simp only [h0, ↓reduceIte, Option.some.injEq] at hSteps; subst hSteps
-      exact ⟨rfl, st, .refl (cfg := bao1xCfg) st, hLayout, hSram, hMatch, boot0NoBioMmio_refl st⟩
+      exact ⟨rfl, st, .refl (cfg := bao1xCfg) st, hLayout, hSram, nonSramEq_refl _, hMatch,
+        boot0NoBioMmio_refl st⟩
     · simp only [h0] at hSteps; cases hSteps
   | f + 1, n, sym, sym', st, hSpan, hLayout, hSram, hMatch, hSteps => by
     unfold nbStepsFast at hSteps
     by_cases h0 : (n == 0) = true
     · have hn0 : n = 0 := beq_iff_eq.mp h0; subst hn0
       simp only [h0, ↓reduceIte, Option.some.injEq] at hSteps; subst hSteps
-      exact ⟨rfl, st, .refl (cfg := bao1xCfg) st, hLayout, hSram, hMatch, boot0NoBioMmio_refl st⟩
+      exact ⟨rfl, st, .refl (cfg := bao1xCfg) st, hLayout, hSram, nonSramEq_refl _, hMatch,
+        boot0NoBioMmio_refl st⟩
     · simp only [h0] at hSteps
       by_cases h1 : (n == 1) = true
       · have hn1 : n = 1 := beq_iff_eq.mp h1; subst hn1
         simp only [h1, ↓reduceIte, nbStepStrict_eq] at hSteps
-        obtain ⟨hFb1, st1, hS1, hL1, hSr1, hM1, hNb1⟩ :=
+        obtain ⟨hFb1, st1, hS1, hL1, hSr1, hNs1, hM1, hNb1⟩ :=
           nbStep_sound env hSpan hLayout hSram hMatch hSteps
-        exact ⟨hFb1, st1, .step hS1 (.refl (cfg := bao1xCfg) st1), hL1, hSr1, hM1, hNb1⟩
+        exact ⟨hFb1, st1, .step hS1 (.refl (cfg := bao1xCfg) st1), hL1, hSr1, hNs1, hM1, hNb1⟩
       · simp only [h1] at hSteps
         cases hL : nbStepsFast f (n / 2) sym with
         | none => rw [hL] at hSteps; cases hSteps
         | some sym1 =>
           rw [hL] at hSteps
-          obtain ⟨hFb1, st1, hS1, hL1, hSr1, hM1, hNb1⟩ :=
+          obtain ⟨hFb1, st1, hS1, hL1, hSr1, hNs1, hM1, hNb1⟩ :=
             nbStepsFast_sound env f (n / 2) hSpan hLayout hSram hMatch hL
-          obtain ⟨hFb2, st2, hS2, hL2, hSr2, hM2, hNb2⟩ :=
+          obtain ⟨hFb2, st2, hS2, hL2, hSr2, hNs2, hM2, hNb2⟩ :=
             nbStepsFast_sound env f (n - n / 2) (hFb1.symm ▸ hSpan) hL1 hSr1 hM1 hSteps
           have hSum : n / 2 + (n - n / 2) = n := Nat.add_sub_of_le (Nat.div_le_self n 2)
-          exact ⟨hFb2.trans hFb1, st2, hSum ▸ boot0Steps_trans hS1 hS2, hL2, hSr2, hM2,
-            boot0NoBioMmio_trans_steps hS1 hS2 hNb1 hNb2⟩
+          exact ⟨hFb2.trans hFb1, st2, hSum ▸ boot0Steps_trans hS1 hS2, hL2, hSr2,
+            nonSramEq_trans hNs1 hNs2, hM2, boot0NoBioMmio_trans_steps hS1 hS2 hNb1 hNb2⟩
 
 -- `_start` SRAM zero loop (`0x6000_040c..0x6000_0416`, zero MMIO) and DUART `'Z'` loop
 -- (`0x6000_0436..0x6000_0448`, touches only `HW_DUART_BASE` & `HW_DUART_BASE + 8`)
@@ -1810,6 +1759,7 @@ private theorem nb_sram_zero_loop (env : MmioEnv 32) :
         st'.mach.pc = pc64 0x6000_0416#32 ∧
         Bao1xMmioMemLayout st'.mach.data.dmem ∧
         SramMapped st'.mach.data.dmem ∧
+        NonSramEq st.mach.data.dmem st'.mach.data.dmem ∧
         st'.mach.data.regs.get .a0 = 0x6120_0000#32 ∧
         st'.mmioLog = st.mmioLog := by
   intro k; induction k with
@@ -1846,6 +1796,8 @@ private theorem nb_sram_zero_loop (env : MmioEnv 32) :
       hD2.symm ▸ hD1.symm ▸ sram_storeInt_preserves_layout hLayout hSpan _
     have hSram2 : SramMapped st2.mach.data.dmem :=
       hD2.symm ▸ hD1.symm ▸ sram_storeInt_preserves_sramMapped hSram addr 4 (by decide) _
+    have hNs2 : NonSramEq st.mach.data.dmem st2.mach.data.dmem :=
+      hD2.symm ▸ hD1.symm ▸ nonSramEq_storeInt_sram hSpan _
     have hDec2 : boot0FetchDecode 0x6000_0412#32 =
         some (4, ⟨.BLTU .t0 .t2 (.int64 (-6))⟩) := by decide
     cases m with
@@ -1856,7 +1808,8 @@ private theorem nb_sram_zero_loop (env : MmioEnv 32) :
         boot0Step_branch_ex (env := env) (by rw [hPc2]; rfl) hDec2
           (cond := false) (tgt := 0x6000_040c#32) ⟨hCond.symm, by decide⟩ (fun h => by cases h)
       exact ⟨st3, .step hS0 (.step hS1 (.step hS2 (.refl _))), by rw [hPc3]; rfl,
-        hD3.symm ▸ hLayout2, hD3.symm ▸ hSram2, by rw [hR3]; exact hA0, (hL3.trans hL2).trans hL1⟩
+        hD3.symm ▸ hLayout2, hD3.symm ▸ hSram2, hD3.symm ▸ hNs2,
+        by rw [hR3]; exact hA0, (hL3.trans hL2).trans hL1⟩
     | succ m' =>
       have hCond : (st2.mach.data.regs.get .t0).ult (st2.mach.data.regs.get .t2) = true := by
         rw [hNextT0, hT2]; unfold BitVec.ult; rw [BitVec.toNat_ofNat]
@@ -1867,29 +1820,24 @@ private theorem nb_sram_zero_loop (env : MmioEnv 32) :
       obtain ⟨st3, hS2, hPc3, hD3, hR3, _, hL3, _⟩ :=
         boot0Step_branch_ex (env := env) (by rw [hPc2]; rfl) hDec2
           (cond := true) (tgt := 0x6000_040c#32) ⟨hCond.symm, by decide⟩ (fun _ => by decide)
-      obtain ⟨stEnd, hRest, hPcE, hLE, hSE, hA0E, hLogE⟩ :=
+      obtain ⟨stEnd, hRest, hPcE, hLE, hSE, hNsE, hA0E, hLogE⟩ :=
         ih st3 (by omega) (Nat.succ_pos m') (by rw [hPc3]; rfl) (hD3.symm ▸ hLayout2)
           (hD3.symm ▸ hSram2) (by rw [hR3]; exact hNextT0) (by rw [hR3]; exact hT2)
           (by rw [hR3]; exact hA0)
-      exact ⟨stEnd, .step hS0 (.step hS1 (.step hS2 hRest)), hPcE, hLE, hSE, hA0E,
-        hLogE.trans ((hL3.trans hL2).trans hL1)⟩
+      exact ⟨stEnd, .step hS0 (.step hS1 (.step hS2 hRest)), hPcE, hLE, hSE,
+        nonSramEq_trans (hD3.symm ▸ hNs2) hNsE, hA0E, hLogE.trans ((hL3.trans hL2).trans hL1)⟩
 
 private theorem nb_duart_poll_loop (env : MmioEnv 32) :
     ∀ (k : Nat) (st : MmioState 32),
       env.mmioRead (st.tick + 2 * k) (HW_DUART_BASE + 8#32) 32 = 0#32 →
-      st.mach.pc = pc64 0x6000_043a#32 →
-      Bao1xMmioMemLayout st.mach.data.dmem →
-      SramMapped st.mach.data.dmem →
-      st.mach.data.regs.get .t0 = HW_DUART_BASE →
-      ∃ n st', Boot0Steps env n st st' ∧
-        st'.mach.pc = pc64 0x6000_0442#32 ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧
-        SramMapped st'.mach.data.dmem ∧
+      st.mach.pc = pc64 0x6000_043a#32 → Bao1xMmioMemLayout st.mach.data.dmem →
+      SramMapped st.mach.data.dmem → st.mach.data.regs.get .t0 = HW_DUART_BASE →
+      ∃ n st', Boot0Steps env n st st' ∧ st'.mach.pc = pc64 0x6000_0442#32 ∧
+        st'.mach.data.dmem = st.mach.data.dmem ∧
         st'.mach.data.regs.get .t0 = HW_DUART_BASE ∧
         st'.mach.data.regs.get .t1 = st.mach.data.regs.get .t1 ∧
         st'.mach.data.regs.get .t2 = st.mach.data.regs.get .t2 ∧
-        st'.mach.data.regs.get .sp = st.mach.data.regs.get .sp ∧
-        Boot0NoBioMmio st st' := by
+        st'.mach.data.regs.get .sp = st.mach.data.regs.get .sp ∧ Boot0NoBioMmio st st' := by
   have hDec0 : boot0FetchDecode 0x6000_043a#32 =
       some (4, ⟨.LW .t3 { base := .t0, offset := .int64 8 }⟩) := by decide
   have hDec1 : boot0FetchDecode 0x6000_043e#32 = some (4, ⟨.BNE .x0 .t3 (.int64 (-4))⟩) := by decide
@@ -1899,12 +1847,12 @@ private theorem nb_duart_poll_loop (env : MmioEnv 32) :
       st.mach.pc = pc64 0x6000_043a#32 → Bao1xMmioMemLayout st.mach.data.dmem →
       SramMapped st.mach.data.dmem → st.mach.data.regs.get .t0 = HW_DUART_BASE →
       ∃ n st', Boot0Steps env n st st' ∧ st'.mach.pc = pc64 0x6000_0442#32 ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧ SramMapped st'.mach.data.dmem ∧
+        st'.mach.data.dmem = st.mach.data.dmem ∧
         st'.mach.data.regs.get .t0 = HW_DUART_BASE ∧
         st'.mach.data.regs.get .t1 = st.mach.data.regs.get .t1 ∧
         st'.mach.data.regs.get .t2 = st.mach.data.regs.get .t2 ∧
         st'.mach.data.regs.get .sp = st.mach.data.regs.get .sp ∧ Boot0NoBioMmio st st' := by
-    intro st h0 hPc hLayout hSram ht0
+    intro st h0 hPc hLayout _ ht0
     obtain ⟨st1, hS0, hPc1, hD1, hR1, _, hL1, _⟩ :=
       boot0Step_mmio_lw_ex (env := env) hLayout hPc hDec0 (addr := HW_DUART_BASE + 8#32)
         (by rw [ht0]; decide) (by decide) (Or.inl (by decide))
@@ -1914,8 +1862,7 @@ private theorem nb_duart_poll_loop (env : MmioEnv 32) :
       boot0Step_branch_ex (env := env) (by rw [hPc1]; rfl) hDec1 (cond := false)
         (tgt := 0x6000_043a#32) ⟨by rw [RegFile.get_x0, hRv0]; decide, by decide⟩
         (fun h => by cases h)
-    exact ⟨2, st2, .step hS0 (.step hS1 (.refl _)), by rw [hPc2]; rfl,
-      hD2.symm ▸ hD1.symm ▸ hLayout, hD2.symm ▸ hD1.symm ▸ hSram,
+    exact ⟨2, st2, .step hS0 (.step hS1 (.refl _)), by rw [hPc2]; rfl, hD2.trans hD1,
       by rw [hR2, hR1, regFile_get_set_ne _ .t3 .t0 (by decide)]; exact ht0,
       by rw [hR2, hR1, regFile_get_set_ne _ .t3 .t1 (by decide)],
       by rw [hR2, hR1, regFile_get_set_ne _ .t3 .t2 (by decide)],
@@ -1937,11 +1884,11 @@ private theorem nb_duart_poll_loop (env : MmioEnv 32) :
           (tgt := 0x6000_043a#32) ⟨hCond.symm, by decide⟩ (fun _ => by decide)
       have hk' : env.mmioRead (st2.tick + 2 * k') (HW_DUART_BASE + 8#32) 32 = 0#32 := by
         simpa [hT2, hT1, Nat.mul_succ, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hk
-      obtain ⟨n, st', hRest, hPc', hL', hS', ht0', ht1', ht2', hsp', hNb'⟩ :=
+      obtain ⟨n, st', hRest, hPc', hD', ht0', ht1', ht2', hsp', hNb'⟩ :=
         ih st2 hk' (by rw [hPc2]; rfl) (hD2.symm ▸ hD1.symm ▸ hLayout) (hD2.symm ▸ hD1.symm ▸ hSram)
           (by rw [hR2, hR1, regFile_get_set_ne _ .t3 .t0 (by decide)]; exact ht0)
       have hS02 : Boot0Steps env 2 st st2 := .step hS0 (.step hS1 (.refl _))
-      exact ⟨n + 2, st', .step hS0 (.step hS1 hRest), hPc', hL', hS', ht0',
+      exact ⟨n + 2, st', .step hS0 (.step hS1 hRest), hPc', hD'.trans (hD2.trans hD1), ht0',
         ht1'.trans (by rw [hR2, hR1, regFile_get_set_ne _ .t3 .t1 (by decide)]),
         ht2'.trans (by rw [hR2, hR1, regFile_get_set_ne _ .t3 .t2 (by decide)]),
         hsp'.trans (by rw [hR2, hR1, regFile_get_set_ne _ .t3 .sp (by decide)]),
@@ -1950,20 +1897,13 @@ private theorem nb_duart_poll_loop (env : MmioEnv 32) :
 
 private theorem nb_duart_z_loop (env : MmioEnv 32) (hLive : DuartReadyLiveness env) :
     ∀ (rem : Nat) (st : MmioState 32),
-      0 < rem → rem ≤ 4 →
-      st.mach.pc = pc64 0x6000_0436#32 →
-      Bao1xMmioMemLayout st.mach.data.dmem →
-      SramMapped st.mach.data.dmem →
-      st.mach.data.regs.get .t0 = HW_DUART_BASE →
-      st.mach.data.regs.get .t1 = 0x5a#32 →
-      st.mach.data.regs.get .t2 = BitVec.ofNat 32 rem →
-      st.mach.data.regs.get .sp = 0x611f_fffc#32 →
-      ∃ n st', Boot0Steps env n st st' ∧
-        st'.mach.pc = pc64 0x6000_0448#32 ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧
-        SramMapped st'.mach.data.dmem ∧
-        st'.mach.data.regs.get .sp = 0x611f_fffc#32 ∧
-        Boot0NoBioMmio st st' := by
+      0 < rem → rem ≤ 4 → st.mach.pc = pc64 0x6000_0436#32 →
+      Bao1xMmioMemLayout st.mach.data.dmem → SramMapped st.mach.data.dmem →
+      st.mach.data.regs.get .t0 = HW_DUART_BASE → st.mach.data.regs.get .t1 = 0x5a#32 →
+      st.mach.data.regs.get .t2 = BitVec.ofNat 32 rem → st.mach.data.regs.get .sp = 0x611f_fffc#32 →
+      ∃ n st', Boot0Steps env n st st' ∧ st'.mach.pc = pc64 0x6000_0448#32 ∧
+        st'.mach.data.dmem = st.mach.data.dmem ∧
+        st'.mach.data.regs.get .sp = 0x611f_fffc#32 ∧ Boot0NoBioMmio st st' := by
   have hDec0 : boot0FetchDecode 0x6000_0436#32 =
       some (4, ⟨.SW .t1 { base := .t0, offset := .int64 0 }⟩) := by decide
   have hDec2 : boot0FetchDecode 0x6000_0442#32 =
@@ -1979,7 +1919,7 @@ private theorem nb_duart_z_loop (env : MmioEnv 32) (hLive : DuartReadyLiveness e
       boot0Step_mmio_sw_ex (env := env) hLayout hPc hDec0 (addr := HW_DUART_BASE) (val := 0x5a#32)
         (by rw [ht0]; decide) ht1 (by decide) (Or.inl (by decide))
     obtain ⟨kPoll, hkPoll⟩ := hLive st1.tick
-    obtain ⟨nPoll, st2, hPoll, hPc2, hL2, hS2, ht0_2, ht1_2, ht2_2, hsp_2, hNbPoll⟩ :=
+    obtain ⟨nPoll, st2, hPoll, hPc2, hD2, ht0_2, ht1_2, ht2_2, hsp_2, hNbPoll⟩ :=
       nb_duart_poll_loop env kPoll st1 hkPoll (by rw [hPc1]; rfl) (hD1.symm ▸ hLayout)
         (hD1.symm ▸ hSram) (by rw [hR1]; exact ht0)
     obtain ⟨st3, hS2', hPc3, hD3, hR3, _, hL3, _⟩ :=
@@ -1992,6 +1932,7 @@ private theorem nb_duart_z_loop (env : MmioEnv 32) (hLive : DuartReadyLiveness e
       rw [hR3, regFile_get_set_ne _ .t2 .t1 (by decide), ht1_2, hR1]; exact ht1
     have hSp_3 : st3.mach.data.regs.get .sp = 0x611f_fffc#32 := by
       rw [hR3, regFile_get_set_ne _ .t2 .sp (by decide), hsp_2, hR1]; exact hsp
+    have hD30 : st3.mach.data.dmem = st.mach.data.dmem := hD3.trans (hD2.trans hD1)
     have hS01 : Boot0Steps env 1 st st1 := .step hS0 (.refl _)
     have hS02 : Boot0Steps env (1 + nPoll) st st2 := boot0Steps_trans hS01 hPoll
     have hNb02 : Boot0NoBioMmio st st2 :=
@@ -2007,8 +1948,8 @@ private theorem nb_duart_z_loop (env : MmioEnv 32) (hLive : DuartReadyLiveness e
         boot0Step_branch_ex (env := env) (by rw [hPc3]; rfl) hDec3 (cond := false)
           (tgt := 0x6000_0436#32) ⟨hCond.symm, by decide⟩ (fun h => by cases h)
       have hS34 : Boot0Steps env 1 st3 st4 := .step hS3 (.refl _)
-      exact ⟨_, st4, boot0Steps_trans hS03 hS34, by rw [hPc4]; rfl,
-        hD4.symm ▸ hD3.symm ▸ hL2, hD4.symm ▸ hD3.symm ▸ hS2, by rw [hR4]; exact hSp_3,
+      exact ⟨_, st4, boot0Steps_trans hS03 hS34, by rw [hPc4]; rfl, hD4.trans hD30,
+        by rw [hR4]; exact hSp_3,
         boot0NoBioMmio_trans_steps hS03 hS34 hNb03 (boot0NoBioMmio_of_log_eq hL4)⟩
     | succ r' =>
       have hCond : (0#32 != st3.mach.data.regs.get .t2) = true := by
@@ -2018,15 +1959,16 @@ private theorem nb_duart_z_loop (env : MmioEnv 32) (hLive : DuartReadyLiveness e
       obtain ⟨st4, hS3, hPc4, hD4, hR4, _, hL4, _⟩ :=
         boot0Step_branch_ex (env := env) (by rw [hPc3]; rfl) hDec3 (cond := true)
           (tgt := 0x6000_0436#32) ⟨hCond.symm, by decide⟩ (fun _ => by decide)
-      obtain ⟨nRest, stEnd, hRest, hPcE, hLE, hSE, hSpE, hNbRest⟩ :=
-        ih st4 (Nat.succ_pos r') (by omega) (by rw [hPc4]; rfl) (hD4.symm ▸ hD3.symm ▸ hL2)
-          (hD4.symm ▸ hD3.symm ▸ hS2) (by rw [hR4]; exact hT0_3) (by rw [hR4]; exact hT1_3)
+      have hD40 : st4.mach.data.dmem = st.mach.data.dmem := hD4.trans hD30
+      obtain ⟨nRest, stEnd, hRest, hPcE, hDE, hSpE, hNbRest⟩ :=
+        ih st4 (Nat.succ_pos r') (by omega) (by rw [hPc4]; rfl) (hD40.symm ▸ hLayout)
+          (hD40.symm ▸ hSram) (by rw [hR4]; exact hT0_3) (by rw [hR4]; exact hT1_3)
           (by rw [hR4]; exact hNextT2) (by rw [hR4]; exact hSp_3)
       have hS34 : Boot0Steps env 1 st3 st4 := .step hS3 (.refl _)
       have hS04 : Boot0Steps env _ st st4 := boot0Steps_trans hS03 hS34
       have hNb04 : Boot0NoBioMmio st st4 :=
         boot0NoBioMmio_trans_steps hS03 hS34 hNb03 (boot0NoBioMmio_of_log_eq hL4)
-      exact ⟨_, stEnd, boot0Steps_trans hS04 hRest, hPcE, hLE, hSE, hSpE,
+      exact ⟨_, stEnd, boot0Steps_trans hS04 hRest, hPcE, hDE.trans hD40, hSpE,
         boot0NoBioMmio_trans_steps hS04 hRest hNb04 hNbRest⟩
 
 -- Concrete `rfl` symbolic checks for each straight-line / `Coreuser::set` segment (`0x6000_0400`)
@@ -2098,17 +2040,12 @@ private theorem nb_coreUser_epilogue_exec :
   rfl
 
 private theorem nb_coreUser_nonBio (env : MmioEnv 32) (st0 : MmioState 32)
-    (hPc0 : st0.mach.pc = pc64 0x6000_2c08#32)
-    (hSp0 : st0.mach.data.regs.get .sp = 0x611f_f9cc#32)
-    (hLayout : Bao1xMmioMemLayout st0.mach.data.dmem)
-    (hSram : SramMapped st0.mach.data.dmem) :
-    ∃ stCu, Boot0Steps env 1314 st0 stCu ∧
-      stCu.mach.pc = pc64 0x6000_2c18#32 ∧
-      stCu.mach.data.regs.get .sp = 0x611f_f9cc#32 ∧
-      Bao1xMmioMemLayout stCu.mach.data.dmem ∧
-      SramMapped stCu.mach.data.dmem ∧
-      Boot0NoBioMmio st0 stCu ∧
-      CoreUserBoot0Init stCu.mmioLog := by
+    (hPc0 : st0.mach.pc = pc64 0x6000_2c08#32) (hSp0 : st0.mach.data.regs.get .sp = 0x611f_f9cc#32)
+    (hLayout : Bao1xMmioMemLayout st0.mach.data.dmem) (hSram : SramMapped st0.mach.data.dmem) :
+    ∃ stCu, Boot0Steps env 1314 st0 stCu ∧ stCu.mach.pc = pc64 0x6000_2c18#32 ∧
+      stCu.mach.data.regs.get .sp = 0x611f_f9cc#32 ∧ Bao1xMmioMemLayout stCu.mach.data.dmem ∧
+      SramMapped stCu.mach.data.dmem ∧ NonSramEq st0.mach.data.dmem stCu.mach.data.dmem ∧
+      Boot0NoBioMmio st0 stCu ∧ CoreUserBoot0Init stCu.mmioLog := by
   have hSpan : InSramSpan NB_COREUSER_BASE 1024 := by unfold InSramSpan NB_COREUSER_BASE; decide
   have hM0 : nbCoreUserStartSym.matches st0 :=
     ⟨hPc0, NbRegs.set_agrees_same .sp _ (NbRegs.empty_agrees _) hSp0, nbSram_agrees_empty _ _⟩
@@ -2120,7 +2057,7 @@ private theorem nb_coreUser_nonBio (env : MmioEnv 32) (st0 : MmioState 32)
         (0x6000_81da#32, some HW_COREUSER_BASE, some 0x611f_f67c#32,
          some (0x18 : UInt8), some (0x2c : UInt8), some (0x00 : UInt8), some (0x60 : UInt8)) := by
       have hc := nb_coreUser_body_exec; rw [hExec] at hc; exact Option.some.inj hc
-    obtain ⟨hFb1, st1, hSteps1, hL1, hSr1, hM1, hNb1⟩ :=
+    obtain ⟨hFb1, st1, hSteps1, hL1, hSr1, hNs1, hM1, hNb1⟩ :=
       nbStepsFast_sound env 12 1304 hSpan hLayout hSram hM0 hExec
     have hPc1 : st1.mach.pc = pc64 0x6000_81da#32 := by
       have hp : sym1.pc = 0x6000_81da#32 := congrArg Prod.fst hObs; rw [hM1.1, hp]
@@ -2181,7 +2118,7 @@ private theorem nb_coreUser_nonBio (env : MmioEnv 32) (st0 : MmioState 32)
     | some symEnd =>
       have hObsEp : (symEnd.pc, symEnd.regs.get .sp) = (0x6000_2c18#32, some 0x611f_f9cc#32) := by
         have hc := nb_coreUser_epilogue_exec; rw [hEp] at hc; exact Option.some.inj hc
-      obtain ⟨_, stEnd, hStepsEp, hLEnd, hSrEnd, hMEnd, hNbEp⟩ :=
+      obtain ⟨_, stEnd, hStepsEp, hLEnd, hSrEnd, hNsEp, hMEnd, hNbEp⟩ :=
         nbStepsFast_sound env 4 7 hSpan (hD41.symm ▸ hL1) (hD41.symm ▸ hSr1)
           ⟨by rw [hPc4]; rfl, NbRegs.set_agrees_same .sp _ (NbRegs.empty_agrees _) hSp4, hSramRa4⟩
           hEp
@@ -2195,24 +2132,24 @@ private theorem nb_coreUser_nonBio (env : MmioEnv 32) (st0 : MmioState 32)
       have hPcEnd : stEnd.mach.pc = pc64 0x6000_2c18#32 := by
         have hp : symEnd.pc = 0x6000_2c18#32 := congrArg Prod.fst hObsEp; rw [hMEnd.1, hp]
       exact ⟨stEnd, hStepsAll, hPcEnd,
-        hMEnd.2.1 .sp _ (congrArg Prod.snd hObsEp), hLEnd, hSrEnd, hNbAll, hDet ▸ hCuInit⟩
+        hMEnd.2.1 .sp _ (congrArg Prod.snd hObsEp), hLEnd, hSrEnd,
+        nonSramEq_trans (hD41.symm ▸ hNs1) hNsEp, hNbAll, hDet ▸ hCuInit⟩
 
 public section
 
-/-- **CONSTRUCTIVE ZERO-ASSUMPTION `0x6000_0000 → 0x6000_2c18` NON-BIO EXECUTION & `FiveCoreSteps`
-LIFT (`fiveCore_boot0_entry_to_coreUser_nonBio`, `<= std3`):**
+/-- **CONSTRUCTIVE ZERO-ASSUMPTION `0x6000_0000 → 0x6000_2c18` NON-BIO EXECUTION, NON-SRAM FRAMING,
+& `FiveCoreSteps` LIFT (`fiveCore_boot0_entry_to_coreUser_nonBio`, `<= std3`):**
 For EVERY `env` with `DuartReadyLiveness env`, EVERY initial state `st0` literally at power-on
 reset vector `st0.mach.pc = pc64 BOOT0_START` (`0x6000_0000`) with `Bao1xMmioMemLayout` and
 `SramMapped`, and EVERY `(bus0, bio0)` (even adversarially dirty!), proves **constructively with
 ZERO `EarlyInitGlueRun` or `Boot0NoBioMmio` hypothesis** that real machine-code execution of
-`v0.10.0` `bao1x-boot0.img` through:
-- reset trampolines (`0x6000_0000 → 0x6000_0300 → 0x6000_0400`),
-- `_start` (`1,572,864`-step 2 MiB SRAM zero + DUART init + `'Z'` print/poll + `mtvec`),
-- `rust_entry` 14-instruction prologue + `RRC = 0xFC00` security mode (`0x6000_2bc2 → 0x6000_2c08`),
-- ALL `1,314` instructions of `Coreuser::set` (`0x6000_2c08 → 0x6000_2c18`),
-emits ZERO BIO M0 MMIO events (`Boot0NoBioMmio st0 stCu`), establishes `RrcSecModeInit` &
-`CoreUserBoot0Init`, and lifts directly into ONE unbroken
-`FiveCoreSteps env (st0, bus0, bio0) (stCu, bus0, bio0)` leaving `(bus0, bio0)` untouched! -/
+`v0.10.0` `bao1x-boot0.img` through reset trampolines, `_start` (`1,572,864`-step 2 MiB SRAM zero +
+DUART + `mtvec`), `rust_entry` prologue + `RRC = 0xFC00`, and ALL `1,314` instructions of
+`Coreuser::set` (`0x6000_2c18`) emits ZERO BIO M0 MMIO events (`Boot0NoBioMmio st0 stCu`),
+preserves ALL non-SRAM memory verbatim (`NonSramEq st0.mach.data.dmem stCu.mach.data.dmem` — so
+`vexStage1Bytes`, `SignatureInFlash`, `FIVE_CORE_SEED_ADDR = 0x6002_0500`, and all `128` OWC slots
+survive `_start`'s 2 MiB SRAM zeroing!), establishes `RrcSecModeInit` & `CoreUserBoot0Init`, and
+lifts directly into ONE unbroken `FiveCoreSteps env (st0, bus0, bio0) (stCu, bus0, bio0)`! -/
 theorem fiveCore_boot0_entry_to_coreUser_nonBio
     (env : MmioEnv 32) (st0 : MmioState 32) (bus0 : AmbaBusState) (bio0 : BioSystem)
     (hDuart : DuartReadyLiveness env)
@@ -2227,32 +2164,29 @@ theorem fiveCore_boot0_entry_to_coreUser_nonBio
       stCu.mach.data.regs.get .sp = 0x611f_f9cc#32 ∧
       Bao1xMmioMemLayout stCu.mach.data.dmem ∧
       SramMapped stCu.mach.data.dmem ∧
+      NonSramEq st0.mach.data.dmem stCu.mach.data.dmem ∧
       RrcSecModeInit stCu.mmioLog ∧
       CoreUserBoot0Init stCu.mmioLog := by
   have hSpanP : InSramSpan NB_PROLOGUE_BASE 1024 := by unfold InSramSpan NB_PROLOGUE_BASE; decide
-  -- 1. Entry trampolines `0x6000_0000 -> 0x6000_0400` (2 steps, zero MMIO)
   obtain ⟨stStart, hSteps2, hPcStart, hDStart, hLogStart⟩ :=
     (bao1xBoot0_entry_trampolines env st0 hPc0 hLayout0 hSram0 hDuart).1
   have hNbStart : Boot0NoBioMmio st0 stStart := boot0NoBioMmio_of_log_eq hLogStart
-  -- 2. `_start` pre-loop `0x6000_0400 -> 0x6000_040c` (4 steps)
   cases hPreE : nbStepsFast 3 4 nbStartPreSym with
   | none => have hc := nb_start_pre_exec; rw [hPreE] at hc; cases hc
   | some symPre =>
     have hObsPre : (symPre.pc, symPre.regs.get .t0, symPre.regs.get .t2, symPre.regs.get .a0) =
         (0x6000_040c#32, some 0x6100_0000#32, some 0x6120_0000#32, some 0x6120_0000#32) := by
       have hc := nb_start_pre_exec; rw [hPreE] at hc; exact Option.some.inj hc
-    obtain ⟨_, stPre, hStepsPre, hLPre, hSPre, hMPre, hNbPre⟩ :=
+    obtain ⟨_, stPre, hStepsPre, hLPre, hSPre, hNsPre, hMPre, hNbPre⟩ :=
       nbStepsFast_sound env 3 4 hSpanP (hDStart.symm ▸ hLayout0) (hDStart.symm ▸ hSram0)
         ⟨hPcStart, NbRegs.empty_agrees _, nbSram_agrees_empty _ _⟩ hPreE
-    -- 3. 2 MiB SRAM zero loop `0x6000_040c -> 0x6000_0416` (`3 * 0x80000` steps, zero MMIO)
-    obtain ⟨stZero, hStepsZero, hPcZero, hLZero, hSZero, hA0Zero, hLogZero⟩ :=
+    obtain ⟨stZero, hStepsZero, hPcZero, hLZero, hSZero, hNsZero, hA0Zero, hLogZero⟩ :=
       nb_sram_zero_loop env 0x80000 stPre (Nat.le_refl _) (by decide)
         (by have hp : symPre.pc = 0x6000_040c#32 := congrArg Prod.fst hObsPre; rw [hMPre.1, hp])
         hLPre hSPre
         (hMPre.2.1 .t0 _ (congrArg (fun x => x.2.1) hObsPre))
         (hMPre.2.1 .t2 _ (congrArg (fun x => x.2.2.1) hObsPre))
         (hMPre.2.1 .a0 _ (congrArg (fun x => x.2.2.2) hObsPre))
-    -- 4. `sp` & DUART init `0x6000_0416 -> 0x6000_0436` (10 steps)
     cases hDuE : nbStepsFast 5 10 nbStartDuartSym with
     | none => have hc := nb_start_duart_exec; rw [hDuE] at hc; cases hc
     | some symDu =>
@@ -2260,12 +2194,11 @@ theorem fiveCore_boot0_entry_to_coreUser_nonBio
           symDu.regs.get .sp) =
           (0x6000_0436#32, some HW_DUART_BASE, some 0x5a#32, some 4#32, some 0x611f_fffc#32) := by
         have hc := nb_start_duart_exec; rw [hDuE] at hc; exact Option.some.inj hc
-      obtain ⟨_, stDu, hStepsDu, hLDu, hSDu, hMDu, hNbDu⟩ :=
+      obtain ⟨_, stDu, hStepsDu, hLDu, hSDu, hNsDu, hMDu, hNbDu⟩ :=
         nbStepsFast_sound env 5 10 hSpanP hLZero hSZero
           ⟨hPcZero, NbRegs.set_agrees_same .a0 _ (NbRegs.empty_agrees _) hA0Zero,
             nbSram_agrees_empty _ _⟩ hDuE
-      -- 5. DUART `'Z'` print/poll loop `0x6000_0436 -> 0x6000_0448` (4 iterations)
-      obtain ⟨nZ, stZ, hStepsZ, hPcZ, hLZ, hSZ, hSpZ, hNbZ⟩ :=
+      obtain ⟨nZ, stZ, hStepsZ, hPcZ, hDZ, hSpZ, hNbZ⟩ :=
         nb_duart_z_loop env hDuart 4 stDu (by decide) (Nat.le_refl _)
           (by have hp : symDu.pc = 0x6000_0436#32 := congrArg Prod.fst hObsDu; rw [hMDu.1, hp])
           hLDu hSDu
@@ -2273,28 +2206,26 @@ theorem fiveCore_boot0_entry_to_coreUser_nonBio
           (hMDu.2.1 .t1 _ (congrArg (fun x => x.2.2.1) hObsDu))
           (hMDu.2.1 .t2 _ (congrArg (fun x => x.2.2.2.1) hObsDu))
           (hMDu.2.1 .sp _ (congrArg (fun x => x.2.2.2.2) hObsDu))
-      -- 6. Install `mtvec = PC_ABORT` & jump to `PC_RUST_ENTRY` (4 steps)
       cases hEndE : nbStepsFast 3 4 nbStartEndSym with
       | none => have hc := nb_start_end_exec; rw [hEndE] at hc; cases hc
       | some symEnd =>
         have hObsEnd : (symEnd.pc, symEnd.regs.get .sp) = (PC_RUST_ENTRY, some 0x611f_fffc#32) := by
           have hc := nb_start_end_exec; rw [hEndE] at hc; exact Option.some.inj hc
-        obtain ⟨_, stRust, hStepsEnd, hLRust, hSRust, hMRust, hNbEnd⟩ :=
-          nbStepsFast_sound env 3 4 hSpanP hLZ hSZ
+        obtain ⟨_, stRust, hStepsEnd, hLRust, hSRust, hNsEnd, hMRust, hNbEnd⟩ :=
+          nbStepsFast_sound env 3 4 hSpanP (hDZ.symm ▸ hLDu) (hDZ.symm ▸ hSDu)
             ⟨hPcZ, NbRegs.set_agrees_same .sp _ (NbRegs.empty_agrees _) hSpZ,
               nbSram_agrees_empty _ _⟩ hEndE
         have hPcRust : stRust.mach.pc = pc64 PC_RUST_ENTRY := by
           have hp : symEnd.pc = PC_RUST_ENTRY := congrArg Prod.fst hObsEnd; rw [hMRust.1, hp]
         have hSpRust : stRust.mach.data.regs.get .sp = 0x611f_fffc#32 :=
           hMRust.2.1 .sp _ (congrArg Prod.snd hObsEnd)
-        -- 7. `rust_entry` 14-instruction prologue + 4-instruction RRC init (18 steps)
         cases hRrcE : nbStepsFast 6 18 nbPrologueRrcSym with
         | none => have hc := nb_prologue_rrc_exec; rw [hRrcE] at hc; cases hc
         | some symRrc =>
           have hObsRrc : (symRrc.pc, symRrc.regs.get .sp) =
               (0x6000_2c08#32, some 0x611f_f9cc#32) := by
             have hc := nb_prologue_rrc_exec; rw [hRrcE] at hc; exact Option.some.inj hc
-          obtain ⟨_, stRrc, hStepsRrc, hLRrc, hSRrc, hMRrc, hNbRrc⟩ :=
+          obtain ⟨_, stRrc, hStepsRrc, hLRrc, hSRrc, hNsRrc, hMRrc, hNbRrc⟩ :=
             nbStepsFast_sound env 6 18 hSpanP hLRust hSRust
               ⟨hPcRust, NbRegs.set_agrees_same .sp _ (NbRegs.empty_agrees _) hSpRust,
                 nbSram_agrees_empty _ _⟩ hRrcE
@@ -2304,10 +2235,9 @@ theorem fiveCore_boot0_entry_to_coreUser_nonBio
           have hRrcAt : RrcSecModeInit stRrc.mmioLog := hRrcDet ▸ hRrcInit
           have hPcRrc : stRrc.mach.pc = pc64 0x6000_2c08#32 := by
             have hp : symRrc.pc = 0x6000_2c08#32 := congrArg Prod.fst hObsRrc; rw [hMRrc.1, hp]
-          obtain ⟨stCu, hStepsCu, hPcCu, hSpCu, hLCu, hSCu, hNbCu, hCuInit⟩ :=
+          obtain ⟨stCu, hStepsCu, hPcCu, hSpCu, hLCu, hSCu, hNsCu, hNbCu, hCuInit⟩ :=
             nb_coreUser_nonBio env stRrc hPcRrc
               (hMRrc.2.1 .sp _ (congrArg Prod.snd hObsRrc)) hLRrc hSRrc
-          -- Chain all 8 segments into ONE `Boot0Steps` + ONE `Boot0NoBioMmio` + ONE `FiveCoreSteps`
           have h0_Zero := boot0Steps_trans (boot0Steps_trans hSteps2 hStepsPre) hStepsZero
           have hNb0_Zero := boot0NoBioMmio_trans_steps (boot0Steps_trans hSteps2 hStepsPre)
             hStepsZero (boot0NoBioMmio_trans_steps hSteps2 hStepsPre hNbStart hNbPre)
@@ -2320,8 +2250,13 @@ theorem fiveCore_boot0_entry_to_coreUser_nonBio
             (boot0NoBioMmio_trans_steps h0_Z hStepsEnd hNb0_Z hNbEnd) hNbRrc
           have h0_Cu := boot0Steps_trans h0_Rrc hStepsCu
           have hNb0_Cu := boot0NoBioMmio_trans_steps h0_Rrc hStepsCu hNb0_Rrc hNbCu
+          have hNsAll : NonSramEq st0.mach.data.dmem stCu.mach.data.dmem :=
+            nonSramEq_trans (hDStart.symm ▸ nonSramEq_refl _)
+              (nonSramEq_trans hNsPre (nonSramEq_trans hNsZero
+                (nonSramEq_trans hNsDu (nonSramEq_trans (hDZ.symm ▸ nonSramEq_refl _)
+                  (nonSramEq_trans hNsEnd (nonSramEq_trans hNsRrc hNsCu))))))
           exact ⟨_, stCu, h0_Cu, hNb0_Cu, fiveCoreSteps_of_boot0Steps_nonBio h0_Cu hNb0_Cu,
-            hPcCu, hSpCu, hLCu, hSCu,
+            hPcCu, hSpCu, hLCu, hSCu, hNsAll,
             hasMmioEvent_of_extends (MmioByteSteps.log_extends hStepsCu) hRrcAt, hCuInit⟩
 
 /-- `fiveCoreConcreteEnv` satisfies `DuartReadyLiveness` immediately at `k = 0`. -/
@@ -2331,25 +2266,25 @@ theorem fiveCoreConcreteEnv_duartLive : DuartReadyLiveness fiveCoreConcreteEnv :
 /-- **ZERO-HYPOTHESIS CONSTRUCTIVE NON-VACUITY WITNESS FROM `pc = 0x6000_0000`
 (`fiveCore_from_boot0_entry_nonvacuous`, `<= std3`):**
 Jointly exhibits with ZERO uninstantiated hypotheses:
-1. **Live `boot0` Reset Entry (`pc = 0x6000_0000 → 0x6000_2c18`) Lifted Into `FiveCoreSteps`:**
+1. **Live `boot0` Reset Entry (`0x6000_0000 → 0x6000_2c18`) + Non-SRAM Survival + All `8`
+   `validate_image`/`rust_entry` Machine-Code Gates + Full 5-Core Pipeline (`10#32 → 435#32`)
+   Executed Directly on Post-`_start` Memory `stCu.mach.data.dmem`:**
    Starting literally at `stEntry := fiveCoreConcreteEntryState 10#32` (`pc = 0x6000_0000`) with
-   adversarially dirty `fiveCoreAdvBusInit` (`imemLatch = 0xCAFE_BABE`, `pclkSnap = 0xFFFF_FFFF`)
-   and `fiveCoreAdvBioInit` (`0xDEAD_BEEF` IMEMs), executes `> 1.57M` real instructions of
-   `v0.10.0` `bao1x-boot0.img` (`_start` + 2 MiB SRAM zero + DUART + `rust_entry` prologue +
-   `RRC = 0xFC00` + ALL `1,314` steps of `Coreuser::set`), proving `Boot0NoBioMmio`,
-   `RrcSecModeInit`, `CoreUserBoot0Init`, and ONE unbroken `FiveCoreSteps` leaving the dirty
-   `(bus, bio)` undisturbed,
-2. **All `15` `boot0` Peripherals Strictly Disjoint From `IsBioM0Addr`**
+   adversarially dirty `fiveCoreAdvBusInit` & `fiveCoreAdvBioInit`, executes `> 1.57M` instructions
+   of `v0.10.0` `bao1x-boot0.img` (`_start` + 2 MiB SRAM zero + DUART + RRC + `Coreuser::set`),
+   proves `Boot0NoBioMmio` and `NonSramEq` (so `FiveCoreMemLayout`, `FIVE_CORE_SEED_ADDR = 10#32`,
+   `MemHasSigHeader ... vexStage1SigHeader`, and all `128` zero OWC slots survive `_start`!),
+   AND THEN directly on `stCu.mach.data.dmem` executes ALL `8` real `v0.10.0` `validate_image` &
+   `rust_entry` machine-code gates (`sigMagic`, `version`, `funcCode_loop`, 138-step
+   `revocation_check_exact`, `aadLenMax`, `jumpTable_safe`, `bootOrder_select`,
+   `skipDisable_and_jumpTo`) chained through `0x6002_0000: jal x0, +0x300` → 47-instr Stage-1 →
+   all 4 BIO cores → `VEX_DONE_PC` (`a0 = SRAM[0x6101_0004] = 435#32`, universal safety)!
+2. **All `18` `boot0` Peripherals Strictly Disjoint From `IsBioM0Addr`**
    (`boot0Peripherals_disjoint_bioM0`),
-3. **Concrete Adversarial `jump_to → Vex Stage-1 → AmbaBus → 4 BIO Cores → Readback`
-   (`10#32 → 435#32`) + `Boot0V0100Sha512Certified` + 4-Core Necessity
-   (`fiveCore_boot0_handoff_witness_10`),**
-4. **`23,397`-FF Dual-Silicon Reflexive Witness (`fiveCore_dual_silicon_self_nonvacuous`):**
-   live `11,548`-FF VexRiscv POR reset → `0x6000_0000` + `11,849`-FF BIO `100`-cycle load +
-   cycle-`105` APB readback + all `4` real `1,202`-FF `qPicoRv32` hardware cores computing `435#32`!
--/
+3. **Official `v0.10.0` `Boot0V0100Sha512Certified` + All-4-BIO-Cores Necessity**, AND
+4. **`23,397`-FF Dual-Silicon Reflexive Witness (`fiveCore_dual_silicon_self_nonvacuous`)**! -/
 theorem fiveCore_from_boot0_entry_nonvacuous :
-    -- 1. Concrete `0x6000_0000 -> 0x6000_2c18` (`_start`, RRC, `Coreuser::set`) non-BIO trace
+    -- 1. Live `0x6000_0000 -> 0x6000_2c18` + RRAM survival + ALL 8 gates + 5-core on `stCu.dmem`!
     (let stEntry := fiveCoreConcreteEntryState 10#32
      stEntry.mach.pc = pc64 BOOT0_START ∧
      ∃ nCu stCu,
@@ -2359,31 +2294,73 @@ theorem fiveCore_from_boot0_entry_nonvacuous :
          (stEntry, fiveCoreAdvBusInit, fiveCoreAdvBioInit)
          (stCu, fiveCoreAdvBusInit, fiveCoreAdvBioInit) ∧
        stCu.mach.pc = pc64 0x6000_2c18#32 ∧
+       NonSramEq stEntry.mach.data.dmem stCu.mach.data.dmem ∧
        RrcSecModeInit stCu.mmioLog ∧
-       CoreUserBoot0Init stCu.mmioLog) ∧
-    -- 2. All 15 `boot0` M0/M1 peripherals disjoint from `IsBioM0Addr`
-    (boot0PeripheralBases.length = 15 ∧
+       CoreUserBoot0Init stCu.mmioLog ∧
+       FiveCoreMemLayout stCu.mach.data.dmem 10#32 ∧
+       memLoadU32 stCu.mach.data.dmem FIVE_CORE_SEED_ADDR 10#32 ∧
+       MemHasSigHeader stCu.mach.data.dmem BOOT1_START vexStage1SigHeader ∧
+       (∀ k : Fin 4, ImageAcceptedUnderKey acceptAllSigOracle stCu.mach.data.dmem
+          BOOT1_START vexStage1SigHeader k) ∧
+       let dCu := stCu.mach.data.dmem
+       let mkSt := fun (pc : BitVec 32) (regs : RegFile 32) (dm : Mem 32) =>
+         ({ mach := ⟨{ regs := regs, dmem := dm, csrs := ({} : CsrFile 32) }, pc64 pc⟩
+          , mmioLog := [], tick := 0 } : MmioState 32)
+       (∃ s, Boot0Steps fiveCoreConcreteEnv 10
+          (mkSt 0x6000_a692#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dCu) s ∧
+          pc32 s = 0x6000_a6ae#32) ∧
+       (∃ s, Boot0Steps fiveCoreConcreteEnv 3
+          (mkSt 0x6000_a6d0#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dCu) s ∧
+          pc32 s = 0x6000_a6da#32) ∧
+       (∃ n s, Boot0Steps fiveCoreConcreteEnv n
+          (mkSt 0x6000_a838#32 (((({} : RegFile 32).set .t0 secCfgBoot0ToBoot1.fcPtr).set
+            .a1 vexStage1SigHeader.functionCode).set .a4 8#32) dCu) s ∧
+          pc32 s = 0x6000_a846#32) ∧
+       (let spRev : BitVec 32 := 0x6110_0000#32
+        ∃ s, Boot0Steps fiveCoreConcreteEnv 138
+          (mkSt 0x6000_aa94#32 (((({} : RegFile 32).set .sp spRev).set
+            .s6 (BitVec.ofNat 32 OWC_BOOT0_REV_BASE)).set .s10 ONEWAY_START)
+            (Mem.storeInt dCu (spRev + 400#32) 4 0)) s ∧
+          s.mach.pc = pc64 0x6000_ab96#32 ∧
+          s.mach.data.regs.get .a0 = 0#32 ∧ s.mach.data.regs.get .s0 = 0#32) ∧
+       (∃ s, Boot0Steps fiveCoreConcreteEnv 2
+          (mkSt 0x6000_b4ce#32 (({} : RegFile 32).set .a2 vexStage1SigHeader.aadLen) dCu) s ∧
+          pc32 s = 0x6000_b4d6#32) ∧
+       (∃ sJt kArb sArb,
+          Boot0Steps fiveCoreConcreteEnv 14
+            (mkSt 0x6000_b82c#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dCu) sJt ∧
+          Boot0Steps fiveCoreConcreteEnv kArb sJt sArb ∧
+          pc32 sArb = 0x6000_b8c2#32 ∧ sArb.mach.data.regs.get .s0 = owcAddr OWC_BOOT1_ARB) ∧
+       (∃ s, Boot0Steps fiveCoreConcreteEnv 9
+          (mkSt 0x6000_592a#32 (({} : RegFile 32).set .s7 ONEWAY2_START) dCu) s ∧
+          pc32 s = 0x6000_5aa6#32) ∧
+       (let spSkip : BitVec 32 := 0x6110_0000#32
+        let tag0 := (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag
+        let stSkip := mkSt 0x6000_6a44#32
+          (((({} : RegFile 32).set .sp spSkip).set .s3 (BOOT1_START ^^^ tag0)).set .s4 tag0)
+          (Mem.storeInt dCu (spSkip + 24#32) 4 0)
+        ∃ stBoot1,
+          Boot0Steps fiveCoreConcreteEnv 10 stSkip stBoot1 ∧
+          stBoot1.mach.pc = pc64 BOOT1_START ∧ JumpedToBoot1 stBoot1 BOOT1_START ∧
+          (∃ fcDone : FiveCoreState,
+            FiveCoreSteps fiveCoreConcreteEnv
+              (stSkip, fiveCoreAdvBusInit, fiveCoreAdvBioInit) fcDone ∧
+            fcDone.1.mach.pc = pc64 VEX_DONE_PC ∧
+            fcDone.1.mach.data.regs.get .a0 = 435#32 ∧
+            memLoadU32 fcDone.1.mach.data.dmem FIVE_CORE_RESULT_ADDR 435#32) ∧
+          (∀ fc : FiveCoreState,
+            FiveCoreSteps fiveCoreConcreteEnv
+              (stBoot1, fiveCoreAdvBusInit, fiveCoreAdvBioInit) fc →
+            fc.1.mach.pc = pc64 VEX_DONE_PC →
+            fc.1.mach.data.regs.get .a0 = 435#32 ∧
+            memLoadU32 fc.1.mach.data.dmem FIVE_CORE_RESULT_ADDR 435#32))) ∧
+    -- 2. All 18 `boot0` M0/M1 peripherals disjoint from `IsBioM0Addr`
+    (boot0PeripheralBases.length = 18 ∧
      ∀ base ∈ boot0PeripheralBases,
        ∀ off : BitVec 32, off.toNat < 0x1000 → ¬ IsBioM0Addr (base + off)) ∧
-    -- 3. `v0.10.0` SHA-512 + concrete adversarial `jump_to -> 5-Core` (`10 -> 435`) + 4-core need
-    (let stJump := fiveCoreConcreteJumpState 10#32
-     Boot0V0100Sha512Certified ∧
-     (∃ stBoot1 : MmioState 32,
-       Boot0Steps boot0ConcreteEnv 8 stJump stBoot1 ∧
-       stBoot1.mach.pc = pc64 BOOT1_START ∧
-       JumpedToBoot1 stBoot1 BOOT1_START ∧
-       (∃ fcDone : FiveCoreState,
-         FiveCoreSteps boot0ConcreteEnv
-           (stJump, fiveCoreAdvBusInit, fiveCoreAdvBioInit) fcDone ∧
-         fcDone.1.mach.pc = pc64 VEX_DONE_PC ∧
-         fcDone.1.mach.data.regs.get .a0 = 435#32 ∧
-         memLoadU32 fcDone.1.mach.data.dmem FIVE_CORE_RESULT_ADDR 435#32) ∧
-       (∀ fc : FiveCoreState,
-         FiveCoreSteps boot0ConcreteEnv (stBoot1, fiveCoreAdvBusInit, fiveCoreAdvBioInit) fc →
-         fc.1.mach.pc = pc64 VEX_DONE_PC →
-         fc.1.mach.data.regs.get .a0 = 435#32 ∧
-         memLoadU32 fc.1.mach.data.dmem FIVE_CORE_RESULT_ADDR 435#32)) ∧
-     (∀ (j : CoreId) (evts : List BioEvent),
+    -- 3. `v0.10.0` SHA-512 + 4-core necessity
+    (Boot0V0100Sha512Certified ∧
+     ∀ (j : CoreId) (evts : List BioEvent),
        (∀ ev ∈ evts, IsEnvBioEvent fiveCoreAdvBusInit ev) →
        let sysDis : BioSystem :=
          { BioSystem.init with
@@ -2392,7 +2369,7 @@ theorem fiveCore_from_boot0_entry_nonvacuous :
              imems := loadAllBioProgsImems fiveCoreAdvInitRams
              fifos := (Vec4.replicate {}).set 0 { entries := [10#32], lastRead := 0#32 } } }
        (runTrace sysDis evts).shared.eventBits.getLsbD 0 = false ∧
-       (runTrace sysDis evts).shared.gpio.out.getLsbD 0 = false)) ∧
+       (runTrace sysDis evts).shared.gpio.out.getLsbD 0 = false) ∧
     -- 4. `23,397`-FF dual-silicon witness (Vex POR `0x6000_0000` + BIO load + 4× `qPicoRv32`)
     (let aDefVex := Baochip1xState.pack Baochip1xState.default
      let stVex1 := Baochip1xState.unpack (fiveCoreVexSelfStep aDefVex fiveCoreVexPorResetWrapIn).1
@@ -2430,24 +2407,40 @@ theorem fiveCore_from_boot0_entry_nonvacuous :
         shFinal.eventBits.getLsbD 1 = true ∧ shFinal.eventBits.getLsbD 0 = true ∧
         shFinal.gpio.out.getLsbD 0 = true ∧ (shFinal.fifos.get 0).pop.1 = 435#32)) := by
   have hLay := fiveCoreConcreteDmem_layout 10#32
-  obtain ⟨nCu, stCu, hCuB0, hCuNb, hCuFc, hCuPc, _, _, _, hCuRrc, hCuInit⟩ :=
+  obtain ⟨nCu, stCu, hCuB0, hCuNb, hCuFc, hCuPc, _, hCuLay, hCuSram, hCuNs, hCuRrc, hCuInit⟩ :=
     fiveCore_boot0_entry_to_coreUser_nonBio fiveCoreConcreteEnv
       (fiveCoreConcreteEntryState 10#32) fiveCoreAdvBusInit fiveCoreAdvBioInit
       fiveCoreConcreteEnv_duartLive rfl hLay.1 hLay.2.1
+  obtain ⟨hFcCu, hSeedCu, hHdrCu, hOwcPres⟩ :=
+    nonSramEq_preserves_fiveCore_and_owc hCuNs hCuLay hCuSram hLay.2.2.1
+  have hOwcCu : ∀ idx < 128, memLoadU32 stCu.mach.data.dmem (owcAddr idx) 0#32 :=
+    fun idx hidx => hOwcPres idx hidx 0#32 (fiveCoreConcreteDmem_owc_zero 10#32 idx hidx)
+  have hGates := fiveCore_boot0_header_and_gates_sound fiveCoreConcreteEnv 10#32
+    stCu.mach.data.dmem fiveCoreAdvInitRams 0xCAFE_BABE#32 fiveCoreAdvPclkSnap
+    hCuLay hCuSram hFcCu hOwcCu
+  rw [fiveCoreSpec_10] at hGates
   have hDisj := boot0Peripherals_disjoint_bioM0
   have hW10 := fiveCore_boot0_handoff_witness_10_core
   have hDual := fiveCore_dual_silicon_self_nonvacuous
-  refine ⟨⟨rfl, nCu, stCu, hCuB0, hCuNb, hCuFc, hCuPc, hCuRrc, hCuInit⟩,
+  rcases hGates with
+    ⟨⟨_, _, hAccCu⟩, hMag, hVer, hFcG, hRev, hAad, ⟨sJt, kArb, sArb, h1, h2, h3, h4, _, _⟩,
+      hOrd, ⟨stB1, hSk10, _, hPcB1, hJmpB1, hDoneEx, hSafeB1⟩⟩
+  exact ⟨⟨rfl, nCu, stCu, hCuB0, hCuNb, hCuFc, hCuPc, hCuNs, hCuRrc, hCuInit,
+      hFcCu, hSeedCu, hHdrCu, hAccCu, hMag, hVer, hFcG, hRev, hAad,
+      ⟨sJt, kArb, sArb, h1, h2, h3, h4⟩, hOrd, ⟨stB1, hSk10, hPcB1, hJmpB1, hDoneEx, hSafeB1⟩⟩,
     ⟨hDisj.1, fun base hMem => (hDisj.2.1 base hMem).2⟩,
-    ⟨boot0V0100Sha512_cert, ?_, hW10.2.2.2⟩,
+    ⟨boot0V0100Sha512_cert, hW10.2.2.2⟩,
     ⟨hDual.1, hDual.2.2.2.2.2.2.1.1, hDual.2.2.2.2.1, hDual.2.2.2.2.2.1, hDual.2.2.2.2.2.2.2⟩⟩
-  rcases hW10.2.2.1 with
-    ⟨stBoot1, hB0, _, hPcB1, hJmp, ⟨fcDone, hFcAll, hDonePc, hA0, hRes, _⟩, hSafe⟩
-  exact ⟨stBoot1, hB0, hPcB1, hJmp, ⟨fcDone, hFcAll, hDonePc, hA0, hRes⟩, hSafe⟩
 
 end -- public section
 
 /-! ## 5. Tier-0 Axiom Hygiene Guards (`<= std3`) -/
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.nonSramEq_preserves_fiveCore_and_owc'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms nonSramEq_preserves_fiveCore_and_owc
 
 /-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreSteps_of_boot0Steps_nonBio'
