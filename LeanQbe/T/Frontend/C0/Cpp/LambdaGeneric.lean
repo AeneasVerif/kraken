@@ -605,6 +605,9 @@ public partial def inferPreType (env : LambdaEnv) (e : CppExpr) : Except String 
   | .var nm =>
     if let some loc := env.lookupLocal nm then
       return loc.ty
+    if let some (ctxNm, ctxTy) := env.sym.contextParam then
+      if nm == ctxNm then
+        return ctxTy
     if let some (cls, isC) := env.enclosingClass? then
       if !(env.inStaticMethod && env.enclosingClass? == env.origEnclosingClass?) then
         if let some fty := lookupPreField? env cls nm then
@@ -1453,7 +1456,10 @@ public def emitScalarSlotPromotion (nm : String) (valTy : QualType) (initExpr? :
 public def promoteByRefParams (env : LambdaEnv) (retTy : QualType) (params : List ParamDecl)
     (body : List CppStmt) :
     LambdaM (List ParamDecl × List CppStmt × List PreLocal × Std.HashMap String String) := do
-  let bodyCaps := scanByRefCapturedLocals body
+  let bodyCaps0 := scanByRefCapturedLocals body
+  let bodyCaps := match env.sym.contextParam with
+    | some (ctxNm, _) => bodyCaps0.erase ctxNm
+    | none => bodyCaps0
   let mut params' : List ParamDecl := []
   let mut prependStmts : List CppStmt := []
   let mut locs : List PreLocal := []

@@ -1191,7 +1191,11 @@ mutual
       pure (.incDec lv' isInc, ctx)
     | .exprStmt e =>
       let te ← checkExpr hooks ctx e
-      match te.expr with
+      let rec stripVoidCast : CppExpr → CppExpr
+        | .cast ty sub => if ty.ty == .void then stripVoidCast sub else .cast ty sub
+        | .staticCast ty sub => if ty.ty == .void then stripVoidCast sub else .staticCast ty sub
+        | other => other
+      match stripVoidCast te.expr with
       | .call fn isG args => pure (.callStmt [] fn isG args, ctx)
       | other => pure (.exprStmt other, ctx)
     | .callStmt tgts fnPath isG args =>
@@ -1340,6 +1344,11 @@ mutual
       throw "'if constexpr' requires Cxx17Sugar pruning before Pass 3"
 end
 
+/-- True iff `fd` has C linkage (`extern "C"` directly, via `externCNames`, or in `fnByMangled`). -/
+public def isExternCFn (sym : SymbolTable) (fd : FnDecl) : Bool :=
+  fd.isExternC || sym.externCNames.contains fd.name ||
+    (sym.fnByMangled.get? fd.name).any (·.isExternC)
+
 /-- Pass 3 entry point: type-check and resolve all function bodies in `unit` bottom-up. -/
 public def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit : CppUnit)
     (promoteScalarAddr : Bool := true) : Except String CppUnit := do
@@ -1361,6 +1370,12 @@ public def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable
         let sc := prepScopeForFn sym fd.name
         let curNs := sc.curNs
         let curUsings := sc.curUsings
+        let allowCtx := !isExternCFn sym fd
+        if allowCtx then
+          if let some (ctxNm, _) := sym.contextParam then
+            if fd.params.any (fun p => p.name == some ctxNm) then
+              throw (s!"non-extern \"C\" function '{fd.name}' cannot explicitly declare " ++
+                s!"parameter '{ctxNm}' when contextParam is enabled")
         let addrTaken := collectAddrTakenInStmts sym body true sc (prepParamTysMap fd.params)
         let mut initLocals : List LocalVarInfo := []
         for idx in [:fd.params.length] do
@@ -1376,7 +1391,7 @@ public def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable
           } :: initLocals
         let ctx : CheckCtx := {
           sym, curNs, curUsings, retTy := fd.retTy, locals := initLocals
-          addrTakenLocals := addrTaken, promoteScalarAddr
+          addrTakenLocals := addrTaken, promoteScalarAddr, allowContextParam := allowCtx
         }
         let (body', _) ← checkStmtList hooks ctx body
         pure (.fnDecl { fd with body := some body' })
@@ -1384,7 +1399,7 @@ public def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable
       if qualTypeHasMutableField sym td.elemTy then
         throw (s!"constant table '{td.name}' cannot have element type " ++
           s!"{repr td.elemTy} containing a 'mutable' field")
-      let ctx : CheckCtx := { sym }
+      let ctx : CheckCtx := { sym, allowContextParam := false }
       let len'? ← td.lenExpr.mapM fun e => do
         pure (← checkExpr hooks ctx e).expr
       let init' ← td.init.mapM fun e => do
