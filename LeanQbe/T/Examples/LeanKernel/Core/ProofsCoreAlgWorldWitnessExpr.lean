@@ -70,28 +70,6 @@ private theorem lkPersExprAt_bvrBounded {NatAt : BitVec 64 → Nat → Prop}
   | .letE _ _ _ _ _, _, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ht, hv, hb⟩ =>
     ⟨lkPersExprAt_bvrBounded ht, lkPersExprAt_bvrBounded hv, lkPersExprAt_bvrBounded hb⟩
 
-private theorem lkRepProbeInsert_some_mem :
-    ∀ (slots : List LkRepEntryVal) (mask : Nat) (key : BitVec 64) (off : BitVec 32)
-      (idx fuel : Nat) {j : Nat} {ov : BitVec 64},
-      lkRepProbeInsert slots mask key off idx fuel = some (j, some ov) →
-      ∃ ent ∈ slots, ent.key = key ∧ ent.offset = off ∧ ent.val = ov
-  | _, _, _, _, _, 0, _, _, h => by simp [lkRepProbeInsert] at h
-  | slots, mask, key, off, idx, fuel + 1, j, ov, h => by
-    unfold lkRepProbeInsert at h
-    cases hget : slots[idx]? with
-    | none => rw [hget] at h; cases h
-    | some ent =>
-      rw [hget] at h; dsimp only at h
-      by_cases h0 : ent.key = 0#64
-      · rw [ite_eq_left h0] at h; cases h
-      · rw [ite_eq_right h0] at h
-        by_cases hm : ent.key = key ∧ ent.offset = off
-        · rw [ite_eq_left hm] at h
-          cases h
-          exact ⟨ent, List.mem_of_getElem? hget, hm.1, hm.2, rfl⟩
-        · rw [ite_eq_right hm] at h
-          exact lkRepProbeInsert_some_mem slots mask key off ((idx + 1) &&& mask) fuel h
-
 private theorem list_mem_of_mem_set_w {α : Type} {xs : List α} {idx : Nat} {v x : α}
     (hx : x ∈ xs.set idx v) : x ∈ xs ∨ x = v := by
   induction xs generalizing idx with
@@ -673,39 +651,9 @@ private theorem persist_rep_cache_insert_ok {rt pool : BitVec 64}
                 unfold LkRepCacheBuf.mem; dsimp only [cb']; rw [ite_eq_left rfl]; fperm hm2)
             fperm hinv2
           exact hQ 1#64 () AllocMap.empty cb' m2 trivial (Or.inl ⟨hinline.symm, rfl⟩) hwf' hm2'
-        | some oldVal =>
-          obtain ⟨ent0, hent0, hkeq, _, hv0⟩ := lkRepProbeInsert_some_mem _ _ _ _ _ _ hp
-          have hpersOld : lkPersObjAt mP oldVal := by
-            obtain ⟨_, _, hv1⟩ := hinv ent0 hent0 (hkeq.symm ▸ hk0)
-            rw [hv0] at hv1; exact lkPersExprAt_pers hv1
-          refine pers_inc_mheap (F := lkRepEntriesMem craw cb.slots ⋆
-              cell64 (craw + 384#64) craw ⋆ cell64 (craw + 392#64) cb.mask ⋆
-              cell64 (craw + 400#64) cb.len ⋆ F)
-            (lkPersExprAt_pers hval) (by fperm hmCb) fun m1 hm1 => ?_
-          refine ⟨MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ Eq mP ⋆ F,
-            by fperm hm1, fun m2 hm2 => ?_⟩
-          let pad0 := (cb.slots[idx]?.map (·.pad)).getD 0#32
-          let cb' : LkRepCacheBuf craw :=
-            ⟨craw, cb.mask, cb.len, cb.slots.set idx ⟨key, off, pad0, val⟩, 0⟩
-          refine pers_dec_mheap (F := lkRepEntriesMem craw cb'.slots ⋆
-              cell64 (craw + 384#64) craw ⋆ cell64 (craw + 392#64) cb.mask ⋆
-              cell64 (craw + 400#64) cb.len ⋆ F) hpersOld (by fperm hm2) fun _ m3 hm3 => ?_
-          have hwf' : cb'.Wf AllocMap.empty (lkPersExprAt NatAt IntAt mP) f := by
-            refine ⟨by simp [cb', hcap], by simpa [cb'] using hpow, by simp [cb', hge16],
-              by simp [cb', hleMax], show craw ≠ 0#64 from hinline ▸ hesNe,
-              fun _ => by simp [cb', hlen16 hinline],
-              fun h => absurd rfl h, fun ent hmem hne => ?_⟩
-            rcases list_mem_of_mem_set_w hmem with hold | rfl
-            · exact hinv ent hold hne
-            · exact ⟨e, he, hval⟩
-          have hm3' : ((lkPersistBaseWorld rt pool NatAt IntAt mP hExprDet).Inv ()
-              AllocMap.empty ⋆ cb'.mem ⋆ F) m3 := by
-            have hinv3 : ((lkPersistBaseWorld rt pool NatAt IntAt mP hExprDet).Inv ()
-                AllocMap.empty ⋆ (cb'.mem ⋆ F)) m3 :=
-              inv_repack_eq (by
-                unfold LkRepCacheBuf.mem; dsimp only [cb']; rw [ite_eq_left rfl]; fperm hm3)
-            fperm hinv3
-          exact hQ 1#64 () AllocMap.empty cb' m3 trivial (Or.inl ⟨hinline.symm, rfl⟩) hwf' hm3'
+        | some _ =>
+          exact hQ 1#64 () AllocMap.empty cb m trivial (Or.inl ⟨rfl, rfl⟩)
+            ⟨hcap, hpow, hge16, hleMax, hesNe, hlen16, fun h => absurd hinline h, hinv⟩ hm
 
 private theorem persist_rep_cache_destroy_ok {rt pool : BitVec 64}
     {NatAt : BitVec 64 → Nat → Prop} {IntAt : BitVec 64 → Int → Prop} {mP : Mem 64}

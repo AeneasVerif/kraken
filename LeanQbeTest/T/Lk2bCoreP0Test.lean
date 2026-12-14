@@ -353,6 +353,10 @@ extern u64 lk_expr_get_app_num_args(u64 e);
 extern u64 lk_expr_consume_type_annotations(u64 e);
 extern u32 lk_expr_eqv(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
 extern u32 lk_is_likely_unshared(u64 o);
+extern void lk_rep_cache_init(LkReplaceCache *c);
+extern u64 lk_rep_cache_lookup(LkReplaceCache *c, u64 key, u32 off);
+extern u64 lk_rep_cache_insert(LkRuntime *rt, LkReplaceCache *c, u64 key, u32 off, u64 val);
+extern void lk_rep_cache_destroy(LkRuntime *rt, LkReplaceCache *c);
 extern u64 lk_expr_update_sort(LkRuntime *rt, u64 orig, u64 nu);
 extern u64 lk_expr_update_const(LkRuntime *rt, u64 orig, u64 nus);
 extern u64 lk_expr_update_binding_bi(LkRuntime *rt, u64 orig, u64 nty, u64 nbody, u32 bi);
@@ -625,6 +629,35 @@ u64 lk2b_p0_test_expr_map_and_pset(u64 arena, u64 arena_len) {
   lk_rt_destroy(rt);
   return 0ULL;
 }
+
+/* Test 4 (P1-2): `lk_rep_cache_insert` duplicate `(key, off)` keeps first value & 0 RC leak. */
+u64 lk2b_p0_test_rep_cache_keep_first(u64 arena, u64 arena_len) {
+  LkRuntime *rt = (LkRuntime *)arena;
+  lk_rt_init(rt);
+  if (lk_rt_add_region(rt, arena + 4096ULL, arena_len - 4096ULL) == 0ULL) return 351ULL;
+  LkReplaceCache *c = (LkReplaceCache *)(arena + 2048ULL);
+  lk_rep_cache_init(c);
+  u64 k = lk_expr_mk_bvar(rt, lk_box(1ULL));
+  u64 v1 = lk_expr_mk_bvar(rt, lk_box(11ULL));
+  u64 v2 = lk_expr_mk_bvar(rt, lk_box(22ULL));
+  if (k == 0ULL || v1 == 0ULL || v2 == 0ULL || v1 == v2) return 352ULL;
+  if (lk_rep_cache_insert(rt, c, k, 0u, v1) != 1ULL) return 353ULL;
+  if (lk_rep_cache_lookup(c, k, 0u) != v1 || c->len != 1ULL) return 354ULL;
+  /* Duplicate `(k, 0u)` with `v2` MUST keep `v1` (upstream `replace_fn.h:85-86`). */
+  if (lk_rep_cache_insert(rt, c, k, 0u, v2) != 1ULL) return 355ULL;
+  if (lk_rep_cache_lookup(c, k, 0u) != v1 || c->len != 1ULL) return 356ULL;
+  /* Distinct offset `(k, 1u)` inserts `v2` independently without affecting `(k, 0u)`. */
+  if (lk_rep_cache_insert(rt, c, k, 1u, v2) != 1ULL) return 357ULL;
+  if (lk_rep_cache_lookup(c, k, 0u) != v1 || lk_rep_cache_lookup(c, k, 1u) != v2) return 358ULL;
+  if (c->len != 2ULL) return 359ULL;
+  lk_rep_cache_destroy(rt, c);
+  (void)lk_dec(rt, v2);
+  (void)lk_dec(rt, v1);
+  (void)lk_dec(rt, k);
+  if (rt->live_objs != 0ULL) return 360ULL;
+  lk_rt_destroy(rt);
+  return 0ULL;
+}
 "
 
 private def lk2bP0Mod : LeanQbe.T.Module :=
@@ -640,7 +673,8 @@ private def lk2bP0Mod : LeanQbe.T.Module :=
 private def lk2bP0EntryNames : List Sym :=
   [ "lk2b_p0_test_dag_and_unshared"
   , "lk2b_p0_test_helpers"
-  , "lk2b_p0_test_expr_map_and_pset" ]
+  , "lk2b_p0_test_expr_map_and_pset"
+  , "lk2b_p0_test_rep_cache_keep_first" ]
 
 -- 3.1 `FlatInterp` parity
 #eval show IO Unit from do
@@ -681,6 +715,9 @@ private def lk2bP0AsanDriver : String :=
   "    return 1; }\n" ++
   "  r = lk2b_p0_test_expr_map_and_pset((uint64_t)(uintptr_t)arena, sizeof(arena));\n" ++
   "  if (r != 0ULL) { fprintf(stderr, \"FAIL emap %llu\\n\", (unsigned long long)r);\n" ++
+  "    return 1; }\n" ++
+  "  r = lk2b_p0_test_rep_cache_keep_first((uint64_t)(uintptr_t)arena, sizeof(arena));\n" ++
+  "  if (r != 0ULL) { fprintf(stderr, \"FAIL repcache %llu\\n\", (unsigned long long)r);\n" ++
   "    return 1; }\n" ++
   "  printf(\"LK2B_P0_ASAN_OK\\n\");\n" ++
   "  return 0;\n" ++

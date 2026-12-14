@@ -317,6 +317,7 @@ universally quantified over ANY caller local context `lctx` (including contradic
 theorem arm64_lk_cpp0_whnf_core_accel_with_jitWpA64 (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hLookup : Γ.Has "lk_whnf_cache_lookup" lkWhnfCacheLookupSpec)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hTry : Γ.Has "lk_cpp0_try_reduce_accel" (lkCpp0TryReduceAccelSpec Ψ))
     (hPut : Γ.Has "lk_cpp0_whnf_cache_put_ground" lkCpp0WhnfCachePutGroundSpec)
     {ns : LkAccelNames} {env : LkEnv} (lctx : LkLocalCtx)
@@ -403,14 +404,23 @@ theorem arm64_lk_cpp0_whnf_core_accel_with_jitWpA64 (ro : RoState) (Γ : Env) (�
       LkWhnfRel env e e' → LkDefEqRel env e e' →
       (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆
         CbMem rt ctx H_out ⋆ Rh) mB →
-      (∃ ucB RcB, (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
-        (ucB ≠ 0#32 →
-          lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, ePtr, r, ()) mB
+      (∃ errB ReB, (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
+        (errB ≠ 0#32 →
+          lkDecCoreSpec (rt, r, ()) mB
             (fun _ mC =>
               (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
                 (hits + 1#64) misses rej ⋆ Fh) mC) ∧
               (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
-            (fun _ _ _ _ => False)))) :
+            (fun _ _ _ _ => False)) ∧
+        (errB = 0#32 →
+          ∃ ucB RcB, (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
+          (ucB ≠ 0#32 →
+            lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, ePtr, r, ()) mB
+              (fun _ mC =>
+                (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
+                  (hits + 1#64) misses rej ⋆ Fh) mC) ∧
+                (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
+              (fun _ _ _ _ => False))))) :
     Func.wpRoInd ro Γ Ψ lk_cpp0_whnf_core_accel.body (rt, ctx, hooks, ePtr, fbCb, fbCtx, ()) m
       (fun (r, ()) m' =>
         (r = 0#64 ∨
@@ -424,7 +434,7 @@ theorem arm64_lk_cpp0_whnf_core_accel_with_jitWpA64 (ro : RoState) (Γ : Env) (�
         (∃ (H_c : LkHeapMap) (slots' : List LkWhnfEntryVal),
           WhnfCacheInv env H_in H_c P slots'))
       (fun _ _ _ _ => False) :=
-  lk_cpp0_whnf_core_accel_with_jitWpBackend ro Γ Ψ hLookup hInc hTry hPut lctx
+  lk_cpp0_whnf_core_accel_with_jitWpBackend ro Γ Ψ hLookup hInc hDec hTry hPut lctx
     hpin hsound jitWpA64Backend htz hinv heNe heNs hreal hbv hjitCb
     hfbSound hfbMem0 hfbMemH hctx hhooks hputSafe
 

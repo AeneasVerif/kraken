@@ -722,23 +722,26 @@ private theorem drv_whnf_empty_miss {Ψ : CodeSpecEnv} {rt ctx hooks e fbCb fbCt
       lkWhnfEntriesMem pSlot [⟨0#64, 0#64, 0#64⟩] ⋆ R) m)
     (hAfter : lkCpp0TryReduceAccelSpecGen Ψ lkDecNonFreeSpec (rt, ctx, hooks, e, ()) m
       (fun (accelR, ()) mB =>
-        if accelR ≠ 0#64 then
-          if ctx = 0#64 then Q (accelR, ()) mB
-          else ∃ (ucB : BitVec 32) (RcB : Mem 64 → Prop),
-            (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
-            if ucB = 0#32 then Q (accelR, ()) mB
-            else lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, e, accelR, ()) mB
-              (fun _ mC => Q (accelR, ()) mC) (fun _ _ _ _ => False)
-        else if ctx = 0#64 then
-          if fbCb = 0#64 then Q (0#64, ()) mB
-          else Ψ fbCb [i64, i64, i64, i64] [i64] (rt, ctx, e, fbCtx, ()) mB Q
-            (fun _ _ _ _ => False)
-        else ∃ (errB : BitVec 32) (ReB : Mem 64 → Prop),
-          (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
-          if errB ≠ 0#32 then Q (0#64, ()) mB
+        let afterErr : Prop :=
+          if accelR ≠ 0#64 then
+            if ctx = 0#64 then Q (accelR, ()) mB
+            else ∃ (ucB : BitVec 32) (RcB : Mem 64 → Prop),
+              (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
+              if ucB = 0#32 then Q (accelR, ()) mB
+              else lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, e, accelR, ()) mB
+                (fun _ mC => Q (accelR, ()) mC) (fun _ _ _ _ => False)
           else if fbCb = 0#64 then Q (0#64, ()) mB
           else Ψ fbCb [i64, i64, i64, i64] [i64] (rt, ctx, e, fbCtx, ()) mB Q
-            (fun _ _ _ _ => False)) (fun _ _ _ _ => False)) :
+            (fun _ _ _ _ => False)
+        if ctx = 0#64 then afterErr
+        else ∃ (errB : BitVec 32) (ReB : Mem 64 → Prop),
+          (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
+          if errB ≠ 0#32 then
+            if accelR ≠ 0#64 then
+              lkDecNonFreeSpec (rt, accelR, ()) mB (fun _ mC => Q (0#64, ()) mC)
+                (fun _ _ _ _ => False)
+            else Q (0#64, ()) mB
+          else afterErr) (fun _ _ _ _ => False)) :
     lkCpp0WhnfCoreAccelSpecGen Ψ lkDecNonFreeSpec (rt, ctx, hooks, e, fbCb, fbCtx, ()) m Q X := by
   dsimp only [lkCpp0WhnfCoreAccelSpecGen, lkCpp0WhnfAccelSpecCore]
   rw [ite_eq_right heNe, ite_eq_right hCtxNe]
@@ -1089,10 +1092,10 @@ private theorem tc_run_s1_4_wp (ro : RoState) (Γ : Env)
           dsimp only [lkCpp0TryReduceAccelSpecGen]
           rw [ite_eq_right hHooksNe]
           refine ⟨0#64, pCbCfg, 0#32, 1#32, 0#64, 0#64, 0#64, _, hm1, ?_⟩
-          rw [ite_eq_left (Or.inl rfl), ite_eq_right (by intro h; exact h rfl),
-            ite_eq_right hCtxNe]
+          rw [ite_eq_left (Or.inl rfl), ite_eq_right hCtxNe]
           refine ⟨0#32, _, by dsimp only [tcRestMem] at hm1; framecalc using hm1, ?_⟩
-          rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hpFNe]
+          rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right (by intro h; exact h rfl),
+            ite_eq_right hpFNe]
           refine Or.inr ⟨⟨hpFb, rfl, rfl⟩, 0xFACE#64, _,
             by dsimp only [tcRestMem, tcCfgsMem] at hm1; framecalc using hm1, ?_⟩
           -- Scenario 2: install `&tc_test_accel_cb` + non-ground `pNgApp` rejected BEFORE cb!
@@ -1147,9 +1150,10 @@ private theorem tc_run_s1_4_wp (ro : RoState) (Γ : Env)
                              framecalc using hm2⟩, ?_⟩
                     rw [ite_eq_left (by decide : lkDataIsGround 0x0000010000003333#64 = false)]
                     intro m3 hm3; clear hm2 m2
-                    rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hCtxNe]
+                    rw [ite_eq_right hCtxNe]
                     refine ⟨0#32, _, by dsimp only [tcRestMem] at hm3; framecalc using hm3, ?_⟩
-                    rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hpFNe]
+                    rw [ite_eq_right (by intro h; exact h rfl),
+                      ite_eq_right (by intro h; exact h rfl), ite_eq_right hpFNe]
                     refine Or.inr ⟨⟨hpFb, rfl, rfl⟩, 0xFACE#64, _,
                       by dsimp only [tcRestMem, tcCfgsMem] at hm3; framecalc using hm3, ?_⟩
                     -- Scenario 3: Active re-entrancy guard blocks nested call!
@@ -1219,10 +1223,11 @@ private theorem tc_run_s1_4_wp (ro : RoState) (Γ : Env)
                               rw [ite_eq_left rfl]
                               intro m5 hm5; clear hm4' m4 hm4a m4a hWhnf
                               dsimp only
-                              rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hCtxNe]
+                              rw [ite_eq_right hCtxNe]
                               refine ⟨0#32, _,
                                 by dsimp only [tcRestMem] at hm5; framecalc using hm5, ?_⟩
-                              rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hpFNe]
+                              rw [ite_eq_right (by intro h; exact h rfl),
+                                ite_eq_right (by intro h; exact h rfl), ite_eq_right hpFNe]
                               refine Or.inr ⟨⟨hpFb, rfl, rfl⟩, 0xFACE#64, _,
                                 by dsimp only [tcRestMem, tcCfgsMem] at hm5
                                    framecalc using hm5, ?_⟩
@@ -1390,7 +1395,9 @@ private theorem tc_run_s5_7_wp (ro : RoState) (Γ : Env)
           rw [ite_eq_right (by decide : ¬ lkDataIsGround 0x4444#64 = false)]
           intro m6b hm6b; clear hm6' m6 hm6a m6a
           dsimp only
-          rw [ite_eq_left hResNe, ite_eq_right hCtxNe]
+          rw [ite_eq_right hCtxNe]
+          refine ⟨0#32, _, by dsimp only [tcRestMem] at hm6b; framecalc using hm6b, ?_⟩
+          rw [ite_eq_right (by intro h; exact h rfl), ite_eq_left hResNe, ite_eq_right hCtxNe]
           refine ⟨1#32, _, by dsimp only [tcRestMem] at hm6b; framecalc using hm6b, ?_⟩
           rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
           dsimp only [lkCpp0WhnfCachePutGroundSpec]
@@ -1733,7 +1740,8 @@ theorem lkTcNative_realization_hfns {bounds certBounds : List (Sym × Nat)}
     have hbase := lk_cpp0_whnf_core_accel_wp_gen ro (lkTcNativeEnv ro) (tcCbCodeSpec ro)
       lkDecNonFreeSpec
       (hHasPure (by simp [lkTcPureSpecs])) (hHasPure (by simp [lkTcPureSpecs]))
-      (hHasTail (by simp [lkTcTailSpecs])) (hHasPure (by simp [lkTcPureSpecs])) xs m P E
+      (hHasPure (by simp [lkTcPureSpecs])) (hHasTail (by simp [lkTcTailSpecs]))
+      (hHasPure (by simp [lkTcPureSpecs])) xs m P E
       (hExactTail (by dsimp only [lk_cpp0_whnf_core_accel, lkTcTailSpecs]; simp) xs m P E hs)
     rw [hEqBounds]
     exact wpRoInd_conseq (RoState.CodeExtends.refl ro) (fun _ _ _ _ _ _ _ g => g)
