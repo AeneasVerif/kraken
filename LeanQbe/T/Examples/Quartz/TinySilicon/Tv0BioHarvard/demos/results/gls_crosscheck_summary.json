@@ -1,8 +1,8 @@
 {
   "rtl_lock": "tt_um_tv0bio_harvard_p5d (1,264 Pure-FFs = 171 AON + 1,093 gated; Pass-5D)",
-  "wall_s": 2889.42,
-  "gls_passed": 10,
-  "gls_total": 10,
+  "wall_s": 3987.5,
+  "gls_passed": 14,
+  "gls_total": 14,
   "all_passed": true,
   "results": [
     {
@@ -15,7 +15,7 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 149.54,
+      "wall_s": 161.87,
       "log": "results/logs/gls_t2_ws2812b_cmos5l_slow.log"
     },
     {
@@ -28,7 +28,7 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 99.79,
+      "wall_s": 84.5,
       "log": "results/logs/gls_t2_tft8080_safemux_cmos5l_slow.log"
     },
     {
@@ -41,7 +41,7 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 134.48,
+      "wall_s": 140.48,
       "log": "results/logs/gls_t4_eth10baset_sg13g2_slow.log"
     },
     {
@@ -54,7 +54,7 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 1971.85,
+      "wall_s": 1758.26,
       "log": "results/logs/gls_t6_biobus8_2chip_cmos5l_slow.log"
     },
     {
@@ -67,7 +67,7 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 1226.59,
+      "wall_s": 1163.01,
       "log": "results/logs/gls_t7_sdr_am_cmos5l_slow.log"
     },
     {
@@ -80,7 +80,7 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 394.26,
+      "wall_s": 366.79,
       "log": "results/logs/gls_t8_eth10baset_rx_tx_sg13g2_slow.log"
     },
     {
@@ -93,7 +93,7 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 484.21,
+      "wall_s": 450.22,
       "log": "results/logs/gls_t10_vga_cmos5l_slow.log"
     },
     {
@@ -106,7 +106,7 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 542.72,
+      "wall_s": 496.56,
       "log": "results/logs/gls_t13_can_eth_gw_sg13g2_slow.log"
     },
     {
@@ -119,7 +119,7 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 166.31,
+      "wall_s": 159.1,
       "log": "results/logs/gls_t14_sdcard_rawspi_cmos5l_slow.log"
     },
     {
@@ -132,8 +132,60 @@
       "sdf_errors": 0,
       "unexp_sdf_warnings": 0,
       "vvp_stops": 0,
-      "wall_s": 342.02,
+      "wall_s": 302.89,
       "log": "results/logs/gls_t14_hub75_cmos5l_slow.log"
+    },
+    {
+      "id": "gls_t18_ascon_eth10baset_sg13g2_slow",
+      "pdk": "sg13g2",
+      "corner": "Slow 1.08V 125C (5.44ns SRAM)",
+      "ff_count_verified": 1264,
+      "status": "PASS",
+      "pass_line": "RESULT T18_ASCON_ETH10BASET PASS clk_mhz=80.0 tamper_rejected=1 rx_aead_ok=1 tx_aead_ok=1 tx_hb_min_ns=50.000 tx_hb_max_ns=50.000 rx_cs0=0 tx_cs0=0 fcs=0x667c4e87 tag_hi=0xda6ea7cd cyc=246684",
+      "sdf_errors": 0,
+      "unexp_sdf_warnings": 0,
+      "vvp_stops": 0,
+      "wall_s": 1010.6,
+      "log": "results/logs/gls_t18_ascon_eth10baset_sg13g2_slow.log"
+    },
+    {
+      "id": "gls_t19_gpib_ieee488_cmos5l_slow",
+      "pdk": "sg13cmos5l",
+      "corner": "Slow 1.08V 125C (5.44ns SRAM)",
+      "ff_count_verified": 1264,
+      "status": "PASS",
+      "pass_line": "RESULT T19_GPIB_IEEE488 PASS clk_mhz=48.0 addr=5 rx_cmd=\"*IDN?\" tx_idn=\"TV0BIO-HARVARD,1264FF\" listener_stretch=447 talker_nrfd_stretch=400 talker_ndac_stretch=400 proto_errs=0 cont_errs=0 hot_flash_txns=0 cyc=49146",
+      "sdf_errors": 0,
+      "unexp_sdf_warnings": 0,
+      "vvp_stops": 0,
+      "wall_s": 128.51,
+      "log": "results/logs/gls_t19_gpib_ieee488_cmos5l_slow.log"
+    },
+    {
+      "id": "gls_t20_pdm_fft_display_cmos5l_slow",
+      "pdk": "sg13cmos5l",
+      "corner": "Slow 1.08V 125C (5.44ns SRAM)",
+      "ff_count_verified": 1264,
+      "status": "PASS",
+      "pass_line": "RESULT T20_PDM_FFT_TFT PASS clk_mhz=49.152 pdm_mhz=3.072 pdm_jit=0 fft_pts=32 tft_pix=256/256 peak_bins=[4,11] peak_heights=[15,12] noise_max=0 hot_flash_txns=0 cyc=162459",
+      "sdf_errors": 0,
+      "unexp_sdf_warnings": 0,
+      "vvp_stops": 0,
+      "wall_s": 467.77,
+      "log": "results/logs/gls_t20_pdm_fft_display_cmos5l_slow.log"
+    },
+    {
+      "id": "gls_t21_jtag_nfc_cmos5l_slow",
+      "pdk": "sg13cmos5l",
+      "corner": "Slow 1.08V 125C (5.44ns SRAM)",
+      "ff_count_verified": 1264,
+      "status": "PASS",
+      "pass_line": "RESULT T21_JTAG_NFC PASS clk_mhz=48.0 jtag_idcode=0x12645456 jtag_bypass_ok=1 jtag_extest=0xcafe/0xbeef nfc_atqa=0x0400 nfc_uid=0x54561264 nfc_sak=0x08 nfc_crca_ok=1 hot_flash_txns=0 cyc=292086",
+      "sdf_errors": 0,
+      "unexp_sdf_warnings": 0,
+      "vvp_stops": 0,
+      "wall_s": 691.09,
+      "log": "results/logs/gls_t21_jtag_nfc_cmos5l_slow.log"
     }
   ]
 }
