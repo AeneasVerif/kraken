@@ -61,19 +61,19 @@ public theorem specs_sigs :
     Spec.XorGaussWasm.specs.map SpecEntry.sig = XorGaussWasm.fns.map Fn.sig := by
   decide
 
-public theorem specs_nodup : (Spec.XorGaussWasm.specs.map SpecEntry.name).Nodup :=
-  Spec.XorGaussWasm.specs_nodup
+public theorem specs_nodup : (Spec.XorGaussWasm.specs.map SpecEntry.name).Nodup := by
+  decide
 
-public theorem specs_noExit : Spec.XorGaussWasm.specs.all SpecEntry.noExit = true :=
-  Spec.XorGaussWasm.specs_noExit
+public theorem specs_noExit : Spec.XorGaussWasm.specs.all SpecEntry.noExit = true := rfl
 
-public theorem specs_xfree : ∀ e ∈ Spec.XorGaussWasm.specs, Spec.XFree e.spec :=
-  Spec.XorGaussWasm.specs_xfree
+public theorem specs_xfree : ∀ e ∈ Spec.XorGaussWasm.specs, Spec.XFree e.spec := by
+  intro e he
+  repeat (cases he <;> first | xfree | rename_i he)
 
 private theorem has_wasm {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "vibesat_wasm_xorgauss" vibesatWasmExternSpec :=
   h.left.left.left.left.has (e := vibesatWasmExternRow) (by simp [vibesatWasmExternRow])
-    vibesatWasmExternSpec_xfree
+    (by xfree)
 
 private theorem has_arenaNext {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_arena_next" Kissat.Spec.Arena.arenaNextSpec :=
@@ -122,7 +122,7 @@ private theorem has_hasTernary {Γ : Env} (h : Γ.Sat deps) :
 private theorem own_has {Γ : Env} (hOwn : Γ.Sat Spec.XorGaussWasm.specs) (i : Nat)
     {e : SpecEntry} (he : Spec.XorGaussWasm.specs[i]? = some e) : Γ.Has e.name e.spec :=
   Env.Sat.has hOwn (List.mem_of_getElem? he)
-    (Spec.XorGaussWasm.specs_xfree e (List.mem_of_getElem? he))
+    (specs_xfree e (List.mem_of_getElem? he))
 
 /-- Convenience entry for `Claims.Core.VibesatGf2`: `vibesat_verify_vxg1` WP from `deps` +
 `Spec.XorGaussWasm.specs`. -/

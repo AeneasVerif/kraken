@@ -4,16 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Sem
+public import LeanQbe.T.Examples.Arisca.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
 # Canonical Specification Module for `Poly` (`Arisca.Spec.Poly`)
 
-Shared monomial word-count, permutation, exclusion-sum, symbol-bound, and `addQSyms` definitions,
-all `16` `Poly` function contracts, and the canonical `specs` table
-(`specs_nodup`, `specs_noExit`, `specs_xfree`, `has_*`).
-Zero `Src.*` imports, zero `Proof.*` imports.
+Shared permutation, exclusion-sum, and `addQSyms` definitions, all `16` `Poly` function contracts,
+and the canonical `specs` table (`0` theorems, `0` `Src.*` imports, `0` `Proof.*` imports,
+`P-Spec = 0`). `monoTotalWords` and `SymsBound` live in `Arisca.Spec.Core` under `Spec.Poly`.
 -/
 
 set_option autoImplicit false
@@ -28,11 +27,6 @@ open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 
 /-! ## 1. Shared Polynomial Pure Definitions -/
-
-/-- Sum of stored monomial slice word lengths `(pool[tm[i]] + 1)` for `i < n`. -/
-@[expose] def monoTotalWords (pool tm : List (BitVec 32)) (n : Nat) : Nat :=
-  (List.range n).foldl
-    (fun acc i => acc + ((pool.getD (tm.getD i 0#32).toNat 0#32).toNat + 1)) 0
 
 /-- `xs[0..n)` is a permutation of `0..n`. -/
 @[expose] def PermN (xs : List (BitVec 32)) (n : Nat) : Prop :=
@@ -55,10 +49,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 @[expose] def nonBxTermSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
     (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb n : Nat) : BitVec nOut :=
   nonBxRangeSum nOut σ pool tm tl th bx nb 0 n
-
-/-- Every symbol appearing in monomial slices `0 .. n - 1` has wire index `x / 2 < bd`. -/
-@[expose] def SymsBound (pool mOff : List (BitVec 32)) (n bd : Nat) : Prop :=
-  ∀ i < n, ∀ x ∈ symListAt pool (mOff.getD i 0#32).toNat, x / 2 < bd
 
 /-- Expected symbol list for `ar_add_q(cx, len, s0, s1, l, h)`. -/
 @[expose] def addQSyms (len s0 s1 : Nat) : List Nat :=
@@ -732,7 +722,7 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
           array (t := i32) s'.ix2 ix2' ⋆ R) m' →
         Q (ok, ⟨⟩) m')
 
-/-! ## 3. Canonical `SpecEntry` Table & `Env.Has` Projections -/
+/-! ## 3. Canonical `SpecEntry` Table -/
 
 /-- Canonical `16`-row `SpecEntry` table matching `Poly` functions 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
@@ -752,80 +742,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
   , ⟨"ar_load_rule", [i64, i32], [.bool], arLoadRuleSpec, true⟩
   , ⟨"ar_store_rule", [i64, i32], [.bool], arStoreRuleSpec, true⟩
   , ⟨"ar_build_R", [i64, i32], [.bool], arBuildRSpec, true⟩ ]
-
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
-
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
-
-theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
-  intro e he
-  repeat (cases he <;> first | xfree | rename_i he)
-
-theorem has_ar_mcmp {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_mcmp" arMcmpCombSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 0) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_mhas_from {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_mhas_from" arMhasFromSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 1) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_sigbit {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_sigbit" arSigbitSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 2) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_msig {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_msig" arMsigSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 3) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_mvanish {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_mvanish" arMvanishSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 4) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_munion {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_munion" arMunionSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 5) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_compact {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_compact" arCompactSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 6) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_sort_combine {Γ : T.Env} (h : Γ.Sat specs) :
-    Γ.Has "ar_sort_combine" arSortCombineSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 7) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_gallop {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_gallop" arGallopSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 8) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_merge_products {Γ : T.Env} (h : Γ.Sat specs) :
-    Γ.Has "ar_merge_products" arMergeProductsSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 9) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_apply {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_apply" arApplySpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 10) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_add_q {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_add_q" arAddQSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 11) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_build_sp0 {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_build_sp0" arBuildSp0Spec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 12) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_load_rule {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_load_rule" arLoadRuleSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 13) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_store_rule {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_store_rule" arStoreRuleSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 14) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_build_R {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_build_R" arBuildRSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 15) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
 
 end LeanQbe.T.Examples.Arisca.Spec.Poly
 

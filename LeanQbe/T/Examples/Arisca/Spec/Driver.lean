@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Sem
-public import LeanQbe.T.Examples.Arisca.Spec.Poly
+public import LeanQbe.T.Examples.Arisca.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -13,9 +12,8 @@ public import LeanQbe.T.Logic.CanonicalEnv
 
 Dense 4-variable polynomial evaluation (`denseMono`, `denseTerm64`, `denseEval64`, `gsyMOff`,
 `denseEvalNOut`), truth-table memo invariant (`TtMemoOk`), dynamic arena geometry (`dynEndTop`,
-`DynGeom`), all `14` `Driver` function contracts, and the canonical `specs` table
-(`specs_nodup`, `specs_noExit`, `specs_xfree`, `has_*`).
-Zero `Src.*` imports, zero `Proof.*` imports.
+`DynGeom`), all `14` `Driver` function contracts, and the canonical `specs` table (`0` theorems,
+`0` `Src.*` imports, `0` `Proof.*` imports, `P-Spec = 0`).
 -/
 
 set_option autoImplicit false
@@ -538,7 +536,7 @@ structure DynGeom (s : ArCtxState) (top0 cap : Nat) : Prop where
           region workPtr workLen.toNat ⋆ R) m' →
         Q (ret, ⟨⟩) m')
 
-/-! ## 3. Canonical `SpecEntry` Table & `Env.Has` Projections -/
+/-! ## 3. Canonical `SpecEntry` Table -/
 
 /-- Canonical `14`-row `SpecEntry` table matching `Driver` functions 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
@@ -556,75 +554,6 @@ structure DynGeom (s : ArCtxState) (top0 cap : Nat) : Prop where
   , ⟨"arisca_check_aig", [i64, i64, i64], [.bool], ariscaCheckAigSpec, true⟩
   , ⟨"ar_check_main", [i64, i64, i64, i64, i64], [.bool], arCheckMainSpec, true⟩
   , ⟨"arisca_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], ariscaCheckBytesSpec, true⟩ ]
-
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
-
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
-
-theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
-  intro e he
-  repeat (cases he <;> first | xfree | rename_i he)
-
-theorem has_ar_ttsim {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_ttsim" arTtsimSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 0) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_dzero {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_dzero" arDzeroSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 1) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_dlit {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_dlit" arDlitSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 2) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_dmul {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_dmul" arDmulSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 3) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_daxpy {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_daxpy" arDaxpySpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 4) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_dcanon {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_dcanon" arDcanonSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 5) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_install_rule {Γ : T.Env} (h : Γ.Sat specs) :
-    Γ.Has "ar_install_rule" arInstallRuleSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 6) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_mask6 {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_mask6" arMask6Spec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 7) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_do_gate {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_do_gate" arDoGateSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 8) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_do_cone {Γ : T.Env} (h : Γ.Sat specs) : Γ.Has "ar_do_cone" arDoConeSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 9) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_setup_dynamic {Γ : T.Env} (h : Γ.Sat specs) :
-    Γ.Has "ar_setup_dynamic" arSetupDynamicSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 10) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_arisca_check_aig {Γ : T.Env} (h : Γ.Sat specs) :
-    Γ.Has "arisca_check_aig" ariscaCheckAigSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 11) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_ar_check_main {Γ : T.Env} (h : Γ.Sat specs) :
-    Γ.Has "ar_check_main" arCheckMainSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 12) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
-
-theorem has_arisca_check_bytes {Γ : T.Env} (h : Γ.Sat specs) :
-    Γ.Has "arisca_check_bytes" ariscaCheckBytesSpec :=
-  have hm := List.mem_of_getElem? (l := specs) (i := 13) rfl
-  T.Env.Sat.has h hm (specs_xfree _ hm)
 
 end LeanQbe.T.Examples.Arisca.Spec.Driver
 

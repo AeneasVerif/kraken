@@ -136,7 +136,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_mvanish
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_sigbit
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_sort_combine
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_store_rule
-public import LeanQbe.T.Examples.Arisca.Spec.Ctx
+public import LeanQbe.T.Examples.Arisca.Spec.Core
 public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Header
 public import LeanQbe.T.Examples.Arisca.Spec.Lib.WasmGuest
