@@ -6,6 +6,7 @@ public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 meta import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 meta import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
+public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.RefTheorems
 public import LeanQbe.T.Examples.BvDecideBridge
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.BvDecideBridge

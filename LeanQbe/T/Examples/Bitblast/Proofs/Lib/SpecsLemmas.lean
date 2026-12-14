@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.RefTheorems
 import LeanQbe.T.Logic.MemLemmas
 
 /-!

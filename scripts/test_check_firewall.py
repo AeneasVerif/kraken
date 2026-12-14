@@ -404,8 +404,6 @@ class TestPurityFirewalls(unittest.TestCase):
             set(cf.PURITY_REF_GF_THEOREMS),
             {
                 "LeanQbe/T/Examples/Bitblast/Ref/Aig.lean",
-                "LeanQbe/T/Examples/Bitblast/Ref/BVProg.lean",
-                "LeanQbe/T/Examples/Bitblast/Ref/Tseitin.lean",
             },
         )
         for rel, gf_thms in sorted(cf.PURITY_REF_GF_THEOREMS.items()):
