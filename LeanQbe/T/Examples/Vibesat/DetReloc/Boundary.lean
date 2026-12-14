@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryMem
 import LeanQbe.T.Det.FlatInterpDet
-import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
+import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Full
 import Kraken.Mem
 import Kraken.Separation
@@ -29,7 +29,7 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Wasm
@@ -304,13 +304,13 @@ private theorem split_at_d_ext {inPtr workPtr : BitVec 64} {cnfBytes wa : List U
   have hm_d_out : ((bytes inPtr cnfBytes ⋆ Eq (d.At (workPtr + 2304#64))) ⋆
       (bytes workPtr wPre ⋆ bytes (workPtr + 2336#64) wRest))
       ((cnfBytes.At inPtr).union (wa.At workPtr)) := by
-    rw [hd_eq']; exact sep_cast hm_sp (by ac_rfl)
+    rw [hd_eq']; fperm hm_sp
   rcases sep_iff.mp hm_d_out with ⟨ma, mb, hu, hdj_ab, hma, hmb⟩
   rcases sep_iff.mp hma with ⟨_, _, hu_a, _, rfl, rfl⟩
   rcases sep_iff.mp hmb with ⟨_, _, hu_b, _, rfl, rfl⟩
   refine ⟨d, by rw [← hu_a, ← hu_b] at hu; exact hu.symm,
     by rw [← hu_a, ← hu_b] at hdj_ab; exact hdj_ab,
-    sep_cast hm_d_out (by ac_rfl), fun off hoff => ?_⟩
+    by fperm hm_d_out, fun off hoff => ?_⟩
   have h1 := congrArg (fun m : Mem 64 => m.get? (workPtr + 2304#64 + BitVec.ofNat 64 off)) hd_eq
   have hwd_fit : (workPtr + 2304#64).toNat + wD.length < 2 ^ 64 := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 2304 < 2 ^ 64),
@@ -374,7 +374,7 @@ private theorem parseHeader_none_splice {inPtr workPtr : BitVec 64}
     have hm0 : (bytes inPtr cnfBytes ⋆ bytes workPtr ws)
         ((cnfBytes.At inPtr).union (ws.At workPtr)) :=
       sep_iff.mpr ⟨_, _, rfl, hdj_ws, rfl, rfl⟩
-    rw [hsp_ws] at hm0; exact sep_cast hm0 (by ac_rfl)
+    rw [hsp_ws] at hm0; fperm hm0
   rcases sep_iff.mp hsep_ws with ⟨_, _, hu_x, _, hma_x, hmb_x⟩
   rcases sep_iff.mp hma_x with ⟨_, _, hu_a, _, rfl, rfl⟩
   rcases sep_iff.mp hmb_x with ⟨_, _, hu_b, _, rfl, rfl⟩
@@ -599,10 +599,8 @@ private theorem parseHeader_none_kissatScalarBytesEq
           memRel_dimacs_strip ⟨hV₁, hV, hsz'⟩ hmrel (d₁ := dC₁) hr_a
         rw [← hd_eq] at hm2b
         have hm2_comb : (bytes c cnfBytes ⋆
-            Eq ({ dC₁ with cur := dC₁.cur + ρ₁.delta ρ 0 }.At d) ⋆ Eq rf2b) m :=
-          sep_cast (by
-            have := sep_mono_r (fun _ hx => hx ▸ hm2b) hm2a
-            exact this) (by ac_rfl)
+            Eq ({ dC₁ with cur := dC₁.cur + ρ₁.delta ρ 0 }.At d) ⋆ Eq rf2b) m := by
+          fperm (sep_mono_r (fun _ hx => hx ▸ hm2b) hm2a)
         have hwp_ρ : fullEnv "kissat_parse_header" [i64, i64, i64] [.bool] (c, e, d, ()) m
             (fun _ _ => True) (fun _ _ _ _ => False) :=
           fullEnv_has_parse_header _ _ _ _

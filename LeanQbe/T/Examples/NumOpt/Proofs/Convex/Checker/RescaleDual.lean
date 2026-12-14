@@ -85,7 +85,7 @@ private theorem helper_view_hdr {probPtr thetaOutPtr outPtr : BitVec 64}
     ∃ R', (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
         ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆ Shield R') m :=
   probMem_view_hdr (F := array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R)
-    (by unfold HelperMem at hm; exact sep_cast hm (by ac_rfl))
+    (by unfold HelperMem at hm; exact sep_cast hm (by fperm))
 
 private theorem helper_view_coord {probPtr thetaOutPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {thetaWs : List (BitVec 64)}
@@ -105,7 +105,7 @@ private theorem helper_view_coord {probPtr thetaOutPtr outPtr : BitVec 64}
         array64 thetaOutPtr thetaWs ⋆ R)) m := by
   unfold HelperMem ProbMem BwenProbMem BwenProbStruct.toWords
     BwenCertOutMem BwenCertOutStruct.toWords at hm
-  unfold Shield; exact sep_cast hm (by ac_rfl)
+  unfold Shield; exact sep_cast hm (by fperm)
 
 private theorem helper_view_y_theta {probPtr thetaOutPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {thetaWs : List (BitVec 64)}
@@ -123,7 +123,7 @@ private theorem helper_view_y_theta {probPtr thetaOutPtr outPtr : BitVec 64}
               array64 ps.pGroupW pb.gWws) ⋆
         BwenCertOutMem outPtr outL ⋆ R)) m := by
   unfold HelperMem ProbMem BwenProbMem BwenProbStruct.toWords at hm
-  unfold Shield; exact sep_cast hm (by ac_rfl)
+  unfold Shield; exact sep_cast hm (by fperm)
 
 private def HelperColRest (probPtr outPtr : BitVec 64)
     (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb) (j : BitVec 64)
@@ -151,7 +151,7 @@ private theorem helper_view_col_theta {probPtr thetaOutPtr outPtr j : BitVec 64}
   rw [col_addr_eq hVal hj]
   unfold HelperMem ProbMem at hm
   rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n (col_fit hVal hj)] at hm
-  unfold HelperColRest Shield; exact sep_cast hm (by ac_rfl)
+  unfold HelperColRest Shield; exact sep_cast hm (by fperm)
 
 private theorem helper_of_col_theta {probPtr thetaOutPtr outPtr j : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {thetaWs' : List (BitVec 64)}
@@ -165,7 +165,7 @@ private theorem helper_of_col_theta {probPtr thetaOutPtr outPtr j : BitVec 64}
   unfold HelperColRest Shield at hm
   unfold HelperMem ProbMem
   rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n (col_fit hVal hj)]
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 private theorem iv_dot_helper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDot : Γ.Has "iv_dot_f64" ivDotF64Spec)
@@ -190,7 +190,7 @@ private theorem iv_dot_helper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   have hmDot : (cell64 (outPtr + 32#64) out0.tmp_lo ⋆ cell64 (outPtr + 40#64) out0.tmp_hi ⋆
       (ProbMem probPtr ps pb ⋆ array64 thetaOutPtr thetaWs ⋆ restOut ⋆ R)) m := by
     unfold HelperMem at hm; rw [bwenCertOutMem_split_tmp] at hm
-    dsimp only [restOut]; exact sep_cast hm (by ac_rfl)
+    dsimp only [restOut]; exact sep_cast hm (by fperm)
   refine head_wp_call hargs ?_
   refine hDot _ m _ X ⟨(pb.xWs.drop (j.toNat * P.n)).take P.n, thetaWs,
     out0.tmp_lo, out0.tmp_hi,
@@ -198,8 +198,8 @@ private theorem iv_dot_helper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     hmDot, ?_, ?_, ?_, ?_, ?_⟩
   · intro mR hmR
     exact ⟨probMem_col_slice (R := array64 thetaOutPtr thetaWs ⋆ restOut ⋆ R)
-        (sep_cast hmR (by ac_rfl)) hVal hj,
-      ⟨ProbMem probPtr ps pb ⋆ restOut ⋆ R, sep_cast hmR (by ac_rfl)⟩⟩
+        (sep_cast hmR (by fperm)) hVal hj,
+      ⟨ProbMem probPtr ps pb ⋆ restOut ⋆ R, sep_cast hmR (by fperm)⟩⟩
   · simp [List.length_take, List.length_drop, hPn]; omega
   · omega
   · unfold bwenMaxDim at hnM; omega
@@ -207,7 +207,7 @@ private theorem iv_dot_helper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     have hmRe : HelperMem probPtr thetaOutPtr outPtr ps pb thetaWs
         { out0 with tmp_lo := lo', tmp_hi := hi' } R m' := by
       unfold HelperMem; rw [← bwenCertOutMem_join_tmp outPtr out0 lo' hi']
-      dsimp only [restOut] at hm'; exact sep_cast hm' (by ac_rfl)
+      dsimp only [restOut] at hm'; exact sep_cast hm' (by fperm)
     exact hk ok { out0 with tmp_lo := lo', tmp_hi := hi' } m' hmRe
 
 private theorem group_is_pure_helper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -225,7 +225,7 @@ private theorem group_is_pure_helper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
   refine head_wp_call hargs ?_
   refine hPure _ m _ X ⟨ps, pb, P,
     array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R,
-    by unfold HelperMem at hm; exact sep_cast hm (by ac_rfl),
+    by unfold HelperMem at hm; exact sep_cast hm (by fperm),
     hVal, hg01, hg1p, fun ok _ => hk ok⟩
 
 private theorem sgl_bisect_helper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -244,9 +244,9 @@ private theorem sgl_bisect_helper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     wp Γ Q X (Expr.call "bwen_sgl_bisect_alpha" args k) m := by
   refine head_wp_call hargs ?_
   refine hBisect _ m _ X ⟨ps, pb, P, thetaWs, out0, R,
-    by unfold HelperMem at hm; exact sep_cast hm (by ac_rfl),
+    by unfold HelperMem at hm; exact sep_cast hm (by fperm),
     hVal, hg, hthetaL, fun aOut out' m' hm' =>
-      hk aOut out' m' (by unfold HelperMem; exact sep_cast hm' (by ac_rfl))⟩
+      hk aOut out' m' (by unfold HelperMem; exact sep_cast hm' (by fperm))⟩
 
 private theorem rescale_view_r_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {betaWs rWs thetaWs : List (BitVec 64)}
@@ -256,7 +256,7 @@ private theorem rescale_view_r_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : 
       Shield (ProbMem probPtr ps pb ⋆
         (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         BwenCertOutMem outPtr outL ⋆ R)) m := by
-  unfold RescaleMem at hm; unfold Shield; exact sep_cast hm (by ac_rfl)
+  unfold RescaleMem at hm; unfold Shield; exact sep_cast hm (by fperm)
 
 private theorem rescale_of_r_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {betaWs rWs thetaWs' : List (BitVec 64)}
@@ -266,7 +266,7 @@ private theorem rescale_of_r_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : Bi
         (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         BwenCertOutMem outPtr outL ⋆ R)) m) :
     RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs thetaWs' outL R m := by
-  unfold Shield at hm; unfold RescaleMem; exact sep_cast hm (by ac_rfl)
+  unfold Shield at hm; unfold RescaleMem; exact sep_cast hm (by fperm)
 
 private theorem rescale_view_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {betaWs rWs thetaWs : List (BitVec 64)}
@@ -276,7 +276,7 @@ private theorem rescale_view_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : Bi
       Shield (ProbMem probPtr ps pb ⋆
         (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         array64 rPtr rWs ⋆ BwenCertOutMem outPtr outL ⋆ R)) m := by
-  unfold RescaleMem at hm; unfold Shield; exact sep_cast hm (by ac_rfl)
+  unfold RescaleMem at hm; unfold Shield; exact sep_cast hm (by fperm)
 
 private theorem rescale_of_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {betaWs rWs thetaWs' : List (BitVec 64)}
@@ -286,7 +286,7 @@ private theorem rescale_of_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : BitV
         (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         array64 rPtr rWs ⋆ BwenCertOutMem outPtr outL ⋆ R)) m) :
     RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs thetaWs' outL R m := by
-  unfold Shield at hm; unfold RescaleMem; exact sep_cast hm (by ac_rfl)
+  unfold Shield at hm; unfold RescaleMem; exact sep_cast hm (by fperm)
 
 private theorem rescale_view_out {probPtr betaPtr rPtr thetaOutPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {betaWs rWs thetaWs : List (BitVec 64)}
@@ -310,7 +310,7 @@ private theorem rescale_view_out {probPtr betaPtr rPtr thetaOutPtr outPtr : BitV
         outL.tmp_lo, outL.tmp_hi, outL.certified, outL.screenedCount] ⋆
       (cell64 (outPtr + 64#64) outL.errCode ⋆ emp)) ⋆ R) m at hm
   simp only [sep_emp] at hm
-  unfold Shield; exact sep_cast hm (by ac_rfl)
+  unfold Shield; exact sep_cast hm (by fperm)
 
 private theorem dual_lower_rescale_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDual : Γ.Has "bwen_dual_lower" bwenDualLowerSpec)
@@ -336,9 +336,9 @@ private theorem dual_lower_rescale_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     wp Γ Q X (Expr.call "bwen_dual_lower" args k) m := by
   refine head_wp_call hargs ?_
   refine hDual _ m _ X ⟨ps, pb, P, betaWs, thetaWs, out0, array64 rPtr rWs ⋆ R,
-    by unfold RescaleMem at hm; exact sep_cast hm (by ac_rfl),
+    by unfold RescaleMem at hm; exact sep_cast hm (by fperm),
     hVal, hbetaL, hthetaL, fun ok out' m' hpost hok =>
-      hk ok out' m' (by unfold RescaleMem; exact sep_cast hpost.2.2.2.2.2 (by ac_rfl)) hok⟩
+      hk ok out' m' (by unfold RescaleMem; exact sep_cast hpost.2.2.2.2.2 (by fperm)) hok⟩
 
 /-! ## 2. Phase 1: `bwen_rescale_kaczmarz_project_wp` -/
 
@@ -385,7 +385,7 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                 have hgLt : g.toNat < P.effNg := by unfold UnifiedProb.effNg; omega
                 refine wp_bwen_grp_all
                   (F := array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R)
-                  (by unfold HelperMem at hm0; exact sep_cast hm0 (by ac_rfl))
+                  (by unfold HelperMem at hm0; exact sep_cast hm0 (by fperm))
                   hVal hgLt fun _ g0 _ g1 _ kd _ gw hg01 hg1p => ?_
                 have hC := helper_view_coord hm0
                 clear hHdr0
@@ -453,7 +453,7 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                                     refine wp_bwen_grp_all
                                       (F := array64 thetaOutPtr th5 ⋆
                                         BwenCertOutMem outPtr out5 ⋆ R)
-                                      (by unfold HelperMem at hm5; exact sep_cast hm5 (by ac_rfl))
+                                      (by unfold HelperMem at hm5; exact sep_cast hm5 (by fperm))
                                       hVal hg5Lt fun _ g0 _ g1 _ kd _ gw hg01 hg1p => ?_
                                     sym =>
                                       fjoin! (fun (_ : Tup Val [.bool]) ml6 =>
@@ -553,7 +553,7 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                                                         rename_i pk8 _ hpk8 hm8'
                                                         bv_inc1 k8 as hk1
                                                         exact ⟨by rw [hk1]; omega, pk8, by omega,
-                                                          sep_cast hm8' (by ac_rfl)⟩
+                                                          sep_cast hm8' (by fperm)⟩
                                                     · tactic =>
                                                         exact ⟨th8, out7, hth8,
                                                           helper_of_col_theta hCT8 hVal hj6p⟩
@@ -569,8 +569,8 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
       · tactic => exact ⟨th6, out6, hth6, hm6⟩
   · sym => fsteps; tactic => exact ⟨hg01, th5, out5, hth5, hm5⟩)
                                         · fsteps; tactic => exact ⟨th5, out5, hth5, hm5⟩
-                                · tactic => bv_omega
-                                · tactic => exact ⟨by bv_omega, th5, out5, hth5, hm5⟩
+                                · tactic => wnf_omega
+                                · tactic => exact ⟨by wnf_omega, th5, out5, hth5, hm5⟩
                                 · tactic => exact ⟨th5, out5, hth5, hm5⟩
                         · tactic => exact hInv4
                     · sym => fsteps; tactic => exact ⟨thetaWs, out0, hthetaL, hm0⟩
@@ -652,7 +652,7 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
                           have hg11Lt : g11.toNat < P.effNg := by unfold UnifiedProb.effNg; omega
                           refine wp_bwen_grp_all
                             (F := array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out11 ⋆ R)
-                            (by unfold HelperMem at hm11; exact sep_cast hm11 (by ac_rfl))
+                            (by unfold HelperMem at hm11; exact sep_cast hm11 (by fperm))
                             hVal hg11Lt fun _ g0 _ g1 _ kd _ gw hg01 hg1p => ?_
                           sym =>
                             fjoin! (fun (_ : Tup Val [i64, f64]) ml11' =>
@@ -776,14 +776,14 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
                     have hg10Lt : g10.toNat < P.effNg := by unfold UnifiedProb.effNg; omega
                     refine wp_bwen_grp_kind
                       (F := array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R)
-                      (by unfold HelperMem at hm0; exact sep_cast hm0 (by ac_rfl))
+                      (by unfold HelperMem at hm0; exact sep_cast hm0 (by fperm))
                       hVal hg10Lt fun _ kd10 => ?_
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         refine wp_bwen_grp_weight
                           (F := array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R)
-                          (by unfold HelperMem at hm0; exact sep_cast hm0 (by ac_rfl))
+                          (by unfold HelperMem at hm0; exact sep_cast hm0 (by fperm))
                           hVal hg10Lt fun _ gw10 => ?_
                         sym => fsteps
         · subst hml9
@@ -827,7 +827,7 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
   obtain ⟨_, hHdr0⟩ := probMem_view_hdr
     (F := (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
       array64 rPtr rWs ⋆ array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R)
-    (by unfold RescaleMem at hm0; exact sep_cast hm0 (by ac_rfl))
+    (by unfold RescaleMem at hm0; exact sep_cast hm0 (by fperm))
   clear hm
   sym =>
     fsteps_nogrp
@@ -849,7 +849,7 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
               rename_i pk _ hpk hm'
               bv_inc1 i as h1
               exact ⟨by rw [h1]; omega, pk, outL, by omega,
-                rescale_of_r_theta (sep_cast hm' (by ac_rfl))⟩
+                rescale_of_r_theta (sep_cast hm' (by fperm))⟩
           · tactic =>
               have hOutL := rescale_view_out hmL
               clear hRT
@@ -868,14 +868,14 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                 (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ array64 rPtr rWs ⋆ R
               refine head_wp_call (vs := (probPtr, thetaOutPtr, outPtr, ())) rfl
                 (hKacz _ ml _ X ⟨ps, pb, P, thL, outL, Rext,
-                  by unfold RescaleMem at hmL; dsimp only [Rext]; exact sep_cast hmL (by ac_rfl),
+                  by unfold RescaleMem at hmL; dsimp only [Rext]; exact sep_cast hmL (by fperm),
                   hVal, hthL, fun thK outK mK hthK hmK => ?_⟩)
               refine head_wp_call (vs := (probPtr, thetaOutPtr, outPtr, ())) rfl
                 (hAlpha _ mK _ X ⟨ps, pb, P, thK, outK, Rext, hmK, hVal, hthK,
                   fun alpha outA mA hmA => ?_⟩)
               have hmA' : RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs
                   thK outA R mA := by
-                unfold RescaleMem; dsimp only [Rext] at hmA; exact sep_cast hmA (by ac_rfl)
+                unfold RescaleMem; dsimp only [Rext] at hmA; exact sep_cast hmA (by fperm)
               -- Scale `theta_out[i] = alpha * theta_out[i]`
               refine wp_loop_inv (ts := [i64])
                 (fun (i14, ()) ml14 => i14.toNat ≤ P.n ∧
@@ -892,7 +892,7 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                       rename_i pk14 _ hpk14 hm14'
                       bv_inc1 i14 as h1
                       exact ⟨by rw [h1]; omega, pk14, out14, by omega,
-                        rescale_of_theta (sep_cast hm14' (by ac_rfl))⟩
+                        rescale_of_theta (sep_cast hm14' (by fperm))⟩
                   · -- Retry loop (`retry < 6u`) + `theta = 0` fallback
                     ftactic =>
                       clear hTh14 J14 ih14 hi14Le
@@ -926,7 +926,7 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                                 rename_i pk17 _ hpk17 hm17'
                                 bv_inc1 i17 as h1
                                 exact ⟨by rw [h1]; omega, pk17, out17, by omega,
-                                  rescale_of_theta (sep_cast hm17' (by ac_rfl))⟩
+                                  rescale_of_theta (sep_cast hm17' (by fperm))⟩
                             · ftactic =>
                                 refine dual_lower_rescale_wp hDual rfl hm17 hVal hbetaL hth17
                                   fun okF outF mF hmF hokF => ?_
@@ -973,9 +973,9 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                                             rename_i pk16 _ hpk16 hm16'
                                             bv_inc1 i16 as h1
                                             exact ⟨by rw [h1]; omega, pk16, out16, by omega,
-                                              rescale_of_theta (sep_cast hm16' (by ac_rfl))⟩
-                                        · tactic => bv_omega
-                                        · tactic => exact ⟨by bv_omega, th16, out16, hth16, hm16⟩
+                                              rescale_of_theta (sep_cast hm16' (by fperm))⟩
+                                        · tactic => wnf_omega
+                                        · tactic => exact ⟨by wnf_omega, th16, out16, hth16, hm16⟩
                           · tactic => exact ⟨th15, out15, hth15, hm15⟩
                       · sym => fsteps; tactic => exact ⟨th14, out14, hth14, hm14⟩
 
@@ -990,7 +990,7 @@ public theorem bwen_rescale_dual_wp (Γ : Env)
   have hm' : (ProbMem probPtr ps pb ⋆
       (if (0#64 : BitVec 64) = 0#64 then emp else array64 0#64 []) ⋆
       array64 rPtr rWs ⋆ array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R) mem := by
-    simp only [↓reduceIte]; exact sep_cast hm (by ac_rfl)
+    simp only [↓reduceIte]; exact sep_cast hm (by fperm)
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1001,6 +1001,6 @@ public theorem bwen_rescale_dual_wp (Γ : Env)
         fsteps
         tactic =>
           simp only [↓reduceIte] at hm''
-          exact hQ ok thetaWs' out' m' htl' (sep_cast hm'' (by ac_rfl))
+          exact hQ ok thetaWs' out' m' htl' (sep_cast hm'' (by fperm))
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Checker.RescaleDual

@@ -128,7 +128,6 @@ public theorem rx_catd_wp (Γ : Env) (hAc : Γ.Has "rx_ac" acSpec) (hCat : Γ.Ha
         sym =>
           fsteps
           · ftactic =>
-              simp only [Blocks.get_here]
               rename_i hd0
               obtain rfl : done = 0#64 := hd0
               have ht4 := hc
@@ -164,7 +163,6 @@ public theorem rx_catd_wp (Γ : Env) (hAc : Γ.Has "rx_ac" acSpec) (hCat : Γ.Ha
                 rw [hgr.den (by omega), hgr.den hb] at h1
                 exact step_cat_alt hT (h2.trans (RE.Equiv.alt (RE.Equiv.refl _) h1))
           · ftactic =>
-              simp only [Blocks.get_here]
               rename_i hd0
               obtain rfl : done = 0#64 := hd0
               refine wp_call_of_spec _ _ (hCat _ _ _ _ ⟨cx', ws', hts', array64 cx'.tb

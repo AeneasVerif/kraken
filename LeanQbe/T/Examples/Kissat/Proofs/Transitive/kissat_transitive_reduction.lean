@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.ReductionHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_sort_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduction
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
@@ -30,7 +30,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Transitive
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

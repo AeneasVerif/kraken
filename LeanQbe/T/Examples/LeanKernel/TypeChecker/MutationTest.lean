@@ -99,7 +99,9 @@ structure LkEnvPinnedOn (ns : LkAccelNames) (env : LkEnv)
 @[expose] def mkSafeInductVal (nm : LkName) : LkInductiveVal :=
   { toConstantVal := ⟨nm, [], .sort .zero⟩
     numParams := 0, numIndices := 0, all := [nm], ctors := []
-    numNested := 0, isRec := false, isUnsafe := false, isReflexive := false }
+    numNested := 0, isRec := false, isUnsafe := false
+    isImpredicative := true, isK := false, hasProjections := false
+    hasEta := false, hasLargeElim := true }
 
 @[expose] def mkSafeCtorVal (nm ind : LkName) : LkConstructorVal :=
   { toConstantVal := ⟨nm, [], .const ind []⟩
@@ -720,7 +722,9 @@ theorem poly_eq_constSafeStd3 :
       { toConstantVal := ⟨lkStrName1 "Eq", [u], eqTy⟩
         numParams := 2, numIndices := 1, all := [lkStrName1 "Eq"]
         ctors := [lkStrName2 "Eq" "refl"]
-        numNested := 0, isRec := false, isUnsafe := false, isReflexive := false }
+        numNested := 0, isRec := false, isUnsafe := false
+        isImpredicative := true, isK := true, hasProjections := false
+        hasEta := false, hasLargeElim := true }
     let env : LkEnv := { constants := [(lkStrName1 "Eq", .inductInfo eqIv)] }
     LkConstSafeStd3 env (lkStrName1 "Eq") := by
   dsimp only
@@ -744,7 +748,9 @@ theorem poly_exists_constSafeStd3 :
       { toConstantVal := ⟨lkStrName1 "Exists", [u], exTy⟩
         numParams := 2, numIndices := 0, all := [lkStrName1 "Exists"]
         ctors := [lkStrName2 "Exists" "intro"]
-        numNested := 0, isRec := false, isUnsafe := false, isReflexive := false }
+        numNested := 0, isRec := false, isUnsafe := false
+        isImpredicative := true, isK := false, hasProjections := false
+        hasEta := false, hasLargeElim := false }
     let env : LkEnv := { constants := [(lkStrName1 "Exists", .inductInfo exIv)] }
     LkConstSafeStd3 env (lkStrName1 "Exists") := by
   dsimp only
@@ -769,7 +775,9 @@ theorem poly_prod_constSafeStd3 :
       { toConstantVal := ⟨lkStrName1 "Prod", [u, v], prodTy⟩
         numParams := 2, numIndices := 0, all := [lkStrName1 "Prod"]
         ctors := [lkStrName2 "Prod" "mk"]
-        numNested := 0, isRec := false, isUnsafe := false, isReflexive := false }
+        numNested := 0, isRec := false, isUnsafe := false
+        isImpredicative := false, isK := false, hasProjections := true
+        hasEta := true, hasLargeElim := true }
     let env : LkEnv := { constants := [(lkStrName1 "Prod", .inductInfo prodIv)] }
     LkConstSafeStd3 env (lkStrName1 "Prod") := by
   dsimp only

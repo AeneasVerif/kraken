@@ -5,17 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Parse.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_activate_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_tumble_finish
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_next_lit
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_inv_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_sub
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
+public import LeanQbe.T.Examples.Kissat.Spec.Parse
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
@@ -39,7 +32,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

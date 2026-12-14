@@ -43,7 +43,9 @@ local macro "dsimp_qcore" : tactic =>
 
 private theorem rv32im_sub_rv32imacM : Config.rv32im.SubConfig Config.rv32imacM :=
   ⟨rfl, fun _ => rfl, fun h => Bool.noConfusion h, fun h => Bool.noConfusion h,
-   fun h => Bool.noConfusion h, fun h => PrivMode.noConfusion h, fun h => Bool.noConfusion h⟩
+   fun h => Bool.noConfusion h, fun h => PrivMode.noConfusion h, fun h => Bool.noConfusion h,
+   fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, fun h => Bool.noConfusion h,
+   fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, fun h => Bool.noConfusion h⟩
 private theorem ite_some_elim {α : Type} {c : Bool} {a b : Option α} {x : α}
     (h : (if c = true then a else b) = some x) :
     (c = true ∧ a = some x) ∨ (c = false ∧ b = some x) := by
@@ -597,7 +599,17 @@ private theorem rvc_nonJump_op_and_ctrl [Kraken.Labels] (w : BitVec 32) (op : Op
   | .SLLIW .., _, hc, _ | .SRLIW .., _, hc, _ | .SRAIW .., _, hc, _ | .ADDW .., _, hc, _
   | .SUBW .., _, hc, _ | .SLLW .., _, hc, _ | .SRLW .., _, hc, _ | .SRAW .., _, hc, _
   | .MULW .., _, hc, _ | .DIVW .., _, hc, _ | .DIVUW .., _, hc, _ | .REMW .., _, hc, _
-  | .REMUW .., _, hc, _ => exact False.elim hc.2
+  | .REMUW .., _, hc, _ | .ANDN .., _, hc, _ | .ORN .., _, hc, _ | .XNOR .., _, hc, _
+  | .CLZ .., _, hc, _ | .CTZ .., _, hc, _ | .CPOP .., _, hc, _ | .MAX .., _, hc, _
+  | .MAXU .., _, hc, _ | .MIN .., _, hc, _ | .MINU .., _, hc, _ | .SEXT_B .., _, hc, _
+  | .SEXT_H .., _, hc, _ | .ZEXT_H .., _, hc, _ | .ROL .., _, hc, _ | .ROR .., _, hc, _
+  | .RORI .., _, hc, _ | .ORC_B .., _, hc, _ | .REV8 .., _, hc, _ | .SH1ADD .., _, hc, _
+  | .SH2ADD .., _, hc, _ | .SH3ADD .., _, hc, _ | .BCLR .., _, hc, _ | .BEXT .., _, hc, _
+  | .BINV .., _, hc, _ | .BSET .., _, hc, _ | .BCLRI .., _, hc, _ | .BEXTI .., _, hc, _
+  | .BINVI .., _, hc, _ | .BSETI .., _, hc, _ | .BREV8 .., _, hc, _ | .ZIP .., _, hc, _
+  | .UNZIP .., _, hc, _ | .PACK .., _, hc, _ | .PACKH .., _, hc, _ | .CLMUL .., _, hc, _
+  | .CLMULH .., _, hc, _ | .CZERO_EQZ .., _, hc, _ | .CZERO_NEZ .., _, hc, _ =>
+    exact False.elim hc.2
   | .AUIPC _ c, hI, hc, _ =>
     cases c with
     | int64 _ =>

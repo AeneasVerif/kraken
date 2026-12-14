@@ -5,11 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DeduceTheory
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_recompute_and_promote
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_subsumes_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_subsumes_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -32,7 +29,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

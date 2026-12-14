@@ -4,9 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce_purge
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_mark_reason_clauses
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Examples.Kissat.Src.Reduce
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
@@ -26,7 +26,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Reduce
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC

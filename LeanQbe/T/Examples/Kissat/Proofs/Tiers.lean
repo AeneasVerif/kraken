@@ -35,6 +35,10 @@ open LeanQbe.T.Examples.Kissat.Src.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 
+public theorem specs_nodup : (Spec.Tiers.specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : Spec.Tiers.specs.all SpecEntry.noExit = true := rfl
+
 public theorem sigs_eq :
     Spec.Tiers.specs.map SpecEntry.sig = Src.Tiers.fns.map Fn.sig := by
   decide
@@ -42,18 +46,23 @@ public theorem sigs_eq :
 public theorem segCert :
     SegCert Spec.Float64.specs Src.Tiers.fns Spec.Tiers.specs := by
   intro Γ hdeps hrows
-  have hFromU64 := has_f64u_from_u64 hdeps
-  have hAdd := has_f64u_add hdeps
-  have hSub := has_f64u_sub hdeps
-  have hMul := has_f64u_mul hdeps
-  have hDiv := has_f64u_div hdeps
-  have hToU64 := has_f64u_to_u64 hdeps
+  have hFromU64 : Γ.Has "f64u_from_u64" f64uFromU64Spec := SpecTable.has_at hdeps 8 rfl (by xfree)
+  have hAdd : Γ.Has "f64u_add" f64uAddSpec := SpecTable.has_at hdeps 3 rfl (by xfree)
+  have hSub : Γ.Has "f64u_sub" f64uSubSpec := SpecTable.has_at hdeps 4 rfl (by xfree)
+  have hMul : Γ.Has "f64u_mul" f64uMulSpec := SpecTable.has_at hdeps 5 rfl (by xfree)
+  have hDiv : Γ.Has "f64u_div" f64uDivSpec := SpecTable.has_at hdeps 6 rfl (by xfree)
+  have hToU64 : Γ.Has "f64u_to_u64" f64uToU64Spec := SpecTable.has_at hdeps 9 rfl (by xfree)
   have hInit := has_kissat_tiers_init hrows
-  have hEnsure := has_kissat_tiers_ensure_init hrows
-  have hSync := has_kissat_sync_tier_limits hrows
-  have hComputeMode := has_kissat_compute_tier_limits_mode hrows
-  have hComputeAndSet := has_kissat_compute_and_set_tier_limits hrows
-  have hDrInit := has_kissat_decision_rate_init hrows
+  have hEnsure : Γ.Has "kissat_tiers_ensure_init" tiersEnsureInitSpec :=
+    SpecTable.has_at hrows 1 rfl (by xfree)
+  have hSync : Γ.Has "kissat_sync_tier_limits" syncTierLimitsSpec :=
+    SpecTable.has_at hrows 3 rfl (by xfree)
+  have hComputeMode : Γ.Has "kissat_compute_tier_limits_mode" computeTierLimitsModeSpec :=
+    SpecTable.has_at hrows 4 rfl (by xfree)
+  have hComputeAndSet : Γ.Has "kissat_compute_and_set_tier_limits" computeAndSetTierLimitsSpec :=
+    SpecTable.has_at hrows 5 rfl (by xfree)
+  have hDrInit : Γ.Has "kissat_decision_rate_init" decisionRateInitSpec :=
+    SpecTable.has_at hrows 15 rfl (by xfree)
   refine ⟨SpecEntry.Impl.of (kissat_tiers_init_wp Γ), ?_⟩
   refine ⟨SpecEntry.Impl.of (kissat_tiers_ensure_init_wp Γ hInit), ?_⟩
   refine ⟨SpecEntry.Impl.of (kissat_add_ticks_wp Γ hEnsure), ?_⟩
@@ -75,6 +84,6 @@ public theorem segCert :
   refine ⟨SpecEntry.Impl.of (kissat_decision_rate_allow_wp Γ hEnsure hSub hDiv), trivial⟩
 
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Tiers.fns, Spec.Tiers.specs, Spec.Float64.specs, sigs_eq, Spec.Tiers.specs_noExit, segCert⟩
+  ⟨Src.Tiers.fns, Spec.Tiers.specs, Spec.Float64.specs, sigs_eq, specs_noExit, segCert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Tiers

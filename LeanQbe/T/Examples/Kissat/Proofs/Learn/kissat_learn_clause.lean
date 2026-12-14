@@ -4,11 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_determine_new_level
-public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_eagerly_subsume_last_learned
-public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_learn_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
-public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce_purge
+public import LeanQbe.T.Examples.Kissat.Spec.Learn
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Src.Learn
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.LearnClauseCtx
@@ -36,7 +33,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Learn
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC

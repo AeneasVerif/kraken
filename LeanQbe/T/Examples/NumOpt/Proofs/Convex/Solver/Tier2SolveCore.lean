@@ -759,10 +759,10 @@ private theorem solve_core_post_prenorm_tier2_wp {Γ : Env} {Q : Post [.bool]} {
               omega
             refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
               (hMonoBlk _ _ _ X ⟨ps, pb, P, stL, sbL, BwenVsolvCfgMem cfgPtr cfg ⋆ R,
-                sep_cast hmL (by unfold FullMem; ac_rfl), hVal, hWfL,
+                sep_cast hmL (by unfold FullMem; fperm), hVal, hWfL,
                 fun md sbL1 mL1 _ _ hCn2_1 hCnh_1 hGf_1 _ _ _ hWfL1 hmL1 hT1C hT2C => ?_⟩)
             have hmL1' : FullMem probPtr ps pb cfgPtr cfg stPtr stL sbL1 R mL1 :=
-              sep_cast hmL1 (by unfold FullMem; ac_rfl)
+              sep_cast hmL1 (by unfold FullMem; fperm)
             have hInv1' : Tier1LoopInv P cfg.tol K (stL.iters.toNat + 1) sbL1.betaWs :=
               tier1LoopInv_step hCn21.1 hInv1L (hCn2L ▸ hT1C)
             have hInv2' : Tier2LoopInv P cfg.tol K (stL.iters.toNat + 1) sbL1.betaWs :=
@@ -945,7 +945,7 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
   refine head_wp_call (vs := (probPtr, ())) rfl
     (hValidate (probPtr, ()) _ _ X ⟨fun h0 => absurd h0 hpNe, fun _ =>
       ⟨ps, pb, BwenVsolvCfgMem cfgPtr cfg ⋆ VsolvStateMem stPtr st sb ⋆ R,
-        sep_cast hm (by ac_rfl), hLens, fun okV hokV => ?_⟩⟩)
+        sep_cast hm (by fperm), hLens, fun okV hokV => ?_⟩⟩)
   cases okV
   · sym =>
       fsteps_nogrp
@@ -1193,14 +1193,14 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
                             refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
                               (hPreNorm _ _ _ X
                                 ⟨ps, pb, P, stP, sbP, BwenVsolvCfgMem cfgPtr cfg ⋆ R,
-                                  sep_cast hmP (by unfold FullMem; ac_rfl), hVal, hWfP2,
+                                  sep_cast hmP (by unfold FullMem; fperm), hVal, hWfP2,
                                   fun okPre st1 sb1 m1 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 hIt1
                                       _ _ _ _ hB1 _ _ _ _ _ _ _ hWf1 hm1 hCompPre hSoundPre => ?_⟩)
                             have hPtrs1 : VsolvPtrsEq st1 st :=
                               vsolvPtrsEq_trans
                                 ⟨p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11⟩ hPtrsP
                             have hm1F : FullMem probPtr ps pb cfgPtr cfg stPtr st1 sb1 R m1 :=
-                              sep_cast hm1 (by unfold FullMem; ac_rfl)
+                              sep_cast hm1 (by unfold FullMem; fperm)
                             cases okPre
                             · have hm1V := fullMem_view.mp hm1F
                               let stErr : BwenVsolvStateStruct :=

@@ -4,25 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.ArrContract
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches_range
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_clauses_range
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_arena_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_arena
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_watch_large_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_connected
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_watches_dedup
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_elim_large_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_sweep_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_clauses_to_end
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_mark_reason_clauses_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_reduce
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_dense_collect
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
@@ -39,7 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

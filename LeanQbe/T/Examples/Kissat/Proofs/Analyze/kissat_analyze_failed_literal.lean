@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze_failed_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.FailedLitSteps1
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
@@ -28,7 +28,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Analyze
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
 import Init.Omega
+meta import Lean.Elab.Term
 
 /-!
 # Kernel-Fast `CPC1` Core Definitions (`Cpc.Wire.KModelCore`)
@@ -75,33 +76,63 @@ def mask512K : Nat :=
   let m256 := Nat.mul mask128K (Nat.add mask128K 2); Nat.mul m256 (Nat.add m256 2)
 abbrev align8K (n : Nat) : Nat := Nat.mul 8 (Nat.shiftRight (Nat.add n 7) 3)
 
--- Zero-`Const` `Bool.rec` macros used on the `evalNodesK` hot path to avoid inserting intermediate
--- `condK`/`andK`/`mux4K`/`mux8K`/`mux16K` wrapper applications into the kernel `m_whnf_cache`:
-local macro "ifB" c:term "then" t:term "else" f:term : term =>
-  `(Bool.rec (motive := fun _ => _) $f $t $c)
+-- Zero-`Const` `Bool.rec` elaborators used on the `evalNodesK` hot path (zero quotation bloat):
+private meta def stripStxInfo : Lean.Syntax → Lean.Syntax
+  | .node _ k as => .node .none k (as.map stripStxInfo)
+  | .atom _ v => .atom .none v
+  | .ident _ r v p => .ident .none r v p
+  | .missing => .missing
 
-local macro "andB" a:term:max b:term:max : term =>
-  `(Bool.rec (motive := fun _ => Bool) false $b $a)
+private meta def fmtTermStx (s : Lean.Syntax) : Lean.Elab.TermElabM String := do
+  if let some raw := s.reprint then return "(" ++ raw.trimAscii.toString ++ ")"
+  return "(" ++ (← Lean.PrettyPrinter.ppTerm ⟨s⟩).pretty ++ ")"
 
-local macro "mux4B" x:term:max b0:term:max b1:term:max b2:term:max b3:term:max : term =>
-  `(ifB (Nat.beq (Nat.land $x 2) 0)
-      then (ifB (Nat.beq (Nat.land $x 1) 0) then $b0 else $b1)
-      else (ifB (Nat.beq (Nat.land $x 1) 0) then $b2 else $b3))
+private meta def mkBoolRec (ty f t c : Lean.Expr) : Lean.Elab.TermElabM Lean.Expr := do
+  let mot := Lean.mkLambda `_ .default (Lean.mkConst ``Bool) ty
+  Lean.Meta.mkAppOptM ``Bool.rec #[some mot, some f, some t, some c]
 
-local macro "mux8B" x:term:max b0:term:max b1:term:max b2:term:max b3:term:max
-    b4:term:max b5:term:max b6:term:max b7:term:max : term =>
-  `(ifB (Nat.beq (Nat.land $x 4) 0)
-      then (mux4B $x $b0 $b1 $b2 $b3)
-      else (mux4B $x $b4 $b5 $b6 $b7))
+private meta def mkMuxBExpr (ty x : Lean.Expr) :
+    Nat → Array Lean.Syntax → Lean.Elab.TermElabM Lean.Expr
+  | 0, bs => Lean.Elab.Term.elabTerm bs[0]! (some ty)
+  | k + 1, bs => do
+    let half := bs.size / 2
+    let bit := Lean.mkNatLit (1 <<< k)
+    let cond := Lean.mkApp2 (Lean.mkConst ``Nat.beq)
+      (Lean.mkApp2 (Lean.mkConst ``Nat.land) x bit) (Lean.mkNatLit 0)
+    let t ← mkMuxBExpr ty x k (bs.extract 0 half)
+    let f ← mkMuxBExpr ty x k (bs.extract half bs.size)
+    mkBoolRec ty f t cond
 
-local macro "mux16B" x:term:max
-    b0:term:max b1:term:max b2:term:max b3:term:max
-    b4:term:max b5:term:max b6:term:max b7:term:max
-    b8:term:max b9:term:max b10:term:max b11:term:max
-    b12:term:max b13:term:max b14:term:max b15:term:max : term =>
-  `(ifB (Nat.beq (Nat.land $x 8) 0)
-      then (mux8B $x $b0 $b1 $b2 $b3 $b4 $b5 $b6 $b7)
-      else (mux8B $x $b8 $b9 $b10 $b11 $b12 $b13 $b14 $b15))
+local syntax (name := kmIfB) "ifB " term " then " term " else " term : term
+local syntax (name := kmAndB) "andB " term:max ppSpace term:max : term
+local syntax (name := kmMux8B) "mux8B " term:max (ppSpace colGt term:max)+ : term
+local syntax (name := kmMux16B) "mux16B " term:max (ppSpace colGt term:max)+ : term
+
+@[local term_elab kmIfB] private meta def elabKmIfB : Lean.Elab.Term.TermElab := fun s e? => do
+  let ty ← match e? with | some t => pure t | none => Lean.Meta.mkFreshTypeMVar
+  let c ← Lean.Elab.Term.elabTerm s[1] (some (Lean.mkConst ``Bool))
+  let t ← Lean.Elab.Term.elabTerm s[3] (some ty)
+  let f ← Lean.Elab.Term.elabTerm s[5] (some ty)
+  mkBoolRec ty f t c
+
+@[local term_elab kmAndB] private meta def elabKmAndB : Lean.Elab.Term.TermElab := fun s _ => do
+  let bTy := Lean.mkConst ``Bool
+  let a ← Lean.Elab.Term.elabTerm s[1] (some bTy)
+  let b ← Lean.Elab.Term.elabTerm s[2] (some bTy)
+  mkBoolRec bTy (Lean.mkConst ``Bool.false) b a
+
+@[local term_elab kmMux8B] private meta def elabKmMux8B : Lean.Elab.Term.TermElab := fun s e? => do
+  let bs := s[2].getArgs
+  if bs.size != 8 then throwError "mux8B expects 8 arms"
+  let ty ← match e? with | some t => pure t | none => Lean.Meta.mkFreshTypeMVar
+  mkMuxBExpr ty (← Lean.Elab.Term.elabTerm s[1] (some (Lean.mkConst ``Nat))) 3 bs
+
+@[local term_elab kmMux16B]
+private meta def elabKmMux16B : Lean.Elab.Term.TermElab := fun s e? => do
+  let bs := s[2].getArgs
+  if bs.size != 16 then throwError "mux16B expects 16 arms"
+  let ty ← match e? with | some t => pure t | none => Lean.Meta.mkFreshTypeMVar
+  mkMuxBExpr ty (← Lean.Elab.Term.elabTerm s[1] (some (Lean.mkConst ``Nat))) 4 bs
 
 def mux4K {α : Sort u} (x : Nat) (b0 b1 b2 b3 : α) : α :=
   condK (Nat.beq (Nat.land x 2) 0)
@@ -1075,18 +1106,19 @@ noncomputable def buildNatLitTrieK (M : KModel) (nSorts nNodes nLit : Nat)
       BinTrie.setK none (evalNatLitValK M nSorts nLit litTrie rec128) idx nt)
     128 mask128K nNodes nodeStream .empty
 
--- Shared zero-`Const` `Bool.rec` node-evaluation body expanded inside `evalNodesK` (so zero
--- per-node `evalNodeStepK`/`evalNodeValK`/`condK`/`mux8K` wrapper closures enter `m_whnf_cache`).
-local macro "evalNodeBody!" M₀:term:max prob₀:term:max nSorts:term:max nSyms₀:term:max
-    nPool₀:term:max nLit₀:term:max poolTrie₀:term:max litTrie₀:term:max natTrie₀:term:max
-    idx₀:term:max rec128:term:max st₀:term:max : term =>
-  `(let a0     := Nat.land $rec128 4294967295
-    let a1     := Nat.land (Nat.shiftRight $rec128 32) 4294967295
-    let w2     := Nat.land (Nat.shiftRight $rec128 64) 4294967295
+local syntax (name := kmEvalNodeBody) "evalNodeBody! " (ppSpace colGt term:max)+ : term
+
+@[local term_elab kmEvalNodeBody]
+private meta def elabKmEvalNodeBody : Lean.Elab.Term.TermElab := fun stx exp? => do
+  let as ← stx[1].getArgs.mapM fmtTermStx
+  if as.size != 12 then throwError "evalNodeBody! expects 12 arguments"
+  let src := s!"(let a0 := Nat.land {as[10]!} 4294967295
+    let a1 := Nat.land (Nat.shiftRight {as[10]!} 32) 4294967295
+    let w2 := Nat.land (Nat.shiftRight {as[10]!} 64) 4294967295
     let opCode := Nat.land w2 65535
     let arCode := Nat.shiftRight w2 16
-    let sid    := Nat.land (Nat.shiftRight $rec128 96) 4294967295
-    ifB (andB (natLtK sid $nSorts) (Nat.beq (Nat.shiftRight arCode 3) 0)) then
+    let sid := Nat.land (Nat.shiftRight {as[10]!} 96) 4294967295
+    ifB (andB (natLtK sid {as[2]!}) (Nat.beq (Nat.shiftRight arCode 3) 0)) then
       (((mux8B arCode
         (fun M _ _ _ _ _ _ natTrie _ a0 a1 opCode sid _ =>
           ifB (andB (Nat.beq a0 0) (Nat.beq a1 0)) then
@@ -1134,7 +1166,7 @@ local macro "evalNodeBody!" M₀:term:max prob₀:term:max nSorts:term:max nSyms
              else ifB (Nat.beq opCode 0x3E) then
               let dv? : Option (DynVal M.R M.U M.D) :=
                 match limbsToRat? (extractLimbsK litTrie a1 a0) with
-                | some q => letI : RealField M.R := M.realField
+                | some q => letI : RealField M.R := M.realField;
                             some ⟨.real, RealField.ofRat (R := M.R) q⟩
                 | none => none
               packNodeResultK M sid dv?
@@ -1172,10 +1204,14 @@ local macro "evalNodeBody!" M₀:term:max prob₀:term:max nSorts:term:max nSyms
             BinTrie Nat → BinTrie Nat → BinTrie (Option Nat) → Nat → Nat → Nat → Nat → Nat →
             BinTrie (BinTrie (Option (Σ s : Nat, ValK M p s))) →
             Option (Σ s : Nat, ValK M p s))
-        $M₀ $prob₀ $nSyms₀ $nPool₀ $nLit₀ $poolTrie₀ $litTrie₀ $natTrie₀
-        $idx₀ a0 a1 opCode sid $st₀)
-    else none)
+        {as[0]!} {as[1]!} {as[3]!} {as[4]!} {as[5]!} {as[6]!} {as[7]!} {as[8]!}
+        {as[9]!} a0 a1 opCode sid {as[11]!})
+    else none)"
+  match Lean.Parser.runParserCategory (← Lean.getEnv) `term src "<kmodel>" with
+  | .ok pStx => Lean.Elab.Term.elabTerm (stripStxInfo pStx) exp?
+  | .error e => throwError "KModelCore parse error: {e}"
 
+set_option linter.unusedVariables false in
 /-- Evaluate one 128-bit `NodeRec` at global index `idx₀` (expands `evalNodeBody!`). -/
 noncomputable def evalNodeValK (M₀ : KModel) {prob : Nat}
     (nSorts nSyms₀ nPool₀ nLit₀ : Nat)
@@ -1194,6 +1230,7 @@ noncomputable def evalNodeStepK (M : KModel) {prob : Nat}
   pagedPush8K none (evalNodeValK M nSorts nSyms nPool nLit poolTrie litTrie natTrie idx rec128 st)
     idx st
 
+set_option linter.unusedVariables false in
 /-- Ruling 2 `Wire.evalNodesK`: bottom-up kernel-fast DAG evaluation of all `PROB.NODE` entries
 in `O(n_nodes · log n_nodes)` kernel steps (`Bool.rec`-inlined inner loop, `< 6 GiB` at 100k). -/
 noncomputable def evalNodesK (M₀ : KModel) (prob₀ : Nat) :

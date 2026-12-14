@@ -3,8 +3,8 @@ Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_large_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeHelpers
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
@@ -23,7 +23,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
-open Std.Sat LeanQbe.T LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
+open Std.Internal.Sat LeanQbe.T LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Limits

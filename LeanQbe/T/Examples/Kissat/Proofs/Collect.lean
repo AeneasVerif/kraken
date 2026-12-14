@@ -104,17 +104,17 @@ public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
   have hFlushImpl : Γ.Has "kissat_flush_binary_watches_impl" flushBinaryWatchesImplSpec :=
     SpecTable.has_at hOwn 8 rfl flushBinaryWatchesImplSpec_xfree
   have hSweep : Γ.Has "kissat_sparse_sweep_clause" sparseSweepClauseSpec :=
-    SpecTable.has_at hOwn 10 rfl sparseSweepClauseSpec_xfree
+    SpecTable.has_at hOwn 10 rfl (by xfree)
   have hPass2 : Γ.Has "kissat_move_redundant_pass2" movePass2Spec :=
-    SpecTable.has_at hOwn 12 rfl movePass2Spec_xfree
+    SpecTable.has_at hOwn 12 rfl (by xfree)
   have hBuf : Γ.Has "kissat_move_redundant_buffered" moveBufSpec :=
-    SpecTable.has_at hOwn 13 rfl moveBufSpec_xfree
+    SpecTable.has_at hOwn 13 rfl (by xfree)
   have hMoveEnd : Γ.Has "kissat_move_redundant_clauses_to_end" moveEndSpec :=
-    SpecTable.has_at hOwn 14 rfl moveEndSpec_xfree
+    SpecTable.has_at hOwn 14 rfl (by xfree)
   have hSparseImpl : Γ.Has "kissat_sparse_collect_impl" sparseCollectImplSpec :=
-    SpecTable.has_at hOwn 15 rfl sparseCollectImplSpec_xfree
+    SpecTable.has_at hOwn 15 rfl (by xfree)
   have hMarkImpl : Γ.Has "kissat_mark_reason_clauses_impl" markReasonsSpec :=
-    SpecTable.has_at hOwn 16 rfl markReasonsSpec_xfree
+    SpecTable.has_at hOwn 16 rfl (by xfree)
   simp only [Src.Collect.fns, Spec.Collect.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     trivial⟩

@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_is_ws
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

@@ -4,9 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
-public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
@@ -32,7 +29,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Search
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -144,5 +141,38 @@ theorem SearchSparseInvW.toSparse {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : SearchSparseInvW F0 F_cur h vs) :
     SearchSparseInv F0 h vs :=
   ⟨F_cur, hw⟩
+
+/-- Shared body of `Spec.Search.simplifySpec` (reused by `Vibesat.Spec.Search`). -/
+abbrev SimplifySpecBody (hp : BitVec 64) (do_probe : Bool)
+    (m : Mem 64) (Q : Tup Val [i64] → Mem 64 → Prop) : Prop :=
+  ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
+    M6Geom hp ext ∧ SearchHdrBounds h ∧ ArrLensOk h preprocessArrs vs ∧
+    SearchSparseInv F0 h vs ∧
+    (SearchPrepMem hp h ext vs ⋆ R) m ∧
+    ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+      M6Geom hp ext' → CompactCfgCompat h h' →
+      SearchHdrBounds h' → ArrLensOk h' preprocessArrs vs' →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
+      h'.fuel.toNat ≤ h.fuel.toNat →
+      (r = 20#64 → F0.Unsat) →
+      (r = 1#64 → SearchSparseInv F0 h' vs' ∧ (do_probe = true → h'.cur_level = 0#64)) →
+      (SearchPrepMem hp h' ext' vs' ⋆ R) m' →
+      Q (r, ()) m'
+
+/-- Shared body of `Spec.Search.searchSpec` (reused by `Vibesat.Spec.Search`). -/
+abbrev SearchSpecBody (hp : BitVec 64)
+    (m : Mem 64) (Q : Tup Val [i64] → Mem 64 → Prop) : Prop :=
+  ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
+    M6Geom hp ext ∧ SearchHdrBounds h ∧ ArrLensOk h searchArrs vs ∧
+    SearchSparseInv F0 h vs ∧ h.cur_level = 0#64 ∧
+    (SearchMem hp h ext vs ⋆ R) m ∧
+    ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+      M6Geom hp ext' → CompactCfgCompat h h' →
+      SearchHdrBounds h' → ArrLensOk h' searchArrs vs' →
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+      (r = 20#64 → F0.Unsat) →
+      (r = 10#64 → h'.extend_len.toNat ≤ h'.extend_cap.toNat) →
+      (SearchMem hp h' ext' vs' ⋆ R) m' →
+      Q (r, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Search

@@ -6,8 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
@@ -29,7 +27,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

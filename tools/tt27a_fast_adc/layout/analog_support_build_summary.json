@@ -1,0 +1,13 @@
+{
+  "gds": "layout/tt27a_analog_support.gds",
+  "cdl": "layout/tt27a_analog_support_hybrid.cdl",
+  "outline_um": [
+    113.10000000000001,
+    291.11
+  ],
+  "area_mm2": 0.03292,
+  "n_left_m3_spines": 22,
+  "n_right_m3_spines": 13,
+  "forbidden_layers_count": 0,
+  "forbidden_layers": []
+}

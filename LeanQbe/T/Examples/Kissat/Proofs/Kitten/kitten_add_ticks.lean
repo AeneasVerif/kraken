@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Views
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
@@ -62,9 +62,9 @@ public theorem kitten_add_ticks_wp (Γ : Env) :
             rw [kittenMem_eq_hdr_tail, htail_eq, ← hhd]; fperm hm'
       · intro J hJ
         rw [h11]
-        t_wp_unfold
         unfold kittenAddTicksVal at hJ
-        simp only [LeanQbe.T.vals, LeanQbe.T.Arg.val] at *
-        grind [BitVec.ule]
+        sym =>
+          fsteps_nogrp
+          all_goals ftactic => grind [BitVec.ule]
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

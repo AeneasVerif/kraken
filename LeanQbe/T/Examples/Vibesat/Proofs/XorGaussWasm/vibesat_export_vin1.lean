@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
@@ -27,7 +27,7 @@ set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.Ext

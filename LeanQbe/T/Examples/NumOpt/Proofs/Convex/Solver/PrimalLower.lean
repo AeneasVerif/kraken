@@ -1292,7 +1292,7 @@ private theorem pl_res_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
         ps.pGroupKind, ps.pGroupW] ⋆
       array64 ps.pX pb.xWs ⋆ array64 betaPtr betaWs ⋆
       array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ R_l3) ml := by
-    dsimp only [PlMem] at hml; rw [hRl3Def]; exact sep_cast hml (by dsimp only [grpMem]; ac_rfl)
+    dsimp only [PlMem] at hml; rw [hRl3Def]; exact sep_cast hml (by dsimp only [grpMem]; fperm)
   clear hml
   refine wp_loop_inv_mu (ts := [i64, i64])
     (fun (j3, nnz, ()) m3 =>
@@ -1372,7 +1372,7 @@ private theorem pl_res_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                     Rxj ⋆ array64 betaPtr betaWs ⋆ R_l3) := ⟨_, rfl⟩
               have hmIn0 : (array64 (ps.pX + (j3 * ps.n) * 8#64) xjWs ⋆
                   array64 work2nPtr rWs3 ⋆ array64 aPtr aWs3 ⋆ R_in) m3 := by
-                rw [hSliceEq] at hm3; rw [hRinDef]; exact sep_cast hm3 (by ac_rfl)
+                rw [hSliceEq] at hm3; rw [hRinDef]; exact sep_cast hm3 (by fperm)
               clear hm3
               generalize hxjPtrDef :
                 ps.pX + (j3 * ps.n) * 8#64 = xjPtr at hSliceEq hmIn0 ⊢
@@ -1419,7 +1419,7 @@ private theorem pl_res_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                     have hStep1 := primalResColInnerInv_step1 hjLt3 hktLt hColT
                       (hxjGet kt.toNat hktLt) hgbj hpk hrk hak
                     subst hpr hpa
-                    exact ⟨hkt1Le, _, _, hkt1.symm ▸ hStep1, sep_cast hmFin (by ac_rfl)⟩
+                    exact ⟨hkt1Le, _, _, hkt1.symm ▸ hStep1, sep_cast hmFin (by fperm)⟩
                 -- Exit inner loop (`kt = P.n`): rejoin outer Loop 3
                 tactic =>
                   have hktNot : ¬kt.toNat < P.n := hPn ▸ (by assumption)
@@ -1430,7 +1430,7 @@ private theorem pl_res_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                         ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
                       array64 ps.pX pb.xWs ⋆ array64 betaPtr betaWs ⋆
                       array64 work2nPtr rWt ⋆ array64 aPtr aWt ⋆ R_l3) m3b := by
-                    rw [hSliceEq]; rw [hRinDef] at hm3b; exact sep_cast hm3b (by ac_rfl)
+                    rw [hSliceEq]; rw [hRinDef] at hm3b; exact sep_cast hm3b (by fperm)
                   exact hJcolOk (nnz + 1#64) rWt aWt m3b (hnnz1.symm ▸ hDone) hmBack
           · -- Branch `bj == 0.0`: zero column, `β j = 0`, `nnz` unchanged
             tactic =>
@@ -1452,7 +1452,7 @@ private theorem pl_res_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       have hj3Eq : j3.toNat = P.p := by omega
       have hOutFull : PrimalResOuterInv P β P.p nnz.toNat rWs3 aWs3 := hj3Eq ▸ hOut3
       have hm4 : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs3 aWs3 R m3 := by
-        rw [hRl3Def] at hm3; dsimp only [PlMem]; exact sep_cast hm3 (by dsimp only [grpMem]; ac_rfl)
+        rw [hRl3Def] at hm3; dsimp only [PlMem]; exact sep_cast hm3 (by dsimp only [grpMem]; fperm)
       have hQ_ninf : Q (0xFFF0000000000000#64, ()) m3 := hRetNInf rWs3 aWs3 m3 hrL3 haL3 hm4
       dsimp only
       fsplit_wp (pl_fit_wp hAddLo hAddHi hSubLo hMulLo hMulHi hDivHi hSqrtLo hVal0 hbetaL
@@ -1493,7 +1493,7 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
     unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
     rw [array64_split_at work2nPtr w2nWs P.n (by omega),
       (addr_mul8 work2nPtr ps.n P.n hPn).symm] at hm
-    dsimp only [PlMem]; exact sep_cast hm (by dsimp only [rWs0, aWs0]; ac_rfl)
+    dsimp only [PlMem]; exact sep_cast hm (by dsimp only [rWs0, aWs0]; fperm)
   clear hm
   dsimp only [PlMem] at hmUnf0
   sym =>
@@ -1513,7 +1513,7 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
         unfold ProbMem BwenProbMem BwenProbStruct.toWords
         dsimp only [PlMem] at hm'
         rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-        exact sep_cast hm' (by ac_rfl)
+        exact sep_cast hm' (by fperm)
       have hRetFin : ∀ (rWs aWs : List (BitVec 64)) (pLo : BitVec 64) (m' : Mem 64),
           rWs.length = P.n → aWs.length = P.n →
           PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m' →
@@ -1526,7 +1526,7 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
         unfold ProbMem BwenProbMem BwenProbStruct.toWords
         dsimp only [PlMem] at hm'
         rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-        exact sep_cast hm' (by ac_rfl)
+        exact sep_cast hm' (by fperm)
       -- Loop 1: verify finiteness + box feasibility of `beta[0..p)`
       refine wp_loop_inv_same (ts := [i64])
         (fun (j, ()) => j.toNat ≤ P.p ∧
@@ -1591,7 +1591,7 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
           have hmL2 : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
                 ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
               array64 ps.pY pb.yWs ⋆ array64 work2nPtr rWs0 ⋆ array64 aPtr aWs0 ⋆ R_l2) mem := by
-            rw [hRl2Def]; exact sep_cast hmUnf (by dsimp only [grpMem]; ac_rfl)
+            rw [hRl2Def]; exact sep_cast hmUnf (by dsimp only [grpMem]; fperm)
           clear hmUnf
           refine wp_loop_inv_mu (ts := [i64])
             (fun (i, ()) ml => i.toNat ≤ P.n ∧
@@ -1640,7 +1640,7 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
                   (fun k => hinit k (by omega))
               have hmlP : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R ml := by
                 rw [hRl2Def] at hml; dsimp only [PlMem]
-                exact sep_cast hml (by dsimp only [grpMem]; ac_rfl)
+                exact sep_cast hml (by dsimp only [grpMem]; fperm)
               dsimp only
               fsplit_wp (pl_res_wp hAddLo hAddHi hSubLo hMulLo hMulHi hDivHi hSqrtLo hVal0 hbetaL
                 hBetaFin hBoxFeas hInitAll hmlP hRetNInf hRetFin)

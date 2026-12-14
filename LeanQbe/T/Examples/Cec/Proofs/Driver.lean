@@ -6,16 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Cec.Src.Driver
 public import LeanQbe.T.Examples.Cec.Spec.Driver
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_rd32
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_next_u32
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_strash_step
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_init_kitten
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_cone_refute
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_check_equiv_sat
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_fold_miter_xor
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_check_output_sat
-public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_check_equiv_sim
+public import LeanQbe.T.Examples.Cec.Spec.Header
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_compute_layout
 import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_init_tables

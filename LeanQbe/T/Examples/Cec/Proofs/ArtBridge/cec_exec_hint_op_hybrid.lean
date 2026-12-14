@@ -4,12 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_exec_hint_op_hybrid
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_check_equiv_art_cut
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_check_equiv_art_cut_aux
-public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_re_strash
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_exec_hint_op
+public import LeanQbe.T.Examples.Cec.Spec.ArtBridge
+public import LeanQbe.T.Examples.Cec.Spec.Header
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.Src.ArtBridge
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic

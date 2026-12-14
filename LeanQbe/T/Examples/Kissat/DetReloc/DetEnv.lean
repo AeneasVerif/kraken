@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryHelpers
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetInitImplWP
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetSeededWP
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.InternalFull
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.FullLeaf
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
@@ -47,7 +47,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC ProofUtil
@@ -393,7 +393,7 @@ public theorem fullEnv_has_zt2 : fullEnv.Has "kissat_zero_tables_part2" kissatZe
 
 public theorem fullEnv_has_fixed_bytes : fullEnv.Has "kissat_fixed_bytes" kissatFixedBytesSpec :=
   Env.Sat.has fullEnv_sat_internal (.tail _ (.tail _ List.mem_cons_self))
-    kissatFixedBytesSpec_xfree
+    (fun _ _ _ _ _ h => h)
 
 public theorem fullEnv_has_init_header : fullEnv.Has "kissat_init_header" kissatInitHeaderSpec :=
   Env.Sat.has fullEnv_sat_internal (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self))))
@@ -777,7 +777,7 @@ private theorem init_ws_det_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers
     fperm hm2
   have hext'_len : (m6InitExt hd.switched).length = 288 := by
     rw [Proofs.Tiers.m6InitExt_len]; rfl
-  c0_hfast_nogrp
+  fsteps_straight
   exact hOk hd (m6InitExt hd.switched) a j rest m'' hav3456 hext'_len hsOk hm''_hdr
 
 private theorem kissat_init_workspace_det_wp (ρ₁ : Placement) :
@@ -799,19 +799,17 @@ private theorem kissat_init_workspace_det_wp (ρ₁ : Placement) :
   refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcarve', hav_rd', hcend, hcfit,
     by rw [hhp_to, hrem_to]; omega, by rw [hrem_to]; omega, hsp, ?_, ?_⟩
   · intro m' hm' hNoHdr
-    c0_hfast_nogrp
-    · exact Bool.noConfusion hc
-    · have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
-        rw [hreg]; fperm hm'
-      exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
-        have hlt := hNoHdr mv nc rest hp_
-        rw [hrem_to] at hlt
-        exact hlt)
+    fguard; fsteps_straight
+    have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
+      rw [hreg]; fperm hm'
+    exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
+      have hlt := hNoHdr mv nc rest hp_
+      rw [hrem_to] at hlt
+      exact hlt)
   · intro hd dynArr j rest m' hsOk hm'
     rw [hrem_to] at hsOk hm'
-    c0_hfast_nogrp
-    · exact init_ws_det_tiers_full hTiers hav3456 dynArr hsOk hm' hOk
-    · exact Bool.noConfusion hc
+    fguard; fsteps_straight
+    exact init_ws_det_tiers_full hTiers hav3456 dynArr hsOk hm' hOk
 
 private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
     ∀ xs m Q X, detSolveBytesSeededSpec ρ₁ xs m Q X →
@@ -850,38 +848,26 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
     hk_done 0#64 m (.inl rfl) (fun h => absurd h (by decide))
       (fun h => False.elim (hno h)) (fun _ h => absurd h (by decide)) hm0
   unfold Func.wp kissat_solve_bytes_seeded_body
-  c0_hstraight
-  refine wp_jnz_iff (fuel = 0#64) (by simp [Arg.val, beq_iff_eq]) ?_ ?_
-  · intro hfl0; c0_hstraight
-    exact hret0 (fun ⟨_, _, _, _, _, hf, _⟩ => by rw [hfl0] at hf; simp at hf)
-  intro _; c0_hstraight
-  refine wp_jnz_iff (cnf_ptr = 0#64) (by simp [Arg.val, beq_iff_eq]) ?_ ?_
-  · intro hc0; c0_hstraight; exact hret0 (fun ⟨_, _, _, hc, _⟩ => hc hc0)
-  intro _; c0_hstraight
-  refine wp_jnz_iff (work_ptr = 0#64) (by simp [Arg.val, beq_iff_eq]) ?_ ?_
-  · intro hw0; c0_hstraight; exact hret0 (fun ⟨_, _, _, _, hw, _⟩ => hw hw0)
-  intro _; c0_hstraight
+  fguard_split hfl0 => exact hret0 (fun ⟨_, _, _, _, _, hf, _⟩ => by rw [hfl0] at hf; simp at hf)
+  fguard_split hc0 => exact hret0 (fun ⟨_, _, _, hc, _⟩ => hc hc0)
+  fguard_split hw0 => exact hret0 (fun ⟨_, _, _, _, hw, _⟩ => hw hw0)
+  fsteps_straight
   refine wp_jnz_false ?_ ?_
   · exact Proofs.Search.bv64_ugt_sub_allOnes_false cnf_ptr (BitVec.ofNat 64 cnfBytes.length)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]; exact hfit_cnf)
-  c0_hstraight
+  fsteps_straight
   refine wp_jnz_false ?_ ?_
   · exact Proofs.Search.bv64_ugt_sub_allOnes_false work_ptr (BitVec.ofNat 64 wlen)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]; exact hfit_w)
-  c0_hstraight
-  refine wp_jnz_iff (wlen < alignPad work_ptr + 3456) ?_ ?_ ?_
-  · dsimp only [Arg.val]; rw [align_pad_bv_eq work_ptr]
-    change decide (BitVec.ofNat 64 wlen < BitVec.ofNat 64 (alignPad work_ptr) + 3456#64) = true ↔ _
-    rw [decide_eq_true_eq, BitVec.lt_def, BitVec.toNat_add, BitVec.toNat_ofNat,
-      BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt,
-      Nat.mod_eq_of_lt (by omega : alignPad work_ptr < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-  · intro hlt; c0_hstraight
-    exact hret0 (fun ⟨mv, _, _, _, _, _, ⟨hneed, _⟩, _⟩ => by
-      have := fullFixedBytes_ge_1472 mv; have : Spec.fullM6ExtBytes = 2304 := rfl; omega)
-  intro hge
+  have hpad_bv : (8#64 - (work_ptr &&& 7#64) &&& 7#64) = 0#64 :=
+    (align_pad_bv_eq work_ptr).trans (by rw [hpad0])
+  fguard_split hlt, _ =>
+    exfalso
+    rw [hpad_bv, BitVec.zero_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt,
+      show (3456#64 : BitVec 64).toNat = 3456 from rfl] at hlt
+    omega
   have hfit_w' : alignPad work_ptr ≤ wlen := by omega
-  c0_hstraight
+  fsteps_straight
   rw [align_pad_bv_eq work_ptr]
   let work_base := work_ptr + BitVec.ofNat 64 (alignPad work_ptr)
   let avail := BitVec.ofNat 64 wlen - BitVec.ofNat 64 (alignPad work_ptr)
@@ -904,7 +890,7 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
     have hsp := region_split (a := work_ptr) (n1 := alignPad work_ptr)
       (n2 := wlen - alignPad work_ptr) (by omega)
     have heq : alignPad work_ptr + (wlen - alignPad work_ptr) = wlen := by omega
-    rw [heq] at hsp; rw [hsp, ← hav_eq] at hm0; dsimp only [work_base]; framecalc using hm0
+    rw [heq] at hsp; rw [hsp, ← hav_eq] at hm0; dsimp only [work_base]; fperm hm0
   let Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop :=
     fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h
   have hParseBody : ∀ Pad, (detEnv ρ₁).Has "kissat_parse_dimacs_body"
@@ -925,14 +911,12 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
     by rw [hav_eq, hpad0, hwlen_eq]; omega,
     rfl, hfit_cnf, hwb_fit, hm_split, ?_, ?_⟩
   · intro m' hm' hfail
-    c0_hstraight
-    refine wp_jnz_true rfl ?_
-    c0_hstraight
+    fguard; fsteps_straight
     have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' := by
       have hr1 : ((region work_ptr (alignPad work_ptr) ⋆ region work_base avail.toNat) ⋆
-          (bytes cnf_ptr cnfBytes ⋆ R)) m' := by framecalc using hm'
+          (bytes cnf_ptr cnfBytes ⋆ R)) m' := by fperm hm'
       rw [hav_eq] at hr1; dsimp only [work_base] at hr1
-      rw [region_merge_eq (by omega) hwlen] at hr1; framecalc using hr1
+      rw [region_merge_eq (by omega) hwlen] at hr1; fperm hr1
     refine hk_done 0#64 m' (.inl rfl) (fun h => absurd h (by decide))
       (by
         rintro ⟨mv, nc, i0, _, _, _, ⟨hfit, hnc⟩, _, hhdr, _⟩
@@ -973,7 +957,7 @@ private theorem kissat_solve_bytes_det_wp (ρ₁ : Placement) :
   c0_hcall (detEnv_has_solve_bytes_seeded ρ₁)
   refine ⟨cnfBytes, wlen, R, hV, hInCnf, hwp, hwlen, hcarve, hcl, hwl, hcf, hwf, hm, ?_⟩
   intro r m' hpost hsat hm'
-  c0_hfast_nogrp
+  fsteps_straight
   exact hk r m' hpost (hsat rfl) hm'
 
 /-! ## 6. Closed `454`-Function `ModuleOk (detEnv ρ₁) kissatModule` -/

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_move_to_front
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Views
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -292,7 +292,7 @@ private theorem k1_mtf_stage1 (Γ : Env) (kPtr : BitVec 64) (v : BitVec 32) (m :
     fsteps_nogrp
     · ftactic =>
         refine wp_join0 (fun m' => J1 () m')
-          (fun _ m' hm' => by rw [Blocks.get_here]; t_wp_unfold; exact hm') ?_
+          (fun _ m' hm' => by rw [Blocks.get_here]; exact hm') ?_
         intro J' hJ'
         sym =>
           fsteps_nogrp
@@ -303,7 +303,7 @@ private theorem k1_mtf_stage1 (Γ : Env) (kPtr : BitVec 64) (v : BitVec 32) (m :
               exact hJ1 _ _ ⟨hr0', hm'⟩
           · ftactic =>
               refine wp_join0 (fun m' => J' () m')
-                (fun _ m' hm' => by rw [Blocks.get_here]; t_wp_unfold; exact hm') ?_
+                (fun _ m' hm' => by rw [Blocks.get_here]; exact hm') ?_
               intro J'' hJ''
               sym =>
                 fsteps_nogrp
@@ -336,12 +336,8 @@ public theorem kitten_move_to_front_wp (Γ : Env) :
   dsimp only [K1MtfMem] at hm
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        exact hQ ks.qfirst ks.qlast ks.qsearch ks.qstamp ks.qprev ks.qnext ks.qstampArr m hsh
-          (by fperm [kittenMem, kittenMtfRest, K1MtfMem] hm)
-    · ftactic =>
-        exact hQ ks.qfirst ks.qlast ks.qsearch ks.qstamp ks.qprev ks.qnext ks.qstampArr m hsh
-          (by fperm [kittenMem, kittenMtfRest, K1MtfMem] hm)
+    · ftactic => exact (K1MtfSt.base hsh).finish hQ hm
+    · ftactic => exact (K1MtfSt.base hsh).finish hQ hm
     · ftactic =>
         have hv_lt : v.toNat < ks.nv.toNat := by
           have hc : ¬ (kittenHdrWords ks)[0 / 4].toNat ≤ v.toNat := by assumption
@@ -430,7 +426,7 @@ public theorem kitten_move_to_front_wp (Γ : Env) :
                                       rw [Blocks.get_here]
                                       refine wp_join0 (fun m' => Q () m')
                                         (fun _ m' hm' => by
-                                          rw [Blocks.get_here]; t_wp_unfold; exact hm') ?_
+                                          rw [Blocks.get_here]; exact hm') ?_
                                       intro Jf hJf
                                       sym =>
                                         fsteps_nogrp

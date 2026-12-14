@@ -4,9 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
@@ -29,7 +28,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

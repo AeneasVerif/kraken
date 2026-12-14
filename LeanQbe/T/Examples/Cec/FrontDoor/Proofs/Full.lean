@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_check_bytes
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.Module
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
@@ -33,7 +33,6 @@ Composes all verified C0 front-door stages into `cecFrontDoorReducer_moduleOk`,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full

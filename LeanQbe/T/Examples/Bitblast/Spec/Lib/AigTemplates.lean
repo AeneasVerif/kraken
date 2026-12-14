@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -49,10 +49,6 @@ def bvAigBinSpec (op : Bool → Bool → Bool) (maxNewGates : Nat) : Spec [i64, 
         (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
           array (t := i32) hdr'.ht_ptr htSlots' ⋆ R) m' →
         Q (ret, ⟨⟩) m'
-
-theorem bvAigBinSpec_xfree {op : Bool → Bool → Bool} {maxNewGates : Nat} :
-    (bvAigBinSpec op maxNewGates).XFree :=
-  fun _ _ _ _ _ h => h
 
 end
 

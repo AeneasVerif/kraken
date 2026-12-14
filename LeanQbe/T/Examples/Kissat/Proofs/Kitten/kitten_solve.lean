@@ -5,13 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_record_inconsistent_cid
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_assign
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_compute_failing_cid
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
@@ -42,7 +36,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
 open LeanQbe.T LeanQbe.T.FC.Ext FC.HeadCore
 open LeanQbe.T.Examples.Kissat.Ref
@@ -99,8 +93,8 @@ private theorem k2_assign_lvl_inc_pre {E : KittenSub} {P : (Nat → Bool) → Pr
   have hmE := (kittenSub_effV_bounds hE).2.1
   have hle_te := k2_lvl_le_nassump_add_trl_end hinv hup
   have hnv := hcl.nv_le; have hna := hcl.nassump_le; have hte := hinv.assign.trl_end_le
-  have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by bv_alg
-  have hne0 : ks.lvl + 1#32 ≠ 0#32 := by grind
+  have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by wnf_omega
+  have hne0 : ks.lvl + 1#32 ≠ 0#32 := by wnf_omega
   have hinv_l := k2_inv_set_lvl hinv (ks.lvl + 1#32) fun w hw => by
     change (ks.lvlArr[w]?.getD 0#32).toNat ≤ (ks.lvl + 1#32).toNat
     rw [hlvl1]; have := hinv.assign.trl_lvl_le w hw; omega
@@ -192,40 +186,39 @@ private theorem k2_solve_qlist_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · rintro B L' ⟨c', s'⟩ m_v hB hL ⟨hs_le, hm_v⟩
     try dsimp only at hs_le hm_v
     rw [Blocks.get_here]
-    c0_hstraight; c0_hstep_np
-    · c0_hstraight; c0_hstep_np
-      · have hc_lt : c'.toNat < km.nv.toNat := by rw [hnv_eq]; assumption
-        have hs_lt : s'.toNat < km.nv.toNat := by rw [hnv_eq]; assumption
+    fguard => hc_lt _
+    · fguard => hs_lt _
+      · rw [← hnv_eq] at hc_lt hs_lt
         obtain ⟨hc_shl, hc_2e, hc_e⟩ := k2_solve_pick_bounds hmE2 hnv_m hc_lt
         have hshl_v : (c' <<< (1 : BitVec 32)).toNat < km.vals.length := by
           rw [hsh_m.vals_len]; exact hc_2e
         have hqp_l : c'.toNat < km.qprev.length := by rw [hsh_m.qprev_len]; exact hc_e
-        have hs_1 : (s' + 1).toNat = s'.toNat + 1 := by bv_alg
+        have hs_1 : (s' + 1).toNat = s'.toNat + 1 := by wnf_omega
         have hm_vl := hm_v; dsimp only [K2SolveMem] at hm_vl; rw [k1f_pull4] at hm_vl
-        c0_hstraight
+        fsteps_straight
         refine k2s_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ (c' <<< (1 : BitVec 32))) hshl_v hm_vl
           ?_
         clear hm_vl
-        c0_hstraight; c0_hstep_np
+        fguard => hv0_c _
         · have hv0 : km.vals[(c' <<< (1 : BitVec 32)).toNat]'hshl_v = 0#8 :=
-            k1_u8_of_sw32 (by decide) (by assumption)
+            k1_u8_of_sw32 (by decide) hv0_c
           have hv0' : km.vals[2 * c'.toNat]?.getD 0#8 = 0#8 := by
             rw [← hc_shl]
             change km.vals[(c' <<< (1 : BitVec 32)).toNat]?.getD 0#8 = 0#8
             rw [List.getElem?_eq_getElem hshl_v, Option.getD_some]; exact hv0
-          c0_hstraight
+          fsteps_straight
           exact hB (c', c', s') m_v ⟨Or.inr ⟨hc_lt, hv0'⟩, hm_v⟩
         · have hm_qp := hm_v; dsimp only [K2SolveMem] at hm_qp; rw [k1f_pull1] at hm_qp
-          c0_hstraight
+          fsteps_straight
           refine k2s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ c') hqp_l hm_qp ?_
-          clear hm_qp; c0_hstraight
+          clear hm_qp; fsteps_straight
           exact hL (km.qprev[c'.toNat]'hqp_l, s' + 1) m_v
             (by dsimp only; rw [hs_1]; omega) ⟨by dsimp only; rw [hs_1]; omega, hm_v⟩
-      · c0_hstraight
+      · fsteps_straight
         cases fbArg with
         | imm v => exact hB (c', v, s') m_v ⟨hfb, hm_v⟩
         | var v => exact hB (c', v, s') m_v ⟨hfb, hm_v⟩
-    · c0_hstraight
+    · fsteps_straight
       cases fbArg with
       | imm v => exact hB (c', v, s') m_v ⟨hfb, hm_v⟩
       | var v => exact hB (c', v, s') m_v ⟨hfb, hm_v⟩
@@ -296,29 +289,29 @@ private theorem k2_solve_linear_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · rintro B3 L3 c3 m_v3 hB3 hL3 ⟨hc3_le, hm_v3⟩
     try dsimp only at hc3_le hm_v3
     rw [Blocks.get_here]
-    c0_hstraight; c0_hstep_np
-    · have hc3_lt : c3.toNat < km.nv.toNat := by rw [hnv_eq]; assumption
+    fguard => hc3_lt _
+    · rw [← hnv_eq] at hc3_lt
       obtain ⟨hc3_shl, hc3_2e, _⟩ := k2_solve_pick_bounds hmE2 hnv_m hc3_lt
       have hshl_v : (c3 <<< (1 : BitVec 32)).toNat < km.vals.length := by
         rw [hsh_m.vals_len]; exact hc3_2e
-      have hc3_1 : (c3 + 1).toNat = c3.toNat + 1 := by bv_alg
+      have hc3_1 : (c3 + 1).toNat = c3.toNat + 1 := by wnf_omega
       have hm_vl := hm_v3; dsimp only [K2SolveMem] at hm_vl; rw [k1f_pull4] at hm_vl
-      c0_hstraight
+      fsteps_straight
       refine k2s_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ (c3 <<< (1 : BitVec 32))) hshl_v hm_vl
         ?_
       clear hm_vl
-      c0_hstraight; c0_hstep_np
+      fguard => hv0_c _
       · have hv0 : km.vals[(c3 <<< (1 : BitVec 32)).toNat]'hshl_v = 0#8 :=
-          k1_u8_of_sw32 (by decide) (by assumption)
+          k1_u8_of_sw32 (by decide) hv0_c
         have hv0' : km.vals[2 * c3.toNat]?.getD 0#8 = 0#8 := by
           rw [← hc3_shl]
           change km.vals[(c3 <<< (1 : BitVec 32)).toNat]?.getD 0#8 = 0#8
           rw [List.getElem?_eq_getElem hshl_v, Option.getD_some]; exact hv0
-        c0_hstraight
+        fsteps_straight
         exact hB3 (c3, c3) m_v3 ⟨Or.inr ⟨hc3_lt, hv0'⟩, hm_v3⟩
-      · c0_hstraight
+      · fsteps_straight
         exact hL3 (c3 + 1) m_v3 (by rw [hc3_1]; omega) ⟨by rw [hc3_1]; omega, hm_v3⟩
-    · c0_hstraight
+    · fsteps_straight
       exact hB3 (c3, pick2) m_v3 ⟨hfb, hm_v3⟩
   · intro B3 L3 _ hL3
     exact wp_jump_state (proj := fun st : BitVec 32 => (st, ()))
@@ -378,11 +371,11 @@ private theorem k2_solve_confl_lvl0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hkh1 : (kittenHdrWords ks1).length = 32 := kittenHdrWords_length hsh1.hdrTail_len
   rw [kittenMem_eq_solve] at hm1
   refine k2s_wp_store_i32 (i := 26) rfl (by rw [hkh1]; decide) hm1 fun m hm => ?_
-  c0_hstraight
+  fsteps_straight
   refine k2s_wp_store_i32 (i := 6) rfl (by simp [hkh1]) hm fun m hm => ?_
-  c0_hstraight
+  fsteps_straight
   refine k2s_wp_store_i32 (i := 18) rfl (by simp [hkh1]) hm fun m2 hm2 => ?_
-  c0_hstraight
+  fsteps_straight
   let ks2 : KittenState :=
     { ks1 with hdrTail := ks1.hdrTail.set 1 fcid, incons := 1#32, status := 20#32 }
   change K2SolveMem E kPtr ks2 { h with fuel := fuel_m - 1#64 } hp Rtail m2 at hm2
@@ -491,7 +484,7 @@ private theorem k2_solve_confl_analyze_wp {Γ : Env} {Q : Post [i64]} {X : XPost
                 args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
             Expr.store (t := i32) (Arg.imm 0) (Arg.var p.fst)
               (Expr.ret (Arg.imm 0, ()))))) m_l := by
-  have hlvl_pos : 0 < km.lvl.toNat := by bv_alg
+  have hlvl_pos : 0 < km.lvl.toNat := by wnf_omega
   obtain ⟨hc_lt, hc_fals⟩ := hsi_m.confl_ok hconfl_ne
   obtain ⟨iw, hiw, hiw_lvl⟩ := hsi_m.topne hconfl_ne hlvl_pos
   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAna
@@ -502,9 +495,8 @@ private theorem k2_solve_confl_analyze_wp {Γ : Env} {Q : Post [i64]} {X : XPost
     fun ok_a ks_a m_a hpost_a hm_a => ?_⟩
   have hmv_a : ks_a.max_v = E.mv32 := hpost_a.tail.2.1.trans hmv_m
   rw [kittenMem_eq_solve] at hm_a
-  c0_hstep_np
-  · have hok_t : ok_a = true := by assumption
-    subst hok_t
+  fguard => hok_t _
+  · subst hok_t
     obtain ⟨hinv_a, hsync_a, hframe_a, hup_a, htop_a, hab_a, hlate_a⟩ :=
       k2_solveLoopInv_of_analyze hsi_m.inv hsi_m.sync hsi_m.frame
         hsi_m.lvlup hsi_m.assumpBelow hsi_m.late hpost_a
@@ -514,7 +506,7 @@ private theorem k2_solve_confl_analyze_wp {Γ : Env} {Q : Post [i64]} {X : XPost
       by rw [kittenMem_eq_solve]; exact hm_a,
       fun confl_p2 ks_p2 m_p2 hpost_p2 hm_p2 => ?_⟩
     rw [kittenMem_eq_solve] at hm_p2
-    c0_hstraight
+    fsteps_straight
     exact ih_m (confl_p2, ks_p2, fuel_m - 1#64) m_p2
       (by dsimp only; rw [hfuel_sub]; omega)
       ⟨hfuel_le1, k2_solveLoopInv_of_propagate hinv_a hsync_a hframe_a hup_a
@@ -690,11 +682,11 @@ private theorem k2_solve_assump_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hcl := kittenInv_clauses_at hE hsi.inv hmv
     have hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hsh.hdrTail_len
     dsimp only [K2SolveMem] at hm_a
-    c0_hstraight
+    fsteps_straight
     refine k2s_wp_load_i32 (i := 2) rfl (by rw [hkh]; decide) hm_a ?_
     have h2 : (kittenHdrWords ks)[2]'(by rw [hkh]; decide) = ks.lvl := rfl
-    rw [h2]; c0_hstraight; c0_hstep_np
-    · have hlvl_lt : ks.lvl.toNat < ks.nassump.toNat := by rw [hna]; assumption
+    rw [h2]; fguard => hlvl_lt hge
+    · rw [← hna] at hlvl_lt
       have hna_le := hcl.nassump_le; have hnv_le := hcl.nv_le
       have hmE := (kittenSub_effV_bounds hE).2.1
       have hlvl_as : ks.lvl.toNat < ks.assump.length := by rw [hsh.assump_len]; omega
@@ -704,26 +696,26 @@ private theorem k2_solve_assump_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have halit_lt : alit.toNat < 2 * ks.nv.toNat := by
         rw [← halit_eq]; exact hcl.assump_ok ks.lvl.toNat hlvl_lt
       have halit_vl : alit.toNat < ks.vals.length := by rw [hsh.vals_len]; omega
-      have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by bv_alg
-      c0_hstraight
+      have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by wnf_omega
+      fsteps_straight
       refine k2s_wp_load_i32 (i := 2) rfl (by rw [hkh]; decide) hm_a ?_
       rw [h2]
       have hm_as := hm_a; rw [k1f_pull3] at hm_as
-      c0_hstraight
+      fsteps_straight
       refine k2s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ ks.lvl) hlvl_as hm_as ?_
       clear hm_as
       have hm_vl := hm_a; rw [k1f_pull4] at hm_vl
-      c0_hstraight
+      fsteps_straight
       refine k2s_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ alit) halit_vl hm_vl ?_
       clear hm_vl
-      c0_hstraight; c0_hstep_np
+      fguard => hav2_c hne2_c
       · have hav2 : ks.vals[alit.toNat]'halit_vl = 2#8 :=
-          k1_u8_of_sw32 (by decide) (by assumption)
+          k1_u8_of_sw32 (by decide) hav2_c
         have hav2_lit : ks.vals[alit.toNat]? = some 2#8 := by
           rw [List.getElem?_eq_getElem halit_vl, hav2]
         have hav2' : ks.vals[(ks.assump[ks.lvl.toNat]?.getD 0#32).toNat]? = some 2#8 := by
           rw [halit_eq]; exact hav2_lit
-        c0_hstraight
+        fsteps_straight
         apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hCompFail
         refine ⟨E, P, ks, Eq (h.At hp) ⋆ Rtail,
           hE, hsi.inv, hsi.sync, hmv, Or.inr halit_lt, fun _ => hav2_lit,
@@ -748,26 +740,26 @@ private theorem k2_solve_assump_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (K2SolveFrame.trans hsi.frame
             ⟨hnv1, kittenTailEq_trans htail1 (k2_tailEq_set_fail_cid fcid), hna1, has1, hneq1⟩)
           hm1'
-      · c0_hstraight; c0_hstep_np
+      · fguard => hav1_c hne1_c
         · have hav1 : ks.vals[alit.toNat]'halit_vl = 1#8 :=
-            k1_u8_of_sw32 (by decide) (by assumption)
+            k1_u8_of_sw32 (by decide) hav1_c
           have hav1' : ks.vals[(ks.assump[ks.lvl.toNat]?.getD 0#32).toNat]? = some 1#8 := by
             rw [halit_eq, List.getElem?_eq_getElem halit_vl, hav1]
           have hsi' := k2_inc_lvl_sat_preserves hE.1 hsi.inv hsi.sync hsi.frame
             hsi.assumpBelow hsi.late hlvl_lt hav1'
-          c0_hstraight
+          fsteps_straight
           refine k2s_wp_load_i32 (i := 2) rfl (by rw [hkh]; decide) hm_a ?_
-          rw [h2]; c0_hstraight
+          rw [h2]; fsteps_straight
           refine k2s_wp_store_i32 (i := 2) rfl (by rw [hkh]; decide) hm_a fun m_inc hm_inc => ?_
           change K2SolveMem E kPtr { ks with lvl := ks.lvl + 1#32 } h hp Rtail m_inc at hm_inc
-          c0_hstraight
+          fsteps_straight
           exact hL { ks with lvl := ks.lvl + 1#32 } m_inc
             (by dsimp only; rw [hlvl1, ← hna]; omega)
             ⟨hsi', hmv, hna, hm_inc⟩
         · have hne2 : ks.vals[alit.toNat]'halit_vl ≠ 2#8 :=
-            k1_u8_ne_of_sw32 (by decide) (by assumption)
+            k1_u8_ne_of_sw32 (by decide) hne2_c
           have hne1 : ks.vals[alit.toNat]'halit_vl ≠ 1#8 :=
-            k1_u8_ne_of_sw32 (by decide) (by assumption)
+            k1_u8_ne_of_sw32 (by decide) hne1_c
           have hav0 : ks.vals[alit.toNat]? = some 0#8 := by
             have hdom := hsi.inv.assign.vals_dom alit.toNat halit_lt
             rw [List.getElem?_eq_getElem halit_vl, Option.getD_some] at hdom
@@ -779,13 +771,11 @@ private theorem k2_solve_assump_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             intro heq; rw [heq] at halit_lt
             have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
             omega
-          c0_hstraight
+          fsteps_straight
           exact hB (alit, ks) m_a
             ⟨hsi, hmv, Or.inr ⟨halit_ne, hlvl_lt, halit_eq.symm, halit_lt, hav0⟩, hm_a⟩
-    · have hge : ks.nassump.toNat ≤ ks.lvl.toNat := by
-        have hnot : ¬ (ks.lvl.toNat < na.toNat) := by assumption
-        rw [← hna] at hnot; omega
-      c0_hstraight
+    · rw [← hna] at hge
+      fsteps_straight
       exact hB (0xFFFFFFFF#32, ks) m_a ⟨hsi, hmv, Or.inl ⟨rfl, hge⟩, hm_a⟩
   · intro _ L0 _ hL0
     exact wp_jump_state (proj := fun _ : KittenState => ()) km rfl
@@ -893,11 +883,10 @@ private theorem k2_solve_decide_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             Expr.call (as := [i64]) (bs := [i32]) "kitten_propagate"
               (Arg.var kPtr, ()) fun p =>
             Expr.jump Jm (Arg.var p.fst, Arg.var (fuel_m - 1#64), ()))))) m_v3 := by
-  c0_hstraight; c0_hstep_np
+  fguard => _ hpk_ne
   · exact k2s_fuel_status_ret_wp hE hmv_m hfin hno_inc hfuel_le1 (Or.inr (Or.inl rfl))
       (fun h20 => absurd h20 (by decide)) hsi_m.inv hsi_m.sync hsi_m.frame hm_v3
-  · have hpk_ne : pick3 ≠ 0xFFFFFFFF#32 := by assumption
-    rcases hpick3 with rfl | ⟨hpk_lt, hpk_val⟩
+  · rcases hpick3 with rfl | ⟨hpk_lt, hpk_val⟩
     · exact absurd rfl hpk_ne
     have hpk_fl : pick3.toNat < km.flags.length := by rw [hsh_m.flags_len]; omega
     let ks_q := { km with qsearch := pick3 }
@@ -907,7 +896,7 @@ private theorem k2_solve_decide_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       rw [List.getElem?_eq_getElem hpk_fl, Option.getD_some]
     let lit_d := (pick3 <<< (1 : Nat)) ||| ph
     let ks_l := { ks_q with lvl := ks_q.lvl + 1#32 }
-    have hph_lt : ph.toNat < 2 := by dsimp only [ph]; grind
+    have hph_lt : ph.toNat < 2 := by dsimp only [ph]; wnf_bv
     have hmE := (kittenSub_effV_bounds hE).2.1
     have hlit_d := k2_bv32_shl1_or_bit hpk_lt hnv_m hmE hph_lt
     have hlit_0 : ks_l.vals[lit_d.toNat]? = some 0#8 := by
@@ -929,20 +918,20 @@ private theorem k2_solve_decide_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     obtain ⟨hinv_l, hsync_l, hlvl_ne0, hdec_l⟩ :=
       k2_assign_lvl_inc_pre hE hinv_q hmv_m (kittenTrailSynced_cast hsi_m.sync) hsi_m.lvlup
     dsimp only [K2SolveMem] at hm_v3
-    c0_hstraight
+    fsteps_straight
     refine k2s_wp_store_i32 (i := 9) rfl (by rw [hkh_m]; decide) hm_v3 fun m_qs hm_qs => ?_
     change K2SolveMem E kPtr ks_q h hp Rtail m_qs at hm_qs
     have hm_fl := hm_qs; dsimp only [K2SolveMem] at hm_fl; rw [k1f_pull2] at hm_fl
-    c0_hstraight
+    fsteps_straight
     refine k2s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ pick3) hpk_fl hm_fl ?_
     clear hm_fl
     have hkh_q : (kittenHdrWords ks_q).length = 32 := kittenHdrWords_length hsh_m.hdrTail_len
-    c0_hstraight
+    fsteps_straight
     refine k2s_wp_load_i32 (i := 2) rfl (by rw [hkh_q]; decide) hm_qs ?_
-    c0_hstraight
+    fsteps_straight
     refine k2s_wp_store_i32 (i := 2) rfl (by rw [hkh_q]; decide) hm_qs fun m_d hm_d => ?_
     change K2SolveMem E kPtr ks_l h hp Rtail m_d at hm_d
-    c0_hstraight
+    fsteps_straight
     apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAssign
     refine ⟨E, P, ks_l, Eq (h.At hp) ⋆ Rtail,
       hE, hinv_l, hsync_l, hmv_m, hlit_d.2, hte_lt, hlit_0,
@@ -956,7 +945,7 @@ private theorem k2_solve_decide_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       Eq (h.At hp) ⋆ Rtail, ⟨hE, hinv_d, hmv_m, hsync_d⟩, hmA,
       fun confl_p2 ks_p2 m_p2 hpost_p2 hm_p2 => ?_⟩
     rw [kittenMem_eq_solve] at hm_p2
-    c0_hstraight
+    fsteps_straight
     exact ih_m (confl_p2, ks_p2, fuel_m - 1#64) m_p2
       (by dsimp only; rw [hfuel_sub]; omega)
       ⟨hfuel_le1, k2_solveLoopInv_of_propagate hinv_d hsync_d
@@ -1036,14 +1025,9 @@ private theorem k2s_maxv_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     ftactic =>
       apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
       refine k2_maxv_spec_elim ?_
-      c0_hstraight; c0_hstep_np
-      · exfalso
-        have hmv0' : BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)) =
-            0#32 := by assumption
-        rw [hmv_eq] at hmv0'
-        have h0 := congrArg BitVec.toNat hmv0'
-        rw [kittenLayout_mv32_toNat hL, show (0#32 : BitVec 32).toNat = 0 from rfl] at h0
-        have := hL.1; omega
+      fguard => hmv0' _
+      · exfalso; rw [hmv_eq] at hmv0'
+        have := kittenLayout_mv32_toNat hL; have := hL.1; wnf_omega
       · sym =>
           fsteps_nogrp
           ftactic =>
@@ -1081,11 +1065,11 @@ private theorem k2s_ptrs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have h9 : (kittenHdrWords ks0)[9]'(by rw [hkh0]; decide) = ks0.qsearch := rfl
   unfold k2sPtrsSub
   dsimp only [K2SolveMem] at hm0
-  c0_hstraight; refine k2s_wp_load_i32 (i := 21) rfl (by rw [hkh0]; decide) hm0 ?_
-  c0_hstraight; refine k2s_wp_load_i32 (i := 23) rfl (by rw [hkh0]; decide) hm0 ?_
-  c0_hstraight; refine k2s_wp_load_i32 (i := 0) rfl (by rw [hkh0]; decide) hm0 ?_
-  c0_hstraight; refine k2s_wp_load_i32 (i := 9) rfl (by rw [hkh0]; decide) hm0 ?_
-  c0_hstraight
+  fsteps_straight; refine k2s_wp_load_i32 (i := 21) rfl (by rw [hkh0]; decide) hm0 ?_
+  fsteps_straight; refine k2s_wp_load_i32 (i := 23) rfl (by rw [hkh0]; decide) hm0 ?_
+  fsteps_straight; refine k2s_wp_load_i32 (i := 0) rfl (by rw [hkh0]; decide) hm0 ?_
+  fsteps_straight; refine k2s_wp_load_i32 (i := 9) rfl (by rw [hkh0]; decide) hm0 ?_
+  fsteps_straight
   rw [h21, h23, h0, h9, k1_ptr_rsn kPtr hE, k1_ptr_qprev kPtr hE,
     k1_ptr_qstamp kPtr hE, k1_ptr_trl kPtr hE, k1_ptr_flags kPtr hE,
     k2_ptr_assump kPtr hE, k1_ptr_vals kPtr hE, k2s_ptr_cloff_bv kPtr hE,
@@ -1136,7 +1120,7 @@ private theorem k2s_pick_dec_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     K2SolveMem E kPtr ks_a h hp Rtail mv
   unfold k2sPickDecShellSub
   dsimp only [K2SolveMem] at hm_a
-  c0_hstraight
+  fsteps_straight
   refine k2s_wp_load_i32 (i := 9) rfl (by rw [hkh_a]; decide) hm_a ?_
   refine k2_solve_qlist_loop_wp hE hsh_a hnv_m hnv_eq_a (Or.inl rfl) hm_a ?_
   intro _c1 pick1 _s1 m_v1 hp1
@@ -1153,18 +1137,18 @@ private theorem k2s_pick_dec_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       exact hDecStep pick3 m_v3 hpick3 hm_v3
     · intro J3 hJ3
       have hm_v2 : K2SolveMem E kPtr ks_a h hp Rtail m_v2 := hp2.2
-      c0_hstraight; c0_hstep_np
+      fguard
       · exact k2_solve_linear_loop_wp hE hsh_a hnv_m hnv_eq_a hp2.1 hm_v2
           (fun c3 p3 m_v3 hp3 =>
             wp_jump_state
               (proj := fun p : BitVec 32 × BitVec 32 => (p.1, p.2, ()))
               (c3, p3) rfl (hJ3 (c3, p3) m_v3 hp3))
-      · c0_hstraight; exact hJ3 (_c2, pick2) m_v2 hp2
+      · fsteps_straight; exact hJ3 (_c2, pick2) m_v2 hp2
   · intro J2 hJ2
     have hm_v1 : K2SolveMem E kPtr ks_a h hp Rtail m_v1 := hp1.2
-    c0_hstraight; c0_hstep_np
+    fguard
     · dsimp only [K2SolveMem] at hm_v1
-      c0_hstraight
+      fsteps_straight
       refine k2s_wp_load_i32 (i := 8) rfl (by rw [hkh_a]; decide) hm_v1 ?_
       exact k2_solve_qlist_loop_wp hE hsh_a hnv_m hnv_eq_a hp1.1 hm_v1
         (fun c2 p2 s2 m_v2 hp2 =>
@@ -1172,7 +1156,7 @@ private theorem k2s_pick_dec_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (proj := fun p : BitVec 32 × BitVec 32 × BitVec 32 =>
               (p.1, p.2.1, p.2.2, ()))
             (c2, p2, s2) rfl (hJ2 (c2, p2, s2) m_v2 hp2))
-    · c0_hstraight; exact hJ2 (_c1, pick1, _s1) m_v1 hp1
+    · fsteps_straight; exact hJ2 (_c1, pick1, _s1) m_v1 hp1
 
 private theorem k2s_after_assump_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {ks0 ks_a : KittenState} {kPtr : BitVec 64}
@@ -1198,19 +1182,19 @@ private theorem k2s_after_assump_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost
   have hkh_a : (kittenHdrWords ks_a).length = 32 := kittenHdrWords_length hsh_a.hdrTail_len
   unfold k2sAfterAssumpShellSub
   dsimp only [K2SolveMem] at hm_a
-  c0_hstraight
+  fsteps_straight
   refine k2s_wp_load_i32 (i := 5) rfl (by rw [hkh_a]; decide) hm_a ?_
-  c0_hstraight; c0_hstep_np
+  fguard
   · exact hUnsat
-  · c0_hstraight
+  · fsteps_straight
     refine k2s_wp_load_i32 (i := 11) rfl (by rw [hkh_a]; decide) hm_a ?_
-    c0_hstraight; c0_hstep_np
-    · c0_hstraight
+    fguard
+    · fsteps_straight
       exact hB (confl_m, fuel_m - 1#64, ks_a) m_a
         ⟨hfuel_le1, by rw [hconfl_ff]; exact hsi_a, hm_a⟩
-    · c0_hstraight; c0_hstep_np
-      · exact hAssumpDec (by assumption)
-      · exact hPickDec (by assumption)
+    · fguard => hdec_ne hdec_eq
+      · exact hAssumpDec hdec_ne
+      · exact hPickDec hdec_eq
 
 private theorem k2s_assump_dec_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
@@ -1269,9 +1253,9 @@ private theorem k2s_assump_dec_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       hsi_a.lvlup hsi_a.assumpBelow hsi_a.late hdec_lt hdec_0
       (Or.inl ⟨hlvl_lt, hdec_eq⟩)
   dsimp only [K2SolveMem] at hm_a
-  c0_hstraight
+  fsteps_straight
   refine k2s_wp_load_i32 (i := 2) rfl (by rw [hkh_a]; decide) hm_a ?_
-  c0_hstraight
+  fsteps_straight
   refine k2s_wp_store_i32 (i := 2) rfl (by rw [hkh_a]; decide) hm_a fun m_al hm_al => ?_
   change K2SolveMem E kPtr ks_l h hp Rtail m_al at hm_al
   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAssign
@@ -1287,7 +1271,7 @@ private theorem k2s_assump_dec_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     Eq (h.At hp) ⋆ Rtail, ⟨hE, hinv_d, hmv_a, hsync_d⟩, hmA,
     fun confl_p2 ks_p2 m_p2 hpost_p2 hm_p2 => ?_⟩
   rw [kittenMem_eq_solve] at hm_p2
-  c0_hstraight
+  fsteps_straight
   exact ih_m (confl_p2, ks_p2, fuel_m - 1#64) m_p2
     (by dsimp only; rw [hfuel_sub]; omega)
     ⟨hfuel_le1, k2_solveLoopInv_of_propagate hinv_d hsync_d
@@ -1346,9 +1330,9 @@ private theorem k2s_loop_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have h15 : (kittenHdrWords ks_p)[15]'(by rw [hkh_p]; decide) = ks_p.nassump := rfl
   unfold k2sLoopShellSub
   dsimp only [K2SolveMem] at hm_p
-  c0_hstraight
+  fsteps_straight
   refine k2s_wp_load_i32 (i := 15) rfl (by rw [hkh_p]; decide) hm_p ?_
-  c0_hstraight
+  fsteps_straight
   refine k2s_wp_load_i32 (i := 19) rfl (by rw [hkh_p]; decide) hm_p ?_
   rw [h15]
   sym =>
@@ -1376,26 +1360,22 @@ private theorem k2s_loop_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hkh_m : (kittenHdrWords km).length = 32 := kittenHdrWords_length hsh_m.hdrTail_len
         have hna_eq_p : km.nassump = ks_p.nassump :=
           hsi_m.frame.nassump.trans hframe_p.nassump.symm
-        c0_hstraight; c0_hstep_np
-        · have hfuel_pos : 0 < fuel_m.toNat := by
-            have h0 : BitVec.toNat (0 : BitVec 64) < fuel_m.toNat := by assumption
-            simpa using h0
-          have hfuel_sub : (fuel_m - 1#64).toNat = fuel_m.toNat - 1 := by bv_alg
+        fguard => hfuel_pos _
+        · have hfuel_sub : (fuel_m - 1#64).toNat = fuel_m.toNat - 1 := by wnf_omega
           have hfuel_le1 : (fuel_m - 1#64).toNat ≤ h.fuel.toNat := by omega
-          c0_hstraight; c0_hstep_np
-          · have hconfl_ne : confl_m ≠ 0xFFFFFFFF#32 := by assumption
-            c0_hstraight
+          fguard => hconfl_ne hconfl_ff
+          · fsteps_straight
             refine k2s_wp_load_i32 (i := 2) rfl (by rw [hkh_m]; decide) hm_l ?_
             have h2 : (kittenHdrWords km)[2]'(by rw [hkh_m]; decide) = km.lvl := rfl
-            rw [h2]; c0_hstraight; c0_hstep_np
-            · exact hConfl0 confl_m fuel_m km m_l hconfl_ne (by assumption)
+            rw [h2]; fguard => hlvl0 hlvl_ne
+            · exact hConfl0 confl_m fuel_m km m_l hconfl_ne hlvl0
                 hfuel_le1 hsi_m hmv_m hm_l
-            · exact hConflAna Jm confl_m fuel_m km m_l hconfl_ne (by assumption)
+            · exact hConflAna Jm confl_m fuel_m km m_l hconfl_ne hlvl_ne
                 hfuel_le1 hfuel_sub hfuel_pos hsi_m hmv_m hm_l ih_m
-          · exact hAssump B Jm confl_m fuel_m km m_l (by assumption) hfuel_le1
-              hfuel_sub hfuel_pos (by rwa [show confl_m = 0xFFFFFFFF#32 by assumption] at hsi_m)
+          · exact hAssump B Jm confl_m fuel_m km m_l hconfl_ff hfuel_le1
+              hfuel_sub hfuel_pos (by rwa [hconfl_ff] at hsi_m)
               hmv_m hna_eq_p hm_l hB ih_m
-        · c0_hstraight
+        · fsteps_straight
           exact hB (confl_m, fuel_m, km) m_l ⟨hfuel_m, hsi_m, hm_l⟩
       · intro _ Jm _ hJm; rw [hc_ff]
         exact wp_jump_state

@@ -6,37 +6,23 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Part1
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Part2
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_unwatch_large
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_remove_binary_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_sort_binary_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_prioritize_binaries
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_collect_lit_rank
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta_probe
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Probe.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_restarting
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_restart
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_switch_search_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
-public import LeanQbe.T.Examples.Kissat.Spec.Walk.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_rephase
-public import LeanQbe.T.Examples.Kissat.Spec.Reorder.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_decide
+public import LeanQbe.T.Examples.Kissat.Spec.Probe
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
+public import LeanQbe.T.Examples.Kissat.Spec.Restart
+public import LeanQbe.T.Examples.Kissat.Spec.Parse
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Walk
+public import LeanQbe.T.Examples.Kissat.Spec.Reorder
+public import LeanQbe.T.Examples.Kissat.Spec.Decide
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
@@ -65,7 +51,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Full
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Lib
@@ -340,7 +326,7 @@ public theorem search_eliminate_le :
     Proofs.Search.eliminateSpec.Le Spec.Eliminate.eliminateSpec := by
   rintro ⟨hp, _i, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hsb, hlen, ⟨F_cur, hw⟩, hcl0, hm, hQ⟩
   have hsub : Spec.Eliminate.eliminateArrs ⊆ Spec.Search.preprocessArrs := by decide
-  have helnd := Spec.Eliminate.eliminateArrs_nodup
+  have helnd : Spec.Eliminate.eliminateArrs.Nodup := by decide
   have hem : Spec.Eliminate.ElimM6CapBounds h :=
     { vars := { elim := { scratch_cap_lt := hsb.scratch_cap_lt, extend_cap_lt := hsb.extend_cap_lt
                           extend_len_le := hw.extend_len_le, tmp_len_le := hsb.tmp_len_le }
@@ -828,7 +814,7 @@ private theorem init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {avail : N
     { ext_sound := ⟨fun _ h => by simp at h,
         fun hu =>
           absurd ((Ref.cnf_sat_cnfOfClauses_iff (fun _ => true) []).mpr fun _ hc => nomatch hc)
-            ((Std.Sat.CNF.unsat_iff_not_sat.mp hu) (fun _ => true))⟩
+            ((Std.Internal.Sat.CNF.unsat_iff_not_sat.mp hu) (fun _ => true))⟩
       inconsistent_sound := fun h => absurd hinc h
       arena :=
         { len_ok := Or.inl hal0

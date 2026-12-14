@@ -4,13 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.ArrContract
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_raw
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 
@@ -27,7 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Clause
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref

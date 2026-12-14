@@ -23,7 +23,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Ref
 
-open Std.Sat
+open Std.Internal.Sat
 
 /-! ## 1. Variable bounds, `ExtUnsatSound`, and DIMACS initialization -/
 

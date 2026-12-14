@@ -6,22 +6,11 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_watch_large_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_connected
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_watches_dedup
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_elim_large_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_flush_units
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_opts
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_cong
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
@@ -46,7 +35,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -535,6 +524,53 @@ public theorem arenaPermEq_pres_firstReducible {alen : Nat} {fred : BitVec 64}
   unfold FirstReducibleOk at hfrok ⊢
   rwa [hperm.1]
 
+private theorem level0WitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h' : FullHdr} {vs' vs'' : ArrVals} (hw' : Level0WitnessInv F0 F_cur h' vs')
+    (e_va : vs''.values = vs'.values) (e_lv : vs''.level = vs'.level)
+    (e_rs : vs''.reason = vs'.reason) (e_tr : vs''.trail = vs'.trail)
+    (e_tp : vs''.trail_pos = vs'.trail_pos) (e_wv : vs''.watch_vec = vs'.watch_vec)
+    (e_ar : vs''.arena = vs'.arena) (e_ws : vs''.watch_stk = vs'.watch_stk) :
+    Level0WitnessInv F0 F_cur h' vs'' :=
+  { ext_sound := hw'.ext_sound, inconsistent_sound := hw'.inconsistent_sound
+    arena := e_ar ▸ hw'.arena, watches := e_ar ▸ e_wv ▸ e_ws ▸ hw'.watches
+    cur_level_zero := hw'.cur_level_zero
+    trail_lits_lt := e_tr ▸ hw'.trail_lits_lt, trail_vars_nodup := e_tr ▸ hw'.trail_vars_nodup
+    vals_domain := e_va ▸ hw'.vals_domain, vals_neg_iff := e_va ▸ hw'.vals_neg_iff
+    trail_vals_true := e_va ▸ e_tr ▸ hw'.trail_vals_true
+    vals_lvl_zero := e_va ▸ e_lv ▸ hw'.vals_lvl_zero
+    vals_level0_sound := e_va ▸ hw'.vals_level0_sound
+    trail_pos_inv := e_tr ▸ e_tp ▸ hw'.trail_pos_inv
+    vals_level0_rsn_none := e_va ▸ e_rs ▸ hw'.vals_level0_rsn_none
+    srch_ok := e_ar ▸ hw'.srch_ok }
+
+private theorem coreWitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h' : FullHdr} {vs' vs'' : ArrVals} (hcw' : CoreWitnessInv F0 F_cur h' vs')
+    (e_va : vs''.values = vs'.values) (e_lv : vs''.level = vs'.level)
+    (e_rs : vs''.reason = vs'.reason) (e_tr : vs''.trail = vs'.trail)
+    (e_tp : vs''.trail_pos = vs'.trail_pos) (e_ft : vs''.frame_trail = vs'.frame_trail)
+    (e_wv : vs''.watch_vec = vs'.watch_vec) (e_ar : vs''.arena = vs'.arena)
+    (e_ws : vs''.watch_stk = vs'.watch_stk) :
+    CoreWitnessInv F0 F_cur h' vs'' :=
+  { ext_sound := hcw'.ext_sound, inconsistent_sound := hcw'.inconsistent_sound
+    arena := e_ar ▸ hcw'.arena, watches := e_ar ▸ e_wv ▸ e_ws ▸ hcw'.watches
+    cur_level_le := hcw'.cur_level_le
+    trail_lits_lt := e_tr ▸ hcw'.trail_lits_lt, trail_vars_nodup := e_tr ▸ hcw'.trail_vars_nodup
+    vals_domain := e_va ▸ hcw'.vals_domain, vals_neg_iff := e_va ▸ hcw'.vals_neg_iff
+    trail_vals_true := e_va ▸ e_tr ▸ hcw'.trail_vals_true
+    vals_pos_on_trail := e_va ▸ e_lv ▸ e_tr ▸ hcw'.vals_pos_on_trail
+    vals_lvl_le := e_va ▸ e_lv ▸ hcw'.vals_lvl_le
+    dec_earliest := e_tr ▸ e_lv ▸ e_rs ▸ hcw'.dec_earliest
+    levels_inhabited := e_tr ▸ e_lv ▸ hcw'.levels_inhabited
+    vals_level0_sound := e_va ▸ e_lv ▸ hcw'.vals_level0_sound
+    trail_pos_inv := e_tr ▸ e_tp ▸ hcw'.trail_pos_inv
+    vals_level0_rsn_none := e_va ▸ e_lv ▸ e_rs ▸ hcw'.vals_level0_rsn_none
+    frame_trail_lt := e_ft ▸ hcw'.frame_trail_lt
+    frame_trail_mono := e_ft ▸ hcw'.frame_trail_mono
+    frame_trail_before_lt := e_ft ▸ e_tr ▸ e_lv ▸ hcw'.frame_trail_before_lt
+    reason_inv := e_va ▸ e_rs ▸ e_tr ▸ e_lv ▸ e_ar ▸ hcw'.reason_inv
+    reason_lit_mem := e_tr ▸ e_rs ▸ e_ar ▸ hcw'.reason_lit_mem
+    srch_ok := e_ar ▸ hcw'.srch_ok }
+
 public theorem sparseCollectCoreSpecWith_of_spec :
     (sparseCollectCoreSpecWith DenseHdrFrame denseEmpFrame).Le sparseCollectSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
@@ -547,44 +583,31 @@ public theorem sparseCollectCoreSpecWith_of_spec :
     hb, hm6, ArrLensOk.subset sparseCollectArrs_sub_enter hlen, hw.toLevel0 hl0,
     hw_src.imp denseWatchLargeOk_set_oom id, hnd, hdm, hm1, ?_⟩
   intro r h' vs' m' hfr hb' hlen' hw' hwat' hnd' hll' hfrok' hdm' hfl' _ hr _ hr2 hm'
-  let vs'' : ArrVals := ArrVals.patch sparseCollectArrs vs vs'
+  obtain ⟨vs'', hvs''⟩ : ∃ vs'', vs'' = ArrVals.patch sparseCollectArrs vs vs' := ⟨_, rfl⟩
+  have pMem {a} (ha : a ∈ sparseCollectArrs) : vs'' a = vs' a :=
+    hvs'' ▸ ArrVals.patch_get_of_mem ha
+  have pNot {a} (ha : a ∉ sparseCollectArrs) : vs'' a = vs a :=
+    hvs'' ▸ ArrVals.patch_get_of_not_mem ha
   have hm_out := ArrSet.merge_patch_mem sparseCollectArrs_sub_enter enterDenseArrs_nodup
     sparseCollectArrs_nodup hp hfr.cfg hm'
-  have hlen'' : ArrLensOk h' enterDenseArrs vs'' := ArrLensOk.patch hfr.cfg hlen hlen'
+  rw [← hvs''] at hm_out
+  have hlen'' : ArrLensOk h' enterDenseArrs vs'' :=
+    hvs'' ▸ ArrLensOk.patch hfr.cfg hlen hlen'
+  have e_ar : vs''.arena = vs'.arena := pMem (a := .arena) (by decide)
+  have e_ll : vs''.last_learned = vs'.last_learned := pMem (a := .last_learned) (by decide)
   have hw'' : Level0WitnessInv F0 F_cur h' vs'' :=
-    have e_va : vs''.values = vs'.values := ArrVals.patch_get_of_mem (a := .values) (by decide)
-    have e_lv : vs''.level = vs'.level := ArrVals.patch_get_of_mem (a := .level) (by decide)
-    have e_rs : vs''.reason = vs'.reason := ArrVals.patch_get_of_mem (a := .reason) (by decide)
-    have e_tr : vs''.trail = vs'.trail := ArrVals.patch_get_of_mem (a := .trail) (by decide)
-    have e_tp : vs''.trail_pos = vs'.trail_pos :=
-      ArrVals.patch_get_of_mem (a := .trail_pos) (by decide)
-    have e_wv : vs''.watch_vec = vs'.watch_vec :=
-      ArrVals.patch_get_of_mem (a := .watch_vec) (by decide)
-    have e_ar : vs''.arena = vs'.arena := ArrVals.patch_get_of_mem (a := .arena) (by decide)
-    have e_ws : vs''.watch_stk = vs'.watch_stk :=
-      ArrVals.patch_get_of_mem (a := .watch_stk) (by decide)
-    { ext_sound := hw'.ext_sound, inconsistent_sound := hw'.inconsistent_sound
-      arena := e_ar ▸ hw'.arena, watches := e_ar ▸ e_wv ▸ e_ws ▸ hw'.watches
-      cur_level_zero := hw'.cur_level_zero
-      trail_lits_lt := e_tr ▸ hw'.trail_lits_lt, trail_vars_nodup := e_tr ▸ hw'.trail_vars_nodup
-      vals_domain := e_va ▸ hw'.vals_domain, vals_neg_iff := e_va ▸ hw'.vals_neg_iff
-      trail_vals_true := e_va ▸ e_tr ▸ hw'.trail_vals_true
-      vals_lvl_zero := e_va ▸ e_lv ▸ hw'.vals_lvl_zero
-      vals_level0_sound := e_va ▸ hw'.vals_level0_sound
-      trail_pos_inv := e_tr ▸ e_tp ▸ hw'.trail_pos_inv
-      vals_level0_rsn_none := e_va ▸ e_rs ▸ hw'.vals_level0_rsn_none
-      srch_ok := e_ar ▸ hw'.srch_ok }
-  have e_ar : vs''.arena = vs'.arena := ArrVals.patch_get_of_mem (a := .arena) (by decide)
-  have e_ll : vs''.last_learned = vs'.last_learned :=
-    ArrVals.patch_get_of_mem (a := .last_learned) (by decide)
+    level0WitnessInv_congr hw'
+      (pMem (a := .values) (by decide)) (pMem (a := .level) (by decide))
+      (pMem (a := .reason) (by decide)) (pMem (a := .trail) (by decide))
+      (pMem (a := .trail_pos) (by decide)) (pMem (a := .watch_vec) (by decide))
+      e_ar (pMem (a := .watch_stk) (by decide))
   have hwat'' : DenseWatchLargeOk h' vs'' :=
     denseWatchLargeOk_congr hwat' rfl rfl rfl rfl e_ar
-      (ArrVals.patch_get_of_mem (a := .watch_vec) (by decide))
-      (ArrVals.patch_get_of_mem (a := .watch_stk) (by decide))
+      (pMem (a := .watch_vec) (by decide)) (pMem (a := .watch_stk) (by decide))
   refine hQ r h' vs'' m' hfr hb' hlen'' hw''.toCore0 hwat'' (e_ar ▸ hnd') (e_ar ▸ e_ll ▸ hll')
     (e_ar ▸ hfrok') hw'.cur_level_zero hdm' hfl' hr hr2
-    (congrArg (·[23]?) (ArrVals.patch_get_of_not_mem (a := .glue_used) (by decide)))
-    (ArrVals.patch_get_of_not_mem (a := .lit_mark) (by decide)) ?_
+    (congrArg (·[23]?) (pNot (a := .glue_used) (by decide)))
+    (pNot (a := .lit_mark) (by decide)) ?_
   simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm_out
 
 public theorem searchPropagateL0SpecWith_of_spec :
@@ -602,17 +625,21 @@ public theorem searchPropagateL0SpecWith_of_spec :
     sep_cast hm1 (by fperm), ?_⟩
   intro r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hdm' halen' hfred' hperm' hfl' hr hr1
     hgu hm'
-  let vs'' : ArrVals := ArrVals.patch propSearchArrs vs vs'
+  obtain ⟨vs'', hvs''⟩ : ∃ vs'', vs'' = ArrVals.patch propSearchArrs vs vs' := ⟨_, rfl⟩
+  have pMem {a} (ha : a ∈ propSearchArrs) : vs'' a = vs' a := hvs'' ▸ ArrVals.patch_get_of_mem ha
+  have pNot {a} (ha : a ∉ propSearchArrs) : vs'' a = vs a :=
+    hvs'' ▸ ArrVals.patch_get_of_not_mem ha
   have hm_out := ArrSet.merge_patch_mem propSearchArrs_sub_resume resumeSparseArrs_nodup
     propSearchArrs_nodup hp hfr.cfg
     (sep_cast hm' (by fperm) :
       (Eq (h'.At hp) ⋆ ArrSet h' propSearchArrs vs' ⋆
         (ArrSet h (resumeSparseArrs.filter (· ∉ propSearchArrs)) vs ⋆
           (array64 (hp - 2304#64) ext' ⋆ R))) m')
-  have hlen'' : ArrLensOk h' resumeSparseArrs vs'' := ArrLensOk.patch hfr.cfg hlen hlen'
-  have e_ar : vs''.arena = vs'.arena := ArrVals.patch_get_of_mem (a := .arena) (by decide)
-  have e_ll : vs''.last_learned = vs.last_learned :=
-    ArrVals.patch_get_of_not_mem (a := .last_learned) (by decide)
+  rw [← hvs''] at hm_out
+  have hlen'' : ArrLensOk h' resumeSparseArrs vs'' :=
+    hvs'' ▸ ArrLensOk.patch hfr.cfg hlen hlen'
+  have e_ar : vs''.arena = vs'.arena := pMem (a := .arena) (by decide)
+  have e_ll : vs''.last_learned = vs.last_learned := pNot (a := .last_learned) (by decide)
   have hnd' : ArenaVarsNodup h'.arena_len.toNat vs''.arena := by
     rw [e_ar, halen']; exact arenaPermEq_pres_nodup hperm' hnd
   have hll' : LastLearnedWf h'.arena_len.toNat vs''.arena vs''.last_learned := by
@@ -620,36 +647,18 @@ public theorem searchPropagateL0SpecWith_of_spec :
   have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs''.arena := by
     rw [e_ar, halen', hfred']; exact arenaPermEq_pres_firstReducible hperm' hfrok
   have hw'' : Level0WitnessInv F0 F_cur h' vs'' :=
-    have e_va : vs''.values = vs'.values := ArrVals.patch_get_of_mem (a := .values) (by decide)
-    have e_lv : vs''.level = vs'.level := ArrVals.patch_get_of_mem (a := .level) (by decide)
-    have e_rs : vs''.reason = vs'.reason := ArrVals.patch_get_of_mem (a := .reason) (by decide)
-    have e_tr : vs''.trail = vs'.trail := ArrVals.patch_get_of_mem (a := .trail) (by decide)
-    have e_tp : vs''.trail_pos = vs'.trail_pos :=
-      ArrVals.patch_get_of_mem (a := .trail_pos) (by decide)
-    have e_wv : vs''.watch_vec = vs'.watch_vec :=
-      ArrVals.patch_get_of_mem (a := .watch_vec) (by decide)
-    have e_ws : vs''.watch_stk = vs'.watch_stk :=
-      ArrVals.patch_get_of_mem (a := .watch_stk) (by decide)
-    { ext_sound := hw'.ext_sound, inconsistent_sound := hw'.inconsistent_sound
-      arena := e_ar ▸ hw'.arena, watches := e_ar ▸ e_wv ▸ e_ws ▸ hw'.watches
-      cur_level_zero := hw'.cur_level_zero
-      trail_lits_lt := e_tr ▸ hw'.trail_lits_lt, trail_vars_nodup := e_tr ▸ hw'.trail_vars_nodup
-      vals_domain := e_va ▸ hw'.vals_domain, vals_neg_iff := e_va ▸ hw'.vals_neg_iff
-      trail_vals_true := e_va ▸ e_tr ▸ hw'.trail_vals_true
-      vals_lvl_zero := e_va ▸ e_lv ▸ hw'.vals_lvl_zero
-      vals_level0_sound := e_va ▸ hw'.vals_level0_sound
-      trail_pos_inv := e_tr ▸ e_tp ▸ hw'.trail_pos_inv
-      vals_level0_rsn_none := e_va ▸ e_rs ▸ hw'.vals_level0_rsn_none
-      srch_ok := e_ar ▸ hw'.srch_ok }
+    level0WitnessInv_congr hw'
+      (pMem (a := .values) (by decide)) (pMem (a := .level) (by decide))
+      (pMem (a := .reason) (by decide)) (pMem (a := .trail) (by decide))
+      (pMem (a := .trail_pos) (by decide)) (pMem (a := .watch_vec) (by decide))
+      e_ar (pMem (a := .watch_stk) (by decide))
   have hwat'' : DenseWatchLargeOk h' vs'' :=
     denseWatchLargeOk_congr hwat' rfl rfl rfl rfl e_ar
-      (ArrVals.patch_get_of_mem (a := .watch_vec) (by decide))
-      (ArrVals.patch_get_of_mem (a := .watch_stk) (by decide))
+      (pMem (a := .watch_vec) (by decide)) (pMem (a := .watch_stk) (by decide))
   refine hQ r h' ext' vs'' m' hm6g' hm6r' hfr hb' hlen'' hw'' hwat'' hnd' hll' hfrok' hdm' hfl'
     hr hr1
-    (by rw [show vs''.glue_used = vs'.glue_used from
-      ArrVals.patch_get_of_mem (a := .glue_used) (by decide)]; exact hgu)
-    (ArrVals.patch_get_of_not_mem (a := .frame_trail) (by decide)) ?_
+    (by rw [show vs''.glue_used = vs'.glue_used from pMem (a := .glue_used) (by decide)]; exact hgu)
+    (pNot (a := .frame_trail) (by decide)) ?_
   dsimp only [denseEmpFrame]
   fperm hm_out
 
@@ -951,7 +960,12 @@ public theorem dense_flushTrail_le_propSearch :
     fperm hm1
   · intro r h' ext' vs' m' hm6g' hm6s' hfp' hb' hlen' _ hgu' hcw_ex _ _ hwat' hnd' hperm'
       hfr_cases _ hfl' _ _ _ h20 h0 h1 hm'
-    let vs'' : ArrVals := ArrVals.patch Spec.PropSearch.flushTrailArrs vs vs'
+    obtain ⟨vs'', hvs''⟩ : ∃ vs'', vs'' = ArrVals.patch Spec.PropSearch.flushTrailArrs vs vs' :=
+      ⟨_, rfl⟩
+    have pMem {a} (ha : a ∈ Spec.PropSearch.flushTrailArrs) : vs'' a = vs' a :=
+      hvs'' ▸ ArrVals.patch_get_of_mem ha
+    have pNot {a} (ha : a ∉ Spec.PropSearch.flushTrailArrs) : vs'' a = vs a :=
+      hvs'' ▸ ArrVals.patch_get_of_not_mem ha
     have hm_out := ArrSet.merge_patch_mem hsub enterDenseArrs_nodup (by decide) hp hfp'.cfg
       (by
         unfold Spec.PropSearch.FlushTrailM6Mem at hm'
@@ -959,43 +973,20 @@ public theorem dense_flushTrail_le_propSearch :
         (Eq (h'.At hp) ⋆ ArrSet h' Spec.PropSearch.flushTrailArrs vs' ⋆
           (ArrSet h (enterDenseArrs.filter (· ∉ Spec.PropSearch.flushTrailArrs)) vs ⋆
             (array64 (hp - 2304#64) ext' ⋆ R))) m')
-    have hlen'' : ArrLensOk h' enterDenseArrs vs'' := ArrLensOk.patch hfp'.cfg hlen hlen'
+    rw [← hvs''] at hm_out
+    have hlen'' : ArrLensOk h' enterDenseArrs vs'' :=
+      hvs'' ▸ ArrLensOk.patch hfp'.cfg hlen hlen'
     obtain ⟨F_cur', hcw'⟩ := hcw_ex
-    have e_va : vs''.values = vs'.values := ArrVals.patch_get_of_mem (a := .values) (by decide)
-    have e_lv : vs''.level = vs'.level := ArrVals.patch_get_of_mem (a := .level) (by decide)
-    have e_rs : vs''.reason = vs'.reason := ArrVals.patch_get_of_mem (a := .reason) (by decide)
-    have e_tr : vs''.trail = vs'.trail := ArrVals.patch_get_of_mem (a := .trail) (by decide)
-    have e_tp : vs''.trail_pos = vs'.trail_pos :=
-      ArrVals.patch_get_of_mem (a := .trail_pos) (by decide)
-    have e_ft : vs''.frame_trail = vs'.frame_trail :=
-      ArrVals.patch_get_of_mem (a := .frame_trail) (by decide)
-    have e_wv : vs''.watch_vec = vs'.watch_vec :=
-      ArrVals.patch_get_of_mem (a := .watch_vec) (by decide)
-    have e_ar : vs''.arena = vs'.arena := ArrVals.patch_get_of_mem (a := .arena) (by decide)
-    have e_ws : vs''.watch_stk = vs'.watch_stk :=
-      ArrVals.patch_get_of_mem (a := .watch_stk) (by decide)
-    have e_ll : vs''.last_learned = vs.last_learned :=
-      ArrVals.patch_get_of_not_mem (a := .last_learned) (by decide)
+    have e_wv : vs''.watch_vec = vs'.watch_vec := pMem (a := .watch_vec) (by decide)
+    have e_ar : vs''.arena = vs'.arena := pMem (a := .arena) (by decide)
+    have e_ws : vs''.watch_stk = vs'.watch_stk := pMem (a := .watch_stk) (by decide)
+    have e_ll : vs''.last_learned = vs.last_learned := pNot (a := .last_learned) (by decide)
     have hcw'' : CoreWitnessInv F0 F_cur' h' vs'' :=
-      { ext_sound := hcw'.ext_sound, inconsistent_sound := hcw'.inconsistent_sound
-        arena := e_ar ▸ hcw'.arena, watches := e_ar ▸ e_wv ▸ e_ws ▸ hcw'.watches
-        cur_level_le := hcw'.cur_level_le
-        trail_lits_lt := e_tr ▸ hcw'.trail_lits_lt, trail_vars_nodup := e_tr ▸ hcw'.trail_vars_nodup
-        vals_domain := e_va ▸ hcw'.vals_domain, vals_neg_iff := e_va ▸ hcw'.vals_neg_iff
-        trail_vals_true := e_va ▸ e_tr ▸ hcw'.trail_vals_true
-        vals_pos_on_trail := e_va ▸ e_lv ▸ e_tr ▸ hcw'.vals_pos_on_trail
-        vals_lvl_le := e_va ▸ e_lv ▸ hcw'.vals_lvl_le
-        dec_earliest := e_tr ▸ e_lv ▸ e_rs ▸ hcw'.dec_earliest
-        levels_inhabited := e_tr ▸ e_lv ▸ hcw'.levels_inhabited
-        vals_level0_sound := e_va ▸ e_lv ▸ hcw'.vals_level0_sound
-        trail_pos_inv := e_tr ▸ e_tp ▸ hcw'.trail_pos_inv
-        vals_level0_rsn_none := e_va ▸ e_lv ▸ e_rs ▸ hcw'.vals_level0_rsn_none
-        frame_trail_lt := e_ft ▸ hcw'.frame_trail_lt
-        frame_trail_mono := e_ft ▸ hcw'.frame_trail_mono
-        frame_trail_before_lt := e_ft ▸ e_tr ▸ e_lv ▸ hcw'.frame_trail_before_lt
-        reason_inv := e_va ▸ e_rs ▸ e_tr ▸ e_lv ▸ e_ar ▸ hcw'.reason_inv
-        reason_lit_mem := e_tr ▸ e_rs ▸ e_ar ▸ hcw'.reason_lit_mem
-        srch_ok := e_ar ▸ hcw'.srch_ok }
+      coreWitnessInv_congr hcw'
+        (pMem (a := .values) (by decide)) (pMem (a := .level) (by decide))
+        (pMem (a := .reason) (by decide)) (pMem (a := .trail) (by decide))
+        (pMem (a := .trail_pos) (by decide)) (pMem (a := .frame_trail) (by decide))
+        e_wv e_ar e_ws
     have hwat'' : DenseWatchLargeOk h' vs'' :=
       denseWatchLargeOk_congr (hwat'.1 hwat) rfl rfl rfl rfl e_ar e_wv e_ws
     have hll' : LastLearnedWf h'.arena_len.toNat vs''.arena vs''.last_learned := by
@@ -1010,9 +1001,9 @@ public theorem dense_flushTrail_le_propSearch :
       · exact (h20 rfl).2.2.2 hcl0
     refine hQ r h' ext' vs'' m' hm6g' hm6s'.toW2aRel hfp'.toDenseHdrFrame hb'.dense hlen''
       ⟨F_cur', hcw''⟩ hwat'' (e_ar ▸ hnd') hll' hfrok' hcl0' (hfp'.dense_mode.trans hdm) hfl'
-      (by rw [show vs''.glue_used = vs'.glue_used from
-        ArrVals.patch_get_of_mem (a := .glue_used) (by decide)]; exact hgu')
-      (ArrVals.patch_get_of_not_mem (a := .lit_mark) (by decide)) ?_
+      (by rw [show vs''.glue_used = vs'.glue_used from pMem (a := .glue_used) (by decide)]
+          exact hgu')
+      (pNot (a := .lit_mark) (by decide)) ?_
     dsimp only [denseEmpFrame]
     fperm hm_out
 

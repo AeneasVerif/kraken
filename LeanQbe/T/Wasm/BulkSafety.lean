@@ -7,6 +7,7 @@ public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.LinkLfp
 public import LeanQbe.T.Module
 public import LeanQbe.T.InlineLemmas
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 import LeanQbe.T.Wasm.WasmTactics
 meta import LeanQbe.T.Wasm.WasmTactics
 import LeanQbe.T.Logic.BvBits
@@ -407,37 +408,29 @@ private theorem bv32_ofNat64_toNat (x : BitVec 32) :
     (BitVec.ofNat 64 x.toNat).toNat = x.toNat := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
 
-macro "wasm_wp_let" : tactic => `(tactic| (
+fc_simp_set! wasmWpLetEvalSet := [
+  cast_eq, arg_imm_val, arg_var_val, lift1, lift2, liftCmp, CmpOp.evalBits]
+
+fc_recipe! wasmWpLetR := "
   first
-    | rw [LeanQbe.T.wp_let_add_eq]
-    | rw [LeanQbe.T.wp_let_sub_eq]
-    | rw [LeanQbe.T.wp_let_mul_eq]
-    | rw [LeanQbe.T.wp_let_and_eq]
-    | rw [LeanQbe.T.wp_let_or_eq]
-    | rw [LeanQbe.T.wp_let_xor_eq]
-    | rw [LeanQbe.T.wp_let_not_eq]
-    | rw [LeanQbe.T.wp_let_neg_eq]
-    | rw [LeanQbe.T.wp_let_shl_eq]
-    | rw [LeanQbe.T.wp_let_lshr_eq]
-    | rw [LeanQbe.T.wp_let_ashr_eq]
-    | rw [LeanQbe.T.wp_let_rotl_eq]
-    | rw [LeanQbe.T.wp_let_rotr_eq]
-    | rw [LeanQbe.T.wp_let_clz_eq]
-    | rw [LeanQbe.T.wp_let_ctz_eq]
-    | rw [LeanQbe.T.wp_let_popcnt_eq]
-    | rw [LeanQbe.T.wp_let_cmp_eq]
-    | rw [LeanQbe.T.wp_let_select_eq]
-    | rw [LeanQbe.T.wp_let_zext_eq]
-    | rw [LeanQbe.T.wp_let_sext_eq]
-    | rw [LeanQbe.T.wp_let_trunc_eq]
-    | rw [LeanQbe.T.wp_let_ofBool_eq]
-    | rw [LeanQbe.T.wp_let_copy_eq]
+    | rw [LeanQbe.T.wp_let_add_eq] | rw [LeanQbe.T.wp_let_sub_eq] | rw [LeanQbe.T.wp_let_mul_eq]
+    | rw [LeanQbe.T.wp_let_and_eq] | rw [LeanQbe.T.wp_let_or_eq] | rw [LeanQbe.T.wp_let_xor_eq]
+    | rw [LeanQbe.T.wp_let_not_eq] | rw [LeanQbe.T.wp_let_neg_eq] | rw [LeanQbe.T.wp_let_shl_eq]
+    | rw [LeanQbe.T.wp_let_lshr_eq] | rw [LeanQbe.T.wp_let_ashr_eq]
+    | rw [LeanQbe.T.wp_let_rotl_eq] | rw [LeanQbe.T.wp_let_rotr_eq]
+    | rw [LeanQbe.T.wp_let_clz_eq] | rw [LeanQbe.T.wp_let_ctz_eq]
+    | rw [LeanQbe.T.wp_let_popcnt_eq] | rw [LeanQbe.T.wp_let_cmp_eq]
+    | rw [LeanQbe.T.wp_let_select_eq] | rw [LeanQbe.T.wp_let_zext_eq]
+    | rw [LeanQbe.T.wp_let_sext_eq] | rw [LeanQbe.T.wp_let_trunc_eq]
+    | rw [LeanQbe.T.wp_let_ofBool_eq] | rw [LeanQbe.T.wp_let_copy_eq]
     | (rw [wp_let_]; dsimp only [Op.wp, OpCode.wp, vals])
   try dsimp only [lift1, lift2, liftCmp, CmpOp.evalBits]
-  try simp only [cast_eq, arg_imm_val, arg_var_val, lift1, lift2, liftCmp, CmpOp.evalBits]
-  try dsimp only []))
+  try fsimp [wasmWpLetEvalSet]
+  try dsimp only []"
 
-macro "wasm_wp_lets" : tactic => `(tactic| repeat wasm_wp_let)
+fc_recipe! wasmWpLetsR := "repeat frecipe LeanQbe.T.Wasm.wasmWpLetR"
+macro "wasm_wp_let" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmWpLetR)
+macro "wasm_wp_lets" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmWpLetsR)
 
 theorem wp_wasm_load_w {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}

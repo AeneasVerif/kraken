@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_commit
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SimplifyHelpers
@@ -52,7 +52,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

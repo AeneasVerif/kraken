@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Parse
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.TumbleHelpers
@@ -31,7 +31,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std Std.Sat
+open Std Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

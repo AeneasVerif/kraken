@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
@@ -18,7 +18,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

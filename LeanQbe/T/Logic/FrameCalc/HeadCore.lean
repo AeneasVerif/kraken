@@ -37,6 +37,7 @@ structure HeadStepConfig where
   pruneJnz : Bool := true
   strictMem : Bool := false
   useBound : Bool := true
+  stepMem : Bool := true
 
 /-- Result of a single head-stepper attempt. -/
 inductive HeadStepRes where
@@ -145,7 +146,12 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
     return .stuck
   -- 2. Unfold `Func.wp` / `Func.wpRo` / `Func.wpRoInd` WITHOUT calling `c0_let_simp`
   if ty.isAppOf ``LeanQbe.T.Func.wp && ty.getAppNumArgs ≥ 4 then
-    let some c := (ty.getArg! 3).consumeMData.getAppFn.constName? | return .stuck
+    let arg3 := (ty.getArg! 3).consumeMData
+    if arg3.isAppOfArity ``LeanQbe.T.Fn.body 1 then
+      if let some fnC := arg3.appArg!.consumeMData.getAppFn.constName? then
+        evalTactic (← `(tactic| dsimp only [$(mkIdent fnC):ident]))
+        return .progressed
+    let some c := arg3.getAppFn.constName? | return .stuck
     evalTactic (← `(tactic| unfold LeanQbe.T.Func.wp $(mkIdent c):ident))
     return .progressed
   if ty.isAppOf ``LeanQbe.T.Func.wpRo && ty.getAppNumArgs ≥ 5 then
@@ -173,7 +179,7 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
         | none => s.restore; return .stuck
       catch _ => s.restore; return .stuck
     | some ``LeanQbe.T.Expr.load =>
-      if e.getAppNumArgs != 6 then return .stuck
+      if !cfg.stepMem || e.getAppNumArgs != 6 then return .stuck
       let s ← saveState
       let t := e.getArg! 3; let a := e.getArg! 4; let k := e.getArg! 5
       let addr := FC.Head.reduceArgVal (Lean.mkConst ``LeanQbe.T.i64) a
@@ -185,7 +191,7 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
       | .ok () => setGoals [hk]; return .progressed
       | .error msg => s.restore; return .memFailed msg
     | some ``LeanQbe.T.Expr.store =>
-      if e.getAppNumArgs != 7 then return .stuck
+      if !cfg.stepMem || e.getAppNumArgs != 7 then return .stuck
       let s ← saveState
       let t := e.getArg! 3; let v := e.getArg! 4; let a := e.getArg! 5; let k := e.getArg! 6
       let val := FC.Head.reduceArgVal t v
@@ -447,12 +453,20 @@ elab "c0_hcall" h:term : tactic => do
   unless ← stepCallHead do
     throwError "c0_hcall: goal is not a `wp … (.call …)` call site"
   evalTactic (← `(tactic| apply $h))
-syntax "c0_hstraight" : tactic
-syntax "c0_hstraight!" : tactic
+
+/-- `O(1)` head-only straight-line `wp` stepper stopping cleanly before `jnz`, `group`, `load`,
+`store`, and calls with zero `Meta.Grind` spinup (never invokes legacy `headMemSolverRef`). -/
+def runFstepsStraight (strict : Bool := false) (fuel : Nat := 10000) : TacticM Unit := do
+  let (progressed, _) ← headStepsLoop
+    { unrollGroup := false, splitJnz := false, stepMem := false } fuel
+  if strict && !progressed then
+    throwError "fsteps_straight!: no straight-line step applies"
+
+syntax (name := tacFstepsStraight) "fsteps_straight" : tactic
+syntax (name := tacFstepsStraightBang) "fsteps_straight!" : tactic
 elab_rules : tactic
-  | `(tactic| c0_hstraight) => headSteps { unrollGroup := false, splitJnz := false } 10000
-  | `(tactic| c0_hstraight!) =>
-      headSteps { unrollGroup := false, splitJnz := false, strictMem := true } 10000
+  | `(tactic| fsteps_straight) => runFstepsStraight false 10000
+  | `(tactic| fsteps_straight!) => runFstepsStraight true 10000
 
 end FC.HeadCore
 

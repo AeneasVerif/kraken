@@ -11,7 +11,7 @@ meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Meta
 
-/-! # Sorted-Label Shard 1/12 for X64 `NativeAriscaWasm` -/
+/-! # Sorted-Label Shard 1/2 for X64 `NativeAriscaWasm` (`sort6..sort11`) -/
 
 set_option autoImplicit false
 
@@ -19,6 +19,11 @@ namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
-x64_sorted_shard sort1 := shippedAriscaMeta at 1 of 12
+x64_sorted_shard sort6 := shippedAriscaMeta at 6 of 12
+x64_sorted_shard sort7 := shippedAriscaMeta at 7 of 12
+x64_sorted_shard sort8 := shippedAriscaMeta at 8 of 12
+x64_sorted_shard sort9 := shippedAriscaMeta at 9 of 12
+x64_sorted_shard sort10 := shippedAriscaMeta at 10 of 12
+x64_sorted_shard sort11 := shippedAriscaMeta at 11 of 12
 
 end LeanQbe.T.Amd64.Examples.NativeAriscaWasm

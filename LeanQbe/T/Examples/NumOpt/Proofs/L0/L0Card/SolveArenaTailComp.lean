@@ -161,20 +161,42 @@ private theorem sa_epilogue_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           unfold BwenL0CardStateMem BwenL0CardStateStruct.toWords BwenCertOutStruct.toWords
           simp only [List.cons_append, List.nil_append, hLen1]; framecalc
 
+/-- Abstract DFS-core completeness discharge for `SolveArenaTailComp` (`M = 1`, `<= std3`):
+shared verbatim between S3-B strong-convexity completeness and CR-3 relaxed completeness! -/
+@[expose] public def DfsCoreCallOk (Γ : Env) (tol maxNodes flags kBV : BitVec 64)
+    (P : UnifiedProb) (lam0 : RVec P.p) : Prop :=
+  ∀ (probPtr lam0Ptr stPtr : BitVec 64) (ps : BwenProbStruct) (pb : ProbBufs)
+    (lam0Ws : List (BitVec 64)) (st0 : BwenL0CardStateStruct) (sb0 : L0CardBufs)
+    (R : Mem 64 → Prop) (m0 : Mem 64) (Q' : Post [.bool]) (X : XPost),
+    (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆ L0CardStateMem stPtr st0 sb0 ⋆ R) m0 →
+    ValidatedProb ps pb P → L0CardValidProb P lam0 →
+    st0.poolM = 1#64 → st0.cardK = kBV → st0.cardK.toNat ≤ P.p → st0.poolLen.toNat ≤ 1 →
+    L0CardBufsWf P.n P.p 1 sb0 → lam0Ws.length = P.p →
+    (∀ j : Fin P.p, f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
+      f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j) →
+    f64IsFinite tol = true → 0 ≤ f64ValRat tol →
+    PoolWordsFinite P.p st0.poolLen.toNat sb0.poolPHiWs sb0.poolBetaWs →
+    UnifiedTopMPoolValid P lam0 (decodeCardMode flags st0.cardK.toNat) 1
+      (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) →
+    (∀ (st' : BwenL0CardStateStruct) (sb' : L0CardBufs) (m' : Mem 64),
+      L0CardBufsWf P.n P.p 1 sb' → L0CardPtEq st' st0 →
+      st'.poolLen = 1#64 → PoolWordsFinite P.p 1 sb'.poolPHiWs sb'.poolBetaWs →
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆ L0CardStateMem stPtr st' sb' ⋆ R) m' →
+      f64IsFinite st'.minDLo = true →
+      UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
+        (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs 1) (f64ValRat tol) [] →
+      Q' (true, ()) m') →
+    Γ "bwen_l0_card_dfs_core" [i64, i64, i64, f64, i64, i64] [.bool]
+      (probPtr, lam0Ptr, stPtr, tol, maxNodes, flags, ()) m0 Q' X
+
 private theorem sa_post_warm_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {workPtr tol flags maxNodes lam0Ptr probPtrW stPtr
       hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 : BitVec 64}
     {ps2 : BwenProbStruct} {pb2 : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
-    {loVal hiVal : RVec P.p}
-    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
-    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
-    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
-    {β_feas : RVec P.p}
     {lam0Ws : List (BitVec 64)} {st0 : BwenL0CardStateStruct} {sb0 : L0CardBufs}
     {Rrest : Mem 64 → Prop} {m0 : Mem 64}
-    (hDfsC : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreCompSpec)
+    (hDfsOk : DfsCoreCallOk Γ tol maxNodes flags st0.cardK P lam0)
     (hValP : ValidatedProb ps2 pb2 P) (hL0P : L0CardValidProb P lam0)
-    (hReg : L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
     (hStM : st0.poolM = 1#64) (hKLe : st0.cardK.toNat ≤ P.p)
     (hPlenLe : st0.poolLen.toNat ≤ 1) (hWf0 : L0CardBufsWf P.n P.p 1 sb0)
     (hlam0L : lam0Ws.length = P.p)
@@ -184,11 +206,6 @@ private theorem sa_post_warm_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hFin0 : PoolWordsFinite P.p st0.poolLen.toNat sb0.poolPHiWs sb0.poolBetaWs)
     (hValid0 : UnifiedTopMPoolValid P lam0 (decodeCardMode flags st0.cardK.toNat) 1
       (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat))
-    (hBudgMax : cardTreeBound P.p st0.cardK.toNat ≤ maxNodes.toNat)
-    (hFloor : l0CardCompleteFpFloor Rg M_lam0 < f64ValRat tol)
-    (hEffIt : l0CardCompleteIterBound Rg M_lam0 (f64ValRat tol) ≤ l0CardEffLeafIters flags)
-    (hFeasBox : P.BoxFeas β_feas)
-    (hFeasCard : CardFeas (decodeCardMode flags st0.cardK.toNat) β_feas)
     (hm0 : (ProbMem probPtrW ps2 pb2 ⋆ array64 lam0Ptr lam0Ws ⋆
       array64 workPtr [hw0, hw1, hw2, hw3, hw4, hw5, hw6, hw7] ⋆
       L0CardStateMem stPtr st0 sb0 ⋆ OpaqueFrame Rrest) m0)
@@ -207,14 +224,11 @@ private theorem sa_post_warm_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (saPostWarmSub workPtr tol flags 1#64 maxNodes lam0Ptr probPtrW stPtr) m0 := by
   unfold saPostWarmSub
   refine head_wp_call (vs := (probPtrW, lam0Ptr, stPtr, tol, maxNodes, flags, ())) rfl
-    (hDfsC (probPtrW, lam0Ptr, stPtr, tol, maxNodes, flags, ()) m0 _ X
-      ⟨ps2, pb2, P, lam0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, β_feas,
-        lam0Ws, st0, sb0,
-        array64 workPtr [hw0, hw1, hw2, hw3, hw4, hw5, hw6, hw7] ⋆ OpaqueFrame Rrest,
-        sep_cast hm0 (by sep_perm), hValP, hL0P, hReg, hStM, hKLe, hPlenLe, hWf0,
-        hlam0L, hlamVal, htolF, htolNN, hFin0, hValid0, hBudgMax, hFloor, hEffIt,
-        hFeasBox, hFeasCard,
-        fun stF sbF mF hWfF hPtF hLen1 hFinF hmF hMinDF hInv => ?_⟩)
+    (hDfsOk probPtrW lam0Ptr stPtr ps2 pb2 lam0Ws st0 sb0
+      (array64 workPtr [hw0, hw1, hw2, hw3, hw4, hw5, hw6, hw7] ⋆ OpaqueFrame Rrest) m0 _ X
+      (sep_cast hm0 (by sep_perm)) hValP hL0P hStM rfl hKLe hPlenLe hWf0
+      hlam0L hlamVal htolF htolNN hFin0 hValid0
+      fun stF sbF mF hWfF hPtF hLen1 hFinF hmF hMinDF hInv => ?_)
   let Rfin : Mem 64 → Prop :=
     ProbMem probPtrW ps2 pb2 ⋆ array64 lam0Ptr lam0Ws ⋆
       array64 stF.pPoolBeta sbF.poolBetaWs ⋆ array64 stF.pBetaCand sbF.betaCandWs ⋆
@@ -237,30 +251,19 @@ private theorem sa_warm_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 : BitVec 64}
     {hasWarm exactCard : Bool}
     {ps2 : BwenProbStruct} {pb2 : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
-    {loVal hiVal : RVec P.p}
-    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
-    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
-    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
-    {β_feas : RVec P.p}
     {lam0Ws warmBetaWs : List (BitVec 64)} {st0 : BwenL0CardStateStruct} {sb0 : L0CardBufs}
     {Rrest : Mem 64 → Prop} {m0 : Mem 64}
     (hPrimal : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperSpec)
     (hPoolIns : Γ.Has "bwen_l0_card_pool_insert" bwenL0CardPoolInsertSpec)
-    (hDfsC : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreCompSpec)
+    (hDfsOk : DfsCoreCallOk Γ tol maxNodes flags kBV P lam0)
     (hpBV : pBV.toNat = P.p) (hExactEq : exactCard = ((flags &&& 1#64) != 0#64))
     (hValP : ValidatedProb ps2 pb2 P) (hL0P : L0CardValidProb P lam0)
-    (hReg : L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
     (hStM : st0.poolM = 1#64) (hStK : st0.cardK = kBV)
     (hKLe : kBV.toNat ≤ P.p) (hPlen0 : st0.poolLen = 0#64)
     (hWf0 : L0CardBufsWf P.n P.p 1 sb0) (hlam0L : lam0Ws.length = P.p)
     (hlamVal : ∀ j : Fin P.p,
       f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧ f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j)
     (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
-    (hBudgMax : cardTreeBound P.p kBV.toNat ≤ maxNodes.toNat)
-    (hFloor : l0CardCompleteFpFloor Rg M_lam0 < f64ValRat tol)
-    (hEffIt : l0CardCompleteIterBound Rg M_lam0 (f64ValRat tol) ≤ l0CardEffLeafIters flags)
-    (hFeasBox : P.BoxFeas β_feas)
-    (hFeasCard : CardFeas (decodeCardMode flags kBV.toNat) β_feas)
     (hWarmCfg : hasWarm = true →
       warmCntBV.toNat ≤ 1 ∧ warmBetaWs.length = warmCntBV.toNat * P.p)
     (hm0 : (ProbMem probPtrW ps2 pb2 ⋆ array64 lam0Ptr lam0Ws ⋆
@@ -315,11 +318,9 @@ private theorem sa_warm_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       unfold OpaqueFrame; dsimp only [Rw]; exact sep_cast hm1 (by sep_perm)
     have hSt1M : st1.poolM = 1#64 := hPt1.2.2.2.2.2.2.2.2.2.2.2.trans hStM
     have hSt1K : st1.cardK = kBV := hPt1.2.2.2.2.2.2.2.2.2.2.1.trans hStK
-    have hCall := sa_post_warm_comp_wp (X := X) (hlo := hlo) (hhi := hhi) (hcurv := hcurv)
-      (Rg := Rg) (M_lam0 := M_lam0) (β_feas := β_feas) (st0 := st1) (sb0 := sb1) (Rrest := Rw)
-      hDfsC hValP hL0P hReg hSt1M (by rw [hSt1K]; exact hKLe) hPlen1 hWf1 hlam0L hlamVal
-      htolF htolNN hFin1 (by rw [hSt1K]; exact hValid1) (by rw [hSt1K]; exact hBudgMax)
-      hFloor hEffIt hFeasBox (by rw [hSt1K]; exact hFeasCard) hm1'
+    have hCall := sa_post_warm_comp_wp (X := X) (st0 := st1) (sb0 := sb1) (Rrest := Rw)
+      (by rw [hSt1K]; exact hDfsOk) hValP hL0P hSt1M (by rw [hSt1K]; exact hKLe) hPlen1 hWf1
+      hlam0L hlamVal htolF htolNN hFin1 (by rw [hSt1K]; exact hValid1) hm1'
       (fun stF sbF m' hWfF hPtF hLen1 hFinF hm' hMinDF hPHi0F hInv =>
         hQ stF sbF m' hWfF (l0CardPtEq_trans hPtF hPt1) hLen1 hFinF
           (by unfold OpaqueFrame at hm'; dsimp only [Rw] at hm'; exact sep_cast hm' (by sep_perm))
@@ -651,28 +652,17 @@ private theorem sa_post_val_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       sw12 sw13 sw14 sw15 sw16 sw17 sw18 sw19 sw20 sw21 sw22 sw23 : BitVec 64}
     {hasWarm exactCard : Bool}
     {ps2 : BwenProbStruct} {pb2 : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
-    {loVal hiVal : RVec P.p}
-    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
-    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
-    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
-    {β_feas : RVec P.p}
     {lam0Ws warmBetaWs pHiW pBetaW w2nW bcW tcW rcW cjW gW : List (BitVec 64)}
     {curB stkB : List (BitVec 8)} {Rrest : Mem 64 → Prop} {m2 : Mem 64}
     (hPrimal : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperSpec)
     (hPoolIns : Γ.Has "bwen_l0_card_pool_insert" bwenL0CardPoolInsertSpec)
-    (hDfsC : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreCompSpec)
+    (hDfsOk : DfsCoreCallOk Γ tol maxNodes flags kBV P lam0)
     (hpBV : pBV.toNat = P.p) (hExactEq : exactCard = ((flags &&& 1#64) != 0#64))
     (hValP : ValidatedProb ps2 pb2 P) (hL0P : L0CardValidProb P lam0)
-    (hReg : L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
     (hKLe : kBV.toNat ≤ P.p) (hlam0L : lam0Ws.length = P.p)
     (hlamVal : ∀ j : Fin P.p,
       f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧ f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j)
     (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
-    (hBudgMax : cardTreeBound P.p kBV.toNat ≤ maxNodes.toNat)
-    (hFloor : l0CardCompleteFpFloor Rg M_lam0 < f64ValRat tol)
-    (hEffIt : l0CardCompleteIterBound Rg M_lam0 (f64ValRat tol) ≤ l0CardEffLeafIters flags)
-    (hFeasBox : P.BoxFeas β_feas)
-    (hFeasCard : CardFeas (decodeCardMode flags kBV.toNat) β_feas)
     (hWarmCfg : hasWarm = true →
       warmCntBV.toNat ≤ 1 ∧ warmBetaWs.length = warmCntBV.toNat * P.p)
     (hpHiL : pHiW.length = 1) (hpBetaL : pBetaW.length = 1 * P.p)
@@ -758,12 +748,10 @@ private theorem sa_post_val_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         unfold BwenL0CardStateMem BwenL0CardStateStruct.toWords BwenCertOutStruct.toWords
         simp only [List.cons_append, List.nil_append]
         dsimp only [stInit, ivNInfBits, ivPInfBits]; framecalc
-      · have hCall := sa_warm_comp_wp (X := X) (hlo := hlo) (hhi := hhi) (hcurv := hcurv)
-          (Rg := Rg) (M_lam0 := M_lam0) (β_feas := β_feas) (maxNodes := maxNodes)
-          (warmCntBV := warmCntBV)
-          hPrimal hPoolIns hDfsC hpBV hExactEq hValP hL0P hReg rfl rfl hKLe rfl
+      · have hCall := sa_warm_comp_wp (X := X) (maxNodes := maxNodes) (warmCntBV := warmCntBV)
+          hPrimal hPoolIns hDfsOk hpBV hExactEq hValP hL0P rfl rfl hKLe rfl
           ⟨hpHiL, hpBetaL, hbcL, htcL, hrcL, hw2L, hcjL, hgL, hcurL, hstkL⟩
-          hlam0L hlamVal htolF htolNN hBudgMax hFloor hEffIt hFeasBox hFeasCard hWarmCfg hmInit
+          hlam0L hlamVal htolF htolNN hWarmCfg hmInit
           (fun stF sbF m' hWfF hPtF hLen1 hFinF hm' hMinDF hPHi0F hInv =>
             hQ stF sbF m' hWfF
               ⟨hPtF.1, hPtF.2.1, hPtF.2.2.1, hPtF.2.2.2.1, hPtF.2.2.2.2.1, hPtF.2.2.2.2.2.1,
@@ -787,34 +775,23 @@ public theorem sa_parse2_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       sw12 sw13 sw14 sw15 sw16 sw17 sw18 sw19 sw20 sw21 sw22 sw23 : BitVec 64}
     {hasWarm exactCard : Bool}
     {pBs : List UInt8} {pws : List (BitVec 64)} {P : UnifiedProb} {lam0 : RVec P.p}
-    {loVal hiVal : RVec P.p}
-    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
-    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
-    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
-    {β_feas : RVec P.p}
     {lam0Ws warmBetaWs pHiW pBetaW probW w2nW bcW tcW rcW cjW gW : List (BitVec 64)}
     {curB stkB : List (BitVec 8)} {RcfgTail : Mem 64 → Prop} {m0 : Mem 64}
     (hParse : Γ.Has "bwen_l0_card_parse_prob_arena" bwenL0CardParseProbArenaSpec)
     (hValC : Γ.Has "bwen_l0_card_validate_prob" bwenL0CardValidateProbCompSpec)
     (hPrimal : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperSpec)
     (hPoolIns : Γ.Has "bwen_l0_card_pool_insert" bwenL0CardPoolInsertSpec)
-    (hDfsC : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreCompSpec)
+    (hDfsOk : DfsCoreCallOk Γ tol maxNodes flags kBV P lam0)
     (hpLen : pBs.length = plen.toNat) (hp60 : pBs.length < 2 ^ 60)
     (hpNoWrap : probPtr.toNat + pBs.length < 2 ^ 64)
     (hProbPtrNe0 : probPtrW ≠ 0#64) (hLamPtrNe0 : lam0Ptr ≠ 0#64)
     (hPws : bytes64 pws = pBs) (hdecP : decodeProbWords pws = some P)
     (hL0P : L0CardValidProb P lam0)
-    (hReg : L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
     (hpBV : pBV.toNat = P.p) (hExactEq : exactCard = ((flags &&& 1#64) != 0#64))
     (hKLe : kBV.toNat ≤ P.p) (hlam0L : lam0Ws.length = P.p)
     (hlamVal : ∀ j : Fin P.p,
       f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧ f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j)
     (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
-    (hBudgMax : cardTreeBound P.p kBV.toNat ≤ maxNodes.toNat)
-    (hFloor : l0CardCompleteFpFloor Rg M_lam0 < f64ValRat tol)
-    (hEffIt : l0CardCompleteIterBound Rg M_lam0 (f64ValRat tol) ≤ l0CardEffLeafIters flags)
-    (hFeasBox : P.BoxFeas β_feas)
-    (hFeasCard : CardFeas (decodeCardMode flags kBV.toNat) β_feas)
     (hWarmCfg : hasWarm = true →
       warmCntBV.toNat ≤ 1 ∧ warmBetaWs.length = warmCntBV.toNat * P.p)
     (hpHiL : pHiW.length = 1) (hpBetaL : pBetaW.length = 1 * P.p)
@@ -942,10 +919,9 @@ public theorem sa_parse2_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           sym =>
             fstep
             ftactic =>
-              have hCall := sa_post_val_comp_wp (X := X) (hlo := hlo) (hhi := hhi) (hcurv := hcurv)
-                (Rg := Rg) (M_lam0 := M_lam0) (β_feas := β_feas) (maxNodes := maxNodes)
-                (warmCntBV := warmCntBV) hPrimal hPoolIns hDfsC hpBV hExactEq hValP hL0P hReg hKLe
-                hlam0L hlamVal htolF htolNN hBudgMax hFloor hEffIt hFeasBox hFeasCard hWarmCfg
+              have hCall := sa_post_val_comp_wp (X := X) (maxNodes := maxNodes)
+                (warmCntBV := warmCntBV) hPrimal hPoolIns hDfsOk hpBV hExactEq hValP hL0P hKLe
+                hlam0L hlamVal htolF htolNN hWarmCfg
                 hpHiL hpBetaL hw2L hbcL htcL hrcL hcjL hgL hcurL hstkL
                 (by unfold OpaqueFrame at hm2Op; exact hm2Op)
                 (fun stF sbF m' hWfF _ hLen1 hFinF hm' hMinDF hPHi0F hInv => by

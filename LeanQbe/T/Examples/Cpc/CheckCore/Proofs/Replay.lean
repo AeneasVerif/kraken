@@ -38,11 +38,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Native.Std3Guard
-meta import Lean
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
-meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
 /-!
@@ -333,55 +328,37 @@ public theorem cpc_is_false_node_wp (Γ : Env)
     unfold cpcBufs; simpa [sep_assoc] using hm
   rw [isFalseNodeB_eq_raw hsp hdc htid] at hQ
   unfold Func.wp cpc_is_false_node_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec
-      dsimp only [vals, Arg.val]
-      apply hAddr
-      refine ⟨true, in0, cert, R, hdag, htidBnd, hmBufs, ?_⟩
-      obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hdag htidBnd hmBufs
-      clear hm hmBufs
-      let nr := rawNodeRec in0 cert tid.toNat
-      change (bytes (rawNodeAddr in0Ptr certPtr in0 cert tid.toNat) nr.toBytes ⋆ Rnode) m at hmNode
-      try c0_hstraight
-      refine wp_load_bytes_off 8 rfl (by decide) hmNode (congrArg (_ + ·) rfl)
-        (by rw [nr.toBytes_length]; decide) (by rw [nr.toBytes_length]; decide)
-        nr.slice_op_ar ?_
-      c0_hstraight
-      refine wp_jnz_split' (fun hopEq => ?_) (fun hopNe => ?_)
-      · refine wp_load_bytes_zero rfl (by decide) hmNode rfl
-          (by rw [nr.toBytes_length]; decide) (by rw [nr.toBytes_length]; decide)
-          nr.slice_a0 ?_
-        c0_hstraight
-        refine wp_jnz_split' (fun ha0Eq => ?_) (fun ha0Ne => ?_)
-        · c0_hstraight
-          refine wp_load_bytes_off 4 rfl (by decide) hmNode (congrArg (_ + ·) rfl)
-            (by rw [nr.toBytes_length]; decide) (by rw [nr.toBytes_length]; decide)
-            nr.slice_a1 ?_
-          c0_hfast_nobound
-          · have htrue : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = true := by
-              dsimp only [Arg.val] at hopEq ha0Eq
-              simp only [Bool.and_eq_true, beq_iff_eq]
-              exact ⟨⟨of_decide_eq_true hopEq, of_decide_eq_true ha0Eq⟩, by wnf_omega⟩
-            simpa [nr, htrue] using hQ
-          · have hfalse : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = false :=
-            by
-              simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
-              exact Or.inr (by wnf_omega)
-            simpa [nr, hfalse] using hQ
-        · c0_hfast_nobound
-          have hfalse : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = false := by
-            dsimp only [Arg.val] at ha0Ne
-            simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
-            exact Or.inl (Or.inr (of_decide_eq_false ha0Ne))
-          simpa [nr, hfalse] using hQ
-      · c0_hfast_nobound
-        have hfalse : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = false := by
-          dsimp only [Arg.val] at hopNe
-          simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
-          exact Or.inl (Or.inl (of_decide_eq_false hopNe))
-        simpa [nr, hfalse] using hQ
+  fcall! hAddr using hmBufs
+  obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hdag htidBnd hmBufs
+  clear hm hmBufs
+  let nr := rawNodeRec in0 cert tid.toNat
+  change (bytes (rawNodeAddr in0Ptr certPtr in0 cert tid.toNat) nr.toBytes ⋆ Rnode) m at hmNode
+  fsteps_straight
+  refine wp_load_bytes_off 8 rfl (by decide) hmNode (congrArg (_ + ·) rfl)
+    (by rw [nr.toBytes_length]; decide) (by rw [nr.toBytes_length]; decide) nr.slice_op_ar ?_
+  fguard_split hopEq hopNe
+  · refine wp_load_bytes_zero rfl (by decide) hmNode rfl
+      (by rw [nr.toBytes_length]; decide) (by rw [nr.toBytes_length]; decide) nr.slice_a0 ?_
+    fguard_split ha0Eq ha0Ne
+    · fsteps_straight
+      refine wp_load_bytes_off 4 rfl (by decide) hmNode (congrArg (_ + ·) rfl)
+        (by rw [nr.toBytes_length]; decide) (by rw [nr.toBytes_length]; decide) nr.slice_a1 ?_
+      fguard_split ha1Eq, ha1Ne =>
+        have htrue : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = true := by
+          simp only [Bool.and_eq_true, beq_iff_eq]; exact ⟨⟨hopEq, ha0Eq⟩, ha1Eq⟩
+        simpa [nr, htrue] using hQ
+      fsteps_straight
+      have hfalse : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = false := by
+        simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]; exact Or.inr ha1Ne
+      simpa [nr, hfalse] using hQ
+    · fsteps_straight
+      have hfalse : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = false := by
+        simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]; exact Or.inl (Or.inr ha0Ne)
+      simpa [nr, hfalse] using hQ
+  · fsteps_straight
+    have hfalse : (nr.op_ar == 0x00000003#32 && nr.a0 == 0#32 && nr.a1 == 0#32) = false := by
+      simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]; exact Or.inl (Or.inl hopNe)
+    simpa [nr, hfalse] using hQ
 
 public theorem cpc_dispatch_rule_fail_wp (Γ : Env) :
     ∀ xs m Q X, cpcDispatchRuleSpec rawNoExtraRule xs m Q X →
@@ -389,7 +366,7 @@ public theorem cpc_dispatch_rule_fail_wp (Γ : Env) :
   rintro ⟨workPtr, stepBase, pos, stepIdx, modeFlags, ⟨⟩⟩ m Q X
     ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hm, hQ⟩
   unfold Func.wp DispatchFail.cpc_dispatch_rule_body
-  c0_hfast_nogrp_nobound
+  fsteps_straight
   exact hQ 0#64 m (Or.inl rfl) (fun _ => hm) (fun h => absurd h (by decide))
 
 /-! ## 4. Parametric `cpc_replay_one_step` & `cpc_replay_loop` WP Proofs -/
@@ -481,71 +458,47 @@ public theorem cpc_replay_one_step_wp (Γ : Env) (R : RawStepRulePred)
     simp only [↓reduceIte]
     exact ⟨hcf, hcertFit, hv.2.2.1, hv.2.2.2.1, hv.2.2.2.2.1⟩
   unfold Func.wp cpc_replay_one_step_body
-  try c0_hstraight
+  fsteps_straight
   refine wp_load_bytes_zero rfl (by decide) hmSh hshAddr
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_opc_flags ?_
-  c0_hstraight
+  fsteps_straight
   refine wp_join_state (fun _ : Unit => ()) (fun _ m' => m' = m) (fun _ _ m' hmEq => ?_)
     (fun J hJ => ?_)
   · subst hmEq
-    dsimp only [Blocks.get]
-    try c0_hstraight
-    apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hDispatch
+    dsimp only [Blocks.get]; fsteps_straight; c0_hcall hDispatch
     refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
       allSorts, allSyms, allNodes, ws, s, F, hdagTrue, hv, hsp, hdc, hvt, hworkFit, hwlLe,
       hstepBase, hstepLt, hsAt, hinv, hm, fun r m1 hr01 hr0 hr1 => ?_⟩
-    c0_hstraight
-    refine wp_jnz_split'
-      (fun hzB => by
-        have hz : r = 0#64 := of_decide_eq_true (by dsimp [Arg.val] at hzB; exact hzB)
-        c0_hfast_nogrp_nobound
-        exact hQ 0#64 m1 (fun _ => hr0 hz) (fun h => absurd rfl h))
-      (fun hnzB => ?_)
-    have h1 : r = 1#64 := by
-      rcases hr01 with rfl | rfl
-      · dsimp [Arg.val] at hnzB; simp at hnzB
-      · rfl
-    rcases hr1 h1 with ⟨hm1, hRjust⟩
-    try c0_hstraight
-    apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hOneStep
+    fguard_split hz, hnz => exact hQ 0#64 m1 (fun _ => hr0 hz) (fun h => absurd rfl h)
+    rcases hr1 (hr01.resolve_left hnz) with ⟨hm1, hRjust⟩
+    fsteps_straight; c0_hcall hOneStep
     refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
       allSorts, allSyms, allNodes, ws, F, hdagTrue, hv, hsp, hdc, hvt, hworkFit, hwlLe,
       hstepBase, hstepLt, hinv, hm1, fun nextPos m' hzero hnz => ?_⟩
-    c0_hfast_nogrp_nobound
+    fsteps_straight
     apply hQ nextPos m' (fun hz => by rw [hzero hz]; exact hm1)
     intro hne0
     rcases hnz hne0 with ⟨ws', hinv', ⟨s', hsAt', hstepFn⟩, hm'⟩
     rw [hsAt, Option.some.injEq] at hsAt'; subst hsAt'
     exact ⟨ws', hinv', replayWorkInv_step hrep hsAt (hstepFn R hRjust), hm'⟩
-  · refine wp_jnz_split' (fun hge1B => ?_) (fun _ => ?_)
-    · refine wp_jnz_split' (fun hle4B => ?_) (fun _ => ?_)
-      · have hge1 : 1 ≤ (sh.opc_flags &&& 0xFFFF#32).toNat := by
-          dsimp [Arg.val, liftCmp, CmpOp.evalBits] at hge1B
-          simpa [BitVec.ule] using hge1B
-        have hle4 : (sh.opc_flags &&& 0xFFFF#32).toNat ≤ 4 := by
-          dsimp [Arg.val, liftCmp, CmpOp.evalBits] at hle4B
-          simpa [BitVec.ule] using hle4B
-        try c0_hstraight
-        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hOneStep
-        refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
-          allSorts, allSyms, allNodes, ws, F, hdagTrue, hv, hsp, hdc, hvt, hworkFit, hwlLe,
-          hstepBase, hstepLt, hinv, hm, fun nextPos m' hzero hnz => ?_⟩
-        c0_hfast_nogrp_nobound
-        apply hQ nextPos m' (fun hz => by rw [hzero hz]; exact hm)
-        intro hne0
-        rcases hnz hne0 with ⟨ws', hinv', ⟨s', hsAt', hstepFn⟩, hm'⟩
-        rw [hsAt, Option.some.injEq] at hsAt'; subst hsAt'
-        refine ⟨ws', hinv', replayWorkInv_step hrep hsAt (hstepFn R ?_), hm'⟩
-        intro opc premTerms hopc hna hnl hnp hnq _
-        rcases ctrl_opc_mem hopcU16 hge1 hle4 hopc with rfl | rfl | rfl | rfl
-        · exact absurd rfl hna
-        · exact absurd rfl hnl
-        · exact absurd rfl hnp
-        · exact absurd rfl hnq
-      · c0_hfast_nogrp_nobound
-        exact hJ () m rfl
-    · c0_hfast_nogrp_nobound
-      exact hJ () m rfl
+  · fguard => hge1 _; rotate_left; · fsteps_straight; exact hJ () m rfl
+    fguard => hle4 _; rotate_left; · fsteps_straight; exact hJ () m rfl
+    fsteps_straight; c0_hcall hOneStep
+    refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
+      allSorts, allSyms, allNodes, ws, F, hdagTrue, hv, hsp, hdc, hvt, hworkFit, hwlLe,
+      hstepBase, hstepLt, hinv, hm, fun nextPos m' hzero hnz => ?_⟩
+    fsteps_straight
+    apply hQ nextPos m' (fun hz => by rw [hzero hz]; exact hm)
+    intro hne0
+    rcases hnz hne0 with ⟨ws', hinv', ⟨s', hsAt', hstepFn⟩, hm'⟩
+    rw [hsAt, Option.some.injEq] at hsAt'; subst hsAt'
+    refine ⟨ws', hinv', replayWorkInv_step hrep hsAt (hstepFn R ?_), hm'⟩
+    intro opc premTerms hopc hna hnl hnp hnq _
+    rcases ctrl_opc_mem hopcU16 hge1 hle4 hopc with rfl | rfl | rfl | rfl
+    · exact absurd rfl hna
+    · exact absurd rfl hnl
+    · exact absurd rfl hnp
+    · exact absurd rfl hnq
 private theorem ld_ch_8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {base : BitVec 64} (ch : CpcCertHdr) {R : Mem 64 → Prop}
     {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
@@ -712,44 +665,31 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
   have hst0NSteps : ws0.state.n_steps = c.header.nSteps.toBitVec := by rw [hst0]; rfl
   have hst0Cd : ws0.state.cur_depth = 0#32 := by rw [hst0]; rfl
   have hst0Cert : ws0.state.cert_ptr = certPtr := by rw [hst0]; rfl
-  unfold Func.wp cpc_replay_loop_body
-  try c0_hstraight
+  unfold Func.wp cpc_replay_loop_body; fsteps_straight
   refine wp_load_state_u32 112 hmSt0 (congrArg (_ + ·) rfl) (by decide)
-    ws0.state.slice_n_steps ?_; c0_hstraight; rw [hst0NSteps]
-  refine wp_jnz_split'
-    (fun _ => by
-      c0_hfast_nogrp_nobound
-      exact hQ 0#64 m (Or.inl rfl) (collapseToReg hfact0Len hscope0Len hmark0Len hm0)
-        (fun h => absurd h (by decide)))
-    (fun hnsNzB => ?_)
+    ws0.state.slice_n_steps ?_; fsteps_straight; rw [hst0NSteps]
+  fguard_ok (hQ 0#64 m (Or.inl rfl) (collapseToReg hfact0Len hscope0Len hmark0Len hm0)
+      (fun h => absurd h (by decide))) => hnsNz
   have hnStepsPos : 0 < c.header.nSteps.toNat := by
-    have hne : c.header.nSteps.toBitVec ≠ 0#32 :=
-      of_decide_eq_false (by dsimp [Arg.val] at hnsNzB; exact hnsNzB)
     have hneN : c.header.nSteps.toNat ≠ 0 := fun hz =>
-      hne (BitVec.eq_of_toNat_eq (by rw [UInt32.toNat_toBitVec]; exact hz))
+      hnsNz (BitVec.eq_of_toNat_eq (by rw [UInt32.toNat_toBitVec]; exact hz))
     omega
-  try c0_hstraight
+  fsteps_straight
   refine wp_load_state_u32 120 hmSt0 (congrArg (_ + ·) rfl) (by decide)
-    ws0.state.slice_cur_depth ?_; c0_hstraight; rw [hst0Cd]
-  refine wp_jnz_split'
-    (fun _ => by
-      c0_hfast_nogrp_nobound
-      exact hQ 0#64 m (Or.inl rfl) (collapseToReg hfact0Len hscope0Len hmark0Len hm0)
-        (fun h => absurd h (by decide)))
-    (fun _ => ?_)
-  try c0_hstraight
+    ws0.state.slice_cur_depth ?_; fsteps_straight; rw [hst0Cd]; fguard
+  fsteps_straight
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide)
-    ws0.state.slice_cert_ptr ?_; try c0_hstraight; rw [hst0Cert]
+    ws0.state.slice_cert_ptr ?_; fsteps_straight; rw [hst0Cert]
   iterate 4 (
-    (try c0_hstraight)
+    fsteps_straight
     first | refine ld_ch_8 ch hmCh ?_ | refine ld_ch_12 ch hmCh ?_ |
       refine ld_ch_16 ch hmCh ?_ | refine ld_ch_20 ch hmCh ?_ | refine ld_ch_24 ch hmCh ?_)
-  try c0_hstraight
+  fsteps_straight
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide)
-    ws0.state.slice_cert_ptr ?_; try c0_hstraight; rw [hst0Cert]
+    ws0.state.slice_cert_ptr ?_; fsteps_straight; rw [hst0Cert]
   first | refine ld_ch_8 ch hmCh ?_ | refine ld_ch_12 ch hmCh ?_ |
     refine ld_ch_16 ch hmCh ?_ | refine ld_ch_20 ch hmCh ?_ | refine ld_ch_24 ch hmCh ?_
-  c0_hstraight
+  fsteps_straight
   dsimp only [Val, i64, i32]
   simp only [show (OfNat.ofNat 7 : BitVec 64) = 7#64 from rfl,
     show (OfNat.ofNat 64 : BitVec 64) = 64#64 from rfl]
@@ -766,7 +706,7 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
           CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F) mL)
     (fun (_, stepIdx, ()) _ => c.header.nSteps.toNat - stepIdx.toNat)
     (fun J hJ => ?_) (fun J (pos, stepIdx, ()) mL hinvEx ih => ?_)
-  · c0_hfast_nogrp_nobound
+  · fsteps_straight
     exact hJ (0#64, 0#32, ()) m ⟨ws0, hinv0, hrep0, hm0⟩
   · rcases hinvEx with ⟨ws, hinv, hrep, hmL⟩
     have hinvCopy := hinv
@@ -779,52 +719,41 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
            ws [.state] ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) mL :=
       (by fperm hmWsL)
     have hstNSteps : ws.state.n_steps = c.header.nSteps.toBitVec := by rw [hstEq]; rfl
-    try c0_hstraight
+    fsteps_straight
     refine wp_load_state_u32 112 hmStL (congrArg (_ + ·) rfl) (by decide)
       ws.state.slice_n_steps ?_
-    c0_hstraight; rw [hstNSteps]
-    refine wp_jnz_split' (fun hltB => ?_) (fun hnotLtB => ?_)
-    · have hstepLt : stepIdx.toNat < c.header.nSteps.toNat := by
-        dsimp only [Arg.val] at hltB; simpa [BitVec.ult] using hltB
-      clear hltB; try c0_hstraight
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hReplayOne
+    fsteps_straight; rw [hstNSteps]
+    fguard_split hstepLt hstepGe
+    · change stepIdx.toNat < c.header.nSteps.toNat at hstepLt
+      fsteps_straight; c0_hcall hReplayOne
       refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
         allSorts, allSyms, allNodes, ws, F, hdagTrue, hv, hsp, hdc, hvt, hworkFit, hwlLe,
         rfl, hstepLt, hinvCopy, hrep, hmL, fun nextPos m' hzero hnz => ?_⟩
-      c0_hstraight
-      refine wp_jnz_split' (fun hzB => ?_) (fun hnzB => ?_)
-      · have hz : nextPos = 0#64 := of_decide_eq_true (by dsimp [Arg.val] at hzB; exact hzB)
-        c0_hfast_nogrp_nobound
+      fguard_split hz, hnz' =>
         exact hQ 0#64 m' (Or.inl rfl) (collapseToReg hfactLen hscopeLen hmarkLen (hzero hz))
           (fun h => absurd h (by decide))
-      · have hnz' : nextPos ≠ 0#64 := of_decide_eq_false (by dsimp [Arg.val] at hnzB; exact hnzB)
-        rcases hnz hnz' with ⟨ws', hinv', hrep', hm'⟩
-        c0_hfast_nogrp_nobound
-        have hsucc : (stepIdx + 1#32).toNat = stepIdx.toNat + 1 := by
-          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega)]
-        exact ih (nextPos, stepIdx + 1#32, ()) m' (by dsimp only; rw [hsucc]; omega)
-          ⟨ws', by rwa [hsucc], by rwa [hsucc], hm'⟩
+      rcases hnz hnz' with ⟨ws', hinv', hrep', hm'⟩
+      fsteps_straight
+      have hsucc : (stepIdx + 1#32).toNat = stepIdx.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      exact ih (nextPos, stepIdx + 1#32, ()) m' (by dsimp only; rw [hsucc]; omega)
+        ⟨ws', by rwa [hsucc], by rwa [hsucc], hm'⟩
     · -- Loop exit: `step_idx == n_steps`
-      have hstepGe : c.header.nSteps.toNat ≤ stepIdx.toNat := by
-        dsimp only [Arg.val] at hnotLtB; simpa [BitVec.ult] using hnotLtB
+      change c.header.nSteps.toNat ≤ stepIdx.toNat at hstepGe
       have hstepEq : stepIdx.toNat = c.header.nSteps.toNat := by omega
-      clear hnotLtB; try c0_hstraight
+      fsteps_straight
       refine wp_load_state_u32 120 hmStL (congrArg (_ + ·) rfl) (by decide)
-        ws.state.slice_cur_depth ?_; c0_hstraight
-      refine wp_jnz_split'
-        (fun _ => by
-          c0_hfast_nogrp_nobound
-          exact hQ 0#64 mL (Or.inl rfl) (collapseToReg hfactLen hscopeLen hmarkLen hmL)
-            (fun h => absurd h (by decide)))
-        (fun hcd0B => ?_)
-      have hcd0 : ws.state.cur_depth = 0#32 :=
-        bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hcd0B; exact hcd0B)
-      try c0_hstraight
+        ws.state.slice_cur_depth ?_
+      have herrL : Q (0#64, ()) mL :=
+        hQ 0#64 mL (Or.inl rfl) (collapseToReg hfactLen hscopeLen hmarkLen hmL)
+          (fun h => absurd h (by decide))
+      fguard_ok herrL => hcd0
+      fsteps_straight
       refine wp_load_state_u64 48 hmStL (congrArg (_ + ·) rfl) (by decide)
-        ws.state.slice_fact_off ?_; try c0_hstraight
+        ws.state.slice_fact_off ?_; fsteps_straight
       refine wp_load_state_u32 112 hmStL (congrArg (_ + ·) rfl) (by decide)
-        ws.state.slice_n_steps ?_; try c0_hstraight
+        ws.state.slice_n_steps ?_; fsteps_straight
       have hstFactOff : ws.state.fact_off = BitVec.ofNat 64 wl.factOff := by rw [hstEq]; rfl
       rw [hstFactOff, hstNSteps]
       have hmFactL := hmL
@@ -852,44 +781,29 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
         1]'hlastIdxLt)
         (by dsimp only [Arg.val]; rw [hloadAddr]; exact loadVal_array (t :=
           i32) (by decide) hlastIdxLt hmFactFront) ?_
-      c0_hstraight
       let lastW := ws.fact[c.header.nSteps.toNat - 1]'hlastIdxLt
-      refine wp_jnz_split'
-        (fun _ => by
-          c0_hfast_nogrp_nobound
-          exact hQ 0#64 mL (Or.inl rfl) (collapseToReg hfactLen hscopeLen hmarkLen hmL)
-            (fun h => absurd h (by decide)))
-        (fun hneNoneB => ?_)
-      have hlastNeNone : lastW ≠ 0xFFFFFFFF#32 :=
-        of_decide_eq_false (by dsimp [Arg.val] at hneNoneB; exact hneNoneB)
-      try c0_hstraight
+      fguard_ok herrL => hlastNeNone
+      change lastW ≠ 0xFFFFFFFF#32 at hlastNeNone
+      fsteps_straight
       refine wp_load_state_u32 108 hmStL (congrArg (_ + ·) rfl) (by decide)
-        ws.state.slice_total_nodes ?_; c0_hstraight
-      refine wp_jnz_split'
-        (fun _ => by
-          c0_hfast_nogrp_nobound
-          exact hQ 0#64 mL (Or.inl rfl) (collapseToReg hfactLen hscopeLen hmarkLen hmL)
-            (fun h => absurd h (by decide)))
-        (fun hltTotB => ?_)
+        ws.state.slice_total_nodes ?_
+      fguard_ok herrL => hltTot
       have hstTotN : ws.state.total_nodes.toNat =
           p.header.nNodes.toNat + c.header.nNodesX.toNat := by
         rw [hstEq]; dsimp only [mkExpectedCpcState]
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotN32]
       have hlastLtNodes : lastW.toNat < p.nodes.size + c.nodesX.size := by
-        have hlt : lastW.toNat < ws.state.total_nodes.toNat := by
-          dsimp [Arg.val] at hltTotB; simpa [BitVec.ule] using hltTotB
-        omega
-      try c0_hstraight
-      refine wp_load_state_0 hmStL rfl ?_; try c0_hstraight
+        dsimp only [lastW]; omega
+      fsteps_straight
+      refine wp_load_state_0 hmStL rfl ?_; fsteps_straight
       refine wp_load_state_u64 16 hmStL (congrArg (_ + ·) rfl) (by decide)
-        ws.state.slice_cert_ptr ?_; try c0_hstraight
+        ws.state.slice_cert_ptr ?_; fsteps_straight
       have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
       have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
-      rw [hstIn0, hstCert]
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hIsFalse
+      rw [hstIn0, hstCert]; c0_hcall hIsFalse
       refine ⟨p, c, in0, cert, CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F,
         hdagTrue, ⟨rom, hsp⟩, hdc, hlastLtNodes, (by fperm hmL), ?_⟩
-      c0_hfast_nogrp_nobound
+      fsteps_straight
       have hmRegL := collapseToReg hfactLen hscopeLen hmarkLen hmL
       cases hfls : (DagView.mk p c).isFalseNodeB (UInt32.ofBitVec lastW) with
       | false =>
@@ -924,31 +838,21 @@ public theorem cpc_check_control_bytes_wp (Γ : Env)
   rintro ⟨in0Ptr, in0Len, certPtr, certLen, workPtr, workLen, ⟨⟩⟩ m Q X
     ⟨in0, cert, F, hin0Len, hcertLen, hm, hQ⟩
   unfold Func.wp CtrlEntry.cpc_check_control_bytes_body
-  try c0_hstraight
-  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hValDag
+  fsteps_straight; c0_hcall hValDag
   refine ⟨in0, cert, F, hin0Len, hcertLen, hm, fun rD m1 hrD01 hrD0 hrD1 => ?_⟩
-  c0_hstraight
-  refine wp_jnz_split'
-    (fun hzB => by
-      have hz : rD = 0#64 := of_decide_eq_true (by dsimp [Arg.val] at hzB; exact hzB)
-      c0_hfast_nogrp_nobound
-      exact hQ 0#64 m1 (Or.inl rfl) (hrD0 hz) (fun h => absurd h (by decide)))
-    (fun hnzB => ?_)
-  have h1 : rD = 1#64 := by
-    rcases hrD01 with rfl | rfl
-    · dsimp [Arg.val] at hnzB; simp at hnzB
-    · rfl
-  rcases hrD1 h1 with ⟨p, rom, c, hsp, hdc, hpwf, hdwf, _, _, ⟨hdagT, hvCert⟩, hmReady⟩
+  fguard_split hz, hnz =>
+    exact hQ 0#64 m1 (Or.inl rfl) (hrD0 hz) (fun h => absurd h (by decide))
+  rcases hrD1 (hrD01.resolve_left hnz) with
+    ⟨p, rom, c, hsp, hdc, hpwf, hdwf, _, _, ⟨hdagT, hvCert⟩, hmReady⟩
   have hvtEx : ∃ aS aSy aN,
       ({ prob := p, cert := c } : DagView).validateTables? = some (aS, aSy, aN) := by
     rcases (DagView.wf_iff_validateTables (d := ⟨p, c⟩)).mp hdwf with ⟨aS, aSy, aN, hvt, _⟩
     exact ⟨aS, aSy, aN, hvt⟩
   rcases hvtEx with ⟨aS, aSy, aN, hvt⟩
-  try c0_hstraight
-  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hReplay
+  fsteps_straight; c0_hcall hReplay
   refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
     aS, aSy, aN, F, hdagT, hvCert, hsp, hdc, hvt, hmReady, fun rR m2 hrR01 hm2 hok => ?_⟩
-  c0_hfast_nogrp_nobound
+  fsteps_straight
   exact hQ rR m2 hrR01 hm2 (fun h1R => ⟨p, rom, c, hsp, hdc, hpwf, hok h1R⟩)
 
 /-- Semantic UNSAT corollary for `cpc_check_control_bytes`: `RawProofOk rawNoExtraRule p c`

@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_is_ws
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

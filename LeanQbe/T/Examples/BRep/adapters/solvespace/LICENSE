@@ -12,16 +12,28 @@ Verified Exact B-Rep kernel and are licensed under the Apache License, Version
 
   - cag_bridge.h
   - cag_bridge.cpp
+  - cag_rat_patch.h
   - cag_sketch_builders.h
   - cag_sketch_builders.cpp
   - cag_sketch_internal.h
   - cag_sketch_extrude.inc
   - cag_sketch_lathe.inc
   - cag_sketch_transforms.inc
+  - cag_sketch_gear_twist.h
+  - cag_sketch_gear_twist.cpp
+  - cag_sketch_r06_r08.h
+  - cag_sketch_r06_r08.cpp
+  - cag_sketch_r06_lathe.inc
+  - cag_sketch_r07_arrange.inc
+  - cag_sketch_r08_coinc_hourglass.inc
+  - r05_gear_test.cpp
+  - r06_r08_torture_test.cpp
   - verified_interactive_test.cpp
   - include/
   - studio/slvs_studio_worker.cpp
   - studio/slvs_web_studio.py
+  - studio/fixtures/README.md
+  - studio/fixtures/*.slvs.txt (clean-room synthetic Apache-2.0 ASCII fixtures; materialized to .slvs in $BUILD_DIR)
   - build_solvespace.sh
   - Makefile
   - README.md

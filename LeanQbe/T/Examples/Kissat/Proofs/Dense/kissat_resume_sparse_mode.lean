@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_nosort
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_mode
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
@@ -25,7 +25,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

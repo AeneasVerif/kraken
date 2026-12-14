@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.CleanCode
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 public meta import Lean.Elab.Tactic
 meta import LeanQbe.T.CodeWp
 
@@ -339,46 +340,50 @@ theorem opt_bind_nolab {α β : Type} {x : Option α} {f : α → Option β} {y 
   rcases Option.bind_eq_some_iff.mp h with ⟨a, hx, hf⟩
   exact hk a hx hf
 
-syntax "nolab_step" (colGt ident)? : tactic
-macro_rules
-  | `(tactic| nolab_step) => `(tactic| (
-      try intros
-      first
-      | (apply empty_elim_nolab; assumption)
-      | contradiction
-      | (simp only [List.not_mem_nil, not_false_eq_true]; done)
-      | exact emitClean_noLab _ _
-      | (apply emitCleanPair_noLab; assumption)
-      | (apply emitCleanOpt_noLab; assumption)
-      | (apply emitCleanMap3_noLab; assumption)
-      | (apply emitCleanMap4_noLab; assumption)
-      | (apply emitCleanAppend_noLab <;> nolab_step)
-      | (split <;> nolab_step)))
-  | `(tactic| nolab_step $h:ident) => `(tactic| (
-      try intros
-      repeat' (first
-        | nolab_step
-        | (apply bind_nolab $h; intro _ _ $h)
-        | (apply opt_bind_nolab $h; intro _ _ $h)
-        | (apply map_pair_nolab $h; intro _ $h hmk;
-           simp only [Prod.mk.injEq] at hmk;
-           first
-           | (rcases hmk with ⟨heq, _⟩; subst heq)
-           | subst hmk)
-        | (simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at $h:ident;
-           first
-           | contradiction
-           | (rcases $h:ident with ⟨heq, _⟩; subst heq)
-           | subst $h:ident)
-        | (dsimp only [Bind.bind, Option.bind, Option.map, Pure.pure] at $h:ident;
-           simp only [Option.bind_eq_bind, Option.bind_some, Option.none_bind,
-             Option.map_some, Option.map_none] at $h:ident)
-        | (dsimp only at $h:ident; split at $h:ident)
-        | (split at $h:ident))))
+fc_recipe! nolabStepR := "
+  try intros
+  first
+  | (apply empty_elim_nolab; assumption)
+  | contradiction
+  | (simp only [List.not_mem_nil, not_false_eq_true]; done)
+  | exact emitClean_noLab _ _
+  | (apply emitCleanPair_noLab; assumption)
+  | (apply emitCleanOpt_noLab; assumption)
+  | (apply emitCleanMap3_noLab; assumption)
+  | (apply emitCleanMap4_noLab; assumption)
+  | (apply emitCleanAppend_noLab <;> frecipe nolabStepR)
+  | (split <;> frecipe nolabStepR)"
+
+fc_recipe! nolabStepAtR (h) := "
+  try intros
+  repeat' (first
+    | frecipe nolabStepR
+    | (apply bind_nolab $h; intro _ _ $h)
+    | (apply opt_bind_nolab $h; intro _ _ $h)
+    | (apply map_pair_nolab $h; intro _ $h _nolab_hmk;
+       simp only [Prod.mk.injEq] at _nolab_hmk;
+       first
+       | (rcases _nolab_hmk with ⟨_nolab_heq, _⟩; subst _nolab_heq)
+       | subst _nolab_hmk)
+    | (simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at $h;
+       first
+       | contradiction
+       | (rcases $h with ⟨_nolab_heq, _⟩; subst _nolab_heq)
+       | subst $h)
+    | (dsimp only [Bind.bind, Option.bind, Option.map, Pure.pure] at $h;
+       simp only [Option.bind_eq_bind, Option.bind_some, Option.none_bind,
+         Option.map_some, Option.map_none] at $h)
+    | (dsimp only at $h; split at $h)
+    | (split at $h))"
+
+macro "nolab_step" h:(colGt ident)? : tactic =>
+  match h with
+  | some id => `(tactic| frecipe nolabStepAtR $id:ident)
+  | none => `(tactic| frecipe nolabStepR)
 
 macro "nolab_auto" h:(colGt ident)? : tactic =>
   match h with
-  | some id => `(tactic| nolab_step $id)
-  | none => `(tactic| nolab_step)
+  | some id => `(tactic| frecipe nolabStepAtR $id:ident)
+  | none => `(tactic| frecipe nolabStepR)
 
 end LeanQbe.T

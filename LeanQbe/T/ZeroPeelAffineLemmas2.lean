@@ -27,12 +27,6 @@ open Std Std.ExtHashMap
 namespace ZeroPeelAffine
 open PassFlatKit (pushTup_singleton)
 
-local macro "peel_w64" w:ident : tactic =>
-  `(tactic|
-    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
 open ZeroPeel (denoteArgs_singleton_some denoteArgs_pair_some offVal_exists_of_wf
   toBytes_add toBytes_add_mul nat_lor_two_mul nat_lor_shiftLeft toBytes_bv_mod
   ByteDisj byteDisj_symm byteDisj_sub byteDisj_of_intervals
@@ -142,7 +136,7 @@ private theorem symAffEnvMatch_push_other {vsOuter : List ((t : Ty) × Val t)} {
 private theorem argToSymAff_imm_other (is32 : Bool) (env : Array SymAff) {w : Nat}
     (h64 : w ≠ 64) (h32 : w ≠ 32) (c : BitVec w) :
     argToSymAff is32 env (.imm (t := .bits w) c) = .other := by
-  peel_w64 w <;> first | rfl | exact absurd rfl h32 | exact absurd rfl h64
+  frecipe peelW64R w <;> first | rfl | exact absurd rfl h32 | exact absurd rfl h64
 
 private theorem argToSymAff_correct {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
     {iVal : Val (affIvTy is32)} {vsLocal : List ((t : Ty) × Val t)}

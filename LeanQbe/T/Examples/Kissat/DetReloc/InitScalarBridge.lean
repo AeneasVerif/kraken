@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.InitScalarHelpers
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Det.BoundaryTactics
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
@@ -28,7 +29,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Det.BoundaryKit LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC ProofUtil
 open LeanQbe.T.Examples.Kissat
@@ -583,95 +584,86 @@ private theorem initStateImpl_oom_single
       (fun r m' => r = (false, ()) ∧ m' = storeMem m_post i64 (hdr_addr + 760#64) 1#64)
       (fun _ _ _ _ => False) := by
     unfold Func.wp Src.Internal.kissat_init_state_impl_body
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (true, ()) ∧ m' = m_post)
       fnMem_parseHeader hph ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, hm⟩; rw [hm]
-    c0_hstraight
-    refine jnz_true rfl ?_
+    fguard
     refine ⟨BitVec.ofNat 64 mv, hld_mv, ?_⟩
-    c0_hstraight
+    fsteps_straight
     refine ⟨BitVec.ofNat 64 nc, hld_nc, ?_⟩
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (f0, ()) ∧ m' = m_post)
       fnMem_fixedBytes hrun_fb ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, hm⟩; rw [hm]
-    c0_hstraight
+    fsteps_straight
     refine jnz_false hf1_f ?_
-    c0_hstraight
+    fsteps_straight
     refine jnz_false hf2_f ?_
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (max_v, ()) ∧ m' = m_post)
       fnMem_calcMaxVars hrun_mv ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, hm⟩; rw [hm]
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (fmax, ()) ∧ m' = m_post)
       fnMem_fixedBytes hrun_fm ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, hm⟩; rw [hm]
-    c0_hstraight
+    fsteps_straight
     refine wp_join_group (ts := [i64]) (fun xs md => xs = (dc, ()) ∧ md = m_post) ?_ ?_
     · rintro _ ⟨dc', ⟨⟩⟩ md ⟨hxs, hmd⟩
       rw [hmd]
       have hdc' : dc' = dc := congrArg Prod.fst hxs
       subst hdc'
       rw [Blocks.get_here]; dsimp only
-      c0_hfast_nogrp
+      fsteps_straight
       refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (ext_cap, ()) ∧ m' = m_post)
         fnMem_calcExtendCap hrun_ex ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
       rintro _ _ ⟨rfl, hm⟩; rw [hm]
-      c0_hfast_nogrp
+      fsteps_straight
       refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (scr_cap, ()) ∧ m' = m_post)
         fnMem_calcScratchCap hrun_sc ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
       rintro _ _ ⟨rfl, hm⟩; rw [hm]
-      c0_hfast_nogrp
+      fsteps_straight
       refine wp_join_group (ts := [i64, i64, i64]) (fun _ _ => False) ?_ ?_
       · rintro _ _ _ h; exact False.elim h
       · intro _ _
-        c0_hstraight
+        fsteps_straight
         refine jnz_true h1 ?_
-        c0_hstraight
+        fsteps_straight
         refine wp_join_group (ts := [i64, i64]) (fun xs md => xs = (sc1, dn1, ()) ∧ md = m_post)
           ?_ ?_
         · rintro _ ⟨_, _, ⟨⟩⟩ md ⟨hxs3, hmd⟩
           rw [hmd]; cases hxs3
           rw [Blocks.get_here]; dsimp only
-          c0_hstraight
+          fsteps_straight
           refine wp_join_group (ts := [i64, i64, i64]) (fun _ _ => False) ?_ ?_
           · rintro _ _ _ h; exact False.elim h
           · intro _ _
-            c0_hstraight
+            fsteps_straight
             refine jnz_true h2 ?_
-            c0_hstraight
+            fsteps_straight
             refine jnz_true hu8 ?_
-            c0_hstraight
+            fsteps_straight
             exact ⟨hst, rfl, rfl⟩
         · intro J_mid hJ_mid
-          c0_hstraight
+          fsteps_straight
           by_cases h3 : b_scr = true
           · refine jnz_true h3 ?_
-            c0_hstraight
+            fsteps_straight
             exact hJ_mid (8388608#64, (dc * 12#64 + ext_cap <<< 2) + 8388608#64 <<< 2, ()) _
               ⟨by simp only [sc1, dn1, h3, ↓reduceIte], rfl⟩
           · have h3f := Bool.eq_false_iff.mpr h3
             refine jnz_false h3f ?_
-            c0_hstraight
+            fsteps_straight
             exact hJ_mid (scr_cap, dyn, ()) _
               ⟨by simp only [sc1, dn1, h3f, Bool.false_eq_true, ↓reduceIte], rfl⟩
     · intro J_dc hJ_dc
-      c0_hstraight
-      by_cases h524 : 524288 ≤ rem.toNat
-      · have hu : ((524287#64).ult rem) = true := by
-          dsimp only [BitVec.ult]; rw [decide_eq_true_eq]
-          have : (524287#64 : BitVec 64).toNat = 524287 := rfl; omega
-        refine jnz_true hu ?_
-        c0_hstraight
-        exact hJ_dc (4096#64, ()) _ ⟨by simp only [dc, h524, ↓reduceIte], rfl⟩
-      · have hu : ((524287#64).ult rem) = false := by
-          dsimp only [BitVec.ult]; rw [decide_eq_false_iff_not]
-          have : (524287#64 : BitVec 64).toNat = 524287 := rfl; omega
-        refine jnz_false hu ?_
-        c0_hstraight
-        exact hJ_dc (8#64, ()) _ ⟨by simp only [dc, h524, ↓reduceIte], rfl⟩
+      fguard_split h524, h524f =>
+        exact hJ_dc (4096#64, ()) _
+          ⟨by simp only [dc, show 524288 ≤ rem.toNat by dsimp only [rem]; omega, ↓reduceIte], rfl⟩
+      fsteps_straight
+      exact hJ_dc (8#64, ()) _
+        ⟨by simp only [dc, show ¬ 524288 ≤ rem.toNat by dsimp only [rem]; omega, ↓reduceIte], rfl⟩
   obtain ⟨f, r_out, m_out, hrun, hok⟩ :=
     interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnMem_initStateImpl' hwp
   rw [hok.1, hok.2] at hrun
@@ -879,8 +871,8 @@ private theorem initStateImpl_lockstep_succeed
     dsimp only [BitVec.ult]; rw [decide_eq_false_iff_not, hf0_nat]; omega
   have hf2_f : (avail - f0).ult (BitVec.ofNat 64 nc * 40#64 + 136#64) = false := by
     dsimp only [BitVec.ult]; rw [decide_eq_false_iff_not]
-    have : (avail - f0).toNat = avail.toNat - Spec.Internal.fullFixedBytes mv := by grind
-    have : (BitVec.ofNat 64 nc * 40#64 + 136#64).toNat = nc * 40 + 136 := by grind
+    have : (avail - f0).toNat = avail.toNat - Spec.Internal.fullFixedBytes mv := by wnf_omega
+    have : (BitVec.ofNat 64 nc * 40#64 + 136#64).toNat = nc * 40 + 136 := by wnf_omega
     omega
   obtain ⟨f_fb1, hrun_fb1⟩ := eval_pure_call fnMem_fixedBytes (m := m_ph1.union m_rest1) hrun_f0
   obtain ⟨f_fb2, hrun_fb2⟩ := eval_pure_call fnMem_fixedBytes (m := m_ph1.union m_rest2) hrun_f0
@@ -940,32 +932,31 @@ private theorem initStateImpl_lockstep_succeed
       (inPtr, cnf_end, hdr_addr, avail, fuel, ()) mTail₂
       (fun r m' => r = r_is ∧ m' = mTail₁') (fun _ _ _ _ => False) := by
     unfold Func.wp Src.Internal.kissat_init_state_impl_body
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (true, ()) ∧ m' = m_ph1.union m_rest2)
       fnMem_parseHeader hph2' ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, rfl⟩
-    c0_hstraight
-    refine jnz_true rfl ?_
+    fguard
     refine ⟨BitVec.ofNat 64 mv, hld_mv2, ?_⟩
-    c0_hstraight
+    fsteps_straight
     refine ⟨BitVec.ofNat 64 nc, hld_nc2, ?_⟩
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (f0, ()) ∧ m' = m_ph1.union m_rest2)
       fnMem_fixedBytes hrun_fb2 ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, rfl⟩
-    c0_hstraight
+    fsteps_straight
     refine jnz_false hf1_f ?_
-    c0_hstraight
+    fsteps_straight
     refine jnz_false hf2_f ?_
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (max_v, ()) ∧ m' = m_ph1.union m_rest2)
       fnMem_calcMaxVars hrun_mv2 ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, rfl⟩
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (fmax, ()) ∧ m' = m_ph1.union m_rest2)
       fnMem_fixedBytes hrun_fm2 ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, rfl⟩
-    c0_hstraight
+    fsteps_straight
     refine wp_join_group (ts := [i64]) (fun xs md => xs = (dc, ()) ∧ md = m_ph1.union m_rest2)
       ?_ ?_
     · rintro _ ⟨dc', ⟨⟩⟩ md ⟨hxs, rfl⟩
@@ -986,9 +977,12 @@ private theorem initStateImpl_lockstep_succeed
         by_cases h524 : 524288 ≤ rem.toNat <;> simp only [dc, h524, ↓reduceIte] <;>
           unfold dimacsBound <;> decide
       have hdb_le : 12 * dc.toNat + 40 ≤ rem.toNat := by
-        by_cases h524 : 524288 ≤ rem.toNat <;> simp only [dc, h524, ↓reduceIte] <;> grind
+        by_cases h524 : 524288 ≤ rem.toNat
+        · simp only [dc, h524, ↓reduceIte, show (4096#64 : BitVec 64).toNat = 4096 from rfl]; omega
+        · simp only [dc, h524, ↓reduceIte, show (8#64 : BitVec 64).toNat = 8 from rfl]
+          dsimp only [rem, fmax]; rw [hrem_nat]; omega
       have hdb_eq : (dc * 12#64).toNat = 12 * dc.toNat := by
-        unfold dimacsBound at hdc_lt; grind
+        unfold dimacsBound at hdc_lt; wnf_omega
       wp_unfold_at hwp1_dc
       obtain ⟨_, _, hcall_ex, hcont_ex, _⟩ := hwp1_dc
       have hwp1_dc := hcont_ex (ext_cap, ()) _
@@ -1019,17 +1013,17 @@ private theorem initStateImpl_lockstep_succeed
         rw [hb1, htot1, hdnc1, hdyn1', hnc40]; rfl
       dsimp only [Arg.val] at hwp1_dc
       rw [hb1_eq] at hwp1_dc
-      c0_hfast_nogrp
+      fsteps_straight
       refine ⟨_, _, runEnv_call_intro
           (P := fun r m' => r = (ext_cap, ()) ∧ m' = m_ph1.union m_rest2)
         fnMem_calcExtendCap hrun_ex2 ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
       rintro _ _ ⟨rfl, rfl⟩
-      c0_hfast_nogrp
+      fsteps_straight
       refine ⟨_, _, runEnv_call_intro
           (P := fun r m' => r = (scr_cap, ()) ∧ m' = m_ph1.union m_rest2)
         fnMem_calcScratchCap hrun_sc2 ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
       rintro _ _ ⟨rfl, rfl⟩
-      c0_hfast_nogrp
+      fsteps_straight
       let ec := if b_rem1 then (if b_rem2 then 0#64 else ext_cap) else ext_cap
       let sc := if b_rem1 then (if b_rem2 then 0#64 else sc1) else scr_cap
       let dn := if b_rem1 then (if b_rem2 then dc * 12#64 else dn1) else dyn
@@ -1161,83 +1155,75 @@ private theorem initStateImpl_lockstep_succeed
           have hpa3' : pa3 = hdr_addr + BitVec.ofNat 64 (8 * 116) := by rw [hpa3]; dsimp [Arg.val]
           dsimp only [Arg.val] at hwp1_ec hadyn
           rw [hpa1', hpa2', hpa3', hadyn] at hwp1_ec
-          c0_hfast_nogrp
+          fsteps_straight
           refine ⟨h2_1, ?_⟩
-          c0_hfast_nogrp
+          fsteps_straight
           refine ⟨h2_2, ?_⟩
-          c0_hfast_nogrp
+          fsteps_straight
           refine ⟨h2_3, ?_⟩
-          c0_hfast_nogrp
+          fsteps_straight
           exact initArenas_join hfit_h1152 hbs1_3 hbs2_3 htrue1 htrue2 hscal3 hmaxv_lt hdc_lt hec_lt
             hdc_sl hec_sl hm1_3 hm2_3 hwp1_ec
       · intro J_out hJ_out
-        c0_hstraight
+        fsteps_straight
         by_cases h1 : b_rem1 = true
         · refine jnz_true h1 ?_
-          c0_hstraight
+          fsteps_straight
           refine wp_join_group (ts := [i64, i64])
             (fun xs md => xs = (sc1, dn1, ()) ∧ md = m_ph1.union m_rest2) ?_ ?_
           · rintro _ ⟨_, _, ⟨⟩⟩ md ⟨hxs3, rfl⟩
             cases hxs3
             rw [Blocks.get_here]; dsimp only
-            c0_hstraight
+            fsteps_straight
             refine wp_join_group (ts := [i64, i64, i64])
               (fun xs md => xs = (ec, sc, dn, ()) ∧ md = m_ph1.union m_rest2) ?_ ?_
             · rintro _ ⟨_, _, _, ⟨⟩⟩ md ⟨hxs4, rfl⟩
               cases hxs4
               rw [Blocks.get_here]; dsimp only
-              c0_hstraight
+              fsteps_straight
               exact hJ_out (ec, sc, dn, ()) _ ⟨rfl, rfl⟩
             · intro J_in hJ_in
-              c0_hstraight
+              fsteps_straight
               by_cases h2 : b_rem2 = true
               · refine jnz_true h2 ?_
                 have h8192 : ¬ 8192 ≤ rem.toNat := fun h => hoom ⟨h1, h2, h⟩
                 have hu8 : ((8191#64).ult rem) = false := by
                   dsimp only [BitVec.ult]; rw [decide_eq_false_iff_not]
                   have : (8191#64 : BitVec 64).toNat = 8191 := rfl; omega
-                c0_hstraight
+                fsteps_straight
                 refine jnz_false hu8 ?_
-                c0_hstraight
+                fsteps_straight
                 exact hJ_in (0#64, 0#64, dc * 12#64, ()) _
                   ⟨by simp only [ec, sc, dn, h1, h2, ↓reduceIte], rfl⟩
               · have h2f := Bool.eq_false_iff.mpr h2
                 refine jnz_false h2f ?_
-                c0_hstraight
+                fsteps_straight
                 exact hJ_in (ext_cap, sc1, dn1, ()) _
                   ⟨by simp only [ec, sc, dn, h1, h2f, Bool.false_eq_true, ↓reduceIte], rfl⟩
           · intro J_mid hJ_mid
-            c0_hstraight
+            fsteps_straight
             by_cases h3 : b_scr = true
             · refine jnz_true h3 ?_
-              c0_hstraight
+              fsteps_straight
               exact hJ_mid (8388608#64, (dc * 12#64 + ext_cap <<< 2) + 8388608#64 <<< 2, ()) _
                 ⟨by simp only [sc1, dn1, h3, ↓reduceIte], rfl⟩
             · have h3f := Bool.eq_false_iff.mpr h3
               refine jnz_false h3f ?_
-              c0_hstraight
+              fsteps_straight
               exact hJ_mid (scr_cap, dyn, ()) _
                 ⟨by simp only [sc1, dn1, h3f, Bool.false_eq_true, ↓reduceIte], rfl⟩
         · have h1f := Bool.eq_false_iff.mpr h1
           refine jnz_false h1f ?_
-          c0_hstraight
+          fsteps_straight
           exact hJ_out (ext_cap, scr_cap, dyn, ()) _
             ⟨by simp only [ec, sc, dn, h1f, Bool.false_eq_true, ↓reduceIte], rfl⟩
     · intro J_dc hJ_dc
-      c0_hstraight
-      by_cases h524 : 524288 ≤ rem.toNat
-      · have hu : ((524287#64).ult rem) = true := by
-          dsimp only [BitVec.ult]; rw [decide_eq_true_eq]
-          have : (524287#64 : BitVec 64).toNat = 524287 := rfl; omega
-        refine jnz_true hu ?_
-        c0_hstraight
-        exact hJ_dc (4096#64, ()) _ ⟨by simp only [dc, h524, ↓reduceIte], rfl⟩
-      · have hu : ((524287#64).ult rem) = false := by
-          dsimp only [BitVec.ult]; rw [decide_eq_false_iff_not]
-          have : (524287#64 : BitVec 64).toNat = 524287 := rfl; omega
-        refine jnz_false hu ?_
-        c0_hstraight
-        exact hJ_dc (8#64, ()) _ ⟨by simp only [dc, h524, ↓reduceIte], rfl⟩
+      fguard_split h524, h524f =>
+        exact hJ_dc (4096#64, ()) _
+          ⟨by simp only [dc, show 524288 ≤ rem.toNat by dsimp only [rem]; omega, ↓reduceIte], rfl⟩
+      fsteps_straight
+      exact hJ_dc (8#64, ()) _
+        ⟨by simp only [dc, show ¬ 524288 ≤ rem.toNat by dsimp only [rem]; omega, ↓reduceIte], rfl⟩
   obtain ⟨f2, r_out, m_out, hrun2, hok2⟩ :=
     interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnMem_initStateImpl' hwp2
   rw [hok2.1, hok2.2] at hrun2
@@ -1449,13 +1435,12 @@ public theorem initStateImpl_lockstep_ok_ge
           (inPtr, cnf_end, hdr_addr, avail, fuel, ()) (m_cd.union m_r)
           (fun r m' => r = (false, ()) ∧ m' = m_out.union m_r) (fun _ _ _ _ => False) := by
         unfold Func.wp Src.Internal.kissat_init_state_impl_body
-        c0_hstraight
+        fsteps_straight
         refine ⟨_, _, runEnv_call_intro
           (P := fun r m' => r = (false, ()) ∧ m' = m_out.union m_r)
           fnMem_parseHeader hph' ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
         rintro _ _ ⟨rfl, rfl⟩
-        c0_hstraight
-        refine jnz_false rfl (by c0_hstraight; exact ⟨rfl, rfl⟩)
+        fguard; fsteps_straight; exact ⟨rfl, rfl⟩
       obtain ⟨f_is, r_out, m_out', hrun_out, hok_out⟩ :=
         interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnMem_initStateImpl' hwp
       rw [hok_out.1, hok_out.2] at hrun_out
@@ -1491,8 +1476,8 @@ public theorem initStateImpl_lockstep_ok_ge
       obtain ⟨mv, nc, hmv_lt, hnc_lt, hdmv, hdnc⟩ := hmvnc rfl
       have hmv_lt' : mv < 268435456 := by unfold dimacsBound at hmv_lt; exact hmv_lt
       have hnc_lt' : nc < 268435456 := by unfold dimacsBound at hnc_lt; exact hnc_lt
-      have hmv_bv : (BitVec.ofNat 64 mv).toNat = mv := by grind
-      have hnc_bv : (BitVec.ofNat 64 nc).toNat = nc := by grind
+      have hmv_bv : (BitVec.ofNat 64 mv).toNat = mv := by wnf_omega
+      have hnc_bv : (BitVec.ofNat 64 nc).toNat = nc := by wnf_omega
       obtain ⟨_, hph1'⟩ := interpFlat_frame hdj_rest1 hrun_ph1
       obtain ⟨_, hph2'⟩ := interpFlat_frame hdj_rest2 hrun_ph2
       have hre_sep : ∀ {bs_t : List UInt8} {m_r : Mem 64},

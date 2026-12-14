@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 import LeanQbe.T.InlineLemmas
 import LeanQbe.T.Logic.MemLemmas
-import Std.Sat.CNF
+import Std.Internal.Sat.CNF
 
 /-!
 # FullMem-Free Top-Level UNSAT Soundness & NV Lifts (`Proofs.UnsatPkg`)
@@ -24,7 +24,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Spec
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open Kraken.Bedrock2.Test

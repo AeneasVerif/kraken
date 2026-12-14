@@ -5,10 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_simulate
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_solve
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_refine_signatures
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
@@ -28,7 +26,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

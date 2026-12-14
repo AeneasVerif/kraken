@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_next_lit
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
@@ -19,7 +18,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

@@ -22,7 +22,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
   LeanQbe.T.Examples.Kissat.Proofs.Common
@@ -1481,7 +1481,9 @@ private theorem commit_post_flt_large_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
     ArrSet hL (bveCommitArrs.filter (· ∉ ([.arena] : List ArrayFieldTag)))
       { vsL with tmp_lits := tmpF } ⋆ R,
     ⟨hstF.bounds.arena_len_le, hstF.arr_lens .arena (by decide), by omega⟩,
-    by unfold CommitMem at hmF_c; framecalc, ?_⟩
+    by change (Eq (hL.At hp) ⋆ ArrSet hL bveCommitArrs { vsL with tmp_lits := tmpF } ⋆
+         F hp hL ⋆ R) mF at hmF_c
+       framecalc, ?_⟩
   split
   · sym =>
       fsteps_nogrp
@@ -1927,7 +1929,9 @@ private theorem commit_post_flt_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact hLoop (p + 1#64 + sz_bv.setWidth 64, hL, { vsL with tmp_lits := tmpF }) mF
           hp_next_lt ⟨hp_next_le, hbuf_next, hstF, hmF_c⟩
     · ftactic =>
-        have hmF_u := hmF_c; unfold CommitMem at hmF_u
+        have hmF_u : (Eq (hL.At hp) ⋆
+            ArrSet hL bveCommitArrs { vsL with tmp_lits := tmpF } ⋆
+            F hp hL ⋆ R) mF := hmF_c
         sym =>
           fsteps_nogrp
           ftactic =>

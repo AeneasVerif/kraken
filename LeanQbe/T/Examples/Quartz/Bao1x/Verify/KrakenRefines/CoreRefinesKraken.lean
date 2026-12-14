@@ -9,6 +9,7 @@ public import Kraken.RISCV.OmniSemantics
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.WbToKraken
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeAuxPreserve
 import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.OpsLemmas
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
 /-!
@@ -369,23 +370,6 @@ structure CoreStepGuard (img : ByteArray) (baseAddr : BitVec 32)
       InM2Addr srcOut.2.2.1) ∧
     (c.memEn = 0#1 → brOut.branchDo = 1#1 →
       (BitVec.cast (by decide : 31 + 1 = 32) (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2)
-  decUnusedReg :
-    (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 →
-    qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
-    let inst := qget((icDecode (cpuICache s.1)) .fetchData)
-    let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
-    let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex
-    let mem := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem
-    (d.rs1Use = 0#1 →
-      (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
-        ex.inst.extractLsb' 7 5 = inst.extractLsb' 15 5 → ex.ctrl.bypEx = 1#1) ∧
-      (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 →
-        mem.inst.rd = inst.extractLsb' 15 5 → mem.ctrl.bypMem = 1#1)) ∧
-    (d.rs2Use = 0#1 →
-      (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
-        ex.inst.extractLsb' 7 5 = inst.extractLsb' 20 5 → ex.ctrl.bypEx = 1#1) ∧
-      (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 →
-        mem.inst.rd = inst.extractLsb' 20 5 → mem.ctrl.bypMem = 1#1))
   fullWord :
     ∀ w, g.wbG = some w → w.isStore = true → InM2Addr w.storeAddr ∧ w.storeMask = 0xF#4
   btfnAligned :
@@ -1049,9 +1033,9 @@ theorem coreBusStep_refines_kraken_step
           ∃ ks', Q ks' ∧ Bao1xKrakenRel s' env' g' ks') ∧
       (qget((coreWbCommit s.1) .fire) = 0#1 →
         Bao1xKrakenRel s' env' g' ks) := by
-  obtain ⟨g', hFull', _, _⟩ := fullCoreInv_preserve img baseAddr s s' env env' inp g
+  obtain ⟨g', hFull', _, _⟩ := fullCoreInv_preserve_core img baseAddr s s' env env' inp g
     hFull hStep hNoRst hDbgIdle
-    hGuard.decInImg hGuard.decAccessOk hGuard.decUnusedReg hGuard.fullWord hGuard.btfnAligned
+    hGuard.decInImg hGuard.decAccessOk hGuard.fullWord hGuard.btfnAligned
   have hDecNoExc : (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 →
       qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
       IsBareMModeRv32imInst qget((icDecode (cpuICache s.1)) .fetchData) :=
@@ -1099,12 +1083,11 @@ theorem bao1xCore_trace_fullInv
       (fun k hk => hGuardAll k (Nat.lt_succ_of_lt hk))
     have hFullT := hFullLe t (Nat.le_refl t)
     have hGuardT := hGuardAll t (Nat.lt_succ_self t) (g t) hFullT
-    obtain ⟨gNext, hFullNext, _, _⟩ := fullCoreInv_preserve img baseAddr
+    obtain ⟨gNext, hFullNext, _, _⟩ := fullCoreInv_preserve_core img baseAddr
       (s t) (s (t + 1)) (env t) (env (t + 1)) (inps t) (g t)
       hFullT (hStepAll t (Nat.lt_succ_self t))
       (hNoRstAll t (Nat.lt_succ_self t)) (hDbgAll t (Nat.lt_succ_self t))
-      hGuardT.decInImg hGuardT.decAccessOk hGuardT.decUnusedReg
-      hGuardT.fullWord hGuardT.btfnAligned
+      hGuardT.decInImg hGuardT.decAccessOk hGuardT.fullWord hGuardT.btfnAligned
     let g' : Nat → PipeGhost := fun k => if k ≤ t then g k else gNext
     refine ⟨g', fun k hk => ?_, ?_, ?_, ?_, hPc0⟩
     · by_cases hkt : k ≤ t

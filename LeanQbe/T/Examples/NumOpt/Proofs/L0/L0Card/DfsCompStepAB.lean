@@ -354,42 +354,31 @@ private theorem dfs_comp_stepB2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 /-! ## 3. Step B (`dfs_comp_stepB_wp`) & Step A (`dfs_comp_stepA_wp`) -/
 
-private theorem dfs_comp_stepB_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+private theorem dfs_comp_stepB_gen_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr lam0Ptr stPtr tol flags pBV kBV mBV strideBV stackCap
       leafIters sp1 jVal k1Val uVal : BitVec 64}
     {exactCard screenOn zc pruned : Bool} {Jtop : Cont [i64, i64]}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
     {hl0 : L0CardValidProb P lam0} {loVal hiVal : RVec P.p}
     {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
-    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
-    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     {lam0Ws : List (BitVec 64)} {st0 stN : BwenL0CardStateStruct}
-    {sbN : L0CardBufs} {R : Mem 64 → Prop} {mN : Mem 64}
+    {sbN : L0CardBufs} {R : Mem 64 → Prop} {mN : Mem 64} {budgetCap : Nat}
     (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
-    (hSubHiC : Γ.Has "f64_sub_hi" f64SubHiCompSpec)
     (hPrimal : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperSpec)
-    (hPrimalC : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperCompSpec)
     (hPoolInsC : Γ.Has "bwen_l0_card_pool_insert" bwenL0CardPoolInsertM1CompSpec)
     (hConj : Γ.Has "bwen_l0_card_compute_conj" bwenL0CardComputeConjSpec)
-    (hConjC : Γ.Has "bwen_l0_card_compute_conj" bwenL0CardComputeConjCompSpec)
     (hSelMu : Γ.Has "bwen_l0_card_select_mu" bwenL0CardSelectMuSpec)
     (hDual : Γ.Has "bwen_l0_card_node_dual_lower" bwenL0CardNodeDualLowerSpec)
-    (hDualLeafC : Γ.Has "bwen_l0_card_node_dual_lower" bwenL0CardNodeDualLowerLeafCompSpec)
     (hScreen : Γ.Has "bwen_l0_card_screen_node" bwenL0CardScreenNodeSpec)
     (hPropose : Γ.Has "bwen_l0_card_node_propose" bwenL0CardNodeProposeSpec)
-    (hProposeC : Γ.Has "bwen_l0_card_node_propose" bwenL0CardNodeProposeCompSpec)
+    (hLeafClose : DfsLeafCloser Γ probPtr lam0Ptr stPtr tol flags leafIters exactCard screenOn
+      ps pb P lam0 loVal hiVal lam0Ws st0 R)
     (hVal : ValidatedProb ps pb P)
-    (hReg : L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
     (hM1 : st0.poolM = 1#64) (hkLeP : st0.cardK.toNat ≤ P.p)
     (hlamLen : lam0Ws.length = P.p)
     (hlamVal : ∀ j : Fin P.p,
       f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧ f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j)
     (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
-    (hFloor : l0CardCompleteFpFloor Rg M_lam0 < f64ValRat tol)
-    (hSw1 : 1 ≤ (leafIters &&& 65535#64).toNat)
-    (hSwMax : (leafIters &&& 65535#64).toNat ≤ l0CardMaxLeafIt)
-    (hSwGe : l0CardCompleteIterBound Rg M_lam0 (f64ValRat tol) ≤ (leafIters &&& 65535#64).toNat)
-    (hSwEx : ((leafIters &&& 65536#64) != 0#64) = exactCard)
     (hpBV : pBV = ps.p) (hkBV : kBV = st0.cardK) (hmBV : mBV = st0.poolM)
     (hStrDef : strideBV = (ps.p + 7#64) &&& ~~~7#64)
     (hCapDef : stackCap = ps.p + 2#64)
@@ -401,7 +390,7 @@ private theorem dfs_comp_stepB_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       cardStackPotential st0.cardK.toNat
         (decodeAssign P.p sbN.curAssignBs ::
           decodeStack P.p (bwenAlign8 P.p) sbN.stackBs sp1.toNat) ≤
-      cardTreeBound P.p st0.cardK.toNat + 1)
+      budgetCap + 1)
     (hWfN : L0CardBufsWf P.n P.p 1 sbN) (hPtN : L0CardPtEq stN st0)
     (hPoolLe : stN.poolLen.toNat ≤ 1)
     (hPoolFin : PoolWordsFinite P.p stN.poolLen.toNat sbN.poolPHiWs sbN.poolBetaWs)
@@ -438,7 +427,7 @@ private theorem dfs_comp_stepB_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       stN'.nodesExplored.toNat +
         cardStackPotential st0.cardK.toNat
           (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) ≤
-        cardTreeBound P.p st0.cardK.toNat →
+        budgetCap →
       DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stN' sbN'
         (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) →
       UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -495,10 +484,9 @@ private theorem dfs_comp_stepB_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         refine hJ (jOut, k1Out, uOut, zcOut, prOut, ()) mB ?_; clear hJ
         have hPoolFinB : PoolWordsFinite P.p stN.poolLen.toNat sbB.poolPHiWs sbB.poolBetaWs := by
           rw [hPhiB, hBetaB]; exact hPoolFin
-        fsplit_wp (dfs_comp_stepCD_wp (hl0 := hl0) (hlo := hlo) (hhi := hhi) (hcurv := hcurv)
-          (Rg := Rg) (M_lam0 := M_lam0) (aOrig := aOrig) hSubHi hSubHiC hPrimal hPrimalC
-          hPoolInsC hConj hConjC hSelMu hDual hDualLeafC hScreen hPropose hProposeC hVal hReg
-          hM1 hkLeP hlamLen hlamVal htolF htolNN hFloor hSw1 hSwMax hSwGe hSwEx rfl rfl rfl
+        fsplit_wp (dfs_comp_stepCD_gen_wp (hl0 := hl0) (loVal := loVal) (hiVal := hiVal)
+          (aOrig := aOrig) (budgetCap := budgetCap) hSubHi hPrimal hPoolInsC hConj hSelMu hDual
+          hScreen hPropose hLeafClose hVal hM1 hkLeP hlamLen hlamVal htolF htolNN rfl rfl rfl
           rfl rfl hExactDef hsp1Le (by rw [hStkB]; exact hDepthS)
           (by rw [hStkB]; exact hBudgOrig) hWfB hPtN hPoolLe hPoolFinB hPrB hUnB hmB hLoopBack)
       clear hJ
@@ -775,43 +763,33 @@ private theorem dfs_comp_stepB_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             exact hJstepB jVal k1Val uVal zc true sbN mN hWfN rfl rfl rfl
               (fun _ => hPrInv rfl) (fun h => nomatch h) hmNFull
 
-/-- Step A infeasibility pruning completeness WP (`M = 1`, `<= std3`). -/
-public theorem dfs_comp_stepA_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+/-- Generic Step A infeasibility pruning completeness WP (`M = 1`, `<= std3`): parameterized by
+`{budgetCap : Nat}` and `hLeafClose : DfsLeafCloser ...` (shared verbatim by S3-B & CR-3!). -/
+public theorem dfs_comp_stepA_gen_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr lam0Ptr stPtr tol flags pBV kBV mBV strideBV stackCap
       leafIters sp1 j k1 u : BitVec 64}
     {exactCard screenOn zc : Bool} {Jtop : Cont [i64, i64]}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
     {hl0 : L0CardValidProb P lam0} {loVal hiVal : RVec P.p}
     {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
-    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
-    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     {lam0Ws : List (BitVec 64)} {st0 stN : BwenL0CardStateStruct}
-    {sbC : L0CardBufs} {R : Mem 64 → Prop} {mN : Mem 64}
+    {sbC : L0CardBufs} {R : Mem 64 → Prop} {mN : Mem 64} {budgetCap : Nat}
     (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
-    (hSubHiC : Γ.Has "f64_sub_hi" f64SubHiCompSpec)
     (hPrimal : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperSpec)
-    (hPrimalC : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperCompSpec)
     (hPoolInsC : Γ.Has "bwen_l0_card_pool_insert" bwenL0CardPoolInsertM1CompSpec)
     (hConj : Γ.Has "bwen_l0_card_compute_conj" bwenL0CardComputeConjSpec)
-    (hConjC : Γ.Has "bwen_l0_card_compute_conj" bwenL0CardComputeConjCompSpec)
     (hSelMu : Γ.Has "bwen_l0_card_select_mu" bwenL0CardSelectMuSpec)
     (hDual : Γ.Has "bwen_l0_card_node_dual_lower" bwenL0CardNodeDualLowerSpec)
-    (hDualLeafC : Γ.Has "bwen_l0_card_node_dual_lower" bwenL0CardNodeDualLowerLeafCompSpec)
     (hScreen : Γ.Has "bwen_l0_card_screen_node" bwenL0CardScreenNodeSpec)
     (hPropose : Γ.Has "bwen_l0_card_node_propose" bwenL0CardNodeProposeSpec)
-    (hProposeC : Γ.Has "bwen_l0_card_node_propose" bwenL0CardNodeProposeCompSpec)
+    (hLeafClose : DfsLeafCloser Γ probPtr lam0Ptr stPtr tol flags leafIters exactCard screenOn
+      ps pb P lam0 loVal hiVal lam0Ws st0 R)
     (hVal : ValidatedProb ps pb P)
-    (hReg : L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
     (hM1 : st0.poolM = 1#64) (hkLeP : st0.cardK.toNat ≤ P.p)
     (hlamLen : lam0Ws.length = P.p)
     (hlamVal : ∀ j : Fin P.p,
       f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧ f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j)
     (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
-    (hFloor : l0CardCompleteFpFloor Rg M_lam0 < f64ValRat tol)
-    (hSw1 : 1 ≤ (leafIters &&& 65535#64).toNat)
-    (hSwMax : (leafIters &&& 65535#64).toNat ≤ l0CardMaxLeafIt)
-    (hSwGe : l0CardCompleteIterBound Rg M_lam0 (f64ValRat tol) ≤ (leafIters &&& 65535#64).toNat)
-    (hSwEx : ((leafIters &&& 65536#64) != 0#64) = exactCard)
     (hpBV : pBV = ps.p) (hkBV : kBV = st0.cardK) (hmBV : mBV = st0.poolM)
     (hStrDef : strideBV = (ps.p + 7#64) &&& ~~~7#64)
     (hCapDef : stackCap = ps.p + 2#64)
@@ -823,7 +801,7 @@ public theorem dfs_comp_stepA_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       cardStackPotential st0.cardK.toNat
         (decodeAssign P.p sbC.curAssignBs ::
           decodeStack P.p (bwenAlign8 P.p) sbC.stackBs sp1.toNat) ≤
-      cardTreeBound P.p st0.cardK.toNat + 1)
+      budgetCap + 1)
     (hWfC : L0CardBufsWf P.n P.p 1 sbC) (hPtN : L0CardPtEq stN st0)
     (hPoolLe : stN.poolLen.toNat ≤ 1)
     (hPoolFin : PoolWordsFinite P.p stN.poolLen.toNat sbC.poolPHiWs sbC.poolBetaWs)
@@ -852,7 +830,7 @@ public theorem dfs_comp_stepA_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       stN'.nodesExplored.toNat +
         cardStackPotential st0.cardK.toNat
           (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) ≤
-        cardTreeBound P.p st0.cardK.toNat →
+        budgetCap →
       DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stN' sbN'
         (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) →
       UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
@@ -898,10 +876,9 @@ public theorem dfs_comp_stepA_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 decodeStack P.p stride sbC.stackBs sp1.toNat)) →
           J (prA, ()) mN := fun prA hPrA hUnA =>
         hJ (prA, ()) mN (by
-          fsplit_wp (dfs_comp_stepB_wp (hl0 := hl0) (hlo := hlo) (hhi := hhi) (hcurv := hcurv)
-            (Rg := Rg) (M_lam0 := M_lam0) hSubHi hSubHiC hPrimal hPrimalC hPoolInsC hConj hConjC
-            hSelMu hDual hDualLeafC hScreen hPropose hProposeC hVal hReg hM1 hkLeP hlamLen
-            hlamVal htolF htolNN hFloor hSw1 hSwMax hSwGe hSwEx rfl rfl rfl rfl rfl hExactDef
+          fsplit_wp (dfs_comp_stepB_gen_wp (hl0 := hl0) (hlo := hlo) (hhi := hhi)
+            (budgetCap := budgetCap) hSubHi hPrimal hPoolInsC hConj hSelMu hDual hScreen hPropose
+            hLeafClose hVal hM1 hkLeP hlamLen hlamVal htolF htolNN rfl rfl rfl rfl rfl hExactDef
             hsp1Le hDepthS hDepthA hBudgOrig hWfC hPtN hPoolLe hPoolFin hPrA hUnA hmNFull
             hLoopBack))
       clear hJ
@@ -952,6 +929,106 @@ public theorem dfs_comp_stepA_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             exact ⟨hzf, hk1All, huAll, hle, (fun h => by rw [hExF] at h; cases h),
               hzcF hzf, hMinC, hInvC⟩
 
+/-- Step A infeasibility pruning completeness WP (`M = 1`, `<= std3`). -/
+public theorem dfs_comp_stepA_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {probPtr lam0Ptr stPtr tol flags pBV kBV mBV strideBV stackCap
+      leafIters sp1 j k1 u : BitVec 64}
+    {exactCard screenOn zc : Bool} {Jtop : Cont [i64, i64]}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
+    {hl0 : L0CardValidProb P lam0} {loVal hiVal : RVec P.p}
+    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
+    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
+    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
+    {lam0Ws : List (BitVec 64)} {st0 stN : BwenL0CardStateStruct}
+    {sbC : L0CardBufs} {R : Mem 64 → Prop} {mN : Mem 64}
+    (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
+    (hSubHiC : Γ.Has "f64_sub_hi" f64SubHiCompSpec)
+    (hPrimal : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperSpec)
+    (hPrimalC : Γ.Has "bwen_l0_card_primal_upper" bwenL0CardPrimalUpperCompSpec)
+    (hPoolInsC : Γ.Has "bwen_l0_card_pool_insert" bwenL0CardPoolInsertM1CompSpec)
+    (hConj : Γ.Has "bwen_l0_card_compute_conj" bwenL0CardComputeConjSpec)
+    (hConjC : Γ.Has "bwen_l0_card_compute_conj" bwenL0CardComputeConjCompSpec)
+    (hSelMu : Γ.Has "bwen_l0_card_select_mu" bwenL0CardSelectMuSpec)
+    (hDual : Γ.Has "bwen_l0_card_node_dual_lower" bwenL0CardNodeDualLowerSpec)
+    (hDualLeafC : Γ.Has "bwen_l0_card_node_dual_lower" bwenL0CardNodeDualLowerLeafCompSpec)
+    (hScreen : Γ.Has "bwen_l0_card_screen_node" bwenL0CardScreenNodeSpec)
+    (hPropose : Γ.Has "bwen_l0_card_node_propose" bwenL0CardNodeProposeSpec)
+    (hProposeC : Γ.Has "bwen_l0_card_node_propose" bwenL0CardNodeProposeCompSpec)
+    (hVal : ValidatedProb ps pb P)
+    (hReg : L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
+    (hM1 : st0.poolM = 1#64) (hkLeP : st0.cardK.toNat ≤ P.p)
+    (hlamLen : lam0Ws.length = P.p)
+    (hlamVal : ∀ j : Fin P.p,
+      f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧ f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j)
+    (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
+    (hFloor : l0CardCompleteFpFloor Rg M_lam0 < f64ValRat tol)
+    (hSw1 : 1 ≤ (leafIters &&& l0CardSweepMask).toNat)
+    (hSwMax : (leafIters &&& l0CardSweepMask).toNat ≤ l0CardMaxLeafIt)
+    (hSwGe : l0CardCompleteIterBound Rg M_lam0 (f64ValRat tol) ≤
+      (leafIters &&& l0CardSweepMask).toNat)
+    (hSwEx : ((leafIters &&& l0CardSweepExact) != 0#64) = exactCard)
+    (hpBV : pBV = ps.p) (hkBV : kBV = st0.cardK) (hmBV : mBV = st0.poolM)
+    (hStrDef : strideBV = (ps.p + 7#64) &&& ~~~7#64)
+    (hCapDef : stackCap = ps.p + 2#64)
+    (hExactDef : exactCard = ((flags &&& 1#64) != 0#64))
+    (hsp1Le : sp1.toNat ≤ P.p + 1)
+    (hDepthS : StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbC.stackBs) sp1.toNat)
+    (hDepthA : undecCount (decodeAssign P.p sbC.curAssignBs) + sp1.toNat ≤ P.p)
+    (hBudgOrig : stN.nodesExplored.toNat +
+      cardStackPotential st0.cardK.toNat
+        (decodeAssign P.p sbC.curAssignBs ::
+          decodeStack P.p (bwenAlign8 P.p) sbC.stackBs sp1.toNat) ≤
+      cardTreeBound P.p st0.cardK.toNat + 1)
+    (hWfC : L0CardBufsWf P.n P.p 1 sbC) (hPtN : L0CardPtEq stN st0)
+    (hPoolLe : stN.poolLen.toNat ≤ 1)
+    (hPoolFin : PoolWordsFinite P.p stN.poolLen.toNat sbC.poolPHiWs sbC.poolBetaWs)
+    (hk1All : k1.toNat = nodeFixed1Count (decodeAssign P.p sbC.curAssignBs))
+    (huAll : u.toNat = nodeUndecCount (decodeAssign P.p sbC.curAssignBs))
+    (hzcT : zc = true → ∃ q : Fin P.p,
+      decodeAssign P.p sbC.curAssignBs q = .fixed1 ∧ P.lo q = some 0 ∧ P.hi q = some 0)
+    (hzcF : zc = false → ∀ q : Fin P.p,
+      decodeAssign P.p sbC.curAssignBs q = .fixed1 → ¬(loVal q = 0 ∧ hiVal q = 0))
+    (hMinC : DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stN sbC
+      (decodeAssign P.p sbC.curAssignBs ::
+        decodeStack P.p (bwenAlign8 P.p) sbC.stackBs sp1.toNat))
+    (hInvC : UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
+      (decodePool P.p sbC.poolPHiWs sbC.poolBetaWs stN.poolLen.toNat) (f64ValRat tol)
+      (decodeAssign P.p sbC.curAssignBs ::
+        decodeStack P.p (bwenAlign8 P.p) sbC.stackBs sp1.toNat))
+    (hmNFull : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+      L0CardStateMem stPtr stN sbC ⋆ R) mN)
+    (hLoopBack : ∀ (jN spN : BitVec 64) (stN' : BwenL0CardStateStruct)
+      (sbN' : L0CardBufs) (mN' : Mem 64),
+      spN.toNat ≤ P.p + 1 → L0CardBufsWf P.n P.p 1 sbN' →
+      stN'.nodesExplored = stN.nodesExplored → L0CardPtEq stN' st0 →
+      stN'.poolLen.toNat ≤ 1 →
+      PoolWordsFinite P.p stN'.poolLen.toNat sbN'.poolPHiWs sbN'.poolBetaWs →
+      StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbN'.stackBs) spN.toNat →
+      stN'.nodesExplored.toNat +
+        cardStackPotential st0.cardK.toNat
+          (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) ≤
+        cardTreeBound P.p st0.cardK.toNat →
+      DfsCompPoolMin P lam0 (decodeCardMode flags st0.cardK.toNat) stN' sbN'
+        (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) →
+      UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
+        (decodePool P.p sbN'.poolPHiWs sbN'.poolBetaWs stN'.poolLen.toNat) (f64ValRat tol)
+        (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) →
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+        L0CardStateMem stPtr stN' sbN' ⋆ R) mN' →
+      Jtop (jN, spN, ()) mN') :
+    wp Γ Q X (dfsStepASub probPtr lam0Ptr stPtr tol pBV kBV mBV strideBV stackCap
+      exactCard screenOn leafIters (Jtop, ()) sp1 j k1 u zc) mN :=
+  dfs_comp_stepA_gen_wp (hl0 := hl0) (hlo := hlo) (hhi := hhi)
+    (budgetCap := cardTreeBound P.p st0.cardK.toNat)
+    hSubHi hPrimal hPoolInsC hConj hSelMu hDual hScreen hPropose
+    (dfs_comp_leaf_closer (hl0 := hl0) (hlo := hlo) (hhi := hhi) (hcurv := hcurv)
+      (Rg := Rg) (M_lam0 := M_lam0) hSubHiC hPrimalC hPoolInsC hConjC hDualLeafC hProposeC
+      hVal hReg hM1 hkLeP hlamLen hlamVal htolF hFloor hSw1 hSwMax hSwGe hSwEx hExactDef)
+    hVal hM1 hkLeP hlamLen hlamVal htolF htolNN hpBV hkBV hmBV hStrDef hCapDef hExactDef
+    hsp1Le hDepthS hDepthA hBudgOrig hWfC hPtN hPoolLe hPoolFin hk1All huAll hzcT hzcF hMinC
+    hInvC hmNFull hLoopBack
+
+#assert_std3 dfs_comp_stepA_gen_wp
 #assert_std3 dfs_comp_stepA_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0Card.DfsCompStepAB

@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Std.Sat.CNF
+public import Std.Internal.Sat.CNF
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.CircuitLib.AigStrash
@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cec
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.Cec.Seq.AigGrind
 open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind

@@ -44,7 +44,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfSummary
 
-open Std.Sat
+open Std.Internal.Sat
 open Kraken
 open LeanQbe.T
 open LeanQbe.T.Examples.LratBytes

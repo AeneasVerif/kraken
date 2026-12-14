@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.Mem
@@ -90,11 +89,5 @@ structure ExtendStackOk (h : FullHdr) (vals : List (BitVec 8))
   el_le : h.extend_len.toNat ≤ h.extend_cap.toNat
   mv_bound : h.max_vars.toNat < 2 ^ 30
   ec_bound : h.extend_cap.toNat < 2 ^ 30
-
-/-- Project `ExtendStackOk` down to `UnpermuteOk` for `kissat_unpermute_model` calls. -/
-theorem ExtendStackOk.toUnpermuteOk {h : FullHdr} {vals : List (BitVec 8)}
-    {fl ext : List (BitVec 32)} (ok : ExtendStackOk h vals fl ext) :
-    UnpermuteOk h vals ext :=
-  ⟨ok.vals_len, ok.ext_len, ok.el_le, ok.mv_bound, ok.ec_bound⟩
 
 end LeanQbe.T.Examples.Kissat.Spec.Extend

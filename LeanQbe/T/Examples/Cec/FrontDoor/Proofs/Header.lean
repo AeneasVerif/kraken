@@ -24,7 +24,6 @@ and `fd_pvarint_wp` (`set_option framecalc.check true`, `<= std3`).
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
@@ -71,7 +70,7 @@ private theorem toBytes1_u8_shift (v : BitVec 32) (sh : Nat) :
   rw [setWidth8_and255, int_toBytes_one_setWidth8, BitVec.toNat_ushiftRight]
 
 private theorem u8_and_255 (x : UInt8) : x &&& (255 : UInt8) = x := by
-  decide +revert
+  cases x with | ofBitVec x => revert x; decide
 
 private theorem u8_ofNat_mod256 (k : Nat) : UInt8.ofNat (k % 256) = UInt8.ofNat k := by
   apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq

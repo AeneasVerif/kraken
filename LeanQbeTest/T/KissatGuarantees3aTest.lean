@@ -32,7 +32,7 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.KissatGuarantees3aTest
 
 open Lean Lean.Meta
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Asm

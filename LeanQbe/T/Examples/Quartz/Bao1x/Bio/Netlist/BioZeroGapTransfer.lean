@@ -31,10 +31,10 @@ under `BioFunctionalPins`) to Layer-6 `TopSiliconTransfer.siliconStep_inherits_t
    Tier-0 bridges from `(hBij, BioZeroGapCert)` into Track R-B's complete named 11-property bundle
    `TopSiliconTransfer.BioSiliconAllTopProps` (every lifted `TopDatasheetLift` and `TopImemLoadLift`
    theorem with zero `Classical.choose`) and the 6-clause compatibility alias `BioSiliconTopProps`.
-4. **`bioZeroGapCert_self_seam_check`**: constructive non-vacuity witness instantiating
-   `BioFunctionalPins`, `projBioOut = BioBdmaOut.qtype.pack`, `BioSiliconStepEquiv`,
-   `BioSiliconTopProps`, and `BioSiliconAllTopProps` on bit-packed `qBioBdmaSiliconWrap`
-   (`<= std3`).
+4. **`bioZeroGapCert_self_seam_check`**: constructive active-clock non-vacuity witness
+   instantiating `BioFunctionalPins` (`BioClockTicks.allActive`, `reset_n = 1#1`),
+   `projBioOut = BioBdmaOut.qtype.pack`, `BioSiliconStepEquiv`, `BioSiliconTopProps`, and
+   `BioSiliconAllTopProps` on bit-packed `qBioBdmaSiliconWrap` (`<= std3`).
 -/
 
 set_option autoImplicit false
@@ -215,9 +215,10 @@ theorem bioZeroGapCert_inherits_top_props
     BioSiliconTopProps (siliconStepOfElabWire w poMap hFlopSz encodePhysPi) rmap invBit hBij :=
   siliconStep_inherits_top_props hBij (bioZeroGapCert_to_stepEquiv hCert)
 
-/-- Constructive Tier-0 non-vacuity check instantiating `BioFunctionalPins`, `projBioOut`,
-`BioSiliconStepEquiv`, `BioSiliconTopProps`, and `BioSiliconAllTopProps` on bit-packed
-`qBioBdmaSiliconWrap` (`<= std3`). -/
+/-- Constructive active-clock Tier-0 non-vacuity check instantiating `BioFunctionalPins`
+(`BioClockTicks.allActive`, `reset_n = 1#1`), `projBioOut`, `BioSiliconStepEquiv`,
+`BioSiliconTopProps`, and `BioSiliconAllTopProps` on bit-packed `qBioBdmaSiliconWrap`
+(`<= std3`). -/
 theorem bioZeroGapCert_self_seam_check :
     let stepSelf : BitVec BioBdmaState.qtype.size → BioBdmaSiliconWrapIn.qtype.interp →
         BitVec BioBdmaState.qtype.size × BitVec BioBdmaOut.qtype.size :=
@@ -226,7 +227,9 @@ theorem bioZeroGapCert_self_seam_check :
         (BioBdmaState.qtype.pack r.1, projBioOut r.2)
     let hBijId : BijectiveRMap BioBdmaState.qtype.size id :=
       ⟨id, fun _ => rfl, fun _ => rfl⟩
-    (∃ inp, BioFunctionalPins inp) ∧
+    (∃ inp : BioBdmaSiliconWrapIn.qtype.interp, BioFunctionalPins inp ∧
+      qget(inp.inner.ticks) = BioClockTicks.allActive ∧
+      qget(inp.inner.func.reset_n) = 1#1) ∧
     BioSiliconStepEquiv BioFunctionalPins BioBdmaOut.qtype.pack stepSelf id (fun _ => false) ∧
     BioSiliconTopProps stepSelf id (fun _ => false) hBijId ∧
     BioSiliconAllTopProps BioFunctionalPins stepSelf hBijId (fun _ => false) := by
@@ -237,6 +240,13 @@ theorem bioZeroGapCert_self_seam_check :
       (BioBdmaState.qtype.pack r.1, projBioOut r.2)
   let hBijId : BijectiveRMap BioBdmaState.qtype.size id :=
     ⟨id, fun _ => rfl, fun _ => rfl⟩
+  let activeInp : BioBdmaSiliconWrapIn.qtype.interp :=
+    feedBioRams4Wrap BioRams4.zero
+      (mkTopWitnessClosedIn BioClockTicks.allActive apbIdleRec apbIdleRec apbIdleRec)
+  have hActive : BioFunctionalPins activeInp ∧
+      qget(activeInp.inner.ticks) = BioClockTicks.allActive ∧
+      qget(activeInp.inner.func.reset_n) = 1#1 :=
+    ⟨⟨rfl, rfl, rfl⟩, rfl, rfl⟩
   have hId : ∀ v : BitVec BioBdmaState.qtype.size, applyRMap id (fun _ => false) v = v :=
     fun v => BitVec.eq_of_getLsbD_eq fun i hi => by
       simp only [applyRMap, id, getLsbD_bvOfFn _ i hi, Bool.xor_false]
@@ -251,7 +261,7 @@ theorem bioZeroGapCert_self_seam_check :
     dsimp only [stepSelf, projBioOut, StatesRelated]
     rw [QType.unpack_pack, hId]
     exact ⟨rfl, rfl⟩
-  exact ⟨bioFunctionalPins_nonEmpty, hStep, siliconStep_inherits_top_props hBijId hStep,
+  exact ⟨⟨activeInp, hActive⟩, hStep, siliconStep_inherits_top_props hBijId hStep,
     siliconStep_inherits_all_top_props hBijId hStep⟩
 
 #assert_std3 bioOut_size_eq_1297

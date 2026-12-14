@@ -65,7 +65,7 @@ open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath
 
 public section
 
-/-! ## 1. Locked `CoreHarvard` Input & Output Structs (`239` bits in, `277` bits out) -/
+/-! ## 1. Locked `CoreHarvard` State, Input, & Output Structs (`544` FFs, `255` in, `280` out) -/
 
 quartz_struct! Tv0CoreHarvardIn where
   rstN         : BitVec 1
@@ -75,7 +75,7 @@ quartz_struct! Tv0CoreHarvardIn where
   isComp       : BitVec 1
   rdata        : BitVec 32
   mulDivResult : BitVec 32
-  bioIn        : BitVec 8
+  bioIn        : BitVec 24
   cycleCnt     : BitVec 32
   irqTake      : BitVec 1
   trapTarget   : BitVec 32
@@ -93,7 +93,7 @@ quartz_struct! Tv0CoreHarvardOut where
   memWstrb      : BitVec 4
   memF3         : BitVec 3
   halted        : BitVec 1
-  bioOut        : BitVec 8
+  bioOut        : BitVec 11
   bioDir        : BitVec 8
   qwaitReq      : BitVec 1
   qwaitMsk      : BitVec 4
@@ -111,15 +111,158 @@ quartz_struct! Tv0CoreHarvardOut where
   csrWdata      : BitVec 32
   nextPcFull    : BitVec 32
 
+-- External 36-bit shared-adder request port (`74` bits) for Pass 2A `M8Slim` (`mulAddReq = 1`
+-- routes `(mulAddA, mulAddB, mulAddCin)` onto `CoreHarvard`'s `qHcAdder36Cin`).
+quartz_struct! CoreMulAddIn where
+  mulAddReq : BitVec 1
+  mulAddA   : BitVec 36
+  mulAddB   : BitVec 36
+  mulAddCin : BitVec 1
+
 end
 
 @[expose] public section
 
+/-- `CoreHarvard` Quartz state (`544` FFs: `15×32` GPRs + `31b` PC + `halted` + 11b `bioOut` w/
+dedicated `BIO-9..11` strobe bits `[10:8]` + 8b `bioDir` + 8b `bioMask` + `qwaitReq`/`qwaitMsk`). -/
+def tv0CoreHarvardStateTy : QType :=
+  .struct "Tv0CoreHarvardState"
+    [ ("regs",     .array (.bits 32) 15)
+    , ("pcHi",     .bits 31)
+    , ("halted",   .bool)
+    , ("bioOut",   .bits 11)
+    , ("bioDir",   .bits 8)
+    , ("bioMask",  .bits 8)
+    , ("qwaitReq", .bool)
+    , ("qwaitMsk", .bits 4) ]
+
+/-- Default reset `tv0CoreHarvardStateTy.interp` (`regs=0`, `pc=0`, `bioOut=0`, `bioMask=0xFF`). -/
+def coreHarvardStateReset : tv0CoreHarvardStateTy.interp :=
+  (QVec.ofFn (fun _ : Fin 15 => 0#32), 0#31, 0#1, 0#11, 0#8, 0xFF#8, 0#1, 0#4, ())
+
+/-- Project a `544`-FF `tv0CoreHarvardStateTy.interp` to the architectural `Tv0ArchState`
+(`bioOut` projects the low 8 pins `bioOut[7:0]`). -/
+def coreHarvardStateToArch (st : tv0CoreHarvardStateTy.interp) : Tv0ArchState :=
+  let (regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, _) := st
+  { pc       := (pcHi ++ 0#1 : BitVec 32)
+  , regs     := fun i => if i.val == 0 then 0#32 else regs.getD 0#32 (i.val - 1)
+  , halted   := halted == 1#1
+  , bioOut   := bioOut.extractLsb' 0 8
+  , bioDir   := bioDir
+  , bioMask  := bioMask
+  , qwaitReq := qwaitReq == 1#1
+  , qwaitMsk := qwaitMsk }
+
+theorem coreHarvardStateToArch_wf (st : tv0CoreHarvardStateTy.interp) :
+    (coreHarvardStateToArch st).wf := by
+  rcases st with ⟨regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ⟨⟩⟩
+  refine ⟨rfl, ?_⟩
+  simp [coreHarvardStateToArch]
+  exact BitVec.getElem_append (by decide)
+
+theorem coreHarvardStateReset_toArch :
+    coreHarvardStateToArch coreHarvardStateReset = Tv0ArchState.reset := by
+  dsimp only [coreHarvardStateToArch, coreHarvardStateReset, Tv0ArchState.reset]
+  congr 1
+  funext i
+  cases h : (i.val == 0)
+  · simp [QVec.getD_ofFn, show i.val - 1 < 15 by omega]
+  · rfl
+
+def coreMulAddIdle : CoreMulAddIn :=
+  { mulAddReq := 0#1, mulAddA := 0#36, mulAddB := 0#36, mulAddCin := 0#1 }
+
 theorem coreHarvard_sizes :
-    tv0CoreStateTy.size = 541 ∧ tv0CoreStateTy.hasNoPadding = true ∧
-    Tv0CoreHarvardIn.qtype.size = 239 ∧ Tv0CoreHarvardIn.qtype.hasNoPadding = true ∧
-    Tv0CoreHarvardOut.qtype.size = 277 ∧ Tv0CoreHarvardOut.qtype.hasNoPadding = true :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    tv0CoreHarvardStateTy.size = 544 ∧ tv0CoreHarvardStateTy.hasNoPadding = true ∧
+    Tv0CoreHarvardIn.qtype.size = 255 ∧ Tv0CoreHarvardIn.qtype.hasNoPadding = true ∧
+    Tv0CoreHarvardOut.qtype.size = 280 ∧ Tv0CoreHarvardOut.qtype.hasNoPadding = true ∧
+    CoreMulAddIn.qtype.size = 74 ∧ CoreMulAddIn.qtype.hasNoPadding = true :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Pure Lean 24-bit `bioIn` + 11-bit `bioOut` register reader matching `qReadRegBioOneHot24`. -/
+def readRegBio24 (st : tv0CoreHarvardStateTy.interp) (bioIn : BitVec 24) (cyc : BitVec 32)
+    (r : BitVec 5) : BitVec 32 :=
+  let (regs, _, _, bioOut, bioDir, bioMask, _, _, _) := st
+  if r.extractLsb' 4 1 == 0#1 then
+    if r == 0#5 then 0#32
+    else regs.getD 0#32 (r.extractLsb' 0 4 - 1#4).toNat
+  else if r == 20#5 then cyc
+  else if r == 21#5 then bioIn.setWidth 32
+  else if (r == 22#5) || (r == 23#5) then bioOut.setWidth 32
+  else if r == 24#5 then bioDir.setWidth 32
+  else if r == 25#5 then bioMask.setWidth 32
+  else 0#32
+
+/-- Compatibility predicate under which `readRegBio24` agrees with 8-bit `Spec.readRegBio` on every
+source operand read by `instr`: holds BOTH for arbitrary `BIO-Light` instructions whenever upper
+bits are `0` AND unconditionally for every `RV32IMCBKC` instruction (`rs1/rs2 < 16`) regardless of
+`bioIn[23:8]` and `bioOut[10:8]`. -/
+def coreBioCompat (st : tv0CoreHarvardStateTy.interp) (bioIn : BitVec 24) (instr : BitVec 32) :
+    Prop :=
+  (bioIn.extractLsb' 8 16 = 0#16 ∧ st.2.2.2.1.extractLsb' 8 3 = 0#3) ∨
+  (instrOpcode instr = opcLui ∨ instrOpcode instr = opcAuipc ∨
+   instrOpcode instr = opcJal ∨ instrOpcode instr = opcMiscM) ∨
+  ((instrOpcode instr = opcJalr ∨ instrOpcode instr = Tv0Bio.Spec.opcLoad ∨
+    instrOpcode instr = opcOpImm) ∧ (instrRs1 instr).extractLsb' 4 1 = 0#1) ∨
+  ((instrRs1 instr).extractLsb' 4 1 = 0#1 ∧ (instrRs2 instr).extractLsb' 4 1 = 0#1)
+
+theorem readRegBio24_eq_spec_of_gpr (st : tv0CoreHarvardStateTy.interp) (bioIn : BitVec 24)
+    (cyc : BitVec 32) (r : BitVec 5) (hGpr : r.extractLsb' 4 1 = 0#1) :
+    readRegBio24 st bioIn cyc r =
+      readRegBio (coreHarvardStateToArch st) (bioIn.extractLsb' 0 8) cyc r := by
+  rcases st with ⟨regs, pcHi, hlt, bioOut, bioDir, bioMask, qwr, qwm, ⟨⟩⟩
+  have hr : r = 0#5 ∨ r = 1#5 ∨ r = 2#5 ∨ r = 3#5 ∨ r = 4#5 ∨ r = 5#5 ∨ r = 6#5 ∨ r = 7#5 ∨
+      r = 8#5 ∨ r = 9#5 ∨ r = 10#5 ∨ r = 11#5 ∨ r = 12#5 ∨ r = 13#5 ∨ r = 14#5 ∨ r = 15#5 := by
+    revert r hGpr; decide
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
+theorem readRegBio24_eq_spec_of_zeroHi (st : tv0CoreHarvardStateTy.interp) (bioIn : BitVec 24)
+    (cyc : BitVec 32) (r : BitVec 5)
+    (hInHi : bioIn.extractLsb' 8 16 = 0#16) (hOutHi : st.2.2.2.1.extractLsb' 8 3 = 0#3) :
+    readRegBio24 st bioIn cyc r =
+      readRegBio (coreHarvardStateToArch st) (bioIn.extractLsb' 0 8) cyc r := by
+  rcases st with ⟨regs, pcHi, hlt, bioOut, bioDir, bioMask, qwr, qwm, ⟨⟩⟩
+  dsimp only at hOutHi
+  have hBi : bioIn.setWidth 32 = (bioIn.extractLsb' 0 8).zeroExtend 32 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.zeroExtend, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+      hi, decide_true, Bool.true_and]
+    by_cases h8 : i < 8
+    · simp [h8]
+    · by_cases h24 : i < 24
+      · have hbit := congrArg (fun v : BitVec 16 => v.getLsbD (i - 8)) hInHi
+        simp only [BitVec.getLsbD_extractLsb', show i - 8 < 16 by omega,
+          show 8 + (i - 8) = i by omega, decide_true, Bool.true_and, BitVec.getLsbD_zero] at hbit
+        simp [h8, hbit]
+      · simp [h8, BitVec.getLsbD_of_ge bioIn i (by omega)]
+  have hBo : bioOut.setWidth 32 = (bioOut.extractLsb' 0 8).zeroExtend 32 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.zeroExtend, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+      hi, decide_true, Bool.true_and]
+    by_cases h8 : i < 8
+    · simp [h8]
+    · by_cases h11 : i < 11
+      · have hbit := congrArg (fun v : BitVec 3 => v.getLsbD (i - 8)) hOutHi
+        simp only [BitVec.getLsbD_extractLsb', show i - 8 < 3 by omega,
+          show 8 + (i - 8) = i by omega, decide_true, Bool.true_and, BitVec.getLsbD_zero] at hbit
+        simp [h8, hbit]
+      · simp [h8, BitVec.getLsbD_of_ge bioOut i (by omega)]
+  have hr : r = 0#5 ∨ r = 1#5 ∨ r = 2#5 ∨ r = 3#5 ∨ r = 4#5 ∨ r = 5#5 ∨ r = 6#5 ∨ r = 7#5 ∨
+      r = 8#5 ∨ r = 9#5 ∨ r = 10#5 ∨ r = 11#5 ∨ r = 12#5 ∨ r = 13#5 ∨ r = 14#5 ∨ r = 15#5 ∨
+      r = 16#5 ∨ r = 17#5 ∨ r = 18#5 ∨ r = 19#5 ∨ r = 20#5 ∨ r = 21#5 ∨ r = 22#5 ∨ r = 23#5 ∨
+      r = 24#5 ∨ r = 25#5 ∨ r = 26#5 ∨ r = 27#5 ∨ r = 28#5 ∨ r = 29#5 ∨ r = 30#5 ∨ r = 31#5 := by
+    revert r; decide
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals try rfl
+  all_goals
+    dsimp only [readRegBio24, coreHarvardStateToArch, readRegBio,
+      regBioQWait, regBioGpVal, regBioGpSet, regBioGpClr, regBioGpDir, regBioGpMsk]
+    simp only [hBi, hBo]
+    rfl
 
 /-! ## 2. Balanced-Tree Popcount, Zero-Gate `Zbkb` Permutations, & Full 6-Bit ALU -/
 
@@ -223,192 +366,193 @@ def qFunnelShr5Body {var fn}
     let s1 := if $sh5[1] then s2[34:2]  else s2[32:0]
     if $sh5[0] then s1[32:1] else s1[31:0])
 
-/-- Shared single-adder + single-funnel-shifter `RV32I + Zbb + Zba + Zbs + Zbkb + Zicond` ALU.
-Computes `ADD`, `SUB`, `SLT`, `SLTU`, `MIN`, `MINU`, `MAX`, `MAXU`, `SH1/2/3ADD` from ONE 33-bit
-adder/subtractor, computes ALL 9 of `SLL`/`SRL`/`SRA`/`ROL`/`ROR`/`BSET`/`BCLR`/`BINV`/`BEXT` on
-ONE shared 63→32 funnel shifter, and reuses `qBitrev8` for both `CTZ` and `BREV8`! -/
-def qHarvardAluBody {var fn}
-    (op : QExpr var fn (.bits 6)) (a b : QExpr var fn (.bits 32)) :
-    QEExpr var fn (.pair (.bits 32) (.bits 3)) :=
-  let isSub    := (quartz| $op == 8#6)
-  let isSll    := (quartz| $op == 1#6)
-  let isSlt    := (quartz| $op == 2#6)
-  let isSltu   := (quartz| $op == 3#6)
-  let isXor    := (quartz| $op == 4#6)
-  let isSrl    := (quartz| $op == 5#6)
-  let isSra    := (quartz| $op == 13#6)
-  let isOr     := (quartz| $op == 6#6)
-  let isAnd    := (quartz| $op == 7#6)
-  let isAndn   := (quartz| $op == 16#6)
-  let isOrn    := (quartz| $op == 17#6)
-  let isXnor   := (quartz| $op == 18#6)
-  let isRol    := (quartz| $op == 19#6)
-  let isRor    := (quartz| $op == 20#6)
-  let isClz    := (quartz| $op == 21#6)
-  let isCtz    := (quartz| $op == 22#6)
-  let isSextB  := (quartz| $op == 23#6)
-  let isSextH  := (quartz| $op == 24#6)
-  let isRev8   := (quartz| $op == 25#6)
-  let isCpop   := (quartz| $op == 26#6)
-  let isMin    := (quartz| $op == 27#6)
-  let isMinu   := (quartz| $op == 28#6)
-  let isMax    := (quartz| $op == 29#6)
-  let isMaxu   := (quartz| $op == 30#6)
-  let isOrcB   := (quartz| $op == 31#6)
-  let isSh1    := (quartz| $op == 32#6)
-  let isSh2    := (quartz| $op == 33#6)
-  let isSh3    := (quartz| $op == 34#6)
-  let isBset   := (quartz| $op == 35#6)
-  let isBclr   := (quartz| $op == 36#6)
-  let isBinv   := (quartz| $op == 37#6)
-  let isBext   := (quartz| $op == 38#6)
-  let isBrev8  := (quartz| $op == 39#6)
-  let isZip    := (quartz| $op == 40#6)
-  let isUnzip  := (quartz| $op == 41#6)
-  let isPack   := (quartz| $op == 42#6)
-  let isPackh  := (quartz| $op == 43#6)
-  let isCzEqz  := (quartz| $op == 44#6)
-  let isCzNez  := (quartz| $op == 45#6)
+/-- Shared tail of `qHarvardAluSharedBody` after `sum36 := qHcAdder36Cin ...`, factored so
+`qHarvardAluSharedBody_idle_eq_body` discharges in `O(1)` without unfolding CLZ/CPOP/funnel!
+Pass-5 unified bitwise+Zbs+Zicond, shared `extPackRes`, 6-bit `narrow6`, and one-hot 9-group OR
+output reduction (`-1,122 µm²`, `-0.82 ns` vs priority mux tree). -/
+def qHarvardAluTail {var fn}
+    (op : QExpr var fn (.bits 6)) (a b : QExpr var fn (.bits 32))
+    (sum36 : QExpr var fn (.bits 36)) :
+    QEExpr var fn (.pair (.pair (.bits 32) (.bits 3)) (.bits 36)) :=
   (quartz|
-    -- ONE shared 33-bit ALU adder/subtractor on lower 33 bits of `qHcAdder36Cin` (`SH1/2/3ADD`)
-    let addLhs   :=
-      if $isSh1 then ($a[30:0] ++ 0#1)
-      else if $isSh2 then ($a[29:0] ++ 0#2)
-      else if $isSh3 then ($a[28:0] ++ 0#3)
-      else $a
-    let doSub    := $isSub || $isSlt || $isSltu || $isMin || $isMinu || $isMax || $isMaxu
-    let rhs33    := if doSub then (1#1 ++ (~~~$b)) else (0#1 ++ $b)
-    let sum36    := $(qHcAdder36Cin (quartz| 0#4 ++ addLhs) (quartz| 0#3 ++ rhs33) (quartz| doSub))
-    let sum33    := sum36[32:0]
+    let opv := $op; let av := $a; let bv := $b
+    let isSll    := opv == 1#6;  let isSlt    := opv == 2#6;  let isSltu   := opv == 3#6
+    let isXor    := opv == 4#6;  let isSrl    := opv == 5#6;  let isSra    := opv == 13#6
+    let isOr     := opv == 6#6;  let isAnd    := opv == 7#6;  let isAndn   := opv == 16#6
+    let isOrn    := opv == 17#6; let isXnor   := opv == 18#6; let isRol    := opv == 19#6
+    let isRor    := opv == 20#6; let isClz    := opv == 21#6; let isCtz    := opv == 22#6
+    let isSextB  := opv == 23#6; let isSextH  := opv == 24#6; let isRev8   := opv == 25#6
+    let isCpop   := opv == 26#6; let isMin    := opv == 27#6; let isMinu   := opv == 28#6
+    let isMax    := opv == 29#6; let isMaxu   := opv == 30#6; let isOrcB   := opv == 31#6
+    let isBset   := opv == 35#6; let isBclr   := opv == 36#6; let isBinv   := opv == 37#6
+    let isBext   := opv == 38#6; let isBrev8  := opv == 39#6; let isZip    := opv == 40#6
+    let isUnzip  := opv == 41#6; let isPack   := opv == 42#6; let isPackh  := opv == 43#6
+    let isCzEqz  := opv == 44#6; let isCzNez  := opv == 45#6
+    let sum33    := $sum36[32:0]
     let addSub32 := sum33[31:0]
     let ltU      := sum33[32]
-    let sameSign := !($a[31] ^^^ $b[31])
-    let ltS      := if sameSign then ltU else $a[31]
-    -- Shared bitwise logic (also drives zero-carry-latency `eqFlag = (a ^ b == 0)`)
-    let bInv     := if ($isAndn || $isOrn) then ~~~$b else $b
-    let andRes   := $a &&& bInv
-    let orRes    := $a ||| bInv
-    let xorRaw   := $a ^^^ $b
-    let xorRes   := if $isXnor then ~~~xorRaw else xorRaw
-    let eqFlag   := (xorRaw == 0#32)
-    let sltRes   := zext(32, ltS)
-    let sltuRes  := zext(32, ltU)
-    let minMaxLt := if ($isMin || $isMax) then ltS else ltU
-    let wantMax  := $isMax || $isMaxu
-    let pickB    := minMaxLt ^^^ (!wantMax)
-    let minMaxR  := if pickB then $b else $a
-    -- Zero-gate extensions, byte ops, and Zbkb permutations
-    let sextB    := sext(32, $a[7:0])
-    let sextH    := sext(32, $a[15:0])
-    let packRes  := $b[15:0] ++ $a[15:0]
-    let packhRes := 0#16 ++ ($b[7:0] ++ $a[7:0])
-    let b0 := $a[7:0]
-    let b1 := $a[15:8]
-    let b2 := $a[23:16]
-    let b3 := $a[31:24]
-    let rev8Res  := (((b0 ++ b1) ++ b2) ++ b3)
+    let sameSign := !(av[31] ^^^ bv[31])
+    let ltS      := if sameSign then ltU else av[31]
+    let eqFlag   := (addSub32 == 0#32)
+    -- Compact 5-stage 186-mux funnel right-shifter (replaces 248-mux `qFunnelShr5Mux4`, -421 um2!)
+    let sh5       := bv[4:0]
+    let isBitMask := isBset || isBclr || isBinv
+    let isLeft    := isSll || isRol || isBitMask
+    let isRot     := isRol || isRor
+    let srcVal    := if isBitMask then 1#32 else av
+    let funHi     :=
+      if isLeft then (0#1 ++ srcVal[31:1])
+      else if isRot then srcVal
+      else if isSra then (if av[31] then 0xFFFFFFFF#32 else 0#32)
+      else 0#32
+    let funLo     :=
+      if isLeft then (srcVal[0] ++ (if isRol then srcVal[31:1] else 0#31))
+      else srcVal
+    let funSh     := if isLeft then (~~~sh5) else sh5
+    let funR      := $(qFunnelShr5Body (quartz| funHi) (quartz| funLo) (quartz| funSh))
+    -- Unified 2-term bitwise + Zbs (`BSET`/`BCLR`/`BINV`) + Zicond (`CZERO.*`) unit
+    let selAnd     := isAnd || isAndn || isBclr || isCzEqz || isCzNez
+    let selOr      := isOr || isOrn || isBset
+    let selXor     := isXor || isXnor || isBinv
+    let selLogic   := selAnd || selOr || selXor
+    let bIsZero    := bv == 0#32
+    let logicB     := if isBitMask then funR else bv
+    let invLogicB  := isAndn || isOrn || isBclr
+    let bInv       :=
+      if isCzEqz || isCzNez then (if (bIsZero ^^^ isCzNez) then 0#32 else 0xFFFFFFFF#32)
+      else if invLogicB then ~~~logicB
+      else logicB
+    let abAnd      := av &&& bInv
+    let abXor      := av ^^^ bInv
+    let abXorOut   := if isXnor then ~~~abXor else abXor
+    let logicRes   :=
+      (if selAnd || selOr then abAnd else 0#32) |||
+      (if selOr || selXor then abXorOut else 0#32)
+    let minMaxLt  := if (isMin || isMax) then ltS else ltU
+    let wantMax   := isMax || isMaxu
+    let pickB     := minMaxLt ^^^ (!wantMax)
+    let minMaxR   := if pickB then bv else av
+    -- Unified SEXT.B / SEXT.H / PACK / PACKH sharing `a[7:0]` across all 4 ops
+    let extPackLo8 := av[7:0]
+    let extPackB1  :=
+      if isSextB then (if av[7] then 0xFF#8 else 0x00#8)
+      else if isPackh then bv[7:0]
+      else av[15:8]
+    let extPackHi16 :=
+      if isSextB then (if av[7] then 0xFFFF#16 else 0x0000#16)
+      else if isSextH then (if av[15] then 0xFFFF#16 else 0x0000#16)
+      else if isPack then bv[15:0]
+      else 0#16
+    let extPackRes := (extPackHi16 ++ extPackB1) ++ extPackLo8
+    let b0 := av[7:0]; let b1 := av[15:8]; let b2 := av[23:16]; let b3 := av[31:24]
+    let rev8Res := (((b0 ++ b1) ++ b2) ++ b3)
     let ob0 := if b0 != 0#8 then 0xFF#8 else 0x00#8
     let ob1 := if b1 != 0#8 then 0xFF#8 else 0x00#8
     let ob2 := if b2 != 0#8 then 0xFF#8 else 0x00#8
     let ob3 := if b3 != 0#8 then 0xFF#8 else 0x00#8
-    let orcBRes  := (((ob3 ++ ob2) ++ ob1) ++ ob0)
-    -- Shared 4×8-bit reversal feeding BOTH CTZ (`bitrev32`) and Zbkb `BREV8` (zero extra gates!)
-    let rb0 := $(qBitrev8 (quartz| b0))
-    let rb1 := $(qBitrev8 (quartz| b1))
-    let rb2 := $(qBitrev8 (quartz| b2))
-    let rb3 := $(qBitrev8 (quartz| b3))
+    let orcBRes := (((ob3 ++ ob2) ++ ob1) ++ ob0)
+    let rb0 := $(qBitrev8 (quartz| b0)); let rb1 := $(qBitrev8 (quartz| b1))
+    let rb2 := $(qBitrev8 (quartz| b2)); let rb3 := $(qBitrev8 (quartz| b3))
     let bitrevRes := (((rb0 ++ rb1) ++ rb2) ++ rb3)
     let brev8Res  := (((rb3 ++ rb2) ++ rb1) ++ rb0)
-    let zipRes    := $(qZip32 a)
-    let unzipRes  := $(qUnzip32 a)
-    -- Zicond conditional zero
-    let bIsZero   := $b == 0#32
-    let czEqzRes  := if bIsZero then 0#32 else $a
-    let czNezRes  := if bIsZero then $a else 0#32
-    -- Structural balanced prefix CLZ/CTZ & optimal 3:2 CSA Wallace-tree CPOP
-    let clzIn  := if $isCtz then bitrevRes else $a
-    let clzRes := $(qClz32Fast (quartz| clzIn))
-    let cpopRes := $(qCpop32Wallace a)
-    -- Single shared 3-level mux4_1 63->32 funnel shifter (1's-complement left shift, zero neg5!)
-    let sh5       := $b[4:0]
-    let isBitMask := $isBset || $isBclr || $isBinv
-    let isLeft    := $isSll || $isRol || isBitMask
-    let isRot     := $isRol || $isRor
-    let srcVal    := if isBitMask then 1#32 else $a
-    let funHi     :=
-      if isLeft then (0#1 ++ srcVal[31:1])
-      else if isRot then srcVal
-      else if $isSra then (if $a[31] then 0xFFFFFFFF#32 else 0#32)
-      else 0#32
-    let funLo     :=
-      if isLeft then (srcVal[0] ++ (if $isRol then srcVal[31:1] else 0#31))
-      else srcVal
-    let funSh     := if isLeft then (~~~sh5) else sh5
-    let funR      := $(qFunnelShr5Mux4 (quartz| funHi) (quartz| funLo) (quartz| funSh))
-    let bsetRes   := $a ||| funR
-    let bclrRes   := $a &&& (~~~funR)
-    let binvRes   := $a ^^^ funR
-    let bextRes   := zext(32, funR[0])
-    -- Balanced 3-level late-arrival ALU output mux tree (addSub32 & minMaxR at top 1-2 levels!)
-    let isShiftOut  := $isSll || $isSrl || $isSra || $isRol || $isRor
-    let isBitOp     := $isBset || $isBclr || $isBinv || $isBext
-    let isMinMax    := $isMin || $isMinu || $isMax || $isMaxu
-    let isAddCmpOut := isMinMax || $isSlt || $isSltu
-    let isShPath    := isShiftOut || isBitOp
-    let grpBitwise  :=
-      if $isXor || $isXnor then xorRes
-      else if $isOr || $isOrn then orRes
-      else if $isAnd || $isAndn then andRes
-      else if $isCzEqz then czEqzRes
-      else czNezRes
-    let isGrpBitw   := $isXor || $isXnor || $isOr || $isOrn || $isAnd || $isAndn ||
-                       $isCzEqz || $isCzNez
-    let grpPermLo   :=
-      if $isSextB then sextB
-      else if $isSextH then sextH
-      else if $isRev8 then rev8Res
-      else if $isOrcB then orcBRes
-      else brev8Res
-    let isGrpPermLo := $isSextB || $isSextH || $isRev8 || $isOrcB || $isBrev8
-    let grpPermHi   :=
-      if $isZip then zipRes
-      else if $isUnzip then unzipRes
-      else if $isPack then packRes
-      else if $isPackh then packhRes
-      else if $isClz || $isCtz then clzRes
-      else cpopRes
-    let grpFast     :=
-      if isGrpBitw then grpBitwise
-      else if isGrpPermLo then grpPermLo
-      else grpPermHi
-    let isGrpFast   :=
-      isGrpBitw || isGrpPermLo || $isZip || $isUnzip || $isPack || $isPackh ||
-      $isClz || $isCtz || $isCpop
-    let grpBitMask  :=
-      if $isBset then bsetRes
-      else if $isBclr then bclrRes
-      else if $isBinv then binvRes
-      else bextRes
-    let grpShift    := if isShiftOut then funR else grpBitMask
-    let sltPick     := if $isSlt then sltRes else sltuRes
-    let grpCmp      := if isMinMax then minMaxR else sltPick
-    let grpOther    := if isShPath then grpShift else grpFast
-    let aluOut      :=
-      if isAddCmpOut then grpCmp
-      else if isShPath || isGrpFast then grpOther
-      else addSub32
+    let zipRes    := $(qZip32 (quartz| av))
+    let unzipRes  := $(qUnzip32 (quartz| av))
+    let clzIn   := if isCtz then bitrevRes else av
+    let clzRes  := $(qClz32Fast (quartz| clzIn))
+    let cpopRes := $(qCpop32Wallace (quartz| av))
+    -- Unified 6-bit narrow result (`CLZ`, `CTZ`, `CPOP`, `SLT`, `SLTU`, `BEXT`)
+    let narrow6 :=
+      (if isClz || isCtz then clzRes[5:0] else 0#6) |||
+      (if isCpop then cpopRes[5:0] else 0#6) |||
+      (0#5 ++ ((isSlt && ltS) || (isSltu && ltU) || (isBext && funR[0])))
+    -- Disjoint one-hot OR-reduction across compact groups (`addSub32` & `minMaxR` late-arrival)
+    let selShift   := isSll || isSrl || isSra || isRol || isRor
+    let selMinMax  := isMin || isMinu || isMax || isMaxu
+    let selExtPack := isSextB || isSextH || isPack || isPackh
+    let selNarrow  := isClz || isCtz || isCpop || isSlt || isSltu || isBext
+    let selPerm    := isRev8 || isOrcB || isBrev8 || isZip || isUnzip
+    let selAddSub  := !(selLogic || selShift || selMinMax || selExtPack || selNarrow || selPerm)
+    let permRes :=
+      (if isRev8 then rev8Res else 0#32) |||
+      (if isOrcB then orcBRes else 0#32) |||
+      (if isBrev8 then brev8Res else 0#32) |||
+      (if isZip then zipRes else 0#32) |||
+      (if isUnzip then unzipRes else 0#32)
+    let aluLo32 :=
+      logicRes |||
+      (if selShift then funR else 0#32) |||
+      (if selExtPack then extPackRes else 0#32) |||
+      permRes |||
+      (0#26 ++ narrow6)
+    let aluOut :=
+      if selAddSub then addSub32
+      else if selMinMax then minMaxR
+      else aluLo32
     let flags3 := (ltU ++ ltS) ++ eqFlag
-    (aluOut, flags3))
+    ((aluOut, flags3), $sum36))
 
-/-- Shifter-free 4:1 byte-mux load extractor matching `Spec.extractLoadData` bit-for-bit. -/
+/-- Shared single-adder + single-funnel-shifter `RV32I + Zbb + Zba + Zbs + Zbkb + Zicond` ALU
+exposing `CoreHarvard`'s 36-bit `qHcAdder36Cin` to `M8Slim` (`mReq = 1` selects `(mA, mB, mCin)`;
+`negA = 1` computes `(0#4 ++ ~~~a) + 0#36 + 1 = 0 - a` for start-cycle `aAbs`). -/
+def qHarvardAluSharedBody {var fn}
+    (op : QExpr var fn (.bits 6)) (a b : QExpr var fn (.bits 32))
+    (negA mReq : QExpr var fn .bool) (mA mB : QExpr var fn (.bits 36))
+    (mCin : QExpr var fn .bool) :
+    QEExpr var fn (.pair (.pair (.bits 32) (.bits 3)) (.bits 36)) :=
+  (quartz|
+    let opv := $op
+    let av  := $a
+    let bv  := $b
+    let isSub  := opv == 8#6
+    let isSlt  := opv == 2#6
+    let isSltu := opv == 3#6
+    let isMin  := opv == 27#6
+    let isMinu := opv == 28#6
+    let isMax  := opv == 29#6
+    let isMaxu := opv == 30#6
+    let isSh1  := opv == 32#6
+    let isSh2  := opv == 33#6
+    let isSh3  := opv == 34#6
+    -- ONE shared 36-bit `qHcAdder36Cin` across ALU/compare/SH1-3ADD, start `aAbs`, and `M8Slim`
+    let sh1      := (!$negA) && isSh1
+    let sh2      := (!$negA) && isSh2
+    let sh3      := (!$negA) && isSh3
+    let isBaseA  := !($negA || isSh1 || isSh2 || isSh3)
+    let addLhs   :=
+      (if $negA then (~~~av) else 0#32) |||
+      (if sh1 then (av[30:0] ++ 0#1) else 0#32) |||
+      (if sh2 then (av[29:0] ++ 0#2) else 0#32) |||
+      (if sh3 then (av[28:0] ++ 0#3) else 0#32) |||
+      (if isBaseA then av else 0#32)
+    let doSub    := isSub || isSlt || isSltu || isMin || isMinu || isMax || isMaxu
+    let rhs33    :=
+      if $negA then 0#33
+      else if doSub then (1#1 ++ (~~~bv)) else (0#1 ++ bv)
+    let aluCin   := doSub || $negA
+    let hcA      := if $mReq then $mA else (0#4 ++ addLhs)
+    let hcB      := if $mReq then $mB else (0#3 ++ rhs33)
+    let hcCin    := if $mReq then $mCin else aluCin
+    let sum36    := $(qHcAdder36Cin (quartz| hcA) (quartz| hcB) (quartz| hcCin))
+    $(qHarvardAluTail (quartz| opv) (quartz| av) (quartz| bv) (quartz| sum36)))
+
+/-- Standalone 3-arg `qHarvardAluBody` wrapper (`negA = 0`, `mReq = 0`) preserving exact
+compatibility with `CoreHarvardAluProofs` and `CoreHarvardRefinement`. -/
+def qHarvardAluBody {var fn}
+    (op : QExpr var fn (.bits 6)) (a b : QExpr var fn (.bits 32)) :
+    QEExpr var fn (.pair (.bits 32) (.bits 3)) :=
+  (quartz|
+    let w := $(qHarvardAluSharedBody op a b (quartz| 0#1) (quartz| 0#1)
+                 (quartz| 0#36) (quartz| 0#36) (quartz| 0#1))
+    w.1)
+
+/-- Shifter-free 4:1 byte-mux load extractor with shared sign/zero extension matching
+`Spec.extractLoadData` bit-for-bit. -/
 def qExtractLoadDataFast {var fn}
     (rdata : QExpr var fn (.bits 32)) (off : QExpr var fn (.bits 2))
     (f3 : QExpr var fn (.bits 3)) : QEExpr var fn (.bits 32) :=
   (quartz|
-    let b0 := $rdata[7:0]
-    let b1 := $rdata[15:8]
-    let b2 := $rdata[23:16]
-    let b3 := $rdata[31:24]
+    let b0 := $rdata[7:0]; let b1 := $rdata[15:8]
+    let b2 := $rdata[23:16]; let b3 := $rdata[31:24]
     let selB :=
       if $off == 0#2 then b0
       else if $off == 1#2 then b1
@@ -419,54 +563,60 @@ def qExtractLoadDataFast {var fn}
       else if $off == 1#2 then b2
       else if $off == 2#2 then b3
       else 0#8
-    let selH := selHiB ++ selB
-    if $f3 == 0#3 then sext(32, selB)
-    else if $f3 == 1#3 then sext(32, selH)
-    else if $f3 == 4#3 then zext(32, selB)
-    else if $f3 == 5#3 then zext(32, selH)
-    else $rdata)
+    let isByte := ($f3 == 0#3) || ($f3 == 4#3)
+    let isHalf := ($f3 == 1#3) || ($f3 == 5#3)
+    let isWord := !(isByte || isHalf)
+    let sgn  := (!$f3[2]) && (if isByte then selB[7] else selHiB[7])
+    let ext8 := if sgn then 0xFF#8 else 0x00#8
+    let lo8  := if isWord then b0 else selB
+    let b1O  := if isWord then b1 else if isHalf then selHiB else ext8
+    let hi16 := if isWord then $rdata[31:16] else (ext8 ++ ext8)
+    (hi16 ++ b1O) ++ lo8)
 
-/-- Shifter-free 4:1 byte-mux store aligner matching `Spec.alignStoreData` bit-for-bit. -/
+/-- Direct byte-lane store aligner matching `Spec.alignStoreData` bit-for-bit. -/
 def qAlignStoreDataFast {var fn}
     (wval : QExpr var fn (.bits 32)) (off : QExpr var fn (.bits 2))
     (f3 : QExpr var fn (.bits 3)) : QEExpr var fn (.pair (.bits 32) (.bits 4)) :=
   (quartz|
-    let b0 := $wval[7:0]
-    let b1 := $wval[15:8]
-    let wdB :=
-      if $off == 0#2 then (0#24 ++ b0)
-      else if $off == 1#2 then ((0#16 ++ b0) ++ 0#8)
-      else if $off == 2#2 then ((0#8 ++ b0) ++ 0#16)
-      else (b0 ++ 0#24)
-    let wdH :=
-      if $off == 0#2 then (0#16 ++ (b1 ++ b0))
-      else if $off == 1#2 then (((0#8 ++ b1) ++ b0) ++ 0#8)
-      else if $off == 2#2 then ((b1 ++ b0) ++ 0#16)
-      else (b0 ++ 0#24)
-    let wsB :=
-      if $off == 0#2 then 1#4
-      else if $off == 1#2 then 2#4
-      else if $off == 2#2 then 4#4
-      else 8#4
-    let wsH :=
-      if $off == 0#2 then 3#4
-      else if $off == 1#2 then 6#4
-      else if $off == 2#2 then 12#4
-      else 8#4
-    if $f3 == 0#3 then (wdB, wsB)
-    else if $f3 == 1#3 then (wdH, wsH)
-    else ($wval, 0xF#4))
+    let b0 := $wval[7:0]; let b1 := $wval[15:8]
+    let isSb := $f3 == 0#3; let isSh := $f3 == 1#3; let isSub := isSb || isSh
+    let o0 := $off == 0#2; let o1 := $off == 1#2; let o2 := $off == 2#2; let o3 := $off == 3#2
+    let y0 := if (!isSub) || o0 then b0 else 0#8
+    let y1 := if isSub && o1 then b0 else if (!isSub) || (isSh && o0) then b1 else 0#8
+    let y2 :=
+      if isSub && o2 then b0
+      else if isSh && o1 then b1
+      else if !isSub then $wval[23:16] else 0#8
+    let y3 :=
+      if isSub && o3 then b0
+      else if isSh && o2 then b1
+      else if !isSub then $wval[31:24] else 0#8
+    let ws0 := (!isSub) || o0
+    let ws1 := (!isSub) || o1 || (isSh && o0)
+    let ws2 := (!isSub) || o2 || (isSh && o1)
+    let ws3 := (!isSub) || o3 || (isSh && o2)
+    (((y3 ++ y2) ++ y1) ++ y0, ((ws3 ++ ws2) ++ ws1) ++ ws0))
 
 /-! ## 3. Complete Single-Cycle Enabled `TV0Bio-Harvard` Core (`qTv0CoreHarvard`) -/
 
-def qTv0CoreHarvardBody {var fn}
-    (arg : var (.pair tv0CoreStateTy Tv0CoreHarvardIn.qtype))
-    (aluFn : fn (.pair (.bits 6) (.pair (.bits 32) (.bits 32)))
-      (.pair (.bits 32) (.bits 3))) :
-    QEExpr var fn (.pair tv0CoreStateTy Tv0CoreHarvardOut.qtype) :=
+/-- Shared parameterized core body driving both standalone `qTv0CoreHarvard` and Pass 2A
+shared-adder `qTv0CoreHarvardShared` with zero duplicated decode/datapath RTL. -/
+@[reducible] def qTv0CoreHarvardCore {var fn} {resTy : QType}
+    (st : var tv0CoreHarvardStateTy)
+    (inp : var Tv0CoreHarvardIn.qtype)
+    (aluK : QExpr var fn (.bits 6) → QExpr var fn (.bits 32) → QExpr var fn (.bits 32) →
+      QExpr var fn .bool →
+      (QExpr var fn (.bits 32) → QExpr var fn (.bits 3) → QExpr var fn (.bits 36) →
+        QEExpr var fn resTy) → QEExpr var fn resTy)
+    (mulWbK : QExpr var fn (.bits 36) → QExpr var fn (.bits 32))
+    (retK : QExpr var fn tv0CoreHarvardStateTy → QExpr var fn Tv0CoreHarvardOut.qtype →
+      QExpr var fn (.bits 36) → QExpr var fn .bool →
+      QExpr var fn (.bits 32) → QExpr var fn (.bits 32) →
+      QExpr var fn (.bits 32) → QExpr var fn (.bits 32) →
+      QExpr var fn (.bits 32) → QEExpr var fn resTy)
+    (negBOnMul : Bool := false) :
+    QEExpr var fn resTy :=
   (quartz|
-    let st := arg.1
-    let inp := arg.2
     let pc := st.pcHi ++ 0#1
     let instr := inp.instr
     let opc := instr[6:0]
@@ -482,14 +632,14 @@ def qTv0CoreHarvardBody {var fn}
     let immB := sext(32, instr[31] ++ instr[7] ++ instr[30:25] ++ instr[11:8] ++ 0#1)
     let immU := instr[31:12] ++ 0#12
     let immJ := sext(32, instr[31] ++ instr[19:12] ++ instr[20] ++ instr[30:21] ++ 0#1)
-    -- Register reads (GPR x0..x15 + BIO-Light x20..x25)
-    let v1 := $(qReadRegBio (quartz| st.regs) (quartz| st.bioOut) (quartz| st.bioDir)
+    -- One-hot GPR x0..x15 + Pass-5C 24b BIO-PIO/EXTI x20..x25 reads (0 extra gprVal depth!)
+    let v1 := $(qReadRegBioOneHot24 (quartz| st.regs) (quartz| st.bioOut) (quartz| st.bioDir)
                   (quartz| st.bioMask) (quartz| inp.bioIn) (quartz| inp.cycleCnt) (quartz| rs1))
-    let v2 := $(qReadRegBio (quartz| st.regs) (quartz| st.bioOut) (quartz| st.bioDir)
+    let v2 := $(qReadRegBioOneHot24 (quartz| st.regs) (quartz| st.bioOut) (quartz| st.bioDir)
                   (quartz| st.bioMask) (quartz| inp.bioIn) (quartz| inp.cycleCnt) (quartz| rs2))
-    let rdOk  := $(qIsLegalReg (quartz| rd))
-    let rs1Ok := $(qIsLegalReg (quartz| rs1))
-    let rs2Ok := $(qIsLegalReg (quartz| rs2))
+    let rdOk  := $(qIsLegalRegFast (quartz| rd))
+    let rs1Ok := $(qIsLegalRegFast (quartz| rs1))
+    let rs2Ok := $(qIsLegalRegFast (quartz| rs2))
     -- Base opcode classification
     let isLui    := opc == 55#7
     let isAuipc  := opc == 23#7
@@ -506,94 +656,80 @@ def qTv0CoreHarvardBody {var fn}
     let isEbrkOp := isSystem && (instr == 0x00100073#32)
     let isWfiOp  := isSystem && (instr == 0x10500073#32)
     let isCsrOp  := isSystem && (f3 != 0#3) && (f3 != 4#3)
-    -- Complete Zbb (18) + Zba (3) + Zbs (8) + Zbkb (5) + Zbkc (2) + Zicond (2) + RV32M (8) decode
-    let isZbbClz   := (f3 == 1#3) && (imm12 == 0x600#12)
-    let isZbbCtz   := (f3 == 1#3) && (imm12 == 0x601#12)
-    let isZbbCpop  := (f3 == 1#3) && (imm12 == 0x602#12)
-    let isZbbSextB := (f3 == 1#3) && (imm12 == 0x604#12)
-    let isZbbSextH := (f3 == 1#3) && (imm12 == 0x605#12)
-    let isZbkbZip  := (f3 == 1#3) && (imm12 == 0x08F#12)
-    let isZbsBseti := (f3 == 1#3) && (f7 == 0x14#7)
-    let isZbsBclri := (f3 == 1#3) && (f7 == 0x24#7)
-    let isZbsBinvi := (f3 == 1#3) && (f7 == 0x34#7)
-    let isZbbRori  := (f3 == 5#3) && (f7 == 0x30#7)
-    let isZbsBexti := (f3 == 5#3) && (f7 == 0x24#7)
-    let isZbbOrcB  := (f3 == 5#3) && (imm12 == 0x287#12)
-    let isZbbRev8  := (f3 == 5#3) && (imm12 == 0x698#12)
-    let isZbkbBrev := (f3 == 5#3) && (imm12 == 0x687#12)
-    let isZbkbUnzp := (f3 == 5#3) && (imm12 == 0x08F#12)
+    -- Shared `f7`/`f3` pre-decode + flat O(log N) disjoint-OR encoding (zero 20-deep chain!)
+    let f7_04 := f7 == 0x04#7; let f7_05 := f7 == 0x05#7; let f7_07 := f7 == 0x07#7
+    let f7_10 := f7 == 0x10#7; let f7_14 := f7 == 0x14#7; let f7_20 := f7 == 0x20#7
+    let f7_24 := f7 == 0x24#7; let f7_30 := f7 == 0x30#7; let f7_34 := f7 == 0x34#7
+    let f3_1 := f3 == 1#3; let f3_2 := f3 == 2#3; let f3_4 := f3 == 4#3
+    let f3_5 := f3 == 5#3; let f3_6 := f3 == 6#3; let f3_7 := f3 == 7#3
+    let isZbbClz   := f3_1 && f7_30 && (rs2 == 0#5)
+    let isZbbCtz   := f3_1 && f7_30 && (rs2 == 1#5)
+    let isZbbCpop  := f3_1 && f7_30 && (rs2 == 2#5)
+    let isZbbSextB := f3_1 && f7_30 && (rs2 == 4#5)
+    let isZbbSextH := f3_1 && f7_30 && (rs2 == 5#5)
+    let isZbkbZip  := f3_1 && f7_04 && (rs2 == 15#5)
+    let isZbsBseti := f3_1 && f7_14
+    let isZbsBclri := f3_1 && f7_24
+    let isZbsBinvi := f3_1 && f7_34
+    let isZbbRori  := f3_5 && f7_30
+    let isZbsBexti := f3_5 && f7_24
+    let isZbbOrcB  := f3_5 && f7_14 && (rs2 == 7#5)
+    let isZbbRev8  := f3_5 && f7_34 && (rs2 == 24#5)
+    let isZbkbBrev := f3_5 && f7_34 && (rs2 == 7#5)
+    let isZbkbUnzp := f3_5 && f7_04 && (rs2 == 15#5)
     let isZbbImm   := isZbbClz || isZbbCtz || isZbbCpop || isZbbSextB || isZbbSextH ||
                       isZbkbZip || isZbsBseti || isZbsBclri || isZbsBinvi ||
                       isZbbRori || isZbsBexti || isZbbOrcB || isZbbRev8 || isZbkbBrev || isZbkbUnzp
-    let isZbbAndn  := (f7 == 0x20#7) && (f3 == 7#3)
-    let isZbbOrn   := (f7 == 0x20#7) && (f3 == 6#3)
-    let isZbbXnor  := (f7 == 0x20#7) && (f3 == 4#3)
-    let isZbbMin   := (f7 == 0x05#7) && (f3 == 4#3)
-    let isZbbMinu  := (f7 == 0x05#7) && (f3 == 5#3)
-    let isZbbMax   := (f7 == 0x05#7) && (f3 == 6#3)
-    let isZbbMaxu  := (f7 == 0x05#7) && (f3 == 7#3)
-    let isZbbRol   := (f7 == 0x30#7) && (f3 == 1#3)
-    let isZbbRor   := (f7 == 0x30#7) && (f3 == 5#3)
-    let isZbkbPack := (f7 == 0x04#7) && (f3 == 4#3)
-    let isZbkbPkh  := (f7 == 0x04#7) && (f3 == 7#3)
-    let isZbaSh1   := (f7 == 0x10#7) && (f3 == 2#3)
-    let isZbaSh2   := (f7 == 0x10#7) && (f3 == 4#3)
-    let isZbaSh3   := (f7 == 0x10#7) && (f3 == 6#3)
-    let isZbsBset  := (f7 == 0x14#7) && (f3 == 1#3)
-    let isZbsBclr  := (f7 == 0x24#7) && (f3 == 1#3)
-    let isZbsBext  := (f7 == 0x24#7) && (f3 == 5#3)
-    let isZbsBinv  := (f7 == 0x34#7) && (f3 == 1#3)
-    let isZicEqz   := (f7 == 0x07#7) && (f3 == 5#3)
-    let isZicNez   := (f7 == 0x07#7) && (f3 == 7#3)
+    let isZbbAndn  := f7_20 && f3_7
+    let isZbbOrn   := f7_20 && f3_6
+    let isZbbXnor  := f7_20 && f3_4
+    let isZbbMin   := f7_05 && f3_4
+    let isZbbMinu  := f7_05 && f3_5
+    let isZbbMax   := f7_05 && f3_6
+    let isZbbMaxu  := f7_05 && f3_7
+    let isZbbRol   := f7_30 && f3_1
+    let isZbbRor   := f7_30 && f3_5
+    let isZbkbPack := f7_04 && f3_4
+    let isZbkbPkh  := f7_04 && f3_7
+    let isZbaSh1   := f7_10 && f3_2
+    let isZbaSh2   := f7_10 && f3_4
+    let isZbaSh3   := f7_10 && f3_6
+    let isZbsBset  := f7_14 && f3_1
+    let isZbsBclr  := f7_24 && f3_1
+    let isZbsBext  := f7_24 && f3_5
+    let isZbsBinv  := f7_34 && f3_1
+    let isZicEqz   := f7_07 && f3_5
+    let isZicNez   := f7_07 && f3_7
     let isZbbReg   := isZbbAndn || isZbbOrn || isZbbXnor || isZbbMin || isZbbMinu ||
                       isZbbMax || isZbbMaxu || isZbbRol || isZbbRor || isZbkbPack || isZbkbPkh ||
                       isZbaSh1 || isZbaSh2 || isZbaSh3 || isZbsBset || isZbsBclr ||
                       isZbsBext || isZbsBinv || isZicEqz || isZicNez
     let isMulDivOp := (f7 == 1#7)
-    let isClmulOp  := (f7 == 0x05#7) && ((f3 == 1#3) || (f3 == 3#3))
-    -- 6-bit ALU opcode (force SUB=8 on BRANCH so shared subtractor yields exact flags!)
+    -- `Zbkc` (`CLMUL` f3=1, `CLMULH` f3=3); `Zbc` `CLMULR` (f3=2) intentionally excluded (halts).
+    let isClmulOp  := f7_05 && (f3_1 || (f3 == 3#3))
     let aluBit3 :=
-      if isOp then f7[5]
-      else if isOpImm && (f3 == 5#3) then f7[5]
-      else 0#1
+      if isOp then f7[5] else if isOpImm && f3_5 then f7[5] else 0#1
     let baseAlu6 := (0#2 ++ aluBit3) ++ f3
     let zbbImmOp6 :=
-      if isZbbClz then 21#6
-      else if isZbbCtz then 22#6
-      else if isZbbCpop then 26#6
-      else if isZbbSextB then 23#6
-      else if isZbbSextH then 24#6
-      else if isZbkbZip then 40#6
-      else if isZbsBseti then 35#6
-      else if isZbsBclri then 36#6
-      else if isZbsBinvi then 37#6
-      else if isZbbOrcB then 31#6
-      else if isZbbRev8 then 25#6
-      else if isZbkbBrev then 39#6
-      else if isZbkbUnzp then 41#6
-      else if isZbsBexti then 38#6
-      else 20#6
+      (if isZbbClz then 21#6 else 0#6) ||| (if isZbbCtz then 22#6 else 0#6) |||
+      (if isZbbCpop then 26#6 else 0#6) ||| (if isZbbSextB then 23#6 else 0#6) |||
+      (if isZbbSextH then 24#6 else 0#6) ||| (if isZbkbZip then 40#6 else 0#6) |||
+      (if isZbsBseti then 35#6 else 0#6) ||| (if isZbsBclri then 36#6 else 0#6) |||
+      (if isZbsBinvi then 37#6 else 0#6) ||| (if isZbbOrcB then 31#6 else 0#6) |||
+      (if isZbbRev8 then 25#6 else 0#6) ||| (if isZbkbBrev then 39#6 else 0#6) |||
+      (if isZbkbUnzp then 41#6 else 0#6) ||| (if isZbsBexti then 38#6 else 0#6) |||
+      (if isZbbRori then 20#6 else 0#6)
     let zbbRegOp6 :=
-      if isZbbAndn then 16#6
-      else if isZbbOrn then 17#6
-      else if isZbbXnor then 18#6
-      else if isZbbMin then 27#6
-      else if isZbbMinu then 28#6
-      else if isZbbMax then 29#6
-      else if isZbbMaxu then 30#6
-      else if isZbbRol then 19#6
-      else if isZbbRor then 20#6
-      else if isZbaSh1 then 32#6
-      else if isZbaSh2 then 33#6
-      else if isZbaSh3 then 34#6
-      else if isZbsBset then 35#6
-      else if isZbsBclr then 36#6
-      else if isZbsBext then 38#6
-      else if isZbsBinv then 37#6
-      else if isZicEqz then 44#6
-      else if isZicNez then 45#6
-      else if isZbkbPkh then 43#6
-      else 42#6
+      (if isZbbAndn then 16#6 else 0#6) ||| (if isZbbOrn then 17#6 else 0#6) |||
+      (if isZbbXnor then 18#6 else 0#6) ||| (if isZbbMin then 27#6 else 0#6) |||
+      (if isZbbMinu then 28#6 else 0#6) ||| (if isZbbMax then 29#6 else 0#6) |||
+      (if isZbbMaxu then 30#6 else 0#6) ||| (if isZbbRol then 19#6 else 0#6) |||
+      (if isZbbRor then 20#6 else 0#6) ||| (if isZbaSh1 then 32#6 else 0#6) |||
+      (if isZbaSh2 then 33#6 else 0#6) ||| (if isZbaSh3 then 34#6 else 0#6) |||
+      (if isZbsBset then 35#6 else 0#6) ||| (if isZbsBclr then 36#6 else 0#6) |||
+      (if isZbsBext then 38#6 else 0#6) ||| (if isZbsBinv then 37#6 else 0#6) |||
+      (if isZicEqz then 44#6 else 0#6) ||| (if isZicNez then 45#6 else 0#6) |||
+      (if isZbkbPkh then 43#6 else 0#6) ||| (if isZbkbPack then 42#6 else 0#6)
     let aluOp6 :=
       if isBranch then 8#6
       else if isOpImm && isZbbImm then zbbImmOp6
@@ -602,42 +738,51 @@ def qTv0CoreHarvardBody {var fn}
     let aluOpB :=
       if isOpImm then immI
       else v2
-    let aluPair := aluFn(aluOp6, v1, aluOpB)
-    let aluRes  := aluPair.1
-    let flags3  := aluPair.2
-    let eqFlag  := flags3[0]
-    let ltS     := flags3[1]
-    let ltU     := flags3[2]
+    let isMulNegA := isOp && (isMulDivOp || isClmulOp)
+    $(aluK (quartz| aluOp6) (quartz| v1) (quartz| aluOpB) (quartz| isMulNegA)
+        fun aluRes flags3 mulAddSum => (quartz|
+    let eqFlag  := $flags3[0]
+    let ltS     := $flags3[1]
+    let ltU     := $flags3[2]
     let brRaw   := if f3[2] then (if f3[1] then ltU else ltS) else eqFlag
     let brCond  := brRaw ^^^ f3[0]
-    -- Dedicated single 32-bit address adder (bypasses 45-op ALU mux for fast `u_sram/A_ADDR`)
-    let pcInc     := if inp.isComp then 2#32 else 4#32
-    let pcNextSeq := pc + pcInc
+    -- Dedicated 32-bit Brent-Kung prefix address adder (shared with `M8Slim` `bAbs = 0 - v2`!)
+    let pcNextSeq := (st.pcHi + (if inp.isComp then 1#31 else 2#31)) ++ 0#1
     let addrUsePc := isAuipc || isJal || isBranch
-    let addrBase  := if addrUsePc then pc else v1
+    let addrBase  :=
+      $(match negBOnMul with
+        | true  => (quartz| if isMulNegA then (~~~v2) else if addrUsePc then pc else v1)
+        | false => (quartz| if addrUsePc then pc else v1))
     let addrOff   :=
-      if isAuipc then immU
-      else if isJal then immJ
-      else if isBranch then immB
-      else if isStore then immS
-      else immI
-    let effAddr   := addrBase + addrOff
+      $(match negBOnMul with
+        | true => (quartz|
+            if isMulNegA then 1#32
+            else if isAuipc then immU
+            else if isJal then immJ
+            else if isBranch then immB
+            else if isStore then immS
+            else immI)
+        | false => (quartz|
+            if isAuipc then immU
+            else if isJal then immJ
+            else if isBranch then immB
+            else if isStore then immS
+            else immI))
+    let effAddr   := $(qHcAdder32 (quartz| addrBase) (quartz| addrOff))
     let jalrTgt := effAddr &&& 0xFFFFFFFE#32
     let memOff  := effAddr[1:0]
     let memAlOk :=
-      if (f3 == 0#3) || (f3 == 4#3) then true
-      else if (f3 == 1#3) || (f3 == 5#3) then (memOff[0] == 0#1)
-      else if f3 == 2#3 then (memOff == 0#2)
+      if (f3 == 0#3) || f3_4 then true
+      else if f3_1 || f3_5 then (memOff[0] == 0#1)
+      else if f3_2 then (memOff == 0#2)
       else false
     -- Per-opcode legality checks
-    let validLoadF3   := (f3 == 0#3) || (f3 == 1#3) || (f3 == 2#3) || (f3 == 4#3) || (f3 == 5#3)
-    let validStoreF3  := (f3 == 0#3) || (f3 == 1#3) || (f3 == 2#3)
-    let validBranchF3 := (f3 == 0#3) || (f3 == 1#3) || (f3 == 4#3) || (f3 == 5#3) ||
-                         (f3 == 6#3) || (f3 == 7#3)
-    let isImmShift := (f3 == 1#3) || (f3 == 5#3)
-    let immShiftOk := ((f3 == 1#3) && (f7 == 0#7)) ||
-                      ((f3 == 5#3) && ((f7 == 0#7) || (f7 == 32#7)))
-    let opF7Ok     := (f7 == 0#7) || ((f7 == 32#7) && ((f3 == 0#3) || (f3 == 5#3)))
+    let validLoadF3   := (f3 == 0#3) || f3_1 || f3_2 || f3_4 || f3_5
+    let validStoreF3  := (f3 == 0#3) || f3_1 || f3_2
+    let validBranchF3 := (f3 == 0#3) || f3_1 || f3_4 || f3_5 || f3_6 || f3_7
+    let isImmShift := f3_1 || f3_5
+    let immShiftOk := (f3_1 && (f7 == 0#7)) || (f3_5 && ((f7 == 0#7) || f7_20))
+    let opF7Ok     := (f7 == 0#7) || (f7_20 && ((f3 == 0#3) || f3_5))
     let okLui    := isLui && rdOk
     let okAuipc  := isAuipc && rdOk
     let okJal    := isJal && rdOk && (effAddr[0] == 0#1)
@@ -652,7 +797,7 @@ def qTv0CoreHarvardBody {var fn}
     let okBaseOp := isOp && opF7Ok && rdOk && rs1Ok && rs2Ok
     let okOp     := okBaseOp || okZbbReg || okMulDiv
     let okFence  := isFence && (f3 == 0#3)
-    let okFenceI := isFence && (f3 == 1#3)
+    let okFenceI := isFence && f3_1
     let okMret   := isMretOp && (inp.mepc[0] == 0#1)
     let okEbrkTr := isEbrkOp && inp.dbgEn && (inp.trapTarget[0] == 0#1)
     let okWfi    := isWfiOp
@@ -673,17 +818,18 @@ def qTv0CoreHarvardBody {var fn}
     let stPair := $(qAlignStoreDataFast (quartz| v2) (quartz| memOff) (quartz| f3))
     let stWd := stPair.1
     let stWs := stPair.2
-    -- Writeback value & next PC
+    -- Late-arrival writeback mux (`aluRes` enters at top 2:1 mux: 1 gate instead of 6!)
     let doWb := (!inp.irqTake) && instrOk &&
                 (okLui || okAuipc || okJal || okJalr || okLoad || okOpImm || okOp || okCsr)
-    let wbVal :=
-      if okLui then immU
-      else if okAuipc then effAddr
-      else if okJal || okJalr then pcNextSeq
-      else if okLoad then ldVal
-      else if okMulDiv then inp.mulDivResult
-      else if okCsr then inp.csrRdata
-      else aluRes
+    let isNonAluWb := okLui || okAuipc || okJal || okJalr || okLoad || okMulDiv || okCsr
+    let wbNonAlu :=
+      (if okLui then immU else 0#32) |||
+      (if okAuipc then effAddr else 0#32) |||
+      (if okJal || okJalr then pcNextSeq else 0#32) |||
+      (if okLoad then ldVal else 0#32) |||
+      (if okMulDiv then $(mulWbK mulAddSum) else 0#32) |||
+      (if okCsr then inp.csrRdata else 0#32)
+    let wbVal := if isNonAluWb then wbNonAlu else $aluRes
     let nextPcFull :=
       if inp.irqTake then (inp.trapTarget &&& 0xFFFFFFFE#32)
       else if okMret then inp.mepc
@@ -697,27 +843,30 @@ def qTv0CoreHarvardBody {var fn}
     let rdIdx4  := rd[3:0] - 1#4
     let regsUpd := if wrGpr then st.regs[rdIdx4 := wbVal] else st.regs
     let wb8 := wbVal[7:0]
+    let bioOutLo8 := st.bioOut[7:0]
+    let bioOutHi3 := st.bioOut[10:8]
+    -- BIO-Light x21..x23: bits [7:0] masked by 8b `bioMask`; bits [10:8] (`BIO-9..11`) unmasked!
     let bioOutUpd :=
       if doWb && (rd == 21#5) then
-        (st.bioOut &&& (~~~st.bioMask)) ||| (wb8 &&& st.bioMask)
+        wbVal[10:8] ++ ((bioOutLo8 &&& (~~~st.bioMask)) ||| (wb8 &&& st.bioMask))
       else if doWb && (rd == 22#5) then
-        st.bioOut ||| (wb8 &&& st.bioMask)
+        (bioOutHi3 ||| wbVal[10:8]) ++ (bioOutLo8 ||| (wb8 &&& st.bioMask))
       else if doWb && (rd == 23#5) then
-        st.bioOut &&& (wb8 ||| (~~~st.bioMask))
+        (bioOutHi3 &&& wbVal[10:8]) ++ (bioOutLo8 &&& (wb8 ||| (~~~st.bioMask)))
       else st.bioOut
     let bioDirUpd  := if doWb && (rd == 24#5) then wb8 else st.bioDir
     let bioMaskUpd := if doWb && (rd == 25#5) then wb8 else st.bioMask
     let qwReqUpd   := doWb && (rd == 20#5)
     let qwMskUpd   := if doWb && (rd == 20#5) then wbVal[3:0] else st.qwaitMsk
-    let stExec : tv0CoreStateTy :=
+    let stExec : tv0CoreHarvardStateTy :=
       if doHalt then
         { st with halted := true, qwaitReq := false }
       else
         { regs := regsUpd, pcHi := nextPcFull[31:1], halted := false
         , bioOut := bioOutUpd, bioDir := bioDirUpd, bioMask := bioMaskUpd
         , qwaitReq := qwReqUpd, qwaitMsk := qwMskUpd }
-    let stNext : tv0CoreStateTy :=
-      if !inp.rstN then const(coreStateReset)
+    let stNext : tv0CoreHarvardStateTy :=
+      if !inp.rstN then const(coreHarvardStateReset)
       else if (!inp.en) || st.halted then st
       else stExec
     let active      := inp.rstN && (!st.halted) && (!inp.irqTake) && inp.instrValid
@@ -759,21 +908,105 @@ def qTv0CoreHarvardBody {var fn}
       , csrAddr       := if active && okCsr then imm12 else 0#12
       , csrWdata      := if outCsrWe then csrWval else 0#32
       , nextPcFull    := outNextPc }
-    (stNext, out))
+    $(retK (quartz| stNext) (quartz| out) mulAddSum (quartz| isBranch && brCond)
+        (quartz| effAddr) (quartz| v2) (quartz| v1) (quartz| stWd) (quartz| csrWval)))))
+
+def qTv0CoreHarvardBody {var fn}
+    (arg : var (.pair tv0CoreHarvardStateTy Tv0CoreHarvardIn.qtype))
+    (aluFn : fn (.pair (.bits 6) (.pair (.bits 32) (.bits 32)))
+      (.pair (.bits 32) (.bits 3))) :
+    QEExpr var fn (.pair tv0CoreHarvardStateTy Tv0CoreHarvardOut.qtype) :=
+  (quartz|
+    let st := arg.1
+    let inp := arg.2
+    $(qTv0CoreHarvardCore st inp
+      (fun op a b _ k => (quartz|
+        let aluPair := $aluFn($op, $a, $b)
+        $(k (quartz| aluPair.1) (quartz| aluPair.2) (quartz| 0#36))))
+      (fun _ => (quartz| inp.mulDivResult))
+      (fun stN out _ _ _ _ _ _ _ => .ret (quartz| ($stN, $out)))
+      false))
+
+/-- Shared-adder `CoreHarvard` body wiring `CoreMulAddIn` onto `CoreHarvard`'s `qHcAdder36Cin`
+(including Pass-5 done-cycle `mulWb` sign restoration when `ma.mulAddReq = 1`), sharing `effAddr`
+for start-cycle `M8Slim` `bAbs = 0 - v2`, and exporting raw wires `(effAddr, v2, v1, stWd, csrWval)`
+so `SocHarvard` dead-strips `172` redundant output-gating `AND` gates in flattened synthesis. -/
+def qTv0CoreHarvardSharedBody {var fn}
+    (arg : var (.pair tv0CoreHarvardStateTy (.pair Tv0CoreHarvardIn.qtype CoreMulAddIn.qtype)))
+    (aluFn : fn (.pair (.pair (.bits 6) (.pair (.bits 32) (.bits 32)))
+                       (.pair .bool (.pair .bool (.pair (.bits 36) (.pair (.bits 36) .bool)))))
+      (.pair (.pair (.bits 32) (.bits 3)) (.bits 36))) :
+    QEExpr var fn
+      (.pair tv0CoreHarvardStateTy
+        (.pair Tv0CoreHarvardOut.qtype
+          (.pair (.bits 36) (.pair .bool
+            (.pair (.bits 32) (.pair (.bits 32)
+              (.pair (.bits 32) (.pair (.bits 32) (.bits 32))))))))) :=
+  (quartz|
+    let st := arg.1
+    let inp := arg.2.1
+    let ma := arg.2.2
+    $(qTv0CoreHarvardCore st inp
+      (fun op a b negA k => (quartz|
+        let aluWrap := $aluFn((($op, ($a, $b)),
+          ($negA, (ma.mulAddReq, (ma.mulAddA, (ma.mulAddB, ma.mulAddCin))))))
+        $(k (quartz| aluWrap.1.1) (quartz| aluWrap.1.2) (quartz| aluWrap.2))))
+      (fun sum36 => (quartz| if ma.mulAddReq then $sum36[31:0] else inp.mulDivResult))
+      (fun stN out sum36 brTaken effAddr v2 v1 stWd csrWval =>
+        .ret (quartz| ($stN, ($out, ($sum36, ($brTaken,
+          ($effAddr, ($v2, ($v1, ($stWd, $csrWval))))))))))
+      true))
+
+/-- Named `letFn` body for standalone `tv0_harvard_alu` (enables O(1) proof instantiation). -/
+def qHarvardAluFnBody {var fn}
+    (ai : var (.pair (.bits 6) (.pair (.bits 32) (.bits 32)))) :
+    QEExpr var fn (.pair (.bits 32) (.bits 3)) :=
+  qHarvardAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2)
+
+/-- Named `letFn` body for shared-adder `tv0_harvard_alu_shared` (enables O(1) proof
+instantiation). -/
+def qHarvardAluSharedFnBody {var fn}
+    (ai : var (.pair (.pair (.bits 6) (.pair (.bits 32) (.bits 32)))
+                     (.pair .bool (.pair .bool (.pair (.bits 36) (.pair (.bits 36) .bool)))))) :
+    QEExpr var fn (.pair (.pair (.bits 32) (.bits 3)) (.bits 36)) :=
+  qHarvardAluSharedBody
+    (quartz| ai.1.1) (quartz| ai.1.2.1) (quartz| ai.1.2.2)
+    (quartz| ai.2.1) (quartz| ai.2.2.1) (quartz| ai.2.2.2.1)
+    (quartz| ai.2.2.2.2.1) (quartz| ai.2.2.2.2.2)
 
 /-- Closed modular `QFns` for `qTv0CoreHarvard` (with single shared `tv0_harvard_alu`). -/
 def qTv0CoreHarvard {var fn} :
-    QFns var fn (.pair tv0CoreStateTy Tv0CoreHarvardIn.qtype)
-      (.pair tv0CoreStateTy Tv0CoreHarvardOut.qtype) :=
-  .letFn "tv0_harvard_alu" "ai" (fun ai =>
-    qHarvardAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2)) fun aluFn =>
+    QFns var fn (.pair tv0CoreHarvardStateTy Tv0CoreHarvardIn.qtype)
+      (.pair tv0CoreHarvardStateTy Tv0CoreHarvardOut.qtype) :=
+  .letFn "tv0_harvard_alu" "ai" qHarvardAluFnBody fun aluFn =>
   .retFn "tv0_harvard_core_step" "arg" fun arg =>
     qTv0CoreHarvardBody arg aluFn
 
-set_option maxRecDepth 2048 in
+/-- Closed modular `QFns` for Pass 2A/5/5BC `qTv0CoreHarvardShared` sharing `qHcAdder36Cin` &
+`qHcAdder32` with `M8Slim` and exporting `(mulAddSum, (brTaken, (negB, rawV2)))`. -/
+def qTv0CoreHarvardShared {var fn} :
+    QFns var fn (.pair tv0CoreHarvardStateTy (.pair Tv0CoreHarvardIn.qtype CoreMulAddIn.qtype))
+      (.pair tv0CoreHarvardStateTy
+        (.pair Tv0CoreHarvardOut.qtype
+          (.pair (.bits 36) (.pair .bool
+            (.pair (.bits 32) (.pair (.bits 32)
+              (.pair (.bits 32) (.pair (.bits 32) (.bits 32))))))))) :=
+  .letFn "tv0_harvard_alu_shared" "ai" qHarvardAluSharedFnBody fun aluFn =>
+  .retFn "tv0_harvard_core_shared_step" "arg" fun arg =>
+    qTv0CoreHarvardSharedBody arg aluFn
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 800000 in -- preflight: allow-maxhb: PHOAS roundtrip Wf on full core
 theorem qTv0CoreHarvard_wf :
     QFns.Wf (fun var fn => qTv0CoreHarvard (var := var) (fn := fn)) :=
   QFns.wf_of_roundtrip (fun var fn => qTv0CoreHarvard (var := var) (fn := fn)) (fun _ _ => rfl)
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 800000 in -- preflight: allow-maxhb: PHOAS roundtrip Wf on shared core
+theorem qTv0CoreHarvardShared_wf :
+    QFns.Wf (fun var fn => qTv0CoreHarvardShared (var := var) (fn := fn)) :=
+  QFns.wf_of_roundtrip (fun var fn => qTv0CoreHarvardShared (var := var) (fn := fn))
+    (fun _ _ => rfl)
 
 /-! ## 4. Exact Combinational Proofs for `qCpop32Body` & Shared-Subtractor Flags (`<= std3`) -/
 
@@ -898,8 +1131,13 @@ theorem bv33_sub_flags (a b : BitVec 32) :
       rw [hult]; rfl
     · simp
 
+#assert_std3 coreHarvardStateToArch_wf
+#assert_std3 coreHarvardStateReset_toArch
 #assert_std3 coreHarvard_sizes
+#assert_std3 readRegBio24_eq_spec_of_gpr
+#assert_std3 readRegBio24_eq_spec_of_zeroHi
 #assert_std3 qTv0CoreHarvard_wf
+#assert_std3 qTv0CoreHarvardShared_wf
 #assert_std3 bv33_sub_flags
 
 end

@@ -5,10 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsBinPushHelpers
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_binary_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
@@ -25,7 +24,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC

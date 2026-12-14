@@ -37,7 +37,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Transitive
 public import LeanQbe.T.Examples.Kissat.Spec.Substitute
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Forward
 public import LeanQbe.T.Examples.Kissat.Spec.Gates

@@ -556,8 +556,10 @@ structure MemStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     (m.ctrl.memEn = 1#1 → ms.ctrl.wb.memLrsc = 0#1) ∧
     ms.ctrl.wb.memWr = m.ctrl.memWr ∧ ms.ctrl.wb.rfWe = m.ctrl.rfWe ∧
     ms.ctrl.bypMem = m.ctrl.bypMem ∧ ms.ctrl.isCsr = 0#1 ∧ ms.ctrl.isDiv = m.ctrl.isDiv ∧
-    ms.ctrl.shiftCtrl = m.ctrl.shiftCtrl.toQ ∧ ms.rs1 = m.rs1Val ∧ ms.rfData = aluOut ∧
-    ms.storeData = Lsu.lsuStoreAlignMod.eval (m.inst.extractLsb' 12 2, m.rs2Val, ()) ∧
+    ms.ctrl.shiftCtrl = m.ctrl.shiftCtrl.toQ ∧
+    ((DecodeSpecs.rv32DecodeEval m.inst).2.1 = 1#1 → ms.rs1 = m.rs1Val) ∧ ms.rfData = aluOut ∧
+    ((DecodeSpecs.rv32DecodeEval m.inst).2.2.1 = 1#1 →
+      ms.storeData = Lsu.lsuStoreAlignMod.eval (m.inst.extractLsb' 12 2, m.rs2Val, ())) ∧
     ms.shiftRight = sh1 ∧ ms.branchDo = brOut.branchDo ∧ ms.branchCalcHi31 = brOut.targetPcHi ∧
     (ms.branchDo = 1#1 →
       BitVec.cast (by decide : 31 + 1 = 32) (ms.branchCalcHi31 ++ 0#1) = m.nextPc)
@@ -579,11 +581,13 @@ structure ExStageSpec (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
   pcAligned    : e.pc.extractLsb' 0 2 = 0#2
   stageMatch   :
     let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex
+    let dec := DecodeSpecs.rv32DecodeEval e.inst
     ex.pc = e.pc ∧ ex.inst = e.inst ∧ ex.isRvc = 0#1 ∧
     ex.ctrl = StageRegs.ExCtrlRec.ofQ (Core.mkDecExCtrl (var := QType.interp)
-      (fn := QType.interpFn) (.const (DecodeSpecs.rv32DecodeEval e.inst).2.2.2.1)
+      (fn := QType.interpFn) (.const dec.2.2.2.1)
       (.const 0#1)).interp ∧
-    ex.rs1 = e.rs1Val ∧ ex.rs2 = e.rs2Val
+    (dec.2.1 = 1#1 → ex.rs1 = e.rs1Val) ∧
+    (dec.2.2.1 = 1#1 → ex.rs2 = e.rs2Val)
   nonSpecMatch :
     isSpeculative = false →
     e.nextPc.extractLsb' 0 2 = 0#2 ∧

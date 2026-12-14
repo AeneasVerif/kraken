@@ -4,12 +4,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.Base
-public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.RefTheorems
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -18,7 +19,7 @@ import LeanQbe.T.Logic.MemLemmas
 
 set_option autoImplicit false
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.ProofUtil

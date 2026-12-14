@@ -155,7 +155,7 @@ public theorem rangeSum_update {p : Nat} {g0 g : Nat} (hle : g0 ≤ g) (hlt : g 
 
 private theorem uint8_roundtrip_i8 (b : UInt8) :
     Int.toBytes i8.bytes ((toBits i8 b.toBitVec).setWidth (8 * i8.bytes)).toInt = [b] := by
-  revert b; decide
+  cases b with | ofBitVec b => revert b; decide
 
 public theorem bytesOf_i8_length (xs : List (BitVec 8)) :
     (bytesOf (t := i8) xs).length = xs.length := by

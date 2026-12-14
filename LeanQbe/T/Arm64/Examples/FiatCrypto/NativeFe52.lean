@@ -66,7 +66,6 @@ public def emitArm64Fe52Asm : Except String String :=
   emitLiveDebugAsm armTarget.toIsa armLegalTarget fe52Module.fns fun fs c _ =>
     emitArm64DebugAsmChecked fs c none
 
-set_option maxHeartbeats 10000000 in
 fiat_assert_std3_suite! [arm64ByteSem, fe52_arm64_abiClean_raw, fe52_arm64_doit_raw,
   fe52_arm64_core_fns_eq, fe52_arm64_core_branchless_raw, fe52Real, fe52_mul_arm64_spec,
   fe52_sqr_arm64_spec, fe52_add_arm64_spec, fe52_sub_arm64_spec, fe52_carry_arm64_spec,

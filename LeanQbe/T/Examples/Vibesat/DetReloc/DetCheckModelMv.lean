@@ -5,15 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetSeededWP
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_next_lit
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 import LeanQbe.T.Logic.Bytes
 
 /-!
@@ -39,6 +37,19 @@ open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 open LeanQbe.T.Examples.Kissat.Src.Dimacs
 open LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 open LeanQbe.T.Examples.Kissat.DetReloc
+
+local fc_simp_set! wpU := [
+  op1_eq_mk, op2_eq_mk, wp_let_copy_eq, wp_let_add_eq, wp_let_sub_eq, wp_let_and_eq, wp_let_shl_eq,
+  wp_let_lshr_eq, wp_let_ashr_eq, wp_let_cmp_eq, wp_let_sext_eq, wp_let_zext_eq, wp_let_trunc_eq,
+  wp_let_ofBool_eq, wp_load, wp_store, wp_jnz, wp_jump, wp_ret, OpCode.eq, OpCode.ne, OpCode.ult,
+  OpCode.ule, OpCode.ugt, OpCode.uge, OpCode.slt, OpCode.sle, OpCode.sgt, OpCode.sge, vals_nil,
+  vals_cons, Arg.val_var, Arg.val_imm, Blocks.get_here, Blocks.get_there, evalBits_eq_beq,
+  evalBits_ne_bne, evalBits_ult_eq, evalBits_ule_eq, evalBits_ugt_eq, evalBits_uge_eq,
+  evalBits_slt_eq, evalBits_sle_eq, evalBits_sgt_eq, evalBits_sge_eq, lift1, lift2, liftCmp,
+  shl_three, bne, cast_eq, ite_self, Bool.false_eq_true, Bool.true_eq_false, ite_true, ite_false,
+  FC.Wnf.not_bool_eq_true, FC.Wnf.not_bool_eq_false, FC.Wnf.beq_bv_eq_true, FC.Wnf.beq_bv_eq_false,
+  true_and, and_true, false_implies, true_implies, decide_eq_true_eq, beq_self_eq_true,
+  BitVec.reduceToNat, Nat.reduceMod, Nat.reduceLeDiff]
 
 /-- `detCheckModelSpec ρ₁` extended with the post-`kissat_parse_header` bound
 `r = 1#64 → d'.mv.toNat ≤ mv_max_v.toNat`. -/
@@ -151,7 +162,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
   rintro ⟨cnf_ptr, cend, d_ptr, vals_ptr, mv_max_v, ⟨⟩⟩ m Q X
     ⟨d, bs, valsBytes, R, _, rfl, hbound, hmval, hvals_len, hm, hQ⟩
   unfold Func.wp kissat_check_model_body
-  t_wp_unfold
+  fsimp [wpU]
   c0_hcall hHdr
   · refine ⟨d, bs, bytes vals_ptr valsBytes ⋆ R, rfl, hbound, by framecalc, ?_⟩
     cases hph : parseHeader bs with
@@ -159,7 +170,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
       rw [show runKissatCheckModel bs valsBytes mv_max_v.toNat = false from by
         simp [runKissatCheckModel, hph]] at hQ
       intro d' m' hm'
-      t_wp_unfold
+      fsimp [wpU]
       refine hQ 0#64 d' m' rfl (fun h => absurd h (by decide)) ?_
       framecalc using hm'
     | some p =>
@@ -199,8 +210,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
               (fun Jouter hOuter => ?_)
               (fun Jouter (i_bv, ()) mL ⟨k, j, curVal, hk_le, hjl, hi_eq, hchk, hmL⟩ hOuter =>
                 ?_)
-            · t_wp_unfold
-              exact hOuter (0#64, ()) m0 ⟨0, j0, d0.val, Nat.zero_le _, hj0l, rfl, by simp,
+            · exact hOuter (0#64, ()) m0 ⟨0, j0, d0.val, Nat.zero_le _, hj0l, rfl, by simp,
                 by framecalc using hm0⟩
             ·
                   subst hi_eq
@@ -278,8 +288,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                             (fun Jinner hInner => ?_)
                             (fun Jinner (sat, ()) mI ⟨j', curVal', hjj', hj'l, hic, hmI⟩ hInner =>
                               ?_)
-                          · t_wp_unfold
-                            exact hInner (false, ()) mL ⟨j, curVal, Nat.le_refl _, hjl, rfl, hmL⟩
+                          · exact hInner (false, ()) mL ⟨j, curVal, Nat.le_refl _, hjl, rfl, hmL⟩
                           · rw [Blocks.get_here]; dsimp only
                             have hload_j' :
                                 (loadVal mI i64 (d_ptr + 16#64)).getD 0#64 =
@@ -321,7 +330,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                     rw [hic] at hstep_chk
                                     rw [hstep_chk] at hQ
                                     intro cur' val' m' hm'
-                                    t_wp_unfold
+                                    fsimp [wpU]
                                     refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
                                     refine hQ 0#64
                                       { d0 with cur := cur', val := val' } m' rfl
@@ -331,7 +340,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                     rw [hcva, hn] at hic; dsimp only at hic
                                     rw [hic] at hstep_chk
                                     intro j'' m'' hjj'' hj''l hdrop'' hm''
-                                    t_wp_unfold
+                                    fsimp [wpU]
                                     refine ⟨fun h => absurd h (by decide), fun _ =>
                                       ⟨fun _ => hBreak (sat, ()) m'' ⟨j'', 0#64, hj''l,
                                         by cases sat <;> simp [hstep_chk, hdrop''],
@@ -339,7 +348,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                   | lit l rest' =>
                                     rw [hcva, hn] at hic; dsimp only at hic
                                     intro j'' m'' hl1 hl2 hjj'' hj''l hdrop'' hm''
-                                    t_wp_unfold
+                                    fsimp [wpU]
                                     refine ⟨fun h => absurd h (by decide), fun _ =>
                                       ⟨fun h => absurd h (by decide), fun _ => ?_⟩⟩
                                     have hl2 : l < 2 * dimacsBound := by
@@ -373,7 +382,6 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                       ?_ ?_
                                     · rintro _ ⟨sat', ⟨⟩⟩ m_g ⟨rfl, rfl⟩
                                       rw [Blocks.get_here]
-                                      t_wp_unfold
                                       refine hInner (sat || evalLitVals valsBytes l, ()) m_g ?_ ?_
                                       · let d'' : KissatDimacs :=
                                           { d0 with
@@ -424,7 +432,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                           hic', ?_⟩
                                         framecalc using hm''
                                     · intro Js hJs
-                                      t_wp_unfold
+                                      fsimp [wpU]
                                       refine ⟨fun hsign => ?_, fun hsign => ?_⟩
                                       · refine wp_join_group (ts := [Ty.bool])
                                           (fun (sat', ()) m_g =>
@@ -435,7 +443,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                           rw [Blocks.get_here]
                                           exact hJs _ _ ⟨rfl, rfl⟩
                                         · intro Js2 hJs2
-                                          t_wp_unfold
+                                          fsimp [wpU]
                                           refine ⟨fun hlt => hJs2 (true, ()) m''
                                               ⟨(Bool.or_true sat).symm.trans
                                                 (sat_or_sgt valsBytes sat true hl1
@@ -453,7 +461,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                           rw [Blocks.get_here]
                                           exact hJs _ _ ⟨rfl, rfl⟩
                                         · intro Js2 hJs2
-                                          t_wp_unfold
+                                          fsimp [wpU]
                                           refine ⟨fun hlt => hJs2 (true, ()) m''
                                               ⟨(Bool.or_true sat).symm.trans
                                                 (sat_or_slt valsBytes sat true hl1

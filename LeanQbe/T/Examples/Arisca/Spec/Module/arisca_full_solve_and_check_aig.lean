@@ -46,8 +46,6 @@ certifies `spec ≤ 2` and `ariscaCircuitProp (spec.setWidth 32) g` (`spec ∈ {
           WasmMemInv true vmCtx memBase memLen' memCap Rhost m') →
         Q (ret, ⟨⟩) m')
 
-theorem ariscaFullSolveAndCheckAigSpec_xfree : Spec.XFree ariscaFullSolveAndCheckAigSpec := by xfree
-
 end LeanQbe.T.Examples.Arisca.Spec.Module
 
 end

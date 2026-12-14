@@ -63,8 +63,10 @@ public theorem cert : SegCert deps Src.Backbone.fns Spec.Backbone.specs := by
   intro Γ hDeps hRows
   have hF64 := hDeps.left
   have hBb := hDeps.right
-  have hWm4Get := Spec.Float64.has_kissat_get_watermark4 hF64
-  have hWm4Set := Spec.Float64.has_kissat_set_watermark4 hF64
+  have hWm4Get : Γ.Has "kissat_get_watermark4" Spec.Float64.getWatermark4Spec :=
+    SpecTable.has_at hF64 14 rfl (by xfree)
+  have hWm4Set : Γ.Has "kissat_set_watermark4" Spec.Float64.setWatermark4Spec :=
+    SpecTable.has_at hF64 15 rfl (by xfree)
   have hBacktrack : Γ.Has "kissat_backtrack" bbBacktrackSpec :=
     SpecTable.has_at hBb 0 rfl bbBacktrackSpec_xfree
   have hAssign : Γ.Has "kissat_assign_unit" bbAssignUnitSpec :=

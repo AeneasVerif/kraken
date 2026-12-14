@@ -20,7 +20,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.ExportCnfEntryTest
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.PrintCpp
 open LeanQbe.T.Examples.Kissat

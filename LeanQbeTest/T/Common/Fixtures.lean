@@ -6,7 +6,7 @@ public import LeanQbe.T.WP
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainCertInline
 public import LeanQbe.T.Logic.MemLemmas
-public import Std.Sat.CNF
+public import Std.Internal.Sat.CNF
 public import Kraken.Layout
 public import LeanQbeTest.T.Common.MemFixtures
 import LeanQbe.T.FlatLemmas
@@ -28,7 +28,7 @@ public section
 
 namespace LeanQbeTest.T.Common.Fixtures
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T Kraken
 
 export LeanQbeTest.T.Common.MemFixtures (initMemBytesOf initMemBytesOf_len initMemBytesOf_cell)

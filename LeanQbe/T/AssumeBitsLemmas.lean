@@ -8,6 +8,8 @@ import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.PassEnvKit
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Correctness of `assumeBits`
@@ -52,11 +54,14 @@ theorem ABEnv.upd_ne (ρ : ABEnv) {t : Ty} {b k : Nat} (v : Val t) (h : k ≠ b)
   simp [ABEnv.upd, h]
 
 theorem ABEnv.updTup_lt (ρ : ABEnv) :
-    {ts : List Ty} → (xs : Tup Val ts) → {b k : Nat} → k < b → ABEnv.updTup ρ b xs k = ρ k
-  | [], (), _, _, _ => rfl
-  | _ :: _, (x, xs), b, k, hk => by
+    {ts : List Ty} → (xs : Tup Val ts) → {b k : Nat} → k < b → ABEnv.updTup ρ b xs k = ρ k := by
+  intro ts
+  induction ts generalizing ρ with
+  | nil => intro _ _ _ _; rfl
+  | cons _ _ ih =>
+    intro ⟨x, xs⟩ b k hk
     dsimp only [ABEnv.updTup]
-    rw [ABEnv.updTup_lt (ABEnv.upd ρ b x) xs (by omega)]
+    rw [ih (ABEnv.upd ρ b x) xs (by omega)]
     exact ABEnv.upd_ne ρ x (by omega)
 
 /-! ## Semantic invariants -/
@@ -116,15 +121,10 @@ variable {ρ ρ' : ABEnv} {b b' : Nat}
 
 theorem FactsOk.mono (hb : b ≤ b') (hρ : ∀ k, k < b → ρ' k = ρ k) {F : List BitFact}
     (h : FactsOk ρ b F) : FactsOk ρ' b' F := fun f hf => by
+  have hf' := h f hf
   cases f with
-  | kz i m =>
-    have hf' := h _ hf
-    have hi := hf'.1
-    exact ⟨by omega, fun n v hv => hf'.2 n v ((hρ _ hi).symm.trans hv)⟩
-  | nz i =>
-    have hf' := h _ hf
-    have hi := hf'.1
-    exact ⟨by omega, fun n v hv => hf'.2 n v ((hρ _ hi).symm.trans hv)⟩
+  | kz i m | nz i =>
+    exact ⟨Nat.lt_of_lt_of_le hf'.1 hb, fun n v hv => hf'.2 n v ((hρ _ hf'.1).symm.trans hv)⟩
 
 theorem InfoOk.mono (hb : b ≤ b') (hρ : ∀ k, k < b → ρ' k = ρ k) {t : Ty} {a : ABInfo}
     {v : Val t} (h : InfoOk ρ b a v) : InfoOk ρ' b' a v :=
@@ -231,27 +231,36 @@ theorem immNz_ok : (t : Ty) → (c : Val t) → NzOk t c (immNz t c)
 
 theorem highFrom_testBit {n k i : Nat} (h : (highFrom n k).testBit i = true) : k ≤ i ∧ i < n := by
   unfold highFrom at h
-  rw [Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one] at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  omega
+  rw [Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one, Bool.and_eq_true,
+    decide_eq_true_eq, decide_eq_true_eq] at h
+  exact ⟨h.1, Nat.add_sub_of_le h.1 ▸ Nat.add_lt_of_lt_sub' h.2⟩
 
 theorem highFrom_testBit_of_range {n k i : Nat} (hk : k ≤ i) (hi : i < n) :
     (highFrom n k).testBit i = true := by
   unfold highFrom
-  rw [Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one]
-  simp only [Bool.and_eq_true, decide_eq_true_eq]
-  omega
+  rw [Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one, Bool.and_eq_true,
+    decide_eq_true_eq, decide_eq_true_eq]
+  exact ⟨hk, Nat.sub_lt_sub_right hk hi⟩
+
+private theorem kz_mask_bit_false {n kz mask k : Nat} {x : BitVec n}
+    (h : ((mask &&& kz) == mask) = true) (hx : KZOk (.bits n) x kz)
+    (hxk : x.getLsbD k = true) : mask.testBit k = false := by
+  cases hm : mask.testBit k with
+  | false => rfl
+  | true =>
+    have hb := congrArg (fun m => m.testBit k) (beq_iff_eq.mp h)
+    simp only [Nat.testBit_and, hm, Bool.true_and] at hb
+    rw [hx k hb] at hxk; cases hxk
 
 theorem allBitsZero_eq {n kz : Nat} {x : BitVec n} (h : allBitsZero n kz = true)
     (hx : KZOk (.bits n) x kz) : x = 0#n := by
-  unfold allBitsZero at h
-  have h' := beq_iff_eq.mp h
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hb := congrArg (fun m => Nat.testBit m i) h'
-  simp only [Nat.testBit_and, Nat.testBit_two_pow_sub_one, hi, decide_true, Bool.true_and] at hb
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
   rw [BitVec.getLsbD_zero]
-  exact hx i hb
+  cases hxi : x.getLsbD i with
+  | false => rfl
+  | true =>
+    have hm := kz_mask_bit_false h hx hxi
+    rw [Nat.testBit_two_pow_sub_one, decide_eq_true hi] at hm; cases hm
 
 theorem exists_getLsbD_true_of_ne_zero {n : Nat} {x : BitVec n} (h : x ≠ 0#n) :
     ∃ i, i < n ∧ x.getLsbD i = true :=
@@ -265,53 +274,37 @@ theorem exists_getLsbD_true_of_ne_zero {n : Nat} {x : BitVec n} (h : x ≠ 0#n) 
 theorem lowBitsZero_lshr_ne_zero {n s kz : Nat} {x : BitVec n}
     (h : lowBitsZero s kz = true) (hx : KZOk (.bits n) x kz) (hnz : x ≠ 0#n) :
     x >>> s ≠ 0#n := by
-  unfold lowBitsZero at h
-  have h' := beq_iff_eq.mp h
-  obtain ⟨k, hk, hxk⟩ := exists_getLsbD_true_of_ne_zero hnz
-  have hge : s ≤ k := Classical.byContradiction fun hlt => by
-    have hks : k < s := by omega
-    have hb := congrArg (fun m => Nat.testBit m k) h'
-    simp only [Nat.testBit_and, Nat.testBit_two_pow_sub_one, hks, decide_true, Bool.true_and] at hb
-    rw [hx k hb] at hxk
-    cases hxk
+  obtain ⟨k, _, hxk⟩ := exists_getLsbD_true_of_ne_zero hnz
+  have hm := kz_mask_bit_false h hx hxk
+  rw [Nat.testBit_two_pow_sub_one, decide_eq_false_iff_not] at hm
   intro hz
   have hb := congrArg (fun v => BitVec.getLsbD v (k - s)) hz
   rw [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_zero,
-    show s + (k - s) = k by omega, hxk] at hb
+    Nat.add_sub_of_le (Nat.le_of_not_lt hm), hxk] at hb
   cases hb
 
 theorem highBitsZero_shl_ne_zero {n s kz : Nat} {x : BitVec n}
     (h : highBitsZero n (n - s) kz = true) (hx : KZOk (.bits n) x kz) (hnz : x ≠ 0#n) :
     x <<< s ≠ 0#n := by
-  unfold highBitsZero at h
-  have h' := beq_iff_eq.mp h
   obtain ⟨k, hk, hxk⟩ := exists_getLsbD_true_of_ne_zero hnz
-  have hlt : k < n - s := Classical.byContradiction fun hge => by
-    have hhf := highFrom_testBit_of_range (n := n) (k := n - s) (i := k) (by omega) hk
-    have hb := congrArg (fun m => Nat.testBit m k) h'
-    simp only [Nat.testBit_and, hhf, Bool.true_and] at hb
-    rw [hx k hb] at hxk
-    cases hxk
+  have hlt : k < n - s := Nat.lt_of_not_ge fun hge => by
+    have hm := kz_mask_bit_false h hx hxk
+    rw [highFrom_testBit_of_range hge hk] at hm; cases hm
   intro hz
   have hb := congrArg (fun v => BitVec.getLsbD v (k + s)) hz
-  rw [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_zero] at hb
-  have hlt2 : k + s < n := by omega
-  simp only [show ¬(k + s < s) by omega, decide_false, Bool.not_false, Bool.true_and,
-    show k + s - s = k by omega, hlt2, decide_true, hxk] at hb
+  rw [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_zero,
+    decide_eq_true (Nat.add_lt_of_lt_sub hlt),
+    decide_eq_false (Nat.not_lt.mpr (Nat.le_add_left s k)),
+    Bool.not_false, Bool.true_and, Bool.true_and, Nat.add_sub_cancel, hxk] at hb
   cases hb
 
 theorem highBitsZero_trunc_ne_zero {m n kz : Nat} {x : BitVec m}
     (h : highBitsZero m n kz = true) (hx : KZOk (.bits m) x kz) (hnz : x ≠ 0#m) :
     x.setWidth n ≠ 0#n := by
-  unfold highBitsZero at h
-  have h' := beq_iff_eq.mp h
   obtain ⟨k, hk, hxk⟩ := exists_getLsbD_true_of_ne_zero hnz
-  have hlt : k < n := Classical.byContradiction fun hge => by
-    have hhf := highFrom_testBit_of_range (n := m) (k := n) (i := k) (by omega) hk
-    have hb := congrArg (fun m => Nat.testBit m k) h'
-    simp only [Nat.testBit_and, hhf, Bool.true_and] at hb
-    rw [hx k hb] at hxk
-    cases hxk
+  have hlt : k < n := Nat.lt_of_not_ge fun hge => by
+    have hm := kz_mask_bit_false h hx hxk
+    rw [highFrom_testBit_of_range hge hk] at hm; cases hm
   intro hz
   have hb := congrArg (fun v => BitVec.getLsbD v k) hz
   rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_zero, decide_eq_true hlt, Bool.true_and, hxk] at hb
@@ -323,37 +316,30 @@ theorem zext_ne_zero {m n : Nat} {x : BitVec m} (hmn : m ≤ n) (hnz : x ≠ 0#m
   intro hz
   have hb := congrArg (fun v => BitVec.getLsbD v k) hz
   rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_zero,
-    decide_eq_true (show k < n by omega), Bool.true_and, hxk] at hb
+    decide_eq_true (Nat.lt_of_lt_of_le hk hmn), Bool.true_and, hxk] at hb
   cases hb
 
 theorem andKeeps_eq {n kz : Nat} {c x : BitVec n} (h : andKeeps n kz c = true)
     (hx : KZOk (.bits n) x kz) : x &&& c = x := by
-  unfold andKeeps at h
-  have h' := beq_iff_eq.mp h
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hb := congrArg (fun m => Nat.testBit m i) h'
-  simp only [Nat.testBit_and, Nat.testBit_xor, Nat.testBit_two_pow_sub_one,
-    BitVec.testBit_toNat, hi, decide_true] at hb
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
   rw [BitVec.getLsbD_and]
   cases hc : c.getLsbD i
-  · simp only [hc, Bool.true_xor, Bool.not_false, Bool.true_and] at hb
-    simp [hx i hb]
-  · simp
+  · cases hxi : x.getLsbD i
+    · rfl
+    · have hm := kz_mask_bit_false h hx hxi
+      simp only [Nat.testBit_xor, Nat.testBit_two_pow_sub_one, BitVec.testBit_toNat,
+        hi, decide_true, hc] at hm
+      cases hm
+  · exact Bool.and_true _
 
 theorem andKills_eq {n kz : Nat} {c x : BitVec n} (h : andKills kz c = true)
     (hx : KZOk (.bits n) x kz) : x &&& c = 0#n := by
-  unfold andKills at h
-  have h' := beq_iff_eq.mp h
-  apply BitVec.eq_of_getLsbD_eq
-  intro i _
-  have hb := congrArg (fun m => Nat.testBit m i) h'
-  simp only [Nat.testBit_and, BitVec.testBit_toNat] at hb
+  apply BitVec.eq_of_getLsbD_eq; intro i _
   rw [BitVec.getLsbD_and, BitVec.getLsbD_zero]
-  cases hc : c.getLsbD i
-  · simp
-  · simp only [hc] at hb
-    simp [hx i hb]
+  cases hxi : x.getLsbD i
+  · rfl
+  · have hm := kz_mask_bit_false h hx hxi
+    rw [BitVec.testBit_toNat] at hm; rw [hm]; rfl
 
 theorem kzOk_of_and_zero {n : Nat} {x c : BitVec n} (h : x &&& c = 0#n) :
     KZOk (.bits n) x c.toNat := fun i hi => by
@@ -368,58 +354,56 @@ theorem kzOk_of_and_zero' {n : Nat} {x c : BitVec n} (h : c &&& x = 0#n) :
 
 /-! ## Facts and identities -/
 
+private theorem env_bits_subst {ρ : ABEnv} {i n n' : Nat} {v : BitVec n} {v' : BitVec n'}
+    {P : ∀ k, BitVec k → Prop} (h : ρ i = some ⟨.bits n, v⟩) (h' : ρ i = some ⟨.bits n', v'⟩)
+    (hp : P n v) : P n' v' := by
+  rw [h] at h'; injection h' with h'; injection h' with h1 h2; injection h1 with hn
+  subst hn; cases h2; exact hp
+
 theorem kzOk_of_env {ρ : ABEnv} {i n n' : Nat} {v : BitVec n} {v' : BitVec n'} {m : Nat}
     (h : ρ i = some ⟨.bits n, v⟩) (h' : ρ i = some ⟨.bits n', v'⟩)
-    (hm : KZOk (.bits n) v m) : KZOk (.bits n') v' m := by
-  rw [h] at h'
-  injection h' with h'
-  injection h' with h1 h2
-  injection h1 with hn
-  subst hn
-  cases h2
-  exact hm
+    (hm : KZOk (.bits n) v m) : KZOk (.bits n') v' m :=
+  env_bits_subst (P := fun k x => KZOk (.bits k) x m) h h' hm
 
 theorem nz_of_env {ρ : ABEnv} {i n n' : Nat} {v : BitVec n} {v' : BitVec n'}
     (h : ρ i = some ⟨.bits n, v⟩) (h' : ρ i = some ⟨.bits n', v'⟩)
-    (hnz : v ≠ 0#n) : v' ≠ 0#n' := by
-  rw [h] at h'
-  injection h' with h'
-  injection h' with h1 h2
-  injection h1 with hn
-  subst hn
-  cases h2
-  exact hnz
+    (hnz : v ≠ 0#n) : v' ≠ 0#n' :=
+  env_bits_subst (P := fun k x => x ≠ 0#k) h h' hnz
 
 theorem factMask_ok {ρ : ABEnv} {b : Nat} {i n : Nat} {v : BitVec n}
     (hρ : ρ i = some ⟨.bits n, v⟩) : {F : List BitFact} → FactsOk ρ b F →
-    KZOk (.bits n) v (factMask i F)
-  | [], _ => KZOk.zero _ _
-  | .kz j m :: F, hF => by
-    have ih := factMask_ok hρ (F := F) fun g hg => hF g (List.mem_cons_of_mem _ hg)
-    dsimp only [factMask]
-    split
-    · next hji =>
-      have hf := hF (.kz j m) List.mem_cons_self
-      have hji' : j = i := beq_iff_eq.mp hji
-      exact KZOk.or (hf.2 n v (hji' ▸ hρ)) ih
-    · exact ih
-  | .nz _ :: F, hF =>
-    factMask_ok hρ (F := F) fun g hg => hF g (List.mem_cons_of_mem _ hg)
+    KZOk (.bits n) v (factMask i F) := by
+  intro F
+  induction F with
+  | nil => intro _; exact KZOk.zero _ _
+  | cons f F ih =>
+    intro hF
+    have hrest := ih fun g hg => hF g (List.mem_cons_of_mem _ hg)
+    cases f with
+    | kz j m =>
+      dsimp only [factMask]
+      split
+      · next hji =>
+        exact KZOk.or ((hF (.kz j m) List.mem_cons_self).2 n v (beq_iff_eq.mp hji ▸ hρ)) hrest
+      · exact hrest
+    | nz _ => exact hrest
 
 theorem factNz_ok {ρ : ABEnv} {b : Nat} {i n : Nat} {v : BitVec n}
     (hρ : ρ i = some ⟨.bits n, v⟩) : {F : List BitFact} → FactsOk ρ b F →
-    factNz i F = true → v ≠ 0#n
-  | [], _, h => by simp [factNz] at h
-  | .nz j :: F, hF, h => by
-    dsimp only [factNz] at h
-    rw [Bool.or_eq_true] at h
-    rcases h with hji | hrest
-    · have hf := hF (.nz j) List.mem_cons_self
-      have hji' : j = i := beq_iff_eq.mp hji
-      exact hf.2 n v (hji' ▸ hρ)
-    · exact factNz_ok hρ (fun g hg => hF g (List.mem_cons_of_mem _ hg)) hrest
-  | .kz _ _ :: F, hF, h =>
-    factNz_ok hρ (fun g hg => hF g (List.mem_cons_of_mem _ hg)) h
+    factNz i F = true → v ≠ 0#n := by
+  intro F
+  induction F with
+  | nil => intro _ h; cases h
+  | cons f F ih =>
+    intro hF h
+    have hrest := ih fun g hg => hF g (List.mem_cons_of_mem _ hg)
+    cases f with
+    | nz j =>
+      dsimp only [factNz] at h; rw [Bool.or_eq_true] at h
+      rcases h with hji | hr
+      · exact (hF (.nz j) List.mem_cons_self).2 n v (beq_iff_eq.mp hji ▸ hρ)
+      · exact hrest hr
+    | kz _ _ => exact hrest h
 
 theorem kzIn_ok {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ b F) {n : Nat}
     {a : ABInfo} {v : BitVec n} (ha : InfoOk ρ b (t := .bits n) a v) :
@@ -473,9 +457,10 @@ theorem InfoOk.ofImm {ρ : ABEnv} {b : Nat} {t : Ty} (c : Val t) :
 
 theorem ArgRel.abGood {ρ : ABEnv} {b : Nat} {G : Ctx (ABVal Val) Val} (hG : ABGoodCtx ρ b G)
     {t : Ty} : {a₁ : Arg (ABVal Val) t} → {a₂ : Arg Val t} → ArgRel G t a₁ a₂ →
-    ABGoodArg ρ b a₁ a₂.val
-  | .var _, _, .var h => hG _ h
-  | .imm _, _, .imm c => ⟨rfl, InfoOk.ofImm c⟩
+    ABGoodArg ρ b a₁ a₂.val := by
+  intro _ _ h; cases h with
+  | var h => exact hG _ h
+  | imm c => exact ⟨rfl, InfoOk.ofImm c⟩
 
 theorem ABGoodArg.toAB {ρ : ABEnv} {b : Nat} {t : Ty} {a : Arg (ABVal Val) t} {v : Val t}
     (h : ABGoodArg ρ b a v) : ABGood ρ b a.toAB v := by
@@ -492,9 +477,10 @@ theorem TRel.abOut_vals {ρ : ABEnv} {b : Nat} {G : Ctx (ABVal Val) Val} (hG : A
 
 theorem TRel.abGoodArgs {ρ : ABEnv} {b : Nat} {G : Ctx (ABVal Val) Val} (hG : ABGoodCtx ρ b G) :
     {ts : List Ty} → {as₁ : Tup (Arg (ABVal Val)) ts} → {as₂ : Tup (Arg Val) ts} →
-    TRel (ArgRel G) as₁ as₂ → TRel (fun _ a v => ABGoodArg ρ b a v) as₁ (vals as₂)
-  | [], (), (), .nil => .nil
-  | _ :: _, (_, _), (_, _), .cons ha hs => .cons (ha.abGood hG) (TRel.abGoodArgs hG hs)
+    TRel (ArgRel G) as₁ as₂ → TRel (fun _ a v => ABGoodArg ρ b a v) as₁ (vals as₂) := by
+  intro _ _ _ h; induction h with
+  | nil => exact .nil
+  | cons ha _ ih => exact .cons (ha.abGood hG) ih
 
 /-! ## Soundness of eliminations -/
 
@@ -509,10 +495,14 @@ theorem ABElim.apply_good {ρ : ABEnv} {b : Nat} {sig : List Ty}
     {args : Tup (Arg (ABVal Val)) sig} {vs : Tup Val sig}
     (hargs : TRel (fun _ a v => ABGoodArg ρ b a v) args vs) :
     {ts : List Ty} → (act : Tup (fun u => ABElim sig u) ts) →
-    TRel (fun _ a v => ABGood ρ b a v) (ABElim.apply args act) (ABElim.eval vs act)
-  | [], () => .nil
-  | _ :: _, (.arg i, act) => .cons (TRel.get i hargs).toAB (ABElim.apply_good hargs act)
-  | _ :: _, (.imm c, act) => .cons ⟨rfl, InfoOk.ofImm c⟩ (ABElim.apply_good hargs act)
+    TRel (fun _ a v => ABGood ρ b a v) (ABElim.apply args act) (ABElim.eval vs act) := by
+  intro ts
+  induction ts with
+  | nil => intro _; exact .nil
+  | cons _ _ ih =>
+    rintro ⟨a, act⟩; cases a with
+    | arg i => exact .cons (TRel.get i hargs).toAB (ih act)
+    | imm c => exact .cons ⟨rfl, InfoOk.ofImm c⟩ (ih act)
 
 private theorem andElim?_cases {n kz : Nat} {c : BitVec n}
     {i : Member (Ty.bits n) [Ty.bits n, Ty.bits n]}
@@ -526,6 +516,9 @@ private theorem andElim?_cases {n kz : Nat} {c : BitVec n}
     · next hk => cases h; exact .inr ⟨rfl, andKills_eq hk hx⟩
     · cases h
 
+private theorem opt_none_elim {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) : P :=
+  nomatch h
+
 private theorem cmpZeroElim?_sound {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ b F)
     {o : CmpOp} {n : Nat} {a : Arg (ABVal Val) (.bits n)} {va : BitVec n}
     (ha : ABGoodArg ρ b a va) {flipped : Bool}
@@ -537,14 +530,19 @@ private theorem cmpZeroElim?_sound {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF
   split at hact
   · next hnz =>
     have hva : va ≠ 0#n := nzIn_ok hF ha.2 hnz
-    have hpos : 0 < va.toNat := Classical.byContradiction fun hle => by
-      apply hva; apply BitVec.eq_of_toNat_eq; simp; omega
-    cases o <;> cases flipped <;> dsimp only at hact <;>
-      try (cases hact; done)
-    all_goals (
+    have hpos : 0 < va.toNat := by wnf_omega
+    cases o <;> cases flipped <;> dsimp only at hact <;> try exact opt_none_elim hact
+    all_goals
       cases hact
       refine ⟨_, rfl, ?_⟩
-      simp [CmpOp.evalBits, BitVec.ult, BitVec.ule, hva, hva.symm, hpos, Nat.not_le.mpr hpos])
+      dsimp only [CmpOp.evalBits, BitVec.ult, BitVec.ule]
+      first
+      | exact beq_false_of_ne hva
+      | exact beq_false_of_ne hva.symm
+      | exact bne_iff_ne.mpr hva
+      | exact bne_iff_ne.mpr hva.symm
+      | exact decide_eq_false (Nat.not_le.mpr hpos)
+      | exact decide_eq_true hpos
   · split at hact
     · next hall =>
       have hva : va = 0#n := allBitsZero_eq hall (kzIn_ok hF ha.2)
@@ -552,7 +550,7 @@ private theorem cmpZeroElim?_sound {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF
       cases o <;> cases flipped <;> dsimp only at hact <;> cases hact <;>
         exact ⟨_, rfl, by
           simp [CmpOp.evalBits, BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle]⟩
-    · cases hact
+    · exact opt_none_elim hact
 
 theorem abElim?_sound {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ b F)
     {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg (ABVal Val)) sig}
@@ -561,13 +559,9 @@ theorem abElim?_sound {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ
     {P : Tup Val ts → Prop} (hw : code.wp vs P) : P (ABElim.eval vs act) := by
   cases code with
   | copy t =>
-    obtain ⟨a, ⟨⟩⟩ := args
-    obtain ⟨va, ⟨⟩⟩ := vs
-    cases hact
-    exact hw
+    obtain ⟨a, ⟨⟩⟩ := args; obtain ⟨va, ⟨⟩⟩ := vs; cases hact; exact hw
   | and t =>
-    obtain ⟨a, c, ⟨⟩⟩ := args
-    obtain ⟨va, vc, ⟨⟩⟩ := vs
+    obtain ⟨a, c, ⟨⟩⟩ := args; obtain ⟨va, vc, ⟨⟩⟩ := vs
     rcases hargs with _ | ⟨ha, _ | ⟨hc, _⟩⟩
     cases t with
     | bits n =>
@@ -575,27 +569,20 @@ theorem abElim?_sound {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ
       dsimp only [abElim?, tupABShape, Tup.map, Arg.abShape] at hact
       cases hci : c.abOut.imm? with
       | some k =>
-        rw [hci] at hact
-        have hk := hc.imm_eq hci
-        subst hk
+        rw [hci] at hact; have hk := hc.imm_eq hci; subst hk
         rcases andElim?_cases hact (kzIn_ok hF ha.2) with ⟨rfl, he⟩ | ⟨rfl, he⟩ <;>
           exact he ▸ hw'
       | none =>
         rw [hci] at hact
         cases hai : a.abOut.imm? with
         | some k =>
-          rw [hai] at hact
-          have hk := ha.imm_eq hai
-          subst hk
+          rw [hai] at hact; have hk := ha.imm_eq hai; subst hk
           rcases andElim?_cases hact (kzIn_ok hF hc.2) with ⟨rfl, he⟩ | ⟨rfl, he⟩ <;>
             (rw [BitVec.and_comm] at he; exact he ▸ hw')
-        | none => rw [hai] at hact; cases hact
-    | bool => cases hact
-    | float _ => cases hact
-    | pair _ _ => cases hact
+        | none => rw [hai] at hact; exact opt_none_elim hact
+    | bool | float _ | pair _ _ => exact opt_none_elim hact
   | cmp o t m h =>
-    obtain ⟨a, c, ⟨⟩⟩ := args
-    obtain ⟨va, vc, ⟨⟩⟩ := vs
+    obtain ⟨a, c, ⟨⟩⟩ := args; obtain ⟨va, vc, ⟨⟩⟩ := vs
     rcases hargs with _ | ⟨ha, _ | ⟨hc, _⟩⟩
     cases t with
     | bits n =>
@@ -604,9 +591,7 @@ theorem abElim?_sound {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ
       dsimp only [abElim?, cmpElim?, tupABShape, Tup.map, Arg.abShape] at hact
       cases hci : c.abOut.imm? with
       | some k =>
-        rw [hci] at hact
-        have hk := hc.imm_eq hci
-        subst hk
+        rw [hci] at hact; have hk := hc.imm_eq hci; subst hk
         have hact' : (if (vc == 0#n) = true then cmpZeroElim? o n a.abShape F false else none) =
             some act := hact
         split at hact'
@@ -614,14 +599,12 @@ theorem abElim?_sound {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ
           rw [beq_iff_eq] at h0; subst h0
           obtain ⟨r, rfl, hr⟩ := cmpZeroElim?_sound hF ha hact' (flipped := false)
           exact hr ▸ hw'
-        · cases hact'
+        · exact opt_none_elim hact'
       | none =>
         rw [hci] at hact
         cases hai : a.abOut.imm? with
         | some k =>
-          rw [hai] at hact
-          have hk := ha.imm_eq hai
-          subst hk
+          rw [hai] at hact; have hk := ha.imm_eq hai; subst hk
           have hact' : (if (va == 0#n) = true then cmpZeroElim? o n c.abShape F true else none) =
               some act := hact
           split at hact'
@@ -629,12 +612,10 @@ theorem abElim?_sound {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ
             rw [beq_iff_eq] at h0; subst h0
             obtain ⟨r, rfl, hr⟩ := cmpZeroElim?_sound hF hc hact' (flipped := true)
             exact hr ▸ hw'
-          · cases hact'
-        | none => rw [hai] at hact; cases hact
-    | bool => cases hact
-    | float _ => cases hact
-    | pair _ _ => cases hact
-  | _ => cases hact
+          · exact opt_none_elim hact'
+        | none => rw [hai] at hact; exact opt_none_elim hact
+    | bool | float _ | pair _ _ => exact opt_none_elim hact
+  | _ => exact opt_none_elim hact
 
 /-! ## Soundness of result metadata -/
 
@@ -799,6 +780,33 @@ private theorem ltBits_kz {n : Nat} {v c : BitVec n} (h : v.toNat < c.toNat) :
   rw [← BitVec.testBit_toNat]
   exact Nat.testBit_lt_two_pow h3
 
+private theorem resOk_zero_ne {n : Nat} {a : Arg (ABVal Val) (.bits n)} {va : BitVec n}
+    (ha : ABGoodArg ρ b a va) {res : Bool} (hz : res = false → va = 0#n)
+    (hn : res = true → va ≠ 0#n) :
+    ResOk ρ b { zf := a.abInfo.zf, nf := a.abShape.nzFact ++ a.abInfo.nf }
+      (ts := [.bool]) (res, ()) :=
+  ⟨trivial, trivial, fun h => ha.2.2.2.2.1 (hz h),
+    fun h => (ABShape.nzFact_ok _ ha.2 (hn h)).append (ha.2.2.2.2.2 (hn h))⟩
+
+private theorem resOk_zero_eq {n : Nat} {a : Arg (ABVal Val) (.bits n)} {va : BitVec n}
+    (ha : ABGoodArg ρ b a va) {res : Bool} (hz : res = false → va ≠ 0#n)
+    (hn : res = true → va = 0#n) :
+    ResOk ρ b { zf := a.abShape.nzFact ++ a.abInfo.nf, nf := a.abInfo.zf }
+      (ts := [.bool]) (res, ()) :=
+  ⟨trivial, trivial,
+    fun h => (ABShape.nzFact_ok _ ha.2 (hz h)).append (ha.2.2.2.2.2 (hz h)),
+    fun h => ha.2.2.2.2.1 (hn h)⟩
+
+private theorem resOk_ugt {n : Nat} {a : Arg (ABVal Val) (.bits n)} {va vk : BitVec n}
+    (ha : ABGoodArg ρ b a va) :
+    ResOk ρ b { nf := if vk == 0#n then a.abShape.nzFact ++ a.abInfo.nf else a.abShape.nzFact }
+      (ts := [.bool]) (vk.ult va, ()) := by
+  refine ⟨trivial, trivial, fun _ => FactsOk.nil, fun hn => ?_⟩
+  have hvnz : va ≠ 0#n := by change vk.ult va = true at hn; wnf_omega
+  split
+  · exact (ABShape.nzFact_ok _ ha.2 hvnz).append (ha.2.2.2.2.2 hvnz)
+  · exact ABShape.nzFact_ok _ ha.2 hvnz
+
 private theorem cmpRes_ok {o : CmpOp} {n : Nat} {a c : Arg (ABVal Val) (.bits n)}
     {va vc : BitVec n} (ha : ABGoodArg ρ b a va) (hc : ABGoodArg ρ b c vc) :
     ResOk ρ b (cmpRes o n a.abShape c.abShape) (ts := [.bool]) (o.evalBits va vc, ()) := by
@@ -811,100 +819,56 @@ private theorem cmpRes_ok {o : CmpOp} {n : Nat} {a c : Arg (ABVal Val) (.bits n)
       have hk := ha.imm_eq hai; subst hk
       cases o with
       | ne =>
-        dsimp only
-        split
+        dsimp only; split
         · next h0 =>
           rw [beq_iff_eq] at h0; subst h0
-          have hzero : CmpOp.ne.evalBits 0#n vc = false → vc = 0#n := fun h => by
-            have : (0#n : BitVec n) = vc := by simpa [CmpOp.evalBits] using h
-            exact this.symm
-          have hnz : CmpOp.ne.evalBits 0#n vc = true → vc ≠ 0#n := fun h => by
-            have : (0#n : BitVec n) ≠ vc := by simpa [CmpOp.evalBits] using h
-            exact this.symm
-          exact ⟨trivial, trivial, fun hz => hc.2.2.2.2.1 (hzero hz),
-            fun hn => (ABShape.nzFact_ok _ hc.2 (hnz hn)).append (hc.2.2.2.2.2 (hnz hn))⟩
+          exact resOk_zero_ne hc (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
+            (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
         · exact ResOk.empty _
       | eq =>
-        dsimp only
-        split
+        dsimp only; split
         · next h0 =>
           rw [beq_iff_eq] at h0; subst h0
-          have hnz : CmpOp.eq.evalBits 0#n vc = false → vc ≠ 0#n := fun h => by
-            have : (0#n : BitVec n) ≠ vc := by simpa [CmpOp.evalBits] using h
-            exact this.symm
-          have hzero : CmpOp.eq.evalBits 0#n vc = true → vc = 0#n := fun h => by
-            have : (0#n : BitVec n) = vc := by simpa [CmpOp.evalBits] using h
-            exact this.symm
-          exact ⟨trivial, trivial,
-            fun hz => (ABShape.nzFact_ok _ hc.2 (hnz hz)).append (hc.2.2.2.2.2 (hnz hz)),
-            fun hn => hc.2.2.2.2.1 (hzero hn)⟩
+          exact resOk_zero_eq hc (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
+            (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
         · exact ResOk.empty _
-      | ult =>
-        dsimp only
-        refine ⟨trivial, trivial, fun _ => FactsOk.nil, fun hn => ?_⟩
-        have hlt : va.toNat < vc.toNat := by simpa [NzV, CmpOp.evalBits, BitVec.ult] using hn
-        have hvnz : vc ≠ 0#n := fun h0 => by subst h0; simp at hlt
-        split
-        · next h0 =>
-          rw [beq_iff_eq] at h0; subst h0
-          exact (ABShape.nzFact_ok _ hc.2 hvnz).append (hc.2.2.2.2.2 hvnz)
-        · exact ABShape.nzFact_ok _ hc.2 hvnz
+      | ult => exact resOk_ugt hc
       | uge =>
-        dsimp only
-        split
+        dsimp only; split
         · next h0 =>
           rw [beq_iff_eq] at h0; subst h0
-          have heq : ∀ h : CmpOp.uge.evalBits 0#n vc = true, vc = 0#n := fun h => by
-            apply BitVec.eq_of_toNat_eq
-            have : vc.toNat ≤ (0#n).toNat := by simpa [CmpOp.evalBits, BitVec.ule] using h
-            simp at this; simpa
-          have hne : ∀ h : CmpOp.uge.evalBits 0#n vc = false, vc ≠ 0#n := fun h h0 => by
-            subst h0; simp [CmpOp.evalBits, BitVec.ule] at h
-          exact ⟨trivial, trivial,
-            fun hz => (ABShape.nzFact_ok _ hc.2 (hne hz)).append (hc.2.2.2.2.2 (hne hz)),
-            fun hn => hc.2.2.2.2.1 (heq hn)⟩
+          exact resOk_zero_eq hc (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
+            (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
         · exact ResOk.empty _
       | ule | ugt | slt | sge | sle | sgt => exact ResOk.empty _
   | some k =>
-    have hk := hc.imm_eq hci
-    subst hk
+    have hk := hc.imm_eq hci; subst hk
     cases o with
     | ne =>
-      dsimp only
-      split
+      dsimp only; split
       · next h0 =>
         rw [beq_iff_eq] at h0; subst h0
-        refine ⟨trivial, trivial,
-          fun hz => ha.2.2.2.2.1 (by simpa [ZeroV, CmpOp.evalBits] using hz),
-          fun hn => (ABShape.nzFact_ok _ ha.2 ?_).append
-            (ha.2.2.2.2.2 (by simpa [NzV, CmpOp.evalBits] using hn))⟩
-        simpa [NzV, CmpOp.evalBits] using hn
+        exact resOk_zero_ne ha (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
+          (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
       · exact ResOk.empty _
     | eq =>
-      dsimp only
-      split
+      dsimp only; split
       · next h0 =>
         rw [beq_iff_eq] at h0; subst h0
-        refine ⟨trivial, trivial,
-          fun hz => (ABShape.nzFact_ok _ ha.2 ?_).append
-            (ha.2.2.2.2.2 (by simpa [ZeroV, NzV, CmpOp.evalBits] using hz)),
-          fun hn => ha.2.2.2.2.1 (by simpa [ZeroV, NzV, CmpOp.evalBits] using hn)⟩
-        simpa [ZeroV, CmpOp.evalBits] using hz
+        exact resOk_zero_eq ha (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
+          (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
       · exact ResOk.empty _
     | slt =>
-      dsimp only
-      split
+      dsimp only; split
       · next h0 =>
         rw [beq_iff_eq] at h0; subst h0
-        refine ⟨trivial, trivial,
-          fun hz => ABShape.fact_ok _ ha.2 (signBit_kz ?_),
-          fun hn => ABShape.nzFact_ok _ ha.2 ?_⟩
-        · simpa [ZeroV, CmpOp.evalBits, BitVec.slt_zero_eq_msb] using hz
-        · intro h0; subst h0; simp [NzV, CmpOp.evalBits, BitVec.slt_zero_eq_msb] at hn
+        refine ⟨trivial, trivial, fun hz => ABShape.fact_ok _ ha.2 (signBit_kz ?_),
+          fun hn => ABShape.nzFact_ok _ ha.2 fun h0 => by
+            subst h0; simp [NzV, CmpOp.evalBits, BitVec.slt_zero_eq_msb] at hn⟩
+        simpa [ZeroV, CmpOp.evalBits, BitVec.slt_zero_eq_msb] using hz
       · exact ResOk.empty _
     | sge =>
-      dsimp only
-      split
+      dsimp only; split
       · next h0 =>
         rw [beq_iff_eq] at h0; subst h0
         refine ⟨trivial, trivial, fun _ => FactsOk.nil,
@@ -913,62 +877,36 @@ private theorem cmpRes_ok {o : CmpOp} {n : Nat} {a c : Arg (ABVal Val) (.bits n)
         rwa [BitVec.sle_eq_not_slt, BitVec.slt_zero_eq_msb, Bool.not_eq_true'] at hn'
       · exact ResOk.empty _
     | sgt =>
-      dsimp only
-      split
+      dsimp only; split
       · next h0 =>
         rw [beq_iff_eq] at h0; subst h0
-        refine ⟨trivial, trivial, fun _ => FactsOk.nil, fun hn => ABShape.nzFact_ok _ ha.2 ?_⟩
-        intro h0; subst h0; simp [NzV, CmpOp.evalBits, BitVec.slt] at hn
+        exact ⟨trivial, trivial, fun _ => FactsOk.nil, fun hn => ABShape.nzFact_ok _ ha.2 fun h0 =>
+          by subst h0; simp [NzV, CmpOp.evalBits, BitVec.slt] at hn⟩
       · exact ResOk.empty _
     | ult =>
       dsimp only
       refine ⟨trivial, trivial, fun hz => ?_,
-        fun hn => ABShape.fact_ok _ ha.2
-          (ltBits_kz (by simpa [NzV, CmpOp.evalBits, BitVec.ult] using hn))⟩
+        fun hn => ABShape.fact_ok _ ha.2 (ltBits_kz (by change va.ult vc = true at hn; wnf_omega))⟩
       split
       · exact FactsOk.nil
       · next hne =>
-        have hk0 : vc ≠ 0#n := by simpa [beq_iff_eq] using hne
-        have hge : vc.toNat ≤ va.toNat := by
-          simpa [ZeroV, CmpOp.evalBits, BitVec.ult, decide_eq_false_iff_not, Nat.not_lt] using hz
-        exact ABShape.nzFact_ok _ ha.2 fun h0 => by
-          subst h0; apply hk0; apply BitVec.eq_of_toNat_eq; simp at hge ⊢; omega
+        exact ABShape.nzFact_ok _ ha.2 (by change va.ult vc = false at hz; wnf_omega)
     | uge =>
       dsimp only
       refine ⟨trivial, trivial,
-        fun hz => ABShape.fact_ok _ ha.2 (ltBits_kz ?_), fun hn => ?_⟩
-      · simpa [ZeroV, CmpOp.evalBits, BitVec.ule, decide_eq_false_iff_not, Nat.not_le] using hz
-      · split
-        · exact FactsOk.nil
-        · next hne =>
-          have hk0 : vc ≠ 0#n := by simpa [beq_iff_eq] using hne
-          have hge : vc.toNat ≤ va.toNat := by simpa [NzV, CmpOp.evalBits, BitVec.ule] using hn
-          exact ABShape.nzFact_ok _ ha.2 fun h0 => by
-            subst h0; apply hk0; apply BitVec.eq_of_toNat_eq; simp at hge ⊢; omega
-    | ugt =>
-      dsimp only
-      refine ⟨trivial, trivial, fun _ => FactsOk.nil, fun hn => ?_⟩
-      have hgt : vc.toNat < va.toNat := by simpa [NzV, CmpOp.evalBits, BitVec.ult] using hn
-      have hvnz : va ≠ 0#n := fun h0 => by subst h0; simp at hgt
+        fun hz => ABShape.fact_ok _ ha.2 (ltBits_kz (by change vc.ule va = false at hz; wnf_omega)),
+        fun hn => ?_⟩
       split
-      · next h0 =>
-        rw [beq_iff_eq] at h0; subst h0
-        exact (ABShape.nzFact_ok _ ha.2 hvnz).append (ha.2.2.2.2.2 hvnz)
-      · exact ABShape.nzFact_ok _ ha.2 hvnz
+      · exact FactsOk.nil
+      · next hne =>
+        exact ABShape.nzFact_ok _ ha.2 (by change vc.ule va = true at hn; wnf_omega)
+    | ugt => exact resOk_ugt ha
     | ule =>
-      dsimp only
-      split
+      dsimp only; split
       · next h0 =>
         rw [beq_iff_eq] at h0; subst h0
-        have heq : ∀ h : CmpOp.ule.evalBits va 0#n = true, va = 0#n := fun h => by
-          apply BitVec.eq_of_toNat_eq
-          have : va.toNat ≤ (0#n).toNat := by simpa [CmpOp.evalBits, BitVec.ule] using h
-          simp at this; simpa
-        have hne : ∀ h : CmpOp.ule.evalBits va 0#n = false, va ≠ 0#n := fun h h0 => by
-          subst h0; simp [CmpOp.evalBits, BitVec.ule] at h
-        exact ⟨trivial, trivial,
-          fun hz => (ABShape.nzFact_ok _ ha.2 (hne hz)).append (ha.2.2.2.2.2 (hne hz)),
-          fun hn => ha.2.2.2.2.1 (heq hn)⟩
+        exact resOk_zero_eq ha (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
+          (fun h => by dsimp only [CmpOp.evalBits] at h; wnf_omega)
       · exact ResOk.empty _
     | sle => exact ResOk.empty _
 
@@ -1051,9 +989,12 @@ theorem abRes_ok {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ b F)
 
 theorem abWrap_good {ρ : ABEnv} {b : Nat} {G : Ctx (ABVal Val) Val} (hG : ABGoodCtx ρ b G)
     (r : ABRes) : {ts : List Ty} → (ys : Tup Val ts) → ResOk ρ b r ys →
-    ABGoodCtx (ABEnv.updTup ρ b ys) (b + ts.length) (Tup.zip (abWrap r ts ys b) ys ++ G)
-  | [], (), _ => hG
-  | t :: ts, (y, ys), ⟨hk, hnz, hz, hn⟩ => by
+    ABGoodCtx (ABEnv.updTup ρ b ys) (b + ts.length) (Tup.zip (abWrap r ts ys b) ys ++ G) := by
+  intro ts
+  cases ts with
+  | nil => intro _ _; exact hG
+  | cons t ts =>
+    rintro ⟨y, ys⟩ ⟨hk, hnz, hz, hn⟩
     dsimp only [abWrap, Tup.zip, ABEnv.updTup]
     have hρ : ∀ k, k < b → ABEnv.upd ρ b y k = ρ k := fun k hk => ABEnv.upd_ne ρ y (by omega)
     have hG1 : ABGoodCtx (ABEnv.upd ρ b y) (b + 1) G := hG.mono (by omega) hρ
@@ -1093,9 +1034,12 @@ theorem assumeBitsB_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} 
     (F : List BitFact) :
     {sig : List (List Ty)} → {ts : List Ty} → (bs : Blocks (ABVal V) L rs sig) →
     (i : Member ts sig) → (xs : Tup V ts) →
-    (assumeBitsB b F bs).get i xs = assumeBits (b + ts.length) F (bs.get i (freshABVals ts xs b))
-  | _, _, .cons _ _, .here, _ => rfl
-  | _, _, .cons _ bs, .there i, xs => assumeBitsB_get b F bs i xs
+    (assumeBitsB b F bs).get i xs =
+      assumeBits (b + ts.length) F (bs.get i (freshABVals ts xs b)) := by
+  intro _ _ bs i xs
+  induction i with
+  | here => cases bs; rfl
+  | there _ ih => cases bs; exact ih _
 
 private theorem assumeBits_let {V : Ty → Type} {L : List Ty → Type} {ts rs : List Ty}
     (next : Nat) (F : List BitFact) (op : Op (ABVal V) ts)
@@ -1299,15 +1243,17 @@ theorem TRel.freshABVals_rel {G' : Ctx V₁ V₂} {ts : List Ty} (xs₁ : Tup V�
 
 theorem ArgRel.abRel {G' : Ctx V₁ V₂} {G : Ctx (ABVal V₁) (ABVal V₂)} (hG : ABRelG G' G)
     {t : Ty} : {a₁ : Arg (ABVal V₁) t} → {a₂ : Arg (ABVal V₂) t} → ArgRel G t a₁ a₂ →
-    ArgRel G' t a₁.abOut a₂.abOut ∧ a₁.abInfo = a₂.abInfo
-  | .var _, .var _, .var h => hG _ h
-  | .imm c, _, .imm _ => ⟨.imm c, rfl⟩
+    ArgRel G' t a₁.abOut a₂.abOut ∧ a₁.abInfo = a₂.abInfo := by
+  intro _ _ h; cases h with
+  | var h => exact hG _ h
+  | imm c => exact ⟨.imm c, rfl⟩
 
 theorem ArgRel.toAB_rel {G' : Ctx V₁ V₂} {G : Ctx (ABVal V₁) (ABVal V₂)} (hG : ABRelG G' G)
     {t : Ty} : {a₁ : Arg (ABVal V₁) t} → {a₂ : Arg (ABVal V₂) t} → ArgRel G t a₁ a₂ →
-    ABRelVal G' a₁.toAB a₂.toAB
-  | .var _, .var _, .var h => hG _ h
-  | .imm c, _, .imm _ => ⟨.imm c, rfl⟩
+    ABRelVal G' a₁.toAB a₂.toAB := by
+  intro _ _ h; cases h with
+  | var h => exact hG _ h
+  | imm c => exact ⟨.imm c, rfl⟩
 
 theorem ArgRel.abShape_eq {G' : Ctx V₁ V₂} {G : Ctx (ABVal V₁) (ABVal V₂)} (hG : ABRelG G' G)
     {t : Ty} {a₁ : Arg (ABVal V₁) t} {a₂ : Arg (ABVal V₂) t} (h : ArgRel G t a₁ a₂) :
@@ -1321,12 +1267,10 @@ theorem ArgRel.abShape_eq {G' : Ctx V₁ V₂} {G : Ctx (ABVal V₁) (ABVal V₂
 
 theorem TRel.tupABShape_eq {G' : Ctx V₁ V₂} {G : Ctx (ABVal V₁) (ABVal V₂)} (hG : ABRelG G' G) :
     {ts : List Ty} → {as₁ : Tup (Arg (ABVal V₁)) ts} → {as₂ : Tup (Arg (ABVal V₂)) ts} →
-    TRel (ArgRel G) as₁ as₂ → tupABShape as₁ = tupABShape as₂
-  | [], (), (), .nil => rfl
-  | _ :: _, (_, _), (_, _), .cons h hs => by
-    dsimp only [tupABShape, Tup.map]
-    rw [h.abShape_eq hG]
-    exact congrArg _ (TRel.tupABShape_eq hG hs)
+    TRel (ArgRel G) as₁ as₂ → tupABShape as₁ = tupABShape as₂ := by
+  intro _ _ _ h; induction h with
+  | nil => rfl
+  | cons ha _ ih => exact Prod.ext (ha.abShape_eq hG) ih
 
 theorem TRel.abOut_rel {G' : Ctx V₁ V₂} {G : Ctx (ABVal V₁) (ABVal V₂)} (hG : ABRelG G' G)
     {ts : List Ty} {as₁ : Tup (Arg (ABVal V₁)) ts} {as₂ : Tup (Arg (ABVal V₂)) ts}
@@ -1337,17 +1281,23 @@ theorem ABElim.apply_rel {G' : Ctx V₁ V₂} {G : Ctx (ABVal V₁) (ABVal V₂)
     {sig : List Ty} {args₁ : Tup (Arg (ABVal V₁)) sig} {args₂ : Tup (Arg (ABVal V₂)) sig}
     (hargs : TRel (ArgRel G) args₁ args₂) :
     {ts : List Ty} → (act : Tup (fun u => ABElim sig u) ts) →
-    TRel (fun _ => ABRelVal G') (ABElim.apply args₁ act) (ABElim.apply args₂ act)
-  | [], () => .nil
-  | _ :: _, (.arg i, act) => .cons ((TRel.get i hargs).toAB_rel hG) (ABElim.apply_rel hG hargs act)
-  | _ :: _, (.imm c, act) => .cons ⟨.imm c, rfl⟩ (ABElim.apply_rel hG hargs act)
+    TRel (fun _ => ABRelVal G') (ABElim.apply args₁ act) (ABElim.apply args₂ act) := by
+  intro ts
+  induction ts with
+  | nil => intro _; exact .nil
+  | cons _ _ ih =>
+    rintro ⟨a, act⟩; cases a with
+    | arg i => exact .cons ((TRel.get i hargs).toAB_rel hG) (ih act)
+    | imm c => exact .cons ⟨.imm c, rfl⟩ (ih act)
 
 theorem abWrap_rel {G' : Ctx V₁ V₂} (r : ABRes) (b : Nat) :
     {ts : List Ty} → (xs₁ : Tup V₁ ts) → (xs₂ : Tup V₂ ts) →
-    TRel (fun _ => ABRelVal (Tup.zip xs₁ xs₂ ++ G')) (abWrap r ts xs₁ b) (abWrap r ts xs₂ b)
-  | [], (), () => .nil
-  | _ :: _, (_, xs₁), (_, xs₂) =>
-    .cons ⟨.var List.mem_cons_self, rfl⟩
+    TRel (fun _ => ABRelVal (Tup.zip xs₁ xs₂ ++ G')) (abWrap r ts xs₁ b) (abWrap r ts xs₂ b) := by
+  intro ts; cases ts with
+  | nil => intro _ _; exact .nil
+  | cons _ _ =>
+    rintro ⟨_, xs₁⟩ ⟨_, xs₂⟩
+    exact .cons ⟨.var List.mem_cons_self, rfl⟩
       (TRel.mono (fun _ _ _ h => h.weaken fun _ hq => List.mem_cons_of_mem _ hq)
         (TRel.freshABVals_rel (G' := G') xs₁ xs₂ (b + 1)))
 
@@ -1462,10 +1412,13 @@ private theorem assumeBitsB_callsOk {allowed : List SigEntry} {exits : List Sym}
     (∀ {ts} (i : Member ts sig), (bs₂.get i (Tup.units ts)).callsOk allowed exits →
       (assumeBits (b + ts.length) F (bs₁.get i (freshABVals ts (Tup.units ts) b))).callsOk
         allowed exits) →
-    bs₂.callsOk allowed exits → (assumeBitsB b F bs₁).callsOk allowed exits
-  | _, .nil, .nil, _, _ => trivial
-  | _, .cons _ _, .cons _ _, h, hc =>
-    ⟨h .here hc.1, assumeBitsB_callsOk b F _ _ (fun i => h (.there i)) hc.2⟩
+    bs₂.callsOk allowed exits → (assumeBitsB b F bs₁).callsOk allowed exits := by
+  intro sig
+  induction sig with
+  | nil => intro bs₁ bs₂ _ _; cases bs₁; cases bs₂; trivial
+  | cons _ _ ih =>
+    intro bs₁ bs₂ h hc; cases bs₁; cases bs₂
+    exact ⟨h .here hc.1, ih _ _ (fun i => h (.there i)) hc.2⟩
 
 /-- `assumeBits` keeps every call (same symbol and signature) and every exit. -/
 theorem assumeBits_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}

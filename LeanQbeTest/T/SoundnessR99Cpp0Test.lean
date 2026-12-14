@@ -96,9 +96,6 @@ private def fnLastParamIs (fns : List Fn) (nm : String) (ty : Ty) : Bool :=
   | some f => f.as.getLast? == some ty
   | none => false
 
-private def fnLastParamIsI64 (fns : List Fn) (nm : String) : Bool :=
-  fnLastParamIs fns nm i64
-
 private def fnLastParamIsI32 (fns : List Fn) (nm : String) : Bool :=
   fnLastParamIs fns nm i32
 
@@ -233,263 +230,21 @@ private def r99MultiMod : LeanQbe.T.Module :=
 #guard (PrintC.ppTHeader r99MultiMod).isOk
 #guard (PrintCpp.ppTModule r99MultiMod).isOk
 
-/-! ## 2. `[P0-1]`, `[P0-2]`, `[P1-2]`, `[P1-3]` Runtime Parity Module -/
+/-! ## 2. `[P1-2]`, `[P1-3]` Runtime Parity Module -/
 
 cpp0_decl! (wf := true, prune_inline := true) r99_cpp_mod "
-// =========================================================================
-// [P0-1] `isMutablePtrCastTarget` catches `const S *` with writable ptr/ref/span
-//        fields & multi-level pointers (`u32 * const *`, `const Cache * const *`)
-// =========================================================================
 struct BaseP01 {
   u64 id;
-};
-
-struct DerivedWithPtr : public BaseP01 {
-  u32 * p;
-};
-
-struct DerivedWithSpan : public BaseP01 {
-  std::span<u32> sp;
 };
 
 struct PureImm : public BaseP01 {
   u32 tag;
 };
 
-struct PtrBox {
-  u32 * p;
-};
-
-struct NestedPtrBox {
-  const PtrBox * b;
-};
-
-struct MutCache {
-  mutable u32 hits;
-  u32 val;
-};
-
-u32 p01_derived_ptr(const BaseP01 * bp, const u32 & h) {
-  const DerivedWithPtr * dp = static_cast<const DerivedWithPtr *>(bp);
-  u32 before = h;
-  *dp->p = 99u;
-  return before * 100u + h; // 799 (NOT stale 707)
-}
-
-u32 p01_derived_span(const BaseP01 * bp, const u32 & h) {
-  const DerivedWithSpan * dp = static_cast<const DerivedWithSpan *>(bp);
-  u32 before = h;
-  dp->sp[0] = 88u;
-  return before * 100u + h; // 688
-}
-
-u32 p01_ptr_const_ptr(u64 raw, const u32 & h) {
-  u32 * const * pp = reinterpret_cast<u32 * const *>(raw);
-  u32 before = h;
-  **pp = 77u;
-  return before * 100u + h; // 577
-}
-
-u32 p01_cache_const_ptr(u64 raw, const u32 & h) {
-  const MutCache * const * cpp = reinterpret_cast<const MutCache * const *>(raw);
-  u32 before = h;
-  (*cpp)->hits = 66u;
-  return before * 100u + h; // 466
-}
-
-u32 p01_box_ptr(u64 raw, const u32 & h) {
-  const PtrBox * b = reinterpret_cast<const PtrBox *>(raw);
-  u32 before = h;
-  *b->p = 55u;
-  return before * 100u + h; // 355
-}
-
-u32 p01_nested_box(u64 raw, const u32 & h) {
-  const NestedPtrBox * nb = reinterpret_cast<const NestedPtrBox *>(raw);
-  u32 before = h;
-  *nb->b->p = 44u;
-  return before * 100u + h; // 244
-}
-
 // Precision check: pure immutable downcast still keeps `const u32 & h` in `.valueReg`!
 u32 p01_pure_imm_downcast(const BaseP01 * bp, const u32 & h) {
   const PureImm * ip = static_cast<const PureImm *>(bp);
   return ip->tag + h;
-}
-
-extern \"C\" u32 test_r99_p0_1_nested_writable_casts(void) {
-  u32 x1 = 7u;
-  DerivedWithPtr d1;
-  d1.id = 1ULL;
-  d1.p = &x1;
-  u32 r1 = p01_derived_ptr(&d1, x1);
-
-  u32 x2 = 6u;
-  DerivedWithSpan d2;
-  d2.id = 2ULL;
-  d2.sp = std::span<u32>(&x2, 1ULL);
-  u32 r2 = p01_derived_span(&d2, x2);
-
-  u32 x3 = 5u;
-  u32 * p3 = &x3;
-  u32 r3 = p01_ptr_const_ptr(reinterpret_cast<u64>(&p3), x3);
-
-  MutCache c4;
-  c4.hits = 4u;
-  c4.val = 1u;
-  MutCache * cp4 = &c4;
-  u32 r4 = p01_cache_const_ptr(reinterpret_cast<u64>(&cp4), c4.hits);
-
-  u32 x5 = 3u;
-  PtrBox b5;
-  b5.p = &x5;
-  u32 r5 = p01_box_ptr(reinterpret_cast<u64>(&b5), x5);
-
-  u32 x6 = 2u;
-  PtrBox b6;
-  b6.p = &x6;
-  PtrBox * nb6 = &b6;
-  u32 r6 = p01_nested_box(reinterpret_cast<u64>(&nb6), x6);
-
-  PureImm pi;
-  pi.id = 9ULL;
-  pi.tag = 10u;
-  u32 x7 = 5u;
-  u32 r7 = p01_pure_imm_downcast(&pi, x7);
-
-  // 799 + 688 + 577 + 466 + 355 + 244 + 15 = 3144
-  return r1 + r2 + r3 + r4 + r5 + r6 + r7;
-}
-
-// =========================================================================
-// [P0-2] Namespace shadowing, multi-segment relative paths & deep typedefs
-// =========================================================================
-struct ShadowCache {
-  u32 val; // Global immutable struct shadowing `ns_p02::ShadowCache`!
-};
-
-typedef const u32 * ShadowPtr; // Global immutable ptr typedef shadowing `ns_p02::ShadowPtr`!
-
-namespace ns_p02 {
-  struct ShadowCache {
-    mutable u32 hits;
-    u32 val;
-  };
-
-  typedef u32 * ShadowPtr;
-
-  u32 p02_shadow_struct(u64 raw, const u32 & h) {
-    const ShadowCache * c = reinterpret_cast<const ShadowCache *>(raw);
-    u32 before = h;
-    c->hits = 42u;
-    return before * 100u + h; // 742
-  }
-
-  u32 p02_shadow_typedef(u64 raw, const u32 & h) {
-    ShadowPtr p = reinterpret_cast<ShadowPtr>(raw);
-    u32 before = h;
-    *p = 66u;
-    return before * 100u + h; // 566
-  }
-}
-
-namespace outer_p02 {
-  namespace sub {
-    struct RelCache {
-      mutable u32 hits;
-      u32 val;
-    };
-  }
-
-  u32 p02_multi_seg_rel(u64 raw, const u32 & h) {
-    const sub::RelCache * c = reinterpret_cast<const sub::RelCache *>(raw);
-    u32 before = h;
-    c->hits = 55u;
-    return before * 100u + h; // 655
-  }
-}
-
-typedef u32 * DeepP0;
-typedef DeepP0 DeepP1;
-typedef DeepP1 DeepP2;
-typedef DeepP2 DeepP3;
-typedef DeepP3 DeepP4;
-typedef DeepP4 DeepP5;
-typedef DeepP5 DeepP6;
-typedef DeepP6 DeepP7;
-typedef DeepP7 DeepP8;
-typedef DeepP8 DeepP9;
-typedef DeepP9 DeepP10;
-typedef DeepP10 DeepP11;
-typedef DeepP11 DeepP12;
-typedef DeepP12 DeepP13;
-typedef DeepP13 DeepP14;
-typedef DeepP14 DeepP15;
-typedef DeepP15 DeepP16;
-typedef DeepP16 DeepP17;
-
-u32 p02_deep_typedef_10(u64 raw, const u32 & h) {
-  DeepP10 p = reinterpret_cast<DeepP10>(raw);
-  u32 before = h;
-  *p = 33u;
-  return before * 100u + h; // 433
-}
-
-u32 p02_deep_typedef_17(u64 raw, const u32 & h) {
-  DeepP17 p = reinterpret_cast<DeepP17>(raw);
-  u32 before = h;
-  *p = 22u;
-  return before * 100u + h; // 322
-}
-
-u32 p02_local_using_shadow(u64 raw, const u32 & h) {
-  using ShadowPtr = u32 *;
-  ShadowPtr p = reinterpret_cast<ShadowPtr>(raw);
-  u32 before = h;
-  *p = 19u;
-  return before * 100u + h; // 219
-}
-
-struct ClsAliasHolder {
-  using ShadowCache = ns_p02::ShadowCache;
-  static inline u32 run(u64 raw, const u32 & h) {
-    const ShadowCache * c = reinterpret_cast<const ShadowCache *>(raw);
-    u32 before = h;
-    c->hits = 11u;
-    return before * 100u + h; // 111
-  }
-};
-
-extern \"C\" u32 test_r99_p0_2_shadow_and_fuel(void) {
-  ns_p02::ShadowCache sc;
-  sc.hits = 7u;
-  sc.val = 1u;
-  u32 r1 = ns_p02::p02_shadow_struct(reinterpret_cast<u64>(&sc), sc.hits);
-
-  u32 x2 = 5u;
-  u32 r2 = ns_p02::p02_shadow_typedef(reinterpret_cast<u64>(&x2), x2);
-
-  outer_p02::sub::RelCache rc;
-  rc.hits = 6u;
-  rc.val = 2u;
-  u32 r3 = outer_p02::p02_multi_seg_rel(reinterpret_cast<u64>(&rc), rc.hits);
-
-  u32 x4 = 4u;
-  u32 r4 = p02_deep_typedef_10(reinterpret_cast<u64>(&x4), x4);
-
-  u32 x5 = 3u;
-  u32 r5 = p02_deep_typedef_17(reinterpret_cast<u64>(&x5), x5);
-
-  u32 x6 = 2u;
-  u32 r6 = p02_local_using_shadow(reinterpret_cast<u64>(&x6), x6);
-
-  ns_p02::ShadowCache sc7;
-  sc7.hits = 1u;
-  sc7.val = 0u;
-  u32 r7 = ClsAliasHolder::run(reinterpret_cast<u64>(&sc7), sc7.hits);
-
-  // 742 + 566 + 655 + 433 + 322 + 219 + 111 = 3048
-  return r1 + r2 + r3 + r4 + r5 + r6 + r7;
 }
 
 // =========================================================================
@@ -557,22 +312,14 @@ extern \"C\" u32 test_r99_p1_2_and_p1_3_positive(void) {
   return u0 + o1 + o2 + o3 + o4 + o5;
 }
 
-// Stackalloc-free caller-buffer entry exercising P0-1, P0-2, P1-2, P1-3 on RB64 & FlatInterp!
+// Stackalloc-free caller-buffer entry exercising P1-2, P1-3 & pure downcast on RB64 & FlatInterp!
 extern \"C\" u32 test_r99_fast_parity(u64 buf) {
+  PureImm * pi = reinterpret_cast<PureImm *>(buf + 16ULL);
+  pi->id = 9ULL;
+  pi->tag = 10u;
   u32 * cell = reinterpret_cast<u32 *>(buf);
-  *cell = 7u;
-  DerivedWithPtr * dp = reinterpret_cast<DerivedWithPtr *>(buf + 16ULL);
-  dp->id = 1ULL;
-  dp->p = cell;
-  u32 r1 = p01_derived_ptr(dp, *cell); // 799
-
-  ns_p02::ShadowCache * sc = reinterpret_cast<ns_p02::ShadowCache *>(buf + 48ULL);
-  sc->hits = 7u;
-  sc->val = 1u;
-  u32 r2 = ns_p02::p02_shadow_struct(buf + 48ULL, sc->hits); // 742
-
-  *cell = 3u;
-  u32 r3 = p02_deep_typedef_17(buf, *cell); // 322
+  *cell = 5u;
+  u32 r1 = p01_pure_imm_downcast(pi, *cell); // 15
 
   DerivedMutUp * dm = reinterpret_cast<DerivedMutUp *>(buf + 80ULL);
   dm->hits = 4u;
@@ -586,26 +333,13 @@ extern \"C\" u32 test_r99_fast_parity(u64 buf) {
   gp->v = 3u;
   u32 r6 = ov_hier(gp) + ov_dptr_rank(gp) + ov_cvbase(*gp); // 13 + 53 + 73 = 139
 
-  // 799 + 742 + 322 + 21 + 105 + 139 = 2128
-  return r1 + r2 + r3 + r4 + r5 + r6;
+  // 15 + 21 + 105 + 139 = 280
+  return r1 + r4 + r5 + r6;
 }
 "
 
--- IR parameter ABI checks: all P0-1 / P0-2 mutable-cast targets force `.memPtr` (`i64`),
--- while pure immutable `p01_pure_imm_downcast` keeps `.valueReg` (`i32`)!
-#guard fnLastParamIsI64 r99_cpp_mod_fns "p01_derived_ptr" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "p01_derived_span" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "p01_ptr_const_ptr" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "p01_cache_const_ptr" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "p01_box_ptr" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "p01_nested_box" == true
+-- IR parameter ABI check: pure immutable `p01_pure_imm_downcast` keeps `.valueReg` (`i32`)!
 #guard fnLastParamIsI32 r99_cpp_mod_fns "p01_pure_imm_downcast" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "ns_p02__p02_shadow_struct" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "ns_p02__p02_shadow_typedef" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "outer_p02__p02_multi_seg_rel" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "p02_deep_typedef_10" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "p02_deep_typedef_17" == true
-#guard fnLastParamIsI64 r99_cpp_mod_fns "p02_local_using_shadow" == true
 
 private def r99CppMod : LeanQbe.T.Module :=
   { fns := topoSortFns r99_cpp_mod_fns.length [] r99_cpp_mod_fns
@@ -630,17 +364,11 @@ private def r99CppMod : LeanQbe.T.Module :=
   let ((mObj, ()), _) ← runFlatOn r99MultiMod "test_r99_p1_1_multi_tu_obj" [] [i32] () m0
   assertEqIO mObj 4021411232#32 "FlatInterp P1-1 multi_tu_obj"
 
-  let ((r01, ()), _) ← runFlatOn r99CppMod "test_r99_p0_1_nested_writable_casts" [] [i32] () m0
-  assertEqIO r01 3144#32 "FlatInterp P0-1 nested_writable_casts"
-
-  let ((r02, ()), _) ← runFlatOn r99CppMod "test_r99_p0_2_shadow_and_fuel" [] [i32] () m0
-  assertEqIO r02 3048#32 "FlatInterp P0-2 shadow_and_fuel"
-
   let ((r123, ()), _) ← runFlatOn r99CppMod "test_r99_p1_2_and_p1_3_positive" [] [i32] () m0
   assertEqIO r123 299#32 "FlatInterp P1-2/P1-3 positive"
 
   let ((rFast, ()), _) ← runFlatOn r99CppMod "test_r99_fast_parity" [i64] [i32] (64#64, ()) m0
-  assertEqIO rFast 2128#32 "FlatInterp fast_parity"
+  assertEqIO rFast 280#32 "FlatInterp fast_parity"
 
 -- 3.2 Unfused & Fused `FastInterp.RB64` / `EntryRo` (`Pack64VM`) parity
 private def runFastMod (m : LeanQbe.T.Module) (fused : Bool)
@@ -676,7 +404,7 @@ private def runFastMod (m : LeanQbe.T.Module) (fused : Bool)
 #eval show IO Unit from do
   for fused in [false, true] do
     runFastMod r99MultiMod fused [("test_r99_p1_1_multi_tu_cls", [], 20400610)]
-    runFastMod r99CppMod fused [("test_r99_fast_parity", [64], 2128)]
+    runFastMod r99CppMod fused [("test_r99_fast_parity", [64], 280)]
 
 -- 3.3 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
 private def runCmdChecked (exe : String) (args : Array String) : IO String := do
@@ -699,10 +427,8 @@ private def r99AsanDriver : String :=
   "  for (unsigned it = 0u; it < 50u; it++) {\n" ++
   "    ASSERT(test_r99_p1_1_multi_tu_cls() == 20400610u);\n" ++
   "    ASSERT(test_r99_p1_1_multi_tu_obj() == 4021411232u);\n" ++
-  "    ASSERT(test_r99_p0_1_nested_writable_casts() == 3144u);\n" ++
-  "    ASSERT(test_r99_p0_2_shadow_and_fuel() == 3048u);\n" ++
   "    ASSERT(test_r99_p1_2_and_p1_3_positive() == 299u);\n" ++
-  "    ASSERT(test_r99_fast_parity(bp) == 2128u);\n" ++
+  "    ASSERT(test_r99_fast_parity(bp) == 280u);\n" ++
   "  }\n" ++
   "  printf(\"R99_CPP0_ASAN_UBSAN_OK\\n\");\n" ++
   "  return 0;\n" ++
@@ -742,165 +468,8 @@ private def r99AsanDriver : String :=
 section NegativeAndUnitGuards
 
 -- =========================================================================
--- [P0-3] Rodata immutability bypass vectors (ALL 4+ classes REJECTED!)
+-- [P0-3] Syntactic const-stripping cast guards (kept after const-taint retirement)
 -- =========================================================================
-
--- [P0-3 (1a)] Single-fn `u64` bitwise XOR laundering (`^ 0ULL`) -> `const Cache *` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-static const u8 kRaw[8] = { 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u };
-void poison_xor(void) {
-  u64 a = reinterpret_cast<u64>(&kRaw[0]) ^ 0ULL;
-  const Cache * c = reinterpret_cast<const Cache *>(a);
-  c->hits = 42u;
-}
-") "read-only constant table"
-
--- [P0-3 (1b)] Single-fn `u64` OR / unary `+` laundering -> `u8 *` REJECTED
-#guard errHas (compileCpp0ToC0 "
-static const u8 kRaw[8] = { 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u };
-void poison_or(void) {
-  u64 a = +(reinterpret_cast<u64>(&kRaw[0]) | 0ULL);
-  u8 * p = reinterpret_cast<u8 *>(a);
-  *p = 99u;
-}
-") "read-only constant table"
-
--- [P0-3 (1c)] Direct C-style `(u64)kRaw` array-to-int cast REJECTED
-#guard errHas (compileCpp0ToC0 "
-static const u8 kRaw[8] = { 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u };
-void poison_cstyle_arr(void) {
-  u64 a = (u64)kRaw;
-  u8 * p = (u8 *)a;
-  *p = 99u;
-}
-") "read-only constant table"
-
--- [P0-3 (2a)] Interprocedural `u64` laundering `write_ro(reinterpret_cast<u64>(&kRaw[0]))`
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-static const u8 kRaw[8] = { 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u };
-void write_ro(u64 addr) {
-  const Cache * c = reinterpret_cast<const Cache *>(addr);
-  c->hits = 42u;
-}
-void trigger(void) {
-  write_ro(reinterpret_cast<u64>(&kRaw[0]));
-}
-") "read-only constant table"
-
--- [P0-3 (2b)] 2-hop interprocedural `const u8 *` -> `u64` laundering REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-static const u8 kRaw[8] = { 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u };
-void write_ro(u64 addr) {
-  const Cache * c = reinterpret_cast<const Cache *>(addr);
-  c->hits = 42u;
-}
-void launder(const u8 * p) {
-  write_ro(reinterpret_cast<u64>(p));
-}
-void trigger(void) {
-  launder(kRaw);
-}
-") "immutable"
-
--- [P0-3 (2c)] Local `const u8 *` -> `u64` XOR -> `u8 *` laundering REJECTED
-#guard errHas (compileCpp0ToC0 "
-void launder_local(const u8 * p) {
-  u64 a = reinterpret_cast<u64>(p) ^ 0ULL;
-  u8 * w = reinterpret_cast<u8 *>(a);
-  *w = 99u;
-}
-") "immutable"
-
--- [P0-3 (2d)] Struct-field `u64` laundering (`h.addr = reinterpret_cast<u64>(p)`) REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Holder { u64 addr; };
-void launder_field(const u8 * p) {
-  Holder h;
-  h.addr = reinterpret_cast<u64>(p);
-  u8 * w = reinterpret_cast<u8 *>(h.addr);
-  *w = 99u;
-}
-") "immutable"
-
--- [P0-3 (2e)] Loop back-edge `u64` laundering from `const u8 *` REJECTED
-#guard errHas (compileCpp0ToC0 "
-void launder_loop(const u8 * p) {
-  u64 a = 0ULL;
-  for (u32 i = 0u; i < 2u; i++) {
-    if (i == 1u) {
-      u8 * w = reinterpret_cast<u8 *>(a);
-      *w = 99u;
-    }
-    a = reinterpret_cast<u64>(p);
-  }
-}
-") "immutable"
-
--- [P0-3 (2f)] Returning `reinterpret_cast<u64>(const_ptr)` REJECTED
-#guard errHas (compileCpp0ToC0 "
-u64 leak_const_addr(const u8 * p) {
-  return reinterpret_cast<u64>(p);
-}
-") "immutable"
-
--- [P0-3 (2g)] Address-of `fromConstPtrInt` local `u64 * ap = &a;` REJECTED
-#guard errHas (compileCpp0ToC0 "
-void sneak_addr_of_int(const u8 * p) {
-  u64 a = reinterpret_cast<u64>(p);
-  u64 * ap = &a;
-  u8 * w = reinterpret_cast<u8 *>(*ap);
-  *w = 99u;
-}
-") "immutable"
-
--- [P0-3 (3a)] `const void *` -> `const Cache * const *` (`reinterpret_cast`) REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-void poison_void_pp(const void * vp) {
-  const Cache * const * cpp = reinterpret_cast<const Cache * const *>(vp);
-  (*cpp)->hits = 42u;
-}
-") "mutable"
-
--- [P0-3 (3b)] `const void *` -> `const Cache * const *` (`static_cast`) REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-void poison_void_pp_sc(const void * vp) {
-  const Cache * const * cpp = static_cast<const Cache * const *>(vp);
-  (*cpp)->hits = 42u;
-}
-") "mutable"
-
--- [P0-3 (3c)] `const void *` -> `u8 * const *` REJECTED
-#guard errHas (compileCpp0ToC0 "
-void poison_void_mut_pp(const void * vp) {
-  u8 * const * pp = reinterpret_cast<u8 * const *>(vp);
-  **pp = 99u;
-}
-") "non-const"
-
--- [P0-3 (3d)] `const void *` -> `const Box *` where `Box { const Cache * c; }` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-struct Box { const Cache * c; };
-void poison_void_box(const void * vp) {
-  const Box * b = reinterpret_cast<const Box *>(vp);
-  b->c->hits = 42u;
-}
-") "mutable"
-
--- [P0-3 (4a)] `.rvalRef` `static_cast<const Cache &&>` on rodata / const obj REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-static const u8 kRaw[8] = { 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u };
-void poison_rval_sc(void) {
-  const Cache && c = static_cast<const Cache &&>(kRaw[0]);
-  c.hits = 42u;
-}
-") "mutable"
 
 -- [P0-3 (4b)] `.rvalRef` C-style `(u8 &&)(kRaw[0])` const-stripping REJECTED
 #guard errHas (compileCpp0ToC0 "
@@ -910,16 +479,6 @@ void poison_rval_cstyle(void) {
   r = 99u;
 }
 ") "non-const"
-
--- [P0-3 (4c)] `.rvalRef` C-style `(const Cache &&)` on `const` immutable struct REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Imm { u32 a; u32 b; };
-struct Cache { mutable u32 hits; u32 val; };
-void poison_rval_mut(const Imm & x) {
-  const Cache && c = (const Cache &&)(x);
-  c.hits = 42u;
-}
-") "mutable"
 
 -- [P0-3 (4d)] Reference type-punning `reinterpret_cast<u8 * const &>(const_p)` REJECTED
 #guard errHas (compileCpp0ToC0 "
@@ -970,54 +529,8 @@ private def r99TransConstTableOk : Bool :=
 ]).isOk
 
 -- =========================================================================
--- [P1-2] `Abi16B` fuel polarity inversion & fail-closed `qualTypeHasF64`
+-- [P1-2] Fail-closed `qualTypeHasF64` & `qualTypeHasMutableField` unit guards
 -- =========================================================================
-
--- [P1-2 (1a)] 8-deep immutable struct `const I8 *` -> `const Cache *` REJECTED (no polarity flip!)
-#guard errHas (compileCpp0ToC0 "
-struct I0 { u32 v; };
-struct I1 { I0 f; };
-struct I2 { I1 f; };
-struct I3 { I2 f; };
-struct I4 { I3 f; };
-struct I5 { I4 f; };
-struct I6 { I5 f; };
-struct I7 { I6 f; };
-struct I8 { I7 f; };
-struct Cache { mutable u32 hits; u32 val; };
-void poison_deep_imm(const I8 * p) {
-  const Cache * c = reinterpret_cast<const Cache *>(p);
-  c->hits = 42u;
-}
-") "mutable"
-
--- [P1-2 (1b)] 8-deep immutable struct `const I8 &` -> `(const Cache &)` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct I0 { u32 v; };
-struct I1 { I0 f; };
-struct I2 { I1 f; };
-struct I3 { I2 f; };
-struct I4 { I3 f; };
-struct I5 { I4 f; };
-struct I6 { I5 f; };
-struct I7 { I6 f; };
-struct I8 { I7 f; };
-struct Cache { mutable u32 hits; u32 val; };
-void poison_deep_imm_ref(const I8 & r) {
-  const Cache & c = (const Cache &)(r);
-  c.hits = 42u;
-}
-") "mutable"
-
--- [P1-2 (1c)] Unrelated mutable structs `const MutA *` -> `reinterpret_cast<const MutB *>` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct MutA { mutable u32 m; u32 x; };
-struct MutB { u32 y; mutable u32 m; };
-void poison_cross_mut(const MutA * a) {
-  const MutB * b = reinterpret_cast<const MutB *>(a);
-  b->m = 99u;
-}
-") "mutable"
 
 -- [P1-2 (2)] Direct `qualTypeHasF64` & `qualTypeHasMutableField` fail-closed unit guards
 private def r99F64Sym : SymbolTable := Id.run do

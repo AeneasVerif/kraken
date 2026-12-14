@@ -2,39 +2,23 @@
 #define LEANQBE_NUMOPT_BWEN_L0_CARD_SOLVER_H
 
 /*
- * bwen_l0_card_solver.h - Unified verified in-place C0 Branch-and-Bound solver
- * for cardinality-constrained l0-BWEN (||beta||_0 <= K and exact ||beta||_0 = K),
- * globally-optimal cardinality-capped paths (||beta||_0 <= q, q = 1..Q), and single-pass
- * Rashomon Top-M diverse solution pools (M in [1, 64]) with optional untrusted Stage-1 seed.
- *
- * Reuses all 39 verified functions of iv64.h + bwen_checker.h verbatim via
- * #include, and adds 13 clean BWEN_FN functions:
- *   1. bwen_l0_card_work_bytes      : overflow-safe scratch sizing
- *   2. bwen_l0_card_validate_prob   : BWN1 (n_groups == 0) + 0 in [lo,hi] + lam0 >= 0
- *   3. bwen_l0_card_primal_upper    : outward-rounded P_hi >= P_l0(beta)
- *   4. bwen_l0_card_pool_insert     : verified sorted pairwise-distinct Top-M pool
- *   5. bwen_l0_card_try_close_leaf  : verified Clause-1 complete-leaf closure
- *   6. bwen_l0_card_compute_conj    : verified per-coord Fenchel upper bounds cj_buf
- *   7. bwen_l0_card_select_mu       : untrusted O(p) Quickselect for mu = g_(r+1) >= 0
- *   8. bwen_l0_card_node_dual_lower : verified mu-shifted TopSum_r dual D_lo
- *   9. bwen_l0_card_screen_node     : verified simultaneous fix-0 & fix-1 screening
- *  10. bwen_l0_card_node_propose    : untrusted node/leaf CCD + q=1 singleton proposal
- *  11. bwen_l0_card_dfs_core        : unified verified DFS BnB maintaining L0TopMPoolInv
- *  12. bwen_l0_card_solve_bytes     : canonical 6-arg entry for Ext 1 (M=1) & Ext 3 (Top-M)
- *  13. bwen_l0_card_path_bytes      : canonical 6-arg entry for Ext 2 (path q = 1..Q)
- *
- * Strictly obeys LeanQbe C0 rules: <= 6 args per fn, 0 recursion, 0 malloc,
- * 0 for loops, 0 &local, 0 local arrays, no f64 in multi-return tuples, <= 100 cols.
+ * bwen_l0_card_solver.h - Unified verified in-place C0 BnB solver for
+ * cardinality-constrained l0-BWEN (||beta||_0 <= K / = K), globally-optimal
+ * paths (||beta||_0 <= q, q=1..Q), and Rashomon Top-M pools (M in [1, 64]).
+ * Reuses 39 verified functions of iv64.h + bwen_checker.h; adds 16 BWEN_FN fns.
+ * C0 rules: <= 6 args, 0 recursion, 0 malloc, 0 for, 0 &local, <= 100 cols.
  */
 
 #include "bwen_checker.h"
 
-#define L0_CARD_MAX_P        4096ULL
+#define L0_CARD_MAX_P        16384ULL
 #define L0_CARD_MAX_M        64ULL
 #define L0_CARD_CFG_HDR      32ULL
 #define L0_CARD_DEF_NODES    65536ULL
 #define L0_CARD_DEF_LEAF_IT  256ULL
-#define L0_CARD_MAX_LEAF_IT  4096ULL
+#define L0_CARD_MAX_LEAF_IT  4294967296ULL
+#define L0_CARD_SWEEP_MASK   0x7FFFFFFFFFFFFFFFULL
+#define L0_CARD_SWEEP_EXACT  0x8000000000000000ULL
 
 #define L0_CARD_FLAG_EXACT      1ULL
 #define L0_CARD_FLAG_NO_SCREEN  2ULL
@@ -111,23 +95,88 @@ BWEN_FN bool bwen_l0_card_validate_prob(const BwenProb *prob, const f64 *lam0) {
   return true;
 }
 
-/* 3. Certified primal upper bound P_hi >= P_l0(beta) */
+/* 3. Certified K-sparse outward-rounded primal upper bound P_hi >= P_l0(beta) */
 BWEN_FN bool bwen_l0_card_primal_upper(const BwenProb *prob, const f64 *lam0,
                                        const f64 *beta, f64 *work_2n,
                                        BwenCertOut *out) {
-  if (!bwen_primal_upper(prob, beta, work_2n, out)) {
-    return false;
-  }
+  u64 n = prob->n;
   u64 p = prob->p;
-  f64 l0_hi = 0.0;
   u64 j = 0ULL;
   while (j < p) {
-    if (beta[j] != 0.0) {
-      l0_hi = f64_add_hi(l0_hi, lam0[j]);
+    f64 bj = beta[j];
+    if (!iv_is_finite(bj) || !(prob->lo[j] <= bj && bj <= prob->hi[j])) {
+      out->err_code = BWEN_ERR_PRIMAL_INFEAS;
+      out->P_hi = iv_pinf();
+      return false;
     }
     j = j + 1ULL;
   }
-  f64 p_hi = f64_add_hi(out->P_hi, l0_hi);
+  f64 *r_lo = work_2n;
+  f64 *r_hi = work_2n + n;
+  u64 i = 0ULL;
+  while (i < n) {
+    f64 yi = prob->y[i];
+    r_lo[i] = yi;
+    r_hi[i] = yi;
+    i = i + 1ULL;
+  }
+  f64 pen_hi = 0.0;
+  f64 l0_hi = 0.0;
+  j = 0ULL;
+  while (j < p) {
+    f64 bj = beta[j];
+    if (bj != 0.0) {
+      const f64 *xj = prob->X + j * n;
+      i = 0ULL;
+      while (i < n) {
+        f64 xv = xj[i];
+        f64 p_lo = f64_mul_lo(xv, bj);
+        f64 p_hi = f64_mul_hi(xv, bj);
+        f64 nl = f64_sub_lo(r_lo[i], p_hi);
+        f64 nh = f64_sub_hi(r_hi[i], p_lo);
+        if (!iv_is_finite(nl) || !iv_is_finite(nh)) {
+          out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+          out->P_hi = iv_pinf();
+          return false;
+        }
+        r_lo[i] = nl;
+        r_hi[i] = nh;
+        i = i + 1ULL;
+      }
+      f64 l1_j = (bj > 0.0) ? f64_mul_hi(prob->lam_pos[j], bj)
+                            : f64_mul_hi(prob->lam_neg[j], -bj);
+      f64 pq_j = l1_j;
+      if (prob->rho[j] > 0.0) {
+        f64 q_j = f64_mul_hi(0.5, f64_mul_hi(prob->rho[j], f64_mul_hi(bj, bj)));
+        pq_j = f64_add_hi(l1_j, q_j);
+      }
+      pen_hi = f64_add_hi(pen_hi, pq_j);
+      l0_hi = f64_add_hi(l0_hi, lam0[j]);
+      if (!iv_is_finite(pen_hi) || !iv_is_finite(l0_hi)) {
+        out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+        out->P_hi = iv_pinf();
+        return false;
+      }
+    }
+    j = j + 1ULL;
+  }
+  f64 fit_hi = 0.0;
+  i = 0ULL;
+  while (i < n) {
+    f64 al = iv_abs(r_lo[i]);
+    f64 ah = iv_abs(r_hi[i]);
+    f64 ra = (al > ah) ? al : ah;
+    fit_hi = f64_add_hi(fit_hi, f64_mul_hi(ra, ra));
+    if (!iv_is_finite(fit_hi)) {
+      out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+      out->P_hi = iv_pinf();
+      return false;
+    }
+    i = i + 1ULL;
+  }
+  f64 half_fit = f64_mul_hi(0.5, fit_hi);
+  f64 bwen_hi = (pen_hi != 0.0) ? f64_add_hi(half_fit, pen_hi) : half_fit;
+  f64 p_hi = (l0_hi != 0.0) ? f64_add_hi(bwen_hi, l0_hi) : bwen_hi;
   if (!iv_is_finite(p_hi)) {
     out->err_code = BWEN_ERR_PRIMAL_NONFIN;
     out->P_hi = iv_pinf();
@@ -137,11 +186,7 @@ BWEN_FN bool bwen_l0_card_primal_upper(const BwenProb *prob, const f64 *lam0,
   return true;
 }
 
-/*
- * 4. Verified sorted pairwise-distinct Top-M pool insertion / same-support update.
- *    Exact array-backed counterpart of poolInsertDistinct / poolUpdateSameSupp.
- *    Caller ensures p_hi is finite, beta[0..p) is finite & feasible, pool_len <= M.
- */
+/* 4. Verified sorted pairwise-distinct Top-M pool insertion / same-support update */
 BWEN_FN u64 bwen_l0_card_pool_insert(BwenL0CardState *st, const f64 *beta,
                                      f64 p_hi, u64 p, u64 M) {
   u64 len = st->pool_len;
@@ -212,11 +257,7 @@ BWEN_FN u64 bwen_l0_card_pool_insert(BwenL0CardState *st, const f64 *beta,
   return new_len;
 }
 
-/*
- * 5. Verified Clause-1 complete-leaf closure check:
- *    Returns true iff some pool entry a < pool_len is consistent with cur_assign
- *    and satisfies f64_sub_hi(pool_pHi[a], D_lo) <= tol (finite).
- */
+/* 5. Verified Clause-1 complete-leaf closure check */
 BWEN_FN bool bwen_l0_card_try_close_leaf(const BwenL0CardState *st, f64 D_lo,
                                          f64 tol, u64 p) {
   u64 len = st->pool_len;
@@ -242,11 +283,7 @@ BWEN_FN bool bwen_l0_card_try_close_leaf(const BwenL0CardState *st, f64 D_lo,
   return false;
 }
 
-/*
- * 6. Certified per-coordinate Fenchel upper bounds cj_buf[0..p):
- *    Verifies theta[0..n) finite and computes cj_buf[j] >= h_j*(X_j^T theta)
- *    for every j with assign[j] != FIXED0 (0.0 for FIXED0).
- */
+/* 6. Certified per-coordinate Fenchel upper bounds cj_buf[0..p) */
 BWEN_FN bool bwen_l0_card_compute_conj(const BwenProb *prob, const u8 *assign,
                                        const f64 *theta, f64 *cj_buf,
                                        BwenCertOut *out) {
@@ -284,11 +321,7 @@ BWEN_FN bool bwen_l0_card_compute_conj(const BwenProb *prob, const u8 *assign,
   return true;
 }
 
-/*
- * 7. Untrusted O(p) iterative Quickselect for mu = g_(r+1) >= 0 (memory-safety only):
- *    Collects positive undecided gains g_j = cj_buf[j] - lam0[j] into g_buf and
- *    selects the (r+1)-th largest (index r in 0-based descending order).
- */
+/* 7. Untrusted O(p) iterative Quickselect for mu = g_(r+1) >= 0 */
 BWEN_FN f64 bwen_l0_card_select_mu(const f64 *lam0, const u8 *assign,
                                    const f64 *cj_buf, f64 *g_buf,
                                    u64 p, u64 r) {
@@ -345,13 +378,7 @@ BWEN_FN f64 bwen_l0_card_select_mu(const f64 *lam0, const u8 *assign,
   return mu;
 }
 
-/*
- * 8. Certified outward-rounded mu-shifted TopSum_r node dual lower bound:
- *    D_lo <= <y, theta> - 0.5 ||theta||^2 - (K - |S_1|) * mu
- *            + sum_{j in S_1} (lam0[j] - C_j)
- *            - sum_{j in S_u} max(0, C_j - lam0[j] - mu)
- *    using C_j = st->cj_buf[j] pre-certified by bwen_l0_card_compute_conj.
- */
+/* 8. Certified outward-rounded mu-shifted TopSum_r node dual lower bound */
 BWEN_FN bool bwen_l0_card_node_dual_lower(const BwenProb *prob, const f64 *lam0,
                                           BwenL0CardState *st, u64 K, f64 mu) {
   u64 n = prob->n;
@@ -448,12 +475,7 @@ BWEN_FN bool bwen_l0_card_node_dual_lower(const BwenProb *prob, const f64 *lam0,
   return true;
 }
 
-/*
- * 9. Certified strengthened simultaneous node screening (both FIXED0 & FIXED1):
- *    Using the exact same cj_buf[0..p) certified in D_lo:
- *      - cj + gap_hi < lam0[j] + mu  ==>  FIXED0 (works even at lam0 = 0!)
- *      - lam0[j] + mu + gap_hi < cj  ==>  FIXED1 (top-r excess mandatory active!)
- */
+/* 9. Certified simultaneous node screening (FIXED0 & FIXED1) */
 BWEN_FN u64 bwen_l0_card_screen_node(const f64 *lam0, u8 *assign,
                                      const f64 *cj_buf, u64 p,
                                      f64 mu, f64 gap_hi) {
@@ -494,8 +516,8 @@ BWEN_FN void bwen_l0_card_node_propose(const BwenProb *prob, const f64 *lam0,
   u64 n = prob->n;
   u64 p = prob->p;
   u64 K = st->card_K;
-  bool exact_card = ((sweeps_flags & 65536ULL) != 0ULL);
-  u64 sweeps = sweeps_flags & 65535ULL;
+  bool exact_card = ((sweeps_flags & L0_CARD_SWEEP_EXACT) != 0ULL);
+  u64 sweeps = sweeps_flags & L0_CARD_SWEEP_MASK;
   u64 j = 0ULL;
   while (j < p) {
     st->beta_cand[j] = 0.0;
@@ -517,6 +539,26 @@ BWEN_FN void bwen_l0_card_node_propose(const BwenProb *prob, const f64 *lam0,
     u64 max_sw = (phase == 0ULL) ? max_sw0 : 12ULL;
     u64 sw = 0ULL;
     while (sw < max_sw) {
+      if (u == 0ULL) {
+        i = 0ULL;
+        while (i < n) {
+          st->r_cand[i] = prob->y[i];
+          i = i + 1ULL;
+        }
+        j = 0ULL;
+        while (j < p) {
+          f64 bj = st->beta_cand[j];
+          if (bj != 0.0) {
+            const f64 *xj = prob->X + j * n;
+            i = 0ULL;
+            while (i < n) {
+              st->r_cand[i] = st->r_cand[i] - xj[i] * bj;
+              i = i + 1ULL;
+            }
+          }
+          j = j + 1ULL;
+        }
+      }
       f64 max_delta = 0.0;
       j = 0ULL;
       while (j < p) {
@@ -675,13 +717,7 @@ BWEN_FN void bwen_l0_card_node_propose(const BwenProb *prob, const f64 *lam0,
   }
 }
 
-/*
- * 11. Unified verified in-place DFS BnB core:
- *     Maintains L0TopMPoolInv (specializes to M=1 cardinality-capped/exact AND
- *     M in [2, 64] Rashomon Top-M pool). Accepts any pre-validated initial pool
- *     in st->pool_pHi[0..pool_len) / st->pool_beta[0..pool_len*p).
- *     Returns true iff stack empties (global optimality certified!).
- */
+/* 11. Unified verified in-place DFS BnB core maintaining L0TopMPoolInv */
 BWEN_FN bool bwen_l0_card_dfs_core(const BwenProb *prob, const f64 *lam0,
                                    BwenL0CardState *st, f64 tol,
                                    u64 max_nodes, u64 flags) {
@@ -692,10 +728,10 @@ BWEN_FN bool bwen_l0_card_dfs_core(const BwenProb *prob, const f64 *lam0,
   u64 stack_cap = p + 2ULL;
   bool exact_card = ((flags & L0_CARD_FLAG_EXACT) != 0ULL);
   bool screen_on = ((flags & L0_CARD_FLAG_NO_SCREEN) == 0ULL);
-  u64 leaf_iters = (flags >> 16ULL) & 65535ULL;
+  u64 leaf_iters = (flags >> 16ULL) & L0_CARD_SWEEP_MASK;
   if (leaf_iters == 0ULL) { leaf_iters = L0_CARD_DEF_LEAF_IT; }
   if (leaf_iters > L0_CARD_MAX_LEAF_IT) { leaf_iters = L0_CARD_MAX_LEAF_IT; }
-  if (exact_card) { leaf_iters = leaf_iters | 65536ULL; }
+  if (exact_card) { leaf_iters = leaf_iters | L0_CARD_SWEEP_EXACT; }
 
   /* Seed zero vector when pool is empty and mode is atMost K (0 is always feasible) */
   if (!exact_card && st->pool_len == 0ULL) {
@@ -911,10 +947,7 @@ BWEN_FN bool bwen_l0_card_dfs_core(const BwenProb *prob, const f64 *lam0,
   return false;
 }
 
-/*
- * 12. Arena-safe zero-copy BWN1 parser (skips pointer NULL / alignment bit-checks;
- *     checks lengths & wire header integrity for QbeCallSpec arena callers).
- */
+/* 12. Arena-safe zero-copy BWN1 parser */
 BWEN_FN bool bwen_l0_card_parse_prob_arena(const u8 *buf, u64 blen,
                                            BwenProb *prob_out) {
   if (prob_out == NULL || blen < BWEN_WIRE_HDR_BYTES || (blen & 7ULL) != 0ULL) {
@@ -968,11 +1001,7 @@ BWEN_FN bool bwen_l0_card_parse_prob_arena(const u8 *buf, u64 blen,
   return true;
 }
 
-/*
- * 13. Arena 6-arg buf2Out entry for Extension 1 (M = 1) & Extension 3 (Top-M)
- *     (zero pointer NULL / alignment bit-checks; QbeCallSpec guarantees disjoint
- *     non-wrapping arena buffers).
- */
+/* 13. Arena 6-arg buf2Out entry for Ext 1 (M=1) & Ext 3 (Top-M) */
 BWEN_FN u64 bwen_l0_card_solve_arena(const u8 *prob_buf, u64 plen,
                                      const u8 *cfg_buf, u64 clen,
                                      u8 *work, u64 wlen) {
@@ -1136,11 +1165,7 @@ BWEN_FN u64 bwen_l0_card_solve_arena(const u8 *prob_buf, u64 plen,
   return ok ? 1ULL : 0ULL;
 }
 
-/*
- * 14. Canonical 6-arg buf2Out entry for Extension 1 (M = 1) & Extension 3 (Top-M)
- *     (C/ABI wrapper preserving NULL and 8-byte alignment checks before
- *     delegating to bwen_l0_card_solve_arena).
- */
+/* 14. Canonical 6-arg buf2Out wrapper for Ext 1 & Ext 3 */
 BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
                                      const u8 *cfg_buf, u64 clen,
                                      u8 *work, u64 wlen) {
@@ -1163,10 +1188,7 @@ BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
   return bwen_l0_card_solve_arena(prob_buf, plen, cfg_buf, clen, work, wlen);
 }
 
-/*
- * 15. Arena 6-arg buf2Out entry for Extension 2 (cardinality-capped path
- *     ||beta||_0 <= q, q = 1..Q; zero pointer NULL / alignment bit-checks).
- */
+/* 15. Arena 6-arg buf2Out entry for Ext 2 (path q = 1..Q) */
 BWEN_FN u64 bwen_l0_card_path_arena(const u8 *prob_buf, u64 plen,
                                     const u8 *cfg_buf, u64 clen,
                                     u8 *work, u64 wlen) {
@@ -1312,10 +1334,7 @@ BWEN_FN u64 bwen_l0_card_path_arena(const u8 *prob_buf, u64 plen,
   return 1ULL;
 }
 
-/*
- * 16. Canonical 6-arg buf2Out entry for Extension 2 (C/ABI wrapper preserving
- *     NULL and 8-byte alignment checks before delegating to bwen_l0_card_path_arena).
- */
+/* 16. Canonical 6-arg buf2Out wrapper for Ext 2 (path q = 1..Q) */
 BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
                                     const u8 *cfg_buf, u64 clen,
                                     u8 *work, u64 wlen) {

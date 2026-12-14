@@ -4,10 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_round
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Deps
@@ -32,7 +29,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC

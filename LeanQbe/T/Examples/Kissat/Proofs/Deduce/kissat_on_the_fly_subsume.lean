@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Basic
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_on_the_fly_subsume
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
@@ -28,7 +28,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC

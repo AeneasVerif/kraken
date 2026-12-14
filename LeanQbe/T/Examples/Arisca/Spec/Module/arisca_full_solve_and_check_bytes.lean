@@ -42,9 +42,6 @@ where `bytes_desc_ptr` points to a 24-byte `ArBytesDesc { aig_ptr, aig_len, spec
           WasmMemInv true vmCtx memBase memLen' memCap Rhost m') →
         Q (ret, ⟨⟩) m')
 
-theorem ariscaFullSolveAndCheckBytesSpec_xfree :
-    Spec.XFree ariscaFullSolveAndCheckBytesSpec := by xfree
-
 end LeanQbe.T.Examples.Arisca.Spec.Module
 
 end

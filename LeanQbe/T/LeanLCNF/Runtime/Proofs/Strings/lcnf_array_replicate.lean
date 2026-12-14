@@ -502,10 +502,12 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                   · tactic =>
                       have hcnt1 : cnt = 1 := by
                         change (n >>> (1 : BitVec 64)).toNat = 1
-                        have h1 : ¬ (1 : BitVec 64).toNat < (n >>> (1 : BitVec 64)).toNat := by
+                        have h1 : ¬ 1 < (n >>> (1 : BitVec 64)).toNat := by
                           simpa using hc
                         have h2 : (n >>> (1 : BitVec 64)) ≠ 0#64 := by assumption
-                        wnf_omega
+                        have h2' : (n >>> (1 : BitVec 64)).toNat ≠ 0 :=
+                          fun h0 => h2 (BitVec.eq_of_toNat_eq h0)
+                        omega
                       exact ⟨st1, objs, hpr1, hrem1, fun _ => rfl,
                         fun hgt => by omega,
                         by framecalc [-FC.cell64_eq_bytes, -FC.region_open]⟩ } }⟩ }

@@ -4,6 +4,7 @@ public import BvDecideQbe.Config
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProgInit
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.RefTheorems
 
 /-!
 # Kernel-Fast Packed-`Nat` `BVP1` Parser & Reflection Bridge (`BvDecideQbe.FastParse`)

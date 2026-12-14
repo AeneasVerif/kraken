@@ -310,12 +310,12 @@ theorem baochip1xQuartz_ct_lockstep_of_kraken
         hF₂.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 (hVexStep₂ k hlt₂)
       have hG₁ := hGuard₁ k hlt₁ g₁ hF₁
       have hG₂ := hGuard₂ k hlt₂ g₂ hF₂
-      obtain ⟨g₁', hF₁', _, _⟩ := fullCoreInv_preserve img baseAddr (s₁ k) (s₁ (k + 1))
+      obtain ⟨g₁', hF₁', _, _⟩ := fullCoreInv_preserve_core img baseAddr (s₁ k) (s₁ (k + 1))
         (coreEnv₁ k) (coreEnv₁ (k + 1)) (cpuInps₁ k) g₁ hF₁ hDec₁.2.2 hRst₁K hDec₁.2.1
-        hG₁.decInImg hG₁.decAccessOk hG₁.decUnusedReg hG₁.fullWord hG₁.btfnAligned
-      obtain ⟨g₂', hF₂', _, _⟩ := fullCoreInv_preserve img baseAddr (s₂ k) (s₂ (k + 1))
+        hG₁.decInImg hG₁.decAccessOk hG₁.fullWord hG₁.btfnAligned
+      obtain ⟨g₂', hF₂', _, _⟩ := fullCoreInv_preserve_core img baseAddr (s₂ k) (s₂ (k + 1))
         (coreEnv₂ k) (coreEnv₂ (k + 1)) (cpuInps₂ k) g₂ hF₂ hDec₂.2.2 hRst₂K hDec₂.2.1
-        hG₂.decInImg hG₂.decAccessOk hG₂.decUnusedReg hG₂.fullWord hG₂.btfnAligned
+        hG₂.decInImg hG₂.decAccessOk hG₂.fullWord hG₂.btfnAligned
       have hExB₁' := exBareInv_preserve hExB₁ hF₁.pipe.bareMMode hDec₁.2.2 hRst₁K hDec₁.2.1
         (fun h1 h2 => (hG₁.decInImg h1 h2).2.2)
       have hExLeakNS := exLeakNS_of_ct_pipeline hM2 hRaOut hPubK.vexPub.corePub
@@ -1117,12 +1117,12 @@ theorem baochip1xQuartz_ct_joint_lockstep
         hR₁ hD₁ hev1₁ (hBefore₁ k hlt₁)
       have hG₂ := pol₂.guard_of_inv (s₂ k) (coreEnv₂ k) g₂ ks₂ hF₂ hLk₂ hSp₂ (hExt₂ hlt₂)
         hR₂ hD₂ hev1₂ (hBefore₂ k hlt₂)
-      obtain ⟨g₁', hF₁', hCm₁, hSt₁⟩ := fullCoreInv_preserve (img ++ nopPad16) baseAddr
+      obtain ⟨g₁', hF₁', hCm₁, hSt₁⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
         (s₁ k) (s₁ (k + 1)) (coreEnv₁ k) (coreEnv₁ (k + 1)) (cpuInps₁ k) g₁ hF₁ hDec₁.2.2
-        hRst₁K hDec₁.2.1 hG₁.decInImg hG₁.decAccessOk hG₁.decUnusedReg hG₁.fullWord hG₁.btfnAligned
-      obtain ⟨g₂', hF₂', hCm₂, hSt₂⟩ := fullCoreInv_preserve (img ++ nopPad16) baseAddr
+        hRst₁K hDec₁.2.1 hG₁.decInImg hG₁.decAccessOk hG₁.fullWord hG₁.btfnAligned
+      obtain ⟨g₂', hF₂', hCm₂, hSt₂⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
         (s₂ k) (s₂ (k + 1)) (coreEnv₂ k) (coreEnv₂ (k + 1)) (cpuInps₂ k) g₂ hF₂ hDec₂.2.2
-        hRst₂K hDec₂.2.1 hG₂.decInImg hG₂.decAccessOk hG₂.decUnusedReg hG₂.fullWord hG₂.btfnAligned
+        hRst₂K hDec₂.2.1 hG₂.decInImg hG₂.decAccessOk hG₂.fullWord hG₂.btfnAligned
       have hLS₁ := fetchLockstep_and_specBound_preserve hF₁ hF₁' hLk₁ hDec₁.2.2
         hRst₁K hDec₁.2.1 hG₁.decInImg hG₁.btfnAligned
       have hLS₂ := fetchLockstep_and_specBound_preserve hF₂ hF₂' hLk₂ hDec₂.2.2

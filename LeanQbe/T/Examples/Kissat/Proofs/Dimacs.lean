@@ -40,13 +40,18 @@ public theorem specs_sigs :
 /-- Canonical segment certificate for `Kissat.Src.Dimacs` (`9` functions, `deps = []`). -/
 public theorem cert :
     SegCert ([] : List SpecEntry) Src.Dimacs.fns Spec.Dimacs.specs := fun Γ _ hSat => by
-  have hWs := Spec.Dimacs.has_kissat_is_ws hSat
-  have hDig := Spec.Dimacs.has_kissat_is_digit hSat
+  have hWs : Γ.Has "kissat_is_ws" kissatIsWsSpec :=
+    SpecTable.has_at hSat 0 rfl (by xfree)
+  have hDig : Γ.Has "kissat_is_digit" kissatIsDigitSpec :=
+    SpecTable.has_at hSat 1 rfl (by xfree)
   have hSkip := Spec.Dimacs.has_kissat_skip_ws_comments hSat
-  have hWs1 := Spec.Dimacs.has_kissat_skip_ws1 hSat
-  have hNat := Spec.Dimacs.has_kissat_read_nat hSat
+  have hWs1 : Γ.Has "kissat_skip_ws1" kissatSkipWs1Spec :=
+    SpecTable.has_at hSat 3 rfl (by xfree)
+  have hNat : Γ.Has "kissat_read_nat" kissatReadNatSpec :=
+    SpecTable.has_at hSat 4 rfl (by xfree)
   have hHdr := Spec.Dimacs.has_kissat_parse_header hSat
-  have hLit := Spec.Dimacs.has_kissat_next_lit hSat
+  have hLit : Γ.Has "kissat_next_lit" kissatNextLitSpec :=
+    SpecTable.has_at hSat 6 rfl (fun _ _ _ _ _ h => h)
   refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_is_ws_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_is_digit_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_skip_ws_comments_wp Γ hWs⟩,
@@ -57,7 +62,9 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩, kissat_check_model_wp Γ hHdr hLit hSkip⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_skip_clause_wp Γ hLit⟩, trivial⟩
 
+public theorem specs_noExit : Spec.Dimacs.specs.all SpecEntry.noExit = true := rfl
+
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Dimacs.fns, Spec.Dimacs.specs, [], specs_sigs, Spec.Dimacs.specs_noExit, cert⟩
+  ⟨Src.Dimacs.fns, Spec.Dimacs.specs, [], specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dimacs

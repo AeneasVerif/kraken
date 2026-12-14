@@ -34,7 +34,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.Rules
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.SmtLib2.Ops

@@ -91,6 +91,11 @@ public theorem l0CardCompleteSolverCert :
       specOr f64SubHiSpec f64SubHiCompSpec, true⟩) hIv (by simp [dualGapIv64Specs]) (by xfree)
   have hSubHi := has_of_specOr_left hSubHiBoth
   have hSubHiC := has_of_specOr_right hSubHiBoth
+  have hMulLoBoth : Γ.Has "f64_mul_lo" (specOr f64MulLoSpec f64MulLoCompSpec) :=
+    Env.Sat.has (e := ⟨"f64_mul_lo", [f64, f64], [f64],
+      specOr f64MulLoSpec f64MulLoCompSpec, true⟩) hIv (by simp [dualGapIv64Specs]) (by xfree)
+  have hMulLo := has_of_specOr_left hMulLoBoth
+  have hMulLoC := has_of_specOr_right hMulLoBoth
   have hMulHiBoth : Γ.Has "f64_mul_hi" (specOr f64MulHiSpec f64MulHiCompSpec) :=
     Env.Sat.has (e := ⟨"f64_mul_hi", [f64, f64], [f64],
       specOr f64MulHiSpec f64MulHiCompSpec, true⟩) hIv (by simp [dualGapIv64Specs]) (by xfree)
@@ -205,8 +210,8 @@ public theorem l0CardCompleteSolverCert :
       (bwen_l0_card_validate_prob_wp Γ hValidate)
       (bwen_l0_card_validate_prob_comp_wp Γ hValidate)),
     SpecEntry.Impl.of (impl_of_specOr
-      (bwen_l0_card_primal_upper_wp Γ hAddHi hPrimal)
-      (bwen_l0_card_primal_upper_comp_wp Γ hAddHiC hPrimalC)),
+      (bwen_l0_card_primal_upper_wp Γ hAddHi hSubLo hSubHi hMulLo hMulHi)
+      (bwen_l0_card_primal_upper_comp_wp Γ hAddHiC hSubLoC hSubHiC hMulLoC hMulHiC)),
     SpecEntry.Impl.of (impl_of_specOr
       (bwen_l0_card_pool_insert_wp Γ)
       (bwen_l0_card_pool_insert_m1_comp_wp Γ)),

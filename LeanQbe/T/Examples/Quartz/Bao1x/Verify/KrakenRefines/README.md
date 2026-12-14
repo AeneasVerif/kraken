@@ -21,9 +21,9 @@ refinement (`Kraken.RISCV.CT` `.zkt`) and equal-cycle noninterference for `ctMem
 .rv32imacM` for the `v0.10.0` `bao1x-boot0.img` verification effort (see
 [`../Boot0/README.md`](../Boot0/README.md)).
 
-All modules in `KrakenRefines/` (`26` direct `.lean` files, `41,945` LOC; `7` `MMode/` `.lean`
-files, `14,628` LOC; `33` files / `56,573` LOC total) and `EndToEnd/` (`33` `.lean` files,
-`37,205` LOC) are pure Tier-0 Lean (`<= std3`, zero `sorry`, zero `native_decide`, zero
+All modules in `KrakenRefines/` (`26` direct `.lean` files, `39,761` LOC; `7` `MMode/` `.lean`
+files, `14,676` LOC; `33` files / `54,437` LOC total) and `EndToEnd/` (`33` `.lean` files,
+`30,061` LOC) are pure Tier-0 Lean (`<= std3`, zero `sorry`, zero `native_decide`, zero
 `bv_decide`).
 
 ---
@@ -76,7 +76,7 @@ refine `Kraken.RISCV.CT` (`ByteIsConstantTimeAt .rv32im .zkt`) through `VexCoreB
 `baochip1xSilicon_ct_of_cert`), plus joint-induction drivers eliminating
 `CoreStepGuard`/`PipeGhost`/`hNoEbreakAll` for `CT-3`.
 
-### Milestone 4 & `CT-3` / `CT-3B` (`33` files in `../EndToEnd/`, `37,205` LOC)
+### Milestone 4 & `CT-3` / `CT-3B` (`33` files in `../EndToEnd/`, `30,061` LOC)
 
 [`Bao1xEndToEnd.lean`](../EndToEnd/Bao1xEndToEnd.lean) exports `9` `<= std3` theorems whose
 public types mention only concrete machine-code byte arrays (`addMul32Bytes`, `sumArray32Bytes`,
@@ -94,31 +94,31 @@ predicates, and pure Lean arithmetic (`a * b + c`, `xs.foldl (· + ·) 0#32`). A
 | `bao1xSilicon_runs_{addMul32,sumArray32}_of_cert` | Corollaries consuming a `Baochip1xSiliconCorrectness` certificate directly. |
 | `bao1x_endToEnd_nonvacuity_witness` | Concrete `kernel_rfl`-checked 41-cycle execution of `addMul32(6, 7, 0) = 42` on `qVexRiscvCore` + `16` SRAMs + M2 bus, plus a `11,548`-FF `qBaochip1xSiliconWrap` cycle-1 step and a `sumArray32([42#32])` entry step. |
 
-M4 base modules (`8` files, `11,204` LOC):
+M4 base modules (`8` files, `10,875` LOC):
 
 | Module | LOC | Role |
 | :--- | ---: | :--- |
 | [`Bao1xFetchLockstep.lean`](../EndToEnd/Bao1xFetchLockstep.lean) | `1,605` | Kraken-free `FetchStageViewAt`, `FetchPcLockstepInv`, and `SpecDecodeBoundInv` proving fetch-stage lockstep and speculative BTFN decode bounds. |
-| [`Bao1xEndToEndCore.lean`](../EndToEnd/Bao1xEndToEndCore.lean) | `1,249` | Internal joint-induction drivers (`bao1x{Core,VexCore,Quartz,Silicon}_joint_sound`) eliminating `CoreStepGuard`, `PipeGhost`, and `hNoEbreakAll`. |
-| [`Bao1xEndToEndAddMul.lean`](../EndToEnd/Bao1xEndToEndAddMul.lean) | `1,429` | Internal four-tier bridge (`addMul32_{vexCore,quartz,silicon,silicon_cert}_bridge`) composing `Rv32` `ByteSemBridge` with `KrakenRefines`. |
-| [`Bao1xSumArrayDatapath.lean`](../EndToEnd/Bao1xSumArrayDatapath.lean) | `1,509` | Kernel-decidable static certificates on `sumArray32Bytes ++ nopPad16` and per-instruction datapath / BTFN / `sp`-`ra` lemmas. |
-| [`Bao1xEndToEndSumArray.lean`](../EndToEnd/Bao1xEndToEndSumArray.lean) | `1,688` | Internal four-tier bridge (`sumArray32_{vexCore,quartz,silicon,silicon_cert}_bridge`). |
-| [`Bao1xConcreteWitnessData.lean`](../EndToEnd/Bao1xConcreteWitnessData.lean) | `1,114` | Zero-import packed `BitVec` hardware checkpoints (`addMulCpuSt_0..41`, outputs, TAPs, whole-chip SoC output, `sumArray32` step 1). |
-| [`Bao1xConcreteWitness.lean`](../EndToEnd/Bao1xConcreteWitness.lean) | `1,918` | `kernel_rfl`-verified 41-cycle concrete witness (`bao1x_core_exec_addMul32_witness`) plus whole-chip and `sumArray32` entry steps. |
-| [`Bao1xEndToEnd.lean`](../EndToEnd/Bao1xEndToEnd.lean) | `692` | Public entrypoint exporting all `9` TCB-free theorems, `TCB_FIREWALL_OK`, and `#guard_msgs in #print axioms` guards. |
+| [`Bao1xEndToEndCore.lean`](../EndToEnd/Bao1xEndToEndCore.lean) | `1,264` | Internal joint-induction drivers (`bao1x{Core,VexCore,Quartz,Silicon}_joint_sound`) eliminating `CoreStepGuard`, `PipeGhost`, and `hNoEbreakAll`. |
+| [`Bao1xEndToEndAddMul.lean`](../EndToEnd/Bao1xEndToEndAddMul.lean) | `1,618` | Internal four-tier bridge (`addMul32_{vexCore,quartz,silicon,silicon_cert}_bridge`) composing `Rv32` `ByteSemBridge` with `KrakenRefines`. |
+| [`Bao1xSumArrayDatapath.lean`](../EndToEnd/Bao1xSumArrayDatapath.lean) | `1,525` | Kernel-decidable static certificates on `sumArray32Bytes ++ nopPad16` and per-instruction datapath / BTFN / `sp`-`ra` lemmas. |
+| [`Bao1xEndToEndSumArray.lean`](../EndToEnd/Bao1xEndToEndSumArray.lean) | `1,382` | Internal four-tier bridge (`sumArray32_{vexCore,quartz,silicon,silicon_cert}_bridge`). |
+| [`Bao1xConcreteWitnessData.lean`](../EndToEnd/Bao1xConcreteWitnessData.lean) | `1,106` | Zero-import packed `BitVec` hardware checkpoints (`addMulCpuSt_0..41`, outputs, TAPs, whole-chip SoC output, `sumArray32` step 1). |
+| [`Bao1xConcreteWitness.lean`](../EndToEnd/Bao1xConcreteWitness.lean) | `1,679` | `kernel_rfl`-verified 41-cycle concrete witness (`bao1x_core_exec_addMul32_witness`) plus whole-chip and `sumArray32` entry steps. |
+| [`Bao1xEndToEnd.lean`](../EndToEnd/Bao1xEndToEnd.lean) | `696` | Public entrypoint exporting all `9` `<= std3` theorems (eliminating `Kraken.RISCV` and the RV32 compiler from exported statements), `TCB_FIREWALL_OK`, and `#guard_msgs in #print axioms` guards. |
 
-`CT-3` and `CT-3B` modules (`25` files in `../EndToEnd/`):
-- **`CT-3` (`6` modules):** [`Bao1xCtEndToEnd.lean`](../EndToEnd/Bao1xCtEndToEnd.lean) exports `6`
+`CT-3` and `CT-3B` modules (`25` files in `../EndToEnd/`, `19,186` LOC):
+- **`CT-3` (`6` modules, `6,388` LOC):** [`Bao1xCtEndToEnd.lean`](../EndToEnd/Bao1xCtEndToEnd.lean) exports `6`
   `<= std3` theorems (`bao1x{VexCore,Quartz,Silicon}_ct_memequal32_correct_and_ct`,
   `bao1xSilicon_ct_{memequal32,addMul32}_of_cert`, `bao1x_ct_endToEnd_nonvacuity_witness`) with
   `TCB_FIREWALL_OK`. [`Bao1xCtMemEqualPolicy.lean`](../EndToEnd/Bao1xCtMemEqualPolicy.lean)
   discharges hardware guards for the 408-byte `ctMemEqual32Bytes` binary.
-- **`CT-3B` (`19` modules, `17,135` LOC):** [`Bao1xCtConcreteWitness.lean`](../EndToEnd/Bao1xCtConcreteWitness.lean)
+- **`CT-3B` (`19` modules, `12,798` LOC):** [`Bao1xCtConcreteWitness.lean`](../EndToEnd/Bao1xCtConcreteWitness.lean)
   proves equal-cycle two-secret `VexCoreBusStep` timing-trace noninterference witnesses for
   `addMul32Bytes` (`41` cycles, `(6,7,0) -> 42#32` vs `(13,19,5) -> 252#32`) and
   `ctMemEqual32Bytes` (`242` cycles, equal -> `1#32` vs mismatched -> `0#32`).
 
-### Unified M-Mode & `boot0` Refinement (`MMode/`, `7` files, `14,628` LOC)
+### Unified M-Mode & `boot0` Refinement (`MMode/`, `7` files, `14,676` LOC)
 
 Seven modules under `MMode/` extend the refinement stack toward `Kraken.RISCV.MmioByteSteps
 .rv32imacM` and the `v0.10.0` `bao1x-boot0.img` bootloader without modifying M3 modules:

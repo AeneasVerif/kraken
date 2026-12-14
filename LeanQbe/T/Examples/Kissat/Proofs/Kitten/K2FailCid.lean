@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_compute_failing_cid
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Analyze
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Views
@@ -30,7 +29,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref

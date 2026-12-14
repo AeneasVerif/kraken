@@ -1,0 +1,15 @@
+# One per line: <module to import> <fully qualified constant>.
+# B-Rep MasterSoundness witness-bridge discharges (RaySamplesCoverSolids, hBvhModels,
+# hBvhRootDisj, UvFaceCoverCertOk, DisjointSheetMapCertOk, L3 Nullstellensatz, and
+# zero-hypothesis specialized MasterSoundness SetEq3 corollaries; all <= std3, 0 sorry).
+
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.brep_disjoint_boxes_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.brep_disjoint_ivBox3_bvh_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.concrete_separated_cubes_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.brep_overlapping_slab_boxes_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.brep_overlapping_3d_corner_boxes_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.concrete_overlapping_cubes_l3_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.concrete_3d_corner_overlap_l3_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.native_hBvhModels_discharge_of_bvhTree
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.native_hCover_discharge_of_boxGrid
+LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges LeanQbe.T.Examples.BRep.Proofs.uv_hole_and_curved_export_complete_discharge

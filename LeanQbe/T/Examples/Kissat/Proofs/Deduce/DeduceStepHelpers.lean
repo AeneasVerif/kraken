@@ -5,12 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.DeduceLoopHelpers
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_reason
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_reset_analyzed
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_binary_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_large_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_on_the_fly_subsume
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -29,7 +24,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

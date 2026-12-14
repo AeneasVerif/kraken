@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.ZeroPeel
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 public import LeanQbe.T.Wf
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.WPLemmas
@@ -291,32 +292,38 @@ mutual
     | _, _ => none
 end
 
-local macro "peel_opt1" h1:ident ":" e1:term "at" hr:ident : tactic =>
-  `(tactic| (
-    cases $h1:ident : ($e1)
-    · rw [$h1:ident] at $hr:ident; cases $hr:ident
-    rw [$h1:ident] at $hr:ident; dsimp only [Option.map] at $hr:ident
-    injection $hr:ident with $hr:ident))
+local fc_recipe! zpOpt1R (h1 hr) := "
+  dsimp only [remapTFlatWith, remapTBlocksWith, remapTupWith] at $hr
+  obtain ⟨_, $h1, rfl⟩ := Option.map_eq_some_iff.mp $hr"
 
-local macro "peel_opt2" h1:ident ":" e1:term "," h2:ident ":" e2:term "at" hr:ident : tactic =>
-  `(tactic| (
-    cases $h1:ident : ($e1)
-    · rw [$h1:ident] at $hr:ident; cases ($e2) <;> cases $hr:ident
-    cases $h2:ident : ($e2)
-    · rw [$h1:ident, $h2:ident] at $hr:ident; cases $hr:ident
-    rw [$h1:ident, $h2:ident] at $hr:ident; injection $hr:ident with $hr:ident))
+local fc_recipe! zpOpt2R (h1 e1 h2 e2 hr) := "
+  dsimp only [remapTFlatWith, remapTBlocksWith, remapTupWith] at $hr
+  rcases $h1 : $e1 with _ | _
+  · rw [$h1] at $hr; rcases $e2 with _ | _ <;> cases $hr
+  rcases $h2 : $e2 with _ | _
+  · rw [$h1, $h2] at $hr; cases $hr
+  rw [$h1, $h2] at $hr; injection $hr with $hr; subst $hr"
 
-local macro "peel_opt3"
-    h1:ident ":" e1:term "," h2:ident ":" e2:term "," h3:ident ":" e3:term "at" hr:ident :
-    tactic =>
-  `(tactic| (
-    cases $h1:ident : ($e1)
-    · rw [$h1:ident] at $hr:ident; cases ($e2) <;> cases ($e3) <;> cases $hr:ident
-    cases $h2:ident : ($e2)
-    · rw [$h1:ident, $h2:ident] at $hr:ident; cases ($e3) <;> cases $hr:ident
-    cases $h3:ident : ($e3)
-    · rw [$h1:ident, $h2:ident, $h3:ident] at $hr:ident; cases $hr:ident
-    rw [$h1:ident, $h2:ident, $h3:ident] at $hr:ident; injection $hr:ident with $hr:ident))
+local fc_recipe! zpOpt3R (h1 e1 h2 e2 h3 e3 hr) := "
+  dsimp only [remapTFlatWith, remapTBlocksWith, remapTupWith] at $hr
+  rcases $h1 : $e1 with _ | _
+  · rw [$h1] at $hr; rcases $e2 with _ | _ <;> rcases $e3 with _ | _ <;> cases $hr
+  rcases $h2 : $e2 with _ | _
+  · rw [$h1, $h2] at $hr; rcases $e3 with _ | _ <;> cases $hr
+  rcases $h3 : $e3 with _ | _
+  · rw [$h1, $h2, $h3] at $hr; cases $hr
+  rw [$h1, $h2, $h3] at $hr; injection $hr with $hr; subst $hr"
+
+public section
+
+/-- Zero-quotation 66-case `Nat` width unpacker (`0..64` and `≥ 65`) shared across `ZeroPeel*`. -/
+fc_recipe! peelW64R (w) := "
+  rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+    _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+    _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+    _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _"
+
+end
 
 /-- Lifts single-argument typing preservation across `remapTupWith`. -/
 private theorem remapTupWith_wf
@@ -330,9 +337,7 @@ private theorem remapTupWith_wf
       checkArgs (GExtra ++ G1) args = true → checkArgs (GExtra ++ G2) args' = true
   | [], (), (), _, _ => rfl
   | _ :: _, (a, rest), _, hr, ha => by
-    dsimp only [remapTupWith] at hr
-    peel_opt2 h1 : rArg GExtra.length a, h2 : remapTupWith rArg GExtra.length rest at hr
-    subst hr
+    frecipe zpOpt2R h1 (rArg GExtra.length a) h2 (remapTupWith rArg GExtra.length rest) hr
     dsimp only [checkArgs] at ha ⊢; rw [Bool.and_eq_true] at ha ⊢
     exact ⟨hArg GExtra h1 ha.1, remapTupWith_wf hArg h2 ha.2⟩
 
@@ -350,10 +355,9 @@ public theorem remapTFlatWith_wf
       ∀ {D : List (List Ty)},
       tf.wfCheck (GExtra ++ G1) D = true → tf'.wfCheck (GExtra ++ G2) D = true
   | .let_ (ts := ts) op k, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTupWith rArg GExtra.length op.args,
-      h2 : remapTFlatWith rArg (GExtra.length + ts.length) k at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt2R h1 (remapTupWith rArg GExtra.length op.args)
+      h2 (remapTFlatWith rArg (GExtra.length + ts.length) k) hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
     rw [PassFlatKit.pushTypes_append] at hwf
     have hLen : (pushTypes ts GExtra).length = GExtra.length + ts.length := by
       rw [PassFlatKit.pushTypes_length, Nat.add_comm]
@@ -361,31 +365,27 @@ public theorem remapTFlatWith_wf
     exact ⟨remapTupWith_wf hArg h1 hwf.1,
       by simpa only [PassFlatKit.pushTypes_append] using hk⟩
   | .roAddr _ k, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt1 h2 : remapTFlatWith rArg (GExtra.length + 1) k at hr
-    subst hr; exact remapTFlatWith_wf hArg k (i64 :: GExtra) h2 hwf
+    intro hwf; frecipe zpOpt1R h2 hr
+    exact remapTFlatWith_wf hArg k (i64 :: GExtra) h2 hwf
   | .fnAddr _ k, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt1 h2 : remapTFlatWith rArg (GExtra.length + 1) k at hr
-    subst hr; exact remapTFlatWith_wf hArg k (i64 :: GExtra) h2 hwf
+    intro hwf; frecipe zpOpt1R h2 hr
+    exact remapTFlatWith_wf hArg k (i64 :: GExtra) h2 hwf
   | .load t a k, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : rArg GExtra.length a, h2 : remapTFlatWith rArg (GExtra.length + 1) k at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt2R h1 (rArg GExtra.length a)
+      h2 (remapTFlatWith rArg (GExtra.length + 1) k) hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
     exact ⟨hArg GExtra h1 hwf.1, remapTFlatWith_wf hArg k (t :: GExtra) h2 hwf.2⟩
   | .store v a k, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt3 h1 : rArg GExtra.length v, h2 : rArg GExtra.length a,
-      h3 : remapTFlatWith rArg GExtra.length k at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢
+    intro hwf; frecipe zpOpt3R h1 (rArg GExtra.length v) h2 (rArg GExtra.length a)
+      h3 (remapTFlatWith rArg GExtra.length k) hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢
     simp only [Bool.and_eq_true] at hwf ⊢
     exact ⟨⟨hArg GExtra h1 hwf.1.1, hArg GExtra h2 hwf.1.2⟩,
       remapTFlatWith_wf hArg k GExtra h3 hwf.2⟩
   | .call _ bs args k _, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTupWith rArg GExtra.length args,
-      h2 : remapTFlatWith rArg (GExtra.length + bs.length) k at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt2R h1 (remapTupWith rArg GExtra.length args)
+      h2 (remapTFlatWith rArg (GExtra.length + bs.length) k) hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
     rw [PassFlatKit.pushTypes_append] at hwf
     have hLen : (pushTypes bs GExtra).length = GExtra.length + bs.length := by
       rw [PassFlatKit.pushTypes_length, Nat.add_comm]
@@ -393,10 +393,9 @@ public theorem remapTFlatWith_wf
     exact ⟨remapTupWith_wf hArg h1 hwf.1,
       by simpa only [PassFlatKit.pushTypes_append] using hk⟩
   | .callTable _ bs idx args k, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt3 h0 : rArg GExtra.length idx, h1 : remapTupWith rArg GExtra.length args,
-      h2 : remapTFlatWith rArg (GExtra.length + bs.length) k at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; simp only [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt3R h0 (rArg GExtra.length idx) h1 (remapTupWith rArg GExtra.length args)
+      h2 (remapTFlatWith rArg (GExtra.length + bs.length) k) hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; simp only [Bool.and_eq_true] at hwf ⊢
     rw [PassFlatKit.pushTypes_append] at hwf
     have hLen : (pushTypes bs GExtra).length = GExtra.length + bs.length := by
       rw [PassFlatKit.pushTypes_length, Nat.add_comm]
@@ -404,10 +403,9 @@ public theorem remapTFlatWith_wf
     exact ⟨⟨hArg GExtra h0 hwf.1.1, remapTupWith_wf hArg h1 hwf.1.2⟩,
       by simpa only [PassFlatKit.pushTypes_append] using hk⟩
   | .callInd fn bs args k, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt3 h0 : rArg GExtra.length fn, h1 : remapTupWith rArg GExtra.length args,
-      h2 : remapTFlatWith rArg (GExtra.length + bs.length) k at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; simp only [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt3R h0 (rArg GExtra.length fn) h1 (remapTupWith rArg GExtra.length args)
+      h2 (remapTFlatWith rArg (GExtra.length + bs.length) k) hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; simp only [Bool.and_eq_true] at hwf ⊢
     rw [PassFlatKit.pushTypes_append] at hwf
     have hLen : (pushTypes bs GExtra).length = GExtra.length + bs.length := by
       rw [PassFlatKit.pushTypes_length, Nat.add_comm]
@@ -415,10 +413,9 @@ public theorem remapTFlatWith_wf
     exact ⟨⟨hArg GExtra h0 hwf.1.1, remapTupWith_wf hArg h1 hwf.1.2⟩,
       by simpa only [PassFlatKit.pushTypes_append] using hk⟩
   | .stackalloc _ _ ts b k, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTFlatWith rArg (GExtra.length + 1) b,
-      h2 : remapTFlatWith rArg (GExtra.length + ts.length) k at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt2R h1 (remapTFlatWith rArg (GExtra.length + 1) b)
+      h2 (remapTFlatWith rArg (GExtra.length + ts.length) k) hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
     rw [PassFlatKit.pushTypes_append] at hwf
     have hLen : (pushTypes ts GExtra).length = GExtra.length + ts.length := by
       rw [PassFlatKit.pushTypes_length, Nat.add_comm]
@@ -426,32 +423,27 @@ public theorem remapTFlatWith_wf
     exact ⟨remapTFlatWith_wf hArg b (i64 :: GExtra) h1 hwf.1,
       by simpa only [PassFlatKit.pushTypes_append] using hk⟩
   | .jnz c t e, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt3 h1 : rArg GExtra.length c, h2 : remapTFlatWith rArg GExtra.length t,
-      h3 : remapTFlatWith rArg GExtra.length e at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; simp only [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt3R h1 (rArg GExtra.length c) h2 (remapTFlatWith rArg GExtra.length t)
+      h3 (remapTFlatWith rArg GExtra.length e) hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; simp only [Bool.and_eq_true] at hwf ⊢
     exact ⟨⟨hArg GExtra h1 hwf.1.1, remapTFlatWith_wf hArg t GExtra h2 hwf.1.2⟩,
       remapTFlatWith_wf hArg e GExtra h3 hwf.2⟩
   | .jump _ args, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt1 h1 : remapTupWith rArg GExtra.length args at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt1R h1 hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, remapTupWith_wf hArg h1 hwf.2⟩
   | .ret vs, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt1 h1 : remapTupWith rArg GExtra.length vs at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; exact remapTupWith_wf hArg h1 hwf
+    intro hwf; frecipe zpOpt1R h1 hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; exact remapTupWith_wf hArg h1 hwf
   | .exit _ args, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt1 h1 : remapTupWith rArg GExtra.length args at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; exact remapTupWith_wf hArg h1 hwf
+    intro hwf; frecipe zpOpt1R h1 hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; exact remapTupWith_wf hArg h1 hwf
   | .hlt, _, _, hr => by
     intro _; dsimp only [remapTFlatWith] at hr; cases hr; rfl
   | .group bs k, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTBlocksWith rArg GExtra.length bs,
-      h2 : remapTFlatWith rArg GExtra.length k at hr
-    subst hr; dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt2R h1 (remapTBlocksWith rArg GExtra.length bs)
+      h2 (remapTFlatWith rArg GExtra.length k) hr
+    dsimp only [TFlat.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
     exact ⟨remapTBlocksWith_wf hArg bs GExtra h1 hwf.1,
       remapTFlatWith_wf hArg k GExtra h2 hwf.2⟩
 
@@ -471,10 +463,9 @@ private theorem remapTBlocksWith_wf
   | _, .nil, _, _, hr => by
     intro _; dsimp only [remapTBlocksWith] at hr; cases hr; rfl
   | _, .cons (ts := ts) b bs, GExtra, _, hr => by
-    intro hwf; dsimp only [remapTBlocksWith] at hr
-    peel_opt2 h1 : remapTFlatWith rArg (GExtra.length + ts.length) b,
-      h2 : remapTBlocksWith rArg GExtra.length bs at hr
-    subst hr; dsimp only [TBlocks.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
+    intro hwf; frecipe zpOpt2R h1 (remapTFlatWith rArg (GExtra.length + ts.length) b)
+      h2 (remapTBlocksWith rArg GExtra.length bs) hr
+    dsimp only [TBlocks.wfCheck] at hwf ⊢; rw [Bool.and_eq_true] at hwf ⊢
     rw [PassFlatKit.pushTypes_append] at hwf
     have hLen : (pushTypes ts GExtra).length = GExtra.length + ts.length := by
       rw [PassFlatKit.pushTypes_length, Nat.add_comm]
@@ -490,64 +481,56 @@ public theorem zpJumps_remapTFlatWith
     ∀ (tf : TFlat rs) (extra l : Nat) {tf' : TFlat rs},
       remapTFlatWith rArg extra tf = some tf' → zpJumps l tf' = zpJumps l tf
   | .let_ (ts := ts) op k, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTupWith rArg extra op.args,
-      h2 : remapTFlatWith rArg (extra + ts.length) k at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + ts.length) l h2
+    frecipe zpOpt2R h1 (remapTupWith rArg extra op.args)
+      h2 (remapTFlatWith rArg (extra + ts.length) k) hr
+    dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + ts.length) l h2
   | .roAddr _ k, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h2 : remapTFlatWith rArg (extra + 1) k at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + 1) l h2
+    frecipe zpOpt1R h2 hr
+    dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + 1) l h2
   | .fnAddr _ k, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h2 : remapTFlatWith rArg (extra + 1) k at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + 1) l h2
+    frecipe zpOpt1R h2 hr
+    dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + 1) l h2
   | .load _ a k, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : rArg extra a, h2 : remapTFlatWith rArg (extra + 1) k at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + 1) l h2
+    frecipe zpOpt2R h1 (rArg extra a) h2 (remapTFlatWith rArg (extra + 1) k) hr
+    dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + 1) l h2
   | .store v a k, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 h1 : rArg extra v, h2 : rArg extra a, h3 : remapTFlatWith rArg extra k at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k extra l h3
+    frecipe zpOpt3R h1 (rArg extra v) h2 (rArg extra a)
+      h3 (remapTFlatWith rArg extra k) hr
+    dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k extra l h3
   | .call _ bs args k _, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTupWith rArg extra args,
-      h2 : remapTFlatWith rArg (extra + bs.length) k at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + bs.length) l h2
+    frecipe zpOpt2R h1 (remapTupWith rArg extra args)
+      h2 (remapTFlatWith rArg (extra + bs.length) k) hr
+    dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + bs.length) l h2
   | .callTable _ bs idx args k, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 h0 : rArg extra idx, h1 : remapTupWith rArg extra args,
-      h2 : remapTFlatWith rArg (extra + bs.length) k at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + bs.length) l h2
+    frecipe zpOpt3R h0 (rArg extra idx) h1 (remapTupWith rArg extra args)
+      h2 (remapTFlatWith rArg (extra + bs.length) k) hr
+    dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + bs.length) l h2
   | .callInd fn bs args k, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 h0 : rArg extra fn, h1 : remapTupWith rArg extra args,
-      h2 : remapTFlatWith rArg (extra + bs.length) k at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + bs.length) l h2
+    frecipe zpOpt3R h0 (rArg extra fn) h1 (remapTupWith rArg extra args)
+      h2 (remapTFlatWith rArg (extra + bs.length) k) hr
+    dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + bs.length) l h2
   | .stackalloc _ _ ts b k, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTFlatWith rArg (extra + 1) b,
-      h2 : remapTFlatWith rArg (extra + ts.length) k at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + ts.length) l h2
+    frecipe zpOpt2R h1 (remapTFlatWith rArg (extra + 1) b)
+      h2 (remapTFlatWith rArg (extra + ts.length) k) hr
+    dsimp only [zpJumps]; exact zpJumps_remapTFlatWith rArg k (extra + ts.length) l h2
   | .jnz c t e, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 h1 : rArg extra c, h2 : remapTFlatWith rArg extra t,
-      h3 : remapTFlatWith rArg extra e at hr
-    subst hr; dsimp only [zpJumps]
+    frecipe zpOpt3R h1 (rArg extra c) h2 (remapTFlatWith rArg extra t)
+      h3 (remapTFlatWith rArg extra e) hr
+    dsimp only [zpJumps]
     rw [zpJumps_remapTFlatWith rArg t extra l h2, zpJumps_remapTFlatWith rArg e extra l h3]
   | .jump _ args, extra, _, _, hr => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h1 : remapTupWith rArg extra args at hr
-    subst hr; rfl
+    frecipe zpOpt1R h1 hr
+    rfl
   | .ret vs, extra, _, _, hr => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h1 : remapTupWith rArg extra vs at hr
-    subst hr; rfl
+    frecipe zpOpt1R h1 hr
+    rfl
   | .exit _ args, extra, _, _, hr => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h1 : remapTupWith rArg extra args at hr
-    subst hr; rfl
+    frecipe zpOpt1R h1 hr
+    rfl
   | .hlt, _, _, _, hr => by dsimp only [remapTFlatWith] at hr; cases hr; rfl
   | .group (sig := sig) bs k, extra, l, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTBlocksWith rArg extra bs, h2 : remapTFlatWith rArg extra k at hr
-    subst hr; dsimp only [zpJumps]
+    frecipe zpOpt2R h1 (remapTBlocksWith rArg extra bs) h2 (remapTFlatWith rArg extra k) hr
+    dsimp only [zpJumps]
     rw [zpJumpsB_remapTBlocksWith rArg bs extra (l + sig.length) h1,
       zpJumps_remapTFlatWith rArg k extra (l + sig.length) h2]
 
@@ -559,10 +542,9 @@ private theorem zpJumpsB_remapTBlocksWith
       remapTBlocksWith rArg extra bs = some bs' → zpJumpsB l bs' = zpJumpsB l bs
   | _, .nil, _, _, _, hr => by dsimp only [remapTBlocksWith] at hr; cases hr; rfl
   | _, .cons (ts := ts) b bs, extra, l, _, hr => by
-    dsimp only [remapTBlocksWith] at hr
-    peel_opt2 h1 : remapTFlatWith rArg (extra + ts.length) b,
-      h2 : remapTBlocksWith rArg extra bs at hr
-    subst hr; dsimp only [zpJumpsB]
+    frecipe zpOpt2R h1 (remapTFlatWith rArg (extra + ts.length) b)
+      h2 (remapTBlocksWith rArg extra bs) hr
+    dsimp only [zpJumpsB]
     rw [zpJumps_remapTFlatWith rArg b (extra + ts.length) l h1,
       zpJumpsB_remapTBlocksWith rArg bs extra l h2]
 end
@@ -579,9 +561,7 @@ private theorem denoteArgs_remapTupWith
       denoteArgs (vsExtra ++ vs1) args = denoteArgs (vsExtra ++ vs2) args'
   | [], (), (), _ => rfl
   | _ :: _, (a, rest), _, hr => by
-    dsimp only [remapTupWith] at hr
-    peel_opt2 h1' : rArg vsExtra.length a, h2' : remapTupWith rArg vsExtra.length rest at hr
-    subst hr
+    frecipe zpOpt2R h1' (rArg vsExtra.length a) h2' (remapTupWith rArg vsExtra.length rest) hr
     rw [denoteArgs_cons_eq, denoteArgs_cons_eq, hArg vsExtra h1',
       denoteArgs_remapTupWith V hArg h2']
 
@@ -600,10 +580,9 @@ public theorem denote_remapTFlatWith
       remapTFlatWith rArg vsExtra.length tf = some tf' →
       denote V L tf (vsExtra ++ vs1) ls = denote V L tf' (vsExtra ++ vs2) ls
   | .let_ (ts := ts) op k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 ha : remapTupWith rArg vsExtra.length op.args,
-      hk : remapTFlatWith rArg (vsExtra.length + ts.length) k at hr
-    subst hr; rw [denote_let_eq, denote_let_eq, denoteArgs_remapTupWith V hArg ha]
+    frecipe zpOpt2R ha (remapTupWith rArg vsExtra.length op.args)
+      hk (remapTFlatWith rArg (vsExtra.length + ts.length) k) hr
+    rw [denote_let_eq, denote_let_eq, denoteArgs_remapTupWith V hArg ha]
     cases denoteArgs (vsExtra ++ vs2) _ with
     | none => rfl
     | some _ =>
@@ -612,35 +591,30 @@ public theorem denote_remapTFlatWith
         (by rwa [PassFlatKit.pushTup_length])
       simpa only [PassFlatKit.pushTup_append] using hRec
   | .roAddr _ k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt1 hk : remapTFlatWith rArg (vsExtra.length + 1) k at hr
-    subst hr; dsimp only [denote]; congr 1; funext v
+    frecipe zpOpt1R hk hr
+    dsimp only [denote]; congr 1; funext v
     exact denote_remapTFlatWith V L hArg k (⟨i64, v⟩ :: vsExtra) ls hk
   | .fnAddr _ k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt1 hk : remapTFlatWith rArg (vsExtra.length + 1) k at hr
-    subst hr; dsimp only [denote]; congr 1; funext v
+    frecipe zpOpt1R hk hr
+    dsimp only [denote]; congr 1; funext v
     exact denote_remapTFlatWith V L hArg k (⟨i64, v⟩ :: vsExtra) ls hk
   | .load t a k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 ha : rArg vsExtra.length a, hk : remapTFlatWith rArg (vsExtra.length + 1) k at hr
-    subst hr; rw [denote_load_eq, denote_load_eq, hArg vsExtra ha]
+    frecipe zpOpt2R ha (rArg vsExtra.length a) hk (remapTFlatWith rArg (vsExtra.length + 1) k) hr
+    rw [denote_load_eq, denote_load_eq, hArg vsExtra ha]
     cases denoteArg (vsExtra ++ vs2) _ with
     | none => rfl
     | some _ =>
       dsimp only; congr 1; funext v
       exact denote_remapTFlatWith V L hArg k (⟨t, v⟩ :: vsExtra) ls hk
   | .store v a k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 hv : rArg vsExtra.length v, ha : rArg vsExtra.length a,
-      hk : remapTFlatWith rArg vsExtra.length k at hr
-    subst hr; rw [denote_store_eq, denote_store_eq, hArg vsExtra hv,
+    frecipe zpOpt3R hv (rArg vsExtra.length v) ha (rArg vsExtra.length a)
+      hk (remapTFlatWith rArg vsExtra.length k) hr
+    rw [denote_store_eq, denote_store_eq, hArg vsExtra hv,
       hArg vsExtra ha, denote_remapTFlatWith V L hArg k vsExtra ls hk]
   | .call _ bs args k _, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 ha : remapTupWith rArg vsExtra.length args,
-      hk : remapTFlatWith rArg (vsExtra.length + bs.length) k at hr
-    subst hr; rw [denote_call_eq, denote_call_eq, denoteArgs_remapTupWith V hArg ha]
+    frecipe zpOpt2R ha (remapTupWith rArg vsExtra.length args)
+      hk (remapTFlatWith rArg (vsExtra.length + bs.length) k) hr
+    rw [denote_call_eq, denote_call_eq, denoteArgs_remapTupWith V hArg ha]
     cases denoteArgs (vsExtra ++ vs2) _ with
     | none => rfl
     | some _ =>
@@ -649,10 +623,8 @@ public theorem denote_remapTFlatWith
         (by rwa [PassFlatKit.pushTup_length])
       simpa only [PassFlatKit.pushTup_append] using hRec
   | .callTable _ bs idx args k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 hi : rArg vsExtra.length idx, ha : remapTupWith rArg vsExtra.length args,
-      hk : remapTFlatWith rArg (vsExtra.length + bs.length) k at hr
-    subst hr
+    frecipe zpOpt3R hi (rArg vsExtra.length idx) ha (remapTupWith rArg vsExtra.length args)
+      hk (remapTFlatWith rArg (vsExtra.length + bs.length) k) hr
     rw [denote_callTable_eq, denote_callTable_eq, hArg vsExtra hi,
       denoteArgs_remapTupWith V hArg ha]
     cases denoteArg (vsExtra ++ vs2) _ with
@@ -666,10 +638,8 @@ public theorem denote_remapTFlatWith
           (by rwa [PassFlatKit.pushTup_length])
         simpa only [PassFlatKit.pushTup_append] using hRec
   | .callInd fn bs args k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 hf : rArg vsExtra.length fn, ha : remapTupWith rArg vsExtra.length args,
-      hk : remapTFlatWith rArg (vsExtra.length + bs.length) k at hr
-    subst hr
+    frecipe zpOpt3R hf (rArg vsExtra.length fn) ha (remapTupWith rArg vsExtra.length args)
+      hk (remapTFlatWith rArg (vsExtra.length + bs.length) k) hr
     rw [denote_callInd_eq, denote_callInd_eq, hArg vsExtra hf,
       denoteArgs_remapTupWith V hArg ha]
     cases denoteArg (vsExtra ++ vs2) _ with
@@ -683,10 +653,9 @@ public theorem denote_remapTFlatWith
           (by rwa [PassFlatKit.pushTup_length])
         simpa only [PassFlatKit.pushTup_append] using hRec
   | .stackalloc _ _ ts b k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 hb : remapTFlatWith rArg (vsExtra.length + 1) b,
-      hk : remapTFlatWith rArg (vsExtra.length + ts.length) k at hr
-    subst hr; rw [denote_stackalloc_eq, denote_stackalloc_eq]; congr 1
+    frecipe zpOpt2R hb (remapTFlatWith rArg (vsExtra.length + 1) b)
+      hk (remapTFlatWith rArg (vsExtra.length + ts.length) k) hr
+    rw [denote_stackalloc_eq, denote_stackalloc_eq]; congr 1
     · funext p d
       exact denote_remapTFlatWith V L hArg b (⟨i64, p⟩ :: vsExtra) [⟨ts, d⟩] hb
     · funext res
@@ -694,30 +663,25 @@ public theorem denote_remapTFlatWith
         (by rwa [PassFlatKit.pushTup_length])
       simpa only [PassFlatKit.pushTup_append] using hRec
   | .jnz c t e, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 hc : rArg vsExtra.length c, ht : remapTFlatWith rArg vsExtra.length t,
-      he : remapTFlatWith rArg vsExtra.length e at hr
-    subst hr; rw [denote_jnz_eq, denote_jnz_eq, hArg vsExtra hc,
+    frecipe zpOpt3R hc (rArg vsExtra.length c) ht (remapTFlatWith rArg vsExtra.length t)
+      he (remapTFlatWith rArg vsExtra.length e) hr
+    rw [denote_jnz_eq, denote_jnz_eq, hArg vsExtra hc,
       denote_remapTFlatWith V L hArg t vsExtra ls ht,
       denote_remapTFlatWith V L hArg e vsExtra ls he]
   | .jump _ args, vsExtra, _, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt1 ha : remapTupWith rArg vsExtra.length args at hr
-    subst hr; dsimp only [denote]; rw [denoteArgs_remapTupWith V hArg ha]
+    frecipe zpOpt1R ha hr
+    dsimp only [denote]; rw [denoteArgs_remapTupWith V hArg ha]
   | .ret vs, vsExtra, _, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt1 ha : remapTupWith rArg vsExtra.length vs at hr
-    subst hr; dsimp only [denote]; rw [denoteArgs_remapTupWith V hArg ha]
+    frecipe zpOpt1R ha hr
+    dsimp only [denote]; rw [denoteArgs_remapTupWith V hArg ha]
   | .exit _ args, vsExtra, _, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt1 ha : remapTupWith rArg vsExtra.length args at hr
-    subst hr; dsimp only [denote]; rw [denoteArgs_remapTupWith V hArg ha]
+    frecipe zpOpt1R ha hr
+    dsimp only [denote]; rw [denoteArgs_remapTupWith V hArg ha]
   | .hlt, _, _, _, hr => by dsimp only [remapTFlatWith] at hr; cases hr; rfl
   | .group bs k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 hb : remapTBlocksWith rArg vsExtra.length bs,
-      hk : remapTFlatWith rArg vsExtra.length k at hr
-    subst hr; rw [denote_group_eq, denote_group_eq]; congr 1
+    frecipe zpOpt2R hb (remapTBlocksWith rArg vsExtra.length bs)
+      hk (remapTFlatWith rArg vsExtra.length k) hr
+    rw [denote_group_eq, denote_group_eq]; congr 1
     · funext Js; exact denoteB_remapTBlocksWith V L hArg bs vsExtra (pushTup Js ls) hb
     · funext Js; exact denote_remapTFlatWith V L hArg k vsExtra (pushTup Js ls) hk
 
@@ -736,10 +700,9 @@ private theorem denoteB_remapTBlocksWith
       denoteB V L bs (vsExtra ++ vs1) ls = denoteB V L bs' (vsExtra ++ vs2) ls
   | _, .nil, _, _, _, hr => by dsimp only [remapTBlocksWith] at hr; cases hr; rfl
   | _, .cons (ts := ts) b bs, vsExtra, ls, _, hr => by
-    dsimp only [remapTBlocksWith] at hr
-    peel_opt2 hb : remapTFlatWith rArg (vsExtra.length + ts.length) b,
-      hbs : remapTBlocksWith rArg vsExtra.length bs at hr
-    subst hr; rw [denoteB_cons_eq, denoteB_cons_eq]; congr 1
+    frecipe zpOpt2R hb (remapTFlatWith rArg (vsExtra.length + ts.length) b)
+      hbs (remapTBlocksWith rArg vsExtra.length bs) hr
+    rw [denoteB_cons_eq, denoteB_cons_eq]; congr 1
     · funext xs
       have hRec := denote_remapTFlatWith V L hArg b (pushTup xs vsExtra) ls
         (by rwa [PassFlatKit.pushTup_length])
@@ -756,64 +719,55 @@ public theorem remapTFlatWith_callsOk
       remapTFlatWith rArg extra tf = some tf' →
       callsOkTF allowed exits tf → callsOkTF allowed exits tf'
   | .let_ (ts := ts) op k, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTupWith rArg extra op.args,
-      h2 : remapTFlatWith rArg (extra + ts.length) k at hr
-    subst hr; dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + ts.length) h2 h
+    frecipe zpOpt2R h1 (remapTupWith rArg extra op.args)
+      h2 (remapTFlatWith rArg (extra + ts.length) k) hr
+    dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + ts.length) h2 h
   | .roAddr _ k, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h2 : remapTFlatWith rArg (extra + 1) k at hr
-    subst hr; dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + 1) h2 h
+    frecipe zpOpt1R h2 hr
+    dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + 1) h2 h
   | .fnAddr _ k, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h2 : remapTFlatWith rArg (extra + 1) k at hr
-    subst hr; dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + 1) h2 h
+    frecipe zpOpt1R h2 hr
+    dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + 1) h2 h
   | .load _ a k, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : rArg extra a, h2 : remapTFlatWith rArg (extra + 1) k at hr
-    subst hr; dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + 1) h2 h
+    frecipe zpOpt2R h1 (rArg extra a) h2 (remapTFlatWith rArg (extra + 1) k) hr
+    dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + 1) h2 h
   | .store v a k, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 h1 : rArg extra v, h2 : rArg extra a, h3 : remapTFlatWith rArg extra k at hr
-    subst hr; dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k extra h3 h
+    frecipe zpOpt3R h1 (rArg extra v) h2 (rArg extra a)
+      h3 (remapTFlatWith rArg extra k) hr
+    dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k extra h3 h
   | .call _ bs args k _, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTupWith rArg extra args,
-      h2 : remapTFlatWith rArg (extra + bs.length) k at hr
-    subst hr; exact ⟨h.1, remapTFlatWith_callsOk k (extra + bs.length) h2 h.2⟩
+    frecipe zpOpt2R h1 (remapTupWith rArg extra args)
+      h2 (remapTFlatWith rArg (extra + bs.length) k) hr
+    exact ⟨h.1, remapTFlatWith_callsOk k (extra + bs.length) h2 h.2⟩
   | .callTable _ bs idx args k, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 h0 : rArg extra idx, h1 : remapTupWith rArg extra args,
-      h2 : remapTFlatWith rArg (extra + bs.length) k at hr
-    subst hr; exact ⟨h.1, remapTFlatWith_callsOk k (extra + bs.length) h2 h.2⟩
+    frecipe zpOpt3R h0 (rArg extra idx) h1 (remapTupWith rArg extra args)
+      h2 (remapTFlatWith rArg (extra + bs.length) k) hr
+    exact ⟨h.1, remapTFlatWith_callsOk k (extra + bs.length) h2 h.2⟩
   | .callInd fn bs args k, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 h0 : rArg extra fn, h1 : remapTupWith rArg extra args,
-      h2 : remapTFlatWith rArg (extra + bs.length) k at hr
-    subst hr; dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + bs.length) h2 h
+    frecipe zpOpt3R h0 (rArg extra fn) h1 (remapTupWith rArg extra args)
+      h2 (remapTFlatWith rArg (extra + bs.length) k) hr
+    dsimp only [callsOkTF] at h ⊢; exact remapTFlatWith_callsOk k (extra + bs.length) h2 h
   | .stackalloc _ _ ts b k, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTFlatWith rArg (extra + 1) b,
-      h2 : remapTFlatWith rArg (extra + ts.length) k at hr
-    subst hr; exact ⟨remapTFlatWith_callsOk b (extra + 1) h1 h.1,
+    frecipe zpOpt2R h1 (remapTFlatWith rArg (extra + 1) b)
+      h2 (remapTFlatWith rArg (extra + ts.length) k) hr
+    exact ⟨remapTFlatWith_callsOk b (extra + 1) h1 h.1,
       remapTFlatWith_callsOk k (extra + ts.length) h2 h.2⟩
   | .jnz c t e, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt3 h1 : rArg extra c, h2 : remapTFlatWith rArg extra t,
-      h3 : remapTFlatWith rArg extra e at hr
-    subst hr; exact ⟨remapTFlatWith_callsOk t extra h2 h.1, remapTFlatWith_callsOk e extra h3 h.2⟩
+    frecipe zpOpt3R h1 (rArg extra c) h2 (remapTFlatWith rArg extra t)
+      h3 (remapTFlatWith rArg extra e) hr
+    exact ⟨remapTFlatWith_callsOk t extra h2 h.1, remapTFlatWith_callsOk e extra h3 h.2⟩
   | .jump _ args, extra, _, hr, _ => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h1 : remapTupWith rArg extra args at hr
-    subst hr; trivial
+    frecipe zpOpt1R h1 hr
+    trivial
   | .ret vs, extra, _, hr, _ => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h1 : remapTupWith rArg extra vs at hr
-    subst hr; trivial
+    frecipe zpOpt1R h1 hr
+    trivial
   | .exit _ args, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr; peel_opt1 h1 : remapTupWith rArg extra args at hr
-    subst hr; exact h
+    frecipe zpOpt1R h1 hr
+    exact h
   | .hlt, _, _, hr, h => by dsimp only [remapTFlatWith] at hr; cases hr; exact h
   | .group bs k, extra, _, hr, h => by
-    dsimp only [remapTFlatWith] at hr
-    peel_opt2 h1 : remapTBlocksWith rArg extra bs, h2 : remapTFlatWith rArg extra k at hr
-    subst hr
+    frecipe zpOpt2R h1 (remapTBlocksWith rArg extra bs) h2 (remapTFlatWith rArg extra k) hr
     exact ⟨remapTBlocksWith_callsOk bs extra h1 h.1, remapTFlatWith_callsOk k extra h2 h.2⟩
 
 /-- Call-closure preservation for `remapTBlocksWith`. -/
@@ -826,19 +780,12 @@ private theorem remapTBlocksWith_callsOk
       callsOkBs allowed exits bs → callsOkBs allowed exits bs'
   | _, .nil, _, _, hr, _ => by dsimp only [remapTBlocksWith] at hr; cases hr; trivial
   | _, .cons (ts := ts) b bs, extra, _, hr, h => by
-    dsimp only [remapTBlocksWith] at hr
-    peel_opt2 h1 : remapTFlatWith rArg (extra + ts.length) b,
-      h2 : remapTBlocksWith rArg extra bs at hr
-    subst hr; exact ⟨remapTFlatWith_callsOk b (extra + ts.length) h1 h.1,
+    frecipe zpOpt2R h1 (remapTFlatWith rArg (extra + ts.length) b)
+      h2 (remapTBlocksWith rArg extra bs) hr
+    exact ⟨remapTFlatWith_callsOk b (extra + ts.length) h1 h.1,
       remapTBlocksWith_callsOk bs extra h2 h.2⟩
 end
 
-local macro "peel_w64_base" w:ident : tactic =>
-  `(tactic|
-    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
 
 /-- Generic eliminator for 32/64-bit single-IV `jump 0` group dispatchers (avoids `.olean`
 `match_1` leaks and avoids duplicating branch ASTs across 66 width cases). -/
@@ -865,7 +812,7 @@ public theorem singleJump0_cases {β : Type} {rs : List Ty} (ts0 : List Ty) (k :
   · cases t0 with
     | bool | float _ | pair _ _ => exact Or.inr (Or.inr rfl)
     | bits w =>
-      peel_w64_base w <;> try exact Or.inr (Or.inr rfl)
+      frecipe peelW64R w <;> try exact Or.inr (Or.inr rfl)
       · cases tsRest with
         | cons _ _ => exact Or.inr (Or.inr rfl)
         | nil =>
@@ -877,7 +824,7 @@ public theorem singleJump0_cases {β : Type} {rs : List Ty} (ts0 : List Ty) (k :
             · cases tj with
               | bool | float _ | pair _ _ => exact Or.inr (Or.inr rfl)
               | bits wj =>
-                peel_w64_base wj <;> try exact Or.inr (Or.inr rfl)
+                frecipe peelW64R wj <;> try exact Or.inr (Or.inr rfl)
                 cases tsJRest with
                 | cons _ _ => exact Or.inr (Or.inr rfl)
                 | nil =>
@@ -896,7 +843,7 @@ public theorem singleJump0_cases {β : Type} {rs : List Ty} (ts0 : List Ty) (k :
             · cases tj with
               | bool | float _ | pair _ _ => exact Or.inr (Or.inr rfl)
               | bits wj =>
-                peel_w64_base wj <;> try exact Or.inr (Or.inr rfl)
+                frecipe peelW64R wj <;> try exact Or.inr (Or.inr rfl)
                 cases tsJRest with
                 | cons _ _ => exact Or.inr (Or.inr rfl)
                 | nil =>
@@ -953,7 +900,7 @@ public theorem singleJump0_64_elim {α : Type} {rs ts0 : List Ty} {k : TFlat rs}
   · cases t0 with
     | bool | float _ | pair _ _ => cases h
     | bits w =>
-      peel_w64_base w <;> try cases h
+      frecipe peelW64R w <;> try cases h
       cases tsRest with
       | cons _ _ => cases h
       | nil =>
@@ -965,7 +912,7 @@ public theorem singleJump0_64_elim {α : Type} {rs ts0 : List Ty} {k : TFlat rs}
           · cases tj with
             | bool | float _ | pair _ _ => cases h
             | bits wj =>
-              peel_w64_base wj <;> try cases h
+              frecipe peelW64R wj <;> try cases h
               cases tsJRest with
               | cons _ _ => cases h
               | nil =>

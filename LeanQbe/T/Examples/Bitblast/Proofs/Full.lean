@@ -16,13 +16,13 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsShiftMulExterns
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsDivCpopExterns
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver
-import LeanQbe.T.Examples.Bitblast.Proofs.Validate
+public import LeanQbe.T.Examples.Bitblast.Proofs.Validate
 import LeanQbe.T.Examples.Bitblast.Proofs.Aig
-import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
+public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
-import LeanQbe.T.Examples.Bitblast.Proofs.Driver
+public import LeanQbe.T.Examples.Bitblast.Proofs.Driver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
@@ -44,7 +44,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Full
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.ProofUtil

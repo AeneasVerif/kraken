@@ -591,3 +591,134 @@ in [SPECTRAL_CATALOG.md](../LeanQbe/T/Examples/NumOpt/bench/SPECTRAL_CATALOG.md)
   - End-to-end `l0_card_bench` (`52` tasks via zero-copy `RoBuf.withLoaded` + `Code.runWithRo`):
     **`1.263×`** overall geomean (`1.125×` `Ext 2`, `1.161×` `Ext 3 M = 10`, **`0.971×`** on
     `scaled_wide` bounded tasks, **`0.82×`** on `comp_distinct` `scaled_mw_thz_jpl_cdms`).
+
+---
+
+## DevRez Genoa (`astoria:genoa`, EPYC 9B14 192-Core, `8994f3810`) Shootout & `EL0PS-1+2+4` Verified Provenance (`cb57f4e1d`)
+
+- **DevRez Host & Commit:** `8994f3810` (`2026-12-13`, `0` git edits during shootout) on
+  `ddcfr3.prod.google.com` (`astoria:genoa`, dual-socket **AMD EPYC 9B14** Zen 4 — `192` physical
+  cores / `384` threads, `768 MiB` L3 cache, `755 GiB` DDR5 RAM, NUMA distances `10/32`, Linux
+  `6.18.39-smp`, `avx512f/dq/bw/vl/ifma/vbmi/vnni/bf16` confirmed, idle `loadavg = 0.05 0.01 0.00`;
+  single-core runs pinned via `taskset -c 2` inside `gcontain /bench`; `51` static ELF64 binaries
+  verified `0 PT_INTERP`; single lease cleanly released `POST_AUDIT matched=0`).
+- **Live Real-Silicon EVEX-512 & `vcvtps2pd` Hardware Verification:**
+  - `test_evex512_static`: all **13 formally verified LeanQbe EVEX-512 `zmm` opcodes** (`9`
+    kernels) matched BOTH the C `<math.h> fma()` reference (`0 B` diff) AND Intel XED `ByteSem`
+    (`0 B` diff) across **`92/92` lanes bit-for-bit**.
+  - `test_vcvtps2pd_static`: **`VCVTPS2PD_PASS`** (`widen_lanes=68`, `dot_cases=31`,
+    `axpy_lanes=1132`).
+  - All `13` LeanQbe W^X JIT `CodeImage`s (including `bwenStage1Avx512Img` [`1,340` ZMM],
+    `bwenDualShardAvx512Img` [`113` ZMM], `bwenL0CardCheckerAvx512Img` [`81` ZMM],
+    `bwenStage1F32Img` [`92` `vcvtps2pd`], `bwenStage1L0CardF32Img` [`19` `vcvtps2pd`]) executed
+    natively on physical Genoa silicon.
+- **LeanQbe W^X JIT vs GCC 15.2 & Clang 21.1 `-O3 -march=x86-64-v4` (Post-Track-D `fcmp+jcc`):**
+  - **65-dataset convex portfolio:** `bwenStage1Img` achieved **`1.075×`** geomean (`1.051×`
+    median) vs GCC 15.2 `-v4` and **`1.042×`** geomean (`1.037×` median) vs Clang 21.1 `-v4`
+    (`65/65` Stage-2 certified).
+  - **Full real `gisette` (`6,000 × 4,955`, `227 MB`):** `bwenStage1Avx512Img` (EVEX-512 W^X JIT)
+    beat GCC 15.2 `-v4`: `895.4 ms vs 897.1 ms` (`r=0.01`) and **`2,206.2 ms vs 2,295.3 ms`**
+    (`1.040×` faster at `r=0.005`, `cert=1`).
+  - **Verified Stage-2 Checkers:** `bwenCscCheckerImg` ran **`0.934×`** (`7.1%` faster than GCC
+    15.2 `-v4`, `4/4` bit-exact); `bwenL0CardCheckerImg` / `bwenL0CardCheckerAvx512Img` ran
+    **`1.03×–1.16×` faster than GCC 15.2 `-v4`** on `9/9` emitted `L0C1` proof trees (`9/9`
+    bit-exact AVX2 vs GCC `-v4`); `bwenStage1CscImg` on `20k×100k` (`20M` nnz) ran within `0.2%` of
+    GCC 15.2 (`7.59 s vs 7.57 s`).
+  - **Hardware PMU & NUMA Scaling:** W^X JIT sustained **`3.16 IPC`** (`bwenCheckerImg`), **`3.01
+    IPC`** (`bwenDualShard{,Avx512}Img`), and **`2.62 IPC`** (`bwenL0CardChecker{,Avx512}Img`) with
+    `0.14%–0.47%` branch miss rates; `E2006-tfidf` CSC sustained `2.78 IPC` while dense `gisette`
+    (`0.87 IPC`, `34.7%` L1 miss) and `OpenSpecy` (`0.91 IPC`, `29.0%` L1 miss) are L2/L3/DRAM
+    bandwidth-bound. `WireShard` EVEX-512 JIT scaled to **`79.4 GB/s`** (`2.79 ms` @ `8T` Socket-0)
+    on `gisette 228 MB` and **`130.0 GB/s`** (`5.75 ms`, `4.67×` @ `64T`) on out-of-L3 `C2 764 MB`;
+    `Batched L0C1 GEMM` reached **`6,940 leaves/s` (`84.6 GFLOP/s`, `32.8×`)** on `OpenSpecy` at
+    `64T`; `MultiCore L0Card` reached **`29.00×` (`90.6%` efficiency)** on `32` tasks at `32T` with
+    `0.0%` NUMA drop through `192T`.
+
+### Convex Shootout Summary (`8994f3810`, Single-Core Pinned `taskset -c 2`)
+
+| Benchmark Cohort (`tol = 1e-10` / scale-norm on CSC) | **`ours` (`gcc_v4` / `clang_v4`)** | **`skglm v0.5`** | **`celer v0.7.4`** | **`adelie` (`gcc_v4`)** | Key Speedup / Outcome |
+|---|---:|---:|---:|---:|---|
+| **65-Dataset Portfolio** (`65/65` cert) | **`2.236 ms`** GM (`+0.347 ms` S2) | `12.37 ms` (`55/65`) | `8.81 ms` (`52/65`) | `8.61 ms` (`57/65`) | **`4.87×` vs `adelie`, `5.06×` vs `celer`, `6.51×` vs `skglm`, `521×` vs `HiGHS QP`, `624×` vs `OSQP`** |
+| **`gisette_full` `r=0.01 / 0.005`** (`6k×4955`, `227 MB`) | **`0.783 s`** / **`2.309 s`** (JIT A5 **`2.206 s`**) | `1.794 s` / `6.824 s` | `2.279 s` / `11.247 s` | `21.55 s` / `45.02 s` | **`2.29×–3.09×` vs `skglm`, `2.91×–5.10×` vs `celer`, `20.4×–27.5×` vs `adelie`** |
+| **`rcv1_full` `r=0.01 / 0.005`** (`20.2k×44.5k`, `1.5M` nnz) | **`1.254 s`** / **`3.648 s`** (`cert=1`) | `16.46 s` / `5.78 s` | `16.04 s` / `5.17 s` | `73.30 s` / `25.20 s` | **`12.8×–13.1×`** at `r=0.01`, **`1.42×–1.58×`** at `r=0.005` |
+| **`E2006-tfidf` `r=0.10 / 0.01`** (`16.1k×150.3k`, `20M` nnz) | **`0.650 s`** / **`24.97 s`** (`cert=1`) | `8.53 s` / `TO (>180s)` | `7.11 s` / `TO (>180s)` | `44.14 s` / `TO (>90s)` | **`10.9×–67.9×`** at `r=0.10`; **ONLY solver to converge & certify at `r=0.01` & `path50`** |
+| **Out-of-L3 `C2` (`764 MB`) & `C3` (`3.82 GB`)** | **`0.873 s`** / **`33.37 s`** | `38.29 s` / `55.06 s` | `94.12 s` / `105.09 s` | `TO (>60s)` | **`43.8×–107.8×`** on `C2`, **`1.65×–3.15×`** on `4 GB` `C3` |
+| **`20k×100k` CSC `S1 / S2 / S3`** (`2M–20M` nnz) | **`0.232 s` / `7.336 s` / `2.698 s`** (`3/3` cert) | `0.606 s` / `18.63 s` / `9.04 s` | `0.713 s` / `34.13 s` / `15.41 s` | `5.57 s` / `TO` / `TO` | **`2.54×–3.35×` vs `skglm`, `3.07×–5.71×` vs `celer`** |
+
+### Exact `ℓ₀` / `L0Card` / Rashomon Shootout & `A8` Appendix (`8994f3810`)
+
+- **288 Spectral Portfolio (`8s` cap):** `238/288 (82.6%)` global OPT in `7.61 ms` median (`17.89 ms`
+  geomean); on the 10-task Stage-2 suite, `ours` (`0.34–1.02 ms` + `0.025–0.094 ms` `L0C1` check)
+  outperformed `El0ps v0.0.4` by **`83×–3,340×`**, `L0BnB v1.0.0` by **`61×–14,700×`**, and
+  `HiGHS OA MIP` by **`290×–27,000×`**.
+- **4-Pillar Evaluation (`182` raw tasks across `well_spec_gaussian`, `misspec_corruption`,
+  `adversarial`, `heldout_mismatch`, `real_y`):** Dolan–Moré $\Delta_{\text{primal}} \le 1\%$:
+  **`bwen_l0_fast = 100.0%` (`86.6%` fastest)** vs `L0Learn CDPSI 43.3%`, `HiGHS OA 36.5%`,
+  `L0BnB 7.7%`, `El0ps 5.8%`, `abess 0.0%`. Certified gap $\le 10^{-4}$: **`33.6%` (`75/182`,
+  `ttg_cert = 823.4 ms`)** vs **`0.0%`** for all 5 upstream solvers. On hard correlated synthetic
+  `H1..H5` (`p` up to `16,384, K = 12`), `ours` hit **`F1 = 1.000` (`5/5`)** vs `El0ps 0/5`. On
+  12 real held-out mixtures, Rashomon Top-20 lifted true-compound recall **`72.9% → 90.6%`**
+  (`91.7%` at `ρ = 0`), while `64T` batched `L0C1` cut proof-check time `36.58 ms → 1.96 ms`
+  (`18.7×`).
+- **Separately Reported `A8` Conditioned-Input Appendix (`16` paired wide tasks × `6` solvers):**
+  Applying `AR(8)/Exact GLS + 2.5×-capped D_σ + Adaptive Schmid MS + Blind Spike Mask` lifted
+  planted-truth $\mathcal{R}_{5\%}$ coverage **`11/16 (68.8%) → 15/16 (93.8%, +25.0 pts)`** and
+  `ours_comp` `Acc@1` on `Etalon_Drift` (**`65% → 90%`**) and `Colored_1f2` (**`65% → 75%`**),
+  while accelerating `L0Learn CDPSI` by **`2.85×`** (`483.7 → 169.7 ms`, `+25.0 pts` Best-Obj
+  Win%); post-whitening residual floor slightly reduced 10s-cap exact dual certification
+  (`50% → 25%`).
+
+### Verified `EL0PS-1+2+4` Integration & Headlines (`83e8a7970` + `cb57f4e1d`)
+
+- **Formally Verified Mechanisms (`489` registered NumOpt headlines in
+  [scripts/headlines.d/numopt.txt](../scripts/headlines.d/numopt.txt), all `<= std3`, `0` `sorry`):**
+  - `38/38` pure Tier-0 soundness theorems in `Spec.L0.{L0El0psScreen,L0El0psTricks}` (`83e8a7970`)
+    covering `EL0PS-1` (`FIX1`, `COMP_DISTINCT` `MP_COMP` / `MP_DOM0`), `EL0PS-2` (outward-rounded
+    $\mu$ re-opt & zero-rescan `OP_RESCREEN_MU` cascade), `EL0PS-3` (inner sphere screening), and
+    `EL0PS-4` (Kelley perspective multi-cut dual + exact $2^{48}$ dyadic simplex weights).
+  - Closed `42`-fn AVX2 (`bwenL0CardCheckerImg`, `50,594 B`) and `44`-fn EVEX-512
+    (`bwenL0CardCheckerAvx512Img`) Stage-2 checkers + regenerated `bwenStage1L0CardImg`
+    (`314,023 B`, `0` legacy SSE, `1,763` Track-D fused `vucomisd+jcc`) with unfolded universal
+    `Eventually (byteStep1 ...)` `Wp` theorems over `[ArchimedeanField R]` (`cb57f4e1d`, `21/21`
+    hostile tampering attacks rejected on both AVX2 & EVEX-512, `12/12` `run_tests.sh --quick`
+    ASan+UBSan PASS).
+- **Controlled `EL0PS-1+2+4` Empirical Impact (`101` tasks = `69` Hard/Wide Stress + `32` Frontier,
+  `222/222` emitted `L0C1` certs verified `rc = 1`; `EL0PS-3` skipped per ablation):**
+  - **`EL0PS-4` Kelley multi-cut dual:** Collapsed open final optimality gaps across all `69` hard
+    tasks by **`15.7×`** (`253.1% → 16.1%`): `H1..H5` **`17.2×`** (`222.5% → 12.9%`), `Real-y`
+    `housing_poly3` **`104.1×`** (`749.2% → 7.20%`), `gisette` **`359.3×`** (`4,779.2% → 13.30%`),
+    and Wide Spectral Pure BSS (`ρ = 0`) **`+25.2%`** root `D_lo` lift (`23.7% → 9.8%` gap).
+  - **Combined `EL0PS` synergy on certified Frontier (`32` tasks) & Hard Spectral:** **`-19.2%`**
+    BnB nodes (`170.5 → 137.8`), **`-7.6%`** GM solve time (**`-26.2%`** on `Top-M=10 +
+    COMP_DISTINCT` `626.5 → 462.3 ms`; up to **`4.48×`** faster on `FPbase M=10 CD` `765.7 →
+    170.8 ms`), **`-38.0%`** smaller `L0C1` proof trees (`1,623 → 1,007 KB`), and **`-27.0%`**
+    faster Stage-2 `L0C1` check time on `Top-M=10 CD` (`25.66 → 18.74 ms`).
+
+### Measurement & Numerical Provenance Caveats (Honest Accounting)
+
+1. **`f32` (`vcvtps2pd`) Stage-1 Comparator Caveat:** The `1.12×–2.93×` Genoa `s3a_jit_stage1`
+   `f32` numbers (`housing_poly2` `2.93×`, `bodyfat_poly2` `1.46×`, `L11` `1.27×`, `L13` `1.12×`)
+   used the `m = 1` non-`PROPOSAL_ONLY` comparator where Stage-1 `f64` ran extra polish/check work
+   on small problems; on tightly correlated ElasticNet/SGL (`L12`, `L15`, `gisette`) standalone
+   `f32` needed extra active-set polish (`0.10×–0.52×`). The representative production `f32` win
+   is **`1.38×`** hybrid `f32 → f64` on out-of-L3 (`> 512 MB`) dense matrices where memory
+   bandwidth dominates. Similarly, `bwenStage1L0CardF32Img` is currently `3–5×` slower than `f64`
+   pending SOS1/cached-dot/residual-CD porting into `bwen_l0_card_fast_f32.h`.
+2. **Dense Challenge `C1..C6` Tolerance Floor & `L15_sgl_overlap`:** The Genoa `8994f3810` dense
+   challenge suite `C1..C6` ran with raw unnormalized `tol = 1e-10`, which lies below the IEEE-754
+   binary64 Rump interval floor `n · u · P` on high-energy Tier-2 problems (`C4`, `C5` — later
+   diagnosed and fixed via scale-normalized `eff_tol = tol · max(1, 0.5‖y‖²)` in Track `C-T2`,
+   mirroring the `106×` speedup already observed on `S2` CSC). On `L15_sgl_overlap` (`500×4000`,
+   `400` overlapping groups), all four builds (`GCC -v4`, AVX2 JIT, EVEX-512 JIT, `f32`) hit the
+   iteration cap without certifying at raw `tol = 1e-10` (`cert=(0,0,0,0)`), while EVEX-512 JIT
+   still ran `1.07×` faster than AVX2 JIT (`367.4 ms vs 394.8 ms`).
+3. **AVX-512 vs AVX2 Horizontal Reduction `1`-ULP Parity:** On Zen 4 Genoa, `bwenL0CardCheckerImg`
+   (AVX2) matched GCC 15.2 `-v4` bit-for-bit on `9/9` `L0C1` proof trees, whereas 8-wide EVEX-512
+   ZMM (`bwenL0CardCheckerAvx512Img` and `bwenDualShardAvx512Img`) exhibited expected `1`-ULP
+   (`~1e-16`) horizontal FMA-tree summation-order differences vs 4-wide AVX2 on `4/9` `L0C1` proof
+   trees and `7` `DualShard` cases — every instance certified identically (`cert = 1`) under the
+   formally verified outward-rounded interval bounds.
+4. **Offline In-Repo Spectral Cache:** [fetch_spectral_datasets.py](../LeanQbe/T/Examples/NumOpt/bench/fetch_spectral_datasets.py)
+   is a deterministic offline **Voigt synthetic-catalog benchmark generator** mirroring the band
+   dimensions and noise regimes of [SPECTRAL_CATALOG.md](../LeanQbe/T/Examples/NumOpt/bench/SPECTRAL_CATALOG.md);
+   it does not download or parse raw JPL/HITRAN/NIST/ECOSTRESS files.

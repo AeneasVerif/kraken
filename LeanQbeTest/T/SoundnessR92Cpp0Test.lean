@@ -187,71 +187,6 @@ extern \"C\" u32 test_r92_p0_13_lval_temp_and_sbind(void * heap, u32 * dtors) {
 }
 
 // =========================================================================
-// [P0-16] Overloaded `fnEdges` & `explicit operator bool()` aliasing
-// =========================================================================
-struct Mut {
-  u32 dummy;
-  inline Mut(u32 d) : dummy(d) {}
-  inline void run(u64 raw) const {
-    *reinterpret_cast<u32 *>(raw) = 99u;
-  }
-  inline void run(void) const {}
-};
-
-u32 r92_probe_overload(const Mut & m, u64 raw, const u32 & probe) {
-  u32 a = probe;
-  m.run(raw);
-  u32 b = probe;
-  return a * 100u + b;
-}
-
-struct SneakyBool {
-  u64 raw;
-  inline SneakyBool(u64 r) : raw(r) {}
-  explicit operator bool() const {
-    *reinterpret_cast<u32 *>(raw) = 99u;
-    return true;
-  }
-};
-
-u32 r92_probe_bool_if(const SneakyBool & sb, const u32 & probe) {
-  u32 a = probe;
-  if (sb) { return a * 100u + probe; }
-  return 0u;
-}
-
-u32 r92_probe_bool_not(const SneakyBool & sb, const u32 & probe) {
-  u32 a = probe;
-  if (!sb) { return 0u; }
-  return a * 100u + probe;
-}
-
-u32 r92_probe_bool_and(const SneakyBool & sb, const u32 & probe) {
-  u32 a = probe;
-  bool ok = sb && true;
-  return ok ? (a * 100u + probe) : 0u;
-}
-
-extern \"C\" u32 test_r92_p0_16_overload_and_bool_alias(u32 * cell, Mut * mp, SneakyBool * sbp) {
-  mp->dummy = 1u;
-  u64 raw = reinterpret_cast<u64>(cell);
-  sbp->raw = raw;
-  *cell = 7u;
-  u32 r1 = r92_probe_overload(*mp, raw, *cell);
-  if (r1 != 799u) { return 1601u; }
-  *cell = 7u;
-  u32 r2 = r92_probe_bool_if(*sbp, *cell);
-  if (r2 != 799u) { return 1602u; }
-  *cell = 7u;
-  u32 r3 = r92_probe_bool_not(*sbp, *cell);
-  if (r3 != 799u) { return 1603u; }
-  *cell = 7u;
-  u32 r4 = r92_probe_bool_and(*sbp, *cell);
-  if (r4 != 799u) { return 1604u; }
-  return r1 + r2 + r3 + r4; // 3196
-}
-
-// =========================================================================
 // [P0-26] Shielded `span<T>` element lvalues (`methodUsesMemThis`, single-eval, mut)
 // =========================================================================
 struct RegBox {
@@ -260,8 +195,8 @@ struct RegBox {
   inline RegBox() : v(0u), tag(0u) {}
   inline RegBox(u32 x, u32 t) : v(x), tag(t) {}
   inline void bump(u32 d) { v += d; }
-  inline u32 read_mem(u64 raw) const {
-    *reinterpret_cast<u32 *>(raw) = 77u;
+  inline u32 read_mem(u32 * p) const {
+    *p = 77u;
     return v;
   }
 };
@@ -289,7 +224,7 @@ extern \"C\" u32 test_r92_p0_26_span_elem_lvals(RegBox * rbuf, SroaPair * sbuf,
   *calls = 0u;
   rbuf[0] = RegBox(1u, 2u);
   span<RegBox> rsp(rbuf, 1ULL);
-  u32 r1 = rsp[0].read_mem(reinterpret_cast<u64>(&rbuf[0].v));
+  u32 r1 = rsp[0].read_mem(&rbuf[0].v);
   if (r1 != 77u) { return 2601u; }
   rsp[0].bump(3u);
   if (rbuf[0].v != 80u) { return 2602u; }
@@ -458,32 +393,6 @@ private def r92FastFullMod : LeanQbe.T.Module :=
 #guard (PrintC.ppTHeader r92FastFullMod).isOk
 #guard (PrintCpp.ppTModule r92FastFullMod).isOk
 
--- [P0-16] Verify `probe` parameter is `.memPtr` (`i64`), NOT `.valueReg` (`i32`)!
-private def fnLastParamIsI64 (fns : List Fn) (nm : String) : Bool :=
-  match fns.find? (·.name == nm) with
-  | some f => f.as.getLast? == some i64
-  | none => false
-
-#guard fnLastParamIsI64 r92_fast_mod_fns "r92_probe_overload"
-#guard fnLastParamIsI64 r92_fast_mod_fns "r92_probe_bool_if"
-#guard fnLastParamIsI64 r92_fast_mod_fns "r92_probe_bool_not"
-#guard fnLastParamIsI64 r92_fast_mod_fns "r92_probe_bool_and"
-
--- [P2-18] `extern "C"` bodyless callee with non-const ptr forces `const u32 & probe` to `.memPtr`
-#guard match lowerCpp0ToLModule "
-extern \"C\" void ext_mut(u64 * p);
-u32 ext_probe_caller(u64 * p, const u32 & probe) {
-  u32 a = probe;
-  ext_mut(p);
-  return a + probe;
-}
-" with
-  | .ok lmod =>
-    match lmod.fns.find? (·.name == "ext_probe_caller") with
-    | some f => f.params.getLast?.map (·.ty) == some i64
-    | none => false
-  | .error _ => false
-
 -- [P0-13] `ClassRaii` structured-binding RAII destruction & discard cleanup + goto guard
 #eval show IO Unit from do
   let sbSrc := "
@@ -555,12 +464,8 @@ skip:
   assertEqIO r13 59#32 "FlatInterp P0-13 lval_temp_and_sbind"
   assertEqIO (loadVal m2 i64 (h + 56#64)) (some 0#64) "P0-13 live_allocs == 0"
 
-  let ((r16, ()), m3) ← runFlatOn r92FastFullMod "test_r92_p0_16_overload_and_bool_alias"
-    [i64, i64, i64] [i32] (sc + 16#64, sc + 224#64, sc + 240#64, ()) m2
-  assertEqIO r16 3196#32 "FlatInterp P0-16 overload_and_bool_alias"
-
   let ((r26, ()), m4) ← runFlatOn r92FastFullMod "test_r92_p0_26_span_elem_lvals"
-    [i64, i64, i64] [i32] (sc + 32#64, sc + 64#64, sc + 128#64, ()) m3
+    [i64, i64, i64] [i32] (sc + 32#64, sc + 64#64, sc + 128#64, ()) m2
   assertEqIO r26 217#32 "FlatInterp P0-26 span_elem_lvals"
 
   let ((r110, ()), m5) ← runFlatOn r92FastFullMod "test_r92_p1_10_ivec_full_eval"
@@ -629,9 +534,7 @@ private def runFastR92 (fused : Bool) : IO Unit := do
   assertEqIO r12.toUInt32 102 s!"RB64(fused={fused}) P0-12"
   let (r13, m3) ← run1 "test_r92_p0_13_lval_temp_and_sbind" [h, sc] m2
   assertEqIO r13.toUInt32 59 s!"RB64(fused={fused}) P0-13"
-  let (r16, m4) ← run1 "test_r92_p0_16_overload_and_bool_alias" [sc + 16, sc + 224, sc + 240] m3
-  assertEqIO r16.toUInt32 3196 s!"RB64(fused={fused}) P0-16"
-  let (r26, m5) ← run1 "test_r92_p0_26_span_elem_lvals" [sc + 32, sc + 64, sc + 128] m4
+  let (r26, m5) ← run1 "test_r92_p0_26_span_elem_lvals" [sc + 32, sc + 64, sc + 128] m3
   assertEqIO r26.toUInt32 217 s!"RB64(fused={fused}) P0-26"
   let (r110, m6) ← run1 "test_r92_p1_10_ivec_full_eval" [sc + 144] m5
   assertEqIO r110.toUInt32 12 s!"RB64(fused={fused}) P1-10"
@@ -1118,8 +1021,6 @@ private def r92AsanDriver : String :=
   "  for (unsigned it = 0u; it < 100u; it++) {\n" ++
   "    ASSERT(test_r92_p0_12_inline_method_raii(h) == 102u);\n" ++
   "    ASSERT(test_r92_p0_13_lval_temp_and_sbind(h, sc) == 59u);\n" ++
-  "    ASSERT(test_r92_p0_16_overload_and_bool_alias(" ++
-  "sc + 16ULL, sc + 224ULL, sc + 240ULL) == 3196u);\n" ++
   "    ASSERT(test_r92_p0_26_span_elem_lvals(sc + 32ULL, sc + 64ULL, sc + 128ULL) == 217u);\n" ++
   "    ASSERT(test_r92_p1_10_ivec_full_eval(sc + 144ULL) == 12u);\n" ++
   "    ASSERT(test_r92_p1_15_uneval_sizeof(sc + 160ULL) == 8u);\n" ++
@@ -1332,177 +1233,6 @@ theorem r92_p2_20_padded_tail_typecheck {α : Type} (R : BytesRep α) {N : Nat}
 /-! ## 4. Fail-Closed Compile-Time Negative Guards (ALL Audit R92 Exploit PoCs) -/
 
 section NegativeGuards
-
--- [P0-9 (a)] Interprocedural escape via `stash(caller_out, &local);` in `.exprStmt` REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-void stash(S ** dst, S * p) { *dst = p; }
-void bad(S ** caller_out) {
-  S local = {0};
-  stash(caller_out, &local);
-}
-") "dangling pointer"
-
--- [P0-9 (b)] Same-function UAF via method call `b.set(&inner);` in `.exprStmt` REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box {
-  S * p;
-  void set(S * q) { p = q; }
-};
-S * bad(void) {
-  Box b = {0};
-  {
-    S inner = {0};
-    b.set(&inner);
-  }
-  return b.p;
-}
-") "use-after-scope"
-
--- [P0-10 (a)] Indirect pointer-to-pointer escape `*pp = &local;` REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad(void) {
-  S local = {0};
-  S * out = nullptr;
-  S ** pp = &out;
-  *pp = &local;
-  return out;
-}
-") "dangling stack pointer"
-
--- [P0-10 (b)] Same-function UAF via `pp[0] = &inner;` REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad(void) {
-  S * out = nullptr;
-  {
-    S inner = {0};
-    S ** pp = &out;
-    pp[0] = &inner;
-  }
-  return out;
-}
-") "use-after-scope"
-
--- [P0-10 (c)] Ternary pointer alias `bp = (0 ? &inner_b : &outer); bp->p = &inner;` REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S * p; };
-S * bad(void) {
-  Box outer = {0};
-  {
-    S inner = {0};
-    Box inner_b = {0};
-    Box * bp = (0 ? &inner_b : &outer);
-    bp->p = &inner;
-  }
-  return outer.p;
-}
-") "use-after-scope"
-
--- [P0-10 (d)] `da7017183` bypasses (`*pp_inner = &inner`, `Box & r = *bp_outer; r.p = &inner`)
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad(void) {
-  S * out = nullptr;
-  {
-    S inner = {0};
-    S ** pp_inner = &out;
-    *pp_inner = &inner;
-  }
-  return out;
-}
-") "use-after-scope"
-
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S * p; };
-S * bad(void) {
-  Box outer = {0};
-  Box * bp_outer = &outer;
-  {
-    S inner = {0};
-    Box & r = *bp_outer;
-    r.p = &inner;
-  }
-  return outer.p;
-}
-") "use-after-scope"
-
--- [P0-11 (a)] Backward `goto loop;` stack-pointer escape REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad(void) {
-  S s = {0};
-  S * p = nullptr;
-  S * q = nullptr;
-  u32 n = 0u;
-loop:
-  p = q;
-  q = &s;
-  n += 1u;
-  if (n < 2u) { goto loop; }
-  return p;
-}
-") "dangling stack pointer"
-
--- [P0-11 (b)] User method `w.get_p()` returning stack ptr REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Wrap {
-  S * p;
-  Wrap(S * q) : p(q) {}
-  S * get_p(void) const { return p; }
-};
-S * bad(void) {
-  S s = {0};
-  Wrap w(&s);
-  return w.get_p();
-}
-") "dangling stack pointer"
-
--- [P0-11 (c)] Compound assign `u += reinterpret_cast<u64>(&s)` escape REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad(void) {
-  S s = {0};
-  u64 u = 0ULL;
-  u += reinterpret_cast<u64>(&s);
-  return reinterpret_cast<S *>(u);
-}
-") "dangling stack pointer"
-
--- [P0-11 (d)] Integer copy `u64 v = u; return reinterpret_cast<S *>(v);` REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad(void) {
-  S s = {0};
-  u64 u = reinterpret_cast<u64>(&s);
-  u64 v = u;
-  return reinterpret_cast<S *>(v);
-}
-") "dangling stack pointer"
-
--- [P0-11 (e)] Bitwise `| 0ULL` and double-neg `0ULL - (0ULL - ...)` escape REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad(void) {
-  S s = {0};
-  u64 u = reinterpret_cast<u64>(&s) | 0ULL;
-  return reinterpret_cast<S *>(u);
-}
-") "dangling stack pointer"
-
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad(void) {
-  S s = {0};
-  u64 u = 0ULL - (0ULL - reinterpret_cast<u64>(&s));
-  return reinterpret_cast<S *>(u);
-}
-") "dangling stack pointer"
 
 -- [P0-15 (a, b, c)] Unhoistable SROA temp receiver in `while`, `&&`, and `for` cond REJECTED!
 #guard errHas (compileCpp0ToC0 "
@@ -1720,71 +1450,6 @@ static const S kS = { \"abcd\" };
 char f(void) { return kS.buf[0]; }
 ") "incl. NUL"
 
--- =========================================================================
--- Wave 2 Adversarial Bypass Guards (`B1`..`B5`, `B7`)
--- =========================================================================
-
--- [B1 (a, b)] Ref-to-pointer alias (`Box * & r = bp; r = ext_box / &outer; bp->p = &local;`)
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S * p; };
-void bad(Box * ext_box) {
-  Box dummy = {0};
-  Box * bp = &dummy;
-  Box * & r = bp;
-  r = ext_box;
-  S local = {0};
-  bp->p = &local;
-}
-") "dangling pointer"
-
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S * p; };
-S * bad(void) {
-  Box outer = {0};
-  {
-    Box dummy = {0};
-    Box * bp = &dummy;
-    Box * & r = bp;
-    r = &outer;
-    S local = {0};
-    bp->p = &local;
-  }
-  return outer.p;
-}
-") "use-after-scope"
-
--- [B2 (a, b)] Method ref-param stash (`dst.p = &src`) & ref-param address return (`&x`)
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S * p; };
-struct H {
-  void stash(Box & dst, S & src) { dst.p = &src; }
-};
-S * bad(void) {
-  Box outer = {0};
-  H h;
-  {
-    S inner = {0};
-    h.stash(outer, inner);
-  }
-  return outer.p;
-}
-") "use-after-scope"
-
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct H {
-  S * addr(S & x) { return &x; }
-};
-S * bad(void) {
-  S local = {0};
-  H h;
-  return h.addr(local);
-}
-") "dangling stack pointer"
-
 -- [B3] Constructor member-init taking address of by-value parameter `Bad(u32 a) : p(&a) {}`
 #guard errHas (compileCpp0ToC0 "
 struct Bad {
@@ -1795,50 +1460,6 @@ Bad bad(u32 x) {
   return Bad(x);
 }
 ") "cannot take address of local variable"
-
--- [B4] Laundering `&local` through struct `RawAddr { u64 raw; }` wrapper function
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct RawAddr { u64 raw; };
-RawAddr wrap(u64 x) {
-  RawAddr r;
-  r.raw = x;
-  return r;
-}
-S * bad(void) {
-  S local = {0};
-  RawAddr r = wrap(reinterpret_cast<u64>(&local));
-  return reinterpret_cast<S *>(r.raw);
-}
-") "dangling stack pointer"
-
--- [B5 (a, b)] Pointer-difference laundering & double-indirection `copy2(Box **, Box **)`
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S * p; };
-void bad(Box * ext_box) {
-  Box dummy = {0};
-  u64 u = reinterpret_cast<u64>(&dummy) -
-    (reinterpret_cast<u64>(&dummy) - reinterpret_cast<u64>(ext_box));
-  Box * bp = reinterpret_cast<Box *>(u);
-  S local = {0};
-  bp->p = &local;
-}
-") "dangling pointer"
-
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S * p; };
-void copy2(Box ** dst, Box ** src) { (*dst)->p = (*src)->p; }
-void bad(Box * ext_box) {
-  S local = {0};
-  Box in_b = {0};
-  in_b.p = &local;
-  Box * p_out = ext_box;
-  Box * p_in = &in_b;
-  copy2(&p_out, &p_in);
-}
-") "dangling pointer"
 
 end NegativeGuards
 

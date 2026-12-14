@@ -5,9 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_variables
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
@@ -26,7 +25,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

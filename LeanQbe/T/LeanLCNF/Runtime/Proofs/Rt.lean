@@ -35,6 +35,17 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
+private theorem has_at {Γ : Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {f : Sym} {as bs : List Ty} {S : Spec as bs}
+    (he : ts[i]? = some ⟨f, as, bs, S, false⟩) :
+    Γ.Has f S :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? he) rfl
+
+private theorem lcnfAllocSpec_le_rem : lcnfAllocSpec.Le lcnfAllocRemSpec := by
+  rintro ⟨rt, sz, ⟨⟩⟩ m Q X ⟨st, R, h1, h2, h3, h4, hm, hk⟩
+  exact ⟨st, R, h1, h2, h3, h4, hm, fun p st' m' hp0 hp8 hpr hle _ hm' =>
+    hk p st' m' hp0 hp8 hpr hle hm'⟩
+
 /-- Signature list of `Runtime.Spec.Rt.specs` matches `rtR0Mod.fns` 1-to-1. -/
 public theorem specs_sigs :
     Runtime.Spec.Rt.specs.map SpecEntry.sig = rtR0Mod.fns.map Fn.sig := rfl
@@ -43,8 +54,8 @@ public theorem specs_sigs :
 public theorem cert :
     SegCert [] rtR0Mod.fns Runtime.Spec.Rt.specs := by
   intro Γ _hDeps hOwn
-  have hAlloc := Runtime.Spec.Rt.has_lcnf_alloc_basic hOwn
-  have hFree := Runtime.Spec.Rt.has_lcnf_free_obj hOwn
+  have hAlloc : Γ.Has "lcnf_alloc" lcnfAllocSpec := (has_at hOwn 0 rfl).of_le lcnfAllocSpec_le_rem
+  have hFree := has_at hOwn 1 rfl
   exact segRow (lcnf_alloc_rem_wp Γ) <| segRow (lcnf_free_obj_wp Γ) <|
     segRow (lcnf_dec_ref_cold_wp Γ hFree) <| segRow (lcnf_mark_persistent_wp Γ) <|
     segRow (lcnf_clo_under_wp Γ hAlloc hFree)
@@ -54,7 +65,7 @@ public abbrev rtR0Env : Env := Env.ofTable Runtime.Spec.Rt.specs
 
 /-- `rtR0Env` satisfies every row of `Runtime.Spec.Rt.specs`. -/
 public theorem rtR0Env_sat : rtR0Env.Sat Runtime.Spec.Rt.specs :=
-  Env.Sat.ofTable_self Runtime.Spec.Rt.specs_nodup
+  Env.Sat.ofTable_self (by decide)
 
 /-- Every function in `rtR0Mod` is well-formed. -/
 public theorem rtR0Mod_allFns_wf : AllFns Fn.Wf rtR0Mod.fns :=
@@ -96,7 +107,7 @@ public theorem lcnf_free_obj_sound :
 public theorem lcnf_dec_ref_cold_sound :
     ∀ xs m Q X, lcnfDecRefColdSpec xs m Q X →
       Func.wp rtR0Env lcnf_dec_ref_cold.body xs m Q X :=
-  lcnf_dec_ref_cold_wp rtR0Env (Runtime.Spec.Rt.has_lcnf_free_obj rtR0Env_sat)
+  lcnf_dec_ref_cold_wp rtR0Env (has_at rtR0Env_sat 1 rfl)
 
 /-- Closed `lcnf_mark_persistent` soundness under `rtR0Env`. -/
 public theorem lcnf_mark_persistent_sound :
@@ -108,8 +119,8 @@ public theorem lcnf_mark_persistent_sound :
 public theorem lcnf_clo_under_sound :
     ∀ xs m Q X, lcnfCloUnderSpec xs m Q X →
       Func.wp rtR0Env lcnf_clo_under.body xs m Q X :=
-  lcnf_clo_under_wp rtR0Env (Runtime.Spec.Rt.has_lcnf_alloc_basic rtR0Env_sat)
-    (Runtime.Spec.Rt.has_lcnf_free_obj rtR0Env_sat)
+  lcnf_clo_under_wp rtR0Env ((has_at rtR0Env_sat 0 rfl).of_le lcnfAllocSpec_le_rem)
+    (has_at rtR0Env_sat 1 rfl)
 
 /-- Concrete `Mem 64` non-vacuity (`XPost := False`) for `lcnf_dec_ref_cold` under `rtR0Env`. -/
 public theorem nv_dec_ref_cold_dag :

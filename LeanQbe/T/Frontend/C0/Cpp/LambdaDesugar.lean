@@ -508,6 +508,8 @@ mutual
       let defE? ← p.defaultVal.mapM (desugarExpr env)
       namedParams := namedParams ++ [{ ty := rty, name := some pnm, defaultVal := defE? }]
     let mut explicitBound : Std.HashSet String := paramBound
+    if let some (ctxNm, _) := env.sym.contextParam then
+      explicitBound := explicitBound.insert ctxNm
     let mut hasExplicitThis := false
     for c in caps do
       match c with
@@ -664,7 +666,11 @@ mutual
 
   private partial def desugarStmtList (env0 : LambdaEnv) (ss : List CppStmt) :
       LambdaM (List CppStmt × LambdaEnv) :=
-    desugarStmtListWithCaps env0 (scanByRefCapturedLocals ss) ss
+    let caps0 := scanByRefCapturedLocals ss
+    let caps := match env0.sym.contextParam with
+      | some (ctxNm, _) => caps0.erase ctxNm
+      | none => caps0
+    desugarStmtListWithCaps env0 caps ss
 
   private partial def desugarStmt (env0 : LambdaEnv) (byRefCaps : Std.HashSet String)
       (s : CppStmt) : LambdaM (List CppStmt × LambdaEnv) := do
@@ -706,7 +712,10 @@ mutual
       let args' ← args.mapM (desugarExpr env)
       finishCallStmt ops desugarLVal env byRefCaps tgts fn isG args'
     | .forStmt i? c? st? b =>
-      let forCaps := scanByRefCapturedForScope i? c? st? b
+      let forCaps0 := scanByRefCapturedForScope i? c? st? b
+      let forCaps := match env.sym.contextParam with
+        | some (ctxNm, _) => forCaps0.erase ctxNm
+        | none => forCaps0
       let (i'?, fEnv) ← match i? with
         | some (.block ss) =>
           let (ss', e') ← desugarStmtListWithCaps env forCaps ss
@@ -732,7 +741,10 @@ mutual
             | _ => ty
           | .error _ => ty
         else (resolveTypeInScope env'.sym env'.curNs env'.curUsings ty).toOption.getD ty
-      let bCaps := scanByRefCapturedLocals [b]
+      let bCaps0 := scanByRefCapturedLocals [b]
+      let bCaps := match env'.sym.contextParam with
+        | some (ctxNm, _) => bCaps0.erase ctxNm
+        | none => bCaps0
       if bCaps.contains nm && isScalarSlotPromotableTy env' elemTy then
         let rfNm := s!"__cap_rf_{nm}"
         let (slotStmts, rLoc) ← emitScalarSlotPromotion nm elemTy (some (.var rfNm))

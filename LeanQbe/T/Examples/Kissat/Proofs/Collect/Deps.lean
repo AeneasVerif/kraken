@@ -4,36 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_pop_watch
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_collect_lit_rank
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches_range
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_clauses_range
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_arena_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_watch_large_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_connected
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_watches_dedup
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_elim_large_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_sweep_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_arena
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_pass2
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_buffered
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_clauses_to_end
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_mark_reason_clauses_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_reduce
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_dense_collect
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_mark_reason_clauses
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -50,7 +25,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref

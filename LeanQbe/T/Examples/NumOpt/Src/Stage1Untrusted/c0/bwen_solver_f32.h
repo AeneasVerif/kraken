@@ -80,6 +80,17 @@ static inline u64 bf32_align8(u64 x) {
   return (x + 7ULL) & ~7ULL;
 }
 
+static inline u32 bf32_rd_u32(const u8 *p, u64 off) {
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
+  const u32 *q = (const u32 *)(p + off);
+  return q[0ULL];
+#else
+  u32 v = 0u;
+  memcpy(&v, p + off, sizeof(v));
+  return v;
+#endif
+}
+
 static inline u64 bf32_rd_u64(const u8 *p, u64 off) {
 #if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
   const u64 *q = (const u64 *)(p + off);
@@ -554,6 +565,21 @@ BWEN_FN bool bf32_parse_bwf1(const u8 *buf, u64 len, BwenF32Prob *pr) {
   }
   u64 expect = bwen_f32_prob_bytes_size(n, p, ng, flags);
   if (expect == 0ULL || total != expect || len < expect) { return false; }
+  if (n < n_pad) {
+    const u8 *xb = buf + BWEN_F32_HDR_BYTES;
+    u64 j = 0ULL;
+    while (j < p) {
+      u64 base = j * n_pad;
+      u64 i = n;
+      while (i < n_pad) {
+        if ((bf32_rd_u32(xb, (base + i) * 4ULL) & 0x7FFFFFFFu) != 0u) {
+          return false;
+        }
+        i = i + 1ULL;
+      }
+      j = j + 1ULL;
+    }
+  }
   u64 off = BWEN_F32_HDR_BYTES;
   pr->n = n;
   pr->p = p;
@@ -716,23 +742,19 @@ BWEN_FN bool bf32_init_state(const BwenF32Prob *pr, u8 *work, u64 wlen,
 
 static inline f64 bf32_scalar_prox(f64 cj, f64 aj, f64 lp, f64 ln,
                                    f64 lo, f64 hi) {
-  if (aj > 0.0) {
-    f64 bp = 0.0;
-    if (cj > lp) { bp = (cj - lp) / aj; }
-    else if (cj < -ln) { bp = (cj + ln) / aj; }
-    if (bp >= lo && bp <= hi) { return bp; }
-    f64 cand = iv_clamp(bp, lo, hi);
-    if (lo > 0.0) {
-      return iv_clamp((cj - lp) / aj, lo, hi);
-    }
-    if (hi < 0.0) {
-      return iv_clamp((cj + ln) / aj, lo, hi);
-    }
-    return cand;
+  if (!(aj > 0.0)) { return iv_clamp(0.0, lo, hi); }
+  f64 bp = 0.0;
+  if (cj > lp) { bp = (cj - lp) / aj; }
+  else if (cj < -ln) { bp = (cj + ln) / aj; }
+  if (bp >= lo && bp <= hi) { return bp; }
+  f64 cand = iv_clamp(bp, lo, hi);
+  if (lo > 0.0) {
+    return iv_clamp((cj - lp) / aj, lo, hi);
   }
-  if (cj > lp) { return hi; }
-  if (cj < -ln) { return lo; }
-  return iv_clamp(0.0, lo, hi);
+  if (hi < 0.0) {
+    return iv_clamp((cj + ln) / aj, lo, hi);
+  }
+  return cand;
 }
 
 static inline f64 bf32_coord_pen(const BwenF32Prob *pr, u64 j, f64 bj) {
@@ -1891,7 +1913,10 @@ BWEN_FN u64 bwen_f32_solve_bytes(const u8 *prob_buf, u64 plen,
   bf32_wr_u64(work, 40ULL, 0ULL);
   bf32_wr_u64(work, 48ULL, 0ULL);
   bf32_wr_u64(work, 56ULL, 0ULL);
-  if (prob_buf == NULL || plen < BWEN_F32_HDR_BYTES) { return 0ULL; }
+  if (prob_buf == NULL || plen < BWEN_F32_HDR_BYTES ||
+      (((u64)prob_buf | plen) & 7ULL) != 0ULL) {
+    return 0ULL;
+  }
   u64 n = bf32_rd_u64(prob_buf, 16ULL);
   u64 p = bf32_rd_u64(prob_buf, 24ULL);
   u64 ng = bf32_rd_u64(prob_buf, 32ULL);
@@ -1936,7 +1961,10 @@ BWEN_FN u64 bwen_f32_polish_f64_bytes(const u8 *prob_buf, u64 plen,
   bf32_wr_u64(work, 40ULL, 0ULL);
   bf32_wr_u64(work, 48ULL, 0ULL);
   bf32_wr_u64(work, 56ULL, 0ULL);
-  if (prob_buf == NULL || plen < BWEN_F32_HDR_BYTES) { return 0ULL; }
+  if (prob_buf == NULL || plen < BWEN_F32_HDR_BYTES ||
+      (((u64)prob_buf | plen) & 7ULL) != 0ULL) {
+    return 0ULL;
+  }
   u64 n = bf32_rd_u64(prob_buf, 16ULL);
   u64 p = bf32_rd_u64(prob_buf, 24ULL);
   u64 ng = bf32_rd_u64(prob_buf, 32ULL);

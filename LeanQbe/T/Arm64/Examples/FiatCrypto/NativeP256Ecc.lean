@@ -64,7 +64,6 @@ public def emitArm64P256EccAsm : Except String String :=
   emitLiveDebugAsm armTarget.toIsa armLegalTarget p256EccMod.fns fun fs c _ =>
     emitArm64DebugAsmChecked fs c none
 
-set_option maxHeartbeats 10000000 in
 fiat_assert_std3_suite! [arm64ByteSem, p256Ecc_arm64_abiClean_raw, p256Ecc_arm64_ctOpClean_raw,
   p256Ecc_arm64_doit_raw, p256Ecc_arm64_field_branchless_raw, p256EccReal,
   p256Ecc_arm64_spec, p256Ecc_arm64_exists_returns]

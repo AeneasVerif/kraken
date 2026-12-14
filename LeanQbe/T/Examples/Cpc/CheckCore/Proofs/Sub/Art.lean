@@ -53,7 +53,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
-open Std Std.Sat Std.ExtHashMap Std.Tactic.BVDecide
+open Std Std.Internal.Sat Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.ProofUtil
 open LeanQbe.T.FC.RegionBytes LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib

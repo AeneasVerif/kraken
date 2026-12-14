@@ -59,6 +59,319 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Complete-Leaf Step D (`u = 0`): Unconditional Closure (`prOut = true`, finite `minDLo`) -/
 
+/-- Generic complete-leaf Step D completeness WP (`M = 1`, `<= std3`): parameterized by arbitrary
+conjugate/dual call discharges (`hConjCall`, `hDualCall`) and gap-closure lemma (`hGapClose`),
+shared verbatim between S3-B strong-convexity completeness and CR-3 relaxed completeness! -/
+public theorem dfs_comp_stepD_leaf_gen_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {probPtr lam0Ptr stPtr tol flags pBV kBV mBV k1Val uVal jVal sp1 : BitVec 64}
+    {screenOn pruned : Bool} {Jcd : Cont [i64, .bool]}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
+    {hl0 : L0CardValidProb P lam0}
+    {lam0Ws : List (BitVec 64)} {st0 stC : BwenL0CardStateStruct}
+    {sbC : L0CardBufs} {R : Mem 64 → Prop} {mC : Mem 64}
+    {ConjPost : List (BitVec 64) → Prop} {DualPost : Rat → Prop}
+    (hSubHiC : Γ.Has "f64_sub_hi" f64SubHiCompSpec)
+    (hM1 : st0.poolM = 1#64) (htolF : f64IsFinite tol = true)
+    (hpBV : pBV = ps.p) (hkBV : kBV = st0.cardK) (hmBV : mBV = st0.poolM)
+    (hPrF : pruned = false) (hu0 : uVal = 0#64)
+    (hWfC : L0CardBufsWf P.n P.p 1 sbC) (hPtC : L0CardPtEq stC st0)
+    (hLen1 : stC.poolLen = 1#64)
+    (hPoolFin : PoolWordsFinite P.p 1 sbC.poolPHiWs sbC.poolBetaWs)
+    (hMinOr : stC.minDLo = ivPInfBits ∨ f64IsFinite stC.minDLo = true)
+    (hInvC : UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
+      (decodePool P.p sbC.poolPHiWs sbC.poolBetaWs 1) (f64ValRat tol)
+      (decodeAssign P.p sbC.curAssignBs ::
+        decodeStack P.p (bwenAlign8 P.p) sbC.stackBs sp1.toNat))
+    (hU1Le : f64ValRat (sbC.poolPHiWs.getD 0 0#64) ≤ f64ValRat stC.cert.P_hi)
+    (hPHi890 : f64ValRat stC.cert.P_hi ≤ pow2Z 890)
+    (hConjCall : ∀ (Q' : Post [.bool]) (R' : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array (t := i8) st0.pCurAssign sbC.curAssignBs ⋆
+        array64 st0.pThetaCand sbC.thetaCandWs ⋆ array64 st0.pCjBuf sbC.cjWs ⋆
+        BwenCertOutMem stPtr stC.cert ⋆ R') mC →
+      (∀ (cjWs1 : List (BitVec 64)) (cert1 : BwenCertOutStruct) (m1 : Mem 64),
+        cjWs1.length = P.p →
+        (ProbMem probPtr ps pb ⋆ array (t := i8) st0.pCurAssign sbC.curAssignBs ⋆
+          array64 st0.pThetaCand sbC.thetaCandWs ⋆ array64 st0.pCjBuf cjWs1 ⋆
+          BwenCertOutMem stPtr cert1 ⋆ R') m1 →
+        ConjBounds P (decodeAssign P.p sbC.curAssignBs)
+          (fun i => f64ValRat (sbC.thetaCandWs.getD i.val 0#64)) cjWs1 →
+        ConjPost cjWs1 → Q' (true, ()) m1) →
+      Γ "bwen_l0_card_compute_conj" [i64, i64, i64, i64, i64] [.bool]
+        (probPtr, st0.pCurAssign, st0.pThetaCand, st0.pCjBuf, stPtr, ()) mC Q' X)
+    (hDualCall : ∀ (st1 : BwenL0CardStateStruct) (cjWs1 : List (BitVec 64)) (m1 : Mem 64)
+        (Q' : Post [.bool]) (R' : Mem 64 → Prop),
+      L0CardPtEq st1 st0 → cjWs1.length = P.p →
+      ConjBounds P (decodeAssign P.p sbC.curAssignBs)
+        (fun i => f64ValRat (sbC.thetaCandWs.getD i.val 0#64)) cjWs1 →
+      ConjPost cjWs1 →
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆ BwenL0CardStateMem stPtr st1 ⋆
+        array64 st1.pThetaCand sbC.thetaCandWs ⋆ array64 st1.pCjBuf cjWs1 ⋆
+        array (t := i8) st1.pCurAssign sbC.curAssignBs ⋆ R') m1 →
+      (∀ (certD : BwenCertOutStruct) (mD : Mem 64),
+        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+          BwenL0CardStateMem stPtr { st1 with cert := certD } ⋆
+          array64 st1.pThetaCand sbC.thetaCandWs ⋆ array64 st1.pCjBuf cjWs1 ⋆
+          array (t := i8) st1.pCurAssign sbC.curAssignBs ⋆ R') mD →
+        f64IsFinite certD.D_lo = true →
+        L0CardNodeDualCert P lam0 (decodeAssign P.p sbC.curAssignBs) st0.cardK.toNat
+          (fun i => f64ValRat (sbC.thetaCandWs.getD i.val 0#64)) 0 (f64ValRat certD.D_lo)
+          (fun j => f64ValRat (cjWs1.getD j.val 0#64)) →
+        (f64ValRat certD.D_lo).abs ≤ pow2Z 900 →
+        DualPost (f64ValRat certD.D_lo) → Q' (true, ()) mD) →
+      Γ "bwen_l0_card_node_dual_lower" [i64, i64, i64, i64, f64] [.bool]
+        (probPtr, lam0Ptr, stPtr, st0.cardK, 0#64, ()) m1 Q' X)
+    (hGapClose : ∀ D_lo gap_hi : Rat, DualPost D_lo →
+      gap_hi ≤ f64ValRat (sbC.poolPHiWs.getD 0 0#64) - D_lo +
+        4 * u64 * (f64ValRat (sbC.poolPHiWs.getD 0 0#64) - D_lo).abs + 4 * eta64 →
+      gap_hi ≤ f64ValRat tol)
+    (hmCFull : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+      L0CardStateMem stPtr stC sbC ⋆ R) mC)
+    (hOut : ∀ (jOut : BitVec 64) (stA : BwenL0CardStateStruct) (sbA : L0CardBufs) (mA : Mem 64),
+      L0CardBufsWf P.n P.p 1 sbA → L0CardPtEq stA st0 →
+      stA.nodesExplored = stC.nodesExplored → stA.poolLen = 1#64 →
+      f64IsFinite stA.minDLo = true →
+      sbA.poolPHiWs = sbC.poolPHiWs → sbA.poolBetaWs = sbC.poolBetaWs →
+      sbA.stackBs = sbC.stackBs →
+      UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
+        (decodePool P.p sbA.poolPHiWs sbA.poolBetaWs 1) (f64ValRat tol)
+        (decodeStack P.p (bwenAlign8 P.p) sbA.stackBs sp1.toNat) →
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+        L0CardStateMem stPtr stA sbA ⋆ R) mA →
+      Jcd (jOut, true, ()) mA) :
+    wp Γ Q X (dfsStepDSub probPtr lam0Ptr stPtr tol pBV kBV mBV screenOn k1Val uVal pruned
+      (Jcd, ()) jVal) mC := by
+  subst hpBV hkBV hmBV hPrF hu0
+  let stride := bwenAlign8 P.p
+  have hPtRW := l0CardPtEq_fields st0
+  have hmCExp := (cardDfsFullMem_iff_expMem stC hPtC sbC mC).mp hmCFull
+  clear hmCFull; unfold CardDfsExpMem at hmCExp
+  unfold dfsStepDSub
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      have hmConjCall :
+          (ProbMem probPtr ps pb ⋆ array (t := i8) st0.pCurAssign sbC.curAssignBs ⋆
+            array64 st0.pThetaCand sbC.thetaCandWs ⋆ array64 st0.pCjBuf sbC.cjWs ⋆
+            BwenCertOutMem stPtr stC.cert ⋆
+            (array64 (stPtr + 72#64)
+                [st0.pPoolPHi, st0.pPoolBeta, st0.pBetaCand, st0.pThetaCand, st0.pRCand,
+                 st0.pWork2n, st0.pCjBuf, st0.pGBuf, st0.pCurAssign, st0.pStackBuf, st0.cardK,
+                 st0.poolM, stC.poolLen, stC.minDLo, stC.nodesExplored] ⋆
+              array64 lam0Ptr lam0Ws ⋆ array64 st0.pPoolPHi sbC.poolPHiWs ⋆
+              array64 st0.pPoolBeta sbC.poolBetaWs ⋆ array64 st0.pBetaCand sbC.betaCandWs ⋆
+              array64 st0.pRCand sbC.rCandWs ⋆ array64 st0.pWork2n sbC.w2nWs ⋆
+              array64 st0.pGBuf sbC.gWs ⋆ array (t := i8) st0.pStackBuf sbC.stackBs ⋆ R)) mC := by
+        have h1 := (cardDfsFullMem_iff_expMem stC hPtC sbC mC).mpr hmCExp
+        unfold L0CardStateMem at h1; rw [cardStateMem_split_cert] at h1
+        obtain ⟨p1, p2, p3, p4, p5, p6, p7, p8, p9, p10⟩ := hPtRW stC hPtC
+        rw [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, hPtC.2.2.2.2.2.2.2.2.2.2.1,
+          hPtC.2.2.2.2.2.2.2.2.2.2.2] at h1
+        exact sep_cast h1 (by sep_perm)
+      refine head_wp_call
+        (vs := (probPtr, st0.pCurAssign, st0.pThetaCand, st0.pCjBuf, stPtr, ())) rfl
+        (hConjCall _ _ hmConjCall fun cjWs1 cert1 m1 hcjL hm1 hConj1 hConjTight => ?_)
+      let st1 : BwenL0CardStateStruct := { stC with cert := cert1 }
+      let sb1 : L0CardBufs := { sbC with cjWs := cjWs1 }
+      have hWf1 : L0CardBufsWf P.n P.p 1 sb1 :=
+        ⟨hWfC.1, hWfC.2.1, hWfC.2.2.1, hWfC.2.2.2.1, hWfC.2.2.2.2.1, hWfC.2.2.2.2.2.1, hcjL,
+          hWfC.2.2.2.2.2.2.2.1, hWfC.2.2.2.2.2.2.2.2.1, hWfC.2.2.2.2.2.2.2.2.2⟩
+      have hm1Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+          L0CardStateMem stPtr st1 sb1 ⋆ R) m1 := by
+        unfold L0CardStateMem; rw [cardStateMem_split_cert]
+        obtain ⟨p1, p2, p3, p4, p5, p6, p7, p8, p9, p10⟩ := hPtRW st1 hPtC
+        rw [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, hPtC.2.2.2.2.2.2.2.2.2.2.1,
+          hPtC.2.2.2.2.2.2.2.2.2.2.2]
+        exact sep_cast hm1 (by sep_perm)
+      clear hm1 hmCExp hmConjCall
+      sym =>
+        fstep
+        ftactic =>
+          have hJdualOut : ∀ (stA : BwenL0CardStateStruct) (mA : Mem 64),
+              L0CardPtEq stA st0 → stA.nodesExplored = stC.nodesExplored →
+              stA.poolLen = 1#64 → f64IsFinite stA.minDLo = true →
+              UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
+                (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1) (f64ValRat tol)
+                (decodeStack P.p stride sb1.stackBs sp1.toNat) →
+              (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                L0CardStateMem stPtr stA sb1 ⋆ R) mA →
+              True ∧ J (true, ()) mA := fun stA mA hPtA hNodA hLenA hMinFA hInvA hmA =>
+            ⟨trivial, hJ (true, ()) mA (by
+              sym => fsteps_nogrp; tactic =>
+                exact hOut jVal stA sb1 mA hWf1 hPtA hNodA hLenA hMinFA rfl rfl rfl hInvA hmA)⟩
+          clear hJ
+          sym =>
+            fsteps_nogrp
+            fstep
+            ftactic =>
+              have hJmu : True ∧ J (0#64, ()) m1 := by
+                refine ⟨trivial, hJ (0#64, ()) m1 ?_⟩; clear hJ
+                sym =>
+                  fstep
+                  ftactic =>
+                    have hJdl : ∀ (stA : BwenL0CardStateStruct) (mA : Mem 64),
+                        L0CardPtEq stA st0 → stA.nodesExplored = stC.nodesExplored →
+                        stA.poolLen = 1#64 → f64IsFinite stA.minDLo = true →
+                        UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
+                          (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1) (f64ValRat tol)
+                          (decodeStack P.p stride sb1.stackBs sp1.toNat) →
+                        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                          L0CardStateMem stPtr stA sb1 ⋆ R) mA →
+                        True ∧ J (true, ()) mA := fun stA mA h1 h2 h3 h4 h5 hmA =>
+                      ⟨trivial, hJ (true, ()) mA (by
+                        sym => fsteps_nogrp; tactic =>
+                          exact (hJdualOut stA mA h1 h2 h3 h4 h5 hmA).2)⟩
+                    clear hJ
+                    have hmDualCall :
+                        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                          BwenL0CardStateMem stPtr st1 ⋆
+                          array64 st1.pThetaCand sb1.thetaCandWs ⋆
+                          array64 st1.pCjBuf sb1.cjWs ⋆
+                          array (t := i8) st1.pCurAssign sb1.curAssignBs ⋆
+                          (array64 st1.pPoolPHi sb1.poolPHiWs ⋆
+                            array64 st1.pPoolBeta sb1.poolBetaWs ⋆
+                            array64 st1.pBetaCand sb1.betaCandWs ⋆
+                            array64 st1.pRCand sb1.rCandWs ⋆
+                            array64 st1.pWork2n sb1.w2nWs ⋆
+                            array64 st1.pGBuf sb1.gWs ⋆
+                            array (t := i8) st1.pStackBuf sb1.stackBs ⋆ R)) m1 := by
+                      unfold L0CardStateMem at hm1Full; exact sep_cast hm1Full (by sep_perm)
+                    refine head_wp_call (vs := (probPtr, lam0Ptr, stPtr, st0.cardK, 0#64, ())) rfl
+                      (hDualCall st1 cjWs1 m1 _ _ hPtC hcjL hConj1 hConjTight hmDualCall
+                        fun certD mD hmD hDloF hDualCert hDlo900 hDloLb => ?_)
+                    let stD : BwenL0CardStateStruct := { st1 with cert := certD }
+                    have hmDFull : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                        L0CardStateMem stPtr stD sb1 ⋆ R) mD := by
+                      unfold L0CardStateMem; exact sep_cast hmD (by sep_perm)
+                    clear hmD hm1Full hmDualCall
+                    have hmDExp := (cardDfsFullMem_iff_expMem stD hPtC sb1 mD).mp hmDFull
+                    clear hmDFull; unfold CardDfsExpMem at hmDExp
+                    have hPhiLen : sb1.poolPHiWs.length = 1 := hWf1.1
+                    have hPhiE : sb1.poolPHiWs[0]'(by omega) = sb1.poolPHiWs.getD 0 0#64 :=
+                      getElem_eq_getD sb1.poolPHiWs 0#64 (by omega) rfl
+                    have hU1F : f64IsFinite (sb1.poolPHiWs[0]'(by omega)) = true :=
+                      hPhiE ▸ (hPoolFin 0 (by omega)).1
+                    have hU1NN : 0 ≤ f64ValRat (sb1.poolPHiWs.getD 0 0#64) := by
+                      have h0lt : 0 < (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1).len := by
+                        rw [decodePool_len]; decide
+                      have hObj0 := (hInvC.1.2.1 0 h0lt).2.2
+                      have hNN := unifiedL0Obj_nonneg hl0
+                        ((decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1).beta 0)
+                      rw [decodePool_pHi (by decide)] at hObj0; grind
+                    have hDiff950 : (f64ValRat (sb1.poolPHiWs[0]'(by omega)) -
+                        f64ValRat certD.D_lo).abs ≤ pow2Z 950 := by
+                      rw [hPhiE]
+                      have hU1Abs : (f64ValRat (sb1.poolPHiWs.getD 0 0#64)).abs ≤ pow2Z 890 := by
+                        rw [rat_abs_eq, ite_eq_left hU1NN]; grind
+                      have h890 : pow2Z 890 ≤ pow2Z 900 := pow2Z_le_of_le (by omega)
+                      have h901 : pow2Z 901 = 2 * pow2Z 900 := pow2Z_add_one 900
+                      have h950 : pow2Z 901 ≤ pow2Z 950 := pow2Z_le_of_le (by omega)
+                      have htri := rat_abs_add_le (f64ValRat (sb1.poolPHiWs.getD 0 0#64))
+                        (-f64ValRat certD.D_lo)
+                      rw [rat_abs_neg] at htri
+                      have heq : f64ValRat (sb1.poolPHiWs.getD 0 0#64) + -f64ValRat certD.D_lo =
+                          f64ValRat (sb1.poolPHiWs.getD 0 0#64) - f64ValRat certD.D_lo := by grind
+                      rw [heq] at htri; grind
+                    sym =>
+                      fsteps_nogrp
+                      fstep
+                      ftactic =>
+                        have hJmid : ∀ (stA : BwenL0CardStateStruct) (mA : Mem 64),
+                            L0CardPtEq stA st0 → stA.nodesExplored = stC.nodesExplored →
+                            stA.poolLen = 1#64 → f64IsFinite stA.minDLo = true →
+                            UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
+                              (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1) (f64ValRat tol)
+                              (decodeStack P.p stride sb1.stackBs sp1.toNat) →
+                            (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                              L0CardStateMem stPtr stA sb1 ⋆ R) mA →
+                            True ∧ J (true, ()) mA := fun stA mA h1 h2 h3 h4 h5 hmA =>
+                          ⟨trivial, hJ (true, ()) mA (by
+                            sym => fsteps; tactic =>
+                              exact (hJdl stA mA h1 h2 h3 h4 h5 hmA).2)⟩
+                        clear hJ
+                        have hPoolEqM : stD.poolLen = st0.poolM := hLen1.trans hM1.symm
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            have hM1N : st0.poolM.toNat - 1 = 0 := by rw [hM1]; rfl
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                refine head_wp_call
+                                  (vs := (sb1.poolPHiWs[0]'(by omega), certD.D_lo, ()))
+                                  (by simp only [hM1N]; rfl)
+                                  (hSubHiC (sb1.poolPHiWs[0]'(by omega), certD.D_lo, ()) mD _ X
+                                    ⟨hU1F, hDloF, hDiff950,
+                                      fun gapHi hgapF hgapGe hgapLe => ?_⟩)
+                                rw [hPhiE] at hgapGe hgapLe
+                                have hGapClose' : f64ValRat gapHi ≤ f64ValRat tol :=
+                                  hGapClose (f64ValRat certD.D_lo) (f64ValRat gapHi) hDloLb hgapLe
+                                have hGapNotBad := (f64IsFinite_iff_expMask gapHi).mp hgapF
+                                have hGapLeBV : fcmpLeaf .le .d gapHi tol = true :=
+                                  (fcmpLeaf_eq_rat_le hgapF htolF).mpr hGapClose'
+                                have hPruneInv : UnifiedL0TopMPoolInv P lam0
+                                    (decodeCardMode flags st0.cardK.toNat) 1
+                                    (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1)
+                                    (f64ValRat tol)
+                                    (decodeStack P.p stride sb1.stackBs sp1.toNat) :=
+                                  unifiedL0_topm_prune hInvC (by decide)
+                                    (decodePool_len P.p sb1.poolPHiWs sb1.poolBetaWs 1)
+                                    (by rw [decodeCardMode_cap]; exact hDualCert)
+                                    (by rw [decodePool_pHi (by decide)]; grind)
+                                sym =>
+                                  fstep
+                                  ftactic =>
+                                    have hJpr : ∀ (stA : BwenL0CardStateStruct) (mA : Mem 64),
+                                        L0CardPtEq stA st0 →
+                                        stA.nodesExplored = stC.nodesExplored →
+                                        stA.poolLen = 1#64 → f64IsFinite stA.minDLo = true →
+                                        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                                          L0CardStateMem stPtr stA sb1 ⋆ R) mA →
+                                        True ∧ J (true, ()) mA := fun stA mA h1 h2 h3 h4 hmA =>
+                                      ⟨trivial, hJ (true, ()) mA (by
+                                        sym => fsteps_nogrp; tactic =>
+                                          exact (hJmid stA mA h1 h2 h3 h4 hPruneInv hmA).2)⟩
+                                    clear hJ
+                                    sym =>
+                                      fstep
+                                      ftactic =>
+                                        clear hJ
+                                        sym =>
+                                          fsteps_nogrp
+                                          fstep
+                                          ftactic =>
+                                            have hJmin : ∀ (minD : BitVec 64) (mMin : Mem 64),
+                                                minD = (if fcmpLeaf .lt .d certD.D_lo stD.minDLo
+                                                  then certD.D_lo else stD.minDLo) →
+                                                CardDfsExpMem probPtr lam0Ptr stPtr ps pb lam0Ws
+                                                  st0 { stD with minDLo := minD } sb1 R mMin →
+                                                True ∧ J () mMin := fun minD mMin hUpd hmMin =>
+                                              ⟨trivial, hJ () mMin (by
+                                                sym => fsteps_nogrp; tactic =>
+                                                  let stMin : BwenL0CardStateStruct :=
+                                                    { stD with minDLo := minD }
+                                                  have hMinF := dfsCompPoolMin_min_upd_finite
+                                                    hMinOr hDloF hUpd
+                                                  exact (hJpr stMin mMin hPtC rfl hLen1 hMinF
+                                                    ((cardDfsFullMem_iff_expMem stMin hPtC sb1
+                                                      mMin).mpr hmMin)).2)⟩
+                                            clear hJ
+                                            sym =>
+                                              fsteps_nogrp
+                                              · tactic =>
+                                                  refine (hJmin certD.D_lo _ ?_ (by
+                                                    unfold CardDfsExpMem; dsimp only
+                                                    framecalc)).2
+                                                  rw [show fcmpLeaf .lt .d certD.D_lo
+                                                    stD.minDLo = true from by assumption]; rfl
+                                              · tactic =>
+                                                  refine (hJmin stD.minDLo mD ?_ hmDExp).2
+                                                  rw [show fcmpLeaf .lt .d certD.D_lo
+                                                    stD.minDLo = false from by assumption]; rfl
+              clear hJ
+              sym =>
+                fsteps_nogrp
+                tactic => exact hJmu.2
+
 /-- Complete-leaf Step D completeness WP: closes `gap_hi ≤ tol`, sets `pruned = true`, and
 guarantees `f64IsFinite stA.minDLo = true` (`<= std3`). -/
 public theorem dfs_comp_stepD_leaf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -149,7 +462,6 @@ public theorem dfs_comp_stepD_leaf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       Jcd (jOut, true, ()) mA) :
     wp Γ Q X (dfsStepDSub probPtr lam0Ptr stPtr tol pBV kBV mBV screenOn k1Val uVal pruned
       (Jcd, ()) jVal) mC := by
-  subst hpBV hkBV hmBV hPrF hu0
   have hPpMax : P.p ≤ l0CardMaxP := hl0.2.2.1
   let stride := bwenAlign8 P.p
   have hpLeStr : P.p ≤ stride := by dsimp only [stride]; unfold bwenAlign8; omega
@@ -159,6 +471,7 @@ public theorem dfs_comp_stepD_leaf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   let a := decodeAssign P.p sbC.curAssignBs
   let B_a := leafBwenProb Pl0 a
   let R_a := leafRegimeOf Pl0 Rg a
+  let θ : RVec P.n := fun i => f64ValRat (sbC.thetaCandWs.getD i.val 0#64)
   have hThetaBd : ∀ i : Fin P.n,
       f64IsFinite (sbC.thetaCandWs.getD i.val 0#64) = true ∧
       (f64ValRat (sbC.thetaCandWs.getD i.val 0#64)).abs ≤ Rg.M_rHat := fun i => by
@@ -176,250 +489,34 @@ public theorem dfs_comp_stepD_leaf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       have hb := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt eta64_pos)
       grind
     unfold BwenBoxRegime.M_rHat; grind
-  have hPtRW := l0CardPtEq_fields st0
-  have hmCExp := (cardDfsFullMem_iff_expMem stC hPtC sbC mC).mp hmCFull
-  clear hmCFull; unfold CardDfsExpMem at hmCExp
-  unfold dfsStepDSub
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      have hmConjCall :
-          (ProbMem probPtr ps pb ⋆ array (t := i8) st0.pCurAssign sbC.curAssignBs ⋆
-            array64 st0.pThetaCand sbC.thetaCandWs ⋆ array64 st0.pCjBuf sbC.cjWs ⋆
-            BwenCertOutMem stPtr stC.cert ⋆
-            (array64 (stPtr + 72#64)
-                [st0.pPoolPHi, st0.pPoolBeta, st0.pBetaCand, st0.pThetaCand, st0.pRCand,
-                 st0.pWork2n, st0.pCjBuf, st0.pGBuf, st0.pCurAssign, st0.pStackBuf, st0.cardK,
-                 st0.poolM, stC.poolLen, stC.minDLo, stC.nodesExplored] ⋆
-              array64 lam0Ptr lam0Ws ⋆ array64 st0.pPoolPHi sbC.poolPHiWs ⋆
-              array64 st0.pPoolBeta sbC.poolBetaWs ⋆ array64 st0.pBetaCand sbC.betaCandWs ⋆
-              array64 st0.pRCand sbC.rCandWs ⋆ array64 st0.pWork2n sbC.w2nWs ⋆
-              array64 st0.pGBuf sbC.gWs ⋆ array (t := i8) st0.pStackBuf sbC.stackBs ⋆ R)) mC := by
-        have h1 := (cardDfsFullMem_iff_expMem stC hPtC sbC mC).mpr hmCExp
-        unfold L0CardStateMem at h1; rw [cardStateMem_split_cert] at h1
-        obtain ⟨p1, p2, p3, p4, p5, p6, p7, p8, p9, p10⟩ := hPtRW stC hPtC
-        rw [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, hPtC.2.2.2.2.2.2.2.2.2.2.1,
-          hPtC.2.2.2.2.2.2.2.2.2.2.2] at h1
-        exact sep_cast h1 (by sep_perm)
-      refine head_wp_call
-        (vs := (probPtr, st0.pCurAssign, st0.pThetaCand, st0.pCjBuf, stPtr, ())) rfl
-        (hConjC (probPtr, st0.pCurAssign, st0.pThetaCand, st0.pCjBuf, stPtr, ()) mC _ X
-          ⟨ps, pb, P, lam0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
-            sbC.thetaCandWs, sbC.cjWs, sbC.curAssignBs, stC.cert, _, hmConjCall,
-            hVal, hl0, hReg, by rw [hWfC.2.2.2.2.2.2.2.2.1]; exact hpLeStr,
-            by rw [hWfC.2.2.2.2.2.2.2.2.1]; exact hStrLt,
-            hWfC.2.2.2.1, hWfC.2.2.2.2.2.2.1, hThetaBd,
-            fun cjWs1 cert1 m1 hcjL hm1 hConj1 hConjTight => ?_⟩)
-      let st1 : BwenL0CardStateStruct := { stC with cert := cert1 }
-      let sb1 : L0CardBufs := { sbC with cjWs := cjWs1 }
-      have hWf1 : L0CardBufsWf P.n P.p 1 sb1 :=
-        ⟨hWfC.1, hWfC.2.1, hWfC.2.2.1, hWfC.2.2.2.1, hWfC.2.2.2.2.1, hWfC.2.2.2.2.2.1, hcjL,
-          hWfC.2.2.2.2.2.2.2.1, hWfC.2.2.2.2.2.2.2.2.1, hWfC.2.2.2.2.2.2.2.2.2⟩
-      have hm1Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-          L0CardStateMem stPtr st1 sb1 ⋆ R) m1 := by
-        unfold L0CardStateMem; rw [cardStateMem_split_cert]
-        obtain ⟨p1, p2, p3, p4, p5, p6, p7, p8, p9, p10⟩ := hPtRW st1 hPtC
-        rw [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, hPtC.2.2.2.2.2.2.2.2.2.2.1,
-          hPtC.2.2.2.2.2.2.2.2.2.2.2]
-        exact sep_cast hm1 (by sep_perm)
-      clear hm1 hmCExp hmConjCall
-      sym =>
-        fstep
-        ftactic =>
-          have hJdualOut : ∀ (stA : BwenL0CardStateStruct) (mA : Mem 64),
-              L0CardPtEq stA st0 → stA.nodesExplored = stC.nodesExplored →
-              stA.poolLen = 1#64 → f64IsFinite stA.minDLo = true →
-              UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
-                (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1) (f64ValRat tol)
-                (decodeStack P.p stride sb1.stackBs sp1.toNat) →
-              (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-                L0CardStateMem stPtr stA sb1 ⋆ R) mA →
-              True ∧ J (true, ()) mA := fun stA mA hPtA hNodA hLenA hMinFA hInvA hmA =>
-            ⟨trivial, hJ (true, ()) mA (by
-              sym => fsteps_nogrp; tactic =>
-                exact hOut jVal stA sb1 mA hWf1 hPtA hNodA hLenA hMinFA rfl rfl rfl hInvA hmA)⟩
-          clear hJ
-          sym =>
-            fsteps_nogrp
-            fstep
-            ftactic =>
-              have hJmu : True ∧ J (0#64, ()) m1 := by
-                refine ⟨trivial, hJ (0#64, ()) m1 ?_⟩; clear hJ
-                sym =>
-                  fstep
-                  ftactic =>
-                    have hJdl : ∀ (stA : BwenL0CardStateStruct) (mA : Mem 64),
-                        L0CardPtEq stA st0 → stA.nodesExplored = stC.nodesExplored →
-                        stA.poolLen = 1#64 → f64IsFinite stA.minDLo = true →
-                        UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
-                          (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1) (f64ValRat tol)
-                          (decodeStack P.p stride sb1.stackBs sp1.toNat) →
-                        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-                          L0CardStateMem stPtr stA sb1 ⋆ R) mA →
-                        True ∧ J (true, ()) mA := fun stA mA h1 h2 h3 h4 h5 hmA =>
-                      ⟨trivial, hJ (true, ()) mA (by
-                        sym => fsteps_nogrp; tactic =>
-                          exact (hJdualOut stA mA h1 h2 h3 h4 h5 hmA).2)⟩
-                    clear hJ
-                    have hmDualCall :
-                        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-                          BwenL0CardStateMem stPtr st1 ⋆
-                          array64 st1.pThetaCand sb1.thetaCandWs ⋆
-                          array64 st1.pCjBuf sb1.cjWs ⋆
-                          array (t := i8) st1.pCurAssign sb1.curAssignBs ⋆
-                          (array64 st1.pPoolPHi sb1.poolPHiWs ⋆
-                            array64 st1.pPoolBeta sb1.poolBetaWs ⋆
-                            array64 st1.pBetaCand sb1.betaCandWs ⋆
-                            array64 st1.pRCand sb1.rCandWs ⋆
-                            array64 st1.pWork2n sb1.w2nWs ⋆
-                            array64 st1.pGBuf sb1.gWs ⋆
-                            array (t := i8) st1.pStackBuf sb1.stackBs ⋆ R)) m1 := by
-                      unfold L0CardStateMem at hm1Full; exact sep_cast hm1Full (by sep_perm)
-                    refine head_wp_call (vs := (probPtr, lam0Ptr, stPtr, st0.cardK, 0#64, ())) rfl
-                      (hDualLeafC (probPtr, lam0Ptr, stPtr, st0.cardK, 0#64, ()) m1 _ X
-                        ⟨ps, pb, P, lam0, hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
-                          lam0Ws, sb1.thetaCandWs, sb1.cjWs, sb1.curAssignBs, st1, _,
-                          hmDualCall, hVal, hReg, rfl, hlamLen, hWf1.2.2.2.1, hWf1.2.2.2.2.2.2.1,
-                          by rw [hWf1.2.2.2.2.2.2.2.2.1]; exact hpLeStr,
-                          by rw [hWf1.2.2.2.2.2.2.2.2.1]; exact hStrLt,
-                          hkLeP, hlamVal, hThetaBd, hLeaf, hk1LeK, hConj1,
-                          fun j hf1 => hConjTight j (by rw [hf1]; decide),
-                          fun certD mD hmD hDloF hDualCert hDlo900 hDloLb => ?_⟩)
-                    let stD : BwenL0CardStateStruct := { st1 with cert := certD }
-                    have hmDFull : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-                        L0CardStateMem stPtr stD sb1 ⋆ R) mD := by
-                      unfold L0CardStateMem; exact sep_cast hmD (by sep_perm)
-                    clear hmD hm1Full hmDualCall
-                    have hmDExp := (cardDfsFullMem_iff_expMem stD hPtC sb1 mD).mp hmDFull
-                    clear hmDFull; unfold CardDfsExpMem at hmDExp
-                    have hPhiLen : sb1.poolPHiWs.length = 1 := hWf1.1
-                    have hPhiE : sb1.poolPHiWs[0]'(by omega) = sb1.poolPHiWs.getD 0 0#64 :=
-                      getElem_eq_getD sb1.poolPHiWs 0#64 (by omega) rfl
-                    have hU1F : f64IsFinite (sb1.poolPHiWs[0]'(by omega)) = true :=
-                      hPhiE ▸ (hPoolFin 0 (by omega)).1
-                    have hU1NN : 0 ≤ f64ValRat (sb1.poolPHiWs.getD 0 0#64) := by
-                      have h0lt : 0 < (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1).len := by
-                        rw [decodePool_len]; decide
-                      have hObj0 := (hInvC.1.2.1 0 h0lt).2.2
-                      have hNN := unifiedL0Obj_nonneg hl0
-                        ((decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1).beta 0)
-                      rw [decodePool_pHi (by decide)] at hObj0; grind
-                    have hDiff950 : (f64ValRat (sb1.poolPHiWs[0]'(by omega)) -
-                        f64ValRat certD.D_lo).abs ≤ pow2Z 950 := by
-                      rw [hPhiE]
-                      have hU1Abs : (f64ValRat (sb1.poolPHiWs.getD 0 0#64)).abs ≤ pow2Z 890 := by
-                        rw [rat_abs_eq, ite_eq_left hU1NN]; grind
-                      have h890 : pow2Z 890 ≤ pow2Z 900 := pow2Z_le_of_le (by omega)
-                      have h901 : pow2Z 901 = 2 * pow2Z 900 := pow2Z_add_one 900
-                      have h950 : pow2Z 901 ≤ pow2Z 950 := pow2Z_le_of_le (by omega)
-                      have htri := rat_abs_add_le (f64ValRat (sb1.poolPHiWs.getD 0 0#64))
-                        (-f64ValRat certD.D_lo)
-                      rw [rat_abs_neg] at htri
-                      have heq : f64ValRat (sb1.poolPHiWs.getD 0 0#64) + -f64ValRat certD.D_lo =
-                          f64ValRat (sb1.poolPHiWs.getD 0 0#64) - f64ValRat certD.D_lo := by grind
-                      rw [heq] at htri; grind
-                    sym =>
-                      fsteps_nogrp
-                      fstep
-                      ftactic =>
-                        have hJmid : ∀ (stA : BwenL0CardStateStruct) (mA : Mem 64),
-                            L0CardPtEq stA st0 → stA.nodesExplored = stC.nodesExplored →
-                            stA.poolLen = 1#64 → f64IsFinite stA.minDLo = true →
-                            UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) 1
-                              (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1) (f64ValRat tol)
-                              (decodeStack P.p stride sb1.stackBs sp1.toNat) →
-                            (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-                              L0CardStateMem stPtr stA sb1 ⋆ R) mA →
-                            True ∧ J (true, ()) mA := fun stA mA h1 h2 h3 h4 h5 hmA =>
-                          ⟨trivial, hJ (true, ()) mA (by
-                            sym => fsteps; tactic =>
-                              exact (hJdl stA mA h1 h2 h3 h4 h5 hmA).2)⟩
-                        clear hJ
-                        have hPoolEqM : stD.poolLen = st0.poolM := hLen1.trans hM1.symm
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            have hM1N : st0.poolM.toNat - 1 = 0 := by rw [hM1]; rfl
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                refine head_wp_call
-                                  (vs := (sb1.poolPHiWs[0]'(by omega), certD.D_lo, ()))
-                                  (by simp only [hM1N]; rfl)
-                                  (hSubHiC (sb1.poolPHiWs[0]'(by omega), certD.D_lo, ()) mD _ X
-                                    ⟨hU1F, hDloF, hDiff950,
-                                      fun gapHi hgapF hgapGe hgapLe => ?_⟩)
-                                rw [hPhiE] at hgapGe hgapLe
-                                have hGapClose : f64ValRat gapHi ≤ f64ValRat tol :=
-                                  l0_card_leaf_gap_closes hl0 hReg hLeaf hFloor hSweeps
-                                    hβ'Box hβccdBox hθClose hCcdOrStop hNudge hU1Le
-                                    hPHiUb hDloLb hgapLe
-                                have hGapNotBad := (f64IsFinite_iff_expMask gapHi).mp hgapF
-                                have hGapLeBV : fcmpLeaf .le .d gapHi tol = true :=
-                                  (fcmpLeaf_eq_rat_le hgapF htolF).mpr hGapClose
-                                have hPruneInv : UnifiedL0TopMPoolInv P lam0
-                                    (decodeCardMode flags st0.cardK.toNat) 1
-                                    (decodePool P.p sb1.poolPHiWs sb1.poolBetaWs 1)
-                                    (f64ValRat tol)
-                                    (decodeStack P.p stride sb1.stackBs sp1.toNat) :=
-                                  unifiedL0_topm_prune hInvC (by decide)
-                                    (decodePool_len P.p sb1.poolPHiWs sb1.poolBetaWs 1)
-                                    (by rw [decodeCardMode_cap]; exact hDualCert)
-                                    (by rw [decodePool_pHi (by decide)]; grind)
-                                sym =>
-                                  fstep
-                                  ftactic =>
-                                    have hJpr : ∀ (stA : BwenL0CardStateStruct) (mA : Mem 64),
-                                        L0CardPtEq stA st0 →
-                                        stA.nodesExplored = stC.nodesExplored →
-                                        stA.poolLen = 1#64 → f64IsFinite stA.minDLo = true →
-                                        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-                                          L0CardStateMem stPtr stA sb1 ⋆ R) mA →
-                                        True ∧ J (true, ()) mA := fun stA mA h1 h2 h3 h4 hmA =>
-                                      ⟨trivial, hJ (true, ()) mA (by
-                                        sym => fsteps_nogrp; tactic =>
-                                          exact (hJmid stA mA h1 h2 h3 h4 hPruneInv hmA).2)⟩
-                                    clear hJ
-                                    sym =>
-                                      fstep
-                                      ftactic =>
-                                        clear hJ
-                                        sym =>
-                                          fsteps_nogrp
-                                          fstep
-                                          ftactic =>
-                                            have hJmin : ∀ (minD : BitVec 64) (mMin : Mem 64),
-                                                minD = (if fcmpLeaf .lt .d certD.D_lo stD.minDLo
-                                                  then certD.D_lo else stD.minDLo) →
-                                                CardDfsExpMem probPtr lam0Ptr stPtr ps pb lam0Ws
-                                                  st0 { stD with minDLo := minD } sb1 R mMin →
-                                                True ∧ J () mMin := fun minD mMin hUpd hmMin =>
-                                              ⟨trivial, hJ () mMin (by
-                                                sym => fsteps_nogrp; tactic =>
-                                                  let stMin : BwenL0CardStateStruct :=
-                                                    { stD with minDLo := minD }
-                                                  have hMinF := dfsCompPoolMin_min_upd_finite
-                                                    hMinOr hDloF hUpd
-                                                  exact (hJpr stMin mMin hPtC rfl hLen1 hMinF
-                                                    ((cardDfsFullMem_iff_expMem stMin hPtC sb1
-                                                      mMin).mpr hmMin)).2)⟩
-                                            clear hJ
-                                            sym =>
-                                              fsteps_nogrp
-                                              · tactic =>
-                                                  refine (hJmin certD.D_lo _ ?_ (by
-                                                    unfold CardDfsExpMem; dsimp only
-                                                    framecalc)).2
-                                                  rw [show fcmpLeaf .lt .d certD.D_lo
-                                                    stD.minDLo = true from by assumption]; rfl
-                                              · tactic =>
-                                                  refine (hJmin stD.minDLo mD ?_ hmDExp).2
-                                                  rw [show fcmpLeaf .lt .d certD.D_lo
-                                                    stD.minDLo = false from by assumption]; rfl
-              clear hJ
-              sym =>
-                fsteps_nogrp
-                tactic => exact hJmu.2
+  exact dfs_comp_stepD_leaf_gen_wp (hl0 := hl0)
+    (ConjPost := fun cjWs1 =>
+      ∀ j : Fin P.p, a j ≠ .fixed0 →
+        Pl0.conjCoord j (Pl0.xtVec θ j) ≤ f64ValRat (cjWs1.getD j.val 0#64) ∧
+        f64ValRat (cjWs1.getD j.val 0#64) ≤ Pl0.conjCoord j (Pl0.xtVec θ j) + Rg.δ_conj)
+    (DualPost := fun D_lo => Pl0.nodeDualObj a θ - l0CardDualFpErr Rg M_lam0 ≤ D_lo)
+    hSubHiC hM1 htolF hpBV hkBV hmBV hPrF hu0 hWfC hPtC hLen1 hPoolFin hMinOr hInvC
+    hU1Le hPHi890
+    (fun Q' R' hmCall hPost =>
+      hConjC (probPtr, st0.pCurAssign, st0.pThetaCand, st0.pCjBuf, stPtr, ()) mC Q' X
+        ⟨ps, pb, P, lam0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
+          sbC.thetaCandWs, sbC.cjWs, sbC.curAssignBs, stC.cert, R', hmCall,
+          hVal, hl0, hReg, by rw [hWfC.2.2.2.2.2.2.2.2.1]; exact hpLeStr,
+          by rw [hWfC.2.2.2.2.2.2.2.2.1]; exact hStrLt,
+          hWfC.2.2.2.1, hWfC.2.2.2.2.2.2.1, hThetaBd, hPost⟩)
+    (fun st1 cjWs1 m1 Q' R' _ hcjL hConj1 hConjTight hmCall hPost =>
+      hDualLeafC (probPtr, lam0Ptr, stPtr, st0.cardK, 0#64, ()) m1 Q' X
+        ⟨ps, pb, P, lam0, hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
+          lam0Ws, sbC.thetaCandWs, cjWs1, sbC.curAssignBs, st1, R', hmCall,
+          hVal, hReg, rfl, hlamLen, hWfC.2.2.2.1, hcjL,
+          by rw [hWfC.2.2.2.2.2.2.2.2.1]; exact hpLeStr,
+          by rw [hWfC.2.2.2.2.2.2.2.2.1]; exact hStrLt,
+          hkLeP, hlamVal, hThetaBd, hLeaf, hk1LeK, hConj1,
+          fun j hf1 => hConjTight j (by dsimp only [a]; rw [hf1]; decide), hPost⟩)
+    (fun D_lo gap_hi hDloLb hgapLe =>
+      l0_card_leaf_gap_closes hl0 hReg hLeaf hFloor hSweeps hβ'Box hβccdBox hθClose
+        hCcdOrStop hNudge hU1Le hPHiUb hDloLb hgapLe)
+    hmCFull hOut
 
 /-! ## 2. Internal-Node Step D (`u > 0`): Soundness + `DfsCompPoolMin` + Screening Monotonicity -/
 

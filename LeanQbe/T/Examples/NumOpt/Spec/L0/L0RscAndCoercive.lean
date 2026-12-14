@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.DualGapTermination
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.CoerciveSublevel
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
+import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanGrind
 import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -995,55 +996,8 @@ end
     ∀ v : Fin p → R, SupportedOnR S v →
       ofRat (R := R) μK * normSqR v ≤ normSqR (P.toBwenProblem.matVecR v)
 section ArchCoercive
+open scoped ArchimedeanGrind
 variable {R : Type u} [ArchimedeanField R]
-private def powRR (a : R) : Nat → R | 0 => ofRat 1 | n + 1 => powRR a n * a
-private theorem archOfNatR_eq (n : Nat) :
-    @OfNat.ofNat R n (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩) =
-      ofRat (n : Rat) := by cases n with | zero => exact ofRat_zero.symm | succ _ => rfl
-private instance (priority := low) instGrindCommRingR : Lean.Grind.CommRing R where
-  ofNat := fun | 0 => inferInstance | n + 1 => ⟨ofRat ((n + 1 : Nat) : Rat)⟩
-  natCast := ⟨fun n => ofRat (n : Rat)⟩; intCast := ⟨fun z => ofRat (z : Rat)⟩
-  npow := ⟨powRR⟩; nsmul := ⟨fun n a => ofRat (n : Rat) * a⟩
-  zsmul := ⟨fun z a => ofRat (z : Rat) * a⟩
-  add_assoc := add_assoc; add_comm := add_comm; add_zero := add_zero
-  neg_add_cancel := neg_add_cancel; sub_eq_add_neg := sub_eq_add_neg
-  mul_assoc := mul_assoc; mul_comm := mul_comm; mul_one := mul_one; one_mul := one_mul
-  left_distrib := left_distrib; right_distrib := right_distrib
-  zero_mul := zero_mul; mul_zero := mul_zero; pow_zero _ := rfl; pow_succ _ _ := rfl
-  ofNat_succ n := by
-    change ofRat ((n + 1 : Nat) : Rat) =
-      @OfNat.ofNat R n (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩)
-        + ofRat ((1 : Nat) : Rat)
-    rw [archOfNatR_eq n, Rat.natCast_add, ofRat_add]
-  ofNat_eq_natCast n := archOfNatR_eq n
-  intCast_neg i := by
-    change ofRat ((-i : Int) : Rat) = -ofRat (i : Rat); rw [Rat.intCast_neg, ofRat_neg]
-  neg_zsmul i a := by
-    change ofRat ((-i : Int) : Rat) * a = -(ofRat (i : Rat) * a)
-    rw [Rat.intCast_neg, ofRat_neg, neg_mul]
-  intCast_ofNat n := by
-    rw [archOfNatR_eq n]; change ofRat ((n : Int) : Rat) = ofRat (n : Rat); rw [Rat.intCast_natCast]
-private instance (priority := low) instStdLinearOrderR : Std.IsLinearOrder R where
-  le_refl := le_refl; le_trans _ _ _ := le_trans; le_antisymm _ _ := le_antisymm
-  le_total := le_total
-private instance (priority := low) instStdLawfulLTR : Std.LawfulOrderLT R where
-  lt_iff _ _ := lt_iff_le_not_le
-private instance (priority := low) instGrindOrderedAddR : Lean.Grind.OrderedAdd R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-private instance (priority := low) instGrindOrderedRingR : Lean.Grind.OrderedRing R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-  zero_lt_one := zero_lt_one
-  mul_lt_mul_of_pos_left h hc := mul_lt_mul_of_pos_left h hc
-  mul_lt_mul_of_pos_right h hc := mul_lt_mul_of_pos_right h hc
-@[local grind =] private theorem ofRat_zero_grR : ofRat (R := R) 0 = (0 : R) := ofRat_zero
-@[local grind =] private theorem ofRat_one_mul_grR (x : R) : ofRat (R := R) 1 * x = x := one_mul x
-@[local grind =] private theorem mul_ofRat_one_grR (x : R) : x * ofRat (R := R) 1 = x := mul_one x
-@[local grind =] private theorem ofRat_two_mul_grR (x : R) : ofRat (R := R) 2 * x = x + x := by
-  have h2 : ofRat (R := R) 2 = ofRat 1 + ofRat 1 := by
-    rw [← ofRat_add]; exact congrArg ofRat (by grind)
-  rw [h2, right_distrib, one_mul]
-@[local grind =] private theorem mul_ofRat_two_grR (x : R) : x * ofRat (R := R) 2 = x + x := by
-  rw [mul_comm, ofRat_two_mul_grR]
 private theorem posPartR_nonneg (x : R) : (0 : R) ≤ posPartR x := by
   unfold posPartR; split <;> grind
 private theorem negPartR_nonneg (x : R) : (0 : R) ≤ negPartR x := by
@@ -1180,7 +1134,7 @@ public theorem rsc_lift_to_archimedean {m p K : Nat} {P : L0BwenProb m p} {μK :
     have ha2 := neg_le_absR (Bid.objR (fun j => ofRat (q j)) - Bid.objR v)
     have h2e : ε / ofRat 2 + ε / ofRat 2 = ε := by
       have h2ne : ofRat (R := R) 2 ≠ 0 := by have := ofRat_two_pos (R := R); grind
-      rw [← ofRat_two_mul_grR, mul_comm, div_mul_cancel h2ne]
+      rw [← ArchimedeanGrind.ofRat_two_mul_gr, mul_comm, div_mul_cancel h2ne]
     grind
   rw [hidEq, hfitEq] at hleObj
   have hmul2 := mul_le_mul_of_nonneg_left hleObj (le_of_lt (ofRat_two_pos (R := R)))

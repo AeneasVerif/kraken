@@ -20,7 +20,7 @@ section
 
 namespace LeanQbeTest.T.BvDecideBridgeTest
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.BvDecideBridge

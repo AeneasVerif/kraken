@@ -6,8 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_validate
+public import LeanQbe.T.Examples.Bitblast.Spec.Validate
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Module.arisca_full_solve_and_check_aig
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -19,13 +18,32 @@ import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.bv_solve_bytes_arisca
 /-!
 # Segment Certificate Hub for `Bitblast.Src.ArtSolver` (`Proofs.ArtSolver`)
 
-Upward-only hub establishing `specs_sigs` and
-`SegCert deps Src.ArtSolver.artSolverFns Spec.ArtSolver.specs` from the `4` per-function leaf
+Upward-only hub establishing `Spec.ArtSolver.{specs_nodup,specs_noExit,specs_xfree}`, `specs_sigs`,
+and `SegCert deps Src.ArtSolver.artSolverFns Spec.ArtSolver.specs` from the `4` per-function leaf
 FrameCalc WP proofs under `Proofs/ArtSolver/*.lean` (`0` `public section`, `0` legacy `Proof.*`
 imports).
 -/
 
 set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
+
+open LeanQbe.T
+
+public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
+
+public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl <;> exact fun _ _ _ _ _ h => h
+
+public theorem own_has {Γ : Env} (hOwn : Γ.Sat specs) (i : Nat)
+    {e : SpecEntry} (he : specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
+
+end LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
@@ -58,18 +76,19 @@ private theorem dep_has (nm : Sym) {Γ : Env} (hDeps : Γ.Sat deps)
 /-- Canonical segment certificate for `Bitblast.Src.ArtSolver` (`4` functions, `5` externs). -/
 public theorem cert :
     SegCert deps Src.ArtSolver.artSolverFns Spec.ArtSolver.specs := fun Γ hDeps hOwn => by
-  have hRead := dep_has "bv_read_u32" hDeps (List.mem_of_getElem? (i := 0) rfl) bvReadU32Spec_xfree
+  have hRead := dep_has "bv_read_u32" hDeps (List.mem_of_getElem? (i := 0) rfl)
+    (fun _ _ _ _ _ h => h)
   have hValidate := dep_has "bv_validate" hDeps (List.mem_of_getElem? (i := 1) rfl)
-    bvValidateSpec_xfree
+    (fun _ _ _ _ _ h => h)
   have hInit := dep_has "bv_init_workspace" hDeps (List.mem_of_getElem? (i := 2) rfl)
-    bvInitWorkspaceSpec_xfree
+    (fun _ _ _ _ _ h => h)
   have hEval := dep_has "bv_eval_program" hDeps (List.mem_of_getElem? (i := 3) rfl)
-    bvEvalProgramSpec_xfree
+    (fun _ _ _ _ _ h => h)
   have hArisca := dep_has "arisca_full_solve_and_check_aig" hDeps
-    (List.mem_of_getElem? (i := 4) rfl) ariscaFullSolveAndCheckAigSpec_xfree
-  have hCheck := Spec.ArtSolver.has_bv_check_miter_root hOwn
-  have hRetry := Spec.ArtSolver.has_bv_eval_miter_with_retry hOwn
-  have hFill := Spec.ArtSolver.has_bv_fill_miter_olit hOwn
+    (List.mem_of_getElem? (i := 4) rfl) (by xfree)
+  have hCheck := own_has hOwn 0 rfl
+  have hRetry := own_has hOwn 1 rfl
+  have hFill := own_has hOwn 2 rfl
   simp only [Src.ArtSolver.artSolverFns, Spec.ArtSolver.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bv_check_miter_root_wp Γ hRead⟩,
     ⟨⟨rfl, rfl, rfl⟩, bv_eval_miter_with_retry_wp Γ hInit hEval⟩,

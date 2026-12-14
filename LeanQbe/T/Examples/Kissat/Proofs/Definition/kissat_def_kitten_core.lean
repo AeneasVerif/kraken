@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Definition
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_core
+public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2CorePhases
@@ -523,18 +523,15 @@ public theorem kissat_def_kitten_core_wp (_Γ : Env) :
                           exact hLa (j + 1#32, _) _ (by dsimp only; rw [hj1]; omega)
                             ⟨by dsimp only; rw [hj1]; omega, hstep⟩
                         · ftactic =>
+                          rename_i pk_b hpk_b _ _
+                          subst hpk_b
                           let scrb := scra.set (4224 + 33 * mv.toNat + inc.toNat)
                             (scra[4224 + 33 * mv.toNat + inc.toNat]'(by omega) ||| 2147483648#32)
                           have hstep_b0 := core_step_meta_or hmv_n hnc_le hika hinc_lt rfl
-                            (by omega) (by assumption) (by assumption)
-                          have hpk_b : ∀ (x : List (BitVec 32)), x = scrb →
-                              FidCoreInv scr0 mv.toNat nc.toNat x →
-                              FidCoreInv scr0 mv.toNat nc.toNat scrb := fun x hx h1 => hx ▸ h1
-                          have hikb : FidCoreInv scr0 mv.toNat nc.toNat scrb :=
-                            hpk_b _ (by assumption) hstep_b0.1
+                            (by omega) rfl (by assumption)
+                          have hikb : FidCoreInv scr0 mv.toNat nc.toNat scrb := hstep_b0.1
                           have hmb : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) _ :=
-                            (by assumption : _ = scrb) ▸ hstep_b0.2
-                          clear hstep_b0; rename_i pk pk_h _ hm_pk; subst pk_h; clear hm_pk
+                            hstep_b0.2
                           have hinc_core_b' : dk6IsCore scrb inc.toNat := by
                             have hmv_a : (scra[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by
                               rw [hika.2.2.1 fkhMaxV (by unfold fkhMaxV; omega)

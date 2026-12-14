@@ -8,44 +8,10 @@ public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch0
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch1
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch2
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch3
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch4
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch5
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch6
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch7
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch8
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch9
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch10
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch11
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch12
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch13
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch14
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch15
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch16
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch17
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch18
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch0
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch1
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch2
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch3
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch4
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch5
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch6
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch7
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch8
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch9
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch10
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch11
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch12
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch13
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch14
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch15
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch16
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch17
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch18
 
 /-! # Global Metadata & Label Table for Amd64 `NativeAriscaWasm` (`151` Shards) -/
 

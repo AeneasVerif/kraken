@@ -1761,16 +1761,20 @@ theorem exLeakNS_of_stages_ct_pipeline
       have hSm₁ := hEs₁.stageMatch
       have hSm₂ := hEs₂.stageMatch
       rw [← hExPcEq, ← hExInstEq] at hSm₂
-      have hRs1₁ : stg₁.ex.rs1 = g₁.archReg2 ⟨(e₁.inst.extractLsb' 15 5).toNat,
-          (e₁.inst.extractLsb' 15 5).isLt⟩ := hSm₁.2.2.2.2.1.trans hNS₁.2.1
-      have hRs2₁ : stg₁.ex.rs2 = g₁.archReg2 ⟨(e₁.inst.extractLsb' 20 5).toNat,
-          (e₁.inst.extractLsb' 20 5).isLt⟩ := hSm₁.2.2.2.2.2.trans hNS₁.2.2.1
-      have hRs1₂ : stg₂.ex.rs1 = g₂.archReg2 ⟨(e₁.inst.extractLsb' 15 5).toNat,
-          (e₁.inst.extractLsb' 15 5).isLt⟩ := by
-        rw [hSm₂.2.2.2.2.1, hNS₂.2.1, ← hExInstEq]
-      have hRs2₂ : stg₂.ex.rs2 = g₂.archReg2 ⟨(e₁.inst.extractLsb' 20 5).toNat,
-          (e₁.inst.extractLsb' 20 5).isLt⟩ := by
-        rw [hSm₂.2.2.2.2.2, hNS₂.2.2.1, ← hExInstEq]
+      have hRs1₁ : (DecodeSpecs.rv32DecodeEval e₁.inst).2.1 = 1#1 →
+          stg₁.ex.rs1 = g₁.archReg2 ⟨(e₁.inst.extractLsb' 15 5).toNat,
+            (e₁.inst.extractLsb' 15 5).isLt⟩ := fun h => (hSm₁.2.2.2.2.1 h).trans hNS₁.2.1
+      have hRs2₁ : (DecodeSpecs.rv32DecodeEval e₁.inst).2.2.1 = 1#1 →
+          stg₁.ex.rs2 = g₁.archReg2 ⟨(e₁.inst.extractLsb' 20 5).toNat,
+            (e₁.inst.extractLsb' 20 5).isLt⟩ := fun h => (hSm₁.2.2.2.2.2 h).trans hNS₁.2.2.1
+      have hRs1₂ : (DecodeSpecs.rv32DecodeEval e₁.inst).2.1 = 1#1 →
+          stg₂.ex.rs1 = g₂.archReg2 ⟨(e₁.inst.extractLsb' 15 5).toNat,
+            (e₁.inst.extractLsb' 15 5).isLt⟩ := fun h => by
+        rw [hSm₂.2.2.2.2.1 h, hNS₂.2.1, ← hExInstEq]
+      have hRs2₂ : (DecodeSpecs.rv32DecodeEval e₁.inst).2.2.1 = 1#1 →
+          stg₂.ex.rs2 = g₂.archReg2 ⟨(e₁.inst.extractLsb' 20 5).toNat,
+            (e₁.inst.extractLsb' 20 5).isLt⟩ := fun h => by
+        rw [hSm₂.2.2.2.2.2 h, hNS₂.2.2.1, ← hExInstEq]
       have hCtrlF : ∀ d : Decode.Rv32Decoded.interp,
           let ec := StageRegs.ExCtrlRec.ofQ (Core.mkDecExCtrl (var := QType.interp)
             (fn := QType.interpFn) (.const d.2.2.2.1) (.const 0#1)).interp
@@ -1799,9 +1803,14 @@ theorem exLeakNS_of_stages_ct_pipeline
       have hExC₁ := hSm₁.2.2.2.1
       have hExC₂ := hSm₂.2.2.2.1
       dsimp only [stg₁, stg₂] at hRs1₁ hRs2₁ hRs1₂ hRs2₂ hExC₁ hExC₂
-      rw [hSm₁.1, hSm₁.2.1, hSm₁.2.2.1, hExC₁, hRs1₁, hRs2₁,
-          hSm₂.1, hSm₂.2.1, hSm₂.2.2.1, hExC₂, hRs1₂, hRs2₂,
-          hS1c, hS2c, hFz, hLu, hUs, hBrC, hPrB, hMeC]
+      rw [hSm₁.1, hSm₁.2.1, hSm₁.2.2.1, hExC₁, hSm₂.1, hSm₂.2.1, hSm₂.2.2.1, hExC₂,
+          hS1c, hS2c, hFz, hLu, hUs, hBrC, hPrB, hMeC,
+          srcPluginFn_eq_of_rsUse e₁.inst e₁.pc _ _ _ _ hNS₁.2.2.2.2.1 hRs1₁ hRs2₁,
+          srcPluginFn_eq_of_rsUse e₁.inst e₁.pc _ _ _ _ hNS₁.2.2.2.2.1 hRs1₂ hRs2₂,
+          branchUnitFn_eq_of_rs1Use e₁.inst (e₁.pc.extractLsb' 1 31) _ _ _
+            hNS₁.2.2.2.2.1 hRs1₁,
+          branchUnitFn_eq_of_rs1Use e₁.inst (e₁.pc.extractLsb' 1 31) _ _ _
+            hNS₁.2.2.2.2.1 hRs1₂]
       exact hBridge
   exact ⟨fun hV hM => (hMain hV).1 hM, fun hV hB => (hMain hV).2 hB⟩
 

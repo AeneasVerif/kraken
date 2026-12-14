@@ -65,10 +65,10 @@ private theorem bv1_if_or_right {α : Type} (c : BitVec 1) (t f : α) :
 private theorem bv1_and_10_and (x y : BitVec 1) : ((1#1 &&& (0#1 &&& x)) &&& y) = 0#1 := by
   revert x y; decide
 
-/-- Active-low reset unconditionally clears `qTv0CoreHarvard` to `coreStateReset`. -/
-theorem qTv0CoreHarvard_reset_clears (st : tv0CoreStateTy.interp) (inp : Tv0CoreHarvardIn)
+/-- Active-low reset unconditionally clears `qTv0CoreHarvard` to `coreHarvardStateReset`. -/
+theorem qTv0CoreHarvard_reset_clears (st : tv0CoreHarvardStateTy.interp) (inp : Tv0CoreHarvardIn)
     (hRst : inp.rstN = 0#1) :
-    (qTv0CoreHarvard.interp (st, inp.toQ)).1 = coreStateReset := by
+    (qTv0CoreHarvard.interp (st, inp.toQ)).1 = coreHarvardStateReset := by
   rcases st with ⟨regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ⟨⟩⟩
   rcases inp with ⟨rn, en, instr, iv, ic, rdata, mdRes, bioIn, cyc, it, tt, de, me, ck, cr⟩
   dsimp only at hRst ⊢
@@ -76,7 +76,8 @@ theorem qTv0CoreHarvard_reset_clears (st : tv0CoreStateTy.interp) (inp : Tv0Core
   rfl
 
 /-- Disabled cycles (`en = 0`, `rstN = 1`) are an exact no-op stutter on `qTv0CoreHarvard`. -/
-theorem qTv0CoreHarvard_stutter_disabled (st : tv0CoreStateTy.interp) (inp : Tv0CoreHarvardIn)
+theorem qTv0CoreHarvard_stutter_disabled (st : tv0CoreHarvardStateTy.interp)
+    (inp : Tv0CoreHarvardIn)
     (hRst : inp.rstN = 1#1) (hEn : inp.en = 0#1) :
     (qTv0CoreHarvard.interp (st, inp.toQ)).1 = st := by
   rcases st with ⟨regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ⟨⟩⟩
@@ -87,7 +88,7 @@ theorem qTv0CoreHarvard_stutter_disabled (st : tv0CoreStateTy.interp) (inp : Tv0
 
 /-- Sticky `HALT` is absorbing: once `halted = 1` (with `rstN = 1`), state never changes and
 no memory load, store, mul/div request, `fenceI`, `isMret`, or `isEbreakTrap` can ever be issued. -/
-theorem qTv0CoreHarvard_halt_absorbing (st : tv0CoreStateTy.interp) (inp : Tv0CoreHarvardIn)
+theorem qTv0CoreHarvard_halt_absorbing (st : tv0CoreHarvardStateTy.interp) (inp : Tv0CoreHarvardIn)
     (hRst : inp.rstN = 1#1) (hHalt : st.2.2.1 = 1#1) :
     let res := qTv0CoreHarvard.interp (st, inp.toQ)
     let out := Tv0CoreHarvardOut.ofQ res.2
@@ -701,6 +702,130 @@ private theorem funnel_ror_eq (a b : BitVec 32) :
       have hsub : i - (32 - sh.toNat) = sh.toNat + i - 32 := by omega
       simp [h, hge, hsub, bv32_getLsbD_of_ge a (k := sh.toNat + i) (by omega)]
 
+private theorem bv8_ff_bit (k : Nat) (hk : k < 8) : (0xFF#8 : BitVec 8).getLsbD k = true := by
+  rw [show (0xFF#8 : BitVec 8) = BitVec.allOnes 8 from rfl, BitVec.getLsbD_allOnes]
+  exact decide_eq_true hk
+
+private theorem bv16_ffff_bit (k : Nat) (hk : k < 16) :
+    (0xFFFF#16 : BitVec 16).getLsbD k = true := by
+  rw [show (0xFFFF#16 : BitVec 16) = BitVec.allOnes 16 from rfl, BitVec.getLsbD_allOnes]
+  exact decide_eq_true hk
+
+private theorem bv32_extPack_sextB (a : BitVec 32) :
+    ((((if a.getLsbD 7 then 0xFFFF#16 else 0x0000#16) ++
+       (if a.getLsbD 7 then 0xFF#8 else 0x00#8)) ++ a.extractLsb' 0 8) : BitVec 32) =
+      (a.extractLsb' 0 8).signExtend 32 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', BitVec.getLsbD_signExtend,
+    BitVec.msb_eq_getLsbD_last, hi, decide_true, Bool.true_and, Nat.zero_add]
+  by_cases h8 : i < 8
+  · simp [h8]
+  · by_cases h16 : i < 16
+    · cases a.getLsbD 7
+      · simp [h8, show i - 8 < 8 by omega]
+      · simp [h8, show i - 8 < 8 by omega, bv8_ff_bit (i - 8) (by omega)]
+    · cases a.getLsbD 7
+      · simp [h8, show ¬(i - 8 < 8) by omega]
+      · simp [h8, show ¬(i - 8 < 8) by omega, bv16_ffff_bit (i - 8 - 8) (by omega)]
+
+private theorem bv32_extPack_sextH (a : BitVec 32) :
+    ((((if a.getLsbD 15 then 0xFFFF#16 else 0x0000#16) ++ a.extractLsb' 8 8) ++
+      a.extractLsb' 0 8) : BitVec 32) = (a.extractLsb' 0 16).signExtend 32 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', BitVec.getLsbD_signExtend,
+    BitVec.msb_eq_getLsbD_last, hi, decide_true, Bool.true_and, Nat.zero_add]
+  by_cases h8 : i < 8
+  · simp [h8, show i < 16 by omega]
+  · by_cases h16 : i < 16
+    · simp [h8, h16, show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega]
+    · cases a.getLsbD 15
+      · simp [h8, h16, show ¬(i - 8 < 8) by omega]
+      · simp [h8, h16, show ¬(i - 8 < 8) by omega, bv16_ffff_bit (i - 8 - 8) (by omega)]
+
+private theorem bv32_extPack_pack (a b : BitVec 32) :
+    (((b.extractLsb' 0 16 ++ a.extractLsb' 8 8) ++ a.extractLsb' 0 8) : BitVec 32) =
+      b.extractLsb' 0 16 ++ a.extractLsb' 0 16 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
+  by_cases h8 : i < 8
+  · simp [h8, show i < 16 by omega]
+  · by_cases h16 : i < 16
+    · simp [h8, h16, show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega]
+    · simp [h8, h16, show ¬(i - 8 < 8) by omega, show i - 8 - 8 = i - 16 by omega]
+
+private theorem bv32_extPack_packh (a b : BitVec 32) :
+    (((0#16 ++ b.extractLsb' 0 8) ++ a.extractLsb' 0 8) : BitVec 32) =
+      0#16 ++ (b.extractLsb' 0 8 ++ a.extractLsb' 0 8) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', BitVec.getLsbD_zero]
+  by_cases h8 : i < 8
+  · simp [h8, show i < 16 by omega]
+  · by_cases h16 : i < 16
+    · simp [h8, h16, show i - 8 < 8 by omega]
+    · simp [h8, h16, show ¬(i - 8 < 8) by omega]
+
+private theorem bv32_narrow6_clz (x : BitVec 32) :
+    ((0#26 ++ (clz32 x).extractLsb' 0 6) : BitVec 32) = clz32 x := by
+  have hle : (clz32 x).toNat ≤ 32 := by
+    unfold clz32 clz32Nat
+    have hgo : ∀ k, clz32Nat.go x k ≤ 32 := by
+      intro k; induction k with
+      | zero => exact Nat.le_refl 32
+      | succ k ih => unfold clz32Nat.go; split <;> omega
+    have h32 := hgo 32
+    rw [BitVec.toNat_ofNat]; omega
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_append, BitVec.toNat_ofNat, BitVec.extractLsb'_toNat, Nat.shiftRight_zero,
+    Nat.zero_mod, Nat.zero_shiftLeft, Nat.zero_or]
+  omega
+
+private theorem bv32_narrow6_cpop (x : BitVec 32) :
+    ((0#26 ++ (cpop32 x).extractLsb' 0 6) : BitVec 32) = cpop32 x := by
+  have hle : (cpop32 x).toNat ≤ 32 := by
+    unfold cpop32 rvCpop
+    have haux : ∀ k, rvCpopAux x k ≤ k := by
+      intro k; induction k with
+      | zero => exact Nat.le_refl 0
+      | succ k ih => unfold rvCpopAux; split <;> omega
+    have h32 := haux 32
+    rw [BitVec.toNat_ofNat]; omega
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_append, BitVec.toNat_ofNat, BitVec.extractLsb'_toNat, Nat.shiftRight_zero,
+    Nat.zero_mod, Nat.zero_shiftLeft, Nat.zero_or]
+  omega
+
+private theorem bv32_narrow6_bit (b : Bool) :
+    ((0#26 ++ (0#5 ++ BitVec.ofBool b)) : BitVec 32) = (BitVec.ofBool b).setWidth 32 := by
+  cases b <;> rfl
+
+private theorem bv32_narrow6_bext (x : BitVec 32) :
+    ((0#26 ++ (0#5 ++ x.extractLsb' 0 1)) : BitVec 32) = (x.extractLsb' 0 1).setWidth 32 := by
+  generalize x.extractLsb' 0 1 = b; revert b; decide
+
+private theorem bv32_and_allOnes (x : BitVec 32) : (x &&& 0xFFFFFFFF#32) = x := by
+  rw [show (0xFFFFFFFF#32 : BitVec 32) = BitVec.allOnes 32 from rfl]; exact BitVec.and_allOnes
+
+private theorem bv32_and_zero (x : BitVec 32) : (x &&& 0#32) = 0#32 := BitVec.and_zero
+
+private theorem bv32_extract_bit (x : BitVec 32) (k : Nat) :
+    x.extractLsb' k 1 = BitVec.ofBool (x.getLsbD k) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  have hi0 : i = 0 := by omega
+  subst hi0; simp
+
+private theorem bv32_and_or_xor (x y : BitVec 32) : ((x &&& y) ||| (x ^^^ y)) = (x ||| y) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i _
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor]
+  cases x.getLsbD i <;> cases y.getLsbD i <;> rfl
+
+private theorem bv32_sub_eq_zero (a b : BitVec 32) : (a - b == 0#32) = (a == b) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [beq_iff_eq]
+  constructor <;> intro h
+  · have h1 := congrArg (· + b) h
+    simpa [BitVec.sub_add_cancel, BitVec.zero_add] using h1
+  · subst h; simp
+
 private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
     let addLhs : BitVec 32 :=
       if op == 32#6 then a.extractLsb' 0 31 ++ 0#1
@@ -714,12 +839,7 @@ private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
     let addSub32 := sum33.extractLsb' 0 32
     let ltU := sum33.getLsbD 32
     let ltS := if !(a.getLsbD 31 ^^ b.getLsbD 31) then ltU else a.getLsbD 31
-    let eqFlag := (a ^^^ b) == 0#32
-    let minMaxLt := if op == 27#6 || op == 29#6 then ltS else ltU
-    let wantMax := op == 29#6 || op == 30#6
-    let minMaxR := if minMaxLt ^^ !wantMax then b else a
-    let bInv := if op == 16#6 || op == 17#6 then ~~~b else b
-    let ob (k : Nat) := if a.extractLsb' k 8 != 0#8 then 0xFF#8 else 0x00#8
+    let eqFlag := addSub32 == 0#32
     let sh5 := b.extractLsb' 0 5
     let isBitMask := op == 35#6 || op == 36#6 || op == 37#6
     let isLeft := op == 1#6 || op == 19#6 || isBitMask
@@ -736,63 +856,80 @@ private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
       else srcVal
     let funSh := if isLeft then ~~~sh5 else sh5
     let funR := ((funHi ++ funLo) >>> funSh.toNat).extractLsb' 0 32
-    let isShiftOut  := op == 1#6 || op == 5#6 || op == 13#6 || op == 19#6 || op == 20#6
-    let isBitOp     := op == 35#6 || op == 36#6 || op == 37#6 || op == 38#6
-    let isMinMax    := op == 27#6 || op == 28#6 || op == 29#6 || op == 30#6
-    let isAddCmpOut := isMinMax || op == 2#6 || op == 3#6
-    let isShPath    := isShiftOut || isBitOp
-    let grpBitwise : BitVec 32 :=
-      if op == 4#6 || op == 18#6 then if op == 18#6 then ~~~(a ^^^ b) else a ^^^ b
-      else if op == 6#6 || op == 17#6 then a ||| bInv
-      else if op == 7#6 || op == 16#6 then a &&& bInv
-      else if op == 44#6 then (if b == 0#32 then 0#32 else a)
-      else (if b == 0#32 then a else 0#32)
-    let isGrpBitw :=
-      op == 4#6 || op == 18#6 || op == 6#6 || op == 17#6 || op == 7#6 || op == 16#6 ||
-      op == 44#6 || op == 45#6
-    let grpPermLo : BitVec 32 :=
-      if op == 23#6 then (a.extractLsb' 0 8).signExtend 32
-      else if op == 24#6 then (a.extractLsb' 0 16).signExtend 32
-      else if op == 25#6 then
+    let selAnd := op == 7#6 || op == 16#6 || op == 36#6 || op == 44#6 || op == 45#6
+    let selOr := op == 6#6 || op == 17#6 || op == 35#6
+    let selXor := op == 4#6 || op == 18#6 || op == 37#6
+    let selLogic := selAnd || selOr || selXor
+    let bIsZero := b == 0#32
+    let logicB := if isBitMask then funR else b
+    let invLogicB := op == 16#6 || op == 17#6 || op == 36#6
+    let bInv :=
+      if op == 44#6 || op == 45#6 then (if (bIsZero ^^ (op == 45#6)) then 0#32 else 0xFFFFFFFF#32)
+      else if invLogicB then ~~~logicB
+      else logicB
+    let abAnd := a &&& bInv
+    let abXor := a ^^^ bInv
+    let abXorOut := if op == 18#6 then ~~~abXor else abXor
+    let logicRes :=
+      (if selAnd || selOr then abAnd else 0#32) |||
+      (if selOr || selXor then abXorOut else 0#32)
+    let minMaxLt := if op == 27#6 || op == 29#6 then ltS else ltU
+    let wantMax := op == 29#6 || op == 30#6
+    let minMaxR := if minMaxLt ^^ !wantMax then b else a
+    let extPackLo8 := a.extractLsb' 0 8
+    let extPackB1 :=
+      if op == 23#6 then (if a.getLsbD 7 then 0xFF#8 else 0x00#8)
+      else if op == 43#6 then b.extractLsb' 0 8
+      else a.extractLsb' 8 8
+    let extPackHi16 :=
+      if op == 23#6 then (if a.getLsbD 7 then 0xFFFF#16 else 0x0000#16)
+      else if op == 24#6 then (if a.getLsbD 15 then 0xFFFF#16 else 0x0000#16)
+      else if op == 42#6 then b.extractLsb' 0 16
+      else 0#16
+    let extPackRes : BitVec 32 := (extPackHi16 ++ extPackB1) ++ extPackLo8
+    let ob (k : Nat) := if a.extractLsb' k 8 != 0#8 then 0xFF#8 else 0x00#8
+    let clzRes := clz32 (if op == 22#6 then bitrev32 a else a)
+    let cpopRes := cpop32 a
+    let narrowBit : BitVec 1 :=
+      (BitVec.ofBool (op == 2#6) &&& BitVec.ofBool ltS) |||
+      (BitVec.ofBool (op == 3#6) &&& BitVec.ofBool ltU) |||
+      (BitVec.ofBool (op == 38#6) &&& funR.extractLsb' 0 1)
+    let narrow6 : BitVec 6 :=
+      (if op == 21#6 || op == 22#6 then clzRes.extractLsb' 0 6 else 0#6) |||
+      (if op == 26#6 then cpopRes.extractLsb' 0 6 else 0#6) |||
+      (0#5 ++ narrowBit)
+    let selShift := op == 1#6 || op == 5#6 || op == 13#6 || op == 19#6 || op == 20#6
+    let selMinMax := op == 27#6 || op == 28#6 || op == 29#6 || op == 30#6
+    let selExtPack := op == 23#6 || op == 24#6 || op == 42#6 || op == 43#6
+    let selNarrow := op == 21#6 || op == 22#6 || op == 26#6 || op == 2#6 || op == 3#6 || op == 38#6
+    let selPerm := op == 25#6 || op == 31#6 || op == 39#6 || op == 40#6 || op == 41#6
+    let selAddSub := !(selLogic || selShift || selMinMax || selExtPack || selNarrow || selPerm)
+    let permRes : BitVec 32 :=
+      (if op == 25#6 then
         a.extractLsb' 0 8 ++ a.extractLsb' 8 8 ++ a.extractLsb' 16 8 ++ a.extractLsb' 24 8
-      else if op == 31#6 then ob 24 ++ ob 16 ++ ob 8 ++ ob 0
-      else brev8_32 a
-    let isGrpPermLo := op == 23#6 || op == 24#6 || op == 25#6 || op == 31#6 || op == 39#6
-    let grpPermHi : BitVec 32 :=
-      if op == 40#6 then zip32 a
-      else if op == 41#6 then unzip32 a
-      else if op == 42#6 then b.extractLsb' 0 16 ++ a.extractLsb' 0 16
-      else if op == 43#6 then 0#16 ++ (b.extractLsb' 0 8 ++ a.extractLsb' 0 8)
-      else if op == 21#6 || op == 22#6 then clz32 (if op == 22#6 then bitrev32 a else a)
-      else cpop32 a
-    let grpFast :=
-      if isGrpBitw then grpBitwise
-      else if isGrpPermLo then grpPermLo
-      else grpPermHi
-    let isGrpFast :=
-      isGrpBitw || isGrpPermLo || op == 40#6 || op == 41#6 || op == 42#6 || op == 43#6 ||
-      op == 21#6 || op == 22#6 || op == 26#6
-    let grpBitMask : BitVec 32 :=
-      if op == 35#6 then a ||| funR
-      else if op == 36#6 then a &&& ~~~funR
-      else if op == 37#6 then a ^^^ funR
-      else (funR.extractLsb' 0 1).setWidth 32
-    let grpShift := if isShiftOut then funR else grpBitMask
-    let sltPick :=
-      if op == 2#6 then (BitVec.ofBool ltS).setWidth 32 else (BitVec.ofBool ltU).setWidth 32
-    let grpCmp := if isMinMax then minMaxR else sltPick
-    let grpOther := if isShPath then grpShift else grpFast
+       else 0#32) |||
+      (if op == 31#6 then ob 24 ++ ob 16 ++ ob 8 ++ ob 0 else 0#32) |||
+      (if op == 39#6 then brev8_32 a else 0#32) |||
+      (if op == 40#6 then zip32 a else 0#32) |||
+      (if op == 41#6 then unzip32 a else 0#32)
+    let aluLo32 : BitVec 32 :=
+      logicRes |||
+      (if selShift then funR else 0#32) |||
+      (if selExtPack then extPackRes else 0#32) |||
+      permRes |||
+      (0#26 ++ narrow6)
     let aluOut : BitVec 32 :=
-      if isAddCmpOut then grpCmp
-      else if isShPath || isGrpFast then grpOther
-      else addSub32
+      if selAddSub then addSub32 else if selMinMax then minMaxR else aluLo32
     aluOut = evalAluHarvard op a b ∧
     (op = 8#6 →
       (BitVec.ofBool ltU ++ BitVec.ofBool ltS) ++ BitVec.ofBool eqFlag =
         (BitVec.ofBool (a.ult b) ++ BitVec.ofBool (a.slt b)) ++ BitVec.ofBool (a == b)) := by
   have ⟨hSub32, hUlt, hSlt⟩ := bv33_sub_flags a b
-  have hEqXor := bv32_xor_eq_zero_iff a b
   have hAdd32 := bv33_add_lo32 a b
+  have h1a : ∀ x : BitVec 1, (1#1 &&& x) = x := by decide
+  have h0a : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
+  have h0o : ∀ x : BitVec 1, (0#1 ||| x) = x := by decide
+  have ho0 : ∀ x : BitVec 1, (x ||| 0#1) = x := by decide
   by_cases hHi : op.toNat ≥ 46
   · have hNe : ∀ c : BitVec 6, c.toNat < 46 → (op == c) = false := by
       intro c hc; cases heq : (op == c)
@@ -814,7 +951,7 @@ private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
       hNe 35#6 (by decide), hNe 36#6 (by decide), hNe 37#6 (by decide), hNe 38#6 (by decide),
       hNe 39#6 (by decide), hNe 40#6 (by decide), hNe 41#6 (by decide), hNe 42#6 (by decide),
       hNe 43#6 (by decide), hNe 44#6 (by decide), hNe 45#6 (by decide),
-      Bool.false_or, Bool.false_eq_true]
+      Bool.false_or, Bool.not_false, Bool.false_eq_true]
     exact ⟨hAdd32, fun h8 => absurd (congrArg BitVec.toNat h8) (by simp; omega)⟩
   · have hOpCases :
         op = 0#6 ∨ op = 1#6 ∨ op = 2#6 ∨ op = 3#6 ∨ op = 4#6 ∨ op = 5#6 ∨ op = 6#6 ∨ op = 7#6 ∨
@@ -838,8 +975,10 @@ private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
         sextB32, sextH32, rev8_32, orcB32, min32, minu32, max32, maxu32,
         sh1add32, sh2add32, sh3add32, bset32, bclr32, binv32, bext32,
         pack32, packh32, czeroEqz32, czeroNez32]
-      simp (config := { ground := true }) only [bv32_and31_eq_extract5, resize_bool_eq,
-        Bool.true_or, Bool.false_or, ↓reduceIte]
+      simp (config := { ground := true }) only [bv32_and31_eq_extract5,
+        Bool.true_or, Bool.false_or, Bool.xor_false, ↓reduceIte,
+        show BitVec.ofBool false = 0#1 from rfl, show BitVec.ofBool true = 1#1 from rfl,
+        h1a, h0a, h0o, ho0, BitVec.zero_or, BitVec.or_zero]
       constructor
       · first
         | exact hAdd32
@@ -847,29 +986,61 @@ private theorem aluHarvard_core_eq (op : BitVec 6) (a b : BitVec 32) :
         | (rw [bv32_shl1_eq]; exact bv33_add_lo32 (a <<< 1) b)
         | (rw [bv32_shl2_eq]; exact bv33_add_lo32 (a <<< 2) b)
         | (rw [bv32_shl3_eq]; exact bv33_add_lo32 (a <<< 3) b)
-        | (rw [hSlt]; done)
-        | (rw [hUlt]; done)
+        | (rw [bv32_narrow6_bit, hSlt]; done)
+        | (rw [bv32_narrow6_bit, hUlt]; done)
+        | (rw [bv32_narrow6_clz]; done)
+        | (rw [bv32_narrow6_clz]; exact (ctz32_eq_clz32_bitrev a).symm)
+        | (rw [bv32_narrow6_cpop]; done)
+        | (rw [bv32_extPack_sextB]; done)
+        | (rw [bv32_extPack_sextH]; done)
+        | (rw [bv32_extPack_pack]; done)
+        | (rw [bv32_extPack_packh]; done)
         | (rw [funnel_sll_not_eq]; done)
-        | (rw [funnel_bitmask_not_eq]; done)
+        | (rw [funnel_bitmask_not_eq]; try exact bv32_and_or_xor _ _; done)
+        | (exact bv32_and_or_xor _ _)
         | (rw [funnel_srl_eq]; done)
         | (rw [funnel_sra_eq]; done)
         | (rw [funnel_rol_not_eq]; done)
         | (rw [funnel_ror_eq]; done)
-        | (rw [funnel_srl_eq, bv32_extract0_setWidth_eq_and1]; done)
-        | exact (ctz32_eq_clz32_bitrev a).symm
-        | (rw [hSlt]; cases a.slt b <;> rfl)
-        | (rw [hUlt]; cases a.ult b <;> rfl)
-        | (by_cases hb : b = 0#32 <;> simp [hb])
+        | (rw [bv32_narrow6_bext, funnel_srl_eq, bv32_extract0_setWidth_eq_and1]; done)
+        | (rw [hSlt]; try (cases a.slt b <;> rfl); done)
+        | (rw [hUlt]; try (cases a.ult b <;> rfl); done)
         | rfl
+        | (by_cases hb : b = 0#32 <;> simp [hb, bv32_and_allOnes])
       · intro h8
         first
         | exact absurd h8 (by decide)
-        | (rw [hSlt, hUlt, hEqXor])
+        | (rw [hSlt, hUlt, hSub32, bv32_sub_eq_zero])
 
 /-- Exact combinational equivalence of the shared-adder + single-funnel-shifter `qHarvardAluBody`:
 1. `.1` equals `evalAluHarvard op a b` across ALL 64 6-bit opcodes (`RV32I + Zbb + Zba + Zbs +
    Zbkb + Zicond`).
 2. When `op = 8#6` (`SUB` / `BRANCH`), `.2` equals `(ltU ++ ltS) ++ eq`! -/
+private theorem addLhs_onehot_idle_eq (op : BitVec 6) (a : BitVec 32) :
+    ((if (BitVec.ofBool (op == 32#6) != 0#1) = true
+      then (a.extractLsb' 0 31 ++ 0#1 : BitVec 32) else 0#32) |||
+     (if (BitVec.ofBool (op == 33#6) != 0#1) = true
+      then (a.extractLsb' 0 30 ++ 0#2 : BitVec 32) else 0#32) |||
+     (if (BitVec.ofBool (op == 34#6) != 0#1) = true
+      then (a.extractLsb' 0 29 ++ 0#3 : BitVec 32) else 0#32) |||
+     (if ((BitVec.ofBool (((BitVec.ofBool (op == 32#6) ||| BitVec.ofBool (op == 33#6)) |||
+           BitVec.ofBool (op == 34#6)) == 0#1)) != 0#1) = true
+      then a else 0#32)) =
+    (if (op == 32#6) = true then (a.extractLsb' 0 31 ++ 0#1)
+     else if (op == 33#6) = true then (a.extractLsb' 0 30 ++ 0#2)
+     else if (op == 34#6) = true then (a.extractLsb' 0 29 ++ 0#3)
+     else a) := by
+  by_cases h32 : op = 32#6
+  · subst h32; simp [BitVec.or_zero]
+  · by_cases h33 : op = 33#6
+    · subst h33; simp [BitVec.or_zero, BitVec.zero_or]
+    · by_cases h34 : op = 34#6
+      · subst h34; simp [BitVec.or_zero, BitVec.zero_or]
+      · have h1 : (op == 32#6) = false := beq_false_of_ne h32
+        have h2 : (op == 33#6) = false := beq_false_of_ne h33
+        have h3 : (op == 34#6) = false := beq_false_of_ne h34
+        simp [h1, h2, h3, BitVec.zero_or]
+
 theorem qHarvardAluBody_eq_spec
     (eOp : QExpr QType.interp QType.interpFn (.bits 6))
     (eA eB : QExpr QType.interp QType.interpFn (.bits 32)) :
@@ -878,21 +1049,109 @@ theorem qHarvardAluBody_eq_spec
       (qHarvardAluBody eOp eA eB).interp.2 =
         (BitVec.ofBool (eA.interp.ult eB.interp) ++ BitVec.ofBool (eA.interp.slt eB.interp)) ++
         BitVec.ofBool (eA.interp == eB.interp)) := by
-  dsimp only [qHarvardAluBody, QEExpr.interp]
+  dsimp only [qHarvardAluBody, qHarvardAluSharedBody, qHarvardAluTail, QEExpr.interp]
   rw [qHcAdder36Cin_eq_spec, qClz32Fast_eq_spec, qCpop32Wallace_eq_spec,
     qZip32_expr_eq_spec, qUnzip32_expr_eq_spec,
     qBitrev8_expr_eq_rvBrevByte, qBitrev8_expr_eq_rvBrevByte,
     qBitrev8_expr_eq_rvBrevByte, qBitrev8_expr_eq_rvBrevByte,
-    qFunnelShr5Mux4_eq_spec]
-  dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
-  simp only [bv_cast_eq, bv1_ofBool_or, bv1_ofBool_xor, bv1_ofBool_isZero,
+    qFunnelShr5Body_eq_spec]
+  dsimp only [QEExpr.interp, QExpr.interp, QPath.get, QUnop.interp, QBinop.interp]
+  have h1a : ∀ x : BitVec 1, (1#1 &&& x) = x := by decide
+  have h0o : ∀ x : BitVec 1, (0#1 ||| x) = x := by decide
+  simp only [show (0#1 != 0#1) = false from rfl,
+    show (BitVec.ofBool ((0#1 : BitVec 1) == 0#1)) = 1#1 from rfl,
+    Bool.false_eq_true, ↓reduceIte, h1a, h0o, BitVec.zero_or,
+    show ∀ x : BitVec 1, (x ||| 0#1) = x by decide,
+    bv_cast_eq, bv1_ofBool_or, bv1_ofBool_xor, bv1_ofBool_isZero,
     bv1_ite_ofBool, bv1_ofBool_bne0, bv32_extract31, bv33_extract32,
+    bv32_extract_bit _ 7, bv32_extract_bit _ 15,
     rvBrevByte_append_eq_bitrev32]
-  rw [hc36_lo33_eq]
+  have hLhs := addLhs_onehot_idle_eq eOp.interp eA.interp
+  simp only [bv1_ofBool_or, bv1_ofBool_isZero, bv1_ofBool_bne0, Bool.or_assoc,
+    BitVec.or_assoc] at hLhs ⊢
+  rw [hLhs, hc36_lo33_eq]
   have hCore := aluHarvard_core_eq eOp.interp eA.interp eB.interp
-  dsimp only [brev8_32] at hCore ⊢
-  simp only [Bool.or_assoc] at hCore ⊢
+  dsimp only [brev8_32, bne] at hCore ⊢
+  simp only [Bool.or_assoc, BitVec.or_assoc] at hCore ⊢
   exact hCore
+
+/-- When `mReq = 0` and `negA = 0`, `qHarvardAluSharedBody.1` equals `qHarvardAluBody`
+identically for ANY `(mA, mB, mCin)` in `O(1)` without unfolding `qHarvardAluTail` (`<= std3`). -/
+theorem qHarvardAluSharedBody_idle_eq_body
+    (eOp1 eOp2 : QExpr QType.interp QType.interpFn (.bits 6))
+    (eA1 eA2 eB1 eB2 : QExpr QType.interp QType.interpFn (.bits 32))
+    (eNegA eMReq : QExpr QType.interp QType.interpFn .bool)
+    (eMA eMB : QExpr QType.interp QType.interpFn (.bits 36))
+    (eMCin : QExpr QType.interp QType.interpFn .bool)
+    (hOp : eOp1.interp = eOp2.interp)
+    (hA : eA1.interp = eA2.interp) (hB : eB1.interp = eB2.interp)
+    (hNeg : eNegA.interp = 0#1) (hReq : eMReq.interp = 0#1) :
+    (qHarvardAluSharedBody eOp1 eA1 eB1 eNegA eMReq eMA eMB eMCin).interp.1 =
+      (qHarvardAluBody eOp2 eA2 eB2).interp := by
+  dsimp only [qHarvardAluBody, qHarvardAluSharedBody, QEExpr.interp]
+  rw [qHcAdder36Cin_eq_spec, qHcAdder36Cin_eq_spec]
+  have hTail : ∀ (op1 op2 : BitVec 6) (a1 a2 b1 b2 : BitVec 32) (s1 s2 : BitVec 36),
+      op1 = op2 → a1 = a2 → b1 = b2 → s1 = s2 →
+      (qHarvardAluTail (.var op1) (.var a1) (.var b1) (.var s1)).interp.1 =
+        (QExpr.get (.pairL .hole _)
+          (.var (qHarvardAluTail (.var op2) (.var a2) (.var b2) (.var s2)).interp) .tt).interp := by
+    intro op1 op2 a1 a2 b1 b2 s1 s2 ho ha hb hs
+    subst ho; subst ha; subst hb; subst hs; rfl
+  apply hTail _ _ _ _ _ _ _ _ hOp hA hB
+  dsimp only [QExpr.interp, QUnop.interp, QBinop.interp]
+  rw [hOp, hA, hB, hNeg, hReq]
+  have hor0 : ∀ x : BitVec 1, (x ||| 0#1) = x := by decide
+  simp only [show ((0#1 : BitVec 1) != 0#1) = false from rfl, Bool.false_eq_true, ↓reduceIte,
+    hor0]
+
+/-- Shared `qHcAdder36Cin` busy port (`mReq = 1`): `.2` equals exact
+`mA + mB + zeroExtend 36 mCin` (`<= std3`). -/
+theorem qHarvardAluSharedBody_mulAdd_exact
+    (eOp : QExpr QType.interp QType.interpFn (.bits 6))
+    (eA eB : QExpr QType.interp QType.interpFn (.bits 32))
+    (eNegA eMReq : QExpr QType.interp QType.interpFn .bool)
+    (eMA eMB : QExpr QType.interp QType.interpFn (.bits 36))
+    (eMCin : QExpr QType.interp QType.interpFn .bool)
+    (hReq : eMReq.interp = 1#1) :
+    (qHarvardAluSharedBody eOp eA eB eNegA eMReq eMA eMB eMCin).interp.2 =
+      eMA.interp + eMB.interp + eMCin.interp.zeroExtend 36 := by
+  dsimp only [qHarvardAluSharedBody, qHarvardAluTail, QEExpr.interp]
+  rw [qHcAdder36Cin_eq_spec]
+  dsimp only [QEExpr.interp, QExpr.interp, QPath.get, QUnop.interp, QBinop.interp]
+  rw [hReq]
+  rfl
+
+/-- Shared `qHcAdder36Cin` start-cycle `aAbs` negator (`mReq = 0`, `negA = 1`): low 32 bits of `.2`
+equal exact `0#32 - a` (`<= std3`). -/
+theorem qHarvardAluSharedBody_negA_exact
+    (eOp : QExpr QType.interp QType.interpFn (.bits 6))
+    (eA eB : QExpr QType.interp QType.interpFn (.bits 32))
+    (eNegA eMReq : QExpr QType.interp QType.interpFn .bool)
+    (eMA eMB : QExpr QType.interp QType.interpFn (.bits 36))
+    (eMCin : QExpr QType.interp QType.interpFn .bool)
+    (hNeg : eNegA.interp = 1#1) (hReq : eMReq.interp = 0#1) :
+    (qHarvardAluSharedBody eOp eA eB eNegA eMReq eMA eMB eMCin).interp.2.extractLsb' 0 32 =
+      0#32 - eA.interp := by
+  dsimp only [qHarvardAluSharedBody, qHarvardAluTail, QEExpr.interp]
+  rw [qHcAdder36Cin_eq_spec]
+  dsimp only [QEExpr.interp, QExpr.interp, QPath.get, QUnop.interp, QBinop.interp]
+  rw [hNeg, hReq]
+  have hor1 : ∀ x : BitVec 1, (x ||| 1#1) = 1#1 := by decide
+  have h1o : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
+  have h0a : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
+  simp only [show (0#1 != 0#1) = false from rfl, show (1#1 != 0#1) = true from rfl,
+    show (BitVec.ofBool ((1#1 : BitVec 1) == 0#1)) = 0#1 from rfl,
+    Bool.false_eq_true, ↓reduceIte, hor1, h1o, h0a, BitVec.or_zero, bv_cast_eq,
+    show (0#3 ++ 0#33 : BitVec 36) = 0#36 from rfl, BitVec.add_zero,
+    show (1#1 : BitVec 1).zeroExtend 36 = BitVec.ofNat 36 1 from rfl]
+  apply BitVec.eq_of_toNat_eq
+  have ha := eA.interp.isLt
+  have hnot : (~~~eA.interp).toNat = 2 ^ 32 - 1 - eA.interp.toNat := BitVec.toNat_not
+  have hz : (0#4 ++ ~~~eA.interp : BitVec 36).toNat = (~~~eA.interp).toNat := by
+    simp [BitVec.toNat_append]
+  simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_add, BitVec.toNat_sub,
+    BitVec.toNat_ofNat, hz, hnot, Nat.zero_mod]
+  omega
 
 private theorem nat_lt32_cases {i : Nat} (hi : i < 32) :
     i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨
@@ -923,6 +1182,73 @@ private theorem bv32_ext_shift (r : BitVec 32) (k : Nat) (hk : k = 0 ∨ k = 8 �
            try (rw [bv32_getLsbD_of_ge r (by decide)])
            try simp))
 
+private theorem bv8_extract7_ne0 (b : BitVec 8) : (b.extractLsb' 7 1 != 0#1) = b.getLsbD 7 := by
+  revert b; decide
+
+private theorem bv32_ext8_sext8 (b : BitVec 8) :
+    let e : BitVec 8 := if (b.extractLsb' 7 1 != 0#1) = true then 0xFF#8 else 0x00#8
+    ((((e ++ e).cast (Nat.add_comm 8 8) ++ e).cast (Nat.add_comm 16 8) ++ b).cast
+      (Nat.add_comm 24 8)) = b.signExtend 32 := by
+  revert b; decide
+
+private theorem bv32_ext8_zext8 (b : BitVec 8) :
+    ((0#24 ++ b).cast (Nat.add_comm 24 8)) = b.setWidth 32 := by
+  revert b; decide
+
+private theorem bv32_ext8_sext16_zero (b : BitVec 8) :
+    ((0#24 ++ b).cast (Nat.add_comm 24 8)) =
+      ((0#8 ++ b).cast (Nat.add_comm 8 8)).signExtend 32 := by
+  revert b; decide
+
+private theorem bv32_ext8_zext16_zero (b : BitVec 8) :
+    ((0#24 ++ b).cast (Nat.add_comm 24 8)) =
+      ((0#8 ++ b).cast (Nat.add_comm 8 8)).setWidth 32 := by
+  revert b; decide
+
+private theorem bv32_ext8_sext16 (hi lo : BitVec 8) :
+    let e : BitVec 8 := if (hi.extractLsb' 7 1 != 0#1) = true then 0xFF#8 else 0x00#8
+    ((((e ++ e).cast (Nat.add_comm 8 8) ++ hi).cast (Nat.add_comm 16 8) ++ lo).cast
+      (Nat.add_comm 24 8)) = ((hi ++ lo).cast (Nat.add_comm 8 8)).signExtend 32 := by
+  dsimp only; rw [bv8_extract7_ne0]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi32
+  simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_signExtend,
+    BitVec.msb_eq_getLsbD_last, hi32, decide_true, Bool.true_and]
+  by_cases h8 : i < 8
+  · simp [h8, show i < 16 by omega]
+  · by_cases h16 : i < 16
+    · simp [h8, h16, show i - 8 < 8 by omega]
+    · cases hi.getLsbD 7
+      · simp [h8, h16, show ¬(i - 8 < 8) by omega]
+      · by_cases h24 : i < 24
+        · simp [h8, h16, show ¬(i - 8 < 8) by omega, show i - 8 - 8 < 8 by omega,
+            bv8_ff_bit (i - 8 - 8) (by omega)]
+        · simp [h8, h16, show ¬(i - 8 < 8) by omega, show ¬(i - 8 - 8 < 8) by omega,
+            bv8_ff_bit (i - 8 - 8 - 8) (by omega)]
+
+private theorem bv32_ext8_zext16 (hi lo : BitVec 8) :
+    (((0#16 ++ hi).cast (Nat.add_comm 16 8) ++ lo).cast
+      (Nat.add_comm 24 8)) = ((hi ++ lo).cast (Nat.add_comm 8 8)).setWidth 32 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi32
+  simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_zero, hi32, decide_true, Bool.true_and]
+  by_cases h8 : i < 8
+  · simp [h8]
+  · by_cases h16 : i < 16
+    · simp [h8, show i - 8 < 8 by omega]
+    · simp [h8, show ¬(i - 8 < 8) by omega, BitVec.getLsbD_of_ge hi (i - 8) (by omega)]
+
+private theorem bv32_cat_16_8_8 (r : BitVec 32) :
+    (((r.extractLsb' 16 16 ++ r.extractLsb' 8 8).cast (Nat.add_comm 16 8) ++
+      r.extractLsb' 0 8).cast (Nat.add_comm 24 8)) = r := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi32
+  simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
+  by_cases h8 : i < 8
+  · simp [h8]
+  · by_cases h16 : i < 16
+    · simp [h8, show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega]
+    · simp [h8, show ¬(i - 8 < 8) by omega, show i - 8 - 8 < 16 by omega,
+        show 16 + (i - 8 - 8) = i by omega]
+
 private theorem extractLoadDataFast_spec (r : BitVec 32) (off : BitVec 2) (f3 : BitVec 3) :
     (qExtractLoadDataFast (var := QType.interp) (fn := QType.interpFn)
       (.const r) (.const off) (.const f3)).interp = extractLoadData r off f3 := by
@@ -933,18 +1259,49 @@ private theorem extractLoadDataFast_spec (r : BitVec 32) (off : BitVec 2) (f3 : 
   have h16 := bv32_ext_shift r 16 (Or.inr (Or.inr (Or.inl rfl)))
   have h24 := bv32_ext_shift r 24 (Or.inr (Or.inr (Or.inr rfl)))
   have hOff : off = 0#2 ∨ off = 1#2 ∨ off = 2#2 ∨ off = 3#2 := by revert off; decide
-  have hF3 : f3 = 0#3 ∨ f3 = 1#3 ∨ f3 = 2#3 ∨ f3 = 3#3 ∨
-             f3 = 4#3 ∨ f3 = 5#3 ∨ f3 = 6#3 ∨ f3 = 7#3 := by revert f3; decide
-  rcases hOff with rfl | rfl | rfl | rfl <;>
-    rcases hF3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals
-    simp (config := { ground := true }) only [↓reduceIte]
-    try first
-      | rfl
-      | (rw [h0.1]) | (rw [h0.2]; try rfl)
-      | (rw [h8.1]) | (rw [h8.2]; try rfl)
-      | (rw [h16.1]) | (rw [h16.2]; try rfl)
-      | (rw [h24.1]) | (rw [h24.2]; try rfl)
+  have hF3 : f3 = 0#3 ∨ f3 = 1#3 ∨ f3 = 4#3 ∨ f3 = 5#3 ∨
+             (f3 = 2#3 ∨ f3 = 3#3 ∨ f3 = 6#3 ∨ f3 = 7#3) := by revert f3; decide
+  have h1a : ∀ x : BitVec 1, (1#1 &&& x) = x := by decide
+  have h0a : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
+  rcases hF3 with rfl | rfl | rfl | rfl | hOther
+  · rcases hOff with rfl | rfl | rfl | rfl
+    · simp (config := { ground := true }) only [h1a, ↓reduceIte]
+      rw [h0.1]; exact bv32_ext8_sext8 _
+    · simp (config := { ground := true }) only [h1a, ↓reduceIte]
+      rw [h8.1]; exact bv32_ext8_sext8 _
+    · simp (config := { ground := true }) only [h1a, ↓reduceIte]
+      rw [h16.1]; exact bv32_ext8_sext8 _
+    · simp (config := { ground := true }) only [h1a, ↓reduceIte]
+      rw [h24.1]; exact bv32_ext8_sext8 _
+  · rcases hOff with rfl | rfl | rfl | rfl
+    · simp (config := { ground := true }) only [h1a, ↓reduceIte]
+      rw [h0.2]; exact bv32_ext8_sext16 _ _
+    · simp (config := { ground := true }) only [h1a, ↓reduceIte]
+      rw [h8.2]; exact bv32_ext8_sext16 _ _
+    · simp (config := { ground := true }) only [h1a, ↓reduceIte]
+      rw [h16.2]; exact bv32_ext8_sext16 _ _
+    · simp (config := { ground := true }) only [h1a, ↓reduceIte]
+      rw [h24.2]; exact bv32_ext8_sext16_zero _
+  · rcases hOff with rfl | rfl | rfl | rfl
+    · simp (config := { ground := true }) only [h0a, ↓reduceIte]
+      rw [h0.1]; exact bv32_ext8_zext8 _
+    · simp (config := { ground := true }) only [h0a, ↓reduceIte]
+      rw [h8.1]; exact bv32_ext8_zext8 _
+    · simp (config := { ground := true }) only [h0a, ↓reduceIte]
+      rw [h16.1]; exact bv32_ext8_zext8 _
+    · simp (config := { ground := true }) only [h0a, ↓reduceIte]
+      rw [h24.1]; exact bv32_ext8_zext8 _
+  · rcases hOff with rfl | rfl | rfl | rfl
+    · simp (config := { ground := true }) only [h0a, ↓reduceIte]
+      rw [h0.2]; exact bv32_ext8_zext16 _ _
+    · simp (config := { ground := true }) only [h0a, ↓reduceIte]
+      rw [h8.2]; exact bv32_ext8_zext16 _ _
+    · simp (config := { ground := true }) only [h0a, ↓reduceIte]
+      rw [h16.2]; exact bv32_ext8_zext16 _ _
+    · simp (config := { ground := true }) only [h0a, ↓reduceIte]
+      rw [h24.2]; exact bv32_ext8_zext16_zero _
+  · rcases hOther with rfl | rfl | rfl | rfl <;>
+    · simp (config := { ground := true }) only [↓reduceIte]; exact bv32_cat_16_8_8 r
 
 /-- Exact denotational equivalence of shifter-free 4:1 byte-mux `qExtractLoadDataFast` against
 `Spec.extractLoadData` across ALL `(rdata, off, f3)` (`<= std3`). -/
@@ -998,12 +1355,23 @@ private theorem alignStoreDataFast_spec (w : BitVec 32) (off : BitVec 2) (f3 : B
             BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, BitVec.getLsbD_zero]
           try simp
       · rfl
-  · rcases hOther with rfl | rfl | rfl | rfl | rfl | rfl
+  · rcases hOther with rfl | rfl | rfl | rfl | rfl | rfl <;>
+      rcases hOff with rfl | rfl | rfl | rfl
     all_goals
       dsimp only [qAlignStoreDataFast, alignStoreData, QEExpr.interp, QExpr.interp,
         QType.interp, QUnop.interp, QBinop.interp]
       simp (config := { ground := true }) only [↓reduceIte]
-      try rfl
+      apply Prod.ext
+      · apply BitVec.eq_of_getLsbD_eq; intro i hi
+        rcases nat_lt32_cases hi with
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        all_goals
+          simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
+          try simp
+      · rfl
 
 /-- Exact denotational equivalence of shifter-free 4:1 byte-mux `qAlignStoreDataFast` against
 `Spec.alignStoreData` across ALL `(wval, off, f3)` (`<= std3`). -/
@@ -1015,6 +1383,364 @@ theorem qAlignStoreDataFast_eq_spec
       alignStoreData eWval.interp eOff.interp eF3.interp :=
   alignStoreDataFast_spec eWval.interp eOff.interp eF3.interp
 
+/-! ## 5. Shared-Adder Core Equivalence & `M8Slim` Port Soundness (`<= std3`) -/
+
+/-- Active-low reset unconditionally clears `qTv0CoreHarvardShared` to `coreHarvardStateReset`. -/
+theorem qTv0CoreHarvardShared_reset_clears (st : tv0CoreHarvardStateTy.interp)
+    (inp : Tv0CoreHarvardIn) (ma : CoreMulAddIn) (hRst : inp.rstN = 0#1) :
+    (qTv0CoreHarvardShared.interp (st, (inp.toQ, ma.toQ))).1 = coreHarvardStateReset := by
+  rcases st with ⟨regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ⟨⟩⟩
+  rcases inp with ⟨rn, en, instr, iv, ic, rdata, mdRes, bioIn, cyc, it, tt, de, me, ck, cr⟩
+  rcases ma with ⟨mReq, mA, mB, mCin⟩
+  dsimp only at hRst ⊢; subst hRst; rfl
+
+/-- Disabled cycles (`en = 0`, `rstN = 1`) are an exact no-op stutter on `qTv0CoreHarvardShared`. -/
+theorem qTv0CoreHarvardShared_stutter_disabled (st : tv0CoreHarvardStateTy.interp)
+    (inp : Tv0CoreHarvardIn) (ma : CoreMulAddIn)
+    (hRst : inp.rstN = 1#1) (hEn : inp.en = 0#1) :
+    (qTv0CoreHarvardShared.interp (st, (inp.toQ, ma.toQ))).1 = st := by
+  rcases st with ⟨regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ⟨⟩⟩
+  rcases inp with ⟨rn, en, instr, iv, ic, rdata, mdRes, bioIn, cyc, it, tt, de, me, ck, cr⟩
+  rcases ma with ⟨mReq, mA, mB, mCin⟩
+  dsimp only at hRst hEn ⊢; subst hRst; subst hEn
+  exact bv1_if_or_left halted _ _
+
+/-- Sticky `HALT` is absorbing on `qTv0CoreHarvardShared` regardless of `CoreMulAddIn`. -/
+theorem qTv0CoreHarvardShared_halt_absorbing (st : tv0CoreHarvardStateTy.interp)
+    (inp : Tv0CoreHarvardIn) (ma : CoreMulAddIn)
+    (hRst : inp.rstN = 1#1) (hHalt : st.2.2.1 = 1#1) :
+    let res := qTv0CoreHarvardShared.interp (st, (inp.toQ, ma.toQ))
+    let out := Tv0CoreHarvardOut.ofQ res.2.1
+    res.1 = st ∧ out.memIsLoad = 0#1 ∧ out.memIsStore = 0#1 ∧
+    out.mulDivReq = 0#1 ∧ out.fenceI = 0#1 ∧ out.isMret = 0#1 ∧
+    out.isEbreakTrap = 0#1 ∧ out.halted = 1#1 := by
+  rcases st with ⟨regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ⟨⟩⟩
+  rcases inp with ⟨rn, en, instr, iv, ic, rdata, mdRes, bioIn, cyc, it, tt, de, me, ck, cr⟩
+  rcases ma with ⟨mReq, mA, mB, mCin⟩
+  dsimp only at hRst hHalt ⊢; subst hRst; subst hHalt
+  have hZ : ∀ x y z : BitVec 1, (1#1 &&& (0#1 &&& (x &&& y))) &&& z = 0#1 := by decide
+  dsimp only [qTv0CoreHarvardShared, QFns.interp, qTv0CoreHarvardSharedBody, qTv0CoreHarvardCore,
+    Tv0CoreHarvardIn.toQ, CoreMulAddIn.toQ, Tv0CoreHarvardOut.ofQ, Tv0CoreHarvardOut.qtype,
+    QType.default, QType.defaultStruct, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QUnop.interp, QBinop.interp]
+  exact ⟨bv1_if_or_right _ _ _, hZ _ _ _, hZ _ _ _, hZ _ _ _, hZ _ _ _, hZ _ _ _, hZ _ _ _, rfl⟩
+
+/-- When `ma.mulAddReq = 1#1`, `qTv0CoreHarvardShared`'s `mulAddSum` port returns exact
+`ma.mulAddA + ma.mulAddB + ma.mulAddCin.zeroExtend 36` (`<= std3`). -/
+theorem qTv0CoreHarvardShared_mulAddSum_busy (st : tv0CoreHarvardStateTy.interp)
+    (inp : Tv0CoreHarvardIn) (ma : CoreMulAddIn) (hReq : ma.mulAddReq = 1#1) :
+    (qTv0CoreHarvardShared.interp (st, (inp.toQ, ma.toQ))).2.2.1 =
+      ma.mulAddA + ma.mulAddB + ma.mulAddCin.zeroExtend 36 := by
+  rcases ma with ⟨mReq, mA, mB, mCin⟩
+  dsimp only at hReq ⊢; subst hReq
+  dsimp only [qTv0CoreHarvardShared, QFns.interp, qHarvardAluSharedFnBody,
+    qTv0CoreHarvardSharedBody, qTv0CoreHarvardCore,
+    CoreMulAddIn.toQ, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QUnop.interp, QBinop.interp]
+  exact qHarvardAluSharedBody_mulAdd_exact _ _ _ _ _ _ _ _ rfl
+
+/-- When `ma.mulAddReq = 0#1` and the instruction is `MUL*`/`DIV*`/`REM*`/`CLMUL*`,
+`qTv0CoreHarvardShared`'s `mulAddSum[31:0]` returns exact `0#32 - v1` for `M8Slim`'s `aAbs`
+(`<= std3`). -/
+theorem qTv0CoreHarvardShared_mulAddSum_start (st : tv0CoreHarvardStateTy.interp)
+    (inp : Tv0CoreHarvardIn) (ma : CoreMulAddIn)
+    (hNoReq : ma.mulAddReq = 0#1)
+    (hOpc : inp.instr.extractLsb' 0 7 = 51#7)
+    (hMul : inp.instr.extractLsb' 25 7 = 1#7 ∨
+      (inp.instr.extractLsb' 25 7 = 5#7 ∧
+       (inp.instr.extractLsb' 12 3 = 1#3 ∨ inp.instr.extractLsb' 12 3 = 3#3))) :
+    (qTv0CoreHarvardShared.interp (st, (inp.toQ, ma.toQ))).2.2.1.extractLsb' 0 32 =
+      0#32 - readRegBio24 st inp.bioIn inp.cycleCnt
+        (inp.instr.extractLsb' 15 5) := by
+  rcases st with ⟨regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ⟨⟩⟩
+  rcases inp with ⟨rn, en, instr, iv, ic, rdata, mdRes, bioIn, cyc, it, tt, de, me, ck, cr⟩
+  rcases ma with ⟨mReq, mA, mB, mCin⟩
+  dsimp only at hNoReq hOpc hMul ⊢; subst hNoReq
+  dsimp only [qTv0CoreHarvardShared, QFns.interp, qHarvardAluSharedFnBody,
+    qTv0CoreHarvardSharedBody, qTv0CoreHarvardCore,
+    Tv0CoreHarvardIn.toQ, CoreMulAddIn.toQ, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QUnop.interp, QBinop.interp]
+  have hNeg : (BitVec.ofBool (instr.extractLsb' 0 7 == 51#7) &&&
+      (BitVec.ofBool (instr.extractLsb' 25 7 == 1#7) |||
+       (BitVec.ofBool (instr.extractLsb' 25 7 == 5#7) &&&
+        (BitVec.ofBool (instr.extractLsb' 12 3 == 1#3) |||
+         BitVec.ofBool (instr.extractLsb' 12 3 == 3#3))))) = 1#1 := by
+    rw [hOpc]
+    rcases hMul with h1 | ⟨h5, h3 | h3⟩
+    · simp [h1]
+    · simp [h5, h3]
+    · simp [h5, h3]
+  rw [qHarvardAluSharedBody_negA_exact _ _ _ _ _ _ _ _ (by
+    dsimp only [QExpr.interp, QPath.get, QType.structGetAt]; exact hNeg) rfl]
+  dsimp only [QExpr.interp, QPath.get, QType.structGetAt]
+  rw [qReadRegBioOneHot24_eq_spec]
+  rfl
+
+/-- When the instruction is `MUL*`/`DIV*`/`REM*`/`CLMUL*`, `qTv0CoreHarvardShared`'s shared
+`effAddr` port (`res.2.2.2.2.1`) returns exact `0#32 - v2` for `M8Slim`'s `bAbs`, eliminating
+`qFastMulDiv8SlimPost`'s standalone 32-bit subtractor (`<= std3`). -/
+theorem qTv0CoreHarvardShared_mulNegB_start (st : tv0CoreHarvardStateTy.interp)
+    (inp : Tv0CoreHarvardIn) (ma : CoreMulAddIn)
+    (hOpc : inp.instr.extractLsb' 0 7 = 51#7)
+    (hMul : inp.instr.extractLsb' 25 7 = 1#7 ∨
+      (inp.instr.extractLsb' 25 7 = 5#7 ∧
+       (inp.instr.extractLsb' 12 3 = 1#3 ∨ inp.instr.extractLsb' 12 3 = 3#3))) :
+    (qTv0CoreHarvardShared.interp (st, (inp.toQ, ma.toQ))).2.2.2.2.1 =
+      0#32 - readRegBio24 st inp.bioIn inp.cycleCnt
+        (inp.instr.extractLsb' 20 5) := by
+  rcases st with ⟨regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ⟨⟩⟩
+  rcases inp with ⟨rn, en, instr, iv, ic, rdata, mdRes, bioIn, cyc, it, tt, de, me, ck, cr⟩
+  rcases ma with ⟨mReq, mA, mB, mCin⟩
+  dsimp only at hOpc hMul ⊢
+  dsimp only [qTv0CoreHarvardShared, QFns.interp, qHarvardAluSharedFnBody,
+    qTv0CoreHarvardSharedBody, qTv0CoreHarvardCore,
+    Tv0CoreHarvardIn.toQ, CoreMulAddIn.toQ, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QUnop.interp, QBinop.interp]
+  have hNeg : (BitVec.ofBool (instr.extractLsb' 0 7 == 51#7) &&&
+      (BitVec.ofBool (instr.extractLsb' 25 7 == 1#7) |||
+       (BitVec.ofBool (instr.extractLsb' 25 7 == 5#7) &&&
+        (BitVec.ofBool (instr.extractLsb' 12 3 == 1#3) |||
+         BitVec.ofBool (instr.extractLsb' 12 3 == 3#3))))) = 1#1 := by
+    rw [hOpc]
+    rcases hMul with h1 | ⟨h5, h3 | h3⟩
+    · simp [h1]
+    · simp [h5, h3]
+    · simp [h5, h3]
+  rw [qHcAdder32_eq_spec]
+  dsimp only [QExpr.interp, QUnop.interp, QBinop.interp]
+  simp only [hNeg, show (1#1 != 0#1) = true from rfl, ↓reduceIte, qReadRegBioOneHot24_eq_spec]
+  have hNotAdd1 : ∀ x : BitVec 32, ~~~x + 1#32 = 0#32 - x := by
+    intro x
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.toNat_not, BitVec.toNat_sub, BitVec.toNat_ofNat]
+    have := x.isLt; omega
+  exact hNotAdd1 _
+
+set_option maxHeartbeats 600000 in
+private theorem qTv0CoreHarvardCore_alu_congr
+    (st : tv0CoreHarvardStateTy.interp) (inp : Tv0CoreHarvardIn)
+    (mA mB : BitVec 36) (mCin : BitVec 1)
+    (gS : QType.interpFn
+      (.pair (.pair (.bits 6) (.pair (.bits 32) (.bits 32)))
+             (.pair .bool (.pair .bool (.pair (.bits 36) (.pair (.bits 36) .bool)))))
+      (.pair (.pair (.bits 32) (.bits 3)) (.bits 36)))
+    (gB : QType.interpFn (.pair (.bits 6) (.pair (.bits 32) (.bits 32)))
+      (.pair (.bits 32) (.bits 3)))
+    (hSame : ∀ op a b, (gS ((op, (a, b)), (0#1, (0#1, (mA, (mB, mCin)))))).1 = gB (op, (a, b))) :
+    let rS := (qTv0CoreHarvardSharedBody
+      (st, (inp.toQ, (CoreMulAddIn.mk 0#1 mA mB mCin).toQ)) gS).interp
+    (rS.1, rS.2.1) = (qTv0CoreHarvardBody (st, inp.toQ) gB).interp := by
+  rcases inp with ⟨rn, en, instr, iv, ic, rdata, mdRes, bioIn, cyc, it, tt, de, me, ck, cr⟩
+  dsimp only [qTv0CoreHarvardSharedBody, qTv0CoreHarvardBody, qTv0CoreHarvardCore,
+    Tv0CoreHarvardIn.toQ, CoreMulAddIn.toQ, QEExpr.interp, QExpr.interp,
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QUnop.interp, QBinop.interp]
+  simp only [show (0#1 != 0#1) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+  by_cases hMul :
+      (BitVec.ofBool (instr.extractLsb' 0 7 == 51#7) &&&
+       (BitVec.ofBool (instr.extractLsb' 25 7 == 1#7) |||
+        (BitVec.ofBool (instr.extractLsb' 25 7 == 5#7) &&&
+         (BitVec.ofBool (instr.extractLsb' 12 3 == 1#3) |||
+          BitVec.ofBool (instr.extractLsb' 12 3 == 3#3))))) = 1#1
+  · have hOpc : instr.extractLsb' 0 7 = 51#7 := by
+      cases h51 : (instr.extractLsb' 0 7 == 51#7)
+      · rw [h51] at hMul
+        have h0 : ∀ x : BitVec 1, (BitVec.ofBool false &&& x) = 0#1 := by decide
+        rw [h0] at hMul; cases hMul
+      · exact beq_iff_eq.mp h51
+    have hF7 : instr.extractLsb' 25 7 = 1#7 ∨
+        (instr.extractLsb' 25 7 = 5#7 ∧
+         (instr.extractLsb' 12 3 = 1#3 ∨ instr.extractLsb' 12 3 = 3#3)) := by
+      rw [hOpc] at hMul
+      cases h1 : (instr.extractLsb' 25 7 == 1#7)
+      · cases h5 : (instr.extractLsb' 25 7 == 5#7)
+        · simp [h1, h5] at hMul
+        · cases hf1 : (instr.extractLsb' 12 3 == 1#3)
+          · cases hf3 : (instr.extractLsb' 12 3 == 3#3)
+            · simp [h1, h5, hf1, hf3] at hMul
+            · exact Or.inr ⟨beq_iff_eq.mp h5, Or.inr (beq_iff_eq.mp hf3)⟩
+          · exact Or.inr ⟨beq_iff_eq.mp h5, Or.inl (beq_iff_eq.mp hf1)⟩
+      · exact Or.inl (beq_iff_eq.mp h1)
+    have h0and : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
+    have hand0 : ∀ x : BitVec 1, (x &&& 0#1) = 0#1 := by decide
+    have h1and : ∀ x : BitVec 1, (1#1 &&& x) = x := by decide
+    have h0or : ∀ x : BitVec 1, (0#1 ||| x) = x := by decide
+    have hor0 : ∀ x : BitVec 1, (x ||| 0#1) = x := by decide
+    have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
+    generalize (qReadRegBioOneHot24 _ _ _ _ _ _ _).interp = v1
+    generalize (qReadRegBioOneHot24 _ _ _ _ _ _ _).interp = v2
+    generalize (qHcAdder32 _ _).interp = effA1
+    generalize (qHcAdder32 _ _).interp = effA2
+    generalize (qExtractLoadDataFast _ _ _).interp = ldV
+    generalize (qAlignStoreDataFast _ _ _).interp = stP
+    rw [hOpc]
+    rcases hF7 with h1 | ⟨h5, hf3 | hf3⟩
+    · rw [h1]
+      simp (config := { ground := true }) only [h0and, hand0, h1and, h0or, hor0, ↓reduceIte]
+      generalize ((qIsLegalRegFast _).interp &&&
+        ((qIsLegalRegFast _).interp &&& (qIsLegalRegFast _).interp)) = okM
+      cases hOk1 : (okM != 0#1)
+      · have hOkZ : okM = 0#1 := by revert okM hOk1; decide
+        subst hOkZ
+        simp (config := { ground := true }) only [h0and, hand0, hor0, ↓reduceIte]
+      · simp (config := { ground := true }) only [↓reduceIte]
+    · rw [h5, hf3]
+      simp (config := { ground := true }) only [h0and, hand0, h1and, h0or, hor0, h1or, ↓reduceIte]
+      generalize ((qIsLegalRegFast _).interp &&&
+        ((qIsLegalRegFast _).interp &&& (qIsLegalRegFast _).interp)) = okM
+      cases hOk1 : (okM != 0#1)
+      · have hOkZ : okM = 0#1 := by revert okM hOk1; decide
+        subst hOkZ
+        simp (config := { ground := true }) only [h0and, hand0, hor0, ↓reduceIte]
+      · simp (config := { ground := true }) only [↓reduceIte]
+    · rw [h5, hf3]
+      simp (config := { ground := true }) only [h0and, hand0, h1and, h0or, hor0, ↓reduceIte]
+      generalize ((qIsLegalRegFast _).interp &&&
+        ((qIsLegalRegFast _).interp &&& (qIsLegalRegFast _).interp)) = okM
+      cases hOk1 : (okM != 0#1)
+      · have hOkZ : okM = 0#1 := by revert okM hOk1; decide
+        subst hOkZ
+        simp (config := { ground := true }) only [h0and, hand0, hor0, ↓reduceIte]
+      · simp (config := { ground := true }) only [↓reduceIte]
+  · have hNeg0 :
+        (BitVec.ofBool (instr.extractLsb' 0 7 == 51#7) &&&
+         (BitVec.ofBool (instr.extractLsb' 25 7 == 1#7) |||
+          (BitVec.ofBool (instr.extractLsb' 25 7 == 5#7) &&&
+           (BitVec.ofBool (instr.extractLsb' 12 3 == 1#3) |||
+            BitVec.ofBool (instr.extractLsb' 12 3 == 3#3))))) = 0#1 := by
+      generalize (BitVec.ofBool (instr.extractLsb' 0 7 == 51#7) &&&
+        (BitVec.ofBool (instr.extractLsb' 25 7 == 1#7) |||
+         (BitVec.ofBool (instr.extractLsb' 25 7 == 5#7) &&&
+          (BitVec.ofBool (instr.extractLsb' 12 3 == 1#3) |||
+           BitVec.ofBool (instr.extractLsb' 12 3 == 3#3))))) = b at hMul ⊢
+      revert b hMul; decide
+    rw [hNeg0]
+    simp only [show (0#1 != 0#1) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+    generalize (qReadRegBioOneHot24 _ _ _ _ _ _ _).interp = v1
+    generalize (qReadRegBioOneHot24 _ _ _ _ _ _ _).interp = v2
+    generalize (qHcAdder32 _ _).interp = effA
+    generalize (qExtractLoadDataFast _ _ _).interp = ldV
+    generalize (qAlignStoreDataFast _ _ _).interp = stP
+    simp only [hSame]
+    rfl
+
+/-- Exact bit-for-bit core equivalence (`<= std3`): whenever `ma.mulAddReq = 0#1`,
+`qTv0CoreHarvardShared` produces the EXACT same next state and ALL 25 `Tv0CoreHarvardOut` signals
+as standalone `qTv0CoreHarvard` across ALL instructions, states, and inputs! -/
+theorem qTv0CoreHarvardShared_eq_base (st : tv0CoreHarvardStateTy.interp)
+    (inp : Tv0CoreHarvardIn) (ma : CoreMulAddIn) (hNoReq : ma.mulAddReq = 0#1) :
+    let res := qTv0CoreHarvardShared.interp (st, (inp.toQ, ma.toQ))
+    (res.1, res.2.1) = qTv0CoreHarvard.interp (st, inp.toQ) := by
+  rcases ma with ⟨mReq, mA, mB, mCin⟩
+  dsimp only at hNoReq ⊢; subst hNoReq
+  dsimp only [qTv0CoreHarvardShared, qTv0CoreHarvard, QFns.interp]
+  exact qTv0CoreHarvardCore_alu_congr st inp mA mB mCin
+    (fun ai => (qHarvardAluSharedFnBody ai).interp)
+    (fun ai => (qHarvardAluFnBody ai).interp)
+    (fun op a b => by
+      dsimp only [qHarvardAluSharedFnBody, qHarvardAluFnBody]
+      exact qHarvardAluSharedBody_idle_eq_body _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl)
+
+set_option maxHeartbeats 600000 in
+private theorem qTv0CoreHarvardCore_mulDone_congr
+    (st : tv0CoreHarvardStateTy.interp) (inp : Tv0CoreHarvardIn)
+    (mA mB : BitVec 36) (mCin : BitVec 1)
+    (gS : QType.interpFn
+      (.pair (.pair (.bits 6) (.pair (.bits 32) (.bits 32)))
+             (.pair .bool (.pair .bool (.pair (.bits 36) (.pair (.bits 36) .bool)))))
+      (.pair (.pair (.bits 32) (.bits 3)) (.bits 36)))
+    (gB : QType.interpFn (.pair (.bits 6) (.pair (.bits 32) (.bits 32)))
+      (.pair (.bits 32) (.bits 3)))
+    (hSum : ∀ op a b nA,
+      (gS ((op, (a, b)), (nA, (1#1, (mA, (mB, mCin)))))).2 = mA + mB + mCin.zeroExtend 36)
+    (hOpc : inp.instr.extractLsb' 0 7 = 51#7)
+    (hMul : inp.instr.extractLsb' 25 7 = 1#7 ∨
+      (inp.instr.extractLsb' 25 7 = 5#7 ∧
+       (inp.instr.extractLsb' 12 3 = 1#3 ∨ inp.instr.extractLsb' 12 3 = 3#3))) :
+    let sum32 := (mA + mB + mCin.zeroExtend 36).extractLsb' 0 32
+    let rS := (qTv0CoreHarvardSharedBody
+      (st, (inp.toQ, (CoreMulAddIn.mk 1#1 mA mB mCin).toQ)) gS).interp
+    (rS.1, rS.2.1) =
+      (qTv0CoreHarvardBody (st, ({ inp with mulDivResult := sum32 }).toQ) gB).interp := by
+  rcases inp with ⟨rn, en, instr, iv, ic, rdata, mdRes, bioIn, cyc, it, tt, de, me, ck, cr⟩
+  dsimp only at hOpc hMul ⊢
+  dsimp only [qTv0CoreHarvardSharedBody, qTv0CoreHarvardBody, qTv0CoreHarvardCore,
+    Tv0CoreHarvardIn.toQ, CoreMulAddIn.toQ, QEExpr.interp, QExpr.interp,
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QUnop.interp, QBinop.interp]
+  have h0and : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
+  have hand0 : ∀ x : BitVec 1, (x &&& 0#1) = 0#1 := by decide
+  have h1and : ∀ x : BitVec 1, (1#1 &&& x) = x := by decide
+  have h0or : ∀ x : BitVec 1, (0#1 ||| x) = x := by decide
+  have hor0 : ∀ x : BitVec 1, (x ||| 0#1) = x := by decide
+  have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
+  simp only [hSum, show (1#1 != 0#1) = true from rfl, ↓reduceIte, qReadRegBioOneHot24_eq_spec]
+  generalize (qHcAdder32 _ _).interp = effA1
+  generalize (qHcAdder32 _ _).interp = effA2
+  generalize (qExtractLoadDataFast _ _ _).interp = ldV1
+  generalize (qExtractLoadDataFast _ _ _).interp = ldV2
+  generalize (qAlignStoreDataFast _ _ _).interp = stP1
+  generalize (qAlignStoreDataFast _ _ _).interp = stP2
+  rw [hOpc]
+  rcases hMul with h1 | ⟨h5, hf3 | hf3⟩
+  · rw [h1]
+    simp (config := { ground := true }) only [h0and, hand0, h1and, h0or, hor0, ↓reduceIte]
+    generalize ((qIsLegalRegFast _).interp &&&
+      ((qIsLegalRegFast _).interp &&& (qIsLegalRegFast _).interp)) = okM
+    cases hOk1 : (okM != 0#1)
+    · have hOkZ : okM = 0#1 := by revert okM hOk1; decide
+      subst hOkZ
+      simp (config := { ground := true }) only [h0and, hand0, hor0, ↓reduceIte]; rfl
+    · have hOkOne : okM = 1#1 := by revert okM hOk1; decide
+      subst hOkOne
+      simp (config := { ground := true }) only [↓reduceIte]; rfl
+  · rw [h5, hf3]
+    simp (config := { ground := true }) only [h0and, hand0, h1and, h0or, hor0, h1or, ↓reduceIte]
+    generalize ((qIsLegalRegFast _).interp &&&
+      ((qIsLegalRegFast _).interp &&& (qIsLegalRegFast _).interp)) = okM
+    cases hOk1 : (okM != 0#1)
+    · have hOkZ : okM = 0#1 := by revert okM hOk1; decide
+      subst hOkZ
+      simp (config := { ground := true }) only [h0and, hand0, hor0, ↓reduceIte]; rfl
+    · have hOkOne : okM = 1#1 := by revert okM hOk1; decide
+      subst hOkOne
+      simp (config := { ground := true }) only [↓reduceIte]; rfl
+  · rw [h5, hf3]
+    simp (config := { ground := true }) only [h0and, hand0, h1and, h0or, hor0, ↓reduceIte]
+    generalize ((qIsLegalRegFast _).interp &&&
+      ((qIsLegalRegFast _).interp &&& (qIsLegalRegFast _).interp)) = okM
+    cases hOk1 : (okM != 0#1)
+    · have hOkZ : okM = 0#1 := by revert okM hOk1; decide
+      subst hOkZ
+      simp (config := { ground := true }) only [h0and, hand0, hor0, ↓reduceIte]; rfl
+    · have hOkOne : okM = 1#1 := by revert okM hOk1; decide
+      subst hOkOne
+      simp (config := { ground := true }) only [↓reduceIte]; rfl
+
+/-- **Pass-5 Folded Done-Cycle Sign-Restoration Commit Theorem (`<= std3`):**
+When `ma.mulAddReq = 1#1` and the instruction is `MUL*`/`DIV*`/`REM*`/`CLMUL*`,
+`qTv0CoreHarvardShared` routes `mulAddSum[31:0]` directly into `wbVal` so its next state and ALL 25
+`Tv0CoreHarvardOut` signals match standalone `qTv0CoreHarvard` receiving
+`mulDivResult := (ma.mulAddA + ma.mulAddB + ma.mulAddCin.zeroExtend 36)[31:0]`! -/
+theorem qTv0CoreHarvardShared_mulDone_eq (st : tv0CoreHarvardStateTy.interp)
+    (inp : Tv0CoreHarvardIn) (ma : CoreMulAddIn)
+    (hReq : ma.mulAddReq = 1#1)
+    (hOpc : inp.instr.extractLsb' 0 7 = 51#7)
+    (hMul : inp.instr.extractLsb' 25 7 = 1#7 ∨
+      (inp.instr.extractLsb' 25 7 = 5#7 ∧
+       (inp.instr.extractLsb' 12 3 = 1#3 ∨ inp.instr.extractLsb' 12 3 = 3#3))) :
+    let sum32 := (ma.mulAddA + ma.mulAddB + ma.mulAddCin.zeroExtend 36).extractLsb' 0 32
+    let res := qTv0CoreHarvardShared.interp (st, (inp.toQ, ma.toQ))
+    (res.1, res.2.1) = qTv0CoreHarvard.interp (st, ({ inp with mulDivResult := sum32 }).toQ) := by
+  rcases ma with ⟨mReq, mA, mB, mCin⟩
+  dsimp only at hReq ⊢; subst hReq
+  dsimp only [qTv0CoreHarvardShared, qTv0CoreHarvard, QFns.interp]
+  exact qTv0CoreHarvardCore_mulDone_congr st inp mA mB mCin
+    (fun ai => (qHarvardAluSharedFnBody ai).interp)
+    (fun ai => (qHarvardAluFnBody ai).interp)
+    (fun op a b nA => by
+      dsimp only [qHarvardAluSharedFnBody]
+      exact qHarvardAluSharedBody_mulAdd_exact _ _ _ _ _ _ _ _ rfl)
+    hOpc hMul
+
 #assert_std3 qTv0CoreHarvard_reset_clears
 #assert_std3 qTv0CoreHarvard_stutter_disabled
 #assert_std3 qTv0CoreHarvard_halt_absorbing
@@ -1022,8 +1748,19 @@ theorem qAlignStoreDataFast_eq_spec
 #assert_std3 qFunnelShr5Body_eq_spec
 #assert_std3 qFunnelShr5Mux4_eq_body
 #assert_std3 qHarvardAluBody_eq_spec
+#assert_std3 qHarvardAluSharedBody_idle_eq_body
+#assert_std3 qHarvardAluSharedBody_mulAdd_exact
+#assert_std3 qHarvardAluSharedBody_negA_exact
 #assert_std3 qExtractLoadDataFast_eq_spec
 #assert_std3 qAlignStoreDataFast_eq_spec
+#assert_std3 qTv0CoreHarvardShared_reset_clears
+#assert_std3 qTv0CoreHarvardShared_stutter_disabled
+#assert_std3 qTv0CoreHarvardShared_halt_absorbing
+#assert_std3 qTv0CoreHarvardShared_mulAddSum_busy
+#assert_std3 qTv0CoreHarvardShared_mulAddSum_start
+#assert_std3 qTv0CoreHarvardShared_mulNegB_start
+#assert_std3 qTv0CoreHarvardShared_eq_base
+#assert_std3 qTv0CoreHarvardShared_mulDone_eq
 
 end
 

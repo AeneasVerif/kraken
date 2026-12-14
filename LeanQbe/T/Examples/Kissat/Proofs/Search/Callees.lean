@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.Base
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -27,7 +27,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

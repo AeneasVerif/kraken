@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryCanon
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.CarveStages
-import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
-import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
+import LeanQbe.T.Examples.Kissat.Spec.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Full
 import Kraken.Mem
 import Kraken.Separation
@@ -37,7 +37,7 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Wasm
@@ -547,7 +547,7 @@ theorem fullEnv_has_fixed_bytes :
     fullEnv.Has "kissat_fixed_bytes" Spec.Internal.kissatFixedBytesSpec :=
   Env.Sat.has fullEnv_sat_internal
     (e := ⟨"kissat_fixed_bytes", [i64], [i64], Spec.Internal.kissatFixedBytesSpec, true⟩)
-    (by simp [Spec.Internal.fullSpecs]) Spec.Internal.kissatFixedBytesSpec_xfree
+    (by simp [Spec.Internal.fullSpecs]) (fun _ _ _ _ _ h => h)
 
 theorem fullEnv_has_parse_header :
     fullEnv.Has "kissat_parse_header" Kissat.Spec.Dimacs.kissatParseHeaderSpec := by
@@ -557,7 +557,7 @@ theorem fullEnv_has_parse_header :
     simp only [Proofs.Full.fullSpecs, fullLeafSpecs,
       Kissat.Proofs.FullLeaf.prePropLeafSpecs, List.mem_append,
       Kissat.Spec.Dimacs.mem_kissat_parse_header, true_or, or_true]
-  exact Env.Sat.has hSat hmem Kissat.Spec.Dimacs.kissatParseHeaderSpec_xfree
+  exact Env.Sat.has hSat hmem (fun _ _ _ _ _ h => h)
 
 theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : Module}
     {wf : WFunc} (hv : validateModule wm = true) (haux : wm.auxBytes = 0)

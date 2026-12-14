@@ -6,27 +6,18 @@ module
 
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters2Part1
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_unwatch_large
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_delete_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_remove_binary_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_equivalence_gate_dir
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_and_gate
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_ite_gate_side
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_classify
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
-public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_substitute
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_binary_clauses_backbone
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Gates
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
+public import LeanQbe.T.Examples.Kissat.Spec.Substitute
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps
@@ -346,7 +337,7 @@ public theorem probe_classify_le :
   exact hQ h ext' vs m' hg' rfl hb hlen rfl hsp (by fperm [Spec.Probe.ProbeMem] hm')
 
 private theorem probe_cw_merge {sub : List ArrayFieldTag}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
     (hmem : ∀ a ∈ ([.values, .level, .reason, .trail, .trail_pos, .frame_trail,
       .watch_vec, .arena, .watch_stk] : List ArrayFieldTag), a ∈ sub)
     (hc : Spec.Dense.CoreWitnessInv F0 F_cur h' vs') :
@@ -363,7 +354,7 @@ private theorem probe_cw_merge {sub : List ArrayFieldTag}
     (Proofs.Probe.mergeArrVals_mem (hmem .watch_stk (by decide))) hc
 
 private theorem probe_l0_merge {sub : List ArrayFieldTag}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
     (hmem : ∀ a ∈ ([.values, .level, .reason, .trail, .trail_pos,
       .watch_vec, .arena, .watch_stk] : List ArrayFieldTag), a ∈ sub)
     (hl0 : Spec.Dense.Level0WitnessInv F0 F_cur h' vs') :
@@ -490,7 +481,7 @@ private theorem probe_fr_owned {sub : List ArrayFieldTag} {h' : FullHdr} {vs vs'
   rwa [Spec.Dense.FirstReducibleOk, har_eq]
 
 private theorem probe_denseInv_build {sub : List ArrayFieldTag}
-    {F0 : Std.Sat.CNF Nat} {F_cur' : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur' : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
     (hlm_in : .lit_mark ∈ sub) (har_in : .arena ∈ sub) (hgu_in : .glue_used ∈ sub)
     (hcw : Spec.Dense.CoreWitnessInv F0 F_cur' h' (Proofs.Probe.mergeArrVals sub vs' vs))
     (hcl0 : h'.cur_level = 0#64) (hdnz : h'.dense_mode ≠ 0#64)
@@ -523,7 +514,7 @@ private theorem probe_denseInv_build {sub : List ArrayFieldTag}
     swp_sched_len_le := by rw [hgu_eq]; exact hgu' }⟩
 
 private theorem probe_sparseInv_build {sub : List ArrayFieldTag}
-    {F0 : Std.Sat.CNF Nat} {F_cur' : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur' : List (List Nat)} {h' : FullHdr} {vs vs' : ArrVals}
     (hcw_sub : ∀ a ∈ ([.values, .level, .reason, .trail, .trail_pos, .frame_trail,
       .watch_vec, .arena, .watch_stk] : List ArrayFieldTag), a ∈ sub)
     (hlm_in : .lit_mark ∈ sub) (hgu_in : .glue_used ∈ sub)

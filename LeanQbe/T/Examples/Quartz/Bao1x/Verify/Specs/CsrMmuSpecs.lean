@@ -53,6 +53,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 /-! ## 0. Shared `qMapArray` Indexing Helper -/
 
+private def qApply {α : Type} (P : α → Prop) (x : α) : Prop := P x
+
 private theorem qMapArrayGo_getD_lt {t : QType}
     (u : Nat → QExpr QType.interp QType.interpFn t → QEExpr QType.interp QType.interpFn t) :
     ∀ (n : Nat), n ≤ 8 →
@@ -257,6 +259,37 @@ private theorem sv32Fault_eq_ref (a b c : BitVec 1) (p : BitVec 2) :
       (!(b != 0#1) && (p == 0#2))) := by
   revert a b c p; decide
 
+private theorem sv32Translate_eval_eq
+    (ways : (QType.array TlbWay.qtype 8).interp)
+    (reqMmu sum mxr : BitVec 1) (effPriv : BitVec 2) (vaHi : BitVec 20)
+    (hit : BitVec 1) (ent : TlbWay.qtype.interp)
+    (hLu : (tlbMatch (var := QType.interp) (fn := QType.interpFn)
+      (.var ways) (.var (vaHi.extractLsb' 10 10)) (.var (vaHi.extractLsb' 0 10))).interp =
+      (hit, ent, ())) :
+    let fault := ent.2.2.2.2.2.2.2.1 |||
+      ((ent.2.2.2.2.2.2.1 &&& (BitVec.ofBool (effPriv == 1#2) &&& BitVec.ofBool (sum == 0#1))) |||
+       (BitVec.ofBool (ent.2.2.2.2.2.2.1 == 0#1) &&& BitVec.ofBool (effPriv == 0#2)))
+    let paddrHi := if (reqMmu != 0#1) = true then
+      BitVec.cast (by decide : 10 + 10 = 20)
+        (ent.2.1 ++ if (ent.1.2.1 != 0#1) = true then vaHi.extractLsb' 0 10 else ent.2.2.1)
+      else vaHi
+    (sv32Translate (var := QType.interp) (fn := QType.interpFn)
+      (.var ways) (.var reqMmu) (.var sum) (.var mxr) (.var effPriv) (.var vaHi)).interp =
+      (reqMmu, hit, paddrHi,
+       BitVec.ofBool (reqMmu == 0#1) ||| (ent.2.2.2.1 ||| (mxr &&& ent.2.2.2.2.2.1)),
+       BitVec.ofBool (reqMmu == 0#1) ||| ent.2.2.2.2.1,
+       BitVec.ofBool (reqMmu == 0#1) ||| ent.2.2.2.2.2.1,
+       reqMmu &&& (hit &&& fault), reqMmu &&& BitVec.ofBool (hit == 0#1), ()) := by
+  dsimp only [sv32Translate]
+  change qApply (fun r => r = _) _
+  refine qLet fun req hReq => qLet fun va hVa => qLet fun v1 hV1 => qLet fun v0 hV0 =>
+    qBind fun m hM => qLet fun line hLine => qLet fun ppn0 hPpn0 => qLet fun paHi hPaHi =>
+    qLet fun userInS hUS => qLet fun supInU hSU => qLet fun exc hExc => ?_
+  dsimp only [qApply]
+  subst req; subst va; subst v1; subst v0
+  dsimp only [QExpr.interp, QUnop.interp] at hM; rw [hLu] at hM
+  subst m; subst line; subst ppn0; subst paHi; subst userInS; subst supInU; subst exc; rfl
+
 private theorem itlbRsp_eval_eq
     (ways : (QType.array TlbWay.qtype 8).interp)
     (satpMode sum godmode : BitVec 1) (priv : BitVec 2) (vaHi : BitVec 20)
@@ -277,27 +310,15 @@ private theorem itlbRsp_eval_eq
       (.var ways) (.var satpMode) (.var sum) (.var godmode) (.var priv) (.var vaHi)).interp =
       (BitVec.ofBool (req == 0#1) ||| ent.2.2.2.2.2.1,
        req, req &&& (hit &&& fault), req &&& BitVec.ofBool (hit == 0#1), paddrHi, ()) := by
-  let lu := (tlbMatch (var := QType.interp) (fn := QType.interpFn)
-    (.var ways) (.var (vaHi.extractLsb' 10 10)) (.var (vaHi.extractLsb' 0 10))).interp
-  have hDef : (itlbRsp (var := QType.interp) (fn := QType.interpFn)
-      (.var ways) (.var satpMode) (.var sum) (.var godmode) (.var priv) (.var vaHi)).interp =
-      (let effPriv := if (godmode != 0#1) = true then 3#2 else priv
-       let req := satpMode &&& BitVec.ofBool (BitVec.ofBool (effPriv == 3#2) == 0#1)
-       let ent' := lu.2.1
-       let hit' := lu.1
-       let fault := ent'.2.2.2.2.2.2.2.1 |||
-         ((ent'.2.2.2.2.2.2.1 &&& (BitVec.ofBool (effPriv == 1#2) &&&
-           BitVec.ofBool (sum == 0#1))) |||
-          (BitVec.ofBool (ent'.2.2.2.2.2.2.1 == 0#1) &&& BitVec.ofBool (effPriv == 0#2)))
-       let paddrHi := if (req != 0#1) = true then
-         BitVec.cast (by decide : 10 + 10 = 20)
-           (ent'.2.1 ++ if (ent'.1.2.1 != 0#1) = true then vaHi.extractLsb' 0 10 else ent'.2.2.1)
-         else vaHi
-       (BitVec.ofBool (req == 0#1) ||| ent'.2.2.2.2.2.1,
-        req, req &&& (hit' &&& fault), req &&& BitVec.ofBool (hit' == 0#1), paddrHi, ())) := rfl
-  rw [hDef]
-  dsimp only [lu]
-  rw [hLu]
+  dsimp only [itlbRsp]
+  change qApply (fun r => r = _) _
+  refine qBind fun effP hEff => qLet fun reqM hReq => qBind fun tr hTr => ?_
+  dsimp only [qApply]
+  dsimp only [QExpr.bfalse] at hTr
+  change tr = (sv32Translate (var := QType.interp) (fn := QType.interpFn)
+    (.var ways) (.var reqM) (.var sum) (.var 0#1) (.var effP) (.var vaHi)).interp at hTr
+  rw [sv32Translate_eval_eq ways reqM sum 0#1 effP vaHi hit ent hLu] at hTr
+  subst tr; subst reqM; subst effP; rfl
 
 private theorem dtlbRsp_eval_eq
     (ways : (QType.array TlbWay.qtype 8).interp)
@@ -329,36 +350,12 @@ private theorem dtlbRsp_eval_eq
        req &&& (hit &&& fault),
        req &&& BitVec.ofBool (hit == 0#1),
        paddrHi, ()) := by
-  let lu := (tlbMatch (var := QType.interp) (fn := QType.interpFn)
-    (.var ways) (.var (vaHi.extractLsb' 10 10)) (.var (vaHi.extractLsb' 0 10))).interp
-  have hDef : (dtlbRsp (var := QType.interp) (fn := QType.interpFn)
-      (.var ways) (.var satpMode) (.var sum) (.var mxr) (.var mprv) (.var bypass)
-      (.var godmode) (.var isWrite) (.var priv) (.var mpp) (.var vaHi)).interp =
-      (let effPriv := if (godmode != 0#1) = true then 3#2 else priv
-       let req := BitVec.ofBool (bypass == 0#1) &&&
-         (satpMode &&&
-           (BitVec.ofBool (BitVec.ofBool (effPriv == 3#2) == 0#1) |||
-             mprv &&& BitVec.ofBool (BitVec.ofBool (mpp == 3#2) == 0#1)))
-       let ent' := lu.2.1
-       let hit' := lu.1
-       let fault := ent'.2.2.2.2.2.2.2.1 |||
-         ((ent'.2.2.2.2.2.2.1 &&& (BitVec.ofBool (effPriv == 1#2) &&&
-           BitVec.ofBool (sum == 0#1))) |||
-          (BitVec.ofBool (ent'.2.2.2.2.2.2.1 == 0#1) &&& BitVec.ofBool (effPriv == 0#2)))
-       let paddrHi := if (req != 0#1) = true then
-         BitVec.cast (by decide : 10 + 10 = 20)
-           (ent'.2.1 ++ if (ent'.1.2.1 != 0#1) = true then vaHi.extractLsb' 0 10 else ent'.2.2.1)
-         else vaHi
-       (isIoRangeHi3Ref (paddrHi.extractLsb' 17 3) ||| (godmode &&& BitVec.ofBool (isWrite == 0#1)),
-        req,
-        BitVec.ofBool (req == 0#1) ||| ent'.2.2.2.2.1,
-        BitVec.ofBool (req == 0#1) ||| (ent'.2.2.2.1 ||| (mxr &&& ent'.2.2.2.2.2.1)),
-        req &&& (hit' &&& fault),
-        req &&& BitVec.ofBool (hit' == 0#1),
-        paddrHi, ())) := rfl
-  rw [hDef]
-  dsimp only [lu]
-  rw [hLu]
+  dsimp only [dtlbRsp]
+  change qApply (fun r => r = _) _
+  refine qBind fun effP hEff => qLet fun reqM hReq => qBind fun tr hTr => ?_
+  dsimp only [qApply]
+  rw [sv32Translate_eval_eq ways reqM sum mxr effP vaHi hit ent hLu] at hTr
+  subst tr; subst reqM; subst effP; rfl
 
 /-- **Theorem (`sv32Translate_itlb_spec`):** Directly on live `itlbRsp` (under
 `TlbSingleHitDiscipline`):
@@ -587,47 +584,45 @@ private theorem stepPtwBody_isArch_preserved
     (hArch : rst = 1#1 ∨ ptwStateIsArchBv (asPtwBv3 ptw.1)) :
     ptwStateIsArchBv (asPtwBv3 (stepPtwBody (var := QType.interp) (fn := QType.interpFn)
       (.var (rst, ptw, late, want0, want1, ()))).interp.1.1) := by
-  let ptwSt := asPtwBv3 ptw.1
-  let rv    := ptw.2.2.2.2.2.2.1.1
-  let re    := ptw.2.2.2.2.2.2.1.2.1
-  let rrd   := ptw.2.2.2.2.2.2.1.2.2.1
-  let pte   := ptw.2.2.2.2.2.2.1.2.2.2.1
-  let px    := pte.2.2.2.1
-  let pw    := pte.2.2.2.2.1
-  let pr    := pte.2.2.2.2.2.1
-  let pv    := pte.2.2.2.2.2.2.1
-  let pNoExc := late.2.2.1
-  let eNS    := late.2.2.2.1
-  let eVal   := late.2.2.2.2.1
-  let mVal   := late.2.2.2.2.2.1
-  let mEn    := late.2.2.2.2.2.2.1
-  let lVal   := late.2.2.2.2.2.2.2.1
-  let dcRef  := late.2.2.2.2.2.2.2.2.1
-  let rdy := BitVec.ofBool (dcRef == 0#1) &&& (eNS &&& (BitVec.ofBool (eVal == 0#1) &&&
-    (BitVec.ofBool (mVal == 0#1) &&& (BitVec.ofBool (lVal == 0#1) &&& pNoExc))))
-  let loe := pr ||| (pw ||| (px ||| (BitVec.ofBool (pv == 0#1) ||| re)))
-  have hDef :
-      asPtwBv3 (stepPtwBody (var := QType.interp) (fn := QType.interpFn)
-        (.var (rst, ptw, late, want0, want1, ()))).interp.1.1 =
+  dsimp only [stepPtwBody, ptwStateIsArchBv] at hArch ⊢
+  change qApply (fun o : StepPtwOut.qtype.interp => (asPtwBv3 o.1.1).ule 4#3 = true) _
+  refine qLet fun a hA => qLet fun ptw_ hPtw => qLet fun late_ hLate => qLet fun rsp hRsp =>
+    qLet fun pte hPte => qLet fun loe hLoe => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qLet fun rdy hRdy => qSL fun _ => qLet fun stateNext hStN => qSB fun _ =>
+    qBind fun ptwNext hPtwN => qUpd fun vPtw hVPtw u1 hU1 => ?_
+  dsimp only [qApply, QEExpr.interp, QExpr.interp, QPath.upd, QType.structUpdAt, StepPtwOut.qtype]
+  subst u1
+  have hO1 : asPtwBv3 vPtw.1 = asPtwBv3 stateNext := by
+    rw [hVPtw, hPtwN]
+    dsimp only [QEExpr.interp, QExpr.interp, QPath.upd, QType.structUpdAt, QType.default,
+      QType.defaultStruct, PtwStateRec.qtype]
+  change (asPtwBv3 vPtw.1).ule 4#3 = true
+  rw [hO1]
+  subst a; subst ptw_; subst late_; subst rsp; subst pte
+  have hEq : asPtwBv3 stateNext =
       (if (rst != 0#1) = true then 0#3
-       else if (BitVec.ofBool (ptwSt == 0#3) != 0#1) = true then
+       else if (BitVec.ofBool (asPtwBv3 ptw.1 == 0#3) != 0#1) = true then
          if ((want0 ||| want1) != 0#1) = true then 1#3 else 0#3
-       else if (BitVec.ofBool (ptwSt == 1#3) != 0#1) = true then
+       else if (BitVec.ofBool (asPtwBv3 ptw.1 == 1#3) != 0#1) = true then
          if (rdy != 0#1) = true then 2#3 else 1#3
-       else if (BitVec.ofBool (ptwSt == 2#3) != 0#1) = true then
-         if (rv != 0#1) = true then
-           (if (rrd != 0#1) = true then 1#3 else if (loe != 0#1) = true then 0#3 else 3#3)
+       else if (BitVec.ofBool (asPtwBv3 ptw.1 == 2#3) != 0#1) = true then
+         if (ptw.2.2.2.2.2.2.1.1 != 0#1) = true then
+           (if (ptw.2.2.2.2.2.2.1.2.2.1 != 0#1) = true then 1#3
+            else if (loe != 0#1) = true then 0#3 else 3#3)
          else 2#3
-       else if (BitVec.ofBool (ptwSt == 3#3) != 0#1) = true then
+       else if (BitVec.ofBool (asPtwBv3 ptw.1 == 3#3) != 0#1) = true then
          if (rdy != 0#1) = true then 4#3 else 3#3
-       else if (BitVec.ofBool (ptwSt == 4#3) ||| (BitVec.ofBool (ptwSt == 5#3) |||
-                 (BitVec.ofBool (ptwSt == 6#3) |||
-                   BitVec.ofBool (ptwSt == 7#3))) != 0#1) = true then
-         if (rv != 0#1) = true then (if (rrd != 0#1) = true then 3#3 else 0#3) else ptwSt
-       else ptwSt) := rfl
-  dsimp only [ptwStateIsArchBv] at hArch ⊢
-  rw [hDef]
-  exact ptwState_isArch_step_aux rst want0 want1 rdy rv rrd loe ptwSt hArch
+       else if (BitVec.ofBool (asPtwBv3 ptw.1 == 4#3) |||
+                 (BitVec.ofBool (asPtwBv3 ptw.1 == 5#3) |||
+                   (BitVec.ofBool (asPtwBv3 ptw.1 == 6#3) |||
+                     BitVec.ofBool (asPtwBv3 ptw.1 == 7#3))) != 0#1) = true then
+         if (ptw.2.2.2.2.2.2.1.1 != 0#1) = true then
+           (if (ptw.2.2.2.2.2.2.1.2.2.1 != 0#1) = true then 3#3 else 0#3)
+         else asPtwBv3 ptw.1
+       else asPtwBv3 ptw.1) := hStN
+  rw [hEq]
+  exact ptwState_isArch_step_aux rst want0 want1 rdy ptw.2.2.2.2.2.2.1.1
+    ptw.2.2.2.2.2.2.1.2.2.1 loe (asPtwBv3 ptw.1) hArch
 
 /-- **Theorem (`mmu_ptwState_isArch_preserved`):** Directly on live `stepPtwBody` and
 `mmuNext`:
@@ -640,16 +635,19 @@ theorem mmu_ptwState_isArch_preserved
     (comb : MmuLookupOut.qtype.interp) (late : MmuLateIn.qtype.interp)
     (hArch : rst = 1#1 ∨ ptwStateIsArchBv (asPtwBv3 st.2.2.1.1)) :
     ptwStateIsArchBv (asPtwBv3 (mmuNext.eval (rst, st, comb, late)).2.2.1.1) := by
-  have hProj :
-      asPtwBv3 (mmuNext.eval (rst, st, comb, late)).2.2.1.1 =
-      asPtwBv3 (stepPtwBody (var := QType.interp) (fn := QType.interpFn)
-        (.var (rst, st.2.2.1, late,
-               late.2.2.2.2.2.2.2.2.2.1 &&& comb.1.2.2.2.1,
-               late.2.2.2.2.2.1 &&& (late.2.2.2.2.2.2.1 &&& comb.2.1.2.2.2.2.2.1),
-                 ()))).interp.1.1 := rfl
-  dsimp only [ptwStateIsArchBv] at hArch ⊢
-  rw [hProj]
-  exact stepPtwBody_isArch_preserved rst _ _ st.2.2.1 late hArch
+  dsimp only [QCombModule.eval, mmuNext, mmuNextFns]; repeat rw [FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  change qApply (fun m : MmuState.qtype.interp => ptwStateIsArchBv (asPtwBv3 m.2.2.1.1)) _
+  refine qLet fun rst_ hRst => qLet fun rest hRest => qLet fun st_ hSt => qLet fun rest2 hRest2 =>
+    qLet fun comb_ hComb => qLet fun late_ hLate => qLet fun want0 _ => qLet fun want1 _ =>
+    qBind fun ptwIn hPtwIn => qLet fun ptwRes hPtwRes => ?_
+  repeat first | (refine qSL fun _ => ?_) | (refine qSB fun _ => ?_)
+  dsimp only [qApply]
+  change ptwStateIsArchBv (asPtwBv3 ptwRes.1.1)
+  subst rst_; subst rest; subst st_; subst rest2; subst comb_; subst late_
+  have hIn : ptwIn = (rst, st.2.2.1, late, want0, want1, ()) := by rw [hPtwIn]; rfl
+  rw [hPtwRes, hIn]
+  exact stepPtwBody_isArch_preserved rst want0 want1 st.2.2.1 late hArch
 
 end MmuSpecs
 
@@ -675,9 +673,10 @@ def medelegHitRef (med : BitVec 12) (code : BitVec 4) : BitVec 1 :=
   else if code == 15#4 then med.extractLsb' 11 1
   else 0#1
 
-private theorem medelegHit_spec (med : BitVec 12) (code : BitVec 4) :
-    (medelegHit (var := QType.interp) (fn := QType.interpFn)
-      (.var med) (.var code)).interp = medelegHitRef med code := by
+private theorem medelegHit_spec (med : QExpr QType.interp QType.interpFn (.bits 12))
+    (code : QExpr QType.interp QType.interpFn (.bits 4)) :
+    (medelegHit (var := QType.interp) (fn := QType.interpFn) med code).interp =
+      medelegHitRef med.interp code.interp := by
   dsimp only [medelegHit, medelegHitRef, QExpr.interp, QUnop.interp,
     QBinop.interp, QExpr.bfalse]
   simp only [bv1_ofBool_ne_zero]
@@ -808,52 +807,52 @@ theorem csrTrap_wbTrapXret_spec
            ref.wbIsXret, ref.mretRaw, ref.sretRaw, ref.wbRedo,
            (ref.doMTrapJump, ref.doSTrapJump, ref.doMretJump, ref.doSretJump, ref.doWbPcRedoJump,
              ()), ()) := by
-  have hDef :
-      (trapDetectBody (var := QType.interp) (fn := QType.interpFn)
-        (effPriv, hadException, irqValid, irqTargetPrivM, excPend3_1, libPcValid2,
-         dbgHalt, dbgStep, medeleg, excCode, wbValid, wbMemEn, dcWbRedo, wbEnvCtrl, wbInst29_28,
-           ())).interp =
-      (let irqActive    := irqValid &&& BitVec.ofBool ((dbgHalt ||| dbgStep) == 0#1)
-       let asyncIrqFire := irqActive &&& (BitVec.ofBool (excPend3_1 == 0#3) &&& libPcValid2)
-       let anyTrap      := hadException ||| asyncIrqFire
-       let medHit       := (medelegHit (var := QType.interp) (fn :=
-         QType.interpFn) (.var medeleg) (.var excCode)).interp
-       let delegTarget : BitVec 2 := if (medHit != 0#1) = true then 1#2 else 3#2
-       let target : BitVec 2 :=
-         if (hadException != 0#1) = true then
-           (if (BitVec.ofBool (BitVec.ule delegTarget effPriv) !=
-             0#1) = true then effPriv else delegTarget)
-         else
-           (if (irqTargetPrivM != 0#1) = true then 3#2 else 1#2)
-       let tgtIsM       := BitVec.ofBool (target == 3#2)
-       let tgtIsS       := BitVec.ofBool (target == 1#2)
-       let tp1          := target.extractLsb' 1 1
-       let wbIsXret     := wbValid &&& BitVec.ofBool (wbEnvCtrl == 1#3)
-       let xretV28      := wbIsXret &&& wbInst29_28.extractLsb' 0 1
-       let mretRaw      := xretV28 &&& wbInst29_28.extractLsb' 1 1
-       let sretRaw      := xretV28 &&& BitVec.ofBool (wbInst29_28.extractLsb' 1 1 == 0#1)
-       let wbRedo       := wbValid &&& (wbMemEn &&& dcWbRedo)
-       let csrJumpValid := (anyTrap ||| wbIsXret) &&& BitVec.ofBool (wbRedo == 0#1)
-       (irqActive, asyncIrqFire, anyTrap, anyTrap &&& tgtIsM, anyTrap &&& tgtIsS,
-        wbIsXret, mretRaw, sretRaw, wbRedo,
-        (csrJumpValid &&& (BitVec.ofBool (xretV28 == 0#1) &&& tp1),
-         csrJumpValid &&& (BitVec.ofBool (xretV28 == 0#1) &&& tgtIsS),
-         csrJumpValid &&& mretRaw,
-         csrJumpValid &&& sretRaw,
-         wbRedo, ()), ())) := rfl
+  dsimp only [wbTrapXretRef, trapDetectBody]
+  change qApply (fun r => r = _) _
+  refine qLet fun irqActive hIrqD => qLet fun asyncIrqFire hAsyncD => qLet fun anyTrap hAnyD =>
+    qLet fun medHit hMedD => qLet fun delegTarget hDelD => qLet fun target hTgtD =>
+    qLet fun tgtIsM hTgtMD => qLet fun tgtIsS hTgtSD => qLet fun tp1 hTp1D =>
+    qLet fun wbIsXret hXretD => qLet fun xretV28 hV28D => qLet fun mretRaw hMretD =>
+    qLet fun sretRaw hSretD => qLet fun wbRedo hRedoD => qLet fun csrJumpValid hJmpD =>
+    qBind fun redir hRedirD => ?_
+  dsimp only [qApply]
   have ⟨hIrq, hAsync, hAny⟩ := td_irq_aux hadException irqValid
     (BitVec.ofBool (excPend3_1 == 0#3)) libPcValid2 dbgHalt dbgStep
-  have ⟨_, hTgtS, hTp1, hMTr, hSTr⟩ := td_tgt_aux effPriv hLegal hadException irqTargetPrivM
+  have hIrq' : irqActive = b1 (is1 irqValid && !(is1 dbgHalt || is1 dbgStep)) :=
+    hIrqD.trans hIrq
+  have hAsync' : asyncIrqFire = b1 ((is1 irqValid && !(is1 dbgHalt || is1 dbgStep)) &&
+      is1 (BitVec.ofBool (excPend3_1 == 0#3)) && is1 libPcValid2) := by
+    rw [hAsyncD, hIrqD]; exact hAsync
+  have hAny' : anyTrap = b1 (is1 hadException || (is1 irqValid && !(is1 dbgHalt || is1 dbgStep)) &&
+      is1 (BitVec.ofBool (excPend3_1 == 0#3)) && is1 libPcValid2) := by
+    rw [hAnyD, hAsyncD, hIrqD]; exact hAny
+  have hMed' : medHit = medelegHitRef medeleg excCode := hMedD.trans (medelegHit_spec _ _)
+  have ⟨hTM, hTS, hTp, hMTr, hSTr⟩ := td_tgt_aux effPriv hLegal hadException irqTargetPrivM
     (medelegHitRef medeleg excCode)
     (is1 hadException || (is1 irqValid && !(is1 dbgHalt ||
       is1 dbgStep)) && is1 (BitVec.ofBool (excPend3_1 == 0#3)) && is1 libPcValid2)
-  have ⟨hXret, hV28, hMret, hSret, hRedo⟩ := td_xret_aux wbValid wbMemEn dcWbRedo
+  have hTgtIsM' : tgtIsM = b1 (!(if is1 hadException then is1 (medelegHitRef medeleg excCode) &&
+      (effPriv != 3#2) else !is1 irqTargetPrivM)) := by
+    rw [hTgtMD, hTgtD, hDelD, hMed']; exact hTM
+  have hTgtIsS' : tgtIsS = b1 (if is1 hadException then is1 (medelegHitRef medeleg excCode) &&
+      (effPriv != 3#2) else !is1 irqTargetPrivM) := by
+    rw [hTgtSD, hTgtD, hDelD, hMed']; exact hTS
+  have hTp1' : tp1 = b1 (!(if is1 hadException then is1 (medelegHitRef medeleg excCode) &&
+      (effPriv != 3#2) else !is1 irqTargetPrivM)) := by
+    rw [hTp1D, hTgtD, hDelD, hMed']; exact hTp
+  have ⟨hXr, hV28, hMr, hSr, hRd⟩ := td_xret_aux wbValid wbMemEn dcWbRedo
     (BitVec.ofBool (wbEnvCtrl == 1#3)) wbInst29_28
-  dsimp only [wbTrapXretRef]
-  rw [hDef]; dsimp only []
-  rw [medelegHit_spec]
-  rw [hAny, hAsync, hIrq, hMret, hSret, hV28, hXret, hRedo]
-  rw [hMTr, hSTr, hTgtS, hTp1]
+  have hXret' : wbIsXret = b1 (is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3))) :=
+    hXretD.trans hXr
+  have hV28' : xretV28 = b1 ((is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3))) &&
+      is1 (wbInst29_28.extractLsb' 0 1)) := by rw [hV28D, hXretD]; exact hV28
+  have hMret' : mretRaw = b1 (((is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3))) &&
+      is1 (wbInst29_28.extractLsb' 0 1)) && is1 (wbInst29_28.extractLsb' 1 1)) := by
+    rw [hMretD, hV28D, hXretD]; exact hMr
+  have hSret' : sretRaw = b1 (((is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3))) &&
+      is1 (wbInst29_28.extractLsb' 0 1)) && !is1 (wbInst29_28.extractLsb' 1 1)) := by
+    rw [hSretD, hV28D, hXretD]; exact hSr
+  have hRedo' : wbRedo = b1 (is1 wbValid && is1 wbMemEn && is1 dcWbRedo) := hRedoD.trans hRd
   have ⟨hRM, hRS, hRMr, hRSr⟩ := td_redir_aux
     (is1 hadException || (is1 irqValid && !(is1 dbgHalt ||
       is1 dbgStep)) && is1 (BitVec.ofBool (excPend3_1 == 0#3)) && is1 libPcValid2)
@@ -866,9 +865,57 @@ theorem csrTrap_wbTrapXret_spec
       is1 (wbInst29_28.extractLsb' 0 1)) && !is1 (wbInst29_28.extractLsb' 1 1))
     (if is1 hadException then is1 (medelegHitRef medeleg excCode) &&
       (effPriv != 3#2) else !is1 irqTargetPrivM)
-  rw [hRM, hRS, hRMr, hRSr]
-  simp only [is1, bv1_ofBool_ne_zero, Bool.and_assoc]
-  rfl
+  have hRedir' : redir = (
+      b1 (((is1 hadException || (is1 irqValid && !(is1 dbgHalt || is1 dbgStep)) &&
+            is1 (BitVec.ofBool (excPend3_1 == 0#3)) && is1 libPcValid2) ||
+           (is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3)))) &&
+          !(is1 wbValid && is1 wbMemEn && is1 dcWbRedo) &&
+          !((is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3))) &&
+            is1 (wbInst29_28.extractLsb' 0 1)) &&
+          !(if is1 hadException then is1 (medelegHitRef medeleg excCode) &&
+            (effPriv != 3#2) else !is1 irqTargetPrivM)),
+      b1 (((is1 hadException || (is1 irqValid && !(is1 dbgHalt || is1 dbgStep)) &&
+            is1 (BitVec.ofBool (excPend3_1 == 0#3)) && is1 libPcValid2) ||
+           (is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3)))) &&
+          !(is1 wbValid && is1 wbMemEn && is1 dcWbRedo) &&
+          !((is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3))) &&
+            is1 (wbInst29_28.extractLsb' 0 1)) &&
+          (if is1 hadException then is1 (medelegHitRef medeleg excCode) &&
+            (effPriv != 3#2) else !is1 irqTargetPrivM)),
+      b1 (((is1 hadException || (is1 irqValid && !(is1 dbgHalt || is1 dbgStep)) &&
+            is1 (BitVec.ofBool (excPend3_1 == 0#3)) && is1 libPcValid2) ||
+           (is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3)))) &&
+          !(is1 wbValid && is1 wbMemEn && is1 dcWbRedo) &&
+          (((is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3))) &&
+            is1 (wbInst29_28.extractLsb' 0 1)) && is1 (wbInst29_28.extractLsb' 1 1))),
+      b1 (((is1 hadException || (is1 irqValid && !(is1 dbgHalt || is1 dbgStep)) &&
+            is1 (BitVec.ofBool (excPend3_1 == 0#3)) && is1 libPcValid2) ||
+           (is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3)))) &&
+          !(is1 wbValid && is1 wbMemEn && is1 dcWbRedo) &&
+          (((is1 wbValid && is1 (BitVec.ofBool (wbEnvCtrl == 1#3))) &&
+            is1 (wbInst29_28.extractLsb' 0 1)) && !is1 (wbInst29_28.extractLsb' 1 1))),
+      b1 (is1 wbValid && is1 wbMemEn && is1 dcWbRedo), ()) := by
+    rw [hRedirD]
+    change (csrJumpValid &&& (BitVec.ofBool (xretV28 == 0#1) &&& tp1),
+      csrJumpValid &&& (BitVec.ofBool (xretV28 == 0#1) &&& tgtIsS),
+      csrJumpValid &&& mretRaw, csrJumpValid &&& sretRaw, wbRedo, ()) = _
+    dsimp only [QExpr.interp, QUnop.interp, QBinop.interp] at hJmpD
+    rw [hJmpD, hAny', hXret', hRedo', hV28', hTp1', hTgtIsS', hMret', hSret', hRM, hRS, hRMr, hRSr]
+  have hB1And : ∀ a b : Bool, (b1 a &&& b1 b) = b1 (a && b) := by decide
+  have hMT' : anyTrap &&& tgtIsM = b1 ((is1 hadException || (is1 irqValid &&
+      !(is1 dbgHalt || is1 dbgStep)) && is1 (BitVec.ofBool (excPend3_1 == 0#3)) &&
+      is1 libPcValid2) && !(if is1 hadException then is1 (medelegHitRef medeleg excCode) &&
+      (effPriv != 3#2) else !is1 irqTargetPrivM)) := by
+    rw [hAny', hTgtIsM', hB1And]
+  have hST' : anyTrap &&& tgtIsS = b1 ((is1 hadException || (is1 irqValid &&
+      !(is1 dbgHalt || is1 dbgStep)) && is1 (BitVec.ofBool (excPend3_1 == 0#3)) &&
+      is1 libPcValid2) && (if is1 hadException then is1 (medelegHitRef medeleg excCode) &&
+      (effPriv != 3#2) else !is1 irqTargetPrivM)) := by
+    rw [hAny', hTgtIsS', hB1And]
+  change (irqActive, asyncIrqFire, anyTrap, anyTrap &&& tgtIsM, anyTrap &&& tgtIsS,
+    wbIsXret, mretRaw, sretRaw, wbRedo, redir, ()) = _
+  rw [hIrq', hAsync', hMT', hST', hAny', hXret', hMret', hSret', hRedo', hRedir']
+  simp only [is1, bv1_ofBool_ne_zero, Bool.and_assoc]; rfl
 
 /-- **Theorem (`csrTrap_redirect_mutex`):** Directly on live `trapDetectBody`
 under `effPriv ≠ 2#2`:
@@ -947,350 +994,215 @@ def csrWrFireOf (arg : CsrTrapNextIn.interp) : BitVec 1 :=
   let csrPrivOk   := BitVec.ofBool (BitVec.ule (exe.2.2.2.2.2.1.extractLsb' 28 2) effPriv)
   exe.1 &&& (exeNotStuck &&& (exe.2.1 &&& (exe.2.2.2.1 &&& csrPrivOk)))
 
-set_option maxHeartbeats 800000 in
-private theorem csrTrapNext_file_noRst_noWr
-    (arg : CsrTrapNextIn.interp)
-    (hNoRst : arg.1 = 0#1)
-    (hNoWr  : csrWrFireOf arg = 0#1) :
-    let st    := arg.2.1
-    let cf    := st.1
-    let cm    := st.2.1
-    let ms    := cf.2.1
-    let ep    := cm.2.2.1
-    let pi    := cm.1
-    let early := arg.2.2.1
-    let effP  := early.1
-    let wt    := early.2.2.2.2.2.2.2.1
-    let mTrapE := wt.2.2.2.1
-    let sTrapE := wt.2.2.2.2.1
-    let mretR  := wt.2.2.2.2.2.2.1
-    let sretR  := wt.2.2.2.2.2.2.2.1
-    let wbRedo := wt.2.2.2.2.2.2.2.2.1
-    let wbDcE  := early.2.2.2.2.2.2.1
-    let ctrl   := arg.2.2.2.2.1
-    let wb     := arg.2.2.2.2.2.2.2.2.1
-    let f'     := (csrTrapNextMod.eval arg).1
-    let clrMprv := sretR ||| (mretR &&& BitVec.ofBool (BitVec.ofBool (asBv2 ms.1 == 3#2) == 0#1))
-    let trapCode4 := if (ep.2.2.2.1 != 0#1) = true then ep.2.1
-                     else BitVec.cast (by decide : 3 + 1 = 4) (asBv3 pi.2.2.1 ++ 1#1)
-    let minstretInc := wb.1 &&& (BitVec.ofBool (ctrl.2.2.2.2.1 == 0#1) &&&
-      (BitVec.ofBool (wbRedo == 0#1) &&& BitVec.ofBool (wbDcE == 0#1)))
-    ∃ ic' : IrqCsrsState.interp, f' =
-      (if (mretR != 0#1) = true then ms.1
-       else if (sretR != 0#1) = true then BitVec.cast (by decide : 1 + 1 = 2) (0#1 ++ ms.2.1)
-       else if (mTrapE != 0#1) = true then 3#2
-       else if (sTrapE != 0#1) = true then 1#2
-       else cf.1,
-       (if (mretR != 0#1) = true then 0#2 else if (mTrapE != 0#1) = true then effP else ms.1,
-        if (sretR != 0#1) = true then 0#1 else if (sTrapE !=
-          0#1) = true then (asBv2 effP).extractLsb' 0 1 else ms.2.1,
-        if (mretR != 0#1) = true then ms.2.2.2.1 else if (mTrapE !=
-          0#1) = true then 0#1 else ms.2.2.1,
-        if (mretR != 0#1) = true then 1#1 else if (mTrapE !=
-          0#1) = true then ms.2.2.1 else ms.2.2.2.1,
-        if (sretR != 0#1) = true then ms.2.2.2.2.2.1 else if (sTrapE !=
-          0#1) = true then 0#1 else ms.2.2.2.2.1,
-        if (sretR != 0#1) = true then 1#1 else if (sTrapE !=
-          0#1) = true then ms.2.2.2.2.1 else ms.2.2.2.2.2.1,
-        ms.2.2.2.2.2.2.1,
-        ms.2.2.2.2.2.2.2.1,
-        if (clrMprv != 0#1) = true then 0#1 else ms.2.2.2.2.2.2.2.2.1, ()),
-       cf.2.2.1,
-       cf.2.2.2.1,
-       (cf.2.2.2.2.1.1,
-        cf.2.2.2.2.1.2.1,
-        if (mTrapE != 0#1) = true then wb.2.2.1 else cf.2.2.2.2.1.2.2.1,
-        if (mTrapE != 0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1) else cf.2.2.2.2.1.2.2.2.1,
-        if (mTrapE != 0#1) = true then trapCode4 else cf.2.2.2.2.1.2.2.2.2.1,
-        if ((mTrapE &&& ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.1.2.2.2.2.2.1,
-        cf.2.2.2.2.1.2.2.2.2.2.2.1, ()),
-       (cf.2.2.2.2.2.1.1,
-        cf.2.2.2.2.2.1.2.1,
-        if (sTrapE != 0#1) = true then wb.2.2.1 else cf.2.2.2.2.2.1.2.2.1,
-        if (sTrapE != 0#1) = true then BitVec.ofBool (ep.2.2.2.1 ==
-          0#1) else cf.2.2.2.2.2.1.2.2.2.1,
-        if (sTrapE != 0#1) = true then trapCode4 else cf.2.2.2.2.2.1.2.2.2.2.1,
-        if ((sTrapE &&& ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.2.1.2.2.2.2.2.1,
-        cf.2.2.2.2.2.1.2.2.2.2.2.2.1, ()),
-       ic',
-       cf.2.2.2.2.2.2.2.1,
-       cf.2.2.2.2.2.2.2.2.1 + 1#64,
-       if (minstretInc !=
-         0#1) = true then cf.2.2.2.2.2.2.2.2.2.1 + 1#64 else cf.2.2.2.2.2.2.2.2.2.1,
-       ()) := by
-  let rst   := arg.1
-  let cf    := arg.2.1.1
-  let cm    := arg.2.1.2.1
-  let ms    := cf.2.1
-  let ep    := cm.2.2.1
-  let pi    := cm.1
-  let oh    := cm.2.2.2.1
-  let early := arg.2.2.1
-  let effP  := early.1
-  let wbDcE := early.2.2.2.2.2.2.1
-  let wt    := early.2.2.2.2.2.2.2.1
+private def csrFileNoWrTarget (arg : CsrTrapNextIn.interp) (ic' : IrqCsrsState.interp) :
+    CsrFile.interp :=
+  let cf     := arg.2.1.1
+  let cm     := arg.2.1.2.1
+  let ms     := cf.2.1
+  let ep     := cm.2.2.1
+  let pi     := cm.1
+  let early  := arg.2.2.1
+  let effP   := early.1
+  let wt     := early.2.2.2.2.2.2.2.1
   let mTrapE := wt.2.2.2.1
   let sTrapE := wt.2.2.2.2.1
   let mretR  := wt.2.2.2.2.2.2.1
   let sretR  := wt.2.2.2.2.2.2.2.1
   let wbRedo := wt.2.2.2.2.2.2.2.2.1
-  let wdata  := arg.2.2.2.1.1
+  let wbDcE  := early.2.2.2.2.2.2.1
   let ctrl   := arg.2.2.2.2.1
   let wb     := arg.2.2.2.2.2.2.2.2.1
-  let wr     := csrWrFireOf arg
-  let wrMst  := wr &&& oh.extractLsb' 9 1
-  let wrSst  := wr &&& (oh.extractLsb' 9 1 ||| oh.extractLsb' 0 1)
-  let wrSatp := wr &&& oh.extractLsb' 8 1
-  let wrMed  := wr &&& oh.extractLsb' 11 1
-  let wrMisa := wr &&& oh.extractLsb' 10 1
-  let wMpp   := wdata.extractLsb' 11 2
   let clrMprv := sretR ||| (mretR &&& BitVec.ofBool (BitVec.ofBool (asBv2 ms.1 == 3#2) == 0#1))
   let trapCode4 := if (ep.2.2.2.1 != 0#1) = true then ep.2.1
                    else BitVec.cast (by decide : 3 + 1 = 4) (asBv3 pi.2.2.1 ++ 1#1)
   let minstretInc := wb.1 &&& (BitVec.ofBool (ctrl.2.2.2.2.1 == 0#1) &&&
     (BitVec.ofBool (wbRedo == 0#1) &&& BitVec.ofBool (wbDcE == 0#1)))
-  let minstretBase :=
-    if (minstretInc != 0#1) = true then cf.2.2.2.2.2.2.2.2.2.1 + 1#64 else cf.2.2.2.2.2.2.2.2.2.1
-  let mcycInc := cf.2.2.2.2.2.2.2.2.1 + 1#64
-  let wMed := BitVec.cast (by decide : 1 + (2 + (6 + 3)) = 12)
-    (wdata.extractLsb' 15 1 ++ (wdata.extractLsb' 12 2 ++ (wdata.extractLsb' 4 6 ++
-      wdata.extractLsb' 0 3)))
-  have hDef : (csrTrapNextMod.eval arg).1 =
-      (if (rst != 0#1) = true then 3#2
-       else if (mretR != 0#1) = true then ms.1
-       else if (sretR != 0#1) = true then BitVec.cast (by decide : 1 + 1 = 2) (0#1 ++ ms.2.1)
-       else if (mTrapE != 0#1) = true then 3#2
-       else if (sTrapE != 0#1) = true then 1#2
-       else cf.1,
-       (if (rst != 0#1) = true then 3#2
-        else if ((wrMst &&&
-          BitVec.ofBool (BitVec.ofBool (wMpp == 2#2) == 0#1)) != 0#1) = true then wMpp
-        else if (mretR != 0#1) = true then 0#2 else if (mTrapE != 0#1) = true then effP else ms.1,
-        if (rst != 0#1) = true then 1#1 else if (wrSst != 0#1) = true then wdata.extractLsb' 8 1
-        else if (sretR != 0#1) = true then 0#1 else if (sTrapE !=
-          0#1) = true then (asBv2 effP).extractLsb' 0 1 else ms.2.1,
-        if (rst != 0#1) = true then 0#1 else if (wrMst != 0#1) = true then wdata.extractLsb' 3 1
-        else if (mretR != 0#1) = true then ms.2.2.2.1 else if (mTrapE !=
-          0#1) = true then 0#1 else ms.2.2.1,
-        if (rst != 0#1) = true then 0#1 else if (wrMst != 0#1) = true then wdata.extractLsb' 7 1
-        else if (mretR != 0#1) = true then 1#1 else if (mTrapE !=
-          0#1) = true then ms.2.2.1 else ms.2.2.2.1,
-        if (rst != 0#1) = true then 0#1 else if (wrSst != 0#1) = true then wdata.extractLsb' 1 1
-        else if (sretR != 0#1) = true then ms.2.2.2.2.2.1 else if (sTrapE !=
-          0#1) = true then 0#1 else ms.2.2.2.2.1,
-        if (rst != 0#1) = true then 0#1 else if (wrSst != 0#1) = true then wdata.extractLsb' 5 1
-        else if (sretR != 0#1) = true then 1#1 else if (sTrapE !=
-          0#1) = true then ms.2.2.2.2.1 else ms.2.2.2.2.2.1,
-        if (rst != 0#1) = true then 0#1 else if (wrSst !=
-          0#1) = true then wdata.extractLsb' 19 1 else ms.2.2.2.2.2.2.1,
-        if (rst != 0#1) = true then 0#1 else if (wrSst !=
-          0#1) = true then wdata.extractLsb' 18 1 else ms.2.2.2.2.2.2.2.1,
-        if (rst != 0#1) = true then 0#1 else if (wrSst != 0#1) = true then wdata.extractLsb' 17 1
-        else if (clrMprv != 0#1) = true then 0#1 else ms.2.2.2.2.2.2.2.2.1, ()),
-       (if (rst != 0#1) = true then 0#1 else if (wrSatp !=
-         0#1) = true then wdata.extractLsb' 31 1 else cf.2.2.1.1,
-        if (rst != 0#1) = true then 0#9 else if (wrSatp !=
-          0#1) = true then wdata.extractLsb' 22 9 else cf.2.2.1.2.1,
-        if (rst != 0#1) = true then 0#22 else if (wrSatp !=
-          0#1) = true then wdata.extractLsb' 0 22 else cf.2.2.1.2.2.1, ()),
-       if (rst != 0#1) = true then 0#12 else if (wrMed != 0#1) = true then wMed else cf.2.2.2.1,
-       (if (rst != 0#1) = true then 0x18000000#30 else if ((wr &&&
-         oh.extractLsb' 14 1) != 0#1) = true then wdata.extractLsb' 2 30 else cf.2.2.2.2.1.1,
-        if (rst != 0#1) = true then 0#2 else if ((wr &&&
-          oh.extractLsb' 14 1) != 0#1) = true then wdata.extractLsb' 0 2 else cf.2.2.2.2.1.2.1,
-        if ((wr &&&
-          oh.extractLsb' 16 1) != 0#1) = true then wdata else if (mTrapE !=
-            0#1) = true then wb.2.2.1 else cf.2.2.2.2.1.2.2.1,
-        if ((wr &&&
-          oh.extractLsb' 17 1) != 0#1) = true then wdata.extractLsb' 31 1 else if (mTrapE !=
-            0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1) else cf.2.2.2.2.1.2.2.2.1,
-        if ((wr &&&
-          oh.extractLsb' 17 1) != 0#1) = true then wdata.extractLsb' 0 4 else if (mTrapE !=
-            0#1) = true then trapCode4 else cf.2.2.2.2.1.2.2.2.2.1,
-        if ((wr &&& oh.extractLsb' 18 1) != 0#1) = true then wdata else if ((mTrapE &&&
-          ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.1.2.2.2.2.2.1,
-        if ((wr &&& oh.extractLsb' 15 1) != 0#1) = true then wdata else cf.2.2.2.2.1.2.2.2.2.2.2.1,
-          ()),
-       (if ((wr &&&
-         oh.extractLsb' 2 1) != 0#1) = true then wdata.extractLsb' 2 30 else cf.2.2.2.2.2.1.1,
-        if ((wr &&&
-          oh.extractLsb' 2 1) != 0#1) = true then wdata.extractLsb' 0 2 else cf.2.2.2.2.2.1.2.1,
-        if ((wr &&&
-          oh.extractLsb' 4 1) != 0#1) = true then wdata else if (sTrapE !=
-            0#1) = true then wb.2.2.1 else cf.2.2.2.2.2.1.2.2.1,
-        if ((wr &&&
-          oh.extractLsb' 5 1) != 0#1) = true then wdata.extractLsb' 31 1 else if (sTrapE !=
-            0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1) else cf.2.2.2.2.2.1.2.2.2.1,
-        if ((wr &&&
-          oh.extractLsb' 5 1) != 0#1) = true then wdata.extractLsb' 0 4 else if (sTrapE !=
-            0#1) = true then trapCode4 else cf.2.2.2.2.2.1.2.2.2.2.1,
-        if ((wr &&& oh.extractLsb' 6 1) != 0#1) = true then wdata else if ((sTrapE &&&
-          ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.2.1.2.2.2.2.2.1,
-        if ((wr &&&
-          oh.extractLsb' 3 1) != 0#1) = true then wdata else cf.2.2.2.2.2.1.2.2.2.2.2.2.1, ()),
-       (csrTrapNextMod.eval arg).1.2.2.2.2.2.2.1,
-       (if (rst != 0#1) = true then 1#2 else if (wrMisa !=
-         0#1) = true then wdata.extractLsb' 30 2 else cf.2.2.2.2.2.2.2.1.1,
-        if (rst != 0#1) = true then 0#26 else if (wrMisa !=
-          0#1) = true then wdata.extractLsb' 0 26 else cf.2.2.2.2.2.2.2.1.2.1, ()),
-       if (rst != 0#1) = true then 0#64
-       else BitVec.cast (by decide : 32 + 32 = 64)
-         ((if ((wr &&&
-           oh.extractLsb' 23 1) != 0#1) = true then wdata else mcycInc.extractLsb' 32 32) ++
-          (if ((wr &&&
-            oh.extractLsb' 21 1) != 0#1) = true then wdata else mcycInc.extractLsb' 0 32)),
-       if (rst != 0#1) = true then 0#64
-       else BitVec.cast (by decide : 32 + 32 = 64)
-         ((if ((wr &&&
-           oh.extractLsb' 24 1) != 0#1) = true then wdata else minstretBase.extractLsb' 32 32) ++
-          (if ((wr &&&
-            oh.extractLsb' 22 1) != 0#1) = true then wdata else minstretBase.extractLsb' 0 32)),
-       ()) := rfl
-  refine ⟨(csrTrapNextMod.eval arg).1.2.2.2.2.2.2.1, hDef.trans ?_⟩
-  have hSimp : ∀ (r w : BitVec 1), r = 0#1 → w = 0#1 →
-      (if (r != 0#1) = true then 3#2
-       else if (mretR != 0#1) = true then ms.1
-       else if (sretR != 0#1) = true then BitVec.cast (by decide : 1 + 1 = 2) (0#1 ++ ms.2.1)
-       else if (mTrapE != 0#1) = true then 3#2
-       else if (sTrapE != 0#1) = true then 1#2
-       else cf.1,
-       (if (r != 0#1) = true then 3#2
-        else if (((w &&& oh.extractLsb' 9 1) &&&
-          BitVec.ofBool (BitVec.ofBool (wMpp == 2#2) == 0#1)) != 0#1) = true then wMpp
-        else if (mretR != 0#1) = true then 0#2 else if (mTrapE != 0#1) = true then effP else ms.1,
-        if (r != 0#1) = true then 1#1 else if ((w &&& (oh.extractLsb' 9 1 |||
-          oh.extractLsb' 0 1)) != 0#1) = true then wdata.extractLsb' 8 1
-        else if (sretR != 0#1) = true then 0#1 else if (sTrapE !=
-          0#1) = true then (asBv2 effP).extractLsb' 0 1 else ms.2.1,
-        if (r != 0#1) = true then 0#1 else if ((w &&&
-          oh.extractLsb' 9 1) != 0#1) = true then wdata.extractLsb' 3 1
-        else if (mretR != 0#1) = true then ms.2.2.2.1 else if (mTrapE !=
-          0#1) = true then 0#1 else ms.2.2.1,
-        if (r != 0#1) = true then 0#1 else if ((w &&&
-          oh.extractLsb' 9 1) != 0#1) = true then wdata.extractLsb' 7 1
-        else if (mretR != 0#1) = true then 1#1 else if (mTrapE !=
-          0#1) = true then ms.2.2.1 else ms.2.2.2.1,
-        if (r != 0#1) = true then 0#1 else if ((w &&& (oh.extractLsb' 9 1 |||
-          oh.extractLsb' 0 1)) != 0#1) = true then wdata.extractLsb' 1 1
-        else if (sretR != 0#1) = true then ms.2.2.2.2.2.1 else if (sTrapE !=
-          0#1) = true then 0#1 else ms.2.2.2.2.1,
-        if (r != 0#1) = true then 0#1 else if ((w &&& (oh.extractLsb' 9 1 |||
-          oh.extractLsb' 0 1)) != 0#1) = true then wdata.extractLsb' 5 1
-        else if (sretR != 0#1) = true then 1#1 else if (sTrapE !=
-          0#1) = true then ms.2.2.2.2.1 else ms.2.2.2.2.2.1,
-        if (r != 0#1) = true then 0#1 else if ((w &&& (oh.extractLsb' 9 1 |||
-          oh.extractLsb' 0 1)) != 0#1) = true then wdata.extractLsb' 19 1 else ms.2.2.2.2.2.2.1,
-        if (r != 0#1) = true then 0#1 else if ((w &&& (oh.extractLsb' 9 1 |||
-          oh.extractLsb' 0 1)) != 0#1) = true then wdata.extractLsb' 18 1 else ms.2.2.2.2.2.2.2.1,
-        if (r != 0#1) = true then 0#1 else if ((w &&& (oh.extractLsb' 9 1 |||
-          oh.extractLsb' 0 1)) != 0#1) = true then wdata.extractLsb' 17 1
-        else if (clrMprv != 0#1) = true then 0#1 else ms.2.2.2.2.2.2.2.2.1, ()),
-       (if (r != 0#1) = true then 0#1 else if ((w &&&
-         oh.extractLsb' 8 1) != 0#1) = true then wdata.extractLsb' 31 1 else cf.2.2.1.1,
-        if (r != 0#1) = true then 0#9 else if ((w &&&
-          oh.extractLsb' 8 1) != 0#1) = true then wdata.extractLsb' 22 9 else cf.2.2.1.2.1,
-        if (r != 0#1) = true then 0#22 else if ((w &&&
-          oh.extractLsb' 8 1) != 0#1) = true then wdata.extractLsb' 0 22 else cf.2.2.1.2.2.1, ()),
-       if (r != 0#1) = true then 0#12 else if ((w &&&
-         oh.extractLsb' 11 1) != 0#1) = true then wMed else cf.2.2.2.1,
-       (if (r != 0#1) = true then 0x18000000#30 else if ((w &&&
-         oh.extractLsb' 14 1) != 0#1) = true then wdata.extractLsb' 2 30 else cf.2.2.2.2.1.1,
-        if (r != 0#1) = true then 0#2 else if ((w &&&
-          oh.extractLsb' 14 1) != 0#1) = true then wdata.extractLsb' 0 2 else cf.2.2.2.2.1.2.1,
-        if ((w &&&
-          oh.extractLsb' 16 1) != 0#1) = true then wdata else if (mTrapE !=
-            0#1) = true then wb.2.2.1 else cf.2.2.2.2.1.2.2.1,
-        if ((w &&&
-          oh.extractLsb' 17 1) != 0#1) = true then wdata.extractLsb' 31 1 else if (mTrapE !=
-            0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1) else cf.2.2.2.2.1.2.2.2.1,
-        if ((w &&&
-          oh.extractLsb' 17 1) != 0#1) = true then wdata.extractLsb' 0 4 else if (mTrapE !=
-            0#1) = true then trapCode4 else cf.2.2.2.2.1.2.2.2.2.1,
-        if ((w &&& oh.extractLsb' 18 1) != 0#1) = true then wdata else if ((mTrapE &&&
-          ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.1.2.2.2.2.2.1,
-        if ((w &&& oh.extractLsb' 15 1) != 0#1) = true then wdata else cf.2.2.2.2.1.2.2.2.2.2.2.1,
-          ()),
-       (if ((w &&&
-         oh.extractLsb' 2 1) != 0#1) = true then wdata.extractLsb' 2 30 else cf.2.2.2.2.2.1.1,
-        if ((w &&&
-          oh.extractLsb' 2 1) != 0#1) = true then wdata.extractLsb' 0 2 else cf.2.2.2.2.2.1.2.1,
-        if ((w &&&
-          oh.extractLsb' 4 1) != 0#1) = true then wdata else if (sTrapE !=
-            0#1) = true then wb.2.2.1 else cf.2.2.2.2.2.1.2.2.1,
-        if ((w &&&
-          oh.extractLsb' 5 1) != 0#1) = true then wdata.extractLsb' 31 1 else if (sTrapE !=
-            0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1) else cf.2.2.2.2.2.1.2.2.2.1,
-        if ((w &&&
-          oh.extractLsb' 5 1) != 0#1) = true then wdata.extractLsb' 0 4 else if (sTrapE !=
-            0#1) = true then trapCode4 else cf.2.2.2.2.2.1.2.2.2.2.1,
-        if ((w &&& oh.extractLsb' 6 1) != 0#1) = true then wdata else if ((sTrapE &&&
-          ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.2.1.2.2.2.2.2.1,
-        if ((w &&& oh.extractLsb' 3 1) != 0#1) = true then wdata else cf.2.2.2.2.2.1.2.2.2.2.2.2.1,
-          ()),
-       (csrTrapNextMod.eval arg).1.2.2.2.2.2.2.1,
-       (if (r != 0#1) = true then 1#2 else if ((w &&&
-         oh.extractLsb' 10 1) != 0#1) = true then wdata.extractLsb' 30 2 else cf.2.2.2.2.2.2.2.1.1,
-        if (r != 0#1) = true then 0#26 else if ((w &&&
-          oh.extractLsb' 10 1) !=
-            0#1) = true then wdata.extractLsb' 0 26 else cf.2.2.2.2.2.2.2.1.2.1, ()),
-       if (r != 0#1) = true then 0#64
-       else BitVec.cast (by decide : 32 + 32 = 64)
-         ((if ((w &&&
-           oh.extractLsb' 23 1) != 0#1) = true then wdata else mcycInc.extractLsb' 32 32) ++
-          (if ((w &&&
-            oh.extractLsb' 21 1) != 0#1) = true then wdata else mcycInc.extractLsb' 0 32)),
-       if (r != 0#1) = true then 0#64
-       else BitVec.cast (by decide : 32 + 32 = 64)
-         ((if ((w &&&
-           oh.extractLsb' 24 1) != 0#1) = true then wdata else minstretBase.extractLsb' 32 32) ++
-          (if ((w &&&
-            oh.extractLsb' 22 1) != 0#1) = true then wdata else minstretBase.extractLsb' 0 32)),
-       ()) =
-      (if (mretR != 0#1) = true then ms.1
-       else if (sretR != 0#1) = true then BitVec.cast (by decide : 1 + 1 = 2) (0#1 ++ ms.2.1)
-       else if (mTrapE != 0#1) = true then 3#2
-       else if (sTrapE != 0#1) = true then 1#2
-       else cf.1,
-       (if (mretR != 0#1) = true then 0#2 else if (mTrapE != 0#1) = true then effP else ms.1,
-        if (sretR != 0#1) = true then 0#1 else if (sTrapE !=
-          0#1) = true then (asBv2 effP).extractLsb' 0 1 else ms.2.1,
-        if (mretR != 0#1) = true then ms.2.2.2.1 else if (mTrapE !=
-          0#1) = true then 0#1 else ms.2.2.1,
-        if (mretR != 0#1) = true then 1#1 else if (mTrapE !=
-          0#1) = true then ms.2.2.1 else ms.2.2.2.1,
-        if (sretR != 0#1) = true then ms.2.2.2.2.2.1 else if (sTrapE !=
-          0#1) = true then 0#1 else ms.2.2.2.2.1,
-        if (sretR != 0#1) = true then 1#1 else if (sTrapE !=
-          0#1) = true then ms.2.2.2.2.1 else ms.2.2.2.2.2.1,
-        ms.2.2.2.2.2.2.1,
-        ms.2.2.2.2.2.2.2.1,
-        if (clrMprv != 0#1) = true then 0#1 else ms.2.2.2.2.2.2.2.2.1, ()),
-       cf.2.2.1,
-       cf.2.2.2.1,
-       (cf.2.2.2.2.1.1,
-        cf.2.2.2.2.1.2.1,
-        if (mTrapE != 0#1) = true then wb.2.2.1 else cf.2.2.2.2.1.2.2.1,
-        if (mTrapE != 0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1) else cf.2.2.2.2.1.2.2.2.1,
-        if (mTrapE != 0#1) = true then trapCode4 else cf.2.2.2.2.1.2.2.2.2.1,
-        if ((mTrapE &&& ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.1.2.2.2.2.2.1,
-        cf.2.2.2.2.1.2.2.2.2.2.2.1, ()),
-       (cf.2.2.2.2.2.1.1,
-        cf.2.2.2.2.2.1.2.1,
-        if (sTrapE != 0#1) = true then wb.2.2.1 else cf.2.2.2.2.2.1.2.2.1,
-        if (sTrapE != 0#1) = true then BitVec.ofBool (ep.2.2.2.1 ==
-          0#1) else cf.2.2.2.2.2.1.2.2.2.1,
-        if (sTrapE != 0#1) = true then trapCode4 else cf.2.2.2.2.2.1.2.2.2.2.1,
-        if ((sTrapE &&& ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.2.1.2.2.2.2.2.1,
-        cf.2.2.2.2.2.1.2.2.2.2.2.2.1, ()),
-       (csrTrapNextMod.eval arg).1.2.2.2.2.2.2.1,
-       cf.2.2.2.2.2.2.2.1,
-       mcycInc,
-       minstretBase,
-       ()) := by
-    intro r w hr hw; subst hr; subst hw
-    simp only [bv1_zero_ne_zero, BitVec.zero_and, Bool.false_eq_true, ↓reduceIte, bv64_reassemble]
-    rfl
-  exact hSimp rst wr hNoRst hNoWr
+  (if (mretR != 0#1) = true then ms.1
+   else if (sretR != 0#1) = true then BitVec.cast (by decide : 1 + 1 = 2) (0#1 ++ ms.2.1)
+   else if (mTrapE != 0#1) = true then 3#2
+   else if (sTrapE != 0#1) = true then 1#2
+   else cf.1,
+   (if (mretR != 0#1) = true then 0#2 else if (mTrapE != 0#1) = true then effP else ms.1,
+    if (sretR != 0#1) = true then 0#1 else if (sTrapE !=
+      0#1) = true then (asBv2 effP).extractLsb' 0 1 else ms.2.1,
+    if (mretR != 0#1) = true then ms.2.2.2.1 else if (mTrapE !=
+      0#1) = true then 0#1 else ms.2.2.1,
+    if (mretR != 0#1) = true then 1#1 else if (mTrapE !=
+      0#1) = true then ms.2.2.1 else ms.2.2.2.1,
+    if (sretR != 0#1) = true then ms.2.2.2.2.2.1 else if (sTrapE !=
+      0#1) = true then 0#1 else ms.2.2.2.2.1,
+    if (sretR != 0#1) = true then 1#1 else if (sTrapE !=
+      0#1) = true then ms.2.2.2.2.1 else ms.2.2.2.2.2.1,
+    ms.2.2.2.2.2.2.1, ms.2.2.2.2.2.2.2.1,
+    if (clrMprv != 0#1) = true then 0#1 else ms.2.2.2.2.2.2.2.2.1, ()),
+   cf.2.2.1, cf.2.2.2.1,
+   (cf.2.2.2.2.1.1, cf.2.2.2.2.1.2.1,
+    if (mTrapE != 0#1) = true then wb.2.2.1 else cf.2.2.2.2.1.2.2.1,
+    if (mTrapE != 0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1) else cf.2.2.2.2.1.2.2.2.1,
+    if (mTrapE != 0#1) = true then trapCode4 else cf.2.2.2.2.1.2.2.2.2.1,
+    if ((mTrapE &&& ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.1.2.2.2.2.2.1,
+    cf.2.2.2.2.1.2.2.2.2.2.2.1, ()),
+   (cf.2.2.2.2.2.1.1, cf.2.2.2.2.2.1.2.1,
+    if (sTrapE != 0#1) = true then wb.2.2.1 else cf.2.2.2.2.2.1.2.2.1,
+    if (sTrapE != 0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1) else cf.2.2.2.2.2.1.2.2.2.1,
+    if (sTrapE != 0#1) = true then trapCode4 else cf.2.2.2.2.2.1.2.2.2.2.1,
+    if ((sTrapE &&& ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.2.1.2.2.2.2.2.1,
+    cf.2.2.2.2.2.1.2.2.2.2.2.2.1, ()),
+   ic', cf.2.2.2.2.2.2.2.1, cf.2.2.2.2.2.2.2.2.1 + 1#64,
+   if (minstretInc != 0#1) = true then cf.2.2.2.2.2.2.2.2.2.1 + 1#64 else cf.2.2.2.2.2.2.2.2.2.1,
+   ())
+
+private theorem csrTrapNext_file_noRst_noWr
+    (arg : CsrTrapNextIn.interp) (hNoRst : arg.1 = 0#1) (hNoWr : csrWrFireOf arg = 0#1) :
+    ∃ ic' : IrqCsrsState.interp, (csrTrapNextMod.eval arg).1 = csrFileNoWrTarget arg ic' := by
+  dsimp only [QCombModule.eval, csrTrapNextMod, csrTrapNextFn]
+  repeat rw [FastWf.bindQFns_interp]
+  dsimp only [QFns.interp, csrTrapNextBody]
+  let P : CsrTrapState.interp → Prop := fun res => ∃ ic', res.1 = csrFileNoWrTarget arg ic'
+  change qApply P _
+  refine qLet fun rst hRst => qLet fun st hSt => qLet fun cf hCf => qLet fun cm hCm =>
+    qLet fun ms hMs => qSL fun _ => qLet fun ep hEp => qLet fun pi hPi => qLet fun oh hOh =>
+    qLet fun early hEarly => qLet fun wdata hWdata => qLet fun ctrl hCtrl => qSL fun _ =>
+    qLet fun exe hExe => qLet fun wb hWb => qSL fun _ =>
+    qLet fun effPriv hEffP => qSL fun _ => qLet fun wt hWt => qLet fun wbDcExc hWbDcE =>
+    qSL fun _ => qLet fun exeNotStuck hExNS => qSL fun _ => qLet fun wbNotStuck hWbNS =>
+    qLet fun csrPrivOk hPrivOk => qLet fun csrWrFire hWrFire =>
+    qLet fun wrMst hWrMst => qLet fun wrSst hWrSst => qLet fun wrSatp hWrSatp =>
+    qLet fun wMpp hWMpp => qLet fun clrMprv hClrMprv => qLet fun privN hPrivN =>
+    qBind fun mstatusN hMstatusN => qBind fun satpN hSatpN => qBind fun medelegN hMedN =>
+    qLet fun trapCode4 hTc4 => qBind fun mTrapN hMTrapN => qBind fun sTrapN hSTrapN =>
+    qSL fun _ => qSL fun _ => qSB fun _ => qSL fun _ => qBind fun irqCsrsN _ =>
+    qLet fun wrMisa hWrMisa => qBind fun misaN hMisaN =>
+    qLet fun wrCycHi hWrCH => qLet fun wrCycLo hWrCL => qLet fun wrInstHi hWrIH =>
+    qLet fun wrInstLo hWrIL => qLet fun mcycleInc hMcyc => qLet fun minstretBase hMinst =>
+    qBind fun fileN hFileN => ?_
+  -- Skip `CsrMicro` (`arbIn` .. `microN`), keeping `upd_file` intact
+  refine qSB fun _ => qSL fun _ => qSB fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSB fun _ => qSB fun _ =>
+    qUpd fun vFile hVFile uF hUF => ?_
+  dsimp only [qApply, P, QEExpr.interp, QExpr.interp, QPath.upd, QType.structUpdAt, CsrTrapState]
+  subst uF
+  change ∃ ic' : IrqCsrsState.interp, vFile = csrFileNoWrTarget arg ic'
+  rw [hVFile]
+  refine ⟨irqCsrsN, ?_⟩
+  have hRst0 : rst = 0#1 := hRst.trans hNoRst; clear hRst; subst rst
+  have hWr0 : csrWrFire = 0#1 := by
+    rw [hWrFire, hPrivOk, hEffP, hEarly, hExNS, hCtrl, hExe]; exact hNoWr
+  rw [hWr0] at hWrMst hWrSst hWrSatp hMedN hMTrapN hSTrapN hWrMisa hWrCH hWrCL hWrIH hWrIL
+  have hMst0 : wrMst = 0#1 := by rw [hWrMst]; exact BitVec.zero_and
+  have hSst0 : wrSst = 0#1 := by rw [hWrSst]; exact BitVec.zero_and
+  have hSat0 : wrSatp = 0#1 := by rw [hWrSatp]; exact BitVec.zero_and
+  have hMis0 : wrMisa = 0#1 := by rw [hWrMisa]; exact BitVec.zero_and
+  have hCH0 : wrCycHi = 0#1 := by rw [hWrCH]; exact BitVec.zero_and
+  have hCL0 : wrCycLo = 0#1 := by rw [hWrCL]; exact BitVec.zero_and
+  have hIH0 : wrInstHi = 0#1 := by rw [hWrIH]; exact BitVec.zero_and
+  have hIL0 : wrInstLo = 0#1 := by rw [hWrIL]; exact BitVec.zero_and
+  have hPrivEq : privN =
+      (if (wt.2.2.2.2.2.2.1 != 0#1) = true then ms.1
+       else if (wt.2.2.2.2.2.2.2.1 != 0#1) = true then
+         BitVec.cast (by decide : 1 + 1 = 2) (0#1 ++ ms.2.1)
+       else if (wt.2.2.2.1 != 0#1) = true then 3#2
+       else if (wt.2.2.2.2.1 != 0#1) = true then 1#2
+       else cf.1) := by rw [hPrivN]; rfl
+  have hMstEq : mstatusN =
+      (if (wt.2.2.2.2.2.2.1 != 0#1) = true then 0#2
+       else if (wt.2.2.2.1 != 0#1) = true then effPriv
+       else ms.1,
+       if (wt.2.2.2.2.2.2.2.1 != 0#1) = true then 0#1
+       else if (wt.2.2.2.2.1 != 0#1) = true then (asBv2 effPriv).extractLsb' 0 1
+       else ms.2.1,
+       if (wt.2.2.2.2.2.2.1 != 0#1) = true then ms.2.2.2.1
+       else if (wt.2.2.2.1 != 0#1) = true then 0#1
+       else ms.2.2.1,
+       if (wt.2.2.2.2.2.2.1 != 0#1) = true then 1#1
+       else if (wt.2.2.2.1 != 0#1) = true then ms.2.2.1
+       else ms.2.2.2.1,
+       if (wt.2.2.2.2.2.2.2.1 != 0#1) = true then ms.2.2.2.2.2.1
+       else if (wt.2.2.2.2.1 != 0#1) = true then 0#1
+       else ms.2.2.2.2.1,
+       if (wt.2.2.2.2.2.2.2.1 != 0#1) = true then 1#1
+       else if (wt.2.2.2.2.1 != 0#1) = true then ms.2.2.2.2.1
+       else ms.2.2.2.2.2.1,
+       ms.2.2.2.2.2.2.1, ms.2.2.2.2.2.2.2.1,
+       if (clrMprv != 0#1) = true then 0#1 else ms.2.2.2.2.2.2.2.2.1, ()) := by
+    rw [hMstatusN, hMst0, hSst0]
+    dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+      QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
+      updStatusIe, updStatusPie, MstatusState, MstatusStateRec.qtype, PrivMode.toQ,
+      PrivMode.machine, PrivMode.user, PrivMode.reserved2, QExpr.btrue, QExpr.bfalse]
+    simp only [bv1_zero_ne_zero, BitVec.zero_and, Bool.false_eq_true, ↓reduceIte]; rfl
+  have hSatEq : satpN = cf.2.2.1 := by
+    rw [hSatpN, hSat0]
+    dsimp only [QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp]
+    simp only [bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte]; rfl
+  have hMedEq : medelegN = cf.2.2.2.1 := by
+    rw [hMedN]
+    dsimp only [QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp, csrWr]
+    simp only [BitVec.zero_and, bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte]; rfl
+  have hTrapEq : ∀ (hasRst : Bool) (wTv wEp wCa wTv2 wSc trapE hadE :
+        QExpr QType.interp QType.interpFn .bool)
+      (wd wbPc badA : QExpr QType.interp QType.interpFn (.bits 32))
+      (tc4 : QExpr QType.interp QType.interpFn (.bits 4))
+      (cur : QExpr QType.interp QType.interpFn TrapRegs),
+      wTv.interp = 0#1 → wEp.interp = 0#1 → wCa.interp = 0#1 → wTv2.interp = 0#1 →
+      wSc.interp = 0#1 →
+      (updateTrapRegs hasRst (.var 0#1) wTv wEp wCa wTv2 wSc trapE hadE wd wbPc badA tc4 cur).interp
+        = (cur.interp.1, cur.interp.2.1,
+           if (trapE.interp != 0#1) = true then wbPc.interp else cur.interp.2.2.1,
+           if (trapE.interp != 0#1) = true then BitVec.ofBool (hadE.interp == 0#1)
+           else cur.interp.2.2.2.1,
+           if (trapE.interp != 0#1) = true then tc4.interp else cur.interp.2.2.2.2.1,
+           if ((trapE.interp &&& hadE.interp) != 0#1) = true then badA.interp
+           else cur.interp.2.2.2.2.2.1,
+           cur.interp.2.2.2.2.2.2.1, ()) := by
+    intro hasRst wTv wEp wCa wTv2 wSc trapE hadE wd wbPc badA tc4 cur h1 h2 h3 h4 h5
+    cases hasRst <;>
+    · dsimp only [updateTrapRegs, TrapRegs, TrapRegsRec.qtype, QEExpr.interp, QPath.upd,
+        QType.structUpdAt, QType.default, QType.defaultStruct]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QType.structGetAt]
+      rw [h1, h2, h3, h4, h5]
+      simp only [bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte]; rfl
+  have hWrZ : ∀ id : CsrId, (csrWr (var := QType.interp) (fn := QType.interpFn)
+      (.var 0#1) (.var oh) id).interp = 0#1 := fun _ => BitVec.zero_and
+  have hMTrapEq : mTrapN =
+      (cf.2.2.2.2.1.1, cf.2.2.2.2.1.2.1,
+       if (wt.2.2.2.1 != 0#1) = true then wb.2.2.1 else cf.2.2.2.2.1.2.2.1,
+       if (wt.2.2.2.1 != 0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1)
+       else cf.2.2.2.2.1.2.2.2.1,
+       if (wt.2.2.2.1 != 0#1) = true then trapCode4 else cf.2.2.2.2.1.2.2.2.2.1,
+       if ((wt.2.2.2.1 &&& ep.2.2.2.1) != 0#1) = true then ep.2.2.1 else cf.2.2.2.2.1.2.2.2.2.2.1,
+       cf.2.2.2.2.1.2.2.2.2.2.2.1, ()) := by
+    rw [hMTrapN]; exact hTrapEq true _ _ _ _ _ _ _ _ _ _ _ _
+      (hWrZ _) (hWrZ _) (hWrZ _) (hWrZ _) (hWrZ _)
+  have hSTrapEq : sTrapN =
+      (cf.2.2.2.2.2.1.1, cf.2.2.2.2.2.1.2.1,
+       if (wt.2.2.2.2.1 != 0#1) = true then wb.2.2.1 else cf.2.2.2.2.2.1.2.2.1,
+       if (wt.2.2.2.2.1 != 0#1) = true then BitVec.ofBool (ep.2.2.2.1 == 0#1)
+       else cf.2.2.2.2.2.1.2.2.2.1,
+       if (wt.2.2.2.2.1 != 0#1) = true then trapCode4 else cf.2.2.2.2.2.1.2.2.2.2.1,
+       if ((wt.2.2.2.2.1 &&& ep.2.2.2.1) != 0#1) = true then ep.2.2.1
+       else cf.2.2.2.2.2.1.2.2.2.2.2.1,
+       cf.2.2.2.2.2.1.2.2.2.2.2.2.1, ()) := by
+    rw [hSTrapN]; exact hTrapEq false _ _ _ _ _ _ _ _ _ _ _ _
+      (hWrZ _) (hWrZ _) (hWrZ _) (hWrZ _) (hWrZ _)
+  have hMisaEq : misaN = cf.2.2.2.2.2.2.2.1 := by
+    rw [hMisaN, hMis0]
+    dsimp only [QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp]
+    simp only [bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte]; rfl
+  rw [hFileN, hCH0, hCL0, hIH0, hIL0]
+  dsimp only [updCounter64, CsrFile, CsrFileRec.qtype, QEExpr.interp, QExpr.interp, QUnop.interp,
+    QBinop.interp, QPath.upd, QType.structUpdAt, QType.default, QType.defaultStruct]
+  rw [hPrivEq, hMstEq, hSatEq, hMedEq, hMTrapEq, hSTrapEq, hMisaEq]
+  simp only [bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte, bv64_reassemble]
+  clear hMstatusN hSatpN hMedN hMTrapN hSTrapN hMisaN hFileN hPrivN hVFile hWrMst hWrSst hWrSatp
+    hWrMisa hWrCH hWrCL hWrIH hWrIL hMst0 hSst0 hSat0 hMis0 hCH0 hCL0 hIH0 hIL0 hPrivEq hMstEq
+    hSatEq hMedEq hMTrapEq hSTrapEq hMisaEq hTrapEq hWrZ hWr0 hWrFire hPrivOk hExNS hWMpp hOh
+    hWdata hExe
+  subst hSt hCf hCm hMs hEp hPi hEarly hCtrl hWb hEffP hWt hWbDcE hWbNS hClrMprv hTc4 hMcyc hMinst
+  rfl
 
 /-- **Theorem (`csrTrap_eventPatchMerge_spec` Centerpiece):**
 Directly on live `csrTrapNextFn` (`csrTrapNextMod.eval`), when `rst = 0#1`,
@@ -1385,6 +1297,7 @@ theorem csrTrap_eventPatchMerge_spec
      f'.2.2.2.2.2.2.2.2.2.1 =
        if minstretInc then cf.2.2.2.2.2.2.2.2.2.1 + 1#64 else cf.2.2.2.2.2.2.2.2.2.1) := by
   have ⟨ic', hFile⟩ := csrTrapNext_file_noRst_noWr arg hNoRst hNoWr
+  dsimp only [csrFileNoWrTarget] at hFile
   have hMprvMret : ∀ (mpp : BitVec 2),
       ((0#1 |||
         (1#1 &&& BitVec.ofBool (BitVec.ofBool (mpp == 3#2) == 0#1))) != 0#1) = (mpp != 3#2) := by

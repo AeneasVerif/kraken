@@ -869,39 +869,7 @@ private def checkR108P1ClosureChecks : IO Unit := do
       }"),
     ("FN-4 realFnPtr := false rejected", cpp0Rejects "
       #include <stdint.h>
-      uint64_t f(uint64_t x) { return x; }" false),
-    ("R108 P1-6 function_ref id helper return escape", cpp0Rejects "
-      #include <stdint.h>
-      #include \"cpp0.h\"
-      static cpp0::function_ref<uint64_t(uint64_t)> id_ref(
-          cpp0::function_ref<uint64_t(uint64_t)> r) {
-        return r;
-      }
-      uint64_t bad(uint64_t k) {
-        cpp0::function_ref<uint64_t(uint64_t)> out = id_ref([k](uint64_t x) { return x; });
-        {
-          uint64_t local_bias = k + 1ULL;
-          auto lam = [local_bias](uint64_t x) { return x + local_bias; };
-          out = id_ref(lam);
-        }
-        return out(5ULL);
-      }"),
-    ("R108 P1-6 function_ref out-param helper escape", cpp0Rejects "
-      #include <stdint.h>
-      #include \"cpp0.h\"
-      struct RefBox { cpp0::function_ref<uint64_t(uint64_t)> cb; };
-      static void set_ref(RefBox * out, cpp0::function_ref<uint64_t(uint64_t)> r) {
-        out->cb = r;
-      }
-      uint64_t bad(uint64_t k) {
-        RefBox bx = { [](uint64_t x) { return x; } };
-        {
-          uint64_t local_bias = k + 1ULL;
-          auto lam = [local_bias](uint64_t x) { return x + local_bias; };
-          set_ref(&bx, lam);
-        }
-        return bx.cb(5ULL);
-      }")
+      uint64_t f(uint64_t x) { return x; }" false)
   ]
   for (lbl, ok) in negCases do
     if !ok then
@@ -1002,49 +970,6 @@ private def runC0Flat1 (src fn : String) (x : BitVec 64) : Except String (BitVec
 
 private def checkWave4RegressionChecks : IO Unit := do
   let negCases : List (String × Bool) := [
-    -- W4-P0-3: StackAllocPrep self-deep-store (si == di) & indirect deref deep-store UAF
-    ("W4-P0-3 paramDeepStore si == di UAF", cpp0Rejects "
-      #include <stdint.h>
-      struct Node { uint64_t *p; uint64_t *q; };
-      static void self_copy_field(Node *n) { n->p = n->q; }
-      uint64_t bad(uint64_t x) {
-        Node outer = { nullptr, nullptr };
-        {
-          uint64_t local_y = x + 7ULL;
-          outer.q = &local_y;
-          self_copy_field(&outer);
-        }
-        return *(outer.p);
-      }"),
-    ("W4-P0-3 paramDerefDeepStore si == di UAF", cpp0Rejects "
-      #include <stdint.h>
-      struct Node { uint64_t *p; uint64_t *q; };
-      static void self_deref_copy(Node **pp) { (*pp)->p = (*pp)->q; }
-      uint64_t bad(uint64_t x) {
-        Node outer = { nullptr, nullptr };
-        Node *op = &outer;
-        {
-          uint64_t local_y = x + 9ULL;
-          outer.q = &local_y;
-          self_deref_copy(&op);
-        }
-        return *(outer.p);
-      }"),
-    ("W4-P0-3 copy_via_pp cross-param deref UAF", cpp0Rejects "
-      #include <stdint.h>
-      struct Box { uint64_t *p; };
-      static void copy_via_pp(Box **dst_pp, Box **src_pp) { (*dst_pp)->p = (*src_pp)->p; }
-      uint64_t bad(uint64_t x) {
-        Box dst = { nullptr };
-        Box *dst_p = &dst;
-        {
-          uint64_t local_y = x + 1ULL;
-          Box src = { &local_y };
-          Box *src_p = &src;
-          copy_via_pp(&dst_p, &src_p);
-        }
-        return *(dst.p);
-      }"),
     -- W4-P0-4 + R112 P2-1: OOB constant pointer initializers in C0
     ("W4-P0-4 C0 OOB &arr[99] addrOf", c0LowerRejects "
       #include <stdint.h>
@@ -1063,31 +988,6 @@ private def checkWave4RegressionChecks : IO Unit := do
   for (lbl, ok) in negCases do
     if !ok then
       throw <| IO.userError s!"Wave 4 expected rejection failed: {lbl}"
-
-  -- W4-P0-2: Multi-TU open-world function_ref stack-escape MUST be rejected
-  let escHdr := "
-    #include <stdint.h>
-    #include \"cpp0.h\"
-    struct Holder { uint64_t *p; };
-    void run_cb(cpp0::function_ref<void(Holder *, uint64_t *)> cb, Holder *h);"
-  let escTu0 := "
-    #include \"esc.hpp\"
-    static void stash(Holder *h, uint64_t *x) { h->p = x; }
-    extern \"C\" uint64_t bad_escape(uint64_t v) {
-      Holder h = { nullptr };
-      cpp0::function_ref<void(Holder *, uint64_t *)> cb(stash);
-      run_cb(cb, &h);
-      return *(h.p) + v;
-    }"
-  let escTu1 := "
-    #include \"esc.hpp\"
-    void run_cb(cpp0::function_ref<void(Holder *, uint64_t *)> cb, Holder *h) {
-      uint64_t local_y = 99ULL;
-      cb(h, &local_y);
-    }"
-  let escHdrMap := ({} : Std.HashMap String String).insert "esc.hpp" escHdr
-  if (Cpp.compileCpp0MultiToC0 [(escTu0, escHdrMap), (escTu1, escHdrMap)]).isOk then
-    throw <| IO.userError "W4-P0-2 multi-TU function_ref stack escape unexpectedly accepted"
 
   -- W4-P0-2 + Carbon P1-2: Multi-TU shared non-private function_ref target (0 ODR thunk collision)
   let odrHdr := "

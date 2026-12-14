@@ -4,10 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_round
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Deps
@@ -45,35 +42,6 @@ private theorem bb_int8_eq_zero_of_not_pos_neg {v : BitVec 8}
     (h1 : (0#32).slt (BitVec.signExtend 32 v) = false)
     (h2 : (BitVec.signExtend 32 v).slt 0#32 = false) : v = 0#8 := by
   revert v h1 h2; decide
-
-private theorem arrSet_carve_bbRound_bt (h : FullHdr) (vs : ArrVals) :
-    ArrSet h bbRoundArrs vs =
-      array (t := i8) h.values vs.values ⋆ array (t := i32) h.trail vs.trail ⋆
-        (array (t := i32) h.flags vs.flags ⋆ array (t := i8) h.mark vs.mark ⋆
-          array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason ⋆
-          array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
-          array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-          array (t := i32) h.work_stk2 vs.work_stk2) := by
-  rw [arrSet_bbRound]
-  simp only [Std.ExtHashMap.sep_assoc]
-  congr 1
-  rw [← Std.ExtHashMap.sep_assoc (array (t := i32) h.reason vs.reason)
-      (array (t := i32) h.trail vs.trail),
-    Std.ExtHashMap.sep_comm (array (t := i32) h.reason vs.reason)
-      (array (t := i32) h.trail vs.trail),
-    Std.ExtHashMap.sep_assoc]
-  rw [← Std.ExtHashMap.sep_assoc (array (t := i32) h.level vs.level)
-      (array (t := i32) h.trail vs.trail),
-    Std.ExtHashMap.sep_comm (array (t := i32) h.level vs.level) (array (t := i32) h.trail vs.trail),
-    Std.ExtHashMap.sep_assoc]
-  rw [← Std.ExtHashMap.sep_assoc (array (t := i8) h.mark vs.mark)
-      (array (t := i32) h.trail vs.trail),
-    Std.ExtHashMap.sep_comm (array (t := i8) h.mark vs.mark) (array (t := i32) h.trail vs.trail),
-    Std.ExtHashMap.sep_assoc]
-  rw [← Std.ExtHashMap.sep_assoc (array (t := i32) h.flags vs.flags)
-      (array (t := i32) h.trail vs.trail),
-    Std.ExtHashMap.sep_comm (array (t := i32) h.flags vs.flags) (array (t := i32) h.trail vs.trail),
-    Std.ExtHashMap.sep_assoc]
 
 private theorem kissat_backbone_round_probe_step
     {Γ : Env} (F : BackboneExtraFrame) {RCtx : BbRoundCtx}
@@ -224,7 +192,7 @@ private theorem kissat_backbone_round_probe_step
     rw [← hF hrel_pre.to_hdrFrame]
     dsimp only [FullHdr.At, Arg.val, h_pre, vs_p, vals_p, lvl_p, rsns_p, trl_p, nlvl, saved]
       at hm_pre ⊢
-    simpa only [← Std.ExtHashMap.sep_assoc] using hm_pre
+    fperm hm_pre
   apply wp_call_of_spec
   apply hProp
   refine ⟨F_cur, h0, h_pre, vs0, vs_p, h0.trail_end.toNat, nlvl.toNat,
@@ -312,7 +280,7 @@ private theorem kissat_backbone_round_probe_step
           rw [ha_as, hfa]
           change (Eq ((h_p.set_res_sz h0.trail_end).toBytes.At hp) ⋆ ArrSet h_p bbRoundArrs vs_p' ⋆
             F hp h_p ⋆ R) m_res
-          simpa only [Std.ExtHashMap.sep_assoc] using hm_res
+          fperm hm_res
         · intro uip mrk_a m_a' hpost_a hm_a'
           let vs_a := { vs_p' with mark := mrk_a }
           have hmv_a0 : h_a.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hrel_a.to_cfgEq
@@ -460,7 +428,7 @@ private theorem kissat_backbone_round_probe_step
                 hwv_u hws_u hws1_u hws2_u rfl hm_u''
   · apply wp_jnz_true rfl
     have hm_p'' : (Eq (h_p.At hp) ⋆ ArrSet h_p bbRoundArrs vs_p' ⋆ (F hp h0 ⋆ R)) m_p' := by
-      rw [hF hrel_p.to_hdrFrame]; simpa only [Std.ExtHashMap.sep_assoc] using hm_p'
+      rw [hF hrel_p.to_hdrFrame]; fperm hm_p'
     have hinv_p' := bb_round_prop_true_inv (hp := hp) (R := F hp h0 ⋆ R) hpre0 hinv_copy
       hci_lt hrel_pre hok_pre hnl1 hnlvl_le rfl rfl rfl rfl rfl rfl hpost_p hm_p''
     have hp_ws1 : h_p.work_stk1 = h0.work_stk1 := by
@@ -715,7 +683,8 @@ private theorem kissat_backbone_round_uip_prop_step {Γ : Env} (F : BackboneExtr
       show (h_u.set_trail_end (h_u.trail_end + 1#64)).work_stk1 = h_u.work_stk1 from rfl,
       show (h_u.set_trail_end (h_u.trail_end + 1#64)).work_stk2 = h_u.work_stk2 from rfl]
     dsimp only [vs_p2, vs_u2]
-    simpa only [← hpk3_eq, ← hpk2_eq, ← hpk1_eq, ← hpkt_eq, Std.ExtHashMap.sep_assoc] using hm_p'
+    rw [hpk3_eq, hpk2_eq, hpk1_eq, hpkt_eq] at hm_p'
+    fperm hm_p'
   apply wp_call_of_spec
   apply hProp
   refine ⟨F_cur, h0, h_pre2, vs0, vs_p2, h0.trail_end.toNat, h_u.cur_level.toNat,
@@ -737,7 +706,7 @@ private theorem kissat_backbone_round_uip_prop_step {Γ : Env} (F : BackboneExtr
   have hm_p2'' : (Eq (h_p2.At hp) ⋆ ArrSet h_p2 bbRoundArrs vs_p2' ⋆ (F hp h0 ⋆ R)) m_p2' := by
     rw [hF hrel_p2_end.to_hdrFrame]
     dsimp only [Arg.val] at hm_p2' ⊢
-    simpa only [Std.ExtHashMap.sep_assoc] using hm_p2'
+    fperm hm_p2'
   have hinv_p2 := bb_round_uip_prop_true_inv (hp := hp) (vs_u := vs_u2) (R := F hp h0 ⋆ R)
     hpre0 hrel_p2 hok_p2 hcl_u (rfl : h_pre2.cur_level = h_u.cur_level) hmrk_u hwv_eq hws_eq
     hkp_le hci_lt huc'_le hkp_lt hrem_lt huc'_ok rfl rfl rfl rfl (by rfl) rfl hpost_t hm_p2''
@@ -1067,8 +1036,7 @@ private theorem kissat_backbone_round_uip_step
                       (fun i hi => by rw [hws1_u]; exact hkp_lt i hi)
                       (fun i hi1 hi2 => by rw [hws1_u]; exact hrem_lt i hi1 hi2)
                       huc'_ok hrel_p2 hok_p2 hprop_pre hcl_eq (by simpa [not_uip] using hshr)
-                      hte_mul hpk4 hpk3 hpk2 hpk1 hpkt
-                      (by simpa only [Std.ExtHashMap.sep_assoc] using hm_p') hJ hJ_in
+                      hte_mul hpk4 hpk3 hpk2 hpk1 hpkt (by fperm hm_p') hJ hJ_in
             · sym =>
                 fsteps_nogrp
                 · ftactic =>
@@ -1160,8 +1128,22 @@ private theorem kissat_backbone_round_uip_step
       rw [wp_let]
       apply wp_jnz_false (by dsimp only [liftCmp, CmpOp.evalBool]; exact hcond)
       exact hJ_u (ucnt, vs_u.work_stk2) m_u'
-        ⟨huc_le, hok_u, by simpa only [← hws2_u] using huc_ok,
-          by simpa only [Std.ExtHashMap.sep_assoc] using hm_u''⟩
+        ⟨huc_le, hok_u, by simpa only [← hws2_u] using huc_ok, by fperm hm_u''⟩
+
+local fc_recipe! bb_round_max_lvl_break := "
+  rename_i m_n ws1_n hws1_n_eq hws1_n_len hm_n
+  let ws1' := vs_cur.work_stk1.set keep.toNat probe
+  let vs' := { vs_cur with work_stk1 := ws1' }
+  have hmax := bb_round_loop_max_lvl_break hpre0 hinv_copy hci_lt hpr_nat
+  rw [show ws1_n = ws1' by rw [hws1_n_eq, hkp_mul]] at hm_n
+  dsimp only [projT] at hJ
+  refine hJ (ucnt, keep + 1#64, ci + 1#64, false, h_cur, vs') m_n
+    ⟨hrel, hmax.2.1, hcl_le, hbt, hmrk, hwv_eq, hws_eq, hmax.2.2.1, hmax.2.2.2.1, huc_le,
+      hmax.2.2.2.2.1, hmax.2.2.2.2.2, huc_ok, ?_⟩
+  rw [arrSet_bbRound h_cur vs', hws1_eq, hvals_eq, hfl_eq, hlvl_eq, hrsn_eq,
+    htrl_eq, hmrk_eq, hws2_eq]
+  fperm hm_n
+"
 
 /-- Frame-parameterized FrameCalc WP soundness proof for `kissat_backbone_round`. -/
 public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFrame)
@@ -1176,8 +1158,7 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
     ∀ a m Q X, backboneRoundSpecWith F RCtx a m Q X →
       Func.wp Γ kissat_backbone_round_body a m Q X := by
   rintro ⟨hp, cand_n, stop_early, ⟨⟩⟩ m Q X ⟨F_cur, h0, vs0, R, hpre0, hctx, hm, hQ⟩
-  have hinit := bb_round_loop_init (hp := hp) (R := F hp h0 ⋆ R) hpre0
-    (by simpa only [Std.ExtHashMap.sep_assoc] using hm)
+  have hinit := bb_round_loop_init (hp := hp) (R := F hp h0 ⋆ R) hpre0 (by fperm hm)
   let TailSt := BitVec 64 × BitVec 64 × BitVec 64 × Bool × FullHdr × ArrVals
   let projT : TailSt → Tup Val [i64, i64, i64, Ty.bool] :=
     fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2.1, ())
@@ -1306,8 +1287,7 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                                 { vs_cur with flags := fl_n } ⋆ (F hp h0 ⋆ R)) m_n := by
                               rw [arrSet_bbRound h_cur _, hws1_eq, hvals_eq, hfl_eq, hlvl_eq,
                                 hrsn_eq, htrl_eq, hmrk_eq, hws2_eq]
-                              simp only [Std.ExtHashMap.sep_assoc]
-                              exact hm_n
+                              fperm hm_n
                             apply hLoop (ucnt, keep, ci + 1#64, h_cur,
                               { vs_cur with flags := fl_n })
                             · dsimp only; rw [hci1]; pruned_omega
@@ -1365,47 +1345,14 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                                       { vs_cur with work_stk1 := ws1' } ⋆ (F hp h0 ⋆ R)) m_n := by
                                     rw [arrSet_bbRound h_cur _, hws1_eq, hvals_eq, hfl_eq, hlvl_eq,
                                       hrsn_eq, htrl_eq, hmrk_eq, hws2_eq]
-                                    simp only [Std.ExtHashMap.sep_assoc]
-                                    exact hm_n
+                                    fperm hm_n
                                   exact bb_round_loop_pv_neg_keep hpre0 hinv_copy hci_lt hpr_nat hm2
                           · ftactic =>
                               refine hJn (keep, vs_cur.work_stk1) m1 ?_
                               dsimp only [InvN]
                               exact bb_round_loop_pv_neg_skip hpre0 hinv_copy hci_lt
-                  · ftactic =>
-                      rename_i m_n ws1_n hws1_n_eq hws1_n_len hm_n
-                      let ws1' := vs_cur.work_stk1.set keep.toNat probe
-                      let vs' := { vs_cur with work_stk1 := ws1' }
-                      have hmax := bb_round_loop_max_lvl_break hpre0 hinv_copy hci_lt hpr_nat
-                      have hws1_n_eq' : ws1_n = ws1' := by
-                        rw [hws1_n_eq, hkp_mul]
-                      rw [hws1_n_eq'] at hm_n
-                      dsimp only [projT] at hJ
-                      refine hJ (ucnt, keep + 1#64, ci + 1#64, false, h_cur, vs') m_n ?_
-                      refine ⟨hrel, hmax.2.1, hcl_le, hbt, hmrk, hwv_eq, hws_eq,
-                        hmax.2.2.1, hmax.2.2.2.1, huc_le, hmax.2.2.2.2.1, hmax.2.2.2.2.2,
-                        huc_ok, ?_⟩
-                      rw [arrSet_bbRound h_cur vs', hws1_eq, hvals_eq, hfl_eq, hlvl_eq, hrsn_eq,
-                        htrl_eq, hmrk_eq, hws2_eq]
-                      simp only [vs', Std.ExtHashMap.sep_assoc]
-                      exact hm_n
-                  · ftactic =>
-                      rename_i m_n ws1_n hws1_n_eq hws1_n_len hm_n
-                      let ws1' := vs_cur.work_stk1.set keep.toNat probe
-                      let vs' := { vs_cur with work_stk1 := ws1' }
-                      have hmax := bb_round_loop_max_lvl_break hpre0 hinv_copy hci_lt hpr_nat
-                      have hws1_n_eq' : ws1_n = ws1' := by
-                        rw [hws1_n_eq, hkp_mul]
-                      rw [hws1_n_eq'] at hm_n
-                      dsimp only [projT] at hJ
-                      refine hJ (ucnt, keep + 1#64, ci + 1#64, false, h_cur, vs') m_n ?_
-                      refine ⟨hrel, hmax.2.1, hcl_le, hbt, hmrk, hwv_eq, hws_eq,
-                        hmax.2.2.1, hmax.2.2.2.1, huc_le, hmax.2.2.2.2.1, hmax.2.2.2.2.2,
-                        huc_ok, ?_⟩
-                      rw [arrSet_bbRound h_cur vs', hws1_eq, hvals_eq, hfl_eq, hlvl_eq, hrsn_eq,
-                        htrl_eq, hmrk_eq, hws2_eq]
-                      simp only [vs', Std.ExtHashMap.sep_assoc]
-                      exact hm_n
+                  · ftactic => frecipe bb_round_max_lvl_break
+                  · ftactic => frecipe bb_round_max_lvl_break
                   · ftactic =>
                       have hnot_gt : ¬ h_cur.max_vars.toNat <
                           (h_cur.cur_level.toNat + 1) % 2 ^ 64 := by assumption
@@ -1470,12 +1417,7 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                         exact kissat_backbone_round_uip_step F hF hProp hctx hpre0 hinv_copy
                           hci_lt huip hsav_cv hrel_a hpost_a hrel_u hok_u hcl_u hbt_u hmrk_u hwv_u
                           hws_u hws1_u hws2_u hcl_eq hm_u'' hJ hLoop
-            · ftactic =>
-                dsimp only [projT] at hJ
-                exact hJ (ucnt, keep, ci, false, h_cur, vs_cur) m1 hinv_copy
-            · ftactic =>
-                dsimp only [projT] at hJ
-                exact hJ (ucnt, keep, ci, false, h_cur, vs_cur) m1 hinv_copy
+            all_goals ftactic => exact hJ (ucnt, keep, ci, false, h_cur, vs_cur) m1 hinv_copy
 
 /-- Canonical small-footprint WP soundness proof for `kissat_backbone_round`. -/
 public theorem kissat_backbone_round_wp (Γ : Env)
@@ -1492,12 +1434,12 @@ public theorem kissat_backbone_round_wp (Γ : Env)
     (fun _ => trivial) (fun _ => trivial)
     (hp, cand_n, stop_early, ()) m Q X
       ⟨F_cur, h, vs, R, hpre, trivial, ?_, fun kp' h' vs' m' hpost hm' => ?_⟩
-  · exact sep_bbExtInv_intro hm6 (m6ExtW2aRel_refl ext0) (A := Eq (h.At hp))
-      (R := ArrSet h bbRoundArrs vs ⋆ R) (by framecalc using hm)
-    |> fun h' => sep_cast h' (by sep_perm)
-  · have hm'_e : ((Eq (h'.At hp) ⋆ ArrSet h' bbRoundArrs vs') ⋆
-        bbExtInv hp ext0 ⋆ R) m' := sep_cast hm' (by sep_perm)
-    obtain ⟨ext', hm6', hrel', hm''⟩ := sep_bbExtInv_elim hm'_e
-    exact hQ kp' h' ext' vs' m' hm6' hrel' hpost (by framecalc using hm'')
+  · have h' := sep_bbExtInv_intro hm6 (m6ExtW2aRel_refl ext0) (A := Eq (h.At hp))
+      (R := ArrSet h bbRoundArrs vs ⋆ R) (by fperm hm)
+    fperm [bbExtFrame] h'
+  · obtain ⟨ext', hm6', hrel', hm''⟩ := sep_bbExtInv_elim
+      (by fperm [bbExtFrame] hm' :
+        ((Eq (h'.At hp) ⋆ ArrSet h' bbRoundArrs vs') ⋆ bbExtInv hp ext0 ⋆ R) m')
+    exact hQ kp' h' ext' vs' m' hm6' hrel' hpost (by fperm hm'')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backbone

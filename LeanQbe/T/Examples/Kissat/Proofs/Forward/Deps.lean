@@ -6,24 +6,13 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_count_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_count_occurrences
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_flush_units
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_forward_mark_removed_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_remove_duplicated_binaries
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_flush_large
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_reconnect_irredundant
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_scan_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_check_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_connect_subsumer
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_collect_and_sort
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_subsume_during_elimination
+public import LeanQbe.T.Examples.Kissat.Spec.Forward
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 
@@ -45,7 +34,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Forward
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.GrindCheckers.AC.Program
 import LeanQbe.T.Examples.GrindCheckers.AC.Proofs2
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
@@ -79,15 +79,23 @@ private theorem mode1_finish_valid {ps : List (BitVec 32)}
 
 /-! ## 2. `ac_check_mode1` WP Proof -/
 
-private theorem mode1_cpos_add_toNat (cpos preLen sufLen : BitVec 64)
-    (hsum : cpos.toNat + 4 + preLen.toNat + sufLen.toNat ≤ 2 ^ 60) :
-    (cpos + 4 + preLen + sufLen).toNat = cpos.toNat + 4 + preLen.toNat + sufLen.toNat := by
-  have h4 : (4 : BitVec 64).toNat = 4 := rfl
-  have h1 : (cpos + 4).toNat = cpos.toNat + 4 := by
-    rw [BitVec.toNat_add, h4, Nat.mod_eq_of_lt (by omega)]
-  have h2 : (cpos + 4 + preLen).toNat = cpos.toNat + 4 + preLen.toNat := by
-    rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_add, h2, Nat.mod_eq_of_lt (by omega)]
+local fc_recipe! ac3_load_imm (arr xs idx hlt hm) := "
+  c0_hsteps_nogrp
+  refine wp_load_array (t := i32) (xs := $xs) (i := $idx) i32_bytes_le_pow64
+    (addr_mul4_imm $arr $idx (by decide)) $hlt (by fperm $hm) ?_
+"
+
+local fc_recipe! ac3_call (h spec) := "
+  c0_hsteps_nogrp
+  apply wp_call_of_spec
+  apply $h
+  dsimp only [$spec, vals, Tup.map, Arg.val]
+"
+
+local fc_recipe! ac3_err_branch (h1 h2 err) := "
+  fbranch $h1 $h2
+  · c0_hsteps; exact $err
+"
 
 private theorem ac_check_mode1_wp (Γ : Env)
     (hScan : Γ.Has "ac_scan_hyps" scanHypsSpec)
@@ -116,35 +124,25 @@ private theorem ac_check_mode1_wp (Γ : Env)
   have hpsLt60 : ps.length < 2 ^ 60 := Nat.lt_trans hpsLt (by decide)
   have hps2Get : ps.getD 2 0#32 = ps[2] := getD_eq_getElem _ _ 0#32 (by omega)
   have hps3Get : ps.getD 3 0#32 = ps[3] := getD_eq_getElem _ _ 0#32 (by omega)
+  have herr0 := herr s0 s1 s2 s3 mem hs0 hs1 hs2 hs3 hm
   unfold Func.wp ac_check_mode1_body
-  fbranch hcw0 hcw1
-  · c0_hsteps; exact herr s0 s1 s2 s3 mem hs0 hs1 hs2 hs3 hm
+  frecipe ac3_err_branch hcw0 hcw1 herr0
   have hcsPos : 0 < cs.length := hcwords ▸ hcw1
-  c0_hstraight
-  refine wp_load_array (t := i32) (xs := ps) (i := 2) i32_bytes_le_pow64
-    (addr_mul4_imm prob 2 (by decide)) (by omega) (by fperm hm) ?_
-  c0_hstraight
-  refine wp_load_array (t := i32) (xs := ps) (i := 3) i32_bytes_le_pow64
-    (addr_mul4_imm prob 3 (by decide)) (by omega) (by fperm hm) ?_
-  c0_hstraight
-  refine wp_load_array (t := i32) (xs := ps) (i := 4) i32_bytes_le_pow64
-    (addr_mul4_imm prob 4 (by decide)) (by omega) (by fperm hm) ?_
-  fbranch _hlhs1 _hlhs_le
-  · c0_hsteps; exact herr s0 s1 s2 s3 mem hs0 hs1 hs2 hs3 hm
-  fbranch _hlhs2 hlhs_lt
-  · c0_hsteps; exact herr s0 s1 s2 s3 mem hs0 hs1 hs2 hs3 hm
+  frecipe ac3_load_imm prob ps 2 (by omega) hm
+  frecipe ac3_load_imm prob ps 3 (by omega) hm
+  frecipe ac3_load_imm prob ps 4 (by omega) hm
+  frecipe ac3_err_branch _hlhs1 _hlhs_le herr0
+  frecipe ac3_err_branch _hlhs2 hlhs_lt herr0
   have hrhsPos :
       ((5 : BitVec 64) + BitVec.setWidth 64 ps[4]).toNat = 5 + ps[4].toNat := by
     wnf_omega
   have hlhsLtP : 5 + ps[4].toNat < ps.length := by
     rw [← hrhsPos, ← hpwords]; exact hlhs_lt
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_load_array (t := i32) (i := ((5 : BitVec 64) + BitVec.setWidth 64 ps[4]).toNat)
     i32_bytes_le_pow64 (Common.addr_mul4 prob _) (hrhsPos ▸ hlhsLtP) (by fperm hm) ?_
-  fbranch _hrhs1 _hrhs_le
-  · c0_hsteps; exact herr s0 s1 s2 s3 mem hs0 hs1 hs2 hs3 hm
-  fbranch _hrhs2 hrhs_end_le
-  · c0_hsteps; exact herr s0 s1 s2 s3 mem hs0 hs1 hs2 hs3 hm
+  frecipe ac3_err_branch _hrhs1 _hrhs_le herr0
+  frecipe ac3_err_branch _hrhs2 hrhs_end_le herr0
   have hpeq5 :
       ps[((5 : BitVec 64) + BitVec.setWidth 64 ps[4]).toNat]'(hrhsPos ▸ hlhsLtP) =
         ps[5 + ps[4].toNat]'hlhsLtP := by
@@ -156,10 +154,7 @@ private theorem ac_check_mode1_wp (Γ : Env)
   have hhypsLeP :
       5 + ps[4].toNat + 1 + ps[5 + ps[4].toNat].toNat ≤ ps.length := by
     rw [← hpwords, ← hhypsPos, ← hpeq5]; exact hrhs_end_le
-  c0_hstraight
-  apply wp_call_of_spec
-  apply hScan
-  dsimp only [scanHypsSpec, vals, Tup.map, Arg.val]
+  frecipe ac3_call hScan scanHypsSpec
   refine ⟨ps, s3, array (t := i32) cert cs ⋆ array (t := i32) work s0 ⋆
       array (t := i32) (work + cap * 4#64) s1 ⋆
       array (t := i32) (work + 2#64 * cap * 4#64) s2 ⋆ R,
@@ -173,10 +168,7 @@ private theorem ac_check_mode1_wp (Γ : Env)
     have h := hscanOk hrScan1; rwa [hpeq5, hhypsPos] at h
   rw [setWidth64_toNat_32, ← hps3Get] at hnHypsCap hscanRel
   have hnHypsOffs : (ps.getD 3 0#32).toNat ≤ offs1.length := by omega
-  c0_hstraight
-  apply wp_call_of_spec
-  apply hFlat
-  dsimp only [flattenRpnSpec, vals, Tup.map, Arg.val]
+  frecipe ac3_call hFlat flattenRpnSpec
   refine ⟨ps, s0, array (t := i32) cert cs ⋆ array (t := i32) (work + cap * 4#64) s1 ⋆
       array (t := i32) (work + 2#64 * cap * 4#64) s2 ⋆
       array (t := i32) (work + 3#64 * cap * 4#64) offs1 ⋆ R,
@@ -191,10 +183,7 @@ private theorem ac_check_mode1_wp (Γ : Env)
     simpa only [show (0 : BitVec 64).toNat = 0 from rfl,
       show (5 : BitVec 64).toNat = 5 from rfl, setWidth64_toNat_32,
       List.take_zero, List.nil_append] using hcur0Res hclFail
-  c0_hstraight
-  apply wp_call_of_spec
-  apply hNorm
-  dsimp only [normSeqSpec, vals, Tup.map, Arg.val]
+  frecipe ac3_call hNorm normSeqSpec
   refine ⟨cur0, s2, array (t := i32) prob ps ⋆ array (t := i32) cert cs ⋆
       array (t := i32) (work + cap * 4#64) s1 ⋆
       array (t := i32) (work + 3#64 * cap * 4#64) offs1 ⋆ R,
@@ -204,10 +193,8 @@ private theorem ac_check_mode1_wp (Γ : Env)
   have hcur1Len : cur1.length = cap.toNat := hcur1.trans hcur0Len
   have htmp1Len : tmp1.length = cap.toNat := htmp1.trans hs2
   clear hm hm1 hm2
-  c0_hstraight
-  refine wp_load_array (t := i32) (i := 0) i32_bytes_le_pow64
-    (addr_mul4_imm cert 0 (by decide)) hcsPos (by fperm hm3) ?_
-  c0_hstraight
+  frecipe ac3_load_imm cert cs 0 hcsPos hm3
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64, i64])
     (fun (curLen, cpos, s, ()) mlL => ∃ (curL candL tmpL : List (BitVec 32)),
       curL.length = cap.toNat ∧ candL.length = cap.toNat ∧ tmpL.length = cap.toNat ∧
@@ -230,38 +217,31 @@ private theorem ac_check_mode1_wp (Γ : Env)
   rcases hiL with
     ⟨curL, candL, tmpL, hcurL, hcandL, htmpL, hcurGe, hcurLe, hchain, hmlL⟩
   clear hm3
+  have herrL := herr curL candL tmpL offs1 mlL hcurL hcandL htmpL hoffs1Len hmlL
   fbranch hsLtRaw _hsGeRaw
-  · fbranch _hc1 hcpos_le
-    · c0_hsteps; exact herr curL candL tmpL offs1 mlL hcurL hcandL htmpL hoffs1Len hmlL
-    fbranch _hc2 hcpos_rem4
-    · c0_hsteps; exact herr curL candL tmpL offs1 mlL hcurL hcandL htmpL hoffs1Len hmlL
+  · frecipe ac3_err_branch _hc1 hcpos_le herrL
+    frecipe ac3_err_branch _hc2 hcpos_rem4 herrL
     have hsLtNat : s.toNat < cs[0].toNat := by wnf_omega
     have hcpos3 : cpos.toNat + 3 < cs.length := by wnf_omega
     have hcpos60 : cpos.toNat + 3 < 2 ^ 60 :=
       Nat.lt_trans hcpos3 (Nat.lt_trans hcsLt (by decide : 2 ^ 58 < 2 ^ 60))
-    c0_hstraight
+    c0_hsteps_nogrp
     refine wp_load_array (t := i32) (xs := cs) (i := cpos.toNat + 2) i32_bytes_le_pow64
       (Common.addr_add_mul4 cert cpos 2#64 (by show cpos.toNat + 2 < 2 ^ 60; omega))
       (by omega) (by fperm hmlL) ?_
-    c0_hstraight
+    c0_hsteps_nogrp
     refine wp_load_array (t := i32) (xs := cs) (i := cpos.toNat + 3) i32_bytes_le_pow64
       (Common.addr_add_mul4 cert cpos 3#64 hcpos60) hcpos3 (by fperm hmlL) ?_
-    fbranch _hc3 _hpre_le
-    · c0_hsteps; exact herr curL candL tmpL offs1 mlL hcurL hcandL htmpL hoffs1Len hmlL
-    fbranch _hc4 _hsuf_le
-    · c0_hsteps; exact herr curL candL tmpL offs1 mlL hcurL hcandL htmpL hoffs1Len hmlL
-    fbranch _hc5 _hcend_le
-    · c0_hsteps; exact herr curL candL tmpL offs1 mlL hcurL hcandL htmpL hoffs1Len hmlL
+    frecipe ac3_err_branch _hc3 _hpre_le herrL
+    frecipe ac3_err_branch _hc4 _hsuf_le herrL
+    frecipe ac3_err_branch _hc5 _hcend_le herrL
     have hcEnd : cpos.toNat + 4 + (cs.getD (cpos.toNat + 2) 0#32).toNat +
         (cs.getD (cpos.toNat + 3) 0#32).toNat ≤ cs.length := by
       rw [getD_eq_getElem _ _ 0#32 (by omega), getD_eq_getElem _ _ 0#32 hcpos3]
       wnf_omega
     rw [ptr_b_eq work cap hcapLt, ptr_tmp_eq work cap hcapLt,
       ptr_offs_eq work cap hcapLt] at hmlL
-    c0_hstraight
-    apply wp_call_of_spec
-    apply hStep
-    dsimp only [stepMode1Spec, vals, Tup.map, Arg.val]
+    frecipe ac3_call hStep stepMode1Spec
     refine ⟨ps, cs, curL, candL, tmpL, offs1, _, posEnd, R, hmlL,
       hps5, hpsLt, hcsLt, hcurL, hcandL, htmpL, hoffs1Len, hcapLt, hcurGe,
       hcurLe, hnHypsOffs, hscanRel, hcpos3, hcEnd,
@@ -279,10 +259,7 @@ private theorem ac_check_mode1_wp (Γ : Env)
       (by dsimp only; wnf_omega)
       ⟨cur2, cand2, tmp2, hcur2, hcand2, htmp2, hcn1, hcnCap, hchStep _ hchain,
         hmS⟩
-  · c0_hstraight
-    apply wp_call_of_spec
-    apply hFlat
-    dsimp only [flattenRpnSpec, vals, Tup.map, Arg.val]
+  · frecipe ac3_call hFlat flattenRpnSpec
     refine ⟨ps, candL, array (t := i32) cert cs ⋆ array (t := i32) work curL ⋆
         array (t := i32) (work + 2#64 * cap * 4#64) tmpL ⋆
         array (t := i32) (work + 3#64 * cap * 4#64) offs1 ⋆ R,
@@ -299,10 +276,7 @@ private theorem ac_check_mode1_wp (Γ : Env)
         Nat.mod_eq_of_lt (by omega : 5 + ps[4].toNat + 1 < 2 ^ 64),
         setWidth64_toNat_32, List.take_zero, List.nil_append] using
         hrlen0Res hrlFail
-    c0_hstraight
-    apply wp_call_of_spec
-    apply hNorm
-    dsimp only [normSeqSpec, vals, Tup.map, Arg.val]
+    frecipe ac3_call hNorm normSeqSpec
     refine ⟨candF1, tmpL, array (t := i32) prob ps ⋆ array (t := i32) cert cs ⋆
         array (t := i32) work curL ⋆
         array (t := i32) (work + 3#64 * cap * 4#64) offs1 ⋆ R,
@@ -310,10 +284,7 @@ private theorem ac_check_mode1_wp (Γ : Env)
       fun rlen1 candF2 tmpF mlF2 hcandF2 htmpF _ hr1Le hnB hmF2 => ?_⟩
     have hcandF2Len : candF2.length = cap.toNat := hcandF2.trans hcandF1Len
     have htmpFlen : tmpF.length = cap.toNat := htmpF.trans htmpL
-    c0_hstraight
-    apply wp_call_of_spec
-    apply hSeqEq
-    dsimp only [seqEqSpec, vals, Tup.map, Arg.val]
+    frecipe ac3_call hSeqEq seqEqSpec
     refine ⟨curL, candF2, array (t := i32) prob ps ⋆ array (t := i32) cert cs ⋆
         array (t := i32) (work + 2#64 * cap * 4#64) tmpF ⋆
         array (t := i32) (work + 3#64 * cap * 4#64) offs1 ⋆ R,
@@ -449,37 +420,22 @@ public theorem ac_check_bytes_wp (Γ : Env)
     have h1 : (plen >>> (2 : BitVec 64)).toNat ≤ 1073741823 := hpBig
     omega
   have hpLt60 : ps.length < 2 ^ 60 := Nat.lt_trans hpLt32 (by decide)
-  c0_hstraight
-  refine wp_load_array (t := i32) (xs := ps) (i := 0) i32_bytes_le_pow64
-    (addr_mul4_imm prob 0 (by decide)) (by omega) (by fperm hmSplit) ?_
-  fbranch _hmagic_bad hp0_eq
-  · c0_hsteps; exact herr0
-  c0_hstraight
-  refine wp_load_array (t := i32) (xs := ps) (i := 1) i32_bytes_le_pow64
-    (addr_mul4_imm prob 1 (by decide)) (by omega) (by fperm hmSplit) ?_
-  c0_hstraight
-  refine wp_load_array (t := i32) (xs := ps) (i := 2) i32_bytes_le_pow64
-    (addr_mul4_imm prob 2 (by decide)) (by omega) (by fperm hmSplit) ?_
-  fbranch _hfl_bad hfl_ok
-  · c0_hsteps; exact herr0
+  frecipe ac3_load_imm prob ps 0 (by omega) hmSplit
+  frecipe ac3_err_branch _hmagic_bad hp0_eq herr0
+  frecipe ac3_load_imm prob ps 1 (by omega) hmSplit
+  frecipe ac3_load_imm prob ps 2 (by omega) hmSplit
+  frecipe ac3_err_branch _hfl_bad hfl_ok herr0
   have hp0Opt : ps[0]? = some (BitVec.ofNat 32 acMagic) := by
     rw [List.getElem?_eq_getElem (by omega)]; exact congrArg some hp0_eq
   fbranch hmode0 _hmode_ne0
-  · fbranch _hcw_bad hcw0
-    · c0_hsteps; exact herr0
-    c0_hstraight
-    refine wp_load_array (t := i32) (xs := ps) (i := 3) i32_bytes_le_pow64
-      (addr_mul4_imm prob 3 (by decide)) (by omega) (by fperm hmSplit) ?_
-    fbranch _hp3_bad hp3_eq0
-    · c0_hsteps; exact herr0
+  · frecipe ac3_err_branch _hcw_bad hcw0 herr0
+    frecipe ac3_load_imm prob ps 3 (by omega) hmSplit
+    frecipe ac3_err_branch _hp3_bad hp3_eq0 herr0
     have hp1Opt0 : ps[1]? = some 0#32 := by
       rw [List.getElem?_eq_getElem (by omega)]; exact congrArg some hmode0
     have hp3Opt0 : ps[3]? = some 0#32 := by
       rw [List.getElem?_eq_getElem (by omega)]; exact congrArg some hp3_eq0
-    c0_hstraight
-    apply wp_call_of_spec
-    apply hMode0
-    dsimp only [mode0Spec, vals, Tup.map, Arg.val]
+    frecipe ac3_call hMode0 mode0Spec
     refine ⟨ps, s0, s1, s2, s3, array (t := i32) cert cs ⋆ R, by fperm hmSplit,
       hpsLen.symm, hp5, hpLt32, hs0, hs1, hs2, hs3, hcapLt58, hp0Opt, hp1Opt0,
       List.getElem?_eq_getElem (by omega), hp3Opt0,
@@ -491,10 +447,7 @@ public theorem ac_check_bytes_wp (Γ : Env)
   · fbranch hmode1 _hmode_other
     · have hp1Opt1 : ps[1]? = some 1#32 := by
         rw [List.getElem?_eq_getElem (by omega)]; exact congrArg some hmode1
-      c0_hstraight
-      apply wp_call_of_spec
-      apply hMode1
-      dsimp only [mode1Spec, vals, Tup.map, Arg.val]
+      frecipe ac3_call hMode1 mode1Spec
       refine ⟨ps, cs, s0, s1, s2, s3, R, hmSplit, hpsLen.symm, hcsLen.symm, hp5, hpLt32,
         hcsLt58, hs0, hs1, hs2, hs3, hcapLt58, hp0Opt, hp1Opt1,
         fun r1 s0' s1' s2' s3' ml1 hs0' hs1' hs2' hs3' hr1_01 hm1 hvalid1 => ?_⟩

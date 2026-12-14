@@ -934,7 +934,7 @@ private theorem validate_prob_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                  else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
                       array (t := i32) ps.pGroupKind pb.gKindWs ⋆
                       array64 ps.pGroupW pb.gWws) ⋆ R,
-                sep_cast hmU (by ac_rfl)⟩
+                sep_cast hmU (by fperm)⟩
             obtain ⟨Rx, hRx⟩ := hXcol
             have hcolLen :
                 ((pb.xWs.drop (j.toNat * ps.n.toNat)).take ps.n.toNat).length = ps.n.toNat := by

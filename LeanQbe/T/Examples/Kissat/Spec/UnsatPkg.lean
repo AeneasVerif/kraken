@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
 public import LeanQbe.T.Logic.Bytes
-public import Std.Sat.CNF.Basic
+public import Std.Internal.Sat.CNF.Basic
 public import Kraken.Mem
 public import Kraken.Separation
 
@@ -31,7 +31,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 
@@ -97,7 +97,7 @@ end LeanQbe.T.Examples.Kissat.Spec
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Solver
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -203,7 +203,7 @@ end LeanQbe.T.Examples.Kissat.Spec.Solver
 
 namespace LeanQbe.T.Examples.Kissat.Spec
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open Kraken.Bedrock2.Test

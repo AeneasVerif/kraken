@@ -14,7 +14,10 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
@@ -33,9 +36,10 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Substitute
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC LeanQbe.T.FC.Ext
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Src.Substitute
 open LeanQbe.T.Examples.Kissat.Ref
@@ -73,7 +77,7 @@ public theorem tarjanScc_mem_open {F : SubstExtraFrame} (hF : TarjanExtraFrameOk
   have h10 : h.tarjan_reach = h0.tarjan_reach := congrArg FullHdrCfg.tarjan_reach hfr.cfg
   simp only [SubstMem, tarjanSccArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1, h2, h3, h4, h5, h6, h7, h8, h9, h10] at hm
-  unfold TarjanSccOpen; framecalc using hm
+  fperm [TarjanSccOpen] hm
 
 public theorem tarjanScc_mem_close {F : SubstExtraFrame} (hF : TarjanExtraFrameOk F)
     {hp : BitVec 64} {h0 h : FullHdr} (heq : TarjanHdrEq h0 h) {vs : ArrVals}
@@ -94,7 +98,62 @@ public theorem tarjanScc_mem_close {F : SubstExtraFrame} (hF : TarjanExtraFrameO
   have h10 : h.tarjan_reach = h0.tarjan_reach := congrArg FullHdrCfg.tarjan_reach hfr.cfg
   simp only [SubstMem, tarjanSccArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1, h2, h3, h4, h5, h6, h7, h8, h9, h10]
-  unfold TarjanSccOpen at hm; framecalc using hm
+  fperm [TarjanSccOpen] hm
+
+private theorem wp_ld_hdr64 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {h : FullHdr} {p : BitVec 64} {R : Mem 64 → Prop} {off : Nat} {val : BitVec 64}
+    {k : Val i64 → Expr Val Cont [i64]}
+    (hoff : off + 8 ≤ 1152) (hslice : (h.toBytes.drop off).take 8 = Int.toBytes 8 val.toInt)
+    (hm : (Eq (h.At p) ⋆ R) m) (hk : wp Γ Q X (k val) m) :
+    wp Γ Q X (.load i64 (.var (p + BitVec.ofNat 64 off)) k) m := by
+  have hblen := FullHdr.toBytes_length h
+  have hsp := bytes_slice p h.toBytes off 8 (by omega) (by omega); rw [hslice] at hsp
+  have hm1 : (bytes p h.toBytes ⋆ R) m := hm
+  rw [hsp, sep_assoc] at hm1
+  exact wp_load_of (loadVal_cell64 hm1) hk
+
+private theorem wp_st_hdr64 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {h h' : FullHdr} {p : BitVec 64} {R : Mem 64 → Prop} {off : Nat} {v : Arg Val i64}
+    {k : Expr Val Cont [i64]}
+    (hoff : off + 8 ≤ 1152)
+    (hupd : h.toBytes.take off ++ Int.toBytes 8 v.val.toInt ++ h.toBytes.drop (off + 8) =
+      h'.toBytes)
+    (hm : (Eq (h.At p) ⋆ R) m) (hk : ∀ m', (Eq (h'.At p) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.store (t := i64) v (.var (p + BitVec.ofNat 64 off)) k) m := by
+  have hblen := FullHdr.toBytes_length h
+  have hlen : off + 8 ≤ h.toBytes.length := by omega
+  have hm1 : (bytes p h.toBytes ⋆ R) m := hm
+  rw [bytes_slice p h.toBytes off 8 hlen (by omega), sep_assoc] at hm1
+  have hsliceLen : ((h.toBytes.drop off).take 8).length = 8 :=
+    List.length_take_of_le (by simp only [List.length_drop]; omega)
+  refine FC.C0Stepper.wp_store_bits_of Γ Q X 64 8 v (.var (p + BitVec.ofNat 64 off)) k m rfl
+    (FC.C0Stepper.storeOk_of_sep hm1 hsliceLen (by decide)) (hk _ ?_)
+  show (bytes p h'.toBytes ⋆ R) _
+  rw [← hupd, bytes_slice_replace p h.toBytes (Int.toBytes 8 v.val.toInt) off 8 hlen
+    (Int.toBytes_length _ _) (by omega), sep_assoc]
+  exact Mem.storeInt_sep (p + BitVec.ofNat 64 off) 8 ((h.toBytes.drop off).take 8) _ m
+    ⟨hm1, hsliceLen⟩ v.val.toInt
+
+private theorem wp_ld32 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {a i : BitVec 64} {xs : List (BitVec 32)} {R : Mem 64 → Prop} {idx : Nat}
+    {k : Val i32 → Expr Val Cont [i64]}
+    (hm : (array (t := i32) a xs ⋆ R) m) (hidx : i.toNat = idx) (hi : idx < xs.length)
+    (hk : wp Γ Q X (k (xs[idx]'hi)) m) :
+    wp Γ Q X (.load i32 (.var (a + i * 4#64)) k) m := by
+  have hi' : i.toNat < xs.length := hidx ▸ hi
+  have hld := c0_load_array (t := i32) hm hi' rfl (by decide)
+  have hget : xs[i.toNat]'hi' = xs[idx]'hi := by congr 1
+  rw [hget] at hld; exact wp_load_of hld hk
+
+private theorem wp_st32 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {a i : BitVec 64} {v : Arg Val i32} {xs : List (BitVec 32)} {R : Mem 64 → Prop} {idx : Nat}
+    {k : Expr Val Cont [i64]}
+    (hm : (array (t := i32) a xs ⋆ R) m) (hidx : i.toNat = idx) (hi : idx < xs.length)
+    (hk : ∀ m', (array (t := i32) a (xs.set idx v.val) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.store (t := i32) v (.var (a + i * 4#64)) k) m := by
+  have hi' : i.toNat < xs.length := hidx ▸ hi
+  have ⟨hok, hm'⟩ := c0_store_array (t := i32) v.val hm hi' rfl (by decide)
+  rw [hidx] at hm'; exact ⟨hok, hk _ hm'⟩
 
 public theorem tarjan_u64_shl1_toNat (x : BitVec 64) (hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< 1#64).toNat = 2 * x.toNat := by grind
@@ -334,12 +393,6 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have htop_le : h3.tmp_cnt.toNat ≤ 2 * h0.cur_vars.toNat :=
     Nat.le_trans hctx.hd3.top_le hctx.hd3.reached_le
   have hdsp_le : dsp.toNat ≤ 2 * h0.cur_vars.toNat := Nat.le_trans hctx.hd3.dsp_le htop_le
-  have hlit_i : (BitVec.setWidth 64 lit * 4#64).toNat / 4 = lit.toNat :=
-    Common.bv32_zext64_mul4_div4 lit
-  have hot_i : (BitVec.setWidth 64 ot * 4#64).toNat / 4 = ot.toNat := Common.bv32_zext64_mul4_div4
-    ot
-  have hot_d2 : (BitVec.setWidth 64 (ot >>> 1#32) * 4#64).toNat / 4 = ot.toNat / 2 := by
-    rw [Common.bv32_zext64_mul4_div4, tarjan_u32_ushr1_toNat]
   let vs3a : ArrVals := { vs3 with wsort := vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) }
   unfold tarjanDfsNbAst
   refine wp_join_group (ts := [i32, i64])
@@ -354,132 +407,120 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         ⟨rfl, hpnb.dfs, fun h => absurd h (Nat.ne_of_gt hpnb.dsp_pos)⟩⟩, hmj⟩
   intro Js hJs
   dsimp only [TarjanSccOpen] at hm3a
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        have hact_ot : activeLit h0 vs0 ot.toNat := by
-          refine ⟨hot_lt, ?_⟩
-          rw [← hctx.hd3.flags_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
-          have hfl_nz : vs3.flags[(ot >>> 1#32).toNat]'(by
-              rw [tarjan_u32_ushr1_toNat]; omega) &&& 1#32 ≠ 0#32 := by assumption
-          have hcongr := getElem_congr_idx (xs := vs3.flags)
-            (by rw [tarjan_u32_ushr1_toNat]; omega) (by omega) (tarjan_u32_ushr1_toNat ot)
-          simpa only [hcongr] using hfl_nz
-        have hedge : activeEdge h0 vs0 lit.toNat ot.toNat := by
-          have hlit_act : activeLit h0 vs0 lit.toNat :=
-            hctx.hd3.tmk_active lit.toNat hlit_lt
-              ((hctx.hd3.scc_iff_trc lit.toNat hlit_lt).mp
-                (by rw [hctx.hlit_get]; exact hctx.hd3.dv_on_scc (dsp.toNat - 1) (by omega))).1
-          exact ⟨hlit_act, hact_ot, hctx.hbins_ot⟩
-        refine wp_join_group (ts := [i32, i64])
-          (fun (rch', dsp', ()) mj => ∃ h4 vs4,
-            TarjanNbPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch rch'
-              dsp.toNat dsp' ∧
+  c0_hfast_nogrp_nobound
+  · refine wp_ld32 (idx := ot.toNat / 2) (by fperm hm3a)
+      (by rw [bv32_setWidth64_toNat]; exact tarjan_u32_ushr1_toNat ot) (by omega) ?_
+    c0_hfast_nogrp_nobound
+    · have hfl_nz : vs3.flags[ot.toNat / 2]'(by omega) &&& 1#32 ≠ 0#32 := by assumption
+      have hact_ot : activeLit h0 vs0 ot.toNat := by
+        refine ⟨hot_lt, ?_⟩
+        rw [← hctx.hd3.flags_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
+        exact hfl_nz
+      have hedge : activeEdge h0 vs0 lit.toNat ot.toNat := by
+        have hlit_act : activeLit h0 vs0 lit.toNat :=
+          hctx.hd3.tmk_active lit.toNat hlit_lt
+            ((hctx.hd3.scc_iff_trc lit.toNat hlit_lt).mp
+              (by rw [hctx.hlit_get]; exact hctx.hd3.dv_on_scc (dsp.toNat - 1) (by omega))).1
+        exact ⟨hlit_act, hact_ot, hctx.hbins_ot⟩
+      refine wp_join_group (ts := [i32, i64])
+        (fun (rch', dsp', ()) mj => ∃ h4 vs4,
+          TarjanNbPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch rch'
+            dsp.toNat dsp' ∧
+          TarjanSccOpen F hp h0 h4 vs4 R mj) ?_ ?_
+      · rintro _ ⟨rch', dsp', ⟨⟩⟩ mj hpost
+        rw [Blocks.get_here]; dsimp only; exact hJs (rch', dsp', ()) mj hpost
+      intro Js2 hJs2
+      have htmk_ot_lt : ot.toNat < vs3.tarjan_mark.length := by omega
+      c0_hfast_nogrp_nobound
+      refine wp_ld32 (by fperm hm3a) (bv32_setWidth64_toNat ot) htmk_ot_lt ?_
+      c0_hfast_nogrp_nobound
+      · have hz : vs3.tarjan_mark[ot.toNat]'htmk_ot_lt = 0#32 := by assumption
+        have htmk0 : (vs3.tarjan_mark[ot.toNat]?.getD 0#32).toNat = 0 := by
+          rw [List.getElem?_eq_getElem htmk_ot_lt, Option.getD_some, hz]; rfl
+        have hr_lt := hctx.hd3.reached_lt_of_unvisited hot_lt htmk0
+        have htop_lt : h3.tmp_cnt.toNat < 2 * h0.cur_vars.toNat :=
+          Nat.lt_of_le_of_lt hctx.hd3.top_le hr_lt
+        have hdsp_lt : dsp.toNat < 2 * h0.cur_vars.toNat :=
+          Nat.lt_of_le_of_lt hctx.hd3.dsp_le htop_lt
+        have hr1 : (rch + 1#32).toNat = rch.toNat + 1 := bv32_add1_bv_toNat (by omega)
+        have hr32 : rch + 1#32 = BitVec.ofNat 32 (rch.toNat + 1) :=
+          BitVec.eq_of_toNat_eq (by rw [hr1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+        have hdsp1 : (dsp + 1#64).toNat = dsp.toNat + 1 := bv64_add1_toNat (by omega)
+        refine wp_st32 (by fperm hm3a) (bv32_setWidth64_toNat ot) htmk_ot_lt
+          fun m1 hm1 => ?_; c0_hfast_nogrp_nobound
+        refine wp_st32 (by fperm hm1) (bv32_setWidth64_toNat ot) (by omega)
+          fun m2 hm2 => ?_; c0_hfast_nogrp_nobound
+        refine wp_ld_hdr64 (off := 184) (by decide) (FullHdr.slice_tmp_cnt h3) (by fperm hm2) ?_
+        c0_hfast_nogrp_nobound
+        refine wp_st32 (by fperm hm2) rfl (by omega) fun m3 hm3 => ?_; c0_hfast_nogrp_nobound
+        refine wp_ld_hdr64 (off := 184) (by decide) (FullHdr.slice_tmp_cnt h3) (by fperm hm3) ?_
+        c0_hfast_nogrp_nobound
+        refine wp_st_hdr64 (off := 184) (by decide) (FullHdr.set_tmp_cnt_toBytes h3 _)
+          (by fperm hm3) fun m4 hm4 => ?_; c0_hfast_nogrp_nobound
+        refine wp_st32 (by fperm hm4) rfl (by omega) fun m5 hm5 => ?_; c0_hfast_nogrp_nobound
+        refine wp_st32 (by fperm hm5) rfl (by omega) fun m6 hm6 => ?_; c0_hfast_nogrp_nobound
+        obtain ⟨_, hdisc, hmeas⟩ := tarjan_discover_node hb0 hctx.wat hctx.hd3 hdsp_pos
+          (by rw [← hctx.hpos_get]; exact hctx.hp1)
+          (by rw [← hctx.hlit_get]; exact hedge) htmk0
+          (by rw [← hctx.hlit_get]; exact hctx.hslc_b1)
+        refine hJs2 (rch + 1#32, dsp + 1#64, ()) m6 ⟨h3.set_tmp_cnt (h3.tmp_cnt + 1#64), _,
+          ⟨by rw [hdsp1]; omega, by simpa only [hr1, hdsp1] using hdisc,
+           by simpa only [hr1, hdsp1] using hmeas⟩, ?_⟩
+        dsimp only [Arg.val] at hm6
+        rw [show rch + 1 = BitVec.ofNat 32 (rch.toNat + 1) from hr32] at hm6
+        fperm [TarjanSccOpen] hm6
+      · have hnz : vs3.tarjan_mark[ot.toNat]'htmk_ot_lt ≠ 0#32 := by assumption
+        have htmk_pos : 1 ≤ (vs3.tarjan_mark[ot.toNat]?.getD 0#32).toNat := by
+          rw [List.getElem?_eq_getElem htmk_ot_lt, Option.getD_some]
+          exact Nat.pos_of_ne_zero fun h0' => hnz (BitVec.eq_of_toNat_eq (by simpa using h0'))
+        refine wp_join0
+          (fun mj => ∃ h4 vs4,
+            TarjanNbPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch rch
+              dsp.toNat dsp ∧
             TarjanSccOpen F hp h0 h4 vs4 R mj) ?_ ?_
-        · rintro _ ⟨rch', dsp', ⟨⟩⟩ mj hpost
-          rw [Blocks.get_here]; dsimp only; exact hJs (rch', dsp', ()) mj hpost
-        intro Js2 hJs2
-        have htmk_ot_lt : ot.toNat < vs3.tarjan_mark.length := by omega
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              rename_i _ pk_ws pk_ws_h _ pk_tmk pk_tmk_h _ _ _ pk_trc pk_trc_h _ _
-              have htmk0 : (vs3.tarjan_mark[ot.toNat]?.getD 0#32).toNat = 0 := by
-                rw [List.getElem?_eq_getElem htmk_ot_lt, Option.getD_some]
-                have hz : vs3.tarjan_mark[ot.toNat]'htmk_ot_lt = 0#32 := by assumption
-                rw [hz]; rfl
-              have hr_lt := hctx.hd3.reached_lt_of_unvisited hot_lt htmk0
-              have htop_lt : h3.tmp_cnt.toNat < 2 * h0.cur_vars.toNat :=
-                Nat.lt_of_le_of_lt hctx.hd3.top_le hr_lt
-              have hdsp_lt : dsp.toNat < 2 * h0.cur_vars.toNat :=
-                Nat.lt_of_le_of_lt hctx.hd3.dsp_le htop_lt
-              have hr1 : (rch + 1#32).toNat = rch.toNat + 1 := bv32_add1_bv_toNat (by omega)
-              have hr32 : rch + 1#32 = BitVec.ofNat 32 (rch.toNat + 1) :=
-                BitVec.eq_of_toNat_eq (by grind)
-              have hdsp1 : (dsp + 1#64).toNat = dsp.toNat + 1 := bv64_add1_toNat (by omega)
-              have htc_i : (h3.tmp_cnt * 4#64).toNat / 4 = h3.tmp_cnt.toNat :=
-                bv64_mul4_div4 (by omega)
-              have hdsp_i : (dsp * 4#64).toNat / 4 = dsp.toNat := bv64_mul4_div4 (by omega)
-              have hpk_ws : pk_ws = vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) := pk_ws_h
-              have hpk_ws_l : pk_ws.length = 2 * h0.max_vars.toNat := by rw [hpk_ws]; exact hdp_l
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  rename_i _ pk_scc pk_scc_h _ _ _ _ _ pk_dv pk_dv_h _ _ _ pk_dp pk_dp_h _ hm4
-                  have hpk_tmk : pk_tmk = vs3.tarjan_mark.set ot.toNat
-                      (BitVec.ofNat 32 (rch.toNat + 1)) := by rw [pk_tmk_h, hr32]
-                  have hpk_trc : pk_trc = vs3.tarjan_reach.set ot.toNat
-                      (BitVec.ofNat 32 (rch.toNat + 1)) := by rw [pk_trc_h, hr32]
-                  have hpk_scc : pk_scc = vs3.work_stk1.set h3.tmp_cnt.toNat ot := by
-                    rw [pk_scc_h, htc_i]
-                  have hpk_dv : pk_dv = vs3.work_stk2.set dsp.toNat ot := by rw [pk_dv_h, hdsp_i]
-                  have hpk_dp : pk_dp =
-                      (vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32)).set dsp.toNat 0#32 := by
-                    rw [pk_dp_h, hpk_ws, hdsp_i]
-                  subst hpk_ws hpk_tmk hpk_trc hpk_scc hpk_dv hpk_dp
-                  clear pk_ws_h pk_tmk_h pk_trc_h pk_scc_h pk_dv_h pk_dp_h hm3a
-                  obtain ⟨_, hdisc, hmeas⟩ := tarjan_discover_node hb0 hctx.wat hctx.hd3 hdsp_pos
-                    (by rw [← hctx.hpos_get]; exact hctx.hp1)
-                    (by rw [← hctx.hlit_get]; exact hedge) htmk0
-                    (by rw [← hctx.hlit_get]; exact hctx.hslc_b1)
-                  have hr1' : (rch + 1).toNat = rch.toNat + 1 := hr1
-                  have hdsp1' : (dsp + 1).toNat = dsp.toNat + 1 := hdsp1
-                  exact ⟨h3.set_tmp_cnt (h3.tmp_cnt + 1#64), _,
-                    ⟨by rw [hdsp1']; omega, by simpa only [hr1', hdsp1'] using hdisc,
-                     by simpa only [hr1', hdsp1'] using hmeas⟩,
-                    by framecalc using hm4⟩
-          · ftactic =>
-              have htmk_pos : 1 ≤ (vs3.tarjan_mark[ot.toNat]?.getD 0#32).toNat := by
-                rw [List.getElem?_eq_getElem htmk_ot_lt, Option.getD_some]
-                have hnz : vs3.tarjan_mark[ot.toNat]'htmk_ot_lt ≠ 0#32 := by assumption
-                exact Nat.pos_of_ne_zero fun h0' => hnz (BitVec.eq_of_toNat_eq (by simpa using h0'))
-              refine wp_join0
-                (fun mj => ∃ h4 vs4,
-                  TarjanNbPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch rch
-                    dsp.toNat dsp ∧
-                  TarjanSccOpen F hp h0 h4 vs4 R mj) ?_ ?_
-              · rintro _ mj hpost
-                rw [Blocks.get_here]; dsimp only; exact hJs2 (rch, dsp, ()) mj hpost
-              intro Js3 hJs3
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    rename_i _ pk_ws pk_ws_h _ pk_trc pk_trc_h _ hm4
-                    have htrc_lt : (vs3.tarjan_reach[ot.toNat]?.getD 0#32).toNat <
-                        (vs3.tarjan_reach[lit.toNat]?.getD 0#32).toNat := by
-                      rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
-                        List.getElem?_eq_getElem (by omega), Option.getD_some]
-                      assumption
-                    have hpk_ws : pk_ws = vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) := pk_ws_h
-                    have hpk_trc : pk_trc = vs3.tarjan_reach.set lit.toNat
-                        (vs3.tarjan_reach[ot.toNat]?.getD 0#32) := by
-                      rw [pk_trc_h, List.getElem?_eq_getElem (by omega), Option.getD_some]
-                    subst hpk_ws hpk_trc; clear pk_ws_h pk_trc_h hm3a
-                    obtain ⟨hbe, hmeas⟩ := tarjan_back_edge hb0 hctx.wat hctx.hd3 hdsp_pos
-                      (by rw [← hctx.hpos_get]; exact hctx.hp1)
-                      (by rw [← hctx.hlit_get]; exact hedge) htmk_pos rfl
-                      (by rw [← hctx.hlit_get]; exact htrc_lt)
-                      (by rw [← hctx.hlit_get]; exact hctx.hslc_b1)
-                    exact ⟨h3, _, ⟨hdsp_pos, by rw [← hctx.hlit_get] at hbe; exact hbe,
-                      by rw [← hctx.hlit_get] at hmeas; exact hmeas⟩, by framecalc using hm4⟩
-                · ftactic =>
-                    have htrc_ge : (vs3.tarjan_reach[lit.toNat]?.getD 0#32).toNat ≤
-                        (vs3.tarjan_reach[ot.toNat]?.getD 0#32).toNat := by
-                      rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
-                        List.getElem?_eq_getElem (by omega), Option.getD_some]
-                      exact Nat.le_of_not_lt (by assumption)
-                    obtain ⟨hd4, hm4⟩ := hctx.hskip_ok (Or.inr ⟨htmk_pos, htrc_ge⟩)
-                    exact ⟨h3, vs3a, ⟨hdsp_pos, hd4, hm4⟩, hm3a⟩
-    · ftactic =>
-        have hna : ¬ activeLit h0 vs0 ot.toNat := fun hact => hact.2 (by
-          rw [← hctx.hd3.flags_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
-          have hfl_z : vs3.flags[(ot >>> 1#32).toNat]'(by
-              rw [tarjan_u32_ushr1_toNat]; omega) &&& 1#32 = 0#32 := by assumption
-          have hcongr := getElem_congr_idx (xs := vs3.flags)
-            (by rw [tarjan_u32_ushr1_toNat]; omega) (by omega) (tarjan_u32_ushr1_toNat ot)
-          simpa only [hcongr] using hfl_z)
-        obtain ⟨hd4, hm4⟩ := hctx.hskip_ok (Or.inl hna)
-        exact ⟨h3, vs3a, ⟨hdsp_pos, hd4, hm4⟩, hm3a⟩
+        · rintro _ mj hpost
+          rw [Blocks.get_here]; dsimp only; exact hJs2 (rch, dsp, ()) mj hpost
+        intro Js3 hJs3
+        c0_hfast_nogrp_nobound
+        refine wp_ld32 (by fperm hm3a) (bv32_setWidth64_toNat ot) (by omega) ?_
+        c0_hfast_nogrp_nobound
+        refine wp_ld32 (by fperm hm3a) (bv32_setWidth64_toNat lit) (by omega) ?_
+        c0_hfast_nogrp_nobound
+        · have htrc_lt : (vs3.tarjan_reach[ot.toNat]?.getD 0#32).toNat <
+              (vs3.tarjan_reach[lit.toNat]?.getD 0#32).toNat := by
+            rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
+              List.getElem?_eq_getElem (by omega), Option.getD_some]
+            assumption
+          refine wp_ld32 (by fperm hm3a) (bv32_setWidth64_toNat ot) (by omega) ?_
+          fsteps_straight
+          refine wp_st32 (by fperm hm3a) (bv32_setWidth64_toNat lit) (by omega)
+            fun m4 hm4 => ?_; c0_hfast_nogrp_nobound
+          obtain ⟨hbe, hmeas⟩ := tarjan_back_edge hb0 hctx.wat hctx.hd3 hdsp_pos
+            (by rw [← hctx.hpos_get]; exact hctx.hp1)
+            (by rw [← hctx.hlit_get]; exact hedge) htmk_pos rfl
+            (by rw [← hctx.hlit_get]; exact htrc_lt)
+            (by rw [← hctx.hlit_get]; exact hctx.hslc_b1)
+          refine hJs3 m4 ⟨h3, _, ⟨hdsp_pos, by rw [← hctx.hlit_get] at hbe; exact hbe,
+            by rw [← hctx.hlit_get] at hmeas; exact hmeas⟩, ?_⟩
+          rw [← Option.getD_some (a := vs3.tarjan_reach[ot.toNat]'(by omega)) (b := 0#32),
+            ← List.getElem?_eq_getElem (by omega)] at hm4
+          fperm [TarjanSccOpen] hm4
+        · have htrc_ge : (vs3.tarjan_reach[lit.toNat]?.getD 0#32).toNat ≤
+              (vs3.tarjan_reach[ot.toNat]?.getD 0#32).toNat := by
+            rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
+              List.getElem?_eq_getElem (by omega), Option.getD_some]
+            exact Nat.le_of_not_lt (by assumption)
+          obtain ⟨hd4, hm4⟩ := hctx.hskip_ok (Or.inr ⟨htmk_pos, htrc_ge⟩)
+          exact hJs3 m3a ⟨h3, vs3a, ⟨hdsp_pos, hd4, hm4⟩, hm3a⟩
+    · have hfl_z : vs3.flags[ot.toNat / 2]'(by omega) &&& 1#32 = 0#32 := by assumption
+      have hna : ¬ activeLit h0 vs0 ot.toNat := fun hact => hact.2 (by
+        rw [← hctx.hd3.flags_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
+        exact hfl_z)
+      obtain ⟨hd4, hm4⟩ := hctx.hskip_ok (Or.inl hna)
+      exact hJs (rch, dsp, ()) m3a ⟨h3, vs3a, ⟨hdsp_pos, hd4, hm4⟩, hm3a⟩
+  · exfalso
+    have hge : ¬ ot.toNat % 2 ^ 64 < (h0.cur_vars <<< 1#64).toNat := by assumption
+    rw [Nat.mod_eq_of_lt (by have := ot.isLt; omega), hnl_eq] at hge; omega
 
 /-- AST for the node-finish/SCC-pop step inside `kissat_determine_representatives`. -/
 public noncomputable abbrev tarjanDfsPopAst (hp : BitVec 64) (h0 : FullHdr)
@@ -517,8 +558,6 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [← hmv3]; exact hctx.hd3.len_ok .work_stk2 (by decide)
   have hlit_lt : lit.toNat < 2 * h0.cur_vars.toNat := by
     have := hctx.hd3.dv_lt (i := dsp.toNat - 1) (by omega); rwa [← hctx.hlit_get] at this
-  have hlit_i : (BitVec.setWidth 64 lit * 4#64).toNat / 4 = lit.toNat :=
-    Common.bv32_zext64_mul4_div4 lit
   unfold tarjanDfsPopAst
   refine wp_join_group (ts := [Ty.bool])
     (fun (_failb', ()) mj => ∃ h4 vs4,
@@ -535,137 +574,102 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · exact hJ3 0 (rch, s_ticks, failb', dsp1, ()) mj (TarjanDfsInv.measure_pos hdsp_pos)
         ⟨h4, vs4, ⟨hpp.base, fun h => absurd h hinc40⟩, hmj⟩
   intro Js hJs
-  dsimp only [TarjanSccOpen] at hm3
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        rename_i _ pk_self pk_self_h _ hm3'
-        have htrc_self : vs3.tarjan_reach[lit.toNat]'(by omega) = rlit := by
-          have := hctx.hrlit_eq; rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
-          exact this.symm
-        have hpk_self : pk_self = vs3.tarjan_reach := by
-          rw [pk_self_h]; exact tarjan_list_set_self (by omega) htrc_self
-        subst hpk_self; clear pk_self_h
-        have hne_tmk : rlit.toNat ≠ (vs3.tarjan_mark[lit.toNat]?.getD 0#32).toNat := by
+  c0_hfast_nogrp_nobound
+  refine wp_ld32 (by fperm [TarjanSccOpen] hm3) (bv32_setWidth64_toNat lit) (by omega) ?_
+  c0_hfast_nogrp_nobound
+  · have hne : rlit ≠ vs3.tarjan_mark[lit.toNat]'(by omega) := by assumption
+    have htrc_self : vs3.tarjan_reach[lit.toNat]'(by omega) = rlit := by
+      have := hctx.hrlit_eq; rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
+      exact this.symm
+    have hne_tmk : rlit.toNat ≠ (vs3.tarjan_mark[lit.toNat]?.getD 0#32).toNat := by
+      rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+      exact fun heq => hne (BitVec.eq_of_toNat_eq heq)
+    obtain ⟨hdsp_gt1, hnr⟩ := tarjan_pop_nonroot (rlit := rlit) hb0 hctx.wat hctx.hd3 hdsp_pos
+      (by rw [← hctx.hlit_get]; exact hctx.hrlit_eq)
+      (by rw [← hctx.hlit_get]; exact hctx.hpos_ge)
+      (by rw [← hctx.hlit_get]; exact hne_tmk)
+    refine wp_st32 (by fperm [TarjanSccOpen] hm3) (bv32_setWidth64_toNat lit) (by omega)
+      fun m3' hm3' => ?_
+    dsimp only [Arg.val] at hm3'
+    rw [tarjan_list_set_self (by omega) htrc_self] at hm3'
+    have hm3'_o : TarjanSccOpen F hp h0 h3 vs3 R m3' := by fperm [TarjanSccOpen] hm3'
+    refine wp_join0
+      (fun mj => ∃ h4 vs4,
+        TarjanPopPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch.toNat dsp.toNat ∧
+        TarjanSccOpen F hp h0 h4 vs4 R mj) ?_ ?_
+    · rintro _ mj hpost; rw [Blocks.get_here]; dsimp only; exact hJs (failb, ()) mj hpost
+    intro Js2 hJs2
+    have hdsp2 : (dsp1 - 1#64).toNat = dsp.toNat - 2 := by
+      rw [Common.bv64_sub1_toNat (by omega), hdsp1]; omega
+    have hdsp_le : dsp.toNat ≤ 2 * h0.cur_vars.toNat :=
+      Nat.le_trans hctx.hd3.dsp_le (Nat.le_trans hctx.hd3.top_le hctx.hd3.reached_le)
+    c0_hfast_nogrp_nobound
+    · refine wp_ld32 (by fperm [TarjanSccOpen] hm3'_o) hdsp2 (by omega) ?_
+      let par := vs3.work_stk2[dsp.toNat - 2]'(by omega)
+      have hpar_eq : par = vs3.work_stk2[dsp.toNat - 2]?.getD 0#32 := by
+        rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+      have hpar_lt : par.toNat < 2 * h0.cur_vars.toNat := by
+        have := hctx.hd3.dv_lt (i := dsp.toNat - 2) (by omega); rwa [← hpar_eq] at this
+      refine wp_join0
+        (fun mj => ∃ h4 vs4,
+          TarjanPopPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch.toNat
+            dsp.toNat ∧
+          TarjanSccOpen F hp h0 h4 vs4 R mj) ?_ ?_
+      · rintro _ mj hpost; rw [Blocks.get_here]; dsimp only; exact hJs2 mj hpost
+      intro Js3 hJs3
+      c0_hfast_nogrp_nobound
+      refine wp_ld32 (by fperm [TarjanSccOpen] hm3'_o) (bv32_setWidth64_toNat par) (by omega) ?_
+      c0_hfast_nogrp_nobound
+      · have hlt_par : rlit.toNat < (vs3.tarjan_reach[par.toNat]?.getD 0#32).toNat := by
+          rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; assumption
+        refine wp_st32 (by fperm [TarjanSccOpen] hm3'_o) (bv32_setWidth64_toNat par) (by omega)
+          fun m4 hm4 => ?_; c0_hfast_nogrp_nobound
+        obtain ⟨hd4, hm4_lt⟩ := hnr true
+          (fun _ => by rw [← hpar_eq]; exact hlt_par) (fun h => by cases h)
+        simp only [↓reduceIte] at hd4 hm4_lt; rw [← hpar_eq] at hd4 hm4_lt
+        refine hJs3 m4 ⟨h3, _, ⟨hd4.toBase, fun _ => ⟨hd4, hm4_lt, fun h => by omega⟩⟩, ?_⟩
+        fperm [TarjanSccOpen] hm4
+      · have hge_par : (vs3.tarjan_reach[par.toNat]?.getD 0#32).toNat ≤ rlit.toNat := by
           rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-          have hne : rlit ≠ vs3.tarjan_mark[lit.toNat]'(by omega) := by assumption
-          exact fun heq => hne (BitVec.eq_of_toNat_eq heq)
-        obtain ⟨hdsp_gt1, hnr⟩ := tarjan_pop_nonroot (rlit := rlit) hb0 hctx.wat hctx.hd3 hdsp_pos
-          (by rw [← hctx.hlit_get]; exact hctx.hrlit_eq)
-          (by rw [← hctx.hlit_get]; exact hctx.hpos_ge)
-          (by rw [← hctx.hlit_get]; exact hne_tmk)
-        refine wp_join0
-          (fun mj => ∃ h4 vs4,
-            TarjanPopPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch.toNat
-              dsp.toNat ∧
-            TarjanSccOpen F hp h0 h4 vs4 R mj) ?_ ?_
-        · rintro _ mj hpost
-          rw [Blocks.get_here]; dsimp only; exact hJs (failb, ()) mj hpost
-        intro Js2 hJs2
-        have hdsp2 : (dsp1 - 1#64).toNat = dsp.toNat - 2 := by
-          rw [Common.bv64_sub1_toNat (by omega), hdsp1]; omega
-        have hdsp_le : dsp.toNat ≤ 2 * h0.cur_vars.toNat :=
-          Nat.le_trans hctx.hd3.dsp_le (Nat.le_trans hctx.hd3.top_le hctx.hd3.reached_le)
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            have hd2_mod : (2 ^ 64 - 1 % 2 ^ 64 + dsp1.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                2 ^ 64 / 4 = dsp.toNat - 2 := by
-              have := dsp1.isLt; omega
-            let par := vs3.work_stk2[dsp.toNat - 2]'(by omega)
-            have hpar_eq : par = vs3.work_stk2[dsp.toNat - 2]?.getD 0#32 := by
-              rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-            have hpar_hc : vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64 + dsp1.toNat) % 2 ^ 64 *
-                (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hd2_mod]; omega) = par :=
-              getElem_congr_idx _ _ hd2_mod
-            have hpar_lt : par.toNat < 2 * h0.cur_vars.toNat := by
-              have := hctx.hd3.dv_lt (i := dsp.toNat - 2) (by omega); rwa [← hpar_eq] at this
-            refine wp_join0
-              (fun mj => ∃ h4 vs4,
-                TarjanPopPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch.toNat
-                  dsp.toNat ∧
-                TarjanSccOpen F hp h0 h4 vs4 R mj) ?_ ?_
-            · rintro _ mj hpost
-              rw [Blocks.get_here]; dsimp only; exact hJs2 mj hpost
-            intro Js3 hJs3
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  rename_i _ pk_par pk_par_h _ hm4
-                  have hlt_par : rlit.toNat <
-                      (vs3.tarjan_reach[par.toNat]?.getD 0#32).toNat := by
-                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-                    have hlt : rlit.toNat < (vs3.tarjan_reach[(vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64 +
-                        dsp1.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                          rw [hd2_mod]; omega)).toNat]'(by
-                            rw [hpar_hc]; omega)).toNat := by assumption
-                    have hc_p := getElem_congr_idx (xs := vs3.tarjan_reach)
-                      (by rw [hpar_hc]; omega) (by omega) (congrArg BitVec.toNat hpar_hc)
-                    simpa only [hc_p] using hlt
-                  have hpk_par : pk_par = vs3.tarjan_reach.set par.toNat rlit := by
-                    have hpar_idx : vs3.work_stk2[((dsp1 - 1#64) * 4#64).toNat / 4]'(by grind) =
-                        par :=
-                      getElem_congr_idx _ _ (by grind)
-                    rw [pk_par_h, hpar_idx]
-                  subst hpk_par; clear pk_par_h hm3 hm3'
-                  obtain ⟨hd4, hm4_lt⟩ := hnr true
-                    (fun _ => by rw [← hpar_eq]; exact hlt_par) (fun h => by cases h)
-                  simp only [↓reduceIte] at hd4 hm4_lt
-                  rw [← hpar_eq] at hd4 hm4_lt
-                  exact ⟨h3, _, ⟨hd4.toBase, fun _ => ⟨hd4, hm4_lt, fun h => by omega⟩⟩,
-                    by framecalc using hm4⟩
-              · ftactic =>
-                  have hge_par : (vs3.tarjan_reach[par.toNat]?.getD 0#32).toNat ≤ rlit.toNat := by
-                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-                    have hnl : ¬ rlit.toNat < (vs3.tarjan_reach[(vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64
-                        + dsp1.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                          rw [hd2_mod]; omega)).toNat]'(by
-                            rw [hpar_hc]; omega)).toNat := by assumption
-                    have hc_p := getElem_congr_idx (xs := vs3.tarjan_reach)
-                      (by rw [hpar_hc]; omega) (by omega) (congrArg BitVec.toNat hpar_hc)
-                    exact Nat.le_of_not_lt (by simpa only [hc_p] using hnl)
-                  obtain ⟨hd4, hm4_lt⟩ := hnr false
-                    (fun h => by cases h) (fun _ => by rw [← hpar_eq]; exact hge_par)
-                  simp only [Bool.false_eq_true, ↓reduceIte] at hd4 hm4_lt
-                  exact ⟨h3, vs3, ⟨hd4.toBase, fun _ => ⟨hd4, hm4_lt, fun h => by omega⟩⟩,
-                    by framecalc using hm3'⟩
-    · ftactic =>
-        have hr_eq_bv : rlit = vs3.tarjan_mark[lit.toNat]?.getD 0#32 := by
-          rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-          assumption
-        obtain ⟨k0, hk0_lt, hk0_bv, hk0_uniq, hk0_zero, hk0_eqv, hmr_reach⟩ :=
-          tarjan_root_call_facts hb0 hctx.wat hctx.hd3 hdsp_pos hrt_lt hr1 hctx.hlit_get
-            hctx.hrlit_eq hctx.hpos_ge hr_eq_bv
-        refine wp_join_group (ts := [i32])
-          (fun (mr, ()) mj =>
-            (mr ≠ 0xFFFFFFFF#32 →
-              (∀ j, k0 ≤ j → j < h3.tmp_cnt.toNat → BinReach (cnfOfClauses F_cur)
-                (BitVec.setWidth 32 root).toNat (vs3.work_stk1[j]?.getD 0#32).toNat) ∧
-              (∀ l < 2 * h0.cur_vars.toNat,
-                mr.toNat ≤ (vs3.tarjan_mark[l]?.getD 0#32).toNat →
-                BinReach (cnfOfClauses F_cur) (BitVec.setWidth 32 root).toNat l)) ∧
-            TarjanSccOpen F hp h0 h3 vs3 R mj) ?_ ?_
-        · rintro _ ⟨mr, ⟨⟩⟩ mj ⟨hmr, hmj⟩
-          rw [Blocks.get_here]; dsimp only
-          refine wp_join_group (ts := [Ty.bool])
-            (fun (_b, ()) mk => ∃ h4 vs4,
-              TarjanPopPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch.toNat
-                dsp.toNat ∧
-              TarjanSccOpen F hp h0 h4 vs4 R mk) ?_ ?_
-          · rintro _ ⟨b, ⟨⟩⟩ mk hpost
-            rw [Blocks.get_here]; dsimp only; exact hJs (b, ()) mk hpost
-          · intro Js3 hJs3
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                exact tarjan_pop_call_wp hF hPop hb0 hPw hctx.hd3 hdsp_pos hrt_lt hlit_lt
-                  hctx.hlit_get hk0_lt hk0_bv hk0_uniq hk0_zero hk0_eqv hmr hmj
-                  (fun b mk h => hJs3 (b, ()) mk h)
-        · intro _ hMr
-          sym =>
-            fsteps_nogrp
-            · ftactic => exact ⟨fun h => absurd rfl h, hm3⟩
-            · ftactic => exact ⟨hmr_reach, hm3⟩
+          exact Nat.le_of_not_lt (by assumption)
+        obtain ⟨hd4, hm4_lt⟩ := hnr false
+          (fun h => by cases h) (fun _ => by rw [← hpar_eq]; exact hge_par)
+        simp only [Bool.false_eq_true, ↓reduceIte] at hd4 hm4_lt
+        exact hJs3 m3' ⟨h3, vs3, ⟨hd4.toBase, fun _ => ⟨hd4, hm4_lt, fun h => by omega⟩⟩, hm3'_o⟩
+    · exfalso
+      have hle0 : ¬ (0#64 : BitVec 64).toNat < dsp1.toNat := by assumption
+      change ¬ 0 < dsp1.toNat at hle0; omega
+  · have hr_eq_bv : rlit = vs3.tarjan_mark[lit.toNat]?.getD 0#32 := by
+      rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; assumption
+    obtain ⟨k0, hk0_lt, hk0_bv, hk0_uniq, hk0_zero, hk0_eqv, hmr_reach⟩ :=
+      tarjan_root_call_facts hb0 hctx.wat hctx.hd3 hdsp_pos hrt_lt hr1 hctx.hlit_get
+        hctx.hrlit_eq hctx.hpos_ge hr_eq_bv
+    refine wp_join_group (ts := [i32])
+      (fun (mr, ()) mj =>
+        (mr ≠ 0xFFFFFFFF#32 →
+          (∀ j, k0 ≤ j → j < h3.tmp_cnt.toNat → BinReach (cnfOfClauses F_cur)
+            (BitVec.setWidth 32 root).toNat (vs3.work_stk1[j]?.getD 0#32).toNat) ∧
+          (∀ l < 2 * h0.cur_vars.toNat,
+            mr.toNat ≤ (vs3.tarjan_mark[l]?.getD 0#32).toNat →
+            BinReach (cnfOfClauses F_cur) (BitVec.setWidth 32 root).toNat l)) ∧
+        TarjanSccOpen F hp h0 h3 vs3 R mj) ?_ ?_
+    · rintro _ ⟨mr, ⟨⟩⟩ mj ⟨hmr, hmj⟩
+      rw [Blocks.get_here]; dsimp only
+      refine wp_join_group (ts := [Ty.bool])
+        (fun (_b, ()) mk => ∃ h4 vs4,
+          TarjanPopPure F_cur ar h0 h3 h4 vs0 vs3 vs4 root.toNat reached.toNat rch.toNat
+            dsp.toNat ∧
+          TarjanSccOpen F hp h0 h4 vs4 R mk) ?_ ?_
+      · rintro _ ⟨b, ⟨⟩⟩ mk hpost; rw [Blocks.get_here]; dsimp only; exact hJs (b, ()) mk hpost
+      · intro Js3 hJs3
+        c0_hfast_nogrp_nobound
+        exact tarjan_pop_call_wp hF hPop hb0 hPw hctx.hd3 hdsp_pos hrt_lt hlit_lt
+          hctx.hlit_get hk0_lt hk0_bv hk0_uniq hk0_zero hk0_eqv hmr hmj
+          (fun b mk h => hJs3 (b, ()) mk h)
+    · intro _ hMr
+      c0_hfast_nogrp_nobound
+      · exact hMr (0xFFFFFFFF#32, ()) m3 ⟨fun h => absurd rfl h, hm3⟩
+      · exact hMr (reached + 1#32, ()) m3 ⟨hmr_reach, hm3⟩
 
 /-- Full AST of the inner DFS loop in `kissat_determine_representatives`. -/
 public noncomputable abbrev tarjanDfsLoopAst (hp : BitVec 64) (h0 : FullHdr)
@@ -721,275 +725,143 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       rw [← hwcap3]; exact hpd.base.2.1 .watch_stk (by decide)
     have htrc_l : vs3.tarjan_reach.length = 2 * h0.max_vars.toNat := by
       rw [← hmv3]; exact hpd.base.2.1 .tarjan_reach (by decide)
-    dsimp only [TarjanSccOpen] at hm3
     rw [Blocks.get_here]; dsimp only
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hdsp_pos : 0 < dsp.toNat := BitVec.lt_def.mp (by assumption : 0#64 < dsp)
-          have hinc30 : h3.inconsistent = 0#64 := by assumption
-          obtain ⟨rfl, hd3, _⟩ := hpd.dfs hinc30
-          have hdsp_sub : (dsp - 1#64).toNat = dsp.toNat - 1 := Common.bv64_sub1_toNat hdsp_pos
-          have hdsp_le : dsp.toNat ≤ 2 * h0.cur_vars.toNat :=
-            Nat.le_trans hd3.dsp_le (Nat.le_trans hd3.top_le hd3.reached_le)
-          have hdsp_i : ((dsp - 1#64) * 4#64).toNat / 4 = dsp.toNat - 1 := by
-            rw [bv64_mul4_div4 (by rw [hdsp_sub]; omega), hdsp_sub]
-          have hlt_stk2 : dsp.toNat - 1 < vs3.work_stk2.length := by omega
-          let lit := vs3.work_stk2[dsp.toNat - 1]'hlt_stk2
-          have hlit_get : lit = vs3.work_stk2[dsp.toNat - 1]?.getD 0#32 := by
-            simp only [lit, List.getElem?_eq_getElem hlt_stk2, Option.getD_some]
-          have hlit_lt : lit.toNat < 2 * h0.cur_vars.toNat := by
-            have := hd3.dv_lt (i := dsp.toNat - 1) (by omega); rwa [← hlit_get] at this
-          have hnl_nat : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by
-            rw [BitVec.toNat_xor]; rfl
-          have hnl_lt : lit.toNat ^^^ 1 < 2 * h0.cur_vars.toNat := Common.nat_xor1_lt hlit_lt
-          have hshl : (BitVec.setWidth 64 (lit ^^^ 1#32) <<< BitVec.signExtend 64 1#32).toNat =
-              2 * (lit.toNat ^^^ 1) := by grind
-          have hshl1 : ((BitVec.setWidth 64 (lit ^^^ 1#32) <<< BitVec.signExtend 64 1#32) +
-              1#64).toNat = 2 * (lit.toNat ^^^ 1) + 1 := by grind
-          have hpos_get : vs3.wsort[dsp.toNat - 1]'(by omega) =
-              vs3.wsort[dsp.toNat - 1]?.getD 0#32 := by
-            rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-          let pos32 := vs3.wsort[dsp.toNat - 1]'(by omega)
-          have hoff_eq : (vs3.watch_vec[2 * (lit.toNat ^^^ 1)]'(by omega)).toNat =
-              watchOff vs0.watch_vec (lit.toNat ^^^ 1) := by
-            unfold watchOff
-            rw [← hd3.wvec_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
-          have hsz_eq : (vs3.watch_vec[2 * (lit.toNat ^^^ 1) + 1]'(by omega)).toNat =
-              watchSize vs0.watch_vec (lit.toNat ^^^ 1) := by
-            unfold watchSize
-            rw [← hd3.wvec_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
-          have hsb : watchOff vs0.watch_vec (lit.toNat ^^^ 1) +
-              watchSize vs0.watch_vec (lit.toNat ^^^ 1) ≤ h0.wlen.toNat :=
-            hwat0.layout.bounds (lit.toNat ^^^ 1) hnl_lt
-          have hdm : (2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-              dsp.toNat - 1 := by have := dsp.isLt; omega
-          have hlit_dm : vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-              2 ^ 64 / 4]'(by rw [hdm]; omega) = lit := getElem_congr_idx _ _ hdm
-          have hpos_dm : vs3.wsort[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-              2 ^ 64 / 4]'(by rw [hdm]; omega) = pos32 := getElem_congr_idx _ _ hdm
-          have hlit_i4 : vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
-              rw [hdsp_i]; omega) = lit := getElem_congr_idx _ _ hdsp_i
-          have hpos_i4 : vs3.wsort[((dsp - 1#64) * 4#64).toNat / 4]'(by
-              rw [hdsp_i]; omega) = pos32 := getElem_congr_idx _ _ hdsp_i
-          have hsz_dm : vs3.watch_vec[((BitVec.setWidth 64 (vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64 +
-                dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hdm]; omega) ^^^ 1#32) <<<
-                BitVec.signExtend 64 1#32) + 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                  rw [hlit_dm, hshl1]; omega) =
-              vs3.watch_vec[2 * (lit.toNat ^^^ 1) + 1]'(by omega) :=
-            getElem_congr_idx _ _ (by rw [hlit_dm, hshl1]; omega)
-          have hoff_dm : vs3.watch_vec[(BitVec.setWidth 64 (vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64 +
-                dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hdm]; omega) ^^^ 1#32) <<<
-                BitVec.signExtend 64 1#32).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                  rw [hlit_dm, hshl]; omega) =
-              vs3.watch_vec[2 * (lit.toNat ^^^ 1)]'(by omega) :=
-            getElem_congr_idx _ _ (by rw [hlit_dm, hshl]; omega)
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-             refine wp_join_group (ts := [i64]) (fun _ m => m = m3) ?_ ?_
-             ·
-              rintro _ ⟨st1, ⟨⟩⟩ m hm_eq
-              subst hm_eq; rw [Blocks.get_here]; dsimp only
-              sym => {
-              fsteps_nogrp
-              · ftactic =>
-                rename_i _ pk_dp pk_dp_h _ hm4
-                have hpos_lt : pos32.toNat < watchSize vs0.watch_vec (lit.toNat ^^^ 1) := by
-                  rw [← hsz_eq]
-                  have hlt : (vs3.wsort[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 *
-                      (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hdm]; omega)).toNat <
-                    (vs3.watch_vec[((BitVec.setWidth 64 (vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64 +
-                      dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hdm]; omega) ^^^
-                      1#32) <<< BitVec.signExtend 64 1#32) + 1#64).toNat * (4 % 2 ^ 64) %
-                      2 ^ 64 / 4]'(by rw [hlit_dm, hshl1]; omega)).toNat := by assumption
-                  simpa only [hpos_dm, hsz_dm] using hlt
-                have hidx_lt : watchOff vs0.watch_vec (lit.toNat ^^^ 1) + pos32.toNat <
-                    vs3.watch_stk.length := by omega
-                have hflag0 : (vs0.watch_stk[watchOff vs0.watch_vec (lit.toNat ^^^ 1) +
-                    pos32.toNat]?.getD 0#32 &&& 0x80000000#32) = 0#32 := by
-                  rw [← hd3.wstk_eq, List.getElem?_eq_getElem hidx_lt, Option.getD_some]
-                  have hidx_w : ((vs3.watch_vec[(BitVec.setWidth 64 (vs3.work_stk2[(2 ^ 64 - 1 %
-                      2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                        rw [hdm]; omega) ^^^ 1#32) <<< BitVec.signExtend 64 1#32).toNat *
-                      (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hlit_dm, hshl]; omega)).toNat +
-                    (vs3.wsort[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                      2 ^ 64 / 4]'(by rw [hdm]; omega)).toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                      2 ^ 64 / 4 = watchOff vs0.watch_vec (lit.toNat ^^^ 1) + pos32.toNat := by
-                    rw [hoff_dm, hpos_dm, hoff_eq]; omega
-                  have hz : vs3.watch_stk[((vs3.watch_vec[(BitVec.setWidth 64 (vs3.work_stk2[(2 ^ 64
-                      - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                        rw [hdm]; omega) ^^^ 1#32) <<< BitVec.signExtend 64 1#32).toNat *
-                      (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hlit_dm, hshl]; omega)).toNat +
-                    (vs3.wsort[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                      2 ^ 64 / 4]'(by rw [hdm]; omega)).toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                      2 ^ 64 / 4]'(by rw [hidx_w]; exact hidx_lt) &&& 2147483648#32 = 0#32 := by
-                    assumption
-                  have hw := getElem_congr_idx (xs := vs3.watch_stk)
-                    (by rw [hidx_w]; exact hidx_lt) hidx_lt hidx_w
-                  simpa only [hw] using hz
-                have hp2 : (pos32 + 2#32).toNat = pos32.toNat + 2 := bv32_add2_toNat (by omega)
-                obtain ⟨hd4, hm4_lt⟩ := tarjan_nb_slice_prep hb0 hd3 hdsp_pos hlit_get
-                  hpos_get hpos_lt hflag0 hp2
-                have hpk_dp : pk_dp = vs3.wsort.set (dsp.toNat - 1) (pos32 + 2#32) := by
-                  rw [pk_dp_h, hpos_i4, hdsp_i]
-                subst hpk_dp; clear pk_dp_h hm3
-                exact hJ3 _ (rch, st1, failb, dsp, ()) _ hm4_lt
-                  ⟨h3, _, ⟨hd4.toBase, fun _ => ⟨rfl, hd4, fun h => by omega⟩⟩,
-                   by framecalc using hm4⟩
-              · ftactic =>
-                rename_i m3a pk_dp pk_dp_h _ hm3a
-                have hpos_lt : pos32.toNat < watchSize vs0.watch_vec (lit.toNat ^^^ 1) := by
-                  rw [← hsz_eq]
-                  have hlt : (vs3.wsort[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 *
-                      (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hdm]; omega)).toNat <
-                    (vs3.watch_vec[((BitVec.setWidth 64 (vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64 +
-                      dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hdm]; omega) ^^^
-                      1#32) <<< BitVec.signExtend 64 1#32) + 1#64).toNat * (4 % 2 ^ 64) %
-                      2 ^ 64 / 4]'(by rw [hlit_dm, hshl1]; omega)).toNat := by assumption
-                  simpa only [hpos_dm, hsz_dm] using hlt
-                have hidx_lt : watchOff vs0.watch_vec (lit.toNat ^^^ 1) + pos32.toNat <
-                    vs3.watch_stk.length := by omega
-                have hidx_w : ((vs3.watch_vec[(BitVec.setWidth 64 (vs3.work_stk2[(2 ^ 64 - 1 %
-                    2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                      rw [hdm]; omega) ^^^ 1#32) <<< BitVec.signExtend 64 1#32).toNat *
-                    (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hlit_dm, hshl]; omega)).toNat +
-                  (vs3.wsort[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                    2 ^ 64 / 4]'(by rw [hdm]; omega)).toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                    2 ^ 64 / 4 = watchOff vs0.watch_vec (lit.toNat ^^^ 1) + pos32.toNat := by
-                  rw [hoff_dm, hpos_dm, hoff_eq]; omega
-                have hflag1 : (vs0.watch_stk[watchOff vs0.watch_vec (lit.toNat ^^^ 1) +
-                    pos32.toNat]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := by
-                  rw [← hd3.wstk_eq, List.getElem?_eq_getElem hidx_lt, Option.getD_some]
-                  have hnz : vs3.watch_stk[((vs3.watch_vec[(BitVec.setWidth 64
-                      (vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                        2 ^ 64 / 4]'(by rw [hdm]; omega) ^^^ 1#32) <<<
-                      BitVec.signExtend 64 1#32).toNat *
-                      (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hlit_dm, hshl]; omega)).toNat +
-                    (vs3.wsort[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                      2 ^ 64 / 4]'(by rw [hdm]; omega)).toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                      2 ^ 64 / 4]'(by rw [hidx_w]; exact hidx_lt) &&& 2147483648#32 ≠ 0#32 := by
-                    assumption
-                  have hw := getElem_congr_idx (xs := vs3.watch_stk)
-                    (by rw [hidx_w]; exact hidx_lt) hidx_lt hidx_w
-                  simpa only [hw] using hnz
-                have hp1 : (pos32 + 1#32).toNat = pos32.toNat + 1 := bv32_add1_bv_toNat (by omega)
-                obtain ⟨w0, hw0_eq, hot_lt, hbins_ot, hskip_ok, hslc_b1⟩ :=
-                  tarjan_bin_slice_prep hb0 hd3 hdsp_pos hlit_get hpos_get hpos_lt hflag1 hp1
-                have hpk_dp : pk_dp = vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) := by
-                  rw [pk_dp_h, hpos_i4, hdsp_i]
-                subst hpk_dp; clear pk_dp_h hm3
-                have hw0_at : vs3.watch_stk[watchOff vs0.watch_vec (lit.toNat ^^^ 1) +
-                    pos32.toNat]'hidx_lt = w0 := by
-                  rw [← hd3.wstk_eq, List.getElem?_eq_getElem hidx_lt] at hw0_eq
-                  exact Option.some.inj hw0_eq
-                have hshl_1 : (BitVec.setWidth 64 (lit ^^^ 1#32) <<< (1 : Nat)).toNat =
-                    2 * (lit.toNat ^^^ 1) := by grind
-                have hidx_f : ((BitVec.setWidth 64 (vs3.watch_vec[(BitVec.setWidth 64
-                      (vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
-                        rw [hdsp_i]; omega) ^^^ 1#32) <<< (1 : Nat) *
-                      4#64).toNat / 4]'(by
-                        rw [hlit_i4, bv64_mul4_div4 (by rw [hshl_1]; omega), hshl_1]; omega)) +
-                    BitVec.setWidth 64 (vs3.wsort[((dsp - 1#64) * 4#64).toNat / 4]'(by
-                      rw [hdsp_i]; omega))) * 4#64).toNat / 4 =
-                    watchOff vs0.watch_vec (lit.toNat ^^^ 1) + pos32.toNat := by
-                  have ho : vs3.watch_vec[(BitVec.setWidth 64
-                        (vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
-                          rw [hdsp_i]; omega) ^^^ 1#32) <<< (1 : Nat) *
-                        4#64).toNat / 4]'(by
-                          rw [hlit_i4, bv64_mul4_div4 (by rw [hshl_1]; omega), hshl_1]; omega) =
-                      vs3.watch_vec[2 * (lit.toNat ^^^ 1)]'(by omega) :=
-                    getElem_congr_idx _ _ (by
-                      rw [hlit_i4, bv64_mul4_div4 (by rw [hshl_1]; omega), hshl_1])
-                  rw [ho, hpos_i4]; grind
-                have hw0_get : vs3.watch_stk[((BitVec.setWidth 64 (vs3.watch_vec[(BitVec.setWidth 64
-                      (vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
-                        rw [hdsp_i]; omega) ^^^ 1#32) <<< (1 : Nat) *
-                      4#64).toNat / 4]'(by
-                        rw [hlit_i4, bv64_mul4_div4 (by rw [hshl_1]; omega), hshl_1]; omega)) +
-                    BitVec.setWidth 64 (vs3.wsort[((dsp - 1#64) * 4#64).toNat / 4]'(by
-                      rw [hdsp_i]; omega))) * 4#64).toNat / 4]'(by
-                        rw [hidx_f]; exact hidx_lt) = w0 :=
-                  (getElem_congr_idx _ hidx_lt hidx_f).trans hw0_at
-                have hm3a_o : TarjanSccOpen F hp h0 h3
-                    { vs3 with wsort := vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) } R m3a := by
-                  unfold TarjanSccOpen; framecalc using hm3a
-                have hNb := tarjan_dfs_nb_wp (Γ := Γ) (Q := Q) (X := X) (s_ticks := st1)
-                  (failb := failb) hb0 hnl_eq hdsp_pos
-                  ⟨hwat0, hd3, hlit_get, hpos_get, hp1, hot_lt, hbins_ot, hskip_ok, hslc_b1⟩
-                  hm3a_o hJ3
-                exact (congr (congrArg (fun a b =>
-                    wp Γ Q X (tarjanDfsNbAst hp h0 J3 rch st1 failb dsp a b) m3a) hlit_i4)
-                  (congrArg (· &&& 0x7FFFFFFF#32) hw0_get)).mpr hNb
-              · ftactic =>
-                have hpos_ge : watchSize vs0.watch_vec (lit.toNat ^^^ 1) ≤
-                    (vs3.wsort[dsp.toNat - 1]?.getD 0#32).toNat := by
-                  rw [← hpos_get, ← hsz_eq]
-                  have hnl : ¬ (vs3.wsort[(2 ^ 64 - 1 % 2 ^ 64 + dsp.toNat) % 2 ^ 64 *
-                      (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hdm]; omega)).toNat <
-                    (vs3.watch_vec[((BitVec.setWidth 64 (vs3.work_stk2[(2 ^ 64 - 1 % 2 ^ 64 +
-                      dsp.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hdm]; omega) ^^^
-                      1#32) <<< BitVec.signExtend 64 1#32) + 1#64).toNat * (4 % 2 ^ 64) %
-                      2 ^ 64 / 4]'(by rw [hlit_dm, hshl1]; omega)).toNat := by assumption
-                  exact Nat.le_of_not_lt (by simpa only [hpos_dm, hsz_dm] using hnl)
-                have hrlit_eq : vs3.tarjan_reach[lit.toNat]'(by omega) =
-                    vs3.tarjan_reach[lit.toNat]?.getD 0#32 := by
-                  rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-                have htrc_i : vs3.tarjan_reach[(vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
-                    rw [hdsp_i]; omega)).toNat]'(by rw [hlit_i4]; omega) =
-                    vs3.tarjan_reach[lit.toNat]'(by omega) :=
-                  getElem_congr_idx _ _ (congrArg BitVec.toNat hlit_i4)
-                refine wp_join_group (ts := [i64]) (fun _ m' => m' = m) ?_ ?_
-                · rintro _ ⟨st_d, ⟨⟩⟩ m' hm'_eq
-                  subst hm'_eq; rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      rw [htrc_i, hlit_i4]
-                      exact tarjan_dfs_pop_wp (s_ticks := st1 + 1#64 + st_d) hF hPop hb0 hPw
-                        hdsp_pos hdsp_sub hrt_lt hr1
-                        ⟨hwat0, hd3, hlit_get, hrlit_eq, hpos_ge⟩ hm3 hJ3
-                · intro _ _
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => rfl
-                    · ftactic => rfl
-              }
-             ·
-              intro _ _
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    refine wp_join_group (ts := [i64]) (fun _ m => m = m3) ?_ ?_
-                    · rintro _ ⟨_, ⟨⟩⟩ m hm_eq
-                      subst hm_eq; rw [Blocks.get_here]; dsimp only
-                      sym =>
-                        fsteps_nogrp
-                        ftactic => rfl
-                    · intro _ _
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic => rfl
-                        · ftactic => rfl
-                · ftactic => rfl
-      · ftactic =>
-          have hne : h3.inconsistent ≠ 0#64 := by assumption
-          exact ⟨h3, vs3, hpd.base, fun h0' => absurd h0' hne, hm3⟩
-      · ftactic =>
-          have hdsp0 : dsp.toNat = 0 := by
-            have hc : ¬ 0#64 < dsp := by assumption
-            have hle := Nat.le_of_not_lt fun h => hc (BitVec.lt_def.mpr h)
-            simpa using hle
-          refine ⟨h3, vs3, hpd.base, fun h30 => ?_, hm3⟩
-          obtain ⟨_, hd3, htop3⟩ := hpd.dfs h30
-          exact ⟨htop3 hdsp0, hd3.reset_empty (htop3 hdsp0)⟩
+    c0_hfast_nogrp_nobound
+    · have hdsp_pos : 0 < dsp.toNat := by assumption
+      refine wp_ld_hdr64 (off := 1024) (by decide) (FullHdr.slice_inconsistent h3)
+        (by fperm [TarjanSccOpen] hm3) ?_
+      c0_hfast_nogrp_nobound
+      · have hinc30 : h3.inconsistent = 0#64 := by assumption
+        obtain ⟨rfl, hd3, _⟩ := hpd.dfs hinc30
+        have hdsp_sub : (dsp - 1#64).toNat = dsp.toNat - 1 := Common.bv64_sub1_toNat hdsp_pos
+        have hdsp_le : dsp.toNat ≤ 2 * h0.cur_vars.toNat :=
+          Nat.le_trans hd3.dsp_le (Nat.le_trans hd3.top_le hd3.reached_le)
+        have hlt_stk2 : dsp.toNat - 1 < vs3.work_stk2.length := by omega
+        refine wp_ld32 (by fperm [TarjanSccOpen] hm3) hdsp_sub hlt_stk2 ?_
+        c0_hfast_nogrp_nobound
+        let lit := vs3.work_stk2[dsp.toNat - 1]'hlt_stk2
+        have hlit_get : lit = vs3.work_stk2[dsp.toNat - 1]?.getD 0#32 := by
+          simp only [lit, List.getElem?_eq_getElem hlt_stk2, Option.getD_some]
+        have hlit_lt : lit.toNat < 2 * h0.cur_vars.toNat := by
+          have := hd3.dv_lt (i := dsp.toNat - 1) (by omega); rwa [← hlit_get] at this
+        have hnl_nat : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by rw [BitVec.toNat_xor]; rfl
+        have hnl_lt : lit.toNat ^^^ 1 < 2 * h0.cur_vars.toNat := Common.nat_xor1_lt hlit_lt
+        have hshl : (BitVec.setWidth 64 (lit ^^^ 1#32) <<< BitVec.signExtend 64 1#32).toNat =
+            2 * (lit.toNat ^^^ 1) := by
+          rw [show BitVec.signExtend 64 1#32 = 1#64 by decide,
+            bv64_shl1_bv_toNat (by rw [bv32_setWidth64_toNat, hnl_nat]; omega),
+            bv32_setWidth64_toNat, hnl_nat]
+        have hshl1 : ((BitVec.setWidth 64 (lit ^^^ 1#32) <<< BitVec.signExtend 64 1#32) +
+            1#64).toNat = 2 * (lit.toNat ^^^ 1) + 1 := by
+          rw [bv64_add1_toNat (by rw [hshl]; omega), hshl]
+        refine wp_ld32 (by fperm [TarjanSccOpen] hm3) hdsp_sub (by omega) ?_
+        c0_hfast_nogrp_nobound
+        let pos32 := vs3.wsort[dsp.toNat - 1]'(by omega)
+        have hpos_get : pos32 = vs3.wsort[dsp.toNat - 1]?.getD 0#32 := by
+          dsimp only [pos32]; rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+        refine wp_ld32 (by fperm [TarjanSccOpen] hm3) hshl (by omega) ?_
+        c0_hfast_nogrp_nobound
+        refine wp_ld32 (by fperm [TarjanSccOpen] hm3) hshl1 (by omega) ?_
+        c0_hfast_nogrp_nobound
+        have hoff_eq : (vs3.watch_vec[2 * (lit.toNat ^^^ 1)]'(by omega)).toNat =
+            watchOff vs0.watch_vec (lit.toNat ^^^ 1) := by
+          unfold watchOff
+          rw [← hd3.wvec_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
+        have hsz_eq : (vs3.watch_vec[2 * (lit.toNat ^^^ 1) + 1]'(by omega)).toNat =
+            watchSize vs0.watch_vec (lit.toNat ^^^ 1) := by
+          unfold watchSize
+          rw [← hd3.wvec_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
+        have hsb : watchOff vs0.watch_vec (lit.toNat ^^^ 1) +
+            watchSize vs0.watch_vec (lit.toNat ^^^ 1) ≤ h0.wlen.toNat :=
+          hwat0.layout.bounds (lit.toNat ^^^ 1) hnl_lt
+        refine wp_join_group (ts := [i64]) (fun _ m => m = m3) ?_ ?_
+        · rintro _ ⟨st1, ⟨⟩⟩ m hm_eq
+          subst m; rw [Blocks.get_here]; dsimp only
+          c0_hfast_nogrp_nobound
+          · have hpos_lt : pos32.toNat < watchSize vs0.watch_vec (lit.toNat ^^^ 1) := by
+              rw [← hsz_eq]; assumption
+            have hidx_lt : watchOff vs0.watch_vec (lit.toNat ^^^ 1) + pos32.toNat <
+                vs3.watch_stk.length := by omega
+            have hidx_sum : ((vs3.watch_vec[2 * (lit.toNat ^^^ 1)]'(by omega)).setWidth 64 +
+                pos32.setWidth 64).toNat =
+                  watchOff vs0.watch_vec (lit.toNat ^^^ 1) + pos32.toNat := by
+              rw [BitVec.toNat_add, bv32_setWidth64_toNat, bv32_setWidth64_toNat, hoff_eq,
+                Nat.mod_eq_of_lt (by omega)]
+            refine wp_ld32 (by fperm [TarjanSccOpen] hm3) hidx_sum hidx_lt ?_
+            c0_hfast_nogrp_nobound
+            · have hflag0 : (vs0.watch_stk[watchOff vs0.watch_vec (lit.toNat ^^^ 1) +
+                  pos32.toNat]?.getD 0#32 &&& 0x80000000#32) = 0#32 := by
+                rw [← hd3.wstk_eq, List.getElem?_eq_getElem hidx_lt, Option.getD_some]; assumption
+              have hp2 : (pos32 + 2#32).toNat = pos32.toNat + 2 := bv32_add2_toNat (by omega)
+              refine wp_st32 (by fperm [TarjanSccOpen] hm3) hdsp_sub (by omega)
+                fun m4 hm4 => ?_; c0_hfast_nogrp_nobound
+              obtain ⟨hd4, hm4_lt⟩ := tarjan_nb_slice_prep hb0 hd3 hdsp_pos hlit_get
+                hpos_get hpos_lt hflag0 hp2
+              exact hJ3 _ (rch, st1, failb, dsp, ()) m4 hm4_lt
+                ⟨h3, _, ⟨hd4.toBase, fun _ => ⟨rfl, hd4, fun h => by omega⟩⟩,
+                  by fperm [TarjanSccOpen] hm4⟩
+            · have hflag1 : (vs0.watch_stk[watchOff vs0.watch_vec (lit.toNat ^^^ 1) +
+                  pos32.toNat]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := by
+                rw [← hd3.wstk_eq, List.getElem?_eq_getElem hidx_lt, Option.getD_some]; assumption
+              have hp1 : (pos32 + 1#32).toNat = pos32.toNat + 1 := bv32_add1_bv_toNat (by omega)
+              obtain ⟨w0, hw0_eq, hot_lt, hbins_ot, hskip_ok, hslc_b1⟩ :=
+                tarjan_bin_slice_prep hb0 hd3 hdsp_pos hlit_get hpos_get hpos_lt hflag1 hp1
+              have hw0_at : vs3.watch_stk[watchOff vs0.watch_vec (lit.toNat ^^^ 1) +
+                  pos32.toNat]'hidx_lt = w0 := by
+                rw [← hd3.wstk_eq, List.getElem?_eq_getElem hidx_lt] at hw0_eq
+                exact Option.some.inj hw0_eq
+              refine wp_st32 (by fperm [TarjanSccOpen] hm3) hdsp_sub (by omega)
+                fun m3a hm3a => ?_; c0_hfast_nogrp_nobound
+              have hm3a_o : TarjanSccOpen F hp h0 h3
+                  { vs3 with wsort := vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) } R m3a := by
+                fperm [TarjanSccOpen] hm3a
+              rw [hw0_at]
+              exact tarjan_dfs_nb_wp (Γ := Γ) (Q := Q) (X := X) (s_ticks := st1)
+                (failb := failb) hb0 hnl_eq hdsp_pos
+                ⟨hwat0, hd3, hlit_get, hpos_get, hp1, hot_lt, hbins_ot, hskip_ok, hslc_b1⟩
+                hm3a_o hJ3
+          · have hpos_ge : watchSize vs0.watch_vec (lit.toNat ^^^ 1) ≤
+                (vs3.wsort[dsp.toNat - 1]?.getD 0#32).toNat := by
+              rw [← hpos_get, ← hsz_eq]; exact Nat.le_of_not_lt (by assumption)
+            refine wp_ld32 (by fperm [TarjanSccOpen] hm3) (bv32_setWidth64_toNat lit) (by omega) ?_
+            have hrlit_eq : vs3.tarjan_reach[lit.toNat]'(by omega) =
+                vs3.tarjan_reach[lit.toNat]?.getD 0#32 := by
+              rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+            refine wp_join_group (ts := [i64]) (fun _ m' => m' = m3) ?_ ?_
+            · rintro _ ⟨st_d, ⟨⟩⟩ m' hm'_eq
+              subst hm'_eq; rw [Blocks.get_here]; dsimp only
+              c0_hfast_nogrp_nobound
+              exact tarjan_dfs_pop_wp (s_ticks := st1 + 1#64 + st_d) hF hPop hb0 hPw
+                hdsp_pos hdsp_sub hrt_lt hr1
+                ⟨hwat0, hd3, hlit_get, hrlit_eq, hpos_ge⟩ hm3 hJ3
+            · intro _ hJsd
+              c0_hfast_nogrp_nobound
+              · exact hJsd _ m3 rfl
+              · exact hJsd _ m3 rfl
+        · intro _ hJst1
+          c0_hfast_nogrp_nobound
+          · refine wp_join_group (ts := [i64]) (fun _ m => m = m3) ?_ ?_
+            · rintro _ ⟨_, ⟨⟩⟩ m hm_eq
+              subst m; rw [Blocks.get_here]; dsimp only
+              c0_hfast_nogrp_nobound; exact hJst1 _ m3 rfl
+            · intro _ hJd
+              c0_hfast_nogrp_nobound
+              · exact hJd _ m3 rfl
+              · exact hJd _ m3 rfl
+          · exact hJst1 _ m3 rfl
+      · have hne : h3.inconsistent ≠ 0#64 := by assumption
+        exact hSkip rch st m3 ⟨h3, vs3, hpd.base, fun h0' => absurd h0' hne, hm3⟩
+    · have hdsp0 : dsp.toNat = 0 := by
+        have hle : ¬ (0#64 : BitVec 64).toNat < dsp.toNat := by assumption
+        change ¬ 0 < dsp.toNat at hle; omega
+      refine hSkip rch st m3 ⟨h3, vs3, hpd.base, fun h30 => ?_, hm3⟩
+      obtain ⟨_, hd3, htop3⟩ := hpd.dfs h30
+      exact ⟨htop3 hdsp0, hd3.reset_empty (htop3 hdsp0)⟩
   · intro _ hJ3
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        exact hJ3 _ (reached + 1#32, s_ticks, false, 1#64, ()) _ ⟨h_init, vs_init,
-          ⟨hd_init.toBase, fun _ =>
-            ⟨rfl, by simpa only [hr1, show (1#64).toNat = 1 from rfl] using hd_init,
-             fun h => by simp at h⟩⟩, hm_init⟩
+    c0_hfast_nogrp_nobound
+    exact hJ3 _ (reached + 1#32, s_ticks, false, 1#64, ()) m_init ⟨h_init, vs_init,
+      ⟨hd_init.toBase, fun _ =>
+        ⟨rfl, by simpa only [hr1, show (1#64).toNat = 1 from rfl] using hd_init,
+         fun h => by simp at h⟩⟩, hm_init⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

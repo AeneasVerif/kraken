@@ -1,0 +1,242 @@
+{
+  "title": "TT27a Rev4 4x Simultaneous Real Magic RC-PEX Interleaved Bank Signoff (incl. Top-Level M3/M4 Bus RC + Xmp_damp + ph_armed)",
+  "pdk": "ihp-sg13cmos5l",
+  "sar_pex_rel": "layout/pex/sar_async_slice_1v2_rc_nominal.spice",
+  "sar_pex_sha256": "04758dc0ea9f36a3049b8548bfd941a5207578e6d4c3dca18b7f9e3691a10b6d",
+  "sup_pex_rel": "layout/pex/tt27a_analog_support_rc_nominal.spice",
+  "sup_pex_sha256": "5f5718ea84d1928f6609a9151988ebfa1fe8e75c14618a6fa1093d9e3e48cede",
+  "cdac_gain_scale_from_m2": 0.74416,
+  "top_level_bus_parasitics": {
+    "r_vref_pad_to_sup_ohm": 14.1,
+    "r_vref_sup_to_col0_ohm": 3.2,
+    "r_vref_col0_to_col1_ohm": 3.2,
+    "r_vin_pad_to_bot_ohm": 42.0,
+    "r_vin_bot_to_top_ohm": 35.0,
+    "c_vin_riser_fF": 11.0
+  },
+  "scenarios": {
+    "active_4x_10b_100MSps_lowZ_vref": {
+      "r_vref_ohm": 25.0,
+      "r_in_ohm": 50.0,
+      "c_in_pF": 0.0,
+      "f_agg_msps": 100.0,
+      "f_slice_msps": 25.0,
+      "mode": "10b",
+      "ena_V": 1.2,
+      "temp_C": 27.0,
+      "mos_corner": "mos_tt",
+      "idd_mA": 2.9887,
+      "iref_mA": 0.1065,
+      "power_total_mW": 3.6823,
+      "vref_min_V": 0.85917,
+      "vref_peak_droop_mV": 40.83,
+      "vref_ripple_pp_mV": 42.792,
+      "vdd_peak_droop_mV": 15.41,
+      "vref_sup_peak_droop_mV": 34.439,
+      "slices": [
+        {
+          "slice": 0,
+          "eoc_high": true,
+          "bits": "110100001110",
+          "vin_sampled_mV": 363.01,
+          "reconstructed_w_nom_mV": 504.16,
+          "reconstructed_gain_scaled_mV": 375.17,
+          "tracking_err_mV": 12.16
+        },
+        {
+          "slice": 1,
+          "eoc_high": true,
+          "bits": "111010001010",
+          "vin_sampled_mV": 440.83,
+          "reconstructed_w_nom_mV": 597.33,
+          "reconstructed_gain_scaled_mV": 444.51,
+          "tracking_err_mV": 3.68
+        },
+        {
+          "slice": 2,
+          "eoc_high": true,
+          "bits": "110101101110",
+          "vin_sampled_mV": 434.54,
+          "reconstructed_w_nom_mV": 578.25,
+          "reconstructed_gain_scaled_mV": 430.31,
+          "tracking_err_mV": -4.23
+        },
+        {
+          "slice": 3,
+          "eoc_high": true,
+          "bits": "110011001110",
+          "vin_sampled_mV": 345.32,
+          "reconstructed_w_nom_mV": 454.77,
+          "reconstructed_gain_scaled_mV": 338.42,
+          "tracking_err_mV": -6.9
+        }
+      ],
+      "max_abs_tracking_err_mV": 12.16,
+      "all_4_eoc_pass": true,
+      "all_4_slices_warmed_accuracy_pass": true
+    },
+    "active_4x_10b_100MSps_tt_ua_mux": {
+      "r_vref_ohm": 400.0,
+      "r_in_ohm": 400.0,
+      "c_in_pF": 3.0,
+      "f_agg_msps": 100.0,
+      "f_slice_msps": 25.0,
+      "mode": "10b",
+      "ena_V": 1.2,
+      "temp_C": 27.0,
+      "mos_corner": "mos_tt",
+      "idd_mA": 2.9759,
+      "iref_mA": 0.1109,
+      "power_total_mW": 3.671,
+      "vref_min_V": 0.8,
+      "vref_peak_droop_mV": 99.998,
+      "vref_ripple_pp_mV": 77.68,
+      "vdd_peak_droop_mV": 14.16,
+      "vref_sup_peak_droop_mV": 95.276,
+      "slices": [
+        {
+          "slice": 0,
+          "eoc_high": true,
+          "bits": "110100001010",
+          "vin_sampled_mV": 340.58,
+          "reconstructed_w_nom_mV": 498.55,
+          "reconstructed_gain_scaled_mV": 371.0,
+          "tracking_err_mV": 30.42
+        },
+        {
+          "slice": 1,
+          "eoc_high": true,
+          "bits": "111010001111",
+          "vin_sampled_mV": 425.68,
+          "reconstructed_w_nom_mV": 604.35,
+          "reconstructed_gain_scaled_mV": 449.73,
+          "tracking_err_mV": 24.05
+        },
+        {
+          "slice": 2,
+          "eoc_high": true,
+          "bits": "111010001111",
+          "vin_sampled_mV": 432.22,
+          "reconstructed_w_nom_mV": 604.35,
+          "reconstructed_gain_scaled_mV": 449.73,
+          "tracking_err_mV": 17.51
+        },
+        {
+          "slice": 3,
+          "eoc_high": true,
+          "bits": "110100001100",
+          "vin_sampled_mV": 355.59,
+          "reconstructed_w_nom_mV": 501.35,
+          "reconstructed_gain_scaled_mV": 373.09,
+          "tracking_err_mV": 17.49
+        }
+      ],
+      "max_abs_tracking_err_mV": 30.42,
+      "all_4_eoc_pass": true
+    },
+    "active_4x_8b_112MSps_lowZ_vref": {
+      "r_vref_ohm": 25.0,
+      "r_in_ohm": 50.0,
+      "c_in_pF": 0.0,
+      "f_agg_msps": 112.0,
+      "f_slice_msps": 28.0,
+      "mode": "8b",
+      "ena_V": 1.2,
+      "temp_C": 27.0,
+      "mos_corner": "mos_tt",
+      "idd_mA": 2.8623,
+      "iref_mA": 0.1094,
+      "power_total_mW": 3.5332,
+      "vref_min_V": 0.8612,
+      "vref_peak_droop_mV": 38.797,
+      "vref_ripple_pp_mV": 40.39,
+      "vdd_peak_droop_mV": 10.396,
+      "vref_sup_peak_droop_mV": 31.37,
+      "slices": [
+        {
+          "slice": 0,
+          "eoc_high": true,
+          "bits": "1101010001",
+          "vin_sampled_mV": 395.03,
+          "reconstructed_w_nom_mV": 541.62,
+          "reconstructed_gain_scaled_mV": 403.05,
+          "tracking_err_mV": 8.03
+        },
+        {
+          "slice": 1,
+          "eoc_high": true,
+          "bits": "1110100011",
+          "vin_sampled_mV": 450.26,
+          "reconstructed_w_nom_mV": 602.24,
+          "reconstructed_gain_scaled_mV": 448.16,
+          "tracking_err_mV": -2.09
+        },
+        {
+          "slice": 2,
+          "eoc_high": true,
+          "bits": "1101000101",
+          "vin_sampled_mV": 393.3,
+          "reconstructed_w_nom_mV": 514.68,
+          "reconstructed_gain_scaled_mV": 383.01,
+          "tracking_err_mV": -10.3
+        },
+        {
+          "slice": 3,
+          "eoc_high": true,
+          "bits": "1011000001",
+          "vin_sampled_mV": 237.55,
+          "reconstructed_w_nom_mV": 294.67,
+          "reconstructed_gain_scaled_mV": 219.28,
+          "tracking_err_mV": -18.27
+        }
+      ],
+      "max_abs_tracking_err_mV": 18.27,
+      "all_4_eoc_pass": true,
+      "all_4_slices_warmed_accuracy_pass": true
+    },
+    "idle_4x_plus_support_ena0": {
+      "r_vref_ohm": 400.0,
+      "r_in_ohm": 400.0,
+      "c_in_pF": 3.0,
+      "f_agg_msps": 100.0,
+      "f_slice_msps": 25.0,
+      "mode": "10b",
+      "ena_V": 0.0,
+      "temp_C": 27.0,
+      "mos_corner": "mos_tt",
+      "idd_mA": 0.0005,
+      "iref_mA": 0.0,
+      "power_total_mW": 0.0006,
+      "vref_min_V": 0.9,
+      "vref_peak_droop_mV": 0.005,
+      "vref_ripple_pp_mV": 0.0,
+      "vdd_peak_droop_mV": 0.001,
+      "idle_idd_uA": 0.46708,
+      "idle_iref_uA": 0.01106,
+      "idle_total_uA": 0.47814,
+      "idle_under_1uA_pass": true
+    },
+    "idle_4x_plus_support_ena0_FF125C": {
+      "r_vref_ohm": 400.0,
+      "r_in_ohm": 400.0,
+      "c_in_pF": 3.0,
+      "f_agg_msps": 100.0,
+      "f_slice_msps": 25.0,
+      "mode": "10b",
+      "ena_V": 0.0,
+      "temp_C": 125.0,
+      "mos_corner": "mos_ff",
+      "idd_mA": 0.0405,
+      "iref_mA": 0.0009,
+      "power_total_mW": 0.0494,
+      "vref_min_V": 0.89963,
+      "vref_peak_droop_mV": 0.374,
+      "vref_ripple_pp_mV": 0.0,
+      "vdd_peak_droop_mV": 0.061,
+      "idle_idd_uA": 40.5066,
+      "idle_iref_uA": 0.89295,
+      "idle_total_uA": 41.39955
+    }
+  },
+  "all_pass": true
+}

@@ -1,9 +1,8 @@
 module
 
 public import LeanQbe.T.Examples.Cec.Src.AigStrash
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_strash_step
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_mk_and
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_subst_lit
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
+public import LeanQbe.T.Examples.Cec.Spec.Header
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std

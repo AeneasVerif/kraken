@@ -10,8 +10,8 @@ import LeanQbe.T.Examples.FastInterp.SolverInstances
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Notation
 meta import LeanQbe.T.FastInterp.Entry
@@ -159,15 +159,12 @@ private theorem collatzFi_wp (Γ : Env)
       Γ "collatz_check" [i64, i64] [i64] xs m Q X) :
     ∀ xs m Q X, collatzFiSpec xs m Q X → Func.wp Γ collatzFiFn.body xs m Q X := by
   rintro ⟨_, len1, _, len2, _, _, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp collatzFiFn
-  c0_hstraight
+  dsimp only [Func.wp, collatzFiFn, wp, vals, Arg.val]
   refine ⟨fun rs m' =>
       m' = m ∧ (rs.1 = 1#64 → collatzReachesOne len2.toNat len1.toNat),
     X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · change Γ "collatz_check" [i64, i64] [i64] (len1, len2, ()) m _ X
-    exact hExt (len1, len2, ()) m _ X (fun rc h => ⟨rfl, h⟩)
+  · exact hExt (len1, len2, ()) m _ X (fun rc h => ⟨rfl, h⟩)
   · rintro ⟨rc, ⟨⟩⟩ m' ⟨rfl, h⟩
-    c0_hstraight
     exact hQ rc h
 
 private theorem collatzFiMod_ok : ModuleOk collatzFiEnv collatzFiMod := by
@@ -260,24 +257,17 @@ private theorem mockTag_store_lemma (bs1 bs2 : List UInt8) (nout : Nat)
       (bs1 ++ bs2) ++ ([0, 0, 0, 0, 0, 0, 0, 0] ++ List.replicate k 0) := rfl
   have hp2 : po = 0#64 + BitVec.ofNat 64 (bs1 ++ bs2).length := by
     simp [po, List.length_append]
-  have hm0 : (Eq ((bs1 ++ bs2).At 0#64) ⋆
-      Eq (([0, 0, 0, 0, 0, 0, 0, 0] : List UInt8).At po) ⋆
-      Eq ((List.replicate k 0).At (po + 8#64))) m := by
+  have hm_rot : (Eq (([0, 0, 0, 0, 0, 0, 0, 0] : List UInt8).At po) ⋆
+      (Eq ((bs1 ++ bs2).At 0#64) ⋆ Eq ((List.replicate k 0).At (po + 8#64)))) m := by
     have hsep1 := Mem.At_append_sep (bs1 ++ bs2)
-      ([0, 0, 0, 0, 0, 0, 0, 0] ++ List.replicate k 0) 0#64 (by
-      simp; omega)
+      ([0, 0, 0, 0, 0, 0, 0, 0] ++ List.replicate k 0) 0#64 (by simp; omega)
     have hsep2 := Mem.At_append_sep ([0, 0, 0, 0, 0, 0, 0, 0] : List UInt8)
       (List.replicate k 0) po (by simp; omega)
     have h8 : BitVec.ofNat 64 ([0, 0, 0, 0, 0, 0, 0, 0] : List UInt8).length = 8#64 := rfl
     rw [← hp2, hsep2, h8] at hsep1
     have hr : Eq (((bs1 ++ bs2) ++ ([0, 0, 0, 0, 0, 0, 0, 0] ++ List.replicate k 0)).At 0#64)
-        m := by
-      simp only [m, hsplit]
-    rw [hsep1] at hr
-    exact sep_cast hr (by ac_rfl)
-  have hm_rot : (Eq (([0, 0, 0, 0, 0, 0, 0, 0] : List UInt8).At po) ⋆
-      (Eq ((bs1 ++ bs2).At 0#64) ⋆ Eq ((List.replicate k 0).At (po + 8#64)))) m :=
-    sep_cast hm0 (by ac_rfl)
+        m := by simp only [m, hsplit]
+    rw [hsep1] at hr; fperm hr
   have hok : ∃ i, Mem.loadInt m po 8 = some i :=
     ⟨_, Mem.loadInt_sep [0, 0, 0, 0, 0, 0, 0, 0] po 8 _ m hm_rot rfl (by omega)⟩
   have hst := Mem.storeInt_sep po 8 [0, 0, 0, 0, 0, 0, 0, 0] _ m ⟨hm_rot, rfl⟩ 171
@@ -291,8 +281,7 @@ private theorem mockTag_store_lemma (bs1 bs2 : List UInt8) (nout : Nat)
       Eq ((bs1 ++ bs2).At 0#64)) (Mem.storeInt m po 8 171) := by
     have h171 : ([171, 0, 0, 0, 0, 0, 0, 0] ++ List.replicate k (0 : UInt8)) =
         171 :: List.replicate (k + 8 - 1) 0 := rfl
-    rw [← h171, hcat]
-    exact sep_cast hst (by ac_rfl)
+    rw [← h171, hcat]; fperm hst
   have hload := loadBytes_sep_At (by simp; omega) hm'_cat
   exact ⟨hok, by simpa using hload⟩
 
@@ -304,8 +293,7 @@ private theorem mockTagMod_ok : ModuleOk mockTagEnv mockTagMod := by
   rcases xs with ⟨p1, len1, p2, len2, po, n, ⟨⟩⟩
   rcases hc with ⟨bs1, bs2, nout, rfl, rfl, rfl, hn, hfit, rfl, hQ⟩
   obtain ⟨hok, hload⟩ := mockTag_store_lemma bs1 bs2 nout hn hfit
-  unfold Func.wp mockTagFn
-  t_wp_unfold
+  dsimp only [Func.wp, mockTagFn, wp, Op.wp, OpCode.wp, vals, Arg.val, lift2]
   refine ⟨hok, ?_⟩
   have hadd : BitVec.ofNat 64 bs1.length + BitVec.ofNat 64 bs2.length =
       BitVec.ofNat 64 (bs1.length + bs2.length) := by
@@ -442,8 +430,6 @@ private theorem multiEntryMod_ok : ModuleOk multiEntryEnv multiEntryMod := by
           · exact hg)
       hbase
   · rcases xs with ⟨p1, l1, p2, l2, ⟨⟩⟩
-    unfold Func.wp mockLenDiff4Fn
-    t_wp_unfold
     exact hsp
 
 private theorem multiCollatz_specAt :

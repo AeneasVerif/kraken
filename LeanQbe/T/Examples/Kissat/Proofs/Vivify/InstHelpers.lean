@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
+public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 
@@ -21,7 +21,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

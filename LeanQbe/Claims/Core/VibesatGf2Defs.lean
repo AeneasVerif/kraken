@@ -22,7 +22,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Core.VibesatGf2Defs
 
-open Std.Sat Kraken
+open Std.Internal.Sat Kraken
 open LeanQbe.T LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec LeanQbe.T.Examples.Kissat.Spec.Search

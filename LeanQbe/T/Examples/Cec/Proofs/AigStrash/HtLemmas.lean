@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Cec.Spec.Core
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.Base
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.StrashLemmas
 public import LeanQbe.T.Examples.Bitblast.Src.Aig

@@ -5,10 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Limits
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_swap_averages
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mode_state_init
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
@@ -65,9 +62,8 @@ private theorem extGet64_of_sep {Inv : BitVec 64 → FullHdr → (Mem 64 → Pro
     (hm : (Eq (h0.toBytes.At hp) ⋆ (array (t := i32) h_base.glue_used gu ⋆ (Fr ⋆ R))) m)
     (hgu : h0.glue_used = h_base.glue_used)
     (hk : Q (if idx.toNat < 63 then extGet64Val gu idx.toNat else 0#64, ()) m) :
-    extGet64SpecWith Inv (hp, idx, ()) m Q X := by
-  refine ⟨h0, gu, Fr, R, hInv, hlen, ?_, hk⟩
-  dsimp only [FullHdr.At]; rw [hgu, sep_assoc, sep_assoc]; exact hm
+    extGet64SpecWith Inv (hp, idx, ()) m Q X :=
+  ⟨h0, gu, Fr, R, hInv, hlen, by rw [hgu]; fperm hm, hk⟩
 
 private theorem set64_swap_upd {hp : BitVec 64} {h hcur : FullHdr} {Fr R : Mem 64 → Prop}
     {m' : Mem 64} {gu0 gu1 : List (BitVec 32)} {idx val : BitVec 64}
@@ -82,39 +78,28 @@ private theorem set64_swap_upd {hp : BitVec 64} {h hcur : FullHdr} {Fr R : Mem 6
   exact ⟨guPrefixPres_trans hpre (guPrefixPres_extSet64 (by omega)),
     modeStateInitOk_extSet64_ge38 hok hge⟩
 
-local syntax "swap_set64" ident ident ident ident ident ident ident ident ident : tactic
+local fc_simp_set! swapIdxSimp (failIfUnchanged := false) := [
+  BitVec.toNat_add, BitVec.reduceToNat
+]
 
-macro_rules
-  | `(tactic| swap_set64 $hSet:ident $hc:ident $hgu:ident $Fr:ident $R:ident $hInv:ident
-      $hpre:ident $hok:ident $hm:ident) =>
-    `(tactic|
-      (refine wp_call_of_spec _ _ ?_
-       dsimp only [LeanQbe.T.vals, Arg.val]
-       apply $hSet
-       refine ⟨$hc, _, $Fr, $R, $hInv, ($hok).1, ?_, ?_⟩
-       · dsimp only [FullHdr.At]
-         have h_g := $hgu
-         rw [h_g]
-         exact $hm
-       intro m_n gu_n hm_n
-       clear $hm
-       dsimp only [FullHdr.At] at hm_n
-       have h_upd := set64_swap_upd $hgu $hpre $hok hm_n
-         (by first | decide | ((try simp only [BitVec.toNat_add,
-           show (2 : BitVec 64).toNat = 2 by decide,
-           show (4 : BitVec 64).toNat = 4 by decide,
-           show (6 : BitVec 64).toNat = 6 by decide]); omega))
-         (by first | decide | ((try simp only [BitVec.toNat_add,
-           show (2 : BitVec 64).toNat = 2 by decide,
-           show (4 : BitVec 64).toNat = 4 by decide,
-           show (6 : BitVec 64).toNat = 6 by decide]); omega))
-       have h_g := $hgu
-       rw [h_g] at hm_n
-       clear $hpre $hok
-       have $hpre := h_upd.1
-       have $hok := h_upd.2
-       have $hm := hm_n
-       clear h_upd hm_n))
+local fc_recipe! swap_set64 (hSet hc hgu Fr R hInv hpre hok hm) := "
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [LeanQbe.T.vals, Arg.val]
+  apply $hSet
+  refine ⟨$hc, _, $Fr, $R, $hInv, ($hok).1, by rw [$hgu]; fperm $hm, ?_⟩
+  intro m_n gu_n hm_n
+  clear $hm
+  dsimp only [FullHdr.At] at hm_n
+  have h_upd := set64_swap_upd $hgu $hpre $hok hm_n
+    (by first | decide | (fsimp [swapIdxSimp]; omega))
+    (by first | decide | (fsimp [swapIdxSimp]; omega))
+  rw [$hgu] at hm_n
+  clear $hpre $hok
+  have $hpre := h_upd.1
+  have $hok := h_upd.2
+  have $hm := hm_n
+  clear h_upd hm_n
+"
 
 public theorem kissat_swap_averages_wp_framed
     {Inv : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop} (PHdr : FullHdr → FullHdr → Prop)
@@ -177,7 +162,7 @@ public theorem kissat_swap_averages_wp_framed
                   dsimp only [LeanQbe.T.vals, Arg.val]
                   apply hInit
                   refine ⟨h1, gu, Fr, R, hInv1, hlen, ?_, ?_⟩
-                  · dsimp only [FullHdr.At]; rw [hgu1, sep_assoc, sep_assoc]; assumption
+                  · rw [hgu1]; fperm
                   · intro h_mid gu1 Fr1 m1 hPHdr hInv_mid hgu_mid hpre hok hm_cur
                     rw [hgu1] at hgu_mid
                     dsimp only [FullHdr.At] at hm_cur
@@ -200,13 +185,13 @@ public theorem kissat_swap_averages_wp_framed
                           have _hob_hi : ob.toNat ≤ 48 := by rcases hob with rfl | rfl <;> decide
                           sym =>
                             fsteps_nogrp
-                            ftactic => swap_set64 hSet64 h2 hgu2 Fr1 R hInv2 hpre hok hm_cur
+                            ftactic => frecipe swap_set64 hSet64 h2 hgu2 Fr1 R hInv2 hpre hok hm_cur
                             fsteps_nogrp
-                            ftactic => swap_set64 hSet64 h2 hgu2 Fr1 R hInv2 hpre hok hm_cur
+                            ftactic => frecipe swap_set64 hSet64 h2 hgu2 Fr1 R hInv2 hpre hok hm_cur
                             fsteps_nogrp
-                            ftactic => swap_set64 hSet64 h2 hgu2 Fr1 R hInv2 hpre hok hm_cur
+                            ftactic => frecipe swap_set64 hSet64 h2 hgu2 Fr1 R hInv2 hpre hok hm_cur
                             fsteps_nogrp
-                            ftactic => swap_set64 hSet64 h2 hgu2 Fr1 R hInv2 hpre hok hm_cur
+                            ftactic => frecipe swap_set64 hSet64 h2 hgu2 Fr1 R hInv2 hpre hok hm_cur
                             fsteps_nogrp
                             ftactic => (
                               refine wp_call_of_spec _ _ ?_
@@ -253,8 +238,8 @@ public theorem kissat_swap_averages_wp_framed
                                         sym =>
                                           fsteps_nogrp
                                           ftactic => (
-                                            swap_set64 hSet64 h3 hgu3 Fr1 R hInv3 hpre_k hok_k
-                                              hm_cur3
+                                            frecipe swap_set64 hSet64 h3 hgu3 Fr1 R hInv3 hpre_k
+                                              hok_k hm_cur3
                                             rcases hQw with hF | hQ
                                             · exact hF.elim
                                             exact hQ h_mid fb fe sb se _ Fr1 _ hPHdr hInv_mid
@@ -303,8 +288,8 @@ public theorem kissat_swap_averages_wp_framed
                                                       sym => fsteps_nogrp; ftactic => (
                                                         clear hm_s3
                                                         rename_i hm_s4
-                                                        rw [← sep_assoc, ← sep_assoc] at hm_s4
-                                                        exact ⟨_, _, _, _, _, hpre, hok, hm_s4⟩)))))
+                                                        exact ⟨_, _, _, _, _, hpre, hok,
+                                                          by fperm hm_s4⟩)))))
                                           · ftactic => (
                                               clear hm_cur2 hm_cur
                                               let h3_0 :=
@@ -319,19 +304,21 @@ public theorem kissat_swap_averages_wp_framed
                                                   (hFe hp _ Fr1 emaInitExp
                                                     (hFb hp h2 Fr1 0#64 hInv2)))
                                               rename_i hm_zero
-                                              rw [← sep_assoc, ← sep_assoc] at hm_zero
-                                              swap_set64 hSet64 h3_0 hgu3_0 Fr1 R hInv3_0 hpre hok
-                                                hm_zero
+                                              frecipe swap_set64 hSet64 h3_0 hgu3_0 Fr1 R hInv3_0
+                                                hpre hok hm_zero
                                               sym =>
                                                 fsteps_nogrp
-                                                ftactic => swap_set64 hSet64 h3_0 hgu3_0 Fr1 R
-                                                  hInv3_0 hpre hok hm_zero
+                                                ftactic =>
+                                                  frecipe swap_set64 hSet64 h3_0 hgu3_0 Fr1 R
+                                                    hInv3_0 hpre hok hm_zero
                                                 fsteps_nogrp
-                                                ftactic => swap_set64 hSet64 h3_0 hgu3_0 Fr1 R
-                                                  hInv3_0 hpre hok hm_zero
+                                                ftactic =>
+                                                  frecipe swap_set64 hSet64 h3_0 hgu3_0 Fr1 R
+                                                    hInv3_0 hpre hok hm_zero
                                                 fsteps_nogrp
-                                                ftactic => swap_set64 hSet64 h3_0 hgu3_0 Fr1 R
-                                                  hInv3_0 hpre hok hm_zero
+                                                ftactic =>
+                                                  frecipe swap_set64 hSet64 h3_0 hgu3_0 Fr1 R
+                                                    hInv3_0 hpre hok hm_zero
                                                 fsteps_nogrp
                                                 ftactic => exact ⟨_, _, _, _, _,
                                                   hpre, hok, hm_zero⟩))
@@ -343,32 +330,18 @@ public theorem kissat_swap_averages_wp_framed
                         · intro _ hJoinOb
                           sym =>
                             fsteps_nogrp
-                            · ftactic => (
-                                refine ⟨?_, Or.inl rfl⟩
-                                rw [sep_assoc, sep_assoc]
-                                assumption)
-                            · ftactic => (
-                                refine ⟨?_, Or.inr rfl⟩
-                                rw [sep_assoc, sep_assoc]
-                                assumption)))
+                            · ftactic => exact ⟨by fperm, Or.inl rfl⟩
+                            · ftactic => exact ⟨by fperm, Or.inr rfl⟩))
             · intro _ hJoinNm
               sym =>
                 fsteps_nogrp
-                · ftactic => (
-                    have hne : new_m ≠ 0#64 := by assumption
-                    refine ⟨rfl, ?_⟩; simp [nm_v, hne])
-                · ftactic => (
-                    have heq : new_m = 0#64 := by assumption
-                    refine ⟨rfl, ?_⟩; simp [nm_v, heq]))
+                · ftactic => exact ⟨rfl, by simp [nm_v]; assumption⟩
+                · ftactic => exact ⟨rfl, by simp [nm_v]; assumption⟩)
       · intro _ hJoinOm
         sym =>
           fsteps_nogrp
-          · ftactic => (
-              have hne : old_m ≠ 0#64 := by assumption
-              refine ⟨rfl, ?_⟩; simp [om_v, hne])
-          · ftactic => (
-              have heq : old_m = 0#64 := by assumption
-              refine ⟨rfl, ?_⟩; simp [om_v, heq]))
+          · ftactic => exact ⟨rfl, by simp [om_v]; assumption⟩
+          · ftactic => exact ⟨rfl, by simp [om_v]; assumption⟩)
 
 public theorem kissat_swap_averages_wp (Γ : Env)
     (hInit : Γ.Has "kissat_mode_state_init" modeStateInitSpec)
@@ -380,27 +353,23 @@ public theorem kissat_swap_averages_wp (Γ : Env)
   have hInitW : Γ.Has "kissat_mode_state_init"
       (modeStateInitSpecWith (fun _ _ Fr => Fr = emp) (fun h0 h1 => h1 = h0)) := by
     rintro ⟨hp', ⟨⟩⟩ m' Q' X' ⟨h0, gu0, Fr0, R0, rfl, hg0, hm0, hk0⟩
-    rw [sep_assoc, emp_sep] at hm0
-    exact hInit (hp', ()) m' Q' X' ⟨h0, gu0, R0, hg0, hm0, fun gu' m'' hpre hok hm'' =>
-      hk0 h0 gu' emp m'' rfl rfl rfl hpre hok (by rw [sep_assoc, emp_sep]; exact hm'')⟩
+    exact hInit (hp', ()) m' Q' X' ⟨h0, gu0, R0, hg0, by fperm hm0,
+      fun gu' m'' hpre hok hm'' => hk0 h0 gu' emp m'' rfl rfl rfl hpre hok (by fperm hm'')⟩
   have hGetW : Γ.Has "kissat_ext_get64" (extGet64SpecWith (fun _ _ Fr => Fr = emp)) := by
     rintro ⟨hp', idx, ⟨⟩⟩ m' Q' X' ⟨h0, gu0, Fr0, R0, _, hg0, hm0, hk0⟩
-    rw [sep_assoc] at hm0
-    exact hGet64 (hp', idx, ()) m' Q' X' ⟨h0, gu0, Fr0 ⋆ R0, hg0, hm0, hk0⟩
+    exact hGet64 (hp', idx, ()) m' Q' X' ⟨h0, gu0, Fr0 ⋆ R0, hg0, by fperm hm0, hk0⟩
   have hSetW : Γ.Has "kissat_ext_set64" (extSet64SpecWith (fun _ _ Fr => Fr = emp)) := by
     rintro ⟨hp', idx, val, ⟨⟩⟩ m' Q' X' ⟨h0, gu0, Fr0, R0, _, hg0, hm0, hk0⟩
-    rw [sep_assoc] at hm0
-    exact hSet64 (hp', idx, val, ()) m' Q' X' ⟨h0, gu0, Fr0 ⋆ R0, hg0, hm0, fun m'' hm'' =>
-      hk0 m'' (by rw [sep_assoc]; exact hm'')⟩
+    exact hSet64 (hp', idx, val, ()) m' Q' X' ⟨h0, gu0, Fr0 ⋆ R0, hg0, by fperm hm0,
+      fun m'' hm'' => hk0 m'' (by fperm hm'')⟩
   refine kissat_swap_averages_wp_framed (fun h0 h1 => h1 = h0)
     (fun _ _ _ _ rfl => rfl) (fun _ _ _ _ rfl => rfl) (fun _ _ _ _ rfl => rfl)
     (fun _ _ _ _ rfl => rfl) (fun _ _ _ _ rfl => rfl)
     (fun _ h0 _ Fr v w hFr hPHdr _ =>
       ⟨h0, rfl, hFr, rfl, hPHdr ▸ (fullHdr_set_stable_twice h0 v w).symm⟩)
-    Γ hInitW hGetW hSetW (hp, old_m, new_m, ()) m Q X ⟨h, gu, emp, R, rfl, hlen, ?_, ?_⟩
-  · rw [sep_assoc, emp_sep]; exact hm
-  · rintro h_b fb fe sb se gu' Fr' m' _st' _h' rfl rfl _ hpre hok hm'
-    rw [sep_assoc, emp_sep] at hm'
-    exact hQ fb fe sb se gu' m' hpre hok hm'
+    Γ hInitW hGetW hSetW (hp, old_m, new_m, ()) m Q X
+      ⟨h, gu, emp, R, rfl, hlen, by fperm hm, ?_⟩
+  rintro h_b fb fe sb se gu' Fr' m' _st' _h' rfl rfl _ hpre hok hm'
+  exact hQ fb fe sb se gu' m' hpre hok (by fperm hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Limits

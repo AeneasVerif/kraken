@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.MainLinkSccAuto
 public import LeanQbe.T.MainCertScc
+public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
@@ -24,11 +25,13 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # SysV x86-64 Tarjan SCC Plan & Materialized `TFlatFn`s (`Lk3aTypeCheckerX64Plan`)
 
 Strictly x86-64 isolated plan module (`0` Arm64/`Kraken.AArch64` imports, `<= std3`, `0` `sorry`):
-condenses all `99` C++0 `TypeChecker` functions of `lkTcEngineSccMod` via `Scc.sccOrder` +
-`MainLinkSccAuto.{classifyScc, tightExtMinEntry}` (`45` acyclic singletons + `1` `54`-fn cyclic
-`whnf ↔ recursor ↔ infer ↔ defeq` SCC), lowers all `99` functions in parallel via `MainFlat`, and
-emits the materialized first-order `TFlatFn` + `BudgetModule` + per-function `(lhs, rhs)` goals
-proved in parallel by shards `Lk3aTypeCheckerX64S0..S7` and linked by `Lk3aTypeCheckerX64Test`.
+condenses all `137` C++0/`c0++1` `TypeChecker` functions of `lkTcEngineSccMod` via `Scc.sccOrder` +
+`MainLinkSccAuto.{classifyScc, tightExtMinEntry}` (`81` acyclic singletons + `1` `56`-fn cyclic
+`whnf ↔ recursor ↔ infer ↔ defeq` SCC), lowers all `137` functions in parallel via `MainFlat`
+against `lkTcX64Isa` (`{ x64Isa with postPair? := none }`, keeping `x64Target.{Defined,FnSpec}`
+definitionally identical while eliminating `BlockLayout` kernel reduction overhead), and emits the
+materialized first-order `TFlatFn` + `BudgetModule` + per-function `(lhs, rhs)` goals proved in
+parallel by shards `Lk3aTypeCheckerX64S0..S11` and linked by `Lk3aTypeCheckerX64Test`.
 -/
 
 set_option autoImplicit false
@@ -42,6 +45,34 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 
 public section
 
+/-- Direct SysV x86-64 `Isa` identical to `x64Isa` except `postPair? := none` (zero-cost
+`postPair = id` while keeping `Defined`, `FnSpec`, `mach`, `Directive`, and `Hints` definitionally
+equal to `x64Target`). -/
+@[expose, reducible] def lkTcX64Isa : Isa :=
+  { x64Isa with postPair? := none }
+
+/-- Direct SysV x86-64 `Target` over `lkTcX64Isa` (`Defined` and `FnSpec` are definitionally equal
+to `x64Target`). -/
+@[expose, reducible] def lkTcX64Target : Target :=
+  { x64Target with toIsa := lkTcX64Isa }
+
+/-- `TargetLayout` for `lkTcX64Target`, reusing `x64Layout` directly. -/
+@[expose] def lkTcX64Layout : TargetLayout lkTcX64Target where
+  progSmall := x64Layout.progSmall
+  layoutOf := x64Layout.layoutOf
+  prog_layoutOf := x64Layout.prog_layoutOf
+  labelsNodup := x64Layout.labelsNodup
+  labelsUnique_layoutOf := x64Layout.labelsUnique_layoutOf
+
+/-- `Rega.LabelClean` for `lkTcX64Isa`, transported from `x64LabelClean`. -/
+theorem lkTcX64LabelClean : Rega.LabelClean lkTcX64Isa := by
+  have h := x64LabelClean
+  cases h
+  constructor <;> first
+    | assumption
+    | (intro _ _ _ _ hm; exact Or.inl hm)
+    | (intro _ hu; exact hu)
+
 @[expose] def lkTcX64ExtBounds : List (SigEntry × Nat) :=
   lkTcLowerExtBounds x64LegalTarget 4096
 
@@ -54,7 +85,7 @@ public section
 run_cmd do
   let fns := lkTcEngineSccMod.fns
   let sccs := sccOrder fns
-  let raBytes := x64Target.frame.raBytes
+  let raBytes := lkTcX64Target.frame.raBytes
   let maxB : Nat := 131072
   let sccB : Nat := 65536
   let flatSccs : List (Bool × List (TFlatFn × SigEntry × List SigEntry)) :=
@@ -75,13 +106,13 @@ run_cmd do
       Except.error s!"{tf.name}: unsupported op"
     else
       let mf := midStageFlatTables x64LegalTarget ef
-      let h := Spill.hints x64Isa mf.toFn []
+      let h := Spill.hints lkTcX64Isa mf.toFn []
       let ext := TFlat.ext mf.body
       let ftbls := TFlat.tables mf.body
-      match Rega.lowerFlatFnTables x64Isa h ext mf ftbls with
-      | .ok _ => .ok (tf.name, h, Rega.effFrame x64Isa h ext ftbls)
+      match Rega.lowerFlatFnTables lkTcX64Isa h ext mf ftbls with
+      | .ok _ => .ok (tf.name, h, Rega.effFrame lkTcX64Isa h ext ftbls)
       | .error e => .error s!"{tf.name}: {e}"
-  let mut lowerMap : Std.HashMap String (x64Isa.Hints × Nat) := {}
+  let mut lowerMap : Std.HashMap String (lkTcX64Isa.Hints × Nat) := {}
   for t in lowerTasks do
     match t.get with
     | .error e => throwError "{e}"
@@ -89,7 +120,7 @@ run_cmd do
   let mut acc : List (SigEntry × Nat) := lkTcLowerExtBounds x64LegalTarget 4096
   let mut chunkPlans :
       Array (Bool × List (SigEntry × Nat) × List SigEntry ×
-        Array (TFlatFn × Nat × Nat × x64Isa.Hints × List x64Isa.Directive × Nat)) := #[]
+        Array (TFlatFn × Nat × Nat × lkTcX64Isa.Hints × List lkTcX64Isa.Directive × Nat)) := #[]
   let mut allItemsRev : List (TFlatFn × Nat × Nat) := []
   for (isAcyc, entries) in flatSccs do
     let ext0 := acc
@@ -102,7 +133,8 @@ run_cmd do
         | some v => pure v
         | none => throwError "tightExtMinEntry (x64) failed for {tf.name}"
       let (codeExact, acycB) ← if isAcyc then
-        match compileModuleFlatTablesAux x64Isa x64LegalTarget raBytes ext0 [] 0 [] [tf] [h] with
+        match compileModuleFlatTablesAux lkTcX64Isa x64LegalTarget raBytes ext0 [] 0 [] [tf] [h]
+        with
         | .ok (cEx, [(_, b)]) =>
           if b > maxB then
             throwError "{tf.name}: acyclic bound {b} > {maxB}"
@@ -111,7 +143,7 @@ run_cmd do
         | .error e => throwError "{tf.name}: compileModuleFlatTablesAux failed: {e}"
       else
         let fbf : FlatBudgetFn := ⟨tf, maxF, minE⟩
-        match compileModuleBudgetRecTablesAuxFlat x64Isa x64LegalTarget raBytes recSigs ext0
+        match compileModuleBudgetRecTablesAuxFlat lkTcX64Isa x64LegalTarget raBytes recSigs ext0
             [] 0 [] [fbf] [h] with
         | .ok cEx => pure (cEx, minE)
         | .error e => throwError "{tf.name}: compileModuleBudgetRecTablesAuxFlat failed: {e}"
@@ -124,10 +156,10 @@ run_cmd do
         acc := (s, sccB) :: acc
     chunkPlans := chunkPlans.push (isAcyc, ext0, recSigs, cEntriesRev.reverse.toArray)
   let items := allItemsRev.reverse
-  if items.length != 99 then
-    throwError "expected 99 budget fns, got {items.length}"
+  if items.length != 137 then
+    throwError "expected 137 budget fns, got {items.length}"
   let bmNames := items.map (·.1.name)
-  if bmNames.eraseDups.length != 99 then
+  if bmNames.eraseDups.length != 137 then
     throwError "duplicate fn names in Tarjan SCC plan (x64)"
   if !(fns.all fun f => bmNames.contains f.name) then
     throwError "missing fn in Tarjan SCC plan (x64)"
@@ -140,7 +172,7 @@ run_cmd do
   let listFnTy := tys.listFnTy
   let listBfnTy := Lean.mkApp (Lean.mkConst ``List [.one]) bfnTy
   let bmodTy := Lean.mkConst ``LeanQbe.T.BudgetModule
-  let isaE := Lean.mkConst ``x64Isa
+  let isaE := Lean.mkConst ``lkTcX64Isa
   let exitsE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) tys.symTy
   let hintsElemTy := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Isa.Hints) isaE
   let listHintsTy := Lean.mkApp (Lean.mkConst ``List [.zero]) hintsElemTy

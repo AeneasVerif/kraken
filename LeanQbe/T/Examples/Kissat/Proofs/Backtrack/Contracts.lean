@@ -4,15 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.ArrContract
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_update_target_and_best_phases
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_without_updating_phases
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_after_conflict
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas

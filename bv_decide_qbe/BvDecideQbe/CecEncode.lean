@@ -26,7 +26,7 @@ public section
 namespace BvDecideQbe
 
 open Std.Tactic.BVDecide
-open Std.Sat
+open Std.Internal.Sat
 
 def cec2Magic : UInt32 := 0x32434543
 def cec2Version : UInt32 := 2

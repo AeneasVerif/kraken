@@ -4,9 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_simplify
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_search
-public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
+public import LeanQbe.T.Examples.Kissat.Spec.Search
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
@@ -26,7 +25,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

@@ -5,23 +5,21 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.PlainMode
-public import LeanQbe.T.Examples.Kissat.Spec.PlainMode.kissat_solve_bytes_cfg
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_extend_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compacting
-public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_eagerly_subsume_last_learned
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_binary_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_large_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_set_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_set_configuration
-public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_flag
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_simplify
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_preprocess
+public import LeanQbe.T.Examples.Kissat.Spec.PlainMode
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
+public import LeanQbe.T.Examples.Kissat.Spec.Compact
+public import LeanQbe.T.Examples.Kissat.Spec.Learn
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
+public import LeanQbe.T.Examples.Kissat.Spec.Config
+public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
+import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
+import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
@@ -45,7 +43,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.PlainMode
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

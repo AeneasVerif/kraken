@@ -204,8 +204,8 @@ private theorem bwenVsolvStateMem_split_elitist (stPtr : BitVec 64) (st : BwenVs
        cell64 (stPtr + 120#64) st.pR ⋆ cell64 (stPtr + 128#64) st.pWork2n ⋆
        cell64 (stPtr + 136#64) st.pBetaPrev ⋆ cell64 (stPtr + 144#64) st.pBetaTmp ⋆
        cell64 (stPtr + 152#64) st.pRTmp ⋆ cell64 (stPtr + 160#64) st.iters) := by
-    simp only [array64, sep_emp, BitVec.add_assoc]; ac_rfl
-  rw [h12]; ac_rfl
+    simp only [array64, sep_emp, BitVec.add_assoc]; fperm
+  rw [h12]; fperm
 
 private def ElitistMem (probPtr stPtr : BitVec 64) (ps : BwenProbStruct) (pb : ProbBufs)
     (st : BwenVsolvStateStruct) (sb : VsolvBufs) (betaWs rWs : List (BitVec 64))
@@ -242,7 +242,7 @@ private theorem elitist_view_hdr {probPtr stPtr : BitVec 64} {ps : BwenProbStruc
               array64 ps.pGroupW pb.gWws) ⋆
         VsolvStateMem stPtr st { sb with betaWs := betaWs, rWs := rWs } ⋆ R)) m := by
   unfold ElitistMem ProbMem BwenProbMem BwenProbStruct.toWords at hm
-  unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame; exact sep_cast hm (by fperm)
 
 private theorem elitist_view_grp_pos {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs : List (BitVec 64)}
@@ -259,7 +259,7 @@ private theorem elitist_view_grp_pos {probPtr stPtr : BitVec 64} {ps : BwenProbS
         VsolvStateMem stPtr st { sb with betaWs := betaWs, rWs := rWs } ⋆ R)) m := by
   unfold ElitistMem ProbMem BwenProbMem BwenProbStruct.toWords at hm
   simp only [hne, ↓reduceIte] at hm
-  unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame; exact sep_cast hm (by fperm)
 
 private theorem elitist_view_beta {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs : List (BitVec 64)}
@@ -276,7 +276,7 @@ private theorem elitist_view_beta {probPtr stPtr : BitVec 64} {ps : BwenProbStru
         array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R)) m := by
   unfold ElitistMem VsolvStateMem at hm
   rw [bwenVsolvStateMem_split_elitist] at hm
-  unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame; exact sep_cast hm (by fperm)
 
 private theorem elitist_view_loop2 {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs : List (BitVec 64)}
@@ -292,7 +292,7 @@ private theorem elitist_view_loop2 {probPtr stPtr : BitVec 64} {ps : BwenProbStr
       OpaqueFrame (ElitistUntouched stPtr ps pb st sb rWs R)) m := by
   unfold ElitistMem ProbMem BwenProbMem BwenProbStruct.toWords VsolvStateMem at hm
   rw [bwenVsolvStateMem_split_elitist] at hm
-  unfold OpaqueFrame ElitistUntouched; exact sep_cast hm (by ac_rfl)
+  unfold OpaqueFrame ElitistUntouched; exact sep_cast hm (by fperm)
 
 private theorem elitist_of_loop2 {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs' rWs : List (BitVec 64)}
@@ -308,7 +308,7 @@ private theorem elitist_of_loop2 {probPtr stPtr : BitVec 64} {ps : BwenProbStruc
     ElitistMem probPtr stPtr ps pb st sb betaWs' rWs R m := by
   unfold OpaqueFrame ElitistUntouched at hm
   unfold ElitistMem ProbMem BwenProbMem BwenProbStruct.toWords VsolvStateMem
-  rw [bwenVsolvStateMem_split_elitist]; exact sep_cast hm (by ac_rfl)
+  rw [bwenVsolvStateMem_split_elitist]; exact sep_cast hm (by fperm)
 
 private theorem probMem_col_slice {probPtr j : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {P : UnifiedProb} {R : Mem 64 → Prop} {m : Mem 64}
@@ -326,7 +326,7 @@ private theorem probMem_col_slice {probPtr j : BitVec 64} {ps : BwenProbStruct}
     (if ps.nGroups = 0#64 then emp
      else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
           array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by ac_rfl)⟩
+          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by fperm)⟩
 
 private theorem dot_elitist_rate_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
@@ -357,7 +357,7 @@ private theorem dot_elitist_rate_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     ElitistMem probPtr stPtr ps pb st sb betaWs rWs R, hm, ?_, ?_, ?_, ?_, fun r hAcc _ => ?_⟩
   · intro mR hmR
     refine ⟨probMem_col_slice (R := VsolvStateMem stPtr st { sb with betaWs, rWs } ⋆ R)
-        (by unfold ElitistMem at hmR; exact sep_cast hmR (by ac_rfl)) hVal hj, ?_⟩
+        (by unfold ElitistMem at hmR; exact sep_cast hmR (by fperm)) hVal hj, ?_⟩
     unfold ElitistMem VsolvStateMem at hmR
     exact ⟨ProbMem probPtr ps pb ⋆ BwenVsolvStateMem stPtr st ⋆
       array64 st.pBeta betaWs ⋆ array64 st.pTheta sb.thetaWs ⋆
@@ -365,7 +365,7 @@ private theorem dot_elitist_rate_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆
       array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
       array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R,
-      sep_cast hmR (by ac_rfl)⟩
+      sep_cast hmR (by fperm)⟩
   · simp [List.length_take, List.length_drop, hPn]; omega
   · omega
   · unfold bwenMaxDim at hnM; omega
@@ -446,7 +446,7 @@ private theorem axpy_elitist_rate_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       array64 (ps.pX + j * ps.n * 8#64) ((pb.xWs.drop (j.toNat * P.n)).take P.n) ⋆ Rrest) m := by
     rw [col_addr_eq hVal hj]; unfold ElitistMem ProbMem VsolvStateMem at hm
     rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n hfit] at hm
-    dsimp only [Rrest]; exact sep_cast hm (by ac_rfl)
+    dsimp only [Rrest]; exact sep_cast hm (by fperm)
   refine head_wp_call hargs ?_
   refine hAxpy _ m _ X ⟨rWs, (pb.xWs.drop (j.toNat * P.n)).take P.n, Rrest, hmAx,
     by omega, by simp [List.length_take, List.length_drop, hPn]; omega,
@@ -454,7 +454,7 @@ private theorem axpy_elitist_rate_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   have hmRe : ElitistMem probPtr stPtr ps pb st sb betaWs rWs' R m' := by
     rw [col_addr_eq hVal hj] at hm'; unfold ElitistMem ProbMem VsolvStateMem
     rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n hfit]
-    dsimp only [Rrest] at hm'; exact sep_cast hm' (by ac_rfl)
+    dsimp only [Rrest] at hm'; exact sep_cast hm' (by fperm)
   refine hk rWs' m' (by omega) hmRe fun i hscF hrF => ?_
   have h1 := hFma ⟨i.val, hPn.symm ▸ i.isLt⟩ hscF
     (by rw [colSlice_getD hfit i]; exact (hX i ⟨j.toNat, hj⟩).1) hrF
@@ -1133,7 +1133,6 @@ private theorem elitist_prox_entry_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
               have hgt := (fcmpLeaf_gt_zero_iff hGood.2.1).mpr hGood.2.2.1
               rw [hgt] at haGtFalse; cases haGtFalse
 
-set_option maxHeartbeats 400000 in
 private theorem elitist_loop2_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {probPtr stPtr g0 g1 effGw sG : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} (gF : Fin P.effNg)
@@ -1333,7 +1332,7 @@ private theorem elitist_loop2_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                                       have hpkEq : pk = betaWsL.set jF.val newB := hpk
                                       have hm1E :
                                           ElitistMem probPtr stPtr ps pb st sb pk rWsL R _ :=
-                                        elitist_of_loop2 (sep_cast hm1 (by ac_rfl))
+                                        elitist_of_loop2 (sep_cast hm1 (by fperm))
                                       refine axpy_elitist_rate_wp hAxpy rfl hm1E hVal hjp hrLL
                                         fun rWs' m2 hrL' hm2 hFma => ?_
                                       sym =>

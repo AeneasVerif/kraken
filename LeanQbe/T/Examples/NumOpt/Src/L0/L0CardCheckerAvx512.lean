@@ -14,10 +14,11 @@ meta import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 
 Elaborates the dual-compiled C0++/C++17 verified Stage-2 EVEX-512 (`v8f64`, 32 doubles/iter)
 batched `B_tile = 16` `FIXED0`-skipping `L0C1` proof-tree checker (`bwen_l0_card_checker_avx512.h`,
-`21` functions on top of `iv64.h`, `39` functions total) directly from disk into kernel
-`LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module `bwenL0CardCheckerAvx512Mod`
-(`<= std3`, zero `*Lemmas*` imports).
-Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_checker_avx512.h@1701ee6b1f74`.
+`26` functions on top of `iv64.h`, `44` functions total, including `EL0PS-1/2/4`
+`FIX1`/`MP_COMP`/`MP_DOM0`, `OP_RESCREEN_MU`, and 1-pass `OP_MULTICUT_{PRUNE,SCREEN}`) directly
+from disk into kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module
+`bwenL0CardCheckerAvx512Mod` (`<= std3`, zero `*Lemmas*` imports).
+Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_checker_avx512.h@a3d7d050261f`.
 -/
 
 set_option autoImplicit false

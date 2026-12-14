@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Minimize
-public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_and_minimize_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_sort_deduced_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinShrinkRevLoops
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
@@ -25,7 +24,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
-open Std Std.Sat
+open Std Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

@@ -38,7 +38,7 @@ namespace BvDecideQbe
 open Lean
 open Lean.Meta
 open Lean.Meta.Tactic.BVDecide
-open Std.Sat
+open Std.Internal.Sat
 open Std.Tactic.BVDecide
 
 private def bvProgUnsatOfPackedName : Name :=

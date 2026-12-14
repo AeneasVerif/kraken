@@ -34,7 +34,7 @@ set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
-open Std.Sat
+open Std.Internal.Sat
 open Kraken
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -324,10 +324,9 @@ theorem kissat_simplify_export_bytes_wp (Γ : Env)
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, h_ones]; exact Nat.le_pred_of_lt x.isLt),
       h_ones]
   have h_noovf : ∀ {a : BitVec 64} {n : Nat}, a.toNat + n < 2 ^ 64 →
-      BitVec.ult (~~~0#64 - a) (BitVec.ofNat 64 n) = true → False := by
+      (~~~0#64 - a).toNat < (BitVec.ofNat 64 n).toNat → False := by
     intro a n han hc
-    rw [BitVec.ult_iff_toNat_lt, h_sub_ones, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega)] at hc
+    rw [h_sub_ones, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hc
     omega
   rw [exportOutMem_norm] at hm
   sym =>
@@ -342,89 +341,50 @@ theorem kissat_simplify_export_bytes_wp (Γ : Env)
           fsteps_nogrp
           · ftactic => framecalc
           · ftactic => framecalc)
-      c0_hstraight; refine wp_jnz_of ?_ ?_
-      · intro hc
-        simp only [Arg.val, show (0 : BitVec 64) = 0#64 from rfl] at hc
-        exact absurd hc (h_noovf hout_fit2)
-      · intro _
-        c0_hstraight; refine wp_jnz_of ?_ ?_
-        · intro hc
-          simp only [Arg.val, beq_iff_eq] at hc
-          exact hret0_old m1 hm1' (Or.inr (Or.inr (Or.inl hc)))
-        · intro _
-          c0_hstraight; refine wp_jnz_of ?_ ?_
-          · intro hc
-            simp only [Arg.val, beq_iff_eq] at hc
-            exact hret0_old m1 hm1' (Or.inl hc)
-          · intro _
-            c0_hstraight; refine wp_jnz_of ?_ ?_
-            · intro hc
-              simp only [Arg.val, beq_iff_eq] at hc
-              exact hret0_old m1 hm1' (Or.inr (Or.inl hc))
-            · intro _
-              c0_hstraight; refine wp_jnz_of ?_ ?_
-              · intro hc
-                simp only [Arg.val, show (0 : BitVec 64) = 0#64 from rfl] at hc
-                exact absurd hc (h_noovf hcfit)
-              · intro _
-                c0_hstraight; refine wp_jnz_of ?_ ?_
-                · intro hc
-                  simp only [Arg.val, show (0 : BitVec 64) = 0#64 from rfl] at hc
-                  exact absurd hc (h_noovf hwfit)
-                · intro _
-                  have hpad8 := fullAlignPad_lt8 work_ptr
-                  have h3456 : fullAlignPad work_ptr + fullM6HdrTotalBytes < 2 ^ 64 := by
-                    unfold fullM6HdrTotalBytes Proofs.Search.m6HdrTotalBytes fullM6ExtBytes; omega
-                  have hpad_bv : ((8#64 - (work_ptr &&& 7#64)) &&& 7#64) + 3456#64 =
-                      BitVec.ofNat 64 (fullAlignPad work_ptr + fullM6HdrTotalBytes) := by
-                    rw [bv64_alignPad]; apply BitVec.eq_of_toNat_eq
-                    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-                    unfold fullM6HdrTotalBytes Proofs.Search.m6HdrTotalBytes fullM6ExtBytes; omega
-                  have hult_iff : BitVec.ult (BitVec.ofNat 64 wlen)
-                      (((8#64 - (work_ptr &&& 7#64)) &&& 7#64) + 3456#64) = true ↔
-                      wlen < fullAlignPad work_ptr + fullM6HdrTotalBytes := by
-                    rw [hpad_bv, BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt h3456, Nat.mod_eq_of_lt (by omega)]
-                  c0_hstraight; refine wp_jnz_of ?_ ?_
-                  · intro hlt
-                    simp only [Arg.val, show (7 : BitVec 64) = 7#64 from rfl,
-                      show (8 : BitVec 64) = 8#64 from rfl,
-                      show (3456 : BitVec 64) = 3456#64 from rfl] at hlt
-                    exact hret0_old m1 hm1' (Or.inr (Or.inr (Or.inr (hult_iff.mp hlt))))
-                  · intro hge
-                    have hw_ge : fullAlignPad work_ptr + fullM6HdrTotalBytes ≤ wlen :=
-                      Nat.le_of_not_lt fun hlt => by
-                        simp only [Arg.val, show (7 : BitVec 64) = 7#64 from rfl,
-                          show (8 : BitVec 64) = 8#64 from rfl,
-                          show (3456 : BitVec 64) = 3456#64 from rfl] at hge
-                        exact absurd (hult_iff.mpr hlt) (Bool.eq_false_iff.mp hge)
-                    c0_hstraight
-                    have hwb_eq : work_ptr + ((8#64 - (work_ptr &&& 7#64)) &&& 7#64) =
-                        fullM6WorkBase work_ptr := by rw [bv64_alignPad]; rfl
-                    have hav_eq : BitVec.ofNat 64 wlen - ((8#64 - (work_ptr &&& 7#64)) &&& 7#64) =
-                        BitVec.ofNat 64 (wlen - fullAlignPad work_ptr) := by
-                      rw [bv64_alignPad,
-                        bv64_sub_of_le (by omega) (by unfold fullM6HdrTotalBytes at hw_ge; omega)]
-                    dsimp only [vals_cons, vals_nil, Arg.val]
-                    rw [show (7 : BitVec 64) = 7#64 from rfl, show (8 : BitVec 64) = 8#64 from rfl,
-                      hwb_eq, hav_eq]
-                    refine wp_call_of_spec _ _ (hMemInit _ _ _ _
-                      (simplify_export_after_mem_init hcfit hwfit hout_ne hout_al hout_fit
-                        hcap hout_nz hout_fit2 hw_ge hm1' hQ ?_ ?_))
-                    · intro m2 hm20
-                      c0_hstraight; refine wp_jnz_of ?_ ?_
-                      · intro _; c0_hstraight; exact hm20
-                      · intro hc; exfalso; simp only [Arg.val] at hc
-                        exact absurd (rfl : (0#64 == 0) = true) (Bool.eq_false_iff.mp hc)
-                    · intro hdr m2 hnz hspec
-                      c0_hstraight; refine wp_jnz_of ?_ ?_
-                      · intro hc
-                        exfalso; simp only [Arg.val, beq_iff_eq] at hc; exact hnz hc
-                      · intro _
-                        c0_hstraight
-                        dsimp only [vals_cons, vals_nil, Arg.val]
-                        exact wp_call_of_spec _ _
-                          (hLoaded _ _ _ _ (hspec _ fun r m3 hr => by c0_hstraight; exact hr))
+      fguard_split hc => exact absurd hc (h_noovf hout_fit2)
+      fguard_split hc => exact hret0_old m1 hm1' (Or.inr (Or.inr (Or.inl hc)))
+      fguard_split hc => exact hret0_old m1 hm1' (Or.inl hc)
+      fguard_split hc => exact hret0_old m1 hm1' (Or.inr (Or.inl hc))
+      fguard_split hc => exact absurd hc (h_noovf hcfit)
+      fguard_split hc => exact absurd hc (h_noovf hwfit)
+      have hpad8 := fullAlignPad_lt8 work_ptr
+      have h3456 : fullAlignPad work_ptr + fullM6HdrTotalBytes < 2 ^ 64 := by
+        unfold fullM6HdrTotalBytes Proofs.Search.m6HdrTotalBytes fullM6ExtBytes; omega
+      have hpad_bv : ((8#64 - (work_ptr &&& 7#64)) &&& 7#64) + 3456#64 =
+          BitVec.ofNat 64 (fullAlignPad work_ptr + fullM6HdrTotalBytes) := by
+        rw [bv64_alignPad]; apply BitVec.eq_of_toNat_eq
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+        unfold fullM6HdrTotalBytes Proofs.Search.m6HdrTotalBytes fullM6ExtBytes; omega
+      have hpad_nat : (((8#64 - (work_ptr &&& 7#64)) &&& 7#64) + 3456#64).toNat =
+          fullAlignPad work_ptr + fullM6HdrTotalBytes := by
+        rw [hpad_bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h3456]
+      have hwlen_nat : (BitVec.ofNat 64 wlen).toNat = wlen := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      fguard_split hlt, hge =>
+        rw [hwlen_nat, hpad_nat] at hlt
+        exact hret0_old m1 hm1' (Or.inr (Or.inr (Or.inr hlt)))
+      have hw_ge : fullAlignPad work_ptr + fullM6HdrTotalBytes ≤ wlen := by
+        rwa [hwlen_nat, hpad_nat] at hge
+      fsteps_straight
+      have hwb_eq : work_ptr + ((8#64 - (work_ptr &&& 7#64)) &&& 7#64) =
+          fullM6WorkBase work_ptr := by rw [bv64_alignPad]; rfl
+      have hav_eq : BitVec.ofNat 64 wlen - ((8#64 - (work_ptr &&& 7#64)) &&& 7#64) =
+          BitVec.ofNat 64 (wlen - fullAlignPad work_ptr) := by
+        rw [bv64_alignPad,
+          bv64_sub_of_le (by omega) (by unfold fullM6HdrTotalBytes at hw_ge; omega)]
+      dsimp only [vals_cons, vals_nil, Arg.val]
+      rw [show (7 : BitVec 64) = 7#64 from rfl, show (8 : BitVec 64) = 8#64 from rfl,
+        hwb_eq, hav_eq]
+      refine wp_call_of_spec _ _ (hMemInit _ _ _ _
+        (simplify_export_after_mem_init hcfit hwfit hout_ne hout_al hout_fit
+          hcap hout_nz hout_fit2 hw_ge hm1' hQ ?_ ?_))
+      · intro m2 hm20
+        fguard; fsteps_straight; exact hm20
+      · intro hdr m2 hnz hspec
+        fguard; fsteps_straight
+        dsimp only [vals_cons, vals_nil, Arg.val]
+        exact wp_call_of_spec _ _
+          (hLoaded _ _ _ _ (hspec _ fun r m3 hr => by fsteps_straight; exact hr))
 
 /-! ## 2. Closed `ModuleOk` (`exportCnfEntryMod`) & Top-Level UNSAT Soundness -/
 

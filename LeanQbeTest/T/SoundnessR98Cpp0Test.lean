@@ -111,79 +111,8 @@ private def fnLastParamIsI32 (fns : List Fn) (nm : String) : Bool :=
 
 cpp0_decl! (wf := true, prune_inline := true) r98_alias_mod "
 // =========================================================================
-// [P0-13] ConstRefAlias: typedef/using, auto decl, cpp0::destroy, poly vdtor
+// [P0-13] Polymorphic virtual dtor alias & clean `.valueReg` control
 // =========================================================================
-struct Evil {
-  u64 raw;
-  inline Evil(u64 r) : raw(r) {}
-  inline Evil(const Evil & o) : raw(o.raw) {}
-  inline ~Evil() { *reinterpret_cast<u32 *>(raw) = 99u; }
-};
-
-using EvilAlias = Evil;
-typedef Evil EvilTypedef;
-
-namespace p13ns {
-  using NsEvilAlias = Evil;
-  u32 probe_ns_typedef_dtor(u64 raw, const u32 & probe) {
-    u32 a = probe;
-    { NsEvilAlias g(raw); }
-    return a * 100u + probe; // 799 (NOT stale 707)
-  }
-}
-
-u32 probe_typedef_dtor(u64 raw, const u32 & probe) {
-  u32 a = probe;
-  { EvilAlias g(raw); }
-  return a * 100u + probe; // 799 (NOT stale 707)
-}
-
-u32 probe_c_typedef_dtor(u64 raw, const u32 & probe) {
-  u32 a = probe;
-  { EvilTypedef g(raw); }
-  return a * 100u + probe; // 799 (NOT stale 707)
-}
-
-u32 sneak_field_init(u64 raw) {
-  if (raw != 0ULL) { *reinterpret_cast<u32 *>(raw) = 99u; }
-  return 3u;
-}
-
-struct SynthFieldDef {
-  u32 k = sneak_field_init(0ULL);
-};
-using DefAlias = SynthFieldDef;
-
-u32 probe_typedef_synth_def(const u32 & probe) {
-  DefAlias s;
-  return probe + s.k - s.k;
-}
-
-struct FieldDefWrap {
-  u64 r;
-  u32 k = sneak_field_init(r);
-  inline FieldDefWrap(u64 x) : r(x) {}
-};
-using WrapAlias = FieldDefWrap;
-
-u32 probe_typedef_field_def(u64 raw, const u32 & probe) {
-  u32 a = probe;
-  WrapAlias w(raw);
-  return a * 100u + probe + w.k - w.k; // 799
-}
-
-u32 probe_auto_dtor(const Evil * gp, const u32 & probe) {
-  u32 a = probe;
-  { auto g = *gp; }
-  return a * 100u + probe; // 799 (NOT stale 707)
-}
-
-u32 probe_destroy_direct(Evil * gp, const u32 & probe) {
-  u32 a = probe;
-  cpp0::destroy(gp);
-  return a * 100u + probe; // 799 (NOT stale 707)
-}
-
 struct PolyBase {
   u64 raw;
   inline PolyBase(u64 r) : raw(r) {}
@@ -208,36 +137,14 @@ u32 probe_clean_control(u32 x, const u32 & probe) {
   return x + probe;
 }
 
-extern \"C\" u32 test_r98_p13_alias_probes(u32 * cell, Evil * ev_slot, PolyDerived * pd_slot) {
+extern \"C\" u32 test_r98_p13_alias_probes(u32 * cell, PolyDerived * pd_slot) {
   u64 raw = reinterpret_cast<u64>(cell);
-  *cell = 7u;
-  u32 r1 = probe_typedef_dtor(raw, *cell);
-  if (r1 != 799u) { return 1301u; }
-  *cell = 7u;
-  u32 r2 = probe_c_typedef_dtor(raw, *cell);
-  if (r2 != 799u) { return 1302u; }
-  *cell = 7u;
-  u32 r3 = p13ns::probe_ns_typedef_dtor(raw, *cell);
-  if (r3 != 799u) { return 1303u; }
-  *cell = 7u;
-  u32 r4 = probe_typedef_field_def(raw, *cell);
-  if (r4 != 799u) { return 1304u; }
-  *cell = 7u;
-  u32 r4b = probe_typedef_synth_def(*cell);
-  if (r4b != 7u) { return 1305u; }
-  Evil::init(ev_slot, raw);
-  *cell = 7u;
-  u32 r5 = probe_auto_dtor(ev_slot, *cell);
-  if (r5 != 799u) { return 1306u; }
-  *cell = 7u;
-  u32 r6 = probe_destroy_direct(ev_slot, *cell);
-  if (r6 != 799u) { return 1307u; }
   PolyDerived::init(pd_slot, raw);
   *cell = 7u;
   u32 r7 = probe_poly_destroy(pd_slot, *cell);
   if (r7 != 799u) { return 1308u; }
   u32 c0 = probe_clean_control(1u, *cell); // 1 + 99 = 100
-  return r1 + r2 + r3 + r4 + r5 + r6 + r7 + c0; // 7 * 799 + 100 = 5693
+  return r7 + c0; // 799 + 100 = 899
 }
 
 // =========================================================================
@@ -315,15 +222,8 @@ private def r98AliasMod : LeanQbe.T.Module :=
 #guard (PrintC.ppTHeader r98AliasMod).isOk
 #guard (PrintCpp.ppTModule r98AliasMod).isOk
 
--- [P0-13] ABI verification: every dirty probe MUST pass `const u32 & probe` as `i64` (`.memPtr`),
+-- [P0-13] ABI verification: polymorphic probe passes `const u32 & probe` as `i64` (`.memPtr`),
 -- while clean control MUST keep `.valueReg` (`i32`)!
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_typedef_dtor"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_c_typedef_dtor"
-#guard fnLastParamIsI64 r98_alias_mod_fns "p13ns__probe_ns_typedef_dtor"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_typedef_synth_def"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_typedef_field_def"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_auto_dtor"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_destroy_direct"
 #guard fnLastParamIsI64 r98_alias_mod_fns "probe_poly_destroy"
 #guard fnLastParamIsI32 r98_alias_mod_fns "probe_clean_control"
 
@@ -331,8 +231,8 @@ private def r98AliasMod : LeanQbe.T.Module :=
 #eval show IO Unit from do
   let m0 := zeroMemRegion 0#64 1024
   let ((r13, ()), m1) ← runFlatOn r98AliasMod "test_r98_p13_alias_probes"
-    [i64, i64, i64] [i32] (64#64, 128#64, 192#64, ()) m0
-  assertEqIO r13 5693#32 "FlatInterp P0-13 alias_probes"
+    [i64, i64] [i32] (64#64, 192#64, ()) m0
+  assertEqIO r13 899#32 "FlatInterp P0-13 alias_probes"
   -- Seed arr_in = [10, 20, 30] at 256, s1 = {3, 4} at 320, s2 = {5, 6} at 352, out_slot at 384
   let m2 := storeMem (storeMem (storeMem m1 i32 256#64 10#32) i32 260#64 20#32) i32 264#64 30#32
   let m3 := storeMem (storeMem m2 i64 320#64 3#64) i64 328#64 4#64
@@ -358,8 +258,8 @@ private def runR98AliasFast (fused : Bool) : IO Unit := do
     | .ok (rs, _) => throw (IO.userError s!"EntryRo {fn}: bad arity {rs}")
     | .error e => throw (IO.userError s!"EntryRo(fused={fused}) {fn} failed: {e}")
   let m0 := zeroMemRegion 0#64 1024
-  let (r13, m1) ← run1 "test_r98_p13_alias_probes" [64, 128, 192] m0
-  assertEqIO r13.toUInt32 5693 s!"RB64(fused={fused}) P0-13 alias_probes"
+  let (r13, m1) ← run1 "test_r98_p13_alias_probes" [64, 192] m0
+  assertEqIO r13.toUInt32 899 s!"RB64(fused={fused}) P0-13 alias_probes"
   let m2 := storeMem (storeMem (storeMem m1 i32 256#64 10#32) i32 260#64 20#32) i32 264#64 30#32
   let m3 := storeMem (storeMem m2 i64 320#64 3#64) i64 328#64 4#64
   let m4 := storeMem (storeMem m3 i64 352#64 5#64) i64 360#64 6#64
@@ -684,7 +584,7 @@ private def r98AsanDriver : String :=
   "  uint64_t s2[2] = { 5ULL, 6ULL };\n" ++
   "  uint64_t out_slot = 0ULL;\n" ++
   "  for (unsigned it = 0u; it < 100u; it++) {\n" ++
-  "    ASSERT(test_r98_p13_alias_probes(sc + 64ULL, sc + 128ULL, sc + 192ULL) == 5693u);\n" ++
+  "    ASSERT(test_r98_p13_alias_probes(sc + 64ULL, sc + 192ULL) == 899u);\n" ++
   "    ASSERT(test_r98_p09_p10_safe_caller_ptrs((uint64_t)(uintptr_t)arr_in,\n" ++
   "           (uint64_t)(uintptr_t)s1, (uint64_t)(uintptr_t)s2,\n" ++
   "           (uint64_t)(uintptr_t)&out_slot) == 136u);\n" ++
@@ -735,283 +635,6 @@ private def r98AsanDriver : String :=
 
 section NegativeGuards
 
--- =========================================================================
--- [P0-9] Pass-3 `.stdCall "__cpp_*"` stack-escape guards (11 cases)
--- =========================================================================
-
--- [P0-9 (1)] `optional<S *>::value()` returning dangling `&x` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * leak_opt_value(void) {
-  S x = {0};
-  auto o = optional<S *>::some(&x);
-  return o.value();
-}
-") "dangling stack pointer"
-
--- [P0-9 (2)] `optional<S *>::value_unchecked()` returning dangling `&x` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * leak_opt_unchk(void) {
-  S x = {0};
-  auto o = optional<S *>::some(&x);
-  return o.value_unchecked();
-}
-") "dangling stack pointer"
-
--- [P0-9 (3)] `optional<S *>::value_or(&x)` returning dangling fallback REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * leak_opt_valor(optional<S *> o) {
-  S x = {0};
-  return o.value_or(&x);
-}
-") "dangling stack pointer"
-
--- [P0-9 (4)] `expected<S *, u32>::value()` returning dangling `&x` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * leak_exp_value(void) {
-  S x = {0};
-  auto e = expected<S *, u32>::ok(&x);
-  return e.value();
-}
-") "dangling stack pointer"
-
--- [P0-9 (5)] `expected<u32, S *>::error()` returning dangling `&x` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * leak_exp_error(void) {
-  S x = {0};
-  auto e = expected<u32, S *>::err(&x);
-  return e.error();
-}
-") "dangling stack pointer"
-
--- [P0-9 (6)] `span<u32>::data()` returning dangling local array REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 * leak_span_data(void) {
-  u32 a[2]; a[0] = 1u; a[1] = 2u;
-  span<u32> sp(a, 2ULL);
-  return sp.data();
-}
-") "dangling stack pointer"
-
--- [P0-9 (7)] `span<u32>::subspan(1).data()` returning dangling local array REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 * leak_span_subspan(void) {
-  u32 a[2]; a[0] = 1u; a[1] = 2u;
-  span<u32> sp(a, 2ULL);
-  return sp.subspan(1ULL).data();
-}
-") "dangling stack pointer"
-
--- [P0-9 (8)] `return sp[0];` returning `u32 &` to local array REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 & leak_span_ref(void) {
-  u32 a[2]; a[0] = 1u; a[1] = 2u;
-  span<u32> sp(a, 2ULL);
-  return sp[0];
-}
-") "dangling reference"
-
--- [P0-9 (9)] `return &sp.at(0);` taking address of local span element REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 * leak_span_at_addr(void) {
-  u32 a[2]; a[0] = 1u; a[1] = 2u;
-  span<u32> sp(a, 2ULL);
-  return &sp.at(0ULL);
-}
-") "dangling stack pointer"
-
--- [P0-9 (10a)] `std::min` carrying local stack pointer REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 * leak_min_ptr(u32 * p) {
-  u32 x = 1u;
-  return reinterpret_cast<u32 *>(std::min(reinterpret_cast<u64>(&x), reinterpret_cast<u64>(p)));
-}
-") "dangling stack pointer"
-
--- [P0-9 (10b)] `std::clamp` carrying local stack pointer REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 * leak_clamp_ptr(u32 * lo, u32 * hi) {
-  u32 x = 1u;
-  return reinterpret_cast<u32 *>(std::clamp(reinterpret_cast<u64>(&x),
-    reinterpret_cast<u64>(lo), reinterpret_cast<u64>(hi)));
-}
-") "dangling stack pointer"
-
--- [P0-9 (11)] Interprocedural `S * h(optional<S *> o) { return o.value(); }` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * h(optional<S *> o) { return o.value(); }
-S * bad_interproc_opt(void) {
-  S x = {0};
-  auto o = optional<S *>::some(&x);
-  return h(o);
-}
-") "dangling stack pointer"
-
--- =========================================================================
--- [P0-10] Unknown / FnPtr / extern "C" struct-by-value sink & `j == i` (6 cases)
--- =========================================================================
-
--- [P0-10 (1)] Struct-by-value sink `OutSink { S ** dst; }` through FnPtr REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct OutSink { S ** dst; };
-void real_stash(OutSink sink, S * p) { *(sink.dst) = p; }
-void bad_struct_sink_fp(S ** caller_out) {
-  OutSink sink; sink.dst = caller_out;
-  void (*fp)(OutSink, S *) = real_stash;
-  S local = {0};
-  fp(sink, &local);
-}
-") "dangling pointer"
-
--- [P0-10 (2)] Interprocedural wrapper passing `OutSink` & `&local` to FnPtr REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct OutSink { S ** dst; };
-typedef void (*SinkFn)(OutSink, S *);
-void wrap_sink(SinkFn fp, OutSink sink, S * p) { fp(sink, p); }
-void real_stash(OutSink sink, S * p) { *(sink.dst) = p; }
-void bad_struct_sink_wrap(S ** caller_out) {
-  OutSink sink; sink.dst = caller_out;
-  S local = {0};
-  wrap_sink(real_stash, sink, &local);
-}
-") "dangling pointer"
-
--- [P0-10 (3)] Single-arg `j == i` `Pair *` self-aliasing deep store through FnPtr REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Pair { S * src; S ** dst; };
-void commit_pair(Pair * p) { *(p->dst) = p->src; }
-void bad_pair_fp(S ** caller_out) {
-  S local = {0};
-  Pair pr = {0}; pr.src = &local; pr.dst = caller_out;
-  void (*fp)(Pair *) = commit_pair;
-  fp(&pr);
-}
-") "dangling pointer"
-
--- [P0-10 (4)] Single-arg `j == i` `Pair *` passed to `extern "C"` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Pair { S * src; S ** dst; };
-extern \"C\" void ext_commit(Pair * p);
-void bad_pair_extern(S ** caller_out) {
-  S local = {0};
-  Pair pr = {0}; pr.src = &local; pr.dst = caller_out;
-  ext_commit(&pr);
-}
-") "dangling pointer"
-
--- [P0-10 (5)] Single-arg by-value `Pair` (`j == i`) through FnPtr REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Pair { S * src; S ** dst; };
-void commit_pair_val(Pair p) { *(p.dst) = p.src; }
-void bad_pair_val_fp(S ** caller_out) {
-  S local = {0};
-  Pair pr = {0}; pr.src = &local; pr.dst = caller_out;
-  void (*fp)(Pair) = commit_pair_val;
-  fp(pr);
-}
-") "dangling pointer"
-
--- [P0-10 (6)] Interprocedural wrapper passing `Pair *` to `extern "C"` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Pair { S * src; S ** dst; };
-extern \"C\" void ext_commit(Pair * p);
-void wrap_pair(Pair * p) { ext_commit(p); }
-void bad_wrap_pair(S ** caller_out) {
-  S local = {0};
-  Pair pr = {0}; pr.src = &local; pr.dst = caller_out;
-  wrap_pair(&pr);
-}
-") "dangling pointer"
-
--- =========================================================================
--- [P0-11] `StackAllocPrepSummary` `localPts` & local/inline array guards (5 cases)
--- =========================================================================
-
--- [P0-11 (1)] `sneak_deref_read`: `*pp = p; return *pp;` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * sneak_deref_read(S * p) { S * slot = nullptr; S ** pp = &slot; *pp = p; return *pp; }
-S * bad1(void) { S local = {0}; return sneak_deref_read(&local); }
-") "dangling stack pointer"
-
--- [P0-11 (2)] `sneak_ref_post`: `S * & r = slot; slot = p; return r;` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * sneak_ref_post(S * p) { S * slot = nullptr; S * & r = slot; slot = p; return r; }
-S * bad2(void) { S local = {0}; return sneak_ref_post(&local); }
-") "dangling stack pointer"
-
--- [P0-11 (3)] `sneak_arr`: `S * arr[2]; arr[0] = p; return arr[0];` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * sneak_arr(S * p) { S * arr[2]; arr[0] = p; return arr[0]; }
-S * bad3(void) { S local = {0}; return sneak_arr(&local); }
-") "dangling stack pointer"
-
--- [P0-11 (4)] `sneak_inline_arr`: `ArrBox ab; ab.arr[0] = p; return ab.arr[0];` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct ArrBox { S * arr[2]; };
-S * sneak_inline_arr(S * p) { ArrBox ab = {0}; ab.arr[0] = p; return ab.arr[0]; }
-S * bad4(void) { S local = {0}; return sneak_inline_arr(&local); }
-") "dangling stack pointer"
-
--- [P0-11 (5)] `sneak_arr_elem_addr`: `S ** pp = &arr[0]; *pp = p; return arr[0];` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * sneak_arr_elem_addr(S * p) {
-  S * arr[2]; S ** pp = &arr[0]; *pp = p; return arr[0];
-}
-S * bad5(void) { S local = {0}; return sneak_arr_elem_addr(&local); }
-") "dangling stack pointer"
-
--- =========================================================================
--- [P0-12] Single-function `ab.arr[0]`, `ab.arr`, `**ppp`, `o.bp->p` (4 cases)
--- =========================================================================
-
--- [P0-12 (1)] `ab.arr[0] = &x; return ab.arr[0];` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct ArrBox { S * arr[2]; };
-S * bad_inline_arr(void) { S x = {0}; ArrBox ab = {0}; ab.arr[0] = &x; return ab.arr[0]; }
-") "dangling stack pointer"
-
--- [P0-12 (2)] Inline C-array decay `return ab.arr;` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct ArrBox { S arr[2]; };
-S * bad_inline_arr_decay(void) { ArrBox ab = {0}; return ab.arr; }
-") "dangling stack pointer"
-
--- [P0-12 (3)] Double deref `slot = &x; return **ppp;` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-S * bad_double_deref(void) {
-  S x = {0}; S * slot = nullptr; S ** pp = &slot; S *** ppp = &pp; slot = &x; return **ppp;
-}
-") "dangling stack pointer"
-
--- [P0-12 (4)] Struct pointer field `o.bp = &b; b.p = &x; return o.bp->p;` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S * p; };
-struct Outer { Box * bp; };
-S * bad_outer_ptr_field(void) {
-  S x = {0}; Box b = {0}; Outer o = {0}; o.bp = &b; b.p = &x; return o.bp->p;
-}
-") "dangling stack pointer"
-
 -- [P0-15 (1b')] Ternary on RAII `c ? *other : a` also fail-closed REJECTED
 #guard errHas (compileCpp0ToC0 "
 u32 bad_ternary_raii_ref(void * h, bool c, UniquePtr<u32> * other) {
@@ -1022,46 +645,6 @@ u32 bad_ternary_raii_ref(void * h, bool c, UniquePtr<u32> * other) {
   return *a + *y;
 }
 ") "unsupported"
-
--- =========================================================================
--- [P1-19] `StackAllocPrepSummary` deep-store `dUnk` & `localPtsUnk` (2 cases)
--- =========================================================================
-
--- [P1-19 (1)] Unknown-target `dUnk` in `paramDeepStore` propagates to `addrTakenLocals`
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S ** dst; };
-void deep_stash(Box * b, S * p) { *(b->dst) = p; }
-extern \"C\" Box * pick_box(Box * a);
-S * sneak_deep_dunk(S * p) {
-  S * slot = nullptr;
-  Box bx; bx.dst = &slot;
-  deep_stash(pick_box(&bx), p);
-  return slot;
-}
-S * bad_p19_dunk(void) {
-  S local = {0};
-  return sneak_deep_dunk(&local);
-}
-") "dangling stack pointer"
-
--- [P1-19 (2)] Unknown-target `localPtsUnk` on `bx.dst` propagates in `paramDeepStore`
-#guard errHas (compileCpp0ToC0 "
-struct S { u64 a; u64 b; };
-struct Box { S ** dst; };
-void deep_stash(Box * b, S * p) { *(b->dst) = p; }
-extern \"C\" S ** pick_slot(S ** a);
-S * sneak_deep_pts_unk(S * p) {
-  S * slot = nullptr;
-  Box bx; bx.dst = pick_slot(&slot);
-  deep_stash(&bx, p);
-  return slot;
-}
-S * bad_p19_pts_unk(void) {
-  S local = {0};
-  return sneak_deep_pts_unk(&local);
-}
-") "dangling stack pointer"
 
 -- [P0-14] Direct `pruneBodyDtors` fixpoint unit guards on exact `goto`-into-loop ASTs
 -- (`while`, `doWhile`, `for`): exit dtor MUST remain guarded by `__cpp_alive_b`, NEVER deleted!

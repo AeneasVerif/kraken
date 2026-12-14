@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Frontend.Hare.CompileSound
 public import LeanQbe.T.Frontend.Hare.Notation
 public import LeanQbe.T.Logic.Bytes
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.FrameCalc.Tactic
@@ -34,63 +35,39 @@ open Std.ExtHashMap
 /-! ## 1. Shared Tactics & AST Builders -/
 
 /-- Discharge `List.Mem` variable/label/function context obligations, simplifying `Tup.zip`. -/
-macro "hare_mem" : tactic =>
-  `(tactic| (
-    (try dsimp only [Tup.zip, List.cons_append, List.nil_append])
-    repeat (first | exact .head _ | assumption | apply List.Mem.tail)))
+fc_recipe! hareMemR := "
+  (try dsimp only [Tup.zip, List.cons_append, List.nil_append])
+  repeat (first | exact .head _ | assumption | apply List.Mem.tail)"
+macro "hare_mem" : tactic => `(tactic| frecipe LeanQbe.T.Frontend.Hare.Std.hareMemR)
 
 /-- Tactic discharging `Expr.Sim ValEq LabelMono FnMono` obligations in loop-measure proofs. -/
-macro "hare_sim" : tactic =>
-  `(tactic| (
-    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_, Expr.mkTagged,
-      Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_, Expr.continue_,
-      Expr.voidLit, Expr.doneLit, Expr.nullLit])
-    repeat
-      first
-      | intro _ _ _ _ _ _
-      | intro _ _ _
-      | intro _
-      | exact ExprList.Sim.nil
-      | refine ExprList.Sim.cons ?_ ?_
-      | exact ExprFields.Sim.nil
-      | refine ExprFields.Sim.cons ?_ ?_
-      | exact MatchArms.Sim.nil
-      | refine MatchArms.Sim.cons ?_ ?_
-      | refine SwitchCases.Sim.default ?_
-      | refine SwitchCases.Sim.case _ ?_ ?_
-      | exact Expr.Sim.const _
-      | exact Expr.Sim.abort _
-      | refine Expr.Sim.unop _ ?_
-      | refine Expr.Sim.binop _ ?_ ?_
-      | refine Expr.Sim.cast _ ?_
-      | refine Expr.Sim.isType _ ?_
-      | refine Expr.Sim.isNull ?_
-      | refine Expr.Sim.mkTuple ?_
-      | refine Expr.Sim.projTuple _ ?_
-      | refine Expr.Sim.mkStruct _ _ ?_
-      | refine Expr.Sim.projStruct _ ?_
-      | refine Expr.Sim.mkSlice ?_ ?_ ?_
-      | refine Expr.Sim.sliceLen ?_
-      | refine Expr.Sim.sliceCap ?_
-      | refine Expr.Sim.sliceData ?_
-      | refine Expr.Sim.deref ?_
-      | refine Expr.Sim.store ?_ ?_
-      | refine Expr.Sim.sliceIndex ?_ ?_
-      | refine Expr.Sim.sliceStore ?_ ?_ ?_
-      | refine Expr.Sim.subslice ?_ ?_ ?_
-      | refine Expr.Sim.let_ ?_ ?_
-      | refine Expr.Sim.if_ ?_ ?_ ?_
-      | refine Expr.Sim.switch_ ?_ ?_
-      | refine Expr.Sim.match_ ?_ ?_
-      | refine Expr.Sim.matchNull ?_ ?_ ?_
-      | refine Expr.Sim.block ?_
-      | refine Expr.Sim.loop ?_ ?_
-      | refine Expr.Sim.jump (by assumption) ?_
-      | refine Expr.Sim.ret ?_
-      | refine Expr.Sim.absurd ?_
-      | refine Expr.Sim.defer_ ?_ ?_
-      | refine Expr.Sim.call (by exact fun _ _ _ _ h => h) ?_
-      | refine Expr.Sim.var (by first | assumption | rfl)))
+fc_recipe! hareSimR := "
+  (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_, Expr.mkTagged, Expr.forWhile,
+    Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_, Expr.continue_, Expr.voidLit,
+    Expr.doneLit, Expr.nullLit])
+  repeat first
+    | intro _ _ _ _ _ _ | intro _ _ _ | intro _
+    | exact ExprList.Sim.nil | refine ExprList.Sim.cons ?_ ?_
+    | exact ExprFields.Sim.nil | refine ExprFields.Sim.cons ?_ ?_
+    | exact MatchArms.Sim.nil | refine MatchArms.Sim.cons ?_ ?_
+    | refine SwitchCases.Sim.default ?_ | refine SwitchCases.Sim.case _ ?_ ?_
+    | exact Expr.Sim.const _ | exact Expr.Sim.abort _
+    | refine Expr.Sim.unop _ ?_ | refine Expr.Sim.binop _ ?_ ?_ | refine Expr.Sim.cast _ ?_
+    | refine Expr.Sim.isType _ ?_ | refine Expr.Sim.isNull ?_
+    | refine Expr.Sim.mkTuple ?_ | refine Expr.Sim.projTuple _ ?_
+    | refine Expr.Sim.mkStruct _ _ ?_ | refine Expr.Sim.projStruct _ ?_
+    | refine Expr.Sim.mkSlice ?_ ?_ ?_ | refine Expr.Sim.sliceLen ?_
+    | refine Expr.Sim.sliceCap ?_ | refine Expr.Sim.sliceData ?_
+    | refine Expr.Sim.deref ?_ | refine Expr.Sim.store ?_ ?_
+    | refine Expr.Sim.sliceIndex ?_ ?_ | refine Expr.Sim.sliceStore ?_ ?_ ?_
+    | refine Expr.Sim.subslice ?_ ?_ ?_ | refine Expr.Sim.let_ ?_ ?_
+    | refine Expr.Sim.if_ ?_ ?_ ?_ | refine Expr.Sim.switch_ ?_ ?_
+    | refine Expr.Sim.match_ ?_ ?_ | refine Expr.Sim.matchNull ?_ ?_ ?_
+    | refine Expr.Sim.block ?_ | refine Expr.Sim.loop ?_ ?_
+    | refine Expr.Sim.jump (by assumption) ?_ | refine Expr.Sim.ret ?_ | refine Expr.Sim.absurd ?_
+    | refine Expr.Sim.defer_ ?_ ?_ | refine Expr.Sim.call (by exact fun _ _ _ _ h => h) ?_
+    | refine Expr.Sim.var (by first | assumption | rfl)"
+macro "hare_sim" : tactic => `(tactic| frecipe LeanQbe.T.Frontend.Hare.Std.hareSimR)
 
 /-- Boolean conjunction helper in Hare Core AST. -/
 def hAnd {V L F retTy} (a b : Expr V L F retTy .bool) : Expr V L F retTy .bool :=
@@ -101,43 +78,39 @@ def hOr {V L F retTy} (a b : Expr V L F retTy .bool) : Expr V L F retTy .bool :=
   ifₕ a thenₕ .const (t := .bool) true elseₕ b
 
 /-- Fast `Module.Wf.export_` closer discharging `TRel` membership obligations without `simp`. -/
-macro "hare_export_wf" : tactic =>
-  `(tactic| (
-    (try refine Module.Wf.export_ ?_)
-    repeat (first
-      | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-      | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-      | exact .head _
-      | apply List.Mem.tail)))
+fc_recipe! hareExportWfR := "
+  (try refine Module.Wf.export_ ?_)
+  repeat (first
+    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
+    | exact .head _ | apply List.Mem.tail)"
+macro "hare_export_wf" : tactic => `(tactic| frecipe LeanQbe.T.Frontend.Hare.Std.hareExportWfR)
 
 /-- Fast constructor-only PHOAS `Expr.Wf` / `Func.Wf` solver for `Hare.Std` modules. -/
-macro "hare_std_wf" : tactic =>
-  `(tactic| (
-    (try (unfold Func.Wf; intro _ _))
-    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_,
-      Expr.mkTagged, Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_,
-      Expr.continue_, Expr.voidLit, Expr.doneLit, Expr.nullLit, hAnd, hOr])
-    repeat first
-      | assumption
-      | exact ExprList.Wf.nil | refine ExprList.Wf.cons ?_ ?_
-      | exact ExprFields.Wf.nil | refine ExprFields.Wf.cons ?_ ?_
-      | exact MatchArms.Wf.nil | refine MatchArms.Wf.cons (fun _ _ => ?_) ?_
-      | exact Expr.Wf.const _ | exact Expr.Wf.abort _
-      | refine Expr.Wf.unop _ ?_ | refine Expr.Wf.binop _ ?_ ?_ | refine Expr.Wf.cast _ ?_
-      | refine Expr.Wf.isType _ ?_ | refine Expr.Wf.isNull ?_
-      | refine Expr.Wf.mkTuple ?_ | refine Expr.Wf.projTuple _ ?_
-      | refine Expr.Wf.mkStruct _ _ ?_ | refine Expr.Wf.projStruct _ ?_
-      | refine Expr.Wf.mkSlice ?_ ?_ ?_
-      | refine Expr.Wf.sliceLen ?_ | refine Expr.Wf.sliceCap ?_ | refine Expr.Wf.sliceData ?_
-      | refine Expr.Wf.deref ?_ | refine Expr.Wf.store ?_ ?_
-      | refine Expr.Wf.sliceIndex ?_ ?_ | refine Expr.Wf.sliceStore ?_ ?_ ?_
-      | refine Expr.Wf.subslice ?_ ?_ ?_
-      | refine Expr.Wf.let_ ?_ (fun _ _ => ?_) | refine Expr.Wf.if_ ?_ ?_ ?_
-      | refine Expr.Wf.match_ ?_ ?_
-      | refine Expr.Wf.loop ?_ (fun _ _ _ _ _ _ => ?_)
-      | refine Expr.Wf.jump (by hare_ctx_mem) ?_
-      | refine Expr.Wf.call (by hare_ctx_mem) ?_
-      | refine Expr.Wf.var (by hare_ctx_mem)))
+fc_recipe! hareStdWfR := "
+  (try (unfold Func.Wf; intro _ _))
+  (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_, Expr.mkTagged, Expr.forWhile,
+    Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_, Expr.continue_, Expr.voidLit,
+    Expr.doneLit, Expr.nullLit, hAnd, hOr])
+  repeat first
+    | assumption
+    | exact ExprList.Wf.nil | refine ExprList.Wf.cons ?_ ?_
+    | exact ExprFields.Wf.nil | refine ExprFields.Wf.cons ?_ ?_
+    | exact MatchArms.Wf.nil | refine MatchArms.Wf.cons (fun _ _ => ?_) ?_
+    | exact Expr.Wf.const _ | exact Expr.Wf.abort _
+    | refine Expr.Wf.unop _ ?_ | refine Expr.Wf.binop _ ?_ ?_ | refine Expr.Wf.cast _ ?_
+    | refine Expr.Wf.isType _ ?_ | refine Expr.Wf.isNull ?_
+    | refine Expr.Wf.mkTuple ?_ | refine Expr.Wf.projTuple _ ?_
+    | refine Expr.Wf.mkStruct _ _ ?_ | refine Expr.Wf.projStruct _ ?_
+    | refine Expr.Wf.mkSlice ?_ ?_ ?_
+    | refine Expr.Wf.sliceLen ?_ | refine Expr.Wf.sliceCap ?_ | refine Expr.Wf.sliceData ?_
+    | refine Expr.Wf.deref ?_ | refine Expr.Wf.store ?_ ?_
+    | refine Expr.Wf.sliceIndex ?_ ?_ | refine Expr.Wf.sliceStore ?_ ?_ ?_
+    | refine Expr.Wf.subslice ?_ ?_ ?_
+    | refine Expr.Wf.let_ ?_ (fun _ _ => ?_) | refine Expr.Wf.if_ ?_ ?_ ?_
+    | refine Expr.Wf.match_ ?_ ?_ | refine Expr.Wf.loop ?_ (fun _ _ _ _ _ _ => ?_)
+    | refine Expr.Wf.jump (by hare_ctx_mem) ?_ | refine Expr.Wf.call (by hare_ctx_mem) ?_
+    | refine Expr.Wf.var (by hare_ctx_mem)"
+macro "hare_std_wf" : tactic => `(tactic| frecipe LeanQbe.T.Frontend.Hare.Std.hareStdWfR)
 
 end
 

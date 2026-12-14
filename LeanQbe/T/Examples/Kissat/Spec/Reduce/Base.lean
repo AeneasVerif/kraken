@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Sweep
 public import LeanQbe.T.Logic.CanonicalEnv
-public import Std.Sat.CNF.Basic
+public import Std.Internal.Sat.CNF.Basic
 
 /-!
 # Shared Reduce Invariants, Footprints & Frame Helpers (`Spec.Reduce.Base`)
@@ -26,7 +26,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Reduce
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -85,12 +85,6 @@ optional variable compaction). -/
    .q_next, .q_stamp, .wsort, .work_stk1, .work_stk2, .score, .glue_used, .last_learned, .delayed,
    .red_refs, .extend_stk, .scratch_buf]
 
-theorem reducePurgeArrays_length : reducePurgeArrays.length = 24 := by decide
-theorem reducePurgeArrays_nodup : reducePurgeArrays.Nodup := by decide
-theorem reduceArrays_length : reduceArrays.length = 30 := by decide
-theorem reduceArrays_nodup : reduceArrays.Nodup := by decide
-theorem reducePurgeArrays_subset : reducePurgeArrays ⊆ reduceArrays := by decide
-
 /-- Spatial footprint of `kissat_reduce_purge`: `FullHdr`, `2,304`-byte `M6HdrExt` prefix, and
 the `24` arrays in `reducePurgeArrays`. -/
 abbrev ReducePurgeMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
@@ -110,82 +104,6 @@ structure ReduceCfgCompat (h h' : FullHdr) : Prop where
   cfg_eq : { h'.cfg with mv := h.d.mv, bva_cap := h.bva_cap } = h.cfg
   mv_le : h'.d.mv.toNat ≤ h.d.mv.toNat
   bva_cap_eq : h'.bva_cap.toNat = h.max_vars.toNat - h'.d.mv.toNat
-
-theorem ReduceCfgCompat.of_cfgEq {h h' : FullHdr} (hc : h.CfgEq h')
-    (hbva : h.bva_cap.toNat = h.max_vars.toNat - h.d.mv.toNat) :
-    ReduceCfgCompat h h' := by
-  refine ⟨?_, ?_, ?_⟩
-  · rw [hc]
-  · have hmv : h'.d.mv = h.d.mv := congrArg FullHdrCfg.mv hc
-    rw [hmv]; exact Nat.le_refl _
-  · have hmv : h'.d.mv = h.d.mv := congrArg FullHdrCfg.mv hc
-    have hb : h'.bva_cap = h.bva_cap := congrArg FullHdrCfg.bva_cap hc
-    rw [hmv, hb]; exact hbva
-
-theorem ReduceCfgCompat.refl {h : FullHdr}
-    (hbva : h.bva_cap.toNat = h.max_vars.toNat - h.d.mv.toNat) :
-    ReduceCfgCompat h h :=
-  ReduceCfgCompat.of_cfgEq rfl hbva
-
-theorem ReduceCfgCompat.ptr_eq {h h' : FullHdr} (hc : ReduceCfgCompat h h')
-    (a : ArrayFieldTag) : ArrayFieldTag.ptr h' a = ArrayFieldTag.ptr h a := by
-  have heq := hc.cfg_eq
-  cases a
-  · exact congrArg FullHdrCfg.values heq
-  · exact congrArg FullHdrCfg.lit_mark heq
-  · exact congrArg FullHdrCfg.mark heq
-  · exact congrArg FullHdrCfg.flags heq
-  · exact congrArg FullHdrCfg.level heq
-  · exact congrArg FullHdrCfg.reason heq
-  · exact congrArg FullHdrCfg.trail heq
-  · exact congrArg FullHdrCfg.trail_pos heq
-  · exact congrArg FullHdrCfg.tmp_lits heq
-  · exact congrArg FullHdrCfg.min_clr heq
-  · exact congrArg FullHdrCfg.frame_trail heq
-  · exact congrArg FullHdrCfg.frame_dec heq
-  · exact congrArg FullHdrCfg.watch_vec heq
-  · exact congrArg FullHdrCfg.repr heq
-  · exact congrArg FullHdrCfg.min_stk heq
-  · exact congrArg FullHdrCfg.arena heq
-  · exact congrArg FullHdrCfg.watch_stk heq
-  · exact congrArg FullHdrCfg.walk_vals heq
-  · exact congrArg FullHdrCfg.phases heq
-  · exact congrArg FullHdrCfg.phases_target heq
-  · exact congrArg FullHdrCfg.phases_best heq
-  · exact congrArg FullHdrCfg.walk_best heq
-  · exact congrArg FullHdrCfg.heap heq
-  · exact congrArg FullHdrCfg.pos heq
-  · exact congrArg FullHdrCfg.shrink_stk heq
-  · exact congrArg FullHdrCfg.q_prev heq
-  · exact congrArg FullHdrCfg.q_next heq
-  · exact congrArg FullHdrCfg.q_stamp heq
-  · exact congrArg FullHdrCfg.wsort heq
-  · exact congrArg FullHdrCfg.work_stk1 heq
-  · exact congrArg FullHdrCfg.work_stk2 heq
-  · exact congrArg FullHdrCfg.tarjan_mark heq
-  · exact congrArg FullHdrCfg.tarjan_reach heq
-  · exact congrArg FullHdrCfg.score heq
-  · exact congrArg FullHdrCfg.sim_sig heq
-  · exact congrArg FullHdrCfg.glue_used heq
-  · exact congrArg FullHdrCfg.last_learned heq
-  · exact congrArg FullHdrCfg.delayed heq
-  · exact congrArg FullHdrCfg.red_refs heq
-  · exact congrArg FullHdrCfg.extend_stk heq
-  · exact congrArg FullHdrCfg.scratch_buf heq
-
-theorem ReduceCfgCompat.arrSet_eq {h h' : FullHdr} (hc : ReduceCfgCompat h h')
-    {as : List ArrayFieldTag} {vs : ArrVals} :
-    ArrSet h' as vs = ArrSet h as vs := by
-  unfold ArrSet
-  congr 1
-  apply List.map_congr_left
-  intro a _
-  simp only [arrAtom_eq_array, hc.ptr_eq a]
-
-theorem ReduceCfgCompat.swpSchedRegion_eq {h h' : FullHdr} (hc : ReduceCfgCompat h h') :
-    swpSchedRegion h' = swpSchedRegion h :=
-  swpSchedRegion_congr (congrArg FullHdrCfg.arena hc.cfg_eq)
-    (congrArg FullHdrCfg.max_vars hc.cfg_eq)
 
 /-! ## 3. Small-Footprint Arena, Watch & Sparse CDCL Invariants over `(FullHdr, ArrVals)` -/
 
@@ -298,33 +216,12 @@ structure SparseWatchesInv (F_cur : List (List Nat)) (h : FullHdr)
     arenaWatchLargePairsOk (arenaClauseRefs h ar) ar h.oom h.cur_vars.toNat l
       (arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l))
 
-theorem SparseWatchesInv.toSlices {F_cur : List (List Nat)} {h : FullHdr}
-    {ar wvec wstk : List (BitVec 32)} (hw : SparseWatchesInv F_cur h ar wvec wstk) :
-    SparseWatchSlicesInv F_cur h ar wvec wstk :=
-  ⟨hw.bounds, hw.pos_off, hw.disjoint, hw.no_sentinel, hw.slices⟩
-
 /-- Watch large-pair invariant instantiated at `oom = 0#64` (used across `Deduce`/`Analyze` retry
 cycles where `h.oom` may not be preserved across specs). -/
 @[expose] def SparseWatchLargePairs0 (h : FullHdr) (vs : ArrVals) : Prop :=
   h.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
     arenaWatchLargePairsOk (arenaClauseRefs h vs.arena) vs.arena 0#64 h.cur_vars.toNat l
       (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
-
-theorem SparseWatchLargePairs0.of_watches {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    (hoom : h.oom = 0#64) (hw : SparseWatchesInv F_cur h vs.arena vs.watch_vec vs.watch_stk) :
-    SparseWatchLargePairs0 h vs := fun _ l hl => by
-  have hwp := hw.large_pairs_ok l hl
-  rwa [hoom] at hwp
-
-theorem SparseWatchLargePairs0.congr {h h' : FullHdr} {vs vs' : ArrVals}
-    (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
-    (hdm : h'.dense_mode = h.dense_mode)
-    (har : vs'.arena = vs.arena) (hwv : vs'.watch_vec = vs.watch_vec)
-    (hws : vs'.watch_stk = vs.watch_stk)
-    (hp : SparseWatchLargePairs0 h vs) : SparseWatchLargePairs0 h' vs' := fun hdm' l hl => by
-  have h0 := hp (hdm ▸ hdm') l (hcv ▸ hl)
-  unfold arenaClauseRefs at h0 ⊢
-  rwa [← hal, ← hcv, ← har, ← hwv, ← hws] at h0
 
 /-- Every active slot in `last_learned[0 ..< 8]` is `0xFFFFFFFF#32` or a valid arena ref. -/
 @[expose] def LastLearnedWf (h : FullHdr) (ar ll : List (BitVec 32)) : Prop :=
@@ -473,26 +370,6 @@ structure ReduceSparseCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
     rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
       p ∈ arenaClauseLits vs.arena rsn.toNat
 
-theorem ReduceSparseCoreInvW.lvl_le {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : ReduceSparseCoreInvW F0 F_cur h vs)
-    (i : Nat) (hi : i < h.trail_end.toNat) :
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat :=
-  hw.vals_lvl_le _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
-
-theorem ReduceSparseCoreInvW.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : ReduceSparseCoreInvW F0 F_cur h vs)
-    (i : Nat) (hi : i < h.trail_end.toNat)
-    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
-  hw.vals_level0_sound _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi) hl0
-
-theorem ReduceSparseCoreInvW.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : ReduceSparseCoreInvW F0 F_cur h vs)
-    (i : Nat) (hi : i < h.trail_end.toNat)
-    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
-    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 :=
-  hw.vals_level0_rsn_none _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi) hl0
-
 /-- Complete witnessed sparse invariant for `kissat_reduce_purge`. -/
 structure ReducePurgeInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) : Prop where
@@ -513,12 +390,6 @@ structure ReduceInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
 @[expose] def ReduceInv (F0 : CNF Nat) (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) : Prop :=
   ∃ F_cur, ReduceInvW F0 F_cur hp h ext vs
-
-theorem ReduceInvW.toInv {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
-    {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
-    (hinv : ReduceInvW F0 F_cur hp h ext vs) :
-    ReduceInv F0 hp h ext vs :=
-  ⟨F_cur, hinv⟩
 
 /-! ## 4. Shared Postcondition Packages (`ReduceTrailPres`, `ReducePurgePost`, `ReduceForcePost`) -/
 

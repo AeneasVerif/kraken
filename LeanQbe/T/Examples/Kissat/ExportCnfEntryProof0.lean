@@ -11,8 +11,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_preprocess
+public import LeanQbe.T.Examples.Kissat.Spec.Parse
+public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
@@ -43,7 +43,7 @@ set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
-open Std.Sat
+open Std.Internal.Sat
 open Kraken
 open Kraken.Bedrock2.Test
 open LeanQbe.T

@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open Std.Tactic.BVDecide
 open Lean.Grind

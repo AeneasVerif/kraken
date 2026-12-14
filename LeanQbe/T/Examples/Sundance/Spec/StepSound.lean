@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.GrindCheckers.CC.Wire
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Wire
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Spec
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.RefTheorems
 import Init.Omega
 
 /-!
@@ -43,7 +44,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Sundance.Spec
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.SmtLib2.Ops

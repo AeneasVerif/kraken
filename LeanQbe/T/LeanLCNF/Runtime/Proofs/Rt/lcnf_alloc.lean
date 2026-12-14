@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.AllocCompat
-import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
+import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
@@ -847,7 +847,10 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
 
 /-- Basic non-progress `Γ`-parametric WP soundness proof for `lcnf_alloc` (`lcnfAllocSpec`). -/
 public theorem lcnf_alloc_wp (Γ : Env) :
-    ∀ xs m Q X, lcnfAllocSpec xs m Q X → Func.wp Γ lcnf_alloc_body xs m Q X :=
-  fun xs m Q X h => lcnf_alloc_rem_wp Γ xs m Q X (lcnfAllocSpec_to_rem h)
+    ∀ xs m Q X, lcnfAllocSpec xs m Q X → Func.wp Γ lcnf_alloc_body xs m Q X := by
+  rintro ⟨rt, sz, ⟨⟩⟩ m Q X ⟨st, R, h1, h2, h3, h4, hm, hk⟩
+  exact lcnf_alloc_rem_wp Γ (rt, sz, ()) m Q X
+    ⟨st, R, h1, h2, h3, h4, hm, fun p st' m' hp0 hp8 hpr hle _ hm' =>
+      hk p st' m' hp0 hp8 hpr hle hm'⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt

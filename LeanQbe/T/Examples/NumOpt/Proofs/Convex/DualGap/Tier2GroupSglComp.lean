@@ -231,8 +231,10 @@ public theorem t2_case5_gen_sgl_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
             rw [Iv64ScalarComp.f64ValRat_zero'];
             exact Rat.le_refl,
             fun _ => Iv64ScalarComp.f64ValRat_zero', fun _ => ?_⟩
-          rw [hg0Eq, rangeSum_empty, Nat.sub_self, Iv64ScalarComp.f64ValRat_zero',
-            show ((0 : Nat) : Rat) = 0 from rfl]; exact ⟨by grind, by grind⟩)
+          rw [hg0Eq, rangeSum_empty, Nat.sub_self, Iv64ScalarComp.f64ValRat_zero']
+          change (1 - 4 * 0 * u64) * 0 - 4 * 0 * eta64 ≤ 0 ∧
+            0 ≤ (1 + 4 * 0 * u64) * 0 + 4 * 0 * eta64
+          exact ⟨by grind, by grind⟩)
     (fun J50 (bn2, j, ()) hinv50 ih50 => ?_)
   rcases hinv50 with ⟨hjGe, hjLe, hbnF, hbnNN, hbnZero, hbnAct⟩
   sym =>

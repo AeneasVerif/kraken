@@ -1,0 +1,22 @@
+# One per line: <module to import> <fully qualified constant>.
+# NumOpt/Slvs verified 33-fn pure-GPR SLVS1 Krawczyk + #certifyBox checker, closed
+# ModuleOk + QbeUnit + NativeProc, KrawczykBridge, and dual-arch Amd64 + Arm64 byteSem
+# realizations & end-to-end machine-code -> CReal soundness theorems (all <= std3, 0 sorry).
+
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykBridge LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs1CheckBytesWitness_residual_sound
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykBridge LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs1CheckBytesWitness_krawczyk_sound
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykBridge LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs1KrawczykWitness_root_sheet
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckUnit LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs1KrawczykMod_ok
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckUnit LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs1KrawczykUnit
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckUnit LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs1Krawczyk_callSpec
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckUnit LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs1KrawczykProc
+LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.slvs1KrawczykReal
+LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_x64_spec
+LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_x64_total_returns
+LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_x64_residual_sound
+LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_x64_krawczyk_sound
+LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.slvs1KrawczykReal
+LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_arm64_spec
+LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_arm64_total_returns
+LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_arm64_residual_sound
+LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_arm64_krawczyk_sound

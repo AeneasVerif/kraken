@@ -4,10 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find_units_equivs
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_unit_fold
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_equiv
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
@@ -28,7 +26,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -45,19 +43,9 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Pure BitVec, Slice, Resolution & Mark-Prefix Helpers -/
 
-public theorem fue_bv64_shl1_nat_eq {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
+public theorem fue_bv64_shl1_nat_eq {x : BitVec 64} (_hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< (1 : Nat)) = BitVec.ofNat 64 (2 * x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-  rw [Nat.mul_comm, Nat.mod_eq_of_lt hx]
-
-private theorem fue_bv32_shr1_div2 (w : BitVec 32) :
-    (BitVec.setWidth 64 (w >>> (1 : Nat))).toNat = w.toNat / 2 := by
-  have h1 : (w >>> (1 : Nat)).toNat = w.toNat / 2 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-  rw [BitVec.toNat_setWidth, h1]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _)
-    (Nat.lt_trans w.isLt (by decide : 2 ^ 32 < 2 ^ 64)))
+  wnf_bv
 
 public theorem fue_wvec_off {wvec : List (BitVec 32)} {l i : Nat}
     (hi : i = 2 * l) (hlt : i < wvec.length) :
@@ -74,45 +62,18 @@ public theorem fue_wvec_add_toNat {wvec : List (BitVec 32)} {l i0 i1 : Nat}
 
 private theorem fue_bv32_msb_zero {x : BitVec 32} (h : x.toNat < 2147483648) :
     x &&& 0x80000000#32 = 0#32 := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_and, BitVec.toNat_ofNat]
-  apply Nat.eq_of_testBit_eq; intro j
-  rw [Nat.testBit_and, Nat.zero_testBit,
-    show (2147483648 : Nat) % 4294967296 = 2 ^ 31 from rfl, Nat.testBit_two_pow]
-  by_cases hj : 31 = j
-  · subst hj; rw [Nat.testBit_lt_two_pow h]; rfl
-  · simp [hj]
+  wnf_bv
 
 public theorem fue_two_mul_or_bit (x b : Nat) (hb : b < 2) : (2 * x) ||| b = 2 * x + b := by
   rcases (by omega : b = 0 ∨ b = 1) with rfl | rfl
   · simp
-  · apply Nat.eq_of_testBit_eq; intro j
-    cases j with
-    | zero =>
-      rw [Nat.testBit_or, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero]
-      simp [Nat.mul_mod_right]
-    | succ k =>
-      have h0 : Nat.testBit 1 (k + 1) = false := by simp [Nat.testBit_succ]
-      rw [Nat.testBit_or, h0, Bool.or_false, Nat.testBit_succ, Nat.testBit_succ,
-        show (2 * x + 1) / 2 = x by omega, show (2 * x) / 2 = x by omega]
+  · wnf_bv
 
 public theorem fue_two_mul_xor_one (x : Nat) : (2 * x) ^^^ 1 = 2 * x + 1 := by
-  apply Nat.eq_of_testBit_eq; intro j
-  cases j with
-  | zero =>
-    rw [Nat.testBit_xor, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero]
-    simp [Nat.mul_mod_right]
-  | succ k =>
-    have h0 : Nat.testBit 1 (k + 1) = false := by simp [Nat.testBit_succ]
-    rw [Nat.testBit_xor, h0, Bool.xor_false, Nat.testBit_succ, Nat.testBit_succ,
-      show (2 * x + 1) / 2 = x by omega, show (2 * x) / 2 = x by omega]
+  wnf_bv
 
 public theorem fue_nat_xor_one_lt {a n : Nat} (h : a < 2 * n) : a ^^^ 1 < 2 * n := by
-  have hm := Nat.div_add_mod a 2
-  rcases (by omega : a % 2 = 0 ∨ a % 2 = 1) with h0 | h1
-  · rw [show a = 2 * (a / 2) by omega, fue_two_mul_xor_one]; omega
-  · have ha : a = (2 * (a / 2)) ^^^ 1 := by rw [fue_two_mul_xor_one]; omega
-    rw [ha, Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]; omega
+  wnf_bv
 
 public theorem fue_dense_slices {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hc : CongDenseCore F0 F_cur h vs)
@@ -377,8 +338,7 @@ private theorem fue_queueCtx_congr_hdr {h h' : FullHdr} {scr : List (BitVec 32)}
 
 private theorem fue_bv32_ofNat_inj {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
     (heq : BitVec.ofNat 32 a = BitVec.ofNat 32 b) : a = b := by
-  have ht := congrArg BitVec.toNat heq
-  simpa only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] using ht
+  wnf_omega
 
 private theorem fue_ctrlLayout_params_eq {h0 : FullHdr} {scr : List (BitVec 32)}
     {g_len ctrl_off occ1 bkt1 tail1 inq1 q1 occ2 bkt2 tail2 inq2 q2 ht_off ht_sz : Nat}
@@ -438,18 +398,6 @@ public theorem fue_queuePreserved_init {g_len ctrl_off ht_off ht_sz : Nat}
     rfl,
     by rw [hget 9 (by omega), ← hgd 9 (by omega), e9],
     rfl, rfl, fun _ _ _ _ => rfl⟩
-
-private theorem fue_queuePreserved_hdr {g_len ctrl_off ht_off ht_sz : Nat}
-    {h0 h1 : FullHdr} {scr0 scr1 : List (BitVec 32)}
-    (hsc : h1.scratch_cap = h0.scratch_cap) (hcv : h1.cur_vars = h0.cur_vars)
-    (hp : FueQueuePreserved g_len ctrl_off ht_off ht_sz h0 scr0 scr1) :
-    FueQueuePreserved g_len ctrl_off ht_off ht_sz h1 scr0 scr1 := by
-  refine ⟨fue_queueCtx_congr_hdr hsc hcv hp.1,
-    fun hbad => hp.2.1 (by rwa [← hsc]),
-    fun occ_bkt bkt_off tail_off inq_off q_off hl => ?_⟩
-  have h := hp.2.2 occ_bkt bkt_off tail_off inq_off q_off
-    (fue_ctrlLayout_congr_hdr hsc.symm hcv.symm hl)
-  simpa only [hcv] using h
 
 private theorem fue_queuePreserved_trans {g_len ctrl_off ht_off ht_sz : Nat}
     {h0 h1 : FullHdr} {scr0 scr1 scr2 : List (BitVec 32)}

@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_check_bytes
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterCommon
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.ParseAiger
@@ -33,7 +33,6 @@ Defines `fdBuildStepMiterBodyOf` and `fdCheckPairBodyOf` (matching both `v07` `F
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs

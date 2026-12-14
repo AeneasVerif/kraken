@@ -10,6 +10,9 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
+import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # End-to-End Relocation & Pure Determinism for `bv_solve_bytes` (`FastInterp.BvFiDetReloc`)
@@ -52,9 +55,6 @@ open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 open LeanQbe.T.Examples.Bitblast.DetReloc
 
 /-! ## 1. Single-Placement `3456 ≤ valsOff` Bound on Non-Trivial SAT (`rc = 10#64`) -/
-
-private theorem sep_rearr_coi {A B C D E F : Mem 64 → Prop} :
-    (D ⋆ (A ⋆ E ⋆ B ⋆ C ⋆ F)) = (A ⋆ B ⋆ C ⋆ (D ⋆ E ⋆ F)) := by ac_rfl
 
 private theorem interpFn_split_to_driver {M : Module} {f : Nat}
     {args : Tup Val [i64, i64, i64, i64, i64]} {r : Tup Val [i64]} {m m' : Mem 64}
@@ -133,23 +133,11 @@ private theorem bv_solve_bytes_sat_coi_vals_ge_3456
     let marksPtr := cfg.aig_ptr + BitVec.ofNat 64 (8 * hdr_ev.aig_len.toNat)
     let m_mp := storeMem m_ev i64 (workPtr + 64#64) marksPtr
     let hdr_mp := { hdr_ev with marks_ptr := marksPtr }
-    have hm_ev_hdr : (bvHdrMem workPtr hdr_ev ⋆
-        (bytes progPtr progBytes ⋆
-         array (t := i32) (cfg.work_base + 128) ab ⋆
-         region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
-           (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
-         array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) so' ⋆
-         region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
-           (cfg.slice_bytes - 4 * cfg.n_nodes) ⋆
-         array64 cfg.aig_ptr aw' ⋆ array (t := i32) cfg.ht_ptr ht' ⋆
-         array (t := i32) cfg.lits_ptr lp' ⋆
-         region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
-           (cfg.lits_bytes - 4 * cfg.lits_cap))) m_ev := by
-      unfold bvBlastMemAt at hm_ev; exact sep_cast hm_ev (by ac_rfl)
-    obtain ⟨_, hm_mp_hdr⟩ := store_hdr_marks_ptr marksPtr hm_ev_hdr
+    obtain ⟨_, hm_mp_hdr⟩ := store_hdr_marks_ptr marksPtr
+      (by fperm [bvBlastMemAt] hm_ev : (bvHdrMem workPtr hdr_ev ⋆ _) m_ev)
     have hm_mp_bl : (bytes progPtr progBytes ⋆
         bvBlastMemAt workPtr cfg hdr_mp ab so' aw' ht' lp') m_mp := by
-      unfold bvBlastMemAt; exact sep_cast hm_mp_hdr (by ac_rfl)
+      fperm [bvBlastMemAt] hm_mp_hdr
     have hok_mp : BVWorkspaceOkGen false cfg hdr_mp ab so' aw' ht' lp' :=
       { hok_ev with hdr_aig := hok_ev.hdr_aig }
     let ρ := mkBvPlacement progPtr workPtr progBytes.length workInit.length
@@ -189,7 +177,7 @@ private theorem bv_solve_bytes_sat_coi_vals_ge_3456
       rw [hms0_len] at hm_coi0
       rw [show hdr_mp.aig_ptr = cfg.aig_ptr from hok_ev.hdr_aig,
         show hdr_mp.marks_ptr = marksPtr from rfl]
-      exact sep_cast hm_coi0 sep_rearr_coi
+      fperm hm_coi0
     have hwp_coi : bbCoreAtEnv "bv_coi_mark" [i64, i32] [] ⟨workPtr, rootLit, ()⟩ m_mp
         (fun _ m_c => ∃ marks1 : List UInt8, marks1.length = hdr_ev.aig_len.toNat ∧
           (bytes progPtr progBytes ⋆
@@ -207,7 +195,7 @@ private theorem bv_solve_bytes_sat_coi_vals_ge_3456
             show hdr_mp.marks_ptr = marksPtr from rfl] at hm_c
           have hm1_l' : marks1.length = hdr_ev.aig_len.toNat := hm1_l
           rw [hm1_l']
-          exact sep_cast hm_c sep_rearr_coi.symm⟩⟩
+          fperm hm_c⟩⟩
     obtain ⟨⟨marks1, hm1_l, hm_coi⟩, f_coi, hrun_coi⟩ :=
       detOutcome_spec bbCoreAt_moduleOk rfl mem_bbCore_coiMark hwp_coi
     let m_coi := (detOutcome bbCoreModule (Tseitin.fns[0]) ⟨workPtr, rootLit, ()⟩ m_mp).2
@@ -248,11 +236,11 @@ private theorem bv_solve_bytes_sat_coi_vals_ge_3456
         haig_w, haig_l, hm1_l, hroot_lt, hmptr_ne, by rw [sep_comm]; exact hm_coi,
         fun _ hdr_d m_d =>
           ⟨fun _ ⟨_, hdend, hdlen, hdge, hmd⟩ =>
-              ⟨hdr_d, fun _ => ⟨hdend, hdlen, hdge, sep_cast hmd (by ac_rfl)⟩,
+              ⟨hdr_d, fun _ => ⟨hdend, hdlen, hdge, by fperm hmd⟩,
                 fun hf => by cases hf⟩,
            fun _ hmd =>
               ⟨hdr_d, (fun ht => by cases ht),
-                fun _ => sep_cast hmd (by ac_rfl)⟩⟩⟩
+                fun _ => by fperm hmd⟩⟩⟩
     obtain ⟨⟨hdr_d, hdt, hdf⟩, f_dim, hrun_dim⟩ :=
       detOutcome_spec bbCoreAt_moduleOk rfl mem_bbCore_dimacsWrite hwp_dim
     let res_dim := detOutcome bbCoreModule (Tseitin.fns[7]) ⟨workPtr, rootLit, ()⟩ m_coi
@@ -272,14 +260,11 @@ private theorem bv_solve_bytes_sat_coi_vals_ge_3456
       have hre : (region (workPtr + 128#64)
           (hdr_d.dimacs_start.toNat - (workPtr + 128#64).toNat) ⋆
           (bytes progPtr progBytes ⋆ bvHdrMem workPtr hdr_d ⋆
-            bytes hdr_d.dimacs_start dbs)) res_dim.2 := sep_cast hm_d_reg (by ac_rfl)
+            bytes hdr_d.dimacs_start dbs)) res_dim.2 := by fperm hm_d_reg
       obtain ⟨preData, hpre_len, hm_p⟩ := region_sep_elim hre
       have hm_dim : (bytes progPtr progBytes ⋆ bvHdrMem workPtr hdr_d ⋆
           bytes (workPtr + 128#64) preData ⋆ bytes hdr_d.dimacs_start dbs) res_dim.2 := by
-        change (bytes (workPtr + 128#64) preData ⋆
-          (bytes progPtr progBytes ⋆ bvHdrMem workPtr hdr_d ⋆
-            bytes hdr_d.dimacs_start dbs)) res_dim.2 at hm_p
-        exact sep_cast hm_p (by ac_rfl)
+        fperm [bytes] hm_p
       let dstart := hdr_d.dimacs_start; let kcap := dstart - workPtr
       have hdend' : dstart.toNat + dbs.length = workPtr.toNat + workInit.length := by
         dsimp only [dstart]; rw [hwb2_nat] at hdend; omega
@@ -289,7 +274,7 @@ private theorem bv_solve_bytes_sat_coi_vals_ge_3456
         BitVec.eq_of_toNat_eq (by
           rw [BitVec.toNat_add, hkcap_nat, Nat.mod_eq_of_lt (by omega)]; omega)
       let m_k := storeMem res_dim.2 i64 workPtr 0#64
-      obtain ⟨_, hm_k_h⟩ := store_hdr_work_base 0#64 (sep_cast hm_dim (by ac_rfl) :
+      obtain ⟨_, hm_k_h⟩ := store_hdr_work_base 0#64 (by fperm hm_dim :
         (bvHdrMem workPtr hdr_d ⋆ (bytes progPtr progBytes ⋆
           bytes (workPtr + 128#64) preData ⋆ bytes dstart dbs)) res_dim.2)
       let kwork := bvHdrBytes { hdr_d with work_base := 0#64 } ++ preData
@@ -307,10 +292,10 @@ private theorem bv_solve_bytes_sat_coi_vals_ge_3456
                 bytes dstart dbs)) m_k :=
             sep_mono (fun _ h =>
               (bvHdrMem_iff_bytes workPtr { hdr_d with work_base := 0#64 } _).mp h) hm_k_h
-          exact sep_cast hm_k_b (by ac_rfl)
+          fperm hm_k_b
         have hj := bytes_append_join (a := workPtr) (ys := preData)
           (by rw [bvHdrBytes_length, hpre_len]; omega) h1
-        rw [sep_assoc, sep_emp]; exact sep_cast hj (by ac_rfl)
+        fperm hj
       obtain ⟨fuelK, _, rK, kworkOut, _, m_fin, _, hK_sig, hrunK, _, hkwo_len, _,
           hm_fin, _, hK_lt, hK_10⟩ :=
         kbPlanLinked_kissatOverlay_strong (progPtr₁ := progPtr) (progPtr₂ := progPtr)
@@ -345,9 +330,10 @@ private theorem bv_solve_bytes_sat_coi_vals_ge_3456
           rw [hkwo_len, show BitVec.ofNat 64 kcap.toNat = kcap from
             BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt kcap.isLt]),
             ← hdstart_eq]
-          rw [sep_assoc, sep_emp] at hm_fin; exact sep_cast hm_fin (by ac_rfl)
-        exact sep_cast (bytes_append_join (a := workPtr) (xs := kworkOut) (ys := dbs)
-          (by rw [hkwo_len]; omega) h1) (by ac_rfl)
+          fperm hm_fin
+        have hj := bytes_append_join (a := workPtr) (xs := kworkOut) (ys := dbs)
+          (by rw [hkwo_len]; omega) h1
+        fperm hj
       have hl1 := loadBytes_sep_At (bs := kworkOut ++ dbs)
         (by rw [List.length_append, hkwo_len]; omega)
         (by rw [sep_comm]; exact hm_fin_join)
@@ -753,5 +739,11 @@ public theorem bv_solve_bytes_pure_det :
   obtain ⟨F, hF⟩ := detFunc_of_reloc Valid Obs hcanon hinv
   exact ⟨F, fun progBytes wInit fuel progPtr workPtr hfit hbuf hdj hwfit =>
     hF ⟨(progBytes, wInit, fuel), hfit⟩ (progPtr, workPtr) ⟨hbuf, hdj, hwfit⟩⟩
+
+private theorem bvFiDetReloc_std3_bundle : True := by
+  let _ := @bv_solve_bytes_reloc; let _ := @bv_solve_bytes_pure_det
+  trivial
+
+#assert_std3 bvFiDetReloc_std3_bundle
 
 end LeanQbe.T.Examples.FastInterp

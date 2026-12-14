@@ -487,12 +487,17 @@ private theorem ar_cpow2_wp (Γ : T.Env) :
 public theorem specs_sigs :
     specs.map SpecEntry.sig = fns.map Fn.sig := rfl
 
+private theorem has_at {Γ : T.Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {e : SpecEntry} (he : ts[i]? = some e) (hx : e.spec.XFree := by xfree) :
+    Γ.Has e.name e.spec :=
+  T.Env.Sat.has h (List.mem_of_getElem? he) hx
+
 /-- Canonical segment certificate for `Arisca.Src.Header` (`10` functions, `deps = []`). -/
 public theorem cert :
     SegCert ([] : List SpecEntry) fns specs := by
   intro Γ _ hSat
-  have hRd := has_ar_rd32 hSat
-  have hMul := has_u64_mul128 hSat
+  have hRd := has_at hSat 0 rfl
+  have hMul := has_at hSat 3 rfl
   simp only [TableImpl, fns, arisca_hdr_fns, specs]
   exact
     ⟨ SpecEntry.Impl.of (ar_rd32_wp Γ)

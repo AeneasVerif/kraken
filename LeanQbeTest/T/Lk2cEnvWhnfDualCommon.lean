@@ -656,7 +656,7 @@ private theorem lk2c_decl_hints_native_wp (Γ : Env)
                           dsimp only [vals, Arg.val, lkCinfoHasValueSpec, lkObjTagSpec]
                           rw [ite_eq_right (by simp [hCI_ns])]
                           refine ⟨hdrCI, FCiR, hmCi, ?_⟩
-                          rw [ite_eq_left (Or.inl (by decide : hdrCI.tag.setWidth 32 = 1#32))]
+                          rw [ite_eq_left (by decide : hdrCI.tag.setWidth 32 = 1#32)]
                           sym =>
                             fsteps_nogrp
                             ftactic =>

@@ -118,51 +118,6 @@ INTERPRETED_BUILD_LIBS: tuple[str, ...] = (
     "LeanQbeTest.T.KissatOracleSegs",
 )
 
-FIDELITY_HELPER_THMS: tuple[str, ...] = (
-    "private theorem chunksHints_append {T : Target} {lt : LegalTarget} {exits : List Sym}",
-    "    {nX : Nat} :",
-    "    ∀ (cs₁ cs₂ : List (CompiledChunk T lt exits nX)),",
-    "      chunksHints (cs₁ ++ cs₂) = chunksHints cs₁ ++ chunksHints cs₂",
-    "  | [], _ => rfl",
-    "  | c :: cs₁, cs₂ => by",
-    "    show c.hints ++ chunksHints (cs₁ ++ cs₂) = (c.hints ++ chunksHints cs₁) ++ chunksHints cs₂",
-    "    rw [chunksHints_append cs₁ cs₂, List.append_assoc]",
-    "",
-    "private theorem chunksHints_allChunks_nil {T : Target} {lt : LegalTarget} {exits : List Sym}",
-    "    {nX maxB : Nat} :",
-    "    chunksHints (SegChunks.allChunks ([] : List (SegChunks T lt exits nX maxB))) = [] := rfl",
-    "",
-    "private theorem chunksHints_allChunks_cons {T : Target} {lt : LegalTarget} {exits : List Sym}",
-    "    {nX maxB : Nat} (s : SegChunks T lt exits nX maxB)",
-    "    (ss : List (SegChunks T lt exits nX maxB)) :",
-    "    chunksHints (SegChunks.allChunks (s :: ss)) =",
-    "      chunksHints s.chunks ++ chunksHints (SegChunks.allChunks ss) := by",
-    "  change chunksHints (s.chunks ++ SegChunks.allChunks ss) = _",
-    "  exact chunksHints_append s.chunks (SegChunks.allChunks ss)",
-    "",
-    "private theorem hints_singleton_eq {T : Target} {lt : LegalTarget} {exits : List Sym}",
-    "    {nX maxB : Nat} {a : List T.Hints} {s : SegChunks T lt exits nX maxB}",
-    "    (ha : a = chunksHints s.chunks) :",
-    "    a = chunksHints (SegChunks.allChunks [s]) := by",
-    "  rw [chunksHints_allChunks_cons, chunksHints_allChunks_nil, List.append_nil, ha]",
-    "",
-    "private theorem hints_cons_eq {T : Target} {lt : LegalTarget} {exits : List Sym}",
-    "    {nX maxB : Nat} {a b : List T.Hints} {s : SegChunks T lt exits nX maxB}",
-    "    {ss : List (SegChunks T lt exits nX maxB)}",
-    "    (ha : a = chunksHints s.chunks)",
-    "    (hb : b = chunksHints (SegChunks.allChunks ss)) :",
-    "    a ++ b = chunksHints (SegChunks.allChunks (s :: ss)) := by",
-    "  rw [chunksHints_allChunks_cons, ha, hb]",
-    "",
-    "private theorem hints_append_allChunks {T : Target} {lt : LegalTarget} {exits : List Sym}",
-    "    {nX maxB : Nat} {a b : List T.Hints} {ss₁ ss₂ : List (SegChunks T lt exits nX maxB)}",
-    "    (ha : a = chunksHints (SegChunks.allChunks ss₁))",
-    "    (hb : b = chunksHints (SegChunks.allChunks ss₂)) :",
-    "    a ++ b = chunksHints (SegChunks.allChunks (ss₁ ++ ss₂)) := by",
-    "  rw [SegChunks.allChunks_append, chunksHints_append, ha, hb]",
-    "",
-)
-
 HINT_DEF_RE = re.compile(r"@\[expose\]\s+def\s+hint_([A-Za-z0-9_]+)\s*:")
 EXT_DEF_RE = re.compile(r"@\[expose\]\s+def\s+ext_([A-Za-z0-9_]+)\s*:")
 EXCLUDE_RE = re.compile(r"\(exclude\s*:=\s*\[(.*?)\]\)", re.S)
@@ -393,8 +348,10 @@ def render_fidelity_obj_shard(
             fn_id = gbs.to_lean_ident(fn)
             imports.append(f"public import LeanQbe.T.Examples.Kissat.Build.{dir_nm}.{s}.{fn_id}")
     imports.append("import LeanQbe.T.FlatLemmas")
+    if has_heavy:
+        imports.append("import LeanQbe.T.MainChunkHints")
 
-    body: list[str] = list(FIDELITY_HELPER_THMS) if has_heavy else []
+    body: list[str] = []
     for s in shard_segs:
         runs = _seg_run_details(snap, dir_nm, s)
         if len(runs) == 1 and runs[0][0] == "seg":
@@ -408,12 +365,41 @@ def render_fidelity_obj_shard(
                 ]
             )
         else:
-            for r_idx, (_, cert_e, fn_list) in enumerate(runs):
-                body.append(f"private theorem h_{s}_{r_idx} :")
-                elems = [f"Oracle.{dir_nm}.{s}.hint_{fn}" for fn in fn_list]
-                body.extend(_pack_bracket_items("    ", "      ", elems, " =", mid_cap=95))
-                body.extend([f"      chunksHints {cert_e}.chunks := by", "  t_kernel_rfl", ""])
             cert_exprs = [ce for _, ce, _ in runs]
+            n_runs = len(runs)
+            run_offs: list[int] = []
+            acc = 0
+            for _, _, fn_list in runs:
+                run_offs.append(acc)
+                acc += len(fn_list)
+            chunk_sz = 12
+            if n_runs > 20:
+                starts = list(range(0, n_runs, chunk_sz))
+                for g_idx in range(len(starts) - 1, 0, -1):
+                    st = starts[g_idx]
+                    en = starts[g_idx + 1] if g_idx + 1 < len(starts) else n_runs
+                    body.extend(
+                        [
+                            f"private theorem h_{s}_t{g_idx} :",
+                            f"    Oracle.{dir_nm}.{s}.hints.drop {run_offs[st]} =",
+                            "      chunksHints (SegChunks.allChunks",
+                        ]
+                    )
+                    body.extend(_pack_bracket_items("      ", "        ", cert_exprs[st:], ") := by"))
+                    for r_idx in range(st, en):
+                        cnt = len(runs[r_idx][2])
+                        if r_idx < n_runs - 1:
+                            body.append(
+                                f"  refine hints_drop_cons {targ} {run_offs[r_idx]} {cnt} ?_ ?_; t_kernel_rfl"
+                            )
+                        else:
+                            body.append(f"  refine hints_singleton_eq (T := {targ}) ?_; t_kernel_rfl")
+                    if g_idx + 1 < len(starts):
+                        body.append(f"  exact h_{s}_t{g_idx + 1}")
+                    body.append("")
+                head_en = starts[1]
+            else:
+                head_en = n_runs
             body.extend(
                 [
                     f"theorem h_sub_{s} :",
@@ -422,29 +408,32 @@ def render_fidelity_obj_shard(
                 ]
             )
             body.extend(_pack_bracket_items("      ", "        ", cert_exprs, ") := by"))
-            body.append("  change")
-            n_runs = len(runs)
-            for r_idx, (_, _, fn_list) in enumerate(runs):
-                elems = [f"Oracle.{dir_nm}.{s}.hint_{fn}" for fn in fn_list]
-                op = "    (" if (0 < r_idx < n_runs - 1) else "    "
-                if r_idx < n_runs - 1:
-                    body.extend(_pack_bracket_items(op, "      ", elems, " ++"))
-                elif n_runs == 2:
-                    body.extend(_pack_bracket_items("    ", "      ", elems, " = _"))
-                else:
-                    body.extend(_pack_bracket_items("    ", "      ", elems, ""))
-                    body.append("    " + ")" * (n_runs - 2) + " = _")
-            for r_idx in range(n_runs - 1):
-                body.extend(
-                    [
-                        f"  refine hints_cons_eq (T := {targ}) ?_ ?_",
-                        f"  · exact h_{s}_{r_idx}",
-                    ]
-                )
-            body.extend([f"  exact hints_singleton_eq (T := {targ}) h_{s}_{n_runs - 1}", ""])
+            if n_runs == 1:
+                body.append(f"  refine hints_singleton_eq (T := {targ}) ?_; t_kernel_rfl")
+            else:
+                for r_idx in range(head_en):
+                    cnt = len(runs[r_idx][2])
+                    if r_idx == 0:
+                        body.append(f"  refine hints_take_drop_cons {targ} {cnt} ?_ ?_; t_kernel_rfl")
+                    elif r_idx < n_runs - 1:
+                        body.append(
+                            f"  refine hints_drop_cons {targ} {run_offs[r_idx]} {cnt} ?_ ?_; t_kernel_rfl"
+                        )
+                    else:
+                        body.append(f"  refine hints_singleton_eq (T := {targ}) ?_; t_kernel_rfl")
+                if n_runs > 20:
+                    body.append(f"  exact h_{s}_t1")
+            body.append("")
 
     if body and body[-1] == "":
         body.pop()
+
+    open_lines = [
+        f"open LeanQbe.T LeanQbe.T.{dir_nm}",
+        *(["open LeanQbe.T.MainChunkHints"] if has_heavy else []),
+        "open LeanQbe.T.Examples.Kissat.Build",
+        f"open LeanQbe.T.Examples.Kissat.Build.{dir_nm}",
+    ]
 
     return "\n".join(
         [
@@ -466,9 +455,7 @@ def render_fidelity_obj_shard(
             "",
             f"namespace LeanQbe.T.{dir_nm}.KissatFidelityObjS{shard_idx}",
             "",
-            f"open LeanQbe.T LeanQbe.T.{dir_nm}",
-            "open LeanQbe.T.Examples.Kissat.Build",
-            f"open LeanQbe.T.Examples.Kissat.Build.{dir_nm}",
+            *open_lines,
             "",
             *body,
             "",
@@ -494,28 +481,42 @@ def render_fidelity_obj_master(
         f"import LeanQbe.T.{dir_nm}.KissatFidelityObjS{i}" for i in range(len(shard_groups))
     ]
 
-    proof_lines: list[str] = []
-    for idx, s in enumerate(subs):
-        s_idx = seg_to_shard[s]
+    sub_spans: list[tuple[int, int, bool, int, str]] = []
+    pos = 0
+    for s in subs:
         runs = _seg_run_details(snap, dir_nm, s)
-        is_last = idx == len(subs) - 1
-        if len(runs) == 1 and runs[0][0] == "seg":
-            if is_last:
-                proof_lines.append(
-                    f"  exact hints_singleton_eq (T := {targ}) KissatFidelityObjS{s_idx}.h_sub_{s}"
-                )
+        is_single_seg = len(runs) == 1 and runs[0][0] == "seg"
+        sub_spans.append((pos, len(runs), is_single_seg, seg_to_shard[s], s))
+        pos += len(runs)
+    total_segs = pos
+
+    proof_lines: list[str] = [
+        f"  refine hints_of_take_eq {targ} {total_segs} ?_ ?_; t_kernel_rfl",
+    ]
+    for start, length, is_single_seg, s_idx, s in reversed(sub_spans[1:]):
+        h_ref = f"KissatFidelityObjS{s_idx}.h_sub_{s}"
+        if is_single_seg:
+            cand = f"  refine hints_take_split1 {targ} {start} {h_ref} ?_ ?_; t_kernel_rfl"
+            if len(cand) <= MAX_COL:
+                proof_lines.append(cand)
             else:
-                proof_lines.append(f"  refine hints_cons_eq (T := {targ}) ?_ ?_")
-                proof_lines.append(f"  · exact KissatFidelityObjS{s_idx}.h_sub_{s}")
+                proof_lines.append(f"  refine hints_take_split1 {targ} {start}")
+                proof_lines.append(f"    {h_ref} ?_ ?_; t_kernel_rfl")
         else:
-            cert_exprs = [ce for _, ce, _ in runs]
-            if is_last:
-                proof_lines.append(f"  exact KissatFidelityObjS{s_idx}.h_sub_{s}")
+            cand = f"  refine hints_take_split {targ} {start} {length} {h_ref} ?_ ?_; t_kernel_rfl"
+            if len(cand) <= MAX_COL:
+                proof_lines.append(cand)
             else:
-                proof_lines.append(f"  refine hints_append_allChunks (T := {targ})")
-                proof_lines.append("    (ss₁ :=")
-                proof_lines.extend(_pack_bracket_items("      ", "        ", cert_exprs, ")"))
-                proof_lines.append(f"    KissatFidelityObjS{s_idx}.h_sub_{s} ?_")
+                proof_lines.append(f"  refine hints_take_split {targ} {start} {length}")
+                proof_lines.append(f"    {h_ref} ?_ ?_; t_kernel_rfl")
+    _, first_len, first_single, first_sidx, first_s = sub_spans[0]
+    first_ref = f"KissatFidelityObjS{first_sidx}.h_sub_{first_s}"
+    if first_single:
+        proof_lines.append(f"  refine hints_take_init1 {targ} {first_ref} ?_; t_kernel_rfl")
+    else:
+        proof_lines.append(
+            f"  refine hints_take_init {targ} {first_len} {first_ref} ?_; t_kernel_rfl"
+        )
 
     if is_x64:
         hdr_doc = [
@@ -660,6 +661,8 @@ def render_fidelity_obj_master(
             f"public import LeanQbe.T.Examples.Kissat.Build.{dir_nm}.FEmitData",
             f"public import LeanQbe.T.Examples.Kissat.Build.{dir_nm}.Full",
             *shard_imps,
+            "import LeanQbe.T.FlatLemmas",
+            "import LeanQbe.T.MainChunkHints",
             "",
             *hdr_doc,
             "",
@@ -670,16 +673,14 @@ def render_fidelity_obj_master(
             f"namespace LeanQbe.T.{dir_nm}.KissatFidelityObj",
             "",
             f"open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.{dir_nm} LeanQbe.T.{dir_nm}.AsmV2",
+            "open LeanQbe.T.MainChunkHints",
             "open LeanQbe.T.Examples.Kissat.Build",
             f"open LeanQbe.T.Examples.Kissat.Build.{dir_nm}",
             "",
-            *FIDELITY_HELPER_THMS,
             "/-- `FEmitData.hints` is exactly the hint list of `Full.fullCert.chunks`. -/",
             f"theorem fid_{short}_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks := by",
             "  change FEmitData.hints = chunksHints (SegChunks.allChunks Full.allSegChunks)",
             "  unfold FEmitData.hints",
-            "  simp only [List.append_assoc]",
-            "  unfold Full.allSegChunks",
             *proof_lines,
             "",
             *tail_thms,
@@ -1146,7 +1147,7 @@ def clean_stale_heavy_fn_files(out_root: Path, *, dry_run: bool) -> int:
         if not base.is_dir():
             continue
         for seg_file in sorted(base.glob("*.lean")):
-            if seg_file.name in ("Full.lean", "FEmitData.lean"):
+            if seg_file.name in ("Full.lean", "FEmitData.lean", "PlainMode.lean"):
                 continue
             seg = seg_file.stem
             sub_dir = base / seg

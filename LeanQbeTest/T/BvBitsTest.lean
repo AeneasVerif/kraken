@@ -386,11 +386,11 @@ theorem multi_branch_tree_wp (Γ : Env) (X : XPost) (m : Mem 64) (a b : BitVec 6
   · intro J
     apply C0JoinTree.leaf
     intro hJ
-    c0_hstraight
+    fsteps_straight
     c0_hsplit
     · have ha : (a == 0#64) = true := by simpa using hc
       clear hc
-      c0_hstraight
+      fsteps_straight
       apply C0JoinTree.wp hJ
       refine C0JoinTree.group P ?_ ?_
       · rintro J' ⟨r, ⟨⟩⟩ m' hP
@@ -399,7 +399,7 @@ theorem multi_branch_tree_wp (Γ : Env) (X : XPost) (m : Mem 64) (a b : BitVec 6
       · intro J' hJ'
         apply C0JoinTree.leaf
         intro _
-        c0_hstraight
+        fsteps_straight
         c0_hsplit
         · c0_hsteps_nogrp; apply hJ'; refine ⟨rfl, ?_⟩
           have hb : (b == 0#64) = true := by simpa using hc
@@ -409,7 +409,7 @@ theorem multi_branch_tree_wp (Γ : Env) (X : XPost) (m : Mem 64) (a b : BitVec 6
           simp [ha, hb]
     · have ha : (a == 0#64) = false := by simpa using hc
       clear hc
-      c0_hstraight
+      fsteps_straight
       apply C0JoinTree.wp hJ
       refine C0JoinTree.group P ?_ ?_
       · rintro J' ⟨r, ⟨⟩⟩ m' hP
@@ -418,7 +418,7 @@ theorem multi_branch_tree_wp (Γ : Env) (X : XPost) (m : Mem 64) (a b : BitVec 6
       · intro J' hJ'
         apply C0JoinTree.leaf
         intro _
-        c0_hstraight
+        fsteps_straight
         c0_hsplit
         · c0_hsteps_nogrp; apply hJ'; refine ⟨rfl, ?_⟩
           have hb : b.ult 5#64 = true := by c0_bv_bits

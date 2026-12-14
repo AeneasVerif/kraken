@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.Model.CutSim
-public import LeanQbe.T.Examples.Cec.Spec.ConeSim.Base
+public import LeanQbe.T.Examples.Cec.Spec.ConeSim
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Arena

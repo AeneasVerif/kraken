@@ -4,9 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
-public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
@@ -30,6 +30,91 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
+
+namespace LeanQbe.T.Examples.Bitblast.Spec
+
+public theorem BVWorkspaceOkGen.toUnpinned {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+    {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
+    {htSlots litsPool : List (BitVec 32)}
+    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool) :
+    BVWorkspaceOkGen false cfg hdr atomBases sliceOffs aigWords htSlots litsPool :=
+  have hfit : cfg.work_base.toNat + cfg.avail < 2 ^ 64 := hok.fit
+  have htot := hok.total_eq
+  have h128 : 128 ≤ cfg.avail := by omega
+  have h128_nat : (cfg.work_base + 128).toNat = cfg.work_base.toNat + 128 := by
+    rw [BitVec.toNat_add, show (128 : BitVec 64).toNat = 128 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  { hok with
+    fit := ⟨h128, by rw [h128_nat]; omega⟩
+    hdr_wb := trivial }
+
+public theorem BlastEvalInvGen.toUnpinned {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
+    {progBytes : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
+    {nodes : BinTree ProgNode} {prog : BVLogicalExpr} {hdr : BVHdrState} {g : Aig}
+    {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
+    {htSlots litsPool : List (BitVec 32)} {k : Nat}
+    (hinv : BlastEvalInv cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases sliceOffs aigWords htSlots litsPool k) :
+    BlastEvalInvGen false cfg progPtr progBytes vars cwords nodes prog hdr g
+      atomBases sliceOffs aigWords htSlots litsPool k :=
+  { hinv with ws_ok := hinv.ws_ok.toUnpinned }
+
+namespace Driver
+
+public theorem bvEvalSubSpec_le_genTrue : bvEvalSubSpec.Le (bvEvalSubSpecGen true) := by
+  rintro ⟨h, nodeIdx, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hni, hoom, hinv, hm, hQ⟩
+  subst hh
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hni, hoom, hinv, hm, hQ⟩
+
+public theorem bvEvalSubSpecGenTrue_le_spec : (bvEvalSubSpecGen true).Le bvEvalSubSpec := by
+  rintro ⟨h, nodeIdx, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hni, hoom, hinv, hm, hQ⟩
+  have hh' : h = cfg.work_base := hh
+  subst hh'
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hni, hoom, hinv, hm, hQ⟩
+
+public theorem bvEvalNodeSpec_le_genTrue : bvEvalNodeSpec.Le (bvEvalNodeSpecGen true) := by
+  rintro ⟨h, nodeIdx, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hni, hoom, hinv, hm, hQ⟩
+  subst hh
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hni, hoom, hinv, hm, hQ⟩
+
+public theorem bvEvalNodeSpecGenTrue_le_spec : (bvEvalNodeSpecGen true).Le bvEvalNodeSpec := by
+  rintro ⟨h, nodeIdx, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hni, hoom, hinv, hm, hQ⟩
+  have hh' : h = cfg.work_base := hh
+  subst hh'
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hni, hoom, hinv, hm, hQ⟩
+
+public theorem bvEvalProgramSpec_le_genTrue : bvEvalProgramSpec.Le (bvEvalProgramSpecGen true) := by
+  rintro ⟨h, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hoom, hinv, hm, hQ⟩
+  subst hh
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hoom, hinv, hm, hQ⟩
+
+public theorem bvEvalProgramSpecGenTrue_le_spec :
+    (bvEvalProgramSpecGen true).Le bvEvalProgramSpec := by
+  rintro ⟨h, ⟨⟩⟩ m Q X
+    ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+      hh, hoom, hinv, hm, hQ⟩
+  have hh' : h = cfg.work_base := hh
+  subst hh'
+  exact ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr, g, ab, so, aw, ht, lp, R,
+    rfl, hoom, hinv, hm, hQ⟩
+
+end Driver
+end LeanQbe.T.Examples.Bitblast.Spec
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Lib
 

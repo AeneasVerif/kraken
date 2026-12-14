@@ -91,7 +91,7 @@ private theorem csc_rowIdx_slice_split {ps : BwenCscProbStruct} {pb : CscProbBuf
   rw [array_i32_split_at (ps.pRowIdx + BitVec.ofNat 64 (4 * c0)) (pb.rowIdxWs.drop c0) (c1 - c0)
     (by simp; omega), List.drop_drop, BitVec.add_assoc, ← BitVec.ofNat_add,
     show 4 * c0 + 4 * (c1 - c0) = 4 * c1 by omega, show c0 + (c1 - c0) = c1 by omega]
-  ac_rfl
+  fperm
 
 private theorem csc_vals_slice_split {ps : BwenCscProbStruct} {pb : CscProbBufs}
     {M : CscMat} {P : UnifiedProb} {c0 c1 : Nat}
@@ -455,7 +455,7 @@ public theorem bwen_csc_dot_col_wp (Γ : Env)
     rw [hRshDef]; unfold CscProbMem BwenCscProbMem BwenCertOutMem at hm
     rw [csc_rowIdx_slice_split hVal hc01 hc1N, csc_vals_slice_split hVal hc01 hc1N,
       hrOffEq, hvOffEq] at hm
-    unfold Shield; exact sep_cast hm (by ac_rfl)
+    unfold Shield; exact sep_cast hm (by fperm)
   have hmBack : ∀ lo' hi' m',
       (array64 probPtr ps.toWords ⋆ array64 ps.pColPtr pb.colPtrWs ⋆
         array (t := i32) rOff rSlice ⋆ array64 vOff vSlice ⋆ array64 vPtr vWs ⋆
@@ -467,7 +467,7 @@ public theorem bwen_csc_dot_col_wp (Γ : Env)
     unfold CscProbMem BwenCscProbMem BwenCertOutMem
     rw [csc_rowIdx_slice_split hVal hc01 hc1N, csc_vals_slice_split hVal hc01 hc1N,
       hrOffEq, hvOffEq]
-    unfold Shield at hm'; exact sep_cast hm' (by ac_rfl)
+    unfold Shield at hm'; exact sep_cast hm' (by fperm)
   clear hm hRshDef
   dsimp only [BwenCscProbStruct.toWords, BwenCertOutStruct.toWords] at hmUnf
   let termFn : Nat → Rat := fun t =>

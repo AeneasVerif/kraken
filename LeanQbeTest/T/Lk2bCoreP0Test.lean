@@ -228,12 +228,35 @@ private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : Stri
     let got := fromLkLevel (toLkLevel l).normalize
     let exp := l.normalize
     assertEqIO got exp s!"LkLevel.normalize mismatch on {l}"
+  -- Exact fast-path `Lean.Level.geq.go` oracle (`Lean/Level.lean:801-816`), plus soundness against
+  -- Lean 4.38.0's `Canonical.normalize` fallback in `Lean.Level.geq` & `Lean.Level.isEquiv`.
+  let rec leanGeqGo (u v : Lean.Level) : Bool :=
+    u == v ||
+    let k := fun () =>
+      match v with
+      | .imax v1 v2 => leanGeqGo u v1 && leanGeqGo u v2
+      | _ =>
+        let v' := v.getLevelOffset
+        (u.getLevelOffset == v' || v'.isZero) && u.getOffset ≥ v.getOffset
+    match u, v with
+    | _, .zero => true
+    | u, .max v1 v2 => leanGeqGo u v1 && leanGeqGo u v2
+    | .max u1 u2, v => leanGeqGo u1 v || leanGeqGo u2 v || k ()
+    | .imax _ u2, v => leanGeqGo u2 v
+    | .succ u', .succ v' => leanGeqGo u' v'
+    | _, _ => k ()
   for a in levels do
     for b in levels do
-      assertEqIO ((toLkLevel a).isGeq (toLkLevel b)) (Lean.Level.geq a b)
-        s!"LkLevel.isGeq mismatch on ({a}, {b})"
-      assertEqIO ((toLkLevel a).isEquivalent (toLkLevel b)) (Lean.Level.isEquiv a b)
-        s!"LkLevel.isEquivalent mismatch on ({a}, {b})"
+      let gLk := (toLkLevel a).isGeq (toLkLevel b)
+      assertEqIO gLk (leanGeqGo a.normalize b.normalize)
+        s!"LkLevel.isGeq fast-path mismatch on ({a}, {b})"
+      if gLk then
+        assertEqIO (Lean.Level.geq a b) true s!"LkLevel.isGeq soundness on ({a}, {b})"
+      let eLk := (toLkLevel a).isEquivalent (toLkLevel b)
+      assertEqIO eLk (a == b || a.normalize == b.normalize)
+        s!"LkLevel.isEquivalent fast-path mismatch on ({a}, {b})"
+      if eLk then
+        assertEqIO (Lean.Level.isEquiv a b) true s!"LkLevel.isEquivalent soundness on ({a}, {b})"
   -- 2.4 `LkLevel.substParams` empty `vs` short-circuit (P0-4 bug)
   let luLk := toLkLevel lu
   assertEqIO (luLk.substParams [toLkName `u] []) luLk "substParams empty vs short-circuit"
@@ -330,6 +353,10 @@ extern u64 lk_expr_get_app_num_args(u64 e);
 extern u64 lk_expr_consume_type_annotations(u64 e);
 extern u32 lk_expr_eqv(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
 extern u32 lk_is_likely_unshared(u64 o);
+extern void lk_rep_cache_init(LkReplaceCache *c);
+extern u64 lk_rep_cache_lookup(LkReplaceCache *c, u64 key, u32 off);
+extern u64 lk_rep_cache_insert(LkRuntime *rt, LkReplaceCache *c, u64 key, u32 off, u64 val);
+extern void lk_rep_cache_destroy(LkRuntime *rt, LkReplaceCache *c);
 extern u64 lk_expr_update_sort(LkRuntime *rt, u64 orig, u64 nu);
 extern u64 lk_expr_update_const(LkRuntime *rt, u64 orig, u64 nus);
 extern u64 lk_expr_update_binding_bi(LkRuntime *rt, u64 orig, u64 nty, u64 nbody, u32 bi);
@@ -602,6 +629,35 @@ u64 lk2b_p0_test_expr_map_and_pset(u64 arena, u64 arena_len) {
   lk_rt_destroy(rt);
   return 0ULL;
 }
+
+/* Test 4 (P1-2): `lk_rep_cache_insert` duplicate `(key, off)` keeps first value & 0 RC leak. */
+u64 lk2b_p0_test_rep_cache_keep_first(u64 arena, u64 arena_len) {
+  LkRuntime *rt = (LkRuntime *)arena;
+  lk_rt_init(rt);
+  if (lk_rt_add_region(rt, arena + 4096ULL, arena_len - 4096ULL) == 0ULL) return 351ULL;
+  LkReplaceCache *c = (LkReplaceCache *)(arena + 2048ULL);
+  lk_rep_cache_init(c);
+  u64 k = lk_expr_mk_bvar(rt, lk_box(1ULL));
+  u64 v1 = lk_expr_mk_bvar(rt, lk_box(11ULL));
+  u64 v2 = lk_expr_mk_bvar(rt, lk_box(22ULL));
+  if (k == 0ULL || v1 == 0ULL || v2 == 0ULL || v1 == v2) return 352ULL;
+  if (lk_rep_cache_insert(rt, c, k, 0u, v1) != 1ULL) return 353ULL;
+  if (lk_rep_cache_lookup(c, k, 0u) != v1 || c->len != 1ULL) return 354ULL;
+  /* Duplicate `(k, 0u)` with `v2` MUST keep `v1` (upstream `replace_fn.h:85-86`). */
+  if (lk_rep_cache_insert(rt, c, k, 0u, v2) != 1ULL) return 355ULL;
+  if (lk_rep_cache_lookup(c, k, 0u) != v1 || c->len != 1ULL) return 356ULL;
+  /* Distinct offset `(k, 1u)` inserts `v2` independently without affecting `(k, 0u)`. */
+  if (lk_rep_cache_insert(rt, c, k, 1u, v2) != 1ULL) return 357ULL;
+  if (lk_rep_cache_lookup(c, k, 0u) != v1 || lk_rep_cache_lookup(c, k, 1u) != v2) return 358ULL;
+  if (c->len != 2ULL) return 359ULL;
+  lk_rep_cache_destroy(rt, c);
+  (void)lk_dec(rt, v2);
+  (void)lk_dec(rt, v1);
+  (void)lk_dec(rt, k);
+  if (rt->live_objs != 0ULL) return 360ULL;
+  lk_rt_destroy(rt);
+  return 0ULL;
+}
 "
 
 private def lk2bP0Mod : LeanQbe.T.Module :=
@@ -617,7 +673,8 @@ private def lk2bP0Mod : LeanQbe.T.Module :=
 private def lk2bP0EntryNames : List Sym :=
   [ "lk2b_p0_test_dag_and_unshared"
   , "lk2b_p0_test_helpers"
-  , "lk2b_p0_test_expr_map_and_pset" ]
+  , "lk2b_p0_test_expr_map_and_pset"
+  , "lk2b_p0_test_rep_cache_keep_first" ]
 
 -- 3.1 `FlatInterp` parity
 #eval show IO Unit from do
@@ -658,6 +715,9 @@ private def lk2bP0AsanDriver : String :=
   "    return 1; }\n" ++
   "  r = lk2b_p0_test_expr_map_and_pset((uint64_t)(uintptr_t)arena, sizeof(arena));\n" ++
   "  if (r != 0ULL) { fprintf(stderr, \"FAIL emap %llu\\n\", (unsigned long long)r);\n" ++
+  "    return 1; }\n" ++
+  "  r = lk2b_p0_test_rep_cache_keep_first((uint64_t)(uintptr_t)arena, sizeof(arena));\n" ++
+  "  if (r != 0ULL) { fprintf(stderr, \"FAIL repcache %llu\\n\", (unsigned long long)r);\n" ++
   "    return 1; }\n" ++
   "  printf(\"LK2B_P0_ASAN_OK\\n\");\n" ++
   "  return 0;\n" ++

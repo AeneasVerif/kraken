@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
 public import Kraken.RISCV.ByteSem
 import Kraken.RISCV.Regs
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # `Kraken.RISCV.stepB` Embedding into `BioMachine` (`BioIsa.KrakenBridge`)
@@ -29,6 +31,7 @@ public section
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 
 open Kraken.RISCV
+open LeanQbe.T.FC.Wnf (toBytes_getElem_toBitVec)
 
 /-! ## 1. Memory Coupling, Code Agreement, and `BioKrakenRel` -/
 
@@ -149,233 +152,59 @@ never constraining unreachable mid-instruction halfwords (`pc.toNat % 4 = 2`, R9
 
 /-! ## 2. BitVec, Alignment, and Byte-Fetch Helpers -/
 
-private theorem extractLsb'_toNat {w : Nat} (x : BitVec w) (s len : Nat) :
-    (x.extractLsb' s len).toNat = (x.toNat / 2 ^ s) % 2 ^ len := by
-  simp [BitVec.extractLsb', Nat.shiftRight_eq_div_pow]
-
-private theorem extractLsb'_0_2_toNat (x : BitVec 32) :
-    (x.extractLsb' 0 2).toNat = x.toNat % 4 := by
-  rw [extractLsb'_toNat]; simp
-
-private theorem not_three_getLsbD (k : Nat) (hk : k < 32) :
-    (~~~3#32).getLsbD k = decide (2 ≤ k) := by
-  simp only [BitVec.getLsbD_not, hk, decide_true, Bool.true_and]
-  by_cases h2 : 2 ≤ k
-  · have hdiv : 3 / 2 ^ k = 0 := by
-      apply Nat.div_eq_of_lt
-      have : 4 ≤ 2 ^ k := by
-        have := Nat.pow_le_pow_right (by omega : 0 < 2) h2; omega
-      omega
-    have h3 : (3#32).getLsbD k = false := by
-      simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-        show 3 % 2 ^ 32 = 3 from rfl, hdiv]
-      rfl
-    simp [h3, h2]
-  · have hk2 : k = 0 ∨ k = 1 := by omega
-    rcases hk2 with rfl | rfl <;> decide
-
-private theorem and_not_three_getLsbD (a : BitVec 32) (k : Nat) (hk : k < 32) :
-    (a &&& ~~~3#32).getLsbD k = (a.getLsbD k && decide (2 ≤ k)) := by
-  rw [BitVec.getLsbD_and, not_three_getLsbD k hk]
-
 private theorem and_not_one_eq_self {a : BitVec 32} (heven : a.getLsbD 0 = false) :
-    a &&& ~~~1#32 = a := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  by_cases h0 : i = 0
-  · subst h0; rw [BitVec.getLsbD_and, heven]; rfl
-  · have hdiv : 1 / 2 ^ i = 0 := by
-      apply Nat.div_eq_of_lt
-      have : 2 ≤ 2 ^ i := by
-        have := Nat.pow_le_pow_right (by omega : 0 < 2) (by omega : 1 ≤ i); omega
-      omega
-    have h1 : (1#32).getLsbD i = false := by
-      simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-        show 1 % 2 ^ 32 = 1 from rfl, hdiv]
-      rfl
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_not, h1]
-    simp [hi]
+    a &&& ~~~1#32 = a := by wnf_omega
 
 private theorem and_not_one_idem (x : BitVec 32) :
-    (x &&& ~~~1#32) &&& ~~~1#32 = x &&& ~~~1#32 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_and]
-  cases x.getLsbD i <;> cases (~~~1#32).getLsbD i <;> rfl
+    (x &&& ~~~1#32) &&& ~~~1#32 = x &&& ~~~1#32 := by wnf_omega
 
 private theorem even_of_mod_two_eq_zero (a : BitVec 32) (h : a.toNat % 2 = 0) :
-    a.getLsbD 0 = false := by
-  rw [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not]; omega
+    a.getLsbD 0 = false := by wnf_omega
 
 private theorem mod_two_eq_zero_of_even {a : BitVec 32} (h : a.getLsbD 0 = false) :
-    a.toNat % 2 = 0 := by
-  rw [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at h; omega
+    a.toNat % 2 = 0 := by wnf_omega
 
 private theorem pc_add_sz_even {pc : BitVec 32} {sz : Nat}
     (heven : pc.getLsbD 0 = false) (hsz : sz = 2 ∨ sz = 4) :
-    (pc + BitVec.ofNat 32 sz).getLsbD 0 = false := by
-  apply even_of_mod_two_eq_zero
-  have hpc := mod_two_eq_zero_of_even heven
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-  rcases hsz with rfl | rfl <;> omega
+    (pc + BitVec.ofNat 32 sz).getLsbD 0 = false := by wnf_bv
 
 private theorem int64_toUInt64_toNat_of_zeroExtend (a : BitVec 32) :
-    (Int64.ofBitVec (a.zeroExtend 64)).toUInt64.toNat = a.toNat := by
-  have ha := a.isLt
-  change (a.setWidth 64).toNat = a.toNat
-  rw [BitVec.toNat_setWidth]
-  exact Nat.mod_eq_of_lt (by omega)
+    (Int64.ofBitVec (a.zeroExtend 64)).toUInt64.toNat = a.toNat := by wnf_omega
 
 private theorem int64_setWidth32_of_zeroExtend (a : BitVec 32) :
-    (Int64.ofBitVec (a.zeroExtend 64)).toBitVec.setWidth 32 = a := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, hi]
+    (Int64.ofBitVec (a.zeroExtend 64)).toBitVec.setWidth 32 = a := by wnf_omega
 
 private theorem addr_add_one_same_word {a : BitVec 32} (heven : a.getLsbD 0 = false) :
-    (a + 1#32) &&& ~~~3#32 = a &&& ~~~3#32 := by
-  have hm := mod_two_eq_zero_of_even heven
-  have ha := a.isLt
-  have h1 : (a + 1#32).toNat = a.toNat + 1 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [and_not_three_getLsbD _ k hk, and_not_three_getLsbD _ k hk]
-  by_cases h2 : 2 ≤ k
-  · simp only [h2, decide_true, Bool.and_true]
-    have hdiv : (a.toNat + 1) / 2 ^ k = a.toNat / 2 ^ k := by
-      have hpow : 2 ^ k = 2 * 2 ^ (k - 1) := by
-        conv => lhs; rw [show k = (k - 1) + 1 by omega, Nat.pow_succ, Nat.mul_comm]
-      rw [hpow, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul]
-      rw [show (a.toNat + 1) / 2 = a.toNat / 2 by omega]
-    simp only [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, h1, hdiv]
-  · simp [h2]
+    (a + 1#32) &&& ~~~3#32 = a &&& ~~~3#32 := by wnf_omega
 
 private theorem addr_add_k_same_word {a : BitVec 32} (hal : a.extractLsb' 0 2 = 0#2)
     {k : Nat} (hk : k < 4) :
-    (a + BitVec.ofNat 32 k) &&& ~~~3#32 = a &&& ~~~3#32 := by
-  have hm4 : a.toNat % 4 = 0 := by
-    have h := congrArg BitVec.toNat hal
-    rw [extractLsb'_0_2_toNat] at h; exact h
-  have ha := a.isLt
-  have hak : (a + BitVec.ofNat 32 k).toNat = a.toNat + k := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [and_not_three_getLsbD _ i hi, and_not_three_getLsbD _ i hi]
-  by_cases h2 : 2 ≤ i
-  · simp only [h2, decide_true, Bool.and_true]
-    have hdiv : (a.toNat + k) / 2 ^ i = a.toNat / 2 ^ i := by
-      have hpow : 2 ^ i = 4 * 2 ^ (i - 2) := by
-        conv => lhs; rw [show i = 2 + (i - 2) by omega, Nat.pow_add]
-      rw [hpow, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul]
-      rw [show (a.toNat + k) / 4 = a.toNat / 4 by omega]
-    simp only [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, hak, hdiv]
-  · simp [h2]
+    (a + BitVec.ofNat 32 k) &&& ~~~3#32 = a &&& ~~~3#32 := by wnf_omega
 
 private theorem lane_even_eq (a : BitVec 32) (heven : a.getLsbD 0 = false) :
     (a.extractLsb' 0 2).toNat = if a.getLsbD 1 then 2 else 0 := by
-  have hm := mod_two_eq_zero_of_even heven
-  rw [extractLsb'_0_2_toNat]
-  have hb1 : a.getLsbD 1 = decide ((a.toNat / 2) % 2 = 1) := by
-    rw [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.pow_one, Nat.one_and_eq_mod_two]
-    cases h : (a.toNat / 2) % 2 == 0 with
-    | true =>
-      have h0 : (a.toNat / 2) % 2 = 0 := beq_iff_eq.mp h
-      rw [h0]; rfl
-    | false =>
-      have hne : (a.toNat / 2) % 2 ≠ 0 := fun heq => by rw [heq] at h; cases h
-      have h1 : (a.toNat / 2) % 2 = 1 := by omega
-      rw [h1]; rfl
-  rw [hb1]
-  by_cases h1 : (a.toNat / 2) % 2 = 1
-  · rw [decide_eq_true h1]; simp only [↓reduceIte]; omega
-  · rw [decide_eq_false h1]; simp only [Bool.false_eq_true, ↓reduceIte]; omega
+  simp only [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+    Nat.one_and_eq_mod_two]
+  split <;> wnf_omega
 
 private theorem lane_even_plus1_eq (a : BitVec 32) (heven : a.getLsbD 0 = false) :
     ((a + 1#32).extractLsb' 0 2).toNat = if a.getLsbD 1 then 3 else 1 := by
-  have hm := mod_two_eq_zero_of_even heven
-  have ha := a.isLt
-  have ha1 : (a + 1#32).toNat = a.toNat + 1 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
   have hl := lane_even_eq a heven
-  rw [extractLsb'_0_2_toNat] at hl ⊢
-  rw [ha1]
-  cases hb : a.getLsbD 1 <;> rw [hb] at hl <;>
-    simp only [Bool.false_eq_true, ↓reduceIte] at hl ⊢ <;> omega
-
-private theorem bv_append_toNat {m n : Nat} (a : BitVec m) (b : BitVec n) :
-    (a ++ b).toNat = a.toNat * 2 ^ n + b.toNat := by
-  rw [BitVec.toNat_append]
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or, Nat.testBit_shiftLeft]
-  by_cases hi : i < n
-  · have hge : ¬(n ≤ i) := by omega
-    have hmul : (a.toNat * 2 ^ n + b.toNat) / 2 ^ i % 2 = b.toNat / 2 ^ i % 2 := by
-      have hpow : 2 ^ n = 2 ^ i * 2 ^ (n - i) := by
-        rw [← Nat.pow_add, Nat.add_sub_of_le (by omega)]
-      have h2 : 2 ^ (n - i) = 2 * 2 ^ (n - i - 1) := by
-        conv => lhs; rw [show n - i = (n - i - 1) + 1 by omega, Nat.pow_succ, Nat.mul_comm]
-      rw [hpow, show a.toNat * (2 ^ i * 2 ^ (n - i)) = (a.toNat * 2 ^ (n - i)) * 2 ^ i by ac_rfl,
-          Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.pow_pos (by omega)), h2,
-          show a.toNat * (2 * 2 ^ (n - i - 1)) = (a.toNat * 2 ^ (n - i - 1)) * 2 by ac_rfl,
-          Nat.add_mul_mod_self_right]
-    simp only [hge, decide_false, Bool.false_and, Bool.false_or, Nat.testBit,
-      Nat.shiftRight_eq_div_pow, Nat.one_and_eq_mod_two, hmul]
-  · have hle : n ≤ i := by omega
-    have hb0 : b.toNat.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by omega) hle))
-    have hdiv : (a.toNat * 2 ^ n + b.toNat) / 2 ^ i = a.toNat / 2 ^ (i - n) := by
-      have hpow : 2 ^ i = 2 ^ n * 2 ^ (i - n) := by rw [← Nat.pow_add, Nat.add_sub_of_le hle]
-      rw [hpow, ← Nat.div_div_eq_div_mul, Nat.add_comm,
-          Nat.add_mul_div_right _ _ (Nat.pow_pos (by omega)), Nat.div_eq_of_lt b.isLt, Nat.zero_add]
-    rw [hb0]
-    simp only [hle, decide_true, Bool.true_and, Bool.or_false, Nat.testBit,
-      Nat.shiftRight_eq_div_pow, hdiv]
-
-private theorem bv_append_bytes_16 (w : BitVec 32) (s : Nat) (_hs : s + 16 ≤ 32) :
-    w.extractLsb' (s + 8) 8 ++ w.extractLsb' s 8 = w.extractLsb' s 16 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [bv_append_toNat, extractLsb'_toNat, extractLsb'_toNat, extractLsb'_toNat]
-  have h1 : 2 ^ (s + 8) = 2 ^ s * 256 := by rw [Nat.pow_add]
-  have h2 : (2 ^ 8 : Nat) = 256 := rfl
-  have h3 : (2 ^ 16 : Nat) = 65536 := rfl
-  rw [h1, h2, h3, ← Nat.div_div_eq_div_mul]
-  omega
-
-private theorem bv_append_bytes_16_of16 (v : BitVec 16) :
-    v.extractLsb' 8 8 ++ v.extractLsb' 0 8 = v := by
-  apply BitVec.eq_of_toNat_eq
-  have hv := v.isLt
-  rw [bv_append_toNat, extractLsb'_toNat, extractLsb'_toNat]
-  simp only [Nat.pow_zero, Nat.div_one, show (2 ^ 8 : Nat) = 256 from rfl]
-  omega
+  cases h1 : a.getLsbD 1 <;> simp only [h1, Bool.false_eq_true, ↓reduceIte] at hl ⊢ <;> wnf_omega
 
 private theorem bv_append_bytes_32 (w : BitVec 32) :
     w.extractLsb' 24 8 ++ (w.extractLsb' 16 8 ++ (w.extractLsb' 8 8 ++ w.extractLsb' 0 8)) = w := by
-  apply BitVec.eq_of_toNat_eq; have hw := w.isLt
-  simp only [bv_append_toNat, extractLsb'_toNat]
-  rw [show (2 ^ 0 : Nat) = 1 from rfl, show (2 ^ 8 : Nat) = 256 from rfl,
-      show (2 ^ 16 : Nat) = 65536 from rfl, show (2 ^ 24 : Nat) = 16777216 from rfl, Nat.div_one]
-  omega
-
-private theorem bv_append_assoc4 (b3 b2 b1 b0 : BitVec 8) :
-    (b3 ++ b2) ++ (b1 ++ b0) = b3 ++ (b2 ++ (b1 ++ b0)) := by
-  apply BitVec.eq_of_toNat_eq
-  have h0 := b0.isLt; have h1 := b1.isLt; have h2 := b2.isLt; have h3 := b3.isLt
-  simp only [bv_append_toNat]
-  rw [show (2 ^ 8 : Nat) = 256 from rfl, show (2 ^ 16 : Nat) = 65536 from rfl,
-      show (2 ^ 24 : Nat) = 16777216 from rfl]; omega
+  wnf_omega
 
 private theorem bioReadHalf_eq_bytes (cid : CoreId) (shared : BioSharedState) (a : BitVec 32)
     (heven : a.getLsbD 0 = false) :
     bioReadHalf cid shared a =
       bioReadByte cid shared (a + 1#32) ++ bioReadByte cid shared a := by
-  have hsame := addr_add_one_same_word heven
   have hw : bioReadWord32 cid shared (a + 1#32) = bioReadWord32 cid shared a := by
-    unfold bioReadWord32 routeAddr; rw [hsame]
+    unfold bioReadWord32 routeAddr; rw [addr_add_one_same_word heven]
   unfold bioReadHalf bioReadByte
   rw [hw, lane_even_eq a heven, lane_even_plus1_eq a heven]
-  cases a.getLsbD 1
-  · dsimp only [Bool.false_eq_true, ↓reduceIte]
-    exact (bv_append_bytes_16 _ 0 (by omega)).symm
-  · dsimp only [↓reduceIte]
-    exact (bv_append_bytes_16 _ 16 (by omega)).symm
+  cases a.getLsbD 1 <;> (simp only [Bool.false_eq_true, ↓reduceIte]; wnf_omega)
 
 private theorem bioFetchWord32_eq_bytes (cid : CoreId) (shared : BioSharedState) (a : BitVec 32)
     (heven : a.getLsbD 0 = false) :
@@ -383,12 +212,11 @@ private theorem bioFetchWord32_eq_bytes (cid : CoreId) (shared : BioSharedState)
       bioReadByte cid shared (a + 3#32) ++
         (bioReadByte cid shared (a + 2#32) ++
           (bioReadByte cid shared (a + 1#32) ++ bioReadByte cid shared a)) := by
-  have heven2 : (a + 2#32).getLsbD 0 = false := pc_add_sz_even heven (Or.inl rfl)
   unfold bioFetchWord32
   rw [bioReadHalf_eq_bytes cid shared a heven,
-      bioReadHalf_eq_bytes cid shared (a + 2#32) heven2,
-      show a + 2#32 + 1#32 = a + 3#32 by rw [BitVec.add_assoc]; rfl]
-  exact bv_append_assoc4 _ _ _ _
+      bioReadHalf_eq_bytes cid shared (a + 2#32) (pc_add_sz_even heven (Or.inl rfl)),
+      show a + 2#32 + 1#32 = a + 3#32 by wnf_omega]
+  wnf_omega
 
 private theorem bioReadWord32_eq_bytes (cid : CoreId) (shared : BioSharedState) (a : BitVec 32)
     (hal : a.extractLsb' 0 2 = 0#2) :
@@ -396,15 +224,11 @@ private theorem bioReadWord32_eq_bytes (cid : CoreId) (shared : BioSharedState) 
       bioReadByte cid shared (a + 3#32) ++
         (bioReadByte cid shared (a + 2#32) ++
           (bioReadByte cid shared (a + 1#32) ++ bioReadByte cid shared a)) := by
-  have hm4 : a.toNat % 4 = 0 := by
-    have h := congrArg BitVec.toNat hal
-    rw [extractLsb'_0_2_toNat] at h; exact h
-  have ha := a.isLt
   have hw : ∀ k, k < 4 → bioReadWord32 cid shared (a + BitVec.ofNat 32 k) =
       bioReadWord32 cid shared a := fun k hk => by
     unfold bioReadWord32 routeAddr; rw [addr_add_k_same_word hal hk]
   have hl : ∀ k, k < 4 → ((a + BitVec.ofNat 32 k).extractLsb' 0 2).toNat = k := fun k hk => by
-    rw [extractLsb'_0_2_toNat, BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    wnf_omega
   unfold bioReadByte
   rw [show a + 3#32 = a + BitVec.ofNat 32 3 from rfl,
       show a + 2#32 = a + BitVec.ofNat 32 2 from rfl,
@@ -420,15 +244,7 @@ private theorem bv_pack4_extract (b3 b2 b1 b0 : BitVec 8) :
     (b3 ++ (b2 ++ (b1 ++ b0))).extractLsb' 0 8 = b0 ∧
     (b3 ++ (b2 ++ (b1 ++ b0))).extractLsb' 8 8 = b1 ∧
     (b3 ++ (b2 ++ (b1 ++ b0))).extractLsb' 16 8 = b2 ∧
-    (b3 ++ (b2 ++ (b1 ++ b0))).extractLsb' 24 8 = b3 := by
-  have h0 := b0.isLt; have h1 := b1.isLt; have h2 := b2.isLt; have h3 := b3.isLt
-  have h8 : (2 ^ 8 : Nat) = 256 := rfl
-  have h16 : (2 ^ 16 : Nat) = 65536 := rfl
-  have h24 : (2 ^ 24 : Nat) = 16777216 := rfl
-  refine ⟨?_, ?_, ?_, ?_⟩ <;>
-    (apply BitVec.eq_of_toNat_eq;
-     simp only [extractLsb'_toNat, bv_append_toNat,
-       Nat.pow_zero, Nat.div_one, h8, h16, h24]; omega)
+    (b3 ++ (b2 ++ (b1 ++ b0))).extractLsb' 24 8 = b3 := by wnf_bv
 
 private theorem mergeWordMask_extractByte (old wdata : BitVec 32) (wstrb : BitVec 4)
     (lane : Nat) (hl : lane < 4) :
@@ -446,63 +262,19 @@ private theorem routeAddr_localRam_lt_0x1000 (cfg : FilterConfig) {a : BitVec 32
     (hlt : a.toNat < 0x1000) :
     routeAddr cfg a = .localRam (a.extractLsb' 2 10) := by
   unfold routeAddr
-  have hal : (a &&& ~~~3#32).extractLsb' 28 4 = 0#4 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    have hdiv : a.toNat / 2 ^ (28 + i) = 0 := by
-      apply Nat.div_eq_of_lt
-      have : 2 ^ 12 ≤ 2 ^ (28 + i) := Nat.pow_le_pow_right (by omega) (by omega)
-      omega
-    have hbit : a.getLsbD (28 + i) = false := by
-      simp only [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv]; rfl
-    simp [BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hbit]
-  have hidx : (a &&& ~~~3#32).extractLsb' 2 10 = a.extractLsb' 2 10 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb',
-        and_not_three_getLsbD a (2 + i) (by omega)]
-    simp [hi]
+  have hal : (a &&& ~~~3#32).extractLsb' 28 4 = 0#4 := by wnf_omega
+  have hidx : (a &&& ~~~3#32).extractLsb' 2 10 = a.extractLsb' 2 10 := by wnf_omega
   dsimp only; rw [hal, hidx]; rfl
 
 private theorem extractLsb'_2_10_ne_of_lt_0x1000 {a b : BitVec 32}
     (ha : a.toNat < 0x1000) (hb : b.toNat < 0x1000)
     (hne : a &&& ~~~3#32 ≠ b &&& ~~~3#32) :
-    a.extractLsb' 2 10 ≠ b.extractLsb' 2 10 := by
-  intro heq; apply hne
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [and_not_three_getLsbD a i hi, and_not_three_getLsbD b i hi]
-  by_cases h2 : 2 ≤ i
-  · by_cases h12 : i < 12
-    · have hb' := congrArg (fun x => x.getLsbD (i - 2)) heq
-      simp only [BitVec.getLsbD_extractLsb', show i - 2 < 10 by omega, decide_true,
-        Bool.true_and, show 2 + (i - 2) = i by omega] at hb'
-      simp [h2, hb']
-    · have hdivA : a.toNat / 2 ^ i = 0 := by
-        apply Nat.div_eq_of_lt
-        have : 2 ^ 12 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
-        omega
-      have hdivB : b.toNat / 2 ^ i = 0 := by
-        apply Nat.div_eq_of_lt
-        have : 2 ^ 12 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
-        omega
-      have ha0 : a.getLsbD i = false := by
-        simp only [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, hdivA]; rfl
-      have hb0 : b.getLsbD i = false := by
-        simp only [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, hdivB]; rfl
-      simp [ha0, hb0]
-  · simp [h2]
+    a.extractLsb' 2 10 ≠ b.extractLsb' 2 10 := fun heq => hne (by wnf_omega)
 
 private theorem extractLsb'_2_30_ne_of_word_ne {a b : BitVec 32}
     (hne : a &&& ~~~3#32 ≠ b &&& ~~~3#32) :
-    (a &&& ~~~3#32).extractLsb' 2 30 ≠ (b &&& ~~~3#32).extractLsb' 2 30 := by
-  intro heq; apply hne
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [and_not_three_getLsbD a i hi, and_not_three_getLsbD b i hi]
-  by_cases h2 : 2 ≤ i
-  · have hb' := congrArg (fun x => x.getLsbD (i - 2)) heq
-    simp only [BitVec.getLsbD_extractLsb', show i - 2 < 30 by omega, decide_true,
-      Bool.true_and, show 2 + (i - 2) = i by omega,
-      and_not_three_getLsbD a i hi, and_not_three_getLsbD b i hi, h2, Bool.and_true] at hb'
-    simp [h2, hb']
-  · simp [h2]
+    (a &&& ~~~3#32).extractLsb' 2 30 ≠ (b &&& ~~~3#32).extractLsb' 2 30 :=
+  fun heq => hne (by wnf_omega)
 
 private theorem wordMem_readWord_writeMasked_same {n : Nat} (m : WordMem n) (idx : BitVec n)
     (wdata : BitVec 32) (wstrb : BitVec 4) :
@@ -646,26 +418,14 @@ private theorem bioWriteMasked_preserves_words_outside
         shared.extMem.readWord w) := by
   have hk : (addr.extractLsb' 0 2).toNat < 4 := (addr.extractLsb' 0 2).isLt
   have hrec30 : (((addr &&& ~~~3#32).extractLsb' 2 30) ++ 0#2) +
-      BitVec.ofNat 32 (addr.extractLsb' 0 2).toNat = addr := by
-    apply BitVec.eq_of_toNat_eq; have ha := addr.isLt
-    have hw : (addr &&& ~~~3#32).toNat = (addr.toNat / 4) * 4 := by
-      have hbv : addr &&& ~~~3#32 = (addr >>> 2) <<< 2 := by
-        apply BitVec.eq_of_getLsbD_eq; intro i hi
-        rw [and_not_three_getLsbD addr i hi]; by_cases h2 : 2 ≤ i <;> simp [hi, h2]
-      rw [hbv, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight]
-      simp only [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]; omega
-    rw [BitVec.toNat_add, bv_append_toNat, extractLsb'_toNat, extractLsb'_0_2_toNat, hw]
-    simp only [BitVec.toNat_ofNat]; omega
+      BitVec.ofNat 32 (addr.extractLsb' 0 2).toNat = addr := by wnf_omega
   rcases hflat with hlt | hp | hm
   · unfold bioWriteMasked; rw [routeAddr_localRam_lt_0x1000 shared.filter hlt]; dsimp only
     refine ⟨fun w hnd => ?_, fun _ _ => rfl⟩
     rw [Vec4.get_set_same]
     refine wordMem_readWord_writeMasked_ne _ (fun heq => ?_) _ _
     have hrec10 : (0#20 ++ w ++ 0#2) + BitVec.ofNat 32 (addr.extractLsb' 0 2).toNat = addr := by
-      subst heq; apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_add, bv_append_toNat, bv_append_toNat, extractLsb'_toNat,
-          extractLsb'_0_2_toNat]
-      simp only [BitVec.toNat_ofNat]; omega
+      subst heq; wnf_omega
     exact hnd (addr.extractLsb' 0 2).toNat hk (hrec10.symm ▸ haddr)
   · unfold bioWriteMasked; rw [hp]; dsimp only
     refine ⟨fun _ _ => rfl, fun w hnd => wordMem_readWord_writeMasked_ne _ (fun heq => ?_) _ _⟩
@@ -678,34 +438,19 @@ private theorem bioWriteMasked_preserves_words_outside
 
 private theorem ofInt_ofBytes_1 (b0 : UInt8) :
     BitVec.ofInt 8 (Int.ofBytes [b0]) = b0.toBitVec := by
-  apply BitVec.eq_of_toNat_eq
-  have hb := b0.toBitVec.isLt
-  change (BitVec.ofInt 8 ((0 : Int) * 256 + (b0.toBitVec.toNat : Int))).toNat = b0.toBitVec.toNat
-  rw [BitVec.toNat_ofInt]
-  omega
+  change BitVec.ofInt 8 ((0 : Int) * 256 + (b0.toBitVec.toNat : Int)) = b0.toBitVec; wnf_omega
 
 private theorem ofInt_ofBytes_2 (b0 b1 : UInt8) :
     BitVec.ofInt 16 (Int.ofBytes [b0, b1]) = b1.toBitVec ++ b0.toBitVec := by
-  apply BitVec.eq_of_toNat_eq
-  have h0 := b0.toBitVec.isLt; have h1 := b1.toBitVec.isLt
-  rw [bv_append_toNat]
-  change (BitVec.ofInt 16 (((0 : Int) * 256 + b1.toBitVec.toNat) * 256 + b0.toBitVec.toNat)).toNat =
-    b1.toBitVec.toNat * 2 ^ 8 + b0.toBitVec.toNat
-  rw [BitVec.toNat_ofInt]
-  have hpow : (2 ^ 8 : Nat) = 256 := rfl
-  rw [hpow]; omega
+  change BitVec.ofInt 16 (((0 : Int) * 256 + b1.toBitVec.toNat) * 256 + b0.toBitVec.toNat) = _
+  wnf_omega
 
 private theorem ofInt_ofBytes_4 (b0 b1 b2 b3 : UInt8) :
     BitVec.ofInt 32 (Int.ofBytes [b0, b1, b2, b3]) =
       b3.toBitVec ++ (b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)) := by
-  apply BitVec.eq_of_toNat_eq
-  have h0 := b0.toBitVec.isLt; have h1 := b1.toBitVec.isLt
-  have h2 := b2.toBitVec.isLt; have h3 := b3.toBitVec.isLt
-  simp only [bv_append_toNat]
-  change (BitVec.ofInt 32 (((((0 : Int) * 256 + b3.toBitVec.toNat) * 256 + b2.toBitVec.toNat) *
-    256 + b1.toBitVec.toNat) * 256 + b0.toBitVec.toNat)).toNat = _
-  rw [BitVec.toNat_ofInt, show (2 ^ 8 : Nat) = 256 from rfl,
-      show (2 ^ 16 : Nat) = 65536 from rfl, show (2 ^ 24 : Nat) = 16777216 from rfl]; omega
+  change BitVec.ofInt 32 (((((0 : Int) * 256 + b3.toBitVec.toNat) * 256 + b2.toBitVec.toNat) *
+    256 + b1.toBitVec.toNat) * 256 + b0.toBitVec.toNat) = _
+  wnf_omega
 
 private theorem mem_loadInt_1_some {dmem : Mem 32} {addr : BitVec 32} {i : Int}
     (h : Mem.loadInt dmem addr 1 = some i) :
@@ -772,67 +517,6 @@ private theorem mem_of_get?_some {dmem : Mem 32} {a : BitVec 32} {b : UInt8}
   rw [Std.ExtHashMap.get?_eq_getElem?] at h
   exact Std.ExtHashMap.mem_iff_isSome_getElem?.mpr (by rw [h]; rfl)
 
-private theorem toBytes_bitVec_eq_nat {w n : Nat} (hwn : w = 8 * n) (v : BitVec w) :
-    Int.toBytes n v.toInt = Int.toBytes n (v.toNat : Int) := by
-  rw [← Int.toBytes_emod n v.toInt, ← Int.toBytes_emod n (v.toNat : Int)]
-  congr 1
-  simp only [Int.take, ← hwn]
-  have h1 : v.toInt % (2 : Int) ^ w = (v.toNat : Int) := by
-    rw [BitVec.toInt_eq_toNat_bmod, Int.bmod_def]
-    have hv : (v.toNat : Int) < (2 : Int) ^ w := by exact_mod_cast v.isLt
-    have hp : (0 : Int) < (2 : Int) ^ w := Int.pow_pos (by decide)
-    have hcast : ((2 ^ w : Nat) : Int) = (2 : Int) ^ w := by simp
-    rw [hcast, Int.emod_eq_of_lt (by omega) hv]
-    split
-    · exact Int.emod_eq_of_lt (by omega) hv
-    · have hsub : ((v.toNat : Int) - (2 : Int) ^ w) % (2 : Int) ^ w =
-          (v.toNat : Int) % (2 : Int) ^ w := by
-        have hrew : (v.toNat : Int) - (2 : Int) ^ w = (v.toNat : Int) + (-1) * (2 : Int) ^ w := by
-          omega
-        rw [hrew, Int.add_mul_emod_self_right]
-      rw [hsub, Int.emod_eq_of_lt (by omega) hv]
-  have h2 : (v.toNat : Int) % (2 : Int) ^ w = (v.toNat : Int) := by
-    exact Int.emod_eq_of_lt (by omega) (by exact_mod_cast v.isLt)
-  rw [h1, h2]
-
-private theorem toBytes_getElem_toBitVec {w n k : Nat} (hwn : w = 8 * n)
-    (v : BitVec w) (hk : k < n) :
-    ((Int.toBytes n v.toInt)[k]'(by rw [Int.toBytes_length]; exact hk)).toBitVec =
-      v.extractLsb' (8 * k) 8 := by
-  have hnat : ∀ (m : Nat) (x : Nat) (j : Nat) (hj : j < m),
-      ((Int.toBytes m (x : Int))[j]'(by rw [Int.toBytes_length]; exact hj)).toBitVec =
-        BitVec.ofNat 8 (x / 2 ^ (8 * j)) := by
-    intro m
-    induction m with
-    | zero => intro _ _ hj; omega
-    | succ m ih =>
-      intro x j hj
-      cases j with
-      | zero =>
-        apply BitVec.eq_of_toNat_eq
-        change ((((x : Int) % 256).toNat.toUInt8).toBitVec).toNat = (BitVec.ofNat 8 (x / 1)).toNat
-        have hmod : ((x : Int) % 256).toNat = x % 256 := by omega
-        rw [hmod, BitVec.toNat_ofNat, Nat.div_one]
-        change (x % 256) % 2 ^ 8 = x % 2 ^ 8
-        rw [show (2 ^ 8 : Nat) = 256 from rfl, Nat.mod_mod]
-      | succ j' =>
-        have hdiv : (x : Int) / 256 = ((x / 256 : Nat) : Int) := rfl
-        have hrec := ih (x / 256) j' (by omega)
-        simp only [Int.toBytes, List.getElem_cons_succ, hdiv] at hrec ⊢
-        rw [hrec]
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_ofNat]
-        have hpow : 2 ^ (8 * (j' + 1)) = 256 * 2 ^ (8 * j') := by
-          rw [show 8 * (j' + 1) = 8 + 8 * j' by omega, Nat.pow_add]
-        rw [hpow, ← Nat.div_div_eq_div_mul]
-  have heq := toBytes_bitVec_eq_nat hwn v
-  have hget : ((Int.toBytes n v.toInt)[k]'(by rw [Int.toBytes_length]; exact hk)) =
-      ((Int.toBytes n (v.toNat : Int))[k]'(by rw [Int.toBytes_length]; exact hk)) := by
-    congr 1
-  rw [hget, hnat n v.toNat k hk]
-  apply BitVec.eq_of_toNat_eq
-  rw [extractLsb'_toNat, BitVec.toNat_ofNat]
-
 private theorem storeInt_domain_eq {dmem : Mem 32} {addr : BitVec 32}
     {n : Nat} {i : Int} (v : Int) (hload : Mem.loadInt dmem addr n = some i) :
     ∀ a : BitVec 32, a ∈ Mem.storeInt dmem addr n v ↔ a ∈ dmem := by
@@ -892,18 +576,8 @@ private theorem store_sub_byte {dmem : Mem 32} {addr : BitVec 32} {n : Nat} {i0 
 
 private theorem lane_ne_of_same_word_ne {a b : BitVec 32}
     (hne : a ≠ b) (hsw : a &&& ~~~3#32 = b &&& ~~~3#32) :
-    (a.extractLsb' 0 2).toNat ≠ (b.extractLsb' 0 2).toNat := by
-  intro hle; apply hne
-  have hle' : a.extractLsb' 0 2 = b.extractLsb' 0 2 := BitVec.eq_of_toNat_eq hle
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  by_cases h2 : 2 ≤ i
-  · have hb := congrArg (fun x => x.getLsbD i) hsw
-    simp only [and_not_three_getLsbD _ i hi, h2, decide_true, Bool.and_true] at hb
-    exact hb
-  · have hb := congrArg (fun x => x.getLsbD i) hle'
-    simp only [BitVec.getLsbD_extractLsb', show i < 2 by omega, decide_true,
-      Bool.true_and, Nat.zero_add] at hb
-    exact hb
+    (a.extractLsb' 0 2).toNat ≠ (b.extractLsb' 0 2).toNat :=
+  fun hle => hne (by wnf_omega)
 
 private theorem store_W8_preserves_rel {cid : CoreId} {img : ByteArray} {baseAddr : BitVec 32}
     {shared : BioSharedState} {dmem : Mem 32} {addr : BitVec 32} {v : BitVec 8} {i0 : Int}
@@ -982,20 +656,10 @@ private theorem store_W8_preserves_rel {cid : CoreId} {img : ByteArray} {baseAdd
       rw [List.getElem?_eq_getElem (by rw [Int.toBytes_length]; omega)] at hg
       simp only [Option.some.injEq] at hg; subst hg
       have hv0 := (toBytes_getElem_toBitVec (n := 1) (k := 0) rfl v (by omega)).symm
-      rw [show v.extractLsb' (8 * 0) 8 = v from BitVec.eq_of_toNat_eq (by
-        rw [extractLsb'_toNat]; simp only [Nat.mul_zero, Nat.pow_zero, Nat.div_one]
-        exact Nat.mod_eq_of_lt v.isLt)] at hv0
+      rw [show v.extractLsb' (8 * 0) 8 = v by wnf_omega] at hv0
       exact hv0
     · simp only [heq, ↓reduceIte]
-      have hge : 1 ≤ (a - addr).toNat := by
-        by_cases hz : (a - addr).toNat = 0
-        · exfalso
-          have hsub0 : a - addr = 0#32 := BitVec.eq_of_toNat_eq hz
-          have : a = addr := by
-            have := congrArg (· + addr) hsub0
-            simpa [BitVec.sub_add_cancel] using this
-          exact heq this
-        · omega
+      have hge : 1 ≤ (a - addr).toNat := by wnf_omega
       rw [List.getElem?_eq_none (by rw [Int.toBytes_length]; omega)] at hg
       exact hmemEq a b hg
   · intro a ha; unfold bioWriteByte; rw [hfr.2.2.2.2.1]; exact hmemDom a ((hdom a).mp ha)
@@ -1042,13 +706,7 @@ private theorem store_W16_preserves_rel {cid : CoreId} {img : ByteArray} {baseAd
   have hvv : (v ++ v).extractLsb' 0 8 = v.extractLsb' 0 8 ∧
       (v ++ v).extractLsb' 8 8 = v.extractLsb' 8 8 ∧
       (v ++ v).extractLsb' 16 8 = v.extractLsb' 0 8 ∧
-      (v ++ v).extractLsb' 24 8 = v.extractLsb' 8 8 := by
-    have hsplit : v ++ v =
-        v.extractLsb' 8 8 ++ (v.extractLsb' 0 8 ++ (v.extractLsb' 8 8 ++ v.extractLsb' 0 8)) := by
-      conv => lhs; rw [← bv_append_bytes_16_of16 v]
-      exact bv_append_assoc4 _ _ _ _
-    rw [hsplit]
-    exact bv_pack4_extract _ _ _ _
+      (v ++ v).extractLsb' 24 8 = v.extractLsb' 8 8 := by wnf_bv
   have hbyte : ∀ a, isFlatBioAddr shared.filter a →
       bioReadByte cid (bioWriteHalf cid shared addr v) a =
         if a = addr then v.extractLsb' 0 8
@@ -1105,28 +763,13 @@ private theorem store_W16_preserves_rel {cid : CoreId} {img : ByteArray} {baseAd
     · simp only [h0, ↓reduceIte]
       by_cases h1 : a = addr + 1#32
       · subst h1
-        have hsub1 : (addr + 1#32 - addr).toNat = 1 := by
-          rw [BitVec.add_comm, BitVec.add_sub_cancel]; rfl
+        have hsub1 : (addr + 1#32 - addr).toNat = 1 := by wnf_omega
         simp only [↓reduceIte, hsub1] at hg ⊢
         rw [List.getElem?_eq_getElem (by rw [Int.toBytes_length]; omega)] at hg
         simp only [Option.some.injEq] at hg; subst hg
         exact (toBytes_getElem_toBitVec (n := 2) (k := 1) rfl v (by omega)).symm
       · simp only [h1, ↓reduceIte]
-        have hge : 2 ≤ (a - addr).toNat := by
-          by_cases hlt : (a - addr).toNat < 2
-          · exfalso
-            have h01 : (a - addr).toNat = 0 ∨ (a - addr).toNat = 1 := by omega
-            rcases h01 with hz | ho
-            · have hsub0 : a - addr = 0#32 := BitVec.eq_of_toNat_eq hz
-              have : a = addr := by
-                have := congrArg (· + addr) hsub0; simpa [BitVec.sub_add_cancel] using this
-              exact h0 this
-            · have hsub1 : a - addr = 1#32 := BitVec.eq_of_toNat_eq ho
-              have : a = addr + 1#32 := by
-                have := congrArg (· + addr) hsub1
-                rw [BitVec.sub_add_cancel, BitVec.add_comm] at this; exact this
-              exact h1 this
-          · omega
+        have hge : 2 ≤ (a - addr).toNat := by wnf_omega
         rw [List.getElem?_eq_none (by rw [Int.toBytes_length]; omega)] at hg
         exact hmemEq a b hg
   · intro a ha; unfold bioWriteHalf; rw [hfr.2.2.2.2.1]; exact hmemDom a ((hdom a).mp ha)
@@ -1166,8 +809,6 @@ private theorem store_W32_preserves_rel {cid : CoreId} {img : ByteArray} {baseAd
     (∀ a : BitVec 32, a ∈ dmem' ↔ a ∈ dmem) ∧
     bioOffDmemPreserved cid dmem shared shared' := by
   have hal2 : addr.extractLsb' 0 2 = 0#2 := by unfold isAligned at hal; exact beq_iff_eq.mp hal
-  have hm4 : addr.toNat % 4 = 0 := by
-    have h := congrArg BitVec.toNat hal2; rw [extractLsb'_0_2_toNat] at h; exact h
   have hdom := storeInt_domain_eq v.toInt hload
   have haddrMem : addr ∈ dmem := by
     have h0 := store_sub_byte v.toInt hload (k := 0) (by omega); rwa [BitVec.add_zero] at h0
@@ -1181,52 +822,18 @@ private theorem store_W32_preserves_rel {cid : CoreId} {img : ByteArray} {baseAd
     rw [bioReadByte_bioWriteMasked cid shared hflatAddr hfa]
     by_cases hlt4 : (a - addr).toNat < 4
     · simp only [hlt4, ↓reduceIte]
-      have haEq : a = addr + BitVec.ofNat 32 (a - addr).toNat := by
-        have hs : BitVec.ofNat 32 (a - addr).toNat = a - addr :=
-          BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt (BitVec.isLt _))
-        rw [hs, BitVec.add_comm, BitVec.sub_add_cancel]
+      have haEq : a = addr + BitVec.ofNat 32 (a - addr).toNat := by wnf_omega
       have hsw : a &&& ~~~3#32 = addr &&& ~~~3#32 := by
         rw [haEq]; exact addr_add_k_same_word hal2 hlt4
-      have haddrLt := addr.isLt
       have hlane : (a.extractLsb' 0 2).toNat = (a - addr).toNat := by
         conv => lhs; rw [haEq]
-        rw [extractLsb'_0_2_toNat, BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+        wnf_omega
       simp only [hsw, ↓reduceIte, hlane]
       match (a - addr).toNat, hlt4 with
       | 0, _ | 1, _ | 2, _ | 3, _ => rfl
     · simp only [hlt4, ↓reduceIte]
-      have hnsw : a &&& ~~~3#32 ≠ addr &&& ~~~3#32 := by
-        intro hsw; apply hlt4
-        have haddrEq : addr &&& ~~~3#32 = addr := by
-          apply BitVec.eq_of_getLsbD_eq; intro i hi
-          rw [and_not_three_getLsbD addr i hi]
-          by_cases h2 : 2 ≤ i
-          · simp [h2]
-          · have hb : addr.getLsbD i = false := by
-              have hi2 : i = 0 ∨ i = 1 := by omega
-              rcases hi2 with rfl | rfl
-              · have := congrArg (fun x => x.getLsbD 0) hal2
-                simpa [BitVec.getLsbD_extractLsb'] using this
-              · have := congrArg (fun x => x.getLsbD 1) hal2
-                simpa [BitVec.getLsbD_extractLsb'] using this
-            simp [hb, h2]
-        have ha4 : a = (a &&& ~~~3#32) + BitVec.ofNat 32 (a.extractLsb' 0 2).toNat := by
-          have hbv : (a &&& ~~~3#32) = (a >>> 2) <<< 2 := by
-            apply BitVec.eq_of_getLsbD_eq; intro i hi
-            rw [and_not_three_getLsbD a i hi]
-            by_cases h2 : 2 ≤ i
-            · simp [hi, h2]
-            · simp [h2]
-          apply BitVec.eq_of_toNat_eq
-          have hlt := a.isLt
-          rw [BitVec.toNat_add, hbv, extractLsb'_0_2_toNat, BitVec.toNat_ofNat,
-              BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight]
-          simp only [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
-          omega
-        have hdiff : a = addr + BitVec.ofNat 32 (a.extractLsb' 0 2).toNat := by
-          conv => lhs; rw [ha4, hsw, haddrEq]
-        rw [hdiff, BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat]
-        have hl := (a.extractLsb' 0 2).isLt; omega
+      have hnsw : a &&& ~~~3#32 ≠ addr &&& ~~~3#32 :=
+        fun hsw => absurd (by clear hlt4; wnf_omega) hlt4
       simp only [hnsw, ↓reduceIte]
   have hwo := bioWriteMasked_preserves_words_outside (cid := cid) (wdata := v)
     (wstrb := 0b1111#4) haddrMem hflatAddr
@@ -1234,12 +841,9 @@ private theorem store_W32_preserves_rel {cid : CoreId} {img : ByteArray} {baseAd
     hfr.2.2.2.2.2.1, hfr.2.2.2.2.2.2, hdom,
     ⟨fun a hnd hfa => by
       rw [hbyte a hfa]
-      have hge4 : ¬((a - addr).toNat < 4) := fun hlt4 => by
-        have haEq : a = addr + BitVec.ofNat 32 (a - addr).toNat := by
-          have hs : BitVec.ofNat 32 (a - addr).toNat = a - addr :=
-            BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt (BitVec.isLt _))
-          rw [hs, BitVec.add_comm, BitVec.sub_add_cancel]
-        exact hnd (haEq ▸ store_sub_byte v.toInt hload hlt4)
+      have hge4 : ¬((a - addr).toNat < 4) := fun hlt4 =>
+        hnd ((show a = addr + BitVec.ofNat 32 (a - addr).toNat by wnf_omega) ▸
+          store_sub_byte v.toInt hload hlt4)
       simp only [hge4, ↓reduceIte],
      hwo.1, hwo.2⟩⟩
   · intro a b hg
@@ -1262,12 +866,9 @@ private theorem store_W32_preserves_rel {cid : CoreId} {img : ByteArray} {baseAd
     have hge4 : ¬((baseAddr + BitVec.ofNat 32 off - addr).toNat < 4) := by
       intro hlt4
       let k := (baseAddr + BitVec.ofNat 32 off - addr).toNat
-      have heq : baseAddr + BitVec.ofNat 32 off = addr + BitVec.ofNat 32 k := by
-        have hs : BitVec.ofNat 32 k = baseAddr + BitVec.ofNat 32 off - addr :=
-          BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt (BitVec.isLt _))
-        rw [hs, BitVec.add_comm addr, BitVec.sub_add_cancel]
+      have heq : baseAddr + BitVec.ofNat 32 off = addr + BitVec.ofNat 32 k := by wnf_omega
       apply hcodeDisj (addr + BitVec.ofNat 32 k) (store_sub_byte v.toInt hload hlt4)
-      rw [← heq]; have hbo := hcodeEq.1; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      rw [← heq]; have hbo := hcodeEq.1; wnf_omega
     simp only [hge4, ↓reduceIte]
     exact hcodeEq.2.2 off hoff
   · intro a ha; exact hcodeDisj a ((hdom a).mp ha)
@@ -1363,9 +964,7 @@ private theorem load_agree_W8 {cid : CoreId} {shared : BioSharedState} {dmem : M
     (hload : Mem.loadInt dmem addr 1 = some i) :
     ((bioReadByte cid shared addr).zeroExtend 32).setWidth 8 = BitVec.ofInt 8 i := by
   obtain ⟨b0, hb0, rfl⟩ := mem_loadInt_1_some hload
-  rw [hmemEq addr b0 hb0, ofInt_ofBytes_1]
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  simp [BitVec.zeroExtend, hk]
+  rw [hmemEq addr b0 hb0, ofInt_ofBytes_1]; wnf_omega
 
 private theorem load_agree_W16 {cid : CoreId} {shared : BioSharedState} {dmem : Mem 32}
     {addr : BitVec 32} {i : Int} (hal : isAligned .W16 addr = true)
@@ -1375,9 +974,7 @@ private theorem load_agree_W16 {cid : CoreId} {shared : BioSharedState} {dmem : 
   have heven : addr.getLsbD 0 = false := by unfold isAligned at hal; simpa using hal
   obtain ⟨b0, b1, hb0, hb1, rfl⟩ := mem_loadInt_2_some hload
   rw [bioReadHalf_eq_bytes cid shared addr heven, hmemEq addr b0 hb0,
-      hmemEq (addr + 1#32) b1 hb1, ofInt_ofBytes_2]
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  simp [BitVec.zeroExtend, hk]
+      hmemEq (addr + 1#32) b1 hb1, ofInt_ofBytes_2]; wnf_omega
 
 private theorem load_agree_W32 {cid : CoreId} {shared : BioSharedState} {dmem : Mem 32}
     {addr : BitVec 32} {i : Int} (hal : isAligned .W32 addr = true)
@@ -2334,20 +1931,17 @@ theorem bio_mul_add_sw_witness (cid : CoreId) (a b : BitVec 32)
       rw [List.getElem?_eq_getElem (by rw [Int.toBytes_length]; exact hlt4)] at hg
       simp only [Option.some.injEq] at hg; subst hg
       rw [toBytes_getElem_toBitVec (n := 4) rfl initWord hlt4]
-      have haEq : addr = 0x100#32 + BitVec.ofNat 32 (addr - 0x100#32).toNat := by
-        rw [show BitVec.ofNat 32 (addr - 0x100#32).toNat = addr - 0x100#32 from
-          BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt (BitVec.isLt _)), BitVec.add_comm,
-          BitVec.sub_add_cancel]
+      have haEq : addr = 0x100#32 + BitVec.ofNat 32 (addr - 0x100#32).toNat := by wnf_omega
       have hw : bioReadWord32 cid shared₀ addr = initWord := by
         unfold bioReadWord32 routeAddr; rw [haEq, addr_add_k_same_word rfl hlt4]; rfl
       have hlane : (addr.extractLsb' 0 2).toNat = (addr - 0x100#32).toNat := by
         conv => lhs; rw [haEq]
-        simp only [extractLsb'_0_2_toNat, BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+        wnf_omega
       rw [bioReadByte_eq_extract cid shared₀ addr, hw, hlane]
     · intro addr ha; rw [mem_At_iff, Int.toBytes_length] at ha; rcases ha with ⟨j, hj, rfl⟩
-      left; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      left; wnf_omega
     · intro addr ha; rw [mem_At_iff, Int.toBytes_length] at ha; rcases ha with ⟨j, hj, rfl⟩
-      rw [bioBridgeDemoImg_size]; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      rw [bioBridgeDemoImg_size]; wnf_omega
   have hdec0 : decode32 .RV32 (readU32LE bioBridgeDemoImg 0) =
       some ⟨.MUL .a2 .a0 .a1⟩ := by decide
   have hdec4 : decode32 .RV32 (readU32LE bioBridgeDemoImg 4) =

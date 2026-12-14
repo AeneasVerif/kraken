@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_substitute_arena
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_substitute_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
@@ -34,7 +33,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

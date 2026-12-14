@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Cells
@@ -76,20 +76,17 @@ public theorem region_to_array32 {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^ 6
   rw [int4Array_to_array32] at hmem
   exact ⟨xs.map (BitVec.setWidth 32), by simp [hlen], hmem⟩
 
-private theorem bvHdrMem_eq_At (h : BitVec 64) (s : BVHdrState) :
-    bvHdrMem h s = Eq (s.toBVHdr.At h) :=
-  bvHdrMem_eq_BVHdrState_At h s
-
 public theorem bvHdrMem_to_region {h : BitVec 64} {s : BVHdrState} {m : Mem 64}
     (hm : bvHdrMem h s m) : region h 128 m :=
-  Spec.BVHdr.toBytes_length s.toBVHdr ▸ bytes_to_region ((congrFun (bvHdrMem_eq_At h s) m).mp hm)
+  BVHdrState.toBytes_length s ▸
+    bytes_to_region ((congrFun (bvHdrMem_eq_BVHdrState_At h s) m).mp hm)
 
 attribute [local framecalc →] bvHdrMem_to_region
 
 public theorem region_to_bvHdrMem {h : BitVec 64} {m : Mem 64} (hm : region h 128 m) :
     ∃ s : BVHdrState, bvHdrMem h s m :=
-  let ⟨r, hr⟩ := Spec.BVHdr.of_region hm
-  ⟨toBVHdrState r, (congrFun (bvHdrMem_eq_At h (toBVHdrState r)) m).mpr hr⟩
+  let ⟨r, hr⟩ := BVHdrState.of_region hm
+  ⟨r, (congrFun (bvHdrMem_eq_BVHdrState_At h r) m).mpr hr⟩
 
 /-! ### `BVHdr` Field Load / Store Helpers -/
 

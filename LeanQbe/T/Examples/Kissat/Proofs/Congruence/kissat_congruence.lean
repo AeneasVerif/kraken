@@ -5,23 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_binaries
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find_units_equivs
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_gates
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_ites
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist_extract
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist_merge
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_forward_subsume
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_cong_save_clear_bins
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_cong_restore_bins
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
@@ -51,7 +39,7 @@ set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC

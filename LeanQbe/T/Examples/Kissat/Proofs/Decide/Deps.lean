@@ -5,16 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_decision_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_random_decision_level
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_random_decision
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_decide_core
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_decide
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mode_state_init
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_lcg_next
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
+public import LeanQbe.T.Examples.Kissat.Spec.Decide
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Limits.Contracts
@@ -34,7 +27,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Decide
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

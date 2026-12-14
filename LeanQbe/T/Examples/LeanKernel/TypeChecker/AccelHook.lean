@@ -335,6 +335,12 @@ extern \"C\" u64 lk_cpp0_whnf_core_accel(
     }
   }
   u64 accel_r = lk_cpp0_try_reduce_accel(rt, ctx, hooks, e);
+  if ((u64)ctx != 0ULL && ctx->last_err != LK_WHNF_ERR_OK) {
+    if (accel_r != 0ULL) {
+      lk_dec(rt, accel_r);
+    }
+    return 0ULL;
+  }
   if (accel_r != 0ULL) {
     if ((u64)ctx != 0ULL && ctx->use_cache != 0u) {
       u64 cached_ok = lk_cpp0_whnf_cache_put_ground(&ctx->whnf_cache, e, accel_r);
@@ -343,9 +349,6 @@ extern \"C\" u64 lk_cpp0_whnf_core_accel(
       }
     }
     return accel_r;
-  }
-  if ((u64)ctx != 0ULL && ctx->last_err != LK_WHNF_ERR_OK) {
-    return 0ULL;
   }
   if (fallback_cb == nullptr) {
     return 0ULL;
@@ -373,6 +376,12 @@ extern \"C\" u64 lk_cpp0_whnf_accel(
     }
   }
   u64 accel_r = lk_cpp0_try_reduce_accel_gated(rt, ctx, hooks, e, LK_WHNF_FLAG_DELTA);
+  if ((u64)ctx != 0ULL && ctx->last_err != LK_WHNF_ERR_OK) {
+    if (accel_r != 0ULL) {
+      lk_dec(rt, accel_r);
+    }
+    return 0ULL;
+  }
   if (accel_r != 0ULL) {
     if ((u64)ctx != 0ULL && ctx->use_cache != 0u) {
       u64 cached_ok = lk_cpp0_whnf_cache_put_ground_alloc(rt, &ctx->whnf_cache, e, accel_r);
@@ -381,9 +390,6 @@ extern \"C\" u64 lk_cpp0_whnf_accel(
       }
     }
     return accel_r;
-  }
-  if ((u64)ctx != 0ULL && ctx->last_err != LK_WHNF_ERR_OK) {
-    return 0ULL;
   }
   if (fallback_cb == nullptr) {
     return 0ULL;

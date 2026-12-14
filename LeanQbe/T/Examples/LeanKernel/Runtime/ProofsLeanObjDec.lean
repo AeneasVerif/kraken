@@ -1550,11 +1550,10 @@ theorem lk_drop_children_mpz_aux {Γ : Env}
                 region (cur + 8#64) (o_cur.cap - 8) ⋆ LkPersistMem H_persist ⋆ R)
           w w.delLen w.delLe w.hMinCap w.liveObjs
           ⟨rfl, rfl⟩ (fun q c hqc => by
-            unfold lkSingleExtra at hqc
             by_cases hqcur : q = cur
             · subst hqcur; rw [AllocMap.insert_self, Option.some.injEq] at hqc; subst hqc
               exact ⟨Ne.symm hmpD_ne_cur, w.extra q o_cur.cap
-                (by rw [AllocMap.insert_ne _ (Ne.symm hmpD_ne_cur)]; unfold lkSingleExtra
+                (by rw [AllocMap.insert_ne _ (Ne.symm hmpD_ne_cur)]
                     rw [AllocMap.insert_self])⟩
             · rw [AllocMap.insert_ne _ hqcur] at hqc; simp [AllocMap.empty] at hqc)
           hdisj_mpD (sep_cast hm2_reg (by ac_rfl))

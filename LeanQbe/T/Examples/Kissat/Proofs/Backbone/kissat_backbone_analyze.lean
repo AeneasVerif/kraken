@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
@@ -26,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC

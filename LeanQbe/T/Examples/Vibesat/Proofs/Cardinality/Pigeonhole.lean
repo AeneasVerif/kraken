@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Std.Sat.CNF
+public import Std.Internal.Sat.CNF
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.Cardinality
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense

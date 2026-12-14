@@ -27,12 +27,12 @@
   "exempt_spec_top": [
     "BigNum",
     "Containers",
+    "Core",
     "Ffi",
     "HdrFrame",
     "HdrRecord",
     "Ref",
     "Rt",
-    "RtState",
     "Strings"
   ]
 }

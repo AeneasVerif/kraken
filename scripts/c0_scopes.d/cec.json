@@ -33,9 +33,15 @@
   "legacy_label": "Cec.Proof.*",
   "src_dir": "LeanQbe/T/Examples/Cec/Src",
   "exempt_spec_top": [
+    "AigStrash",
+    "ArtBridge",
+    "ConeSat",
+    "ConeSim",
     "Core",
+    "Driver",
     "HdrFrame",
     "HdrRecord",
+    "Header",
     "Ref"
   ]
 }

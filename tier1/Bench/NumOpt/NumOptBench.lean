@@ -86,6 +86,8 @@ private structure CliOpts where
   useCscJit : Bool := false
   autoCsc : Bool := true
   dsShardsOverride? : Option Nat := none
+  scaleTol : Bool := false
+  numaPin : Bool := true
   deriving Inhabited
 
 private def parseSciFloat (raw : String) : IO Float := do
@@ -171,6 +173,10 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       let some v := sStr.toNat?
         | throw (IO.userError s!"invalid --shards '{sStr}'")
       opts := { opts with dsShardsOverride? := some (max 1 v) }; rest := tl
+    | "--scale-tol" :: tl =>
+      opts := { opts with scaleTol := true }; rest := tl
+    | "--no-numa-pin" :: tl =>
+      opts := { opts with numaPin := false }; rest := tl
     | "--cert-beta" :: f :: tl =>
       opts := { opts with certBetaPath? := some f }; rest := tl
     | "--tol" :: tStr :: tl =>
@@ -359,14 +365,100 @@ private def loadDualShardEntries (useAvx512 : Bool) : IO DualShardEntries := do
     loadNs := t1 - t0, isAvx512 := useAvx512, imgBytes := img.text.size
   }
 
-private def effectiveShardCount (opts : CliOpts) (n p ng : Nat) : Nat :=
+private def parseCpuListIds (raw : String) : Array Nat := Id.run do
+  let mut out : Array Nat := #[]
+  for tok in raw.trimAscii.toString.splitOn "," do
+    let t := tok.trimAscii.toString
+    if !t.isEmpty then
+      let parts := t.splitOn "-"
+      match parts with
+      | [a] =>
+        if let some v := a.toNat? then out := out.push v
+      | [a, b] =>
+        if let (some lo, some hi) := (a.toNat?, b.toNat?) then
+          for c in [lo : hi + 1] do out := out.push c
+      | _ => pure ()
+  return out
+
+private def formatCpuList (cpus : Array Nat) : String := Id.run do
+  if cpus.isEmpty then return ""
+  let sorted := cpus.qsort (· < ·)
+  let mut segs : Array String := #[]
+  let mut lo := sorted[0]!
+  let mut hi := lo
+  for i in [1 : sorted.size] do
+    let c := sorted[i]!
+    if c == hi + 1 then
+      hi := c
+    else if c != hi then
+      segs := segs.push (if lo == hi then toString lo else s!"{lo}-{hi}")
+      lo := c; hi := c
+  segs := segs.push (if lo == hi then toString lo else s!"{lo}-{hi}")
+  return String.intercalate "," segs.toList
+
+/-- Detect Socket-0 physical CPUs from `/sys/devices/system/node/node0/cpulist` + `/proc/cpuinfo`.
+Returns `(sock0PhysCores, cpuListStr)`. -/
+private def detectSock0Topology : IO (Nat × String) := do
+  let node0Cpus ← try
+    let raw ← IO.FS.readFile "/sys/devices/system/node/node0/cpulist"
+    pure (parseCpuListIds raw)
+  catch _ => pure #[]
+  let physCpus ← try
+    let txt ← IO.FS.readFile "/proc/cpuinfo"
+    let mut phys : Array Nat := #[]
+    let mut seen : Array (Int × Int) := #[]
+    let mut curCpu : Option Nat := none
+    let mut curPkg : Int := -1
+    let mut curCore : Int := -1
+    let flush := fun (c? : Option Nat) (pkg core : Int)
+        (pArr : Array Nat) (sArr : Array (Int × Int)) =>
+      match c? with
+      | none => (pArr, sArr)
+      | some c =>
+        let onS0 := if node0Cpus.isEmpty then pkg <= 0 else node0Cpus.contains c
+        if !onS0 then (pArr, sArr)
+        else
+          let key : Int × Int := if core >= 0 then (pkg, core) else (0, Int.ofNat c)
+          if sArr.contains key then (pArr, sArr)
+          else (pArr.push c, sArr.push key)
+    for line in txt.splitOn "\n" do
+      if line.trimAscii.toString.isEmpty then
+        let (p', s') := flush curCpu curPkg curCore phys seen
+        phys := p'; seen := s'
+        curCpu := none; curPkg := -1; curCore := -1
+      else
+        let parts := line.splitOn ":"
+        if parts.length >= 2 then
+          let k := parts[0]!.trimAscii.toString
+          let vStr := parts[1]!.trimAscii.toString
+          if k == "processor" then curCpu := vStr.toNat?
+          else if k == "physical id" then
+            if let some v := vStr.toNat? then curPkg := Int.ofNat v
+          else if k == "core id" then
+            if let some v := vStr.toNat? then curCore := Int.ofNat v
+    let (p', _) := flush curCpu curPkg curCore phys seen
+    pure p'
+  catch _ => pure #[]
+  let chosen := if !physCpus.isEmpty then physCpus else node0Cpus
+  if !chosen.isEmpty then
+    return (chosen.size, formatCpuList chosen)
+  return (1, "")
+
+/-- Pin this process and all its threads (`IO.asTask` pool) to Socket-0 CPUs via `taskset -apc`. -/
+private def pinProcessToSock0 (cpuList : String) : IO Bool := do
+  if cpuList.isEmpty then return false
+  try
+    let stat ← IO.FS.readFile "/proc/self/stat"
+    let some pidTok := (stat.splitOn " ").head? | return false
+    let out ← IO.Process.output { cmd := "taskset", args := #["-apc", cpuList, pidTok] }
+    return out.exitCode == 0
+  catch _ => return false
+
+private def effectiveShardCount (opts : CliOpts) (n p ng sock0Cores : Nat) : Nat :=
   let targetN := if ng == 0 then p else ng
-  let req := match opts.dsShardsOverride? with
-    | some t => max 1 t
-    | none =>
-      if n * p < 500_000 then 1
-      else min 16 (max 4 ((n * p) / 250_000))
-  max 1 (min targetN req)
+  match opts.dsShardsOverride? with
+  | some t => max 1 (min targetN (max 1 t))
+  | none => wireshardPolicyThreads n p ng sock0Cores true
 
 private def runProgOnce (prog : CompiledProgram) (fn : Sym) (abi : NativeAbi)
     (inputs : Array ByteArray) : IO (UInt64 × ByteArray × BwenOutHeader × Float) := do
@@ -514,12 +606,26 @@ private def runAndMeasureDualShard (ds : DualShardEntries) (probRo : LeanQbe.Nat
             let h ← owBuf.read 0 64
             return (r.rc, h)
           tasks := tasks.push t
+        let mut allOk := true
+        let mut firstErr? : Option IO.Error := none
+        let mut shardHdrs : Array ByteArray := Array.replicate tCount ByteArray.empty
         for k in [:tCount] do
           let res ← IO.wait tasks[k]!
-          let (wRc, wHdr) ← IO.ofExcept res
-          unless wRc == 1 do
-            return (0, ByteArray.empty)
-          redInWork.write (24 + k * 64) wHdr
+          match res with
+          | .error e =>
+            allOk := false
+            if firstErr?.isNone then firstErr? := some e
+          | .ok (wRc, wHdr) =>
+            if wRc != 1 then
+              allOk := false
+            else
+              shardHdrs := shardHdrs.set! k wHdr
+        if let some e := firstErr? then
+          throw e
+        unless allOk do
+          return (0, ByteArray.empty)
+        for k in [:tCount] do
+          redInWork.write (24 + k * 64) shardHdrs[k]!
         let rRes ← ds.code.runWithRoAndWork ds.reduceOff
           #[probRo] #[redInWork, redOutWork] #[] redArgs #[]
         let outHdr ← redOutWork.read 0 64
@@ -603,7 +709,7 @@ private def prepareAllCases (s1Jit : CompiledProgram) : IO (Array PreparedCase) 
     }
   return out
 
-private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
+private def runTable1Checker (opts : CliOpts) (sock0Cores : Nat) (cases : Array PreparedCase)
     (chkJit : JitEntry) (dsEnts : DualShardEntries)
     (chkInterp? dsInterp? : Option CompiledProgram) : IO Unit := do
   IO.println ("## Table 1: Closed Kernel-Verified Checkers " ++
@@ -623,7 +729,7 @@ private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
     let abi := NativeAbi.buf2Out cwLen 64
     let reps := opts.repsCheckOverride?.getD c.checkReps
     let btBA := pc.certBA.extract 16 pc.certBA.size
-    let reqT := effectiveShardCount opts c.n c.p c.nGroups
+    let reqT := effectiveShardCount opts c.n c.p c.nGroups sock0Cores
     let (jitHdr, chkMs, dsHdr, ds1Ms, dsScrMs, dsTMs, usedT) ←
       LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo => do
         let (jitRc, _, jitHdr, _) ← runJitRoOnce chkJit abi probRo pc.certBA
@@ -722,7 +828,7 @@ private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
       s!"{geoStr} | {spdStr} | | | `{exactCount}/{cases.size}` |")
   IO.println ""
 
-private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
+private def runTable2TwoStage (opts : CliOpts) (sock0Cores : Nat) (cases : Array PreparedCase)
     (s1Jit vsolvJit : JitEntry) (dsEnts : DualShardEntries) : IO Unit := do
   IO.println ("## Table 2: Two-Stage Verified Pipeline " ++
     "(Stage-1 Celer v2 JIT -> Stage-2 `bwenDualShardImg` vs " ++
@@ -746,7 +852,7 @@ private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
     let s1Aux :=
       if opts.mode == "solve" then pc.auxBA
       else encodeBwenAuxBytes c.tol c.maxIters c.andersonM (proposalOnly := true)
-    let reqT := effectiveShardCount opts c.n c.p c.nGroups
+    let reqT := effectiveShardCount opts c.n c.p c.nGroups sock0Cores
     let (s1Hdr, s1Ms, vsolvMs, dsHdr, dsMs, totMs) ←
       LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo =>
         LeanQbe.Native.WorkBuf.withLoaded s1Aux 0 fun s1AuxW =>
@@ -881,7 +987,8 @@ private def runExternalBetaCert (opts : CliOpts) (probPath betaPath : String)
   let p := (Bench.NumOpt.Cases.readU64LE probBA 24).toNat
   unless betaBA.size == p * 8 do
     throw (IO.userError s!"--cert-beta: expected {p * 8} bytes for p={p}, got {betaBA.size}")
-  let certBA := encodeBwenCertPrimalOnlyFromBetaBytes opts.bwn1Tol betaBA
+  let effTol := if opts.scaleTol then bwn1ScaleNormTol probBA opts.bwn1Tol else opts.bwn1Tol
+  let certBA := encodeBwenCertPrimalOnlyFromBetaBytes effTol betaBA
   let abi := NativeAbi.buf2Out (bwenCheckWorkBytes n) 64
   let reps := opts.repsCheckOverride?.getD 5
   let (rc, hdr, jitMs) ← LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
@@ -902,7 +1009,7 @@ private def runExternalBetaCert (opts : CliOpts) (probPath betaPath : String)
     s!"`gap_hi={fmtSci2 hdr.gapHi}`, JIT=`{fmtMs jitMs} ms`{refInfo}")
   IO.println ""
 
-private def runRealBwn1Bench (opts : CliOpts) (paths : Array String)
+private def runRealBwn1Bench (opts : CliOpts) (sock0Cores : Nat) (paths : Array String)
     (s1Jit vsolvJit chkJit : JitEntry) (dsEnts : DualShardEntries)
     (cscPair? : Option (JitEntry × JitEntry)) : IO Unit := do
   if let some betaPath := opts.certBetaPath? then
@@ -927,13 +1034,14 @@ private def runRealBwn1Bench (opts : CliOpts) (paths : Array String)
     let dens := bwn1Density probBA
     let reps := opts.repsSolveOverride?.getD 3
     let name := (System.FilePath.mk path).fileName.getD path
+    let effTol := if opts.scaleTol then bwn1ScaleNormTol probBA opts.bwn1Tol else opts.bwn1Tol
     let useAutoCsc := opts.autoCsc && ng == 0 && dens ≤ 0.15 && cscPair?.isSome
     if useAutoCsc then
       let some (cscJit, cscChkJit) := cscPair? | unreachable!
       let (bwn2BA, _) ← match bwn1ToBwn2 probBA with
         | .ok r => pure r
         | .error e => throw (IO.userError s!"{path}: {e}")
-      let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5
+      let auxBA := encodeBwenAuxBytes effTol opts.bwn1MaxIters 5
       let sw := bwen2SolverWorkBytes n p ng
       let outSlice := bwenOutHdrBytes + (p + n) * 8
       let cscChkW := bwenCscCheckWorkBytes n
@@ -948,7 +1056,7 @@ private def runRealBwn1Bench (opts : CliOpts) (paths : Array String)
                 let (_, _, _, msi) ←
                   runJitWorkOnce cscJit bwn2Ro auxW auxBA.size cscOutW sw outSlice
                 if msi < bestS1 then bestS1 := msi
-              let expCert := encodeBwenCertExplicitFromWork opts.bwn1Tol n p w0
+              let expCert := encodeBwenCertExplicitFromWork effTol n p w0
               LeanQbe.Native.WorkBuf.withLoaded expCert 0 fun certW =>
                 LeanQbe.Native.WorkBuf.withAlloc cscChkW fun chkOutW => do
                   let (cRc, _, cHdr, cMs0) ←
@@ -973,11 +1081,11 @@ private def runRealBwn1Bench (opts : CliOpts) (paths : Array String)
         s!"| {name} | `{n}x{p}` | `CSC` | {fmtMs s1Ms} | {fmtMs s2Ms} | — | {fmtMs totMs} | " ++
         s!"{refStr} | {ratioStr} | {cscHdr.itersOrErr} | `{fmtSci2 s2Hdr.gapHi}` | {certTag} |")
     else
-      let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5 (proposalOnly := true)
+      let auxBA := encodeBwenAuxBytes effTol opts.bwn1MaxIters 5 (proposalOnly := true)
       let sw := bwenSolverWorkBytes n p ng 5
       let outSlice := bwenOutHdrBytes + (p + n) * 8
       let s2VsolvLen := bwenVsolvWorkBytes n p ng
-      let reqT := effectiveShardCount opts n p ng
+      let reqT := effectiveShardCount opts n p ng sock0Cores
       let (s1Rc, s1Hdr, s1Ms, dsRc, dsHdr, dsMs, usedT, vsolvMs) ←
         LeanQbe.Native.RoBuf.withLoaded probBA fun probRo =>
           LeanQbe.Native.WorkBuf.withLoaded auxBA 0 fun auxW =>
@@ -990,8 +1098,8 @@ private def runRealBwn1Bench (opts : CliOpts) (paths : Array String)
                 if msi < bestS1 then bestS1 := msi
               let btBA := s1Work.extract bwenOutHdrBytes (bwenOutHdrBytes + (p + n) * 8)
               let (dsRc, dsHdr, dsMs, actT) ←
-                runAndMeasureDualShard dsEnts probRo n p ng opts.bwn1Tol btBA false reqT reps 1
-              let warm2Aux := encodeBwenVsolvAuxFromWork opts.bwn1Tol opts.bwn1MaxIters n p s1Work
+                runAndMeasureDualShard dsEnts probRo n p ng effTol btBA false reqT reps 1
+              let warm2Aux := encodeBwenVsolvAuxFromWork effTol opts.bwn1MaxIters n p s1Work
               let (vRc, _, vHdr, vMs) ←
                 LeanQbe.Native.WorkBuf.withLoaded warm2Aux 0 fun w2W =>
                   LeanQbe.Native.WorkBuf.withAlloc s2VsolvLen fun vOutW => do
@@ -1496,7 +1604,8 @@ private def runF32TwoStageBench (opts : CliOpts) (paths : Array String)
       total := total + 1
       let probBA ← IO.FS.readBinFile path
       let nm := (System.FilePath.mk path).fileName.getD path
-      if ← runF32TwoStageOne nm probBA opts.bwn1Tol opts.bwn1MaxIters
+      let effTol := if opts.scaleTol then bwn1ScaleNormTol probBA opts.bwn1Tol else opts.bwn1Tol
+      if ← runF32TwoStageOne nm probBA effTol opts.bwn1MaxIters
           f32Code solveOff polishOff dsEnts then
         pass := pass + 1
   IO.println s!"\nStage-1 `f32` + Verified `f64` DualShard: **{pass}/{total} PASSED**"
@@ -1545,7 +1654,8 @@ private def runCscTwoStageBench (opts : CliOpts) (paths : Array String)
     let p := (Bench.NumOpt.Cases.readU64LE bwn2BA 24).toNat
     let ng := (Bench.NumOpt.Cases.readU64LE bwn2BA 32).toNat
     let densPct := 100.0 * nnz.toFloat / (max 1 (n * p)).toFloat
-    let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5
+    let effTol := if opts.scaleTol then bwn1ScaleNormTol bwn2BA opts.bwn1Tol else opts.bwn1Tol
+    let auxBA := encodeBwenAuxBytes effTol opts.bwn1MaxIters 5
     let sw := bwen2SolverWorkBytes n p ng
     let outSlice := bwenOutHdrBytes + (p + n) * 8
     let cscAbi := NativeAbi.buf2Out sw outSlice
@@ -1560,7 +1670,7 @@ private def runCscTwoStageBench (opts : CliOpts) (paths : Array String)
         for _ in [1 : reps] do
           let (_, _, _, msi) ← runJitRoOnce cscJit cscAbi bwn2Ro auxBA
           if msi < best then best := msi
-        let expCert := encodeBwenCertExplicitFromWork opts.bwn1Tol n p w0
+        let expCert := encodeBwenCertExplicitFromWork effTol n p w0
         let (s2cRc, _, s2cHdr, s2cMs0) ← runJitRoOnce cscChkJit cscChkAbi bwn2Ro expCert
         let mut bestChk := s2cMs0
         for _ in [1 : reps] do
@@ -1570,15 +1680,15 @@ private def runCscTwoStageBench (opts : CliOpts) (paths : Array String)
     let (s2Rc, s2Hdr, s2Ms, denseChkStr) ←
       if cscChkRc == 1 then
         let denseStr ← LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
-          let primalCert := encodeBwenCertPrimalOnlyFromWork opts.bwn1Tol p cscWork
+          let primalCert := encodeBwenCertPrimalOnlyFromWork effTol p cscWork
           let (dRc, _, _, dMs) ← runJitRoOnce chkJit chkAbi probRo primalCert
           return if dRc == 1 then fmtMs dMs else s!"F({dRc})"
         pure (cscChkRc, cscChkHdr, cscChkMs, denseStr)
       else
         LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
-          let warm2Aux := encodeBwenVsolvAuxFromWork opts.bwn1Tol opts.bwn1MaxIters n p cscWork
+          let warm2Aux := encodeBwenVsolvAuxFromWork effTol opts.bwn1MaxIters n p cscWork
           let (s2Rc, _, s2Hdr, s2Ms0) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
-          let primalCert := encodeBwenCertPrimalOnlyFromWork opts.bwn1Tol p cscWork
+          let primalCert := encodeBwenCertPrimalOnlyFromWork effTol p cscWork
           let (chkRc, _, _, chkMs) ← runJitRoOnce chkJit chkAbi probRo primalCert
           let chkStr := if chkRc == 1 then fmtMs chkMs else s!"F({chkRc})"
           return (s2Rc, s2Hdr, s2Ms0, chkStr)
@@ -1628,6 +1738,8 @@ public def main (args : List String) : IO UInt32 := do
   if let some outPath := opts.dumpF32Path? then
     dumpStage1F32ImgFile outPath
     return 0
+  let (sock0Cores, sock0CpuList) ← detectSock0Topology
+  let pinnedSock0 ← if opts.numaPin then pinProcessToSock0 sock0CpuList else pure false
   let cpuAvx512 ← hasCpuAvx512
   let useAvx512 := opts.forceAvx512?.getD cpuAvx512
   let (chkCode, chkEntry, chkJit) ← loadX64CodeImage bwenCheckerImg "bwen_check_bytes"
@@ -1687,6 +1799,8 @@ public def main (args : List String) : IO UInt32 := do
   IO.println (s!"- InterpVM reify: checker={chkIvMs} ms, " ++
     s!"dualshard={dsIvMs} ms, vsolv={vsIvMs} ms (FastInterp=UNSUPPORTED(f64))")
   IO.println s!"- Reference binary (`g++ -O3`): {refStr}"
+  let pinStr := if pinnedSock0 then s!"pinned({sock0CpuList})" else "unpinned"
+  IO.println s!"- C-NUMA Socket-0 WireShard policy: {sock0Cores} phys cores, {pinStr}"
   IO.println ""
   if !bwn1Paths.isEmpty then
     let loadCscPair : IO (JitEntry × JitEntry) := do
@@ -1706,13 +1820,13 @@ public def main (args : List String) : IO UInt32 := do
       runCscTwoStageBench opts bwn1Paths cscEnt cscChkEnt vsolvEnt chkEnt
       return 0
     let cscPair? ← if opts.autoCsc then some <$> loadCscPair else pure none
-    runRealBwn1Bench opts bwn1Paths s1Ent vsolvEnt chkEnt dsEnts cscPair?
+    runRealBwn1Bench opts sock0Cores bwn1Paths s1Ent vsolvEnt chkEnt dsEnts cscPair?
     return 0
   let prepared ← prepareAllCases s1Jit
   if opts.mode == "all" || opts.mode == "check" || opts.mode == "dualshard" then
-    runTable1Checker opts prepared chkEnt dsEnts chkInterp? dsInterp?
+    runTable1Checker opts sock0Cores prepared chkEnt dsEnts chkInterp? dsInterp?
   if opts.mode == "all" || opts.mode == "twostage" || opts.mode == "solve" then
-    runTable2TwoStage opts prepared s1Ent vsolvEnt dsEnts
+    runTable2TwoStage opts sock0Cores prepared s1Ent vsolvEnt dsEnts
   if opts.mode == "all" || opts.mode == "vsolv" then
     runTable3VerifiedSolver opts prepared vsolvEnt vsolvInterp?
   if let some smallCase := prepared[0]? then

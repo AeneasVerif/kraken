@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_collect_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Walk
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.CollectHelpers
 public import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0

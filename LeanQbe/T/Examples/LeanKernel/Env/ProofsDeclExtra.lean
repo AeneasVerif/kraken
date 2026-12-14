@@ -145,14 +145,50 @@ theorem lk_induct_val_is_unsafe_wp (Γ : Env)
     apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
     exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 49#64 57#64 rfl] using hm, hQ⟩
 
-theorem lk_induct_val_is_reflexive_wp (Γ : Env)
+theorem lk_induct_val_is_impredicative_wp (Γ : Env)
     (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
     ∀ xs m Q X, lkScalarU8GetSpec 50 xs m Q X →
-      Func.wp Γ lk_induct_val_is_reflexive.body xs m Q X := by
-  dsimp [lk_induct_val_is_reflexive]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
-  unfold Func.wp lk_induct_val_is_reflexive_body; sym => fsteps_nogrp; ftactic =>
+      Func.wp Γ lk_induct_val_is_impredicative.body xs m Q X := by
+  dsimp [lk_induct_val_is_impredicative]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_induct_val_is_impredicative_body; sym => fsteps_nogrp; ftactic =>
     apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
     exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 50#64 58#64 rfl] using hm, hQ⟩
+
+theorem lk_induct_val_is_k_wp (Γ : Env)
+    (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
+    ∀ xs m Q X, lkScalarU8GetSpec 51 xs m Q X →
+      Func.wp Γ lk_induct_val_is_k.body xs m Q X := by
+  dsimp [lk_induct_val_is_k]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_induct_val_is_k_body; sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
+    exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 51#64 59#64 rfl] using hm, hQ⟩
+
+theorem lk_induct_val_has_projections_wp (Γ : Env)
+    (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
+    ∀ xs m Q X, lkScalarU8GetSpec 52 xs m Q X →
+      Func.wp Γ lk_induct_val_has_projections.body xs m Q X := by
+  dsimp [lk_induct_val_has_projections]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_induct_val_has_projections_body; sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
+    exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 52#64 60#64 rfl] using hm, hQ⟩
+
+theorem lk_induct_val_has_eta_wp (Γ : Env)
+    (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
+    ∀ xs m Q X, lkScalarU8GetSpec 53 xs m Q X →
+      Func.wp Γ lk_induct_val_has_eta.body xs m Q X := by
+  dsimp [lk_induct_val_has_eta]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_induct_val_has_eta_body; sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
+    exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 53#64 61#64 rfl] using hm, hQ⟩
+
+theorem lk_induct_val_has_large_elim_wp (Γ : Env)
+    (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
+    ∀ xs m Q X, lkScalarU8GetSpec 54 xs m Q X →
+      Func.wp Γ lk_induct_val_has_large_elim.body xs m Q X := by
+  dsimp [lk_induct_val_has_large_elim]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_induct_val_has_large_elim_body; sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
+    exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 54#64 62#64 rfl] using hm, hQ⟩
 
 theorem lk_ctor_val_induct_wp (Γ : Env) (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec) :
     ∀ xs m Q X, lkFieldGetSpec 1 xs m Q X → Func.wp Γ lk_ctor_val_induct.body xs m Q X := by
@@ -375,6 +411,51 @@ theorem lk_indtype_ctors_wp (Γ : Env) (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpe
   unfold Func.wp lk_indtype_ctors_body; sym => fsteps_nogrp; ftactic =>
     apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
     exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 16#64 24#64 rfl] using hm, hQ⟩
+
+theorem lk_indtype_is_impredicative_wp (Γ : Env)
+    (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
+    ∀ xs m Q X, lkScalarU8GetSpec 24 xs m Q X →
+      Func.wp Γ lk_indtype_is_impredicative.body xs m Q X := by
+  dsimp [lk_indtype_is_impredicative]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_indtype_is_impredicative_body; sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
+    exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 24#64 32#64 rfl] using hm, hQ⟩
+
+theorem lk_indtype_is_k_wp (Γ : Env)
+    (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
+    ∀ xs m Q X, lkScalarU8GetSpec 25 xs m Q X →
+      Func.wp Γ lk_indtype_is_k.body xs m Q X := by
+  dsimp [lk_indtype_is_k]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_indtype_is_k_body; sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
+    exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 25#64 33#64 rfl] using hm, hQ⟩
+
+theorem lk_indtype_has_projections_wp (Γ : Env)
+    (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
+    ∀ xs m Q X, lkScalarU8GetSpec 26 xs m Q X →
+      Func.wp Γ lk_indtype_has_projections.body xs m Q X := by
+  dsimp [lk_indtype_has_projections]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_indtype_has_projections_body; sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
+    exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 26#64 34#64 rfl] using hm, hQ⟩
+
+theorem lk_indtype_has_eta_wp (Γ : Env)
+    (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
+    ∀ xs m Q X, lkScalarU8GetSpec 27 xs m Q X →
+      Func.wp Γ lk_indtype_has_eta.body xs m Q X := by
+  dsimp [lk_indtype_has_eta]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_indtype_has_eta_body; sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
+    exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 27#64 35#64 rfl] using hm, hQ⟩
+
+theorem lk_indtype_has_large_elim_wp (Γ : Env)
+    (hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec) :
+    ∀ xs m Q X, lkScalarU8GetSpec 28 xs m Q X →
+      Func.wp Γ lk_indtype_has_large_elim.body xs m Q X := by
+  dsimp [lk_indtype_has_large_elim]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_indtype_has_large_elim_body; sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply hGetU8; dsimp only [vals, Arg.val, lkCtorGetU8Spec]
+    exact ⟨v, R, by simpa [bv_add_assoc_eq' o 8#64 28#64 36#64 rfl] using hm, hQ⟩
 
 theorem lk_ctor_decl_name_wp (Γ : Env) (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec) :
     ∀ xs m Q X, lkFieldGetSpec 0 xs m Q X → Func.wp Γ lk_ctor_decl_name.body xs m Q X := by

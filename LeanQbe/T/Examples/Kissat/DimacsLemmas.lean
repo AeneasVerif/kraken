@@ -1,9 +1,8 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.DimacsLemmas1
-import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
-meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import Kraken.Mem
 import Kraken.Separation
@@ -28,7 +27,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC.Ext
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
@@ -57,6 +56,92 @@ private theorem wp_jnz_false {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {t e : Expr Val Cont rs} (he : wp Γ Q X e m) : wp Γ Q X (.jnz (.var false) t e) m := by
   rw [wp_jnz]; exact ⟨(fun h => by cases h), fun _ => he⟩
 
+private theorem add_lt_of_three_le_sub {i n : Nat} (h : 3 ≤ n - i) :
+    i < n ∧ i + 1 < n ∧ i + 2 < n := by
+  have h2 : i + 2 < n :=
+    Nat.add_comm 2 i ▸ Nat.add_lt_of_lt_sub (Nat.lt_of_lt_of_le (by decide) h)
+  exact ⟨Nat.lt_trans (Nat.lt_trans (Nat.lt_succ_self i) (Nat.lt_succ_self _)) h2,
+    Nat.lt_trans (Nat.lt_succ_self _) h2, h2⟩
+
+private theorem sub_eq_sub_succ_add_one {a b : Nat} (h : b < a) : a - b = (a - (b + 1)) + 1 := by
+  rw [Nat.sub_succ]; exact (Nat.succ_pred_eq_of_pos (Nat.sub_pos_of_lt h)).symm
+
+private theorem wp_call_skip_ws1_jnz {Γ : Env} {r : Ty} {Q : Post [r]} {X : XPost}
+    {hint : InlineHint} {cnf_ptr cend d mv0 nc0 val0 : BitVec 64} {bs : List UInt8}
+    {idx : Nat} {R : Mem 64 → Prop} {m : Mem 64} {retVal : Val r} {kT : Expr Val Cont [r]}
+    (hWs1 : ∀ args m Q X, kissatSkipWs1Spec args m Q X →
+      Γ "kissat_skip_ws1" [i64, i64] [.bool] args m Q X)
+    (hcend : cend = cnf_ptr + BitVec.ofNat 64 bs.length)
+    (hfit : cnf_ptr.toNat + bs.length < 2 ^ 64) (hidx : idx ≤ bs.length)
+    (hm : hdrMem cnf_ptr d bs R mv0 nc0 (cnf_ptr + BitVec.ofNat 64 idx) val0 m)
+    (hNone : skipWs1 (bs.drop idx) = none → Q (retVal, ()) m)
+    (hSome : ∀ bs' j m', skipWs1 (bs.drop idx) = some bs' →
+      idx < j → j ≤ bs.length → bs.drop j = bs' →
+      hdrMem cnf_ptr d bs R mv0 nc0 (cnf_ptr + BitVec.ofNat 64 j) val0 m' →
+      wp Γ Q X kT m') :
+    wp Γ Q X (.call "kissat_skip_ws1" (as := [i64, i64]) (bs := [.bool]) (hint := hint)
+      (.var cend, .var d, ()) fun r => .jnz (.var r.1) kT (.ret (.imm retVal, ()))) m := by
+  apply wp_call_of_spec
+  refine hWs1 _ _ _ _ ⟨cnf_ptr, mv0, nc0, val0, bs, idx, R, hcend, hfit, hidx, hm, ?_⟩
+  cases hws : skipWs1 (bs.drop idx) with
+  | none => exact wp_jnz_false (by rw [wp_ret]; exact hNone hws)
+  | some bs' => exact fun j m' h1 h2 h3 hm' => wp_jnz_true (hSome bs' j m' hws h1 h2 h3 hm')
+
+private theorem wp_call_read_nat_jnz {Γ : Env} {r : Ty} {Q : Post [r]} {X : XPost}
+    {hint : InlineHint} {cnf_ptr cend d mv0 nc0 val0 : BitVec 64} {bs : List UInt8}
+    {idx : Nat} {R : Mem 64 → Prop} {m : Mem 64} {retVal : Val r} {kT : Expr Val Cont [r]}
+    (hNat : ∀ args m Q X, kissatReadNatSpec args m Q X →
+      Γ "kissat_read_nat" [i64, i64] [.bool] args m Q X)
+    (hcend : cend = cnf_ptr + BitVec.ofNat 64 bs.length)
+    (hfit : cnf_ptr.toNat + bs.length < 2 ^ 64) (hidx : idx ≤ bs.length)
+    (hm : hdrMem cnf_ptr d bs R mv0 nc0 (cnf_ptr + BitVec.ofNat 64 idx) val0 m)
+    (hNone : parseNat (bs.drop idx) = none → Q (retVal, ()) m)
+    (hSome : ∀ v rest j m', parseNat (bs.drop idx) = some (v, rest) →
+      v < dimacsBound → idx < j → j ≤ bs.length → bs.drop j = rest →
+      hdrMem cnf_ptr d bs R mv0 nc0 (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 v) m' →
+      wp Γ Q X kT m') :
+    wp Γ Q X (.call "kissat_read_nat" (as := [i64, i64]) (bs := [.bool]) (hint := hint)
+      (.var cend, .var d, ()) fun r => .jnz (.var r.1) kT (.ret (.imm retVal, ()))) m := by
+  apply wp_call_of_spec
+  refine hNat _ _ _ _ ⟨cnf_ptr, mv0, nc0, val0, bs, idx, R, hcend, hfit, hidx, hm, ?_⟩
+  cases hpn : parseNat (bs.drop idx) with
+  | none => exact wp_jnz_false (by rw [wp_ret]; exact hNone hpn)
+  | some p => exact fun j m' hv h1 h2 h3 hm' =>
+      wp_jnz_true (hSome p.1 p.2 j m' hpn hv h1 h2 h3 hm')
+
+private theorem wp_eval_lit_join {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {J3 : Cont [.bool]} {op : CmpOp} {b : UInt8} {sat_v ev : Bool}
+    (hJ3 : ∀ xs m', (match xs with | (sat_n, ()) => sat_n = (sat_v || ev) ∧ m' = m) → J3 xs m')
+    (hcmp : op.evalBits ((BitVec.ofNat 8 b.toNat).signExtend 32) 0#32 = ev) :
+    wp Γ Q X (.group (sig := [[.bool]])
+      (fun _ => Blocks.cons (fun (p : Tup Val [.bool]) => .jump J3 (.var p.1, ())) Blocks.nil)
+      (fun Js =>
+        .let_ (op1 (.trunc 32 8) (.imm 0)) fun p12 =>
+        .let_ (op1 (.sext 8 32) (.var (BitVec.ofNat 8 b.toNat))) fun p13 =>
+        .let_ (op1 (.sext 8 32) (.var p12.1)) fun p14 =>
+        .let_ (op2 (.cmp op i32 .bool) (.var p13.1) (.var p14.1)) fun p =>
+        .jnz (.var p.1) (.jump Js.1 (Arg.imm true, ())) (.jump Js.1 (Arg.var sat_v, ())))) m := by
+  refine wp_join_group (fun (sat_n, ()) m_s => sat_n = (sat_v || ev) ∧ m_s = m)
+    (fun _ ⟨sat_n, ⟨⟩⟩ m_s hp => by c0_hsteps_nogrp; exact hJ3 _ _ hp) (fun Jsub hJsub => ?_)
+  c0_hstep; c0_hstep; c0_hstep
+  refine FC.Head.head_wp_op2_cmp_bits rfl rfl ?_
+  rw [wp_jnz]; dsimp only [Arg.val]; rw [hcmp]
+  exact ⟨fun h => by c0_hsteps_nogrp; exact hJsub (true, ()) m ⟨by simp [h], rfl⟩,
+    fun h => by c0_hsteps_nogrp; exact hJsub (sat_v, ()) m ⟨by simp [h], rfl⟩⟩
+
+local fc_simp_set! bvLitSimp := [
+  BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_or, BitVec.toNat_ofNat,
+  Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, Nat.pow_one
+]
+
+local fc_recipe! d_chk_u8_ne (k hi hb64 hm heq hnone) := "
+  refine wp_load_step (load_cnf_byte $hi $hb64 $hm) ?_
+  fbranch hne_bv heq_bv
+  · c0_hsteps_nogrp
+    exact hfail mv0 nc0 _ val0 _ ($hnone (fun h => hne_bv ((bv32_u8_eq (k := $k)).mpr h))) $hm
+  have $heq := (bv32_u8_eq (k := $k)).mp heq_bv
+"
+
 theorem kissat_parse_header_wp (Γ : Env)
     (hSwc : ∀ args m Q X, kissatSkipWsCommentsSpec args m Q X →
       Γ "kissat_skip_ws_comments" [i64, i64] [i64] args m Q X)
@@ -75,190 +160,124 @@ theorem kissat_parse_header_wp (Γ : Env)
     fun mv' nc' cur' val' m' hnone hm' => by
       have hn' : parseHeader bs = none := hnone
       rw [hn'] at hQ; exact hQ mv' nc' cur' val' m' hm'
-  c0_hstraight; c0_hcall hSwc
+  c0_hsteps_nogrp; c0_hcall hSwc
   refine ⟨cnf_ptr, bs, 0, dimacsState d mv0 nc0 cur0 val0 ⋆ R, by simp, rfl, hfit, Nat.zero_le _,
     by fperm [hdrMem] hm, fun i1 _ hi1 hsw1 => ?_⟩
   simp only [List.drop_zero] at hsw1
   fbranch hge hlt_bv
   · have heq : i1 = bs.length := (cursor_le_rev_iff hfit hi1).mp hge
-    c0_hstraight
+    c0_hsteps_nogrp
     exact hfail mv0 nc0 cur0 val0 m
       (Dimacs.parseHeader_of_skip_nil (by rw [← hsw1, heq, List.drop_length])) hm
   · have hlt1 : i1 < bs.length := (cursor_lt_iff hfit hi1).mp hlt_bv
     have hd1 := List.drop_eq_getElem_cons hlt1
-    refine wp_load_step (load_cnf_byte hlt1 hb64 hm) ?_
-    fbranch hne112_bv heq112_bv
-    · have hne112 : bs[i1] ≠ 112 := fun h => hne112_bv ((bv32_u8_eq (k := 112)).mpr h)
-      c0_hstraight
-      exact hfail mv0 nc0 cur0 val0 m
-        (Dimacs.parseHeader_of_skip_ne_p (by rw [← hsw1, hd1]) hne112) hm
-    · have heq112 : bs[i1] = 112 := (bv32_u8_eq (k := 112)).mp heq112_bv
-      have hph1 := Dimacs.parseHeader_of_skip_p (bs := bs)
-        (by rw [← hsw1, hd1, heq112] : Dimacs.skipWsComments bs = 112 :: bs.drop (i1 + 1))
-      c0_hstraight; rw [ptr_step_1]
-      refine wp_store_step (store_d_cur (cnf_ptr + BitVec.ofNat 64 (i1 + 1)) hm) fun hm1 => ?_
-      c0_hcall hWs1
-      refine ⟨cnf_ptr, mv0, nc0, val0, bs, i1 + 1, R, rfl, hfit, hlt1, hm1, ?_⟩
-      cases hws1 : skipWs1 (bs.drop (i1 + 1)) with
-      | none =>
-        apply wp_jnz_false; c0_hstraight
-        exact hfail mv0 nc0 _ val0 _
-          (by rw [hph1, show Dimacs.skipWs1 (bs.drop (i1 + 1)) = none from hws1]; rfl) hm1
-      | some bs2 =>
-        intro i2 m2 _ hi2 hd2 hm2
-        change hdrMem cnf_ptr d bs R mv0 nc0 (cnf_ptr + BitVec.ofNat 64 i2) val0 m2 at hm2
-        have hph2 : Dimacs.parseHeader bs =
-            (some (bs.drop i2)).bind
-              (fun | 99 :: 110 :: 102 :: bs3 => Dimacs.parseHeaderAfterCnf bs3 | _ => none) := by
-          rw [hph1, hws1, ← hd2]; rfl
-        apply wp_jnz_true; c0_hstraight
-        refine wp_load_step (load_d_cur hm2) ?_
-        fbranch hgt hle_end
-        · exfalso
-          rw [bv_add_ofNat_toNat hfit,
-            bv_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left hi2 _) hfit)] at hgt
-          omega
-        · fbranch hshort hlong
-          · rw [cursor_sub_eq hfit hi2,
-              toNat_ofNat64 (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb64_lt),
-              show (3 : BitVec 64).toNat = 3 from rfl] at hshort
-            c0_hstraight
-            exact hfail mv0 nc0 _ val0 m2
-              (by rw [hph2]; exact Dimacs.bind_cnf_none (Or.inl (by rw [List.length_drop]; omega)))
-              hm2
-          · rw [cursor_sub_eq hfit hi2,
-              toNat_ofNat64 (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb64_lt),
-              show (3 : BitVec 64).toNat = 3 from rfl] at hlong
-            have hi2_0 : i2 < bs.length := by omega
-            have hi2_1 : i2 + 1 < bs.length := by omega
-            have hi2_2 : i2 + 2 < bs.length := by omega
-            have hd_3 : bs.drop i2 = bs[i2] :: bs[i2 + 1] :: bs[i2 + 2] :: bs.drop (i2 + 3) := by
-              rw [List.drop_eq_getElem_cons hi2_0, List.drop_eq_getElem_cons hi2_1,
-                List.drop_eq_getElem_cons hi2_2]
-            refine wp_load_step (load_cnf_byte hi2_0 hb64 hm2) ?_
-            fbranch hne99_bv heq99_bv
-            · have hne99 : bs[i2] ≠ 99 := fun h => hne99_bv ((bv32_u8_eq (k := 99)).mpr h)
-              c0_hstraight
-              exact hfail mv0 nc0 _ val0 m2 (by
-                rw [hph2, hd_3]; exact Dimacs.bind_cnf_none (Or.inr (Or.inl ⟨_, _, rfl, hne99⟩)))
-                hm2
-            · have heq99 : bs[i2] = 99 := (bv32_u8_eq (k := 99)).mp heq99_bv
-              c0_hstraight; rw [ptr_step_1]
-              refine wp_load_step (load_cnf_byte hi2_1 hb64 hm2) ?_
-              fbranch hne110_bv heq110_bv
-              · have hne110 : bs[i2 + 1] ≠ 110 :=
-                  fun h => hne110_bv ((bv32_u8_eq (k := 110)).mpr h)
-                c0_hstraight
-                exact hfail mv0 nc0 _ val0 m2 (by
-                  rw [hph2, hd_3, heq99]
-                  exact Dimacs.bind_cnf_none (Or.inr (Or.inr (Or.inl ⟨_, _, rfl, hne110⟩)))) hm2
-              · have heq110 : bs[i2 + 1] = 110 := (bv32_u8_eq (k := 110)).mp heq110_bv
-                c0_hstraight; rw [show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl, ptr_add_ofNat]
-                refine wp_load_step (load_cnf_byte hi2_2 hb64 hm2) ?_
-                fbranch hne102_bv heq102_bv
-                · have hne102 : bs[i2 + 2] ≠ 102 :=
-                    fun h => hne102_bv ((bv32_u8_eq (k := 102)).mpr h)
-                  c0_hstraight
-                  exact hfail mv0 nc0 _ val0 m2 (by
-                    rw [hph2, hd_3, heq99, heq110]
-                    exact Dimacs.bind_cnf_none (Or.inr (Or.inr (Or.inr ⟨_, _, rfl, hne102⟩)))) hm2
-                · have heq102 : bs[i2 + 2] = 102 := (bv32_u8_eq (k := 102)).mp heq102_bv
-                  have hph3 : Dimacs.parseHeader bs =
-                      Dimacs.parseHeaderAfterCnf (bs.drop (i2 + 3)) := by
-                    rw [hph2, hd_3, heq99, heq110, heq102]; rfl
-                  c0_hstraight
-                  rw [show (3 : BitVec 64) = BitVec.ofNat 64 3 from rfl, ptr_add_ofNat]
-                  refine wp_store_step (store_d_cur (cnf_ptr + BitVec.ofNat 64 (i2 + 3)) hm2)
-                    fun hm3 => ?_
-                  c0_hcall hWs1
-                  refine ⟨cnf_ptr, mv0, nc0, val0, bs, i2 + 3, R, rfl, hfit,
-                    Nat.succ_le_of_lt hi2_2, hm3, ?_⟩
-                  cases hws2 : skipWs1 (bs.drop (i2 + 3)) with
-                  | none =>
-                    apply wp_jnz_false; c0_hstraight
-                    exact hfail mv0 nc0 _ val0 _
-                      (hph3.trans (Dimacs.parseHeaderAfterCnf_ws1_none hws2)) hm3
-                  | some bs4 =>
-                    intro i3 m3 _ hi3 hd3 hm4
-                    apply wp_jnz_true; c0_hcall hNat
-                    refine ⟨cnf_ptr, mv0, nc0, val0, bs, i3, R, rfl, hfit, hi3, hm4, ?_⟩
-                    cases hpn1 : parseNat (bs.drop i3) with
-                    | none =>
-                      apply wp_jnz_false; c0_hstraight
-                      exact hfail mv0 nc0 _ val0 m3
-                        (hph3.trans (Dimacs.parseHeaderAfterCnf_nat1_none hws2 (hd3 ▸ hpn1))) hm4
-                    | some p1 =>
-                      rcases p1 with ⟨mv, bs5⟩
-                      intro i4 m4 hmv _ hi4 hd4 hm5
-                      change hdrMem cnf_ptr d bs R mv0 nc0 (cnf_ptr + BitVec.ofNat 64 i4)
-                        (BitVec.ofNat 64 mv) m4 at hm5
-                      apply wp_jnz_true; c0_hstraight
-                      refine wp_load_step (load_d_val hm5) ?_
-                      c0_hcall hWs1
-                      refine ⟨cnf_ptr, mv0, nc0, BitVec.ofNat 64 mv, bs, i4, R, rfl, hfit, hi4,
-                        hm5, ?_⟩
-                      cases hws3 : skipWs1 (bs.drop i4) with
-                      | none =>
-                        apply wp_jnz_false; c0_hstraight
-                        exact hfail mv0 nc0 _ _ m4
-                          (hph3.trans (Dimacs.parseHeaderAfterCnf_ws2_none hws2
-                            (hd3 ▸ hpn1) (hd4 ▸ hws3))) hm5
-                      | some bs6 =>
-                        intro i5 m5 _ hi5 hd5 hm6
-                        apply wp_jnz_true; c0_hcall hNat
-                        refine ⟨cnf_ptr, mv0, nc0, BitVec.ofNat 64 mv, bs, i5, R, rfl, hfit, hi5,
-                          hm6, ?_⟩
-                        cases hpn2 : parseNat (bs.drop i5) with
-                        | none =>
-                          apply wp_jnz_false; c0_hstraight
-                          exact hfail mv0 nc0 _ _ m5
-                            (hph3.trans (Dimacs.parseHeaderAfterCnf_nat2_none hws2 (hd3 ▸ hpn1)
-                              (hd4 ▸ hws3) (hd5 ▸ hpn2))) hm6
-                        | some p2 =>
-                          rcases p2 with ⟨nc, bs7⟩
-                          intro i6 m6 hnc _ hi6 hd6 hm7
-                          change hdrMem cnf_ptr d bs R mv0 nc0 (cnf_ptr + BitVec.ofNat 64 i6)
-                            (BitVec.ofNat 64 nc) m6 at hm7
-                          apply wp_jnz_true; c0_hstraight
-                          refine wp_load_step (load_d_val hm7) ?_
-                          refine wp_store_step (store_d_mv (BitVec.ofNat 64 mv) hm7) fun hm8 => ?_
-                          c0_hstraight
-                          refine wp_store_step (store_d_nc (BitVec.ofNat 64 nc) hm8) fun hm9 => ?_
-                          have hph_ok : parseHeader bs = some (mv, nc, bs7) :=
-                            hph3.trans (Dimacs.parseHeaderAfterCnf_some hws2 (hd3 ▸ hpn1)
-                              (hd4 ▸ hws3) (hd5 ▸ hpn2))
-                          rw [hph_ok] at hQ; c0_hstraight
-                          exact hQ i6 _ hmv hnc hi6 hd6 hm9
+    frecipe d_chk_u8_ne 112 hlt1 hb64 hm heq112
+      (fun hne112 => Dimacs.parseHeader_of_skip_ne_p (by rw [← hsw1, hd1]) hne112)
+    have hph1 := Dimacs.parseHeader_of_skip_p (bs := bs)
+      (by rw [← hsw1, hd1, heq112] : Dimacs.skipWsComments bs = 112 :: bs.drop (i1 + 1))
+    c0_hsteps_nogrp; rw [ptr_step_1]
+    refine wp_store_step (store_d_cur (cnf_ptr + BitVec.ofNat 64 (i1 + 1)) hm) fun hm1 => ?_
+    refine wp_call_skip_ws1_jnz hWs1 rfl hfit hlt1 hm1
+      (fun hws1 => hfail mv0 nc0 _ val0 _
+        (by rw [hph1, show Dimacs.skipWs1 (bs.drop (i1 + 1)) = none from hws1]; rfl) hm1)
+      (fun bs2 i2 m2 hws1 _ hi2 hd2 hm2 => ?_)
+    have hph2 : Dimacs.parseHeader bs = (some (bs.drop i2)).bind
+        (fun | 99 :: 110 :: 102 :: bs3 => Dimacs.parseHeaderAfterCnf bs3 | _ => none) := by
+      rw [hph1, hws1, ← hd2]; rfl
+    c0_hsteps_nogrp; refine wp_load_step (load_d_cur hm2) ?_
+    fbranch hgt hle_end
+    · exfalso
+      rw [bv_add_ofNat_toNat hfit,
+        bv_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left hi2 _) hfit)] at hgt
+      exact Nat.not_lt_of_ge (Nat.add_le_add_left hi2 _) hgt
+    · fbranch hshort hlong
+      · rw [cursor_sub_eq hfit hi2,
+          toNat_ofNat64 (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb64_lt),
+          show (3 : BitVec 64).toNat = 3 from rfl] at hshort
+        c0_hsteps_nogrp
+        exact hfail mv0 nc0 _ val0 m2 (by
+          rw [hph2]; exact Dimacs.bind_cnf_none (Or.inl (by rw [List.length_drop]; exact hshort)))
+          hm2
+      · rw [cursor_sub_eq hfit hi2,
+          toNat_ofNat64 (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb64_lt),
+          show (3 : BitVec 64).toNat = 3 from rfl] at hlong
+        obtain ⟨hi2_0, hi2_1, hi2_2⟩ := add_lt_of_three_le_sub hlong
+        have hd_3 : bs.drop i2 = bs[i2] :: bs[i2 + 1] :: bs[i2 + 2] :: bs.drop (i2 + 3) := by
+          rw [List.drop_eq_getElem_cons hi2_0, List.drop_eq_getElem_cons hi2_1,
+            List.drop_eq_getElem_cons hi2_2]
+        frecipe d_chk_u8_ne 99 hi2_0 hb64 hm2 heq99
+          (fun hne99 => by
+            rw [hph2, hd_3]; exact Dimacs.bind_cnf_none (Or.inr (Or.inl ⟨_, _, rfl, hne99⟩)))
+        c0_hsteps_nogrp; rw [ptr_step_1]
+        frecipe d_chk_u8_ne 110 hi2_1 hb64 hm2 heq110
+          (fun hne110 => by
+            rw [hph2, hd_3, heq99]
+            exact Dimacs.bind_cnf_none (Or.inr (Or.inr (Or.inl ⟨_, _, rfl, hne110⟩))))
+        c0_hsteps_nogrp; rw [show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl, ptr_add_ofNat]
+        frecipe d_chk_u8_ne 102 hi2_2 hb64 hm2 heq102
+          (fun hne102 => by
+            rw [hph2, hd_3, heq99, heq110]
+            exact Dimacs.bind_cnf_none (Or.inr (Or.inr (Or.inr ⟨_, _, rfl, hne102⟩))))
+        have hph3 : Dimacs.parseHeader bs = Dimacs.parseHeaderAfterCnf (bs.drop (i2 + 3)) := by
+          rw [hph2, hd_3, heq99, heq110, heq102]; rfl
+        c0_hsteps_nogrp; rw [show (3 : BitVec 64) = BitVec.ofNat 64 3 from rfl, ptr_add_ofNat]
+        refine wp_store_step (store_d_cur (cnf_ptr + BitVec.ofNat 64 (i2 + 3)) hm2) fun hm3 => ?_
+        refine wp_call_skip_ws1_jnz hWs1 rfl hfit (Nat.succ_le_of_lt hi2_2) hm3
+          (fun hws2 => hfail mv0 nc0 _ val0 _
+            (hph3.trans (Dimacs.parseHeaderAfterCnf_ws1_none hws2)) hm3)
+          (fun bs4 i3 m3 hws2 _ hi3 hd3 hm4 => ?_)
+        refine wp_call_read_nat_jnz hNat rfl hfit hi3 hm4
+          (fun hpn1 => hfail mv0 nc0 _ val0 m3
+            (hph3.trans (Dimacs.parseHeaderAfterCnf_nat1_none hws2 (hd3 ▸ hpn1))) hm4)
+          (fun mv bs5 i4 m4 hpn1 hmv _ hi4 hd4 hm5 => ?_)
+        c0_hsteps_nogrp; refine wp_load_step (load_d_val hm5) ?_
+        refine wp_call_skip_ws1_jnz hWs1 rfl hfit hi4 hm5
+          (fun hws3 => hfail mv0 nc0 _ _ m4
+            (hph3.trans (Dimacs.parseHeaderAfterCnf_ws2_none hws2
+              (hd3 ▸ hpn1) (hd4 ▸ hws3))) hm5)
+          (fun bs6 i5 m5 hws3 _ hi5 hd5 hm6 => ?_)
+        refine wp_call_read_nat_jnz hNat rfl hfit hi5 hm6
+          (fun hpn2 => hfail mv0 nc0 _ _ m5
+            (hph3.trans (Dimacs.parseHeaderAfterCnf_nat2_none hws2 (hd3 ▸ hpn1)
+              (hd4 ▸ hws3) (hd5 ▸ hpn2))) hm6)
+          (fun nc bs7 i6 m6 hpn2 hnc _ hi6 hd6 hm7 => ?_)
+        c0_hsteps_nogrp; refine wp_load_step (load_d_val hm7) ?_
+        refine wp_store_step (store_d_mv (BitVec.ofNat 64 mv) hm7) fun hm8 => ?_
+        c0_hsteps_nogrp
+        refine wp_store_step (store_d_nc (BitVec.ofNat 64 nc) hm8) fun hm9 => ?_
+        have hph_ok : parseHeader bs = some (mv, nc, bs7) :=
+          hph3.trans (Dimacs.parseHeaderAfterCnf_some hws2 (hd3 ▸ hpn1) (hd4 ▸ hws3) (hd5 ▸ hpn2))
+        rw [hph_ok] at hQ; c0_hsteps_nogrp; exact hQ i6 _ hmv hnc hi6 hd6 hm9
 
 private theorem bv_encode_pos_lit (v : Nat) (hv1 : 1 ≤ v) (hv : v < dimacsBound) :
     (BitVec.ofNat 64 v - 1) <<< (1 : Nat) = BitVec.ofNat 64 (mkLit (v - 1) true) := by
-  unfold dimacsBound at hv
-  have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : 2 ^ 28 < 2 ^ 64)
+  have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : dimacsBound < 2 ^ 64)
   have hsub : BitVec.ofNat 64 v - (1 : BitVec 64) = BitVec.ofNat 64 (v - 1) := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; simpa [Nat.mod_eq_of_lt hv64] using hv1)]
     simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64,
       Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hv64),
       show (1 : BitVec 64).toNat = 1 from rfl]
-  rw [hsub]
-  apply BitVec.eq_of_toNat_eq
+  rw [hsub]; apply BitVec.eq_of_toNat_eq
   have h2v64 : 2 * (v - 1) < 2 ^ 64 :=
-    Nat.lt_trans (by omega : 2 * (v - 1) < 2 ^ 29) (by decide : 2 ^ 29 < 2 ^ 64)
-  simp only [mkLit, ↓reduceIte, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hv64),
-    Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm _ 2, Nat.mod_eq_of_lt h2v64]
+    Nat.lt_trans (mkLit_lt_two_mul true hv1 (Nat.le_of_lt hv))
+      (by decide : 2 * dimacsBound < 2 ^ 64)
+  unfold mkLit; simp only [↓reduceIte]
+  fsimp [bvLitSimp, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hv64),
+    Nat.mul_comm _ 2, Nat.mod_eq_of_lt h2v64]
 
 private theorem bv_encode_neg_lit (v : Nat) (hv1 : 1 ≤ v) (hv : v < dimacsBound) :
     (BitVec.ofNat 64 v - 1) <<< (1 : Nat) ||| 1 = BitVec.ofNat 64 (mkLit (v - 1) false) := by
-  rw [bv_encode_pos_lit v hv1 hv]
-  unfold dimacsBound at hv
+  rw [bv_encode_pos_lit v hv1 hv]; apply BitVec.eq_of_toNat_eq
   have h1 : 2 * (v - 1) < 2 ^ 64 :=
-    Nat.lt_trans (by omega : 2 * (v - 1) < 2 ^ 29) (by decide : 2 ^ 29 < 2 ^ 64)
+    Nat.lt_trans (mkLit_lt_two_mul true hv1 (Nat.le_of_lt hv))
+      (by decide : 2 * dimacsBound < 2 ^ 64)
   have h2 : 2 * (v - 1) + 1 < 2 ^ 64 :=
-    Nat.lt_trans (by omega : 2 * (v - 1) + 1 < 2 ^ 29) (by decide : 2 ^ 29 < 2 ^ 64)
-  apply BitVec.eq_of_toNat_eq
-  simp only [mkLit, ↓reduceIte, Bool.false_eq_true, BitVec.toNat_or, BitVec.toNat_ofNat,
-    show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2]
+    Nat.lt_trans (mkLit_lt_two_mul false hv1 (Nat.le_of_lt hv))
+      (by decide : 2 * dimacsBound < 2 ^ 64)
+  unfold mkLit; simp only [↓reduceIte, Bool.false_eq_true]
+  fsimp [bvLitSimp, show (1 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2]
   exact two_mul_or_one (v - 1)
 
 theorem kissat_next_lit_wp (Γ : Env)
@@ -274,7 +293,7 @@ theorem kissat_next_lit_wp (Γ : Env)
   have herr : ∀ cur' val' m', nextLitPure mv (bs.drop i0) = .err →
       hdrMem cnf_ptr d bs R (BitVec.ofNat 64 mv) nc cur' val' m' →
       Q (0#64, ()) m' := fun cur' val' m' he hm' => by rw [he] at hQ; exact hQ cur' val' m' hm'
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_load_step (load_d_cur hm) ?_
   c0_hcall hSwc
   refine ⟨cnf_ptr, bs, i0,
@@ -282,131 +301,100 @@ theorem kissat_next_lit_wp (Γ : Env)
     rfl, rfl, hfit, hi0, by fperm [hdrMem] hm, fun i1 hi01 hi1 hsw1 => ?_⟩
   fbranch hge hlt_bv
   · have heq : i1 = bs.length := (cursor_le_rev_iff hfit hi1).mp hge
-    c0_hstraight
-    exact herr _ val0 m (by
-      have hnil : skipWsComments (bs.drop i0) = [] := by rw [← hsw1, heq, List.drop_length]
-      simp only [nextLitPure, hnil]) hm
+    c0_hsteps_nogrp
+    exact herr _ val0 m
+      (nextLitPure_of_skip_nil (by rw [← hsw1, heq, List.drop_length])) hm
   · have hlt1 : i1 < bs.length := (cursor_lt_iff hfit hi1).mp hlt_bv
     have hd1 := List.drop_eq_getElem_cons hlt1
     have hsw1' : skipWsComments (bs.drop i0) = bs[i1] :: bs.drop (i1 + 1) := by rw [← hsw1, hd1]
     refine wp_load_step (load_cnf_byte hlt1 hb64 hm) ?_
-    c0_hstraight; rw [setWidth64_ofNat8]
+    c0_hstep; rw [setWidth64_ofNat8]
     fbranch h45 hn45
     · have hb45 : bs[i1] = 45 := (bv64_u8_eq (k := 45)).mp h45
-      have hnl45 : nextLitPure mv (bs.drop i0) =
-          match parseNat (bs.drop (i1 + 1)) with
-          | none => .err
-          | some (v, rest') =>
-            if 1 ≤ v && v ≤ mv then .lit (mkLit (v - 1) false) rest' else .err := by
-        unfold nextLitPure; rw [hsw1', hb45]; rfl
-      c0_hstraight; rw [ptr_step_1]
+      have hnl45 := nextLitPure_of_skip_45 (mv := mv) (hb45 ▸ hsw1')
+      c0_hsteps_nogrp; rw [ptr_step_1]
       refine wp_store_step (store_d_cur (cnf_ptr + BitVec.ofNat 64 (i1 + 1)) hm) fun hm1 => ?_
-      c0_hcall hNat
-      refine ⟨cnf_ptr, BitVec.ofNat 64 mv, nc, val0, bs, i1 + 1, R, rfl, hfit, hlt1, hm1, ?_⟩
-      cases hpn : parseNat (bs.drop (i1 + 1)) with
-      | none =>
-        apply wp_jnz_false; c0_hstraight; exact herr _ val0 _ (by rw [hnl45, hpn]) hm1
-      | some p =>
-        rcases p with ⟨v, rest'⟩
-        intro j m2 hv _ hj2 hdrop hm2
-        change hdrMem cnf_ptr d bs R (BitVec.ofNat 64 mv) nc
-          (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 v) m2 at hm2
-        have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : dimacsBound < 2 ^ 64)
-        apply wp_jnz_true; c0_hstraight
-        refine wp_load_step (load_d_val hm2) ?_
-        fbranch hv0 hv1
-        · rw [toNat_ofNat64 hv64, show (1 : BitVec 64).toNat = 1 from rfl] at hv0
-          c0_hstraight
+      refine wp_call_read_nat_jnz hNat rfl hfit hlt1 hm1
+        (fun hpn => herr _ val0 _ (by rw [hnl45, hpn]) hm1)
+        (fun v rest' j m2 hpn hv hj1 hj2 hdrop hm2 => ?_)
+      have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : dimacsBound < 2 ^ 64)
+      c0_hsteps_nogrp; refine wp_load_step (load_d_val hm2) ?_
+      fbranch hv0 hv1
+      · rw [toNat_ofNat64 hv64, show (1 : BitVec 64).toNat = 1 from rfl] at hv0; c0_hsteps_nogrp
+        exact herr _ _ m2 (by
+          rw [hnl45, hpn]
+          simp only [Nat.not_le_of_lt hv0, decide_false, Bool.false_and,
+            Bool.false_eq_true, ↓reduceIte]) hm2
+      · rw [toNat_ofNat64 hv64, show (1 : BitVec 64).toNat = 1 from rfl] at hv1
+        refine wp_load_step (load_d_mv hm2) ?_
+        fbranch hbig hle
+        · rw [toNat_ofNat64 hmv64, toNat_ofNat64 hv64] at hbig; c0_hsteps_nogrp
           exact herr _ _ m2 (by
-            rw [hnl45, hpn]; simp only [show ¬ 1 ≤ v by omega, decide_false, Bool.false_and,
+            rw [hnl45, hpn]
+            simp only [Nat.not_le_of_lt hbig, decide_false, Bool.and_false,
               Bool.false_eq_true, ↓reduceIte]) hm2
-        · rw [toNat_ofNat64 hv64, show (1 : BitVec 64).toNat = 1 from rfl] at hv1
-          refine wp_load_step (load_d_mv hm2) ?_
-          fbranch hbig hle
-          · rw [toNat_ofNat64 hmv64, toNat_ofNat64 hv64] at hbig; c0_hstraight
-            exact herr _ _ m2 (by
-              rw [hnl45, hpn]; simp only [show ¬ v ≤ mv by omega, decide_false, Bool.and_false,
-                Bool.false_eq_true, ↓reduceIte]) hm2
-          · rw [toNat_ofNat64 hmv64, toNat_ofNat64 hv64] at hle
-            c0_hstraight; rw [bv_encode_neg_lit v (by omega) hv]
-            refine wp_store_step (store_d_val (BitVec.ofNat 64 (mkLit (v - 1) false)) hm2)
-              fun hm3 => ?_
-            have hres : nextLitPure mv (bs.drop i0) = .lit (mkLit (v - 1) false) rest' := by
-              rw [hnl45, hpn]
-              simp only [show 1 ≤ v by omega, show v ≤ mv by omega, decide_true, Bool.and_self,
-                ↓reduceIte]
-            rw [hres] at hQ; unfold dimacsBound at hv; c0_hstraight
-            exact hQ j _ (by simp [mkLit]; omega) (by unfold dimacsBound; simp [mkLit]; omega)
-              (by omega) hj2 hdrop hm3
+        · rw [toNat_ofNat64 hmv64, toNat_ofNat64 hv64] at hle
+          c0_hsteps_nogrp; rw [bv_encode_neg_lit v hv1 hv]
+          refine wp_store_step (store_d_val (BitVec.ofNat 64 (mkLit (v - 1) false)) hm2)
+            fun hm3 => ?_
+          have hres : nextLitPure mv (bs.drop i0) = .lit (mkLit (v - 1) false) rest' := by
+            rw [hnl45, hpn]; simp only [hv1, hle, decide_true, Bool.and_self, ↓reduceIte]
+          rw [hres] at hQ; c0_hsteps_nogrp
+          exact hQ j _ (mkLit_lt_two_mul false hv1 hle)
+            (mkLit_lt_two_mul false hv1 (Nat.le_of_lt hv))
+            (Nat.lt_trans (Nat.lt_succ_of_le hi01) hj1) hj2 hdrop hm3
     · have hb45 : bs[i1] ≠ 45 := fun h => hn45 ((bv64_u8_eq (k := 45)).mpr h)
-      have hnl_pos : nextLitPure mv (bs.drop i0) =
-          match parseNat (bs.drop i1) with
-          | none => .err
-          | some (0, rest') => .endClause rest'
-          | some (v, rest') =>
-            if v ≤ mv then .lit (mkLit (v - 1) true) rest' else .err := by
-        unfold nextLitPure; rw [hsw1']
-        simp only [beq_eq_false_iff_ne.mpr hb45, Bool.false_eq_true, ↓reduceIte, ← hd1]; rfl
-      c0_hstraight
+      have hnl_pos := nextLitPure_of_skip_pos (mv := mv) hsw1' hb45
+      rw [← hd1] at hnl_pos
+      c0_hsteps_nogrp
       refine wp_store_step (store_d_cur (cnf_ptr + BitVec.ofNat 64 i1) hm) fun hm1 => ?_
-      c0_hcall hNat
-      refine ⟨cnf_ptr, BitVec.ofNat 64 mv, nc, val0, bs, i1, R, rfl, hfit, hi1, hm1, ?_⟩
-      cases hpn : parseNat (bs.drop i1) with
-      | none =>
-        apply wp_jnz_false; c0_hstraight; exact herr _ val0 _ (by rw [hnl_pos, hpn]) hm1
-      | some p =>
-        rcases p with ⟨v, rest'⟩
-        intro j m2 hv _ hj2 hdrop hm2
-        change hdrMem cnf_ptr d bs R (BitVec.ofNat 64 mv) nc
-          (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 v) m2 at hm2
-        have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : dimacsBound < 2 ^ 64)
-        apply wp_jnz_true; c0_hstraight
-        refine wp_load_step (load_d_val hm2) ?_
-        fbranch hv0_bv hvnz_bv
-        · have hv0 : v = 0 := (bv_eq_zero_iff hv64).mp hv0_bv
-          subst hv0
-          have hres : nextLitPure mv (bs.drop i0) = .endClause rest' := by rw [hnl_pos, hpn]; rfl
-          rw [hres] at hQ; c0_hstraight
-          exact hQ j m2 (by omega) hj2 hdrop hm2
-        · have hvnz : v ≠ 0 := fun h => hvnz_bv ((bv_eq_zero_iff hv64).mpr h)
-          refine wp_load_step (load_d_mv hm2) ?_
-          fbranch hbig hle
-          · rw [toNat_ofNat64 hmv64, toNat_ofNat64 hv64] at hbig; c0_hstraight
-            exact herr _ _ m2 (by
-              rw [hnl_pos, hpn]
-              cases v with
-              | zero => exact absurd rfl hvnz
-              | succ k => simp only [show ¬ k + 1 ≤ mv by omega, ↓reduceIte]) hm2
-          · rw [toNat_ofNat64 hmv64, toNat_ofNat64 hv64] at hle
-            c0_hstraight; rw [bv_encode_pos_lit v (by omega) hv]
-            refine wp_store_step (store_d_val (BitVec.ofNat 64 (mkLit (v - 1) true)) hm2)
-              fun hm3 => ?_
-            have hres : nextLitPure mv (bs.drop i0) = .lit (mkLit (v - 1) true) rest' := by
-              rw [hnl_pos, hpn]
-              cases v with
-              | zero => exact absurd rfl hvnz
-              | succ k => simp only [show k + 1 ≤ mv by omega, ↓reduceIte]
-            rw [hres] at hQ; unfold dimacsBound at hv; c0_hstraight
-            exact hQ j _ (by simp [mkLit]; omega) (by unfold dimacsBound; simp [mkLit]; omega)
-              (by omega) hj2 hdrop hm3
+      refine wp_call_read_nat_jnz hNat rfl hfit hi1 hm1
+        (fun hpn => herr _ val0 _ (by rw [hnl_pos, hpn]) hm1)
+        (fun v rest' j m2 hpn hv hj1 hj2 hdrop hm2 => ?_)
+      have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : dimacsBound < 2 ^ 64)
+      c0_hsteps_nogrp; refine wp_load_step (load_d_val hm2) ?_
+      fbranch hv0_bv hvnz_bv
+      · have hv0 : v = 0 := (bv_eq_zero_iff hv64).mp hv0_bv
+        subst hv0
+        have hres : nextLitPure mv (bs.drop i0) = .endClause rest' := by rw [hnl_pos, hpn]; rfl
+        rw [hres] at hQ; c0_hsteps_nogrp
+        exact hQ j m2 (Nat.lt_of_le_of_lt hi01 hj1) hj2 hdrop hm2
+      · have hvnz : v ≠ 0 := fun h => hvnz_bv ((bv_eq_zero_iff hv64).mpr h)
+        have hv1 : 1 ≤ v := Nat.pos_of_ne_zero hvnz
+        refine wp_load_step (load_d_mv hm2) ?_
+        fbranch hbig hle
+        · rw [toNat_ofNat64 hmv64, toNat_ofNat64 hv64] at hbig; c0_hsteps_nogrp
+          exact herr _ _ m2 (by
+            rw [hnl_pos, hpn]
+            cases v with
+            | zero => exact absurd rfl hvnz
+            | succ k => simp only [Nat.not_le_of_lt hbig, ↓reduceIte]) hm2
+        · rw [toNat_ofNat64 hmv64, toNat_ofNat64 hv64] at hle
+          c0_hsteps_nogrp; rw [bv_encode_pos_lit v hv1 hv]
+          refine wp_store_step (store_d_val (BitVec.ofNat 64 (mkLit (v - 1) true)) hm2)
+            fun hm3 => ?_
+          have hres : nextLitPure mv (bs.drop i0) = .lit (mkLit (v - 1) true) rest' := by
+            rw [hnl_pos, hpn]
+            cases v with
+            | zero => exact absurd rfl hvnz
+            | succ k => simp only [hle, ↓reduceIte]
+          rw [hres] at hQ; c0_hsteps_nogrp
+          exact hQ j _ (mkLit_lt_two_mul true hv1 hle)
+            (mkLit_lt_two_mul true hv1 (Nat.le_of_lt hv))
+            (Nat.lt_of_le_of_lt hi01 hj1) hj2 hdrop hm3
 
 /-! ## 6. `Func.wp` proofs for `kissat_check_model` -/
 
 private theorem bv_lit_var_addr {l : Nat} (hl : l < 2 * dimacsBound) :
     ((BitVec.ofNat 64 l) >>> (1 : Nat)) <<< (1 : Nat) = BitVec.ofNat 64 (2 * litVar l) := by
-  unfold dimacsBound at hl
-  have hl64 : l < 2 ^ 64 := Nat.lt_trans hl (by decide : 2 * 2 ^ 28 < 2 ^ 64)
+  have hl64 : l < 2 ^ 64 := Nat.lt_trans hl (by decide : 2 * dimacsBound < 2 ^ 64)
   have h2v64 : 2 * (l / 2) < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.mul_div_le l 2) hl64
-  unfold litVar
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hl64, Nat.shiftRight_eq_div_pow, Nat.pow_one,
-    Nat.shiftLeft_eq, Nat.mul_comm _ 2, Nat.mod_eq_of_lt h2v64]
+  unfold litVar; apply BitVec.eq_of_toNat_eq
+  fsimp [bvLitSimp, Nat.mod_eq_of_lt hl64, Nat.mul_comm _ 2, Nat.mod_eq_of_lt h2v64]
 
 private theorem bv_lit_sign_zero_iff {l : Nat} (hl : l < 2 * dimacsBound) :
     ((BitVec.ofNat 64 l &&& (1 : BitVec 64)) = 0) ↔ litSign l = false := by
-  unfold dimacsBound at hl
-  have hl64 : l < 2 ^ 64 := Nat.lt_trans hl (by decide : 2 * 2 ^ 28 < 2 ^ 64)
+  have hl64 : l < 2 ^ 64 := Nat.lt_trans hl (by decide : 2 * dimacsBound < 2 ^ 64)
   have hm64 : l % 2 < 2 ^ 64 := Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide : 2 < 2 ^ 64)
   unfold litSign
   rw [bv_and_one hl64, bv_eq_zero_iff hm64]
@@ -430,13 +418,13 @@ theorem kissat_check_model_exact_wp (Γ : Env)
   have hret0 : ∀ mv' nc' cur' val' m', runKissatCheckModel bs valsBytes mv_max = false →
       CMem mv' nc' cur' val' m' → Q (0#64, ()) m' := fun mv' nc' cur' val' m' hf hm' =>
     hQ 0#64 mv' nc' cur' val' m' (by simp [hf]) (hdrMem_post hm')
-  c0_hstraight; c0_hcall hHdr
+  c0_hsteps_nogrp; c0_hcall hHdr
   refine ⟨mv0, nc0, cur0, val0, bs, bytes vals_ptr valsBytes ⋆ R, rfl, hfit, by fperm hm, ?_⟩
   cases hhdr : parseHeader bs with
   | none =>
     intro mv' nc' cur' val' m' hm'
-    apply wp_jnz_false; c0_hstraight
-    exact hret0 mv' nc' cur' val' m' (by simp [runKissatCheckModel, hhdr]) hm'
+    apply wp_jnz_false; c0_hsteps_nogrp
+    exact hret0 mv' nc' cur' val' m' (runKissatCheckModel_none hhdr) hm'
   | some p =>
     rcases p with ⟨mv, nc, rest0⟩
     intro idx0 m0 hmv hnc hidx0 hdrop0 hm0
@@ -446,20 +434,19 @@ theorem kissat_check_model_exact_wp (Γ : Env)
     have hnc64 : nc < 2 ^ 64 := Nat.lt_trans hnc (by decide : dimacsBound < 2 ^ 64)
     have hrun0 : runKissatCheckModel bs valsBytes mv_max =
         if mv > mv_max then false else checkClausesVals mv valsBytes nc (bs.drop idx0) := by
-      simp [runKissatCheckModel, hhdr, hdrop0]
+      rw [runKissatCheckModel_some hhdr, hdrop0]
     apply wp_jnz_true
     refine wp_load_step (load_d_mv hm0) ?_
     fbranch hbig hle
-    · rw [toNat_ofNat64 hmvmax, toNat_ofNat64 hmv64] at hbig; c0_hstraight
-      exact hret0 _ _ _ _ m0 (by rw [hrun0]; simp [show mv > mv_max by omega]) hm0
+    · rw [toNat_ofNat64 hmvmax, toNat_ofNat64 hmv64] at hbig; c0_hsteps_nogrp
+      exact hret0 _ _ _ _ m0 (by rw [hrun0, ite_eq_left hbig]) hm0
     · rw [toNat_ofNat64 hmvmax, toNat_ofNat64 hmv64] at hle
-      have hmv_le : mv ≤ mv_max := by omega
       have hrun_cls : runKissatCheckModel bs valsBytes mv_max =
           checkClausesVals mv valsBytes nc (bs.drop idx0) := by
-        rw [hrun0]; simp [show ¬ mv > mv_max by omega]
+        rw [hrun0, ite_eq_right (Nat.not_lt_of_ge hle)]
       let mvB := BitVec.ofNat 64 mv
       let ncB := BitVec.ofNat 64 nc
-      c0_hstraight
+      c0_hsteps_nogrp
       refine wp_loop_group
         (fun r_cl (i_v, ()) m_cl => ∃ i idx val_cl,
           i ≤ nc ∧ r_cl = nc - i ∧ idx ≤ bs.length ∧
@@ -469,13 +456,12 @@ theorem kissat_check_model_exact_wp (Γ : Env)
           CMem mvB ncB (cnf_ptr + BitVec.ofNat 64 idx) val_cl m_cl)
         ?_ ?_
       · rintro L r_cl ⟨i_v, ⟨⟩⟩ m_cl ih_cl ⟨i, idx, val_cl, hi_le, rfl, hidx, rfl, hcl_inv, hm_cl⟩
-        c0_hstraight
+        c0_hsteps_nogrp
         refine wp_load_step (load_d_nc hm_cl) ?_
         fbranch hilt hnilt
         · rw [toNat_ofNat64 (Nat.lt_of_le_of_lt hi_le hnc64),
             show ncB.toNat = nc from toNat_ofNat64 hnc64] at hilt
-          have hsub_eq : nc - i = (nc - (i + 1)) + 1 := by omega
-          rw [hsub_eq] at hcl_inv; c0_hstraight
+          rw [sub_eq_sub_succ_add_one hilt] at hcl_inv; c0_hsteps_nogrp
           refine wp_loop_break_group
             (fun (sat_v, ()) m_b => ∃ idx' val_b,
               idx' ≤ bs.length ∧
@@ -489,16 +475,16 @@ theorem kissat_check_model_exact_wp (Γ : Env)
               CMem mvB ncB (cnf_ptr + BitVec.ofNat 64 lidx) val_lit m_lit)
             ?_ ?_ ?_
           · rintro _ ⟨sat_v, ⟨⟩⟩ m_b ⟨idx', val_b, hidx', hcl_res, hm_b⟩
-            c0_hstraight; fbranch hsat hnsat
-            · subst hsat; c0_hstraight
+            fbranch hsat hnsat
+            · subst hsat; c0_hsteps_nogrp
               rw [show BitVec.ofNat 64 i + 1 = BitVec.ofNat 64 (i + 1) from bv_add_ofNat i 1]
-              refine ih_cl (nc - (i + 1)) _ m_b (by omega)
-                ⟨i + 1, idx', val_b, by omega, rfl, hidx', rfl, ?_, hm_b⟩
-              rw [← hcl_inv, checkClausesVals, hcl_res]
-            · subst hnsat; c0_hstraight
-              exact hret0 _ _ _ _ m_b (by rw [← hcl_inv, checkClausesVals, hcl_res]) hm_b
+              refine ih_cl (nc - (i + 1)) _ m_b (Nat.sub_succ_lt_self _ _ hilt)
+                ⟨i + 1, idx', val_b, hilt, rfl, hidx', rfl, ?_, hm_b⟩
+              rw [← hcl_inv, checkClausesVals_succ, hcl_res]
+            · subst hnsat; c0_hsteps_nogrp
+              exact hret0 _ _ _ _ m_b (by rw [← hcl_inv, checkClausesVals_succ, hcl_res]) hm_b
           · rintro B2 L2 r_lit ⟨sat_v, ⟨⟩⟩ m_lit hB2 ih_lit
-              ⟨lidx, val_lit, _, hlidx, rfl, hlit_inv, hm_lit⟩
+              ⟨lidx, val_lit, hidx_l, hlidx, rfl, hlit_inv, hm_lit⟩
             c0_hstep <;> first | cases ‹true = false› | c0_hcall hLit
             refine ⟨cnf_ptr, ncB, val_lit, mv, bs, lidx,
               bytes vals_ptr valsBytes ⋆ R, rfl, hfit, hmv64, hlidx, hm_lit, ?_⟩
@@ -506,10 +492,10 @@ theorem kissat_check_model_exact_wp (Γ : Env)
             | err =>
               intro cur' val' m_e hm_e
               fbranch he0 h
-              · c0_hstraight; exact hret0 _ _ _ _ m_e (by
+              · c0_hsteps_nogrp; exact hret0 _ _ _ _ m_e (by
                   have hnone : checkClauseValsAux ((bs.drop idx).length + 1) mv valsBytes false
-                      (bs.drop idx) = none := by rw [← hlit_inv, checkClauseValsAux, hnl]
-                  rw [← hcl_inv, checkClausesVals, hnone]) hm_e
+                      (bs.drop idx) = none := by rw [← hlit_inv, checkClauseValsAux_succ, hnl]
+                  rw [← hcl_inv, checkClausesVals_succ, hnone]) hm_e
               · exact absurd rfl h
             | endClause rest' =>
               intro j m_e _ hj2 hdrop_e hm_e
@@ -518,110 +504,89 @@ theorem kissat_check_model_exact_wp (Γ : Env)
               · fbranch he1 h1
                 · have hres : checkClauseValsAux ((bs.drop idx).length + 1) mv valsBytes false
                       (bs.drop idx) = some (sat_v, bs.drop j) := by
-                    rw [← hlit_inv, checkClauseValsAux, hnl, hdrop_e]
-                  c0_hstraight; exact hB2 (sat_v, ()) m_e ⟨j, 0#64, hj2, hres, hm_e⟩
+                    rw [← hlit_inv, checkClauseValsAux_succ, hnl, hdrop_e]
+                  c0_hsteps_nogrp; exact hB2 (sat_v, ()) m_e ⟨j, 0#64, hj2, hres, hm_e⟩
                 · exact absurd rfl h1
             | lit l rest' =>
               intro j m_l hl_mv hl_bd hlj hj2 hdrop_l hm_l
               change CMem mvB ncB (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 l) m_l at hm_l
               fbranch h hne0; · exact absurd h (by decide)
               fbranch h1 hne1; · exact absurd h1 (by decide)
-              c0_hstraight
+              c0_hsteps_nogrp
               refine wp_load_step (load_d_val hm_l) ?_
-              c0_hstraight; rw [bv_lit_var_addr hl_bd]
-              have hv_lt : 2 * litVar l < valsBytes.length := by unfold litVar; omega
+              c0_hsteps_nogrp; rw [bv_lit_var_addr hl_bd]
+              have hv_lt : 2 * litVar l < valsBytes.length :=
+                Nat.lt_of_le_of_lt (Nat.mul_div_le l 2)
+                  (Nat.lt_of_lt_of_le hl_mv (Nat.le_trans (Nat.mul_le_mul_left 2 hle) hvals))
               refine wp_load_step (load_vals_byte hv_lt hvlen hm_l) ?_
               have hgetD : valsBytes.getD (2 * litVar l) 0 = valsBytes[2 * litVar l] := by
                 simp [List.getD_eq_getElem?_getD, hv_lt]
               have hstep_lit : ∀ sat_n, sat_n = (sat_v || evalLitVals valsBytes l) →
                   L2 (sat_n, ()) m_l := fun sat_n hsn => by
                 subst hsn
-                refine ih_lit (bs.length - j) _ m_l (by omega) ⟨j, BitVec.ofNat 64 l,
-                  by omega, hj2, rfl, ?_, hm_l⟩
+                have hdec : bs.length - j < bs.length - lidx :=
+                  Nat.sub_lt_sub_left (Nat.lt_of_lt_of_le hlj hj2) hlj
+                refine ih_lit (bs.length - j) _ m_l hdec ⟨j, BitVec.ofNat 64 l,
+                  Nat.le_of_lt (Nat.lt_of_le_of_lt hidx_l hlj), hj2, rfl, ?_, hm_l⟩
                 have hstep_aux :
                     checkClauseValsAux ((bs.drop lidx).length + 1) mv valsBytes sat_v
                       (bs.drop lidx) =
                     checkClauseValsAux (bs.drop lidx).length mv valsBytes
                       (sat_v || evalLitVals valsBytes l) (bs.drop j) := by
-                  rw [checkClauseValsAux, hnl, ← hdrop_l]
+                  rw [checkClauseValsAux_succ, hnl, ← hdrop_l]
                 rw [← hlit_inv, hstep_aux]
-                exact checkClauseValsAux_fuel_irrel
-                  (by simp only [List.length_drop]; omega)
-                  (by simp only [List.length_drop]; omega)
+                exact checkClauseValsAux_fuel_irrel (Nat.lt_succ_self _)
+                  (by rw [List.length_drop, List.length_drop]; exact hdec)
               clear hm hm0 hm_cl hm_lit hm_l
               refine wp_join_group
                 (fun (sat_n, ()) m_s => sat_n = (sat_v || evalLitVals valsBytes l) ∧ m_s = m_l)
                 (fun _ ⟨sat_n, ⟨⟩⟩ m_s ⟨hsat_n, hms⟩ => by
-                  subst hms; c0_hstraight; exact hstep_lit sat_n hsat_n)
+                  subst hms; c0_hsteps_nogrp; exact hstep_lit sat_n hsat_n)
                 (fun J3 hJ3 => ?_)
               fbranch hpos_bv hneg_bv
               · have hpos : litSign l = false := (bv_lit_sign_zero_iff hl_bd).mp hpos_bv
-                refine wp_join_group
-                  (fun (sat_n, ()) m_s => sat_n = (sat_v || evalLitVals valsBytes l) ∧ m_s = m_l)
-                  (fun _ ⟨sat_n, ⟨⟩⟩ m_s hp => by c0_hstraight; exact hJ3 _ _ hp)
-                  (fun J4 hJ4 => ?_)
-                c0_hstraight
-                rw [wp_jnz]; simp only [Arg.val, i8_sext32_sgt_zero]
-                exact ⟨fun hvp => by
-                    c0_hstraight
-                    exact hJ4 (true, ()) m_l
-                      ⟨by unfold evalLitVals; rw [hgetD, hpos]; simp [hvp], rfl⟩,
-                  fun hnvp => by
-                    c0_hstraight
-                    exact hJ4 (sat_v, ()) m_l
-                      ⟨by unfold evalLitVals; rw [hgetD, hpos]; simp [hnvp], rfl⟩⟩
+                exact wp_eval_lit_join hJ3
+                  (by unfold evalLitVals; rw [hgetD, hpos]; exact i8_sext32_sgt_zero _)
               · have hsign : litSign l = true := by
                   cases hs : litSign l
                   · exact absurd ((bv_lit_sign_zero_iff hl_bd).mpr hs) hneg_bv
                   · rfl
-                refine wp_join_group
-                  (fun (sat_n, ()) m_s => sat_n = (sat_v || evalLitVals valsBytes l) ∧ m_s = m_l)
-                  (fun _ ⟨sat_n, ⟨⟩⟩ m_s hp => by c0_hstraight; exact hJ3 _ _ hp)
-                  (fun J5 hJ5 => ?_)
-                c0_hstraight
-                rw [wp_jnz]; simp only [Arg.val, i8_sext32_slt_zero]
-                exact ⟨fun hvn => by
-                    c0_hstraight
-                    exact hJ5 (true, ()) m_l
-                      ⟨by unfold evalLitVals; rw [hgetD, hsign]; simp [hvn], rfl⟩,
-                  fun hnvn => by
-                    c0_hstraight
-                    exact hJ5 (sat_v, ()) m_l
-                      ⟨by unfold evalLitVals; rw [hgetD, hsign]; simp [hnvn], rfl⟩⟩
-          · intro B2 L2 _ hL2; c0_hstraight
+                exact wp_eval_lit_join hJ3
+                  (by unfold evalLitVals; rw [hgetD, hsign]; exact i8_sext32_slt_zero _)
+          · intro B2 L2 _ hL2; c0_hsteps_nogrp
             exact hL2 (bs.length - idx) _ m_cl ⟨idx, val_cl, Nat.le_refl _, hidx, rfl, rfl, hm_cl⟩
         · rw [toNat_ofNat64 (Nat.lt_of_le_of_lt hi_le hnc64),
             show ncB.toNat = nc from toNat_ofNat64 hnc64] at hnilt
-          have hi_eq : i = nc := by omega
+          have hi_eq : i = nc := Nat.le_antisymm hi_le hnilt
           subst i
-          simp only [Nat.sub_self, checkClausesVals] at hcl_inv
-          c0_hstraight
+          rw [Nat.sub_self, checkClausesVals_zero] at hcl_inv
+          c0_hsteps_nogrp
           refine wp_load_step (load_d_cur hm_cl) ?_
           c0_hcall hSwc
           refine ⟨cnf_ptr, bs, idx,
             dimacsState d mvB ncB (cnf_ptr + BitVec.ofNat 64 idx) val_cl ⋆
               (bytes vals_ptr valsBytes ⋆ R),
             rfl, rfl, hfit, hidx, by fperm [CMem, hdrMem] hm_cl, fun j _ hj hsw => ?_⟩
-          c0_hstraight
+          c0_hsteps_nogrp
           refine wp_store_step (store_d_cur (cnf_ptr + BitVec.ofNat 64 j) hm_cl) fun hm_c => ?_
-          c0_hstraight
+          c0_hsteps_nogrp
           refine wp_load_step (load_d_cur hm_c) ?_
           have hb64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit
           fbranch hne_bv heq_bv
           · have hne : j ≠ bs.length := fun h =>
               hne_bv ((cursor_eq_iff (Nat.lt_of_le_of_lt hj hb64) hb64).mpr h)
-            c0_hstraight
+            c0_hsteps_nogrp
             exact hret0 _ _ _ _ _ (by
-              rw [← hcl_inv, ← hsw, List.drop_eq_getElem_cons (by omega : j < bs.length)]; rfl)
+              rw [← hcl_inv, ← hsw, List.drop_eq_getElem_cons (Nat.lt_of_le_of_ne hj hne)]; rfl)
               hm_c
           · have heq : j = bs.length :=
               (cursor_eq_iff (Nat.lt_of_le_of_lt hj hb64) hb64).mp heq_bv
-            c0_hstraight
+            c0_hsteps_nogrp
             exact hQ 1#64 _ _ _ _ _ (by
               have ht : runKissatCheckModel bs valsBytes mv_max = true := by
                 rw [← hcl_inv, ← hsw, heq, List.drop_length]; rfl
               simp [ht]) (hdrMem_post hm_c)
-      · intro L hL; c0_hstraight
+      · intro L hL; c0_hsteps_nogrp
         exact hL nc _ m0 ⟨0, idx0, ncB, Nat.zero_le _, Nat.sub_zero _, hidx0, rfl,
           hrun_cls.symm, hm0⟩
 
@@ -843,7 +808,7 @@ theorem skipWsComments_at_eof_iff {cnf_ptr : BitVec 64} {bs : List UInt8} {i0 j 
   · intro hemp
     by_cases hlt : j < bs.length
     · rw [List.drop_eq_getElem_cons hlt] at hemp; cases hemp
-    · omega
+    · exact Nat.le_antisymm hj (Nat.le_of_not_lt hlt)
 
 /-- Helper bridge for `kissat_skip_clause_syntax` / `kissat_ingest_clause`:
 one-step unfolding of `LratBytes.parseClause` via `nextLitPure`. -/

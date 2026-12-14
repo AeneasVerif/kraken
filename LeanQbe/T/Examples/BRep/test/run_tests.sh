@@ -63,6 +63,24 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror "$SCRIPT_DIR/verified_exact_rat_test.c" "
   -o "$BUILD_DIR/verified_exact_rat_test" -lm
 "$BUILD_DIR/verified_exact_rat_test"
 
+echo "=== 2b. Emitting & running Phase-2 Superpowers verified x86-64 cert suite (19 symbols) ==="
+MINK_S="$BUILD_DIR/verified_brep_minkowski_cert_x64.S"
+MINK_O="$BUILD_DIR/verified_brep_minkowski_cert_x64.o"
+PROF_S="$BUILD_DIR/verified_brep_profiles_cert_x64.S"
+PROF_O="$BUILD_DIR/verified_brep_profiles_cert_x64.o"
+BEZ_S="$BUILD_DIR/verified_brep_bezier_cert_x64.S"
+BEZ_O="$BUILD_DIR/verified_brep_bezier_cert_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepCertsAsm.lean --target minkowski_cert --out "$MINK_S")
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepCertsAsm.lean --target profiles_cert --out "$PROF_S")
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepCertsAsm.lean --target bezier_cert --out "$BEZ_S")
+gcc -c "$MINK_S" -o "$MINK_O"
+gcc -c "$PROF_S" -o "$PROF_O"
+gcc -c "$BEZ_S" -o "$BEZ_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_superpowers_certs_test.c" "$MINK_O" "$PROF_O" "$BEZ_O" \
+  -o "$BUILD_DIR/verified_superpowers_certs_test"
+"$BUILD_DIR/verified_superpowers_certs_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
 "$BUILD_DIR/freecad_adapter_test"
@@ -73,6 +91,39 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/ru
   "$SCRIPT_DIR/t25_mt_stress.c" "$BUILD_DIR/brep_exact_core.o" "$PURE_O" \
   -o "$BUILD_DIR/t25_mt_stress" -lpthread -lm
 "$BUILD_DIR/t25_mt_stress"
+
+echo "=== 4b. Running brep_profiles exact Arc2D/Revolve/Array/Mirror suite (live verified x86-64) ==="
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/brep_profiles_test.c" "$BUILD_DIR/brep_profiles.o" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" \
+  -o "$BUILD_DIR/brep_profiles_test" -lm
+"$BUILD_DIR/brep_profiles_test"
+
+echo "=== 4c. Running brep_minkowski exact rounding/filleting/shelling suite (live verified x86-64) ==="
+mkdir -p "$BUILD_DIR/minkowski_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/brep_minkowski_test.c" "$BUILD_DIR/brep_minkowski.o" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" \
+  -o "$BUILD_DIR/brep_minkowski_test" -lm
+"$BUILD_DIR/brep_minkowski_test" --step-dir "$BUILD_DIR/minkowski_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" "$BUILD_DIR/minkowski_step/manifest.json"
+fi
+
+echo "=== 4c2. Running 4-part 3D-printed assembly benchmark (40 features, live verified x86-64) ==="
+mkdir -p "$BUILD_DIR/assembly4_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/brep_4part_assembly_test.c" "$BUILD_DIR/brep_profiles.o" "$BUILD_DIR/brep_minkowski.o" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" \
+  -o "$BUILD_DIR/brep_4part_assembly_test" -lm
+"$BUILD_DIR/brep_4part_assembly_test" --step-dir "$BUILD_DIR/assembly4_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" "$BUILD_DIR/assembly4_step/manifest.json"
+fi
+
+echo "=== 4d. Running standalone SolveSpace R05-R08 + R03 torture suite (live verified x86-64) ==="
+make -C "$BREP_ROOT/adapters/solvespace" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" r05_r08_test
+"$BUILD_DIR/solvespace_r05_r08_test" --step-dir "$BUILD_DIR/r05_r08_step"
 
 if [ -n "${SOLVESPACE_DIR:-}" ]; then
   echo "=== 5. Running SolveSpace head-to-head A/B suite (SOLVESPACE_DIR=$SOLVESPACE_DIR) ==="

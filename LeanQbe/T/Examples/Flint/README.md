@@ -70,6 +70,11 @@ multi-limb `BigInt` handles, and iterative loops/worklists for strict acyclicity
     `flintGroebner_ideal_mem_sound`, `flintGroebner_nullstellensatz_sound`,
     `flintGroebner_divrem_ideal_q_sound`, `flintGroebner_buchberger_sound` (with Buchberger's
     Criterion proving `rc = 1 → IsGroebnerBasis OutGs nv`).
+  - `Proofs/RurCert.lean` (`63/63` `#assert_std3`, `<= std3`, `0` `sorry`): formal Rational
+    Univariate Representation (RUR) root-certificate soundness (`rur_check_root_sound`),
+    zero-dimensional elimination finiteness (`finiteness_of_univariate_elim`), and Rouillier
+    Bézout RUR completeness (`rur_completeness_of_ideal_mem` / `rur_completeness_of_rouillier_xgcd`)
+    over `CReal`.
 - **Dual-Arch Realizations (Strategy A co-located):**
   `LeanQbe/T/Examples/Flint/{Amd64,Arm64}/NativeFlint{Nmod,CaCert,Arf,Qqbar}.lean`
   (`byteSem` x86-64/AArch64 machine code + fuel-free `Pack64VM`).
@@ -97,6 +102,14 @@ multi-limb `BigInt` handles, and iterative loops/worklists for strict acyclicity
    - `Proofs/CaSoundness.lean` & `Proofs/CaCertMath.lean`: mathematical soundness of all 6
      `CaCert` algebraic/analytic certificates (`BINET`, `MACHIN_PI`, `MACHIN_LOG2`, `HILBERT_IVT`,
      `POLY_DIV`, `BALL_NONZERO`).
+   - `Proofs/RurCert.lean` (`63/63` `#assert_std3`, `<= std3`, `0` `sorry`): pure mathematical
+     soundness, zero-dimensional finiteness, and Rouillier Bézout completeness over `CReal` for
+     RUR root certificates (`rur_check_root_sound`, `finiteness_of_univariate_elim`,
+     `rur_completeness_of_ideal_mem`, `rur_sound_and_complete`). **Trust Boundary:** this module
+     proves that any RUR root certificate passing IVT-bracket + modular divisibility + inequality
+     sign checks denotes an exact real solution (lifting untrusted Buchberger/RUR computation out
+     of the soundness TCB once checked); C11 RUR solvers/checkers remain unverified until connected
+     to a LeanQbe Extended C0 verified RUR checker.
 
 2. **Directly WP-Verified Closed C0 Modules (Dual-Arch `byteSem` + `Pack64VM`):**
    - `flintNmodModule` (`30` fns, `Proofs/Module.lean` + `Amd64`/`Arm64` `NativeFlintNmod.lean`):
@@ -166,6 +179,7 @@ LEAN_NUM_THREADS=2 scripts/build_bounded.sh -j 2 -m 10G --wfail -- \
   LeanQbe.T.Examples.Flint.Proofs.Module \
   LeanQbe.T.Examples.Flint.Proofs.Mag \
   LeanQbe.T.Examples.Flint.Proofs.RealAlgebra \
+  LeanQbe.T.Examples.Flint.Proofs.RurCert \
   LeanQbe.T.Examples.Flint.Proofs.CaCertModule \
   LeanQbe.T.Examples.Flint.Src.CalciumModule \
   LeanQbe.T.Examples.Flint.Amd64.NativeFlintNmod \

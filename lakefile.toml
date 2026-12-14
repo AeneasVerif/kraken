@@ -52,6 +52,14 @@ globs = [
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.+",
+  "LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert",
+  "LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert",
+  "LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert",
+  "LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert",
+  "LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport",
+  "LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.+",
+  "LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve",
+  "LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.+",
   "LeanQbe.T.Amd64.Examples.NativeGrindLinarith",
   "LeanQbe.T.Amd64.Examples.NativeLratBytes",
   "LeanQbe.T.Amd64.Examples.NativeMiniRust",
@@ -92,10 +100,7 @@ globs = [
   "LeanQbe.T.Amd64.Litmus",
   "LeanQbe.T.Amd64.LratBytes",
   "LeanQbe.T.Amd64.LratBytesBounds",
-  "LeanQbe.T.Amd64.LratBytesS0",
-  "LeanQbe.T.Amd64.LratBytesS1",
-  "LeanQbe.T.Amd64.LratBytesS2",
-  "LeanQbe.T.Amd64.LratBytesS3",
+  "LeanQbe.T.Amd64.LratBytesS",
   "LeanQbe.T.Amd64.Native.+",
   "LeanQbe.T.Amd64.PrintATTAlign",
   "LeanQbe.T.Amd64.PrintAsm0",
@@ -128,6 +133,7 @@ globs = [
   "LeanQbe.T.Arm64.Examples.FiatCrypto.+",
   "LeanQbe.T.Arm64.Examples.NativeCollatz",
   "LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs",
+  "LeanQbe.T.Examples.NumOpt.Arm64.+",
   "LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf",
   "LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.+",
   "LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar",
@@ -137,6 +143,14 @@ globs = [
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.+",
+  "LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert",
+  "LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert",
+  "LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfilesCert",
+  "LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert",
+  "LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport",
+  "LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.+",
+  "LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve",
+  "LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.+",
   "LeanQbe.T.Arm64.Examples.NativeLratBytes",
   "LeanQbe.T.Arm64.Examples.NativeMiniRust",
   "LeanQbe.T.Arm64.Examples.NativeMiniRustSpec",
@@ -185,10 +199,7 @@ globs = [
   "LeanQbe.T.Arm64.Litmus",
   "LeanQbe.T.Arm64.LratBytes",
   "LeanQbe.T.Arm64.LratBytesBounds",
-  "LeanQbe.T.Arm64.LratBytesS0",
-  "LeanQbe.T.Arm64.LratBytesS1",
-  "LeanQbe.T.Arm64.LratBytesS2",
-  "LeanQbe.T.Arm64.LratBytesS3",
+  "LeanQbe.T.Arm64.LratBytesS",
   "LeanQbe.T.Arm64.Native.+",
   "LeanQbe.T.Arm64.PrintAlign",
   "LeanQbe.T.Arm64.Regs",
@@ -851,6 +862,12 @@ roots = []
 globs = ["LeanQbe.T.Logic.FrameCalc.WnfLemmas"]
 
 [[lean_lib]]
+name = "LeanQbeBvBitCore"
+roots = []
+globs = ["LeanQbe.T.Logic.BvBitCoreTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcWnf"
 roots = []
 globs = [
@@ -868,6 +885,28 @@ globs = [
   "LeanQbe.T.Logic.FrameCalc.Std.BytesAttr",
   "LeanQbe.T.Logic.FrameCalc.Std.BytesBase",
 ]
+
+[[lean_lib]]
+name = "LeanQbeLimbGrind"
+roots = []
+globs = ["LeanQbe.T.Logic.LimbGrind"]
+
+[[lean_lib]]
+name = "LeanQbeC0GrindLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.C0GrindLemmas"]
+
+[[lean_lib]]
+name = "LeanQbeLimbGrindTactics"
+roots = []
+globs = ["LeanQbe.T.Logic.LimbGrindTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeLimbGrindSyntax"
+roots = []
+globs = ["LeanQbe.T.Logic.LimbGrindSyntax"]
+precompileLibrary = true
 
 [[lean_lib]]
 name = "LeanQbeFrameCalcStdBytesLemmas"
@@ -890,6 +929,12 @@ globs = [
   "LeanQbe.T.Logic.FrameCalc.Std.Store",
   "LeanQbe.T.Logic.FrameCalc.Std",
 ]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFcFieldsExt"
+roots = []
+globs = ["LeanQbe.T.Logic.FcFieldsExt"]
 precompileLibrary = true
 
 [[lean_lib]]
@@ -936,6 +981,8 @@ precompileLibrary = true
 name = "LeanQbeFrameCalc"
 roots = []
 globs = [
+  "LeanQbe.T.Logic.FrameCalc.HypFrameTactics",
+  "LeanQbe.T.Logic.FrameCalc.HypFrameSyntax",
   "LeanQbe.T.Logic.FrameCalc.FcFields",
   "LeanQbe.T.Logic.FrameCalc",
 ]

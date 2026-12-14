@@ -63,6 +63,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Parse
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Parse
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Parse.KissatParseDimacsBodyImpl
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainChunkHints
 
 /-!
 # Kissat Hint-Equality Shard `S0` for `Amd64.KissatFidelityObj`
@@ -75,183 +76,29 @@ public section
 namespace LeanQbe.T.Amd64.KissatFidelityObjS0
 
 open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T.MainChunkHints
 open LeanQbe.T.Examples.Kissat.Build
 open LeanQbe.T.Examples.Kissat.Build.Amd64
-
-private theorem chunksHints_append {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX : Nat} :
-    ∀ (cs₁ cs₂ : List (CompiledChunk T lt exits nX)),
-      chunksHints (cs₁ ++ cs₂) = chunksHints cs₁ ++ chunksHints cs₂
-  | [], _ => rfl
-  | c :: cs₁, cs₂ => by
-    show c.hints ++ chunksHints (cs₁ ++ cs₂) = (c.hints ++ chunksHints cs₁) ++ chunksHints cs₂
-    rw [chunksHints_append cs₁ cs₂, List.append_assoc]
-
-private theorem chunksHints_allChunks_nil {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} :
-    chunksHints (SegChunks.allChunks ([] : List (SegChunks T lt exits nX maxB))) = [] := rfl
-
-private theorem chunksHints_allChunks_cons {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} (s : SegChunks T lt exits nX maxB)
-    (ss : List (SegChunks T lt exits nX maxB)) :
-    chunksHints (SegChunks.allChunks (s :: ss)) =
-      chunksHints s.chunks ++ chunksHints (SegChunks.allChunks ss) := by
-  change chunksHints (s.chunks ++ SegChunks.allChunks ss) = _
-  exact chunksHints_append s.chunks (SegChunks.allChunks ss)
-
-private theorem hints_singleton_eq {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} {a : List T.Hints} {s : SegChunks T lt exits nX maxB}
-    (ha : a = chunksHints s.chunks) :
-    a = chunksHints (SegChunks.allChunks [s]) := by
-  rw [chunksHints_allChunks_cons, chunksHints_allChunks_nil, List.append_nil, ha]
-
-private theorem hints_cons_eq {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} {a b : List T.Hints} {s : SegChunks T lt exits nX maxB}
-    {ss : List (SegChunks T lt exits nX maxB)}
-    (ha : a = chunksHints s.chunks)
-    (hb : b = chunksHints (SegChunks.allChunks ss)) :
-    a ++ b = chunksHints (SegChunks.allChunks (s :: ss)) := by
-  rw [chunksHints_allChunks_cons, ha, hb]
-
-private theorem hints_append_allChunks {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} {a b : List T.Hints} {ss₁ ss₂ : List (SegChunks T lt exits nX maxB)}
-    (ha : a = chunksHints (SegChunks.allChunks ss₁))
-    (hb : b = chunksHints (SegChunks.allChunks ss₂)) :
-    a ++ b = chunksHints (SegChunks.allChunks (ss₁ ++ ss₂)) := by
-  rw [SegChunks.allChunks_append, chunksHints_append, ha, hb]
-
-private theorem h_Float64_0 :
-    [Oracle.Amd64.Float64.hint_f64u_msb64, Oracle.Amd64.Float64.hint_f64u_round_pack,
-      Oracle.Amd64.Float64.hint_f64u_add_slow, Oracle.Amd64.Float64.hint_f64u_add,
-      Oracle.Amd64.Float64.hint_f64u_sub] =
-      chunksHints Amd64.Float64.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Float64_1 :
-    [Oracle.Amd64.Float64.hint_f64u_mul] =
-      chunksHints Amd64.Float64.F64uMul.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Float64_2 :
-    [Oracle.Amd64.Float64.hint_f64u_div] =
-      chunksHints Amd64.Float64.F64uDiv.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Float64_3 :
-    [Oracle.Amd64.Float64.hint_f64u_inv_u64] =
-      chunksHints Amd64.Float64.F64uInvU64.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Float64_4 :
-    [Oracle.Amd64.Float64.hint_f64u_from_u64, Oracle.Amd64.Float64.hint_f64u_to_u64,
-      Oracle.Amd64.Float64.hint_u64_mul128, Oracle.Amd64.Float64.hint_f64s_add,
-      Oracle.Amd64.Float64.hint_f64u_log10_u64, Oracle.Amd64.Float64.hint_kissat_nlogpown,
-      Oracle.Amd64.Float64.hint_kissat_get_watermark4,
-      Oracle.Amd64.Float64.hint_kissat_set_watermark4] =
-      chunksHints Amd64.Float64.cert.part1.chunks := by
-  t_kernel_rfl
 
 theorem h_sub_Float64 :
     Oracle.Amd64.Float64.hints =
       chunksHints (SegChunks.allChunks
       [Amd64.Float64.cert.part0, Amd64.Float64.F64uMul.cert, Amd64.Float64.F64uDiv.cert,
         Amd64.Float64.F64uInvU64.cert, Amd64.Float64.cert.part1]) := by
-  change
-    [Oracle.Amd64.Float64.hint_f64u_msb64, Oracle.Amd64.Float64.hint_f64u_round_pack,
-      Oracle.Amd64.Float64.hint_f64u_add_slow, Oracle.Amd64.Float64.hint_f64u_add,
-      Oracle.Amd64.Float64.hint_f64u_sub] ++
-    ([Oracle.Amd64.Float64.hint_f64u_mul] ++
-    ([Oracle.Amd64.Float64.hint_f64u_div] ++
-    ([Oracle.Amd64.Float64.hint_f64u_inv_u64] ++
-    [Oracle.Amd64.Float64.hint_f64u_from_u64, Oracle.Amd64.Float64.hint_f64u_to_u64,
-      Oracle.Amd64.Float64.hint_u64_mul128, Oracle.Amd64.Float64.hint_f64s_add,
-      Oracle.Amd64.Float64.hint_f64u_log10_u64, Oracle.Amd64.Float64.hint_kissat_nlogpown,
-      Oracle.Amd64.Float64.hint_kissat_get_watermark4,
-      Oracle.Amd64.Float64.hint_kissat_set_watermark4]
-    ))) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Float64_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Float64_1
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Float64_2
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Float64_3
-  exact hints_singleton_eq (T := x64Target) h_Float64_4
-
-private theorem h_Dimacs_0 :
-    [Oracle.Amd64.Dimacs.hint_kissat_is_ws, Oracle.Amd64.Dimacs.hint_kissat_is_digit,
-      Oracle.Amd64.Dimacs.hint_kissat_skip_ws_comments,
-      Oracle.Amd64.Dimacs.hint_kissat_skip_ws1, Oracle.Amd64.Dimacs.hint_kissat_read_nat] =
-      chunksHints Amd64.Dimacs.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Dimacs_1 :
-    [Oracle.Amd64.Dimacs.hint_kissat_parse_header] =
-      chunksHints Amd64.Dimacs.KissatParseHeader.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Dimacs_2 :
-    [Oracle.Amd64.Dimacs.hint_kissat_next_lit, Oracle.Amd64.Dimacs.hint_kissat_check_model,
-      Oracle.Amd64.Dimacs.hint_kissat_skip_clause] =
-      chunksHints Amd64.Dimacs.cert.part1.chunks := by
-  t_kernel_rfl
+  refine hints_take_drop_cons x64Target 5 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 5 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 6 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 7 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 theorem h_sub_Dimacs :
     Oracle.Amd64.Dimacs.hints =
       chunksHints (SegChunks.allChunks
       [Amd64.Dimacs.cert.part0, Amd64.Dimacs.KissatParseHeader.cert,
         Amd64.Dimacs.cert.part1]) := by
-  change
-    [Oracle.Amd64.Dimacs.hint_kissat_is_ws, Oracle.Amd64.Dimacs.hint_kissat_is_digit,
-      Oracle.Amd64.Dimacs.hint_kissat_skip_ws_comments,
-      Oracle.Amd64.Dimacs.hint_kissat_skip_ws1, Oracle.Amd64.Dimacs.hint_kissat_read_nat] ++
-    ([Oracle.Amd64.Dimacs.hint_kissat_parse_header] ++
-    [Oracle.Amd64.Dimacs.hint_kissat_next_lit, Oracle.Amd64.Dimacs.hint_kissat_check_model,
-      Oracle.Amd64.Dimacs.hint_kissat_skip_clause]
-    ) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Dimacs_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Dimacs_1
-  exact hints_singleton_eq (T := x64Target) h_Dimacs_2
-
-private theorem h_Limits_0 :
-    [Oracle.Amd64.Limits.hint_kissat_isqrt, Oracle.Amd64.Limits.hint_kissat_ilog10,
-      Oracle.Amd64.Limits.hint_kissat_tick_reluctant] =
-      chunksHints Amd64.Limits.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Limits_1 :
-    [Oracle.Amd64.Limits.hint_kissat_scale_delta_probe] =
-      chunksHints Amd64.Limits.KissatScaleDeltaProbe.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Limits_2 :
-    [Oracle.Amd64.Limits.hint_kissat_update_smooth] =
-      chunksHints Amd64.Limits.KissatUpdateSmooth.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Limits_3 :
-    [Oracle.Amd64.Limits.hint_kissat_scale_delta, Oracle.Amd64.Limits.hint_kissat_fill_u64,
-      Oracle.Amd64.Limits.hint_kissat_sort_u32, Oracle.Amd64.Limits.hint_kissat_max_u64,
-      Oracle.Amd64.Limits.hint_kissat_elim_delta_ticks,
-      Oracle.Amd64.Limits.hint_kissat_lcg_next, Oracle.Amd64.Limits.hint_kissat_ext_get64,
-      Oracle.Amd64.Limits.hint_kissat_ext_set64,
-      Oracle.Amd64.Limits.hint_kissat_dec_clause_count,
-      Oracle.Amd64.Limits.hint_kissat_mark_added_literal] =
-      chunksHints Amd64.Limits.cert.part1.chunks := by
-  t_kernel_rfl
-
-private theorem h_Limits_4 :
-    [Oracle.Amd64.Limits.hint_kissat_mode_state_init] =
-      chunksHints Amd64.Limits.KissatModeStateInit.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Limits_5 :
-    [Oracle.Amd64.Limits.hint_kissat_swap_averages] =
-      chunksHints Amd64.Limits.KissatSwapAverages.cert.chunks := by
-  t_kernel_rfl
+  refine hints_take_drop_cons x64Target 5 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 5 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 theorem h_sub_Limits :
     Oracle.Amd64.Limits.hints =
@@ -259,113 +106,16 @@ theorem h_sub_Limits :
       [Amd64.Limits.cert.part0, Amd64.Limits.KissatScaleDeltaProbe.cert,
         Amd64.Limits.KissatUpdateSmooth.cert, Amd64.Limits.cert.part1,
         Amd64.Limits.KissatModeStateInit.cert, Amd64.Limits.KissatSwapAverages.cert]) := by
-  change
-    [Oracle.Amd64.Limits.hint_kissat_isqrt, Oracle.Amd64.Limits.hint_kissat_ilog10,
-      Oracle.Amd64.Limits.hint_kissat_tick_reluctant] ++
-    ([Oracle.Amd64.Limits.hint_kissat_scale_delta_probe] ++
-    ([Oracle.Amd64.Limits.hint_kissat_update_smooth] ++
-    ([Oracle.Amd64.Limits.hint_kissat_scale_delta, Oracle.Amd64.Limits.hint_kissat_fill_u64,
-      Oracle.Amd64.Limits.hint_kissat_sort_u32, Oracle.Amd64.Limits.hint_kissat_max_u64,
-      Oracle.Amd64.Limits.hint_kissat_elim_delta_ticks,
-      Oracle.Amd64.Limits.hint_kissat_lcg_next, Oracle.Amd64.Limits.hint_kissat_ext_get64,
-      Oracle.Amd64.Limits.hint_kissat_ext_set64,
-      Oracle.Amd64.Limits.hint_kissat_dec_clause_count,
-      Oracle.Amd64.Limits.hint_kissat_mark_added_literal] ++
-    ([Oracle.Amd64.Limits.hint_kissat_mode_state_init] ++
-    [Oracle.Amd64.Limits.hint_kissat_swap_averages]
-    )))) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Limits_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Limits_1
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Limits_2
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Limits_3
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Limits_4
-  exact hints_singleton_eq (T := x64Target) h_Limits_5
+  refine hints_take_drop_cons x64Target 3 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 3 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 4 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 5 10 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 15 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 theorem h_sub_Arena :
     Oracle.Amd64.Arena.hints =
       chunksHints Amd64.Arena.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_0 :
-    [Oracle.Amd64.Watch.hint_kissat_vector_sift] =
-      chunksHints Amd64.Watch.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_1 :
-    [Oracle.Amd64.Watch.hint_kissat_vector_radix_sort] =
-      chunksHints Amd64.Watch.KissatVectorRadixSort.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_2 :
-    [Oracle.Amd64.Watch.hint_kissat_defrag_vectors_impl] =
-      chunksHints Amd64.Watch.KissatDefragVectorsImpl.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_3 :
-    [Oracle.Amd64.Watch.hint_kissat_push_watch_slow] =
-      chunksHints Amd64.Watch.KissatPushWatchSlow.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_4 :
-    [Oracle.Amd64.Watch.hint_kissat_push_watch_impl] =
-      chunksHints Amd64.Watch.KissatPushWatchImpl.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_5 :
-    [Oracle.Amd64.Watch.hint_kissat_defrag_vectors] =
-      chunksHints Amd64.Watch.cert.part1.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_6 :
-    [Oracle.Amd64.Watch.hint_kissat_push_watch] =
-      chunksHints Amd64.Watch.KissatPushWatch.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_7 :
-    [Oracle.Amd64.Watch.hint_kissat_pop_watch] =
-      chunksHints Amd64.Watch.cert.part2.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_8 :
-    [Oracle.Amd64.Watch.hint_kissat_unwatch_large] =
-      chunksHints Amd64.Watch.KissatUnwatchLarge.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_9 :
-    [Oracle.Amd64.Watch.hint_kissat_has_binary,
-      Oracle.Amd64.Watch.hint_kissat_remove_binary_watch] =
-      chunksHints Amd64.Watch.cert.part3.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_10 :
-    [Oracle.Amd64.Watch.hint_kissat_delete_binary] =
-      chunksHints Amd64.Watch.KissatDeleteBinary.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_11 :
-    [Oracle.Amd64.Watch.hint_kissat_prioritize_binaries] =
-      chunksHints Amd64.Watch.KissatPrioritizeBinaries.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_12 :
-    [Oracle.Amd64.Watch.hint_kissat_sort_binary_watches] =
-      chunksHints Amd64.Watch.KissatSortBinaryWatches.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_13 :
-    [Oracle.Amd64.Watch.hint_kissat_has_ternary] =
-      chunksHints Amd64.Watch.KissatHasTernary.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Watch_14 :
-    [Oracle.Amd64.Watch.hint_kissat_factor_unwatch_large,
-      Oracle.Amd64.Watch.hint_kissat_factor_flush_large] =
-      chunksHints Amd64.Watch.cert.part4.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Watch :
@@ -379,77 +129,25 @@ theorem h_sub_Watch :
         Amd64.Watch.KissatDeleteBinary.cert, Amd64.Watch.KissatPrioritizeBinaries.cert,
         Amd64.Watch.KissatSortBinaryWatches.cert, Amd64.Watch.KissatHasTernary.cert,
         Amd64.Watch.cert.part4]) := by
-  change
-    [Oracle.Amd64.Watch.hint_kissat_vector_sift] ++
-    ([Oracle.Amd64.Watch.hint_kissat_vector_radix_sort] ++
-    ([Oracle.Amd64.Watch.hint_kissat_defrag_vectors_impl] ++
-    ([Oracle.Amd64.Watch.hint_kissat_push_watch_slow] ++
-    ([Oracle.Amd64.Watch.hint_kissat_push_watch_impl] ++
-    ([Oracle.Amd64.Watch.hint_kissat_defrag_vectors] ++
-    ([Oracle.Amd64.Watch.hint_kissat_push_watch] ++
-    ([Oracle.Amd64.Watch.hint_kissat_pop_watch] ++
-    ([Oracle.Amd64.Watch.hint_kissat_unwatch_large] ++
-    ([Oracle.Amd64.Watch.hint_kissat_has_binary,
-      Oracle.Amd64.Watch.hint_kissat_remove_binary_watch] ++
-    ([Oracle.Amd64.Watch.hint_kissat_delete_binary] ++
-    ([Oracle.Amd64.Watch.hint_kissat_prioritize_binaries] ++
-    ([Oracle.Amd64.Watch.hint_kissat_sort_binary_watches] ++
-    ([Oracle.Amd64.Watch.hint_kissat_has_ternary] ++
-    [Oracle.Amd64.Watch.hint_kissat_factor_unwatch_large,
-      Oracle.Amd64.Watch.hint_kissat_factor_flush_large]
-    ))))))))))))) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_1
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_2
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_3
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_4
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_5
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_6
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_7
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_8
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_9
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_10
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_11
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_12
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Watch_13
-  exact hints_singleton_eq (T := x64Target) h_Watch_14
+  refine hints_take_drop_cons x64Target 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 1 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 2 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 3 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 4 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 5 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 6 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 7 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 8 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 9 2 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 11 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 12 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 13 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 14 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 theorem h_sub_Heap :
     Oracle.Amd64.Heap.hints =
       chunksHints Amd64.Heap.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Backtrack_0 :
-    [Oracle.Amd64.Backtrack.hint_kissat_deactivate_variable] =
-      chunksHints Amd64.Backtrack.KissatDeactivateVariable.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Backtrack_1 :
-    [Oracle.Amd64.Backtrack.hint_kissat_assign_at_level,
-      Oracle.Amd64.Backtrack.hint_kissat_assign,
-      Oracle.Amd64.Backtrack.hint_kissat_update_target_and_best_phases,
-      Oracle.Amd64.Backtrack.hint_kissat_backtrack_without_updating_phases,
-      Oracle.Amd64.Backtrack.hint_kissat_backtrack] =
-      chunksHints Amd64.Backtrack.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Backtrack_2 :
-    [Oracle.Amd64.Backtrack.hint_kissat_backtrack_after_conflict] =
-      chunksHints Amd64.Backtrack.KissatBacktrackAfterConflict.cert.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Backtrack :
@@ -457,51 +155,13 @@ theorem h_sub_Backtrack :
       chunksHints (SegChunks.allChunks
       [Amd64.Backtrack.KissatDeactivateVariable.cert, Amd64.Backtrack.cert.part0,
         Amd64.Backtrack.KissatBacktrackAfterConflict.cert]) := by
-  change
-    [Oracle.Amd64.Backtrack.hint_kissat_deactivate_variable] ++
-    ([Oracle.Amd64.Backtrack.hint_kissat_assign_at_level,
-      Oracle.Amd64.Backtrack.hint_kissat_assign,
-      Oracle.Amd64.Backtrack.hint_kissat_update_target_and_best_phases,
-      Oracle.Amd64.Backtrack.hint_kissat_backtrack_without_updating_phases,
-      Oracle.Amd64.Backtrack.hint_kissat_backtrack] ++
-    [Oracle.Amd64.Backtrack.hint_kissat_backtrack_after_conflict]
-    ) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Backtrack_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Backtrack_1
-  exact hints_singleton_eq (T := x64Target) h_Backtrack_2
+  refine hints_take_drop_cons x64Target 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 1 5 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 theorem h_sub_Clause :
     Oracle.Amd64.Clause.hints =
       chunksHints Amd64.Clause.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Tiers_0 :
-    [Oracle.Amd64.Tiers.hint_kissat_tiers_init,
-      Oracle.Amd64.Tiers.hint_kissat_tiers_ensure_init,
-      Oracle.Amd64.Tiers.hint_kissat_add_ticks, Oracle.Amd64.Tiers.hint_kissat_sync_tier_limits] =
-      chunksHints Amd64.Tiers.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Tiers_1 :
-    [Oracle.Amd64.Tiers.hint_kissat_compute_tier_limits_mode] =
-      chunksHints Amd64.Tiers.KissatComputeTierLimitsMode.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Tiers_2 :
-    [Oracle.Amd64.Tiers.hint_kissat_compute_and_set_tier_limits,
-      Oracle.Amd64.Tiers.hint_kissat_update_tier_limits,
-      Oracle.Amd64.Tiers.hint_kissat_record_glue_used,
-      Oracle.Amd64.Tiers.hint_kissat_get_tier1_limit,
-      Oracle.Amd64.Tiers.hint_kissat_get_tier2_limit, Oracle.Amd64.Tiers.hint_kissat_delaying,
-      Oracle.Amd64.Tiers.hint_kissat_bump_delay, Oracle.Amd64.Tiers.hint_kissat_reduce_delay,
-      Oracle.Amd64.Tiers.hint_kissat_get_watermark,
-      Oracle.Amd64.Tiers.hint_kissat_set_watermark,
-      Oracle.Amd64.Tiers.hint_kissat_decision_rate_init,
-      Oracle.Amd64.Tiers.hint_kissat_decision_rate_update,
-      Oracle.Amd64.Tiers.hint_kissat_decision_rate_allow] =
-      chunksHints Amd64.Tiers.cert.part1.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Tiers :
@@ -509,105 +169,18 @@ theorem h_sub_Tiers :
       chunksHints (SegChunks.allChunks
       [Amd64.Tiers.cert.part0, Amd64.Tiers.KissatComputeTierLimitsMode.cert,
         Amd64.Tiers.cert.part1]) := by
-  change
-    [Oracle.Amd64.Tiers.hint_kissat_tiers_init,
-      Oracle.Amd64.Tiers.hint_kissat_tiers_ensure_init,
-      Oracle.Amd64.Tiers.hint_kissat_add_ticks,
-      Oracle.Amd64.Tiers.hint_kissat_sync_tier_limits] ++
-    ([Oracle.Amd64.Tiers.hint_kissat_compute_tier_limits_mode] ++
-    [Oracle.Amd64.Tiers.hint_kissat_compute_and_set_tier_limits,
-      Oracle.Amd64.Tiers.hint_kissat_update_tier_limits,
-      Oracle.Amd64.Tiers.hint_kissat_record_glue_used,
-      Oracle.Amd64.Tiers.hint_kissat_get_tier1_limit,
-      Oracle.Amd64.Tiers.hint_kissat_get_tier2_limit,
-      Oracle.Amd64.Tiers.hint_kissat_delaying, Oracle.Amd64.Tiers.hint_kissat_bump_delay,
-      Oracle.Amd64.Tiers.hint_kissat_reduce_delay,
-      Oracle.Amd64.Tiers.hint_kissat_get_watermark,
-      Oracle.Amd64.Tiers.hint_kissat_set_watermark,
-      Oracle.Amd64.Tiers.hint_kissat_decision_rate_init,
-      Oracle.Amd64.Tiers.hint_kissat_decision_rate_update,
-      Oracle.Amd64.Tiers.hint_kissat_decision_rate_allow]
-    ) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Tiers_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Tiers_1
-  exact hints_singleton_eq (T := x64Target) h_Tiers_2
-
-private theorem h_Bump_0 :
-    [Oracle.Amd64.Bump.hint_kissat_rescale_scores_impl,
-      Oracle.Amd64.Bump.hint_kissat_rescale_scores, Oracle.Amd64.Bump.hint_kissat_bump_variable,
-      Oracle.Amd64.Bump.hint_kissat_bump_score_increment,
-      Oracle.Amd64.Bump.hint_kissat_reassign_queue_stamps,
-      Oracle.Amd64.Bump.hint_kissat_move_to_front,
-      Oracle.Amd64.Bump.hint_kissat_bump_queue_sift] =
-      chunksHints Amd64.Bump.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Bump_1 :
-    [Oracle.Amd64.Bump.hint_kissat_sort_bump_queue] =
-      chunksHints Amd64.Bump.KissatSortBumpQueue.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Bump_2 :
-    [Oracle.Amd64.Bump.hint_kissat_bump_analyzed] =
-      chunksHints Amd64.Bump.KissatBumpAnalyzed.cert.chunks := by
-  t_kernel_rfl
+  refine hints_take_drop_cons x64Target 4 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 4 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 theorem h_sub_Bump :
     Oracle.Amd64.Bump.hints =
       chunksHints (SegChunks.allChunks
       [Amd64.Bump.cert.part0, Amd64.Bump.KissatSortBumpQueue.cert,
         Amd64.Bump.KissatBumpAnalyzed.cert]) := by
-  change
-    [Oracle.Amd64.Bump.hint_kissat_rescale_scores_impl,
-      Oracle.Amd64.Bump.hint_kissat_rescale_scores,
-      Oracle.Amd64.Bump.hint_kissat_bump_variable,
-      Oracle.Amd64.Bump.hint_kissat_bump_score_increment,
-      Oracle.Amd64.Bump.hint_kissat_reassign_queue_stamps,
-      Oracle.Amd64.Bump.hint_kissat_move_to_front,
-      Oracle.Amd64.Bump.hint_kissat_bump_queue_sift] ++
-    ([Oracle.Amd64.Bump.hint_kissat_sort_bump_queue] ++
-    [Oracle.Amd64.Bump.hint_kissat_bump_analyzed]
-    ) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Bump_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Bump_1
-  exact hints_singleton_eq (T := x64Target) h_Bump_2
-
-private theorem h_Internal_0 :
-    [Oracle.Amd64.Internal.hint_kissat_zero_tables_part1] =
-      chunksHints Amd64.Internal.KissatZeroTablesPart1.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Internal_1 :
-    [Oracle.Amd64.Internal.hint_kissat_zero_tables_part2] =
-      chunksHints Amd64.Internal.KissatZeroTablesPart2.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Internal_2 :
-    [Oracle.Amd64.Internal.hint_kissat_fixed_bytes, Oracle.Amd64.Internal.hint_kissat_init_ptrs] =
-      chunksHints Amd64.Internal.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Internal_3 :
-    [Oracle.Amd64.Internal.hint_kissat_init_header] =
-      chunksHints Amd64.Internal.KissatInitHeader.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Internal_4 :
-    [Oracle.Amd64.Internal.hint_kissat_calc_max_vars,
-      Oracle.Amd64.Internal.hint_kissat_calc_extend_cap,
-      Oracle.Amd64.Internal.hint_kissat_calc_scratch_cap,
-      Oracle.Amd64.Internal.hint_kissat_init_arenas,
-      Oracle.Amd64.Internal.hint_kissat_init_state_impl,
-      Oracle.Amd64.Internal.hint_kissat_init_state,
-      Oracle.Amd64.Internal.hint_kissat_init_workspace,
-      Oracle.Amd64.Internal.hint_kissat_init_fresh_variable,
-      Oracle.Amd64.Internal.hint_kissat_classify] =
-      chunksHints Amd64.Internal.cert.part1.chunks := by
-  t_kernel_rfl
+  refine hints_take_drop_cons x64Target 7 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 7 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 theorem h_sub_Internal :
     Oracle.Amd64.Internal.hints =
@@ -615,63 +188,11 @@ theorem h_sub_Internal :
       [Amd64.Internal.KissatZeroTablesPart1.cert, Amd64.Internal.KissatZeroTablesPart2.cert,
         Amd64.Internal.cert.part0, Amd64.Internal.KissatInitHeader.cert,
         Amd64.Internal.cert.part1]) := by
-  change
-    [Oracle.Amd64.Internal.hint_kissat_zero_tables_part1] ++
-    ([Oracle.Amd64.Internal.hint_kissat_zero_tables_part2] ++
-    ([Oracle.Amd64.Internal.hint_kissat_fixed_bytes,
-      Oracle.Amd64.Internal.hint_kissat_init_ptrs] ++
-    ([Oracle.Amd64.Internal.hint_kissat_init_header] ++
-    [Oracle.Amd64.Internal.hint_kissat_calc_max_vars,
-      Oracle.Amd64.Internal.hint_kissat_calc_extend_cap,
-      Oracle.Amd64.Internal.hint_kissat_calc_scratch_cap,
-      Oracle.Amd64.Internal.hint_kissat_init_arenas,
-      Oracle.Amd64.Internal.hint_kissat_init_state_impl,
-      Oracle.Amd64.Internal.hint_kissat_init_state,
-      Oracle.Amd64.Internal.hint_kissat_init_workspace,
-      Oracle.Amd64.Internal.hint_kissat_init_fresh_variable,
-      Oracle.Amd64.Internal.hint_kissat_classify]
-    ))) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Internal_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Internal_1
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Internal_2
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Internal_3
-  exact hints_singleton_eq (T := x64Target) h_Internal_4
-
-private theorem h_PropSearch_0 :
-    [Oracle.Amd64.PropSearch.hint_kissat_propagate_watch_overflow,
-      Oracle.Amd64.PropSearch.hint_kissat_flush_delayed_slow,
-      Oracle.Amd64.PropSearch.hint_kissat_flush_delayed_watches] =
-      chunksHints Amd64.PropSearch.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_PropSearch_1 :
-    [Oracle.Amd64.PropSearch.hint_kissat_propagate_ignore_hot] =
-      chunksHints Amd64.PropSearch.KissatPropagateIgnoreHot.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_PropSearch_2 :
-    [Oracle.Amd64.PropSearch.hint_kissat_propagate_ignore] =
-      chunksHints Amd64.PropSearch.cert.part1.chunks := by
-  t_kernel_rfl
-
-private theorem h_PropSearch_3 :
-    [Oracle.Amd64.PropSearch.hint_kissat_search_propagate] =
-      chunksHints Amd64.PropSearch.KissatSearchPropagate.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_PropSearch_4 :
-    [Oracle.Amd64.PropSearch.hint_kissat_flush_trail] =
-      chunksHints Amd64.PropSearch.cert.part2.chunks := by
-  t_kernel_rfl
-
-private theorem h_PropSearch_5 :
-    [Oracle.Amd64.PropSearch.hint_kissat_propagate_beyond_conflicts] =
-      chunksHints Amd64.PropSearch.KissatPropagateBeyondConflicts.cert.chunks := by
-  t_kernel_rfl
+  refine hints_take_drop_cons x64Target 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 1 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 2 2 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 4 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 theorem h_sub_PropSearch :
     Oracle.Amd64.PropSearch.hints =
@@ -679,60 +200,20 @@ theorem h_sub_PropSearch :
       [Amd64.PropSearch.cert.part0, Amd64.PropSearch.KissatPropagateIgnoreHot.cert,
         Amd64.PropSearch.cert.part1, Amd64.PropSearch.KissatSearchPropagate.cert,
         Amd64.PropSearch.cert.part2, Amd64.PropSearch.KissatPropagateBeyondConflicts.cert]) := by
-  change
-    [Oracle.Amd64.PropSearch.hint_kissat_propagate_watch_overflow,
-      Oracle.Amd64.PropSearch.hint_kissat_flush_delayed_slow,
-      Oracle.Amd64.PropSearch.hint_kissat_flush_delayed_watches] ++
-    ([Oracle.Amd64.PropSearch.hint_kissat_propagate_ignore_hot] ++
-    ([Oracle.Amd64.PropSearch.hint_kissat_propagate_ignore] ++
-    ([Oracle.Amd64.PropSearch.hint_kissat_search_propagate] ++
-    ([Oracle.Amd64.PropSearch.hint_kissat_flush_trail] ++
-    [Oracle.Amd64.PropSearch.hint_kissat_propagate_beyond_conflicts]
-    )))) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_PropSearch_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_PropSearch_1
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_PropSearch_2
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_PropSearch_3
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_PropSearch_4
-  exact hints_singleton_eq (T := x64Target) h_PropSearch_5
-
-private theorem h_Parse_0 :
-    [Oracle.Amd64.Parse.hint_kissat_activate_literal,
-      Oracle.Amd64.Parse.hint_kissat_parse_clause, Oracle.Amd64.Parse.hint_kissat_tumble_finish] =
-      chunksHints Amd64.Parse.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Parse_1 :
-    [Oracle.Amd64.Parse.hint_kissat_parse_dimacs_body_impl] =
-      chunksHints Amd64.Parse.KissatParseDimacsBodyImpl.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Parse_2 :
-    [Oracle.Amd64.Parse.hint_kissat_parse_dimacs_body] =
-      chunksHints Amd64.Parse.cert.part1.chunks := by
-  t_kernel_rfl
+  refine hints_take_drop_cons x64Target 3 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 3 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 4 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 5 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 6 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 theorem h_sub_Parse :
     Oracle.Amd64.Parse.hints =
       chunksHints (SegChunks.allChunks
       [Amd64.Parse.cert.part0, Amd64.Parse.KissatParseDimacsBodyImpl.cert,
         Amd64.Parse.cert.part1]) := by
-  change
-    [Oracle.Amd64.Parse.hint_kissat_activate_literal,
-      Oracle.Amd64.Parse.hint_kissat_parse_clause,
-      Oracle.Amd64.Parse.hint_kissat_tumble_finish] ++
-    ([Oracle.Amd64.Parse.hint_kissat_parse_dimacs_body_impl] ++
-    [Oracle.Amd64.Parse.hint_kissat_parse_dimacs_body]
-    ) = _
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Parse_0
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_Parse_1
-  exact hints_singleton_eq (T := x64Target) h_Parse_2
+  refine hints_take_drop_cons x64Target 3 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons x64Target 3 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := x64Target) ?_; t_kernel_rfl
 
 end LeanQbe.T.Amd64.KissatFidelityObjS0

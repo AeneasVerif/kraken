@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Descr
-meta import Lean.Elab.Tactic
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # Shared AVM Frame & Slice Lemmas (`LeanQbe.T.FastInterp.AVMFrameLemmas`)
@@ -307,40 +307,39 @@ public theorem avm_dstep_frame_length {P : Prog} {d : Descr} {s s₁ : AVM.State
 
 /-! ## 5. `avm_frame_grind` & `avm_fuse_step` Tactics -/
 
+fc_recipe! avmFrameGrindR := "simp only [AVM.frameGet, AVM.frameSet, List.getD_eq_getElem?_getD, \
+  frameSet_length, writeSlice_length, readSlice_length, initFrame_length]; grind"
+fc_recipe! avmFuseStep0R := "(try unfold AVM.step); (try dsimp only [AVM.dstep, Instr.sem]); \
+  (try simp only [u64_and_allOnes_eq]); all_goals first | done | rfl | omega | grind"
+fc_recipe! avmFuseStepR (ts) := "(try unfold AVM.step); \
+  (try simp only [u64_and_allOnes_eq, $ts]); (try dsimp only [AVM.dstep, Instr.sem]); \
+  (try simp only [u64_and_allOnes_eq, $ts]); all_goals first | done | rfl | omega | grind"
+
 /-- Normalize `AVM.frameGet` / `AVM.frameSet` / `AVM.writeSlice` / `AVM.readSlice` /
 `AVM.initFrame` goals and discharge read-over-write / dead-slot equalities via `grind`. -/
-macro "avm_frame_grind" : tactic =>
-  `(tactic| (
-    simp only [AVM.frameGet, AVM.frameSet, List.getD_eq_getElem?_getD,
-      frameSet_length, writeSlice_length, readSlice_length, initFrame_length]
-    grind))
+syntax (name := avmFrameGrindTac) "avm_frame_grind" : tactic
 
 /-- Step an `AVM.step` or `AVM.dstep` equality (with optional context rewrites `[r1, ...]`),
 simplifying frame lookups, `u64_and_allOnes_eq`, and PC arithmetic via `grind` / `omega`. -/
-syntax "avm_fuse_step" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
+syntax (name := avmFuseStepTac) "avm_fuse_step" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
 
-macro_rules
-| `(tactic| avm_fuse_step) =>
-  `(tactic| (
-    try unfold AVM.step
-    try dsimp only [AVM.dstep, Instr.sem]
-    try simp only [u64_and_allOnes_eq]
-    all_goals first
-      | done
-      | rfl
-      | omega
-      | grind))
-| `(tactic| avm_fuse_step [$ts,*]) =>
-  `(tactic| (
-    try unfold AVM.step
-    try simp only [u64_and_allOnes_eq, $ts,*]
-    try dsimp only [AVM.dstep, Instr.sem]
-    try simp only [u64_and_allOnes_eq, $ts,*]
-    all_goals first
-      | done
-      | rfl
-      | omega
-      | grind))
+end
+
+meta section
+open Lean Elab Tactic
+
+private def avmRunR (nm : Name) (args : Array Syntax := #[]) : TacticM Unit :=
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (mkIdent (`LeanQbe.T.FastInterp ++ nm)) args
+
+@[tactic avmFrameGrindTac] public def evalAvmFrameGrind : Tactic := fun _ =>
+  avmRunR `avmFrameGrindR
+
+@[tactic avmFuseStepTac] public def evalAvmFuseStep : Tactic := fun s =>
+  if s[1].isNone || s[1][1].getSepArgs.isEmpty then avmRunR `avmFuseStep0R
+  else
+    let ts := match s[1][1].reprint with
+      | some r => .atom .none r.trimAscii.toString | none => s[1][1]
+    avmRunR `avmFuseStepR #[ts]
 
 end
 

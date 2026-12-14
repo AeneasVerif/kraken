@@ -95,7 +95,9 @@ directories:
 - **`Kraken.RISCV` refinement, constant-time, and compiled execution
   ([`../../Verify/KrakenRefines/README.md`](../../Verify/KrakenRefines/README.md)):**
   Milestone 3 (`CoreRefinesKraken`, `Baochip1xRefinesKraken`) refines `Kraken.RISCV.byteStep1
-  .rv32im`; `CT-2`/`CT-3` prove constant-time lockstep refinement and TCB-free compiled execution;
+  .rv32im`; `CT-2`/`CT-3` prove constant-time lockstep refinement and compiled execution theorems
+  depending only on Lean's standard three axioms (`<= std3`) and the hardware/SRAM model (with
+  `Kraken.RISCV` and the RV32 compiler eliminated from exported theorem statements);
   `MMode/` extends this with M-mode CSR coupling and per-instruction `boot0` bridges
   ([`../../Verify/Boot0/README.md`](../../Verify/Boot0/README.md)).
 - **Gate-level netlist equivalence ([`../../Netlist/README.md`](../../Netlist/README.md)):**

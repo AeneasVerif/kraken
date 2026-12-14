@@ -4,33 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_clause_lines
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_up
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_down
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_count_literal_degree
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_connect_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_match_large
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_scan_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_pick_candidate
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_filter_row
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_unwatch_large
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_fill_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_fresh_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.BvaHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -56,7 +34,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref

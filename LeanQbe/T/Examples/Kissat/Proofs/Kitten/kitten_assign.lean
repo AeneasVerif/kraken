@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_assign
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Views
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
@@ -813,7 +812,7 @@ public theorem kitten_assign_wp (Γ : Env)
                       have hm_w := k1_asgn_learn_to_while hm_ar0
                       dsimp only [Arg.val] at hm_w
                       clear hm_ar0
-                      t_wp_unfold
+                      repeat rw [LeanQbe.T.wp_let]
                       let ar0 := ks.arena.set ks.alen.toNat rsn
                       have har0_inv := k1_asgn_ar0_inv (roff := roff) (rsz := rsz)
                         (lit := lit) hsh.arena_len har_len0 hrsn_nc hm_w

@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Backend.Flatten
 import LeanQbe.T.Examples.Quartz.Grind
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # Soundness & Well-Formedness Proofs for Quartz Hardware Flattening
@@ -159,28 +160,19 @@ public section
 
 /-! ## 2. Foundational `EnvExt`, `FlatStep`, `SlotOk`, `emit` & First-Order CPS `bind` -/
 
-attribute [local simp]
-  qsize_bool qsize_unit qsize_bits qsize_pair qsize_either qsize_struct qsize_array
-  qsizeStruct_nil qsizeStruct_cons qplug_hole qplug_pairL qplug_pairR qplug_struct qplug_array
-  qind_hole qind_pairL qind_pairR qind_struct qind_array
-  outW_const outW_not outW_and outW_or outW_xor outW_add outW_sub outW_mul outW_shl outW_lshr
-  outW_ashr outW_eq outW_ult outW_slt outW_extract outW_concat outW_zext outW_sext outW_rep
-  outW_ite qpack_bool qpack_unit qpack_bits qpack_pair qpack_either_inl qpack_either_inr
-  qpack_struct qpack_array qpackStruct_cons BitVec.setWidth_eq
+attribute [local simp] BitVec.setWidth_eq
 
-local macro "flat_wf" : tactic =>
-  `(tactic| (dsimp +zetaDelta only [checkWordOpWf]; (try simp); (try grind)))
+local fc_simp_set! fev (zetaDelta := true) (failIfUnchanged := false) := [
+  SlotOk, RawSlotOk, evalWordOp, WordOp.outWidth, QType.packArrayWith,
+  QType.unpackStruct, QType.unpackArrayWith,
+  qsize_bool, qsize_unit, qsize_bits, qsize_pair, qsize_either, qsize_struct,
+  qsize_array, qsizeStruct_nil, qsizeStruct_cons, qplug_hole, qplug_pairL, qplug_pairR,
+  qplug_struct, qplug_array, qind_hole, qind_pairL, qind_pairR, qind_struct, qind_array,
+  qpack_bool, qpack_unit, qpack_bits, qpack_pair, qpack_either_inl, qpack_either_inr,
+  qpack_struct, qpack_array, qpackStruct_cons, List.nil_append, List.cons_append,
+  BitVec.setWidth_eq]
 
-local macro "flat_eval" : tactic =>
-  `(tactic| (
-    dsimp +zetaDelta only [SlotOk, RawSlotOk, evalWordOp, WordOp.outWidth, QType.packArrayWith,
-      QType.unpackStruct, QType.unpackArrayWith] at *
-    (try simp only [qsize_bool, qsize_unit, qsize_bits, qsize_pair, qsize_either, qsize_struct,
-      qsize_array, qsizeStruct_nil, qsizeStruct_cons, qplug_hole, qplug_pairL, qplug_pairR,
-      qplug_struct, qplug_array, qind_hole, qind_pairL, qind_pairR, qind_struct, qind_array,
-      qpack_bool, qpack_unit, qpack_bits, qpack_pair, qpack_either_inl, qpack_either_inr,
-      qpack_struct, qpack_array, qpackStruct_cons, List.nil_append, List.cons_append,
-      BitVec.setWidth_eq] at *)))
+local fc_recipe! flatWf := "dsimp +zetaDelta only [checkWordOpWf]; (try simp); (try grind)"
 
 theorem checkWordOpsWf_append :
     ∀ (xs ys : List WordOp) (widths : Array Nat),
@@ -355,9 +347,9 @@ private theorem emit_raw_auto {widths0 widths : Array Nat}
     {env0 env : Array (Σ w : Nat, BitVec w)} {b : FlatBuilder} {Γm : List MemoSpec}
     (hb : BuilderOk widths0 env0 b widths env) (hm : MemoOk Γm b widths env)
     {w : Nat} (bv : BitVec w) (op : WordOp)
-    (hop : checkWordOpWf widths op = true := by flat_wf)
+    (hop : checkWordOpWf widths op = true := by frecipe flatWf)
     (hw : w = op.outWidth := by (try simp); (try omega))
-    (hval : (evalWordOp env op).setWidth w = bv := by flat_eval; (try simp); (try grind)) :
+    (hval : (evalWordOp env op).setWidth w = bv := by fsimp [fev] at *; (try simp); (try grind)) :
     RawFlatOut widths0 env0 Γm b widths env w bv (b.emit op) :=
   emit_raw hb hm bv op hop hw hval
 
@@ -365,10 +357,10 @@ private theorem emit_out_auto {widths0 widths : Array Nat}
     {env0 env : Array (Σ w : Nat, BitVec w)} {b : FlatBuilder} {Γm : List MemoSpec}
     (hb : BuilderOk widths0 env0 b widths env) (hm : MemoOk Γm b widths env)
     (t : QType) (val : t.interp) (op : WordOp)
-    (hop : checkWordOpWf widths op = true := by flat_wf)
+    (hop : checkWordOpWf widths op = true := by frecipe flatWf)
     (hw : t.size = op.outWidth := by (try simp); (try omega))
     (hval : (evalWordOp env op).setWidth t.size = t.pack val := by
-      flat_eval; (try simp); (try grind)) :
+      fsimp [fev] at *; (try simp); (try grind)) :
     FlatOut widths0 env0 Γm b widths env t val (b.emit op) :=
   emit_out hb hm t val op hop hw hval
 
@@ -394,19 +386,16 @@ private theorem flat_bind {widths0 widths : Array Nat}
     RawFlatOut widths0 env0 Γm b widths env wOut bvOut res :=
   raw_bind h1 hk
 
-local macro "raw_step " h:term " as " b1:term:max s1:term:max w1:term:max e1:term:max
-    st1:term:max hs1:term:max : tactic =>
-  `(tactic| (
-    refine raw_bind $h ?_
-    intro $b1 $s1 _hp $w1 $e1 $st1 $hs1
-    rw [← _hp]; clear _hp; try dsimp only))
-
-local macro "flat_step " h:term " as " b1:term:max s1:term:max w1:term:max e1:term:max
-    st1:term:max hs1:term:max : tactic =>
-  `(tactic| (
-    refine flat_bind $h ?_
-    intro $b1 $s1 _hp $w1 $e1 $st1 $hs1
-    rw [← _hp]; clear _hp; try dsimp only))
+local fc_recipe! rstep (h b1 s1 st1) :=
+  "refine raw_bind $h ?_; intro $b1 $s1 _hp _ _ $st1 _; rw [← _hp]; clear _hp; try dsimp only"
+local fc_recipe! rstep7 (h b1 s1 w1 e1 st1 hs1) :=
+  "refine raw_bind $h ?_; intro $b1 $s1 _hp $w1 $e1 $st1 $hs1;
+   rw [← _hp]; clear _hp; try dsimp only"
+local fc_recipe! fstep (h b1 s1 st1) :=
+  "refine flat_bind $h ?_; intro $b1 $s1 _hp _ _ $st1 _; rw [← _hp]; clear _hp; try dsimp only"
+local fc_recipe! fstep7 (h b1 s1 w1 e1 st1 hs1) :=
+  "refine flat_bind $h ?_; intro $b1 $s1 _hp $w1 $e1 $st1 $hs1;
+   rw [← _hp]; clear _hp; try dsimp only"
 
 /-! ## 3. BitVec Packing & Slicing Helper Lemmas -/
 
@@ -477,13 +466,14 @@ private theorem canonicalizeArrayWith_ok {widths0 : Array Nat}
         (hval := by apply BitVec.eq_of_getLsbD_eq; intro _ hi; simp at hi)
   | n + 1, b, _, _, slot, bv, hb, hm, _ => by
       dsimp only [canonicalizeArrayWith]
-      raw_step emit_raw_auto hb hm (bv.extractLsb' 0 t.size)
-        (.extract (t.size * (n + 1)) 0 t.size slot) as b1 hdRaw w1 e1 s1 hhdRaw
-      flat_step hElem b1 w1 e1 hdRaw _ s1.bOk s1.mOk hhdRaw as b2 hdCan _ _ s2 _
-      raw_step emit_raw_auto s2.bOk s2.mOk (bv.extractLsb' t.size (t.size * n))
-        (.extract (t.size * (n + 1)) t.size (t.size * n) slot) as b3 tlRaw w3 e3 s3 htlRaw
-      raw_step canonicalizeArrayWith_ok t canElem hElem n b3 w3 e3 tlRaw _ s3.bOk s3.mOk htlRaw
-        as b4 tlCan _ _ s4 _
+      frecipe rstep7 (emit_raw_auto hb hm (bv.extractLsb' 0 t.size)
+        (.extract (t.size * (n + 1)) 0 t.size slot)) b1 hdRaw w1 e1 s1 hhdRaw
+      frecipe fstep (hElem b1 w1 e1 hdRaw _ s1.bOk s1.mOk hhdRaw) b2 hdCan s2
+      frecipe rstep7 (emit_raw_auto s2.bOk s2.mOk (bv.extractLsb' t.size (t.size * n))
+        (.extract (t.size * (n + 1)) t.size (t.size * n) slot)) b3 tlRaw w3 e3 s3 htlRaw
+      frecipe rstep
+        (canonicalizeArrayWith_ok t canElem hElem n b3 w3 e3 tlRaw _ s3.bOk s3.mOk htlRaw)
+        b4 tlCan s4
       exact emit_raw_auto s4.bOk s4.mOk _ (.concat (t.size * n) t.size tlCan hdCan)
         (hw := Nat.mul_succ t.size n)
 
@@ -510,47 +500,46 @@ mutual
         split
         · next hnp => exact noPadding_flatOut hb hm hnp hslot
         · have _ : RawSlotOk widths env (t1.size + t2.size) slot bv := hslot
-          raw_step emit_raw_auto hb hm (bv.extractLsb' t2.size t1.size)
-            (.extract (t1.size + t2.size) t2.size t1.size slot) as b1 s1 w1 e1 st1 hr1
-          flat_step canonicalizeSlot_ok t1 b1 w1 e1 s1 _ st1.bOk st1.mOk hr1 as b2 cs1 _ _ st2 _
-          raw_step emit_raw_auto st2.bOk st2.mOk (bv.extractLsb' 0 t2.size)
-            (.extract (t1.size + t2.size) 0 t2.size slot) as b3 s2 w3 e3 st3 hr2
-          flat_step canonicalizeSlot_ok t2 b3 w3 e3 s2 _ st3.bOk st3.mOk hr2 as b4 cs2 _ _ st4 _
+          frecipe rstep7 (emit_raw_auto hb hm (bv.extractLsb' t2.size t1.size)
+            (.extract (t1.size + t2.size) t2.size t1.size slot)) b1 s1 w1 e1 st1 hr1
+          frecipe fstep (canonicalizeSlot_ok t1 b1 w1 e1 s1 _ st1.bOk st1.mOk hr1) b2 cs1 st2
+          frecipe rstep7 (emit_raw_auto st2.bOk st2.mOk (bv.extractLsb' 0 t2.size)
+            (.extract (t1.size + t2.size) 0 t2.size slot)) b3 s2 w3 e3 st3 hr2
+          frecipe fstep (canonicalizeSlot_ok t2 b3 w3 e3 s2 _ st3.bOk st3.mOk hr2) b4 cs2 st4
           exact emit_out_auto st4.bOk st4.mOk (.pair t1 t2) ((QType.pair t1 t2).unpack bv)
-            (.concat t1.size t2.size cs1 cs2) (hval := by flat_eval; dsimp [QType.unpack]; grind)
+            (.concat t1.size t2.size cs1 cs2)
+            (hval := by fsimp [fev] at *; dsimp [QType.unpack]; grind)
     | .either l r, b, widths, env, slot, bv, hb, hm, hslot => by
         dsimp only [canonicalizeSlot]
         split
         · next hnp => exact noPadding_flatOut hb hm hnp hslot
         · let s := max l.size r.size
           have _ : RawSlotOk widths env (1 + s) slot bv := hslot
-          raw_step emit_raw_auto hb hm (bv.extractLsb' s 1)
-            (.extract (1 + s) s 1 slot) as b1 tagSlot _ _ st1 _
-          raw_step emit_raw_auto st1.bOk st1.mOk (bv.extractLsb' 0 l.size)
-            (.extract (1 + s) 0 l.size slot) as b2 lRaw w2 e2 st2 hlRaw
-          flat_step canonicalizeSlot_ok l b2 w2 e2 lRaw _ st2.bOk st2.mOk hlRaw
-            as b3 lCan _ _ st3 _
-          raw_step emit_raw_auto st3.bOk st3.mOk
+          frecipe rstep (emit_raw_auto hb hm (bv.extractLsb' s 1)
+            (.extract (1 + s) s 1 slot)) b1 tagSlot st1
+          frecipe rstep7 (emit_raw_auto st1.bOk st1.mOk (bv.extractLsb' 0 l.size)
+            (.extract (1 + s) 0 l.size slot)) b2 lRaw w2 e2 st2 hlRaw
+          frecipe fstep (canonicalizeSlot_ok l b2 w2 e2 lRaw _ st2.bOk st2.mOk hlRaw) b3 lCan st3
+          frecipe rstep (emit_raw_auto st3.bOk st3.mOk
             ((l.pack (l.unpack (bv.extractLsb' 0 l.size))).setWidth s)
-            (.zext l.size s lCan) as b4 lPad _ _ st4 _
-          raw_step emit_raw_auto st4.bOk st4.mOk 0#1 (.const 1 0#1) as b5 zTag _ _ st5 _
-          raw_step emit_raw_auto st5.bOk st5.mOk
+            (.zext l.size s lCan)) b4 lPad st4
+          frecipe rstep (emit_raw_auto st4.bOk st4.mOk 0#1 (.const 1 0#1)) b5 zTag st5
+          frecipe rstep (emit_raw_auto st5.bOk st5.mOk
             (0#1 ++ (l.pack (l.unpack (bv.extractLsb' 0 l.size))).setWidth s)
-            (.concat 1 s zTag lPad) as b6 lFull _ _ st6 _
-          raw_step emit_raw_auto st6.bOk st6.mOk (bv.extractLsb' 0 r.size)
-            (.extract (1 + s) 0 r.size slot) as b7 rRaw w7 e7 st7 hrRaw
-          flat_step canonicalizeSlot_ok r b7 w7 e7 rRaw _ st7.bOk st7.mOk hrRaw
-            as b8 rCan _ _ st8 _
-          raw_step emit_raw_auto st8.bOk st8.mOk
+            (.concat 1 s zTag lPad)) b6 lFull st6
+          frecipe rstep7 (emit_raw_auto st6.bOk st6.mOk (bv.extractLsb' 0 r.size)
+            (.extract (1 + s) 0 r.size slot)) b7 rRaw w7 e7 st7 hrRaw
+          frecipe fstep (canonicalizeSlot_ok r b7 w7 e7 rRaw _ st7.bOk st7.mOk hrRaw) b8 rCan st8
+          frecipe rstep (emit_raw_auto st8.bOk st8.mOk
             ((r.pack (r.unpack (bv.extractLsb' 0 r.size))).setWidth s)
-            (.zext r.size s rCan) as b9 rPad _ _ st9 _
-          raw_step emit_raw_auto st9.bOk st9.mOk 1#1 (.const 1 1#1) as b10 oTag _ _ st10 _
-          raw_step emit_raw_auto st10.bOk st10.mOk
+            (.zext r.size s rCan)) b9 rPad st9
+          frecipe rstep (emit_raw_auto st9.bOk st9.mOk 1#1 (.const 1 1#1)) b10 oTag st10
+          frecipe rstep7 (emit_raw_auto st10.bOk st10.mOk
             (1#1 ++ (r.pack (r.unpack (bv.extractLsb' 0 r.size))).setWidth s)
-            (.concat 1 s oTag rPad) as b11 rFull _ e11 st11 _
+            (.concat 1 s oTag rPad)) b11 rFull _w e11 st11 _h
           refine emit_raw (w := 1 + s) st11.bOk st11.mOk
             ((QType.either l r).pack ((QType.either l r).unpack bv))
-            (.ite (1 + s) tagSlot rFull lFull) (by flat_wf) rfl ?_
+            (.ite (1 + s) tagSlot rFull lFull) (by frecipe flatWf) rfl ?_
           have htag11 : lookupBv e11 1 tagSlot = bv.extractLsb' s 1 := by grind
           have hr11 : lookupBv e11 (1 + s) rFull =
               1#1 ++ (r.pack (r.unpack (bv.extractLsb' 0 r.size))).setWidth s := by grind
@@ -590,14 +579,13 @@ mutual
         dsimp only [canonicalizeStruct]
         let restSz := QType.sizeStruct rest
         have _ : RawSlotOk widths env (t.size + restSz) slot bv := hslot
-        raw_step emit_raw_auto hb hm (bv.extractLsb' restSz t.size)
-          (.extract (t.size + restSz) restSz t.size slot) as b1 hdRaw w1 e1 st1 hhdRaw
-        flat_step canonicalizeSlot_ok t b1 w1 e1 hdRaw _ st1.bOk st1.mOk hhdRaw
-          as b2 hdCan _ _ st2 _
-        raw_step emit_raw_auto st2.bOk st2.mOk (bv.extractLsb' 0 restSz)
-          (.extract (t.size + restSz) 0 restSz slot) as b3 tlRaw w3 e3 st3 htlRaw
-        raw_step canonicalizeStruct_ok rest b3 w3 e3 tlRaw _ st3.bOk st3.mOk htlRaw
-          as b4 tlCan _ _ st4 _
+        frecipe rstep7 (emit_raw_auto hb hm (bv.extractLsb' restSz t.size)
+          (.extract (t.size + restSz) restSz t.size slot)) b1 hdRaw w1 e1 st1 hhdRaw
+        frecipe fstep (canonicalizeSlot_ok t b1 w1 e1 hdRaw _ st1.bOk st1.mOk hhdRaw) b2 hdCan st2
+        frecipe rstep7 (emit_raw_auto st2.bOk st2.mOk (bv.extractLsb' 0 restSz)
+          (.extract (t.size + restSz) 0 restSz slot)) b3 tlRaw w3 e3 st3 htlRaw
+        frecipe rstep (canonicalizeStruct_ok rest b3 w3 e3 tlRaw _ st3.bOk st3.mOk htlRaw)
+          b4 tlCan st4
         exact emit_raw_auto st4.bOk st4.mOk _ (.concat t.size restSz hdCan tlCan)
 end
 
@@ -638,8 +626,8 @@ private theorem emit_tag_pad {widths0 widths : Array Nat}
        let (b2, ts) := b1.emit (.const 1 tag)
        b2.emit (.concat 1 s ts pad)) := by
   have _ := hs
-  raw_step emit_raw_auto hb hm (bv.setWidth s) (.zext w s slot) as b1 pad _ _ st1 _
-  raw_step emit_raw_auto st1.bOk st1.mOk tag (.const 1 tag) as b2 ts _ _ st2 _
+  frecipe rstep (emit_raw_auto hb hm (bv.setWidth s) (.zext w s slot)) b1 pad st1
+  frecipe rstep (emit_raw_auto st1.bOk st1.mOk tag (.const 1 tag)) b2 ts st2
   exact emit_raw_auto st2.bOk st2.mOk _ (.concat 1 s ts pad)
 
 theorem flattenUnop_ok {widths0 widths : Array Nat}
@@ -651,15 +639,15 @@ theorem flattenUnop_ok {widths0 widths : Array Nat}
       FlatOut widths0 env0 Γm b widths env t (op.interp v1) (flattenUnop op b s1)
   | _, _, .isZero (n := n), v1, _ => by
       dsimp only [flattenUnop, QUnop.interp]
-      raw_step emit_raw_auto hb hm 0#n (.const n 0#n) as b1 zSlot _ e1 st1 _
+      frecipe rstep7 (emit_raw_auto hb hm 0#n (.const n 0#n)) b1 zSlot _w e1 st1 _h
       exact emit_out_auto st1.bOk st1.mOk .bool (BitVec.ofBool (v1 == 0#n)) (.eq n s1 zSlot)
   | _, _, .not (n := n), v1, _ => emit_out_auto hb hm (.bits n) (~~~v1) (.not n s1)
   | _, _, .opp (n := n), v1, _ => by
       dsimp only [flattenUnop, QUnop.interp]
-      raw_step emit_raw_auto hb hm 0#n (.const n 0#n) as b1 zSlot _ e1 st1 _
+      frecipe rstep7 (emit_raw_auto hb hm 0#n (.const n 0#n)) b1 zSlot _w e1 st1 _h
       exact emit_out_auto st1.bOk st1.mOk (.bits n) (-v1) (.sub n zSlot s1)
         (hval := by
-          flat_eval
+          fsimp [fev] at *
           rw [show lookupBv e1 n zSlot = 0#n by grind, show lookupBv e1 n s1 = v1 by grind]
           exact BitVec.zero_sub v1)
   | _, _, .resize false (n := n) (m := m), v1, _ =>
@@ -677,9 +665,11 @@ private theorem emit_not_cmp {widths0 widths : Array Nat}
     (hcmp : RawFlatOut widths0 env0 Γm b widths env 1 (BitVec.ofBool c) (b.emit cmpOp)) :
     FlatOut widths0 env0 Γm b widths env .bool (BitVec.ofBool target)
       (let (b1, s) := b.emit cmpOp; b1.emit (.not 1 s)) := by
-  raw_step hcmp as b1 s _ _ st1 hs
-  exact emit_out st1.bOk st1.mOk .bool (BitVec.ofBool target) (.not 1 s) (by flat_wf) rfl
-    (by flat_eval; rw [hs.2]; exact (bv_not_ofBool c).trans (congrArg BitVec.ofBool heq.symm))
+  frecipe rstep7 hcmp b1 s _w _e st1 hs
+  exact emit_out st1.bOk st1.mOk .bool (BitVec.ofBool target) (.not 1 s) (by frecipe flatWf) rfl
+    (by
+      fsimp [fev] at *
+      rw [hs.2]; exact (bv_not_ofBool c).trans (congrArg BitVec.ofBool heq.symm))
 
 theorem flattenBinop_ok {widths0 widths : Array Nat}
     {env0 env : Array (Σ w : Nat, BitVec w)} {Γm : List MemoSpec}
@@ -701,16 +691,17 @@ theorem flattenBinop_ok {widths0 widths : Array Nat}
       emit_out_auto hb hm (.bits n) (v1.sshiftRight v2.toNat) (.ashr n n s1 s2)
   | _, _, _, .mul (n := n) (m := m) (z := z), v1, v2, _, _ => by
       dsimp only [flattenBinop, QBinop.interp]
-      raw_step emit_raw_auto hb hm (v1.setWidth z) (.zext n z s1) as b1 aExt _ _ st1 _
-      raw_step emit_raw_auto st1.bOk st1.mOk (v2.setWidth z) (.zext m z s2) as b2 bExt _ e2 st2 hbE
+      frecipe rstep (emit_raw_auto hb hm (v1.setWidth z) (.zext n z s1)) b1 aExt st1
+      frecipe rstep7 (emit_raw_auto st1.bOk st1.mOk (v2.setWidth z) (.zext m z s2))
+        b2 bExt _w e2 st2 hbE
       refine emit_out_auto st2.bOk st2.mOk (.bits z) (BitVec.ofNat z (v1.toNat * v2.toNat))
         (.mul z aExt bExt) (hval := ?_)
-      flat_eval; rw [show lookupBv e2 z aExt = v1.setWidth z by grind, hbE.2]
+      fsimp [fev] at *; rw [show lookupBv e2 z aExt = v1.setWidth z by grind, hbE.2]
       exact BitVec.eq_of_toNat_eq (by
         simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_mod])
   | _, _, _, .eqBits (n := n), v1, v2, hs1, hs2 =>
       emit_out_auto hb hm .bool (BitVec.ofBool (v1 == v2)) (.eq n s1 s2)
-        (hval := by flat_eval; rw [hs1.2, hs2.2]; exact bv_if_eq_ofBool)
+        (hval := by fsimp [fev] at *; rw [hs1.2, hs2.2]; exact bv_if_eq_ofBool)
   | _, _, _, .compare false .lt (n := n), v1, v2, _, _ =>
       emit_out_auto hb hm .bool (BitVec.ofBool (v1.ult v2)) (.ult n s1 s2)
   | _, _, _, .compare false .gt (n := n), v1, v2, _, _ =>
@@ -735,7 +726,7 @@ theorem flattenBinop_ok {widths0 widths : Array Nat}
       emit_out_auto hb hm (.pair a tb) (v1, v2) (.concat a.size tb.size s1 s2)
   | _, _, _, .app (n := n) (m := m), v1, v2, hs1, hs2 =>
       emit_out_auto hb hm (.bits (n + m)) ((v2 ++ v1).cast (Nat.add_comm m n)) (.concat m n s2 s1)
-        (hval := by flat_eval; rw [hs2.2, hs1.2]; quartz_bv_grind)
+        (hval := by fsimp [fev] at *; rw [hs2.2, hs1.2]; quartz_bv_grind)
 
 /-! ## 6. Soundness of `QPath.get` and `QPath.upd` (`flattenGet_ok`, `flattenUpd_ok`) -/
 
@@ -769,25 +760,27 @@ private theorem flattenArrayGet_ok {widths0 : Array Nat}
         (.const elemTy.size (elemTy.pack elemTy.default))
   | n + 1, off, b, _, _, arrSlot, .cons hd tl, hb, hm, _, _ => by
       dsimp only [flattenArrayGet]
-      flat_step emit_out_auto hb hm elemTy hd
-        (.extract (elemTy.size * (n + 1)) 0 elemTy.size arrSlot) as b1 hdSlot _ _ s1 _
-      flat_step emit_out_auto s1.bOk s1.mOk (.array elemTy n) tl
-        (.extract (elemTy.size * (n + 1)) elemTy.size (elemTy.size * n) arrSlot)
-        as b2 tlSlot w2 e2 s2 htlOk
-      flat_step flattenArrayGet_ok elemTy iw iSlot iVal n (off + 1) b2 w2 e2 tlSlot tl
-        s2.bOk s2.mOk (by grind) htlOk as b3 restSlot w3 e3 s3 hrestOk
+      frecipe fstep (emit_out_auto hb hm elemTy hd
+        (.extract (elemTy.size * (n + 1)) 0 elemTy.size arrSlot)) b1 hdSlot s1
+      frecipe fstep7 (emit_out_auto s1.bOk s1.mOk (.array elemTy n) tl
+        (.extract (elemTy.size * (n + 1)) elemTy.size (elemTy.size * n) arrSlot))
+        b2 tlSlot w2 e2 s2 htlOk
+      frecipe fstep7 (flattenArrayGet_ok elemTy iw iSlot iVal n (off + 1) b2 w2 e2 tlSlot tl
+        s2.bOk s2.mOk (by grind) htlOk) b3 restSlot w3 e3 s3 hrestOk
       by_cases hpow : off < 2 ^ iw
       · simp only [hpow, ↓reduceIte]
-        raw_step emit_raw_auto s3.bOk s3.mOk (BitVec.ofNat iw off)
-          (.const iw (BitVec.ofNat iw off)) as b4 kSlot _ _ s4 _
-        raw_step emit_raw_auto s4.bOk s4.mOk (if iVal == BitVec.ofNat iw off then 1#1 else 0#1)
-          (.eq iw iSlot kSlot) as b5 eqSlot _ e5 s5 _
+        frecipe rstep (emit_raw_auto s3.bOk s3.mOk (BitVec.ofNat iw off)
+          (.const iw (BitVec.ofNat iw off))) b4 kSlot s4
+        frecipe rstep7
+          (emit_raw_auto s4.bOk s4.mOk (if iVal == BitVec.ofNat iw off then 1#1 else 0#1)
+          (.eq iw iSlot kSlot))
+          b5 eqSlot _w e5 s5 _h
         refine emit_out_auto s5.bOk s5.mOk elemTy
           (if off ≤ iVal.toNat then (QVec.cons hd tl).getD elemTy.default (iVal.toNat - off)
            else elemTy.default)
           (.ite elemTy.size eqSlot hdSlot restSlot) (hval := ?_)
         have hrest5 := hrestOk.mono (s4.ext.trans s5.ext)
-        flat_eval
+        fsimp [fev] at *
         rw [show lookupBv e5 1 eqSlot = if iVal == BitVec.ofNat iw off then 1#1 else 0#1 by grind,
           show lookupBv e5 elemTy.size hdSlot = elemTy.pack hd by grind,
           hrest5.2, bv_beq_ofNat_lt hpow]
@@ -818,37 +811,38 @@ theorem flattenGet_ok {widths0 : Array Nat}
       ⟨widths, env, FlatStep.refl hb hm, hrOk⟩
   | .pairL p' rhs, t, b, _, _, rSlot, idxSlot, (ra, _), idxVal, hb, hm, _, _ => by
       dsimp only [flattenGet, QPath.get]
-      flat_step emit_out_auto hb hm (p'.plug t) ra
-        (.extract ((p'.plug t).size + rhs.size) rhs.size (p'.plug t).size rSlot)
-        as b1 aSlot w1 e1 s1 haOk
+      frecipe fstep7 (emit_out_auto hb hm (p'.plug t) ra
+        (.extract ((p'.plug t).size + rhs.size) rhs.size (p'.plug t).size rSlot))
+        b1 aSlot w1 e1 s1 haOk
       exact flattenGet_ok p' t b1 w1 e1 aSlot idxSlot ra idxVal s1.bOk s1.mOk haOk (by grind)
   | .pairR lhs p', t, b, _, _, rSlot, idxSlot, (_, rb), idxVal, hb, hm, _, _ => by
       dsimp only [flattenGet, QPath.get]
-      flat_step emit_out_auto hb hm (p'.plug t) rb
-        (.extract (lhs.size + (p'.plug t).size) 0 (p'.plug t).size rSlot)
-        as b1 bSlot w1 e1 s1 hbOk
+      frecipe fstep7 (emit_out_auto hb hm (p'.plug t) rb
+        (.extract (lhs.size + (p'.plug t).size) 0 (p'.plug t).size rSlot)) b1 bSlot w1 e1 s1 hbOk
       exact flattenGet_ok p' t b1 w1 e1 bSlot idxSlot rb idxVal s1.bOk s1.mOk hbOk (by grind)
   | .struct _ l fn p' r, t, b, _, _, rSlot, idxSlot, rVal, idxVal, hb, hm, hrOk, _ => by
       dsimp only [flattenGet, QPath.get]
-      flat_step emit_out_auto hb hm (p'.plug t) (QType.structGetAt l rVal)
+      frecipe fstep7 (emit_out_auto hb hm (p'.plug t) (QType.structGetAt l rVal)
         (.extract (QType.sizeStruct (l ++ (fn, p'.plug t) :: r)) (QType.sizeStruct r)
           (p'.plug t).size rSlot)
-        (hval := by flat_eval; rw [hrOk.2]; exact packStruct_extract_field l fn (p'.plug t) r rVal)
-        as b1 fldSlot w1 e1 s1 hfldOk
+        (hval := by
+          fsimp [fev] at *; rw [hrOk.2]
+          exact packStruct_extract_field l fn (p'.plug t) r rVal))
+        b1 fldSlot w1 e1 s1 hfldOk
       exact flattenGet_ok p' t b1 w1 e1 fldSlot idxSlot
         (QType.structGetAt l rVal) idxVal s1.bOk s1.mOk hfldOk (by grind)
   | .array len p' iw, t, b, _, _, rSlot, idxSlot, arr, (iVal, subIdx), hb, hm, _, _ => by
       dsimp only [flattenGet, QPath.get]
       let elemTy := p'.plug t
       let subSz := p'.indices.size
-      flat_step emit_out_auto hb hm (.bits iw) iVal (.extract (iw + subSz) subSz iw idxSlot)
-        as b1 iSlot _ _ s1 _
-      flat_step emit_out_auto s1.bOk s1.mOk p'.indices subIdx
-        (.extract (iw + subSz) 0 subSz idxSlot) as b2 subSlot w2 e2 s2 _
+      frecipe fstep (emit_out_auto hb hm (.bits iw) iVal (.extract (iw + subSz) subSz iw idxSlot))
+        b1 iSlot s1
+      frecipe fstep7 (emit_out_auto s1.bOk s1.mOk p'.indices subIdx
+        (.extract (iw + subSz) 0 subSz idxSlot)) b2 subSlot w2 e2 s2 _h
       have hArrGet := flattenArrayGet_ok elemTy iw iSlot iVal len 0 b2 w2 e2 rSlot arr
         s2.bOk s2.mOk (by grind) (by grind)
       simp only [Nat.zero_le, ↓reduceIte, Nat.sub_zero] at hArrGet
-      flat_step hArrGet as b3 elemSlot w3 e3 s3 helemOk
+      frecipe fstep7 hArrGet b3 elemSlot w3 e3 s3 helemOk
       exact flattenGet_ok p' t b3 w3 e3 elemSlot subSlot
         (arr.getD elemTy.default iVal.toNat) subIdx s3.bOk s3.mOk helemOk (by grind)
 
@@ -874,23 +868,24 @@ private theorem flattenStructUpd_ok {widths0 wBase : Array Nat}
   | [], b, _, _, sSlot, (vf, vr), _, hb, hm, _ => by
       dsimp only [flattenStructUpd, QType.structUpdAt]
       let rSz := QType.sizeStruct r
-      flat_step emit_out_auto hb hm innerTy vf
-        (.extract (innerTy.size + rSz) rSz innerTy.size sSlot) as b1 fldSlot _ _ s1 _
-      raw_step emit_raw_auto s1.bOk s1.mOk (QType.packStruct r vr)
-        (.extract (innerTy.size + rSz) 0 rSz sSlot) as b2 restSlot w2 e2 s2 _
-      flat_step hInner b2 w2 e2 fldSlot vf (by grind) s2.bOk s2.mOk (by grind)
-        as b3 newFld _ _ s3 _
+      frecipe fstep (emit_out_auto hb hm innerTy vf
+        (.extract (innerTy.size + rSz) rSz innerTy.size sSlot)) b1 fldSlot s1
+      frecipe rstep7 (emit_raw_auto s1.bOk s1.mOk (QType.packStruct r vr)
+        (.extract (innerTy.size + rSz) 0 rSz sSlot)) b2 restSlot w2 e2 s2 _h
+      frecipe fstep (hInner b2 w2 e2 fldSlot vf (by grind) s2.bOk s2.mOk (by grind)) b3 newFld s3
       exact emit_out_auto s3.bOk s3.mOk (.struct sn ((fn, innerTy) :: r)) (updSem vf, vr)
         (.concat innerTy.size rSz newFld restSlot)
   | (n0, t0) :: l', b, _, _, sSlot, (v0, vrest), _, hb, hm, _ => by
       dsimp only [flattenStructUpd, QType.structUpdAt]
       let tailSz := QType.sizeStruct (l' ++ (fn, innerTy) :: r)
-      flat_step emit_out_auto hb hm t0 v0 (.extract (t0.size + tailSz) tailSz t0.size sSlot)
-        as b1 hdSlot _ _ s1 _
-      flat_step emit_out_auto s1.bOk s1.mOk (.struct sn (l' ++ (fn, innerTy) :: r)) vrest
-        (.extract (t0.size + tailSz) 0 tailSz sSlot) as b2 tlSlot w2 e2 s2 htlOk
-      flat_step flattenStructUpd_ok sn fn innerTy r updSem updInner hInner l' b2 w2 e2 tlSlot vrest
-        (by grind) s2.bOk s2.mOk htlOk as b3 newTl _ _ s3 _
+      frecipe fstep (emit_out_auto hb hm t0 v0 (.extract (t0.size + tailSz) tailSz t0.size sSlot))
+        b1 hdSlot s1
+      frecipe fstep7 (emit_out_auto s1.bOk s1.mOk (.struct sn (l' ++ (fn, innerTy) :: r)) vrest
+        (.extract (t0.size + tailSz) 0 tailSz sSlot)) b2 tlSlot w2 e2 s2 htlOk
+      frecipe fstep
+        (flattenStructUpd_ok sn fn innerTy r updSem updInner hInner l' b2 w2 e2 tlSlot vrest
+        (by grind) s2.bOk s2.mOk htlOk)
+        b3 newTl s3
       exact emit_out_auto s3.bOk s3.mOk (.struct sn ((n0, t0) :: l' ++ (fn, innerTy) :: r))
         (v0, QType.structUpdAt l' vrest updSem) (.concat t0.size tailSz hdSlot newTl)
 
@@ -917,14 +912,15 @@ private theorem flattenArrayUpdHead_ok {widths0 wBase w2 : Array Nat}
        else (b2, hdSlot)) := by
   by_cases hpow : off < 2 ^ iw
   · simp only [hpow, ↓reduceIte]
-    flat_step hElem b2 w2 e2 hdSlot hd hextBase2 hb2 hm2 hhdOk2 as ba candHd _ _ sa _
-    raw_step emit_raw_auto sa.bOk sa.mOk (BitVec.ofNat iw off) (.const iw (BitVec.ofNat iw off))
-      as bb kSlot _ _ sb _
-    raw_step emit_raw_auto sb.bOk sb.mOk (if iVal == BitVec.ofNat iw off then 1#1 else 0#1)
-      (.eq iw iSlot kSlot) as bc eqSlot _ ec sc _
+    frecipe fstep (hElem b2 w2 e2 hdSlot hd hextBase2 hb2 hm2 hhdOk2) ba candHd sa
+    frecipe rstep
+      (emit_raw_auto sa.bOk sa.mOk (BitVec.ofNat iw off) (.const iw (BitVec.ofNat iw off)))
+      bb kSlot sb
+    frecipe rstep7 (emit_raw_auto sb.bOk sb.mOk (if iVal == BitVec.ofNat iw off then 1#1 else 0#1)
+      (.eq iw iSlot kSlot)) bc eqSlot _w ec sc _h
     refine emit_out_auto sc.bOk sc.mOk elemTy (if iVal.toNat = off then updSem hd else hd)
       (.ite elemTy.size eqSlot candHd hdSlot) (hval := ?_)
-    flat_eval
+    fsimp [fev] at *
     rw [show lookupBv ec 1 eqSlot = if iVal == BitVec.ofNat iw off then 1#1 else 0#1 by grind,
       show lookupBv ec elemTy.size candHd = elemTy.pack (updSem hd) by grind,
       show lookupBv ec elemTy.size hdSlot = elemTy.pack hd by grind, bv_beq_ofNat_lt hpow]
@@ -961,16 +957,15 @@ private theorem flattenArrayUpdWith_ok {widths0 wBase : Array Nat}
         (hval := by apply BitVec.eq_of_getLsbD_eq; intro _ hi; simp at hi)
   | n + 1, off, b, _, _, arrSlot, .cons hd tl, _, hb, hm, _, _ => by
       dsimp only [flattenArrayUpdWith]
-      flat_step emit_out_auto hb hm elemTy hd
-        (.extract (elemTy.size * (n + 1)) 0 elemTy.size arrSlot) as b1 hdSlot _ _ s1 _
-      flat_step emit_out_auto s1.bOk s1.mOk (.array elemTy n) tl
-        (.extract (elemTy.size * (n + 1)) elemTy.size (elemTy.size * n) arrSlot)
-        as b2 tlSlot w2 e2 s2 _
-      flat_step flattenArrayUpdHead_ok elemTy iw off iSlot hdSlot iVal hd updSem updElem hElem
-        b2 (by grind) s2.bOk s2.mOk (by grind) (by grind) as b3 newHd w3 e3 s3 hnewHd
-      flat_step flattenArrayUpdWith_ok elemTy iw iSlot iVal updSem updElem hElem n (off + 1)
-        b3 w3 e3 tlSlot tl (by grind) s3.bOk s3.mOk (by grind) (by grind)
-        as b4 newTl _ e4 s4 hnewTl
+      frecipe fstep (emit_out_auto hb hm elemTy hd
+        (.extract (elemTy.size * (n + 1)) 0 elemTy.size arrSlot)) b1 hdSlot s1
+      frecipe fstep7 (emit_out_auto s1.bOk s1.mOk (.array elemTy n) tl
+        (.extract (elemTy.size * (n + 1)) elemTy.size (elemTy.size * n) arrSlot))
+        b2 tlSlot w2 e2 s2 _h
+      frecipe fstep7 (flattenArrayUpdHead_ok elemTy iw off iSlot hdSlot iVal hd updSem updElem hElem
+        b2 (by grind) s2.bOk s2.mOk (by grind) (by grind)) b3 newHd w3 e3 s3 hnewHd
+      frecipe fstep7 (flattenArrayUpdWith_ok elemTy iw iSlot iVal updSem updElem hElem n (off + 1)
+        b3 w3 e3 tlSlot tl (by grind) s3.bOk s3.mOk (by grind) (by grind)) b4 newTl _w e4 s4 hnewTl
       have htargetEq :
           QVec.cons (if iVal.toNat = off then updSem hd else hd)
             (if off + 1 ≤ iVal.toNat then tl.modify (iVal.toNat - (off + 1)) updSem else tl) =
@@ -987,7 +982,7 @@ private theorem flattenArrayUpdWith_ok {widths0 wBase : Array Nat}
         (.concat (elemTy.size * n) elemTy.size newTl newHd) (hw := Nat.mul_succ elemTy.size n)
         (hval := by
           rw [← htargetEq]; have hhd4 := hnewHd.mono s4.ext
-          flat_eval; rw [hnewTl.2, hhd4.2]; exact BitVec.setWidth_eq _)
+          fsimp [fev] at *; rw [hnewTl.2, hhd4.2]; exact BitVec.setWidth_eq _)
 
 theorem flattenUpd_ok {widths0 : Array Nat}
     {env0 : Array (Σ w : Nat, BitVec w)} {Γm : List MemoSpec} :
@@ -1006,24 +1001,26 @@ theorem flattenUpd_ok {widths0 : Array Nat}
       hb, hm, _, _, _ => by
       dsimp only [flattenUpd, QPath.upd]
       let lSz := (p'.plug t).size
-      flat_step emit_out_auto hb hm (p'.plug t) sa (.extract (lSz + rhs.size) rhs.size lSz sSlot)
-        as b1 aSlot _ _ s1 _
-      flat_step emit_out_auto s1.bOk s1.mOk rhs sb (.extract (lSz + rhs.size) 0 rhs.size sSlot)
-        as b2 bSlot w2 e2 s2 _
-      flat_step flattenUpd_ok p' t b2 w2 e2 aSlot idxSlot vSlot sa idxVal vVal
-        s2.bOk s2.mOk (by grind) (by grind) (by grind) as b3 aNew _ _ s3 _
+      frecipe fstep
+        (emit_out_auto hb hm (p'.plug t) sa (.extract (lSz + rhs.size) rhs.size lSz sSlot))
+        b1 aSlot s1
+      frecipe fstep7
+        (emit_out_auto s1.bOk s1.mOk rhs sb (.extract (lSz + rhs.size) 0 rhs.size sSlot))
+        b2 bSlot w2 e2 s2 _h
+      frecipe fstep (flattenUpd_ok p' t b2 w2 e2 aSlot idxSlot vSlot sa idxVal vVal
+        s2.bOk s2.mOk (by grind) (by grind) (by grind)) b3 aNew s3
       exact emit_out_auto s3.bOk s3.mOk (.pair (p'.plug t) rhs)
         (p'.upd sa idxVal (fun _ => vVal), sb) (.concat lSz rhs.size aNew bSlot)
   | .pairR lhs p', t, b, _, _, sSlot, idxSlot, vSlot, (sa, sb), idxVal, vVal,
       hb, hm, _, _, _ => by
       dsimp only [flattenUpd, QPath.upd]
       let rSz := (p'.plug t).size
-      flat_step emit_out_auto hb hm lhs sa (.extract (lhs.size + rSz) rSz lhs.size sSlot)
-        as b1 aSlot _ _ s1 _
-      flat_step emit_out_auto s1.bOk s1.mOk (p'.plug t) sb
-        (.extract (lhs.size + rSz) 0 rSz sSlot) as b2 bSlot w2 e2 s2 hbOk
-      flat_step flattenUpd_ok p' t b2 w2 e2 bSlot idxSlot vSlot sb idxVal vVal
-        s2.bOk s2.mOk hbOk (by grind) (by grind) as b3 bNew _ _ s3 _
+      frecipe fstep (emit_out_auto hb hm lhs sa (.extract (lhs.size + rSz) rSz lhs.size sSlot))
+        b1 aSlot s1
+      frecipe fstep7 (emit_out_auto s1.bOk s1.mOk (p'.plug t) sb
+        (.extract (lhs.size + rSz) 0 rSz sSlot)) b2 bSlot w2 e2 s2 hbOk
+      frecipe fstep (flattenUpd_ok p' t b2 w2 e2 bSlot idxSlot vSlot sb idxVal vVal
+        s2.bOk s2.mOk hbOk (by grind) (by grind)) b3 bNew s3
       exact emit_out_auto s3.bOk s3.mOk (.pair lhs (p'.plug t))
         (sa, p'.upd sb idxVal (fun _ => vVal)) (.concat lhs.size rSz aSlot bNew)
   | .struct sn l fn p' r, t, b, widths, env, sSlot, idxSlot, vSlot, sVal, idxVal, vVal,
@@ -1040,10 +1037,10 @@ theorem flattenUpd_ok {widths0 : Array Nat}
       dsimp only [flattenUpd, QPath.upd]
       let elemTy := p'.plug t
       let subSz := p'.indices.size
-      flat_step emit_out_auto hb hm (.bits iw) iVal (.extract (iw + subSz) subSz iw idxSlot)
-        as b1 iSlot _ _ s1 _
-      flat_step emit_out_auto s1.bOk s1.mOk p'.indices subIdx
-        (.extract (iw + subSz) 0 subSz idxSlot) as b2 subSlot w2 e2 s2 _
+      frecipe fstep (emit_out_auto hb hm (.bits iw) iVal (.extract (iw + subSz) subSz iw idxSlot))
+        b1 iSlot s1
+      frecipe fstep7 (emit_out_auto s1.bOk s1.mOk p'.indices subIdx
+        (.extract (iw + subSz) 0 subSz idxSlot)) b2 subSlot w2 e2 s2 _h
       have hArrUpd := flattenArrayUpdWith_ok elemTy iw iSlot iVal
         (fun u => p'.upd u subIdx (fun _ => vVal))
         (fun bIn elemSlot => flattenUpd p' t bIn elemSlot subSlot vSlot)
@@ -1078,32 +1075,32 @@ theorem flattenExpr_ok {widths0 : Array Nat}
   | var hmem => exact ⟨widths, env, FlatStep.refl hb hm, hΓv _ hmem⟩
   | @get tg p r1 _ i1 _ _ _ ihr ihi =>
       dsimp only [flattenExpr, QExpr.interp]
-      flat_step ihr b widths env hb hm hΓv as b1 rSlot w1 e1' s1 _
-      flat_step ihi b1 w1 e1' s1.bOk s1.mOk (by grind) as b2 iSlot w2 e2' s2 hiOk
+      frecipe fstep7 (ihr b widths env hb hm hΓv) b1 rSlot w1 e1' s1 _h
+      frecipe fstep7 (ihi b1 w1 e1' s1.bOk s1.mOk (by grind)) b2 iSlot w2 e2' s2 hiOk
       exact flattenGet_ok p tg b2 w2 e2' rSlot iSlot r1.interp i1.interp
         s2.bOk s2.mOk (by grind) hiOk
   | @unop _ _ op e1a _ _ ihe =>
       dsimp only [flattenExpr, QExpr.interp]
-      flat_step ihe b widths env hb hm hΓv as b1 eSlot _ _ s1 heOk
+      frecipe fstep7 (ihe b widths env hb hm hΓv) b1 eSlot _w _e s1 heOk
       exact flattenUnop_ok b1 eSlot s1.bOk s1.mOk op e1a.interp heOk
   | @binop _ _ _ op a1 _ b1Expr _ _ _ iha ihb =>
       dsimp only [flattenExpr, QExpr.interp]
-      flat_step iha b widths env hb hm hΓv as b1 aSlot w1 e1' s1 _
-      flat_step ihb b1 w1 e1' s1.bOk s1.mOk (by grind) as b2 bSlot _ _ s2 hbOk
+      frecipe fstep7 (iha b widths env hb hm hΓv) b1 aSlot w1 e1' s1 _h
+      frecipe fstep7 (ihb b1 w1 e1' s1.bOk s1.mOk (by grind)) b2 bSlot _w _e s2 hbOk
       exact flattenBinop_ok b2 aSlot bSlot s2.bOk s2.mOk op a1.interp b1Expr.interp (by grind) hbOk
   | @ite ti c1 _ a1 _ b1Expr _ _ _ _ ihc iha ihb =>
       dsimp only [flattenExpr, QExpr.interp]
-      flat_step ihc b widths env hb hm hΓv as b1 cSlot w1 e1' s1 hcOk
-      flat_step iha b1 w1 e1' s1.bOk s1.mOk (by grind) as b2 aSlot w2 e2' s2 haOk
-      flat_step ihb b2 w2 e2' s2.bOk s2.mOk (by grind) as b3 bSlot _ e3' s3 hbOk
+      frecipe fstep7 (ihc b widths env hb hm hΓv) b1 cSlot w1 e1' s1 hcOk
+      frecipe fstep7 (iha b1 w1 e1' s1.bOk s1.mOk (by grind)) b2 aSlot w2 e2' s2 haOk
+      frecipe fstep7 (ihb b2 w2 e2' s2.bOk s2.mOk (by grind)) b3 bSlot _w e3' s3 hbOk
       exact emit_out_auto s3.bOk s3.mOk ti (if c1.interp != 0#1 then a1.interp else b1Expr.interp)
         (.ite ti.size cSlot aSlot bSlot)
         (hval := by
           have hc3 := hcOk.mono (s2.ext.trans s3.ext); have ha3 := haOk.mono s3.ext
-          flat_eval; rw [hc3.2, ha3.2, hbOk.2, bv1_beq_one_iff_ne_zero]; split <;> rfl)
+          fsimp [fev] at *; rw [hc3.2, ha3.2, hbOk.2, bv1_beq_one_iff_ne_zero]; split <;> rfl)
   | @call _ _ _ _ arg1 _ hf _ ihe =>
       dsimp only [flattenExpr, QExpr.interp]
-      flat_step ihe b widths env hb hm hΓv as b1 argSlot w1 e1' s1 hargOk
+      frecipe fstep7 (ihe b widths env hb hm hΓv) b1 argSlot w1 e1' s1 hargOk
       exact hΓf _ hf Γm (fun _ h => h) b1 w1 e1' argSlot arg1.interp s1.bOk s1.mOk hargOk
 
 theorem flattenEExpr_ok {widths0 : Array Nat}
@@ -1119,55 +1116,56 @@ theorem flattenEExpr_ok {widths0 : Array Nat}
   | ret he => exact flattenExpr_ok he hΓf b widths env hb hm hΓv
   | @letE _ _ _ _ _ a1 _ _ _ ha _ ihb =>
       dsimp only [flattenEExpr, QEExpr.interp]
-      flat_step flattenExpr_ok ha hΓf b widths env hb hm hΓv as b1 aSlot w1 e1' s1 haOk
+      frecipe fstep7 (flattenExpr_ok ha hΓf b widths env hb hm hΓv) b1 aSlot w1 e1' s1 haOk
       exact ihb a1.interp aSlot hΓf b1 w1 e1' s1.bOk s1.mOk (varCtxOk_cons haOk (by grind))
   | @bind _ _ _ _ _ a1 _ _ _ _ _ iha ihb =>
       dsimp only [flattenEExpr, QEExpr.interp]
-      flat_step iha hΓf b widths env hb hm hΓv as b1 aSlot w1 e1' s1 haOk
+      frecipe fstep7 (iha hΓf b widths env hb hm hΓv) b1 aSlot w1 e1' s1 haOk
       exact ihb a1.interp aSlot hΓf b1 w1 e1' s1.bOk s1.mOk (varCtxOk_cons haOk (by grind))
   | @ite _ _ ti c1 _ a1 _ b1Expr _ hc _ _ iha ihb =>
       dsimp only [flattenEExpr, QEExpr.interp]
-      flat_step flattenExpr_ok hc hΓf b widths env hb hm hΓv as b1 cSlot w1 e1' s1 hcOk
-      flat_step iha hΓf b1 w1 e1' s1.bOk s1.mOk (by grind) as b2 aSlot w2 e2' s2 haOk
-      flat_step ihb hΓf b2 w2 e2' s2.bOk s2.mOk (by grind) as b3 bSlot _ _ s3 hbOk
+      frecipe fstep7 (flattenExpr_ok hc hΓf b widths env hb hm hΓv) b1 cSlot w1 e1' s1 hcOk
+      frecipe fstep7 (iha hΓf b1 w1 e1' s1.bOk s1.mOk (by grind)) b2 aSlot w2 e2' s2 haOk
+      frecipe fstep7 (ihb hΓf b2 w2 e2' s2.bOk s2.mOk (by grind)) b3 bSlot _w _e s3 hbOk
       exact emit_out_auto s3.bOk s3.mOk ti (if c1.interp != 0#1 then a1.interp else b1Expr.interp)
         (.ite ti.size cSlot aSlot bSlot)
         (hval := by
           have hc3 := hcOk.mono (s2.ext.trans s3.ext); have ha3 := haOk.mono s3.ext
-          flat_eval; rw [hc3.2, ha3.2, hbOk.2, bv1_beq_one_iff_ne_zero]; split <;> rfl)
+          fsimp [fev] at *; rw [hc3.2, ha3.2, hbOk.2, bv1_beq_one_iff_ne_zero]; split <;> rfl)
   | @case _ _ l r tc s1Expr _ onL1 _ onR1 _ hs _ _ ihL ihR =>
       dsimp only [flattenEExpr, QEExpr.interp]
       let s := max l.size r.size
       let scrutBv : BitVec (1 + s) := (QType.either l r).pack s1Expr.interp
-      flat_step flattenExpr_ok hs hΓf b widths env hb hm hΓv as b1 sSlot w1 e1' s1 hsOk
+      frecipe fstep7 (flattenExpr_ok hs hΓf b widths env hb hm hΓv) b1 sSlot w1 e1' s1 hsOk
       have _ : RawSlotOk w1 e1' (1 + s) sSlot scrutBv := hsOk
-      raw_step emit_raw_auto s1.bOk s1.mOk (scrutBv.extractLsb' s 1)
-        (.extract (1 + s) s 1 sSlot) as b2 tagSlot _ _ s2 _
-      raw_step emit_raw_auto s2.bOk s2.mOk (scrutBv.extractLsb' 0 l.size)
-        (.extract (1 + s) 0 l.size sSlot) as b3 lRaw w3 e3' s3 hlRaw
-      flat_step canonicalizeSlot_ok l b3 w3 e3' lRaw _ s3.bOk s3.mOk hlRaw
-        as b4 lCan _ _ s4 _
-      raw_step emit_raw_auto s4.bOk s4.mOk (scrutBv.extractLsb' 0 r.size)
-        (.extract (1 + s) 0 r.size sSlot) as b5 rRaw w5 e5' s5 hrRaw
-      flat_step canonicalizeSlot_ok r b5 w5 e5' rRaw _ s5.bOk s5.mOk hrRaw
-        as b6 rCan w6 e6' s6 _
-      flat_step ihL (l.unpack (scrutBv.extractLsb' 0 l.size)) lCan hΓf b6 w6 e6' s6.bOk s6.mOk
-        (varCtxOk_cons (by grind) (by grind)) as b7 lRes w7 e7' s7 hlResOk
-      flat_step ihR (r.unpack (scrutBv.extractLsb' 0 r.size)) rCan hΓf b7 w7 e7' s7.bOk s7.mOk
-        (varCtxOk_cons (by grind) (by grind)) as b8 rRes _ e8' s8 hrResOk
+      frecipe rstep (emit_raw_auto s1.bOk s1.mOk (scrutBv.extractLsb' s 1)
+        (.extract (1 + s) s 1 sSlot)) b2 tagSlot s2
+      frecipe rstep7 (emit_raw_auto s2.bOk s2.mOk (scrutBv.extractLsb' 0 l.size)
+        (.extract (1 + s) 0 l.size sSlot)) b3 lRaw w3 e3' s3 hlRaw
+      frecipe fstep (canonicalizeSlot_ok l b3 w3 e3' lRaw _ s3.bOk s3.mOk hlRaw) b4 lCan s4
+      frecipe rstep7 (emit_raw_auto s4.bOk s4.mOk (scrutBv.extractLsb' 0 r.size)
+        (.extract (1 + s) 0 r.size sSlot)) b5 rRaw w5 e5' s5 hrRaw
+      frecipe fstep7 (canonicalizeSlot_ok r b5 w5 e5' rRaw _ s5.bOk s5.mOk hrRaw)
+        b6 rCan w6 e6' s6 _h
+      frecipe fstep7 (ihL (l.unpack (scrutBv.extractLsb' 0 l.size)) lCan hΓf b6 w6 e6' s6.bOk s6.mOk
+        (varCtxOk_cons (by grind) (by grind))) b7 lRes w7 e7' s7 hlResOk
+      frecipe fstep7 (ihR (r.unpack (scrutBv.extractLsb' 0 r.size)) rCan hΓf b7 w7 e7' s7.bOk s7.mOk
+        (varCtxOk_cons (by grind) (by grind))) b8 rRes _w e8' s8 hrResOk
       refine emit_out_auto s8.bOk s8.mOk tc (QEExpr.case s1Expr onL1 onR1).interp
         (.ite tc.size tagSlot rRes lRes) (hval := ?_)
       have hl8 := hlResOk.mono s8.ext
-      flat_eval
+      fsimp [fev] at *
       rw [show lookupBv e8' 1 tagSlot = scrutBv.extractLsb' s 1 by grind,
         hrResOk.2, hl8.2, bv_extract1_beq_one scrutBv s]
       exact (either_case_pack_eq onL1 onR1 s1Expr.interp).trans
         (congrArg tc.pack (by rw [QEExpr.interp.eq_5]; rfl))
   | @upd _ _ tu p i1 _ s1Expr _ v1 _ hi hs hv =>
       dsimp only [flattenEExpr, QEExpr.interp]
-      flat_step flattenExpr_ok hi hΓf b widths env hb hm hΓv as b1 iSlot w1 e1' s1 _
-      flat_step flattenExpr_ok hs hΓf b1 w1 e1' s1.bOk s1.mOk (by grind) as b2 sSlot w2 e2' s2 _
-      flat_step flattenExpr_ok hv hΓf b2 w2 e2' s2.bOk s2.mOk (by grind) as b3 vSlot w3 e3' s3 hvOk
+      frecipe fstep7 (flattenExpr_ok hi hΓf b widths env hb hm hΓv) b1 iSlot w1 e1' s1 _h
+      frecipe fstep7 (flattenExpr_ok hs hΓf b1 w1 e1' s1.bOk s1.mOk (by grind))
+        b2 sSlot w2 e2' s2 _h
+      frecipe fstep7 (flattenExpr_ok hv hΓf b2 w2 e2' s2.bOk s2.mOk (by grind))
+        b3 vSlot w3 e3' s3 hvOk
       exact flattenUpd_ok p tu b3 w3 e3' sSlot iSlot vSlot s1Expr.interp i1.interp v1.interp
         s3.bOk s3.mOk (by grind) (by grind) hvOk
 

@@ -4,11 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_gate
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_unit_fold
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_equiv
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_sort_u32
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
@@ -39,7 +36,7 @@ set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
-open Std Std.Sat
+open Std Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

@@ -4,12 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dimacs_write
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dec_len
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_lit_bytes
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dimacs_hdr
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write_clauses
@@ -31,7 +26,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.Tseitin
@@ -239,7 +234,7 @@ private theorem wp_root0 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             have hvalid0 : ValidDimacsCnf (tseitin g marks (UInt32.ofBitVec 0#32)) := by
               apply validDimacs_tseitin_of_counts marks
               · rw [cnfMaxVar_root0]; decide
-              · simp [tseitin, Std.Sat.CNF.add, Std.Sat.CNF.empty]; decide
+              · simp [tseitin, Std.Internal.Sat.CNF.add, Std.Internal.Sat.CNF.empty]; decide
             have hbytes_eq : hdrBytes ++ [asciiZero, asciiNewline] =
                 encodeDimacs (tseitin g marks (UInt32.ofBitVec 0#32)) := by
               rw [henc0]; simp [hdrBytes, List.append_assoc]

@@ -856,7 +856,7 @@ private def isValidPackOp (op : UInt8) : Bool :=
 
 private theorem superDescOfOp?_none_of_invalid {op : UInt8} (h : isValidPackOp op = false) :
     superDescOfOp? op = none := by
-  revert op h; decide
+  cases op with | ofBitVec op => revert op h; decide
 
 private theorem invalid_op_absurd {P : Prog} {pp : PackedProg}
     (hchk : checkPacked P pp = true) {pcByte : USize}

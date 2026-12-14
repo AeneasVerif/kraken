@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
-open Std Std.Sat Std.ExtHashMap Kraken.Bedrock2.Test
+open Std Std.Internal.Sat Std.ExtHashMap Kraken.Bedrock2.Test
 open LeanQbe.T LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref

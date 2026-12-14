@@ -5,15 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Bump
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_allow
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_bump_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_sort_bump_queue
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_move_to_front
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_score_increment
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_analyzed
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
+public import LeanQbe.T.Examples.Kissat.Spec.Bump
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.BumpAnalyzedHelpers
 public import LeanQbe.T.Logic.CanonicalEnv

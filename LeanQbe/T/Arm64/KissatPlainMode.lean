@@ -13,8 +13,6 @@ import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSeg
-import LeanQbe.T.AbiLemmas
-import LeanQbe.T.Logic.Bytes
 
 /-!
 # Materialized AAPCS64 Arm64 Kissat `--plain` (`cfgIdPlain`) Dual SAT+UNSAT Soundness
@@ -36,7 +34,7 @@ public section
 
 namespace LeanQbe.T.Arm64.KissatPlainMode
 
-open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat
+open Std Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat
 open Kraken (Labels)
 open Ref Src.PlainMode Spec Spec.Config Spec.PlainMode Proofs.PlainMode
 open Build.Arm64.PlainMode Build.Common.CertParamCommon Build.Common.CertParamDual
@@ -180,66 +178,19 @@ theorem solve_bytes_cfg_plain_arm64 [hh : Host] (k₀ : Nat)
           region (s.regs.SP.toBitVec -
             BitVec.ofNat 64 (fullCfgCert.bound "kissat_solve_bytes_cfg"))
             (fullCfgCert.bound "kissat_solve_bytes_cfg") ⋆ R) st.data.dmem)
-      ⟨s, Labels.label! "kissat_solve_bytes_cfg"⟩ := by
-  let b := fullCfgCert.bound "kissat_solve_bytes_cfg"
-  have hmem_entry : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
-      armTarget.Entry (armTarget.mach.getGpr s armTarget.frame.sp) ra b ⋆ R) s.dmem := by
-    dsimp only [Target.Entry, armTarget, armFrameTarget, armFramePreds, get]
-    simp only [region_zero, sep_emp]
-    exact hmem
-  have hm0 : ((bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen) ⋆
-      (armTarget.Entry (armTarget.mach.getGpr s armTarget.frame.sp) ra b ⋆ R)) s.dmem := by
-    rw [← sep_assoc]; exact hmem_entry
-  obtain ⟨m, hm_in, hm_dmem⟩ := KissatCertCommon.sep_exists_eq hm0
-  have hm_dmem' : (Eq m ⋆ armTarget.Entry (armTarget.mach.getGpr s armTarget.frame.sp) ra b ⋆ R)
-      s.dmem := by
-    rw [sep_assoc]; exact hm_dmem
-  have hspec : fullCfgEnv "kissat_solve_bytes_cfg" [i64, i64, i64, i64, i64, i64] [i64]
-      (cnf_ptr, BitVec.ofNat 64 cnfBytes.length, work_ptr, BitVec.ofNat 64 wlen, fuel,
-        cfgIdPlain, ()) m
-      (fun r m' =>
-        (∃ w, cfgOfId? cfgIdPlain = some w ∧ PlainOptions13Ok w) ∧
-        (r.fst = 0#64 ∨ r.fst = 10#64 ∨ r.fst = 20#64) ∧
-        (r.fst = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
-        (r.fst = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
-        (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen) m')
-      (fun _ _ _ _ => False) := by
-    refine fullCfgEnv_solve_bytes_cfg_of ?_
-    unfold solveBytesCfgDualSpec Spec.Lib.FnContract.toSpec
-    refine ⟨(cnfBytes, wlen), emp, ⟨rfl, rfl, hcfit, hwfit⟩,
-      by rw [sep_emp]; exact hm_in, ?_⟩
-    rintro ⟨r, ⟨⟩⟩ ⟨⟩ m' ⟨_, hpl, _⟩ hm'
-    rw [sep_emp] at hm'
-    obtain ⟨w, hw, h13, ⟨⟨hdom, h20, _⟩, h10⟩⟩ := hpl rfl
-    exact ⟨⟨w, hw, h13⟩, hdom, h20, h10, hm'⟩
-  have hargs : armTarget.ArgsIn (as := [i64, i64, i64, i64, i64, i64])
-      (cnf_ptr, BitVec.ofNat 64 cnfBytes.length, work_ptr, BitVec.ofNat 64 wlen, fuel,
-        cfgIdPlain, ()) s := by
-    dsimp only [Target.ArgsIn]
-    exact ⟨_, rfl,
-      .cons ⟨by decide, by dsimp only [get_reg]; exact hx0⟩
-        (.cons ⟨by decide, by dsimp only [get_reg]; exact hx1⟩
-          (.cons ⟨by decide, by dsimp only [get_reg]; exact hx2⟩
-            (.cons ⟨by decide, by dsimp only [get_reg]; exact hx3⟩
-              (.cons ⟨by decide, by dsimp only [get_reg]; exact hx4⟩
-                (.cons ⟨by decide, by dsimp only [get_reg]; exact hx5⟩ .nil)))))⟩
-  have ⟨hra', hsp'⟩ := arm64KissatAbi.raReg_spEntry_of_stackPre (s := s) (ra := ra) ⟨hra, hsp⟩
-  refine eventually_weaken _ _ _ _ ?_
-    (cfg_entry_fnSpec hh k₀ hc hu _ m _ _ hspec s ra R hargs hra' hsp' hm_dmem')
-  rintro st (⟨hpc, ⟨rv, ⟨⟩⟩, m', ⟨h13, hdom, h20, h10, hm'⟩, hret, hrest, hst⟩ |
-    ⟨_, _, _, _, hX, _⟩)
-  · have hrv : (st.data.regs.getXReg .X0).toBitVec = rv := armInit.retsIn_singleton _ _ hret
-    rw [← hrv] at hdom h20 h10
-    have ⟨hcal, hsp_eq⟩ := arm64KissatAbi.calleeSpOk_of_restored hrest
-    have hst1 : (Eq m' ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R) st.data.dmem := by
-      dsimp only [Target.Exit, armTarget, armFrame, get] at hst
-      simp only [Nat.add_zero] at hst
-      exact hst
-    rw [sep_assoc] at hst1
-    have hst' := sep_mono (fun _ heq => heq ▸ hm') hst1
-    rw [← sep_assoc] at hst'
-    exact ⟨hpc, h13, hdom, h20, h10, hcal, hsp_eq, hst'⟩
-  · exact False.elim hX
+      ⟨s, Labels.label! "kissat_solve_bytes_cfg"⟩ :=
+  eventually_weaken _ _ _ _
+    (fun _ ⟨h1, h13, h2, h3, h3s, ⟨h4, h5⟩, h6⟩ => ⟨h1, h13, h2, h3, h3s, h4, h5, h6⟩)
+    (solve_bytes_cfg_dual_of_fnspec arm64KissatAbi hh "kissat_solve_bytes_cfg"
+      (cfg_entry_fnSpec hh k₀ hc hu) cnf_ptr work_ptr fuel cfgIdPlain cnfBytes wlen
+      (fun hm_in hQ => by
+        refine fullCfgEnv_solve_bytes_cfg_of ⟨(cnfBytes, wlen), emp, ⟨rfl, rfl, hcfit, hwfit⟩,
+          by rw [sep_emp]; exact hm_in, ?_⟩
+        rintro ⟨r, ⟨⟩⟩ ⟨⟩ m' ⟨_, hpl, _⟩ hm'
+        rw [sep_emp] at hm'
+        obtain ⟨w, hw, h13, ⟨⟨hdom, h20, _⟩, h10⟩⟩ := hpl rfl
+        exact hQ r m' ⟨w, hw, h13⟩ hdom h20 h10 hm')
+      s ra R (argsIn6_of_regs rfl hx0 hx1 hx2 hx3 hx4 hx5) ⟨hra, hsp⟩ hmem)
 
 /-- Closed concrete-host AAPCS64 Arm64 UNSAT execution on `fullCfgCert.host` (`--plain`). -/
 theorem run_plain_unsat :

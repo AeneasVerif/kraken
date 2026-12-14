@@ -47,13 +47,18 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 
 /-! ## 1. Effective Decoders, Completeness Regime, & Multi-Sweep Leaf Bounds -/
 
+/-- Sweep count mask (`63` bits) & exact-card flag bit (`bit 63`) for `sweeps_flags`. -/
+def l0CardSweepMask : BitVec 64 := 0x7FFFFFFFFFFFFFFF#64
+def l0CardSweepExact : BitVec 64 := 0x8000000000000000#64
+
 /-- Effective node budget decoded from `cfg` word 1 (`0 => l0CardDefNodes = 65536`). -/
 def l0CardEffMaxNodes (w : BitVec 64) : Nat :=
   if w = 0#64 then l0CardDefNodes else w.toNat
 
-/-- Effective leaf CCD sweep cap from `(flags >> 16) & 65535` (`0 => 256`, capped `4096`). -/
+/-- Effective leaf CCD sweep cap from `(flags >> 16) & l0CardSweepMask` (`0 => 256`, capped
+`l0CardMaxLeafIt = 2^32`). -/
 def l0CardEffLeafIters (flags : BitVec 64) : Nat :=
-  let raw := ((flags >>> 16) &&& 65535#64).toNat
+  let raw := ((flags >>> 16) &&& l0CardSweepMask).toNat
   if raw = 0 then l0CardDefLeafIt else min raw l0CardMaxLeafIt
 
 /-- Convert a finite-box `L0CardValidProb` `UnifiedProb` into an exact `L0BwenProb`. -/
@@ -383,8 +388,8 @@ def bwenL0CardNodeProposeCompSpec : Spec [i64, i64, i64, i64, i64, f64] [] :=
       L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
       uBV = 0#64 ∧
       st0.poolM = 1#64 ∧
-      let sweeps := (sweepsBV &&& 65535#64).toNat
-      let exactCard := ((sweepsBV &&& 65536#64) != 0#64)
+      let sweeps := (sweepsBV &&& l0CardSweepMask).toNat
+      let exactCard := ((sweepsBV &&& l0CardSweepExact) != 0#64)
       1 ≤ sweeps ∧ sweeps ≤ l0CardMaxLeafIt ∧
       f64IsFinite tolBV = true ∧ l0CardCompleteFpFloor Rg M_lam0 < f64ValRat tolBV ∧
       lam0Ws.length = P.p ∧ betaCandWs.length = P.p ∧

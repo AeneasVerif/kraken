@@ -6,14 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_schedule_backbone_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_keep_backbone_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_round
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_binary_clauses_backbone
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.Tactic
@@ -35,7 +29,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -212,8 +206,8 @@ public theorem bbAssignUnitSpec_xfree : Spec.XFree bbAssignUnitSpec := by xfree
 public abbrev bbAddTicksSpec : Spec [i64, i64] [] :=
   Spec.Tiers.addTicksSpec
 
-public theorem bbAddTicksSpec_xfree : Spec.XFree bbAddTicksSpec :=
-  Spec.Tiers.addTicksSpec_xfree
+public theorem bbAddTicksSpec_xfree : Spec.XFree bbAddTicksSpec := by
+  unfold bbAddTicksSpec Spec.Tiers.addTicksSpec; xfree
 
 /-- Existential `M6HdrExt` invariant threaded through `kissat_backbone_propagate` and
 `kissat_backbone_round` so `kissat_add_ticks` can mutate words `29..31` while preserving

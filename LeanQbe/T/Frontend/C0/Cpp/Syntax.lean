@@ -375,10 +375,6 @@ public partial def QualType.hasAuto (qt : QualType) : Bool :=
   | .fnPtr ret ps => ret.hasAuto || ps.any (·.hasAuto)
   | _ => false
 
-/-- Reserved marker struct tag distinguishing `cpp0::function_ref<Ret(Args...)>` inside
-`CppType.fnPtr` without adding new `CppType` constructors across template/mangling passes. -/
-def fnRefEnvTag : String := "__cpp0_fnref_env__"
-
 /-- Marker first parameter encoding `cpp0::function_ref<Ret(Args...)>` as
 `CppType.fnPtr retTy (fnRefMarkerParam :: args)` (`nullptrTy` never occurs as a real C++
 parameter type and passes through `Mangle`/`MonoTemplates`/`TemplateSubst` unchanged). -/

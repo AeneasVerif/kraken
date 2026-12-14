@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_slow
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 

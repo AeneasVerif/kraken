@@ -1607,31 +1607,23 @@ public theorem encodeCertifiedRomSized_semSound {α : Type} [RareRomEntry α] (x
 public section
 
 /-- Declarative macros building `#assert_std3`-clean `CertifiedRewriteRule` & `CertifiedRule`s. -/
+fc_recipe! rarePureTheoryWfR := "decide"
 macro "rare_pure_theory_wf" : tactic =>
-  `(tactic| decide)
+  `(tactic| frecipe LeanQbe.T.Examples.Cpc.Rare.rarePureTheoryWfR)
 
-macro "rare_rule" n:ident ":" pLhs:term "↦" pRhs:term "by" tac:tacticSeq : command =>
-  `(def $n : CertifiedRewriteRule :=
-      certifyRewriteRule (Dsl.mkRewriteRule $pLhs $pRhs [] [])
-        (by decide) (by rare_pure_theory_wf) (by $tac))
-
-macro "rare_rule" n:ident ":"
-    pLhs:term "↦" pRhs:term "with" pGuards:term "by" tac:tacticSeq : command =>
-  `(def $n : CertifiedRewriteRule :=
-      certifyRewriteRule (Dsl.mkRewriteRule $pLhs $pRhs [] $pGuards)
-        (by decide) (by rare_pure_theory_wf) (by $tac))
-
-macro "rare_rule" n:ident ":"
-    pPrems:term "⊢" pLhs:term "↦" pRhs:term "by" tac:tacticSeq : command =>
-  `(def $n : CertifiedRewriteRule :=
-      certifyRewriteRule (Dsl.mkRewriteRule $pLhs $pRhs $pPrems [])
-        (by decide) (by rare_pure_theory_wf) (by $tac))
-
-macro "rare_rule" n:ident ":"
-    pPrems:term "⊢" pLhs:term "↦" pRhs:term "with" pGuards:term "by" tac:tacticSeq : command =>
+macro "rare_rule" n:ident ":" pPrems:term "⊢" pLhs:term "↦" pRhs:term "with" pGuards:term
+    "by" tac:tacticSeq : command =>
   `(def $n : CertifiedRewriteRule :=
       certifyRewriteRule (Dsl.mkRewriteRule $pLhs $pRhs $pPrems $pGuards)
         (by decide) (by rare_pure_theory_wf) (by $tac))
+macro "rare_rule" n:ident ":" pLhs:term "↦" pRhs:term "by" tac:tacticSeq : command =>
+  `(command| rare_rule $n : [] ⊢ $pLhs ↦ $pRhs with [] by $tac)
+macro "rare_rule" n:ident ":" pLhs:term "↦" pRhs:term "with" pGuards:term "by" tac:tacticSeq :
+    command =>
+  `(command| rare_rule $n : [] ⊢ $pLhs ↦ $pRhs with $pGuards by $tac)
+macro "rare_rule" n:ident ":" pPrems:term "⊢" pLhs:term "↦" pRhs:term "by" tac:tacticSeq :
+    command =>
+  `(command| rare_rule $n : $pPrems ⊢ $pLhs ↦ $pRhs with [] by $tac)
 
 macro "rare_infer" n:ident ":"
     pPrems:term "⊢" pConcl:term "with" pGuards:term "by" tac:tacticSeq : command =>
@@ -1654,89 +1646,63 @@ macro_rules
     `(command| rare_rom! rom := LeanQbe.T.Examples.Cpc.Rare.starterCertifiedRules)
   | `(rareRomNamedCmd| rare_rom! $romId:ident $vrsTerm:term) =>
     `(command| rare_rom! $romId := $vrsTerm)
-  | `(rareRomNamedAssignCmd| rare_rom! $romId:ident := []) => do
-    let baseStr := romId.getId.toString
-    let mkSubId (suf : String) : Lean.Ident := Lean.mkIdent (Lean.Name.mkSimple (baseStr ++ suf))
-    let validId := mkSubId "_valid"
-    let nRulesId := mkSubId "_nRules"
-    let soundId := mkSubId "_sound"
-    let semSoundId := mkSubId "_semSound"
-    let mut cmds : Array (Lean.TSyntax `command) := #[]
-    cmds := cmds.push (← `(command|
-      def $romId : LeanQbe.T.Native.SizedBytes :=
-        LeanQbe.T.Examples.Cpc.Rare.encodeCertifiedRomSized
-          ([] : List LeanQbe.T.Examples.Cpc.Rare.CertifiedRule)))
-    cmds := cmds.push (← `(command|
-      theorem $validId : ($romId).Valid := by
-        unfold LeanQbe.T.Native.SizedBytes.Valid; t_kernel_rfl))
-    cmds := cmds.push (← `(command|
-      theorem $nRulesId :
-          LeanQbe.T.Examples.Cpc.Rare.romHeaderNRulesK ($romId).n = some 0 := by
-        t_kernel_rfl))
-    cmds := cmds.push (← `(command|
-      theorem $soundId :
-          LeanQbe.T.Examples.Cpc.Rare.RomBytesSound ($romId).toList :=
-        LeanQbe.T.Examples.Cpc.Rare.encodeCertifiedRomSized_sound
-          ([] : List LeanQbe.T.Examples.Cpc.Rare.CertifiedRule)))
-    cmds := cmds.push (← `(command|
-      theorem $semSoundId :
-          LeanQbe.T.Examples.Cpc.Rare.SemRomSound ($romId).toByteArray :=
-        LeanQbe.T.Examples.Cpc.Rare.encodeCertifiedRomSized_semSound
-          ([] : List LeanQbe.T.Examples.Cpc.Rare.CertifiedRule)))
-    return Lean.mkNullNode cmds
   | `(rareRomNamedAssignCmd| rare_rom! $romId:ident := [ $elems,* ]) => do
     let arr := elems.getElems
     let baseStr := romId.getId.toString
     let mkSubId (suf : String) : Lean.Ident := Lean.mkIdent (Lean.Name.mkSimple (baseStr ++ suf))
     let validId := mkSubId "_valid"
     let nRulesId := mkSubId "_nRules"
-    let lenEqId := mkSubId "_rules_len"
-    let allMatchId := mkSubId "_allMatchK"
     let semSoundId := mkSubId "_semSound"
     let soundId := mkSubId "_sound"
     let mLit : Lean.Term := Lean.Syntax.mkNumLit (toString arr.size)
-    let mut cmds : Array (Lean.TSyntax `command) := #[]
-    cmds := cmds.push (← `(command|
-      def $romId : LeanQbe.T.Native.SizedBytes :=
-        LeanQbe.T.Examples.Cpc.Rare.encodeCertifiedRomSized [ $elems,* ]))
-    cmds := cmds.push (← `(command|
-      theorem $validId : ($romId).Valid := by
-        unfold LeanQbe.T.Native.SizedBytes.Valid; t_kernel_rfl))
-    cmds := cmds.push (← `(command|
-      theorem $nRulesId :
-          LeanQbe.T.Examples.Cpc.Rare.romHeaderNRulesK ($romId).n = some $mLit := by
-        t_kernel_rfl))
-    let mut ruleIds : Array Lean.Ident := #[]
-    for h : k in [:arr.size] do
-      let rId := mkSubId s!"_rule_{k}"
-      let kLit : Lean.Term := Lean.Syntax.mkNumLit (toString k)
-      let vrStx := arr[k]
+    let listStx : Lean.Term ←
+      if arr.isEmpty then `(([] : List LeanQbe.T.Examples.Cpc.Rare.CertifiedRule))
+      else `([ $elems,* ])
+    let mut cmds : Array (Lean.TSyntax `command) := #[
+      ← `(command| def $romId : LeanQbe.T.Native.SizedBytes :=
+            LeanQbe.T.Examples.Cpc.Rare.encodeCertifiedRomSized $listStx),
+      ← `(command| theorem $validId : ($romId).Valid := by
+            unfold LeanQbe.T.Native.SizedBytes.Valid; t_kernel_rfl),
+      ← `(command| theorem $nRulesId :
+            LeanQbe.T.Examples.Cpc.Rare.romHeaderNRulesK ($romId).n = some $mLit := by
+            t_kernel_rfl)]
+    if arr.isEmpty then
       cmds := cmds.push (← `(command|
-        theorem $rId :
-            LeanQbe.T.Examples.Cpc.Rare.decodeRuleK ($romId).n $kLit =
+        theorem $soundId : LeanQbe.T.Examples.Cpc.Rare.RomBytesSound ($romId).toList :=
+          LeanQbe.T.Examples.Cpc.Rare.encodeCertifiedRomSized_sound $listStx))
+      cmds := cmds.push (← `(command|
+        theorem $semSoundId : LeanQbe.T.Examples.Cpc.Rare.SemRomSound ($romId).toByteArray :=
+          LeanQbe.T.Examples.Cpc.Rare.encodeCertifiedRomSized_semSound $listStx))
+    else
+      let lenEqId := mkSubId "_rules_len"
+      let allMatchId := mkSubId "_allMatchK"
+      let mut ruleIds : Array Lean.Ident := #[]
+      for h : k in [:arr.size] do
+        let rId := mkSubId s!"_rule_{k}"
+        let kLit : Lean.Term := Lean.Syntax.mkNumLit (toString k)
+        let vrStx := arr[k]
+        cmds := cmds.push (← `(command|
+          theorem $rId : LeanQbe.T.Examples.Cpc.Rare.decodeRuleK ($romId).n $kLit =
               some (LeanQbe.T.Examples.Cpc.Rare.RareRomEntry.toCertified $vrStx).rule := by
-          t_kernel_rfl))
-      ruleIds := ruleIds.push rId
-    let mut conjProof : Lean.Term ← ``(True.intro)
-    for rId in ruleIds.reverse do
-      conjProof ← ``(And.intro $rId $conjProof)
-    cmds := cmds.push (← `(command|
-      theorem $lenEqId : ([ $elems,* ]).length = $mLit := by
+            t_kernel_rfl))
+        ruleIds := ruleIds.push rId
+      let mut conjProof : Lean.Term ← ``(True.intro)
+      for rId in ruleIds.reverse do
+        conjProof ← ``(And.intro $rId $conjProof)
+      cmds := cmds.push (← `(command| theorem $lenEqId : ($listStx).length = $mLit := by
         t_kernel_rfl))
-    cmds := cmds.push (← `(command|
-      theorem $allMatchId :
-          LeanQbe.T.Examples.Cpc.Rare.AllCertifiedRulesMatchK ($romId).n 0 [ $elems,* ] :=
-        $conjProof))
-    cmds := cmds.push (← `(command|
-      theorem $soundId :
-          LeanQbe.T.Examples.Cpc.Rare.RomBytesSound ($romId).toList :=
-        LeanQbe.T.Examples.Cpc.Rare.romBytesSound_of_allCertifiedRulesMatchK
-          $romId [ $elems,* ] $mLit $validId $nRulesId $lenEqId $allMatchId))
-    cmds := cmds.push (← `(command|
-      theorem $semSoundId :
-          LeanQbe.T.Examples.Cpc.Rare.SemRomSound ($romId).toByteArray :=
-        LeanQbe.T.Examples.Cpc.Rare.semRomSound_of_allCertifiedRulesMatchK
-          $romId [ $elems,* ] $mLit $validId $nRulesId $lenEqId $allMatchId))
+      cmds := cmds.push (← `(command|
+        theorem $allMatchId :
+            LeanQbe.T.Examples.Cpc.Rare.AllCertifiedRulesMatchK ($romId).n 0 $listStx :=
+          $conjProof))
+      cmds := cmds.push (← `(command|
+        theorem $soundId : LeanQbe.T.Examples.Cpc.Rare.RomBytesSound ($romId).toList :=
+          LeanQbe.T.Examples.Cpc.Rare.romBytesSound_of_allCertifiedRulesMatchK
+            $romId $listStx $mLit $validId $nRulesId $lenEqId $allMatchId))
+      cmds := cmds.push (← `(command|
+        theorem $semSoundId : LeanQbe.T.Examples.Cpc.Rare.SemRomSound ($romId).toByteArray :=
+          LeanQbe.T.Examples.Cpc.Rare.semRomSound_of_allCertifiedRulesMatchK
+            $romId $listStx $mLit $validId $nRulesId $lenEqId $allMatchId))
     return Lean.mkNullNode cmds
   | `(rareRomNamedAssignCmd| rare_rom! $romId:ident := $vrsTerm:term) => do
     let baseStr := romId.getId.toString

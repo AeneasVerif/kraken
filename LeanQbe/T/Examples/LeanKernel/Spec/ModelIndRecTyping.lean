@@ -123,7 +123,7 @@ theorem recValidNode_mk_eq {InBound : Nat → Prop} {H : SemHierarchy InBound}
                   (Acc.inv hacc ⟨sh, fn, b, hch'.1, hch'.2, rfl⟩))
                 (fun _ => H.empty)
           foldApps H (mns.getD (decl.minorIdxOf d' ci') H.empty) (fs' ++ rcs'))
-        (fun _ => H.empty) := by cases hacc; rfl
+        (fun _ => H.empty) := by unfold recValidNode; rw [WellFounded.fixF_eq]
   rw [haccUnfold]
   have hfstW : H.fst w = shape := H.fst_pair _ _
   have hsndW : H.snd w = f := H.snd_pair _ _

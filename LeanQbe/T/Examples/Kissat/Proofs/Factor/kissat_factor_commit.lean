@@ -1,15 +1,10 @@
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_unwatch_large
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_fill_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_fresh_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.CommitMatrixHelpers
@@ -140,7 +135,7 @@ private theorem phase4_mg_fin {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   rw [← heq] at hm
   exact hk (commitMem_mark_garb hm)
 
-private theorem phase4_flag_finish {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+private theorem phase4_flag_finish {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {hp : Val i64} {bk bk2_nat : Nat}
     {R : Mem 64 → Prop} {P : Prop} {m m' : Mem 64} {fl' : List (BitVec 32)}
     (pkg : Commit4Pkg F0 F_cur h0 vs0 hp bk bk2_nat R h vs m)
@@ -173,7 +168,7 @@ private theorem phase4_flag_carve {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       exact hk pk m' hpk hm'
 
 private theorem phase4_flag_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp : Val i64} {lit : Val i32} {bk bk2_nat : Nat}
     {R : Mem 64 → Prop} {k : Expr Val Cont rs}
     (pkg : Commit4Pkg F0 F_cur h0 vs0 hp bk bk2_nat R h vs m)
@@ -191,7 +186,7 @@ private theorem phase4_flag_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       hlen (by framecalc using hm')
 
 private theorem phase4_unwatch_one {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp : Val i64} {lit cref : Val i32} {bk bk2_nat : Nat}
     {R : Mem 64 → Prop} {k : Expr Val Cont rs}
     (hUwArr : Γ.Has "kissat_factor_unwatch_large" (factorUnwatchLargeArrSpec factorCommitArrs))
@@ -216,7 +211,7 @@ private theorem phase4_unwatch_one {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     hrel.2.2.2.2.2.2.2.2 rfl rfl rfl rfl ⟨st', pkg.hcv, hcomm', pkg.hqn, commitMem_of_arrSet hm'⟩
 
 private theorem phase4_bin_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp : Val i64} {v124 v132 : Val i32} {b126 : Val i64}
     {bk bk2_nat : Nat} {R : Mem 64 → Prop} (J10 : Cont [i64])
     (hUwArr : Γ.Has "kissat_factor_unwatch_large" (factorUnwatchLargeArrSpec factorCommitArrs))
@@ -259,7 +254,7 @@ private theorem phase4_bin_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
               · ftactic => exact hJ13 h2 m4 pkg4
 
 private theorem phase4_large_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp : Val i64} {v132 : Val i32} {b126 : Val i64}
     {bk bk2_nat : Nat} {R : Mem 64 → Prop} (J10 : Cont [i64])
     (hUnwatch : Γ.Has "kissat_factor_unwatch_large" factorUnwatchLargeSpec)
@@ -352,7 +347,7 @@ private theorem phase4_large_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                 ⟨h1sb, st1, pkg.hcv, hcomm1, fun r hr => by rw [h1sb]; exact pkg.hqn r hr, hm1'⟩
 
 private theorem phase3_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {F0 : Std.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)} {h0 h : FullHdr}
+    {F0 : Std.Internal.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp : Val i64} {sc bk32 bk2 : Val i32} {bk bump : Nat}
     {R : Mem 64 → Prop} {cont : Expr Val Cont rs}
     (hm0 : FactorBvaMatrixInv F0_cur h0 vs0 (bk + 1) bump)
@@ -426,7 +421,7 @@ private theorem phase3_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
       commitMem_set_sb_mem hm'⟩ rfl
 
 private theorem phase4_inner_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F1_cur : List (List Nat)} {h0 h : FullHdr}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F1_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp : Val i64} {sc bk2 r1 v120 v124 : Val i32} {gd : Val i64}
     {bk : Nat} {R : Mem 64 → Prop} (J8 : Cont [i32, i64, i32])
     (hUnwatch : Γ.Has "kissat_factor_unwatch_large" factorUnwatchLargeSpec)
@@ -523,7 +518,7 @@ private theorem phase4_inner_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             fun h2 vs2 m2 gd2 pkg2 hsb2 => hJ10 (gd2, h2, vs2) m2 ⟨hsb1 ▸ hsb2, pkg2⟩
 
 private theorem phase34 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
-    {F0 : Std.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)} {h0 h : FullHdr}
+    {F0 : Std.Internal.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp ws_p fl_p ar_p sb_p rep_p : Val i64}
     {sc bk32 bk2 fvLit0 bk1 idx : Val i32} {defr ok : Val Ty.bool} {gd id : Val i64}
     {bk bump : Nat} {R : Mem 64 → Prop}
@@ -728,7 +723,7 @@ private theorem commit_init_stores_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XP
         (by rw [hpk0, hpk1, hev_mod, hodd]) (by framecalc using hm7)
 
 private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
-    {m5 : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur F1_cur : List (List Nat)}
+    {m5 : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur F1_cur : List (List Nat)}
     {h0 h1 : FullHdr} {vs0 vs1 : ArrVals} {hp ws_p : Val i64} {R : Mem 64 → Prop}
     (hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.kissatInitFreshVariableSpec)
     (hc1 : CommitState F0 F_cur h0 vs0 h1 vs1) (hcv1 : h1.cur_vars = h0.cur_vars)
@@ -891,7 +886,7 @@ private theorem commit_phase1_check_carve {Γ : Env} {Q : Post [Ty.bool]} {X : X
       omega
 
 private theorem commit_phase1_check_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m4 : Mem 64}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 vs_w4 : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 vs_w4 : ArrVals}
     {hp aw wat : Val i64} {R : Mem 64 → Prop}
     (hFill : Γ.Has "kissat_fill_u64" Limits.fillU64Spec)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
@@ -1016,7 +1011,7 @@ private noncomputable def commitPassesExpr (best_k bk1 ro_best qn_best : Val i32
           cont p1b p2b)
 
 private theorem commit_passes_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m0 : Mem 64}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
     {bump : Nat} {R : Mem 64 → Prop}
     {hp : BitVec 64} {best_k ro_val qn_val : Val i32} {wat0 : Val i64}
     (hm0 : FactorBvaMatrixInv F_cur h0 vs0 (best_k.toNat + 1) bump)
@@ -1202,7 +1197,7 @@ private theorem commit_preamble_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
           · simp only [List.getElem?_eq_getElem hsb_qn, Option.getD_some]
 
 private theorem commit_pre_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
     {bump : Nat} {R : Mem 64 → Prop} {hp : Val i64} {best_k : Val i32}
     (hCap : Γ.Has "kissat_factor_steps_cap" factorStepsCapSpec)
     (hFill : Γ.Has "kissat_fill_u64" Limits.fillU64Spec)

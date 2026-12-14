@@ -19,12 +19,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Native.Std3Guard
-meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art1
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
-meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
 /-!
@@ -44,7 +39,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
-open Std Std.Sat Std.ExtHashMap Std.Tactic.BVDecide
+open Std Std.Internal.Sat Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native
 open LeanQbe.T.FC.RegionBytes LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.SmtLib2.Ops
@@ -57,9 +52,6 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 open scoped LeanQbe.T.FC
-
-local macro "jzr_ " e:term:max : tactic =>
-  `(tactic| ((try c0_hstraight); refine wp_jnz_split' (fun _ => by c0fg; exact $e) fun _ => ?_))
 
 /-! ## 1. `ArtDagTmapValid` Monotonicity & Comparison Helpers (`<= std3`) -/
 

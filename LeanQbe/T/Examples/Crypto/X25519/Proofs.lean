@@ -4,6 +4,8 @@ public import LeanQbe.T.SemExt.CT
 public import LeanQbe.T.Examples.Crypto.X25519.Proofs2
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # RFC 7748 X25519 Full Functional + DOIT Constant-Time Proofs (`Proofs`)
@@ -207,17 +209,14 @@ theorem feInv_ct :
 
 attribute [local irreducible] feBinCallLeak feMulA24BodyLeak
 
-local macro "step_sqr_ct" : tactic => `(tactic|
-  refine callPure4_ct "fe_sqr" feSqrBodyLeak x25519FieldCtEnv.sqr _ _ _ _ _ fun _ _ _ _ => ?_)
-local macro "step_mul_ct" : tactic => `(tactic|
-  refine callFeBinPtK_ct "fe_mul_pt" feMulPtBodyLeak x25519FieldCtEnv.mulPt
-    rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ hm => ?_)
-local macro "step_add_ct" : tactic => `(tactic|
-  refine callFeBinPtK_ct "fe_add_pt" load4Leak x25519FieldCtEnv.addPt
-    rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ hm => ?_)
-local macro "step_sub_ct" : tactic => `(tactic|
-  refine callFeBinPtK_ct "fe_sub_pt" load4Leak x25519FieldCtEnv.subPt
-    rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ hm => ?_)
+local fc_recipe! sqr :=
+  "refine callPure4_ct \"fe_sqr\" feSqrBodyLeak x25519FieldCtEnv.sqr _ _ _ _ _ fun _ _ _ _ => ?_"
+local fc_recipe! mul := "refine callFeBinPtK_ct \"fe_mul_pt\" feMulPtBodyLeak \
+  x25519FieldCtEnv.mulPt rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ _ => ?_"
+local fc_recipe! add := "refine callFeBinPtK_ct \"fe_add_pt\" load4Leak \
+  x25519FieldCtEnv.addPt rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ _ => ?_"
+local fc_recipe! sub := "refine callFeBinPtK_ct \"fe_sub_pt\" load4Leak \
+  x25519FieldCtEnv.subPt rfl (by assumption) _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ _ => ?_"
 
 /-! ## 4. Top-Level `Func.IsCT`, Two-Run Noninterference, & Conjoined `wp_and_ct` -/
 
@@ -264,12 +263,12 @@ private theorem ladderArithK_ct {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPo
   unfold ladderArithK callFeAddK callFeSubK callFeMulK
   refine callFeBinPtK_ct "fe_add_pt" load4Leak x25519FieldCtEnv.addPt
     htmp0 hm0 _ _ _ _ _ _ _ _ _ fun _ _ _ _ _ _ => ?_
-  step_sqr_ct; step_sub_ct; step_sqr_ct; step_sub_ct; step_add_ct; step_sub_ct
-  step_mul_ct; step_mul_ct; step_add_ct; step_sqr_ct; step_sub_ct; step_sqr_ct
-  step_mul_ct; step_mul_ct
+  frecipe sqr; frecipe sub; frecipe sqr; frecipe sub; frecipe add; frecipe sub
+  frecipe mul; frecipe mul; frecipe add; frecipe sqr; frecipe sub; frecipe sqr
+  frecipe mul; frecipe mul
   refine callPure4_ct "fe_mul_a24" feMulA24BodyLeak (fun _ _ _ _ _ h => h) _ _ _ _ _
     fun _ _ _ _ => ?_
-  step_add_ct; step_mul_ct
+  frecipe add; frecipe mul
   rename_i hmF
   have hk' := fun a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3 d0 d1 d2 d3 =>
     hk a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3 d0 d1 d2 d3 _ _ rfl hmF
@@ -299,10 +298,8 @@ theorem x25519Scalarmult_isCT :
   dsimp only [] at hss hus hout0 hm
   let R_rest : Mem 64 → Prop := array64 pscalar ss ⋆ array64 pu us ⋆ R
   dsimp only [Func.wpGen, x25519Scalarmult]
-  refine load4K_ct hss (R := array64 out out0 ⋆ array64 pu us ⋆ R) (sep_ac hm)
-    fun s0 s1 s2 s3 => ?_
-  refine load4K_ct hus (R := array64 out out0 ⋆ array64 pscalar ss ⋆ R) (sep_ac hm)
-    fun u0 u1 u2 u3 => ?_
+  refine load4K_ct hss (by fperm hm) fun s0 s1 s2 s3 => ?_
+  refine load4K_ct hus (by fperm hm) fun u0 u1 u2 u3 => ?_
   refine clampScalar4K_ct s0 s1 s2 s3 fun k0 k1 k2 k3 => ?_
   refine decodeU4K_ct u0 u1 u2 u3 fun x1_0 x1_1 x1_2 x1_3 => ?_
   let trInit := (tr₀ ++ load4Leak pscalar) ++ load4Leak pu
@@ -368,7 +365,7 @@ theorem x25519Scalarmult_isCT :
   · intro _ L _ hL
     dsimp only [wpGen, vals, Arg.val]
     exact hL 255 _ m trInit
-      ⟨by decide, by decide, rfl, ⟨out0, hout0, by dsimp only [R_rest]; exact sep_ac hm⟩, rfl⟩
+      ⟨by decide, by decide, rfl, ⟨out0, hout0, by dsimp only [R_rest]; fperm hm⟩, rfl⟩
 
 /-- Two-run constant-time noninterference for `x25519_scalarmult`: any two valid secret states
 `sec₁, sec₂` at the same public pointers `pub` emit the exact same chronological `LeakTrace`. -/

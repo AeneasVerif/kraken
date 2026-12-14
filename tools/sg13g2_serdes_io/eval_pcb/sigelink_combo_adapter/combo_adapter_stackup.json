@@ -59,6 +59,32 @@
     "v_open_pot_V": 1.317,
     "hard_ceiling_V": 1.32
   },
+  "pdn_4decade_snubber_parity": {
+    "PAD_VDPWR_S1": {
+      "10uF_0805": "C31",
+      "1uF_0402": "C32",
+      "100nF_0402": "C21",
+      "10nF_0201": "C33",
+      "snub_1R_0402": "R31",
+      "snub_100nF_0402": "C34"
+    },
+    "PAD_VAPWR_S2": {
+      "10uF_0805": "C35",
+      "1uF_0402": "C36",
+      "100nF_0402": "C23",
+      "10nF_0201": "C37",
+      "snub_1R_0402": "R32",
+      "snub_100nF_0402": "C38"
+    },
+    "PAD_VCC_S3": {
+      "10uF_0805": "C39",
+      "1uF_0402": "C40",
+      "100nF_0402": "C25",
+      "10nF_0201": "C41",
+      "snub_1R_0402": "R33",
+      "snub_100nF_0402": "C42"
+    }
+  },
   "silicon_pad_parity": {
     "top_cell": "sigelink_openmpw_combo_2x2mm",
     "wirebonded_pads_count": 31,

@@ -4,11 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes_seeded
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
+public import LeanQbe.T.Examples.Kissat.Spec.Search
+public import LeanQbe.T.Examples.Kissat.Spec.Extend
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
@@ -28,7 +28,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
@@ -156,7 +156,7 @@ private theorem parseClauseAux_vars_pos : ∀ (fuel mv : Nat) (acc : List (Liter
               simp only [Option.some.injEq, Prod.mk.injEq] at h
               rcases h with ⟨rfl, _⟩
               intro l hl
-              rw [Std.Sat.CNF.Clause.literals_ofLiterals] at hl
+              rw [Std.Internal.Sat.CNF.Clause.literals_ofLiterals] at hl
               exact hacc l (List.mem_reverse.mp hl)
             | succ v' =>
               simp only at h
@@ -201,7 +201,7 @@ public theorem parseDimacs_cnfVarsPos {bs : List UInt8} {cnf : CNF Nat}
   | some t =>
     rcases t with ⟨mv, nc, rest⟩
     simp only [hh, Bind.bind, Option.bind] at h
-    exact parseClauses_vars_pos nc mv Std.Sat.CNF.empty rest cnf Ref.cnfVarsPos_empty h
+    exact parseClauses_vars_pos nc mv Std.Internal.Sat.CNF.empty rest cnf Ref.cnfVarsPos_empty h
 
 public theorem fullFixedBytes_ge_1472 (mv : Nat) : 1472 ≤ fullFixedBytes mv := by
   unfold fullFixedBytes; omega

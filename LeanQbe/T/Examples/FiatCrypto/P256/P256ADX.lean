@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Examples.FiatCrypto.Sat.WeightStream
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath
+import LeanQbe.T.Logic.LimbGrindSyntax
 
 /-!
 # Pure Mathematical NIST P-256 ADX Montgomery Arithmetic (`FiatCrypto.P256.P256ADX`)
@@ -28,6 +29,7 @@ namespace LeanQbe.T.Examples.FiatCrypto.P256
 namespace P256ADX
 
 open LeanQbe.T.Examples.FiatCrypto.Sat
+open LeanQbe.T.LimbGrind
 
 @[expose] public section
 
@@ -93,6 +95,18 @@ end
 
 /-! ## Algebraic & Range-Bound Proofs (`<= std3`) -/
 
+@[local fc_limb] private theorem wsEval_bound64_eq_evalRadix (xs : List Nat) :
+    WS.eval WS.bound64 xs = evalRadix (2 ^ 64) xs := by
+  induction xs with
+  | nil => rfl
+  | cons _ _ ih => exact congrArg (_ + 2 ^ 64 * ·) ih
+
+@[local fc_limb] private theorem eval_eq_evalRadix (xs : List Nat) :
+    eval xs = evalRadix (2 ^ 64) xs :=
+  wsEval_bound64_eq_evalRadix xs
+
+attribute [local fc_limb base] p256 p3 p256R p256RInv
+
 public section
 
 export P256AddSubMath (p256_pos p256_lt_pow256 p256R_mul_RInv_mod)
@@ -107,15 +121,8 @@ theorem encode_p256_eq :
 then `r = (prod * p256RInv) % p256`. -/
 theorem mont_eq_of_cong {r prod : Nat} (hlt : r < p256)
     (hcong : (p256R * r) % p256 = prod % p256) :
-    r = (prod * p256RInv) % p256 := by
-  calc r = r % p256 := (Nat.mod_eq_of_lt hlt).symm
-    _ = (1 * r) % p256 := by rw [Nat.one_mul]
-    _ = (((p256R * p256RInv) % p256) * r) % p256 := by rw [p256R_mul_RInv_mod]
-    _ = ((p256R * p256RInv) * r) % p256 := by rw [Nat.mod_mul_mod]
-    _ = ((p256R * r) * p256RInv) % p256 := by rw [Nat.mul_right_comm]
-    _ = (((p256R * r) % p256) * p256RInv) % p256 := by rw [Nat.mod_mul_mod]
-    _ = ((prod % p256) * p256RInv) % p256 := by rw [hcong]
-    _ = (prod * p256RInv) % p256 := by rw [Nat.mod_mul_mod]
+    r = (prod * p256RInv) % p256 :=
+  mont_cancel_mod hcong p256R_mul_RInv_mod hlt
 
 /-- Division-free `Nat` identity for `two_steps_of_p256_montgomery_reduction`. -/
 theorem two_steps_p256_identity
@@ -127,14 +134,7 @@ theorem two_steps_p256_identity
       2 ^ 64 * (p3 * x) + 2 ^ 128 * (p3 * xp)) :
     2 ^ 128 * z = xs_val + (x + 2 ^ 64 * xp) * p256 := by
   have hp : p256 + 1 = 2 ^ 96 + 2 ^ 192 * p3 := by decide
-  have h128 : (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 := by decide
-  have h96 : (2 : Nat) ^ 96 = 2 ^ 64 * 2 ^ 32 := by decide
-  have h160 : (2 : Nat) ^ 160 = 2 ^ 128 * 2 ^ 32 := by decide
-  have h160' : (2 : Nat) ^ 160 = 2 ^ 64 * 2 ^ 96 := by decide
-  have h192 : (2 : Nat) ^ 192 = 2 ^ 128 * 2 ^ 64 := by decide
-  have h256 : (2 : Nat) ^ 256 = 2 ^ 128 * 2 ^ 128 := by decide
-  have h256' : (2 : Nat) ^ 256 = 2 ^ 64 * 2 ^ 192 := by decide
-  grind
+  c0_limb
 
 /-- Exact range bounds for all three P-256 Montgomery reduction regimes (`P256ADX.v:120-122`). -/
 theorem two_steps_p256_bounds {xs_val x xp z : Nat}
@@ -143,23 +143,14 @@ theorem two_steps_p256_bounds {xs_val x xp z : Nat}
     (xs_val ≤ (p256 + 2 ^ 129 - 2 ^ 97) * (2 ^ 128 - 1) → z < p256 + p256) ∧
     (xs_val ≤ (2 ^ 256 + 2 ^ 129 - 2 ^ 96) * (2 ^ 128 - 1) → z < 2 ^ 256 + p256) ∧
     (xs_val ≤ (2 ^ 256 - 2 ^ 223) * (2 ^ 256 - 2 ^ 223) → z < 2 ^ 128 * p256) := by
-  have hq : x + 2 ^ 64 * xp ≤ 2 ^ 128 - 1 := by
-    have h1 : x ≤ 2 ^ 64 - 1 := Nat.le_pred_of_lt hx
-    have h2 : 2 ^ 64 * xp ≤ 2 ^ 64 * (2 ^ 64 - 1) :=
-      Nat.mul_le_mul_left _ (Nat.le_pred_of_lt hxp)
-    have h3 : (2 ^ 64 - 1) + 2 ^ 64 * (2 ^ 64 - 1) = 2 ^ 128 - 1 := by decide
-    omega
+  have hq : x + 2 ^ 64 * xp ≤ 2 ^ 128 - 1 :=
+    Nat.le_trans (Nat.add_le_add (Nat.le_pred_of_lt hx)
+      (Nat.mul_le_mul_left _ (Nat.le_pred_of_lt hxp))) (by decide)
   have hmulq : (x + 2 ^ 64 * xp) * p256 ≤ (2 ^ 128 - 1) * p256 := Nat.mul_le_mul_right _ hq
-  refine ⟨fun hxs => ?_, fun hxs => ?_, fun hxs => ?_⟩
-  · have hlt : (p256 + 2 ^ 129 - 2 ^ 97) * (2 ^ 128 - 1) + (2 ^ 128 - 1) * p256 <
-        2 ^ 128 * (p256 + p256) := by decide
-    exact Nat.lt_of_mul_lt_mul_left (by omega : 2 ^ 128 * z < 2 ^ 128 * (p256 + p256))
-  · have hlt : (2 ^ 256 + 2 ^ 129 - 2 ^ 96) * (2 ^ 128 - 1) + (2 ^ 128 - 1) * p256 <
-        2 ^ 128 * (2 ^ 256 + p256) := by decide
-    exact Nat.lt_of_mul_lt_mul_left (by omega : 2 ^ 128 * z < 2 ^ 128 * (2 ^ 256 + p256))
-  · have hlt : (2 ^ 256 - 2 ^ 223) * (2 ^ 256 - 2 ^ 223) + (2 ^ 128 - 1) * p256 <
-        2 ^ 128 * (2 ^ 128 * p256) := by decide
-    exact Nat.lt_of_mul_lt_mul_left (by omega : 2 ^ 128 * z < 2 ^ 128 * (2 ^ 128 * p256))
+  have hstep : ∀ {M R : Nat}, xs_val ≤ M → M + (2 ^ 128 - 1) * p256 < 2 ^ 128 * R → z < R :=
+    fun hxs hlt => Nat.lt_of_mul_lt_mul_left
+      (hid ▸ Nat.lt_of_le_of_lt (Nat.add_le_add hxs hmulq) hlt)
+  exact ⟨fun h => hstep h (by decide), fun h => hstep h (by decide), fun h => hstep h (by decide)⟩
 
 private theorem eval_replicate_zero_pairs :
     ∀ k, WS.eval WS.bound64 ((List.replicate k ((0 : Nat), (0 : Nat))).map fun p => p.1 * p.2) = 0
@@ -186,20 +177,13 @@ private theorem eval_twoSteps_identity (xs : List Nat) :
       x + 2 ^ 64 * y + 2 ^ 128 * WS.eval WS.bound64 xs.tail.tail := by
     have h1 := (WS.eval_hd_tl WS.bound64 xs).symm
     have h2 := (WS.eval_hd_tl WS.bound64 xs.tail).symm
-    have hB2 : (2 : Nat) ^ 64 * 2 ^ 64 = 2 ^ 128 := by decide
-    rw [h1]
-    change x + 2 ^ 64 * WS.eval WS.bound64 xs.tail = _
-    rw [h2]
-    change x + 2 ^ 64 * (y + 2 ^ 64 * WS.eval WS.bound64 xs.tail.tail) = _
-    grind
+    change WS.eval WS.bound64 xs = x + 2 ^ 64 * WS.eval WS.bound64 xs.tail at h1
+    change WS.eval WS.bound64 xs.tail = y + 2 ^ 64 * WS.eval WS.bound64 xs.tail.tail at h2
+    rw [h1, h2]; c0_limb
   have hmul : h0 * 2 ^ 64 + xt = 2 ^ 32 * x := by
-    dsimp only [h0, xt]
-    have hdm := Nat.mod_add_div (2 ^ 32 * x) (2 ^ 64)
-    rw [Nat.mul_comm _ (2 ^ 64), Nat.add_comm]; exact hdm
+    have hdm := Nat.mod_add_div (2 ^ 32 * x) (2 ^ 64); c0_limb
   have hadd : c0 * 2 ^ 64 + xp = y + xt := by
-    dsimp only [c0, xp]
-    have hdm := Nat.mod_add_div (y + xt) (2 ^ 64)
-    rw [Nat.mul_comm _ (2 ^ 64), Nat.add_comm]; exact hdm
+    have hdm := Nat.mod_add_div (y + xt) (2 ^ 64); c0_limb
   have hpps : WS.eval WS.bound64
       (([(2 ^ 32, xp), (p3, x), (p3, xp)] ++
         List.replicate (xs.length - 5) ((0 : Nat), (0 : Nat))).map
@@ -207,18 +191,15 @@ private theorem eval_twoSteps_identity (xs : List Nat) :
       2 ^ 32 * xp + 2 ^ 64 * (p3 * x) + 2 ^ 128 * (p3 * xp) := by
     rw [List.map_append, WS.eval_app, WS.skipn_bound64, eval_replicate_zero_pairs,
       Nat.mul_zero, Nat.add_zero]
-    have hB2 : (2 : Nat) ^ 64 * 2 ^ 64 = 2 ^ 128 := by decide
-    change 2 ^ 32 * xp + 2 ^ 64 * (p3 * x + 2 ^ 64 * (p3 * xp + 2 ^ 64 * 0)) = _
-    grind
+    simp only [List.map_cons, List.map_nil]
+    c0_limb
   refine two_steps_p256_identity hxs_split hmul hadd ?_
   change WS.eval WS.bound64 xs.tail.tail + h0 + c0 + 0 +
       WS.eval WS.bound64
         (([(2 ^ 32, xp), (p3, x), (p3, xp)] ++
           List.replicate (xs.length - 5) ((0 : Nat), (0 : Nat))).map
             fun p : Nat × Nat => p.1 * p.2) = _
-  rw [hpps, Nat.add_zero]
-  dsimp only [x, y, xt, xp]
-  simp only [Nat.add_assoc]
+  rw [hpps, Nat.add_zero]; dsimp only [x, y, xt, xp]; simp only [Nat.add_assoc]
 
 /-- Normative correctness & three-regime range theorem for `twoSteps` (`P256ADX.v:116-122`). -/
 theorem two_steps_correct (xs : List Nat) :
@@ -264,7 +245,8 @@ private theorem bounded_productScan_of_lt {acc : List Nat} {pps : List (Nat × N
         ([(WS.eval WS.bound64 (acc.take pps.length) + h + c + o +
           WS.eval WS.bound64 (pps.map fun p => p.1 * p.2)) /
           WS.weight WS.bound64 pps.length]).length = acc.length - pps.length := by
-      simp only [List.length_drop, List.length_singleton]; omega
+      simp only [List.length_drop, List.length_singleton]
+      generalize acc.length = na at hlt_len ⊢; generalize pps.length = np at hlt_len ⊢; omega
     rw [hk]
     have hacc : WS.eval WS.bound64 acc =
         WS.eval WS.bound64 (acc.take pps.length) +
@@ -366,28 +348,26 @@ private theorem bounded_addMul :
     have h1 := bounded_addMulLimb_ hacc hx hys
     exact ⟨bounded_headD h1, bounded_addMul (bounded_tail h1) hxs hys⟩
 
+private theorem length_twoSteps_pps {a b c : Nat × Nat} {k : Nat} :
+    ([a, b, c] ++ List.replicate k (0, 0)).length = 3 + k := by
+  rw [List.length_append, List.length_replicate]; rfl
+
 private theorem length_twoSteps {xs : List Nat} (h : 5 ≤ xs.length) :
     (twoSteps xs).length = xs.length - 1 := by
   unfold twoSteps
-  rw [WS.length_product_scan_]
-  simp only [List.length_tail, List.length_append, List.length_cons, List.length_nil,
-    List.length_replicate]
-  omega
+  rw [WS.length_product_scan_, length_twoSteps_pps, List.length_tail, List.length_tail]
+  generalize xs.length = n at h ⊢; omega
 
 private theorem bounded_twoSteps {xs : List Nat} (hlen : 5 ≤ xs.length)
     (hlt : eval (twoSteps xs) < 2 ^ (64 * (xs.length - 1))) :
     WS.Bounded WS.bound64 (twoSteps xs) := by
   unfold twoSteps at hlt ⊢
   apply bounded_productScan_of_lt
-  have hmax : max xs.tail.tail.length
-      (([(2 ^ 32, (xs.tail.headD 0 + (2 ^ 32 * xs.headD 0) % 2 ^ 64) % 2 ^ 64),
-         (p3, xs.headD 0),
-         (p3, (xs.tail.headD 0 + (2 ^ 32 * xs.headD 0) % 2 ^ 64) % 2 ^ 64)] ++
-        List.replicate (xs.length - 5) (0, 0))).length + 1 = xs.length - 1 := by
-    simp only [List.length_tail, List.length_append, List.length_cons, List.length_nil,
-      List.length_replicate]
-    omega
-  rwa [hmax, WS.weight_bound64]
+  rw [length_twoSteps_pps, List.length_tail, List.length_tail,
+    show max (xs.length - 1 - 1) (3 + (xs.length - 5)) + 1 = xs.length - 1 by
+      generalize xs.length = n at hlen ⊢; omega,
+    WS.weight_bound64]
+  exact hlt
 
 /-! ## Normative `eval_sqr4`, `eval_mul`, and `eval_sqr` Theorems (`<= std3`) -/
 
@@ -426,20 +406,13 @@ theorem eval_sqr4 (xs : List Nat) (hx : Limbs64 4 xs) :
   have hB_def : WS.bound64 = (fun _ => 2 ^ 64) := rfl
   have hev1 : WS.eval WS.bound64 acc1 = (2 ^ 64) ^ 3 * (x1 * x2) := by
     rw [← hacc1, WS.eval_product_scan_ WS.bound64_pos]
-    have hp3 : ((2 : Nat) ^ 64) ^ 3 = 2 ^ 64 * (2 ^ 64 * 2 ^ 64) := by decide
-    change 0 + 0 + 0 + 0 + (0 + 2 ^ 64 * (0 + 2 ^ 64 * (0 + 2 ^ 64 * (x1 * x2 + 2 ^ 64 * 0)))) = _
-    rw [hp3]
-    generalize (2 : Nat) ^ 64 = B
-    grind
+    simp only [List.map_cons, List.map_nil]; c0_limb
   have hev2 : WS.eval WS.bound64 acc2 =
       (2 ^ 64) ^ 3 * (x1 * x2) +
       2 ^ 64 * (x0 * x1 + 2 ^ 64 * (x0 * x2 + 2 ^ 64 * (x0 * x3 +
         2 ^ 64 * (x1 * x3 + 2 ^ 64 * (x2 * x3))))) := by
     rw [← hacc2, WS.eval_product_scan_ WS.bound64_pos, hev1]
-    change (2 ^ 64) ^ 3 * (x1 * x2) + 0 + 0 + 0 +
-      (0 + 2 ^ 64 * (x0 * x1 + 2 ^ 64 * (x0 * x2 + 2 ^ 64 * (x0 * x3 +
-        2 ^ 64 * (x1 * x3 + 2 ^ 64 * (x2 * x3 + 2 ^ 64 * 0)))))) = _
-    simp only [Nat.mul_zero, Nat.add_zero, Nat.zero_add]
+    simp only [List.map_cons, List.map_nil]; c0_limb
   have hev3 : WS.eval WS.bound64 acc3 = 2 * WS.eval WS.bound64 acc2 := by
     rw [← hacc3, WS.eval_add_ WS.bound64_pos, Nat.zero_add, ← Nat.two_mul]
   have hev_d : WS.eval WS.bound64 diag =
@@ -451,18 +424,7 @@ theorem eval_sqr4 (xs : List Nat) (hx : Limbs64 4 xs) :
     simp only [Nat.mul_zero, Nat.add_zero]
   have hpoly : WS.eval WS.bound64 acc3 + WS.eval WS.bound64 diag =
       eval [x0, x1, x2, x3] * eval [x0, x1, x2, x3] := by
-    rw [hev3, hev2, hev_d]
-    change 2 * ((2 ^ 64) ^ 3 * (x1 * x2) +
-        2 ^ 64 * (x0 * x1 + 2 ^ 64 * (x0 * x2 + 2 ^ 64 * (x0 * x3 +
-          2 ^ 64 * (x1 * x3 + 2 ^ 64 * (x2 * x3)))))) +
-      (x0 * x0 + (2 ^ 64 * 2 ^ 64) * (x1 * x1 + (2 ^ 64 * 2 ^ 64) *
-        (x2 * x2 + (2 ^ 64 * 2 ^ 64) * (x3 * x3)))) =
-      (x0 + 2 ^ 64 * (x1 + 2 ^ 64 * (x2 + 2 ^ 64 * (x3 + 2 ^ 64 * 0)))) *
-      (x0 + 2 ^ 64 * (x1 + 2 ^ 64 * (x2 + 2 ^ 64 * (x3 + 2 ^ 64 * 0))))
-    have hp3 : ((2 : Nat) ^ 64) ^ 3 = 2 ^ 64 * (2 ^ 64 * 2 ^ 64) := by decide
-    rw [hp3]
-    generalize (2 : Nat) ^ 64 = B
-    grind
+    rw [hev3, hev2, hev_d]; c0_limb
   have hx_lt : eval [x0, x1, x2, x3] < 2 ^ 256 := by
     have h1 := WS.bounded_eval_lt WS.bound64_pos
       (xs := [x0, x1, x2, x3]) ⟨hx0, hx1, hx2, hx3, trivial⟩
@@ -474,6 +436,62 @@ theorem eval_sqr4 (xs : List Nat) (hx : Limbs64 4 xs) :
   rw [hsq_eq, hpoly]
   exact ⟨by unfold eval; rw [WS.eval_encode WS.bound64_pos, Nat.mod_eq_of_lt hprod_lt],
     WS.length_encode _ _ _, WS.bounded_encode WS.bound64_pos 8 _⟩
+
+private theorem condSub_take4_p256 {a : List Nat}
+    (ha_bnd : WS.Bounded WS.bound64 a) (ha_lt : eval a < 2 ^ 256 + p256) :
+    let res := (WS.condSub WS.bound64 a (WS.encode WS.bound64 4 p256)).take 4
+    res.length = 4 ∧ WS.Bounded WS.bound64 res ∧
+    eval res = (if eval a < p256 then eval a else eval a - p256) ∧
+    eval res % p256 = eval a % p256 ∧
+    (eval a < p256 + p256 → eval res < p256) := by
+  dsimp only
+  obtain ⟨pEnc, hpEnc⟩ : ∃ v, WS.encode WS.bound64 4 p256 = v := ⟨_, rfl⟩
+  obtain ⟨cs, hcs⟩ : ∃ v, WS.condSub WS.bound64 a pEnc = v := ⟨_, rfl⟩
+  rw [hpEnc, hcs]
+  have hpEnc_bnd : WS.Bounded WS.bound64 pEnc := hpEnc ▸ WS.bounded_encode WS.bound64_pos 4 p256
+  have hpEnc_len : pEnc.length = 4 := hpEnc ▸ WS.length_encode WS.bound64 4 p256
+  have hpEnc_ev : WS.eval WS.bound64 pEnc = p256 := by
+    rw [← hpEnc, WS.eval_encode WS.bound64_pos, WS.weight_bound64,
+      Nat.mod_eq_of_lt p256_lt_pow256]
+  have ⟨hcs_bnd, hcs_ev⟩ := WS.eval_condsub WS.bound64_pos ha_bnd hpEnc_bnd
+  rw [hcs] at hcs_bnd hcs_ev; rw [hpEnc_ev] at hcs_ev
+  change eval cs = if eval a < p256 then eval a else eval a - p256 at hcs_ev
+  have hcs_len : 4 ≤ cs.length := by
+    rw [← hcs, WS.length_condsub, hpEnc_len]; exact Nat.le_max_right _ _
+  have hcs_lt256 : eval cs < 2 ^ 256 := by
+    rw [hcs_ev]; split
+    · exact Nat.lt_trans ‹_› p256_lt_pow256
+    · exact Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt ‹_›) (by rwa [Nat.add_comm])
+  have htake_bnd := WS.bounded_take WS.bound64 4 cs hcs_bnd
+  have htake_len : (cs.take 4).length = 4 := List.length_take_of_le hcs_len
+  have htake_ev : eval (cs.take 4) = eval cs := by
+    have hmod := WS.eval_firstn WS.bound64 4 cs
+    have hlt1 : eval (cs.take 4) < WS.weight WS.bound64 4 := by
+      simpa [htake_len] using WS.bounded_eval_lt WS.bound64_pos htake_bnd
+    have hlt2 : eval cs < WS.weight WS.bound64 4 := by rwa [WS.weight_bound64]
+    rwa [Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2] at hmod
+  refine ⟨htake_len, htake_bnd, htake_ev.trans hcs_ev, ?_, fun h2p => ?_⟩
+  · rw [htake_ev, hcs_ev]; split
+    · rfl
+    · have heq := (Nat.sub_add_cancel (Nat.le_of_not_lt ‹_›)).symm
+      conv => rhs; rw [heq]; rw [Nat.add_mod_right]
+  · rw [htake_ev, hcs_ev]; split
+    · assumption
+    · exact Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt ‹_›) h2p
+
+private theorem mont_step_mod_congr {r a4 a3 rhs : Nat}
+    (hcs : r % p256 = a4 % p256)
+    (hts2 : (2 ^ 128 * a4) % p256 = a3 % p256)
+    (hmid : (2 ^ 128 * a3) % p256 = rhs % p256) :
+    (2 ^ 256 * r) % p256 = rhs % p256 := by
+  have hR : (2 : Nat) ^ 256 = 2 ^ 128 * 2 ^ 128 := by rw [← Nat.pow_add]
+  calc (2 ^ 256 * r) % p256
+      = (2 ^ 256 * (r % p256)) % p256 := by rw [Nat.mul_mod_mod]
+    _ = (2 ^ 256 * (a4 % p256)) % p256 := by rw [hcs]
+    _ = (2 ^ 128 * ((2 ^ 128 * a4) % p256)) % p256 := by
+          rw [Nat.mul_mod_mod, hR, Nat.mul_assoc, Nat.mul_mod_mod]
+    _ = (2 ^ 128 * a3) % p256 := by rw [hts2, Nat.mul_mod_mod]
+    _ = rhs % p256 := hmid
 
 /-- Unconditional P-256 Montgomery multiplication correctness (`P256ADX.v:198-280`,
 discharging all `11` runtime bound checks and `Hcompiles` statically in `<= std3`). -/
@@ -490,14 +508,12 @@ theorem eval_mul (x y : List Nat) (hx : Limbs64 4 x) (hy : Limbs64 4 y)
   obtain ⟨a2, ha2⟩ : ∃ v, twoSteps a1 = v := ⟨_, rfl⟩
   obtain ⟨a3, ha3⟩ : ∃ v, WS.addMul WS.bound64 a2 [x2, x3] y = v := ⟨_, rfl⟩
   obtain ⟨a4, ha4⟩ : ∃ v, twoSteps a3 = v := ⟨_, rfl⟩
-  obtain ⟨pEnc, hpEnc⟩ : ∃ v, WS.encode WS.bound64 4 p256 = v := ⟨_, rfl⟩
-  obtain ⟨cs, hcs⟩ : ∃ v, WS.condSub WS.bound64 a4 pEnc = v := ⟨_, rfl⟩
-  have hmul_def : p256Mul [x0, x1, x2, x3] y = cs.take 4 := by
+  have hmul_def : p256Mul [x0, x1, x2, x3] y =
+      (WS.condSub WS.bound64 a4 (WS.encode WS.bound64 4 p256)).take 4 := by
     unfold p256Mul
     have ht : ([x0, x1, x2, x3] : List Nat).take 2 = [x0, x1] := rfl
     have hd : ([x0, x1, x2, x3] : List Nat).drop 2 = [x2, x3] := rfl
-    dsimp only
-    rw [ht, hd, ha1, ha2, ha3, ha4, hpEnc, hcs]
+    dsimp only; rw [ht, hd, ha1, ha2, ha3, ha4]
   rw [hmul_def]
   have hB_def : WS.bound64 = (fun _ => 2 ^ 64) := rfl
   simp only [WS.tl_bound64] at hx1 hx2 hx3
@@ -507,119 +523,48 @@ theorem eval_mul (x y : List Nat) (hx : Limbs64 4 x) (hy : Limbs64 4 y)
     rw [WS.bounded64_iff_forall]; simp [hx0, hx1]
   have hxhi_bnd : WS.Bounded WS.bound64 [x2, x3] := by
     rw [WS.bounded64_iff_forall]; simp [hx2, hx3]
-  have ha1_len : a1.length = 6 := by
-    rw [← ha1, WS.length_mul _ _ _ (by simp), hy.1]; rfl
-  have ha1_bnd : WS.Bounded WS.bound64 a1 := by
-    rw [← ha1]; exact bounded_addMul trivial hxlo_bnd hy.2
+  have ha1_len : a1.length = 6 := by rw [← ha1, WS.length_mul _ _ _ (by simp), hy.1]; rfl
+  have ha1_bnd : WS.Bounded WS.bound64 a1 := ha1 ▸ bounded_addMul trivial hxlo_bnd hy.2
   have ha1_ev : eval a1 = eval [x0, x1] * eval y := by
     rw [← ha1]; change WS.eval WS.bound64 _ = _
     rw [hB_def, WS.eval_mul (by decide : 0 < 2 ^ 64)]; rfl
   have hxlo_lt : eval [x0, x1] < 2 ^ 128 := by
-    have h1 := WS.bounded_eval_lt WS.bound64_pos hxlo_bnd
-    rwa [WS.weight_bound64] at h1
+    have h1 := WS.bounded_eval_lt WS.bound64_pos hxlo_bnd; rwa [WS.weight_bound64] at h1
   have hxhi_lt : eval [x2, x3] < 2 ^ 128 := by
-    have h1 := WS.bounded_eval_lt WS.bound64_pos hxhi_bnd
-    rwa [WS.weight_bound64] at h1
+    have h1 := WS.bounded_eval_lt WS.bound64_pos hxhi_bnd; rwa [WS.weight_bound64] at h1
   have ha1_reg1 : eval a1 ≤ (p256 + 2 ^ 129 - 2 ^ 97) * (2 ^ 128 - 1) := by
     rw [ha1_ev, Nat.mul_comm]
-    refine Nat.mul_le_mul ?_ (Nat.le_pred_of_lt hxlo_lt)
-    exact Nat.le_trans (Nat.le_of_lt hyp) (by decide : p256 ≤ p256 + 2 ^ 129 - 2 ^ 97)
-  have hts1 := two_steps_correct a1
-  rw [ha2] at hts1
+    exact Nat.mul_le_mul (Nat.le_trans (Nat.le_of_lt hyp) (by decide)) (Nat.le_pred_of_lt hxlo_lt)
+  have hts1 := two_steps_correct a1; rw [ha2] at hts1
   have ha2_lt : eval a2 < p256 + p256 :=
     (hts1.2 (bounded_headD ha1_bnd) (bounded_headD (bounded_tail ha1_bnd))).1 ha1_reg1
-  have ha2_len : a2.length = 5 := by
-    rw [← ha2, length_twoSteps (by omega), ha1_len]
+  have ha2_len : a2.length = 5 := by rw [← ha2, length_twoSteps (by omega), ha1_len]
   have ha2_bnd : WS.Bounded WS.bound64 a2 := by
-    rw [← ha2]
-    apply bounded_twoSteps (by omega)
-    rw [ha2, ha1_len]
-    exact Nat.lt_trans ha2_lt (by decide : p256 + p256 < 2 ^ (64 * 5))
-  have ha3_len : a3.length = 7 := by
-    rw [← ha3, WS.length_add_mul, ha2_len, hy.1]; rfl
-  have ha3_bnd : WS.Bounded WS.bound64 a3 := by
-    rw [← ha3]; exact bounded_addMul ha2_bnd hxhi_bnd hy.2
+    rw [← ha2]; apply bounded_twoSteps (by omega); rw [ha2, ha1_len]
+    exact Nat.lt_trans ha2_lt (by decide)
+  have ha3_len : a3.length = 7 := by rw [← ha3, WS.length_add_mul, ha2_len, hy.1]; rfl
+  have ha3_bnd : WS.Bounded WS.bound64 a3 := ha3 ▸ bounded_addMul ha2_bnd hxhi_bnd hy.2
   have ha3_ev : eval a3 = eval a2 + eval [x2, x3] * eval y := by
-    rw [← ha3]
-    change WS.eval WS.bound64 _ = _
+    rw [← ha3]; change WS.eval WS.bound64 _ = _
     rw [hB_def, WS.eval_add_mul (by decide : 0 < 2 ^ 64)]; rfl
   have ha3_reg2 : eval a3 ≤ (2 ^ 256 + 2 ^ 129 - 2 ^ 96) * (2 ^ 128 - 1) := by
     rw [ha3_ev]
-    have hprod : eval [x2, x3] * eval y ≤ (2 ^ 128 - 1) * (p256 - 1) :=
-      Nat.mul_le_mul (Nat.le_pred_of_lt hxhi_lt) (Nat.le_pred_of_lt hyp)
-    have hconst : (p256 + p256) + (2 ^ 128 - 1) * (p256 - 1) ≤
-        (2 ^ 256 + 2 ^ 129 - 2 ^ 96) * (2 ^ 128 - 1) := by decide
-    exact Nat.le_trans (Nat.add_le_add (Nat.le_of_lt ha2_lt) hprod) hconst
-  have hts2 := two_steps_correct a3
-  rw [ha4] at hts2
+    exact Nat.le_trans (Nat.add_le_add (Nat.le_of_lt ha2_lt)
+      (Nat.mul_le_mul (Nat.le_pred_of_lt hxhi_lt) (Nat.le_pred_of_lt hyp))) (by decide)
+  have hts2 := two_steps_correct a3; rw [ha4] at hts2
   have ha4_lt : eval a4 < 2 ^ 256 + p256 :=
     (hts2.2 (bounded_headD ha3_bnd) (bounded_headD (bounded_tail ha3_bnd))).2.1 ha3_reg2
-  have ha4_len : a4.length = 6 := by
-    rw [← ha4, length_twoSteps (by omega), ha3_len]
+  have ha4_len : a4.length = 6 := by rw [← ha4, length_twoSteps (by omega), ha3_len]
   have ha4_bnd : WS.Bounded WS.bound64 a4 := by
-    rw [← ha4]
-    apply bounded_twoSteps (by omega)
-    rw [ha4, ha3_len]
-    exact Nat.lt_trans ha4_lt (by decide : 2 ^ 256 + p256 < 2 ^ (64 * 6))
-  have hpEnc_bnd : WS.Bounded WS.bound64 pEnc := by
-    rw [← hpEnc]; exact WS.bounded_encode WS.bound64_pos 4 p256
-  have hpEnc_len : pEnc.length = 4 := by rw [← hpEnc, WS.length_encode]
-  have hpEnc_ev : WS.eval WS.bound64 pEnc = p256 := by
-    rw [← hpEnc, WS.eval_encode WS.bound64_pos, WS.weight_bound64,
-      Nat.mod_eq_of_lt p256_lt_pow256]
-  have ⟨hcs_bnd, hcs_ev⟩ := WS.eval_condsub WS.bound64_pos ha4_bnd hpEnc_bnd
-  rw [hcs] at hcs_bnd hcs_ev
-  rw [hpEnc_ev] at hcs_ev
-  change eval cs = if eval a4 < p256 then eval a4 else eval a4 - p256 at hcs_ev
-  have hcs_len : cs.length = 6 := by
-    rw [← hcs, WS.length_condsub, ha4_len, hpEnc_len]; rfl
-  have hcs_lt256 : eval cs < 2 ^ 256 := by
-    rw [hcs_ev]
-    split
-    · exact Nat.lt_trans ‹_› p256_lt_pow256
-    · rename_i hge
-      exact Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hge) (by rwa [Nat.add_comm])
-  have htake_bnd : WS.Bounded WS.bound64 (cs.take 4) := WS.bounded_take WS.bound64 4 cs hcs_bnd
-  have htake_len : (cs.take 4).length = 4 := List.length_take_of_le (by omega)
-  have htake_ev : eval (cs.take 4) = eval cs := by
-    have hmod := WS.eval_firstn WS.bound64 4 cs
-    have hlt1 : eval (cs.take 4) < WS.weight WS.bound64 4 := by
-      simpa [htake_len] using WS.bounded_eval_lt WS.bound64_pos htake_bnd
-    have hlt2 : eval cs < WS.weight WS.bound64 4 := by rwa [WS.weight_bound64]
-    rwa [Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2] at hmod
-  have hcs_mod : eval (cs.take 4) % p256 = eval a4 % p256 := by
-    rw [htake_ev, hcs_ev]
-    split
-    · rfl
-    · rename_i hge
-      have heq : eval a4 = (eval a4 - p256) + p256 :=
-        (Nat.sub_add_cancel (Nat.le_of_not_lt hge)).symm
-      conv => rhs; rw [heq]
-      rw [Nat.add_mod_right]
-  have hx_split : eval [x0, x1, x2, x3] = eval [x0, x1] + 2 ^ 128 * eval [x2, x3] := by
-    have h1 := WS.eval_app WS.bound64 [x0, x1] [x2, x3]
-    rw [WS.skipn_bound64, WS.weight_bound64] at h1
-    exact h1
-  have hcong : (2 ^ 256 * eval (cs.take 4)) % p256 =
-      (eval [x0, x1, x2, x3] * eval y) % p256 := by
-    have hR : (2 : Nat) ^ 256 = 2 ^ 128 * 2 ^ 128 := by rw [← Nat.pow_add]
-    calc (2 ^ 256 * eval (cs.take 4)) % p256
-        = (2 ^ 256 * (eval (cs.take 4) % p256)) % p256 := by rw [Nat.mul_mod_mod]
-      _ = (2 ^ 256 * (eval a4 % p256)) % p256 := by rw [hcs_mod]
-      _ = (2 ^ 256 * eval a4) % p256 := by rw [Nat.mul_mod_mod]
-      _ = (2 ^ 128 * (2 ^ 128 * eval a4)) % p256 := by rw [hR, Nat.mul_assoc]
-      _ = (2 ^ 128 * ((2 ^ 128 * eval a4) % p256)) % p256 := by rw [Nat.mul_mod_mod]
-      _ = (2 ^ 128 * (eval a3 % p256)) % p256 := by rw [hts2.1]
-      _ = (2 ^ 128 * eval a3) % p256 := by rw [Nat.mul_mod_mod]
-      _ = (2 ^ 128 * eval a2 + 2 ^ 128 * (eval [x2, x3] * eval y)) % p256 := by
-            rw [ha3_ev, Nat.mul_add]
-      _ = ((2 ^ 128 * eval a2) % p256 + (2 ^ 128 * (eval [x2, x3] * eval y)) % p256) % p256 := by
-            rw [Nat.add_mod]
-      _ = (eval a1 % p256 + (2 ^ 128 * (eval [x2, x3] * eval y)) % p256) % p256 := by rw [hts1.1]
-      _ = (eval a1 + 2 ^ 128 * (eval [x2, x3] * eval y)) % p256 := by rw [← Nat.add_mod]
-      _ = (eval [x0, x1, x2, x3] * eval y) % p256 := by
-            rw [ha1_ev, hx_split, Nat.add_mul, Nat.mul_assoc]
-  refine ⟨hcong, ⟨htake_len, htake_bnd⟩, fun hxp => ?_⟩
+    rw [← ha4]; apply bounded_twoSteps (by omega); rw [ha4, ha3_len]
+    exact Nat.lt_trans ha4_lt (by decide)
+  have ⟨htake_len, htake_bnd, _, hcs_mod, hcs_lt2p⟩ :=
+    condSub_take4_p256 ha4_bnd ha4_lt
+  have hx_split : eval [x0, x1, x2, x3] = eval [x0, x1] + 2 ^ 128 * eval [x2, x3] := by c0_limb
+  have hmid : (2 ^ 128 * eval a3) % p256 = (eval [x0, x1, x2, x3] * eval y) % p256 := by
+    rw [ha3_ev, Nat.mul_add, Nat.add_mod, hts1.1, ← Nat.add_mod, ha1_ev, hx_split,
+      Nat.add_mul, Nat.mul_assoc]
+  refine ⟨mont_step_mod_congr hcs_mod hts2.1 hmid, ⟨htake_len, htake_bnd⟩, fun hxp => ?_⟩
   have hxhi_le : eval [x2, x3] ≤ 2 ^ 128 - 2 ^ 96 + 2 ^ 64 := by
     have hdiv : p256 ≤ 2 ^ 128 * (2 ^ 128 - 2 ^ 96 + 2 ^ 64 + 1) := by decide
     have h1 : 2 ^ 128 * eval [x2, x3] < 2 ^ 128 * (2 ^ 128 - 2 ^ 96 + 2 ^ 64 + 1) :=
@@ -627,18 +572,10 @@ theorem eval_mul (x y : List Nat) (hx : Limbs64 4 x) (hy : Limbs64 4 y)
     exact Nat.le_of_lt_succ (Nat.lt_of_mul_lt_mul_left h1)
   have ha3_reg1 : eval a3 ≤ (p256 + 2 ^ 129 - 2 ^ 97) * (2 ^ 128 - 1) := by
     rw [ha3_ev]
-    have hprod : eval [x2, x3] * eval y ≤ (2 ^ 128 - 2 ^ 96 + 2 ^ 64) * (p256 - 1) :=
-      Nat.mul_le_mul hxhi_le (Nat.le_pred_of_lt hyp)
-    have hconst : (p256 + p256) + (2 ^ 128 - 2 ^ 96 + 2 ^ 64) * (p256 - 1) ≤
-        (p256 + 2 ^ 129 - 2 ^ 97) * (2 ^ 128 - 1) := by decide
-    exact Nat.le_trans (Nat.add_le_add (Nat.le_of_lt ha2_lt) hprod) hconst
-  have ha4_2p : eval a4 < p256 + p256 :=
-    (hts2.2 (bounded_headD ha3_bnd) (bounded_headD (bounded_tail ha3_bnd))).1 ha3_reg1
-  rw [htake_ev, hcs_ev]
-  split
-  · assumption
-  · rename_i hge
-    exact Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hge) ha4_2p
+    exact Nat.le_trans (Nat.add_le_add (Nat.le_of_lt ha2_lt)
+      (Nat.mul_le_mul hxhi_le (Nat.le_pred_of_lt hyp))) (by decide)
+  exact hcs_lt2p
+    ((hts2.2 (bounded_headD ha3_bnd) (bounded_headD (bounded_tail ha3_bnd))).1 ha3_reg1)
 
 /-- Exact Montgomery value corollary of `eval_mul` when both `eval x < p256` and `eval y < p256`. -/
 theorem eval_mul_mont (x y : List Nat) (hx : Limbs64 4 x) (hy : Limbs64 4 y)
@@ -660,89 +597,35 @@ theorem eval_sqr (x : List Nat) (hx : Limbs64 4 x) (hb : eval x < 2 ^ 256 - 2 ^ 
   rw [ha1] at hsq_ev hsq_limbs
   obtain ⟨a2, ha2⟩ : ∃ v, twoSteps a1 = v := ⟨_, rfl⟩
   obtain ⟨a3, ha3⟩ : ∃ v, twoSteps a2 = v := ⟨_, rfl⟩
-  obtain ⟨pEnc, hpEnc⟩ : ∃ v, WS.encode WS.bound64 4 p256 = v := ⟨_, rfl⟩
-  obtain ⟨cs, hcs⟩ : ∃ v, WS.condSub WS.bound64 a3 pEnc = v := ⟨_, rfl⟩
-  have hsqr_def : p256Sqr x = cs.take 4 := by
-    unfold p256Sqr; dsimp only; rw [ha1, ha2, ha3, hpEnc, hcs]
+  have hsqr_def : p256Sqr x =
+      (WS.condSub WS.bound64 a3 (WS.encode WS.bound64 4 p256)).take 4 := by
+    unfold p256Sqr; dsimp only; rw [ha1, ha2, ha3]
   rw [hsqr_def]
   have ha1_len : a1.length = 8 := hsq_limbs.1
   have ha1_bnd : WS.Bounded WS.bound64 a1 := hsq_limbs.2
   have ha1_reg3 : eval a1 ≤ (2 ^ 256 - 2 ^ 223) * (2 ^ 256 - 2 ^ 223) := by
     rw [hsq_ev]; exact Nat.mul_le_mul (Nat.le_of_lt hb) (Nat.le_of_lt hb)
-  have hts1 := two_steps_correct a1
-  rw [ha2] at hts1
+  have hts1 := two_steps_correct a1; rw [ha2] at hts1
   have ha2_lt : eval a2 < 2 ^ 128 * p256 :=
     (hts1.2 (bounded_headD ha1_bnd) (bounded_headD (bounded_tail ha1_bnd))).2.2 ha1_reg3
-  have ha2_len : a2.length = 7 := by
-    rw [← ha2, length_twoSteps (by omega), ha1_len]
+  have ha2_len : a2.length = 7 := by rw [← ha2, length_twoSteps (by omega), ha1_len]
   have ha2_bnd : WS.Bounded WS.bound64 a2 := by
-    rw [← ha2]
-    apply bounded_twoSteps (by omega)
-    rw [ha2, ha1_len]
-    exact Nat.lt_trans ha2_lt (by decide : 2 ^ 128 * p256 < 2 ^ (64 * 7))
-  have ha2_reg1 : eval a2 ≤ (p256 + 2 ^ 129 - 2 ^ 97) * (2 ^ 128 - 1) := by
-    have hconst : 2 ^ 128 * p256 ≤ (p256 + 2 ^ 129 - 2 ^ 97) * (2 ^ 128 - 1) := by decide
-    exact Nat.le_trans (Nat.le_of_lt ha2_lt) hconst
-  have hts2 := two_steps_correct a2
-  rw [ha3] at hts2
+    rw [← ha2]; apply bounded_twoSteps (by omega); rw [ha2, ha1_len]
+    exact Nat.lt_trans ha2_lt (by decide)
+  have ha2_reg1 : eval a2 ≤ (p256 + 2 ^ 129 - 2 ^ 97) * (2 ^ 128 - 1) :=
+    Nat.le_trans (Nat.le_of_lt ha2_lt) (by decide)
+  have hts2 := two_steps_correct a2; rw [ha3] at hts2
   have ha3_lt : eval a3 < p256 + p256 :=
     (hts2.2 (bounded_headD ha2_bnd) (bounded_headD (bounded_tail ha2_bnd))).1 ha2_reg1
-  have ha3_len : a3.length = 6 := by
-    rw [← ha3, length_twoSteps (by omega), ha2_len]
+  have ha3_len : a3.length = 6 := by rw [← ha3, length_twoSteps (by omega), ha2_len]
   have ha3_bnd : WS.Bounded WS.bound64 a3 := by
-    rw [← ha3]
-    apply bounded_twoSteps (by omega)
-    rw [ha3, ha2_len]
-    exact Nat.lt_trans ha3_lt (by decide : p256 + p256 < 2 ^ (64 * 6))
-  have hpEnc_bnd : WS.Bounded WS.bound64 pEnc := by
-    rw [← hpEnc]; exact WS.bounded_encode WS.bound64_pos 4 p256
-  have hpEnc_len : pEnc.length = 4 := by rw [← hpEnc, WS.length_encode]
-  have hpEnc_ev : WS.eval WS.bound64 pEnc = p256 := by
-    rw [← hpEnc, WS.eval_encode WS.bound64_pos, WS.weight_bound64,
-      Nat.mod_eq_of_lt p256_lt_pow256]
-  have ⟨hcs_bnd, hcs_ev⟩ := WS.eval_condsub WS.bound64_pos ha3_bnd hpEnc_bnd
-  rw [hcs] at hcs_bnd hcs_ev
-  rw [hpEnc_ev] at hcs_ev
-  change eval cs = if eval a3 < p256 then eval a3 else eval a3 - p256 at hcs_ev
-  have hcs_len : cs.length = 6 := by
-    rw [← hcs, WS.length_condsub, ha3_len, hpEnc_len]; rfl
-  have hcs_lt_p : eval cs < p256 := by
-    rw [hcs_ev]
-    split
-    · assumption
-    · rename_i hge
-      exact Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hge) ha3_lt
-  have htake_bnd : WS.Bounded WS.bound64 (cs.take 4) := WS.bounded_take WS.bound64 4 cs hcs_bnd
-  have htake_len : (cs.take 4).length = 4 := List.length_take_of_le (by omega)
-  have htake_ev : eval (cs.take 4) = eval cs := by
-    have hmod := WS.eval_firstn WS.bound64 4 cs
-    have hlt1 : eval (cs.take 4) < WS.weight WS.bound64 4 := by
-      simpa [htake_len] using WS.bounded_eval_lt WS.bound64_pos htake_bnd
-    have hlt2 : eval cs < WS.weight WS.bound64 4 := by
-      rw [WS.weight_bound64]; exact Nat.lt_trans hcs_lt_p p256_lt_pow256
-    rwa [Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2] at hmod
-  have hcs_mod : eval (cs.take 4) % p256 = eval a3 % p256 := by
-    rw [htake_ev, hcs_ev]
-    split
-    · rfl
-    · rename_i hge
-      have heq : eval a3 = (eval a3 - p256) + p256 :=
-        (Nat.sub_add_cancel (Nat.le_of_not_lt hge)).symm
-      conv => rhs; rw [heq]
-      rw [Nat.add_mod_right]
-  have hcong : (2 ^ 256 * eval (cs.take 4)) % p256 = (eval x * eval x) % p256 := by
-    have hR : (2 : Nat) ^ 256 = 2 ^ 128 * 2 ^ 128 := by rw [← Nat.pow_add]
-    calc (2 ^ 256 * eval (cs.take 4)) % p256
-        = (2 ^ 256 * (eval (cs.take 4) % p256)) % p256 := by rw [Nat.mul_mod_mod]
-      _ = (2 ^ 256 * (eval a3 % p256)) % p256 := by rw [hcs_mod]
-      _ = (2 ^ 256 * eval a3) % p256 := by rw [Nat.mul_mod_mod]
-      _ = (2 ^ 128 * (2 ^ 128 * eval a3)) % p256 := by rw [hR, Nat.mul_assoc]
-      _ = (2 ^ 128 * ((2 ^ 128 * eval a3) % p256)) % p256 := by rw [Nat.mul_mod_mod]
-      _ = (2 ^ 128 * (eval a2 % p256)) % p256 := by rw [hts2.1]
-      _ = (2 ^ 128 * eval a2) % p256 := by rw [Nat.mul_mod_mod]
-      _ = eval a1 % p256 := hts1.1
-      _ = (eval x * eval x) % p256 := by rw [hsq_ev]
-  exact ⟨hcong, ⟨htake_len, htake_bnd⟩, htake_ev ▸ hcs_lt_p⟩
+    rw [← ha3]; apply bounded_twoSteps (by omega); rw [ha3, ha2_len]
+    exact Nat.lt_trans ha3_lt (by decide)
+  have ⟨htake_len, htake_bnd, _, hcs_mod, hcs_lt2p⟩ :=
+    condSub_take4_p256 ha3_bnd
+      (Nat.lt_trans ha3_lt (Nat.add_lt_add_right p256_lt_pow256 _))
+  exact ⟨mont_step_mod_congr hcs_mod hts2.1 (hts1.1.trans (by rw [hsq_ev])),
+    ⟨htake_len, htake_bnd⟩, hcs_lt2p ha3_lt⟩
 
 /-- Exact Montgomery value corollary of `eval_sqr`. -/
 theorem eval_sqr_mont (x : List Nat) (hx : Limbs64 4 x) (hb : eval x < 2 ^ 256 - 2 ^ 223) :

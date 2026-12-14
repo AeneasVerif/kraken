@@ -51,7 +51,7 @@ open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 public theorem arrayPad_u8_unfold (ptr : BitVec 64) (xs : List (BitVec 8)) :
     arrayPad i8 ptr xs = (array (t := i8) ptr xs ⋆ u8PadTail ptr xs.length) := by
-  unfold arrayPad u8PadTail SlabSeg.ofArrayAlign8 SlabSeg.ofArray
+  unfold arrayPad u8PadTail
   simp [Ty.bytes, Ty.size]
 
 public theorem arena_unpack_apply {s0 s : ArCtxState} {top0 : Nat}

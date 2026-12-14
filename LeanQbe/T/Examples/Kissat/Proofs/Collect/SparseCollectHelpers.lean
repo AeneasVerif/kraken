@@ -5,10 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches_range
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_clauses_to_end
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_clauses_range
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPhases
@@ -28,7 +25,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
-open Classical Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
+open Classical Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Dense

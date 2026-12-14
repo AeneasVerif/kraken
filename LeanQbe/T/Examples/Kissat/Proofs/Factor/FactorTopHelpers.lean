@@ -4,14 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_connect_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_up
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_down
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
@@ -19,7 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 
 /-!
 # Helpers for `kissat_factor` (`Proofs.Factor.FactorTopHelpers`)
@@ -36,7 +30,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

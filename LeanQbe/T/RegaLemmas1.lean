@@ -31,6 +31,11 @@ private theorem ite_none_eq_some {α : Type} {b : Bool} {x : Option α} {y : α}
     (h : (if b then none else x) = some y) : b = false ∧ x = some y := by
   cases b with | true => cases h | false => exact ⟨rfl, h⟩
 
+private theorem ite_none_some_pair {α β : Type} {b : Bool} {a a' : α} {x x' : β}
+    (h : (if b then none else some (a, x)) = some (a', x')) :
+    b = false ∧ a = a' ∧ x = x' := by
+  cases b with | true => cases h | false => cases h; exact ⟨rfl, rfl, rfl⟩
+
 private theorem ite_some_none_eq_some {α : Type} {c : Bool} {x y : α}
     (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
   cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
@@ -658,7 +663,7 @@ private theorem execMove_memDefs {I : Isa} {nslots : Nat} {saved : List I.Reg} {
     · rw [ite_eq_left hdr] at h; cases h; rfl
     · rw [ite_eq_right hdr] at h; cases h; rfl
   | movi _ _ | ld _ _ | st _ _ | setcc _ _ | vmov _ _ _ | vld _ _ _ | vst _ _ _ =>
-    dsimp only [execMove] at h; obtain ⟨_, h⟩ := ite_none_eq_some h; cases h; rfl
+    dsimp only [execMove] at h; obtain ⟨_, _, rfl⟩ := ite_none_some_pair h; rfl
   | vmovi w d c0 =>
     dsimp only [execMove] at h; obtain ⟨_, h⟩ := ite_none_eq_some h
     cases hv : I.vec.vmovi w d c0 <;> rw [hv] at h <;> cases h; rfl
@@ -770,7 +775,7 @@ public theorem FlagFactOk.kill {gClob : List T.Reg} {vClob : List T.VReg} {fClob
         dsimp only [keepFlagCmp] at hk
         have hmem : co ∈ (if eqNe then [.eq, .ne]
             else [.eq, .ne, .ult, .ule, .ugt, .uge, .slt, .sle, .sgt, .sge]) := by
-          cases eqNe <;> cases co <;> simp at hco ⊢
+          cases eqNe <;> cases co <;> first | decide | cases hco
         have hd := List.all_eq_true.mp hk co hmem; rw [hcc] at hd
         rw [hfr.2.2 cc hd]; exact hcmp co cc hco hcc
       · rw [ite_eq_right hk]; trivial
@@ -1237,6 +1242,22 @@ private theorem spOk_of_inv (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀ T.fr
     have hle := hints_nslots_le_totalSlots hints
     omega
 
+private def SubZextRegProp (T : Target) (s : T.mach.MData) (m : Nat) (c1 : BitVec 64)
+    (vx : BitVec m) (p : SymArg × RegLoc T.Reg T.VReg T.Cond) : Prop :=
+  (∀ r, p.2 = .gpr r ∨ p.2 = .gprZ r →
+    (T.mach.getGpr s r).setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) ∧
+  (∀ c, p.2 ≠ .flag c)
+
+private def SubZextPres (T : Target) (st : SymState T.toIsa) (s s' : T.mach.MData)
+    (σ : List (BitVec 64)) (L : List (SymArg × RegLoc T.Reg T.VReg T.Cond)) : Prop :=
+  ∀ p ∈ L, ∀ y m c1 (vx : BitVec m), p.1 = .var y → st.subZext.find? y = some (m, c1) →
+    (∀ p' ∈ st.regs, p'.1 = .var y → SubZextRegProp T s m c1 vx p') →
+    (∀ i sas, st.slots.find? i = some (.gpr sas) → .var y ∈ sas →
+      ∃ w, σ[i]? = some w ∧ w.setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) →
+    (∀ i sas, st.slots.find? i = some (.gprZ sas) → (∃ z, (.var y, z) ∈ sas) →
+      ∃ w, σ[i]? = some w ∧ w.setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) →
+    SubZextRegProp T s' m c1 vx p
+
 private theorem Agree.addKillZ (hA : Agree T G nv st s σ)
     {gC : List T.Reg} {vC : List T.VReg} {fC : FlagMask}
     (hfr : T.mach.Frame T.gpr.condReads s s' gC vC fC)
@@ -1248,18 +1269,7 @@ private theorem Agree.addKillZ (hA : Agree T G nv st s σ)
     (scr' : List (T.Reg × BitVec 64)) (hscr : ScrOk T.mach T.frame.scratch scr' s')
     (sa' : Option (ScrAddr T.Reg))
     (hsa : ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? sa' s')
-    (hLsz : ∀ p ∈ L, ∀ y m c1 (vx : BitVec m), p.1 = .var y → st.subZext.find? y = some (m, c1) →
-      (∀ p' ∈ st.regs, p'.1 = .var y →
-        (∀ r, p'.2 = .gpr r ∨ p'.2 = .gprZ r →
-          (T.mach.getGpr s r).setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) ∧
-        (∀ c, p'.2 ≠ .flag c)) →
-      (∀ i sas, st.slots.find? i = some (.gpr sas) → .var y ∈ sas →
-        ∃ w, σ[i]? = some w ∧ w.setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) →
-      (∀ i sas, st.slots.find? i = some (.gprZ sas) → (∃ z, (.var y, z) ∈ sas) →
-        ∃ w, σ[i]? = some w ∧ w.setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) →
-      (∀ r, p.2 = .gpr r ∨ p.2 = .gprZ r →
-        (T.mach.getGpr s' r).setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) ∧
-      (∀ c, p.2 ≠ .flag c)) :
+    (hLsz : SubZextPres T st s s' σ L) :
     Agree T G nv { st with
       regs := L ++ killRegs T.toIsa gC vC fC st.regs
       zeroExt32 := zExt
@@ -1287,18 +1297,7 @@ private theorem Agree.addKill (hA : Agree T G nv st s σ)
     (L : List (SymArg × RegLoc T.Reg T.VReg T.Cond))
     (hL : ∀ p ∈ L, RegLocOk T.mach G s' p.1 p.2 ∧ symArgScopeOk nv p.1 = true)
     (hf : fC = FlagMask.none := by rfl)
-    (hLsz : ∀ p ∈ L, ∀ y m c1 (vx : BitVec m), p.1 = .var y → st.subZext.find? y = some (m, c1) →
-      (∀ p' ∈ st.regs, p'.1 = .var y →
-        (∀ r, p'.2 = .gpr r ∨ p'.2 = .gprZ r →
-          (T.mach.getGpr s r).setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) ∧
-        (∀ c, p'.2 ≠ .flag c)) →
-      (∀ i sas, st.slots.find? i = some (.gpr sas) → .var y ∈ sas →
-        ∃ w, σ[i]? = some w ∧ w.setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) →
-      (∀ i sas, st.slots.find? i = some (.gprZ sas) → (∃ z, (.var y, z) ∈ sas) →
-        ∃ w, σ[i]? = some w ∧ w.setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) →
-      (∀ r, p.2 = .gpr r ∨ p.2 = .gprZ r →
-        (T.mach.getGpr s' r).setWidth 32 = vx.setWidth 32 - (c1.truncate m).setWidth 32) ∧
-      (∀ c, p.2 ≠ .flag c)) :
+    (hLsz : SubZextPres T st s s' σ L) :
     Agree T G nv { st with
       regs := L ++ killRegs T.toIsa gC vC fC st.regs
       zeroExt32 := killZeroExt gC st.zeroExt32
@@ -1309,21 +1308,6 @@ private theorem Agree.addKill (hA : Agree T G nv st s σ)
 private theorem moveCons {saved : List T.Reg} {d : T.Reg} (hd : isMoveGpr T.toIsa saved d = true) :
     ∀ r ∈ d :: T.frame.scratch, isMoveGpr T.toIsa saved r = true := fun _ hr =>
   (List.mem_cons.mp hr).elim (fun h => h ▸ hd) isMoveGpr_scratch
-
-/-- Peel the guard of an `execMove` equation. -/
-local macro "peel " he:ident : tactic =>
-  `(tactic| (dsimp only [execMove] at $he:ident
-             obtain ⟨_, $he:ident⟩ := ite_none_eq_some $he:ident))
-/-- Peel the guard of an `execMove` equation, naming the simplified guard `hg : t`. -/
-local macro "peel " he:ident hg:ident " : " t:term : tactic =>
-  `(tactic| (dsimp only [execMove] at $he:ident
-             obtain ⟨$hg:ident, $he:ident⟩ := ite_none_eq_some $he:ident
-             replace $hg:ident : $t := by simpa using $hg:ident))
-/-- Substitute `some (c, st') = some (_, _)`. -/
-local macro "fin " he:ident : tactic =>
-  `(tactic| (
-    simp only [Option.some.injEq, Prod.mk.injEq] at $he:ident
-    obtain ⟨h₁, h₂⟩ := $he:ident; subst h₁ h₂))
 
 public theorem execMove_ok {zl : Bool}
     (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀ T.frame.sp))
@@ -1341,9 +1325,10 @@ public theorem execMove_ok {zl : Bool}
   have rsc : ∀ {sa rl}, (sa, rl) ∈ st.regs → symArgScopeOk nv sa = true := fun h => hA.regs_lt _ h
   cases mv with
   | mov d r =>
-    peel he hg : isMoveGpr T.toIsa hints.saved d = true
+    dsimp only [execMove] at he; obtain ⟨hg, he⟩ := ite_none_eq_some he
+    replace hg : isMoveGpr T.toIsa hints.saved d = true := by simpa using hg
     by_cases hdrb : (d == r) = true
-    · rw [ite_eq_left hdrb] at he; fin he; obtain rfl := beq_iff_eq.mp hdrb
+    · rw [ite_eq_left hdrb] at he; cases he; obtain rfl := beq_iff_eq.mp hdrb
       refine T.gprSpec.mov_spec hc fun s1 ⟨hd1, hm1⟩ hfr =>
         kont s1 σ ?_ (inv_of_frame hI hm1 hfr.1 (by simpa using hg))
       refine hA.frame (gClob := []) ⟨fun q _ => ?_, hfr.2.1, hfr.2.2⟩
@@ -1354,7 +1339,7 @@ public theorem execMove_ok {zl : Bool}
       · exact if hq : q = d then hq ▸ hd1 else hfr.1 q (by simpa using hq)
       · rw [if hq_eq : q = d then hq_eq ▸ hd1 else hfr.1 q (by simpa using hq_eq)]
         exact hA.zeroExt32_ok q hq
-    · rw [ite_eq_right hdrb] at he; fin he
+    · rw [ite_eq_right hdrb] at he; cases he
       refine T.gprSpec.mov_spec hc fun s1 ⟨hd1, hm1⟩ hfr => ?_
       have hzExt : ∀ q ∈ (if st.zeroExt32.contains r = true then
             d :: killZeroExt [d] st.zeroExt32 else killZeroExt [d] st.zeroExt32),
@@ -1383,7 +1368,8 @@ public theorem execMove_ok {zl : Bool}
       · exact ⟨by show GprSym G (T.mach.getGpr s1 d) sa ∧ SymZ G (T.mach.getGpr s1 d) sa
                   rw [hd1]; exact hm, hsc⟩
   | movi d c =>
-    peel he hg : isMoveGpr T.toIsa hints.saved d = true; fin he
+    dsimp only [execMove] at he; obtain ⟨hg, rfl, rfl⟩ := ite_none_some_pair he; clear he
+    replace hg : isMoveGpr T.toIsa hints.saved d = true := by simpa using hg
     refine execMovi_spec hc fun s1 ⟨hd1, hm1⟩ hfr => ?_
     have hzExt : ∀ q ∈ (if (BitVec.setWidth 64 (BitVec.setWidth 32 c) == c) = true then
         d :: killZeroExt (d :: T.frame.scratch) st.zeroExt32
@@ -1413,7 +1399,8 @@ public theorem execMove_ok {zl : Bool}
           (fun hp' => hR p hp' heq)))
       (inv_of_frame hI hm1 hfr.1 (moveCons hg))
   | ld d i =>
-    peel he hg : isAllocGpr T.toIsa hints.saved d = true ∧ i + 1 ≤ hints.nslots; fin he
+    dsimp only [execMove] at he; obtain ⟨hg, rfl, rfl⟩ := ite_none_some_pair he; clear he
+    replace hg : isAllocGpr T.toIsa hints.saved d = true ∧ i + 1 ≤ hints.nslots := by simpa using hg
     have hsp := spOk_of_inv hspE hI (by omega)
     have hi : i < σ.length := by rw [hI.1]; omega
     have hw := hI.window (i := i) (k := 1) (by omega)
@@ -1459,7 +1446,8 @@ public theorem execMove_ok {zl : Bool}
           cases z <;> (rcases hr with h | h <;> cases h; rw [hd1]; exact hw32)
         | vec _ _ => cases hp
   | st i r =>
-    peel he hg : r ∉ T.frame.scratch ∧ i + 1 ≤ hints.nslots; fin he
+    dsimp only [execMove] at he; obtain ⟨hg, rfl, rfl⟩ := ite_none_some_pair he; clear he
+    replace hg : r ∉ T.frame.scratch ∧ i + 1 ≤ hints.nslots := by simpa using hg
     have hsp := spOk_of_inv hspE hI (by omega)
     have hi : i < σ.length := by rw [hI.1]; omega
     have h1 : i + 1 ≤ σ.length := by omega
@@ -1496,15 +1484,17 @@ public theorem execMove_ok {zl : Bool}
       · rw [hq2] at hm; exact ⟨hm, fun h => by cases h⟩
       · rw [hq2] at hm; exact ⟨hm.1, fun _ => hm.2⟩
   | setcc d c =>
-    peel he hg : isAllocGpr T.toIsa hints.saved d = true; fin he
+    dsimp only [execMove] at he; obtain ⟨hg, rfl, rfl⟩ := ite_none_some_pair he; clear he
+    replace hg : isAllocGpr T.toIsa hints.saved d = true := by simpa using hg
+    have hszF : ∀ {s1}, SubZextPres T st s s1 σ
+        ((flagEntries c st.regs).map (·, if T.toIsa.gpr.zeroExtSetcc then .gprZ d else .gpr d)) :=
+      fun p hp _ _ _ _ heq _ hR _ _ => by
+        obtain ⟨sa, hsa, rfl⟩ := List.mem_map.mp hp; dsimp only at heq; subst heq
+        exact absurd rfl ((hR _ (mem_flagEntries hsa) rfl).2 c)
     by_cases hze : T.toIsa.gpr.zeroExtSetcc = true
     · refine T.gprSpec.setcc_zext hze (not_scratch_of_isAllocGpr hsv hg) hc
         fun s1 ⟨hd1, hm1⟩ hfr =>
-          kont s1 σ (hA.addKill hfr _ (fun p hp => ?_) (by rfl)
-            fun p hp y m c1 vx heq _ hR _ _ => by
-            obtain ⟨sa, hsa, rfl⟩ := List.mem_map.mp hp
-            dsimp only at heq; subst heq
-            exact absurd rfl ((hR _ (mem_flagEntries hsa) rfl).2 c))
+          kont s1 σ (hA.addKill hfr _ (fun p hp => ?_) (by rfl) hszF)
             (inv_of_frame hI hm1 hfr.1 (moveCons (isMoveGpr_of_alloc hg)))
       obtain ⟨sa, hsa, rfl⟩ := List.mem_map.mp hp
       have hsym := hA.regs _ (mem_flagEntries hsa)
@@ -1512,26 +1502,19 @@ public theorem execMove_ok {zl : Bool}
       refine ⟨⟨FlagSym.toGpr hd1.toGprHolds hsym, ?_⟩, rsc (mem_flagEntries hsa)⟩
       cases sa with
       | var x =>
-        intro t v hm
-        have h1 := hsym t v hm
-        cases t with
-        | bool => dsimp only [FlagHolds] at h1; subst h1; exact hd1
-        | _ => exact h1.elim
+        intro t v hm; have h1 := hsym t v hm
+        cases t with | bool => cases h1; exact hd1 | _ => exact h1.elim
       | _ => trivial
     · have hzf : T.toIsa.gpr.zeroExtSetcc = false := Bool.eq_false_iff.mpr hze
       refine T.gprSpec.setcc_spec (not_scratch_of_isAllocGpr hsv hg) hc
         fun s1 ⟨hd1, hm1⟩ hfr =>
-          kont s1 σ (hA.addKill hfr _ (fun p hp => ?_) (by rfl)
-            fun p hp y m c1 vx heq _ hR _ _ => by
-            obtain ⟨sa, hsa, rfl⟩ := List.mem_map.mp hp
-            dsimp only at heq; subst heq
-            exact absurd rfl ((hR _ (mem_flagEntries hsa) rfl).2 c))
+          kont s1 σ (hA.addKill hfr _ (fun p hp => ?_) (by rfl) hszF)
             (inv_of_frame hI hm1 hfr.1 (moveCons (isMoveGpr_of_alloc hg)))
       obtain ⟨sa, hsa, rfl⟩ := List.mem_map.mp hp
       simp only [hzf, Bool.false_eq_true, ↓reduceIte]
       exact ⟨FlagSym.toGpr hd1 (hA.regs _ (mem_flagEntries hsa)), rsc (mem_flagEntries hsa)⟩
   | vmov w d r =>
-    peel he; fin he
+    dsimp only [execMove] at he; obtain ⟨_, rfl, rfl⟩ := ite_none_some_pair he; clear he
     refine T.vecSpec.vmov_spec hc fun s1 ⟨hd1, hm1⟩ hfr =>
       kont s1 σ (hA.addKillZ hfr _ (fun p hp => ?_) st.zeroExt32
         (fun q hq => by rw [hfr.1 q (by simp)]; exact hA.zeroExt32_ok q hq)
@@ -1550,11 +1533,12 @@ public theorem execMove_ok {zl : Bool}
     exact ⟨((VecSym.narrow hA hw hle (hA.regs _ hm)).setW hd1).widen (SlotWidth.bits_le_512 w),
       rsc hm⟩
   | vmovi w d c =>
-    peel he hg : isAllocVec T.toIsa d = true
+    dsimp only [execMove] at he; obtain ⟨hg, he⟩ := ite_none_eq_some he
+    replace hg : isAllocVec T.toIsa d = true := by simpa using hg
     cases hcode : T.vec.vmovi w d c with
     | none => rw [hcode] at he; cases he
     | some code =>
-      rw [hcode] at he; fin he
+      rw [hcode] at he; cases he
       refine T.vecSpec.vmovi_spec hcode (not_vecScratch_of_isAllocVec hg) hc
         fun s1 ⟨hd1, hm1⟩ hfr =>
           kont s1 σ (hA.addKill hfr [_] (fun p hp => ?_) (by rfl)
@@ -1562,38 +1546,40 @@ public theorem execMove_ok {zl : Bool}
             rw [List.mem_singleton.mp hp] at heq; cases heq) (inv_of_frame hI hm1 hfr.1 hscr)
       rw [List.mem_singleton.mp hp]; exact ⟨⟨SlotWidth.bits_le_512 w, hd1⟩, rfl⟩
   | vld w d i =>
-    peel he hg : isAllocVec T.toIsa d = true ∧ i + w.slots ≤ hints.nslots; fin he
+    dsimp only [execMove] at he; obtain ⟨hg, rfl, rfl⟩ := ite_none_some_pair he; clear he
+    replace hg : isAllocVec T.toIsa d = true ∧ i + w.slots ≤ hints.nslots := by simpa using hg
     have hwpos : 0 < w.slots := by cases w <;> decide
     have hsp := spOk_of_inv hspE hI (by omega)
     have hk : i + w.slots ≤ σ.length := by rw [hI.1]; exact hg.2
     obtain ⟨bv0, hb0⟩ : ∃ bv, unpackSlotWords w bv = slice σ i w.slots :=
       ⟨_, unpack_packW (slice_length hk)⟩
     have hw := hI.window hk
+    have hmemV : ∀ {p : SymArg × RegLoc T.Reg T.VReg T.Cond}, p ∈ (match st.slots.find? i with
+        | some (.vec w' sas) => if slotWidthEq w' w then sas.map (·, RegLoc.vec d) else []
+        | _ => []) → ∃ sas, st.slots.find? i = some (.vec w sas) ∧
+          ∃ sa ∈ sas, p = (sa, RegLoc.vec d) := by
+      intro p hq
+      rcases hf : st.slots.find? i with _ | ⟨sas⟩ | ⟨sas⟩ | ⟨w', sas⟩ <;>
+        try (rw [hf] at hq; cases hq; done)
+      rw [hf] at hq; dsimp only at hq
+      by_cases hww : slotWidthEq w' w = true
+      · rw [ite_eq_left hww] at hq; cases slotWidthEq_eq hww
+        obtain ⟨sa, hsa, rfl⟩ := List.mem_map.mp hq; exact ⟨sas, rfl, sa, hsa, rfl⟩
+      · rw [ite_eq_right hww] at hq; cases hq
     rw [← hb0] at hw; refine T.vecSpec.vslotLd_spec (not_vecScratch_of_isAllocVec hg.1) hsp hw hc
       fun s1 ⟨hd1, hm1⟩ hfr =>
         kont s1 σ (hA.addKill hfr _ (fun p hq => ?_) (by rfl)
           fun p hq _ _ _ _ _ _ _ _ _ => by
-          rcases hf : st.slots.find? i with _ | ⟨sas⟩ | ⟨sas⟩ | ⟨w', sas⟩ <;>
-            try (rw [hf] at hq; cases hq; done)
-          rw [hf] at hq; dsimp only at hq
-          by_cases hww : slotWidthEq w' w = true
-          · rw [ite_eq_left hww] at hq
-            obtain ⟨_, _, rfl⟩ := List.mem_map.mp hq
-            exact ⟨(fun r hr => by rcases hr with h | h <;> cases h), (fun c hc => by cases hc)⟩
-          · rw [ite_eq_right hww] at hq; cases hq) (inv_of_frame hI hm1 hfr.1 hscr)
-    rcases hf : st.slots.find? i with _ | ⟨sas⟩ | ⟨sas⟩ | ⟨w', sas⟩ <;>
-      try (rw [hf] at hq; cases hq; done)
-    rw [hf] at hq; dsimp only at hq
-    by_cases hww : slotWidthEq w' w = true
-    · rw [ite_eq_left hww] at hq
-      cases slotWidthEq_eq hww
-      obtain ⟨sa, hsa, rfl⟩ := List.mem_map.mp hq
-      obtain ⟨bv1, h1, h2⟩ := hA.slots i _ hf
-      exact ⟨(((h2 sa hsa).setW (unpack_inj (h1.symm.trans hb0.symm)).symm).setW hd1).widen
-        (SlotWidth.bits_le_512 _), hA.slots_lt i _ hf sa hsa⟩
-    · rw [ite_eq_right hww] at hq; cases hq
+          obtain ⟨_, _, _, _, rfl⟩ := hmemV hq
+          exact ⟨(fun _ hr => by rcases hr with h | h <;> cases h), (fun _ hc => by cases hc)⟩)
+          (inv_of_frame hI hm1 hfr.1 hscr)
+    obtain ⟨sas, hf, sa, hsa, rfl⟩ := hmemV hq
+    obtain ⟨bv1, h1, h2⟩ := hA.slots i _ hf
+    exact ⟨(((h2 sa hsa).setW (unpack_inj (h1.symm.trans hb0.symm)).symm).setW hd1).widen
+      (SlotWidth.bits_le_512 _), hA.slots_lt i _ hf sa hsa⟩
   | vst w i r =>
-    peel he hg : r ∉ T.vec.vecScratch ∧ i + w.slots ≤ hints.nslots; fin he
+    dsimp only [execMove] at he; obtain ⟨hg, rfl, rfl⟩ := ite_none_some_pair he; clear he
+    replace hg : r ∉ T.vec.vecScratch ∧ i + w.slots ≤ hints.nslots := by simpa using hg
     have hwpos : 0 < w.slots := by cases w <;> decide
     have hsp := spOk_of_inv hspE hI (by omega)
     have hk : i + w.slots ≤ σ.length := by rw [hI.1]; exact hg.2
@@ -1657,7 +1643,7 @@ public theorem stepPre_ok {zl : Bool}
     T.mach.Run host k s post := by
   dsimp only [stepPre] at he
   cases hpre : hints.pre.find? ip with
-  | none => rw [hpre] at he; fin he; simpa using kont s σ hA hI
+  | none => rw [hpre] at he; cases he; simpa using kont s σ hA hI
   | some ps =>
     rw [hpre] at he
     obtain ⟨⟨mc, st1⟩, h1, he⟩ := Option.map_eq_some_iff.mp he
@@ -1974,65 +1960,77 @@ public theorem subZextOk_addSlotEntry (hsz : SubZextOk T G nv st s σ) {vw : Tri
     (ha : addSlotEntry vw sa i w st.slots = some sl')
     (hnsz : ∀ y m c1, st.subZext.find? y = some (m, c1) → sa ≠ .var y) :
     SubZextOk T G nv { st with slots := sl' } s σ := by
-  have cases_ha :
-      (∃ sas, sl' = st.slots.insert i (.vec w (sa :: sas))) ∨
-      (sl' = (clearSlotRange i w.slots st.slots).insert i (.vec w [sa])) ∨
-      (∃ sas, st.slots.find? i = some (.gpr sas) ∧ sl' = st.slots.insert i (.gpr (sa :: sas))) ∨
-      (∃ sas, st.slots.find? i = some (.gprZ sas) ∧
-        sl' = st.slots.insert i (.gprZ ((sa, false) :: sas))) ∨
-      (sl' = (clearSlotRange i 1 st.slots).insert i (.gpr [sa])) := by
+  have hsub : ∀ j se, sl'.find? j = some se →
+      (∀ sas, se = .gpr sas → ∀ sa' ∈ sas, sa' = sa ∨
+        ∃ sas0, st.slots.find? j = some (.gpr sas0) ∧ sa' ∈ sas0) ∧
+      (∀ sas, se = .gprZ sas → ∀ sa' z, (sa', z) ∈ sas → sa' = sa ∨
+        ∃ sas0, st.slots.find? j = some (.gprZ sas0) ∧ ∃ z0, (sa', z0) ∈ sas0) := by
+    have hins : ∀ {base : Trie SlotEntry} {E : SlotEntry},
+        (∀ j se, base.find? j = some se → st.slots.find? j = some se) →
+        (∀ sas, E = .gpr sas → ∀ sa' ∈ sas, sa' = sa ∨
+          ∃ sas0, st.slots.find? i = some (.gpr sas0) ∧ sa' ∈ sas0) →
+        (∀ sas, E = .gprZ sas → ∀ sa' z, (sa', z) ∈ sas → sa' = sa ∨
+          ∃ sas0, st.slots.find? i = some (.gprZ sas0) ∧ ∃ z0, (sa', z0) ∈ sas0) →
+        ∀ j se, (base.insert i E).find? j = some se →
+          (∀ sas, se = .gpr sas → ∀ sa' ∈ sas, sa' = sa ∨
+            ∃ sas0, st.slots.find? j = some (.gpr sas0) ∧ sa' ∈ sas0) ∧
+          (∀ sas, se = .gprZ sas → ∀ sa' z, (sa', z) ∈ sas → sa' = sa ∨
+            ∃ sas0, st.slots.find? j = some (.gprZ sas0) ∧ ∃ z0, (sa', z0) ∈ sas0) := by
+      intro base E hbase hEg hEz j se hfind
+      by_cases hji : j = i
+      · subst hji; rw [Trie.find?_insert_self] at hfind; cases hfind; exact ⟨hEg, hEz⟩
+      · rw [Trie.find?_insert_ne _ _ hji] at hfind
+        have h0 := hbase j se hfind
+        exact ⟨fun sas e sa' hm => .inr ⟨sas, e ▸ h0, hm⟩,
+          fun sas e sa' z hm => .inr ⟨sas, e ▸ h0, z, hm⟩⟩
+    have hvec : ∀ {base : Trie SlotEntry} {sas : List SymArg},
+        (∀ j se, base.find? j = some se → st.slots.find? j = some se) →
+        sl' = base.insert i (.vec w sas) → _ := fun hb he =>
+      he ▸ hins hb (fun _ h => by cases h) (fun _ h => by cases h)
+    have hfreshG : sl' = (clearSlotRange i 1 st.slots).insert i (.gpr [sa]) → _ := fun he =>
+      he ▸ hins (fun _ _ h => clearSlotRange_sub h)
+        (fun _ h sa' hm => by cases h; exact .inl (List.mem_singleton.mp hm))
+        (fun _ h => by cases h)
     dsimp only [addSlotEntry] at ha; cases hw : symArgWidth vw sa with
     | some _ =>
       rw [hw] at ha; dsimp only at ha; obtain ⟨_, ha⟩ := ite_none_eq_some ha
       cases hf : st.slots.find? i with
-      | none => rw [hf] at ha; cases ha; exact .inr (.inl rfl)
+      | none => rw [hf] at ha; cases ha; exact hvec (fun _ _ h => clearSlotRange_sub h) rfl
       | some se =>
         rw [hf] at ha; cases se with
         | vec w' sas =>
           dsimp only at ha; by_cases hww : slotWidthEq w' w = true
-          · rw [ite_eq_left hww] at ha; cases slotWidthEq_eq hww; cases ha; exact .inl ⟨sas, rfl⟩
-          · rw [ite_eq_right hww] at ha; cases ha; exact .inr (.inl rfl)
-        | _ => cases ha; exact .inr (.inl rfl)
+          · rw [ite_eq_left hww] at ha; cases slotWidthEq_eq hww; cases ha
+            exact hvec (fun _ _ h => h) rfl
+          · rw [ite_eq_right hww] at ha; cases ha
+            exact hvec (fun _ _ h => clearSlotRange_sub h) rfl
+        | _ => cases ha; exact hvec (fun _ _ h => clearSlotRange_sub h) rfl
     | none =>
       rw [hw] at ha; dsimp only at ha; obtain ⟨_, ha⟩ := ite_none_eq_some ha
       cases hf : st.slots.find? i with
-      | none => rw [hf] at ha; cases ha; exact .inr (.inr (.inr (.inr rfl)))
+      | none => rw [hf] at ha; cases ha; exact hfreshG rfl
       | some se =>
         rw [hf] at ha; cases se with
-        | gpr sas => cases ha; exact .inr (.inr (.inl ⟨sas, rfl, rfl⟩))
-        | gprZ sas => cases ha; exact .inr (.inr (.inr (.inl ⟨sas, rfl, rfl⟩)))
-        | vec _ _ => cases ha; exact .inr (.inr (.inr (.inr rfl)))
+        | gpr sas =>
+          cases ha
+          exact hins (fun _ _ h => h) (fun _ h sa' hm => by
+            cases h; exact (List.mem_cons.mp hm).imp id fun hm' => ⟨sas, hf, hm'⟩)
+            (fun _ h => by cases h)
+        | gprZ sas =>
+          cases ha
+          exact hins (fun _ _ h => h) (fun _ h => by cases h) (fun _ h sa' z hm => by
+            cases h; exact (List.mem_cons.mp hm).imp (fun e => (Prod.mk.inj e).1)
+              fun hm' => ⟨sas, hf, z, hm'⟩)
+        | vec _ _ => cases ha; exact hfreshG rfl
   intro y m c1 hsf
   obtain ⟨hy, hm, hnd, vx, hG, hR, hSg, hSz⟩ := hsz y m c1 hsf
   refine ⟨hy, hm, hnd, vx, hG, hR, fun j sas hfind hmem => ?_, fun j sas hfind ⟨z, hmem⟩ => ?_⟩
-  · by_cases hji : j = i
-    · subst hji; rcases cases_ha with ⟨_, rfl⟩ | rfl | ⟨sas0, hprev, rfl⟩ | ⟨_, _, rfl⟩ | rfl
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-        exact (List.mem_cons.mp hmem).elim (fun h => absurd h.symm (hnsz y m c1 hsf))
-          (hSg _ sas0 hprev)
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-        exact absurd (List.mem_singleton.mp hmem).symm (hnsz y m c1 hsf)
-    · refine hSg j sas ?_ hmem
-      rcases cases_ha with ⟨_, rfl⟩ | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;>
-        rw [Trie.find?_insert_ne _ _ hji] at hfind <;>
-        first | exact hfind | exact clearSlotRange_sub hfind
-  · by_cases hji : j = i
-    · subst hji; rcases cases_ha with ⟨_, rfl⟩ | rfl | ⟨_, _, rfl⟩ | ⟨sas0, hprev, rfl⟩ | rfl
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-        rcases List.mem_cons.mp hmem with hhead | htail
-        · cases hhead; exact absurd rfl (hnsz y m c1 hsf)
-        · exact hSz _ sas0 hprev ⟨z, htail⟩
-      · rw [Trie.find?_insert_self] at hfind; cases hfind
-    · refine hSz j sas ?_ ⟨z, hmem⟩
-      rcases cases_ha with ⟨_, rfl⟩ | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;>
-        rw [Trie.find?_insert_ne _ _ hji] at hfind <;>
-        first | exact hfind | exact clearSlotRange_sub hfind
+  · rcases (hsub j _ hfind).1 sas rfl (.var y) hmem with h | ⟨sas0, h0, hm0⟩
+    · exact absurd h.symm (hnsz y m c1 hsf)
+    · exact hSg j sas0 h0 hm0
+  · rcases (hsub j _ hfind).2 sas rfl (.var y) z hmem with h | ⟨sas0, h0, hm0⟩
+    · exact absurd h.symm (hnsz y m c1 hsf)
+    · exact hSz j sas0 h0 hm0
 
 public theorem Agree.setSlots (hA : Agree T G nv st s σ) {sl : Trie SlotEntry}
     (h : SlotsOk G nv σ sl) (hsz : SubZextOk T G nv { st with slots := sl } s σ) :
@@ -2131,15 +2129,16 @@ end Entry
 public theorem scope_nv (nv : Nat) : symArgScopeOk (nv + 1) (.var nv) = true :=
   Nat.ble_eq.mpr (Nat.le_refl _)
 
-private theorem bindAbiParams_aux {s : T.mach.MData} {σ : List (BitVec 64)} :
-    ∀ (ts : List Ty) (xs : Tup Val ts) (locs : Tup (AbiReg T.Reg T.VReg) ts) (G : VCtx) (nv : Nat)
-      (st st' : SymState T.toIsa), bindAbiParams T.toIsa locs nv st = some st' →
-      TRel (T.mach.AbiHolds s) locs xs →
-    Agree T G nv st s σ → Agree T (Tup.zip xs (Tup.levels ts nv) ++ G) (nv + ts.length) st' s σ
-  | [], _, _, G, nv, st, st', hb, _, hA => by dsimp only [bindAbiParams] at hb; cases hb; exact hA
-  | t :: ts, (x, xs), (loc, locs), G, nv, st, st', hb, .cons hr0 hr', hA => by
+private theorem bindAbiParams_aux {s : T.mach.MData} {σ : List (BitVec 64)}
+    {ts : List Ty} {xs : Tup Val ts} {locs : Tup (AbiReg T.Reg T.VReg) ts} {G : VCtx} {nv : Nat}
+    {st st' : SymState T.toIsa} (hb : bindAbiParams T.toIsa locs nv st = some st')
+    (hr : TRel (T.mach.AbiHolds s) locs xs) (hA : Agree T G nv st s σ) :
+    Agree T (Tup.zip xs (Tup.levels ts nv) ++ G) (nv + ts.length) st' s σ := by
+  induction hr generalizing G nv st with
+  | nil => dsimp only [bindAbiParams] at hb; cases hb; exact hA
+  | @cons t ts loc x locs xs hr0 hr' ih =>
     have fin := fun st1 hb1 (hA1 : Agree T _ _ st1 s σ) =>
-      (bindAbiParams_aux ts xs locs (⟨t, x, nv⟩ :: G) _ st1 st' hb1 hr' hA1).congrG
+      (ih hb1 hA1).congrG
         (G' := Tup.zip (x, xs) (Tup.levels (t :: ts) nv) ++ G) (fun p => List.perm_middle.mem_iff)
         (show nv + 1 + ts.length = nv + (ts.length + 1) by omega)
     have hnsz : ∀ y m c1, st.subZext.find? y = some (m, c1) → SymArg.var nv ≠ .var y :=
@@ -2182,7 +2181,7 @@ public theorem bindAbiParams_ok {G : VCtx} {nv : Nat} :
       {st st' : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)},
     bindAbiParams T.toIsa locs nv st = some st' → TRel (T.mach.AbiHolds s) locs xs →
     Agree T G nv st s σ → Agree T (Tup.zip xs (Tup.levels ts nv) ++ G) (nv + ts.length) st' s σ :=
-  fun hb hr hA => bindAbiParams_aux _ _ _ _ _ _ _ hb hr hA
+  fun hb hr hA => bindAbiParams_aux hb hr hA
 
 private theorem isStdBitWidth_spec {n : Nat} (h : isStdBitWidth n = true) :
     n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 := by

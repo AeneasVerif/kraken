@@ -21,7 +21,6 @@ over `cecFd19LinkedMod` and `FrontDoor.SharedSpine`) non-vacuity witnesses for
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.FullNv

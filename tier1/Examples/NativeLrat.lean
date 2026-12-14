@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace LratDemo
 
-open Lean Lean.Meta Lean.Elab Lean.Elab.Tactic Std.Sat
+open Lean Lean.Meta Lean.Elab Lean.Elab.Tactic Std.Internal.Sat
 open LeanQbe.T.Native LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.LratBytes
 
 public theorem lrat_unsat_of_bytes_eq {a b : List UInt8} (heq : a = b)

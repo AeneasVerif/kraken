@@ -38,7 +38,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Probe
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.FC
@@ -83,53 +83,43 @@ public theorem specs_nodup :
 public theorem specs_noExit :
     Spec.Probe.specs.all SpecEntry.noExit = true := rfl
 
+local fc_recipe! probe_hpres_1 (hFn) := "
+  rintro ⟨hp, arg, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hm6, hb, hl, hm, hQ⟩
+  refine $hFn (hp, arg, ()) m Q X ⟨h, ext,
+    ArrSet h probeArrs vs ⋆ swpSchedRegion h ⋆ probeEmpFrame hp h ⋆ R, hm6,
+    by fperm [ProbeMem, probeEmpFrame] hm, fun r ext' m' hm6' _ hm' =>
+      hQ (r, ()) h ext' vs m' hm6' rfl (FullHdr.CfgEq.refl h) hb hl rfl rfl
+        (ProbeCoreArrsEq.refl vs) (by fperm [ProbeMem, probeEmpFrame] hm')⟩
+"
+
+local fc_recipe! probe_hpres_0 (hFn) := "
+  rintro ⟨hp, arg, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hm6, hb, hl, hm, hQ⟩
+  refine $hFn (hp, arg, ()) m Q X ⟨h, ext,
+    ArrSet h probeArrs vs ⋆ swpSchedRegion h ⋆ probeEmpFrame hp h ⋆ R, hm6,
+    by fperm [ProbeMem, probeEmpFrame] hm, fun ext' m' hm6' _ hm' =>
+      hQ () h ext' vs m' hm6' rfl (FullHdr.CfgEq.refl h) hb hl rfl rfl
+        (ProbeCoreArrsEq.refl vs) (by fperm [ProbeMem, probeEmpFrame] hm')⟩
+"
+
 private theorem probeDt_implies_hPres {Γ : Env}
     (hDt : Γ.Has "kissat_probe_delta_ticks" probeDeltaTicksSpec) :
     Γ.Has "kissat_probe_delta_ticks" (probeHPresSpec [.bool] [i64] probeEmpFrame) := by
-  rintro ⟨hp, init, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hm6, hb, hl, hm, hQ⟩
-  refine hDt (hp, init, ()) m Q X
-    ⟨h, ext, ArrSet h probeArrs vs ⋆ swpSchedRegion h ⋆ probeEmpFrame hp h ⋆ R, hm6, ?_, ?_⟩
-  · unfold ProbeMem at hm; dsimp only [probeEmpFrame] at hm ⊢; framecalc using hm
-  · intro r ext' m' hm6' _ hm'
-    refine hQ (r, ()) h ext' vs m' hm6' rfl (FullHdr.CfgEq.refl h) hb hl rfl rfl
-      (ProbeCoreArrsEq.refl vs) ?_
-    unfold ProbeMem; dsimp only [probeEmpFrame] at hm' ⊢; framecalc using hm'
+  frecipe probe_hpres_1 hDt
 
 private theorem delaying_implies_hPres {Γ : Env}
     (hDel : Γ.Has "kissat_delaying" delayingSpec) :
     Γ.Has "kissat_delaying" (probeHPresSpec [i64] [.bool] probeEmpFrame) := by
-  rintro ⟨hp, id, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hm6, hb, hl, hm, hQ⟩
-  refine hDel (hp, id, ()) m Q X
-    ⟨h, ext, ArrSet h probeArrs vs ⋆ swpSchedRegion h ⋆ probeEmpFrame hp h ⋆ R, hm6, ?_, ?_⟩
-  · unfold ProbeMem at hm; dsimp only [probeEmpFrame] at hm ⊢; framecalc using hm
-  · intro r ext' m' hm6' _ hm'
-    refine hQ (r, ()) h ext' vs m' hm6' rfl (FullHdr.CfgEq.refl h) hb hl rfl rfl
-      (ProbeCoreArrsEq.refl vs) ?_
-    unfold ProbeMem; dsimp only [probeEmpFrame] at hm' ⊢; framecalc using hm'
+  frecipe probe_hpres_1 hDel
 
 private theorem reduceDelay_implies_hPres {Γ : Env}
     (hRed : Γ.Has "kissat_reduce_delay" reduceDelaySpec) :
     Γ.Has "kissat_reduce_delay" (probeHPresSpec [i64] [] probeEmpFrame) := by
-  rintro ⟨hp, id, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hm6, hb, hl, hm, hQ⟩
-  refine hRed (hp, id, ()) m Q X
-    ⟨h, ext, ArrSet h probeArrs vs ⋆ swpSchedRegion h ⋆ probeEmpFrame hp h ⋆ R, hm6, ?_, ?_⟩
-  · unfold ProbeMem at hm; dsimp only [probeEmpFrame] at hm ⊢; framecalc using hm
-  · intro ext' m' hm6' _ hm'
-    refine hQ () h ext' vs m' hm6' rfl (FullHdr.CfgEq.refl h) hb hl rfl rfl
-      (ProbeCoreArrsEq.refl vs) ?_
-    unfold ProbeMem; dsimp only [probeEmpFrame] at hm' ⊢; framecalc using hm'
+  frecipe probe_hpres_0 hRed
 
 private theorem bumpDelay_implies_hPres {Γ : Env}
     (hBmp : Γ.Has "kissat_bump_delay" bumpDelaySpec) :
     Γ.Has "kissat_bump_delay" (probeHPresSpec [i64] [] probeEmpFrame) := by
-  rintro ⟨hp, id, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hm6, hb, hl, hm, hQ⟩
-  refine hBmp (hp, id, ()) m Q X
-    ⟨h, ext, ArrSet h probeArrs vs ⋆ swpSchedRegion h ⋆ probeEmpFrame hp h ⋆ R, hm6, ?_, ?_⟩
-  · unfold ProbeMem at hm; dsimp only [probeEmpFrame] at hm ⊢; framecalc using hm
-  · intro ext' m' hm6' _ hm'
-    refine hQ () h ext' vs m' hm6' rfl (FullHdr.CfgEq.refl h) hb hl rfl rfl
-      (ProbeCoreArrsEq.refl vs) ?_
-    unfold ProbeMem; dsimp only [probeEmpFrame] at hm' ⊢; framecalc using hm'
+  frecipe probe_hpres_0 hBmp
 
 private theorem getWm_implies_probeWm {Γ : Env}
     (hWm : Γ.Has "kissat_get_watermark" getWatermarkSpec) :
@@ -171,9 +161,8 @@ private theorem scaleDelta_implies_with {Γ : Env}
     (hSc : Γ.Has "kissat_scale_delta_probe" scaleDeltaProbeSpec) :
     Γ.Has "kissat_scale_delta_probe" (scaleDeltaProbeSpecWith probeEmpFrame) := by
   rintro ⟨hp, delta, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, _, _, _, hm, hQ⟩
-  refine hSc (hp, delta, ()) m Q X ⟨h, array64 (hp - 2304#64) ext ⋆ ArrSet h probeArrs vs ⋆
-    swpSchedRegion h ⋆ probeEmpFrame hp h ⋆ R, ?_, hQ⟩
-  unfold ProbeMem at hm; framecalc using hm
+  exact hSc (hp, delta, ()) m Q X ⟨h, array64 (hp - 2304#64) ext ⋆ ArrSet h probeArrs vs ⋆
+    swpSchedRegion h ⋆ probeEmpFrame hp h ⋆ R, by fperm [ProbeMem] hm, hQ⟩
 
 private theorem extGet64_implies_hPres {Γ : Env}
     (hExt : Γ.Has "kissat_ext_get64" extGet64Spec) :
@@ -183,108 +172,59 @@ private theorem extGet64_implies_hPres {Γ : Env}
   unfold ProbeMem at hm
   rw [ArrSet.extract glueUsed_mem_probeArrs] at hm
   dsimp only [arrAtom] at hm
-  refine hExt (hp, idx, ()) m Q X ⟨h, vs.glue_used,
+  exact hExt (hp, idx, ()) m Q X ⟨h, vs.glue_used,
     array64 (hp - 2304#64) ext ⋆ ArrSet h (probeArrs.erase .glue_used) vs ⋆
       swpSchedRegion h ⋆ probeEmpFrame hp h ⋆ R,
-    hl .glue_used glueUsed_mem_probeArrs, (by framecalc using hm), ?_⟩
-  exact hQ (_, ()) h ext vs m hm6 rfl (FullHdr.CfgEq.refl h) hb hl rfl rfl
-    (ProbeCoreArrsEq.refl vs) hm0
+    hl .glue_used glueUsed_mem_probeArrs, by fperm hm,
+    hQ (_, ()) h ext vs m hm6 rfl (FullHdr.CfgEq.refl h) hb hl rfl rfl
+      (ProbeCoreArrsEq.refl vs) hm0⟩
+
+private theorem enterDense_adapter {as : List Ty} {fn : Sym} {Γ : Env}
+    (hEn : ∀ (xs : Tup Val (i64 :: as)) m Q X,
+      enterDenseModeSpec (xs.1, ()) m Q X → Γ fn (i64 :: as) [.bool] xs m Q X) :
+    Γ.Has fn (probeEnterDenseCallSpec as probeEmpFrame) := by
+  intro xs m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
+  let hp := xs.1
+  have ⟨F_cur, hspW⟩ := hsp
+  have hcarve := probeMem_carve_sub enterDenseArrs enterDenseArrs_subset_probeArrs
+    enterDenseArrs_nodup hp h ext vs (probeEmpFrame hp h ⋆ R) m (by rwa [sep_assoc] at hm)
+  refine hEn xs m Q X ⟨h, F0, ext, vs,
+    ArrSet h (probeArrs.filter (· ∉ enterDenseArrs)) vs ⋆ swpSchedRegion h ⋆
+      probeEmpFrame hp h ⋆ R,
+    hm6, hb.dense, hb.caps, arrLensOk_mono enterDenseArrs_subset_probeArrs hl,
+    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned, hspW.first_red_ok,
+    (fun hc => absurd hspW.dense_zero hc), by simpa only [sep_assoc] using hcarve, ?_⟩
+  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfrok' hfl' hcl0' hw' hnz h0' hwat'
+    hgu23 hlm' hm'
+  let vs'' := mergeArrVals enterDenseArrs vs' vs
+  have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
+    have hm1 := probeMem_merge_sub enterDenseArrs enterDenseArrs_subset_probeArrs
+      enterDenseArrs_nodup hp hfr'.cfg (Rest := probeEmpFrame hp h ⋆ R)
+      (by simpa only [sep_assoc] using hm')
+    rw [← probeEmpFrame_ok hp h h' hfr', sep_assoc]; exact hm1
+  exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
+    (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
+    (fun hok =>
+      probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hfrok' hcl0' (hnz hok) hgu23 hlm')
+    (fun hok =>
+      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hfrok' hcl0' (h0' hok)
+        hgu23 hlm')
+    hm_all
 
 private theorem enterDense_implies_call {Γ : Env}
     (hEn : Γ.Has "kissat_enter_dense_mode" enterDenseModeSpec) :
-    Γ.Has "kissat_enter_dense_mode" (probeEnterDenseCallSpec [] probeEmpFrame) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  have ⟨F_cur, hspW⟩ := hsp
-  have hcarve := probeMem_carve_sub enterDenseArrs enterDenseArrs_subset_probeArrs
-    enterDenseArrs_nodup hp h ext vs (probeEmpFrame hp h ⋆ R) m
-    (by simpa only [sep_assoc] using hm)
-  refine hEn (hp, ()) m Q X ⟨h, F0, ext, vs,
-    ArrSet h (probeArrs.filter (· ∉ enterDenseArrs)) vs ⋆ swpSchedRegion h ⋆
-      probeEmpFrame hp h ⋆ R,
-    hm6, hb.dense, hb.caps, arrLensOk_mono enterDenseArrs_subset_probeArrs hl,
-    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned, hspW.first_red_ok,
-    (fun hc => absurd hspW.dense_zero hc),
-    by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfrok' hfl' hcl0' hw' hnz h0' hwat'
-    hgu23 hlm' hm'
-  let vs'' := mergeArrVals enterDenseArrs vs' vs
-  have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
-    have hm1 := probeMem_merge_sub enterDenseArrs enterDenseArrs_subset_probeArrs
-      enterDenseArrs_nodup hp hfr'.cfg (Rest := probeEmpFrame hp h ⋆ R)
-      (by simpa only [sep_assoc] using hm')
-    rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
-  exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
-    (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
-    (fun hok =>
-      probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hfrok' hcl0' (hnz hok) hgu23 hlm')
-    (fun hok =>
-      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hfrok' hcl0' (h0' hok)
-        hgu23 hlm')
-    hm_all
+    Γ.Has "kissat_enter_dense_mode" (probeEnterDenseCallSpec [] probeEmpFrame) :=
+  enterDense_adapter fun ⟨_, ⟨⟩⟩ => hEn _
 
 private theorem enterDenseCong_implies_call {Γ : Env}
     (hEn : Γ.Has "kissat_enter_dense_mode_cong" enterDenseModeCongSpec) :
-    Γ.Has "kissat_enter_dense_mode_cong" (probeEnterDenseCallSpec [] probeEmpFrame) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  have ⟨F_cur, hspW⟩ := hsp
-  have hcarve := probeMem_carve_sub enterDenseArrs enterDenseArrs_subset_probeArrs
-    enterDenseArrs_nodup hp h ext vs (probeEmpFrame hp h ⋆ R) m
-    (by simpa only [sep_assoc] using hm)
-  refine hEn (hp, ()) m Q X ⟨h, F0, ext, vs,
-    ArrSet h (probeArrs.filter (· ∉ enterDenseArrs)) vs ⋆ swpSchedRegion h ⋆
-      probeEmpFrame hp h ⋆ R,
-    hm6, hb.dense, hb.caps, arrLensOk_mono enterDenseArrs_subset_probeArrs hl,
-    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned, hspW.first_red_ok,
-    (fun hc => absurd hspW.dense_zero hc),
-    by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfrok' hfl' hcl0' hw' hnz h0' hwat'
-    hgu23 hlm' hm'
-  let vs'' := mergeArrVals enterDenseArrs vs' vs
-  have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
-    have hm1 := probeMem_merge_sub enterDenseArrs enterDenseArrs_subset_probeArrs
-      enterDenseArrs_nodup hp hfr'.cfg (Rest := probeEmpFrame hp h ⋆ R)
-      (by simpa only [sep_assoc] using hm')
-    rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
-  exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
-    (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
-    (fun hok =>
-      probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hfrok' hcl0' (hnz hok) hgu23 hlm')
-    (fun hok =>
-      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hfrok' hcl0' (h0' hok)
-        hgu23 hlm')
-    hm_all
+    Γ.Has "kissat_enter_dense_mode_cong" (probeEnterDenseCallSpec [] probeEmpFrame) :=
+  enterDense_adapter fun ⟨_, ⟨⟩⟩ => hEn _
 
 private theorem enterDenseEx_implies_call {Γ : Env}
     (hEn : Γ.Has "kissat_enter_dense_mode_extended" enterDenseModeExtendedSpec) :
-    Γ.Has "kissat_enter_dense_mode_extended" (probeEnterDenseCallSpec [.bool] probeEmpFrame) := by
-  rintro ⟨hp, conn, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  have ⟨F_cur, hspW⟩ := hsp
-  have hcarve := probeMem_carve_sub enterDenseArrs enterDenseArrs_subset_probeArrs
-    enterDenseArrs_nodup hp h ext vs (probeEmpFrame hp h ⋆ R) m
-    (by simpa only [sep_assoc] using hm)
-  refine hEn (hp, conn, ()) m Q X ⟨h, F0, ext, vs,
-    ArrSet h (probeArrs.filter (· ∉ enterDenseArrs)) vs ⋆ swpSchedRegion h ⋆
-      probeEmpFrame hp h ⋆ R,
-    hm6, hb.dense, hb.caps, arrLensOk_mono enterDenseArrs_subset_probeArrs hl,
-    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned, hspW.first_red_ok,
-    (fun hc => absurd hspW.dense_zero hc),
-    by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfrok' hfl' hcl0' hw' hnz h0' hwat'
-    hgu23 hlm' hm'
-  let vs'' := mergeArrVals enterDenseArrs vs' vs
-  have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
-    have hm1 := probeMem_merge_sub enterDenseArrs enterDenseArrs_subset_probeArrs
-      enterDenseArrs_nodup hp hfr'.cfg (Rest := probeEmpFrame hp h ⋆ R)
-      (by simpa only [sep_assoc] using hm')
-    rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
-  exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
-    (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
-    (fun hok =>
-      probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hfrok' hcl0' (hnz hok) hgu23 hlm')
-    (fun hok =>
-      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hfrok' hcl0' (h0' hok)
-        hgu23 hlm')
-    hm_all
+    Γ.Has "kissat_enter_dense_mode_extended" (probeEnterDenseCallSpec [.bool] probeEmpFrame) :=
+  enterDense_adapter fun ⟨_, _, ⟨⟩⟩ => hEn _
 
 private theorem flushTrail_implies_with {Γ : Env}
     (hFl : Γ.Has "kissat_flush_trail" flushTrailSpec) :
@@ -293,26 +233,22 @@ private theorem flushTrail_implies_with {Γ : Env}
   obtain ⟨F_cur, hspW⟩ := hsp
   have hft_sub : flushTrailArrs ⊆ probeArrs := by decide
   have hcarve := probeMem_carve_sub flushTrailArrs hft_sub flushTrailArrs_nodup hp h ext vs
-    (probeEmpFrame hp h ⋆ R) m (by simpa only [sep_assoc] using hm)
+    (probeEmpFrame hp h ⋆ R) m (by rwa [sep_assoc] at hm)
   refine hFl (hp, ()) m Q X ⟨F0, F_cur, h, ext, vs,
     ArrSet h (probeArrs.filter (· ∉ flushTrailArrs)) vs ⋆ swpSchedRegion h ⋆
       probeEmpFrame hp h ⋆ R,
     hm6, PropSearchHdrBounds.ofDenseCaps hb.dense hb.caps, arrLensOk_mono hft_sub hl,
     hspW.witness, hspW.watch_ok, hspW.arena_nodup, hspW.dense_zero,
-    (by unfold FlushTrailM6Mem; simpa only [sep_assoc] using hcarve), ?_⟩
+    by unfold FlushTrailM6Mem; simpa only [sep_assoc] using hcarve, ?_⟩
   intro r h' ext' vs' m' hm6' _ hfp' hb_ps' hl_ft' _ hgu23 _ hcr_ne20 _ hwat' hnd' hperm'
     hr _ hfl_le _ _ _ hr20 hr0 hr1 hm'
   let vs'' := mergeArrVals flushTrailArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
-    have hm'_w : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-        ArrSet h' flushTrailArrs vs' ⋆
-        (ArrSet h (probeArrs.filter (· ∉ flushTrailArrs)) vs ⋆ swpSchedRegion h ⋆
-          (probeEmpFrame hp h ⋆ R))) m' := by
-      unfold FlushTrailM6Mem at hm'; framecalc using hm'
     have hm1 := probeMem_merge_sub flushTrailArrs hft_sub flushTrailArrs_nodup hp hfp'.cfg
-      (Rest := probeEmpFrame hp h ⋆ R) hm'_w
-    have hmc : probeEmpFrame hp h = probeEmpFrame hp h' := by rfl
-    rw [← hmc]; simpa only [sep_assoc] using hm1
+      (Rest := probeEmpFrame hp h ⋆ R)
+      (by unfold FlushTrailM6Mem at hm'; simpa only [sep_assoc] using hm')
+    have hmc : probeEmpFrame hp h = probeEmpFrame hp h' := rfl
+    rw [← hmc, sep_assoc]; exact hm1
   have hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfp'.cfg
   have htmp : h'.tmp_len = h.tmp_len := by rw [hfp'.exact_eq]; rfl
   have hmc : h'.min_clr_len = h.min_clr_len := by rw [hfp'.exact_eq]; rfl
@@ -378,8 +314,7 @@ private theorem resumeSparse_implies_with {Γ : Env}
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hdn, hm, hQ⟩
   have ⟨F_cur, hdW⟩ := hdn
   have hcarve := probeMem_carve_sub resumeSparseArrs resumeSparseArrs_subset_probeArrs
-    resumeSparseArrs_nodup hp h ext vs (probeEmpFrame hp h ⋆ R) m
-    (by simpa only [sep_assoc] using hm)
+    resumeSparseArrs_nodup hp h ext vs (probeEmpFrame hp h ⋆ R) m (by rwa [sep_assoc] at hm)
   refine hRes (hp, ()) m Q X ⟨h, F0, ext, vs,
     ArrSet h (probeArrs.filter (· ∉ resumeSparseArrs)) vs ⋆ swpSchedRegion h ⋆
       probeEmpFrame hp h ⋆ R,
@@ -394,7 +329,7 @@ private theorem resumeSparse_implies_with {Γ : Env}
     have hm1 := probeMem_merge_sub resumeSparseArrs resumeSparseArrs_subset_probeArrs
       resumeSparseArrs_nodup hp hfr'.cfg (Rest := probeEmpFrame hp h ⋆ R)
       (by simpa only [sep_assoc] using hm')
-    rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
+    rw [← probeEmpFrame_ok hp h h' hfr', sep_assoc]; exact hm1
   exact hQ r h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl)
     (fun hne =>
@@ -407,8 +342,7 @@ private theorem transRed_implies_with {Γ : Env}
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
   have ⟨F_cur, hspW⟩ := hsp
   have hcarve := probeMem_carve_sub transReductionArrs transReductionArrs_subset_probeArrs
-    transReductionArrs_nodup hp h ext vs (probeEmpFrame hp h ⋆ R) m
-    (by simpa only [sep_assoc] using hm)
+    (by decide) hp h ext vs (probeEmpFrame hp h ⋆ R) m (by rwa [sep_assoc] at hm)
   refine hTr (hp, tl, ()) m Q X ⟨h, F0, F_cur, ext, vs,
     ArrSet h (probeArrs.filter (· ∉ transReductionArrs)) vs ⋆ swpSchedRegion h ⋆
       probeEmpFrame hp h ⋆ R,
@@ -419,9 +353,9 @@ private theorem transRed_implies_with {Γ : Env}
   let vs'' := mergeArrVals transReductionArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
     have hm1 := probeMem_merge_sub transReductionArrs transReductionArrs_subset_probeArrs
-      transReductionArrs_nodup hp hfr'.hdr.cfg (Rest := probeEmpFrame hp h ⋆ R)
+      (by decide) hp hfr'.hdr.cfg (Rest := probeEmpFrame hp h ⋆ R)
       (by simpa only [sep_assoc] using hm')
-    rw [← probeEmpFrame_ok hp h h' hfr'.hdr]; simpa only [sep_assoc] using hm1
+    rw [← probeEmpFrame_ok hp h h' hfr'.hdr, sep_assoc]; exact hm1
   exact hQ r h' ext' vs'' m' hm6' hfr'.hdr.cfg
     (probeHdrBounds_of_denseFrame hfr'.hdr hd' hb)
     (arrLensOk_merge_sub hfr'.hdr.cfg hl' hl)
@@ -437,23 +371,32 @@ private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec
   have hF64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
   have hLim : Γ.Sat Spec.Limits.specs := by sat_proj hDeps
   { probeDt := probeDt_implies_hPres <| SpecTable.has_at hOwn 0 rfl (by xfree)
-  , delaying := delaying_implies_hPres (Spec.Tiers.has_kissat_delaying hTiers)
-  , reduceDelay := reduceDelay_implies_hPres (Spec.Tiers.has_kissat_reduce_delay hTiers)
-  , bumpDelay := bumpDelay_implies_hPres (Spec.Tiers.has_kissat_bump_delay hTiers)
+  , delaying := delaying_implies_hPres <| SpecTable.has_at hTiers 10 rfl (by xfree)
+  , reduceDelay := reduceDelay_implies_hPres <| SpecTable.has_at hTiers 12 rfl (by xfree)
+  , bumpDelay := bumpDelay_implies_hPres <| SpecTable.has_at hTiers 11 rfl (by xfree)
   , extGet64 := extGet64_implies_hPres <| SpecTable.has_at hLim 11 rfl (by xfree)
-  , getWm := getWm_implies_probeWm (Spec.Tiers.has_kissat_get_watermark hTiers)
-  , setWm := setWm_implies_probeWm (Spec.Tiers.has_kissat_set_watermark hTiers)
-  , flushTrail := flushTrail_implies_with (Spec.PropSearch.has_kissat_flush_trail hPS)
-  , enterDense := enterDense_implies_call (Spec.Dense.has_kissat_enter_dense_mode hDense)
-  , enterDenseCong := enterDenseCong_implies_call
-      (Spec.Dense.has_kissat_enter_dense_mode_cong hDense)
-  , enterDenseEx := enterDenseEx_implies_call
-      (Spec.Dense.has_kissat_enter_dense_mode_extended hDense)
-  , resumeSparse := resumeSparse_implies_with (Spec.Dense.has_kissat_resume_sparse_nosort hDense)
-  , transRed := transRed_implies_with (Spec.Transitive.has_kissat_transitive_reduction hTrans)
-  , nlogpown := Spec.Float64.has_kissat_nlogpown hF64
-  , f64Mul := Spec.Float64.has_f64u_mul hF64
-  , f64ToU64 := Spec.Float64.has_f64u_to_u64 hF64
+  , getWm := getWm_implies_probeWm <| SpecTable.has_at hTiers 13 rfl (by
+      rintro ⟨_, k, ⟨⟩⟩ _ _ _ _ hwm
+      by_cases hk : k.toNat < 8 <;>
+        simpa [Spec.Tiers.getWatermarkSpec, Spec.Tiers.wmGetSpec, hk] using hwm)
+  , setWm := setWm_implies_probeWm <| SpecTable.has_at hTiers 14 rfl (by
+      rintro ⟨_, k, _, ⟨⟩⟩ _ _ _ _ hwm
+      by_cases hk : k.toNat < 8 <;>
+        simpa [Spec.Tiers.setWatermarkSpec, Spec.Tiers.wmSetSpec, hk] using hwm)
+  , flushTrail := flushTrail_implies_with <| SpecTable.has_at hPS 6 rfl (by xfree)
+  , enterDense := enterDense_implies_call <|
+      SpecTable.has_at hDense 4 rfl (by xfree)
+  , enterDenseCong := enterDenseCong_implies_call <|
+      SpecTable.has_at hDense 3 rfl (by xfree)
+  , enterDenseEx := enterDenseEx_implies_call <|
+      SpecTable.has_at hDense 2 rfl (fun _ _ _ _ _ h => h)
+  , resumeSparse := resumeSparse_implies_with <|
+      SpecTable.has_at hDense 5 rfl (fun _ _ _ _ _ h => h)
+  , transRed := transRed_implies_with <|
+      SpecTable.has_at hTrans 3 rfl (by xfree)
+  , nlogpown := SpecTable.has_at hF64 13 rfl (by xfree)
+  , f64Mul := SpecTable.has_at hF64 5 rfl (by xfree)
+  , f64ToU64 := SpecTable.has_at hF64 9 rfl (by xfree)
   , scaleDeltaProbe := scaleDelta_implies_with <| SpecTable.has_at hLim 3 rfl (by xfree)
   , classify := SpecTable.has_at hDeps.right 0 rfl (classifySpecWith_xfree probeEmpFrame)
   , congruence := SpecTable.has_at hDeps.right 1 rfl
@@ -476,7 +419,10 @@ public theorem cert : SegCert deps Src.Probe.fns Spec.Probe.specs := by
   simp only [Src.Probe.fns, Spec.Probe.specs]
   refine ⟨?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_probe_delta_ticks_wp Γ (Spec.Tiers.has_kissat_get_watermark hTiers)⟩
+      kissat_probe_delta_ticks_wp Γ (SpecTable.has_at hTiers 13 rfl (by
+        rintro ⟨_, k, ⟨⟩⟩ _ _ _ _ hwm
+        by_cases hk : k.toNat < 8 <;>
+          simpa [Spec.Tiers.getWatermarkSpec, Spec.Tiers.wmGetSpec, hk] using hwm))⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_probe_wp Γ pdeps⟩
 
 @[expose] public def subsysCert : SubsystemCert :=

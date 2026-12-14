@@ -1,0 +1,105 @@
+{
+  "title": "TT27a Fast ADC Automated Doc <-> RTL <-> Layout Consistency & Mutation Gate",
+  "verification_mode": "staged_signoff_manifest",
+  "checks": {
+    "spi_id_and_alive_4way": {
+      "pass": true,
+      "rtl": {
+        "chip_id": "0x27AD",
+        "alive": "0xA55A"
+      },
+      "cli": {
+        "chip_id": "0x27AD",
+        "alive": "0xA55A"
+      }
+    },
+    "csr_map_0x00_to_0x11": {
+      "pass": true,
+      "rtl_count": 18,
+      "cli_count": 18
+    },
+    "sram_256x16_exact_and_no_stale_512x16": {
+      "pass": true,
+      "rtl_sram": "RM_IHPSG13_1P_256x16_c2_bm_bist",
+      "cfg_has_256x16": true,
+      "stale_hits": {
+        "rtl": false,
+        "readme": false,
+        "report": false
+      }
+    },
+    "tt27a_4x2_geometry_pins_pdn_and_0_tm1": {
+      "pass": true,
+      "lef": {
+        "size_w": 854.4,
+        "size_h": 313.74,
+        "n_signal_pins": 43,
+        "n_vdpwr_stripes": 5,
+        "n_vgnd_stripes": 5,
+        "has_metal4_obs": true
+      },
+      "top_summary_stripes": 10,
+      "connectivity_opens_shorts": [
+        0,
+        0
+      ]
+    },
+    "ua_0_to_5_analog_pinout_3way": {
+      "pass": true,
+      "builder_ua_names": [
+        "vin_p",
+        "vin_n",
+        "vref",
+        "rc_in",
+        "atest",
+        "rc_out"
+      ],
+      "readme_ua_match": true,
+      "report_ua_match": true
+    },
+    "signoff_jsons_zero_nan_inf": {
+      "pass": true,
+      "checked_jsons": [
+        "m1_sar_slice_signoff.json",
+        "m1a_block_char.json",
+        "m2_rcpex_highfin_signoff.json",
+        "m2_slice_rcpex_signoff.json",
+        "m3_4x_rcpex_bank_signoff.json",
+        "m3_analog_support_rcpex_signoff.json",
+        "m3_ets_rcpex_32code.json",
+        "m3_ti_bank_edge_signoff.json",
+        "m4_ams_smoke_signoff.json",
+        "m4_rtl_pnr_gls_signoff.json",
+        "m5_bringup_cosim_signoff.json",
+        "reproducibility_audit.json"
+      ]
+    },
+    "mutation_self_test_7_of_7": {
+      "pass": true,
+      "mutations": {
+        "wrong_chip_id_readme": {
+          "caught": true
+        },
+        "stale_512x16_report": {
+          "caught": true
+        },
+        "swapped_ua0_ua2_readme": {
+          "caught": true
+        },
+        "wrong_die_width_lef": {
+          "caught": true
+        },
+        "missing_csr_0x11_cli": {
+          "caught": true
+        },
+        "dropped_tm1_report": {
+          "caught": true
+        },
+        "dropped_m4_obs_lef": {
+          "caught": true
+        }
+      }
+    }
+  },
+  "all_checks_pass": true
+}

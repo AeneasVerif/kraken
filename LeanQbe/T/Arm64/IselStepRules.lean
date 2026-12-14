@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.IselStepAttr
 public import LeanQbe.T.Arm64.Base
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # AArch64 `@[scoped isel_step]` Rules, `Operation.interp` Projections, & `isel_arm_frame`
@@ -207,15 +208,27 @@ theorem fallsTo_add_x16_sp_ext (s : MachineData) :
   rw [BitVec.ofInt_natCast, BitVec.ofNat_toNat]
   exact hcont _ rfl
 
+local fc_recipe! stepEqImm64 (opThm) := "
+  intro _ _ _ _ _
+  dsimp only [ins, Directive.interp, Instr.interp, $opThm, ExtOrImmReg.interp,
+    ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, Kraken.Effects.All, Int.shiftLeft, wr]
+  rw [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64]"
+
+local fc_recipe! stepEqShReg (opThm) := "
+  intro _ _ _ _ _
+  cases w <;> (
+    dsimp only [ins, Directive.interp, Instr.interp, $opThm, ShiftRegExpr.interp,
+      MachineData.setRegOrZr, sh, RegWidth.bits, Kraken.Effects.All, wr]
+    rw [setRegOrZr_zr, getRegOrZr_zr, getRegOrZr_zr, Int64.toInt_zero, Int.toNat_zero,
+      BitVec.shiftLeft_zero]
+    try rw [BitVec.setWidth_eq])"
+
 theorem stepEq_add_imm64 (rd rn : XReg) (imm : Int64) (s : MachineData) :
     armDirStepEq
       (ins (w := .W64) (.ADD_e (.low (.reg rd) .W64) (.low (.reg rn) .W64)
         (.imm { imm := .int64 imm, shift := .S0 })))
       s (wr s rd ((s.regs.getXReg rn).toBitVec + BitVec.ofInt 64 imm.toInt)) := by
-  intro _ _ _ _ _
-  dsimp only [ins, Directive.interp, Instr.interp, op_interp_add_e, ExtOrImmReg.interp,
-    ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, Kraken.Effects.All, Int.shiftLeft, wr]
-  rw [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64]
+  frecipe stepEqImm64 op_interp_add_e
 
 @[scoped isel_step]
 theorem fallsTo_add_imm64 (rd rn : XReg) (imm : Int64) (s : MachineData) :
@@ -230,10 +243,7 @@ theorem stepEq_sub_imm64 (rd rn : XReg) (imm : Int64) (s : MachineData) :
       (ins (w := .W64) (.SUB_e (.low (.reg rd) .W64) (.low (.reg rn) .W64)
         (.imm { imm := .int64 imm, shift := .S0 })))
       s (wr s rd ((s.regs.getXReg rn).toBitVec - BitVec.ofInt 64 imm.toInt)) := by
-  intro _ _ _ _ _
-  dsimp only [ins, Directive.interp, Instr.interp, op_interp_sub_e, ExtOrImmReg.interp,
-    ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, Kraken.Effects.All, Int.shiftLeft, wr]
-  rw [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64]
+  frecipe stepEqImm64 op_interp_sub_e
 
 @[scoped isel_step]
 theorem fallsTo_sub_imm64 (rd rn : XReg) (imm : Int64) (s : MachineData) :
@@ -247,13 +257,7 @@ theorem stepEq_add_reg (w : RegWidth) (d ra rb : XReg) (s : MachineData) :
     armDirStepEq (ins (.ADD_s (zr d w) (zr ra w) (sh rb))) s
       (wr s d ((((s.regs.getXReg ra).toBitVec.setWidth w.bits) +
         ((s.regs.getXReg rb).toBitVec.setWidth w.bits)).setWidth 64)) := by
-  intro _ _ _ _ _
-  cases w <;> (
-    dsimp only [ins, Directive.interp, Instr.interp, op_interp_add_s, ShiftRegExpr.interp,
-      MachineData.setRegOrZr, sh, RegWidth.bits, Kraken.Effects.All, wr]
-    rw [setRegOrZr_zr, getRegOrZr_zr, getRegOrZr_zr, Int64.toInt_zero, Int.toNat_zero,
-      BitVec.shiftLeft_zero]
-    try rw [BitVec.setWidth_eq])
+  frecipe stepEqShReg op_interp_add_s
 
 @[scoped isel_step]
 theorem fallsTo_add_reg (w : RegWidth) (d ra rb : XReg) (s : MachineData) :
@@ -266,13 +270,7 @@ theorem stepEq_sub_reg (w : RegWidth) (d ra rb : XReg) (s : MachineData) :
     armDirStepEq (ins (.SUB_s (zr d w) (zr ra w) (sh rb))) s
       (wr s d ((((s.regs.getXReg ra).toBitVec.setWidth w.bits) -
         ((s.regs.getXReg rb).toBitVec.setWidth w.bits)).setWidth 64)) := by
-  intro _ _ _ _ _
-  cases w <;> (
-    dsimp only [ins, Directive.interp, Instr.interp, op_interp_sub_s, ShiftRegExpr.interp,
-      MachineData.setRegOrZr, sh, RegWidth.bits, Kraken.Effects.All, wr]
-    rw [setRegOrZr_zr, getRegOrZr_zr, getRegOrZr_zr, Int64.toInt_zero, Int.toNat_zero,
-      BitVec.shiftLeft_zero]
-    try rw [BitVec.setWidth_eq])
+  frecipe stepEqShReg op_interp_sub_s
 
 @[scoped isel_step]
 theorem fallsTo_sub_reg (w : RegWidth) (d ra rb : XReg) (s : MachineData) :
@@ -285,13 +283,7 @@ theorem stepEq_orr (w : RegWidth) (d ra rb : XReg) (s : MachineData) :
     armDirStepEq (ins (.ORR_s (zr d w) (zr ra w) (sh rb))) s
       (wr s d ((((s.regs.getXReg ra).toBitVec.setWidth w.bits) |||
         ((s.regs.getXReg rb).toBitVec.setWidth w.bits)).setWidth 64)) := by
-  intro _ _ _ _ _
-  cases w <;> (
-    dsimp only [ins, Directive.interp, Instr.interp, op_interp_orr_s, ShiftRegExpr.interp,
-      MachineData.setRegOrZr, sh, RegWidth.bits, Kraken.Effects.All, wr]
-    rw [setRegOrZr_zr, getRegOrZr_zr, getRegOrZr_zr, Int64.toInt_zero, Int.toNat_zero,
-      BitVec.shiftLeft_zero]
-    try rw [BitVec.setWidth_eq])
+  frecipe stepEqShReg op_interp_orr_s
 
 @[scoped isel_step]
 theorem fallsTo_orr (w : RegWidth) (d ra rb : XReg) (s : MachineData) :
@@ -524,30 +516,30 @@ theorem arm_step_movToSp_last [Host] {src : XReg}
   armWp_mono (armMovToSp_wp src s) (fun _ h => h ▸ hk)
 
 /-- Discharge `armMach.Frame armCondReads s s' (.SP :: armScratch) [] FlagMask.none`. -/
-macro "isel_arm_frame_sp" : tactic =>
-  `(tactic| (
-    refine LeanQbe.T.Arm64.armFrame_status_eq (fun r hr => ?_) rfl
-    simp only [List.mem_cons, LeanQbe.T.Arm64.armScratch, List.not_mem_nil, or_false, not_or]
-      at hr
-    cases r with
-    | SP => exact absurd rfl hr.1
-    | reg xr =>
-      have hx : XReg.X16 ≠ xr := fun e => hr.2.1 (congrArg XRegOrSp.reg e.symm)
-      simp only [LeanQbe.T.Arm64.get_reg, LeanQbe.T.Arm64.wr, LeanQbe.T.Arm64.getXReg_with_SP]
-      exact congrArg UInt64.toBitVec (Reg64s.getXReg_setXReg_of_ne _ .X16 xr _ hx)))
+fc_recipe! iselArmFrameSpR := "
+  refine LeanQbe.T.Arm64.armFrame_status_eq (fun r hr => ?_) rfl
+  simp only [List.mem_cons, LeanQbe.T.Arm64.armScratch, List.not_mem_nil, or_false, not_or] at hr
+  cases r with
+  | SP => exact absurd rfl hr.1
+  | reg xr =>
+    have hx : XReg.X16 ≠ xr := fun e => hr.2.1 (congrArg XRegOrSp.reg e.symm)
+    simp only [LeanQbe.T.Arm64.get_reg, LeanQbe.T.Arm64.wr, LeanQbe.T.Arm64.getXReg_with_SP]
+    exact congrArg UInt64.toBitVec (Reg64s.getXReg_setXReg_of_ne _ .X16 xr _ hx)"
+
+macro "isel_arm_frame_sp" : tactic => `(tactic| frecipe LeanQbe.T.Arm64.IselStep.iselArmFrameSpR)
 
 /-- Generalized AArch64 `Frame` discharger handling GPR/SP clobber lists and `maskAll` / `maskNZCV`
 / status-preserving flag masks via `grind` (counterpart of `isel_x64_frame`). -/
-macro "isel_arm_frame" : tactic =>
-  `(tactic| (
-    first
-      | refine LeanQbe.T.Arm64.armFrame_maskAll _ _ (fun r hr => ?_)
-      | refine LeanQbe.T.Arm64.armFrame_nzcv (fun r hr => ?_)
-      | refine LeanQbe.T.Arm64.armFrame_status_eq (fun r hr => ?_) (by first | rfl | assumption)
-    simp only [LeanQbe.T.Arm64.armScratch, LeanQbe.T.tupDstGprs, LeanQbe.T.tupFlatMap,
-      LeanQbe.T.PDst.gprs, List.mem_cons, List.mem_append, List.not_mem_nil, or_false, not_or]
-      at hr
-    first | done | rfl | grind))
+fc_recipe! iselArmFrameR := "
+  first
+    | refine LeanQbe.T.Arm64.armFrame_maskAll _ _ (fun r hr => ?_)
+    | refine LeanQbe.T.Arm64.armFrame_nzcv (fun r hr => ?_)
+    | refine LeanQbe.T.Arm64.armFrame_status_eq (fun r hr => ?_) (by first | rfl | assumption)
+  simp only [LeanQbe.T.Arm64.armScratch, LeanQbe.T.tupDstGprs, LeanQbe.T.tupFlatMap,
+    LeanQbe.T.PDst.gprs, List.mem_cons, List.mem_append, List.not_mem_nil, or_false, not_or] at hr
+  first | done | rfl | grind"
+
+macro "isel_arm_frame" : tactic => `(tactic| frecipe LeanQbe.T.Arm64.IselStep.iselArmFrameR)
 
 end IselStep
 

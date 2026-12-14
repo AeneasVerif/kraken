@@ -4,11 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Std.Sat.CNF
+public import Std.Internal.Sat.CNF
 public import LeanQbe.T.Examples.Cec.Spec.Core
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
@@ -32,7 +32,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

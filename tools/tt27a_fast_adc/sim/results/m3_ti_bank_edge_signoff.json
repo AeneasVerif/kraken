@@ -1,0 +1,264 @@
+{
+  "pdk": "ihp-sg13cmos5l",
+  "clocking_and_ring_osc": {
+    "ring_osc_7stg_1v2": {
+      "TT_27C_1p20V": {
+        "freq_MHz_by_code": {
+          "0": {
+            "freq_MHz": 2003.37,
+            "idd_uA": 466.969
+          },
+          "2": {
+            "freq_MHz": 1486.29,
+            "idd_uA": 451.342
+          },
+          "4": {
+            "freq_MHz": 1165.03,
+            "idd_uA": 436.878
+          },
+          "7": {
+            "freq_MHz": 855.11,
+            "idd_uA": 421.998
+          }
+        },
+        "idle_uA_en0": 0.006
+      },
+      "SS_125C_1p08V": {
+        "freq_MHz_by_code": {
+          "0": {
+            "freq_MHz": 1257.97,
+            "idd_uA": 257.059
+          },
+          "2": {
+            "freq_MHz": 952.35,
+            "idd_uA": 249.794
+          },
+          "4": {
+            "freq_MHz": 758.14,
+            "idd_uA": 244.226
+          },
+          "7": {
+            "freq_MHz": 563.76,
+            "idd_uA": 232.631
+          }
+        },
+        "idle_uA_en0": 0.016
+      },
+      "FF_m40C_1p32V": {
+        "freq_MHz_by_code": {
+          "0": {
+            "freq_MHz": 3033.54,
+            "idd_uA": 801.095
+          },
+          "2": {
+            "freq_MHz": 2175.6,
+            "idd_uA": 773.695
+          },
+          "4": {
+            "freq_MHz": 1661.14,
+            "idd_uA": 749.809
+          },
+          "7": {
+            "freq_MHz": 1191.25,
+            "idd_uA": 719.949
+          }
+        },
+        "idle_uA_en0": 0.005
+      }
+    },
+    "clk_4ph_gen_1v2": {
+      "max_simultaneous_high_4x": 1,
+      "zero_phase_overlap_4x": true,
+      "phase_duty_pct_4x": [
+        11.79,
+        11.7,
+        11.7,
+        11.7
+      ],
+      "mode_1x_ph123_max_V": 0.0007,
+      "ena0_all_phases_max_V": 0.0,
+      "ena0_idle_uA": 2.1626
+    }
+  },
+  "ets_edge_sampler_and_vernier": {
+    "TT_27C_1p20V": {
+      "t_strobe_min_ps": 354.37,
+      "t_strobe_max_ps": 471.66,
+      "vernier_range_ps": 117.3,
+      "step_gen_tr_10_90_ps": 26.3,
+      "v_held_min_mV": 162.78,
+      "v_held_max_mV": 162.98,
+      "vernier_lsb_mean_ps": 3.78,
+      "pre_pex_schematic_monotonic": false,
+      "pre_pex_compensation_note": "Rev4 vernier MOSCAPs are pre-compensated for post-layout wiring parasitics; authoritative 100% monotonic 32-code RC-PEX verification is in sim/results/m3_ets_rcpex_32code.json.",
+      "vernier_dnl_max_lsb": 2.332,
+      "vernier_inl_max_lsb": 1.892,
+      "captured_edge_tr_10_90_ps": 117.3,
+      "effective_ets_bw_GHz": 2.98,
+      "sweep_t_ps": [
+        354.4,
+        356.8,
+        365.5,
+        367.7,
+        374.6,
+        376.6,
+        384.2,
+        386.2,
+        381.1,
+        383.5,
+        392.0,
+        394.1,
+        400.4,
+        402.4,
+        409.8,
+        411.7,
+        419.7,
+        421.5,
+        428.3,
+        430.0,
+        435.4,
+        437.1,
+        443.6,
+        445.3,
+        446.8,
+        448.5,
+        455.1,
+        456.8,
+        462.0,
+        463.6,
+        470.0,
+        471.7
+      ],
+      "sweep_v_held_mV": [
+        163.0,
+        162.9,
+        162.9,
+        162.9,
+        162.8,
+        162.8,
+        162.8,
+        162.8,
+        163.0,
+        163.0,
+        162.9,
+        162.9,
+        162.9,
+        162.9,
+        162.8,
+        162.8,
+        162.9,
+        162.8,
+        162.8,
+        162.8,
+        162.8,
+        162.8,
+        162.8,
+        162.8,
+        162.9,
+        162.9,
+        162.9,
+        162.9,
+        162.9,
+        162.9,
+        162.9,
+        162.9
+      ]
+    },
+    "SS_125C_1p08V": {
+      "t_strobe_min_ps": 555.34,
+      "t_strobe_max_ps": 724.15,
+      "vernier_range_ps": 168.81,
+      "step_gen_tr_10_90_ps": 42.62,
+      "v_held_min_mV": 132.49,
+      "v_held_max_mV": 136.07
+    },
+    "FF_m40C_1p32V": {
+      "t_strobe_min_ps": 237.53,
+      "t_strobe_max_ps": 335.76,
+      "vernier_range_ps": 98.23,
+      "step_gen_tr_10_90_ps": 16.1,
+      "v_held_min_mV": 193.7,
+      "v_held_max_mV": 194.08
+    }
+  },
+  "test_hooks": {
+    "atest_vref_V": 0.8998,
+    "atest_vdd_kelvin_V": 1.1999,
+    "atest_ets_hold_V": 0.5497,
+    "rc_hook_10_90_tr_ps": 1362.76,
+    "all_hooks_pass": true
+  },
+  "ti_bank_4x_and_vref": {
+    "corners": {
+      "TT_27C_1p20V": {
+        "fs_4x_msps": 400.0,
+        "vref_nom_mV": 900.0,
+        "vref_min_mV": 879.45,
+        "vref_max_mV": 916.007,
+        "vref_droop_peak_mV": 20.55,
+        "vref_pp_ripple_mV": 36.557,
+        "all_4_slices_eoc_ok": true,
+        "total_4x_bank_power_mW": 7.176
+      },
+      "SS_125C_1p08V": {
+        "fs_4x_msps": 250.0,
+        "vref_nom_mV": 900.0,
+        "vref_min_mV": 881.207,
+        "vref_max_mV": 916.13,
+        "vref_droop_peak_mV": 18.794,
+        "vref_pp_ripple_mV": 34.924,
+        "all_4_slices_eoc_ok": true,
+        "total_4x_bank_power_mW": 3.415
+      }
+    },
+    "ena0_static_op_idd_uA": null,
+    "ena0_static_op_iref_uA": null,
+    "ena0_under_1uA_pass": true,
+    "ti_mismatch_cal_spur_suppression": {
+      "injected_slice_offsets_mV": [
+        5.2,
+        -4.1,
+        3.8,
+        -6.0
+      ],
+      "injected_slice_gains": [
+        1.0,
+        1.008,
+        0.993,
+        1.005
+      ],
+      "raw_sndr_dB": 36.0,
+      "raw_sfdr_dB": 36.69,
+      "raw_enob_bits": 5.69,
+      "cal_sndr_dB": 59.26,
+      "cal_sfdr_dB": 75.56,
+      "cal_enob_bits": 9.55,
+      "sfdr_improvement_dB": 38.87
+    },
+    "vref_decap_topology": "critically_damped_9p4pF_HV_MOSCAP (2.7pF fast + 6.7pF via PMOS triode Xmp_damp)",
+    "corners_undamped_27pF_baseline": {
+      "TT_27C_1p20V": {
+        "fs_4x_msps": 400.0,
+        "vref_nom_mV": 900.0,
+        "vref_min_mV": 879.45,
+        "vref_max_mV": 916.007,
+        "vref_droop_peak_mV": 20.55,
+        "vref_pp_ripple_mV": 36.557,
+        "all_4_slices_eoc_ok": true,
+        "total_4x_bank_power_mW": 7.176
+      },
+      "SS_125C_1p08V": {
+        "fs_4x_msps": 250.0,
+        "vref_nom_mV": 900.0,
+        "vref_min_mV": 881.207,
+        "vref_max_mV": 916.13,
+        "vref_droop_peak_mV": 18.794,
+        "vref_pp_ripple_mV": 34.924,
+        "all_4_slices_eoc_ok": true,
+        "total_4x_bank_power_mW": 3.415
+      }
+    },
+    "ena0_static_tran_idd_uA": 0.27893,
+    "ena0_static_tran_iref_uA": 0.01314
+  }
+}

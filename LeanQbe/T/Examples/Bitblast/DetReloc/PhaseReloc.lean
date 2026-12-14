@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
-open Std Std.ExtHashMap Std.Sat Std.Tactic.BVDecide
+open Std Std.ExtHashMap Std.Internal.Sat Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.ProofUtil
@@ -667,13 +667,13 @@ public theorem bv_init_workspace_sub_bytes {progPtr workBase dataBase : BitVec 6
             bytes dataBase (bvInitOutDataBytes progBytes avail workInit)) m') := by
   have hRead := env_ofModule_bbCore_has_row
     (e := ⟨"bv_read_u32", [i64, i64], [i32], bvReadU32Spec, true⟩)
-    (by simp [bbCoreSpecTable, Spec.Validate.specs]) bvReadU32Spec_xfree
+    (by simp [bbCoreSpecTable, Spec.Validate.specs]) (fun _ _ _ _ _ h => h)
   have hCount := env_ofModule_bbCore_has_row
     (e := ⟨"bv_count_atoms", [i64, i32], [i64], bvCountAtomsSpec, true⟩)
-    (by simp [bbCoreSpecTable, Spec.Validate.specs]) bvCountAtomsSpec_xfree
+    (by simp [bbCoreSpecTable, Spec.Validate.specs]) (fun _ _ _ _ _ h => h)
   have hAigInit := env_ofModule_bbCore_has_row
     (e := ⟨"bv_aig_init", [i64, i64, i32, i64, i32, i32], [], bvAigInitSpec, true⟩)
-    (by simp [bbCoreSpecTable, Spec.Aig.specs]) bvAigInitSpec_xfree
+    (by simp [bbCoreSpecTable, Spec.Aig.specs]) (fun _ _ _ _ _ h => h)
   have hav_lt64 : avail < 2 ^ 64 := by omega
   have hav_bv : (BitVec.ofNat 64 avail).toNat = avail := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hav_lt64]

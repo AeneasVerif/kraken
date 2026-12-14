@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
@@ -49,7 +49,7 @@ set_option framecalc.normIdx true
 namespace LeanQbe.T.Examples.Kissat.Proofs.PropSearch
 
 open Std.ExtHashMap
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref

@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.Search.Base
+public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.Lib.Wasm
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
@@ -37,7 +37,7 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.Search
 
-open Std Std.Sat Std.ExtHashMap Kraken.Bedrock2.Test
+open Std Std.Internal.Sat Std.ExtHashMap Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.FC
@@ -111,7 +111,7 @@ public theorem bv_and_not_mask_le (x mask : BitVec 64) {k : Nat}
     (x &&& mask).toNat ≤ x.toNat ∧ x.toNat - (2 ^ k - 1) ≤ (x &&& mask).toNat := by
   subst hm
   have hmod : x.toNat % 2 ^ k < 2 ^ k := Nat.mod_lt x.toNat (Nat.two_pow_pos k)
-  wnf_omega
+  rw [FC.Wnf.toNat_and_neg_two_pow]; omega
 
 public theorem bv64_ugt_sub_allOnes_false (a b : BitVec 64)
     (hfit : a.toNat + b.toNat < 2 ^ 64) :

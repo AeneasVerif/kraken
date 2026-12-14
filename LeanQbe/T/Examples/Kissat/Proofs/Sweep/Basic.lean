@@ -4,10 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 import LeanQbe.T.Logic.FrameCalc
@@ -30,7 +29,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
@@ -397,3 +396,134 @@ public theorem congReprInv_init_id (F_cur : List (List Nat)) (nlits : Nat)
 /-! ## 4. `SweepTmkZero` & `SweepHwmOk` Helpers -/
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Sweep
+
+open Std.Internal.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Clause
+open LeanQbe.T.Examples.Kissat.Spec.Kitten
+open LeanQbe.T.Examples.Kissat.Spec.Internal
+
+public theorem sweepApplyCoreArrs_nodup : sweepApplyCoreArrs.Nodup := by decide
+
+public theorem sweepConeArrs_nodup : sweepConeArrs.Nodup := by decide
+
+public theorem sweepSimArrs_nodup : sweepSimArrs.Nodup := by decide
+
+public theorem sweepUnitsArrs_nodup : sweepUnitsArrs.Nodup := by decide
+
+public theorem sweepClassesArrs_nodup : sweepClassesArrs.Nodup := by decide
+
+public theorem sweepElsArArrs_nodup : sweepElsArArrs.Nodup := by decide
+
+public theorem sweepVarArrs_nodup : sweepVarArrs.Nodup := by decide
+
+public theorem sweepScheduleArrs_nodup : sweepScheduleArrs.Nodup := by decide
+
+public theorem sweepCollectCandsArrs_nodup : sweepCollectCandsArrs.Nodup := by decide
+
+public theorem sweepVarsArrs_nodup : sweepVarsArrs.Nodup := by decide
+
+public theorem assignUnitArrs_sub_sweepApplyCore : assignUnitArrs ⊆ sweepApplyCoreArrs := by decide
+
+public theorem assignUnitArrs_sub_sweepUnits : assignUnitArrs ⊆ sweepUnitsArrs := by decide
+
+public theorem assignUnitArrs_sub_sweepElsAr : assignUnitArrs ⊆ sweepElsArArrs := by decide
+
+public theorem addBinRawArrs_sub_sweepClasses : addBinRawArrs ⊆ sweepClassesArrs := by decide
+
+public theorem sweepApplyCoreArrs_sub_sweepUnits : sweepApplyCoreArrs ⊆ sweepUnitsArrs := by decide
+
+public theorem sweepApplyCoreArrs_sub_sweepClasses :
+    sweepApplyCoreArrs ⊆ sweepClassesArrs := by decide
+
+public theorem sweepRefinePartStackArrs_sub_sweepUnits :
+    sweepRefinePartStackArrs ⊆ sweepUnitsArrs := by decide
+
+public theorem sweepRefinePartStackArrs_sub_sweepClasses :
+    sweepRefinePartStackArrs ⊆ sweepClassesArrs := by decide
+
+public theorem sweepElsArArrs_sub_sweepClasses : sweepElsArArrs ⊆ sweepClassesArrs := by decide
+
+public theorem densePropArrs_sub_sweepVars : densePropArrs ⊆ sweepVarsArrs := by decide
+
+public theorem sweepConeArrs_sub_sweepVar : sweepConeArrs ⊆ sweepVarArrs := by decide
+
+public theorem sweepSimArrs_sub_sweepVar : sweepSimArrs ⊆ sweepVarArrs := by decide
+
+public theorem sweepUnitsArrs_sub_sweepVar : sweepUnitsArrs ⊆ sweepVarArrs := by decide
+
+public theorem sweepClassesArrs_sub_sweepVar : sweepClassesArrs ⊆ sweepVarArrs := by decide
+
+public theorem sweepScheduleArrs_sub_sweepVars : sweepScheduleArrs ⊆ sweepVarsArrs := by decide
+
+public theorem sweepCollectCandsArrs_sub_sweepVars :
+    sweepCollectCandsArrs ⊆ sweepVarsArrs := by decide
+
+public theorem sweepVarArrs_sub_sweepVars : sweepVarArrs ⊆ sweepVarsArrs := by decide
+
+namespace SweepDenseFrame
+
+public theorem refl {h : FullHdr} (hl0 : h.cur_level = 0#64) : SweepDenseFrame h h :=
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, hl0⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : SweepDenseFrame h₁ h₂) (h₂₃ : SweepDenseFrame h₂ h₃) : SweepDenseFrame h₁ h₃ :=
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible,
+   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero⟩
+
+end SweepDenseFrame
+
+/-- Project `SweepValsSound` from `CoreWitnessInv` at `h.cur_level = 0#64`. -/
+public theorem sweepValsSound_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (hl0 : h.cur_level = 0#64) :
+    SweepValsSound F_cur h.cur_vars.toNat vs.values :=
+  let hl := hw.toLevel0 hl0
+  { domain := hl.vals_domain
+    false_sound := fun l hl_lt hf =>
+      hl.vals_level0_sound _ (Spec.Dense.xor1_lt_two_mul hl_lt) ((hl.vals_neg_iff l hl_lt).mp hf) }
+
+/-- Project `SweepCoreInvW` from `SweepDenseInvW`. -/
+public theorem SweepDenseInvW.toCoreInvW {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hd : SweepDenseInvW F0 F_cur h vs) :
+    SweepCoreInvW F0 F_cur h vs :=
+  ⟨hd.witness, hd.cur_level_zero, hd.arena_nodup, hd.dense_nz⟩
+
+/-- Combine `SweepCoreInvW` and `lit_marks_clear` into `SweepDenseInvW`. -/
+public theorem SweepCoreInvW.toDenseInvW {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hc : SweepCoreInvW F0 F_cur h vs)
+    (hlm : ∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) :
+    SweepDenseInvW F0 F_cur h vs :=
+  ⟨hc.witness, hc.cur_level_zero, hlm, hc.arena_nodup, hc.dense_nz⟩
+
+/-- Pure `SweepKittenHdr` preservation under `FullHdr.CfgEq` and `SweepHdrBounds`. -/
+public theorem sweepKittenHdr_of_frame {h h' : FullHdr} {hp : BitVec 64}
+    (hk : SweepKittenHdr h hp) (hb : SweepHdrBounds h') (hcfg : h.CfgEq h') :
+    SweepKittenHdr h' hp :=
+  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
+  ⟨hb, hsc ▸ hk.2⟩
+
+/-- Pure `SweepHdrGeom` preservation under `FullHdr.CfgEq` and `SweepHdrBounds`. -/
+public theorem sweepHdrGeom_of_frame {h h' : FullHdr} {hp : BitVec 64}
+    (_hg : SweepHdrGeom h hp) (hb : SweepHdrBounds h') (_hcfg : h.CfgEq h') :
+    SweepHdrGeom h' hp :=
+  hb
+
+/-- Project `SweepHdrBounds` from `SweepKittenHdr`. -/
+public theorem SweepKittenHdr.toBounds {h : FullHdr} {hp : BitVec 64}
+    (hk : SweepKittenHdr h hp) : SweepHdrBounds h :=
+  hk.1
+
+/-- Project `kittenMinScr ≤ h.scratch_cap.toNat` from `SweepKittenHdr`. -/
+public theorem SweepKittenHdr.scr_ge {h : FullHdr} {hp : BitVec 64}
+    (hk : SweepKittenHdr h hp) : kittenMinScr ≤ h.scratch_cap.toNat :=
+  hk.2
+
+end LeanQbe.T.Examples.Kissat.Spec.Sweep

@@ -345,7 +345,7 @@ private theorem demo_addNat_wp :
               (.call "lcnf_nat_slow" (as := [i64, i64, i64, i64]) (bs := [i64])
                 (.var rt, .imm 1#64, .var a, .var b, ()) fun v7 =>
                 .jump Js.1 (.var v7.1, ()))) m
-  c0_hstraight
+  c0_hsteps_nogrp
   fjoin_state (proj := fun r : BitVec 64 => (r, ())) (inv := fun r m' => Q (r, ()) m')
   · next r m' hq =>
     rw [wp_ret]
@@ -354,11 +354,12 @@ private theorem demo_addNat_wp :
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hsc => ?_, fun hslow => ?_⟩
     · have hbit : ((a &&& b &&& 1#64) != 0#64) = true := hsc
-      c0_hstraight
-      rw [wp_jnz]; dsimp only [Arg.val_var]
-      refine ⟨fun hov => ?_, fun hfast => ?_⟩
+      c0_hsteps_nogrp
       · have hcond : addNatFastOk a b = false := by
-          unfold addNatFastOk; simp [hbit, hov]
+          unfold addNatFastOk
+          have hov : BitVec.ult (a - 1#64 + b) b = true := by
+            simp only [bv_c0, BitVec.ult, decide_eq_true_eq]; exact hc
+          simp [hbit, hov]
         rw [ite_eq_right (by simp [hcond])] at hspec
         refine wp_call_pred _
           (linkRtC0Env_of_r1 (by decide) (has_lcnf_nat_slow rtR1Env_sat _ _ _ _ hspec)) ?_
@@ -366,9 +367,11 @@ private theorem demo_addNat_wp :
         rw [wp_jump]
         exact hJ res m' hq
       · have hcond : addNatFastOk a b = true := by
-          unfold addNatFastOk; simp [hbit, hfast]
+          unfold addNatFastOk
+          have hfast : BitVec.ult (a - 1#64 + b) b = false := by
+            simp only [bv_c0, BitVec.ult, decide_eq_false_iff_not]; exact hc
+          simp [hbit, hfast]
         rw [ite_eq_left (by simp [hcond])] at hspec
-        rw [wp_jump]
         exact hJ ((a - 1#64) + b) m hspec
     · have hcond : addNatFastOk a b = false := by
         have hnb : ((a &&& b &&& 1#64) != 0#64) = false := hslow
@@ -537,9 +540,7 @@ private theorem demo_fmtSumTagged_wp :
     exact hq
   · next J hJ =>
     refine wp_load_of (v := 1#32) (by simpa [Arg.val_var] using hloadRc) ?_
-    c0_hstraight
-    rw [wp_jnz]
-    refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
+    c0_hsteps_nogrp
     have hobjs2_wf : ∀ o ∈ objs2, o.Wf := by
       intro o ho
       rcases List.mem_cons.mp ho with rfl | ho'

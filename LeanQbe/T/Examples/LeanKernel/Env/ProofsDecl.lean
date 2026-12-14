@@ -248,26 +248,33 @@ private theorem lkQuotVal_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf :
 private theorem lkInductiveVal_realizes_det {H : LkHeapMap} {P : LkPersistMap}
     (hwf : TwoZoneWf H P) {a b : LkInductiveVal} {p : BitVec 64}
     (r1 : a.Realizes H P p) (r2 : b.Realizes H P p) : a = b := by
-  rcases a with ⟨c1, np1, ni1, al1, ct1, nn1, ir1, iu1, if1⟩
-  rcases b with ⟨c2, np2, ni2, al2, ct2, nn2, ir2, iu2, if2⟩
-  rcases r1 with ⟨cp1, npp1, nip1, ap1, ctp1, nnp1, hc1, h1, h2, h3, h4, h5, h6⟩
-  rcases r2 with ⟨cp2, npp2, nip2, ap2, ctp2, nnp2, hc2, g1, g2, g3, g4, g5, g6⟩
+  rcases a with ⟨c1, np1, ni1, al1, ct1, nn1, ir1, iu1, imp1, ik1, hp1, he1, hle1, if1⟩
+  rcases b with ⟨c2, np2, ni2, al2, ct2, nn2, ir2, iu2, imp2, ik2, hp2, he2, hle2, if2⟩
+  rcases r1 with ⟨hif1, cp1, npp1, nip1, ap1, ctp1, nnp1, hc1, h1, h2, h3, h4, h5, h6⟩
+  rcases r2 with ⟨hif2, cp2, npp2, nip2, ap2, ctp2, nnp2, hc2, g1, g2, g3, g4, g5, g6⟩
+  subst hif1; subst hif2
   have ⟨_, ho, hsc⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
   injection ho with e1 o1; injection o1 with e2 o2; injection o2 with e3 o3
   injection o3 with e4 o4; injection o4 with e5 o5; injection o5 with e6
   subst e1; subst e2; subst e3; subst e4; subst e5; subst e6
   have hs := hsc rfl
-  injection hs with sb1 sr1; injection sr1 with sb2 sr2; injection sr2 with sb3
+  injection hs with sb1 sr1; injection sr1 with sb2 sr2; injection sr2 with sb3 sr3
+  injection sr3 with sb4 sr4; injection sr4 with sb5 sr5; injection sr5 with sb6 sr6
+  injection sr6 with sb7
   have hb1 : ir1 = ir2 := bool_of_u8_eq (congrArg (fun x => [x]) sb1)
   have hb2 : iu1 = iu2 := bool_of_u8_eq (congrArg (fun x => [x]) sb2)
-  have hb3 : if1 = if2 := bool_of_u8_eq (congrArg (fun x => [x]) sb3)
+  have hb3 : imp1 = imp2 := bool_of_u8_eq (congrArg (fun x => [x]) sb3)
+  have hb4 : ik1 = ik2 := bool_of_u8_eq (congrArg (fun x => [x]) sb4)
+  have hb5 : hp1 = hp2 := bool_of_u8_eq (congrArg (fun x => [x]) sb5)
+  have hb6 : he1 = he2 := bool_of_u8_eq (congrArg (fun x => [x]) sb6)
+  have hb7 : hle1 = hle2 := bool_of_u8_eq (congrArg (fun x => [x]) sb7)
   have hq1 := lkConstantVal_realizes_det hwf h1 g1
   have hq2 := lkNatTwoZone_det hwf h2 g2
   have hq3 := lkNatTwoZone_det hwf h3 g3
   have hq4 := lkListRealizes_det hwf.1 h4 g4 (fun _ _ _ a b => lkName_realizes_det hwf a b)
   have hq5 := lkListRealizes_det hwf.1 h5 g5 (fun _ _ _ a b => lkName_realizes_det hwf a b)
   have hq6 := lkNatTwoZone_det hwf h6 g6
-  rw [hq1, hq2, hq3, hq4, hq5, hq6, hb1, hb2, hb3]
+  rw [hq1, hq2, hq3, hq4, hq5, hq6, hb1, hb2, hb3, hb4, hb5, hb6, hb7]
 
 private theorem lkConstructorVal_realizes_det {H : LkHeapMap} {P : LkPersistMap}
     (hwf : TwoZoneWf H P) {a b : LkConstructorVal} {p : BitVec 64}
@@ -369,11 +376,11 @@ theorem lkConstInfo_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : Lk
     exact ⟨vp, lkTwoZoneCtor_mono hm hc, cp, lkTwoZoneCtor_mono hm hvc,
       lkConstantVal_realizes_mono hm hcv⟩
   | inductInfo v =>
-    rcases v with ⟨cv, np, ni, al, ct, nn, ir, iu, ifl⟩
-    rcases r with ⟨vp, hc, cp, npp, nip, ap, ctp, nnp, hvc, h1, h2, h3, h4, h5, h6⟩
-    exact ⟨vp, lkTwoZoneCtor_mono hm hc, cp, npp, nip, ap, ctp, nnp, lkTwoZoneCtor_mono hm hvc,
-      lkConstantVal_realizes_mono hm h1, lkNatTwoZone_mono hm h2, lkNatTwoZone_mono hm h3,
-      lkListRealizes_mono hm (fun _ _ => lkName_realizes_mono hm) h4,
+    rcases v with ⟨cv, np, ni, al, ct, nn, ir, iu, imp, ik, hp, he, hle, ifl⟩
+    rcases r with ⟨vp, hc, hifl, cp, npp, nip, ap, ctp, nnp, hvc, h1, h2, h3, h4, h5, h6⟩
+    exact ⟨vp, lkTwoZoneCtor_mono hm hc, hifl, cp, npp, nip, ap, ctp, nnp,
+      lkTwoZoneCtor_mono hm hvc, lkConstantVal_realizes_mono hm h1, lkNatTwoZone_mono hm h2,
+      lkNatTwoZone_mono hm h3, lkListRealizes_mono hm (fun _ _ => lkName_realizes_mono hm) h4,
       lkListRealizes_mono hm (fun _ _ => lkName_realizes_mono hm) h5, lkNatTwoZone_mono hm h6⟩
   | ctorInfo v =>
     rcases v with ⟨cv, ind, ci, np, nf, iu⟩
@@ -406,16 +413,25 @@ private theorem lkConstructor_realizes_det {H : LkHeapMap} {P : LkPersistMap}
 private theorem lkInductiveType_realizes_det {H : LkHeapMap} {P : LkPersistMap}
     (hwf : TwoZoneWf H P) {a b : LkInductiveType} {p : BitVec 64}
     (r1 : a.Realizes H P p) (r2 : b.Realizes H P p) : a = b := by
-  rcases a with ⟨n1, t1, c1⟩; rcases b with ⟨n2, t2, c2⟩
+  rcases a with ⟨n1, t1, c1, imp1, ik1, hp1, he1, hle1⟩
+  rcases b with ⟨n2, t2, c2, imp2, ik2, hp2, he2, hle2⟩
   rcases r1 with ⟨np1, tp1, cp1, hc1, h1, h2, h3⟩
   rcases r2 with ⟨np2, tp2, cp2, hc2, g1, g2, g3⟩
-  have ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+  have ⟨_, ho, hsc⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
   injection ho with e1 o1; injection o1 with e2 o2; injection o2 with e3
   subst e1; subst e2; subst e3
+  have hs := hsc rfl
+  injection hs with sb1 sr1; injection sr1 with sb2 sr2; injection sr2 with sb3 sr3
+  injection sr3 with sb4 sr4; injection sr4 with sb5
+  have hb1 : imp1 = imp2 := bool_of_u8_eq (congrArg (fun x => [x]) sb1)
+  have hb2 : ik1 = ik2 := bool_of_u8_eq (congrArg (fun x => [x]) sb2)
+  have hb3 : hp1 = hp2 := bool_of_u8_eq (congrArg (fun x => [x]) sb3)
+  have hb4 : he1 = he2 := bool_of_u8_eq (congrArg (fun x => [x]) sb4)
+  have hb5 : hle1 = hle2 := bool_of_u8_eq (congrArg (fun x => [x]) sb5)
   have hq1 := lkName_realizes_det hwf h1 g1
   have hq2 := lkExpr_realizes_det hwf h2 g2
   have hq3 := lkListRealizes_det hwf.1 h3 g3 (fun _ _ _ a b => lkConstructor_realizes_det hwf a b)
-  rw [hq1, hq2, hq3]
+  rw [hq1, hq2, hq3, hb1, hb2, hb3, hb4, hb5]
 
 private theorem lkDecl_non_quot_not_scalar {H : LkHeapMap} {P : LkPersistMap} {d : LkDecl}
     {p : BitVec 64} (hd : d ≠ .quotDecl) (r : d.Realizes H P p) : isTaggedScalar p = false := by
@@ -1192,17 +1208,20 @@ theorem lk_cinfo_has_value_wp (Γ : Env) (hTag : Γ.Has "lk_obj_tag" lkObjTagSpe
       apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val]
       refine lk_obj_tag_spec_mono hspec fun ⟨k, ⟨⟩⟩ m' hQ => ?_
       by_cases h1 : k = 1#32
-      · subst h1; simp only [true_or, ↓reduceIte] at hQ; sym => fsteps
-      · by_cases h2 : k = 2#32
-        · subst h2; simp only [or_true, ↓reduceIte] at hQ; sym => fsteps
-        · have hn12 : ¬ (k = 1#32 ∨ k = 2#32) := fun h => h.elim h1 h2
-          rw [ite_eq_right hn12] at hQ
-          by_cases h3 : k = 3#32
-          · subst h3; simp only [↓reduceIte] at hQ
+      · subst h1; simp only [↓reduceIte] at hQ; sym => fsteps
+      · rw [ite_eq_right h1] at hQ
+        by_cases h2 : k = 2#32
+        · subst h2; simp only [true_or, ↓reduceIte] at hQ
+          by_cases hao : ao = 0#32
+          · subst hao; simp only [not_true_eq_false, ↓reduceIte] at hQ; sym => fsteps
+          · rw [ite_eq_left hao] at hQ; sym => fsteps
+        · by_cases h3 : k = 3#32
+          · subst h3; simp only [or_true, ↓reduceIte] at hQ
             by_cases hao : ao = 0#32
             · subst hao; simp only [not_true_eq_false, ↓reduceIte] at hQ; sym => fsteps
             · rw [ite_eq_left hao] at hQ; sym => fsteps
-          · rw [ite_eq_right h3] at hQ; sym => fsteps
+          · have hn23 : ¬ (k = 2#32 ∨ k = 3#32) := fun h => h.elim h2 h3
+            rw [ite_eq_right hn23] at hQ; sym => fsteps
 
 theorem lk_cinfo_value_or_null_wp (Γ : Env)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
@@ -1235,31 +1254,36 @@ theorem lk_cinfo_value_or_null_wp (Γ : Env)
                 exact ⟨val, R2, hc2, hQ⟩
       · have htne1 : hdr.tag.setWidth 32 ≠ 1#32 := fun he => h1 ((bv8_sw32_eq_iff _ _).mp he)
         by_cases h2 : hdr.tag = 2#8
-        · rw [ite_eq_left (Or.inr (Or.inl h2))] at hbr
-          rcases hbr with ⟨vp, val, R1, R2, hc1, hc2, hQ⟩
-          have ht2 : hdr.tag.setWidth 32 = 2#32 := by rw [h2]; rfl
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
-              refine ⟨vp, R1, by simpa [bv_add_assoc_eq ci 8#64 0#64 8#64 rfl] using hc1, ?_⟩
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  apply wp_call_of_spec; apply hThmV; dsimp only [vals, Arg.val, lkFieldGetSpec]
-                  exact ⟨val, R2, hc2, hQ⟩
+        · have ht2 : hdr.tag.setWidth 32 = 2#32 := by rw [h2]; rfl
+          by_cases hao : ao = 0#32
+          · subst hao
+            have hcond : ¬ (hdr.tag = 1#8 ∨ (0#32 ≠ 0#32 ∧ (hdr.tag = 2#8 ∨ hdr.tag = 3#8))) := by
+              simp [h1]
+            rw [ite_eq_right hcond] at hbr; sym => fsteps
+          · rw [ite_eq_left (Or.inr ⟨hao, Or.inl h2⟩)] at hbr
+            rcases hbr with ⟨vp, val, R1, R2, hc1, hc2, hQ⟩
+            sym =>
+              fsteps
+              ftactic =>
+                apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
+                refine ⟨vp, R1, by simpa [bv_add_assoc_eq ci 8#64 0#64 8#64 rfl] using hc1, ?_⟩
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    apply wp_call_of_spec; apply hThmV; dsimp only [vals, Arg.val, lkFieldGetSpec]
+                    exact ⟨val, R2, hc2, hQ⟩
         · have htne2 : hdr.tag.setWidth 32 ≠ 2#32 := fun he => h2 ((bv8_sw32_eq_iff _ _).mp he)
           by_cases h3 : hdr.tag = 3#8
           · have ht3 : hdr.tag.setWidth 32 = 3#32 := by rw [h3]; rfl
             by_cases hao : ao = 0#32
             · subst hao
-              have hcond : ¬ (hdr.tag = 1#8 ∨ hdr.tag = 2#8 ∨ (0#32 ≠ 0#32 ∧ hdr.tag = 3#8)) := by
-                simp [h1, h2]
+              have hcond : ¬ (hdr.tag = 1#8 ∨ (0#32 ≠ 0#32 ∧ (hdr.tag = 2#8 ∨ hdr.tag = 3#8))) := by
+                simp [h1]
               rw [ite_eq_right hcond] at hbr; sym => fsteps
-            · rw [ite_eq_left (Or.inr (Or.inr ⟨hao, h3⟩))] at hbr
+            · rw [ite_eq_left (Or.inr ⟨hao, Or.inr h3⟩)] at hbr
               rcases hbr with ⟨vp, val, R1, R2, hc1, hc2, hQ⟩
               sym =>
-                fsteps_nogrp
+                fsteps
                 ftactic =>
                   apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
                   refine ⟨vp, R1, by simpa [bv_add_assoc_eq ci 8#64 0#64 8#64 rfl] using hc1, ?_⟩
@@ -1269,7 +1293,7 @@ theorem lk_cinfo_value_or_null_wp (Γ : Env)
                       apply wp_call_of_spec; apply hOpqV; dsimp only [vals, Arg.val, lkFieldGetSpec]
                       exact ⟨val, R2, hc2, hQ⟩
           · have htne3 : hdr.tag.setWidth 32 ≠ 3#32 := fun he => h3 ((bv8_sw32_eq_iff _ _).mp he)
-            have hcond : ¬ (hdr.tag = 1#8 ∨ hdr.tag = 2#8 ∨ (ao ≠ 0#32 ∧ hdr.tag = 3#8)) := by
+            have hcond : ¬ (hdr.tag = 1#8 ∨ (ao ≠ 0#32 ∧ (hdr.tag = 2#8 ∨ hdr.tag = 3#8))) := by
               simp [h1, h2, h3]
             rw [ite_eq_right hcond] at hbr; sym => fsteps
 

@@ -263,7 +263,7 @@ private theorem grpFlat_split_grp_pos {probPtr betaPtr thetaPtr outPtr : BitVec 
   unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
   unfold GrpPosRest
   simp only [hne, ↓reduceIte] at hm
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 
 private theorem grp_is_pure_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -283,7 +283,7 @@ private theorem grp_is_pure_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   exact hPure _ m _ X ⟨ps, pb, P,
     (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
       array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R,
-    sep_cast hm (by ac_rfl), hVal, hg01, hg1p, fun ok _ => hk ok⟩
+    sep_cast hm (by fperm), hVal, hg01, hg1p, fun ok _ => hk ok⟩
 
 /-! ## 2. Case 4 & Case 5 Sub-ASTs and Modular WP Proofs -/
 
@@ -799,11 +799,11 @@ private theorem case5a_sgl_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                       fsteps_nogrp
                       · tactic =>
                           have htLt : tries.toNat < 6 := by assumption
-                          have ht1 : (tries + 1).toNat = tries.toNat + 1 := by bv_omega
+                          have ht1 : (tries + 1).toNat = tries.toNat + 1 := by wnf_omega
                           rw [ht1]; omega
                       · tactic =>
                           have htLt : tries.toNat < 6 := by assumption
-                          have ht1 : (tries + 1).toNat = tries.toNat + 1 := by bv_omega
+                          have ht1 : (tries + 1).toNat = tries.toNat + 1 := by wnf_omega
                           rw [ht1]; omega
                     · fsteps_nogrp
     · fsteps

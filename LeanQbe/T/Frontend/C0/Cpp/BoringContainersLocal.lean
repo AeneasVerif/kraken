@@ -186,8 +186,7 @@ private def lowerLocalIVecMethodCall (nm : String) (spec : LocalIVecSpec) (meth 
     if spec.vecIsConst then
       throw s!"cannot call mutating 'InplaceVector::{meth}' on const '{nm}'"
     let nTmp ← freshIVecTmp "shrn"
-    let chkN := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [nE]
-    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty chkN)))
+    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty nE)))
     emitIVecPre (.checkStmt (.binary .le (.var nTmp) szE) 0)
     emitIVecPre (.assign (.var szVar) none (.var nTmp))
     pure (.intLit 0 .none true)
@@ -214,8 +213,7 @@ private def lowerLocalIVecMethodCall (nm : String) (spec : LocalIVecSpec) (meth 
     let nTmp ← freshIVecTmp "rszn"
     let okTmp ← freshIVecTmp "ok"
     let zTmp ← freshIVecTmp "zero"
-    let chkN := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [nE]
-    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty chkN)))
+    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty nE)))
     emitIVecPre (.decl (QualType.plain .bool) okTmp (.expr (.boolLit false)))
     emitCapWrite (.var nTmp) szE [.decl spec.elemTy zTmp .zeroInit]
       (fun _ ev => .assign (.var ev) none (.var zTmp)) okTmp
@@ -250,10 +248,9 @@ mutual
     | .index (.var nm) idxRaw =>
       if let some spec := lookupLocalIVec? st nm then
         let idxE ← ge idxRaw
-        let chkIdx := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [idxE]
         let iTmp ← freshIVecTmp "idx"
         let u64Ty := QualType.plain CppType.u64
-        emitIVecPre (.decl u64Ty iTmp (.expr (.staticCast u64Ty chkIdx)))
+        emitIVecPre (.decl u64Ty iTmp (.expr (.staticCast u64Ty idxE)))
         emitIVecPre (.checkStmt (.binary .lt (.var iTmp) (.var (ivecSzVar nm))) 0)
         if spec.cap == 0 then
           let zTmp ← freshIVecTmp "zero"
@@ -450,7 +447,6 @@ mutual
         if spec.elemIsConst || spec.vecIsConst then
           throw s!"cannot modify element of const InplaceVector '{nm}'"
         let idxE ← lowerIVecExpr idxRaw
-        let chkIdx := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [idxE]
         let rhsE ← lowerIVecExpr rhsRaw
         let iTmp ← freshIVecTmp "widx"
         let vTmp ← freshIVecTmp "wval"
@@ -458,7 +454,7 @@ mutual
         let sw := buildIVecWriteSwitch nm iTmp spec.cap fun ev =>
           .assign (.var ev) op? (.var vTmp)
         return [
-          .decl u64Ty iTmp (.expr (.staticCast u64Ty chkIdx)),
+          .decl u64Ty iTmp (.expr (.staticCast u64Ty idxE)),
           .checkStmt (.binary .lt (.var iTmp) (.var (ivecSzVar nm))) 0,
           .decl spec.elemTy vTmp (.expr rhsE),
           sw
@@ -469,13 +465,12 @@ mutual
         if spec.elemIsConst || spec.vecIsConst then
           throw s!"cannot modify element of const InplaceVector '{nm}'"
         let idxE ← lowerIVecExpr idxRaw
-        let chkIdx := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [idxE]
         let iTmp ← freshIVecTmp "iidx"
         let u64Ty := QualType.plain CppType.u64
         let sw := buildIVecWriteSwitch nm iTmp spec.cap fun ev =>
           .incDec (.var ev) isInc
         return [
-          .decl u64Ty iTmp (.expr (.staticCast u64Ty chkIdx)),
+          .decl u64Ty iTmp (.expr (.staticCast u64Ty idxE)),
           .checkStmt (.binary .lt (.var iTmp) (.var (ivecSzVar nm))) 0,
           sw
         ]

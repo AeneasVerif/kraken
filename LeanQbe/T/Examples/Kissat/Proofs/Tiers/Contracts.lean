@@ -4,22 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.ArrContract
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_tier_limits_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_and_set_tier_limits
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_update_tier_limits
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_record_glue_used
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_tier1_limit
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_tier2_limit
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_bump_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_update
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_allow
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.FrameCalc.Tactic

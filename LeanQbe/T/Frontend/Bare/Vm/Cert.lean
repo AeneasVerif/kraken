@@ -11,6 +11,7 @@ public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -42,6 +43,7 @@ namespace LeanQbe.T.Frontend.Bare.Vm
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil LeanQbe.T.Frontend.Bare
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Closed `ModuleOk bareVmEnv barevm_module` Certificate (`<= std3`) -/
 
@@ -259,16 +261,28 @@ private theorem bare_arena_2in_1scr {inBufs scrBufs : List (BitVec 64 × List UI
       have hscrSum : abi.scratch.toList.sum = workLen := by simp [hscrSpec]
       have hmax : maxNativeArenaBytes < 2 ^ 60 := by decide
       have hm' : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ bytes p2 b2 ⋆ arenaMem inRest) m := by
-        dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-        have h1 : (Eq (b0.At p0) ⋆ (Eq (b1.At p1) ⋆ arenaMem inRest) ⋆ Eq (b2.At p2)) m := by
-          exact sep_ac hm
-        have h2 : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest) m :=
-          sep_ac h1
-        simpa only [bytes] using h2
+        dsimp only [arenaMem, bytes] at hm ⊢; rw [Std.ExtHashMap.sep_emp] at hm; fperm hm
       exact ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hinsLen,
         by rw [hb0, hbang0], by rw [hb1, hbang1], hb2Len,
         by omega, by omega, by omega, hm'⟩
     · simp at hscrLen1
+
+private theorem bv64_toNat_len {bs : List UInt8} (h : bs.length < 2 ^ 60) :
+    (BitVec.ofNat 64 bs.length).toNat = bs.length := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
+
+private theorem bare_fn_mem_flat (fn : Fn) (h : fn ∈ barevm_fns) : fn ∈ bareVmFlatMod.fns := by
+  rw [bareVmFlatMod_fns_eq]; exact h
+
+private theorem bare_arena_load_out {p0 p1 p2 : BitVec 64} {b0 b1 b2 outBs : List UInt8}
+    {inRest : List (BitVec 64 × List UInt8)} {cap : Nat} {m' : Mem 64}
+    (hout : outBs.length = b2.length) (hb2 : b2.length = cap) (hfit : b2.length < 2 ^ 60)
+    (hm1 : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ bytes p2 outBs ⋆ arenaMem inRest) m') :
+    Mem.loadBytes m' p2 cap = some outBs := by
+  have hmOut : (Eq (outBs.At p2) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by
+    dsimp only [bytes] at hm1; fperm hm1
+  have hl := loadBytes_sep_At (Nat.le_of_lt (Nat.lt_trans (hout ▸ hfit) (by decide))) hmOut
+  rwa [hout, hb2] at hl
 
 /-- C ABI for `bare_validate_exact(rom, rom_len, wire, wire_len, work, work_len)`. -/
 @[expose] public def bareValidateExactAbi (workLen : Nat := 16384) : NativeAbi :=
@@ -299,26 +313,23 @@ private theorem bare_arena_2in_1scr {inBufs scrBufs : List (BitVec 64 × List UI
 public theorem bareValidateExact_callSpec (workLen : Nat := 16384) :
     QbeCallSpec bareVmUnit "bare_validate_exact" (bareValidateExactAbi workLen)
       (bareValidateExactDom workLen) (bareValidateExactPost workLen) := by
-  refine ⟨bare_validate_exact_body, ?_, rfl, fun _ h => h, ?_⟩
-  · change bare_validate_exact ∈ bareVmFlatMod.fns
-    rw [bareVmFlatMod_fns_eq]; simp [barevm_module, barevm_fns]
-  · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-    obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, _, hb0, hb1, hb2Len,
-      hfit0, hfit1, hfit2, hm'⟩ := bare_arena_2in_1scr (abi := bareValidateExactAbi workLen)
-        rfl rfl hdom hin hscr hm
-    dsimp only [bareVmUnit, bareValidateExactAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
-      List.toList_toArray, List.getD]
-    refine bare_validate_exact_wp bareVmEnv (bareVmEnv_has_self rfl) _ m _ _
-      ⟨b0, b1, b2, arenaMem inRest, hm',
-        by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b0.length < 2 ^ 64)],
-        by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b1.length < 2 ^ 64)],
-        by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b2.length < 2 ^ 64)],
-        hfit0, hfit1, hfit2, fun rc wb' m' _ _ h01 h1 h0 => ?_⟩
-    refine ⟨#[], ArenaReadsOuts.empty, h01, ?_, ?_⟩
-    · intro hrc1; rw [← hb0, ← hb1]; exact h1 hrc1
-    · intro r ty hdec hty hw; dsimp only; intro hn hsc hrc0
-      rw [← hb0] at hdec; rw [← hb1] at hw hsc ⊢; rw [← hb2Len] at hn hsc
-      exact h0 r ty hdec hty hw hn hsc hrc0
+  refine ⟨bare_validate_exact_body,
+    bare_fn_mem_flat bare_validate_exact (by simp [barevm_fns]), rfl, fun _ h => h, ?_⟩
+  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+  obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, _, hb0, hb1, hb2Len,
+    hfit0, hfit1, hfit2, hm'⟩ := bare_arena_2in_1scr (abi := bareValidateExactAbi workLen)
+      rfl rfl hdom hin hscr hm
+  dsimp only [bareVmUnit, bareValidateExactAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
+    List.toList_toArray, List.getD]
+  refine bare_validate_exact_wp bareVmEnv (bareVmEnv_has_self rfl) _ m _ _
+    ⟨b0, b1, b2, arenaMem inRest, hm',
+      bv64_toNat_len hfit0, bv64_toNat_len hfit1, bv64_toNat_len hfit2,
+      hfit0, hfit1, hfit2, fun rc wb' m' _ _ h01 h1 h0 => ?_⟩
+  refine ⟨#[], ArenaReadsOuts.empty, h01, ?_, ?_⟩
+  · intro hrc1; rw [← hb0, ← hb1]; exact h1 hrc1
+  · intro r ty hdec hty hw; dsimp only; intro hn hsc hrc0
+    rw [← hb0] at hdec; rw [← hb1] at hw hsc ⊢; rw [← hb2Len] at hn hsc
+    exact h0 r ty hdec hty hw hn hsc hrc0
 
 /-- Arch-free verified `NativeProc` for `bare_validate_exact`. -/
 @[expose] public def bareValidateExactProc (workLen : Nat := 16384) : NativeProc where
@@ -366,35 +377,27 @@ flat 24-byte/node tape prefix in `outs[0]`. -/
 public theorem bareDecodeTape_callSpec (workLen : Nat := 16384) :
     QbeCallSpec bareVmUnit "bare_decode_tape" (bareDecodeTapeAbi workLen)
       (bareDecodeTapeDom workLen) (bareDecodeTapePost workLen) := by
-  refine ⟨bare_decode_tape_body, ?_,
+  refine ⟨bare_decode_tape_body, bare_fn_mem_flat bare_decode_tape (by simp [barevm_fns]),
     by simp [bareDecodeTapeAbi, NativeAbi.ofArgs, NativeAbi.scratchWellFormed,
       NativeAbi.outsWellFormed],
     fun _ h => h, ?_⟩
-  · change bare_decode_tape ∈ bareVmFlatMod.fns
-    rw [bareVmFlatMod_fns_eq]; simp [barevm_module, barevm_fns]
-  · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-    obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, _, hb0, hb1, hb2Len,
-      hfit0, hfit1, hfit2, hm'⟩ := bare_arena_2in_1scr (abi := bareDecodeTapeAbi workLen)
-        rfl rfl hdom hin hscr hm
-    dsimp only [bareVmUnit, bareDecodeTapeAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
-      List.toList_toArray, List.getD]
-    refine bare_decode_tape_wp bareVmEnv (bareVmEnv_has_self rfl) _ m _ _
-      ⟨b0, b1, b2, arenaMem inRest, hm',
-        by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b0.length < 2 ^ 64)],
-        by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b1.length < 2 ^ 64)],
-        by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b2.length < 2 ^ 64)],
-        hfit0, hfit1, hfit2, fun rc wb' m' hwb'Len hm1 h1 h0 => ?_⟩
-    have hmOut : (Eq (wb'.At p2) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by
-      simp only [bytes] at hm1; exact sep_ac hm1
-    have hload : Mem.loadBytes m' p2 workLen = some wb' := by
-      have hl := loadBytes_sep_At (by omega : wb'.length ≤ 2 ^ 64) hmOut
-      rwa [hwb'Len, hb2Len] at hl
-    refine ⟨#[wb'], ArenaReadsOuts.singleton hload, rfl, by simp [hwb'Len, hb2Len], ?_, ?_⟩
-    · intro hne
-      rw [← hb0, ← hb1]; simpa [hwb'Len, hb2Len] using h1 hne
-    · intro r ty hdec hty hw; dsimp only; intro hn hsc hcap hrc
-      rw [← hb0] at hdec; rw [← hb1] at hw hsc hcap ⊢; rw [← hb2Len] at hn hsc hcap
-      exact h0 r ty hdec hty hw hn hsc hcap hrc
+  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+  obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, _, hb0, hb1, hb2Len,
+    hfit0, hfit1, hfit2, hm'⟩ := bare_arena_2in_1scr (abi := bareDecodeTapeAbi workLen)
+      rfl rfl hdom hin hscr hm
+  dsimp only [bareVmUnit, bareDecodeTapeAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
+    List.toList_toArray, List.getD]
+  refine bare_decode_tape_wp bareVmEnv (bareVmEnv_has_self rfl) _ m _ _
+    ⟨b0, b1, b2, arenaMem inRest, hm',
+      bv64_toNat_len hfit0, bv64_toNat_len hfit1, bv64_toNat_len hfit2,
+      hfit0, hfit1, hfit2, fun rc wb' m' hwb'Len hm1 h1 h0 => ?_⟩
+  refine ⟨#[wb'], ArenaReadsOuts.singleton (bare_arena_load_out hwb'Len hb2Len hfit2 hm1), rfl,
+    by simp [hwb'Len, hb2Len], ?_, ?_⟩
+  · intro hne
+    rw [← hb0, ← hb1]; simpa [hwb'Len, hb2Len] using h1 hne
+  · intro r ty hdec hty hw; dsimp only; intro hn hsc hcap hrc
+    rw [← hb0] at hdec; rw [← hb1] at hw hsc hcap ⊢; rw [← hb2Len] at hn hsc hcap
+    exact h0 r ty hdec hty hw hn hsc hcap hrc
 
 /-- Arch-free verified `NativeProc` for `bare_decode_tape`. -/
 @[expose] public def bareDecodeTapeProc (workLen : Nat := 16384) : NativeProc where
@@ -434,36 +437,28 @@ re-encoded wire bytes in `outs[0]`. -/
 public theorem bareEncodeTape_callSpec (outCap : Nat := 16384) :
     QbeCallSpec bareVmUnit "bare_encode_tape" (bareEncodeTapeAbi outCap)
       (bareEncodeTapeDom outCap) (bareEncodeTapePost outCap) := by
-  refine ⟨bare_encode_tape_body, ?_,
+  refine ⟨bare_encode_tape_body, bare_fn_mem_flat bare_encode_tape (by simp [barevm_fns]),
     by simp [bareEncodeTapeAbi, NativeAbi.ofArgs, NativeAbi.scratchWellFormed,
       NativeAbi.outsWellFormed],
     fun _ h => h, ?_⟩
-  · change bare_encode_tape ∈ bareVmFlatMod.fns
-    rw [bareVmFlatMod_fns_eq]; simp [barevm_module, barevm_fns]
-  · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-    obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, _, hb0, hb1, hb2Len,
-      hfit0, hfit1, hfit2, hm'⟩ := bare_arena_2in_1scr (abi := bareEncodeTapeAbi outCap)
-        rfl rfl hdom hin hscr hm
-    dsimp only [bareVmUnit, bareEncodeTapeAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
-      List.toList_toArray, List.getD]
-    refine bare_encode_tape_wp bareVmEnv (bareVmEnv_has_self rfl) (bareVmEnv_has_self rfl)
-      (bareVmEnv_has_self rfl) (bareVmEnv_has_self rfl) (bareVmEnv_has_self rfl) _ m _ _
-      ⟨b0, b1, b2, arenaMem inRest, hm',
-        by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b0.length < 2 ^ 64)],
-        by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b1.length < 2 ^ 64)],
-        by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b2.length < 2 ^ 64)],
-        hfit0, hfit1, hfit2, fun rc obs' m' hobs'Len hm1 h1 h0 => ?_⟩
-    have hmOut : (Eq (obs'.At p2) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by
-      simp only [bytes] at hm1; exact sep_ac hm1
-    have hload : Mem.loadBytes m' p2 outCap = some obs' := by
-      have hl := loadBytes_sep_At (by omega : obs'.length ≤ 2 ^ 64) hmOut
-      rwa [hobs'Len, hb2Len] at hl
-    refine ⟨#[obs'], ArenaReadsOuts.singleton hload, rfl, by simp [hobs'Len, hb2Len], ?_, ?_⟩
-    · intro hne
-      rw [← hb0, ← hb1]; simpa [hobs'Len, hb2Len] using h1 hne
-    · intro nodes enc hd he hle
-      rw [← hb0] at he; rw [← hb1] at hd; rw [← hb2Len] at hle
-      simpa using h0 nodes enc hd he hle
+  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+  obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, _, hb0, hb1, hb2Len,
+    hfit0, hfit1, hfit2, hm'⟩ := bare_arena_2in_1scr (abi := bareEncodeTapeAbi outCap)
+      rfl rfl hdom hin hscr hm
+  dsimp only [bareVmUnit, bareEncodeTapeAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
+    List.toList_toArray, List.getD]
+  refine bare_encode_tape_wp bareVmEnv (bareVmEnv_has_self rfl) (bareVmEnv_has_self rfl)
+    (bareVmEnv_has_self rfl) (bareVmEnv_has_self rfl) (bareVmEnv_has_self rfl) _ m _ _
+    ⟨b0, b1, b2, arenaMem inRest, hm',
+      bv64_toNat_len hfit0, bv64_toNat_len hfit1, bv64_toNat_len hfit2,
+      hfit0, hfit1, hfit2, fun rc obs' m' hobs'Len hm1 h1 h0 => ?_⟩
+  refine ⟨#[obs'], ArenaReadsOuts.singleton (bare_arena_load_out hobs'Len hb2Len hfit2 hm1), rfl,
+    by simp [hobs'Len, hb2Len], ?_, ?_⟩
+  · intro hne
+    rw [← hb0, ← hb1]; simpa [hobs'Len, hb2Len] using h1 hne
+  · intro nodes enc hd he hle
+    rw [← hb0] at he; rw [← hb1] at hd; rw [← hb2Len] at hle
+    simpa using h0 nodes enc hd he hle
 
 /-- Arch-free verified `NativeProc` for `bare_encode_tape`. -/
 @[expose] public def bareEncodeTapeProc (outCap : Nat := 16384) : NativeProc where

@@ -5,9 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_update_target_and_best_phases
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_without_updating_phases
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_after_conflict
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Deps
@@ -82,24 +80,21 @@ private theorem btMem_hdr_congr {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg
       (array (t := i32) h2.frame_trail ftrl ⋆ (array (t := i32) h2.heap hp ⋆
       (array (t := i32) h2.pos ps ⋆ (array64 h2.score sc ⋆ R)))))))))))))) m) :
     (BacktrackMem p h1 vals ptgt pbst fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) m := by
-  have hv := congrArg FullHdrCfg.values hcfg
-  have hpt := congrArg FullHdrCfg.phases_target hcfg
-  have hpb := congrArg FullHdrCfg.phases_best hcfg
-  have hfl := congrArg FullHdrCfg.flags hcfg
-  have hlv := congrArg FullHdrCfg.level hcfg
-  have hrs := congrArg FullHdrCfg.reason hcfg
-  have htr := congrArg FullHdrCfg.trail hcfg
-  have htp := congrArg FullHdrCfg.trail_pos hcfg
-  have hqs := congrArg FullHdrCfg.q_stamp hcfg
-  have hft := congrArg FullHdrCfg.frame_trail hcfg
-  have hhp := congrArg FullHdrCfg.heap hcfg
-  have hps := congrArg FullHdrCfg.pos hcfg
-  have hsc := congrArg FullHdrCfg.score hcfg
-  dsimp only [FullHdr.cfg] at hv hpt hpb hfl hlv hrs htr htp hqs hft hhp hps hsc
   unfold BacktrackMem
-  dsimp only [FullHdr.At]
-  rw [hv, hpt, hpb, hfl, hlv, hrs, htr, htp, hqs, hft, hhp, hps, hsc]
-  exact sep_ac hm
+  rw [show h1.values = h2.values from congrArg (·.values) hcfg,
+    show h1.phases_target = h2.phases_target from congrArg (·.phases_target) hcfg,
+    show h1.phases_best = h2.phases_best from congrArg (·.phases_best) hcfg,
+    show h1.flags = h2.flags from congrArg (·.flags) hcfg,
+    show h1.level = h2.level from congrArg (·.level) hcfg,
+    show h1.reason = h2.reason from congrArg (·.reason) hcfg,
+    show h1.trail = h2.trail from congrArg (·.trail) hcfg,
+    show h1.trail_pos = h2.trail_pos from congrArg (·.trail_pos) hcfg,
+    show h1.q_stamp = h2.q_stamp from congrArg (·.q_stamp) hcfg,
+    show h1.frame_trail = h2.frame_trail from congrArg (·.frame_trail) hcfg,
+    show h1.heap = h2.heap from congrArg (·.heap) hcfg,
+    show h1.pos = h2.pos from congrArg (·.pos) hcfg,
+    show h1.score = h2.score from congrArg (·.score) hcfg]
+  fperm [BacktrackMem] hm
 
 private theorem rawHdr_cur_vars (h : FullHdr) (hl unass qsi qss te prop cl : BitVec 64) :
     (backtrackRawHdrSet h hl unass qsi qss te prop cl).cur_vars = h.cur_vars := by

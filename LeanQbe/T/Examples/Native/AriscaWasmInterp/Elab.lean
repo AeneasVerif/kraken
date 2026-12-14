@@ -17,8 +17,8 @@ public meta import LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 
 Computes `ByteChunk` literals and combined `flatNat` in safe compiled Lean (`0` `unsafe`, `0`
 `evalExpr`) and emits them via `mkRawNatLit` as `noncomputable` kernel constants (avoiding decimal
-source bloat and C codegen), while every `encodeFnSliceChunk` equality theorem remains 100%
-kernel-checked via `t_kernel_rfl` at each shard.
+source bloat and C codegen), while every `encodeFnSliceChunk` and `filterMap`-slice equality
+theorem remains 100% kernel-checked via `t_kernel_rfl` and direct `fm_map_cons_aux` proof terms.
 -/
 
 set_option autoImplicit false
@@ -26,6 +26,17 @@ set_option autoImplicit false
 public section
 
 namespace LeanQbe.T.Examples.Native.AriscaWasmInterp.Elab
+
+universe u v w
+
+/-- One step of `(idxs.filterMap f).map g = slice` without expanding `g` (internal shard helper). -/
+public theorem fm_map_cons_aux {α : Type u} {β : Type v} {γ : Type w}
+    (f : γ → Option α) (g : α → β)
+    (i : γ) (is : List γ) (x : α) (xs : List β)
+    (hx : f i = some x)
+    (hrest : (is.filterMap f).map g = xs) :
+    ((i :: is).filterMap f).map g = g x :: xs := by
+  simp only [List.filterMap_cons, hx, List.map_cons, hrest]
 
 meta section
 
@@ -56,18 +67,85 @@ private def readChunkDecl (declNm : Name) : MetaM ByteChunk := do
   return ⟨← natOf "arisca_combine_chunks" "chunk len" lE,
     ← natOf "arisca_combine_chunks" "chunk val" vE⟩
 
-/-- Emit `noncomputable def <id> : ByteChunk` matching `encodeFnSliceChunk` of `guestWm` slices. -/
-syntax (name := ariscaGuestChunkCmd)
-  "arisca_guest_chunk " ident " := " sepBy(num, ",") : command
+private def findGuestWfConst (env : Environment) (i : Nat) : Option Name := Id.run do
+  let base := `LeanQbe.T.Examples.Arisca.Build
+  for s in [:9] do
+    let nm := Name.mkStr (Name.mkStr base s!"GuestWmWasmS0{s}") s!"wf_{i}"
+    if env.contains nm then
+      return some nm
+  return none
 
-@[command_elab ariscaGuestChunkCmd]
-def elabAriscaGuestChunk : CommandElab
-  | `(arisca_guest_chunk $id:ident := $[$ns:num],*) => do
+private def buildGuestFnsPf (fE gE : Lean.Expr) :
+    List (Nat × Lean.Expr) → Lean.Expr × Lean.Expr × Lean.Expr
+  | [] =>
+    let natTy := mkConst ``Nat
+    let fnTy := mkConst ``Fn
+    let listFnTy := mkApp (mkConst ``List [.succ .zero]) fnTy
+    let listFnNil := mkApp (mkConst ``List.nil [.succ .zero]) fnTy
+    (mkListNil natTy, listFnNil,
+      mkApp2 (mkConst ``Eq.refl [.succ (.succ .zero)]) listFnTy listFnNil)
+  | (i, wfE) :: rest =>
+    let (isE, xsE, hrest) := buildGuestFnsPf fE gE rest
+    let natTy := mkConst ``Nat
+    let wfuncTy := mkConst ``WFunc
+    let fnTy := mkConst ``Fn
+    let optWFuncTy := mkOptionTy wfuncTy
+    let iE := lit i
+    let hx := mkEqRefl optWFuncTy (mkSomeExpr wfuncTy wfE)
+    let pf := mkAppN (mkConst ``fm_map_cons_aux [.zero, .succ .zero, .zero])
+      #[wfuncTy, fnTy, natTy, fE, gE, iE, isE, wfE, xsE, hx, hrest]
+    (mkListCons natTy iE isE,
+      mkApp3 (mkConst ``List.cons [.succ .zero]) fnTy (mkApp gE wfE) xsE,
+      pf)
+
+/-- Emit `stem.{idxs, slice, chunk, fns_eq}` for a guest Wasm function slice with
+`noncomputable` `slice`/`chunk` (0 compiled IR) and direct kernel-checked `fm_map_cons_aux` proof.
+The caller proves `stem.chunk_eq : encodeFnSliceChunk stem.slice = stem.chunk := by t_kernel_rfl`
+as a top-level theorem so Lean's `Elab.async` checks chunks in parallel. -/
+syntax (name := ariscaGuestSliceCmd)
+  "arisca_guest_slice " ident " := " sepBy(num, ",") : command
+
+@[command_elab ariscaGuestSliceCmd]
+def elabAriscaGuestSlice : CommandElab
+  | `(arisca_guest_slice $stem:ident := $[$ns:num],*) => do
       let idxs := ns.toList.map (·.getNat)
+      let stemNm := (← getCurrNamespace) ++ stem.getId
+      let idxsNm := stemNm ++ `idxs
+      let sliceNm := stemNm ++ `slice
+      let chunkNm := stemNm ++ `chunk
+      let (fE, wfPairs) ← liftTermElabM do
+        let env ← getEnv
+        let guestWmFuncsE := mkApp (mkConst ``WModule.funcs) (mkConst ``guestWm)
+        let fE ← withLocalDeclD `i (mkConst ``Nat) fun iVar => do
+          let body ← mkAppM ``GetElem?.getElem? #[guestWmFuncsE, iVar]
+          mkLambdaFVars #[iVar] body
+        let pairs ← idxs.mapM fun i => do
+          let some wfNm := findGuestWfConst env i
+            | throwError "arisca_guest_slice: missing GuestWmWasmS0*.wf_{i}"
+          pure (i, mkConst wfNm)
+        pure (fE, pairs)
+      let gE := mkApp (mkConst ``lowerFn) (mkConst ``guestWm)
+      let (idxsValE, sliceValE, fnsPf) := buildGuestFnsPf fE gE wfPairs
       let slice : List Fn := (idxs.filterMap (fun i => guestWm.funcs[i]?)).map (lowerFn guestWm)
       let bc := encodeFnSliceChunk slice
-      let fullNm := (← getCurrNamespace) ++ id.getId
-      liftCoreM <| addNoncompByteChunk fullNm bc
+      let natTy := mkConst ``Nat
+      let wfuncTy := mkConst ``WFunc
+      let fnTy := mkConst ``Fn
+      let listFnTy := mkApp (mkConst ``List [.succ .zero]) fnTy
+      liftCoreM do
+        addDef idxsNm (mkListTy natTy) idxsValE true
+        addDef sliceNm listFnTy sliceValE false
+        addNoncompByteChunk chunkNm bc
+        let fnsLhs := mkApp4 (mkConst ``List.map [.zero, .succ .zero]) wfuncTy fnTy gE
+          (mkApp4 (mkConst ``List.filterMap [.zero, .zero]) natTy wfuncTy fE (mkConst idxsNm))
+        let fnsEqTy := mkApp3 (mkConst ``Eq [.succ (.succ .zero)]) listFnTy fnsLhs
+          (mkConst sliceNm)
+        addDecl (.thmDecl {
+          name := stemNm ++ `fns_eq
+          levelParams := []
+          type := fnsEqTy
+          value := fnsPf
+        })
   | _ => throwUnsupportedSyntax
 
 /-- Emit `noncomputable def <id> : ByteChunk` matching `encodeFnSliceChunk` of a host slice. -/

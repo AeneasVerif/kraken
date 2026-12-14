@@ -9,14 +9,13 @@ public import LeanQbe.T.Examples.Vibesat.Mab.Ref
 public import LeanQbe.T.Examples.Vibesat.Mab.Src
 public import LeanQbe.T.Examples.Vibesat.Mab.Spec
 public import LeanQbe.T.Examples.Vibesat.Mab.ProofsCore
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_add
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_switch_search_mode
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Restart
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
@@ -43,10 +42,11 @@ set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 set_option framecalc.fcall.v2 true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Mab.Proofs
 
-open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
+open Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Proofs.Lib LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64 LeanQbe.T.Examples.Kissat.Spec.Heap
@@ -59,6 +59,12 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 fc_unfold MabApplyMem
 fc_unfold HeapMem
 fc_unfold SearchMem
+
+local fc_grind_recipe! mab_sc_keep :=
+  "ftactic => exact ⟨_, ‹_›, by first | fperm [MabApplyMem] | framecalc⟩"
+
+local fc_grind_recipe! mab_gu_keep :=
+  "ftactic => refine ⟨_, ‹_›, ‹_›, by first | fperm [GuMem] | framecalc⟩"
 
 /-! ## 5. `vibesat_mab_apply_arm` WP Proof -/
 
@@ -94,8 +100,7 @@ public theorem vibesat_mab_apply_arm_wp (Γ : Env)
   unfold Func.wp vibesat_mab_apply_arm_body
   sym =>
     fsteps_nogrp
-    · ftactic => exact hret_noop
-    · ftactic => exact hret_noop
+    all_goals try (ftactic => exact hret_noop)
     · fjoin_same
       · fsteps_nogrp
         fjoin0! (fun m1 => ∃ sc1 : List (BitVec 64),
@@ -109,10 +114,11 @@ public theorem vibesat_mab_apply_arm_wp (Γ : Env)
                 (MabApplyMem hp h fl hpa ps2 qs (lenList hsc1_len) ⋆ R) m2)
             (μ := fun (v, ()) => h.cur_vars.toNat - v.toNat)
           · fsteps_nogrp
-            · ftactic => exact ⟨Nat.zero_le _, ps, rfl, by framecalc⟩
+            · ftactic => exact ⟨Nat.zero_le _, ps, rfl, by fperm [MabApplyMem]⟩
           · fsteps_nogrp
             · ftactic => c0_grind
-            · ftactic => refine ⟨by c0_grind, _, ?_, by framecalc⟩; c0_grind
+            · ftactic =>
+                refine ⟨by c0_grind, _, ?_, by first | fperm [MabApplyMem] | framecalc⟩; c0_grind
             · ftactic =>
                 have hps2_len := ‹List.length _ = ps.length›
               floop_inv
@@ -122,14 +128,15 @@ public theorem vibesat_mab_apply_arm_wp (Γ : Env)
                 (μ := fun (v3, ()) => h.cur_vars.toNat - v3.toNat)
               · fsteps_nogrp
                 · ftactic =>
-                    exact ⟨Nat.zero_le _, 0#64, hpa, lenList hps2_len, rfl, hps2_len, by framecalc⟩
+                    exact ⟨Nat.zero_le _, 0#64, hpa, lenList hps2_len, rfl, hps2_len,
+                      by fperm [MabApplyMem]⟩
               · fsteps_nogrp
                 · fjoin0! (fun m4 => ∃ hl4 hpa4 ps4,
                     hpa4.length = hpa.length ∧ ps4.length = ps.length ∧
                     (MabApplyMem hp (h.set_heap_len hl4) fl hpa4 ps4 qs (lenList hsc1_len) ⋆ R) m4)
                   · fsteps_nogrp
                     · ftactic => c0_grind
-                    · ftactic => exact ⟨by c0_grind, _, _, _, ‹_›, ‹_›, by framecalc⟩
+                    · ftactic => exact ⟨by c0_grind, _, _, _, ‹_›, ‹_›, by fperm [MabApplyMem]⟩
                   · fsteps_nogrp
                     · ftactic =>
                         have _ := heapOk_of_mab hcv32 hhpa hps hsc ‹_› ‹_› ‹_›
@@ -138,9 +145,10 @@ public theorem vibesat_mab_apply_arm_wp (Γ : Env)
                       fsteps_nogrp
                       ftactic =>
                         simp only [set_heap_len_idem] at *
-                        refine ⟨_, _, _, ?_, ?_, by framecalc⟩ <;> omega
-                    · ftactic => exact ⟨_, _, _, ‹_›, ‹_›, by framecalc⟩
-                · ftactic => exact hQ _ _ _ _ _ ‹_› ‹_› ‹_› (by framecalc)
+                        refine ⟨_, _, _, ?_, ?_, by first | fperm [MabApplyMem] | framecalc⟩ <;>
+                          omega
+                    · ftactic => exact ⟨_, _, _, ‹_›, ‹_›, by fperm [MabApplyMem]⟩
+                · ftactic => exact hQ _ _ _ _ _ ‹_› ‹_› ‹_› (by fperm [MabApplyMem])
         · fjoin0_same
           · floop_inv
               (inv := fun (v, ()) m1 => v.toNat ≤ h.cur_vars.toNat ∧
@@ -154,25 +162,27 @@ public theorem vibesat_mab_apply_arm_wp (Γ : Env)
                   sc2.length = sc.length ∧ (MabApplyMem hp h fl hpa ps qs sc2 ⋆ R) m2)
                 · fsteps_nogrp
                   · ftactic => c0_grind
-                  · ftactic => exact ⟨by c0_grind, _, ‹_›, by framecalc⟩
+                  · ftactic => exact ⟨by c0_grind, _, ‹_›, by fperm [MabApplyMem]⟩
                 · fsteps_nogrp
                   · fjoin_same
                     · fjoin0! (fun m2 => ∃ sc2 : List (BitVec 64),
                         sc2.length = sc.length ∧ (MabApplyMem hp h fl hpa ps qs sc2 ⋆ R) m2)
-                      · ftactic => exact ⟨_, ‹_›, by framecalc⟩
+                      · frecipe mab_sc_keep
                       · fsteps_nogrp
                         · fjoin_same
                           · fsteps_nogrp; fcall hFrom; fsteps_nogrp; fcall hMul
                             fsteps_nogrp; fcall hMul; fsteps_nogrp
                             fjoin_same
                             · fsteps_nogrp; fcall hAdd; fsteps_nogrp
-                              · ftactic => refine ⟨_, ?_, by framecalc⟩; c0_grind
+                              · ftactic =>
+                                  refine ⟨_, ?_, by first | fperm [MabApplyMem] | framecalc⟩
+                                  c0_grind
                             · fsteps_nogrp; fcall hMul; fsteps_nogrp
                           · fsteps_nogrp
-                        · ftactic => exact ⟨_, ‹_›, by framecalc⟩
+                        · frecipe mab_sc_keep
                     · fsteps_nogrp
-                  · ftactic => exact ⟨_, ‹_›, by framecalc⟩
-              · ftactic => exact ⟨_, ‹_›, by framecalc⟩
+                  · frecipe mab_sc_keep
+              · frecipe mab_sc_keep
           · fsteps_nogrp
             · ftactic => exact ⟨sc, rfl, hm⟩
       · fsteps_nogrp
@@ -187,21 +197,7 @@ private abbrev GuMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
 
 fc_unfold GuMem
 
-private theorem guMem_to_array {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
-    {vs : ArrVals} {R : Mem 64 → Prop} {gu : List (BitVec 32)} {m : Mem 64}
-    (hm : GuMem hp h ext vs R gu m) :
-    (array (t := i32) h.glue_used gu ⋆
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (searchArrs.filter (· ∉ [.glue_used])) vs ⋆ swpSchedRegion h ⋆ R)) m := by
-  unfold GuMem at hm; exact sep_cast hm (by ac_rfl)
-
-private theorem guMem_of_array {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
-    {vs : ArrVals} {R : Mem 64 → Prop} {gu : List (BitVec 32)} {m : Mem 64}
-    (hm : (array (t := i32) h.glue_used gu ⋆
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (searchArrs.filter (· ∉ [.glue_used])) vs ⋆ swpSchedRegion h ⋆ R)) m) :
-    GuMem hp h ext vs R gu m := by
-  unfold GuMem; exact sep_cast hm (by ac_rfl)
+local fc_simp_set! mabGuSimp := [GuMem, ArrSet.cons, ArrSet.nil, sep_emp]
 
 private theorem searchSparseInv_set_gu_lt23 {F0 : CNF Nat} {h : FullHdr} {vs : ArrVals}
     {gu' : List (BitVec 32)} (hinv : SearchSparseInv F0 h vs)
@@ -218,8 +214,7 @@ private theorem searchSparseInv_mab_apply {F0 : CNF Nat} {h : FullHdr} {vs : Arr
     (hinv : SearchSparseInv F0 h vs) :
     SearchSparseInv F0 (h.set_heap_len hl')
       (((vs.set .heap hpa').set .pos ps').set .score sc') := by
-  rcases hinv with ⟨F_cur, hw⟩
-  cases vs
+  rcases hinv with ⟨F_cur, hw⟩; cases vs
   exact ⟨F_cur, { hw with witness := { hw.witness with } }⟩
 
 private theorem arrLensOk_mab_apply {h : FullHdr} {vs : ArrVals}
@@ -240,8 +235,7 @@ private theorem searchMem_carve_gu {hp : BitVec 64} {h : FullHdr}
     (hm : (SearchMem hp h ext vs ⋆ R) m) :
     GuMem hp h ext vs R vs.glue_used m := by
   unfold SearchMem at hm; fcarve [.glue_used] at hm
-  simp only [GuMem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm ⊢
-  framecalc using hm
+  fsimp [mabGuSimp] at hm ⊢; simp only [arrset_simp] at hm ⊢; fperm hm
 
 private theorem searchMem_merge_gu {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {gu' : List (BitVec 32)}
@@ -250,25 +244,28 @@ private theorem searchMem_merge_gu {hp : BitVec 64} {h : FullHdr}
   unfold SearchMem; fcarve [.glue_used]
   rw [show ArrSet h (searchArrs.filter (· ∉ [.glue_used])) (vs.set .glue_used gu') =
     ArrSet h (searchArrs.filter (· ∉ [.glue_used])) vs by arr_congr]
-  simp only [GuMem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm ⊢
-  framecalc using hm
+  fsimp [mabGuSimp] at hm ⊢; simp only [arrset_simp] at hm ⊢; fperm hm
+
+private abbrev MabSwitchQ (F0 : CNF Nat) (hp : BitVec 64) (h : FullHdr)
+    (R : Mem 64 → Prop) (Q : Post []) : Prop :=
+  ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+    M6Geom hp ext' → h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.arena_len = h.arena_len →
+    h'.first_reducible = h.first_reducible → h'.wlen = h.wlen → h'.trail_end = h.trail_end →
+    h'.propagated = h.propagated → h'.cur_level = h.cur_level → h'.tmp_len = h.tmp_len →
+    h'.min_clr_len = h.min_clr_len → h'.inconsistent = h.inconsistent →
+    h'.dense_mode = h.dense_mode → h'.extend_len = h.extend_len → h'.fuel = h.fuel →
+    h'.oom = h.oom → ArrLensOk h' searchArrs vs' → SearchSparseInv F0 h' vs' →
+    (SearchMem hp h' ext' vs' ⋆ R) m' → Q () m'
 
 private theorem finish_mab_q {F0 : CNF Nat} {hp : BitVec 64} {h h' : FullHdr}
     {ext' : List (BitVec 64)} {vs' : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64} {Q : Post []}
     (hm6' : M6Geom hp ext') (hv : searchView h' = searchView h)
     (hfl : h'.fuel = h.fuel) (hoom : h'.oom = h.oom)
     (hlen' : ArrLensOk h' searchArrs vs') (hinv' : SearchSparseInv F0 h' vs')
-    (hm' : (SearchMem hp h' ext' vs' ⋆ R) m')
-    (hQ : ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-      M6Geom hp ext' → h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.arena_len = h.arena_len →
-      h'.wlen = h.wlen → h'.trail_end = h.trail_end → h'.propagated = h.propagated →
-      h'.cur_level = h.cur_level → h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
-      h'.inconsistent = h.inconsistent → h'.dense_mode = h.dense_mode →
-      h'.extend_len = h.extend_len → h'.fuel = h.fuel → h'.oom = h.oom →
-      ArrLensOk h' searchArrs vs' → SearchSparseInv F0 h' vs' →
-      (SearchMem hp h' ext' vs' ⋆ R) m' → Q () m') : Q () m' :=
+    (hm' : (SearchMem hp h' ext' vs' ⋆ R) m') (hQ : MabSwitchQ F0 hp h R Q) : Q () m' :=
   hQ h' ext' vs' m' hm6' (congrArg SearchCoreView.cfg hv)
     (congrArg SearchCoreView.cur_vars hv) (congrArg SearchCoreView.arena_len hv)
+    (congrArg SearchCoreView.first_reducible hv)
     (congrArg SearchCoreView.wlen hv) (congrArg SearchCoreView.trail_end hv)
     (congrArg SearchCoreView.propagated hv) (congrArg SearchCoreView.cur_level hv)
     (congrArg SearchCoreView.tmp_len hv) (congrArg SearchCoreView.min_clr_len hv)
@@ -283,14 +280,7 @@ private theorem finish_mab_gu {F0 : CNF Nat} {hp : BitVec 64} {h h1 : FullHdr}
     (hlen1 : ArrLensOk h1 searchArrs vs1) (hinv1 : SearchSparseInv F0 h1 vs1)
     (hm' : GuMem hp h1 ext1 vs1 R gu' m')
     (hgl : gu'.length = 64) (h23 : gu'[23]? = vs1.glue_used[23]?)
-    (hQ : ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-      M6Geom hp ext' → h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.arena_len = h.arena_len →
-      h'.wlen = h.wlen → h'.trail_end = h.trail_end → h'.propagated = h.propagated →
-      h'.cur_level = h.cur_level → h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
-      h'.inconsistent = h.inconsistent → h'.dense_mode = h.dense_mode →
-      h'.extend_len = h.extend_len → h'.fuel = h.fuel → h'.oom = h.oom →
-      ArrLensOk h' searchArrs vs' → SearchSparseInv F0 h' vs' →
-      (SearchMem hp h' ext' vs' ⋆ R) m' → Q () m') : Q () m' :=
+    (hQ : MabSwitchQ F0 hp h R Q) : Q () m' :=
   finish_mab_q hm6_1 hv1 hfl1 hoom1 (arrLensOk_set hlen1 .glue_used gu' hgl)
     (searchSparseInv_set_gu_lt23 hinv1 h23) (searchMem_merge_gu hm') hQ
 
@@ -313,8 +303,8 @@ private theorem searchMem_merge_mabApply {hp : BitVec 64} {h : FullHdr}
       ArrSet h (searchArrs.filter (· ∉ mabApplyArrs)) vs by arr_congr]
   unfold MabApplyMem at hm
   simp only [mabApplyArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
-    FullHdr.set_heap_len]
-  framecalc using hm
+    FullHdr.set_heap_len, array64_eq_array] at hm ⊢
+  fperm hm
 
 private theorem mab_apply_tail {Γ : Env}
     (hApply : Γ.Has "vibesat_mab_apply_arm" mabApplyArmSpec)
@@ -327,14 +317,7 @@ private theorem mab_apply_tail {Γ : Env}
     (hinv1 : SearchSparseInv F0 h1 vs1)
     (hgu3_len : gu3.length = 64) (hgu3_23 : gu3[23]? = vs1.glue_used[23]?)
     (hm : GuMem hp h1 ext1 vs1 R (gu3.set 9 arm32) m1)
-    (hQ : ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-      M6Geom hp ext' → h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.arena_len = h.arena_len →
-      h'.wlen = h.wlen → h'.trail_end = h.trail_end → h'.propagated = h.propagated →
-      h'.cur_level = h.cur_level → h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
-      h'.inconsistent = h.inconsistent → h'.dense_mode = h.dense_mode →
-      h'.extend_len = h.extend_len → h'.fuel = h.fuel → h'.oom = h.oom →
-      ArrLensOk h' searchArrs vs' → SearchSparseInv F0 h' vs' →
-      (SearchMem hp h' ext' vs' ⋆ R) m' → Q () m') :
+    (hQ : MabSwitchQ F0 hp h R Q) :
     Γ "vibesat_mab_apply_arm" [i64, i64] [] (hp, BitVec.setWidth 64 arm32, ()) m1 Q X := by
   let vs3 := vs1.set .glue_used (gu3.set 9 arm32)
   have hsm3 := searchMem_merge_gu hm
@@ -356,8 +339,8 @@ private theorem mab_apply_tail {Γ : Env}
     by have : vs3.score.length = h1.max_vars.toNat := hlen3 .score (by decide); omega,
     by have : vs3.q_stamp.length = h1.max_vars.toNat := hlen3 .q_stamp (by decide); omega,
     by simp only [MabApplyMem, mabApplyArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
-         vs3] at hsm3 ⊢
-       framecalc using hsm3, ?_⟩
+         array64_eq_array, vs3] at hsm3 ⊢
+       fperm hsm3, ?_⟩
   intro hl4 hpa4 ps4 sc4 m4 hh4 hp4 hs4 hm4
   exact finish_mab_q hm6_1 (by cases h1; exact hview1) (by cases h1; exact hfl1)
     (by cases h1; exact hoom1) (arrLensOk_mab_apply hlen3 hh4 hp4 hs4)
@@ -384,7 +367,7 @@ private theorem mab_ucb1_wp {Γ : Env}
     · fjoin_same (fun (arm32, _ai4, ()) => arm32.toNat < 3)
       · fsteps_nogrp
         ftactic =>
-          exact wp_call_of_spec _ _ (hk _ _ ‹_› (by framecalc))
+          exact wp_call_of_spec _ _ (hk _ _ ‹_› (by first | fperm | framecalc))
       · fsteps_nogrp
         · ftactic => assumption
         · ftactic =>
@@ -462,9 +445,9 @@ public theorem vibesat_mab_switch_mode_wp (Γ : Env)
         fsteps_nogrp
         · funbox_ctx hctx => [hQ, hview1, hm6_1, hb1, hlen1, hinv1]
           ftactic =>
-            refine finish_mab_gu hm6_1 hview1 hfl1 hoom1 hlen1 hinv1 (by framecalc) ?_ ?_ hQ
-            · omega
-            · subst_vars; simp [List.getElem?_set_ne]
+            refine finish_mab_gu hm6_1 hview1 hfl1 hoom1 hlen1 hinv1
+              (by first | fperm [GuMem] | framecalc) (by omega) ?_ hQ
+            subst_vars; simp [List.getElem?_set_ne]
         · fjoin_same (fun (ca, ()) => ca.toNat < 3)
           · fsteps_nogrp
             fjoin0! (fun m2 => ∃ gu2 : List (BitVec 32),
@@ -472,9 +455,9 @@ public theorem vibesat_mab_switch_mode_wp (Γ : Env)
             · fsteps_nogrp
               · funbox_ctx hctx => [hQ, hview1, hm6_1, hb1, hlen1, hinv1]
                 ftactic =>
-                  refine finish_mab_gu hm6_1 hview1 hfl1 hoom1 hlen1 hinv1 (by framecalc) ?_ ?_ hQ
-                  · omega
-                  · subst_vars; simp [List.getElem?_set_ne, ‹_ = vs1.glue_used[23]?›]
+                  refine finish_mab_gu hm6_1 hview1 hfl1 hoom1 hlen1 hinv1
+                    (by first | fperm [GuMem] | framecalc) (by omega) ?_ hQ
+                  subst_vars; simp [List.getElem?_set_ne, ‹_ = vs1.glue_used[23]?›]
               · funbox_ctx hctx => [hQ, hview1, hm6_1, hb1, hlen1, hinv1]
                 ftactic =>
                   have hgu2_len := ‹List.length _ = 64›
@@ -487,11 +470,17 @@ public theorem vibesat_mab_switch_mode_wp (Γ : Env)
                     dsimp only [gu3]
                     rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
                     exact ‹gu2[23]? = _›
-                  fsplit_wp (mab_ucb1_wp hLog hSqrt hgu3_len ?_
-                    fun arm32 m' _ hm' =>
-                      mab_apply_tail hApply hm6_1 hview1 hfl1 hoom1 hb1 hlen1 hinv1
-                        hgu3_len hgu3_23 (guMem_of_array hm') hQ)
-                  subst_vars; exact guMem_to_array ‹_›
+                  let R_gu : Mem 64 → Prop := Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+                    ArrSet h1 (searchArrs.filter (· ∉ [ArrayFieldTag.glue_used])) vs1 ⋆
+                    swpSchedRegion h1 ⋆ R
+                  have hcont : ∀ (arm32 : BitVec 32) (m' : Mem 64), arm32.toNat < 3 →
+                      (array (t := i32) h1.glue_used (gu3.set 9 arm32) ⋆ R_gu) m' →
+                      Γ "vibesat_mab_apply_arm" [i64, i64] [] (hp, BitVec.setWidth 64 arm32, ())
+                        m' Q X :=
+                    fun arm32 m' _ hm' => mab_apply_tail hApply hm6_1 hview1 hfl1 hoom1 hb1 hlen1
+                      hinv1 hgu3_len hgu3_23 (by unfold GuMem; fperm [R_gu] hm') hQ
+                  fsplit_wp (mab_ucb1_wp (R_gu := R_gu) hLog hSqrt hgu3_len ?_ hcont)
+                  subst_vars; fperm [GuMem, R_gu]
             · fsteps_nogrp
               · fcall hRew
                 fjoin_same
@@ -504,21 +493,21 @@ public theorem vibesat_mab_switch_mode_wp (Γ : Env)
                     · fjoin0! (fun m4 => ∃ gu4 : List (BitVec 32),
                         gu4.length = 64 ∧ gu4[23]? = vs1.glue_used[23]? ∧
                         GuMem hp h1 ext1 vs1 R gu4 m4)
-                      · ftactic => refine ⟨_, ‹_›, ‹_›, by framecalc⟩
+                      · frecipe mab_gu_keep
                       · fsteps_nogrp
                         · ftactic =>
-                            refine ⟨_, ?_, ?_, by framecalc⟩
+                            refine ⟨_, ?_, ?_, by first | fperm [GuMem] | framecalc⟩
                             · omega
                             · subst_vars; simp [List.getElem?_set_ne, ‹_ = vs1.glue_used[23]?›]
-                        · ftactic => refine ⟨_, ‹_›, ‹_›, by framecalc⟩
+                        · frecipe mab_gu_keep
                     · fsteps_nogrp
                       · ftactic =>
-                          refine ⟨_, ?_, ?_, by framecalc⟩
+                          refine ⟨_, ?_, ?_, by first | fperm [GuMem] | framecalc⟩
                           · omega
                           · subst_vars
                             rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
                       · ftactic =>
-                          refine ⟨_, ?_, ?_, by framecalc⟩
+                          refine ⟨_, ?_, ?_, by first | fperm [GuMem] | framecalc⟩
                           · omega
                           · subst_vars; rw [List.getElem?_set_ne (by omega)]
                   · fsteps_nogrp
@@ -535,11 +524,11 @@ public theorem mabSwitchModeSpec_implies_searchM6 :
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hlen, hinv, hm, hQ⟩
   refine ⟨F0, h, ext, vs, R, hm6, hb, hlen, hinv, ?_, ?_⟩
   · simpa [empHdrFrame, sep_emp] using hm
-  · intro h' ext' vs' m' hm6' hcfg hcv hal hwl hte hpr hcl htl hmc hinc hdm hel hfl hoom
+  · intro h' ext' vs' m' hm6' hcfg hcv hal hfr hwl hte hpr hcl htl hmc hinc hdm hel hfl hoom
       hlen' hinv' hm'
     have hview : searchView h' = searchView h := by
       unfold searchView
-      rw [hcfg.symm, hcv, hal, hwl, hte, hpr, hcl, htl, hmc, hel, hdm, hinc, hoom]
+      rw [hcfg.symm, hcv, hal, hfr, hwl, hte, hpr, hcl, htl, hmc, hel, hdm, hinc, hoom]
     exact hQ h' ext' vs' m' hm6' hview hfl hoom hlen' hinv'
       (by simpa [empHdrFrame, sep_emp] using hm')
 
@@ -573,10 +562,10 @@ public theorem cert (Γ : Env) (hDeps : Γ.Sat deps) (hSelf : Γ.Sat Spec.specs)
     ⟨⟨rfl, rfl, rfl⟩, vibesat_mab_epoch_reward_wp Γ hLog⟩,
     ⟨⟨rfl, rfl, rfl⟩, vibesat_mab_ucb1_select_wp Γ hLog hSqrt⟩,
     ⟨⟨rfl, rfl, rfl⟩, vibesat_mab_apply_arm_wp Γ
-      (sat_at hDeps 0 rfl f64uAddSpec_xfree)
-      (sat_at hDeps 1 rfl f64uMulSpec_xfree)
-      (sat_at hDeps 2 rfl f64uFromU64Spec_xfree)
-      (sat_at hDeps 3 rfl pushHeapSpec_xfree)⟩,
+      (sat_at hDeps 0 rfl (fun _ _ _ _ _ h => h))
+      (sat_at hDeps 1 rfl (fun _ _ _ _ _ h => h))
+      (sat_at hDeps 2 rfl (fun _ _ _ _ _ h => h))
+      (sat_at hDeps 3 rfl (fun _ _ _ _ _ h => h))⟩,
     ⟨⟨rfl, rfl, rfl⟩, vibesat_mab_switch_mode_wp Γ
       (sat_at hDeps 4 rfl (by unfold switchModeSpec; xfree))
       hRew hLog hSqrt hApply⟩,

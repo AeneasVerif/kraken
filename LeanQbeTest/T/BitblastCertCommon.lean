@@ -48,7 +48,7 @@ public section
 
 namespace LeanQbeTest.T.BitblastCertCommon
 
-open Std Std.Sat Std.ExtHashMap Std.Tactic.BVDecide
+open Std Std.Internal.Sat Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.C0Step
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
 open LeanQbe.T.Examples.Bitblast.Ref

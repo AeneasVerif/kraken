@@ -210,22 +210,31 @@ public theorem mul_lt_mul_of_pos_right {a b c : R} (hab : a < b) (hc : 0 < c) :
 
 end CoreAlgebra
 
-/-! ### Private `Lean.Grind` Ordered-Ring Instances -/
+/-! ### Scoped `Lean.Grind` Ordered-Ring Instances (`ArchimedeanGrind`) -/
 
-private def powR {R : Type u} [ArchimedeanField R] (a : R) : Nat → R
-  | 0 => ofRat 1
-  | n + 1 => powR a n * a
+end ArchimedeanField
 
-private theorem archOfNat_eq {R : Type u} [ArchimedeanField R] (n : Nat) :
-    @OfNat.ofNat R n (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩) =
-      ofRat (n : Rat) := by
+namespace ArchimedeanGrind
+
+open ArchimedeanField
+
+@[expose] public def powR {R : Type u} [ArchimedeanField R] (a : R) (n : Nat) : R :=
+  Nat.rec (ofRat 1) (fun _ acc => acc * a) n
+
+@[expose, instance_reducible] public def ofNatR {R : Type u} [ArchimedeanField R]
+    (n : Nat) : OfNat R n :=
+  Nat.rec (motive := fun k => OfNat R k) inferInstance
+    (fun k _ => ⟨ofRat ((k + 1 : Nat) : Rat)⟩) n
+
+public theorem archOfNat_eq {R : Type u} [ArchimedeanField R] (n : Nat) :
+    @OfNat.ofNat R n (ofNatR n) = ofRat (n : Rat) := by
   cases n with
   | zero => exact ofRat_zero.symm
   | succ _ => rfl
 
-private instance (priority := low) instGrindCommRing {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.CommRing R where
-  ofNat := fun | 0 => inferInstance | n + 1 => ⟨ofRat ((n + 1 : Nat) : Rat)⟩
+public scoped instance (priority := low) instGrindCommRing {R : Type u}
+    [ArchimedeanField R] : Lean.Grind.CommRing R where
+  ofNat := ofNatR
   natCast := ⟨fun n => ofRat (n : Rat)⟩
   intCast := ⟨fun z => ofRat (z : Rat)⟩
   npow := ⟨powR⟩
@@ -237,9 +246,7 @@ private instance (priority := low) instGrindCommRing {R : Type u} [ArchimedeanFi
   left_distrib := left_distrib; right_distrib := right_distrib
   zero_mul := zero_mul; mul_zero := mul_zero; pow_zero _ := rfl; pow_succ _ _ := rfl
   ofNat_succ n := by
-    change ofRat ((n + 1 : Nat) : Rat) =
-      @OfNat.ofNat R n (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩)
-        + ofRat ((1 : Nat) : Rat)
+    change ofRat ((n + 1 : Nat) : Rat) = @OfNat.ofNat R n (ofNatR n) + ofRat ((1 : Nat) : Rat)
     rw [archOfNat_eq n, Rat.natCast_add, ofRat_add]
   ofNat_eq_natCast n := archOfNat_eq n
   intCast_neg i := by
@@ -248,45 +255,47 @@ private instance (priority := low) instGrindCommRing {R : Type u} [ArchimedeanFi
     change ofRat ((-i : Int) : Rat) * a = -(ofRat (i : Rat) * a)
     rw [Rat.intCast_neg, ofRat_neg, neg_mul]
   intCast_ofNat n := by
-    rw [archOfNat_eq n]; change ofRat ((n : Int) : Rat) = ofRat (n : Rat); rw [Rat.intCast_natCast]
+    rw [archOfNat_eq n]
+    change ofRat ((n : Int) : Rat) = ofRat (n : Rat); rw [Rat.intCast_natCast]
 
-private instance (priority := low) instStdLinearOrder {R : Type u} [ArchimedeanField R] :
-    Std.IsLinearOrder R where
+public scoped instance (priority := low) instStdLinearOrder {R : Type u}
+    [ArchimedeanField R] : Std.IsLinearOrder R where
   le_refl := le_refl; le_trans _ _ _ := le_trans; le_antisymm _ _ := le_antisymm
   le_total := le_total
 
-private instance (priority := low) instStdLawfulLT {R : Type u} [ArchimedeanField R] :
-    Std.LawfulOrderLT R where
+public scoped instance (priority := low) instStdLawfulLT {R : Type u}
+    [ArchimedeanField R] : Std.LawfulOrderLT R where
   lt_iff _ _ := lt_iff_le_not_le
 
-private instance (priority := low) instGrindOrderedAdd {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedAdd R where
+public scoped instance (priority := low) instGrindOrderedAdd {R : Type u}
+    [ArchimedeanField R] : Lean.Grind.OrderedAdd R where
   add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
 
-private instance (priority := low) instGrindOrderedRing {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedRing R where
+public scoped instance (priority := low) instGrindOrderedRing {R : Type u}
+    [ArchimedeanField R] : Lean.Grind.OrderedRing R where
   add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
   zero_lt_one := zero_lt_one
   mul_lt_mul_of_pos_left h hc := mul_lt_mul_of_pos_left h hc
   mul_lt_mul_of_pos_right h hc := mul_lt_mul_of_pos_right h hc
 
-end ArchimedeanField
-
-open ArchimedeanField
-
-@[local grind =] private theorem ofRat_zero_gr {R : Type u} [ArchimedeanField R] :
+@[scoped grind =] public theorem ofRat_zero_gr {R : Type u} [ArchimedeanField R] :
     ofRat (R := R) 0 = (0 : R) := ofRat_zero
-@[local grind =] private theorem ofRat_one_mul_gr {R : Type u} [ArchimedeanField R] (x : R) :
+@[scoped grind =] public theorem ofRat_one_mul_gr {R : Type u} [ArchimedeanField R] (x : R) :
     ofRat (R := R) 1 * x = x := one_mul x
-@[local grind =] private theorem mul_ofRat_one_gr {R : Type u} [ArchimedeanField R] (x : R) :
+@[scoped grind =] public theorem mul_ofRat_one_gr {R : Type u} [ArchimedeanField R] (x : R) :
     x * ofRat (R := R) 1 = x := mul_one x
-@[local grind =] private theorem ofRat_two_mul_gr {R : Type u} [ArchimedeanField R] (x : R) :
+@[scoped grind =] public theorem ofRat_two_mul_gr {R : Type u} [ArchimedeanField R] (x : R) :
     ofRat (R := R) 2 * x = x + x := by
   have h2 : ofRat (R := R) 2 = ofRat 1 + ofRat 1 := by
     rw [← ofRat_add]; exact congrArg ofRat (by grind)
   rw [h2, right_distrib, one_mul]
-@[local grind =] private theorem mul_ofRat_two_gr {R : Type u} [ArchimedeanField R] (x : R) :
+@[scoped grind =] public theorem mul_ofRat_two_gr {R : Type u} [ArchimedeanField R] (x : R) :
     x * ofRat (R := R) 2 = x + x := by rw [mul_comm, ofRat_two_mul_gr]
+
+end ArchimedeanGrind
+
+open ArchimedeanField
+open scoped ArchimedeanGrind
 
 namespace ArchimedeanField
 

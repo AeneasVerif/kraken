@@ -56,29 +56,50 @@ typedef struct {
  *      BREP_NF_SQRT2       : d = 2, M(z) = z^2 - 2,           theta = sqrt(2)
  *      BREP_NF_SQRT3       : d = 2, M(z) = z^2 - 3,           theta = sqrt(3)
  *      BREP_NF_SQRT2_SQRT3 : d = 4, M(z) = z^4 - 10z^2 + 1,   theta = sqrt(2)+sqrt(3)
+ *      BREP_NF_QUAD_D      : d = 2, M(z) = z^2 - d,           theta = sqrt(d)
+ *      BREP_NF_BIQUAD      : d = 4, M(z) = z^4 - 2(d1+d2)z^2 + (d1-d2)^2,
+ *                            theta = sqrt(d1) + sqrt(d2) (1 < d1 < d2 square-free)
+ *      BREP_NF_PRIMITIVE   : arbitrary real Q[z]/(M(z)), deg in 1..BREP_NF_MAX_DEG (16)
  * ============================================================================ */
-#define BREP_NF_MAX_DEG 4
+#define BREP_NF_INLINE_DEG 4
+#define BREP_NF_MAX_DEG    16
 
 typedef enum {
     BREP_NF_Q           = 0,
     BREP_NF_SQRT2       = 1,
     BREP_NF_SQRT3       = 2,
-    BREP_NF_SQRT2_SQRT3 = 3
+    BREP_NF_SQRT2_SQRT3 = 3,
+    BREP_NF_QUAD_D      = 4, /* dynamic Q(sqrt(d)), d > 1 square-free */
+    BREP_NF_BIQUAD      = 5, /* dynamic Q(sqrt(d1) + sqrt(d2)), 1 < d1 < d2 square-free */
+    BREP_NF_PRIMITIVE   = 6  /* arbitrary real Q[z]/(M(z)), deg in 1..BREP_NF_MAX_DEG (16) */
 } BrepNfKind;
 
 typedef struct {
     BrepNfKind kind;
-    u32        deg;                        /* 1, 2, or 4 */
-    i64        minpoly[BREP_NF_MAX_DEG+1]; /* monic integer minimal poly M(z) */
-    BrepBigRat theta_lo;                   /* exact certified lower bound for theta */
-    BrepBigRat theta_hi;                   /* exact certified upper bound for theta */
-    double     theta_approx;               /* fast preview only */
+    u32        deg;                                 /* 1..BREP_NF_MAX_DEG */
+    u64        quad_d;                              /* 0 for Q; d for deg 2; d1 for deg 4 */
+    u64        quad_d2;                             /* 0 for deg <= 2; d2 (> d1) for deg 4 */
+    i64        minpoly[BREP_NF_INLINE_DEG + 1];     /* legacy i64 minimal poly when deg <= 4 & fits i64 */
+    BrepBigRat theta_lo;                            /* exact certified lower bound for theta */
+    BrepBigRat theta_hi;                            /* exact certified upper bound for theta */
+    double     theta_approx;                        /* fast preview only */
+    BrepBigInt minpoly_bi[BREP_NF_MAX_DEG + 1];     /* exact integer primitive M(z), lc > 0 */
+    bool       has_minpoly_bi;                      /* true when minpoly_bi initialized */
 } BrepNumField;
 
 typedef struct {
-    u32        deg;                        /* field degree (1..4) */
-    BrepBigRat c[BREP_NF_MAX_DEG];         /* sum_{i=0}^{deg-1} c[i] * theta^i */
+    u32         deg;                                /* field degree (1..BREP_NF_MAX_DEG) */
+    BrepBigRat  c[BREP_NF_INLINE_DEG];              /* inline storage for i < 4 (100% source-compat!) */
+    BrepBigRat *c_ext;                              /* heap array of (deg - 4) elements iff deg > 4, else NULL */
 } BrepNfElem;
+
+static inline BrepBigRat *nfe_at(BrepNfElem *e, u32 i) {
+    return (i < BREP_NF_INLINE_DEG) ? &e->c[i] : &e->c_ext[i - BREP_NF_INLINE_DEG];
+}
+
+static inline const BrepBigRat *nfe_at_c(const BrepNfElem *e, u32 i) {
+    return (i < BREP_NF_INLINE_DEG) ? &e->c[i] : &e->c_ext[i - BREP_NF_INLINE_DEG];
+}
 
 typedef struct {
     BrepNfElem x, y, z;
@@ -744,6 +765,7 @@ u64  brep_x64_toponame_check_lineage(BrepCtx *ctx, const BrepX64TopoLineageView 
 u64  brep_ctx_init(BrepCtx *ctx, u64 flags);
 void brep_ctx_reset_stats(BrepCtx *ctx);
 void brep_shell_init(BrepShell *sh, BrepNfKind nf_kind);
+void brep_shell_init_field(BrepShell *sh, const BrepNumField *nf);
 void brep_shell_free(BrepShell *sh);
 void brep_witness_init(BrepBoolWitness *wit);
 void brep_witness_free(BrepBoolWitness *wit);
@@ -757,12 +779,18 @@ u64  brep_make_box_rat(BrepShell *sh,
 u64  brep_make_box_i64(BrepShell *sh, i64 x0, i64 y0, i64 z0, i64 x1, i64 y1, i64 z1);
 u64  brep_make_box_f64_exact(BrepShell *sh, double x0, double y0, double z0,
                              double x1, double y1, double z1);
+u64  brep_make_box_nf(BrepShell *sh, const BrepNumField *nf,
+                      const BrepNfElem *x0, const BrepNfElem *y0, const BrepNfElem *z0,
+                      const BrepNfElem *x1, const BrepNfElem *y1, const BrepNfElem *z1);
 
 /* Exact Extruded Simple CCW Polygon Prism along Z (handles wedges T32 & non-convex L-blocks T39a!) */
 u64  brep_make_extruded_poly_z_rat(BrepShell *sh, const BrepBigRat *xs, const BrepBigRat *ys,
                                    u32 n_verts, BrepBigRat z0, BrepBigRat z1);
 u64  brep_make_extruded_poly_z_i64(BrepShell *sh, const i64 *xs, const i64 *ys,
                                    u32 n_verts, i64 z0, i64 z1);
+u64  brep_make_extruded_poly_z_nf(BrepShell *sh, const BrepNumField *nf,
+                                  const BrepNfElem *xs, const BrepNfElem *ys, u32 n_verts,
+                                  const BrepNfElem *z0, const BrepNfElem *z1);
 
 /* Exact General 3D Planar Extrusion (arbitrary Q^3 frame + outer/hole polygons & full circles!) */
 typedef enum {
@@ -803,6 +831,10 @@ u64  brep_make_cyl_z_nf(BrepShell *sh, BrepNfKind nf_kind,
                         BrepNfElem cx, BrepNfElem cy,
                         BrepNfElem z0, BrepNfElem z1, BrepNfElem r,
                         BrepNfElem cos_phase, BrepNfElem sin_phase);
+u64  brep_make_cyl_z_nf_elem(BrepShell *sh, const BrepNumField *nf,
+                             const BrepNfElem *cx, const BrepNfElem *cy,
+                             const BrepNfElem *z0, const BrepNfElem *z1,
+                             const BrepNfElem *r);
 
 /* Exact Sphere (8 pure-Q stereographic octants) */
 u64  brep_make_sphere_nf(BrepShell *sh, BrepNfKind nf_kind,
@@ -816,6 +848,10 @@ u64  brep_make_torus_nf(BrepShell *sh, BrepNfKind nf_kind,
 u64  brep_make_cone_z_nf(BrepShell *sh, BrepNfKind nf_kind,
                          BrepNfElem cx, BrepNfElem cy,
                          BrepNfElem z_base, BrepNfElem z_apex, BrepNfElem r_base);
+u64  brep_make_cone_z_nf_elem(BrepShell *sh, const BrepNumField *nf,
+                              const BrepNfElem *cx, const BrepNfElem *cy,
+                              const BrepNfElem *z0, const BrepNfElem *z1,
+                              const BrepNfElem *r0, const BrepNfElem *r1);
 
 /* Exact One-Sheeted Hyperboloid along Z (skew-line revolution, non-orthogonal UV, pure-Q stereographic!) */
 u64  brep_make_hyperboloid_z_nf(BrepShell *sh, BrepNfKind nf_kind,
@@ -847,6 +883,36 @@ u64  brep_verify_step_watertight(const char *path, const BrepShell *ref_sh, Brep
 /* Exact Rigid Transformation (3x3 orthogonal matrix + translation over Q(theta)) */
 u64  brep_shell_transform_nf(BrepShell *out, const BrepShell *in, BrepNfKind dst_nf,
                              const BrepNfElem rot[3][3], const BrepVec3Nf *trans);
+u64  brep_shell_transform_field(BrepShell *out, const BrepShell *in, const BrepNumField *dst_nf,
+                                const BrepNfElem rot[3][3], const BrepVec3Nf *trans);
+
+/* Exact Query Geometry Helpers over BrepNumField */
+typedef struct {
+    u32 face_id;
+    u32 surf_id;
+    BrepVec3Nf orig, ax_u, ax_v, normal;
+    BrepNfElem plane_d;
+    double z_approx;
+    bool valid;
+} BrepQueryFaceResult;
+
+typedef struct {
+    BrepVec3Nf p0, p1, dir;
+    bool valid;
+    bool unique;
+} BrepQueryLineResult;
+
+void brep_query_face_result_init(BrepQueryFaceResult *r, u32 deg);
+void brep_query_face_result_clear(BrepQueryFaceResult *r);
+void brep_query_line_result_init(BrepQueryLineResult *r, u32 deg);
+void brep_query_line_result_clear(BrepQueryLineResult *r);
+
+u64  brep_query_extreme_planar_face(const BrepShell *sh, i64 dx, i64 dy, i64 dz,
+                                    bool require_unique, BrepQueryFaceResult *out);
+u64  brep_query_touch_line(BrepCtx *ctx, const BrepShell *sh_a, const BrepShell *sh_b,
+                           BrepQueryLineResult *out);
+u64  brep_query_touch_face(BrepCtx *ctx, const BrepShell *sh_a, const BrepShell *sh_b,
+                           BrepQueryFaceResult *out, BrepShell *contact_patch_out);
 
 /* Exact Assembly (disjoint union of two shells into one multi-sheet shell) */
 u64  brep_shell_assemble(BrepShell *out, const BrepShell *a, const BrepShell *b);
@@ -874,6 +940,14 @@ double brep_mesh_signed_volume(const BrepMeshOut *m);
 double brep_shell_exact_volume(const BrepShell *sh);
 
 /* Exact Arithmetic Helpers (also exposed for bridge & unit tests) */
+void       brep_bi_init(BrepBigInt *a);
+void       brep_bi_clear(BrepBigInt *a);
+void       brep_bi_set_i64(BrepBigInt *a, i64 v);
+void       brep_bi_set_u64(BrepBigInt *a, u64 v);
+bool       brep_bi_set_dec_str(BrepBigInt *a, const char *s);
+void       brep_bi_copy(BrepBigInt *dst, const BrepBigInt *src);
+i32        brep_bi_cmp(const BrepBigInt *a, const BrepBigInt *b);
+
 void       br_init(BrepBigRat *r);
 void       br_clear(BrepBigRat *r);
 void       br_set_i64(BrepBigRat *r, i64 num, i64 den);
@@ -888,8 +962,19 @@ void       br_sub(BrepBigRat *out, const BrepBigRat *a, const BrepBigRat *b);
 void       br_mul(BrepBigRat *out, const BrepBigRat *a, const BrepBigRat *b);
 void       br_div(BrepBigRat *out, const BrepBigRat *a, const BrepBigRat *b);
 
+u64        brep_squarefree_part(u64 n, u64 *sq_root_out);
+
 void       nf_init_field(BrepNumField *nf, BrepNfKind kind);
+void       nf_init_quad_d(BrepNumField *nf, u64 d);
+void       nf_init_biquad(BrepNumField *nf, u64 d1, u64 d2);
+void       nf_init_primitive(BrepNumField *nf, u32 deg, const BrepBigInt *minpoly_coeffs,
+                             const BrepBigRat *theta_lo, const BrepBigRat *theta_hi);
+void       nf_copy_field(BrepNumField *dst, const BrepNumField *src);
 void       nf_clear_field(BrepNumField *nf);
+void       nf_clear(BrepNumField *nf);
+int        nf_d5_reduce_factor(BrepNumField *nf, const BrepBigRat *factor, u32 fdeg);
+bool       nf_fields_equal(const BrepNumField *a, const BrepNumField *b);
+bool       nf_join_fields(BrepNumField *dst, const BrepNumField *a, const BrepNumField *b);
 BrepNfKind nf_join_kind(BrepNfKind a, BrepNfKind b);
 
 void       nfe_init(BrepNfElem *e, u32 deg);
@@ -899,16 +984,20 @@ void       nfe_set_i64(BrepNfElem *e, u32 deg, i64 num, i64 den);
 void       nfe_set_rat(BrepNfElem *e, u32 deg, const BrepBigRat *r);
 void       nfe_set_sqrt2(BrepNfElem *e, BrepNfKind kind);
 void       nfe_set_sqrt3(BrepNfElem *e, BrepNfKind kind);
+void       nfe_set_sqrt_d(BrepNfElem *e, const BrepNumField *nf, u64 d);
 void       nfe_embed(BrepNfElem *dst, BrepNfKind dst_kind, const BrepNfElem *src, BrepNfKind src_kind);
+bool       nfe_embed_field(BrepNfElem *dst, const BrepNumField *dst_nf,
+                           const BrepNfElem *src, const BrepNumField *src_nf);
 bool       nfe_is_zero(const BrepNfElem *e);
 i32        nfe_sgn(const BrepNumField *nf, const BrepNfElem *e);
+i32        nfe_cmp(const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
 double     nfe_to_double(const BrepNumField *nf, const BrepNfElem *e);
 void       nfe_add(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
 void       nfe_sub(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
 void       nfe_neg(BrepNfElem *out, const BrepNfElem *a);
 void       nfe_mul(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
-void       nfe_inv(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a);
-void       nfe_div(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
+bool       nfe_inv(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a);
+bool       nfe_div(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b);
 
 /* Helper: exact angle (cos, sin) in canonical Q(theta) for k*pi/4, k*pi/6, or exact Cayley rational! */
 void       brep_exact_angle_trig(BrepNfKind nf_kind, i32 deg_mul_15,

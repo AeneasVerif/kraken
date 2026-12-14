@@ -2,7 +2,7 @@
 #define LEANQBE_NUMOPT_BWEN_L0_CARD_FAST_ACCEL_H
 
 /*
- * bwen_l0_card_fast_accel.h - Part 1 of 4 for Stage-1 fast exact L0-Card / Path / Top-M:
+ * bwen_l0_card_fast_accel.h - Part 1 of 7 for Stage-1 fast exact L0-Card / Path / Top-M:
  *   Constants, state structs, sizing, SIMD 4-column dot kernels, cached outward-rounded
  *   node dual lower bound (with COMP_DISTINCT cluster-max & SOS1 MUST_PICK bonus),
  *   precomputation, and CSR SOS1 collinear-cluster builder.
@@ -21,6 +21,7 @@
 #define L0_CARD_FAST_RES_P        2048ULL
 #define L0_CARD_FAST_CACHE_COLS   512ULL
 #define L0_CARD_FAST_MAX_WS       64ULL
+#define L0_CARD_FAST_MAX_CUTS     16ULL
 #define L0_CARD_FAST_MAX_TREE     131072ULL
 #define L0_CARD_FAST_MAX_FIX      524288ULL
 #define L0_CARD_FAST_DEF_NODES    200000ULL
@@ -37,6 +38,15 @@
 #define L0_CARD_FAST_FLAG_NO_SOS1       64ULL
 #define L0_CARD_FAST_FLAG_EMIT_L0C1     128ULL
 #define L0_CARD_FAST_FLAG_MIN_EFFECT    256ULL
+#define L0_CARD_FAST_FLAG_EL0PS1        512ULL
+#define L0_CARD_FAST_FLAG_EL0PS2        1024ULL
+#define L0_CARD_FAST_FLAG_EL0PS4        4096ULL
+#define L0_CARD_FAST_FLAG_NO_EL0PS      8192ULL
+
+#ifndef L0_CARD_FAST_DEFAULT_EL0PS_FLAGS
+#define L0_CARD_FAST_DEFAULT_EL0PS_FLAGS \
+  (L0_CARD_FAST_FLAG_EL0PS1 | L0_CARD_FAST_FLAG_EL0PS2 | L0_CARD_FAST_FLAG_EL0PS4)
+#endif
 
 #define L0_CARD_FAST_UNDEC        0u
 #define L0_CARD_FAST_FIXED0       1u
@@ -52,6 +62,8 @@
 #define L0_CARD_OP_SLICE_FIX0     3u
 #define L0_CARD_OP_SLICE_MP_BASE  4u
 #define L0_CARD_OP_SLICE_UNDEC    68u
+#define L0_CARD_OP_COMP_MP_BASE   70u
+#define L0_CARD_OP_MP_DOM0        134u
 
 /* Tree-node branch kinds for L0C1 emission */
 #define L0_NODE_KIND_OPEN         0u
@@ -62,6 +74,12 @@
 #define L0_NODE_KIND_BRANCH_SOS1  5u
 #define L0_NODE_KIND_SPLIT_SOS1   6u
 #define L0_NODE_KIND_SING_SOS1    7u
+#define L0_NODE_KIND_MC_PRUNED    8u
+
+/* Emit screening record kinds */
+#define L0_EMIT_SCR_SINGLE        1u
+#define L0_EMIT_SCR_RESCREEN      2u
+#define L0_EMIT_SCR_MULTICUT      3u
 
 /* L0C1 wire tags (must match bwen_l0_card_checker.h verbatim) */
 #define L0C1_WIRE_MAGIC           0x3143304CULL
@@ -80,6 +98,16 @@
 #define L0C1_OP_DUAL_PRUNE        9ULL
 #define L0C1_OP_CLOSE_LEAF        10ULL
 #define L0C1_OP_SCREEN            11ULL
+#define L0C1_OP_RESCREEN_MU       12ULL
+#define L0C1_OP_MULTICUT_PRUNE    13ULL
+#define L0C1_OP_MULTICUT_SCREEN   14ULL
+
+#define L0C1_SCR_KIND_FIX0        0ULL
+#define L0C1_SCR_KIND_FIX1        1ULL
+#define L0C1_SCR_KIND_MP_COMP     2ULL
+#define L0C1_SCR_KIND_MP_DOM0     3ULL
+#define L0C1_WEIGHT_ONE           (1ULL << 48ULL)
+#define L0C1_WEIGHT_SCALE_BITS    0x3CF0000000000000ULL
 
 typedef struct {
   f64 D_lo;
@@ -106,19 +134,32 @@ typedef struct {
 } L0CardFixOp;
 
 typedef struct {
+  f64 mu;
+  u32 next;
+  u32 theta_slot;
+  u32 fix_off;
+  u32 fix_len;
+  u32 mc_w_off;
+  u8  scr_kind;
+  u8  mc_T;
+  u16 pad0;
+} L0CardEmitScr;
+
+typedef struct {
+  f64 mc_mu;
   u32 child0;
   u32 child1;
   u32 theta_slot;
-  u32 scr_theta_slot;
-  u32 scr_fix_off;
-  u32 scr_fix_len;
+  u32 scr_head;
+  u32 scr_tail;
+  u32 mc_w_off;
   u32 b_aux0;
   u32 b_aux1;
   u32 pool_idx;
   u8  kind;
   u8  collapse_op;
   u8  mp_g;
-  u8  pad0;
+  u8  mc_T;
 } L0CardEmitMeta;
 
 typedef struct {
@@ -249,6 +290,7 @@ typedef struct {
   f64 ev_D_lo;
   f64 ev_mu_used;
   f64 cert_mu;
+  f64 cert_fit_lo;
   f64 ev_alpha;
   f64 ev_z_sum;
   u64 ev_pruned;
@@ -256,7 +298,40 @@ typedef struct {
   u64 ev_bvar;
   u64 ev_depth;
   u64 cur_must_mask;
+  u64 root_must_mask;
+  f64 root_D_lo_stat;
+  u64 root_psurv_stat;
+  u64 root_k1_stat;
   u64 ev_pool_hit;
+  u64 allow_mid_simprune;
+  u64 ev_k1_out;
+  u64 ev_mc_T;
+  f64 ev_mc_mu;
+  u64 mc_seed_len;
+  u64 mc_vlen;
+  u64 mc_r_rem;
+  u32 ev_scr_head;
+  u32 ev_scr_tail;
+  u32 ev_mc_th_slot;
+  u32 ev_mc_w_off;
+  u32 scr_th_slot;
+  u32 scr_mc_w_off;
+  u32 mc_forbid_col;
+  u32 scr_mc_T;
+  const f64 *mc_w_ptr;
+  /* EL0PS-4 Kelley multi-cut buffers (EL0PS-3 intentionally skipped per ablation) */
+  f64 *mc_thetas;
+  f64 *mc_c_hi;
+  f64 *mc_bar_c;
+  f64 *mc_fit_lo;
+  f64 *mc_w;
+  f64 *mc_best_w;
+  f64 *mc_grad_w;
+  u64 *mc_w_int;
+  u32 *mc_cands;
+  u32 *mc_cl_best;
+  u32 *mc_oa_supp;
+  u32 *mc_oa_len;
   L0CardTreeNode *tree_nodes;
   u64 tree_cap;
   u64 tree_len;
@@ -277,9 +352,14 @@ typedef struct {
   u64 emit_theta_len;
   u32 *emit_dfs_stack;
   u64 emit_dfs_cap;
-  u32 root_scr_theta;
-  u32 root_scr_off;
-  u32 root_scr_len;
+  L0CardEmitScr *emit_scrs;
+  u64 emit_scr_cap;
+  u64 emit_scr_len;
+  u64 *emit_mc_weights;
+  u64 emit_mc_w_cap;
+  u64 emit_mc_w_len;
+  u32 root_scr_head;
+  u32 root_scr_tail;
 } L0CardState;
 
 static inline u64 l0c_now_us(void) {
@@ -380,6 +460,15 @@ BWEN_FN u64 bwen_l0_card_fast_work_bytes(u64 n, u64 p, u64 k_max, u64 pool_m) {
   sz = sz + L0_CARD_FAST_MAX_TREE * (u64)sizeof(L0CardTreeNode);
   sz = sz + L0_CARD_FAST_MAX_TREE * 16ULL;
   sz = sz + L0_CARD_FAST_MAX_FIX * (u64)sizeof(L0CardFixOp);
+  /* EL0PS-4 Kelley multi-cut scratch buffers */
+  sz = sz + L0_CARD_FAST_MAX_CUTS * n * 8ULL;                               /* mc_thetas */
+  sz = sz + L0_CARD_FAST_MAX_CUTS * p * 8ULL;                               /* mc_c_hi */
+  sz = sz + p * 8ULL;                                                       /* mc_bar_c */
+  sz = sz + 5ULL * L0_CARD_FAST_MAX_CUTS * 8ULL;                            /* fit,w,bw,gw,w_int */
+  sz = sz + bwen_align8(p * 4ULL);                                          /* mc_cands */
+  sz = sz + bwen_align8(p * 4ULL);                                          /* mc_cl_best */
+  sz = sz + bwen_align8(L0_CARD_FAST_MAX_CUTS * (L0_CARD_FAST_MAX_K + 2ULL) * 4ULL); /* oa_supp */
+  sz = sz + bwen_align8(L0_CARD_FAST_MAX_CUTS * 4ULL);                      /* mc_oa_len */
   return sz;
 }
 
@@ -866,6 +955,7 @@ BWEN_FN bool bwen_l0_card_fast_node_dual_lower(L0CardState *st, const u8 *assign
     if (ast == L0_CARD_FAST_FIXED0) {
       st->dot_lo[j] = iv_qnan();
       st->dot_hi[j] = iv_qnan();
+      st->mc_bar_c[j] = 0.0;
     } else if (fast_cs) {
       st->tmp4_idx[b_cnt] = (u32)j;
       b_cnt = b_cnt + 1ULL;
@@ -899,6 +989,7 @@ BWEN_FN bool bwen_l0_card_fast_node_dual_lower(L0CardState *st, const u8 *assign
           }
           st->dot_lo[cj_idx] = vlo;
           st->dot_hi[cj_idx] = vhi;
+          st->mc_bar_c[cj_idx] = cj;
           if (!l0c_dual_accum_col(st, cj_idx, cast, cj, mu, acc_io)) {
             out->D_lo = iv_ninf(); return false;
           }
@@ -915,6 +1006,7 @@ BWEN_FN bool bwen_l0_card_fast_node_dual_lower(L0CardState *st, const u8 *assign
       if (!iv_is_finite(cj)) { out->D_lo = iv_ninf(); return false; }
       st->dot_lo[j] = vlo;
       st->dot_hi[j] = vhi;
+      st->mc_bar_c[j] = cj;
       if (!l0c_dual_accum_col(st, j, ast, cj, mu, acc_io)) {
         out->D_lo = iv_ninf(); return false;
       }
@@ -947,6 +1039,7 @@ BWEN_FN bool bwen_l0_card_fast_node_dual_lower(L0CardState *st, const u8 *assign
     }
     st->dot_lo[cj_idx] = vlo;
     st->dot_hi[cj_idx] = vhi;
+    st->mc_bar_c[cj_idx] = cj;
     if (!l0c_dual_accum_col(st, cj_idx, cast, cj, mu, acc_io)) {
       out->D_lo = iv_ninf(); return false;
     }
@@ -990,6 +1083,7 @@ BWEN_FN bool bwen_l0_card_fast_node_dual_lower(L0CardState *st, const u8 *assign
   f64 d_lo = f64_sub_lo(f64_add_lo(dual_fit_lo, f64_add_lo(acc_io[0], bonus_lo)), acc_io[1]);
   if (!iv_is_finite(d_lo)) { out->D_lo = iv_ninf(); return false; }
   out->D_lo = d_lo;
+  st->cert_fit_lo = dual_fit_lo;
   st->dot_cache_hash = l0c_hash_vec(theta, n);
   st->dot_cache_valid = 1ULL;
   return true;

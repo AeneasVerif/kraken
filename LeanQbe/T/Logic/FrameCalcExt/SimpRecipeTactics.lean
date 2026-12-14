@@ -702,6 +702,59 @@ def substRecipeBody (body : String) (paramMap : Std.HashMap String String) :
 private def wrapRecipeSource (src : String) : String :=
   "(\n" ++ src ++ "\n)"
 
+private def parseErrPosKey (err : String) : Nat × Nat := Id.run do
+  -- Extract `(line, col)` from Lean parser errors like `<fc_recipe!>:2:14: expected ...`
+  let parts := err.splitOn ":"
+  if parts.length ≥ 3 then
+    let ln := (parts[1]!).trimAscii.toString.toNat?.getD 0
+    let col := (parts[2]!).trimAscii.toString.toNat?.getD 0
+    return (ln, col)
+  return (0, 0)
+
+private def posKeyGt (a b : Nat × Nat) : Bool :=
+  a.1 > b.1 || (a.1 == b.1 && a.2 > b.2)
+
+private def validateRecipeBodySyntax (env : Environment) (cat : Name)
+    (body : String) (params : Array String) : Except String Unit := Id.run do
+  let mut dummyVals : Array String := Array.ofFn (n := params.size) fun i => s!"_fc_p_{i.val}"
+  let buildMap (vals : Array String) : Std.HashMap String String := Id.run do
+    let mut m : Std.HashMap String String := {}
+    for i in [:params.size] do
+      m := m.insert params[i]! vals[i]!
+    return m
+  let tryParse (vals : Array String) : Except String Unit :=
+    match substRecipeBody body (buildMap vals) with
+    | .error e => .error s!"unbound placeholder `{e}`"
+    | .ok src =>
+      match Parser.runParserCategory env cat (wrapRecipeSource src) "<fc_recipe!>" with
+      | .ok _ => .ok ()
+      | .error err => .error err
+  match tryParse dummyVals with
+  | .ok () => return .ok ()
+  | .error firstErr =>
+    if params.isEmpty then return .error firstErr
+    let mut bestErr := firstErr
+    let mut bestPos := parseErrPosKey firstErr
+    -- Greedily promote placeholders that sit in `[...]`, `at ...`, or `⟨...⟩` positions.
+    for _ in [:params.size] do
+      let mut improved := false
+      for i in [:params.size] do
+        let cands := #[s!"[_fc_p_{i}]", s!"at _fc_p_{i}", s!"⟨_fc_p_{i}⟩"]
+        for cand in cands do
+          if dummyVals[i]! == cand then continue
+          let trial := dummyVals.set! i cand
+          match tryParse trial with
+          | .ok () => return .ok ()
+          | .error err =>
+            let p := parseErrPosKey err
+            if posKeyGt p bestPos then
+              dummyVals := trial
+              bestPos := p
+              bestErr := err
+              improved := true
+      if !improved then break
+    return .error firstErr
+
 public def elabFcRecipeImpl (kind : AttributeKind) (isGrind : Bool) (idStx : Ident)
     (paramIdents : Array Ident) (bodyStx : TSyntax `str) : CommandElabM Unit := do
   let body := bodyStx.getString
@@ -713,15 +766,15 @@ public def elabFcRecipeImpl (kind : AttributeKind) (isGrind : Bool) (idStx : Ide
       throwErrorAt paramIdents[i]! "fc_recipe!: duplicate parameter name `{p}`"
     params := params.push p
     dummyMap := dummyMap.insert p s!"_fc_p_{i}"
-  let testSrc ← match substRecipeBody body dummyMap with
-    | .ok s => pure s
-    | .error bad =>
-      throwErrorAt bodyStx
-        "fc_recipe!: unknown parameter placeholder `{bad}` (declared params: {params.toList})"
+  match substRecipeBody body dummyMap with
+  | .ok _ => pure ()
+  | .error bad =>
+    throwErrorAt bodyStx
+      "fc_recipe!: unknown parameter placeholder `{bad}` (declared params: {params.toList})"
   let cat := if isGrind then `grind else `tactic
   let env ← getEnv
-  match Parser.runParserCategory env cat (wrapRecipeSource testSrc) "<fc_recipe!>" with
-  | .ok _ => pure ()
+  match validateRecipeBodySyntax env cat body params with
+  | .ok () => pure ()
   | .error err =>
     throwErrorAt bodyStx "fc_recipe!: syntax error in recipe body:\n{err}"
   let ns ← getCurrNamespace
@@ -729,6 +782,27 @@ public def elabFcRecipeImpl (kind : AttributeKind) (isGrind : Bool) (idStx : Ide
   let fullName := ns ++ idStx.getId
   let entry : FcRecipe := { name := fullName, params, body, isGrind, ns, openDecls }
   fcRecipeExt.add entry kind
+
+private partial def renderRecipeSyntaxPlain (stx : Syntax) : String :=
+  match stx with
+  | .missing => ""
+  | .atom _ val => val
+  | .ident _ raw val _ =>
+    let s := raw.toString
+    if s.isEmpty then val.eraseMacroScopes.toString else s
+  | .node _ _ args =>
+    let pieces := args.toList.filterMap fun a =>
+      let s := (renderRecipeSyntaxPlain a).trimAscii.toString
+      if s.isEmpty then none else some s
+    let rec joinTokens : List String → String
+      | [] => ""
+      | [x] => x
+      | x :: y :: rest =>
+        let noSpaceAfter := x == "(" || x == "[" || x == "⟨"
+        let noSpaceBefore := y == ")" || y == "]" || y == "⟩" || y == "," || y == ";"
+        let sep := if noSpaceAfter || noSpaceBefore then "" else " "
+        x ++ sep ++ joinTokens (y :: rest)
+    joinTokens pieces
 
 private def formatRecipeArg (argStx : Syntax) : TermElabM String := do
   let inner := if argStx.getNumArgs == 1 then argStx[0] else argStx
@@ -738,9 +812,16 @@ private def formatRecipeArg (argStx : Syntax) : TermElabM String := do
     return toString n
   if let some s := inner.isStrLit? then
     return reprStr s
-  -- Parenthesized term `"(" term ")"`
+  if inner.isAtom then
+    return inner.getAtomVal
+  -- Parenthesized term `(t)`, `rcasesPat` `⟨...⟩`, `at ident`, or bracketed list `[...]`
   if let some raw := argStx.reprint then
-    return raw.trimAscii.toString
+    let trimmed := raw.trimAscii.toString
+    if !trimmed.isEmpty then
+      return trimmed
+  let rendered := (renderRecipeSyntaxPlain argStx).trimAscii.toString
+  if !rendered.isEmpty then
+    return rendered
   let termStx : Term := if argStx.getNumArgs ≥ 2 then ⟨argStx[1]⟩ else ⟨argStx⟩
   let fmt ← PrettyPrinter.ppTerm termStx
   return "(" ++ fmt.pretty ++ ")"

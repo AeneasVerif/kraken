@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.ContainersNv

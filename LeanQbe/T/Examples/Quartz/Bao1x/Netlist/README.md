@@ -1,6 +1,6 @@
 # `LeanQbe/T/Examples/Quartz/Bao1x/Netlist`: Bao1x Main-Chip Silicon TCB & Tier-0 Netlist Bridge
 
-This directory (`14` `.lean` modules, `8,218` LOC, plus `2` Verilog wrapper files in `Cells/` and
+This directory (`14` `.lean` modules, `7,442` LOC, plus `2` Verilog wrapper files in `Cells/` and
 `fetch_netlist.sh`) holds the Tier-0 (`<= std3`) cell library, artifact digests, modular Quartz
 word-level package, alignment glue, and sequential miter bridges for the taped-out Baochip-1x main
 SoC (`cram_axi` + `VexRiscvAxi4`, `11,548` physical flip-flops, `2,319` connected functional POs).
@@ -33,8 +33,8 @@ required only when building the opt-in Tier-1 target `Bao1xLiveWholeChip`.
 | [`WholeChipAlign.lean`](WholeChipAlign.lean) | `1,474` | Untrusted declarative alignment glue: `buildCramAxiTopHarness`, `16` PO shard groups, `11,548`-FF `buildFull11548RMap`, PI/PO alignment, `build31NonMul1FfShards`, the `132`-FF `MulStage1` cut, and `6` whole-chip negative-control mutants. |
 | [`CecCore.lean`](CecCore.lean) | `1,210` | `FDP1` `SizedBytes` packing, per-shard `miterEquiv_of_chunkCecFdPost`, `attestedCombShardPack_of_cecFdPost`, and `MiterEquiv` → `TraceEquiv` lifts (`quartzSeq_bvTraceEquiv_elabNetlist_of_miterEquiv`, `silicon_traceEquiv_of_attested_shards`). |
 | [`AriscaBridge.lean`](AriscaBridge.lean) | `113` | Bao1x specialization of chip-agnostic [`AigToBvp1.lean`](../../../Cec/Seq/AigToBvp1.lean): `encodeAigPairToBvp1`, `aigPair_evalComb_eq_of_ariscaWasmPost`, and `mulStage1_uncond_equiv_of_lanes_and_shell`. |
-| [`Layer4Core.lean`](Layer4Core.lean) | `261` | Legacy `FrontEndLowering` / `NativeLayer4Lowering` contracts, native-postcondition lifters (`trimWitnessOk_of_runExecPost`, `maskCoverOk_of_runExecPost`, `mulCutPost_of_runExecPost`, `checkElabAigWire_of_runExecPost`, `miterEquiv_of_cecRunExecPost`), and `baochip1x_silicon_correctness{,_native_layer4,_native_layer4_live}`. |
-| [`ZeroGapCore.lean`](ZeroGapCore.lean) | `2,149` | Front-end-unqualified composition core: `Baochip1xZeroGapCert` (including SHA-256 pinning of `nlBs` to `sha256HexVexRedactedClean`), `2,647`-bit `canonicalBaochipPiLit_ok`, `2,319`-bit `projSiliconOut_getLsbD_eq_srcBit`, and `baochip1x_zero_gap_live` (eliminating the `FrontEndLowering` hypothesis). |
+| [`Layer4Core.lean`](Layer4Core.lean) | `261` | Native-postcondition lifters (`trimWitnessOk_of_runExecPost`, `maskCoverOk_of_runExecPost`, `mulCutPost_of_runExecPost`, `tgt_evalLit_eq_of_mulCutPosts`, `checkElabAigWire_of_runExecPost`, `miterEquiv_of_cecRunExecPost`), `SizedBytes` `sbConcat` header-splitting lemmas (`sb_toList_len_mod4_eq_zero`, `origIdx_len_eq_of_cecHdr20`, `trimWitnessPost_of_sbSplit`, `maskCoverPost_of_sbList`), and `sbTripleToShardEntry`. |
+| [`ZeroGapCore.lean`](ZeroGapCore.lean) | `1,373` | Silicon miter composition core (delegating generic slice and multi-cut helpers to `Cec/Netlist/{ZeroGapSlice,ZeroGapGeneric}.lean`): `Baochip1xZeroGapCert` (including SHA-256 pinning of `nlBs` to `sha256HexVexRedactedClean` and `VSP1` `ByteSpanNetlistSat`), `2,647`-bit `canonicalBaochipPiLit_ok`, `2,319`-bit `projSiliconOut_getLsbD_eq_srcBit`, and `baochip1x_zero_gap_live` (without an abstract `FrontEndLowering` parameter). |
 | [`SiliconMiterBao1x.lean`](SiliconMiterBao1x.lean) | `112` | Bao1x specialization of [`Cec/Netlist/SiliconMiterBridge.lean`](../../../Cec/Netlist/SiliconMiterBridge.lean), exporting `baochip1x_siliconStepEquiv_of_zero_gap_posts` and `baochip1xSiliconCorrectness_of_zero_gap_posts` (`<= std3`). |
 
 Supporting assets in this directory:
@@ -59,9 +59,19 @@ Supporting assets in this directory:
      `Live.silicon_runs_sumArray32`) depend on Lean's standard axioms plus pinned `_native_obs`
      execution axioms (`112` positive observations across `8` verified x86-64 images, checked by
      `auditStd3PlusNativeObs ... 110`, plus `6` separate `rc = 10` mutant observations).
-   - What `ZeroGapCore` / `SiliconMiterBridge` eliminate: the unproved `FrontEndLowering` and
-     `NativeLayer4Lowering` parameters that previously stood between raw Verilog bytes, Quartz RTL,
-     and the CEC miter. What remains in the TCB: the Lean 4 kernel, the narrow `_native_obs`
+   - What `ZeroGapCore` / `SiliconMiterBridge` establish: they replace the earlier abstract
+     `FrontEndLowering` parameter with verified native postconditions linking
+     `qBaochip1xSiliconWrap.stepFn` to `origProb.outs[*].1` (`QuartzWordCerts` + `MWW1`),
+     `w : ElabAigWire` to `origProb.outs[*].2` (`ELAG` + `EMAP`), the sharded miter
+     (`ShardCoverNative` + `MulCutNative` v2 + `CecX64` + `AriscaWasmX64`), SHA-256 pinning of
+     `vex-redacted-clean.v`, and `VSP1` `ByteSpanNetlistSat`.
+   - **`VSP1` and netlist-elaborator TCB boundary:** `VSP1` (`VerilogSpanNative.ByteSpanNetlistSat`)
+     verifies contiguous byte-span partitioning of the SHA-256-pinned netlist bytes and `ELAG`
+     structural/dead-net self-consistency; it does **not** parse Verilog cell semantics or prove
+     that the extracted `ElabNetlist` matches the Verilog gate semantics of the raw bytes.
+     Therefore, the Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`, `Elab`, `D-MB-CDN`
+     async-clear override on `MB{2,4}SRLSDFCNQD`, `tieUndrivenModOutputs`, CTS clock aliasing,
+     `emitElabAigWitness`) remains in the TCB, along with Lean 4's kernel, the narrow `_native_obs`
      runtime execution axiom for the `8` QBE-verified x86-64 images, the `114`-entry `tsmcLib`
      primitive definitions (`StdCells51.lean`, `StdCellsSeq.lean`), and the external behavioral SRAM
      and functional-pin assumptions below.

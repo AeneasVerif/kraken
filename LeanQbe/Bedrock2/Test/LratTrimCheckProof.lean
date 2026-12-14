@@ -5,14 +5,14 @@ public import LeanQbe.Bedrock2.Test.LratTrimRupProof
 public import LeanQbe.Bedrock2.Test.LratTrimStrictProof
 import Std.Tactic.BVDecide
 meta import Std.Tactic.BVDecide.Reflect
-import all Std.Sat.CNF.Entails
+import all Std.Internal.Sat.CNF.Entails
 import all Std.Tactic.BVDecide.LRAT.Internal.Basic
 import all Std.Tactic.BVDecide.LRAT.Internal.Rup
 import all Std.Tactic.BVDecide.LRAT.Internal.Add
 
 @[expose] public section
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open Std.Tactic.BVDecide.LRAT
 open Std.Tactic.BVDecide.LRAT.Internal
 

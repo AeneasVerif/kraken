@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_update_target_and_best_phases
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Deps
@@ -94,20 +94,23 @@ private theorem best_tgt (h : FullHdr) (x : BitVec 64) :
 private theorem cfg_bst (h : FullHdr) (x : BitVec 64) : (h.set_best_assigned x).cfg = h.cfg := by
   cases h; rfl
 
+private theorem savePhasesMem_cfg_eq {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
+    (vals ptgt pbst : List (BitVec 8)) :
+    SavePhasesMem p h1 vals ptgt pbst =
+      (Eq (h1.At p) ⋆ array (t := i8) h2.values vals ⋆
+        array (t := i8) h2.phases_target ptgt ⋆ array (t := i8) h2.phases_best pbst) := by
+  unfold SavePhasesMem
+  rw [show h1.values = h2.values from congrArg (·.values) hcfg,
+    show h1.phases_target = h2.phases_target from congrArg (·.phases_target) hcfg,
+    show h1.phases_best = h2.phases_best from congrArg (·.phases_best) hcfg]
+
 private theorem savePhasesMem_split {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals ptgt pbst : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (SavePhasesMem p h1 vals ptgt pbst ⋆ R) m) :
     (Eq (h1.toBytes.At p) ⋆ (array (t := i8) h2.values vals ⋆
       (array (t := i8) h2.phases_target ptgt ⋆
       (array (t := i8) h2.phases_best pbst ⋆ R)))) m := by
-  have hv := congrArg FullHdrCfg.values hcfg
-  have ht := congrArg FullHdrCfg.phases_target hcfg
-  have hb := congrArg FullHdrCfg.phases_best hcfg
-  dsimp only [FullHdr.cfg] at hv ht hb
-  unfold SavePhasesMem at hm
-  dsimp only [FullHdr.At] at hm
-  rw [hv, ht, hb] at hm
-  exact sep_ac hm
+  rw [savePhasesMem_cfg_eq hcfg] at hm; fperm hm
 
 private theorem savePhasesMem_repack {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     {vals ptgt pbst : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -115,14 +118,7 @@ private theorem savePhasesMem_repack {p : BitVec 64} {h1 h2 : FullHdr} (hcfg : h
       (array (t := i8) h2.phases_target ptgt ⋆
       (array (t := i8) h2.phases_best pbst ⋆ R)))) m) :
     (SavePhasesMem p h1 vals ptgt pbst ⋆ R) m := by
-  have hv := congrArg FullHdrCfg.values hcfg
-  have ht := congrArg FullHdrCfg.phases_target hcfg
-  have hb := congrArg FullHdrCfg.phases_best hcfg
-  dsimp only [FullHdr.cfg] at hv ht hb
-  unfold SavePhasesMem
-  dsimp only [FullHdr.At]
-  rw [hv, ht, hb]
-  exact sep_ac hm
+  rw [savePhasesMem_cfg_eq hcfg]; fperm hm
 
 private theorem savePhasesArrPost_noop (cv : Nat) (vals orig : List (BitVec 8)) :
     SavePhasesArrPost cv false vals orig orig :=

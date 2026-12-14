@@ -37,7 +37,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Vibesat.Link.Common
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm

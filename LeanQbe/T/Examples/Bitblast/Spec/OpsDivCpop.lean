@@ -10,8 +10,8 @@ public import LeanQbe.T.Logic.CanonicalEnv
 /-!
 # Canonical Upward-Only Specification Hub for `OpsDivCpop` (`Spec.OpsDivCpop`)
 
-Defines all `9` per-function `OpsDivCpop` contracts together with `specs`, `specs_nodup`,
-`specs_noExit`, `specs_xfree`, `mem_*`, and `has_*` matching `Src.OpsDivCpop.opsDivCpopFns` 1-to-1.
+Defines all `9` per-function `OpsDivCpop` contracts together with `specs` matching
+`Src.OpsDivCpop.opsDivCpopFns` 1-to-1.
 -/
 
 set_option autoImplicit false
@@ -70,8 +70,6 @@ open LeanQbe.T.Examples.Bitblast.Spec
           array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
         Q (ret, ⟨⟩) m'
 
-theorem bvBlastIteIntoSpec_xfree : bvBlastIteIntoSpec.XFree := fun _ _ _ _ _ h => h
-
 /-- Canonical spec for `bv_blast_ite_slice`. -/
 @[expose] def bvBlastIteSliceSpec : Spec [i64, i32, i32, i32, i32] [i32] :=
   fun ⟨h, cond, t_off, f_off, w, ⟨⟩⟩ m Q _X =>
@@ -116,8 +114,6 @@ theorem bvBlastIteIntoSpec_xfree : bvBlastIteIntoSpec.XFree := fun _ _ _ _ _ h =
           array (t := i32) hdr'.ht_ptr htSlots' ⋆
           array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
         Q (ret, ⟨⟩) m'
-
-theorem bvBlastIteSliceSpec_xfree : bvBlastIteSliceSpec.XFree := fun _ _ _ _ _ h => h
 
 /-- Canonical spec for `bv_blast_sub_with_borrow`. -/
 @[expose] def bvBlastSubWithBorrowSpec : Spec [i64, i32, i32, i32, i32] [i32] :=
@@ -168,8 +164,6 @@ theorem bvBlastIteSliceSpec_xfree : bvBlastIteSliceSpec.XFree := fun _ _ _ _ _ h
           array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
         Q (ret, ⟨⟩) m'
 
-theorem bvBlastSubWithBorrowSpec_xfree : bvBlastSubWithBorrowSpec.XFree := fun _ _ _ _ _ h => h
-
 /-- Canonical spec for `bv_blast_udiv_umod`. -/
 @[expose] def bvBlastUdivUmodSpec : Spec [i64, i32, i32, i32, i32] [i32] :=
   fun ⟨h, n_off, d_off, w, want_rem, ⟨⟩⟩ m Q _X =>
@@ -218,21 +212,15 @@ theorem bvBlastSubWithBorrowSpec_xfree : bvBlastSubWithBorrowSpec.XFree := fun _
           array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
         Q (ret, ⟨⟩) m'
 
-theorem bvBlastUdivUmodSpec_xfree : bvBlastUdivUmodSpec.XFree := fun _ _ _ _ _ h => h
-
 /-- Canonical spec for `bv_blast_udiv`. -/
 @[expose] def bvBlastUdivSpec : Spec [i64, i32, i32, i32] [i32] :=
   fun ⟨h, n_off, d_off, w, ⟨⟩⟩ m Q X =>
     bvBlastUdivUmodSpec ⟨h, n_off, d_off, w, 0#32, ⟨⟩⟩ m Q X
 
-theorem bvBlastUdivSpec_xfree : bvBlastUdivSpec.XFree := fun _ _ _ _ _ h => h
-
 /-- Canonical spec for `bv_blast_umod`. -/
 @[expose] def bvBlastUmodSpec : Spec [i64, i32, i32, i32] [i32] :=
   fun ⟨h, n_off, d_off, w, ⟨⟩⟩ m Q X =>
     bvBlastUdivUmodSpec ⟨h, n_off, d_off, w, 1#32, ⟨⟩⟩ m Q X
-
-theorem bvBlastUmodSpec_xfree : bvBlastUmodSpec.XFree := fun _ _ _ _ _ h => h
 
 /-- Canonical spec for `bv_blast_add_into`. -/
 @[expose] def bvBlastAddIntoSpec : Spec [i64, i32, i32, i32, i32] [Ty.bool] :=
@@ -277,8 +265,6 @@ theorem bvBlastUmodSpec_xfree : bvBlastUmodSpec.XFree := fun _ _ _ _ _ h => h
           array (t := i32) hdr'.ht_ptr htSlots' ⋆
           array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
         Q (ret, ⟨⟩) m'
-
-theorem bvBlastAddIntoSpec_xfree : bvBlastAddIntoSpec.XFree := fun _ _ _ _ _ h => h
 
 /-- Canonical spec for `bv_blast_cpop_layer`. -/
 @[expose] def bvBlastCpopLayerSpec : Spec [i64, i32, i32, i32, i32] [Ty.bool] :=
@@ -326,8 +312,6 @@ theorem bvBlastAddIntoSpec_xfree : bvBlastAddIntoSpec.XFree := fun _ _ _ _ _ h =
           array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
         Q (ret, ⟨⟩) m'
 
-theorem bvBlastCpopLayerSpec_xfree : bvBlastCpopLayerSpec.XFree := fun _ _ _ _ _ h => h
-
 /-- Canonical spec for `bv_blast_cpop`. -/
 @[expose] def bvBlastCpopSpec : Spec [i64, i32, i32] [i32] :=
   fun ⟨h, a_off, w, ⟨⟩⟩ m Q _X =>
@@ -374,8 +358,6 @@ theorem bvBlastCpopLayerSpec_xfree : bvBlastCpopLayerSpec.XFree := fun _ _ _ _ _
           array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
         Q (ret, ⟨⟩) m'
 
-theorem bvBlastCpopSpec_xfree : bvBlastCpopSpec.XFree := fun _ _ _ _ _ h => h
-
 /-- Canonical `9`-row `SpecEntry` table matching `Src.OpsDivCpop.opsDivCpopFns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
   [ ⟨"bv_blast_ite_into", [i64, i32, i32, i32, i32, i32], [.bool], bvBlastIteIntoSpec, true⟩
@@ -387,96 +369,6 @@ theorem bvBlastCpopSpec_xfree : bvBlastCpopSpec.XFree := fun _ _ _ _ _ h => h
   , ⟨"bv_blast_add_into", [i64, i32, i32, i32, i32], [.bool], bvBlastAddIntoSpec, true⟩
   , ⟨"bv_blast_cpop_layer", [i64, i32, i32, i32, i32], [.bool], bvBlastCpopLayerSpec, true⟩
   , ⟨"bv_blast_cpop", [i64, i32, i32], [i32], bvBlastCpopSpec, true⟩ ]
-
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
-
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
-
-theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
-  intro e he
-  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bvBlastIteIntoSpec_xfree
-  · exact bvBlastIteSliceSpec_xfree
-  · exact bvBlastSubWithBorrowSpec_xfree
-  · exact bvBlastUdivUmodSpec_xfree
-  · exact bvBlastUdivSpec_xfree
-  · exact bvBlastUmodSpec_xfree
-  · exact bvBlastAddIntoSpec_xfree
-  · exact bvBlastCpopLayerSpec_xfree
-  · exact bvBlastCpopSpec_xfree
-
-theorem mem_bv_blast_ite_into :
-    ⟨"bv_blast_ite_into", [i64, i32, i32, i32, i32, i32], [.bool],
-        bvBlastIteIntoSpec, true⟩ ∈ specs :=
-  List.mem_cons_self
-
-theorem has_bv_blast_ite_into {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_blast_ite_into" bvBlastIteIntoSpec :=
-  Env.Sat.has h mem_bv_blast_ite_into bvBlastIteIntoSpec_xfree
-
-theorem mem_bv_blast_ite_slice :
-    ⟨"bv_blast_ite_slice", [i64, i32, i32, i32, i32], [i32], bvBlastIteSliceSpec, true⟩ ∈ specs :=
-  .tail _ List.mem_cons_self
-
-theorem has_bv_blast_ite_slice {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_blast_ite_slice" bvBlastIteSliceSpec :=
-  Env.Sat.has h mem_bv_blast_ite_slice bvBlastIteSliceSpec_xfree
-
-theorem mem_bv_blast_sub_with_borrow :
-    ⟨"bv_blast_sub_with_borrow", [i64, i32, i32, i32, i32], [i32],
-        bvBlastSubWithBorrowSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ List.mem_cons_self)
-
-theorem has_bv_blast_sub_with_borrow {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_blast_sub_with_borrow" bvBlastSubWithBorrowSpec :=
-  Env.Sat.has h mem_bv_blast_sub_with_borrow bvBlastSubWithBorrowSpec_xfree
-
-theorem mem_bv_blast_udiv_umod :
-    ⟨"bv_blast_udiv_umod", [i64, i32, i32, i32, i32], [i32], bvBlastUdivUmodSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ List.mem_cons_self))
-
-theorem has_bv_blast_udiv_umod {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_blast_udiv_umod" bvBlastUdivUmodSpec :=
-  Env.Sat.has h mem_bv_blast_udiv_umod bvBlastUdivUmodSpec_xfree
-
-theorem mem_bv_blast_udiv :
-    ⟨"bv_blast_udiv", [i64, i32, i32, i32], [i32], bvBlastUdivSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self)))
-
-theorem has_bv_blast_udiv {Γ : Env} (h : Γ.Sat specs) : Γ.Has "bv_blast_udiv" bvBlastUdivSpec :=
-  Env.Sat.has h mem_bv_blast_udiv bvBlastUdivSpec_xfree
-
-theorem mem_bv_blast_umod :
-    ⟨"bv_blast_umod", [i64, i32, i32, i32], [i32], bvBlastUmodSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self))))
-
-theorem has_bv_blast_umod {Γ : Env} (h : Γ.Sat specs) : Γ.Has "bv_blast_umod" bvBlastUmodSpec :=
-  Env.Sat.has h mem_bv_blast_umod bvBlastUmodSpec_xfree
-
-theorem mem_bv_blast_add_into :
-    ⟨"bv_blast_add_into", [i64, i32, i32, i32, i32], [.bool], bvBlastAddIntoSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self)))))
-
-theorem has_bv_blast_add_into {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_blast_add_into" bvBlastAddIntoSpec :=
-  Env.Sat.has h mem_bv_blast_add_into bvBlastAddIntoSpec_xfree
-
-theorem mem_bv_blast_cpop_layer :
-    ⟨"bv_blast_cpop_layer", [i64, i32, i32, i32, i32], [.bool],
-        bvBlastCpopLayerSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self))))))
-
-theorem has_bv_blast_cpop_layer {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_blast_cpop_layer" bvBlastCpopLayerSpec :=
-  Env.Sat.has h mem_bv_blast_cpop_layer bvBlastCpopLayerSpec_xfree
-
-theorem mem_bv_blast_cpop :
-    ⟨"bv_blast_cpop", [i64, i32, i32], [i32], bvBlastCpopSpec, true⟩ ∈ specs :=
-  by simp only [specs, List.mem_cons, true_or, or_true]
-
-theorem has_bv_blast_cpop {Γ : Env} (h : Γ.Sat specs) : Γ.Has "bv_blast_cpop" bvBlastCpopSpec :=
-  Env.Sat.has h mem_bv_blast_cpop bvBlastCpopSpec_xfree
 
 end LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 end

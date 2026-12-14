@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Basic
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Learn
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -852,7 +852,7 @@ public theorem swapCl_preserves_learnCutCore {F0 : CNF Nat} {F_cur : List (List 
     have hc4_lt : cref + 4 < lits.length := by omega
     rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;>
       rcases (by omega : j = 0 ∨ j = 1) with rfl | rfl
-    · simp [arena', li, lj, List.getElem?_set_self hc3_lt, List.getElem?_set_ne (by
+    · simp [arena', li, List.getElem?_set_self hc3_lt, List.getElem?_set_ne (by
           omega : cref + 3 ≠ cref + 4)]
     · have hc3_4 : cref + 3 ≠ cref + 4 := by omega
       have hne' : cref + 3 + 0 ≠ cref + 3 + 1 := by omega
@@ -867,7 +867,7 @@ public theorem swapCl_preserves_learnCutCore {F0 : CNF Nat} {F_cur : List (List 
       have ha4 : arena'[cref + 4]? = some lj := by
         dsimp only [arena']; rw [List.getElem?_set_ne hne'.symm, List.getElem?_set_self hc4_lt]
       rw [ha3, ha4, Option.getD_some, Option.getD_some]; exact Or.comm
-    · simp [arena', li, lj, List.getElem?_set_self hc4_lt, List.getElem?_set_ne (by
+    · simp [arena', li, List.getElem?_set_self hc4_lt, List.getElem?_set_ne (by
           omega : cref + 4 ≠ cref + 3)]
   have hlp_pres : ∀ (oom0 : BitVec 64),
       (∀ l < 2 * h.cur_vars.toNat,

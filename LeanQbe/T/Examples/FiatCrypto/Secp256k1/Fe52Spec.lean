@@ -158,18 +158,25 @@ private theorem fe52OfBVList_eq_of_match {ρ : Nat → Nat} {rs : List (BitVec 6
     (hmatch : ∀ (i : Nat) (hi : i < 5), (rs[i]'(hrs ▸ hi)).toNat = es[i].eval ρ)
     (heval : es.map (E.eval ρ) = target.toList.map Int.ofNat) :
     fe52OfBVList rs = target := by
-  rcases rs with _ | ⟨r0, _ | ⟨r1, _ | ⟨r2, _ | ⟨r3, _ | ⟨r4, _ | _⟩⟩⟩⟩⟩ <;> simp at hrs
-  rcases es with _ | ⟨e0, _ | ⟨e1, _ | ⟨e2, _ | ⟨e3, _ | ⟨e4, _ | _⟩⟩⟩⟩⟩ <;> simp at hes
+  have hAt : ∀ (i : Nat) (hi : i < 5),
+      (rs[i]?.getD 0#64).toNat = (target.toList[i]'(by cases target; exact hi)) := by
+    intro i hi
+    have hr := List.getElem?_eq_getElem (hrs ▸ hi)
+    have hmap := congrArg (·[i]?) heval
+    rw [List.getElem?_map, List.getElem?_map, List.getElem?_eq_getElem (hes ▸ hi),
+      List.getElem?_eq_getElem (by cases target; exact hi)] at hmap
+    simp only [hr, Option.getD_some]
+    exact Int.ofNat.inj ((hmatch i hi).trans (Option.some.inj hmap))
   rcases target with ⟨t0, t1, t2, t3, t4⟩
-  dsimp only [Fe52.toList, List.map] at heval
-  simp only [List.cons.injEq, and_true] at heval
-  have h0 : r0.toNat = t0 := Int.ofNat.inj ((hmatch 0 (by decide)).trans heval.1)
-  have h1 : r1.toNat = t1 := Int.ofNat.inj ((hmatch 1 (by decide)).trans heval.2.1)
-  have h2 : r2.toNat = t2 := Int.ofNat.inj ((hmatch 2 (by decide)).trans heval.2.2.1)
-  have h3 : r3.toNat = t3 := Int.ofNat.inj ((hmatch 3 (by decide)).trans heval.2.2.2.1)
-  have h4 : r4.toNat = t4 := Int.ofNat.inj ((hmatch 4 (by decide)).trans heval.2.2.2.2)
   dsimp only [fe52OfBVList]
-  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, h0, h1, h2, h3, h4]
+  exact congrArg₅ Fe52.mk (hAt 0 (by decide)) (hAt 1 (by decide)) (hAt 2 (by decide))
+    (hAt 3 (by decide)) (hAt 4 (by decide))
+where
+  congrArg₅ {α β γ δ ε ζ} (f : α → β → γ → δ → ε → ζ)
+      {a₁ a₂ b₁ b₂ c₁ c₂ d₁ d₂ e₁ e₂}
+      (ha : a₁ = a₂) (hb : b₁ = b₂) (hc : c₁ = c₂) (hd : d₁ = d₂) (he : e₁ = e₂) :
+      f a₁ b₁ c₁ d₁ e₁ = f a₂ b₂ c₂ d₂ e₂ := by
+    subst ha hb hc hd he; rfl
 
 private theorem eval_fe52ReduceCoreE (ρ : Nat → Nat)
     {d0 d1 d2 d3 d4 d5 d6 d7 d8 : E} {n0 n1 n2 n3 n4 n5 n6 n7 n8 : Nat}
@@ -204,29 +211,24 @@ private theorem eval_fe52AddExprs (as bs : List (BitVec 64)) :
     fe52OfBVList]
   simp
 
+private theorem int_add_sub_nat {c a b : Nat} (h : b ≤ c) :
+    (c : Int) + (a : Int) - (b : Int) = ((c + a - b : Nat) : Int) := by omega
+
 private theorem eval_fe52SubExprs (as bs : List (BitVec 64)) (hb : Fe52TightBV bs) :
     fe52SubExprs.map (E.eval (mkBinEnv5 as bs)) =
       (fe52_sub (fe52OfBVList as) (fe52OfBVList bs)).toList.map Int.ofNat := by
   have ⟨h0, h1, h2, h3, h4⟩ := fe52_sub_no_underflow (fe52OfBVList bs) hb
   dsimp only [fe52OfBVList] at h0 h1 h2 h3 h4
-  have hev : ∀ (i : Nat), i < 5 →
-      (mkBinEnv5 as bs i : Int) = (as[i]?.getD 0#64).toNat ∧
-      (mkBinEnv5 as bs (5 + i) : Int) = (bs[i]?.getD 0#64).toNat := by
-    intro i hi
-    have hnot : ¬ (5 + i < 5) := by omega
-    have hlt : 5 + i < 10 := by omega
-    have hsub : 5 + i - 5 = i := by omega
-    dsimp only [mkBinEnv5, mkBinEnvN]
-    simp [hi, hnot, hlt, hsub]
-  have e0 := hev 0 (by decide)
-  have e1 := hev 1 (by decide)
-  have e2 := hev 2 (by decide)
-  have e3 := hev 3 (by decide)
-  have e4 := hev 4 (by decide)
-  dsimp only [fe52SubExprs, fe52_sub, Fe52.toList, List.map, E.eval, fe52OfBVList]
-  simp only [List.cons.injEq, and_true, Int.ofNat_eq_natCast]
-  rw [e0.1, e0.2, e1.1, e1.2, e2.1, e2.2, e3.1, e3.2, e4.1, e4.2]
-  refine ⟨by omega, by omega, by omega, by omega, by omega⟩
+  dsimp only [fe52SubExprs, fe52_sub, Fe52.toList, List.map, E.eval, mkBinEnv5, mkBinEnvN,
+    fe52OfBVList]
+  simp only [List.cons.injEq, and_true, Int.ofNat_eq_natCast, show (0 : Nat) < 5 by decide,
+    show (1 : Nat) < 5 by decide, show (2 : Nat) < 5 by decide, show (3 : Nat) < 5 by decide,
+    show (4 : Nat) < 5 by decide, show ¬ (5 : Nat) < 5 by decide, show ¬ (6 : Nat) < 5 by decide,
+    show ¬ (7 : Nat) < 5 by decide, show ¬ (8 : Nat) < 5 by decide, show ¬ (9 : Nat) < 5 by decide,
+    show (5 : Nat) < 10 by decide, show (6 : Nat) < 10 by decide, show (7 : Nat) < 10 by decide,
+    show (8 : Nat) < 10 by decide, show (9 : Nat) < 10 by decide, ↓reduceIte]
+  exact ⟨int_add_sub_nat h0, int_add_sub_nat h1, int_add_sub_nat h2,
+    int_add_sub_nat h3, int_add_sub_nat h4⟩
 
 private theorem eval_fe52CarryExprs (as : List (BitVec 64)) :
     fe52CarryExprs.map (E.eval (mkUnaryEnv5 as)) =
@@ -237,6 +239,21 @@ private theorem eval_fe52CarryExprs (as : List (BitVec 64)) :
   rfl
 
 /-! ## 3. Generic Lowering-to-Spec Bridges for Binary & Unary `5×52` Kernels -/
+
+private theorem fe52BinIns_get_lt5 {pa pb : BitVec 64} {i : Nat} (hi : i < 5) :
+    (fe52BinIns (V := Val) pa pb)[i]? = some (pa, i) := by
+  rcases i with _ | _ | _ | _ | _ | _ <;> first | rfl | omega
+
+private theorem fe52BinIns_get_ge5 {pa pb : BitVec 64} {i : Nat} (h1 : ¬ i < 5) (h2 : i < 10) :
+    (fe52BinIns (V := Val) pa pb)[i]? = some (pb, i - 5) := by
+  have hk : i = 5 + (i - 5) := by omega
+  have hlt : i - 5 < 5 := by omega
+  generalize i - 5 = k at hk hlt
+  subst hk; rcases k with _ | _ | _ | _ | _ | _ <;> first | rfl | omega
+
+private theorem fe52UnaryIns_get {pa : BitVec 64} {i : Nat} (hi : i < 5) :
+    (fe52UnaryIns (V := Val) pa)[i]? = some (pa, i) := by
+  rcases i with _ | _ | _ | _ | _ | _ <;> first | rfl | omega
 
 private theorem fe52BinInputsAt {hi03 hi4 : Nat}
     {pa pb : BitVec 64} {as bs : List (BitVec 64)} {m : Mem 64}
@@ -256,15 +273,14 @@ private theorem fe52BinInputsAt {hi03 hi4 : Nat}
     · have hn : ¬ i < 4 ∧ ¬ i = 4 ∧ ¬ i < 9 ∧ ¬ i = 9 := by omega
       simp only [hn.1, hn.2.1, hn.2.2.1, hn.2.2.2, ↓reduceIte] at hlt; omega
   by_cases hi5 : i < 5
-  · refine ⟨pa, i, by match i, hi5 with | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ => rfl, ?_⟩
+  · refine ⟨pa, i, fe52BinIns_get_lt5 hi5, ?_⟩
     have hge : as[i]? = some (as[i]'(has ▸ hi5)) := List.getElem?_eq_getElem (has ▸ hi5)
     have hbv : BitVec.ofNat 64 (mkBinEnv5 as bs i) = as[i]'(has ▸ hi5) := by
       dsimp only [mkBinEnv5, mkBinEnvN]
       simp only [hi5, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat, BitVec.setWidth_eq]
     rw [hbv]; exact hpa i hi5
   · have hj5 : i - 5 < 5 := by omega
-    refine ⟨pb, i - 5,
-      by match i, hi5, hi10 with | 5, _, _ | 6, _, _ | 7, _, _ | 8, _, _ | 9, _, _ => rfl, ?_⟩
+    refine ⟨pb, i - 5, fe52BinIns_get_ge5 hi5 hi10, ?_⟩
     have hge : bs[i - 5]? = some (bs[i - 5]'(hbs ▸ hj5)) := List.getElem?_eq_getElem (hbs ▸ hj5)
     have hbv : BitVec.ofNat 64 (mkBinEnv5 as bs i) = bs[i - 5]'(hbs ▸ hj5) := by
       dsimp only [mkBinEnv5, mkBinEnvN]
@@ -285,7 +301,7 @@ private theorem fe52UnaryInputsAt {hi03 hi4 : Nat}
     · exact h
     · have hn : ¬ i < 4 ∧ ¬ i = 4 := by omega
       simp only [hn.1, hn.2, ↓reduceIte] at hlt; omega
-  refine ⟨pa, i, by match i, hi5 with | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ => rfl, ?_⟩
+  refine ⟨pa, i, fe52UnaryIns_get hi5, ?_⟩
   have hge : as[i]? = some (as[i]'(has ▸ hi5)) := List.getElem?_eq_getElem (has ▸ hi5)
   have hbv : BitVec.ofNat 64 (mkUnaryEnv5 as i) = as[i]'(has ▸ hi5) := by
     dsimp only [mkUnaryEnv5, mkUnaryEnvN]
@@ -373,7 +389,7 @@ private theorem eval_fe52BinCore {Γ : Env} {B : Nat → Nat × Nat} {mag : Nat}
   dsimp only [Func.wp, mkFe52BinLowerFn]
   refine lowerListK_spec (B := B) hB hcs hin (CacheOk.nil B _) fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, hesLen]) hm fun m' hm' => ?_
-  t_wp_unfold
+  dsimp only [wp, vals]
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 5 := by simp [rs, hlen, hesLen]
   have hmatch : ∀ (i : Nat) (hi : i < 5),
@@ -412,7 +428,7 @@ private theorem eval_fe52UnaryCore {Γ : Env} {B : Nat → Nat × Nat} {mag : Na
   dsimp only [Func.wp, mkFe52UnaryLowerFn]
   refine lowerListK_spec (B := B) hB hcs hin (CacheOk.nil B _) fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, hesLen]) hm fun m' hm' => ?_
-  t_wp_unfold
+  dsimp only [wp, vals]
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 5 := by simp [rs, hlen, hesLen]
   have hmatch : ∀ (i : Nat) (hi : i < 5),
@@ -481,7 +497,7 @@ public theorem fe52_mulSched_correct (Γ : Env) (order swap : List Nat) (reload 
   refine lowerListSchedK_spec order swap reload hB hcs hin (CacheOk.nil _ _)
     fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, fe52MulExprs_len]) hm fun m' hm' => ?_
-  t_wp_unfold
+  dsimp only [wp, vals]
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 5 := by simp [rs, hlen, fe52MulExprs_len]
   refine hQ rs m' hrsLen (fe52MulRel_of_match hrsLen ha hb fun i hi => ?_) hm'
@@ -789,47 +805,14 @@ private theorem emitMulD_ct (sa sb : Slot Val) (k : Slot Val → Expr Val (ContG
 private theorem emitShr_ct (sa : Slot Val) (sh : Nat)
     (k : Slot Val → Expr Val (ContG LeakTrace) rs) (hk : ∀ s, wpGen ObsSem.ct Γ Q X (k s) m tr) :
     wpGen ObsSem.ct Γ Q X (emitShr sa sh k) m tr := by
-  cases sa with
-  | k _ =>
-    dsimp only [emitShr]; by_cases h64 : sh < 64 <;> simp only [h64, ↓reduceIte] <;> exact hk _
-  | w _ =>
-    dsimp only [emitShr]
-    cases sh == 0 with
-    | true => simp only [↓reduceIte]; exact hk _
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases h64 : sh < 64 <;> simp only [h64, ↓reduceIte]
-      · exact ⟨rfl, hk _⟩
-      · exact hk _
-  | d _ _ =>
-    dsimp only [emitShr]
-    cases sh == 0 with
-    | true => simp only [↓reduceIte]; exact hk _
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases h64 : sh < 64 <;> simp only [h64, ↓reduceIte]
-      · exact ⟨rfl, hk _⟩
-      · cases sh == 64 with
-        | true => simp only [↓reduceIte]; exact hk _
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          by_cases h128 : sh < 128 <;> simp only [h128, ↓reduceIte]
-          · exact ⟨rfl, hk _⟩
-          · exact hk _
+  cases sa <;> dsimp only [emitShr] <;>
+    repeat first | exact hk _ | exact ⟨rfl, hk _⟩ | split
 
 private theorem emitLow_ct (sa : Slot Val) (sh : Nat)
     (k : Slot Val → Expr Val (ContG LeakTrace) rs) (hk : ∀ s, wpGen ObsSem.ct Γ Q X (k s) m tr) :
     wpGen ObsSem.ct Γ Q X (emitLow sa sh k) m tr := by
-  dsimp only [emitLow]
-  cases sh == 0 with
-  | true => simp only [↓reduceIte]; exact hk _
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    cases sh == 64 with
-    | true => simp only [↓reduceIte]; cases sa <;> exact hk _
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      cases sa with | k _ => exact hk _ | w _ | d _ _ => exact ⟨rfl, hk _⟩
+  cases sa <;> dsimp only [emitLow] <;>
+    repeat first | exact hk _ | exact ⟨rfl, hk _⟩ | split
 
 private theorem cacheGuard_hit {e : E} {cache : Cache Val} {miss : LeakTrace × List E}
     {prs : (Nat × Nat) × Slot Val}
@@ -1055,17 +1038,13 @@ private theorem fe52BinLowerFn_isCT (Γ : WpEnvG LeakTrace) (B : Nat → Nat × 
       (fun _ sec => sec.m) Fe52BinCtValid (fe52BinLeak es) := by
   intro ⟨out, pa, pb⟩ sec tr₀ ⟨hpa, hpb, hout⟩
   refine fe52LowerBody_ct hes (fun i p off hg => ?_) hout
-  dsimp only [fe52BinIns] at hg
-  match i with
-  | 0 | 1 | 2 | 3 | 4 =>
-    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq,
-      Prod.mk.injEq] at hg
-    rcases hg with ⟨rfl, rfl⟩; exact hpa _ (by omega)
-  | 5 | 6 | 7 | 8 | 9 =>
-    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq,
-      Prod.mk.injEq] at hg
-    rcases hg with ⟨rfl, rfl⟩; exact hpb _ (by omega)
-  | _ + 10 => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at hg
+  by_cases hi5 : i < 5
+  · rw [fe52BinIns_get_lt5 hi5] at hg
+    rcases Prod.mk.inj (Option.some.inj hg) with ⟨rfl, rfl⟩; exact hpa i hi5
+  · by_cases hi10 : i < 10
+    · rw [fe52BinIns_get_ge5 hi5 hi10] at hg
+      rcases Prod.mk.inj (Option.some.inj hg) with ⟨rfl, rfl⟩; exact hpb (i - 5) (by omega)
+    · rw [List.getElem?_eq_none (by dsimp [fe52BinIns]; omega)] at hg; cases hg
 
 private theorem fe52UnaryLowerFn_isCT (Γ : WpEnvG LeakTrace) (B : Nat → Nat × Nat) (es : List E)
     (hes : es.length = 5) :
@@ -1073,13 +1052,10 @@ private theorem fe52UnaryLowerFn_isCT (Γ : WpEnvG LeakTrace) (B : Nat → Nat �
       (fun _ sec => sec.m) Fe52UnaryCtValid (fe52UnaryLeak es) := by
   intro ⟨out, pa⟩ sec tr₀ ⟨hpa, hout⟩
   refine fe52LowerBody_ct hes (fun i p off hg => ?_) hout
-  dsimp only [fe52UnaryIns] at hg
-  match i with
-  | 0 | 1 | 2 | 3 | 4 =>
-    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq,
-      Prod.mk.injEq] at hg
-    rcases hg with ⟨rfl, rfl⟩; exact hpa _ (by omega)
-  | _ + 5 => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at hg
+  by_cases hi5 : i < 5
+  · rw [fe52UnaryIns_get hi5] at hg
+    rcases Prod.mk.inj (Option.some.inj hg) with ⟨rfl, rfl⟩; exact hpa i hi5
+  · rw [List.getElem?_eq_none (by dsimp [fe52UnaryIns]; omega)] at hg; cases hg
 
 /-- SmoothCT `ObsSem.ct` DOIT contract for `fe52_mul`. -/
 public theorem fe52_mul_isCT (Γ : WpEnvG LeakTrace) :

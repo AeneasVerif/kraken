@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.DeduceStepHelpers
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_deduce_first_uip_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
@@ -20,7 +20,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -97,12 +97,12 @@ private noncomputable abbrev dedInitAna (h0 : FullHdr) : FullHdr :=
 private theorem dedFocus_to_hdr {hp h_ptr h ext vs R m}
     (hm : (DedFocusMem hp h_ptr h ext vs ⋆ R) m) :
     (Eq (h.toBytes.At hp) ⋆ DedHdrTail hp h_ptr ext vs R) m := by
-  unfold DedFocusMem at hm; unfold DedHdrTail; dsimp only [FullHdr.At] at *; exact sep_ac hm
+  fperm [DedFocusMem, DedHdrTail] hm
 
 private theorem dedFocus_of_hdr {hp h_ptr h ext vs R m}
     (hm : (Eq (h.toBytes.At hp) ⋆ DedHdrTail hp h_ptr ext vs R) m) :
     (DedFocusMem hp h_ptr h ext vs ⋆ R) m := by
-  unfold DedHdrTail at hm; unfold DedFocusMem; dsimp only [FullHdr.At] at *; exact sep_ac hm
+  fperm [DedHdrTail, DedFocusMem] hm
 
 private theorem ded_lengthsOk_anaLit_of_anaLitOk {h : FullHdr} {vs : ArrVals}
     (hlen : DeduceLengthsOk h vs) (mcl tc tl ant res : BitVec 64) (mrk' : List (BitVec 8))
@@ -311,12 +311,12 @@ private theorem dedFocus_to_tmp {hp h_ptr h ext vs R m}
     (hm : (DedFocusMem hp h_ptr h ext vs ⋆ R) m) :
     (Eq (h.toBytes.At hp) ⋆ array (t := i32) h_ptr.tmp_lits vs.tmp_lits ⋆
       DedTmpTail hp h_ptr ext vs R) m := by
-  unfold DedFocusMem at hm; unfold DedTmpTail; dsimp only [FullHdr.At] at *; exact sep_ac hm
+  fperm [DedFocusMem, DedTmpTail] hm
 
 private theorem dedFocus_of_tmp {hp h_ptr h ext vs R m}
     (hm : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h_ptr.tmp_lits vs.tmp_lits ⋆
       DedTmpTail hp h_ptr ext vs R) m) : (DedFocusMem hp h_ptr h ext vs ⋆ R) m := by
-  unfold DedTmpTail at hm; unfold DedFocusMem; dsimp only [FullHdr.At] at *; exact sep_ac hm
+  fperm [DedTmpTail, DedFocusMem] hm
 
 private noncomputable abbrev dedHafterExpr (hp tmp_lits_p : Val i64) (uip_v : Val i32)
     : Expr Val Cont [i64] :=
@@ -352,7 +352,9 @@ private theorem ded_hafter_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyzed" 
         let h1 := bst.h.set_res_sz bst.h.min_clr_len
         let vs1 := { bst.vs with tmp_lits := bst.vs.tmp_lits.set 0 bst.uip }
         have hm1 : (DedFocusMem hp h0 h1 bst.ext vs1 ⋆ R) m_st :=
-          dedFocus_of_tmp (by rw [hpk_eq, hb_tmp] at hm_st; exact sep_ac hm_st)
+          dedFocus_of_tmp (by
+            have htail : DedTmpTail hp h0 bst.ext bst.vs R = DedTmpTail hp h0 bst.ext vs1 R := rfl
+            rw [hpk_eq, hb_tmp, htail] at hm_st; fperm hm_st)
         have hlen1 : DeduceLengthsOk h1 vs1 :=
           { ded_lengthsOk_with_res bst.len bst.h.min_clr_len with
             tmp_lits_len := by rw [List.length_set]; exact bst.len.tmp_lits_len }
@@ -377,12 +379,12 @@ private theorem dedFocus_to_arena {hp h_ptr h ext vs R m}
     (hm : (DedFocusMem hp h_ptr h ext vs ⋆ R) m) :
     (Eq (h.toBytes.At hp) ⋆ array (t := i32) h_ptr.arena vs.arena ⋆
       DedArenaTail hp h_ptr ext vs R) m := by
-  unfold DedFocusMem at hm; unfold DedArenaTail; dsimp only [FullHdr.At] at *; exact sep_ac hm
+  fperm [DedFocusMem, DedArenaTail] hm
 
 private theorem dedFocus_of_arena {hp h_ptr h ext vs R m}
     (hm : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h_ptr.arena vs.arena ⋆
       DedArenaTail hp h_ptr ext vs R) m) : (DedFocusMem hp h_ptr h ext vs ⋆ R) m := by
-  unfold DedArenaTail at hm; unfold DedFocusMem; dsimp only [FullHdr.At] at *; exact sep_ac hm
+  fperm [DedArenaTail, DedFocusMem] hm
 
 private noncomputable abbrev dedOtfsSubsumeRet2Expr (hp resolved_v init_res_sz old_ct old_cr
     : Val i64)
@@ -490,8 +492,7 @@ private theorem ded_otfs_subsume_ret2_wp {Γ : Env}
                   hrefs', rfl⟩
                 exact hJs () m' ⟨h', vs', { hlen with arena_len_arr := hok'.arena_len_arr }, hw',
                   hlp', hcov, hstat', hconfl_pres hr1 hlt arena' ag' ni' nr' hrefs' hprops', hm'⟩
-            · ftactic => exact ⟨h_otfs, vs_otfs, hlen, hw, hlp, hcov, hstat, hconfl, hm⟩
-            · ftactic => exact ⟨h_otfs, vs_otfs, hlen, hw, hlp, hcov, hstat, hconfl, hm⟩)
+            all_goals ftactic => exact ⟨h_otfs, vs_otfs, hlen, hw, hlp, hcov, hstat, hconfl, hm⟩)
 
 private theorem dedStaticEq_of_anaRsn {h0 h1 h2 : FullHdr} {vs0 vs1 : ArrVals}
     {mrk' : List (BitVec 8)} {tmp' mclr' ar' ws' : List (BitVec 32)}
@@ -513,14 +514,14 @@ private theorem dedFocus_to_lparr {hp h_ptr h ext vs R m}
     (Eq (h.toBytes.At hp) ⋆ array (t := i8) h_ptr.mark vs.mark ⋆
       array (t := i32) h_ptr.level vs.level ⋆ array (t := i32) h_ptr.reason vs.reason ⋆
       array (t := i32) h_ptr.trail vs.trail ⋆ DedLpArrTail hp h_ptr ext vs R) m := by
-  unfold DedFocusMem at hm; unfold DedLpArrTail; dsimp only [FullHdr.At] at *; exact sep_ac hm
+  fperm [DedFocusMem, DedLpArrTail] hm
 
 private theorem dedFocus_of_lparr {hp h_ptr h ext vs R m}
     (hm : (Eq (h.toBytes.At hp) ⋆ array (t := i8) h_ptr.mark vs.mark ⋆
       array (t := i32) h_ptr.level vs.level ⋆ array (t := i32) h_ptr.reason vs.reason ⋆
       array (t := i32) h_ptr.trail vs.trail ⋆ DedLpArrTail hp h_ptr ext vs R) m) :
     (DedFocusMem hp h_ptr h ext vs ⋆ R) m := by
-  unfold DedLpArrTail at hm; unfold DedFocusMem; dsimp only [FullHdr.At] at *; exact sep_ac hm
+  fperm [DedLpArrTail, DedFocusMem] hm
 
 private structure DedLpState (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat)
     (hp : BitVec 64) (h0 hb : FullHdr) (ext0 : List (BitVec 64)) (vs0 : ArrVals) where

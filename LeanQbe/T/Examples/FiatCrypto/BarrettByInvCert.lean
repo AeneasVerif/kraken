@@ -15,6 +15,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Arch-Free Verified `QbeUnit`s, `NativeProc`s & `<= std3` Guards (`BarrettByInvCert`)
@@ -210,13 +211,15 @@ def divstep4Abi (d : UInt64) : NativeAbi :=
 `|f|, |g| < 2^254`. -/
 def divstep4Dom (d : UInt64) : NativeDom := fun ins =>
   nativeArenaDom (divstep4Abi d) maxNativeArenaBytes ins &&
+  let fBs := ins.getD 0 []
+  let gBs := ins.getD 1 []
+  let f := twosComp 256 (littleEndian fBs)
+  let g := twosComp 256 (littleEndian gBs)
   decide (ins.size = 2 ∧
-    (ins.getD 0 []).length = 32 ∧ (ins.getD 1 []).length = 32 ∧
-    twosComp 256 (littleEndian (ins.getD 0 [])) % 2 = 1 ∧
-    -(2 ^ 254 : Int) < twosComp 256 (littleEndian (ins.getD 0 [])) ∧
-    twosComp 256 (littleEndian (ins.getD 0 [])) < (2 ^ 254 : Int) ∧
-    -(2 ^ 254 : Int) < twosComp 256 (littleEndian (ins.getD 1 [])) ∧
-    twosComp 256 (littleEndian (ins.getD 1 [])) < (2 ^ 254 : Int))
+    fBs.length = 32 ∧ gBs.length = 32 ∧
+    f % 2 = 1 ∧
+    -(2 ^ 254 : Int) < f ∧ f < (2 ^ 254 : Int) ∧
+    -(2 ^ 254 : Int) < g ∧ g < (2 ^ 254 : Int))
 
 def divstep4Post (d : UInt64) : NativePost :=
   fun ins obs =>
@@ -320,7 +323,7 @@ public theorem divstep4_callSpec (d : UInt64)
   have hAtOut : Eq ((List.replicate 64 0).At p) = array64 p out0 := by
     rw [array64_eq_bytes64_At p out0 (by simp [out0]), ← bytes64_rep8]
   have hm' : (array64 p out0 ⋆ array64 p0 fs ⋆ array64 p1 gs ⋆ emp) m := by
-    dsimp only [arenaMem] at hm; rw [hAtF, hAtG, hAtOut] at hm; exact sep_ac hm
+    dsimp only [arenaMem] at hm; rw [hAtF, hAtG, hAtOut] at hm; fperm hm
   have hFev : evalTwosComp4 fs = twosComp 256 (littleEndian b0) := by
     unfold evalTwosComp4; rw [hvalF]
   have hGev : evalTwosComp4 gs = twosComp 256 (littleEndian b1) := by
@@ -338,7 +341,7 @@ public theorem divstep4_callSpec (d : UInt64)
     rw [bytes64_length, List.length_append, hfs1, hgs1]
   have hro : ArenaReadsOuts m' [(p, List.replicate 64 0)] #[(0, 64)] #[bytes64 (fs1 ++ gs1)] := by
     have hr := Exec.arenaReadsOuts_at (bs := List.replicate 64 0) (by rw [hlenOut]; decide)
-      (sep_ac hmOut : (Eq ((bytes64 (fs1 ++ gs1)).At p) ⋆ (array64 p0 fs ⋆ array64 p1 gs ⋆ emp)) m')
+      (by fperm hmOut)
     rwa [hlenOut] at hr
   refine ⟨#[bytes64 (fs1 ++ gs1)], hro, rfl, hlenOut, ?_⟩
   have hlenF1 : (bytes64 fs1).length = 32 := by rw [bytes64_length, hfs1]

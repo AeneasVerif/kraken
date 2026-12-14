@@ -1431,15 +1431,10 @@ theorem lk_buf8_push_wp (Γ : Env)
       rw [haddr] at hst
       sym =>
         fsteps
-        ftactic =>
-          refine ⟨hst.1, ?_⟩
-          have hm1 := hst.2
-          sym =>
-            fsteps
-            tactic =>
-              rename_i m2 hm2
-              right; refine ⟨rfl, ?_⟩; simp only [hlt, ↓reduceIte, sep_emp]
-              unfold lkU64BufHdrMem; framecalc using hm2
+        tactic =>
+          rename_i m1 pk hpk_len hpk_eq hm1
+          right; refine ⟨rfl, ?_⟩; simp only [hlt, ↓reduceIte, sep_emp]
+          unfold lkU64BufHdrMem; framecalc using hm1
     · simp only [hd0, ↓reduceIte] at hm
       have ⟨hhLen, _, _, _⟩ := hdataNe hd0
       have hszH : size.toNat < heap.length := by omega
@@ -2000,21 +1995,13 @@ theorem lk_rcache16_init_wp (Γ : Env) :
     sym =>
       fsteps_nogrp
       tactic =>
-        rename_i m2 pk hpk_eq hpk_len hm2
-        dsimp only [wp, vals, Arg.val]
-        have hst := store_array64 (a := c + 128#64) (xs := vs') (i := i.toNat) (v := 1#64)
-          (m := m2) (hi := by omega) (R := array64 c pk ⋆ R) (by framecalc using hm2)
-        have haddr : c + 128#64 + BitVec.ofNat 64 (8 * i.toNat) = c + 128 + i * 8 := by
-          congr 1; apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm]
-        rw [haddr] at hst; refine ⟨hst.1, ?_⟩
-        dsimp only [Op.wp, OpCode.wp, vals, Arg.val]; have hst2 := hst.2
         refine ih (i + 1#64, ks'.set i.toNat 0#64, vs'.set i.toNat 1#64) _ (by dsimp only; omega)
           ⟨by dsimp only; omega, by simp [hkl], by simp [hvl], fun j hj => by
             dsimp only at hj ⊢; by_cases hji : j = i.toNat
             · subst hji; simp [hkl, hvl, hilt]
             · have ⟨hkj, hvj⟩ := hall j (by omega)
               simp [List.getElem?_set_ne (Ne.symm hji), hkj, hvj]⟩
-          (by subst hpk_eq; framecalc using hst2)
+          (by framecalc)
   · have hult : i.ult 16#64 = false := by simp [BitVec.ult, hilt]
     have hksEq := list_eq_replicate_of_all hkl (fun j hj => (hall j (by omega)).1)
     have hvsEq := list_eq_replicate_of_all hvl (fun j hj => (hall j (by omega)).2)

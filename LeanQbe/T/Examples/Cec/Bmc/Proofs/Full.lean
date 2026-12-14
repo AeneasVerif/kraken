@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_check_bytes
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Spec.Header
 public import LeanQbe.T.Examples.Cec.Witness.Spec.Stages

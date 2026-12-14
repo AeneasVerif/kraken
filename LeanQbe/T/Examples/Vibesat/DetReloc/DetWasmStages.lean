@@ -33,7 +33,7 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
-open Std Std.Sat Std.ExtHashMap Kraken.Bedrock2.Test
+open Std Std.Internal.Sat Std.ExtHashMap Kraken.Bedrock2.Test
 open LeanQbe.T LeanQbe.T.Wasm
 open LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC ProofUtil
@@ -69,8 +69,8 @@ private theorem fullHdr_load_mv {h : FullHdr} {hp : BitVec 64} {R : Mem 64 → P
   have hlen : h.toBytes.length = 1152 := FullHdr.toBytes_length h
   have hsep := Mem.At_append_sep (h.toBytes.take 32) (h.toBytes.drop 32) hp (by simp [hlen])
   rw [List.take_append_drop, htake, KissatDimacs.toBytes_length] at hsep
-  have hm_d : (Eq (h.d.At hp) ⋆ (bytes (hp + 32#64) (h.toBytes.drop 32) ⋆ R)) m :=
-    sep_cast (sep_mono (fun _ ht => (congrFun hsep _).mp ht) hm) (by ac_rfl)
+  have hm_d : ((Eq (h.d.At hp) ⋆ Eq ((h.toBytes.drop 32).At (hp + 32#64))) ⋆ R) m :=
+    sep_mono (fun _ ht => (congrFun hsep _).mp ht) hm
   have hcell : ∃ F : Mem 64 → Prop, (cell64 hp h.d.mv ⋆ F) m := by
     framecalc using hm_d
   obtain ⟨_, hF⟩ := hcell
@@ -206,7 +206,7 @@ public theorem vibesat_init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {av
     { ext_sound := ⟨fun _ h => by simp at h,
         fun hu =>
           absurd ((Ref.cnf_sat_cnfOfClauses_iff (fun _ => true) []).mpr fun _ hc => nomatch hc)
-            ((Std.Sat.CNF.unsat_iff_not_sat.mp hu) (fun _ => true))⟩
+            ((Std.Internal.Sat.CNF.unsat_iff_not_sat.mp hu) (fun _ => true))⟩
       inconsistent_sound := fun h => absurd hinc h
       arena :=
         { len_ok := Or.inl hal0
@@ -965,7 +965,7 @@ public theorem vibesatWasmPostParse_det_wp {Γ : Env} {ρ₁ : Placement}
       wasmOptFrame vmCtx memBase memLen memCap (R_prep ⋆ R)) m1 := by
     rw [wasmOptFrame_pull]
     dsimp only [R_prep]
-    exact sep_cast hm_carve (by ac_rfl)
+    fperm hm_carve
   c0_hcall hPrep
   refine ⟨Ref.shiftDownCnf cnf, h1, ext1, vs1, memBase, memLen, memCap, R_prep ⋆ R,
     hAll0.congr_compat hcomp1, hSwp0.congr_compat hcomp1, hvm_ok, hm61, hb1,

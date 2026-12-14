@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config

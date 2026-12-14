@@ -19,7 +19,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Vibesat.Ref
 
 open LeanQbe.T.Examples.Kissat.Ref
-open Std.Sat
+open Std.Internal.Sat
 
 /-! ## 1. Boolean XOR algebra and list XOR evaluation -/
 

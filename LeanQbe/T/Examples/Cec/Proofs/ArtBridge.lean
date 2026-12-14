@@ -6,14 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Cec.Src.ArtBridge
 public import LeanQbe.T.Examples.Cec.Spec.ArtBridge
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_subst_lit
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_read_cone
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_mk_and
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_clear_local
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_exec_hint_op
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_init_ctx
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_run_ctx
+public import LeanQbe.T.Examples.Cec.Spec.Header
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Module.arisca_full_solve_and_check_aig
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.cec_art_read_pairs
@@ -75,7 +71,7 @@ public theorem cert :
   have hHint := hDeps.has (List.mem_of_getElem? (i := 0) rfl) (by xfree)
   have hReadCone := hDeps.has (List.mem_of_getElem? (i := 3) rfl) (by xfree)
   have hClear := hDeps.has (List.mem_of_getElem? (i := 4) rfl) (by xfree)
-  have hArisca := hDeps.has (List.mem_of_getElem? (i := 8) rfl) ariscaFullSolveAndCheckAigSpec_xfree
+  have hArisca := hDeps.has (List.mem_of_getElem? (i := 8) rfl) (by xfree)
   have hReadPairs := hOwn.has (List.mem_of_getElem? (i := 0) rfl) (by xfree)
   have hMapCut := hOwn.has (List.mem_of_getElem? (i := 1) rfl) (by xfree)
   have hBuildCone := hOwn.has (List.mem_of_getElem? (i := 2) rfl) (by xfree)

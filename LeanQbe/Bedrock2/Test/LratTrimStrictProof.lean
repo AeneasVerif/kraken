@@ -4,11 +4,11 @@ public import LeanQbe.Bedrock2.Test.LratTrimSpec
 public import LeanQbe.Bedrock2.Notation
 import Std.Tactic.BVDecide
 meta import Std.Tactic.BVDecide.Reflect
-import all Std.Sat.CNF.Entails
+import all Std.Internal.Sat.CNF.Entails
 
 @[expose] public section
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Notation
 

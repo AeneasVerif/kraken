@@ -171,11 +171,26 @@ private theorem array8_unfold2 (p : BitVec 64) (a0 a1 : BitVec 8) :
     array (t := i8) p [a0, a1] = (cell (t := i8) p a0 ⋆ cell (t := i8) (p + 1#64) a1) := by
   simp only [array, sep_emp]; rfl
 
-private theorem array8_unfold3 (p : BitVec 64) (a0 a1 a2 : BitVec 8) :
-    array (t := i8) p [a0, a1, a2] =
-      (cell (t := i8) p a0 ⋆ cell (t := i8) (p + 1#64) a1 ⋆ cell (t := i8) (p + 2#64) a2) := by
+private theorem array8_unfold5 (p : BitVec 64) (a0 a1 a2 a3 a4 : BitVec 8) :
+    array (t := i8) p [a0, a1, a2, a3, a4] =
+      (cell (t := i8) p a0 ⋆ cell (t := i8) (p + 1#64) a1 ⋆ cell (t := i8) (p + 2#64) a2 ⋆
+       cell (t := i8) (p + 3#64) a3 ⋆ cell (t := i8) (p + 4#64) a4) := by
   simp only [array, sep_emp, show BitVec.ofNat 64 i8.bytes = 1#64 from rfl]
-  rw [bv_add_assoc_eq' p 1#64 1#64 2#64 (by decide)]; ac_rfl
+  rw [bv_add_assoc_eq' p 1#64 1#64 2#64 (by decide),
+    bv_add_assoc_eq' p 2#64 1#64 3#64 (by decide),
+    bv_add_assoc_eq' p 3#64 1#64 4#64 (by decide)]; ac_rfl
+
+private theorem array8_unfold7 (p : BitVec 64) (a0 a1 a2 a3 a4 a5 a6 : BitVec 8) :
+    array (t := i8) p [a0, a1, a2, a3, a4, a5, a6] =
+      (cell (t := i8) p a0 ⋆ cell (t := i8) (p + 1#64) a1 ⋆ cell (t := i8) (p + 2#64) a2 ⋆
+       cell (t := i8) (p + 3#64) a3 ⋆ cell (t := i8) (p + 4#64) a4 ⋆
+       cell (t := i8) (p + 5#64) a5 ⋆ cell (t := i8) (p + 6#64) a6) := by
+  simp only [array, sep_emp, show BitVec.ofNat 64 i8.bytes = 1#64 from rfl]
+  rw [bv_add_assoc_eq' p 1#64 1#64 2#64 (by decide),
+    bv_add_assoc_eq' p 2#64 1#64 3#64 (by decide),
+    bv_add_assoc_eq' p 3#64 1#64 4#64 (by decide),
+    bv_add_assoc_eq' p 4#64 1#64 5#64 (by decide),
+    bv_add_assoc_eq' p 5#64 1#64 6#64 (by decide)]; ac_rfl
 
 private theorem bv64_add_sub1 (a b c d : BitVec 64) (h : b + c - 1#64 = d) :
     a + b + c - 1#64 = a + d := by
@@ -631,7 +646,7 @@ theorem lk_quot_val_mk_wp (Γ : Env)
 
 @[expose] def lkInductValMkSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (rt, cv, np, ni, all, ctors, ()) m Q _ =>
-    lkMkCtorSpecCore rt 0 [cv, np, ni, all, ctors, 1#64] [0#8, 0#8, 0#8]
+    lkMkCtorSpecCore rt 0 [cv, np, ni, all, ctors, 1#64] [0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8]
       [cv, np, ni, all, ctors] m Q
 
 theorem lk_induct_val_mk_wp (Γ : Env)
@@ -667,12 +682,12 @@ theorem lk_induct_val_mk_wp (Γ : Env)
   · let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
     have hcap64 : 64 ≤ cap := hal_le
     change (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
-      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 6 3) ⋆
+      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 6 7) ⋆
       array64 (p + 8#64) [1#64, 1#64, 1#64, 1#64, 1#64, 1#64] ⋆
       region (p + 56#64) (cap - 56) ⋆ R) m1 at hm1
     rw [array64_unfold6] at hm1
     let FB := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
-      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 6 3) ⋆
+      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 6 7) ⋆
       cell64 (p + 8#64) 1#64 ⋆ cell64 (p + 16#64) 1#64 ⋆ cell64 (p + 24#64) 1#64 ⋆
       cell64 (p + 32#64) 1#64 ⋆ cell64 (p + 40#64) 1#64 ⋆ cell64 (p + 48#64) 1#64 ⋆ R
     obtain ⟨o0, hb0⟩ := region_split_byte (m := m1) (p := p + 56#64) (n := cap - 56) (F := FB)
@@ -688,12 +703,38 @@ theorem lk_induct_val_mk_wp (Γ : Env)
       (by omega) (by omega) (by framecalc using hb1)
     rw [bv_add_assoc_eq' p 58#64 1#64 59#64 (by decide),
       show cap - 58 - 1 = cap - 59 by omega] at hb2
-    dsimp only [FB] at hb2
+    obtain ⟨o3, hb3⟩ := region_split_byte (m := m1) (p := p + 59#64) (n := cap - 59)
+      (F := cell (t := i8) (p + 56#64) o0 ⋆ cell (t := i8) (p + 57#64) o1 ⋆
+        cell (t := i8) (p + 58#64) o2 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb2)
+    rw [bv_add_assoc_eq' p 59#64 1#64 60#64 (by decide),
+      show cap - 59 - 1 = cap - 60 by omega] at hb3
+    obtain ⟨o4, hb4⟩ := region_split_byte (m := m1) (p := p + 60#64) (n := cap - 60)
+      (F := cell (t := i8) (p + 56#64) o0 ⋆ cell (t := i8) (p + 57#64) o1 ⋆
+        cell (t := i8) (p + 58#64) o2 ⋆ cell (t := i8) (p + 59#64) o3 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb3)
+    rw [bv_add_assoc_eq' p 60#64 1#64 61#64 (by decide),
+      show cap - 60 - 1 = cap - 61 by omega] at hb4
+    obtain ⟨o5, hb5⟩ := region_split_byte (m := m1) (p := p + 61#64) (n := cap - 61)
+      (F := cell (t := i8) (p + 56#64) o0 ⋆ cell (t := i8) (p + 57#64) o1 ⋆
+        cell (t := i8) (p + 58#64) o2 ⋆ cell (t := i8) (p + 59#64) o3 ⋆
+        cell (t := i8) (p + 60#64) o4 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb4)
+    rw [bv_add_assoc_eq' p 61#64 1#64 62#64 (by decide),
+      show cap - 61 - 1 = cap - 62 by omega] at hb5
+    obtain ⟨o6, hb6⟩ := region_split_byte (m := m1) (p := p + 62#64) (n := cap - 62)
+      (F := cell (t := i8) (p + 56#64) o0 ⋆ cell (t := i8) (p + 57#64) o1 ⋆
+        cell (t := i8) (p + 58#64) o2 ⋆ cell (t := i8) (p + 59#64) o3 ⋆
+        cell (t := i8) (p + 60#64) o4 ⋆ cell (t := i8) (p + 61#64) o5 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb5)
+    rw [bv_add_assoc_eq' p 62#64 1#64 63#64 (by decide),
+      show cap - 62 - 1 = cap - 63 by omega] at hb6
+    dsimp only [FB] at hb6
     let FK := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
-      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 6 3) ⋆ region (p + 59#64) (cap - 59) ⋆ R
+      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 6 7) ⋆ region (p + 63#64) (cap - 63) ⋆ R
     sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
-      refine ⟨1#64, _, by rw [ctor_slot_addr p 0 8#64 (by decide)]; framecalc using hb2,
+      refine ⟨1#64, _, by rw [ctor_slot_addr p 0 8#64 (by decide)]; framecalc using hb6,
         fun m2 hm2 => ?_⟩
       rw [ctor_slot_addr p 0 8#64 (by decide)] at hm2
       sym => fsteps_nogrp; ftactic =>
@@ -738,27 +779,66 @@ theorem lk_induct_val_mk_wp (Γ : Env)
                         by rw [ctor_u8_addr p 50 58#64 (by decide)]; framecalc using hm9,
                         fun m10 hm10 => ?_⟩
                       rw [ctor_u8_addr p 50 58#64 (by decide)] at hm10
-                      sym => fsteps; tactic =>
-                        refine ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac, hnone, ?_⟩
-                        dsimp only [List.length, FK] at hm10 ⊢
-                        rw [array64_unfold6, array8_unfold3,
-                          bv_add_assoc_eq' p 56#64 1#64 57#64 (by decide),
-                          bv_add_assoc_eq' p 56#64 2#64 58#64 (by decide)]
-                        framecalc using hm10
+                      sym => fsteps_nogrp; ftactic =>
+                        apply wp_call_of_spec; apply hSetU8
+                        dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                        refine ⟨o3, _,
+                          by rw [ctor_u8_addr p 51 59#64 (by decide)]; framecalc using hm10,
+                          fun m11 hm11 => ?_⟩
+                        rw [ctor_u8_addr p 51 59#64 (by decide)] at hm11
+                        sym => fsteps_nogrp; ftactic =>
+                          apply wp_call_of_spec; apply hSetU8
+                          dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                          refine ⟨o4, _,
+                            by rw [ctor_u8_addr p 52 60#64 (by decide)]; framecalc using hm11,
+                            fun m12 hm12 => ?_⟩
+                          rw [ctor_u8_addr p 52 60#64 (by decide)] at hm12
+                          sym => fsteps_nogrp; ftactic =>
+                            apply wp_call_of_spec; apply hSetU8
+                            dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                            refine ⟨o5, _,
+                              by rw [ctor_u8_addr p 53 61#64 (by decide)]; framecalc using hm12,
+                              fun m13 hm13 => ?_⟩
+                            rw [ctor_u8_addr p 53 61#64 (by decide)] at hm13
+                            sym => fsteps_nogrp; ftactic =>
+                              apply wp_call_of_spec; apply hSetU8
+                              dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                              refine ⟨o6, _,
+                                by rw [ctor_u8_addr p 54 62#64 (by decide)]; framecalc using hm13,
+                                fun m14 hm14 => ?_⟩
+                              rw [ctor_u8_addr p 54 62#64 (by decide)] at hm14
+                              sym => fsteps; tactic =>
+                                refine ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac,
+                                  hnone, ?_⟩
+                                dsimp only [List.length, FK] at hm14 ⊢
+                                rw [array64_unfold6, array8_unfold7,
+                                  bv_add_assoc_eq' p 56#64 1#64 57#64 (by decide),
+                                  bv_add_assoc_eq' p 56#64 2#64 58#64 (by decide),
+                                  bv_add_assoc_eq' p 56#64 3#64 59#64 (by decide),
+                                  bv_add_assoc_eq' p 56#64 4#64 60#64 (by decide),
+                                  bv_add_assoc_eq' p 56#64 5#64 61#64 (by decide),
+                                  bv_add_assoc_eq' p 56#64 6#64 62#64 (by decide)]
+                                framecalc using hm14
 
 @[expose] def lkInductValFinishSpec : Spec [i64, i64, i64, i32] [i64] :=
   fun (rt, o, nnested, flags, ()) m Q _ =>
     if o = 0#64 then
       lkDecCoreSpec (rt, nnested, ()) m (fun _ m' => Q (0#64, ()) m') (fun _ _ _ _ => False)
     else
-      ∃ (oldN : BitVec 64) (b0 b1 b2 : BitVec 8) (R : Mem 64 → Prop),
+      ∃ (oldN : BitVec 64) (b0 b1 b2 b3 b4 b5 b6 : BitVec 8) (R : Mem 64 → Prop),
         (cell64 (o + 48#64) oldN ⋆ cell (t := i8) (o + 56#64) b0 ⋆
-          cell (t := i8) (o + 57#64) b1 ⋆ cell (t := i8) (o + 58#64) b2 ⋆ R) m ∧
+          cell (t := i8) (o + 57#64) b1 ⋆ cell (t := i8) (o + 58#64) b2 ⋆
+          cell (t := i8) (o + 59#64) b3 ⋆ cell (t := i8) (o + 60#64) b4 ⋆
+          cell (t := i8) (o + 61#64) b5 ⋆ cell (t := i8) (o + 62#64) b6 ⋆ R) m ∧
         ∀ m',
           (cell64 (o + 48#64) nnested ⋆
             cell (t := i8) (o + 56#64) ((flags &&& 1#32).setWidth 8) ⋆
             cell (t := i8) (o + 57#64) (((flags >>> 1#32) &&& 1#32).setWidth 8) ⋆
-            cell (t := i8) (o + 58#64) (((flags >>> 2#32) &&& 1#32).setWidth 8) ⋆ R) m' →
+            cell (t := i8) (o + 58#64) (((flags >>> 2#32) &&& 1#32).setWidth 8) ⋆
+            cell (t := i8) (o + 59#64) (((flags >>> 3#32) &&& 1#32).setWidth 8) ⋆
+            cell (t := i8) (o + 60#64) (((flags >>> 4#32) &&& 1#32).setWidth 8) ⋆
+            cell (t := i8) (o + 61#64) (((flags >>> 5#32) &&& 1#32).setWidth 8) ⋆
+            cell (t := i8) (o + 62#64) (((flags >>> 6#32) &&& 1#32).setWidth 8) ⋆ R) m' →
           Q (o, ()) m'
 
 theorem lk_induct_val_finish_wp (Γ : Env)
@@ -773,7 +853,7 @@ theorem lk_induct_val_finish_wp (Γ : Env)
     sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
       refine lkDecCoreSpec_mono hspec fun _ m' hq => ?_; sym => fsteps
-  · rw [ite_eq_right ho] at hspec; rcases hspec with ⟨oldN, b0, b1, b2, R, hm, hQ⟩
+  · rw [ite_eq_right ho] at hspec; rcases hspec with ⟨oldN, b0, b1, b2, b3, b4, b5, b6, R, hm, hQ⟩
     sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
       refine ⟨oldN, _, by rw [ctor_slot_addr o 5 48#64 (by decide)]; framecalc using hm,
@@ -794,7 +874,27 @@ theorem lk_induct_val_finish_wp (Γ : Env)
             refine ⟨b2, _, by rw [ctor_u8_addr o 50 58#64 (by decide)]; framecalc using hm3,
               fun m4 hm4 => ?_⟩
             rw [ctor_u8_addr o 50 58#64 (by decide)] at hm4
-            sym => fsteps; tactic => framecalc using hm4
+            sym => fsteps_nogrp; ftactic =>
+              apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+              refine ⟨b3, _, by rw [ctor_u8_addr o 51 59#64 (by decide)]; framecalc using hm4,
+                fun m5 hm5 => ?_⟩
+              rw [ctor_u8_addr o 51 59#64 (by decide)] at hm5
+              sym => fsteps_nogrp; ftactic =>
+                apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                refine ⟨b4, _, by rw [ctor_u8_addr o 52 60#64 (by decide)]; framecalc using hm5,
+                  fun m6 hm6 => ?_⟩
+                rw [ctor_u8_addr o 52 60#64 (by decide)] at hm6
+                sym => fsteps_nogrp; ftactic =>
+                  apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                  refine ⟨b5, _, by rw [ctor_u8_addr o 53 61#64 (by decide)]; framecalc using hm6,
+                    fun m7 hm7 => ?_⟩
+                  rw [ctor_u8_addr o 53 61#64 (by decide)] at hm7
+                  sym => fsteps_nogrp; ftactic =>
+                    apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                    refine ⟨b6, _, by rw [ctor_u8_addr o 54 62#64 (by decide)]; framecalc using hm7,
+                      fun m8 hm8 => ?_⟩
+                    rw [ctor_u8_addr o 54 62#64 (by decide)] at hm8
+                    sym => fsteps; tactic => framecalc using hm8
 
 @[expose] def lkCtorValMkSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (rt, cv, ind, cidx, np, nf, ()) m Q _ =>
@@ -1283,12 +1383,15 @@ theorem lk_ctor_decl_mk_wp (Γ : Env)
           dsimp only [List.length, array, sep_emp, FK] at hm3 ⊢
           rw [array64_unfold2]; framecalc using hm3
 
-@[expose] def lkIndtypeMkSpec : Spec [i64, i64, i64, i64] [i64] := lkCvalMkSpec
+@[expose] def lkIndtypeMkSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (rt, nm, ty, cs, ()) m Q _ =>
+    lkMkCtorSpecCore rt 0 [nm, ty, cs] [0#8, 0#8, 0#8, 0#8, 0#8] [nm, ty, cs] m Q
 
 theorem lk_indtype_mk_wp (Γ : Env)
     (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec) :
+    (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
+    (hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec) :
     ∀ xs m Q X, lkIndtypeMkSpec xs m Q X → Func.wp Γ lk_indtype_mk.body xs m Q X := by
   dsimp [lk_indtype_mk]; rintro ⟨rt, nm, ty, cs, ⟨⟩⟩ m Q X ⟨regs, live, rm, R, hm, hOom, hQ⟩
   unfold Func.wp lk_indtype_mk_body
@@ -1308,15 +1411,45 @@ theorem lk_indtype_mk_wp (Γ : Env)
           refine lkDecCoreSpec_mono hd3 fun _ m4 hq => ?_
           dsimp only [lkDecChainSpec] at hq; clear hQ; sym => fsteps
   · let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
+    have hcap40 : 40 ≤ cap := hal_le
     change (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
-      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 3 0) ⋆ array64 (p + 8#64) [1#64, 1#64, 1#64] ⋆
+      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 3 5) ⋆ array64 (p + 8#64) [1#64, 1#64, 1#64] ⋆
       region (p + 32#64) (cap - 32) ⋆ R) m1 at hm1
     rw [array64_unfold3] at hm1
+    let FB := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
+      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 3 5) ⋆
+      cell64 (p + 8#64) 1#64 ⋆ cell64 (p + 16#64) 1#64 ⋆ cell64 (p + 24#64) 1#64 ⋆ R
+    obtain ⟨o0, hb0⟩ := region_split_byte (m := m1) (p := p + 32#64) (n := cap - 32) (F := FB)
+      (by omega) (by omega) (by dsimp only [FB]; framecalc using hm1)
+    rw [bv_add_assoc_eq' p 32#64 1#64 33#64 (by decide),
+      show cap - 32 - 1 = cap - 33 by omega] at hb0
+    obtain ⟨o1, hb1⟩ := region_split_byte (m := m1) (p := p + 33#64) (n := cap - 33)
+      (F := cell (t := i8) (p + 32#64) o0 ⋆ FB) (by omega) (by omega) (by framecalc using hb0)
+    rw [bv_add_assoc_eq' p 33#64 1#64 34#64 (by decide),
+      show cap - 33 - 1 = cap - 34 by omega] at hb1
+    obtain ⟨o2, hb2⟩ := region_split_byte (m := m1) (p := p + 34#64) (n := cap - 34)
+      (F := cell (t := i8) (p + 32#64) o0 ⋆ cell (t := i8) (p + 33#64) o1 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb1)
+    rw [bv_add_assoc_eq' p 34#64 1#64 35#64 (by decide),
+      show cap - 34 - 1 = cap - 35 by omega] at hb2
+    obtain ⟨o3, hb3⟩ := region_split_byte (m := m1) (p := p + 35#64) (n := cap - 35)
+      (F := cell (t := i8) (p + 32#64) o0 ⋆ cell (t := i8) (p + 33#64) o1 ⋆
+        cell (t := i8) (p + 34#64) o2 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb2)
+    rw [bv_add_assoc_eq' p 35#64 1#64 36#64 (by decide),
+      show cap - 35 - 1 = cap - 36 by omega] at hb3
+    obtain ⟨o4, hb4⟩ := region_split_byte (m := m1) (p := p + 36#64) (n := cap - 36)
+      (F := cell (t := i8) (p + 32#64) o0 ⋆ cell (t := i8) (p + 33#64) o1 ⋆
+        cell (t := i8) (p + 34#64) o2 ⋆ cell (t := i8) (p + 35#64) o3 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb3)
+    rw [bv_add_assoc_eq' p 36#64 1#64 37#64 (by decide),
+      show cap - 36 - 1 = cap - 37 by omega] at hb4
+    dsimp only [FB] at hb4
     let FK := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
-      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 3 0) ⋆ region (p + 32#64) (cap - 32) ⋆ R
+      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 3 5) ⋆ region (p + 37#64) (cap - 37) ⋆ R
     sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
-      refine ⟨1#64, _, by rw [ctor_slot_addr p 0 8#64 (by decide)]; framecalc using hm1,
+      refine ⟨1#64, _, by rw [ctor_slot_addr p 0 8#64 (by decide)]; framecalc using hb4,
         fun m2 hm2 => ?_⟩
       rw [ctor_slot_addr p 0 8#64 (by decide)] at hm2
       sym => fsteps_nogrp; ftactic =>
@@ -1329,10 +1462,161 @@ theorem lk_indtype_mk_wp (Γ : Env)
           refine ⟨1#64, _, by rw [ctor_slot_addr p 2 24#64 (by decide)]; framecalc using hm3,
             fun m4 hm4 => ?_⟩
           rw [ctor_slot_addr p 2 24#64 (by decide)] at hm4
-          sym => fsteps; tactic =>
-            refine ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac, hnone, ?_⟩
-            dsimp only [List.length, array, sep_emp, FK] at hm4 ⊢
-            rw [array64_unfold3]; framecalc using hm4
+          sym => fsteps_nogrp; ftactic =>
+            apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+            refine ⟨o0, _, by rw [ctor_u8_addr p 24 32#64 (by decide)]; framecalc using hm4,
+              fun m5 hm5 => ?_⟩
+            rw [ctor_u8_addr p 24 32#64 (by decide)] at hm5
+            sym => fsteps_nogrp; ftactic =>
+              apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+              refine ⟨o1, _, by rw [ctor_u8_addr p 25 33#64 (by decide)]; framecalc using hm5,
+                fun m6 hm6 => ?_⟩
+              rw [ctor_u8_addr p 25 33#64 (by decide)] at hm6
+              sym => fsteps_nogrp; ftactic =>
+                apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                refine ⟨o2, _, by rw [ctor_u8_addr p 26 34#64 (by decide)]; framecalc using hm6,
+                  fun m7 hm7 => ?_⟩
+                rw [ctor_u8_addr p 26 34#64 (by decide)] at hm7
+                sym => fsteps_nogrp; ftactic =>
+                  apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                  refine ⟨o3, _, by rw [ctor_u8_addr p 27 35#64 (by decide)]; framecalc using hm7,
+                    fun m8 hm8 => ?_⟩
+                  rw [ctor_u8_addr p 27 35#64 (by decide)] at hm8
+                  sym => fsteps_nogrp; ftactic =>
+                    apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                    refine ⟨o4, _, by rw [ctor_u8_addr p 28 36#64 (by decide)]; framecalc using hm8,
+                      fun m9 hm9 => ?_⟩
+                    rw [ctor_u8_addr p 28 36#64 (by decide)] at hm9
+                    sym => fsteps; tactic =>
+                      refine ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac, hnone, ?_⟩
+                      dsimp only [List.length, FK] at hm9 ⊢
+                      rw [array64_unfold3, array8_unfold5,
+                        bv_add_assoc_eq' p 32#64 1#64 33#64 (by decide),
+                        bv_add_assoc_eq' p 32#64 2#64 34#64 (by decide),
+                        bv_add_assoc_eq' p 32#64 3#64 35#64 (by decide),
+                        bv_add_assoc_eq' p 32#64 4#64 36#64 (by decide)]
+                      framecalc using hm9
+
+@[expose] def lkIndtypeMkFlagsSpec : Spec [i64, i64, i64, i64, i32] [i64] :=
+  fun (rt, nm, ty, cs, flags, ()) m Q _ =>
+    lkMkCtorSpecCore rt 0 [nm, ty, cs]
+      [ (flags &&& 1#32).setWidth 8
+      , ((flags >>> 1#32) &&& 1#32).setWidth 8
+      , ((flags >>> 2#32) &&& 1#32).setWidth 8
+      , ((flags >>> 3#32) &&& 1#32).setWidth 8
+      , ((flags >>> 4#32) &&& 1#32).setWidth 8 ]
+      [nm, ty, cs] m Q
+
+theorem lk_indtype_mk_flags_wp (Γ : Env)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
+    (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
+    (hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec) :
+    ∀ xs m Q X, lkIndtypeMkFlagsSpec xs m Q X → Func.wp Γ lk_indtype_mk_flags.body xs m Q X := by
+  dsimp [lk_indtype_mk_flags]
+  rintro ⟨rt, nm, ty, cs, flags, ⟨⟩⟩ m Q X ⟨regs, live, rm, R, hm, hOom, hQ⟩
+  unfold Func.wp lk_indtype_mk_flags_body
+  apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
+  rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
+  refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
+  rcases hres with ⟨rfl, hoom, hm1⟩ |
+      ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac, _, _, hp_fit, hnone, hm1⟩
+  · sym => fsteps_nogrp; ftactic =>
+      apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
+      refine lkDecCoreSpec_mono (hOom m1 hoom hm1) fun _ m2 hd2 => ?_
+      sym => fsteps_nogrp; ftactic =>
+        apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
+        refine lkDecCoreSpec_mono hd2 fun _ m3 hd3 => ?_
+        sym => fsteps_nogrp; ftactic =>
+          apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
+          refine lkDecCoreSpec_mono hd3 fun _ m4 hq => ?_
+          dsimp only [lkDecChainSpec] at hq; clear hQ; sym => fsteps
+  · let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
+    have hcap40 : 40 ≤ cap := hal_le
+    change (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
+      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 3 5) ⋆ array64 (p + 8#64) [1#64, 1#64, 1#64] ⋆
+      region (p + 32#64) (cap - 32) ⋆ R) m1 at hm1
+    rw [array64_unfold3] at hm1
+    let FB := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
+      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 3 5) ⋆
+      cell64 (p + 8#64) 1#64 ⋆ cell64 (p + 16#64) 1#64 ⋆ cell64 (p + 24#64) 1#64 ⋆ R
+    obtain ⟨o0, hb0⟩ := region_split_byte (m := m1) (p := p + 32#64) (n := cap - 32) (F := FB)
+      (by omega) (by omega) (by dsimp only [FB]; framecalc using hm1)
+    rw [bv_add_assoc_eq' p 32#64 1#64 33#64 (by decide),
+      show cap - 32 - 1 = cap - 33 by omega] at hb0
+    obtain ⟨o1, hb1⟩ := region_split_byte (m := m1) (p := p + 33#64) (n := cap - 33)
+      (F := cell (t := i8) (p + 32#64) o0 ⋆ FB) (by omega) (by omega) (by framecalc using hb0)
+    rw [bv_add_assoc_eq' p 33#64 1#64 34#64 (by decide),
+      show cap - 33 - 1 = cap - 34 by omega] at hb1
+    obtain ⟨o2, hb2⟩ := region_split_byte (m := m1) (p := p + 34#64) (n := cap - 34)
+      (F := cell (t := i8) (p + 32#64) o0 ⋆ cell (t := i8) (p + 33#64) o1 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb1)
+    rw [bv_add_assoc_eq' p 34#64 1#64 35#64 (by decide),
+      show cap - 34 - 1 = cap - 35 by omega] at hb2
+    obtain ⟨o3, hb3⟩ := region_split_byte (m := m1) (p := p + 35#64) (n := cap - 35)
+      (F := cell (t := i8) (p + 32#64) o0 ⋆ cell (t := i8) (p + 33#64) o1 ⋆
+        cell (t := i8) (p + 34#64) o2 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb2)
+    rw [bv_add_assoc_eq' p 35#64 1#64 36#64 (by decide),
+      show cap - 35 - 1 = cap - 36 by omega] at hb3
+    obtain ⟨o4, hb4⟩ := region_split_byte (m := m1) (p := p + 36#64) (n := cap - 36)
+      (F := cell (t := i8) (p + 32#64) o0 ⋆ cell (t := i8) (p + 33#64) o1 ⋆
+        cell (t := i8) (p + 34#64) o2 ⋆ cell (t := i8) (p + 35#64) o3 ⋆ FB)
+      (by omega) (by omega) (by framecalc using hb3)
+    rw [bv_add_assoc_eq' p 36#64 1#64 37#64 (by decide),
+      show cap - 36 - 1 = cap - 37 by omega] at hb4
+    dsimp only [FB] at hb4
+    let FK := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
+      LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 3 5) ⋆ region (p + 37#64) (cap - 37) ⋆ R
+    sym => fsteps_nogrp; ftactic =>
+      apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
+      refine ⟨1#64, _, by rw [ctor_slot_addr p 0 8#64 (by decide)]; framecalc using hb4,
+        fun m2 hm2 => ?_⟩
+      rw [ctor_slot_addr p 0 8#64 (by decide)] at hm2
+      sym => fsteps_nogrp; ftactic =>
+        apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
+        refine ⟨1#64, _, by rw [ctor_slot_addr p 1 16#64 (by decide)]; framecalc using hm2,
+          fun m3 hm3 => ?_⟩
+        rw [ctor_slot_addr p 1 16#64 (by decide)] at hm3
+        sym => fsteps_nogrp; ftactic =>
+          apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
+          refine ⟨1#64, _, by rw [ctor_slot_addr p 2 24#64 (by decide)]; framecalc using hm3,
+            fun m4 hm4 => ?_⟩
+          rw [ctor_slot_addr p 2 24#64 (by decide)] at hm4
+          sym => fsteps_nogrp; ftactic =>
+            apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+            refine ⟨o0, _, by rw [ctor_u8_addr p 24 32#64 (by decide)]; framecalc using hm4,
+              fun m5 hm5 => ?_⟩
+            rw [ctor_u8_addr p 24 32#64 (by decide)] at hm5
+            sym => fsteps_nogrp; ftactic =>
+              apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+              refine ⟨o1, _, by rw [ctor_u8_addr p 25 33#64 (by decide)]; framecalc using hm5,
+                fun m6 hm6 => ?_⟩
+              rw [ctor_u8_addr p 25 33#64 (by decide)] at hm6
+              sym => fsteps_nogrp; ftactic =>
+                apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                refine ⟨o2, _, by rw [ctor_u8_addr p 26 34#64 (by decide)]; framecalc using hm6,
+                  fun m7 hm7 => ?_⟩
+                rw [ctor_u8_addr p 26 34#64 (by decide)] at hm7
+                sym => fsteps_nogrp; ftactic =>
+                  apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                  refine ⟨o3, _, by rw [ctor_u8_addr p 27 35#64 (by decide)]; framecalc using hm7,
+                    fun m8 hm8 => ?_⟩
+                  rw [ctor_u8_addr p 27 35#64 (by decide)] at hm8
+                  sym => fsteps_nogrp; ftactic =>
+                    apply wp_call_of_spec; apply hSetU8; dsimp only [vals, Arg.val, lkCtorSetU8Spec]
+                    refine ⟨o4, _, by rw [ctor_u8_addr p 28 36#64 (by decide)]; framecalc using hm8,
+                      fun m9 hm9 => ?_⟩
+                    rw [ctor_u8_addr p 28 36#64 (by decide)] at hm9
+                    sym => fsteps; tactic =>
+                      refine ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac, hnone, ?_⟩
+                      dsimp only [List.length, FK] at hm9 ⊢
+                      rw [array64_unfold3, array8_unfold5,
+                        bv_add_assoc_eq' p 32#64 1#64 33#64 (by decide),
+                        bv_add_assoc_eq' p 32#64 2#64 34#64 (by decide),
+                        bv_add_assoc_eq' p 32#64 3#64 35#64 (by decide),
+                        bv_add_assoc_eq' p 32#64 4#64 36#64 (by decide)]
+                      framecalc using hm9
 
 @[expose] def lkDeclMkWrapSpec : Spec [i64, i32, i64] [i64] :=
   fun (rt, tag, payload, ()) m Q _ =>

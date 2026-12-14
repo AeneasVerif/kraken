@@ -15,7 +15,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Native.LratBytes
 
-open Std.ExtHashMap Std.Sat
+open Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.LratBytes
 
 /-- Verified QBE unit for full Binary LRAT (`RUP + RAT + deletion`). -/

@@ -110,19 +110,25 @@ public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
   have hWl := watchLargeWalkRunSpec_of_spec hWlRaw
   have hNdv : Γ.Has "kissat_next_decision_variable" nextDecVarSpec :=
     SpecTable.has_at hDec 0 rfl nextDecVarSpec_xfree
-  have hAdd := has_f64u_add hFl
-  have hSub := has_f64u_sub hFl
-  have hMul := has_f64u_mul hFl
-  have hDiv := has_f64u_div hFl
-  have hFrom := has_f64u_from_u64 hFl
-  have hTo := has_f64u_to_u64 hFl
-  have hNlog := has_kissat_nlogpown hFl
+  have hAdd : Γ.Has "f64u_add" f64uAddSpec := SpecTable.has_at hFl 3 rfl (by xfree)
+  have hSub : Γ.Has "f64u_sub" f64uSubSpec := SpecTable.has_at hFl 4 rfl (by xfree)
+  have hMul : Γ.Has "f64u_mul" f64uMulSpec := SpecTable.has_at hFl 5 rfl (by xfree)
+  have hDiv : Γ.Has "f64u_div" f64uDivSpec := SpecTable.has_at hFl 6 rfl (by xfree)
+  have hFrom : Γ.Has "f64u_from_u64" f64uFromU64Spec := SpecTable.has_at hFl 8 rfl (by xfree)
+  have hTo : Γ.Has "f64u_to_u64" f64uToU64Spec := SpecTable.has_at hFl 9 rfl (by xfree)
+  have hNlog : Γ.Has "kissat_nlogpown" kissatNlogpownSpec := SpecTable.has_at hFl 13 rfl (by xfree)
   have hFwdFlush : Γ.Has "kissat_forward_flush_large" forwardFlushLargeSpec :=
     SpecTable.has_at hFwd 1 rfl forwardFlushLargeSpec_xfree
-  have hSpRaw := Spec.PropSearch.has_kissat_search_propagate hPS
-  have hFlush := Spec.PropSearch.has_kissat_flush_trail hPS
+  have hSpRaw : Γ.Has "kissat_search_propagate" Spec.PropSearch.searchPropagateSpec :=
+    SpecTable.has_at hPS 5 rfl (by xfree)
+  have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
+    SpecTable.has_at hPS 6 rfl (by xfree)
   have hSp := searchPropagateWalkRunSpec_of_spec hSpRaw
-  have hWm := Spec.Tiers.has_kissat_get_watermark hTi
+  have hWm : Γ.Has "kissat_get_watermark" Spec.Tiers.getWatermarkSpec :=
+    SpecTable.has_at hTi 13 rfl (by
+      rintro ⟨_, k, ⟨⟩⟩ _ _ _ _ hwm
+      by_cases hk : k.toNat < 8 <;>
+        simpa [Spec.Tiers.getWatermarkSpec, Spec.Tiers.wmGetSpec, hk] using hwm)
   have hPush : Γ.Has "kissat_push_watch" Spec.Watch.pushWatchSpec :=
     SpecTable.has_at hWa 6 rfl pushWatchSpec_xfree
   have hEd : Γ.Has "kissat_walk_enter_dense" walkEnterDenseSpec :=

@@ -4,10 +4,7 @@ public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
 public import LeanQbe.T.Examples.LratBytes.Build.Flat
-public import LeanQbe.T.Amd64.LratBytesS0
-public import LeanQbe.T.Amd64.LratBytesS1
-public import LeanQbe.T.Amd64.LratBytesS2
-public import LeanQbe.T.Amd64.LratBytesS3
+public import LeanQbe.T.Amd64.LratBytesS
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -20,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Amd64.LratBytes
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64
 open Kraken (Labels)
@@ -28,7 +25,7 @@ open LeanQbe.T.Examples.LratBytes.Build
 
 @[expose] noncomputable def lratSegs :
     List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [LratBytesS0.cert, LratBytesS1.cert, LratBytesS2.cert, LratBytesS3.cert]
+  [LratBytesS.cert0, LratBytesS.cert1, LratBytesS.cert2, LratBytesS.cert3]
 
 theorem lrat_fns_eq : lratBytesModule.fns = SegChunks.allFns lratSegs := by
   rw [← lratBytesFlatMod_fns_eq]; t_kernel_rfl

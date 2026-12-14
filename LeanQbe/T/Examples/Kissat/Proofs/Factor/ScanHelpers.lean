@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_scan_candidates
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.FilterHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
@@ -28,7 +28,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

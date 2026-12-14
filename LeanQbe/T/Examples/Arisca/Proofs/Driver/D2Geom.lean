@@ -445,7 +445,7 @@ private theorem dyn_collapse_ord {s : ArCtxState} {top0 cap : Nat}
   have hm' := hm
   have hb32 : i32.bytes = 4 := rfl
   have hb8 : i8.bytes = 1 := rfl
-  simp only [tMem, rMem, arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, hb32, hb8,
+  simp only [tMem, rMem, arrayPad, hb32, hb8,
     l1, l4, l5, l6, l13, l14, l15, l19, l20, l21, l22, l23, l24, l25, l28, l31,
     Nat.one_mul, hap, Nat.sub_self, region_zero, sep_emp] at hm'
   simp only [segs, SlabChain.eval, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, SlabSeg.ofArray64,

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Basic
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
@@ -24,7 +25,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -1385,8 +1386,7 @@ public theorem dedFocusMem_eq_deduceMem {hp : BitVec 64} {h_ptr h : FullHdr}
        ArrSet h_ptr dedRestArrs vs) := by
     rw [← ArrSet.congr_hdr hcfg, ArrSet.perm dedFocus_perm, ArrSet.append]
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-  funext m; apply propext
-  unfold DedFocusMem; rw [h1]; exact ⟨fun hm => sep_ac hm, fun hm => sep_ac hm⟩
+  rw [h1]; sep_perm [DedFocusMem]
 
 public theorem dedFocusMem_carve_sub {hp : BitVec 64} {h_ptr h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1394,9 +1394,8 @@ public theorem dedFocusMem_carve_sub {hp : BitVec 64} {h_ptr h : FullHdr}
     (hcfg : h_ptr.CfgEq h) (hm : (DedFocusMem hp h_ptr h ext vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆
       (array64 (hp - 2304#64) ext ⋆ ArrSet h (deduceArrs.filter (· ∉ sub)) vs ⋆ R)) m := by
-  rw [dedFocusMem_eq_deduceMem hcfg] at hm
-  rw [arrSet_carve_sub deduceArrs_nodup hsub hnd] at hm
-  exact sep_ac hm
+  rw [dedFocusMem_eq_deduceMem hcfg, arrSet_carve_sub deduceArrs_nodup hsub hnd] at hm
+  fperm hm
 
 public theorem dedFocusMem_merge_sub {hp : BitVec 64} {h_ptr h h' : FullHdr}
     {ext' : List (BitVec 64)} {vs vs' : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -1407,11 +1406,8 @@ public theorem dedFocusMem_merge_sub {hp : BitVec 64} {h_ptr h h' : FullHdr}
       (array64 (hp - 2304#64) ext' ⋆ ArrSet h (deduceArrs.filter (· ∉ sub)) vs ⋆ R)) m') :
     (DedFocusMem hp h_ptr h' ext' vs' ⋆ R) m' := by
   rw [ArrSet.congr_hdr hcfg0, ← arrSet_congr_filter (vs := vs) (vs' := vs') heq] at hm'
-  have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-      (ArrSet h' sub vs' ⋆ ArrSet h' (deduceArrs.filter (· ∉ sub)) vs') ⋆ R) m' :=
-    sep_ac hm'
-  rw [ArrSet.merge sub hsub deduceArrs_nodup hnd, ← dedFocusMem_eq_deduceMem hcfg] at hm''
-  exact hm''
+  rw [dedFocusMem_eq_deduceMem hcfg, ← ArrSet.merge sub hsub deduceArrs_nodup hnd]
+  fperm hm'
 
 public theorem dedFocusMem_carve_ext_sub {hp : BitVec 64} {h_ptr h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1419,9 +1415,8 @@ public theorem dedFocusMem_carve_ext_sub {hp : BitVec 64} {h_ptr h : FullHdr}
     (hcfg : h_ptr.CfgEq h) (hm : (DedFocusMem hp h_ptr h ext vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h sub vs ⋆
       (ArrSet h (deduceArrs.filter (· ∉ sub)) vs ⋆ R)) m := by
-  rw [dedFocusMem_eq_deduceMem hcfg] at hm
-  rw [arrSet_carve_sub deduceArrs_nodup hsub hnd] at hm
-  exact sep_ac hm
+  rw [dedFocusMem_eq_deduceMem hcfg, arrSet_carve_sub deduceArrs_nodup hsub hnd] at hm
+  fperm hm
 
 public theorem dedFocusMem_merge_ext_sub {hp : BitVec 64} {h_ptr h h' : FullHdr}
     {ext' : List (BitVec 64)} {vs vs' : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -1432,11 +1427,8 @@ public theorem dedFocusMem_merge_ext_sub {hp : BitVec 64} {h_ptr h h' : FullHdr}
       (ArrSet h (deduceArrs.filter (· ∉ sub)) vs ⋆ R)) m') :
     (DedFocusMem hp h_ptr h' ext' vs' ⋆ R) m' := by
   rw [ArrSet.congr_hdr hcfg0, ← arrSet_congr_filter (vs := vs) (vs' := vs') heq] at hm'
-  have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-      (ArrSet h' sub vs' ⋆ ArrSet h' (deduceArrs.filter (· ∉ sub)) vs') ⋆ R) m' :=
-    sep_ac hm'
-  rw [ArrSet.merge sub hsub deduceArrs_nodup hnd, ← dedFocusMem_eq_deduceMem hcfg] at hm''
-  exact hm''
+  rw [dedFocusMem_eq_deduceMem hcfg, ← ArrSet.merge sub hsub deduceArrs_nodup hnd]
+  fperm hm'
 
 @[expose] public def DedPostQ (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h0 : FullHdr) (ext0 : List (BitVec 64)) (vs0 : ArrVals) (R : Mem 64 → Prop)

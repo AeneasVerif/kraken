@@ -7,6 +7,8 @@ module
 import LeanQbe.T.Logic.FrameCalc.WnfLemmas
 import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public meta import LeanQbe.T.Logic.FrameCalc.WnfAttr
+public meta import LeanQbe.T.Logic.FrameCalc.FastPropBv
+public meta import LeanQbe.T.Logic.BvBitCoreTactics
 
 /-!
 # `wnf` Interval, Discharger, & Tactic Engine (`FrameCalc.WnfTacticsCore`)
@@ -74,14 +76,25 @@ partial def evalConstBvVal? (w : Nat) (v : Expr) : Option Nat := do
     return (← evalConstNat? (v.getArg! 1)) % (2 ^ w)
   if v.isAppOfArity ``OfNat.ofNat 3 then
     return (← evalConstNat? (v.getArg! 1)) % (2 ^ w)
-  if v.isAppOfArity ``BitVec.allOnes 1 then
-    return 2 ^ w - 1
+  if v.isAppOfArity ``BitVec.allOnes 1 then return 2 ^ w - 1
+  if v.isAppOfArity ``BitVec.signExtend 3 || v.isAppOfArity ``BitVec.setWidth 3 ||
+      v.isAppOfArity ``BitVec.zeroExtend 3 || v.isAppOfArity ``BitVec.truncate 3 then
+    let w1 ← evalConstNat? (v.getArg! 0); let w2 ← evalConstNat? (v.getArg! 1)
+    if w1 ≤ 128 && w2 == w then
+      let a ← evalConstBvVal? w1 (v.getArg! 2)
+      return if v.isAppOfArity ``BitVec.signExtend 3 then
+        ((BitVec.ofNat w1 a).signExtend w2).toNat else a % (2 ^ w)
   if v.isAppOfArity ``Complement.complement 3 then
-    let a ← evalConstBvVal? w (v.getArg! 2)
-    return (2 ^ w - 1) - a
+    return (2 ^ w - 1) - (← evalConstBvVal? w (v.getArg! 2))
   if v.isAppOfArity ``Neg.neg 3 then
-    let a ← evalConstBvVal? w (v.getArg! 2)
-    return (2 ^ w - a) % (2 ^ w)
+    return (2 ^ w - (← evalConstBvVal? w (v.getArg! 2))) % (2 ^ w)
+  if v.isAppOfArity ``HAdd.hAdd 6 then
+    return ((← evalConstBvVal? w (v.getArg! 4)) + (← evalConstBvVal? w (v.getArg! 5))) % (2 ^ w)
+  if v.isAppOfArity ``HSub.hSub 6 then
+    let a ← evalConstBvVal? w (v.getArg! 4); let b ← evalConstBvVal? w (v.getArg! 5)
+    return (2 ^ w - b + a) % (2 ^ w)
+  if v.isAppOfArity ``HMul.hMul 6 then
+    return ((← evalConstBvVal? w (v.getArg! 4)) * (← evalConstBvVal? w (v.getArg! 5))) % (2 ^ w)
   if v.isAppOfArity ``HAnd.hAnd 6 then
     return (← evalConstBvVal? w (v.getArg! 4)) &&& (← evalConstBvVal? w (v.getArg! 5))
   if v.isAppOfArity ``HOr.hOr 6 then
@@ -846,9 +859,15 @@ private partial def isWordAtomOrLit (e : Expr) : Bool :=
 
 /-- Rule N5: evaluate closed ground terms while preserving large `2 ^ w` (`w > 8`) moduli and
 never collapsing equalities/inequalities into `True`/`False`. -/
-private def wnfEvalGround : Sym.Simp.Simproc := fun e => do
+private def wnfEvalGround (evalDoubleOfNat : Bool := false) : Sym.Simp.Simproc := fun e => do
   let e0 := e.consumeMData
   if e0.hasFVar || e0.hasMVar || e0.hasLooseBVars then return .rfl
+  if evalDoubleOfNat && e0.isAppOfArity ``OfNat.ofNat 3 && (e0.getArg! 0).isConstOf ``Nat &&
+      (e0.getArg! 1).isAppOfArity ``OfNat.ofNat 3 then
+    if let some v := evalConstNat? (e0.getArg! 1) then
+      let vE ← Sym.share (mkNatLit v)
+      if ← withDefault (isDefEq e0 vE) then
+        return .step vE (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) vE) (done := true)
   if e0.isAppOfArity ``Eq 3 || e0.isAppOfArity ``Ne 3 || e0.isAppOfArity ``Iff 2 ||
       e0.isAppOfArity ``LE.le 4 || e0.isAppOfArity ``LT.lt 4 ||
       e0.isAppOfArity ``GE.ge 4 || e0.isAppOfArity ``GT.gt 4 then
@@ -857,6 +876,15 @@ private def wnfEvalGround : Sym.Simp.Simproc := fun e => do
     if w > 8 then return .rfl
   if let some (a, _) := natSubArgs? e0 then
     if (twoPowExp? a).any (· > 8) then return .rfl
+  if e0.isAppOfArity ``BitVec.toInt 2 then
+    if let some w := evalConstNat? (e0.getArg! 0) then
+      if w > 0 && w ≤ 128 then
+        if let some v := evalConstBvVal? w (e0.getArg! 1) then
+          let z : Int := (BitVec.ofNat w v).toInt
+          let zE ← Sym.share (toExpr z)
+          if ← withDefault (isDefEq e0 zE) then
+            let pf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Int) zE
+            return .step zE pf (done := true)
   if e0.isAppOfArity ``BitVec.toNat 2 then
     let arg := (e0.getArg! 1).consumeMData
     if arg.isAppOfArity ``BitVec.signExtend 3 then
@@ -869,6 +897,12 @@ private def wnfEvalGround : Sym.Simp.Simproc := fun e => do
           let resE ← Sym.share (mkNatLit res)
           let pf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) resE
           return .step resE pf (done := true)
+  if e0.isAppOfArity ``NatCast.natCast 3 && (e0.getArg! 0).isConstOf ``Int then
+    if let some v := evalConstNat? (e0.getArg! 2) then
+      let zE ← Sym.share (mkIntLit (v : Int))
+      if !Sym.isSameExpr e zE then
+        if ← withDefault (isDefEq e0 zE) then
+          return .step zE (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Int) zE) (done := true)
   if !e0.isRawNatLit && (← inferType e0).isConstOf ``Nat then
     if let some v := evalConstNat? e0 then
       let vE ← Sym.share (mkNatLit v)
@@ -904,6 +938,10 @@ private def wnfBvEq (atomEqs : Bool := false) : Sym.Simp.Simproc := fun e => do
       return .step e' (mkApp2 (mkConst thm) lhs rhs)
     return .rfl
   if let some (α, lhs, rhs) := e0.eq? then
+    if !α.isConstOf ``Bool && α.isAppOf `LeanQbe.T.Val then
+      if (← whnfR α).isConstOf ``Bool then
+        let e' ← Sym.share (mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``Bool) lhs rhs)
+        return .step e' (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkSort Level.zero) e')
     if !atomEqs && isWordAtomOrLit lhs && isWordAtomOrLit rhs then return .rfl
     return ← stepFor false α lhs rhs
   if atomEqs && e0.isAppOfArity ``Ne 3 then
@@ -1202,16 +1240,16 @@ private def mkWnfMethodsFromTables (tables : WnfTheoremTables) (env : IntervalEn
   | true, some orWrapThms =>
     let orWrapProc : Sym.Simp.Simproc := orWrapThms.rewrite quietDisch
     if atomEqs then
-      return { pre, post := wnfEvalGround <|> wnfBvEq true <|> tables.coreThms <|>
+      return { pre, post := wnfEvalGround true <|> wnfBvEq true <|> tables.coreThms <|>
         wnfCanonScaleAndMask quietProveLt? true <|> wrapProc <|> orWrapProc }
     let methodsRef ← IO.mkRef ({} : Sym.Simp.Methods)
     let methods : Sym.Simp.Methods :=
-      { pre, post := wnfEvalGround <|> wnfBvEq false <|> tables.coreThms <|>
+      { pre, post := wnfEvalGround false <|> wnfBvEq false <|> tables.coreThms <|>
           wnfCanonScaleAndMask quietProveLt? true <|> wrapProc <|> orWrapProc <|>
           wnfWordDisjointOr methodsRef quietProveLt? }
     methodsRef.set methods; return methods
   | _, _ =>
-    return { pre, post := wnfEvalGround <|> wnfBvEq atomEqs <|> tables.coreThms <|>
+    return { pre, post := wnfEvalGround atomEqs <|> wnfBvEq atomEqs <|> tables.coreThms <|>
       wnfCanonScaleAndMask quietProveLt? false <|> wrapProc }
 
 private def mkWnfMethodsCore (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
@@ -1230,10 +1268,41 @@ private def filterActiveWraps (e' : Expr) (wraps : Array RetainedWrap) : Array R
 
 /-! ## Tier 2 Bounded `SymM` `Grind` Fallback -/
 
-/-- Run a single bounded `Grind` discharge on a fresh copy of `goal` (sharing `Sym.State`). -/
+private def tryOmegaPropDisch? (prop : Expr) : MetaM (Option Expr) := do
+  let prop ← instantiateMVars prop
+  if prop.hasExprMVar then return none
+  let saved ← Meta.saveState
+  try
+    let mvar ← mkFreshExprSyntheticOpaqueMVar prop; let origLCtx ← getLCtx
+    let some g ← mvar.mvarId!.falseOrByContra | do
+      let pf ← instantiateMVars mvar
+      return if pf.hasSyntheticSorry || pf.hasExprMVar then none else some pf
+    g.withContext do
+      let factsRef ← IO.mkRef (#[] : Array Expr)
+      for d in ← getLCtx do
+        if d.isImplementationDetail || d.isAuxDecl then continue
+        let ty ← instantiateMVars d.type
+        if !(← isProp ty) || (origLCtx.contains d.fvarId &&
+            ((← FC.isSpatialHyp ty) || ty.isForall)) then continue
+        factsRef.modify (·.push d.toExpr)
+        if (ty.find? (·.isConstOf ``Int.ofNat)).isSome then ty.forEach fun sub => do
+          if sub.isAppOfArity ``Int.ofNat 1 then
+            let arg := sub.appArg!.consumeMData
+            factsRef.modify (·.push (mkApp (mkConst ``Int.ofNat_eq_natCast) arg))
+            if arg.isAppOfArity ``Int.natAbs 1 then
+              factsRef.modify (·.push (mkApp (mkConst ``LeanQbe.T.FC.Wnf.int_ofNat_natAbs)
+                arg.appArg!))
+      Elab.Tactic.Omega.omega (← factsRef.get).toList g
+    let pf ← instantiateMVars mvar
+    if pf.hasSyntheticSorry || pf.hasExprMVar then saved.restore; return none
+    return some pf
+  catch _ => saved.restore; return none
+
+/-- Run a single bounded `Grind` discharge on a fresh copy of `goal` (sharing `Sym.State`),
+with a fast pure `Omega` fallback for linear `Int` bounds when `Int.natAbs` is present. -/
 private def runBoundedGrindProve? (goal : Meta.Grind.Goal) (prop : Expr)
-    (methods : Meta.Grind.MethodsRef) (ctx : Meta.Grind.Context) (st : Meta.Grind.State) :
-    Sym.SymM (Option Expr) := do
+    (methods : Meta.Grind.MethodsRef) (ctx : Meta.Grind.Context) (st : Meta.Grind.State)
+    (useOmegaInt : Bool := false) : Sym.SymM (Option Expr) := do
   let prop ← Sym.instantiateMVarsS prop
   if prop.hasExprMVar then return none
   let ctx' : Meta.Grind.Context := { ctx with config := wnfGrindConfig ctx.config }
@@ -1241,22 +1310,22 @@ private def runBoundedGrindProve? (goal : Meta.Grind.Goal) (prop : Expr)
   try
     let res ← (do
       let mvar ← mkFreshExprSyntheticOpaqueMVar prop
-      let g := { goal with mvarId := mvar.mvarId! }
-      let g ← Meta.Grind.processHypotheses g
+      let g ← Meta.Grind.processHypotheses { goal with mvarId := mvar.mvarId! }
       let some mvarContra ← g.mvarId.byContra? | return none
       let (_, mvarContra) ← mvarContra.intro1
-      let g := { g with mvarId := mvarContra }
-      let g ← Meta.Grind.processHypotheses g
-      if (← Meta.Grind.solve g).isSome then
-        return none
+      let g ← Meta.Grind.processHypotheses { g with mvarId := mvarContra }
+      if (← Meta.Grind.solve g).isSome then return none
       let pf ← instantiateMVars mvar
-      if pf.hasSyntheticSorry || pf.hasExprMVar then return none
-      return some pf : Meta.Grind.GrindM (Option Expr)) methods ctx' |>.run' st
-    return res
-  catch _ =>
+      return if pf.hasSyntheticSorry || pf.hasExprMVar then none else some pf
+      : Meta.Grind.GrindM (Option Expr)) methods ctx' |>.run' st
+    if res.isSome then return res
+    if useOmegaInt && ((intLeArgs? prop).isSome || (intLtArgs? prop).isSome) then
+      if (← getLCtx).any (fun d => !d.isImplementationDetail && !d.isAuxDecl &&
+          (d.type.find? (·.isConstOf ``Int.natAbs)).isSome) then
+        return ← tryOmegaPropDisch? prop
     return none
-  finally
-    modifyThe Sym.State fun s => { s with issues := savedIssues }
+  catch _ => return none
+  finally modifyThe Sym.State fun s => { s with issues := savedIssues }
 
 /-- Build a fresh `Grind.Goal` + `Grind.State` snapshot for `mvarId` inside `SymM`. -/
 private def buildGrindGoalFor (mvarId : MVarId) (methods : Meta.Grind.MethodsRef)
@@ -1269,30 +1338,36 @@ private def buildGrindGoalFor (mvarId : MVarId) (methods : Meta.Grind.MethodsRef
     let g ← g.internalizeAll
     return (g, ← get) : Meta.Grind.GrindM _) methods ctx |>.run' st0
 
-/-- Lazily build an `MVarId`-keyed Tier 2 bounded `Grind` discharger inside `GrindM` (sharing
-`Sym.State`). Reuses `initGoal?` while `curMVarId` matches it, and rebuilds a fresh `Grind.Goal`
-and proof memo whenever hypothesis normalization advances to a new `MVarId`. -/
-def mkGrindTier2Factory (initGoal? : Option Meta.Grind.Goal := none) :
-    Meta.Grind.GrindM (MVarId → Expr → Sym.SymM (Option Expr)) := do
-  let methods ← Meta.Grind.getMethodsRef; let ctx ← readThe Meta.Grind.Context; let st0 ← get
-  let cacheRef ← IO.mkRef
-    (none : Option (MVarId × Meta.Grind.Goal × Meta.Grind.State × Std.HashMap Expr (Option Expr)))
+private abbrev Tier2Cache :=
+  MVarId × Meta.Grind.Goal × Meta.Grind.State × Std.HashMap Expr (Option Expr)
+
+private def mkGrindTier2Core (getEnv : Sym.SymM (Meta.Grind.MethodsRef × Meta.Grind.Context ×
+    Meta.Grind.State)) (initGoal? : Option Meta.Grind.Goal := none)
+    (useOmegaInt : Bool := false) : Sym.SymM (MVarId → Expr → Sym.SymM (Option Expr)) := do
+  let cacheRef ← IO.mkRef (none : Option Tier2Cache)
   return fun curMVarId prop => do
-    let rebuild : Sym.SymM (Meta.Grind.Goal × Meta.Grind.State × Std.HashMap Expr (Option Expr)) :=
-      do let (g', s') ← buildGrindGoalFor curMVarId methods ctx st0
-         cacheRef.set (some (curMVarId, g', s', {})); return (g', s', {})
-    let (goal, st, memo) ← match ← cacheRef.get with
-      | some (mid, g, s, m) => if mid == curMVarId then pure (g, s, m) else rebuild
+    let (methods, ctx, st0) ← getEnv
+    let rebuild : Sym.SymM Tier2Cache := do
+      let (g', s') ← buildGrindGoalFor curMVarId methods ctx st0
+      cacheRef.set (some (curMVarId, g', s', {})); return (curMVarId, g', s', {})
+    let (_, goal, st, memo) ← match ← cacheRef.get with
+      | some c => if c.1 == curMVarId then pure c else rebuild
       | none => match initGoal? with
         | some gInit =>
           if gInit.mvarId == curMVarId then
-            cacheRef.set (some (curMVarId, gInit, st0, {})); pure (gInit, st0, {})
+            let c := (curMVarId, gInit, st0, {}); cacheRef.set (some c); pure c
           else rebuild
         | none => rebuild
     if let some cached := memo[prop]? then return cached
-    let res ← runBoundedGrindProve? goal prop methods ctx st
+    let res ← runBoundedGrindProve? goal prop methods ctx st useOmegaInt
     cacheRef.set (some (curMVarId, goal, st, memo.insert prop res))
     return res
+
+/-- Lazily build an `MVarId`-keyed Tier 2 bounded `Grind` discharger inside `GrindM`. -/
+def mkGrindTier2Factory (initGoal? : Option Meta.Grind.Goal := none) :
+    Meta.Grind.GrindM (MVarId → Expr → Sym.SymM (Option Expr)) := do
+  let env := (← Meta.Grind.getMethodsRef, ← readThe Meta.Grind.Context, ← get)
+  mkGrindTier2Core (pure env) initGoal? false
 
 /-! ## Core Expression & Location Entry Points -/
 
@@ -1371,11 +1446,25 @@ def wnfAtLocationSym (mvarId : MVarId) (loc : Location) (strict : Bool)
 private def parseStrictFlag (optStx : Syntax) : Bool :=
   !optStx.isNone && optStx.getNumArgs ≥ 4 && optStx[3][0].getAtomVal == "true"
 
+private def mkEmptyGrindParams (cfg : Grind.Config) : MetaM Meta.Grind.Params := do
+  return { config := cfg, norm := ← Simp.mkContext, normProcs := #[] }
+
+/-- Lazy `Sym.SymM` Tier 2 discharger: skips `Grind.mkParams` whenever Tier 1 discharges all. -/
+private def mkLazyGrindTier2Factory (useOmegaInt : Bool := false) :
+    Sym.SymM (MVarId → Expr → Sym.SymM (Option Expr)) := do
+  let envRef ← IO.mkRef
+    (none : Option (Meta.Grind.MethodsRef × Meta.Grind.Context × Meta.Grind.State))
+  mkGrindTier2Core (do
+    if let some v ← envRef.get then return v
+    let params ← Meta.Grind.mkParams (wnfGrindConfig {}) #[]
+    let v ← Meta.Grind.GrindM.run (params := params) do
+      return (← Meta.Grind.getMethodsRef, ← readThe Meta.Grind.Context, ← get)
+    envRef.set (some v); return v) none useOmegaInt
+
 private def runTacWnf (strict atomEqs : Bool) (locStx : Syntax) : TacticM Unit := do
   let loc := expandOptLocation locStx; let mvarId ← getMainGoal
-  let params ← Meta.Grind.mkDefaultParams (wnfGrindConfig {})
-  let mvarId' ← Meta.Grind.GrindM.run (params := params) do
-    wnfAtLocationSym mvarId loc strict (← mkGrindTier2Factory none) atomEqs
+  let mvarId' ← Sym.SymM.run do
+    wnfAtLocationSym mvarId loc strict (← mkLazyGrindTier2Factory atomEqs) atomEqs
   replaceMainGoal [mvarId']
 
 end FC.Wnf
@@ -1389,23 +1478,26 @@ namespace FC.Wnf
 open Lean Meta Elab Tactic Lean.Elab.Tactic.Grind
 
 private def isWordConstName (n : Name) : Bool :=
-  n == ``BitVec || n == ``BitVec.toNat || n == ``BitVec.ofNat || n == ``BitVec.ofInt ||
-  n == ``BitVec.setWidth || n == ``BitVec.signExtend || n == ``BitVec.zeroExtend ||
-  n == ``BitVec.ofBool || n == ``BitVec.toInt ||
   n == ``UInt8 || n == ``UInt8.toNat || n == ``UInt16 || n == ``UInt16.toNat ||
   n == ``UInt32 || n == ``UInt32.toNat || n == ``UInt64 || n == ``UInt64.toNat ||
-  n == ``Int.ofNat || n == ``Int.negSucc || n == ``Int.natAbs || n == ``Bool.toNat ||
-  n == ``HMod.hMod || n == ``HDiv.hDiv ||
+  n == ``Int64 || n == ``Int64.ofBitVec || n == ``Int64.toBitVec || n == ``Int64.toUInt64 ||
+  n == ``Int.ofNat || n == ``Int.negSucc || n == ``Int.natAbs || n == ``Int.bmod ||
+  n == ``Int.tdiv || n == ``Int.tmod || n == ``Int.toBytes || n == ``Int.ofBytes ||
+  n == ``Bool.toNat || n == ``HMod.hMod || n == ``HDiv.hDiv ||
   n == ``HShiftLeft.hShiftLeft || n == ``HShiftRight.hShiftRight ||
   n == ``HAnd.hAnd || n == ``HOr.hOr || n == ``HXor.hXor ||
   n == ``Nat.lor || n == ``Nat.xor || n == `LeanQbe.T.Val
 
 public partial def exprNeedsWnfNorm (e : Expr) : Bool :=
   let e := e.consumeMData
-  if e.isAppOfArity ``BitVec.toNat 2 then
+  if e.isAppOfArity ``BitVec.toNat 2 || e.isAppOfArity ``BitVec.toInt 2 then
     exprNeedsWnfNorm (e.getArg! 1)
+  else if e.isAppOfArity ``Eq 3 && (e.getArg! 0).isConstOf ``Bool then
+    (e.getArg! 1).isApp || (e.getArg! 2).isApp
+  else if e.isAppOfArity ``HAppend.hAppend 6 && (e.getArg! 0).isAppOfArity ``BitVec 1 then
+    true
   else match e with
-  | .const n _ => isWordConstName n || n.getRoot == `BitVec || n.getRoot == `Int
+  | .const n _ => isWordConstName n || n.getRoot == `BitVec
   | .app f a => exprNeedsWnfNorm f || exprNeedsWnfNorm a
   | .lam _ d b _ | .forallE _ d b _ => exprNeedsWnfNorm d || exprNeedsWnfNorm b
   | .letE _ t v b _ => exprNeedsWnfNorm t || exprNeedsWnfNorm v || exprNeedsWnfNorm b
@@ -1414,7 +1506,7 @@ public partial def exprNeedsWnfNorm (e : Expr) : Bool :=
 
 private def exprHasWordTerm (e : Expr) : Bool :=
   (e.find? fun t => match t with
-    | .const n _ => isWordConstName n || n.getRoot == `BitVec || n.getRoot == `Int
+    | .const n _ => isWordConstName n || n.getRoot == `BitVec
     | _ => false).isSome
 
 private def isWpHeadConst (fn : Expr) : Bool :=
@@ -1586,6 +1678,13 @@ private partial def provePropTier1? (getHypIdx : MetaM Tier1HypIndex)
   if let some (lvls, α, a, b) := neProp? then
     if let some hSymm := hypIdx.symmNe[(α, a, b)]? then
       return some (mkApp4 (mkConst ``Ne.symm lvls) α b a hSymm)
+  if let some inner := prop.not? then
+    if let some (a, b) := intLtArgs? inner then
+      if let some pfLe := hypIdx.exact[← mkAppM ``LE.le #[b, a]]? then
+        return some (← mkAppM ``Iff.mpr #[← mkAppM ``Int.not_lt #[a, b], pfLe])
+    if let some (a, b) := natLtArgs? inner then
+      if let some pfLe := hypIdx.exact[← mkAppM ``LE.le #[b, a]]? then
+        return some (← mkAppM ``Iff.mpr #[← mkAppM ``Nat.not_lt #[a, b], pfLe])
   if fuel > 0 && prop.isAppOfArity ``And 2 then
     let p1 := prop.getArg! 0; let p2 := prop.getArg! 1
     if let some pf1 ← provePropTier1? getHypIdx getEnv p1 (fuel - 1) then
@@ -1681,7 +1780,8 @@ private def mkWnfPureHypStages (tables : WnfTheoremTables) (mvarId : MVarId)
     return (relHyps, some mkAll)
 
 private partial def visitOmegaExpr (seenRef : IO.Ref ExprSet) (extraRef : IO.Ref (List Expr))
-    (visitRef : IO.Ref ExprSet) (e : Expr) : MetaM Unit := do
+    (visitRef : IO.Ref ExprSet) (toNatRef toIntRef : IO.Ref (Array (Expr × Expr)))
+    (e : Expr) : MetaM Unit := do
   let e := e.consumeMData
   if (← visitRef.get).contains e then return
   visitRef.modify (·.insert e)
@@ -1692,6 +1792,13 @@ private partial def visitOmegaExpr (seenRef : IO.Ref ExprSet) (extraRef : IO.Ref
       let pf? : Option Expr :=
         if e.isAppOfArity ``BitVec.toNat 2 then
           some (mkApp2 (mkConst ``BitVec.isLt) (e.getArg! 0) (e.getArg! 1))
+        else if e.isAppOfArity ``BitVec.toInt 2 then
+          some (mkApp2 (mkConst ``BitVec.le_two_mul_toInt) (e.getArg! 0) (e.getArg! 1))
+        else if e.isAppOfArity ``Int.ofNat 1 &&
+            !e.appArg!.isRawNatLit && e.appArg!.nat?.isNone then
+          some (mkApp (mkConst ``Int.ofNat_eq_natCast) e.appArg!)
+        else if e.isAppOfArity ``NatCast.natCast 3 && (e.getArg! 0).isConstOf ``Int then
+          some (mkApp (mkConst ``LeanQbe.T.FC.Wnf.natCast_int_eq) (e.getArg! 2))
         else if e.isAppOfArity ``UInt8.toNat 1 then mkU ``UInt8.toNat_lt
         else if e.isAppOfArity ``UInt16.toNat 1 then mkU ``UInt16.toNat_lt
         else if e.isAppOfArity ``UInt32.toNat 1 then mkU ``UInt32.toNat_lt
@@ -1700,22 +1807,43 @@ private partial def visitOmegaExpr (seenRef : IO.Ref ExprSet) (extraRef : IO.Ref
           if evalConstNat? b == some 1 then
             some (mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_xor_one_cases) a)
           else none
-      if let some pf := pf? then seenRef.set (seen.insert e); extraRef.modify (pf :: ·)
+      if let some pf := pf? then
+        seenRef.set (seen.insert e); extraRef.modify (pf :: ·)
+        if e.isAppOfArity ``BitVec.toNat 2 then
+          toNatRef.modify (·.push (e.getArg! 0, e.getArg! 1))
+        else if e.isAppOfArity ``BitVec.toInt 2 then
+          let (wE, xE) := (e.getArg! 0, e.getArg! 1)
+          extraRef.modify (mkApp2 (mkConst ``BitVec.two_mul_toInt_lt) wE xE :: ·)
+          toIntRef.modify (·.push (wE, xE))
+        else if e.isAppOfArity ``Int.ofNat 1 then
+          let arg := e.appArg!.consumeMData
+          if arg.isAppOfArity ``Int.natAbs 1 then
+            extraRef.modify (mkApp (mkConst ``LeanQbe.T.FC.Wnf.int_ofNat_natAbs) arg.appArg! :: ·)
   match e with
   | .app f a =>
-    visitOmegaExpr seenRef extraRef visitRef f; visitOmegaExpr seenRef extraRef visitRef a
+    visitOmegaExpr seenRef extraRef visitRef toNatRef toIntRef f
+    visitOmegaExpr seenRef extraRef visitRef toNatRef toIntRef a
   | .lam _ d b _ | .forallE _ d b _ =>
-    visitOmegaExpr seenRef extraRef visitRef d; visitOmegaExpr seenRef extraRef visitRef b
+    visitOmegaExpr seenRef extraRef visitRef toNatRef toIntRef d
+    visitOmegaExpr seenRef extraRef visitRef toNatRef toIntRef b
   | .letE _ t v b _ =>
-    visitOmegaExpr seenRef extraRef visitRef t
-    visitOmegaExpr seenRef extraRef visitRef v; visitOmegaExpr seenRef extraRef visitRef b
-  | .proj _ _ b | .mdata _ b => visitOmegaExpr seenRef extraRef visitRef b
+    visitOmegaExpr seenRef extraRef visitRef toNatRef toIntRef t
+    visitOmegaExpr seenRef extraRef visitRef toNatRef toIntRef v
+    visitOmegaExpr seenRef extraRef visitRef toNatRef toIntRef b
+  | .proj _ _ b | .mdata _ b => visitOmegaExpr seenRef extraRef visitRef toNatRef toIntRef b
   | _ => pure ()
 
 private def collectOmegaBoundFacts (propTypes : Array Expr) : MetaM (List Expr) := do
   let seenRef ← IO.mkRef ({} : ExprSet); let extraRef ← IO.mkRef ([] : List Expr)
   let visitRef ← IO.mkRef ({} : ExprSet)
-  for ty in propTypes do if exprHasWordTerm ty then visitOmegaExpr seenRef extraRef visitRef ty
+  let toNatRef ← IO.mkRef (#[] : Array (Expr × Expr))
+  let toIntRef ← IO.mkRef (#[] : Array (Expr × Expr))
+  for ty in propTypes do
+    if exprHasWordTerm ty then visitOmegaExpr seenRef extraRef visitRef toNatRef toIntRef ty
+  let toNats ← toNatRef.get
+  for (wE, xE) in ← toIntRef.get do
+    if toNats.any (fun p => p.1 == wE && p.2 == xE) then
+      extraRef.modify (mkApp2 (mkConst ``BitVec.toInt_eq_toNat_cond) wE xE :: ·)
   extraRef.get
 
 private partial def hasExistsSubprop (ty : Expr) : Bool :=
@@ -1866,11 +1994,15 @@ private def tryCloseOmegaMeta (mvarId : MVarId) : MetaM (Option Exception) := do
 
 private def tryCloseWithPureHyps (tables : WnfTheoremTables) (mvarId1 : MVarId)
     (t2 : MVarId → Expr → Sym.SymM (Option Expr)) (firstErr : Exception) :
-    Meta.Grind.GrindM (Option (MVarId × Exception)) := do
-  let assertAndTry (hyps : Array Hypothesis) : MetaM (Option (MVarId × Exception)) := do
+    Sym.SymM (Option (MVarId × Exception)) := do
+  let assertAndTry (hyps : Array Hypothesis) : Sym.SymM (Option (MVarId × Exception)) := do
     if hyps.isEmpty then return some (mvarId1, firstErr)
     let (_, m2) ← mvarId1.assertHypotheses hyps
-    return (← tryCloseOmegaMeta m2).map (m2, ·)
+    if (← tryCloseOmegaMeta m2).isNone then return none
+    let m2' ← if exprNeedsWnfNorm (← m2.withContext (instantiateMVars (← m2.getType))) then
+        wnfAtLocationSymWithTables tables m2 (.targets #[] true) false t2 true
+      else pure m2
+    return (← tryCloseOmegaMeta m2').map (m2', ·)
   let (relHyps, mkAll?) ← mkWnfPureHypStages tables mvarId1 t2
   let some mkAll := mkAll? | return ← assertAndTry relHyps
   if !relHyps.isEmpty then
@@ -1897,30 +2029,287 @@ public def evalTacWnfImpl : Tactic := fun stx =>
 
 public def evalTacWnfNormImpl : Tactic := fun stx => runTacWnf false true stx[1]
 
-public def evalTacWnfOmegaImpl : Tactic := fun stx => do
-  let mvarId ← getMainGoal
-  let mkParams := Meta.Grind.mkDefaultParams (wnfGrindConfig {})
-  if !stx[1].isNone then
-    let loc := expandOptLocation stx[1]
-    let mvarId' ← Meta.Grind.GrindM.run (params := ← mkParams) do
-      wnfAtLocationSym mvarId loc false (← mkGrindTier2Factory none) true
-    if let some err ← tryCloseOmegaMeta mvarId' then replaceMainGoal [mvarId']; throw err
-    replaceMainGoal []; return
-  let needsNorm := exprNeedsWnfNorm (← instantiateMVars (← mvarId.getType))
+/-! ## V2.10 Tier-0 Modular Affine Fast Path, Tier-3 `BvBitCore`, & `wnf_bv` -/
+
+/-- Kernel-sound pre-simproc decomposing closed `BitVec w` (`w ≤ 64`) mask `getLsbD` terms
+for `wnf_omega` V2 / `wnf_bv` Tier-3 bit-extensional closure. -/
+public def wnfBvLitGetLsbDSimprocImpl : Simp.Simproc :=
+  LeanQbe.T.BvBitCore.bvLitGetLsbDSimprocCore LeanQbe.T.BvBitCore.c0GrindCoreLemmas true
+
+private initialize wnfBitSimpKitRef :
+    IO.Ref (Option LeanQbe.T.BvBitCore.SimpKitEntry) ← IO.mkRef none
+
+private def unwrapBvEqOrNe? (ty : Expr) : MetaM (Option (Bool × Expr × Expr × Expr)) := do
+  let ty := (← instantiateMVars ty).consumeMData
+  let check (isNe : Bool) (α a b : Expr) : MetaM (Option (Bool × Expr × Expr × Expr)) := do
+    let αR ← if α.isAppOfArity ``BitVec 1 then pure α else (·.consumeMData) <$> whnfR α
+    return if αR.isAppOfArity ``BitVec 1 then some (isNe, αR.appArg!, a, b) else none
+  if let some (α, a, b) ← LeanQbe.T.BvBitCore.unwrapEq? ty then return ← check false α a b
+  if let some (_, α, a, b) := neArgs? ty then return ← check true α a b
+  if let some (_, α, a, b) := neArgs? (← whnfR ty).consumeMData then return ← check true α a b
+  return none
+
+private def hasAffineBvOp (e : Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => n == ``HAdd.hAdd || n == ``HSub.hSub || n == ``Neg.neg ||
+        n == ``HMul.hMul || n == ``HShiftLeft.hShiftLeft || n == ``BitVec.ofNat ||
+        n == ``BitVec.ofInt || n == ``BitVec.setWidth || n == ``BitVec.zeroExtend ||
+        n == ``BitVec.truncate || n == ``OfNat.ofNat
+    | _ => false).isSome
+
+private def tryFastPropBv? (mvarId : MVarId) (initGoal? : Option Meta.Grind.Goal := none) :
+    MetaM Bool := mvarId.withContext do
+  let some (isNe, wE, a, b) ← unwrapBvEqOrNe? (← mvarId.getType) | return false
+  let some w := evalConstNat? wE | return false
+  if w == 0 || w > 128 then return false
+  if !isNe && a == b then
+    mvarId.assign (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkApp (mkConst ``BitVec) wE) a)
+    return true
+  if initGoal?.isNone && !hasAffineBvOp a && !hasAffineBvOp b then return false
+  let saved ← Meta.saveState
+  try
+    let params ← mkEmptyGrindParams (wnfGrindConfig {})
+    let res? ← Meta.Grind.GrindM.run (params := params) do
+      let g ← match initGoal? with
+        | some g => pure g
+        | none => Meta.Grind.mkGoal (← mkFreshExprMVar (mkConst ``False)).mvarId!
+      let evalN : Expr → Meta.Grind.GoalM (Option (Nat × Option Expr)) :=
+        fun e => return (evalConstNat? e).map (·, none)
+      return (← StateRefT'.run (FC.FastPropBv.fastBitVecEqGoal? evalN w a b) g).1
+    if let some (isEq, pf) := res? then
+      if isEq == !isNe then
+        if ← isDefEq (← inferType pf) (← mvarId.getType) then mvarId.assign pf; return true
+    saved.restore; return false
+  catch _ => saved.restore; return false
+
+private def simpTargetConsts (g : MVarId) (cs : Array Name) (maxSteps : Nat := 5000) :
+    MetaM (Option MVarId) := g.withContext do
+  let mut thms : SimpTheorems := {}
+  for c in cs do thms ← thms.addConst c
+  let ctx ← Simp.mkContext (config := { failIfUnchanged := false, maxSteps })
+    (simpTheorems := #[thms])
+  return (← simpGoal g ctx #[] (simplifyTarget := true) (fvarIdsToSimp := #[])).1.map (·.2)
+
+private def peelBvAddSharedBase (mvarId : MVarId) : MetaM (MVarId × Bool × Bool) := do
+  let some (false, wE, lhs0, rhs0) ← mvarId.withContext (unwrapBvEqOrNe? (← mvarId.getType))
+    | return (mvarId, false, false)
+  let hasAdd (e : Expr) := (e.find? (·.isConstOf ``HAdd.hAdd)).isSome
+  if !hasAdd lhs0 || !hasAdd rhs0 then return (mvarId, false, false)
+  let mut cur := mvarId; let mut peeled := false
+  if !(lhs0.isAppOfArity ``HAdd.hAdd 6 && rhs0.isAppOfArity ``HAdd.hAdd 6 &&
+      lhs0.getArg! 4 == rhs0.getArg! 4) then
+    match ← simpTargetConsts cur #[``BitVec.add_assoc, ``BitVec.add_zero, ``BitVec.zero_add] 2000
+      with | none => return (cur, true, true) | some g1 => cur := g1
+  for _ in [:8] do
+    let step? ← cur.withContext do
+      let some (false, _, lhs, rhs) ← unwrapBvEqOrNe? (← cur.getType) | return none
+      if lhs == rhs then
+        cur.assign (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkApp (mkConst ``BitVec) wE) lhs)
+        return some (cur, true)
+      if lhs.isAppOfArity ``HAdd.hAdd 6 && rhs.isAppOfArity ``HAdd.hAdd 6 &&
+          lhs.getArg! 4 == rhs.getArg! 4 then
+        let (c1, a1, a2) := (lhs.getArg! 4, lhs.getArg! 5, rhs.getArg! 5)
+        let subM ← mkFreshExprSyntheticOpaqueMVar (← mkEq a1 a2)
+        let pf := mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.bv_add_cancel_left) wE c1 a1 a2 subM
+        if ← isDefEq (← inferType pf) (← cur.getType) then
+          cur.assign pf; return some (subM.mvarId!, false)
+      return none
+    match step? with
+    | some (next, true) => return (next, true, true)
+    | some (next, false) => cur := next; peeled := true
+    | none => break
+  return (cur, false, peeled)
+
+private partial def toModularOfNat? (wE e : Expr) (fuel : Nat := 16) :
+    MetaM (Option (Expr × Expr × Bool)) := do
+  if fuel == 0 then return none
+  let e0 := e.consumeMData; let bvTy := mkApp (mkConst ``BitVec) wE
+  if e0.isAppOfArity ``BitVec.ofNat 2 && e0.getArg! 0 == wE then
+    return some (e0.getArg! 1, mkApp2 (mkConst ``Eq.refl [Level.one]) bvTy e0, true)
+  if e0.isAppOfArity ``OfNat.ofNat 3 && (e0.getArg! 2).isAppOf ``BitVec.instOfNat then
+    let n := e0.getArg! 1; let ofN := mkApp2 (mkConst ``BitVec.ofNat) wE n
+    if ← withDefault (isDefEq e0 ofN) then
+      return some (n, mkApp2 (mkConst ``Eq.refl [Level.one]) bvTy ofN, true)
+  if (e0.isAppOfArity ``BitVec.setWidth 3 || e0.isAppOfArity ``BitVec.zeroExtend 3 ||
+      e0.isAppOfArity ``BitVec.truncate 3) && e0.getArg! 1 == wE then
+    let (vE, x) := (e0.getArg! 0, e0.getArg! 2)
+    let thm := if e0.isAppOfArity ``BitVec.setWidth 3 then ``LeanQbe.T.FC.Wnf.bv_setWidth_eq_ofNat
+      else if e0.isAppOfArity ``BitVec.zeroExtend 3 then ``LeanQbe.T.FC.Wnf.bv_zeroExtend_eq_ofNat
+      else ``LeanQbe.T.FC.Wnf.bv_truncate_eq_ofNat
+    return some (mkApp2 (mkConst ``BitVec.toNat) vE x, mkApp3 (mkConst thm) vE wE x, true)
+  if e0.isAppOfArity ``HAdd.hAdd 6 || e0.isAppOfArity ``HMul.hMul 6 then
+    let isAdd := e0.isAppOfArity ``HAdd.hAdd 6
+    let some (na, pa, _) ← toModularOfNat? wE (e0.getArg! 4) (fuel - 1) | return none
+    let some (nb, pb, _) ← toModularOfNat? wE (e0.getArg! 5) (fuel - 1) | return none
+    let nOp ← mkAppM (if isAdd then ``HAdd.hAdd else ``HMul.hMul) #[na, nb]
+    let pfFold := mkApp3 (mkConst (if isAdd then ``LeanQbe.T.FC.Wnf.bv_ofNat_add
+      else ``LeanQbe.T.FC.Wnf.bv_ofNat_mul)) wE na nb
+    return some (nOp, ← mkEqTrans (← mkCongr (← mkCongrArg e0.appFn!.appFn! pa) pb) pfFold, true)
+  if e0.isAppOfArity ``HShiftLeft.hShiftLeft 6 then
+    let (sTy, a, s) := (e0.getArg! 1, e0.getArg! 4, e0.getArg! 5)
+    let some (na, pa, _) ← toModularOfNat? wE a (fuel - 1) | return none
+    let pfCongr ← mkCongrFun (← mkCongrArg e0.appFn!.appFn! pa) s
+    if sTy.isConstOf ``Nat then
+      return some (← mkAppM ``HMul.hMul #[← mkAppM ``HPow.hPow #[mkNatLit 2, s], na],
+        ← mkEqTrans pfCongr (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.bv_ofNat_shl_nat) wE na s), true)
+    let sTyR ← whnfR sTy
+    if sTyR.isAppOfArity ``BitVec 1 then
+      let wsE := sTyR.appArg!
+      return some (← mkAppM ``HMul.hMul #[← mkAppM ``HPow.hPow
+          #[mkNatLit 2, mkApp2 (mkConst ``BitVec.toNat) wsE s], na],
+        ← mkEqTrans pfCongr
+          (mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.bv_ofNat_shl_bv) wE wsE na s), true)
+    return none
+  let fn := e0.getAppFn
+  if fn.isConstOf ``HSub.hSub || fn.isConstOf ``Neg.neg || fn.isConstOf ``HShiftRight.hShiftRight ||
+      fn.isConstOf ``HAnd.hAnd || fn.isConstOf ``HOr.hOr || fn.isConstOf ``HXor.hXor ||
+      fn.isConstOf ``Complement.complement || fn.isConstOf ``HDiv.hDiv || fn.isConstOf ``HMod.hMod
+  then return none
+  return some (mkApp2 (mkConst ``BitVec.toNat) wE e0,
+    mkApp2 (mkConst ``LeanQbe.T.FC.Wnf.bv_ofNat_toNat_eq) wE e0, false)
+
+private def tryCloseModularOfNatEq? (mvarId : MVarId) : MetaM Bool := do
+  let saved ← Meta.saveState
+  try
+    let some (false, wE, lhs, rhs) ← mvarId.withContext (unwrapBvEqOrNe? (← mvarId.getType))
+      | return false
+    let (natA, pfA, natB, pfB) ← mvarId.withContext do
+      let some (na, pa, hasA) ← toModularOfNat? wE lhs | failure
+      let some (nb, pb, hasB) ← toModularOfNat? wE rhs | failure
+      unless hasA || hasB do failure
+      return (na, pa, nb, pb)
+    let natM ← mvarId.withContext (mkFreshExprSyntheticOpaqueMVar (← mkEq natA natB))
+    let hasUInt (e : Expr) := (e.find? fun t => match t with
+      | .const n _ => n.getRoot == `UInt8 || n.getRoot == `UInt16 || n.getRoot == `UInt32 ||
+          n.getRoot == `UInt64 || n.getRoot == `Int64
+      | _ => false).isSome
+    let natM' ← if hasUInt natA || hasUInt natB then
+        simpTargetConsts natM.mvarId! #[``UInt8.toNat_ofBitVec, ``UInt16.toNat_ofBitVec,
+          ``UInt32.toNat_ofBitVec, ``UInt64.toNat_ofBitVec, ``UInt8.toNat_toBitVec,
+          ``UInt16.toNat_toBitVec, ``UInt32.toNat_toBitVec, ``UInt64.toNat_toBitVec,
+          ``LeanQbe.T.FC.Wnf.int64_toUInt64_toNat]
+      else pure (some natM.mvarId!)
+    if let some gNat := natM' then
+      if (← tryCloseOmegaMeta gNat).isSome then saved.restore; return false
+    let pfNat ← instantiateMVars natM
+    if pfNat.hasExprMVar || pfNat.hasSyntheticSorry then saved.restore; return false
+    let pfTotal ← mvarId.withContext do
+      mkEqTrans pfA (← mkEqTrans (← mkCongrArg (mkApp (mkConst ``BitVec.ofNat) wE) pfNat)
+        (← mkEqSymm pfB))
+    if ← mvarId.withContext (isDefEq (← inferType pfTotal) (← mvarId.getType)) then
+      mvarId.assign pfTotal; return true
+    saved.restore; return false
+  catch _ => saved.restore; return false
+
+private def runGrindSolveMeta (mvarId : MVarId) (cfg : Grind.Config) : MetaM Bool := do
+  return (← Meta.Grind.main mvarId (← Meta.Grind.mkParams cfg #[])).failure?.isNone
+
+private def tryCloseBvRing? (mvarId : MVarId) : MetaM Bool := do
+  let some (false, _, lhs, rhs) ← mvarId.withContext (unwrapBvEqOrNe? (← mvarId.getType))
+    | return false
+  let hasSub (e : Expr) :=
+    (e.find? fun t => t.isConstOf ``HSub.hSub || t.isConstOf ``Neg.neg).isSome
+  if !hasSub lhs && !hasSub rhs then return false
+  let saved ← Meta.saveState
+  try
+    let mut gPruned ← LeanQbe.T.BvBitCore.pruneHeavyGoalCore mvarId
+    if (lhs.find? (·.isConstOf ``BitVec.ofNat)).isSome ||
+        (rhs.find? (·.isConstOf ``BitVec.ofNat)).isSome then
+      match ← simpTargetConsts gPruned #[``BitVec.ofNat_toNat] with
+      | none => return true | some g' => gPruned := g'
+    if (← runGrindSolveMeta gPruned (wnfGrindConfig {})) && (← mvarId.isAssigned) then return true
+    saved.restore; return false
+  catch _ => saved.restore; return false
+
+private def hasNamedWrapBoundHyp (mvarId : MVarId) : MetaM Bool := mvarId.withContext do
+  for d in (← getLCtx) do
+    if d.isImplementationDetail || d.isAuxDecl || d.userName.toString.startsWith "_" then continue
+    if let some (_, b) := natLtArgs? (← instantiateMVars d.type).consumeMData then
+      if (twoPowExp? b).any (· ≥ 8) then return true
+  return false
+
+/-- Tier-0 modular affine fast path (`FastPropBv`, shared base pointer `congrArg`, unconditional
+modular `BitVec.ofNat` ring). Heavyweight `BitVec` ring fallback runs only after `omega`. -/
+public def tryTier0BvAffine (mvarId : MVarId) (initGoal? : Option Meta.Grind.Goal := none)
+    (eagerModular : Bool := true) : MetaM (MVarId × Bool) := do
+  if ← tryFastPropBv? mvarId initGoal? then return (mvarId, true)
+  let (m1, closed, peeled) ← peelBvAddSharedBase mvarId
+  if closed then return (m1, true)
+  let doMod ← if eagerModular || peeled then pure true else (! ·) <$> hasNamedWrapBoundHyp m1
+  if doMod then
+    if ← tryCloseModularOfNatEq? m1 then return (m1, true)
+  return (m1, false)
+
+/-- Tier-3 bit-extensional closer (`BvBitCoreTactics`) for `BitVec`/`UInt*` eq/ne & `getLsbD`. -/
+public def tryCloseTier3BitExt (simprocName : Name) (mvarId : MVarId) : MetaM Bool := do
+  let ty ← mvarId.withContext (instantiateMVars (← mvarId.getType))
+  let isBitCand ← mvarId.withContext do
+    if (ty.find? (·.isConstOf ``BitVec.getLsbD)).isSome then return true
+    let α? ← match ← LeanQbe.T.BvBitCore.unwrapEq? ty with
+      | some (α, _, _) => pure (some α) | none => pure ((neArgs? ty).map (·.2.1))
+    let some α := α? | return false
+    let αR ← whnfR α
+    return αR.isAppOfArity ``BitVec 1 || (LeanQbe.T.BvBitCore.uintEqOfToBitVec? αR).isSome
+  if !isBitCand then return false
+  let saved ← Meta.saveState
+  try
+    let thms := LeanQbe.T.BvBitCore.c0GrindCoreLemmas
+    let g ← LeanQbe.T.BvBitCore.pruneHeavyGoalCore mvarId
+    let (gPrep, hyps) ← match ← LeanQbe.T.BvBitCore.prepBvNeGoal thms "_wnf_bit" g with
+      | some r => pure r
+      | none => match ← LeanQbe.T.BvBitCore.prepBitExtGoal thms "_wnf_bit" g with
+        | some r => pure r
+        | none => LeanQbe.T.BvBitCore.injectBitHypsCore thms "_wnf_bit" g
+    let some gS ← LeanQbe.T.BvBitCore.runSimpKitGoal gPrep wnfBitSimpKitRef
+      LeanQbe.T.BvBitCore.bitGetLsbDCommonConsts simprocName false 100000 hyps | return true
+    if (← tryCloseOmegaMeta gS).isNone then return true
+    if (← runGrindSolveMeta gS { hom := true }) && (← mvarId.isAssigned) then return true
+    saved.restore; return false
+  catch _ => saved.restore; return false
+
+private def tryPostOmegaFallbacks (simprocName : Name) (g : MVarId) : MetaM Bool := do
+  if ← tryCloseModularOfNatEq? g then return true
+  if ← tryCloseBvRing? g then return true
+  tryCloseTier3BitExt simprocName g
+
+private def runWnfOmegaGoal (simprocName : Name) (mvarId : MVarId) (loc? : Option Location)
+    (initGoal? : Option Meta.Grind.Goal := none) (eagerModular : Bool := false) :
+    MetaM (Option (MVarId × Exception)) := do
+  if let some loc := loc? then
+    let mvarId' ← Sym.SymM.run do
+      wnfAtLocationSym mvarId loc false (← mkLazyGrindTier2Factory true) true
+    let (mvarId', closed0) ← tryTier0BvAffine mvarId' initGoal? eagerModular
+    if closed0 then return none
+    if let some err ← tryCloseOmegaMeta mvarId' then
+      if ← tryPostOmegaFallbacks simprocName mvarId' then return none
+      return some (mvarId', err)
+    return none
+  let (mvar0, closed0) ← tryTier0BvAffine mvarId initGoal? eagerModular
+  if closed0 then return none
+  let needsNorm := exprNeedsWnfNorm (← mvar0.withContext (instantiateMVars (← mvar0.getType)))
   let mut preErr? : Option Exception := none
   if !needsNorm then
-    match ← tryCloseOmegaMeta mvarId with
-    | none => replaceMainGoal []; return
-    | some err => preErr? := some err
-  let fail? ← Meta.Grind.GrindM.run (params := ← mkParams) do
-    let tables ← mkWnfTheoremTables true true; let t2 ← mkGrindTier2Factory none
-    if let some firstErr := preErr? then
-      return ← tryCloseWithPureHyps tables mvarId t2 firstErr
-    let mvarId1 ← wnfAtLocationSymWithTables tables mvarId (.targets #[] true) false t2 true
+    match ← tryCloseOmegaMeta mvar0 with | none => return none | some err => preErr? := some err
+  let savedNorm ← Meta.saveState
+  let fail? ← Sym.SymM.run do
+    let tables ← mkWnfTheoremTables true true; let t2 ← mkLazyGrindTier2Factory true
+    if let some firstErr := preErr? then return ← tryCloseWithPureHyps tables mvar0 t2 firstErr
+    let mvarId1 ← wnfAtLocationSymWithTables tables mvar0 (.targets #[] true) false t2 true
     if let some firstErr ← tryCloseOmegaMeta mvarId1 then
       return ← tryCloseWithPureHyps tables mvarId1 t2 firstErr
     return none
-  if let some (gFail, err) := fail? then replaceMainGoal [gFail]; throw err
+  if let some (gFail, err) := fail? then
+    let savedFail ← Meta.saveState
+    savedNorm.restore
+    if ← tryPostOmegaFallbacks simprocName mvar0 then return none
+    savedFail.restore
+    return some (gFail, err)
+  return none
+
+public def evalTacWnfOmegaImpl (simprocName : Name) : Tactic := fun stx => do
+  let loc? := if stx[1].isNone then none else some (expandOptLocation stx[1])
+  if let some (gFail, err) ← runWnfOmegaGoal simprocName (← getMainGoal) loc? none false then
+    replaceMainGoal [gFail]; throw err
   replaceMainGoal []
 
 public def evalGrindWnfImpl : GrindTactic := fun stx =>
@@ -1929,55 +2318,82 @@ public def evalGrindWnfImpl : GrindTactic := fun stx =>
 public def evalGrindWnfNormImpl : GrindTactic := fun stx =>
   runGrindWnfCore false true (expandOptLocation stx[1])
 
-public def evalGrindWnfOmegaImpl : GrindTactic := fun stx => do
+public def evalGrindWnfOmegaImpl (simprocName : Name) : GrindTactic := fun stx => do
   let liftG {α : Type} := @Elab.Tactic.Grind.liftGrindM α
   let goal ← Elab.Tactic.Grind.getMainGoal
-  if stx[1].isNone && !exprNeedsWnfNorm (← instantiateMVars (← goal.mvarId.getType)) then
-    if ← liftG (tryCloseGoalTier1 goal.mvarId) then Elab.Tactic.Grind.replaceMainGoal []; return
-  let goal ← liftG goal.internalizeAll; let tables ← liftG (mkWnfTheoremTables true true)
-  let runAt (g : Meta.Grind.Goal) (loc : Location) : GrindTacticM MVarId := liftG do
-    wnfAtLocationSymWithTables tables g.mvarId loc false (← mkGrindTier2Factory (some g)) true
-  let closeOmega (mid : MVarId) : GrindTacticM Unit := do
-    liftG (runOmegaWithBounds mid); Elab.Tactic.Grind.replaceMainGoal []
-  let solveGrind (g : Meta.Grind.Goal) : GrindTacticM Bool := do
-    if (← liftG (Meta.Grind.solve g)).isNone then
-      Elab.Tactic.Grind.replaceMainGoal []; return true
-    return false
-  if !stx[1].isNone then
-    let loc := expandOptLocation stx[1]; let mvarId' ← runAt goal loc
-    try closeOmega mvarId'
-    catch firstErr =>
-      let saved ← saveState
-      let g' ← liftG do
-        if mvarId' == goal.mvarId then pure goal else
-          let hypsTouched := match loc with | .targets hs _ => !hs.isEmpty | .wildcard => true
-          if hypsTouched then (← Meta.Grind.mkGoal mvarId').internalizeAll
-          else pure { goal with mvarId := mvarId' }
-      unless ← solveGrind g' do restoreState saved; throw firstErr
-    return
-  let mvarId1 ← runAt goal (.targets #[] true)
-  let g1 := { goal with mvarId := mvarId1 }; let saved ← saveState
-  try closeOmega mvarId1
-  catch firstErr =>
-    restoreState saved
-    let (relHyps, mkAll?) ← liftG do
-      mkWnfPureHypStages tables mvarId1 (← mkGrindTier2Factory (some g1))
-    let solveWithHyps (hyps : Array Hypothesis) : GrindTacticM Unit := do
-      if hyps.isEmpty then
-        unless ← solveGrind g1 do restoreState saved; throw firstErr
-        return
-      let m2 ← liftG do pure (← mvarId1.assertHypotheses hyps).2
-      try closeOmega m2
-      catch _ =>
-        let g2 ← liftG do (← Meta.Grind.mkGoal m2).internalizeAll
-        unless ← solveGrind g2 do restoreState saved; throw firstErr
-    let some mkAll := mkAll? | return ← solveWithHyps relHyps
-    if !relHyps.isEmpty then
-      let savedRel ← saveState
-      let mRel ← liftG do pure (← mvarId1.assertHypotheses relHyps).2
-      try closeOmega mRel; return catch _ => restoreState savedRel
-    solveWithHyps ((← liftG mkAll).getD relHyps)
+  let loc? := if stx[1].isNone then none else some (expandOptLocation stx[1])
+  let saved ← saveState
+  let fail? ← liftG (runWnfOmegaGoal simprocName goal.mvarId loc? (some goal) false)
+  if let some (gFail, firstErr) := fail? then
+    let g2 ← liftG do (← Meta.Grind.mkGoal gFail).internalizeAll
+    if (← liftG (Meta.Grind.solve g2)).isSome then restoreState saved; throw firstErr
+  Elab.Tactic.Grind.replaceMainGoal []
 
+private partial def splitWnfBvGoals (g : MVarId) (depth : Nat := 16) : MetaM (List MVarId) := do
+  if depth == 0 then return [g]
+  let ty0 := (← g.withContext (instantiateMVars (← g.getType))).consumeMData
+  if ty0.isLet then
+    let g' ← g.replaceTargetDefEq (ty0.letBody!.instantiate1 ty0.letValue!)
+    return ← splitWnfBvGoals g' depth
+  let g ← LeanQbe.T.BvBitCore.introNonNeBinders g
+  let ty := (← g.withContext (instantiateMVars (← g.getType))).consumeMData
+  if ty.isLet then
+    let g' ← g.replaceTargetDefEq (ty.letBody!.instantiate1 ty.letValue!)
+    return ← splitWnfBvGoals g' depth
+  if ty.isAppOfArity ``And 2 then
+    if let [g1, g2] ← g.apply (mkConst ``And.intro) then
+      return (← splitWnfBvGoals g1 (depth - 1)) ++ (← splitWnfBvGoals g2 (depth - 1))
+  if ty.isAppOfArity ``Iff 2 then
+    if let [g1, g2] ← g.apply (mkConst ``Iff.intro) then
+      return (← splitWnfBvGoals g1 (depth - 1)) ++ (← splitWnfBvGoals g2 (depth - 1))
+  if let some (α, lhs, rhs) := ty.eq? then
+    if α.isConstOf ``Bool && !rhs.isConstOf ``Bool.true && !rhs.isConstOf ``Bool.false &&
+        !lhs.isConstOf ``Bool.true && !lhs.isConstOf ``Bool.false then
+      let hasCmp (e : Expr) := (e.find? fun t => match t with
+        | .const n _ => n == ``BitVec.ult || n == ``BitVec.ule || n == ``BitVec.slt ||
+            n == ``BitVec.sle || n == ``decide || n == ``BEq.beq || n == ``bne
+        | _ => false).isSome
+      if hasCmp lhs || hasCmp rhs then
+        if let [gIff] ← g.apply (mkConst ``LeanQbe.T.FC.Wnf.bool_eq_of_iff) then
+          return ← splitWnfBvGoals gIff (depth - 1)
+  return [g]
+
+private def solveWnfBvLeaf (simprocName : Name) (g : MVarId) (loc? : Option Location)
+    (initGoal? : Option Meta.Grind.Goal := none) : TacticM Unit := do
+  for lg in ← LeanQbe.T.BvBitCore.splitFiniteLitOrs g do
+    if let some (gFail, err) ← runWnfOmegaGoal simprocName lg loc? initGoal? true then
+      let s ← saveState; setGoals [gFail]
+      let okSplit ← try
+          evalTactic (← `(tactic| split))
+          for sg in ← getGoals do
+            if (← runWnfOmegaGoal simprocName sg loc? none true).isSome then failure
+          setGoals []; pure true
+        catch _ => s.restore; pure false
+      if !okSplit then replaceMainGoal [gFail]; throw err
+
+/-- Unified pure-kernel word, pointer-affine & bitfield solver (`wnf_bv`). -/
+public def evalTacWnfBvImpl (simprocName : Name) : Tactic := fun stx => do
+  let loc? := if stx[2].isNone then none else some (expandOptLocation stx[2])
+  if !stx[1].isNone then
+    let extraArr := stx[1][1].getSepArgs
+    if !extraArr.isEmpty then
+      let lemmas : Array (TSyntax `Lean.Parser.Tactic.simpLemma) := extraArr.map (⟨·⟩)
+      evalTactic (← `(tactic| try simp (config := { failIfUnchanged := false })
+        only [$lemmas,*] at *))
+  for sg in ← splitWnfBvGoals (← getMainGoal) do
+    setGoals [sg]; solveWnfBvLeaf simprocName sg loc? none
+  setGoals []
+
+/-- `wnf_bv` in `sym =>` mode: shares the ambient E-graph for Tier-0 affine & `wnf_omega` V2. -/
+public def evalGrindWnfBvImpl (simprocName : Name) : GrindTactic := fun stx => do
+  let liftG {α : Type} := @Elab.Tactic.Grind.liftGrindM α
+  let goal ← Elab.Tactic.Grind.getMainGoal
+  let loc? := if stx[2].isNone then none else some (expandOptLocation stx[2])
+  for sg in ← liftG (splitWnfBvGoals goal.mvarId) do
+    for lg in ← liftG (LeanQbe.T.BvBitCore.splitFiniteLitOrs sg) do
+      if let some (_, err) ← liftG (runWnfOmegaGoal simprocName lg loc? (some goal) true) then
+        throw err
+  Elab.Tactic.Grind.replaceMainGoal []
 
 end FC.Wnf
 

@@ -12,13 +12,17 @@ BUILD_DIR ?= /tmp/leanqbe_brep_build
 X64_OBJ ?= $(BUILD_DIR)/verified_brep_pure_gpr_full_x64.o
 X64_LINK ?= 1
 DUNE3D_DIR ?=
+EXTRA_CFLAGS ?=
+EXTRA_CXXFLAGS ?=
+EXTRA_LDFLAGS ?=
 
 ifeq ($(strip $(DUNE3D_DIR)),)
 $(error DUNE3D_DIR must point to a local Dune 3D checkout containing src/)
 endif
 
-CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I$(RUNTIME_DIR)
-CXXFLAGS := -std=c++20 -O3 -Wall -Wextra -I$(RUNTIME_DIR) -I. -I$(DUNE3D_DIR)/src
+CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I$(RUNTIME_DIR) $(EXTRA_CFLAGS)
+CXXFLAGS := -std=c++20 -O3 -Wall -Wextra -Werror -I$(RUNTIME_DIR) -I. -isystem $(DUNE3D_DIR)/src $(EXTRA_CXXFLAGS)
+LDFLAGS := $(EXTRA_LDFLAGS)
 ifeq ($(X64_LINK),1)
 CFLAGS += -DBREP_LINK_VERIFIED_X64
 CXXFLAGS += -DBREP_LINK_VERIFIED_X64
@@ -33,13 +37,17 @@ $(BUILD_DIR)/brep_exact_core_d3d.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_D
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(BUILD_DIR)/solid_model_verified.o: solid_model_verified.cpp solid_model_verified.hpp $(RUNTIME_DIR)/brep_exact_core.h
+$(BUILD_DIR)/brep_profiles_d3d.o: $(RUNTIME_DIR)/brep_profiles.c $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_profiles_extrude.inc $(RUNTIME_DIR)/brep_profiles_revolve.inc $(RUNTIME_DIR)/brep_profiles_xform.inc $(RUNTIME_DIR)/brep_profiles_polar.inc $(RUNTIME_DIR)/brep_exact_core.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/solid_model_verified.o: solid_model_verified.cpp solid_model_verified.hpp verified_brep/brep_adapter_common.hpp $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_profiles.h
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
-$(BUILD_DIR)/dune3d_verified_bench: $(TEST_DIR)/dune3d_verified_bench.cpp $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/brep_exact_core_d3d.o $(LINK_OBJS)
+$(BUILD_DIR)/dune3d_verified_bench: $(TEST_DIR)/dune3d_verified_bench.cpp $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/brep_profiles_d3d.o $(LINK_OBJS)
 	@mkdir -p $(BUILD_DIR)
-	$(CXX) $(CXXFLAGS) -o $@ $^ -lm
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS) -lm
 
 clean:
-	rm -f $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/dune3d_verified_bench
+	rm -f $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/brep_profiles_d3d.o $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/dune3d_verified_bench

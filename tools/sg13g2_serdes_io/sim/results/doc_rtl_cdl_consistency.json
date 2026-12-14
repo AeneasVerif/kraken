@@ -1,11 +1,11 @@
 {
   "schema_version": "2.0-phase1-mutation-hardened-doc-rtl-cdl-consistency",
   "generator_script": "sim/verify_doc_rtl_cdl_consistency.py",
-  "verification_mode": "staged_signoff_manifest",
+  "verification_mode": "full_top_cdl",
   "full_cdls_present": {
-    "cdl_opta": false,
-    "cdl_optb": false,
-    "cdl_mpw": false
+    "cdl_opta": true,
+    "cdl_optb": true,
+    "cdl_mpw": true
   },
   "source_sha256": {
     "rtl_opta": "9afd96f92c15dac7663e1784d7e2b981a91c16589c266df1d6daa3a1f576d20e",
@@ -22,10 +22,10 @@
     "mpw_signoff": "3ba86c1eee7e927fe34ea344e9f40da51c69465dcd210608bcdf07ed0a905182",
     "kicad_erc": "08482cddf5768fbccc26413565ef9c7ab770a6330ba622d469a0955221587189",
     "eval_signoff": "7fec52f71103fdf1418a32c85a9c9d3af7f7a331c43d87fc9528c06865b41545",
-    "doc_portable": "6b29404d9a05a0cb36f6ec1ece6982b224fc6291100c8d3b787f18116fc8d797",
-    "cdl_opta_manifest_sha256": "c735e5aa2cf3f8e84fd8eeec56402316880ca5047a75355e960f64d1d0d94a53",
-    "cdl_optb_manifest_sha256": "579a149bf7830d4ddb869abf1b43201e80414d0ad7062d0b206e4a19e7e51f09",
-    "cdl_mpw_manifest_sha256": "c879125fc69c5c7559b95c24853842487135947024aa208a6b7059589ed1768c"
+    "doc_portable": "4cd25d6ce6afdb2ad26db6096c46c51bf4c1ded1c571274023373d8bb9460ed3",
+    "cdl_opta": "c735e5aa2cf3f8e84fd8eeec56402316880ca5047a75355e960f64d1d0d94a53",
+    "cdl_optb": "579a149bf7830d4ddb869abf1b43201e80414d0ad7062d0b206e4a19e7e51f09",
+    "cdl_mpw": "c879125fc69c5c7559b95c24853842487135947024aa208a6b7059589ed1768c"
   },
   "summary": {
     "total_checks": 17,
@@ -68,7 +68,7 @@
     "cdl_port_counts_and_zero_rogue": {
       "pass": true,
       "detail": {
-        "verification_mode": "staged_signoff_manifest",
+        "verification_mode": "full_top_cdl",
         "opta_ports": 54,
         "optb_ports": 45,
         "mpw_ports": 28,
@@ -248,7 +248,7 @@
     "file_size_under_100kib": {
       "pass": true,
       "detail": {
-        "doc_bytes": 88036,
+        "doc_bytes": 88352,
         "script_bytes": 49534,
         "limit_bytes": 102400
       }

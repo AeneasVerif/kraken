@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Forward
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -1196,3 +1196,85 @@ public theorem forwardDenseFrame_of_addBinHdr {h : FullHdr}
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, hl0⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Forward
+
+open Std.Internal.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+
+public theorem dedupBinsArrs_nodup : dedupBinsArrs.Nodup := by decide
+
+public theorem checkClauseArrs_nodup : checkClauseArrs.Nodup := by decide
+
+public theorem forwardSubArrs_nodup : forwardSubArrs.Nodup := by decide
+
+public theorem denseUnitArrs_subset_checkClauseArrs : denseUnitArrs ⊆ checkClauseArrs := by decide
+
+public theorem level0ValsSound_of_level0 {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs) :
+    Level0ValsSound F_cur h.cur_vars.toNat vs.values :=
+  { domain := hw.vals_domain
+    false_sound := fun l hl hf =>
+      hw.vals_level0_sound _ (Spec.Dense.xor1_lt_two_mul hl) ((hw.vals_neg_iff l hl).mp hf) }
+
+public theorem level0ValsSound_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (hl0 : h.cur_level = 0#64) :
+    Level0ValsSound F_cur h.cur_vars.toNat vs.values :=
+  level0ValsSound_of_level0 (hw.toLevel0 hl0)
+
+namespace ForwardDenseFrame
+
+public theorem refl {h : FullHdr} (hl0 : h.cur_level = 0#64) : ForwardDenseFrame h h :=
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, hl0⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : ForwardDenseFrame h₁ h₂) (h₂₃ : ForwardDenseFrame h₂ h₃) :
+    ForwardDenseFrame h₁ h₃ :=
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible, h₂₃.fuel.trans h₁₂.fuel,
+   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero⟩
+
+public theorem of_denseFlushFrame {h h' : FullHdr} {vs vs' : ArrVals}
+    (hp : DenseFlushFrame h h' vs vs') (hl0' : h'.cur_level = 0#64) :
+    ForwardDenseFrame h h' :=
+  ⟨hp.hdr, hp.arena_len, hp.first_reducible, hp.fuel, hp.dense_mode, hl0'⟩
+
+end ForwardDenseFrame
+
+public theorem watchSliceOk_congr_refs {F_cur : List (List Nat)} {cur_vars alen : Nat}
+    {ar ar' wstk : List (BitVec 32)} {lit p rem : Nat}
+    (hrefs : arenaClauseRefs ar' alen = arenaClauseRefs ar alen)
+    (h : WatchSliceOk F_cur cur_vars alen ar wstk lit p rem) :
+    WatchSliceOk F_cur cur_vars alen ar' wstk lit p rem := by
+  induction h with
+  | empty => exact .empty
+  | bin h1 h2 h3 h4 h5 _ ih => exact .bin h1 h2 h3 h4 h5 ih
+  | large h1 h2 h3 h4 h5 _ ih => exact .large h1 h2 h3 h4 (hrefs.symm ▸ h5) ih
+
+public theorem denseWatchSliceOk_congr_refs {F_cur : List (List Nat)} {cur_vars alen : Nat}
+    {ar ar' wstk : List (BitVec 32)} {lit p rem : Nat}
+    (hrefs : arenaClauseRefs ar' alen = arenaClauseRefs ar alen)
+    (h : DenseWatchSliceOk F_cur cur_vars alen ar wstk lit p rem) :
+    DenseWatchSliceOk F_cur cur_vars alen ar' wstk lit p rem := by
+  induction h with
+  | empty => exact .empty
+  | bin h1 h2 h3 h4 h5 _ ih => exact .bin h1 h2 h3 h4 h5 ih
+  | occ h1 h2 h3 h4 h5 h6 _ ih => exact .occ h1 h2 h3 h4 h5 (hrefs.symm ▸ h6) ih
+
+public theorem modeWatchesInv_congr_refs {F_cur : List (List Nat)} {cur_vars alen wlen : Nat}
+    {dense_mode : BitVec 64} {ar ar' wvec wstk : List (BitVec 32)}
+    (hrefs : arenaClauseRefs ar' alen = arenaClauseRefs ar alen)
+    (h : ModeWatchesInv F_cur cur_vars alen wlen dense_mode ar wvec wstk) :
+    ModeWatchesInv F_cur cur_vars alen wlen dense_mode ar' wvec wstk := by
+  by_cases hc : dense_mode = 0#64
+  · simp only [ModeWatchesInv, hc, ↓reduceIte] at h ⊢
+    exact ⟨h.layout, fun l hl => watchSliceOk_congr_refs hrefs (h.slices l hl)⟩
+  · simp only [ModeWatchesInv, hc, ↓reduceIte] at h ⊢
+    exact ⟨h.layout, fun l hl => denseWatchSliceOk_congr_refs hrefs (h.slices l hl)⟩
+
+end LeanQbe.T.Examples.Kissat.Spec.Forward

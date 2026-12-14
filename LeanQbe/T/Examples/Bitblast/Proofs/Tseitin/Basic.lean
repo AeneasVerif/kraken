@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 public import LeanQbe.T.Logic.FrameCalc.Lemmas
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Dimacs.RoundTrip
@@ -28,7 +28,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
@@ -197,7 +197,7 @@ private theorem litToDimacs_xor1 (l : BitVec 32) :
     · rw [BitVec.eq_of_toNat_eq (by simpa using h : (l &&& 1#32).toNat = (1#32).toNat)]; decide
   rw [h1, heqb (l ^^^ 1#32), heqb l, hd]
 
-private def clauseMaxVar (m : Nat) (cl : Std.Sat.CNF.Clause Nat) : Nat :=
+private def clauseMaxVar (m : Nat) (cl : Std.Internal.Sat.CNF.Clause Nat) : Nat :=
   List.foldl (fun m' l => max m' l.1) m cl.literals
 
 public theorem foldl_max_init {α : Type} (f : α → Nat) (xs : List α) (m0 : Nat) :
@@ -208,7 +208,7 @@ public theorem foldl_max_init {α : Type} (f : α → Nat) (xs : List α) (m0 : 
   | cons x xs ih =>
     simp only [List.foldl_cons, Nat.zero_max]; rw [ih (max m0 (f x)), ih (f x)]; c0_grind
 
-private theorem foldl_clauseMaxVar_init (cs : List (Std.Sat.CNF.Clause Nat)) (m0 : Nat) :
+private theorem foldl_clauseMaxVar_init (cs : List (Std.Internal.Sat.CNF.Clause Nat)) (m0 : Nat) :
     List.foldl clauseMaxVar m0 cs = max m0 (List.foldl clauseMaxVar 0 cs) := by
   induction cs generalizing m0 with
   | nil => simp
@@ -218,20 +218,22 @@ private theorem foldl_clauseMaxVar_init (cs : List (Std.Sat.CNF.Clause Nat)) (m0
     simp only [List.foldl_cons]; rw [hc, ih (max m0 (clauseMaxVar 0 cl)), ih (clauseMaxVar 0 cl)]
     c0_grind
 
-private theorem cnfMaxVar_eq_foldl (cnf : Std.Sat.CNF Nat) :
+private theorem cnfMaxVar_eq_foldl (cnf : Std.Internal.Sat.CNF Nat) :
     cnfMaxVar cnf = List.foldl clauseMaxVar 0 cnf.clauses.toList := by
   unfold cnfMaxVar clauseMaxVar; rw [← Array.foldl_toList]
 
-private theorem clauses_foldl_add (init : Std.Sat.CNF Nat) (cs : List (Std.Sat.CNF.Clause Nat)) :
-    (List.foldl Std.Sat.CNF.add init cs).clauses.toList = init.clauses.toList ++ cs := by
-  induction cs generalizing init <;> simp [Std.Sat.CNF.add, List.append_assoc, *]
+private theorem clauses_foldl_add (init : Std.Internal.Sat.CNF Nat)
+    (cs : List (Std.Internal.Sat.CNF.Clause Nat)) :
+    (List.foldl Std.Internal.Sat.CNF.add init cs).clauses.toList = init.clauses.toList ++ cs := by
+  induction cs generalizing init <;> simp [Std.Internal.Sat.CNF.add, List.append_assoc, *]
 
 public theorem cnfMaxVar_root0 (g : Aig) (marks : Array Bool) :
     cnfMaxVar (tseitin g marks (UInt32.ofBitVec 0#32)) = 0 := by
   have hroot : (UInt32.ofBitVec 0#32 == 0) = true := rfl
-  simp only [tseitin, hroot, ↓reduceIte, cnfMaxVar_eq_foldl, Std.Sat.CNF.add, Std.Sat.CNF.empty,
+  simp only [tseitin, hroot, ↓reduceIte, cnfMaxVar_eq_foldl, Std.Internal.Sat.CNF.add,
+    Std.Internal.Sat.CNF.empty,
     Array.toList_push, List.nil_append, List.foldl_cons, List.foldl_nil, clauseMaxVar,
-    Std.Sat.CNF.Clause.literals_empty]
+    Std.Internal.Sat.CNF.Clause.literals_empty]
 
 public theorem encodeDimacs_root0 (g : Aig) (marks : Array Bool) :
     encodeDimacs (tseitin g marks (UInt32.ofBitVec 0#32)) =
@@ -240,11 +242,11 @@ public theorem encodeDimacs_root0 (g : Aig) (marks : Array Bool) :
   have hroot : (UInt32.ofBitVec 0#32 == 0) = true := rfl
   have hmax := cnfMaxVar_root0 g marks
   simp only [tseitin, hroot, ↓reduceIte] at hmax ⊢; rw [encodeDimacs, hmax]
-  simp [Std.Sat.CNF.add, Std.Sat.CNF.empty, encodeDimacsClause, Std.Sat.CNF.Clause.literals_empty,
-    List.append_assoc]
+  simp [Std.Internal.Sat.CNF.add, Std.Internal.Sat.CNF.empty, encodeDimacsClause,
+    Std.Internal.Sat.CNF.Clause.literals_empty, List.append_assoc]
 
 private def prefixClauses (g : Aig) (marks : Array Bool) (k : Nat) :
-    List (Std.Sat.CNF.Clause Nat) :=
+    List (Std.Internal.Sat.CNF.Clause Nat) :=
   (List.range k).flatMap fun i => if h : i < g.nodes.size then
     if marks.getD (g.A + 1 + i) false = true then
       gateClauses g i h else [] else []
@@ -265,13 +267,14 @@ public def pass1Bytes (g : Aig) (marks : Array Bool) (k : Nat) : List UInt8 :=
   (prefixClauses g marks k).flatMap encodeDimacsClause
 public def pass1BodyBytes (g : Aig) (marks : Array Bool) (root : BitVec 32)
     (k : Nat) : Nat :=
-  (encodeDimacsClause (Std.Sat.CNF.Clause.ofLiterals [litToDimacs (UInt32.ofBitVec root)])).length +
+  (encodeDimacsClause
+    (Std.Internal.Sat.CNF.Clause.ofLiterals [litToDimacs (UInt32.ofBitVec root)])).length +
     (pass1Bytes g marks k).length
 
-public theorem encodeDimacsClause_ofLiterals (xs : List (Std.Sat.Literal Nat)) :
-    encodeDimacsClause (Std.Sat.CNF.Clause.ofLiterals xs) =
+public theorem encodeDimacsClause_ofLiterals (xs : List (Std.Internal.Sat.Literal Nat)) :
+    encodeDimacsClause (Std.Internal.Sat.CNF.Clause.ofLiterals xs) =
       xs.flatMap encodeDimacsLit ++ [asciiZero, asciiNewline] := by
-  unfold encodeDimacsClause; rw [Std.Sat.CNF.Clause.literals_ofLiterals]
+  unfold encodeDimacsClause; rw [Std.Internal.Sat.CNF.Clause.literals_ofLiterals]
 
 public theorem andClauses_flatMap_eq (outNode : Nat) (l1 l2 : UInt32) :
     (andClauses outNode l1 l2).flatMap encodeDimacsClause =
@@ -389,7 +392,7 @@ public theorem pass1_succ_true_and (g : Aig) (marks : Array Bool) (root : BitVec
     hbs, by unfold pass1BodyBytes; rw [hbs, List.length_append, hlen]; c0_grind⟩
   unfold pass1Mv; rw [hp, List.foldl_append]
   simp only [andClauses, List.foldl_cons, List.foldl_nil, clauseMaxVar,
-    Std.Sat.CNF.Clause.literals_ofLiterals]
+    Std.Internal.Sat.CNF.Clause.literals_ofLiterals]
   have hl1 : (litToDimacs (g.nodes[k]'hk).1).1 = ((g.nodes[k]'hk).1 >>> 1).toNat + 1 := rfl
   have hl2 : (litToDimacs (g.nodes[k]'hk).2).1 = ((g.nodes[k]'hk).2 >>> 1).toNat + 1 := rfl
   rw [hl1, hl2]
@@ -431,7 +434,7 @@ public theorem pass1_succ_true_ite (g : Aig) (marks : Array Bool) (root : BitVec
     hbs, by unfold pass1BodyBytes; rw [hbs, List.length_append, hlen]; c0_grind⟩
   unfold pass1Mv; rw [hp, List.foldl_append]
   simp only [iteClauses, List.foldl_cons, List.foldl_nil, clauseMaxVar,
-    Std.Sat.CNF.Clause.literals_ofLiterals]
+    Std.Internal.Sat.CNF.Clause.literals_ofLiterals]
   have hlc : (litToDimacs c).1 = (c >>> 1).toNat + 1 := rfl
   have hlt : (litToDimacs t).1 = (t >>> 1).toNat + 1 := rfl
   have hlf : (litToDimacs f).1 = (f >>> 1).toNat + 1 := rfl
@@ -489,20 +492,21 @@ public theorem pass1_end_eq (g : Aig) (marks : Array Bool) (root : BitVec 32)
       encodeDimacs cnf = dimacsHeaderPrefix ++ natToBytes (cnfMaxVar cnf) ++ [asciiSpace] ++
         natToBytes cnf.clauses.size ++ [asciiNewline] ++ pass1Bytes g marks g.nodes.size ++
         encodeDimacsClause
-          (Std.Sat.CNF.Clause.ofLiterals [litToDimacs (UInt32.ofBitVec root)]) := by
+          (Std.Internal.Sat.CNF.Clause.ofLiterals [litToDimacs (UInt32.ofBitVec root)]) := by
   dsimp only
   have hne : (UInt32.ofBitVec root == 0) = false :=
     beq_eq_false_iff_ne.mpr fun hz => hroot (congrArg UInt32.toBitVec hz)
   have hclauses : (tseitin g marks (UInt32.ofBitVec root)).clauses.toList =
       tseitinClauses g marks ++
-        [Std.Sat.CNF.Clause.ofLiterals [litToDimacs (UInt32.ofBitVec root)]] := by
-    simp only [tseitin, hne, Bool.false_eq_true, ↓reduceIte, Std.Sat.CNF.add, Array.toList_push,
-      clauses_foldl_add, Std.Sat.CNF.empty, List.nil_append]
+        [Std.Internal.Sat.CNF.Clause.ofLiterals [litToDimacs (UInt32.ofBitVec root)]] := by
+    simp only [tseitin, hne, Bool.false_eq_true, ↓reduceIte, Std.Internal.Sat.CNF.add,
+      Array.toList_push,
+      clauses_foldl_add, Std.Internal.Sat.CNF.empty, List.nil_append]
   have hmv : pass1Mv g marks root g.nodes.size =
       cnfMaxVar (tseitin g marks (UInt32.ofBitVec root)) := by
     rw [cnfMaxVar_eq_foldl, hclauses, List.foldl_append, foldl_clauseMaxVar_init]
     simp only [List.foldl_cons, List.foldl_nil, clauseMaxVar,
-      Std.Sat.CNF.Clause.literals_ofLiterals, Nat.zero_max]
+      Std.Internal.Sat.CNF.Clause.literals_ofLiterals, Nat.zero_max]
     unfold pass1Mv; change List.foldl clauseMaxVar _ (tseitinClauses g marks) = _
     rw [foldl_clauseMaxVar_init]
     have hl1 : (litToDimacs (UInt32.ofBitVec root)).1 = (root >>> 1).toNat + 1 := rfl
@@ -516,7 +520,7 @@ public theorem pass1_end_eq (g : Aig) (marks : Array Bool) (root : BitVec 32)
         [asciiSpace] ++ natToBytes (tseitin g marks (UInt32.ofBitVec root)).clauses.size ++
         [asciiNewline] ++ pass1Bytes g marks g.nodes.size ++
         encodeDimacsClause
-          (Std.Sat.CNF.Clause.ofLiterals [litToDimacs (UInt32.ofBitVec root)]) := by
+          (Std.Internal.Sat.CNF.Clause.ofLiterals [litToDimacs (UInt32.ofBitVec root)]) := by
     unfold encodeDimacs pass1Bytes
     change _ = _ ++ _ ++ _ ++ _ ++ _ ++ (tseitinClauses g marks).flatMap encodeDimacsClause ++ _
     rw [hclauses, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]

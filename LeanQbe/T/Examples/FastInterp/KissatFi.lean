@@ -8,7 +8,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
-public import Std.Sat.CNF.Basic
+public import Std.Internal.Sat.CNF.Basic
 meta import LeanQbe.T.Examples.FastInterp.KitElab
 
 /-!
@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.FastInterp
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.DetReloc

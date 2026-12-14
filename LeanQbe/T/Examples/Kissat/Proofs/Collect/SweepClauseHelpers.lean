@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_sweep_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
@@ -34,7 +33,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open Classical LeanQbe.T LeanQbe.T.ProofUtil
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

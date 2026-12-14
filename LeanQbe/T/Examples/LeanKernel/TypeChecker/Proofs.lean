@@ -1080,6 +1080,7 @@ theorem lk_cpp0_whnf_core_accel_wp_gen (ro : RoState) (Γ : Env) (Ψ : CodeSpecE
     (decS : Spec [i64, i64] [i32])
     (hLookup : Γ.Has "lk_whnf_cache_lookup" lkWhnfCacheLookupSpec)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hDec : Γ.Has "lk_dec" decS)
     (hTry : Γ.Has "lk_cpp0_try_reduce_accel" (lkCpp0TryReduceAccelSpecGen Ψ decS))
     (hPut : Γ.Has "lk_cpp0_whnf_cache_put_ground" lkCpp0WhnfCachePutGroundSpec) :
     ∀ xs m Q X, lkCpp0WhnfCoreAccelSpecGen Ψ decS xs m Q X →
@@ -1094,7 +1095,7 @@ theorem lk_cpp0_whnf_core_accel_wp_gen (ro : RoState) (Γ : Env) (Ψ : CodeSpecE
     let runFallback (mF : Mem 64) : Prop :=
       if fbCb = 0#64 then Q (0#64, ()) mF
       else Ψ fbCb [i64, i64, i64, i64] [i64] (rt, ctx, e, fbCtx, ()) mF Q (fun _ _ _ _ => False)
-    let afterPost : Post [i64] := fun (accelR, ()) mB =>
+    let afterErr (accelR : BitVec 64) (mB : Mem 64) : Prop :=
       if accelR ≠ 0#64 then
         if ctx = 0#64 then Q (accelR, ()) mB
         else ∃ (ucB : BitVec 32) (RcB : Mem 64 → Prop),
@@ -1102,10 +1103,16 @@ theorem lk_cpp0_whnf_core_accel_wp_gen (ro : RoState) (Γ : Env) (Ψ : CodeSpecE
           if ucB = 0#32 then Q (accelR, ()) mB
           else lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, e, accelR, ()) mB
             (fun _ mC => Q (accelR, ()) mC) (fun _ _ _ _ => False)
-      else if ctx = 0#64 then runFallback mB
+      else runFallback mB
+    let afterPost : Post [i64] := fun (accelR, ()) mB =>
+      if ctx = 0#64 then afterErr accelR mB
       else ∃ (errB : BitVec 32) (ReB : Mem 64 → Prop),
         (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
-        if errB ≠ 0#32 then Q (0#64, ()) mB else runFallback mB
+        if errB ≠ 0#32 then
+          if accelR ≠ 0#64 then
+            decS (rt, accelR, ()) mB (fun _ mC => Q (0#64, ()) mC) (fun _ _ _ _ => False)
+          else Q (0#64, ()) mB
+        else afterErr accelR mB
     let afterLookup (mA : Mem 64) : Prop :=
       lkCpp0TryReduceAccelSpecGen Ψ decS (rt, ctx, hooks, e, ()) mA afterPost
         (fun _ _ _ _ => False)
@@ -1124,51 +1131,64 @@ theorem lk_cpp0_whnf_core_accel_wp_gen (ro : RoState) (Γ : Env) (Ψ : CodeSpecE
                 hTry (rt, ctx, hooks, e, ()) mA afterPost (fun _ _ _ _ => False) hA,
                 ?_, fun _ _ _ _ hf => False.elim hf⟩
               rintro ⟨accelR, ⟨⟩⟩ mB hpost
-              by_cases ha0 : accelR = 0#64
-              · subst ha0
-                simp only [afterPost, not_true_eq_false, ↓reduceIte] at hpost
-                by_cases hctx0 : ctx = 0#64
-                · rw [ite_eq_left hctx0] at hpost; subst hctx0
-                  dsimp only [runFallback] at hpost
+              intro Je hJe
+              have hAfterErr : afterErr accelR mB → Je.1 () mB := fun hAE => by
+                apply hJe.1 () mB
+                clear hJe Je hpost hDec
+                by_cases ha0 : accelR = 0#64
+                · subst ha0
+                  simp only [afterErr, not_true_eq_false, ↓reduceIte, runFallback] at hAE
                   by_cases hfb0 : fbCb = 0#64
-                  · rw [ite_eq_left hfb0] at hpost; subst hfb0; sym => fsteps
-                  · rw [ite_eq_right hfb0] at hpost
+                  · rw [ite_eq_left hfb0] at hAE; subst hfb0; sym => fsteps
+                  · rw [ite_eq_right hfb0] at hAE
                     sym =>
                       fsteps_nogrp
                       ftactic =>
-                        exact ⟨Q, fun _ _ _ _ => False, hpost, fun (r, ()) m' hq => hq,
+                        exact ⟨Q, fun _ _ _ _ => False, hAE, fun (r, ()) m' hq => hq,
                           fun _ _ _ _ hf => False.elim hf⟩
-                · rw [ite_eq_right hctx0] at hpost
-                  rcases hpost with ⟨errB, ReB, hmErrB, herrBr⟩
-                  by_cases herr0 : errB = 0#32
-                  · subst herr0
-                    simp only [not_true_eq_false, ↓reduceIte, runFallback] at herrBr
-                    by_cases hfb0 : fbCb = 0#64
-                    · rw [ite_eq_left hfb0] at herrBr; subst hfb0; sym => fsteps
-                    · rw [ite_eq_right hfb0] at herrBr
+                · simp only [afterErr, ha0, not_false_eq_true, ↓reduceIte] at hAE
+                  by_cases hctx0 : ctx = 0#64
+                  · rw [ite_eq_left hctx0] at hAE; subst hctx0; sym => fsteps
+                  · rw [ite_eq_right hctx0] at hAE
+                    rcases hAE with ⟨ucB, RcB, hucB, hbrB⟩
+                    by_cases hucB0 : ucB = 0#32
+                    · rw [ite_eq_left hucB0] at hbrB; subst hucB0; sym => fsteps
+                    · rw [ite_eq_right hucB0] at hbrB
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          exact ⟨Q, fun _ _ _ _ => False, herrBr, fun (r, ()) m' hq => hq,
-                            fun _ _ _ _ hf => False.elim hf⟩
-                  · rw [ite_eq_left herr0] at herrBr; sym => fsteps
-              · simp only [afterPost, ha0, not_false_eq_true, ↓reduceIte] at hpost
-                by_cases hctx0 : ctx = 0#64
-                · rw [ite_eq_left hctx0] at hpost; subst hctx0; sym => fsteps
-                · rw [ite_eq_right hctx0] at hpost
-                  rcases hpost with ⟨ucB, RcB, hucB, hbrB⟩
-                  by_cases hucB0 : ucB = 0#32
-                  · rw [ite_eq_left hucB0] at hbrB; subst hucB0; sym => fsteps
-                  · rw [ite_eq_right hucB0] at hbrB
+                          apply wpRoInd_call_of_spec; apply hPut; dsimp only [vals, Arg.val]
+                          refine lkCpp0WhnfCachePutGroundSpec_mono hbrB fun (cok, ()) mC hQ' => ?_
+                          by_cases hcok : cok = 0#64
+                          · subst hcok; sym => fsteps
+                          · sym => fsteps
+              clear hJe hPut
+              dsimp only [afterPost] at hpost
+              by_cases hctx0 : ctx = 0#64
+              · rw [ite_eq_left hctx0] at hpost; subst hctx0
+                sym => fsteps; tactic => exact hAfterErr hpost
+              · rw [ite_eq_right hctx0] at hpost
+                rcases hpost with ⟨errB, ReB, hmErrB, herrBr⟩
+                by_cases herr0 : errB = 0#32
+                · subst herr0
+                  simp only [not_true_eq_false, ↓reduceIte] at herrBr
+                  sym => fsteps; tactic => exact hAfterErr herrBr
+                · rw [ite_eq_left herr0] at herrBr
+                  clear hAfterErr
+                  by_cases ha0 : accelR = 0#64
+                  · subst ha0
+                    simp only [not_true_eq_false, ↓reduceIte] at herrBr
+                    sym => fsteps
+                  · rw [ite_eq_left ha0] at herrBr
                     sym =>
                       fsteps_nogrp
                       ftactic =>
-                        apply wpRoInd_call_of_spec; apply hPut; dsimp only [vals, Arg.val]
-                        refine lkCpp0WhnfCachePutGroundSpec_mono hbrB fun (cok, ()) mC hQ' => ?_
-                        by_cases hcok : cok = 0#64
-                        · subst hcok; sym => fsteps
-                        · sym => fsteps
-        clear hJs hTry hPut
+                        rename_i _J hJ _
+                        exact ⟨fun _ mC => Q (0#64, ()) mC, fun _ _ _ _ => False,
+                          hDec (rt, accelR, ()) mB (fun _ mC => Q (0#64, ()) mC)
+                            (fun _ _ _ _ => False) herrBr,
+                          fun _ mC hQC => hJ () mC hQC, fun _ _ _ _ hf => False.elim hf⟩
+        clear hJs hTry hPut hDec
         by_cases hctx0 : ctx = 0#64
         · rw [ite_eq_left hctx0] at hspec; subst hctx0
           sym => fsteps; tactic => exact hAfter m hspec
@@ -1270,11 +1290,12 @@ theorem lk_cpp0_whnf_core_accel_wp_gen (ro : RoState) (Γ : Env) (Ψ : CodeSpecE
 theorem lk_cpp0_whnf_core_accel_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hLookup : Γ.Has "lk_whnf_cache_lookup" lkWhnfCacheLookupSpec)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hTry : Γ.Has "lk_cpp0_try_reduce_accel" (lkCpp0TryReduceAccelSpec Ψ))
     (hPut : Γ.Has "lk_cpp0_whnf_cache_put_ground" lkCpp0WhnfCachePutGroundSpec) :
     ∀ xs m Q X, lkCpp0WhnfCoreAccelSpec Ψ xs m Q X →
       Func.wpRoInd ro Γ Ψ lk_cpp0_whnf_core_accel.body xs m Q X :=
-  lk_cpp0_whnf_core_accel_wp_gen ro Γ Ψ lkDecCoreSpec hLookup hInc hTry hPut
+  lk_cpp0_whnf_core_accel_wp_gen ro Γ Ψ lkDecCoreSpec hLookup hInc hDec hTry hPut
 
 /-- `lk_cpp0_mk_nat_lit_expr` FrameCalc WP proof (`Func.wp`). -/
 theorem lk_cpp0_mk_nat_lit_expr_wp (Γ : Env)
@@ -1676,6 +1697,7 @@ Proves on EVERY exit path:
 theorem lk_cpp0_whnf_core_accel_sound (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hLookup : Γ.Has "lk_whnf_cache_lookup" lkWhnfCacheLookupSpec)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hTry : Γ.Has "lk_cpp0_try_reduce_accel" (lkCpp0TryReduceAccelSpec Ψ))
     (hPut : Γ.Has "lk_cpp0_whnf_cache_put_ground" lkCpp0WhnfCachePutGroundSpec)
     {env : LkEnv} (_lctx : LkLocalCtx)
@@ -1732,14 +1754,23 @@ theorem lk_cpp0_whnf_core_accel_sound (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
       LkWhnfRel env e e' → LkDefEqRel env e e' →
       (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆
         CbMem rt ctx H_out ⋆ Rh) mB →
-      (∃ ucB RcB, (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
-        (ucB ≠ 0#32 →
-          lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, ePtr, r, ()) mB
+      (∃ errB ReB, (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
+        (errB ≠ 0#32 →
+          lkDecCoreSpec (rt, r, ()) mB
             (fun _ mC =>
               (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
                 (hits + 1#64) misses rej ⋆ Fh) mC) ∧
               (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
-            (fun _ _ _ _ => False)))) :
+            (fun _ _ _ _ => False)) ∧
+        (errB = 0#32 →
+          ∃ ucB RcB, (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
+          (ucB ≠ 0#32 →
+            lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, ePtr, r, ()) mB
+              (fun _ mC =>
+                (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
+                  (hits + 1#64) misses rej ⋆ Fh) mC) ∧
+                (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
+              (fun _ _ _ _ => False))))) :
     Func.wpRoInd ro Γ Ψ lk_cpp0_whnf_core_accel.body (rt, ctx, hooks, ePtr, fbCb, fbCtx, ()) m
       (fun (r, ()) m' =>
         (r = 0#64 ∨
@@ -1764,14 +1795,14 @@ theorem lk_cpp0_whnf_core_accel_sound (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
       WhnfCacheInv env H_in H_c P slots')
   change Func.wpRoInd ro Γ Ψ lk_cpp0_whnf_core_accel.body (rt, ctx, hooks, ePtr, fbCb, fbCtx, ()) m
     postQ (fun _ _ _ _ => False)
-  apply lk_cpp0_whnf_core_accel_wp ro Γ Ψ hLookup hInc hTry hPut
+  apply lk_cpp0_whnf_core_accel_wp ro Γ Ψ hLookup hInc hDec hTry hPut
   dsimp only [lkCpp0WhnfCoreAccelSpec, lkCpp0WhnfCoreAccelSpecGen, lkCpp0WhnfAccelSpecCore]
   rw [ite_eq_right heNe]
   let runFallback (mF : Mem 64) : Prop :=
     if fbCb = 0#64 then postQ (0#64, ()) mF
     else Ψ fbCb [i64, i64, i64, i64] [i64] (rt, ctx, ePtr, fbCtx, ()) mF postQ
       (fun _ _ _ _ => False)
-  let afterPost : Post [i64] := fun (accelR, ()) mB =>
+  let afterErr (accelR : BitVec 64) (mB : Mem 64) : Prop :=
     if accelR ≠ 0#64 then
       if ctx = 0#64 then postQ (accelR, ()) mB
       else ∃ (ucB : BitVec 32) (RcB : Mem 64 → Prop),
@@ -1779,10 +1810,17 @@ theorem lk_cpp0_whnf_core_accel_sound (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
         if ucB = 0#32 then postQ (accelR, ()) mB
         else lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, ePtr, accelR, ()) mB
           (fun _ mC => postQ (accelR, ()) mC) (fun _ _ _ _ => False)
-    else if ctx = 0#64 then runFallback mB
+    else runFallback mB
+  let afterPost : Post [i64] := fun (accelR, ()) mB =>
+    if ctx = 0#64 then afterErr accelR mB
     else ∃ (errB : BitVec 32) (ReB : Mem 64 → Prop),
       (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
-      if errB ≠ 0#32 then postQ (0#64, ()) mB else runFallback mB
+      if errB ≠ 0#32 then
+        if accelR ≠ 0#64 then
+          lkDecCoreSpec (rt, accelR, ()) mB (fun _ mC => postQ (0#64, ()) mC)
+            (fun _ _ _ _ => False)
+        else postQ (0#64, ()) mB
+      else afterErr accelR mB
   have hrunFb0 : hooks = 0#64 → runFallback m := fun hh0 => by
     dsimp only [runFallback]
     by_cases hfb0 : fbCb = 0#64
@@ -1823,26 +1861,26 @@ theorem lk_cpp0_whnf_core_accel_sound (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
         rw [hin0] at hm'
         exact ⟨h', mi', rj', FbMem rt ctx H_out ⋆ F1 ⋆ Rh, sep_cast hm' (by ac_rfl)⟩
   have hfbObl0 : hooks = 0#64 → afterPost (0#64, ()) m := fun hh0 => by
-    dsimp only [afterPost]
-    rw [ite_eq_right (by intro h; exact h rfl)]
+    dsimp only [afterPost, afterErr]
     by_cases hctx0 : ctx = 0#64
-    · rw [ite_eq_left hctx0]; exact hrunFb0 hh0
+    · rw [ite_eq_left hctx0, ite_eq_right (by intro h; exact h rfl)]; exact hrunFb0 hh0
     · rw [ite_eq_right hctx0]
       rcases hctx with h0 | ⟨_, herr0, _, _⟩
       · exact absurd h0 hctx0
       · obtain ⟨err0, Re0, hmE0⟩ := herr0 hh0
         refine ⟨err0, Re0, hmE0, ?_⟩
         by_cases he0' : err0 ≠ 0#32
-        · rw [ite_eq_left he0']; exact ⟨Or.inl rfl, fun h => absurd hh0 h, H_cache, slots, hinv⟩
-        · rw [ite_eq_right he0']; exact hrunFb0 hh0
+        · rw [ite_eq_left he0', ite_eq_right (by intro h; exact h rfl)]
+          exact ⟨Or.inl rfl, fun h => absurd hh0 h, H_cache, slots, hinv⟩
+        · rw [ite_eq_right he0', ite_eq_right (by intro h; exact h rfl)]; exact hrunFb0 hh0
   have hfbOblH : ∀ (h' mi' rj' : BitVec 64) (mB : Mem 64),
       hooks ≠ 0#64 →
       (lkAccelHooksMem hooks cb cbCtx inHook wpMode h' mi' rj' ⋆ CbMem rt ctx H_in ⋆ Rh) mB →
       afterPost (0#64, ()) mB := fun h' mi' rj' mB hhNe hmB => by
-    dsimp only [afterPost]
-    rw [ite_eq_right (by intro h; exact h rfl)]
+    dsimp only [afterPost, afterErr]
     by_cases hctx0 : ctx = 0#64
-    · rw [ite_eq_left hctx0]; exact hrunFbH h' mi' rj' mB hhNe hmB
+    · rw [ite_eq_left hctx0, ite_eq_right (by intro h; exact h rfl)]
+      exact hrunFbH h' mi' rj' mB hhNe hmB
     · rw [ite_eq_right hctx0]
       rcases hctx with h0 | ⟨_, _, herrH, _⟩
       · exact absurd h0 hctx0
@@ -1854,11 +1892,12 @@ theorem lk_cpp0_whnf_core_accel_sound (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
         refine ⟨errB, lkAccelHooksMem hooks cb cbCtx inHook wpMode h' mi' rj' ⋆ ReB,
           sep_cast (sep_iff.mpr ⟨mH, mCR, hu, hd, hH, hmEB⟩) (by ac_rfl), ?_⟩
         by_cases heB : errB ≠ 0#32
-        · rw [ite_eq_left heB]
+        · rw [ite_eq_left heB, ite_eq_right (by intro h; exact h rfl)]
           refine ⟨Or.inl rfl, fun _ hin0 => ?_, H_cache, slots, hinv⟩
           rw [hin0] at hmB
           exact ⟨h', mi', rj', CbMem rt ctx H_in ⋆ Rh, sep_cast hmB (by ac_rfl)⟩
-        · rw [ite_eq_right heB]; exact hrunFbH h' mi' rj' mB hhNe hmB
+        · rw [ite_eq_right heB, ite_eq_right (by intro h; exact h rfl)]
+          exact hrunFbH h' mi' rj' mB hhNe hmB
   have hTryObl : lkCpp0TryReduceAccelSpecGen Ψ lkDecCoreSpec (rt, ctx, hooks, ePtr, ()) m afterPost
       (fun _ _ _ _ => False) := by
     dsimp only [lkCpp0TryReduceAccelSpecGen]
@@ -1942,28 +1981,37 @@ theorem lk_cpp0_whnf_core_accel_sound (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
                 intro m3 hm3
                 have hm3' : (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆
                     CbMem rt ctx H_out ⋆ Rh) m3 := sep_cast hm3 (by ac_rfl)
-                dsimp only [afterPost]
-                rw [ite_eq_left hrNe]
+                dsimp only [afterPost, afterErr]
                 by_cases hctx0 : ctx = 0#64
-                · rw [ite_eq_left hctx0]
+                · rw [ite_eq_left hctx0, ite_eq_left hrNe, ite_eq_left hctx0]
                   exact ⟨Or.inr ⟨H_out, e', he'real, hwhnf, hdef⟩,
                     fun _ _ => ⟨hits + 1#64, misses, rej, CbMem rt ctx H_out ⋆ Rh, hm3⟩,
                     H_cache, slots, hinv⟩
                 · rw [ite_eq_right hctx0]
-                  obtain ⟨ucB, RcB, hucB, hputB⟩ :=
+                  obtain ⟨errB, ReB, herrB, herrNe, herrZero⟩ :=
                     hputSafe rawR H_out e' m3 hctx0 hrNe hrNs hmono he'g he'real hwhnf hdef hm3'
-                  refine ⟨ucB, RcB, hucB, ?_⟩
-                  by_cases hucB0 : ucB = 0#32
-                  · rw [ite_eq_left hucB0]
-                    exact ⟨Or.inr ⟨H_out, e', he'real, hwhnf, hdef⟩,
-                      fun _ _ => ⟨hits + 1#64, misses, rej, CbMem rt ctx H_out ⋆ Rh, hm3⟩,
-                      H_cache, slots, hinv⟩
-                  · rw [ite_eq_right hucB0]
-                    exact lkCpp0WhnfCachePutGroundSpec_mono (hputB hucB0)
+                  refine ⟨errB, ReB, herrB, ?_⟩
+                  by_cases heB : errB ≠ 0#32
+                  · rw [ite_eq_left heB, ite_eq_left hrNe]
+                    exact lkDecCoreSpec_mono (herrNe heB)
                       fun _ mC ⟨⟨Fh, hmFh⟩, H_c, slots', hinvC⟩ =>
-                        ⟨Or.inr ⟨H_out, e', he'real, hwhnf, hdef⟩,
-                         fun _ _ => ⟨hits + 1#64, misses, rej, Fh, hmFh⟩,
+                        ⟨Or.inl rfl, fun _ _ => ⟨hits + 1#64, misses, rej, Fh, hmFh⟩,
                          H_c, slots', hinvC⟩
+                  · rw [ite_eq_right heB, ite_eq_left hrNe, ite_eq_right hctx0]
+                    have heB0 : errB = 0#32 := Classical.byContradiction fun h => heB h
+                    obtain ⟨ucB, RcB, hucB, hputB⟩ := herrZero heB0
+                    refine ⟨ucB, RcB, hucB, ?_⟩
+                    by_cases hucB0 : ucB = 0#32
+                    · rw [ite_eq_left hucB0]
+                      exact ⟨Or.inr ⟨H_out, e', he'real, hwhnf, hdef⟩,
+                        fun _ _ => ⟨hits + 1#64, misses, rej, CbMem rt ctx H_out ⋆ Rh, hm3⟩,
+                        H_cache, slots, hinv⟩
+                    · rw [ite_eq_right hucB0]
+                      exact lkCpp0WhnfCachePutGroundSpec_mono (hputB hucB0)
+                        fun _ mC ⟨⟨Fh, hmFh⟩, H_c, slots', hinvC⟩ =>
+                          ⟨Or.inr ⟨H_out, e', he'real, hwhnf, hdef⟩,
+                           fun _ _ => ⟨hits + 1#64, misses, rej, Fh, hmFh⟩,
+                           H_c, slots', hinvC⟩
   by_cases hctx0 : ctx = 0#64
   · rw [ite_eq_left hctx0]; exact hTryObl
   · rw [ite_eq_right hctx0]
@@ -2159,6 +2207,7 @@ preserving `LkWhnfRel`/`LkDefEqRel`, `in_accel_hook = 0#32`, and `WhnfCacheInv`!
 theorem lk_cpp0_whnf_core_accel_with_jitWpBackend (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hLookup : Γ.Has "lk_whnf_cache_lookup" lkWhnfCacheLookupSpec)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hTry : Γ.Has "lk_cpp0_try_reduce_accel" (lkCpp0TryReduceAccelSpec Ψ))
     (hPut : Γ.Has "lk_cpp0_whnf_cache_put_ground" lkCpp0WhnfCachePutGroundSpec)
     {ns : LkAccelNames} {env : LkEnv} (lctx : LkLocalCtx)
@@ -2246,14 +2295,23 @@ theorem lk_cpp0_whnf_core_accel_with_jitWpBackend (ro : RoState) (Γ : Env) (Ψ 
       LkWhnfRel env e e' → LkDefEqRel env e e' →
       (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆
         CbMem rt ctx H_out ⋆ Rh) mB →
-      (∃ ucB RcB, (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
-        (ucB ≠ 0#32 →
-          lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, ePtr, r, ()) mB
+      (∃ errB ReB, (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
+        (errB ≠ 0#32 →
+          lkDecCoreSpec (rt, r, ()) mB
             (fun _ mC =>
               (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
                 (hits + 1#64) misses rej ⋆ Fh) mC) ∧
               (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
-            (fun _ _ _ _ => False)))) :
+            (fun _ _ _ _ => False)) ∧
+        (errB = 0#32 →
+          ∃ ucB RcB, (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
+          (ucB ≠ 0#32 →
+            lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, ePtr, r, ()) mB
+              (fun _ mC =>
+                (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
+                  (hits + 1#64) misses rej ⋆ Fh) mC) ∧
+                (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
+              (fun _ _ _ _ => False))))) :
     Func.wpRoInd ro Γ Ψ lk_cpp0_whnf_core_accel.body (rt, ctx, hooks, ePtr, fbCb, fbCtx, ()) m
       (fun (r, ()) m' =>
         (r = 0#64 ∨
@@ -2267,7 +2325,7 @@ theorem lk_cpp0_whnf_core_accel_with_jitWpBackend (ro : RoState) (Γ : Env) (Ψ 
         (∃ (H_c : LkHeapMap) (slots' : List LkWhnfEntryVal),
           WhnfCacheInv env H_in H_c P slots'))
       (fun _ _ _ _ => False) :=
-  lk_cpp0_whnf_core_accel_sound ro Γ Ψ hLookup hInc hTry hPut lctx
+  lk_cpp0_whnf_core_accel_sound ro Γ Ψ hLookup hInc hDec hTry hPut lctx
     htz hinv heNe heNs hreal hbv
     (fun hcb => lkWp_callbackSound_of_jitWpBackend hpin hsound B (hjitCb hcb))
     hfbSound hfbMem0 hfbMemH hctx hhooks hputSafe
@@ -2280,6 +2338,7 @@ Composes `lkVerifiedAccelKernel_satisfies_topSpec` + `lkWp_callbackSound_of_topS
 theorem lk_cpp0_whnf_core_accel_of_verifiedKernel (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hLookup : Γ.Has "lk_whnf_cache_lookup" lkWhnfCacheLookupSpec)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hTry : Γ.Has "lk_cpp0_try_reduce_accel" (lkCpp0TryReduceAccelSpec Ψ))
     (hPut : Γ.Has "lk_cpp0_whnf_cache_put_ground" lkCpp0WhnfCachePutGroundSpec)
     {ns : LkAccelNames} {env : LkEnv} (lctx : LkLocalCtx)
@@ -2359,14 +2418,23 @@ theorem lk_cpp0_whnf_core_accel_of_verifiedKernel (ro : RoState) (Γ : Env) (Ψ 
       LkWhnfRel env e e' → LkDefEqRel env e e' →
       (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆
         CbMem rt ctx H_out ⋆ Rh) mB →
-      (∃ ucB RcB, (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
-        (ucB ≠ 0#32 →
-          lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, ePtr, r, ()) mB
+      (∃ errB ReB, (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
+        (errB ≠ 0#32 →
+          lkDecCoreSpec (rt, r, ()) mB
             (fun _ mC =>
               (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
                 (hits + 1#64) misses rej ⋆ Fh) mC) ∧
               (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
-            (fun _ _ _ _ => False)))) :
+            (fun _ _ _ _ => False)) ∧
+        (errB = 0#32 →
+          ∃ ucB RcB, (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
+          (ucB ≠ 0#32 →
+            lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, ePtr, r, ()) mB
+              (fun _ mC =>
+                (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
+                  (hits + 1#64) misses rej ⋆ Fh) mC) ∧
+                (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
+              (fun _ _ _ _ => False))))) :
     Func.wpRoInd ro Γ Ψ lk_cpp0_whnf_core_accel.body (rt, ctx, hooks, ePtr, fbCb, fbCtx, ()) m
       (fun (r, ()) m' =>
         (r = 0#64 ∨
@@ -2380,7 +2448,7 @@ theorem lk_cpp0_whnf_core_accel_of_verifiedKernel (ro : RoState) (Γ : Env) (Ψ 
         (∃ (H_c : LkHeapMap) (slots' : List LkWhnfEntryVal),
           WhnfCacheInv env H_in H_c P slots'))
       (fun _ _ _ _ => False) :=
-  lk_cpp0_whnf_core_accel_sound ro Γ Ψ hLookup hInc hTry hPut lctx
+  lk_cpp0_whnf_core_accel_sound ro Γ Ψ hLookup hInc hDec hTry hPut lctx
     htz hinv heNe heNs hreal hbv
     (fun hcb => lkWp_callbackSound_of_topSpecKernel
       (lkVerifiedAccelKernel_satisfies_topSpec ns gate hsound I) lctx (hkerCb hcb))

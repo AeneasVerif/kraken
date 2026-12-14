@@ -6,18 +6,14 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Ref.BigNumMath
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
 # Canonical Upward-Only Specification Hub for `Ffi` (`Runtime.Spec.Ffi`)
 
-Re-exports all `15` per-function `Ffi` contracts and defines `specs` (`noExit = true`,
-`XFree`), `specs_nodup`, `specs_xfree`, `mem_*`, name-keyed `has_*` over `Γ.Sat specs`
-(via `Env.Sat.has`), plus the `2` extern rows (`externSpecs`, `allSpecs`).
+Defines all `15` per-function `Ffi` contracts and `specs` (`noExit = true`), plus the `2` extern
+rows (`externSpecs`, `allSpecs`). Shared R0/R2/R2b definitions live in `Runtime.Spec.Core`.
 -/
 
 set_option autoImplicit false
@@ -89,83 +85,6 @@ public instance instDecidableFfiCarveOk (st : RtC0State) (reqBytes : BitVec 64) 
 /-- Carved top-down workspace base pointer `wend - wcap`. -/
 @[expose] public def ffiCarveWptr (st : RtC0State) (reqBytes : BitVec 64) : BitVec 64 :=
   ffiCarveWend st.hdr.s_end - BitVec.ofNat 64 (ffiCarveWcap reqBytes)
-
-public theorem bv64_and_not7_toNat (x : BitVec 64) :
-    (x &&& 0xfffffffffffffff8#64).toNat = (x.toNat / 8) * 8 := by
-  have hbits : x &&& 0xfffffffffffffff8#64 = (x >>> 3) <<< 3 := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-    have hm : (0xfffffffffffffff8#64 : BitVec 64).getLsbD i = decide (3 ≤ i) := by
-      revert i; decide
-    rw [hm]
-    by_cases h3 : i < 3
-    · have hnot : ¬ (3 ≤ i) := by omega
-      simp [h3, hnot]
-    · have h3le : 3 ≤ i := by omega
-      simp [h3le, hi, h3]
-  rw [hbits, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
-    Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 from rfl]
-  have hx := x.isLt
-  have hlt : x.toNat / 8 * 8 < 2 ^ 64 := by omega
-  rw [Nat.mod_eq_of_lt hlt]
-
-public theorem ffiCarveWend_props (sEnd : BitVec 64) :
-    (ffiCarveWend sEnd).toNat ≤ sEnd.toNat ∧
-    (ffiCarveWend sEnd).toNat % 8 = 0 ∧
-    sEnd.toNat - (ffiCarveWend sEnd).toNat < 8 := by
-  unfold ffiCarveWend
-  rw [bv64_and_not7_toNat]
-  omega
-
-public theorem ffiCarveWptr_props {st : RtC0State} {reqBytes : BitVec 64}
-    (hok : ffiCarveOk st reqBytes) :
-    let wend := ffiCarveWend st.hdr.s_end
-    let wcap := ffiCarveWcap reqBytes
-    let wptr := ffiCarveWptr st reqBytes
-    8 ≤ wcap ∧ wcap % 8 = 0 ∧ wcap < 2 ^ 64 ∧
-    wptr.toNat = wend.toNat - wcap ∧
-    st.hdr.s_cur.toNat ≤ wptr.toNat ∧
-    wptr ≠ 0#64 ∧ wptr.toNat % 8 = 0 ∧
-    st.hdr.s_cur + BitVec.ofNat 64 (wptr.toNat - st.hdr.s_cur.toNat) = wptr ∧
-    wptr + BitVec.ofNat 64 wcap = wend := by
-  rcases hok with ⟨hnz, hhi, hcurLe, hwcapLe⟩
-  have hreqPos : 0 < reqBytes.toNat := Nat.pos_of_ne_zero fun h0 =>
-    hnz (BitVec.eq_of_toNat_eq h0)
-  have hwcapLo : 8 ≤ ffiCarveWcap reqBytes := by unfold ffiCarveWcap align8; omega
-  have hwcapMod : ffiCarveWcap reqBytes % 8 = 0 := by unfold ffiCarveWcap align8; omega
-  have hwcapLt : ffiCarveWcap reqBytes < 2 ^ 64 := by unfold ffiCarveWcap align8; omega
-  have hwendProps := ffiCarveWend_props st.hdr.s_end
-  have hwcapLeWend : ffiCarveWcap reqBytes ≤ (ffiCarveWend st.hdr.s_end).toNat := by omega
-  have hbvLe : BitVec.ofNat 64 (ffiCarveWcap reqBytes) ≤ ffiCarveWend st.hdr.s_end := by
-    rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwcapLt]
-    exact hwcapLeWend
-  have hwptrNat : (ffiCarveWptr st reqBytes).toNat =
-      (ffiCarveWend st.hdr.s_end).toNat - ffiCarveWcap reqBytes := by
-    unfold ffiCarveWptr
-    rw [BitVec.toNat_sub_of_le hbvLe, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwcapLt]
-  have hcurLeWptr : st.hdr.s_cur.toNat ≤ (ffiCarveWptr st reqBytes).toNat := by omega
-  have hcurPos : 0 < st.hdr.s_cur.toNat := Nat.pos_of_ne_zero fun h0 =>
-    st.curNz (BitVec.eq_of_toNat_eq h0)
-  have hwptrNz : ffiCarveWptr st reqBytes ≠ 0#64 := fun h0 => by
-    have := congrArg BitVec.toNat h0
-    simp only [BitVec.toNat_ofNat, Nat.zero_mod] at this
-    omega
-  have hwptrMod : (ffiCarveWptr st reqBytes).toNat % 8 = 0 := by
-    rw [hwptrNat]; omega
-  have hadd1 : st.hdr.s_cur +
-      BitVec.ofNat 64 ((ffiCarveWptr st reqBytes).toNat - st.hdr.s_cur.toNat) =
-      ffiCarveWptr st reqBytes := by
-    apply BitVec.eq_of_toNat_eq
-    have hwlt := (ffiCarveWptr st reqBytes).isLt
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hadd2 : ffiCarveWptr st reqBytes + BitVec.ofNat 64 (ffiCarveWcap reqBytes) =
-      ffiCarveWend st.hdr.s_end := by
-    unfold ffiCarveWptr
-    bv_omega
-  exact ⟨hwcapLo, hwcapMod, hwcapLt, hwptrNat, hcurLeWptr, hwptrNz, hwptrMod, hadd1, hadd2⟩
 
 /-! ## 2. Canonical `FfiRes.ok`, `RtMpzNatCanon`, `RtNatRep`, and Limb Packing -/
 
@@ -247,8 +166,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
   ∃ (st : RtC0State) (R : Mem 64 → Prop),
     (rtC0Inv rt st ⋆ R) m ∧ Q (st.hdr.s_end, ()) m
 
-public theorem ffiGetEndSpec_xfree : Spec.XFree ffiGetEndSpec := by xfree
-
 /-! ### `lcnf_ffi_carve_scratch` -/
 
 /-- `lcnf_ffi_carve_scratch(rt, reqBytes) -> wptr`:
@@ -262,7 +179,16 @@ Top-down carve from `s_end`. Returns `0#64` with state unchanged on OOM/invalid 
       let wend := ffiCarveWend st.hdr.s_end
       let wcap := ffiCarveWcap reqBytes
       let wptr := ffiCarveWptr st reqBytes
-      let hle : st.hdr.s_cur.toNat ≤ wptr.toNat := (ffiCarveWptr_props hok).2.2.2.2.1
+      let hle : st.hdr.s_cur.toNat ≤ wptr.toNat := by
+        rcases hok with ⟨_, hhi, hcurLe, hwcapLe⟩
+        have hwcapLt : wcap < 2 ^ 64 := by dsimp only [wcap, ffiCarveWcap, align8]; omega
+        have hbvLe : BitVec.ofNat 64 wcap ≤ wend := by
+          rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwcapLt]
+          dsimp only [wend, wcap]; omega
+        have hwptrNat : wptr.toNat = wend.toNat - wcap := by
+          dsimp only [wptr, ffiCarveWptr]
+          rw [BitVec.toNat_sub_of_le hbvLe, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwcapLt]
+        dsimp only [wend, wcap] at hwptrNat ⊢; omega
       let stCarved := st.withEnd wptr hle
       let tailPad := st.hdr.s_end.toNat - wend.toNat
       ∀ m',
@@ -274,8 +200,6 @@ Top-down carve from `s_end`. Returns `0#64` with state unchanged on OOM/invalid 
         Q (wptr, ()) m'
     else
       Q (0#64, ()) m
-
-public theorem ffiCarveScratchSpec_xfree : Spec.XFree ffiCarveScratchSpec := by xfree
 
 /-! ### `lcnf_ffi_restore_scratch` -/
 
@@ -296,15 +220,11 @@ Restores `r->s.end = savedEnd` and merges the carved scratch `[wptr, wend)` and 
       (rtC0Inv rt stRestored ⋆ R) m' →
       Q () m'
 
-public theorem ffiRestoreScratchSpec_xfree : Spec.XFree ffiRestoreScratchSpec := by xfree
-
 /-! ### `lcnf_ffi_ba_ptr` -/
 
 /-- `lcnf_ffi_ba_ptr(ba) -> ba + 24`: zero-copy payload pointer for any `ByteArray`. -/
 @[expose] public def ffiBaPtrSpec : Spec [i64] [i64] := fun (ba, ()) m Q _ =>
   Q (ba + 24#64, ()) m
-
-public theorem ffiBaPtrSpec_xfree : Spec.XFree ffiBaPtrSpec := by xfree
 
 /-! ### `lcnf_ffi_ba_len` -/
 
@@ -313,8 +233,6 @@ public theorem ffiBaPtrSpec_xfree : Spec.XFree ffiBaPtrSpec := by xfree
   ∃ (baObj : LcnfObj) (R : Mem 64 → Prop),
     baObj.addr = ba ∧ BaCanon baObj ∧ (lcnfObjMem baObj ⋆ R) m ∧
     Q (BitVec.ofNat 64 baObj.scalarData.length, ()) m
-
-public theorem ffiBaLenSpec_xfree : Spec.XFree ffiBaLenSpec := by xfree
 
 /-! ### `lcnf_ffi_mk_ok` -/
 
@@ -332,8 +250,6 @@ or returns `5#64 = FfiRes.oom` with memory unchanged (non-aborting OOM). -/
         Q (p, ()) m'
     else
       Q (ffiResOomWord, ()) m
-
-public theorem ffiMkOkSpec_xfree : Spec.XFree ffiMkOkSpec := by xfree
 
 /-! ### `lcnf_ffi_ba_of_bytes` -/
 
@@ -355,8 +271,6 @@ bytes from `srcPtr`, or returns `0#64` on OOM / `len > baMaxCap` (non-aborting).
         Q (p, ()) m'
     else
       Q (0#64, ()) m
-
-public theorem ffiBaOfBytesSpec_xfree : Spec.XFree ffiBaOfBytesSpec := by xfree
 
 /-! ### `lcnf_ffi_ba_wrap_ok` -/
 
@@ -380,15 +294,11 @@ from `srcPtr`, or returns `5#64 = FfiRes.oom` with `0` allocations on OOM (non-a
     else
       Q (ffiResOomWord, ()) m
 
-public theorem ffiBaWrapOkSpec_xfree : Spec.XFree ffiBaWrapOkSpec := by xfree
-
 /-! ### `lcnf_ffi_sentinel_byte_idx` -/
 
 /-- `lcnf_ffi_sentinel_byte_idx(w) -> k`: pure word scan returning `sentinelByteIdx w`. -/
 @[expose] public def ffiSentinelByteIdxSpec : Spec [i64] [i64] := fun (w, ()) m Q _ =>
   Q (BitVec.ofNat 64 (sentinelByteIdx w), ()) m
-
-public theorem ffiSentinelByteIdxSpec_xfree : Spec.XFree ffiSentinelByteIdxSpec := by xfree
 
 /-! ### `lcnf_ffi_nat_bytes_len` -/
 
@@ -400,8 +310,6 @@ returning exact byte length `bs.length` if `bytesOfNatS val = some bs`, else `ff
     match bytesOfNatS val with
     | some bs => Q (BitVec.ofNat 64 bs.length, ()) m
     | none => Q (ffiInvalidLen, ()) m
-
-public theorem ffiNatBytesLenSpec_xfree : Spec.XFree ffiNatBytesLenSpec := by xfree
 
 /-! ### `lcnf_ffi_nat_bytes_ptr` -/
 
@@ -426,8 +334,6 @@ public theorem ffiNatBytesLenSpec_xfree : Spec.XFree ffiNatBytesLenSpec := by xf
           Q (scr, ()) m'
   else
     Q (a + 16#64, ()) m
-
-public theorem ffiNatBytesPtrSpec_xfree : Spec.XFree ffiNatBytesPtrSpec := by xfree
 
 /-! ### `lcnf_ffi_nat_of_bytes` -/
 
@@ -456,8 +362,6 @@ Constructs canonical sentineled `Nat` representing `natOfBytesS srcData`:
         Q (p, ()) m'
     else
       Q (0#64, ()) m
-
-public theorem ffiNatOfBytesSpec_xfree : Spec.XFree ffiNatOfBytesSpec := by xfree
 
 /-! ### `lcnf_ffi_nat_wrap_ok` -/
 
@@ -496,8 +400,6 @@ returns `FfiRes.ok(val)` on success, or `5#64 = FfiRes.oom` with `0` allocations
     else
       Q (ffiResOomWord, ()) m
 
-public theorem ffiNatWrapOkSpec_xfree : Spec.XFree ffiNatWrapOkSpec := by xfree
-
 /-! ### `lcnf_ffi_ba_to_nat_s` -/
 
 /-- `lcnf_ffi_ba_to_nat_s(rt, ba) -> res`: `O(N)` conversion from borrowed `ByteArray` to
@@ -533,8 +435,6 @@ public theorem ffiNatWrapOkSpec_xfree : Spec.XFree ffiNatWrapOkSpec := by xfree
         Q (p, ()) m'
     else
       Q (ffiResOomWord, ()) m
-
-public theorem ffiBaToNatSSpec_xfree : Spec.XFree ffiBaToNatSSpec := by xfree
 
 /-! ### `lcnf_ffi_nat_s_to_ba` -/
 
@@ -586,9 +486,7 @@ public theorem ffiBaToNatSSpec_xfree : Spec.XFree ffiBaToNatSSpec := by xfree
               lcnfHeap objs ⋆ R) m' →
             Q (ffiResOomWord, ()) m'
 
-public theorem ffiNatSToBaSpec_xfree : Spec.XFree ffiNatSToBaSpec := by xfree
-
-/-! ### `Ffi` Spec Table & Lemmas -/
+/-! ### `Ffi` Spec Table -/
 
 /-- Canonical `15`-row `SpecEntry` table (`noExit = true`). -/
 @[expose] public def specs : List SpecEntry :=
@@ -608,181 +506,12 @@ public theorem ffiNatSToBaSpec_xfree : Spec.XFree ffiNatSToBaSpec := by xfree
   , ⟨"lcnf_ffi_ba_to_nat_s", [i64, i64], [i64], ffiBaToNatSSpec, true⟩
   , ⟨"lcnf_ffi_nat_s_to_ba", [i64, i64], [i64], ffiNatSToBaSpec, true⟩ ]
 
-public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by
-  refine listNodup_nodup ?_
-  decide
-
-public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
-  intro e he
-  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl
-  · exact ffiGetEndSpec_xfree
-  · exact ffiCarveScratchSpec_xfree
-  · exact ffiRestoreScratchSpec_xfree
-  · exact ffiBaPtrSpec_xfree
-  · exact ffiBaLenSpec_xfree
-  · exact ffiMkOkSpec_xfree
-  · exact ffiBaOfBytesSpec_xfree
-  · exact ffiBaWrapOkSpec_xfree
-  · exact ffiSentinelByteIdxSpec_xfree
-  · exact ffiNatBytesLenSpec_xfree
-  · exact ffiNatBytesPtrSpec_xfree
-  · exact ffiNatOfBytesSpec_xfree
-  · exact ffiNatWrapOkSpec_xfree
-  · exact ffiBaToNatSSpec_xfree
-  · exact ffiNatSToBaSpec_xfree
-
-public theorem mem_lcnf_ffi_get_end :
-    ⟨"lcnf_ffi_get_end", [i64], [i64], ffiGetEndSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 0) rfl
-
-public theorem has_lcnf_ffi_get_end {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_get_end" ffiGetEndSpec :=
-  Env.Sat.has h mem_lcnf_ffi_get_end ffiGetEndSpec_xfree
-
-public theorem mem_lcnf_ffi_carve_scratch :
-    ⟨"lcnf_ffi_carve_scratch", [i64, i64], [i64], ffiCarveScratchSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 1) rfl
-
-public theorem has_lcnf_ffi_carve_scratch {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_carve_scratch" ffiCarveScratchSpec :=
-  Env.Sat.has h mem_lcnf_ffi_carve_scratch ffiCarveScratchSpec_xfree
-
-public theorem mem_lcnf_ffi_restore_scratch :
-    ⟨"lcnf_ffi_restore_scratch", [i64, i64], [], ffiRestoreScratchSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 2) rfl
-
-public theorem has_lcnf_ffi_restore_scratch {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_restore_scratch" ffiRestoreScratchSpec :=
-  Env.Sat.has h mem_lcnf_ffi_restore_scratch ffiRestoreScratchSpec_xfree
-
-public theorem mem_lcnf_ffi_ba_ptr :
-    ⟨"lcnf_ffi_ba_ptr", [i64], [i64], ffiBaPtrSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 3) rfl
-
-public theorem has_lcnf_ffi_ba_ptr {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_ba_ptr" ffiBaPtrSpec :=
-  Env.Sat.has h mem_lcnf_ffi_ba_ptr ffiBaPtrSpec_xfree
-
-public theorem mem_lcnf_ffi_ba_len :
-    ⟨"lcnf_ffi_ba_len", [i64], [i64], ffiBaLenSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 4) rfl
-
-public theorem has_lcnf_ffi_ba_len {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_ba_len" ffiBaLenSpec :=
-  Env.Sat.has h mem_lcnf_ffi_ba_len ffiBaLenSpec_xfree
-
-public theorem mem_lcnf_ffi_mk_ok :
-    ⟨"lcnf_ffi_mk_ok", [i64, i64], [i64], ffiMkOkSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 5) rfl
-
-public theorem has_lcnf_ffi_mk_ok {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_mk_ok" ffiMkOkSpec :=
-  Env.Sat.has h mem_lcnf_ffi_mk_ok ffiMkOkSpec_xfree
-
-public theorem mem_lcnf_ffi_ba_of_bytes :
-    ⟨"lcnf_ffi_ba_of_bytes", [i64, i64, i64], [i64], ffiBaOfBytesSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 6) rfl
-
-public theorem has_lcnf_ffi_ba_of_bytes {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_ba_of_bytes" ffiBaOfBytesSpec :=
-  Env.Sat.has h mem_lcnf_ffi_ba_of_bytes ffiBaOfBytesSpec_xfree
-
-public theorem mem_lcnf_ffi_ba_wrap_ok :
-    ⟨"lcnf_ffi_ba_wrap_ok", [i64, i64, i64], [i64], ffiBaWrapOkSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 7) rfl
-
-public theorem has_lcnf_ffi_ba_wrap_ok {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_ba_wrap_ok" ffiBaWrapOkSpec :=
-  Env.Sat.has h mem_lcnf_ffi_ba_wrap_ok ffiBaWrapOkSpec_xfree
-
-public theorem mem_lcnf_ffi_sentinel_byte_idx :
-    ⟨"lcnf_ffi_sentinel_byte_idx", [i64], [i64], ffiSentinelByteIdxSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 8) rfl
-
-public theorem has_lcnf_ffi_sentinel_byte_idx {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_sentinel_byte_idx" ffiSentinelByteIdxSpec :=
-  Env.Sat.has h mem_lcnf_ffi_sentinel_byte_idx ffiSentinelByteIdxSpec_xfree
-
-public theorem mem_lcnf_ffi_nat_bytes_len :
-    ⟨"lcnf_ffi_nat_bytes_len", [i64], [i64], ffiNatBytesLenSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 9) rfl
-
-public theorem has_lcnf_ffi_nat_bytes_len {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_nat_bytes_len" ffiNatBytesLenSpec :=
-  Env.Sat.has h mem_lcnf_ffi_nat_bytes_len ffiNatBytesLenSpec_xfree
-
-public theorem mem_lcnf_ffi_nat_bytes_ptr :
-    ⟨"lcnf_ffi_nat_bytes_ptr", [i64, i64], [i64], ffiNatBytesPtrSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 10) rfl
-
-public theorem has_lcnf_ffi_nat_bytes_ptr {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_nat_bytes_ptr" ffiNatBytesPtrSpec :=
-  Env.Sat.has h mem_lcnf_ffi_nat_bytes_ptr ffiNatBytesPtrSpec_xfree
-
-public theorem mem_lcnf_ffi_nat_of_bytes :
-    ⟨"lcnf_ffi_nat_of_bytes", [i64, i64, i64], [i64], ffiNatOfBytesSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 11) rfl
-
-public theorem has_lcnf_ffi_nat_of_bytes {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_nat_of_bytes" ffiNatOfBytesSpec :=
-  Env.Sat.has h mem_lcnf_ffi_nat_of_bytes ffiNatOfBytesSpec_xfree
-
-public theorem mem_lcnf_ffi_nat_wrap_ok :
-    ⟨"lcnf_ffi_nat_wrap_ok", [i64, i64, i64], [i64], ffiNatWrapOkSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 12) rfl
-
-public theorem has_lcnf_ffi_nat_wrap_ok {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_nat_wrap_ok" ffiNatWrapOkSpec :=
-  Env.Sat.has h mem_lcnf_ffi_nat_wrap_ok ffiNatWrapOkSpec_xfree
-
-public theorem mem_lcnf_ffi_ba_to_nat_s :
-    ⟨"lcnf_ffi_ba_to_nat_s", [i64, i64], [i64], ffiBaToNatSSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 13) rfl
-
-public theorem has_lcnf_ffi_ba_to_nat_s {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_ba_to_nat_s" ffiBaToNatSSpec :=
-  Env.Sat.has h mem_lcnf_ffi_ba_to_nat_s ffiBaToNatSSpec_xfree
-
-public theorem mem_lcnf_ffi_nat_s_to_ba :
-    ⟨"lcnf_ffi_nat_s_to_ba", [i64, i64], [i64], ffiNatSToBaSpec, true⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 14) rfl
-
-public theorem has_lcnf_ffi_nat_s_to_ba {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ffi_nat_s_to_ba" ffiNatSToBaSpec :=
-  Env.Sat.has h mem_lcnf_ffi_nat_s_to_ba ffiNatSToBaSpec_xfree
-
 /-- The `2` extern rows required by `Ffi` (`noExit = false`). -/
 @[expose] public def externSpecs : List SpecEntry :=
   [ ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocRemSpec, false⟩
   , ⟨"r2_mem_copy_bytes", [i64, i64, i64], [], r2MemCopyBytesSpec, false⟩ ]
 
-public theorem externSpecs_nodup : (externSpecs.map SpecEntry.name).Nodup := by
-  refine listNodup_nodup ?_
-  decide
-
-public theorem mem_lcnf_alloc :
-    ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocRemSpec, false⟩ ∈ externSpecs :=
-  List.mem_of_getElem? (i := 0) rfl
-
-public theorem has_lcnf_alloc {Γ : Env} (h : Γ.Sat externSpecs) :
-    Γ.Has "lcnf_alloc" lcnfAllocRemSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_alloc rfl
-
-public theorem mem_r2_mem_copy_bytes :
-    ⟨"r2_mem_copy_bytes", [i64, i64, i64], [], r2MemCopyBytesSpec, false⟩ ∈ externSpecs :=
-  List.mem_of_getElem? (i := 1) rfl
-
-public theorem has_r2_mem_copy_bytes {Γ : Env} (h : Γ.Sat externSpecs) :
-    Γ.Has "r2_mem_copy_bytes" r2MemCopyBytesSpec :=
-  Env.Sat.has_of_noExit_false h mem_r2_mem_copy_bytes rfl
-
 /-- Complete `17`-row `Ffi` specification table (`specs ++ externSpecs`). -/
 @[expose] public def allSpecs : List SpecEntry := specs ++ externSpecs
-
-public theorem allSpecs_nodup : (allSpecs.map SpecEntry.name).Nodup := by
-  refine listNodup_nodup ?_
-  decide
 
 end LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi

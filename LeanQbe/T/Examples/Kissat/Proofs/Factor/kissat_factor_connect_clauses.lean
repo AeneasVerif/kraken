@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_connect_clauses
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
@@ -1081,7 +1081,6 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                       · decide
                       · exact connPruneArrs_nodup
                       · exact hcb_bd.toDenseHdrBounds.arena_cap_lt
-                      · exact fun a ha => hcb_len a (connPruneArrs_sub ha)
                 · ftactic =>
                     have hp4_nlt : ¬p4.toNat < h1.arena_len.toNat := by assumption
                     refine conn_loop4_copy_wp hcb hcv_eq hmv_eq har_ptr hval_ptr htm_ptr hws1_ptr
@@ -1188,7 +1187,6 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
                  | exact ⟨rp.set i.toNat _, by simp [hrp_len], by rw [hi1]; omega, by fperm hmx'⟩
                  | exact ih (i + 1) mx' (by rw [hi1]; omega)
                      ⟨rp.set i.toNat _, by simp [hrp_len], by rw [hi1]; omega, by fperm hmx'⟩)
-          · exact fun a ha => hc6_len a (by revert a ha; decide)
       · ftactic =>
           have hmx_pk : (Eq (h_in.At hp) ⋆ ArrSet h_in connDegArrs (vs_in.set .repr rp) ⋆
               connRestArrs connDegArrs h_in vs_in R) mx := by
@@ -1344,7 +1342,6 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
               · decide
               · decide
               · exact factorHdrBounds_toWatch hpk_bd
-              · exact fun a ha => hpk_len a (by revert a ha; decide)
               · exact hck.hfw.layout
       · ftactic => sym => fsteps_nogrp; ftactic => exact hCont h_k vs_k pk mk hck
 
@@ -1528,7 +1525,6 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
                 · decide
                 · exact connPruneArrs_nodup
                 · exact h5_bd.toDenseHdrBounds.arena_cap_lt
-                · exact fun a ha => h5_len a (connPruneArrs_sub ha)
         · ftactic => first | exact ⟨h5, vs5, hc5'⟩ | exact hJs1 PUnit.unit m5 ⟨h5, vs5, hc5'⟩
         · ftactic => first | exact ⟨h5, vs5, hc5'⟩ | exact hJs1 PUnit.unit m5 ⟨h5, vs5, hc5'⟩
 

@@ -13,8 +13,10 @@ X64_OBJ ?= $(BUILD_DIR)/verified_brep_pure_gpr_full_x64.o
 X64_LINK ?= 1
 SOLVESPACE_DIR ?=
 
+ifeq ($(filter r05_r08_test,$(MAKECMDGOALS)),)
 ifeq ($(strip $(SOLVESPACE_DIR)),)
 $(error SOLVESPACE_DIR must point to a local SolveSpace checkout containing src/)
+endif
 endif
 
 SS := $(SOLVESPACE_DIR)/src
@@ -22,9 +24,11 @@ OBJDIR := $(BUILD_DIR)/ss_obj
 
 CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I$(RUNTIME_DIR)
 CXXFLAGS := -std=c++17 -O3 -Iinclude -I. -I$(SS) -I$(RUNTIME_DIR)
+STANDALONE_CXXFLAGS := -std=c++17 -O3 -Wall -Wextra -Werror -I. -I$(RUNTIME_DIR)
 ifeq ($(X64_LINK),1)
 CFLAGS += -DBREP_LINK_VERIFIED_X64
 CXXFLAGS += -DBREP_LINK_VERIFIED_X64
+STANDALONE_CXXFLAGS += -DBREP_LINK_VERIFIED_X64
 LINK_OBJS := $(X64_OBJ)
 else
 LINK_OBJS :=
@@ -38,6 +42,8 @@ SS_OBJS := $(patsubst %.cpp,$(OBJDIR)/%.o,$(SS_SRCS))
 
 all: $(BUILD_DIR)/srf_ab_benchmark
 
+r05_r08_test: $(BUILD_DIR)/solvespace_r05_r08_test
+
 $(OBJDIR)/%.o: $(SS)/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -46,7 +52,15 @@ $(OBJDIR)/brep_exact_core.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/bre
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJDIR)/cag_bridge.o: cag_bridge.cpp cag_bridge.h cag_sketch_builders.h $(RUNTIME_DIR)/brep_exact_core.h
+$(OBJDIR)/cag_sketch_gear_twist.o: cag_sketch_gear_twist.cpp cag_sketch_gear_twist.h cag_rat_patch.h $(RUNTIME_DIR)/brep_exact_core.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(STANDALONE_CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/cag_sketch_r06_r08.o: cag_sketch_r06_r08.cpp cag_sketch_r06_r08.h cag_sketch_r06_lathe.inc cag_sketch_r07_arrange.inc cag_sketch_r08_coinc_hourglass.inc cag_rat_patch.h $(RUNTIME_DIR)/brep_exact_core.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(STANDALONE_CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/cag_bridge.o: cag_bridge.cpp cag_bridge.h cag_sketch_builders.h cag_sketch_gear_twist.h cag_rat_patch.h $(RUNTIME_DIR)/brep_exact_core.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
@@ -58,9 +72,17 @@ $(OBJDIR)/srf_ab_benchmark.o: $(TEST_DIR)/srf_ab_benchmark.cpp cag_bridge.h $(RU
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/srf_ab_benchmark: $(SS_OBJS) $(OBJDIR)/brep_exact_core.o $(OBJDIR)/cag_bridge.o $(OBJDIR)/cag_sketch_builders.o $(OBJDIR)/srf_ab_benchmark.o $(LINK_OBJS)
+$(OBJDIR)/solvespace_r05_r08_test.o: $(TEST_DIR)/solvespace_r05_r08_test.cpp cag_rat_patch.h cag_sketch_gear_twist.h cag_sketch_r06_r08.h $(RUNTIME_DIR)/brep_exact_core.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(STANDALONE_CXXFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/srf_ab_benchmark: $(SS_OBJS) $(OBJDIR)/brep_exact_core.o $(OBJDIR)/cag_sketch_gear_twist.o $(OBJDIR)/cag_sketch_r06_r08.o $(OBJDIR)/cag_bridge.o $(OBJDIR)/cag_sketch_builders.o $(OBJDIR)/srf_ab_benchmark.o $(LINK_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $^ -o $@ -lm
 
+$(BUILD_DIR)/solvespace_r05_r08_test: $(OBJDIR)/brep_exact_core.o $(OBJDIR)/cag_sketch_gear_twist.o $(OBJDIR)/cag_sketch_r06_r08.o $(OBJDIR)/solvespace_r05_r08_test.o $(LINK_OBJS)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(STANDALONE_CXXFLAGS) $^ -o $@ -lm
+
 clean:
-	rm -rf $(OBJDIR) $(BUILD_DIR)/srf_ab_benchmark
+	rm -rf $(OBJDIR) $(BUILD_DIR)/srf_ab_benchmark $(BUILD_DIR)/solvespace_r05_r08_test

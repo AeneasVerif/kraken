@@ -1,5 +1,5 @@
 /-
-Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Copyright (c) 2026 Kraken Contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
@@ -34,8 +34,8 @@ transition agrees identically with `evalEffectsMmio` and emits zero MMIO events.
 -/
 
 /-- Observable MMIO bus event emitted when `Kraken.RISCV.stepB` encounters a `.nonmem_load` or
-`.nonmem_store` effect (i.e., a load/store to an address outside `dmem`, such as Baochip-1x M0
-`p_axi_*` or M1 `CsrSubsys` MMIO registers). -/
+`.nonmem_store` effect (i.e., a load/store to an address outside `dmem`, such as memory-mapped
+peripheral or interrupt controller registers). -/
 inductive MmioEvent (w : Nat) where
   | read  (addr : BitVec w) (val : BitVec w) (bits : Nat)
   | write (addr : BitVec w) (val : BitVec w) (bits : Nat)
@@ -85,12 +85,52 @@ def unalignedCauseOfStep (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg
     | _ => 4
   | none => 0
 
+def bytesPrefix : List UInt8 → List UInt8 → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => (a == b) && bytesPrefix as bs
+
+def bytesInfix (needle : List UInt8) : List UInt8 → Bool
+  | [] => needle.isEmpty
+  | b :: bs => bytesPrefix needle (b :: bs) || bytesInfix needle bs
+
+def strHasPrefix (pfx s : String) : Bool :=
+  bytesPrefix pfx.toByteArray.data.toList s.toByteArray.data.toList
+
+def strHasSuffix (sfx s : String) : Bool :=
+  bytesPrefix sfx.toByteArray.data.toList.reverse s.toByteArray.data.toList.reverse
+
+def strContains (needle s : String) : Bool :=
+  bytesInfix needle.toByteArray.data.toList s.toByteArray.data.toList
+
+/-- Fail-closed positive allowlist of `.unimplemented msg` tags that correspond to architectural
+M-mode synchronous traps (`"ecall"` → `mcause = 11`, `"ebreak"` → `mcause = 3`, or an
+illegal-instruction fault from `stepB` / `Operation.interp` → `mcause = 2`).
+Out-of-model conditions (`"MRET to non-M privilege"`, `"stepB: truncated ..."`, `Directive.interp`
+data-directive execution, and any unrecognized `.unimplemented` message) return `false` (`none`). -/
+def isMModeTrapMsg (msg : String) : Bool :=
+  if strHasPrefix "stepB: truncated " msg then false
+  else
+    msg == "ecall" ||
+    msg == "ebreak" ||
+    strHasPrefix "illegal:" msg ||
+    strHasPrefix "stepB: illegal " msg ||
+    msg == "compressed instruction with C disabled" ||
+    msg == "CSR privilege violation" ||
+    msg == "MRET requires M-mode" ||
+    msg == "WFI requires M-mode" ||
+    strHasSuffix " disabled" msg ||
+    strHasSuffix " is RV64-only" msg ||
+    msg == "RV64-only 32-bit word instruction on RV32" ||
+    strHasSuffix " shift amount out of range" msg ||
+    strContains " requires RV" msg
+
 /-- Interpret a `Kraken.Effects (MachineData w) w` tree produced by `Kraken.RISCV.stepB`,
-handling `.nonmem_load`/`.nonmem_store` via `env` and (in `.M` mode) synchronous traps via
-`mModeTrap` (`mcause = 11` for `ecall`, `3` for `ebreak`, `2` for illegal instruction, and
-`unalignedCause` ∈ `{0, 4, 6}` for `.gp_unaligned`). Out-of-model privilege drops
-(`"MRET to non-M privilege"`, `MPP ≠ 3`) return `none` (stuck) rather than fabricating an
-illegal-instruction trap. -/
+handling `.nonmem_load`/`.nonmem_store` via `env` and (in `.M` mode) synchronous traps matching
+`isMModeTrapMsg` via `mModeTrap` (`mcause = 11` for `ecall`, `3` for `ebreak`, `2` for illegal
+instruction, and `unalignedCause` ∈ `{0, 4, 6}` for `.gp_unaligned`). Out-of-model conditions
+(`"MRET to non-M privilege"`, `"stepB: truncated ..."`, and unrecognized `.unimplemented` strings)
+fail closed to `none` (stuck) rather than fabricating an illegal-instruction trap. -/
 def evalEffectsMmio {w : Nat} (priv : PrivMode) (env : MmioEnv w)
     (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w))
     (e : Effects w) (unalignedCause : Nat := 4) :
@@ -109,7 +149,7 @@ def evalEffectsMmio {w : Nat} (priv : PrivMode) (env : MmioEnv w)
   | .unimplemented msg =>
     match priv with
     | .M =>
-      if msg == "MRET to non-M privilege" then none
+      if !isMModeTrapMsg msg then none
       else
         let pcWord := orig.pc.toBitVec.setWidth w
         let (cause, tval) :=
@@ -232,6 +272,15 @@ theorem evalEffectsMmio_mret_nonM_none {w : Nat} (priv : PrivMode) (env : MmioEn
     (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w)) (uCause : Nat) :
     evalEffectsMmio priv env orig tick log (.unimplemented "MRET to non-M privilege") uCause =
       none := by
+  cases priv <;> rfl
+
+/-- Out-of-model image-boundary truncation (`"stepB: truncated ..."`) is stuck (`none`), never
+fabricating an architectural illegal-instruction trap (`mcause = 2`). -/
+theorem evalEffectsMmio_truncated_none {w : Nat} (priv : PrivMode) (env : MmioEnv w)
+    (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w)) (uCause : Nat)
+    (rest : String) :
+    evalEffectsMmio priv env orig tick log
+      (.unimplemented ("stepB: truncated " ++ rest)) uCause = none := by
   cases priv <;> rfl
 
 /-- **Single-Step `MmioByteStep` Monotonicity of `mmioLog`:** -/

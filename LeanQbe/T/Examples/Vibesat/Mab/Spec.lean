@@ -29,7 +29,7 @@ public section
 
 namespace LeanQbe.T.Examples.Vibesat.Mab.Spec
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -111,6 +111,7 @@ invalidate solver soundness). -/
         h.CfgEq h' →
         h'.cur_vars = h.cur_vars →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         h'.wlen = h.wlen →
         h'.trail_end = h.trail_end →
         h'.propagated = h.propagated →

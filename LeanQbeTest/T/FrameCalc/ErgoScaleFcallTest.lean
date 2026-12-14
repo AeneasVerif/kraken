@@ -684,7 +684,8 @@ def SwapWrapSpec : Spec [i64, i64] [] := fun (pa, pb, ()) m Q _ =>
     ∀ (va' vb' : BitVec 64) (m' : Mem 64),
       OuterPairMem pa pb va' vb' R m' → Q () m'
 
--- Compat: default `framecalc.fcall.v2 false` does NOT unfold `OuterPairMem`.
+-- Compat: explicit `framecalc.fcall.v2 false` does NOT unfold `OuterPairMem`.
+set_option framecalc.fcall.v2 false in
 theorem fcall_v2_compat_false_needs_v2 (Γ : Env) (X : XPost)
     (hSwap : Γ.Has "swap_wrap" SwapWrapSpec)
     (pa pb va vb : BitVec 64) (R : Mem 64 → Prop)
@@ -777,7 +778,8 @@ def SimpleRankSpec : Spec [i64, i64] [] := fun (hp, v, ()) m Q _ =>
     (cell64 hp v ⋆ R) m ∧
     ∀ m', (cell64 hp (v + 1#64) ⋆ R) m' → Q () m'
 
--- Verify `_hStale` really causes ambiguity under v1 and is strictly beaten under `fcall!`.
+-- Verify `_hStale` really causes ambiguity under v1 (`fcall.v2 false`) and is beaten by `fcall!`.
+set_option framecalc.fcall.v2 false in
 fc_budget 1500 in
 theorem fcall_v2_rank_beats_stale_hyp (Γ : Env) (X : XPost)
     (hCall : Γ.Has "simple_rank" SimpleRankSpec)

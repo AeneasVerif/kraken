@@ -927,32 +927,25 @@ private theorem bv_var_eval_eq {bs : List UInt8} {varVals : List (BitVec 64)} {a
   have hlt64 := Nat.lt_of_lt_of_le hltw (Nat.pow_le_pow_right (by decide) hw64)
   rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hltw, Nat.mod_eq_of_lt hlt64]
 
-private theorem bv_op_eq_of_beq {bs : List UInt8} {idx k : Nat}
-    (h : (BitVec.ofNat 32 (u32At bs idx) == BitVec.ofNat 32 k) = true)
-    (hk : k < 2 ^ 32 := by omega) :
-    u32At bs idx = k :=
-  bv_op_eq (beq_iff_eq.mp h) hk
+private theorem bv_op_ne_of_ne {bs : List UInt8} {idx k : Nat}
+    (h : BitVec.ofNat 32 (u32At bs idx) ≠ BitVec.ofNat 32 k) :
+    u32At bs idx ≠ k := fun heq => h (congrArg _ heq)
 
-private theorem bv_op_ne_of_beq {bs : List UInt8} {idx k : Nat}
-    (h : (BitVec.ofNat 32 (u32At bs idx) == BitVec.ofNat 32 k) = false) :
-    u32At bs idx ≠ k := fun heq => by
-  rw [heq] at h; exact Bool.false_ne_true (h.symm.trans (beq_self_eq_true _))
-
-private theorem bv_op_le_of_ule {bs : List UInt8} {idx k : Nat}
-    (h : (BitVec.ofNat 32 (u32At bs idx)).ule (BitVec.ofNat 32 k) = true)
+private theorem bv_op_le_of_mod {bs : List UInt8} {idx k : Nat}
+    (h : u32At bs idx % 2 ^ 32 ≤ BitVec.toNat (OfNat.ofNat k : BitVec 32))
     (hk : k < 2 ^ 32 := by omega) :
     u32At bs idx ≤ k := by
-  rw [BitVec.ule_eq_decide_le, decide_eq_true_eq, BitVec.le_def,
-    bv32_u32At_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at h
-  exact h
+  have hlt : u32At bs idx < 2 ^ 32 := by simpa [u32Bound] using u32At_lt bs idx
+  change u32At bs idx % 2 ^ 32 ≤ (BitVec.ofNat 32 k).toNat at h
+  rw [Nat.mod_eq_of_lt hlt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at h; exact h
 
-private theorem bv_op_gt_of_ule {bs : List UInt8} {idx k : Nat}
-    (h : (BitVec.ofNat 32 (u32At bs idx)).ule (BitVec.ofNat 32 k) = false)
+private theorem bv_op_gt_of_mod {bs : List UInt8} {idx k : Nat}
+    (h : ¬ u32At bs idx % 2 ^ 32 ≤ BitVec.toNat (OfNat.ofNat k : BitVec 32))
     (hk : k < 2 ^ 32 := by omega) :
     k < u32At bs idx := by
-  rw [BitVec.ule_eq_decide_le, decide_eq_false_iff_not, BitVec.le_def,
-    bv32_u32At_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at h
-  omega
+  have hlt : u32At bs idx < 2 ^ 32 := by simpa [u32Bound] using u32At_lt bs idx
+  change ¬ u32At bs idx % 2 ^ 32 ≤ (BitVec.ofNat 32 k).toNat at h
+  rw [Nat.mod_eq_of_lt hlt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at h; omega
 
 private theorem ev_bv_bin_spec_of_ctx {progBs : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
@@ -1111,6 +1104,45 @@ private theorem wp_load_array64_u32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
              | rw [vals_getElem_mod_eq_getD hidx h32])
       exact hk
 
+private theorem wp_load2_array64_u32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {valsPtr : BitVec 64} {vals : List (BitVec 64)} {F : Mem 64 → Prop} {mem : Mem 64}
+    (hm : (array (t := i64) valsPtr vals ⋆ F) mem)
+    {a b : Nat} (ha : a < vals.length) (hb : b < vals.length)
+    (ha32 : a < 2 ^ 32) (hb32 : b < 2 ^ 32)
+    {k : BitVec 64 → BitVec 64 → Expr Val Cont rs}
+    (hk : wp Γ Q X (k (vals.getD a 0#64) (vals.getD b 0#64)) mem) :
+    wp Γ Q X (.load i64
+      (.var (valsPtr + BitVec.setWidth 64 (BitVec.ofNat 32 a) * 8#64)) fun va =>
+      .let_ { sig := [i32], code := .zext 32 64, args := (.var (BitVec.ofNat 32 b), ()) } fun p =>
+        .let_ { sig := [i64, i64], code := .mul i64, args := (.var p.1, .imm 8, ()) } fun p =>
+          .let_ { sig := [i64, i64], code := .add i64,
+                  args := (.var valsPtr, .var p.1, ()) } fun p =>
+            .load i64 (.var p.1) (k va)) mem := by
+  have hbv : (BitVec.ofNat 32 b).toNat < vals.length := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb32]; exact hb
+  refine wp_load_array64_u32 hm ha ha32 ?_
+  sym =>
+    fsteps_nogrp
+    tactic =>
+      (first | rw [vals_getElem_bv32_eq_getD hb hb32] | rw [vals_getElem_mod_eq_getD hb hb32])
+      exact hk
+
+private structure Held (P : Prop) : Prop where
+  val : P
+
+private theorem wp_ev_rd32_at {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hint : InlineHint}
+    (hRd : Γ.Has "ev_rd32" evRd32Spec) {pArg idx : Arg Val i64} {off : Nat}
+    {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [i32] → Expr Val Cont rs}
+    (hm : (bytes pArg.val bs ⋆ R) m) (hoff : idx.val.toNat = off)
+    (hfit : 4 * off + 4 ≤ bs.length) (hlen : bs.length < 2 ^ 40)
+    (hk : wp Γ Q X (k (BitVec.ofNat 32 (u32At bs off), ())) m) :
+    wp Γ Q X (.call "ev_rd32" (as := [i64, i64]) (bs := [i32]) (hint := hint) (pArg, idx, ()) k)
+      m :=
+  wp_call_of_spec _ _
+    (hRd (pArg.val, idx.val, ()) m _ X
+      ⟨bs, R, hm, by rwa [hoff], Nat.lt_trans hlen (by decide), by rwa [hoff]⟩)
+
 public theorem ev_node_bv_wp (Γ : Env)
     (hRd : Γ.Has "ev_rd32" evRd32Spec) (hMask : Γ.Has "ev_mask64" evMask64Spec)
     (hBin : Γ.Has "ev_bv_bin" evBvBinSpec) (hUn : Γ.Has "ev_bv_un" evBvUnSpec)
@@ -1127,21 +1159,12 @@ public theorem ev_node_bv_wp (Γ : Env)
   obtain ⟨nd, hget, hdec, _, _⟩ := hp.nodes_step i.toNat hilt
   have ⟨hb0, hb1, hb2, hb3, _⟩ := nd_idx_base (i := i) hnd (by unfold nodesOff; omega)
   let F := array (t := i64) varValsPtr varVals ⋆ array (t := i64) valsPtr vals ⋆ R
-  have hmF : (bytes progPtr progBs ⋆ F) mem := by
-    dsimp only [F]; exact sep_cast hm (by ac_rfl)
-  c0_hstraight
-  refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
-    (by simp only [Arg.val]; rw [hb0]; unfold nodesOff; omega), by omega, ?_⟩)
-  simp only [Arg.val, hb0]; c0_hstraight
-  refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
-    (by simp only [Arg.val]; rw [hb1]; unfold nodesOff; omega), by omega, ?_⟩)
-  simp only [Arg.val, hb1]; c0_hstraight
-  refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
-    (by simp only [Arg.val]; rw [hb2]; unfold nodesOff; omega), by omega, ?_⟩)
-  simp only [Arg.val, hb2]; c0_hstraight
-  refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
-    (by simp only [Arg.val]; rw [hb3]; unfold nodesOff; omega), by omega, ?_⟩)
-  simp only [Arg.val, hb3]
+  have hM : Held ((bytes progPtr progBs ⋆ array (t := i64) varValsPtr varVals ⋆
+      array (t := i64) valsPtr vals ⋆ R) mem) := ⟨hm⟩
+  have hMF : Held ((bytes progPtr progBs ⋆ F) mem) := ⟨by dsimp only [F]; fperm hm⟩
+  have hMV : Held ((array (t := i64) valsPtr vals ⋆
+      (bytes progPtr progBs ⋆ array (t := i64) varValsPtr varVals ⋆ R)) mem) := ⟨by fperm hm⟩
+  clear hm
   let op := u32At progBs baseN; let w := u32At progBs (baseN + 1)
   let a := u32At progBs (baseN + 2); let b := u32At progBs (baseN + 3)
   have hw_lt32 : w < 2 ^ 32 := by simpa [u32Bound] using u32At_lt progBs (baseN + 1)
@@ -1150,366 +1173,327 @@ public theorem ev_node_bv_wp (Γ : Env)
   have hw_n := bv32_u32At_toNat progBs (baseN + 1)
   have ha_n := bv32_u32At_toNat progBs (baseN + 2)
   have hb_n := bv32_u32At_toNat progBs (baseN + 3)
-  c0_hstraight
-  refine wp_call_of_spec _ _ (hMask (BitVec.ofNat 32 w, ()) mem _ X ?_)
-  dsimp (config := { zeta := false }) only [evMask64Spec]; rw [hw_n]
-  clear hb0 hb1 hb2 hb3
-  c0_hstraight; refine wp_jnz_of (fun h0 => ?_) (fun hn0 => ?_)
-  · -- 0: BV_OP_VAR
-    have hop0 : op = 0 := bv_op_eq_of_beq h0
-    have ha_lt : a < nv := ((validNodeAt_children hvn).2.1 hop0).1
-    have hlt_v : a < varVals.length := by rw [hc0.1]; exact ha_lt
-    rw [show u32At progBs baseN = 0 from hop0] at hdec
-    obtain ⟨ve, hvg, hvw, rfl⟩ := decodeNode_inv_var hdec
-    have hveq := hp.vars_get a ha_lt; rw [hvg, Option.some.injEq] at hveq; subst hveq
-    c0_hstraight
-    refine wp_load_array64_u32 (F := bytes progPtr progBs ⋆ array (t := i64) valsPtr vals ⋆ R)
-      (sep_cast hm (by ac_rfl)) hlt_v ha_lt32 ?_
-    c0_hstraight; apply hQ; rw [hget]; dsimp only
-    exact bv_var_eval_eq hc0 ha_lt hw64 hvw
-  · c0_hstraight; refine wp_jnz_of (fun h1 => ?_) (fun hn1 => ?_)
-    · -- 1: BV_OP_CONST
-      have hop1 : op = 1 := bv_op_eq_of_beq h1
-      rw [show u32At progBs baseN = 1 from hop1] at hdec
-      obtain ⟨val, hread, rfl⟩ := decodeNode_inv_const hdec
-      have ha_bnd : (w + 31) / 32 > 0 → a + (w + 31) / 32 ≤ nc := fun h => by
-        have := (validNodeAt_children hvn).2.2.1 hop1 h
-        dsimp only [nv, nc, nw0, baseN, w, a] at this ⊢; omega
-      have hval_eq := readConstNatAux_val hp.cwords_get hw64 ha_bnd hread
-      c0_hstraight
-      refine wp_join_state (ts := [i64]) (fun v0 : BitVec 64 => (v0, ()))
-        (fun v0 m0 => mem = m0 ∧ v0 = if (w + 31) / 32 ≥ 1 then
-          (BitVec.ofNat 32 (u32At progBs (cwordsOff nv + a))).setWidth 64 else 0#64) ?_ ?_
-      · intro _J0 v0 m0 ⟨rfl, hv0⟩
-        refine wp_join_state (ts := [i64]) (fun v1 : BitVec 64 => (v1, ()))
-          (fun v1 m1 => mem = m1 ∧ v1 = if (w + 31) / 32 ≥ 2 then
-            v0 ||| ((BitVec.ofNat 32 (u32At progBs (cwordsOff nv + a + 1))).setWidth 64
-              <<< (32 : Nat)) else v0) ?_ ?_
-        · intro _J1 v1 m1 ⟨rfl, hv1⟩; clear hmF; sym => fsteps; tactic =>
-            (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]; rw [hv1, hv0]
-            exact hval_eq
-        · intro J1 hJ1; sym =>
+  sym =>
+    fsteps_nogrp; ftactic =>
+      refine wp_ev_rd32_at (off := baseN) hRd hMF.val (by simp only [Arg.val]; exact hb0)
+        (by unfold baseN nw0 nodesOff; omega) hpf ?_
+    fsteps_nogrp; ftactic =>
+      refine wp_ev_rd32_at (off := baseN + 1) hRd hMF.val (by simp only [Arg.val]; exact hb1)
+        (by unfold baseN nw0 nodesOff; omega) hpf ?_
+    fsteps_nogrp; ftactic =>
+      refine wp_ev_rd32_at (off := baseN + 2) hRd hMF.val (by simp only [Arg.val]; exact hb2)
+        (by unfold baseN nw0 nodesOff; omega) hpf ?_
+    fsteps_nogrp; ftactic =>
+      refine wp_ev_rd32_at (off := baseN + 3) hRd hMF.val (by simp only [Arg.val]; exact hb3)
+        (by unfold baseN nw0 nodesOff; omega) hpf ?_
+    fsteps_nogrp; ftactic =>
+      clear hb0 hb1 hb2 hb3
+      refine wp_call_of_spec _ _ (hMask (BitVec.ofNat 32 w, ()) mem _ X ?_)
+      dsimp (config := { zeta := false }) only [evMask64Spec]; rw [hw_n]
+    fsteps_nogrp
+    · ftactic => -- 0: BV_OP_VAR
+        have hop0 : op = 0 := bv_op_eq hc
+        have ha_lt : a < nv := ((validNodeAt_children hvn).2.1 hop0).1
+        have hlt_v : a < varVals.length := by rw [hc0.1]; exact ha_lt
+        rw [show u32At progBs baseN = 0 from hop0] at hdec
+        obtain ⟨ve, hvg, hvw, rfl⟩ := decodeNode_inv_var hdec
+        have hveq := hp.vars_get a ha_lt; rw [hvg, Option.some.injEq] at hveq; subst hveq
+        refine wp_load_array64_u32 (F := bytes progPtr progBs ⋆ array (t := i64) valsPtr vals ⋆ R)
+          (by fperm hM.val) hlt_v ha_lt32 ?_
+        sym => fsteps; tactic => (try apply hQ); rw [hget]; exact bv_var_eval_eq hc0 ha_lt hw64 hvw
+    · ftactic => -- 1: BV_OP_CONST
+        have hop1 : op = 1 := bv_op_eq hc
+        rw [show u32At progBs baseN = 1 from hop1] at hdec
+        obtain ⟨val, hread, rfl⟩ := decodeNode_inv_const hdec
+        have ha_bnd : (w + 31) / 32 > 0 → a + (w + 31) / 32 ≤ nc := fun h => by
+          have := (validNodeAt_children hvn).2.2.1 hop1 h
+          dsimp only [nv, nc, nw0, baseN, w, a] at this ⊢; omega
+        have hval_eq := readConstNatAux_val hp.cwords_get hw64 ha_bnd hread
+        refine wp_join_state (ts := [i64]) (fun v0 : BitVec 64 => (v0, ()))
+          (fun v0 m0 => mem = m0 ∧ v0 = if (w + 31) / 32 ≥ 1 then
+            (BitVec.ofNat 32 (u32At progBs (cwordsOff nv + a))).setWidth 64 else 0#64) ?_ ?_
+        · intro _J0 v0 m0 ⟨rfl, hv0⟩
+          refine wp_join_state (ts := [i64]) (fun v1 : BitVec 64 => (v1, ()))
+            (fun v1 m1 => mem = m1 ∧ v1 = if (w + 31) / 32 ≥ 2 then
+              v0 ||| ((BitVec.ofNat 32 (u32At progBs (cwordsOff nv + a + 1))).setWidth 64
+                <<< (32 : Nat)) else v0) ?_ ?_
+          · intro _J1 v1 m1 ⟨rfl, hv1⟩; sym => fsteps; tactic =>
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+              rw [hv1, hv0]; exact hval_eq
+          · intro J1 hJ1; sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hnw2 : 2 ≤ (w + 31) / 32 := bv_const_le_of_hc (c := 2) hw64 (by omega) hc
+                have ha1 : a + 1 < nc := by have := ha_bnd (by omega); omega
+                have hidx1 := bv_cw_idx1 hcw ha_lt32 (by unfold cwordsOff at *; omega)
+                refine wp_ev_rd32_at (off := cwordsOff nv + a + 1) hRd hMF.val
+                  (by simp only [Arg.val]; exact hidx1) (by unfold cwordsOff at *; omega) hpf ?_
+                sym => fsteps; tactic => simp only [hnw2, ↓reduceIte, true_and]
+            · ftactic =>
+                have hnw2 : ¬ (2 ≤ (w + 31) / 32) :=
+                  bv_const_nle_of_hc (c := 2) hw64 (by omega) hc
+                sym => fsteps; tactic => simp [hnw2]
+        · intro J0 hJ0; sym =>
           fsteps_nogrp
           · ftactic =>
-              have hnw2 : 2 ≤ (w + 31) / 32 := bv_const_le_of_hc (c := 2) hw64 (by omega) hc
-              have ha1 : a + 1 < nc := by have := ha_bnd (by omega); omega
-              have hidx1 := bv_cw_idx1 hcw ha_lt32 (by unfold cwordsOff at *; omega)
-              refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
-                (by simp only [Arg.val]; rw [hidx1]; unfold cwordsOff at *; omega), by omega, ?_⟩)
-              simp only [Arg.val]; sym => fsteps; tactic =>
-                simp only [hnw2, ↓reduceIte, true_and]; rw [hidx1]
+              have hnw1 : 1 ≤ (w + 31) / 32 := bv_const_le_of_hc (c := 1) hw64 (by omega) hc
+              have ha0 : a < nc := by have := ha_bnd (by omega); omega
+              have hidx0 := bv_cw_idx0 hcw ha_lt32 (by unfold cwordsOff at *; omega)
+              refine wp_ev_rd32_at (off := cwordsOff nv + a) hRd hMF.val
+                (by simp only [Arg.val]; exact hidx0) (by unfold cwordsOff at *; omega) hpf ?_
+              sym => fsteps; tactic => simp only [hnw1, ↓reduceIte, true_and]
           · ftactic =>
-              have hnw2 : ¬ (2 ≤ (w + 31) / 32) := bv_const_nle_of_hc (c := 2) hw64 (by omega) hc
-              sym => fsteps; tactic => simp [hnw2]
-      · intro J0 hJ0; sym =>
-        fsteps_nogrp
-        · ftactic =>
-            have hnw1 : 1 ≤ (w + 31) / 32 := bv_const_le_of_hc (c := 1) hw64 (by omega) hc
-            have ha0 : a < nc := by have := ha_bnd (by omega); omega
-            have hidx0 := bv_cw_idx0 hcw ha_lt32 (by unfold cwordsOff at *; omega)
-            refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
-              (by simp only [Arg.val]; rw [hidx0]; unfold cwordsOff at *; omega), by omega, ?_⟩)
-            simp only [Arg.val]; sym => fsteps; tactic =>
-              simp only [hnw1, ↓reduceIte, true_and]; rw [hidx0]
-        · ftactic =>
-            have hnw1 : ¬ (1 ≤ (w + 31) / 32) := bv_const_nle_of_hc (c := 1) hw64 (by omega) hc
-            sym => fsteps; tactic => simp [hnw1]
-    · c0_hstraight; refine wp_jnz_of (fun h2 => ?_) (fun hn2 => ?_)
-      · -- 2: BV_OP_EXTRACT
-        have hop2 : op = 2 := bv_op_eq_of_beq h2
+              have hnw1 : ¬ (1 ≤ (w + 31) / 32) := bv_const_nle_of_hc (c := 1) hw64 (by omega) hc
+              sym => fsteps; tactic => simp [hnw1]
+    · tactic => -- 2a: BV_OP_EXTRACT (a ≥ 64)
+        rename_i h2; have hop2 : op = 2 := bv_op_eq h2
+        rw [show u32At progBs baseN = 2 from hop2] at hdec
+        obtain ⟨bw, eb, hbg, rfl⟩ := decodeNode_inv_extract hdec
+        have hb_lt : b < i.toNat := (validNodeAt_children hvn).2.2.2.1 hop2
+        have ⟨hbw64, _⟩ := child_bv_width_le64 hv64 hp (by change b < u32At progBs 3; omega) hbg
+        have ha64 := bv_u32_mod_le 64 ha_lt32 (by omega) hc
+        (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+        simpa [ha64] using bv64_extract_eq (start := a) hbw64 hw64 (eb.eval env)
+    · ftactic => -- 2b: BV_OP_EXTRACT (a < 64)
+        rename_i h2; have hop2 : op = 2 := bv_op_eq h2
         rw [show u32At progBs baseN = 2 from hop2] at hdec
         obtain ⟨bw, eb, hbg, rfl⟩ := decodeNode_inv_extract hdec
         have hb_lt : b < i.toNat := (validNodeAt_children hvn).2.2.2.1 hop2
         have hb_len : b < vals.length := by omega
-        have hb_bv : (BitVec.ofNat 32 b).toNat < vals.length := by rwa [hb_n]
         have ⟨hbw64, _⟩ := child_bv_width_le64 hv64 hp (by change b < u32At progBs 3; omega) hbg
         have hvb := nodeValOk_bv (hpr b hb_lt) hbg
-        clear hmF; sym =>
+        have ha64 := bv_u32_mod_nle 64 ha_lt32 (by omega) hc
+        have ha_mod : (BitVec.setWidth 64 (BitVec.ofNat 32 a)).toNat % 64 = a := by
+          rw [BitVec.toNat_setWidth, ha_n, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+        refine wp_load_array64_u32 hMV.val hb_len hb_lt32 ?_
+        sym => fsteps; tactic =>
+          (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+          rw [hvb, ha_mod]; simpa [ha64] using bv64_extract_eq (start := a) hbw64 hw64 (eb.eval env)
+    · ftactic => -- 3..9: BV_OP_AND .. BV_OP_UMOD
+        rename_i hn0 hn1 hn2
+        have := bv_op_ne_of_ne hn0; have := bv_op_ne_of_ne hn1; have := bv_op_ne_of_ne hn2
+        have hop_lo : 3 ≤ op := by dsimp only [op, baseN, nw0, nv, nc] at *; omega
+        have hop_hi : op ≤ 9 := bv_op_le_of_mod hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat :=
+          (validNodeAt_children hvn).2.2.2.2.1 ⟨hop_lo, hop_hi⟩
+        refine wp_load2_array64_u32 hMV.val (by omega) (by omega) ha_lt32 hb_lt32 ?_
+        exact wp_call_of_spec _ _ (hBin (BitVec.ofNat 32 op, BitVec.ofNat 32 w, _, _, ())
+          mem _ X (ev_bv_bin_spec_of_ctx hvn hw64 hpr hget hdec hop_lo hop_hi rfl rfl hQ))
+    · ftactic => -- 10..16: BV_OP_NOT .. BV_OP_CPOP
+        rename_i hgt9; have := bv_op_gt_of_mod (k := 9) hgt9
+        have hop_lo : 10 ≤ op := by dsimp only [op, baseN, nw0, nv, nc] at *; omega
+        have hop_hi : op ≤ 16 := bv_op_le_of_mod hc
+        have ha_lt : a < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.1 ⟨hop_lo, hop_hi⟩
+        refine wp_load_array64_u32 hMV.val (by omega) ha_lt32 ?_
+        exact wp_call_of_spec _ _ (hUn (BitVec.ofNat 32 op, BitVec.ofNat 32 w, _,
+          BitVec.ofNat 32 b, ()) mem _ X
+          (ev_bv_un_spec_of_ctx hvn hw64 hpr hget hdec hop_lo hop_hi rfl hQ))
+    · ftactic => -- 17: BV_OP_APPEND
+        have hop17 : op = 17 := bv_op_eq hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.1 hop17
+        have ha_len : a < vals.length := (by omega); have hb_len : b < vals.length := by omega
+        have ha_bv : (BitVec.ofNat 32 a).toNat < vals.length := by rwa [ha_n]
+        have hb_bv : (BitVec.ofNat 32 b).toNat < vals.length := by rwa [hb_n]
+        rw [show u32At progBs baseN = 17 from hop17] at hdec
+        obtain ⟨lw, rw_, ea, eb, hweq, hag, hbg, rfl⟩ := decodeNode_inv_append hdec
+        have ⟨_, hrw_eq⟩ := child_bv_width_le64 hv64 hp (by change b < u32At progBs 3; omega) hbg
+        have hva := nodeValOk_bv (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
+        have hrb_idx := nd_idx_u32_add1 hnd (k := baseN + 3)
+          (by change nw0 + 5 * b + 1 < 2 ^ 40; unfold nw0 nodesOff; omega)
+        refine wp_ev_rd32_at (off := nw0 + 5 * b + 1) hRd hMF.val
+          (by simp only [Arg.val]; exact hrb_idx)
+          (by change 4 * (nw0 + 5 * b + 1) + 4 ≤ _; unfold nw0 nodesOff; omega) hpf ?_
+        rw [hrw_eq]
+        have hrw_lt32 : rw_ < 2 ^ 32 := by omega
+        have hrw_n : (BitVec.ofNat 32 rw_).toNat = rw_ := by
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hrw_lt32]
+        have hm := hM.val
+        sym =>
           fsteps
           · tactic =>
-              have ha64 := bv_u32_mod_le 64 ha_lt32 (by omega) hc
-              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]
-              simpa [ha64] using bv64_extract_eq (start := a) hbw64 hw64 (eb.eval env)
+              have hr64 := bv_u32_mod_le 64 hrw_lt32 (by omega) hc
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+              (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
+                     | rw [vals_getElem_mod_eq_getD hb_len hb_lt32])
+              rw [hvb]; simpa [hr64] using bv64_append_eq hweq hw64 (ea.eval env) (eb.eval env)
           · tactic =>
-              have ha64 := bv_u32_mod_nle 64 ha_lt32 (by omega) hc
-              have ha_mod : (BitVec.setWidth 64 (BitVec.ofNat 32 a)).toNat % 64 = a := by
-                rw [BitVec.toNat_setWidth, ha_n, Nat.mod_eq_of_lt (by omega),
+              have hr64 := bv_u32_mod_nle 64 hrw_lt32 (by omega) hc
+              have hr_mod : (BitVec.setWidth 64 (BitVec.ofNat 32 rw_)).toNat % 64 = rw_ := by
+                rw [BitVec.toNat_setWidth, hrw_n, Nat.mod_eq_of_lt (by omega),
                   Nat.mod_eq_of_lt (by omega)]
-              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]
-              (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32, hvb]
-                     | rw [vals_getElem_mod_eq_getD hb_len hb_lt32, hvb])
-              rw [ha_mod]; simpa [ha64] using bv64_extract_eq (start := a) hbw64 hw64 (eb.eval env)
-      · c0_hstraight; refine wp_jnz_of (fun hle9 => ?_) (fun hgt9 => ?_)
-        · -- 3..9: BV_OP_AND .. BV_OP_UMOD
-          have := bv_op_ne_of_beq hn0; have := bv_op_ne_of_beq hn1; have := bv_op_ne_of_beq hn2
-          have hop_lo : 3 ≤ op := by dsimp only [op, baseN, nw0, nv, nc] at *; omega
-          have hop_hi : op ≤ 9 := bv_op_le_of_ule hle9
-          have hab_lt : a < i.toNat ∧ b < i.toNat :=
-            (validNodeAt_children hvn).2.2.2.2.1 ⟨hop_lo, hop_hi⟩
-          have hmV : (array (t := i64) valsPtr vals ⋆
-              (bytes progPtr progBs ⋆ array (t := i64) varValsPtr varVals ⋆ R)) mem :=
-            sep_cast hm (by ac_rfl)
-          c0_hstraight
-          refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-          c0_hstraight
-          refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-          exact wp_call_of_spec _ _ (hBin (BitVec.ofNat 32 op, BitVec.ofNat 32 w, _, _, ())
-            mem _ X (ev_bv_bin_spec_of_ctx hvn hw64 hpr hget hdec hop_lo hop_hi rfl rfl hQ))
-        · c0_hstraight; refine wp_jnz_of (fun hle16 => ?_) (fun hgt16 => ?_)
-          · -- 10..16: BV_OP_NOT .. BV_OP_CPOP
-            have := bv_op_gt_of_ule (k := 9) hgt9
-            have hop_lo : 10 ≤ op := by dsimp only [op, baseN, nw0, nv, nc] at *; omega
-            have hop_hi : op ≤ 16 := bv_op_le_of_ule hle16
-            have ha_lt : a < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.1 ⟨hop_lo, hop_hi⟩
-            c0_hstraight
-            refine wp_load_array64_u32
-              (F := bytes progPtr progBs ⋆ array (t := i64) varValsPtr varVals ⋆ R)
-              (sep_cast hm (by ac_rfl)) (by omega) ha_lt32 ?_
-            exact wp_call_of_spec _ _ (hUn (BitVec.ofNat 32 op, BitVec.ofNat 32 w, _,
-              BitVec.ofNat 32 b, ()) mem _ X
-              (ev_bv_un_spec_of_ctx hvn hw64 hpr hget hdec hop_lo hop_hi rfl hQ))
-          · c0_hstraight; refine wp_jnz_of (fun h17 => ?_) (fun hn17 => ?_)
-            · -- 17: BV_OP_APPEND
-              have hop17 : op = 17 := bv_op_eq_of_beq h17
-              have hab_lt : a < i.toNat ∧ b < i.toNat :=
-                (validNodeAt_children hvn).2.2.2.2.2.2.1 hop17
-              have ha_len : a < vals.length := (by omega); have hb_len : b < vals.length := by omega
-              have ha_bv : (BitVec.ofNat 32 a).toNat < vals.length := by rwa [ha_n]
-              have hb_bv : (BitVec.ofNat 32 b).toNat < vals.length := by rwa [hb_n]
-              rw [show u32At progBs baseN = 17 from hop17] at hdec
-              obtain ⟨lw, rw_, ea, eb, hweq, hag, hbg, rfl⟩ := decodeNode_inv_append hdec
-              have ⟨_, hrw_eq⟩ := child_bv_width_le64 hv64 hp
-                (by change b < u32At progBs 3; omega) hbg
-              have hva := nodeValOk_bv (hpr a hab_lt.1) hag
-              have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
-              have hrb_idx := nd_idx_u32_add1 hnd (k := baseN + 3)
-                (by change nw0 + 5 * b + 1 < 2 ^ 40; unfold nw0 nodesOff; omega)
-              c0_hstraight
-              refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
-                (by simp only [Arg.val]; rw [hrb_idx]; change 4 * (nw0 + 5 * b + 1) + 4 ≤ _
-                    unfold nw0 nodesOff; omega), by omega, ?_⟩)
-              simp only [Arg.val]; rw [hrb_idx, hrw_eq]
-              have hrw_lt32 : rw_ < 2 ^ 32 := by omega
-              have hrw_n : (BitVec.ofNat 32 rw_).toNat = rw_ := by
-                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hrw_lt32]
-              clear hmF; sym =>
-                fsteps
-                · tactic =>
-                    have hr64 := bv_u32_mod_le 64 hrw_lt32 (by omega) hc
-                    (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]
-                    (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
-                           | rw [vals_getElem_mod_eq_getD hb_len hb_lt32])
-                    rw [hvb]
-                    simpa [hr64] using bv64_append_eq hweq hw64 (ea.eval env) (eb.eval env)
-                · tactic =>
-                    have hr64 := bv_u32_mod_nle 64 hrw_lt32 (by omega) hc
-                    have hr_mod : (BitVec.setWidth 64 (BitVec.ofNat 32 rw_)).toNat % 64 = rw_ := by
-                      rw [BitVec.toNat_setWidth, hrw_n, Nat.mod_eq_of_lt (by omega),
-                        Nat.mod_eq_of_lt (by omega)]
-                    (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]
-                    (first | rw [vals_getElem_bv32_eq_getD ha_len ha_lt32]
-                           | rw [vals_getElem_mod_eq_getD ha_len ha_lt32])
-                    (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
-                           | rw [vals_getElem_mod_eq_getD hb_len hb_lt32])
-                    rw [hva, hvb]; simp only [hr_mod]
-                    simpa [hr64] using bv64_append_eq hweq hw64 (ea.eval env) (eb.eval env)
-            · c0_hstraight; refine wp_jnz_of (fun h18 => ?_) (fun hn18 => ?_)
-              · -- 18: BV_OP_REPLICATE
-                have hop18 : op = 18 := bv_op_eq_of_beq h18
-                have ha_lt : a < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.2.1 hop18
-                have ha_len : a < vals.length := by omega
-                have ha_bv : (BitVec.ofNat 32 a).toNat < vals.length := by rwa [ha_n]
-                rw [show u32At progBs baseN = 18 from hop18] at hdec
-                obtain ⟨aw, ea, hweq, hag, rfl⟩ := decodeNode_inv_replicate hdec
-                have ⟨haw64, haw_eq⟩ := child_bv_width_le64 hv64 hp
-                  (by change a < u32At progBs 3; omega) hag
-                have hva := nodeValOk_bv (hpr a ha_lt) hag
-                have hra_idx := nd_idx_u32_add1 hnd (k := baseN + 2)
-                  (by change nw0 + 5 * a + 1 < 2 ^ 40; unfold nw0 nodesOff; omega)
-                c0_hstraight
-                refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
-                  (by simp only [Arg.val]; rw [hra_idx]; change 4 * (nw0 + 5 * a + 1) + 4 ≤ _
-                      unfold nw0 nodesOff; omega), by omega, ?_⟩)
-                clear hmF; simp only [Arg.val]; rw [hra_idx, haw_eq]
-                have haw_lt32 : aw < 2 ^ 32 := by omega
-                have haw_n : (BitVec.ofNat 32 aw).toNat = aw := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt haw_lt32]
-                c0_hstraight
-                refine wp_join_state (ts := [i64]) (fun acc : BitVec 64 => (acc, ()))
-                  (fun acc mJ => mem = mJ ∧ ∀ j < 64, acc.getLsbD j =
-                    if j < w then (ea.eval env).getLsbD (j % aw) else false) ?_ ?_
-                · intro _J acc mJ ⟨rfl, hacc⟩; sym => fsteps; tactic =>
-                    (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]
-                    exact bv64_replicate_done hw64 hweq (ea.eval env) acc hacc
-                · intro Jacc hJacc; sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have haw_pos := bv_u32_mod_gt0 haw_lt32 hc
-                      refine wp_call_of_spec _ _ (hMask (BitVec.ofNat 32 aw, ()) mem _ X ?_)
-                      dsimp only [evMask64Spec]; rw [haw_n]
-                      sym => fsteps_nogrp; ftactic =>
-                        refine wp_loop_inv (ts := [i64, i32])
-                          (fun (acc, k, ()) ml => mem = ml ∧ k.toNat ≤ b ∧
-                            ∀ j < 64, acc.getLsbD j =
-                              if j < k.toNat * aw then (ea.eval env).getLsbD (j % aw) else false)
-                          (fun (_, k, ()) _ => b - k.toNat)
-                          (fun Jk hJk => ?_) (fun Jk (acc, k, ()) ml hik ihk => ?_)
-                        · sym => fsteps; tactic => exact ⟨rfl, Nat.zero_le _, fun _ _ => by simp⟩
-                        · rcases hik with ⟨rfl, hkle, hacc⟩; sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hklt : k.toNat < b := by
-                                rw [Nat.mod_eq_of_lt hb_lt32] at hc; omega
-                              have hka_lt : k.toNat * aw < w := by
-                                change k.toNat * aw < u32At progBs (baseN + 1)
-                                rw [hweq, Nat.mul_comm]
-                                exact Nat.mul_lt_mul_of_pos_left hklt haw_pos
-                              have ⟨_, hsh_mod⟩ := bv_rep_sh_eq hw64 haw64 hka_lt
-                              have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
-                              refine wp_join_state (ts := [i64])
-                                (fun acc' : BitVec 64 => (acc', ()))
-                                (fun acc' mJ => mem = mJ ∧ ∀ j < 64, acc'.getLsbD j =
-                                  if j < (k.toNat + 1) * aw then
-                                    (ea.eval env).getLsbD (j % aw) else false) ?_ ?_
-                              · intro _J acc' mJ ⟨rfl, hacc'⟩; sym =>
-                                fsteps
-                                · tactic => rw [hk1]; omega
-                                · tactic =>
-                                    refine ⟨rfl, by rw [hk1]; omega, ?_⟩; rw [hk1]; exact hacc'
-                              · intro Jstep hJstep; sym =>
-                                fsteps
-                                · tactic =>
-                                    refine ⟨rfl, ?_⟩
-                                    (first | rw [vals_getElem_bv32_eq_getD ha_len ha_lt32]
-                                           | rw [vals_getElem_mod_eq_getD ha_len ha_lt32])
-                                    rw [hva, ofNat64_and_mask64 haw64, hsh_mod]
-                                    exact replicate_loop_getLsbD hw64 hweq haw_pos
-                                      (ea.eval env) k.toNat acc hkle hacc hklt
-                                · tactic => exact (bv_rep_sh_contra hw64 haw64 hka_lt hc).elim
-                          · ftactic =>
-                              have hkeq : k.toNat = b := by
-                                rw [Nat.mod_eq_of_lt hb_lt32] at hc; omega
-                              sym => fsteps; tactic =>
-                                refine ⟨rfl, fun j hj64 => ?_⟩
-                                have := hacc j hj64; rw [hkeq, Nat.mul_comm, ← hweq] at this
-                                exact this
-                  · ftactic =>
-                      have haw0 := bv_u32_mod_eq0 haw_lt32 hc
-                      have hw0 : w = 0 := by
-                        change u32At progBs (baseN + 1) = 0; rw [hweq, haw0, Nat.zero_mul]
-                      sym => fsteps; tactic => exact ⟨rfl, fun _ _ => by simp [hw0]⟩
-              · clear hmF; c0_hstraight; refine wp_jnz_of (fun h19 => ?_) (fun hn19 => ?_)
-                · -- 19: BV_OP_SHL
-                  have hop19 : op = 19 := bv_op_eq_of_beq h19
-                  have hab_lt : a < i.toNat ∧ b < i.toNat :=
-                    (validNodeAt_children hvn).2.2.2.2.2.2.2.2.1
-                      ⟨by change 19 ≤ op; omega, by change op ≤ 21; omega⟩
-                  have ha_len : a < vals.length := by omega
-                  have hb_len : b < vals.length := by omega
-                  have ha_bv : (BitVec.ofNat 32 a).toNat < vals.length := by rwa [ha_n]
-                  have hb_bv : (BitVec.ofNat 32 b).toNat < vals.length := by rwa [hb_n]
-                  rw [show u32At progBs baseN = 19 from hop19] at hdec
-                  obtain ⟨nw, ea, eb, hag, hbg, h19', _, _⟩ :=
-                    decodeNode_inv_shift hdec (Or.inl rfl)
-                  have hnd_eq := h19' rfl; subst hnd_eq
-                  have ⟨hnw64, _⟩ := child_bv_width_le64 hv64 hp
-                    (by change b < u32At progBs 3; omega) hbg
-                  have hva := nodeValOk_bv (hpr a hab_lt.1) hag
-                  have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
-                  sym =>
-                    fsteps
-                    · tactic =>
-                        (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]
-                        (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
-                               | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
-                        rw [hvb] at hc
-                        exact bv64_shl_hi_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
-                    · tactic =>
-                        (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]
-                        (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
-                               | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
-                        rw [hvb] at hc
-                        (first | rw [vals_getElem_bv32_eq_getD ha_len ha_lt32]
-                               | rw [vals_getElem_mod_eq_getD ha_len ha_lt32])
-                        (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
-                               | rw [vals_getElem_mod_eq_getD hb_len hb_lt32])
-                        rw [hva, hvb]
-                        exact bv64_shl_lo_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
-                · c0_hstraight; refine wp_jnz_of (fun h20 => ?_) (fun hn20 => ?_)
-                  · -- 20: BV_OP_USHR
-                    have hop20 : op = 20 := bv_op_eq_of_beq h20
-                    have hab_lt : a < i.toNat ∧ b < i.toNat :=
-                      (validNodeAt_children hvn).2.2.2.2.2.2.2.2.1
-                        ⟨by change 19 ≤ op; omega, by change op ≤ 21; omega⟩
-                    have ha_len : a < vals.length := by omega
-                    have hb_len : b < vals.length := by omega
-                    have ha_bv : (BitVec.ofNat 32 a).toNat < vals.length := by rwa [ha_n]
-                    have hb_bv : (BitVec.ofNat 32 b).toNat < vals.length := by rwa [hb_n]
-                    rw [show u32At progBs baseN = 20 from hop20] at hdec
-                    obtain ⟨nw, ea, eb, hag, hbg, _, h20', _⟩ :=
-                      decodeNode_inv_shift hdec (Or.inr (Or.inl rfl))
-                    have hnd_eq := h20' rfl; subst hnd_eq
-                    have ⟨hnw64, _⟩ := child_bv_width_le64 hv64 hp
-                      (by change b < u32At progBs 3; omega) hbg
-                    have hva := nodeValOk_bv (hpr a hab_lt.1) hag
-                    have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
-                    sym =>
-                      fsteps
-                      · tactic =>
-                          (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]
-                          (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
-                                 | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
-                          rw [hvb] at hc
-                          exact bv64_ushr_hi_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
-                      · tactic =>
-                          (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]
-                          (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
-                                 | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
-                          rw [hvb] at hc
-                          (first | rw [vals_getElem_bv32_eq_getD ha_len ha_lt32]
-                                 | rw [vals_getElem_mod_eq_getD ha_len ha_lt32])
-                          (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
-                                 | rw [vals_getElem_mod_eq_getD hb_len hb_lt32])
-                          rw [hva, hvb]
-                          exact bv64_ushr_lo_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
-                  · -- 21: BV_OP_ASHR
-                    have := bv_op_gt_of_ule (k := 16) hgt16; have := bv_op_ne_of_beq hn17
-                    have := bv_op_ne_of_beq hn18; have := bv_op_ne_of_beq hn19
-                    have := bv_op_ne_of_beq hn20; have hop_lt22 : op < 22 := hltEq
-                    have hop21 : op = 21 := by dsimp only [op, baseN, nw0, nv, nc] at *; omega
-                    have hab_lt : a < i.toNat ∧ b < i.toNat :=
-                      (validNodeAt_children hvn).2.2.2.2.2.2.2.2.1
-                        ⟨by change 19 ≤ op; omega, by change op ≤ 21; omega⟩
-                    rw [show u32At progBs baseN = 21 from hop21] at hdec
-                    obtain ⟨nw, ea, eb, hag, hbg, _, _, h21'⟩ :=
-                      decodeNode_inv_shift hdec (Or.inr (Or.inr rfl))
-                    have hnd_eq := h21' rfl; subst hnd_eq
-                    have ⟨hnw64, _⟩ := child_bv_width_le64 hv64 hp
-                      (by change b < u32At progBs 3; omega) hbg
-                    have hva := nodeValOk_bv (hpr a hab_lt.1) hag
-                    have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
-                    have hmV : (array (t := i64) valsPtr vals ⋆
-                        (bytes progPtr progBs ⋆ array (t := i64) varValsPtr varVals ⋆ R)) mem :=
-                      sep_cast hm (by ac_rfl)
-                    c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-                    c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-                    refine wp_call_of_spec _ _ (hAshr (_, BitVec.ofNat 32 w, _, ()) mem _ X
-                      ⟨by rwa [hw_n], ?_⟩)
-                    apply hQ; rw [hget]; dsimp (config := { zeta := false }) only
-                        [BVExpr.eval]; simp only [Arg.val]
-                    rw [hw_n, hva, hvb, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt (bv_toNat_lt_64 hnw64 (eb.eval env))]
-                    exact evAshr64_eq hw64 (ea.eval env) (eb.eval env).toNat
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+              (first | rw [vals_getElem_bv32_eq_getD ha_len ha_lt32]
+                     | rw [vals_getElem_mod_eq_getD ha_len ha_lt32])
+              (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
+                     | rw [vals_getElem_mod_eq_getD hb_len hb_lt32])
+              rw [hva, hvb]; simp only [hr_mod]
+              simpa [hr64] using bv64_append_eq hweq hw64 (ea.eval env) (eb.eval env)
+    · ftactic => -- 18: BV_OP_REPLICATE
+        have hop18 : op = 18 := bv_op_eq hc
+        have ha_lt : a < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.2.1 hop18
+        have ha_len : a < vals.length := by omega
+        have ha_bv : (BitVec.ofNat 32 a).toNat < vals.length := by rwa [ha_n]
+        rw [show u32At progBs baseN = 18 from hop18] at hdec
+        obtain ⟨aw, ea, hweq, hag, rfl⟩ := decodeNode_inv_replicate hdec
+        have ⟨haw64, haw_eq⟩ := child_bv_width_le64 hv64 hp
+          (by change a < u32At progBs 3; omega) hag
+        have hva := nodeValOk_bv (hpr a ha_lt) hag
+        have hra_idx := nd_idx_u32_add1 hnd (k := baseN + 2)
+          (by change nw0 + 5 * a + 1 < 2 ^ 40; unfold nw0 nodesOff; omega)
+        refine wp_ev_rd32_at (off := nw0 + 5 * a + 1) hRd hMF.val
+          (by simp only [Arg.val]; exact hra_idx)
+          (by change 4 * (nw0 + 5 * a + 1) + 4 ≤ _; unfold nw0 nodesOff; omega) hpf ?_
+        rw [haw_eq]
+        have haw_lt32 : aw < 2 ^ 32 := by omega
+        have haw_n : (BitVec.ofNat 32 aw).toNat = aw := by
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt haw_lt32]
+        have hm := hM.val
+        sym => fsteps_nogrp; ftactic =>
+          refine wp_join_state (ts := [i64]) (fun acc : BitVec 64 => (acc, ()))
+            (fun acc mJ => mem = mJ ∧ ∀ j < 64, acc.getLsbD j =
+              if j < w then (ea.eval env).getLsbD (j % aw) else false) ?_ ?_
+          · intro _J acc mJ ⟨rfl, hacc⟩; sym => fsteps; tactic =>
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+              exact bv64_replicate_done hw64 hweq (ea.eval env) acc hacc
+          · intro Jacc hJacc; sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have haw_pos := bv_u32_mod_gt0 haw_lt32 hc
+                refine wp_call_of_spec _ _ (hMask (BitVec.ofNat 32 aw, ()) mem _ X ?_)
+                dsimp only [evMask64Spec]; rw [haw_n]
+                sym => fsteps_nogrp; ftactic =>
+                  refine wp_loop_inv (ts := [i64, i32])
+                    (fun (acc, k, ()) ml => mem = ml ∧ k.toNat ≤ b ∧
+                      ∀ j < 64, acc.getLsbD j =
+                        if j < k.toNat * aw then (ea.eval env).getLsbD (j % aw) else false)
+                    (fun (_, k, ()) _ => b - k.toNat)
+                    (fun Jk hJk => ?_) (fun Jk (acc, k, ()) ml hik ihk => ?_)
+                  · sym => fsteps; tactic => exact ⟨rfl, Nat.zero_le _, fun _ _ => by simp⟩
+                  · rcases hik with ⟨rfl, hkle, hacc⟩; sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have hklt : k.toNat < b := by rw [Nat.mod_eq_of_lt hb_lt32] at hc; omega
+                        have hka_lt : k.toNat * aw < w := by
+                          change k.toNat * aw < u32At progBs (baseN + 1)
+                          rw [hweq, Nat.mul_comm]
+                          exact Nat.mul_lt_mul_of_pos_left hklt haw_pos
+                        have ⟨_, hsh_mod⟩ := bv_rep_sh_eq hw64 haw64 hka_lt
+                        have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+                        refine wp_join_state (ts := [i64]) (fun acc' : BitVec 64 => (acc', ()))
+                          (fun acc' mJ => mem = mJ ∧ ∀ j < 64, acc'.getLsbD j =
+                            if j < (k.toNat + 1) * aw then
+                              (ea.eval env).getLsbD (j % aw) else false) ?_ ?_
+                        · intro _J acc' mJ ⟨rfl, hacc'⟩; sym =>
+                          fsteps
+                          · tactic => rw [hk1]; omega
+                          · tactic => refine ⟨rfl, by rw [hk1]; omega, ?_⟩; rw [hk1]; exact hacc'
+                        · intro Jstep hJstep; sym => fsteps; tactic =>
+                            refine ⟨rfl, ?_⟩
+                            (first | rw [vals_getElem_bv32_eq_getD ha_len ha_lt32]
+                                   | rw [vals_getElem_mod_eq_getD ha_len ha_lt32])
+                            rw [hva, ofNat64_and_mask64 haw64, hsh_mod]
+                            exact replicate_loop_getLsbD hw64 hweq haw_pos
+                              (ea.eval env) k.toNat acc hkle hacc hklt
+                    · ftactic =>
+                        have hkeq : k.toNat = b := by rw [Nat.mod_eq_of_lt hb_lt32] at hc; omega
+                        sym => fsteps; tactic =>
+                          refine ⟨rfl, fun j hj64 => ?_⟩
+                          have := hacc j hj64; rw [hkeq, Nat.mul_comm, ← hweq] at this; exact this
+            · ftactic =>
+                have haw0 := bv_u32_mod_eq0 haw_lt32 hc
+                have hw0 : w = 0 := by
+                  change u32At progBs (baseN + 1) = 0; rw [hweq, haw0, Nat.zero_mul]
+                sym => fsteps; tactic => exact ⟨rfl, fun _ _ => by simp [hw0]⟩
+    · ftactic => -- 19: BV_OP_SHL
+        have hop19 : op = 19 := bv_op_eq hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat :=
+          (validNodeAt_children hvn).2.2.2.2.2.2.2.2.1
+            ⟨by change 19 ≤ op; omega, by change op ≤ 21; omega⟩
+        have ha_len : a < vals.length := (by omega); have hb_len : b < vals.length := by omega
+        have ha_bv : (BitVec.ofNat 32 a).toNat < vals.length := by rwa [ha_n]
+        have hb_bv : (BitVec.ofNat 32 b).toNat < vals.length := by rwa [hb_n]
+        rw [show u32At progBs baseN = 19 from hop19] at hdec
+        obtain ⟨nw, ea, eb, hag, hbg, h19', _, _⟩ := decodeNode_inv_shift hdec (Or.inl rfl)
+        have hnd_eq := h19' rfl; subst hnd_eq
+        have ⟨hnw64, _⟩ := child_bv_width_le64 hv64 hp (by change b < u32At progBs 3; omega) hbg
+        have hva := nodeValOk_bv (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
+        have hm := hM.val
+        sym =>
+          fsteps
+          · tactic =>
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+              (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
+                     | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
+              rw [hvb] at hc; exact bv64_shl_hi_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
+          · tactic =>
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+              (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
+                     | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
+              rw [hvb] at hc
+              (first | rw [vals_getElem_bv32_eq_getD ha_len ha_lt32]
+                     | rw [vals_getElem_mod_eq_getD ha_len ha_lt32])
+              (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
+                     | rw [vals_getElem_mod_eq_getD hb_len hb_lt32])
+              rw [hva, hvb]; exact bv64_shl_lo_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
+    · ftactic => -- 20: BV_OP_USHR
+        have hop20 : op = 20 := bv_op_eq hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat :=
+          (validNodeAt_children hvn).2.2.2.2.2.2.2.2.1
+            ⟨by change 19 ≤ op; omega, by change op ≤ 21; omega⟩
+        have ha_len : a < vals.length := (by omega); have hb_len : b < vals.length := by omega
+        have ha_bv : (BitVec.ofNat 32 a).toNat < vals.length := by rwa [ha_n]
+        have hb_bv : (BitVec.ofNat 32 b).toNat < vals.length := by rwa [hb_n]
+        rw [show u32At progBs baseN = 20 from hop20] at hdec
+        obtain ⟨nw, ea, eb, hag, hbg, _, h20', _⟩ :=
+          decodeNode_inv_shift hdec (Or.inr (Or.inl rfl))
+        have hnd_eq := h20' rfl; subst hnd_eq
+        have ⟨hnw64, _⟩ := child_bv_width_le64 hv64 hp (by change b < u32At progBs 3; omega) hbg
+        have hva := nodeValOk_bv (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
+        have hm := hM.val
+        sym =>
+          fsteps
+          · tactic =>
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+              (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
+                     | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
+              rw [hvb] at hc
+              exact bv64_ushr_hi_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
+          · tactic =>
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+              (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
+                     | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
+              rw [hvb] at hc
+              (first | rw [vals_getElem_bv32_eq_getD ha_len ha_lt32]
+                     | rw [vals_getElem_mod_eq_getD ha_len ha_lt32])
+              (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
+                     | rw [vals_getElem_mod_eq_getD hb_len hb_lt32])
+              rw [hva, hvb]; exact bv64_ushr_lo_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
+    · ftactic => -- 21: BV_OP_ASHR
+        rename_i hgt16 hn17 hn18 hn19
+        have := bv_op_gt_of_mod (k := 16) hgt16; have := bv_op_ne_of_ne hn17
+        have := bv_op_ne_of_ne hn18; have := bv_op_ne_of_ne hn19
+        have := bv_op_ne_of_ne hc; have hop_lt22 : op < 22 := hltEq
+        have hop21 : op = 21 := by dsimp only [op, baseN, nw0, nv, nc] at *; omega
+        have hab_lt : a < i.toNat ∧ b < i.toNat :=
+          (validNodeAt_children hvn).2.2.2.2.2.2.2.2.1
+            ⟨by change 19 ≤ op; omega, by change op ≤ 21; omega⟩
+        rw [show u32At progBs baseN = 21 from hop21] at hdec
+        obtain ⟨nw, ea, eb, hag, hbg, _, _, h21'⟩ :=
+          decodeNode_inv_shift hdec (Or.inr (Or.inr rfl))
+        have hnd_eq := h21' rfl; subst hnd_eq
+        have ⟨hnw64, _⟩ := child_bv_width_le64 hv64 hp (by change b < u32At progBs 3; omega) hbg
+        have hva := nodeValOk_bv (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
+        refine wp_load2_array64_u32 hMV.val (by omega) (by omega) ha_lt32 hb_lt32 ?_
+        refine wp_call_of_spec _ _ (hAshr (_, BitVec.ofNat 32 w, _, ()) mem _ X ⟨by rwa [hw_n], ?_⟩)
+        apply hQ; rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval]
+        simp only [Arg.val]
+        rw [hw_n, hva, hvb, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (bv_toNat_lt_64 hnw64 (eb.eval env))]
+        exact evAshr64_eq hw64 (ea.eval env) (eb.eval env).toNat
 
 private theorem bv64_eq_branch_true {w : Nat} (hw : w ≤ 64) (x y : BitVec w)
     (h : BitVec.ofNat 64 x.toNat = BitVec.ofNat 64 y.toNat) :
@@ -1602,25 +1586,12 @@ public theorem ev_node_bool_wp (Γ : Env)
   have htot := hv64.valid.total_len; have hvn := hv64.valid.nodes_ok i.toNat hilt
   obtain ⟨nd, hget, hdec, _, _⟩ := hp.nodes_step i.toNat hilt
   have ⟨hb0, _, hb2, hb3, hb4⟩ := nd_idx_base (i := i) hnd (by unfold nodesOff; omega)
-  have hmF : (bytes progPtr progBs ⋆ (array (t := i64) valsPtr vals ⋆ R)) mem :=
-    sep_cast hm (by ac_rfl)
-  c0_hstraight
-  refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs,
-    array (t := i64) valsPtr vals ⋆ R, hmF,
-    (by simp only [Arg.val]; rw [hb0]; unfold nodesOff; omega), by omega, ?_⟩)
-  simp only [Arg.val, hb0]; c0_hstraight
-  refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs,
-    array (t := i64) valsPtr vals ⋆ R, hmF,
-    (by simp only [Arg.val]; rw [hb2]; unfold nodesOff; omega), by omega, ?_⟩)
-  simp only [Arg.val, hb2]; c0_hstraight
-  refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs,
-    array (t := i64) valsPtr vals ⋆ R, hmF,
-    (by simp only [Arg.val]; rw [hb3]; unfold nodesOff; omega), by omega, ?_⟩)
-  simp only [Arg.val, hb3]; c0_hstraight
-  refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs,
-    array (t := i64) valsPtr vals ⋆ R, hmF,
-    (by simp only [Arg.val]; rw [hb4]; unfold nodesOff; omega), by omega, ?_⟩)
-  simp only [Arg.val, hb4]
+  have hM : Held ((bytes progPtr progBs ⋆ array (t := i64) valsPtr vals ⋆ R) mem) := ⟨hm⟩
+  have hMF : Held ((bytes progPtr progBs ⋆ (array (t := i64) valsPtr vals ⋆ R)) mem) :=
+    ⟨by fperm hm⟩
+  have hMV : Held ((array (t := i64) valsPtr vals ⋆ (bytes progPtr progBs ⋆ R)) mem) :=
+    ⟨by fperm hm⟩
+  clear hm
   let op := u32At progBs baseN; let a := u32At progBs (baseN + 2)
   let b := u32At progBs (baseN + 3); let c := u32At progBs (baseN + 4)
   have ha_lt32 : a < 2 ^ 32 := by simpa [u32Bound] using u32At_lt progBs (baseN + 2)
@@ -1629,58 +1600,70 @@ public theorem ev_node_bool_wp (Γ : Env)
   have ha_n := bv32_u32At_toNat progBs (baseN + 2)
   have hb_n := bv32_u32At_toNat progBs (baseN + 3)
   have hc_n := bv32_u32At_toNat progBs (baseN + 4)
-  clear hmF hb0 hb2 hb3 hb4
-  have hmV : (array (t := i64) valsPtr vals ⋆ (bytes progPtr progBs ⋆ R)) mem :=
-    sep_cast hm (by ac_rfl)
-  c0_hstraight; refine wp_jnz_of (fun h22 => ?_) (fun hn22 => ?_)
-  · -- 22: BV_OP_EQ
-    have hop22 : op = 22 := bv_op_eq_of_beq h22
-    have hab_lt : a < i.toNat ∧ b < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.1
-      ⟨by change opEq ≤ op; unfold opEq; omega, by change op ≤ opUlt; unfold opUlt; omega⟩
-    rw [show u32At progBs baseN = 22 from hop22] at hdec
-    obtain ⟨ew, ea, eb, hag, hbg, rfl⟩ := decodeNode_inv_eq hdec
-    have ⟨hew64, _⟩ := child_bv_width_le64 hv64 hp (by change a < u32At progBs 3; omega) hag
-    have hva := nodeValOk_bv (hpr a hab_lt.1) hag
-    have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
-    c0_hstep_nobound; c0_hstraight
-    refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-    c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-    c0_hstraight; refine wp_jnz_of (fun hc => ?_) (fun hc => ?_)
-    · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-      dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
-      rw [hva, hvb] at hc
-      exact bv64_eq_branch_true hew64 (ea.eval env) (eb.eval env) (beq_iff_eq.mp hc)
-    · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-      dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
-      rw [hva, hvb] at hc
-      exact bv64_eq_branch_false hew64 (ea.eval env) (eb.eval env) (beq_eq_false_iff_ne.mp hc)
-  · c0_hstraight; refine wp_jnz_of (fun h23 => ?_) (fun hn23 => ?_)
-    · -- 23: BV_OP_ULT
-      have hop23 : op = 23 := bv_op_eq_of_beq h23
-      have hab_lt : a < i.toNat ∧ b < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.1
-        ⟨by change opEq ≤ op; unfold opEq; omega, by change op ≤ opUlt; unfold opUlt; omega⟩
-      rw [show u32At progBs baseN = 23 from hop23] at hdec
-      obtain ⟨ew, ea, eb, hag, hbg, rfl⟩ := decodeNode_inv_ult hdec
-      have ⟨hew64, _⟩ := child_bv_width_le64 hv64 hp (by change a < u32At progBs 3; omega) hag
-      have hva := nodeValOk_bv (hpr a hab_lt.1) hag
-      have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
-      c0_hstep_nobound; c0_hstraight
-      refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-      c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-      c0_hstraight; refine wp_jnz_of (fun hc => ?_) (fun hc => ?_)
-      · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-        dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
-        rw [hva, hvb] at hc
-        exact bv64_ult_branch_true hew64 (ea.eval env) (eb.eval env)
-          (by rw [BitVec.ult_eq_decide_lt] at hc; exact decide_eq_true_eq.mp hc)
-      · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-        dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
-        rw [hva, hvb] at hc
-        exact bv64_ult_branch_false hew64 (ea.eval env) (eb.eval env)
-          (by rw [BitVec.ult_eq_decide_lt] at hc; exact decide_eq_false_iff_not.mp hc)
-    · c0_hstraight; refine wp_jnz_of (fun h24 => ?_) (fun hn24 => ?_)
-      · -- 24: BV_OP_GETLSBD
-        have hop24 : op = 24 := bv_op_eq_of_beq h24
+  sym =>
+    fsteps_nogrp; ftactic =>
+      refine wp_ev_rd32_at (off := baseN) hRd hMF.val (by simp only [Arg.val]; exact hb0)
+        (by unfold baseN nw0 nodesOff; omega) hpf ?_
+    fsteps_nogrp; ftactic =>
+      refine wp_ev_rd32_at (off := baseN + 2) hRd hMF.val (by simp only [Arg.val]; exact hb2)
+        (by unfold baseN nw0 nodesOff; omega) hpf ?_
+    fsteps_nogrp; ftactic =>
+      refine wp_ev_rd32_at (off := baseN + 3) hRd hMF.val (by simp only [Arg.val]; exact hb3)
+        (by unfold baseN nw0 nodesOff; omega) hpf ?_
+    fsteps_nogrp; ftactic =>
+      refine wp_ev_rd32_at (off := baseN + 4) hRd hMF.val (by simp only [Arg.val]; exact hb4)
+        (by unfold baseN nw0 nodesOff; omega) hpf ?_
+      clear hb0 hb2 hb3 hb4
+    fsteps_nogrp
+    · ftactic => -- 22: BV_OP_EQ
+        have hop22 : op = 22 := bv_op_eq hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.1
+          ⟨by change opEq ≤ op; unfold opEq; omega, by change op ≤ opUlt; unfold opUlt; omega⟩
+        rw [show u32At progBs baseN = 22 from hop22] at hdec
+        obtain ⟨ew, ea, eb, hag, hbg, rfl⟩ := decodeNode_inv_eq hdec
+        have ⟨hew64, _⟩ := child_bv_width_le64 hv64 hp (by change a < u32At progBs 3; omega) hag
+        have hva := nodeValOk_bv (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
+        sym => fsteps; ftactic =>
+          refine wp_load2_array64_u32 hMV.val (by omega) (by omega) ha_lt32 hb_lt32 ?_
+          sym =>
+            fsteps
+            · tactic =>
+                (try apply hQ); rw [hget]
+                dsimp (config := { zeta := false }) only
+                  [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
+                rw [hva, hvb] at hc; exact bv64_eq_branch_true hew64 (ea.eval env) (eb.eval env) hc
+            · tactic =>
+                (try apply hQ); rw [hget]
+                dsimp (config := { zeta := false }) only
+                  [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
+                rw [hva, hvb] at hc; exact bv64_eq_branch_false hew64 (ea.eval env) (eb.eval env) hc
+    · ftactic => -- 23: BV_OP_ULT
+        have hop23 : op = 23 := bv_op_eq hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.1
+          ⟨by change opEq ≤ op; unfold opEq; omega, by change op ≤ opUlt; unfold opUlt; omega⟩
+        rw [show u32At progBs baseN = 23 from hop23] at hdec
+        obtain ⟨ew, ea, eb, hag, hbg, rfl⟩ := decodeNode_inv_ult hdec
+        have ⟨hew64, _⟩ := child_bv_width_le64 hv64 hp (by change a < u32At progBs 3; omega) hag
+        have hva := nodeValOk_bv (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
+        sym => fsteps; ftactic =>
+          refine wp_load2_array64_u32 hMV.val (by omega) (by omega) ha_lt32 hb_lt32 ?_
+          sym =>
+            fsteps
+            · tactic =>
+                (try apply hQ); rw [hget]
+                dsimp (config := { zeta := false }) only
+                  [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
+                rw [hva, hvb] at hc; exact bv64_ult_branch_true hew64 (ea.eval env) (eb.eval env) hc
+            · tactic =>
+                (try apply hQ); rw [hget]
+                dsimp (config := { zeta := false }) only
+                  [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
+                rw [hva, hvb] at hc
+                exact bv64_ult_branch_false hew64 (ea.eval env) (eb.eval env) hc
+    · ftactic => -- 24: BV_OP_GETLSBD
+        have hop24 : op = 24 := bv_op_eq hc
         have ha_lt : a < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.1 hop24
         have ha_len : a < vals.length := by omega
         have ha_bv : (BitVec.ofNat 32 a).toNat < vals.length := by rwa [ha_n]
@@ -1691,13 +1674,12 @@ public theorem ev_node_bool_wp (Γ : Env)
         have hva := nodeValOk_bv (hpr a ha_lt) hag
         have hra_idx := nd_idx_u32_add1 hnd (k := baseN + 2)
           (by change nw0 + 5 * a + 1 < 2 ^ 40; unfold nw0 nodesOff; omega)
-        clear hmV; c0_hstraight
-        refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs,
-          array (t := i64) valsPtr vals ⋆ R, sep_cast hm (by ac_rfl),
-          (by simp only [Arg.val]; rw [hra_idx]; change 4 * (nw0 + 5 * a + 1) + 4 ≤ _
-              unfold nw0 nodesOff; omega), by omega, ?_⟩)
-        simp only [Arg.val]; rw [hra_idx, haw_eq]
+        refine wp_ev_rd32_at (off := nw0 + 5 * a + 1) hRd hMF.val
+          (by simp only [Arg.val]; exact hra_idx)
+          (by change 4 * (nw0 + 5 * a + 1) + 4 ≤ _; unfold nw0 nodesOff; omega) hpf ?_
+        rw [haw_eq]
         have haw_lt32 : aw < 2 ^ 32 := by omega
+        have hm := hM.val
         sym =>
           fsteps
           · tactic =>
@@ -1714,131 +1696,124 @@ public theorem ev_node_bool_wp (Γ : Env)
           · tactic =>
               have hbge : aw ≤ u32At progBs (nodesOff (u32At progBs 2) (u32At progBs 4) +
                   5 * i.toNat + 3) := by
-                rw [Nat.mod_eq_of_lt hb_lt32, Nat.mod_eq_of_lt haw_lt32] at hc
-                change aw ≤ b; omega
+                rw [Nat.mod_eq_of_lt hb_lt32, Nat.mod_eq_of_lt haw_lt32] at hc; change aw ≤ b; omega
               (try apply hQ); rw [hget]; simp only [BVLogicalExpr.eval, BVPred.eval]
               simp only [BitVec.getLsbD_of_ge (ea.eval (mkAssignment progBs varVals))
                 _ hbge, Bool.false_eq_true, ↓reduceIte]; rfl
-      · c0_hstraight; refine wp_jnz_of (fun h25 => ?_) (fun hn25 => ?_)
-        · -- 25: BV_OP_BCONST
-          have hop25 : op = 25 := bv_op_eq_of_beq h25
-          rw [show u32At progBs baseN = 25 from hop25] at hdec
-          obtain ⟨ha2, rfl⟩ := decodeNode_inv_bconst hdec
-          c0_hstraight; apply hQ; rw [hget]
-          dsimp (config := { zeta := false }) only [BVLogicalExpr.eval]
-          exact bool01_bconst ha2
-        · c0_hstraight; refine wp_jnz_of (fun h26 => ?_) (fun hn26 => ?_)
-          · -- 26: BV_OP_BNOT
-            have hop26 : op = 26 := bv_op_eq_of_beq h26
-            have ha_lt : a < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.1 hop26
-            rw [show u32At progBs baseN = 26 from hop26] at hdec
-            obtain ⟨ea, hag, rfl⟩ := decodeNode_inv_bnot hdec
-            have hva := nodeValOk_bool (hpr a ha_lt) hag
-            c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-            c0_hstraight; apply hQ; rw [hget]
-            dsimp (config := { zeta := false }) only [BVLogicalExpr.eval]
-            rw [hva]; exact bool01_not (ea.eval env)
-          · c0_hstraight; refine wp_jnz_of (fun h27 => ?_) (fun hn27 => ?_)
-            · -- 27: BV_OP_GATE_AND
-              have hop27 : op = 27 := bv_op_eq_of_beq h27
-              have hab_lt : a < i.toNat ∧ b < i.toNat :=
-                (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-                  ⟨by change 27 ≤ op; omega, by change op ≤ 30; omega⟩
-              rw [show u32At progBs baseN = 27 from hop27] at hdec
-              obtain ⟨ea, eb, hag, hbg, h27', _, _, _⟩ := decodeNode_inv_gate hdec (Or.inl rfl)
-              have hnd_eq := h27' rfl; subst hnd_eq
-              have hva := nodeValOk_bool (hpr a hab_lt.1) hag
-              have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
-              c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-              c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-              c0_hstraight; apply hQ; rw [hget]
-              dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
-              rw [hva, hvb]; exact bool01_and (ea.eval env) (eb.eval env)
-            · c0_hstraight; refine wp_jnz_of (fun h28 => ?_) (fun hn28 => ?_)
-              · -- 28: BV_OP_GATE_XOR
-                have hop28 : op = 28 := bv_op_eq_of_beq h28
-                have hab_lt : a < i.toNat ∧ b < i.toNat :=
-                  (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-                    ⟨by change 27 ≤ op; omega, by change op ≤ 30; omega⟩
-                rw [show u32At progBs baseN = 28 from hop28] at hdec
-                obtain ⟨ea, eb, hag, hbg, _, h28', _, _⟩ :=
-                  decodeNode_inv_gate hdec (Or.inr (Or.inl rfl))
-                have hnd_eq := h28' rfl; subst hnd_eq
-                have hva := nodeValOk_bool (hpr a hab_lt.1) hag
-                have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
-                c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-                c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-                c0_hstraight; apply hQ; rw [hget]
+    · tactic => -- 25: BV_OP_BCONST
+        have hop25 : op = 25 := bv_op_eq hc
+        rw [show u32At progBs baseN = 25 from hop25] at hdec
+        obtain ⟨ha2, rfl⟩ := decodeNode_inv_bconst hdec
+        (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVLogicalExpr.eval]
+        exact bool01_bconst ha2
+    · ftactic => -- 26: BV_OP_BNOT
+        have hop26 : op = 26 := bv_op_eq hc
+        have ha_lt : a < i.toNat := (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.1 hop26
+        rw [show u32At progBs baseN = 26 from hop26] at hdec
+        obtain ⟨ea, hag, rfl⟩ := decodeNode_inv_bnot hdec
+        have hva := nodeValOk_bool (hpr a ha_lt) hag
+        refine wp_load_array64_u32 hMV.val (by omega) ha_lt32 ?_
+        sym => fsteps; tactic =>
+          (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only [BVLogicalExpr.eval]
+          rw [hva]; exact bool01_not (ea.eval env)
+    · ftactic => -- 27: BV_OP_GATE_AND
+        have hop27 : op = 27 := bv_op_eq hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat :=
+          (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+            ⟨by change 27 ≤ op; omega, by change op ≤ 30; omega⟩
+        rw [show u32At progBs baseN = 27 from hop27] at hdec
+        obtain ⟨ea, eb, hag, hbg, h27', _, _, _⟩ := decodeNode_inv_gate hdec (Or.inl rfl)
+        have hnd_eq := h27' rfl; subst hnd_eq
+        have hva := nodeValOk_bool (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
+        refine wp_load2_array64_u32 hMV.val (by omega) (by omega) ha_lt32 hb_lt32 ?_
+        sym => fsteps; tactic =>
+          (try apply hQ); rw [hget]
+          dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
+          rw [hva, hvb]; exact bool01_and (ea.eval env) (eb.eval env)
+    · ftactic => -- 28: BV_OP_GATE_XOR
+        have hop28 : op = 28 := bv_op_eq hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat :=
+          (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+            ⟨by change 27 ≤ op; omega, by change op ≤ 30; omega⟩
+        rw [show u32At progBs baseN = 28 from hop28] at hdec
+        obtain ⟨ea, eb, hag, hbg, _, h28', _, _⟩ := decodeNode_inv_gate hdec (Or.inr (Or.inl rfl))
+        have hnd_eq := h28' rfl; subst hnd_eq
+        have hva := nodeValOk_bool (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
+        refine wp_load2_array64_u32 hMV.val (by omega) (by omega) ha_lt32 hb_lt32 ?_
+        sym => fsteps; tactic =>
+          (try apply hQ); rw [hget]
+          dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
+          rw [hva, hvb]; exact bool01_xor (ea.eval env) (eb.eval env)
+    · ftactic => -- 29: BV_OP_GATE_BEQ
+        have hop29 : op = 29 := bv_op_eq hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat :=
+          (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+            ⟨by change 27 ≤ op; omega, by change op ≤ 30; omega⟩
+        rw [show u32At progBs baseN = 29 from hop29] at hdec
+        obtain ⟨ea, eb, hag, hbg, _, _, h29', _⟩ :=
+          decodeNode_inv_gate hdec (Or.inr (Or.inr (Or.inl rfl)))
+        have hnd_eq := h29' rfl; subst hnd_eq
+        have hva := nodeValOk_bool (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
+        sym => fsteps; ftactic =>
+          refine wp_load2_array64_u32 hMV.val (by omega) (by omega) ha_lt32 hb_lt32 ?_
+          sym =>
+            fsteps
+            · tactic =>
+                (try apply hQ); rw [hget]
                 dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
-                rw [hva, hvb]; exact bool01_xor (ea.eval env) (eb.eval env)
-              · c0_hstraight; refine wp_jnz_of (fun h29 => ?_) (fun hn29 => ?_)
-                · -- 29: BV_OP_GATE_BEQ
-                  have hop29 : op = 29 := bv_op_eq_of_beq h29
-                  have hab_lt : a < i.toNat ∧ b < i.toNat :=
-                    (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-                      ⟨by change 27 ≤ op; omega, by change op ≤ 30; omega⟩
-                  rw [show u32At progBs baseN = 29 from hop29] at hdec
-                  obtain ⟨ea, eb, hag, hbg, _, _, h29', _⟩ :=
-                    decodeNode_inv_gate hdec (Or.inr (Or.inr (Or.inl rfl)))
-                  have hnd_eq := h29' rfl; subst hnd_eq
-                  have hva := nodeValOk_bool (hpr a hab_lt.1) hag
-                  have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
-                  c0_hstep_nobound; c0_hstraight
-                  refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-                  c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-                  c0_hstraight; refine wp_jnz_of (fun hc => ?_) (fun hc => ?_)
-                  · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-                    dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
-                    rw [hva, hvb] at hc
-                    exact bool01_beq_true (beq_iff_eq.mp hc)
-                  · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-                    dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
-                    rw [hva, hvb] at hc
-                    exact bool01_beq_false (beq_eq_false_iff_ne.mp hc)
-                · c0_hstraight; refine wp_jnz_of (fun h30 => ?_) (fun hn30 => ?_)
-                  · -- 30: BV_OP_GATE_OR
-                    have hop30 : op = 30 := bv_op_eq_of_beq h30
-                    have hab_lt : a < i.toNat ∧ b < i.toNat :=
-                      (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-                        ⟨by change 27 ≤ op; omega, by change op ≤ 30; omega⟩
-                    rw [show u32At progBs baseN = 30 from hop30] at hdec
-                    obtain ⟨ea, eb, hag, hbg, _, _, _, h30'⟩ :=
-                      decodeNode_inv_gate hdec (Or.inr (Or.inr (Or.inr rfl)))
-                    have hnd_eq := h30' rfl; subst hnd_eq
-                    have hva := nodeValOk_bool (hpr a hab_lt.1) hag
-                    have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
-                    c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-                    c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-                    c0_hstraight; apply hQ; rw [hget]
-                    dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
-                    rw [hva, hvb]; exact bool01_or (ea.eval env) (eb.eval env)
-                  · -- 31: BV_OP_ITE
-                    have hop_lt32 : op < 32 := (validNodeAt_children hvn).1
-                    have hop_ge22 : 22 ≤ op := hgeEq
-                    have := bv_op_ne_of_beq hn22; have := bv_op_ne_of_beq hn23
-                    have := bv_op_ne_of_beq hn24; have := bv_op_ne_of_beq hn25
-                    have := bv_op_ne_of_beq hn26; have := bv_op_ne_of_beq hn27
-                    have := bv_op_ne_of_beq hn28; have := bv_op_ne_of_beq hn29
-                    have := bv_op_ne_of_beq hn30
-                    have hop31 : op = 31 := by dsimp only [op, baseN, nw0, nv, nc] at *; omega
-                    have habc_lt : a < i.toNat ∧ b < i.toNat ∧ c < i.toNat :=
-                      (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hop31
-                    rw [show u32At progBs baseN = 31 from hop31] at hdec
-                    obtain ⟨ea, eb, ec, hag, hbg, hcg, rfl⟩ := decodeNode_inv_ite hdec
-                    have hva := nodeValOk_bool (hpr a habc_lt.1) hag
-                    have hvb := nodeValOk_bool (hpr b habc_lt.2.1) hbg
-                    have hvc := nodeValOk_bool (hpr c habc_lt.2.2) hcg
-                    c0_hstep_nobound; c0_hstraight
-                    refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-                    c0_hstraight; refine wp_jnz_of (fun hc => ?_) (fun hc => ?_)
-                    · c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-                      c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]; dsimp only
-                      rw [hva] at hc; rw [hvb]
-                      exact bool01_ite_ne0 env ea eb ec (bne_iff_ne.mp hc)
-                    · c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hc_lt32 ?_
-                      c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]; dsimp only
-                      rw [hva] at hc; rw [hvc]
-                      exact bool01_ite_eq0 env ea eb ec (bne_eq_false_iff_eq.mp hc)
+                rw [hva, hvb] at hc; exact bool01_beq_true hc
+            · tactic =>
+                (try apply hQ); rw [hget]
+                dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
+                rw [hva, hvb] at hc; exact bool01_beq_false hc
+    · ftactic => -- 30: BV_OP_GATE_OR
+        have hop30 : op = 30 := bv_op_eq hc
+        have hab_lt : a < i.toNat ∧ b < i.toNat :=
+          (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+            ⟨by change 27 ≤ op; omega, by change op ≤ 30; omega⟩
+        rw [show u32At progBs baseN = 30 from hop30] at hdec
+        obtain ⟨ea, eb, hag, hbg, _, _, _, h30'⟩ :=
+          decodeNode_inv_gate hdec (Or.inr (Or.inr (Or.inr rfl)))
+        have hnd_eq := h30' rfl; subst hnd_eq
+        have hva := nodeValOk_bool (hpr a hab_lt.1) hag
+        have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
+        refine wp_load2_array64_u32 hMV.val (by omega) (by omega) ha_lt32 hb_lt32 ?_
+        sym => fsteps; tactic =>
+          (try apply hQ); rw [hget]
+          dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
+          rw [hva, hvb]; exact bool01_or (ea.eval env) (eb.eval env)
+    · ftactic => -- 31: BV_OP_ITE
+        rename_i hn22 hn23 hn24 hn25 hn26 hn27 hn28 hn29
+        have hop_lt32 : op < 32 := (validNodeAt_children hvn).1
+        have hop_ge22 : 22 ≤ op := hgeEq
+        have := bv_op_ne_of_ne hn22; have := bv_op_ne_of_ne hn23; have := bv_op_ne_of_ne hn24
+        have := bv_op_ne_of_ne hn25; have := bv_op_ne_of_ne hn26; have := bv_op_ne_of_ne hn27
+        have := bv_op_ne_of_ne hn28; have := bv_op_ne_of_ne hn29; have := bv_op_ne_of_ne hc
+        have hop31 : op = 31 := by dsimp only [op, baseN, nw0, nv, nc] at *; omega
+        have habc_lt : a < i.toNat ∧ b < i.toNat ∧ c < i.toNat :=
+          (validNodeAt_children hvn).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hop31
+        rw [show u32At progBs baseN = 31 from hop31] at hdec
+        obtain ⟨ea, eb, ec, hag, hbg, hcg, rfl⟩ := decodeNode_inv_ite hdec
+        have hva := nodeValOk_bool (hpr a habc_lt.1) hag
+        have hvb := nodeValOk_bool (hpr b habc_lt.2.1) hbg
+        have hvc := nodeValOk_bool (hpr c habc_lt.2.2) hcg
+        sym => fsteps; ftactic =>
+          refine wp_load_array64_u32 hMV.val (by omega) ha_lt32 ?_
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                refine wp_load_array64_u32 hMV.val (by omega) hb_lt32 ?_
+                sym => fsteps; tactic =>
+                  (try apply hQ); rw [hget]; dsimp only
+                  rw [hva] at hc; rw [hvb]; exact bool01_ite_ne0 env ea eb ec hc
+            · ftactic =>
+                refine wp_load_array64_u32 hMV.val (by omega) hc_lt32 ?_
+                sym => fsteps; tactic =>
+                  (try apply hQ); rw [hget]; dsimp only
+                  rw [hva] at hc; rw [hvc]; exact bool01_ite_eq0 env ea eb ec hc
 
 public theorem ev_node_val_wp (Γ : Env)
     (hRd : Γ.Has "ev_rd32" evRd32Spec)
@@ -1853,11 +1828,10 @@ public theorem ev_node_val_wp (Γ : Env)
   have ⟨hbase, _, _, _, _⟩ := nd_idx_base (i := i) hndOff (by unfold nodesOff; omega)
   sym =>
     fsteps_nogrp; ftactic =>
-      refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs,
-        array (t := i64) varValsPtr varVals ⋆ array (t := i64) valsPtr vals ⋆ R,
-        sep_cast hm (by ac_rfl),
-        (by simp only [Arg.val]; rw [hbase]; unfold nodesOff; omega), by omega, ?_⟩)
-      simp only [Arg.val, hbase]
+      refine wp_ev_rd32_at
+        (off := nodesOff (u32At progBs 2) (u32At progBs 4) + 5 * i.toNat)
+        hRd (by fperm hm) (by simp only [Arg.val]; exact hbase) (by unfold nodesOff; omega)
+        hpfit ?_
       have hop_lt32 : u32At progBs (nodesOff (u32At progBs 2) (u32At progBs 4) + 5 * i.toNat) <
           2 ^ 32 := by simpa [u32Bound] using u32At_lt progBs _
       sym =>
@@ -1877,7 +1851,7 @@ public theorem ev_node_val_wp (Γ : Env)
               rw [h22, Nat.mod_eq_of_lt hop_lt32] at hc; unfold opEq; omega
             refine wp_call_of_spec _ _ (hBool (progPtr, ndOff, valsPtr, i, ()) mem _ X
               ⟨progBs, vars, cwords, nodes, prog, varVals, vals,
-                array (t := i64) varValsPtr varVals ⋆ R, sep_cast hm (by ac_rfl), hvalid64,
+                array (t := i64) varValsPtr varVals ⋆ R, by fperm hm, hvalid64,
                 hparsed, hcons, hpfit, hndOff, hvalsLen, hilt, hge, hprev, hQ⟩)
 
 end LeanQbe.T.Examples.Bitblast.PropSls

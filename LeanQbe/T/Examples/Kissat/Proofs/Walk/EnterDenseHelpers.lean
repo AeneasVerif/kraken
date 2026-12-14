@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_enter_dense
+public import LeanQbe.T.Examples.Kissat.Spec.Walk
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
@@ -26,7 +26,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Walk
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -704,7 +704,7 @@ public theorem walk_enter_dense_push_wp {Γ : Env} {X : XPost} {Q : Post []}
                                         change hP2.set_oom 1#64 = hP2o; rw [hP2_eq]; cases h; rfl
                                       unfold EnterDenseMem
                                       rw [← ArrSet.congr_hdr hcfgO, ← hset]
-                                      simpa only [FullHdr.At, sep_assoc] using hmO2
+                                      simpa only [FullHdr.At, sep_assoc, Arg.val] using hmO2
                                     exact ⟨wlenP2, wuP2, 1#64, vsP2,
                                       hbdO, hlenO, hunP2', hvaP2, hlvP2, hlmO, hbinO, hmO'⟩
                     · ftactic =>
@@ -750,7 +750,7 @@ public theorem walk_enter_dense_push_wp {Γ : Env} {X : XPost} {Q : Post []}
                                 change hP1.set_oom 1#64 = hP1o; rw [hP1_eq]; cases h; rfl
                               unfold EnterDenseMem
                               rw [← ArrSet.congr_hdr hcfgO, ← hset]
-                              simpa only [FullHdr.At, sep_assoc] using hmO1
+                              simpa only [FullHdr.At, sep_assoc, Arg.val] using hmO1
                             exact ⟨wlenP1, wuP1, 1#64, vsP1,
                               hbdO, hlenO, hunP1', hvaP1, hlvP1, hlmO, hbinO, hmO'⟩
         · ftactic =>

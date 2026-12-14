@@ -5,10 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
@@ -37,7 +34,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref

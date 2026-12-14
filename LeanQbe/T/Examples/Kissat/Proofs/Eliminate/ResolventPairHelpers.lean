@@ -27,7 +27,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ResolventPair
 
-open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
+open Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat Ref Spec Spec.Dense Spec.Forward Spec.Gates Spec.Limits
   Spec.Eliminate Src.Eliminate Proofs.Dense Proofs.Forward Proofs.Common

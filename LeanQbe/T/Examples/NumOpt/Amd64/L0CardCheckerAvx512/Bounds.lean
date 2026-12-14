@@ -95,8 +95,8 @@ run_cmd do
       l0c1Avx512InlPlan
   let flats : Array TFlatFn :=
     ((inlMod.fns.drop 18).map fun f => ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
-  if flats.size != 21 then
-    throwError "L0CardCheckerAvx512.Bounds: expected 21 L0C1 functions, got {flats.size}"
+  if flats.size != 26 then
+    throwError "L0CardCheckerAvx512.Bounds: expected 26 L0C1 functions, got {flats.size}"
   let hintsFn := spillHintsFn x64Isa
   let tasks := flats.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -126,7 +126,8 @@ run_cmd do
     #[
       (0, 1), (1, 4), (4, 7), (7, 8),
       (8, 10), (10, 11), (11, 12), (12, 13),
-      (13, 14), (14, 16), (16, 18), (18, 21)]
+      (13, 15), (15, 17), (17, 19), (19, 21),
+      (21, 23), (23, 26)]
   let listHintsTy := Lean.toTypeExpr (List x64Isa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes

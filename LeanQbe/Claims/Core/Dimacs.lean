@@ -42,7 +42,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Core.Dimacs
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples
 
 public section

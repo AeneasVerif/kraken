@@ -30,7 +30,7 @@ public section
 
 namespace LeanQbe.T.Examples.Vibesat.Sls.Spec
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat.Ref
@@ -111,8 +111,8 @@ Preserves `FullHdr`, `SearchSparseInv`, `ArrLensOk`, and `M6Geom` identically on
   fun (hp, vmCtx, ()) m Q X =>
     slsWasmFuelSpec (hp, vmCtx, 80000000#64, ()) m Q X
 
-theorem vibesatSlsExternSpec_xfree : Spec.XFree vibesatSlsExternSpec :=
-  vibesatWasmExternSpec_xfree
+theorem vibesatSlsExternSpec_xfree : Spec.XFree vibesatSlsExternSpec := by
+  unfold vibesatSlsExternSpec vibesatWasmExternSpec; xfree
 
 theorem slsExportVsl1Spec_xfree : Spec.XFree slsExportVsl1Spec := by
   unfold slsExportVsl1Spec; xfree

@@ -4,9 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
@@ -26,9 +25,29 @@ Provides:
 set_option autoImplicit false
 set_option framecalc.check true
 
+namespace LeanQbe.T.Examples.Kissat.Spec.Backbone
+
+open LeanQbe.T.Examples.Kissat.Ref
+
+public theorem BbRoundTrailOk.lvl_zero {F_cur : List (List Nat)} {cur_vars te : Nat}
+    {vals : List (BitVec 8)} {lvl trl : List (BitVec 32)}
+    (ht : BbRoundTrailOk F_cur cur_vars te vals lvl trl)
+    (i : Nat) (hi : i < te) :
+    (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 :=
+  ht.vals_lvl_zero _ (ht.trl_lits_lt i hi) (ht.trail_vals_true i hi)
+
+public theorem BbRoundTrailOk.level0_sound {F_cur : List (List Nat)} {cur_vars te : Nat}
+    {vals : List (BitVec 8)} {lvl trl : List (BitVec 32)}
+    (ht : BbRoundTrailOk F_cur cur_vars te vals lvl trl)
+    (i : Nat) (hi : i < te) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(trl[i]?.getD 0#32).toNat]) :=
+  ht.vals_level0_sound _ (ht.trl_lits_lt i hi) (ht.trail_vals_true i hi)
+
+end LeanQbe.T.Examples.Kissat.Spec.Backbone
+
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

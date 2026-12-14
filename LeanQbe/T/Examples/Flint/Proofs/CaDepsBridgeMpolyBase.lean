@@ -356,6 +356,7 @@ theorem memSub_split {mSub m : Mem 64} (hsub : memSub mSub m) :
     have h2 : k ∈ mRest := hk.2
     simp only [mRest, Std.ExtHashMap.mem_filter] at h2
     have h3 := h2.2
+    dsimp only at h3
     rw [Std.ExtHashMap.getKey_eq] at h3
     simp [hk.1] at h3
 

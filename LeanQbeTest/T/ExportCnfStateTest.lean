@@ -52,7 +52,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.ExportCnfStateTest
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.PrintCpp
 open LeanQbe.T.Frontend.C0

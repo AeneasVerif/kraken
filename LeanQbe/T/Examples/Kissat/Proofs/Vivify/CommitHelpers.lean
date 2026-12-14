@@ -5,13 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_commit
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_unreason
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_best_watch_slice
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SimplifyHelpers
@@ -50,7 +47,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
@@ -294,7 +291,7 @@ public theorem viv_commit_perm_props {F_cur : List (List Nat)} {cv mv n : Nat}
     (hperm.map (fun x => x.toNat / 2)).nodup_iff.mpr hnd
   have hent' : (cnfOfClauses F_cur).EntailsClause
       (cnfClause ((ws'.take n).map BitVec.toNat)) := by
-    rw [Std.Sat.CNF.entails_clause_def] at hent ⊢
+    rw [Std.Internal.Sat.CNF.entails_clause_def] at hent ⊢
     intro τ hτ
     have hperm_nat : ((ws'.take n).map BitVec.toNat).Perm ((ws.take n).map BitVec.toNat) :=
       hperm.map BitVec.toNat

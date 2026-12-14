@@ -6,13 +6,11 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.kissat_propagate_watch_overflow
@@ -66,12 +64,11 @@ public theorem specs_sigs :
   decide
 
 public theorem specs_nodup :
-    (Spec.PropSearch.specs.map SpecEntry.name).Nodup :=
-  Spec.PropSearch.specs_nodup
+    (Spec.PropSearch.specs.map SpecEntry.name).Nodup := by
+  decide
 
 public theorem specs_noExit :
-    Spec.PropSearch.specs.all SpecEntry.noExit = true :=
-  Spec.PropSearch.specs_noExit
+    Spec.PropSearch.specs.all SpecEntry.noExit = true := rfl
 
 public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
@@ -94,11 +91,16 @@ public theorem cert : SegCert deps Src.PropSearch.fns Spec.PropSearch.specs := b
     SpecTable.has_at hDeps 5 rfl (by unfold kissatDeactivateVariableSpec; xfree)
   have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
     SpecTable.has_at hDeps 6 rfl (by unfold backtrackSpec; xfree)
-  have hPushOvf := has_kissat_propagate_watch_overflow hOwn
-  have hFlushSlow := has_kissat_flush_delayed_slow hOwn
-  have hFlushWatches := has_kissat_flush_delayed_watches hOwn
-  have hIgnoreHot := has_kissat_propagate_ignore_hot hOwn
-  have hProp := has_kissat_search_propagate hOwn
+  have hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hFlushSlow : Γ.Has "kissat_flush_delayed_slow" flushDelayedSlowSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hIgnoreHot : Γ.Has "kissat_propagate_ignore_hot" propagateIgnoreHotSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  have hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec :=
+    SpecTable.has_at hOwn 5 rfl (by xfree)
   simp only [Src.PropSearch.fns, Spec.PropSearch.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_propagate_watch_overflow_wp Γ hPush⟩

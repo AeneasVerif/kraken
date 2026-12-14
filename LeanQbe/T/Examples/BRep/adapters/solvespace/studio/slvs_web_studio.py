@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# You may obtain a copy of the License at
+#     http://www.apache.org/licenses/LICENSE-2.0
 """
 Localhost Interactive SolveSpace + Verified Exact B-Rep WebGL Studio.
 Talks to real SolveSpace C++ loader/solver/B-Rep via persistent `build/bin/slvs_studio_worker`.
@@ -10,6 +14,7 @@ Usage:
 import argparse
 import glob
 import json
+import math
 import os
 import subprocess
 import sys
@@ -51,6 +56,16 @@ def resolve_paths(build_dir=None, solvespace_dir=None, worker_bin=None):
     return ws_root, resolved_worker
 
 
+def _format_fixture_name(stem):
+    parts = stem.split("_")
+    if parts and parts[0].startswith("ss") and parts[0][2:].isdigit():
+        parts[0] = f"SS-{parts[0][2:]}"
+    elif parts and parts[0].startswith("r") and len(parts[0]) >= 2 and parts[0][1:].isdigit():
+        parts[0] = parts[0].upper()
+    out = [parts[0]] + [w.title() for w in parts[1:]] if parts else [stem]
+    return " ".join(out)
+
+
 def discover_models(ws_root):
     models = []
     seen_paths = set()
@@ -67,6 +82,21 @@ def discover_models(ws_root):
                 "id": f"demo/{stem}",
                 "name": stem.replace("_", " ").title(),
                 "category": "Parametric Demos",
+                "path": ap,
+            })
+    # Clean-room issue regression fixtures (studio/fixtures/*.slvs)
+    fixture_dirs = [os.path.join(ws_root, "studio", "fixtures"), os.path.join(SCRIPT_DIR, "fixtures")]
+    for fix_dir in fixture_dirs:
+        for p in sorted(glob.glob(os.path.join(fix_dir, "*.slvs"))):
+            ap = os.path.abspath(p)
+            if ap in seen_paths:
+                continue
+            seen_paths.add(ap)
+            stem = os.path.splitext(os.path.basename(p))[0]
+            models.append({
+                "id": f"fixture/{stem}",
+                "name": _format_fixture_name(stem),
+                "category": "Regression Fixtures (Issues)",
                 "path": ap,
             })
     # Upstream SolveSpace boolean regression models
@@ -195,6 +225,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
   }
   .badge.ok { color: #86efac; border-color: rgba(34,197,94,.5); background: rgba(34,197,94,.14); }
   .badge.fb { color: #fcd34d; border-color: rgba(245,158,11,.5); background: rgba(245,158,11,.14); }
+  .badge.fc { color: #fca5a5; border-color: rgba(239,68,68,.65); background: rgba(239,68,68,.18); }
   .badge.up { color: #cbd5e1; border-color: rgba(148,163,184,.4); background: rgba(148,163,184,.12); }
 
   aside {
@@ -231,6 +262,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
   .pill { font-size: 10px; padding: 2px 6px; border-radius: 999px; font-family: ui-monospace, monospace; }
   .pill.v { background: rgba(34,197,94,.16); color: #86efac; }
   .pill.f { background: rgba(245,158,11,.16); color: #fcd34d; }
+  .pill.x { background: rgba(239,68,68,.2); color: #fca5a5; border: 1px solid rgba(239,68,68,.45); }
   .pill.s { background: rgba(148,163,184,.12); color: var(--muted); }
 
   main { position: relative; background: radial-gradient(circle at 50% 40%, #172033 0%, #0b0f17 75%); overflow: hidden; }
@@ -596,6 +628,15 @@ function pickFaceAt(clientX, clientY) {
   }
 }
 
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function clearPickedFace() {
   pickedFaceId = 0;
   document.getElementById('faceBox').innerHTML = '<span class="empty">Click any 3D face to inspect live SolveSpace hEntity metadata.</span>';
@@ -605,23 +646,23 @@ function clearPickedFace() {
 function updateFaceInspector(triIdx) {
   const box = document.getElementById('faceBox');
   if (!pickedFaceId) {
-    box.innerHTML = `<div>Tri #${triIdx} · <b>Curved / Unmapped Face</b> (hEntity = 0x00000000)</div>`;
+    box.innerHTML = `<div>Tri #${escHtml(triIdx)} · <b>Curved / Unmapped Face</b> (hEntity = 0x00000000)</div>`;
     return;
   }
   const info = (state.faces || {})[String(pickedFaceId)];
   if (!info) {
-    box.innerHTML = `<div>hEntity: <b>0x${pickedFaceId.toString(16).padStart(8,'0')}</b></div>`;
+    box.innerHTML = `<div>hEntity: <b>0x${escHtml(pickedFaceId.toString(16).padStart(8,'0'))}</b></div>`;
     return;
   }
-  const n = info.normal.map(v => v.toFixed(3)).join(', ');
-  const p = info.point.map(v => v.toFixed(2)).join(', ');
+  const n = (info.normal || []).map(v => Number(v).toFixed(3)).join(', ');
+  const p = (info.point || []).map(v => Number(v).toFixed(2)).join(', ');
   box.innerHTML =
-    `<div style="color:#38bdf8;font-weight:700">hEntity ${info.hex} (Pickable Face)</div>` +
-    `<div>Desc:   ${info.desc}</div>` +
-    `<div>Group:  ${info.group}</div>` +
-    `<div>Normal: (${n})</div>` +
-    `<div>Point:  (${p})</div>` +
-    `<div>Tris:   ${info.tris}</div>`;
+    `<div style="color:#38bdf8;font-weight:700">hEntity ${escHtml(info.hex)} (Pickable Face)</div>` +
+    `<div>Desc:   ${escHtml(info.desc)}</div>` +
+    `<div>Group:  ${escHtml(info.group)}</div>` +
+    `<div>Normal: (${escHtml(n)})</div>` +
+    `<div>Point:  (${escHtml(p)})</div>` +
+    `<div>Tris:   ${escHtml(info.tris)}</div>`;
 }
 
 // Mouse navigation
@@ -668,9 +709,10 @@ function applyState(d, shouldFit = false, rebuildSliders = false) {
   document.getElementById('btnUp').className  = 'ab-btn ' + (!verifiedMode ? 'active-up' : '');
 
   const badge = document.getElementById('statusBadge');
-  badge.textContent = d.status || 'UNKNOWN';
-  badge.className = 'badge ' + (d.is_verified ? 'ok' : (verifiedMode ? 'fb' : 'up'));
-  document.getElementById('hdrDot').style.background = d.is_verified ? '#22c55e' : (verifiedMode ? '#f59e0b' : '#94a3b8');
+  const isFailClosed = !!(d.is_fail_closed || (d.status || '').startsWith('FAIL_CLOSED'));
+  badge.textContent = isFailClosed ? `[X] ${d.status}` : (d.status || 'UNKNOWN');
+  badge.className = 'badge ' + (isFailClosed ? 'fc' : (d.is_verified ? 'ok' : (verifiedMode ? 'fb' : 'up')));
+  document.getElementById('hdrDot').style.background = isFailClosed ? '#ef4444' : (d.is_verified ? '#22c55e' : (verifiedMode ? '#f59e0b' : '#94a3b8'));
 
   const msEl = document.getElementById('stMs');
   msEl.textContent = d.eval_ms.toFixed(1) + ' ms';
@@ -687,9 +729,18 @@ function applyState(d, shouldFit = false, rebuildSliders = false) {
   const gb = document.getElementById('groupsBox');
   gb.innerHTML = (d.groups || []).map(g => {
     let cls = 's', tag = g.type;
-    if ((g.status || '').startsWith('VERIFIED')) { cls = 'v'; tag = g.status.replace('VERIFIED ', ''); }
-    else if ((g.status || '').startsWith('FALLBACK')) { cls = 'f'; tag = 'FALLBACK'; }
-    return `<div class="group-item"><span><b>${g.name || 'group'}</b> <span style="color:var(--muted)">(${g.combine})</span></span><span class="pill ${cls}">${tag}</span></div>`;
+    const st = g.status || '';
+    if (g.is_fail_closed || st.startsWith('FAIL_CLOSED')) {
+      cls = 'x';
+      tag = '[X] ' + (st.startsWith('FAIL_CLOSED') ? st : 'FAIL_CLOSED');
+    } else if (st.startsWith('VERIFIED')) {
+      cls = 'v';
+      tag = st.replace('VERIFIED ', '');
+    } else if (st.startsWith('FALLBACK')) {
+      cls = 'f';
+      tag = 'FALLBACK';
+    }
+    return `<div class="group-item"><span><b>${escHtml(g.name || 'group')}</b> <span style="color:var(--muted)">(${escHtml(g.combine)})</span></span><span class="pill ${escHtml(cls)}">${escHtml(tag)}</span></div>`;
   }).join('');
 
   if (rebuildSliders) {
@@ -699,13 +750,16 @@ function applyState(d, shouldFit = false, rebuildSliders = false) {
     if (!cs.length) {
       sb.innerHTML = '<div class="empty">No driven dimensions in this file.</div>';
     } else {
-      sb.innerHTML = cs.map(c => `
+      sb.innerHTML = cs.map(c => {
+        const cid = parseInt(c.id, 10) || 0;
+        const cmin = Number(c.min), cmax = Number(c.max), cstep = Number(c.step), cval = Number(c.value);
+        return `
         <div class="slider-row">
-          <div class="slider-hdr"><span>${c.label}</span><span class="val" id="cv_${c.id}">${c.value.toFixed(2)}</span></div>
-          <input type="range" min="${c.min}" max="${c.max}" step="${c.step}" value="${c.value}"
-                 oninput="queueDrag(${c.id}, parseFloat(this.value))" />
-        </div>
-      `).join('');
+          <div class="slider-hdr"><span>${escHtml(c.label)}</span><span class="val" id="cv_${cid}">${escHtml(cval.toFixed(2))}</span></div>
+          <input type="range" min="${escHtml(cmin)}" max="${escHtml(cmax)}" step="${escHtml(cstep)}" value="${escHtml(cval)}"
+                 oninput="queueDrag(${cid}, parseFloat(this.value))" />
+        </div>`;
+      }).join('');
     }
   }
   if (shouldFit) fitCamera();
@@ -821,7 +875,11 @@ def make_handler(models, worker):
             if u.path == "/api/eval":
                 qs = parse_qs(u.query)
                 mid = qs.get("model", [models[0]["id"] if models else ""])[0]
-                ver = int(qs.get("verified", ["1"])[0])
+                try:
+                    ver = int(qs.get("verified", ["1"])[0])
+                except (ValueError, TypeError):
+                    self._send_json({"ok": False, "error": "invalid_verified_param"}, 400)
+                    return
                 m = model_by_id.get(mid)
                 if not m:
                     self._send_json({"ok": False, "error": f"unknown_model:{mid}"}, 404)
@@ -834,21 +892,47 @@ def make_handler(models, worker):
 
         def do_POST(self):
             u = urlparse(self.path)
-            clen = int(self.headers.get("Content-Length", "0"))
+            max_body_bytes = 1_048_576
+            try:
+                clen = int(self.headers.get("Content-Length", "0"))
+            except (ValueError, TypeError):
+                self._send_json({"ok": False, "error": "invalid_content_length"}, 400)
+                return
+            if clen < 0:
+                self._send_json({"ok": False, "error": "negative_content_length"}, 400)
+                return
+            if clen > max_body_bytes:
+                self._send_json({"ok": False, "error": "payload_too_large"}, 413)
+                return
             raw = self.rfile.read(clen) if clen > 0 else b"{}"
             try:
                 payload = json.loads(raw.decode("utf-8") or "{}")
             except Exception:
-                payload = {}
+                self._send_json({"ok": False, "error": "invalid_json"}, 400)
+                return
+            if not isinstance(payload, dict):
+                self._send_json({"ok": False, "error": "json_object_required"}, 400)
+                return
 
             if u.path == "/api/drag":
-                cid = int(payload.get("constraint_id", 0))
-                val = float(payload.get("value", 0.0))
+                try:
+                    cid = int(payload.get("constraint_id", -1))
+                    val = float(payload.get("value", float("nan")))
+                except (ValueError, TypeError):
+                    self._send_json({"ok": False, "error": "invalid_drag_params"}, 400)
+                    return
+                if cid < 0 or not math.isfinite(val):
+                    self._send_json({"ok": False, "error": "invalid_drag_params"}, 400)
+                    return
                 res = worker.send_cmd(f"DRAG {cid} {val:.12g}")
                 self._send_json(res)
                 return
             if u.path == "/api/toggle":
-                ver = 1 if payload.get("verified", True) else 0
+                raw_ver = payload.get("verified", True)
+                if not isinstance(raw_ver, (bool, int)):
+                    self._send_json({"ok": False, "error": "invalid_verified_param"}, 400)
+                    return
+                ver = 1 if raw_ver else 0
                 res = worker.send_cmd(f"TOGGLE {ver}")
                 self._send_json(res)
                 return

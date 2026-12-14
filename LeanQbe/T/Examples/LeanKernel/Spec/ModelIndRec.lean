@@ -258,8 +258,8 @@ theorem vTelescopeWF_closedN {env : VEnv} {U : Nat} (hcl : env.Closed) :
 @[expose] noncomputable def recValidNode {InBound : Nat → Prop} (H : SemHierarchy InBound)
     (M : ConstInterp H) (decl : VInductDecl) (v : Nat → Nat) (psCanonRev : List H.Val)
     (mns : List H.Val) (w : H.Val) (hacc : Acc (NodeChild H M decl v psCanonRev) w) : H.Val :=
-  Acc.rec (motive := fun _ _ => H.Val)
-    (fun w' _ ih =>
+  WellFounded.fixF (C := fun _ => H.Val)
+    (fun w' ih =>
       let shape := H.fst w'
       let f := H.snd w'
       @dite _ (∃ (d ci : Nat) (hd : d < decl.types.length)
@@ -294,7 +294,7 @@ theorem vTelescopeWF_closedN {env : VEnv} {U : Nat} (hcl : env.Closed) :
                 (fun _ => H.empty)
           foldApps H (mns.getD (decl.minorIdxOf d ci) H.empty) (fields ++ recCalls))
         (fun _ => H.empty))
-    hacc
+    w hacc
 
 /-- Structural recursor on `PropNode` (`level = 0`, used for `CanLargeElim` subsingleton large
 elimination via `PropNode.rec`)! -/

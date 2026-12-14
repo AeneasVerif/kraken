@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 import LeanQbe.T.Logic.FrameCalc
@@ -60,25 +59,13 @@ public theorem kissat_assign_wp (Γ : Env)
       vals[lit.toNat]?.getD 0#8 ≠ 0#8 ∨ BitVec.ofNat 32 h.cur_level.toNat ≠ 0#32
   · rw [ite_eq_left hc] at hBranch
     rcases hBranch with ⟨hm, hPost⟩
-    have hm0 : (Eq (h.At p) ⋆
-        (array (t := i8) h.values vals ⋆ array (t := i8) h.phases ph ⋆
-          array (t := i32) h.flags fl ⋆ array (t := i32) h.level lvl ⋆
-          array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-          array (t := i32) h.trail_pos tpos ⋆ R)) m := by
-      dsimp only [AssignMem] at hm; exact sep_ac hm
-    exact kissat_assign_wp_at Γ hm0
+    exact kissat_assign_wp_at Γ (by fperm [AssignMem] hm)
       (hAssign (p, lit, rsn, BitVec.ofNat 32 h.cur_level.toNat, ())
         _ _ X ⟨h, vals, ph, fl, lvl, rsns, trl, tpos, R, hok,
           by rw [ite_eq_left hc]; exact ⟨hm, hPost⟩⟩)
   · rw [ite_eq_right hc] at hBranch
     rcases hBranch with ⟨qp, qn, qs, hp, ps, sc, hdeact, hm, hPost⟩
-    have hm0 : (Eq (h.At p) ⋆
-        (array (t := i8) h.values vals ⋆ array (t := i8) h.phases ph ⋆
-          array (t := i32) h.flags fl ⋆ array (t := i32) h.level lvl ⋆
-          array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-          array (t := i32) h.trail_pos tpos ⋆ AssignDeactExtraMem h qp qn qs hp ps sc ⋆ R)) m := by
-      dsimp only [AssignMem] at hm; exact sep_ac hm
-    exact kissat_assign_wp_at Γ hm0
+    exact kissat_assign_wp_at Γ (by fperm [AssignMem] hm)
       (hAssign (p, lit, rsn, BitVec.ofNat 32 h.cur_level.toNat, ())
         _ _ X ⟨h, vals, ph, fl, lvl, rsns, trl, tpos, R, hok,
           by rw [ite_eq_right hc]; exact ⟨qp, qn, qs, hp, ps, sc, hdeact, hm, hPost⟩⟩)

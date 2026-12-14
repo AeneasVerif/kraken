@@ -31,8 +31,6 @@ open LeanQbe.T LeanQbe.T.Wasm
       WasmMemInv true vmCtx memBase memLen memCap R mem ∧
       ∀ ys mem', WasmPost true vmCtx memBase memLen memCap fuel [.i32] R ys mem' → Q ys mem'
 
-theorem wasmSolveAigSpec_xfree : Spec.XFree wasmSolveAigSpec := by xfree
-
 end LeanQbe.T.Examples.Arisca.Spec.Lib
 
 end

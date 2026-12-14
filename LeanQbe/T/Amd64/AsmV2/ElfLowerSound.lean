@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Amd64.AsmV2.ElfLower
 public import LeanQbe.T.Amd64.AsmV2.Sound
 import LeanQbe.T.Amd64.AsmV2.InstrSound6
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 import Std.Data.HashMap.Lemmas
 
 /-!
@@ -1087,29 +1088,25 @@ private theorem pmRm {sym : String} {d32 : BitVec 32} {w : Width} {s : RegOrMem 
       (resRipConstFor sym d32) = .ok (patchPktRipRel d32 pkt) :=
   pmRipMap (fun _ hm => resolveRm_patchRipRel hm) (fun rm => by simp [patchPktRipRel, hsp rm]) h
 
-local macro "esimp " r:ident " at " h:ident : tactic =>
-  `(tactic| simp [$r:ident, bind, Except.bind, MonadExcept.throw, throwThe,
-    MonadExceptOf.throw] at $h:ident ⊢)
-local macro "ec " t:term " at " h:ident : tactic =>
-  `(tactic| (cases hx : $t <;> esimp hx at $h:ident))
-local macro "exmm " t:term " at " h:ident : tactic =>
-  `(tactic| (ec xmmToReg64? $t at $h:ident; cases $h:ident; rfl))
-local macro "eavx " t:term " at " h:ident : tactic =>
-  `(tactic| (ec avxRegToReg64? $t at $h:ident; cases $h:ident; rfl))
-local macro "ereg " t:term " at " h:ident : tactic =>
-  `(tactic| (ec resolveReg64 $t at $h:ident; cases $h:ident; rfl))
-local macro "pm_simp" : tactic =>
-  `(tactic| simp [patchPktRipRel, mkLegacySpine_patchRm, mkLegacySpine_patchMem, patchRm_mem])
-local macro "epm_mem " sym:ident "," ma:ident " at " h:ident : tactic =>
-  `(tactic| (
-    cases hm : resolveMemAddr (resRipZeroFor $sym) 0 $ma
-    · rw [hm] at $h:ident; cases $h:ident
-    rw [hm] at $h:ident; cases $h:ident; rw [resolveMemAddr_patchRipRel hm]; dsimp only))
-local macro "epm_rm " sym:ident "," d:ident " at " h:ident : tactic =>
-  `(tactic| (
-    cases hd : resolveRm (resRipZeroFor $sym) 0 $d
-    · rw [hd] at $h:ident; cases $h:ident
-    rw [hd] at $h:ident; rw [resolveRm_patchRipRel hd]; dsimp only at $h:ident ⊢))
+local fc_recipe! esimp (r h) :=
+  "simp [$r, bind, Except.bind, MonadExcept.throw, throwThe, MonadExceptOf.throw] at $h ⊢"
+local fc_recipe! ec (t h) := "cases hx : $t <;> frecipe esimp hx $h"
+local fc_recipe! cxmm (r h) := "frecipe ec (xmmToReg64? $r) $h"
+local fc_recipe! cavx (r h) := "frecipe ec (avxRegToReg64? $r) $h"
+local fc_recipe! creg (r h) := "frecipe ec (resolveReg64 $r) $h"
+local fc_recipe! exmm (r h) := "frecipe cxmm $r $h; cases $h; rfl"
+local fc_recipe! eavx (r h) := "frecipe cavx $r $h; cases $h; rfl"
+local fc_recipe! ereg (r h) := "frecipe creg $r $h; cases $h; rfl"
+local fc_recipe! pmSimp :=
+  "simp [patchPktRipRel, mkLegacySpine_patchRm, mkLegacySpine_patchMem, patchRm_mem]"
+local fc_recipe! epmMem (sym ma h) := "
+  cases hm : resolveMemAddr (resRipZeroFor $sym) 0 $ma
+  · rw [hm] at $h; cases $h
+  rw [hm] at $h; cases $h; rw [resolveMemAddr_patchRipRel hm]; dsimp only"
+local fc_recipe! epmRm (sym d h) := "
+  cases hd : resolveRm (resRipZeroFor $sym) 0 $d
+  · rw [hd] at $h; cases $h
+  rw [hd] at $h; rw [resolveRm_patchRipRel hd]; dsimp only at $h ⊢"
 
 private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
     (aw : AvxWidth) (op : AvxOperation aw) (pkt : EncPacket)
@@ -1121,9 +1118,9 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
         .ok (patchPktRipRel d32 pkt) := by
     intro ic h66 hF3 opL opS d s hm; unfold encodeSseMove at hm ⊢
     match d, s with
-    | .avx (.xmm rd), .avx (.xmm rs) => ec xmmToReg64? rd at hm; exmm rs at hm
-    | .avx (.xmm rd), .mem _ => ec xmmToReg64? rd at hm; exact pmMem (h := hm)
-    | .mem _, .avx (.xmm rs) => ec xmmToReg64? rs at hm; exact pmMem (h := hm)
+    | .avx (.xmm rd), .avx (.xmm rs) => frecipe cxmm rd hm; frecipe exmm rs hm
+    | .avx (.xmm rd), .mem _ => frecipe cxmm rd hm; exact pmMem (h := hm)
+    | .mem _, .avx (.xmm rs) => frecipe cxmm rs hm; exact pmMem (h := hm)
     | .mem _, .mem _ => cases hm
   have hSseBin : ∀ ic h66 ops imm? (d s : AvxRegOrMem .W128),
       encodeSseBinOp ic h66 ops imm? (resRipZeroFor sym) d s = .ok pkt →
@@ -1133,106 +1130,103 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
     match d with
     | .mem _ => cases hm
     | .avx (.xmm rd) =>
-      ec xmmToReg64? rd at hm
+      frecipe cxmm rd hm
       cases imm? with
       | none =>
         dsimp only [bind, Except.bind] at hm ⊢
-        match s with | .avx (.xmm rs) => exmm rs at hm | .mem _ => exact pmMem (h := hm)
+        match s with | .avx (.xmm rs) => frecipe exmm rs hm | .mem _ => exact pmMem (h := hm)
       | some c =>
-        dsimp only [bind, Except.bind] at hm ⊢; ec resolveImm8Const ic c at hm
-        match s with | .avx (.xmm rs) => exmm rs at hm | .mem _ => exact pmMem (h := hm)
+        dsimp only [bind, Except.bind] at hm ⊢; frecipe ec (resolveImm8Const ic c) hm
+        match s with | .avx (.xmm rs) => frecipe exmm rs hm | .mem _ => exact pmMem (h := hm)
   have hVexMove : ∀ ic pp opL opS (w0 : AvxWidth) (d s : AvxRegOrMem w0),
       encodeVexMove ic pp opL opS w0 (resRipZeroFor sym) d s = .ok pkt →
       encodeVexMove ic pp opL opS w0 (resRipConstFor sym d32) d s =
         .ok (patchPktRipRel d32 pkt) := by
     intro ic pp opL opS w0 d s hm; unfold encodeVexMove at hm ⊢
-    ec (w0 != .W128 && w0 != .W256) at hm
+    frecipe ec (w0 != .W128 && w0 != .W256) hm
     match d, s with
-    | .avx rd, .avx rs => ec avxRegToReg64? rd at hm; eavx rs at hm
-    | .avx rd, .mem _ => ec avxRegToReg64? rd at hm; exact pmMem (h := hm)
-    | .mem _, .avx rs => ec avxRegToReg64? rs at hm; exact pmMem (h := hm)
+    | .avx rd, .avx rs => frecipe cavx rd hm; frecipe eavx rs hm
+    | .avx rd, .mem _ => frecipe cavx rd hm; exact pmMem (h := hm)
+    | .mem _, .avx rs => frecipe cavx rs hm; exact pmMem (h := hm)
     | .mem _, .mem _ => cases hm
   have hVexGpr : ∀ isOut n rx (rm : RegOrMem n),
       encodeVexGprXfer isOut n (resRipZeroFor sym) rx rm = .ok pkt →
       encodeVexGprXfer isOut n (resRipConstFor sym d32) rx rm = .ok (patchPktRipRel d32 pkt) := by
     intro isOut n rx rm hm; unfold encodeVexGprXfer at hm ⊢
-    ec (n != .W32 && n != .W64) at hm; ec xmmToReg64? rx at hm
-    match rm with | .reg r => ereg r at hm | .mem _ => exact pmMem (h := hm)
+    frecipe ec (n != .W32 && n != .W64) hm; frecipe cxmm rx hm
+    match rm with | .reg r => frecipe ereg r hm | .mem _ => exact pmMem (h := hm)
   have hVpaddd : ∀ (w0 : AvxWidth) (d s1 s2 : AvxRegOrMem w0),
       encodeVpaddd w0 (resRipZeroFor sym) d s1 s2 = .ok pkt →
       encodeVpaddd w0 (resRipConstFor sym d32) d s1 s2 = .ok (patchPktRipRel d32 pkt) := by
     intro w0 d s1 s2 hm; unfold encodeVpaddd at hm ⊢
-    ec (w0 != .W128 && w0 != .W256) at hm
+    frecipe ec (w0 != .W128 && w0 != .W256) hm
     match d, s1 with
     | .mem _, _ | .avx _, .mem _ => cases hm
     | .avx rd, .avx r1 =>
-      ec avxRegToReg64? rd at hm; ec avxRegToReg64? r1 at hm
-      match s2 with | .avx r2 => eavx r2 at hm | .mem _ => exact pmMem (h := hm)
+      frecipe cavx rd hm; frecipe cavx r1 hm
+      match s2 with | .avx r2 => frecipe eavx r2 hm | .mem _ => exact pmMem (h := hm)
   have hVexPd3 : ∀ ic m w opc (w0 : AvxWidth) (rd r1 : AvxReg w0) (s2 : AvxRegOrMem w0),
       encodeVexPd3 ic m w opc w0 (resRipZeroFor sym) rd r1 s2 = .ok pkt →
       encodeVexPd3 ic m w opc w0 (resRipConstFor sym d32) rd r1 s2 =
         .ok (patchPktRipRel d32 pkt) := by
     intro ic m w opc w0 rd r1 s2 hm; unfold encodeVexPd3 at hm ⊢
-    ec (w0 != .W128 && w0 != .W256) at hm
-    ec avxRegToReg64? rd at hm; ec avxRegToReg64? r1 at hm
-    match s2 with | .avx r2 => eavx r2 at hm | .mem _ => exact pmMem (h := hm)
+    frecipe ec (w0 != .W128 && w0 != .W256) hm; frecipe cavx rd hm; frecipe cavx r1 hm
+    match s2 with | .avx r2 => frecipe eavx r2 hm | .mem _ => exact pmMem (h := hm)
   have hVexShiftQ : ∀ ic ext (w0 : AvxWidth) (rd rs : AvxReg w0) imm,
       encodeVexShiftQ ic ext w0 rd rs imm = .ok pkt →
       encodeVexShiftQ ic ext w0 rd rs imm = .ok (patchPktRipRel d32 pkt) := by
     intro ic ext w0 rd rs imm hm; unfold encodeVexShiftQ at hm ⊢
-    ec (w0 != .W128 && w0 != .W256) at hm
-    ec avxRegToReg64? rd at hm; ec avxRegToReg64? rs at hm
-    ec resolveImm8Const ic imm at hm; cases hm; rfl
+    frecipe ec (w0 != .W128 && w0 != .W256) hm; frecipe cavx rd hm; frecipe cavx rs hm
+    frecipe ec (resolveImm8Const ic imm) hm; cases hm; rfl
   have hVpsrld : ∀ (w0 : AvxWidth) (d s : AvxRegOrMem w0) imm,
       encodeVpsrld w0 d s imm = .ok pkt →
       encodeVpsrld w0 d s imm = .ok (patchPktRipRel d32 pkt) := by
     intro w0 d s imm hm; unfold encodeVpsrld at hm ⊢
-    ec (w0 != .W128 && w0 != .W256) at hm
+    frecipe ec (w0 != .W128 && w0 != .W256) hm
     match d, s with
     | .mem _, _ | .avx _, .mem _ => cases hm
     | .avx rd, .avx rs =>
-      ec avxRegToReg64? rd at hm; ec avxRegToReg64? rs at hm
-      ec resolveImm8Const "vpsrld" imm at hm; cases hm; rfl
+      frecipe cavx rd hm; frecipe cavx rs hm; frecipe ec (resolveImm8Const "vpsrld" imm) hm
+      cases hm; rfl
   cases aw with
   | W512 =>
     cases op with
     | vmovdqu32 d s | vmovupd d s =>
       unfold encodeAvxPacket encodeEvexMove at h ⊢
       match d, s with
-      | .avx (.zmm rd), .avx (.zmm rs) => ec xmmToReg64? rd at h; exmm rs at h
-      | .avx (.zmm rd), .mem _ => ec xmmToReg64? rd at h; exact pmMemS (h := h)
-      | .mem _, .avx (.zmm rs) => ec xmmToReg64? rs at h; exact pmMemS (h := h)
+      | .avx (.zmm rd), .avx (.zmm rs) => frecipe cxmm rd h; frecipe exmm rs h
+      | .avx (.zmm rd), .mem _ => frecipe cxmm rd h; exact pmMemS (h := h)
+      | .mem _, .avx (.zmm rs) => frecipe cxmm rs h; exact pmMemS (h := h)
       | .mem _, .mem _ => cases h
     | vaddpd rd r1 s2 | vsubpd rd r1 s2 | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2
     | vpandq rd r1 s2 | vpxorq rd r1 s2 =>
       cases rd with | zmm rd => cases r1 with | zmm r1 =>
-      unfold encodeAvxPacket encodeEvexPd3 at h ⊢
-      ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h
-      match s2 with | .avx (.zmm r2) => exmm r2 at h | .mem _ => exact pmMemS (h := h)
+      unfold encodeAvxPacket encodeEvexPd3 at h ⊢; frecipe cxmm rd h; frecipe cxmm r1 h
+      match s2 with | .avx (.zmm r2) => frecipe exmm r2 h | .mem _ => exact pmMemS (h := h)
     | vpternlogd d s2 s3 imm =>
       unfold encodeAvxPacket encodeEvexTernlogD at h ⊢
       cases d with | mem _ => cases h | avx rd => cases rd with | zmm rd =>
       cases s2 with | mem _ => cases h | avx r2 => cases r2 with | zmm r2 =>
-      ec xmmToReg64? rd at h; ec xmmToReg64? r2 at h; ec resolveImm8Const "vpternlogd" imm at h
-      match s3 with | .avx (.zmm r3) => exmm r3 at h | .mem _ => exact pmMemS (h := h)
+      frecipe cxmm rd h; frecipe cxmm r2 h; frecipe ec (resolveImm8Const "vpternlogd" imm) h
+      match s3 with | .avx (.zmm r3) => frecipe exmm r3 h | .mem _ => exact pmMemS (h := h)
     | vpsrlq rd rs imm | vpsllq rd rs imm =>
       cases rd with | zmm rd => cases rs with | zmm rs =>
-      unfold encodeAvxPacket encodeEvexShiftQ at h ⊢
-      ec xmmToReg64? rd at h; ec xmmToReg64? rs at h; ec resolveImm8Const _ imm at h; cases h; rfl
+      unfold encodeAvxPacket encodeEvexShiftQ at h ⊢; frecipe cxmm rd h; frecipe cxmm rs h
+      frecipe ec (resolveImm8Const _ imm) h; cases h; rfl
     | vbroadcastsd rd s =>
       cases rd with | zmm rd =>
-      unfold encodeAvxPacket encodeEvexBroadcastSd at h ⊢; ec xmmToReg64? rd at h
-      match s with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMemS (h := h)
+      unfold encodeAvxPacket encodeEvexBroadcastSd at h ⊢; frecipe cxmm rd h
+      match s with | .avx (.xmm rs) => frecipe exmm rs h | .mem _ => exact pmMemS (h := h)
     | vinsertf64x4 rd r1 s2 imm =>
       cases rd with | zmm rd => cases r1 with | zmm r1 =>
       unfold encodeAvxPacket encodeEvexInsert64x4 at h ⊢
-      ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h; ec resolveImm8Const "vinsertf64x4" imm at h
-      match s2 with | .avx (.ymm rs) => exmm rs at h | .mem _ => exact pmMemS (h := h)
+      frecipe cxmm rd h; frecipe cxmm r1 h; frecipe ec (resolveImm8Const "vinsertf64x4" imm) h
+      match s2 with | .avx (.ymm rs) => frecipe exmm rs h | .mem _ => exact pmMemS (h := h)
     | vextractf64x4 d rs imm =>
       cases rs with | zmm rs =>
       unfold encodeAvxPacket encodeEvexExtract64x4 at h ⊢
-      ec xmmToReg64? rs at h; ec resolveImm8Const "vextractf64x4" imm at h
-      match d with | .avx (.ymm rd) => exmm rd at h | .mem _ => exact pmMemS (h := h)
+      frecipe cxmm rs h; frecipe ec (resolveImm8Const "vextractf64x4" imm) h
+      match d with | .avx (.ymm rd) => frecipe exmm rd h | .mem _ => exact pmMemS (h := h)
     | _ => cases h
   | W256 =>
     cases op with
@@ -1247,31 +1241,31 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
       unfold encodeAvxPacket at h ⊢; exact hVexShiftQ _ _ .W256 rd rs imm h
     | vbroadcastsd rd s =>
       cases rd with | ymm rd =>
-      unfold encodeAvxPacket encodeVbroadcastsd at h ⊢; ec xmmToReg64? rd at h
-      match s with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMem (h := h)
+      unfold encodeAvxPacket encodeVbroadcastsd at h ⊢; frecipe cxmm rd h
+      match s with | .avx (.xmm rs) => frecipe exmm rs h | .mem _ => exact pmMem (h := h)
     | vcvtps2pd rd s =>
       cases rd with | ymm rd =>
-      unfold encodeAvxPacket encodeVcvtps2pd at h ⊢; ec xmmToReg64? rd at h
-      match s with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMem (h := h)
+      unfold encodeAvxPacket encodeVcvtps2pd at h ⊢; frecipe cxmm rd h
+      match s with | .avx (.xmm rs) => frecipe exmm rs h | .mem _ => exact pmMem (h := h)
     | vinsertf128 rd r1 s2 imm =>
       cases rd with | ymm rd => cases r1 with | ymm r1 =>
       unfold encodeAvxPacket encodeVinsertf128 at h ⊢
-      ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h; ec resolveImm8Const "vinsertf128" imm at h
-      match s2 with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMem (h := h)
+      frecipe cxmm rd h; frecipe cxmm r1 h; frecipe ec (resolveImm8Const "vinsertf128" imm) h
+      match s2 with | .avx (.xmm rs) => frecipe exmm rs h | .mem _ => exact pmMem (h := h)
     | vextractf128 d rs imm =>
       cases rs with | ymm rs =>
       unfold encodeAvxPacket encodeVextractf128 at h ⊢
-      ec xmmToReg64? rs at h; ec resolveImm8Const "vextractf128" imm at h
-      match d with | .avx (.xmm rd) => exmm rd at h | .mem _ => exact pmMem (h := h)
+      frecipe cxmm rs h; frecipe ec (resolveImm8Const "vextractf128" imm) h
+      match d with | .avx (.xmm rd) => frecipe exmm rd h | .mem _ => exact pmMem (h := h)
     | _ => cases h
   | W128 =>
     cases op with
     | movups d s =>
       unfold encodeAvxPacket encodeMovups at h ⊢
       match d, s with
-      | .avx (.xmm rd), .avx (.xmm rs) => ec xmmToReg64? rd at h; exmm rs at h
-      | .avx (.xmm rd), .mem _ => ec xmmToReg64? rd at h; exact pmMem (h := h)
-      | .mem _, .avx (.xmm rs) => ec xmmToReg64? rs at h; exact pmMem (h := h)
+      | .avx (.xmm rd), .avx (.xmm rs) => frecipe cxmm rd h; frecipe exmm rs h
+      | .avx (.xmm rd), .mem _ => frecipe cxmm rd h; exact pmMem (h := h)
+      | .mem _, .avx (.xmm rs) => frecipe cxmm rs h; exact pmMem (h := h)
       | .mem _, .mem _ => cases h
     | movaps d s | movdqu d s | movdqa d s =>
       unfold encodeAvxPacket at h ⊢; exact hSseMove _ _ _ _ _ d s h
@@ -1284,7 +1278,7 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
       cases rs with | xmm rx => unfold encodeAvxPacket at h ⊢; exact hVexGpr true n rx d h
     | vmovq rd rs =>
       cases rd with | xmm rd => cases rs with | xmm rs =>
-      unfold encodeAvxPacket at h ⊢; ec xmmToReg64? rd at h; exmm rs at h
+      unfold encodeAvxPacket at h ⊢; frecipe cxmm rd h; frecipe exmm rs h
     | vzeroupper => cases h; rfl
     | vmovups d s | vmovdqu d s =>
       unfold encodeAvxPacket at h ⊢; exact hVexMove _ _ _ _ .W128 d s h
@@ -1293,22 +1287,21 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
     | vaddsd rd r1 s2 | vsubsd rd r1 s2 | vmulsd rd r1 s2 | vdivsd rd r1 s2
     | vsqrtsd rd r1 s2 | vfmadd231sd rd r1 s2 =>
       cases rd with | xmm rd => cases r1 with | xmm r1 =>
-      unfold encodeAvxPacket encodeVexScalar3 at h ⊢
-      ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h
-      match s2 with | .avx (.xmm r2) => exmm r2 at h | .mem _ => exact pmMem (h := h)
+      unfold encodeAvxPacket encodeVexScalar3 at h ⊢; frecipe cxmm rd h; frecipe cxmm r1 h
+      match s2 with | .avx (.xmm r2) => frecipe exmm r2 h | .mem _ => exact pmMem (h := h)
     | vucomisd r1 s2 =>
       cases r1 with | xmm r1 =>
-      unfold encodeAvxPacket encodeVucomisd at h ⊢; ec xmmToReg64? r1 at h
-      match s2 with | .avx (.xmm r2) => exmm r2 at h | .mem _ => exact pmMem (h := h)
+      unfold encodeAvxPacket encodeVucomisd at h ⊢; frecipe cxmm r1 h
+      match s2 with | .avx (.xmm r2) => frecipe exmm r2 h | .mem _ => exact pmMem (h := h)
     | vcvtsi2sd n rd r1 s2 =>
       cases rd with | xmm rd => cases r1 with | xmm r1 =>
       unfold encodeAvxPacket encodeVcvtsi2sd at h ⊢
-      ec (n != .W32 && n != .W64) at h; ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h
-      match s2 with | .reg rg => ereg rg at h | .mem _ => exact pmMem (h := h)
+      frecipe ec (n != .W32 && n != .W64) h; frecipe cxmm rd h; frecipe cxmm r1 h
+      match s2 with | .reg rg => frecipe ereg rg h | .mem _ => exact pmMem (h := h)
     | vcvttsd2si n rd s =>
       unfold encodeAvxPacket encodeVcvttsd2si at h ⊢
-      ec (n != .W32 && n != .W64) at h; ec resolveReg64 rd at h
-      match s with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMem (h := h)
+      frecipe ec (n != .W32 && n != .W64) h; frecipe creg rd h
+      match s with | .avx (.xmm rs) => frecipe exmm rs h | .mem _ => exact pmMem (h := h)
     | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2 | vaddpd rd r1 s2 | vsubpd rd r1 s2
     | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2 | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
       unfold encodeAvxPacket at h ⊢; exact hVexPd3 _ _ _ _ .W128 rd r1 s2 h
@@ -1324,26 +1317,27 @@ private theorem encodeNonBranchPacket_patchRipRel (sym : String) (d32 : BitVec 3
       encodeAluOp k w d s (resRipConstFor sym d32) = .ok (patchPktRipRel d32 pkt) := by
     intro k w d s hp; unfold encodeAluOp at hp ⊢
     refine pmRip (fun p' hp' => ?_) hp; dsimp only [bind, Except.bind] at hp' ⊢
-    epm_rm sym, d at hp'; rename_i rd _
+    frecipe epmRm sym d hp'; rename_i rd
     cases s with
     | imm c =>
       dsimp only at hp' ⊢
       cases hi : resolveImmVal w c with | error _ => rw [hi] at hp'; cases hp' | ok iv =>
-      esimp hi at hp'; subst hp'; unfold aluImmPacket
+      frecipe esimp hi hp'; subst hp'; unfold aluImmPacket
       have hrax : (patchRm d32 rd == .reg .rax) = (rd == .reg .rax) := by cases rd <;> rfl
       by_cases h1 : (w == .W8) = true
-      · simp only [h1, hrax, ↓reduceIte]; split <;> pm_simp
+      · simp only [h1, hrax, ↓reduceIte]; split <;> frecipe pmSimp
       · simp only [h1, Bool.false_eq_true, ↓reduceIte]
         by_cases h2 : fitsImm8 w iv = true
-        · simp only [h2, ↓reduceIte]; pm_simp
-        · simp only [h2, Bool.false_eq_true, hrax, ↓reduceIte]; split <;> pm_simp
+        · simp only [h2, ↓reduceIte]; frecipe pmSimp
+        · simp only [h2, Bool.false_eq_true, hrax, ↓reduceIte]; split <;> frecipe pmSimp
     | regOrMem rm =>
       cases rm with
       | reg sr =>
-        dsimp only at hp' ⊢; ec resolveReg64 sr at hp'; subst hp'; unfold aluRegRmPacket; pm_simp
+        dsimp only at hp' ⊢; frecipe creg sr hp'; subst hp'; unfold aluRegRmPacket; frecipe pmSimp
       | mem sa =>
         cases rd with | mem _ => cases hp' | reg _ =>
-        dsimp only [patchRm] at hp' ⊢; epm_mem sym, sa at hp'; unfold aluMemSrcPacket; pm_simp
+        dsimp only [patchRm] at hp' ⊢; frecipe epmMem sym sa hp'
+        unfold aluMemSrcPacket; frecipe pmSimp
   cases ins with
   | avx az aw op =>
     cases az with
@@ -1359,9 +1353,9 @@ private theorem encodeNonBranchPacket_patchRipRel (sym : String) (d32 : BitVec 3
     | rol d c | ror d c | shl d c | shr d c | sar d c =>
       unfold encodeNonBranchPacket encodeShiftOp at h ⊢
       refine pmRip (fun p' hp' => ?_) h; dsimp only [bind, Except.bind] at hp' ⊢
-      epm_rm sym, d at hp'
+      frecipe epmRm sym d hp'
       cases c with
-      | cl => cases hp'; pm_simp
+      | cl => cases hp'; frecipe pmSimp
       | imm8 cx =>
         dsimp only at hp' ⊢
         cases hi : resolveImm8Const "shift count" cx with
@@ -1369,30 +1363,31 @@ private theorem encodeNonBranchPacket_patchRipRel (sym : String) (d32 : BitVec 3
         | ok v =>
           rw [hi] at hp'; dsimp only [bind, Except.bind] at hp' ⊢
           by_cases hv : (v == 1#8) = true <;>
-            (simp only [hv, Bool.false_eq_true, ↓reduceIte] at hp' ⊢; cases hp'; pm_simp)
+            (simp only [hv, Bool.false_eq_true, ↓reduceIte] at hp' ⊢; cases hp'; frecipe pmSimp)
     | shld d s c | shrd d s c =>
       unfold encodeNonBranchPacket encodeDoubleShiftOp at h ⊢
-      ec (w == .W8) at h; ec resolveReg64 s at h
+      frecipe ec (w == .W8) h; frecipe creg s h
       refine pmRip (fun p' hp' => ?_) h
-      epm_rm sym, d at hp'
+      frecipe epmRm sym d hp'
       cases c with
-      | cl => cases hp'; pm_simp
+      | cl => cases hp'; frecipe pmSimp
       | imm8 cx =>
-        dsimp only at hp' ⊢; ec resolveImm8Const "shift count" cx at hp'; subst hp'; pm_simp
+        dsimp only at hp' ⊢; frecipe ec (resolveImm8Const "shift count" cx) hp'
+        subst hp'; frecipe pmSimp
     | shlx d _ s2 | sarx d _ s2 | shrx d _ s2 =>
       unfold encodeNonBranchPacket encodeBmi2ShiftOp at h ⊢
-      ec (w != .W32 && w != .W64) at h; ec resolveReg64 d at h; ec resolveReg64 s2 at h
+      frecipe ec (w != .W32 && w != .W64) h; frecipe creg d h; frecipe creg s2 h
       exact pmRm (h := h)
     | popcnt d _ | tzcnt d _ | lzcnt d _ | cmovcc _ d _ =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w == .W8) at h; ec resolveReg64 d at h
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w == .W8) h; frecipe creg d h
       exact pmRm (h := h)
     | adcx d _ | adox d _ =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w != .W32 && w != .W64) at h; ec resolveReg64 d at h
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W32 && w != .W64) h; frecipe creg d h
       exact pmRm (h := h)
     | setcc _ _ =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w != .W8) at h; exact pmRm (h := h)
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W8) h; exact pmRm (h := h)
     | lea d _ =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w == .W8) at h; ec resolveReg64 d at h
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w == .W8) h; frecipe creg d h
       exact pmMem (h := h)
     | mov d s =>
       unfold encodeNonBranchPacket encodeMovOp at h ⊢
@@ -1401,87 +1396,89 @@ private theorem encodeNonBranchPacket_patchRipRel (sym : String) (d32 : BitVec 3
       | imm c =>
         dsimp only at hp' ⊢
         cases hev : evalConstInt c with | error _ => rw [hev] at hp'; cases hp' | ok v =>
-        esimp hev at hp'
+        frecipe esimp hev hp'
         cases d with
         | reg dr =>
-          dsimp only at hp' ⊢; ec resolveReg64 dr at hp'
+          dsimp only at hp' ⊢; frecipe creg dr hp'
           by_cases h64 : (w == Width.W64) = true ∧ fitsImm32 (BitVec.ofInt 64 v) = false
           · simp only [h64, ↓reduceIte] at hp' ⊢; cases hp'; rfl
           · simp only [h64, ↓reduceIte] at hp' ⊢
             by_cases hw64 : (w == .W64) = true <;>
-              (simp only [hw64, ↓reduceIte] at hp' ⊢; ec resolveImmVal w c at hp'; subst hp'; rfl)
+              (simp only [hw64, ↓reduceIte] at hp' ⊢
+               frecipe ec (resolveImmVal w c) hp'; subst hp'; rfl)
         | mem ma =>
-          dsimp only at hp' ⊢; ec resolveImmVal w c at hp'; epm_mem sym, ma at hp'; pm_simp
+          dsimp only at hp' ⊢; frecipe ec (resolveImmVal w c) hp'; frecipe epmMem sym ma hp'
+          frecipe pmSimp
       | regOrMem rm =>
         cases rm with
         | reg sr =>
-          dsimp only at hp' ⊢; epm_rm sym, d at hp'; ec resolveReg64 sr at hp'
-          subst hp'; pm_simp
+          dsimp only at hp' ⊢; frecipe epmRm sym d hp'; frecipe creg sr hp'
+          subst hp'; frecipe pmSimp
         | mem sa =>
           cases d with | mem _ => cases hp' | reg dr =>
-          dsimp only at hp' ⊢; ec resolveReg64 dr at hp'; epm_mem sym, sa at hp'; pm_simp
+          dsimp only at hp' ⊢; frecipe creg dr hp'; frecipe epmMem sym sa hp'; frecipe pmSimp
     | movsx d _ | movzx d _ =>
       unfold encodeNonBranchPacket encodeMovsxOp encodeMovzxOp at h ⊢
       cases d with | mem _ => cases h | reg r =>
-      dsimp only [bind, Except.bind] at h ⊢; ec resolveReg64 r at h
+      dsimp only [bind, Except.bind] at h ⊢; frecipe creg r h
       split at h; · cases h
       next hok => rw [ite_eq_right hok]; exact pmRm (h := h)
     | test a b =>
       unfold encodeNonBranchPacket encodeTestOp at h ⊢
       refine pmRip (fun p' hp' => ?_) h; dsimp only [bind, Except.bind] at hp' ⊢
-      epm_rm sym, a at hp'; rename_i ra _
+      frecipe epmRm sym a hp'; rename_i ra
       cases b with
       | imm c =>
-        dsimp only at hp' ⊢; ec resolveImmVal w c at hp'
+        dsimp only at hp' ⊢; frecipe ec (resolveImmVal w c) hp'
         have hrax' : (patchRm d32 ra = .reg .rax) ↔ (ra = .reg .rax) := by
           cases ra with | reg _ => rfl | mem ma => cases ma <;> simp [patchRm, patchMemAddr]
         by_cases hc : ra = .reg .rax
         · simp only [hc, ↓reduceIte] at hp' ⊢; cases hp'; rfl
         · have hnc : ¬ patchRm d32 ra = .reg .rax := fun h' => hc (hrax'.mp h')
-          simp only [hc, hnc, ↓reduceIte] at hp' ⊢; cases hp'; pm_simp
+          simp only [hc, hnc, ↓reduceIte] at hp' ⊢; cases hp'; frecipe pmSimp
       | regOrMem rm =>
         cases rm with | mem _ => cases hp' | reg sr =>
-        dsimp only at hp' ⊢; ec resolveReg64 sr at hp'; subst hp'; pm_simp
+        dsimp only at hp' ⊢; frecipe creg sr hp'; subst hp'; frecipe pmSimp
     | imul b1 d s =>
       cases b1 with | some _ => cases h | none => cases d with | mem _ => cases h | reg dr =>
       unfold encodeNonBranchPacket encodeImul2Op at h ⊢
-      ec (w == .W8) at h; ec resolveReg64 dr at h
+      frecipe ec (w == .W8) h; frecipe creg dr h
       refine pmRip (fun p' hp' => ?_) h
       cases s with
       | imm c =>
         dsimp only [bind, Except.bind] at hp' ⊢
         cases hi : resolveImmVal w c with | error _ => rw [hi] at hp'; cases hp' | ok iv =>
-        esimp hi at hp'
+        frecipe esimp hi hp'
         by_cases hf : fitsImm8 w iv = true <;>
           (simp only [hf, Bool.false_eq_true, ↓reduceIte] at hp' ⊢; cases hp'; rfl)
       | regOrMem rm =>
         dsimp only [bind, Except.bind] at hp' ⊢
-        epm_rm sym, rm at hp'; cases hp'; pm_simp
+        frecipe epmRm sym rm hp'; cases hp'; frecipe pmSimp
     | bswap d =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w != .W32 && w != .W64) at h; ereg d at h
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W32 && w != .W64) h; frecipe ereg d h
     | rorx d _ c =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w != .W32 && w != .W64) at h
-      ec resolveReg64 d at h; ec resolveImm8Const "rorx" c at h; exact pmRm (h := h)
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W32 && w != .W64) h
+      frecipe creg d h; frecipe ec (resolveImm8Const "rorx" c) h; exact pmRm (h := h)
     | mulx hi lo _ =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w != .W32 && w != .W64) at h
-      ec resolveReg64 hi at h; ec resolveReg64 lo at h; exact pmRm (h := h)
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W32 && w != .W64) h
+      frecipe creg hi h; frecipe creg lo h; exact pmRm (h := h)
     | jmp tgt | call tgt =>
       cases tgt with
       | rel _ => cases h
-      | reg r => unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; ereg r at h
-      | mem _ => unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; exact pmMem (h := h)
+      | reg r => unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W64) h; frecipe ereg r h
+      | mem _ => unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W64) h; exact pmMem (h := h)
     | push opd =>
       cases opd with | imm _ => cases h | regOrMem rm => cases rm with | mem _ => cases h | reg r =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; ereg r at h
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W64) h; frecipe ereg r h
     | pop dst =>
       cases dst with | mem _ => cases h | reg r =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; ereg r at h
-    | ret => unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; subst h; rfl
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W64) h; frecipe ereg r h
+    | ret => unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W64) h; subst h; rfl
     | prefetch hint _ =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W64) h
       cases hint with | t0 | t1 => exact pmMem (h := h) | t2 | nta => cases h
     | nop len =>
-      unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h
+      unfold encodeNonBranchPacket at h ⊢; frecipe ec (w != .W64) h
       match len with | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => cases h; rfl | 0 | _ + 10 => cases h
     | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _
     | bsr _ _ | btc _ _ | xchg _ _ => cases h

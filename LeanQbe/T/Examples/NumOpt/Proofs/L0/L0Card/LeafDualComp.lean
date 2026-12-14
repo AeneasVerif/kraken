@@ -248,7 +248,7 @@ public theorem bwen_l0_card_compute_conj_comp_wp (Γ : Env)
                             congr 1; apply BitVec.eq_of_toNat_eq
                             unfold bwenMaxDim at hPnMax; unfold l0CardMaxP at hPpMax
                             have hjn_lt : j.toNat * P.n < 2 ^ 35 := by
-                              have := Nat.mul_le_mul (by omega : j.toNat ≤ 4096) hPnMax; omega
+                              have := Nat.mul_le_mul (by omega : j.toNat ≤ 16384) hPnMax; omega
                             simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hPn]
                             rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
                               Nat.mod_eq_of_lt (by omega)]

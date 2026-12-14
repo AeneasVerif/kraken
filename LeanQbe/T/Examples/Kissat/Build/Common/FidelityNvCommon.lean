@@ -24,7 +24,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Build.Common.FidelityNvCommon
 
-open Std Std.Sat Std.ExtHashMap Kraken
+open Std Std.Internal.Sat Std.ExtHashMap Kraken
 open LeanQbe.T LeanQbe.T.NvKit
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec

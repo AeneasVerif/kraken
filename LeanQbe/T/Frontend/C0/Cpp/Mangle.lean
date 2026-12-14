@@ -158,7 +158,7 @@ public structure MethodInfo : Type where
   isConst : Bool := false
   isStatic : Bool := false
   isInline : Bool := false
-  hasMutableReinterpret : Bool := false
+  hasBareThis : Bool := false
   isVirtual : Bool := false
   isOverride : Bool := false
   isFinal : Bool := false
@@ -248,7 +248,6 @@ public structure FnInfo : Type where
   isConstexpr : Bool := false
   isDeleted : Bool := false
   hasDef : Bool := false
-  hasMutableReinterpret : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Active `using` directives in a namespace or lexical block. -/
@@ -283,6 +282,7 @@ public structure SymbolTable : Type where
   outOfLineCtors : Std.HashSet String := {}
   outOfLineDtors : Std.HashSet String := {}
   realFnPtr : Bool := true
+  contextParam : Option (String × QualType) := none
   deriving Inhabited
 
 /-! ## Inheritance, Member Access & Shared Type Compatibility Helpers -/
@@ -1171,10 +1171,6 @@ private def addNsEntry {α : Type} (m : Std.HashMap String (Std.HashMap String �
     (nsKey k : String) (v : α) : Std.HashMap String (Std.HashMap String α) :=
   let sub := m.getD nsKey {}
   m.insert nsKey (sub.insert k v)
-
-private def resolveNamespacePath (curNs : List String) (path : List String)
-    (isGlobal : Bool) : List String :=
-  if isGlobal then path else curNs ++ path
 
 private def collectConstTableDecl (curNs : List String) (td : CppConstTableDecl) :
     CollectM Unit := do

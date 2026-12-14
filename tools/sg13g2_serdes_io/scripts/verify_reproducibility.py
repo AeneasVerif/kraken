@@ -243,6 +243,7 @@ STAGING_FILES: list[str] = sorted(
             "sim/sg13g2_bicmos_pex.py",
             "sim/generate_rev64_figures.py",
             "sim/generate_combo_figure.py",
+            "sim/render_combo_die_layers.py",
         ]
         + REFERENCE_JSONS
         + list(PRIMARY_JSON_GENERATORS.keys())

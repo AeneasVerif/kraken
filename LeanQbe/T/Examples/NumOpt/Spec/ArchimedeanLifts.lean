@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
+public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanGrind
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
 import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
@@ -38,80 +39,7 @@ universe u
 namespace LeanQbe.T.Examples.NumOpt.Spec
 
 open ArchimedeanField
-
-/-! ### Private `Lean.Grind` Ordered-Ring Instances for Internal Proofs -/
-
-private def powRL {R : Type u} [ArchimedeanField R] (a : R) : Nat → R
-  | 0 => ofRat 1
-  | n + 1 => powRL a n * a
-
-private theorem archOfNatL_eq {R : Type u} [ArchimedeanField R] (n : Nat) :
-    @OfNat.ofNat R n (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩) =
-      ofRat (n : Rat) := by
-  cases n with
-  | zero => exact ofRat_zero.symm
-  | succ _ => rfl
-
-private instance (priority := low) instGrindCommRingL {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.CommRing R where
-  ofNat := fun | 0 => inferInstance | n + 1 => ⟨ofRat ((n + 1 : Nat) : Rat)⟩
-  natCast := ⟨fun n => ofRat (n : Rat)⟩
-  intCast := ⟨fun z => ofRat (z : Rat)⟩
-  npow := ⟨powRL⟩
-  nsmul := ⟨fun n a => ofRat (n : Rat) * a⟩
-  zsmul := ⟨fun z a => ofRat (z : Rat) * a⟩
-  add_assoc := add_assoc; add_comm := add_comm; add_zero := add_zero
-  neg_add_cancel := neg_add_cancel; sub_eq_add_neg := sub_eq_add_neg
-  mul_assoc := mul_assoc; mul_comm := mul_comm; mul_one := mul_one; one_mul := one_mul
-  left_distrib := left_distrib; right_distrib := right_distrib
-  zero_mul := zero_mul; mul_zero := mul_zero; pow_zero _ := rfl; pow_succ _ _ := rfl
-  ofNat_succ n := by
-    change ofRat ((n + 1 : Nat) : Rat) =
-      @OfNat.ofNat R n (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩)
-        + ofRat ((1 : Nat) : Rat)
-    rw [archOfNatL_eq n, Rat.natCast_add, ofRat_add]
-  ofNat_eq_natCast n := archOfNatL_eq n
-  intCast_neg i := by
-    change ofRat ((-i : Int) : Rat) = -ofRat (i : Rat); rw [Rat.intCast_neg, ofRat_neg]
-  neg_zsmul i a := by
-    change ofRat ((-i : Int) : Rat) * a = -(ofRat (i : Rat) * a)
-    rw [Rat.intCast_neg, ofRat_neg, neg_mul]
-  intCast_ofNat n := by
-    rw [archOfNatL_eq n]; change ofRat ((n : Int) : Rat) = ofRat (n : Rat); rw [Rat.intCast_natCast]
-
-private instance (priority := low) instStdLinearOrderL {R : Type u} [ArchimedeanField R] :
-    Std.IsLinearOrder R where
-  le_refl := le_refl; le_trans _ _ _ := le_trans; le_antisymm _ _ := le_antisymm
-  le_total := le_total
-
-private instance (priority := low) instStdLawfulLTL {R : Type u} [ArchimedeanField R] :
-    Std.LawfulOrderLT R where
-  lt_iff _ _ := lt_iff_le_not_le
-
-private instance (priority := low) instGrindOrderedAddL {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedAdd R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-
-private instance (priority := low) instGrindOrderedRingL {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedRing R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-  zero_lt_one := zero_lt_one
-  mul_lt_mul_of_pos_left h hc := mul_lt_mul_of_pos_left h hc
-  mul_lt_mul_of_pos_right h hc := mul_lt_mul_of_pos_right h hc
-
-@[local grind =] private theorem ofRat_zero_grL {R : Type u} [ArchimedeanField R] :
-    ofRat (R := R) 0 = (0 : R) := ofRat_zero
-@[local grind =] private theorem ofRat_one_mul_grL {R : Type u} [ArchimedeanField R] (x : R) :
-    ofRat (R := R) 1 * x = x := one_mul x
-@[local grind =] private theorem mul_ofRat_one_grL {R : Type u} [ArchimedeanField R] (x : R) :
-    x * ofRat (R := R) 1 = x := mul_one x
-@[local grind =] private theorem ofRat_two_mul_grL {R : Type u} [ArchimedeanField R] (x : R) :
-    ofRat (R := R) 2 * x = x + x := by
-  have h2 : ofRat (R := R) 2 = ofRat 1 + ofRat 1 := by
-    rw [← ofRat_add]; exact congrArg ofRat (by grind)
-  rw [h2, right_distrib, one_mul]
-@[local grind =] private theorem mul_ofRat_two_grL {R : Type u} [ArchimedeanField R] (x : R) :
-    x * ofRat (R := R) 2 = x + x := by rw [mul_comm, ofRat_two_mul_grL]
+open scoped ArchimedeanGrind
 
 /-! ## 1. Real-Lifted Objectives (`BwenProblem`, `UnifiedProb`, `L0BwenProb`) & `ofRat` Agreement -/
 
@@ -186,6 +114,15 @@ variable {R : Type u} [ArchimedeanField R]
     (s : Fin P.effNg → R) : R :=
   ofRat (1 / 2) * normSqR (P.resR β) + finSumR (fun g : Fin P.effNg => P.blockPenR g β (s g))
 
+/-- Direct `ℓ₀ + BWEN` objective over any `[ArchimedeanField R]` directly on `UnifiedProb`
+(supports finite boxes, nonnegative half-lines `[0, +∞)^p`, unconstrained `(-∞, +∞)^p`, and
+zero-curvature columns with ZERO `toBwenProblem` / `hlo` / `hhi` / `hcurv` restrictions). -/
+@[expose] public noncomputable def l0ObjR (P : UnifiedProb) (lam0 : RVec P.p)
+    (β : Fin P.p → R) : R :=
+  ofRat (1 / 2) * normSqR (P.resR β) +
+    finSumR (fun j : Fin P.p =>
+      (open Classical in if β j = 0 then (0 : R) else ofRat (lam0 j)) + P.penCoordR j (β j))
+
 public section
 
 public theorem boxFeasR_ofRat_iff (P : UnifiedProb) (β : RVec P.p) :
@@ -242,6 +179,35 @@ public theorem objR_ofRat (P : UnifiedProb) (β : RVec P.p) (s : Fin P.effNg →
   congr 1
   · congr 1; unfold normSqR; exact finSumR_congr fun i => by rw [P.resR_ofRat]
   · exact finSumR_congr fun g => P.blockPenR_ofRat g β (s g)
+
+public theorem l0ObjR_ofRat (P : UnifiedProb) (lam0 : RVec P.p) (β : RVec P.p) :
+    P.l0ObjR lam0 (fun j => ofRat (R := R) (β j)) =
+      ofRat ((1 / 2) * normSq (P.res β) +
+        finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j))) := by
+  unfold l0ObjR; rw [ofRat_add, ofRat_mul, ofRat_normSq, ofRat_finSum]
+  congr 1
+  · congr 1; unfold normSqR; exact finSumR_congr fun i => by rw [P.resR_ofRat]
+  · refine finSumR_congr fun j => ?_
+    rw [ofRat_add, P.penCoordR_ofRat]; congr 1
+    by_cases h0 : β j = 0
+    · simp [h0, ofRat_zero]
+    · have h0R : ofRat (R := R) (β j) ≠ 0 := fun h => h0 (ofRat_eq_zero_iff.mp h)
+      simp [h0, h0R]
+
+public theorem l0ObjR_eq_objR_add_l0 (P : UnifiedProb) (lam0 : RVec P.p)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen) (β : Fin P.p → R) :
+    P.l0ObjR lam0 β = P.objR β (fun _ => 0) +
+      finSumR (fun j => open Classical in if β j = 0 then (0 : R) else ofRat (lam0 j)) := by
+  unfold l0ObjR objR
+  have hblk : finSumR (fun g : Fin P.effNg => P.blockPenR g β 0) =
+      finSumR (fun j : Fin P.p => P.penCoordR j (β j)) := by
+    have hcongr : finSumR (fun g : Fin P.effNg => P.blockPenR g β 0) =
+        finSumR (fun g : Fin P.effNg =>
+          rangeSumR (P.g0 g) (P.g1 g) (fun j => P.penCoordR j (β j))) :=
+      finSumR_congr fun g => by unfold blockPenR; rw [hbwen g]
+    rw [hcongr]
+    exact finSumR_rangeSumR_partition P.gPtr P.hgPtr0 P.hgPtrLast P.hgPtrMono _
+  rw [hblk, finSumR_add]; grind
 
 end
 end UnifiedProb
@@ -779,6 +745,76 @@ private theorem cardFeas_of_eq {p : Nat} {mode : CardMode} {q : RVec p} {β' : F
   | atMost K => unfold CardFeas; unfold CardFeasR at hcard; omega
   | exact K => unfold CardFeas; unfold CardFeasR at hcard; omega
 
+/-- Extended-box (`Option Rat`) support- and `MinEffectFeas`-preserving rational approximation
+(covers finite boxes `[lo, hi]`, nonnegative half-lines `[0, +∞)`, and unconstrained `(-∞, +∞)`). -/
+public theorem exists_rat_approx_in_box_opt_min_effect (lo hi : Option Rat) (δ : Rat) (hδ : 0 ≤ δ)
+    (x : R) (hlo : loSatR lo x) (hhi : hiSatR hi x)
+    (hme : x = 0 ∨ ofRat (R := R) δ ≤ absR x) {ε : R} (hε : 0 < ε) :
+    ∃ q : Rat, loSat lo q ∧ hiSat hi q ∧ (q = 0 ↔ x = 0) ∧ (q = 0 ∨ δ ≤ q.abs) ∧
+      absR (ofRat (R := R) q - x) < ε := by
+  rcases archimedean x with ⟨M1, hM1⟩
+  rcases archimedean (-x) with ⟨M2, hM2⟩
+  let lo' : Rat := match lo with | some l => l | none => -((M2 : Rat) + 1)
+  let hi' : Rat := match hi with | some h => h | none => (M1 : Rat) + 1
+  have hlo' : ofRat (R := R) lo' ≤ x := by
+    cases lo with
+    | some l => exact hlo
+    | none => dsimp only [lo']; rw [ofRat_neg, ofRat_add]; have := zero_lt_one (R := R); grind
+  have hhi' : x ≤ ofRat (R := R) hi' := by
+    cases hi with
+    | some h => exact hhi
+    | none => dsimp only [hi']; rw [ofRat_add]; have := zero_lt_one (R := R); grind
+  rcases exists_rat_approx_in_box_min_effect lo' hi' δ hδ x hlo' hhi' hme hε with
+    ⟨q, hql, hqh, hsupp, hmeq, hdist⟩
+  refine ⟨q, ?_, ?_, hsupp, hmeq, hdist⟩
+  · cases lo with
+    | none => trivial
+    | some _ => exact hql
+  · cases hi with
+    | none => trivial
+    | some _ => exact hqh
+
+/-- Support- & `MinEffectFeas`-preserving rational approximation directly on `UnifiedProb.l0ObjR`
+via `UnifiedProb.objR_continuous` at `s = 0` (ZERO `toBwenProblem`, ZERO `hlo`, ZERO `hhi`, ZERO
+`hcurv` — covers nonnegative Beer-Lambert `[0, +∞)^p` and zero-curvature columns!). -/
+public theorem UnifiedProb.exists_rat_approx_l0_same_supp (P : UnifiedProb) (lam0 : RVec P.p)
+    (hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen) {δ_min : Rat} (hδ : 0 ≤ δ_min)
+    (β' : Fin P.p → R) (hβ' : P.BoxFeasR β') (hme : MinEffectFeasR δ_min β')
+    {ε : R} (hε : 0 < ε) :
+    ∃ q : RVec P.p, P.BoxFeas q ∧ (∀ j : Fin P.p, q j = 0 ↔ β' j = 0) ∧
+      supportCount q = supportSizeR β' ∧ MinEffectFeas δ_min q ∧
+      absR (P.l0ObjR lam0 (fun j => ofRat (R := R) (q j)) - P.l0ObjR lam0 β') < ε := by
+  rcases P.objR_continuous β' (fun _ => 0) hε with ⟨δ, hδ_pos, hcont⟩
+  have hex : ∀ j : Fin P.p,
+      ∃ qj : Rat, loSat (P.lo j) qj ∧ hiSat (P.hi j) qj ∧ (qj = 0 ↔ β' j = 0) ∧
+        (qj = 0 ∨ δ_min ≤ qj.abs) ∧ absR (ofRat (R := R) qj - β' j) < δ :=
+    fun j => exists_rat_approx_in_box_opt_min_effect (P.lo j) (P.hi j) δ_min hδ (β' j)
+      (hβ' j).1 (hβ' j).2 (hme j) hδ_pos
+  let q : RVec P.p := fun j => Classical.choose (hex j)
+  have hq := fun j => Classical.choose_spec (hex j)
+  have hsupp_eq : suppEqR (fun j => ofRat (R := R) (q j)) β' := fun j => by
+    rw [ofRat_eq_zero_iff]; exact (hq j).2.2.1
+  have hcard_eq : supportCount q = supportSizeR β' := by
+    rw [← L0BwenProb.supportSizeR_ofRat (R := R) q]
+    exact L0BwenProb.supportSizeR_eq_of_suppEq _ _ hsupp_eq
+  have hl0_same :
+      finSumR (fun j => open Classical in if ofRat (R := R) (q j) = 0 then (0 : R)
+        else ofRat (lam0 j)) =
+      finSumR (fun j => open Classical in if β' j = 0 then (0 : R) else ofRat (lam0 j)) := by
+    refine finSumR_congr fun j => ?_
+    by_cases h0 : β' j = 0
+    · simp [h0, (hsupp_eq j).mpr h0]
+    · have h0q : ofRat (R := R) (q j) ≠ 0 := fun hz => h0 ((hsupp_eq j).mp hz)
+      simp [h0, h0q]
+  have hdiff : P.l0ObjR lam0 (fun j => ofRat (R := R) (q j)) - P.l0ObjR lam0 β' =
+      P.objR (fun j => ofRat (R := R) (q j)) (fun _ => 0) - P.objR β' (fun _ => 0) := by
+    rw [P.l0ObjR_eq_objR_add_l0 lam0 hbwen, P.l0ObjR_eq_objR_add_l0 lam0 hbwen, hl0_same]; grind
+  refine ⟨q, fun j => ⟨(hq j).1, (hq j).2.1⟩, fun j => (hq j).2.2.1, hcard_eq,
+    fun j => (hq j).2.2.2.1, ?_⟩
+  rw [hdiff]
+  exact hcont (fun j => ofRat (q j)) (fun _ => 0) (fun j => (hq j).2.2.2.2) (fun _ => by
+    rw [show (0 : R) - 0 = 0 by grind, absR_zero]; exact hδ_pos)
+
 /-- Core support- & `MinEffectFeas`-preserving rational approximation for `L0BwenProb`. -/
 public theorem L0BwenProb.exists_rat_approx_same_supp {m p : Nat} (P : L0BwenProb m p)
     {δ_min : Rat} (hδ : 0 ≤ δ_min) (β' : Fin p → R)
@@ -1305,8 +1341,12 @@ end StrongConvexity
 #assert_std3 BwenProblem.objR_continuous
 #assert_std3 BwenProblem.lift_rat_opt_to_archimedean
 #assert_std3 UnifiedProb.objR_ofRat
+#assert_std3 UnifiedProb.l0ObjR_ofRat
+#assert_std3 UnifiedProb.l0ObjR_eq_objR_add_l0
 #assert_std3 UnifiedProb.objR_continuous
 #assert_std3 UnifiedProb.lift_rat_opt_to_archimedean
+#assert_std3 exists_rat_approx_in_box_opt_min_effect
+#assert_std3 UnifiedProb.exists_rat_approx_l0_same_supp
 #assert_std3 L0BwenProb.objR_ofRat
 #assert_std3 L0BwenProb.exists_rat_approx_same_supp
 #assert_std3 L0BwenProb.lift_rat_l0_opt_to_archimedean

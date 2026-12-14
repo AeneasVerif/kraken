@@ -254,6 +254,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.RealTransBase
 public import LeanQbe.T.Examples.Flint.Proofs.RealTransExp
 public import LeanQbe.T.Examples.Flint.Proofs.RealTransLog
 public import LeanQbe.T.Examples.Flint.Proofs.RealTransTrig
+public import LeanQbe.T.Examples.Flint.Proofs.RurCert
 public import LeanQbe.T.Examples.Flint.Proofs.UlongExtras
 public import LeanQbe.T.Examples.Flint.Proofs.UlongMath
 public import LeanQbe.T.Examples.Flint.Ref.Ca

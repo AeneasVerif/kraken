@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 
@@ -160,3 +160,28 @@ public theorem hdrAt_eq_dimacs_array64 (hp : BitVec 64) (h : FullHdr) :
   · intro hm; exact (array_eq_bytesOf (t := i64) (hp + 32) _ hfit hm).symm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Internal
+
+public theorem kissatZeroTables1Spec_xfree : Spec.XFree kissatZeroTables1Spec :=
+  fun _ _ _ _ _ h => h
+
+public theorem kissatZeroTables2Spec_xfree : Spec.XFree kissatZeroTables2Spec :=
+  fun _ _ _ _ _ h => h
+
+public theorem kissatInitHeaderSpec_xfree : Spec.XFree kissatInitHeaderSpec :=
+  fun _ _ _ _ _ h => h
+
+public theorem kissatCalcMaxVarsSpec_xfree : Spec.XFree kissatCalcMaxVarsSpec :=
+  fun _ _ _ _ _ h => h
+
+public theorem kissatCalcExtendCapSpec_xfree : Spec.XFree kissatCalcExtendCapSpec :=
+  fun _ _ _ _ _ h => h
+
+public theorem kissatCalcScratchCapSpec_xfree : Spec.XFree kissatCalcScratchCapSpec :=
+  fun _ _ _ _ _ h => h
+
+public theorem kissatInitArenasSpec_xfree : Spec.XFree kissatInitArenasSpec :=
+  fun _ _ _ _ _ h => h
+
+end LeanQbe.T.Examples.Kissat.Spec.Internal

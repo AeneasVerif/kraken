@@ -5,9 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -122,25 +121,19 @@ private theorem deactivateMem_eq_stage1 (p : BitVec 64) (h : FullHdr) (vals : Li
     (fl qp qn qs hp ps : List (BitVec 32)) (sc : List (BitVec 64)) (R : Mem 64 → Prop) :
     (deactivateMem p h vals fl qp qn qs hp ps sc ⋆ R) =
       (deactStage1Mem p h vals fl ⋆ (deactFixed6 h qp qn qs hp ps sc ⋆ R)) := by
-  funext m; apply propext; constructor
-  · intro hm; unfold deactivateMem at hm; unfold deactStage1Mem deactFixed6; exact sep_ac hm
-  · intro hm; unfold deactStage1Mem deactFixed6 at hm; unfold deactivateMem; exact sep_ac hm
+  sep_perm [deactivateMem, deactStage1Mem, deactFixed6]
 
 private theorem deactivateMem_eq_vmtf (p : BitVec 64) (h : FullHdr) (vals : List (BitVec 8))
     (fl qp qn qs hp ps : List (BitVec 32)) (sc : List (BitVec 64)) (R : Mem 64 → Prop) :
     (deactivateMem p h vals fl qp qn qs hp ps sc ⋆ R) =
       (deactVmtfMem p h qp qn qs ⋆ (deactVmtfFixed h vals fl hp ps sc ⋆ R)) := by
-  funext m; apply propext; constructor
-  · intro hm; unfold deactivateMem at hm; unfold deactVmtfMem deactVmtfFixed; exact sep_ac hm
-  · intro hm; unfold deactVmtfMem deactVmtfFixed at hm; unfold deactivateMem; exact sep_ac hm
+  sep_perm [deactivateMem, deactVmtfMem, deactVmtfFixed]
 
 private theorem deactivateMem_eq_heap (p : BitVec 64) (h : FullHdr) (vals : List (BitVec 8))
     (fl qp qn qs hp ps : List (BitVec 32)) (sc : List (BitVec 64)) (R : Mem 64 → Prop) :
     (deactivateMem p h vals fl qp qn qs hp ps sc ⋆ R) =
       (HeapMem p h hp ps sc ⋆ (deactHeapFixed h vals fl qp qn qs ⋆ R)) := by
-  funext m; apply propext; constructor
-  · intro hm; unfold deactivateMem at hm; unfold HeapMem deactHeapFixed; exact sep_ac hm
-  · intro hm; unfold HeapMem deactHeapFixed at hm; unfold deactivateMem; exact sep_ac hm
+  sep_perm [deactivateMem, HeapMem, deactHeapFixed]
 
 private theorem deactStage1Mem_cfg {p : BitVec 64} {h1 h2 : FullHdr} (hc : h1.cfg = h2.cfg)
     (vals : List (BitVec 8)) (fl : List (BitVec 32)) :
@@ -199,11 +192,7 @@ private theorem deact_stage1_to_vmtf {p : BitVec 64} {h1 h : FullHdr} (hc : h1.c
         (array (t := i32) h.flags fl1 ⋆
           (deactFixed6 h qp qn qs hp ps sc ⋆ R)))) m) :
     (deactVmtfMem p h1 qp qn qs ⋆ (deactVmtfFixed h vals fl1 hp ps sc ⋆ R)) m := by
-  rw [deactVmtfMem_cfg hc]
-  unfold deactFixed6 at hm
-  unfold deactVmtfFixed
-  dsimp only [FullHdr.At]
-  exact sep_ac hm
+  rw [deactVmtfMem_cfg hc]; fperm [deactFixed6, deactVmtfFixed] hm
 
 @[expose] public def DeactCompat (h0 h1 : FullHdr)
     (vals0 vals1 : List (BitVec 8))

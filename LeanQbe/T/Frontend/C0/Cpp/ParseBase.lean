@@ -452,15 +452,6 @@ public def tryEvalParserConstNat (e : CppExpr) : ParserM (Option Nat) := do
   | .error _ =>
     pure none
 
-def evalParserConstNat (e : CppExpr) : ParserM Nat := do
-  let st ← get
-  match evalConstInt (earlyEvalEnv st) {} 512 e with
-  | .ok v =>
-    if v >= 0 then pure v.toNat
-    else failAt "negative array/bitfield/container dimension"
-  | .error err =>
-    failAt s!"dimension must be a compile-time non-negative constant ({err})"
-
 public def tryRecordEarlyConst (nm : String) (e : CppExpr) : ParserM Unit := do
   let st ← get
   if let .ok v := evalConstInt (earlyEvalEnv st) {} 512 e then

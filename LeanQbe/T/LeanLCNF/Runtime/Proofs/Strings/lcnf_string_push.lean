@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
@@ -46,6 +45,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
+open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 private theorem push_inplace_wp (Γ : Env)
     (hr2b_utf8_write : Γ.Has "r2b_utf8_write" r2bUtf8WriteSpec)
@@ -392,12 +392,6 @@ private theorem push_slow_wp (Γ : Env)
                   (fun h => absurd h ?_) hcanR' hm4'
                 intro ⟨h1, h2⟩; apply hinp; rw [List.length_append, hencLen] at h2; exact ⟨h1, h2⟩
 
-local macro "l4b_lets" : tactic => `(tactic| repeat (
-  rw [wp_let]
-  dsimp (config := { zeta := false }) only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool,
-    vals, Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
-  try rw [ite_eq_right (by decide)]))
-
 /-- `Γ`-parametric WP soundness proof for `lcnf_string_push` against `lcnfStringPushSpec`. -/
 public theorem lcnf_string_push_wp (Γ : Env)
     (hr2b_utf8_len : Γ.Has "r2b_utf8_len" r2bUtf8LenSpec)
@@ -427,21 +421,21 @@ public theorem lcnf_string_push_wp (Γ : Env)
       (BitVec.ofNat 64 ((strPayload sObj).length + 1)) ?_ ?_
   · simpa only [Arg.val_var, Arg.val_imm, lift2,
       show (8 : BitVec 64) = 8#64 from rfl] using str_load_sz hcanon hmS
-  · l4b_lets
+  · frecipe l4b_lets
     refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (BitVec.ofNat 64 sObj.cap) ?_ ?_
     · simpa only [Arg.val_var, lift2,
         show (16 : BitVec 64) = 16#64 from rfl] using str_load_cap hcanon hmS
-    · l4b_lets
+    · frecipe l4b_lets
       refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (BitVec.ofNat 64 sObj.strLen) ?_ ?_
       · simpa only [Arg.val_var, lift2,
           show (24 : BitVec 64) = 24#64 from rfl] using str_load_len hcanon hmS
-      · l4b_lets
+      · frecipe l4b_lets
         refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ sObj.header ?_ ?_
         · simpa only [Arg.val_var, lift2] using str_load_hdr hcanon hmS
-        · l4b_lets
+        · frecipe l4b_lets
           refine LeanQbe.T.wp_call_of_spec _ _ (hr2b_utf8_len _ _ _ _ ?_)
           dsimp only [r2bUtf8LenSpec, vals, Tup.map, Arg.val]
-          l4b_lets
+          frecipe l4b_lets
           have h1bv : (1 : BitVec 64) = 1#64 := rfl
           have hmaxBv : (268435415 : BitVec 64) = 268435415#64 := rfl
           have hmaskBv : (4294967295 : BitVec 64) = 4294967295#64 := rfl
@@ -489,7 +483,7 @@ public theorem lcnf_string_push_wp (Γ : Env)
               dsimp only [bs0, clen, cp] at hnotGe hclenLe
               simp only [BitVec.ule, decide_eq_true_eq] at hT
               wnf_omega), fun _ => ?_⟩
-            l4b_lets
+            frecipe l4b_lets
             dsimp only [clen, cp] at hnewSzEq
             have hnewSzEq' : BitVec.ofNat 64 (strPayload sObj).length +
                 BitVec.ofNat 64 (utf8LenNat (c &&& 4294967295#64).toNat) =
@@ -525,7 +519,7 @@ public theorem lcnf_string_push_wp (Γ : Env)
               · intro _ _ m1 hm1
                 subst m1
                 change LeanQbe.T.wp _ _ _ _ _
-                l4b_lets
+                frecipe l4b_lets
                 refine LeanQbe.T.wp_join_group
                   (P := fun (xs : Tup Val [i64]) m2 => match xs with
                     | (nc, PUnit.unit) => m2 = m ∧ nc = BitVec.ofNat 64 newCap) ?_ ?_

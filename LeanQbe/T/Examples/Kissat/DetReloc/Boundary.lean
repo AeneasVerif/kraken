@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Det.BoundaryKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat
@@ -108,11 +108,6 @@ private theorem split_work_ext {inPtr workPtr : BitVec 64} {cnfBytes w ext tail 
   rcases sep_iff.mp hma with ⟨_, _, hu_a, _, rfl, rfl⟩
   rw [← hu_a] at hu hdj_ab; exact ⟨hu.symm, hdj_ab⟩
 
-private theorem wp_jnz_var1_false_iff {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {b : Bool} {t e : Expr Val Cont rs} {m : Mem 64} (hb : b = false) :
-    wp Γ Q X (.jnz (Arg.var (b, ()).fst) t e) m ↔ wp Γ Q X e m := by
-  rw [wp_jnz]; subst hb; simp
-
 private theorem initWorkspace_step_of_initState
     {inPtr workPtr fuel : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
     (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wlen) (hw3456 : 3456 ≤ wlen)
@@ -156,19 +151,16 @@ private theorem initWorkspace_step_of_initState
         (fun (r : Tup Val [i64]) m' => r = (0#64, PUnit.unit) ∧ m' = m_out)
         (fun _ _ _ _ => False) := by
       unfold Func.wp Src.Internal.kissat_init_workspace_body
-      c0_hstraight
-      rw [wp_jnz_var1_false_iff hlt_av']
-      c0_hstraight
-      rw [wp_jnz_var1_false_iff hlt_ov']
-      c0_hstraight
+      fsteps_straight
+      refine jnz_false hlt_av' ?_
+      fsteps_straight
+      refine jnz_false hlt_ov' ?_
+      fsteps_straight
       rw [show workPtr + (2304 : BitVec 64) = hdr_addr from rfl, hsub_av]
-      dsimp only [wp]
       refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (r_is, ()) ∧ m' = m_out)
           fnInitState_mem hris ⟨rfl, rfl⟩, ?_,
         fun _ _ _ _ h => h⟩
-      rintro r m' ⟨rfl, rfl⟩; c0_hstraight
-      refine ⟨fun h => ?_, fun _ => by c0_hstraight; exact ⟨rfl, rfl⟩⟩
-      dsimp only [Arg.val] at h; rw [hf_is] at h; cases h
+      rintro r m' ⟨rfl, rfl⟩; subst hf_is; fguard; fsteps_straight; exact ⟨rfl, rfl⟩
     obtain ⟨f_iw, r_iw, m_iw, hiw_run, hok⟩ :=
       interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnInitWorkspace_mem hwp_iw
     rw [hok.1, hok.2] at hiw_run; exact ⟨f_iw, hiw_run⟩
@@ -180,23 +172,19 @@ private theorem initWorkspace_step_of_initState
         (fun (r : Tup Val [i64]) m' => r = (workPtr + 2304#64, PUnit.unit) ∧ m' = m_pt)
         (fun _ _ _ _ => False) := by
       unfold Func.wp Src.Internal.kissat_init_workspace_body
-      c0_hstraight
-      rw [wp_jnz_var1_false_iff hlt_av']
-      c0_hstraight
-      rw [wp_jnz_var1_false_iff hlt_ov']
-      c0_hstraight
+      fsteps_straight
+      refine jnz_false hlt_av' ?_
+      fsteps_straight
+      refine jnz_false hlt_ov' ?_
+      fsteps_straight
       rw [show workPtr + (2304 : BitVec 64) = hdr_addr from rfl, hsub_av]
-      dsimp only [wp]
       refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (r_is, ()) ∧ m' = m_out)
           fnInitState_mem hris ⟨rfl, rfl⟩, ?_,
         fun _ _ _ _ h => h⟩
-      rintro r m' ⟨rfl, rfl⟩; c0_hstraight
-      refine ⟨fun _ => ?_, fun h => ?_⟩
-      · c0_hstraight
-        refine ⟨_, _, runEnv_call_intro (P := fun r' m'' => r' = () ∧ m'' = m_pt)
-            fnMem_tiers0 hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
-        rintro r' m'' ⟨rfl, rfl⟩; c0_hstraight; exact ⟨rfl, rfl⟩
-      · dsimp only [Arg.val] at h; rw [ht_is] at h; cases h
+      rintro r m' ⟨rfl, rfl⟩; subst ht_is; fguard; fsteps_straight
+      refine ⟨_, _, runEnv_call_intro (P := fun r' m'' => r' = () ∧ m'' = m_pt)
+          fnMem_tiers0 hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
+      rintro r' m'' ⟨rfl, rfl⟩; fsteps_straight; exact ⟨rfl, rfl⟩
     obtain ⟨f_iw, r_iw, m_iw, hiw_run, hok⟩ :=
       interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnInitWorkspace_mem hwp_iw
     rw [hok.1, hok.2] at hiw_run; exact ⟨f_iw, hiw_run⟩
@@ -220,10 +208,10 @@ private theorem run_initState_of_initStateImpl
       (fun r m' => r = (r_is, ()) ∧ m' = m_out) (fun _ _ _ _ => False) := by
     have := hbuf.work_fit; have _ : 3456 ≤ wlen := hw3456
     unfold Func.wp Src.Internal.kissat_init_state_body
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (r_is, ()) ∧ m' = m_out)
       fnMem_initStateImpl' hisi ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
-    rintro r m' ⟨rfl, rfl⟩; c0_hstraight; exact ⟨rfl, rfl⟩
+    rintro r m' ⟨rfl, rfl⟩; fsteps_straight; exact ⟨rfl, rfl⟩
   obtain ⟨f_is, r_out, m_out', hrun_out, hok_out⟩ :=
     interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnInitState_mem hwp_is
   rw [hok_out.1, hok_out.2] at hrun_out; exact ⟨f_is, hrun_out⟩

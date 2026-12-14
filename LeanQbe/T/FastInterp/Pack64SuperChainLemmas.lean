@@ -720,7 +720,7 @@ private theorem pc_addK_toNat_of_lt {P : Prog} {pp : PackedProg} (hm : checkMeta
 
 private theorem u8_op2_7_props {op : UInt8} (h : (op == 2 || op == 7) = true) :
     (op == 23 || op == 56) = false := by
-  revert op h; decide
+  cases op with | ofBitVec op => revert op h; decide
 
 private theorem superDeadAt_op2_7_dirty {op : UInt8} {k3 : BaseKind}
     {words : ByteArray} {codeSize : Nat} {hw : words.size = codeSize * 8}
@@ -750,7 +750,7 @@ private theorem superDeadAt_op2_7_dirty {op : UInt8} {k3 : BaseKind}
 
 private theorem u8_op23_56_props {op : UInt8} (h : (op == 23 || op == 56) = true) :
     (op == 2 || op == 7) = false ∧ (149 ≤ op && op ≤ 155) = false := by
-  revert op h; decide
+  cases op with | ofBitVec op => revert op h; decide
 
 private theorem superDeadAt_skip1_br_dirty {desc : SuperDesc} {words : ByteArray} {codeSize : Nat}
   {hw : words.size = codeSize * 8} {hlt : words.size < packWordsLimit} {pc entry : Nat}
@@ -780,7 +780,7 @@ private theorem superDeadAt_skip1_br_dirty {desc : SuperDesc} {words : ByteArray
 
 private theorem u8_range149_155_props {op : UInt8} (h : (149 ≤ op && op ≤ 155) = true) :
     (op == 2 || op == 7) = false ∧ (op == 23 || op == 56) = false := by
-  revert op h; decide
+  cases op with | ofBitVec op => revert op h; decide
 
 private theorem superDeadAt_cmp_sel_dirty {op : UInt8} {k1 : BaseKind}
     {words : ByteArray} {codeSize : Nat} {hw : words.size = codeSize * 8}

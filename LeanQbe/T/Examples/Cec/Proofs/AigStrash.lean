@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Examples.Cec.Src.AigStrash
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_subst_lit
+public import LeanQbe.T.Examples.Cec.Spec.Header
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
 import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_mk_and
 import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_aig_xor

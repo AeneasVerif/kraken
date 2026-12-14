@@ -4,18 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_reason
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_binary_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_deduce_first_uip_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_large_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_on_the_fly_subsume
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_reset_analyzed
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_record_glue_used
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 
 /-!
 # Small-Footprint Upstream `Watch` Callee Specs for `Proofs.Deduce` (`Proofs.Deduce.Deps`)
@@ -28,9 +22,84 @@ module has not yet landed.
 
 set_option autoImplicit false
 
+namespace LeanQbe.T.Examples.Kissat.Spec.Deduce
+
+open Std.Internal.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Reduce
+
+public theorem M6ExtW2aRel.refl (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
+  fun hi => ⟨hi, fun _ _ _ => rfl⟩
+
+public theorem M6ExtW2aRel.trans {e1 e2 e3 : List (BitVec 64)}
+    (h12 : M6ExtW2aRel e1 e2) (h23 : M6ExtW2aRel e2 e3) : M6ExtW2aRel e1 e3 := by
+  intro hi
+  obtain ⟨hi2, hp12⟩ := h12 hi
+  obtain ⟨hi3, hp23⟩ := h23 hi2
+  exact ⟨hi3, fun k h1 h8 => (hp23 k h1 h8).trans (hp12 k h1 h8)⟩
+
+public theorem anaLitArrs_nodup : anaLitArrs.Nodup := by decide
+public theorem resetAnaArrs_nodup : resetAnaArrs.Nodup := by decide
+public theorem otfsSubsumeArrs_nodup : otfsSubsumeArrs.Nodup := by decide
+public theorem otfsBinArrs_nodup : otfsBinArrs.Nodup := by decide
+public theorem otfsLargeArrs_nodup : otfsLargeArrs.Nodup := by decide
+public theorem analyzeRsnArrs_nodup : analyzeRsnArrs.Nodup := by decide
+public theorem deduceArrs_nodup : deduceArrs.Nodup := by decide
+
+public theorem anaLitArrs_sub_analyzeRsn : anaLitArrs ⊆ analyzeRsnArrs := by decide
+public theorem anaLitArrs_sub_deduce : anaLitArrs ⊆ deduceArrs := by decide
+public theorem resetAnaArrs_sub_deduce : resetAnaArrs ⊆ deduceArrs := by decide
+public theorem otfsSubsumeArrs_sub_deduce : otfsSubsumeArrs ⊆ deduceArrs := by decide
+public theorem otfsBinArrs_sub_deduce : otfsBinArrs ⊆ deduceArrs := by decide
+public theorem otfsLargeArrs_sub_deduce : otfsLargeArrs ⊆ deduceArrs := by decide
+public theorem analyzeRsnArrs_sub_deduce : analyzeRsnArrs ⊆ deduceArrs := by decide
+
+namespace DeduceHdrFrame
+
+public theorem refl (h : FullHdr) : DeduceHdrFrame h h := ⟨rfl, rfl⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : DeduceHdrFrame h₁ h₂) (h₂₃ : DeduceHdrFrame h₂ h₃) : DeduceHdrFrame h₁ h₃ :=
+  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.static.trans h₁₂.static⟩
+
+end DeduceHdrFrame
+
+public theorem SparseWatchesInv.layout {F_cur : List (List Nat)} {h : FullHdr}
+    {ar wvec wstk : List (BitVec 32)} (hw : SparseWatchesInv F_cur h ar wvec wstk) :
+    WatchStackLayout h wvec wstk :=
+  ⟨hw.bounds, hw.pos_off, hw.disjoint, hw.no_sentinel⟩
+
+public theorem DeduceLengthsOk.toResetAna {h : FullHdr} {vs : ArrVals}
+    (hl : DeduceLengthsOk h vs) : ResetAnaOk h vs :=
+  ⟨hl.max_vars_lt, hl.cur_vars_le, hl.min_clr_len_le, hl.mark_len, hl.work_stk1_len⟩
+
+public theorem DeduceLengthsOk.toOtfsSubsume {h : FullHdr} {vs : ArrVals}
+    (hl : DeduceLengthsOk h vs) : OtfsSubsumeOk h vs :=
+  ⟨hl.max_vars_lt, hl.arena_cap_lt, hl.cur_vars_le, hl.arena_len_le, hl.trail_end_le,
+   hl.arena_len_arr⟩
+
+public theorem DeduceLengthsOk.toOtfsBin {h : FullHdr} {vs : ArrVals}
+    (hl : DeduceLengthsOk h vs) : OtfsBinOk h vs :=
+  ⟨hl.toOtfsSubsume, hl.wcap_lt, hl.wlen_le, hl.level_len, hl.flags_len, hl.watch_vec_len,
+   hl.watch_stk_len, hl.wsort_len, hl.glue_used_len⟩
+
+public theorem DeduceLengthsOk.toOtfsLarge {h : FullHdr} {vs : ArrVals}
+    (hl : DeduceLengthsOk h vs) : OtfsLargeOk h vs :=
+  ⟨hl.toOtfsBin⟩
+
+public theorem DeduceCutInvW.toOtfs {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hc : DeduceCutInvW F0 F_cur cut hp h ext vs) :
+    DeduceOtfsInvW F0 F_cur hp h ext vs :=
+  ⟨hc.m6, hc.lengths, hc.core.toDeduceOtfsCoreInvW, hc.mrk_zero⟩
+
+end LeanQbe.T.Examples.Kissat.Spec.Deduce
+
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

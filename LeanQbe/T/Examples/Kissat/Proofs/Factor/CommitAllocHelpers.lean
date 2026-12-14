@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.CommitWatchHelpers
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc
@@ -65,7 +65,7 @@ public theorem list_nodup_lt_length_le : ∀ (n : Nat) (xs : List Nat),
         omega
       exact Nat.le_trans (list_nodup_lt_length_le n xs hnd hlt') (Nat.le_succ n)
 
-public theorem commit_bvaExtend_ok {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commit_bvaExtend_ok {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 : FullHdr} {vs0 : ArrVals} {bk bump : Nat}
     (hw : FactorWitnessInv F0 F_cur h0 vs0)
     (hm : FactorBvaMatrixInv F_cur h0 vs0 (bk + 1) bump) :
@@ -699,7 +699,7 @@ public theorem commit_lt_two_pow_31_sub_1 {h : FullHdr} (hb : FactorHdrBounds h)
 
 /-! ## 4. Shared Phase Packages, Flag Updates, and Epilogue Helpers -/
 
-public structure CommitPkg (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
+public structure CommitPkg (F0 : Std.Internal.Sat.CNF Nat) (F_cur : List (List Nat))
     (h0 : FullHdr) (vs0 : ArrVals) (hp cv al rsz : Val i64) (ar sb : List (BitVec 32))
     (R : Mem 64 → Prop) (h : FullHdr) (vs : ArrVals) (m : Mem 64) : Prop where
   st : CommitState F0 F_cur h0 vs0 h vs
@@ -710,7 +710,7 @@ public structure CommitPkg (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
   hsb : vs.scratch_buf = sb
   mem : CommitMem hp h h vs vs R m
 
-public structure Commit2bPkg (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
+public structure Commit2bPkg (F0 : Std.Internal.Sat.CNF Nat) (F_cur : List (List Nat))
     (h0 : FullHdr) (vs0 : ArrVals) (hp cv rsz : Val i64) (R : Mem 64 → Prop)
     (h : FullHdr) (vs : ArrVals) (m : Mem 64) : Prop where
   st : CommitState F0 F_cur h0 vs0 h vs
@@ -720,7 +720,7 @@ public structure Commit2bPkg (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
   hsb : vs.scratch_buf = vs0.scratch_buf
   mem : CommitMem hp h h vs vs R m
 
-public structure Commit4Pkg (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
+public structure Commit4Pkg (F0 : Std.Internal.Sat.CNF Nat) (F_cur : List (List Nat))
     (h0 : FullHdr) (vs0 : ArrVals) (hp : Val i64) (bk bk2_nat : Nat)
     (R : Mem 64 → Prop) (h : FullHdr) (vs : ArrVals) (m : Mem 64) : Prop where
   st : CommitState F0 F_cur h0 vs0 h vs
@@ -744,7 +744,7 @@ public theorem commitMem_set_hdr {hp : BitVec 64} {h' h : FullHdr} {vs : ArrVals
   commitMem_of_arrSet (commitMem_to_arrSet hcfg (fun _ _ _ => rfl) hm)
 
 public theorem wp_join_bpkg {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
     {hp cv al rsz fl : Val i64} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop}
     {k : Tup Val [Ty.bool, Ty.bool] → Expr Val Cont rs}
     {entry : Tup Cont [[Ty.bool, Ty.bool]] → Expr Val Cont rs}
@@ -876,7 +876,7 @@ private theorem commitMem_set_repr_mem {hp : BitVec 64} {h : FullHdr} {vs : ArrV
     CommitMem hp h h (vs.set .repr rep') (vs.set .repr rep') R m := by
   dsimp only [CommitMem, ArrVals.set]; framecalc using hm
 
-public theorem phase1_reserve {Γ : Env} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem phase1_reserve {Γ : Env} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {hp wat : Val i64}
     {R : Mem 64 → Prop} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
     (hFill : Γ.Has "kissat_fill_u64" Limits.fillU64Spec)
@@ -1073,7 +1073,7 @@ public theorem phase2b_load_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       List.getElem?_eq_getElem hmn_lt, Option.getD_some] at hk
   dsimp only [CommitMem] at hm; sym => fsteps_nogrp; ftactic => exact hk
 
-public theorem factorRowRefOk_large_props {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem factorRowRefOk_large_props {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {cref : BitVec 32}
     (st : CommitState F0 F_cur h0 vs0 h vs)
     (hro : FactorRowRefOk h.cur_vars.toNat h.max_vars.toNat h.arena_len.toNat vs.arena cref)
@@ -1127,7 +1127,7 @@ public theorem epilogue_hdr_fin {hp : BitVec 64} {h' h : FullHdr} {vs : ArrVals}
   hk (commitMem_set_hdr hcfg hm)
 
 public theorem epilogue_common_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp ws_p : Val i64} {defr : Val Ty.bool} {gd id : Val i64}
     {R : Mem 64 → Prop} {cont : Expr Val Cont rs}
     (hws : ws_p = h.wsort) (hFill : Γ.Has "kissat_fill_u64" Limits.fillU64Spec)
@@ -1234,7 +1234,7 @@ private theorem epilogue_ret_true_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
       omega
 
 public theorem epilogue_ret_true {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F1_cur : List (List Nat)} {h0 h2 : FullHdr}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F1_cur : List (List Nat)} {h0 h2 : FullHdr}
     {vs0 vs2 : ArrVals} {hp : Val i64} {bk32 bk2 fvLit0 bk1 : Val i32} {bk : Nat}
     {R : Mem 64 → Prop}
     (st2 : CommitState F0 F1_cur h0 vs0 h2 vs2) (hm2 : CommitMem hp h2 h2 vs2 vs2 R m)

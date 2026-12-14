@@ -271,3 +271,21 @@ theorem vfmadd231sd_nan_precedence :
       (fun st => st.zmms.get (.xmm .mm0)) =
       some (hi128 ++ (snan2 ||| 0x0008000000000000#64)) := by
   rfl
+
+-- `vcvtps2pd` (`.W512`) reads all 8 `f32` lanes from a 256-bit `ymm`/`m256` source (Audit P2-1).
+#guard
+  letI : Labels := ⟨fun _ => none⟩; letI : AddressSize := ⟨.W64⟩
+  let src256 : BitVec 256 :=
+    0x40400000#32 ++ 0x7f800000#32 ++ 0xc0000000#32 ++ 0x40800000#32 ++
+    0x3f000000#32 ++ 0xbf800000#32 ++ 0x40000000#32 ++ 0x3f800000#32
+  let exp512 : BitVec 512 :=
+    0x4008000000000000#64 ++ 0x7ff0000000000000#64 ++ 0xc000000000000000#64 ++
+    0x4010000000000000#64 ++ 0x3fe0000000000000#64 ++ 0xbff0000000000000#64 ++
+    0x4000000000000000#64 ++ 0x3ff0000000000000#64
+  let s0 : MachineData := { zmms := ({} : RegZmms).set (.ymm .mm1) src256 }
+  (match (AvxOperation.vcvtps2pd (w := .W512) (.zmm .mm0) (.avx (.ymm .mm1))).interp ⟨0, 1⟩ s0
+      (fun st => .done ⟨st, 1⟩) with
+    | .done st => st.data.zmms.get (.zmm .mm0) == exp512 | _ => false) &&
+  accessChecks ((AvxOperation.vcvtps2pd (w := .W512) (.zmm .mm0)
+      (.mem ⟨none, none, .int64 0x1000⟩)).interp ⟨0, 1⟩ s (fun st => .done ⟨st, 1⟩)) ==
+    some ([(0x1000, 0x1020)], [])

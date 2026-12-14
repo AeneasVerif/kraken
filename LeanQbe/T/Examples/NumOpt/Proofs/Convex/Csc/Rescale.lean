@@ -68,7 +68,7 @@ private theorem bisect_view_hdr {probPtr thetaPtr outPtr : BitVec 64}
         array64 thetaPtr thetaWs ⋆ R)) m := by
   unfold BisectMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords
     BwenCertOutMem BwenCertOutStruct.toWords at hm
-  unfold Shield; exact sep_cast hm (by ac_rfl)
+  unfold Shield; exact sep_cast hm (by fperm)
 
 private theorem bisect_view_grp {probPtr thetaPtr outPtr : BitVec 64}
     {ps : BwenCscProbStruct} {pb : CscProbBufs} {thetaWs : List (BitVec 64)}
@@ -86,7 +86,7 @@ private theorem bisect_view_grp {probPtr thetaPtr outPtr : BitVec 64}
         array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R)) m := by
   unfold BisectMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords at hm
   simp only [hne, ↓reduceIte] at hm
-  unfold Shield; exact sep_cast hm (by ac_rfl)
+  unfold Shield; exact sep_cast hm (by fperm)
 
 private theorem bisect_dot_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDot : Γ.Has "bwen_csc_dot_col" bwenCscDotColSpec)
@@ -297,12 +297,12 @@ public theorem bwen_csc_sgl_bisect_alpha_wp (Γ : Env)
                                                 · tactic =>
                                                     have hitLt : it.toNat < 52 := by assumption
                                                     have hit1 : (it + 1).toNat = it.toNat + 1 :=
-                                                      by bv_omega
+                                                      by wnf_omega
                                                     rw [hit1]; omega
                                                 · tactic =>
                                                     have hitLt : it.toNat < 52 := by assumption
                                                     have hit1 : (it + 1).toNat = it.toNat + 1 :=
-                                                      by bv_omega
+                                                      by wnf_omega
                                                     exact ⟨by rw [hit1]; omega, out2, hm2⟩
                                               · fcall hSqrtHi; fsteps
                                       · tactic => exact ⟨outI, hmI⟩
@@ -348,7 +348,7 @@ private theorem rescale_view_hdr {probPtr betaPtr rPtr thetaOutPtr outPtr : BitV
         (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ R)) m := by
   unfold CscRescaleMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords
     BwenCertOutMem BwenCertOutStruct.toWords at hm
-  unfold Shield; exact sep_cast hm (by ac_rfl)
+  unfold Shield; exact sep_cast hm (by fperm)
 
 private theorem rescale_view_grp {probPtr betaPtr rPtr thetaOutPtr outPtr : BitVec 64}
     {ps : BwenCscProbStruct} {pb : CscProbBufs} {betaWs rWs thetaWs : List (BitVec 64)}
@@ -367,7 +367,7 @@ private theorem rescale_view_grp {probPtr betaPtr rPtr thetaOutPtr outPtr : BitV
         array64 rPtr rWs ⋆ array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R)) m := by
   unfold CscRescaleMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords at hm
   simp only [hne, ↓reduceIte] at hm
-  unfold Shield; exact sep_cast hm (by ac_rfl)
+  unfold Shield; exact sep_cast hm (by fperm)
 
 private theorem rescale_of_hdr {probPtr betaPtr rPtr thetaOutPtr outPtr : BitVec 64}
     {ps : BwenCscProbStruct} {pb : CscProbBufs} {betaWs rWs thetaWs' : List (BitVec 64)}
@@ -390,7 +390,7 @@ private theorem rescale_of_hdr {probPtr betaPtr rPtr thetaOutPtr outPtr : BitVec
   unfold Shield at hm
   unfold CscRescaleMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords
     BwenCertOutMem BwenCertOutStruct.toWords
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 private c0_subexpr! cscRescaleAlphaLoopSub from bwen_csc_rescale_dual_body at
   [to_group, body 0, to_jnz, jnzF,
@@ -451,13 +451,13 @@ private theorem csc_rescale_retry_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           refine head_wp_call (vs := (probPtr, betaPtr, thetaOutPtr, outPtr, ())) rfl
             (hDual (probPtr, betaPtr, thetaOutPtr, outPtr, ()) ml _ X
               ⟨ps, pb, M, P, betaWs, thL, outF, array64 rPtr rWs ⋆ R,
-                by unfold CscRescaleMem at hmL; exact sep_cast hmL (by ac_rfl),
+                by unfold CscRescaleMem at hmL; exact sep_cast hmL (by fperm),
                 hVal, hbetaL, hthL, fun ok out' m' hEq hok => ?_⟩)
           sym =>
             fsteps
             tactic =>
               exact hQ ok thL out' m' hthL
-                (by unfold CscRescaleMem; exact sep_cast hEq.2.2.2.2.2 (by ac_rfl)) hok
+                (by unfold CscRescaleMem; exact sep_cast hEq.2.2.2.2.2 (by fperm)) hok
   · refine wp_loop_inv (ts := [i64, i32])
       (fun (_, retry, ()) ml => retry.toNat ≤ 10 ∧
         CscRescaleInv probPtr betaPtr rPtr thetaOutPtr outPtr ps pb P betaWs rWs R ml)
@@ -473,11 +473,11 @@ private theorem csc_rescale_retry_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           refine head_wp_call (vs := (probPtr, betaPtr, thetaOutPtr, outPtr, ())) rfl
             (hDual (probPtr, betaPtr, thetaOutPtr, outPtr, ()) ml _ X
               ⟨ps, pb, M, P, betaWs, thR, outR, array64 rPtr rWs ⋆ R,
-                by unfold CscRescaleMem at hmR; exact sep_cast hmR (by ac_rfl),
+                by unfold CscRescaleMem at hmR; exact sep_cast hmR (by fperm),
                 hVal, hbetaL, hthRL, fun ok out1 m1 hEq hok => ?_⟩)
           have hm1 : CscRescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb
               betaWs rWs thR out1 R m1 := by
-            unfold CscRescaleMem; exact sep_cast hEq.2.2.2.2.2 (by ac_rfl)
+            unfold CscRescaleMem; exact sep_cast hEq.2.2.2.2.2 (by fperm)
           cases ok
           · have hU1 := rescale_view_hdr hm1
             sym =>
@@ -508,11 +508,11 @@ private theorem csc_rescale_retry_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           rescale_of_hdr (by framecalc)⟩
                     · tactic =>
                         have hrLt : retry.toNat < 10 := by assumption
-                        have hr1 : (retry + 1).toNat = retry.toNat + 1 := by bv_omega
+                        have hr1 : (retry + 1).toNat = retry.toNat + 1 := by wnf_omega
                         rw [hr1]; omega
                     · tactic =>
                         have hrLt : retry.toNat < 10 := by assumption
-                        have hr1 : (retry + 1).toNat = retry.toNat + 1 := by bv_omega
+                        have hr1 : (retry + 1).toNat = retry.toNat + 1 := by wnf_omega
                         exact ⟨by rw [hr1]; omega, thS, out1, hthSL, hmS⟩
           · sym => fsteps; tactic => exact hQ true thR out1 m1 hthRL hm1 hok
       · tactic => exact ⟨thR, outR, hthRL, hmR⟩
@@ -714,14 +714,14 @@ private theorem csc_rescale_alpha_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                        else array64 betaPtr betaWs) ⋆
                                                         array64 rPtr rWs ⋆ R,
                                                       by unfold CscRescaleMem at hmJ
-                                                         exact sep_cast hmJ (by ac_rfl),
+                                                         exact sep_cast hmJ (by fperm),
                                                       hVal, hthetaL, hjp,
                                                       fun ok out1 m1 hEq _ => ?_⟩)
                                                   have hm1 : CscRescaleMem probPtr betaPtr rPtr
                                                       thetaOutPtr outPtr ps pb betaWs rWs thetaWs
                                                       out1 R m1 := by
                                                     unfold CscRescaleMem
-                                                    exact sep_cast hEq.2.2.2.2.2.2.2 (by ac_rfl)
+                                                    exact sep_cast hEq.2.2.2.2.2.2.2 (by fperm)
                                                   cases ok
                                                   · sym => fsteps_nogrp; tactic => exact ⟨out1, hm1⟩
                                                   have hU1 := rescale_view_hdr hm1
@@ -764,7 +764,7 @@ private theorem csc_rescale_alpha_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                     array64 rPtr rWs ⋆ array64 thetaOutPtr thetaWs ⋆
                                                     BwenCertOutMem outPtr outL ⋆ R,
                                                   by unfold CscRescaleMem at hmL
-                                                     exact sep_cast hmL (by ac_rfl),
+                                                     exact sep_cast hmL (by fperm),
                                                   hVal, hg01, hg1p, fun isPure _ => ?_⟩)
                                             cases isPure
                                             · sym => fsteps_nogrp; tactic => exact ⟨outL, hmL⟩
@@ -780,14 +780,14 @@ private theorem csc_rescale_alpha_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                        else array64 betaPtr betaWs) ⋆
                                                         array64 rPtr rWs ⋆ R,
                                                       by unfold CscRescaleMem at hmL
-                                                         exact sep_cast hmL (by ac_rfl),
+                                                         exact sep_cast hmL (by fperm),
                                                       hVal, hgLt, hthetaL,
                                                       fun aOut out1 m1 hm1 => ?_⟩)
                                                   have hm1' : CscRescaleMem probPtr betaPtr rPtr
                                                       thetaOutPtr outPtr ps pb betaWs rWs thetaWs
                                                       out1 R m1 := by
                                                     unfold CscRescaleMem
-                                                    exact sep_cast hm1 (by ac_rfl)
+                                                    exact sep_cast hm1 (by fperm)
                                                   sym =>
                                                     fsteps
                                                     · tactic => exact ⟨out1, hm1'⟩

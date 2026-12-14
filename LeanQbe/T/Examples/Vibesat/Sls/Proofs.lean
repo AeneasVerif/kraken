@@ -11,11 +11,12 @@ public import LeanQbe.T.Examples.Vibesat.Sls.WasmBytes
 public import LeanQbe.T.Examples.Vibesat.Sls.Src
 public import LeanQbe.T.Examples.Vibesat.Sls.Spec
 public import LeanQbe.T.Examples.Vibesat.Sls.ProofsExport
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 import LeanQbe.T.Wasm.ContractFrame
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
@@ -41,26 +42,20 @@ set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 set_option framecalc.fcall.v2 true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Sls.Proofs
 
-open Std.Sat Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.Wasm
-open LeanQbe.T.FC
-open LeanQbe.T.FC.Ext
+open Std.Internal.Sat Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.FC LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
   LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.Kissat.Spec
-open LeanQbe.T.Examples.Kissat.Spec.Arena
-open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
-open LeanQbe.T.Examples.Vibesat.Spec
-open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
-open LeanQbe.T.Examples.Vibesat.Sls.WasmBytes
-open LeanQbe.T.Examples.Vibesat.Sls.Src
+open LeanQbe.T.Examples.Vibesat.Spec LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+open LeanQbe.T.Examples.Vibesat.Sls.WasmBytes LeanQbe.T.Examples.Vibesat.Sls.Src
 open LeanQbe.T.Examples.Vibesat.Sls.Spec
 open Kraken.Bedrock2.Test
 
@@ -76,6 +71,12 @@ private abbrev SlsAppMem (hp : BitVec 64) (h : FullHdr) (s : SlsAppWs)
 
 fc_unfold SlsAppMem
 
+local fc_simp_set! slsAppLensSimp := [
+  Ws.At, SlsAppWs.lens, SetLens.toStateLens, SlsAppWs.Tag.all, Ws.sepL, SlsAppWs.pred,
+  SlsAppWs.get, SlsAppWs.ofFields, slsApplyArrs, ArrSet.cons, ArrSet.nil,
+  List.map_cons, List.map_nil, sep_emp
+]
+
 private theorem slsAppMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {memBase : BitVec 64} {wmem : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h slsApplyArrs vs ⋆ bytes memBase wmem ⋆ R) m) :
@@ -84,11 +85,8 @@ private theorem slsAppMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
       memBase wmem R m := by
   have heq : Ws.At (SlsAppWs.lens h).toStateLens
       (SlsAppWs.ofFields vs.walk_vals vs.phases vs.phases_target vs.phases_best) =
-      ArrSet h slsApplyArrs vs := by
-    simp [Ws.At, SlsAppWs.lens, SetLens.toStateLens, SlsAppWs.Tag.all,
-      Ws.sepL, SlsAppWs.pred, SlsAppWs.get, SlsAppWs.ofFields,
-      slsApplyArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-  unfold SlsAppMem; rw [heq]; framecalc using hm
+      ArrSet h slsApplyArrs vs := by fsimp [slsAppLensSimp]; simp [arrset_simp]
+  unfold SlsAppMem; rw [heq]; fperm hm
 
 private theorem slsAppMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {s : SlsAppWs} {memBase : BitVec 64} {wmem : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -100,10 +98,8 @@ private theorem slsAppMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
   have heq : Ws.At (SlsAppWs.lens h).toStateLens s = ArrSet h slsApplyArrs
       ((((vs.set .walk_vals (s.get .wv)).set .phases (s.get .ph)).set
         .phases_target (s.get .pt)).set .phases_best (s.get .pb)) := by
-    simp [Ws.At, SlsAppWs.lens, SetLens.toStateLens, SlsAppWs.Tag.all,
-      Ws.sepL, SlsAppWs.pred, SlsAppWs.get,
-      slsApplyArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-  unfold SlsAppMem at hm; rw [heq] at hm; framecalc using hm
+    fsimp [slsAppLensSimp]; simp [arrset_simp]
+  unfold SlsAppMem at hm; rw [heq] at hm; fperm hm
 
 private theorem slsApp_arrLens {h : FullHdr} {vs : ArrVals}
     (hlen : ArrLensOk h slsApplyArrs vs) :
@@ -122,8 +118,7 @@ public theorem vibesat_sls_apply_vso1_wp (Γ : Env)
   rintro ⟨hp, memBase, memBytes, outOff, ⟨⟩⟩ m Q X
     ⟨h, vs, wmem, R, hb, hlen, hwlen, hmb_lt, hm_raw, hQ⟩
   let s0 := SlsAppWs.ofFields vs.walk_vals vs.phases vs.phases_target vs.phases_best
-  have hm0 : SlsAppMem hp h s0 memBase wmem R m := slsAppMem_of_arrSet hm_raw
-  clear hm_raw
+  have hm0 : SlsAppMem hp h s0 memBase wmem R m := slsAppMem_of_arrSet hm_raw; clear hm_raw
   obtain ⟨hwv_len, hph_len, hpt_len, hpb_len⟩ := slsApp_arrLens hlen
   have hret1_init : Q (1#64, ()) m :=
     hQ 1#64 (s0.get .wv) (s0.get .ph) (s0.get .pt) (s0.get .pb) m (Or.inl rfl)
@@ -131,23 +126,12 @@ public theorem vibesat_sls_apply_vso1_wp (Γ : Env)
   unfold Func.wp vibesat_sls_apply_vso1_body
   sym =>
     fsteps_nogrp
-    · ftactic => exact hret1_init
-    · ftactic => exact hret1_init
-    · ftactic => exact hret1_init
-    · ftactic => exact hret1_init
-    · ftactic => exact hret1_init
+    all_goals try (ftactic => exact hret1_init)
     · ftactic =>
         have hcv_le_max : h.cur_vars.toNat ≤ h.max_vars.toNat := by c0_grind
         have hoff_16 : outOff.toNat + 16 ≤ memBytes.toNat := by c0_grind
-      fcall! hRd32
-      fsteps_nogrp
-      fcall! hRd32
-      fsteps_nogrp
-      fcall! hRd32
-      fsteps_nogrp
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
+      fcall! hRd32; fsteps_nogrp; fcall! hRd32; fsteps_nogrp; fcall! hRd32; fsteps_nogrp
+      all_goals try (ftactic => exact hret1_init)
       · ftactic =>
           have hoff_cv : outOff.toNat + 16 + h.cur_vars.toNat ≤ memBytes.toNat := by c0_grind
         floop_inv
@@ -176,7 +160,7 @@ public theorem vibesat_sls_apply_vso1_wp (Γ : Env)
                 · ftactic => c0_grind
                 · unfocus_slice
                   ftactic =>
-                    refine ⟨_, ?_, ?_, ?_, ?_, by c0_grind, by framecalc⟩ <;>
+                    refine ⟨_, ?_, ?_, ?_, ?_, by c0_grind, by fperm [SlsAppMem]⟩ <;>
                       simp [SlsAppWs.lens, *]
               · fsteps_nogrp
             · fjoin0_same
@@ -185,7 +169,8 @@ public theorem vibesat_sls_apply_vso1_wp (Γ : Env)
           · fjoin_same (fun (r, ()) => r = 1#64 ∨ r = 10#64)
             · fsteps_nogrp
               · ftactic =>
-                  exact hQ _ _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_› (slsAppMem_to_arrSet (by framecalc))
+                  exact hQ _ _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_›
+                    (slsAppMem_to_arrSet (by fperm [SlsAppMem]))
             · fsteps_nogrp
               · ftactic => exact Or.inr rfl
               · ftactic => exact Or.inl rfl
@@ -245,7 +230,7 @@ private theorem sls_call_export_phase {Γ : Env}
       exact hk _ _ _ _
         (wasmMemInv_merge_bytes (off := 0) (len := memLen.toNat)
           hLenLeCap (by omega) ‹_ = memLen.toNat›
-          (by rw [BitVec.add_zero]; fcarve for slsExportArrs; framecalc))
+          (by rw [BitVec.add_zero]; fcarve for slsExportArrs; fperm))
 
 private theorem sls_call_apply_phase {Γ : Env}
     (hApp : Γ.Has "vibesat_sls_apply_vso1" slsApplyVso1Spec)
@@ -279,7 +264,7 @@ private theorem sls_call_apply_phase {Γ : Env}
       exact hk _ _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_›
         (wasmMemInv_merge_bytes (off := 0) (len := memLen'.toNat)
           hLenLeCap' (by omega) hwmem2
-          (by rw [BitVec.add_zero]; framecalc))
+          (by rw [BitVec.add_zero]; fperm))
 
 public theorem vibesat_sls_wasm_fuel_wp (Γ : Env)
     (hExp : Γ.Has "vibesat_sls_export_vsl1" slsExportVsl1Spec)
@@ -299,14 +284,13 @@ public theorem vibesat_sls_wasm_fuel_wp (Γ : Env)
         cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
         (SearchMem hp h ext vs ⋆ R)) m := by
       unfold wasmOptFrame WasmVmCellMem at hm
-      simp only [hvm_eq, ↓reduceIte] at hm; exact sep_cast hm (by ac_rfl)
+      simp only [hvm_eq, ↓reduceIte] at hm; fperm hm
     clear hm
     have toOpt : ∀ {vs' : ArrVals} {ml : BitVec 64} {m' : Mem 64},
         WasmMemInv true vmCtx memBase ml memCap (SearchMem hp h ext vs' ⋆ R) m' →
         (SearchMem hp h ext vs' ⋆ wasmOptFrame vmCtx memBase ml memCap R) m' := by
       rintro vs' ml m' ⟨_, hFr⟩
-      unfold wasmOptFrame WasmVmCellMem; simp only [hvm_eq, ↓reduceIte]
-      exact sep_cast hFr (by ac_rfl)
+      unfold wasmOptFrame WasmVmCellMem; simp only [hvm_eq, ↓reduceIte]; fperm hFr
     have hret1_vm : ∀ (memLen' : BitVec 64) (m' : Mem 64),
         memLen.toNat ≤ memLen'.toNat →
         WasmMemInv true vmCtx memBase memLen' memCap (SearchMem hp h ext vs ⋆ R) m' →
@@ -315,15 +299,7 @@ public theorem vibesat_sls_wasm_fuel_wp (Γ : Env)
     unfold Func.wp vibesat_sls_wasm_fuel_body
     sym =>
       fsteps_nogrp
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
-      · ftactic => exact hret1_init
+      all_goals try (ftactic => exact hret1_init)
       · ftactic =>
           refine sls_call_export_phase hExp hb hlen hCapLt32 ⟨hLenLeCap, hm_vm⟩
             fun okVsl outOff maxFlips m1 hW1 => ?_
@@ -339,8 +315,7 @@ public theorem vibesat_sls_wasm_fuel_wp (Γ : Env)
                 rcases hW2 with ⟨hLenLeCap', hm2_vm⟩
                 sym =>
                   fsteps_nogrp
-                  · ftactic => exact hret1_vm memLen' m2 hLenLe' ⟨hLenLeCap', hm2_vm⟩
-                  · ftactic => exact hret1_vm memLen' m2 hLenLe' ⟨hLenLeCap', hm2_vm⟩
+                  all_goals try (ftactic => exact hret1_vm memLen' m2 hLenLe' ⟨hLenLeCap', hm2_vm⟩)
                   · ftactic =>
                       refine sls_call_apply_phase hApp hb hlen hCapLt32 ⟨hLenLeCap', hm2_vm⟩
                         fun r wv' ph' pt' pb' m3 hr hwv' hph' hpt' hpb' hW3 => ?_
@@ -380,17 +355,12 @@ public theorem specs_sigs :
 
 public theorem cert (Γ : Env) (hDeps : Γ.Sat deps) (hSelf : Γ.Sat Spec.specs) :
     TableImpl Γ Src.fns Spec.specs := by
-  have hArenaNext := Env.Sat.has hDeps (List.mem_of_getElem? (i := 0) rfl) arenaNextSpec_xfree
-  have hRd8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 1) rfl)
-    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 4) rfl))
-  have hRd32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 2) rfl)
-    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 0) rfl))
-  have hWr8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 3) rfl)
-    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 5) rfl))
-  have hWr16 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 4) rfl)
-    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 3) rfl))
-  have hWr32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 5) rfl)
-    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 1) rfl))
+  have hArenaNext := Env.Sat.has hDeps (List.mem_of_getElem? (i := 0) rfl) (fun _ _ _ _ _ h => h)
+  have hRd8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 1) rfl) (by unfold vgRd8Spec; xfree)
+  have hRd32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 2) rfl) (by unfold vgRd32Spec; xfree)
+  have hWr8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 3) rfl) (by unfold vgWr8Spec; xfree)
+  have hWr16 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 4) rfl) (by unfold vgWr16Spec; xfree)
+  have hWr32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 5) rfl) (by unfold vgWr32Spec; xfree)
   have hWasm := Env.Sat.has hDeps (List.mem_of_getElem? (i := 6) rfl) vibesatSlsExternSpec_xfree
   have hExp := Env.Sat.has hSelf (List.mem_of_getElem? (i := 0) rfl) slsExportVsl1Spec_xfree
   have hApp := Env.Sat.has hSelf (List.mem_of_getElem? (i := 1) rfl) slsApplyVso1Spec_xfree
@@ -438,6 +408,20 @@ public theorem sls_wasmSandboxEnv_satisfies_extern (wm : WModule) {wf : WFunc}
     simp [wasmAbiResults, wasmRetSig, hty]
   exact ⟨wf, hwf, ha, hb, hnm.symm, sls_wasmFnSpec_of_eq hmem hty ha hb vmCtx fuel a b c hspec⟩
 
+private theorem sls_semScc_satisfies_extern {wm : WModule} {mod : Module} {wf : WFunc}
+    (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_sls") (hmem : wm.memory.isSome = true)
+    (hty : (wm.types[wf.typeIdx]?).getD {} =
+      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
+    (hsig : ("vibesat_wasm_sls", [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈
+      mod.fns.map Fn.sig)
+    (Γext : Env)
+    (hle : ∀ i, Env.le (Env.restrict (WasmSandboxEnv wm i) (mod.fns.map Fn.sig))
+      (Env.semScc mod Γext)) :
+    (Env.semScc mod Γext).Has "vibesat_wasm_sls" vibesatSlsExternSpec :=
+  fun xs m Q X hspec =>
+    hle xs.2.1.toNat "vibesat_wasm_sls" [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X
+      ⟨hsig, sls_wasmSandboxEnv_satisfies_extern wm hwf hnm hmem hty hspec⟩
+
 /-- End-to-end Wasm-SFI soundness for the valid `CCAnr`/PAWS SLS guest (`0` guest WP LOC). -/
 public theorem slsValid_semScc_satisfies_extern {wm : WModule} {mod : Module}
     (h : slsValidLoweredRes = .ok (wm, mod))
@@ -448,11 +432,9 @@ public theorem slsValid_semScc_satisfies_extern {wm : WModule} {mod : Module}
     (hsig : ("vibesat_wasm_sls", [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈
       mod.fns.map Fn.sig)
     (Γext : Env) :
-    (Env.semScc mod Γext).Has "vibesat_wasm_sls" vibesatSlsExternSpec := by
-  intro xs m Q X hspec
-  have hsb := sls_wasmSandboxEnv_satisfies_extern wm hwf hnm hmem hty hspec
-  have hle := slsValid_decodeNormalizeAndLowerWasm_semScc h Γext xs.2.1.toNat
-  exact hle "vibesat_wasm_sls" [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X ⟨hsig, hsb⟩
+    (Env.semScc mod Γext).Has "vibesat_wasm_sls" vibesatSlsExternSpec :=
+  sls_semScc_satisfies_extern hwf hnm hmem hty hsig Γext
+    (slsValid_decodeNormalizeAndLowerWasm_semScc h Γext)
 
 /-- End-to-end Wasm-SFI soundness for the hostile SLS guest (`0` guest WP LOC). -/
 public theorem slsHostile_semScc_satisfies_extern {wm : WModule} {mod : Module}
@@ -464,10 +446,8 @@ public theorem slsHostile_semScc_satisfies_extern {wm : WModule} {mod : Module}
     (hsig : ("vibesat_wasm_sls", [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈
       mod.fns.map Fn.sig)
     (Γext : Env) :
-    (Env.semScc mod Γext).Has "vibesat_wasm_sls" vibesatSlsExternSpec := by
-  intro xs m Q X hspec
-  have hsb := sls_wasmSandboxEnv_satisfies_extern wm hwf hnm hmem hty hspec
-  have hle := slsHostile_decodeNormalizeAndLowerWasm_semScc h Γext xs.2.1.toNat
-  exact hle "vibesat_wasm_sls" [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X ⟨hsig, hsb⟩
+    (Env.semScc mod Γext).Has "vibesat_wasm_sls" vibesatSlsExternSpec :=
+  sls_semScc_satisfies_extern hwf hnm hmem hty hsig Γext
+    (slsHostile_decodeNormalizeAndLowerWasm_semScc h Γext)
 
 end LeanQbe.T.Examples.Vibesat.Sls.Proofs

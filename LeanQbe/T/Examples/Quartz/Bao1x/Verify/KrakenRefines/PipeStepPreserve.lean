@@ -108,22 +108,25 @@ theorem memStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
         (0#1, m'.rs1Val, m'.rs2Val, m'.pc, m'.inst.extractLsb' 7 25, m'.ctrl.src1Ctrl.toQ,
          m'.ctrl.src2Ctrl.toQ, m'.ctrl.src2ForceZero, m'.ctrl.srcLessUns,
          m'.ctrl.srcUseSubLess, ()) := by
-      rw [v.hDp2.1, hSM.1, hSM.2.1, hSM.2.2.1, hSM.2.2.2.2.1, hSM.2.2.2.2.2, hExCtrl]
-      rw [hS1C, hS2C, hS2Z, hSLU, hSUS]; rfl
+      rw [v.hDp2.1, hSM.1, hSM.2.1, hSM.2.2.1, hExCtrl, hS1C, hS2C, hS2Z, hSLU, hSUS]
+      exact srcPluginFn_eq_of_rsUse m'.inst m'.pc _ m'.rs1Val _ m'.rs2Val hBare
+        hSM.2.2.2.2.1 hSM.2.2.2.2.2
     have hAluEq : v.exAluOut = evalQFns AluBranchShift.intAluFn
         (m'.ctrl.aluCtrl.toQ, m'.ctrl.aluBwCtrl.toQ, v.srcOut, ()) := by
       rw [v.hDp2.2.1, hExCtrl, hAluC, hBwC]; rfl
     have hBrEq : v.exBrOut = evalQFns AluBranchShift.branchUnitFn
         (m'.ctrl.branchCtrl.toQ, m'.ctrl.predBranched, 0#1, m'.rs1Val, m'.pc.extractLsb' 1 31,
          m'.inst.extractLsb' 7 25, v.srcOut, ()) := by
-      rw [v.hDp2.2.2.1, hSM.1, hSM.2.1, hSM.2.2.1, hSM.2.2.2.2.1, hExCtrl, hBrC, hPrC]; rfl
+      rw [v.hDp2.2.2.1, hSM.1, hSM.2.1, hSM.2.2.1, hExCtrl, hBrC, hPrC]
+      exact branchUnitFn_eq_of_rs1Use m'.inst (m'.pc.extractLsb' 1 31) _ m'.rs1Val v.srcOut hBare
+        hSM.2.2.2.2.1
     have hShEq : v.exShift1 = evalQFns AluBranchShift.shiftStage1Fn
         (({ shCtrl := m'.ctrl.shiftCtrl, src1 := v.srcOut.1,
             shamt := v.srcOut.2.1.extractLsb' 0 5 } : AluBranchShift.ShiftStage1In)).toQ := by
       rw [v.hDp2.2.2.2.1, hExCtrl, hShC]; rfl
-    have hStDEq : v.exStoreData =
-        Lsu.lsuStoreAlignMod.eval (m'.inst.extractLsb' 12 2, m'.rs2Val, ()) := by
-      rw [v.hDp2.2.2.2.2.1, hSM.2.1, hSM.2.2.2.2.2]
+    have hStDEq : (DecodeSpecs.rv32DecodeEval m'.inst).2.2.1 = 1#1 → v.exStoreData =
+        Lsu.lsuStoreAlignMod.eval (m'.inst.extractLsb' 12 2, m'.rs2Val, ()) := fun hU2 => by
+      rw [v.hDp2.2.2.2.2.1, hSM.2.1, hSM.2.2.2.2.2 hU2]
     refine ⟨hCodeEq.symm ▸ hEs.fetchedCode, hEs.pcAligned, hNS.1,
       hArch.1.symm ▸ hNS.2.1, hArch.1.symm ▸ hNS.2.2.1, hNS.2.2.2.1,
       hArch.1.symm ▸ hArch.2.symm ▸ hNS.2.2.2.2, ?_, ?_, ?_⟩
@@ -142,10 +145,10 @@ theorem memStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
         show (StageRegs.StageDatapathInRec.ofQ v.stgDp).exStoreData = v.exStoreData from
           v.hStages.2.2.2.2.2.2.2.2.2.2.2.1]
       dsimp only [StageRegs.PipeStagesStateRec.ofQ]
-      rw [hSM.1, hSM.2.1, hSM.2.2.2.2.1, hExCtrl, hAluEq, hBrEq, hShEq, hStDEq, hSrcEq]
+      rw [hSM.1, hSM.2.1, hExCtrl, hAluEq, hBrEq, hShEq, hSrcEq]
       refine ⟨rfl, rfl, rfl, hEnvEq hBare.2.2.2.2.2.2.2.2.1,
         hBare.2.2.2.1, rfl, rfl, fun hME => (hBare.2.2.2.2.1 hME).1, rfl, rfl, rfl,
-        hBare.2.2.1, rfl, hShC, rfl, rfl, rfl, rfl, rfl, rfl, fun hBDo => ?_⟩
+        hBare.2.2.1, rfl, hShC, hSM.2.2.2.2.1, rfl, hStDEq, rfl, rfl, rfl, fun hBDo => ?_⟩
       have hBrP := branchUnit_pred_spec m'.pc m'.inst m'.rs1Val
         (evalQFns AluBranchShift.srcPluginFn (0#1, m'.rs1Val, m'.rs2Val, m'.pc,
           m'.inst.extractLsb' 7 25, m'.ctrl.src1Ctrl.toQ, m'.ctrl.src2Ctrl.toQ,
@@ -173,12 +176,13 @@ theorem memStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
           fun _ _ _ _ => by change (0#1 ^^^ 0#1) = 0#1; decide
         rw [hBC, hPr0, hInc0] at hBDo; exact absurd hBDo (by decide)
     · -- mulStage1Match
-      intro _
+      intro hMul1
       refine ⟨(cpuMulDiv s.1).2.1, ?_⟩
       change (cpuMulDiv s'.1).2.1 = _
+      have hMulUse := (rv32Decode_bareMMode_rsUse m'.inst hBare).2.2.2.1 hMul1
       have hExInst : (cpuStages s.1).1.2.2.1 = m'.inst := hSM.2.1
-      have hExRs1 : (cpuStages s.1).1.2.2.2.2.2.1 = m'.rs1Val := hSM.2.2.2.2.1
-      have hExRs2 : (cpuStages s.1).1.2.2.2.2.2.2.1 = m'.rs2Val := hSM.2.2.2.2.2
+      have hExRs1 : (cpuStages s.1).1.2.2.2.2.2.1 = m'.rs1Val := hSM.2.2.2.2.1 hMulUse.1
+      have hExRs2 : (cpuStages s.1).1.2.2.2.2.2.2.1 = m'.rs2Val := hSM.2.2.2.2.2 hMulUse.2
       rw [v.hRfMd.2, hMdP.2.1, hMS0]; dsimp only [divIn]
       rw [hExInst, hExRs1, hExRs2]; rfl
     · -- divDoneMatch: on launch cycle (`wbStuck = 0`), `divDone' = 0#1`, so vacuously true!
@@ -372,9 +376,14 @@ private theorem resolveOperand_eq_archReg3 {img : ByteArray} {baseAddr : BitVec 
       have hAluEq : v.exAluOut = e.wbData := by
         obtain ⟨_, _, hS1C, hS2C, hS2Z, hSLU, hSUS, hAluC, hBwC, _, _, _⟩ :=
           mkDecExCtrl_zero_projs (DecodeSpecs.rv32DecodeEval e.inst).2.2.2.1
-        rw [v.hDp2.2.1, v.hDp2.1, hSM.1, hSM.2.1, hSM.2.2.1, hSM.2.2.2.1,
-          hSM.2.2.2.2.1, hSM.2.2.2.2.2, hS1C, hS2C, hS2Z, hSLU, hSUS, hAluC, hBwC,
-          hExDat.2.1, ← hNS.2.1, ← hNS.2.2.1]
+        have hSrcE : v.srcOut = evalQFns AluBranchShift.srcPluginFn
+            (0#1, e.rs1Val, e.rs2Val, e.pc, e.inst.extractLsb' 7 25, e.ctrl.src1Ctrl.toQ,
+             e.ctrl.src2Ctrl.toQ, e.ctrl.src2ForceZero, e.ctrl.srcLessUns,
+             e.ctrl.srcUseSubLess, ()) := by
+          rw [v.hDp2.1, hSM.1, hSM.2.1, hSM.2.2.1, hSM.2.2.2.1, hS1C, hS2C, hS2Z, hSLU, hSUS]
+          exact srcPluginFn_eq_of_rsUse e.inst e.pc _ e.rs1Val _ e.rs2Val hNS.2.2.2.2.1
+            hSM.2.2.2.2.1 hSM.2.2.2.2.2
+        rw [v.hDp2.2.1, hSrcE, hSM.2.2.2.1, hAluC, hBwC, hExDat.2.1, ← hNS.2.1, ← hNS.2.2.1]
         have hMux : ∀ (shR exD dR : BitVec 32),
             evalQFns AluBranchShift.memResultMuxFn (1#1, ShiftCtrl.disable.toQ, 0#1, 0#1,
               shR, exD, dR, 0#32, ()) = exD := fun _ _ _ => rfl
@@ -672,7 +681,6 @@ theorem exStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
       (bv1_and_eq_one_iff _ _).mp (hW.stitchV ▸ hDM.1)
     have hImg := hSide.decInImg hSH.1 hSH.2
     have hAcc := hSide.decAccessOk hSH.1 hSH.2
-    have hUnu := hSide.decUnusedRegNoUnbypConflict hSH.1 hSH.2
     have hInstEq : v.stitch.2.2.2.2.2.2.2.1 = qget((icDecode (cpuICache s.1)) .fetchData) :=
       hW.stitchInst hDM.1
     have hHz0 : v.rs1Res.1 = 0#1 ∧ v.rs2Res.1 = 0#1 := by
@@ -683,51 +691,19 @@ theorem exStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
         exact absurd ((v.hArb.2.1 hDM.1 (Or.inr h1)).symm.trans hDecSelf0) (by decide)
     have hDecEq : v.dec = DecodeSpecs.rv32DecodeEval v.stitch.2.2.2.2.2.2.2.1 :=
       v.hW2.2.2.2.2.2.1
-    have hNoUnbyp1 :
-        (¬((StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.valid = 1#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.ctrl.mem.wb.rfWe = 1#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.ctrl.bypEx = 0#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.inst.extractLsb' 7 5 =
-             v.stitch.2.2.2.2.2.2.2.1.extractLsb' 15 5)) ∧
-        (¬((StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.valid = 1#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.ctrl.wb.rfWe = 1#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.ctrl.bypMem = 0#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.inst.rd =
-             v.stitch.2.2.2.2.2.2.2.1.extractLsb' 15 5)) := by
-      rcases bv1_cases v.dec.2.1 with hU0 | hU1
-      · have hU := hUnu.1 (by rw [← hInstEq, ← hDecEq]; exact hU0)
-        refine ⟨fun ⟨h1, h2, h3, h4⟩ =>
-            absurd ((hU.1 h1 h2 (hInstEq ▸ h4)).symm.trans h3) (by decide),
-          fun ⟨h1, h2, h3, h4⟩ =>
-            absurd ((hU.2 h1 h2 (hInstEq ▸ h4)).symm.trans h3) (by decide)⟩
-      · have hR1 := hHz0.1; rw [v.hResOp.1, hU1] at hR1
-        exact resolveOperand_noUnbyp_of_noHazard _ _ _ _ _ hR1
-    have hNoUnbyp2 :
-        (¬((StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.valid = 1#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.ctrl.mem.wb.rfWe = 1#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.ctrl.bypEx = 0#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.inst.extractLsb' 7 5 =
-             v.stitch.2.2.2.2.2.2.2.1.extractLsb' 20 5)) ∧
-        (¬((StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.valid = 1#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.ctrl.wb.rfWe = 1#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.ctrl.bypMem = 0#1 ∧
-           (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.inst.rd =
-             v.stitch.2.2.2.2.2.2.2.1.extractLsb' 20 5)) := by
-      rcases bv1_cases v.dec.2.2.1 with hU0 | hU1
-      · have hU := hUnu.2 (by rw [← hInstEq, ← hDecEq]; exact hU0)
-        refine ⟨fun ⟨h1, h2, h3, h4⟩ =>
-            absurd ((hU.1 h1 h2 (hInstEq ▸ h4)).symm.trans h3) (by decide),
-          fun ⟨h1, h2, h3, h4⟩ =>
-            absurd ((hU.2 h1 h2 (hInstEq ▸ h4)).symm.trans h3) (by decide)⟩
-      · have hR2 := hHz0.2; rw [v.hResOp.2, hU1] at hR2
-        exact resolveOperand_noUnbyp_of_noHazard _ _ _ _ _ hR2
-    have hRs1Eq : v.rs1Res.2.1 = g.archReg3 ⟨(v.stitch.2.2.2.2.2.2.2.1.extractLsb' 15 5).toNat,
-        (v.stitch.2.2.2.2.2.2.2.1.extractLsb' 15 5).isLt⟩ := by
+    have hRs1Eq : (DecodeSpecs.rv32DecodeEval v.stitch.2.2.2.2.2.2.2.1).2.1 = 1#1 →
+        v.rs1Res.2.1 = g.archReg3 ⟨(v.stitch.2.2.2.2.2.2.2.1.extractLsb' 15 5).toNat,
+          (v.stitch.2.2.2.2.2.2.2.1.extractLsb' 15 5).isLt⟩ := fun hU1 => by
+      have hR1 := hHz0.1; rw [v.hResOp.1, hDecEq, hU1] at hR1
+      have hNoUnbyp1 := resolveOperand_noUnbyp_of_noHazard _ _ _ _ _ hR1
       rw [v.hResOp.1]
       exact resolveOperand_eq_archReg3 hInv hAux v hW hES0 hExRem0 v.dec.2.1
         (v.stitch.2.2.2.2.2.2.2.1.extractLsb' 15 5) hNoUnbyp1.1 hNoUnbyp1.2
-    have hRs2Eq : v.rs2Res.2.1 = g.archReg3 ⟨(v.stitch.2.2.2.2.2.2.2.1.extractLsb' 20 5).toNat,
-        (v.stitch.2.2.2.2.2.2.2.1.extractLsb' 20 5).isLt⟩ := by
+    have hRs2Eq : (DecodeSpecs.rv32DecodeEval v.stitch.2.2.2.2.2.2.2.1).2.2.1 = 1#1 →
+        v.rs2Res.2.1 = g.archReg3 ⟨(v.stitch.2.2.2.2.2.2.2.1.extractLsb' 20 5).toNat,
+          (v.stitch.2.2.2.2.2.2.2.1.extractLsb' 20 5).isLt⟩ := fun hU2 => by
+      have hR2 := hHz0.2; rw [v.hResOp.2, hDecEq, hU2] at hR2
+      have hNoUnbyp2 := resolveOperand_noUnbyp_of_noHazard _ _ _ _ _ hR2
       rw [v.hResOp.2]
       exact resolveOperand_eq_archReg3 hInv hAux v hW hES0 hExRem0 v.dec.2.2.1
         (v.stitch.2.2.2.2.2.2.2.1.extractLsb' 20 5) hNoUnbyp2.1 hNoUnbyp2.2
@@ -753,8 +729,8 @@ theorem exStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
           v.hStages.2.2.2.2.2.1,
         show (StageRegs.StageDatapathInRec.ofQ v.stgDp).decodeRs2 = v.rs2Res.2.1 from
           v.hStages.2.2.2.2.2.2.1,
-        hW.stitchRvc0 hDM.1, hDecEq, hRs1Eq, hRs2Eq]
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+        hW.stitchRvc0 hDM.1, hDecEq]
+      exact ⟨rfl, rfl, rfl, rfl, hRs1Eq, hRs2Eq⟩
     · rw [hArch.1, hArch.2]
       exact ⟨hMk.1, rfl, rfl, rfl, hMk.2⟩
   · -- Case 2: `exStuck = 1#1`, `ex` holds `g.exG`
@@ -1057,11 +1033,22 @@ theorem pipePcChainInv_preserve {img : ByteArray} {baseAddr : BitVec 32}
         obtain ⟨_, _, hS1C, hS2C, hS2Z, hSLU, hSUS, _, _, hBrC, hPrC, _⟩ :=
           mkDecExCtrl_zero_projs (DecodeSpecs.rv32DecodeEval m'.inst).2.2.2.1
         dsimp only [StageRegs.PipeStagesStateRec.ofQ] at hSM
+        have hSrcM : v.srcOut = evalQFns AluBranchShift.srcPluginFn
+            (0#1, m'.rs1Val, m'.rs2Val, m'.pc, m'.inst.extractLsb' 7 25, m'.ctrl.src1Ctrl.toQ,
+             m'.ctrl.src2Ctrl.toQ, m'.ctrl.src2ForceZero, m'.ctrl.srcLessUns,
+             m'.ctrl.srcUseSubLess, ()) := by
+          rw [v.hDp2.1, hSM.1, hSM.2.1, hSM.2.2.1, hSM.2.2.2.1, hS1C, hS2C, hS2Z, hSLU, hSUS]
+          exact srcPluginFn_eq_of_rsUse m'.inst m'.pc _ m'.rs1Val _ m'.rs2Val hNS.2.2.2.2.1
+            hSM.2.2.2.2.1 hSM.2.2.2.2.2
+        have hBrM : v.exBrOut = evalQFns AluBranchShift.branchUnitFn
+            (m'.ctrl.branchCtrl.toQ, m'.ctrl.predBranched, 0#1, m'.rs1Val,
+             m'.pc.extractLsb' 1 31, m'.inst.extractLsb' 7 25, v.srcOut, ()) := by
+          rw [v.hDp2.2.2.1, hSM.1, hSM.2.1, hSM.2.2.1, hSM.2.2.2.1, hBrC, hPrC]
+          exact branchUnitFn_eq_of_rs1Use m'.inst (m'.pc.extractLsb' 1 31) _ m'.rs1Val v.srcOut
+            hNS.2.2.2.2.1 hSM.2.2.2.2.1
         rw [hMemN.2.2.2.2.2.1,
           show (StageRegs.StageDatapathInRec.ofQ v.stgDp).exBranchDo = v.exBrOut.1 from
-            v.hStages.2.2.2.2.2.2.2.2.1,
-          v.hDp2.2.2.1, v.hDp2.1, hSM.1, hSM.2.1, hSM.2.2.1, hSM.2.2.2.1,
-          hSM.2.2.2.2.1, hSM.2.2.2.2.2, hS1C, hS2C, hS2Z, hSLU, hSUS, hBrC, hPrC] at hBD0'
+            v.hStages.2.2.2.2.2.2.2.2.1, hBrM, hSrcM] at hBD0'
         exact hBD0'
       have hPredEqNext : btfnPredNextPc m'.pc m'.inst = m'.nextPc := by
         have hBrP := branchUnit_pred_spec m'.pc m'.inst m'.rs1Val

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.CompleteSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafCcdCardMath
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafNudgeMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafDualMathComp
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafCcdMath
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
@@ -44,6 +45,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafDualMathComp
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.CompleteSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafCcdCardMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafNudgeMath
@@ -74,7 +76,7 @@ theorem array64_col_split {pX : BitVec 64} {xWs : List (BitVec 64)}
   have haddr : pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)) = pX + jBV * nBV * 8#64 := by
     congr 1; apply BitVec.eq_of_toNat_eq; unfold bwenMaxDim at hn; unfold l0CardMaxP at hp
     have hjn_lt : jBV.toNat * n < 2 ^ 35 := by
-      have : jBV.toNat * n ≤ 4096 * 1048576 := Nat.mul_le_mul (by omega) hn; omega
+      have : jBV.toNat * n ≤ 16384 * 1048576 := Nat.mul_le_mul (by omega) hn; omega
     simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hnEq]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     omega
@@ -160,10 +162,10 @@ private theorem denom_p_exact {p : Nat} (hp : p ≤ l0CardMaxP) {p1W denW : BitV
   have hdenF : f64IsFinite denW = true := by
     rw [heq]; refine f64IsFinite_of_nearestOrOverflow_lt hno ?_
     rw [h4p, rat_abs_eq, ite_eq_left Rat.natCast_nonneg]
-    have h15 : ((4 * (p + 1) : Nat) : Rat) ≤ pow2Z 15 := by
-      change _ ≤ pow2Z ((15 : Nat) : Int); rw [pow2Z_ofNat_eq 15]
+    have h17 : ((4 * (p + 1) : Nat) : Rat) ≤ pow2Z 17 := by
+      change _ ≤ pow2Z ((17 : Nat) : Int); rw [pow2Z_ofNat_eq 17]
       exact Rat.natCast_le_natCast.mpr (by unfold l0CardMaxP at hp; omega)
-    exact pow2Z_le_lt_maxFinP h15 (by omega)
+    exact pow2Z_le_lt_maxFinP h17 (by omega)
   have hnear := fmul_isNearestF64 f64IsFinite_four hp1F (heq ▸ hdenF)
   have h0 := hnear.2 _ hexF
   rw [hexV, h4p, show ((4 * (p + 1) : Nat) : Rat) - ((4 * (p + 1) : Nat) : Rat) = 0 by grind,
@@ -252,10 +254,13 @@ private c0_subexpr! propCNudgeStoreSub from propCNudgeCoordSub at
   [to_group 1, body 0, to_jnz 1, jnzF, to_group 1, body 0, to_group 1, body 0]
 c0_subexpr! propCPruneSub from propCPhaseSub at
   [to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzF]
+c0_subexpr! propCLeafRefSub from propCPhaseSub at
+  [to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzT,
+   to_group 1, entry, to_jnz 1, jnzT]
 c0_subexpr! propCCoordSub from propCPhaseSub at
   [to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzT,
-   to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, entry, to_jnz 1, jnzT,
-   to_group 1]
+   to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, entry,
+   to_jnz 1, jnzT, to_group 1]
 c0_subexpr! propCCoordUpdSub from propCCoordSub at [to_group 1, body 0, to_jnz 1, jnzF, to_group 1]
 
 /-! ## 2. Exact-Card Leaf Nudge WP (`propC_nudge_coord_wp`, `propC_nudge_wp`) -/
@@ -304,7 +309,7 @@ private theorem propC_nudge_dot_step {P : UnifiedProb} {lam0 loVal hiVal : RVec 
         ((i + 1 : Nat) : Rat) * ratPow (1 + u64) (i + 1) * eta64 := by
   let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
   let B_a := leafBwenProb Pl0 a; let R_a := leafRegimeOf Pl0 Rg a
-  have hBds := l0_regime_pow2_bounds Rg hpMax
+  have hBds := l0_card_base_pow2_bounds Rg hpMax
   have hX2Le : rangeSum 0 (i + 1) (fun k => (P.X k jFin * P.X k jFin).abs) ≤
       (P.n : Rat) * ratSq Rg.M_X := by
     rw [show (P.n : Rat) * ratSq Rg.M_X = (P.n : Rat) * (Rg.M_X * Rg.M_X) from rfl,
@@ -330,11 +335,11 @@ private theorem propC_nudge_dot_step {P : UnifiedProb} {lam0 loVal hiVal : RVec 
     · dsimp only; rw [rat_abs_mul]
       exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (Rg.hX k jFin) (hrHat k)
     · exact Rat.mul_nonneg Rg.hMX (l0LeafMrHat_nonneg Rg)
-  have hXr634 : (P.n : Rat) * Rg.M_X * l0LeafMrHat Rg ≤ pow2Z 634 := by
+  have hXr636 : (P.n : Rat) * Rg.M_X * l0LeafMrHat Rg ≤ pow2Z 636 := by
     have h1 := pow2Z_mul_le Rat.natCast_nonneg Rg.hMX
       (maxDim_le_pow2Z20 Rg.hDims.2.1) Rg.hNoOverflow.1 (c := 220) (by omega)
     exact pow2Z_mul_le (Rat.mul_nonneg Rat.natCast_nonneg Rg.hMX)
-      (l0LeafMrHat_nonneg Rg) h1 hBds.2.2.2.1 (c := 634) (by omega)
+      (l0LeafMrHat_nonneg Rg) h1 hBds.2.2.2.1 (c := 636) (by omega)
   have hS1 := rn_dot_step (x := fun k => P.X k jFin) (y := fun k => P.X k jFin) hiLt P.hn.2
     (Rat.mul_nonneg Rat.natCast_nonneg (ratSq_nonneg _))
     (Rat.le_trans hBds.2.2.2.2.1 (pow2Z_le_of_le (by omega))) hX2Le hx2F
@@ -342,7 +347,7 @@ private theorem propC_nudge_dot_step {P : UnifiedProb} {lam0 loVal hiVal : RVec 
   have hS2 := rn_dot_step (x := fun k => P.X k jFin)
     (y := fun k => f64ValRat (rC.getD k.val 0#64)) hiLt P.hn.2
     (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg Rg.hMX) (l0LeafMrHat_nonneg Rg))
-    (Rat.le_trans hXr634 (pow2Z_le_of_le (by omega))) hXrLe hxrF (fun h => (h0Z h).2) hxrE
+    (Rat.le_trans hXr636 (pow2Z_le_of_le (by omega))) hXrLe hxrF (fun h => (h0Z h).2) hxrE
     hxF hxV (by rw [hrEq]; exact hrF ⟨i, hiLt⟩) (by rw [hrEq]) hrXrp hrXr
   exact ⟨hS1.2.1, hS1.2.2.2 hx2NN (ratSq_nonneg _), hS2.2.1, hS1.2.2.1, hS2.2.2.1⟩
 
@@ -888,7 +893,288 @@ private theorem propC_nudge_wp {Γ : Env} {Q : Post []} {X : XPost}
             exact hExit j iCur bC mN hbCL hbCF hbCBox (fun q hqf1 => hbNz q (by omega) hqf1)
               (l0_card_nudge_obj_le B_a R_a htolNN hbZE hbBd) hmN
 
-/-! ## 3. Public Tail Refresh + Exact-Card Nudge Dispatch (`propC_tail_wp`) -/
+/-! ## 3. Public Support-`K` & Full-`p` Tail Refresh + Nudge (`propC_tail_k_wp`, `propC_tail_wp`) -/
+
+private theorem propC_deltaR0K_le_deltaR0 {n p K : Nat} {B : BwenProblem n p}
+    (Rg : BwenBoxRegime B) (hKp : K ≤ p) :
+    l0LeafDeltaR0K K Rg.M_y Rg.M_X Rg.M_β ≤ l0LeafDeltaR0 Rg := by
+  unfold l0LeafDeltaR0K l0LeafDeltaR0 l0LeafMrK BwenBoxRegime.M_r
+  have hKpR : (K : Rat) ≤ (p : Rat) := Rat.natCast_le_natCast.mpr hKp
+  have hMrK : Rg.M_y + (K : Rat) * (Rg.M_X * Rg.M_β) ≤
+      Rg.M_y + (p : Rat) * (Rg.M_X * Rg.M_β) := by
+    have := Rat.mul_le_mul_of_nonneg_right hKpR (Rat.mul_nonneg Rg.hMX Rg.hMβ); grind
+  have hMrKNN : 0 ≤ Rg.M_y + (K : Rat) * (Rg.M_X * Rg.M_β) := by
+    have := Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) (Rat.mul_nonneg Rg.hMX Rg.hMβ)
+    have := Rg.hMy; grind
+  have h1 := Rat.mul_le_mul_of_nonneg_left hMrK
+    (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind : 0 ≤ 4 * (p : Rat))
+      (Rat.le_of_lt u64_pos))
+  have h2 := Rat.mul_le_mul_of_nonneg_right
+    (by have := Rat.mul_le_mul_of_nonneg_right hKpR (Rat.le_of_lt u64_pos); grind :
+      4 * (K : Rat) * u64 ≤ 4 * (p : Rat) * u64) hMrKNN
+  have h3 := Rat.mul_le_mul_of_nonneg_right hKpR (by have := eta64_pos; grind : 0 ≤ 4 * eta64)
+  grind
+
+private theorem propC_k0_res_err {n p : Nat} {B : BwenProblem n p}
+    (Rg : BwenBoxRegime B) {β : RVec p} (hCard0 : supportCount β ≤ 0) (i : Fin n) {ri : BitVec 64}
+    (hriY : f64ValRat ri = B.y i) :
+    (f64ValRat ri - B.res β i).abs ≤ l0LeafDeltaR0K 0 Rg.M_y Rg.M_X Rg.M_β := by
+  have hβAll0 : ∀ q : Fin p, β q = 0 := fun q =>
+    Classical.byContradiction fun hne => by
+      have hsc0 : supportCount β = 0 := by omega
+      have hall := (finCount_eq_zero_iff _).mp hsc0 q
+      simp [hne] at hall
+  have hresY : B.res β i = B.y i := by
+    unfold BwenProblem.res vecSub BwenProblem.matVec
+    rw [finSum_congr (g := fun _ => (0 : Rat)) (fun q => by rw [hβAll0 q]; grind), finSum_zero]
+    grind
+  rw [hriY, hresY, show B.y i - B.y i = 0 by grind, show (0 : Rat).abs = 0 by decide]
+  unfold l0LeafDeltaR0K; grind
+
+public theorem propC_tail_k_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {probPtr lam0Ptr stPtr uBV nBV pBV xExtra tolBV : BitVec 64} {exactCard : Bool}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
+    {hl0 : L0CardValidProb P lam0} {loVal hiVal : RVec P.p}
+    {hlo : ∀ q, P.lo q = some (loVal q)} {hhi : ∀ q, P.hi q = some (hiVal q)}
+    {hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q}
+    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} (K : Nat)
+    {lam0Ws bW tW rW : List (BitVec 64)} {curBs : List (BitVec 8)}
+    {st0 : BwenL0CardStateStruct} {R : Mem 64 → Prop} {m0 : Mem 64}
+    (hnBV : nBV = ps.n) (hpBV : pBV = ps.p) (hu0 : uBV = 0#64) (hM1 : st0.poolM = 1#64)
+    (htolF : f64IsFinite tolBV = true)
+    (htolMin : exactCard = true → l0CardNudgeMinTol Rg < f64ValRat tolBV)
+    (hVal : ValidatedProb ps pb P) (hKp : K ≤ P.p) (hassLen : P.p ≤ curBs.length)
+    (hnotZ : ∀ j : Fin P.p, decodeAssign P.p curBs j = .fixed1 → ¬(loVal j = 0 ∧ hiVal j = 0))
+    (hbL : bW.length = P.p) (htL : tW.length = P.n) (hrL : rW.length = P.n)
+    (hbFin0 : ∀ j : Fin P.p, f64IsFinite (bW.getD j.val 0#64) = true)
+    (hbBox0 : (leafBwenProb (cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv)
+      (decodeAssign P.p curBs)).BoxFeas (fun j => f64ValRat (bW.getD j.val 0#64)))
+    (hCard : supportCount (fun j : Fin P.p => f64ValRat (bW.getD j.val 0#64)) ≤ K)
+    (hm0 : PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bW tW rW R m0)
+    (hQ : ∀ (b' t' r' : List (BitVec 64)) (m' : Mem 64),
+      let a := decodeAssign P.p curBs
+      let B_a := leafBwenProb (cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv) a
+      let β_ccd : RVec P.p := fun j => f64ValRat (bW.getD j.val 0#64)
+      let β' : RVec P.p := fun j => f64ValRat (b'.getD j.val 0#64)
+      let θ' : RVec P.n := fun i => f64ValRat (t'.getD i.val 0#64)
+      b'.length = P.p → t'.length = P.n → r'.length = P.n →
+      (∀ j : Fin P.p, f64IsFinite (b'.getD j.val 0#64) = true) →
+      (∀ i : Fin P.n, f64IsFinite (t'.getD i.val 0#64) = true) →
+      B_a.BoxFeas β' →
+      (exactCard = true → ∀ j : Fin P.p, a j = .fixed1 → β' j ≠ 0) →
+      (∀ i : Fin P.n, (θ' i - B_a.res β_ccd i).abs ≤ l0LeafDeltaR0K K Rg.M_y Rg.M_X Rg.M_β) →
+      (∀ i : Fin P.n, (θ' i - B_a.res β_ccd i).abs ≤ l0LeafDeltaR0 Rg) →
+      B_a.obj β' - B_a.obj β_ccd ≤
+        (if exactCard then (3 / 8) * f64ValRat tolBV + l0CardNudgeErr Rg else 0) →
+      PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs b' t' r' R m' → Q () m') :
+    wp Γ Q X (propCTailSub probPtr stPtr uBV tolBV nBV pBV exactCard xExtra) m0 := by
+  subst hnBV hpBV hu0; let a := decodeAssign P.p curBs
+  let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
+  let B_a := leafBwenProb Pl0 a; let R_a := leafRegimeOf Pl0 Rg a
+  let β_ccd : RVec P.p := fun j => f64ValRat (bW.getD j.val 0#64)
+  let nzCnt : Nat → Nat := fun jN =>
+    finCount (fun q : Fin P.p => decide (q.val < jN) && decide (β_ccd q ≠ 0))
+  have hnzLeJ : ∀ jN, jN ≤ P.p → nzCnt jN ≤ jN := fun jN hjN => by
+    have hle : nzCnt jN ≤ finCount (fun q : Fin P.p => decide (q.val < jN)) :=
+      finCount_le fun q hq => by simp only [Bool.and_eq_true] at hq; exact hq.1
+    have hfc : ∀ m ≤ P.p, finCount (fun q : Fin P.p => decide (q.val < m)) = m := by
+      intro m hm; induction m with
+      | zero =>
+        rw [finCount_congr (g := fun _ => false) (fun _ => by simp)]; exact finCount_false
+      | succ m ihm =>
+        have hst := finCount_range_step (p := P.p) (fun _ => true) (j := m) (by omega)
+        simp only [Bool.and_true, ↓reduceIte] at hst; rw [hst, ihm (by omega)]
+    rw [hfc jN hjN] at hle; exact hle
+  have hnzLeK : ∀ jN, nzCnt jN ≤ K := fun jN =>
+    Nat.le_trans (finCount_le fun q hq => by
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hq
+      dsimp only [β_ccd] at hq; simp only [hq.2, ↓reduceIte]) hCard
+  have hPn : ps.n.toNat = P.n := hVal.1; have hPp : ps.p.toNat = P.p := hVal.2.1
+  have hPnMax : P.n ≤ bwenMaxDim := P.hn.2; have hPpMax : P.p ≤ l0CardMaxP := hl0.2.2.1
+  have hXLen : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
+  have hYLen : pb.yWs.length = P.n := hVal.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hxVal := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hyVal := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  unfold propCTailSub
+  refine wp_loop_inv (ts := [i64, i64])
+    (fun (_jCur, i, ()) mL =>
+      i.toNat ≤ P.n ∧ ∃ (rC tC : List (BitVec 64)), rC.length = P.n ∧ tC.length = P.n ∧
+        (∀ k : Fin P.n, k.val < i.toNat → rC.getD k.val 0#64 = tC.getD k.val 0#64 ∧
+          f64IsFinite (tC.getD k.val 0#64) = true ∧
+          (f64ValRat (tC.getD k.val 0#64) - B_a.res β_ccd k).abs ≤
+            l0LeafDeltaR0K K Rg.M_y Rg.M_X Rg.M_β ∧
+          (f64ValRat (tC.getD k.val 0#64) - B_a.res β_ccd k).abs ≤ l0LeafDeltaR0 Rg) ∧
+        PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bW tC rC R mL)
+    (fun (_jCur, i, ()) _ => P.n - i.toNat)
+    (fun Jt hJt => by
+      sym =>
+        fsteps
+        tactic => exact ⟨Nat.zero_le _, rW, tW, hrL, htL, fun _ h => by simp at h, hm0⟩)
+    (fun Jt (jCur, i, ()) mL hinv ih => ?_)
+  rcases hinv with ⟨hiLe, rC, tC, hrCL, htCL, hRows, hmL⟩; unfold PropMem at hmL
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hiLt : i.toNat < P.n := by omega
+        have hi1 := bv64_add1_toNat i (by unfold bwenMaxDim at hPnMax; omega)
+        let iFin : Fin P.n := ⟨i.toNat, hiLt⟩
+        have hyE := getElem_eq_getD pb.yWs 0#64 (show i.toNat < pb.yWs.length by omega) rfl
+        have hyF : f64IsFinite (pb.yWs[i.toNat]'(by omega)) = true := hyE ▸ (hyVal iFin).1
+        have hyV : f64ValRat (pb.yWs[i.toNat]'(by omega)) = P.y iFin := hyE ▸ (hyVal iFin).2
+        refine wp_loop_inv_same (ts := [i64, f64])
+          (fun (j, ri, ()) => j.toNat ≤ P.p ∧ f64IsFinite ri = true ∧
+            (nzCnt j.toNat = 0 → ri = pb.yWs.getD i.toNat 0#64) ∧
+            (f64ValRat ri - (P.y iFin - rangeSum 0 j.toNat (fun q => P.X iFin q * β_ccd q))).abs ≤
+              (ratPow (1 + u64) (nzCnt j.toNat + 1) - 1) *
+                ((P.y iFin).abs + rangeSum 0 j.toNat (fun q => (P.X iFin q * β_ccd q).abs)) +
+                (nzCnt j.toNat : Rat) * ratPow (1 + u64) (nzCnt j.toNat) * eta64)
+          (fun (j, _, ()) => P.p - j.toNat)
+          (fun Jj hJj => by
+            sym =>
+              fsteps
+              tactic =>
+                have hnz0 : nzCnt 0 = 0 := finCount_range_zero _
+                refine ⟨Nat.zero_le _, hyF, fun _ => hyE, ?_⟩
+                rw [show ((0 : BitVec 64)).toNat = 0 from rfl, hnz0, rangeSum_zero_eq,
+                  rangeSum_zero_eq, hyV, show P.y iFin - (P.y iFin - 0) = 0 by grind,
+                  show (0 : Rat).abs = 0 by decide, ratPow_succ, ratPow_zero]
+                have := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (rat_abs_nonneg (P.y iFin))
+                simp; grind)
+          (fun Jj (j, ri, ()) ⟨hjLe, hriF, hri0, hriE⟩ ihJ => ?_)
+        sym =>
+          fsteps_nogrp
+          · fstep
+            ftactic =>
+              have hjLt : j.toNat < P.p := by omega
+              have hj1 := bv64_add1_toNat j (by unfold l0CardMaxP at hPpMax; omega)
+              let jFin : Fin P.p := ⟨j.toNat, hjLt⟩
+              have hltIdx : i.toNat + j.toNat * ps.n.toNat < pb.xWs.length := by
+                rw [hPn, hXLen]
+                have h1 : (j.toNat + 1) * P.n ≤ P.p * P.n := Nat.mul_le_mul_right P.n hjLt
+                rw [Nat.succ_mul] at h1; rw [Nat.mul_comm P.n P.p]; omega
+              have hbE := getElem_eq_getD bW 0#64 (show j.toNat < bW.length by omega) rfl
+              have hxE : pb.xWs[i.toNat + j.toNat * ps.n.toNat]'hltIdx =
+                  pb.xWs.getD (j.toNat * P.n + i.toNat) 0#64 :=
+                getElem_eq_getD pb.xWs 0#64 hltIdx (by rw [hPn]; omega)
+              have hnzStep :=
+                finCount_range_step (p := P.p) (fun q : Fin P.p => decide (β_ccd q ≠ 0)) hjLt
+              have hJri : ∀ (riN : BitVec 64), f64IsFinite riN = true →
+                  (nzCnt (j.toNat + 1) = 0 → riN = pb.yWs.getD i.toNat 0#64) →
+                  (f64ValRat riN - (P.y iFin - rangeSum 0 (j.toNat + 1)
+                    (fun q => P.X iFin q * β_ccd q))).abs ≤
+                    (ratPow (1 + u64) (nzCnt (j.toNat + 1) + 1) - 1) * ((P.y iFin).abs +
+                      rangeSum 0 (j.toNat + 1) (fun q => (P.X iFin q * β_ccd q).abs)) +
+                      (nzCnt (j.toNat + 1) : Rat) * ratPow (1 + u64) (nzCnt (j.toNat + 1)) * eta64 →
+                  True ∧ J (riN, ()) mL := by
+                intro riN hF h0 hE; refine ⟨trivial, hJ (riN, ()) mL ?_⟩; clear hJ
+                sym =>
+                  fsteps_nogrp
+                  · tactic => rw [hj1]; omega
+                  · tactic => rw [hj1]; exact ⟨by omega, hF, h0, hE⟩
+              clear hJ
+              sym =>
+                fsteps_nogrp
+                · tactic =>
+                    have hbjNe0 : β_ccd jFin ≠ 0 := by
+                      dsimp only [β_ccd, jFin]; rw [← hbE]
+                      exact (fcmpLeaf_ne_zero_iff (hbE ▸ hbFin0 jFin)).mp (by assumption)
+                    have hnzInc : nzCnt (j.toNat + 1) = nzCnt j.toNat + 1 := by
+                      dsimp only [nzCnt]; rw [hnzStep, decide_eq_true hbjNe0]
+                      simp only [↓reduceIte]
+                    have hMr415 := (l0_card_base_pow2_bounds Rg hPpMax).1
+                    have hSt := card_refresh_step
+                      (xW := pb.xWs[i.toNat + j.toNat * ps.n.toNat]'hltIdx)
+                      (bW := bW[j.toNat]'(by omega)) hjLt (hnzLeJ j.toNat hjLe) hPpMax Rg.M_r_nonneg
+                      (Rat.le_trans hMr415 (pow2Z_le_of_le (by omega)))
+                      (partial_abs_le_Mr R_a hbBox0 iFin (j.toNat + 1)) hriF hriE
+                      (by rw [hxE]; exact (hxVal iFin jFin).1)
+                      (by rw [hxE]; exact (hxVal iFin jFin).2)
+                      (by rw [hbE]; exact hbFin0 jFin) (by rw [hbE])
+                      (by assumption) (by assumption)
+                    exact (hJri _ hSt.2.1 (fun h0 => by omega) (by rw [hnzInc]; exact hSt.2.2)).2
+                · tactic =>
+                    have hbF : f64IsFinite (bW[j.toNat]'(by omega)) = true := hbE ▸ hbFin0 jFin
+                    have hb0 : β_ccd jFin = 0 := by
+                      dsimp only [β_ccd]; rw [← hbE]; exact val_zero_of_not_ne hbF (by assumption)
+                    have hnzEq : nzCnt (j.toNat + 1) = nzCnt j.toNat := by
+                      dsimp only [nzCnt]; rw [hnzStep, decide_eq_false (fun h => h hb0)]
+                      simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+                    exact (hJri ri hriF (fun h0 => hri0 (by omega))
+                      (by rw [hnzEq]; exact card_refresh_skip_cnt hjLt hb0 hriE)).2
+          · tactic => rw [hi1]; omega
+          · tactic =>
+              have hjEq : j.toNat = P.p := by omega
+              rw [hjEq] at hri0 hriE
+              have hKbd : (f64ValRat ri - B_a.res β_ccd iFin).abs ≤
+                  l0LeafDeltaR0K K Rg.M_y Rg.M_X Rg.M_β := by
+                by_cases hK0 : K = 0
+                · subst hK0
+                  have hnz0 : nzCnt P.p = 0 := by have := hnzLeK P.p; omega
+                  exact propC_k0_res_err R_a hCard iFin (by rw [hri0 hnz0, (hyVal iFin).2]; rfl)
+                · exact card_refresh_finish_K R_a hPpMax (by omega) (hnzLeK P.p) hKp hbBox0 hCard
+                    iFin hriE
+              have hPbd : (f64ValRat ri - B_a.res β_ccd iFin).abs ≤ l0LeafDeltaR0 Rg :=
+                Rat.le_trans hKbd (propC_deltaR0K_le_deltaR0 Rg hKp)
+              refine ⟨by rw [hi1]; omega, rC.set i.toNat ri, tC.set i.toNat ri,
+                by simp [hrCL], by simp [htCL], fun k hk => ?_, by unfold PropMem; framecalc⟩
+              rw [hi1] at hk; by_cases hki : k.val = i.toNat
+              · have hke : k = iFin := Fin.ext hki; subst hke
+                rw [getD_set_self rC i.toNat ri 0#64 (by omega),
+                  getD_set_self tC i.toNat ri 0#64 (by omega)]; exact ⟨rfl, hriF, hKbd, hPbd⟩
+              · rw [getD_set_ne rC i.toNat k.val ri 0#64 hki,
+                  getD_set_ne tC i.toNat k.val ri 0#64 hki]; exact hRows k (by omega)
+    · fstep
+      ftactic =>
+        have hiEq : i.toNat = P.n := by omega
+        have hAllR : ∀ k : Fin P.n, rC.getD k.val 0#64 = tC.getD k.val 0#64 ∧
+            f64IsFinite (tC.getD k.val 0#64) = true ∧
+            (f64ValRat (tC.getD k.val 0#64) - B_a.res β_ccd k).abs ≤
+              l0LeafDeltaR0K K Rg.M_y Rg.M_X Rg.M_β ∧
+            (f64ValRat (tC.getD k.val 0#64) - B_a.res β_ccd k).abs ≤ l0LeafDeltaR0 Rg :=
+          fun k => hRows k (by omega)
+        have hExitU : ∀ (jOut iOut : BitVec 64) (bE : List (BitVec 64)) (mE : Mem 64),
+            bE.length = P.p → (∀ j : Fin P.p, f64IsFinite (bE.getD j.val 0#64) = true) →
+            B_a.BoxFeas (fun j => f64ValRat (bE.getD j.val 0#64)) →
+            (exactCard = true → ∀ j : Fin P.p, a j = .fixed1 →
+              f64ValRat (bE.getD j.val 0#64) ≠ 0) →
+            B_a.obj (fun j => f64ValRat (bE.getD j.val 0#64)) - B_a.obj β_ccd ≤
+              (if exactCard then (3 / 8) * f64ValRat tolBV + l0CardNudgeErr Rg else 0) →
+            PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bE tC rC R mE →
+            J (jOut, iOut, ()) mE := by
+          intro jOut iOut bE mE hbEL hbEF hbEBx hNz hObj hmE
+          refine hJ (jOut, iOut, ()) mE ?_; clear hJ
+          sym =>
+            fsteps_nogrp
+            tactic =>
+              exact hQ bE tC rC mE hbEL htCL hrCL hbEF (fun k => (hAllR k).2.1) hbEBx hNz
+                (fun k => (hAllR k).2.2.1) (fun k => (hAllR k).2.2.2) hObj hmE
+        clear hJ
+        sym =>
+          fsteps_nogrp
+          · fstep
+            ftactic =>
+              cases exactCard
+              · sym =>
+                  fsteps_nogrp
+                  tactic =>
+                    exact hExitU jCur i bW mL hbL hbFin0 hbBox0 (fun h => nomatch h)
+                      (by simp; grind) hmL
+              · have hDoNudge : J () mL := by
+                  refine hJ () mL ?_; clear hJ
+                  let hExitT := fun (jOut iOut : BitVec 64) (bE : List (BitVec 64)) (mE : Mem 64)
+                      hbEL hbEF hbEBx hNz hObj hmE =>
+                    hExitU jOut iOut bE mE hbEL hbEF hbEBx (fun _ => hNz)
+                      (by simp only [↓reduceIte]; exact hObj) hmE
+                  have hrF' : ∀ k : Fin P.n, f64IsFinite (rC.getD k.val 0#64) = true :=
+                    fun k => (hAllR k).1 ▸ (hAllR k).2.1
+                  have hrRef' : ∀ k : Fin P.n,
+                      (f64ValRat (rC.getD k.val 0#64) - B_a.res β_ccd k).abs ≤ l0LeafDeltaR0 Rg :=
+                    fun k => (hAllR k).1 ▸ (hAllR k).2.2.2
+                  fsplit_wp (propC_nudge_wp (hl0 := hl0) (hlo := hlo) (hhi := hhi)
+                    (hcurv := hcurv) (Rg := Rg) rfl rfl htolF (htolMin rfl) hVal
+                    hassLen hnotZ hbL htCL hrCL hbFin0 hbBox0 hrF' hrRef' hmL hExitT)
+                clear hJ
+                sym => fsteps_nogrp
 
 public theorem propC_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
     {probPtr lam0Ptr stPtr uBV nBV pBV xExtra tolBV : BitVec 64} {exactCard : Bool}
@@ -923,170 +1209,13 @@ public theorem propC_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
       B_a.obj β' - B_a.obj β_ccd ≤
         (if exactCard then (3 / 8) * f64ValRat tolBV + l0CardNudgeErr Rg else 0) →
       PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs b' t' r' R m' → Q () m') :
-    wp Γ Q X (propCTailSub probPtr stPtr uBV tolBV nBV pBV exactCard xExtra) m0 := by
-  subst hnBV hpBV hu0; let a := decodeAssign P.p curBs
-  let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
-  let B_a := leafBwenProb Pl0 a; let R_a := leafRegimeOf Pl0 Rg a
-  let β_ccd : RVec P.p := fun j => f64ValRat (bW.getD j.val 0#64)
-  have hPn : ps.n.toNat = P.n := hVal.1; have hPp : ps.p.toNat = P.p := hVal.2.1
-  have hPnMax : P.n ≤ bwenMaxDim := P.hn.2; have hPpMax : P.p ≤ l0CardMaxP := hl0.2.2.1
-  have hXLen : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
-  have hYLen : pb.yWs.length = P.n := hVal.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hxVal := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hyVal := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  unfold propCTailSub
-  refine wp_loop_inv (ts := [i64, i64])
-    (fun (_jCur, i, ()) mL =>
-      i.toNat ≤ P.n ∧ ∃ (rC tC : List (BitVec 64)), rC.length = P.n ∧ tC.length = P.n ∧
-        (∀ k : Fin P.n, k.val < i.toNat → rC.getD k.val 0#64 = tC.getD k.val 0#64 ∧
-          f64IsFinite (tC.getD k.val 0#64) = true ∧
-          (f64ValRat (tC.getD k.val 0#64) - B_a.res β_ccd k).abs ≤ l0LeafDeltaR0 Rg) ∧
-        PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bW tC rC R mL)
-    (fun (_jCur, i, ()) _ => P.n - i.toNat)
-    (fun Jt hJt => by
-      sym =>
-        fsteps
-        tactic => exact ⟨Nat.zero_le _, rW, tW, hrL, htL, fun _ h => by simp at h, hm0⟩)
-    (fun Jt (jCur, i, ()) mL hinv ih => ?_)
-  rcases hinv with ⟨hiLe, rC, tC, hrCL, htCL, hRows, hmL⟩; unfold PropMem at hmL
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        have hiLt : i.toNat < P.n := by omega
-        have hi1 := bv64_add1_toNat i (by unfold bwenMaxDim at hPnMax; omega)
-        let iFin : Fin P.n := ⟨i.toNat, hiLt⟩
-        have hyE := getElem_eq_getD pb.yWs 0#64 (show i.toNat < pb.yWs.length by omega) rfl
-        have hyF : f64IsFinite (pb.yWs[i.toNat]'(by omega)) = true := hyE ▸ (hyVal iFin).1
-        have hyV : f64ValRat (pb.yWs[i.toNat]'(by omega)) = P.y iFin := hyE ▸ (hyVal iFin).2
-        refine wp_loop_inv_same (ts := [i64, f64])
-          (fun (j, ri, ()) => j.toNat ≤ P.p ∧ f64IsFinite ri = true ∧
-            (f64ValRat ri - (P.y iFin - rangeSum 0 j.toNat (fun q => P.X iFin q * β_ccd q))).abs ≤
-              (ratPow (1 + u64) (j.toNat + 1) - 1) *
-                ((P.y iFin).abs + rangeSum 0 j.toNat (fun q => (P.X iFin q * β_ccd q).abs)) +
-                (j.toNat : Rat) * ratPow (1 + u64) j.toNat * eta64)
-          (fun (j, _, ()) => P.p - j.toNat)
-          (fun Jj hJj => by
-            sym =>
-              fsteps
-              tactic =>
-                refine ⟨Nat.zero_le _, hyF, ?_⟩
-                rw [show ((0 : BitVec 64)).toNat = 0 from rfl, rangeSum_zero_eq, rangeSum_zero_eq,
-                  hyV, show P.y iFin - (P.y iFin - 0) = 0 by grind,
-                  show (0 : Rat).abs = 0 by decide, ratPow_succ, ratPow_zero]
-                have := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (rat_abs_nonneg (P.y iFin))
-                simp; grind)
-          (fun Jj (j, ri, ()) ⟨hjLe, hriF, hriE⟩ ihJ => ?_)
-        sym =>
-          fsteps_nogrp
-          · fstep
-            ftactic =>
-              have hjLt : j.toNat < P.p := by omega
-              have hj1 := bv64_add1_toNat j (by unfold l0CardMaxP at hPpMax; omega)
-              let jFin : Fin P.p := ⟨j.toNat, hjLt⟩
-              have hltIdx : i.toNat + j.toNat * ps.n.toNat < pb.xWs.length := by
-                rw [hPn, hXLen]
-                have h1 : (j.toNat + 1) * P.n ≤ P.p * P.n := Nat.mul_le_mul_right P.n hjLt
-                rw [Nat.succ_mul] at h1; rw [Nat.mul_comm P.n P.p]; omega
-              have hbE := getElem_eq_getD bW 0#64 (show j.toNat < bW.length by omega) rfl
-              have hxE : pb.xWs[i.toNat + j.toNat * ps.n.toNat]'hltIdx =
-                  pb.xWs.getD (j.toNat * P.n + i.toNat) 0#64 :=
-                getElem_eq_getD pb.xWs 0#64 hltIdx (by rw [hPn]; omega)
-              have hJri : ∀ (riN : BitVec 64), f64IsFinite riN = true →
-                  (f64ValRat riN - (P.y iFin - rangeSum 0 (j.toNat + 1)
-                    (fun q => P.X iFin q * β_ccd q))).abs ≤
-                    (ratPow (1 + u64) (j.toNat + 2) - 1) * ((P.y iFin).abs +
-                      rangeSum 0 (j.toNat + 1) (fun q => (P.X iFin q * β_ccd q).abs)) +
-                      ((j.toNat + 1 : Nat) : Rat) * ratPow (1 + u64) (j.toNat + 1) * eta64 →
-                  True ∧ J (riN, ()) mL := by
-                intro riN hF hE; refine ⟨trivial, hJ (riN, ()) mL ?_⟩; clear hJ
-                sym =>
-                  fsteps_nogrp
-                  · tactic => rw [hj1]; omega
-                  · tactic => rw [hj1]; exact ⟨by omega, hF, hE⟩
-              clear hJ
-              sym =>
-                fsteps_nogrp
-                · tactic =>
-                    have hMr413 := (l0_regime_pow2_bounds Rg hPpMax).1
-                    have hSt := rn_refresh_step
-                      (xW := pb.xWs[i.toNat + j.toNat * ps.n.toNat]'hltIdx)
-                      (bW := bW[j.toNat]'(by omega)) hjLt hPpMax Rg.M_r_nonneg
-                      (Rat.le_trans hMr413 (pow2Z_le_of_le (by omega)))
-                      (partial_abs_le_Mr R_a hbBox0 iFin (j.toNat + 1)) hriF hriE
-                      (by rw [hxE]; exact (hxVal iFin jFin).1)
-                      (by rw [hxE]; exact (hxVal iFin jFin).2)
-                      (by rw [hbE]; exact hbFin0 jFin) (by rw [hbE])
-                      (by assumption) (by assumption)
-                    exact (hJri _ hSt.2.1 hSt.2.2).2
-                · tactic =>
-                    have hbF : f64IsFinite (bW[j.toNat]'(by omega)) = true := hbE ▸ hbFin0 jFin
-                    have hb0 : β_ccd jFin = 0 := by
-                      dsimp only [β_ccd]; rw [← hbE]; exact val_zero_of_not_ne hbF (by assumption)
-                    exact (hJri ri hriF (rn_refresh_skip hjLt hb0 hriE)).2
-          · tactic => rw [hi1]; omega
-          · tactic =>
-              have hjEq : j.toNat = P.p := by omega
-              rw [hjEq] at hriE
-              have hFin := rn_refresh_finish R_a hPpMax hbBox0 iFin hriE
-              refine ⟨by rw [hi1]; omega, rC.set i.toNat ri, tC.set i.toNat ri,
-                by simp [hrCL], by simp [htCL], fun k hk => ?_, by unfold PropMem; framecalc⟩
-              rw [hi1] at hk; by_cases hki : k.val = i.toNat
-              · have hke : k = iFin := Fin.ext hki; subst hke
-                rw [getD_set_self rC i.toNat ri 0#64 (by omega),
-                  getD_set_self tC i.toNat ri 0#64 (by omega)]; exact ⟨rfl, hriF, hFin⟩
-              · rw [getD_set_ne rC i.toNat k.val ri 0#64 hki,
-                  getD_set_ne tC i.toNat k.val ri 0#64 hki]; exact hRows k (by omega)
-    · fstep
-      ftactic =>
-        have hiEq : i.toNat = P.n := by omega
-        have hAllR : ∀ k : Fin P.n, rC.getD k.val 0#64 = tC.getD k.val 0#64 ∧
-            f64IsFinite (tC.getD k.val 0#64) = true ∧
-            (f64ValRat (tC.getD k.val 0#64) - B_a.res β_ccd k).abs ≤ l0LeafDeltaR0 Rg :=
-          fun k => hRows k (by omega)
-        have hExitU : ∀ (jOut iOut : BitVec 64) (bE : List (BitVec 64)) (mE : Mem 64),
-            bE.length = P.p → (∀ j : Fin P.p, f64IsFinite (bE.getD j.val 0#64) = true) →
-            B_a.BoxFeas (fun j => f64ValRat (bE.getD j.val 0#64)) →
-            (exactCard = true → ∀ j : Fin P.p, a j = .fixed1 →
-              f64ValRat (bE.getD j.val 0#64) ≠ 0) →
-            B_a.obj (fun j => f64ValRat (bE.getD j.val 0#64)) - B_a.obj β_ccd ≤
-              (if exactCard then (3 / 8) * f64ValRat tolBV + l0CardNudgeErr Rg else 0) →
-            PropMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs bE tC rC R mE →
-            J (jOut, iOut, ()) mE := by
-          intro jOut iOut bE mE hbEL hbEF hbEBx hNz hObj hmE
-          refine hJ (jOut, iOut, ()) mE ?_; clear hJ
-          sym =>
-            fsteps_nogrp
-            tactic =>
-              exact hQ bE tC rC mE hbEL htCL hrCL hbEF (fun k => (hAllR k).2.1) hbEBx hNz
-                (fun k => (hAllR k).2.2) hObj hmE
-        clear hJ
-        sym =>
-          fsteps_nogrp
-          · fstep
-            ftactic =>
-              cases exactCard
-              · sym =>
-                  fsteps_nogrp
-                  tactic =>
-                    exact hExitU jCur i bW mL hbL hbFin0 hbBox0 (fun h => nomatch h)
-                      (by simp; grind) hmL
-              · have hDoNudge : J () mL := by
-                  refine hJ () mL ?_; clear hJ
-                  let hExitT := fun (jOut iOut : BitVec 64) (bE : List (BitVec 64)) (mE : Mem 64)
-                      hbEL hbEF hbEBx hNz hObj hmE =>
-                    hExitU jOut iOut bE mE hbEL hbEF hbEBx (fun _ => hNz)
-                      (by simp only [↓reduceIte]; exact hObj) hmE
-                  have hrF' : ∀ k : Fin P.n, f64IsFinite (rC.getD k.val 0#64) = true :=
-                    fun k => (hAllR k).1 ▸ (hAllR k).2.1
-                  have hrRef' : ∀ k : Fin P.n,
-                      (f64ValRat (rC.getD k.val 0#64) - B_a.res β_ccd k).abs ≤ l0LeafDeltaR0 Rg :=
-                    fun k => (hAllR k).1 ▸ (hAllR k).2.2
-                  fsplit_wp (propC_nudge_wp (hl0 := hl0) (hlo := hlo) (hhi := hhi)
-                    (hcurv := hcurv) (Rg := Rg) rfl rfl htolF htolMin hVal
-                    hassLen hnotZ hbL htCL hrCL hbFin0 hbBox0 hrF' hrRef' hmL hExitT)
-                clear hJ
-                sym => fsteps_nogrp
+    wp Γ Q X (propCTailSub probPtr stPtr uBV tolBV nBV pBV exactCard xExtra) m0 :=
+  propC_tail_k_wp P.p hnBV hpBV hu0 hM1 htolF (fun _ => htolMin) hVal (Nat.le_refl P.p) hassLen
+    hnotZ hbL htL hrL hbFin0 hbBox0 (finCount_le_card _) hm0
+    (fun b' t' r' m' h1 h2 h3 h4 h5 h6 h7 _ h8 h9 hm' =>
+      hQ b' t' r' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 hm')
 
+#assert_std3 propC_tail_k_wp
 #assert_std3 propC_tail_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafProposeTailComp

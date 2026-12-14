@@ -14,7 +14,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proofs for `frat_bn_add`, `frat_bn_mul`, and `frat_bn_pow`
@@ -43,6 +42,40 @@ open LeanQbe.T.Examples.GrindCheckers.Field.Wire
 open LeanQbe.T.Examples.GrindCheckers.Field.Spec
 
 open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC
+
+private theorem bv8_mul_99 : (8 : BitVec 64) * 99 = 792#64 := by decide
+private theorem bv8_mul_100 : (8 : BitVec 64) * 100 = 800#64 := by decide
+private theorem bv8_mul_200 : (8 : BitVec 64) * 200 = 1600#64 := by decide
+private theorem bv8_mul_300 : (8 : BitVec 64) * 300 = 2400#64 := by decide
+private theorem bv8_mul_600 : (8 : BitVec 64) * 600 = 4800#64 := by decide
+private theorem bv8_mul_700 : (8 : BitVec 64) * 700 = 5600#64 := by decide
+
+local fc_simp_set! bnScrOffSimp := [
+  bv8_mul_99, bv8_mul_100, bv8_mul_200, bv8_mul_300, bv8_mul_600, bv8_mul_700
+]
+
+local fc_recipe! wp_jnz_cmp (op) := "
+  refine wp_step_cmp_i64 .$op ?_; rw [wp_jnz]; constructor
+"
+
+private theorem frat_bn_copy_step_wp {Γ : Env} (hCallee : Γ.Has "bn_copy" bnCopySpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost}
+    {dst src n : Arg Val i64} {k : Tup Val [] → Expr Val Cont rs} {m : Mem 64}
+    (dstXs srcXs : List (BitVec 64)) {R : Mem 64 → Prop} {kLen : Nat}
+    (hn : n.val.toNat = kLen)
+    (hd : kLen ≤ dstXs.length) (hs : kLen ≤ srcXs.length)
+    (hm : (array64 dst.val dstXs ⋆ array64 src.val srcXs ⋆ R) m)
+    (hk : ∀ dst' m',
+      dst'.length = dstXs.length →
+      dst'.take kLen = srcXs.take kLen →
+      (array64 dst.val dst' ⋆ array64 src.val srcXs ⋆ R) m' →
+      wp Γ Q X (k ()) m') :
+    wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy" (dst, src, n, ()) k) m :=
+  frat_bn_copy_call_wp hCallee dstXs srcXs (hn ▸ hd) (hn ▸ hs) hm fun m' hm' =>
+    hk (srcXs.take kLen ++ dstXs.drop kLen) m'
+      (list_take_drop_len hs hd) (list_take_drop_take hs) (hn ▸ hm')
+
 /-! ## 1. `Arg`-Generic Call Wrappers & Stack Slot Focus/Rejoin Lemmas -/
 
 public theorem frat_bn_add_fn_call_wp {Γ : Env}
@@ -381,12 +414,13 @@ private theorem cmpResult64_sge_zero_iff (x y : Nat) :
     (CmpOp.sge.evalBits (cmpResult64 x y) 0#64 = false → x < y) := by
   unfold cmpResult64
   by_cases hlt : x < y
-  · simp only [hlt, ↓reduceIte, CmpOp.evalBits]
-    exact ⟨fun h => absurd h (by decide), fun _ => trivial⟩
-  · by_cases hgt : x > y
-    · simp only [hlt, hgt, ↓reduceIte, CmpOp.evalBits]
+  · rw [ite_eq_left hlt]
+    exact ⟨fun h => absurd h (by decide), fun _ => hlt⟩
+  · rw [ite_eq_right hlt]
+    by_cases hgt : x > y
+    · rw [ite_eq_left hgt]
       exact ⟨fun _ => Nat.le_of_lt hgt, fun h => absurd h (by decide)⟩
-    · simp only [hlt, hgt, ↓reduceIte, CmpOp.evalBits]
+    · rw [ite_eq_right hgt]
       exact ⟨fun _ => Nat.le_of_not_lt hlt, fun h => absurd h (by decide)⟩
 
 private theorem le48_add_le100 {a b : Nat} (ha : a ≤ 48) (hb : b ≤ 48) : a + b ≤ 100 :=
@@ -427,6 +461,48 @@ private theorem wp_load_hdr3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine wp_load_array64 (i := 2) rfl h2 hm ?_
   rw [← getElem!_pos hdr 0 h0, ← getElem!_pos hdr 1 h1, ← getElem!_pos hdr 2 h2]
   exact hk
+
+private theorem wp_store_zero_slot_ret1 {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {slotPtr : BitVec 64} {hdr num den : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hhdrL : hdr.length = 3) (hnumL : num.length = 48) (hdenL : den.length = 48)
+    (hm : (array64 slotPtr hdr ⋆
+      (array64 (slotPtr + 24#64) num ⋆ array64 (slotPtr + 408#64) den ⋆ R)) m)
+    (hDone : ∀ (slotXs' : List (BitVec 64)) (m' : Mem 64),
+      slotXs'.length = 99 → BnSlotInv slotXs' 0 →
+      (array64 slotPtr slotXs' ⋆ R) m' → Q (1#64, ()) m') :
+    wp Γ Q X
+      (Expr.let_ (op2 (.mul i64) (Arg.imm 0#64) (Arg.imm 8#64)) fun m0 =>
+       Expr.let_ (op2 (.add i64) (Arg.var slotPtr) (Arg.var m0.fst)) fun a0 =>
+       Expr.store (t := i64) (Arg.imm 0#64) (Arg.var a0.fst)
+         (Expr.let_ (op2 (.mul i64) (Arg.imm 1#64) (Arg.imm 8#64)) fun m1 =>
+          Expr.let_ (op2 (.add i64) (Arg.var slotPtr) (Arg.var m1.fst)) fun a1 =>
+          Expr.store (t := i64) (Arg.imm 0#64) (Arg.var a1.fst)
+            (Expr.let_ (op2 (.mul i64) (Arg.imm 2#64) (Arg.imm 8#64)) fun m2 =>
+             Expr.let_ (op2 (.add i64) (Arg.var slotPtr) (Arg.var m2.fst)) fun a2 =>
+             Expr.store (t := i64) (Arg.imm 1#64) (Arg.var a2.fst)
+               (Expr.let_ (op2 (.mul i64) (Arg.imm 51#64) (Arg.imm 8#64)) fun m3 =>
+                Expr.let_ (op2 (.add i64) (Arg.var slotPtr) (Arg.var m3.fst)) fun a3 =>
+                Expr.store (t := i64) (Arg.imm 1#64) (Arg.var a3.fst)
+                  (Expr.ret (Arg.imm (t := i64) 1#64, ())))))) m := by
+  refine wp_store_hdr3 hhdrL hm ?_
+  intro m3 hm3
+  have hm3Den : (array64 (slotPtr + 408#64) den ⋆
+      (array64 slotPtr [0#64, 0#64, 1#64] ⋆ array64 (slotPtr + 24#64) num ⋆ R)) m3 := by
+    dsimp only [Arg.val] at hm3; fperm hm3
+  refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
+  refine wp_store_array64 (i := 0)
+    (by dsimp only [Arg.val]; rw [BitVec.add_zero]; congr 1)
+    (hdenL ▸ (by decide : 0 < 48)) hm3Den ?_
+  intro m4 hm4; rw [wp_ret]; dsimp only [Arg.val] at hm4
+  let den1 := den.set 0 1#64
+  have hden1L : den1.length = 48 := by rw [List.length_set, hdenL]
+  have hj := bnSlot_join3 slotPtr [0#64, 0#64, 1#64] num den1 rfl hnumL hden1L
+  refine hDone _ m4 hj.1
+    (bnSlotInv_zero hnumL hden1L (by
+      dsimp only [den1]
+      rw [getElem!_pos _ 0 (by rw [List.length_set, hdenL]; decide),
+        List.getElem_set, ite_eq_left rfl]))
+    (by rw [← hj.2]; fperm hm4)
 
 public theorem frat_bn_add_wp (Γ : Env)
     (hMul : Γ.Has "bn_mul" bnMulSpec)
@@ -475,28 +551,11 @@ public theorem frat_bn_add_wp (Γ : Env)
     rw [hstkSplit, hspA, hspB] at hm0
     rw [hRfix, hRstk]; fperm [bnScrMem, bnGcdScrMem] hm0
   clear hm0
-  have hmHdrA : (array64 slotA hdrA ⋆
-      (array64 slotB hdrB ⋆ array64 (slotA + 24#64) numA ⋆ array64 (slotA + 408#64) denA ⋆
-        array64 (slotB + 24#64) numB ⋆ array64 (slotB + 408#64) denB ⋆
-        array64 scrBase p1 ⋆ array64 (scrBase + 800#64) p2 ⋆
-        array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆ Rfix)) m :=
-    (by fperm hmSplit)
-  have hmHdrB : (array64 slotB hdrB ⋆
-      (array64 slotA hdrA ⋆ array64 (slotA + 24#64) numA ⋆ array64 (slotA + 408#64) denA ⋆
-        array64 (slotB + 24#64) numB ⋆ array64 (slotB + 408#64) denB ⋆
-        array64 scrBase p1 ⋆ array64 (scrBase + 800#64) p2 ⋆
-        array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆ Rfix)) m :=
-    (by fperm hmSplit)
   have hmB : (array64 (slotA + 24#64) numA ⋆ array64 (slotA + 408#64) denA ⋆
       array64 (slotB + 24#64) numB ⋆ array64 (slotB + 408#64) denB ⋆
       array64 scrBase p1 ⋆ array64 (scrBase + 800#64) p2 ⋆
       array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆ Rbody) m := by
     rw [hRbody]; fperm hmSplit
-  clear hmSplit
-  have hscr99 : (8 : BitVec 64) * 99 = 792#64 := by decide
-  have hscr100 : (8 : BitVec 64) * 100 = 800#64 := by decide
-  have hscr200 : (8 : BitVec 64) * 200 = 1600#64 := by decide
-  have hscr300 : (8 : BitVec 64) * 300 = 2400#64 := by decide
   dsimp only [Func.wp, frat_bn_add, frat_bn_add_body]
   refine wp_step_sub_i64 ?_; refine wp_step_mul_i64 ?_; refine wp_step_mul_i64 ?_
   refine wp_step_add_i64 ?_
@@ -505,10 +564,13 @@ public theorem frat_bn_add_wp (Γ : Env)
   dsimp only [Arg.val]
   rw [show stkPtr + (8 : BitVec 64) * ((99 : BitVec 64) * (sp - 2)) = slotA from hslotADef.symm,
       show stkPtr + (8 : BitVec 64) * ((99 : BitVec 64) * (sp - 1)) = slotB from hslotBDef.symm]
-  refine wp_load_hdr3 hhdrAL hmHdrA ?_
-  refine wp_load_hdr3 hhdrBL hmHdrB ?_
+  refine wp_load_hdr3 hhdrAL (by fperm hmSplit) ?_
+  refine wp_load_hdr3 hhdrBL (by fperm hmSplit) ?_
+  clear hmSplit
   rw [hgA0, hgA1, hgA2, hgB0, hgB1, hgB2]
-  c0_hstraight
+  sym =>
+    fsteps_nogrp
+    tactic => {
   let nA := limbsVal (numA.take xsA[1]!.toNat)
   let dA := limbsVal (denA.take xsA[2]!.toNat)
   let nB := limbsVal (numB.take xsB[1]!.toNat)
@@ -527,13 +589,13 @@ public theorem frat_bn_add_wp (Γ : Env)
     (by dsimp only [Arg.val]; exact hdenBL.symm ▸ hd2Le)
     (by dsimp only [Arg.val]; exact hp1L.symm ▸ le48_add_le100 hn1Le hd2Le)
     (by dsimp only [Arg.val]; exact lt_pow64_of_le100 (le48_add_le100 hn1Le hd2Le))
-    (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase]
+    (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]
         change (array64 (slotA + 24#64) numA ⋆ array64 (slotB + 408#64) denB ⋆
           array64 scrBase p1 ⋆ _) m
         fperm hmB)
   intro p1' m1 hp1'L hl1Le hp1'V hm1
   dsimp only [Arg.val] at hl1Le hp1'V hm1 ⊢
-  rw [hscr99, ← hscrBase] at hm1
+  fsimp [bnScrOffSimp] at hm1; rw [← hscrBase] at hm1
   change (array64 (slotA + 24#64) numA ⋆ array64 (slotB + 408#64) denB ⋆
     array64 scrBase p1' ⋆ _) m1 at hm1
   have hp1'L' : p1'.length = 100 := hp1'L.trans hp1L
@@ -542,7 +604,9 @@ public theorem frat_bn_add_wp (Γ : Env)
   have hl1_100 : limbLenNat (nA * dB) ≤ 100 := Nat.le_trans hl1_96 (by decide)
   have hl1_to : (BitVec.ofNat 64 (limbLenNat (nA * dB))).toNat = limbLenNat (nA * dB) :=
     bv64_toNat_le100 hl1_100
-  c0_hstraight
+  sym =>
+    fsteps_nogrp
+    tactic => {
   apply frat_bn_mul_call_wp hMul numB denA p2
     (R := array64 (slotA + 24#64) numA ⋆ array64 (slotB + 408#64) denB ⋆
       array64 scrBase p1' ⋆ array64 (scrBase + 1600#64) t1 ⋆
@@ -551,13 +615,13 @@ public theorem frat_bn_add_wp (Γ : Env)
     (by dsimp only [Arg.val]; exact hdenAL.symm ▸ hd1Le)
     (by dsimp only [Arg.val]; exact hp2L.symm ▸ le48_add_le100 hn2Le hd1Le)
     (by dsimp only [Arg.val]; exact lt_pow64_of_le100 (le48_add_le100 hn2Le hd1Le))
-    (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr100]
+    (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]
         change (array64 (slotB + 24#64) numB ⋆ array64 (slotA + 408#64) denA ⋆
           array64 (scrBase + 800#64) p2 ⋆ _) m1
         fperm hm1)
   intro p2' m2 hp2'L hl2Le hp2'V hm2
   dsimp only [Arg.val] at hl2Le hp2'V hm2 ⊢
-  rw [hscr99, ← hscrBase, hscr100] at hm2
+  fsimp [bnScrOffSimp] at hm2; rw [← hscrBase] at hm2
   change (array64 (slotB + 24#64) numB ⋆ array64 (slotA + 408#64) denA ⋆
     array64 (scrBase + 800#64) p2' ⋆ _) m2 at hm2
   have hp2'L' : p2'.length = 100 := hp2'L.trans hp2L
@@ -566,7 +630,9 @@ public theorem frat_bn_add_wp (Γ : Env)
   have hl2_100 : limbLenNat (nB * dA) ≤ 100 := Nat.le_trans hl2_96 (by decide)
   have hl2_to : (BitVec.ofNat 64 (limbLenNat (nB * dA))).toNat = limbLenNat (nB * dA) :=
     bv64_toNat_le100 hl2_100
-  c0_hstraight
+  sym =>
+    fsteps_nogrp
+    tactic => {
   apply frat_bn_mul_call_wp hMul denA denB t1
     (R := array64 (slotA + 24#64) numA ⋆ array64 (slotB + 24#64) numB ⋆
       array64 scrBase p1' ⋆ array64 (scrBase + 800#64) p2' ⋆
@@ -575,13 +641,13 @@ public theorem frat_bn_add_wp (Γ : Env)
     (by dsimp only [Arg.val]; exact hdenBL.symm ▸ hd2Le)
     (by dsimp only [Arg.val]; exact ht1L.symm ▸ le48_add_le100 hd1Le hd2Le)
     (by dsimp only [Arg.val]; exact lt_pow64_of_le100 (le48_add_le100 hd1Le hd2Le))
-    (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr200]
+    (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]
         change (array64 (slotA + 408#64) denA ⋆ array64 (slotB + 408#64) denB ⋆
           array64 (scrBase + 1600#64) t1 ⋆ _) m2
         fperm hm2)
   intro t1' m3 ht1'L hldLe ht1'V hm3
   dsimp only [Arg.val] at hldLe ht1'V hm3 ⊢
-  rw [hscr99, ← hscrBase, hscr200] at hm3
+  fsimp [bnScrOffSimp] at hm3; rw [← hscrBase] at hm3
   change (array64 (slotA + 408#64) denA ⋆ array64 (slotB + 408#64) denB ⋆
     array64 (scrBase + 1600#64) t1' ⋆ _) m3 at hm3
   have ht1'L' : t1'.length = 100 := ht1'L.trans ht1L
@@ -631,7 +697,7 @@ public theorem frat_bn_add_wp (Γ : Env)
     have hslot' := (hrcOk h1).2
     rw [hld_to, ht1'V, hratEq] at hslot'
     exact hslot'
-  refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+  frecipe wp_jnz_cmp eq
   · intro hsEqB
     dsimp only [Arg.val, CmpOp.evalBits] at hsEqB
     have hsEq : xsA[0]! = xsB[0]! := of_decide_eq_true hsEqB
@@ -641,12 +707,11 @@ public theorem frat_bn_add_wp (Γ : Env)
       (by dsimp only [Arg.val]; rw [hl1_to, hl2_to]; exact ht2L.symm ▸ max_add1_le100 hl1_96 hl2_96)
       (by dsimp only [Arg.val]; rw [hl1_to, hl2_to]
           exact lt_pow64_of_le100 (max_add1_le100 hl1_96 hl2_96))
-      (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr100, hscr300]
-          fperm hm3S)
+      (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]; fperm hm3S)
     intro t2' m4 ht2'L hlnLe ht2'V hm4
     rw [wp_jump]
     dsimp only [vals, Arg.val] at hlnLe ht2'V hm4 ⊢
-    rw [hscr99, ← hscrBase, hscr100, hscr300] at hm4
+    fsimp [bnScrOffSimp] at hm4; rw [← hscrBase] at hm4
     rw [hl1_to, hl2_to, hp1'V, hp2'V] at hlnLe ht2'V ⊢
     have hln100 : limbLenNat (nA * dB + nB * dA) ≤ 100 := ht2L ▸ hlnLe
     have hln_to : (BitVec.ofNat 64 (limbLenNat (nA * dB + nB * dA))).toNat =
@@ -679,8 +744,8 @@ public theorem frat_bn_add_wp (Γ : Env)
     apply frat_bn_cmp_call_wp hCmp p1' p2' (R := array64 (scrBase + 2400#64) t2 ⋆ RmulOut)
       (by dsimp only [Arg.val]; rw [hl1_to]; exact hp1'L'.symm ▸ hl1_100)
       (by dsimp only [Arg.val]; rw [hl2_to]; exact hp2'L'.symm ▸ hl2_100)
-      (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr100]; fperm hm3S)
-    refine wp_step_sext32_64 ?_; refine wp_step_cmp_i64 .sge ?_; rw [wp_jnz]; constructor
+      (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]; fperm hm3S)
+    refine wp_step_sext32_64 ?_; frecipe wp_jnz_cmp sge
     · intro hgeB
       dsimp only [Arg.val] at hgeB
       rw [show BitVec.signExtend 64 (0 : BitVec 32) = 0#64 by decide,
@@ -691,12 +756,11 @@ public theorem frat_bn_add_wp (Γ : Env)
         (by dsimp only [Arg.val]; rw [hl2_to]; exact hp2'L'.symm ▸ hl2_100)
         (by dsimp only [Arg.val]; rw [hl1_to]; exact ht2L.symm ▸ hl1_100)
         (by dsimp only [Arg.val]; rw [hl1_to, hl2_to, hp1'V, hp2'V]; exact hle)
-        (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr100, hscr300]
-            fperm hm3S)
+        (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]; fperm hm3S)
       intro t2' m4 ht2'L hlnLe ht2'V hm4
       rw [wp_jump]
       dsimp only [vals, Arg.val] at hlnLe ht2'V hm4 ⊢
-      rw [hscr99, ← hscrBase, hscr100, hscr300] at hm4
+      fsimp [bnScrOffSimp] at hm4; rw [← hscrBase] at hm4
       rw [hl1_to, hl2_to, hp1'V, hp2'V] at hlnLe ht2'V ⊢
       have hln100 : limbLenNat (nA * dB - nB * dA) ≤ 100 := ht2L ▸ hlnLe
       have hln_to : (BitVec.ofNat 64 (limbLenNat (nA * dB - nB * dA))).toNat =
@@ -719,12 +783,11 @@ public theorem frat_bn_add_wp (Γ : Env)
         (by dsimp only [Arg.val]; rw [hl1_to]; exact hp1'L'.symm ▸ hl1_100)
         (by dsimp only [Arg.val]; rw [hl2_to]; exact ht2L.symm ▸ hl2_100)
         (by dsimp only [Arg.val]; rw [hl1_to, hl2_to, hp1'V, hp2'V]; exact Nat.le_of_lt hlt)
-        (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr100, hscr300]
-            fperm hm3S)
+        (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]; fperm hm3S)
       intro t2' m4 ht2'L hlnLe ht2'V hm4
       rw [wp_jump]
       dsimp only [vals, Arg.val] at hlnLe ht2'V hm4 ⊢
-      rw [hscr99, ← hscrBase, hscr100, hscr300] at hm4
+      fsimp [bnScrOffSimp] at hm4; rw [← hscrBase] at hm4
       rw [hl1_to, hl2_to, hp1'V, hp2'V] at hlnLe ht2'V ⊢
       have hln100 : limbLenNat (nB * dA - nA * dB) ≤ 100 := ht2L ▸ hlnLe
       have hln_to : (BitVec.ofNat 64 (limbLenNat (nB * dA - nA * dB))).toNat =
@@ -735,6 +798,9 @@ public theorem frat_bn_add_wp (Γ : Env)
       change ratOfSigned (xsB[0]! == 1#64) (nB * dA - nA * dB) (dA * dB) = _
       have hnle : ¬ (nB * dA ≤ nA * dB) := Nat.not_le.mpr hlt
       simp [hnle]
+    }
+    }
+    }
 
 /-! ## 3. `frat_bn_mul_wp` -/
 
@@ -777,14 +843,6 @@ public theorem frat_bn_mul_wp (Γ : Env)
     rw [hstkSplit, hspA, hspB] at hm
     rw [hRwork, hRstk, hscrBase]; fperm hm
   clear hm
-  have hmHdrA : (array64 slotA hdrA ⋆
-      (array64 (slotA + 24#64) numA ⋆ array64 (slotA + 408#64) denA ⋆
-        array64 slotB hdrB ⋆ array64 (slotB + 24#64) numB ⋆
-        array64 (slotB + 408#64) denB ⋆ Rwork)) m := (by fperm hmBase)
-  have hmHdrB : (array64 slotB hdrB ⋆
-      (array64 slotA hdrA ⋆ array64 (slotA + 24#64) numA ⋆ array64 (slotA + 408#64) denA ⋆
-        array64 (slotB + 24#64) numB ⋆ array64 (slotB + 408#64) denB ⋆ Rwork)) m :=
-    (by fperm hmBase)
   dsimp only [Func.wp, frat_bn_mul, frat_bn_mul_body]
   refine wp_step_sub_i64 ?_; refine wp_step_mul_i64 ?_; refine wp_step_mul_i64 ?_
   refine wp_step_add_i64 ?_
@@ -793,10 +851,12 @@ public theorem frat_bn_mul_wp (Γ : Env)
   dsimp only [Arg.val]
   rw [show stkPtr + (8 : BitVec 64) * ((99 : BitVec 64) * (sp - 2)) = slotA from hslotADef.symm,
       show stkPtr + (8 : BitVec 64) * ((99 : BitVec 64) * (sp - 1)) = slotB from hslotBDef.symm]
-  refine wp_load_hdr3 hhdrAL hmHdrA ?_
-  refine wp_load_hdr3 hhdrBL hmHdrB ?_
+  refine wp_load_hdr3 hhdrAL (by fperm hmBase) ?_
+  refine wp_load_hdr3 hhdrBL (by fperm hmBase) ?_
   rw [hgA0, hgA1, hgA2, hgB0, hgB1, hgB2]
-  c0_hstraight
+  sym =>
+    fsteps_nogrp
+    tactic => {
   let nA := limbsVal (numA.take xsA[1]!.toNat)
   let dA := limbsVal (denA.take xsA[2]!.toNat)
   let nB := limbsVal (numB.take xsB[1]!.toNat)
@@ -810,59 +870,32 @@ public theorem frat_bn_mul_wp (Γ : Env)
   have hZeroBranch : (xsA[1]! = 0#64 ∨ xsB[1]! = 0#64) → Jzero () m := by
     intro hzero
     apply hJzero () m
-    obtain ⟨Rzero, hRzero⟩ : ∃ P : Mem 64 → Prop,
-        P = (array64 slotB xsB ⋆ Rwork) := ⟨_, rfl⟩
-    have hmZ : (array64 slotA hdrA ⋆
-        (array64 (slotA + 24#64) numA ⋆ array64 (slotA + 408#64) denA ⋆ Rzero)) m := by
-      rw [hRzero, hspB]; fperm hmBase
-    refine wp_store_hdr3 hhdrAL hmZ ?_
-    intro m3 hm3
-    have hm3Den : (array64 (slotA + 408#64) denA ⋆
-        (array64 slotA [0#64, 0#64, 1#64] ⋆ array64 (slotA + 24#64) numA ⋆ Rzero)) m3 := by
-      dsimp only [Arg.val] at hm3; fperm hm3
-    refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-    refine wp_store_array64 (i := 0)
-      (by dsimp only [Arg.val]; rw [BitVec.add_zero]; congr 1)
-      (hdenAL ▸ (by decide : 0 < 48)) hm3Den ?_
-    intro m4 hm4
-    rw [wp_ret]
-    dsimp only [Arg.val] at hm4
-    let denA1 := denA.set 0 1#64
-    have hdenA1L : denA1.length = 48 := by rw [List.length_set, hdenAL]
-    let xsA' := [0#64, 0#64, 1#64] ++ numA ++ denA1
-    have hjA := bnSlot_join3 slotA [0#64, 0#64, 1#64] numA denA1 rfl hnumAL hdenA1L
+    obtain ⟨Rzero, hRzero⟩ : ∃ P : Mem 64 → Prop, P = (array64 slotB xsB ⋆ Rwork) := ⟨_, rfl⟩
+    refine wp_store_zero_slot_ret1 (R := Rzero) hhdrAL hnumAL hdenAL
+      (by rw [hRzero, hspB]; fperm hmBase) fun xsA' m4 hxsA'L hslotZ hm4 => ?_
     have hjS := bnStack_join_top2 stkPtr sp stkXs pre xsA' xsB post b a rest hsp2 hinv
-      hpreDef hpostDef hjA.1 hxsBL
-    dsimp only at hjS
-    rw [← hslotADef, ← hslotBDef] at hjS
+      hpreDef hpostDef hxsA'L hxsBL
+    dsimp only at hjS; rw [← hslotADef, ← hslotBDef] at hjS
     have hm4Fin : (array64 stkPtr (pre ++ xsA' ++ xsB ++ post) ⋆
         array64 workPtr lhsSave ⋆ bnScrAny (workPtr + 792#64) ⋆ R) m4 := by
-      rw [← hjS.2.2, ← hjA.2]
-      rw [hRzero, hRwork, hRstk, hscrBase] at hm4
-      fperm hm4
+      rw [← hjS.2.2]; rw [hRzero, hRwork, hRstk, hscrBase] at hm4; fperm hm4
     refine hQ 1#64 _ m4 hjS.1 (Or.inr rfl) (fun _ => hjS.2.1 (a * b) ?_) hm4Fin
     have hab0 : a * b = 0 := by
       rcases hzero with h1 | h2
       · have ha0 : a = 0 := by
-          rw [haEq, h1, BitVec.toNat_zero,
-            show xsA.extract 3 3 = [] by simp [List.extract_eq_take_drop],
-            limbsVal_nil, ratOfSigned_zero_num]
+          rw [haEq, h1, BitVec.toNat_zero]
+          simp only [Nat.add_zero, Nat.sub_self, List.take_zero, limbsVal_nil, ratOfSigned_zero_num]
         rw [ha0]; simp
       · have hb0 : b = 0 := by
-          rw [hbEq, h2, BitVec.toNat_zero,
-            show xsB.extract 3 3 = [] by simp [List.extract_eq_take_drop],
-            limbsVal_nil, ratOfSigned_zero_num]
+          rw [hbEq, h2, BitVec.toNat_zero]
+          simp only [Nat.add_zero, Nat.sub_self, List.take_zero, limbsVal_nil, ratOfSigned_zero_num]
         rw [hb0]; simp
-    rw [hab0]
-    exact bnSlotInv_zero hnumAL hdenA1L (by
-      dsimp only [denA1]
-      rw [getElem!_pos _ 0 (by rw [List.length_set, hdenAL]; decide),
-        List.getElem_set, ite_eq_left rfl])
-  refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+    rwa [hab0]
+  frecipe wp_jnz_cmp eq
   · intro hn1B; rw [wp_jump]; dsimp only [Arg.val, CmpOp.evalBits] at hn1B
     exact hZeroBranch (Or.inl (of_decide_eq_true hn1B))
   · intro _
-    refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+    frecipe wp_jnz_cmp eq
     · intro hn2B; rw [wp_jump]; dsimp only [Arg.val, CmpOp.evalBits] at hn2B
       exact hZeroBranch (Or.inr (of_decide_eq_true hn2B))
     · intro _
@@ -881,10 +914,9 @@ public theorem frat_bn_mul_wp (Γ : Env)
           array64 (slotB + 24#64) numB ⋆ array64 (slotB + 408#64) denB ⋆
           array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆ RmulFix) m := by
         rw [hRmulFix]; fperm [bnScrMem, bnGcdScrMem] hm0
-      have hscr99 : (8 : BitVec 64) * 99 = 792#64 := by decide
-      have hscr200 : (8 : BitVec 64) * 200 = 1600#64 := by decide
-      have hscr300 : (8 : BitVec 64) * 300 = 2400#64 := by decide
-      c0_hstraight
+      sym =>
+        fsteps_nogrp
+        tactic => {
       apply frat_bn_mul_call_wp hMul numA numB t2
         (R := array64 (slotA + 408#64) denA ⋆ array64 (slotB + 408#64) denB ⋆
           array64 (scrBase + 1600#64) t1 ⋆ RmulFix)
@@ -892,20 +924,22 @@ public theorem frat_bn_mul_wp (Γ : Env)
         (by dsimp only [Arg.val]; exact hnumBL.symm ▸ hn2Le)
         (by dsimp only [Arg.val]; exact ht2L.symm ▸ le48_add_le100 hn1Le hn2Le)
         (by dsimp only [Arg.val]; exact lt_pow64_of_le100 (le48_add_le100 hn1Le hn2Le))
-        (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr300]
+        (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]
             change (array64 (slotA + 24#64) numA ⋆ array64 (slotB + 24#64) numB ⋆
               array64 (scrBase + 2400#64) t2 ⋆ _) m
             fperm hmM)
       intro t2' m1 ht2'L hlnLe ht2'V hm1
       dsimp only [Arg.val] at hlnLe ht2'V hm1 ⊢
-      rw [hscr99, ← hscrBase, hscr300] at hm1
+      fsimp [bnScrOffSimp] at hm1; rw [← hscrBase] at hm1
       change (array64 (slotA + 24#64) numA ⋆ array64 (slotB + 24#64) numB ⋆
         array64 (scrBase + 2400#64) t2' ⋆ _) m1 at hm1
       have ht2'L' : t2'.length = 100 := ht2'L.trans ht2L
       have hln100 : limbLenNat (nA * nB) ≤ 100 := ht2L ▸ hlnLe
       have hln_to : (BitVec.ofNat 64 (limbLenNat (nA * nB))).toNat = limbLenNat (nA * nB) :=
         bv64_toNat_le100 hln100
-      c0_hstraight
+      sym =>
+        fsteps_nogrp
+        tactic => {
       apply frat_bn_mul_call_wp hMul denA denB t1
         (R := array64 (slotA + 24#64) numA ⋆ array64 (slotB + 24#64) numB ⋆
           array64 (scrBase + 2400#64) t2' ⋆ RmulFix)
@@ -913,20 +947,22 @@ public theorem frat_bn_mul_wp (Γ : Env)
         (by dsimp only [Arg.val]; exact hdenBL.symm ▸ hd2Le)
         (by dsimp only [Arg.val]; exact ht1L.symm ▸ le48_add_le100 hd1Le hd2Le)
         (by dsimp only [Arg.val]; exact lt_pow64_of_le100 (le48_add_le100 hd1Le hd2Le))
-        (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr200]
+        (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]
             change (array64 (slotA + 408#64) denA ⋆ array64 (slotB + 408#64) denB ⋆
               array64 (scrBase + 1600#64) t1 ⋆ _) m1
             fperm hm1)
       intro t1' m2 ht1'L hldLe ht1'V hm2
       dsimp only [Arg.val] at hldLe ht1'V hm2 ⊢
-      rw [hscr99, ← hscrBase, hscr200] at hm2
+      fsimp [bnScrOffSimp] at hm2; rw [← hscrBase] at hm2
       change (array64 (slotA + 408#64) denA ⋆ array64 (slotB + 408#64) denB ⋆
         array64 (scrBase + 1600#64) t1' ⋆ _) m2 at hm2
       have ht1'L' : t1'.length = 100 := ht1'L.trans ht1L
       have hld100 : limbLenNat (dA * dB) ≤ 100 := ht1L ▸ hldLe
       have hld_to : (BitVec.ofNat 64 (limbLenNat (dA * dB))).toNat = limbLenNat (dA * dB) :=
         bv64_toNat_le100 hld100
-      c0_hstraight
+      sym =>
+        fsteps_nogrp
+        tactic => {
       have hxor := bv64_xor_sign
         (hs1Inv.elim Or.inl (fun h => Or.inr h.1))
         (hs2Inv.elim Or.inl (fun h => Or.inr h.1))
@@ -959,6 +995,10 @@ public theorem frat_bn_mul_wp (Γ : Env)
       rw [hln_to, hld_to, ht2'V, ht1'V, hxor.2,
         ← ratOfSigned_mul hdAPos hdBPos, ← haEq', ← hbEq'] at hslot'
       exact hslot'
+        }
+        }
+        }
+    }
 
 /-! ## 4. `frat_bn_pow_wp` -/
 
@@ -979,6 +1019,67 @@ private theorem nat_pow_even_step {acc base e target : Nat}
     acc * base ^ (2 * (e / 2)) = target := by
   have he : e = 2 * (e / 2) := by rw [← Nat.add_zero (2 * (e / 2)), ← heven, Nat.div_add_mod]
   rw [← he]; exact h
+
+private theorem frat_bn_pow_mul_tail_wp {Γ : Env}
+    (hCopy : Γ.Has "bn_copy" bnCopySpec)
+    (hMul : Γ.Has "bn_mul" bnMulSpec)
+    {Q : Post [i64]} {X : XPost}
+    {aPtr bPtr dstPtr qPtr aLen bLen : BitVec 64}
+    {aXs bXs dst q : List (BitVec 64)} {aVal bVal : Nat}
+    {Rmul Rdst : Mem 64 → Prop} {m1 : Mem 64}
+    {k : Tup Val [i64] → Expr Val Cont [i64]}
+    (haL : aXs.length = 100) (hbL : bXs.length = 100)
+    (hdstL : dst.length = 100) (hqL : q.length = 100)
+    (haLen : aLen.toNat ≤ 48) (hbLen : bLen.toNat ≤ 48)
+    (haV : limbsVal (aXs.take aLen.toNat) = aVal)
+    (hbV : limbsVal (bXs.take bLen.toNat) = bVal)
+    (hm1 : (array64 aPtr aXs ⋆ array64 bPtr bXs ⋆ array64 qPtr q ⋆ Rmul) m1)
+    (hToDst : ∀ q' m2,
+      (array64 aPtr aXs ⋆ array64 bPtr bXs ⋆ array64 qPtr q' ⋆ Rmul) m2 →
+      (array64 dstPtr dst ⋆ array64 qPtr q' ⋆ Rdst) m2)
+    (hErr : ∀ q' mE, q'.length = 100 →
+      (array64 aPtr aXs ⋆ array64 bPtr bXs ⋆ array64 qPtr q' ⋆ Rmul) mE → Q (0#64, ()) mE)
+    (hk : ∀ (prodLen : BitVec 64) dst' q' m',
+      dst'.length = 100 → q'.length = 100 →
+      prodLen.toNat = limbLenNat (aVal * bVal) → prodLen.toNat ≤ 48 →
+      limbsVal (dst'.take prodLen.toNat) = aVal * bVal →
+      (array64 dstPtr dst' ⋆ array64 qPtr q' ⋆ Rdst) m' →
+      wp Γ Q X (k (prodLen, ())) m') :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_mul"
+        (Arg.var aPtr, Arg.var aLen, Arg.var bPtr, Arg.var bLen, Arg.var qPtr, ()) fun pp =>
+       Expr.let_ (op2 (.cmp .ugt i64 Ty.bool) (Arg.var pp.fst) (Arg.imm 48#64)) fun pb =>
+       Expr.jnz (Arg.var pb.fst) (Expr.ret (Arg.imm 0#64, ()))
+         (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
+           (Arg.var dstPtr, Arg.var qPtr, Arg.var pp.fst, ()) fun _ => k pp)) m1 := by
+  apply frat_bn_mul_call_wp hMul aXs bXs q (R := Rmul)
+    (by dsimp only [Arg.val]; exact haL.symm ▸ le100_of_le48 haLen)
+    (by dsimp only [Arg.val]; exact hbL.symm ▸ le100_of_le48 hbLen)
+    (by dsimp only [Arg.val]; exact hqL.symm ▸ le48_add_le100 haLen hbLen)
+    (by dsimp only [Arg.val]; exact lt_pow64_of_le100 (le48_add_le100 haLen hbLen))
+    (by dsimp only [Arg.val]; exact hm1)
+  intro q' m2 hq'L hq'Bnd hq'V hm2
+  dsimp only [Arg.val] at hq'Bnd hq'V hm2 ⊢
+  rw [haV, hbV] at hq'Bnd hq'V ⊢
+  have hq'L' : q'.length = 100 := hq'L.trans hqL
+  have hp100 : limbLenNat (aVal * bVal) ≤ 100 := hqL ▸ hq'Bnd
+  have hp_to : (BitVec.ofNat 64 (limbLenNat (aVal * bVal))).toNat = limbLenNat (aVal * bVal) :=
+    bv64_toNat_le100 hp100
+  frecipe wp_jnz_cmp ugt
+  · intro _; rw [wp_ret]; exact hErr q' m2 hq'L' hm2
+  · intro hp48B
+    dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hp48B
+    have hp48 : limbLenNat (aVal * bVal) ≤ 48 := by
+      have h := of_decide_eq_false hp48B
+      rw [hp_to] at h; exact Nat.le_of_not_lt h
+    apply frat_bn_copy_step_wp hCopy dst q' (kLen := limbLenNat (aVal * bVal)) (R := Rdst)
+      (by dsimp only [Arg.val]; exact hp_to) (hdstL.symm ▸ hp100) (hq'L'.symm ▸ hp100)
+      (by dsimp only [Arg.val]; exact hToDst q' m2 hm2)
+    intro dst' m3 hdst'L hdst'Tk hm3
+    dsimp only [Arg.val] at hm3
+    exact hk (BitVec.ofNat 64 (limbLenNat (aVal * bVal))) dst' q' m3
+      (hdst'L.trans hdstL) hq'L' hp_to (hp_to.symm ▸ hp48)
+      (by rw [hp_to, hdst'Tk, hq'V]) hm3
 
 private theorem frat_bn_pow_sq_step_wp {Γ : Env}
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -1009,56 +1110,17 @@ private theorem frat_bn_pow_sq_step_wp {Γ : Env}
          (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
            (Arg.var dstPtr, Arg.var qPtr, Arg.var psq.fst, ()) fun _ => k psq)) m0 := by
   have ha100 : aLen.toNat ≤ 100 := le100_of_le48 haLen
-  apply frat_bn_copy_call_wp hCopy r dst (R := array64 qPtr q ⋆ R)
-    (by dsimp only [Arg.val]; exact hrL.symm ▸ ha100)
-    (by dsimp only [Arg.val]; exact hdstL.symm ▸ ha100)
-    (by dsimp only [Arg.val]; fperm hm0)
-  intro m1 hm1
+  apply frat_bn_copy_step_wp hCopy r dst (kLen := aLen.toNat) (R := array64 qPtr q ⋆ R)
+    rfl (hrL.symm ▸ ha100) (hdstL.symm ▸ ha100) (by dsimp only [Arg.val]; fperm hm0)
+  intro r' m1 hr'L hr'Tk hm1
   dsimp only [Arg.val] at hm1
-  obtain ⟨r', hr'Def⟩ : ∃ l, l = dst.take aLen.toNat ++ r.drop aLen.toNat := ⟨_, rfl⟩
-  rw [← hr'Def] at hm1
-  have hr'L : r'.length = 100 := by
-    rw [hr'Def, list_take_drop_len (hdstL.symm ▸ ha100) (hrL.symm ▸ ha100), hrL]
-  have hr'V : limbsVal (r'.take aLen.toNat) = aVal := by
-    rw [hr'Def, list_take_drop_take (hdstL.symm ▸ ha100), hdstV]
-  apply frat_bn_mul_call_wp hMul dst r' q (R := R)
-    (by dsimp only [Arg.val]; exact hdstL.symm ▸ ha100)
-    (by dsimp only [Arg.val]; exact hr'L.symm ▸ ha100)
-    (by dsimp only [Arg.val]; exact hqL.symm ▸ le48_add_le100 haLen haLen)
-    (by dsimp only [Arg.val]; exact lt_pow64_of_le100 (le48_add_le100 haLen haLen))
-    (by dsimp only [Arg.val]; fperm hm1)
-  intro q' m2 hq'L hq'Bnd hq'V hm2
-  dsimp only [Arg.val] at hq'Bnd hq'V hm2 ⊢
-  rw [hdstV, hr'V] at hq'Bnd hq'V ⊢
-  have hq'L' : q'.length = 100 := hq'L.trans hqL
-  have hsq100 : limbLenNat (aVal * aVal) ≤ 100 := hqL ▸ hq'Bnd
-  have hsq_to : (BitVec.ofNat 64 (limbLenNat (aVal * aVal))).toNat = limbLenNat (aVal * aVal) :=
-    bv64_toNat_le100 hsq100
-  refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
-  · intro _; rw [wp_ret]
-    exact hErr q' r' m2 hq'L' hr'L ((by fperm hm2))
-  · intro hsq48B
-    dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hsq48B
-    have hsq48 : limbLenNat (aVal * aVal) ≤ 48 := by
-      have h := of_decide_eq_false hsq48B
-      rw [hsq_to] at h; exact Nat.le_of_not_lt h
-    apply frat_bn_copy_call_wp hCopy dst q' (R := array64 rPtr r' ⋆ R)
-      (by dsimp only [Arg.val]; rw [hsq_to]; exact hdstL.symm ▸ hsq100)
-      (by dsimp only [Arg.val]; rw [hsq_to]; exact hq'L'.symm ▸ hsq100)
-      (by dsimp only [Arg.val]; fperm hm2)
-    intro m3 hm3
-    dsimp only [Arg.val] at hm3
-    rw [hsq_to] at hm3
-    obtain ⟨dst', hdst'Def⟩ : ∃ l, l = q'.take (limbLenNat (aVal * aVal)) ++
-        dst.drop (limbLenNat (aVal * aVal)) := ⟨_, rfl⟩
-    rw [← hdst'Def] at hm3
-    have hdst'L : dst'.length = 100 := by
-      rw [hdst'Def, list_take_drop_len (hq'L'.symm ▸ hsq100) (hdstL.symm ▸ hsq100), hdstL]
-    have hdst'V : limbsVal (dst'.take (limbLenNat (aVal * aVal))) = aVal * aVal := by
-      rw [hdst'Def, list_take_drop_take (hq'L'.symm ▸ hsq100), hq'V]
-    exact hk (BitVec.ofNat 64 (limbLenNat (aVal * aVal))) dst' q' r' m3
-      hdst'L hq'L' hr'L hsq_to (hsq_to.symm ▸ hsq48) (hsq_to.symm ▸ hdst'V)
-      ((by fperm hm3))
+  have hr'L' : r'.length = 100 := hr'L.trans hrL
+  refine frat_bn_pow_mul_tail_wp hCopy hMul hdstL hr'L' hdstL hqL haLen haLen hdstV
+    (by rw [hr'Tk, hdstV]) (by fperm hm1)
+    (fun q' m2 hm2 => by fperm hm2)
+    (fun q' mE hq' hmE => hErr q' r' mE hq' hr'L' (by fperm hmE))
+    (fun prodLen dst' q' m' hdst'L hq'L hpE hp48 hpV hm' =>
+      hk prodLen dst' q' r' m' hdst'L hq'L hr'L' hpE hp48 hpV (by fperm hm'))
 
 private theorem frat_bn_pow_mul_step_wp {Γ : Env}
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -1095,57 +1157,18 @@ private theorem frat_bn_pow_mul_step_wp {Γ : Env}
          (Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
            (Arg.var dstPtr, Arg.var qPtr, Arg.var pp.fst, ()) fun _ => k pp)) m0 := by
   have ha100 : aLen.toNat ≤ 100 := le100_of_le48 haLen
-  have hb100 : bLen.toNat ≤ 100 := le100_of_le48 hbLen
-  apply frat_bn_copy_call_wp hCopy r dst (R := array64 srcPtr src ⋆ array64 qPtr q ⋆ R)
-    (by dsimp only [Arg.val]; exact hrL.symm ▸ ha100)
-    (by dsimp only [Arg.val]; exact hdstL.symm ▸ ha100)
-    (by dsimp only [Arg.val]; fperm hm0)
-  intro m1 hm1
+  apply frat_bn_copy_step_wp hCopy r dst (kLen := aLen.toNat)
+    (R := array64 srcPtr src ⋆ array64 qPtr q ⋆ R)
+    rfl (hrL.symm ▸ ha100) (hdstL.symm ▸ ha100) (by dsimp only [Arg.val]; fperm hm0)
+  intro r' m1 hr'L hr'Tk hm1
   dsimp only [Arg.val] at hm1
-  obtain ⟨r', hr'Def⟩ : ∃ l, l = dst.take aLen.toNat ++ r.drop aLen.toNat := ⟨_, rfl⟩
-  rw [← hr'Def] at hm1
-  have hr'L : r'.length = 100 := by
-    rw [hr'Def, list_take_drop_len (hdstL.symm ▸ ha100) (hrL.symm ▸ ha100), hrL]
-  have hr'V : limbsVal (r'.take aLen.toNat) = aVal := by
-    rw [hr'Def, list_take_drop_take (hdstL.symm ▸ ha100), hdstV]
-  apply frat_bn_mul_call_wp hMul r' src q (R := array64 dstPtr dst ⋆ R)
-    (by dsimp only [Arg.val]; exact hr'L.symm ▸ ha100)
-    (by dsimp only [Arg.val]; exact hsrcL.symm ▸ hb100)
-    (by dsimp only [Arg.val]; exact hqL.symm ▸ le48_add_le100 haLen hbLen)
-    (by dsimp only [Arg.val]; exact lt_pow64_of_le100 (le48_add_le100 haLen hbLen))
-    (by dsimp only [Arg.val]; fperm hm1)
-  intro q' m2 hq'L hq'Bnd hq'V hm2
-  dsimp only [Arg.val] at hq'Bnd hq'V hm2 ⊢
-  rw [hr'V, hsrcV] at hq'Bnd hq'V ⊢
-  have hq'L' : q'.length = 100 := hq'L.trans hqL
-  have hp100 : limbLenNat (aVal * bVal) ≤ 100 := hqL ▸ hq'Bnd
-  have hp_to : (BitVec.ofNat 64 (limbLenNat (aVal * bVal))).toNat = limbLenNat (aVal * bVal) :=
-    bv64_toNat_le100 hp100
-  refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
-  · intro _; rw [wp_ret]
-    exact hErr q' r' m2 hq'L' hr'L ((by fperm hm2))
-  · intro hp48B
-    dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hp48B
-    have hp48 : limbLenNat (aVal * bVal) ≤ 48 := by
-      have h := of_decide_eq_false hp48B
-      rw [hp_to] at h; exact Nat.le_of_not_lt h
-    apply frat_bn_copy_call_wp hCopy dst q' (R := array64 srcPtr src ⋆ array64 rPtr r' ⋆ R)
-      (by dsimp only [Arg.val]; rw [hp_to]; exact hdstL.symm ▸ hp100)
-      (by dsimp only [Arg.val]; rw [hp_to]; exact hq'L'.symm ▸ hp100)
-      (by dsimp only [Arg.val]; fperm hm2)
-    intro m3 hm3
-    dsimp only [Arg.val] at hm3
-    rw [hp_to] at hm3
-    obtain ⟨dst', hdst'Def⟩ : ∃ l, l = q'.take (limbLenNat (aVal * bVal)) ++
-        dst.drop (limbLenNat (aVal * bVal)) := ⟨_, rfl⟩
-    rw [← hdst'Def] at hm3
-    have hdst'L : dst'.length = 100 := by
-      rw [hdst'Def, list_take_drop_len (hq'L'.symm ▸ hp100) (hdstL.symm ▸ hp100), hdstL]
-    have hdst'V : limbsVal (dst'.take (limbLenNat (aVal * bVal))) = aVal * bVal := by
-      rw [hdst'Def, list_take_drop_take (hq'L'.symm ▸ hp100), hq'V]
-    exact hk (BitVec.ofNat 64 (limbLenNat (aVal * bVal))) dst' q' r' m3
-      hdst'L hq'L' hr'L hp_to (hp_to.symm ▸ hp48) (hp_to.symm ▸ hdst'V)
-      ((by fperm hm3))
+  have hr'L' : r'.length = 100 := hr'L.trans hrL
+  refine frat_bn_pow_mul_tail_wp hCopy hMul hr'L' hsrcL hdstL hqL haLen hbLen
+    (by rw [hr'Tk, hdstV]) hsrcV (by fperm hm1)
+    (fun q' m2 hm2 => by fperm hm2)
+    (fun q' mE hq' hmE => hErr q' r' mE hq' hr'L' (by fperm hmE))
+    (fun prodLen dst' q' m' hdst'L hq'L hpE hp48 hpV hm' =>
+      hk prodLen dst' q' r' m' hdst'L hq'L hr'L' hpE hp48 hpV (by fperm hm'))
 
 private theorem frat_bn_pow_loop_wp {Γ : Env}
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -1304,7 +1327,7 @@ private theorem frat_bn_pow_loop_wp {Γ : Env}
         heEq, hp1CL, hp2CL, ht1CL, ht2CL, hqCL, hrCL,
         hbnLe, hbdLe, hanLe, hadLe, hp1CV, hp2CV, ht2CV, ht1CV, hpowN, hpowD, hmL⟩
     dsimp only [Blocks.get_here]
-    refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
+    frecipe wp_jnz_cmp ugt
     · intro hexpPosB
       dsimp only [Arg.val, CmpOp.evalBits, BitVec.ult] at hexpPosB
       have hexpPos : 0 < expC.toNat := of_decide_eq_true hexpPosB
@@ -1332,7 +1355,7 @@ private theorem frat_bn_pow_loop_wp {Γ : Env}
             BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
         intro ⟨Jsq, ⟨⟩⟩ ⟨hJsq, _⟩
         dsimp only
-        refine wp_step_cmp_i64 .ugt ?_; rw [wp_jnz]; constructor
+        frecipe wp_jnz_cmp ugt
         · intro _
           refine frat_bn_pow_sq_step_wp hCopy hMul hp1CL hr_1L hq_1L hbnLe hp1CV
             (R := array64 (scrBase + 800#64) p2C ⋆ array64 (scrBase + 1600#64) t1_1 ⋆
@@ -1449,7 +1472,7 @@ public theorem frat_bn_pow_wp (Γ : Env)
       (array64 (slotPtr + 24#64) num ⋆ array64 (slotPtr + 408#64) den ⋆ Rwork)) m := by
     rw [hspS] at hm; rw [hRwork]; fperm hm
   dsimp only [Func.wp, frat_bn_pow, frat_bn_pow_body]
-  refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+  frecipe wp_jnz_cmp eq
   · intro hexp0B
     dsimp only [Arg.val, CmpOp.evalBits] at hexp0B
     have hexp0 : exp0.toNat = 0 := by have h := of_decide_eq_true hexp0B; subst h; rfl
@@ -1495,29 +1518,15 @@ public theorem frat_bn_pow_wp (Γ : Env)
       of_decide_eq_false hexpNzB (BitVec.eq_of_toNat_eq h0)
     refine wp_load_hdr3 hhdrL hmSlot ?_
     rw [hg0, hg1, hg2]
-    refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
+    frecipe wp_jnz_cmp eq
     · intro hbn0B
       dsimp only [Arg.val, CmpOp.evalBits] at hbn0B
       have hbn0 : slotXs[1]! = 0#64 := of_decide_eq_true hbn0B
-      refine wp_store_hdr3 hhdrL hmSlot ?_
-      intro m3 hm3
-      have hm3Den : (array64 (slotPtr + 408#64) den ⋆
-          (array64 slotPtr [0#64, 0#64, 1#64] ⋆ array64 (slotPtr + 24#64) num ⋆ Rwork)) m3 := by
-        dsimp only [Arg.val] at hm3; fperm hm3
-      refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
-      refine wp_store_array64 (i := 0)
-        (by dsimp only [Arg.val]; rw [BitVec.add_zero]; congr 1)
-        (hdenL ▸ (by decide : 0 < 48)) hm3Den ?_
-      intro m4 hm4
-      rw [wp_ret]
-      dsimp only [Arg.val] at hm4
-      let den1 := den.set 0 1#64
-      have hden1L : den1.length = 48 := by rw [List.length_set, hdenL]
-      have hj := bnSlot_join3 slotPtr [0#64, 0#64, 1#64] num den1 rfl hnumL hden1L
-      have hm4Fin : (array64 slotPtr ([0#64, 0#64, 1#64] ++ num ++ den1) ⋆
+      refine wp_store_zero_slot_ret1 hhdrL hnumL hdenL hmSlot fun slotXs' m4 hsl'L hslotZ hm4 => ?_
+      have hm4Fin : (array64 slotPtr slotXs' ⋆
           array64 workPtr lhsSave ⋆ bnScrAny (workPtr + 792#64) ⋆ R) m4 := by
-        rw [← hj.2]; rw [hRwork] at hm4; fperm hm4
-      refine hQ 1#64 _ m4 hj.1 (Or.inr rfl) (fun _ => ?_) hm4Fin
+        rw [hRwork] at hm4; fperm hm4
+      refine hQ 1#64 _ m4 hsl'L (Or.inr rfl) (fun _ => ?_) hm4Fin
       have ha0 : a = 0 := by
         rw [haEq, hbn0, BitVec.toNat_zero,
           show slotXs.extract 3 3 = [] by simp [List.extract_eq_take_drop],
@@ -1526,11 +1535,7 @@ public theorem frat_bn_pow_wp (Γ : Env)
         cases h : exp0.toNat with
         | zero => exact absurd h hexpNz
         | succ k => rw [Rat.pow_succ, Rat.mul_zero]
-      rw [ha0, h0pow]
-      exact bnSlotInv_zero hnumL hden1L (by
-        dsimp only [den1]
-        rw [getElem!_pos _ 0 (by rw [List.length_set, hdenL]; decide),
-          List.getElem_set, ite_eq_left rfl])
+      rwa [ha0, h0pow]
     · intro _
       have hmUnpack : (bnScrAny scrBase ⋆
           (array64 slotPtr slotXs ⋆ array64 workPtr lhsSave ⋆ R)) m := by
@@ -1545,11 +1550,9 @@ public theorem frat_bn_pow_wp (Γ : Env)
           array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆ Rrest) m := by
         rw [hspS] at hm0
         rw [hRrest]; fperm [bnScrMem, bnGcdScrMem] hm0
-      have hscr99 : (8 : BitVec 64) * 99 = 792#64 := by decide
-      have hscr100 : (8 : BitVec 64) * 100 = 800#64 := by decide
-      have hscr200 : (8 : BitVec 64) * 200 = 1600#64 := by decide
-      have hscr300 : (8 : BitVec 64) * 300 = 2400#64 := by decide
-      c0_hstraight
+      sym =>
+        fsteps_nogrp
+        tactic => {
       intro ⟨Jrs, ⟨⟩⟩ ⟨hJrs, _⟩
       dsimp only
       let n0 := limbsVal (num.take slotXs[1]!.toNat)
@@ -1563,55 +1566,45 @@ public theorem frat_bn_pow_wp (Γ : Env)
           Jrs (rs, ()) m := by
         intro rs hrs hrsB
         apply hJrs (rs, ()) m
-        c0_hstraight
-        apply frat_bn_copy_call_wp hCopy p1 num
+        sym =>
+          fsteps_nogrp
+          tactic => {
+        apply frat_bn_copy_step_wp hCopy p1 num (kLen := slotXs[1]!.toNat)
           (R := array64 (slotPtr + 408#64) den ⋆ array64 (scrBase + 800#64) p2 ⋆
             array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆ Rrest)
-          (by dsimp only [Arg.val]; exact hp1L.symm ▸ le100_of_le48 hnLe)
-          (by dsimp only [Arg.val]; exact hnumL.symm ▸ hnLe)
-          (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase]
+          rfl (hp1L.symm ▸ le100_of_le48 hnLe) (hnumL.symm ▸ hnLe)
+          (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]
               change (array64 scrBase p1 ⋆ array64 (slotPtr + 24#64) num ⋆ _) m
               fperm hmP)
-        intro m1 hm1
+        intro p1_0 m1 hp1_0L hp1_0Tk hm1
         dsimp only [Arg.val] at hm1
-        rw [hscr99, ← hscrBase] at hm1
-        change (array64 scrBase _ ⋆ array64 (slotPtr + 24#64) num ⋆ _) m1 at hm1
-        obtain ⟨p1_0, hp1_0Def⟩ :
-            ∃ l, l = num.take slotXs[1]!.toNat ++ p1.drop slotXs[1]!.toNat := ⟨_, rfl⟩
-        rw [← hp1_0Def] at hm1
-        have hp1_0L : p1_0.length = 100 := by
-          rw [hp1_0Def, list_take_drop_len (hnumL.symm ▸ hnLe)
-            (hp1L.symm ▸ le100_of_le48 hnLe), hp1L]
-        have hp1_0V : limbsVal (p1_0.take slotXs[1]!.toNat) = n0 := by
-          rw [hp1_0Def, list_take_drop_take (hnumL.symm ▸ hnLe)]
-        c0_hstraight
-        apply frat_bn_copy_call_wp hCopy p2 den
+        fsimp [bnScrOffSimp] at hm1; rw [← hscrBase] at hm1
+        change (array64 scrBase p1_0 ⋆ array64 (slotPtr + 24#64) num ⋆ _) m1 at hm1
+        have hp1_0L' : p1_0.length = 100 := hp1_0L.trans hp1L
+        have hp1_0V : limbsVal (p1_0.take slotXs[1]!.toNat) = n0 := by rw [hp1_0Tk]
+        sym =>
+          fsteps_nogrp
+          tactic => {
+        apply frat_bn_copy_step_wp hCopy p2 den (kLen := slotXs[2]!.toNat)
           (R := array64 (slotPtr + 24#64) num ⋆ array64 scrBase p1_0 ⋆
             array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆ Rrest)
-          (by dsimp only [Arg.val]; exact hp2L.symm ▸ le100_of_le48 hdLe)
-          (by dsimp only [Arg.val]; exact hdenL.symm ▸ hdLe)
-          (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr100]
+          rfl (hp2L.symm ▸ le100_of_le48 hdLe) (hdenL.symm ▸ hdLe)
+          (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]
               change (array64 (scrBase + 800#64) p2 ⋆ array64 (slotPtr + 408#64) den ⋆ _) m1
               fperm hm1)
-        intro m2 hm2
+        intro p2_0 m2 hp2_0L hp2_0Tk hm2
         dsimp only [Arg.val] at hm2
-        rw [hscr99, ← hscrBase, hscr100] at hm2
-        change (array64 (scrBase + 800#64) _ ⋆ array64 (slotPtr + 408#64) den ⋆ _) m2 at hm2
-        obtain ⟨p2_0, hp2_0Def⟩ :
-            ∃ l, l = den.take slotXs[2]!.toNat ++ p2.drop slotXs[2]!.toNat := ⟨_, rfl⟩
-        rw [← hp2_0Def] at hm2
-        have hp2_0L : p2_0.length = 100 := by
-          rw [hp2_0Def, list_take_drop_len (hdenL.symm ▸ hdLe)
-            (hp2L.symm ▸ le100_of_le48 hdLe), hp2L]
-        have hp2_0V : limbsVal (p2_0.take slotXs[2]!.toNat) = d0 := by
-          rw [hp2_0Def, list_take_drop_take (hdenL.symm ▸ hdLe)]
+        fsimp [bnScrOffSimp] at hm2; rw [← hscrBase] at hm2
+        change (array64 (scrBase + 800#64) p2_0 ⋆ array64 (slotPtr + 408#64) den ⋆ _) m2 at hm2
+        have hp2_0L' : p2_0.length = 100 := hp2_0L.trans hp2L
+        have hp2_0V : limbsVal (p2_0.take slotXs[2]!.toNat) = d0 := by rw [hp2_0Tk]
         have hm2T2 : (array64 (scrBase + 2400#64) t2 ⋆
             (array64 (scrBase + 1600#64) t1 ⋆ array64 (slotPtr + 24#64) num ⋆
               array64 (slotPtr + 408#64) den ⋆ array64 scrBase p1_0 ⋆
               array64 (scrBase + 800#64) p2_0 ⋆ Rrest)) m2 := (by fperm hm2)
         refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
         refine wp_store_array64 (i := 0)
-          (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr300]; rfl)
+          (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]; rfl)
           (ht2L ▸ (by decide : 0 < 100)) hm2T2 ?_
         intro m3 hm3
         dsimp only [Arg.val] at hm3
@@ -1625,7 +1618,7 @@ public theorem frat_bn_pow_wp (Γ : Env)
               array64 (scrBase + 800#64) p2_0 ⋆ Rrest)) m3 := (by fperm hm3)
         refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
         refine wp_store_array64 (i := 0)
-          (by dsimp only [Arg.val]; rw [hscr99, ← hscrBase, hscr200]; rfl)
+          (by dsimp only [Arg.val]; fsimp [bnScrOffSimp]; rw [← hscrBase]; rfl)
           (ht1L ▸ (by decide : 0 < 100)) hm3T1 ?_
         intro m4 hm4
         dsimp only [Arg.val] at hm4
@@ -1642,15 +1635,12 @@ public theorem frat_bn_pow_wp (Γ : Env)
           rw [hRrest] at hm4; fperm [bnScrMem, bnGcdScrMem] hm4
         exact frat_bn_pow_loop_wp (bn0 := slotXs[1]!) (bd0 := slotXs[2]!)
           hCopy hMul hRed hslLen hlhsL hrs hrsPow
-          hp1_0L hp2_0L ht1_0L ht2_0L hgaL hgbL hqL hrL hgL
-          hnLe hdLe hp1_0V hp2_0V ht2_0V ht1_0V hm4Init hQ (by
-            dsimp only
-            simp only [hscr99, hscr100, hscr200, hscr300,
-              show (8 : BitVec 64) * 600 = 4800#64 by decide,
-              show (8 : BitVec 64) * 700 = 5600#64 by decide,
-              op1_eq_mk, op2_eq_mk]
-            rfl)
-      refine wp_step_and_i64 ?_; refine wp_step_cmp_i64 .ne ?_; rw [wp_jnz]; constructor
+          hp1_0L' hp2_0L' ht1_0L ht2_0L hgaL hgbL hqL hrL hgL
+          hnLe hdLe hp1_0V hp2_0V ht2_0V ht1_0V hm4Init hQ
+          (by dsimp only; fleaf [bnScrOffSimp, op1_eq_mk, op2_eq_mk])
+          }
+          }
+      refine wp_step_and_i64 ?_; frecipe wp_jnz_cmp ne
       · intro hodd0B
         rw [wp_jump]
         have hodd0 : exp0.toNat % 2 = 1 := bv64_mod2_eq1 (of_decide_eq_true hodd0B)
@@ -1660,5 +1650,6 @@ public theorem frat_bn_pow_wp (Γ : Env)
         have heven0 : exp0.toNat % 2 = 0 :=
           bv64_mod2_eq0 (Classical.not_not.mp (of_decide_eq_false heven0B))
         exact hAfterRs 0#64 (Or.inl rfl) (by simp [heven0])
+        }
 
 end LeanQbe.T.Examples.GrindCheckers.Field.Proofs

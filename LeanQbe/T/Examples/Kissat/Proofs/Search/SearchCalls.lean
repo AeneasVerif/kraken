@@ -4,14 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_simplify
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_search
-public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky
-public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
-public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
+public import LeanQbe.T.Examples.Kissat.Spec.Search
+public import LeanQbe.T.Examples.Kissat.Spec.Lucky
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Lib
@@ -211,7 +211,7 @@ public theorem prepLuckySpecWith_of_spec
     unfold LuckyMem
     unfold SearchPrepMem at hm
     rw [ArrSet.carve luckyArrays luckyArrays_subset_preprocessArrs preprocessArrs_nodup
-      luckyArrays_nodup] at hm
+      (by decide)] at hm
     fperm hm
   refine ⟨F0, h, ext, vs,
     ArrSet h (preprocessArrs.filter (· ∉ luckyArrays)) vs ⋆ swpSchedRegion h ⋆ F hp h ⋆ R,
@@ -232,7 +232,7 @@ public theorem prepLuckySpecWith_of_spec
     have hm1 : (SearchPrepMem hp h' ext' vs'' ⋆ (F hp h ⋆ R)) m' := by
       unfold SearchPrepMem
       rw [← ArrSet.merge luckyArrays luckyArrays_subset_preprocessArrs preprocessArrs_nodup
-        luckyArrays_nodup, ← hset_in, ← hset_rest, swpSchedRegion_cfgEq post.cfg_eq]
+        (by decide), ← hset_in, ← hset_rest, swpSchedRegion_cfgEq post.cfg_eq]
       unfold LuckyMem at hm'
       fperm hm'
     exact lift_search_sep (hF hp h h' (.of_cfgEq post.cfg_eq)) hm1
@@ -263,7 +263,7 @@ public theorem searchLuckySpecWith_of_spec
     unfold LuckyMem
     unfold SearchMem at hm
     rw [ArrSet.carve luckyArrays luckyArrays_subset_searchArrs searchArrs_nodup
-      luckyArrays_nodup] at hm
+      (by decide)] at hm
     fperm hm
   have hl_prep := arrLensOk_subset preprocessArrs_subset_searchArrs hl
   refine ⟨F0, h, ext, vs,
@@ -285,7 +285,7 @@ public theorem searchLuckySpecWith_of_spec
     have hm1 : (SearchMem hp h' ext' vs'' ⋆ (F hp h ⋆ R)) m' := by
       unfold SearchMem
       rw [← ArrSet.merge luckyArrays luckyArrays_subset_searchArrs searchArrs_nodup
-        luckyArrays_nodup, ← hset_in, ← hset_rest, swpSchedRegion_cfgEq post.cfg_eq]
+        (by decide), ← hset_in, ← hset_rest, swpSchedRegion_cfgEq post.cfg_eq]
       unfold LuckyMem at hm'
       fperm hm'
     exact lift_search_sep (hF hp h h' (.of_cfgEq post.cfg_eq)) hm1

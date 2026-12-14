@@ -1,0 +1,15 @@
+{
+  "gds": "layout/sar_async_slice_1v2.gds",
+  "cdl": "layout/sar_async_slice_1v2_hybrid.cdl",
+  "outline_um": [
+    212.52,
+    146.48
+  ],
+  "area_mm2": 0.03113,
+  "n_fe_fets": 146,
+  "n_logic_stdcells": 330,
+  "n_left_m3_spines": 22,
+  "n_right_m3_spines": 30,
+  "forbidden_layers_count": 0,
+  "forbidden_layers": []
+}

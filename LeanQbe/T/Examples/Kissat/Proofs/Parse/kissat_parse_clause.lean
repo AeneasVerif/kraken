@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Parse
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Parse
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Parse.IngestLoop0
@@ -31,7 +31,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Parse
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 
 private abbrev ParseClauseSomePost
