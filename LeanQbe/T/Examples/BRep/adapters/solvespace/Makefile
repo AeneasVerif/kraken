@@ -46,7 +46,11 @@ $(OBJDIR)/brep_exact_core.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/bre
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJDIR)/cag_bridge.o: cag_bridge.cpp cag_bridge.h $(RUNTIME_DIR)/brep_exact_core.h
+$(OBJDIR)/cag_bridge.o: cag_bridge.cpp cag_bridge.h cag_sketch_builders.h $(RUNTIME_DIR)/brep_exact_core.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/cag_sketch_builders.o: cag_sketch_builders.cpp cag_sketch_builders.h cag_sketch_internal.h cag_sketch_extrude.inc cag_sketch_lathe.inc cag_sketch_transforms.inc cag_bridge.h $(RUNTIME_DIR)/brep_exact_core.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
@@ -54,7 +58,7 @@ $(OBJDIR)/srf_ab_benchmark.o: $(TEST_DIR)/srf_ab_benchmark.cpp cag_bridge.h $(RU
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/srf_ab_benchmark: $(SS_OBJS) $(OBJDIR)/brep_exact_core.o $(OBJDIR)/cag_bridge.o $(OBJDIR)/srf_ab_benchmark.o $(LINK_OBJS)
+$(BUILD_DIR)/srf_ab_benchmark: $(SS_OBJS) $(OBJDIR)/brep_exact_core.o $(OBJDIR)/cag_bridge.o $(OBJDIR)/cag_sketch_builders.o $(OBJDIR)/srf_ab_benchmark.o $(LINK_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $^ -o $@ -lm
 

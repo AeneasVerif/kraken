@@ -1,0 +1,806 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b3f8022..8a39e52 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -13,7 +13,7 @@ endif()
+ list(APPEND CMAKE_MODULE_PATH
+     "${CMAKE_SOURCE_DIR}/cmake/")
+
+-set(CMAKE_CXX_STANDARD 11)
++set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED YES)
+
+ # for /MT on MSVC
+@@ -74,6 +74,14 @@ set(ENABLE_OPENMP     OFF CACHE BOOL
+     "Whether geometric operations will be parallelized using OpenMP")
+ set(ENABLE_LTO        OFF CACHE BOOL
+     "Whether interprocedural (global) optimizations are enabled")
++set(ENABLE_VERIFIED_BREP OFF CACHE BOOL
++    "Whether to enable the LeanQbe verified exact B-Rep kernel")
++set(VERIFIED_BREP_X64_OBJ_DIR "${CMAKE_SOURCE_DIR}/src/verified_brep" CACHE PATH
++    "Directory containing LeanQbe verified x86-64 B-Rep object files")
++set(VERIFIED_BREP_X64_PURE_OBJ "" CACHE FILEPATH
++    "Path to verified_brep_pure_gpr_full_x64.o (defaults to VERIFIED_BREP_X64_OBJ_DIR/...)")
++set(VERIFIED_BREP_X64_RAT_OBJ "" CACHE FILEPATH
++    "Path to verified_brep_exact_rat_x64.o (defaults to VERIFIED_BREP_X64_OBJ_DIR/...)")
+ option(FORCE_VENDORED_Eigen3
+     "Whether we should use our bundled Eigen even in the presence of a system copy"
+     OFF)
+@@ -280,6 +288,9 @@ set(MIMALLOC_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/extlib/mimalloc/include)
+
+ if(NOT FORCE_VENDORED_Eigen3)
+     find_package(Eigen3 CONFIG)
++    if(TARGET Eigen3::Eigen AND NOT EIGEN3_INCLUDE_DIRS)
++        get_target_property(EIGEN3_INCLUDE_DIRS Eigen3::Eigen INTERFACE_INCLUDE_DIRECTORIES)
++    endif()
+ endif()
+ if(FORCE_VENDORED_Eigen3 OR NOT EIGEN3_INCLUDE_DIRS)
+     message(STATUS "Using in-tree Eigen")
+diff --git a/cmake/GetGitCommitHash.cmake b/cmake/GetGitCommitHash.cmake
+index c3d2267..275ba5e 100644
+--- a/cmake/GetGitCommitHash.cmake
++++ b/cmake/GetGitCommitHash.cmake
+@@ -33,9 +33,10 @@ function(get_git_commit_hash)
+     endif()
+     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GIT_DEPENDS})
+
+-    string(STRIP ${HEAD_REF} HEAD_REF)
++    string(STRIP "${HEAD_REF}" HEAD_REF)
+     if(HEAD_REF STREQUAL "")
+         message(WARNING "Cannot determine git HEAD")
++        set(GIT_COMMIT_HASH "0000000000000000000000000000000000000000" PARENT_SCOPE)
+     else()
+         set(GIT_COMMIT_HASH ${HEAD_REF} PARENT_SCOPE)
+     endif()
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 9574a5b..b81e148 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -173,6 +173,54 @@ if(ENABLE_GUI OR ENABLE_CLI)
+     target_link_libraries(solvespace-core PRIVATE slvs-solver)
+     target_link_libraries(solvespace-core PUBLIC slvs_deps)
+
++    if(ENABLE_VERIFIED_BREP)
++        if(VERIFIED_BREP_X64_PURE_OBJ)
++            set(VERIFIED_BREP_PURE_GPR_OBJ "${VERIFIED_BREP_X64_PURE_OBJ}")
++        else()
++            set(VERIFIED_BREP_PURE_GPR_OBJ "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_pure_gpr_full_x64.o")
++        endif()
++        if(VERIFIED_BREP_X64_RAT_OBJ)
++            set(VERIFIED_BREP_EXACT_RAT_OBJ "${VERIFIED_BREP_X64_RAT_OBJ}")
++        else()
++            set(VERIFIED_BREP_EXACT_RAT_OBJ "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_exact_rat_x64.o")
++        endif()
++        if(NOT EXISTS "${VERIFIED_BREP_PURE_GPR_OBJ}")
++            message(FATAL_ERROR "Missing verified x64 object: ${VERIFIED_BREP_PURE_GPR_OBJ}")
++        endif()
++        if(NOT EXISTS "${VERIFIED_BREP_EXACT_RAT_OBJ}")
++            message(FATAL_ERROR "Missing verified x64 object: ${VERIFIED_BREP_EXACT_RAT_OBJ}")
++        endif()
++
++        add_library(brep-exact-core STATIC
++            verified_brep/brep_exact_core.c)
++        set_target_properties(brep-exact-core PROPERTIES
++            C_STANDARD 11
++            C_STANDARD_REQUIRED ON
++            C_EXTENSIONS OFF)
++        target_include_directories(brep-exact-core PUBLIC
++            ${CMAKE_CURRENT_SOURCE_DIR}/verified_brep)
++        target_compile_definitions(brep-exact-core PUBLIC
++            BREP_LINK_VERIFIED_X64=1)
++        if(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
++            target_compile_options(brep-exact-core PRIVATE
++                -Wall -Wextra -Werror)
++        endif()
++
++        target_sources(solvespace-core PRIVATE
++            verified_brep/cag_bridge.cpp
++            verified_brep/cag_sketch_builders.cpp)
++        target_include_directories(solvespace-core PUBLIC
++            ${CMAKE_CURRENT_SOURCE_DIR}/verified_brep)
++        target_compile_definitions(solvespace-core PUBLIC
++            ENABLE_VERIFIED_BREP=1
++            BREP_LINK_VERIFIED_X64=1)
++        target_link_libraries(solvespace-core PUBLIC
++            brep-exact-core
++            "${VERIFIED_BREP_PURE_GPR_OBJ}"
++            "${VERIFIED_BREP_EXACT_RAT_OBJ}"
++            m)
++    endif()
++
+     # solvespace translations
+
+     if(HAVE_GETTEXT)
+@@ -471,7 +519,7 @@ target_include_directories(solvespace-headless
+     PUBLIC ${EIGEN3_INCLUDE_DIRS})
+
+ target_link_libraries(solvespace-headless
+-    PRIVATE
++    PUBLIC
+     solvespace-core)
+
+ # solvespace command-line executable
+diff --git a/src/confscreen.cpp b/src/confscreen.cpp
+index 6adbd4d..690a6b3 100644
+--- a/src/confscreen.cpp
++++ b/src/confscreen.cpp
+@@ -122,6 +122,13 @@ void TextWindow::ScreenChangeCheckClosedContour(int link, uint32_t v) {
+     SS.GW.Invalidate();
+ }
+
++void TextWindow::ScreenChangeUseVerifiedBrep(int link, uint32_t v) {
++    SS.useVerifiedBrep = !SS.useVerifiedBrep;
++    SS.GenerateAll(SolveSpaceUI::Generate::ALL);
++    SS.ScheduleShowTW();
++    SS.GW.Invalidate(/*clearPersistent=*/true);
++}
++
+ void TextWindow::ScreenChangeAutomaticLineConstraints(int link, uint32_t v) {
+     SS.automaticLineConstraints = !SS.automaticLineConstraints;
+     SS.GW.Invalidate();
+@@ -347,6 +354,11 @@ void TextWindow::ShowConfiguration() {
+     Printf(false, "  %Fd%f%Ll%s  check sketch for closed contour%E",
+         &ScreenChangeCheckClosedContour,
+         SS.checkClosedContour ? CHECK_TRUE : CHECK_FALSE);
++#ifdef ENABLE_VERIFIED_BREP
++    Printf(false, "  %Fd%f%Ll%s  use verified exact B-Rep kernel%E",
++        &ScreenChangeUseVerifiedBrep,
++        SS.useVerifiedBrep ? CHECK_TRUE : CHECK_FALSE);
++#endif
+     Printf(false, "  %Fd%f%Ll%s  show areas of closed contours%E",
+         &ScreenChangeShowContourAreas,
+         SS.showContourAreas ? CHECK_TRUE : CHECK_FALSE);
+diff --git a/src/export.cpp b/src/export.cpp
+index 9b2a2c1..29c3931 100644
+--- a/src/export.cpp
++++ b/src/export.cpp
+@@ -76,8 +76,13 @@ void SolveSpaceUI::ExportSectionTo(const Platform::Path &filename) {
+     SEdgeList el = {};
+     SBezierList bl = {};
+
+-    // If there's a mesh, then grab the edges from it.
+-    g->runningMesh.MakeEdgesInPlaneInto(&el, n, d);
++    // If there's a mesh (without a verified B-Rep shell), then grab the edges from it.
++#ifdef ENABLE_VERIFIED_BREP
++    if(!g->runningBrep || g->runningShell.surface.IsEmpty())
++#endif
++    {
++        g->runningMesh.MakeEdgesInPlaneInto(&el, n, d);
++    }
+
+     // If there's a shell, then grab the edges and possibly Beziers.
+     bool export_as_pwl = SS.exportPwlCurves || fabs(SS.exportOffset) > LENGTH_EPS;
+diff --git a/src/exportstep.cpp b/src/exportstep.cpp
+index 533b764..3afc76c 100644
+--- a/src/exportstep.cpp
++++ b/src/exportstep.cpp
+@@ -4,6 +4,9 @@
+ // Copyright 2008-2013 Jonathan Westhues.
+ //-----------------------------------------------------------------------------
+ #include "solvespace.h"
++#ifdef ENABLE_VERIFIED_BREP
++#include "verified_brep/cag_bridge.h"
++#endif
+
+ namespace SolveSpace {
+
+@@ -633,6 +636,14 @@ void StepFileWriter::WriteFooter() {
+
+ void StepFileWriter::ExportSurfacesTo(const Platform::Path &filename) {
+     Group *g = SK.GetGroup(SS.GW.activeGroup);
++#ifdef ENABLE_VERIFIED_BREP
++    if(SS.useVerifiedBrep && g->runningBrep && g->runningBrep->initialized &&
++       g->runningBrep->sh.n_faces > 0 && fabs(SS.exportScale - 1.0) < 1e-9) {
++        if(CagExportToStep(&g->runningBrep->sh, filename.raw.c_str())) {
++            return;
++        }
++    }
++#endif
+     SShell *shell = &(g->runningShell);
+
+     if(shell->surface.IsEmpty()) {
+diff --git a/src/file.cpp b/src/file.cpp
+index bff4412..516b7a8 100644
+--- a/src/file.cpp
++++ b/src/file.cpp
+@@ -355,13 +355,18 @@ bool SolveSpaceUI::SaveToFile(const Platform::Path &filename) {
+     // to print either of those just does nothing if the mesh/shell is empty.
+
+     Group *g = SK.GetGroup(*SK.groupOrder.Last());
+-    SMesh *m = &g->runningMesh;
+-    for(i = 0; i < m->l.n; i++) {
+-        STriangle *tr = &(m->l[i]);
+-        fprintf(fh, "Triangle %08x %08x "
+-                "%.20f %.20f %.20f  %.20f %.20f %.20f  %.20f %.20f %.20f\n",
+-            tr->meta.face, tr->meta.color.ToPackedInt(),
+-            CO(tr->a), CO(tr->b), CO(tr->c));
++#ifdef ENABLE_VERIFIED_BREP
++    if(!g->runningBrep || g->runningShell.surface.IsEmpty())
++#endif
++    {
++        SMesh *m = &g->runningMesh;
++        for(i = 0; i < m->l.n; i++) {
++            STriangle *tr = &(m->l[i]);
++            fprintf(fh, "Triangle %08x %08x "
++                    "%.20f %.20f %.20f  %.20f %.20f %.20f  %.20f %.20f %.20f\n",
++                tr->meta.face, tr->meta.color.ToPackedInt(),
++                CO(tr->a), CO(tr->b), CO(tr->c));
++        }
+     }
+
+     SShell *s = &g->runningShell;
+diff --git a/src/group.cpp b/src/group.cpp
+index 7e80436..1554754 100644
+--- a/src/group.cpp
++++ b/src/group.cpp
+@@ -28,6 +28,13 @@ void Group::Clear() {
+     runningMesh.Clear();
+     thisShell.Clear();
+     runningShell.Clear();
++#ifdef ENABLE_VERIFIED_BREP
++    thisBrep.reset();
++    runningBrep.reset();
++    verifiedStatus.clear();
++    verifiedPrevGroup = nullptr;
++    verifiedBuildFallback.clear();
++#endif
+     displayMesh.Clear();
+     displayOutlines.Clear();
+     impMesh.Clear();
+diff --git a/src/groupmesh.cpp b/src/groupmesh.cpp
+index 4498699..9877cd4 100644
+--- a/src/groupmesh.cpp
++++ b/src/groupmesh.cpp
+@@ -6,6 +6,9 @@
+ // Copyright 2008-2013 Jonathan Westhues.
+ //-----------------------------------------------------------------------------
+ #include "solvespace.h"
++#ifdef ENABLE_VERIFIED_BREP
++#include "verified_brep/cag_bridge.h"
++#endif
+
+ namespace SolveSpace {
+
+@@ -210,6 +213,117 @@ void Group::GenerateForBoolean(T *prevs, T *thiss, T *outs, Group::CombineAs how
+     }
+ }
+
++#ifdef ENABLE_VERIFIED_BREP
++template<>
++void Group::GenerateForBoolean<SShell>(SShell *prevs, SShell *thiss, SShell *outs,
++                                       Group::CombineAs how) {
++    if(thiss->IsEmpty() || suppress) {
++        outs->MakeFromCopyOf(prevs);
++        if(verifiedPrevGroup && verifiedPrevGroup->runningBrep) {
++            runningBrep = verifiedPrevGroup->runningBrep;
++            runningMesh.MakeFromCopyOf(&verifiedPrevGroup->runningMesh);
++            verifiedStatus = verifiedPrevGroup->verifiedStatus;
++        }
++        return;
++    }
++
++    if(!SS.useVerifiedBrep) {
++        verifiedStatus = "FALLBACK (disabled)";
++    } else if((!verifiedPrevGroup || prevs->IsEmpty()) && thisBrep && thisBrep->initialized) {
++        // Keep exact upstream NURBS `thiss` in `outs` (runningShell) so any downstream fallback
++        // or .slvs save preserves exact upstream curves, while `runningBrep` drives all verified
++        // Booleans, watertight meshing, face-picking, and exact GeomVert-ID STEP export!
++        BrepCtx &ctx = CagThreadLocalCtx();
++        brep_ctx_reset_stats(&ctx);
++        outs->MakeFromCopyOf(thiss);
++        if(!CagVerifyShellSheetsX64(&ctx, &thisBrep->sh)) {
++            runningBrep.reset();
++            verifiedStatus = "FALLBACK (x64_sheet_topo_fail)";
++            return;
++        }
++        runningBrep = thisBrep;
++        u32 nx64 = brep_x64_stats_distinct(&ctx.x64_stats);
++        verifiedStatus = (nx64 > 0u)
++            ? ssprintf("VERIFIED (TOPO OK · %u x64)", nx64)
++            : "VERIFIED (C11 TOPO OK)";
++        return;
++    } else if(verifiedPrevGroup && verifiedPrevGroup->runningBrep &&
++              verifiedPrevGroup->runningBrep->initialized &&
++              thisBrep && thisBrep->initialized) {
++        std::string status;
++        BrepCertReport rep = {};
++        auto res = CagBooleanExecAndCertify(&verifiedPrevGroup->runningBrep->sh,
++                                            &thisBrep->sh, how, &status, &rep);
++        if(res && res->initialized) {
++            BrepCtx &ctx = CagThreadLocalCtx();
++            brep_ctx_reset_stats(&ctx);
++            bool x64_wt = true;
++            // Verify live x86-64 mesh watertightness on booleans involving curved intersections
++            // (so degenerate multi-tangent curved meshes cleanly fall back to upstream SShell!)
++            bool has_curved_alg = false;
++            for(u32 fi = 0; fi < res->sh.n_faces && !has_curved_alg; fi++) {
++                const BrepFace &bf = res->sh.faces[fi];
++                if(res->sh.surfs[bf.surf_id].kind == BREP_SURF_PLANE) continue;
++                for(u32 li = 0; li < bf.n_loops && !has_curved_alg; li++) {
++                    for(u32 si = 0; si < bf.loops[li].n_segs; si++) {
++                        if(bf.loops[li].segs[si].kind == BREP_UV_SEG_ALG) {
++                            has_curved_alg = true;
++                            break;
++                        }
++                    }
++                }
++            }
++            u64 mrc = BREP_OK;
++            if(has_curved_alg && res->sh.n_faces > 0u) {
++                mrc = CagExportToSMesh(&ctx, &res->sh, &runningMesh, 16u, nullptr, &x64_wt);
++            }
++            bool s_ok = (mrc == BREP_OK && x64_wt) &&
++                        CagExportToSShell(&res->sh, outs, nullptr, &ctx);
++            if(s_ok) {
++                runningBrep = res;
++                brep_x64_stats_merge(&rep.x64_stats, &ctx.x64_stats);
++                u32 nx64 = brep_x64_stats_distinct(&rep.x64_stats);
++                verifiedStatus = ssprintf("VERIFIED (CERT OK · %u x64)", nx64);
++                return;
++            }
++            runningMesh.Clear();
++            outs->Clear();
++            verifiedStatus = !x64_wt ? "FALLBACK (mesh_not_watertight)"
++                                     : "FALLBACK (shell_export_failed)";
++        } else {
++            outs->Clear();
++            verifiedStatus = status;
++        }
++    } else {
++        std::string reason = !thisBrep
++            ? (verifiedBuildFallback.empty() ? "unsupported_group" : verifiedBuildFallback)
++            : "prev_group_not_verified";
++        verifiedStatus = "FALLBACK (" + reason + ")";
++    }
++
++    // Graceful upstream SShell fallback
++    runningBrep.reset();
++    runningMesh.Clear();
++    switch(how) {
++        case CombineAs::UNION:
++            outs->MakeFromUnionOf(prevs, thiss);
++            break;
++
++        case CombineAs::DIFFERENCE:
++            outs->MakeFromDifferenceOf(prevs, thiss);
++            break;
++
++        case CombineAs::INTERSECTION:
++            outs->MakeFromIntersectionOf(prevs, thiss);
++            break;
++
++        case CombineAs::ASSEMBLE:
++            outs->MakeFromAssemblyOf(prevs, thiss);
++            break;
++    }
++}
++#endif
++
+ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+     bool prevBooleanFailed = booleanFailed;
+     bool booleanChanged = false;
+@@ -221,6 +329,13 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+     thisMesh.Clear();
+     runningShell.Clear();
+     runningMesh.Clear();
++#ifdef ENABLE_VERIFIED_BREP
++    thisBrep.reset();
++    runningBrep.reset();
++    verifiedStatus.clear();
++    verifiedPrevGroup = nullptr;
++    verifiedBuildFallback.clear();
++#endif
+
+     // Don't attempt a lathe or extrusion unless the source section is good:
+     // planar and not self-intersecting.
+@@ -241,6 +356,17 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+             if(!IsForcedToMesh(sketch)) {
+                 GenerateForStepAndRepeat<SShell>(sketch, &(srcg->thisShell), &thisShell,
+                                                  srcg->meshCombine);
++#ifdef ENABLE_VERIFIED_BREP
++                if(SS.useVerifiedBrep && srcg->thisBrep && srcg->thisBrep->initialized) {
++                    if(CagGetExtensionHooks().step_repeat != nullptr) {
++                        std::string reason;
++                        thisBrep = CagGetExtensionHooks().step_repeat(*srcg->thisBrep, this, sketch, &reason);
++                        if(!thisBrep) verifiedBuildFallback = reason.empty() ? "step_repeat_failed" : reason;
++                    } else {
++                        verifiedBuildFallback = "step_and_repeat_unsupported";
++                    }
++                }
++#endif
+             } else {
+                 SMesh prevm = {};
+                 prevm.MakeFromCopyOf(&srcg->thisMesh);
+@@ -261,6 +387,13 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+
+         SBezierLoopSetSet *sblss = &(src->bezierLoops);
+         SBezierLoopSet *sbls;
++#ifdef ENABLE_VERIFIED_BREP
++        Group *prevgExtrude = RunningMeshGroup(sketch);
++        const BrepShell *prevBrepSh = (prevgExtrude && prevgExtrude->runningBrep &&
++                                       prevgExtrude->runningBrep->initialized)
++            ? &prevgExtrude->runningBrep->sh : nullptr;
++        bool buildBrepOk = SS.useVerifiedBrep && !IsForcedToMesh(sketch);
++#endif
+         for(sbls = sblss->l.First(); sbls; sbls = sblss->l.NextAfter(sbls)) {
+             int is = thisShell.surface.n;
+             // Extrude this outer contour (plus its inner contours, if present)
+@@ -316,6 +449,33 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+                     }
+                 }
+             }
++#ifdef ENABLE_VERIFIED_BREP
++            if(buildBrepOk) {
++                std::string reason;
++                auto part = CagMakeExtrudeFromLoopSet(*sbls, tbot, ttop, this,
++                                                      /*snap_rational=*/true,
++                                                      sketch, prevBrepSh, &reason);
++                if(part && part->initialized) {
++                    if(!thisBrep) {
++                        thisBrep = part;
++                    } else {
++                        auto combined = std::make_shared<CagShell>();
++                        if(brep_shell_assemble(&combined->sh, &thisBrep->sh, &part->sh) == BREP_OK) {
++                            combined->initialized = true;
++                            thisBrep = combined;
++                        } else {
++                            thisBrep.reset();
++                            buildBrepOk = false;
++                            verifiedBuildFallback = "multi_island_assemble_failed";
++                        }
++                    }
++                } else {
++                    thisBrep.reset();
++                    buildBrepOk = false;
++                    verifiedBuildFallback = reason.empty() ? "extrude_unsupported" : reason;
++                }
++            }
++#endif
+         }
+     } else if(type == Type::LATHE && haveSrc) {
+         Group *src = sketch->GetGroup(opA);
+@@ -329,6 +489,18 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+         for(sbls = sblss->l.First(); sbls; sbls = sblss->l.NextAfter(sbls)) {
+             thisShell.MakeFromRevolutionOf(sbls, pt, axis, color, sketch, this);
+         }
++#ifdef ENABLE_VERIFIED_BREP
++        if(SS.useVerifiedBrep && !IsForcedToMesh(sketch)) {
++            if(CagGetExtensionHooks().lathe_revolve != nullptr && sblss->l.n == 1) {
++                std::string reason;
++                thisBrep = CagGetExtensionHooks().lathe_revolve(
++                    sblss->l[0], pt, axis, 0.0, 2.0 * PI, this, true, sketch, &reason);
++                if(!thisBrep) verifiedBuildFallback = reason.empty() ? "lathe_failed" : reason;
++            } else {
++                verifiedBuildFallback = "lathe_unsupported";
++            }
++        }
++#endif
+     } else if(type == Type::REVOLVE && haveSrc) {
+         Group *src    = sketch->GetGroup(opA);
+         double anglef = sketch->GetParam(h.param(3))->val * 4; // why the 4 is needed?
+@@ -352,6 +524,18 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+                 thisShell.MakeFromRevolutionOf(sbls, pt, axis, color, sketch, this);
+             }
+         }
++#ifdef ENABLE_VERIFIED_BREP
++        if(SS.useVerifiedBrep && !IsForcedToMesh(sketch)) {
++            if(CagGetExtensionHooks().lathe_revolve != nullptr && sblss->l.n == 1) {
++                std::string reason;
++                thisBrep = CagGetExtensionHooks().lathe_revolve(
++                    sblss->l[0], pt, axis, angles, anglef, this, true, sketch, &reason);
++                if(!thisBrep) verifiedBuildFallback = reason.empty() ? "revolve_failed" : reason;
++            } else {
++                verifiedBuildFallback = "revolve_unsupported";
++            }
++        }
++#endif
+     } else if(type == Type::HELIX && haveSrc) {
+         Group *src    = sketch->GetGroup(opA);
+         double anglef = sketch->GetParam(h.param(3))->val * 4; // why the 4 is needed?
+@@ -392,9 +576,16 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+
+         thisShell.MakeFromTransformationOf(&impShell, offset, q, scale);
+         thisShell.RemapFaces(this, 0);
++#ifdef ENABLE_VERIFIED_BREP
++        verifiedBuildFallback = "linked_unsupported";
++#endif
+     }
+
+-    if(srcg->meshCombine != CombineAs::ASSEMBLE) {
++    if(srcg->meshCombine != CombineAs::ASSEMBLE
++#ifdef ENABLE_VERIFIED_BREP
++       && !thisBrep
++#endif
++    ) {
+         thisShell.MergeCoincidentSurfaces();
+     }
+
+@@ -406,10 +597,20 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+
+     if(!IsForcedToMesh(sketch)) {
+         SShell *prevs = &(prevg->runningShell);
++#ifdef ENABLE_VERIFIED_BREP
++        verifiedPrevGroup = prevg;
++#endif
+         GenerateForBoolean<SShell>(prevs, &thisShell, &runningShell,
+             srcg->meshCombine);
+-
+-        if(srcg->meshCombine != CombineAs::ASSEMBLE) {
++#ifdef ENABLE_VERIFIED_BREP
++        verifiedPrevGroup = nullptr;
++#endif
++
++        if(srcg->meshCombine != CombineAs::ASSEMBLE
++#ifdef ENABLE_VERIFIED_BREP
++           && !runningBrep
++#endif
++        ) {
+             runningShell.MergeCoincidentSurfaces();
+         }
+
+@@ -423,7 +624,20 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+         thism = {};
+
+         prevm.MakeFromCopyOf(&(prevg->runningMesh));
+-        prevg->runningShell.TriangulateInto(&prevm);
++#ifdef ENABLE_VERIFIED_BREP
++        if(prevg->runningBrep && prevg->runningBrep->initialized &&
++           prevg->runningBrep->sh.n_faces > 0u && prevg->runningMesh.l.IsEmpty()) {
++            bool x64_wt = false;
++            BrepCtx &ctx = CagThreadLocalCtx();
++            if(CagExportToSMesh(&ctx, &prevg->runningBrep->sh, &prevm, 16u, nullptr, &x64_wt) != BREP_OK || !x64_wt) {
++                prevm.Clear();
++                prevg->runningShell.TriangulateInto(&prevm);
++            }
++        } else if(!prevg->runningBrep || prevg->runningMesh.l.IsEmpty())
++#endif
++        {
++            prevg->runningShell.TriangulateInto(&prevm);
++        }
+
+         thism.MakeFromCopyOf(&thisMesh);
+         thisShell.TriangulateInto(&thism);
+@@ -482,22 +696,60 @@ void Group::GenerateDisplayItems() {
+             // We do contribute new solid model, so we have to triangulate the
+             // shell, and edge-find the mesh.
+             displayMesh.Clear();
+-            runningShell.TriangulateInto(&displayMesh);
+-            STriangle *t;
+-            for(t = runningMesh.l.First(); t; t = runningMesh.l.NextAfter(t)) {
+-                STriangle trn = *t;
+-                Vector n = trn.Normal();
+-                trn.an = n;
+-                trn.bn = n;
+-                trn.cn = n;
+-                displayMesh.AddTriangle(&trn);
++#ifdef ENABLE_VERIFIED_BREP
++            bool usedVerifiedMesh = false;
++            if(runningBrep && runningBrep->initialized) {
++                if(runningBrep->sh.n_faces == 0u) {
++                    usedVerifiedMesh = true;
++                } else {
++                    if(runningMesh.l.IsEmpty()) {
++                        bool x64_wt = false;
++                        BrepCtx &ctx = CagThreadLocalCtx();
++                        u64 mrc = CagExportToSMesh(&ctx, &runningBrep->sh, &runningMesh, 16u, nullptr, &x64_wt);
++                        if(mrc != BREP_OK || !x64_wt) {
++                            runningMesh.Clear();
++                        }
++                    }
++                    if(!runningMesh.l.IsEmpty()) {
++                        STriangle *t;
++                        for(t = runningMesh.l.First(); t; t = runningMesh.l.NextAfter(t)) {
++                            STriangle trn = *t;
++                            if(trn.an.Magnitude() < LENGTH_EPS) {
++                                Vector n = trn.Normal();
++                                trn.an = n;
++                                trn.bn = n;
++                                trn.cn = n;
++                            }
++                            displayMesh.AddTriangle(&trn);
++                        }
++                        usedVerifiedMesh = true;
++                    }
++                }
++            }
++            if(!usedVerifiedMesh)
++#endif
++            {
++                runningShell.TriangulateInto(&displayMesh);
++                STriangle *t;
++                for(t = runningMesh.l.First(); t; t = runningMesh.l.NextAfter(t)) {
++                    STriangle trn = *t;
++                    Vector n = trn.Normal();
++                    trn.an = n;
++                    trn.bn = n;
++                    trn.cn = n;
++                    displayMesh.AddTriangle(&trn);
++                }
+             }
+
+             displayOutlines.Clear();
+
+             if(SS.GW.showEdges || SS.GW.showOutlines) {
+                 SOutlineList rawOutlines = {};
+-                if(!runningMesh.l.IsEmpty()) {
++                if(!runningMesh.l.IsEmpty()
++#ifdef ENABLE_VERIFIED_BREP
++                   && !runningBrep
++#endif
++                ) {
+                     // Triangle mesh only; no shell or emphasized edges.
+                     runningMesh.MakeOutlinesInto(&rawOutlines, EdgeKind::EMPHASIZED);
+                 } else {
+diff --git a/src/sketch.h b/src/sketch.h
+index 5876867..77603ba 100644
+--- a/src/sketch.h
++++ b/src/sketch.h
+@@ -9,6 +9,7 @@
+ #define SOLVESPACE_SKETCH_H
+
+ #include <cstdint>
++#include <memory>
+ #include <string>
+ #include <tuple>
+ #include <unordered_map>
+@@ -31,6 +32,9 @@ class Expr;
+ class ExprVector;
+ class Sketch;
+ class ExprQuaternion;
++#ifdef ENABLE_VERIFIED_BREP
++struct CagShell;
++#endif
+
+ enum class SolveResult : uint32_t;
+
+@@ -287,6 +291,14 @@ public:
+     SMesh           thisMesh;
+     SMesh           runningMesh;
+
++#ifdef ENABLE_VERIFIED_BREP
++    std::shared_ptr<CagShell> thisBrep;
++    std::shared_ptr<CagShell> runningBrep;
++    std::string               verifiedStatus;
++    Group                    *verifiedPrevGroup = nullptr;
++    std::string               verifiedBuildFallback;
++#endif
++
+     bool            displayDirty;
+     SMesh           displayMesh;
+     SOutlineList    displayOutlines;
+diff --git a/src/solvespace.cpp b/src/solvespace.cpp
+index 494a172..816852c 100644
+--- a/src/solvespace.cpp
++++ b/src/solvespace.cpp
+@@ -91,6 +91,11 @@ void SolveSpaceUI::Init() {
+     immediatelyEditDimension = settings->ThawBool("ImmediatelyEditDimension", true);
+     // Check that contours are closed and not self-intersecting
+     checkClosedContour = settings->ThawBool("CheckClosedContour", true);
++    // Use LeanQbe verified exact B-Rep kernel (default ON; override via SOLVESPACE_VERIFIED_BREP=0|1)
++    useVerifiedBrep = settings->ThawBool("UseVerifiedBrep", true);
++    if(const char *envVerified = std::getenv("SOLVESPACE_VERIFIED_BREP")) {
++        useVerifiedBrep = (envVerified[0] != '0');
++    }
+     // Enable automatic constrains for lines
+     automaticLineConstraints = settings->ThawBool("AutomaticLineConstraints", true);
+     // Draw closed polygons areas
+@@ -289,6 +294,7 @@ void SolveSpaceUI::Exit() {
+     settings->FreezeBool("ShowContourAreas", showContourAreas);
+     // Check that contours are closed and not self-intersecting
+     settings->FreezeBool("CheckClosedContour", checkClosedContour);
++    settings->FreezeBool("UseVerifiedBrep", useVerifiedBrep);
+     // Use camera mouse navigation
+     settings->FreezeBool("CameraNav", cameraNav);
+     // Use turntable mouse navigation
+diff --git a/src/solvespace.h b/src/solvespace.h
+index b91f81b..58b631e 100644
+--- a/src/solvespace.h
++++ b/src/solvespace.h
+@@ -593,6 +593,7 @@ public:
+     bool     drawBackFaces;
+     bool     showContourAreas;
+     bool     checkClosedContour;
++    bool     useVerifiedBrep;
+     bool     cameraNav;
+     bool     turntableNav;
+     bool     immediatelyEditDimension;
+diff --git a/src/textscreens.cpp b/src/textscreens.cpp
+index b242095..523a028 100644
+--- a/src/textscreens.cpp
++++ b/src/textscreens.cpp
+@@ -131,6 +131,15 @@ void TextWindow::ShowListOfGroups() {
+         if(g->forceToMesh || g->IsTriangleMeshAssembly()) {
+             suffix = " (∆)";
+         }
++#ifdef ENABLE_VERIFIED_BREP
++        if(!g->verifiedStatus.empty()) {
++            if(g->verifiedStatus.rfind("VERIFIED", 0) == 0) {
++                suffix += " [V]";
++            } else if(g->verifiedStatus.rfind("FALLBACK", 0) == 0) {
++                suffix += " [F]";
++            }
++        }
++#endif
+
+         bool ref = (g->h == Group::HGROUP_REFERENCES);
+         Printf(false,
+@@ -774,6 +783,17 @@ void TextWindow::ShowGroupInfo() {
+         Printf(false, " (model already forced to triangle mesh)");
+     }
+
++#ifdef ENABLE_VERIFIED_BREP
++    Printf(false, " %f%Ll%Fd%s  verified exact B-Rep kernel",
++        &TextWindow::ScreenChangeUseVerifiedBrep,
++        SS.useVerifiedBrep ? CHECK_TRUE : CHECK_FALSE);
++    if(!g->verifiedStatus.empty()) {
++        bool isVer = (g->verifiedStatus.rfind("VERIFIED", 0) == 0);
++        Printf(false, "   %FtB-Rep:%E %Fp%s%E",
++            isVer ? 's' : 'm', g->verifiedStatus.c_str());
++    }
++#endif
++
+     Printf(true, " %f%Lr%Fd%s  relax constraints and dimensions",
+         &TextWindow::ScreenChangeGroupOption,
+         g->relaxConstraints ? CHECK_TRUE : CHECK_FALSE);
+diff --git a/src/ui.h b/src/ui.h
+index fc7985e..ccf968e 100644
+--- a/src/ui.h
++++ b/src/ui.h
+@@ -495,6 +495,7 @@ public:
+     static void ScreenChangeBackFaces(int link, uint32_t v);
+     static void ScreenChangeShowContourAreas(int link, uint32_t v);
+     static void ScreenChangeCheckClosedContour(int link, uint32_t v);
++    static void ScreenChangeUseVerifiedBrep(int link, uint32_t v);
+     static void ScreenChangeCameraNav(int link, uint32_t v);
+     static void ScreenChangeTurntableNav(int link, uint32_t v);
+     static void ScreenChangeImmediatelyEditDimension(int link, uint32_t v);
+diff --git a/src/undoredo.cpp b/src/undoredo.cpp
+index 17d1a37..444d8bf 100644
+--- a/src/undoredo.cpp
++++ b/src/undoredo.cpp
+@@ -63,6 +63,13 @@ void SolveSpaceUI::PushFromCurrentOnto(UndoStack *uk) {
+         dest.runningMesh = {};
+         dest.thisShell = {};
+         dest.runningShell = {};
++#ifdef ENABLE_VERIFIED_BREP
++        dest.thisBrep.reset();
++        dest.runningBrep.reset();
++        dest.verifiedStatus.clear();
++        dest.verifiedPrevGroup = nullptr;
++        dest.verifiedBuildFallback.clear();
++#endif
+         dest.displayMesh = {};
+         dest.displayOutlines = {};
+
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 4d57cea..9e5ef07 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -157,3 +157,27 @@ target_link_libraries(solvespace-debugtool
+
+ add_dependencies(solvespace-debugtool
+     resources)
++
++if(ENABLE_VERIFIED_BREP)
++    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/verified_interactive_test.cpp")
++        add_executable(verified_interactive_test
++            verified_interactive_test.cpp
++            $<TARGET_PROPERTY:resources,EXTRA_SOURCES>)
++        target_link_libraries(verified_interactive_test
++            solvespace-core
++            solvespace-headless)
++        add_dependencies(verified_interactive_test
++            resources)
++    endif()
++
++    if(EXISTS "${CMAKE_SOURCE_DIR}/studio/slvs_studio_worker.cpp")
++        add_executable(slvs_studio_worker
++            ${CMAKE_SOURCE_DIR}/studio/slvs_studio_worker.cpp
++            $<TARGET_PROPERTY:resources,EXTRA_SOURCES>)
++        target_link_libraries(slvs_studio_worker
++            solvespace-core
++            solvespace-headless)
++        add_dependencies(slvs_studio_worker
++            resources)
++    endif()
++endif()

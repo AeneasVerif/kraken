@@ -1,0 +1,44 @@
+# Licensing for `LeanQbe/T/Examples/BRep/adapters/dune3d/`
+
+This directory contains both clean-room files authored for LeanQbe and a
+minimal integration patch against upstream Dune 3D. License boundaries are
+strictly separated by file as follows:
+
+## 1. Clean-Room Files — Apache-2.0 (SPDX: `Apache-2.0`)
+
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+
+The following clean-room files were authored from scratch for LeanQbe, contain
+no copied upstream Dune 3D source code, and are licensed under the Apache
+License, Version 2.0 (see repository root `LICENSE` for repository-wide terms
+and https://www.apache.org/licenses/LICENSE-2.0 for the full Apache-2.0 text):
+
+- `Makefile`
+- `README.md`
+- `build_dune3d.sh`
+- `solid_model_verified.hpp`
+- `solid_model_verified.cpp`
+- `verified_brep/solid_model_verified.hpp`
+- `verified_brep/solid_model_verified.cpp`
+- `verified_brep/dune3d_verified_doc_test.cpp`
+
+## 2. Upstream Integration Diff & Linked Binaries — GPL-3.0-or-later (SPDX: `GPL-3.0-or-later`)
+
+The following file is a derivative unified diff modifying tracked source files
+of upstream Dune 3D (`https://github.com/dune3d/dune3d`, pinned commit
+`8f740a5e87e36f5bf8fe68d38216506c0feec7f1`), which is distributed under the GNU
+General Public License, Version 3 or (at your option) any later version:
+
+- `dune3d_verified_brep.patch`
+
+Accordingly:
+
+- `dune3d_verified_brep.patch` is licensed under **GPL-3.0-or-later**
+  (https://www.gnu.org/licenses/gpl-3.0.txt; full text also distributed in
+  upstream Dune 3D's `LICENSE` file).
+- Any compiled executable or shared module built by combining this adapter with
+  upstream Dune 3D (including `dune3d`, `dune3d_verified_doc_test`, and
+  `dune3d_py`) is governed as a combined work by **GPL-3.0-or-later**.
+  (Apache-2.0 is compatible with GPLv3 per the Free Software Foundation.)
+- No upstream GPLv3 Dune 3D source files are vendored in this repository;
+  `build_dune3d.sh` fetches or stages upstream Dune 3D separately at build time.

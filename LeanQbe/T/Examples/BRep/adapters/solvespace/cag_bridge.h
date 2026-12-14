@@ -4,6 +4,8 @@
 #include "solvespace.h"
 #include "brep_exact_core.h"
 #include <cstring>
+#include <memory>
+#include <string>
 
 namespace SolveSpace {
 
@@ -38,6 +40,42 @@ struct CagShell {
     }
 };
 
+// Thread-local BrepCtx for OpenMP safety
+BrepCtx &CagThreadLocalCtx();
+
+// Track 2 drop-in extension hooks (nullable; return nullptr to fall back cleanly)
+using CagExtrudeArcHookFn = std::shared_ptr<CagShell>(*)(
+    const SBezierLoopSet &sbls, Vector tbot, Vector ttop, Group *g,
+    bool snap_rational, Sketch *sketch, std::string *reason);
+using CagLatheRevolveHookFn = std::shared_ptr<CagShell>(*)(
+    const SBezierLoopSet &sbls, Vector pt, Vector axis,
+    double angles, double anglef, Group *g,
+    bool snap_rational, Sketch *sketch, std::string *reason);
+using CagStepRepeatHookFn = std::shared_ptr<CagShell>(*)(
+    const CagShell &src, Group *g, Sketch *sketch, std::string *reason);
+
+struct CagExtensionHooks {
+    CagExtrudeArcHookFn   extrude_arc   = nullptr;
+    CagLatheRevolveHookFn lathe_revolve = nullptr;
+    CagStepRepeatHookFn   step_repeat   = nullptr;
+};
+
+CagExtensionHooks &CagGetExtensionHooks();
+
+// Interactive SolveSpace sketch-to-exact-BRep extrusion builder:
+// Supports line segments, full circles, and arbitrary inner holes (polygons and/or circles),
+// arbitrary 3D workplane orientations (exact axis-aligned, reused coplanar planes, or exact SO(3,Q)),
+// optional bounded-denominator continued-fraction sketch-ingest rational snap, and face provenance metadata.
+std::shared_ptr<CagShell> CagMakeExtrudeFromLoopSet(
+    const SBezierLoopSet &sbls, Vector tbot, Vector ttop, Group *g,
+    bool snap_rational = true, Sketch *sketch = nullptr,
+    const BrepShell *prev_shell = nullptr, std::string *fallback_reason = nullptr);
+
+// Helper: execute exact regularized Boolean + live 5-part brep_cert_check, returning certified shell & status string
+std::shared_ptr<CagShell> CagBooleanExecAndCertify(
+    const BrepShell *shA, const BrepShell *shB, Group::CombineAs how,
+    std::string *status_out, BrepCertReport *report_out = nullptr);
+
 // Mode A: Exact Algebraic Construction Tree Constructors (zero trig drift!)
 CagShell CagMakeBox(i64 x0, i64 y0, i64 z0, i64 x1, i64 y1, i64 z1);
 CagShell CagMakeBoxRat(i64 x0n, i64 x0d, i64 y0n, i64 y0d, i64 z0n, i64 z0d,
@@ -67,20 +105,26 @@ CagShell CagMakeDisjointArray(int nx, int ny, i64 xoff);
 // Mode B: Live SolveSpace SShell Ingestion with verified x86-64 2-ULP Fingerprint Guard
 bool CagImportFromSShell(SShell *ss, CagShell *out, int *n_recognized_quadrics = nullptr, BrepCtx *ctx = nullptr);
 
-// Export BrepShell directly to SolveSpace SMesh (watertight + live verified x86-64 check_mesh_watertight!)
+// Export BrepShell directly to SolveSpace SMesh (watertight + live verified x86-64 check_mesh_watertight
+// + full BrepFace user_face_entity & user_color propagation for mouse face-picking!)
 u64 CagExportToSMesh(BrepCtx *ctx, const BrepShell *sh, SMesh *sm,
                      u32 curve_segs = 16u, double *signed_vol_out = nullptr,
                      bool *x64_watertight_out = nullptr);
 
-// Export BrepShell back to SolveSpace SShell (enforces >= 2-arc rule + live verified x86-64 check_export_loops!)
+// Export BrepShell back to SolveSpace SShell (enforces >= 2-arc rule + live verified x86-64 check_export_loops
+// + full BrepFace user_face_entity & user_color propagation!)
 bool CagExportToSShell(const BrepShell *sh, SShell *out, int *n_closed_loops_split = nullptr, BrepCtx *ctx = nullptr);
 
 // Export BrepShell to exact GeomVert-ID-keyed STEP AP214 (zero epsilon vertex merging!) & verify round-trip
 bool CagExportToStep(const BrepShell *sh, const char *path);
 bool CagVerifyStepWatertight(const char *path, const BrepShell *ref_sh, BrepStepVerifyReport *rep);
 
+// Verify Cond-1 closed 2-manifold sheet topology via live kernel-verified x86-64 check_sheet_topo
+bool CagVerifyShellSheetsX64(BrepCtx *ctx, const BrepShell *sh);
+
 // Map SolveSpace CombineAs -> BrepOp
 u64 CagOpFromSolveSpace(SSurface::CombineAs op);
+u64 CagOpFromGroupCombine(Group::CombineAs op);
 
 } // namespace SolveSpace
 
