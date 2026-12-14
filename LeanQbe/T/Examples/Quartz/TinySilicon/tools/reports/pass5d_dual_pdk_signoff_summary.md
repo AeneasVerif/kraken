@@ -38,11 +38,17 @@ hardwired **`.A_DLY(1'b1)`**, **`0` `*_nor4_1` cells**, and **`100%` backward co
    Firmware **must keep `CPOL = 1` `rawCsHold = 1` burst loops I-cache resident** (aligned inside a single
    `128 B` line or locked via `icMode = 1`) and **release via `IDLE` (`rawCsHold = 0`) before switching
    `CPOL = 1 -> 0` or triggering an uncached Flash/PSRAM miss**.
-2. **`D1` (`IO_CFG[26] = edgeSrcUio`, `[R83-L1]`):**
-   Keep **`WFE_CFG.wakePinMask = 0`** when toggling `IO_CFG[26]` (`edgeSrcUio`) — or issue
-   **`WFE_CFG.clearCause = 1`** `>= 1` cycle after toggling `edgeSrcUio` — to avoid a 1-cycle `uiPrev`
-   mode-switch transition pulse on `wakeCause[1]`.
-3. **Reset & `ena` Discipline (`Track S4`):**
+2. **`B` (`uioBioEn[7:6]` on `bootPort == 00`, `[R87-M1]`):**
+   Enable **`uioBioEn[6]` / `[7]` ONLY when the corresponding PSRAM (`CS1#` / `CS2#`) is unpopulated
+   or jumper-disconnected**. Because `stockEn6`/`stockEn7` do not gate on `flashCsN` and immediately
+   re-assert BIO-Light during `DESEL`, driving `uioBioEn[7:6] = 1` with a populated PSRAM risks
+   holding `CS1#`/`CS2#` LOW concurrently with Flash `CS0#` and violating `t_SHSL` during `DESEL`.
+3. **`D1` (`IO_CFG[26] = edgeSrcUio`, `[R83-L1]` / `[R87-M2]`):**
+   Write **`WFE_CFG[3] = 1` (`clearCause`) *after* toggling `edgeSrcUio`** whenever
+   `wakePinMask != 0` (or clear `wakePinMask` first before switching `edgeSrcUio`) so the 1-cycle
+   `ui_in` / `uio_in` bank switch (`edgeCur ^^^ uiPrev`) does not latch sticky `wakeCause[1] = 1`
+   and silently bounce the next `WFI`.
+4. **Reset & `ena` Discipline (`Track S4`):**
    Keep `ui_in[7:6]` boot straps stable across `rst_n` release, and always assert `rst_n = 0` when
    toggling Tiny Tapeout tile-select `ena` `1 -> 0 -> 1`.
 
@@ -55,7 +61,8 @@ timing, PDN/IR, and GLS signoff gates tailored to each target's metal stack:
 
 | Gate Category | `TTIHP27a` (`ihp-sg13cmos5l`, 4-Metal) — [signoff_ttihp27a_cmos5l.py](../signoff/signoff_ttihp27a_cmos5l.py) | `ihp-sg13g2` (5-Metal Wave-5) — [stagec_signoff_sg13g2.py](../signoff/stagec_signoff_sg13g2.py) |
 | :--- | :--- | :--- |
-| **Detailed Routing Step** | `OpenROAD.ClampedM4DRT` ([clamped_m4_drt.tcl](../signoff/clamped_m4_drt.tcl), `Metal1-Metal4`, `TopMetal1 == 0`, `Metal5 == 0`) | `OpenROAD.ClampedTopMetal1DRT` ([clamped_topmetal1_drt.tcl](../signoff/clamped_topmetal1_drt.tcl), `Metal2-TopMetal1`, `TopMetal2 == 0` GDS & DEF) |
+| **Detailed Routing Step** | `OpenROAD.ClampedM4DRT` ([clamped_m4_drt.tcl](../signoff/clamped_m4_drt.tcl), `Metal1-Metal4`, `[R88-C1]` Part-A Pre-DRT `FIRM` decap reservation + `DPL-0036` catch fallback, `TopMetal1 == 0`, `Metal5 == 0`) | `OpenROAD.ClampedTopMetal1DRT` ([clamped_topmetal1_drt.tcl](../signoff/clamped_topmetal1_drt.tcl), `Metal2-TopMetal1`, `TopMetal2 == 0` GDS & DEF) |
+| **M1-Safe Decap/Fill Stage (`[R88-C1]`/`[R90-C1]`/`[R90-M2]`)** | `OpenROAD.M1SafeFillInsertion` ([m1_safe_fill.py](../signoff/m1_safe_fill.py), DEF `RECT` parser, zero `dec.getRect()`, `halo_dbu = 250`, two-pass `dbBlockage`, fail-closed `audit_inst_overlaps == 0`), hard-gating `decap_m1_comb_overlap == 0` (`m1_fill_ok`) AND `left_decap_nom_pf >= 12.0 pF` (`left_decap_ok`, `[R90-M2]`) | `OpenROAD.M1SafeFillInsertion` ([m1_safe_fill.py](../signoff/m1_safe_fill.py) defense-in-depth, DEF `RECT` parser, `halo_dbu = 250`, two-pass `dbBlockage`), hard-gating `decap_m1_comb_overlap_0` in `gates` & `all_gates_pass` |
 | **Antenna & PG Connect** | `repair_antennas sg13cmos5l_antennanp -ratio_margin 20` + unconditional `global_connect` (`u_sram VDD!/VDDARRAY!/VSS!`) | `repair_antennas sg13g2_antennanp -ratio_margin 20` + unconditional `global_connect` (`u_sram VDD!/VDDARRAY!/VSS!`) |
 | **Post-Antenna Fanout Gate** | Pure-OpenDB `post_antenna_odb_fo_gt8 == 0` (stdcells + `BTerm` inputs; zero `sta::max_fanout_violation_count`) | Pure-OpenDB `odb_post_antenna_fo_gt8 == 0` (stdcells + `BTerm` inputs; zero `sta::max_fanout_violation_count`) |
 | **RC-Scaled 3-Corner STA** | Split-OCV (`±10%` clk, `-10%/+5%` data), `1.38×` Slow / `1.00×` Typ / `0.704×` Fast + `fast_nom`, `set_max_fanout 8`, `--hold-uncert 0.20` (+ strict `0.25`/`0.35 ns` report) | Split-OCV (`±10%` clk, `-10%/+5%` data), `1.38×` Slow / `1.00×` Typ / `0.704×` Fast + `fast_nom`, `set_max_fanout 8`, `--hold-uncert 0.25` (+ strict `0.35 ns` report) |
@@ -72,12 +79,22 @@ timing, PDN/IR, and GLS signoff gates tailored to each target's metal stack:
   and formal refinement/safety proofs (including `qspiHarvard_rawCsHold_cpol1_tCsh_safe`) are landed
   on `main`. Wave-3 `tb_pass5d_verify.sv` (`4/4` passes, `6/6` scenarios `S1..S6`, `0 ns` & `19 ns` RT
   + `6 ns` skew, `0` errors, `0-X`) passed on both `ihp-sg13cmos5l` and `ihp-sg13g2`.
-- **Dual-PDK Wave M1c Packaging Readiness:**
-  - Portable dual-PDK synthesizer (`synth_p5d_dual_pdk.py`), both Stage-C signoff runners (`signoff_ttihp27a_cmos5l.py`,
-    `stagec_signoff_sg13g2.py` with `--slow-ns 20.0` and `timeout=7200`), Wave-3 passing Pass-5BC/Pass-5D verification
-    suites (`gen_pass5d_fw.py`, `tb_pass5d_verify.sv`, `run_pass5d_all.sh`, `gen_biopio_hard_fw.py`,
-    `tb_biopio_exti_hard.sv`, `unified_gls_driver.py`), and Silicon-Risk `S1–S5` engineering reports are staged
-    and `scripts/preflight.sh`-verified.
+- **Completed Pass-5D Pre-Tapeout Verification Milestones:**
+  - **`26/26` Pass-5D RTL verification** + **`24/24` Pass-5D synth GLS** + **Dual-PDK `1,264`-FF
+    Tier-1 Zero-Gap CEC synth verification** completed across `ihp-sg13cmos5l` and `ihp-sg13g2`.
+- **Dual-PDK Wave M1c + M1e Stage-C Hardening Readiness (`[R91-H1]`):**
+  - Portable dual-PDK synthesizer (`synth_p5d_dual_pdk.py`), M1-safe two-stage decap/fill hardening
+    ([m1_safe_fill.py](../signoff/m1_safe_fill.py) with `[R90-C1]` DEF `RECT` parsing, `halo_dbu = 250`,
+    two-pass `dbBlockage`, fail-closed `audit_inst_overlaps == 0`, `decap_m1_comb_overlap == 0`, and
+    `LEFT`/`RIGHT` decap telemetry), Part-A Pre-DRT `FIRM` decap reservation + `DPL-0036` catch fallback
+    ([clamped_m4_drt.tcl](../signoff/clamped_m4_drt.tcl)), both hardened Stage-C signoff runners
+    ([signoff_ttihp27a_cmos5l.py](../signoff/signoff_ttihp27a_cmos5l.py) hard-gating `m1_fill_ok` &
+    `[R90-M2]` `left_decap_ok >= 12.0 pF`; [stagec_signoff_sg13g2.py](../signoff/stagec_signoff_sg13g2.py)
+    + [run_pdn_ir_audit_w5.py](../signoff/run_pdn_ir_audit_w5.py) with `M1SafeFillInsertion` defense-in-depth
+    and `decap_m1_comb_overlap_0`), Pass-5BC/Pass-5D verification suites (`gen_pass5d_fw.py`,
+    `tb_pass5d_verify.sv`, `run_pass5d_all.sh`, `gen_biopio_hard_fw.py`, `tb_biopio_exti_hard.sv`,
+    `unified_gls_driver.py`), and Silicon-Risk `S1–S5` + Pass-5D ABI (`[R87-M1]`/`[R87-M2]`) reports are
+    staged and `scripts/preflight.sh`-verified.
   - Final Stage-C metric tables and post-P&R netlist SHA-256 digests for the `1,259`-FF (`ihp-sg13g2` Wave-5) and
     `1,264`-FF (Pass-5D dual-PDK) runs will be appended in the closing Stage-C commit once DRT, OpenRCX STA,
-    DRC/LVS/PDN-IR, 3-corner SDF GLS, and live Tier-1 Zero-Gap certification complete on each target.
+    DRC/LVS/PDN-IR, 3-corner SDF GLS, and live Tier-1 Zero-Gap post-P&R certification complete on each target.

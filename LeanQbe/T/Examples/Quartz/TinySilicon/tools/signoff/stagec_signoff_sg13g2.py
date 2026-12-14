@@ -5,8 +5,9 @@ Portable Official Tiny Tapeout 4x2 `ihp-sg13g2` (5-Metal `ClampedTopMetal1DRT`) 
 Includes full Wave-5 & R82-M1 hardening:
   1. `ClampedTopMetal1DRT` (`clamped_topmetal1_drt.tcl`: `-ratio_margin 20`, `-inst_pattern {^u_sram$}`,
      unconditional post-loop `global_connect`, ZERO `TopMetal2` / `TopVia2`).
-  2. FillInsertion -> OpenRCX -> STAPostPNR -> KLayout GDS -> Magic LEF (`MAGIC_DEF_LABELS=False`,
-     `MAGIC_WRITE_LEF_PINONLY=True`) -> KLayout XOR -> Magic DRC -> Netgen LVS.
+  2. `M1SafeFillInsertion` (`m1_safe_fill.py`, `[R88-C1]`/`[R90-C1]` defense-in-depth, hard-gating
+     `decap_m1_comb_overlap_0`) -> OpenRCX -> STAPostPNR -> KLayout GDS -> Magic LEF
+     (`MAGIC_DEF_LABELS=False`, `MAGIC_WRITE_LEF_PINONLY=True`) -> KLayout XOR -> Magic DRC -> Netgen LVS.
   3. Zero-Waiver `e73adb40` KLayout `ihp-sg13g2.drc` (`no_recommended=false`, `0` total) +
      `antenna.drc` (`0`) + exact max-density `density.drc`.
   4. Scaled `+38% / -29.6%` Wire-RC SPEF 3-Corner + nominal-Fast OpenSTA (`R*1.20/C*1.15 = 1.38x` Slow,
@@ -45,6 +46,7 @@ DEFAULT_TT_SUPPORT = os.environ.get("TT_SUPPORT_TOOLS", "")
 DEFAULT_GDSTK_PY = os.environ.get("GDSTK_PYTHON", "")
 DEFAULT_SDC = SIGNOFF_DIR / "signoff_sg13g2_20ns.sdc"
 DEFAULT_DRT_TCL = SIGNOFF_DIR / "clamped_topmetal1_drt.tcl"
+DEFAULT_M1_SAFE_FILL_PY = SIGNOFF_DIR / "m1_safe_fill.py"
 DEFAULT_PDN_CFG = SIGNOFF_DIR / "pdn_cfg_tt_4x2_sg13g2.tcl"
 DEFAULT_PDN_AUDIT_PY = SIGNOFF_DIR / "run_pdn_ir_audit_w5.py"
 DEFAULT_GLS_DRIVER = TOOLS_DIR / "verify/unified_gls_driver.py"
@@ -523,7 +525,7 @@ def check_odb_fanout_le8(run_dir: Path, wd: Path, eda_shell: str, top_module: st
     """Pure-OpenDB post-antenna fanout <= 8 audit (stdcell drivers + primary-input bTerm nets)."""
     odb_f = run_dir / f"final/odb/{top_module}.odb"
     if not odb_f.exists():
-        cands = sorted(run_dir.glob(f"*-openroad-fillinsertion/{top_module}.odb"))
+        cands = sorted(run_dir.glob(f"*-openroad-*fillinsertion/{top_module}.odb"))
         odb_f = cands[-1] if cands else odb_f
     if not odb_f.exists():
         return {"odb_found": False, "fo_gt8": None, "max_fo": None, "violators": []}
@@ -584,6 +586,7 @@ def main():
     ap.add_argument("--gdstk-python", default=DEFAULT_GDSTK_PY)
     ap.add_argument("--sdc", default=str(DEFAULT_SDC))
     ap.add_argument("--drt-tcl", default=str(DEFAULT_DRT_TCL))
+    ap.add_argument("--m1-safe-fill-py", default=str(DEFAULT_M1_SAFE_FILL_PY))
     ap.add_argument("--pdn-cfg", default=str(DEFAULT_PDN_CFG))
     ap.add_argument("--pdn-audit-py", default=str(DEFAULT_PDN_AUDIT_PY))
     ap.add_argument("--gls-driver", default=str(DEFAULT_GLS_DRIVER))
@@ -606,6 +609,7 @@ def main():
     tt_dir = Path(args.tt_support_dir).expanduser().resolve() if args.tt_support_dir else None
     sdc_base = Path(args.sdc).resolve()
     drt_tcl = Path(args.drt_tcl).resolve()
+    m1_safe_fill_py = Path(args.m1_safe_fill_py).resolve()
     pdn_cfg = Path(args.pdn_cfg).resolve()
     pdn_audit_py = Path(args.pdn_audit_py).resolve()
     gls_driver = Path(args.gls_driver).resolve()
@@ -684,10 +688,10 @@ endmodule
     drv_c = wd / ("run_stageC_postdrt.py" if args.resume_from_drt else "run_stageC_signoff.py")
     if not args.audit_only:
         drv_c.write_text(f"""
-import json, time
+import json, os, time
 from pathlib import Path
 from librelane.flows.classic import Classic
-from librelane.steps.openroad import DetailedRouting
+from librelane.steps.openroad import DetailedRouting, FillInsertion
 from librelane.steps.step import Step
 from librelane.state import State
 
@@ -698,7 +702,32 @@ class ClampedTopMetal1DRT(DetailedRouting):
     def get_script_path(self) -> str:
         return {str(drt_tcl)!r}
 
-steps = [ClampedTopMetal1DRT if s.id == "OpenROAD.DetailedRouting" else s for s in Classic.Steps]
+@Step.factory.register()
+class M1SafeFillInsertion(FillInsertion):
+    id = "OpenROAD.M1SafeFillInsertion"
+    name = "M1-Safe Two-Pass Decap & Fill Insertion (R88-C1 Defense-in-Depth)"
+    def get_script_path(self) -> str:
+        return {str(m1_safe_fill_py)!r}
+    def get_command(self):
+        metrics_path = os.path.join(self.step_dir, "or_metrics_out.json")
+        return [
+            self.get_openroad_path(),
+            "-exit",
+            "-no_splash",
+            "-metrics",
+            metrics_path,
+            "-python",
+            self.get_script_path(),
+        ]
+
+steps = []
+for s in Classic.Steps:
+    if s.id == "OpenROAD.DetailedRouting":
+        steps.append(ClampedTopMetal1DRT)
+    elif s.id == "OpenROAD.FillInsertion":
+        steps.append(M1SafeFillInsertion)
+    else:
+        steps.append(s)
 OfficialTT4x2Flow = type("OfficialTT4x2Flow", (Classic,), {{"Steps": steps}})
 
 cfg = json.loads({json.dumps(cfg)!r})
@@ -926,12 +955,23 @@ Path({str(wd / 'tt_upstream_eda.json')!r}).write_text(json.dumps(res, indent=2) 
         )
         and (sta_scaled_run["slow"]["out_port_worst_slew_ns"] or 99.0) < 1.80
     )
+    # Review #88 [R88-C1] defense-in-depth: parse M1SafeFillInsertion audit (decap_m1_comb_overlap == 0).
+    m1_fill_audit = None
+    m1_audit_cands = sorted(run_dir.glob("*-openroad-*fillinsertion/m1_safe_fill_audit.json"))
+    if m1_audit_cands:
+        m1_fill_audit = json.loads(m1_audit_cands[-1].read_text())
+    decap_m1_comb_overlap = (
+        m1_fill_audit.get("decap_m1_comb_overlap")
+        if isinstance(m1_fill_audit, dict)
+        else metrics.get("design__decap_m1_comb_overlap__count")
+    )
     gates = {
         "librelane_ok": st_j.get("status") == "OK",
         "drt_drc_0": metrics.get("route__drc_errors") == 0 and drt_final_vios == 0,
         "drt_critical_0": len(drt_err_hits) == 0,
         "psm_critical_0": len(psm_hits) == 0,
         "pdn_ir_audit_ok": pdn_ir_ok,
+        "decap_m1_comb_overlap_0": bool(decap_m1_comb_overlap == 0),
         "real_decap_ge_45pf": bool(real_decap_pf is not None and real_decap_pf >= 45.0),
         "psp103_slow_decap_ge_39p5pf": bool(psp103_decap_slow_pf is not None and psp103_decap_slow_pf >= 39.5),
         "magic_drc_outside_sram_0": magic_out_sram == 0,
@@ -978,6 +1018,8 @@ Path({str(wd / 'tt_upstream_eda.json')!r}).write_text(json.dumps(res, indent=2) 
         "wirelength": metrics.get("route__wirelength"), "vias": metrics.get("route__vias"),
         "lef_check": lef_chk,
         "odb_post_antenna_fo_check": odb_fo_chk,
+        "decap_m1_comb_overlap": decap_m1_comb_overlap,
+        "m1_safe_fill_audit": m1_fill_audit,
         "e73_klayout_drc": e73_drc,
         "sta_scaled_spef_run_hu": sta_scaled_run,
         "sta_scaled_spef_hu0p35": sta_scaled_035,
