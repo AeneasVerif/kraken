@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_refute
-public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_uf_find
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Pigeonhole
 public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Uf
@@ -119,6 +118,9 @@ private theorem tarjan_merge_eq {base cv : BitVec 64} {seen pused trTail : List 
   rw [List.append_assoc, array_append, array_append, hb4, hs, hp,
     bv64_mul4_eq cv, bv64_add_mul4_mul4 base cv, sep_assoc]
 
+private theorem cardArrs_nodup : cardArrs.Nodup := by decide
+private theorem cardArrs_subset_preprocessArrs : cardArrs ⊆ preprocessArrs := by decide
+
 /-- Carve `CardMem ⋆ CardFrame` out of `SearchPrepMem ⋆ R`. -/
 public theorem card_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -137,7 +139,7 @@ public theorem card_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)
   simp only [cardArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   rw [tarjan_split_eq (base := h.tarjan_reach) (cv := h.cur_vars) (tr := vs.tarjan_reach)
     (by omega)] at hm
-  framecalc using hm
+  fperm [CardMem, CardFrame] hm
 
 /-- Construct updated `ArrVals` modifying only the `4` scratch arrays (`work_stk1`, `work_stk2`,
 `wsort`, `tarjan_reach`). -/
@@ -155,40 +157,7 @@ private theorem searchSparseInv_cardUpdateVs {F0 : CNF Nat} {h : FullHdr} {vs : 
     {par csz deg tr : List (BitVec 32)} (hsp : SearchSparseInv F0 h vs) :
     SearchSparseInv F0 h (cardUpdateVs vs par csz deg tr) := by
   obtain ⟨F_cur, hw⟩ := hsp
-  exact ⟨F_cur,
-    { witness :=
-        { ext_sound := hw.witness.ext_sound
-          inconsistent_sound := hw.witness.inconsistent_sound
-          arena := hw.witness.arena
-          watches := hw.witness.watches
-          cur_level_le := hw.witness.cur_level_le
-          trail_lits_lt := hw.witness.trail_lits_lt
-          trail_vars_nodup := hw.witness.trail_vars_nodup
-          vals_domain := hw.witness.vals_domain
-          vals_neg_iff := hw.witness.vals_neg_iff
-          trail_vals_true := hw.witness.trail_vals_true
-          vals_pos_on_trail := hw.witness.vals_pos_on_trail
-          vals_lvl_le := hw.witness.vals_lvl_le
-          dec_earliest := hw.witness.dec_earliest
-          levels_inhabited := hw.witness.levels_inhabited
-          vals_level0_sound := hw.witness.vals_level0_sound
-          trail_pos_inv := hw.witness.trail_pos_inv
-          vals_level0_rsn_none := hw.witness.vals_level0_rsn_none
-          frame_trail_lt := hw.witness.frame_trail_lt
-          frame_trail_mono := hw.witness.frame_trail_mono
-          frame_trail_before_lt := hw.witness.frame_trail_before_lt
-          reason_inv := hw.witness.reason_inv
-          reason_lit_mem := hw.witness.reason_lit_mem
-          srch_ok := hw.witness.srch_ok }
-      watch_ok := hw.watch_ok
-      frame_dec_ok := hw.frame_dec_ok
-      marks_clear := hw.marks_clear
-      arena_nodup := hw.arena_nodup
-      last_learned := hw.last_learned
-      first_red_ok := hw.first_red_ok
-      extend_len_le := hw.extend_len_le
-      dense_zero := hw.dense_zero
-      swp_sched_len_le := hw.swp_sched_len_le }⟩
+  exact ⟨F_cur, { hw with witness := { hw.witness with } }⟩
 
 /-- Merge `CardMem ⋆ CardFrame` back into `SearchPrepMem` for a `1ULL` return (preserving `h` and
 `SearchSparseInv`). -/
@@ -237,7 +206,7 @@ public theorem card_merge_ret1 {F0 : CNF Nat} {hp : BitVec 64} {h : FullHdr}
     simp only [cardArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs', cardUpdateVs]
     rw [show tr' = seen ++ pused ++ trTail from rfl,
       tarjan_merge_eq (cv := h.cur_vars) hseen hpused]
-    framecalc using hm'
+    fperm [CardMem, CardFrame] hm'
 
 /-- Merge `CardMem ⋆ CardFrame` back into `SearchPrepMem` after `h->inconsistent = 1ULL` on a
 `20ULL` return. -/
@@ -267,25 +236,7 @@ public theorem card_merge_ret20 {hp : BitVec 64} {h : FullHdr}
       (SearchPrepMem hp h' ext vs' ⋆ R) m' := by
   intro h'
   have hcfg : h.CfgEq h' := rfl
-  have hb' : SearchHdrBounds h' :=
-    { dense :=
-        { max_vars_lt := hb.dense.max_vars_lt
-          arena_cap_lt := hb.dense.arena_cap_lt
-          wcap_lt := hb.dense.wcap_lt
-          cur_vars_le := hb.dense.cur_vars_le
-          arena_len_le := hb.dense.arena_len_le
-          wlen_le := hb.dense.wlen_le
-          trail_end_le := hb.dense.trail_end_le
-          propagated_le := hb.dense.propagated_le }
-      tmp_len_le := hb.tmp_len_le
-      min_clr_len_le := hb.min_clr_len_le
-      mv_lt := hb.mv_lt
-      nc_lt := hb.nc_lt
-      bva_sum := hb.bva_sum
-      delayed_cap_lt := hb.delayed_cap_lt
-      red_cap_lt := hb.red_cap_lt
-      extend_cap_lt := hb.extend_cap_lt
-      scratch_cap_lt := hb.scratch_cap_lt }
+  have hb' : SearchHdrBounds h' := { hb with dense := { hb.dense with } }
   have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.dense.cur_vars_le
   let tr' := seen ++ pused ++ trTail
   let vs' := cardUpdateVs vs par csz deg tr'
@@ -319,7 +270,7 @@ public theorem card_merge_ret20 {hp : BitVec 64} {h : FullHdr}
   rw [hrest_eq]
   simp only [cardArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs', cardUpdateVs]
   rw [show tr' = seen ++ pused ++ trTail from rfl, tarjan_merge_eq (cv := h.cur_vars) hseen hpused]
-  framecalc using hm'
+  fperm [CardFrame] hm'
 
 /-! ## 2. Pure Stage Invariants (Passes 1–4) -/
 

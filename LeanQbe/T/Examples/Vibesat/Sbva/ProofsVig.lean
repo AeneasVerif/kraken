@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Vibesat.Sbva.Src
 public import LeanQbe.T.Examples.Vibesat.Sbva.Spec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
@@ -33,22 +34,16 @@ set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.Vibesat.Sbva.Proofs
 
-open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open LeanQbe.T.FC.Ext
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
   LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.Kissat.Spec
-open LeanQbe.T.Examples.Kissat.Spec.Arena
-open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Factor
-open LeanQbe.T.Examples.Vibesat.Sbva.Src
-open LeanQbe.T.Examples.Vibesat.Sbva.Spec
+open LeanQbe.T.Examples.Vibesat.Sbva.Src LeanQbe.T.Examples.Vibesat.Sbva.Spec
 
-/-! ## 1. Pure BitVec & Footprint Helpers -/
+/-! ## 1. Pure BitVec, Footprint Helpers, & FrameCalc V2.9 Recipes -/
 
 private theorem bv64_dv_mul_csz_ne_zero (d0 d1 csz : BitVec 32)
     (hlo : 2 ≤ csz.toNat) (hhi : csz.toNat ≤ 8) :
@@ -66,6 +61,20 @@ private theorem vig3_clamp_ok (wsz : BitVec 32) (lim : BitVec 64) (k : Nat)
     (h : (lim = BitVec.setWidth 64 wsz ∧ wsz.toNat < k) ∨ (lim.toNat = k ∧ k ≤ wsz.toNat)) :
     lim.toNat ≤ wsz.toNat ∧ lim.toNat ≤ k := by c0_grind
 
+private theorem vig3_hdr_bounds {h : FullHdr} (hb : FactorHdrBounds h) :
+    h.max_vars.toNat < 2 * 268435456 ∧ h.arena_len.toNat ≤ h.arena_cap.toNat ∧
+    h.wlen.toNat ≤ h.wcap.toNat ∧ h.arena_cap.toNat < 2 * 268435456 ∧
+    h.wcap.toNat < 2 * 268435456 ∧ h.cur_vars.toNat ≤ h.max_vars.toNat :=
+  ⟨hb.max_vars_lt, hb.arena_len_le, hb.wlen_le, hb.arena_cap_lt, hb.wcap_lt, hb.cur_vars_le⟩
+
+private theorem vig3_build_lens {h : FullHdr} {vs : ArrVals}
+    (hlen : ArrLensOk h sbvaVig3BuildArrs vs) :
+    vs.watch_vec.length = 4 * h.max_vars.toNat ∧ vs.repr.length = 2 * h.max_vars.toNat ∧
+    vs.arena.length = h.arena_cap.toNat ∧ vs.watch_stk.length = h.wcap.toNat ∧
+    vs.work_stk2.length = 2 * h.max_vars.toNat :=
+  ⟨hlen .watch_vec (by decide), hlen .repr (by decide), hlen .arena (by decide),
+   hlen .watch_stk (by decide), hlen .work_stk2 (by decide)⟩
+
 private abbrev Vig3BuildMem (hp : BitVec 64) (h : FullHdr)
     (wvec deg ar wstk w2 : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.repr deg ⋆
@@ -81,29 +90,27 @@ private abbrev Vig3EvalMem (hp : BitVec 64) (h : FullHdr)
 
 fc_unfold Vig3EvalMem
 
+local fc_simp_set! sbvaArrSimp := [
+  sbvaVig3BuildArrs, sbvaVig3EvalArrs, ArrSet.cons, ArrSet.nil, sep_emp
+]
+
 private theorem vig3BuildMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h sbvaVig3BuildArrs vs ⋆ R) m) :
     Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk vs.work_stk2 R m := by
-  unfold Vig3BuildMem
-  simp only [sbvaVig3BuildArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
-  framecalc using hm
+  fsimp [sbvaArrSimp] at hm; simp only [arrset_simp] at hm; fperm [Vig3BuildMem] hm
 
 private theorem vig3BuildMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {w2' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2' R m) :
     (Eq (h.At hp) ⋆ ArrSet h sbvaVig3BuildArrs (vs.set .work_stk2 w2') ⋆ R) m := by
-  unfold Vig3BuildMem at hm
-  simp only [sbvaVig3BuildArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-  framecalc using hm
+  fsimp [sbvaArrSimp]; simp only [arrset_simp]; fperm [Vig3BuildMem] hm
 
 private theorem vig3EvalMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h sbvaVig3EvalArrs vs ⋆ R) m) :
     (Vig3EvalMem hp h vs.watch_vec vs.arena vs.watch_stk vs.work_stk2 ⋆ R) m := by
-  unfold Vig3EvalMem
-  simp only [sbvaVig3EvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
-  framecalc using hm
+  fsimp [sbvaArrSimp] at hm; simp only [arrset_simp] at hm; fperm [Vig3EvalMem] hm
 
 /-! ## 2. `vibesat_sbva_vig3_hop1_lit`, `hop2_lit`, and `build` WP Proofs -/
 
@@ -118,6 +125,18 @@ private theorem vig3Inv_of {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (hw2 : w2.length = vs.work_stk2.length := by c0_grind) :
     Vig3Inv hp h vs R m :=
   ⟨w2, hw2, hm⟩
+
+local fc_grind_recipe! vig3_keep :=
+  "ftactic => exact vig3Inv_of (by first | fperm [Vig3BuildMem] | framecalc)"
+
+local fc_grind_recipe! vig3_keep_om :=
+  "ftactic => exact vig3Inv_of (by first | fperm [Vig3BuildMem] | framecalc) (by omega)"
+
+local fc_grind_recipe! vig3_w2a :=
+  "ftactic => exact ⟨w2a, hw2a, hm1⟩"
+
+local fc_grind_recipe! vig3_clamp :=
+  "ftactic => refine vig3_clamp_ok _ _ _ ?_; c0_grind"
 
 private c0_subexpr! hop1ClauseSub from vibesat_sbva_vig3_hop1_lit_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
@@ -146,21 +165,21 @@ private theorem hop1_clause_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   unfold hop1ClauseSub
   sym =>
     fjoin! (fun _ m2 => Vig3Inv hp h vs R m2)
-    · ftactic => exact vig3Inv_of (by framecalc)
+    · frecipe vig3_keep
     · fsteps_nogrp
       · fjoin! (fun _ m2 => Vig3Inv hp h vs R m2)
-        · ftactic => exact vig3Inv_of (by framecalc) (by omega)
+        · frecipe vig3_keep_om
         · fsteps_nogrp
           · floop_inv
               (inv := fun (_n1c, _j, ()) m2 => Vig3Inv hp h vs R m2)
               (μ := fun (_n1c, j, ()) => 8 - j.toNat)
             · fsteps_nogrp
-              · ftactic => exact ⟨w2a, hw2a, hm1⟩
+              · frecipe vig3_w2a
             · fsteps_nogrp
               · fjoin! (fun (_n1d, ()) m3 => Vig3Inv hp h vs R m3)
                 · fsteps_nogrp
                   · ftactic => c0_grind
-                  · ftactic => exact vig3Inv_of (by framecalc) (by omega)
+                  · frecipe vig3_keep_om
                 · fsteps_nogrp
                   · ftactic => exact bv64_dv_mul_csz_ne_zero _ _ _ (by c0_grind) (by c0_grind)
                   · fjoin_same
@@ -168,22 +187,15 @@ private theorem hop1_clause_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       · fsteps_nogrp
                         fjoin_same
                         · fsteps_nogrp
-                          · ftactic => exact vig3Inv_of (by framecalc)
+                          · frecipe vig3_keep
                         · fsteps_nogrp
                       · fsteps_nogrp
-                        · ftactic => exact vig3Inv_of (by framecalc)
-                        · ftactic => exact vig3Inv_of (by framecalc)
-                        · ftactic => exact vig3Inv_of (by framecalc)
-                        · ftactic => exact vig3Inv_of (by framecalc)
+                        all_goals frecipe vig3_keep
                     · fsteps_nogrp
-                  · ftactic => exact vig3Inv_of (by framecalc)
-                  · ftactic => exact vig3Inv_of (by framecalc)
-              · ftactic => exact vig3Inv_of (by framecalc)
-          · ftactic => exact ⟨w2a, hw2a, hm1⟩
-          · ftactic => exact ⟨w2a, hw2a, hm1⟩
-          · ftactic => exact ⟨w2a, hw2a, hm1⟩
-          · ftactic => exact ⟨w2a, hw2a, hm1⟩
-      · ftactic => exact ⟨w2a, hw2a, hm1⟩
+                  all_goals frecipe vig3_keep
+              · frecipe vig3_keep
+          all_goals frecipe vig3_w2a
+      · frecipe vig3_w2a
 
 private theorem hop2_clause_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
@@ -204,63 +216,43 @@ private theorem hop2_clause_wp {Γ : Env} {Q : Post []} {X : XPost}
   unfold hop2ClauseSub
   sym =>
     fjoin0! (Vig3Inv hp h vs R)
-    · ftactic => exact vig3Inv_of (by framecalc) (by omega)
+    · frecipe vig3_keep_om
     · fsteps_nogrp
       · fjoin0! (Vig3Inv hp h vs R)
-        · ftactic => exact vig3Inv_of (by framecalc) (by omega)
+        · frecipe vig3_keep_om
         · fsteps_nogrp
           · floop_inv
               (inv := fun (_j, ()) m2 => Vig3Inv hp h vs R m2)
               (μ := fun (j, ()) => 8 - j.toNat)
             · fsteps_nogrp
-              · ftactic => exact ⟨w2a, hw2a, hm1⟩
+              · frecipe vig3_w2a
             · fsteps_nogrp
               · fjoin0! (Vig3Inv hp h vs R)
                 · fsteps_nogrp
                   · ftactic => c0_grind
-                  · ftactic => exact vig3Inv_of (by framecalc) (by omega)
+                  · frecipe vig3_keep_om
                 · fsteps_nogrp
                   · ftactic => exact bv64_dv_mul_csz_ne_zero _ _ _ (by c0_grind) (by c0_grind)
                   · fjoin_same
                     · fsteps_nogrp
-                      · ftactic => exact vig3Inv_of (by framecalc)
+                      · frecipe vig3_keep
                     · fsteps_nogrp
-                  · ftactic => exact vig3Inv_of (by framecalc)
-                  · ftactic => exact vig3Inv_of (by framecalc)
-                  · ftactic => exact vig3Inv_of (by framecalc)
-              · ftactic => exact vig3Inv_of (by framecalc)
-          · ftactic => exact ⟨w2a, hw2a, hm1⟩
-          · ftactic => exact ⟨w2a, hw2a, hm1⟩
-          · ftactic => exact ⟨w2a, hw2a, hm1⟩
-          · ftactic => exact ⟨w2a, hw2a, hm1⟩
-      · ftactic => exact ⟨w2a, hw2a, hm1⟩
+                  all_goals frecipe vig3_keep
+              · frecipe vig3_keep
+          all_goals frecipe vig3_w2a
+      · frecipe vig3_w2a
 
 public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
     ∀ a m Q X, sbvaVig3Hop1Spec a m Q X → Func.wp Γ vibesat_sbva_vig3_hop1_lit_body a m Q X := by
   rintro ⟨hp, sl, v0, n1_0, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hlen, hm_raw, hQ⟩
-  have hm := vig3BuildMem_of_arrSet hm_raw
-  have hwvec_len : vs.watch_vec.length = 4 * h.max_vars.toNat := hlen .watch_vec (by decide)
-  have hdeg_len : vs.repr.length = 2 * h.max_vars.toNat := hlen .repr (by decide)
-  have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
-  have hwstk_len : vs.watch_stk.length = h.wcap.toNat := hlen .watch_stk (by decide)
-  have hw2_len : vs.work_stk2.length = 2 * h.max_vars.toNat := hlen .work_stk2 (by decide)
-  have hmx_lt : h.max_vars.toNat < 2 * dimacsBound := hb.max_vars_lt
-  have hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat := hb.arena_len_le
-  have hwl_le : h.wlen.toNat ≤ h.wcap.toNat := hb.wlen_le
-  have hac_lt : h.arena_cap.toNat < 2 * dimacsBound := hb.arena_cap_lt
-  have hwc_lt : h.wcap.toNat < 2 * dimacsBound := hb.wcap_lt
-  have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
-  unfold dimacsBound at hmx_lt hac_lt hwc_lt
-  have hret0 : Q (n1_0, ()) m :=
-    hQ n1_0 vs.work_stk2 m rfl (vig3BuildMem_to_arrSet hm)
-  clear hm_raw
+  have hm := vig3BuildMem_of_arrSet hm_raw; clear hm_raw
+  obtain ⟨hwvec_len, hdeg_len, har_len, hwstk_len, hw2_len⟩ := vig3_build_lens hlen
+  obtain ⟨hmx_lt, hal_le, hwl_le, hac_lt, hwc_lt, hcv_le⟩ := vig3_hdr_bounds hb
+  have hret0 : Q (n1_0, ()) m := hQ n1_0 vs.work_stk2 m rfl (vig3BuildMem_to_arrSet hm)
   unfold Func.wp vibesat_sbva_vig3_hop1_lit_body
   sym =>
     fsteps_nogrp
-    · ftactic => exact hret0
-    · ftactic => exact hret0
-    · ftactic => exact hret0
-    · ftactic => exact hret0
+    all_goals try (ftactic => exact hret0)
     · ftactic => have hsl_lt : sl.toNat < 2 * h.cur_vars.toNat := by c0_grind
       fjoin_same (fun (lim, ()) =>
         lim.toNat ≤ (vs.watch_vec[2 * sl.toNat + 1]'(by omega)).toNat ∧ lim.toNat ≤ 16)
@@ -273,59 +265,45 @@ public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
           · fjoin! (fun _ m2 => Vig3Inv hp h vs R m2)
             · fsteps_nogrp
               · ftactic => c0_grind
-              · ftactic => exact ⟨by c0_grind, vig3Inv_of (by framecalc)⟩
+              · ftactic =>
+                  exact ⟨by c0_grind,
+                    vig3Inv_of (by first | fperm [Vig3BuildMem] | framecalc)⟩
             · fsteps_nogrp
               · fjoin! (fun _ m2 => Vig3Inv hp h vs R m2)
-                · ftactic => exact vig3Inv_of (by framecalc)
+                · frecipe vig3_keep
                 · fsteps_nogrp
                   · fjoin! (fun _ m2 => Vig3Inv hp h vs R m2)
                     · fsteps_nogrp
                       fjoin_same
                       · fsteps_nogrp
-                        · ftactic => exact vig3Inv_of (by framecalc)
+                        · frecipe vig3_keep
                       · fsteps_nogrp
                     · fsteps_nogrp
-                      · ftactic => exact vig3Inv_of (by framecalc)
-                      · ftactic => exact vig3Inv_of (by framecalc)
-                      · ftactic => exact vig3Inv_of (by framecalc)
-                      · ftactic => exact vig3Inv_of (by framecalc)
-                  · ftactic => exact vig3Inv_of (by framecalc)
-                  · ftactic => exact vig3Inv_of (by framecalc)
+                      all_goals frecipe vig3_keep
+                  all_goals frecipe vig3_keep
               · ftactic =>
                   exact hop1_clause_wp (hp := hp) (R := R) hdeg_len har_len hw2_len hmx_lt
-                    hal_le hac_lt hcv_le (by framecalc) (by c0_grind) (by assumption)
+                    hal_le hac_lt hcv_le (by first | fperm [Vig3BuildMem] | framecalc)
+                    (by c0_grind) (by assumption)
           · ftactic =>
-              refine hQ _ _ _ ?_ (vig3BuildMem_to_arrSet (hp := hp) (R := R) (by framecalc))
+              refine hQ _ _ _ ?_
+                (vig3BuildMem_to_arrSet (hp := hp) (R := R)
+                  (by first | fperm [Vig3BuildMem] | framecalc))
               c0_grind
       · fsteps_nogrp
-        · ftactic => refine vig3_clamp_ok _ _ _ ?_; c0_grind
-        · ftactic => refine vig3_clamp_ok _ _ _ ?_; c0_grind
+        all_goals frecipe vig3_clamp
 
 public theorem vibesat_sbva_vig3_hop2_lit_wp (Γ : Env) :
     ∀ a m Q X, sbvaVig3Hop2Spec a m Q X → Func.wp Γ vibesat_sbva_vig3_hop2_lit_body a m Q X := by
   rintro ⟨hp, l1, v0, v1, w1, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hlen, hm_raw, hQ⟩
-  have hm := vig3BuildMem_of_arrSet hm_raw
-  have hwvec_len : vs.watch_vec.length = 4 * h.max_vars.toNat := hlen .watch_vec (by decide)
-  have hdeg_len : vs.repr.length = 2 * h.max_vars.toNat := hlen .repr (by decide)
-  have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
-  have hwstk_len : vs.watch_stk.length = h.wcap.toNat := hlen .watch_stk (by decide)
-  have hw2_len : vs.work_stk2.length = 2 * h.max_vars.toNat := hlen .work_stk2 (by decide)
-  have hmx_lt : h.max_vars.toNat < 2 * dimacsBound := hb.max_vars_lt
-  have hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat := hb.arena_len_le
-  have hwl_le : h.wlen.toNat ≤ h.wcap.toNat := hb.wlen_le
-  have hac_lt : h.arena_cap.toNat < 2 * dimacsBound := hb.arena_cap_lt
-  have hwc_lt : h.wcap.toNat < 2 * dimacsBound := hb.wcap_lt
-  have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
-  unfold dimacsBound at hmx_lt hac_lt hwc_lt
+  have hm := vig3BuildMem_of_arrSet hm_raw; clear hm_raw
+  obtain ⟨hwvec_len, hdeg_len, har_len, hwstk_len, hw2_len⟩ := vig3_build_lens hlen
+  obtain ⟨hmx_lt, hal_le, hwl_le, hac_lt, hwc_lt, hcv_le⟩ := vig3_hdr_bounds hb
   have hret0 : Q () m := hQ vs.work_stk2 m rfl (vig3BuildMem_to_arrSet hm)
-  clear hm_raw
   unfold Func.wp vibesat_sbva_vig3_hop2_lit_body
   sym =>
     fsteps_nogrp
-    · ftactic => exact hret0
-    · ftactic => exact hret0
-    · ftactic => exact hret0
-    · ftactic => exact hret0
+    all_goals try (ftactic => exact hret0)
     · ftactic => have hl1_lt : l1.toNat < 2 * h.cur_vars.toNat := by c0_grind
       fjoin_same (fun (lim, ()) =>
         lim.toNat ≤ (vs.watch_vec[2 * l1.toNat + 1]'(by omega)).toNat ∧ lim.toNat ≤ 8)
@@ -338,40 +316,39 @@ public theorem vibesat_sbva_vig3_hop2_lit_wp (Γ : Env) :
           · fjoin0! (Vig3Inv hp h vs R)
             · fsteps_nogrp
               · ftactic => c0_grind
-              · ftactic => exact ⟨by c0_grind, vig3Inv_of (by framecalc)⟩
+              · ftactic =>
+                  exact ⟨by c0_grind,
+                    vig3Inv_of (by first | fperm [Vig3BuildMem] | framecalc)⟩
             · fsteps_nogrp
               · fjoin0! (Vig3Inv hp h vs R)
-                · ftactic => exact vig3Inv_of (by framecalc)
+                · frecipe vig3_keep
                 · fsteps_nogrp
                   · fjoin_same
                     · fsteps_nogrp
-                      · ftactic => exact vig3Inv_of (by framecalc)
+                      · frecipe vig3_keep
                     · fsteps_nogrp
-                  · ftactic => exact vig3Inv_of (by framecalc)
-                  · ftactic => exact vig3Inv_of (by framecalc)
-                  · ftactic => exact vig3Inv_of (by framecalc)
+                  all_goals frecipe vig3_keep
               · ftactic =>
                   exact hop2_clause_wp (hp := hp) (R := R) hdeg_len har_len hw2_len hmx_lt
-                    hal_le hac_lt hcv_le (by framecalc) (by c0_grind) (by assumption)
+                    hal_le hac_lt hcv_le (by first | fperm [Vig3BuildMem] | framecalc)
+                    (by c0_grind) (by assumption)
           · ftactic =>
-              refine hQ _ _ ?_ (vig3BuildMem_to_arrSet (hp := hp) (R := R) (by framecalc))
+              refine hQ _ _ ?_
+                (vig3BuildMem_to_arrSet (hp := hp) (R := R)
+                  (by first | fperm [Vig3BuildMem] | framecalc))
               c0_grind
       · fsteps_nogrp
-        · ftactic => refine vig3_clamp_ok _ _ _ ?_; c0_grind
-        · ftactic => refine vig3_clamp_ok _ _ _ ?_; c0_grind
+        all_goals frecipe vig3_clamp
 
 public theorem vibesat_sbva_vig3_build_wp (Γ : Env)
     (hHop1 : Γ.Has "vibesat_sbva_vig3_hop1_lit" sbvaVig3Hop1Spec)
     (hHop2 : Γ.Has "vibesat_sbva_vig3_hop2_lit" sbvaVig3Hop2Spec) :
     ∀ a m Q X, sbvaVig3BuildSpec a m Q X → Func.wp Γ vibesat_sbva_vig3_build_body a m Q X := by
   rintro ⟨hp, f0, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hlen, hm_raw, hQ⟩
-  have hm := vig3BuildMem_of_arrSet hm_raw
+  have hm := vig3BuildMem_of_arrSet hm_raw; clear hm_raw
   have hw2_len : vs.work_stk2.length = 2 * h.max_vars.toNat := hlen .work_stk2 (by decide)
-  have hmx_lt : h.max_vars.toNat < 2 * dimacsBound := hb.max_vars_lt
-  have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
-  unfold dimacsBound at hmx_lt
+  obtain ⟨hmx_lt, _, _, _, _, hcv_le⟩ := vig3_hdr_bounds hb
   have hret0 : Q (0#32, ()) m := hQ 0#32 vs.work_stk2 m rfl (vig3BuildMem_to_arrSet hm)
-  clear hm_raw
   have hlen_w2 : ∀ {w2 : List (BitVec 32)}, w2.length = vs.work_stk2.length →
       ArrLensOk h sbvaVig3BuildArrs (vs.set .work_stk2 w2) :=
     fun hw2 => arrLensOk_set hlen .work_stk2 _ (hw2.trans hw2_len)
@@ -414,8 +391,7 @@ public theorem vibesat_sbva_vig3_build_wp (Γ : Env)
   unfold Func.wp vibesat_sbva_vig3_build_body
   sym =>
     fsteps_nogrp
-    · ftactic => exact hret0
-    · ftactic => exact hret0
+    all_goals try (ftactic => exact hret0)
     · floop_inv
         (inv := fun (vi, ()) m1 => vi.toNat ≤ h.cur_vars.toNat ∧ Vig3Inv hp h vs R m1)
         (μ := fun (vi, ()) => h.cur_vars.toNat - vi.toNat)
@@ -423,7 +399,7 @@ public theorem vibesat_sbva_vig3_build_wp (Γ : Env)
         · ftactic => exact ⟨Nat.zero_le _, vs.work_stk2, rfl, hm⟩
       · fsteps_nogrp
         · ftactic => c0_grind
-        · ftactic => exact ⟨by c0_grind, vig3Inv_of (by framecalc)⟩
+        · ftactic => exact ⟨by c0_grind, vig3Inv_of (by first | fperm [Vig3BuildMem] | framecalc)⟩
         · ftactic =>
             refine call_hop1 rfl ‹_ = vs.work_stk2.length› ‹Vig3BuildMem _ _ _ _ _ _ _ _ _›
               fun _ _ _ hw2_1 hm2 => ?_
@@ -444,10 +420,12 @@ public theorem vibesat_sbva_vig3_build_wp (Γ : Env)
                         · fjoin0! (Vig3Inv hp h vs R)
                           · fsteps_nogrp
                             · ftactic => c0_grind
-                            · ftactic => exact ⟨by c0_grind, vig3Inv_of (by framecalc)⟩
+                            · ftactic =>
+                                exact ⟨by c0_grind,
+                                  vig3Inv_of (by first | fperm [Vig3BuildMem] | framecalc)⟩
                           · fsteps_nogrp
                             · fjoin0! (Vig3Inv hp h vs R)
-                              · ftactic => exact vig3Inv_of (by framecalc)
+                              · frecipe vig3_keep
                               · fsteps_nogrp
                                 · ftactic =>
                                     refine call_hop2 rfl ‹_ = vs.work_stk2.length›
@@ -457,18 +435,17 @@ public theorem vibesat_sbva_vig3_build_wp (Γ : Env)
                                       ftactic =>
                                         refine call_hop2 rfl hw2_4 hm5 fun w2_5 m6 hw2_5 hm6 =>
                                           ‹∀ m', Vig3Inv hp h vs R m' → _› m6 ⟨w2_5, hw2_5, hm6⟩
-                                · ftactic => exact vig3Inv_of (by framecalc)
-                            · ftactic => exact vig3Inv_of (by framecalc)
+                                · frecipe vig3_keep
+                            · frecipe vig3_keep
                         · ftactic =>
                             refine hQ n1d _ _ ?_
-                              (vig3BuildMem_to_arrSet (hp := hp) (R := R) (by framecalc))
+                              (vig3BuildMem_to_arrSet (hp := hp) (R := R)
+                                (by first | fperm [Vig3BuildMem] | framecalc))
                             c0_grind
                     · fsteps_nogrp
-                      · ftactic => c0_grind
-                      · ftactic => c0_grind
+                      all_goals (ftactic => c0_grind)
                   · fsteps_nogrp
-                    · ftactic => c0_grind
-                    · ftactic => c0_grind
+                    all_goals (ftactic => c0_grind)
 
 /-! ## 3. `vibesat_sbva_vig3_eval` WP Proof -/
 
@@ -480,13 +457,7 @@ public theorem vibesat_sbva_vig3_eval_wp (Γ : Env) :
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
   have hwstk_len : vs.watch_stk.length = h.wcap.toNat := hlen .watch_stk (by decide)
   have hw2_len : vs.work_stk2.length = 2 * h.max_vars.toNat := hlen .work_stk2 (by decide)
-  have hmx_lt : h.max_vars.toNat < 2 * dimacsBound := hb.max_vars_lt
-  have hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat := hb.arena_len_le
-  have hwl_le : h.wlen.toNat ≤ h.wcap.toNat := hb.wlen_le
-  have hac_lt : h.arena_cap.toNat < 2 * dimacsBound := hb.arena_cap_lt
-  have hwc_lt : h.wcap.toNat < 2 * dimacsBound := hb.wcap_lt
-  have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
-  unfold dimacsBound at hmx_lt hac_lt hwc_lt
+  obtain ⟨hmx_lt, hal_le, hwl_le, hac_lt, hwc_lt, hcv_le⟩ := vig3_hdr_bounds hb
   fbox_ctx (keep := [hQ])
   unfold Func.wp vibesat_sbva_vig3_eval_body
   sym =>
@@ -507,17 +478,10 @@ public theorem vibesat_sbva_vig3_eval_wp (Γ : Env) :
           · fsteps_nogrp
             fjoin_same
             · fsteps_nogrp
-              · ftactic => c0_grind
-              · ftactic => c0_grind
+              all_goals (ftactic => c0_grind)
             · fsteps_nogrp
-              · fjoin_same
-                fsteps_nogrp
-                fjoin_same
-                fsteps_nogrp
-              · fjoin_same
-                fsteps_nogrp
-                fjoin_same
-                fsteps_nogrp
+              · fjoin_same; fsteps_nogrp; fjoin_same; fsteps_nogrp
+              · fjoin_same; fsteps_nogrp; fjoin_same; fsteps_nogrp
                 floop_inv
                   (inv := fun (_acc2, _j, ()) => True)
                   (μ := fun (_acc2, j, ()) => 8 - j.toNat)
@@ -528,12 +492,9 @@ public theorem vibesat_sbva_vig3_eval_wp (Γ : Env) :
                   · fsteps_nogrp
                     · ftactic => c0_grind
                     · ftactic => trivial
-                  · fsteps_nogrp
-                    fjoin_same
-                    fsteps_nogrp
+                  · fsteps_nogrp; fjoin_same; fsteps_nogrp
         · fsteps_nogrp
-          · ftactic => refine vig3_clamp_ok _ _ _ ?_; c0_grind
-          · ftactic => refine vig3_clamp_ok _ _ _ ?_; c0_grind
+          all_goals frecipe vig3_clamp
     · fsteps_nogrp
 
 /-! ## 4. `vibesat_sbva_scan_candidates` WP Proof -/
@@ -548,14 +509,19 @@ private abbrev ScanTieMem (hp : BitVec 64) (h : FullHdr)
 
 fc_unfold ScanTieMem
 
+local fc_simp_set! scanTieArrSimp := [ScanTieMem, ScanTieArrs, ArrSet.cons, ArrSet.nil, sep_emp]
+
+private theorem sep_unassoc {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  fperm h
+
 private theorem scanTie_carve {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h factorScanArrs vs ⋆ R) m) :
     (ScanTieMem hp h vs.repr vs.wsort vs.work_stk1 vs.scratch_buf ⋆
       (ArrSet h (factorScanArrs.filter (· ∉ ScanTieArrs)) vs ⋆ R)) m := by
   fcarve for ScanTieArrs at hm
-  simp only [ScanTieMem, ScanTieArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm ⊢
-  framecalc using hm
+  fsimp [scanTieArrSimp] at hm ⊢; simp only [arrset_simp] at hm ⊢; fperm hm
 
 private theorem arrVals_scan_projs (v : ArrVals) (ar ws wk1 wk2 : List (BitVec 32)) :
     let v' := (((v.set .arena ar).set .wsort ws).set .work_stk1 wk1).set .work_stk2 wk2
@@ -577,12 +543,10 @@ private theorem scanTie_merge {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       ((vs.set .wsort cnt').set .work_stk1 cntd') ⋆ R) m := by
   subst hd hs
   fcarve for ScanTieArrs
-  have hrem : ArrSet h (factorScanArrs.filter (· ∉ ScanTieArrs))
+  rw [show ArrSet h (factorScanArrs.filter (· ∉ ScanTieArrs))
       ((vs.set .wsort cnt').set .work_stk1 cntd') =
-      ArrSet h (factorScanArrs.filter (· ∉ ScanTieArrs)) vs := by arr_congr
-  rw [hrem]
-  simp only [ScanTieMem, ScanTieArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm ⊢
-  framecalc using hm
+      ArrSet h (factorScanArrs.filter (· ∉ ScanTieArrs)) vs by arr_congr]
+  fsimp [scanTieArrSimp] at hm ⊢; simp only [arrset_simp] at hm ⊢; fperm hm
 
 private theorem scanTie_uncarve {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {deg cnt cntd scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -624,8 +588,7 @@ public theorem vibesat_sbva_scan_candidates_wp (Γ : Env)
         hsc1 ▸ hlen1 .scratch_buf (by decide)
       have hcv_le : h1.cur_vars.toNat ≤ h1.max_vars.toNat := hb1.cur_vars_le
       have hnc_le1 : ncntd.toNat ≤ 2 * h1.max_vars.toNat := hnc_le
-      have hmx_lt : h1.max_vars.toNat < 2 * dimacsBound := hb1.max_vars_lt
-      unfold dimacsBound at hmx_lt
+      have hmx_lt : h1.max_vars.toNat < 2 * 268435456 := hb1.max_vars_lt
       have hws1_lt : ∀ i < ncntd.toNat,
           (ws1_1[i]?.getD 0#32).toNat ≤ init_lits.toNat ∧
           (ws1_1[i]?.getD 0#32).toNat < 2 * h1.cur_vars.toNat := by
@@ -634,9 +597,7 @@ public theorem vibesat_sbva_scan_candidates_wp (Γ : Env)
       rw [hrp1, hws1_p, hwk1_p, hsc1] at hm1_tie
       clear hm1
     fsteps_nogrp
-    · ftactic => exact hret_m1
-    · ftactic => exact hret_m1
-    · ftactic => exact hret_m1
+    all_goals try (ftactic => exact hret_m1)
     · ftactic => have hscr_pos : 0 < vs.scratch_buf.length := by c0_grind
       floop_inv
         (inv := fun (_best_c, _ties, ci, ()) => ci.toNat ≤ ncntd.toNat)
@@ -651,14 +612,9 @@ public theorem vibesat_sbva_scan_candidates_wp (Γ : Env)
           fsteps_nogrp
           fjoin_same
           · fsteps_nogrp
-            · ftactic => c0_grind
-            · ftactic => c0_grind
-          · fsteps_nogrp
-            fjoin_same
-            fsteps_nogrp
-        · ftactic => exact hret_m1
-        · ftactic => exact hret_m1
-        · ftactic => exact hret_m1
+            all_goals (ftactic => c0_grind)
+          · fsteps_nogrp; fjoin_same; fsteps_nogrp
+        all_goals try (ftactic => exact hret_m1)
         · ftactic =>
             have hm1_u :=
               scanTie_uncarve hm1_tie hrp1.symm hws1_p.symm hwk1_p.symm hsc1.symm
@@ -680,8 +636,8 @@ public theorem vibesat_sbva_scan_candidates_wp (Γ : Env)
             obtain ⟨w2_2, hw2_2, hm2_raw⟩ : ∃ w2_2, w2_2.length = vs1.work_stk2.length ∧
                 (Eq (h1.At hp) ⋆ ArrSet h1 factorScanArrs (vs1.set .work_stk2 w2_2) ⋆ R) _ :=
               ⟨_, ‹_ = vs1.work_stk2.length›,
-               sep_cast ‹(Eq (h1.toBytes.At hp) ⋆
-                 (ArrSet h1 factorScanArrs (vs1.set .work_stk2 _) ⋆ R)) _› (by ac_rfl)⟩
+               sep_unassoc ‹(Eq (h1.toBytes.At hp) ⋆
+                 (ArrSet h1 factorScanArrs (vs1.set .work_stk2 _) ⋆ R)) _›⟩
             clear
               ‹(Eq (h1.toBytes.At hp) ⋆ (ArrSet h1 factorScanArrs (vs1.set .work_stk2 _) ⋆ R)) _›
             have hlen2 : ArrLensOk h1 factorScanArrs (vs1.set .work_stk2 w2_2) :=
@@ -727,8 +683,7 @@ public theorem vibesat_sbva_scan_candidates_wp (Γ : Env)
                     · ftactic => exact Or.inr ⟨‹_›, ‹_›⟩
                     · ftactic => exact Or.inr ⟨‹_›, ‹_›⟩
                     · ftactic => exact Or.inr ⟨‹_›, ‹_›⟩
-                    · ftactic => assumption
-                    · ftactic => assumption
+                    all_goals (ftactic => assumption)
                 · ftactic => assumption
             · ftactic => exact hret2
             · ftactic =>
@@ -752,7 +707,9 @@ public theorem vibesat_sbva_scan_candidates_wp (Γ : Env)
                       have := (hws1_lt ci3.toNat hci3_lt).2; flist at this; exact this
                   fsteps_nogrp
                   · ftactic => c0_grind
-                  · ftactic => refine ⟨by c0_grind, _, ?_, by framecalc⟩; c0_grind
+                  · ftactic =>
+                      refine ⟨by c0_grind, _, ?_, by first | fperm [ScanTieMem] | framecalc⟩
+                      c0_grind
                 · ftactic =>
                     have hnc_gt1 : 1 < ncntd.toNat := by c0_grind
                   fsteps_nogrp
@@ -764,7 +721,7 @@ public theorem vibesat_sbva_scan_candidates_wp (Γ : Env)
                           (hw1 : ws'.length = ws1.length)
                           (hwk1 : ws1' = ws1_1.set 0 bl) =>
                           hQ 1#32 ar1 ws' ws1' w2_2 ant1 mf ?_ har_rel (by c0_grind) ?_ ?_)
-                        (by framecalc) (by c0_grind) (by assumption)
+                        (by first | fperm [ScanTieMem] | framecalc) (by c0_grind) (by assumption)
                       · have hvs_fin :
                             ((vs1.set .work_stk2 w2_2).set .wsort ws').set .work_stk1 ws1' =
                             (((vs.set .arena ar1).set .wsort ws').set .work_stk1 ws1').set

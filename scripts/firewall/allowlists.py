@@ -278,10 +278,8 @@ Examples/Kissat/Spec/Vivify: Base=23 kissat_recompute_and_promote kissat_vivify
   kissat_vivify_subsumes_clause kissat_vivify_tier kissat_vivify_tier_match kissat_vivify_unreason
 Examples/Kissat/Spec/Walk: Base=18
 Examples/Kissat/Spec/Watch: Base=3
-Examples/Vibesat/Spec: Cardinality=7 Search=15 XorGaussWasm=3
-Examples/Vibesat/Spec/Cardinality: Base=2 vibesat_card_refute vibesat_card_uf_find
+Examples/Vibesat/Spec: XorGaussWasm=3
 Examples/Vibesat/Spec/Lib: Wasm
-Examples/Vibesat/Spec/Search: Base vibesat_preprocess_m6 vibesat_solve_bytes_wasm
 LeanLCNF/Runtime/Spec: BigNum=117 Containers=70 Ffi=60 Rt=22 Strings=71
 LeanLCNF/Runtime/Spec/Lib: AllocCompat=2 NatAllocCompat=2
 """

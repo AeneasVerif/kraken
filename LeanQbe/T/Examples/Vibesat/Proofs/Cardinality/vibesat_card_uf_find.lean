@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_uf_find
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 public import LeanQbe.T.Examples.Vibesat.Src.Cardinality
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Uf

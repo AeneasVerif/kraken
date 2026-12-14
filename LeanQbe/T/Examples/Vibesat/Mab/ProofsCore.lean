@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Vibesat.Mab.Ref
 public import LeanQbe.T.Examples.Vibesat.Mab.Src
 public import LeanQbe.T.Examples.Vibesat.Mab.Spec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
@@ -28,17 +29,17 @@ set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 set_option framecalc.fcall.v2 true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Mab.Proofs
 
-open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open LeanQbe.T.FC.Ext
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
-open LeanQbe.T.Examples.Vibesat.Mab.Ref
-open LeanQbe.T.Examples.Vibesat.Mab.Src
+open LeanQbe.T.Examples.Vibesat.Mab.Ref LeanQbe.T.Examples.Vibesat.Mab.Src
 open LeanQbe.T.Examples.Vibesat.Mab.Spec
+
+local fc_grind_recipe! mab_cap56 := "ftactic => unfold mabCap56; c0_grind"
+local fc_grind_recipe! mab_cap48 := "ftactic => unfold mabCap48; c0_grind"
 
 /-! ## 1. Pure Arithmetic Helpers -/
 
@@ -151,6 +152,12 @@ private theorem isqrt_loop2_step_lt {x0 : Nat} {x res bit : BitVec 64}
     refine ⟨s, k', by omega, by c0_grind, ?_, hx0, by grind, by omega⟩
     rw [hr1_nat, h2s]; grind
 
+private theorem isqrt_loop2_nz {x0 : Nat} {x res b : BitVec 64}
+    (h : IsqrtLoop2Inv x0 x res b) (hne : b ≠ 0#64) :
+    ∃ s k : Nat, k ≤ 31 ∧ b.toNat = 4 ^ k ∧ res.toNat = 2 * s * 2 ^ k ∧
+      x0 = s * s + x.toNat ∧ x.toNat < 4 * s * 2 ^ k + 4 * 4 ^ k ∧ s + 2 * 2 ^ k ≤ 2 ^ 32 :=
+  h.resolve_left (fun hl => hne hl.1)
+
 public theorem vibesat_mab_isqrt_wp (Γ : Env) :
     ∀ a m Q X, mabIsqrtSpec a m Q X → Func.wp Γ vibesat_mab_isqrt_body a m Q X := by
   rintro ⟨x0, ⟨⟩⟩ m Q X hQ
@@ -192,22 +199,19 @@ public theorem vibesat_mab_isqrt_wp (Γ : Env) :
               IsqrtLoop2Inv x0.toNat x' res' (b >>> (2#64)))
             · fsteps_nogrp
               · ftactic =>
-                  rcases ‹IsqrtLoop2Inv x0.toNat x res b› with
-                      ⟨rfl, _, _⟩ | ⟨_, k, _, hb, _, _, _, _⟩
-                  · exact absurd rfl ‹¬_›
-                  · have : 0 < 4 ^ k := Nat.pow_pos (by decide); c0_grind
+                  obtain ⟨_, k, _, hb, _, _, _, _⟩ :=
+                    isqrt_loop2_nz ‹IsqrtLoop2Inv x0.toNat x res b› ‹¬b = 0›
+                  have : 0 < 4 ^ k := Nat.pow_pos (by decide); c0_grind
               · ftactic => assumption
             · fsteps_nogrp
               · ftactic =>
-                  rcases ‹IsqrtLoop2Inv x0.toNat x res b› with
-                      ⟨rfl, _, _⟩ | ⟨s, k, hk, hb, hr, hx0, hxlt, hsb⟩
-                  · exact absurd rfl ‹¬_›
-                  · exact isqrt_loop2_step_ge hk hb hr hx0 hxlt hsb (by c0_grind)
+                  obtain ⟨_, _, hk, hb, hr, hx0, hxlt, hsb⟩ :=
+                    isqrt_loop2_nz ‹IsqrtLoop2Inv x0.toNat x res b› ‹¬b = 0›
+                  exact isqrt_loop2_step_ge hk hb hr hx0 hxlt hsb (by c0_grind)
               · ftactic =>
-                  rcases ‹IsqrtLoop2Inv x0.toNat x res b› with
-                      ⟨rfl, _, _⟩ | ⟨s, k, hk, hb, hr, hx0, _, hsb⟩
-                  · exact absurd rfl ‹¬_›
-                  · exact isqrt_loop2_step_lt hk hb hr hx0 hsb (by c0_grind)
+                  obtain ⟨_, _, hk, hb, hr, hx0, _, hsb⟩ :=
+                    isqrt_loop2_nz ‹IsqrtLoop2Inv x0.toNat x res b› ‹¬b = 0›
+                  exact isqrt_loop2_step_lt hk hb hr hx0 hsb (by c0_grind)
           · ftactic =>
               rcases ‹IsqrtLoop2Inv _ _ _ _› with ⟨_, hl, hu⟩ | ⟨_, k, _, hb, _, _, _, _⟩
               · have hr := isqrtRef_unique hl hu
@@ -280,11 +284,9 @@ public theorem vibesat_mab_epoch_reward_wp (Γ : Env)
                   unfold mabCap48 at hb_le; omega
                 rw [hdiv]; exact hQ
           · fsteps_nogrp
-            · ftactic => unfold mabCap48; c0_grind
-            · ftactic => unfold mabCap48; c0_grind
+            all_goals frecipe mab_cap48
       · fsteps_nogrp
-        · ftactic => unfold mabCap56; c0_grind
-        · ftactic => unfold mabCap56; c0_grind
+        all_goals frecipe mab_cap56
 
 /-! ## 5. `vibesat_mab_ucb1_select` WP Proof -/
 
@@ -300,24 +302,26 @@ private theorem firstUnpulledAux_eq_of_all_nz {puls : List (BitVec 64)} {n idx :
     simp only [show k < n by omega, ↓reduceIte, beq_false_of_ne (hnz k (by omega)),
       Bool.false_eq_true]
 
+private theorem ucb1_sub_allOnes (e : BitVec 64) :
+    (~~~(0 : BitVec 64)).toNat = 2 ^ 64 - 1 ∧
+    ((~~~(0 : BitVec 64)) - e).toNat = 2 ^ 64 - 1 - e.toNat := by
+  have hn0 : (~~~(0 : BitVec 64)).toNat = 2 ^ 64 - 1 := by simp
+  have := e.isLt
+  exact ⟨hn0, by rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hn0]; omega)), hn0]⟩
+
 private theorem ucb1_sat_hi {m e : BitVec 64} {score : Nat}
     (hscore : score = min (2 ^ 64 - 1) (m.toNat + e.toNat))
     (h : ((~~~(0 : BitVec 64)) - e).toNat < m.toNat) :
     (~~~(0 : BitVec 64)).toNat = score := by
-  subst hscore; have := e.isLt; have := m.isLt
-  have hn0 : (~~~(0 : BitVec 64)).toNat = 2 ^ 64 - 1 := by simp
-  have hsub : ((~~~(0 : BitVec 64)) - e).toNat = 2 ^ 64 - 1 - e.toNat := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hn0]; omega)), hn0]
-  rw [hsub] at h; rw [hn0]; omega
+  obtain ⟨hn0, hsub⟩ := ucb1_sub_allOnes e
+  subst hscore; have := m.isLt; rw [hsub] at h; rw [hn0]; omega
 
 private theorem ucb1_sat_lo {m e : BitVec 64} {score : Nat}
     (hscore : score = min (2 ^ 64 - 1) (m.toNat + e.toNat))
     (h : ¬(((~~~(0 : BitVec 64)) - e).toNat < m.toNat)) :
     (m + e).toNat = score := by
+  obtain ⟨_, hsub⟩ := ucb1_sub_allOnes e
   subst hscore; have := e.isLt; have := m.isLt
-  have hn0 : (~~~(0 : BitVec 64)).toNat = 2 ^ 64 - 1 := by simp
-  have hsub : ((~~~(0 : BitVec 64)) - e).toNat = 2 ^ 64 - 1 - e.toNat := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hn0]; omega)), hn0]
   rw [hsub] at h; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]; omega
 
 private theorem ucb1ArmScoreRef_eq (r p total cQ16 logN meanN sqN explN : Nat)
@@ -361,6 +365,12 @@ private theorem ucb1ArgmaxAux_step_false {rm pm : List Nat}
 private c0_subexpr! ucb1Phase2Sub from vibesat_mab_ucb1_select_body at
   [to_jnz, jnzF, to_group, body 0, to_jnz, jnzF]
 
+local fc_grind_recipe! mab_pul_nz := "
+  ftactic =>
+    intro h0; exact hall_nz k.toNat ‹_›
+      (by simp [List.getElem?_eq_getElem (by omega : k.toNat < puls.length), h0])
+"
+
 private theorem ucb1_phase2_wp {Γ : Env}
     (hLog : Γ.Has "vibesat_mab_ilog2" mabIlog2Spec)
     (hSqrt : Γ.Has "vibesat_mab_isqrt" mabIsqrtSpec)
@@ -401,12 +411,8 @@ private theorem ucb1_phase2_wp {Γ : Env}
       · fsteps_nogrp
         · ftactic => exact ⟨Nat.zero_le _, by c0_grind, rfl⟩
       · fsteps_nogrp
-        · ftactic =>
-            intro h0; exact hall_nz k.toNat ‹_›
-              (by simp [List.getElem?_eq_getElem (by omega : k.toNat < puls.length), h0])
-        · ftactic =>
-            intro h0; exact hall_nz k.toNat ‹_›
-              (by simp [List.getElem?_eq_getElem (by omega : k.toNat < puls.length), h0])
+        · frecipe mab_pul_nz
+        · frecipe mab_pul_nz
         · fcall hSqrt
           ftactic =>
             have hk_lt : k.toNat < nArms.toNat := by assumption
@@ -469,7 +475,6 @@ private theorem ucb1_phase2_wp {Γ : Env}
                   (by rw [hpm_k]; exact hsq_eq) ‹_›
                 dsimp only [wp, Op.wp, OpCode.wp, liftCmp, lift1, lift2, vals, Arg.val,
                   CmpOp.evalBits, Ty.hasFloat]
-                simp only [Bool.false_eq_true, ↓reduceIte]
                 refine ⟨fun hgt => hJsc _ ?_, fun hle => hJsc _ ?_⟩
                 · simp only [BitVec.ult, decide_eq_true_eq] at hgt
                   exact ucb1_sat_hi hsc_def hgt
@@ -505,8 +510,7 @@ private theorem ucb1_phase2_wp {Γ : Env}
               rw [← hba_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ba.isLt]
             simpa [rm, pm, hbv] using hQ
     · fsteps_nogrp
-      · ftactic => unfold mabCap56; c0_grind
-      · ftactic => unfold mabCap56; c0_grind
+      all_goals frecipe mab_cap56
 
 public theorem vibesat_mab_ucb1_select_wp (Γ : Env)
     (hLog : Γ.Has "vibesat_mab_ilog2" mabIlog2Spec)

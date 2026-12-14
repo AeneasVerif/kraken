@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
-public import LeanQbe.T.Examples.Vibesat.Spec.Search.Base
+public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
