@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 public import LeanQbe.T.Logic.FrameCalc.Lemmas
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Dimacs.RoundTrip

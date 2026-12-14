@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -93,9 +93,6 @@ open LeanQbe.T.Examples.Bitblast.Ref
           array (t := i32) hdr'.ht_ptr htSlots' ⋆ array (t := i32) hdr'.lits_ptr litsPool' ⋆
           R) m' →
         Q (ret, ⟨⟩) m'
-
-theorem bvBlastBitwiseSpec_xfree {opFn : Bool → Bool → Bool} {u : Nat} :
-    (bvBlastBitwiseSpec opFn u).XFree := fun _ _ _ _ _ h => h
 
 end OpsCore
 end LeanQbe.T.Examples.Bitblast.Spec

@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_solve_bytes_arisca_native
-public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_solve_bytes_arisca
+public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Wasm.BulkSafety

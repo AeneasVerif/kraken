@@ -6,12 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Src.Driver
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_count_atoms
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_validate
+public import LeanQbe.T.Examples.Bitblast.Spec.Validate
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_coi_mark
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dimacs_write
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
@@ -29,12 +26,43 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 /-!
 # Segment Certificate Hub for `Bitblast.Src.Driver` (`Proofs.Driver`)
 
-Upward-only hub establishing `specs_sigs` and `SegCert deps Src.Driver.fns Spec.Driver.specs`
-from the `7` per-function leaf WP proofs under `Proofs/Driver/*.lean` (`0` `public section`, `0`
-legacy `Proof.*` imports).
+Upward-only hub establishing `Spec.Driver.{specs_nodup,specs_noExit,specs_xfree}`, `specs_sigs`,
+and `SegCert deps Src.Driver.fns Spec.Driver.specs` from the `7` per-function leaf WP proofs
+under `Proofs/Driver/*.lean` (`0` `public section`, `0` legacy `Proof.*` imports).
 -/
 
 set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Bitblast.Spec.Driver
+
+open LeanQbe.T
+
+public theorem bvEvalProgramSpec_xfree : bvEvalProgramSpec.XFree := fun _ _ _ _ _ h => h
+
+public theorem bvInitWorkspaceSpec_xfree : bvInitWorkspaceSpec.XFree := fun _ _ _ _ _ h => h
+
+public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
+
+public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact fun _ _ _ _ _ h => h
+
+public theorem own_has {Γ : Env} (hOwn : Γ.Sat specs) (i : Nat)
+    {e : SpecEntry} (he : specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
+
+public theorem has_bv_eval_program {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "bv_eval_program" bvEvalProgramSpec :=
+  own_has h 4 rfl
+
+public theorem has_bv_init_workspace {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "bv_init_workspace" bvInitWorkspaceSpec :=
+  own_has h 5 rfl
+
+end LeanQbe.T.Examples.Bitblast.Spec.Driver
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
@@ -97,49 +125,49 @@ public theorem specs_sigs :
 public theorem cert :
     SegCert deps Src.Driver.fns Spec.Driver.specs := fun Γ hDeps hOwn => by
   dsimp only [deps] at hDeps
-  obtain ⟨hRead, hDeps⟩ := dep_cons hDeps bvReadU32Spec_xfree
-  obtain ⟨hCount, hDeps⟩ := dep_cons hDeps bvCountAtomsSpec_xfree
-  obtain ⟨hValidate, hDeps⟩ := dep_cons hDeps bvValidateSpec_xfree
-  obtain ⟨hAigInit, hDeps⟩ := dep_cons hDeps bvAigInitSpec_xfree
-  obtain ⟨hMkAnd, hDeps⟩ := dep_cons hDeps bvMkAndSpec_xfree
-  obtain ⟨hAigNot, hDeps⟩ := dep_cons hDeps bvAigNotSpec_xfree
-  obtain ⟨hAigOr, hDeps⟩ := dep_cons hDeps bvAigOrSpec_xfree
-  obtain ⟨hAigXor, hDeps⟩ := dep_cons hDeps bvAigXorSpec_xfree
-  obtain ⟨hAigBeq, hDeps⟩ := dep_cons hDeps bvAigBeqSpec_xfree
-  obtain ⟨hAigIte, hDeps⟩ := dep_cons hDeps bvAigIteSpec_xfree
-  obtain ⟨hLitsAlloc, hDeps⟩ := dep_cons hDeps bvLitsAllocSpec_xfree
-  obtain ⟨hCoi, hDeps⟩ := dep_cons hDeps bvCoiMarkSpec_xfree
-  obtain ⟨hDimacs, hDeps⟩ := dep_cons hDeps bvDimacsWriteSpec_xfree
-  obtain ⟨hExtract, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastExtractSpec_xfree
-  obtain ⟨hAppend, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastAppendSpec_xfree
-  obtain ⟨hNot, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastNotSpec_xfree
-  obtain ⟨hAnd, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastAndSpec_xfree
-  obtain ⟨hOr, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastOrSpec_xfree
-  obtain ⟨hXor, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastXorSpec_xfree
-  obtain ⟨hAdd, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastAddSpec_xfree
-  obtain ⟨hEq, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastEqSpec_xfree
-  obtain ⟨hUlt, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastUltSpec_xfree
-  obtain ⟨hGetLsbD, hDeps⟩ := dep_cons hDeps Spec.OpsCore.bvBlastGetLsbDSpec_xfree
-  obtain ⟨hRep, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastReplicateSpec_xfree
-  obtain ⟨hRotl, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastRotlSpec_xfree
-  obtain ⟨hRotr, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastRotrSpec_xfree
-  obtain ⟨hAshrc, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastAshrcSpec_xfree
-  obtain ⟨hRev, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastReverseSpec_xfree
-  obtain ⟨hShl, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastShlSpec_xfree
-  obtain ⟨hUshr, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastUshrSpec_xfree
-  obtain ⟨hAshr, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastAshrSpec_xfree
-  obtain ⟨hMul, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastMulSpec_xfree
-  obtain ⟨hClz, hDeps⟩ := dep_cons hDeps Spec.OpsShiftMul.bvBlastClzSpec_xfree
-  obtain ⟨hUdiv, hDeps⟩ := dep_cons hDeps Spec.OpsDivCpop.bvBlastUdivSpec_xfree
-  obtain ⟨hUmod, hDeps⟩ := dep_cons hDeps Spec.OpsDivCpop.bvBlastUmodSpec_xfree
-  obtain ⟨hCpop, hDeps⟩ := dep_cons hDeps Spec.OpsDivCpop.bvBlastCpopSpec_xfree
-  obtain ⟨hKissat, _⟩ := dep_cons hDeps kissatSolveBytesUnsatSpec_xfree
-  have hCore := Spec.Driver.has_bv_eval_ops_core hOwn
-  have hShiftMul := Spec.Driver.has_bv_eval_ops_shift_mul hOwn
-  have hDivCpop := Spec.Driver.has_bv_eval_ops_div_cpop hOwn
-  have hNode := Spec.Driver.has_bv_eval_node hOwn
-  have hEvalProg := Spec.Driver.has_bv_eval_program hOwn
-  have hInit := Spec.Driver.has_bv_init_workspace hOwn
+  obtain ⟨hRead, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hCount, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hValidate, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAigInit, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hMkAnd, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAigNot, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAigOr, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAigXor, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAigBeq, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAigIte, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hLitsAlloc, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hCoi, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hDimacs, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hExtract, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAppend, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hNot, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAnd, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hOr, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hXor, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAdd, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hEq, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hUlt, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hGetLsbD, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hRep, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hRotl, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hRotr, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAshrc, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hRev, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hShl, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hUshr, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAshr, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hMul, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hClz, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hUdiv, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hUmod, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hCpop, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hKissat, _⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  have hCore := own_has hOwn 0 rfl
+  have hShiftMul := own_has hOwn 1 rfl
+  have hDivCpop := own_has hOwn 2 rfl
+  have hNode := own_has hOwn 3 rfl
+  have hEvalProg := own_has hOwn 4 rfl
+  have hInit := own_has hOwn 5 rfl
   simp only [Src.Driver.fns, Src.Driver.driver_fns, Spec.Driver.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bv_eval_ops_core_wp Γ hRead hLitsAlloc hExtract hAnd hOr hXor hAdd hNot
       hAppend hEq hUlt hGetLsbD⟩,

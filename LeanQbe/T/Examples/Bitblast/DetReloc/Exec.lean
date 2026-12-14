@@ -523,7 +523,7 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
             rw [BitVec.add_zero, BitVec.sub_zero]
             have hVal := env_ofModule_bbCore_has_row
               (e := ⟨"bv_validate", [i64, i64], [.bool], bvValidateSpec, true⟩)
-              (by simp [bbCoreSpecTable, Spec.Validate.specs]) bvValidateSpec_xfree
+              (by simp [bbCoreSpecTable, Spec.Validate.specs]) (fun _ _ _ _ _ h => h)
             have hm_full : (bytes progPtr progBytes ⋆ (bytes workPtr workInit ⋆ R)) m := by
               fperm hm
             obtain ⟨m_vp, m_vw, hF_val, hm_vp, _⟩ := sep_split_2 hm_full
@@ -822,7 +822,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
           rw [BitVec.add_zero, BitVec.sub_zero]
           have hVal := env_ofModule_bbCore_has_row
             (e := ⟨"bv_validate", [i64, i64], [.bool], bvValidateSpec, true⟩)
-            (by simp [bbCoreSpecTable, Spec.Validate.specs]) bvValidateSpec_xfree
+            (by simp [bbCoreSpecTable, Spec.Validate.specs]) (fun _ _ _ _ _ h => h)
           have hm_full : (bytes progPtr progBytes ⋆ (bytes workPtr workInit ⋆ Eq m_rest)) m := by
             fperm (eq_frame_extract hm_sub hF)
           obtain ⟨m_vp, m_vw, hF_val, hm_vp, _⟩ := sep_split_2 hm_full

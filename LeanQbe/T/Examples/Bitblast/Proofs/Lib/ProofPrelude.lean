@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
@@ -12,7 +12,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 # Bitblast Lightweight Proof Prelude (`Proofs.Lib.ProofPrelude`)
 
 Lightweight spec and pure/AIG/BitVec lemma prelude for `Bitblast/Proofs/*`, keeping its public
-import closure restricted to `Bitblast.Spec.Hdr` (free of `FrameCalc`, `C0Stepper`, `WnfTactics`,
+import closure restricted to `Bitblast.Spec.Core` (free of `FrameCalc`, `C0Stepper`, `WnfTactics`,
 `FrameCalcExt.*`, and `C0Grind`). Heavy tactic stacks live in
 `LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude`.
 -/
@@ -24,6 +24,20 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
+
+/-- Bridge equating `bvHdrMem h s` with `c0_record_bytes!` `Eq (s.At h)`. -/
+public theorem bvHdrMem_eq_BVHdrState_At (h : BitVec 64) (s : BVHdrState) :
+    bvHdrMem h s = Eq (s.At h) := by
+  unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s BVHdrState.At BVHdrState.toBytes
+  have hb4 : i32.bytes = 4 := rfl
+  have hw4 : ∀ v : BitVec 32, BitVec.setWidth (8 * i32.bytes) (toBits i32 v) = v :=
+    BitVec.setWidth_eq
+  simp only [array64, array, cell64, cell, Std.ExtHashMap.sep_emp,
+    Std.ExtHashMap.sep_assoc, BitVec.add_assoc, hw4, hb4]
+  repeat rw [Mem.At_append_sep _ _ _
+    (by simp only [List.length_append, Int.toBytes_length]; decide)]
+  simp only [List.length_append, Int.toBytes_length, Std.ExtHashMap.sep_assoc, BitVec.add_assoc]
+  rfl
 
 /-- Scoped `@[framecalc]` bridge from `bvHdrMem h s` to `c0_record_bytes!` `Eq (s.At h)`. -/
 @[scoped framecalc] public theorem bvHdrMem_fc_eq (h : BitVec 64) (s : BVHdrState) :

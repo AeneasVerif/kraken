@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
-public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 public import LeanQbe.T.NvKit.Shard
 import LeanQbe.T.NvKit.SigsCommon
 

@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_cone_dimacs_bytes
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dec_len
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_lit_bytes
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.ConeGate

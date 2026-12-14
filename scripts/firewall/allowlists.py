@@ -161,17 +161,6 @@ Examples/Arisca/Spec: Driver=19 Header=14 Module=12 Parse=9 Poly=20 Sem=2
 Examples/Arisca/Spec/Lib: WasmGuest
 Examples/Arisca/Spec/Module: Base arisca_full_solve_and_check_aig
   arisca_full_solve_and_check_bytes
-Examples/Bitblast/Spec: Aig=36 ArtSolver=11 Driver=17 Hdr=3 OpsCore=42 OpsDivCpop=30
-  OpsShiftMul=39 Tseitin=19 Validate=11
-Examples/Bitblast/Spec/ArtSolver: bv_check_miter_root bv_eval_miter_with_retry bv_fill_miter_olit
-  bv_solve_bytes_arisca bv_solve_bytes_arisca_native
-Examples/Bitblast/Spec/Driver: Base=2 bv_eval_node=3 bv_eval_ops_core bv_eval_ops_div_cpop
-  bv_eval_ops_shift_mul bv_eval_program=3 bv_init_workspace bv_solve_bytes
-Examples/Bitblast/Spec/Lib: AigTemplates=2 AtSpecs=3 DriverTemplates=5 OpsCoreTemplates=2
-  OpsDivCpopExterns=3 OpsShiftMulExterns=3
-Examples/Bitblast/Spec/Tseitin: Base bv_coi_mark bv_dec_len bv_dimacs_write bv_lit_bytes
-  bv_write_clause_end bv_write_dec bv_write_dimacs_hdr bv_write_lit
-Examples/Bitblast/Spec/Validate: Base bv_count_atoms bv_read_u32 bv_validate bv_validate_node
 Examples/Cec/Witness/Spec: Core
 Examples/Kissat/Spec: Analyze=13 Arena=6 ArrSet=41 Compact=25 Config=36 Deduce=10 Dense=25
   Dimacs=20 DimacsDoc=50 Eliminate=17 Extend=13 Float64=35 Forward=19 HdrFrame=5 Heap=10
