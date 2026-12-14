@@ -186,9 +186,9 @@ private theorem bwenProbMem_split_norms (p : BitVec 64) (ps : BwenProbStruct) :
       (array64 (p + 32#64) [ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi] ⋆
         ((cell64 (p + 80#64) ps.pGroupPtr ⋆ emp) ⋆
           array64 (p + 88#64) [ps.pGroupKind, ps.pGroupW]))) = _
-  rw [show p + 8#64 + 8#64 = p + 16#64 by bv_omega,
-    show p + 16#64 + 8#64 = p + 24#64 by bv_omega, sep_emp, sep_emp]
-  ac_rfl
+  rw [show p + 8#64 + 8#64 = p + 16#64 by wnf_omega,
+    show p + 16#64 + 8#64 = p + 24#64 by wnf_omega, sep_emp, sep_emp]
+  fperm
 
 private def stateRestMem (p : BitVec 64) (s : BwenVsolvStateStruct) : Mem 64 → Prop :=
   array64 p [s.cert.D_lo, s.cert.P_hi, s.cert.gap_hi, s.cert.rad_hi] ⋆
@@ -214,10 +214,10 @@ private theorem bwenVsolvStateMem_split_norms (p : BitVec 64) (s : BwenVsolvStat
           (cell64 (p + 96#64 + 8#64) s.pColNormHi ⋆
             (cell64 (p + 96#64 + 8#64 + 8#64) s.pGrpFrob ⋆ emp))) ⋆
          array64 (p + 120#64) [s.pR, s.pWork2n, s.pBetaPrev, s.pBetaTmp, s.pRTmp, s.iters])))) = _
-  rw [show p + 32#64 + 8#64 = p + 40#64 by bv_omega,
-    show p + 96#64 + 8#64 = p + 104#64 by bv_omega,
-    show p + 104#64 + 8#64 = p + 112#64 by bv_omega, sep_emp, sep_emp]
-  ac_rfl
+  rw [show p + 32#64 + 8#64 = p + 40#64 by wnf_omega,
+    show p + 96#64 + 8#64 = p + 104#64 by wnf_omega,
+    show p + 104#64 + 8#64 = p + 112#64 by wnf_omega, sep_emp, sep_emp]
+  fperm
 
 private def setTmp (s : BwenVsolvStateStruct) (lo hi : BitVec 64) : BwenVsolvStateStruct :=
   { s with cert := { s.cert with tmp_lo := lo, tmp_hi := hi } }
@@ -1010,7 +1010,7 @@ private theorem norms_loop1_tier2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     cell64 (stPtr + 112#64) st.pGrpFrob ⋆
                     Rxj ⋆ array64 st.pColNorm2 cn2Ws ⋆ array64 st.pColNormHi cnhWs ⋆
                     array64 st.pGrpFrob sb.gfrobWs ⋆ grpPtrMem ⋆ Rconst,
-                   sep_cast hmR (by ac_rfl)⟩
+                   sep_cast hmR (by fperm)⟩
                 exact ⟨h1, h1⟩
               refine head_wp_call
                 (vs := (ps.pX + (j * ps.n) * 8#64, ps.pX + (j * ps.n) * 8#64, ps.n, ())) rfl
@@ -1509,7 +1509,7 @@ public theorem bwen_vsolv_precompute_norms_tier2_wp (Γ : Env)
     dsimp only [grpPtrMem, grpRestMem]
     by_cases h0 : ps.nGroups = 0#64
     · simp only [h0, ↓reduceIte, sep_emp]
-    · simp only [h0, ↓reduceIte]; ac_rfl
+    · simp only [h0, ↓reduceIte]; fperm
   have hMemEq : ∀ tmpLo tmpHi cn2Ws cnhWs gfrobWs m0,
       (ProbMem probPtr ps pb ⋆
         VsolvStateMem stPtr (setTmp st tmpLo tmpHi) (setNormBufs sb cn2Ws cnhWs gfrobWs) ⋆ R) m0 ↔
@@ -1519,7 +1519,7 @@ public theorem bwen_vsolv_precompute_norms_tier2_wp (Γ : Env)
     rw [bwenProbMem_split_norms, bwenVsolvStateMem_split_norms, hGrpSplit]
     dsimp only [setTmp, setNormBufs, stateRestMem, MemState, NormsMem]
     rw [hRconstDef]; dsimp only [stateRestMem]
-    constructor <;> intro h <;> exact sep_cast h (by ac_rfl)
+    constructor <;> intro h <;> exact sep_cast h (by fperm)
   clear hRconstDef hGrpSplit
   have hWfOf : ∀ tmpLo tmpHi cn2Ws cnhWs gfrobWs,
       cn2Ws.length = P.p → cnhWs.length = P.p → gfrobWs.length = P.effNg →

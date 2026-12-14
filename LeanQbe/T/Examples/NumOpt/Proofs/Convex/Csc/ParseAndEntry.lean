@@ -276,7 +276,7 @@ private theorem work_split33 (w : BitVec 64) (rest8 : List (BitVec 64)) (h25 : 2
   have ha1 : w + 64#64 + BitVec.ofNat 64 (8 * 16) = w + 192#64 := by rw [BitVec.add_assoc]; rfl
   have ha2 : w + 192#64 + BitVec.ofNat 64 (8 * 9) = w + 264#64 := by rw [BitVec.add_assoc]; rfl
   rw [ha1, ha2]; dsimp only [BwenCscProbMem, BwenCertOutMem]
-  rw [bwenCscProbOfList_toWords h16, bwenCertOutOfList_toWords h9]; ac_rfl
+  rw [bwenCscProbOfList_toWords h16, bwenCertOutOfList_toWords h9]; fperm
 
 private theorem work_join33 (w : BitVec 64) (hdrWs : List (BitVec 64))
     (ps' : BwenCscProbStruct) (out' : BwenCertOutStruct) (rest33' : List (BitVec 64))
@@ -306,7 +306,7 @@ private theorem work_split3n (w : BitVec 64) (rest33 : List (BitVec 64)) (n : Na
     array64_split_at (w + 264#64 + BitVec.ofNat 64 (8 * (2 * n)))
       (rest33.drop (2 * n)) n (by simp; omega),
     List.drop_drop, ha, show 2 * n + n = 3 * n by omega]
-  ac_rfl
+  fperm
 
 private theorem work_join3n (w : BitVec 64) (w2nWs thetaWs tailWs : List (BitVec 64)) (n : Nat)
     (hw2 : w2nWs.length = 2 * n) (hth : thetaWs.length = n) :
@@ -386,7 +386,7 @@ private theorem rejoin_w8_ret0 {probPtr certPtr workPtr : BitVec 64}
   have hlen : (hdrWs ++ wws.drop 8).length = wws.length := by simp [hhl]; omega
   rw [← array64_eq_bytes workPtr (hdrWs ++ wws.drop 8) (by omega),
     array64_append workPtr hdrWs (wws.drop 8), hhl]
-  exact sep_cast hm' (by ac_rfl)
+  exact sep_cast hm' (by fperm)
 
 private theorem rejoin_w33_ret0 {probPtr certPtr workPtr : BitVec 64}
     {pb cb wb : List UInt8} {wws hdrWs rest33' : List (BitVec 64)}
@@ -409,7 +409,7 @@ private theorem rejoin_w33_ret0 {probPtr certPtr workPtr : BitVec 64}
         simp [hhl, hrl, bwenCscProbStruct_toWords_length, bwenCertOutStruct_toWords_length]; omega)
     (Or.inl rfl) ?_ (fun h => nomatch h)
   rw [← work_join33 workPtr hdrWs psP out' rest33' hhl (by omega)]
-  exact sep_cast hm' (by ac_rfl)
+  exact sep_cast hm' (by fperm)
 
 private theorem finish_csc_check_bytes {probPtr certPtr workPtr : BitVec 64}
     {pb cb wb : List UInt8} {pws cws wws w2n' th' tailWs : List (BitVec 64)}
@@ -459,10 +459,10 @@ private theorem finish_csc_check_bytes {probPtr certPtr workPtr : BitVec 64}
         (bytes certPtr cb ⋆ array64 workPtr hdrF ⋆ BwenCertOutMem (workPtr + 192#64) out' ⋆
           array64 (workPtr + 264#64) rest33' ⋆ R)) m' := by
       rw [← work_join3n workPtr w2n' th' tailWs psP.n.toNat hw2L hthL]
-      exact sep_cast hm' (by ac_rfl)
+      exact sep_cast hm' (by fperm)
     have hm2 := sep_mono hFromProb0 hm1
     rw [hpwsB, sep_emp] at hm2
-    exact sep_cast hm2 (by ac_rfl)
+    exact sep_cast hm2 (by fperm)
   · intro hrc
     have hokT : okC = true := by cases okC <;> simp at hrc ⊢
     subst hokT
@@ -508,7 +508,7 @@ public theorem bwen_csc_parse_prob_bytes_wp (Γ : Env)
       have hm1 : (array64 bufPtr pws ⋆ BwenCscProbMem probOutPtr ps0 ⋆ R) mem := by
         rwa [array64_eq_bytes bufPtr pws h8pws, hpwsB]
       rw [hSplit8] at hm1; unfold BwenCscProbMem at hm1; unfold Shield
-      exact sep_cast hm1 (by ac_rfl)
+      exact sep_cast hm1 (by fperm)
     have hBack : ∀ (ps' : BwenCscProbStruct) (m' : Mem 64),
         (array64 bufPtr [pws.getD 0 0#64, pws.getD 1 0#64, pws.getD 2 0#64, pws.getD 3 0#64,
             pws.getD 4 0#64, pws.getD 5 0#64, pws.getD 6 0#64, pws.getD 7 0#64] ⋆
@@ -517,7 +517,7 @@ public theorem bwen_csc_parse_prob_bytes_wp (Γ : Env)
         (bytes bufPtr pBs ⋆ BwenCscProbMem probOutPtr ps' ⋆ R) m' := by
       intro ps' m' hm'
       rw [← hpwsB, ← array64_eq_bytes bufPtr pws h8pws, hSplit8]
-      unfold Shield at hm'; exact sep_cast hm' (by ac_rfl)
+      unfold Shield at hm'; exact sep_cast hm' (by fperm)
     unfold BwenCscProbStruct.toWords at hmS
     clear hm
     sym =>
@@ -795,7 +795,7 @@ private theorem csc_check_epilogue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) th' ⋆
         array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
         bytes certPtr cb ⋆ R)) mEp := by
-    unfold BwenCertOutMem at hmEp; unfold Shield; exact sep_cast hmEp (by ac_rfl)
+    unfold BwenCertOutMem at hmEp; unfold Shield; exact sep_cast hmEp (by fperm)
   unfold BwenCertOutStruct.toWords at hmEpS
   clear hmEp
   unfold cscCheckEpilogueSub
@@ -872,14 +872,14 @@ private theorem csc_check_no_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPos
           array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
           array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
           array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆ R,
-        by dsimp only [hdr2]; exact sep_cast hmInit (by ac_rfl),
+        by dsimp only [hdr2]; exact sep_cast hmInit (by fperm),
         hVal, by omega, by omega, fun okP w2n1 out1 m2 hw2n1L hm2 hokP => ?_⟩)
   cases okP
   · sym =>
       fsteps
       tactic =>
         refine hJep false _ ⟨w2n1, thTmp0, out1, by omega, hthTmp0L, ?_, fun h => nomatch h⟩
-        rw [hSpC, ← hbetaEq]; dsimp only [hdr2] at hm2; exact sep_cast hm2 (by ac_rfl)
+        rw [hSpC, ← hbetaEq]; dsimp only [hdr2] at hm2; exact sep_cast hm2 (by fperm)
   · obtain ⟨hPhiF, hBetaFin, hBox, sβ, hsβ, hPhiBd⟩ := hokP rfl
     have hm2U : (array64 (workPtr + 192#64) out1.toWords ⋆
         Shield (CscProbMem (workPtr + 64#64) psP pbP ⋆ array64 (certPtr + 16#64) betaWs ⋆
@@ -887,7 +887,7 @@ private theorem csc_check_no_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPos
           array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
           array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
           array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆ R)) m2 := by
-      unfold BwenCertOutMem at hm2; unfold Shield; exact sep_cast hm2 (by ac_rfl)
+      unfold BwenCertOutMem at hm2; unfold Shield; exact sep_cast hm2 (by fperm)
     unfold BwenCertOutStruct.toWords at hm2U
     sym =>
       fsteps
@@ -905,7 +905,7 @@ private theorem csc_check_no_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPos
               array64 workPtr hdr2 ⋆
               array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
               array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆ betaOptMem ⋆ R,
-            by rw [hw2Sp, hBetaOptEq] at hm2; exact sep_cast hm2 (by ac_rfl),
+            by rw [hw2Sp, hBetaOptEq] at hm2; exact sep_cast hm2 (by fperm),
             hVal, fun _ => by omega, by simp [hw2n1L]; omega, by omega,
             fun okR th1 out2 m3 hth1L hm3 hokR => ?_⟩)
         have hm3W : (CscProbMem (workPtr + 64#64) psP pbP ⋆ Rtail0 ⋆ array64 workPtr hdr2 ⋆
@@ -913,7 +913,7 @@ private theorem csc_check_no_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPos
             array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) th1 ⋆
             array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
             bytes certPtr cb ⋆ R) m3 := by
-          rw [hSpC, ← hbetaEq, hw2Sp, hBetaOptEq]; exact sep_cast hm3 (by ac_rfl)
+          rw [hSpC, ← hbetaEq, hw2Sp, hBetaOptEq]; exact sep_cast hm3 (by fperm)
         cases okR
         · sym =>
             fsteps
@@ -930,12 +930,12 @@ private theorem csc_check_no_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                     array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) th1 ⋆
                     array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
                     bytes certPtr cb ⋆ R,
-                  sep_cast hm3W (by ac_rfl), fun okF out3 m4 hm4 hokF => ?_⟩)
+                  sep_cast hm3W (by fperm), fun okF out3 m4 hm4 hokF => ?_⟩)
               sym =>
                 fsteps
                 tactic =>
                   refine hJep okF _ ⟨w2n1, th1, out3, by omega, by omega,
-                    sep_cast hm4 (by ac_rfl), fun hT => ?_⟩
+                    sep_cast hm4 (by fperm), fun hT => ?_⟩
                   obtain ⟨hp3, hd3, _, hErr3, hGapF, hGapNN, _, _, hDiff, hGapLe⟩ := hokF hT
                   rw [hbetaTk]
                   refine ⟨hErr3, M, P, hVal, by omega, htolF, htolNN, hd3 ▸ hDloF, hp3 ▸ hPhiF,
@@ -1005,14 +1005,14 @@ private theorem csc_check_has_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPo
           array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
           array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆
           array64 (certPtr + 16#64 + BitVec.ofNat 64 (8 * psP.p.toNat)) thCertWs ⋆ R,
-        by dsimp only [hdr2]; exact sep_cast hmInit (by ac_rfl),
+        by dsimp only [hdr2]; exact sep_cast hmInit (by fperm),
         hVal, by omega, by omega, fun okP w2n1 out1 m2 hw2n1L hm2 hokP => ?_⟩)
   cases okP
   · sym =>
       fsteps
       tactic =>
         refine hJep false _ ⟨w2n1, thTmp0, out1, by omega, hthTmp0L, ?_, fun h => nomatch h⟩
-        rw [hCertSplitBeta]; dsimp only [hdr2] at hm2; exact sep_cast hm2 (by ac_rfl)
+        rw [hCertSplitBeta]; dsimp only [hdr2] at hm2; exact sep_cast hm2 (by fperm)
   · obtain ⟨hPhiF, hBetaFin, hBox, sβ, hsβ, hPhiBd⟩ := hokP rfl
     have hm2U : (array64 (workPtr + 192#64) out1.toWords ⋆
         Shield (CscProbMem (workPtr + 64#64) psP pbP ⋆ array64 (certPtr + 16#64) betaWs ⋆
@@ -1021,7 +1021,7 @@ private theorem csc_check_has_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPo
           array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
           array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆
           array64 (certPtr + 16#64 + BitVec.ofNat 64 (8 * psP.p.toNat)) thCertWs ⋆ R)) m2 := by
-      unfold BwenCertOutMem at hm2; unfold Shield; exact sep_cast hm2 (by ac_rfl)
+      unfold BwenCertOutMem at hm2; unfold Shield; exact sep_cast hm2 (by fperm)
     unfold BwenCertOutStruct.toWords at hm2U
     sym =>
       fsteps
@@ -1038,7 +1038,7 @@ private theorem csc_check_has_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPo
               array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
               array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
               array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆ betaOptMem ⋆ R,
-            by rw [hBetaOptEq] at hm2; exact sep_cast hm2 (by ac_rfl),
+            by rw [hBetaOptEq] at hm2; exact sep_cast hm2 (by fperm),
             hVal, fun _ => by omega, by omega, fun okD out2 m3 hEqD hokD => ?_⟩)
         have hm3W : (CscProbMem (workPtr + 64#64) psP pbP ⋆ Rtail0 ⋆ array64 workPtr hdr2 ⋆
             BwenCertOutMem (workPtr + 192#64) out2 ⋆ array64 (workPtr + 264#64) w2n1 ⋆
@@ -1046,7 +1046,7 @@ private theorem csc_check_has_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPo
             array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
             bytes certPtr cb ⋆ R) m3 := by
           have hm3 := hEqD.2.2.2.2.2
-          rw [hCertSplitBeta, hBetaOptEq]; exact sep_cast hm3 (by ac_rfl)
+          rw [hCertSplitBeta, hBetaOptEq]; exact sep_cast hm3 (by fperm)
         cases okD
         · sym =>
             fsteps
@@ -1063,12 +1063,12 @@ private theorem csc_check_has_theta_core_wp {Γ : Env} {Q : Post [i64]} {X : XPo
                     array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
                     array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
                     bytes certPtr cb ⋆ R,
-                  sep_cast hm3W (by ac_rfl), fun okF out3 m4 hm4 hokF => ?_⟩)
+                  sep_cast hm3W (by fperm), fun okF out3 m4 hm4 hokF => ?_⟩)
               sym =>
                 fsteps
                 tactic =>
                   refine hJep okF _ ⟨w2n1, thTmp0, out3, by omega, hthTmp0L,
-                    sep_cast hm4 (by ac_rfl), fun hT => ?_⟩
+                    sep_cast hm4 (by fperm), fun hT => ?_⟩
                   obtain ⟨hp3, hd3, _, hErr3, hGapF, hGapNN, _, _, hDiff, hGapLe⟩ := hokF hT
                   rw [hbetaTk]
                   refine ⟨hErr3, M, P, hVal, by omega, htolF, htolNN, hd3 ▸ hDloF, hp3 ▸ hPhiF,
@@ -1187,7 +1187,7 @@ private theorem csc_check_no_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
                     array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs) ⋆
                   bytes certPtr cb ⋆ R)) ?_ (by
-                unfold BwenCertOutMem BwenCertOutStruct.toWords; ac_rfl)
+                unfold BwenCertOutMem BwenCertOutStruct.toWords; fperm)
           rw [← work_split3n workPtr rest33 psP.n.toNat h3nLe, hSpC]
           refine sep_mono hToProb0 ?_
           rw [hpwsB, sep_emp]; dsimp only [hdr2]; framecalc
@@ -1221,7 +1221,7 @@ private theorem csc_check_no_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
                       bytes certPtr cb ⋆ R)) mInit := by
                   unfold Shield; dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]
-                  exact sep_cast hmInit (by ac_rfl)
+                  exact sep_cast hmInit (by fperm)
                 clear hmInit
                 sym =>
                   fsteps
@@ -1240,7 +1240,7 @@ private theorem csc_check_no_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
                       bytes certPtr cb ⋆ R)) mInit := by
                   unfold Shield; dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]
-                  exact sep_cast hmInit (by ac_rfl)
+                  exact sep_cast hmInit (by fperm)
                 clear hmInit
                 sym =>
                   fsteps_nogrp
@@ -1270,7 +1270,7 @@ private theorem csc_check_no_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               sym => fsteps; tactic => exact hEp) ?_
                           rw [hSpC] at hmVal; unfold BwenCertOutMem BwenCertOutStruct.toWords
                           dsimp only [betaWs, outInit, hdr2] at hmVal ⊢
-                          exact sep_cast hmVal (by ac_rfl)
+                          exact sep_cast hmVal (by fperm)
 
 private theorem csc_check_has_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hValidate : Γ.Has "bwen_csc_validate_prob" bwenCscValidateProbSpec)
@@ -1368,7 +1368,7 @@ private theorem csc_check_has_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               array64 (certPtr + 16#64) betaWs ⋆
               array64 (certPtr + 16#64 + BitVec.ofNat 64 (8 * psP.p.toNat)) thCertWs) := by
           rw [hSpC, array64_split_at (certPtr + 16#64) (cws.drop 2) psP.p.toNat (by simp; omega)]
-          dsimp only [betaWs, thCertWs]; ac_rfl
+          dsimp only [betaWs, thCertWs]; fperm
         let outInit : BwenCertOutStruct :=
           ⟨ivNInfBits, ivPInfBits, ivPInfBits, ivPInfBits,
             out0.tmp_lo, out0.tmp_hi, 0#64, 0#64, bwenErrOk⟩
@@ -1389,7 +1389,7 @@ private theorem csc_check_has_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat))) thTmp0 ⋆
                     array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs) ⋆
                   bytes certPtr cb ⋆ R)) ?_ (by
-                unfold BwenCertOutMem BwenCertOutStruct.toWords; ac_rfl)
+                unfold BwenCertOutMem BwenCertOutStruct.toWords; fperm)
           rw [← work_split3n workPtr rest33 psP.n.toNat h3nLe, hSpC]
           refine sep_mono hToProb0 ?_
           rw [hpwsB, sep_emp]; dsimp only [hdr2]; framecalc
@@ -1423,7 +1423,7 @@ private theorem csc_check_has_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
                       bytes certPtr cb ⋆ R)) mInit := by
                   unfold Shield; dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]
-                  exact sep_cast hmInit (by ac_rfl)
+                  exact sep_cast hmInit (by fperm)
                 clear hmInit
                 sym =>
                   fsteps
@@ -1442,7 +1442,7 @@ private theorem csc_check_has_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       array64 (workPtr + 264#64 + BitVec.ofNat 64 (8 * (3 * psP.n.toNat))) tailWs ⋆
                       bytes certPtr cb ⋆ R)) mInit := by
                   unfold Shield; dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]
-                  exact sep_cast hmInit (by ac_rfl)
+                  exact sep_cast hmInit (by fperm)
                 clear hmInit
                 sym =>
                   fsteps_nogrp
@@ -1473,7 +1473,7 @@ private theorem csc_check_has_theta_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           rw [hCertSplitBeta] at hmVal
                           unfold BwenCertOutMem BwenCertOutStruct.toWords
                           dsimp only [outInit, hdr2] at hmVal ⊢
-                          exact sep_cast hmVal (by ac_rfl)
+                          exact sep_cast hmVal (by fperm)
 
 private theorem csc_check_init_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr certPtr workPtr wlen : BitVec 64}
@@ -1514,7 +1514,7 @@ private theorem csc_check_init_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         wws.getD 4 0#64, wws.getD 5 0#64, wws.getD 6 0#64, wws.getD 7 0#64, _, rfl, ?_⟩
       rw [← hwwsB, ← array64_eq_bytes workPtr wws h8wws,
         array64_split_at workPtr wws 8 hwwsGe8, list_take8_eq wws hwwsGe8] at hm
-      exact sep_cast hm (by ac_rfl)
+      exact sep_cast hm (by fperm)
     clear hm
     sym =>
       fsteps
@@ -1562,7 +1562,7 @@ private theorem csc_check_mid_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       wp Γ Q X (k probPtrW outPtrW offW psP.n psP.p) m1) :
     wp Γ Q X (cscCheckMidSlice probPtr plen certPtr clen workPtr wlen k) m0 := by
   have hRet0Hdr : Q (0#64, ()) m0 :=
-    rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8 rfl (sep_cast hm0 (by ac_rfl))
+    rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8 rfl (sep_cast hm0 (by fperm))
   unfold cscCheckMidSlice
   sym =>
     fsteps
@@ -1598,9 +1598,9 @@ private theorem csc_check_mid_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             by
               refine sep_cast (P := bytes probPtr pb ⋆ bytes certPtr cb ⋆ array64 workPtr hdr1 ⋆
                   (BwenCscProbMem (workPtr + 64#64) ps0 ⋆ BwenCertOutMem (workPtr + 192#64) out0 ⋆
-                    array64 (workPtr + 264#64) rest33) ⋆ R) ?_ (by ac_rfl)
+                    array64 (workPtr + 264#64) rest33) ⋆ R) ?_ (by fperm)
               rw [← work_split33 workPtr rest8 hrest8Ge25]
-              dsimp only [hdr1, rest8]; exact sep_cast hm0 (by ac_rfl),
+              dsimp only [hdr1, rest8]; exact sep_cast hm0 (by fperm),
             hpl, hpb60, fun okP psP m1 hm1 hokP => ?_⟩)
       cases okP
       · have hm1F : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, bwenErrBadBuf,
@@ -1608,7 +1608,7 @@ private theorem csc_check_mid_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             Shield (bytes probPtr pb ⋆ BwenCscProbMem (workPtr + 64#64) psP ⋆
               BwenCertOutMem (workPtr + 192#64) out0 ⋆
               array64 (workPtr + 264#64) rest33 ⋆ bytes certPtr cb ⋆ R)) m1 := by
-          unfold Shield; dsimp only [hdr1] at hm1; exact sep_cast hm1 (by ac_rfl)
+          unfold Shield; dsimp only [hdr1] at hm1; exact sep_cast hm1 (by fperm)
         clear hm1
         sym =>
           fsteps
@@ -1631,7 +1631,7 @@ private theorem csc_check_mid_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               array64 certPtr [cws.getD 0 0#64, cws.getD 1 0#64] ⋆
               array64 (certPtr + 16#64) (cws.drop 2) ⋆ R)) m1 := by
           rw [hSpC] at hm1; unfold BwenCscProbMem at hm1; unfold Shield; dsimp only [hdr1] at hm1
-          exact sep_cast hm1 (by ac_rfl)
+          exact sep_cast hm1 (by fperm)
         unfold BwenCscProbStruct.toWords at hm1T
         clear hm1
         sym =>

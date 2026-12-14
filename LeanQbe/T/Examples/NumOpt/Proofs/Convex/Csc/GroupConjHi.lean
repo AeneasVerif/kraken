@@ -285,7 +285,7 @@ private theorem cscGrpFlat_of_mem {probPtr betaPtr thetaPtr outPtr : BitVec 64}
   unfold CscGrpFlat CscGrpRest Shield
   unfold CscProbMem BwenCscProbMem BwenCscProbStruct.toWords BwenCertOutMem
     BwenCertOutStruct.toWords at hm
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 private theorem mem_of_cscGrpFlat {probPtr betaPtr thetaPtr outPtr : BitVec 64}
     {ps : BwenCscProbStruct} {pb : CscProbBufs} {betaWs thetaWs : List (BitVec 64)}
@@ -296,7 +296,7 @@ private theorem mem_of_cscGrpFlat {probPtr betaPtr thetaPtr outPtr : BitVec 64}
   unfold CscGrpFlat CscGrpRest Shield at hm
   unfold CscProbMem BwenCscProbMem BwenCscProbStruct.toWords BwenCertOutMem
     BwenCertOutStruct.toWords
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 private abbrev CscGrpQFlat (Q : Post [f64]) (probPtr betaPtr thetaPtr outPtr : BitVec 64)
     (ps : BwenCscProbStruct) (pb : CscProbBufs) (P : UnifiedProb) (gF : Fin P.effNg)
@@ -341,13 +341,13 @@ private theorem csc_dot_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     wp Γ Q X (Expr.call "bwen_csc_dot_col" args k) m := by
   refine head_wp_call hargs (hDot (probPtr, j, thetaPtr, uOverDenHi, outPtr, ()) m _ X
     ⟨ps, pb, M, P, thetaWs, outL, (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ R,
-      sep_cast (mem_of_cscGrpFlat hf) (by ac_rfl), hVal, hthetaL, hjp,
+      sep_cast (mem_of_cscGrpFlat hf) (by fperm), hVal, hthetaL, hjp,
       fun ok out' m' hEq hok => ?_⟩)
   rcases hEq with ⟨h1, h2, h3, h4, h5, h6, h7, hm'⟩
   have hPres' : OutPres out0 out' :=
     ⟨h1.trans hPres.1, h2.trans hPres.2.1, h3.trans hPres.2.2.1, h4.trans hPres.2.2.2.1,
      h5.trans hPres.2.2.2.2.1, h6.trans hPres.2.2.2.2.2.1, h7.trans hPres.2.2.2.2.2.2⟩
-  refine hk ok out' m' hPres' (cscGrpFlat_of_mem (sep_cast hm' (by ac_rfl))) fun hT => ?_
+  refine hk ok out' m' hPres' (cscGrpFlat_of_mem (sep_cast hm' (by fperm))) fun hT => ?_
   obtain ⟨hfLo, hfHi, hBd⟩ := hok hT
   exact ⟨hfLo, hfHi, hBd hCtx⟩
 
@@ -372,7 +372,7 @@ private theorem csc_coord_conj_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     ⟨ps, pb, M, P,
       (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R,
-      sep_cast (mem_of_cscGrpFlat hf) (by ac_rfl), hVal, hjp, hk⟩)
+      sep_cast (mem_of_cscGrpFlat hf) (by fperm), hVal, hjp, hk⟩)
 
 private def CscCase5JoinInv (probPtr betaPtr thetaPtr outPtr : BitVec 64)
     (ps : BwenCscProbStruct) (pb : CscProbBufs) (P : UnifiedProb) (gF : Fin P.effNg)
@@ -1224,11 +1224,11 @@ private theorem csc_case5a_sgl_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                       fsteps_nogrp
                       · tactic =>
                           have htLt : tries.toNat < 6 := by assumption
-                          have ht1 : (tries + 1).toNat = tries.toNat + 1 := by bv_omega
+                          have ht1 : (tries + 1).toNat = tries.toNat + 1 := by wnf_omega
                           rw [ht1]; omega
                       · tactic =>
                           have htLt : tries.toNat < 6 := by assumption
-                          have ht1 : (tries + 1).toNat = tries.toNat + 1 := by bv_omega
+                          have ht1 : (tries + 1).toNat = tries.toNat + 1 := by wnf_omega
                           rw [ht1]; omega
                     · fsteps_nogrp
     · fsteps
@@ -1506,7 +1506,7 @@ private theorem csc_grp_getters_flat {probPtr betaPtr thetaPtr outPtr : BitVec 6
   unfold CscGrpFlat CscGrpRest Shield at hf
   unfold Shield
   simp only [hne, ↓reduceIte] at hf
-  exact sep_cast hf (by ac_rfl)
+  exact sep_cast hf (by fperm)
 
 private theorem csc_grp_dispatch_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {probPtr betaPtr thetaPtr outPtr g0 g1 gw : BitVec 64} {kd : BitVec 32}
@@ -1591,7 +1591,7 @@ private theorem csc_grp_dispatch_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                     ⟨ps, pb, M, P,
                       (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
                         array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R,
-                      sep_cast (mem_of_cscGrpFlat hf0) (by ac_rfl), hVal,
+                      sep_cast (mem_of_cscGrpFlat hf0) (by fperm), hVal,
                       by omega, by omega, fun isPure _ => ?_⟩)
                 sym =>
                   fsteps_nogrp

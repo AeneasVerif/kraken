@@ -29,7 +29,8 @@ LeanQbe/T/Examples/NumOpt/
 │   │                         # Tier2BlockBase, Tier2BlockConvergence, Tier2DualGapTermination,
 │   │                         # CoerciveSublevel
 │   └── L0/                   # L0BnbDuality, L0Completeness, L0CardDuality, L0CardCompleteness,
-│                             # L0CardTreeBound, L0RscAndCoercive, L0Path, L0TopMPool
+│                             # L0CardTreeBound, L0RscAndCoercive, L0Path, L0TopMPool,
+│                             # L0El0psScreen, L0El0psTricks
 ├── Src/                      # Dual-compiled C0++/C++17 sources & elaborated IR (`0` tests here)
 │   ├── HeaderElab.lean       # C0 header search dirs (`Interval/`, `Src/c0/`, `Src/Stage1Untrusted/c0/`)
 │   ├── c0/                   # VERIFIED Stage-2 C0 headers ONLY:
@@ -63,10 +64,10 @@ LeanQbe/T/Examples/NumOpt/
 │   └── run_tests.sh          # One-command ASan+UBSan+-Werror test runner
 └── bench/                    # Reproducible benchmarks (`0` multi-MB data blobs in git)
     ├── SPECTRAL_CATALOG.md   # 16-band EM spectral catalog & primary-source DOIs
-    ├── fetch_spectral_datasets.py  # Deterministic fetcher/synthesizer into gitignored `.cache/`
+    ├── fetch_spectral_datasets.py  # Offline Voigt synthetic-catalog benchmark generator -> `.cache/`
     ├── bench_bwen.cpp, bench_l0_card_288.cpp, bench_noisy_topm.cpp
     ├── generate_charts.py    # Zero-dependency SVG chart generator
-    ├── reproduce_all.sh      # One-command end-to-end test + benchmark + chart runner
+    ├── reproduce_all.sh      # One-command test + benchmark + DualShard/L0C1 JIT verify runner
     └── gpu_vulkan/           # Archived standalone optional C/Vulkan prototype (outside Tier-1)
 ```
 
@@ -109,9 +110,9 @@ Thin Tier-1 W^X JIT entrypoints live in:
 
 ## 2. Verified Theorem Inventory
 
-All Tier-0 theorems are machine-checked under `<= std3` (`propext`, `Classical.choice`, `Quot.sound`),
-with `0` Mathlib dependencies and `0` `sorry`, and are listed in
-[scripts/headlines.d/numopt.txt](../../../../scripts/headlines.d/numopt.txt).
+All `489` registered Tier-0 & Amd64 headline theorems are machine-checked under `<= std3`
+(`propext`, `Classical.choice`, `Quot.sound`), with `0` Mathlib dependencies and `0` `sorry`, and
+are listed in [scripts/headlines.d/numopt.txt](../../../../scripts/headlines.d/numopt.txt).
 
 | Domain | Key Modules | Headline Guarantees |
 |---|---|---|
@@ -124,7 +125,7 @@ with `0` Mathlib dependencies and `0` `sorry`, and are listed in
 | **Sparse CSC (`BWN2`) & Mixed Precision (`BWF1` `f32`)** | [Proc/Csc.lean](Proc/Csc.lean), [Amd64/CscChecker.lean](Amd64/CscChecker.lean), [Spec/WireShard.lean](Spec/WireShard.lean), [Spec/MixedPrecCert.lean](Spec/MixedPrecCert.lean) | `bwen_csc_checker_duality_sound`, `bwenCscCheckerX64_duality_sound` (`33` fns), exact `fcvt_s_to_d_exact` (`vcvtps2pd` `f32 → f64` powering `Stage1F32Img` & `Stage1L0CardF32Img`), sharded and mixed-precision weak duality. |
 | **Exact `ℓ₀` BnB Solver & `CR-2` Relaxed Completeness** | [Spec/L0/L0BnbDuality.lean](Spec/L0/L0BnbDuality.lean), [Spec/L0/L0Completeness.lean](Spec/L0/L0Completeness.lean), [Spec/L0/L0RscAndCoercive.lean](Spec/L0/L0RscAndCoercive.lean), [Proc/L0.lean](Proc/L0.lean), [Amd64/L0Solver.lean](Amd64/L0Solver.lean) | `55`-fn `bwenL0VerifiedSolverImg` (`leaf_iters ≤ 2³²`): `bwenL0VerifiedSolverX64_wp_global_opt_archimedean` across `ρ > 0`, `ρ = 0` finite-box `O(1/K)`, and `ρ = 0` Pure BSS RSC `O(log(1/tol))`, plus coercive unbounded `[-∞, +∞]^p` (`bwenL0VerifiedSolverX64_wp_coercive_unbounded_archimedean`). |
 | **Exact `ℓ₀`-Card / Path / Rashomon & `CR-1`/`CR-3` (`p ≤ 16,384` & Pure BSS `ρ = 0`)** | [Spec/L0/L0CardDuality.lean](Spec/L0/L0CardDuality.lean), [Spec/L0/L0CardTreeBound.lean](Spec/L0/L0CardTreeBound.lean), [Spec/L0/L0Path.lean](Spec/L0/L0Path.lean), [Spec/L0/L0TopMPool.lean](Spec/L0/L0TopMPool.lean), [Proc/L0Card.lean](Proc/L0Card.lean), [Amd64/L0CardSolver.lean](Amd64/L0CardSolver.lean) | `55`-fn `bwenL0CardSolverImg` (`p ≤ 16,384`, `leaf_iters ≤ 2³²`): polynomial `2·binomSum(p,K)-1` & root-screened `p_surv` BnB termination (`CR-1`), `CR-3` relaxed completeness & Pure BSS `ρ = 0` RSC (`bwenL0CardSolverX64_wp_global_opt_archimedean`, `bwenL0CardSolverX64_wp_unbounded_rsc_pure_bss_archimedean`), path (`q = 1..Q`), and Top-`M` Rashomon optimality. |
-| **Batched `B_tile = 16` `FIXED0`-Skipping `L0C1` Proof-Tree Checkers (`bwenL0CardCheckerImg`, `bwenL0CardCheckerAvx512Img`)** | [Proc/L0CardChecker.lean](Proc/L0CardChecker.lean), [Proc/L0CardCheckerAvx512.lean](Proc/L0CardCheckerAvx512.lean), [Amd64/L0CardChecker.lean](Amd64/L0CardChecker.lean), [Amd64/L0CardCheckerAvx512.lean](Amd64/L0CardCheckerAvx512.lean) | AVX2 `v4f64` (`37` fns) & EVEX-512 `v8f64` (`39` fns) 1-pass `L0C1` DFS proof-tree checkers certifying Best-`M` Rashomon, `M = 1` global optimality (`lam0 = 0` Pure BSS), `COMP_DISTINCT` SOS1 cluster branching, and `MinEffectFeas` (`δ_min > 0`) up to `p ≤ 16,384`. |
+| **Batched `B_tile = 16` `EL0PS-1+2+4` `L0C1` Proof-Tree Checkers (`bwenL0CardCheckerImg`, `bwenL0CardCheckerAvx512Img`)** | [Spec/L0/L0El0psScreen.lean](Spec/L0/L0El0psScreen.lean), [Spec/L0/L0El0psTricks.lean](Spec/L0/L0El0psTricks.lean), [Proc/L0CardChecker.lean](Proc/L0CardChecker.lean), [Proc/L0CardCheckerAvx512.lean](Proc/L0CardCheckerAvx512.lean), [Amd64/L0CardChecker.lean](Amd64/L0CardChecker.lean), [Amd64/L0CardCheckerAvx512.lean](Amd64/L0CardCheckerAvx512.lean) | `38/38` pure Tier-0 `EL0PS-1..4` soundness theorems (`FIX1`, `COMP_DISTINCT` `MP_COMP`/`MP_DOM0`, `OP_RESCREEN_MU` cascade, Kelley perspective multi-cut dual + exact `2^48` dyadic simplex) + closed AVX2 (`42` fns) & EVEX-512 (`44` fns) 1-pass `B_tile = 16` `L0C1` checkers with unfolded universal `Eventually (byteStep1 ...)` `Wp` theorems over `[ArchimedeanField R]`. |
 | **`ℚ^p → R^p` Archimedean Density & Primal Distance** | [Spec/ArchimedeanField.lean](Spec/ArchimedeanField.lean), [Spec/ArchimedeanLifts.lean](Spec/ArchimedeanLifts.lean) | Lifts `BwenProblem`, `UnifiedProb`, `L0BwenProb`, `CardFeas`, `MinEffectFeas`, `L0C1Feas`, and Top-`M` Rashomon certificates from `ℚ^p` to **any** `[ArchimedeanField R]` (e.g. `ℝ`, `CReal`, `ℚ`), plus sharp `ρ_min * ‖βOut - β*‖₂² ≤ 2 * tol` primal-distance bounds. |
 | **Tier-1 Attested W^X JIT Showcase (`0` Concurrency Axioms)** | [tier1/Examples/NativeNumOptX64.lean](../../../../tier1/Examples/NativeNumOptX64.lean) | `16` concrete attested x86-64 theorems (`<= std3 + _native_obs`), including 2-way parallel multi-shard `bwen_lasso_multishard_2way_certified` (`0` concurrency axioms) & live `Stage1L0CardImg -> L0C1 -> bwenL0CardCheckerImg` `l0_card_l0c1_checker_beers_law_attested`, plus hostile rejection & non-vacuity impossibility theorems (`0` obs axioms). |
 
@@ -200,14 +201,38 @@ bash LeanQbe/T/Examples/NumOpt/test/run_tests.sh
 
 ### Reproducible Benchmarks & SVG Charts
 ```bash
-# Quick end-to-end smoke (< 1 min; uses offline deterministic Beer-Lambert synthesis into bench/.cache/)
+# Quick end-to-end smoke (< 1 min; offline Voigt synthetic-catalog generator + Stage-2 DualShard & L0C1 JIT verification)
 bash LeanQbe/T/Examples/NumOpt/bench/reproduce_all.sh --quick
 
-# Full multi-band spectral benchmark suite
+# Full multi-band synthetic catalog mirror + C++ benchmarks + W^X JIT verification + SVG charts
 bash LeanQbe/T/Examples/NumOpt/bench/reproduce_all.sh --full
 ```
 
-For recorded benchmark headline tables (65-dataset convex suite, 288-task EM spectral `L0Card`
-head-to-head, 270-instance multi-noise Rashomon ROC, and live LeanQbe W^X JIT vs `g++ -O3`), see
+### DevRez Genoa (`8994f3810`) & `EL0PS-1+2+4` (`cb57f4e1d`) Highlights
+
+- **Live EVEX-512 Silicon Parity:** All `13` verified LeanQbe EVEX-512 `zmm` opcodes passed
+  **`92/92` bit-exact lanes** against both `<math.h> fma()` and Intel XED `ByteSem` on DevRez
+  AMD EPYC 9B14 (`192`-core Genoa); `bwenStage1Avx512Img` beat GCC 15.2 `-O3 -march=x86-64-v4` on
+  full real `gisette` (`6k×4955`, `227 MB`: `2,206.2 ms vs 2,295.3 ms`, `1.040×`), and
+  `bwenL0CardChecker{,Avx512}Img` ran **`1.03×–1.16×` faster than GCC 15.2 `-v4`** on `9/9` `L0C1`
+  proof trees.
+- **Convex & Exact `ℓ₀` Wins:** On the `65`-dataset convex portfolio (`65/65` Stage-2 certified),
+  `ours` beat `adelie` (`4.87×`), `celer` (`5.06×`), `skglm` (`6.51×`), `HiGHS QP` (`521×`), and
+  `OSQP` (`624×`), and was the **only solver to converge & certify** on full `E2006-tfidf`
+  (`16.1k×150.3k`, `20M` nnz) at `r = 0.01` (`24.97 s`) and `path50`. Across `182` `ℓ₀` tasks,
+  `bwen_l0_fast` reached `Δ_primal ≤ 1%` on `100.0%` (`33.6%` certified `≤ 1e-4` vs `0.0%` for all
+  5 upstream solvers). Adding verified `EL0PS-1+2+4` (`cb57f4e1d`) collapsed open hard-task gaps
+  **`15.7×`** (`253.1% → 16.1%`, `359×` on `gisette`), cut Frontier BnB nodes **`-19.2%`**, and
+  shrank `L0C1` proof trees **`-38.0%`** (up to `4.48×` faster on `FPbase M=10 CD`).
+- **Provenance Caveats:** (a) Genoa `s3a_jit_stage1` `f32` `1.12×–2.93×` used the `m = 1`
+  non-`PROPOSAL_ONLY` comparator (real production `f32` win is `1.38×` hybrid `f32 → f64` on
+  out-of-L3 `> 512 MB` matrices); (b) Genoa dense `C1..C6` ran raw `tol = 1e-10` (below the
+  float64 Rump floor on `C4`/`C5`, diagnosed & fixed by `C-T2` `eff_tol`, with `L15_sgl_overlap`
+  uncertified at raw `1e-10` under the iter cap); (c) 8-wide EVEX-512 vs 4-wide AVX2 exhibits
+  expected `1`-ULP (`~1e-16`) horizontal FMA-tree differences on `7` `DualShard` cases and `4/9`
+  `L0C1` proof trees (all `cert = 1`); (d) `fetch_spectral_datasets.py` is an offline Voigt
+  synthetic-catalog generator (primary empirical DOIs live in `bench/SPECTRAL_CATALOG.md`).
+
+For full benchmark provenance tables, hardware PMU/NUMA scaling, and per-tier breakdowns, see
 [docs/benchmark_provenance.md](../../../../docs/benchmark_provenance.md) and
 [bench/SPECTRAL_CATALOG.md](bench/SPECTRAL_CATALOG.md).

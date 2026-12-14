@@ -59,13 +59,13 @@ public theorem bwenVsolvCfgMem_eq_cells (cfgPtr : BitVec 64) (cfg : BwenVsolvCfg
       (cell64 (cfgPtr + 8#64 + 8#64) (u32PairToU64 cfg.enableScreen cfg.checkFreq) ⋆
         (cell64 (cfgPtr + 8#64 + 8#64 + 8#64) (u32PairToU64 cfg.warmStart cfg.reserved) ⋆
           emp)))) = _
-  rw [show cfgPtr + 8#64 + 8#64 = cfgPtr + 16#64 by bv_omega,
-      show cfgPtr + 16#64 + 8#64 = cfgPtr + 24#64 by bv_omega,
+  rw [show cfgPtr + 8#64 + 8#64 = cfgPtr + 16#64 by wnf_omega,
+      show cfgPtr + 16#64 + 8#64 = cfgPtr + 24#64 by wnf_omega,
       ← cell_i32_pair_eq_cell64 (cfgPtr + 16#64) cfg.enableScreen cfg.checkFreq,
       ← cell_i32_pair_eq_cell64 (cfgPtr + 24#64) cfg.warmStart cfg.reserved,
-      show cfgPtr + 16#64 + 4 = cfgPtr + 20#64 by bv_omega,
-      show cfgPtr + 24#64 + 4 = cfgPtr + 28#64 by bv_omega, sep_emp]
-  ac_rfl
+      show cfgPtr + 16#64 + 4 = cfgPtr + 20#64 by wnf_omega,
+      show cfgPtr + 24#64 + 4 = cfgPtr + 28#64 by wnf_omega, sep_emp]
+  fperm
 
 public theorem bwenVsolvStateMem_split_cert (stPtr : BitVec 64) (st : BwenVsolvStateStruct) :
     BwenVsolvStateMem stPtr st =
@@ -621,7 +621,7 @@ public theorem fullMem_view {probPtr cfgPtr stPtr : BitVec 64}
     BwenVsolvStateStruct.toWords BwenCertOutStruct.toWords ProbRest BufRest
   simp only [List.cons_append, List.nil_append]
   rw [bwenVsolvCfgMem_eq_cells]
-  constructor <;> intro h <;> exact sep_cast h (by ac_rfl)
+  constructor <;> intro h <;> exact sep_cast h (by fperm)
 
 public theorem mk_refresh_spec {probPtr cfgPtr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -643,10 +643,10 @@ public theorem mk_refresh_spec {probPtr cfgPtr stPtr : BitVec 64}
     array64 st.pRTmp sb.rTmpWs ⋆ R
   refine ⟨ps, pb, P, sb.betaWs, sb.rWs, R', ?_, hVal, hWf.1, hWf.2.2.2.2.2.2.1,
     fun rWs' m' hrL hm' _ => ?_⟩
-  · unfold FullMem VsolvStateMem at hm; dsimp only [R']; exact sep_cast hm (by ac_rfl)
+  · unfold FullMem VsolvStateMem at hm; dsimp only [R']; exact sep_cast hm (by fperm)
   · refine hCont rWs' m' ⟨hWf.1, hWf.2.1, hWf.2.2.1, hWf.2.2.2.1, hWf.2.2.2.2.1,
       hWf.2.2.2.2.2.1, hrL, hWf.2.2.2.2.2.2.2⟩ ?_
-    unfold FullMem VsolvStateMem; dsimp only [R'] at hm'; exact sep_cast hm' (by ac_rfl)
+    unfold FullMem VsolvStateMem; dsimp only [R'] at hm'; exact sep_cast hm' (by fperm)
 
 public theorem mk_rescale_spec {probPtr cfgPtr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -671,10 +671,10 @@ public theorem mk_rescale_spec {probPtr cfgPtr stPtr : BitVec 64}
     fun _ => hWf.1, hWf.2.2.2.2.2.2.1, hWf.2.1,
     fun ok thetaWs' cert' m' hthL hm' _ => ?_⟩
   · unfold FullMem at hm; rw [vsolvStateMem_split_cert, array64_split_null st.pBeta] at hm
-    dsimp only [R']; exact sep_cast hm (by ac_rfl)
+    dsimp only [R']; exact sep_cast hm (by fperm)
   · refine hCont ok thetaWs' cert' m' ⟨hWf.1, hthL, hWf.2.2⟩ ?_
     unfold FullMem; rw [vsolvStateMem_split_cert, array64_split_null st.pBeta]
-    dsimp only [VsolvStateRest, R'] at hm' ⊢; exact sep_cast hm' (by ac_rfl)
+    dsimp only [VsolvStateRest, R'] at hm' ⊢; exact sep_cast hm' (by fperm)
 
 public theorem mk_checkVal_spec {probPtr cfgPtr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -710,12 +710,12 @@ public theorem mk_checkVal_spec {probPtr cfgPtr stPtr : BitVec 64}
     hWf.1, hWf.2.1, hWf.2.2.2.2.2.2.2.1,
     fun ok w2nWs' cert' m' hw2nL hm' hok => ?_⟩
   · unfold FullMem at hm; rw [vsolvStateMem_split_cert] at hm
-    dsimp only [R']; exact sep_cast hm (by ac_rfl)
+    dsimp only [R']; exact sep_cast hm (by fperm)
   · refine hCont ok w2nWs' cert' m'
       ⟨hWf.1, hWf.2.1, hWf.2.2.1, hWf.2.2.2.1, hWf.2.2.2.2.1, hWf.2.2.2.2.2.1,
        hWf.2.2.2.2.2.2.1, hw2nL, hWf.2.2.2.2.2.2.2.2⟩ ?_ hok
     unfold FullMem; rw [vsolvStateMem_split_cert]
-    dsimp only [VsolvStateRest, R'] at hm' ⊢; exact sep_cast hm' (by ac_rfl)
+    dsimp only [VsolvStateRest, R'] at hm' ⊢; exact sep_cast hm' (by fperm)
 
 public theorem mk_primLo_spec {probPtr cfgPtr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -743,11 +743,11 @@ public theorem mk_primLo_spec {probPtr cfgPtr stPtr : BitVec 64}
   refine ⟨ps, pb, P, sb.betaPrevWs, sb.w2nWs, R', ?_, hVal,
     hWf.2.2.2.2.2.2.2.2.1, hWf.2.2.2.2.2.2.2.1,
     fun pLo w2nWs' m' hw2nL hm' hpLo => ?_⟩
-  · unfold FullMem VsolvStateMem at hm; dsimp only [R']; exact sep_cast hm (by ac_rfl)
+  · unfold FullMem VsolvStateMem at hm; dsimp only [R']; exact sep_cast hm (by fperm)
   · refine hCont pLo w2nWs' m'
       ⟨hWf.1, hWf.2.1, hWf.2.2.1, hWf.2.2.2.1, hWf.2.2.2.2.1, hWf.2.2.2.2.2.1,
        hWf.2.2.2.2.2.2.1, hw2nL, hWf.2.2.2.2.2.2.2.2⟩ ?_ hpLo
-    unfold FullMem VsolvStateMem; dsimp only [R'] at hm'; exact sep_cast hm' (by ac_rfl)
+    unfold FullMem VsolvStateMem; dsimp only [R'] at hm'; exact sep_cast hm' (by fperm)
 
 public theorem mk_primalUpper_spec {probPtr cfgPtr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -779,12 +779,12 @@ public theorem mk_primalUpper_spec {probPtr cfgPtr stPtr : BitVec 64}
     hWf.1, hWf.2.2.2.2.2.2.2.1,
     fun ok w2nWs' cert' m' hw2nL hm' hok => ?_⟩
   · unfold FullMem at hm; rw [vsolvStateMem_split_cert] at hm
-    dsimp only [R']; exact sep_cast hm (by ac_rfl)
+    dsimp only [R']; exact sep_cast hm (by fperm)
   · refine hCont ok w2nWs' cert' m'
       ⟨hWf.1, hWf.2.1, hWf.2.2.1, hWf.2.2.2.1, hWf.2.2.2.2.1, hWf.2.2.2.2.2.1,
        hWf.2.2.2.2.2.2.1, hw2nL, hWf.2.2.2.2.2.2.2.2⟩ ?_ hok
     unfold FullMem; rw [vsolvStateMem_split_cert]
-    dsimp only [VsolvStateRest, R'] at hm' ⊢; exact sep_cast hm' (by ac_rfl)
+    dsimp only [VsolvStateRest, R'] at hm' ⊢; exact sep_cast hm' (by fperm)
 
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore

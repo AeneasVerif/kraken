@@ -313,7 +313,7 @@ private theorem bwenCertOutMem_split_tmp (outPtr : BitVec 64) (s : BwenCertOutSt
   have hpair : array64 (outPtr + 32#64) [s.tmp_lo, s.tmp_hi] =
       (cell64 (outPtr + 32#64) s.tmp_lo ⋆ cell64 (outPtr + 40#64) s.tmp_hi) := by
     simp only [array64, sep_emp, BitVec.add_assoc]; rfl
-  rw [hpair]; ac_rfl
+  rw [hpair]; fperm
 
 private theorem bwenCertOutMem_join_tmp (outPtr : BitVec 64) (s : BwenCertOutStruct)
     (lo' hi' : BitVec 64) :
@@ -352,7 +352,7 @@ public theorem grpFlat_of_mem {probPtr betaPtr thetaPtr outPtr : BitVec 64} {ps 
     GrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs outL R m := by
   unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords at hm
   unfold GrpFlat GrpRest
-  exact sep_cast hm (by ac_rfl)
+  exact sep_cast hm (by fperm)
 
 public theorem mem_of_grpFlat {probPtr betaPtr thetaPtr outPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {betaWs thetaWs : List (BitVec 64)} {outL : BwenCertOutStruct}
@@ -363,7 +363,7 @@ public theorem mem_of_grpFlat {probPtr betaPtr thetaPtr outPtr : BitVec 64} {ps 
       array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R) m := by
   unfold GrpFlat GrpRest at hf
   unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords
-  exact sep_cast hf (by ac_rfl)
+  exact sep_cast hf (by fperm)
 
 
 private theorem probMem_col_slice {probPtr j : BitVec 64} {ps : BwenProbStruct}
@@ -398,7 +398,7 @@ private theorem probMem_col_slice {probPtr j : BitVec 64} {ps : BwenProbStruct}
     (if ps.nGroups = 0#64 then emp
      else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
           array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by ac_rfl)⟩
+          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by fperm)⟩
 
 public theorem iv_dot_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDot : Γ.Has "iv_dot_f64" ivDotF64Spec)
@@ -433,7 +433,7 @@ public theorem iv_dot_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (ProbMem probPtr ps pb ⋆ (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr outL ⋆ R)) m := by
     rw [bwenCertOutMem_split_tmp] at hm
-    exact sep_cast hm (by ac_rfl)
+    exact sep_cast hm (by fperm)
   refine head_wp_call hargs ?_
   refine hDot _ m _ X ⟨(pb.xWs.drop (j.toNat * P.n)).take P.n, thetaWs,
     outL.tmp_lo, outL.tmp_hi,
@@ -443,9 +443,9 @@ public theorem iv_dot_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   · intro mR hmR
     exact ⟨probMem_col_slice (R := (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr outL ⋆ R)
-        (sep_cast hmR (by ac_rfl)) hVal hj,
+        (sep_cast hmR (by fperm)) hVal hj,
       ⟨ProbMem probPtr ps pb ⋆ (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
-        BwenCertOutRest outPtr outL ⋆ R, sep_cast hmR (by ac_rfl)⟩⟩
+        BwenCertOutRest outPtr outL ⋆ R, sep_cast hmR (by fperm)⟩⟩
   · simp [List.length_take, List.length_drop, hPn]; omega
   · omega
   · unfold bwenMaxDim at hnM; omega
@@ -455,7 +455,7 @@ public theorem iv_dot_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ array64 thetaPtr thetaWs ⋆
         BwenCertOutMem outPtr out' ⋆ R) m' := by
       rw [← bwenCertOutMem_join_tmp outPtr outL lo' hi']
-      exact sep_cast hm' (by ac_rfl)
+      exact sep_cast hm' (by fperm)
     refine hk ok out' m' hPres (grpFlat_of_mem hmRe) fun hokT => ?_
     obtain ⟨hloF, hhiF, _, hloLe, hhiGe⟩ := hok hokT
     have hdotEq := dot_col_eq_xtVec (thetaWs := thetaWs) hVal j.toNat hj
@@ -500,7 +500,7 @@ public theorem iv_dot_and_norm_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   have hmDot : (cell64 (outPtr + 32#64) outL.tmp_lo ⋆ cell64 (outPtr + 40#64) outL.tmp_hi ⋆
       (ProbMem probPtr ps pb ⋆ (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr outL ⋆ R)) m := by
-    rw [bwenCertOutMem_split_tmp] at hm; exact sep_cast hm (by ac_rfl)
+    rw [bwenCertOutMem_split_tmp] at hm; exact sep_cast hm (by fperm)
   refine head_wp_call hargs (hDotNorm _ m _ X ⟨(pb.xWs.drop (j.toNat * P.n)).take P.n, thetaWs,
     outL.tmp_lo, outL.tmp_hi, _, hmDot, ?_,
     by simp [List.length_take, List.length_drop, hPn]; omega,
@@ -508,14 +508,14 @@ public theorem iv_dot_and_norm_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   · intro mR hmR
     exact ⟨probMem_col_slice (R := (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr outL ⋆ R)
-        (sep_cast hmR (by ac_rfl)) hVal hj,
+        (sep_cast hmR (by fperm)) hVal hj,
       ⟨ProbMem probPtr ps pb ⋆ (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
-        BwenCertOutRest outPtr outL ⋆ R, sep_cast hmR (by ac_rfl)⟩⟩
+        BwenCertOutRest outPtr outL ⋆ R, sep_cast hmR (by fperm)⟩⟩
   · let out' : BwenCertOutStruct := { outL with tmp_lo := s', tmp_hi := a2' }
     have hmRe : (ProbMem probPtr ps pb ⋆
         (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ array64 thetaPtr thetaWs ⋆
         BwenCertOutMem outPtr out' ⋆ R) m' := by
-      rw [← bwenCertOutMem_join_tmp outPtr outL s' a2']; exact sep_cast hm' (by ac_rfl)
+      rw [← bwenCertOutMem_join_tmp outPtr outL s' a2']; exact sep_cast hm' (by fperm)
     refine hk ok out' m' hPres (grpFlat_of_mem hmRe) fun hokT => ?_
     obtain ⟨hsF, ha2F, ha2NN, _, hS, hX⟩ := hok hokT
     have hxEq : ∀ i : Fin ps.n.toNat,
@@ -568,14 +568,14 @@ public theorem iv_norm_enclose_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   have hmEnc : (cell64 (outPtr + 32#64) outL.tmp_lo ⋆ cell64 (outPtr + 40#64) outL.tmp_hi ⋆
       (ProbMem probPtr ps pb ⋆ (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         array64 thetaPtr thetaWs ⋆ BwenCertOutRest outPtr outL ⋆ R)) m := by
-    rw [bwenCertOutMem_split_tmp] at hm; exact sep_cast hm (by ac_rfl)
+    rw [bwenCertOutMem_split_tmp] at hm; exact sep_cast hm (by fperm)
   refine head_wp_call hargs ?_
   refine hEnc _ m _ X ⟨outL.tmp_lo, outL.tmp_hi, _, hmEnc, fun ok lo' hi' m' hm' hok => ?_⟩
   let out' : BwenCertOutStruct := { outL with tmp_lo := lo', tmp_hi := hi' }
   have hmRe : (ProbMem probPtr ps pb ⋆
       (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ array64 thetaPtr thetaWs ⋆
       BwenCertOutMem outPtr out' ⋆ R) m' := by
-    rw [← bwenCertOutMem_join_tmp outPtr outL lo' hi']; exact sep_cast hm' (by ac_rfl)
+    rw [← bwenCertOutMem_join_tmp outPtr outL lo' hi']; exact sep_cast hm' (by fperm)
   refine hk ok out' m' hPres (grpFlat_of_mem hmRe) fun hokT => ?_
   obtain ⟨hloF, hhiF, hBd⟩ := hok hokT
   obtain ⟨errHi, ca, _, hcaF, hcaNN, hcaSq, herrLe, hloLe0, hhiGe0⟩ :=
@@ -607,7 +607,7 @@ public theorem coord_conj_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   exact hCoord _ m _ X ⟨ps, pb, P,
     (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
       array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R,
-    sep_cast hm (by ac_rfl), hVal, hj, hk⟩
+    sep_cast hm (by fperm), hVal, hj, hk⟩
 
 
 public theorem groupSgl_infconv_blockConj (P : UnifiedProb) (g : Fin P.effNg)

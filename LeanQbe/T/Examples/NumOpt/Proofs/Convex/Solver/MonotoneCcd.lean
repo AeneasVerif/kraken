@@ -99,15 +99,15 @@ private theorem bwenProbMem_split_ccd (p : BitVec 64) (ps : BwenProbStruct) :
             (cell64 (p + 8#64 + 8#64 + 8#64 + 8#64 + 8#64 + 8#64 + 8#64 + 8#64 + 8#64)
               ps.pHi ⋆ emp)))))))))) ⋆
       array64 (p + 80#64) [ps.pGroupPtr, ps.pGroupKind, ps.pGroupW]) = _
-  rw [show p + 8#64 + 8#64 = p + 16#64 by bv_omega,
-    show p + 16#64 + 8#64 = p + 24#64 by bv_omega,
-    show p + 24#64 + 8#64 = p + 32#64 by bv_omega,
-    show p + 32#64 + 8#64 = p + 40#64 by bv_omega,
-    show p + 40#64 + 8#64 = p + 48#64 by bv_omega,
-    show p + 48#64 + 8#64 = p + 56#64 by bv_omega,
-    show p + 56#64 + 8#64 = p + 64#64 by bv_omega,
-    show p + 64#64 + 8#64 = p + 72#64 by bv_omega, sep_emp]
-  ac_rfl
+  rw [show p + 8#64 + 8#64 = p + 16#64 by wnf_omega,
+    show p + 16#64 + 8#64 = p + 24#64 by wnf_omega,
+    show p + 24#64 + 8#64 = p + 32#64 by wnf_omega,
+    show p + 32#64 + 8#64 = p + 40#64 by wnf_omega,
+    show p + 40#64 + 8#64 = p + 48#64 by wnf_omega,
+    show p + 48#64 + 8#64 = p + 56#64 by wnf_omega,
+    show p + 56#64 + 8#64 = p + 64#64 by wnf_omega,
+    show p + 64#64 + 8#64 = p + 72#64 by wnf_omega, sep_emp]
+  fperm
 
 private theorem mul_toNat_col {j nB : BitVec 64} {n p : Nat}
     (hPn : nB.toNat = n) (hj : j.toNat < p) (hnM : n ≤ bwenMaxDim) (hpM : p ≤ bwenMaxDim) :
@@ -664,7 +664,7 @@ public theorem bwen_vsolv_monotone_ccd_cycle_wp (Γ : Env)
     rw [bwenProbMem_split_ccd]
     dsimp only [MemCcd]
     rw [hRconstDef]
-    constructor <;> intro h <;> exact sep_cast h (by ac_rfl)
+    constructor <;> intro h <;> exact sep_cast h (by fperm)
   clear hRconstDef
   have hm0 :
       (cell64 probPtr ps.n ⋆ cell64 (probPtr + 8#64) ps.p ⋆
@@ -682,11 +682,11 @@ public theorem bwen_vsolv_monotone_ccd_cycle_wp (Γ : Env)
       refine head_wp_call (vs := (probPtr, betaPtr, rPtr, ())) rfl
         (hRefr (probPtr, betaPtr, rPtr, ()) mem _ X
           ⟨ps, pb, P, betaWs, rWs, array64 cn2Ptr cn2Ws ⋆ R,
-            sep_cast hm (by ac_rfl), hValCopy, hbetaL, hrL,
+            sep_cast hm (by fperm), hValCopy, hbetaL, hrL,
             fun rWs0 m0 hr0L hm0Pack hrRefr => ?_⟩)
       clear hm hm0 hValCopy
       have hm0Ccd : MemCcd betaWs rWs0 m0 :=
-        (hMemEq betaWs rWs0 m0).mp (sep_cast hm0Pack (by ac_rfl))
+        (hMemEq betaWs rWs0 m0).mp (sep_cast hm0Pack (by fperm))
       clear hm0Pack
       -- Step 2: Covering CCD loop `while (j < p)` (`ts := [f64, i64]` for `(maxDiff, j, ())`)
       refine wp_loop_inv (ts := [f64, i64])
@@ -749,7 +749,7 @@ public theorem bwen_vsolv_monotone_ccd_cycle_wp (Γ : Env)
                       array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
                       array64 ps.pHi pb.hiWs ⋆ array64 betaPtr betaCur ⋆ array64 rPtr rCur ⋆
                       array64 cn2Ptr cn2Ws ⋆ Rconst,
-                    sep_cast hmR (by ac_rfl)⟩
+                    sep_cast hmR (by fperm)⟩
                 · exact ⟨cell64 probPtr ps.n ⋆ cell64 (probPtr + 8#64) ps.p ⋆
                       cell64 (probPtr + 24#64) ps.pX ⋆ cell64 (probPtr + 40#64) ps.pLamPos ⋆
                       cell64 (probPtr + 48#64) ps.pLamNeg ⋆ cell64 (probPtr + 56#64) ps.pRho ⋆
@@ -758,7 +758,7 @@ public theorem bwen_vsolv_monotone_ccd_cycle_wp (Γ : Env)
                       array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆
                       array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
                       array64 betaPtr betaCur ⋆ array64 cn2Ptr cn2Ws ⋆ Rconst,
-                    sep_cast hmR (by ac_rfl)⟩
+                    sep_cast hmR (by fperm)⟩
               refine head_wp_call
                 (vs := (ps.pX + (j * ps.n) * 8#64, rPtr, ps.n, ())) rfl
                 (hDot (ps.pX + (j * ps.n) * 8#64, rPtr, ps.n, ()) m1 _ X
@@ -871,12 +871,12 @@ public theorem bwen_vsolv_monotone_ccd_cycle_wp (Γ : Env)
                                        array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
                                        array64 betaPtr betaCur' ⋆ array64 rPtr rCur ⋆
                                        array64 cn2Ptr cn2Ws ⋆ Rconst) := by
-                                    rw [hRaxpyDef, hSliceEq]; ac_rfl
+                                    rw [hRaxpyDef, hSliceEq]; fperm
                                   rw [hEqA]; dsimp only [betaCur']; framecalc
                                 · have hmACcd : MemCcd betaCur' rCur' mA := by
                                     dsimp only [MemCcd]
                                     rw [hSliceEq]; rw [hRaxpyDef] at hmA
-                                    exact sep_cast hmA (by ac_rfl)
+                                    exact sep_cast hmA (by fperm)
                                   clear hmA hRaxpyDef
                                   have hTierNext := tier1LoopInv_step hPn jF hbL hTier1
                                     (hgetRho ▸ hCj.2.2.2.2.1) (hgetRho ▸ hCj.2.2.2.2.2.1)

@@ -1135,7 +1135,6 @@ private c0_subexpr! vsolvDotTier3Sub from bwen_vsolv_dot_body at
   [to_group, entry, to_jnz, jnzF, to_group, entry, to_jnz, jnzF]
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem bwen_vsolv_dot_tier1_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {aPtr bPtr n : BitVec 64} {as bs : List (BitVec 64)}
     {Ra Rb : Mem 64 → Prop} {mem : Mem 64}
@@ -1258,7 +1257,6 @@ private theorem bwen_vsolv_dot_tier1_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                     (VecF64LoopKit.vecFmaTreeInv4_hsum hS4 ha01 ha23 hs) (fun _ => by omega)
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem bwen_vsolv_dot_tier2_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {aPtr bPtr n : BitVec 64} {as bs : List (BitVec 64)}
     {Ra Rb : Mem 64 → Prop} {mem : Mem 64}
@@ -1377,7 +1375,6 @@ private theorem bwen_vsolv_dot_tier2_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                     (VecF64LoopKit.vecFmaTreeInv4_hsum hS2 ha01 ha23 hs) (fun _ => by omega)
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem bwen_vsolv_dot_tier3_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {aPtr bPtr n : BitVec 64} {as bs : List (BitVec 64)}
     {Ra Rb : Mem 64 → Prop} {mem : Mem 64}
@@ -1461,7 +1458,6 @@ private theorem bwen_vsolv_dot_tier3_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
             exact dotSoundLoop4Inv_combine (n := n.toNat) (by omega) hiEq hSnd1 hs01 hs23 hs
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 /-- `bwen_vsolv_dot` satisfies `bwenVsolvDotSpec` for both aliased and disjoint inputs
 (3-tier vectorized `v8f64`/`v4f64`/scalar). -/
 public theorem bwen_vsolv_dot_wp (Γ : Env) :
@@ -1638,7 +1634,6 @@ private c0_subexpr! vsolvAxpyTier2Sub from bwen_vsolv_axpy_body at
   [to_group, entry, to_jnz, jnzF, to_group, entry, to_jnz, jnzT]
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem bwen_vsolv_axpy_tier1_wp {Γ : Env} {Q : Post []} {X : XPost}
     {dstPtr srcPtr scale n : BitVec 64} {mem : Mem 64}
     {dstWs srcWs : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -1707,7 +1702,7 @@ private theorem bwen_vsolv_axpy_tier1_wp {Γ : Env} {Q : Post []} {X : XPost}
             rw [← hp1] at hS1
             exact ⟨by omega, by omega, p1,
               (show (i + 16#64).toNat = i.toNat + 8 + 8 by omega) ▸ hS1,
-              sep_cast hmFin (by ac_rfl)⟩
+              sep_cast hmFin (by fperm)⟩
         · ftactic =>
             refine wp_loop_inv_mu (ts := [i64])
               (fun (i, ()) ml2 => i.toNat ≤ n8 ∧ i.toNat % 8 = 0 ∧
@@ -1738,12 +1733,11 @@ private theorem bwen_vsolv_axpy_tier1_wp {Γ : Env} {Q : Post []} {X : XPost}
                   have hS0 := axpyPrefixInv_stepVec (d := 3) (by omega) hsrcL hPref2
                     (lane_splatV8 scale) hd0
                   rw [← hp0] at hS0
-                  exact ⟨by omega, by omega, p0, hi8.symm ▸ hS0, sep_cast hmFin (by ac_rfl)⟩
+                  exact ⟨by omega, by omega, p0, hi8.symm ▸ hS0, sep_cast hmFin (by fperm)⟩
               · tactic =>
                   exact hJtail i cur2 ml2 (by omega) hPref2 hml2
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem bwen_vsolv_axpy_tier2_wp {Γ : Env} {Q : Post []} {X : XPost}
     {dstPtr srcPtr scale n : BitVec 64} {mem : Mem 64}
     {dstWs srcWs : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -1811,7 +1805,7 @@ private theorem bwen_vsolv_axpy_tier2_wp {Γ : Env} {Q : Post []} {X : XPost}
             rw [← hp1] at hS1
             exact ⟨by omega, by omega, p1,
               (show (i + 8#64).toNat = i.toNat + 4 + 4 by omega) ▸ hS1,
-              sep_cast hmFin (by ac_rfl)⟩
+              sep_cast hmFin (by fperm)⟩
         · ftactic =>
             refine wp_loop_inv_mu (ts := [i64])
               (fun (i, ()) ml2 => i.toNat ≤ n4 ∧ i.toNat % 4 = 0 ∧
@@ -1842,12 +1836,11 @@ private theorem bwen_vsolv_axpy_tier2_wp {Γ : Env} {Q : Post []} {X : XPost}
                   have hS0 := axpyPrefixInv_stepVec (d := 2) (by omega) hsrcL hPref2
                     (lane_splatV4 scale) hd0
                   rw [← hp0] at hS0
-                  exact ⟨by omega, by omega, p0, hi4.symm ▸ hS0, sep_cast hmFin (by ac_rfl)⟩
+                  exact ⟨by omega, by omega, p0, hi4.symm ▸ hS0, sep_cast hmFin (by fperm)⟩
               · tactic =>
                   exact hJtail i cur2 ml2 (by omega) hPref2 hml2
 
 set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem bwen_vsolv_axpy_wp_rel (Γ : Env)
     (dstPtr srcPtr scale n : BitVec 64) (mem : Mem 64) (Q : Post []) (X : XPost)
     (dstWs srcWs : List (BitVec 64)) (R : Mem 64 → Prop)
@@ -1901,7 +1894,7 @@ private theorem bwen_vsolv_axpy_wp_rel (Γ : Env)
                   rw [hsj, hdj] at hrNew
                   have hStep := axpyPrefixInv_step1 hjLt hPref2 hrNew
                   subst hpNew
-                  exact ⟨hj1Le, _, hj1.symm ▸ hStep, sep_cast hmFin (by ac_rfl)⟩
+                  exact ⟨hj1Le, _, hj1.symm ▸ hStep, sep_cast hmFin (by fperm)⟩
               · tactic =>
                   have hjEq : j.toNat = n.toNat := by omega
                   refine hQ cur2 ml2 hcur2L hml2 fun idx => ?_
@@ -1984,7 +1977,7 @@ private theorem bwen_vsolv_axpy_wp_rel (Γ : Env)
                         rw [hs0, hd0] at hr0; rw [hs1, hd1] at hr1
                         rw [hs2, hd2] at hr2; rw [hs3, hd3] at hr3
                         have hStep := axpyPrefixInv_step4 hi3 hPref hp0 hp1 hp2 hp3 hr0 hr1 hr2 hr3
-                        exact ⟨hi4Le, hi4Mod, p3, hi4.symm ▸ hStep, sep_cast hmFin (by ac_rfl)⟩
+                        exact ⟨hi4Le, hi4Mod, p3, hi4.symm ▸ hStep, sep_cast hmFin (by fperm)⟩
                     · tactic =>
                         exact hJtail2 i cur ml (by omega) hPref hml
 
@@ -2198,7 +2191,6 @@ private theorem refreshRowInv_finish {P : UnifiedProb} {betaWs rCur : List (BitV
   rw [hresEq] at hrErr
   grind
 
-set_option maxHeartbeats 600000 in
 /-- `bwen_vsolv_refresh_residual` satisfies `bwenVsolvRefreshResidualSpec`. -/
 public theorem bwen_vsolv_refresh_residual_wp (Γ : Env)
     (hAxpy : Γ.Has "bwen_vsolv_axpy" bwenVsolvAxpySpec) :
@@ -2240,7 +2232,7 @@ public theorem bwen_vsolv_refresh_residual_wp (Γ : Env)
     intro rCur m0
     unfold ProbMem BwenProbMem BwenProbStruct.toWords
     dsimp only [Rrest]
-    constructor <;> intro h <;> exact sep_cast h (by ac_rfl)
+    constructor <;> intro h <;> exact sep_cast h (by fperm)
   have hm0 := (hMemEq rWs mem).mp hm
   clear hm
   sym =>
@@ -2271,7 +2263,7 @@ public theorem bwen_vsolv_refresh_residual_wp (Γ : Env)
               rename_i _ pNew hpNew hpL hmFin
               have hiLt : i.toNat < P.n := hPn ▸ (by assumption)
               obtain ⟨hi1, hi1Le, _⟩ := bv64_measure_sub1 hiLt hPnLt64
-              refine ⟨hi1Le, pNew, hpL.trans hrCurL, fun idx hidx => ?_, sep_cast hmFin (by ac_rfl)⟩
+              refine ⟨hi1Le, pNew, hpL.trans hrCurL, fun idx hidx => ?_, sep_cast hmFin (by fperm)⟩
               rw [hpNew]
               rw [hi1] at hidx
               by_cases hik : idx.val = i.toNat
@@ -2360,7 +2352,7 @@ public theorem bwen_vsolv_refresh_residual_wp (Γ : Env)
                                 Rxj ⋆ array64 ps.pY pb.yWs ⋆ array64 betaPtr betaWs ⋆ Rrest
                             have hmAx : (array64 rPtr r2 ⋆
                                 array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Rax) m2 := by
-                              rw [hSliceEq] at hm2; dsimp only [Rax]; exact sep_cast hm2 (by ac_rfl)
+                              rw [hSliceEq] at hm2; dsimp only [Rax]; exact sep_cast hm2 (by fperm)
                             have hgbj : betaWs[j.toNat]'(by omega) = betaWs.getD j.toNat 0#64 :=
                               getElem_eq_getD betaWs 0#64 (by omega) rfl
                             have hxjCol : ∀ i : Fin P.n,
@@ -2395,7 +2387,7 @@ public theorem bwen_vsolv_refresh_residual_wp (Γ : Env)
                                 array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆
                                 array64 betaPtr betaWs ⋆ array64 rPtr rNext ⋆ Rrest) mNext := by
                               rw [hSliceEq]; dsimp only [Rax] at hmNext
-                              exact sep_cast hmNext (by ac_rfl)
+                              exact sep_cast hmNext (by fperm)
                             sym =>
                               fsteps
                               tactic => exact hJoinOk rNext mNext hRowNext hmBack

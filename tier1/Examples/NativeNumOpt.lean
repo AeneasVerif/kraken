@@ -161,6 +161,7 @@ def BwenVsolvOutCertified (probSb auxSb outSb : SizedBytes) : Prop :=
     bytes64 aws = auxSb.toList ∧
     bytes64 ows = outSb.toList.take bwenOutHdrBytes ∧
     decodeOutHdr ows = some hdr ∧
+    hdr.status = 1#64 ∧ hdr.n.toNat = P.n ∧ hdr.p.toNat = P.p ∧
     betaWs.length = P.p ∧
     bytes64 betaWs = (outSb.toList.drop bwenOutHdrBytes).take (8 * P.p) ∧
     (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
@@ -406,7 +407,7 @@ public theorem bwenVsolvOutCertified_of_post {outLen pNat : Nat}
     BwenVsolvOutCertified probSb auxSb outSb := by
   obtain ⟨_, outBs, wb', houts, houtEq, hCert, _⟩ := hpost
   obtain ⟨pws, aws, ows, betaWs, P, hdr, hp, hdecP, ha, hows, hdecO,
-    _, _, _, hbl, hbetaB, hw⟩ := hCert rfl (by simp [sizedInputs])
+    hStat, hN, hP, hbl, hbetaB, hw⟩ := hCert rfl (by simp [sizedInputs])
   simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
     List.getElem_toArray, List.getElem_cons_zero, List.getElem_cons_succ] at hp ha
   have houtBsEq : outBs = outSb.toList := by
@@ -421,8 +422,8 @@ public theorem bwenVsolvOutCertified_of_post {outLen pNat : Nat}
   have htakeBeta : (outSb.toList.drop bwenOutHdrBytes).take (8 * P.p) =
       (wb'.drop bwenOutHdrBytes).take (8 * P.p) := by
     rw [← houtBsEq, houtEq, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
-  refine ⟨pws, aws, ows, betaWs, P, hdr, hp, hdecP, ha, htakeHdr ▸ hows, hdecO, hbl,
-    htakeBeta ▸ hbetaB, hw.2.2.2.2.2.2.2.2.2.1, hw.2.2.2.2.2.2.2.1, ?_, ?_⟩
+  refine ⟨pws, aws, ows, betaWs, P, hdr, hp, hdecP, ha, htakeHdr ▸ hows, hdecO,
+    hStat, hN, hP, hbl, htakeBeta ▸ hbetaB, hw.2.2.2.2.2.2.2.2.2.1, hw.2.2.2.2.2.2.2.1, ?_, ?_⟩
   · obtain ⟨sβ, hβ, hsβ, hgap⟩ := hw.unified_opt_gap
     exact ⟨sβ, hβ, hsβ, fun β' s' hβ' hs' => (hgap β' s' hβ' hs').1⟩
   · intro loVal hiVal hlo hhi hcurv hbwen
@@ -704,6 +705,425 @@ public theorem bwenProbOptCertified_of_dual_shard_2way_returns
 @[expose] public def sbWord64Nat (sb : SizedBytes) (k : Nat) : Nat :=
   Nat.land (Nat.shiftRight sb.n (64 * k)) mask64
 
+@[expose] public def sbWord64 (sb : SizedBytes) (k : Nat) : BitVec 64 :=
+  BitVec.ofNat 64 (sbWord64Nat sb k)
+
+@[expose] public def sbU32Word (sb : SizedBytes) (w0 idx : Nat) : Nat :=
+  let w := sbWord64Nat sb (w0 + idx / 2)
+  if idx % 2 == 0 then w % 2 ^ 32 else w / 2 ^ 32
+
+@[expose] public def sbAllRange (lo : Nat) : Nat → (Nat → Bool) → Bool
+  | 0, _ => true
+  | k + 1, f => f lo && sbAllRange (lo + 1) k f
+
+@[expose] public def f64BitsZero (b : BitVec 64) : Bool :=
+  (b &&& 0x7FFFFFFFFFFFFFFF#64) == 0#64
+
+@[expose] public def f64BitsNonneg (b : BitVec 64) : Bool :=
+  !f64Sign b || f64BitsZero b
+
+/-- Pure `BitVec 64` box-bound order validator (zero `f64ValRat` kernel unfolding!). -/
+@[expose] public def sbBoxPairOk (wLo wHi : BitVec 64) : Bool :=
+  let loFin := f64IsFinite wLo
+  let hiFin := f64IsFinite wHi
+  let loOk := loFin || wLo == 0xFFF0000000000000#64
+  let hiOk := hiFin || wHi == 0x7FF0000000000000#64
+  loOk && hiOk &&
+    (!(loFin && hiFin) ||
+     wLo == wHi ||
+     (!f64BitsNonneg wLo && f64BitsNonneg wHi) ||
+     (f64BitsZero wLo && f64BitsNonneg wHi))
+
+/-- Pure `O(1)`-unfolding `SizedBytes` validator certifying `∃ P, decodeProbWords pws = some P`
+for any `bytes64 pws = sb.toList` without unfolding `sb.toList`. -/
+@[expose] public def sbDecodeProbOk (sb : SizedBytes) : Bool :=
+  if sb.len < 64 || sb.len % 8 != 0 then false
+  else
+    let magic := sbWord64 sb 0
+    let ver := sbWord64 sb 1
+    let n := sbWord64Nat sb 2
+    let p := sbWord64Nat sb 3
+    let ng := sbWord64Nat sb 4
+    let flags := sbWord64 sb 5
+    let totalBytes := sbWord64Nat sb 7
+    let expected := bwenProbBytesSize n p ng
+    if !(magic == bwenWireMagic && ver == bwenWireVersion && flags == 0#64 &&
+        1 ≤ n && n ≤ bwenMaxDim && 1 ≤ p && p ≤ bwenMaxDim && ng ≤ p &&
+        expected != 0 && totalBytes == expected && sb.len == expected) then false
+    else
+      let offX := 8
+      let offY := offX + n * p
+      let offLp := offY + n
+      let offLn := offLp + p
+      let offRho := offLn + p
+      let offLo := offRho + p
+      let offHi := offLo + p
+      let offGPtr := offHi + p
+      let offGKind := offGPtr + bwenAlign8 ((ng + 1) * 4) / 8
+      let offGW := offGKind + bwenAlign8 (ng * 4) / 8
+      let xOk := sbAllRange offX (n * p) (fun k => f64IsFinite (sbWord64 sb k))
+      let yOk := sbAllRange offY n (fun k => f64IsFinite (sbWord64 sb k))
+      let lpOk := sbAllRange offLp p (fun k =>
+        let w := sbWord64 sb k; f64IsFinite w && f64BitsNonneg w)
+      let lnOk := sbAllRange offLn p (fun k =>
+        let w := sbWord64 sb k; f64IsFinite w && f64BitsNonneg w)
+      let rhoOk := sbAllRange offRho p (fun k =>
+        let w := sbWord64 sb k; f64IsFinite w && f64BitsNonneg w)
+      let boxOk := sbAllRange 0 p (fun j =>
+        sbBoxPairOk (sbWord64 sb (offLo + j)) (sbWord64 sb (offHi + j)))
+      let grpOk :=
+        if ng == 0 then true
+        else
+          decide (sbU32Word sb offGPtr 0 = 0) &&
+          decide (sbU32Word sb offGPtr ng = p) &&
+          sbAllRange 0 ng (fun g =>
+            decide (sbU32Word sb offGPtr g < sbU32Word sb offGPtr (g + 1)) &&
+            (decodeBlockKind (sbU32Word sb offGKind g)).isSome &&
+            (let w := sbWord64 sb (offGW + g); f64IsFinite w && f64BitsNonneg w))
+      xOk && yOk && lpOk && lnOk && rhoOk && boxOk && grpOk
+
+private theorem sbAllRange_sound {lo cnt : Nat} {f : Nat → Bool}
+    (h : sbAllRange lo cnt f = true) : ∀ i, i < cnt → f (lo + i) = true := by
+  induction cnt generalizing lo with
+  | zero => intro i hi; omega
+  | succ k ih =>
+    unfold sbAllRange at h
+    have ⟨h0, hrest⟩ := Bool.and_eq_true_iff.mp h
+    intro i hi
+    cases i with
+    | zero => simpa using h0
+    | succ i' =>
+      have h1 := ih hrest i' (by omega)
+      rwa [show lo + 1 + i' = lo + (i' + 1) by omega] at h1
+
+private theorem sbWord64_eq {sb : SizedBytes} {ws : List (BitVec 64)}
+    (h : bytes64 ws = sb.toList) {k : Nat} (hk : k < ws.length) :
+    ws.getD k 0#64 = sbWord64 sb k := by
+  have hw := bytes64_word_toNat_eq_land h hk
+  apply BitVec.eq_of_toNat_eq
+  have hlt : sbWord64Nat sb k < 2 ^ 64 := by
+    unfold sbWord64Nat; rw [land_mask64]; exact Nat.mod_lt _ (by decide)
+  unfold sbWord64
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  exact hw
+
+private theorem f64MagRat_nonneg_local (b : BitVec 64) : 0 ≤ f64MagRat b := by
+  have hpowPos : ∀ k : Nat, (0 : Rat) < pow2Nat k := fun k => by
+    induction k with
+    | zero => decide
+    | succ k ih => unfold pow2Nat; exact Rat.mul_pos (by decide) ih
+  have hinvNN : ∀ x : Rat, 0 < x → (0 : Rat) ≤ 1 / x := fun x hx => by
+    have hmul : (1 / x) * x = 1 := Rat.div_mul_cancel (by grind)
+    by_cases h0 : (0 : Rat) ≤ 1 / x
+    · exact h0
+    · exfalso
+      have hneg : 0 < -(1 / x) := by grind
+      have hp := Rat.mul_pos hneg hx
+      have heq : (-(1 / x)) * x = -((1 / x) * x) := by grind
+      rw [heq, hmul] at hp
+      exact absurd hp (by decide)
+  unfold f64MagRat; dsimp only
+  split
+  · exact Rat.mul_nonneg Rat.natCast_nonneg (by unfold pow2Z; exact hinvNN _ (hpowPos _))
+  · unfold pow2Z
+    split
+    · exact Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt (hpowPos _))
+    · exact Rat.mul_nonneg Rat.natCast_nonneg (hinvNN _ (hpowPos _))
+
+private theorem f64ValRat_zero_of_f64BitsZero {b : BitVec 64}
+    (hzero : f64BitsZero b = true) : f64ValRat b = 0 := by
+  have hz : (b &&& 0x7FFFFFFFFFFFFFFF#64) = 0#64 := eq_of_beq hzero
+  have he0 : f64Exp b = 0 := by
+    unfold f64Exp
+    have h1 : (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat = 0 := by rw [hz]; rfl
+    have h2 : (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat = b.toNat % 2 ^ 63 := by
+      have hm : (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 63 - 1 := by decide
+      rw [BitVec.toNat_and, hm, Nat.and_two_pow_sub_one_eq_mod]
+    have hm11 : (0x7FF#64 : BitVec 64).toNat = 2 ^ 11 - 1 := by decide
+    rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, hm11, Nat.and_two_pow_sub_one_eq_mod,
+      Nat.shiftRight_eq_div_pow]
+    have hpow : 2 ^ 63 = 2 ^ 52 * 2 ^ 11 := by decide
+    have hdiv : (b.toNat / 2 ^ 52) % 2 ^ 11 = (b.toNat % 2 ^ 63) / 2 ^ 52 := by
+      rw [hpow, Nat.mod_mul_right_div_self]
+    rw [hdiv, ← h2, h1]
+  have hm0 : f64Mant b = 0 := by
+    unfold f64Mant
+    have h1 : (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat = 0 := by rw [hz]; rfl
+    have h2 : (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat = b.toNat % 2 ^ 63 := by
+      have hm : (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 63 - 1 := by decide
+      rw [BitVec.toNat_and, hm, Nat.and_two_pow_sub_one_eq_mod]
+    have hm52 : (0x000FFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 52 - 1 := by decide
+    rw [BitVec.toNat_and, hm52, Nat.and_two_pow_sub_one_eq_mod]
+    have hpow : 2 ^ 63 = 2 ^ 52 * 2 ^ 11 := by decide
+    have hmod : b.toNat % 2 ^ 52 = (b.toNat % 2 ^ 63) % 2 ^ 52 := by
+      rw [hpow, Nat.mod_mul_right_mod]
+    rw [hmod, ← h2, h1]
+  have hmag0 : f64MagRat b = 0 := by unfold f64MagRat; rw [he0, hm0]; simp
+  unfold f64ValRat; rw [hmag0]; split <;> decide
+
+private theorem f64ValRat_nonneg_of_f64BitsNonneg {b : BitVec 64}
+    (h : f64BitsNonneg b = true) : 0 ≤ f64ValRat b := by
+  unfold f64BitsNonneg at h
+  rcases Bool.or_eq_true_iff.mp h with hns | hzero
+  · have hs : f64Sign b = false := by cases h1 : f64Sign b <;> simp [h1] at hns ⊢
+    unfold f64ValRat; simp [hs, f64MagRat_nonneg_local b]
+  · rw [f64ValRat_zero_of_f64BitsZero hzero]; decide
+
+private theorem f64ValRat_nonpos_of_not_f64BitsNonneg {b : BitVec 64}
+    (h : (!f64BitsNonneg b) = true) : f64ValRat b ≤ 0 := by
+  have hnf : f64BitsNonneg b = false := by cases h1 : f64BitsNonneg b <;> simp [h1] at h ⊢
+  unfold f64BitsNonneg at hnf
+  have hs : f64Sign b = true := by cases h1 : f64Sign b <;> simp [h1] at hnf ⊢
+  unfold f64ValRat; rw [hs]
+  have hm := f64MagRat_nonneg_local b
+  grind
+
+private theorem sbBoxPairOk_sound {wLo wHi : BitVec 64} (h : sbBoxPairOk wLo wHi = true) :
+    (match decodeLoBound wLo, decodeHiBound wHi with
+     | some l, some h => optBoundLe l h
+     | _, _ => false) = true := by
+  unfold sbBoxPairOk at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+  rcases h with ⟨⟨hLoOk, hHiOk⟩, hOrd⟩
+  unfold decodeLoBound decodeHiBound
+  cases hlf : f64IsFinite wLo <;> cases hhf : f64IsFinite wHi
+  · simp only [hlf, Bool.false_eq_true, false_or] at hLoOk
+    simp only [hhf, Bool.false_eq_true, false_or] at hHiOk
+    simp [hLoOk, hHiOk, optBoundLe]
+  · simp only [hlf, Bool.false_eq_true, false_or] at hLoOk
+    simp [hLoOk, optBoundLe]
+  · simp only [hhf, Bool.false_eq_true, false_or] at hHiOk
+    simp [hHiOk, optBoundLe]
+  · simp only [↓reduceIte, optBoundLe, decide_eq_true_eq]
+    simp only [hlf, hhf, Bool.and_self, Bool.not_true, Bool.false_eq_true, false_or] at hOrd
+    rcases hOrd with (heq | ⟨hnlo, hnhi⟩) | ⟨hzlo, hnhi⟩
+    · subst heq; exact Rat.le_refl
+    · exact Rat.le_trans (f64ValRat_nonpos_of_not_f64BitsNonneg hnlo)
+        (f64ValRat_nonneg_of_f64BitsNonneg hnhi)
+    · rw [f64ValRat_zero_of_f64BitsZero hzlo]
+      exact f64ValRat_nonneg_of_f64BitsNonneg hnhi
+
+private theorem decodeProbWords_exists_of_sbDecodeProbOk {sb : SizedBytes} {pws : List (BitVec 64)}
+    (hpSb : bytes64 pws = sb.toList) (hok : sbDecodeProbOk sb = true) :
+    ∃ P : UnifiedProb, decodeProbWords pws = some P := by
+  have hlen : pws.length * 8 = sb.len := by
+    have hl := congrArg List.length hpSb
+    rw [bytes64_length_eq, SizedBytes.toList_length] at hl
+    omega
+  unfold sbDecodeProbOk at hok
+  split at hok
+  · cases hok
+  · rename_i hlenOk
+    have hge8 : 8 ≤ pws.length := by
+      have : ¬(sb.len < 64) := by
+        intro hlt; apply hlenOk; simp [hlt]
+      omega
+    dsimp only at hok
+    split at hok
+    · cases hok
+    · rename_i hhdrNot
+      have hhdrB :
+          (sbWord64 sb 0 == bwenWireMagic && sbWord64 sb 1 == bwenWireVersion &&
+           sbWord64 sb 5 == 0#64 &&
+           decide (1 ≤ sbWord64Nat sb 2) && decide (sbWord64Nat sb 2 ≤ bwenMaxDim) &&
+           decide (1 ≤ sbWord64Nat sb 3) && decide (sbWord64Nat sb 3 ≤ bwenMaxDim) &&
+           decide (sbWord64Nat sb 4 ≤ sbWord64Nat sb 3) &&
+           (bwenProbBytesSize (sbWord64Nat sb 2) (sbWord64Nat sb 3) (sbWord64Nat sb 4) != 0) &&
+           (sbWord64Nat sb 7 ==
+             bwenProbBytesSize (sbWord64Nat sb 2) (sbWord64Nat sb 3) (sbWord64Nat sb 4)) &&
+           (sb.len ==
+             bwenProbBytesSize (sbWord64Nat sb 2) (sbWord64Nat sb 3) (sbWord64Nat sb 4))) =
+            true := by
+        cases h : (sbWord64 sb 0 == bwenWireMagic && sbWord64 sb 1 == bwenWireVersion &&
+           sbWord64 sb 5 == 0#64 &&
+           decide (1 ≤ sbWord64Nat sb 2) && decide (sbWord64Nat sb 2 ≤ bwenMaxDim) &&
+           decide (1 ≤ sbWord64Nat sb 3) && decide (sbWord64Nat sb 3 ≤ bwenMaxDim) &&
+           decide (sbWord64Nat sb 4 ≤ sbWord64Nat sb 3) &&
+           (bwenProbBytesSize (sbWord64Nat sb 2) (sbWord64Nat sb 3) (sbWord64Nat sb 4) != 0) &&
+           (sbWord64Nat sb 7 ==
+             bwenProbBytesSize (sbWord64Nat sb 2) (sbWord64Nat sb 3) (sbWord64Nat sb 4)) &&
+           (sb.len ==
+             bwenProbBytesSize (sbWord64Nat sb 2) (sbWord64Nat sb 3) (sbWord64Nat sb 4)))
+        · exact absurd (by simp [h]) hhdrNot
+        · rfl
+      simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at hhdrB
+      rcases hhdrB with
+        ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hMag, hVer⟩, hFl⟩, hn1⟩, hnMax⟩, hp1⟩, hpMax⟩, hngLe⟩, hexpNe⟩, htot⟩, hsbExp⟩
+      let n := sbWord64Nat sb 2
+      let p := sbWord64Nat sb 3
+      let ng := sbWord64Nat sb 4
+      change 1 ≤ n at hn1; change n ≤ bwenMaxDim at hnMax
+      change 1 ≤ p at hp1; change p ≤ bwenMaxDim at hpMax; change ng ≤ p at hngLe
+      change bwenProbBytesSize n p ng ≠ 0 at hexpNe
+      change sbWord64Nat sb 7 = bwenProbBytesSize n p ng at htot
+      change sb.len = bwenProbBytesSize n p ng at hsbExp
+      have hw0 := sbWord64_eq hpSb (k := 0) (by omega)
+      have hw1 := sbWord64_eq hpSb (k := 1) (by omega)
+      have hw2 := bytes64_word_toNat_eq_land hpSb (k := 2) (by omega)
+      have hw3 := bytes64_word_toNat_eq_land hpSb (k := 3) (by omega)
+      have hw4 := bytes64_word_toNat_eq_land hpSb (k := 4) (by omega)
+      have hw5 := sbWord64_eq hpSb (k := 5) (by omega)
+      have hw7 := bytes64_word_toNat_eq_land hpSb (k := 7) (by omega)
+      have hlenWords : pws.length = bwenProbBytesSize n p ng / 8 := by omega
+      have hexpDef : bwenProbBytesSize n p ng =
+          (bwenWireHdrBytes + n * p * 8 + n * 8 + p * 40) +
+          (if ng > 0 then bwenAlign8 ((ng + 1) * 4) + bwenAlign8 (ng * 4) + ng * 8 else 0) := by
+        unfold bwenProbBytesSize
+        have hcond : (n == 0 || p == 0 || n > bwenMaxDim || p > bwenMaxDim || ng > p) = false := by
+          simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not]; omega
+        rw [ite_eq_right (by rw [hcond]; exact Bool.false_ne_true)]
+        by_cases hng : ng > 0
+        · simp only [hng, ↓reduceIte]; omega
+        · simp only [hng, ↓reduceIte, Nat.add_zero]
+      have hbaseLe : 8 + n * p + n + 5 * p ≤ pws.length := by
+        unfold bwenWireHdrBytes at hexpDef
+        split at hexpDef <;> omega
+      simp only [Bool.and_eq_true] at hok
+      rcases hok with ⟨⟨⟨⟨⟨⟨hxOk, hyOk⟩, hlpOk⟩, hlnOk⟩, hrhoOk⟩, hboxOk⟩, hgrpOk⟩
+      unfold decodeProbWords
+      rw [ite_eq_right (by omega)]
+      dsimp only
+      have hhdrProp : pws.getD 0 0#64 = bwenWireMagic ∧ pws.getD 1 0#64 = bwenWireVersion ∧
+          pws.getD 5 0#64 = 0#64 ∧
+          1 ≤ (pws.getD 2 0#64).toNat ∧ (pws.getD 2 0#64).toNat ≤ bwenMaxDim ∧
+          1 ≤ (pws.getD 3 0#64).toNat ∧ (pws.getD 3 0#64).toNat ≤ bwenMaxDim ∧
+          (pws.getD 4 0#64).toNat ≤ (pws.getD 3 0#64).toNat ∧
+          bwenProbBytesSize (pws.getD 2 0#64).toNat (pws.getD 3 0#64).toNat
+            (pws.getD 4 0#64).toNat ≠ 0 ∧
+          (pws.getD 7 0#64).toNat =
+            bwenProbBytesSize (pws.getD 2 0#64).toNat (pws.getD 3 0#64).toNat
+              (pws.getD 4 0#64).toNat ∧
+          pws.length * 8 =
+            bwenProbBytesSize (pws.getD 2 0#64).toNat (pws.getD 3 0#64).toNat
+              (pws.getD 4 0#64).toNat := by
+        rw [hw0, hw1, hw2, hw3, hw4, hw5, hw7]
+        exact ⟨hMag, hVer, hFl, hn1, hnMax, hp1, hpMax, hngLe, hexpNe, htot, hlen.trans hsbExp⟩
+      rw [dite_eq_left hhdrProp]
+      unfold buildUnifiedProbFromValidated
+      dsimp only
+      have hxOk' : ((List.finRange n).all fun i =>
+          (List.finRange p).all fun j =>
+            f64IsFinite (pws.getD (8 + j.val * n + i.val) 0#64)) = true := by
+        rw [List.all_eq_true]; intro i _
+        rw [List.all_eq_true]; intro j _
+        have hidx : j.val * n + i.val < n * p := by
+          have hmul := Nat.mul_le_mul_right n (show j.val + 1 ≤ p by omega)
+          have hj := j.isLt; have hi := i.isLt
+          calc j.val * n + i.val < j.val * n + n := by omega
+            _ = (j.val + 1) * n := by rw [Nat.add_mul, Nat.one_mul]
+            _ ≤ p * n := hmul
+            _ = n * p := Nat.mul_comm p n
+        have hk := sbAllRange_sound hxOk (j.val * n + i.val) hidx
+        rw [sbWord64_eq hpSb (k := 8 + j.val * n + i.val) (by omega)]
+        simpa only [Nat.add_assoc] using hk
+      have hyOk' : probYOk pws n (8 + n * p) = true := by
+        unfold probYOk; rw [List.all_eq_true]; intro i _
+        have hk := sbAllRange_sound hyOk i.val i.isLt
+        rwa [sbWord64_eq hpSb (k := 8 + n * p + i.val) (by have := i.isLt; omega)]
+      have hnnOf : ∀ (off : Nat) (hbound : off + p ≤ pws.length),
+          sbAllRange off p
+            (fun k => let w := sbWord64 sb k; f64IsFinite w && f64BitsNonneg w) = true →
+          probNonnegVecOk pws p off = true := fun off hbound hr => by
+        unfold probNonnegVecOk; rw [List.all_eq_true]; intro j _
+        have hk := Bool.and_eq_true_iff.mp (sbAllRange_sound hr j.val j.isLt)
+        rw [sbWord64_eq hpSb (k := off + j.val) (by have := j.isLt; omega)]
+        exact Bool.and_eq_true_iff.mpr
+          ⟨hk.1, decide_eq_true (f64ValRat_nonneg_of_f64BitsNonneg hk.2)⟩
+      have hlpOk' := hnnOf (8 + n * p + n) (by omega) hlpOk
+      have hlnOk' := hnnOf (8 + n * p + n + p) (by omega) hlnOk
+      have hrhoOk' := hnnOf (8 + n * p + n + p + p) (by omega) hrhoOk
+      have hboxOk' : probBoxOk pws p (8 + n * p + n + p + p + p)
+          (8 + n * p + n + p + p + p + p) = true := by
+        unfold probBoxOk; rw [List.all_eq_true]; intro j _
+        have hk := sbAllRange_sound hboxOk j.val j.isLt
+        simp only [Nat.zero_add] at hk
+        rw [sbWord64_eq hpSb (k := 8 + n * p + n + p + p + p + j.val) (by have := j.isLt; omega),
+            sbWord64_eq hpSb (k := 8 + n * p + n + p + p + p + p + j.val)
+              (by have := j.isLt; omega)]
+        exact sbBoxPairOk_sound hk
+      have hgrpOk' : probGrpOk pws p ng (8 + n * p + n + p + p + p + p + p)
+          (8 + n * p + n + p + p + p + p + p + bwenAlign8 ((ng + 1) * 4) / 8)
+          (8 + n * p + n + p + p + p + p + p + bwenAlign8 ((ng + 1) * 4) / 8 +
+            bwenAlign8 (ng * 4) / 8) = true := by
+        unfold probGrpOk
+        by_cases hng0 : ng = 0
+        · have hngT : (ng == 0) = true := beq_iff_eq.mpr hng0
+          simp only [hngT, ↓reduceIte, probGPtrFn, probGKindOpt, Option.isSome_some,
+            Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
+          refine ⟨⟨rfl, rfl⟩, ?_⟩
+          rw [List.all_eq_true]; intro g _
+          have hgLt : g.val < 1 := by simpa only [hngT, ↓reduceIte] using g.isLt
+          have hg0 : g.val = 0 := by omega
+          simp only [Fin.val_castSucc, Fin.val_succ, hg0, beq_self_eq_true, ↓reduceIte,
+            Nat.zero_add, show (1 == 0) = false from rfl, Bool.false_eq_true]
+          exact decide_eq_true (Nat.lt_of_lt_of_le Nat.zero_lt_one hp1)
+        · have hngPos : 0 < ng := by omega
+          have hngF : (ng == 0) = false := beq_eq_false_iff_ne.mpr hng0
+          change (if (ng == 0) = true then true else _) = true at hgrpOk
+          simp only [hngF, Bool.false_eq_true, ↓reduceIte] at hgrpOk ⊢
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hgrpOk
+          rcases hgrpOk with ⟨⟨hg0, hglast⟩, hgall⟩
+          have halignLe : 8 + n * p + n + 5 * p + bwenAlign8 ((ng + 1) * 4) / 8 +
+              bwenAlign8 (ng * 4) / 8 + ng ≤ pws.length := by
+            unfold bwenWireHdrBytes at hexpDef
+            unfold bwenAlign8 at hexpDef ⊢
+            rw [ite_eq_left hngPos] at hexpDef
+            omega
+          have hu32Eq : ∀ (w0 idx : Nat), w0 + idx / 2 < pws.length →
+              getU32Word pws w0 idx = sbU32Word sb w0 idx := fun w0 idx hlt => by
+            unfold getU32Word sbU32Word; dsimp only
+            rw [bytes64_word_toNat_eq_land hpSb hlt]; rfl
+          have hptrLen : ∀ idx, idx ≤ ng →
+              8 + n * p + n + p + p + p + p + p + idx / 2 < pws.length := fun idx hle => by
+            unfold bwenAlign8 at halignLe; omega
+          have hkindLen : ∀ idx, idx < ng →
+              8 + n * p + n + p + p + p + p + p + bwenAlign8 ((ng + 1) * 4) / 8 + idx / 2 <
+                pws.length := fun idx hlt => by
+            unfold bwenAlign8 at halignLe ⊢; omega
+          simp only [Bool.and_eq_true, decide_eq_true_eq]
+          refine ⟨⟨?_, ?_⟩, ?_⟩
+          · unfold probGPtrFn; simp only [hngF, Bool.false_eq_true, ↓reduceIte]
+            rw [hu32Eq _ 0 (hptrLen 0 (by omega))]; exact hg0
+          · unfold probGPtrFn; simp only [hngF, Bool.false_eq_true, ↓reduceIte]
+            rw [hu32Eq _ ng (hptrLen ng (by omega))]; exact hglast
+          · rw [List.all_eq_true]; intro g _
+            have hgLt : g.val < ng := by
+              simpa only [hngF, Bool.false_eq_true, ↓reduceIte] using g.isLt
+            have hgi := sbAllRange_sound hgall g.val hgLt
+            simp only [Nat.zero_add, Bool.and_eq_true, decide_eq_true_eq] at hgi
+            simp only [Bool.and_eq_true, decide_eq_true_eq, probGPtrFn, probGKindOpt,
+              hngF, Bool.false_eq_true, ↓reduceIte, Fin.val_castSucc, Fin.val_succ]
+            rw [hu32Eq _ g.val (hptrLen g.val (by omega)),
+                hu32Eq _ (g.val + 1) (hptrLen (g.val + 1) (by omega)),
+                hu32Eq _ g.val (hkindLen g.val hgLt),
+                sbWord64_eq hpSb (k := 8 + n * p + n + p + p + p + p + p +
+                  bwenAlign8 ((ng + 1) * 4) / 8 + bwenAlign8 (ng * 4) / 8 + g.val)
+                  (by omega)]
+            exact ⟨⟨hgi.1.1, hgi.1.2⟩, hgi.2.1, f64ValRat_nonneg_of_f64BitsNonneg hgi.2.2⟩
+      let n' := (pws.getD 2 0#64).toNat
+      let p' := (pws.getD 3 0#64).toNat
+      let ng' := (pws.getD 4 0#64).toNat
+      have h7 :
+          ((List.finRange n').all fun i =>
+            (List.finRange p').all fun j =>
+              f64IsFinite (pws.getD (8 + j.val * n' + i.val) 0#64)) = true ∧
+          probYOk pws n' (8 + n' * p') = true ∧
+          probNonnegVecOk pws p' (8 + n' * p' + n') = true ∧
+          probNonnegVecOk pws p' (8 + n' * p' + n' + p') = true ∧
+          probNonnegVecOk pws p' (8 + n' * p' + n' + p' + p') = true ∧
+          probBoxOk pws p' (8 + n' * p' + n' + p' + p' + p')
+            (8 + n' * p' + n' + p' + p' + p' + p') = true ∧
+          probGrpOk pws p' ng' (8 + n' * p' + n' + p' + p' + p' + p' + p')
+            (8 + n' * p' + n' + p' + p' + p' + p' + p' +
+              bwenAlign8 ((ng' + 1) * 4) / 8)
+            (8 + n' * p' + n' + p' + p' + p' + p' + p' +
+              bwenAlign8 ((ng' + 1) * 4) / 8 + bwenAlign8 (ng' * 4) / 8) = true := by
+        dsimp only [n', p', ng']
+        rw [hw2, hw3, hw4]
+        exact ⟨hxOk', hyOk', hlpOk', hlnOk', hrhoOk', hboxOk', hgrpOk'⟩
+      rw [dite_eq_left h7]
+      exact ⟨_, rfl⟩
+
 @[expose] public def sbL0c1PoolM (certSb : SizedBytes) : Nat :=
   l0c1PoolM (BitVec.ofNat 64 (sbWord64Nat certSb 3))
 
@@ -717,16 +1137,28 @@ attested output `outSb` (`<= std3`). -/
     bytes64 pws = probSb.toList ∧
     bytes64 cws = certSb.toList ∧
     bytes64 ows = outSb.toList.take bwenOutHdrBytes ∧
+    cws.length ≥ l0c1HdrWords ∧
     cws.getD 0 0#64 = l0c1Magic ∧ cws.getD 1 0#64 = l0c1Version ∧
     cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
     cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
     cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
     f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+    (flagsBit &&& 0xFFFFFFFF000000F8#64) = 0#64 ∧
     poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
+    (if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧ 0 < f64ValRat dminBit
+     else dminBit = 0#64) ∧
     1 ≤ poolLen ∧ poolLen ≤ poolM ∧
-    ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+    ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧
+    f64IsFinite (ows.getD 1 0#64) = true ∧
+    f64IsFinite (ows.getD 2 0#64) = true ∧
+    f64IsFinite (ows.getD 3 0#64) = true ∧
+    ows.getD 4 0#64 = 0#64 ∧
     0 < (ows.getD 5 0#64).toNat ∧
-    ∀ P : UnifiedProb, decodeProbWords pws = some P →
+    ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧
+    ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+    ∃ P : UnifiedProb, decodeProbWords pws = some P ∧
+      kBit.toNat ≤ P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (cws.getD (l0c1HdrWords + j.val) 0#64) = true) ∧
       ∃ pHiWs pBetaWs : List (BitVec 64),
         bytes64 pHiWs = (outSb.toList.drop bwenOutHdrBytes).take (8 * poolM) ∧
         bytes64 pBetaWs =
@@ -764,6 +1196,7 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
     {hout : outLen ≤ workLen}
     {in0 in1 out0 probSb certSb outSb : SizedBytes}
     (h0 : in0 = probSb) (h1 : in1 = certSb) (ho : out0 = outSb)
+    (hprobOk : sbDecodeProbOk probSb = true)
     (houtHdrFit : bwenOutHdrBytes ≤ outLen)
     (houtFit : bwenOutHdrBytes + 8 * sbL0c1PoolM certSb +
       8 * (sbL0c1PoolM certSb * sbWord64Nat probSb 3) ≤ outLen)
@@ -775,10 +1208,11 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
   obtain ⟨_, outBs0, wb0, houts0, houtEq0, hW0⟩ := NativeProc.post_of_returns hret
   obtain ⟨pws, cws, ows, _, _, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
     poolLen, poolM, _, hpB, hcB, hows0, hcLen, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-    hTolF, hTolNN, _, hMDef, hM1, hMM, _, _, _, howL, how0, _, _, _, how4, how5, how6, _,
-    hpl1, hplM, _⟩ := hW0 rfl hi
+    hTolF, hTolNN, hFMask, hMDef, hM1, hMM, _, _, hDmOk, howL, how0, how1, how2, how3, how4, how5,
+    how6, how7, hpl1, hplM, _⟩ := hW0 rfl hi
   have hpSb : bytes64 pws = probSb.toList := by simpa [sizedInputs] using hpB
   have hcSb : bytes64 cws = certSb.toList := by simpa [sizedInputs] using hcB
+  obtain ⟨P, hdecP⟩ := decodeProbWords_exists_of_sbDecodeProbOk hpSb hprobOk
   have houtBs0Eq : outBs0 = outSb.toList := by
     have h1 : #[outBs0] = #[outSb.toList] := by simpa [sizedOutputs] using houts0.symm
     exact (List.cons.inj (congrArg Array.toList h1)).1
@@ -794,8 +1228,9 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
       exact hw3
     rw [hMDef, ← hFlagsW, hbv3]; rfl
   refine ⟨pws, cws, ows, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit, poolM, poolLen,
-    hpSb, hcSb, htakeHdr0 ▸ hows0, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-    hTolF, hTolNN, hMDef, hM1, hMM, hpl1, hplM, howL, how0, how4, how5, fun P hdecP => ?_⟩
+    hpSb, hcSb, htakeHdr0 ▸ hows0, hcLen, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    hTolF, hTolNN, hFMask, hMDef, hM1, hMM, hDmOk, hpl1, hplM, howL, how0, how1, how2, how3,
+    how4, how5, how6, how7, P, hdecP, ?_⟩
   have ⟨h3lt, hpEq⟩ := decodeProbWords_p_eq hdecP
   have hpSbEq : sbWord64Nat probSb 3 = P.p :=
     (bytes64_word_toNat_eq_land hpSb (k := 3) h3lt).symm.trans hpEq
@@ -803,8 +1238,8 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
     rw [← hPoolMSb, ← hpSbEq]; exact houtFit
   obtain ⟨outBs, ows', pHiWs, pBetaWs, tolBit', flagsBit', kBit', dminBit', nCompsBit', _,
     poolLen', _, houts, hows', hpHi, hpBeta, _, _, _, hTolW', hFlagsW', hKW', hDmW', hNcW', _,
-    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, how6', _,
-    hpHiL, hpBetaL, _, _, hPFin, hValid, _, hPV, hDom, hPerS, hComp⟩ :=
+    _, _, _, _, _, _, _, _, _, hkLeP, _, _, _, _, _, _, _, _, how6', _,
+    hpHiL, hpBetaL, _, _, hPFin, hValid, hLamF, hPV, hDom, hPerS, hComp⟩ :=
     l0_card_checker_rashomon_sound workLen outLen hout hi hpB hdecP hcB
       (hMDef.trans (congrArg l0c1PoolM hFlagsW.symm)) hFitP hret rfl
   have houtEq : outBs = outSb.toList := by
@@ -827,7 +1262,7 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
   have hDEq : dminBit' = dminBit := hDmW'.symm.trans hDmW
   have hNEq : nCompsBit' = nCompsBit := hNcW'.symm.trans hNcW
   subst hTEq; subst hFEq; subst hKEq; subst hDEq; subst hNEq
-  exact ⟨pHiWs, pBetaWs, houtEq ▸ hpHi, houtEq ▸ hpBeta, hpHiL, hpBetaL, hPFin,
+  exact ⟨hkLeP, hLamF, pHiWs, pBetaWs, houtEq ▸ hpHi, houtEq ▸ hpBeta, hpHiL, hpBetaL, hPFin,
     hValid, hPV, hDom, hPerS, hComp⟩
 
 end MultiShardAndL0C1Bridges
@@ -1021,6 +1456,8 @@ def closeL0C1CheckerGoal (probSbE certSbE : Expr) : MetaM Expr := do
   let h0 := Tier1.PostKit.mkDefEqRefl sbTy parts.inSbs[0]! probSbE
   let h1 := Tier1.PostKit.mkDefEqRefl sbTy parts.inSbs[1]! certSbE
   let ho ← mkEqRefl out0E
+  let hprobOk ← mkDecideProof
+    (← mkAppM ``Eq #[← mkAppM ``sbDecodeProbOk #[probSbE], mkConst ``true])
   let houtHdrFit ← mkDecideProof (← mkAppM ``LE.le #[mkConst ``bwenOutHdrBytes, mkNatLit outLen])
   let poolME ← mkAppM ``sbL0c1PoolM #[certSbE]
   let probPE ← mkAppM ``sbWord64Nat #[probSbE, mkNatLit 3]
@@ -1029,7 +1466,8 @@ def closeL0C1CheckerGoal (probSbE certSbE : Expr) : MetaM Expr := do
       ← mkAppM ``HMul.hMul #[mkNatLit 8, ← mkAppM ``HMul.hMul #[poolME, probPE]]]
   let houtFit ← mkDecideProof (← mkAppM ``LE.le #[fitLhs, mkNatLit outLen])
   mkAppM ``Exists.intro #[out0E,
-    ← mkAppM ``bwenL0C1CheckerCertified_of_returns_eq #[h0, h1, ho, houtHdrFit, houtFit, hRet]]
+    ← mkAppM ``bwenL0C1CheckerCertified_of_returns_eq
+      #[h0, h1, ho, hprobOk, houtHdrFit, houtFit, hRet]]
 
 def closeCheckOutGoal (probSbE certSbE : Expr) (outSbE? : Option Expr := none) : MetaM Expr := do
   let (_, probBA) ← evalSizedBytes probSbE

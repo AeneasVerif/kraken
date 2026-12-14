@@ -354,13 +354,13 @@ public theorem bwen_vsolv_init_state_wp (Γ : Env)
                     exact bwenVsolvWorkBytes_ne_zero_of_valid hn1 hnM hp1 hpM hngP h0n
                 · tactic =>
                     refine hRetFalse fun _ _ _ _ _ _ hle => ?_
-                    have hlt : wlen.toNat < needBv.toNat := by bv_omega
+                    have hlt : wlen.toNat < needBv.toNat := by wnf_omega
                     rw [hneedToNat] at hlt; omega
                 · tactic =>
                     have hne : needBv ≠ 0#64 := by assumption
                     have hneN : needNat ≠ 0 := fun h0 =>
                       hne (BitVec.eq_of_toNat_eq (by rw [hneedToNat, h0]; rfl))
-                    have hge : ¬(wlen.toNat < needBv.toNat) := by bv_omega
+                    have hge : ¬(wlen.toNat < needBv.toNat) := by wnf_omega
                     rw [hneedToNat] at hge
                     refine hFinish effNg _ (by assumption) heff hneN (by omega) ?_
                     dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]

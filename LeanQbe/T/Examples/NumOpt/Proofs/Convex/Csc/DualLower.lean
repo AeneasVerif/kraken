@@ -109,7 +109,7 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
     unfold CscProbMem BwenCscProbMem BwenCscProbStruct.toWords BwenCertOutMem
       BwenCertOutStruct.toWords
     dsimp only [Rprob, Rbeta]
-    constructor <;> intro h <;> exact sep_cast h (by ac_rfl)
+    constructor <;> intro h <;> exact sep_cast h (by fperm)
   have hm0 := (hProbEq out0 mem).mp hm
   clear hm
   have hRetErr : ∀ (outS : BwenCertOutStruct) (e d : BitVec 64) (m0 : Mem 64),
@@ -164,7 +164,7 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                    R)) mem := by
               have hm := (hProbEq out0 mem).mpr hm0
               rw [bwenCertOutMem_split_tmp] at hm
-              exact sep_cast hm (by ac_rfl)
+              exact sep_cast hm (by fperm)
             have hYT : ∀ mR,
                 (CscProbMem probPtr ps pb ⋆ Rbeta ⋆ array64 thetaPtr thetaWs ⋆
                   (Shield (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
@@ -177,7 +177,7 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                   (Shield (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
                    array64 (outPtr + 48#64)
                      [out0.certified, out0.screenedCount, out0.errCode])) ⋆ R,
-                sep_cast hmR (by ac_rfl)⟩⟩
+                sep_cast hmR (by fperm)⟩⟩
               unfold CscProbMem at hmR
               exact ⟨BwenCscProbMem probPtr ps ⋆ array64 ps.pColPtr pb.colPtrWs ⋆
                   array (t := i32) ps.pRowIdx pb.rowIdxWs ⋆ array64 ps.pVals pb.valsWs ⋆
@@ -191,7 +191,7 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                   (Shield (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
                    array64 (outPtr + 48#64)
                      [out0.certified, out0.screenedCount, out0.errCode])) ⋆ R,
-                sep_cast hmR (by ac_rfl)⟩
+                sep_cast hmR (by fperm)⟩
             refine head_wp_call
               (vs := (ps.pY, thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ())) rfl
               (hDot (ps.pY, thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ()) mem _ X
@@ -200,7 +200,7 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                   fun okDot lo1 hi1 m1 hm1 hokDot => ?_⟩)
             let out1 : BwenCertOutStruct := { out0 with tmp_lo := lo1, tmp_hi := hi1 }
             have hm1Exp := (hProbEq out1 m1).mp (by
-              rw [bwenCertOutMem_split_tmp]; exact sep_cast hm1 (by ac_rfl))
+              rw [bwenCertOutMem_split_tmp]; exact sep_cast hm1 (by fperm))
             clear hm1
             cases okDot
             · sym =>
@@ -223,7 +223,7 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                       R)) m1 := by
                   have hm1' := (hProbEq out1 m1).mpr hm1Exp
                   rw [bwenCertOutMem_split_tmp] at hm1'
-                  exact sep_cast hm1' (by ac_rfl)
+                  exact sep_cast hm1' (by fperm)
                 refine head_wp_call
                   (vs := (thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ())) rfl
                   (hNorm (thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ()) m1 _ X
@@ -232,7 +232,7 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                       fun okNorm lo2 hi2 m2 hm2 hokNorm => ?_⟩)
                 let out2 : BwenCertOutStruct := { out1 with tmp_lo := lo2, tmp_hi := hi2 }
                 have hm2Exp := (hProbEq out2 m2).mp (by
-                  rw [bwenCertOutMem_split_tmp]; exact sep_cast hm2 (by ac_rfl))
+                  rw [bwenCertOutMem_split_tmp]; exact sep_cast hm2 (by fperm))
                 clear hm2
                 cases okNorm
                 · sym =>

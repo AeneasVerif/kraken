@@ -1667,15 +1667,19 @@ def closeMultiShard2WayGoal (probSbE tolBitsE : Expr) : MetaM Expr := do
 
 private def s1FastWorkBytes (n p kMax poolM : Nat) : Nat :=
   let ps := Cases.align8 p
+  let maxCuts := 16
   let sz0 := 64 + p * 8 + poolM * 16 +
-    Cases.align8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1296 + 7 * p * 8
+    Cases.align8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1568 + 7 * p * 8
   let szGram := 2 * p * p * 8
   let szSos := 4 * Cases.align8 (p * 4) + Cases.align8 ((p + 1) * 4)
+  let szMc := maxCuts * n * 8 + maxCuts * p * 8 + p * 8 +
+    5 * maxCuts * 8 + 2 * Cases.align8 (p * 4) +
+    Cases.align8 (maxCuts * (64 + 2) * 4) + Cases.align8 (maxCuts * 4)
   let szRest := 5 * n * 8 + 16 * p * 8 + szSos + 5 * ps +
     15 * 64 * 8 + 2 * 64 * 64 * 8 +
     68 * 8 + 64 * 8 + 64 * 4 + 32 +
     7 * 66 * 8 + 16 * 66 * 8 +
-    131072 * 56 + 131072 * 16 + 524288 * 8
+    131072 * 56 + 131072 * 16 + 524288 * 8 + szMc
   sz0 + szGram + szRest
 
 private def encodeStage1FastEmitCfg (tolRel : Float) (maxNodes kCap poolM : Nat) : ByteArray :=
@@ -1729,9 +1733,22 @@ elab "native_bwen_l0c1_check" : tactic => withMainContext do
   let (``Exists, #[_, lam]) := goal.getAppFnArgs
     | throwError "native_bwen_l0c1_check: expected `∃ outSb, BwenL0C1CheckerCertified ...`"
   let body := match lam with | .lam _ _ b _ => b | _ => lam
-  let (``BwenL0C1CheckerCertified, #[probSbE, certSbE, _]) := body.getAppFnArgs
-    | throwError "native_bwen_l0c1_check: expected `∃ outSb, BwenL0C1CheckerCertified ...`"
-  closeMainGoal `native_bwen_l0c1_check (← closeL0C1CheckerGoal probSbE certSbE)
+  match body.getAppFnArgs with
+  | (``BwenL0C1CheckerCertified, #[probSbE, certSbE, _]) =>
+    closeMainGoal `native_bwen_l0c1_check (← closeL0C1CheckerGoal probSbE certSbE)
+  | (``And, #[lhs, rhs]) =>
+    let (``BwenL0C1CheckerCertified, #[probSbE, certSbE, _]) := lhs.getAppFnArgs
+      | throwError "native_bwen_l0c1_check: expected `BwenL0C1CheckerCertified ... ∧ ...`"
+    let exPf ← closeL0C1CheckerGoal probSbE certSbE
+    let (``Exists.intro, #[_, _, out0E, hCertE]) := exPf.getAppFnArgs
+      | throwError "native_bwen_l0c1_check: unexpected proof term from closeL0C1CheckerGoal"
+    let rhsInst := rhs.instantiate1 out0E
+    let hParams ← Lean.Meta.mkDecideProof rhsInst
+    let pairPf ← Lean.Meta.mkAppM ``And.intro #[hCertE, hParams]
+    let fullPf ← Lean.Meta.mkAppOptM ``Exists.intro #[none, some lam, some out0E, some pairPf]
+    closeMainGoal `native_bwen_l0c1_check fullPf
+  | _ =>
+    throwError "native_bwen_l0c1_check: expected `∃ outSb, BwenL0C1CheckerCertified ...`"
 
 elab "demo_beers_stage1_l0c1_cert_sb%" : term => do
   let certBA ← emitBeersLawStage1L0C1CertBA
@@ -1759,11 +1776,47 @@ public theorem bwen_lasso_multishard_2way_certified :
 /-- **Live Verified `L0C1` Proof-Tree Attested Theorem (`<= std3 + 1 _native_obs`):**
 Executes `bwenL0CardCheckerImg` (`bwen_l0_card_check_bytes`) live via W^X `mmap` on the compact
 `L0C1` binary proof tree emitted by `bwenStage1L0CardImg` on the `20×10` Beer-Lambert spectral
-unmixing instance, certifying exact Top-5 Rashomon global optimality! -/
+unmixing instance, certifying exact Top-5 Rashomon global optimality and binding all emitted
+instance parameters (`K = 3`, `poolM = 5`, `poolLen = 5`, `tol < 2^-13 ≈ 1.22e-4`, `lam0 = 0`,
+`leaves > 1`)! -/
 public theorem l0_card_l0c1_checker_beers_law_attested :
     ∃ outSb : SizedBytes,
-      BwenL0C1CheckerCertified demoBeersLawProbSb demoBeersStage1L0C1CertSb outSb := by
+      BwenL0C1CheckerCertified demoBeersLawProbSb demoBeersStage1L0C1CertSb outSb ∧
+      sbWord64Nat demoBeersStage1L0C1CertSb 4 = 3 ∧
+      sbL0c1PoolM demoBeersStage1L0C1CertSb = 5 ∧
+      f64Sign (sbWord64 demoBeersStage1L0C1CertSb 2) = false ∧
+      f64Exp (sbWord64 demoBeersStage1L0C1CertSb 2) ≤ 1009 ∧
+      (∀ j : Fin 10, sbWord64 demoBeersStage1L0C1CertSb (l0c1HdrWords + j.val) = 0#64) ∧
+      1 < sbWord64Nat outSb 5 ∧
+      sbWord64Nat outSb 6 = 5 ∧
+      sbWord64Nat outSb 7 = 5 := by
   native_bwen_l0c1_check
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): empty `probSb` impossible under
+`BwenL0C1CheckerCertified` (standalone existential `∃ P, decodeProbWords pws = some P`). -/
+public theorem l0_card_l0c1_empty_prob_impossible (certSb outSb : SizedBytes) :
+    ¬ BwenL0C1CheckerCertified ⟨0, 0⟩ certSb outSb := by
+  intro h
+  rcases h with ⟨pws, _, _, _, _, _, _, _, _, _, _, hpSb, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, P, hdecP, _⟩
+  have hlen := congrArg List.length hpSb
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  change 8 * pws.length = 0 at hlen
+  have hp0 : pws.length < 8 := by omega
+  unfold decodeProbWords at hdecP
+  simp [hp0] at hdecP
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): empty `outSb` impossible under
+`BwenL0C1CheckerCertified`. -/
+public theorem l0_card_l0c1_empty_out_impossible (probSb certSb : SizedBytes) :
+    ¬ BwenL0C1CheckerCertified probSb certSb ⟨0, 0⟩ := by
+  intro h
+  rcases h with ⟨_, _, ows, _, _, _, _, _, _, _, _, _, _, hows, _, _, _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, _, _, howL, _⟩
+  have hlen := congrArg List.length hows
+  rw [bytes64_length_eq, List.length_take, SizedBytes.toList_length] at hlen
+  change 8 * ows.length = min bwenOutHdrBytes 0 at hlen
+  omega
 
 end
 
@@ -1792,11 +1845,22 @@ run_meta do
     unless isNatObs ax || allowedStd3Axioms.contains ax do
       throwError "l0_card_l0c1_checker_beers_law_attested: unexpected axiom {ax}"
 
-  -- Probe live L0C1 output header stats & total shared W^X image count (`6` verified images)
+  for negNm in [``l0_card_l0c1_empty_prob_impossible, ``l0_card_l0c1_empty_out_impossible] do
+    let axsNeg ← collectAxioms negNm
+    for ax in axsNeg do
+      unless allowedStd3Axioms.contains ax do
+        throwError "{negNm}: expected <= std3 (0 obs axioms), got {axsNeg}"
+
+  -- Probe live L0C1 output header stats, parameter bindings, & shared W^X image count (`6`)
   let (_, certBA) ← evalSizedBytes (mkConst ``demoBeersStage1L0C1CertSb)
+  let tolF64 := Cases.readF64LE certBA 16
   let flags2 := Cases.readU64LE certBA 24
+  let kWord := Cases.readU64LE certBA 32
   let poolM := max 1 (((flags2 >>> 8) &&& 255).toNat)
   let maxD := max 1 (min 12 (((flags2 >>> 16) &&& 65535).toNat))
+  let mut lam0Zero := true
+  for j in [:10] do
+    if Cases.readU64LE certBA (64 + 8 * j) != 0 then lam0Zero := false
   let wLen := max 512 (l0c1CheckerWorkBytesHost 20 10 poolM maxD)
   let procE ← mkDsProcExpr ``bwenL0CardCheckerProc wLen 64
   let rChk ← LeanQbe.Attest.probeExec procE #[demoBeersLawProbBA, certBA] #[(0, 0, 64)]
@@ -1807,6 +1871,10 @@ run_meta do
   let plen := Cases.readU64LE hdr 48
   let pHi := Cases.readF64LE hdr 16
   let gapHi := Cases.readF64LE hdr 24
+  unless kWord == 3 && poolM == 5 && plen == 5 && leaves > 1 &&
+      tolF64 > 0.0 && tolF64 <= 1e-4 && lam0Zero do
+    throwError ("L0C1 parameter binding failed: " ++
+      s!"K={kWord}, poolM={poolM}, plen={plen}, leaves={leaves}, tol={tolF64}, lam0Zero={lam0Zero}")
   if LeanQbe.Native.hostArch? == some .x86_64 then
     unless rChk.mechanism == .native .x86_64 do
       throwError "expected .native .x86_64 for bwenL0CardCheckerImg, got {repr rChk.mechanism}"
@@ -1815,11 +1883,14 @@ run_meta do
       throwError "expected 6 shared W^X images (+DualShard +L0CardChecker), got {imgs}"
 
   IO.println ("NativeNumOptX64/Wave3 (multishard_2way_obs=" ++ s!"{natShard.size}" ++
-    s!", l0c1_cert_bytes={certBA.size}, l0c1_leaves={leaves}, l0c1_pool={plen}/{poolM}" ++
+    s!", l0c1_cert_bytes={certBA.size}, l0c1_K={kWord}, l0c1_tol={tolF64}" ++
+    s!", l0c1_leaves={leaves}, l0c1_pool={plen}/{poolM}" ++
     s!", l0c1_pHi={pHi}, l0c1_gapHi={gapHi}, shared_mmap_images=6) -> PASS")
 
 #print axioms bwen_lasso_multishard_2way_certified
 #print axioms l0_card_l0c1_checker_beers_law_attested
+#print axioms l0_card_l0c1_empty_prob_impossible
+#print axioms l0_card_l0c1_empty_out_impossible
 
 end Wave3MultiShardAndL0C1
 

@@ -318,7 +318,7 @@ private theorem bwenCertOutMem_tmp_split (outPtr : BitVec 64) (out : BwenCertOut
   simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero]
   rw [BitVec.add_assoc, show (32#64 : BitVec 64) + BitVec.ofNat 64 (8 * 1) = 40#64 from rfl]
   simp only [array64, sep_emp]
-  ac_rfl
+  fperm
 
 private theorem probMem_has_col {probPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {P : UnifiedProb} {R : Mem 64 → Prop} {m : Mem 64}
@@ -349,7 +349,7 @@ private theorem probMem_has_col {probPtr : BitVec 64} {ps : BwenProbStruct} {pb 
           ((pb.xWs.drop (j.toNat * P.n)).drop P.n)) := by
     rw [array64_split_at ps.pX pb.xWs (j.toNat * P.n) (by omega),
       array64_split_at _ (pb.xWs.drop (j.toNat * P.n)) P.n (by simp; omega)]
-    ac_rfl
+    fperm
   rw [hsplit] at hm
   exact ⟨BwenProbMem probPtr ps ⋆
     array64 ps.pX (pb.xWs.take (j.toNat * P.n)) ⋆
@@ -361,7 +361,7 @@ private theorem probMem_has_col {probPtr : BitVec 64} {ps : BwenProbStruct} {pb 
      else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
           array (t := i32) ps.pGroupKind pb.gKindWs ⋆
           array64 ps.pGroupW pb.gWws) ⋆ R,
-    sep_cast hm (by ac_rfl)⟩
+    sep_cast hm (by fperm)⟩
 
 /-- One-shot `iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)` caller on
 `ScreenMem`: preserves `ScreenMem` (updating only `tmp_lo, tmp_hi`) and delivers the exact
@@ -399,7 +399,7 @@ private theorem wp_call_iv_dot_col {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   have hmSplit : (cell64 (outPtr + 32#64) out.tmp_lo ⋆
       cell64 (outPtr + 40#64) out.tmp_hi ⋆ Rrest) m := by
     unfold ScreenMem at hm; rw [bwenCertOutMem_tmp_split] at hm
-    exact sep_cast hm (by dsimp only [Rrest]; ac_rfl)
+    exact sep_cast hm (by dsimp only [Rrest]; fperm)
   have hPn := hVal.1; have hxL := hVal.2.2.2.2.2.2.2.2.2.2.2.1
   have hnM := P.hn.2; unfold bwenMaxDim at hnM
   have hcolLen : colWs.length = ps.n.toNat := by
@@ -414,16 +414,16 @@ private theorem wp_call_iv_dot_col {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         array (t := i8) screenPtr scrBs ⋆
         (array64 outPtr [out.D_lo, out.P_hi, out.gap_hi, out.rad_hi] ⋆
          array64 (outPtr + 48#64) [out.certified, out.screenedCount, out.errCode]) ⋆ R)
-        hVal j hj (sep_cast hmR (by dsimp only [Rrest]; ac_rfl)),
+        hVal j hj (sep_cast hmR (by dsimp only [Rrest]; fperm)),
       ⟨ProbMem probPtr ps pb ⋆ array64 colNormPtr colNormWs ⋆
         array (t := i8) screenPtr scrBs ⋆
         (array64 outPtr [out.D_lo, out.P_hi, out.gap_hi, out.rad_hi] ⋆
          array64 (outPtr + 48#64) [out.certified, out.screenedCount, out.errCode]) ⋆ R,
-       sep_cast hmR (by dsimp only [Rrest]; ac_rfl)⟩⟩
+       sep_cast hmR (by dsimp only [Rrest]; fperm)⟩⟩
   · have hmBack : ScreenMem probPtr ps pb thetaPtr thetaWs colNormPtr colNormWs
         screenPtr scrBs outPtr { out with tmp_lo := lo', tmp_hi := hi' } R m' := by
       unfold ScreenMem; rw [bwenCertOutMem_tmp_split]
-      exact sep_cast hm' (by dsimp only [Rrest]; ac_rfl)
+      exact sep_cast hm' (by dsimp only [Rrest]; fperm)
     refine hcont ok lo' hi' m' hmBack fun hokT => ?_
     obtain ⟨hloF, hhiF, _, hloLe, hhiGe⟩ := hok hokT
     refine ⟨hloF, hhiF, ?_⟩
@@ -471,7 +471,7 @@ private theorem wp_call_group_is_pure {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     (hPure _ m _ X ⟨ps, pb, P,
       array64 thetaPtr thetaWs ⋆ array64 colNormPtr colNormWs ⋆
         array (t := i8) screenPtr scrBs ⋆ BwenCertOutMem outPtr out ⋆ R,
-      sep_cast hm (by unfold ScreenMem; ac_rfl),
+      sep_cast hm (by unfold ScreenMem; fperm),
       hVal, hg01, hg1p, fun ok _ => hcont ok⟩)
 
 /-! ## 3. Structural Sub-ASTs (`c0_subexpr!`) for the Three Block Branches -/

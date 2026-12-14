@@ -103,7 +103,7 @@ public theorem bwen_check_cert_validated_wp (Γ : Env)
                     array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr out1 ⋆
                     (array64 work2nPtr w2nWs1 ⋆ R)) m1 := by
                   simp only [hbNe, ↓reduceIte]
-                  exact sep_cast hm1 (by ac_rfl)
+                  exact sep_cast hm1 (by fperm)
                 refine head_wp_call (vs := (probPtr, betaPtr, thetaPtr, outPtr, ())) rfl
                   (hDual (probPtr, betaPtr, thetaPtr, outPtr, ()) m1 _ X
                     ⟨ps, pb, P, betaWs, thetaWs, out1, array64 work2nPtr w2nWs1 ⋆ R,
@@ -115,7 +115,7 @@ public theorem bwen_check_cert_validated_wp (Γ : Env)
                     array64 thetaPtr thetaWs ⋆ array64 work2nPtr w2nWs1 ⋆
                     array64 outPtr [out2.D_lo, out2.P_hi, out2.gap_hi, out2.rad_hi, out2.tmp_lo,
                       out2.tmp_hi, out2.certified, out2.screenedCount, out2.errCode] ⋆ R) m2 :=
-                  sep_cast hm2 (by dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords]; ac_rfl)
+                  sep_cast hm2 (by dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords]; fperm)
                 sym =>
                   fsteps
                   · ftactic =>
@@ -196,10 +196,10 @@ public theorem bwen_check_cert_validated_wp (Γ : Env)
                               bwenErrDualNonfin]
                             framecalc
                   · tactic =>
-                      exact hQ false w2nWs1 out2 m2 hw2n1 (sep_cast hm2 (by ac_rfl))
+                      exact hQ false w2nWs1 out2 m2 hw2n1 (sep_cast hm2 (by fperm))
                         (fun h => nomatch h)
             · tactic =>
-                exact hQ false w2nWs1 out1 m1 hw2n1 (sep_cast hm1 (by ac_rfl)) (fun h => nomatch h)
+                exact hQ false w2nWs1 out1 m1 hw2n1 (sep_cast hm1 (by fperm)) (fun h => nomatch h)
     · tactic =>
         refine hQ false w2nWs
           ⟨ivNInfBits, ivPInfBits, ivPInfBits, ivPInfBits, out0.tmp_lo, out0.tmp_hi,

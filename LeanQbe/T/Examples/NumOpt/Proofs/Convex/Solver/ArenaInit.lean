@@ -280,7 +280,7 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
         rwa [array64_eq_bytes bufPtr pws h8pws, hpwsB]
       rw [hSplit8] at hm1
       dsimp only [BwenProbMem, BwenProbStruct.toWords] at hm1
-      exact sep_cast hm1 (by ac_rfl)
+      exact sep_cast hm1 (by fperm)
     have hBack : ∀ (ps' : BwenProbStruct) (m' : Mem 64),
         (array64 bufPtr [pws.getD 0 0#64, pws.getD 1 0#64, pws.getD 2 0#64,
           pws.getD 3 0#64, pws.getD 4 0#64, pws.getD 5 0#64, pws.getD 6 0#64, pws.getD 7 0#64] ⋆
@@ -289,7 +289,7 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
         (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m' := by
       intro ps' m' hm'
       rw [← hpwsB, ← array64_eq_bytes bufPtr pws h8pws, hSplit8]
-      exact sep_cast hm' (by ac_rfl)
+      exact sep_cast hm' (by fperm)
     have hDecSame : ∀ (pws' : List (BitVec 64)) (P : UnifiedProb),
         bytes64 pws' = pBs → decodeProbWords pws' = some P → decodeProbWords pws = some P := by
       intro pws' P hb hdec
@@ -580,13 +580,13 @@ public theorem bwen_vsolv_init_state_arena_wp (Γ : Env)
                     exact bwenVsolvWorkBytes_ne_zero_of_valid hn1 hnM hp1 hpM hngP h0n
                 · tactic =>
                     refine hRetFalse fun _ _ _ _ _ _ hle => ?_
-                    have hlt : wlen.toNat < needBv.toNat := by bv_omega
+                    have hlt : wlen.toNat < needBv.toNat := by wnf_omega
                     rw [hneedToNat] at hlt; omega
                 · tactic =>
                     have hne : needBv ≠ 0#64 := by assumption
                     have hneN : needNat ≠ 0 := fun h0 =>
                       hne (BitVec.eq_of_toNat_eq (by rw [hneedToNat, h0]; rfl))
-                    have hge : ¬(wlen.toNat < needBv.toNat) := by bv_omega
+                    have hge : ¬(wlen.toNat < needBv.toNat) := by wnf_omega
                     rw [hneedToNat] at hge
                     refine hFinish effNg _ (by assumption) heff hneN (by omega) ?_
                     dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]
