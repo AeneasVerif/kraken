@@ -173,7 +173,7 @@ class TestHubIsolationAndNoLegacy(unittest.TestCase):
         super().setUpClass()
         _install_repo_import_cache(cls)
     def test_no_legacy_libs_or_imports(self) -> None:
-        self.assertEqual(len(sh.ALL_HUBS), 13)
+        self.assertEqual(len(sh.ALL_HUBS), 14)
         for hub in sh.ALL_HUBS:
             self.assertNotIn("Legacy", hub)
         self.assertFalse((REPO_ROOT / "LeanQbeLegacyTest").exists())
