@@ -32,6 +32,8 @@ def corpus : List String := [
   "ldrh w0, [x1, #6]", "ldurh w0, [x1, #-6]", "strh w0, [x1, #8]", "sturh w0, [x1, #-8]",
   "ldrsh w0, [x1, #6]", "ldrsh x0, [x1, #6]", "ldursh x0, [x1, #-6]",
   "ldrsw x0, [x1, #8]", "ldrsw x0, sym", "ldursw x0, [x1, #-8]", "ldpsw x0, x1, [sp, #8]",
+  "str x0, [x1, x2, sxtx #3]", "str w0, [x1, w2, sxtw]", "strb w0, [x1], #1", "strh w0, [x1, #-2]!",
+  "ldrsw x0, [x1, x2]", "ldrsh x0, [x1], #-2", "ldpsw x0, x1, [x2, #8]!", "stp w0, w1, [x2], #-8",
   -- arithmetic (extended, immediate, shifted)
   "add x0, x1, #42", "add x0, x1, #42, lsl #12", "add sp, sp, #16", "add x0, x0, :lo12:sym",
   "add x0, x1, w2, uxtw #2", "add sp, x1, x2", "add x0, x1, x2, sxtx #3",
