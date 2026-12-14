@@ -28,7 +28,10 @@ zero floats, zero recursion, `<= 4` GPR args/fn Extended C0 kernel:
   positively collinear endpoint tangents (`cross == 0`, `dot > 0`) for arbitrary positive weights
   `1 <= w <= 2^14`.
 * `brep_lathe_check_pinch_guard`: `R08` hourglass lathe `r = 0` classifier distinguishing
-  regular profiles (`1`), interior pinch singularities (`2`), and invalid/negative profiles (`0`).
+  regular profiles (`1`), interior pinch singularities (`2`), and invalid/negative or collapsed
+  2-point on-axis profiles (`0`). Multi-segment `R08` caller obligation: two cubic segments
+  meeting at an `r = 0` hourglass waist MUST be passed concatenated or have their join vertex
+  independently checked `r > 0`.
 * `brep_helix_check_rational_guard`: `R03` (`helix.zip`) fail-closed transcendental constant-pitch
   helix gate (`0` = `FAIL_CLOSED_TRANSCENDENTAL_HELIX`, `1` = `ALGEBRAIC_ADMISSIBLE`).
 -/
@@ -94,21 +97,6 @@ _Static_assert(offsetof(BrepBezierBox3, zmin) == 32, \"BrepBezierBox3.zmin\");
 _Static_assert(offsetof(BrepBezierBox3, zmax) == 40, \"BrepBezierBox3.zmax\");
 _Static_assert(offsetof(BrepBezierBox3, scale_den) == 48, \"BrepBezierBox3.scale_den\");
 _Static_assert(offsetof(BrepBezierBox3, pad) == 56, \"BrepBezierBox3.pad\");
-
-/* 32-byte LP64 ABI-locked fail-closed R03 transcendental helix descriptor. */
-typedef struct {
-  i64 sweep_nz;    /* offset 0  */
-  i64 pitch_nz;    /* offset 8  */
-  i64 radius_pos;  /* offset 16 */
-  i64 const_pitch; /* offset 24 */
-} BrepHelixGuardView;
-
-_Static_assert(sizeof(BrepHelixGuardView) == 32, \"BrepHelixGuardView must be 32 bytes\");
-_Static_assert(offsetof(BrepHelixGuardView, sweep_nz) == 0, \"BrepHelixGuardView.sweep_nz\");
-_Static_assert(offsetof(BrepHelixGuardView, pitch_nz) == 8, \"BrepHelixGuardView.pitch_nz\");
-_Static_assert(offsetof(BrepHelixGuardView, radius_pos) == 16, \"BrepHelixGuardView.radius_pos\");
-_Static_assert(offsetof(BrepHelixGuardView, const_pitch) == 24,
-               \"BrepHelixGuardView.const_pitch\");
 
 #endif
 "
@@ -238,7 +226,9 @@ u64 brep_bezier_check_c1_join(const BrepRatCtrlPt *seg_a, const BrepRatCtrlPt *s
   return 1ULL;
 }
 
-/* 4. R08 hourglass lathe r = 0 pinch classifier (0=invalid, 1=regular, 2=interior pinch). */
+/* 4. R08 hourglass lathe r = 0 pinch classifier (0=invalid, 1=regular, 2=interior pinch).
+ *    Rejects collapsed 2-point on-axis segments (n_pts == 2 && r0 == 0 && rl == 0).
+ *    Multi-segment caller obligation: concatenate segments or check join vertex r > 0. */
 u64 brep_lathe_check_pinch_guard(const BrepRatCtrlPt *profile, u64 n_pts) {
   if (n_pts < 2ULL) return 0ULL;
   i64 r0 = profile[0].wx;
@@ -250,6 +240,11 @@ u64 brep_lathe_check_pinch_guard(const BrepRatCtrlPt *profile, u64 n_pts) {
   i64 wl = profile[last].w;
   if (((u64)wl - 1ULL) >= 1048576ULL) return 0ULL;
   if ((u64)rl > 1073741824ULL) return 0ULL;
+  if (n_pts == 2ULL) {
+    if (r0 != 0) return 1ULL;
+    if (rl != 0) return 1ULL;
+    return 0ULL;
+  }
   u64 has_pinch = 0ULL;
   u64 i = 1ULL;
   while (i < last) {

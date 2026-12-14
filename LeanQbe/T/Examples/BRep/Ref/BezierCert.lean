@@ -24,7 +24,10 @@ gear twist, `R06` `SS-315` cubic-Bézier lathe, and `R08` hourglass `r = 0` pinc
 * `BezierC1JoinGeom` / `BezierC1JoinCertOk`: exact rational `C^0` endpoint closure and `G^1`
   positively collinear endpoint tangents `(w_2 W_3 - w_3 W_2)` and `(w_0 W_1 - w_1 W_0)`.
 * `LatheProfileRegular` / `LatheProfilePinch`: exact 3-way `R08` hourglass radial classifier
-  distinguishing valid endpoint poles (`i = 0`, `i = n - 1`) from interior `r = 0` pinches.
+  distinguishing valid endpoint poles (`i = 0`, `i = n - 1`) from interior `r = 0` pinches,
+  while rejecting collapsed `n = 2` on-axis segments (`r_0 = r_1 = 0`) fail-closed.
+  Multi-segment `R08` caller obligation: when two cubic segments meet at a shared waist vertex,
+  callers MUST pass the concatenated control polygon or independently check `r > 0` at the join.
 * `HelixGuardModel` / `IsTranscendentalHelix` / `IsAlgebraicAdmissible`: fail-closed `R03`
   constant-pitch circular helix gate separating transcendental helices from algebraic sweeps.
 
@@ -60,7 +63,7 @@ structure BezierBox3Model where
   pad      : Int
   deriving DecidableEq, Repr, Inhabited
 
-/-- Discrete fail-closed `R03` helix descriptor (`BrepHelixGuardView`). -/
+/-- Discrete fail-closed `R03` helix descriptor for `brep_helix_check_rational_guard`. -/
 structure HelixGuardModel where
   sweepNz    : Int
   pitchNz    : Int
@@ -180,6 +183,10 @@ def bezierEvalZ (pts : List RatCtrlPtModel) (bs : List Rat) : Rat :=
 def bezierEval3D (pts : List RatCtrlPtModel) (bs : List Rat) : Rat × Rat × Rat :=
   (bezierEvalX pts bs, bezierEvalY pts bs, bezierEvalZ pts bs)
 
+/-- Linear Bernstein basis `[1 - t, t]` in `ℚ` (for 2-point linear meridian segments). -/
+def linearBernstein (t : Rat) : List Rat :=
+  [1 - t, t]
+
 /-- Cubic Bernstein basis `[B_{3,0}(t), B_{3,1}(t), B_{3,2}(t), B_{3,3}(t)]` in `ℚ`. -/
 def cubicBernstein (t : Rat) : List Rat :=
   let s : Rat := 1 - t
@@ -293,11 +300,14 @@ def BezierC1JoinCertOk (a2 a3 b0 b1 : RatCtrlPtModel) : Prop :=
   BezierC1JoinGeom a2 a3 b0 b1
 
 /-- Valid non-negative bounded lathe radial profile
-(`n ≥ 2`, `1 ≤ w_i ≤ 2^20`, `0 ≤ wx_i ≤ 2^30`). -/
+(`n ≥ 2`, `1 ≤ w_i ≤ 2^20`, `0 ≤ wx_i ≤ 2^30`, and non-collapsed when `n = 2`: `r_0 > 0 ∨ r_1 > 0`).
+Multi-segment `R08` caller obligation: two segments meeting at an `r = 0` hourglass waist MUST be
+passed concatenated or have their shared join vertex checked `r > 0`. -/
 def LatheProfileValid (pts : List RatCtrlPtModel) : Prop :=
   2 ≤ pts.length ∧
-  ∀ (i : Nat) (hi : i < pts.length),
-    inBezierWeight (pts[i]'hi).w ∧ inLatheRadius (pts[i]'hi).wx
+  (∀ (i : Nat) (hi : i < pts.length),
+    inBezierWeight (pts[i]'hi).w ∧ inLatheRadius (pts[i]'hi).wx) ∧
+  (pts.length = 2 → ∃ (i : Nat) (hi : i < pts.length), 0 < (pts[i]'hi).wx)
 
 /-- Existence of an interior radial pinch (`0 < i < n - 1` with `wx_i = 0`). -/
 def LatheProfileHasInteriorPinch (pts : List RatCtrlPtModel) : Prop :=

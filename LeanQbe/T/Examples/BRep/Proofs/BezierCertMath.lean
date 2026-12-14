@@ -703,8 +703,10 @@ private theorem weightedSum_pos_at_index :
 /-- **Exact `R08` Hourglass Lathe Pinch-Guard Soundness Theorem (`lathe_pinch_guard_sound`):**
 1. `LatheProfileRegular pts` (return code `1`) proves ALL control points have `w_i > 0` and
    `r_i = wx_i / w_i ≥ 0`, ALL interior control points `0 < i < n - 1` have strictly positive
-   radius `r_i > 0`, AND for any non-negative basis `bs` with positive interior weights (when
-   `n ≥ 3`), the rational meridian radius satisfies `r(t) > 0` (zero interior pinch!).
+   radius `r_i > 0`, AND for ANY strictly positive basis `bs` of length `pts.length` (e.g.,
+   Bernstein polynomials of any degree `d ≥ 1` on `(0, 1)`, including `n = 2` linear and `n = 4`
+   cubic meridians — ZERO `3 ≤ pts.length` restriction!), the rational meridian radius satisfies
+   `r(t) > 0` (zero interior pinch!).
 2. `LatheProfilePinch pts` (return code `2`) proves ALL control points have `w_i > 0` and
    `r_i ≥ 0`, AND there EXISTS an interior control point `0 < i < n - 1` with `r_i = 0`! -/
 public theorem lathe_pinch_guard_sound (pts : List RatCtrlPtModel) :
@@ -714,10 +716,8 @@ public theorem lathe_pinch_guard_sound (pts : List RatCtrlPtModel) :
       (∀ (i : Nat) (hi : i < pts.length),
         0 < i → i + 1 < pts.length → 0 < (ratCtrlPtAffine (pts[i]'hi)).1) ∧
       (∀ (bs : List Rat),
-        3 ≤ pts.length →
         bs.length = pts.length →
-        (∀ (i : Nat) (hi : i < bs.length), 0 ≤ bs[i]'hi) →
-        (∀ (i : Nat) (hi : i < bs.length), 0 < i → i + 1 < pts.length → 0 < bs[i]'hi) →
+        (∀ (i : Nat) (hi : i < bs.length), 0 < bs[i]'hi) →
         0 < bezierDenom pts bs ∧ 0 < bezierEvalX pts bs)) ∧
     (LatheProfilePinch pts →
       (∀ (i : Nat) (hi : i < pts.length),
@@ -725,8 +725,8 @@ public theorem lathe_pinch_guard_sound (pts : List RatCtrlPtModel) :
       (∃ (i : Nat) (hi : i < pts.length),
         0 < i ∧ i + 1 < pts.length ∧ (ratCtrlPtAffine (pts[i]'hi)).1 = 0)) := by
   constructor
-  · rintro ⟨⟨_, hAll⟩, hInt⟩
-    refine ⟨fun i hi => ?_, fun i hi h0 h1 => ?_, fun bs hGe3 hLen hBn hBp => ?_⟩
+  · rintro ⟨⟨hGe2, hAll, hNonCol2⟩, hInt⟩
+    refine ⟨fun i hi => ?_, fun i hi h0 h1 => ?_, fun bs hLen hBp => ?_⟩
     · rcases hAll i hi with ⟨hw, hr⟩
       have hwPos : 0 < (pts[i]'hi).w := by unfold inBezierWeight at hw; omega
       have hrNn : 0 ≤ (pts[i]'hi).wx := by unfold inLatheRadius at hr; omega
@@ -735,12 +735,18 @@ public theorem lathe_pinch_guard_sound (pts : List RatCtrlPtModel) :
       have hwPos : 0 < (pts[i]'hi).w := by unfold inBezierWeight at hw; omega
       have hrPos : 0 < (pts[i]'hi).wx := hInt i hi h0 h1
       exact rat_div_pos (rat_intCast_pos hrPos) (rat_intCast_pos hwPos)
-    · have h1LtP : 1 < pts.length := by omega
-      have h1LtB : 1 < bs.length := by omega
+    · have hBn : ∀ (i : Nat) (hi : i < bs.length), 0 ≤ bs[i]'hi :=
+        fun i hi => Rat.le_of_lt (hBp i hi)
+      have hExPosR : ∃ (j : Nat) (hj : j < pts.length), 0 < (pts[j]'hj).wx := by
+        by_cases hEq2 : pts.length = 2
+        · exact hNonCol2 hEq2
+        · exact ⟨1, by omega, hInt 1 (by omega) (by omega) (by omega)⟩
+      rcases hExPosR with ⟨j, hjP, hjRpos⟩
+      have hjB : j < bs.length := by omega
       have hDenPos : 0 < bezierDenom pts bs := by
         unfold bezierDenom
         refine weightedSum_pos_of_exists (pts.map RatCtrlPtModel.w) bs
-          (by simp [hLen]) (fun i hi => ?_) hBn ⟨1, h1LtB, hBp 1 h1LtB (by omega) (by omega)⟩
+          (by simp [hLen]) (fun i hi => ?_) hBn ⟨j, hjB, hBp j hjB⟩
         have hi' : i < pts.length := by simpa using hi
         have hw := (hAll i hi').1
         simpa using (by unfold inBezierWeight at hw; omega : 0 < (pts[i]'hi').w)
@@ -748,13 +754,12 @@ public theorem lathe_pinch_guard_sound (pts : List RatCtrlPtModel) :
         unfold bezierNumX
         refine weightedSum_pos_at_index (pts.map RatCtrlPtModel.wx) bs
           (by simp [hLen]) (fun i hi => ?_) hBn
-          ⟨1, by simpa using h1LtP, h1LtB, ?_, hBp 1 h1LtB (by omega) (by omega)⟩
-        · have hi' : i < pts.length := by simpa using hi
-          have hr := (hAll i hi').2
-          simpa using (by unfold inLatheRadius at hr; omega : 0 ≤ (pts[i]'hi').wx)
-        · simpa using hInt 1 h1LtP (by omega) (by omega)
+          ⟨j, by simpa using hjP, hjB, by simpa using hjRpos, hBp j hjB⟩
+        have hi' : i < pts.length := by simpa using hi
+        have hr := (hAll i hi').2
+        simpa using (by unfold inLatheRadius at hr; omega : 0 ≤ (pts[i]'hi').wx)
       exact ⟨hDenPos, rat_div_pos hNumPos hDenPos⟩
-  · rintro ⟨⟨_, hAll⟩, ⟨i, hi, h0, h1, hwx0⟩⟩
+  · rintro ⟨⟨_, hAll, _⟩, ⟨i, hi, h0, h1, hwx0⟩⟩
     refine ⟨fun k hk => ?_, ⟨i, hi, h0, h1, ?_⟩⟩
     · rcases hAll k hk with ⟨hw, hr⟩
       have hwPos : 0 < (pts[k]'hk).w := by unfold inBezierWeight at hw; omega
@@ -764,16 +769,35 @@ public theorem lathe_pinch_guard_sound (pts : List RatCtrlPtModel) :
       dsimp only
       rw [hwx0]; grind
 
+/-- Both linear Bernstein weights `[1 - t, t]` are strictly positive on `(0, 1)`. -/
+public theorem linearBernstein_all_pos {t : Rat} (h0 : 0 < t) (h1 : t < 1) :
+    ∀ (i : Nat) (hi : i < (linearBernstein t).length), 0 < (linearBernstein t)[i]'hi := by
+  intro i hi
+  unfold linearBernstein at hi ⊢
+  match i with
+  | 0 => change 0 < (1 : Rat) - t; grind
+  | 1 => exact h0
+  | n + 2 => simp at hi; omega
+
+/-- Corollary for 2-point linear meridians (`pts.length = 2`): `LatheProfileRegular pts`
+guarantees strictly positive rational radius `r(t) > 0` for EVERY interior parameter `t ∈ (0, 1)`
+(collapsed on-axis segments `r_0 = r_1 = 0` are rejected fail-closed with `0`)! -/
+public theorem lathe_linear_no_interior_pinch {pts : List RatCtrlPtModel} {t : Rat}
+    (hReg : LatheProfileRegular pts) (h2 : pts.length = 2) (h0 : 0 < t) (h1 : t < 1) :
+    0 < bezierDenom pts (linearBernstein t) ∧ 0 < bezierEvalX pts (linearBernstein t) :=
+  (lathe_pinch_guard_sound pts).1 hReg |>.2.2 (linearBernstein t)
+    (by simp [linearBernstein, h2])
+    (linearBernstein_all_pos h0 h1)
+
 /-- Corollary for cubic Bézier meridians (`pts.length = 4`): `LatheProfileRegular pts` guarantees
 strictly positive rational radius `r(t) > 0` for EVERY interior parameter `t ∈ (0, 1)` (even when
 either endpoint is a valid pole `r_0 = 0` or `r_3 = 0`)! -/
 public theorem lathe_cubic_no_interior_pinch {pts : List RatCtrlPtModel} {t : Rat}
     (hReg : LatheProfileRegular pts) (h4 : pts.length = 4) (h0 : 0 < t) (h1 : t < 1) :
     0 < bezierDenom pts (cubicBernstein t) ∧ 0 < bezierEvalX pts (cubicBernstein t) :=
-  (lathe_pinch_guard_sound pts).1 hReg |>.2.2 (cubicBernstein t) (by omega)
+  (lathe_pinch_guard_sound pts).1 hReg |>.2.2 (cubicBernstein t)
     (by simp [cubicBernstein, h4])
-    (cubicBernstein_nonneg (Rat.le_of_lt h0) (Rat.le_of_lt h1))
-    (fun i hi _ _ => cubicBernstein_all_pos h0 h1 i hi)
+    (cubicBernstein_all_pos h0 h1)
 
 /-! ## 6. `R03` Fail-Closed Transcendental Helix Gate (`helix_rational_guard_fail_closed`) -/
 
@@ -834,6 +858,8 @@ public theorem helix_rational_guard_fail_closed (h : HelixGuardModel) :
 #assert_std3 bezierC1JoinGeom_of_certOk
 #assert_std3 bezier_c1_join_sound
 #assert_std3 lathe_pinch_guard_sound
+#assert_std3 linearBernstein_all_pos
+#assert_std3 lathe_linear_no_interior_pinch
 #assert_std3 lathe_cubic_no_interior_pinch
 #assert_std3 helix_rational_guard_fail_closed
 

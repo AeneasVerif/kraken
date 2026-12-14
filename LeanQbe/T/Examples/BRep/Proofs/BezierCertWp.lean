@@ -1159,13 +1159,13 @@ public theorem brep_lathe_check_pinch_guard_wp (Γ : Env) :
         clear lr0 lw0
         sym =>
           fsteps_nogrp
-          · ftactic => exact hRet0 fun hV => fail_w20 hw0R hc (hV.2 0 h0Lt).1
-          · ftactic => exact hRet0 fun hV => fail_r30 hr0R hc (hV.2 0 h0Lt).2
+          · ftactic => exact hRet0 fun hV => fail_w20 hw0R hc (hV.2.1 0 h0Lt).1
+          · ftactic => exact hRet0 fun hV => fail_r30 hr0R hc (hV.2.1 0 h0Lt).2
           · ftactic =>
               rename_i hW0
               have hOk0 : inBezierWeight (pts[0]'h0Lt).w ∧ inLatheRadius (pts[0]'h0Lt).wx :=
                 ⟨ok_w20 hw0R hW0, ok_r30 hr0R hc⟩
-              clear hW0 hc hr0R hw0R
+              clear hW0 hc hw0R
               have hLastBv : BitVec.ofNat 64 pts.length - 1#64 =
                   BitVec.ofNat 64 (pts.length - 1) := by
                 apply BitVec.eq_of_toNat_eq
@@ -1184,15 +1184,76 @@ public theorem brep_lathe_check_pinch_guard_wp (Γ : Env) :
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    exact hRet0 fun hV => fail_w20 hwLR hc (hV.2 (pts.length - 1) hLastLt).1
+                    exact hRet0 fun hV => fail_w20 hwLR hc (hV.2.1 (pts.length - 1) hLastLt).1
                 · ftactic =>
-                    exact hRet0 fun hV => fail_r30 hrLR hc (hV.2 (pts.length - 1) hLastLt).2
+                    exact hRet0 fun hV => fail_r30 hrLR hc (hV.2.1 (pts.length - 1) hLastLt).2
                 · ftactic =>
-                    rename_i hWL
+                    rename_i hWL hRL hEq2
                     have hOkL : inBezierWeight (pts[pts.length - 1]'hLastLt).w ∧
                         inLatheRadius (pts[pts.length - 1]'hLastLt).wx :=
-                      ⟨ok_w20 hwLR hWL, ok_r30 hrLR hc⟩
-                    clear hWL hc hrLR hwLR
+                      ⟨ok_w20 hwLR hWL, ok_r30 hrLR hRL⟩
+                    have hLen2 : pts.length = 2 := by
+                      have hn := congrArg BitVec.toNat hEq2
+                      have h2 : BitVec.toNat (2 : BitVec 64) = 2 := rfl
+                      rw [hLen64, h2] at hn; exact hn
+                    have hr0Nz : (pts[0]'h0Lt).wx ≠ 0 := fun h0 =>
+                      hc ((bv64_ofInt_eq_iff_bz hr0R (b := 0)
+                        (by unfold bezierInI64Range; omega)).mpr h0)
+                    have hr0Pos : 0 < (pts[0]'h0Lt).wx := by
+                      have := hOk0.2.1; omega
+                    refine hRet1 ⟨⟨hGe2, fun k hk => ?_, fun _ => ⟨0, h0Lt, hr0Pos⟩⟩,
+                      fun k hk hk0 hk1 => by omega⟩
+                    by_cases hk0 : k = 0
+                    · subst hk0; exact hOk0
+                    · have hkL : k = pts.length - 1 := by omega
+                      subst hkL; exact hOkL
+                · ftactic =>
+                    rename_i hWL hRL hEq2 _hR0Eq
+                    have hOkL : inBezierWeight (pts[pts.length - 1]'hLastLt).w ∧
+                        inLatheRadius (pts[pts.length - 1]'hLastLt).wx :=
+                      ⟨ok_w20 hwLR hWL, ok_r30 hrLR hRL⟩
+                    have hLen2 : pts.length = 2 := by
+                      have hn := congrArg BitVec.toNat hEq2
+                      have h2 : BitVec.toNat (2 : BitVec 64) = 2 := rfl
+                      rw [hLen64, h2] at hn; exact hn
+                    have hrLNz : (pts[pts.length - 1]'hLastLt).wx ≠ 0 := fun h0 =>
+                      hc ((bv64_ofInt_eq_iff_bz hrLR (b := 0)
+                        (by unfold bezierInI64Range; omega)).mpr h0)
+                    have hrLPos : 0 < (pts[pts.length - 1]'hLastLt).wx := by
+                      have := hOkL.2.1; omega
+                    refine hRet1
+                      ⟨⟨hGe2, fun k hk => ?_, fun _ => ⟨pts.length - 1, hLastLt, hrLPos⟩⟩,
+                       fun k hk hk0 hk1 => by omega⟩
+                    by_cases hk0 : k = 0
+                    · subst hk0; exact hOk0
+                    · have hkL : k = pts.length - 1 := by omega
+                      subst hkL; exact hOkL
+                · ftactic =>
+                    rename_i _hWL _hRL hEq2 hR0Eq
+                    have hLen2 : pts.length = 2 := by
+                      have hn := congrArg BitVec.toNat hEq2
+                      have h2 : BitVec.toNat (2 : BitVec 64) = 2 := rfl
+                      rw [hLen64, h2] at hn; exact hn
+                    have hr0Zero : (pts[0]'h0Lt).wx = 0 :=
+                      (bv64_ofInt_eq_iff_bz hr0R (b := 0)
+                        (by unfold bezierInI64Range; omega)).mp (by simpa using hR0Eq)
+                    have hrLZero : (pts[pts.length - 1]'hLastLt).wx = 0 :=
+                      (bv64_ofInt_eq_iff_bz hrLR (b := 0)
+                        (by unfold bezierInI64Range; omega)).mp (by simpa using hc)
+                    apply hRet0; intro hV
+                    rcases hV.2.2 hLen2 with ⟨k, hk, hkPos⟩
+                    by_cases hk0 : k = 0
+                    · subst hk0; omega
+                    · have hkL : k = pts.length - 1 := by omega
+                      subst hkL; omega
+                · ftactic =>
+                    rename_i hWL hRL
+                    have hOkL : inBezierWeight (pts[pts.length - 1]'hLastLt).w ∧
+                        inLatheRadius (pts[pts.length - 1]'hLastLt).wx :=
+                      ⟨ok_w20 hwLR hWL, ok_r30 hrLR hRL⟩
+                    have hNe2 : pts.length ≠ 2 := fun h2 =>
+                      hc (by rw [h2]; rfl)
+                    clear hWL hRL hc hr0R hrLR hwLR
                     floop_inv
                       (inv := fun (hasPinch, i, ()) ml =>
                         ml = m ∧ 1 ≤ i.toNat ∧ i.toNat ≤ pts.length - 1 ∧
@@ -1228,9 +1289,9 @@ public theorem brep_lathe_check_pinch_guard_wp (Γ : Env) :
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  exact hRet0 fun hV => fail_w20 hwR hc (hV.2 i.toNat hiLt).1
+                                  exact hRet0 fun hV => fail_w20 hwR hc (hV.2.1 i.toNat hiLt).1
                               · ftactic =>
-                                  exact hRet0 fun hV => fail_r30 hrR hc (hV.2 i.toNat hiLt).2
+                                  exact hRet0 fun hV => fail_r30 hrR hc (hV.2.1 i.toNat hiLt).2
                               · ftactic =>
                                   rename_i hW
                                   have hOkI : inBezierWeight pt.w ∧ inLatheRadius pt.wx :=
@@ -1293,7 +1354,7 @@ public theorem brep_lathe_check_pinch_guard_wp (Γ : Env) :
                             have hEnd : i.toNat = pts.length - 1 := by
                               have h1 : BitVec.toNat (1 : BitVec 64) = 1 := rfl; omega
                             have hValid : LatheProfileValid pts := by
-                              refine ⟨hGe2, fun k hk => ?_⟩
+                              refine ⟨hGe2, fun k hk => ?_, fun h2 => absurd h2 hNe2⟩
                               by_cases hk0 : k = 0
                               · subst hk0; exact hOk0
                               · by_cases hkL : k = pts.length - 1
@@ -1310,7 +1371,7 @@ public theorem brep_lathe_check_pinch_guard_wp (Γ : Env) :
                             have hEnd : i.toNat = pts.length - 1 := by
                               have h1 : BitVec.toNat (1 : BitVec 64) = 1 := rfl; omega
                             have hValid : LatheProfileValid pts := by
-                              refine ⟨hGe2, fun k hk => ?_⟩
+                              refine ⟨hGe2, fun k hk => ?_, fun h2 => absurd h2 hNe2⟩
                               by_cases hk0 : k = 0
                               · subst hk0; exact hOk0
                               · by_cases hkL : k = pts.length - 1
@@ -1320,7 +1381,7 @@ public theorem brep_lathe_check_pinch_guard_wp (Γ : Env) :
                             have hNoPinch : ∀ k (hk : k < pts.length),
                                 0 < k → k + 1 < pts.length → 0 < (pts[k]'hk).wx := by
                               intro k hk hk0 hk1
-                              have hrNn : 0 ≤ (pts[k]'hk).wx := (hValid.2 k hk).2.1
+                              have hrNn : 0 ≤ (pts[k]'hk).wx := (hValid.2.1 k hk).2.1
                               by_cases hkz : (pts[k]'hk).wx = 0
                               · have h1 := hHpIff.mpr ⟨k, hk, by omega, by omega, hkz⟩
                                 rw [hHp0] at h1; exact absurd h1 (by decide)

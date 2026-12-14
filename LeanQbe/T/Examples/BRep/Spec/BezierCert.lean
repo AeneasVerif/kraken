@@ -81,15 +81,6 @@ open LeanQbe.T.Examples.BRep.Ref
   loadVal m i64 (p + 48#64) = some (BitVec.ofInt 64 b.scaleDen) ∧
   loadVal m i64 (p + 56#64) = some (BitVec.ofInt 64 b.pad)
 
-/-- Exact read-only layout of one 32-byte `BrepHelixGuardView` at `p`. -/
-@[expose] public def HelixGuardViewAt (p : BitVec 64) (h : HelixGuardModel) (m : Mem 64) : Prop :=
-  bezierInI64Range h.sweepNz ∧ bezierInI64Range h.pitchNz ∧
-  bezierInI64Range h.radiusPos ∧ bezierInI64Range h.constPitch ∧
-  loadVal m i64 p = some (BitVec.ofInt 64 h.sweepNz) ∧
-  loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 h.pitchNz) ∧
-  loadVal m i64 (p + 16#64) = some (BitVec.ofInt 64 h.radiusPos) ∧
-  loadVal m i64 (p + 24#64) = some (BitVec.ofInt 64 h.constPitch)
-
 /-! ## 2. Phase-2 Bézier Certificate `Spec.XFree` Contracts -/
 
 /-- 1. `brep_bezier_check_ctrl_net_box(pts, n_pts, box) -> {0, 1}` certifies
