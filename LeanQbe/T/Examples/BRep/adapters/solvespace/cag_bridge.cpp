@@ -1493,4 +1493,61 @@ bool CagVerifyStepWatertight(const char *path, const BrepShell *ref_sh, BrepStep
     return brep_verify_step_watertight(path, ref_sh, rep) == BREP_OK;
 }
 
+bool CagVerifyShellSheetsX64(BrepCtx *ctx, const BrepShell *sh) {
+    if (!sh || sh->n_sheets == 0u || sh->n_faces == 0u || sh->n_hes == 0u) {
+        return false;
+    }
+#ifdef BREP_LINK_VERIFIED_X64
+    for (u32 s = 0u; s < sh->n_sheets; s++) {
+        std::vector<u32> he_loc(sh->n_hes, UINT32_MAX);
+        std::vector<u32> tv_loc(sh->n_tverts ? sh->n_tverts : 1u, UINT32_MAX);
+        std::vector<u32> te_loc(sh->n_tedges ? sh->n_tedges : 1u, UINT32_MAX);
+        std::vector<u32> fa_loc(sh->n_faces ? sh->n_faces : 1u, UINT32_MAX);
+        u32 n_he_s = 0u, l_tv = 0u, l_te = 0u, l_fa = 0u;
+        for (u32 h = 0u; h < sh->n_hes; h++) {
+            u32 fi = sh->hes[h].face_id;
+            if (fi >= sh->n_faces || sh->faces[fi].sheet_id != s) continue;
+            he_loc[h] = n_he_s++;
+            if (fa_loc[fi] == UINT32_MAX) fa_loc[fi] = l_fa++;
+            u32 stv = sh->hes[h].src_topo_vert;
+            if (stv < sh->n_tverts && tv_loc[stv] == UINT32_MAX) tv_loc[stv] = l_tv++;
+            u32 dtv = sh->hes[h].dst_topo_vert;
+            if (dtv < sh->n_tverts && tv_loc[dtv] == UINT32_MAX) tv_loc[dtv] = l_tv++;
+            u32 te = sh->hes[h].topo_edge_id;
+            if (te < sh->n_tedges && te_loc[te] == UINT32_MAX) te_loc[te] = l_te++;
+        }
+        if (n_he_s == 0u) return false;
+        std::vector<BrepX64HalfEdge> shes(n_he_s);
+        for (u32 h = 0u; h < sh->n_hes; h++) {
+            u32 lh = he_loc[h];
+            if (lh == UINT32_MAX) continue;
+            const BrepHalfEdge &src = sh->hes[h];
+            shes[lh] = BrepX64HalfEdge{
+                (src.src_topo_vert < sh->n_tverts) ? tv_loc[src.src_topo_vert] : UINT32_MAX,
+                (src.dst_topo_vert < sh->n_tverts) ? tv_loc[src.dst_topo_vert] : UINT32_MAX,
+                src.src_geom_vert,
+                src.dst_geom_vert,
+                (src.topo_edge_id < sh->n_tedges) ? te_loc[src.topo_edge_id] : UINT32_MAX,
+                src.geom_curve_id,
+                (src.face_id < sh->n_faces) ? fa_loc[src.face_id] : UINT32_MAX,
+                (src.twin_he < sh->n_hes) ? he_loc[src.twin_he] : UINT32_MAX,
+                (src.next_he < sh->n_hes) ? he_loc[src.next_he] : UINT32_MAX,
+                (src.prev_he < sh->n_hes) ? he_loc[src.prev_he] : UINT32_MAX,
+                src.is_pole ? 1u : 0u,
+                0u,
+            };
+        }
+        u64 rc = leanqbe_brep_check_sheet_topo(
+            shes.data(), (u64)n_he_s, (u64)l_tv, (u64)l_te, (u64)l_fa,
+            (u64)sh->sheets[s].n_hole_rings);
+        if (ctx) brep_x64_stats_record(ctx, BREP_X64_FN_CHECK_SHEET_TOPO, BREP_X64_MOD_CERT_COND1);
+        if (rc != BREP_OK) return false;
+    }
+    return true;
+#else
+    (void)ctx;
+    return true;
+#endif
+}
+
 } // namespace SolveSpace

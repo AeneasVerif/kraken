@@ -1,9 +1,16 @@
 # Dune 3D Verified Exact B-Rep Integration (`adapters/dune3d/`)
 
-Full live integration of LeanQbe's kernel-verified exact algebraic B-Rep kernel
-(`brep_exact_core` + kernel-verified SysV x86-64 machine code) into **Dune 3D**
-(GTK4 + OpenCASCADE 7.9.2), plus a lightweight standalone headless benchmark
-adapter requiring no GTK4 or OpenCASCADE dependencies.
+Full live integration connecting the unverified exact algebraic C11 B-Rep engine
+(`runtime/brep_exact_core.{h,c}`) and LeanQbe's formally verified SysV x86-64 machine-code
+checkers & exact-rational primitives (`NativeBRepPureGprFull` + `NativeBRepExactRat`)
+into **Dune 3D** (GTK4 + OpenCASCADE 7.9.2), plus a lightweight standalone headless
+benchmark adapter requiring no GTK4 or OpenCASCADE dependencies.
+
+> **Trust Boundary:** Only the Lean-verified `NativeBRepPureGprFull` (43 fns) and
+> `NativeBRepExactRat` (47 fns) machine-code entrypoints and lifted `NativeBRepSoundness`
+> theorems are inside the formal soundness claim; `runtime/brep_exact_core.{h,c}` and
+> `solid_model_verified.{hpp,cpp}` are unverified C/C++ geometric producers/bridges
+> checked fail-closed by the verified checkers. See [`../../README.md`](../../README.md) §1.
 
 ---
 

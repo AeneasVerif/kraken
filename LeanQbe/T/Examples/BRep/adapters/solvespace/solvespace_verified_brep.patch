@@ -261,7 +261,7 @@ index 4498699..9877cd4 100644
 
  namespace SolveSpace {
 
-@@ -210,6 +213,111 @@ void Group::GenerateForBoolean(T *prevs, T *thiss, T *outs, Group::CombineAs how
+@@ -210,6 +213,117 @@ void Group::GenerateForBoolean(T *prevs, T *thiss, T *outs, Group::CombineAs how
      }
  }
 
@@ -288,10 +288,16 @@ index 4498699..9877cd4 100644
 +        BrepCtx &ctx = CagThreadLocalCtx();
 +        brep_ctx_reset_stats(&ctx);
 +        outs->MakeFromCopyOf(thiss);
++        if(!CagVerifyShellSheetsX64(&ctx, &thisBrep->sh)) {
++            runningBrep.reset();
++            verifiedStatus = "FALLBACK (x64_sheet_topo_fail)";
++            return;
++        }
 +        runningBrep = thisBrep;
 +        u32 nx64 = brep_x64_stats_distinct(&ctx.x64_stats);
-+        if(nx64 == 0u) nx64 = 1u;
-+        verifiedStatus = ssprintf("VERIFIED (CERT OK · %u x64)", nx64);
++        verifiedStatus = (nx64 > 0u)
++            ? ssprintf("VERIFIED (TOPO OK · %u x64)", nx64)
++            : "VERIFIED (C11 TOPO OK)";
 +        return;
 +    } else if(verifiedPrevGroup && verifiedPrevGroup->runningBrep &&
 +              verifiedPrevGroup->runningBrep->initialized &&

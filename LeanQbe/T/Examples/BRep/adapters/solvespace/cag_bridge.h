@@ -119,6 +119,9 @@ bool CagExportToSShell(const BrepShell *sh, SShell *out, int *n_closed_loops_spl
 bool CagExportToStep(const BrepShell *sh, const char *path);
 bool CagVerifyStepWatertight(const char *path, const BrepShell *ref_sh, BrepStepVerifyReport *rep);
 
+// Verify Cond-1 closed 2-manifold sheet topology via live kernel-verified x86-64 check_sheet_topo
+bool CagVerifyShellSheetsX64(BrepCtx *ctx, const BrepShell *sh);
+
 // Map SolveSpace CombineAs -> BrepOp
 u64 CagOpFromSolveSpace(SSurface::CombineAs op);
 u64 CagOpFromGroupCombine(Group::CombineAs op);

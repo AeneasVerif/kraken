@@ -20,6 +20,8 @@ TEST_DIR="$BREP_ROOT/test"
 REPO_ROOT="$(cd "$BREP_ROOT/../../../.." && pwd)"
 
 BUILD_DIR="${BUILD_DIR:-/tmp/leanqbe_brep_freecad_build}"
+mkdir -p "$BUILD_DIR"
+BUILD_DIR="$(cd "$BUILD_DIR" && pwd)"
 X64_OBJ_DIR="${X64_OBJ_DIR:-}"
 OCCT_INC_DIR="${OCCT_INC_DIR:-}"
 FREECADCMD="${FREECADCMD:-$(command -v freecadcmd || echo /usr/bin/freecadcmd)}"

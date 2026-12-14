@@ -30,6 +30,8 @@ RUNTIME_DIR="$BREP_ROOT/runtime"
 REPO_ROOT="$(cd "$BREP_ROOT/../../../.." && pwd)"
 
 BUILD_DIR="${BUILD_DIR:-/tmp/leanqbe_solvespace_build}"
+mkdir -p "$BUILD_DIR"
+BUILD_DIR="$(cd "$BUILD_DIR" && pwd)"
 JOBS="${JOBS:-4}"
 BUILD_TYPE="${BUILD_TYPE:-Release}"
 ENABLE_GUI="${ENABLE_GUI:-ON}"

@@ -1,8 +1,15 @@
 # SolveSpace Verified Exact B-Rep Integration
 
-Drop-in integration of LeanQbe's formally verified x86-64 exact B-Rep kernel
-(`runtime/brep_exact_core.{h,c}` + kernel-verified `NativeBRepPureGprFull` and
-`NativeBRepExactRat` machine code) into upstream **SolveSpace**, including:
+Drop-in integration connecting the unverified exact algebraic C11 B-Rep engine
+(`runtime/brep_exact_core.{h,c}`) and LeanQbe's formally verified x86-64 machine-code
+checkers & exact-rational primitives (`NativeBRepPureGprFull` + `NativeBRepExactRat`)
+into upstream **SolveSpace**, including:
+
+> **Trust Boundary:** Only the Lean-verified `NativeBRepPureGprFull` (43 fns) and
+> `NativeBRepExactRat` (47 fns) machine-code entrypoints and lifted `NativeBRepSoundness`
+> theorems are inside the formal soundness claim; `runtime/brep_exact_core.{h,c}` and
+> `cag_bridge.{h,cpp}` / `cag_sketch_builders.*` are unverified C/C++ geometric producers
+> checked fail-closed by the verified checkers. See [`../../README.md`](../../README.md) §1.
 
 - Live exact algebraic Booleans (`UNION`, `DIFFERENCE`, `INTERSECTION`, `ASSEMBLE`)
   certified by the 5-part proof-carrying `brep_cert_check` checker.

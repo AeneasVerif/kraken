@@ -67,6 +67,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BREP_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 REPO_ROOT="$(cd "$BREP_ROOT/../../../.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-/tmp/leanqbe_dune3d_build}"
+mkdir -p "$BUILD_DIR"
+BUILD_DIR="$(cd "$BUILD_DIR" && pwd)"
 STAGE_DIR="$BUILD_DIR/dune3d_src"
 PATCH_FILE="$SCRIPT_DIR/dune3d_verified_brep.patch"
 JOBS="${JOBS:-4}"
@@ -83,10 +85,10 @@ fi
 declare -a MESON_ARR
 if [ -n "${MESON_CMD:-}" ]; then
   read -r -a MESON_ARR <<< "$MESON_CMD"
-elif command -v meson >/dev/null 2>&1; then
-  MESON_ARR=(meson)
 elif [ -x "$HOME/.local/share/meson-venv/bin/meson" ]; then
   MESON_ARR=("$HOME/.local/share/meson-venv/bin/meson")
+elif command -v meson >/dev/null 2>&1; then
+  MESON_ARR=(meson)
 elif [ -f "$BUILD_DIR/meson_tool/meson.py" ]; then
   MESON_ARR=(python3 "$BUILD_DIR/meson_tool/meson.py")
 else

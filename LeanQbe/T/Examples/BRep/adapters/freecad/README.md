@@ -9,6 +9,12 @@ and persistent algebraic `BrepTopoName` TNP immunity (`toponame_bsearch`).
 See [LICENSE](LICENSE) — all files in this directory are Apache-2.0 (compatible with LGPL-2.1+
 used by FreeCAD and OpenCASCADE; zero upstream source files are vendored).
 
+> **Trust Boundary:** Only the Lean-verified `NativeBRepPureGprFull` (43 fns) and
+> `NativeBRepExactRat` (47 fns) machine-code entrypoints and lifted `NativeBRepSoundness`
+> theorems are inside the formal soundness claim; `runtime/brep_exact_core.{h,c}`,
+> `fc_c_api.{hpp,cpp}`, and `Mod/VerifiedBRep/` are unverified C/C++/Python producers and
+> adapters checked fail-closed by the verified checkers. See [`../../README.md`](../../README.md) §1.
+
 ---
 
 ## 1. Contents
