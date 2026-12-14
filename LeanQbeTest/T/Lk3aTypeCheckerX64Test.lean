@@ -1,0 +1,312 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+import LeanQbeTest.T.Lk3aTypeCheckerX64Plan
+import LeanQbeTest.T.Lk3aTypeCheckerX64S0
+import LeanQbeTest.T.Lk3aTypeCheckerX64S1
+import LeanQbeTest.T.Lk3aTypeCheckerX64S2
+import LeanQbeTest.T.Lk3aTypeCheckerX64S3
+import LeanQbeTest.T.Lk3aTypeCheckerX64S4
+import LeanQbeTest.T.Lk3aTypeCheckerX64S5
+import LeanQbeTest.T.Lk3aTypeCheckerX64S6
+import LeanQbeTest.T.Lk3aTypeCheckerX64S7
+import LeanQbe.T.Native.Std3Guard
+meta import Lean
+meta import LeanQbe.T.MainCertMeta
+meta import LeanQbe.T.MainCertInlineMeta
+meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbeTest.T.Lk3aTypeCheckerX64Plan
+meta import LeanQbeTest.T.Common.AxiomAudit
+
+/-!
+# SysV x86-64 Automated Tarjan SCC Linking for Lean 4.37.0 `TypeChecker` (`Lk3aTypeCheckerX64Test`)
+
+Strictly x86-64 isolated leaf test (`0` `public import`, `0` Arm64/`Kraken.AArch64` imports,
+`<= std3`, `0` `sorry`, `0` `maxHeartbeats`):
+1. Runs compile-time arch-isolation guard (`checkEnvNoArm`).
+2. Assembles all `99` kernel-verified C++0 `TypeChecker` functions (`45` acyclic singletons + `1`
+   `54`-function mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) from parallel shards
+   `Lk3aTypeCheckerX64S0..S7` and `Lk3aTypeCheckerX64Plan` into the closed `LinkedCertSccTables`
+   (`lkTcX64SccCert`).
+3. Proves end-to-end SysV x86-64 host linking (`x64Target.Defined` + `x64Target.FnSpec` with
+   verified stack bound `≤ 131072`, `65536` for the cyclic SCC) for ALL `99` `TypeChecker`
+   functions via `LinkedCertSccTables.fnSpec_linked`, plus strict `<= std3` axiom audit!
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbeTest.T.Lk3aTypeCheckerX64Test
+
+open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Amd64
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
+open LeanQbeTest.T.Lk3aTypeCheckerX64Plan
+
+-- Arch-isolation guard: zero Arm64 / AArch64 imports
+#eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArm "Lk3aTypeCheckerX64Test"
+
+local instance : PostPairOkTables x64Target where
+  label_mem _ := PostPairOk.label_mem (T := x64Target)
+  lowerFn_tables_correct _ := x64_postPair_lowerFn_tables_correct
+
+/-! ## 1. Whole-Module `LinkedCertSccTables` Assembly from Shards `S0..S7` -/
+
+run_cmd do
+  let ns ← Lean.getCurrNamespace
+  let planNs := `LeanQbeTest.T.Lk3aTypeCheckerX64Plan
+  let shardNs (k : Nat) : Lean.Name :=
+    `LeanQbeTest.T ++ Lean.Name.mkSimple s!"Lk3aTypeCheckerX64S{k}"
+  let tys := mkCertTypes
+  let fnTy := tys.fnTy
+  let bfnTy := Lean.mkConst ``LeanQbe.T.BudgetFn
+  let listFnTy := tys.listFnTy
+  let targE := Lean.mkConst ``x64Target
+  let isaE := Lean.mkConst ``x64Isa
+  let layoutE := Lean.mkConst ``x64Layout
+  let ltE := Lean.mkConst ``x64LegalTarget
+  let clE := Lean.mkConst ``x64LabelClean
+  let raE := Lean.mkNatLit x64Target.frame.raBytes
+  let maxBE := Lean.mkNatLit 131072
+  let exitsE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) tys.symTy
+  let nXE := Lean.mkNatLit 0
+  let tblTy := Lean.mkConst ``LeanQbe.T.CallTable
+  let tablesE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) tblTy
+  let boolTy := Lean.mkConst ``Bool
+  let trueE := Lean.mkConst ``Bool.true
+  let ext0TopE := Lean.mkConst ``lkTcX64ExtBounds
+  let extSigsTopE := Lean.mkConst ``lkTcX64ExtSigs
+  let expBoundsTopE := Lean.mkConst ``lkTcX64ExportBounds
+  let chunkTy := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.ChunkTables)
+    #[targE, ltE, tablesE, exitsE, nXE]
+  let mut flatIdx : Nat := 0
+  let mut ci : Nat := 0
+  let mut chunkEntries : Array Lean.Expr := #[]
+  let mut chunkSuppInfos :
+      Array (Bool × Lean.Expr × Array (Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr ×
+        Lean.Expr × Lean.Expr × Lean.Expr)) := #[]
+  for (isAcyc, nLeaves) in lkTcX64PlanMeta do
+    let extE := Lean.mkConst (planNs ++ Lean.Name.mkSimple s!"lkTcX64_c{ci}_ext")
+    let recSigsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple s!"lkTcX64_c{ci}_recSigs")
+    if isAcyc then
+      let fi := flatIdx
+      flatIdx := flatIdx + 1
+      let pfxS := s!"lkTcX64_f{fi}"
+      let fnsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_fns"))
+      let hintsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_hints"))
+      let codeE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_code"))
+      let bndsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_bnds"))
+      let cmE := Lean.mkConst (shardNs (fi % 8) ++ Lean.Name.mkSimple (pfxS ++ "_cm"))
+      let metaNm := ns ++ Lean.Name.mkSimple s!"lkTcX64_c{ci}_meta"
+      let compNm := ns ++ Lean.Name.mkSimple s!"lkTcX64_c{ci}_comp"
+      let compE ← Lean.Elab.Command.liftCoreM do
+        let fnNamesE := Lean.mkApp4 (Lean.mkConst ``List.map [.one, .zero])
+          fnTy tys.symTy (Lean.mkConst ``LeanQbe.T.Fn.name) fnsE
+        let metaLhs := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.checkChunkTablesBounds)
+          bndsE fnNamesE maxBE
+        addKernelEqThm metaNm boolTy metaLhs trueE .zero
+        let compTy := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.CompiledChunkTables)
+          #[targE, ltE, tablesE, exitsE, nXE]
+        let compVal := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.compileChunkTablesLit)
+          #[targE, ltE, tablesE, extE, exitsE, nXE,
+            fnsE, hintsE, maxBE, codeE, bndsE, cmE, Lean.mkConst metaNm]
+        addCertDef compNm compTy compVal false
+        pure (Lean.mkConst compNm)
+      let chE := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.ChunkTables.acyc)
+        #[targE, ltE, tablesE, exitsE, nXE, compE]
+      chunkEntries := chunkEntries.push chE
+      let info0 := (fnsE, compE, compE, compE, compE, compE, compE)
+      chunkSuppInfos := chunkSuppInfos.push (true, compE, #[info0])
+    else
+      let subTy := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.RecBudgetSubChunkTables)
+        #[targE, ltE, tablesE, recSigsE, extE, exitsE, nXE]
+      let mut subConsts : List Lean.Expr := []
+      let mut leafInfos := #[]
+      for li in [:nLeaves] do
+        let fi := flatIdx
+        flatIdx := flatIdx + 1
+        let pfxS := s!"lkTcX64_f{fi}"
+        let fnsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_fns"))
+        let hintsE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_hints"))
+        let codeE := Lean.mkConst (planNs ++ Lean.Name.mkSimple (pfxS ++ "_code"))
+        let cmE := Lean.mkConst (shardNs (fi % 8) ++ Lean.Name.mkSimple (pfxS ++ "_cm"))
+        let subNm := ns ++ Lean.Name.mkSimple s!"lkTcX64_c{ci}_l{li}_sub"
+        Lean.Elab.Command.liftCoreM do
+          let auxEq :=
+            Lean.mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleBudgetRecTablesAux_of_supp)
+            #[isaE, ltE, raE, recSigsE, extE, exitsE, nXE, tablesE,
+              fnsE, hintsE, codeE, cmE]
+          let subVal := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.RecBudgetSubChunkTables.mk)
+            #[targE, ltE, tablesE, recSigsE, extE, exitsE, nXE, fnsE, hintsE, codeE, auxEq]
+          addCertDef subNm subTy subVal false
+        subConsts := subConsts ++ [Lean.mkConst subNm]
+        leafInfos := leafInfos.push
+          (recSigsE, extE, fnsE, hintsE, codeE, cmE, Lean.mkConst subNm)
+      let scsNm := ns ++ Lean.Name.mkSimple s!"lkTcX64_c{ci}_scs"
+      let chkNm := ns ++ Lean.Name.mkSimple s!"lkTcX64_c{ci}_chk"
+      let chunkNm := ns ++ Lean.Name.mkSimple s!"lkTcX64_c{ci}_chunk"
+      Lean.Elab.Command.liftCoreM do
+        addCertDef scsNm (Lean.mkApp (Lean.mkConst ``List [.one]) subTy)
+          (InlineMeta.mkListLit .one subTy subConsts) false
+        let chkLhs := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.checkRecBudgetSubchunksTables)
+          #[targE, ltE, tablesE, recSigsE, extE, exitsE, nXE,
+            maxBE, expBoundsTopE, Lean.mkConst scsNm]
+        addKernelEqThm chkNm boolTy chkLhs trueE .zero
+        let chVal := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.ChunkTables.ofBudgetRecSubchunks)
+          #[targE, ltE, tablesE, exitsE, nXE, recSigsE, extE,
+            maxBE, expBoundsTopE, Lean.mkConst scsNm, Lean.mkConst chkNm]
+        addCertDef chunkNm chunkTy chVal false
+      chunkEntries := chunkEntries.push (Lean.mkConst chunkNm)
+      chunkSuppInfos := chunkSuppInfos.push (false, Lean.mkConst chunkNm, leafInfos)
+    ci := ci + 1
+  let chunksNm := ns ++ `lkTcX64Scc_chunks
+  let linkCheckNm := ns ++ `lkTcX64Scc_linkCheck
+  let callsCheckNm := ns ++ `lkTcX64Scc_callsCheck
+  let modE := Lean.mkApp (Lean.mkConst ``LeanQbe.T.BudgetModule.toModule)
+    (Lean.mkConst ``lkTcX64BudgetMod)
+  let modFnsE := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) modE
+  let sccFnsE := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.sccChunksFnsTables)
+    #[targE, ltE, tablesE, exitsE, nXE, Lean.mkConst chunksNm]
+  let fnsEqNm := ns ++ `lkTcX64Scc_fnsEq
+  Lean.Elab.Command.liftCoreM do
+    addCertDef chunksNm (Lean.mkApp (Lean.mkConst ``List [.one]) chunkTy)
+      (InlineMeta.mkListLit .one chunkTy chunkEntries.toList) false
+    let linkLhs := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.checkLinkSccListTables)
+      #[targE, layoutE, ltE, tablesE, exitsE, nXE, ext0TopE, Lean.mkConst chunksNm]
+    addKernelEqThm linkCheckNm boolTy linkLhs trueE .zero
+    let callsLhs := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.checkChunksCallsTables)
+      #[targE, ltE, tablesE, nXE, exitsE, extSigsTopE, Lean.mkConst chunksNm]
+    addKernelEqThm callsCheckNm boolTy callsLhs trueE .zero
+    addKernelEqThm fnsEqNm listFnTy modFnsE sccFnsE .one
+  let mut suppProof := Lean.mkApp (Lean.mkConst ``LeanQbe.T.supportsTablesAll_nil) ltE
+  let mut maxBProof := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.sccChunksMaxBoundTables_nil)
+    #[targE, ltE, tablesE, exitsE, nXE, maxBE]
+  let mut restFnsE := Lean.mkApp (Lean.mkConst ``List.nil [.one]) fnTy
+  let mut restChunksE := Lean.mkApp (Lean.mkConst ``List.nil [.one]) chunkTy
+  let nCh := chunkSuppInfos.size
+  for revIdx in [:nCh] do
+    let i := nCh - 1 - revIdx
+    let (isAcyc, objE, leafInfos) := chunkSuppInfos[i]!
+    let chunkVal := chunkEntries[i]!
+    if isAcyc then
+      let fnsE := leafInfos[0]!.1
+      let acycSupp :=
+        Lean.mkAppN (Lean.mkConst ``LeanQbe.T.CompiledChunkTables.supportsSourceTables)
+        #[targE, ltE, tablesE, exitsE, nXE, objE]
+      suppProof := Lean.mkApp5 (Lean.mkConst ``LeanQbe.T.supportsTablesAll_append_pred)
+        ltE fnsE restFnsE acycSupp suppProof
+      restFnsE := Lean.mkApp3 (Lean.mkConst ``List.append [.one]) fnTy fnsE restFnsE
+    else
+      let mut curItemsE := Lean.mkApp (Lean.mkConst ``List.nil [.one]) bfnTy
+      let mut curSupp := Lean.mkApp (Lean.mkConst ``LeanQbe.T.supportsTablesAll_budget_nil) ltE
+      let nL := leafInfos.size
+      for sRev in [:nL] do
+        let (recSigsE, extE, leafBfsE, leafHintsE, leafCodeE, leafCmE, _) :=
+          leafInfos[nL - 1 - sRev]!
+        let leafSupp := Lean.mkAppN
+          (Lean.mkConst ``LeanQbe.T.supportsTablesAll_of_compileModuleBudgetRecTablesAuxSupp)
+          #[isaE, ltE, raE, recSigsE, extE, exitsE, nXE, tablesE,
+            leafBfsE, leafHintsE, leafCodeE, leafCmE]
+        curSupp := Lean.mkApp5 (Lean.mkConst ``LeanQbe.T.supportsTablesAll_budget_append)
+          ltE leafBfsE curItemsE leafSupp curSupp
+        curItemsE := Lean.mkApp3 (Lean.mkConst ``List.append [.one]) bfnTy leafBfsE curItemsE
+      let scsSupp := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.supportsTablesAll_budget_leaf)
+        ltE curItemsE curSupp
+      let chunkFnsE := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.ChunkTables.fns)
+        #[targE, ltE, tablesE, exitsE, nXE, objE]
+      suppProof := Lean.mkApp5 (Lean.mkConst ``LeanQbe.T.supportsTablesAll_append_pred)
+        ltE chunkFnsE restFnsE scsSupp suppProof
+      restFnsE := Lean.mkApp3 (Lean.mkConst ``List.append [.one]) fnTy chunkFnsE restFnsE
+    maxBProof := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.sccChunksMaxBoundTables_cons)
+      #[targE, ltE, tablesE, exitsE, nXE, maxBE, chunkVal, restChunksE,
+        Lean.mkApp (Lean.mkConst ``Nat.le_refl) maxBE, maxBProof]
+    restChunksE := Lean.mkApp3 (Lean.mkConst ``List.cons [.one]) chunkTy chunkVal restChunksE
+  let (suppAllTy, suppAllVal, maxBLeProp) ← Lean.Elab.Command.liftTermElabM do
+    let sVal ← Lean.Meta.mkAppM ``LeanQbe.T.supportsTablesAll_of_eq
+      #[Lean.mkConst fnsEqNm, suppProof]
+    let lhs ← Lean.Meta.mkAppM ``LeanQbe.T.sccChunksMaxBoundTables #[Lean.mkConst chunksNm]
+    pure (← Lean.instantiateMVars (← Lean.Meta.inferType sVal),
+      ← Lean.instantiateMVars sVal,
+      ← Lean.instantiateMVars (← Lean.Meta.mkAppM ``LE.le #[lhs, maxBE]))
+  Lean.Elab.Command.liftCoreM do
+    let suppAllNm := ns ++ `lkTcX64Scc_suppAll
+    let maxBLeNm := ns ++ `lkTcX64Scc_maxBLe
+    addCertThm suppAllNm suppAllTy suppAllVal
+    addCertThm maxBLeNm maxBLeProp maxBProof
+    let certTy := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.LinkedCertSccTables)
+      #[targE, layoutE, ltE, clE, modE, tablesE, ext0TopE, exitsE, nXE, maxBE, extSigsTopE]
+    let certVal := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.LinkedCertSccTables.ofNil)
+      #[targE, layoutE, ltE, clE, modE, ext0TopE, exitsE, nXE, maxBE, extSigsTopE,
+        Lean.mkConst chunksNm, Lean.mkConst linkCheckNm, Lean.mkConst callsCheckNm,
+        Lean.mkConst fnsEqNm, Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm]
+    addCertDef (ns ++ `lkTcX64SccCert) certTy certVal false
+
+/-! ## 2. Verified SysV x86-64 Host Linking Theorems (`ALL 99` Functions, `<= std3`) -/
+
+theorem lkTcX64BudgetMod_len : lkTcX64BudgetMod.fns.length = 99 := rfl
+
+private theorem lkTcX64BudgetMod_wf : ∀ f ∈ lkTcX64BudgetMod.toModule.fns, f.Wf := by
+  intro f hf
+  rw [lkTcX64BudgetMod_fns_flat_eq] at hf
+  obtain ⟨tf, _, rfl⟩ := List.mem_map.mp hf
+  exact Func.wf_of_denote tf.body rfl
+
+private theorem lkTcX64ExtBounds_uniq :
+    ∀ p ∈ lkTcX64ExtBounds, ∀ q ∈ lkTcX64ExtBounds, p.1.1 = q.1.1 → p.2 = q.2 := by
+  intro p hp q hq _
+  simp only [lkTcX64ExtBounds, lkTcLowerExtBounds, List.mem_map] at hp hq
+  obtain ⟨_, _, rfl⟩ := hp
+  obtain ⟨_, _, rfl⟩ := hq
+  rfl
+
+private theorem lkTcX64ExtSigs_nodup : (lkTcX64ExtSigs.map Prod.fst).Nodup := by
+  decide
+
+private theorem lkTcX64_disj_ext :
+    ∀ nm ∈ lkTcX64BudgetMod.toModule.fns.map Fn.name, nm ∉ lkTcX64ExtSigs.map Prod.fst := by
+  rw [lkTcX64BudgetMod_fns_flat_eq, List.map_map]
+  have hchk : (lkTcX64FlatFns.map TFlatFn.name).all
+      (fun nm => !(lkTcX64ExtSigs.map Prod.fst).contains nm) = true := by
+    t_kernel_rfl
+  intro nm hnm hmem
+  have h1 := List.all_eq_true.mp hchk nm hnm
+  have h2 : (lkTcX64ExtSigs.map Prod.fst).contains nm = true := List.contains_iff_mem.mpr hmem
+  rw [h2] at h1
+  cases h1
+
+/-- Verified SysV x86-64 `TypeChecker` chunk partition: all `99` functions (`45` acyclic
+singletons + `54`-fn mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) with every
+stack bound `≤ 131072`. -/
+theorem lk3a_tc_x64_budget_bound (nm : Sym) :
+    lkTcX64SccCert.bound nm ≤ 131072 :=
+  lkTcX64SccCert.bound_le_max nm
+
+/-- End-to-end verified SysV x86-64 host linking (`x64Target.Defined` + `x64Target.FnSpec`) for
+ALL `99` Lean 4.37.0 `TypeChecker` functions (`lk_tc_whnf_core`, `lk_tc_whnf`,
+`lk_tc_reduce_recursor`, `lk_tc_infer_type_core`, `lk_tc_infer`, `lk_tc_check`,
+`lk_tc_is_def_eq_core`, `lk_tc_is_def_eq`, etc.)! -/
+theorem lk3a_tc_x64_all_fnSpec (Γ₀ : Env)
+    (hext : ∀ p ∈ lkTcX64ExtBounds,
+      x64Target.FnSpec lkTcX64SccCert.host p.1.1
+        (legalEnv x64LegalTarget
+          (Env.restrict Γ₀ lkTcX64ExtSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 0)
+    {f : Fn} (hf : f ∈ lkTcX64BudgetMod.toModule.fns) :
+    x64Target.Defined lkTcX64SccCert.host f.name ∧
+    x64Target.FnSpec lkTcX64SccCert.host f.name
+      (legalEnv x64LegalTarget
+        (Env.onlyFn f (lkTcX64SccCert.sem Γ₀))
+        f.name (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs))
+      (lkTcX64SccCert.bound f.name) 0 :=
+  lkTcX64SccCert.fnSpec_linked Γ₀ lkTcX64ExtSigs_nodup lkTcX64_disj_ext
+    lkTcX64BudgetMod_wf hext lkTcX64ExtBounds_uniq (Target.TablesOk_nil x64Target _) hf
+
+/-! ## 3. Strict `<= std3` Axiom Audit -/
+
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+  [ ``lkTcX64BudgetMod_len
+  , ``lk3a_tc_x64_budget_bound
+  , ``lk3a_tc_x64_all_fnSpec
+  ]
+
+end LeanQbeTest.T.Lk3aTypeCheckerX64Test
