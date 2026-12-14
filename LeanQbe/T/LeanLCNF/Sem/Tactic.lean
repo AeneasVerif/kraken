@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.Perceus1
-meta import Lean.Elab.Tactic
+meta import Lean.Elab.Tactic.Omega
 
 /-!
 # Pure Tier-P & Resource Symbolic Simulation Tactic (`lcnf_sim`, `lcnf_res_sim`, `Tactic.lean`)
@@ -13,11 +13,11 @@ for concrete Lean functions takes ~20–60 lines with zero hand-written Tier-H o
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T.LeanLCNF
+
+public section
 
 /-! ## 1. Pure `PWp` & `PVal.wp` Step Lemmas -/
 
@@ -347,202 +347,224 @@ theorem PRWp_jmp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRes
 
 /-! ## 3. Symbolic Evaluators (`lcnf_step` / `lcnf_sim` / `lcnf_res_step` / `lcnf_res_sim`) -/
 
+fc_recipe! decStepCondR := "
+  try dsimp only [LeanQbe.T.LeanLCNF.Sem.PEnc.enc, isTaggedPVal]
+  try dsimp only [isTaggedPVal]
+  first
+  | decide
+  | (repeat' (first
+      | exact Or.inl rfl
+      | exact Or.inl (decide_eq_true_iff.mpr (by omega))
+      | exact Or.inl (by omega)
+      | exact ⟨_, by simp, rfl⟩
+      | exact ⟨rfl, by omega⟩
+      | refine Or.inr ?_))
+  | grind"
+
+fc_recipe! c0PeelCasesR := "
+  first
+  | (refine PWp_cases_tag rfl ?_;
+     dsimp only [PWpCtorAlts, PWpDfltAlts];
+     (repeat' (rw [ite_eq_right]; rotate_left 1; focus (first | decide | (simp; done))));
+     try (rw [ite_eq_left]; rotate_left 1; focus (first | rfl | decide | (simp; done))))
+  | (refine PRWp_cases_step rfl rfl rfl
+       (by first | exact trivial | exact ⟨by omega, by decide⟩
+                 | exact Or.inl rfl | exact Or.inr (by decide)) ?_;
+     dsimp only [PRWpCtorAlts, PRWpDfltAlts];
+     (repeat' (rw [ite_eq_right]; rotate_left 1; focus (first | decide | (simp; done))));
+     try (rw [ite_eq_left]; rotate_left 1; focus (first | rfl | decide | (simp; done));
+          refine ⟨(by first | exact fun _ => rfl | exact fun _ => Or.inl rfl
+                            | exact fun h => by cases h), ?_⟩))"
+
+fc_recipe! primSafeR := "
+  try dsimp only [LeanQbe.T.LeanLCNF.Sem.PEnc.enc]
+  first
+  | exact trivial
+  | exact primResSafe_nat_decEq (by omega) (by omega)
+  | exact primResSafe_nat_sub (by omega) (by omega)
+  | exact primResSafe_nat_add (by omega)
+  | exact primResSafe_nat_mul (by omega) (by omega) (by omega)
+  | omega
+  | decide"
+
+fc_recipe! lcnfCallR (P) := "
+  apply PWp_let_call (P := ($P)) (E := fun _ => False)
+  · exact rfl
+  · exact rfl
+  · exact rfl
+  rotate_left 2
+  · exact fun _ h => False.elim h"
+
+fc_recipe! lcnfResCallR (P) := "
+  refine PRWp_let_ok rfl ?_
+  apply PRValWp_call (P := ($P)) (E := fun _ _ _ _ => False)
+  · exact rfl
+  · exact rfl
+  · exact rfl
+  rotate_left 2
+  · exact fun _ _ _ _ hf => False.elim hf"
+
 /-- Discharge the non-cold `.dec` precondition (`safeNonColdDec`) for `PRWp_dec_step`. -/
-syntax "dec_step_condition" : tactic
-
-macro_rules
-  | `(tactic| dec_step_condition) =>
-    let pencId := Lean.mkIdent (`LeanQbe.T.LeanLCNF.Sem.PEnc.enc)
-    `(tactic| (
-      try dsimp only [$pencId:ident, isTaggedPVal]
-      try dsimp only [isTaggedPVal]
-      first
-      | decide
-      | (repeat'
-          (first
-           | exact Or.inl rfl
-           | exact Or.inl (decide_eq_true_iff.mpr (by omega))
-           | exact Or.inl (by omega)
-           | exact ⟨_, by simp, rfl⟩
-           | exact ⟨rfl, by omega⟩
-           | refine Or.inr ?_))
-      | grind))
-
+syntax (name := decStepCondTac) "dec_step_condition" : tactic
 /-- Peel `.cases` in `PWp` or `PRWp` and normalize constructor/default alternative dispatch. -/
-syntax "c0_peel_cases" : tactic
-
-macro_rules
-  | `(tactic| c0_peel_cases) =>
-    `(tactic|
-      first
-      | (refine PWp_cases_tag rfl ?_;
-         dsimp only [PWpCtorAlts, PWpDfltAlts];
-         (repeat' (rw [ite_eq_right]; rotate_left 1; · (first | decide | simp)));
-         try (rw [ite_eq_left]; rotate_left 1; · (first | rfl | decide | simp)))
-      | (refine PRWp_cases_step rfl rfl rfl
-           (by first
-             | exact trivial | exact ⟨by omega, by decide⟩
-             | exact Or.inl rfl | exact Or.inr (by decide)) ?_;
-         dsimp only [PRWpCtorAlts, PRWpDfltAlts];
-         (repeat' (rw [ite_eq_right]; rotate_left 1; · (first | decide | simp)));
-         try (rw [ite_eq_left]; rotate_left 1; · (first | rfl | decide | simp);
-              refine ⟨(by
-                  first
-                  | exact fun _ => rfl
-                  | exact fun _ => Or.inl rfl
-                  | exact fun h => by cases h), ?_⟩)))
-
+syntax (name := c0PeelCasesTac) "c0_peel_cases" : tactic
 /-- Execute one pure `PWp` symbolic step (`let_`, `inc`/`dec`/`del`, `ret`, known-tag `cases`). -/
-syntax "lcnf_step" : tactic
-
+syntax (name := lcnfStepTac) "lcnf_step" : tactic
 /-- Execute one resource-aware `PRWp` step (`let_`, `inc`, `dec`, `del`, `oset`, `ret`, `cases`). -/
-syntax "lcnf_res_step" : tactic
-
-private meta def dispatchPureVal (v : Lean.Expr) : Lean.Elab.Tactic.TacticM Unit := do
-  let vR ← Lean.Meta.whnf v
-  match vR.getAppFn.constName? with
-  | some ``LcVal.lit =>
-    let some lit := vR.getAppArgs[0]? | throwError "lcnf_step: malformed LcVal.lit"
-    let litR ← Lean.Meta.whnf lit
-    match litR.getAppFn.constName? with
-    | some ``LcLit.nat => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_nat ?_))
-    | some ``LcLit.scalar => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_scalar ?_))
-    | _ =>
-      Lean.Meta.throwTacticEx `lcnf_step (← Lean.Elab.Tactic.getMainGoal) m!"unhandled lit {litR}"
-  | some ``LcVal.erased => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_erased ?_))
-  | some ``LcVal.ctor => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_ctor rfl rfl ?_))
-  | some ``LcVal.oproj => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_oproj rfl ?_))
-  | some ``LcVal.uproj => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_uproj rfl ?_))
-  | some ``LcVal.sproj => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_sproj rfl ?_))
-  | some ``LcVal.box => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_box rfl ?_))
-  | some ``LcVal.unbox => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_unbox rfl ?_))
-  | some ``LcVal.isShared =>
-    Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_isShared rfl ?_))
-  | some ``LcVal.fap =>
-    Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_let_prim rfl rfl rfl rfl ?_))
-  | _ => Lean.Meta.throwTacticEx `lcnf_step (← Lean.Elab.Tactic.getMainGoal) m!"unhandled val {vR}"
-
-private meta def dispatchResVal (v : Lean.Expr) : Lean.Elab.Tactic.TacticM Unit := do
-  let vR ← Lean.Meta.whnf v
-  match vR.getAppFn.constName? with
-  | some ``LcVal.lit =>
-    let some lit := vR.getAppArgs[0]? | throwError "lcnf_res_step: malformed LcVal.lit"
-    let litR ← Lean.Meta.whnf lit
-    match litR.getAppFn.constName? with
-    | some ``LcLit.nat =>
-      Lean.Elab.Tactic.evalTactic (← `(tactic| refine PRValWp_nat (by omega) ?_))
-    | some ``LcLit.scalar =>
-      Lean.Elab.Tactic.evalTactic (← `(tactic| refine PRValWp_scalar ?_))
-    | _ =>
-      Lean.Meta.throwTacticEx `lcnf_res_step
-        (← Lean.Elab.Tactic.getMainGoal) m!"unhandled lit {litR}"
-  | some ``LcVal.erased => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PRValWp_erased ?_))
-  | some ``LcVal.ctor =>
-    Lean.Elab.Tactic.evalTactic
-      (← `(tactic|
-        first
-        | refine PRValWp_ctor_scalar rfl rfl rfl ?_
-        | refine PRValWp_ctor_alloc rfl rfl rfl (by omega) (by omega) ?_))
-  | some ``LcVal.oproj => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PRValWp_oproj rfl ?_))
-  | some ``LcVal.isShared =>
-    Lean.Elab.Tactic.evalTactic
-      (← `(tactic| refine PRValWp_isShared rfl (by first | rfl | decide) ?_))
-  | some ``LcVal.fap =>
-    let pencId := Lean.mkIdent (`LeanQbe.T.LeanLCNF.Sem.PEnc.enc)
-    Lean.Elab.Tactic.evalTactic
-      (← `(tactic|
-        (apply PRValWp_prim;
-         · exact rfl
-         · exact rfl
-         · exact rfl
-         · exact rfl
-         · exact rfl
-         · (try dsimp only [$pencId:ident];
-            first
-            | exact trivial
-            | exact primResSafe_nat_decEq (by omega) (by omega)
-            | exact primResSafe_nat_sub (by omega) (by omega)
-            | exact primResSafe_nat_add (by omega)
-            | exact primResSafe_nat_mul (by omega) (by omega) (by omega)
-            | omega
-            | decide))))
-  | _ =>
-    Lean.Meta.throwTacticEx `lcnf_res_step (← Lean.Elab.Tactic.getMainGoal) m!"unhandled val {vR}"
-
-elab_rules : tactic
-  | `(tactic| lcnf_step) => do
-    let tgt ← Lean.Elab.Tactic.getMainTarget
-    let tgtC := tgt.consumeMData
-    let args := tgtC.getAppArgs
-    unless tgtC.isAppOf ``PWp && 7 ≤ args.size do
-      Lean.Meta.throwTacticEx `lcnf_step (← Lean.Elab.Tactic.getMainGoal) "expected PWp goal"
-    let codeR ← Lean.Elab.Tactic.withMainContext (Lean.Meta.whnf args.back!)
-    match codeR.getAppFn.constName? with
-    | some ``LcCode.let_ =>
-      let some v := codeR.getAppArgs[2]? | throwError "lcnf_step: malformed LcCode.let_"
-      Lean.Elab.Tactic.withMainContext (dispatchPureVal v)
-    | some ``LcCode.inc => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_inc_skip ?_))
-    | some ``LcCode.dec => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_dec_skip ?_))
-    | some ``LcCode.del => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_del_skip ?_))
-    | some ``LcCode.oset =>
-      Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_oset_step rfl rfl rfl ?_))
-    | some ``LcCode.ret => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_ret_step rfl ?_))
-    | some ``LcCode.jmp => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PWp_jmp_step rfl ?_))
-    | some ``LcCode.cases => Lean.Elab.Tactic.evalTactic (← `(tactic| c0_peel_cases))
-    | _ =>
-      Lean.Meta.throwTacticEx `lcnf_step (← Lean.Elab.Tactic.getMainGoal) m!"unhandled code {codeR}"
-  | `(tactic| lcnf_res_step) => do
-    let tgt ← Lean.Elab.Tactic.getMainTarget
-    let tgtC := tgt.consumeMData
-    let args := tgtC.getAppArgs
-    unless tgtC.isAppOf ``PRWp && 14 ≤ args.size do
-      Lean.Meta.throwTacticEx `lcnf_res_step (← Lean.Elab.Tactic.getMainGoal) "expected PRWp goal"
-    let codeR ← Lean.Elab.Tactic.withMainContext (Lean.Meta.whnf args.back!)
-    match codeR.getAppFn.constName? with
-    | some ``LcCode.let_ =>
-      let some v := codeR.getAppArgs[2]? | throwError "lcnf_res_step: malformed LcCode.let_"
-      Lean.Elab.Tactic.evalTactic (← `(tactic| refine PRWp_let_ok rfl ?_))
-      Lean.Elab.Tactic.withMainContext (dispatchResVal v)
-    | some ``LcCode.inc =>
-      Lean.Elab.Tactic.evalTactic
-        (← `(tactic|
-          first | refine PRWp_inc_skip rfl rfl ?_ | refine PRWp_inc_rc rfl rfl (by omega) ?_))
-    | some ``LcCode.dec =>
-      Lean.Elab.Tactic.evalTactic
-        (← `(tactic| refine PRWp_dec_step rfl (by dec_step_condition) ?_))
-    | some ``LcCode.del => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PRWp_del_step rfl ?_))
-    | some ``LcCode.oset =>
-      Lean.Elab.Tactic.evalTactic (← `(tactic| refine PRWp_oset_step rfl rfl rfl rfl ?_))
-    | some ``LcCode.ret => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PRWp_ret_step rfl ?_))
-    | some ``LcCode.jmp => Lean.Elab.Tactic.evalTactic (← `(tactic| refine PRWp_jmp_step rfl ?_))
-    | some ``LcCode.cases => Lean.Elab.Tactic.evalTactic (← `(tactic| c0_peel_cases))
-    | _ =>
-      Lean.Meta.throwTacticEx `lcnf_res_step
-        (← Lean.Elab.Tactic.getMainGoal) m!"unhandled code {codeR}"
-
+syntax (name := lcnfResStepTac) "lcnf_res_step" : tactic
 /-- Repeat pure `PWp` symbolic steps until a branch, recursive call, or join point is reached. -/
-macro "lcnf_sim" : tactic => `(tactic| repeat lcnf_step)
-
+syntax (name := lcnfSimTac) "lcnf_sim" : tactic
 /-- Step a non-primitive function call in `PWp` with postcondition `P` and empty `PXPost`. -/
-macro "lcnf_call " P:term : tactic =>
-  `(tactic| (apply PWp_let_call (P := $P) (E := fun _ => False);
-             · exact rfl
-             · exact rfl
-             · exact rfl
-             rotate_left 2
-             · exact fun _ h => False.elim h))
-
+syntax (name := lcnfCallTac) "lcnf_call " term : tactic
 /-- Repeat resource-aware `PRWp` symbolic steps until a branch, call, or join point is reached. -/
-macro "lcnf_res_sim" : tactic => `(tactic| repeat lcnf_res_step)
-
+syntax (name := lcnfResSimTac) "lcnf_res_sim" : tactic
 /-- Step a non-primitive function call in `PRWp` with postcondition `P` and empty `PResXPost`. -/
-macro "lcnf_res_call " P:term : tactic =>
-  `(tactic| (refine PRWp_let_ok rfl ?_;
-             apply PRValWp_call (P := $P) (E := fun _ _ _ _ => False);
-             · exact rfl
-             · exact rfl
-             · exact rfl
-             rotate_left 2
-             · exact fun _ _ _ _ hf => False.elim hf))
+syntax (name := lcnfResCallTac) "lcnf_res_call " term : tactic
+
+end
+
+public meta section
+
+open Lean Meta Elab Tactic
+
+private inductive StepCloser | rfl | omega | rflOrDecide | primSafe | decCond
+
+private def tacRefl (g : MVarId) : MetaM Bool :=
+  semTry do g.refl; return true
+
+private def tacOmega (g : MVarId) : MetaM Bool :=
+  semTry do
+    let some g' ← g.falseOrByContra | return true
+    g'.withContext do Elab.Tactic.Omega.omega (← getLocalHyps).toList g'
+    g.isAssigned
+
+private def runRecipeClose (nm : Name) (g : MVarId) : TacticM Bool :=
+  semTry do return (← Tactic.run g (semRunRecipe nm)).isEmpty
+
+private def runCloser (c : StepCloser) (g : MVarId) : TacticM Bool :=
+  match c with
+  | .rfl => tacRefl g
+  | .omega => tacOmega g
+  | .rflOrDecide => return (← tacRefl g) || (← semDecideGoal g)
+  | .primSafe => runRecipeClose `LeanQbe.T.LeanLCNF.Sem.primSafeR g
+  | .decCond => runRecipeClose `LeanQbe.T.LeanLCNF.Sem.decStepCondR g
+
+private def tryApplyStep (lem : Name) (closers : Array StepCloser) : TacticM Bool :=
+  semTry do
+    let g :: tail ← getGoals | return false
+    let gs ← g.withContext (g.apply (← mkConstWithFreshMVarLevels lem))
+    if gs.length < closers.size then return false
+    for (sub, c) in gs.zip closers.toList do
+      if !(← sub.isAssigned) then
+        if !(← runCloser c sub) then return false
+    setGoals ((← gs.filterM fun m => return !(← m.isAssigned)) ++ tail)
+    return true
+
+private def applyStep (tac : Name) (lem : Name) (closers : Array StepCloser) : TacticM Unit := do
+  unless ← tryApplyStep lem closers do
+    throwTacticEx tac (← getMainGoal) m!"failed to apply {lem}"
+
+private def pureValRules : Array (Name × Name × Array StepCloser) := #[
+  (``LcVal.erased, ``PWp_let_erased, #[]), (``LcVal.ctor, ``PWp_let_ctor, #[.rfl, .rfl]),
+  (``LcVal.oproj, ``PWp_let_oproj, #[.rfl]), (``LcVal.uproj, ``PWp_let_uproj, #[.rfl]),
+  (``LcVal.sproj, ``PWp_let_sproj, #[.rfl]), (``LcVal.box, ``PWp_let_box, #[.rfl]),
+  (``LcVal.unbox, ``PWp_let_unbox, #[.rfl]), (``LcVal.isShared, ``PWp_let_isShared, #[.rfl]),
+  (``LcVal.fap, ``PWp_let_prim, #[.rfl, .rfl, .rfl, .rfl])
+]
+
+private def pureCodeRules : Array (Name × Name × Array StepCloser) := #[
+  (``LcCode.inc, ``PWp_inc_skip, #[]), (``LcCode.dec, ``PWp_dec_skip, #[]),
+  (``LcCode.del, ``PWp_del_skip, #[]), (``LcCode.oset, ``PWp_oset_step, #[.rfl, .rfl, .rfl]),
+  (``LcCode.ret, ``PWp_ret_step, #[.rfl]), (``LcCode.jmp, ``PWp_jmp_step, #[.rfl])
+]
+
+private def resValRules : Array (Name × Name × Array StepCloser) := #[
+  (``LcVal.erased, ``PRValWp_erased, #[]), (``LcVal.oproj, ``PRValWp_oproj, #[.rfl]),
+  (``LcVal.isShared, ``PRValWp_isShared, #[.rfl, .rflOrDecide]),
+  (``LcVal.fap, ``PRValWp_prim, #[.rfl, .rfl, .rfl, .rfl, .rfl, .primSafe])
+]
+
+private def resCodeRules : Array (Name × Name × Array StepCloser) := #[
+  (``LcCode.dec, ``PRWp_dec_step, #[.rfl, .decCond]), (``LcCode.del, ``PRWp_del_step, #[.rfl]),
+  (``LcCode.oset, ``PRWp_oset_step, #[.rfl, .rfl, .rfl, .rfl]),
+  (``LcCode.ret, ``PRWp_ret_step, #[.rfl]), (``LcCode.jmp, ``PRWp_jmp_step, #[.rfl])
+]
+
+private def lookupRule (rules : Array (Name × Name × Array StepCloser)) (nm : Name) :
+    Option (Name × Array StepCloser) :=
+  (rules.find? (·.1 == nm)).map fun (_, lem, cs) => (lem, cs)
+
+private def dispatchVal (isRes : Bool) (v : Lean.Expr) : TacticM Unit := do
+  let tac := if isRes then `lcnf_res_step else `lcnf_step
+  let vR ← whnf v
+  let some nm := vR.getAppFn.constName?
+    | throwTacticEx tac (← getMainGoal) m!"unhandled val {vR}"
+  if nm == ``LcVal.lit then
+    let some lit := vR.getAppArgs[0]? | throwError "{tac}: malformed LcVal.lit"
+    let litR ← whnf lit
+    let some lnm := litR.getAppFn.constName?
+      | throwTacticEx tac (← getMainGoal) m!"unhandled lit {litR}"
+    if lnm == ``LcLit.nat then
+      if isRes then applyStep tac ``PRValWp_nat #[.omega] else applyStep tac ``PWp_let_nat #[]
+    else if lnm == ``LcLit.scalar then
+      applyStep tac (if isRes then ``PRValWp_scalar else ``PWp_let_scalar) #[]
+    else throwTacticEx tac (← getMainGoal) m!"unhandled lit {litR}"
+  else if isRes && nm == ``LcVal.ctor then
+    if !(← tryApplyStep ``PRValWp_ctor_scalar #[.rfl, .rfl, .rfl]) then
+      applyStep tac ``PRValWp_ctor_alloc #[.rfl, .rfl, .rfl, .omega, .omega]
+  else if let some (lem, cs) := lookupRule (if isRes then resValRules else pureValRules) nm then
+    applyStep tac lem cs
+  else throwTacticEx tac (← getMainGoal) m!"unhandled val {vR}"
+
+private def lcnfStepCore (isRes : Bool) : TacticM Unit := do
+  let (tac, head, minArgs) :=
+    if isRes then (`lcnf_res_step, ``PRWp, 14) else (`lcnf_step, ``PWp, 7)
+  let tgtC := (← getMainTarget).consumeMData
+  let args := tgtC.getAppArgs
+  unless tgtC.isAppOf head && minArgs ≤ args.size do
+    throwTacticEx tac (← getMainGoal) m!"expected {head} goal"
+  let codeR ← withMainContext (whnf args.back!)
+  let some nm := codeR.getAppFn.constName?
+    | throwTacticEx tac (← getMainGoal) m!"unhandled code {codeR}"
+  if nm == ``LcCode.let_ then
+    let some v := codeR.getAppArgs[2]? | throwError "{tac}: malformed LcCode.let_"
+    if isRes then applyStep tac ``PRWp_let_ok #[.rfl]
+    withMainContext (dispatchVal isRes v)
+  else if isRes && nm == ``LcCode.inc then
+    if !(← tryApplyStep ``PRWp_inc_skip #[.rfl, .rfl]) then
+      applyStep tac ``PRWp_inc_rc #[.rfl, .rfl, .omega]
+  else if nm == ``LcCode.cases then
+    semRunRecipe `LeanQbe.T.LeanLCNF.Sem.c0PeelCasesR
+  else if let some (lem, cs) := lookupRule (if isRes then resCodeRules else pureCodeRules) nm then
+    applyStep tac lem cs
+  else throwTacticEx tac (← getMainGoal) m!"unhandled code {codeR}"
+
+private partial def repeatMain (step : TacticM Unit) : TacticM Unit := do
+  let g :: tail ← getGoals | return
+  let s ← saveState
+  let ok ← try setGoals [g]; step; pure true catch _ => restoreState s; pure false
+  if ok then
+    let newGs ← getGoals
+    let mut out : List MVarId := []
+    for ng in newGs do
+      setGoals [ng]
+      repeatMain step
+      out := out ++ (← getGoals)
+    setGoals (out ++ tail)
+
+@[tactic decStepCondTac] def evalDecStepCond : Tactic := fun _ =>
+  semRunRecipe `LeanQbe.T.LeanLCNF.Sem.decStepCondR
+@[tactic c0PeelCasesTac] def evalC0PeelCases : Tactic := fun _ =>
+  semRunRecipe `LeanQbe.T.LeanLCNF.Sem.c0PeelCasesR
+@[tactic lcnfStepTac] def evalLcnfStep : Tactic := fun _ => lcnfStepCore false
+@[tactic lcnfResStepTac] def evalLcnfResStep : Tactic := fun _ => lcnfStepCore true
+@[tactic lcnfSimTac] def evalLcnfSim : Tactic := fun _ => repeatMain (lcnfStepCore false)
+@[tactic lcnfResSimTac] def evalLcnfResSim : Tactic := fun _ => repeatMain (lcnfStepCore true)
+@[tactic lcnfCallTac] def evalLcnfCall : Tactic := fun stx =>
+  semRunRecipe `LeanQbe.T.LeanLCNF.Sem.lcnfCallR #[stx[1]]
+@[tactic lcnfResCallTac] def evalLcnfResCall : Tactic := fun stx =>
+  semRunRecipe `LeanQbe.T.LeanLCNF.Sem.lcnfResCallR #[stx[1]]
+
+end
 
 end LeanQbe.T.LeanLCNF.Sem

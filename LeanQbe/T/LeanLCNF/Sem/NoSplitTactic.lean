@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.HBase
-meta import Lean.Elab.Tactic
 
 /-!
 # Shared Splitter-Free Meta Tactic Engine (`NoSplitTactic`)
@@ -14,13 +13,13 @@ set_option autoImplicit false
 set_option genSizeOf false
 set_option genSizeOfSpec false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers Runtime.Spec.Strings
+
+public section
 
 /-! ## 1. Splitter-Free Branch & Monotonicity Combinators -/
 
@@ -71,10 +70,7 @@ theorem dite_true_false {c : Prop} [Decidable c] {t : c → Prop} {e : ¬ c → 
 
 theorem dite_bool_imp {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Bool} {P : Prop}
     (ht : ∀ hc : c, t hc = true → P) (he : ∀ hnc : ¬c, e hnc = true → P) :
-    dite c t e = true → P := by
-  intro h; by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
+    dite c t e = true → P := dite_true_imp ht he
 
 theorem dite_bool_true_false {c : Prop} [Decidable c] {t : c → Bool} {e : ¬ c → Bool}
     (ht : ∀ hc : c, t hc = true → False) (he : ∀ hnc : ¬ c, e hnc = true → False)
@@ -90,64 +86,67 @@ theorem dite_opt_imp {α : Type _} {c : Prop} [Decidable c]
 
 /-! ## 2. Tactic Syntax -/
 
+fc_recipe! nsStepStrDiteR (h) := "
+  repeat (first | rw [dite_eq_left rfl] at $h | rw [dite_eq_right (by decide)] at $h)"
+
 /-- Reduce `Option`/`List`/`Bool` matchers and `_sparseCasesOn_*` without realizing splitters. -/
-syntax "ns_reduce_opt" (Lean.Parser.Tactic.location)? : tactic
+syntax (name := nsReduceOptTac) "ns_reduce_opt" (Lean.Parser.Tactic.location)? : tactic
 /-- Reduce `Option`/`List`/`Bool`/`Nat` matchers and `_sparseCasesOn_*` without splitters. -/
-syntax "ns_reduce_nat" (Lean.Parser.Tactic.location)? : tactic
+syntax (name := nsReduceNatTac) "ns_reduce_nat" (Lean.Parser.Tactic.location)? : tactic
 /-- Reduce Perceus `Option`/`List`/`Bool`/`Except`/`LcVal`/`PrimRetKind` matchers. -/
-syntax "ns_reduce_perceus" (Lean.Parser.Tactic.location)? : tactic
+syntax (name := nsReducePerceusTac) "ns_reduce_perceus" (Lean.Parser.Tactic.location)? : tactic
 /-- Unfold and WHNF the head constant on the LHS of an equality hypothesis. -/
-syntax "ns_unfold_lhs" ident : tactic
+syntax (name := nsUnfoldLhsTac) "ns_unfold_lhs" ident : tactic
 /-- Splitter-free implication walker proving `H*Wp` postcondition monotonicity. -/
-syntax "ns_hprim_mono" : tactic
+syntax (name := nsHprimMonoTac) "ns_hprim_mono" : tactic
 /-- Splitter-free implication walker proving `H*Wp` return-width refinement. -/
-syntax "ns_ret_ty_with" "[" ident,* "]" : tactic
+syntax (name := nsRetTyWithTac) "ns_ret_ty_with" "[" ident,* "]" : tactic
 /-- Splitter-free implication walker proving `H*Wp` `GlobalsPres` preservation. -/
-syntax "ns_globals_pres_with" "[" ident,* "]" ";" "[" ident,* "]" ";" "[" ident,* "]" : tactic
+syntax (name := nsGlobalsPresWithTac)
+  "ns_globals_pres_with" "[" ident,* "]" ";" "[" ident,* "]" ";" "[" ident,* "]" : tactic
 /-- Reduce `Option`/`List`/`Bool` matchers and string-literal `dite` ladders at hypothesis `h`. -/
-syntax "ns_step_str " ident : tactic
+syntax (name := nsStepStrTac) "ns_step_str " ident : tactic
 /-- Reduce Perceus matchers and string-literal `dite` ladders at hypothesis `h`. -/
-syntax "ns_p_step_str " ident : tactic
+syntax (name := nsPStepStrTac) "ns_p_step_str " ident : tactic
+
+end
 
 /-! ## 3. Shared Meta Engine -/
 
-section MetaEngine
+public meta section
+
 open Lean Meta Elab Tactic
 
 private inductive NsReduceMode | opt | optNat | perceus
 
-@[noinline] private meta def nsWhnf (e : Lean.Expr) : MetaM Lean.Expr :=
+@[noinline] private def nsWhnf (e : Lean.Expr) : MetaM Lean.Expr :=
   withConfig (fun c => { c with beta := true, zeta := true, iota := true, proj := .no })
     (whnfCore e)
 
-@[noinline] private meta def nsUnfoldHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+@[noinline] private def nsUnfoldHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
   let fn := e.getAppFn
   let some nm := fn.constName? | return none
   let some ci := (← getEnv).find? nm | return none
   let some val := ci.value? | return none
   return some ((val.instantiateLevelParams ci.levelParams fn.constLevels!).betaRev e.getAppRevArgs)
 
-@[noinline] private meta def nsHasCtorArg (mode : NsReduceMode) (args : Array Lean.Expr) :
+@[noinline] private def nsHasCtorArg (mode : NsReduceMode) (args : Array Lean.Expr) :
     MetaM Bool :=
-  let rec go (i : Nat) : MetaM Bool := do
-    if h : i < args.size then
-      let a' ← nsWhnf args[i]
-      let ok := a'.isAppOf ``Option.none || a'.isAppOf ``Option.some || a'.isAppOf ``List.nil ||
-        a'.isAppOf ``List.cons || a'.isAppOf ``Bool.true || a'.isAppOf ``Bool.false ||
-        match mode with
-        | .opt => false
-        | .optNat => a'.isAppOf ``Nat.zero || a'.isAppOf ``Nat.succ
-        | .perceus =>
-          a'.isAppOf ``Except.ok || a'.isAppOf ``Except.error || a'.isAppOf ``LcVal.fap ||
-            a'.isAppOf ``LcArg.var || a'.isAppOf ``LcArg.erased || a'.isAppOf ``Prod.mk ||
-            a'.isAppOf `LeanQbe.T.LeanLCNF.Sem.PrimRetKind.owned ||
-            a'.isAppOf `LeanQbe.T.LeanLCNF.Sem.PrimRetKind.borrowed ||
-            a'.isAppOf `LeanQbe.T.LeanLCNF.Sem.PrimRetKind.persistent
-      if ok then return true else go (i + 1)
-    else return false
-  go 0
+  args.anyM fun a => do
+    let a' ← nsWhnf a
+    return a'.isAppOf ``Option.none || a'.isAppOf ``Option.some || a'.isAppOf ``List.nil ||
+      a'.isAppOf ``List.cons || a'.isAppOf ``Bool.true || a'.isAppOf ``Bool.false ||
+      match mode with
+      | .opt => false
+      | .optNat => a'.isAppOf ``Nat.zero || a'.isAppOf ``Nat.succ
+      | .perceus =>
+        a'.isAppOf ``Except.ok || a'.isAppOf ``Except.error || a'.isAppOf ``LcVal.fap ||
+          a'.isAppOf ``LcArg.var || a'.isAppOf ``LcArg.erased || a'.isAppOf ``Prod.mk ||
+          a'.isAppOf `LeanQbe.T.LeanLCNF.Sem.PrimRetKind.owned ||
+          a'.isAppOf `LeanQbe.T.LeanLCNF.Sem.PrimRetKind.borrowed ||
+          a'.isAppOf `LeanQbe.T.LeanLCNF.Sem.PrimRetKind.persistent
 
-@[noinline] private meta partial def nsReduceStep (mode : NsReduceMode) (e : Lean.Expr) :
+@[noinline] private partial def nsReduceStep (mode : NsReduceMode) (e : Lean.Expr) :
     MetaM Lean.Expr := do
   if (e.isApp && e.getAppFn.isLambda) || e.isLet then return ← nsWhnf e
   let some nm := e.getAppFn.constName? | return e
@@ -166,24 +165,23 @@ private inductive NsReduceMode | opt | optNat | perceus
       if let some u ← nsUnfoldHead? e then return ← nsWhnf u
   return e
 
-@[noinline] private meta partial def nsReduceExpr (mode : NsReduceMode) (e : Lean.Expr) :
+@[noinline] private partial def nsReduceExpr (mode : NsReduceMode) (e : Lean.Expr) :
     MetaM Lean.Expr :=
-  let rec loop (fuel : Nat) (cur : Lean.Expr) : MetaM Lean.Expr := do
-    match fuel with
-    | 0 => return cur
-    | fuel' + 1 =>
+  let rec loop : Nat → Lean.Expr → MetaM Lean.Expr
+    | 0, cur => pure cur
+    | fuel' + 1, cur => do
       let next ← Meta.transform cur (post := fun sub => return .done (← nsReduceStep mode sub))
       if next == cur then return cur else loop fuel' next
   loop 24 e
 
 /-- Collect non-implementation-detail `LocalDecl`s in one single non-inlined pass. -/
-@[noinline] private meta def nsLocalDecls : MetaM (List LocalDecl) := do
+@[noinline] private def nsLocalDecls : MetaM (List LocalDecl) := do
   let mut out : List LocalDecl := []
   for ld in ← getLCtx do
     if !ld.isImplementationDetail then out := ld :: out
   return out.reverse
 
-@[noinline] private meta def nsReduceHyp (mode : NsReduceMode) (g : MVarId) (fv : FVarId) :
+@[noinline] private def nsReduceHyp (mode : NsReduceMode) (g : MVarId) (fv : FVarId) :
     MetaM MVarId := g.withContext do
   let ld ← fv.getDecl
   let ty ← instantiateMVars ld.type
@@ -192,12 +190,7 @@ private inductive NsReduceMode | opt | optNat | perceus
   let (_, g2) ← (← g.assert ld.userName ty' (mkFVar fv)).intro1P
   g2.tryClear fv
 
-@[noinline] private meta def nsReduceHyps (mode : NsReduceMode) :
-    MVarId → List FVarId → MetaM MVarId
-  | g, [] => pure g
-  | g, fv :: fvs => do nsReduceHyps mode (← nsReduceHyp mode g fv) fvs
-
-@[noinline] private meta def nsReduceTactic (mode : NsReduceMode) (loc : Option Lean.Syntax) :
+@[noinline] private def nsReduceTactic (mode : NsReduceMode) (loc : Option Lean.Syntax) :
     TacticM Unit := do
   let g0 ← getMainGoal
   let (ids, doGoal) ← match loc.map expandLocation with
@@ -208,7 +201,7 @@ private inductive NsReduceMode | opt | optNat | perceus
       pure (fvs, type)
     | some .wildcard => g0.withContext do
       pure ((← nsLocalDecls).map (·.fvarId), true)
-  let mut gCur ← nsReduceHyps mode g0 ids
+  let mut gCur : MVarId ← liftM (ids.foldlM (nsReduceHyp mode) g0)
   if doGoal then
     gCur ← gCur.withContext do
       let tgt ← instantiateMVars (← gCur.getType)
@@ -216,20 +209,19 @@ private inductive NsReduceMode | opt | optNat | perceus
       if tgt' != tgt then gCur.replaceTargetDefEq tgt' else pure gCur
   replaceMainGoal [gCur]
 
-@[noinline] private meta def nsStepStrTactic (mode : NsReduceMode) (h : Lean.Ident) :
+@[noinline] private def nsStepStrTactic (mode : NsReduceMode) (hStx : Syntax) :
     TacticM Unit := do
+  let hName := hStx.getId
   let reduceH : TacticM Unit := do
     let g ← getMainGoal
-    let some fv ← g.withContext (return (← getLCtx).findFromUserName? h.getId |>.map (·.fvarId))
+    let some fv ← g.withContext (return ((← getLCtx).findFromUserName? hName).map (·.fvarId))
       | return
     replaceMainGoal [← nsReduceHyp mode g fv]
   reduceH
-  evalTactic (← `(tactic|
-    repeat (first | rw [dite_eq_left rfl] at $h:ident
-                  | rw [dite_eq_right (by decide)] at $h:ident)))
+  semRunRecipe `LeanQbe.T.LeanLCNF.Sem.nsStepStrDiteR #[hStx]
   reduceH
 
-@[noinline] private meta def nsUnfoldLhsTactic (hName : Lean.Name) : TacticM Unit := do
+@[noinline] private def nsUnfoldLhsTactic (hName : Lean.Name) : TacticM Unit := do
   let g ← getMainGoal
   let g' ← g.withContext do
     let some ld := (← getLCtx).findFromUserName? hName | throwError "unknown hyp {hName}"
@@ -239,64 +231,45 @@ private inductive NsReduceMode | opt | optNat | perceus
     g2.tryClear ld.fvarId
   replaceMainGoal [g']
 
-@[noinline] private meta def nsTryMeta (act : MetaM Bool) : MetaM Bool := do
-  let st ← saveState
-  try if ← act then return true catch _ => pure ()
-  restoreState st; return false
-
-@[noinline] private meta def nsTryTerm (act : TermElabM Bool) : TermElabM Bool := do
-  let st ← saveState
-  try if ← act then return true catch _ => pure ()
-  restoreState st; return false
-
-@[noinline] private meta def nsHasAnyVar (e : Lean.Expr) (fvs : Array FVarId) : Bool :=
+@[noinline] private def nsHasAnyVar (e : Lean.Expr) (fvs : Array FVarId) : Bool :=
   !fvs.isEmpty && (e.find? fun | .fvar fv => fvs.contains fv | _ => false).isSome
 
-@[noinline] private meta def nsIsPostApp (e : Lean.Expr) (k : FVarId) : Bool :=
+@[noinline] private def nsIsPostApp (e : Lean.Expr) (k : FVarId) : Bool :=
   e.getAppFn.isFVar && e.getAppFn.fvarId! == k
 
-@[noinline] private meta def nsTrySubstEq (hv : FVarId) (g : MVarId) : MetaM MVarId :=
+@[noinline] private def nsTrySubstEq (hv : FVarId) (g : MVarId) : MetaM MVarId :=
   g.withContext do
     if (← whnfR (← inferType (mkFVar hv))).eq?.isSome then
       try return (← substCore g hv (symm := false)).2
       catch _ => try return (← substCore g hv (symm := true)).2 catch _ => return g
     return g
 
-@[noinline] private meta def nsTryExact (e : Lean.Expr) (g : MVarId) : MetaM Bool :=
-  g.withContext <| nsTryMeta do
+@[noinline] private def nsTryExact (e : Lean.Expr) (g : MVarId) : MetaM Bool :=
+  g.withContext <| semTry do
     if ← isDefEq (← inferType e) (← instantiateMVars (← g.getType)) then g.assign e; return true
     return false
 
-@[noinline] private meta def nsTryExactSymm (e : Lean.Expr) (g : MVarId) : MetaM Bool := do
+@[noinline] private def nsTryExactSymm (e : Lean.Expr) (g : MVarId) : MetaM Bool := do
   if ← nsTryExact e g then return true
-  nsTryMeta do nsTryExact (← mkAppM ``Eq.symm #[e]) g
+  semTry do nsTryExact (← mkAppM ``Eq.symm #[e]) g
 
-@[noinline] private meta def nsPropHyps : MetaM (List LocalDecl) := do
-  let rec filterProps : List LocalDecl → MetaM (List LocalDecl)
-    | [] => pure []
-    | ld :: rest => do
-      let tl ← filterProps rest
-      if ← Meta.isProp ld.type then return ld :: tl else return tl
-  return (← filterProps (← nsLocalDecls)).reverse
+@[noinline] private def nsPropHyps : MetaM (List LocalDecl) := do
+  return (← (← nsLocalDecls).filterM fun ld => Meta.isProp ld.type).reverse
 
-@[noinline] private meta def nsAssignOrRefl (g : MVarId) : MetaM Bool := g.withContext do
+@[noinline] private def nsAssignOrRefl (g : MVarId) : MetaM Bool := g.withContext do
   if ← g.isAssigned then return true
   let tgt ← instantiateMVars (← g.getType)
   if !(← Meta.isProp tgt) then return false
-  let rec tryHyps : List LocalDecl → MetaM Bool
-    | [] => pure false
-    | ld :: rest => do
-      let ok ← nsTryMeta do
-        if ← isDefEq ld.type tgt then g.assign ld.toExpr; return true else pure false
-      if ok then return true else tryHyps rest
-  if ← tryHyps (← nsLocalDecls) then return true
+  if ← (← nsLocalDecls).anyM fun ld => semTry do
+      if ← isDefEq ld.type tgt then g.assign ld.toExpr; return true else pure false then
+    return true
   if tgt.isEq then
-    return ← nsTryMeta do
+    return ← semTry do
       if ← isDefEq tgt.appFn!.appArg! tgt.appArg! then g.assign (← mkEqRefl tgt.appArg!); pure true
       else pure false
   return false
 
-@[noinline] private meta def nsResolveSuffix? (fn : Lean.Name) (suffix : String) (lowerFirst : Bool)
+@[noinline] private def nsResolveSuffix? (fn : Lean.Name) (suffix : String) (lowerFirst : Bool)
     (special : Lean.Name → Option Lean.Name := fun _ => none) : MetaM (Option Lean.Name) := do
   let env ← getEnv
   let raw := (special fn).getD <| match fn with
@@ -308,27 +281,18 @@ private inductive NsReduceMode | opt | optNat | perceus
   let priv := mkPrivateName env raw
   return if env.contains priv then some priv else if env.contains raw then some raw else none
 
-@[noinline] private meta def nsApplyHelperWithHv (lem : Lean.Name) (g : MVarId) :
+@[noinline] private def nsApplyHelperWithHv (lem : Lean.Name) (g : MVarId) :
     MetaM (List MVarId × List MVarId) := do
   let (hv, g') ← g.intro1
   let gs ← g'.withContext (withReducible (g'.apply (mkConst lem)))
-  let rec assignMatching : List MVarId → MetaM Unit
-    | [] => pure ()
-    | sub :: rest => do
-      if !(← sub.isAssigned) then
-        sub.withContext do
-          if ← withReducible (isDefEq (← sub.getType) (← inferType (mkFVar hv))) then
-            sub.assign (mkFVar hv)
-      assignMatching rest
-  assignMatching gs.reverse
-  let rec filterUnassigned : List MVarId → MetaM (List MVarId)
-    | [] => pure []
-    | sub :: rest => do
-      let tl ← filterUnassigned rest
-      if ← sub.isAssigned then return tl else return sub :: tl
-  return (gs, ← filterUnassigned gs)
+  for sub in gs.reverse do
+    if !(← sub.isAssigned) then
+      sub.withContext do
+        if ← withReducible (isDefEq (← sub.getType) (← inferType (mkFVar hv))) then
+          sub.assign (mkFVar hv)
+  return (gs, ← gs.filterM fun sub => return !(← sub.isAssigned))
 
-private meta structure NsImpHooks where
+private structure NsImpHooks where
   tacticName : Lean.Name
   trackedL : Array FVarId
   trackedR : Array FVarId
@@ -338,7 +302,7 @@ private meta structure NsImpHooks where
   onHDecN? : Option (MVarId → TermElabM (Option (List MVarId))) := none
   onHelperCall : Lean.Name → Lean.Expr → MVarId → TermElabM (Option (List MVarId))
 
-@[noinline] private meta def nsStepIteDite (hk : NsImpHooks) (lhs rhs : Lean.Expr) (g : MVarId) :
+@[noinline] private def nsStepIteDite (hk : NsImpHooks) (lhs rhs : Lean.Expr) (g : MVarId) :
     MetaM (List MVarId) := do
   let isDep := lhs.isAppOfArity ``dite 5
   let lem := if isDep then ``dite_mono_imp else ``ite_mono_imp
@@ -358,7 +322,7 @@ private meta structure NsImpHooks where
     let (hv, g'') ← g'.intro1
     if isDep || hk.monoMode then nsTrySubstEq hv g'' else pure g''
 
-@[noinline] private meta def nsStepConnectives (hk : NsImpHooks) (lhs rhs : Lean.Expr)
+@[noinline] private def nsStepConnectives (hk : NsImpHooks) (lhs rhs : Lean.Expr)
     (g : MVarId) : MetaM (Option (List MVarId)) := do
   if lhs.isAppOfArity ``And 2 && rhs.isAppOfArity ``And 2 then
     if !hk.monoMode then
@@ -392,7 +356,7 @@ private meta structure NsImpHooks where
       return some (← gs.mapM fun g' => Prod.snd <$> g'.intro1)
   return none
 
-@[noinline] private meta def nsStepSameHead (hk : NsImpHooks) (topWp fnL : Lean.Name)
+@[noinline] private def nsStepSameHead (hk : NsImpHooks) (topWp fnL : Lean.Name)
     (depth : Nat) (lhs rhs : Lean.Expr) (g : MVarId) :
     TermElabM (Option (List (Lean.Name × Nat × MVarId))) := do
   let wrap (gs : List MVarId) := gs.map (topWp, depth + 1, ·)
@@ -442,7 +406,7 @@ private meta structure NsImpHooks where
       return some [(.anonymous, depth + 1, gUnf)]
   return none
 
-@[noinline] private meta def nsStepImp (hk : NsImpHooks) (topWp : Lean.Name) (depth : Nat)
+@[noinline] private def nsStepImp (hk : NsImpHooks) (topWp : Lean.Name) (depth : Nat)
     (g : MVarId) : TermElabM (List (Lean.Name × Nat × MVarId)) := do
   if depth > 128 then throwTacticEx hk.tacticName g m!"depth exceeded at:\n{← g.getType}"
   let wrap (gs : List MVarId) := gs.map (topWp, depth + 1, ·)
@@ -473,7 +437,7 @@ private meta structure NsImpHooks where
         if let some res ← nsStepSameHead hk topWp fnL depth lhs rhs g then return res
     throwTacticEx hk.tacticName g m!"unhandled goal:\n{lhs}\n⊢\n{rhs}"
 
-@[noinline] private meta partial def nsWalkImp (hk : NsImpHooks) (topWp : Lean.Name) (g0 : MVarId) :
+@[noinline] private partial def nsWalkImp (hk : NsImpHooks) (topWp : Lean.Name) (g0 : MVarId) :
     TermElabM Unit :=
   let rec go : List (Lean.Name × Nat × MVarId) → TermElabM Unit
     | [] => pure ()
@@ -481,7 +445,7 @@ private meta structure NsImpHooks where
       go ((← nsStepImp hk curTop curDepth curG) ++ rest)
   go [(topWp, 0, g0)]
 
-@[noinline] private meta def nsRunPostWalk (preferHwp : Bool)
+@[noinline] private def nsRunPostWalk (preferHwp : Bool)
     (mkHooks : FVarId → NsImpHooks) : TacticM Unit := do
   let g ← getMainGoal
   g.withContext do
@@ -494,7 +458,7 @@ private meta structure NsImpHooks where
     let topWp := (← gRev.getType).bindingDomain!.getAppFn.constName?.getD .anonymous
     nsWalkImp (mkHooks kFVar) topWp gRev
 
-@[noinline] private meta def nsPostConjLeaf (tac : Lean.Name) (kFVar : FVarId)
+@[noinline] private def nsPostConjLeaf (tac : Lean.Name) (kFVar : FVarId)
     (solveLeaf : MVarId → TermElabM Unit) (lhs rhs : Lean.Expr) (g : MVarId) :
     TermElabM Bool := do
   if !(nsIsPostApp lhs kFVar && rhs.isAppOfArity ``And 2) then return false
@@ -504,16 +468,16 @@ private meta structure NsImpHooks where
     | throwTacticEx tac g m!"unexpected And.intro subgoals"
   kG.assign (mkFVar hk); solveLeaf lG; return true
 
-@[noinline] private meta def nsApplyMonoHyp (hHyp : FVarId) (gCur : MVarId) : MetaM Bool := do
+@[noinline] private def nsApplyMonoHyp (hHyp : FVarId) (gCur : MVarId) : MetaM Bool := do
   let (hv, g') ← gCur.intro1
-  g'.withContext <| nsTryMeta do
+  g'.withContext <| semTry do
     let [sub] ← withReducible (g'.apply (mkFVar hHyp)) | return false
     sub.withContext do
       if ← withReducible (isDefEq (← sub.getType) (← inferType (mkFVar hv))) then
         sub.assign (mkFVar hv); return true
       return false
 
-@[noinline] private meta def nsHPrimMonoTactic : TacticM Unit := do
+@[noinline] private def nsHPrimMonoTactic : TacticM Unit := do
   let g ← getMainGoal
   g.withContext do
     let lctx ← getLCtx
@@ -539,82 +503,68 @@ private meta structure NsImpHooks where
         return some (← nsApplyHelperWithHv nm gCur).2
     } topWp gRev
 
-@[noinline] private meta def nsAnyList {α : Type} (xs : List α) (f : α → MetaM Bool) :
-    MetaM Bool :=
-  let rec go : List α → MetaM Bool
-    | [] => pure false
-    | x :: tl => do if ← f x then return true else go tl
-  go xs
-
-@[noinline] private meta def nsAnyListTerm {α : Type} (xs : List α) (f : α → TermElabM Bool) :
-    TermElabM Bool :=
-  let rec go : List α → TermElabM Bool
-    | [] => pure false
-    | x :: tl => do if ← f x then return true else go tl
-  go xs
-
-@[noinline] private meta def nsSolveRetWidth (arr64 natSlow : Lean.Name) (g : MVarId) :
+@[noinline] private def nsSolveRetWidth (arr64 natSlow : Lean.Name) (g : MVarId) :
     MetaM Bool := do
   if ← g.isAssigned then return true
   g.withContext do
     let tgt ← instantiateMVars (← g.getType)
     if tgt.isEq then
-      let ok ← nsTryMeta do
+      let ok ← semTry do
         if ← isDefEq tgt.appFn!.appArg! tgt.appArg! then
           g.assign (← mkEqRefl tgt.appArg!); return true
         return false
       if ok then return true
     let hyps ← nsPropHyps
     let eqHyps ← hyps.filterM fun ld => return (← instantiateMVars ld.type).isEq
-    let ok1 ← nsAnyList hyps fun ld => do
+    let ok1 ← hyps.anyM fun ld => do
       if ← nsTryExactSymm ld.toExpr g then return true
       if tgt.isEq then
         let (lhs, rhs) := (tgt.appFn!.appArg!, tgt.appArg!)
-        let tryBeq (a b : Lean.Expr) : MetaM Bool := nsTryMeta do
+        let tryBeq (a b : Lean.Expr) : MetaM Bool := semTry do
           if !(← isDefEq ld.type (← mkEq (← mkAppM ``BEq.beq #[a, b]) (mkConst ``Bool.true))) then
             return false
           nsTryExactSymm (← mkAppOptM ``Nat.eq_of_beq_eq_true #[some a, some b, some ld.toExpr]) g
         if (← tryBeq lhs rhs) || (← tryBeq rhs lhs) then return true
-      nsTryMeta do nsTryExactSymm (← mkAppM arr64 #[ld.toExpr]) g
+      semTry do nsTryExactSymm (← mkAppM arr64 #[ld.toExpr]) g
     if ok1 then return true
-    nsAnyList eqHyps fun ld =>
-      nsAnyList eqHyps fun ld2 =>
-        nsTryMeta do nsTryExactSymm (← mkAppM natSlow #[ld.toExpr, ld2.toExpr]) g
+    eqHyps.anyM fun ld =>
+      eqHyps.anyM fun ld2 =>
+        semTry do nsTryExactSymm (← mkAppM natSlow #[ld.toExpr, ld2.toExpr]) g
 
-@[noinline] private meta def nsSolveRetTyLeaf (arr64 natSlow natFast uintPure bitsEq fstI64 fstToW :
+@[noinline] private def nsSolveRetTyLeaf (arr64 natSlow natFast uintPure bitsEq fstI64 fstToW :
     Lean.Name) (g : MVarId) : TermElabM Unit := do
   if ← nsSolveRetWidth arr64 natSlow g then return
   g.withContext do
     let hyps ← nsPropHyps
     let eqHyps ← hyps.filterM fun ld => return (← instantiateMVars ld.type).isEq
-    if ← nsAnyList eqHyps (fun ld => nsAnyList eqHyps fun ld2 =>
-        nsTryMeta do nsTryExact (← mkAppM uintPure #[ld.toExpr, ld2.toExpr]) g) then return
-    if ← nsTryMeta (do
+    if ← eqHyps.anyM (fun ld => eqHyps.anyM fun ld2 =>
+        semTry do nsTryExact (← mkAppM uintPure #[ld.toExpr, ld2.toExpr]) g) then return
+    if ← semTry (do
         let [wG] ← g.apply (mkConst bitsEq) | return false
         nsSolveRetWidth arr64 natSlow wG) then return
-    let tryFst (ld1 : LocalDecl) (lem : Lean.Name) : MetaM Bool := nsTryMeta do
+    let tryFst (ld1 : LocalDecl) (lem : Lean.Name) : MetaM Bool := semTry do
       let [g1, g2] ← g.apply (mkConst lem) | return false
       if ← nsTryExact ld1.toExpr g1 then nsSolveRetWidth arr64 natSlow g2 else pure false
-    if ← nsAnyList hyps (fun ld1 => do
+    if ← hyps.anyM (fun ld1 => do
         if ← tryFst ld1 fstI64 then return true else tryFst ld1 fstToW) then return
-    if ← nsAnyList eqHyps (fun ldHp =>
-        nsAnyList eqHyps fun ldInfo =>
-          nsAnyList eqHyps fun ldFast => nsTryMeta do
+    if ← eqHyps.anyM (fun ldHp =>
+        eqHyps.anyM fun ldInfo =>
+          eqHyps.anyM fun ldFast => semTry do
             let hrw ← mkAppM natSlow #[ldHp.toExpr, ldInfo.toExpr]
             let hw1 ← mkAppM natFast #[ldInfo.toExpr, ldFast.toExpr]
             let prf ← mkAppM ``Eq.trans #[hw1, ← mkAppM ``congrArg #[mkConst ``Ty.bits, hrw]]
             nsTryExact prf g) then return
     throwTacticEx `ns_ret_ty g m!"leaf failed:\n{← instantiateMVars (← g.getType)}"
 
-@[noinline] private meta def nsRetTyTactic (lems : Array Lean.Name) : TacticM Unit := do
+@[noinline] private def nsRetTyTactic (lems : Array Lean.Name) : TacticM Unit := do
   let #[arr64, natSlow, natFast, uintPure, bitsEq, fstI64, fstToW, beqOfEq] := lems
     | throwError "ns_ret_ty_with: expected 8 lemmas"
   let solvePhase1Sub (g : MVarId) : MetaM Bool := do
     if ← nsSolveRetWidth arr64 natSlow g then return true
     g.withContext do
-      nsAnyList (← nsPropHyps) fun ld => do
+      (← nsPropHyps).anyM fun ld => do
         if ← nsTryExact ld.toExpr g then return true
-        nsTryMeta do nsTryExact (← mkAppM beqOfEq #[← mkAppM arr64 #[ld.toExpr]]) g
+        semTry do nsTryExact (← mkAppM beqOfEq #[← mkAppM arr64 #[ld.toExpr]]) g
   nsRunPostWalk true fun kFVar => {
     tacticName := `ns_ret_ty, trackedL := #[kFVar], trackedR := #[kFVar], genWithEq := true
     onPostLeaf := nsPostConjLeaf `ns_ret_ty kFVar
@@ -633,7 +583,7 @@ private meta structure NsImpHooks where
       let special | .str p "HStringAppendWp" => some (Lean.Name.mkStr p "hStrAppendWp_retTy")
                   | _ => none
       let some rtName ← nsResolveSuffix? fnL "_retTy" true special | return none
-      let ok ← nsTryMeta do
+      let ok ← semTry do
         let (gs, rem) ← nsApplyHelperWithHv rtName gCur
         let allOk ← rem.allM fun r => do
           if !(← r.withContext (Meta.isProp (← instantiateMVars (← r.getType)))) then return false
@@ -643,9 +593,9 @@ private meta structure NsImpHooks where
       return if ok then some [] else none
   }
 
-@[noinline] private meta def nsTryApplyClose (lem : Lean.Name) (g : MVarId)
+@[noinline] private def nsTryApplyClose (lem : Lean.Name) (g : MVarId)
     (extra : MVarId → TermElabM Bool) : TermElabM Bool :=
-  nsTryTerm do
+  semTry do
     let gs ← g.apply (← mkConstWithFreshMVarLevels lem)
     let ok ← gs.reverse.allM fun sub => do
       if ← sub.isAssigned then return true
@@ -654,46 +604,52 @@ private meta structure NsImpHooks where
     if !ok then return false
     gs.allM (·.isAssigned)
 
-@[noinline] private meta def nsSolveGlobalsSubExtra (subLems : List Lean.Name) (sub : MVarId) :
+@[noinline] private def nsSolveGlobalsSubExtra (subLems : List Lean.Name) (sub : MVarId) :
     TermElabM Bool := do
   if ← nsAssignOrRefl sub then return true
   sub.withContext do
     let tgt ← instantiateMVars (← sub.getType)
     let decls ← nsLocalDecls
-    if ← nsAnyList decls (fun ld =>
-        nsAnyList subLems fun lem =>
-          nsTryMeta do nsTryExact (← mkAppM lem #[ld.toExpr]) sub) then return true
+    if ← decls.anyM (fun ld =>
+        subLems.anyM fun lem =>
+          semTry do nsTryExact (← mkAppM lem #[ld.toExpr]) sub) then return true
     if tgt.isEq then
       let eqDecls ← decls.filterM fun ld => return (← instantiateMVars ld.type).isEq
-      return ← nsAnyListTerm eqDecls fun ld =>
-        nsTryTerm do
-          let rem ← Lean.Elab.Tactic.run sub do
-            let stx := mkIdent ld.userName
-            evalTactic (← `(tactic| try rw [$stx:ident]; simp [mkArrObj]))
-          return rem.isEmpty
+      let mut thms ← getSimpTheorems
+      for e in ← mkSimpEntryOfDeclToUnfold ``mkArrObj do thms := thms.addSimpEntry e
+      let ctx ← Simp.mkContext (config := { failIfUnchanged := false })
+        (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+      let sp ← Simp.getSimprocs
+      return ← eqDecls.anyM fun ld =>
+        semTry do
+          let g1 ← match ← observing? (sub.rewrite tgt ld.toExpr) with
+            | some r =>
+              if r.mvarIds.isEmpty then sub.replaceTargetEq r.eNew r.eqProof else pure sub
+            | none => pure sub
+          return (← simpGoal g1 ctx #[sp] (simplifyTarget := true)).1.isNone
     return false
 
-@[noinline] private meta def nsGlobalsPresTactic (hdecLems subLems leafLems : Array Lean.Name) :
+@[noinline] private def nsGlobalsPresTactic (hdecLems subLems leafLems : Array Lean.Name) :
     TacticM Unit := do
   let (hdecL, subL, leafL) := (hdecLems.toList, subLems.toList, leafLems.toList)
   let solveSub := nsSolveGlobalsSubExtra subL
   let solveLeaf (gpG : MVarId) : TermElabM Unit := do
-    if ← nsAnyListTerm leafL (fun lem => nsTryApplyClose lem gpG solveSub) then return
+    if ← leafL.anyM (fun lem => nsTryApplyClose lem gpG solveSub) then return
     throwTacticEx `ns_globals_pres gpG m!"leaf failed:\n{← gpG.getType}"
   nsRunPostWalk false fun kFVar => {
     tacticName := `ns_globals_pres, trackedL := #[kFVar], trackedR := #[kFVar]
     onPostLeaf := nsPostConjLeaf `ns_globals_pres kFVar solveLeaf
     onHDecN? := some fun gCur => do
-      let ok ← nsTryTerm do
+      let ok ← semTry do
         let (hdec, g') ← gCur.intro1
         g'.withContext do
-          if ← nsAnyListTerm hdecL (fun lem => nsTryApplyClose lem g' solveSub) then return true
+          if ← hdecL.anyM (fun lem => nsTryApplyClose lem g' solveSub) then return true
           if hdecLems.size >= 2 then
             let decls ← nsLocalDecls
             let lem1 := hdecLems[1]!
-            return ← nsAnyList decls fun ld =>
-              nsAnyList decls fun ld2 =>
-                nsTryMeta do nsTryExact (← mkAppM lem1 #[ld.toExpr, ld2.toExpr, mkFVar hdec]) g'
+            return ← decls.anyM fun ld =>
+              decls.anyM fun ld2 =>
+                semTry do nsTryExact (← mkAppM lem1 #[ld.toExpr, ld2.toExpr, mkFVar hdec]) g'
           return false
       return if ok then some [] else none
     onHelperCall := fun fnL lhs gCur => do
@@ -704,33 +660,36 @@ private meta structure NsImpHooks where
         let (_, rem) ← nsApplyHelperWithHv gpName gCur
         let mut left : List MVarId := []
         for r in rem do
-          if !(← nsAssignOrRefl r) then
-            let sDec ← saveState
-            try
-              let rs ← Lean.Elab.Tactic.run r (evalTactic (← `(tactic| decide)))
-              if !rs.isEmpty then left := left ++ rs
-            catch _ => restoreState sDec; left := left ++ [r]
+          if !(← nsAssignOrRefl r) && !(← semDecideGoal r) then
+            left := left ++ [r]
         return some left
       catch _ => restoreState sApp; return none
   }
 
-elab_rules : tactic
-  | `(tactic| ns_reduce_opt $[$loc]?) => nsReduceTactic .opt loc
-  | `(tactic| ns_reduce_nat $[$loc]?) => nsReduceTactic .optNat loc
-  | `(tactic| ns_reduce_perceus $[$loc]?) => nsReduceTactic .perceus loc
-  | `(tactic| ns_step_str $h:ident) => nsStepStrTactic .opt h
-  | `(tactic| ns_p_step_str $h:ident) => nsStepStrTactic .perceus h
-  | `(tactic| ns_unfold_lhs $h:ident) => nsUnfoldLhsTactic h.getId
-  | `(tactic| ns_hprim_mono) => nsHPrimMonoTactic
-  | `(tactic| ns_ret_ty_with [$[$ids],*]) => do
-    nsRetTyTactic (← ids.mapM fun id => realizeGlobalConstNoOverload id)
-  | `(tactic| ns_globals_pres_with [$[$hd],*] ; [$[$sb],*] ; [$[$lf],*]) => do
-    nsGlobalsPresTactic (← hd.mapM fun id => realizeGlobalConstNoOverload id)
-      (← sb.mapM fun id => realizeGlobalConstNoOverload id)
-      (← lf.mapM fun id => realizeGlobalConstNoOverload id)
+private def optLocArg (stx : Syntax) : Option Syntax :=
+  if stx.isNone then none else some stx[0]
 
-end MetaEngine
+private def resolveIds (stx : Syntax) : TermElabM (Array Lean.Name) :=
+  stx.getSepArgs.mapM fun id => realizeGlobalConstNoOverload id
 
-end LeanQbe.T.LeanLCNF.Sem
+@[tactic nsReduceOptTac] def evalNsReduceOpt : Tactic := fun stx =>
+  nsReduceTactic .opt (optLocArg stx[1])
+@[tactic nsReduceNatTac] def evalNsReduceNat : Tactic := fun stx =>
+  nsReduceTactic .optNat (optLocArg stx[1])
+@[tactic nsReducePerceusTac] def evalNsReducePerceus : Tactic := fun stx =>
+  nsReduceTactic .perceus (optLocArg stx[1])
+@[tactic nsStepStrTac] def evalNsStepStr : Tactic := fun stx =>
+  nsStepStrTactic .opt stx[1]
+@[tactic nsPStepStrTac] def evalNsPStepStr : Tactic := fun stx =>
+  nsStepStrTactic .perceus stx[1]
+@[tactic nsUnfoldLhsTac] def evalNsUnfoldLhs : Tactic := fun stx =>
+  nsUnfoldLhsTactic stx[1].getId
+@[tactic nsHprimMonoTac] def evalNsHprimMono : Tactic := fun _ => nsHPrimMonoTactic
+@[tactic nsRetTyWithTac] def evalNsRetTyWith : Tactic := fun stx => do
+  nsRetTyTactic (← resolveIds stx[2])
+@[tactic nsGlobalsPresWithTac] def evalNsGlobalsPresWith : Tactic := fun stx => do
+  nsGlobalsPresTactic (← resolveIds stx[2]) (← resolveIds stx[6]) (← resolveIds stx[10])
 
 end
+
+end LeanQbe.T.LeanLCNF.Sem
