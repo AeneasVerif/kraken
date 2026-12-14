@@ -5,8 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
+import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardF32Img
 import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerImg
+import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512Img
 import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.L0CardFast
+import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.L0CardFastF32
 import LeanQbe.T.InlinePlan
 import Bench.NumOpt.Cases
 import Common.ExecJit
@@ -15,18 +18,21 @@ import Common.MetaBench
 /-!
 # `Bench.NumOpt.L0CardBench`: Live W^X JIT Stage-1 + Verified Stage-2 (`l0_card_bench`)
 
-Benchmarks the Stage-1 `bwen_l0_card_fast*.h` solver (`bwenStage1L0CardImg`, exporting both
-`bwen_l0_card_fast_solve_bytes` and `bwen_l0_card_fast_path_bytes`) and the formally verified
-Stage-2 batched `B_tile = 16` `FIXED0`-skipping `L0C1` proof-tree checker (`bwenL0CardCheckerImg`,
-exporting `bwen_l0_card_check_bytes`) natively on x86-64 via zero-copy `RoBuf.withLoaded` +
-reusable zero-mmap `WorkBuf.withAlloc` + `Code.runWithRoAndWork`.
+Benchmarks the Stage-1 `bwen_l0_card_fast*.h` solver (`bwenStage1L0CardImg`), Stage-1 `f32`
+`vcvtps2pd` solver (`bwenStage1L0CardF32Img`), and the formally verified Stage-2 batched
+`B_tile = 16` `FIXED0`-skipping `L0C1` proof-tree checker (`bwenL0CardCheckerAvx512Img` with
+automatic `/proc/cpuinfo` `avx512f` runtime dispatch and clean Zen 3 AVX2 fallback to
+`bwenL0CardCheckerImg`) natively on x86-64 via zero-copy `RoBuf.withLoaded` + reusable
+zero-mmap `WorkBuf.withAlloc` + `Code.runWithRoAndWork`.
 -/
 
 set_option autoImplicit false
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
+open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardF32Img
 open LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerImg
+open LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512Img
 open Common.ExecJit Common.MetaBench
 open Bench.NumOpt.Cases
 
@@ -96,6 +102,33 @@ private def l0c1WorkBytes (n p poolM maxDepth : Nat) : Nat :=
       maxDepth * stride + maxDepth * 8 + l0c1TileB * stride + l0c1TileB * n * 8 +
       128 * 8 + 32 * 8 + l0c1TileB * p * 8 + l0c1TileB * 64 * 16 + p * 8 + p * 8
 
+private def l0CardF32WorkBytes (n p kCap poolM : Nat) : Nat :=
+  if n == 0 || p == 0 || n > bwenMaxDim || p > l0CardMaxP ||
+      kCap == 0 || kCap > p || kCap > l0CardMaxK ||
+      poolM == 0 || poolM > l0CardMaxM then 0
+  else
+    let nPad := ((n + 3) / 4) * 4
+    let ps := cAlign8 p
+    let maxTree := 65536
+    let maxFix := 262144
+    64 + p * 8 + poolM * 16 + cAlign8 (poolM * kCap * 4) + poolM * kCap * 8 +
+      88 + 680 + 3 * nPad * 8 + 9 * p * 8 + cAlign8 (p * 4) + 3 * ps +
+      cAlign8 (l0CardMaxWs * 4) + 3 * l0CardMaxWs * 8 + l0CardMaxWs * l0CardMaxWs * 8 +
+      2 * cAlign8 ((l0CardMaxK + 4) * 4) + 2 * (l0CardMaxK + 4) * 8 +
+      64 + (l0CardMaxK + 4) * 8 + maxTree * 32 + cAlign8 (maxTree * 4) +
+      maxTree * 8 + cAlign8 (maxFix * 4) + cAlign8 (maxTree * 4)
+
+private def hasCpuAvx512 : IO Bool := do
+  try
+    let txt ← IO.FS.readFile "/proc/cpuinfo"
+    for line in txt.splitOn "\n" do
+      if line.startsWith "flags" then
+        let toks := line.splitOn " "
+        return toks.contains "avx512f" && toks.contains "avx512dq" && toks.contains "avx512vl"
+    return false
+  catch _ =>
+    return false
+
 private structure CliOpts where
   mode : String := "ext1"
   kCap : Nat := 3
@@ -108,6 +141,7 @@ private structure CliOpts where
   noSos1 : Bool := false
   verify : Bool := false
   verifySelfTest : Bool := false
+  forceAvx512 : Bool := false
   rhoFloor : Float := 1e-4
   lam0Val : Float := 0.0
   reps : Nat := 1
@@ -116,7 +150,9 @@ private structure CliOpts where
   refBin? : Option String := none
   tmpDir : System.FilePath := "/tmp/l0_card_bench_ref"
   dumpImgPath? : Option String := none
+  dumpF32ImgPath? : Option String := none
   dumpBinPath? : Option String := none
+  dumpChkAvx512BinPath? : Option String := none
   suiteTsv? : Option String := none
   outCsv? : Option String := none
   deriving Inhabited
@@ -143,8 +179,8 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
   while !rest.isEmpty do
     match rest with
     | "--mode" :: m :: tl =>
-      unless m == "ext1" || m == "ext2" || m == "ext3" do
-        throw (IO.userError s!"unknown --mode '{m}' (expected ext1|ext2|ext3)")
+      unless m == "ext1" || m == "ext2" || m == "ext3" || m == "f32" do
+        throw (IO.userError s!"unknown --mode '{m}' (expected ext1|ext2|ext3|f32)")
       opts := { opts with mode := m }; rest := tl
     | "--K" :: kStr :: tl =>
       let some k := kStr.toNat? | throw (IO.userError s!"invalid --K '{kStr}'")
@@ -169,6 +205,8 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with verify := true }; rest := tl
     | "--verify-self-test" :: tl =>
       opts := { opts with verifySelfTest := true }; rest := tl
+    | "--force-avx512" :: tl =>
+      opts := { opts with forceAvx512 := true }; rest := tl
     | "--rho-floor" :: rStr :: tl =>
       let rf ← parseSciFloat rStr
       opts := { opts with rhoFloor := rf }; rest := tl
@@ -188,8 +226,12 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with tmpDir := d }; rest := tl
     | "--dump-stage1-l0card" :: outPath :: tl =>
       opts := { opts with dumpImgPath? := some outPath }; rest := tl
+    | "--dump-l0card-f32" :: outPath :: tl =>
+      opts := { opts with dumpF32ImgPath? := some outPath }; rest := tl
     | "--dump-bin" :: outPath :: tl =>
       opts := { opts with dumpBinPath? := some outPath }; rest := tl
+    | "--dump-chk-avx512-bin" :: outPath :: tl =>
+      opts := { opts with dumpChkAvx512BinPath? := some outPath }; rest := tl
     | "--suite-tsv" :: tsv :: tl =>
       opts := { opts with suiteTsv? := some tsv }; rest := tl
     | "--out-csv" :: csv :: tl =>
@@ -482,6 +524,41 @@ private def dumpStage1L0CardImg (outPath : String) : IO Unit := do
       "--dump-stage1-l0card"
       img ((t1 - t0).toFloat / 1e6)
 
+private def stage1L0CardF32InlPlan : LeanQbe.T.InlPlan :=
+  let nextLeaves := ["f64_next_up", "f64_next_dn"]
+  [ ("f64_add_lo", nextLeaves)
+  , ("f64_add_hi", nextLeaves)
+  , ("f64_sub_lo", nextLeaves)
+  , ("f64_sub_hi", nextLeaves)
+  , ("f64_mul_lo", nextLeaves)
+  , ("f64_mul_hi", nextLeaves)
+  , ("f64_div_lo", nextLeaves)
+  , ("f64_div_hi", nextLeaves)
+  , ("f64_sqrt_lo", nextLeaves)
+  , ("f64_sqrt_hi", nextLeaves)
+  , ("l0f_half_conj_hi", ["f64_mul_hi", "f64_mul_lo", "f64_sub_hi", "f64_div_hi"])
+  , ("l0f_coord_conj_hi", ["f64_sub_hi"])
+  ]
+
+private def dumpStage1L0CardF32Img (outPath : String) : IO Unit := do
+  let entries : List Sym := ["bwen_l0_card_f32_solve_bytes"]
+  let mod := pruneUnreachableMods
+    (LeanQbe.T.Examples.NumOpt.Src.L0CardFastF32.bwenL0CardFastF32Mod.inlinePlan
+      stage1L0CardF32InlPlan)
+    entries
+  let t0 ← IO.monoNanosNow
+  let ⟨imgRes, _⟩ ← ioBarrierEq (compileX64ModuleImage mod entries)
+  let t1 ← IO.monoNanosNow
+  match imgRes with
+  | .error e => throw (IO.userError s!"compileX64ModuleImage (f32) failed: {e}")
+  | .ok img =>
+    writeCodeImageLeanFile outPath
+      "LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardF32Img"
+      "bwenStage1L0CardF32Img"
+      "Pre-Compiled x86-64 `CodeImage` for Stage-1 `f32` L0-Card Solver"
+      "--dump-l0card-f32"
+      img ((t1 - t0).toFloat / 1e6)
+
 private def patchRhoFloor (probBA : ByteArray) (rhoFloor : Float) : IO ByteArray := do
   if rhoFloor <= 0.0 then return probBA
   if probBA.size < bwenWireHdrBytes then
@@ -735,6 +812,55 @@ private def runVerifySelfTest (s1Code : LeanQbe.Native.Code) (solveOff : Nat)
   let rej ← rejRef.get
   IO.println ("- Hostile tampering checks on verified `bwenL0CardCheckerImg` W^X JIT: " ++
     s!"**{rej}/{attacks.size} rejected (`rc=0`)**.")
+  if !bwenStage1L0CardF32Img.text.isEmpty then
+    if let some f32Off := bwenStage1L0CardF32Img.entry? "bwen_l0_card_f32_solve_bytes" then
+      let f32Code ← LeanQbe.Native.Code.load .x86_64 bwenStage1L0CardF32Img.text
+      IO.println ""
+      IO.println ("## Stage-1 `f32` (`vcvtps2pd`, `bwenStage1L0CardF32Img`) -> `L0C1` -> " ++
+        "Exact `f64` Verified Checker")
+      IO.println ("| Case | `n x p` | Mem↓ | `K/M` | S1 `f32` (ms) | S2 Verified (ms) | " ++
+        "Cert (B) | Leaves | Pool | `P_hi` | Status |")
+      IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
+      for idx in [:cases.size] do
+        let (name, n, p, kCap, poolM, flags, rhoVal, lam0Val, signed, compDist,
+          deltaMin, trueCols) := cases[idx]!
+        let probBA := makeSynthBwn1 n p (0x12345678 + UInt64.ofNat idx * 97)
+          signed rhoVal 0.0 trueCols compDist
+        let bwf1BA ← match bwn1ToBwf1 probBA with
+          | .ok b => pure b
+          | .error e => throw (IO.userError s!"verify-self-test f32 {name}: {e}")
+        let memRatio := probBA.size.toFloat / (max 1 bwf1BA.size).toFloat
+        let compIds? : Option (Array UInt32) :=
+          if compDist then some (Array.ofFn (n := p) fun j => UInt32.ofNat (j.val / 3))
+          else none
+        let cfgBA := encodeL0CardCfg 1e-4 50000 flags kCap poolM 10000 p lam0Val compIds? deltaMin
+        let baseWork := l0CardF32WorkBytes n p kCap poolM
+        let totalWork := baseWork + l0CardEmitTailBytes
+        LeanQbe.Native.RoBuf.withLoaded probBA fun probRo =>
+          LeanQbe.Native.RoBuf.withLoaded bwf1BA fun bwf1Ro =>
+            LeanQbe.Native.RoBuf.withLoaded cfgBA fun cfgRo =>
+              LeanQbe.Native.WorkBuf.withAlloc totalWork fun work1 => do
+                let args : Array LeanQbe.Native.WorkArg :=
+                  #[.roPtr 0, .roLen 0, .roPtr 1, .roLen 1, .workPtr 0, .workLen 0]
+                let t0 ← IO.monoNanosNow
+                let res1 ← f32Code.runWithRoAndWork f32Off #[bwf1Ro, cfgRo] #[work1] #[] args
+                let t1 ← IO.monoNanosNow
+                let s1Ms := (t1 - t0).toFloat / 1e6
+                unless res1.rc == 1 do
+                  throw (IO.userError s!"verify-self-test f32 {name}: S1 failed rc={res1.rc}")
+                let certSzBA ← work1.read baseWork 8
+                let certBytes := (cReadU64LE certSzBA 0).toNat
+                unless certBytes >= 64 && baseWork + 8 + certBytes <= totalWork do
+                  throw (IO.userError s!"verify-self-test f32 {name}: bad cert size={certBytes}")
+                let certBA ← work1.read (baseWork + 8) certBytes
+                let s2 ← runNativeStage2 chkCode chkOff probRo certBA n p reps
+                unless s2.rc == 1 do
+                  throw (IO.userError
+                    s!"verify-self-test f32 {name}: exact f64 S2 REJECTED cert err={s2.errCode}")
+                IO.println (
+                  s!"| `{name}` | `{n}x{p}` | {fmtRatio2 memRatio} | `{kCap}/{poolM}` | " ++
+                  s!"{fmtMs s1Ms} | {fmtMs s2.bestMs} | {certBytes} | {s2.leaves} | " ++
+                  s!"`{s2.poolLen}/{s2.poolM}` | `{fmtSci2 s2.pHi}` | VERIFIED |")
 
 private structure RefL0Result where
   rc : UInt64
@@ -784,6 +910,7 @@ private def runRefL0 (refBin mode : String) (tmpDir : System.FilePath)
   return { rc, bestMs, dLoBits, pHiBits, gapHiBits, nodes, poolOrCert, errCode }
 
 private def runOneBwn1 (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
+    (f32Code? : Option (LeanQbe.Native.Code × Nat))
     (chkCode? : Option (LeanQbe.Native.Code × Nat))
     (opts : CliOpts) (path : String) : IO (Option Float × Bool) := do
   let rawProb ← IO.FS.readBinFile path
@@ -794,6 +921,7 @@ private def runOneBwn1 (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
     | some cp => some <$> loadCompIds cp p
     | none => pure none
   let isPath := opts.mode == "ext2"
+  let isF32 := opts.mode == "f32"
   let doVerify := opts.verify && !isPath && chkCode?.isSome
   let flags : UInt64 :=
     l0CardFlagScreen ||| l0CardFlagRelTol ||| l0CardFlagGram ||| l0CardFlagStrong |||
@@ -803,51 +931,63 @@ private def runOneBwn1 (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
     (if compIds?.isSome then l0CardFlagCompDistinct else 0)
   let cfgBA := encodeL0CardCfg opts.tolRel opts.maxNodes flags
     opts.kCap opts.poolM opts.maxMs p opts.lam0Val compIds?
-  let entryOff := if isPath then pathOff else solveOff
+  let (s1Code, entryOff, s1ProbBA, memTag) ←
+    if isF32 then
+      let some (fc, fo) := f32Code?
+        | throw (IO.userError "Stage1L0CardF32Img not loaded for --mode f32")
+      let bwf1 ← match bwn1ToBwf1 probBA with
+        | .ok b => pure b
+        | .error e => throw (IO.userError s!"{path}: {e}")
+      let r := probBA.size.toFloat / (max 1 bwf1.size).toFloat
+      pure (fc, fo, bwf1, s!" [f32:{fmtRatio2 r}]")
+    else
+      pure (code, if isPath then pathOff else solveOff, probBA, "")
   let baseWork :=
-    if isPath then l0CardPathWorkBytes n p opts.kCap
+    if isF32 then l0CardF32WorkBytes n p opts.kCap opts.poolM
+    else if isPath then l0CardPathWorkBytes n p opts.kCap
     else l0CardWorkBytes n p opts.kCap opts.poolM
   unless baseWork > 0 do
-    throw (IO.userError s!"{path}: invalid l0CardWorkBytes for n={n} p={p} K={opts.kCap}")
+    throw (IO.userError s!"{path}: invalid work bytes for n={n} p={p} K={opts.kCap}")
   let totalWork := if doVerify then baseWork + l0CardEmitTailBytes else baseWork
   let baseOff := if isPath then l0CardWorkBytes n p opts.kCap 1 else 0
   let pathStride := l0CardPathRec + p * 8
   let (rc, hdrBA, pathTailBA, jitMs, s2Str) ←
     LeanQbe.Native.RoBuf.withLoaded probBA fun probRo =>
-      LeanQbe.Native.RoBuf.withLoaded cfgBA fun cfgRo =>
-        LeanQbe.Native.WorkBuf.withAlloc totalWork fun work1 => do
-          let args : Array LeanQbe.Native.WorkArg :=
-            #[.roPtr 0, .roLen 0, .roPtr 1, .roLen 1, .workPtr 0, .workLen 0]
-          let t0 ← IO.monoNanosNow
-          let res0 ← code.runWithRoAndWork entryOff #[probRo, cfgRo] #[work1] #[] args
-          let t1 ← IO.monoNanosNow
-          let mut bestMs := (t1 - t0).toFloat / 1e6
-          let hdrBA ← work1.read 0 64
-          let tailBA ←
-            if isPath then work1.read baseOff (opts.kCap * pathStride)
-            else pure ByteArray.empty
-          if opts.reps > 1 then
-            for _ in [1 : opts.reps] do
-              let ta ← IO.monoNanosNow
-              let resi ← code.runWithRoAndWork entryOff #[probRo, cfgRo] #[work1] #[] args
-              let tb ← IO.monoNanosNow
-              unless resi.rc == res0.rc do
-                throw (IO.userError s!"{path}: nondeterministic rc across reps")
-              let ms := (tb - ta).toFloat / 1e6
-              if ms < bestMs then bestMs := ms
-          let mut s2Msg := ""
-          if doVerify && res0.rc == 1 then
-            if let some (chkCode, chkOff) := chkCode? then
-              let certSzBA ← work1.read baseWork 8
-              let certBytes := (cReadU64LE certSzBA 0).toNat
-              if certBytes >= 64 && baseWork + 8 + certBytes <= totalWork then
-                let certBA ← work1.read (baseWork + 8) certBytes
-                let s2 ← runNativeStage2 chkCode chkOff probRo certBA n p opts.reps
-                s2Msg := if s2.rc == 1 then s!" [S2:{fmtMs s2.bestMs}ms,{s2.leaves}L]"
-                  else s!" [S2:FAIL({s2.errCode})]"
-              else
-                s2Msg := " [S2:NO_CERT]"
-          return (res0.rc, hdrBA, tailBA, bestMs, s2Msg)
+      LeanQbe.Native.RoBuf.withLoaded s1ProbBA fun s1Ro =>
+        LeanQbe.Native.RoBuf.withLoaded cfgBA fun cfgRo =>
+          LeanQbe.Native.WorkBuf.withAlloc totalWork fun work1 => do
+            let args : Array LeanQbe.Native.WorkArg :=
+              #[.roPtr 0, .roLen 0, .roPtr 1, .roLen 1, .workPtr 0, .workLen 0]
+            let t0 ← IO.monoNanosNow
+            let res0 ← s1Code.runWithRoAndWork entryOff #[s1Ro, cfgRo] #[work1] #[] args
+            let t1 ← IO.monoNanosNow
+            let mut bestMs := (t1 - t0).toFloat / 1e6
+            let hdrBA ← work1.read 0 64
+            let tailBA ←
+              if isPath then work1.read baseOff (opts.kCap * pathStride)
+              else pure ByteArray.empty
+            if opts.reps > 1 then
+              for _ in [1 : opts.reps] do
+                let ta ← IO.monoNanosNow
+                let resi ← s1Code.runWithRoAndWork entryOff #[s1Ro, cfgRo] #[work1] #[] args
+                let tb ← IO.monoNanosNow
+                unless resi.rc == res0.rc do
+                  throw (IO.userError s!"{path}: nondeterministic rc across reps")
+                let ms := (tb - ta).toFloat / 1e6
+                if ms < bestMs then bestMs := ms
+            let mut s2Msg := memTag
+            if doVerify && res0.rc == 1 then
+              if let some (chkCode, chkOff) := chkCode? then
+                let certSzBA ← work1.read baseWork 8
+                let certBytes := (cReadU64LE certSzBA 0).toNat
+                if certBytes >= 64 && baseWork + 8 + certBytes <= totalWork then
+                  let certBA ← work1.read (baseWork + 8) certBytes
+                  let s2 ← runNativeStage2 chkCode chkOff probRo certBA n p opts.reps
+                  s2Msg := s2Msg ++ (if s2.rc == 1 then s!" [S2:{fmtMs s2.bestMs}ms,{s2.leaves}L]"
+                    else s!" [S2:FAIL({s2.errCode})]")
+                else
+                  s2Msg := s2Msg ++ " [S2:NO_CERT]"
+            return (res0.rc, hdrBA, tailBA, bestMs, s2Msg)
   let (dLo, pHi, gapHi, nodes, poolOrCert, errCode) :=
     if isPath then
       let nCert := cReadU64LE hdrBA 0
@@ -1036,30 +1176,59 @@ public def main (args : List String) : IO UInt32 := do
   if let some outPath := opts.dumpImgPath? then
     dumpStage1L0CardImg outPath
     return 0
+  if let some outPath := opts.dumpF32ImgPath? then
+    dumpStage1L0CardF32Img outPath
+    return 0
   if let some binPath := opts.dumpBinPath? then
     IO.FS.writeBinFile binPath bwenStage1L0CardImg.text
     IO.println s!"Wrote {bwenStage1L0CardImg.text.size} B -> {binPath}"
     for (nm, off) in bwenStage1L0CardImg.entries do
       IO.println s!"  entry {nm} @ 0x{u64ToHex16 (UInt64.ofNat off)} ({off})"
     return 0
+  if let some binPath := opts.dumpChkAvx512BinPath? then
+    IO.FS.writeBinFile binPath bwenL0CardCheckerAvx512Img.text
+    IO.println s!"Wrote {bwenL0CardCheckerAvx512Img.text.size} B -> {binPath}"
+    for (nm, off) in bwenL0CardCheckerAvx512Img.entries do
+      IO.println s!"  entry {nm} @ 0x{u64ToHex16 (UInt64.ofNat off)} ({off})"
+    return 0
+  let cpuAvx512 ← hasCpuAvx512
+  let useAvx512 := cpuAvx512 || opts.forceAvx512
   let some solveOff := bwenStage1L0CardImg.entry? "bwen_l0_card_fast_solve_bytes"
     | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_fast_solve_bytes")
   let some pathOff := bwenStage1L0CardImg.entry? "bwen_l0_card_fast_path_bytes"
     | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_fast_path_bytes")
-  let some chkOff := bwenL0CardCheckerImg.entry? "bwen_l0_card_check_bytes"
-    | throw (IO.userError "bwenL0CardCheckerImg missing bwen_l0_card_check_bytes")
+  let (chkImg, chkEntryNm, chkTag) :=
+    if useAvx512 then
+      (bwenL0CardCheckerAvx512Img, "bwen_l0_card_check_v8_bytes",
+       "EVEX-512 `bwenL0CardCheckerAvx512Img`, 39 fns")
+    else
+      (bwenL0CardCheckerImg, "bwen_l0_card_check_bytes",
+       "AVX2 `bwenL0CardCheckerImg`, 37 fns")
+  let some chkOff := chkImg.entry? chkEntryNm
+    | throw (IO.userError s!"checker image missing {chkEntryNm}")
   let t0 ← IO.monoNanosNow
   let code ← LeanQbe.Native.Code.load .x86_64 bwenStage1L0CardImg.text
-  let chkCode ← LeanQbe.Native.Code.load .x86_64 bwenL0CardCheckerImg.text
+  let chkCode ← LeanQbe.Native.Code.load .x86_64 chkImg.text
+  let f32Code? ←
+    if !bwenStage1L0CardF32Img.text.isEmpty then
+      match bwenStage1L0CardF32Img.entry? "bwen_l0_card_f32_solve_bytes" with
+      | some fOff =>
+        let fc ← LeanQbe.Native.Code.load .x86_64 bwenStage1L0CardF32Img.text
+        pure (some (fc, fOff))
+      | none => pure none
+    else pure none
   let t1 ← IO.monoNanosNow
   IO.println ("# Stage-1 `L0CardFast` + Verified Stage-2 `L0C1` Live LeanQbe W^X JIT Benchmark")
   IO.println (
     s!"- Stage-1 image: {bwenStage1L0CardImg.text.size} B " ++
-    s!"(`solve@{solveOff}`, `path@{pathOff}`)")
+    s!"(`solve@{solveOff}`, `path@{pathOff}`)" ++
+    (if !bwenStage1L0CardF32Img.text.isEmpty then
+      s!", Stage-1 `f32` (`vcvtps2pd`): {bwenStage1L0CardF32Img.text.size} B"
+     else ""))
   let loadMs := fmtMs ((t1 - t0).toFloat / 1e6)
   IO.println (
-    s!"- Stage-2 verified image: {bwenL0CardCheckerImg.text.size} B " ++
-    s!"(`check@{chkOff}`), W^X load {loadMs} ms")
+    s!"- Stage-2 verified image ({chkTag}, cpu_avx512={cpuAvx512}): {chkImg.text.size} B " ++
+    s!"(`{chkEntryNm}@{chkOff}`), W^X load {loadMs} ms")
   if let some refBin := opts.refBin? then
     IO.println s!"- Reference `g++ -O3 -march=native`: `{refBin}`"
   IO.println ""
@@ -1079,7 +1248,7 @@ public def main (args : List String) : IO UInt32 := do
   let mut logSum : Float := 0.0
   let mut ratioCnt : Nat := 0
   for path in opts.bwn1Files do
-    let (rat?, _) ← runOneBwn1 code solveOff pathOff (some (chkCode, chkOff)) opts path
+    let (rat?, _) ← runOneBwn1 code solveOff pathOff f32Code? (some (chkCode, chkOff)) opts path
     if let some r := rat? then
       if r > 0.0 then
         logSum := logSum + Float.log r

@@ -19,6 +19,7 @@ public import LeanQbe.T.Examples.NumOpt.Proc.DualShardAvx512
 public import LeanQbe.T.Examples.NumOpt.Proc.L0
 public import LeanQbe.T.Examples.NumOpt.Proc.L0Card
 public import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
+public import LeanQbe.T.Examples.NumOpt.Proc.L0CardCheckerAvx512
 public import LeanQbe.T.Examples.NumOpt.Proc.Tier2
 public import LeanQbe.T.Examples.NumOpt.Proofs.Common
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker
@@ -153,6 +154,9 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.TileColStep
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.TileColStepAst
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.TileColStepHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.TilePrep
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardCheckerAvx512
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardCheckerAvx512.Dot4V8
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardCheckerAvx512.Specs
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardSolver
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.CoreHelpers
@@ -201,10 +205,12 @@ public import LeanQbe.T.Examples.NumOpt.Src.Convex.DualShardAvx512
 public import LeanQbe.T.Examples.NumOpt.Src.Convex.VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardChecker
+public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardCheckerAvx512
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardSolver
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.CscSolver
 public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.L0CardFast
+public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.L0CardFastF32
 public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.MixedPrecF32
 public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.Solver
 
