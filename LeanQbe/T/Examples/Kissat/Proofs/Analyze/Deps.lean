@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_without_updating_phases
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas

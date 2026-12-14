@@ -5,20 +5,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.Base
-public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta_probe
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mode_state_init
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_swap_averages
+public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
 # Canonical Upward-Only Specification Module for `Limits` (`Spec.Limits`)
 
 Coalesced specification module defining `Limits` contracts and `specs` matching `Src.Limits.fns`
-1-to-1 (`0` `Src.*` imports, `0` `Proof.*` imports).
+1-to-1 (`0` `Src.*` imports, `0` `Proof.*` imports, `0` theorems).
 -/
 
 set_option autoImplicit false
@@ -29,6 +24,72 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Limits
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
+
+/-- Small-footprint contract for `kissat_scale_delta_probe(h, delta)`: owns `FullHdr` read-only
+and returns an arbitrary `BitVec 64` scaled delta without mutating memory. -/
+@[expose] def scaleDeltaProbeSpec : Spec [i64, i64] [i64] :=
+  fun (hp, _delta, ()) m Q _ =>
+    ∃ (h : FullHdr) (R : Mem 64 → Prop),
+      (Eq (h.At hp) ⋆ R) m ∧ ∀ r : BitVec 64, Q (r, ()) m
+
+/-- Small-footprint contract for `kissat_dec_clause_count(h, hdr)`: owns only `FullHdr` and
+decrements `num_redundant` or `num_irred` when `(hdr &&& PH_GARB) = 0`. -/
+@[expose] def decClauseCountSpec : Spec [i64, i32] [] :=
+  fun (hp, hdr, ()) m Q _ =>
+    ∃ (h : FullHdr) (R : Mem 64 → Prop),
+      (Eq (h.At hp) ⋆ R) m ∧
+      ∀ m', (Eq ((decClauseCountHdr h hdr).At hp) ⋆ R) m' → Q () m'
+
+/-- Small-footprint contract for `kissat_mark_added_literal(h, lit)`: sets `FL_SUBSUME` and the
+literal-polarity factoring bit (`FL_FACT_P`/`FL_FACT_N`) in `flags[lit >>> 1]` and increments
+`glue_used[24..25]` (`FCT_GU_MARKED`) when that polarity bit transitions from `0` to `1`. -/
+@[expose] def markAddedLiteralSpec : Spec [i64, i32] [] :=
+  fun (hp, lit, ()) m Q _ =>
+    ∃ (h : FullHdr) (fl gu : List (BitVec 32)) (R : Mem 64 → Prop),
+      h.cur_vars.toNat < 2 ^ 32 ∧
+      h.cur_vars.toNat ≤ fl.length ∧
+      gu.length = 64 ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.flags fl ⋆ array (t := i32) h.glue_used gu ⋆ R) m ∧
+      if h.cur_vars.toNat ≤ lit.toNat / 2 then
+        Q () m
+      else
+        ∀ m',
+          let v := lit.toNat / 2
+          let fv := fl[v]?.getD 0#32
+          let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
+          let fl' := fl.set v (fv ||| 8#32 ||| fbit)
+          let gu' := if (fv &&& fbit) = 0#32 then extSet64List gu 24 (extGet64Val gu 24 + 1#64) else
+            gu
+          (Eq (h.At hp) ⋆ array (t := i32) h.flags fl' ⋆
+            array (t := i32) h.glue_used gu' ⋆ R) m' →
+          Q () m'
+
+/-- Small-footprint contract for `kissat_mode_state_init(h)`: owns `FullHdr` (read-only) and
+`glue_used` (`64` `u32`s), preserving `glue_used[0..35]` (`GuPrefixPres`) and establishing
+`ModeStateInitOk gu'`. -/
+@[expose] def modeStateInitSpec : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (gu : List (BitVec 32)) (R : Mem 64 → Prop),
+      gu.length = 64 ∧ (Eq (h.At hp) ⋆ array (t := i32) h.glue_used gu ⋆ R) m ∧
+      ∀ (gu' : List (BitVec 32)) (m' : Mem 64),
+        GuPrefixPres gu gu' → ModeStateInitOk gu' →
+        (Eq (h.At hp) ⋆ array (t := i32) h.glue_used gu' ⋆ R) m' → Q () m'
+
+/-- Small-footprint contract for `kissat_swap_averages(h, old_m, new_m)`: owns `FullHdr` and
+`glue_used` (`64` `u32`s), modifies only `{stable, ema_fast_biased, ema_fast_exp,
+ema_slow_biased, ema_slow_exp}` and `glue_used[36..63]`, preserving `GuPrefixPres` and
+establishing `ModeStateInitOk gu'`. -/
+@[expose] def swapAveragesSpec : Spec [i64, i64, i64] [] :=
+  fun (hp, _old_m, new_m, ()) m Q _ =>
+    ∃ (h : FullHdr) (gu : List (BitVec 32)) (R : Mem 64 → Prop),
+      gu.length = 64 ∧ (Eq (h.At hp) ⋆ array (t := i32) h.glue_used gu ⋆ R) m ∧
+      ∀ (fb fe sb se : BitVec 64) (gu' : List (BitVec 32)) (m' : Mem 64),
+        let st' := if new_m ≠ 0#64 then 1#64 else 0#64
+        let h' :=
+          ((((h.set_stable st').set_ema_fast_biased fb).set_ema_fast_exp
+            fe).set_ema_slow_biased sb).set_ema_slow_exp se
+        GuPrefixPres gu gu' → ModeStateInitOk gu' →
+        (Eq (h'.At hp) ⋆ array (t := i32) h.glue_used gu' ⋆ R) m' → Q () m'
 
 /-- Pure contract for `kissat_isqrt(x)`: returns the integer square root (`x ≤ 1` -> `x`,
 `2 ≤ x` -> positive `r` with `r^2 ≤ x < (r + 1)^2`), allocating and touching no memory. -/

@@ -66,7 +66,9 @@ public theorem cert : SegCert deps Src.Analyze.fns Spec.Analyze.specs := by
     SpecTable.has_at hLn 1 rfl (by xfree)
   have hLearn : Γ.Has "kissat_learn_clause" Spec.Learn.learnClauseSpec :=
     SpecTable.has_at hLn 3 rfl (by xfree)
-  have hMinShrink := Spec.Minimize.has_kissat_shrink_and_minimize_impl hMn
+  have hMinShrink : Γ.Has "kissat_shrink_and_minimize_impl"
+      Spec.Minimize.kissatShrinkAndMinimizeImplSpec :=
+    SpecTable.has_at hMn 5 rfl (by xfree)
   have hReset : Γ.Has "kissat_reset_analyzed" resetAnalyzedSpec :=
     SpecTable.has_at hExt 0 rfl resetAnalyzedSpec_xfree
   have hBump : Γ.Has "kissat_bump_analyzed" bumpAnalyzedSpec :=

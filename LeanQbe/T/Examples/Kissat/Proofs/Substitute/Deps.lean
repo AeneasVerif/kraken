@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Substitute
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Extend
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Collect
@@ -15,12 +15,10 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_set_watermark4
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_search_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 public import LeanQbe.T.Logic.CanonicalEnv

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_record_glue_used
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.AnalyzeReasonHelpers
 public import LeanQbe.T.Logic.CanonicalEnv

@@ -6,15 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_schedule_backbone_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_keep_backbone_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_round
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_binary_clauses_backbone
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_set_watermark4
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas

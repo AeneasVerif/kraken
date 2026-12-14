@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

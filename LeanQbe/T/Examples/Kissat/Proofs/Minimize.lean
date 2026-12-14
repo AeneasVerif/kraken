@@ -41,12 +41,11 @@ public theorem specs_sigs :
   decide
 
 public theorem specs_nodup :
-    (Spec.Minimize.specs.map SpecEntry.name).Nodup :=
-  Spec.Minimize.specs_nodup
+    (Spec.Minimize.specs.map SpecEntry.name).Nodup := by
+  decide
 
 public theorem specs_noExit :
-    Spec.Minimize.specs.all SpecEntry.noExit = true :=
-  Spec.Minimize.specs_noExit
+    Spec.Minimize.specs.all SpecEntry.noExit = true := rfl
 
 public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
@@ -55,11 +54,16 @@ public theorem deps_nodup :
 /-- Top-level segmented soundness certificate for `Src.Minimize` (`6` functions, `0` deps). -/
 public theorem cert : SegCert deps Src.Minimize.fns Spec.Minimize.specs := by
   intro Γ _ hOwn
-  have hMm := has_kissat_minimize_mark hOwn
-  have hSort := has_kissat_sort_deduced_clause hOwn
-  have hDfs := has_kissat_minimize_literal hOwn
-  have hSL := has_kissat_shrink_lower_literal hOwn
-  have hSB := has_kissat_shrink_block hOwn
+  have hMm : Γ.Has "kissat_minimize_mark" kissatMinimizeMarkSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hSort : Γ.Has "kissat_sort_deduced_clause" kissatSortDeducedClauseSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hDfs : Γ.Has "kissat_minimize_literal" kissatMinimizeLiteralSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hSL : Γ.Has "kissat_shrink_lower_literal" kissatShrinkLowerLiteralSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  have hSB : Γ.Has "kissat_shrink_block" kissatShrinkBlockSpec :=
+    SpecTable.has_at hOwn 4 rfl (by xfree)
   simp only [Src.Minimize.fns, Spec.Minimize.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_minimize_mark_wp Γ⟩

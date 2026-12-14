@@ -6,22 +6,15 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_add
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_sub
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_inv_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_nlogpown
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_set_watermark4
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
 # Canonical Upward-Only Specification Module for `Float64` (`Spec.Float64`)
 
-Coalesces internal `Float64` contracts (`f64u_msb64`, `f64u_round_pack`, `f64u_add_slow`,
-`f64u_div`, `u64_mul128`, `f64s_add`, `f64u_log10_u64`), re-exports cross-subsystem leaves, and
-defines `specs` (`0` `Src.*` imports, `0` `Proof.*` imports).
+Coalesced specification module defining `Float64` contracts and `specs` matching `Src.Float64.fns`
+1-to-1 (`0` `Src.*` imports, `0` `Proof.*` imports, `0` theorems).
 -/
 
 set_option autoImplicit false
@@ -31,6 +24,40 @@ public section
 namespace LeanQbe.T.Examples.Kissat.Spec.Float64
 
 open LeanQbe.T
+
+/-- Pure memory-preserving contract for `f64u_sub(a, b)`. -/
+@[expose] def f64uSubSpec : Spec [i64, i64] [i64] :=
+  fun _ m Q _ => ∀ r : BitVec 64, Q (r, ()) m
+
+/-- Pure memory-preserving contract for `f64u_inv_u64(k)`. -/
+@[expose] def f64uInvU64Spec : Spec [i64] [i64] :=
+  fun _ m Q _ => ∀ r : BitVec 64, Q (r, ()) m
+
+/-- Pure memory-preserving contract for `f64u_to_u64(a)`. -/
+@[expose] def f64uToU64Spec : Spec [i64] [i64] :=
+  fun _ m Q _ => ∀ r : BitVec 64, Q (r, ()) m
+
+/-- Pure memory-preserving contract for `kissat_nlogpown(count, exponent)`. -/
+@[expose] def kissatNlogpownSpec : Spec [i64, i64] [i64] :=
+  fun _ m Q _ => ∀ r : BitVec 64, Q (r, ()) m
+
+/-- Small-footprint specification of `kissat_get_watermark4(h)`: owns only `M6HdrExt`
+(`array64 (hp - 2304#64) ext`) and returns `wm4Read ext` without mutating memory. -/
+@[expose] def getWatermark4Spec : Spec [i64] [i64] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (ext : List (BitVec 64)) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ (array64 (hp - 2304#64) ext ⋆ R) m ∧
+      ∀ r : BitVec 64, r = wm4Read ext → (array64 (hp - 2304#64) ext ⋆ R) m → Q (r, ()) m
+
+/-- Small-footprint specification of `kissat_set_watermark4(h, v)`: owns only `M6HdrExt`
+(`array64 (hp - 2304#64) ext`) and updates `ext` to `wm4Write ext v`. -/
+@[expose] def setWatermark4Spec : Spec [i64, i64] [] :=
+  fun (hp, v, ()) m Q _ =>
+    ∃ (ext : List (BitVec 64)) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ (array64 (hp - 2304#64) ext ⋆ R) m ∧
+      ∀ ext' m',
+        ext' = wm4Write ext v →
+        (array64 (hp - 2304#64) ext' ⋆ R) m' → Q () m'
 
 /-- Pure memory-preserving contract for `f64u_msb64(x)`, certifying `MsbBound x r`. -/
 @[expose] def f64uMsb64Spec : Spec [i64] [i64] :=
@@ -78,23 +105,5 @@ open LeanQbe.T
   , ⟨"kissat_nlogpown",       [i64, i64], [i64],      kissatNlogpownSpec,  true⟩
   , ⟨"kissat_get_watermark4", [i64],      [i64],      getWatermark4Spec,   true⟩
   , ⟨"kissat_set_watermark4", [i64, i64], [],         setWatermark4Spec,   true⟩ ]
-
-theorem has_f64u_mul {Γ : Env} (h : Γ.Sat specs) : Γ.Has "f64u_mul" f64uMulSpec :=
-  Env.Sat.has h (List.mem_of_getElem? (i := 5) rfl) (fun _ _ _ _ _ h => h)
-
-theorem has_f64u_to_u64 {Γ : Env} (h : Γ.Sat specs) : Γ.Has "f64u_to_u64" f64uToU64Spec :=
-  Env.Sat.has h (List.mem_of_getElem? (i := 9) rfl) (fun _ _ _ _ _ h => h)
-
-theorem has_kissat_nlogpown {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_nlogpown" kissatNlogpownSpec :=
-  Env.Sat.has h (List.mem_of_getElem? (i := 13) rfl) (fun _ _ _ _ _ h => h)
-
-theorem has_kissat_get_watermark4 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_get_watermark4" getWatermark4Spec :=
-  Env.Sat.has h (List.mem_of_getElem? (i := 14) rfl) (fun _ _ _ _ _ h => h)
-
-theorem has_kissat_set_watermark4 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_set_watermark4" setWatermark4Spec :=
-  Env.Sat.has h (List.mem_of_getElem? (i := 15) rfl) (fun _ _ _ _ _ h => h)
 
 end LeanQbe.T.Examples.Kissat.Spec.Float64

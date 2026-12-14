@@ -263,7 +263,7 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
   have hSDepsOrig : Γ.Sat Proofs.Search.deps := Full.leafSat_searchDeps hLeaf
   -- Extract plainSpecs rows 0..25
   have p0 : Γ.Has "kissat_plain_calc_extend_cap" Spec.Internal.kissatCalcExtendCapSpec :=
-    SpecTable.has_at hPlain 0 rfl Spec.Internal.kissatCalcExtendCapSpec_xfree
+    SpecTable.has_at hPlain 0 rfl (by unfold Spec.Internal.kissatCalcExtendCapSpec; xfree)
   have p1 : Γ.Has "kissat_plain_init_state_impl" Spec.Internal.kissatInitStateImplSpec :=
     SpecTable.has_at hPlain 1 rfl (by xfree)
   have p2 : Γ.Has "kissat_plain_init_state" Spec.Internal.kissatInitStateSpec :=
@@ -271,9 +271,9 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
   have p3 : Γ.Has "kissat_plain_init_workspace" Spec.Internal.kissatInitWorkspaceFullSpec :=
     SpecTable.has_at hPlain 3 rfl (by xfree)
   have p4 : Γ.Has "kissat_plain_delaying" Spec.Tiers.delayingSpec :=
-    SpecTable.has_at hPlain 4 rfl Spec.Tiers.delayingSpec_xfree
+    SpecTable.has_at hPlain 4 rfl (by unfold Spec.Tiers.delayingSpec; xfree)
   have p5 : Γ.Has "kissat_plain_no_compact" Spec.Compact.compactNeededSpec :=
-    SpecTable.has_at hPlain 5 rfl Spec.Compact.compactNeededSpec_xfree
+    SpecTable.has_at hPlain 5 rfl (by unfold Spec.Compact.compactNeededSpec; xfree)
   have p6 : Γ.Has "kissat_plain_no_eager_subsume" Spec.Learn.eagerSubsumeSpec :=
     SpecTable.has_at hPlain 6 rfl (by unfold Spec.Learn.eagerSubsumeSpec; xfree)
   have p7 : Γ.Has "kissat_plain_no_bin_otfs" Spec.Deduce.binaryOtfsSpec :=
@@ -326,9 +326,9 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
   have hClsOrig : Γ.Has "kissat_classify" Proofs.Reduce.classifySpec :=
     SpecTable.has_at hRedDepsOrig.right 15 rfl (by unfold Proofs.Reduce.classifySpec; xfree)
   have hGetWm4 : Γ.Has "kissat_get_watermark4" Spec.Float64.getWatermark4Spec :=
-    Spec.Float64.has_kissat_get_watermark4 hFloatOrig
+    SpecTable.has_at hFloatOrig 14 rfl (by xfree)
   have hSetWm4 : Γ.Has "kissat_set_watermark4" Spec.Float64.setWatermark4Spec :=
-    Spec.Float64.has_kissat_set_watermark4 hFloatOrig
+    SpecTable.has_at hFloatOrig 15 rfl (by xfree)
   have hSwOrig : Γ.Has "kissat_switch_search_mode"
       (Proofs.Search.searchM6ScalarSpecWith [] Proofs.Search.empHdrFrame) :=
     SpecTable.has_at hSDepsOrig.right 12 rfl
@@ -356,7 +356,7 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
     (has_rename_of_eq (SpecTable.has_at hIntOrig 1 rfl (by xfree))))
   have wp2 := wp_renameFuncCalls (Proofs.Internal.kissat_init_state_wp Γ' (has_rename_of_eq p1))
   have wp3 := wp_renameFuncCalls (Proofs.Internal.kissat_init_workspace_full_wp Γ'
-    (has_rename_of_eq p2) (has_rename_of_eq (Spec.Tiers.has_kissat_tiers_init hTiersOrig)))
+    (has_rename_of_eq p2) (has_rename_of_eq (SpecTable.has_at hTiersOrig 0 rfl (by xfree))))
   -- 2. Deduce (`Proofs.Deduce.cert Γ'`)
   have hTiers' : Γ'.Sat Spec.Tiers.specs := by
     intro e he
@@ -365,7 +365,7 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
-      | exact eff_of_has p4 Spec.Tiers.delayingSpec_xfree
+      | exact eff_of_has p4 (by unfold Spec.Tiers.delayingSpec; xfree)
       | exact hTiersOrig _ he0
   have hDedDeps' : Γ'.Sat Proofs.Deduce.deps := by
     have hAr' : Γ'.Sat Spec.Arena.specs := sat_rename_of_fixed (by sat_proj hPre) (by decide)
@@ -401,7 +401,7 @@ private theorem plainTableImpl (Γ : Env) (hFull : Γ.Sat Full.fullSpecs)
     have he0 := he
     simp only [Spec.Compact.specs, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact eff_of_has p5 Spec.Compact.compactNeededSpec_xfree
+    · exact eff_of_has p5 (by unfold Spec.Compact.compactNeededSpec; xfree)
     all_goals exact hCompOrig _ he0
   have hRedDeps' : Γ'.Sat Proofs.Reduce.deps := by
     have hAr' : Γ'.Sat Spec.Arena.specs := sat_rename_of_fixed (by sat_proj hPre) (by decide)

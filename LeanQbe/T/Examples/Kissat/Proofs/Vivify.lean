@@ -102,14 +102,21 @@ public theorem cert : SegCert deps fns specs := by
     SpecTable.has_at hCl 4 rfl (by xfree)
   have hBin : Γ.Has "kissat_new_binary_clause_impl" Spec.Clause.addBinSpec :=
     SpecTable.has_at hCl 1 rfl (by xfree)
-  have hGetWm := Spec.Tiers.has_kissat_get_watermark hTr
+  have hGetWm : Γ.Has "kissat_get_watermark" Spec.Tiers.getWatermarkSpec :=
+    SpecTable.has_at hTr 13 rfl (by
+      rintro ⟨_, k, ⟨⟩⟩ _ _ _ _ hwm
+      by_cases hk : k.toNat < 8 <;>
+        simpa [Spec.Tiers.getWatermarkSpec, Spec.Tiers.wmGetSpec, hk] using hwm)
   have hT1 : Γ.Has "kissat_get_tier1_limit" Spec.Tiers.getTier1LimitSpec :=
     SpecTable.has_at hTr 8 rfl (by xfree)
   have hT2 : Γ.Has "kissat_get_tier2_limit" Spec.Tiers.getTier2LimitSpec :=
     SpecTable.has_at hTr 9 rfl (by xfree)
-  have hDelay := Spec.Tiers.has_kissat_delaying hTr
-  have hBump := Spec.Tiers.has_kissat_bump_delay hTr
-  have hReduce := Spec.Tiers.has_kissat_reduce_delay hTr
+  have hDelay : Γ.Has "kissat_delaying" Spec.Tiers.delayingSpec :=
+    SpecTable.has_at hTr 10 rfl (by xfree)
+  have hBump : Γ.Has "kissat_bump_delay" Spec.Tiers.bumpDelaySpec :=
+    SpecTable.has_at hTr 11 rfl (by xfree)
+  have hReduce : Γ.Has "kissat_reduce_delay" Spec.Tiers.reduceDelaySpec :=
+    SpecTable.has_at hTr 12 rfl (by xfree)
   have hSync : Γ.Has "kissat_sync_tier_limits" Spec.Tiers.syncTierLimitsSpec :=
     SpecTable.has_at hTr 3 rfl (by xfree)
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=

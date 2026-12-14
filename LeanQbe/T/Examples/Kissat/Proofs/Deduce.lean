@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
@@ -58,7 +57,8 @@ public theorem cert : SegCert deps Src.Deduce.fns Spec.Deduce.specs := by
   have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
     SpecTable.has_at hExt 1 rfl (by xfree)
   have hNext := Spec.Arena.has_kissat_arena_next hAr
-  have hRec := Spec.Tiers.has_kissat_record_glue_used hTr
+  have hRec : Γ.Has "kissat_record_glue_used" Spec.Tiers.recordGlueUsedSpec :=
+    SpecTable.has_at hTr 7 rfl (by xfree)
   have hDefrag := has_kissat_defrag_vectors hWt
   have hPush := has_kissat_push_watch hWt
   have hUnw := has_kissat_unwatch_large hWt

@@ -4,10 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_round
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Deps

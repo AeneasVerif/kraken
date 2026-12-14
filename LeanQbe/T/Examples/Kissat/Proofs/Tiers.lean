@@ -49,9 +49,9 @@ public theorem segCert :
   have hFromU64 : Γ.Has "f64u_from_u64" f64uFromU64Spec := SpecTable.has_at hdeps 8 rfl (by xfree)
   have hAdd : Γ.Has "f64u_add" f64uAddSpec := SpecTable.has_at hdeps 3 rfl (by xfree)
   have hSub : Γ.Has "f64u_sub" f64uSubSpec := SpecTable.has_at hdeps 4 rfl (by xfree)
-  have hMul := has_f64u_mul hdeps
+  have hMul : Γ.Has "f64u_mul" f64uMulSpec := SpecTable.has_at hdeps 5 rfl (by xfree)
   have hDiv : Γ.Has "f64u_div" f64uDivSpec := SpecTable.has_at hdeps 6 rfl (by xfree)
-  have hToU64 := has_f64u_to_u64 hdeps
+  have hToU64 : Γ.Has "f64u_to_u64" f64uToU64Spec := SpecTable.has_at hdeps 9 rfl (by xfree)
   have hInit := has_kissat_tiers_init hrows
   have hEnsure : Γ.Has "kissat_tiers_ensure_init" tiersEnsureInitSpec :=
     SpecTable.has_at hrows 1 rfl (by xfree)

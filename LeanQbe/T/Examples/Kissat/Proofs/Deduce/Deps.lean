@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_record_glue_used
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
