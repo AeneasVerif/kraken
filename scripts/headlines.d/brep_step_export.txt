@@ -1,0 +1,15 @@
+# One per line: <module to import> <fully qualified constant>.
+# Verified C0 Canonical GeomVert-ID STEP AP214 Serializer (29 pure-GPR fns, 0 externs,
+# 0 exits, exact GeomVert <-> CARTESIAN_POINT bijection, closed ModuleOk + QbeUnit, and
+# dual-arch Amd64 + Arm64 byteSem realizations; all <= std3, 0 sorry).
+
+LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.stepCpId_injective
+LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.geomVertOfCpId_leftInv
+LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.geomVertOfCpId_rightInv
+LeanQbe.T.Examples.BRep.Proofs.StepExportWp LeanQbe.T.Examples.BRep.Proofs.brep_step_export_canonical_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportWp LeanQbe.T.Examples.BRep.Proofs.brepStepExportSegCert
+LeanQbe.T.Examples.BRep.Proofs.StepExportWp LeanQbe.T.Examples.BRep.Proofs.brep_step_export_canonical_soundness
+LeanQbe.T.Examples.BRep.Proofs.StepExportUnit LeanQbe.T.Examples.BRep.Proofs.brepStepExportMod_ok
+LeanQbe.T.Examples.BRep.Proofs.StepExportUnit LeanQbe.T.Examples.BRep.Proofs.brepStepExportUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.brepStepExportReal
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.brepStepExportReal

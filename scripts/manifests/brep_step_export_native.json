@@ -1,0 +1,55 @@
+{
+  "kind": "dual_arch_native_sharded",
+  "version": 1,
+  "native_ns_prefix": "LeanQbe.T.Examples.BRep",
+  "default_shard_dir_threshold": 6000,
+  "targets": [
+    {
+      "id": "BRepStepExport",
+      "enabled": true,
+      "stem": "brepStepExport",
+      "build_ns": "LeanQbe.T.Examples.BRep.Build.StepExport",
+      "native_name": "NativeBRepStepExport",
+      "src_mod": "LeanQbe.T.Examples.BRep.Src.StepExport",
+      "src_mod_sym": "brepStepExportMod",
+      "unit_mod": "LeanQbe.T.Examples.BRep.Proofs.StepExportUnit",
+      "unit_sym": "brepStepExportUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.BRep.Proofs"
+      ],
+      "fn_count": 29,
+      "est_dirs_x64": 2000,
+      "est_dirs_arm64": 1900,
+      "max_bound": 2048,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 8,
+      "flat_batch_size": 160,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 200,
+      "staged_fn_dirs": 165,
+      "image_shards": 4,
+      "multi_file_image": true,
+      "sk_files": 2,
+      "enc_files": 2,
+      "chk_files": 2,
+      "x64_sort_shards": 2,
+      "exports": [
+        "brep_step_validate_verts_edges",
+        "brep_step_validate_topo",
+        "brep_step_validate_loops",
+        "brep_step_emit_header",
+        "brep_step_emit_footer",
+        "brep_step_emit_verts",
+        "brep_step_emit_edges",
+        "brep_step_emit_hes",
+        "brep_step_emit_loops",
+        "brep_step_emit_faces",
+        "brep_step_emit_shells",
+        "brep_step_export_canonical"
+      ],
+      "lifted_specs": []
+    }
+  ]
+}
